@@ -18,7 +18,7 @@ _wire.late(_m, {
 _m.ReserveC9DeliverMixin = _wire.mixin('ReserveC9DeliverMixin', _m, '',
     methods=(
         '_c9_deliver_want', '_c9d', 'reserve_c9_deliver_tick', 'reserve_c9_deliver_acked',
-        'reserve_c9_deliver_need', '_c9d_records', '_c9d_jev', '_c9d_acts',
+        'reserve_c9_deliver_need', '_c9d_records', 'reserve_gj_disk_done', '_c9d_jev', '_c9d_acts',
     ),
     statics=(
         '_c9d_pause',

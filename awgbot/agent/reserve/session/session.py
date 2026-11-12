@@ -168,6 +168,8 @@ def _jrn_st_part(self) -> dict:
     c9 = self.reserve_c9_st_part(meta)
     if c9:
         out["mine"]["c9"] = c9                            # жду журнал моего бота у резерва (С9) — он доставит
+    elif gj := self.reserve_gj_moved_st_part(meta):
+        out["mine"]["gj_moved"] = gj                      # журнал гостя перенесён — резерв снимет его с диска
     keep = self.reserve_keep_view()
     if keep:
         ge = self._keep_guest_int("e")

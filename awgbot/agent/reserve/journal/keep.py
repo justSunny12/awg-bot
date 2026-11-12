@@ -91,8 +91,10 @@ def _keep_meta_write(self, line: str, e: int) -> None:
         log.info("резерв: отметка эпохи журнала не записана: %s", ex)
 
 def reserve_keep_mine_in(self, mine: dict | None) -> None:
-    """`st.jrn.mine` основы: её эпоха (смена роли без событий её поднимает) — в известную."""
+    """`st.jrn.mine` основы: её эпоха (смена роли без событий её поднимает) — в известную; журнал
+    её бота перенесён (`gj_moved`) — снять его с моего диска (c9deliver)."""
     from awgbot.agent.reserve.journal.ship import epoch_sane
+    self.reserve_gj_disk_done(mine)
     cur = self._keep()
     try:
         line, e = str((mine or {}).get("line") or ""), int((mine or {}).get("e") or 0)

@@ -95,6 +95,29 @@ def rounds(duo, n: int = 3) -> list[tuple]:
     return at_a
 
 
+def interleaved(duo) -> dict:
+    """Раскладка «поштучно»: после снимка (номер S, эпоха m) у резерва события основы эпохи m + 1
+    S+1…S+5 (писала, не зная о госте), за ними — эпохи m + 3 S+6…S+10; у гостя на диске — его эпоха
+    m + 2 S+1…S+8. Правки — имя одного профиля (каждое событие ставит своё). Хранилища — записью,
+    как у резерва, принявшего их прежде (приём такие события теперь отвергает)."""
+    from awgbot.util.rsvjrn.apply import Event
+    duo.journal_on()
+    cid = duo.edit("Иван")
+    duo.tick()
+    built = duo.snapshot()
+    snap_i, m = int(built["jrn"]["i"]), int(built["jrn"]["e"])
+    k = duo.a.reserve_k()
+
+    def ev(e: int, i: int) -> Event:
+        return Event(i=i, e=e, t="clients", op="U", k={"id": cid}, c={"name": f"Имя-{e}-{i}"}, o={"name": "Иван"},
+                     at="2026-11-10T10:00:00.000+00:00")
+    duo.b_keep.append_events([event.seal_event(k, duo.line, ev(m + 1, i)) for i in range(snap_i + 1, snap_i + 6)])
+    duo.b_keep.append_events([event.seal_event(k, duo.line, ev(m + 3, i)) for i in range(snap_i + 6, snap_i + 11)])
+    guest = Store(duo.tmp / "gvar" / "jrn", epoch_cut=True)
+    guest.append_events([event.seal_event(k, duo.line, ev(m + 2, i)) for i in range(snap_i + 1, snap_i + 9)])
+    return {"cid": cid, "S": snap_i, "m": m}
+
+
 # ── сборка «как без правила эпох» ───────────────────────────────────────────
 
 def _no_rule(mine, k, line, snap_i, snap_e, base_ev, moved=None):

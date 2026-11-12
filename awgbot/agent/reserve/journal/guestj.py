@@ -94,9 +94,22 @@ def _gj(self) -> dict:
         meta = self.db.jrn_meta()
         own = int(meta["epoch"]) if meta["role"] == "holder" else 0
         s = self.__dict__["_gj_d"] = {"sent": int(meta["acked"]), "top": self.db.jrn_last_i(), "sent_at": 0.0,
-                                      "stored": self.guest_jrn_store().last()[1], "cnt_at": 0.0, "need_at": 0.0,
-                                      "released": None, "own_e": own}
+                                      "stored": self._gj_stored(int(meta["epoch"])), "stored_e": int(meta["epoch"]),
+                                      "cnt_at": 0.0, "need_at": 0.0, "released": None, "own_e": own}
     return s
+
+def _gj_stored(self, epoch: int) -> int:
+    """Что из событий эпохи уже на диске — последний номер её записей там; её записей нет — её
+    точка (номера эпохи — после неё). Не последний номер журнала на диске вообще: после возврата
+    права записи и после открытия с хвостом эпоха нумерует с точки, а прежние записи там идут
+    дальше — новые решения с номерами до них на диск бы не легли."""
+    st = self.guest_jrn_store()
+    if epoch in st.epoch_starts():
+        recs = st.events(epoch=epoch)
+        if recs:
+            return event.head(recs[-1]).n
+    meta = self.db.jrn_meta()
+    return int(meta["fork_i"]) if int(meta["epoch"]) == int(epoch) else st.last()[1]
 
 # ── такт ────────────────────────────────────────────────────────────────
 def guest_jrn_tick(self) -> list[tuple[str, dict]]:
@@ -105,12 +118,14 @@ def guest_jrn_tick(self) -> list[tuple[str, dict]]:
         return []
     out: list[tuple[str, dict]] = []
     now = time.monotonic()
+    self._own_moved_finish()                              # свой перенос, оборванный после фиксации (ownmove)
     retry = self.__dict__.get("_gj_rearm_retry")
     if not self.__dict__.get("_gj_rearm_seen") or (retry is not None and now >= retry):
         self.__dict__["_gj_rearm_seen"] = True
         out += self._gj_rearm_resume()                    # возврат права записи, оборванный или не доделанный
     self._gj_open_tail(now)                               # хвост, отложенный открытием (guestj_tail)
     out += self._gj_yield_resume()                        # уступка эпохи, ждущая его переноса (guestj_yield)
+    self._gj_own_refence()                                # своё ограждение, снятое другим, пока хвост ждёт (guestj_tail)
     s, meta = self._gj(), self.db.jrn_meta()
     if meta["role"] == "holder":
         s["own_e"] = int(meta["epoch"])
@@ -124,12 +139,17 @@ def guest_jrn_tick(self) -> list[tuple[str, dict]]:
             out += self._gj_counts(now)
     if meta["role"] != "holder":
         out += self._gj_catch_up(s, meta, now)
-    # хвост, который переносит возврат права записи или гость после открытия, — не основе
-    if self.__dict__.get("_gj_rearm_retry") is None and not self._gj_open_tail_held(meta):
+    # хвост, который переносит возврат права записи, — не основе; хвост из открытия ей не идёт никогда
+    # (его состояние — не «к отправке»), хвост уступки рядом с ним — по её точке
+    if self.__dict__.get("_gj_rearm_retry") is None:
         out += [(a[1], a[2]) for a in self.reserve_tail_out() if a[0] == "guest_send"]
     return out
 
 def _gj_events(self, s: dict, epoch: int, now: float) -> list[tuple[str, dict]]:
+    if self._gj_own_tail_unmoved():
+        return []                                         # сначала свой хвост и журнал на диске под эпоху (guestj_tail)
+    if int(s.get("stored_e") or 0) != int(epoch):
+        s.update(stored=self._gj_stored(epoch), stored_e=int(epoch))
     evs = self.db.jrn_events_after(int(s["sent"]), EV_LIMIT, epoch=epoch)
     if not evs:
         return []
@@ -164,7 +184,8 @@ def _gj_catch_up(self, s: dict, meta: dict, now: float) -> list[tuple[str, dict]
         got = self.db.jrn_pass(holder="self", role="holder", why="передача бота", fork_i=int(rel["last"]),
                                epoch=int(rel["epoch"]))
         s["released"] = None
-        s.update(sent=int(rel["last"]), stored=max(int(s["stored"]), int(rel["last"])))
+        s.update(sent=int(rel["last"]), stored=max(int(s["stored"]), int(rel["last"])),
+                 stored_e=int(self.db.jrn_meta()["epoch"]))
         if got is not None:
             log.info("гость: эпоха %s здесь — пишу решения (передача бота по %s)", got["epoch"], rel["last"])
             self.__dict__["_gj_take_tg"] = True
@@ -297,17 +318,23 @@ def _gj_rearm(self) -> list[tuple[str, dict]]:
         log.warning("гость: эпоха %s при отметке уступки %s — вне разумного, право записи не беру", meta["epoch"], e)
         return []
     self.rsv_update("rsv_qlog", rearm={"e": int(e), "at": timeutil.now_iso()})
+    held, point = [], None
     if self.db.jrn_tail_held() and int(meta["applied"]) != int(meta["acked"]):
         # точка уступки дальше подтверждённого (основа несла мои по неё): отложенное после неё
-        # откатывается, как при названной точке, и переносится тем же путём, что откаченный хвост
-        self.reserve_tail_finalize(int(meta["applied"]))
+        # откатывается, как при названной точке, и переносится тем же путём, что откаченный хвост; откат —
+        # той же транзакцией, что эпоха: сторож номеров не пустил — хвост остаётся отложенным, а не
+        # откаченным с моей точкой (основа такой не примет, а он слался бы ей раз в минуту)
+        held = self.db.jrn_tail_rows(("hold",))
+        point = int(meta["applied"]) if self._tail_fork_ok(int(meta["applied"]), held) else None
     try:
-        got = self.db.jrn_rearm(why="администратор резерва вернул право записи")
+        got = self.db.jrn_rearm(why="администратор резерва вернул право записи", finalize_at=point)
     except ValueError as ex:
         self.rsv_update("rsv_qlog", rearm=None)
         log.error("гость: право записи по слову администратора резерва не взято — номера событий не примет "
                   "основа: %s", ex)
         return []
+    if point is not None and int(got.get("finalized") or 0):
+        self._tail_finalized(held, point)
     log.warning("гость: администратор резерва вернул право записи — эпоха %s здесь (после эпохи %s основы), "
                 "номера — с %s", got["epoch"], e, int(got["fork_i"]) + 1)
     return self._gj_rearm_finish()
@@ -317,9 +344,15 @@ def _gj_rearm_finish(self, tg: bool = True) -> list[tuple[str, dict]]:
     «возврат идёт» — одной записью (эпоха — до них: не встала — отметки на месте, и повтор слова о
     том же не перекроет её; хвост и диск — до «возврат идёт»: оборвалось на них — доделает такт),
     вебхук — сюда (`tg`: не на повторе такта). База отказала в переносе хвоста — хвост на месте,
-    «возврат идёт» тоже: такт повторяет перенос раз в RESEND_S (`_gj_rearm_resume`); право записи
-    уже здесь — ответ «пишу» без числа заменённых."""
+    «возврат идёт» тоже: такт повторяет перенос раз в RESEND_S (`_gj_rearm_resume`), а до него
+    решений гость не пишет (ограждение базы, `_gj_own_fence`); право записи уже здесь — ответ
+    «пишу» без числа заменённых. Хвост из открытия, если лежит рядом, переносится тут же вторым."""
+    self._gj_own_fence(False)                             # своё ограждение — прочь: перенос пишет (guestj_tail)
     ok, superseded = self._gj_rearm_tail()
+    if ok and not self._gj_open_tail_do(in_rearm=True):  # и хвост из открытия, если лежит рядом (guestj_tail)
+        ok = False
+    if not ok:
+        self._gj_own_fence(True)                          # до повтора решений не пишу: на диск им пока нельзя
     meta = self.db.jrn_meta()
     s = self._gj()
     s.update(sent=int(meta["fork_i"]), top=int(meta["fork_i"]), sent_at=0.0, own_e=int(meta["epoch"]))
@@ -357,6 +390,7 @@ def _gj_rearm_disk(self, s: dict, fork: int, epoch: int, drop_after: int | None 
             if event.head(r).n != n + 1:
                 break
             n += 1
+    s["stored_e"] = int(epoch)
     if n == fork:
         evs = self.db.jrn_events_after(fork, 1 << 30, epoch=epoch)
         st.put_epoch(epoch, fork + 1, [event.seal_event(k, line, ev) for ev in evs])
@@ -381,27 +415,6 @@ def _gj_rearm_tail(self) -> tuple[bool, int]:
     сколько правок хвоста заменено); отказ базы — (False, 0), хвост как был. Тело — общее с хвостом
     после открытия (guestj_tail)."""
     return self._gj_tail_move("rearm")
-
-NOTE_RESEND_S = 60                 # неподтверждённое уведомление журнала гостя — повтор не чаще
-
-
-def guest_jrn_notes(self) -> list:
-    """Уведомления журнала гостя администратору (перенос своего хвоста при возврате права записи) —
-    такту журнала (runtime/main/guest). Уведомление снимается подтверждением доставки (`on_sent`);
-    не доставленное отдаётся снова не чаще раза в NOTE_RESEND_S — сбой отправки сводку не теряет.
-    Память процесса: перезапуск гостя её не несёт (итог переноса остаётся в журнале службы)."""
-    held = self.__dict__.get("_gj_notes") or []
-    now = time.monotonic()
-    if not held or now < float(self.__dict__.get("_gj_notes_next") or 0):
-        return []
-    self.__dict__["_gj_notes_next"] = now + NOTE_RESEND_S
-
-    def sent(note) -> None:
-        if note in held:
-            held.remove(note)
-    for note in held:
-        note.on_sent = (lambda note=note: sent(note))
-    return list(held)
 
 def _gj_rearm_resume(self) -> list[tuple[str, dict]]:
     """Такт журнала: возврат права записи не доделан (отметка `rsv_qlog.rearm` на месте) — на первом
@@ -457,7 +470,14 @@ def guest_jrn_drained(self) -> bool:
     return not self.db.jrn_events_after(int(meta["acked"]), 1, epoch=own) and not self.reserve_tail_pending()
 
 def guest_jrn_release(self) -> dict:
-    """Возврат: решений больше не пишу (следование), основе — до какого номера моё."""
+    """Возврат: решений больше не пишу (следование), основе — до какого номера моё. Хвост из открытия
+    держатель переносит до передачи права (guestj_tail); не вышло или держатель не я — строка журнала:
+    основе он не уйдёт, а зона снимется."""
+    if self.db.jrn_meta()["holder"] == "self" and self.db.jrn_tail_rows(("open",)):
+        self._gj_open_tail_do()
+    left = len(self.db.jrn_tail_rows(("open",)))
+    if left:
+        log.warning("гость: возврат — хвост из открытия не перенесён (%d записей), основе он не уйдёт", left)
     meta = self.db.jrn_meta()
     last = self.db.jrn_last_i()
     epoch = int(meta["epoch"])

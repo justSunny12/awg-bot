@@ -59,7 +59,7 @@ def _clash(duo, monkeypatch) -> int:
     with duo.as_guest():
         m = duo.gdb.jrn_meta()
         mine = {x.i for x in duo.gdb.jrn_events_after(int(m["acked"]), 1000, epoch=opened)}
-        tail = {x.i for x in duo.gdb.jrn_tail_rows()}
+        tail = {x.i for x in duo.gdb.jrn_tail_rows(("open",))}
         assert mine & tail, f"условие: номера решения совпали с записями хвоста: {mine} {tail}"
     return opened
 
@@ -118,14 +118,14 @@ def test_a_refused_move_defers_the_yield_and_no_decision_is_written(duo, monkeyp
     opened = _clash(duo, monkeypatch)
     fork = _take(duo, opened)
     with duo.as_guest():
-        before = [(x.i, x.e, x.t, x.op) for x in duo.gdb.jrn_tail_rows()]
+        before = [(x.i, x.e, x.t, x.op) for x in duo.gdb.jrn_tail_rows(("open",))]
     real = duo.gdb.jrn_rebase
     monkeypatch.setattr(duo.gdb, "jrn_rebase", _refused)
     _yield(duo, how, opened, fork)
     with duo.as_guest():
         m = duo.gdb.jrn_meta()
         assert (m["holder"], m["role"], int(m["epoch"])) == ("self", "follower", opened), m
-        assert [(x.i, x.e, x.t, x.op) for x in duo.gdb.jrn_tail_rows()] == before
+        assert [(x.i, x.e, x.t, x.op) for x in duo.gdb.jrn_tail_rows(("open",))] == before
         assert duo.g.rsv_get("rsv_qlog").get("open_yield", {}).get("e") == opened + 1
         with pytest.raises(Exception) as got:
             duo.gdb.create_client("DUMMY-refused", 1, "2026-01-01T00:00:00+03:00", "2099-01-01T00:00:00+03:00",

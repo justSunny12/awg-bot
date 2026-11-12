@@ -113,7 +113,7 @@ def _moved(duo, res, f_tail: int) -> None:
         got = names(duo.gdb)
         assert got.count("Гостевая") == 1 and got.count("Гостевая2") == 1 and "Пётр" in got, got
         assert orphans(duo.gdb) == []
-        assert duo.gdb.jrn_tail_rows(("wait", "hold")) == [] and duo.g.rsv_get("rsv_tail") == {}
+        assert duo.gdb.jrn_tail_rows(("wait", "hold", "open")) == [] and duo.g.rsv_get("rsv_tail") == {}
         qlog = duo.g.rsv_get("rsv_qlog")
         assert not qlog.get("open_tail") and not qlog.get("rearm"), qlog
         assert not duo.g.guest_jrn_take_tg(), "хвост после открытия попросил вебхук"
@@ -185,12 +185,12 @@ def test_a_refused_move_keeps_the_tail_silent_and_is_retried(duo, monkeypatch):
     out = _tick(duo)
     assert not [k for k, _b in out if k == "jtail"], out
     with duo.as_guest():
-        assert len(duo.gdb.jrn_tail_rows()) == res.guest_tail and duo.g.rsv_get("rsv_qlog").get("open_tail")
+        assert len(duo.gdb.jrn_tail_rows(("open",))) == res.guest_tail and duo.g.rsv_get("rsv_qlog").get("open_tail")
         assert duo.g.guest_jrn_notes() == []
     monkeypatch.setattr(duo.gdb, "jrn_rebase", real)
     assert not [k for k, _b in _tick(duo) if k == "jtail"]
     with duo.as_guest():
-        assert len(duo.gdb.jrn_tail_rows()) == res.guest_tail, "повтор раньше срока"
+        assert len(duo.gdb.jrn_tail_rows(("open",))) == res.guest_tail, "повтор раньше срока"
     duo.clock.advance(RESEND_S + 1)
     _tick(duo)
     _moved(duo, res, f)
@@ -225,10 +225,10 @@ def test_a_reboot_right_after_the_open_opens_the_same_tail(duo, monkeypatch):
     _layout(duo, monkeypatch, "wait")
     res, f = _reopen(duo)
     with duo.as_guest():
-        tail = duo.gdb.jrn_tail_rows()
+        tail = duo.gdb.jrn_tail_rows(("open",))
     again, f = _reopen(duo)
     with duo.as_guest():
-        assert again == res and duo.gdb.jrn_tail_rows() == tail
+        assert again == res and duo.gdb.jrn_tail_rows(("open",)) == tail
     _tick(duo)
     _moved(duo, again, f)
 

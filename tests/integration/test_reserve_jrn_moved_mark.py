@@ -97,14 +97,14 @@ def test_guest_records_after_the_mark_are_its_tail_and_the_bases_converge(duo, m
     assert mark["e"] == g_e and mark["i"] < disk(duo)[-1][1], mark
     res = duo.open_guest(button=False)
     with duo.as_guest():
-        tail = duo.gdb.jrn_tail_rows()
+        tail = duo.gdb.jrn_tail_rows(("open",))
         assert [x.i for x in tail] == [n for e, n in disk(duo) if e == g_e and n > mark["i"]], tail
         assert res.guest_tail == len(tail) and res.guest_events == 0, res
         assert duo.g.rsv_get("rsv_tail").get("open") is True
         assert duo.gdb.get_client(cid).name == duo.a.db.get_client(cid).name
     _tick(duo)
     with duo.as_guest():
-        assert duo.gdb.jrn_tail_rows() == [] and orphans(duo.gdb) == []
+        assert duo.gdb.jrn_tail_rows(("wait", "hold", "open")) == [] and orphans(duo.gdb) == []
     _back(duo)
     assert duo.a.db.get_client(cid).name == "DUMMY-primary", "решение основы позже — оно и остаётся"
 

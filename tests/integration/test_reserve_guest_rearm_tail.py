@@ -153,7 +153,8 @@ def test_a_refusing_base_keeps_the_tail_and_the_tick_moves_it_later(duo, monkeyp
         duo.g.guest_jrn_tick()                                # первый такт процесса — до слова
         n = len(duo.gdb.jrn_tail_rows())
         assert duo.g.guest_jrn_in("takeover", dict(REARM)) == [("jro", DONE)]
-        assert len(duo.gdb.jrn_tail_rows()) == n and _meta(duo) == ("self", "holder", taken + 1)
+        assert len(duo.gdb.jrn_tail_rows()) == n and _meta(duo) == ("self", "follower", taken + 1), \
+            "перенос не вышел, а решения пишутся: на диск им нельзя, пока хвост не перенесён"
         assert duo.g.rsv_get("rsv_qlog").get("rearm"), "перенос не доделан, а отметка снята — повтора не будет"
         assert duo.g.guest_jrn_take_tg()
     assert _jtails(duo) == [], "хвост ушёл основе на разбор"

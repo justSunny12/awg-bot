@@ -90,6 +90,20 @@ def reserve_gj_moved_sweep(self, keep: dict | None) -> None:
              mark.get("upto"))
 
 
+def reserve_gj_moved_st_part(self, meta: dict) -> dict:
+    """`st.jrn.mine.gj_moved` — перенос журнала гостя завершён: метка на месте, правок бота на
+    резерве больше не жду (отметки С9 нет), и всё, что я записала, резерв подтвердил (перенесённое
+    у него в хранилище моего журнала). По этому слову резерв снимает журнал гостя со своего диска
+    (c9deliver `reserve_gj_disk_done`), а его следующий `st` без журнала гостя снимает метку здесь."""
+    if getattr(self, "guest", False) or meta.get("role") != "holder" or meta.get("holder") != "self":
+        return {}
+    mark = self.rsv_get(KEY)
+    e, upto = _int(mark.get("e")), _int(mark.get("upto"))
+    if e is None or upto is None or self.rsv_get("rsv_c9") or int(meta.get("acked") or 0) < self.db.jrn_last_i():
+        return {}
+    return {"e": e, "upto": upto}
+
+
 def reserve_jrn_stale_disk(self, e: int) -> bool:
     """`jstale` дома, держателем, когда следовать не за кем (гость не поднят, резерв моих не несёт),
     а резерв говорит о журнале гостя на своём диске (`st.jrn.keep.gj_e`) эпохи не ниже названной:

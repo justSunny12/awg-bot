@@ -1,6 +1,6 @@
 """jrn.py — журнал данных резерва в базе: эпоха линии и переходы роли (jrn_meta),
 свои события (jrn_events) и подтверждения, пачки счётчиков (jrn_counts, jrn_seen),
-отложенный хвост старой эпохи (jrn_tail) с откатом и возвратом закрытых ключей,
+отложенный хвост старой эпохи (jrn_tail — jrntail),
 моменты подтверждённых решений (jrn_moments), применение событий держателя и
 перенос хвоста (util/rsvjrn)."""
 
@@ -10,6 +10,8 @@ import contextlib
 
 from awgbot.agent.kernel import state as _state
 from awgbot.util.rsvjrn import moments
+
+from .jrntail import JrnTailMixin
 from awgbot.util.timeutil import now_iso as _now_iso
 
 _COLS = ("epoch", "holder", "role", "changed_at", "why", "capture", "applied", "acked", "fork_i")
@@ -17,7 +19,7 @@ _EMPTY = {"epoch": 0, "holder": "self", "role": "holder", "changed_at": "", "why
           "acked": 0, "fork_i": 0}
 
 
-class JrnMixin:
+class JrnMixin(JrnTailMixin):
 
     @contextlib.contextmanager
     def _full_sync(self):
@@ -101,16 +103,20 @@ class JrnMixin:
             self._tx_note(self._TX_COUNTERS)
         return self.jrn_meta()
 
-    def jrn_rearm(self, *, why: str) -> dict:
+    def jrn_rearm(self, *, why: str, finalize_at: int | None = None) -> dict:
         """Гость, уступивший эпоху, снова держатель по слову администратора резерва: эпоха + 1,
         точка — последнее применённое, и номера после неё — событиям новой эпохи (их основа
         применяет строго подряд с точки + 1). Отложенный хвост (`hold`: точки не было, правки
         в базе, чужого после него не применено) — обратно в jrn_events под новую эпоху теми же
         номерами; иначе счётчик номеров опускается до точки (откаченный хвост `wait` и новые
-        решения — с точки + 1). Одной транзакцией под FULL. Сторож — в ней же: номера после
-        точки не ровно события новой эпохи подряд — ValueError, ничего не меняется."""
+        решения — с точки + 1). `finalize_at` — сначала откатить отложенный хвост по эту точку
+        (jrn_tail_finalize) — той же транзакцией: сторож не пустил — хвост остаётся отложенным, а
+        не откаченным с точкой, которую держатель заведомо не примет. Одной транзакцией под FULL.
+        Сторож — в ней же: номера после точки не ровно события новой эпохи подряд — ValueError,
+        ничего не меняется. Ответ — строка эпохи и `finalized` — сколько откачено."""
         with self._full_sync() as c:
             c.execute("UPDATE jrn_meta SET why = why WHERE id = 1")      # замок писателя — до проверки
+            finalized = self._tail_finalize_in(c, int(finalize_at)) if finalize_at is not None else 0
             row = c.execute("SELECT epoch, holder, applied, acked FROM jrn_meta WHERE id = 1").fetchone()
             if row is None or row[1] == "self":
                 raise ValueError("держатель уже здесь")
@@ -132,7 +138,9 @@ class JrnMixin:
             if int(top) != fork + len(held) or mine != held:
                 raise ValueError(f"номера после точки {fork}: счётчик {top}, событий {len(mine)}")
             self._tx_note(self._TX_COUNTERS)
-        return self.jrn_meta()
+        if finalize_at is not None:
+            self._tail_finalized_log(int(finalize_at), finalized)
+        return {**self.jrn_meta(), "finalized": finalized}
 
     def jrn_adopt_epoch(self, epoch: int) -> None:
         """В следовании: номер эпохи — держателя (он открылся сам после аварии, или моя
@@ -175,89 +183,6 @@ class JrnMixin:
                 yield
             finally:
                 c.execute("UPDATE jrn_meta SET applying = 0 WHERE id = 1")
-
-    def jrn_tail_held(self) -> bool:
-        """Хвост отложен: точка расхождения ещё не известна."""
-        return bool(self._connection().execute("SELECT 1 FROM jrn_tail WHERE state = 'hold' LIMIT 1").fetchone())
-
-    @staticmethod
-    def _tail_keys_load(c) -> dict:
-        """Отложенные закрытые ключи устройств хвоста (`rsv_tail_keys`): открытый → закрытый."""
-        import json
-        raw = _state.get(c, "rsv_tail_keys")
-        try:
-            keys = json.loads(raw) if raw else {}
-        except ValueError:
-            keys = {}
-        return keys if isinstance(keys, dict) else {}
-
-    def _jrn_keys_stash(self, c, events: list) -> None:
-        """Закрытые ключи устройств, которые откат удалит (вставки хвоста): держатель вернёт
-        устройство без ключа (его у бота на резерве нет) — ключ ждёт тут (rsv_tail_keys)."""
-        import json
-        keys = {}
-        for ev in events:
-            if ev.t == "devices" and ev.op == "I" and ev.k.get("id") is not None:
-                row = c.execute("SELECT public_key, private_key FROM devices WHERE id = ?", (ev.k["id"],)).fetchone()
-                if row is not None and row[0] and row[1]:
-                    keys[str(row[0])] = str(row[1])
-        if not keys:
-            return
-        _state.put(c, "rsv_tail_keys", json.dumps({**self._tail_keys_load(c), **keys}))
-
-    def jrn_keys_restore(self) -> int:
-        """Устройства из отложенных ключей вернулись событиями держателя без закрытого ключа —
-        ключ на место (под applying: у следующего запись секрета иначе запрещена)."""
-        import json
-        keys = self._tail_keys_load(self._connection())
-        if not keys:
-            return 0
-        n = 0
-        with self._tx() as c:
-            c.execute("UPDATE jrn_meta SET applying = 1 WHERE id = 1")
-            try:
-                for pub, priv in list(keys.items()):
-                    cur = c.execute("UPDATE devices SET private_key = ? WHERE public_key = ? AND "
-                                    "(private_key IS NULL OR private_key = '')", (priv, pub))
-                    if cur.rowcount:
-                        n += 1
-                        keys.pop(pub)
-            finally:
-                c.execute("UPDATE jrn_meta SET applying = 0 WHERE id = 1")
-            _state.put(c, "rsv_tail_keys", json.dumps(keys) if keys else "")
-            self._tx_note(self._TX_COUNTERS)
-        return n
-
-    def jrn_tail_finalize(self, fork: int) -> int:
-        """Точка расхождения известна (fork — последний номер, который есть у держателя): события
-        хвоста по fork у него есть — прочь из хвоста, в базе остаются; после — откатить в базе
-        (rsvjrn.apply.undo под applying = 1, база — на точке расхождения) и отдать к отправке
-        (state wait). Применённое (`applied`) поднимается до fork, если было ниже; выше — не
-        опускается: события держателя после fork могли уже лечь (jrn_adopt_epoch, пачки до
-        этой подготовки). Одной транзакцией. Число откаченных."""
-        import logging
-        from awgbot.util.rsvjrn.apply import Event, undo
-        fork = int(fork)
-        log = logging.getLogger("awgbot.db")
-        with self._tx() as c:
-            c.execute("DELETE FROM jrn_tail WHERE state = 'hold' AND i <= ?", (fork,))
-            rows = c.execute("SELECT i, e, t, op, k, c, o, at FROM jrn_tail WHERE state = 'hold' ORDER BY i").fetchall()
-            if rows:
-                events = [Event.from_row(tuple(r)) for r in rows]
-                self._jrn_keys_stash(c, events)
-                c.execute("UPDATE jrn_meta SET applying = 1 WHERE id = 1")
-                try:
-                    lost = undo(c.connection, events)
-                finally:
-                    c.execute("UPDATE jrn_meta SET applying = 0 WHERE id = 1")
-                for ev, why in lost:
-                    log.warning("журнал: событие хвоста %s (%s %s) не откатилось: %s", ev.i, ev.op, ev.t, why)
-                c.execute("UPDATE jrn_tail SET state = 'wait' WHERE state = 'hold'")
-            c.execute("UPDATE jrn_meta SET applied = ? WHERE id = 1 AND applied < ?", (fork, fork))
-            self._tx_note(self._TX_COUNTERS)
-        if rows:
-            log.warning("журнал: хвост старой эпохи после %s — %d событий откачено, уйдут держателю", fork, len(rows))
-        return len(rows)
 
     def _jrn_meta_set(self, why: str, *, keep_own: bool = False, **fields) -> dict:
         """Переход эпохи одной транзакцией с synchronous = FULL. Уход в следование от
@@ -459,38 +384,3 @@ class JrnMixin:
         cur.executemany("INSERT INTO jrn_counts (month, device_id, rx, tx, rf_rx, rf_tx, hs) "
                         f"SELECT COALESCE({_state.value_sql('last_monthly_reset')}, ?), "
                         f"?, ?, ?, ?, ?, ? {triggers.CAPTURE_FROM}", [(month, *r) for r in rows])
-
-    # ── хвост старой эпохи ────────────────────────────────────────────────────
-
-    def jrn_tail_rows(self, states: tuple[str, ...] = ("wait",)) -> list:
-        """События хвоста (свои, после точки расхождения) — по порядку: `wait` — откачены,
-        к отправке; `hold` — отложены до точки расхождения."""
-        from awgbot.util.rsvjrn.apply import Event
-        marks = ", ".join("?" for _ in states)
-        rows = self._connection().execute(f"SELECT i, e, t, op, k, c, o, at FROM jrn_tail WHERE state IN ({marks}) "
-                                          "ORDER BY i", tuple(states)).fetchall()
-        return [Event.from_row(tuple(r)) for r in rows]
-
-    def jrn_tail_drop_held(self) -> None:
-        """Отложенный хвост (точки не было) — прочь: правки так и остались в базе."""
-        with self._tx() as c:
-            c.execute("DELETE FROM jrn_tail WHERE state = 'hold'")
-            self._tx_note(self._TX_COUNTERS)
-
-    def jrn_tail_drop(self) -> None:
-        with self._tx() as c:
-            c.execute("DELETE FROM jrn_tail")
-            self._tx_note(self._TX_COUNTERS)
-
-    def jrn_rebase(self, events: list, before_commit=None, *, sender=None):
-        """Хвост второй стороны — поверх моей базы (держатель): rsvjrn.rebase обычным
-        соединением — перенесённое захватывается событиями моей эпохи."""
-        from awgbot.agent import access_cache
-        from awgbot.util.rsvjrn import rebase
-        conn = self._connection()
-        if conn.in_transaction:
-            conn.commit()
-        res = rebase.rebase(conn, events, before_commit=before_commit, sender=sender)
-        self._hot_state_drop()                          # коммит мимо _tx: перенесённое пишет и состояние переезда
-        access_cache.invalidate_all()
-        return res

@@ -185,7 +185,7 @@ def _tail_opened(duo, res, *, fork: int, n: int, epoch: int) -> None:
     """Открытие с хвостом гостя: правок гостя в базе ещё нет, чужие строки целы, хвост — к переносу."""
     with duo.as_guest():
         m = duo.gdb.jrn_meta()
-        tail = duo.gdb.jrn_tail_rows()
+        tail = duo.gdb.jrn_tail_rows(("open",))
         assert (res.guest_tail, res.guest_events, res.fork, res.epoch) == (n, 0, fork, epoch), res
         assert (m["holder"], m["role"], int(m["epoch"])) == ("self", "holder", epoch), m
         assert int(m["fork_i"]) == int(m["applied"]) == int(m["acked"]) == fork, m
@@ -257,7 +257,7 @@ def test_primary_events_of_a_lower_epoch_after_the_guest_epoch_began_are_its_tai
     with duo.as_guest():
         assert {"Гостевая", "Гостевая2"} <= set(names(duo.gdb)) and "Пётр" not in names(duo.gdb)
         assert orphans(duo.gdb) == []
-        assert duo.gdb.jrn_tail_rows() == []
+        assert duo.gdb.jrn_tail_rows(("wait", "hold", "open")) == []
 
 
 # ── разрыв журнала гостя — числом ───────────────────────────────────────────

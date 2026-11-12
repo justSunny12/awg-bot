@@ -25,16 +25,18 @@ opener.py — часть пакета rsvjrn (см. __init__): база гост
 у досылки резерва, route._keep_need_epoch). Записи меньшей эпохи после начала
 большей — хвост своей стороны, а не история:
 
-- хвост основы — её события эпохи ниже эпохи гостя с номером не раньше начала
-  эпохи гостя (основа писала, не зная о госте): в базу не идут, историей основы
-  считается то, что до них; число — в отчёт;
+- хвост основы — её события эпохи ниже той, что держит их номер (основа писала, не
+  зная о госте): в базу не идут, а её события эпохи, которая свой номер держит,
+  после них — идут; номера между ними держат записи гостя (основа писала поверх
+  них, взяв эпоху после следования) — история линии собирается поштучно из обоих
+  хранилищ; число хвоста — в отчёт;
 - хвост гостя — его записи эпохи ниже эпохи истории основы (взятых её событий и
   снимка; отметка резерва сюда не входит) с номером не раньше её начала — номера
   первого её события здесь. Эпоха истории уже в снимке — начала не знать, а
   правки гостя после номера снимка могли войти в снимок под другими номерами
   (основа переносила их своим хвостом): тогда журнал гостя читается как прежде.
-  Хвост в базу не применяется: он ложится в `jrn_tail` к переносу, как
-  у гостя, которому вернули право записи, а гость переносит его сам после старта
+  Хвост в базу не применяется: он ложится в `jrn_tail` к переносу (своим
+  состоянием `open`), а гость переносит его сам после старта
   общим правилом переноса (journal/guestj_tail). Без этого записи гостя по точку
   пропускались бы молча, а остальные ложились бы поверх чужой истории и уходили
   основе как его решения. Исключение — у гостя на диске сегмент эпохи выше
@@ -46,6 +48,11 @@ opener.py — часть пакета rsvjrn (см. __init__): база гост
 этой эпохи по отмеченный номер не берутся — они в снимке, возможно под другими
 номерами; после него — хвост гостя к переносу, где бы ни был номер снимка. Метки
 нет — как прежде.
+
+Сторона события при приёме — по его эпохе: эпоха, которую держал гость (его
+журнал на диске, метка снимка), — событие гостя, каким бы хранилищем оно ни
+пришло (основа после следования досылает резерву историю линии вместе с
+применёнными событиями гостя), и приём у него — правилом гостя.
 
 Пока хвостов нет, открытие собирает базу ровно как без этого правила.
 """
@@ -61,6 +68,11 @@ from awgbot.util import jsonfile, timeutil
 
 from . import apply as _apply, counts, event, moved
 from .segments import Store
+
+
+# Ключ строки хвоста из открытия в `jrn_tail` — номер записи плюс это число (infra/db jrntail): уступка
+# эпохи кладёт свои события туда же по их номерам, а номера новой эпохи совпадают с номерами хвоста
+TAIL_OPEN_KEY = 1 << 48
 
 
 @dataclass
@@ -139,16 +151,46 @@ def _kept(ev: _apply.Event, moved: tuple[int, int] | None) -> bool:
     return moved is None or ev.e != moved[0] or ev.i > moved[1]
 
 
+def epoch_at(n: int, starts: dict[int, int]) -> int | None:
+    """Эпоха, которая держит номер n: старшая из начавшихся не позже него (`starts` — эпоха → первый
+    номер); ни одна не начиналась — None. То же правило, что у досылки резерва (route._keep_need_epoch)."""
+    return max((e for e, first in starts.items() if first <= n), default=None)
+
+
+def _starts(*evs: list[_apply.Event]) -> dict[int, int]:
+    out: dict[int, int] = {}
+    for got in evs:
+        for ev in got:
+            out[ev.e] = min(out.get(ev.e, ev.i), ev.i)
+    return out
+
+
+def _line(base_ev: list[_apply.Event], seen: list[_apply.Event], snap_i: int) -> list[_apply.Event]:
+    """История линии после снимка по правилу эпох поштучно: на каждый номер — запись той эпохи, что
+    его держит, из хранилища основы или из журнала гостя (основа, взявшая эпоху после следования,
+    писала поверх его записей), по последнюю запись основы, которая свой номер держит. Номер, который
+    держит запись, которой нет ни там, ни там, — конец истории: дальше её не собрать."""
+    starts = _starts(base_ev, seen)
+    held = [ev for ev in base_ev if ev.e >= (epoch_at(ev.i, starts) or 0)]
+    if not held:
+        return []
+    have = {ev.i: ev for ev in held}
+    guest = {ev.i: ev for ev in seen if ev.e >= (epoch_at(ev.i, starts) or 0)}
+    out: list[_apply.Event] = []
+    for n in range(snap_i + 1, held[-1].i + 1):
+        got = have.get(n) or guest.get(n)
+        if got is None:
+            break
+        out.append(got)
+    return out
+
+
 def _split(mine: Store, k: bytes, line: str, snap_i: int, snap_e: int, base_ev: list[_apply.Event],
            moved: tuple[int, int] | None = None) -> _Split:
     """Правило эпох (шапка): история основы без её хвоста и хвост гостя."""
     seen = [ev for ev in _opened(mine, k, line, snap_i) if _kept(ev, moved)]
     guest_e = max((ev.e for ev in seen), default=0)
-    hist = base_ev
-    if guest_e:
-        g_start = min(ev.i for ev in seen if ev.e == guest_e)
-        cut = next((n for n, ev in enumerate(base_ev) if ev.e < guest_e and ev.i >= g_start), len(base_ev))
-        hist = base_ev[:cut]
+    hist = _line(base_ev, seen, snap_i) if guest_e else base_ev
     hist_e = max([snap_e] + [ev.e for ev in hist])
     start = next((ev.i for ev in hist if ev.e == hist_e), snap_i + 1)
     out = _Split(hist, hist_e, None, start - 1, 0, [], moved)
@@ -170,6 +212,11 @@ def _split(mine: Store, k: bytes, line: str, snap_i: int, snap_e: int, base_ev: 
     out.tail = [ev for ev in out.tail_run if ev.e < hist_e and (
         (late and ev.i >= start) or (left and moved is not None and ev.e == moved[0]))]
     return out
+
+
+def _guest_epochs(mine: Store, k: bytes, line: str, moved: tuple[int, int] | None) -> set[int]:
+    """Эпохи, которые держал гость: его журнал на диске и метка снимка о перенесённом журнале гостя."""
+    return {ev.e for ev in _opened(mine, k, line, 0)} | ({moved[0]} if moved is not None else set())
 
 
 def _gap_n(store: Store, gap: int) -> int:
@@ -198,7 +245,9 @@ def build(db_path: str | Path, k: bytes, marks: dict, keep_dir: str | Path, gues
         res.gap_n = max(1, keep.last()[1] - res.gap + 1)   # от разрыва до последнего у резерва: всё это не взято
     sp = _split(mine, k, line, snap_i, snap_e, base_ev, moved.parse(marks))
     hist, tail = sp.hist, sp.tail or []
-    res.base_tail, res.guest_tail = len(base_ev) - len(hist), len(tail)
+    from_base = {id(ev) for ev in base_ev}
+    n_base = sum(id(ev) in from_base for ev in hist)            # в истории могут быть и записи гостя (_line)
+    res.base_tail, res.guest_tail = len(base_ev) - n_base, len(tail)
     fork = hist[-1].i if hist else snap_i
     covered = 0                                                 # последний номер записей гостя, уже бывших в снимке
     if sp.tail is None:
@@ -219,10 +268,14 @@ def build(db_path: str | Path, k: bytes, marks: dict, keep_dir: str | Path, gues
             if val:
                 _state.put(con, key, val)
         con.commit()
-        # события основы (до точки расхождения) и свои, гостя (после): приём — по стороне каждого
-        done = _apply.apply(con, hist + guest_ev, sender=lambda ev: ev.i > fork)
+        # приём — по стороне каждого события, а сторона — по эпохе: событие эпохи гостя — его, каким бы
+        # хранилищем оно ни пришло (после следования основа досылает резерву историю линии вместе с
+        # применёнными событиями гостя — приём основы их историю не пропустил бы, а она не потеряна)
+        guest_es = _guest_epochs(mine, k, line, sp.moved)
+        done = _apply.apply(con, hist + guest_ev,
+                            sender=lambda ev: id(ev) not in from_base or ev.e in guest_es)
         res.lost = len(done.lost)
-        res.events, res.guest_events, res.fork = len(hist), len(guest_ev), fork
+        res.events, res.guest_events, res.fork = n_base, len(guest_ev) + len(hist) - n_base, fork
         month = counts.current_month(con)
         con.execute("INSERT INTO jrn_seen (host, s) VALUES (?, ?) ON CONFLICT(host) DO UPDATE SET s = excluded.s",
                     (f"{line}:a", cb))                          # пачки основы по cb — в снимке
@@ -275,7 +328,8 @@ def build(db_path: str | Path, k: bytes, marks: dict, keep_dir: str | Path, gues
             # счётчик номеров — на точке: перенесённое ляжет событиями новой эпохи с точки + 1 подряд (основа
             # применяет строго так); отметка хвоста — его эпоха, точка, момент и «из открытия» (переносит гость сам)
             con.executemany("INSERT OR REPLACE INTO jrn_tail (i, e, t, op, k, c, o, at, state) "
-                            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'wait')", [ev.row() for ev in tail])
+                            "VALUES (? + ?, ?, ?, ?, ?, ?, ?, ?, 'open')",
+                            [(r[0], TAIL_OPEN_KEY, *r[1:]) for r in (ev.row() for ev in tail)])
             _state.put(con, "rsv_tail", json.dumps({"e": max(ev.e for ev in tail), "F": sp.tail_f,
                                                     "at": timeutil.now_iso(), "open": True}, ensure_ascii=False))
         con.commit()

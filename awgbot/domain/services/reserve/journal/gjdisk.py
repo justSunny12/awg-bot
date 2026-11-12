@@ -17,7 +17,7 @@ _wire.inject(_m, {
 })
 _m.ReserveGuestDiskMixin = _wire.mixin('ReserveGuestDiskMixin', _m, '',
     methods=(
-        'reserve_gj_moved_sweep', 'reserve_jrn_stale_disk',
+        'reserve_gj_moved_sweep', 'reserve_gj_moved_st_part', 'reserve_jrn_stale_disk',
     ),
 )
 sys.modules[__name__] = _m

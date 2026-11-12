@@ -37,9 +37,7 @@ FENCE_WHY = "уступка эпохи ждёт переноса хвоста и
 def _gj_open_tail_clash(self) -> bool:
     """Уступка сейчас затёрла бы записи хвоста из открытия: свои неподтверждённые события этой эпохи
     (их уступка откладывает в хвост) — под номерами его записей."""
-    if not self.rsv_get("rsv_tail").get("open"):
-        return False
-    tail = {ev.i for ev in self.db.jrn_tail_rows(("wait",))}
+    tail = {ev.i for ev in self.db.jrn_tail_rows(("open",))}
     if not tail:
         return False
     meta = self.db.jrn_meta()

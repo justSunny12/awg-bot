@@ -17,7 +17,8 @@ _wire.inject(_m, {
 })
 _m.ReserveGuestTailMixin = _wire.mixin('ReserveGuestTailMixin', _m, '',
     methods=(
-        '_gj_tail_move', '_gj_open_tail', '_gj_open_tail_do', '_gj_open_tail_held', '_tail_mark_put',
+        '_gj_tail_move', '_gj_open_tail', '_gj_open_tail_do', '_gj_own_tail_unmoved', '_gj_own_fence',
+        '_gj_own_refence', '_tail_mark_get', '_tail_mark_put',
     ),
 )
 sys.modules[__name__] = _m

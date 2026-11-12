@@ -136,6 +136,41 @@ def _c9d_records(self, line: str, e: int, after: int) -> list[bytes] | None:
     self.__dict__.pop("_c9d_oserr", None)
     return [r for r in store.events(after=after, epoch=e) if event.head(r).line == line]
 
+def reserve_gj_disk_done(self, mine: dict | None) -> None:
+    """`st.jrn.mine.gj_moved{e, upto}` основы: журнал её бота эпохи e она перенесла по upto и
+    правок с диска больше не ждёт — журнал гостя на моём диске снять, если гость не поднят и зона
+    не поднимается, на диске — журнал этой эпохи и не дальше перенесённого. Иначе — не трогать,
+    строкой журнала (одной на слово). Мой следующий `st` без журнала гостя снимает её метку (gjdisk)."""
+    gm = (mine or {}).get("gj_moved") if isinstance(mine, dict) else None
+    line = self.reserve_keep_line()
+    if not isinstance(gm, dict) or not line or str((mine or {}).get("line") or "") != line:
+        return
+    try:
+        e, upto = int(gm["e"]), int(gm["upto"])
+    except (KeyError, TypeError, ValueError):
+        return
+    disk = {} if self.reserve_hosting() else self._keep_guest_disk(line)
+    if not disk and not self.reserve_hosting():
+        return                                            # снимать нечего
+    gj_e, gj_last = int(disk.get("gj_e") or 0), int(disk.get("gj_last") or 0)
+    why = ("гость поднят" if self.reserve_hosting() else "зона не свободна" if self.reserve_in() != "idle"
+           else f"на диске журнал эпохи {gj_e}" if gj_e != e else f"на диске по {gj_last}" if gj_last > upto else "")
+    if why:
+        if self.__dict__.get("_gj_done_told") != (e, upto, why):
+            self.__dict__["_gj_done_told"] = (e, upto, why)
+            log.info("резерв: «%s» перенесла журнал своего бота эпохи %s по %s — журнал на диске не снимаю: %s",
+                     self.reserve_peer_name(), e, upto, why)
+        return
+    try:
+        self.guest_jrn_store().wipe()
+    except OSError as ex:
+        log.warning("резерв: журнал бота «%s» на диске не снят: %s", self.reserve_peer_name(), ex)
+        return
+    self.__dict__.pop("_keep_gj_cache", None)
+    self.__dict__.pop("_gj_done_told", None)
+    log.info("резерв: «%s» перенесла журнал своего бота эпохи %s по %s — журнал на диске снят", self.reserve_peer_name(),
+             e, upto)
+
 def _c9d_jev(self, line: str, e: int, recs: list[bytes]) -> list[tuple]:
     group = event.runs(recs, EV_BYTES)[0]
     g0 = event.head(group[0])

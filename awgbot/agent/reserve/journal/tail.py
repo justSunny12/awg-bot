@@ -29,13 +29,13 @@ jrn, состояние `hold`); когда точка расхождения F 
 записям спорного, снимок всего списка) — tail_notes.
 
 Уведомление — одно на перенос: Т-Ж5, если ничего не заменено, иначе сводное
-с заменённым; шлёт бот основы (свой хвост гостя при возврате ему права записи —
-сам гость, guestj): хвост бота на резерве, пришедший `jtail`, — сразу после
+с заменённым; шлёт бот основы (свой хвост гостя — сам гость, ownmove): хвост бота на резерве, пришедший `jtail`, — сразу после
 переноса; С9 — после возврата (`reserve_c9_notes`); свой хвост после аварии —
 после возврата, отдельным сообщением сразу за Т-РУ5б (`reserve_tail_notes`).
 Пока свой хвост не перенесён — возврат и обновление ждут, но не дольше
 TAIL_WAIT_S: дальше не держит, и после возврата основа переносит его сама
-поверх своей базы (`reserve_tail_self`, вариант «self»). Пока ждём правки
+поверх своей базы (`reserve_tail_self`, вариант «self», — ownmove: свой перенос
+одним разом). Пока ждём правки
 бота на резерве («вернуть без резерва») — обновление отказывает.
 """
 from __future__ import annotations
@@ -43,11 +43,9 @@ from __future__ import annotations
 import json
 import time
 
-from awgbot.common import config
-from awgbot.proto import events      # не «ev»: здесь так зовут событие журнала
 from awgbot.common import livestep
 
-from awgbot.agent.kernel.transit import Notification, ServiceError
+from awgbot.agent.kernel.transit import ServiceError
 from awgbot.agent.reserve.journal import gjdisk
 from awgbot.agent.reserve.journal.ship import EV_BYTES, epoch_sane
 import logging
@@ -64,11 +62,9 @@ ClientBlock: Any = None                             # awgbot.agent.blocks.Client
 DeviceBlock: Any = None                             # awgbot.agent.blocks.DeviceBlock — в момент вызова
 awg: Any = None                                     # awgbot.infra.awg — в момент вызова
 event: Any = None                                   # awgbot.util.rsvjrn.event — в момент вызова
-rt: Any = None                                      # awgbot.domain.notices.reserve_tail — в момент вызова
 ReserveTailMixin: Any = None                        # прежний класс-примесь: собирает прежний путь
 
 TAIL_RESEND_S = 60
-TAIL_SELF_TELL = 5                # неудач переноса своего хвоста подряд — до уведомления админу
 TAIL_WAIT_S = 10 * 60             # свой хвост без ответа держателя дольше — возврат не держит, после него хвост переносит основа
 DISPUTED_MAX = 2000                # в jtail_ok — не больше; сверх — числом `more`, сами — строкой журнала
 # {what} — одно действие в именительном падеже («обновление», «восстановление»): «станет возможным» — средний род
@@ -126,26 +122,36 @@ def reserve_tail_finalize(self, fork: int) -> None:
     try:
         if not self.db.jrn_tail_held():
             return
-        meta = self.db.jrn_meta()
         held = self.db.jrn_tail_rows(("hold",))
-        top = max((ev.i for ev in held), default=0)
         fork = int(fork)
-        try:                                              # у резерва моих номеров бывает больше (пропало питание)
-            keep_last = int((self.reserve_peer_state().get("jrn_keep") or {}).get("last") or 0)
-        except (TypeError, ValueError):
-            keep_last = 0
-        if not int(meta["acked"]) <= fork <= max(top, int(meta["acked"]), keep_last):
-            log.warning("резерв: точка расхождения %s вне моих номеров (подтверждено %s, хвост по %s) — пропущена",
-                        fork, meta["acked"], top)
+        if not self._tail_fork_ok(fork, held):
             return
         n = self.db.jrn_tail_finalize(fork)
     except Exception as e:                                # noqa: BLE001
         log.warning("резерв: хвост не подготовлен: %s", e)
         return
     if n:
-        e = max((ev.e for ev in held), default=0)
-        self._tail_mark_put(e, fork)                      # хвост из открытия — с прежней отметкой (guestj_tail)
-        self.reserve_tail_undo_peers()
+        self._tail_finalized(held, fork)
+
+def _tail_fork_ok(self, fork: int, held: list) -> bool:
+    """Точка расхождения — моя: не ниже подтверждённого и не дальше моего последнего номера."""
+    meta = self.db.jrn_meta()
+    top = max((ev.i for ev in held), default=0)
+    try:                                                  # у резерва моих номеров бывает больше (пропало питание)
+        keep_last = int((self.reserve_peer_state().get("jrn_keep") or {}).get("last") or 0)
+    except (TypeError, ValueError):
+        keep_last = 0
+    if not int(meta["acked"]) <= int(fork) <= max(top, int(meta["acked"]), keep_last):
+        log.warning("резерв: точка расхождения %s вне моих номеров (подтверждено %s, хвост по %s) — пропущена",
+                    fork, meta["acked"], top)
+        return False
+    return True
+
+def _tail_finalized(self, held: list, fork: int) -> None:
+    """Хвост откачен по точке: отметка к отправке и пиры за ним."""
+    e = max((ev.e for ev in held), default=0)
+    self._tail_mark_put(e, fork)                          # хвост из открытия — под своей отметкой (guestj_tail)
+    self.reserve_tail_undo_peers()
 
 def reserve_tail_undo_peers(self) -> None:
     """Хвост откачен в базе — и пиры за ним: заведённые хвостом устройства — с
@@ -171,7 +177,7 @@ def reserve_tail_undo_peers(self) -> None:
 def _tail_parts(self) -> list[dict]:
     """Хвост частями `jtail` (записи вида «хвост» под K); больше MAX_CHUNKS частей — первые."""
     rows = self.db.jrn_tail_rows()
-    meta_t = self.rsv_get("rsv_tail")
+    meta_t = self._tail_mark_get()                       # хвост уступки, и рядом с хвостом из открытия (guestj_tail)
     if not rows or meta_t.get("F") is None:
         return []
     k, line = self.reserve_k(), self.db.jrn_line()
@@ -225,56 +231,20 @@ def reserve_tail_settle(self) -> list[tuple]:
     и бот на резерве его уже не примет (ему — `jstale`). Перенести здесь, как после
     возврата; не вышло — повтор раз в TAIL_RESEND_S, после TAIL_SELF_TELL неудач —
     админу. В отъезде и возврате — свой путь (`_return_done`)."""
-    if getattr(self, "guest", False) or self.reserve_out() != "home" or not self.reserve_tail_pending():
+    if getattr(self, "guest", False) or self.reserve_out() != "home":
         return []
+    if not self.reserve_tail_pending() and not self.reserve_own_moved_pending():
+        return []                                         # перенос, оборванный после фиксации, — доделать (ownmove)
     if self.db.jrn_meta()["role"] != "holder":
         return []
     now = time.monotonic()
     if now < float(self.__dict__.get("_tail_self_next") or 0):
         return []
     self.__dict__["_tail_self_next"] = now + TAIL_RESEND_S
-    notes = self.reserve_tail_self()
+    notes = self.reserve_tail_self()                      # ownmove
     if not self.reserve_tail_pending():
         self.reserve_tail_keys_clear()
     return [("notify", notes)] if notes else []
-
-def reserve_tail_self(self) -> list[Notification]:
-    """Держатель здесь, а свой хвост бот на резерве так и не принял (после возврата или
-    при становлении держателем без возврата) — перенести самой поверх своей базы;
-    уведомление — вариант «self». Не вышло — хвост остаётся, зовущий повторит."""
-    if not self.reserve_tail_pending() or self.db.jrn_meta()["role"] != "holder":
-        return []
-    evs = self.db.jrn_tail_rows()
-    meta_t = self.rsv_get("rsv_tail")
-    log.warning("резерв: хвост эпохи %s (%d событий) бот на «%s» не принял — переношу здесь",
-                meta_t.get("e"), len(evs), self.reserve_peer_name())
-    before = self.db.jrn_last_i()
-    try:
-        rpt = self.db.jrn_rebase(evs, sender=bool(getattr(self, "guest", False)))   # хвост свой
-    except Exception as ex:                                # noqa: BLE001
-        fails = int(self.__dict__.get("_tail_self_fails") or 0) + 1
-        self.__dict__["_tail_self_fails"] = fails
-        log.error("резерв: свои изменения не перенесены (%d): %s", fails, ex)
-        if fails == TAIL_SELF_TELL:                        # один раз на эпизод: дальше — строки журнала
-            return [Notification(tg_id=int(config.ADMIN_ID), text=rt.tail_self_failed(self.reserve_peer_name(), str(ex)),
-                                 kind=events.evt_reserveJournal_tail_self_failed)]
-        return []
-    self.__dict__.pop("_tail_self_fails", None)
-    self._tail_self_done(before)
-    log.info("резерв: свой хвост: %d событий, перенесено %d, спорных %d, пропущено %d", len(evs), rpt.moved,
-             len(rpt.disputed), rpt.skipped)
-    if rpt.disputed:
-        log.info("резерв: свой хвост: спорные: %s", rpt.disputed)
-    return self._tail_notes("self", rpt.moved, rpt.disputed, len(rpt.disputed))
-
-def _tail_self_done(self, before: int) -> None:
-    """Свой хвост лёг поверх своей базы (события моей эпохи после before): пиры и сроки по ним,
-    отложенные ключи — на место, хвост снят. Общее у «перенести здесь» и у гостя, которому
-    администратор резерва вернул право записи (journal/guestj)."""
-    self._tail_side_effects(before)
-    self.db.jrn_keys_restore()                            # вставки хвоста — без закрытого ключа: он отложен
-    self.db.jrn_tail_drop()
-    self.rsv_put("rsv_tail", None)
 
 # ── держатель: приём ────────────────────────────────────────────────────
 def _tail_expected(self, e: int, fork: int) -> str:
@@ -377,11 +347,12 @@ def _tail_reply(self, done: dict) -> list[tuple]:
     chunks = pairproto.chunks(blob)
     return [(send, "jtail_ok", {**reply, "part": n, "parts": len(chunks), "blob": c}) for n, c in enumerate(chunks)]
 
-def _tail_side_effects(self, before: int, report: bool = False) -> None:
-    """Перенесённое хвостом — события моей эпохи после before: пиры и блокировки по ним,
-    пересчёт сроков по итогу; report — это правки бота на резерве (С9): они идут и в
-    сводку эпохи Т-РУ5б со строками «проверь глазами», как при следовании."""
-    evs = self.db.jrn_events_after(before, 100000)
+def _tail_side_effects(self, before: int, report: bool = False, upto: int | None = None) -> None:
+    """Перенесённое хвостом — события моей эпохи после before (по upto, если назван: свой перенос
+    доделывается по отметке, ownmove): пиры и блокировки по ним, пересчёт сроков по итогу; report —
+    это правки бота на резерве (С9): они идут и в сводку эпохи Т-РУ5б со строками «проверь
+    глазами», как при следовании."""
+    evs = [ev for ev in self.db.jrn_events_after(before, 100000) if upto is None or ev.i <= upto]
     if report:
         self._follow_after(evs, self._follow_watch())
     else:
@@ -432,14 +403,13 @@ def reserve_tail_ok_in(self, body: dict) -> list[tuple]:
     part, parts = int(body.get("part") or 0), int(body.get("parts") or 1)
     if not 0 <= part < parts <= pairproto.MAX_CHUNKS:
         return []
-    meta_t = self.rsv_get("rsv_tail")
+    meta_t = self._tail_mark_get()
     mine = (meta_t.get("e"), meta_t.get("F"))
     if not self.reserve_tail_pending() or mine != (body.get("e"), body.get("F")):
         log.info("резерв: ответ на хвост %s/%s — не на мой (%s/%s) — пропущен", body.get("e"), body.get("F"), *mine)
         return []
     if getattr(self, "guest", False):
-        self.db.jrn_tail_drop()
-        self.rsv_put("rsv_tail", None)
+        self._tail_answered()
         log.info("гость: хвост перенесён основой (%s), спорных %s", body.get("moved"), body.get("disputed_n"))
         return []
     blob = self._tail_assemble("_tail_acc_ok", [body.get("e"), body.get("F"), parts], part, parts,
@@ -460,8 +430,7 @@ def reserve_tail_ok_in(self, body: dict) -> list[tuple]:
     self.rsv_update("rsv_out", tail_report={"moved": int(body.get("moved") or 0), "disputed": disputed,
                                             "total": int(body.get("disputed_n") or 0)},
                     tail_skip=rng if len(rng) == 2 else None)   # мой же хвост вернётся его событиями — не «с резерва»
-    self.db.jrn_tail_drop()
-    self.rsv_put("rsv_tail", None)
+    self._tail_answered()
     log.info("резерв: хвост этой базы перенесён на «%s»: %s, спорных %s", self.reserve_peer_name(),
              body.get("moved"), body.get("disputed_n"))
     return []

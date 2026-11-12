@@ -1,12 +1,13 @@
 """Хвост из открытия у гостя, уступившего эпоху до первого такта (journal/guestj_tail.py:
-_gj_open_tail_held, _tail_mark_put; journal/guestj.py: такт; journal/tail.py: reserve_tail_finalize).
+_tail_mark_get, _tail_mark_put; journal/guestj.py: такт; journal/tail.py: reserve_tail_finalize).
 
 Открытие отложило хвостом записи гостя прежней эпохи; до первого такта журнала основа взяла эпоху
 выше, и гость уступил (её `jstale` с точкой или проба кворума). Хвост из открытия основе не шлётся
 никогда — её точка не точка хвоста, и она его не примет: он ждёт, как отложенный, а переносит его сам
 гость, когда снова держатель, — возврат права записи администратором резерва. Правки гостя после
-открытия, ставшие при уступке его хвостом, тоже не уходят основе отдельно: отметка хвоста из
-открытия переживает подготовку нового хвоста, и возврат права записи переносит оба. После
+открытия, ставшие при уступке его хвостом, лежат рядом под своим состоянием и своей отметкой (запись
+уступки не вытесняет записей хвоста из открытия) и уходят основе по её точке, как обычный хвост
+уступки; отметка хвоста из открытия переживает и подготовку, и снятие хвоста уступки. После
 возвращения основы базы сходятся.
 
 Мир — основа «Alpha», резерв «Beta» и гость на трёх базах (tests/integration/_reserve_jrn_duo.py).
@@ -62,12 +63,12 @@ def _yield(duo, how: str, opened_e: int) -> None:
 def _silent(duo, ticks: int = 3) -> None:
     """Такты гостя: хвост основе не уходит, ждёт целиком с отметкой «из открытия»."""
     with duo.as_guest():
-        before = [x.i for x in duo.gdb.jrn_tail_rows(("wait", "hold"))]
+        before = [x.i for x in duo.gdb.jrn_tail_rows(("wait", "hold", "open"))]
         for _ in range(ticks):
             duo.clock.advance(61)
             out = duo.g.guest_jrn_tick()
             assert not [k for k, _b in out if k == "jtail"], out
-        assert [x.i for x in duo.gdb.jrn_tail_rows(("wait", "hold"))] == before
+        assert [x.i for x in duo.gdb.jrn_tail_rows(("wait", "hold", "open"))] == before
         assert duo.g.rsv_get("rsv_tail").get("open") is True
 
 
@@ -76,7 +77,7 @@ def _rearmed_and_converged(duo, *guest: str) -> None:
         duo.b.reserve_guest_ro_in(duo.g.guest_jrn_ro())
     _rearm(duo)
     with duo.as_guest():
-        assert duo.gdb.jrn_tail_rows(("wait", "hold")) == [] and duo.g.rsv_get("rsv_tail") == {}
+        assert duo.gdb.jrn_tail_rows(("wait", "hold", "open")) == [] and duo.g.rsv_get("rsv_tail") == {}
         got = names(duo.gdb)
         assert all(got.count(n) == 1 for n in guest) and orphans(duo.gdb) == [], got
     _back(duo)
@@ -92,23 +93,45 @@ def test_the_open_tail_waits_after_a_yield_and_the_rearm_moves_it(duo, how):
     _rearmed_and_converged(duo, "Гостевая", "Гостевая2")
 
 
-def test_a_new_tail_before_the_first_tick_keeps_the_open_mark_and_moves_with_it(duo):
+def test_a_new_tail_beside_the_open_tail_goes_to_the_primary_by_its_point(duo):
     """Правка гостя после открытия до первого такта (событие его эпохи, основе не дошло) при уступке с
-    точкой основы стала его хвостом: отметка хвоста из открытия на месте, основе не уходит ни тот, ни
-    другой; возврат права записи переносит оба."""
+    точкой основы стала его хвостом уступки: он лежит рядом с хвостом из открытия под своей отметкой и
+    уходит основе по её точке; хвост из открытия основе не идёт и ждёт целиком, его переносит возврат
+    права записи."""
     opened = _opened_with_tail(duo, "Гостевая")
     with duo.as_guest():
         f_open = int(duo.g.rsv_get("rsv_tail")["F"])
-        open_tail = [x.i for x in duo.gdb.jrn_tail_rows()]
+        open_tail = [x.i for x in duo.gdb.jrn_tail_rows(("open",))]
     gcreate(duo, "Поздняя")
     with duo.as_guest():
         mine = [x.i for x in duo.gdb.jrn_events_after(0, 1000, epoch=opened)]
         assert mine and not set(mine) & set(open_tail), f"условие: номера не пересекаются: {mine} {open_tail}"
     _yield(duo, "jstale", opened)
+    fork = int(duo.a.db.jrn_meta()["fork_i"])
     with duo.as_guest():
         mark = duo.g.rsv_get("rsv_tail")
         assert mark.get("open") is True and int(mark["F"]) == f_open, mark
-        assert [x.i for x in duo.gdb.jrn_tail_rows()] == sorted(open_tail + mine)
+        assert [x.i for x in duo.gdb.jrn_tail_rows(("open",))] == open_tail
+        assert [x.i for x in duo.gdb.jrn_tail_rows()] == mine
         assert "Поздняя" not in names(duo.gdb), "правка уступки не откачена"
+        out = duo.g.guest_jrn_tick()
+    jtail = [b for k, b in out if k == "jtail"]
+    assert jtail and all(b["F"] == fork for b in jtail), f"хвост уступки основе не ушёл по её точке: {out}"
+    duo.b_to_guest(duo.a_to_b(duo.b_to_a(duo.guest_to_b(out))))
+    got = names(duo.a.db)
+    assert got.count("Поздняя") == 1 and "Гостевая" not in got, got
+    with duo.as_guest():
+        assert duo.gdb.jrn_tail_rows() == [] and [x.i for x in duo.gdb.jrn_tail_rows(("open",))] == open_tail
+        mark = duo.g.rsv_get("rsv_tail")
+        assert mark.get("open") is True and int(mark["F"]) == f_open and not mark.get("y"), mark
     _silent(duo)
-    _rearmed_and_converged(duo, "Гостевая", "Поздняя")
+    with duo.as_guest():
+        duo.b.reserve_guest_ro_in(duo.g.guest_jrn_ro())
+    _rearm(duo)
+    with duo.as_guest():
+        assert duo.gdb.jrn_tail_rows(("wait", "hold", "open")) == [] and duo.g.rsv_get("rsv_tail") == {}
+        assert names(duo.gdb).count("Гостевая") == 1 and orphans(duo.gdb) == [], names(duo.gdb)
+    _back(duo)
+    for db in (duo.a.db, duo.gdb):
+        got = names(db)
+        assert all(got.count(n) == 1 for n in ("Гостевая", "Поздняя", "Пётр")) and orphans(db) == [], got

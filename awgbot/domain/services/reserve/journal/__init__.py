@@ -35,6 +35,8 @@ journal — эпоха и следование (журнал данных рез
   записи основе, следование до передачи бота, возврат без реплики;
 - `guestj_tail` — свой хвост гостя: перенос поверх его базы (возврат права
   записи, хвост, отложенный открытием по журналу);
+- `ownmove` — свой перенос хвоста одним разом: снятие хвоста и отметка
+  «перенесено» — транзакцией переноса, побочные действия и сводка — по отметке;
 - `guestj_yield` — уступка эпохи гостем, у которого хвост из открытия ещё не
   перенесён: сначала перенос, не вышел — уступка ждёт, решения не пишутся.
 
@@ -52,6 +54,7 @@ from .guestj import ReserveGuestJournalMixin
 from .guestj_tail import ReserveGuestTailMixin
 from .guestj_yield import ReserveGuestYieldMixin
 from .handover import ReserveHandoverMixin
+from .ownmove import ReserveOwnMoveMixin
 from .tail import ReserveTailMixin
 from .tail_notes import ReserveTailNotesMixin
 from .keep import ReserveKeepMixin
@@ -63,7 +66,7 @@ class ReserveJournalMixin(ReserveEpochMixin, ReserveFollowMixin, ReserveShipMixi
                           ReserveJournalRouteMixin, ReserveGuestJournalMixin, ReserveGuestTailMixin,
                           ReserveGuestYieldMixin, ReserveHandoverMixin, ReserveTailMixin,
                           ReserveTailNotesMixin, ReserveC9Mixin, ReserveC9WaitMixin, ReserveC9DeliverMixin,
-                          ReserveGuestDiskMixin):
+                          ReserveGuestDiskMixin, ReserveOwnMoveMixin):
     """Эпоха, следование, доставка и хранение журнала."""
 
 
