@@ -54,6 +54,11 @@ class Adapter:
     def bot_name(self):
         return getattr(self._s, "bot_name", "")
 
+    def bot_on(self) -> bool:
+        """Бот шлюза включён — его токен в настройках процесса."""
+        from awgbot.common import config
+        return bool(config.BOT_TOKEN)
+
 
 class Reserve:
     def __init__(self, services) -> None:

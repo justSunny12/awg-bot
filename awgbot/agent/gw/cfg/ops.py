@@ -13,21 +13,37 @@ from __future__ import annotations
 from typing import Any, Final
 
 from awgbot.agent.gw._kit import Rec
-from awgbot.agent.gw.cfg import _apply, _ask, _decide, _prints, _token, _txn
+from awgbot.agent.gw.cfg import _apply, _ask, _decide, _id1, _prints, _token, _txn
 from awgbot.agent.gw.cfg._ports import Guard, Host, Ports, Svc
 from awgbot.agent.gw.cfg.rekey import Rekey
 from awgbot.agent.gw.cfg.uplink import Uplink
+from awgbot.agent.identity.api import Api as IdentityApi
 from awgbot.agent.kernel.clock import Clock
 
 __all__ = ["Cfg", "Guard", "Host", "Ports", "Rekey", "Svc", "Uplink"]
 
 
 class Cfg:
-    def __init__(self, *, clock: Clock, ports: Ports) -> None:
+    def __init__(self, *, clock: Clock, ports: Ports, identity: IdentityApi | None = None) -> None:
+        """`identity` — идентичность шлюза: кто его администратор (раздел `admin`
+        новой формы). Сборка без неё (прежний объект, собранный отдельно от
+        агента) раздела `admin` не знает."""
         self.clock: Final = clock
         self.p: Final = ports
+        self.identity: Final = identity
         self.uplink: Final = Uplink(self)
         self.rekey: Final = Rekey(self)
+
+    # ── форма канала ────────────────────────────────────────────────────────
+    def spoken(self) -> bool:
+        return _id1.spoken(self)
+
+    def form(self) -> tuple[str, ...]:
+        """Перечень разделов документа той формы, которой говорят стороны."""
+        return _id1.names(self)
+
+    def admin_print(self) -> str:
+        return _id1.standing_print(self)
 
     # ── что стоит ───────────────────────────────────────────────────────────
     def link_conf(self) -> Any:
@@ -95,6 +111,9 @@ class Cfg:
     def mail_differs(self, value: Rec) -> list[str]:
         return _ask.mail_differs(self, value)
 
+    def mail_parts(self, value: Rec) -> list[str]:
+        return _ask.mail_parts(self, value)
+
     # ── транзакция env + link ───────────────────────────────────────────────
     def env_changes(self, env: Rec) -> Rec:
         return _txn.env_changes(self, env)
@@ -141,6 +160,12 @@ class Cfg:
     # ── токен бота шлюза ────────────────────────────────────────────────────
     def token_apply(self, value: Rec) -> Rec:
         return _token.token_apply(self, value)
+
+    def bot_apply(self, value: Rec) -> Rec:
+        return _token.bot_apply(self, value)
+
+    def bot_print(self) -> str:
+        return _token.bot_print(self)
 
     def token_join_waits(self) -> bool:
         return _token.join_waits(self)

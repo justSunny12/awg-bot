@@ -38,10 +38,12 @@ async def run_gateway() -> None:
     db = pkg.Database(config.DB_PATH)
     db.migrate_schema()                     # шаги схемы — только здесь, до первого чтения данных
     db.init_schema()
-    # Администратор шлюза — участник с ролью и привязкой терминала: на шлюзе, подключённом заново
-    # или перенастроенном, шаг схемы его не заводил — роль идёт за окружением установки
-    db.admin_sync(config.ADMIN_ID)
     services = GatewayServices(db)
+    # Администратор шлюза — участник с ролью и привязкой терминала в идентичности агента: его
+    # называет сопряжение и раздел документа, принятый на шлюзе. Окружение установки называет его,
+    # только пока участника нет (шаг схемы его не заводил); дальше окружение — зеркало
+    from awgbot.domain import adminid
+    adminid.start_gateway(services)
     services.first_start_note(fresh)        # «установлен» серверу — только в первый час
     services.adopt_installed_digest()       # digest выпуска от установщика, `awg-bot update` или самообновления — в базу
     with contextlib.suppress(OSError):
@@ -218,5 +220,6 @@ async def run_gateway() -> None:
         ])
         with contextlib.suppress(Exception):
             await bot.session.close()
+        adminid.stop()                          # номер администратора — снова из окружения
         with contextlib.suppress(Exception):
             db.close()

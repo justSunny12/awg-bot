@@ -21,10 +21,11 @@ from __future__ import annotations
 import logging
 import re
 
-from awgbot.common.gwchan.gwsnapshot import (BUNDLE_FIELDS, FACT_FIELDS, FIELDS, apply_delta, delta,  # noqa: F401
-                                             sanitize)
-from awgbot.common.gwchan.gwsnapshot import (_CFG_SECTIONS, _LAN_ADDR_RE, _MAX_LIST, _MAX_STR,  # noqa: F401
-                                             _USERNAME_RE, _clean_str, _print16)
+from awgbot.common.gwchan.gwsnapshot import (BUNDLE_FIELDS, FACT_FIELDS, FACT_FIELDS_ID1, FIELDS,  # noqa: F401
+                                             FIELDS_ID1, apply_delta, bot_of, delta, sanitize)
+from awgbot.common.gwchan.gwsnapshot import (_ADAPTERS_MAX, _CFG_SECTIONS, _CFG_SECTIONS_ID1,  # noqa: F401
+                                             _LAN_ADDR_RE, _MAX_LIST, _MAX_STR, _PROVIDER, _USERNAME_RE,
+                                             _adapters, _clean_str, _print16)
 from awgbot.util import gwlink as _gwlink
 from awgbot.infra import bootid
 
@@ -53,9 +54,12 @@ def boot_id() -> str:
 
 def collect(*, mark_status: str, egress_ok: bool | None,
             peer_nets: tuple[bool, list[str]] | None, agent_bot: dict | None = None,
-            cfg: dict | None = None, lan_addr: str = "") -> dict:
+            cfg: dict | None = None, lan_addr: str = "", adapters: list | None = None) -> dict:
     """Собрать снимок. Всё чтение — локальное: юнит обвязки, конфиг линка,
     install/awg.lock, константа версии. Ни одного сетевого вызова.
+
+    `adapters` названы — снимок новой формы канала: перечень адаптеров вместо
+    `agent_bot`, в отпечатках `cfg` — разделы бота и администратора вместо токена.
 
     `bundle.*` читается ИЗ ЮНИТА, а не из памяти агента о применении: юнит —
     это то, с чем скрипт обвязки реально стартует при каждой загрузке. Агент
@@ -85,7 +89,12 @@ def collect(*, mark_status: str, egress_ok: bool | None,
     # поле всегда на месте — закрытый список полей не зависит от того, что
     # агент сумел снять; не передали — нули и пустые отпечатки
     cfg = cfg or {}
-    snap["cfg"] = {"gen": int(cfg.get("gen") or 0), **{s: str(cfg.get(s) or "") for s in _CFG_SECTIONS}}
+    sections = _CFG_SECTIONS
+    if adapters is not None:
+        snap = {("adapters" if k == "agent_bot" else k): (list(adapters) if k == "agent_bot" else v)
+                for k, v in snap.items()}
+        sections = tuple(s for s in _CFG_SECTIONS if s != "token") + _CFG_SECTIONS_ID1
+    snap["cfg"] = {"gen": int(cfg.get("gen") or 0), **{s: str(cfg.get(s) or "") for s in sections}}
     # Единственный вердикт, который едет, и едет по исключению: он объясняет
     # отказ функции, включённой кнопкой на ВПС («доступ между подсетями»).
     # Пусто — функции на этом шлюзе нет, и поля в снимке просто не будет.

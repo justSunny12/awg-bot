@@ -12,6 +12,7 @@ from typing import Callable, Final
 
 from awgbot.agent.access.model import DeviceId, ProfileId
 from awgbot.agent.access.ops import Access
+from awgbot.agent.gw import ops as gw_ops
 from awgbot.agent.gw.cfg import ops as cfg_ops
 from awgbot.agent.gw.join import ops as join_ops
 from awgbot.agent.gw.keep import ops as keep_ops
@@ -64,8 +65,8 @@ class GwAgent:
         self.identity: Final = Identity(kernel, clock=clock, actor=actor, completes={},
                                         profiled=lambda participant: False)
         self.access: Final = Access(identity=self.identity, owners=_NoOwners(), actor=actor, snapshot=kernel.snapshot)
-        self.cfg: Final = None if cfg is None else cfg_ops.Cfg(clock=clock, ports=cfg)
-        self.join: Final = None if join is None else join_ops.Join(clock=clock, ports=join)
+        self.cfg: Final = None if cfg is None else cfg_ops.Cfg(clock=clock, ports=cfg, identity=self.identity)
+        self.join: Final = None if join is None else join_ops.Join(clock=clock, ports=join, identity=self.identity)
         self.keep: Final = None if keep is None else keep_ops.Keep(clock=clock, ports=keep)
         self.upd: Final = None if upd is None else upd_ops.Upd(clock=clock, ports=upd)
         self.report: Final = None if report is None else report_ops.Report(clock=clock, ports=report)
@@ -74,3 +75,7 @@ class GwAgent:
         self.lan: Final = None if lan is None else lan_ops.Lan(clock=clock, ports=lan)
         self.own: Final = None if own is None else own_ops.Own(clock=clock, ports=own)
         self.svc: Final = None if svc is None else svc_ops.Svc(clock=clock, ports=svc)
+        # договор шлюза (вопросы, ответы, восстановление, здоровье) — над документом, копией
+        # настроек, хостом и монитором; без любого из них договора в сборке нет
+        self.gw: Final = (None if self.cfg is None or self.host is None or self.mon is None else
+                          gw_ops.Gw(clock=clock, cfg=self.cfg, keep=self.keep, host=self.host, mon=self.mon))

@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 from awgbot.agent.gw.channel._ports import host
 from awgbot.agent.gw.channel._services import Rec, Services
-from awgbot.agent.gw.channel.common import CAPS, log
+from awgbot.agent.gw.channel.common import BOT_ONLY, CAPS, log
 
 if TYPE_CHECKING:
     from awgbot.agent.gw.channel._client import Client
@@ -99,7 +99,9 @@ class SessionMixin:
             # отпечаток применённого канона своих списков: само поле говорит
             # серверу, что агент синхронизацию знает (без него канон не шлётся)
             hello_body["own_hash"] = await asyncio.to_thread(self.services.own_applied_hash)
-            hello_body["caps"] = list(CAPS)             # контракт: возможности, не версия
+            # контракт: возможности, не версия; выход в Telegram через резерв — только у шлюза с ботом
+            caps = [c for c in CAPS if c not in BOT_ONLY or h.config.BOT_TOKEN]
+            hello_body["caps"] = caps
             # копия настроек шлюза: отпечаток и чистота установки — сервер решает,
             # вернуть ли блок; своё агент шлёт только после его ответа
             joining = await asyncio.to_thread(self.services.join_hello) if hasattr(self.services, "join_hello") else {}
@@ -109,13 +111,13 @@ class SessionMixin:
                 # сессия сопряжения: сервер в ней разбирает только своё (join_*, link_ack);
                 # копией настроек не обмениваемся (как и ниже, до полного старта)
                 hello_body.update(joining)
-                hello_body["caps"] = [c for c in CAPS if c != "keep1"]
+                hello_body["caps"] = [c for c in caps if c != "keep1"]
             elif pairing:
                 # после кода, до полного старта агента: копией настроек не
                 # обмениваемся — установка ещё не «новая» (отметки первого старта
                 # нет), и умолчания затёрли бы блок слота на сервере; обмен — в
                 # первой сессии полного агента
-                hello_body["caps"] = [c for c in CAPS if c != "keep1"]
+                hello_body["caps"] = [c for c in caps if c != "keep1"]
             elif hasattr(self.services, "keep_hello"):
                 hello_body.update(await asyncio.to_thread(self.services.keep_hello))
             self._keep_ready = False

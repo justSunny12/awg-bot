@@ -1,11 +1,12 @@
-"""_decide.py — разделы с сервера, которые стоят и на шлюзе (почта, аплинк): молча или вопрос,
-памятка «оставить своё».
+"""_decide.py — разделы с сервера, которые стоят и на шлюзе (почта, аплинк, администратор): молча
+или вопрос, памятка «оставить своё».
 
 Правило: стоящее — заглушка (ящик не задан, аплинка нет) или совпадает с
 серверным — применяется молча; стоящее своё и отличается — вопрос человеку;
 «оставить своё» запоминается по отпечатку серверного значения: тот же
 отпечаток не спрашивается снова, новое — новый вопрос. Признака «своё / с
-сервера» нет, и «сервер всегда прав» — тоже.
+сервера» нет, и «сервер всегда прав» — тоже. У администратора (раздел `admin`
+новой формы) заглушки нет: молча он не меняется никогда.
 """
 from __future__ import annotations
 
@@ -13,14 +14,17 @@ import threading
 from typing import TYPE_CHECKING, Any, Final
 
 from awgbot.agent.gw._kit import Rec
-from awgbot.common.gwchan import gwcfg
+from awgbot.agent.gw.cfg import _id1
+from awgbot.common.gwchan import gwcfg, id1
 
 if TYPE_CHECKING:
     from awgbot.agent.gw.cfg.ops import Cfg
 
 # порядок очереди: аплинк (дорога агента в Telegram) — первым, затем почта и
 # копия настроек шлюза с сервера (keep: живёт в своём состоянии, модуль keep);
-# ключи линка стоят ещё раньше, но живут в своём состоянии перехода (rekey)
+# ключи линка стоят ещё раньше, но живут в своём состоянии перехода (rekey).
+# Это очередь прежней формы; новая (`id1.QUESTION_SECTIONS`) ставит раздел
+# `admin` вторым — от него зависит, кто отвечает на остальные вопросы в чате
 QUESTION_SECTIONS: Final = ("uplink", "mail", "keep")
 
 GWCFG_KEEP_KEY: Final = "gwcfg_keep"          # {раздел: отпечаток серверного значения, от которого отказались}
@@ -48,22 +52,26 @@ def pending(c: "Cfg") -> Rec:
     return data
 
 
-def section_prints(c: "Cfg", section: str, value: Rec) -> tuple[str, str]:
+def section_prints(c: "Cfg", section: str, value: Any) -> tuple[str, str]:
     """(отпечаток стоящего, отпечаток серверного) для раздела."""
     if section == "mail":
         return c.mail_print(), gwcfg.mail_print(value)
     if section == "uplink":
         return c.p.svc.uplink_print(), gwcfg.uplink_print(value.get("conf", ""), value.get("pubkey", ""),
                                                           value.get("prev_pubkey", ""))
+    if section == "admin":
+        # описатель: значение — перечень привязок, а не словарь раздела
+        return _id1.standing_print(c), id1.admin_print(value if isinstance(value, list) else [])
     return "", ""                                     # раздела в документе больше нет
 
 
-def decide(c: "Cfg", section: str, value: Rec) -> tuple[str, str]:
+def decide(c: "Cfg", section: str, value: Any) -> tuple[str, str]:
     """Что делать с разделом: ("apply" — молча, "same" — ничего, "ask" —
     вопрос, "declined" — отказались от этого же серверного значения),
-    и отпечаток серверного значения."""
+    и отпечаток серверного значения. У раздела `admin` заглушки нет: пустое
+    стоящее (привязок Telegram нет) — тоже вопрос."""
     mine, server = section_prints(c, section, value)
-    if not mine:
+    if not mine and section != "admin":
         return "apply", server                       # заглушка: применяем молча
     if mine == server:
         return "same", server
@@ -72,7 +80,7 @@ def decide(c: "Cfg", section: str, value: Rec) -> tuple[str, str]:
     return "ask", server
 
 
-def hold(c: "Cfg", section: str, value: Rec, server_print: str, gen: int, digest: str) -> None:
+def hold(c: "Cfg", section: str, value: Any, server_print: str, gen: int, digest: str) -> None:
     """Вопрос повис: серверное значение — в pending, отпечатки — в wait; новое
     серверное значение заменяет прежний вопрос."""
     s = c.p.svc
@@ -165,7 +173,16 @@ def answer(c: "Cfg", section: str, accept: bool) -> Rec:
         c.p.svc.cfg_json_set(GWCFG_KEEP_KEY, kept)
         return {"ok": True, "section": section, "accepted": True, "note": {"state": "ok"},
                 "gen": int(w.get("gen") or 0), "hash": str(w.get("hash") or ""), "print": w.get("server", "")}
-    if accept:
+    if accept and section == "admin":
+        got = _id1.accept(c, value)
+        if not got["ok"]:
+            # ничего не тронуто: вопрос остаётся, серверу — отказ с причиной
+            return {"ok": True, "section": section, "accepted": True, "note": {"state": "fail", "why": got["why"]},
+                    "failed": got["why"], "gen": int(w.get("gen") or 0), "hash": str(w.get("hash") or ""),
+                    "print": w.get("server", "")}
+        note = {"state": "ok"}
+        kept.pop(section, None)
+    elif accept:
         try:
             note = apply_mail(c, value)
         except (ValueError, OSError) as e:

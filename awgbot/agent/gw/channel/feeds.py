@@ -151,9 +151,9 @@ class FeedsMixin:
         ack = result["ack"]
         await asyncio.to_thread(self.services.cfg_ack_pending_put, ack)
         await self.flush_cfg_ack()
-        # только токен сменён — итог слал бы ещё прежний, отозванный бот: его
-        # заменит сообщение после перезапуска на новом токене
-        quiet = bool(result.get("restart")) and set(result.get("changed") or []) <= {"token"}
+        # только бот сменён (раздел token прежней формы, bot — новой) — итог слал бы
+        # ещё прежний, отозванный бот: его заменит сообщение после перезапуска на новом
+        quiet = bool(result.get("restart")) and set(result.get("changed") or []) <= {"token", "bot"}
         if result.get("note") and pkg._notify is not None and not quiet:
             try:
                 await pkg._notify(result["note"])

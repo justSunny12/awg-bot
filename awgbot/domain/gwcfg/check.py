@@ -15,6 +15,7 @@ from awgbot.common.gwchan.gwcfg.check import (check_env, check_link, check_mail,
                                               join_link_env, merge_link_keys)
 from awgbot.common.gwchan.gwcfg.check import (_HOST_RE, _MAX_ADMIN_IPS, _MAX_SUBNETS,  # noqa: F401
                                               _NAME_RE, _PRIVATE, _TOKEN_RE, _net4, _port, _private)
+from awgbot.common.gwchan import id1
 from awgbot.util import wgconf
 from awgbot.util.wgconf import norm
 
@@ -60,6 +61,10 @@ def check_doc(parsed: dict, *, link_cidr: str, address: str = "", fixed: dict | 
         out["mail"] = check_mail(sections["mail"])
     if "token" in sections:
         out["token"] = check_token(sections["token"])
+    if "admin" in sections:
+        out["admin"] = id1.check_admin(sections["admin"])
+    if "bot" in sections:
+        out["bot"] = id1.check_bot(sections["bot"])
     if "uplink" in sections:
         out["uplink"] = check_uplink(sections["uplink"])
     if "reserve" in sections:

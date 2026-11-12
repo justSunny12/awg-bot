@@ -17,6 +17,7 @@ import time
 
 import pytest
 
+from awgbot.domain.gateway import GatewayServices
 from awgbot.domain.gateway.join import GatewayJoinMixin
 from awgbot.util import joinsas, jointoken
 
@@ -86,16 +87,39 @@ def test_a_strange_hostname_is_not_sent(agent, monkeypatch):
     assert "host" not in agent.join_hello()
 
 
-def test_the_secrets_after_the_code_write_only_the_admin_id(agent):
+class _Full(GatewayServices):
+    """Агент с идентичностью: ответ сопряжения называет в ней администратора."""
+
+    def __init__(self, tmp_path, db):
+        super().__init__(db)
+        self._join_file = str(tmp_path / "join.json")
+        self._join_status_file = str(tmp_path / "join.status")
+        self.env = tmp_path / "env"
+
+    def _cfg_env_path(self):
+        return str(self.env)
+
+    def status(self) -> dict:
+        with open(self._join_status_file, encoding="utf-8") as f:
+            return json.load(f)
+
+
+def test_the_secrets_after_the_code_write_only_the_admin_id(tmp_path, db):
+    agent = _Full(tmp_path, db)
+    agent._join_save({"id": JID, "slot": 2, "version": "3.4.0", "expires": int(time.time()) + 3600,
+                      "channel_port": 8787, "state": "pairing", "name": ""})
     hello = agent.join_hello()
     body, _code, kp = _server_side(hello)
     agent.join_eph_in(body)
     agent.env.write_text("GW_BOT_TOKEN=x\nADMIN_ID=1\n", encoding="utf-8")
-    box = joinsas.seal(kp, {"admin_id": 777000111, "server_bot": "awg_srv_bot", "slot": 2, "name": "Шлюз 2"})
+    box = joinsas.seal(kp, {"admin": [{"p": "telegram", "s": "777000111"}],
+                            "server_adapters": [{"p": "telegram", "handle": "awg_srv_bot", "name": "DUMMY"}],
+                            "slot": 2, "name": "Шлюз 2"})
     assert agent.join_ok_in({"box": box})
     lines = agent.env.read_text(encoding="utf-8").splitlines()
     assert lines.count("ADMIN_ID=777000111") == 1 and "ADMIN_ID=1" not in lines and "GW_BOT_TOKEN=x" in lines
     assert agent.join_state()["state"] == "accepted" and agent.status()["state"] == "accepted"
+    assert agent.join_state()["server_bot"] == "awg_srv_bot"
     # пока линк на ключах токена, hello — с join и тем же эфемерным
     # ключом (сервер повторит join_ok и link_next); повтор join_ok — не отказ
     again = agent.join_hello()

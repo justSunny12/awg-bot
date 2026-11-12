@@ -62,8 +62,9 @@ class Svc(Protocol):
     def rekey_state(self) -> Rec | None:
         """Состояние смены ключей линка; у объекта нет этой части — None."""
 
-    def env_set(self, key: str, value: str) -> None:
-        """Строка env агента — атомарно, прочие строки как были; отказ — `OSError`."""
+    def env_set(self, key: str, value: str | None) -> None:
+        """Строка env агента — атомарно, прочие строки как были (`None` — строки
+        ключа прочь); отказ — `OSError`."""
 
     def first_start_note(self, fresh_db: bool) -> None: ...
 

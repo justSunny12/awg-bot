@@ -77,7 +77,7 @@ def fingerprints(c: "Cfg") -> Rec:
     """Поле `cfg` снимка: поколение последнего применённого документа и
     отпечатки разделов по стоящему. Всё из локального — инвариант снимка."""
     s, db = c.p.svc, c.p.db()
-    return {
+    out: Rec = {
         "gen": int(db.get_state(GWCFG_GEN_KEY) or 0),
         "env": gwcfg.env_print(s.env_current()),
         "link": gwcfg.link_print(s.link_text()),
@@ -88,3 +88,11 @@ def fingerprints(c: "Cfg") -> Rec:
         "reserve": s.reserve_print(),
         "quorum": s.quorum_print(),
     }
+    if c.spoken():
+        # новая форма: вместо отпечатка токена — отпечатки раздела бота и описателя
+        # администратора (у сборки без идентичности раздела admin нет)
+        del out["token"]
+        out["bot"] = c.bot_print()
+        if c.identity is not None:
+            out["admin"] = c.admin_print()
+    return out

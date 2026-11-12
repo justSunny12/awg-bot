@@ -4,6 +4,7 @@ from __future__ import annotations
 import logging
 
 from awgbot.common import gwlink as shared_rules
+from awgbot.common.gwchan import id1
 
 # имя журнала — прежнее (по нему строки канала узнают в журнале службы)
 log = logging.getLogger("awgbot.runtime.linkclient.common")
@@ -14,8 +15,12 @@ log = logging.getLogger("awgbot.runtime.linkclient.common")
 # аплинк); token1 — раздел token (токен бота шлюза); keep1 — копия настроек
 # шлюза на сервере (keep / keep_ok / keep_back / keep_none); upd1 — команда
 # набора обновлений (upd / upd_ack / upd_commit / upd_revert)
-# rsvtg1 — выход в Telegram через awgrsv при мёртвом аплинке (основа смотрит именно эти возможности)
-CAPS: tuple[str, ...] = ("cfg1", "confirm1", "token1", "keep1", "upd1", "rekey2", "join1", "rsv1", "quo1", "rsvtg1")
+# rsvtg1 — выход в Telegram через awgrsv при мёртвом аплинке (основа смотрит именно эти возможности;
+# в hello её нет, пока у шлюза нет своего бота: выходить в Telegram некому);
+# id1 — новая форма канала (`common/gwchan/id1.py`): шлюз объявляет её всегда,
+# говорит ею — когда её назвал и сервер
+CAPS: tuple[str, ...] = id1.gateway_caps()
+BOT_ONLY: tuple[str, ...] = ("rsvtg1",)
 
 DEFAULT_PORT = shared_rules.DEFAULT_PORT
 # 5 с → 15 → 45 → 135 → 300, каждый шаг × uniform(0.6, 1.4). Потолок пять минут:

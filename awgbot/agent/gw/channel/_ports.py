@@ -54,6 +54,7 @@ class Conf(Protocol):
     """Настройки установки (`awgbot/common/config.py`) — читаются в момент вызова."""
     GW_LINK_CONF: str
     INSTALLED_VERSION: str
+    BOT_TOKEN: str
 
 
 class Backoff(Protocol):

@@ -83,7 +83,7 @@ class _Svc:
         rk = getattr(self._s, "rekey_state", None)
         return rk() if callable(rk) else None
 
-    def env_set(self, key: str, value: str) -> None:
+    def env_set(self, key: str, value: str | None) -> None:
         self._s._join_env_set(key, value)
 
     def first_start_note(self, fresh_db: bool) -> None:

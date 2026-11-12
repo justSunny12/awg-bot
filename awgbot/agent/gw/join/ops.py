@@ -13,15 +13,20 @@ from typing import Any, Final
 from awgbot.agent.gw._kit import Rec
 from awgbot.agent.gw.join import _body
 from awgbot.agent.gw.join._ports import Files, Ports, Session, Svc
+from awgbot.agent.identity.api import Api as IdentityApi
 from awgbot.agent.kernel.clock import Clock
 
 __all__ = ["Files", "Join", "Ports", "Session", "Svc"]
 
 
 class Join:
-    def __init__(self, *, clock: Clock, ports: Ports) -> None:
+    def __init__(self, *, clock: Clock, ports: Ports, identity: IdentityApi | None = None) -> None:
+        """`identity` — идентичность шлюза: в неё ответ сопряжения называет
+        администратора. Сборка без неё (прежний объект, собранный отдельно от
+        агента) ответ сопряжения не принимает."""
         self.clock: Final = clock
         self.p: Final = ports
+        self.identity: Final = identity
 
     # ── файл сопряжения и файл хода ─────────────────────────────────────────
     def state(self) -> Rec:

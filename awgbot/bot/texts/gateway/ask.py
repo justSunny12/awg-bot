@@ -6,11 +6,13 @@ from awgbot.bot import ui
 from ..fmt import _e
 from .common import mail_why, MAIL_FIX_TAIL
 
-QUESTION_HUMAN = {"link": "ключи линка", "uplink": "конфиг аплинка", "mail": "почта",
+QUESTION_HUMAN = {"link": "ключи линка", "uplink": "конфиг аплинка", "admin": "аккаунты администратора",
+                  "mail": "почта",
                   "keep": "настройки из бэкапа", "keep_dev": "настройки прежнего устройства",
                   "keep_same": "настройки шлюза с сервера AWG"}
 QUESTION_STALE = {"mail": "ℹ️ Вопрос снят: ящик на шлюзе задан вручную",
-                  "uplink": "ℹ️ Вопрос снят: аплинк на шлюзе поменяли вручную"}
+                  "uplink": "ℹ️ Вопрос снят: аплинк на шлюзе поменяли вручную",
+                  "admin": "ℹ️ Вопрос снят: аккаунты администратора на шлюзе поменяли вручную"}
 LINK_KEYS_ACCEPTED = "🔑 Новые ключи приняты — линк переключится по команде сервера AWG"
 UPLINK_APPLYING = "⏳ Применяю конфиг аплинка — бот шлюза пропадёт из Telegram на секунды"
 MAIL_CHECKING_TOAST = "Проверяю подключение к почте…"
@@ -104,6 +106,8 @@ def cfg_question_text(q: dict) -> str:
             f"Ключ устройства {device} · отпечаток {_fp(q.get('fp', ''))} — сверь с карточкой шлюза в боте "
             "сервера AWG. Аплинк переподнимется — бот шлюза пропадёт из Telegram на секунды; "
             "не поднимется за 60 с — вернётся прежний"])
+    if q["section"] == "admin":
+        return admin_question_text(q)
     differs = ", ".join(q.get("differs") or ["ящик"])        # почта
     return "\n".join([
         ui.head("✉️ Почта на шлюзе отличается от почты сервера AWG"),
@@ -112,11 +116,37 @@ def cfg_question_text(q: dict) -> str:
         "не спросит снова, пока не сменит свою почту"])
 
 
+def _account(b: dict) -> str:
+    """Аккаунт Telegram в вопросе: номер — всегда (по нему сверяют), «@имя» — если оно известно."""
+    handle = str(b.get("h") or "")
+    return f"<code>{_e(str(b.get('s') or ''))}</code>" + (f" (@{_e(handle)})" if handle else "")
+
+
+def admin_question_text(q: dict) -> str:
+    """Аккаунты администратора с сервера AWG: какие добавятся и какие уберутся —
+    до принятия ничего не меняется."""
+    lines = [ui.head("👤 Аккаунты администратора с сервера AWG"),
+             "Сервер AWG называет администратором шлюза другие аккаунты Telegram."]
+    if q.get("adds"):
+        lines.append("Добавятся: " + ", ".join(_account(b) for b in q["adds"]))
+    if q.get("drops"):
+        lines.append("Уберутся: " + ", ".join(_account(b) for b in q["drops"]))
+    lines.append(f"«{ACCEPT_LABEL}» — управлять шлюзом в этом чате смогут только названные аккаунты; "
+                 f"«{KEEP_LABEL}» — сервер AWG не спросит снова, пока не сменит их")
+    return "\n".join(lines)
+
+
 def cfg_answer_text(section: str, accepted: bool, note: dict | None) -> str:
     """Итог решения — правкой сообщения вопроса."""
     note = note or {}
     if section == "link":
         return LINK_KEYS_ACCEPTED if accepted else "ℹ️ Ключи линка остались прежними"
+    if section == "admin":
+        if not accepted:
+            return "ℹ️ Аккаунты администратора остались прежними — сервер AWG не спросит снова, пока не сменит их"
+        if note.get("state") == "fail":
+            return f"⚠️ Аккаунты администратора не заменены: {_e(str(note.get('why') or 'ошибка'))}"
+        return "✅ Аккаунты администратора шлюза заменены"
     if section == "uplink":
         if not accepted:
             return "ℹ️ Аплинк остался прежним"

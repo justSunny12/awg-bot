@@ -261,7 +261,7 @@ def test_answer_texts_say_what_happened():
     assert "но не работает: таймаут. Проверь логин и пароль" in cfg_answer_text("mail", True, {"state": "fail", "why": "таймаут"})
     assert "SMTP — авторизация отклонена" in cfg_answer_text("mail", True, {"state": "fail", "why": "SMTP: авторизация отклонена"})
     assert "💾" not in cfg_answer_text("mail", True, {"state": "ok", "backup": True}), "бэкапы на почту — у шлюза их нет"
-    assert set(QUESTION_STALE) == {"mail", "uplink"}
+    assert set(QUESTION_STALE) == {"mail", "uplink", "admin"}
 
 
 def test_the_pending_line_lists_the_queue_in_order():

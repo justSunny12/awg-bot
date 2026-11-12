@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from awgbot.agent.gw.mon._ports import Rec
+from awgbot.common import idwire
 
 if TYPE_CHECKING:
     from awgbot.agent.gw.mon.ops import Mon
@@ -19,13 +20,17 @@ def gw_snapshot(m: "Mon") -> Rec:
     h, g = m.p.hooks, m.p.guard
     st = h.cached_status(24 * 3600)
     missing = h.peer_nets_missing(m.p.mem.attr("_guard_info"))
-    snap = m.p.snap.collect(
-        mark_status=h.gateway_mark_status(),
-        egress_ok=st.egress_ok if st is not None else None,
-        peer_nets=None if missing is None else (not missing, missing),
-        agent_bot={"username": m.p.adapter.bot_username(),
-                   "name": m.p.adapter.bot_name()},
-        cfg=h.cfg_fingerprints())
+    kw: Rec = {"mark_status": h.gateway_mark_status(),
+               "egress_ok": st.egress_ok if st is not None else None,
+               "peer_nets": None if missing is None else (not missing, missing)}
+    if _spoken(m):
+        # новая форма канала: вместо имени одного бота — перечень адаптеров
+        # (бота нет — пустой), в отпечатках — разделы бота и администратора
+        snap = m.p.snap.collect(**kw, adapters=_adapters(m), cfg=h.cfg_fingerprints())
+    else:
+        snap = m.p.snap.collect(**kw, agent_bot={"username": m.p.adapter.bot_username(),
+                                                 "name": m.p.adapter.bot_name()},
+                                cfg=h.cfg_fingerprints())
     # адрес шлюза в локальной сети — его знает только агент (LAN_ADDR из
     # статуса обвязки): сервер подставляет его в настройку роутера; транзит
     # выключен — пусто. Ключ верхнего уровня снимка, сервер разбирает его сам.
@@ -40,3 +45,21 @@ def gw_snapshot(m: "Mon") -> Rec:
     except Exception:                                     # noqa: BLE001
         snap["quo"] = None
     return snap
+
+
+def _spoken(m: "Mon") -> bool:
+    """Говорит ли шлюз с сервером новой формой. Сборка, у которой документа нет
+    (подставной объект без части документа), — прежней."""
+    spoken = getattr(m.p.hooks, "cfg_spoken", None)
+    return bool(callable(spoken) and spoken())
+
+
+def _adapters(m: "Mon") -> list[Rec]:
+    """Адаптеры шлюза для снимка: бот Telegram — пока его токен в настройках
+    процесса; имя — то, что сказал Telegram на старте (не узнали — пусто, а не
+    выдуманное)."""
+    on = getattr(m.p.adapter, "bot_on", None)
+    if not (callable(on) and on()):
+        return []
+    return [{"p": idwire.PROVIDER, "handle": str(m.p.adapter.bot_username() or "")[:32],
+             "name": str(m.p.adapter.bot_name() or "")[:64]}]

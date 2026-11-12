@@ -14,6 +14,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Final
 
 from awgbot.agent.gw._kit import Rec, log
+from awgbot.common import idwire
+from awgbot.common.gwchan import id1
 
 if TYPE_CHECKING:
     from awgbot.agent.gw.cfg.ops import Cfg
@@ -53,6 +55,29 @@ def token_apply(c: "Cfg", value: Rec) -> Rec:
     c.p.db().set_state(CFG_TOKEN_NOTE_KEY, "1")
     log.info("gateway: токен бота сменён с сервера AWG — агент перезапустится")
     return {"state": "applied", "error": ""}
+
+
+def bot_apply(c: "Cfg", value: Rec) -> Rec:
+    """Раздел `bot` новой формы (и `token` прежней, приведённый к нему): с
+    токеном — тот же путь, что у токена; «без бота» — строка BOT_TOKEN прочь из
+    env агента, перезапуск после ответа серверу. Ответ — как у токена."""
+    if value.get("p"):
+        return c.p.svc.token_apply({"value": str(value.get("token") or "")})
+    if not c.p.host.bot_token():
+        return {"state": "same", "error": ""}            # бота и так нет
+    try:
+        c.p.svc.token_drop()
+    except OSError as e:
+        return {"state": "failed", "error": f"файл настроек агента не переписан ({e})"}
+    log.info("gateway: бот шлюза выключен с сервера AWG — агент перезапустится")
+    return {"state": "applied", "error": ""}
+
+
+def bot_print(c: "Cfg") -> str:
+    """Отпечаток раздела `bot` по стоящему: токен в настройках процесса — бот
+    с ним, нет — «без бота»."""
+    token = str(c.p.host.bot_token() or "").strip()
+    return id1.bot_print({"p": idwire.PROVIDER, "token": token} if token else {"p": ""})
 
 
 def note_pending(c: "Cfg") -> bool:

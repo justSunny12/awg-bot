@@ -17,6 +17,9 @@ LINK_CONTRACT = "1"                            # штамп «контракт �
 # Разделы — в порядке применения на агенте: имя сервера, env+link одной
 # транзакцией, почта, токен, аплинк. Фразы бэкапов в документе нет: у шлюза
 # своих копий нет, его настройки — в бэкапе сервера AWG.
+# Это перечень прежней формы канала: шлюзу, который не назвал новую, документ
+# собирается ровно по нему. Перечень новой формы — `common/gwchan/id1.py`; сборка
+# и разбор берут перечень аргументом `names`.
 SECTIONS = ("server", "env", "link", "mail", "token", "uplink", "reserve", "quorum")
 
 # Ключи раздела env — те же имена, что у строк Environment= юнита обвязки.
@@ -36,6 +39,8 @@ HUMAN = {
     "uplink": "конфиг аплинка",
     "mail": "почта",
     "token": "токен бота",
+    "bot": "бот шлюза",
+    "admin": "аккаунты администратора",
     "server": "имя сервера",
     "reserve": "постоянный линк к резерву и доля ключа переезда",
     "quorum": "голосование о сервере AWG (зонды кворума)",
@@ -69,11 +74,12 @@ def _int(val, default: int = 0) -> int:
 
 # ── документ cfg ─────────────────────────────────────────────────────────────
 
-def build(gen: int, digest: str, sections: dict) -> dict:
+def build(gen: int, digest: str, sections: dict, names: tuple[str, ...] = SECTIONS) -> dict:
     """Тело сообщения `cfg`: поколение, отпечаток документа, разделы (None —
-    у сервера раздела нет, он не едет: своё на шлюзе не трогается)."""
+    у сервера раздела нет, он не едет: своё на шлюзе не трогается). `names` —
+    перечень разделов формы, которой говорят стороны."""
     body: dict = {"gen": int(gen), "hash": str(digest)}
-    for name in SECTIONS:
+    for name in names:
         if sections.get(name) is not None:
             body[name] = sections[name]
     return body
@@ -106,6 +112,13 @@ def parse(msg: dict) -> dict:
     token = src.get("token")
     if isinstance(token, dict):
         out["sections"]["token"] = {"value": norm(token.get("value"))}
+    # Разделы новой формы (`common/gwchan/id1.py`) — как пришли: их разбор строгий
+    # (лишнее поле, не тот тип — отказ раздела и с ним документа), и делает его
+    # проверка. Какой формой говорят стороны, решает применение: раздел не своей
+    # формы оно отбрасывает, как неизвестный.
+    for name in ("bot", "admin"):
+        if name in src:
+            out["sections"][name] = src[name]
     server = src.get("server")
     if isinstance(server, dict):
         out["sections"]["server"] = {"name": norm(server.get("name"))}
@@ -138,31 +151,32 @@ def parse(msg: dict) -> dict:
 # ── ответ cfg_ack ────────────────────────────────────────────────────────────
 
 def ack_build(gen: int, digest: str, *, applied=(), wait=None, declined=None, failed=None,
-              retry: bool = False) -> dict:
+              retry: bool = False, names: tuple[str, ...] = SECTIONS) -> dict:
     """Тело `cfg_ack`: что применено, что ждёт человека (раздел → отпечаток
     серверного значения), что отклонено (так же), что не применилось и почему;
     retry — временный отказ (юнит обвязки ещё работает), сервер повторит."""
-    body: dict = {"gen": int(gen), "hash": str(digest), "applied": [s for s in SECTIONS if s in set(applied)],
+    body: dict = {"gen": int(gen), "hash": str(digest), "applied": [s for s in names if s in set(applied)],
                   "wait": dict(wait or {}), "declined": dict(declined or {}), "failed": dict(failed or {})}
     if retry:
         body["retry"] = True
     return body
 
 
-def ack_parse(msg: dict) -> dict:
+def ack_parse(msg: dict, names: tuple[str, ...] = SECTIONS) -> dict:
     """Разобрать принятый `cfg_ack`: только известные разделы, отпечатки — hex,
-    причины — строки с потолком; всё прочее отбрасывается."""
+    причины — строки с потолком; всё прочее отбрасывается. `names` — перечень
+    разделов формы, которой говорят стороны."""
     src = msg if isinstance(msg, dict) else {}
     out: dict = {"gen": _int(src.get("gen")), "hash": _hex(src.get("hash")), "applied": [],
                  "wait": {}, "declined": {}, "failed": {}, "retry": bool(src.get("retry"))}
     applied = src.get("applied")
     if isinstance(applied, list):
-        out["applied"] = [s for s in SECTIONS if s in applied]
+        out["applied"] = [s for s in names if s in applied]
     for field in ("wait", "declined"):
         raw = src.get(field)
         if isinstance(raw, dict):
-            out[field] = {s: _hex(raw[s]) for s in SECTIONS if s in raw}
+            out[field] = {s: _hex(raw[s]) for s in names if s in raw}
     failed = src.get("failed")
     if isinstance(failed, dict):
-        out["failed"] = {s: " ".join(_s(failed[s], 300).split()) for s in (*SECTIONS, "*") if s in failed}
+        out["failed"] = {s: " ".join(_s(failed[s], 300).split()) for s in (*names, "*") if s in failed}
     return out

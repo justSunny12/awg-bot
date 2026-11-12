@@ -52,6 +52,10 @@ class CfgPrintsMixin:
     def cfg_mail_print(self) -> str:
         return gw(self).cfg.mail_print()
 
+    def cfg_spoken(self) -> bool:
+        """Говорит ли шлюз с сервером новой формой канала (сервер назвал её в `role`)."""
+        return bool(gw(self).cfg.spoken())
+
     def cfg_fingerprints(self) -> dict:
         """Поле `cfg` снимка: поколение последнего применённого документа и
         отпечатки разделов по стоящему. Всё из локального — инвариант снимка."""

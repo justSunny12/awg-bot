@@ -85,6 +85,17 @@ class _Svc:
     def token_write(self, token: str) -> None:
         self._s._cfg_token_write(token)
 
+    def token_drop(self) -> None:
+        self._s._cfg_token_drop()
+
+    def server_caps(self) -> list[str]:
+        caps = getattr(self._s, "link_server_caps", None)
+        return list(caps()) if callable(caps) else []
+
+    def admin_mirror(self) -> bool:
+        from awgbot.domain import adminid
+        return adminid.mirror_gateway(self._s)
+
     def uplink_pending_put(self, value: dict) -> dict:
         return self._s._cfg_uplink_pending_put(value)
 

@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import asyncio
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from awgbot.agent.gw.channel._ports import host
 from awgbot.agent.gw.channel._services import Rec
-from awgbot.agent.gw.channel.common import log
+from awgbot.agent.gw.channel.common import CAPS, log
+from awgbot.common.gwchan import id1
+from awgbot.common.gwchan.gwcfg.doc import CfgError
 
 if TYPE_CHECKING:
     from awgbot.agent.gw.channel._client import Client
@@ -98,17 +100,19 @@ class DispatchMixin:
             await self.push(full=True)
             return
         if msg.get("t") == "role":
+            raw_caps = msg.get("caps")
+            caps: list[Any] = raw_caps if isinstance(raw_caps, list) else []
             await asyncio.to_thread(self.services.set_link_role, bool(msg.get("active")),
                                     msg.get("standby"), msg.get("name"),
                                     # сервер 3.3.0 шлёт caps в каждом role; нет поля — сервер прежний,
                                     # возможностей нет (откат или копия): сохранённое стирается
-                                    msg.get("caps") if isinstance(msg.get("caps"), list) else [],
+                                    caps,
                                     # и версию: нет поля — сервер старше 3.3.0
                                     msg.get("server"),
                                     # адреса в туннеле своей сети — для показа; форму проверяет домен
                                     msg.get("lan_virtual"),
                                     # бот сервера — ссылкой на его чат (с 3.4.0; нет поля — пусто)
-                                    msg.get("bot"))
+                                    _server_bot(msg, caps))
             return
         if msg.get("t") == "lists_ok":
             # сервер при подключении подтвердил: у нас те же фиды, что у него
@@ -167,3 +171,16 @@ class DispatchMixin:
             return
         if host().pair.first_unknown(self._unknown, str(msg.get("t"))[:32]):   # строка — раз на вид за сессию
             log.info("канал линка: с ВПС пришло неизвестное «%s» — игнорирую", msg.get("t"))
+
+
+def _server_bot(msg: Rec, caps: list[Any]) -> Any:
+    """Бот сервера из `role`: новой формой (сервер назвал её возможность) —
+    короткое имя первого адаптера Telegram (адаптеров нет или перечень не по
+    форме — пусто); прежней — поле `bot`, как прежде."""
+    if not id1.spoken(CAPS, [c for c in caps if isinstance(c, str)]):
+        return msg.get("bot")
+    try:
+        adapters = id1.check_adapters(msg.get("adapters"))
+    except CfgError:
+        return ""
+    return adapters[0]["handle"] if adapters else ""

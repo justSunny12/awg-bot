@@ -75,10 +75,11 @@ class GatewayJoinMixin:
         gw(self).join.refused_in(msg)
 
     def join_ok_in(self, msg: dict) -> bool:
-        """join_ok: секреты под ключом сопряжения — ADMIN_ID в env агента."""
+        """join_ok: под ключом сопряжения — описатель администратора сервера: он —
+        администратор шлюза, основная привязка — ADMIN_ID в env агента."""
         return gw(self).join.ok_in(msg)
 
-    def _join_env_set(self, key: str, value: str) -> None:
+    def _join_env_set(self, key: str, value: str | None) -> None:
         from awgbot.util import kvfile
         kvfile.set_line(self._cfg_env_path(), key, value)
 

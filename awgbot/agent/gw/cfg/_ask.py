@@ -1,17 +1,18 @@
 """_ask.py — очередь вопросов человеку: что висит, что открыть первым, что снято ручной правкой.
 
-Одно живое меню — один вопрос: остальные ждут в очереди (аплинк, почта, копия
-настроек шлюза — в этом порядке); решил одно — открывается следующее. Срока у
-вопроса нет.
+Одно живое меню — один вопрос: остальные ждут в очереди (аплинк, администратор,
+почта, копия настроек шлюза — в этом порядке); решил одно — открывается
+следующее. Срока у вопроса нет.
 """
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
 from awgbot.agent.gw._kit import Rec
-from awgbot.agent.gw.cfg import _decide
+from awgbot.agent.gw.cfg import _decide, _id1
 from awgbot.agent.kernel.keys import pubkey_or_empty
 from awgbot.common import wgconf
+from awgbot.common.gwchan import id1
 
 if TYPE_CHECKING:
     from awgbot.agent.gw.cfg.ops import Cfg
@@ -23,7 +24,9 @@ def questions(c: "Cfg") -> list[str]:
     _decide.drop_stale_questions(c)
     wait = _decide.wait(c)
     keep = c.p.svc.keep_section()
-    return c.rekey.pending_section() + [keep if s == "keep" else s for s in _decide.QUESTION_SECTIONS
+    # очередь новой формы: вопрос об администраторе висит только у неё, у прежней
+    # очередь та же, что прежде
+    return c.rekey.pending_section() + [keep if s == "keep" else s for s in id1.QUESTION_SECTIONS
                                         if s in wait or (s == "keep" and keep)]
 
 
@@ -35,6 +38,8 @@ def question(c: "Cfg", section: str) -> Rec | None:
         return c.rekey.question()
     if section in ("keep", "keep_dev", "keep_same"):
         return c.p.svc.keep_question()
+    if section == "admin":
+        return _id1.difference(c, _decide.pending(c).get("admin"))
     value = _decide.pending(c).get(section) or {}
     if section == "mail":
         return {"section": "mail", "differs": mail_differs(c, value)}
@@ -45,17 +50,26 @@ def question(c: "Cfg", section: str) -> Rec | None:
     return {"section": "uplink", "fp": c.uplink.fp(value), "device": device[:4]}
 
 
-def mail_differs(c: "Cfg", value: Rec) -> list[str]:
-    """«ящик» (адрес или пароль) и/или «серверы IMAP/SMTP» — что именно
-    отличается; значений в ответе нет."""
+_MAIL_WORDS = {"box": "ящик", "servers": "серверы IMAP/SMTP"}
+
+
+def mail_parts(c: "Cfg", value: Rec) -> list[str]:
+    """Что именно отличается в почте: `box` (адрес или пароль) и/или `servers`
+    (серверы IMAP/SMTP); значений в ответе нет."""
     acc = c.p.svc.email_account()
     out = []
     if acc is None:
-        return ["ящик"]
+        return ["box"]
     if (acc.login, acc.password) != (value.get("login"), value.get("password")):
-        out.append("ящик")
+        out.append("box")
     if (acc.imap_host, int(acc.imap_port), acc.smtp_host, int(acc.smtp_port)) != (
             value.get("imap_host"), int(value.get("imap_port") or 0), value.get("smtp_host"),
             int(value.get("smtp_port") or 0)):
-        out.append("серверы IMAP/SMTP")
-    return out or ["ящик"]
+        out.append("servers")
+    return out or ["box"]
+
+
+def mail_differs(c: "Cfg", value: Rec) -> list[str]:
+    """«ящик» (адрес или пароль) и/или «серверы IMAP/SMTP» — что именно
+    отличается; значений в ответе нет."""
+    return [_MAIL_WORDS[p] for p in mail_parts(c, value)]

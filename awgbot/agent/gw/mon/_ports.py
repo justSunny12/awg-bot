@@ -38,8 +38,9 @@ class Evidence(Protocol):
 
 class Snapshot(Protocol):
     def collect(self, *, mark_status: str, egress_ok: bool | None, peer_nets: tuple[bool, list[str]] | None,
-                agent_bot: dict[str, str], cfg: Rec) -> Rec:
-        """Снимок шлюза для канала — только из локального (юнит, конфиг линка, замок установки)."""
+                cfg: Rec, agent_bot: dict[str, str] | None = None, adapters: list[Rec] | None = None) -> Rec:
+        """Снимок шлюза для канала — только из локального (юнит, конфиг линка, замок установки).
+        `adapters` — новая форма канала: перечень адаптеров вместо имени одного бота."""
 
 
 class Month(Protocol):

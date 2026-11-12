@@ -138,6 +138,55 @@ def start(services) -> None:
     mirror(services)
 
 
+def _drop_env() -> bool:
+    """Строки `ADMIN_ID=` файла окружения — прочь (у администратора нет привязки Telegram). Файла нет —
+    убирать нечего."""
+    from awgbot.util import fsatomic
+    path = config.ENV_PATH
+    if path is None:
+        return True
+    try:
+        text = path.read_text(encoding="utf-8")
+        new = "".join(line for line in text.splitlines(keepends=True) if not _LINE.match(line.rstrip("\n")))
+        if new != text:
+            fsatomic.write_atomic(path, new)
+    except OSError as e:
+        log.error("администратор: строка ADMIN_ID не убрана из файла окружения %s (%s)", path, e)
+        return False
+    return True
+
+
+def mirror_gateway(services) -> bool:
+    """Шлюз: свести окружение с администратором — основная привязка Telegram в строке `ADMIN_ID`,
+    привязок нет (шлюз сопряжён без них) — строки нет. Отметки сведения у шлюза нет: окружение за
+    идентичностью не ходит никогда, а пока участника нет, старт берёт администратора из окружения."""
+    want = primary(services)
+    if want:
+        if want != config.admin_env():
+            if not _write_env(want):
+                return False
+            config.admin_env_put(want)
+            log.warning("администратор шлюза: основной аккаунт Telegram теперь %s — файл окружения обновлён", want)
+        return True
+    if not _drop_env():
+        return False
+    if config.admin_env():
+        config.admin_env_put(0)
+        log.warning("администратор шлюза: аккаунтов Telegram нет — строка ADMIN_ID убрана из файла окружения")
+    return True
+
+
+def start_gateway(services) -> None:
+    """Старт агента шлюза: администратор — участник с ролью в его идентичности (его называет
+    сопряжение и раздел документа, принятый на шлюзе). Окружение называет его, только пока участника
+    нет (шлюз, обновлённый с прежнего выпуска до шага схемы, не сопряжённый); участник есть — роль за
+    окружением не ходит, окружение — её зеркало."""
+    if services.agent.identity.admin() is None:
+        services.db.admin_sync(config.admin_env())
+    config.admin_source_set(source(services))
+    mirror_gateway(services)
+
+
 def stop() -> None:
     """Остановка службы (и конец теста): поставщика нет — снова значение окружения."""
     config.admin_source_set(None)

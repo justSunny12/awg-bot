@@ -17,7 +17,7 @@ from awgbot.agent.gw._kit import Rec, log
 from awgbot.agent.gw.cfg import _decide
 from awgbot.agent.gw.cfg._prints import GW_SERVER_NAME_KEY, GWCFG_GEN_KEY, GWCFG_HASH_KEY
 from awgbot.common import wgconf
-from awgbot.common.gwchan import gwcfg
+from awgbot.common.gwchan import gwcfg, id1
 
 if TYPE_CHECKING:
     from awgbot.agent.gw.cfg.ops import Cfg
@@ -37,12 +37,18 @@ def apply_cfg(c: "Cfg", msg: Rec) -> Rec:
     s = c.p.svc
     parsed = gwcfg.parse(msg)
     gen, digest = parsed["gen"], parsed["hash"]
+    # форма канала: новая — разделы бота и администратора вместо токена; прежняя —
+    # как прежде. Раздел не своей формы отбрасывается, как неизвестный
+    form = c.form()
+    own = "bot" if "bot" in form else "token"
+    for name in (("token",) if own == "bot" else ("bot", "admin")):
+        parsed["sections"].pop(name, None)
     try:
         checked = c.p.host.check_doc(parsed, link_cidr=s.link_cidr(), address=s.link_address(),
                                      fixed=s.link_fixed(), iface_nets=s.iface_nets())
     except gwcfg.CfgError as e:
         log.warning("gateway: документ конфигурации №%s не прошёл проверку: %s", gen, e)
-        return {"ack": gwcfg.ack_build(gen, digest, failed={"*": str(e)}),
+        return {"ack": gwcfg.ack_build(gen, digest, failed={"*": str(e)}, names=form),
                 "note": f"⚠️ Сервер AWG прислал конфигурацию шлюза, которая не прошла проверку: "
                         f"{html.escape(str(e), quote=False)}. Ничего не менял", "ask": []}
     applied: list[str] = []
@@ -66,7 +72,8 @@ def apply_cfg(c: "Cfg", msg: Rec) -> Rec:
         link_text = wgconf.render(link_conf, "link", stamp=link_conf.stamp or "1")
     res = s.apply_env_link(checked["env"], link_text)
     if res.get("retry"):
-        return {"ack": gwcfg.ack_build(gen, digest, retry=True, failed={"env": res["error"]}), "note": "", "ask": []}
+        return {"ack": gwcfg.ack_build(gen, digest, retry=True, failed={"env": res["error"]}, names=form),
+                "note": "", "ask": []}
     if res["ok"]:
         applied.append("env")
         if link_conf is not None:
@@ -105,32 +112,36 @@ def apply_cfg(c: "Cfg", msg: Rec) -> Rec:
             wait["mail"] = server_print
             if not held or held.get("server") != server_print:
                 asks.append("mail")
+    # 4. администратор (новая форма) — только вопросом: раньше бота, чтобы новый
+    # бот поднимался уже при принятых привязках
+    _admin(c, checked, gen, digest, applied, wait, declined, asks)
     retry = False
-    # 5. токен бота — только тот же бот; перезапуск агента — после ответа
-    # серверу (клиент канала), иначе ответ ушёл бы в никуда. Шлюз,
-    # подключённый командой, без аплинка: getMe нового токена идёт через
-    # аплинк — токен после аплинка
+    # 5. бот шлюза (раздел bot новой формы, token прежней — тем же путём) — только
+    # тот же бот; перезапуск агента — после ответа серверу (клиент канала), иначе
+    # ответ ушёл бы в никуда. Шлюз, подключённый командой, без аплинка: getMe
+    # нового токена идёт через аплинк — токен после аплинка
     restart = False
     token_late = s.fresh_uplink() and "uplink" in checked and not s.uplink_text()
+    bot = id1.bot_from_token(checked["token"]) if "token" in checked else checked.get("bot")
 
     def _token() -> bool:
         nonlocal retry
-        res = s.token_apply(checked["token"])
+        res = c.bot_apply(bot or {})
         if res["state"] == "same":
-            applied.append("token")
+            applied.append(own)
         elif res["state"] == "applied":
-            applied.append("token")
-            changed.append("token")
+            applied.append(own)
+            changed.append(own)
             return True
         else:
-            failed["token"] = res["error"]
+            failed[own] = res["error"]
             retry = retry or res["state"] == "retry"
             if res["state"] == "failed":
                 # бот на прежнем токене может быть жив (токен другого бота) — сказать
                 notes.append(f"⚠️ Токен бота с сервера AWG не применён: {html.escape(res['error'], quote=False)}")
         return False
 
-    if "token" in checked and not token_late:
+    if bot is not None and not token_late:
         restart = _token()
     # 6. аплинк — с подтверждением человека; молча — только ключи признания
     # и аварийно (аплинк мёртв, конфиг того же устройства)
@@ -138,7 +149,7 @@ def apply_cfg(c: "Cfg", msg: Rec) -> Rec:
         retry = _uplink(c, parsed, gen, digest, applied, changed, wait, declined, failed, notes, asks) or retry
     else:
         _decide.release(c, "uplink")
-    if "token" in checked and token_late:
+    if bot is not None and token_late:
         restart = _token()                        # аплинк уже стоит — getMe дойдёт
     _pair(c, checked, applied, changed, failed, notes)
     if not failed:
@@ -151,8 +162,33 @@ def apply_cfg(c: "Cfg", msg: Rec) -> Rec:
         head = f"⚙️ Сервер AWG прислал конфигурацию шлюза — применено: {names(changed)}"
     text = "\n".join([x for x in (head, *notes) if x])
     return {"ack": gwcfg.ack_build(gen, digest, applied=applied, wait=wait, declined=declined, failed=failed,
-                                   retry=retry),
+                                   retry=retry, names=form),
             "note": text, "ask": asks, "changed": changed, "restart": restart}
+
+
+def _admin(c: "Cfg", checked: Rec, gen: int, digest: str, applied: list[str], wait: Rec, declined: Rec,
+           asks: list[str]) -> None:
+    """Раздел администратора: совпал со стоящим — применён; от этого же
+    серверного значения уже отказались — отклонён; иначе — вопрос человеку на
+    шлюзе. Раздела у сервера нет (или форма прежняя) — висящий вопрос потерял
+    смысл; привязки не трогаются. Сборка без идентичности раздела не знает."""
+    if "admin" not in checked or c.identity is None:
+        _decide.release(c, "admin")
+        return
+    value = checked["admin"]
+    verdict, server_print = _decide.decide(c, "admin", value)
+    if verdict != "ask":
+        _decide.release(c, "admin")
+    if verdict == "same":
+        applied.append("admin")
+    elif verdict == "declined":
+        declined["admin"] = server_print
+    else:
+        held = _decide.wait(c).get("admin")
+        _decide.hold(c, "admin", value, server_print, gen, digest)
+        wait["admin"] = server_print
+        if not held or held.get("server") != server_print:
+            asks.append("admin")
 
 
 def _uplink(c: "Cfg", parsed: Rec, gen: int, digest: str, applied: list[str], changed: list[str], wait: Rec,
@@ -288,8 +324,10 @@ def answer_ack(answer: Rec) -> Rec | None:
     if not answer.get("ok"):
         return None
     section = answer["section"]
+    # раздел только новой формы (администратор) — по её перечню, прочие — как прежде
+    names = gwcfg.SECTIONS if section in gwcfg.SECTIONS else id1.SECTIONS
     if answer.get("failed"):
-        return gwcfg.ack_build(answer["gen"], answer["hash"], failed={section: str(answer["failed"])})
+        return gwcfg.ack_build(answer["gen"], answer["hash"], failed={section: str(answer["failed"])}, names=names)
     if answer["accepted"]:
-        return gwcfg.ack_build(answer["gen"], answer["hash"], applied=[section])
-    return gwcfg.ack_build(answer["gen"], answer["hash"], declined={section: answer["print"]})
+        return gwcfg.ack_build(answer["gen"], answer["hash"], applied=[section], names=names)
+    return gwcfg.ack_build(answer["gen"], answer["hash"], declined={section: answer["print"]}, names=names)

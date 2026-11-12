@@ -59,6 +59,11 @@ class CfgTokenMixin:
         from awgbot.util import kvfile
         kvfile.set_line(self._cfg_env_path(), "BOT_TOKEN", token)
 
+    def _cfg_token_drop(self) -> None:
+        """Шлюз без бота: строки BOT_TOKEN в env агента — прочь, прочие как были."""
+        from awgbot.util import kvfile
+        kvfile.set_line(self._cfg_env_path(), "BOT_TOKEN", None)
+
     def cfg_token_note_pending(self) -> bool:
         """После перезапуска: бот поднялся на токене с сервера — надо сказать."""
         return gw(self).cfg.token_note_pending()

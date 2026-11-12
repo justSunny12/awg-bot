@@ -8,7 +8,8 @@ linked | refused | done. Пока сопряжение не доведено и 
 
 Сессия сопряжения: hello{join, eph, host} → join_eph{eph} — у обеих сторон
 один код; join_wrong{left}; join_refused{why} — сопряжение закрыто; join_ok{box}
-— секреты под ключом сопряжения (ADMIN_ID) — в env агента. Затем смена ключей
+— под ключом сопряжения описатель администратора сервера: он — администратор
+шлюза в идентичности агента, основная привязка — ADMIN_ID в env агента. Затем смена ключей
 `auto=join` без вопроса; на новых ключах — обвязка `--apply` (карантинная
 таблица уходит), документ сервера довозит аплинк (правило `fresh`), токен бота
 и остальное; раздел token перезапускает агента полным, и он ставит отметку
@@ -18,10 +19,15 @@ from __future__ import annotations
 
 import base64
 import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from awgbot.agent.gw._kit import Rec, log
+from awgbot.agent.identity.model import BindingRef
 from awgbot.agent.kernel import joinsas
+from awgbot.common import idwire
+from awgbot.common.gwchan import id1
+from awgbot.common.gwchan.gwcfg.doc import CfgError
+from awgbot.proto.errors import ApiError
 
 if TYPE_CHECKING:
     from awgbot.agent.gw.join.ops import Join
@@ -153,7 +159,13 @@ def refused_in(j: "Join", msg: Rec) -> None:
 
 
 def ok_in(j: "Join", msg: Rec) -> bool:
-    """join_ok: секреты под ключом сопряжения — ADMIN_ID в env агента."""
+    """join_ok: под ключом сопряжения — описатель администратора сервера, его
+    адаптеры, слот и имя слота. Описатель применяется сразу — сопряжение и есть
+    момент доверия (команду на шлюзе запустил root, код ввёл администратор
+    сервера): его привязки Telegram и терминал шлюза — участнику-администратору,
+    строка ADMIN_ID env агента — основная привязка (привязок нет — строки нет,
+    сопряжение идёт дальше). Тело прежней формы (номер администратора) — не
+    принимается, как нерасшифрованное."""
     kp = j.p.session.kp()
     st = j.p.svc.join_state()
     if st.get("state") == "accepted":
@@ -161,20 +173,34 @@ def ok_in(j: "Join", msg: Rec) -> bool:
     if not kp or st.get("state") != "pairing":
         return False
     try:
-        secrets_ = joinsas.unseal(kp, str(msg.get("box") or ""))
-        admin_id = int(secrets_.get("admin_id") or 0)
+        raw = joinsas.unseal(kp, str(msg.get("box") or ""))
     except (ValueError, TypeError):
         log.warning("gateway: секреты сопряжения не расшифровались")
         return False
-    if admin_id <= 0:
-        return False
     try:
-        j.p.svc.env_set("ADMIN_ID", str(admin_id))
+        box = id1.check_join_box(raw)
+    except CfgError as e:
+        log.warning("gateway: ответ сопряжения не той формы (%s) — сервер AWG прежнего выпуска?", e)
+        return False
+    if j.identity is None:
+        log.warning("gateway: администратора назвать некуда — сборка без идентичности")
+        return False
+    admin = cast(list[dict[str, str]], box["admin"])
+    refs = [BindingRef(provider=idwire.PROVIDER, subject=e["s"], label="", handle=e.get("h", "")) for e in admin]
+    try:
+        named = j.identity.admin_put(refs + [BindingRef(provider="cli", subject="root", label="", handle="")])
+    except ApiError as e:
+        log.warning("gateway: администратор шлюза не назван: %s", e.data.get("why") or e.name)
+        return False
+    main = next((b.subject for b in named.bindings if b.provider == idwire.PROVIDER), "")
+    try:
+        j.p.svc.env_set("ADMIN_ID", str(main) if main else None)
     except OSError as e:
         log.warning("gateway: ADMIN_ID не записан: %s", e)
         return False
-    st.update(state="accepted", server_bot=str(secrets_.get("server_bot") or "")[:64],
-              name=str(secrets_.get("name") or st.get("name") or "")[:64])
+    adapters = cast(list[dict[str, str]], box["server_adapters"])
+    st.update(state="accepted", server_bot=str(adapters[0]["handle"] if adapters else "")[:64],
+              name=str(box["name"] or st.get("name") or "")[:64])
     j.p.svc.join_save(st)
     status(j, state="accepted")
     log.info("gateway: код подтверждён сервером AWG — жду постоянные ключи линка")
