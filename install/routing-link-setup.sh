@@ -261,9 +261,20 @@ esac
 
 say()  { printf '%s\n' "$*"; }
 step() { printf '\n── %s\n' "$*"; }
+# Команда — программой и аргументами, а не строкой: значение из окружения или
+# настроек доходит до программы одним аргументом и оболочкой второй раз не
+# разбирается (строка через `sh -c` сделала бы командой любой «;» или `$(…)`,
+# пропущенный проверкой формы). Печатается та же строка, что исполняется.
 run()  {
     if [ "$MODE" = "plan" ]; then printf '  would: %s\n' "$*"
-    else printf '  $ %s\n' "$*"; sh -c "$*"; fi
+    else printf '  $ %s\n' "$*"; "$@"; fi
+}
+# То же для команды, чей отказ не мешает (юнита или интерфейса уже нет): её
+# stderr уходит в /dev/null, код проглатывается — ровно как в строке, которая
+# печатается.
+run_quiet() {
+    if [ "$MODE" = "plan" ]; then printf '  would: %s 2>/dev/null || true\n' "$*"
+    else printf '  $ %s 2>/dev/null || true\n' "$*"; "$@" 2>/dev/null || true; fi
 }
 
 # Юнит обязан ссылаться на ПОСТОЯННЫЙ путь, поэтому скрипт сначала ставит себя
@@ -293,17 +304,17 @@ migrate_unit() {
     if [ -f "$UNIT_TEMPLATE" ] && ! grep -q -- '--down' "$UNIT_TEMPLATE"; then
         SELF="$(install_self)"
         write_unit_template
-        run "systemctl daemon-reload"
+        run systemctl daemon-reload
         say "  шаблон юнита обновлён: остановка через $SELF --down"
     fi
     [ -f "$LEGACY_UNIT" ] || return 0
     [ "$LINK_IF" = "awglink" ] || return 0
     SELF="$(install_self)"
     [ -f "$UNIT_TEMPLATE" ] || write_unit_template
-    run "systemctl disable awg-link.service 2>/dev/null || true"
-    run "rm -f $LEGACY_UNIT"
-    run "systemctl daemon-reload"
-    run "systemctl enable $UNIT_INSTANCE"
+    run_quiet systemctl disable awg-link.service
+    run rm -f "$LEGACY_UNIT"
+    run systemctl daemon-reload
+    run systemctl enable "$UNIT_INSTANCE"
     say "  юнит переведён на шаблон: $UNIT_INSTANCE"
 }
 
@@ -343,7 +354,7 @@ UNITEOF
 nat_exempt_check() {
     _n=0   # дублей правила больше горстки не бывает; в плане run ничего не снимает — без предела цикл был бы вечным
     while [ "$_n" -lt 8 ] && iptables -t nat -C POSTROUTING -s "$CLIENT_SUBNET" -o "$LINK_IF" -j ACCEPT 2>/dev/null; do
-        run "iptables -t nat -D POSTROUTING -s $CLIENT_SUBNET -o $LINK_IF -j ACCEPT"
+        run iptables -t nat -D POSTROUTING -s "$CLIENT_SUBNET" -o "$LINK_IF" -j ACCEPT
         _n=$((_n + 1))
     done
     if nft list table inet awg_bot_guard 2>/dev/null | grep -Eq "oifname != .*\"$LINK_IF\".*masquerade"; then
@@ -549,7 +560,7 @@ if [ "$MODE" = "join-drop" ]; then
 fi
 
 if [ "$MODE" = "down" ]; then
-    ip link show "$LINK_IF" >/dev/null 2>&1 && run "awg-quick down $LINK_IF"
+    ip link show "$LINK_IF" >/dev/null 2>&1 && run awg-quick down "$LINK_IF"
     exit 0
 fi
 
@@ -558,9 +569,9 @@ if [ "$MODE" = "adopt" ]; then
     SELF="$(install_self)" || { say "ОШИБКА: скрипт линка не встал в /usr/local/sbin"; exit 1; }
     if [ ! -f "$UNIT_TEMPLATE" ] || ! grep -q -- '--down' "$UNIT_TEMPLATE"; then
         write_unit_template
-        run "systemctl daemon-reload"
+        run systemctl daemon-reload
     fi
-    run "systemctl enable --now $UNIT_INSTANCE"
+    run systemctl enable --now "$UNIT_INSTANCE"
     nat_exempt_check
     exit 0
 fi
@@ -576,11 +587,11 @@ if [ "$MODE" = "reassert" ]; then
         _live="$(awg show "$LINK_IF" listen-port 2>/dev/null)"
         if [ -n "$_want" ] && [ -n "$_live" ] && [ "$_want" != "$_live" ]; then
             say "  порт линка в конфиге $_want, в ядре $_live — переподнимаю"
-            run "awg-quick down $LINK_IF"
-            run "awg-quick up $LINK_IF"
+            run awg-quick down "$LINK_IF"
+            run awg-quick up "$LINK_IF"
         fi
     else
-        run "awg-quick up $LINK_IF"
+        run awg-quick up "$LINK_IF"
     fi
     nat_exempt_check
     exit 0
@@ -589,23 +600,24 @@ fi
 # ── откат ────────────────────────────────────────────────────────────────────
 if [ "$MODE" = "rollback" ]; then
     step "Снятие линка $LINK_IF"
-    run "systemctl disable --now $UNIT_INSTANCE 2>/dev/null || true"
+    run_quiet systemctl disable --now "$UNIT_INSTANCE"
     if [ "$LINK_IF" = "awglink" ]; then
-        run "systemctl disable --now awg-link.service 2>/dev/null || true"
-        run "rm -f $LEGACY_UNIT"
+        run_quiet systemctl disable --now awg-link.service
+        run rm -f "$LEGACY_UNIT"
     fi
-    run "awg-quick down $LINK_IF 2>/dev/null || true"
+    run_quiet awg-quick down "$LINK_IF"
     # с линком — и прежние ключи замены (.join-prev) и перехода (.next/.prev):
     # снятому слоту ключи прежнего устройства ни к чему
-    run "rm -f $CONF $GW_CONF_OUT $GW_BUNDLE_OUT $CONF.join-prev $GW_CONF_OUT.join-prev $CONF.next $CONF.prev $GW_CONF_OUT.next $GW_CONF_OUT.prev"
+    run rm -f "$CONF" "$GW_CONF_OUT" "$GW_BUNDLE_OUT" "$CONF.join-prev" "$GW_CONF_OUT.join-prev" \
+        "$CONF.next" "$CONF.prev" "$GW_CONF_OUT.next" "$GW_CONF_OUT.prev"
     # шаблон юнита общий на все линки: снимаем, только если экземпляров не осталось
     if ! ls /etc/systemd/system/multi-user.target.wants/awg-link@*.service >/dev/null 2>&1; then
-        run "rm -f $UNIT_TEMPLATE"
+        run rm -f "$UNIT_TEMPLATE"
     fi
-    run "systemctl daemon-reload"
+    run systemctl daemon-reload
     while iptables -t nat -C POSTROUTING -s "$CLIENT_SUBNET" -o "$LINK_IF" \
           -j ACCEPT 2>/dev/null; do
-        run "iptables -t nat -D POSTROUTING -s $CLIENT_SUBNET -o $LINK_IF -j ACCEPT"
+        run iptables -t nat -D POSTROUTING -s "$CLIENT_SUBNET" -o "$LINK_IF" -j ACCEPT
     done
     say ""
     say "Готово. Туннель шлюза и обвязка хоста не тронуты."
@@ -641,15 +653,15 @@ if [ "$JOIN" = "1" ]; then
     if [ -f "$CONF" ]; then
         _jport="$(awk '/^ListenPort/{print $3; exit}' "$CONF")"
         [ -n "$_jport" ] && LINK_PORT="$_jport"
-        run "awg-quick down $LINK_IF 2>/dev/null || true"
-        run "rm -f $CONF"
+        run_quiet awg-quick down "$LINK_IF"
+        run rm -f "$CONF"
     fi
 fi
 if [ "$REKEY" = "1" ] && [ -f "$CONF" ]; then
     step "0. Смена ключей линка"
     say "  прежний конфиг линка снимается, ключи генерируются заново"
-    run "awg-quick down $LINK_IF 2>/dev/null || true"
-    run "rm -f $CONF"
+    run_quiet awg-quick down "$LINK_IF"
+    run rm -f "$CONF"
 fi
 if [ -f "$CONF" ] && [ "$MODE" = "apply" ]; then
     say ""
@@ -709,7 +721,7 @@ say "  Table = off — иначе AllowedIPs=0.0.0.0/0 у пира увёл бы
 say "  в шлюз вместе с этой SSH-сессией"
 mkdir -p "$CONF_DIR"
 write_vps_conf "$CONF"
-run "awg-quick up $LINK_IF"
+run awg-quick up "$LINK_IF"
 
 # ── 3. линк вне маскарада ────────────────────────────────────────────────────
 step "3. Исключение линка из маскарада"
@@ -722,11 +734,11 @@ step "4. Автозапуск"
 SELF="$(install_self)"
 write_unit_template
 if [ -f "$LEGACY_UNIT" ] && [ "$LINK_IF" = "awglink" ]; then
-    run "systemctl disable awg-link.service 2>/dev/null || true"
-    run "rm -f $LEGACY_UNIT"
+    run_quiet systemctl disable awg-link.service
+    run rm -f "$LEGACY_UNIT"
 fi
-run "systemctl daemon-reload"
-run "systemctl enable $UNIT_INSTANCE"
+run systemctl daemon-reload
+run systemctl enable "$UNIT_INSTANCE"
 
 # ── 5. конфиг для шлюза ────────────────────────────────────────────────────
 step "5. Конфиг для шлюза → $GW_CONF_OUT"
