@@ -174,6 +174,7 @@ BAD = {
     "override_foreign_field": ("evt_health_x", 'variants = ["a"]\n[evt_health_x.variant.a]\nthread = "t"'),
     "override_field_retyped": ("evt_health_x", 'variants = ["a"]\n[evt_health_x.fields]\nn = "int"\n'
                                                '[evt_health_x.variant.a]\nfields = { n = "str" }'),
+    "thread_optional_hole": ("evt_health_x", 'thread = "a:{n}"\n[evt_health_x.fields]\nn = "int?"'),
     "sample_unknown_field": ("evt_health_x", '[evt_health_x.sample]\nn = 1'),
     "sample_wrong_type": ("evt_health_x", '[evt_health_x.fields]\nn = "int"\n[evt_health_x.sample]\nn = "one"'),
     "renamed_shape": ("evt_health_x", 'renamed_from = ["old"]'),
@@ -222,6 +223,16 @@ FITS = [
 @pytest.mark.parametrize("kind,value,good", FITS)
 def test_a_value_fits_its_type_or_does_not(kind, value, good):
     assert et.fits(kind, value) is good
+
+
+def test_an_optional_field_may_be_absent_but_not_of_another_type():
+    rec = _one('[evt_health_x.fields]\nn = "int"\nnote = "str?"\nrows = "list<int>?"')
+    one = rec.resolved()
+    assert set(rec.sample()) == {"n", "note", "rows"}, "образец несёт и необязательные поля"
+    assert el.check_fields(one, {"n": 1}) is None
+    assert el.check_fields(one, {"n": 1, "note": "DUMMY", "rows": [1]}) is None
+    assert "note" in (el.check_fields(one, {"n": 1, "note": 2}) or "")
+    assert "n" in (el.check_fields(one, {"note": "DUMMY"}) or "")
 
 
 def test_fields_are_checked_against_the_schema_of_the_variant():

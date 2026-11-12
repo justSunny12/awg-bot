@@ -31,7 +31,7 @@
     stage     = 0                   # выпуск появится на этапе N; 0 — выпускается
     renamed_from = []               # прежние имена события
 
-    [evt_gateway_restore_failed.fields]            # закрытая схема: имя = тип
+    [evt_gateway_restore_failed.fields]            # закрытая схема: имя = тип; "тип?" — поле необязательное
     slot = "slot"
 
     [evt_gateway_restore_failed.variant.github_down]   # уточнения варианта
@@ -56,7 +56,7 @@ from pathlib import Path
 from typing import Any, Final, Literal, Mapping
 
 from awgbot.proto.events import AREAS
-from awgbot.proto.events_types import fits, item_of, known_type, sample_of
+from awgbot.proto.events_types import fits, item_of, known_type, optional, sample_of
 
 PATH: Final[Path] = Path(__file__).with_name("events.toml")
 
@@ -66,7 +66,7 @@ URGENCY: Final = ("critical", "normal", "silent")
 SIDES: Final = ("server", "gateway")
 SIDED_AREA: Final = "gateway"
 # глаголы смысловых кнопок
-VERBS: Final = ("open",)
+VERBS: Final = ("open", "do")
 
 RECORD_FIELDS: Final = frozenset({
     "side", "variants", "audience", "urgency", "ttl", "thread", "clears", "dedup", "once", "escalate", "mail_now",
@@ -230,8 +230,8 @@ def _template(kind: str, text: str, fields: Mapping[str, str], where: str) -> Te
             continue
         if name not in fields:
             raise _bad(kind, where, f"подстановки {name!r} нет среди полей")
-        if item_of(fields[name]) is not None:
-            raise _bad(kind, where, f"подстановка {name!r} — список, в ключ не идёт")
+        if item_of(fields[name]) is not None or optional(fields[name]):
+            raise _bad(kind, where, f"подстановка {name!r} — список или необязательное поле, в ключ не идёт")
     return Template(text, holes)
 
 
@@ -451,6 +451,8 @@ def check_fields(resolved: Resolved, fields: Mapping[str, object]) -> str | None
             return f"лишнее поле {name}"
     for name, kind in resolved.fields.items():
         if name not in fields:
+            if optional(kind):
+                continue
             return f"нет поля {name}"
         if not fits(kind, fields[name]):
             return f"поле {name} не типа {kind}"

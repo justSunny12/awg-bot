@@ -37,8 +37,19 @@ _SAMPLES: Final[Mapping[str, object]] = {
 }
 
 
+def optional(kind: str) -> bool:
+    """Поле необязательное: тип записан с `?` — события без него бывают."""
+    return kind.endswith("?")
+
+
+def base_of(kind: str) -> str:
+    """Тип без пометки необязательности."""
+    return kind[:-1] if kind.endswith("?") else kind
+
+
 def item_of(kind: str) -> str | None:
     """Тип элемента у `list<тип>`; у прочих — `None`."""
+    kind = base_of(kind)
     if kind.startswith("list<") and kind.endswith(">"):
         return kind[5:-1]
     return None
@@ -46,7 +57,7 @@ def item_of(kind: str) -> str | None:
 
 def known_type(kind: str) -> bool:
     item = item_of(kind)
-    return (item if item is not None else kind) in TYPES
+    return (item if item is not None else base_of(kind)) in TYPES
 
 
 def sample_of(kind: str) -> object:
@@ -54,7 +65,7 @@ def sample_of(kind: str) -> object:
     item = item_of(kind)
     if item is not None:
         return [_SAMPLES[item]]
-    return _SAMPLES[kind]
+    return _SAMPLES[base_of(kind)]
 
 
 def _moment(value: object) -> bool:
@@ -67,7 +78,8 @@ def _moment(value: object) -> bool:
 
 
 def fits(kind: str, value: object) -> bool:
-    """Значение — этого типа."""
+    """Значение — этого типа (пометка необязательности на значение не влияет)."""
+    kind = base_of(kind)
     item = item_of(kind)
     if item is not None:
         return isinstance(value, (list, tuple)) and all(fits(item, v) for v in value)
