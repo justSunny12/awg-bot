@@ -96,8 +96,9 @@ def test_a_note_whose_forward_closed_before_the_retry_is_dropped(gw, host):
 REASON = "зона: veth не поднялся"
 
 
-def _failed(acts) -> list:
-    return eventkit.of(acts, ev.evt_gateway_reserve_move_failed)
+def _failed(ag) -> list:
+    """Т-РА5 в очереди событий шлюза (доставку и повтор держит очередь)."""
+    return eventkit.queued(ag.svc, ev.evt_gateway_reserve_move_failed)
 
 
 def _state(ag, state: str, move: int, reason: str = "") -> list[tuple]:
@@ -115,19 +116,22 @@ def test_after_a_move_that_took_place_a_later_failure_is_not_mine(ag):
     _state(ag, "serving", 3)                                  # попытка с моей точкой: приём
     _state(ag, "idle", 3)                                     # возврат — попытка кончилась
     assert not ag.svc.reserve_section().get("share_given_at"), "отметка точки пережила свой переезд"
-    assert not _failed(_state(ag, "idle", 3, REASON)), "ложное Т-РА5 на чужой срыв после состоявшегося переезда"
+    _state(ag, "idle", 3, REASON)
+    assert not _failed(ag), "ложное Т-РА5 на чужой срыв после состоявшегося переезда"
 
 
 def test_the_failure_of_the_attempt_with_my_point_is_told(ag):
     _gave_point(ag)
     _state(ag, "serving", 3)                                  # taking — у резерва это serving
-    assert len(_failed(_state(ag, "idle", 3, REASON))) == 1, "срыв попытки с моей точкой без Т-РА5"
+    _state(ag, "idle", 3, REASON)
+    assert len(_failed(ag)) == 1, "срыв попытки с моей точкой без Т-РА5"
 
 
 def test_a_failure_of_another_package_is_not_mine(ag):
     _gave_point(ag)
     _state(ag, "serving", 3)
-    assert not _failed(_state(ag, "idle", 4, REASON)), "срыв попытки другого пакета — Т-РА5 этого шлюза"
+    _state(ag, "idle", 4, REASON)
+    assert not _failed(ag), "срыв попытки другого пакета — Т-РА5 этого шлюза"
     assert not ag.svc.reserve_section().get("share_given_at")
 
 
@@ -135,14 +139,16 @@ def test_qrel_before_the_attempt_lifts_the_mark(ag):
     _gave_point(ag)
     ag.word("qrel", e=7)
     assert not ag.svc.reserve_section().get("share_given_at"), "«не забираю» не сняло отметку точки"
-    assert not _failed(_state(ag, "idle", 3, REASON))
+    _state(ag, "idle", 3, REASON)
+    assert not _failed(ag)
 
 
 def test_qrel_during_the_attempt_keeps_the_mark_for_its_outcome(ag):
     _gave_point(ag)
     _state(ag, "serving", 3)
     ag.word("qrel", e=7)
-    assert len(_failed(_state(ag, "idle", 3, REASON))) == 1, "qrel во время приёма погасил Т-РА5 его срыва"
+    _state(ag, "idle", 3, REASON)
+    assert len(_failed(ag)) == 1, "qrel во время приёма погасил Т-РА5 его срыва"
 
 
 def test_a_retried_note_keeps_its_event_name(monkeypatch):

@@ -25,7 +25,8 @@ away` в документе) или по `state{serving}` от резерва в
 раз на номер переезда.
 
 Уведомления агента о резерве с доставкой (очередь `pending_notes` этого же
-файла) — в `notes`. Чтение-изменение-запись reserve.json и quorum.json —
+файла) — в `notes`; срыв переезда (Т-РА5) — событием очереди событий агента:
+доставку и повтор держит она. Чтение-изменение-запись reserve.json и quorum.json —
 под одним замком `STORE_LOCK` (такт, ответы зондов, слова резерва, документ —
 разные потоки), скрипты и сеть — вне его; запись — своим временным файлом
 (util/fsatomic).
@@ -34,8 +35,10 @@ from __future__ import annotations
 
 import os
 import threading
+from datetime import datetime
 from pathlib import Path
 
+from awgbot.agent.kernel.clock import STORE_TZ
 from awgbot.proto import events as ev
 from awgbot.common import livestep
 from awgbot.render.gateway import doc as _doc_words
@@ -49,7 +52,6 @@ timeutil: Any = None                                # awgbot.util.timeutil
 TG_OUT4: Any = None                                 # awgbot.infra.nftguard.common.TG_OUT4
 gwcfg: Any = None                                   # awgbot.domain.gwcfg — в момент вызова
 gwguard: Any = None                                 # awgbot.infra.gwguard — в момент вызова
-rn: Any = None                                      # awgbot.domain.notices.reserve — в момент вызова
 ReserveStoreMixin: Any = None                       # прежний класс-примесь: собирает прежний путь
 
 
@@ -246,18 +248,17 @@ def reserve_state_in(self, state: str, move: int, reason: str = "", e: int = 0) 
         if hasattr(self, "_quorum_take_unpersist"):
             self._quorum_take_unpersist()                 # и на диске (голосующего ещё может не быть)
     with STORE_LOCK:
-        actions = self._state_in_locked(state, move, reason)
-        if actions is None:
+        if not self._state_in_locked(state, move, reason):
             return []
-    return actions + self.reserve_forward_decide()
+    return self.reserve_forward_decide()
 
-def _state_in_locked(self, state: str, move: int, reason: str) -> list[tuple] | None:
+def _state_in_locked(self, state: str, move: int, reason: str) -> bool:
+    """Слово резерва — в раздел; ответ — раздел есть."""
     cur = self.reserve_section()
     if not cur:
-        return None
-    actions: list[tuple] = []
+        return False
     if cur.get("share_given_at"):
-        actions += self._share_mark_state(cur, state, int(move), reason)
+        self._share_mark_state(cur, state, int(move), reason)
     done = dict(cur.get("reresolved") or {})
     if state == "serving" and int(move) > int(done.get("away") or 0) and cur.get("peer_host") and cur.get("record"):
         # переезд: аплинк — на адрес второго сервера по записи сразу; серия попыток на номер переезда —
@@ -267,9 +268,9 @@ def _state_in_locked(self, state: str, move: int, reason: str) -> list[tuple] | 
     cur["reserve_state"], cur["reserve_move"] = state, int(move)
     cur["reserve_state_at"] = timeutil.now_iso()
     _write(cur, self._RSV_STORE)
-    return actions
+    return True
 
-def _share_mark_state(self, cur: dict, state: str, move: int, reason: str) -> list[tuple]:
+def _share_mark_state(self, cur: dict, state: str, move: int, reason: str) -> None:
     """Отметка отданной точки и слово `state` резерва. Попытка, взявшая точку, — первый
     `serving` после неё (номер пакета — `share_move`); её срыв — `idle` с причиной: Т-РА5.
     Попытка кончилась без срыва (возврат, пересылка хвоста — `idle` без причины после
@@ -279,19 +280,30 @@ def _share_mark_state(self, cur: dict, state: str, move: int, reason: str) -> li
     if state == "serving":
         if not bound:
             cur["share_move"] = int(move)
-        return []
+        return
     if not reason:
         if bound:
             cur["share_given_at"], cur["share_move"] = "", None
-        return []
-    out: list[tuple] = []
+        return
     if not bound or int(sm) == int(move):
         _w, since = self.quorum_own_view() if hasattr(self, "quorum_own_view") else ("", "")
-        out.append(("notify", [self.reserve_note(cur, rn.gateway_move_failed(
-            str(cur.get("name") or ""), since or str(cur.get("share_given_at") or ""), reason), sound=True,
-            kind=ev.evt_gateway_reserve_move_failed)]))
+        since = _moment(since or str(cur.get("share_given_at") or ""))
+        # в очередь — до записи снятой отметки: событие не теряется, если запись раздела сорвётся;
+        # доставку и её повтор (бот агента ходит по аплинку, который сейчас может молчать) держит
+        # очередь
+        self.agent.events.emit(ev.evt_gateway_reserve_move_failed, "", {
+            "reserve": str(cur.get("name") or ""), "reason": str(reason), **({"since": since} if since else {})})
     cur["share_given_at"], cur["share_move"] = "", None
-    return out
+
+
+def _moment(iso: str) -> str:
+    """Момент — полем события: ISO со смещением. Строка без смещения (наследие) — в поясе хранения,
+    как её читает показ; не разобрать — пусто (показ и прежде давал пусто)."""
+    try:
+        at = datetime.fromisoformat(iso)
+    except (TypeError, ValueError):
+        return ""
+    return (at if at.tzinfo is not None else at.replace(tzinfo=STORE_TZ)).isoformat()
 
 def reserve_share_released(self) -> None:
     """`qrel` кандидата: «не забираю». Попытка с моей точкой ещё не началась (`serving` не

@@ -148,8 +148,9 @@ def test_a_zone_that_is_still_up_changes_nothing(serving):
 
 # ── шлюз: Т-РА5 ─────────────────────────────────────────────────────────────
 
-def _moved_failed(acts) -> list:
-    return eventkit.of([a for a in acts if a[0] == "notify"], ev.evt_gateway_reserve_move_failed)
+def _moved_failed(svc) -> list:
+    """Т-РА5 в очереди событий шлюза: доставку и её повтор держит очередь."""
+    return eventkit.queued(svc, ev.evt_gateway_reserve_move_failed)
 
 
 SINCE = "2026-10-30T10:05:00+03:00"
@@ -171,28 +172,34 @@ def test_idle_with_a_reason_after_the_point_tells_the_gateway_admin_once(ag):
     знать, что пользователи не на резерве, — Т-РА5 один раз."""
     _gave_point(ag)
     acts = _state(ag.svc, reason=REASON)
-    told = _moved_failed(acts)
-    assert len(told) == 1, [n.text for a in acts if a[0] == "notify" for n in a[1]]
-    assert "«Alpha»" in told[0].text and REASON in told[0].text, told[0].text
-    assert not told[0].text.rstrip().endswith("."), "уведомление с точкой в конце"
-    again = _state(ag.svc, reason=REASON)
-    assert not _moved_failed(again), "Т-РА5 повторилось на тот же срыв"
+    assert not [a for a in acts if a[0] == "notify"], "Т-РА5 ещё и прежним уведомлением"
+    told = _moved_failed(ag.svc)
+    assert len(told) == 1, [e.name for e in eventkit.queued(ag.svc)]
+    assert (told[0].role, told[0].urgency) == ("admin", "critical")
+    assert told[0].fields["reserve"] == "Alpha" and told[0].fields["reason"] == REASON, told[0].fields
+    assert told[0].fields.get("since"), "момент «не отвечает с» потерян"
+    _state(ag.svc, reason=REASON)
+    assert len(_moved_failed(ag.svc)) == 1, "Т-РА5 повторилось на тот же срыв"
 
 
 def test_idle_with_a_reason_without_a_given_point_is_silent(ag):
     ag.uns()
-    assert not _moved_failed(_state(ag.svc, reason=REASON)), "шлюз, не дававший точки, говорит о срыве чужого переезда"
+    _state(ag.svc, reason=REASON)
+    assert not _moved_failed(ag.svc), "шлюз, не дававший точки, говорит о срыве чужого переезда"
 
 
 def test_idle_without_a_reason_after_the_point_is_silent(ag):
     _gave_point(ag)
-    assert not _moved_failed(_state(ag.svc))
-    assert len(_moved_failed(_state(ag.svc, reason=REASON))) == 1, "обычный idle снял отметку отданной точки"
+    _state(ag.svc)
+    assert not _moved_failed(ag.svc)
+    _state(ag.svc, reason=REASON)
+    assert len(_moved_failed(ag.svc)) == 1, "обычный idle снял отметку отданной точки"
 
 
 def test_serving_after_the_point_does_not_say_failed(ag):
     _gave_point(ag)
-    assert not _moved_failed(ag.svc.reserve_guest_in("state", {"state": "serving", "move": 3, "reason": REASON}))
+    ag.svc.reserve_guest_in("state", {"state": "serving", "move": 3, "reason": REASON})
+    assert not _moved_failed(ag.svc)
 
 
 def test_the_failure_notice_survives_a_reboot_of_the_agent(ag):
@@ -200,4 +207,29 @@ def test_the_failure_notice_survives_a_reboot_of_the_agent(ag):
     всё равно говорит админу."""
     _gave_point(ag)
     fresh = ag.new()
-    assert len(_moved_failed(_state(fresh, reason=REASON))) == 1
+    _state(fresh, reason=REASON)
+    assert len(_moved_failed(fresh)) == 1
+
+
+def test_the_failure_event_is_queued_before_the_section_is_written(ag, monkeypatch):
+    """Событие — в очереди до записи снятой отметки: сорвалась запись раздела — срыв переезда
+    всё равно дойдёт до админа (повтор держит очередь, а не файл раздела)."""
+    from awgbot.agent.gw.reserve import section
+    _gave_point(ag)
+
+    def broken(data, path=None):
+        raise OSError("DUMMY: диск только для чтения")
+    monkeypatch.setattr(section, "_write", broken)
+    with pytest.raises(OSError):
+        _state(ag.svc, reason=REASON)
+    assert len(_moved_failed(ag.svc)) == 1, "срыв переезда пропал вместе с несостоявшейся записью раздела"
+
+
+@pytest.mark.parametrize("raw, want", [
+    ("2026-10-30T10:05:00+05:00", "2026-10-30T10:05:00+05:00"),
+    ("2026-10-30T10:05:00", "2026-10-30T10:05:00+03:00"),     # наследие без смещения — пояс хранения
+    ("", ""), ("не момент", ""),
+])
+def test_the_moment_of_the_failure_is_a_moment_with_an_offset(raw, want):
+    from awgbot.agent.gw.reserve import section
+    assert section._moment(raw) == want

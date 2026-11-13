@@ -31,7 +31,6 @@ _wire.inject(_m, {
 _wire.late(_m, {
     'gwcfg': ('awgbot.domain', 'gwcfg'),
     'gwguard': ('awgbot.infra', 'gwguard'),
-    'rn': ('awgbot.domain.notices', 'reserve'),
 })
 _m.ReserveStoreMixin = _wire.mixin('ReserveStoreMixin', _m, '',
     methods=(
