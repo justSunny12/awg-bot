@@ -19,7 +19,7 @@ import inspect
 import pytest
 from aiogram.types import Chat, Message, User
 
-from awgbot.bot.middleware import AccessMiddleware
+from tests.botagent import access_of
 from awgbot.agent import access_cache
 from awgbot.common import config
 from tests.conftest import FakeCallback, FakeMessage
@@ -31,7 +31,7 @@ ADMIN = config.ADMIN_ID
 rsv = rc.rsv
 
 
-async def _role(db, uid: int, text: str = "привет"):
+async def _role(services, uid: int, text: str = "привет"):
     """Роль, которую middleware даёт апдейту uid (None — молчание)."""
     seen = {}
 
@@ -40,7 +40,7 @@ async def _role(db, uid: int, text: str = "привет"):
         return "HANDLED"
     user = User.model_construct(id=uid, is_bot=False, first_name="U")
     msg = Message.model_construct(message_id=1, text=text, chat=Chat.model_construct(id=uid, type="private"))
-    out = await AccessMiddleware(db)(handler, msg, {"event_from_user": user})
+    out = await access_of(services)(handler, msg, {"event_from_user": user})
     return seen.get("role") if out == "HANDLED" else None
 
 
@@ -53,22 +53,22 @@ def _fresh_cache():
 
 # ── шаг middleware ───────────────────────────────────────────────────────────
 
-async def test_without_a_pair_the_peer_admin_is_a_stranger(db):
-    assert await _role(db, PEER_ADMIN) is None
-    assert await _role(db, PEER_ADMIN, "/start") == "activation"
+async def test_without_a_pair_the_peer_admin_is_a_stranger(services):
+    assert await _role(services, PEER_ADMIN) is None
+    assert await _role(services, PEER_ADMIN, "/start") == "activation"
 
 
 async def test_the_bound_account_gets_the_role_and_nobody_else(services, rsv):
     rc.pair_row(services)
-    assert await _role(services.db, PEER_ADMIN) == "peer_admin"
-    assert await _role(services.db, PEER_ADMIN + 1) is None, "чужой аккаунт получил ответ"
-    assert await _role(services.db, PEER_ADMIN + 1, "/start CabcABC12345") == "activation"
-    assert await _role(services.db, PEER_ADMIN + 1, "/code CabcABC12345") == "activation"
+    assert await _role(services, PEER_ADMIN) == "peer_admin"
+    assert await _role(services, PEER_ADMIN + 1) is None, "чужой аккаунт получил ответ"
+    assert await _role(services, PEER_ADMIN + 1, "/start CabcABC12345") == "activation"
+    assert await _role(services, PEER_ADMIN + 1, "/code CabcABC12345") == "activation"
 
 
 async def test_the_same_admin_id_on_both_sides_stays_the_admin(services, rsv):
     rc.pair_row(services, admin=ADMIN)
-    assert await _role(services.db, ADMIN) == "admin", "свой админ получил роль второго сервера"
+    assert await _role(services, ADMIN) == "admin", "свой админ получил роль второго сервера"
 
 
 async def test_the_role_comes_before_the_client_profile(services, rsv, make_active_client):
@@ -76,7 +76,7 @@ async def test_the_role_comes_before_the_client_profile(services, rsv, make_acti
     пользователей) — меню пользователя ему здесь не показать."""
     make_active_client(name="Совпал", tg_id=PEER_ADMIN)
     rc.pair_row(services)
-    assert await _role(services.db, PEER_ADMIN) == "peer_admin"
+    assert await _role(services, PEER_ADMIN) == "peer_admin"
 
 
 async def test_the_user_menu_session_lets_the_peer_admin_in_as_a_client(services, rsv, make_active_client):
@@ -86,11 +86,11 @@ async def test_the_user_menu_session_lets_the_peer_admin_in_as_a_client(services
     rc.pair_row(services)
     access_cache.peer_client_on(PEER_ADMIN)
     try:
-        assert await _role(services.db, PEER_ADMIN) == "client"
+        assert await _role(services, PEER_ADMIN) == "client"
     finally:
         access_cache.peer_client_off(PEER_ADMIN)
     access_cache.invalidate_all()
-    assert await _role(services.db, PEER_ADMIN) == "peer_admin"
+    assert await _role(services, PEER_ADMIN) == "peer_admin"
 
 
 async def test_the_user_menu_session_without_a_profile_is_a_stranger(services, rsv):
@@ -99,27 +99,27 @@ async def test_the_user_menu_session_without_a_profile_is_a_stranger(services, r
     rc.pair_row(services)
     access_cache.peer_client_on(PEER_ADMIN)
     try:
-        assert await _role(services.db, PEER_ADMIN) is None
-        assert await _role(services.db, PEER_ADMIN, "/start") == "activation"
+        assert await _role(services, PEER_ADMIN) is None
+        assert await _role(services, PEER_ADMIN, "/start") == "activation"
     finally:
         access_cache.peer_client_off(PEER_ADMIN)
 
 
 async def test_a_new_admin_id_moves_the_role_at_once(services, rsv):
     rc.pair_as_inviter(services, rsv)
-    assert await _role(services.db, PEER_ADMIN) == "peer_admin"
+    assert await _role(services, PEER_ADMIN) == "peer_admin"
     st = services.reserve_st_body()
     services.reserve_st_in({**st, "name": "Beta", "self": rc.HOST_B, "admin_id": 555})
-    assert await _role(services.db, 555) == "peer_admin"
-    assert await _role(services.db, PEER_ADMIN) is None, "прежний аккаунт держит роль до конца кэша"
+    assert await _role(services, 555) == "peer_admin"
+    assert await _role(services, PEER_ADMIN) is None, "прежний аккаунт держит роль до конца кэша"
 
 
 async def test_unpairing_takes_the_role_away_at_once(services, rsv):
     rc.pair_as_inviter(services, rsv)
-    assert await _role(services.db, PEER_ADMIN) == "peer_admin"
+    assert await _role(services, PEER_ADMIN) == "peer_admin"
     services.reserve_unpair()
-    assert await _role(services.db, PEER_ADMIN) is None, "роль пережила удаление пары"
-    assert await _role(services.db, PEER_ADMIN, "/start") == "activation"
+    assert await _role(services, PEER_ADMIN) is None, "роль пережила удаление пары"
+    assert await _role(services, PEER_ADMIN, "/start") == "activation"
 
 
 # ── диспетчер ────────────────────────────────────────────────────────────────

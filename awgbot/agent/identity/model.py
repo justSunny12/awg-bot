@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Annotated, Final, Literal, Mapping
 
+from awgbot.common import codeform
 from awgbot.proto.types import Actor, Max, Min, Moment
 
 Provider = Literal["telegram", "cli", "apikey"]
@@ -27,9 +28,10 @@ Code = Annotated[str, Min(8), Max(64)]                   # код, как его
 KeyId = Annotated[str, Min(8), Max(8)]                   # id ключа API: 8 знаков [a-z0-9]
 KeyText = Annotated[str, Min(16), Max(128)]              # ключ целиком: `awg_<id>_<секрет>`
 
-CODE_BODY: Final = 11                                    # знаков после буквы назначения — как у выданных ссылок
-CODE_ALPHABET: Final = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"   # латиница и цифры, как у выданных
-PREFIX: Final[Mapping[str, str]] = {"profile": "C", "holder": "F", "admin": "A"}
+# форма кода (буква назначения и тело) — общая с ботом: он узнаёт код по форме, не спрашивая агента
+CODE_BODY: Final = codeform.CODE_BODY
+CODE_ALPHABET: Final = codeform.CODE_ALPHABET
+PREFIX: Final[Mapping[str, str]] = codeform.PREFIX
 ADMIN_CODE_S: Final = 600                                # код администратора живёт десять минут
 KEY_PREFIX: Final = "awg"
 KEY_SECRET_BYTES: Final = 32

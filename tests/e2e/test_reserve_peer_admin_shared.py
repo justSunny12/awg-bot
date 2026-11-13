@@ -18,7 +18,7 @@ from aiogram.types import Chat, Message, User
 
 from awgbot.agent import access_cache
 from awgbot.bot.filters import PeerAdminFilter
-from awgbot.bot.middleware import AccessMiddleware
+from tests.botagent import access_of
 from awgbot.util import pairproto
 from tests.conftest import FakeMessage
 from tests.integration import _reserve_common as rc
@@ -50,7 +50,7 @@ async def _role(services, uid: int):
         return "HANDLED"
     user = User.model_construct(id=uid, is_bot=False, first_name="U")
     msg = Message.model_construct(message_id=1, text="привет", chat=Chat.model_construct(id=uid, type="private"))
-    out = await AccessMiddleware(services.db, admins=services.admin_accounts)(handler, msg, {"event_from_user": user})
+    out = await access_of(services)(handler, msg, {"event_from_user": user})
     return seen.get("role") if out == "HANDLED" else None
 
 

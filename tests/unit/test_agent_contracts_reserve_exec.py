@@ -37,7 +37,7 @@ pytestmark = pytest.mark.unit
 OPS = ops_of(reserve_api.Api, "reserve")
 VIEW = rm.GwView(view="sus", since="2026-11-12T10:00:00+03:00", generation=3, epoch=4, polynomial=5, print="DUMMYqf",
                  given_polynomial=6, given_at="2026-11-12T10:05:00+03:00", given_print="DUMMYpg")
-WIRE = {"away_guard": {}, "refusal": {"error": "DUMMY"}, "hosting": {}, "pair_alive": {},
+WIRE = {"away_guard": {}, "refusal": {"error": "DUMMY"}, "hosting": {}, "pair_alive": {}, "fenced": {}, "pult": {},
         "after_version": {"version": "5.0.0", "floor": "5.0.0"}, "quorum_pause": {"seconds": 0}, "main_status": {},
         "gw_sections": {"slot": 1}, "gw_snapshot_in": {"slot": 1, "view": MethodCodec(
             OPS["gw_snapshot_in"], owner="reserve").encode_params({"slot": 1, "view": VIEW})["view"]},
@@ -46,7 +46,7 @@ WIRE = {"away_guard": {}, "refusal": {"error": "DUMMY"}, "hosting": {}, "pair_al
 BODIES = ("reserve_refuse_if_away", "reserve_refusal", "reserve_hosting", "_peer_alive", "reserve_after_version",
           "reserve_quorum_pause_sync", "reserve_quorum_pause_cancel_sync", "reserve_main_status", "gwcfg_reserve",
           "gwcfg_quorum", "reserve_quorum_snapshot_in", "_reserve_after_gateway_change", "_spare_verdict",
-          "reserve_rf_no_backup_code")
+          "reserve_rf_no_backup_code", "reserve_quorum_fenced", "reserve_pult_on")
 
 
 def _r(ns) -> reserve_ops.Reserve:

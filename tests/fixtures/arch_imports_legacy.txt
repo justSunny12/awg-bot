@@ -118,7 +118,6 @@ awgbot.bot.lists.msgs.watch -> awgbot.infra.db.listsnap
 awgbot.bot.lists.snapshot -> awgbot.infra.db.listsnap
 awgbot.bot.middleware -> awgbot.agent.access_cache
 awgbot.bot.middleware -> awgbot.agent.enums
-awgbot.bot.middleware -> awgbot.util.rsvjrn
 awgbot.bot.notifier -> awgbot.util.timeutil
 awgbot.bot.sections.backup -> awgbot.domain.notices.backup
 awgbot.bot.sections.svc -> awgbot.runtime.rsvactions

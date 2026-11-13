@@ -14,7 +14,7 @@ import pytest
 from aiogram.types import Chat, Message, User
 
 from awgbot.agent import access_cache
-from awgbot.bot.middleware import AccessMiddleware
+from tests.botagent import access_of
 from awgbot.util import pairproto
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
@@ -24,7 +24,7 @@ pytestmark = pytest.mark.e2e
 rsv = rc.rsv
 
 
-async def _role(db, uid: int):
+async def _role(services, uid: int):
     seen = {}
 
     async def handler(event, data):
@@ -32,7 +32,7 @@ async def _role(db, uid: int):
         return "HANDLED"
     user = User.model_construct(id=uid, is_bot=False, first_name="U")
     msg = Message.model_construct(message_id=1, text="привет", chat=Chat.model_construct(id=uid, type="private"))
-    out = await AccessMiddleware(db)(handler, msg, {"event_from_user": user})
+    out = await access_of(services)(handler, msg, {"event_from_user": user})
     return seen.get("role") if out == "HANDLED" else None
 
 
@@ -50,15 +50,15 @@ def _st(services, **over) -> None:
 async def test_every_binding_of_the_peer_admin_gets_the_role(services, rsv):
     rc.pair_as_inviter(services, rsv)
     _st(services, admin=rc.desc(PEER_ADMIN, 7901))
-    assert await _role(services.db, PEER_ADMIN) == "peer_admin"
-    assert await _role(services.db, 7901) == "peer_admin", "второй аккаунт не узнан"
-    assert await _role(services.db, 7902) is None
+    assert await _role(services, PEER_ADMIN) == "peer_admin"
+    assert await _role(services, 7901) == "peer_admin", "второй аккаунт не узнан"
+    assert await _role(services, 7902) is None
 
 
 async def test_a_binding_the_pair_dropped_loses_the_role_at_once(services, rsv):
     rc.pair_as_inviter(services, rsv)
     _st(services, admin=rc.desc(PEER_ADMIN, 7911))
-    assert await _role(services.db, 7911) == "peer_admin"
+    assert await _role(services, 7911) == "peer_admin"
     _st(services, admin=rc.desc(7911))
-    assert await _role(services.db, PEER_ADMIN) is None, "снятый аккаунт держит роль до конца кэша"
-    assert await _role(services.db, 7911) == "peer_admin"
+    assert await _role(services, PEER_ADMIN) is None, "снятый аккаунт держит роль до конца кэша"
+    assert await _role(services, 7911) == "peer_admin"

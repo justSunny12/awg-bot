@@ -338,12 +338,12 @@ def test_the_peer_reconcile_of_the_follower_neither_deletes_nor_adopts(world, mo
         "контроль: у держателя чужой пир не замечен — подмена конфига не работает"
 
 
-def test_the_telegram_name_seen_by_the_follower_is_not_an_error(world):
+async def test_the_telegram_name_seen_by_the_follower_is_not_an_error(world):
     """Человек написал основе, пока решения у резерва: имя аккаунта не пишется,
     но и сообщение не падает."""
-    from awgbot.bot.middleware import AccessMiddleware
-    mw = AccessMiddleware(world.svc.db)
+    from tests.botagent import access_of
+    mw = access_of(world.svc)
     client = world.svc.db.get_client(world.ivan)
     user = types.SimpleNamespace(full_name="Иван Новый", username="ivan_new")
-    got = mw._touch_tg_name(client, user)
+    got = await mw._touch_tg_name(client, user)
     assert got is not None and got.id == world.ivan and got.tg_name == client.tg_name

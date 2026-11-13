@@ -24,7 +24,9 @@ pytestmark = pytest.mark.unit
 
 MODULES = ("reserve", "channels.telegram")
 READS = {"reserve.away_guard", "reserve.refusal", "reserve.hosting", "reserve.pair_alive", "reserve.after_version",
-         "reserve.main_status", "reserve.gw_sections", "channels.telegram.check"}
+         "reserve.main_status", "reserve.gw_sections", "reserve.fenced", "reserve.pult", "channels.telegram.check"}
+# чтения входа бота: о каждом, кто пишет, — и о постороннем, только из чата
+OPEN = {"reserve.fenced", "reserve.pult"}
 
 
 def _ops() -> dict[str, typing.Callable[..., object]]:
@@ -45,10 +47,16 @@ def test_every_operation_has_a_policy_record_and_no_record_is_left_without_an_op
     assert named == set(_ops()), sorted(named ^ set(_ops()))
 
 
-@pytest.mark.parametrize("name", sorted(_ops()))
+@pytest.mark.parametrize("name", sorted(set(_ops()) - OPEN))
 def test_every_operation_is_closed_on_the_wire(name):
     rule = POLICY[name]
     assert not rule.roles and not rule.anyone and not rule.unclaimed, name
+
+
+@pytest.mark.parametrize("name", sorted(OPEN))
+def test_the_entry_reads_of_the_bot_are_open_only_from_the_chat(name):
+    rule = POLICY[name]
+    assert rule.anyone and not rule.roles and not rule.unclaimed and rule.via == {"telegram"}, name
 
 
 def test_the_reads_and_the_actions_are_told_apart():

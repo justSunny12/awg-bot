@@ -20,7 +20,7 @@ import pytest
 from aiogram.types import Message, User
 
 from awgbot.agent import access_cache
-from awgbot.bot.middleware import AccessMiddleware
+from tests.botagent import access_of
 from awgbot.util import pairproto
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
@@ -48,7 +48,7 @@ def _st(services, *subjects: int) -> None:
 
 async def _role(services, uid: int) -> str | None:
     """Роль, которую охрана на входе даёт аккаунту (None — молчание)."""
-    mw = AccessMiddleware(services.db, admins=services.admin_accounts, admin_code=services.admin_code_shaped)
+    mw = access_of(services)
     seen: dict = {}
 
     async def handler(event, data):

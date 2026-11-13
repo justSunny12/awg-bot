@@ -11,17 +11,16 @@ import hashlib
 import re
 import secrets
 import string
-from typing import Final, Mapping
+from typing import Final
 
 from awgbot.agent.identity.model import CODE_ALPHABET, CODE_BODY, KEY_PREFIX, KEY_SECRET_BYTES, PREFIX, Purpose
+from awgbot.common import codeform
 
 KEY_ID_LEN: Final = 8
 KEY_ID_ALPHABET: Final = string.ascii_lowercase + string.digits
 SECRET_LEN: Final = len(base64.urlsafe_b64encode(bytes(KEY_SECRET_BYTES)).rstrip(b"="))
 
 _PURPOSES: Final[tuple[Purpose, ...]] = ("profile", "holder", "admin")
-_BY_PREFIX: Final[Mapping[str, Purpose]] = {PREFIX[p]: p for p in _PURPOSES}
-_BODY: Final = frozenset(CODE_ALPHABET)
 _KEY: Final = re.compile(rf"{re.escape(KEY_PREFIX)}_([a-z0-9]{{{KEY_ID_LEN}}})_([A-Za-z0-9_-]{{{SECRET_LEN}}})")
 
 
@@ -36,12 +35,9 @@ def new_code(purpose: Purpose) -> str:
 
 
 def purpose_of(code: object) -> Purpose | None:
-    """Назначение кода по букве; `None` — текст не по форме кода."""
-    if not isinstance(code, str) or len(code) != 1 + CODE_BODY:
-        return None
-    if not _BODY.issuperset(code[1:]):
-        return None
-    return _BY_PREFIX.get(code[0])
+    """Назначение кода по букве; `None` — текст не по форме кода. Форма — общая с ботом (`common.codeform`)."""
+    found = codeform.purpose_of(code)
+    return next((p for p in _PURPOSES if p == found), None)
 
 
 def new_key_id() -> str:

@@ -56,7 +56,6 @@ OPERATORS: dict[str, str] = {
 
 # файл → какие имена sqlite3 ему нужны без своего соединения
 BORROWERS: dict[str, str] = {
-    "awgbot/bot/middleware.py": "класс ошибки: отказ записи журнала резерва",
     "awgbot/domain/migration/start.py": "класс ошибки: отказ уникальности двойника",
     "awgbot/domain/services/agentports_devices.py": "класс ошибки: запись устройства не принята базой",
 }

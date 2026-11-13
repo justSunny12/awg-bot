@@ -63,10 +63,10 @@ async def test_refresh_job_fills_names_and_survives_api_refusals(services, make_
 
 
 async def test_middleware_stamps_account_name_on_every_role(services, make_active_client):
-    from awgbot.bot.middleware import AccessMiddleware
+    from tests.botagent import access_of
     from tests.e2e.test_middleware import _run
     c = make_active_client(tg_id=3120, name="Профиль")
-    mw = AccessMiddleware(services.db)
+    mw = access_of(services)
     await _run(mw, uid=3120, text="привет")
     fresh = services.db.get_client(c.id)
     assert fresh.tg_name == "U" and fresh.tg_name_at and fresh.tg_username == ""

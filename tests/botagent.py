@@ -72,6 +72,13 @@ def lazy_client(services, role: str) -> AgentClient:
     return AgentClient(Lazy(lambda: serve.inproc(services.agent, guest=role == "guest")), ROLE_CAPS[role])
 
 
+def access_of(services, role: str = "client"):
+    """Охрана входа диспетчера роли `role` над `services` и клиентом агента над его агентом — та же
+    сборка, что в `make_dispatcher`: тестам, которые зовут охрану напрямую, без диспетчера."""
+    from awgbot.bot.routers import access_for
+    return access_for(role, client_of(services, guest=role == "guest"), services)
+
+
 def dispatcher_of(role: str, services, *, reattach: bool = True):
     """Диспетчер бота роли `role` над `services` и клиентом агента над его агентом."""
     from awgbot.bot.routers import make_dispatcher

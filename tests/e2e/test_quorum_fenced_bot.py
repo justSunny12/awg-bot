@@ -29,8 +29,7 @@ from awgbot.bot import callbacks as cbs
 from awgbot.bot.callbacks import (AdminSelfCB, BlockCB, ClientCB, DelDeviceCB, GraceCB, GwSlotCB, HelpCB, Menu, NoteCB,
                                   PauseCB, PresetCB, ReassignCB, RsvCB, SetCB, UpdateCB)
 from awgbot.bot.handlers import fenced
-from awgbot.bot.middleware import AccessMiddleware
-from tests.botagent import dispatcher_of
+from tests.botagent import access_of, dispatcher_of
 from awgbot.bot.texts.reserve import quorum as qt
 from awgbot.agent import access_cache
 from awgbot.common import config
@@ -100,7 +99,7 @@ async def test_a_stranger_with_an_invite_gets_t_k9_not_the_activation(world):
 async def test_the_answer_comes_again_after_a_minute(world):
     """Окно «раз в минуту» — на человека; минута прошла — ответ снова."""
     _fence(world)
-    mw = AccessMiddleware(world.db, fenced=lambda: True)
+    mw = access_of(world)
     session = harness.StubSession(USER, base.NOW, base.PEERS)
     bot = harness.make_bot(session)
     from aiogram.types import User
@@ -261,7 +260,7 @@ async def test_the_peer_admin_is_not_fenced(world):
     rc.pair_row(world)
     access_cache.invalidate_all()
     _fence(world)
-    mw = AccessMiddleware(world.db, fenced=lambda: True)
+    mw = access_of(world)
     seen = {}
 
     async def handler(event, data):
@@ -277,7 +276,8 @@ async def test_the_peer_admin_is_not_fenced(world):
 
 
 async def test_the_admin_passes_the_middleware_while_fenced(world):
-    mw = AccessMiddleware(world.db, fenced=lambda: True)
+    _fence(world)
+    mw = access_of(world)
     from aiogram.types import User
     session = harness.StubSession(config.ADMIN_ID, base.NOW, base.PEERS)
     msg = harness.message_update(1, session, config.ADMIN_ID, "A", "/start", 1).message.as_(harness.make_bot(session))
@@ -293,7 +293,8 @@ async def test_a_broken_fence_predicate_lets_people_in(world):
     которое и так остановит база."""
     def boom():
         raise RuntimeError("DUMMY")
-    mw = AccessMiddleware(world.db, fenced=boom)
+    world.reserve_quorum_fenced = boom
+    mw = access_of(world)
     from aiogram.types import User
     session = harness.StubSession(USER, base.NOW, base.PEERS)
     msg = harness.message_update(1, session, USER, "U", "привет", 1).message.as_(harness.make_bot(session))

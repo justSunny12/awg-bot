@@ -97,6 +97,13 @@ class Reserve:
             return False
         return bool(self.ns._peer_alive(self.ns.reserve_peer_state()))
 
+    # ── вход в бот ────────────────────────────────────────────────────────────
+    def fenced(self) -> bool:
+        return bool(self.ns.reserve_quorum_fenced()) if self._has("reserve_quorum_fenced") else False
+
+    def pult(self) -> bool:
+        return bool(self.ns.reserve_pult_on()) if self._has("reserve_pult_on") else False
+
     # ── обновление ────────────────────────────────────────────────────────────
     def after_version(self, version: str, floor: str) -> AfterVersion | None:
         if not self._has("reserve_after_version"):

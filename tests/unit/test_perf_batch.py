@@ -49,36 +49,40 @@ def test_access_cache_expires(monkeypatch):
 
 
 async def test_middleware_uses_cache_for_client(services, monkeypatch):
-    from awgbot.bot.middleware import AccessMiddleware
+    from tests.botagent import access_of
     access_cache.invalidate_all()
     created = services.create_client("Кэш", 3, "month")
     services.activate_client(created.invite_code, 555)
     c = services.db.get_client(created.client_id)
-    mw = AccessMiddleware(services.db)
     calls = []
-    orig = services.db.get_client_by_tg
-    monkeypatch.setattr(services.db, "get_client_by_tg", lambda uid: (calls.append(uid), orig(uid))[1])
+    orig = services.agent.access.whoami
+    monkeypatch.setattr(services.agent.access, "whoami", lambda: (calls.append(555), orig())[1])
+    looked = []
+    orig_get = services.db.get_client
+    monkeypatch.setattr(services.db, "get_client", lambda cid: (looked.append(cid), orig_get(cid))[1])
+    mw = access_of(services)
     seen = []
 
     async def handler(event, data):
         seen.append((data["role"], data["client"].id))
     msg = FakeMessage(chat_id=555, user_id=555, text="hi")
     await mw(handler, msg, {"event_from_user": msg.from_user})
+    first = list(looked)
     await mw(handler, msg, {"event_from_user": msg.from_user})
     assert seen == [("client", c.id)] * 2
-    assert calls == [555], "второй апдейт — из кэша, без БД"
+    assert calls == [555], "второй апдейт — из кэша, без обхода агента"
+    assert first and looked == first, "второй апдейт — из кэша, без БД"
 
 
 async def test_middleware_negative_cache_for_strangers(services, monkeypatch):
     """Посторонний: второе сообщение подряд — без единого запроса в БД, а
     /start по-прежнему проходит к активации."""
-    from awgbot.bot.middleware import AccessMiddleware
+    from tests.botagent import access_of
     access_cache.invalidate_all()
-    mw = AccessMiddleware(services.db)
     calls = []
-    for name in ("get_client_by_tg",):
-        orig = getattr(services.db, name)
-        monkeypatch.setattr(services.db, name, lambda uid, _o=orig, _n=name: (calls.append(_n), _o(uid))[1])
+    orig = services.agent.access.whoami
+    monkeypatch.setattr(services.agent.access, "whoami", lambda: (calls.append("whoami"), orig())[1])
+    mw = access_of(services)
     seen = []
 
     async def handler(event, data):
@@ -90,7 +94,7 @@ async def test_middleware_negative_cache_for_strangers(services, monkeypatch):
                                       chat=Chat.model_construct(id=9001, type="private"))
         await mw(handler, msg, {"event_from_user": user})
     assert seen == ["activation"], "чужой текст — молчание, /start — активация"
-    assert calls == ["get_client_by_tg"], "БД — один раз на TTL"
+    assert calls == ["whoami"], "агент — один раз на TTL"
 
 
 # ── пакетное удаление с откатом на поштучное ─────────────────────────────────

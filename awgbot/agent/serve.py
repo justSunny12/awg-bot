@@ -112,8 +112,9 @@ TERMINAL_ACTS: Final[Mapping[str, frozenset[str]]] = {
 # вопрос канала и восстановление обвязки шлюза зовут и чат бота шлюза, и терминал шлюза: ответ
 # серверу модуль шлёт сам. Модуля шлюза в сборке сервера нет — там они не появляются.
 # Запись настройки — тоже: проверку по таблице допустимого и реакции на изменившиеся ключи делает
-# сам модуль настроек (у сервера и у шлюза).
-BOT_ACTS: Final = frozenset({"gw.answer", "gw.repair", "settings.set"})
+# сам модуль настроек (у сервера и у шлюза). Имя аккаунта чата на привязке бот пишет на входе:
+# запись — одна строка привязки, доводки вокруг нет.
+BOT_ACTS: Final = frozenset({"gw.answer", "gw.repair", "identity.label_put", "settings.set"})
 
 
 def acts(agent: Agent | GwAgent, terminal: Iterable[str] = ()) -> frozenset[str]:

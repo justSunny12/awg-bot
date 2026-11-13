@@ -23,7 +23,7 @@ from aiogram.types import Message, User
 
 from awgbot.agent import access_cache
 from awgbot.bot.handlers import admincode
-from awgbot.bot.middleware import AccessMiddleware
+from tests.botagent import access_of
 from awgbot.common import config
 from awgbot.domain import adminid
 from awgbot.domain.notices import adminaccess as texts
@@ -130,7 +130,7 @@ def _msg(text: str):
 
 
 async def _role(services, uid: int, text: str = "привет"):
-    mw = AccessMiddleware(services.db, admins=services.admin_accounts, admin_code=services.admin_code_shaped)
+    mw = access_of(services)
     seen: dict = {}
 
     async def handler(event, data):
@@ -276,8 +276,16 @@ async def test_the_second_account_is_an_admin_for_the_guest_instance_and_the_gat
         dp = dispatcher_of(role, services)
         mw = dp.message.outer_middleware.middlewares[-1] if hasattr(dp.message.outer_middleware, "middlewares") \
             else list(dp.message.outer_middleware)[-1]
-        assert (mw._admins is not None) is want, f"{role}: второй аккаунт администратора"
-        assert (mw._admin_code is not None) is (role == "client"), f"{role}: приём кода администратора"
+        seen: dict = {}
+
+        async def handler(event, data, _seen=seen):
+            _seen.update(data)
+            return "HANDLED"
+        access_cache.invalidate_all()
+        user = User.model_construct(id=SECOND, is_bot=False, first_name="U", username="")
+        await mw(handler, _msg("привет"), {"event_from_user": user})
+        assert (seen.get("role") == "admin") is want, f"{role}: второй аккаунт администратора"
+        assert mw._admin_code is (role == "client"), f"{role}: приём кода администратора"
 
 
 # ── пара серверов ───────────────────────────────────────────────────────────

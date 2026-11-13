@@ -47,6 +47,7 @@ HANDS: Final[frozenset[RoleName]] = frozenset({"admin", "user", "holder"})   # �
 
 _REMOTE: Final[frozenset[Via]] = frozenset({"cli", "apikey"})                   # терминал сервера и ключ API
 _ON_GATEWAY: Final[frozenset[Via]] = frozenset({"telegram", "cli"})           # чат бота шлюза и терминал шлюза
+_CHAT: Final[frozenset[Via]] = frozenset({"telegram"})                         # только из чата бота
 _OWN: Final = Rule()                                     # только модули агента в своём процессе
 _TERMINAL: Final = Rule(roles=ADMINS, via=frozenset({"cli"}))   # администратор с терминала сервера
 
@@ -66,7 +67,9 @@ POLICY: Final[Mapping[str, Rule]] = {
     "identity.admin_code": Rule(roles=ADMINS, via=frozenset({"cli"}), unclaimed=True),
     "identity.admin_put": _OWN,
     "identity.peer_admin_put": _OWN,
-    "identity.label_put": _OWN,
+    # имя аккаунта, каким его называет поставщик, бот пишет на входе от имени самого человека (администратор,
+    # пользователь, держатель); правила владения привязкой у политики нет — свою бот выбирает сам
+    "identity.label_put": Rule(roles=HANDS, via=_CHAT),
     "identity.participant_drop": _OWN,
     "identity.apikey_issue": _TERMINAL,
     "identity.apikey_revoke": _TERMINAL,
@@ -332,11 +335,14 @@ POLICY: Final[Mapping[str, Rule]] = {
     "updates.restart_wait_put": _OWN,
     "updates.restart_wait_pop": _OWN,
     "updates.fleet_message_put": _OWN,
-    # reserve: что о паре серверов нужно соседним модулям — только им, в своём процессе
+    # reserve: что о паре серверов нужно соседним модулям — только им, в своём процессе; боту — вход
     "reserve.away_guard": _OWN,
     "reserve.refusal": _OWN,
     "reserve.hosting": _OWN,
     "reserve.pair_alive": _OWN,
+    # ограждение и пульт бот спрашивает на входе о каждом, кто пишет, — и о постороннем
+    "reserve.fenced": Rule(anyone=True, via=_CHAT),
+    "reserve.pult": Rule(anyone=True, via=_CHAT),
     "reserve.after_version": _OWN,
     "reserve.quorum_pause": _OWN,
     "reserve.main_status": _OWN,

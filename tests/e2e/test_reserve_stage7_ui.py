@@ -191,9 +191,9 @@ def test_the_code_is_accepted_from_the_admin_only_when_he_is_the_peers_admin(ser
 
 # ── «👤 Меню пользователя» ──────────────────────────────────────────────────
 
-async def _role(db, uid: int, text: str = "привет"):
+async def _role(services, uid: int, text: str = "привет"):
     from tests.e2e.test_reserve_peer_admin import _role as role_of
-    return await role_of(db, uid, text)
+    return await role_of(services, uid, text)
 
 
 async def test_the_client_menu_button_is_only_for_a_peer_admin_who_is_a_client_here(services, rsv, fake_bot,
@@ -211,19 +211,19 @@ async def test_the_client_menu_makes_him_a_client_for_half_an_hour(services, rsv
     from awgbot.bot.handlers import peeradmin
     rc.pair_as_inviter(services, rsv)
     make_active_client(name="Совпал", tg_id=PEER_ADMIN)
-    assert await _role(services.db, PEER_ADMIN) == "peer_admin"
+    assert await _role(services, PEER_ADMIN) == "peer_admin"
     nav = FakeMessage(chat_id=PEER_ADMIN, user_id=PEER_ADMIN, bot=fake_bot)
     cb = FakeCallback(message=nav, user_id=PEER_ADMIN, bot=fake_bot)
     await peeradmin.as_client(cb, services)
     assert not [a for a in cb.answers if a[1]], f"отказ пользователю: {cb.answers}"
     assert fake_bot.records or nav.sent, "меню пользователя не показано"
     access_cache.invalidate_all()
-    assert await _role(services.db, PEER_ADMIN) == "client", "middleware не ведёт его как пользователя"
+    assert await _role(services, PEER_ADMIN) == "client", "middleware не ведёт его как пользователя"
     # полчаса прошли — снова роль
     import time
     access_cache._peer_client[PEER_ADMIN] = time.monotonic() - 1
     access_cache.invalidate_all()
-    assert await _role(services.db, PEER_ADMIN) == "peer_admin", "экран роли не вернулся после срока отметки"
+    assert await _role(services, PEER_ADMIN) == "peer_admin", "экран роли не вернулся после срока отметки"
 
 
 def test_the_client_mark_lasts_thirty_minutes():
@@ -243,14 +243,14 @@ async def test_the_client_menu_for_a_non_client_is_an_alert_and_no_mark(services
     await peeradmin.as_client(cb, services)
     assert cb.answers and cb.answers[-1][1] is True and "не пользователь" in cb.answers[-1][0]
     assert not access_cache.peer_client_active(PEER_ADMIN)
-    assert await _role(services.db, PEER_ADMIN) == "peer_admin"
+    assert await _role(services, PEER_ADMIN) == "peer_admin"
 
 
 async def test_a_stranger_with_the_mark_is_still_a_stranger(services, rsv):
     """Отметка пользователя касается только шага роли: чужой аккаунт она пользователем не делает."""
     rc.pair_row(services)
     access_cache.peer_client_on(PEER_ADMIN + 1)
-    assert await _role(services.db, PEER_ADMIN + 1) is None
+    assert await _role(services, PEER_ADMIN + 1) is None
 
 
 def test_the_admin_of_both_servers_is_not_offered_the_client_menu(services, rsv, make_active_client):

@@ -73,6 +73,20 @@ def role_of(caps) -> str:
     return "gateway" if br is roles.GATEWAY else ("guest" if br is roles.GUEST else "client")
 
 
+def access_for(role: str, agent, services) -> AccessMiddleware:
+    """Охрана входа диспетчера роли `role`: роль человека — у агента («кто я», ограждение, пульт);
+    то, чего у агента пока нет, — от прежнего слоя: профиль прежнего вида для хендлеров, аккаунт
+    администратора по окружению установки и аккаунты администратора второго сервера (по строке пары).
+    Ограждение кворумом — у бота сервера и гостевого экземпляра, пульт и код администратора — только у
+    бота сервера."""
+    from awgbot.common import config
+    db = services.db
+    return AccessMiddleware(agent, client_of=db.get_client, install_admin=lambda: config.ADMIN_ID,
+                            peer_admin_id=getattr(db, "reserve_peer_admin_id", None),
+                            peer_admin_ids=getattr(db, "reserve_peer_admin_ids", None),
+                            fence=role in ("client", "guest"), pult=role == "client", admin_code=role == "client")
+
+
 def make_dispatcher(caps, agent, services=None, *, reattach: bool = False) -> Dispatcher:
     """Диспетчер роли сборки агента (`caps` — его возможности из привета): память FSM,
     клиент агента и сервисы в data, область актора и ключа события и AccessMiddleware
@@ -84,23 +98,18 @@ def make_dispatcher(caps, agent, services=None, *, reattach: bool = False) -> Di
     from awgbot.bot.agent import Scope
     from awgbot.bot.errors import on_error
     if services is None:
-        # доступ (роль человека в чате) пока решает AccessMiddleware по базе прежнего слоя
+        # хендлерам, ещё не переведённым на агента, нужен прежний слой — и охране входа профиль прежнего вида
         raise TypeError("диспетчеру бота пока нужен прежний слой: доступ решается по его базе")
     role = role_of(caps)
-    db = services.db
     dp = Dispatcher(storage=MemoryStorage())
     dp["agent"] = agent
     dp["services"] = services
     # область — первой: вызовы агента из фильтров и обработчиков события идут от его отправителя
     dp.message.outer_middleware(Scope())
     dp.callback_query.outer_middleware(Scope())
-    access = AccessMiddleware(db, fenced=getattr(services, "reserve_quorum_fenced", None) if role in ("client", "guest") else None,
-                              pult=getattr(services, "reserve_pult_on", None) if role == "client" else None,   # пульт — у основы
-                              # второй аккаунт администратора — у бота сервера, у гостевого экземпляра (привязки
-                              # приезжают в реплике) и у бота шлюза (привязки, принятые шлюзом от сервера); код
-                              # администратора принимает только бот сервера
-                              admins=getattr(services, "admin_accounts", None),
-                              admin_code=getattr(services, "admin_code_shaped", None) if role == "client" else None)
+    # второй аккаунт администратора — у бота сервера, у гостевого экземпляра (привязки приезжают в
+    # реплике) и у бота шлюза (привязки, принятые шлюзом от сервера): роль по любой привязке называет агент
+    access = access_for(role, agent, services)
     dp.message.outer_middleware(access)
     dp.callback_query.outer_middleware(access)
     # агент не ответил обработчику — заглушка по роли из данных и «🔄 Повторить» (bot/screens/retry.py)
