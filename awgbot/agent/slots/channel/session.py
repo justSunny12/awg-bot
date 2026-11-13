@@ -19,6 +19,10 @@ class SessionMixin:
         self.services = services
         self._loop: asyncio.AbstractEventLoop | None = None   # цикл бота — для touch() из потока
         services.channel_touch = self.touch
+        # операции модуля слотов из потоков исполнителя: смена ключей предлагает их шлюзу сразу,
+        # токен и «без бота» отвечают, на связи ли шлюз
+        services.channel_rekey = self.rekey_now
+        services.channel_online = self.online
         self._servers: dict[tuple[str, int], asyncio.AbstractServer] = {}
         self._sessions: dict[int, _Session] = {}
         self._rejected_at: dict[str, float] = {}     # чужие коннекты: когда последний раз писали в журнал

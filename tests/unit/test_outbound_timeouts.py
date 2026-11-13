@@ -574,6 +574,7 @@ async def test_the_token_check_in_the_service_section_uses_the_retrying_session(
     from awgbot.bot.handlers.settings import gwtoken
     monkeypatch.setattr(aiogram, "Bot", _FakeBot)
     _FakeBot.made.clear()
-    assert await gwtoken._getme("123456789:DUMMYDUMMYDUMMYDUMMYDUMMY") == (42, "gw_bot")   # noqa: SLF001
+    me = await gwtoken._getme("123456789:DUMMYDUMMYDUMMYDUMMYDUMMY")   # noqa: SLF001
+    assert (me.id, me.username) == (42, "gw_bot")
     assert len(_FakeBot.made) == 1
     _assert_retrying(_FakeBot.made[0].session)

@@ -71,6 +71,15 @@ class Neighbors:
     def channel_touch(self) -> None:
         self._s._channel_touch()
 
+    def channel_rekey(self, slot):
+        # слушатель канала процесса ставит себя на сервисы при подъёме (как channel_touch); его нет — не ушло
+        fn = getattr(self._s, "channel_rekey", None)
+        return bool(fn(slot)) if callable(fn) else False
+
+    def channel_online(self, slot):
+        fn = getattr(self._s, "channel_online", None)
+        return bool(fn(slot)) if callable(fn) else False
+
     def smb_tunnel_sync(self, *, force):
         return self._s.smb_tunnel_sync(force=force)
 
@@ -199,6 +208,10 @@ class Hooks:
     def gateway_next_slot(self):
         return self._s.gateway_next_slot()
 
+    def routing_error(self):
+        from awgbot.infra.routing import RoutingError
+        return (RoutingError,)
+
     def gateway_switch(self, slot, *, manual, wait):
         return self._s.gateway_switch(slot, manual=manual, wait=wait)
 
@@ -310,6 +323,9 @@ class Hooks:
 
     def gw_bot_token(self, slot):
         return self._s.gw_bot_token(slot)
+
+    def gw_token_env_info(self, slot):
+        return self._s.gw_token_env_info(slot)
 
     def set_gw_bot_token(self, token, slot) -> None:
         self._s.set_gw_bot_token(token, slot)

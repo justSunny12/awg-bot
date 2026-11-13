@@ -27,7 +27,7 @@ from awgbot.agent.kernel.transit import ServiceError
 from awgbot.agent.routing.ops import Ports as RoutingPorts
 from awgbot.agent.routing.ops import Routing
 from awgbot.agent.slots.lanmap.ops import LanMap
-from awgbot.agent.slots.link.ops import Link, Ports, ScriptError
+from awgbot.agent.slots.link.ops import HostError, Link, Ports, ScriptError
 from awgbot.agent.slots.mark.ops import Mark
 from awgbot.agent.slots.peers.ops import Peers
 from awgbot.agent.slots.rekey.ops import Rekey
@@ -487,6 +487,12 @@ class Hooks:
 
     def gw_bot_token(self, slot: int | None) -> str:
         return self.st.w.tokens.get(int(slot or 1), "")
+
+    def gw_token_env_info(self, slot: int | None) -> tuple[str, str]:
+        return ("GW_BOT_TOKEN" if int(slot or 1) == 1 else f"GW_BOT_TOKEN_{int(slot or 1)}", "/etc/awg-bot/env")
+
+    def routing_error(self) -> tuple[type[Exception], ...]:
+        return (HostError,)
 
     def set_gw_bot_token(self, token: str, slot: int | None) -> None:
         if ":" not in token:

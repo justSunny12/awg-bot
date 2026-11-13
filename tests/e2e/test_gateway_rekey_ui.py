@@ -24,6 +24,7 @@ nacl, чтобы отпечаток пары считался по-настоя�
 """
 from __future__ import annotations
 
+import asyncio
 import base64
 
 import pytest
@@ -142,6 +143,9 @@ def listener(services, monkeypatch):
     key = gwlink.channel_key(base64.b64encode(b"DUMMY-LINK-KEY-FOR-TESTS-32BYTES").decode())
 
     def open_(slot: int, caps=("cfg1", "confirm1")):
+        # цикл слушателя — цикл теста (как у поднятого слушателя): операции агента из своих потоков
+        # отдают ему отправку и ждут её итога
+        srv._loop = asyncio.get_running_loop()
         sess = _Session(_Wire(), key)
         sess.hello, sess.caps, sess.cn = True, list(caps), gwlink.new_nonce()
         srv._sessions[slot] = sess
@@ -157,7 +161,7 @@ def listener(services, monkeypatch):
 async def _lk(cb, services, key: str, slot: int = 0) -> None:
     """Нажатие в «🔧 Сервис → 🔑 Ключи линка»: pick — выбор шлюза, ask — диалог
     по слоту, yes — «🔑 Сменить»."""
-    await _thin(services)(sh.linkkeys_action, cb, SetCB(sec="lk", act="do", key=key, val=str(slot) if slot else ""), services=services)
+    await _thin(services)(sh.linkkeys_action, cb, SetCB(sec="lk", act="do", key=key, val=str(slot) if slot else ""))
 
 
 def _confirm(services, slot: int = 1) -> None:

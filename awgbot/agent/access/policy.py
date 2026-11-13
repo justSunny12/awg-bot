@@ -244,7 +244,9 @@ POLICY: Final[Mapping[str, Rule]] = {
     "slots.remove": Rule(roles=ADMINS),
     "slots.prefer": Rule(roles=ADMINS),
     "slots.label": Rule(roles=ADMINS),
-    "slots.lan_put": Rule(roles=ADMINS),
+    "slots.lan_nets": Rule(roles=ADMINS),
+    "slots.lan_mode": Rule(roles=ADMINS),
+    "slots.ping": Rule(roles=ADMINS),
     "slots.rekey_state": Rule(roles=ADMINS),
     "slots.rekey": Rule(roles=ADMINS),
     "slots.rekey_cancel": Rule(roles=ADMINS),
@@ -265,6 +267,7 @@ POLICY: Final[Mapping[str, Rule]] = {
     "slots.token_slots": Rule(roles=ADMINS),
     "slots.old_uplink": Rule(roles=ADMINS),
     "slots.smb_tunnel": Rule(roles=ADMINS),
+    "slots.bot": Rule(roles=ADMINS),
     # routing: включение, разрешение профилям и переключение — администратор; переключатели
     # устройств — владелец и держатель; личный список и счёт — владелец профиля
     "routing.state": Rule(roles=ADMINS),

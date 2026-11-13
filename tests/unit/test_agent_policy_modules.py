@@ -190,10 +190,13 @@ EXPECT: dict[str, tuple[frozenset[str], str | None]] = {
     "slots.token_slots": (ADMIN, None),
     "slots.old_uplink": (ADMIN, None),
     "slots.smb_tunnel": (ADMIN, None),
+    "slots.bot": (ADMIN, None),
     "slots.remove": (ADMIN, None),
     "slots.prefer": (ADMIN, None),
     "slots.label": (ADMIN, None),
-    "slots.lan_put": (ADMIN, None),
+    "slots.lan_nets": (ADMIN, None),
+    "slots.lan_mode": (ADMIN, None),
+    "slots.ping": (ADMIN, None),
     "slots.rekey_state": (ADMIN, None),
     "slots.rekey": (ADMIN, None),
     "slots.rekey_cancel": (ADMIN, None),
@@ -306,7 +309,7 @@ def test_every_operation_of_the_nine_contracts_has_a_row_in_the_table():
     extra = sorted(set(EXPECT) - set(SIGNATURES))
     assert not missing, f"операции без строки в таблице: {missing}"
     assert not extra, f"строки таблицы без операции в договоре: {extra}"
-    assert len(EXPECT) == 138, len(EXPECT)
+    assert len(EXPECT) == 141, len(EXPECT)
 
 
 # ── отдельные случаи ─────────────────────────────────────────────────────────

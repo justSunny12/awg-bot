@@ -678,7 +678,7 @@ async def test_transit_confirmation_carries_the_target_state(services, slots, fa
     _, pi, _pi2 = slots
     _slot1(services, pi)
     calls = []
-    monkeypatch.setattr(services, "gateway_set_lan_mode", lambda slot, on: calls.append((slot, on)) or {})
+    monkeypatch.setattr(services.agent.gwpeers, "lan_mode", lambda slot, on: calls.append((slot, on)))
     services.gateway_set_lan_subnets(1, "192.168.1.0/24")
     cb, nav = _acb(fake_bot)
     await _thin(services)(sh.gw_slot_lan_yes, cb, GwSlotCB(action="lan_yes", slot=1, val="1"))

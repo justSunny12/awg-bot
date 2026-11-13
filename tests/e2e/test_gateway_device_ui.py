@@ -72,7 +72,7 @@ def gwsetup(services, fake_awg, make_active_client, monkeypatch):
     monkeypatch.setattr(services, "routing_status", lambda: (True, "ок"))
     monkeypatch.setattr(services, "routing_link_ok", lambda: False)
     monkeypatch.setattr(services, "_probe_slot", lambda g, active=False: "down")
-    monkeypatch.setattr(services, "gateway_ping", lambda slot: None)
+    monkeypatch.setattr(services.agent.link, "ping", lambda slot: None)
     services.modes = modes
     return admin, services.db.get_device(phone.device_id), services.db.get_device(pi.device_id)
 

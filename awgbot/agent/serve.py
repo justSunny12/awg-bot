@@ -146,6 +146,9 @@ TERMINAL_ACTS: Final[Mapping[str, frozenset[str]]] = {
 #   откат проверки входа (слово шлюзам, «SMB в туннеле», своя правка настроек, итог снятой пробы —
 #   в теле); перезапуск AWG сервера (сверка метки старта и блокировок — в теле); запись ящика почты
 #   мастером подключения.
+# - слоты шлюзов: подпись, предпочтительный слот, тумблер «SMB в туннеле»; локальные подсети и VPN-транзит,
+#   замер пинга, снятие слота, смена ключей линка с предложением шлюзу, токен бота шлюза и «без бота»
+#   (доставка шлюзу каналом — в телах).
 BOT_ACTS: Final = frozenset({
     "backups.phrase_set",
     "backups.restore_drop",
@@ -191,8 +194,15 @@ BOT_ACTS: Final = frozenset({
     "routing.subject_put",
     "routing.switch",
     "settings.set",
+    "slots.bot_off",
+    "slots.bot_put",
     "slots.label",
+    "slots.lan_mode",
+    "slots.lan_nets",
+    "slots.ping",
     "slots.prefer",
+    "slots.rekey",
+    "slots.remove",
     "slots.smb_tunnel_put",
     "sshaccess.port_change",
     "subscription.grace_take",

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from awgbot.agent.slots import model as m
+from awgbot.agent.slots.acts import model as acts
 from awgbot.proto.types import IfName, Moment, Net4, Port
 from tests.fakeagent import fill
 from tests.fakeagent_samples import DEVICE, SLOT
@@ -15,8 +16,9 @@ CARD = fill(m.Card, slot=SLOT, rows=[ROW], lan_space=fill(m.LanSpace))
 REKEY = m.Rekey(stage="", since=None)
 
 SAMPLES = {
-    "bot_off": None,
-    "bot_put": None,
+    "bot": acts.BotState(token=True, off=False, no_bot=False, removable=True),
+    "bot_off": False,
+    "bot_put": acts.BotPut(new_bot=False, online=False),
     "by_device": SLOT,
     "card": CARD,
     "channel": fill(m.ChannelState),
@@ -27,17 +29,19 @@ SAMPLES = {
     "join_issue": fill(m.JoinCommand, slot=SLOT, join="0123456789abcdef", command="DUMMY",
                        expires_at=Moment("2026-11-01T13:00:00+03:00")),
     "label": None,
-    "lan_put": fill(m.LanPut),
+    "lan_mode": None,
+    "lan_nets": fill(acts.LanPut),
     "list": [SLOT_ROW],
     "old_uplink": [],
     "peer_nets": fill(m.PeerNets, state="few"),
     "peers": fill(m.Peers, off="few"),
     "prefer": None,
-    "rekey": REKEY,
+    "ping": 12,
+    "rekey": acts.RekeyStarted(rekey=REKEY, sent=False),
     "rekey_cancel": None,
     "rekey_slots": [m.Named(slot=SLOT, name="NASPi")],
     "rekey_state": REKEY,
-    "remove": DEVICE,
+    "remove": acts.Removed(device=DEVICE, name="NASPi", active=False, token_var="", token_path=""),
     "resolver": None,
     "smb_tunnel": m.SmbTunnel(on=False, blocked=""),
     "smb_tunnel_put": True,

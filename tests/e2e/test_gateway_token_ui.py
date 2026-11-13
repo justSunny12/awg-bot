@@ -133,14 +133,14 @@ async def _service(fake_bot, services):
 
 async def _gtk(fake_bot, services, state, key: str, slot: int = 0):
     cb, nav = _acb(fake_bot)
-    await sh.gwtoken_action(cb, SetCB(sec="gtk", act="do", key=key, val=str(slot) if slot else ""),
-                            services, state)
+    await _rekey._thin(services)(sh.gwtoken_action, cb, SetCB(sec="gtk", act="do", key=key, val=str(slot) if slot else ""),
+                                 state=state)
     return cb, nav
 
 
 async def _send(fake_bot, services, state, text: str) -> FakeMessage:
     msg = FakeMessage(text=text, chat_id=ADMIN, user_id=ADMIN, bot=fake_bot)
-    await sh.gwtoken_received(msg, state, services)
+    await _rekey._thin(services)(sh.gwtoken_received, msg, state)
     return msg
 
 

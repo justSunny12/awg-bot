@@ -34,6 +34,8 @@ class Services(Protocol):
     db: Db
     channel: Channel
     channel_touch: Callable[[], None] | None          # ставит слушатель: доставка сразу после правки из чата
+    channel_rekey: Callable[[int], bool] | None       # ставит слушатель: link_next слоту сейчас (из потока)
+    channel_online: Callable[[int], bool] | None      # ставит слушатель: сессия слота открыта
     bot_username: str
     bot_name: str
 

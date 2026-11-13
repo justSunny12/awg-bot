@@ -11,10 +11,17 @@ from typing import Any, Final, Iterable
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.kernel.transit import ServiceError
+from awgbot.agent.slots._host import host_only
 from awgbot.agent.slots.link._ports import Ports, Rec, log
 from awgbot.agent.slots.link.store import Store
+from awgbot.agent.slots.model import LAN_NEEDED, NO_DEVICE, NO_SLOT, SlotId
+from awgbot.proto.errors import ApiError
 
 __all__ = ["Peers", "transit_slots"]
+
+# отказ включения VPN-транзита словами прежнего слоя — по коду договора
+_MODE_REFUSED: Final = {LAN_NEEDED: "сначала задай локальную подсеть шлюза: по ней шлюз находит свой адрес",
+                        NO_DEVICE: "у слота нет устройства — без аплинка VPN-транзит не работает"}
 
 
 def transit_slots(gateways: Iterable[Any]) -> list[Any]:
@@ -113,18 +120,21 @@ class Peers:
         return {"state": "ok", "bot_username": self.p.nb.bot_username() or "",
                 "pairs_named": [(h.gw_name(g), g.label, [t for _r, t in h.lan_twins(g)]) for g in transit]}
 
-    def set_lan_mode(self, slot_id: int, on: bool) -> Rec:
-        """Включить/выключить «за шлюзом — без VPN» у слота. Включение требует
-        локальной подсети: по ней шлюз находит свой адрес. Возвращает
-        {'gateway', 'resolver': адрес или '' (запасной апстрим)}. Связь
-        подсетей — часть транзита: меняются LAN_MODE слота и PEER_LAN_NETS
-        остальных слотов с транзитом (канал), и форвардинг линк ↔ линк на ВПС."""
-        rows, h = self.p.rows, self.p.h
-        gw = h.gw_slot(slot_id)
+    def mode_refused(self, gw: Any, on: bool) -> str:
+        """Почему VPN-транзит слоту не включить (код договора; пусто — можно). Включение требует
+        локальной подсети — по ней шлюз находит свой адрес — и устройства слота: без аплинка
+        транзиту не работать."""
         if on and not gw.lan_subnets:
-            raise ServiceError("сначала задай локальную подсеть шлюза: по ней шлюз находит свой адрес")
-        if on and (not gw.device_id or rows.get_device(gw.device_id) is None):
-            raise ServiceError("у слота нет устройства — без аплинка VPN-транзит не работает")
+            return LAN_NEEDED
+        if on and (not gw.device_id or self.p.rows.get_device(gw.device_id) is None):
+            return NO_DEVICE
+        return ""
+
+    def mode_apply(self, gw: Any, on: bool) -> Any:
+        """Записать «за шлюзом — без VPN»: LAN_MODE слота и PEER_LAN_NETS остальных слотов с
+        транзитом едут шлюзам каналом сразу, форвардинг линк ↔ линк на ВПС — файерволом. Ответ —
+        строка слота после записи."""
+        rows = self.p.rows
         rows.gateway_update(gw.id, lan_mode=1 if on else 0)
         gw = rows.gateway(gw.id)
         self.p.nb.channel_touch()                        # LAN_MODE и подсети соседей — шлюзам сразу
@@ -132,4 +142,28 @@ class Peers:
             self.p.nb.reconcile_ssh_access()             # линки транзита — в таблицу файервола ВПС
         except Exception as e:                            # noqa: BLE001
             log.warning("gateway_set_lan_mode: файервол ВПС не перерисован: %s", e)
-        return {"gateway": gw, "resolver": h.gateway_resolver_addr(gw) if on else ""}
+        return gw
+
+    def set_lan_mode(self, slot_id: int, on: bool) -> Rec:
+        """Включить/выключить «за шлюзом — без VPN» у слота (`mode_refused`, `mode_apply`).
+        Возвращает {'gateway', 'resolver': адрес или '' (запасной апстрим)}. Связь
+        подсетей — часть транзита."""
+        gw = self.p.h.gw_slot(slot_id)
+        why = self.mode_refused(gw, on)
+        if why:
+            raise ServiceError(_MODE_REFUSED[why])
+        gw = self.mode_apply(gw, on)
+        return {"gateway": gw, "resolver": self.p.h.gateway_resolver_addr(gw) if on else ""}
+
+    # ── договор ─────────────────────────────────────────────────────────────
+    def lan_mode(self, slot: SlotId, on: bool) -> None:
+        """VPN-транзит слота в типах договора: слота нет — `no_slot`, без подсети — `lan_needed`,
+        без устройства — `no_device`."""
+        host_only(self.p.setup.guest())                  # линки транзита — файервол хоста
+        gw = self.p.rows.gateway(int(slot))
+        if gw is None:
+            raise ApiError("failed", {"why": NO_SLOT})
+        why = self.mode_refused(gw, on)
+        if why:
+            raise ApiError("failed", {"why": why})
+        self.mode_apply(gw, on)

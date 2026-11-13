@@ -1,14 +1,14 @@
 """slotcards.py — карточка слота шлюза и её действия над клиентом агента: карточка, «✏️ Изменить»,
 имя и подпись, «⭐ По умолчанию», пинг, переключение трафика, VPN-транзит и «🛜 Роутер», локальные
-подсети, снятие слота, «SMB в туннеле».
+подсети, «SMB в туннеле». Снятие слота — slotremove.py (то же устройство, свой файл по размеру).
 
 Карточка — одно чтение модуля слотов (`slots.card`: она досчитывает документ слота и в пачку не
 идёт), вид — словарём прежней сборки (bot/screens/slots), тексты и клавиатуры прежние. Подпись,
-предпочтительный слот и тумблер «SMB в туннеле» — операции агента под ключом нажатия; отказ со
-словами — словами реестра отказов (bot/texts/refusals/slots.py), без слов — наверх. Чего у агента
-для этих экранов пока нет (строки слотов экрана «🛰 Шлюзы», VPN-транзит и подсети слота, снятие,
-замер пинга, строка набора обновлений), — мостом (slotbridge). Переключение трафика на слот —
-операция модуля маршрутизации (`routing.switch`).
+предпочтительный слот, тумблер «SMB в туннеле», VPN-транзит, подсети, замер пинга и снятие слота —
+операции агента под ключом нажатия (сообщения); отказ со словами — словами реестра отказов
+(bot/texts/refusals/slots.py), без слов — наверх. Чего у агента для этих экранов пока нет (строки
+слотов экрана «🛰 Шлюзы», строка набора обновлений), — мостом (slotbridge). Переключение трафика на
+слот — операция модуля маршрутизации (`routing.switch`).
 
 Обработчики регистрируются импортом из slots.py на прежнем месте роутера настроек: фильтры не
 пересекаются с соседними, порядок проверки прежний.
@@ -21,19 +21,18 @@ from aiogram.types import CallbackQuery, Message
 from awgbot.bot import keyboards as kb
 from awgbot.bot import texts, ui
 from awgbot.bot.agent.refusal import op_of
-from awgbot.bot.callbacks import GwMarkCB, GwSlotCB
+from awgbot.bot.callbacks import GwSlotCB
 from awgbot.bot.errors import error_line, spoken
-from awgbot.bot.handlers.common import (ask_here, call, card_from_main, cleanup_content, edit, reask, send_menu)
+from awgbot.bot.handlers.common import (ask_here, call, cleanup_content, edit, reask, send_menu)
 from awgbot.bot.screens import bridge, with_note
 from awgbot.bot.screens import slots as sc
 from awgbot.bot.states import EditDeviceName, GatewayLabel, GatewayLanSubnets
 from awgbot.bot.texts import refusals
-from awgbot.bot.texts.refusals.slots import SMB_BLOCKED
+from awgbot.bot.texts.refusals.slots import SMB_BLOCKED, lan_why
 from awgbot.proto.errors import ApiError
 
 from . import slotbridge
 from ._router import router
-from .gwmark import _slot_of
 from .render import card_kb
 
 ROLE = "admin"
@@ -41,13 +40,25 @@ ROLE = "admin"
 
 # ── состояние слота ──────────────────────────────────────────────────────────
 
+async def _ping(agent, slot: int) -> int | None:
+    """Замер пинга с сервера до шлюза сейчас (успех помнится сутки, отказ — недолго); слот сняли
+    между чтением и замером — замера нет."""
+    try:
+        ms: int | None = await agent.slots.ping(int(slot))
+    except ApiError as e:
+        if sc.gone(e):
+            return None
+        raise
+    return ms
+
+
 async def state_of(agent, slot: int, *, lazy_ping: bool = True) -> dict | None:
     """Состояние карточки слота словарём прежней сборки; слота нет — `None`. `lazy_ping` — замерить
     пинг, если замера нет в памяти и недавний не отказал (как при первом открытии карточки)."""
     found = await sc.card(agent, slot)
     if found is None:
         return None
-    ms = await slotbridge.ping(slot) if lazy_ping and sc.lazy_ping(found) else None
+    ms = await _ping(agent, slot) if lazy_ping and sc.lazy_ping(found) else None
     return sc.card_state(found, bot=bridge.bot_username(), fleet=await slotbridge.fleet(slot), ping_ms=ms)
 
 
@@ -187,7 +198,7 @@ async def gw_slot_ping(cb: CallbackQuery, callback_data: GwSlotCB, agent):
     device_card_parts; без слота пинга нет). Экран по тексту не узнаём."""
     if not await _exists(cb, agent, callback_data.slot):
         return
-    ms = await slotbridge.ping(callback_data.slot)
+    ms = await _ping(agent, callback_data.slot)
     st = await _state(cb, agent, callback_data.slot, lazy_ping=False)
     if st is None:
         return
@@ -266,9 +277,11 @@ async def gw_slot_lan_yes(cb: CallbackQuery, callback_data: GwSlotCB, agent):
         await _render_card(cb, agent, callback_data.slot)
         return
     try:
-        await slotbridge.lan_mode(callback_data.slot, on)
-    except slotbridge.Refused as e:
-        await cb.answer(ui.toast(e.cause), show_alert=True)
+        await agent.slots.lan_mode(callback_data.slot, on)
+    except ApiError as e:
+        if not spoken(e):
+            raise
+        await cb.answer(ui.toast(e), show_alert=True)
         return
     if on:
         # диалог обещал: после включения — что настроить на роутере
@@ -325,11 +338,18 @@ async def gateway_lan_received(message: Message, state: FSMContext, agent, store
     from awgbot.render.textfmt import addr_codes
     slot = int((await state.get_data()).get("gw_slot") or 0)
     await call(store.add_content_msg_id, message.chat.id, message.message_id)
-    try:
-        res = await slotbridge.lan_subnets(slot, message.text or "")
-    except slotbridge.Refused as e:
-        await reask(message, store, state, f"⚠️ {addr_codes(str(e.cause))}")   # ввод открыт, «Отмена» на месте
+    if not sc.numbered(slot):                             # данных диалога нет — слота не найти
+        await reask(message, store, state, f"⚠️ {addr_codes(texts.GATEWAY_GONE)}")
         return
+    try:
+        got = await agent.slots.lan_nets(slot, message.text or "")
+    except ApiError as e:
+        if not spoken(e):
+            raise
+        await reask(message, store, state, f"⚠️ {addr_codes(_said(e))}")   # ввод открыт, «Отмена» на месте
+        return
+    res = {"kept": list(got.kept), "rejected": [(r.entry, lan_why(r)) for r in got.refused],
+           "twins": [(t.real, t.twin) for t in got.twins]}
     st = await state_of(agent, slot, lazy_ping=False)
     if st is None:
         await reask(message, store, state, f"⚠️ {addr_codes(texts.GATEWAY_GONE)}")
@@ -411,72 +431,7 @@ async def gateway_label_received(message: Message, state: FSMContext, agent, sto
     await bridge.back_to_context(message, store, data, ROLE, note=texts.gateway_label_done(label))
 
 
-# ── снятие ───────────────────────────────────────────────────────────────────
-
-async def _remove_ask(cb: CallbackQuery, agent, slot: int) -> None:
-    st = await _state(cb, agent, slot, lazy_ping=False)
-    if st is None:
-        return
-    dev = st.get("device")
-    if dev is None:
-        await cb.answer(ui.Toast.no_slot_device, show_alert=True)
-        return
-    other = next((x for x in st["states"] if x["gateway"].id != slot), None)
-    await cb.answer()
-    await edit(cb, texts.gateway_remove_ask(dev, state=st, other=other),
-               kb.gateway_remove_confirm(slot))
-
-
-@router.callback_query(GwSlotCB.filter(F.action == "remove_ask"))
-async def gw_slot_remove_ask(cb: CallbackQuery, callback_data: GwSlotCB, agent):
-    await _remove_ask(cb, agent, callback_data.slot)
-
-
-@router.callback_query(GwMarkCB.filter(F.action == "remove_ask"))
-async def gateway_remove_ask(cb: CallbackQuery, callback_data: GwMarkCB, agent):
-    """«🛑 Не шлюз?» из карточки устройства и старые сообщения без слота."""
-    slot = _slot_of(callback_data)
-    if not slot and callback_data.device_id:
-        slot = await agent.slots.by_device(callback_data.device_id) or 0
-    if not slot:
-        # слот 1 — тот, что достался из прежней схемы с одним шлюзом; его нет — первый по порядку
-        found = [s.id for s in await agent.slots.list()]
-        if not found:
-            await cb.answer("Шлюз не назначен", show_alert=True)
-            return
-        slot = 1 if 1 in found else found[0]
-    await _remove_ask(cb, agent, slot)
-
-
-@router.callback_query(GwSlotCB.filter(F.action == "remove_yes"))
-async def gw_slot_remove_yes(cb: CallbackQuery, callback_data: GwSlotCB, agent):
-    await cb.answer("Снимаю…")
-    try:
-        prev, now_active, token_note = await slotbridge.remove(callback_data.slot or None)
-    except slotbridge.Refused as e:
-        # перекладка трафика на другой слот (gateway_switch) отказала — слот на
-        # месте: причина и экран слотов, а не упавший обработчик без ответа
-        text, markup = await slotbridge.gateways_screen()
-        await edit(cb, with_note(text, error_line(e.cause)), markup)
-        return
-    if prev is None:
-        await edit(cb, "Шлюз и так не назначен", kb.settings_back("rt"))
-        return
-    card_from_main(cb.message.chat.id, False)
-    text, markup = await slotbridge.gateways_screen()
-    note = texts.gateway_removed(prev, now_active)
-    if token_note:
-        note += "\n" + token_note
-    await edit(cb, with_note(text, note), markup)
-
-
-@router.callback_query(GwMarkCB.filter(F.action == "remove_yes"))
-async def gateway_remove_yes(cb: CallbackQuery, callback_data: GwMarkCB, agent):
-    await gw_slot_remove_yes(cb, GwSlotCB(action="remove_yes", slot=_slot_of(callback_data)), agent)
-
-
-__all__ = ["card_screen", "edit_screen", "gateway_label_received", "gateway_lan_received", "gateway_remove_ask",
-           "gateway_remove_yes", "gw_slot_card", "gw_slot_edit", "gw_slot_label", "gw_slot_lan", "gw_slot_lan_ask",
-           "gw_slot_lan_yes", "gw_slot_name", "gw_slot_ping", "gw_slot_pref", "gw_slot_remove_ask",
-           "gw_slot_remove_yes", "gw_slot_router", "gw_slot_smb_ask", "gw_slot_smb_yes", "gw_slot_switch_ask",
-           "gw_slot_switch_yes", "label_of", "state_of"]
+__all__ = ["card_screen", "edit_screen", "gateway_label_received", "gateway_lan_received", "gw_slot_card",
+           "gw_slot_edit", "gw_slot_label", "gw_slot_lan", "gw_slot_lan_ask", "gw_slot_lan_yes", "gw_slot_name",
+           "gw_slot_ping", "gw_slot_pref", "gw_slot_router", "gw_slot_smb_ask", "gw_slot_smb_yes",
+           "gw_slot_switch_ask", "gw_slot_switch_yes", "label_of", "state_of"]

@@ -145,7 +145,7 @@ def _data(markup) -> list[str]:
 
 async def _gtk(fake_bot, srv, key: str, state: FakeState | None = None):
     cb, nav = _acb(fake_bot)
-    await sh.gwtoken_action(cb, SetCB(sec="gtk", act="do", key=key, val="1"), srv, state or FakeState())
+    await _thin(srv)(sh.gwtoken_action, cb, SetCB(sec="gtk", act="do", key=key, val="1"), state=state or FakeState())
     return cb, nav
 
 
@@ -268,7 +268,7 @@ async def test_a_new_token_brings_the_bot_back_and_the_card_is_the_one_with_a_bo
     await _gtk(fake_bot, server, "ask", state)
     assert await state.get_state() == "GatewayBotToken:value"
     msg = FakeMessage(text=NEW_TOKEN, chat_id=ADMIN, user_id=ADMIN, bot=fake_bot)
-    await sh.gwtoken_received(msg, state, server)
+    await _thin(server)(sh.gwtoken_received, msg, state)
     assert not server.gateway_bot_is_off(1), "новый токен не снял решение «без бота»"
     assert server.gw_bot_token(1) == NEW_TOKEN and server.gateway_token_pushed(1, NEW_TOKEN)
     doc = server.gwcfg_due(server.db.gateway(1))

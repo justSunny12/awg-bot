@@ -84,7 +84,7 @@ def slot(services, fake_awg, fake_routing, make_active_client, monkeypatch):
     monkeypatch.setattr(services, "routing_link_ok", lambda: True)
     monkeypatch.setattr(services, "_probe_slot", lambda g, active=False: "ok")
     pings = []
-    monkeypatch.setattr(services, "gateway_ping", lambda slot_id: pings.append(slot_id) or 61)
+    monkeypatch.setattr(services.agent.link, "ping", lambda slot_id: pings.append(slot_id) or 61)
     services.pings = pings
     for _ in range(services._RT_UP_STREAK):
         services.routing_liveness_tick()

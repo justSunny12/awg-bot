@@ -49,6 +49,12 @@ class Neighbors(Protocol):
 
     def channel_touch(self) -> None: ...
 
+    def channel_rekey(self, slot: int) -> bool:
+        """Предложение новых ключей линка слоту сейчас, если шлюз на связи; ответ — ушло ли оно."""
+
+    def channel_online(self, slot: int) -> bool:
+        """Сессия канала слота открыта у слушателя процесса."""
+
     def smb_tunnel_sync(self, *, force: bool) -> Any: ...
 
     def reserve_after_gateway_change(self, why: str) -> None: ...
@@ -139,6 +145,9 @@ class Hooks(Protocol):
 
     def gateway_switch(self, slot: int, *, manual: bool, wait: bool) -> Any: ...
 
+    def routing_error(self) -> tuple[type[Exception], ...]:
+        """Отказы обвязки транзита, которыми отвечает переключение трафика (кроме `ServiceError`)."""
+
     def gw_slot(self, slot: int | None) -> Any: ...
 
     def gw_name(self, gw: Any) -> str: ...
@@ -209,6 +218,9 @@ class Hooks(Protocol):
     def gateway_transit_slots(self) -> list[Any]: ...
 
     def gw_bot_token(self, slot: int | None) -> str: ...
+
+    def gw_token_env_info(self, slot: int | None) -> tuple[str, str]:
+        """(имя переменной, путь к файлу окружения) токена бота слота."""
 
     def set_gw_bot_token(self, token: str, slot: int | None) -> None: ...
 

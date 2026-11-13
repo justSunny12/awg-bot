@@ -6,20 +6,24 @@
 состояние перехода. Регистрируется раньше общего do (actions).
 
 Выбор шлюза и диалог читают модуль слотов агента (слоты, умеющие смену каналом, и карточку слота).
-Сама смена — прежним слоем: предложение шлюзу сейчас отправляет сервер линка процесса, а раздел
-«🔧 Сервис» с итогом рисуют общие разделы над сервисами."""
+Сама смена — одна операция агента под ключом нажатия: новые ключи и предложение шлюзу на связи
+(ответ — ушло ли оно сейчас); отказ — словами реестра отказов всплывашкой. Раздел «🔧 Сервис» с
+итогом рисуют общие разделы над сервисами — мостом (slotbridge)."""
 from __future__ import annotations
 
 from aiogram import F
 from aiogram.types import CallbackQuery
 
 from awgbot.bot import keyboards as kb
-from awgbot.bot import sections, texts, ui
+from awgbot.bot import texts, ui
 from awgbot.bot.callbacks import SetCB
-from awgbot.bot.handlers.common import call, edit
-from awgbot.bot.roles import MAIN
-from awgbot.domain.services.types import ServiceError
+from awgbot.bot.errors import spoken
+from awgbot.bot.handlers.common import edit, edit_nav
+from awgbot.bot.screens import with_note
+from awgbot.bot.texts.routing.dialogs import gateway_keys_note
+from awgbot.proto.errors import ApiError
 
+from . import slotbridge
 from ._router import router
 from .slotcards import _state
 
@@ -27,7 +31,7 @@ _BUSY = ("staged", "asked", "switched")
 
 
 @router.callback_query(SetCB.filter((F.sec == "lk") & (F.act == "do")))
-async def linkkeys_action(cb: CallbackQuery, callback_data: SetCB, agent, services):
+async def linkkeys_action(cb: CallbackQuery, callback_data: SetCB, agent, store):
     """pick — выбор шлюза (один — сразу диалог); ask — диалог по слоту;
     yes — смена запущена, «🔧 Сервис» с итогом первой строкой."""
     key = callback_data.key
@@ -51,7 +55,7 @@ async def linkkeys_action(cb: CallbackQuery, callback_data: SetCB, agent, servic
         await _ask(cb, agent, slot)
         return
     if key == "yes" and slot:
-        await _yes(cb, services, slot)
+        await _yes(cb, agent, store, slot)
         return
     await cb.answer(ui.Toast.stale, show_alert=True)
 
@@ -74,20 +78,19 @@ async def _ask(cb: CallbackQuery, agent, slot: int) -> None:
     await cb.answer()
 
 
-async def _yes(cb: CallbackQuery, services, slot: int) -> None:
+async def _yes(cb: CallbackQuery, agent, store, slot: int) -> None:
     """«🔑 Сменить»: новые ключи — в .next обеих сторон, приглашение уходит шлюзу
     по каналу сейчас (на связи) или при подключении; «🔧 Сервис» с итогом."""
     try:
-        await call(services.gateway_rekey_stage, slot)
-    except ServiceError as e:
+        got = await agent.slots.rekey(slot)
+    except ApiError as e:
+        if not spoken(e):
+            raise
         await cb.answer(ui.toast(e), show_alert=True)
         return
-    from awgbot.runtime import linkserver
-    srv = linkserver.current()
-    sent = bool(srv is not None and await srv.deliver_rekey(slot))
     # не на связи — ключи записаны и ждут подключения: «ушли» было бы неправдой;
     # у шлюза без бота подтверждают командой на нём
-    from awgbot.bot import gwbot
-    from awgbot.bot.texts.routing.dialogs import gateway_keys_note
-    await sections.render(cb, MAIN, services, "svc", note=gateway_keys_note(sent, await gwbot.no_bot(services, slot)))
+    no_bot = (await agent.slots.bot(slot)).no_bot
+    text, markup = await slotbridge.svc_screen()
+    await edit_nav(cb, store, with_note(text, gateway_keys_note(got.sent, no_bot)), markup)
     await cb.answer()

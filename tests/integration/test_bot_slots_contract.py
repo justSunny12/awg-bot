@@ -1,9 +1,10 @@
 """Модуль слотов на проводе класса `bot` (настоящий агент в процессе) и экраны слотов над ним.
 
-- модуль выставлен операциями с телом; правки подсетей и отзыв смены ключей тел не имеют и
-  отвечают «нет такой операции» — как любая незнакомая, а не сбоем исполнителя;
-- боту открыты подпись, предпочтительный слот и тумблер «SMB в туннеле»; снятие слота, смена
-  ключей, сопряжение и бот шлюза — нет (вокруг них прежний слой делает своё);
+- модуль выставлен операциями с телом; отзыв смены ключей тела не имеет и отвечает «нет такой
+  операции» — как любая незнакомая, а не сбоем исполнителя;
+- боту открыты подпись, предпочтительный слот, тумблер «SMB в туннеле», подсети и VPN-транзит,
+  пинг, снятие слота, смена ключей и бот шлюза; сопряжение — нет (вокруг него прежний слой делает
+  своё);
 - подпись и предпочтение из чата — в журнале действий от `telegram:<номер>` нажавшего; повтор
   нажатия под тем же ключом второй раз не исполняется;
 - чтения экранов слотов — администратору; пользователю — `denied{role}`;
@@ -38,8 +39,9 @@ pytestmark = pytest.mark.integration
 ADMIN = config.ADMIN_ID
 USER = 5150
 PRIV = base64.b64encode(b"\xab" * 32).decode()
-NO_BODY = {"slots.lan_put", "slots.rekey_cancel"}
-OPENED = {"slots.label", "slots.prefer", "slots.smb_tunnel_put"}
+NO_BODY = {"slots.rekey_cancel"}
+OPENED = {"slots.label", "slots.prefer", "slots.smb_tunnel_put", "slots.lan_nets", "slots.lan_mode", "slots.ping",
+          "slots.remove", "slots.rekey", "slots.bot_put", "slots.bot_off"}
 
 
 @pytest.fixture()
@@ -130,7 +132,7 @@ async def test_an_operation_without_a_body_is_an_unknown_one(services, slots):
     assert e.value.name == "unknown_op"
 
 
-def test_only_the_label_preference_and_smb_toggle_are_open_to_the_bot():
+def test_only_the_slot_acts_with_a_body_and_without_pairing_are_open_to_the_bot():
     acts = {f"slots.{n}" for n, fn in ops_of(slots_api.Api, "slots").items() if kind_of(fn) == "act"}
     assert acts & serve.BOT_ACTS == OPENED
     assert not OPENED & serve.ACTS

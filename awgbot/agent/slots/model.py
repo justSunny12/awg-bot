@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from typing import Annotated, Final, Literal
 
 from awgbot.agent.access.model import DeviceId
-from awgbot.proto.types import Addr4, IfName, Max, Min, Moment, Net4, Port
+from awgbot.proto.types import IfName, Max, Min, Moment, Net4, Port
 
 SlotId = Annotated[int, Min(1), Max(64)]
 Label = Annotated[str, Max(32)]
@@ -106,36 +106,6 @@ class ChannelState:
     adapters: list[Adapter]
     ack: CfgAck | None
     error: Annotated[str, Max(240)] | None
-
-
-LanEntries = Annotated[list[Annotated[str, Min(1), Max(64)]], Max(64)]   # подсети, как их ввёл человек
-
-LanWhy = Literal[
-    "format",                # не IPv4-подсеть
-    "public",                # не частная
-    "size",                  # длина префикса вне /16…/30
-    "reserved",              # внутри служебного пространства адресов в туннеле
-    "overlap",               # пересекается с другой подсетью списка — сама или адресами в туннеле
-    "users",                 # подсеть пользователей
-    "link",                  # подсеть линка
-]
-
-
-@dataclass(frozen=True)
-class LanRefused:
-    entry: Annotated[str, Max(64)]
-    why: LanWhy
-    other: Annotated[str, Max(64)] = ""                  # с чем пересеклась
-
-
-@dataclass(frozen=True)
-class LanPut:
-    """Итог правки локальных подсетей: `kept` — что записано (весь список
-    слота после правки); `refused` — что не взято и почему; `resolver` — адрес
-    резолвера, который получит шлюз (`None` — возьмёт запасной через аплинк)."""
-    kept: list[Net4]
-    refused: list[LanRefused]
-    resolver: Addr4 | None
 
 
 RekeyStage = Literal[
@@ -492,3 +462,6 @@ BOT: Final = "bot"                                       # токен не го�
 SMB: Final = "smb"                                       # «SMB в туннеле» не включить (`data.smb`: resolver, admin_dns, filter)
                                                          # или тумблер не записан в настройки (без `data.smb`, слова — `data.detail`)
 GUEST: Final = "guest"                                   # гостевой экземпляр: слотами на хосте сервера не управляет
+LAN_REFUSED: Final = "lan_refused"                       # ни одной годной подсети: список прежний (`data.refused` — первые отказы)
+NO_DEVICE: Final = "no_device"                           # у слота нет устройства: VPN-транзиту без аплинка не работать
+SWITCH: Final = "switch"                                 # трафик на другой слот не переложен (`data.detail` — ответ обвязки)

@@ -11,6 +11,7 @@ if TYPE_CHECKING:
     from awgbot.agent.slots.channel._server import Server
 
 COMMIT_DELAY = 2.0      # с: link_go успевает уйти в сокет до переподъёма линка ВПС
+REKEY_WAIT_EXTRA = 10.0  # с сверх срока отправки: link_next читает .next линка и отзыв в потоках цикла
 
 
 class RekeyMixin:
@@ -49,6 +50,33 @@ class RekeyMixin:
         sess.rekey_sent = body["id"]
         log.info("канал линка: слоту %s уходят новые ключи линка (%s)", slot_id, body["fp"])
         return await self.send(slot_id, "link_next", body, pad=gwlink.PAD_SNAP)
+
+    def rekey_now(self: Server, slot_id: int) -> bool:
+        """`deliver_rekey` из потока исполнителя операции: отправка — в цикле слушателя, поток ждёт
+        её итога (не дольше срока отправки с запасом). Цикла нет или он закрыт, позвали из самого
+        цикла (ждать себя нельзя), итог не пришёл в срок — `False`: ключи записаны, link_next
+        уйдёт доставкой (такт или новая сессия)."""
+        loop = self._loop
+        if loop is None or loop.is_closed():
+            return False
+        try:
+            running = asyncio.get_running_loop()
+        except RuntimeError:
+            running = None
+        if running is loop:
+            loop.call_soon(self.deliver_soon)
+            return False
+        coro = self.deliver_rekey(slot_id)
+        try:
+            fut = asyncio.run_coroutine_threadsafe(coro, loop)
+        except RuntimeError:                              # цикл закрылся между проверкой и постановкой
+            coro.close()
+            return False
+        try:
+            return bool(fut.result(timeout=self.SEND_TIMEOUT + REKEY_WAIT_EXTRA))
+        except Exception as e:                            # noqa: BLE001 — срок или отказ отправки: не ушло
+            log.info("канал линка: слоту %s новые ключи сейчас не ушли (%s)", slot_id, e)
+            return False
 
     async def rekey_hello(self: Server, slot_id: int, session_key: bytes | None = None) -> bool:
         """Первым шагом hello, до любого слова сервера: в переключении это

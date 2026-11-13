@@ -55,12 +55,7 @@ awgbot.bot.handlers.settings.gwjoin -> awgbot.domain.services
 awgbot.bot.handlers.settings.gwjoin -> awgbot.runtime.linkserver
 awgbot.bot.handlers.settings.gwmark -> awgbot.domain.services
 awgbot.bot.handlers.settings.gwmark -> awgbot.runtime.gwbotme
-awgbot.bot.handlers.settings.gwtoken -> awgbot.domain.services.types
-awgbot.bot.handlers.settings.gwtoken -> awgbot.runtime.gwbotme
-awgbot.bot.handlers.settings.gwtoken -> awgbot.runtime.linkserver
 awgbot.bot.handlers.settings.inputs -> awgbot.domain.services
-awgbot.bot.handlers.settings.linkkeys -> awgbot.domain.services.types
-awgbot.bot.handlers.settings.linkkeys -> awgbot.runtime.linkserver
 awgbot.bot.handlers.settings.reserve.accept -> awgbot.domain.services
 awgbot.bot.handlers.settings.reserve.accept -> awgbot.runtime.pairlink
 awgbot.bot.handlers.settings.reserve.c9wait -> awgbot.domain.services
@@ -77,7 +72,6 @@ awgbot.bot.handlers.settings.reserve.invite -> awgbot.runtime.pairlink
 awgbot.bot.handlers.settings.reserve.move -> awgbot.domain.services
 awgbot.bot.handlers.settings.reserve.move -> awgbot.runtime.rsvactions
 awgbot.bot.handlers.settings.slots -> awgbot.domain.services
-awgbot.bot.handlers.settings.slots -> awgbot.infra.routing
 awgbot.bot.handlers.settingscore.actions -> awgbot.domain.backup.crypto
 awgbot.bot.handlers.settingscore.actions -> awgbot.domain.gwssh
 awgbot.bot.handlers.settingscore.actions -> awgbot.domain.notices.backup

@@ -17,7 +17,9 @@ hello новым ключом: он сам доказывает, что шлюз
 
 Тела — функциями по частям (`_state`, `_stage`, `_answers`, `_terms`, `_i1`);
 здесь — исполнитель с прежними именами для прежнего слоя и операции договора
-слотов `rekey_state`, `rekey` в его типах. Тело link_next читает файлы .next линка
+слотов `rekey_state`, `rekey` в его типах. Договорная смена сразу предлагает
+ключи шлюзу на связи — портом к слушателю канала процесса (`channel_rekey`):
+прежде это делал экран после стадии. Тело link_next читает файлы .next линка
 и остаётся у прежнего пакета (порт `Hooks.gateway_rekey_next_body`).
 """
 from __future__ import annotations
@@ -29,6 +31,7 @@ from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.kernel.events import Emitter
 from awgbot.agent.kernel.transit import Notification, ServiceError
 from awgbot.agent.slots._host import host_only
+from awgbot.agent.slots.acts.model import RekeyStarted
 from awgbot.agent.slots.link._ports import Ports, Rec
 from awgbot.agent.slots.link.live import Live
 from awgbot.agent.slots.link.store import Store, slot_key
@@ -184,7 +187,7 @@ class Rekey:
         since = st.get("go_at") if stage == "going" else st.get("at")
         return RekeyState(stage=stage, since=Moment(str(since)) if stage and since else None)
 
-    def rekey(self, slot: SlotId) -> RekeyState:
+    def rekey(self, slot: SlotId) -> RekeyStarted:
         host_only(self.p.setup.guest())                  # новые ключи выпускает скрипт линка на хосте основы
         if self.p.rows.gateway(int(slot)) is None:
             raise ApiError("failed", {"why": NO_SLOT})
@@ -193,4 +196,7 @@ class Rekey:
         except ServiceError as e:
             data: dict[str, object] = dict(getattr(e, "data", None) or {})
             raise ApiError("failed", {"why": str(getattr(e, "why", "") or LINK), "detail": str(e), **data}) from None
-        return self.rekey_state(slot)
+        # предложение — шлюзу на связи сейчас; не на связи (или не принял) — ключи записаны и ждут
+        # подключения: слушатель отдаёт link_next первой доставкой новой сессии
+        sent = bool(self.p.nb.channel_rekey(int(slot)))
+        return RekeyStarted(rekey=self.rekey_state(slot), sent=sent)

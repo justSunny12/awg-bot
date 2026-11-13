@@ -144,7 +144,8 @@ async def test_the_token_path_asks_for_the_command_in_the_prior_words(services, 
 
 async def _gtk(fake_bot, services, state, key: str, slot: int = 1):
     cb, nav = _acb(fake_bot)
-    await sh.gwtoken_action(cb, SetCB(sec="gtk", act="do", key=key, val=str(slot)), services, state)
+    await _token._rekey._thin(services)(sh.gwtoken_action, cb, SetCB(sec="gtk", act="do", key=key, val=str(slot)),
+                                        state=state)
     return cb, nav
 
 

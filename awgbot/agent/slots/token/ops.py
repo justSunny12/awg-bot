@@ -27,6 +27,7 @@ from typing import Final, Optional
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.kernel.transit import ServiceError
+from awgbot.agent.slots.acts.model import BotMe, BotPut
 from awgbot.agent.slots.link._ports import Ports, Rec, refuse
 from awgbot.agent.slots.link.store import Store, slot_key
 from awgbot.agent.slots.model import BOT, NO_SLOT, BotToken, SlotId
@@ -153,24 +154,36 @@ class Token:
                 if self.p.h.gw_bot_token(g.id) and not self.identity_cached(g.id)]
 
     # ── договор ─────────────────────────────────────────────────────────────
-    def bot_put(self, slot: SlotId, token: BotToken) -> None:
-        """Ответа Telegram у модуля нет: бот сверяется по номеру в токене — не бот
-        сервера и не бот другого слота; токен не той формы или не записан —
-        `refused`."""
+    def bot_put(self, slot: SlotId, token: BotToken, me: BotMe | None = None) -> BotPut:
+        """Ответа Telegram у модуля нет — его приносит вызывающий (`me`): по нему бот сверяется
+        (номер в токене и номер ответа, бот сервера, бот другого слота по номеру и по имени) и
+        запоминается, кто он (ссылка карточки — с первого показа). Без ответа бот сверяется по
+        номеру в токене. Токен не той формы или не записан — `refused`. Документ с токеном — шлюзу
+        сразу, без ожидания такта."""
         if self.p.rows.gateway(int(slot)) is None:
             raise ApiError("failed", {"why": NO_SLOT})
         text = str(token).strip()
         head = text.split(":", 1)[0]
+        got: Rec = {}
         try:
-            if head.isdigit():                            # номера нет — токен не той формы: об этом скажет запись
-                self.check(int(slot), text, int(head), "")
+            if me is not None:
+                got = self.check(int(slot), text, int(me.id), me.username)
+            elif head.isdigit():                          # номера нет — токен не той формы: об этом скажет запись
+                got = self.check(int(slot), text, int(head), "")
             self.replace(int(slot), text)
         except ServiceError as e:
             data: dict[str, object] = {"bot": "refused", **dict(getattr(e, "data", None) or {})}
             raise ApiError("failed", {"why": BOT, **data, "detail": str(e)}) from None
+        if me is not None:
+            self.set_identity(int(slot), me.username, me.name)
+        self.p.nb.channel_touch()                         # документ с новым токеном — без ожидания такта
+        return BotPut(new_bot=bool(got.get("new_bot")), online=bool(self.p.nb.channel_online(int(slot))))
 
-    def bot_off(self, slot: SlotId) -> None:
-        """Шлюз слота — без бота (см. `turn_off`)."""
+    def bot_off(self, slot: SlotId) -> bool:
+        """Шлюз слота — без бота (см. `turn_off`); документ «без бота» — шлюзу сразу. Ответ — шлюз
+        на связи."""
         if self.p.rows.gateway(int(slot)) is None:
             raise ApiError("failed", {"why": NO_SLOT})
         self.turn_off(int(slot))
+        self.p.nb.channel_touch()                         # документ «без бота» — без ожидания такта
+        return bool(self.p.nb.channel_online(int(slot)))

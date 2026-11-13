@@ -68,16 +68,14 @@ class Counting:
 
 
 class Former:
-    """Прежний слой моста: замер пинга считается, строки набора у сборки нет."""
+    """Прежний слой моста: имя бота для ссылок; строки набора у сборки нет."""
 
     bot_username = "test_bot"
 
-    def __init__(self) -> None:
-        self.pings: list[int] = []
 
-    def gateway_ping(self, slot: int) -> int:
-        self.pings.append(slot)
-        return 42
+def _pings(fake: FakeAgent) -> list[int]:
+    """Замеры пинга — действия агента по слоту."""
+    return [int(a.args["slot"]) for a in fake.acts if a.op == "slots.ping"]
 
 
 def _card(fake: FakeAgent, *, ping: sm.Ping | None = None, failed: bool = False, rows: int = 1) -> sm.Card:
@@ -130,11 +128,11 @@ def _card_text(card: sm.Card, ping_ms: int | None = None) -> str:
 
 
 async def test_the_card_is_one_agent_read_and_its_screen(world, fake):
-    chat, counting, former = world
+    chat, counting, _former = world
     await chat.press(CARD_BTN)
     assert counting.trips == ["slots.card"]
     assert _bodies(chat)[-1] == _card_text(fake.samples["slots.card"])
-    assert former.pings == [], "пинг в памяти есть — замер не нужен"
+    assert _pings(fake) == [], "пинг в памяти есть — замер не нужен"
 
 
 async def test_a_missing_slot_is_the_former_alert(world, fake):
@@ -145,14 +143,15 @@ async def test_a_missing_slot_is_the_former_alert(world, fake):
 
 
 async def test_the_ping_is_measured_on_open_only_without_a_memory_and_a_recent_failure(world, fake):
-    chat, _counting, former = world
+    chat, _counting, _former = world
     fake.answer("slots.card", _card(fake))
+    fake.answer("slots.ping", 42)
     await chat.press(CARD_BTN)
-    assert former.pings == [1]
+    assert _pings(fake) == [1]
     assert _bodies(chat)[-1] == _card_text(_card(fake), ping_ms=42)
     fake.answer("slots.card", _card(fake, failed=True))
     await chat.press(CARD_BTN)
-    assert former.pings == [1], "недавний отказ пинга — повторного замера при открытии нет"
+    assert _pings(fake) == [1], "недавний отказ пинга — повторного замера при открытии нет"
 
 
 async def test_the_default_toggle_is_one_agent_act_and_shows_the_edit_screen(world, fake):

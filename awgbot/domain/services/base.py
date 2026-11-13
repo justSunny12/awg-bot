@@ -19,6 +19,10 @@ class ServicesBase:
     # Доставка каналом сразу после правки из чата (ставит linkserver на ВПС):
     # адреса SSH, подсети, режим без VPN, связь подсетей не ждут такта сверки.
     channel_touch = None
+    # Операции модуля слотов из потоков исполнителя (ставит тот же слушатель): предложение новых
+    # ключей линка слоту сейчас с ожиданием отправки и «сессия слота открыта»
+    channel_rekey = None
+    channel_online = None
 
     def _channel_touch(self) -> None:
         fn = getattr(self, "channel_touch", None)

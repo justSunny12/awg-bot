@@ -173,21 +173,14 @@ def _uplink(*, wait=(), declined=()):
 
 
 def _stage_ok(services, mp):
-    """Стадия на ВПС удалась: новые ключи в .next, переход staged."""
-    services.gateway_rekey_stage = lambda slot: services._rekey_save(
-        slot, {"id": "0a1b2c3d4e5f", "state": "staged", "fp": _REKEY_FP, "at": _iso(NOW)})
-
-
-class _Listener:
-    """Слушатель канала с открытой сессией: link_next уходит."""
-
-    async def deliver_rekey(self, slot_id: int) -> bool:
-        return True
+    """Стадия на ВПС удалась: новые ключи в .next, переход staged (тело стадии модуля агента)."""
+    mp.setattr(services.agent.rekey, "stage", lambda slot, auto="": services._rekey_save(
+        slot, {"id": "0a1b2c3d4e5f", "state": "staged", "fp": _REKEY_FP, "at": _iso(NOW)}))
 
 
 def _online_listener(services, mp):
-    from awgbot.runtime import linkserver
-    mp.setattr(linkserver, "current", lambda: _Listener())
+    """Слушатель канала с открытой сессией: link_next уходит (порт слушателя у модуля слотов)."""
+    mp.setattr(services, "channel_rekey", lambda slot: True, raising=False)
 
 
 def _old_uplink(token: bool):
@@ -318,19 +311,9 @@ def _tg_getme(services, mp):
     mp.setattr(aiogram, "Bot", factory)
 
 
-class _TokenListener:
-    """Слушатель канала с открытой сессией слота: документ уйдёт сразу."""
-
-    def online(self, slot_id: int) -> bool:
-        return True
-
-    def deliver_soon(self) -> None:
-        pass
-
-
 def _token_online(services, mp):
-    from awgbot.runtime import linkserver
-    mp.setattr(linkserver, "current", lambda: _TokenListener())
+    """Слушатель канала с открытой сессией слота: документ уйдёт сразу (порт слушателя у модуля слотов)."""
+    mp.setattr(services, "channel_online", lambda slot: True, raising=False)
 
 
 def _taken2(services, mp):

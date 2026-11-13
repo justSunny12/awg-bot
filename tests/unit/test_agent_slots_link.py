@@ -113,7 +113,7 @@ def test_removing_the_active_slot_moves_traffic_to_a_live_one_and_journals_it(st
     st.w.dead.add(2)
     st.link.store.put(RT_ACTIVE_KEY, "1")
     prev = st.mark.remove(1)
-    assert prev == st.w.devs[10].id
+    assert prev.device == st.w.devs[10].id and prev.name == "NASPi" and prev.active
     assert st.raw(RT_ACTIVE_KEY) == "3", "трафик — на живой резерв, не на лежащий"
     assert ("switch_active", "awglink3") in st.w.calls
     journal = st.link.store.get_json(REMOVED_KEY, [])
@@ -183,7 +183,7 @@ def test_the_rekey_stages_once_and_its_state_follows(st):
     st.slot(1)
     assert st.rekey.rekey_state(1) == m.Rekey(stage="", since=None)
     got = st.rekey.rekey(1)
-    assert got.stage == "staged" and got.since == st.clock.moment()
+    assert got.rekey.stage == "staged" and got.rekey.since == st.clock.moment() and got.sent is False
     assert _modes(st) == ["--rekey-stage"]
     with pytest.raises(ApiError) as e:
         st.rekey.rekey(1)
@@ -334,8 +334,8 @@ def test_the_contract_operations_answer_over_the_wire(st):
     assert call("prefer", slot=2).error is None and st.w.gws[2].preferred == 1
     assert call("label", slot=2, label="дача").error is None and st.w.gws[2].label == "дача"
     staged = call("rekey", slot=1)
-    assert staged.error is None and staged.result["stage"] == "staged"
+    assert staged.error is None and staged.result["rekey"]["stage"] == "staged"
     assert call("rekey_state", slot=1).result["stage"] == "staged"
     assert call("bot_put", slot=2, token=TOKEN_A).error is None and st.w.tokens[2] == TOKEN_A
     removed = call("remove", slot=2)
-    assert removed.error is None and removed.result == st.w.devs[11].id
+    assert removed.error is None and removed.result["device"] == st.w.devs[11].id

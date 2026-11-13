@@ -13,9 +13,10 @@ from __future__ import annotations
 from typing import Protocol
 
 from awgbot.agent.access.model import DeviceId
+from awgbot.agent.slots.acts.model import BotMe, BotPut, BotState, LanPut, LanText, RekeyStarted, Removed
 from awgbot.agent.slots.model import (BotChoice, BotToken, Card, ChannelState, Drift, JoinCommand, JoinId, JoinKind,
-                                      JoinVerdict, Label, LanEntries, LanPut, NamedSlots, OldUplinks, PeerNets, Peers, Rekey,
-                                      Slot, SlotId, Slots, SmbTunnel)
+                                      JoinVerdict, Label, NamedSlots, OldUplinks, PeerNets, Peers, Rekey, Slot, SlotId,
+                                      Slots, SmbTunnel)
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Addr4
 
@@ -85,14 +86,27 @@ class Api(Protocol):
     def smb_tunnel(self) -> SmbTunnel:
         """«SMB в туннеле»: тумблер и что мешает его включить."""
 
+    @read
+    def bot(self, slot: SlotId) -> BotState:
+        """Бот шлюза слота: токен, решение «без бота», есть ли у шлюза свой бот, можно ли его убрать.
+        Строки слота может ещё не быть (номер для нового шлюза) — тогда по токену и решению с этим
+        номером."""
+
     # ── слот ──────────────────────────────────────────────────────────────
     @act(time="script")
-    def remove(self, slot: SlotId) -> DeviceId | None:
+    def remove(self, slot: SlotId) -> Removed:
         """Убрать слот. Он нёс трафик, а другой слот жив — трафик уходит на
         него; слот последний — доступ через шлюзы выключается. Линк первого
         слота остаётся с новыми ключами, прочих — снимается. Ответ — бывшее
-        устройство слота (`None` — его уже нет). Гостевой экземпляр —
-        `failed{why: guest}`."""
+        устройство слота, несёт ли трафик другой слот и строка токена бота,
+        оставшаяся в файле окружения. Трафик на другой слот не переложен —
+        `failed{why: switch}` (слот на месте, ответ обвязки — в `data.detail`);
+        гостевой экземпляр — `failed{why: guest}`."""
+
+    @act
+    def ping(self, slot: SlotId) -> int | None:
+        """Пинг с сервера до шлюза по линку сейчас, мс (медиана трёх; `None` — не отвечает). Успех
+        помнится сутки, отказ — недолго: карточка не повторяет замер при каждом открытии."""
 
     @act
     def prefer(self, slot: SlotId | None) -> None:
@@ -104,11 +118,17 @@ class Api(Protocol):
         """Подпись места («дача»); пустая — снять."""
 
     @act(time="script")
-    def lan_put(self, slot: SlotId, subnets: LanEntries, mode: bool) -> LanPut:
-        """Локальные подсети за шлюзом и «за шлюзом — без VPN». Подсети — как
-        ввёл человек, по записи на подсеть: годные записываются, остальные
-        возвращаются с причиной. `mode` без единой подсети —
-        `failed{why: lan_needed}`: по подсети шлюз находит свой адрес."""
+    def lan_nets(self, slot: SlotId, text: LanText) -> LanPut:
+        """Локальные подсети за шлюзом — как их прислал человек: годные записываются (весь список
+        слота), остальные возвращаются с причиной. Убрать все при VPN-транзите —
+        `failed{why: lan_needed}`; ни одной годной — `failed{why: lan_refused}` (список прежний,
+        первые отказы — в `data.refused`); гостевой экземпляр — `failed{why: guest}`."""
+
+    @act(time="script")
+    def lan_mode(self, slot: SlotId, on: bool) -> None:
+        """«За шлюзом — без VPN» (VPN-транзит). Включить без локальной подсети —
+        `failed{why: lan_needed}`: по подсети шлюз находит свой адрес; без устройства слота —
+        `failed{why: no_device}`; гостевой экземпляр — `failed{why: guest}`."""
 
     # ── ключи линка ───────────────────────────────────────────────────────
     @read
@@ -116,9 +136,10 @@ class Api(Protocol):
         """Идёт ли смена ключей линка и на какой она стадии."""
 
     @act(time="script")
-    def rekey(self, slot: SlotId) -> Rekey:
-        """Выпустить новые ключи линка; живые не тронуты, пока шлюз не
-        согласится. Шлюз не на связи — предложение уйдёт при подключении.
+    def rekey(self, slot: SlotId) -> RekeyStarted:
+        """Выпустить новые ключи линка и предложить их шлюзу; живые не тронуты, пока
+        шлюз не согласится. Шлюз не на связи — предложение уйдёт при подключении
+        (`sent` ответа — ушло ли оно сейчас).
         Смена уже идёт — `failed{why: rekey_active}` (у другого слота — с его
         номером в `data.slot`); шлюз смены каналом не умеет —
         `failed{why: old_agent}`; идёт подключение шлюза командой —
@@ -157,14 +178,18 @@ class Api(Protocol):
 
     # ── бот шлюза ─────────────────────────────────────────────────────────
     @act
-    def bot_put(self, slot: SlotId, token: BotToken) -> None:
-        """Новый токен бота шлюза: уедет шлюзу разделом документа. Бот сервера
-        и бот, занятый другим шлюзом, не годятся — `failed{why: bot}`."""
+    def bot_put(self, slot: SlotId, token: BotToken, me: BotMe | None = None) -> BotPut:
+        """Новый токен бота шлюза: уедет шлюзу разделом документа (сейчас, если шлюз
+        на связи). `me` — кто бот этого токена по ответу мессенджера (спрашивает бот сервера):
+        по нему сверяется бот и запоминается, кто он; без ответа бот сверяется по
+        номеру в токене. Бот сервера и бот, занятый другим шлюзом, не годятся —
+        `failed{why: bot}` (слова — в `data.detail`)."""
 
     @act
-    def bot_off(self, slot: SlotId) -> None:
+    def bot_off(self, slot: SlotId) -> bool:
         """Убрать бота шлюза: шлюз остаётся на связи с сервером, администратору
-        пишет письмом."""
+        пишет письмом. Ответ — шлюз на связи (решение уходит сейчас, иначе при
+        подключении)."""
 
     # ── службы за шлюзами ─────────────────────────────────────────────────
     @act

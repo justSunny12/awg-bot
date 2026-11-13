@@ -172,7 +172,8 @@ async def test_the_gateway_token_check_builds_by_make_patched_by_the_old_name(mo
         return sessions[-1]
     monkeypatch.setattr(aiogram, "Bot", Bot)
     monkeypatch.setattr(_old("tgsession"), "make", make)
-    assert await gwtoken._getme("123456789:DUMMYDUMMYDUMMYDUMMYDUMMY") == (42, "gw_bot")   # noqa: SLF001
+    me = await gwtoken._getme("123456789:DUMMYDUMMYDUMMYDUMMYDUMMY")   # noqa: SLF001
+    assert (me.id, me.username) == (42, "gw_bot")
     assert len(sessions) == 1
 
 

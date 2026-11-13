@@ -4,8 +4,8 @@
 подпись и предпочтение, смена ключей, токен бота, канал — SMB и документ, сопряжение);
 диспетчеру нужен один исполнитель на модуль, и этот собирает их, ничего не добавляя к телам.
 
-На провод идут только операции с телом (`Served`): правки локальных подсетей и отзыва смены
-ключей у модуля ещё нет — их вызов отвечает «нет такой операции», как любой другой незнакомой.
+На провод идут только операции с телом (`Served`): отзыва смены ключей у модуля ещё нет — его
+вызов отвечает «нет такой операции», как любой другой незнакомой.
 
 Чтения экранов слотов (карточка, расхождение, связь подсетей, слоты для «🔧 Сервис», шлюзы на
 прежнем аплинке, «SMB в туннеле») собирают виды договора из того же состояния, что строила
@@ -18,6 +18,7 @@ from typing import Final, Literal, cast
 from awgbot.agent.access.model import DeviceId
 from awgbot.agent.kernel.transit import ServiceError
 from awgbot.agent.slots import api
+from awgbot.agent.slots.acts.model import BotMe, BotPut, BotState, LanPut, LanText, RekeyStarted, Removed
 from awgbot.agent.slots.chan.ops import Chan
 from awgbot.agent.slots.join.ops import Join
 from awgbot.agent.slots.link.ops import Link
@@ -31,7 +32,7 @@ from awgbot.agent.slots.rekey.ops import Rekey as RekeyOps
 from awgbot.agent.slots.smb._smb import blocker
 from awgbot.agent.slots.token.ops import Token
 from awgbot.agent.slots.wire import _card
-from awgbot.common.gwchan import gwsnapshot
+from awgbot.common.gwchan import gwsnapshot, id1
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Addr4
 
@@ -57,9 +58,13 @@ class Served:
     token_slots = api.Api.token_slots
     old_uplink = api.Api.old_uplink
     smb_tunnel = api.Api.smb_tunnel
+    bot = api.Api.bot
     remove = api.Api.remove
+    ping = api.Api.ping
     prefer = api.Api.prefer
     label = api.Api.label
+    lan_nets = api.Api.lan_nets
+    lan_mode = api.Api.lan_mode
     rekey_state = api.Api.rekey_state
     rekey = api.Api.rekey
     join_issue = api.Api.join_issue
@@ -173,9 +178,25 @@ class Wire:
         why = blocker(self._chan)[1]
         return SmbTunnel(on=self._chan.smb.on(), blocked=cast(SmbBlock, why if why in _BLOCKS else ""))
 
+    def bot(self, slot: SlotId) -> BotState:
+        s = int(slot)
+        snap, caps = self._snap_caps(s)
+        off = bool(self._token.off(s))
+        no_bot = bool(gwsnapshot.without_bot(off, caps, snap))
+        # убрать бота можно только у шлюза новой формы канала: прежний раздела «без бота» не поймёт
+        return BotState(token=bool(self._link.p.h.gw_bot_token(s)), off=off, no_bot=no_bot,
+                        removable=id1.CAP in set(caps) and not no_bot)
+
     # ── действия ────────────────────────────────────────────────────────────
-    def remove(self, slot: SlotId) -> DeviceId | None:
+    def remove(self, slot: SlotId) -> Removed:
         return self._mark.remove(slot)
+
+    def ping(self, slot: SlotId) -> int | None:
+        self._row(slot)
+        try:
+            return self._link.ping(int(slot))
+        except ServiceError:                              # слот сняли между проверкой и замером
+            raise _no_slot() from None
 
     def prefer(self, slot: SlotId | None) -> None:
         self._mark.prefer(slot)
@@ -183,10 +204,16 @@ class Wire:
     def label(self, slot: SlotId, label: Label) -> None:
         self._mark.label(slot, label)
 
+    def lan_nets(self, slot: SlotId, text: LanText) -> LanPut:
+        return self._mark.lan_nets(slot, text)
+
+    def lan_mode(self, slot: SlotId, on: bool) -> None:
+        self._peers.lan_mode(slot, on)
+
     def rekey_state(self, slot: SlotId) -> Rekey:
         return self._rekey.rekey_state(slot)
 
-    def rekey(self, slot: SlotId) -> Rekey:
+    def rekey(self, slot: SlotId) -> RekeyStarted:
         return self._rekey.rekey(slot)
 
     def join_issue(self, kind: JoinKind, slot: SlotId | None, device: DeviceId | None,
@@ -199,11 +226,11 @@ class Wire:
     def join_cancel(self, slot: SlotId, join: JoinId) -> None:
         self._join.join_cancel(slot, join)
 
-    def bot_put(self, slot: SlotId, token: BotToken) -> None:
-        self._token.bot_put(slot, token)
+    def bot_put(self, slot: SlotId, token: BotToken, me: BotMe | None = None) -> BotPut:
+        return self._token.bot_put(slot, token, me)
 
-    def bot_off(self, slot: SlotId) -> None:
-        self._token.bot_off(slot)
+    def bot_off(self, slot: SlotId) -> bool:
+        return self._token.bot_off(slot)
 
     def smb_tunnel_put(self, on: bool) -> bool:
         return self._chan.smb_tunnel_put(on)

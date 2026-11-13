@@ -90,14 +90,16 @@ def _hooks(gw):
         "gateway_peer_nets": ("gateway_peer_nets", (1,), None),
         "gateway_transit_slots": ("gateway_transit_slots", (), None),
         "gw_bot_token": ("gw_bot_token", (1,), None),
+        "gw_token_env_info": ("gw_token_env_info", (1,), None),
         "set_gw_bot_token": ("set_gw_bot_token", (TOKEN_A, 1), None),
         "forget_gw_bot_token": ("forget_gw_bot_token", (1,), None),
         "gw_bot_identity": ("gw_bot_identity", (1,), None),
     }
 
 
-# шаги, у которых нет вызываемого прежнего метода: значение класса и реестр ключей
-_NOT_A_METHOD = {"switch_wait", "slot_keys_forget"}
+# шаги, у которых нет вызываемого прежнего метода: значение класса, реестр ключей и класс отказа
+# фасада маршрутизации
+_NOT_A_METHOD = {"switch_wait", "slot_keys_forget", "routing_error"}
 
 
 def _args(spec):
@@ -181,7 +183,7 @@ def test_a_staged_rekey_goes_through_every_patched_step(services, slot, monkeypa
     monkeypatch.setattr(services, "gateway_rekey_next_body",
                         lambda slot_id, stage=False: {"id": "", "conf": "DUMMY", "fp": "fp1"})
     got = services.agent.rekey.rekey(1)
-    assert got.stage == "staged" and runs == ["--rekey-stage"]
+    assert got.rekey.stage == "staged" and runs == ["--rekey-stage"]
 
 
 def test_a_patched_token_of_another_slot_is_taken(services, slot, monkeypatch):
@@ -281,7 +283,7 @@ def test_rekey_is_busy_while_the_slot_is_joining(st):
             st.rekey.rekey(1)
         assert e.value.data["why"] == m.JOINING, state
     st.w.joins[1] = {"state": "done"}
-    assert st.rekey.rekey(1).stage == "staged"
+    assert st.rekey.rekey(1).rekey.stage == "staged"
 
 
 def test_rekey_active_names_the_other_slot(st):
