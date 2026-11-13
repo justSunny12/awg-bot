@@ -36,10 +36,14 @@ def issue_failed(error) -> str:
     тут не поможет. Причина посреди фразы — со строчной (кроме аббревиатур) и
     без точки в конце."""
     from ..fmt import _e
+    from awgbot.bot.errors import error_text
     from awgbot.infra.awg import AwgError
-    if isinstance(error, AwgError):
+    from awgbot.proto.errors import ApiError
+    # сбой AWG — и у агента: служба хоста ему не ответила
+    if isinstance(error, AwgError) or (isinstance(error, ApiError) and error.name == "unavailable"):
         return "⚠️ Не удалось получить настройки: сервер не отвечает — попробуй через минуту"
-    reason = str(error).strip().rstrip(".")
+    # отказ агента через клиента несёт код, а не фразу: его слова — из реестра отказов
+    reason = (error_text(error) if isinstance(error, ApiError) else str(error)).strip().rstrip(".")
     if len(reason) > 1 and reason[1].islower():
         reason = reason[0].lower() + reason[1:]
     return f"⚠️ Не удалось получить настройки: {_e(reason)}"

@@ -25,8 +25,6 @@ awgbot.bot.handlers.client.add -> awgbot.domain.services
 awgbot.bot.handlers.client.main -> awgbot.util.listlink
 awgbot.bot.handlers.client.menu -> awgbot.agent.blocks
 awgbot.bot.handlers.client.menu -> awgbot.agent.enums
-awgbot.bot.handlers.client.menu -> awgbot.domain.services
-awgbot.bot.handlers.client.menu -> awgbot.infra.awg
 awgbot.bot.handlers.client.pause -> awgbot.agent.enums
 awgbot.bot.handlers.client.pause -> awgbot.util.timeutil
 awgbot.bot.handlers.common -> awgbot.util.qrgen

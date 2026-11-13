@@ -1,8 +1,10 @@
 """
 handlers/client/ — роутер пользователя (и активация инвайта).
 Части: main — роутер, главная, /start и активация (в том числе кодом друга и
-кодом у действующего профиля); menu — меню, «💳 Подписка», выдача, карточка
-устройства и её действия (имя, лимит, передача другу); add — добавление
+кодом у действующего профиля); menu — переход в главную, «💳 Подписка» и
+сборка экранов устройств для частей, ещё не переведённых на агента; devices —
+«📱 Устройства», выдача, карточка устройства и её действия (имя, лимит,
+передача другу) над клиентом агента; add — добавление
 устройства (себе и другу) и удаление; pause — помощь и отсрочка, ручная
 блокировка своего устройства, пауза подписки. Роутер один (в main), части
 регистрируют на нём и импортируются в порядке прежнего модуля — порядок
@@ -23,11 +25,12 @@ from .main import (
     code_activation, _try_activate, _activate_friend, _notify_owner_activated, take_code_as_member,
     parse_link, start_client_with_code, open_list_link, code_client, start_client)
 from .menu import (
-    menu_main, _pause_flags, sub_parts, menu_info, devices_payload, menu_devices, _issuable,
-    menu_gen_pick, _issue, device_card_parts, device_open, client_device_edit_name_start,
+    menu_main, _pause_flags, sub_parts, menu_info, devices_payload, device_card_parts, _send_invite)
+from .devices import (
+    menu_devices, _issuable, menu_gen_pick, _issue, device_open, client_device_edit_name_start,
     client_device_edit_name_apply, device_connect_menu, client_edit_device_traffic,
     _apply_device_limit, device_limit_preset, client_edit_traffic_apply, device_transfer_ask,
-    _send_invite, device_transfer_do, device_reinvite, device_gen)
+    device_transfer_do, device_reinvite, device_gen)
 from .add import (
     device_add_start, device_add_for_whom, device_add_for_whom_stale, device_add_name, _limit_note,
     _create_own, _create_for_friend, device_add_limit_preset, device_add_traffic,

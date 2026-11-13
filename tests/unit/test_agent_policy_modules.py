@@ -47,11 +47,12 @@ ADMIN = frozenset({"admin_tg", "admin_cli", "key_admin"})
 OWNER_TOO = ADMIN | {"user", "key_user"}                 # и владелец профиля
 HOLDER_TOO = OWNER_TOO | {"holder"}                      # и держатель переданного устройства
 
-# Правило цели: None — цель не проверяется; profile — свой профиль; device — своё
-# или переданное устройство; owned — устройство своего профиля (переданное — нельзя).
+# Правило цели: None — цель не проверяется; profile — свой профиль; self — свой профиль или
+# свой профиль-держатель; device — своё или переданное устройство; owned — устройство своего
+# профиля (переданное — нельзя).
 EXPECT: dict[str, tuple[frozenset[str], str | None]] = {
-    # users: профилями распоряжается администратор, пользователь видит свой
-    "users.get": (OWNER_TOO, "profile"),
+    # users: профилями распоряжается администратор, пользователь видит свой, держатель — свой держатель
+    "users.get": (HOLDER_TOO, "self"),
     "users.list": (ADMIN, None),
     "users.admin": (ADMIN, None),
     "users.of_participant": (NOBODY, None),              # для проверки прав и whoami
@@ -67,7 +68,7 @@ EXPECT: dict[str, tuple[frozenset[str], str | None]] = {
     # devices: своими устройствами — владелец; держателю — смотреть и получать конфиг
     "devices.get": (HOLDER_TOO, "device"),
     "devices.list": (OWNER_TOO, "profile"),
-    "devices.held": (ADMIN, None),                       # держателю его устройства называет whoami
+    "devices.held": (OWNER_TOO, "profile"),              # пользователь держит переданное своим профилем
     "devices.count": (OWNER_TOO, "profile"),
     "devices.owners": (NOBODY, None),
     "devices.wire": (NOBODY, None),
@@ -78,6 +79,8 @@ EXPECT: dict[str, tuple[frozenset[str], str | None]] = {
     "devices.rekey": (ADMIN, None),
     "devices.move": (ADMIN, None),                       # к другому владельцу
     "devices.handover": (OWNER_TOO, "owned"),            # код передачи выпускает владелец
+    "devices.handover_regenerate": (OWNER_TOO, "owned"),  # и выпускает заново
+    "devices.parties": (HOLDER_TOO, "device"),           # стороны — тем, кто устройство видит
     "devices.mask_put": (NOBODY, None),
     "devices.lost": (NOBODY, None),                      # сверка пиров
     "devices.quarantine": (NOBODY, None),                # сверка пиров
@@ -99,7 +102,7 @@ EXPECT: dict[str, tuple[frozenset[str], str | None]] = {
     "peers.blocks_sync": (NOBODY, None),
     # subscription: сроком распоряжается администратор; владелец видит свой срок,
     # берёт отсрочку и приостановку
-    "subscription.get": (OWNER_TOO, "profile"),
+    "subscription.get": (HOLDER_TOO, "self"),
     "subscription.remaining": (ADMIN, None),
     "subscription.pause_available": (OWNER_TOO, "profile"),
     "subscription.expiring": (ADMIN, None),              # перечень для панели
@@ -118,15 +121,16 @@ EXPECT: dict[str, tuple[frozenset[str], str | None]] = {
     "subscription.expiry_tick": (NOBODY, None),
     "subscription.pause_tick": (NOBODY, None),
     # traffic: пределы — администратор; свой расход — владелец и держатель устройства
-    "traffic.month": (OWNER_TOO, "profile"),
+    "traffic.month": (HOLDER_TOO, "self"),
     "traffic.of_device": (HOLDER_TOO, "device"),
+    "traffic.owner_limit": (HOLDER_TOO, "device"),     # «в пределах лимита профиля» на карточке
     "traffic.of_devices": (OWNER_TOO, "profile"),
     "traffic.month_total": (ADMIN, None),
     "traffic.rf_by_profile": (ADMIN, None),
     "traffic.rf_shown": (ADMIN, None),
     "traffic.bonus": (ADMIN, None),
     "traffic.bonus_parse": (ADMIN, None),
-    "traffic.limit_device_put": (ADMIN, None),
+    "traffic.limit_device_put": (OWNER_TOO, "owned"),  # и владелец — своему устройству
     "traffic.limit_profile_put": (ADMIN, None),
     "traffic.period_reset": (NOBODY, None),
     "traffic.poll": (NOBODY, None),
@@ -151,6 +155,7 @@ DEVICES = {"own": OWN_DEVICE, "held": HELD_DEVICE, "foreign": FOREIGN_DEVICE, "n
 # что пропускает правило цели не-администратору: вид участника → какие цели
 PASSES = {
     "profile": {"user": {"own"}, "key_user": {"own"}, "holder": set()},
+    "self": {"user": {"own"}, "key_user": {"own"}, "holder": {"holder_profile"}},
     "device": {"user": {"own"}, "key_user": {"own"}, "holder": {"held"}},
     "owned": {"user": {"own"}, "key_user": {"own"}, "holder": set()},
 }
@@ -192,11 +197,16 @@ def by_target(stand: AccessStand, name: str, actor: str | None, kwargs: dict) ->
     return None
 
 
+def _profile_arg(params) -> str:
+    """Аргумент с профилем-целью: `profile`, у перечня переданного — `holder`."""
+    return "profile" if "profile" in params or "holder" not in params else "holder"
+
+
 def targets(name: str) -> list[tuple[str, dict]]:
     """Цели операции, на которых проверяется правило: по аргументу договора."""
     params = SIGNATURES[name].parameters
     rule = EXPECT[name][1]
-    arg = "device" if rule in ("device", "owned") else "profile" if rule == "profile" else None
+    arg = "device" if rule in ("device", "owned") else _profile_arg(params) if rule in ("profile", "self") else None
     if arg is None:
         arg = "device" if "device" in params else "profile" if "profile" in params else None
     if arg is None:
@@ -240,7 +250,7 @@ def test_every_operation_of_the_eight_contracts_has_a_row_in_the_table():
     extra = sorted(set(EXPECT) - set(SIGNATURES))
     assert not missing, f"операции без строки в таблице: {missing}"
     assert not extra, f"строки таблицы без операции в договоре: {extra}"
-    assert len(EXPECT) == 84, len(EXPECT)
+    assert len(EXPECT) == 87, len(EXPECT)
 
 
 # ── отдельные случаи ─────────────────────────────────────────────────────────
@@ -287,7 +297,7 @@ TARGETED = sorted(n for n, (_, rule) in EXPECT.items() if rule is not None)
 @pytest.mark.parametrize("name", TARGETED)
 def test_the_user_is_refused_any_foreign_target_alike_with_a_missing_one(stand, name, kind):
     actor = stand.people.actors[kind]
-    arg = "device" if EXPECT[name][1] in ("device", "owned") else "profile"
+    arg = "device" if EXPECT[name][1] in ("device", "owned") else _profile_arg(SIGNATURES[name].parameters)
     foreign = FOREIGN_DEVICE if arg == "device" else FOREIGN_PROFILE
     seen = set()
     for target in (foreign, NOWHERE):
@@ -316,3 +326,33 @@ def test_terms_and_traffic_of_the_whole_server_are_for_the_administrator(stand):
             assert by_role(stand, name, stand.people.actors[kind]) == ROLE, (name, kind)
         for kind in sorted(ADMIN):
             assert by_role(stand, name, stand.people.actors[kind]) is None, (name, kind)
+
+
+@pytest.mark.parametrize("name", ["users.get", "subscription.get", "traffic.month"])
+def test_the_holder_reads_his_own_holder_profile_and_no_other(stand, name):
+    """Держатель видит свой профиль-держатель — без него экран держателя пуст. Профиль владельца
+    переданного ему устройства, профиль пользователя и чужой — нет, тем же словом, что несуществующий."""
+    holder = stand.people.actors["holder"]
+    donor = stand.owners.devices[HELD_DEVICE][0]
+    assert by_role(stand, name, holder) is None, name
+    assert by_target(stand, name, holder, {"profile": HOLDER_PROFILE}) is None, name
+    for other in (donor, USER_PROFILE, FOREIGN_PROFILE, NOWHERE):
+        assert by_target(stand, name, holder, {"profile": other}) == OWNER, (name, other)
+
+
+def test_the_holder_rule_widens_only_the_three_reads_of_the_profile_view(stand):
+    """Своё правило держателю — только трём чтениям вида профиля: перечень и счёт устройств по
+    профилю, расход по профилю, приостановка и новое устройство ему по-прежнему закрыты ролью."""
+    holder = stand.people.actors["holder"]
+    for name in ("devices.list", "devices.count", "devices.held", "traffic.of_devices", "subscription.pause",
+                 "subscription.pause_available", "devices.add"):
+        assert by_role(stand, name, holder) == ROLE, name
+
+
+def test_the_owner_sets_the_traffic_limit_of_his_device_but_not_of_a_held_or_foreign_one(stand):
+    user, holder = stand.people.actors["user"], stand.people.actors["holder"]
+    name = "traffic.limit_device_put"
+    assert by_target(stand, name, user, {"device": OWN_DEVICE}) is None
+    for other in (HELD_DEVICE, FOREIGN_DEVICE, NOWHERE):
+        assert by_target(stand, name, user, {"device": other}) == OWNER, other
+    assert by_role(stand, name, holder) == ROLE

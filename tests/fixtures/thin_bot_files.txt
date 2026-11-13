@@ -9,6 +9,10 @@ awgbot/bot/agent/client.py
 awgbot/bot/agent/ids.py
 awgbot/bot/agent/refusal.py
 awgbot/bot/agent/who.py
+awgbot/bot/handlers/client/devices.py
+awgbot/bot/screens/devices.py
 awgbot/bot/screens/profile.py
 awgbot/bot/texts/refusals/__init__.py
 awgbot/bot/texts/refusals/common.py
+awgbot/bot/texts/refusals/configs.py
+awgbot/bot/texts/refusals/devices.py

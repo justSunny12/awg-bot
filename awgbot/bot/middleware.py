@@ -241,10 +241,8 @@ class AccessMiddleware(BaseMiddleware):
                 and client.activation_status == ActivationStatus.ACTIVE):
             client = await self._touch_tg_name(client, user)
             role = "invited" if client.is_guest else "client"
-            profile = None
-            if not client.is_guest:
-                with _reading(uid):
-                    profile = await own_profile(self.agent, who)
+            with _reading(uid):                           # у держателя — вид его профиля-держателя
+                profile = await own_profile(self.agent, who)
             access_cache.put(uid, role, client, Seen(who, profile))
             data["role"] = role
             data["client"] = client

@@ -5,8 +5,8 @@
 одной пачкой — профиль, подписка, трафик месяца — и отдаёт текстам видом с
 прежними именами полей (`bot/screens/profile.py`).
 
-Вид собирается только у своего профиля: профиль-держатель (у кого лишь
-переданные устройства) агент своему держателю читать не даёт, и вида у него нет.
+Вид собирается у своего профиля, а у держателя (у кого лишь переданные
+устройства) — у его профиля-держателя: его агент держателю читать даёт.
 Отказ одного из чтений пачки — вида нет, отказ не скрывается: строка в журнал.
 """
 from __future__ import annotations
@@ -36,11 +36,11 @@ async def whoami(agent: Any) -> Who:
 
 
 async def own_profile(agent: Any, who: Who) -> ProfileView | None:
-    """Вид своего профиля актора одной пачкой чтений; профиля нет (или сборка без профилей,
-    как у шлюза) — `None`."""
-    if who.profile is None or "users" not in agent.modules:
+    """Вид своего профиля актора (у держателя — профиля-держателя) одной пачкой чтений; профиля
+    нет (или сборка без профилей, как у шлюза) — `None`."""
+    pid = who.profile if who.profile is not None else who.holder
+    if pid is None or "users" not in agent.modules:
         return None
-    pid = who.profile
     got = await agent.batch(agent.users.get.call(pid), agent.subscription.get.call(pid),
                             agent.traffic.month.call(pid), partial=True)
     refused = [x for x in got if isinstance(x, ApiError)]

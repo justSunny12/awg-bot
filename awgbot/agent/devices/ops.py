@@ -27,10 +27,11 @@ from awgbot.agent.devices import _handover, _rekey
 from awgbot.agent.devices._ports import (Blocks, Gateways, Host, Migration, Mutations, Pool, Ports, Refused, Routing,
                                          Rows, Taken, Users)
 from awgbot.agent.devices.model import (ADDRESS_BUSY, CORE, GATEWAY, NO_DEVICE, NO_SEAT, RESTART_PENDING, Device,
-                                        Devices as DeviceList, Moved, Name, Owners, Removed, Secret, Wire, Wires)
+                                        Devices as DeviceList, Moved, Name, Owners, Parties, Party, Removed, Secret,
+                                        Wire, Wires)
 from awgbot.agent.devices.store import Row, Store
 from awgbot.agent.identity import api as identity_api
-from awgbot.agent.identity.model import Claimed, Issued
+from awgbot.agent.identity.model import BindingRef, Claimed, Issued
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.actor import call_actor
 from awgbot.agent.kernel.db import Kernel
@@ -139,6 +140,27 @@ class Devices:
             return Owners(owner=None, holder=None)
         holder = row["holder_client_id"]
         return Owners(owner=int(row["client_id"]), holder=None if holder is None else int(holder))
+
+    def parties(self, device: DeviceId) -> Parties:
+        with self._store.snapshot():
+            row = self._must(device)
+            holder = row["holder_client_id"]
+            return Parties(device=int(row["id"]), owner=self._party(int(row["client_id"])),
+                           holder=None if holder is None else self._party(int(holder)))
+
+    def _party(self, profile: ProfileId) -> Party:
+        """Сторона — профилем и привязками его участника; участника нет (приглашение не
+        предъявлено, служебный профиль) или его уже не найти — без привязок."""
+        prof = self._users.get(profile)
+        bindings: list[BindingRef] = []
+        if prof.participant is not None:
+            try:
+                found = self._identity.get(prof.participant).bindings
+            except ApiError:
+                found = []
+            bindings = [BindingRef(provider=b.provider, subject=b.subject, label=b.label, handle=b.handle)
+                        for b in found]
+        return Party(profile=profile, name=prof.name, bindings=bindings)
 
     def wire(self) -> Wires:
         with self._store.snapshot():
@@ -273,6 +295,9 @@ class Devices:
 
     def handover(self, device: DeviceId) -> Issued:
         return _handover.handover(self, device)
+
+    def handover_regenerate(self, device: DeviceId) -> Issued:
+        return _handover.regenerate(self, device)
 
     # ── для модулей агента ───────────────────────────────────────────────────
     def mask_put(self, device: DeviceId, add: Reasons, drop: Reasons) -> Reasons:

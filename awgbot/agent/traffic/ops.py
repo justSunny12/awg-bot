@@ -201,6 +201,14 @@ class Traffic:
             rows = self._store.counters(d.device for d in pair)
         return self._usage(pair, rows)
 
+    def owner_limit(self, device: DeviceId) -> Bytes:
+        with self._store.snapshot():
+            pair = self._p.devices.pair(device)
+            if not pair:
+                raise failed(NO_DEVICE)
+            quota = self._store.quota(pair[0].profile)
+        return Bytes(quota.limit if quota is not None else 0)
+
     def of_devices(self, profile: ProfileId) -> list[DeviceUsage]:
         with self._store.snapshot():
             pairs = [self._p.devices.pair(d.device) for d in self._p.devices.of_profile(profile, False)]

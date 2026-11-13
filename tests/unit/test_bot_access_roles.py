@@ -149,8 +149,11 @@ async def test_the_handler_data_carries_the_role_the_old_profile_the_answer_and_
     _out, data = await world.say(USER_TG)
     assert data["client"] is world.clients[PROFILE] and data["who"].profile == PROFILE
     assert isinstance(data["profile"], ProfileView) and data["profile"].id == PROFILE
+    world.fake.calls.clear()
     _out, data = await world.say(HOLDER_TG)
-    assert data["client"] is world.clients[HOLDER_PROFILE] and data["profile"] is None, "держателю вид своего профиля"
+    assert data["client"] is world.clients[HOLDER_PROFILE] and isinstance(data["profile"], ProfileView)
+    assert {c.args["profile"] for c in world.fake.calls if c.op != "access.whoami"} == {HOLDER_PROFILE}, \
+        "держателю — вид его профиля-держателя"
     for uid in (ADMIN_TG, PEER):
         _out, data = await world.say(uid)
         assert data["client"] is None and data["profile"] is None and data["who"].actor == f"telegram:{uid}"

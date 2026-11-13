@@ -12,6 +12,7 @@ import pytest
 from awgbot.bot.handlers import client as ch
 from awgbot.bot.callbacks import BlockCB, DelDeviceCB, DeviceCB, GraceCB, PauseCB, PresetCB
 from awgbot.agent.blocks import ClientBlock, DeviceBlock
+from tests.botagent import Thin
 from tests.conftest import FakeCallback, FakeMessage, FakeState
 
 pytestmark = pytest.mark.e2e
@@ -35,7 +36,7 @@ async def test_gen_from_card_removes_the_menu_under_the_link(
     dc = services.add_device(client.id, "iPhone")
     cl = _fresh(services, client)
     cb, nav = _cb(fake_bot, 5004)
-    await ch.device_gen(cb, DeviceCB(action="gen_link", device_id=dc.device_id), cl, services)
+    await Thin(services, 5004, cl)(ch.device_gen, cb, DeviceCB(action="gen_link", device_id=dc.device_id))
     assert nav.deleted, "меню не должно висеть над ссылкой"
 
 
@@ -46,18 +47,17 @@ async def test_edit_device_traffic_flow(services, fake_bot, make_active_client):
     dc = services.add_device(client.id, "d")
     cl = _fresh(services, client)
     st = FakeState()
+    thin = Thin(services, 5006, cl)
     cb, nav = _cb(fake_bot, 5006)
-    await ch.client_edit_device_traffic(cb, DeviceCB(action="edit_traffic", device_id=dc.device_id),
-                                        cl, services, st)
+    await thin(ch.client_edit_device_traffic, cb, DeviceCB(action="edit_traffic", device_id=dc.device_id), state=st)
     cb, nav = _cb(fake_bot, 5006)
-    await ch.device_limit_preset(cb, PresetCB(kind="devlimit", ref=dc.device_id, val=-1),
-                                 cl, services, st)
+    await thin(ch.device_limit_preset, cb, PresetCB(kind="devlimit", ref=dc.device_id, val=-1), state=st)
     assert (await st.get_data())["dev_ref"] == dc.device_id
     m_bad = FakeMessage(text="abc", chat_id=5006, user_id=5006, bot=fake_bot)
-    await ch.client_edit_traffic_apply(m_bad, cl, services, st)
+    await thin(ch.client_edit_traffic_apply, m_bad, state=st)
     assert services.db.get_device(dc.device_id).traffic_limit == 0
     m_ok = FakeMessage(text="10", chat_id=5006, user_id=5006, bot=fake_bot)
-    await ch.client_edit_traffic_apply(m_ok, cl, services, st)
+    await thin(ch.client_edit_traffic_apply, m_ok, state=st)
     assert services.db.get_device(dc.device_id).traffic_limit == 10 * G
     assert await st.get_state() is None
 
@@ -68,13 +68,12 @@ async def test_device_limit_preset_applies_at_once_and_refuses_above_profile(ser
     client = make_active_client(tg_id=5011, traffic_limit=50 * G)
     dc = services.add_device(client.id, "d")
     cl = _fresh(services, client)
+    thin = Thin(services, 5011, cl)
     cb, nav = _cb(fake_bot, 5011)
-    await ch.device_limit_preset(cb, PresetCB(kind="devlimit", ref=dc.device_id, val=10),
-                                 cl, services, FakeState())
+    await thin(ch.device_limit_preset, cb, PresetCB(kind="devlimit", ref=dc.device_id, val=10), state=FakeState())
     assert services.db.get_device(dc.device_id).traffic_limit == 10 * G
     cb, nav = _cb(fake_bot, 5011)
-    await ch.device_limit_preset(cb, PresetCB(kind="devlimit", ref=dc.device_id, val=100),
-                                 cl, services, FakeState())
+    await thin(ch.device_limit_preset, cb, PresetCB(kind="devlimit", ref=dc.device_id, val=100), state=FakeState())
     assert services.db.get_device(dc.device_id).traffic_limit == 10 * G, "лимит выше профиля принят"
 
 
@@ -84,7 +83,7 @@ async def test_transfer_puts_the_device_into_pending(services, fake_bot, make_ac
     dc = services.add_device(client.id, "d")
     cl = _fresh(services, client)
     cb, nav = _cb(fake_bot, 5007)
-    await ch.device_transfer_do(cb, DeviceCB(action="transfer_yes", device_id=dc.device_id), cl, services)
+    await Thin(services, 5007, cl)(ch.device_transfer_do, cb, DeviceCB(action="transfer_yes", device_id=dc.device_id))
     assert services.db.get_device(dc.device_id).friend_status == "pending"
 
 
@@ -194,26 +193,26 @@ async def test_client_renames_own_device(services, fake_bot, make_active_client,
     dc = services.add_device(cl.id, "Старое")
     cb, nav = _cb(fake_bot, cl.tg_id)
     st = FakeState()
-    await ch.client_device_edit_name_start(cb, DeviceCB(action="edit_name", device_id=dc.device_id),
-                                            cl, services, st)
+    thin = Thin(services, cl.tg_id, cl)
+    await thin(ch.client_device_edit_name_start, cb, DeviceCB(action="edit_name", device_id=dc.device_id), state=st)
     msg = FakeMessage(text="Новое", chat_id=cl.tg_id, user_id=cl.tg_id, bot=fake_bot)
-    await ch.client_device_edit_name_apply(msg, cl, services, st)
+    await thin(ch.client_device_edit_name_apply, msg, state=st)
     assert services.db.get_device(dc.device_id).name == "Новое"
     deleted = {r[2] for r in fake_bot.records if r[0] == "delete_message"}
     assert {nav.message_id, msg.message_id} <= deleted, "приглашение или ввод остались в чате"
 
 
 async def test_client_cannot_rename_foreign_device(services, fake_bot, make_active_client, monkeypatch):
-    """Чужое устройство (другого пользователя) переименовать нельзя — own_device режет."""
+    """Чужое устройство (другого пользователя) переименовать нельзя — агент отказывает по владению."""
     owner = make_active_client(tg_id=7002, name="Владелец")
     other = make_active_client(tg_id=7003, name="Чужой")
     dc = services.add_device(owner.id, "ЧужоеУстройство")
     cb, nav = _cb(fake_bot, other.tg_id)
     st = FakeState()
     # 'other' пытается открыть переименование чужого устройства
-    await ch.client_device_edit_name_start(cb, DeviceCB(action="edit_name", device_id=dc.device_id),
-                                            other, services, st)
-    # own_device вернул None → ранний выход, device_id в state не записан
+    await Thin(services, other.tg_id, other)(
+        ch.client_device_edit_name_start, cb, DeviceCB(action="edit_name", device_id=dc.device_id), state=st)
+    # агент отказал по владению → ранний выход, device_id в state не записан
     assert "device_id" not in (await st.get_data())
     assert services.db.get_device(dc.device_id).name == "ЧужоеУстройство"
 

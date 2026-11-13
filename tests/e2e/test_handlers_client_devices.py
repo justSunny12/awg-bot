@@ -10,6 +10,7 @@ import pytest
 from awgbot.bot.handlers import client as client_h
 from awgbot.bot.callbacks import DeviceCB
 from awgbot.agent.enums import FriendStatus
+from tests.botagent import Thin
 from tests.conftest import FakeCallback, FakeMessage, FakeState
 
 pytestmark = pytest.mark.e2e
@@ -28,8 +29,8 @@ async def test_device_transfer_makes_friendly(services, make_active_client, fake
     client = make_active_client(tg_id=63)
     dc = services.add_device(client.id, "ДляДруга")
     cb, nav = _cb_with_nav(fake_bot, 63)
-    await client_h.device_transfer_do(cb, DeviceCB(action="transfer_yes", device_id=dc.device_id),
-                                      client, services)
+    await Thin(services, 63, client)(client_h.device_transfer_do, cb,
+                                     DeviceCB(action="transfer_yes", device_id=dc.device_id))
     dev = services.db.get_device(dc.device_id)
     assert dev.friend_status == FriendStatus.PENDING
     codes = [m.group(1) for _kind, text, _kb in nav.sent if (m := re.search(r"/code ([A-Za-z0-9]+)</code>", text or ""))]

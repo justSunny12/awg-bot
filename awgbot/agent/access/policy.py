@@ -75,8 +75,9 @@ POLICY: Final[Mapping[str, Rule]] = {
     "identity.apikey_revoke": _TERMINAL,
     "identity.apikey_list": _TERMINAL,
     "identity.apikey_verify": _OWN,                      # ключ сверяет привет сессии, не клиент
-    # users: профилями распоряжается администратор; пользователь видит только свой
-    "users.get": Rule(roles=USERS, owning="profile", arg="profile"),
+    # users: профилями распоряжается администратор; пользователь видит только свой, держатель — свой
+    # профиль-держатель (профиль владельца переданного ему устройства — нет)
+    "users.get": Rule(roles=HANDS, owning="self", arg="profile"),
     "users.list": Rule(roles=ADMINS),
     "users.admin": Rule(roles=ADMINS),
     "users.of_participant": _OWN,
@@ -93,7 +94,8 @@ POLICY: Final[Mapping[str, Rule]] = {
     # (его переданные устройства называет whoami)
     "devices.get": Rule(roles=HANDS, owning="device", arg="device"),
     "devices.list": Rule(roles=USERS, owning="profile", arg="profile"),
-    "devices.held": Rule(roles=ADMINS),
+    # переданные профилю: пользователь, которому передавали устройства, держит их своим же профилем
+    "devices.held": Rule(roles=USERS, owning="profile", arg="holder"),
     "devices.count": Rule(roles=USERS, owning="profile", arg="profile"),
     "devices.owners": _OWN,
     "devices.wire": _OWN,
@@ -104,6 +106,9 @@ POLICY: Final[Mapping[str, Rule]] = {
     "devices.rekey": Rule(roles=ADMINS, arg="device", target="device"),
     "devices.move": Rule(roles=ADMINS, arg="device", target="device"),
     "devices.handover": Rule(roles=USERS, owning="owned", arg="device", target="device"),
+    "devices.handover_regenerate": Rule(roles=USERS, owning="owned", arg="device", target="device"),
+    # кто владелец и держатель — назвать их человеку: тем, кто устройство видит
+    "devices.parties": Rule(roles=HANDS, owning="device", arg="device"),
     "devices.mask_put": _OWN,
     "devices.lost": _OWN,
     "devices.quarantine": _OWN,
@@ -125,7 +130,7 @@ POLICY: Final[Mapping[str, Rule]] = {
     "peers.blocks_sync": _OWN,
     # subscription: сроком распоряжается администратор; владелец видит свой срок, берёт
     # отсрочку и приостановку; такты и снятие кодом из письма — у агента
-    "subscription.get": Rule(roles=USERS, owning="profile", arg="profile"),
+    "subscription.get": Rule(roles=HANDS, owning="self", arg="profile"),
     "subscription.remaining": Rule(roles=ADMINS),
     "subscription.pause_available": Rule(roles=USERS, owning="profile", arg="profile"),
     "subscription.expiring": Rule(roles=ADMINS),
@@ -143,16 +148,18 @@ POLICY: Final[Mapping[str, Rule]] = {
     "subscription.code_live": _OWN,
     "subscription.expiry_tick": _OWN,
     "subscription.pause_tick": _OWN,
-    # traffic: пределы ставит администратор; свой расход видят владелец и держатель устройства
-    "traffic.month": Rule(roles=USERS, owning="profile", arg="profile"),
+    # traffic: предел профиля ставит администратор; свой расход видят владелец и держатель устройства
+    "traffic.month": Rule(roles=HANDS, owning="self", arg="profile"),
     "traffic.of_device": Rule(roles=HANDS, owning="device", arg="device"),
+    "traffic.owner_limit": Rule(roles=HANDS, owning="device", arg="device"),
     "traffic.of_devices": Rule(roles=USERS, owning="profile", arg="profile"),
     "traffic.month_total": Rule(roles=ADMINS),
     "traffic.rf_by_profile": Rule(roles=ADMINS),
     "traffic.rf_shown": Rule(roles=ADMINS),
     "traffic.bonus": Rule(roles=ADMINS),
     "traffic.bonus_parse": Rule(roles=ADMINS),
-    "traffic.limit_device_put": Rule(roles=ADMINS, arg="device", target="device"),
+    # предел своего устройства (переданного тоже: оно в пределах владельца) ставит и владелец
+    "traffic.limit_device_put": Rule(roles=USERS, owning="owned", arg="device", target="device"),
     "traffic.limit_profile_put": Rule(roles=ADMINS, arg="profile", target="profile"),
     "traffic.period_reset": _OWN,
     "traffic.poll": _OWN,

@@ -242,13 +242,15 @@ def guest(n=1, *, rf=False, drop=False, owner_after=None, more=False, other=Fals
 
 
 def _client_gen_fails(services, mp):
-    """Пользователь с одним устройством; выдача отказала (ServiceError — как в бою, когда устройство удалили в другом окне)."""
-    from awgbot.domain.services import ServiceError
+    """Пользователь с одним устройством; выдача отказала (модуль конфигов: устройства нет — как в бою,
+    когда устройство удалили в другом окне)."""
+    from awgbot.agent.configs.model import NO_DEVICE
+    from awgbot.proto.errors import ApiError
 
-    def boom(device_id, **kw):
-        raise ServiceError("Устройство не найдено")
+    def boom(device):
+        raise ApiError("failed", {"why": NO_DEVICE})
     who = ONE(services)
-    mp.setattr(services, "generate_config", boom)
+    mp.setattr(services.agent.configs, "of_device", boom)
     return who
 
 

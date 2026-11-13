@@ -8,6 +8,7 @@ import pytest
 
 from awgbot.bot.handlers import client as client_h
 from awgbot.common import config
+from tests.botagent import Thin
 from tests.conftest import FakeCallback, FakeMessage, FakeState
 
 pytestmark = pytest.mark.e2e
@@ -49,7 +50,7 @@ async def test_menu_devices_lists_devices(services, make_active_client, fake_bot
     services.add_device(client.id, "Телефон")
     nav = FakeMessage(chat_id=51, user_id=51, bot=fake_bot)
     cb = FakeCallback(data="menu", message=nav, user_id=51, bot=fake_bot)
-    await client_h.menu_devices(cb, client, services)
+    await Thin(services, 51, client)(client_h.menu_devices, cb)
     # сообщение отредактировано заголовком «Твои устройства»; callback подтверждён
     assert any(s[0] == "edit_text" and "устройства" in s[1].lower() for s in nav.sent)
     assert cb.answers                                    # cb.answer() вызван

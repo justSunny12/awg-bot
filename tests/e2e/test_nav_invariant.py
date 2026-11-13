@@ -12,6 +12,7 @@ from awgbot.bot.handlers import admin as ah
 from awgbot.bot.handlers import client as ch
 from awgbot.bot.handlers import settings as sh
 from awgbot.bot.callbacks import BlockCB, ClientCB, DeviceCB, PauseCB, SetCB
+from tests.botagent import Thin
 from tests.conftest import FakeCallback, FakeMessage, FakeState
 from awgbot.proto import events as ev
 from tests import eventkit, eventto
@@ -159,7 +160,7 @@ async def test_client_rename_returns_to_menu(services, fake_bot, make_active_cli
     dc = services.add_device(cl.id, "Старое")
     st = FakeState(); await st.update_data(device_id=dc.device_id, ctx_kind="dev", ctx_ref=dc.device_id)
     typed = _msg(fake_bot, cl.tg_id, "Новое")
-    await ch.client_device_edit_name_apply(typed, cl, services, st)
+    await Thin(services, cl.tg_id, cl)(ch.client_device_edit_name_apply, typed, state=st)
     answers = [s for s in typed.sent if s[0] == "answer"]
     assert len(answers) == 1, "итог отдельным сообщением"
     assert answers[0][1].startswith("✅ Имя устройства: Старое → Новое\n\n🔴 <b>Новое</b>\n")
@@ -326,7 +327,7 @@ async def test_menu_under_the_issued_link_becomes_the_main_screen(services, fake
     c = make_active_client("Вася", tg_id=4100)
     dev = services.add_device(c.id, "Телефон")
     cb, card = _cb(fake_bot, 4100)
-    await ch.device_gen(cb, DeviceCB(action="gen_link", device_id=dev.device_id), c, services)
+    await Thin(services, 4100, c)(ch.device_gen, cb, DeviceCB(action="gen_link", device_id=dev.device_id))
     finisher_id = services.db.get_nav_message_id(4100)
     assert finisher_id is not None and finisher_id != card.message_id
     cb2 = FakeCallback(message=FakeMessage(chat_id=4100, user_id=4100, bot=fake_bot, message_id=finisher_id),

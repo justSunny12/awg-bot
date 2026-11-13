@@ -140,6 +140,11 @@ async def _render(kind: str, ref: int, services, role: str, client, chat_id: int
         return None
     if role == "client":
         from awgbot.bot.handlers import client as ch
+        from awgbot.bot.screens import bridge, devices as dv
+        agent, who = bridge.get("agent"), bridge.get("who")
+        if kind in ("devices", "dev") and agent is not None and who is not None:
+            # экран над агентом; вне события (обработчик позван напрямую) — прежняя сборка ниже
+            return await (dv.list_screen(agent, who, chat_id) if kind == "devices" else dv.card_screen(agent, who, ref))
         if kind == "main":
             return await ch.main_payload(services, client)
         if kind == "devices":

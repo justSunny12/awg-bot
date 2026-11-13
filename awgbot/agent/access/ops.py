@@ -174,6 +174,8 @@ class Access:
                 return
             if rule.owning == "profile":
                 mine = seen.profile is not None and target == seen.profile
+            elif rule.owning == "self":
+                mine = target in (seen.profile, seen.holder)     # `None` не цель: номер уже проверен
             elif rule.owning == "device":
                 owner, holder = self._owners.device_owners(target)
                 mine = ((seen.profile is not None and owner == seen.profile)

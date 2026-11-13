@@ -423,17 +423,17 @@ def mine_or_held(services, client, device_id: int):
 
 
 async def send_device_config(target: Message, services, dev, kind: str,
-                             *, finisher=None) -> None:
+                             *, finisher=None, config=None) -> None:
     """Единая точка «сгенерировать и отправить конфиг устройства».
-    kind: link | file | qr | both. Поднимает ServiceError наверх (хендлер решает,
-    как показать).
+    kind: link | file | qr | both; config — уже полученный ({"vpn", "conf"}), иначе — у
+    services. Поднимает ServiceError наверх (хендлер решает, как показать).
 
     finisher — клавиатура «⬅️ В меню»: тогда пояснение («☝️ Ссылка для
     iPhone — …») и кнопка едут в ОДНОМ сообщении с содержимым, и оно
     становится живым меню чата. Без finisher — голое содержимое (гайд ведёт
     дальше сам)."""
     from awgbot.bot import texts
-    cfg = await call(services.generate_config, dev.id)
+    cfg = config if config is not None else await call(services.generate_config, dev.id)
     sent = None
     if kind in ("link", "both"):
         sent = await send_link(target, cfg["vpn"], services,

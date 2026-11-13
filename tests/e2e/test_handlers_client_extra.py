@@ -13,6 +13,7 @@ import pytest
 
 from awgbot.bot.handlers import client as ch
 from awgbot.bot.callbacks import DeviceCB, PauseCB
+from tests.botagent import Thin
 from tests.conftest import FakeCallback, FakeMessage, FakeState
 
 pytestmark = pytest.mark.e2e
@@ -34,7 +35,7 @@ async def test_device_transfer_ask_changes_nothing(services, fake_bot, make_acti
     dc = services.add_device(client.id, "d")
     cl = _fresh(services, client)
     cb, nav = _cb(fake_bot, 5102)
-    await ch.device_transfer_ask(cb, DeviceCB(action="transfer", device_id=dc.device_id), cl, services)
+    await Thin(services, 5102, cl)(ch.device_transfer_ask, cb, DeviceCB(action="transfer", device_id=dc.device_id))
     assert services.db.get_device(dc.device_id).friend_status is None, "вопрос ничего не передаёт"
 
 

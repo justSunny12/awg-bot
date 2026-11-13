@@ -161,7 +161,7 @@ def test_a_denial_the_bot_used_to_check_itself_says_the_button_is_stale(why):
 
 @pytest.mark.parametrize("name, data", [
     ("denied", {"why": "actor"}), ("denied", {"why": "no_rule"}), ("busy", {"retry": True}),
-    ("timeout", {"op": "devices.rename"}), ("failed", {"why": "no_device"}), ("invalid", {"path": "$.name"}),
+    ("timeout", {"op": "devices.rename"}), ("failed", {"why": "core"}), ("invalid", {"path": "$.name"}),
     ("unavailable", {"via": "resolver"}), ("internal", {}), ("stale", {}), ("conflict", {"why": "idem"}),
 ])
 def test_codes_without_words_stay_an_internal_error(name, data):

@@ -1,4 +1,4 @@
-"""_handover.py — передача устройства кодом: выпуск кода и достройщик `holder`.
+"""_handover.py — передача устройства кодом: выпуск кода, его перевыпуск и достройщик `holder`.
 
 Код — у идентичности: этот модуль решает, что устройство можно передать, и
 просит выпустить код; предъявивший становится держателем в транзакции
@@ -12,7 +12,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Final
 
 from awgbot.agent.access.model import DeviceId
-from awgbot.agent.devices.model import ADMIN, GATEWAY, HELD, NO_KEY, OTHER_DONOR, OWN_DEVICE
+from awgbot.agent.devices.model import ADMIN, GATEWAY, HELD, NO_HANDOVER, NO_KEY, OTHER_DONOR, OWN_DEVICE
 from awgbot.agent.identity.model import TARGET_GONE, Claimed, Issued, ParticipantId
 from awgbot.proto.errors import ApiError
 
@@ -36,6 +36,16 @@ def handover(d: Devices, device: DeviceId) -> Issued:
         raise _failed(NO_KEY)                            # держателю нечего было бы выдать
     if row["holder_client_id"] is not None:
         raise _failed(HELD)
+    return d._identity.code_issue("holder", device)
+
+
+def regenerate(d: Devices, device: DeviceId) -> Issued:
+    """Код передачи заново — только пока прежний жив и устройство ещё у владельца. Условия
+    выдачи (не шлюз, есть ключ) проверялись, когда код выпускали: перевыпуск меняет только
+    значение уже выданного кода и их не повторяет."""
+    row = d._must(device)
+    if row["holder_client_id"] is not None or not d._identity.code_live("holder", device):
+        raise _failed(NO_HANDOVER)
     return d._identity.code_issue("holder", device)
 
 

@@ -113,8 +113,11 @@ TERMINAL_ACTS: Final[Mapping[str, frozenset[str]]] = {
 # серверу модуль шлёт сам. Модуля шлюза в сборке сервера нет — там они не появляются.
 # Запись настройки — тоже: проверку по таблице допустимого и реакции на изменившиеся ключи делает
 # сам модуль настроек (у сервера и у шлюза). Имя аккаунта чата на привязке бот пишет на входе:
-# запись — одна строка привязки, доводки вокруг нет.
-BOT_ACTS: Final = frozenset({"gw.answer", "gw.repair", "identity.label_put", "settings.set"})
+# запись — одна строка привязки, доводки вокруг нет. Карточка устройства пользователя: имя, код
+# передачи (и его перевыпуск), предел трафика своего устройства — доводки вокруг этих действий у
+# прежнего слоя не было, кроме слов отказа (они у бота).
+BOT_ACTS: Final = frozenset({"devices.handover", "devices.handover_regenerate", "devices.rename", "gw.answer",
+                             "gw.repair", "identity.label_put", "settings.set", "traffic.limit_device_put"})
 
 
 def acts(agent: Agent | GwAgent, terminal: Iterable[str] = ()) -> frozenset[str]:

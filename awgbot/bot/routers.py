@@ -102,11 +102,19 @@ def make_dispatcher(caps, agent, services=None, *, reattach: bool = False) -> Di
         raise TypeError("диспетчеру бота пока нужен прежний слой: доступ решается по его базе")
     role = role_of(caps)
     dp = Dispatcher(storage=MemoryStorage())
+    from awgbot.bot import store
+    from awgbot.bot.screens.bridge import Bridge
     dp["agent"] = agent
     dp["services"] = services
+    if getattr(getattr(services, "db", None), "path", None):
+        dp["store"] = store.of(services)     # хранилище бота — обработчикам, переведённым на агента
     # область — первой: вызовы агента из фильтров и обработчиков события идут от его отправителя
     dp.message.outer_middleware(Scope())
     dp.callback_query.outer_middleware(Scope())
+    # данные события — реестру экранов: переход переведённого обработчика на прежний экран (bot/screens/bridge);
+    # роль, профиль и «кто я» охрана входа дописывает в тот же словарь данных следом
+    dp.message.outer_middleware(Bridge())
+    dp.callback_query.outer_middleware(Bridge())
     # второй аккаунт администратора — у бота сервера, у гостевого экземпляра (привязки приезжают в
     # реплике) и у бота шлюза (привязки, принятые шлюзом от сервера): роль по любой привязке называет агент
     access = access_for(role, agent, services)

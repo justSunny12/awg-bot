@@ -56,10 +56,11 @@ async def _prompt_rename(services, fake_bot, cl, dev_id):
     nav = FakeMessage(chat_id=cl.tg_id, user_id=cl.tg_id, bot=fake_bot)
     services.db.nav_touch(cl.tg_id, nav.message_id)
     cb = FakeCallback(message=nav, user_id=cl.tg_id, bot=fake_bot)
-    await ch.device_open(cb, DeviceCB(action="open", device_id=dev_id), cl, services, st)
+    from tests.botagent import Thin
+    thin = Thin(services, cl.tg_id, cl)
+    await thin(ch.device_open, cb, DeviceCB(action="open", device_id=dev_id), state=st)
     card = nav.sent[-1]
-    await ch.client_device_edit_name_start(cb, DeviceCB(action="edit_name", device_id=dev_id),
-                                            cl, services, st)
+    await thin(ch.client_device_edit_name_start, cb, DeviceCB(action="edit_name", device_id=dev_id), state=st)
     return st, nav, card
 
 

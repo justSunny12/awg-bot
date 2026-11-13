@@ -13,6 +13,7 @@ from typing import Annotated, Final
 
 from awgbot.agent.access.model import DeviceId, ProfileId
 from awgbot.agent.blocks.model import Reason
+from awgbot.agent.identity.model import BindingRef
 from awgbot.proto.types import Addr4, IfName, Max, Min, Moment, WgKey
 
 Name = Annotated[str, Min(1), Max(64)]
@@ -74,6 +75,24 @@ class Owners:
 
 
 @dataclass(frozen=True)
+class Party:
+    """Сторона устройства — как назвать её человеку: имя профиля и привязки его участника у
+    поставщиков, по порядку появления (у профиля без участника — пусто). Какую привязку
+    показать ссылкой, решает показывающая сторона."""
+    profile: ProfileId
+    name: Annotated[str, Max(64)]
+    bindings: list[BindingRef]
+
+
+@dataclass(frozen=True)
+class Parties:
+    """Владелец и держатель устройства (`None` — устройство у владельца)."""
+    device: DeviceId
+    owner: Party
+    holder: Party | None
+
+
+@dataclass(frozen=True)
 class Wire:
     """Устройство, каким его знает ядро, — для сверки пиров."""
     device: DeviceId
@@ -107,6 +126,7 @@ NO_SEAT: Final = "no_seat"                               # у профиля н�
 GATEWAY: Final = "gateway"                               # устройство стоит в слоте шлюза
 NO_KEY: Final = "no_key"                                 # закрытого ключа у сервера нет
 HELD: Final = "held"                                     # устройство уже передано держателю
+NO_HANDOVER: Final = "no_handover"                       # живого кода передачи нет: перевыпускать нечего
 RESTART_PENDING: Final = "restart_pending"               # переезд на новый интерфейс ждёт перезапуска
 CORE: Final = "core"                                     # ядро не приняло пир (`data.via` — что ответила служба хоста)
 ADDRESS_BUSY: Final = "address_busy"                     # адрес занят записью, которая ещё не убрана

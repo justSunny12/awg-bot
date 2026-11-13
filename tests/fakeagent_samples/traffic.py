@@ -21,6 +21,7 @@ SAMPLES = {
     "month_total": m.Total(month=FLOW, rf_devices=ZERO, rf_server=ZERO),
     "of_device": OF_DEVICE,
     "of_devices": [OF_DEVICE],
+    "owner_limit": 0,
     "period_reset": None,
     "poll": m.PollReport(online=1, first_seen=[]),
     "rf_by_profile": [],

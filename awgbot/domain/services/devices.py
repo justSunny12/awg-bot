@@ -151,15 +151,16 @@ class DevicesMixin:
         return self._handover(device_id)
 
     def reissue_friend_code(self, device_id: int) -> str:
-        """Перевыдать код друга — только пока приглашение не активировано."""
-        dev = self.db.get_device(device_id)
-        if dev is None:
-            raise ServiceError(_NOT_FOUND)
-        if dev.friend_status != FriendStatus.PENDING:
-            raise ServiceError("Перевыдать код можно только для неактивированного приглашения")
-        # перевыдача меняет только значение уже выданного кода: условия выдачи (не шлюз, есть ключ)
-        # проверялись, когда код выпускали, и здесь, как прежде, не повторяются
-        return self.agent.identity.code_issue("holder", device_id).code
+        """Перевыдать код друга — только пока приглашение не активировано (модуль агента devices)."""
+        try:
+            return self.agent.devices.handover_regenerate(device_id).code
+        except ApiError as e:
+            why = _why(e)
+            if why == dm.NO_DEVICE:
+                raise ServiceError(_NOT_FOUND) from None
+            if why == dm.NO_HANDOVER:
+                raise ServiceError("Перевыдать код можно только для неактивированного приглашения") from None
+            raise
 
     def _handover(self, device_id: int) -> str:
         try:

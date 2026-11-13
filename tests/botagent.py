@@ -79,6 +79,38 @@ def access_of(services, role: str = "client"):
     return access_for(role, client_of(services, guest=role == "guest"), services)
 
 
+class Thin:
+    """Обработчик, переведённый на клиента агента, позванный напрямую — как его позвал бы диспетчер
+    роли `role`: область актора `telegram:<uid>` (ключ действия — `key`), в данных — клиент агента
+    над `services.agent`, ответ «кто я», хранилище бота и, для моста к прежним экранам, сервисы и
+    профиль прежнего вида `client`. Аргументы, которых обработчик просит по имени из данных
+    (`agent`, `who`, `store`), подставляются; прочие — как переданы."""
+
+    def __init__(self, services, uid: int, client: Any = None, role: str = "client") -> None:
+        from awgbot.bot import store
+        self.services, self.uid, self.client, self.role = services, int(uid), client, role
+        self.agent = client_of(services, guest=role == "guest")
+        self.store = store.of(services)
+        self.who: Any = None
+
+    async def __call__(self, handler: Callable[..., Any], *args: Any, key: str | None = None, **kw: Any) -> Any:
+        import inspect
+
+        from awgbot.bot.agent import scope
+        from awgbot.bot.screens.bridge import Bridge
+        with scope(f"telegram:{self.uid}", key):
+            if self.who is None:
+                self.who = await self.agent.access.whoami()
+            data = {"agent": self.agent, "who": self.who, "store": self.store, "services": self.services,
+                    "client": self.client, "role": self.role}
+            given = {name: data[name] for name in inspect.signature(handler).parameters
+                     if name in ("agent", "who", "store") and name not in kw}
+
+            async def run(_event: Any, _data: dict[str, Any]) -> Any:
+                return await handler(*args, **given, **kw)
+            return await Bridge()(run, None, data)
+
+
 def dispatcher_of(role: str, services, *, reattach: bool = True):
     """Диспетчер бота роли `role` над `services` и клиентом агента над его агентом."""
     from awgbot.bot.routers import make_dispatcher

@@ -20,7 +20,7 @@ from typing import Protocol
 
 from awgbot.agent.access.model import DeviceId, ProfileId
 from awgbot.agent.blocks.model import Reasons
-from awgbot.agent.devices.model import Device, Devices, Moved, Name, Owners, Removed, Secret, Wires
+from awgbot.agent.devices.model import Device, Devices, Moved, Name, Owners, Parties, Removed, Secret, Wires
 from awgbot.agent.identity.model import Claimed, Issued
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Addr4, IfName, Page, WgKey
@@ -51,6 +51,11 @@ class Api(Protocol):
     def owners(self, device: DeviceId) -> Owners:
         """Владелец и держатель устройства — для проверки прав; устройства
         нет — оба `None`."""
+
+    @read
+    def parties(self, device: DeviceId) -> Parties:
+        """Владелец и держатель устройства — чтобы назвать их человеку: имя профиля и
+        привязки участника. Устройства нет — `failed{why: no_device}`."""
 
     @read
     def wire(self) -> Wires:
@@ -103,6 +108,13 @@ class Api(Protocol):
         Устройство уже у держателя — `failed{why: held}`; закрытого ключа у
         сервера нет (держателю нечего выдать) — `failed{why: no_key}`; в слоте
         шлюза — `failed{why: gateway}`."""
+
+    @act
+    def handover_regenerate(self, device: DeviceId) -> Issued:
+        """Выпустить код передачи заново (ссылка потерялась), пока прежний не предъявлен:
+        прежний гаснет. Устройства нет — `failed{why: no_device}`; кода нет или устройство уже
+        у держателя — `failed{why: no_handover}`. Условия выдачи (не шлюз, есть ключ)
+        проверялись, когда код выпускали, и здесь не повторяются."""
 
     # ── для модулей агента ───────────────────────────────────────────────────
     @act
