@@ -73,7 +73,7 @@ async def test_a_gateway_without_a_bot_mails_an_escalating_event_at_its_issue(tm
     s = _Services()
     s.agent.events = eventkit.queue_at(tmp_path / "ev.db")
     eventmail.wire_nobot(s, lambda: TZ, asyncio.get_running_loop())
-    await asyncio.to_thread(s.agent.events.emit, ev.evt_gateway_link_down, "", {})
+    await asyncio.to_thread(s.agent.events.emit, ev.evt_gateway_link_down, "loud", {})
     for _ in range(200):
         if s.sent:
             break

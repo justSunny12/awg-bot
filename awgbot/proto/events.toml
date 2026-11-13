@@ -565,6 +565,7 @@ until = "2025-01-15T13:07:00+03:00"
 
 [evt_gateway_link_down]
 side = "gateway"
+variants = ["loud", "calm"]             # звук решает настройка шлюза «простой со звуком»: выключена — по тихим часам
 audience = ["admin"]
 urgency = "critical"
 ttl = "none"
@@ -574,6 +575,8 @@ mail_now = true
 after_ack = "gw.streak_armed"
 [evt_gateway_link_down.fields]
 rf_down = "bool?"
+[evt_gateway_link_down.variant.calm]
+urgency = "normal"
 
 [evt_gateway_link_i1_missing]
 side = "server"

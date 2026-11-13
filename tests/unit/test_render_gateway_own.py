@@ -101,7 +101,7 @@ def _tick(monkeypatch, tmp_path, *, rf: bool, checks: list, lan: dict | None, lo
 def test_link_and_uplink_alerts_are_the_words_of_the_monitor(monkeypatch, tmp_path, rf):
     said = _tick(monkeypatch, tmp_path, rf=rf, checks=[], lan=None)
     fields = {"rf_down": True} if rf else {}
-    assert said["link"] == (_marked(ev.evt_gateway_link_down, fields=fields), _marked(ev.evt_gateway_link_up))
+    assert said["link"] == (_marked(ev.evt_gateway_link_down, "loud", fields=fields), _marked(ev.evt_gateway_link_up))
     # слова места выпуска до событий: строка тревоги с хвостом от доклада, отбой с именем хоста
     assert said["egress"] == (own.UPLINK_DOWN + (own.UPLINK_DOWN_RF if rf else ""), own.uplink_up(HOST))
 

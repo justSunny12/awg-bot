@@ -322,7 +322,7 @@ CATALOG: Final[Mapping[str, tuple[str, ...]]] = {
     evt_gateway_followed: ("up", "down"),
     evt_gateway_installed: (),
     evt_gateway_join_failed: ("expired", "stuck", "stale", "revert_failed"),
-    evt_gateway_link_down: (),
+    evt_gateway_link_down: ("loud", "calm"),
     evt_gateway_link_i1_missing: (),
     evt_gateway_link_keys_failed: (),
     evt_gateway_link_keys_superseded: (),
