@@ -106,9 +106,8 @@ def test_armed_by_another_check_stays_and_its_recovery_is_said(svc):
     assert _said(svc).count(ev.evt_gateway_plumbing_restored) == 1, "отбой настоящей тревоги не сказан"
 
 
-@pytest.mark.parametrize("snapshot", [None, "{not json", json.dumps([1, 2]),
-                                      _snapshot_420(_check(gc.CHECK_UNIT, True), _check(gc.CHECK_EGRESS, True))],
-                         ids=["no-snapshot", "garbage", "not-a-record", "all-passed"])
+@pytest.mark.parametrize("snapshot", [None, "{not json", json.dumps([1, 2])],
+                         ids=["no-snapshot", "garbage", "not-a-record"])
 def test_armed_without_visible_reasons_is_dropped_quietly(svc, snapshot):
     _armed_420(svc.db, snapshot)
     svc.monitor_tick()
@@ -118,6 +117,19 @@ def test_armed_without_visible_reasons_is_dropped_quietly(svc, snapshot):
     assert svc.db.get_state("gwst_armed_egress") in (None, "0"), "выход наружу взведён без причины"
     _ticks(svc)
     assert _said(svc) == [], "приведение сказало что-то человеку"
+
+
+def test_armed_with_every_check_passing_stays_and_its_recovery_is_said(svc):
+    """Последний такт 4.2.0 уже прошёл целиком (и выход наружу есть): тревога была сказана, причина
+    ушла — отбой правда, отметка остаётся и серия доводит его."""
+    _armed_420(svc.db, _snapshot_420(_check(gc.CHECK_UNIT, True), _check(gc.CHECK_EGRESS, True)))
+    svc.monitor_tick()
+    assert svc.db.get_state("gwst_armed_plumbing") == "1", "тревога, чья причина ушла, снята без отбоя"
+    assert svc.db.get_state("gwst_armed_egress") in (None, "0"), "выход наружу взведён без причины"
+    _ticks(svc)
+    said = _said(svc)
+    assert said.count(ev.evt_gateway_plumbing_restored) == 1, "отбой сказанной тревоги не сказан"
+    assert ev.evt_gateway_uplink_up not in said and ev.evt_gateway_plumbing_broken not in said
 
 
 def test_dropped_harness_alarm_counts_a_real_breakage_anew(svc, monkeypatch):
