@@ -1948,6 +1948,9 @@ moved = "int"
 replaced = "int"
 total = "int"
 rows = "list<marked>"
+snap = "str?"                           # ключ снимка всего списка (место записало его в хранилище бота): хвост — ссылкой
+more = "int?"                           # сколько записей за показанными строками — подпись ссылки на снимок
+mid = "str?"                            # отметка своего переноса, которую снимает доставка; нет — снимать нечего
 [evt_reserveJournal_tail_replaced.variant.c9]
 fields = { unmoved = "int?" }
 

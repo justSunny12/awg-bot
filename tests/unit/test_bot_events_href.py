@@ -18,7 +18,7 @@ from awgbot.render import words
 pytestmark = pytest.mark.unit
 
 RENDER = Path(__file__).resolve().parents[2] / "awgbot" / "render"
-KNOWN = set(hr.START) | {"gateway_bot", "server_bot", "profile_tg", "participant_tg"}
+KNOWN = set(hr.START) | {"snap", "gateway_bot", "server_bot", "profile_tg", "participant_tg"}
 REF_CALLS = {"ref", "link", "account_link", "chat_ref"}
 
 
@@ -65,6 +65,16 @@ def test_a_person_is_linked_by_the_account_name_and_by_number_until_it_is_known(
     assert hr.of(_services(handle="holder_test"))("participant_tg", 1) == "https://t.me/holder_test"
     assert hr.of(_services())("participant_tg", 1) == "tg://user?id=7001"
     assert hr.of(_services())("participant_tg", 4) is None
+
+
+def test_a_snapshot_is_linked_by_its_key_under_the_name_of_the_bot():
+    """Снимок списка, записанный местом выпуска: номер метки — ключ снимка (`listlink.snap_ref`), адрес —
+    экран «весь список» по ключу; без имени бота или с номером не из ключа — ссылки нет."""
+    from awgbot.common import listlink
+    ident = listlink.snap_ref("a1b2c3d4e5")
+    assert hr.of(_services())("snap", ident) == "https://t.me/example_bot?start=list-snap-a1b2c3d4e5"
+    assert hr.of(_services(bot=""))("snap", ident) is None
+    assert hr.of(_services())("snap", 0) is None and hr.of(_services())("snap", -3) is None
 
 
 def test_an_unknown_kind_has_no_address():

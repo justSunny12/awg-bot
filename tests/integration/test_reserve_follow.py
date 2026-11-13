@@ -207,10 +207,13 @@ def test_a_return_without_a_replica_reaches_the_end_with_its_report(world, kind,
     gen_before = int(svc.rsv_get("rsv_keys").get("m_gen") or 0)
     svc.reserve_return_start("button")
     assert svc.reserve_released_in(b"") == [("take_tg",), ("live",)]
+    eventkit.take(svc)
     acts = _finish_return(svc)
     assert svc.reserve_out() == "home", svc.rsv_get("rsv_out")
-    texts = [n.text for n in notices(acts)]
-    report = [n.text for n in eventkit.of(notices(acts), ev.evt_reserveSwitch_returned)]
+    assert not notices(acts), acts
+    told = eventkit.queued(svc)
+    texts = [rm.shown(e) for e in told]
+    report = [rm.shown(e) for e in told if e.kind == ev.evt_reserveSwitch_returned]
     assert len(report) == 1, f"итог возврата не ушёл админу: {texts}"
     assert "Гостевой экземпляр на «Beta» уже остановлен — несинхронизированные изменения могут быть утеряны" in report[0], report[0]
     assert "&lt;" not in report[0] and "&amp;" not in report[0], f"строка отчёта экранирована дважды: {report[0]}"

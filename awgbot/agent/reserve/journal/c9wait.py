@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from awgbot.agent.kernel.transit import Notification, ServiceError
+from awgbot.agent.kernel.transit import ServiceError
 from awgbot.proto import events as ev
 import logging
 from typing import Any
@@ -110,7 +110,7 @@ def reserve_c9_wait_view(self) -> dict:
             "online": self._peer_alive(peer), "down_since": self.reserve_down_since(),
             "moved": int(c9.get("moved") or 0), "drop_why": self.reserve_c9_drop_why()}
 
-def reserve_c9_drop(self) -> list[Notification] | None:
+def reserve_c9_drop(self) -> list | None:
     """«🗑 Не ждать»: снять отметку С9 без рычага — правки бота на резерве после
     передачи, если были, сюда не придут. None — отметки уже нет (снята фактом или
     прежним нажатием); отказ — ServiceError с причиной."""
@@ -126,7 +126,7 @@ def reserve_c9_drop(self) -> list[Notification] | None:
                 "(перенесено %s)", name, c9.get("e"), c9.get("upto"), int(c9.get("moved") or 0))
     self.agent.events.emit(ev.evt_reserveJournal_wait_dropped, "", {"peer": name})
     # сводки отметок прошлых эпизодов, которые эта заменила, — окончательные: их не роняет «не ждать»
-    return self._c9_prev_notes(c9) + self._c9_unmoved_notes([], c9.get("unmoved"))   # непереданный хвост из открытия гостя
+    return self._c9_prev_notes(c9) + self._c9_unmoved_notes(c9.get("unmoved"))   # непереданный хвост из открытия гостя
 
 
 __all__ = ["C9_PROGRESS_S", "C9_WAIT_S", "ReserveC9WaitMixin"]

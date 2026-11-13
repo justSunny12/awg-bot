@@ -19,6 +19,7 @@ import pytest
 from awgbot.bot.texts.reserve import peeradmin as pa_t
 from awgbot.common import config
 from awgbot.infra import rsvzone
+from awgbot.proto import events as ev
 from tests.integration import _reserve_common as rc
 from tests.integration._reserve_vote_common import PEER_ADMIN, box, notes, took
 from tests.integration.test_reserve_emergency_code import CODE, h4
@@ -65,9 +66,10 @@ def test_a_wrong_code_is_answered_at_once_counted_and_the_window_reopened(run):
     assert (res["ok"], res["why"], res["checked"], res["left"]) == (False, "wrong", True, 2), res
     assert run.s.reserve_in() == "idle" and run.s.reserve_code_window()["open"], "окно не открыто снова"
     assert _tries(run) == 1, "неподошедший код не засчитан попыткой"
-    told = notes(res["actions"])
-    assert not [n for n in told + took(run.s) if n.tg_id == PEER_ADMIN], "админу основы и ответ, и уведомление"
-    assert [n for n in told if n.tg_id == config.ADMIN_ID], "админу резерва не сказано, что пользователей не принял"
+    told = notes(res["actions"]) + took(run.s)
+    assert not [n for n in told if n.tg_id == PEER_ADMIN], "админу основы и ответ, и уведомление"
+    assert [n.name for n in told if n.tg_id == config.ADMIN_ID] == [ev.name(ev.evt_reserveSwitch_hosting_failed, "aborted")], \
+        "админу резерва не сказано, что пользователей не принял"
 
 
 def test_the_in_tick_after_an_answered_failure_says_nothing_more(run):

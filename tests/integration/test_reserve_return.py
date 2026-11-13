@@ -30,7 +30,7 @@ from awgbot.proto import events as ev
 from tests import eventkit
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
-from tests.integration._reserve_move import OWN_IP, notices, sent
+from tests.integration._reserve_move import OWN_IP, sent
 from tests import uikit
 
 pytestmark = pytest.mark.integration
@@ -443,7 +443,9 @@ def test_wiped_ends_the_return_with_a_new_k_and_the_old_package_is_unreadable_fo
     old_pkg = _package_under(svc)
     _at_step(away, "relay", merge_report={"clients": 1, "devices": 2})
     svc.rsv_update("rsv_out", kind=kind, record_fact_at=timeutil.now_iso())
-    acts = svc.reserve_wiped_in()
+    eventkit.take(svc)
+    svc.reserve_wiped_in()
+    returned = eventkit.queued(svc, ev.evt_reserveSwitch_returned)
     assert svc.reserve_out() == "home"
     new_k = svc.reserve_k()
     assert new_k != old_k and len(new_k) == 32
@@ -457,8 +459,7 @@ def test_wiped_ends_the_return_with_a_new_k_and_the_old_package_is_unreadable_fo
     assert seal.open_parts(blob, new_k)
     with pytest.raises(seal.PackageError):
         seal.open_parts(blob, old_k)
-    assert any("1 новый профиль" in n.text for n in eventkit.of(notices(acts), ev.evt_reserveSwitch_returned)), \
-        eventkit.names(notices(acts))
+    assert [(e.fields["profiles"], e.fields["devices"]) for e in returned] == [(1, 2)], eventkit.said_names(svc)
     token_notice = eventkit.queued(svc, ev.evt_reserveSwitch_dns_token_rotation_needed)
     assert bool(token_notice) is (kind == "dead"), \
         "просьба сменить токен нужна только после аварийного переезда (токен был у резерва)"
@@ -481,16 +482,21 @@ def test_the_return_ends_by_itself_when_wiped_never_comes(away):
     svc.reserve_relay_in("2026-10-28T00:00:00+05:00")      # relay пришёл, wiped — нет
     assert svc.reserve_out_tick() == []
     away.clock.advance(outbound.RELAY_WAIT_S + 1)
-    acts = svc.reserve_out_tick()
+    eventkit.take(svc)
+    svc.reserve_out_tick()
     assert svc.reserve_out() == "home" and svc.reserve_k() != old_k
-    assert eventkit.of(notices(acts), ev.evt_reserveSwitch_returned), eventkit.names(notices(acts))
+    assert eventkit.queued(svc, ev.evt_reserveSwitch_returned), eventkit.said_names(svc)
 
 
 def test_the_return_notice_shows_the_traffic_through_the_reserve_and_no_final_period(away):
     svc = away.svc
     svc.reserve_traffic_out_add(3 * 1024 ** 3, 1024 ** 3)
     _at_step(away, "relay", merge_report={"clients": 0, "devices": 0})
-    texts = [n.text for n in notices(svc.reserve_wiped_in())]
+    eventkit.take(svc)
+    svc.reserve_wiped_in()
+    (returned,) = eventkit.queued(svc, ev.evt_reserveSwitch_returned)
+    assert (returned.fields["up"], returned.fields["down"]) == (1024 ** 3, 3 * 1024 ** 3), returned.fields
+    texts = [rm.shown(returned)]
     assert "через резерв" in texts[0] and "без новых профилей и устройств" in texts[0]
     assert not texts[0].rstrip().endswith(".")
 
@@ -499,7 +505,11 @@ def test_lost_devices_of_the_report_are_listed_in_the_notice(away):
     svc = away.svc
     line = svc._lost_line(LostRow(kind="conflict", table="devices", id=5, name="Планшет", column="address", owner="Аня"))
     _at_step(away, "relay", merge_report={"lost": [line]})
-    text = notices(svc.reserve_wiped_in())[0].text
+    eventkit.take(svc)
+    svc.reserve_wiped_in()
+    (returned,) = eventkit.queued(svc, ev.evt_reserveSwitch_returned)
+    assert returned.fields["lost"] == [line], returned.fields
+    text = rm.shown(returned)
     assert "Не встало устройство" in text and "Планшет" in text and "Выдай" in text
 
 
@@ -527,14 +537,16 @@ def test_the_generation_changes_after_a_return_only_when_the_package_was_opened_
     if go_sent is not None:
         fields["go_sent"] = go_sent
     svc.rsv_update("rsv_out", **fields)
-    told = notices(svc.reserve_wiped_in())
+    eventkit.take(svc)
+    svc.reserve_wiped_in()
+    told = eventkit.queued(svc)
     tag = f"{kind}/go_sent={go_sent}"
     coded = regen and kind == "code"
     assert (int(svc.reserve_keys()["m_gen"]) == m_gen + 1) is regen, f"{tag}: поколение M"
     assert bool(svc.rsv_get("rsv_keys").get("code_notify_why")) is coded, f"{tag}: код админу"
     assert (svc.reserve_code() != code) is coded, f"{tag}: аварийный код"
     token = eventkit.queued(svc, ev.evt_reserveSwitch_dns_token_rotation_needed)
-    assert len(token) == int(regen), f"{tag}: просьба сменить токен: {eventkit.names(told)}"
+    assert len(token) == int(regen), f"{tag}: просьба сменить токен: {[e.name for e in told]}"
     assert all(e.fields == {"peer": "Beta"} for e in token), token
 
 
@@ -546,10 +558,11 @@ def test_a_manual_record_gets_a_new_generation_but_no_token_request_after_a_cras
     m_gen = int(svc.reserve_keys()["m_gen"])
     _at_step(away, "relay")
     svc.rsv_update("rsv_out", kind="dead", by="", go_sent=False, record_fact_at=timeutil.now_iso())
-    told = notices(svc.reserve_wiped_in())
+    svc.reserve_wiped_in()
+    told = eventkit.said_names(svc)
     assert int(svc.reserve_keys()["m_gen"]) == m_gen + 1
     assert not svc.rsv_get("rsv_keys").get("code_notify_why"), "код админу после переезда по точкам"
-    assert not eventkit.queued(svc, ev.evt_reserveSwitch_dns_token_rotation_needed), eventkit.names(told)
+    assert not eventkit.queued(svc, ev.evt_reserveSwitch_dns_token_rotation_needed), told
 
 
 @pytest.mark.parametrize("in_by", ["k", "share", ""])
@@ -587,9 +600,11 @@ def test_the_return_without_a_journal_sends_the_report_as_before_and_keeps_no_sn
                                     owner="Аня"))
              for i in range(9)]
     _at_step(away, "relay", merge_report={"lost": lines})
-    told = notices(svc.reserve_wiped_in())
-    texts = [n.text for n in told]
-    assert texts and eventkit.names(told)[0] == ev.evt_reserveSwitch_returned and "Планшет 8" in texts[0], texts
-    assert not eventkit.of(told, ev.evt_reserveJournal_tail_replaced), "сводное уведомление на прежнем пути"
+    eventkit.take(svc)
+    svc.reserve_wiped_in()
+    told = eventkit.queued(svc)
+    texts = [rm.shown(e) for e in told]
+    assert texts and told[0].kind == ev.evt_reserveSwitch_returned and "Планшет 8" in texts[0], texts
+    assert not [e for e in told if e.kind == ev.evt_reserveJournal_tail_replaced], "сводное уведомление на прежнем пути"
     left = uikit.count(svc.db, "list_snap:")
     assert left == 0, "на прежнем пути возврата лёг снимок списка"

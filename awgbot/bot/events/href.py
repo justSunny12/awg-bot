@@ -3,7 +3,9 @@
 Шаблон события ставит на место ссылки метку «вид:номер» (`render.ref`); какой у
 неё адрес — знает интерфейс. Экраны бота сервера — `https://t.me/<бот>?start=…`
 (имя бота ещё не известно — ссылки нет, остаётся текст); чат другого бота (бот
-шлюза слота, бот сервера у шлюза) — `https://t.me/<имя>`; человек — по имени его
+шлюза слота, бот сервера у шлюза) — `https://t.me/<имя>`; снимок списка, который место
+выпуска записало в хранилище бота, — экран «весь список» по его ключу (метка несёт
+ключ числом, `listlink.snap_ref`); человек — по имени его
 аккаунта, пока имени нет — `tg://user?id=…` (у постороннего такая ссылка молча
 превращается в текст, поэтому она запасная). Чего нет — того нет: метка без
 адреса остаётся текстом.
@@ -12,6 +14,8 @@ from __future__ import annotations
 
 import re
 from typing import Any, Callable, Final
+
+from awgbot.common import listlink
 
 # вид метки → начало параметра /start у ссылки на экран бота сервера
 START: Final = {"slot": "gw-", "profile": "cl-", "device": "dev-", "drift": "list-drift-"}
@@ -55,6 +59,10 @@ def of(services: Any) -> Href:
                 return None                            # у слота без устройства (виртуального, снятого) карточки нет
             bot = str(getattr(services, "bot_username", "") or "")
             return f"https://t.me/{bot}?start={START[kind]}{int(ident)}" if _BOT.fullmatch(bot) else None
+        if kind == "snap":                             # снимок списка в хранилище бота: номер метки — его ключ
+            key = listlink.snap_key(int(ident))
+            bot = str(getattr(services, "bot_username", "") or "")
+            return f"https://t.me/{bot}?start={listlink.build('snap', key=key)}" if key and _BOT.fullmatch(bot) else None
         if kind == "gateway_bot":                      # бот шлюза слота `ident`
             identity = getattr(services, "gw_bot_identity", None)
             return _bot_chat(identity(int(ident))) if identity is not None and ident else None

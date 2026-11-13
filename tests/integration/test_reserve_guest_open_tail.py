@@ -167,7 +167,9 @@ def test_a_clash_in_the_tail_is_settled_by_the_later_decision_on_both_sides(duo,
     want = "Иван основы" if later == "primary" else "Иван гостя"
     with duo.as_guest():
         assert duo.gdb.get_client(cid).name == want
-        notes = duo.g.guest_jrn_notes()
+        assert duo.g.guest_jrn_notes() == []
+        notes = [e for e in eventkit.queued(duo.g)
+                 if e.kind in (ev.evt_reserveJournal_tail_moved, ev.evt_reserveJournal_tail_replaced)]
     assert [(n.kind, n.variant) for n in notes] == [(ev.evt_reserveJournal_tail_replaced, "open")], notes
     _back(duo)
     assert duo.a.db.get_client(cid).name == want, "у основы итог другой, чем у гостя"
@@ -337,6 +339,7 @@ def test_the_reserve_logs_the_open_numbers_and_tells_nobody(duo, monkeypatch, ca
     with caplog.at_level(logging.WARNING, logger="awgbot.services"):
         acts = duo.b._tick_taking(duo.b._inn())
     assert ("send", "up", {}) in acts and rm.notices(acts) == [], acts
+    assert not eventkit.queued(duo.b, ev.evt_reserveJournal_open_gap), eventkit.said(duo.b)
     said = [tuple(r.args) for r in caplog.records if r.levelno == logging.WARNING and isinstance(r.args, tuple)
             and len(r.args) == 3 and all(isinstance(x, int) for x in r.args)]
     want = (fields.get("jtail", 0), fields.get("jbtail", 0), fields.get("jggap", 0))

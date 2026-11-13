@@ -26,7 +26,6 @@ from awgbot.domain.services.reserve import inbound, inbound_keep, inbound_recwai
 from awgbot.util import backoff
 
 from awgbot.proto import events as ev
-from tests import eventkit
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
 from tests.integration._reserve_move import notices, sent
@@ -78,6 +77,12 @@ def _no_teardown(host) -> None:
 
 def _texts(acts) -> list[str]:
     return [n.text for n in notices(acts)]
+
+
+def _failed(svc) -> list[str]:
+    """Причины «принять не удалось» (срыв приёма) среди событий, выпущенных с прошлого взгляда."""
+    return [e.fields["reason"] for e in rm.told(svc)
+            if e.kind == ev.evt_reserveSwitch_hosting_failed and e.variant == "aborted"]
 
 
 UNCONFIRMED, CONFIRMED = ev.evt_reserveSwitch_dns_record_unconfirmed, ev.evt_reserveSwitch_dns_record_confirmed
@@ -159,8 +164,8 @@ def test_a_record_that_never_shows_fails_as_before_at_the_limit(host, monkeypatc
     down = [a[2] for a in acts if a[:2] == ("send", "down")]
     assert down and down[0]["reason"].startswith("обновление DNS-записи не подтвердилось за 5 мин"), acts
     assert not down[0].get("rec"), "запись не сменена — основе возвращать нечего"
-    texts = [n.text for n in eventkit.of(notices(acts), ev.evt_reserveSwitch_hosting_failed)]
-    assert any("обновление DNS-записи не подтвердилось за 5 мин" in t for t in texts), eventkit.names(notices(acts))
+    texts = _failed(svc)
+    assert not notices(acts) and any("обновление DNS-записи не подтвердилось за 5 мин" in t for t in texts), texts
     inn = svc.rsv_get("rsv_in")
     assert not any(inn.get(k) for k in ("rec_try", "rec_wait", "rec_done", "rec_told")), inn
 
@@ -179,7 +184,7 @@ def test_the_limit_comes_from_the_intent_manual_is_30_minutes(host, monkeypatch)
     assert svc.reserve_in() == "taking"
     host.clock.advance(101)
     acts = svc.reserve_in_tick()
-    assert svc.reserve_in() == "idle" and any("за 30 мин" in t for t in _texts(acts))
+    assert svc.reserve_in() == "idle" and any("за 30 мин" in t for t in _failed(svc)) and not notices(acts)
 
 
 def test_the_poll_is_jittered(host, monkeypatch):
@@ -227,7 +232,7 @@ def test_a_waiting_process_that_gives_up_ends_the_hosting_as_before(host, monkey
     host.zone.status = {"step": "fail", "reason": "обновление DNS-записи не подтвердилось за 5 мин: timed out", "pre_m": ""}
     acts = svc.reserve_in_tick()
     assert svc.reserve_in() == "idle" and {"teardown", "wipe"} <= set(host.zone.names())
-    assert any("за 5 мин" in t for t in _texts(acts))
+    assert any("за 5 мин" in t for t in _failed(svc)) and not notices(acts)
 
 
 def test_a_failure_carrying_record_try_is_taken_over(host, monkeypatch):
@@ -254,7 +259,7 @@ def test_a_live_process_silent_past_the_limit_is_taken_over(host, monkeypatch):
     reads = host.dns.auth_reads
     acts = svc.reserve_in_tick()
     assert host.dns.auth_reads == reads + 1 and svc.reserve_in() == "idle", svc.rsv_get("rsv_in")
-    assert any("за 5 мин" in t for t in _texts(acts))
+    assert any("за 5 мин" in t for t in _failed(svc)) and not notices(acts)
 
 
 def test_a_live_process_silent_past_the_limit_with_the_record_applied_finishes(host, monkeypatch):

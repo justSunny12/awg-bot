@@ -20,6 +20,7 @@ from awgbot.agent.reserve.journal.handover import UNMOVED_MAX, unmoved_count
 from awgbot.common import pairid1
 from awgbot.domain.notices import reserve_tail as rt
 from awgbot.proto import events as ev
+from tests import eventkit
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
 from tests.integration._reserve_jrn_duo import JCAPS, checked
@@ -78,8 +79,10 @@ def _summary(duo, wire: dict) -> tuple[list, str]:
     acts = duo.a.reserve_released_jrn_in(wire["epoch"], wire["last"], wire.get("unmoved"))
     assert ("take_tg",) in acts, acts
     lost = list(duo.a.rsv_get("rsv_out")["merge_report"]["lost"])
-    notes = [x for x in rm.notices(duo.a.reserve_wiped_in()) if x.kind == ev.evt_reserveSwitch_returned]
-    assert len(notes) == 1, notes
+    eventkit.take(duo.a)
+    assert not rm.notices(duo.a.reserve_wiped_in())
+    notes = [x for x in rm.said_notes(duo.a) if x.kind == ev.evt_reserveSwitch_returned]
+    assert len(notes) == 1 and notes[0].fields["lost"] == lost, notes
     return lost, notes[0].text
 
 

@@ -484,13 +484,18 @@ def test_an_open_gap_is_told_to_the_reserve_admin_once_and_goes_to_the_keep_view
     duo.b.rsv_update("rsv_in", state="taking", kind="dead", gen=3)
     monkeypatch.setattr(rsvzone, "open_status", lambda: {"step": "clone_up", "jgap": 12, "jlost": 1})
     monkeypatch.setattr(rsvzone, "state", lambda *a: {})
+    eventkit.take(duo.b)
     first = duo.b._tick_taking(duo.b._inn())              # такт «пользователи основы у меня», шаг taking
-    told = [n.text for n in rm.notices(first)]
+    assert rm.notices(first) == [], first
+    said = rm.told(duo.b)
+    told = [rm.shown(e) for e in said]
     name = duo.b.reserve_peer_name()
-    assert eventkit.names(rm.notices(first)) == [ev.evt_reserveJournal_open_gap] and f"«{name}»" in told[0], told
+    assert [(e.kind, e.role, e.fields) for e in said] == [
+        (ev.evt_reserveJournal_open_gap, "admin", {"peer": name, "gap": 12, "lost": 1})], told
+    assert f"«{name}»" in told[0], told
     assert "не применено изменений — <b>1</b>" in told[0] and not told[0].endswith("."), told[0]
     assert ("send", "up", {}) in first, first
-    assert rm.notices(duo.b._tick_taking(duo.b._inn())) == [], "о разрыве сказано второй раз"
+    assert rm.notices(duo.b._tick_taking(duo.b._inn())) == [] and not rm.told(duo.b), "о разрыве сказано второй раз"
     assert duo.b.reserve_keep_view().get("gap") == 12, duo.b.reserve_keep_view()
 
 
@@ -502,6 +507,7 @@ def test_an_open_without_a_gap_tells_nothing(duo, monkeypatch):
     monkeypatch.setattr(rsvzone, "state", lambda *a: {})
     acts = duo.b._tick_taking(duo.b._inn())
     assert ("send", "up", {}) in acts and rm.notices(acts) == [], acts
+    assert not eventkit.queued(duo.b, ev.evt_reserveJournal_open_gap), eventkit.said(duo.b)
     assert "gap" not in duo.b.reserve_keep_view()
 
 

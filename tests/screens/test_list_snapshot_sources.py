@@ -287,8 +287,7 @@ async def test_a_notice_shows_five_lines_and_links_the_rest_with_the_new_mark(tm
 
 async def test_a_tj4_with_five_disputes_has_no_tail_and_no_snapshot(tmp_path, frozen, fakes):
     async def fire(services, bot):
-        from awgbot.bot.notifier import send_notifications
-        await send_notifications(bot, services._tail_notes("crash", 1, [dict(d) for d in ss.DISPUTED9[:5]], 5))
+        assert services._tail_notes("crash", 1, [dict(d) for d in ss.DISPUTED9[:5]], 5) == []
 
     async def count(services, bot):
         n = uikit.count(services.db, "list_snap:") - uikit.count(services.db, "list_snap:m:")   # записи сообщений — не снимки

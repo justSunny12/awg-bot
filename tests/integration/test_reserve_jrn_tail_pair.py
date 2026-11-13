@@ -159,7 +159,7 @@ def _guest_events_to_main(duo) -> list[tuple]:
 
 def _return_to_done(duo) -> list:
     """Возврат с журналом до конца: гость сдаёт эпоху, основа берёт её, резерв снял
-    хранилище (`wiped`) — _return_done; уведомления по порядку."""
+    хранилище (`wiped`) — _return_done; события этого шага по порядку выпуска (ждут в очереди)."""
     duo.a.reserve_set_out("returning", kind="dead", gen=7)
     duo.a._out_step("back_req", 300)
     duo.a.reserve_epoch_sync()
@@ -172,7 +172,9 @@ def _return_to_done(duo) -> list:
     assert kind == "send_released", kind
     acts = duo.a.reserve_released_jrn_in(body["epoch"], body["last"])
     assert ("take_tg",) in acts, acts
-    return rm.notices(duo.a.reserve_wiped_in())
+    eventkit.take(duo.a)
+    assert not rm.notices(duo.a.reserve_wiped_in())
+    return rm.said_notes(duo.a, keep=True)
 
 
 # ── авария: откат, jtail, перебазирование у гостя, jtail_ok ─────────────────
@@ -381,7 +383,9 @@ def test_more_than_2000_disputes_go_as_2000_records_and_more(duo, monkeypatch):
     rep = duo.a.rsv_get("rsv_out").get("tail_report") or {}
     assert len(rep.get("disputed") or []) == 2000 and rep.get("total") == 2001, \
         {k: (len(v) if isinstance(v, list) else v) for k, v in rep.items()}
-    tail_notes = duo.a.reserve_tail_notes()
+    eventkit.take(duo.a)
+    assert duo.a.reserve_tail_notes() == []
+    tail_notes = rm.said_notes(duo.a)
     tj4 = [n.text for n in tail_notes][0]
     assert eventkit.names(tail_notes)[0] == ev.name(ev.evt_reserveJournal_tail_replaced, "crash") and "заменено более поздними решениями — 2001" in tj4 and "… и ещё 1996" in tj4, tj4
 
@@ -435,16 +439,16 @@ def test_a_tail_never_taken_by_the_guest_is_moved_by_the_primary_after_the_retur
     поверх своей базы; Т-Ж5 «после возврата»."""
     _crash(duo, tail=_tail_vera, guest=lambda db, i: None)
     duo.a.rsv_update("rsv_tail", at=_ago(11))
-    eventkit.take(duo.a)
     notes = _return_to_done(duo)
     assert "Вера" in _names(duo.a.db), "свой хвост после возврата не перенесён"
     assert not duo.a.db.jrn_tail_rows(), "хвост остался"
-    # итог возврата — уведомлением, Т-Ж5 числом — событием (выпущено следом за сборкой итога)
-    assert eventkit.names(notes)[0] == ev.name(ev.evt_reserveSwitch_returned) and \
-        not eventkit.of(notes, ev.evt_reserveJournal_tail_moved), eventkit.names(notes)
-    said = [e for e in eventkit.take(duo.a) if e.kind == ev.evt_reserveJournal_tail_moved]
-    assert [(e.variant, e.urgency) for e in said] == [("self", "silent")] and said[0].fields["moved"] >= 1, \
-        f"Т-Ж5 своего хвоста не тем вариантом: {said}"
+    # Т-Ж5 своего хвоста — вторым сообщением, сразу за итогом возврата (номер выпуска в очереди)
+    texts = [n.text for n in notes]
+    head, n = texts[1].rsplit(": ", 1)
+    assert eventkit.names(notes)[:2] == [ev.name(ev.evt_reserveSwitch_returned),
+                                         ev.name(ev.evt_reserveJournal_tail_moved, "self")] and int(n) >= 1, \
+        f"Т-Ж5 своего хвоста не вторым сообщением или не тем вариантом: {texts}"
+    assert notes[0].seq < notes[1].seq and notes[1].silent and notes[1].fields["moved"] >= 1
 
 
 # ── отказ обновления ────────────────────────────────────────────────────────
@@ -521,7 +525,9 @@ def _c9_return_done(duo) -> list:
         rel = duo.g.guest_jrn_release()
     (kind, body), = [(a[0], a[1]) for a in duo.b.reserve_guest_released_jrn(rel)]
     duo.a.reserve_released_jrn_in(body["epoch"], body["last"])
-    return rm.notices(duo.a.reserve_wiped_in())
+    eventkit.take(duo.a)
+    assert not rm.notices(duo.a.reserve_wiped_in())
+    return rm.said_notes(duo.a)
 
 
 def test_c9_the_reserves_edits_are_rebased_at_the_primary_on_arrival_and_acked(duo):
@@ -556,13 +562,12 @@ def test_c9_without_disputes_is_one_quiet_tj5(duo):
     with duo.as_guest():
         duo.g.db.create_client("Ольга", 1, _START, _FUTURE, "INV-DUMMY-O")
     del ids
-    eventkit.take(duo.a)
     notes = _c9_return_done(duo)
-    tj5 = [e for e in eventkit.take(duo.a) if e.kind == ev.evt_reserveJournal_tail_moved]
-    assert [(e.variant, e.urgency) for e in tj5] == [("c9", "silent")], tj5
+    tj5 = eventkit.of(notes, ev.evt_reserveJournal_tail_moved, "c9")
+    assert len(tj5) == 1 and notes.index(tj5[0]) == 1 and tj5[0].silent, eventkit.names(notes)
     assert eventkit.names(notes)[0] == ev.name(ev.evt_reserveSwitch_returned), eventkit.names(notes)
-    assert not eventkit.of(notes, ev.evt_reserveJournal_tail_replaced) and \
-        not eventkit.of(notes, ev.evt_reserveJournal_tail_moved), eventkit.names(notes)
+    assert notes[0].seq < tj5[0].seq
+    assert not eventkit.of(notes, ev.evt_reserveJournal_tail_replaced), eventkit.names(notes)
 
 
 def test_c9_after_a_reserve_reboot_takes_the_guests_journal_from_its_disk(duo):
@@ -588,7 +593,9 @@ def test_c9_after_a_reserve_reboot_takes_the_guests_journal_from_its_disk(duo):
         assert sends(duo.a.reserve_jrn_in("jev", b), "jack"), "правки с диска не подтверждены"
     assert "Ольга" in _names(duo.a.db), "журнал гостя с диска не перенесён"
     duo.a.reserve_released_jrn_in(rel[0]["epoch"], rel[0]["last"])
-    told = rm.notices(duo.a.reserve_wiped_in())
+    eventkit.take(duo.a)
+    duo.a.reserve_wiped_in()
+    told = rm.said_notes(duo.a)
     assert eventkit.of(told, ev.evt_reserveJournal_tail_replaced, "c9"), eventkit.names(told)
 
 

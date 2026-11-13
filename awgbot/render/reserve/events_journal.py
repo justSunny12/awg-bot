@@ -9,15 +9,17 @@
 
 Строки сводки по спорному (`rows`) приходят готовыми к разметке — профиль
 ссылкой-меткой, значения уже экранированы (их собирает `tail_line`);
-«… и ещё N» — текстом: весь список открывает кнопка события.
+«… и ещё N» — ссылкой-меткой на снимок всего списка, если место выпуска его
+записало (ключ и N — полями `snap`, `more`; адрес ставит интерфейс), иначе текстом.
 """
 from __future__ import annotations
 
 from datetime import tzinfo
 from typing import Callable, Iterable, cast
 
+from awgbot.common import listlink
 from awgbot.proto import events as ev
-from awgbot.render.events import Shown, template
+from awgbot.render.events import Shown, ref, template
 from awgbot.render.moment import iso_clock
 
 from .tail import (c9_dropped, follow_ok, follow_stalled, jrn_lost, keep_write_failed, open_gap, tail_moved, tail_replaced,
@@ -93,9 +95,16 @@ def _moved(variant: str) -> Callable[[Shown], str]:
     return text
 
 
+def _more(s: Shown) -> str:
+    """Строка «… и ещё N» ссылкой на снимок всего списка; снимка нет — пусто (хвост текстом)."""
+    ident, n = listlink.snap_ref(_s(s, "snap")), _i(s, "more")
+    return f"… {ref('snap', ident, f'и ещё {n}')}" if ident and n > 0 else ""
+
+
 def _replaced(variant: str) -> Callable[[Shown], str]:
     def text(s: Shown) -> str:
-        return tail_replaced(variant, _s(s, "peer"), _i(s, "moved"), _rows(s), _i(s, "total"), replaced=_i(s, "replaced"))
+        return tail_replaced(variant, _s(s, "peer"), _i(s, "moved"), _rows(s), _i(s, "total"), _more(s),
+                             replaced=_i(s, "replaced"))
     return text
 
 

@@ -203,7 +203,7 @@ def _released_unmoved_home(self, out: dict, epoch: int, unmoved: object) -> list
         return []
     log.warning("резерв: гость на «%s» остановлен, хвост из открытия не перенесён (%d записей), отметки С9 "
                 "эпохи %s нет — говорю сразу", name, n, epoch)
-    notes = self._c9_unmoved_notes([], n)
+    notes = self._c9_unmoved_notes(n)
     return [("notify", notes)] if notes else []
 
 def _jrn_back_caught_up(self) -> list[tuple]:

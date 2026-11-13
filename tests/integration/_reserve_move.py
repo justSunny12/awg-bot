@@ -221,6 +221,25 @@ def as_note(event):
                                  fields=event.fields)
 
 
+def said_notes(svc, *, keep: bool = False) -> list:
+    """События, выпущенные с прошлого взгляда (`told`), в виде прежних уведомлений для проверок по
+    именам (`eventkit.names`, `eventkit.of`): слова — шаблоном со ссылками так, как их покажет
+    интерфейс этой сборки (адреса меток — bot/events/href: профиль, снимок списка), звук — по
+    срочности, адресат-администратор — номером администратора. `keep` — события остаются ждать в
+    очереди (тест дальше назовёт их исход сам)."""
+    from awgbot.bot.events import href
+    from awgbot.render import events as render_events
+    out = []
+    for e in (eventkit.queued(svc) if keep else told(svc)):
+        tpl = render_events.find(e.kind, e.variant, e.role)
+        assert tpl is not None, f"у события {e.name} нет шаблона"
+        out.append(types.SimpleNamespace(
+            text=render_events.resolve_refs(tpl.marked(e.fields, timeutil.TZ), href.of(svc)), kind=e.kind,
+            variant=e.variant, role=e.role, tg_id=int(config.ADMIN_ID) if e.role == "admin" else 0,
+            force_sound=e.urgency == "critical", silent=e.urgency == "silent", fields=e.fields, seq=e.seq))
+    return out
+
+
 def field_words(events: list, name: str) -> str:
     """Значения поля `name` событий через пробел (причины, записи): что место назвало словами."""
     return " ".join(str(e.fields.get(name) or "") for e in events)

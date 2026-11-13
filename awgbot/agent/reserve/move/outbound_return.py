@@ -31,10 +31,9 @@ from __future__ import annotations
 import random
 import time
 
-from awgbot.common import config
 from awgbot.common import livestep
 
-from awgbot.agent.kernel.transit import Notification, ServiceError
+from awgbot.agent.kernel.transit import ServiceError
 from awgbot.agent.reserve.move import outbound_episode as episode
 from awgbot.agent.reserve.move.outbound import FORCE_OFFLINE_S, RECORD_WAIT_S, RELAY_WAIT_S, RELEASED_WAIT_S
 from awgbot.proto import events as ev
@@ -233,23 +232,22 @@ def _taking_is_my_failed_move(out: dict, peer: dict) -> bool:
     return str(peer.get("at") or "") > str(out.get("since") or "")
 
 def _forced_no_merge(self) -> list[tuple]:
-    """Резерв вернулся пустым (перезагрузка — гость жил в памяти): сливать нечего —
-    состояние home, отметка снята, новый K. Мои решения под гостем — строкой итога,
-    как у возврата с журналом; отметка С9 — со сводкой перенесённого, а не молча."""
+    """Резерв вернулся пустым (перезагрузка — гость жил в памяти): сливать нечего — состояние home,
+    отметка снята, новый K. Мои решения под гостем — строкой итога, как у возврата с журналом; отметка
+    С9 — со сводкой перенесённого, а не молча: итог раньше неё — порядок держит номер в очереди."""
     out = self._out()
     mine = self._lost_mine_lines(out)
     self.rsv_update("rsv_out", guest_stopped=True, jrn_lost_mine=None)
-    c9 = self.reserve_c9_notes()                          # правок бота на резерве больше не будет — отметка прочь
+    self.agent.events.emit(ev.evt_reserveSwitch_forced_without_merge, "", {"peer": self.reserve_peer_name(), "lost": mine})
+    self.reserve_c9_notes()                               # правок бота на резерве больше не будет — отметка прочь
     self.reserve_set_out("home", step="", kind="", await_merge=False, last_switch=timeutil.now_iso(),
                          returned_at=str(out.get("returned_at") or timeutil.now_iso()), **episode.HOME, **episode.RETURN_END)
     self.reserve_move_notified_reset()                    # «переподключи VPN» — заново на следующий переезд
     self.reserve_new_k()
     self.reserve_pkg_mark()
     log.warning("резерв: «%s» на связи без моего гостя — реплики не будет", self.reserve_peer_name())
-    text = "\n\n".join([rn.forced_no_merge(self.reserve_peer_name()), *mine])   # строки — как в итоге возврата
-    notes = [Notification(tg_id=int(config.ADMIN_ID), text=text, kind=ev.evt_reserveSwitch_forced_without_merge)] + c9
-    notes += self.reserve_keys_after_foreign_open(out, by_out=True, why="возврат после аварийного переезда")
-    return [("live",), ("notify", notes)]
+    self.reserve_keys_after_foreign_open(out, by_out=True, why="возврат после аварийного переезда")
+    return [("live",)]
 
 def reserve_return_start(self, why: str) -> list[tuple]:
     """Начать возврат: returning/back_req → `back_req` резерву."""
@@ -482,16 +480,21 @@ def _return_done(self, actions: list[tuple]) -> list[tuple]:
                          merged_fp="", **episode.HOME, **episode.RETURN_END)
     self._merged_clear()                                  # отметка слитого эпизода — до следующего возврата
     self.reserve_move_notified_reset()                    # «переподключи VPN» — заново на следующий переезд
-    tr = self._reserve_traffic_view().get("out") or ""
-    notes = [Notification(tg_id=int(config.ADMIN_ID), text=rn.returned_home(name, dict(out.get("merge_report") or {}), tr),
-                          kind=ev.evt_reserveSwitch_returned)]
-    notes += self.reserve_tail_notes()                    # Т-Ж4/Т-Ж5 — мой хвост после аварии, сразу за Т-РУ5б
-    notes += self.reserve_tail_self()                     # хвост, который бот на резерве так и не принял
+    report = dict(out.get("merge_report") or {})
+    up, down = self._traffic_month("out")                 # трафик моих через резерв за месяц — как у карточки
+    lost = report.get("lost")                             # отчёт до 4.1.0 мог нести там True — строк нет
+    # Т-РУ5б — первым: сводки хвоста и отметки С9 идут за ним, порядок держит номер выпуска в очереди
+    self.agent.events.emit(ev.evt_reserveSwitch_returned, "", {
+        "peer": name, "profiles": int(report.get("clients") or 0), "devices": int(report.get("devices") or 0),
+        "extensions": int(report.get("extensions") or 0), "blocks": int(report.get("blocks") or 0),
+        "up": up, "down": down, "lost": [str(x) for x in lost] if isinstance(lost, list) else []})
+    self.reserve_tail_notes()                             # Т-Ж4/Т-Ж5 — мой хвост после аварии, сразу за Т-РУ5б
+    self.reserve_tail_self()                              # хвост, который бот на резерве так и не принял
     self.reserve_tail_keys_clear()
-    notes += self.reserve_c9_notes()                      # и правки бота на резерве после «вернуть без резерва»
+    self.reserve_c9_notes()                               # и правки бота на резерве после «вернуть без резерва»
     # чем открыт пакет — по СВОЕЙ отметке: K отдан мной (`go`) — прямая цела; иначе
     # резерв собрал M по точкам или по коду (и отметка compromised по его `st.exposed`):
     # новое поколение, по коду — и код (Т-РУ14 тактом), просьба сменить токен DNS
-    notes += self.reserve_keys_after_foreign_open(out, by_out=True, why="возврат после аварийного переезда")
+    self.reserve_keys_after_foreign_open(out, by_out=True, why="возврат после аварийного переезда")
     log.info("резерв: пользователи и бот вернулись с «%s»", name)
-    return actions + [("live",), ("notify", notes)]
+    return actions + [("live",)]

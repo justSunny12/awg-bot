@@ -18,7 +18,8 @@ import re
 import pytest
 
 from awgbot.common import config
-from tests import uikit
+from awgbot.proto import events as ev
+from tests import eventkit, uikit
 
 pytestmark = pytest.mark.integration
 
@@ -42,9 +43,17 @@ def tj4(services, monkeypatch):
 
 
 def _note(services, variant: str, rows: int, total: int) -> str:
-    notes = services._tail_notes(variant, 0, _disputed(rows), total)
-    assert len(notes) == 1 and notes[0].tg_id == int(config.ADMIN_ID), notes
-    return notes[0].text
+    """Т-Ж4 одним событием администратору — словами, как их покажет интерфейс бота (адреса меток —
+    bot/events/href: снимок списка по ключу из поля события)."""
+    from awgbot.bot.events import href
+    from awgbot.render import events as render_events
+    from awgbot.util import timeutil
+    eventkit.take(services)
+    assert services._tail_notes(variant, 0, _disputed(rows), total) == []
+    notes = eventkit.take(services)
+    assert [(e.kind, e.role) for e in notes] == [(ev.evt_reserveJournal_tail_replaced, "admin")], notes
+    tpl = render_events.find(notes[0].kind, notes[0].variant, notes[0].role)
+    return render_events.resolve_refs(tpl.marked(notes[0].fields, timeutil.TZ), href.of(services))
 
 
 def _snap_rows(services, text: str) -> list[str]:

@@ -28,7 +28,6 @@ _wire.inject(_m, {
     'OPEN_WAIT_S': ('awgbot.domain.services.reserve.inbound', 'OPEN_WAIT_S'),
 })
 _wire.late(_m, {
-    'rn': ('awgbot.domain.notices', 'reserve'),
     'rsvzone': ('awgbot.infra', 'rsvzone'),
 })
 _m.ReserveOpeningMixin = _wire.mixin('ReserveOpeningMixin', _m, '',

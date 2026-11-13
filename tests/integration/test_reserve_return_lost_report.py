@@ -56,9 +56,9 @@ def _lost_return(duo, monkeypatch) -> tuple[dict, int]:
     return body, applied
 
 
-def _admin_texts(notes) -> list[str]:
-    from awgbot.common import config
-    return [n.text for n in notes if int(n.tg_id) == int(config.ADMIN_ID)]
+def _admin_texts(events) -> list[str]:
+    """Слова событий шага, выпущенных администратору (шаблоном, как их покажет интерфейс)."""
+    return [rm.shown(e) for e in events if e.role == "admin"]
 
 
 def test_the_lost_edits_reach_the_admin_in_the_return_report_once(duo, monkeypatch):
@@ -66,13 +66,16 @@ def test_the_lost_edits_reach_the_admin_in_the_return_report_once(duo, monkeypat
     duo.a.reserve_epoch_sync()                            # take_tg: эпоха — здесь
     assert duo.a.db.jrn_meta()["role"] == "holder"
     duo.a.reserve_tg_taken_mark()
-    notes = rm.notices(duo.a.reserve_wiped_in())
+    eventkit.take(duo.a)
+    duo.a.reserve_wiped_in()
+    notes = rm.told(duo.a)
     want = rt.jrn_lost("Beta", applied + 1, int(body["last"]))
     texts = _admin_texts(notes)
-    home = _admin_texts(eventkit.of(notes, ev.evt_reserveSwitch_returned))
+    home = _admin_texts([e for e in notes if e.kind == ev.evt_reserveSwitch_returned])
     assert len(home) == 1 and want in home[0], f"строки о недошедших правках нет в итоге возврата: {texts}"
     assert sum(want in t for t in texts) == 1, f"строка о потере пришла не одним сообщением: {texts}"
-    again = rm.notices(duo.a.reserve_wiped_in())
+    duo.a.reserve_wiped_in()
+    again = rm.told(duo.a)
     assert not [t for t in _admin_texts(again) if want in t], "итог возврата пришёл второй раз"
 
 
@@ -85,7 +88,9 @@ def test_a_refused_decision_write_at_wiped_does_not_eat_the_return_report(duo, m
     duo.a.reserve_tg_taken_mark()
     assert duo.a.db.jrn_fence(why="кворум: да 0 из 2") is not None
     assert duo.a.db.jrn_meta()["role"] != "holder", "условие: право записи не здесь"
-    notes = rm.notices(duo.a.reserve_wiped_in())
+    eventkit.take(duo.a)
+    duo.a.reserve_wiped_in()
+    notes = rm.told(duo.a)
     want = rt.jrn_lost("Beta", applied + 1, int(body["last"]))
     assert any(want in t for t in _admin_texts(notes)), f"итог возврата потерян на отказе записи: {notes}"
     assert duo.a.reserve_out() == "home"

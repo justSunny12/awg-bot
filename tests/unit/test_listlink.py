@@ -87,3 +87,19 @@ def test_build_without_ref_has_no_dangling_dash():
     """Вид без слота — без «-0»: такой параметр parse отверг бы."""
     assert listlink.build("peernets") == "list-peernets"
     assert listlink.build("peernets", 0, new=True) == "list-peernets-n"
+
+
+@pytest.mark.parametrize("key", ["0000000000", "zzzzzzzzzz", "a1b2c3d4e5", "1234567890"])
+def test_a_snapshot_key_goes_through_the_number_of_a_link_mark_and_back(key):
+    """Метка ссылки шаблона несёт число: ключ снимка — числом и обратно без потерь; ключ из одних
+    нулей — не ноль (ноль — «ссылки нет»)."""
+    from awgbot.common import listlink as common
+    ref = common.snap_ref(key)
+    assert ref > 0 and common.snap_key(ref) == key, (key, ref)
+
+
+@pytest.mark.parametrize("bad", ["", "abc", "A1B2C3D4E5", "a1b2c3d4e5f", "a1b2c3d4-5"])
+def test_a_key_out_of_form_has_no_number_and_a_number_out_of_range_no_key(bad):
+    from awgbot.common import listlink as common
+    assert common.snap_ref(bad) == 0, bad
+    assert common.snap_key(0) == "" and common.snap_key(-1) == "" and common.snap_key(36 ** 10 + 1) == ""

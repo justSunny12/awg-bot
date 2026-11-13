@@ -26,6 +26,8 @@ from awgbot.domain.services.reserve import compat, floor
 from awgbot.domain.services.reserve import package
 from awgbot.runtime import pairlink, rsvactions
 from awgbot.runtime.pairlink import common as plc
+from awgbot.proto import events as ev
+from tests import eventkit
 from tests.integration import _reserve_common as rc
 from tests.integration.test_gwlink_channel import _free_port, _Gw, _until
 
@@ -130,8 +132,11 @@ def test_the_package_of_a_side_without_id1_is_named_in_st_but_not_on_disk(paired
     assert paired.reserve_go_req_in(5, "button"), "переезд кнопкой к себе по пакету без записи запущен"
     paired.rsv_update("rsv_view", code={"open": True})
     for kind, case in (("dead", "H1"), ("code", "H4")):
+        eventkit.take(paired)
         acts = paired.reserve_open_by_points({"code": "DUMMY"}, kind, case)
-        assert acts and acts[0][0] == "notify", acts
+        said = [e.name for e in eventkit.take(paired)]
+        assert said == [ev.name(ev.evt_reserveSwitch_hosting_failed, "blocked")] and \
+            not [a for a in acts if a[0] == "notify"], (said, acts)
     assert launched == [] and paired.reserve_in() == "idle", "открытие по пакету без записи запущено"
 
 

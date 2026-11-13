@@ -14,10 +14,16 @@
 """
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
 from awgbot.agent.reserve.journal import tail_notes as tn
 from awgbot.domain.notices import reserve_tail as rn
+from awgbot.proto import events as ev
+from awgbot.render import events as rev
+from awgbot.util import timeutil
+from tests import eventkit
 
 
 def rec(kind: str, won: str | None = "holder", **kw) -> dict:
@@ -75,6 +81,9 @@ class _Self:
     bot_username = ""
     guest = False
 
+    def __init__(self, events=None):
+        self.agent = SimpleNamespace(events=events)
+
     def reserve_peer_name(self):
         return "Beta"
 
@@ -97,12 +106,16 @@ def admin(monkeypatch):
     ([rec("column", won="tail"), rec("column"), rec("gone")], 1),
     ([rec("column"), rec("delete")], 2),
 ])
-def test_the_summary_head_counts_what_replaced_counts(admin, rows, want):
+def test_the_summary_head_counts_what_replaced_counts(admin, rows, want, tmp_path):
     """Общая таблица случаев: все правки выиграли, смешанно, все проиграли — заголовок сводки
     называет то же число, что отдаётся всплывашке (`replaced`)."""
     assert tn.replaced(rows) == want
-    (note,) = tn._tail_notes(_Self(), "rearm", 1, rows, len(rows))
-    assert _head(note.text) == _head(rn.tail_replaced("rearm", "Beta", 1, [], len(rows), replaced=want))
+    me = _Self(eventkit.queue_at(tmp_path / "ev.db"))
+    assert tn._tail_notes(me, "rearm", 1, rows, len(rows)) == []
+    (note,) = eventkit.take(me.agent.events)
+    assert (note.kind, note.variant, note.fields["replaced"]) == (ev.evt_reserveJournal_tail_replaced, "rearm", want)
+    text = rev.find(note.kind, note.variant, note.role).marked(note.fields, timeutil.TZ)
+    assert _head(text) == _head(rn.tail_replaced("rearm", "Beta", 1, [], len(rows), replaced=want))
 
 
 # ── свой хвост после переезда ───────────────────────────────────────────────

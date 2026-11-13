@@ -30,6 +30,8 @@ from awgbot.core.zone import opener as O
 from awgbot.core.zone import ops as Z
 from awgbot.infra import rsvzone
 
+from awgbot.proto import events as ev
+from tests import eventkit
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
 from tests.integration._reserve_move import notices, sent
@@ -175,12 +177,15 @@ def test_a_process_that_exited_without_a_result_ends_the_hosting_at_once_with_th
     host.zone.status = {"step": step}
     host.spawn.err("Traceback (most recent call last):", "  File x", "MemoryError")
     host.spawn.rc = 226
+    eventkit.take(svc)
     acts = svc.reserve_in_tick()
     assert svc.reserve_in() == "idle", "процесс мёртв, а резерв ждёт итога 35 минут"
     assert host.zone.names()[-2:] == ["teardown", "wipe"], "данные основы остались в хранилище"
     down = [a[2]["reason"] for a in acts if a[:2] == ("send", "down")]
     assert down and "код 226" in down[0], down
-    text = notices(acts)[0].text
+    (failed,) = eventkit.queued(svc, ev.evt_reserveSwitch_hosting_failed)
+    assert failed.variant == "aborted" and not notices(acts), (failed, acts)
+    text = failed.fields["reason"]
     assert "процесс открытия завершился без итога (код 226)" in text, text
     assert "Traceback (most recent call last): · File x · MemoryError" in text, f"хвоста stderr нет в причине: {text}"
 

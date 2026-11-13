@@ -11,9 +11,11 @@ tail_notes.py — часть пакета journal (см. __init__): уведом
 ссылками или экранированным текстом, чьё значение осталось и чьё заменено (`won`
 записи), кто занял уникальное; весь список — снимком в базе этого бота (у основы
 он переживает `--wipe` резерва), хвост — ссылкой на него. Тексты —
-notices/reserve_tail. Т-Ж5 числом — событием (`tail_moved`, у переноса своего хвоста — с
-отметкой переноса `mid`: её снимает доставка); сводное — уведомлением: его хвост — ссылка
-на снимок списка в базе этого бота. Вариант: `crash` — мой хвост после аварии, `c9` — правки
+notices/reserve_tail. Т-Ж5 числом и сводное — событиями (`tail_moved`, `tail_replaced`;
+у переноса своего хвоста — с отметкой переноса `mid`: её снимает доставка). Строки
+сводного — размеченные (профиль — меткой ссылки); весь список место пишет снимком в
+хранилище бота само, событие несёт его ключ и число записей за строками — ссылку
+ставит интерфейс. Вариант: `crash` — мой хвост после аварии, `c9` — правки
 бота на резерве, `self` — свой хвост перенесён здесь, `rearm` — свой хвост
 гостевого экземпляра, которому вернули право записи, `open` — свой хвост
 гостевого экземпляра, отложенный открытием по журналу. Имена сторон у гостя — из
@@ -21,18 +23,17 @@ notices/reserve_tail. Т-Ж5 числом — событием (`tail_moved`, у
 """
 from __future__ import annotations
 
-import dataclasses
+import html
 
-from awgbot.common import config
+from awgbot.common import config, listlink
 
-from awgbot.agent.kernel.transit import Notification
 from awgbot.agent.reserve.journal.handover import unmoved_count
 from awgbot.proto import events as ev
+from awgbot.render.events import ref
+from awgbot.render.words import linked
 from typing import Any
 
 # Соседи прежнего слоя: имена ставит сборка прежнего пути при импорте — модуль их не импортирует.
-more_line: Any = None                               # awgbot.util.textfmt.tail.more_line — в момент вызова
-profile_link: Any = None                            # awgbot.util.textfmt.base.profile_link — в момент вызова
 rt: Any = None                                      # awgbot.domain.notices.reserve_tail — в момент вызова
 snap_param_sync: Any = None                         # awgbot.infra.db.listsnap.snap_param — в момент вызова
 ReserveTailNotesMixin: Any = None                   # прежний класс-примесь: собирает прежний путь
@@ -70,20 +71,20 @@ def nothing_moved(moved: int, disputed: list[dict], total: int) -> bool:
 
 
 def _tail_notes(self, variant: str, moved: int, disputed: list[dict], total: int,
-                lost: int | None = None, *, mid: str = "", unmoved: object = None) -> list[Notification]:
+                lost: int | None = None, *, mid: str = "", unmoved: object = None) -> list:
     """`lost` — сколько заменено, если оно уже посчитано по полному списку (отметка своего
     переноса хранит список обрезанным); не названо — считается по списку и `total`. Спорного
-    нет — Т-Ж5 событием, ответ пуст; `mid` — отметка своего переноса, которую снимет его
-    доставка. `unmoved` — непереданный хвост гостя из открытия у сводки С9 (`_c9_unmoved_notes`):
-    у события — полем, у сводного — его строкой, а без сводки — отдельным уведомлением."""
+    нет — Т-Ж5 событием, есть — сводное событием; ответ пуст. `mid` — отметка своего переноса,
+    которую снимет доставка. `unmoved` — непереданный хвост гостя из открытия у сводки С9:
+    полем события, а без сводки — отдельным событием сводки С9 (`_c9_unmoved_notes`)."""
     name, _own = self._tail_names()
+    n = unmoved_count(unmoved)
     if not disputed and not total:
         if not moved:
-            return [] if unmoved is None else self._c9_unmoved_notes([], unmoved)
+            return [] if unmoved is None else self._c9_unmoved_notes(unmoved)
         fields: dict[str, object] = {"peer": name, "moved": int(moved)}
         if mid:
             fields["mid"] = mid
-        n = unmoved_count(unmoved)
         if n:
             fields["unmoved"] = n                         # строка о неприменённых правках — под сводкой С9
         self.agent.events.emit(ev.evt_reserveJournal_tail_moved, variant, fields)
@@ -91,41 +92,63 @@ def _tail_notes(self, variant: str, moved: int, disputed: list[dict], total: int
     total = max(total, len(disputed))
     rows = [self._tail_line(d, variant) for d in disputed]
     lines = rows[:rt.TAIL_LINES_MAX]
-    more = ""
+    fields = {"peer": name, "moved": int(moved), "total": total, "rows": lines,
+              "replaced": replaced(disputed, total) if lost is None else int(lost)}
     if total > rt.TAIL_LINES_MAX:
-        # весь список — снимком в базе этого бота (у основы переживает --wipe резерва), хвост — ссылкой на
-        # него; чего источник не прислал строками (missing), в журнале этого бота нет — после аварии
-        # остаток лежит в журнале бота на резерве
-        bot = str(getattr(self, "bot_username", "") or "")
-        note = rt.tail_snap_rest(name) if variant == "crash" and total > len(rows) else ""
-        param = snap_param_sync(self.db, bot, int(config.ADMIN_ID), "admin", rt.tail_snap_title(variant, name),
-                                rows, new=True, n=total, missing=total - len(rows), tail_note=note)
-        if param:
-            more = more_line(total - len(lines), bot, param)
-    text = rt.tail_replaced(variant, name, moved, lines, total, more,
-                            replaced=replaced(disputed, total) if lost is None else int(lost))
-    notes = [Notification(tg_id=int(config.ADMIN_ID), text=text, silent=True, kind=ev.evt_reserveJournal_tail_replaced,
-                          variant=variant)]
-    return notes if unmoved is None else self._c9_unmoved_notes(notes, unmoved)
+        key = _tail_snap(self, variant, name, rows, total, mid)
+        if key:
+            fields.update(snap=key, more=total - len(lines))
+    if mid:
+        fields["mid"] = mid
+    if n:
+        fields["unmoved"] = n                             # строка о неприменённых правках — под сводкой С9
+    self.agent.events.emit(ev.evt_reserveJournal_tail_replaced, variant, fields)
+    return []
 
-def _c9_unmoved_notes(self, notes: list[Notification], unmoved: object) -> list[Notification]:
+def _tail_snap(self, variant: str, name: str, rows: list[str], total: int, mid: str) -> str:
+    """Весь список — снимком в хранилище бота (у основы переживает --wipe резерва): ключ снимка или
+    пусто (имени бота нет — ссылки не будет, и снимок не пишется; запись не удалась). Строки снимка —
+    со ссылками по имени бота: экран снимка показывает их как есть. Чего источник не прислал
+    строками (missing), в журнале этого бота нет — после аварии остаток лежит в журнале бота на
+    резерве. Сводка своего переноса (`mid`), выпущенная снова (прежнюю адресату не доставить), —
+    тем же снимком: он пишется один раз на процесс, до снятия отметки."""
+    kept = self.__dict__.setdefault("_gj_snaps", {}) if mid else {}
+    if kept.get(mid):
+        return str(kept[mid])
+    bot = str(getattr(self, "bot_username", "") or "")
+    note = rt.tail_snap_rest(name) if variant == "crash" and total > len(rows) else ""
+    param = snap_param_sync(self.db, bot, int(config.ADMIN_ID), "admin", rt.tail_snap_title(variant, name),
+                            [linked(r, bot) for r in rows], new=True, n=total, missing=total - len(rows),
+                            tail_note=note)
+    link = listlink.parse(param) if param else None
+    key = link.key if link is not None else ""
+    if key and mid:
+        kept[mid] = key
+    return key
+
+def _c9_unmoved_notes(self, unmoved: object) -> list:
     """Отметка С9 закрыта, а гость, остановленный `back` основы, не перенёс хвост из открытия
-    (`unmoved` отметки, handover `_released_unmoved_home`): строка о неприменённых правках — та же,
-    что в итоге возврата (`jrn_lost`). Сводка С9 есть — её строкой, как строки итога возврата; нет
-    (перенесено ноль) — отдельным уведомлением сводки С9."""
+    (`unmoved` отметки, handover `_released_unmoved_home`), и сводки С9 нет (перенесено ноль):
+    строка о неприменённых правках (та же, что в итоге возврата, `jrn_lost`) — отдельным событием
+    сводки С9 без строк спорного. Есть сводка — строка идёт её полем (`_tail_notes`)."""
     n = unmoved_count(unmoved)
-    if not n:
-        return notes
-    line = rt.jrn_lost(self.reserve_peer_name(), 1, n)
-    if notes:
-        return [dataclasses.replace(notes[0], text=f"{notes[0].text}\n\n{line}"), *notes[1:]]
-    # сводки нет — строке не к чему прилечь: своим уведомлением с событием сводки С9
-    return [Notification(tg_id=int(config.ADMIN_ID), text=line, silent=True, kind=ev.evt_reserveJournal_tail_replaced,
-                         variant="c9")]
+    if n:
+        self.agent.events.emit(ev.evt_reserveJournal_tail_replaced, "c9",
+                               {"peer": self.reserve_peer_name(), "moved": 0, "replaced": 0, "total": 0, "rows": [],
+                                "unmoved": n})
+    return []
+
+def _profile_mark(client) -> str:
+    """Имя профиля — меткой ссылки на его карточку (адрес ставит интерфейс, снимку — по имени бота);
+    у профиля самого администратора карточки нет — простым текстом."""
+    if client is None:
+        return "?"
+    if getattr(client, "tg_id", 0) == config.ADMIN_ID:
+        return html.escape(str(client.name))
+    return ref("profile", int(client.id), html.escape(str(client.name)))
 
 def _tail_line(self, d: dict, variant: str) -> str:
-    import html
-    bot = str(getattr(self, "bot_username", "") or "")
+    """Строка сводного по записи спорного — размеченная: профили — метками ссылок."""
     client = None
     try:
         if d.get("client_id") is not None:
@@ -134,7 +157,7 @@ def _tail_line(self, d: dict, variant: str) -> str:
         client = None
     device = ""
     if client is not None:
-        profile = profile_link(client, bot)
+        profile = _profile_mark(client)
     else:                                                 # владелец не определён: у строки профиля — её имя
         profile = "" if d.get("table") == "devices" else html.escape(str(d.get("name") or "?"), quote=False)
     if d.get("table") == "devices":
@@ -149,11 +172,11 @@ def _tail_line(self, d: dict, variant: str) -> str:
         except Exception:                                 # noqa: BLE001
             owner = None
         taken = f"«{html.escape(str(tb.get('name') or '?'), quote=False)}»" + \
-            (f" профиля {profile_link(owner, bot)}" if owner is not None else "")
+            (f" профиля {_profile_mark(owner)}" if owner is not None else "")
     name, own = self._tail_names()
     return rt.tail_line(d, profile, device, taken, name, variant, own)
 
-def reserve_tail_notes(self) -> list[Notification]:
+def reserve_tail_notes(self) -> list:
     """После возврата: уведомление по хвосту этой базы, перенесённому ботом на резерве
     (вариант «crash»: хвост после аварии)."""
     rep = self.rsv_get("rsv_out").get("tail_report") or {}

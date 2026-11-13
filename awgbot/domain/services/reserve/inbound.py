@@ -21,15 +21,13 @@ _wire.inject(_m, {
 _wire.late(_m, {
     'tg_prepare': ('awgbot.runtime.tgexec', 'prepare'),
     'compat': ('awgbot.domain.services.reserve', 'compat'),
-    'rn': ('awgbot.domain.notices', 'reserve'),
     'rsvzone': ('awgbot.infra', 'rsvzone'),
-    'rt': ('awgbot.domain.notices', 'reserve_tail'),
 })
 _m.ReserveInboundMixin = _wire.mixin('ReserveInboundMixin', _m, '',
     methods=(
         '_inn', '_in_step', 'reserve_in_tick', '_tick_taking', '_tick_done_wait', '_webhook_port',
         '_take_fail', '_take_fail_do', 'reserve_released_store', '_word_oid',
-        'reserve_guest_tg_taken', '_tg_taken_serve', '_tick_serving',
+        'reserve_guest_tg_taken', '_tg_taken_serve', '_tick_serving', '_open_gap_tell',
     ),
 )
 sys.modules[__name__] = _m

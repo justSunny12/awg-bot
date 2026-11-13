@@ -28,7 +28,6 @@ import json
 
 from awgbot.agent.kernel import state as _state
 
-from awgbot.agent.kernel.transit import Notification
 from awgbot.agent.reserve.journal import gjdisk
 from awgbot.agent.reserve.journal.handover import unmoved_count
 from awgbot.agent.reserve.journal.tail import DISPUTED_MAX
@@ -105,20 +104,20 @@ def _c9_unsaid(c9: dict) -> list[dict]:
     own = _c9_said(c9)
     return (chain + ([own] if own else []))[-PREV_MAX:]
 
-def _c9_summary_notes(self, s: dict) -> list[Notification]:
-    """Сводка одной отметки (Т-Ж5 — событием, или сводное с заменённым), с непереданным хвостом из открытия."""
+def _c9_summary_notes(self, s: dict) -> list:
+    """Сводка одной отметки событием (Т-Ж5 или сводное с заменённым), с непереданным хвостом из открытия."""
     return self._tail_notes("c9", int(s.get("moved") or 0), list(s.get("disputed") or []), int(s.get("total") or 0),
                             unmoved=s.get("unmoved"))
 
-def _c9_prev_notes(self, c9: dict) -> list[Notification]:
+def _c9_prev_notes(self, c9: dict) -> list:
     """Сводки заменённых отметок, которые несёт `c9` (`prev`), — по порядку, старшие первыми."""
-    out: list[Notification] = []
+    out: list = []
     for p in c9.get("prev") or []:
         if isinstance(p, dict):
             out += self._c9_summary_notes(p)
     return out
 
-def reserve_c9_prev_take(self) -> list[Notification]:
+def reserve_c9_prev_take(self) -> list:
     """Сводки заменённых отметок, ждущие слова, — сейчас; из отметки — прочь (до слов, как у
     снятия: `reserve_c9_notes`). Нынешнюю отметку не трогает."""
     c9 = self.rsv_get("rsv_c9")
@@ -143,7 +142,7 @@ def _c9_home_without_lever(self) -> bool:
     out = self._out()
     return str(out.get("state") or "home") == "home" and not out.get("await_merge")
 
-def reserve_c9_settle(self) -> list[Notification]:
+def reserve_c9_settle(self) -> list:
     """Дома без рычага (срыв переезда после передачи бота, снятый зависший вебхук): отметку
     С9 роль эпохи заводит на случай живого гостя — его правки придут хвостом при встрече.
     Снимается фактом, что ждать их неоткуда: резерв живым словом, сказанным после моего
@@ -268,11 +267,12 @@ def reserve_c9_tail_in(self, body: dict, c9: dict) -> list[tuple]:
         log.info("резерв: правки бота на «%s»: спорные: %s", self.reserve_peer_name(), rpt.disputed)
     return [("send", "jack", {"line": line, "i": evs[-1].i})]
 
-def reserve_c9_notes(self) -> list[Notification]:
-    """После возврата: одно уведомление по правкам бота на резерве, перенесённым сюда (Т-Ж5 или
+def reserve_c9_notes(self) -> list:
+    """После возврата: одно событие по правкам бота на резерве, перенесённым сюда (Т-Ж5 или
     сводное с заменённым более поздними решениями); гость не перенёс хвост из открытия (`unmoved`
-    отметки) — строкой в нём или, если сказать больше нечего, отдельным уведомлением. Перед ним —
-    сводки отметок прошлых эпизодов, которые эта заменила и ещё не сказала (`prev`)."""
+    отметки) — строкой в нём или, если сказать больше нечего, отдельным событием. Перед ним —
+    сводки отметок прошлых эпизодов, которые эта заменила и ещё не сказала (`prev`). Ответ пуст:
+    итог возврата, за которым идут сводки, выпущен раньше — порядок держит номер в очереди."""
     c9 = self.rsv_get("rsv_c9")
     if not c9:
         return []

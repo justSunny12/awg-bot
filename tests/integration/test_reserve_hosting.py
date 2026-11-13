@@ -422,12 +422,15 @@ def test_a_refused_envelope_while_the_process_waits_fails_the_hosting_and_frees_
         gen = 8 if case == "older_gen" else 6
         why = svc.reserve_go_in("", gen, "button", sealed=sealed_for(pub, gen=gen), oid=OID)
     assert why
+    eventkit.take(svc)
     acts = svc.reserve_go_refused(why, True)
     assert svc.reserve_in() == "idle" and svc.rsv_get("rsv_in").get("fail_at"), "приём не сорван — зона занята до срока"
     assert host.zone.names() == ["teardown", "wipe"], host.zone.calls
     assert ["systemctl", "stop", f"{openproc.OPEN_UNIT}.service"] in host.spawn.runs, "юнит открытия жив и ждёт конверт"
     assert [a[2]["reason"] for a in acts if a[:2] == ("send", "down")] == [why]
-    assert ("fw",) in acts and why in notices(acts)[0].text
+    failed = eventkit.take(svc)
+    assert ("fw",) in acts and not notices(acts) and [(e.name, e.role, e.fields) for e in failed] == [
+        (ev.name(ev.evt_reserveSwitch_hosting_failed, "aborted"), "admin", {"peer": svc.reserve_peer_name(), "reason": why})], failed
     assert len(stdin_lines(host.spawn.popen[0])) == 1, "чужой конверт ушёл процессу"
     assert svc.reserve_go_refused(why, True) == [("send", "down", {"reason": why})], "второй отказ — второй срыв"
     assert host.zone.names() == ["teardown", "wipe"]
@@ -557,23 +560,30 @@ def test_a_refused_serve_ends_the_hosting_with_cleanup(host):
     _taking(host)
     host.zone.status = {"step": "done"}
     host.zone.fail_on["serve"] = "порт вебхука занят"
+    eventkit.take(svc)
     acts = svc.reserve_in_tick()
     assert svc.reserve_in() == "idle"
     assert host.zone.names()[-2:] == ["teardown", "wipe"], "после отказа в зоне остались данные основы"
     down = [a for a in acts if a[:2] == ("send", "down")]
     assert down and "порт вебхука занят" in down[0][2]["reason"]
-    assert eventkit.of(notices(acts), ev.evt_reserveSwitch_hosting_failed), eventkit.names(notices(acts))
+    failed = eventkit.queued(svc, ev.evt_reserveSwitch_hosting_failed)
+    assert [(e.variant, e.fields["reason"]) for e in failed] == [("aborted", down[0][2]["reason"])], \
+        eventkit.said(svc)
+    assert not notices(acts), acts
 
 
 def test_a_failed_open_process_ends_the_hosting_with_cleanup_and_down(host):
     svc = host.svc
     _taking(host)
     host.zone.status = {"step": "fail", "reason": "доли не сошлись"}
+    eventkit.take(svc)
     acts = svc.reserve_in_tick()
     assert svc.reserve_in() == "idle" and host.zone.names() == ["teardown", "wipe"]
     assert [a[2]["reason"] for a in acts if a[:2] == ("send", "down")] == ["доли не сошлись"]
-    assert ("fw",) in acts and "доли не сошлись" in notices(acts)[0].text
-    assert svc.reserve_in_tick() == [], "после отказа такт молчит"
+    failed = eventkit.take(svc)
+    assert ("fw",) in acts and [(e.name, e.fields["reason"]) for e in failed] == [
+        (ev.name(ev.evt_reserveSwitch_hosting_failed, "aborted"), "доли не сошлись")], failed
+    assert svc.reserve_in_tick() == [] and not eventkit.take(svc), "после отказа такт молчит"
 
 
 def test_the_open_process_that_hangs_for_35_minutes_is_cut_off(host):

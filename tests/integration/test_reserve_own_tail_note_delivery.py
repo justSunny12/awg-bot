@@ -5,8 +5,8 @@ journal/tail.py: `reserve_tail_settle`).
 Основа перенесла свой хвост сама (бот на резерве его так и не принял): отметка переноса снимается
 подтверждением доставки сводки, как у гостя, а не при её сборке — процесс, погибший до отправки, сводку
 не теряет: её отдаёт следующий такт дома (и новый процесс) из отметки. Не доставленная — снова не чаще
-раза в NOTE_RESEND_S, тем же объектом; доставлена — больше ни одной. Сводка числом (Т-Ж5) — событием
-очереди с номером отметки: не доставленное событие ждёт в очереди (и переживает процесс), такт его не
+раза в NOTE_RESEND_S; доставлена — больше ни одной. Сводка (числом и сводное) — событием очереди с
+номером отметки: не доставленное событие ждёт в очереди (и переживает процесс), такт его не
 повторяет; отметку снимает действие после его доставки. Список спорного в отметке — не
 длиннее, чем в ответе держателя (`DISPUTED_MAX`), числа сводки (сколько всего, сколько заменено) — по
 всему списку.
@@ -25,7 +25,6 @@ import pytest
 from awgbot.agent.reserve.journal import ownmove, tail
 from awgbot.agent.reserve.journal.ownmove import NOTE_RESEND_S
 from awgbot.agent.reserve.journal.tail_notes import replaced
-from awgbot.domain.notices import reserve_tail
 from awgbot.domain.services import Services
 from awgbot.proto import events as ev
 from tests import eventkit
@@ -61,7 +60,8 @@ def _queued(duo) -> list:
 
 
 def _moved_at_home(duo) -> list:
-    """Свой хвост основы бот на резерве не принял — после возврата она переносит его сама; сводки."""
+    """Свой хвост основы бот на резерве не принял — после возврата она переносит его сама; сводки
+    (события ждут в очереди)."""
     _crash(duo, tail=_tail_vera, guest=lambda db, i: None)
     duo.a.rsv_update("rsv_tail", at=_ago(11))
     duo.fake.peers.pop("DUMMY-pub-vera", None)
@@ -70,7 +70,8 @@ def _moved_at_home(duo) -> list:
 
 def test_the_mark_stays_until_the_summary_is_delivered(clocked):
     duo = clocked
-    assert _moved_at_home(duo) == [], "сводка числом — и событием, и уведомлением"
+    assert [(n.kind, n.variant) for n in _moved_at_home(duo)] == [(ev.evt_reserveJournal_tail_moved, "self")], \
+        "сводка числом — не одна на перенос"
     first = _queued(duo)
     assert [(e.kind, e.variant) for e in first] == [(ev.evt_reserveJournal_tail_moved, "self")], first
     mid, = [m["id"] for m in duo.a._own_moves()]
@@ -132,15 +133,13 @@ def test_the_disputed_list_of_the_mark_is_capped_and_the_numbers_are_of_the_whol
     m, = duo.a._own_moves()
     assert m["disputed"] == disputed[:2] and m["total"] == 3 and m["lost"] == replaced(disputed) == 2, m
     assert replaced(m["disputed"], m["total"]) != m["lost"], "условие: по обрезанному списку число другое"
-    said: dict = {}
-
-    def summary(variant, name, moved, lines, total, more="", *, replaced=None):
-        said.update(total=total, replaced=replaced, lines=len(lines))
-        return "DUMMY"
-    monkeypatch.setattr(reserve_tail, "tail_replaced", summary)
-    notes = duo.a._own_moved_note(m)
+    eventkit.take(duo.a)
+    assert duo.a._own_moved_note(m) == []
+    notes = eventkit.take(duo.a)
     assert [n.kind for n in notes] == [ev.evt_reserveJournal_tail_replaced], notes
-    assert said == {"total": 3, "replaced": 2, "lines": 2}, said
+    said = {"total": notes[0].fields["total"], "replaced": notes[0].fields["replaced"],
+            "lines": len(notes[0].fields["rows"]), "mid": notes[0].fields.get("mid")}
+    assert said == {"total": 3, "replaced": 2, "lines": 2, "mid": m["id"]}, said
 
 
 def test_an_undeliverable_summary_is_issued_again_after_the_resend_time(clocked):

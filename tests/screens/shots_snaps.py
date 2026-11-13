@@ -121,10 +121,9 @@ DISPUTED_BOTH = [{**d, "won": "tail" if i % 2 else "holder"} for i, d in enumera
 
 def _tj4(variant: str, disputed: list[dict] = DISPUTED9):
     """Сводное уведомление основы о переносе хвоста с заменёнными правками: 9 записей (variant —
-    crash | c9 | self)."""
+    crash | c9 | self). Событием очереди: доставляет его снимку интерфейс, как прочие события."""
     async def fire(services, bot):
-        from awgbot.bot.notifier import send_notifications
-        await send_notifications(bot, services._tail_notes(variant, 3, [dict(d) for d in disputed], len(disputed)))
+        assert services._tail_notes(variant, 3, [dict(d) for d in disputed], len(disputed)) == []
     return fire
 
 

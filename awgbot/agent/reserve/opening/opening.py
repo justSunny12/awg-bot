@@ -10,10 +10,9 @@ from __future__ import annotations
 
 import time
 
-from awgbot.common import config, settings
+from awgbot.common import settings
 from awgbot.agent.kernel import rsvkeys
 
-from awgbot.agent.kernel.transit import Notification
 from awgbot.proto import events as ev
 import logging
 from typing import Any
@@ -25,7 +24,6 @@ EPISODE_RESET: Any = None                           # awgbot.domain.services.res
 _LOCK: Any = None                                   # awgbot.domain.services.reserve.state._LOCK
 timeutil: Any = None                                # awgbot.util.timeutil
 OPEN_WAIT_S: Any = None                             # awgbot.domain.services.reserve.inbound.OPEN_WAIT_S
-rn: Any = None                                      # awgbot.domain.notices.reserve — в момент вызова
 rsvzone: Any = None                                 # awgbot.infra.rsvzone — в момент вызова
 ReserveOpeningMixin: Any = None                     # прежний класс-примесь: собирает прежний путь
 
@@ -100,10 +98,9 @@ def reserve_open_by_points(self, secret: dict, kind: str, case: str) -> list[tup
     why = self.reserve_auto_block() if kind != "code" else self._code_block()
     if why:
         log.warning("резерв: процесс открытия (%s) не запущен: %s", kind, why)
-        return [("notify", [Notification(tg_id=int(config.ADMIN_ID),
-                                         text=_fail_text(self.reserve_peer_name(), f"{why} — аварийный переезд невозможен"),
-                                         kind=ev.evt_reserveSwitch_hosting_failed, variant="blocked")])] \
-            + self._gw_refusal_word(why)
+        self.agent.events.emit(ev.evt_reserveSwitch_hosting_failed, "blocked",
+                               {"peer": self.reserve_peer_name(), "reason": f"{why} — аварийный переезд невозможен"})
+        return self._gw_refusal_word(why)
     pkg_in = self.rsv_get("rsv_pkg_in")
     self.reserve_zone_shell_ensure()
     payload = self._open_payload(kind)
@@ -133,9 +130,9 @@ def reserve_open_by_points(self, secret: dict, kind: str, case: str) -> list[tup
         self.reserve_set_in("idle", step="", reason=str(e), ended_auto=False, fail_at=timeutil.now_iso())
         self._launch_leftovers_drop()                     # хранилище гостя смонтировано до запуска — прочь (inbound_go)
         self._relay_restore()                             # пересылка хвоста, уступившая открытию, — обратно
-        return [("notify", [Notification(tg_id=int(config.ADMIN_ID), text=_fail_text(self.reserve_peer_name(), str(e)),
-                                         kind=ev.evt_reserveSwitch_hosting_failed, variant="launch_failed")])] \
-            + self._gw_refusal_word(str(e))
+        self.agent.events.emit(ev.evt_reserveSwitch_hosting_failed, "launch_failed",
+                               {"peer": self.reserve_peer_name(), "reason": str(e)})
+        return self._gw_refusal_word(str(e))
     # вход — только в памяти бота, не в базе: запись сменит процесс, а клон потом пропадёт —
     # перезапуск тем же входом (inbound_keep); ключ основы мне и так известен (st.exposed)
     self.__dict__["_rsvopen_payload"] = payload
@@ -153,7 +150,3 @@ def _gw_refusal_word(self, why: str) -> list[tuple]:
 
 def _open_wait_s(self) -> int:
     return OPEN_WAIT_S
-
-
-def _fail_text(primary: str, why: str) -> str:
-    return rn.hosting_failed(primary, why)

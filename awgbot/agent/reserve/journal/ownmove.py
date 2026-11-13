@@ -16,8 +16,8 @@ ownmove.py — часть пакета journal (см. __init__): свой пер
 побочные действия (`_own_moved_finish`, повтор безвреден) → сводка (у основы —
 её отдаёт возврат и такт дома, `_own_moved_notes`; у гостя — такт журнала,
 `guest_jrn_notes`) → отметка снимается последней, подтверждением доставки сводки.
-Сводка числом — событием с номером отметки (`mid`): её снимает действие после
-доставки события; пока событие ждёт в очереди, такт его не повторяет (очередь
+Сводка (числом и сводное) — событием с номером отметки (`mid`): её снимает действие
+после доставки события; пока событие ждёт в очереди, такт его не повторяет (очередь
 доставит сама, и после перезапуска процесса тоже).
 Такт, заставший отметку, доделывает начатое, а не переносит заново; отметка в
 базе переживает гибель процесса — сводка с ней не теряется.
@@ -37,7 +37,6 @@ import time
 from typing import Any
 
 from awgbot.agent.kernel import state as _state
-from awgbot.agent.kernel.transit import Notification
 from awgbot.agent.reserve.journal import tail
 from awgbot.agent.reserve.journal.tail_notes import nothing_moved, replaced
 from awgbot.proto import events
@@ -145,15 +144,15 @@ def _own_moved_done(self, mid: str) -> None:
         left = [m for m in moves if m.get("id") != mid]
         if len(left) != len(moves):
             self._own_moved_put(left)
-        cache = self.__dict__.get("_gj_notes")
-        if isinstance(cache, dict):
-            cache.pop(mid, None)
+        kept = self.__dict__.get("_gj_snaps")
+        if isinstance(kept, dict):
+            kept.pop(mid, None)                           # снимок всего списка сводки (tail_notes) — сказан
 
 
-def _own_moved_note(self, m: dict) -> list[Notification]:
+def _own_moved_note(self, m: dict) -> list:
     """Сводка одного переноса — из его отметки (одна на перенос); число заменённого — отметки:
-    оно посчитано по полному списку, а в отметке список спорного может быть обрезан. Т-Ж5 числом
-    уходит событием с номером отметки — ответ тогда пуст."""
+    оно посчитано по полному списку, а в отметке список спорного может быть обрезан. Сводка
+    уходит событием с номером отметки — ответ пуст."""
     lost = m.get("lost")
     return self._tail_notes(str(m.get("variant") or ""), int(m.get("moved") or 0),
                             [d for d in m.get("disputed") or [] if isinstance(d, dict)], int(m.get("total") or 0),
@@ -163,11 +162,11 @@ def _own_moved_note(self, m: dict) -> list[Notification]:
 
 def _own_moved_waiting(self, mid: str) -> bool:
     """Сводка переноса `mid` событием уже ждёт в очереди: её доставка и снимет отметку."""
-    return any(e.kind == events.evt_reserveJournal_tail_moved and e.fields.get("mid") == mid
-               for e in self.agent.events.pending())
+    kinds = (events.evt_reserveJournal_tail_moved, events.evt_reserveJournal_tail_replaced)
+    return any(e.kind in kinds and e.fields.get("mid") == mid for e in self.agent.events.pending())
 
 
-def _own_moved_notes(self) -> list[Notification]:
+def _own_moved_notes(self) -> list:
     """Основа: переносы доделаны — их сводки тем же правилом, что у гостя (`guest_jrn_notes`):
     отметка снимается подтверждением доставки, не доставленная сводка отдаётся снова не чаще
     раза в NOTE_RESEND_S (её отдаёт и следующий такт дома — `reserve_tail_settle`, пока отметка
@@ -177,17 +176,16 @@ def _own_moved_notes(self) -> list[Notification]:
 
 
 def guest_jrn_notes(self) -> list:
-    """Сводки переносов своего хвоста гостя администратору — такту журнала (runtime/main/guest).
-    Источник — отметка переноса (переживает перезапуск процесса); сводка снимается
-    подтверждением доставки (`on_sent`) вместе с отметкой; не доставленная отдаётся снова не
-    чаще раза в NOTE_RESEND_S — сбой отправки её не теряет. Собранная сводка живёт в памяти
-    процесса до доставки: повтор — тот же объект (весь список спорного снимком пишется один раз
-    на процесс)."""
+    """Сводки переносов своего хвоста гостя администратору — такт журнала (runtime/main/guest).
+    Источник — отметка переноса (переживает перезапуск процесса); сводка — событием, отметку
+    снимает подтверждение его доставки; адресату не доставленная выпускается снова не чаще раза
+    в NOTE_RESEND_S — сбой отправки её не теряет (весь список спорного снимком пишется один раз
+    на процесс, tail_notes). Ответ пуст."""
     return self._own_moved_out([m for m in self._own_moved_finish() if m.get("fx")], catch=True)
 
 
 def _own_moved_out(self, moves: list[dict], *, catch: bool) -> list:
-    """Сводки отметок `moves` к доставке (общее правило основы и гостя, `guest_jrn_notes`).
+    """Сводки отметок `moves` — событиями (общее правило основы и гостя, `guest_jrn_notes`); ответ пуст.
     `catch` — отказ сборки слов не держит отметку (гость: строкой журнала, отметка прочь)."""
     if not moves:
         return []
@@ -195,40 +193,27 @@ def _own_moved_out(self, moves: list[dict], *, catch: bool) -> list:
     if now < float(self.__dict__.get("_gj_notes_next") or 0):
         return []
     self.__dict__["_gj_notes_next"] = now + NOTE_RESEND_S
-    cache = self.__dict__.get("_gj_notes")
-    if not isinstance(cache, dict):
-        cache = self.__dict__["_gj_notes"] = {}
-    out: list = []
     for m in moves:
         mid = str(m["id"])
-        notes = cache.get(mid)
-        if notes is None:
-            disputed = [d for d in m.get("disputed") or [] if isinstance(d, dict)]
-            said = not nothing_moved(int(m.get("moved") or 0), disputed, int(m.get("total") or 0))
-            if said and self._own_moved_waiting(mid):
-                continue                                  # событие сводки ждёт доставки — второго не нужно
-            try:
-                notes = self._own_moved_note(m)
-            except Exception as ex:                       # noqa: BLE001 — слова не держат право записи
-                if not catch:
-                    self.__dict__.pop("_gj_notes_next", None)   # отметка на месте — повтор с ближайшего такта
-                    raise
-                log.warning("гость: уведомление о переносе своего хвоста не собрано: %s", ex)
-                notes = []
-                said = False
-            if said and not notes:
-                continue                                  # Т-Ж5 ушло событием — отметку снимет его доставка
-            cache[mid] = notes
-        if not notes:
+        disputed = [d for d in m.get("disputed") or [] if isinstance(d, dict)]
+        said = not nothing_moved(int(m.get("moved") or 0), disputed, int(m.get("total") or 0))
+        if said and self._own_moved_waiting(mid):
+            continue                                      # событие сводки ждёт доставки — второго не нужно
+        try:
+            self._own_moved_note(m)
+        except Exception as ex:                           # noqa: BLE001 — слова не держат право записи
+            if not catch:
+                self.__dict__.pop("_gj_notes_next", None)   # отметка на месте — повтор с ближайшего такта
+                raise
+            log.warning("гость: уведомление о переносе своего хвоста не собрано: %s", ex)
+            said = False
+        if not said:
             self._own_moved_done(mid)                     # сказать нечего — отметка прочь
-            continue
-        for note in notes:
-            note.on_sent = (lambda mid=mid: self._own_moved_done(mid))
-        out += notes
-    return out
+        # сказано событием — отметку снимет его доставка (reserve.own_moved_done)
+    return []
 
 
-def reserve_tail_self(self) -> list[Notification]:
+def reserve_tail_self(self) -> list:
     """Держатель здесь, а свой хвост бот на резерве так и не принял (после возврата или
     при становлении держателем без возврата) — перенести самой поверх своей базы;
     уведомление — вариант «self». Не вышло — хвост остаётся, зовущий повторит. Перенос,

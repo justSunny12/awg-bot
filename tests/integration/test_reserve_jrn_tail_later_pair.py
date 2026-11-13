@@ -21,7 +21,6 @@ from __future__ import annotations
 
 import pytest
 
-from awgbot.agent.kernel.transit import Notification
 from awgbot.infra import awg
 from awgbot.proto import events as ev
 from awgbot.util.rsvjrn import moments
@@ -157,27 +156,34 @@ def test_a_guest_base_value_without_a_primary_decision_stays_and_is_told_once(du
         out = duo.g.guest_jrn_in("takeover", dict(REARM))
         assert out == [("jro", {"e": 0, "rearm": True, "superseded": 1})], out
         assert duo.gdb.get_client(cid).name == "Иван без события"
-        notes = duo.g.guest_jrn_notes()
-        assert duo.g.guest_jrn_notes() == [], "уведомление отдано дважды"
-        assert not eventkit.queued(duo.g, ev.evt_reserveJournal_tail_moved), "и сводным, и числом"
-    assert eventkit.names(notes) == [ev.name(ev.evt_reserveJournal_tail_replaced, "rearm")], eventkit.names(notes)
-    assert all(isinstance(n, Notification) and n.silent for n in notes)
+        assert duo.g.guest_jrn_notes() == []
+        duo.g.__dict__["_gj_notes_next"] = 0                    # и после срока повтора — пока сводка ждёт
+        assert duo.g.guest_jrn_notes() == []
+        notes = eventkit.queued(duo.g)
+    # одна сводка событием очереди гостя, с отметкой переноса (её снимет доставка)
+    assert [e.name for e in notes] == [ev.name(ev.evt_reserveJournal_tail_replaced, "rearm")], "уведомление не одно"
+    assert all(e.urgency == "silent" and e.fields.get("mid") for e in notes), notes
 
 
 def test_an_unconfirmed_guest_notice_comes_again_and_a_confirmed_one_does_not(duo):
-    """Сводка у гостя — в памяти процесса до подтверждения доставки: сбой отправки её не теряет,
-    а доставленная второй раз не уходит."""
+    """Сводка у гостя — до подтверждения доставки: адресату не доставленная выпускается снова после
+    срока повтора, а доставленная второй раз не уходит."""
     _guest_tail_over(duo, base_name="Иван без события")
     with duo.as_guest():
         duo.g.guest_jrn_in("takeover", dict(REARM))
-        first = duo.g.guest_jrn_notes()
+        assert duo.g.guest_jrn_notes() == []
+        first = eventkit.queued(duo.g, ev.evt_reserveJournal_tail_replaced)
         assert len(first) == 1 and duo.g.guest_jrn_notes() == [], "повтор — не чаще срока"
+        assert eventkit.ack(duo.g, first[0], "failed_other")    # адресату не доставить — отметка на месте
         duo.g.__dict__["_gj_notes_next"] = 0                    # срок повтора вышел, доставка не подтверждена
-        again = duo.g.guest_jrn_notes()
-        assert again == first, "неподтверждённая сводка потеряна"
-        again[0].on_sent()                                       # доставлено
+        assert duo.g.guest_jrn_notes() == []
+        again = eventkit.queued(duo.g, ev.evt_reserveJournal_tail_replaced)
+        assert [(e.variant, e.fields) for e in again] == [(first[0].variant, first[0].fields)], \
+            "неподтверждённая сводка потеряна"
+        eventkit.ack(duo.g, again[0])                            # доставлено
         duo.g.__dict__["_gj_notes_next"] = 0
-        assert duo.g.guest_jrn_notes() == [], "доставленная сводка ушла второй раз"
+        assert duo.g.guest_jrn_notes() == [] and not eventkit.queued(duo.g), "доставленная сводка ушла второй раз"
+        assert duo.g.rsv_get("rsv_tail_moved") == {}, "доставлена — отметка переноса осталась"
 
 
 def test_a_guest_tail_without_replacements_is_one_moved_notice(duo):
@@ -201,9 +207,12 @@ def test_the_guest_names_both_servers_from_its_state(duo):
         name, own = gs["name"], gs["own_name"]
         d = {"kind": "column", "table": "clients", "col": "name", "tail": "A", "kept": "B", "client_id": None,
              "name": "Иван", "won": TAIL}
-        (note,) = duo.g._tail_notes("rearm", 1, [d], 1)
+        eventkit.take(duo.g)
+        assert duo.g._tail_notes("rearm", 1, [d], 1) == []
+        (note,) = eventkit.take(duo.g)
     assert note.kind == ev.evt_reserveJournal_tail_replaced and note.variant == "rearm"
-    assert f"«{name}»" in note.text and f"«{own}»" in note.text, note.text
+    text = rm.shown(note)
+    assert note.fields["peer"] == name and f"«{name}»" in text and f"«{own}»" in text, text
 
 
 # ── одно уведомление на перенос ─────────────────────────────────────────────
@@ -214,16 +223,18 @@ def test_one_notice_per_transfer_whatever_is_replaced(mv, variant):
     rows = [{"kind": "column", "table": "clients", "col": "name", "tail": f"T{n}", "kept": f"H{n}", "client_id": None,
              "name": f"P{n}", "won": TAIL if n % 2 else HOLDER} for n in range(3)]
     eventkit.take(mv.svc)
-    replaced = mv.svc._tail_notes(variant, 4, rows, 3)
-    assert not eventkit.take(mv.svc), "сводное — и событием числа"
-    assert mv.svc._tail_notes(variant, 4, [], 0) == [], "число — и уведомлением"
+    assert mv.svc._tail_notes(variant, 4, rows, 3) == []
+    replaced = eventkit.take(mv.svc)
+    assert [(n.kind, n.variant, n.role) for n in replaced] == [(ev.evt_reserveJournal_tail_replaced, variant, "admin")], \
+        "сводное — не одним событием"
+    assert mv.svc._tail_notes(variant, 4, [], 0) == []
     moved = eventkit.take(mv.svc)
-    assert [(n.kind, n.variant) for n in replaced] == [(ev.evt_reserveJournal_tail_replaced, variant)]
     assert [(n.kind, n.variant, n.role, n.fields) for n in moved] == \
         [(ev.evt_reserveJournal_tail_moved, variant, "admin", {"peer": mv.svc.reserve_peer_name(), "moved": 4})], moved
-    assert replaced[0].silent and moved[0].urgency == "silent"
-    lines = replaced[0].text.split("\n")[1:]
-    assert len(lines) == 3, replaced[0].text
+    assert replaced[0].urgency == "silent" and moved[0].urgency == "silent"
+    text = rm.shown(replaced[0])
+    lines = text.split("\n")[1:]
+    assert len(lines) == 3, text
     for n, line in enumerate(lines):                       # заменённое — первым, оставшееся — вторым
         lose, win = (f"H{n}", f"T{n}") if n % 2 else (f"T{n}", f"H{n}")
         assert line.index(lose) < line.index(win), line

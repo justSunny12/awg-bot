@@ -150,12 +150,13 @@ def test_a_zone_taken_down_outside_the_bot_ends_the_hosting_with_one_notice(host
     svc.reserve_gw_state_actions = lambda force=False: seen.append(force) or [("gw", 1, "state", svc._state_body())]
     _serving(host)
     host.zone.phase = phase
+    eventkit.take(svc)
     acts = svc.reserve_in_tick()
     assert svc.reserve_in() == "idle" and svc.rsv_get("rsv_in").get("reason") == "зона снята"
     assert ("fw",) in acts and svc.rsv_get("rsv_pkg_in").get("gen") == 7, f"пакет стёрт — открыть снова нечем: {acts}"
-    texts = [n.text for a in acts if a[0] == "notify" for n in a[1]]
-    assert eventkit.names(acts) == [ev.name(ev.evt_reserveSwitch_hosting_failed, "zone_gone")] and "Beta" in texts[0], \
-        texts
+    told = eventkit.take(svc)
+    assert not eventkit.names(acts) and [(e.name, e.role, e.fields) for e in told] == [
+        (ev.name(ev.evt_reserveSwitch_hosting_failed, "zone_gone"), "admin", {"peer": "Beta"})], told
     gw = [a for a in acts if a[:3] == ("gw", 1, "state")]
     assert seen == [True] and gw and gw[0][3]["state"] == "idle", f"шлюзы держат пересылку в снятую зону: {acts}"
     assert svc.reserve_in_tick() == [], "итог повторяется на каждом такте"
@@ -213,9 +214,11 @@ def test_the_code_is_refused_while_my_own_clients_are_at_the_other_server(hermet
     box.peer_admin_opened()
     code_window_outside(Cand(box))
     box.s.reserve_set_out("away")
+    eventkit.take(box.s)
     res = box.s.reserve_code_in(PEER_ADMIN, CODE)
     assert not res["ok"] and not box.launched, "код открыл пакет поверх отъезда моих пользователей"
-    assert eventkit.of(notes(res.get("actions")), ev.evt_reserveSwitch_hosting_failed, "blocked"), res
+    assert eventkit.queued(box.s, ev.evt_reserveSwitch_hosting_failed, "blocked"), (res, eventkit.said(box.s))
+    assert not notes(res.get("actions")), res
 
 
 def test_the_opening_by_the_code_writes_launching_before_the_launch(hermetic):

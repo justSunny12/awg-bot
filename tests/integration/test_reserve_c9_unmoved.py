@@ -71,11 +71,13 @@ def _none(duo, e: int | None = None) -> list:
 def test_the_number_goes_into_the_c9_mark_and_its_closure_tells_it_alone(duo):
     n, body = _number_at_home(duo)
     assert duo.a.rsv_get("rsv_c9").get("unmoved") == n
-    notes = _none(duo)
+    eventkit.take(duo.a)
+    assert _none(duo) == []
+    notes = rm.said_notes(duo.a)
     assert eventkit.names(notes) == [ev.name(ev.evt_reserveJournal_tail_replaced, "c9")], eventkit.names(notes)
     assert notes[0].text == _line(duo, n) and notes[0].silent
     assert duo.a.rsv_get("rsv_c9") == {}
-    assert _none(duo, int(body["epoch"])) == [], "строка второй раз"
+    assert _none(duo, int(body["epoch"])) == [] and not eventkit.take(duo.a), "строка второй раз"
 
 
 def test_with_a_c9_summary_the_number_is_its_line(duo):
@@ -102,22 +104,28 @@ def test_the_return_closing_the_mark_tells_it_once(duo):
 def test_dont_wait_tells_the_number_beside_its_own_notice(duo, monkeypatch):
     n, _body = _number_at_home(duo)
     monkeypatch.setattr(duo.a, "reserve_c9_drop_why", lambda: "")
-    notes = duo.a.reserve_c9_drop()
-    assert eventkit.names(notes) == [ev.name(ev.evt_reserveJournal_tail_replaced, "c9")], eventkit.names(notes)
-    assert notes[0].text == _line(duo, n)
-    assert [(e.kind, e.role, e.fields) for e in eventkit.queued(duo.a, ev.evt_reserveJournal_wait_dropped)] == [
-        (ev.evt_reserveJournal_wait_dropped, "admin", {"peer": duo.a.reserve_peer_name()})], eventkit.said(duo.a)
+    eventkit.take(duo.a)
+    assert duo.a.reserve_c9_drop() == []
+    told = rm.told(duo.a)
+    assert [(e.kind, e.variant) for e in told] == [(ev.evt_reserveJournal_wait_dropped, ""),
+                                                   (ev.evt_reserveJournal_tail_replaced, "c9")], [e.name for e in told]
+    assert rm.shown(told[1]) == _line(duo, n) and told[1].urgency == "silent"
+    assert (told[0].role, told[0].fields) == ("admin", {"peer": duo.a.reserve_peer_name()}), told[0]
 
 
 def test_without_a_mark_of_that_epoch_the_number_is_told_at_once(duo):
     n, guest_e = _home_with_c9(duo)
     body = _to_primary(duo, _release(duo))
     duo.a.rsv_put("rsv_c9", None)
-    notes = rm.notices(duo.a.reserve_released_jrn_in(body["epoch"], body["last"], body["unmoved"]))
+    eventkit.take(duo.a)
+    assert not rm.notices(duo.a.reserve_released_jrn_in(body["epoch"], body["last"], body["unmoved"]))
+    notes = rm.said_notes(duo.a)
     assert eventkit.names(notes) == [ev.name(ev.evt_reserveJournal_tail_replaced, "c9")] and \
         notes[0].text == _line(duo, n), eventkit.names(notes)
     duo.a.reserve_c9_arm(guest_e + 5)
-    notes = rm.notices(duo.a.reserve_released_jrn_in(body["epoch"], body["last"], body["unmoved"]))
+    eventkit.take(duo.a)
+    assert not rm.notices(duo.a.reserve_released_jrn_in(body["epoch"], body["last"], body["unmoved"]))
+    notes = rm.said_notes(duo.a)
     assert [x.text for x in notes] == [_line(duo, n)]
     assert "unmoved" not in duo.a.rsv_get("rsv_c9"), "число легло в отметку другой эпохи"
 
@@ -151,10 +159,11 @@ def test_the_lever_with_a_live_guest_tells_the_number_once_in_the_return_summary
     acts = duo.a.reserve_released_jrn_in(body["epoch"], body["last"], body["unmoved"])
     assert ("take_tg",) in acts, acts
     eventkit.take(duo.a)
-    notes = rm.notices(duo.a.reserve_wiped_in())
+    assert not rm.notices(duo.a.reserve_wiped_in())
+    notes = rm.said_notes(duo.a)
     texts = [x.text for x in notes]
     assert sum(t.count(_line(duo, n)) for t in texts) == 1, texts
-    assert not [e for e in eventkit.take(duo.a) if e.fields.get("unmoved")], "строка о непереданном — дважды"
+    assert not [x for x in notes if x.fields.get("unmoved")], "строка о непереданном — дважды"
     (returned,) = eventkit.of(notes, ev.evt_reserveSwitch_returned)
     assert _line(duo, n) in returned.text
     assert duo.a.rsv_get("rsv_c9") == {}
@@ -165,7 +174,9 @@ def test_the_lever_with_a_dead_guest_has_its_own_notice(duo):
     duo.a.rsv_update("rsv_out", await_merge=True)
     rm.st_in(duo.a, caps=JCAPS, **{"in": "idle"})
     duo.a._lv.state = "ok"                                        # живость — словом канала, не одним st
-    notes = rm.notices(duo.a.reserve_out_tick())
+    eventkit.take(duo.a)
+    assert not rm.notices(duo.a.reserve_out_tick())
+    notes = rm.said_notes(duo.a)
     assert eventkit.of(notes, ev.evt_reserveSwitch_forced_without_merge), eventkit.names(notes)
     assert not eventkit.of(notes, ev.evt_reserveJournal_tail_replaced), eventkit.names(notes)
     assert duo.a.rsv_get("rsv_c9") == {}

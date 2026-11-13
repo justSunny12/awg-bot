@@ -31,9 +31,19 @@ from typing import Any
 log = logging.getLogger("awgbot.services")
 
 # Ввод кода в чате роли ждёт итог процесса открытия и отвечает на сообщение сам: срыв приёма, случившийся
-# в этом же вызове, итог кода администратору основы событием не говорит (ответ — там). Отметка — на нить
+# в этом же вызове, итог кода администратору основы событием не говорит (ответ — там), а «принять не
+# удалось» администратору этого сервера — если он же и вводит код (`answered_here`). Отметка — на нить
 # вызова: срыв, который в это же время доделывает такт, говорит итог, как прежде.
 _ANSWER_HERE = threading.local()
+
+
+def answered_here(self) -> bool:
+    """Срыв приёма идёт в вызове ввода кода, а администратор этого сервера — среди адресатов итога
+    кода (оба сервера ведёт один человек): ему отвечает чат ввода, «принять не удалось» (inbound
+    `_take_fail_do`) ему не выпускается."""
+    if not getattr(_ANSWER_HERE, "on", False):
+        return False
+    return int(config.ADMIN_ID) in set(self._code_window_to())
 
 # Соседи прежнего слоя: имена ставит сборка прежнего пути при импорте — модуль их не импортирует.
 codewait: Any = None                                # awgbot.domain.services.reserve.codewait
@@ -265,8 +275,6 @@ def reserve_code_in(self, uid: int, text: str) -> dict:
         fail = self._take_fail(reason, pre_m=open_fail_pre_m(st))
     finally:
         _ANSWER_HERE.on = False
-    to = set(self._code_window_to())
-    fail = [a for a in fail if not (a and a[0] == "notify" and all(n.tg_id in to for n in a[1]))]   # ответ — здесь
     left = max(0, CODE_TRIES - len(self._code_tries(dict(self.rsv_get("rsv_view").get("code") or {}))))
     return {"ok": False, "why": "wrong" if wrong else "open_failed", "checked": True, "left": left,
             "reason": reason, "actions": actions + fail}

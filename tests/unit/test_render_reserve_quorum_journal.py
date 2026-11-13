@@ -270,6 +270,22 @@ def test_the_c9_summary_carries_the_guest_unmoved_line(tz):
     assert _shown(ev.evt_reserveJournal_tail_replaced, "c9", "admin", alone, tz) == line
 
 
+@pytest.mark.parametrize("bot, key", [("test_bot", "a1b2c3d4e5"), ("", "a1b2c3d4e5"), ("test_bot", "")])
+def test_the_rest_of_the_summary_links_the_snapshot_by_its_key(tz, bot, key):
+    """Хвост «… и ещё N» — ссылкой на снимок по ключу из поля события (адрес ставит интерфейс): те же
+    байты, что у прежней функции со строкой-хвостом; имени бота или ключа нет — хвост текстом."""
+    from types import SimpleNamespace
+    from awgbot.bot.events import href
+    from awgbot.render.textfmt.tail import more_line
+    rows = [f"P{i} — DUMMY {i} &amp;" for i in range(9)]
+    fields = {"peer": PEER, "moved": 2, "replaced": 6, "total": 9, "rows": rows[:rt.TAIL_LINES_MAX], "more": 4,
+              **({"snap": key} if key else {})}
+    got = rev.resolve_refs(_shown(ev.evt_reserveJournal_tail_replaced, "crash", "admin", fields, tz),
+                           href.of(SimpleNamespace(bot_username=bot)))
+    more = more_line(4, bot, f"list-snap-{key}") if bot and key else ""
+    assert got == rt.tail_replaced("crash", PEER, 2, rows[:rt.TAIL_LINES_MAX], 9, more, replaced=6)
+
+
 def test_the_display_zone_is_the_one_of_the_shown_event():
     """Пояс — из `Shown.tz`, а не из настройки процесса: два пояса — разные часы."""
     fields = {"server": PEER, "yes": 1, "voters": 3, "since": SINCE}

@@ -18,6 +18,7 @@ from awgbot.domain.notices import reserve_tail as rn
 from awgbot.infra import awg
 from awgbot.proto import events as ev
 from awgbot.util.rsvjrn import moments
+from tests import eventkit
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
 from tests.integration._reserve_jrn_duo import Duo
@@ -75,27 +76,23 @@ def _guest_tail(duo, ats: dict[str, str]) -> None:
     ({"Иван": LATE, "Ольга": EARLY}, 1),
     ({"Иван": EARLY, "Ольга": EARLY}, 2),
 ])
-def test_the_toast_and_the_summary_count_the_same_replaced_edits(duo, monkeypatch, ats, want):
+def test_the_toast_and_the_summary_count_the_same_replaced_edits(duo, ats, want):
     _guest_tail(duo, ats)
-    heads: list[dict] = []
     real = rn.tail_replaced
-
-    def spy(variant, reserve, moved, lines, total, more="", *, replaced=None):
-        heads.append({"moved": moved, "total": total, "replaced": replaced})
-        return real(variant, reserve, moved, lines, total, more, replaced=replaced)
-    monkeypatch.setattr(rn, "tail_replaced", spy)
     with duo.as_guest():
         out = duo.g.guest_jrn_in("takeover", dict(REARM))
-        notes = duo.g.guest_jrn_notes()
+        eventkit.take(duo.g)
+        assert duo.g.guest_jrn_notes() == []
+        notes = eventkit.take(duo.g)
         reserve = duo.g._tail_names()[0]
     (word,) = out
     assert word[0] == "jro" and int(word[1].get("superseded") or 0) == want, out
     (note,) = notes
     assert (note.kind, note.variant) == (ev.evt_reserveJournal_tail_replaced, "rearm"), "спор был — нужна сводка"
-    (head,) = heads
+    head = {k: note.fields[k] for k in ("moved", "total", "replaced")}
     assert head["replaced"] == want and head["total"] == 2, head
     assert head["moved"] == 2 - want, "выигравшая правка хвоста — не в «перенесено»"
-    first = note.text.split("\n")[0]
+    first = rm.shown(note).split("\n")[0]
     assert first == real("rearm", reserve, head["moved"], [], 2, replaced=want).split("\n")[0]
     if not want:
         assert first == real("rearm", reserve, head["moved"], [], 0).split("\n")[0], \

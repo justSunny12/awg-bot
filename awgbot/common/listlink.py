@@ -52,3 +52,28 @@ def parse(payload: str) -> Link | None:
 
 def is_list(payload: str) -> bool:
     return parse(payload) is not None
+
+
+# Ключ снимка — номером метки ссылки шаблона события: метка несёт число (`вид:число`, render/events), а
+# ключ — десять знаков [a-z0-9]; основание 36 обратимо, единица сверху — чтобы ключ из одних нулей не стал
+# нулём («ссылки нет»). Наибольший номер — 36¹⁰, меньше 2⁶³.
+_KEY = re.compile(r"[a-z0-9]{10}")
+_KEY_ALPHABET = "0123456789abcdefghijklmnopqrstuvwxyz"
+_KEY_SPAN = 36 ** 10
+
+
+def snap_ref(key: str) -> int:
+    """Номер метки ссылки на снимок по его ключу; ключ не по форме — 0 (ссылки нет)."""
+    return int(key, 36) + 1 if _KEY.fullmatch(key or "") else 0
+
+
+def snap_key(ref: int) -> str:
+    """Ключ снимка по номеру метки (обратное `snap_ref`); номер не из ключа — пусто."""
+    n = int(ref) - 1
+    if not 0 <= n < _KEY_SPAN:
+        return ""
+    out = ""
+    for _ in range(10):
+        n, d = divmod(n, 36)
+        out = _KEY_ALPHABET[d] + out
+    return out

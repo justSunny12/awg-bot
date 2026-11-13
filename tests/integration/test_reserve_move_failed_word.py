@@ -121,12 +121,13 @@ def serving(opening, monkeypatch):
 
 def test_a_zone_removed_behind_the_bot_ends_without_the_pause_and_keeps_the_package(serving):
     serving.zone["phase"] = "idle"                      # резерв перезагрузился — зоны нет
+    eventkit.take(serving.s)
     acts = serving.s.reserve_in_tick()
     inn = serving.s.rsv_get("rsv_in")
     assert inn.get("state") == "idle" and inn.get("ended_auto") is False, inn
     pkg = serving.s.rsv_get("rsv_pkg_in")
     assert pkg.get("gen") and pkg.get("share"), "пакет и доля стёрты — открыть снова нечем"
-    assert eventkit.of(notes(acts), ev.evt_reserveSwitch_hosting_failed, "zone_gone"), \
+    assert eventkit.queued(serving.s, ev.evt_reserveSwitch_hosting_failed, "zone_gone") and not notes(acts), \
         "админу резерва не сказано, что пользователи основы не здесь"
     assert gw_sent(acts, "state") and all(b["state"] == "idle" for _, b in gw_sent(acts, "state"))
     assert serving.s.reserve_auto_block() == "", f"матрица не вправе открыть снова: {serving.s.reserve_auto_block()}"

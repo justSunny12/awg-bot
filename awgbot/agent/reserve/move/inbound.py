@@ -8,8 +8,8 @@ inbound_back.
 Такт (`reserve_in_tick`, 3 с) читает ход процесса открытия
 (`/run/awg-bot/rsv/open.status`), состояние зоны и локального канала с
 гостем и отдаёт действия runtime: `("send", вид, тело)`,
-`("guest", команда, тело)` — боту основы по локальному каналу, `("notify",
-[...])`, `("fw",)` — перерисовать файервол хоста.
+`("guest", команда, тело)` — боту основы по локальному каналу, `("fw",)` —
+перерисовать файервол хоста; администратору — события очереди.
 
 Переезд кнопкой (`go_req{gen, kind}`; предусловия — `reserve_open_block`:
 зона свободна, мои пользователи здесь, готовность, направление, пакет):
@@ -68,12 +68,11 @@ from __future__ import annotations
 
 import time
 
-from awgbot.common import config
 from awgbot.common import livestep
 
-from awgbot.agent.kernel.transit import Notification
 from awgbot.agent.reserve.move.inbound_keep import EPISODE_RESET
 from awgbot.agent.reserve.move.inbound_recwait import REC_GRACE_S, REC_STEPS
+from awgbot.agent.reserve.opening import codewin
 from awgbot.proto import events as ev
 import logging
 from typing import Any
@@ -85,9 +84,7 @@ tg_prepare: Any = None                              # awgbot.runtime.tgexec.prep
 _LOCK: Any = None                                   # awgbot.domain.services.reserve.state._LOCK
 timeutil: Any = None                                # awgbot.util.timeutil
 compat: Any = None                                  # awgbot.domain.services.reserve.compat — в момент вызова
-rn: Any = None                                      # awgbot.domain.notices.reserve — в момент вызова
 rsvzone: Any = None                                 # awgbot.infra.rsvzone — в момент вызова
-rt: Any = None                                      # awgbot.domain.notices.reserve_tail — в момент вызова
 ReserveInboundMixin: Any = None                     # прежний класс-примесь: собирает прежний путь
 
 OPEN_WAIT_S = 35 * 60            # процесс открытия: факт записи ≤ 30 мин
@@ -148,6 +145,7 @@ def _tick_taking(self, inn: dict) -> list[tuple]:
     # открытие, которое по факту записи доделал я (процесс погиб посреди неизвестного, inbound_recwait), — как done
     step = "done" if inn.get("rec_done") else str(st.get("step") or "")
     actions: list[tuple] = self._rec_wait_notes(inn, step)   # процесс ждёт факта (record_wait) или дождался
+    gap: tuple[int, int] | None = None                    # разрыв журнала у базы гостя — сказать с действиями такта
     if step in M_STEPS and str(inn.get("by") or "") == "code":
         self.reserve_exposed_mark("code")                 # код подошёл: ключ основы собран — основе отметка
     if step == "fail":
@@ -192,9 +190,7 @@ def _tick_taking(self, inn: dict) -> list[tuple]:
                         "не применено изменений: %d",
                         jgap, jlost)
             self.rsv_update("rsv_in", jgap=jgap, jlost=jlost)
-            actions.append(("notify", [Notification(tg_id=int(config.ADMIN_ID),
-                                                    text=rt.open_gap(self.reserve_peer_name(), jgap, jlost),
-                                                    kind=ev.evt_reserveJournal_open_gap)]))
+            gap = (jgap, jlost)
         jtail, jbtail, jggap = (int(st.get(k) or 0) for k in ("jtail", "jbtail", "jggap"))
         if jtail or jbtail or jggap:
             # правила эпох при сборке базы гостя: хвост гостя он переносит сам после старта, хвост основы
@@ -239,6 +235,7 @@ def _tick_taking(self, inn: dict) -> list[tuple]:
         if hasattr(self, "reserve_tg_pool_refresh_soon"):
             self.reserve_tg_pool_refresh_soon(5)         # свежие анонсы — до первого вебхука
     if step == "done":
+        self._open_gap_tell(gap)
         return actions + self._tick_done_wait(inn, now)
     boot = self._host_boot()
     if livestep.mono_expired(inn.get("deadline"), now, boot=boot, mark_boot=inn.get("deadline_boot")):
@@ -246,7 +243,16 @@ def _tick_taking(self, inn: dict) -> list[tuple]:
         if livestep.mono_boot_lost(inn.get("deadline_boot"), boot):
             return self._take_fail(REBOOT_REASON)
         return self._take_fail("процесс открытия не завершился за 35 минут")
+    self._open_gap_tell(gap)
     return actions
+
+def _open_gap_tell(self, gap: tuple[int, int] | None) -> None:
+    """Разрыв журнала у базы гостя — администратору резерва, только вместе с действиями такта, который
+    его увидел: такт, кончившийся срывом приёма (его действия — срыва), о разрыве молчит, как прежде,
+    когда строка шла в перечне его действий (отметка `up_sent` уже стоит — второй раз не скажется)."""
+    if gap is not None:
+        self.agent.events.emit(ev.evt_reserveJournal_open_gap, "",
+                               {"peer": self.reserve_peer_name(), "gap": gap[0], "lost": gap[1]})
 
 def _tick_done_wait(self, inn: dict, now: float) -> list[tuple]:
     """После done у taking есть срок: аварийный путь ждёт `tg_taken` гостя
@@ -338,9 +344,9 @@ def _take_fail_do(self, reason: str, pre_m: bool | None = None, rec_back: bool =
     self._open_secret_drop()
     self._relay_restore()                                 # пересылка хвоста, уступившая открытию, — обратно
     gw_word = self.reserve_gw_state_actions(force=True, reason=reason) if hasattr(self, "reserve_gw_state_actions") else []
-    return [("send", "down", {"reason": reason[:120], **({"rec": True} if rec_back else {})}), ("fw",),
-            ("notify", [Notification(tg_id=int(config.ADMIN_ID), text=rn.hosting_failed(name, reason),
-                                     kind=ev.evt_reserveSwitch_hosting_failed)])] + extra + gw_word
+    if not codewin.answered_here(self):
+        self.agent.events.emit(ev.evt_reserveSwitch_hosting_failed, "aborted", {"peer": name, "reason": reason})
+    return [("send", "down", {"reason": reason[:120], **({"rec": True} if rec_back else {})}), ("fw",)] + extra + gw_word
 
 # ── реплика и право отвечать (переезд кнопкой) ──────────────────────────
 def reserve_released_store(self, blob: bytes) -> list[tuple]:
@@ -438,9 +444,8 @@ def _tick_serving(self, inn: dict) -> list[tuple]:
     # снова (по точкам или по коду), процесс возьмёт `rep.bin`, если он новее пакета
     with _LOCK:
         self.reserve_set_in("idle", step="", reason="зона снята", ended_auto=False)   # кворум откроет снова без паузы
-    actions: list[tuple] = [("fw",), ("notify", [Notification(tg_id=int(config.ADMIN_ID), text=rn.hosting_failed(name, "зона снята"),
-                                                                 kind=ev.evt_reserveSwitch_hosting_failed,
-                                                                 variant="zone_gone")])]
+    self.agent.events.emit(ev.evt_reserveSwitch_hosting_failed, "zone_gone", {"peer": name})
+    actions: list[tuple] = [("fw",)]
     if hasattr(self, "reserve_gw_state_actions"):
         actions += self.reserve_gw_state_actions(force=True)
     return actions
