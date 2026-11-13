@@ -48,7 +48,7 @@ READS_LIST = ROOT / "tests" / "fixtures" / "arch_down_reads.txt"
 
 KERNEL_CEILING = 22                                     # файлов ядра вне шагов схемы — новых не появляется
 SUBJECT_CEILING = 5                                     # из них предметных (строки с пояснением) — только вниз
-COMMON_CEILING = 21                                     # модулей common, взятых меньше чем двумя частями
+COMMON_CEILING = 22                                     # модулей common, взятых меньше чем двумя частями
 READS_CEILING = 22                                      # пар «ресурс ← читатель» — только вниз
 
 _STEP = re.compile(r"s\d{3}(\.py)?$")

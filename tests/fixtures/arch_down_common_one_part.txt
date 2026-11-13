@@ -10,6 +10,7 @@ awgbot/common/gwchan/gwkeep.py: agent
 awgbot/common/gwchan/gwservices.py: agent
 awgbot/common/lanspace.py: bot
 awgbot/common/movedconf.py: agent
+awgbot/common/netbytes.py: agent
 awgbot/common/pairproto.py: agent
 awgbot/common/pairtoken.py: agent
 awgbot/common/probenet.py: agent
