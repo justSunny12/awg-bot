@@ -54,7 +54,33 @@ def test_no_sender_no_actor():
 # ── ключ ────────────────────────────────────────────────────────────────────
 
 def test_the_same_button_of_the_same_message_gives_the_same_key():
-    assert ids.idem_of(_press(), 10) == ids.idem_of(_press(), 11) == f"{UID}:41:set:gw:open::"
+    key = ids.idem_of(_press(), 10)
+    assert key == ids.idem_of(_press(), 11) and key.startswith(f"{UID}:41:set:gw:open:::")
+    assert len(key.rsplit(":", 1)[1]) == 12, "нет отпечатка показанного сообщения"
+
+
+def test_the_same_button_after_the_message_was_redrawn_is_another_action():
+    """Тумблер: нажали — экран перерисован — нажали снова. Данные кнопки те же, сообщение то же,
+    а действие другое: ключ обязан смениться, иначе агент отдал бы прежний исход (или отказ)."""
+    def press(text: str, label: str, edited: int | None = None) -> CallbackQuery:
+        from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+        kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=label, callback_data="set:x")]])
+        msg = Message(message_id=41, date=AT, chat=Chat(id=UID, type="private"), text=text, reply_markup=kb,
+                      edit_date=edited, from_user=User(id=UID, is_bot=False, first_name="U"))
+        return CallbackQuery(id="1", from_user=User(id=UID, is_bot=False, first_name="U"), chat_instance="c",
+                             data="set:x", message=msg)
+    off, on = ids.idem_of(press("Экран", "☑️ Звук")), ids.idem_of(press("Экран", "✅ Звук", 1767225700))
+    assert off != on, "нажатие после перерисовки получило прежний ключ"
+    assert off == ids.idem_of(press("Экран", "☑️ Звук")), "двойное касание — тот же ключ"
+    # клавиатура та же, сменился только текст сообщения — тоже другое действие
+    assert ids.idem_of(press("Экран 2", "☑️ Звук")) != off
+
+
+def test_a_press_on_a_message_telegram_no_longer_gives_falls_back_to_the_bare_key():
+    from aiogram.types import InaccessibleMessage
+    gone = CallbackQuery(id="1", from_user=User(id=UID, is_bot=False, first_name="U"), chat_instance="c",
+                         data="set:x", message=InaccessibleMessage(chat=Chat(id=UID, type="private"), message_id=41))
+    assert ids.idem_of(gone, 7) == f"{UID}:41:set:x:"
 
 
 @pytest.mark.parametrize("other", [_press(data="set:gw:close::"), _press(mid=42), _press(chat=UID + 1)])
@@ -118,7 +144,8 @@ async def test_the_middleware_opens_the_scope_of_the_event_for_the_handler():
     press = _press()
     got = await ids.Scope()(handler, press, {"event_update": Update(update_id=5000, callback_query=press)})
     assert got == "done"
-    assert seen == [(f"telegram:{UID}", f"{UID}:41:set:gw:open::.1", f"{UID}:41:set:gw:open::.2")]
+    key = ids.idem_of(_press())
+    assert seen == [(f"telegram:{UID}", f"{key}.1", f"{key}.2")]
     assert ids.actor() is None, "область пережила обработку"
     message = _msg()
     await ids.Scope()(handler, message, {"event_update": Update(update_id=5001, message=message)})
@@ -134,4 +161,4 @@ async def test_a_second_press_numbers_its_actions_the_same_way():
     for update_id in (1, 2):
         press = _press()
         await ids.Scope()(handler, press, {"event_update": Update(update_id=update_id, callback_query=press)})
-    assert keys[0] == keys[1] == f"{UID}:41:set:gw:open::.1"
+    assert keys[0] == keys[1] == f"{ids.idem_of(_press())}.1"

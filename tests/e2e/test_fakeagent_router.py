@@ -82,7 +82,9 @@ async def test_a_press_reads_and_acts_as_the_presser_under_the_key_of_the_press(
     actor = f"telegram:{USER_TG}"
     assert [(s.op, s.actor) for s in fake.calls] == [("devices.get", actor), ("devices.rename", actor)]
     assert [(d.op, d.actor, d.idem, d.outcome) for d in fake.acts] == [
-        ("devices.rename", actor, f"{USER_TG}:1:dv:rn.1", "ok")], "действие не под ключом нажатия"
+        ("devices.rename", actor, fake.acts[0].idem, "ok")], "действие не под ключом нажатия"
+    key = fake.acts[0].idem
+    assert key.startswith(f"{USER_TG}:1:dv:rn:") and key.endswith(".1"), key
     assert fake.acts[0].args == {"device": DEVICE, "name": "Tablet"}
 
 
