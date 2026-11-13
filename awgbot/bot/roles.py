@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace as dataclasses_replace
+from typing import Any
 
 from awgbot.bot.callbacks import GwCB, Menu, SetCB
 
@@ -226,7 +227,7 @@ GATEWAY = BotRole(
 )
 
 
-# Гость (гостевой режим, config.GUEST): тот же основной бот,
+# Гость (гостевой экземпляр — возможность `guest` в привете агента): тот же основной бот,
 # но «⚙️ Настройки» — только «🛟 Резерв»; разделов хоста (сервер, SSH, почта,
 # подписки, бэкапы, обновления, сервис) нет — они действуют на хост основы,
 # а он сейчас не здесь. Остальные строки — как у MAIN: пользователи и админ видят
@@ -240,16 +241,35 @@ GUEST = dataclasses_replace(MAIN, name="guest",
 def of_caps(caps) -> BotRole:
     """Словарь роли по возможностям сборки агента (ответ на привет): шлюз — по `gateway`
     (шлюз гостевым экземпляром не бывает), гостевой экземпляр — по `guest`, иначе основной бот.
-    То же правило, что у `current`, — по сборке, а не по окружению процесса."""
+    По сборке, а не по окружению процесса."""
     have = frozenset(caps)
     if "gateway" in have:
         return GATEWAY
     return GUEST if "guest" in have else MAIN
 
 
+def _event_agent() -> Any:
+    """Клиент агента текущего события (его привет несёт возможности сборки); вне события — `None`."""
+    from awgbot.bot.screens import bridge
+    return bridge.get("agent")
+
+
 def current() -> BotRole:
-    """Словарь роли этой установки — по config.ROLE и признаку гостя."""
+    """Словарь роли бота: в событии — по возможностям агента (`of_caps`); вне события (прямой вызов,
+    прежние сборки) — по роли установки, а гостевой экземпляр там не отличается от основного бота:
+    его отличия вне события ведёт прежний слой (`is_guest`)."""
+    agent = _event_agent()
+    if agent is not None:
+        return of_caps(agent.caps)
     from awgbot.common import config
-    if config.ROLE == "gateway":
-        return GATEWAY
-    return GUEST if config.GUEST else MAIN
+    return GATEWAY if config.ROLE == "gateway" else MAIN
+
+
+def is_guest(services: Any = None) -> bool:
+    """Это гостевой экземпляр: в событии — по возможности `guest` в привете агента; вне события
+    (обработчик позван напрямую, восстановление после перезапуска — прежние сборки) — признак
+    прежнего слоя `services.guest`."""
+    agent = _event_agent()
+    if agent is not None:
+        return "guest" in agent.caps
+    return bool(getattr(services, "guest", False))

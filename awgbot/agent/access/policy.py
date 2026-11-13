@@ -414,6 +414,7 @@ POLICY: Final[Mapping[str, Rule]] = {
     # показывал); экран роли и приглашение кода — и администратору второго сервера (общий администратор
     # обоих видит экран роли разделом своего «🛟 Резерв»)
     "reserve.main_status": Rule(roles=ADMINS, via=_CHAT),
+    "reserve.guest_state": Rule(roles=ADMINS, via=_CHAT),     # первая строка главной гостевого экземпляра
     "reserve.unpaired": Rule(roles=ADMINS, via=_CHAT),
     "reserve.card": Rule(roles=ADMINS, via=_CHAT),
     "reserve.emergency": Rule(roles=ADMINS, via=_CHAT),

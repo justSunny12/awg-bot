@@ -245,7 +245,7 @@ class _Press:
 
 
 async def test_a_refusal_without_words_goes_up(fake):
-    fake.refuse("updates.fleet_retry", "failed", {"why": "guest"})
+    fake.refuse("updates.fleet_retry", "failed", {"why": "conflict"})
     press = _Press()
     with scope(ACTOR, "1:2:x"):
         with pytest.raises(ApiError):

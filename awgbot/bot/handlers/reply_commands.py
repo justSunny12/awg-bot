@@ -68,11 +68,11 @@ async def on_note_action(cb: CallbackQuery, callback_data: NoteCB, state: FSMCon
     подсказка (пользователя у админа и наоборот) — главная роли. «🔁 Повторить»
     неудачного догона шлюза — действием агента (handlers/fleetacts), клиент
     агента — из данных события."""
-    from awgbot.bot import screens
+    from awgbot.bot import roles, screens
     from awgbot.bot.handlers import guest as guest_fence
     from awgbot.bot.handlers.common import send_menu, cleanup_content
     kind, ref = callback_data.kind, callback_data.ref
-    guest = bool(getattr(services, "guest", False))
+    guest = roles.is_guest(services)                  # по привету агента события
     if guest and role == "admin" and kind in guest_fence.GUEST_NOTES_REFUSED:
         # гость: запись и шлюзы — хост основы; кнопки остаются, как у прочих отказов
         await guest_fence.refuse(cb)

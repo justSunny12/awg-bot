@@ -65,7 +65,8 @@ def test_the_build_names_its_capabilities_in_the_hello(build):
 def test_the_role_by_capabilities_is_the_role_by_the_former_rule(build):
     role, services, guest = build
     agent = AgentClient.connect(serve.inproc(services.agent, guest=guest))
-    assert roles.of_caps(agent.caps) is roles.current()
+    former = roles.GATEWAY if config.ROLE == "gateway" else (roles.GUEST if config.GUEST else roles.MAIN)
+    assert roles.of_caps(agent.caps) is former
     assert role_of(agent.caps) == role
     dp = make_dispatcher(agent.caps, agent, services, reattach=True)
     assert [r.name for r in dp.sub_routers] == [r.name for r in routers_for(role)]

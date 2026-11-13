@@ -62,8 +62,14 @@ def test_the_gateway_retry_refusals_are_the_former_toasts():
 
 
 def test_codes_the_former_path_did_not_word_have_no_words():
-    assert refusals.said("failed", {"why": "guest"}, "updates.fleet_start") is None
     assert refusals.said("failed", {"why": "changed"}, "updates.fleet_gw_retry") is None
+
+
+def test_the_guest_instance_refusal_is_the_words_of_its_fence():
+    """Набор на гостевом экземпляре закрыт: те же слова, что у загородки гостя (прежде — отказ тела
+    из перечня хостовых)."""
+    assert refusals.said("failed", {"why": "guest"}, "updates.fleet_start") == refusals.Said(
+        refusals.common.GUEST_WORDS)
 
 
 def test_why_the_target_is_blocked_is_the_former_sentence():

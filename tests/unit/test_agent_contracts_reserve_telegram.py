@@ -28,7 +28,7 @@ MODULES = ("reserve", "channels.telegram")
 READS = {"reserve.away_guard", "reserve.refusal", "reserve.hosting", "reserve.pair_alive", "reserve.after_version",
          "reserve.main_status", "reserve.gw_sections", "reserve.fenced", "reserve.pult", "channels.telegram.check",
          "reserve.unpaired", "reserve.card", "reserve.emergency", "reserve.pairing", "reserve.self_admin",
-         "reserve.peer_admin", "reserve.code_prompt"}
+         "reserve.peer_admin", "reserve.code_prompt", "reserve.guest_state"}
 # чтения входа бота: о каждом, кто пишет, — и о постороннем, только из чата
 OPEN = {"reserve.fenced", "reserve.pult"}
 # экраны бота, только из чата: строка главной и раздел «🛟 Резерв» — администратору; экран роли и
@@ -36,7 +36,8 @@ OPEN = {"reserve.fenced", "reserve.pult"}
 SCREENS = {"reserve.main_status": {"admin"}, "reserve.unpaired": {"admin"}, "reserve.card": {"admin"},
            "reserve.emergency": {"admin"}, "reserve.pairing": {"admin"}, "reserve.self_admin": {"admin"},
            "reserve.peer_admin": {"admin", "peer_admin"}, "reserve.code_prompt": {"admin", "peer_admin"},
-           "reserve.peer_admin_opened": {"peer_admin"}}
+           "reserve.peer_admin_opened": {"peer_admin"},
+           "reserve.guest_state": {"admin"}}                    # первая строка главной гостевого экземпляра
 
 
 def _ops() -> dict[str, typing.Callable[..., object]]:

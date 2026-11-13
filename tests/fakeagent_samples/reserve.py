@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from awgbot.agent.reserve import model as m
+from awgbot.agent.reserve.guest import model as gm
 from tests.fakeagent import fill
 
 SAMPLES = {
@@ -15,6 +16,7 @@ SAMPLES = {
     "fenced": False,
     "gw_sections": fill(m.GwSections),
     "gw_snapshot_in": None,
+    "guest_state": fill(gm.GuestState),
     "hosting": False,
     "main_status": None,
     "pair_alive": False,

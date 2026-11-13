@@ -41,7 +41,8 @@ async def _screen(sec: str, services, key: str = "", *, bot=None, chat_id: int =
         from .reserve.c9wait import c9_screen
         return await c9_screen(services)
     if sec == "rsv":
-        if config.GUEST:
+        from awgbot.bot import roles
+        if roles.is_guest(services):                   # по привету агента; вне события — прежний слой
             from .reserve.guest import guest_screen
             return await guest_screen(services)
         from awgbot.bot.screens import bridge

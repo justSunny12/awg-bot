@@ -26,6 +26,8 @@ from awgbot.agent.kernel.actor import call_actor
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.transit import ServiceError
 from awgbot.agent.reserve import _main, _screens
+from awgbot.agent.reserve.guest import view as guest_view
+from awgbot.agent.reserve.guest.model import GuestState
 from awgbot.agent.reserve.model import (NO_SLOT, AfterVersion, AwayVerdict, Card, CodePrompt, Emergency, GatewayChange,
                                         GwSections, GwView, MainStatus, NoBackupWhy, Pairing, PeerAdmin, ProbeVerdict,
                                         Refusal, Section, Spare, SpareKind)
@@ -139,6 +141,13 @@ class Reserve:
         if not self._has("reserve_main_status"):
             return None
         return _main.main_status(self.ns, self.clock)
+
+    def guest_state(self) -> GuestState:
+        """Состояние от бота резерва — тело `guest_state` (память процесса гостевого экземпляра); у
+        сборки без тел резерва — пустой вид, как пустой словарь у прежнего вызывающего."""
+        if not self._has("guest_state"):
+            return guest_view.EMPTY
+        return guest_view.state(self.ns.guest_state())
 
     # ── шлюзы ─────────────────────────────────────────────────────────────────
     def gw_sections(self, slot: SlotId) -> GwSections:

@@ -36,6 +36,7 @@ awgbot/bot/handlers/client/pause.py
 awgbot/bot/handlers/devsteps.py
 awgbot/bot/handlers/fenced.py
 awgbot/bot/handlers/fleetacts.py
+awgbot/bot/handlers/guest.py
 awgbot/bot/handlers/peercodeask.py
 awgbot/bot/handlers/peerroutes.py
 awgbot/bot/handlers/peerscreen.py

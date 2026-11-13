@@ -67,4 +67,9 @@ def test_finish_after_the_migration_ended_says_the_screen_is_stale():
 
 def test_unknown_reasons_have_no_words():
     assert refusals.said("failed", {"why": "conflict"}, "migration.start") is None
-    assert refusals.said("failed", {"why": "guest"}, "migration.prepare") is None
+
+
+def test_the_guest_instance_refusal_of_any_operation_is_the_words_of_its_fence():
+    """Подготовка переезда своих слов у области не имеет; гостевому экземпляру она закрыта — слова его
+    загородки, как прежде у отказа тела из перечня хостовых."""
+    assert refusals.said("failed", {"why": "guest"}, "migration.prepare").text == rsv_guest.GUEST_REFUSED

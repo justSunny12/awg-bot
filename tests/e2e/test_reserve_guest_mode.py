@@ -1,4 +1,4 @@
-"""Гость (гостевой режим, config.GUEST): роутеры, загородка
+"""Гость (гостевой экземпляр — возможность `guest` в привете агента): роутеры, загородка
 хостовых действий, словарь роли, главный экран и «⚙️ Настройки», конфигурация
 старого устройства, отказы хостовых сервисов, перезапуск клона.
 
@@ -43,12 +43,18 @@ def guest_mode(monkeypatch):
 
 # ── словарь роли и роутеры ───────────────────────────────────────────────────
 
-def test_the_role_dictionary_follows_the_guest_flag(monkeypatch):
-    assert roles.current() is roles.MAIN
-    monkeypatch.setattr(config, "GUEST", True)
-    assert roles.current() is roles.GUEST
-    monkeypatch.setattr(config, "ROLE", "gateway")
-    assert roles.current() is roles.GATEWAY, "агент шлюза не бывает гостем"
+async def test_the_role_dictionary_follows_the_capabilities_of_the_agent_of_the_event():
+    from types import SimpleNamespace
+
+    from awgbot.bot.screens.bridge import Bridge
+
+    async def in_event(*caps: str):
+        async def run(_event, _data):
+            return roles.current()
+        return await Bridge()(run, None, {"agent": SimpleNamespace(caps=frozenset(caps))})
+    assert await in_event("migration", "backups", "reserve", "slots") is roles.MAIN
+    assert await in_event("migration", "backups", "reserve", "slots", "guest") is roles.GUEST
+    assert await in_event("gateway", "guest") is roles.GATEWAY, "агент шлюза не бывает гостем"
 
 
 def test_the_guest_dictionary_has_only_the_reserve_card_in_settings_and_no_host_blocks():

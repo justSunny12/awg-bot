@@ -4,7 +4,10 @@
   • `unavailable` с `via: core` — агент не достучался до службы хоста: действие на
     хосте не применено, повтор через минуту имеет смысл;
   • `denied` по владению, роли или поставщику (`owner`, `role`, `via`) — те же слова,
-    что бот говорил, когда сам находил кнопку не своей: «кнопка устарела».
+    что бот говорил, когда сам находил кнопку не своей: «кнопка устарела»;
+  • `failed` с `why: guest` — операция закрыта гостевому экземпляру (хост, на котором
+    он работает, — второго сервера): слова загородки гостевого экземпляра. Область, у
+    которой на эту причину свои слова, говорит их (слова операции ищутся первыми).
 Прочие коды (`busy`, `timeout`, `failed{why}` без слов области, `invalid`, …) общих
 слов не имеют: их называет область операции, иначе человек слышит «внутренняя
 ошибка», как прежде.
@@ -17,6 +20,7 @@ from __future__ import annotations
 from typing import Final, Mapping
 
 from awgbot.agent.access.model import OWNER, ROLE, VIA
+from awgbot.bot.texts.refusals.migration import GUEST as GUEST_WORDS
 from awgbot.render.textfmt.atoms import Toast
 
 AGENT_DOWN_USER: Final = "Бот временно недоступен, VPN работает нормально"
@@ -27,6 +31,9 @@ CORE_DOWN: Final = "⚠️ Не применено: служба хоста не
 
 # причины `denied`, которые бот прежде проверял сам и отвечал «кнопка устарела»
 _STALE: Final = frozenset({OWNER, ROLE, VIA})
+# причина `failed` у любой операции, закрытой гостевому экземпляру (слова — те же, что у рычага
+# переезда на резерве и у всплывашки загородки гостя)
+GUEST: Final = "guest"
 
 
 def general(name: str, data: Mapping[str, object]) -> str | None:
@@ -35,7 +42,9 @@ def general(name: str, data: Mapping[str, object]) -> str | None:
         return CORE_DOWN
     if name == "denied" and data.get("why") in _STALE:
         return Toast.stale
+    if name == "failed" and data.get("why") == GUEST:
+        return GUEST_WORDS
     return None
 
 
-__all__ = ["AGENT_DOWN_ADMIN", "AGENT_DOWN_USER", "CORE_DOWN", "general"]
+__all__ = ["AGENT_DOWN_ADMIN", "AGENT_DOWN_USER", "CORE_DOWN", "GUEST", "GUEST_WORDS", "general"]

@@ -9,9 +9,9 @@
 Обходы агента. Шапка — одна пачка; число устройств без профиля — второе чтение: номер служебного
 профиля приходит в первой.
 
-Чего на проводе ещё нет, даёт вызывающий прежним слоем (`Legacy`): РФ-доступ на главной (видимость,
-здоровье, строка шлюзов — модуль маршрутизации к клиенту агента не вышел), строку резерва словами (у
-агента она кодами, слов к ним у бота ещё нет) и первую строку гостевого экземпляра.
+Прочее вызывающий читает у агента сам и отдаёт сюда видом `Legacy` (имя — с тех пор, как это давал
+прежний слой): РФ-доступ на главной (видимость, здоровье, строка шлюзов), строку резерва словами бота
+и у гостевого экземпляра — его состояние для первой строки (`guest_dict`).
 """
 from __future__ import annotations
 
@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from awgbot.agent.health.model import Load, Shown
+from awgbot.agent.reserve.guest.model import GuestState
 from awgbot.bot import keyboards as kb
 from awgbot.bot import texts
 from awgbot.render import timeutil
@@ -50,13 +51,20 @@ class Head:
 
 @dataclass(frozen=True)
 class Legacy:
-    """Что главной пока даёт прежний слой (см. шапку модуля)."""
+    """Что главной читает вызывающий помимо шапки (см. шапку модуля)."""
     rt_visible: bool = False
     routing_ok: bool | None = None
     routing_info: dict[str, Any] | None = None
     rsv_line: str = ""
     rsv: dict[str, Any] = field(default_factory=dict)
     guest: dict[str, Any] | None = None   # состояние гостевого экземпляра для его первой строки
+
+
+def guest_dict(g: GuestState) -> dict[str, Any]:
+    """Состояние гостевого экземпляра словарём с прежними ключами — тем, что читает первая строка его
+    главной (`texts/reserve/guest.main_line`)."""
+    return {"name": g.name, "since": g.since, "reason": g.reason, "primary": {"status": g.primary},
+            "return": g.return_mode}
 
 
 def _shown(load: Load | None) -> int | None:
@@ -116,4 +124,4 @@ def parts(head: Head, legacy: Legacy, *, bot_username: str, guest: bool) -> tupl
     return text, kb.admin_main(routing_visible=legacy.rt_visible, self_client_id=head.admin, guest=guest)
 
 
-__all__ = ["Head", "Legacy", "Progress", "parts", "read", "status"]
+__all__ = ["Head", "Legacy", "Progress", "guest_dict", "parts", "read", "status"]
