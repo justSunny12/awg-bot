@@ -229,6 +229,8 @@ def test_the_document_link_section_carries_i1_from_the_issued_conf(services, mon
             return io.StringIO(_with_i1(LINK))
         return real_open(path, *a, **kw)
     monkeypatch.setattr(builtins, "open", fake_open)
+    from tests.corekit import on_disk
+    on_disk("/root", "/root")                     # сторону читает служба хоста — тем же `open`
     text = services.gwcfg_link_conf(services.db.gateway(1), {"CLIENT_SUBNET": "10.8.1.0/24", "PEER_LAN_NETS": ""})
     from awgbot.util import wgconf
     assert text and wgconf.parse(text).get("Interface", "I1") == I1

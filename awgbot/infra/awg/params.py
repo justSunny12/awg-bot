@@ -76,7 +76,8 @@ def read_server_params(force: bool = False, iface: Optional[str] = None) -> dict
 
     Параметры интерфейса отдаёт core. Публичный ключ он ВЫВОДИТ из закрытого, а
     не читает из файла рядом: файл и конфиг могли бы разойтись, и всем ушли бы
-    конфиги с чужим публичным ключом. Сам закрытый ключ сюда не приходит."""
+    конфиги с чужим публичным ключом. Сам закрытый ключ сюда не приходит; общий
+    ключ сервера (PSK) — приходит: он идёт в конфиг каждого устройства."""
     if config.GUEST:
         return zone.read_server_params(force, iface)
     name = pkg.iface_of(iface)
@@ -90,12 +91,17 @@ def read_server_params(force: bool = False, iface: Optional[str] = None) -> dict
     except RemoteError as e:
         raise refused(f"параметры интерфейса {name}", e) from None
     opts = {o.key: o.value for o in got.opts}
-    # PSK общий на сервер, а не на интерфейс: пиры создаёт бот, и ключ у них один
+    # PSK общий на сервер, а не на интерфейс: пиры создаёт бот, и ключ у них один. Файл — в каталоге
+    # AWG (root): его отдаёт служба хоста; не отдала — конфиг устройства не собирается вовсе
+    try:
+        psk = coreclient.iface().psk()
+    except RemoteError as e:
+        raise refused("общий ключ сервера", e) from None
     result = {
         "obfuscation": {k: opts.get(k, "") for k in _OBFUSCATION_KEYS},
         "listen_port": int(got.port or config.SERVER_PORT),
         "server_pubkey": got.pub,
-        "psk": pkg.read_local(config.PSK_PATH).strip(),
+        "psk": str(psk),
     }
     with _params_lock:
         _params_cache[name] = dict(result)

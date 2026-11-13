@@ -20,7 +20,6 @@ import logging
 import os
 import pwd
 import re
-import secrets
 import threading
 import time
 from pathlib import Path
@@ -33,6 +32,7 @@ from awgbot.core.os.host import Host, errno_word, tail
 from awgbot.core.os.jobs import Jobs
 from awgbot.core.os.programs import AWG_BOT
 from awgbot.core.zone import memcap, net
+from awgbot.core.zone.quo.probe import Probes, script_of
 from awgbot.core.zone.model import (GUEST, GUEST_USER, USER, Clone, GuestFile, KvLine, OpenState, PeerState, Probe, QuoEnv,
                                     Script, Tool, WebhookCert, ZoneNets)
 from awgbot.core.zone.opener import OPEN_DIR, Opener
@@ -43,7 +43,6 @@ from awgbot.proto.types import Addr4, Fd, IfAddr4, IfName, Port
 log = logging.getLogger("awgbot.core")
 
 SCRIPT: Final = "reserve-zone-setup.sh"
-QUO_SCRIPT: Final = "quorum-probe-setup.sh"
 GUEST_UNIT: Final = "awg-bot-guest.service"
 TOOLS: Final = ("dnsmasq", "conntrack")
 # пути зоны — те же имена и умолчания, что у скрипта и прежней обёртки; переопределение окружением процесса
@@ -169,13 +168,14 @@ class Zone:
     def __init__(self, host: Host, jobs: Jobs, *, scripts: str | None, state: Path, links_dir: str | None = None,
                  awg_bot: str = AWG_BOT, open_dir: str = OPEN_DIR,
                  ids: Callable[[], tuple[int, int]] | None = None, clock: Callable[[], float] = time.monotonic) -> None:
-        """`scripts` — каталог скриптов зоны и зондов (с косой чертой); нет — операции
-        отказывают `unavailable`. `state` — каталог core для временных файлов (конфиг
-        зонда). `links_dir` — каталог сторон постоянных линков шлюзов (по умолчанию из
+        """`scripts` — каталог скрипта зоны (с косой чертой); нет — операции зоны
+        отказывают `unavailable` (зондам кворума скрипт не нужен). `state` — каталог
+        core: в нём `sweep` убирает временные конфиги зондов прежней версии.
+        `links_dir` — каталог сторон постоянных линков шлюзов (по умолчанию из
         окружения `RSV_LINKS_DIR` или умолчание). `awg_bot` — установщик поставки
         (команда процесса открытия), `open_dir` — каталог core в памяти для его входа.
         `ids` — uid и gid пользователя гостевого экземпляра (владелец закладок). `clock` —
-        монотонные часы: сколько снятие ждало подъёма."""
+        монотонные часы: сколько снятие ждало подъёма, срок операций зондов."""
         self._host: Final = host
         self._ids: Final = ids if ids is not None else (lambda: guest_ids())   # имя модуля — в момент вызова
         self._jobs: Final = jobs
@@ -191,6 +191,7 @@ class Zone:
                 raise ValueError(f"имя пространства {name!r} не по форме")
         self._opener: Final = Opener(host, scripts=scripts, awg_bot=awg_bot, open_dir=_dir(open_dir), run_dir=RUN_DIR,
                                      var_dir=VAR_DIR, state_dir=STATE_DIR, ids=self._ids)
+        self._quo: Final = Probes(host, QUO_NS, clock=clock)
 
     # ── чтения ───────────────────────────────────────────────────────────────
     def plan(self, nets: ZoneNets) -> tuple[KvLine, ...]:
@@ -413,35 +414,22 @@ class Zone:
     def webhook_cert(self, host: str) -> WebhookCert:
         return self._opener.webhook_cert(host)
 
-    # ── зонды кворума ────────────────────────────────────────────────────────
+    # ── зонды кворума (`quo/`): каталог конфигов — по роли, порт ответчика — свой или названной линии ──
     def quo_status(self, env: QuoEnv) -> tuple[KvLine, ...]:
-        got = self._run_script(QUO_SCRIPT, ["--status"], self._quo_env(env), READ_S)
+        got = script_of("--status", READ_S, lambda: self._quo.status(QUO_DIRS[env.role], READ_S))
         if not got.ok:
-            raise ApiError("failed", {"cmd": QUO_SCRIPT, "why": "script", "tail": tail(got.out)})
+            # данные отказа — прежние, со времён скрипта зондов (имя в `cmd` вызывающие видели всегда)
+            raise ApiError("failed", {"cmd": "quorum-probe-setup.sh", "why": "script", "tail": tail(got.out)})
         return parse_kv(got.out)
 
     def quo_up(self, env: QuoEnv, name: IfName, probe: Probe, port: Port | None) -> Script:
-        text = render_probe(probe)                       # форма — до файла и скрипта: ключ на диск только по форме
-        script_env = {**self._quo_env(env), "QUO_IF": str(name)}
-        if port:
-            script_env["QUO_PORT"] = str(int(port))
-        if self._scripts is None:
-            raise ApiError("unavailable", {"why": "scripts"})
-        self._host.mkdir(str(self._tmp), mode=0o700)
-        # имя файла — на вызов, не на процесс: исполнитель core многопоточный, два зонда подряд не должны делить файл
-        path = f"{self._tmp}/probe-{name}-{secrets.token_hex(4)}.conf"
-        self._host.write(path, text.encode("utf-8"), mode=0o600)
-        try:
-            return self._run_script(QUO_SCRIPT, ["--up", path], script_env, SCRIPT_S)
-        finally:
-            try:
-                self._host.remove(path)
-            except (ApiError, OSError):
-                pass
+        text = render_probe(probe)                       # форма — до хоста: ключ на диск только по форме
+        line_port = int(port) if port else int(env.port)
+        return script_of("--up", SCRIPT_S, lambda: self._quo.up(QUO_DIRS[env.role], line_port, str(name), text, SCRIPT_S))
 
     def sweep(self) -> None:
-        """Старт core: конфиги зондов прежнего процесса (обрыв посреди прогона —
-        в них закрытый ключ) — прочь."""
+        """Старт core: временные конфиги зондов, которые прежняя версия core
+        отдавала скрипту зондов (обрыв посреди прогона — в них закрытый ключ), — прочь."""
         try:
             names = self._host.names(str(self._tmp))
         except (ApiError, OSError):
@@ -454,13 +442,11 @@ class Zone:
                     pass
 
     def quo_down(self, env: QuoEnv, name: IfName) -> Script:
-        return self._run_script(QUO_SCRIPT, ["--down", str(name)], self._quo_env(env), SCRIPT_S)
+        return script_of("--down", SCRIPT_S,
+                         lambda: self._quo.down(QUO_DIRS[env.role], int(env.port), str(name), SCRIPT_S))
 
     def quo_wipe(self, env: QuoEnv) -> Script:
-        return self._run_script(QUO_SCRIPT, ["--wipe"], self._quo_env(env), SCRIPT_S)
-
-    def _quo_env(self, env: QuoEnv) -> dict[str, str]:
-        return {"QUO_NS": QUO_NS, "QUO_CONF_DIR": QUO_DIRS[env.role], "QUO_PORT": str(int(env.port))}
+        return script_of("--wipe", SCRIPT_S, lambda: self._quo.wipe(QUO_DIRS[env.role], SCRIPT_S))
 
     # ── хост ─────────────────────────────────────────────────────────────────
     def _paths(self) -> dict[str, str]:
@@ -478,22 +464,17 @@ class Zone:
         return got.out
 
     def _run(self, args: list[str], env: Mapping[str, str], timeout: float, stdin: bytes | None = None) -> Script:
-        return self._run_script(SCRIPT, args, env, timeout, stdin)
-
-    def _run_script(self, script: str, args: list[str], env: Mapping[str, str], timeout: float,
-                    stdin: bytes | None = None) -> Script:
         if self._scripts is None:
             raise ApiError("unavailable", {"why": "scripts"})
         try:
-            done = self._host.run([self._scripts + script, *args], timeout=timeout, env=env, stdin=stdin, ok=range(256))
+            done = self._host.run([self._scripts + SCRIPT, *args], timeout=timeout, env=env, stdin=stdin, ok=range(256))
         except ApiError as e:
             if e.name == "failed" and e.data.get("why") == "timeout":
-                what = "скрипт зоны" if script == SCRIPT else "скрипт зондов"
-                return Script(False, "", f"{what} {args[0]} не отработал за {int(timeout)} с")
+                return Script(False, "", f"скрипт зоны {args[0]} не отработал за {int(timeout)} с")
             raise
         out = (done.out + done.err).strip()
         for line in out.splitlines():
             if line.startswith("ВНИМАНИЕ") and done.code == 0:
-                log.warning("%s %s: %s", "зона" if script == SCRIPT else "зонды", args[0], line)
+                log.warning("%s %s: %s", "зона", args[0], line)
         how = next((ln.strip()[:64] for ln in reversed(out.splitlines()) if ln.strip()), "") if done.code == 0 else ""
         return Script(done.code == 0, how, out[-4000:])

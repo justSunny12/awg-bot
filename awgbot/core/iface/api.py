@@ -3,8 +3,8 @@ from __future__ import annotations
 
 from typing import Annotated, Protocol
 
-from awgbot.core.iface.model import (ALLOWED_LIVE, LINE_VALUE, LINKS, ConfPeer, Endpoint, Handshake, LinkAddrs, Params, Peer,
-                                     PeerState, PostUpMarker, SubnetPrefix)
+from awgbot.core.iface.model import (ALLOWED_LIVE, CONFS, LINE_VALUE, LINKS, OPEN_TEXT, PSK_TEXT, ConfHead, ConfPeer, ConfStage,
+                                     Endpoint, Handshake, LinkAddrs, Params, Peer, PeerState, PostUpMarker, SubnetPrefix)
 from awgbot.core.job.model import Started
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import IfAddr4, IfName, Max, Net4, Port, WgKey
@@ -48,6 +48,31 @@ class Api(Protocol):
     @read
     def addrs(self, iface: IfName) -> tuple[Annotated[str, Max(LINE_VALUE)], ...]:
         """Строки `Address` конфига интерфейса как записаны: значение каждой."""
+
+    @read
+    def heads(self) -> Annotated[tuple[ConfHead, ...], Max(CONFS)]:
+        """Открытое всех конфигов каталога AWG (`<имя>.conf`, по имени): порт,
+        `Table = off`, штамп сопряжения, строки `Address` — без ключей и пиров. По
+        ним собирается таблица файервола хоста (порты интерфейсов и линков,
+        адреса шлюзов, карантин сопряжения), и непрочитанный конфиг пропуском не
+        становится: не прочитался хоть один — отказ `failed{why: read, iface,
+        os}`. Каталога нет — пусто (конфигов нет). Имя не по форме интерфейса —
+        не интерфейс, его нет в ответе; конфигов больше предела — `limit`."""
+
+    @read
+    def open_text(self, iface: IfName, stage: ConfStage) -> Annotated[str, Max(OPEN_TEXT)]:
+        """Конфиг интерфейса (`live`) или его новые ключи до смены (`next`,
+        `<имя>.conf.next` рядом) как записан, но без значений закрытого и общих
+        ключей: от их строк остаются имя и `=`, прочие строки и их порядок — как в
+        файле. Файла нет — `invalid{why: unknown}`; не прочитан — `failed{why:
+        read, os}`; длиннее предела — `limit`."""
+
+    @read
+    def psk(self) -> Annotated[str, Max(PSK_TEXT)]:
+        """Общий ключ сервера (`wireguard_psk.key` в каталоге AWG) — как записан, без
+        пробелов по краям. Секрет: его кладут в конфиг каждого устройства и пиром
+        на сервер, поэтому он открыт агенту. Файла нет — `invalid{why: unknown}`;
+        не прочитан — `failed{why: read, os}`; длиннее предела — `limit`."""
 
     @read
     def live_addrs(self, iface: IfName) -> tuple[IfAddr4, ...]:

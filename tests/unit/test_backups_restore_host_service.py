@@ -24,6 +24,9 @@ from awgbot.agent.backups import _restore
 from awgbot.agent.backups import model as bm
 from awgbot.common import config as cfg
 from awgbot.core import server as core_server
+from awgbot.core.files import api as files_api
+from awgbot.core.files.ops import Files
+from awgbot.core.iface.ops import AWG_DIR
 from awgbot.core.update import api as update_api
 from awgbot.core.update import model as M
 from awgbot.core.update import ops as U
@@ -74,6 +77,7 @@ class _Core:
         d = Dispatcher(classes=core_server.CLASSES, primary=core_server.PRIMARY,
                        greeter=Greeter("core", parts=core_server.PARTS), actor_rules=None)
         d.add("update", api, Update(self.host, data_dir=data_dir))
+        d.add("files", files_api.Api, Files(self.host, AWG_DIR))    # копия берёт файлы хоста у службы хоста
         self.link = InProc(d, client="agent", part="agent", via="core")
         self.link.hello()
         self.calls: list[str] = []
@@ -240,7 +244,7 @@ def test_the_button_path_reaches_the_host_service_and_its_unit(real, use_core):
     fp, pending = _prepared(real)
     core.host.files[str(pending)] = File(pending.read_bytes(), 0o600)   # файл агента — и на подставном хосте
     real.agent.backups.restore_start(fp)
-    assert core.calls == ["update.restore"]
+    assert core.calls == ["files.export", "update.restore"]   # файлы хоста копии — выгрузкой службы хоста
     assert [u.args for u in installer_units(core.host)] == [("restore", "--yes", str(pending))]
     assert real._restore_running is True and real.restore_stashed(fp) is None
 

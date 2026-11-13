@@ -12,6 +12,8 @@ from __future__ import annotations
 import base64
 
 import pytest
+
+from tests.corekit import on_disk
 from nacl.public import PrivateKey
 
 from awgbot.common import config
@@ -75,6 +77,7 @@ class JoinVps:
             return real_open(p, *a, **kw)
         for mod in (rekeymod, issuemod):
             monkeypatch.setattr(mod, "open", _open, raising=False)
+        on_disk("/root", self.root)                   # выданные стороны линков читает служба хоста
         self.runs: list[tuple[str, dict]] = []
         self.fail: dict[str, str] = {}
         self._n = 0

@@ -10,11 +10,15 @@ watcher.py — вотчдог за конфигом сервера (awg0.conf): 
 Тонкости:
   • дебаунс (правка идёт не одним write) — ждём тишины;
   • игнор самозаписи — awg.is_writing() True, пока бот сам правит файлы, и
-    ещё немного после (last_self_write), чтобы сетка не приняла её за чужую.
+    ещё немного после (last_self_write), чтобы сетка не приняла её за чужую;
+  • каталог конфигов — root: процессу без прав inotify на нём не поднимается, а
+    время правки не видно — сетка тогда сверяет отпечаток конфига без ключей,
+    который отдаёт служба хоста.
 """
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 import threading
@@ -30,6 +34,25 @@ from awgbot.common import config
 log = logging.getLogger("awgbot.watcher")
 
 _WATCHED_NAMES = {f"{config.AWG_INTERFACE}.conf"}
+
+
+def _stamp(path: str) -> object:
+    """Отметка файла для сетки: время правки (системный вызов, без программ). Каталог
+    конфигов — root: процессу без прав его не видно (`EACCES`), и тогда отметка —
+    отпечаток конфига без ключей у службы хоста (тот же такт сетки). Не узнать —
+    `None`: ход сетки пропускается, отметка прежняя."""
+    try:
+        return os.stat(path).st_mtime
+    except PermissionError:
+        pass
+    except OSError:
+        return None
+    from awgbot.infra import hostfiles
+    name = os.path.basename(path).removesuffix(".conf")
+    try:
+        return "core:" + hashlib.sha256(hostfiles.open_text(name).encode("utf-8", "surrogateescape")).hexdigest()
+    except (OSError, hostfiles.HostFilesRefused):
+        return None
 
 
 class _Handler(FileSystemEventHandler):
@@ -67,7 +90,7 @@ class AwgWatcher:
         self._path: Optional[str] = None
         self._timer: Optional[threading.Timer] = None
         self._lock = threading.Lock()
-        self._mtimes: dict[str, float] = {}
+        self._mtimes: dict[str, object] = {}
         self._inotify_failed = False                 # inotify не поднялся: не перепривязывать каждый тик
         self._net_stop = threading.Event()
         self._net_thread: Optional[threading.Thread] = None
@@ -122,19 +145,19 @@ class AwgWatcher:
 
     def _snapshot_mtimes(self) -> None:
         for p in self._watched_paths():
-            try:
-                self._mtimes[p] = os.stat(p).st_mtime
-            except OSError:
+            got = _stamp(p)
+            if got is None:
                 self._mtimes.pop(p, None)
+            else:
+                self._mtimes[p] = got
 
     def _net_loop(self) -> None:
         while not self._net_stop.wait(self.POLL_NET_SECONDS):
             try:
                 changed = False
                 for p in self._watched_paths():
-                    try:
-                        m = os.stat(p).st_mtime
-                    except OSError:                  # PID устарел — ждём ребайнда
+                    m = _stamp(p)
+                    if m is None:                    # PID устарел — ждём ребайнда
                         continue
                     if self._mtimes.get(p) != m:
                         self._mtimes[p] = m

@@ -24,6 +24,7 @@ from awgbot.domain.services.reserve import compat, dns as dnsmod, inbound, inbou
     inbound_recwait, inbound_tgwait, outbound, outbound_forced, outbound_health, outbound_keep, outbound_return, package
 from awgbot.domain.services.reserve.pult import primary as pult_primary
 from awgbot.infra import awg
+from awgbot.infra import coreclient
 from awgbot.util import dnsapi, timeutil
 from awgbot.util.rsvpkg import bot as pkgbot, seal
 
@@ -128,6 +129,8 @@ def mv(services, rsv, tmp_path, monkeypatch):
     monkeypatch.setattr(config, "DATA_DIR", tmp_path)          # bot.db временной базы лежит здесь же
     monkeypatch.setattr(config, "MIGRATION_INTERFACE", "")
     monkeypatch.setattr(awg, "read_local", lambda path: LIVE, raising=False)
+    # конфиг интерфейса для пакета резерва выгружает служба хоста: он — у неё (подставной хост)
+    coreclient.caller().awg().put(config.AWG_INTERFACE, LIVE, up=False)
     world = DnsWorld()
     for name in ("read_authoritative", "read_system", "provider_for"):
         monkeypatch.setattr(dnsapi, name, getattr(world, name))

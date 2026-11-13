@@ -2,8 +2,8 @@
 остального бота.
 
 Тело — у модуля сопряжения агента (`agent/slots/join/_quarantine.py`); здесь
-прежние имена методов и чтение штампа «сопряжение» в конфиге линка для порта
-модуля.
+прежние имена методов и чтение штампа «сопряжение» в конфиге линка (у службы
+хоста) для порта модуля.
 """
 from __future__ import annotations
 
@@ -33,14 +33,17 @@ class GwJoinQuarantineMixin:
 
     @staticmethod
     def _gwjoin_stamped(link_if: str) -> bool:
-        from awgbot.common import config
-        from awgbot.infra.nftguard.collect import JOIN_STAMP
+        """Штамп сопряжения в первых строках конфига линка (у службы хоста, без
+        ключей); конфига нет — штампа нет. Не прочитан или служба хоста не
+        ответила — исключение (`OSError`, `HostFilesRefused`), а не «штампа нет»:
+        по нему закрыта обычная сессия слота на ключах токена."""
+        from awgbot.core.iface.model import JOIN_STAMP, JOIN_STAMP_LINES
+        from awgbot.infra import hostfiles
         try:
-            with open(f"{config.AWG_DIR}/{link_if}.conf", encoding="utf-8") as f:
-                head = [next(f, "") for _ in range(5)]
-        except OSError:
+            text = hostfiles.open_text(link_if)
+        except FileNotFoundError:
             return False
-        return any(line.startswith(JOIN_STAMP) for line in head)
+        return any(line.startswith(JOIN_STAMP) for line in text.splitlines()[:JOIN_STAMP_LINES])
 
     def gwjoin_new_cards(self) -> list[dict]:
         """Новые слоты в сопряжении — для экрана «🛰 Шлюзы»: [{"slot", "name", "state", "until"}]."""

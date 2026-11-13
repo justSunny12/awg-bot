@@ -22,7 +22,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.shcases import all_cases, quorum
+from tests.shcases import all_cases, rsvgw
 from tests.shkit import SNAP, Case, ShkitError, dumps, rule, run_case
 
 pytestmark = pytest.mark.unit
@@ -78,8 +78,8 @@ def test_a_network_tool_without_its_own_rule_fails_the_run(tmp_path):
 def test_a_program_missing_from_fakes_and_utils_fails_the_run(tmp_path):
     """Программа, которой нет ни среди подмен, ни среди утилит, — провал: PATH
     обрезан, и `not found` в эталоне был бы ложной веткой «не установлено»."""
-    case = Case("quorum-probe-setup.sh", "probe", ("--up", "<T>/in/p.conf"), env={"QUO_IF": "awgqah"},
-                seed={"<T>/in/p.conf": quorum.conf()}, absent=("ip",))
+    case = Case(rsvgw.S, "probe", ("--up", rsvgw.IN), seed={rsvgw.IN: rsvgw.rsv_conf(), rsvgw.GWST: "GW_STATUS=confirmed\n"},
+                rules=(rsvgw.DROP, rsvgw.OLD_ACCEPT), absent=("ip",))
     with pytest.raises(ShkitError, match="программы нет"):
         run_case(case, tmp_path)
 

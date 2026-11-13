@@ -7,8 +7,8 @@
 (`LINK_I1` в `--rekey-stage`). Строки нет или она пустая — линк без I1.
 
 Чтение I1 интерфейса — у модуля слотов агента (`agent/slots/rekey/_i1.py`);
-здесь прежние имена и чтение файла шлюзовой стороны линка для порта модуля
-(тесты подменяют `open` этого модуля).
+здесь прежние имена и чтение файла шлюзовой стороны линка (у службы хоста) для
+порта модуля.
 """
 from __future__ import annotations
 
@@ -29,10 +29,11 @@ class LinkI1Mixin:
         return f"/root/gw-{gw.link_if}.conf"
 
     def gateway_link_i1(self, gw) -> tuple[bool, str]:
-        """(прочитано, значение) I1 выданной шлюзовой стороны линка."""
+        """(прочитано, значение) I1 выданной шлюзовой стороны линка (у службы хоста).
+        Не прочитана — `(False, "")`: «не узнать», а не «I1 нет»."""
+        from awgbot.infra import hostfiles
         try:
-            with open(self._gw_link_conf_path(gw), encoding="utf-8") as f:
-                text = f.read()
-        except OSError:
+            text = hostfiles.text(self._gw_link_conf_path(gw))
+        except (OSError, hostfiles.HostFilesRefused):
             return False, ""
         return True, str(awg._extract_param(text, "I1") or "").strip()

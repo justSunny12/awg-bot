@@ -289,3 +289,18 @@ def test_a_refused_uplink_binding_still_probes_and_says_so_once(core, tgvia, cap
     assert sent == [("127.0.0.1", 53)] * 2, "отказ привязки отменил пробу"
     said = [r for r in caplog.records if "no_iface" in r.getMessage()]
     assert len(said) == 1, [r.getMessage() for r in caplog.records]
+
+
+def test_the_guest_instance_is_refused_before_the_host_service_is_asked(monkeypatch):
+    """Гость свои сокеты открывает сам в своей зоне: фасад ему отказывает, не взяв клиента службы хоста."""
+    from awgbot.common import config
+    from awgbot.infra import coreclient, netsock
+    monkeypatch.setattr(config, "GUEST", True)
+    asked: list[str] = []
+    monkeypatch.setattr(coreclient, "net", lambda: asked.append("net"))
+    for call in (lambda: netsock.quo_probe("169.254.88.2"), lambda: netsock.quo_responder("awg0", "169.254.88.1", 8789),
+                 lambda: netsock.guest_channel(8787), lambda: netsock.uplink_dns("awgup")):
+        with pytest.raises(netsock.NetSockError) as e:
+            call()
+        assert e.value.why == "guest"
+    assert asked == []

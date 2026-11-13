@@ -5,6 +5,7 @@ import ipaddress
 import re
 from pathlib import Path
 from awgbot.agent.firewall.spec import resolve as _spec_resolve
+from awgbot.core.iface.model import JOIN_STAMP  # noqa: F401 — прежнее имя: штамп пишет скрипт линка, разбирает служба хоста
 from awgbot.common import config, settings
 from awgbot.infra import nftguard as pkg       # имена пакета — через него: их подменяют тесты
 
@@ -50,23 +51,41 @@ def _ports_from_conf(entries) -> list[int]:
     return out
 
 
+def conf_heads() -> dict:
+    """Открытое конфигов каталога AWG (имя → `ConfHead`: порт, `Table = off`, штамп
+    сопряжения, строки `Address`) — у службы хоста, без ключей. Каталог root, а
+    в конфигах закрытые ключи: сам процесс их не читает. Отказ — `GuardError`:
+    таблица, собранная без портов непрочитанных конфигов, закрыла бы вход
+    интерфейсам и линкам, а принятая остаётся, пока сборка не удалась."""
+    from awgbot.infra import hostfiles
+    try:
+        return {str(h.name): h for h in hostfiles.heads()}
+    except hostfiles.HostFilesRefused as e:
+        raise pkg.GuardError(str(e)) from None
+
+
+def _open_conf(iface: str) -> str | None:
+    """Конфиг интерфейса без ключей у службы хоста; файла нет — `None`. Не
+    прочитан или служба не ответила — `GuardError`, а не «конфига нет»."""
+    from awgbot.infra import hostfiles
+    try:
+        return hostfiles.open_text(iface)
+    except FileNotFoundError:
+        return None
+    except OSError as e:
+        raise pkg.GuardError(f"конфиг {iface} не прочитан ({e.strerror or e})") from None
+    except hostfiles.HostFilesRefused as e:
+        raise pkg.GuardError(str(e)) from None
+
+
 def listen_ports() -> list[int]:
     """ListenPort всех *.conf в каталоге awg: интерфейсы AWG сервера (в т.ч.
-    переезда) и линк до шлюза. Плюс network.server_port из conf — на случай,
-    если каталог не прочитался."""
+    переезда) и линк до шлюза. Плюс network.server_port из conf — порт сервера
+    открыт и тогда, когда его конфига в каталоге нет."""
     ports: list[int] = []
-    try:
-        for p in sorted(Path(config.AWG_DIR).glob("*.conf")):
-            try:
-                m = re.search(r"(?m)^\s*ListenPort\s*=\s*(\d+)", p.read_text(encoding="utf-8"))
-            except OSError:
-                continue
-            if m:
-                n = int(m.group(1))
-                if n not in ports:
-                    ports.append(n)
-    except OSError:
-        pass
+    for head in pkg.conf_heads().values():
+        if head.port is not None and head.port not in ports:
+            ports.append(int(head.port))
     if config.SERVER_PORT and config.SERVER_PORT not in ports:
         ports.append(int(config.SERVER_PORT))
     return ports
@@ -132,11 +151,10 @@ def quorum_probe() -> dict:
     """Ответчик кворума — из конфига интерфейса AWG, без БД: второй адрес из блока
     зондов (util/probenet) отдельной строкой `Address`; его нет — полей нет."""
     from awgbot.util import probenet
-    try:
-        text = Path(f"{config.AWG_DIR}/{config.AWG_INTERFACE}.conf").read_text(encoding="utf-8")
-    except OSError:
+    head = pkg.conf_heads().get(config.AWG_INTERFACE)
+    if head is None:
         return {}
-    for a in probenet.iface_addrs(text):
+    for a in probenet.values(list(head.addrs)):
         if probenet.is_probe(a):
             try:
                 iface = ipaddress.ip_interface(a)
@@ -260,11 +278,10 @@ PAIR_IF = "awgpair"
 def pair_link() -> dict:
     """Линк пары серверов (резерв) — из его конфига, без БД: интерфейс, адрес
     второй стороны в /30 (AllowedIPs пира), порт канала пары из настроек.
-    Конфига нет — полей нет. В линки слотов он не входит: у него нет
-    `Table = off`."""
-    try:
-        text = Path(f"{config.AWG_DIR}/{PAIR_IF}.conf").read_text(encoding="utf-8")
-    except OSError:
+    Конфига нет — полей нет; не прочитан — `GuardError`. В линки слотов он не
+    входит: у него нет `Table = off`."""
+    text = _open_conf(PAIR_IF)
+    if text is None:
         return {}
     m = re.search(r"(?m)^\s*AllowedIPs\s*=\s*([0-9.]+)", text)
     if not m:
@@ -281,11 +298,17 @@ def rfpeer() -> dict:
     """РФ-доступ через второй сервер — из файла согласия бота (`reserve/rfpeer.json`,
     без БД) и адресов линка пары: `offer` — я даю шлюзы (адрес второй стороны),
     `slot` — у меня стоит слот «шлюзы второго» (свой адрес). Нет файла — полей нет."""
+    from awgbot.infra import hostfiles
     from awgbot.infra.routing import rfpeer as rfp
     st = rfp.read()
     if not st:
         return {}
-    conf = rfp.pair_conf()
+    try:
+        conf = rfp.pair_conf(strict=True)
+    except OSError as e:
+        raise pkg.GuardError(f"конфиг {PAIR_IF} не прочитан ({e.strerror or e})") from None
+    except hostfiles.HostFilesRefused as e:
+        raise pkg.GuardError(str(e)) from None
     out: dict = {}
     if st.get("offer") and conf.get("peer4"):
         out["rfp_offer4"] = str(conf["peer4"])
@@ -294,20 +317,21 @@ def rfpeer() -> dict:
     return out
 
 
-JOIN_STAMP = "# awg-bot: сопряжение "
+_ADDR_CIDR = re.compile(r"([0-9.]+/\d+)")
 
 
 def quarantine_pairs(names: list[str]) -> list[tuple[str, str, str]]:
     """(линк, адрес ВПС, адрес шлюза) линков сопряжения — по Address стороны
     ВПС в /30 (шлюз — следующий адрес): канал открыт только этой паре."""
     out = []
+    heads = pkg.conf_heads() if names else {}
     for name in names:
+        head = heads.get(name)
+        if head is None or not head.addrs:
+            continue
         try:
-            text = Path(f"{config.AWG_DIR}/{name}.conf").read_text(encoding="utf-8")
-            addr = next(line.split("=", 1)[1].strip() for line in text.splitlines()
-                        if line.strip().lower().startswith("address"))
-            iface = ipaddress.ip_interface(addr.split(",")[0].strip())
-        except (OSError, StopIteration, ValueError):
+            iface = ipaddress.ip_interface(head.addrs[0].split(",")[0].strip())
+        except ValueError:
             continue
         if iface.version != 4:
             continue
@@ -319,15 +343,8 @@ def quarantine_ifaces(links: list[str]) -> list[str]:
     """Линки сопряжения — по штампу в их конфиге (routing-link-setup.sh
     --join-stage), без БД: смена ключей после кода пишет обычный конфиг, и
     карантин снят по построению."""
-    out: list[str] = []
-    for name in links:
-        try:
-            text = Path(f"{config.AWG_DIR}/{name}.conf").read_text(encoding="utf-8")
-        except OSError:
-            continue
-        if any(line.startswith(JOIN_STAMP) for line in text.splitlines()[:5]):
-            out.append(name)
-    return out
+    heads = pkg.conf_heads() if links else {}
+    return [name for name in links if name in heads and heads[name].joining]
 
 
 def _lan_space() -> str:
@@ -393,16 +410,9 @@ def link_ifaces() -> list[str]:
     out: list[str] = []
     if config.ROUTING_GW_INTERFACE:
         out.append(config.ROUTING_GW_INTERFACE)
-    try:
-        for p in sorted(Path(config.AWG_DIR).glob("*.conf")):
-            try:
-                text = p.read_text(encoding="utf-8")
-            except OSError:
-                continue
-            if re.search(r"(?m)^\s*Table\s*=\s*off\b", text) and p.stem not in out:
-                out.append(p.stem)
-    except OSError:
-        pass
+    for name, head in pkg.conf_heads().items():
+        if head.table_off and name not in out:
+            out.append(name)
     return out
 
 
@@ -415,12 +425,13 @@ def link_peer_addrs() -> list[str]:
     fail-closed с загрузки важнее свежести.
     """
     out: list[str] = []
-    for name in pkg.link_ifaces():
-        try:
-            text = Path(f"{config.AWG_DIR}/{name}.conf").read_text(encoding="utf-8")
-        except OSError:
+    links = pkg.link_ifaces()
+    heads = pkg.conf_heads() if links else {}
+    for name in links:
+        head = heads.get(name)
+        if head is None:
             continue
-        m = re.search(r"(?m)^\s*Address\s*=\s*([0-9.]+/\d+)", text)
+        m = next((m for m in (_ADDR_CIDR.match(a) for a in head.addrs) if m), None)
         if not m:
             continue
         try:

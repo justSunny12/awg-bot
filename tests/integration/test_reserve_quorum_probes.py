@@ -263,18 +263,18 @@ def test_the_probe_conf_to_the_clone_points_at_the_second_server_with_the_same_p
     assert f"PublicKey = {qc.SRV_PUB}" in peer, "у клона тот же ключ awg0 — конфиг к клону с другим ключом"
 
 
-def test_the_probe_conf_passes_the_agents_check_and_the_scripts_check(quo, tmp_path):
-    import subprocess
-    from tests.unit.test_quorum_probe_script import _functions
+def test_the_probe_conf_passes_the_agents_check_and_the_host_services_check(quo):
+    from awgbot.core.zone.quo import conf as qconf
+    from awgbot.core.zone.ops import render_probe
+    from awgbot.infra import quoprobe
     _ready(quo)
     for target in ("h", "r"):
         conf = quo.reserve_probe_conf("a1", target)
         sec = {"l": "a", "g": 1, "members": ["a", "b", "a1", "a2"], "probes": {"h": conf}}
         assert gwcheck.check_quorum(sec)["probes"]["h"], f"агент отвергнет конфиг зонда ({target})"
-        f = tmp_path / f"{target}.conf"
-        f.write_text(conf, encoding="utf-8")
-        r = subprocess.run(["sh", "-c", _functions() + f'conf_check "{f}"'], capture_output=True, text=True, timeout=30)
-        assert r.returncode == 0, f"скрипт зондов отвергнет конфиг ({target}): {r.stderr}\n{conf}"
+        # служба хоста проверяет текст, который собрала из параметров зонда, — он тот же
+        assert qconf.checked(conf) and qconf.checked(render_probe(quoprobe.probe_of(conf))), \
+            f"служба хоста отвергнет конфиг ({target}):\n{conf}"
 
 
 @pytest.mark.parametrize("broken", ["own", "keys"])

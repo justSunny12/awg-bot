@@ -23,6 +23,7 @@ import pytest
 from awgbot.common import config, pairid1
 from awgbot.domain.services.reserve import package
 from awgbot.infra import awg
+from awgbot.infra import coreclient
 from awgbot.util import pairproto, rsvkeys
 from awgbot.util.rsvpkg import seal
 from tests import statesql
@@ -80,6 +81,8 @@ def paired(services, db, tmp_path, monkeypatch, clock):
     каталог данных — временный. Крючок коммита установлен, как при старте бота."""
     monkeypatch.setattr(config, "DATA_DIR", tmp_path)
     monkeypatch.setattr(awg, "read_local", lambda path: LIVE, raising=False)
+    # конфиг интерфейса для пакета резерва выгружает служба хоста: он — у неё (подставной хост)
+    coreclient.caller().awg().put(config.AWG_INTERFACE, LIVE, up=False)
     monkeypatch.setattr(config, "MIGRATION_INTERFACE", "")
     db.reserve_peer_set(name="Бета", host="198.51.100.7", pair_if="awgpair", pair_port=51830, peer_port=51831,
                         pair_cidr="10.99.98.0/30", listener=True)

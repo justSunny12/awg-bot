@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Annotated
+from typing import Annotated, Literal
 
 from awgbot.proto.types import Max
 
@@ -11,6 +11,12 @@ GW_UNIT = "awg-link-gw.service"          # юнит обвязки шлюза: �
 UnitName = Annotated[str, Max(64)]       # имя юнита — из реестра core
 EnvKey = Annotated[str, Max(48)]
 EnvValue = Annotated[str, Max(1024)]
+SECRET_MAX = 256                         # байт токена адаптера в дескрипторе (у Telegram — около 46)
+Adapter = Literal["telegram"]            # адаптер части бота: сегодня один — Telegram
+# итог включения адаптера: `kept` — новый файл принят, прежний убран; `restored` — прежний файл
+# вернулся, юнит перезапущен; `off` — прежнего не было: адаптер выключен; `idle` — итога никто не
+# ждал (повтор того же итога или итог без включения): ничего не тронуто
+Settle = Literal["kept", "restored", "off", "idle"]
 
 
 @dataclass(frozen=True)
@@ -37,3 +43,11 @@ class UnitEnvPut:
     ключей — для отката той же правкой."""
     changed: bool
     prev: Annotated[tuple[UnitEnvLine, ...], Max(UNIT_LINES)]
+
+
+@dataclass(frozen=True)
+class AdapterPut:
+    """Итог записи файла адаптера: `prev` — прежний файл отложен до итога и вернётся
+    по отказу (`adapter_settle(…, accepted=False)`); `False` — прежнего не было, и отказ
+    выключит адаптер."""
+    prev: bool

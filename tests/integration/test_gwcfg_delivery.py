@@ -29,6 +29,8 @@ import socket
 
 import pytest
 
+from tests.corekit import on_disk
+
 from awgbot.common import config, settings
 from awgbot.domain import gwcfg
 from awgbot.domain.services.gwchannel import cfg as cfgmod
@@ -69,6 +71,7 @@ class _Host:
                 p = str(self.root / p[len("/root/"):])
             return real_open(p, *a, **kw)
         monkeypatch.setattr(cfgmod, "open", _open, raising=False)
+        on_disk("/root", self.root)                   # выданные стороны линков читает служба хоста
         self.conf: dict = {"app.network.subnet_cidr": "10.8.1.0/24", "app.network.server_host": "",
                            "app.client_config.keepalive_seconds": "25-35"}
         real_get = settings.get

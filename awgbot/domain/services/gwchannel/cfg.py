@@ -2,7 +2,7 @@
 
 Тело — у модуля канала агента (`agent/slots/cfg/`); здесь прежние имена
 методов и ключей и то, что читает хост для порта `Host` модуля: конфиги линка
-(тесты подменяют `open` этого модуля), собственный адрес сервера (`own_host`) и
+(у службы хоста), собственный адрес сервера (`own_host`) и
 имя хоста (`socket`) — порт зовёт их отсюда в момент вызова.
 """
 from __future__ import annotations
@@ -11,26 +11,30 @@ import re
 import socket
 
 from awgbot.agent.slots.cfg import _desired
-from awgbot.common import config
 from awgbot.domain.services.selfhost import own_host
 
 from .common import chan
 
 
 def _link_source(link_if: str) -> str:
-    """Шлюзовая сторона линка (`/root/gw-<линк>.conf`); не прочитана — `OSError`."""
-    with open(f"/root/gw-{link_if}.conf", encoding="utf-8") as f:
-        return f.read()
+    """Шлюзовая сторона линка (`/root/gw-<линк>.conf`, читает служба хоста); не
+    прочитана — `OSError` (служба хоста не ответила — тоже, с её словами)."""
+    from awgbot.infra import hostfiles
+    try:
+        return hostfiles.side(link_if)
+    except hostfiles.HostFilesRefused as e:
+        raise hostfiles.as_os(e, hostfiles.side_path(link_if)) from None
 
 
 def _live_port(gw) -> int:
-    """Порт линка — факт из живого конфига сервера, как при сборке файла."""
+    """Порт линка — факт из живого конфига сервера (у службы хоста, без ключей),
+    как при сборке файла; не прочитан — порт строки слота (согласованный)."""
+    from awgbot.infra import hostfiles
     try:
-        with open(f"{config.AWG_DIR}/{gw.link_if}.conf", encoding="utf-8") as f:
-            m = re.search(r"^ListenPort\s*=\s*(\d+)", f.read(), re.M)
+        m = re.search(r"^ListenPort\s*=\s*(\d+)", hostfiles.open_text(gw.link_if), re.M)
         if m:
             return int(m.group(1))
-    except OSError:
+    except (OSError, hostfiles.HostFilesRefused):
         pass
     return int(gw.link_port)
 

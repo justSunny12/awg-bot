@@ -19,12 +19,13 @@ import threading
 from typing import Any, Final
 
 from awgbot.common import timeouts
-from awgbot.core.iface import conf, life
-from awgbot.core.iface.model import LINKS, OPT_VALUE, POSTUP_MARKERS, ConfPeer, Handshake, LinkAddrs, Opt, Params, Peer, PeerState
+from awgbot.core.iface import conf, life, opentext
+from awgbot.core.iface.model import (CONFS, LINKS, OPEN_TEXT, OPT_VALUE, POSTUP_MARKERS, PSK_TEXT, ConfHead, ConfPeer,
+                                     ConfStage, Handshake, LinkAddrs, Opt, Params, Peer, PeerState)
 from awgbot.core.job.model import Started
 from awgbot.core.os import awgdump as dump
 from awgbot.core.os.gate import Gate
-from awgbot.core.os.host import Done, Host, tail
+from awgbot.core.os.host import Done, Host, errno_word, tail
 from awgbot.core.os.jobs import Jobs
 from awgbot.proto.errors import ApiError, invalid
 from awgbot.proto.types import SHAPES, IfAddr4, IfName, Net4, Port, WgKey
@@ -44,6 +45,7 @@ QUICK_S: Final = timeouts.LOCAL_SCRIPT / 2 - 5.0  # вниз и вверх — �
 LOCK_WAIT_S: Final = 15.0                         # правка пира ждёт замок интерфейса столько: ей самой — до 40 с (с откатом)
 RESTART_WAIT_S: Final = 5.0                       # перезапуск: вниз и вверх занимают класс «скрипт» почти целиком
 AWG_DIR: Final = "/etc/amnezia/amneziawg"
+PSK_NAME: Final = "wireguard_psk.key"            # общий ключ сервера в каталоге AWG (кладёт `awg-server-init.sh`)
 _ANY: Final = frozenset(range(256))               # код возврата разбираем сами: вывод программы — с ключом
 
 
@@ -110,6 +112,49 @@ class Iface:
 
     def addrs(self, iface: IfName) -> tuple[str, ...]:
         return conf.addr_lines(self._read(iface))
+
+    # ── открытое конфигов (`opentext.py`) ────────────────────────────────────
+    def heads(self) -> tuple[ConfHead, ...]:
+        out: list[ConfHead] = []
+        for entry in self._host.names(self._dir):
+            name = entry.removesuffix(".conf")
+            if name == entry or not SHAPES[IfName](name):
+                continue                                         # не конфиг интерфейса: имя не по форме
+            try:
+                raw = self._host.read(f"{self._dir}/{entry}")
+            except (FileNotFoundError, IsADirectoryError):
+                continue                                         # убран между перечнем и чтением; каталог с таким именем
+            except OSError as e:
+                raise ApiError("failed", {"why": "read", "iface": name, "os": errno_word(e)}) from None
+            if len(out) == CONFS:
+                raise ApiError("limit", {"why": "confs", "max": CONFS})
+            out.append(opentext.head_of(IfName(name), raw.decode("utf-8", "surrogateescape")))
+        return tuple(out)
+
+    def open_text(self, iface: IfName, stage: ConfStage) -> str:
+        if stage not in ("live", "next"):
+            raise invalid("stage", "unknown")
+        path = self._path(iface) + (".next" if stage == "next" else "")
+        text = opentext.blank(self._file(path, "iface").decode("utf-8", "surrogateescape"))
+        if len(text) > OPEN_TEXT:
+            raise ApiError("limit", {"why": "text", "max": OPEN_TEXT})
+        return text
+
+    def psk(self) -> str:
+        text = self._file(f"{self._dir}/{PSK_NAME}", "psk").decode("utf-8", "surrogateescape").strip()
+        if len(text) > PSK_TEXT:
+            raise ApiError("limit", {"why": "text", "max": PSK_TEXT})
+        return text
+
+    def _file(self, path: str, what: str) -> bytes:
+        """Файл каталога AWG байтами: нет — `invalid{why: unknown}`, не прочитан —
+        `failed{why: read, os}` (слово errno: путь в отказ не идёт)."""
+        try:
+            return self._host.read(path)
+        except FileNotFoundError:
+            raise invalid(what, "unknown") from None
+        except OSError as e:
+            raise ApiError("failed", {"why": "read", "os": errno_word(e)}) from None
 
     # ── второй адрес ─────────────────────────────────────────────────────────
     def live_addrs(self, iface: IfName) -> tuple[IfAddr4, ...]:

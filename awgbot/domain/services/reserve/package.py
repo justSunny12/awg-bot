@@ -27,7 +27,7 @@ _wire.inject(_m, {
 _wire.late(_m, {
     'CONF_PATH': ('awgbot.infra.resolver', 'CONF_PATH'),
     'admindns': ('awgbot.infra', 'admindns'),
-    'awg': ('awgbot.infra', 'awg'),
+    'hostfiles': ('awgbot.infra', 'hostfiles'),
     'rsvzone': ('awgbot.infra', 'rsvzone'),
 })
 _m.ReservePackageMixin = _wire.mixin('ReservePackageMixin', _m, '',

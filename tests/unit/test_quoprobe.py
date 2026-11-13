@@ -1,13 +1,13 @@
 """Фасад зондов кворума (infra/quoprobe.py) поверх core: текст конфига зонда —
-параметрами `zone.quo_up`, режимы `--down`/`--wipe`, разбор `--status`, каталог
+параметрами `zone.quo_up`, снятие и стирание, разбор состояния, каталог
 конфигов по роли, порт ответчика из настроек.
 
-Скрипт исполняет core подставного хоста (`core_inproc`): видно, что лежало во
-временном файле конфига в момент прогона и с какими правами, окружение и
-аргументы скрипта.
+Зонды ведёт core подставного хоста (`core_inproc`) с программами голосующего
+(`tests/quokit.py`): видно, какие файлы с какими правами легли в каталог
+конфигов, что ушло программам и в таблицу пространства.
 
-Цена ошибки: закрытый ключ зонда в аргументах скрипта или в файле с правами по
-умолчанию — читаем всем на хосте; временный файл, оставшийся после `--up`, —
+Цена ошибки: закрытый ключ зонда в аргументах программы или в файле с правами по
+умолчанию — читаем всем на хосте; конфиг, оставшийся после неподнятого зонда, —
 ключ лежит на диске; ненулевой код, принятый за успех, — бот считает зонд
 поднятым, а голоса нет; разбор `--status`, падающий на мусоре, — такт кворума
 стоит; каталог конфигов сервера на шлюзе (или наоборот) — `--wipe` при
@@ -21,15 +21,14 @@ import types
 import pytest
 
 from awgbot.common import config, settings
-from awgbot.core.os.host import Done
 from awgbot.domain.services.reserve.quorum.probes import ReserveQuorumProbesMixin
 from awgbot.infra import coreclient, quoprobe
 from awgbot.proto.errors import ApiError
-from tests.corekit import SCRIPTS
+from tests.corekit import File
+from tests.quokit import QuoWorld
 
 pytestmark = pytest.mark.unit
 
-QUO = SCRIPTS + "quorum-probe-setup.sh"
 PRIV = "P" * 43 + "="                           # ключи — DUMMY по форме
 PUB = "U" * 43 + "="
 PSK = "K" * 43 + "="
@@ -61,22 +60,22 @@ def _no_env(monkeypatch):
 
 @pytest.fixture()
 def core(core_inproc):
-    """Core прежнего процесса; `seen` — что лежало во временном файле конфига
-    в момент прогона `--up` и с какими правами."""
-    core_inproc.seen = []
-
-    def script(argv, stdin):
-        if argv[1] == "--up":
-            f = core_inproc.host.files.get(argv[2])
-            core_inproc.seen.append((f.data.decode(), f.mode) if f else None)
-        return core_inproc.answer
-    core_inproc.answer = Done(0, "ok\n", "")
-    core_inproc.host.on((QUO,), script)
+    """Core прежнего процесса над хостом голосующего; `world` — его программы,
+    `dir` — каталог конфигов зондов роли у core."""
+    from awgbot.core.zone import ops as Z
+    core_inproc.world = QuoWorld(core_inproc.host)
+    core_inproc.dir = Z.QUO_DIRS["gateway" if config.ROLE == "gateway" else "server"]
+    core_inproc.nsp = f"/run/netns/{Z.QUO_NS}"
     return core_inproc
 
 
 def _runs(core):
-    return [e for e in core.host.events if e.kind == "run" and e.argv[0] == QUO]
+    return [e for e in core.host.events if e.kind == "run"]
+
+
+def _conf(core, name="awgqah"):
+    f = core.host.files.get(f"{core.dir}/{name}.conf")
+    return (f.data.decode(), f.mode) if f else None
 
 
 # ── разбор конфига сервера ───────────────────────────────────────────────────
@@ -117,21 +116,19 @@ def test_probe_of_garbage_is_a_quo_error_without_the_key_in_the_text():
 
 # ── up / down / wipe ─────────────────────────────────────────────────────────
 
-def test_up_hands_the_conf_through_a_private_temporary_file_and_removes_it(core):
-    assert quoprobe.up("awgqah", CONF) == "ok"
-    (run,) = _runs(core)
-    assert run.argv[:2] == (QUO, "--up") and len(run.argv) == 3, run.argv
-    assert core.seen == [(CONF, 0o600)], "конфиг зонда с ключом лёг во временный файл не целиком или не 0600"
-    assert run.argv[2] not in core.host.files, "временный файл с закрытым ключом зонда остался"
-    assert PRIV not in " ".join(run.argv), "закрытый ключ зонда в аргументах скрипта"
-    assert not any(PRIV in str(v) for v in run.env.values()), "ключ зонда в окружении скрипта"
-    assert run.env["QUO_IF"] == "awgqah", "имя интерфейса зонда не передано"
+def test_up_keeps_the_conf_private_and_the_key_off_the_programs(core):
+    assert quoprobe.up("awgqah", CONF) == "up: ok"
+    assert _conf(core) == (CONF, 0o600), "конфиг зонда с ключом лёг не целиком или не 0600"
+    assert not any(p.endswith(".setconf") for p in core.host.files), "временный файл с закрытым ключом зонда остался"
+    assert not any(PRIV in " ".join(r.argv) for r in _runs(core)), "закрытый ключ зонда в аргументах программы"
+    assert not any(PRIV in str(v) for r in _runs(core) for v in r.env.values()), "ключ зонда в окружении программы"
+    assert core.world.links() == ["awgqah"], "интерфейс зонда не под своим именем"
     assert core.calls == ["zone.quo_up"], core.calls
 
 
 def test_up_adds_the_final_newline_the_last_line_needs(core):
     quoprobe.up("awgqah", CONF.rstrip("\n"))
-    assert core.seen[0][0].endswith("Endpoint = 203.0.113.5:51820\n"), "последняя строка конфига без перевода строки"
+    assert _conf(core)[0].endswith("Endpoint = 203.0.113.5:51820\n"), "последняя строка конфига без перевода строки"
 
 
 def test_up_with_the_line_port_overrides_the_own_port(core):
@@ -139,42 +136,45 @@ def test_up_with_the_line_port_overrides_the_own_port(core):
     свой порт роли."""
     quoprobe.up("awgqah", CONF, port=9911)
     quoprobe.up("awgqar", CONF)
-    first, second = _runs(core)
-    assert first.env["QUO_PORT"] == "9911" and second.env["QUO_PORT"] == str(quoprobe.port()), \
-        (dict(first.env), dict(second.env))
+    ports = {n: core.host.files[f"{core.dir}/{n}.port"].data for n in ("awgqah", "awgqar")}
+    assert ports == {"awgqah": b"9911\n", "awgqar": f"{quoprobe.port()}\n".encode()}, ports
 
 
-def test_a_failing_up_raises_and_still_removes_the_temporary_file(core):
-    core.answer = Done(1, "", "строка 1\nстрока 2\nстрока 3\nОШИБКА: интерфейс зонда awgqah не поднялся\n")
+def test_a_failing_up_raises_and_leaves_no_conf(core):
+    from tests.shkit import rule
+    core.world.rules.append(rule("ip link add *", rc=2, err="строка 1\nстрока 2\nстрока 3\n"))
     with pytest.raises(quoprobe.QuoError) as e:
         quoprobe.up("awgqah", CONF)
-    assert "не поднялся" in str(e.value) and "строка 1" not in str(e.value), "в причине не хвост вывода скрипта"
-    assert _runs(core)[0].argv[2] not in core.host.files, "после отказа временный файл с ключом остался"
+    assert "не поднялся" in str(e.value) and "строка 1" not in str(e.value), "в причине не хвост вывода"
+    assert _conf(core) is None, "после отказа конфиг с ключом остался"
 
 
-def test_a_conf_out_of_shape_does_not_reach_the_script(core):
-    """Параметр протокола с чужим ключом — отказ core словами, скрипт не
-    позван, файла с ключом нет."""
+def test_a_conf_out_of_shape_does_not_reach_the_host(core):
+    """Параметр протокола с чужим ключом — отказ core словами, программы не
+    позваны, файла с ключом нет."""
     with pytest.raises(quoprobe.QuoError, match="служба хоста отказала \\(invalid"):
         quoprobe.up("awgqah", CONF.replace("Jc = 4", "PostUp = 4"))
     assert _runs(core) == [] and not any(e.kind == "write" for e in core.host.events)
 
 
 @pytest.mark.parametrize("answer, words", [
-    (ApiError("unavailable", {"cmd": "quorum-probe-setup.sh"}), "служба хоста отказала \\(unavailable"),
-    (ApiError("failed", {"cmd": "quorum-probe-setup.sh", "why": "timeout", "tail": ""}), "скрипт зондов --down не отработал"),
+    (ApiError("failed", {"cmd": "ip", "why": "spawn", "os": "EACCES"}), "служба хоста отказала \\(failed, spawn, EACCES"),
+    (ApiError("failed", {"cmd": "ip", "why": "timeout", "tail": ""}), "скрипт зондов --down не отработал"),
 ], ids=["cannot-start", "hangs"])
-def test_a_script_that_cannot_start_or_hangs_is_a_quo_error(core, answer, words):
-    core.host.on((QUO,), answer)
+def test_a_program_that_cannot_start_or_hangs_is_a_quo_error(core, answer, words):
+    core.host.files[core.nsp] = File(b"", 0o644)
+    core.host.on(("ip", "netns", "exec"), answer)
     with pytest.raises(quoprobe.QuoError, match=words):
         quoprobe.down("awgqah")
 
 
-def test_down_and_wipe_run_their_modes(core):
-    core.answer = Done(0, "down: ok\n", "")
+def test_down_and_wipe_take_the_probe_away(core):
+    quoprobe.up("awgqar", CONF)
     assert quoprobe.down("awgqar") == "down: ok"
-    quoprobe.wipe()
-    assert [r.argv[1:] for r in _runs(core)] == [("--down", "awgqar"), ("--wipe",)]
+    assert _conf(core, "awgqar") is None and core.world.links() == []
+    quoprobe.up("awgqah", CONF)
+    assert quoprobe.wipe() == "wipe: ok"
+    assert core.world.links() == [] and core.world.namespaces() == [] and core.dir not in core.host.dirs
 
 
 def test_the_guest_instance_never_reaches_core(core, monkeypatch):
@@ -192,23 +192,30 @@ def test_the_guest_instance_never_reaches_core(core, monkeypatch):
 # ── status ───────────────────────────────────────────────────────────────────
 
 def test_status_parses_key_values_and_handshakes(core):
-    core.answer = Done(0, "ns=present\nifaces=awgqah awgqar\nhs_awgqah=37\nconf_awgqah=present\nhs_awgqar=never\n"
-                          "conf_awgqar=present\n", "")
-    assert quoprobe.status() == {"ns": "present", "ifaces": ["awgqah", "awgqar"], "hs": {"awgqah": 37, "awgqar": None}}
+    import time
+    from tests.shkit import rule
+    core.world.rules.append(rule("awg show awgqah latest-handshakes", out=f"{PUB}\t{int(time.time()) - 37}\n"))
+    quoprobe.up("awgqah", CONF)
+    quoprobe.up("awgqar", CONF)
+    got = quoprobe.status()
+    assert got["ns"] == "present" and got["ifaces"] == ["awgqah", "awgqar"] and got["hs"]["awgqar"] is None, got
+    assert got["hs"]["awgqah"] in (37, 38, 39), got
 
 
-def test_status_of_a_failing_script_is_empty_not_an_exception(core):
-    core.answer = Done(1, "", "boom")
+def test_status_of_a_failing_read_is_empty_not_an_exception(core):
+    core.host.files[core.nsp] = File(b"", 0o644)
+    core.host.on(("ip", "netns", "exec"), ApiError("failed", {"cmd": "ip", "why": "timeout", "tail": ""}))
     assert quoprobe.status() == {}
 
 
 def test_status_without_the_namespace(core):
-    core.answer = Done(0, "ns=absent\nifaces=\n", "")
     assert quoprobe.status() == {"ns": "absent", "ifaces": [], "hs": {}}
 
 
-def test_status_tolerates_garbage_lines(core):
-    core.answer = Done(0, "\xff\xfe\nns=present\nifaces=awgqah\nhs_awgqah=abc\nмусор\n", "")
+def test_status_tolerates_a_handshake_that_is_not_a_number(core):
+    from tests.shkit import rule
+    core.world.rules.append(rule("awg show awgqah latest-handshakes", out=f"{PUB}\tabc\n"))
+    quoprobe.up("awgqah", CONF)
     assert quoprobe.status() == {"ns": "present", "ifaces": ["awgqah"], "hs": {"awgqah": None}}
 
 
@@ -221,9 +228,9 @@ def test_the_environment_names_the_side_and_core_picks_the_directory(core, monke
     положена; `QUO_CONF_DIR` окружения — переопределение стенда для обеих)."""
     from awgbot.core.zone import ops as Z
     monkeypatch.setattr(config, "ROLE", role)
-    quoprobe.wipe()
-    env = _runs(core)[0].env
-    assert dict(env) == {"QUO_NS": Z.QUO_NS, "QUO_CONF_DIR": Z.QUO_DIRS[side], "QUO_PORT": "8789"}, dict(env)
+    quoprobe.up("awgqah", CONF)
+    assert f"{Z.QUO_DIRS[side]}/awgqah.conf" in core.host.files, sorted(core.host.files)
+    assert core.world.namespaces() == [Z.QUO_NS]
 
 
 @pytest.mark.parametrize("role, want", [("gateway", "/var/lib/awg-gw/quorum"), ("main", "DATA/quorum")])

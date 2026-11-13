@@ -30,12 +30,19 @@ ROOT_DIR = "/root"                     # выданные шлюзовые ст�
 
 
 def _peer_pub(path: str) -> str:
-    """PublicKey первого [Peer] конфига интерфейса; файла нет — пусто."""
+    """PublicKey первого [Peer] конфига интерфейса; файла нет — пусто. Живые каталоги
+    (конфиги AWG, выданные стороны) читает служба хоста (`hostfiles.text`), каталог
+    разобранной копии — сам процесс. Ключ — для описи и журнала снятых слотов:
+    служба хоста не ответила — пусто, как непрочитанный файл, и строка журнала."""
+    from awgbot.infra import hostfiles
     from awgbot.util import wgconf
     try:
-        with open(path, encoding="utf-8") as f:
-            return wgconf.parse(f.read()).get("Peer", "PublicKey")
+        return wgconf.parse(hostfiles.text(path)).get("Peer", "PublicKey")
     except (OSError, wgconf.WgConfError):
+        return ""
+    except hostfiles.HostFilesRefused as e:
+        import logging
+        logging.getLogger("awgbot.backup").warning("ключ пира %s не прочитан: %s", path, e)
         return ""
 
 

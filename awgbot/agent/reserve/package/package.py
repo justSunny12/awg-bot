@@ -60,7 +60,7 @@ textfmt: Any = None                                 # awgbot.util.textfmt
 timeutil: Any = None                                # awgbot.util.timeutil
 CONF_PATH: Any = None                               # awgbot.infra.resolver.CONF_PATH — в момент вызова
 admindns: Any = None                                # awgbot.infra.admindns — в момент вызова
-awg: Any = None                                     # awgbot.infra.awg — в момент вызова
+hostfiles: Any = None                               # awgbot.infra.hostfiles — в момент вызова
 rsvzone: Any = None                                 # awgbot.infra.rsvzone — в момент вызова
 ReservePackageMixin: Any = None                     # прежний класс-примесь: собирает прежний путь
 
@@ -177,13 +177,8 @@ def reserve_pkg_sending_stale(self) -> bool:
     return False
 
 def _pkg_ifaces(self) -> list[tuple[str, str]]:
-    out = [(config.AWG_INTERFACE, awg.read_local(config.CONF_PATH))]
-    if config.MIGRATION_INTERFACE:
-        try:
-            out.append((config.MIGRATION_INTERFACE, awg.read_local(f"{config.AWG_DIR}/{config.MIGRATION_INTERFACE}.conf")))
-        except Exception:                             # noqa: BLE001 — интерфейса переезда нет
-            pass
-    return out
+    # конфиги с ключами (сервера и второй под переезд) выгружает служба хоста: каталог root
+    return hostfiles.package_confs(config.AWG_INTERFACE, config.MIGRATION_INTERFACE or None)
 
 def _pkg_admin_addrs(self) -> list[str]:
     admin = self.admin_client() if hasattr(self, "admin_client") else None

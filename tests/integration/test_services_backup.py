@@ -30,6 +30,9 @@ def _patch_sources(monkeypatch, tmp_path, *, db_bytes=b"SQLITE-DATA", with_db=Tr
         return ""
     from awgbot.infra import awg
     monkeypatch.setattr(awg, "read_local", fake_read, raising=False)
+    # конфиг интерфейса сервера выгружает копии служба хоста: он — у неё (подставной хост)
+    from awgbot.infra import coreclient
+    coreclient.caller().awg().put(config.AWG_INTERFACE, fake_read(config.CONF_PATH), up=False)
 
 
 def _names(tgz_bytes):

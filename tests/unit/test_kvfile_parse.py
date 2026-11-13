@@ -75,13 +75,21 @@ def test_reserve_link_status_on_the_gateway(core_inproc):
 def test_quorum_probe_status_ignores_a_warning_with_an_equals_sign(core_inproc):
     """Строка «ВНИМАНИЕ: … hs_awgq0=…» — не поле: интерфейсы и рукопожатия — только
     из строк-ключей (разбор строк «ключ=значение» теперь у core: `parse_kv`
-    пропускает строку, чей ключ не по форме)."""
-    from awgbot.core.os.host import Done
+    пропускает строку, чей ключ не по форме). Строки состояния зондов служба хоста
+    собирает сама — фасад получает их тем же разбором."""
+    import time
+    from awgbot.core.zone import ops as Z
     from awgbot.infra import quoprobe
-    from tests.corekit import SCRIPTS
+    from tests.corekit import File
+    from tests.quokit import QuoWorld
+    from tests.shkit import rule
     out = "ВНИМАНИЕ: старый ns hs_awgq1=5\nns=present\nifaces=awgq0\nhs_awgq0=12\n"
-    core_inproc.host.on((SCRIPTS + "quorum-probe-setup.sh", "--status"), Done(0, out, ""))
-    assert quoprobe.status() == {"ns": "present", "ifaces": ["awgq0"], "hs": {"awgq0": 12}}
+    assert [ln.key for ln in Z.parse_kv(out)] == ["ns", "ifaces", "hs_awgq0"]
+    QuoWorld(core_inproc.host, links=("awgq0",),
+             rules=(rule("awg show awgq0 latest-handshakes", out=f"k\t{int(time.time()) - 12}\n"),))
+    core_inproc.host.files[f"/run/netns/{Z.QUO_NS}"] = File(b"", 0o644)
+    got = quoprobe.status()
+    assert got["ns"] == "present" and got["ifaces"] == ["awgq0"] and got["hs"]["awgq0"] in (12, 13), got
 
 
 def test_gateway_unit_state(core_inproc):

@@ -9,6 +9,8 @@ import types
 
 import pytest
 
+from tests.corekit import on_disk
+
 from awgbot.domain.gateway.cfg import rekey as gwrekey
 from awgbot.runtime import linkclient
 from awgbot.runtime import linkserver
@@ -351,6 +353,7 @@ class _RealScript:
             return real_open(p, *a, **kw)
         monkeypatch.setattr(_vps.rekeymod, "open", _open, raising=False)
         monkeypatch.setattr(cfgmod, "open", _open, raising=False)
+        on_disk("/root", self.root)                   # выданные стороны линков читает служба хоста
         conf = {"app.network.server_host": server_host, "app.network.subnet_cidr": "10.8.1.0/24",
                 "app.client_config.keepalive_seconds": "25-35"}
         real_get = settings.get

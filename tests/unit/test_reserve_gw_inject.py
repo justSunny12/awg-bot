@@ -1,5 +1,5 @@
 """
-install/reserve-gw-setup.sh (линк шлюза к резерву) и quorum-probe-setup.sh
+install/reserve-gw-setup.sh (линк шлюза к резерву) и зонды кворума службы хоста
 (ответчики кворума на шлюзе): данные, которые могли бы стать текстом таблицы
 nftables или чужим конфигом.
 
@@ -10,8 +10,8 @@ nftables или чужим конфигом.
 - `--up`: конфиг берётся копией в `RSV_CONF_DIR/.conf-in.*` — проверяется и
   ставится копия, подмена файла по названному пути после взятия копии на
   установленное не влияет, копия убирается при любом выходе;
-- `resp_set` (quorum-probe-setup.sh): в набор `resp4` — только адрес/длина из
-  `AllowedIPs` конфигов зондов.
+- ответчики зондов (`core/zone/quo/table.py`): в набор `resp4` — только
+  адрес/длина из `AllowedIPs` конфигов зондов.
 
 Цена ошибки: «;» или «}» в тексте таблицы — правило, которое никто не писал
 (пересылка с линка резерва в локальную сеть шлюза), или отказ `nft -f` всей
@@ -24,17 +24,14 @@ test_reserve_gw_script.py`: `_Gw`); всё — во временном ката�
 from __future__ import annotations
 
 import re
-import subprocess
 from pathlib import Path
 
 import pytest
 
-from tests.conftest import SH, fake_cmd
+from tests.conftest import fake_cmd
 from tests.unit.test_reserve_gw_script import CONF, _Gw, _set
 
 pytestmark = pytest.mark.unit
-
-QUORUM = Path(__file__).resolve().parents[2] / "install" / "quorum-probe-setup.sh"
 
 
 @pytest.fixture()
@@ -148,25 +145,18 @@ def test_up_with_a_nasty_file_name_installs_it_and_runs_nothing(gw):
     assert (gw.etc / "awgrsv.conf").read_text(encoding="utf-8") == CONF
 
 
-# ── quorum-probe-setup.sh: resp_set ──────────────────────────────────────────
-def _resp_set(tmp_path: Path, confs: dict[str, str]) -> str:
-    text = QUORUM.read_text(encoding="utf-8")
-    fns = []
-    for name in ("conf_val", "resp_set"):
-        m = re.search(rf"^{name}\(\) \{{.*?^\}}$", text, re.S | re.M)
-        assert m, f"в quorum-probe-setup.sh нет функции {name}()"
-        fns.append(m.group(0))
-    d = tmp_path / "conf"; d.mkdir()
+# ── зонды кворума: ответчики в таблицу ───────────────────────────────────────
+def _resp_set(confs: dict[str, str]) -> str:
+    from awgbot.core.zone.quo import table
+    from tests.corekit import FakeHost, File
+    host = FakeHost()
     for name, body in confs.items():
-        (d / name).write_text(body, encoding="utf-8")
-    r = subprocess.run([SH, "-c", f'CONF_DIR="{d}"\n' + "\n".join(fns) + "\nresp_set\n"],
-                       capture_output=True, text=True, timeout=20, env={"PATH": "/usr/bin:/bin"}, cwd=tmp_path)
-    assert r.returncode == 0, r.stderr
-    return r.stdout
+        host.files[f"/var/lib/awg-bot/quorum/{name}"] = File(body.encode("utf-8"), 0o600)
+    return " ".join(table.responders(host, "/var/lib/awg-bot/quorum"))
 
 
-def test_resp_set_takes_only_address_and_length(tmp_path):
-    out = _resp_set(tmp_path, {
+def test_resp_set_takes_only_address_and_length():
+    out = _resp_set({
         "a.conf": "[Peer]\nAllowedIPs = 169.254.88.1/32\n",
         "b.conf": "[Peer]\nAllowedIPs = 169.254.88.2/32; flush ruleset\n",
         "c.conf": "[Peer]\nAllowedIPs = 169.254.88.3/32 }\n",
