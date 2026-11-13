@@ -30,6 +30,7 @@ import threading
 import time
 from typing import TYPE_CHECKING, Any, Final
 
+from awgbot.agent.gw import _question
 from awgbot.agent.gw._kit import Rec, log
 from awgbot.agent.gw.cfg._apply import ack_pending_drop
 from awgbot.agent.kernel.keys import pubkey_or_empty
@@ -105,6 +106,7 @@ def next_in(c: "Cfg", msg: Rec) -> Rec:
     s.write_private(s.rk_path("rekey.next"), wgconf.render(conf, "link", stamp=conf.stamp or gwcfg.LINK_CONTRACT))
     if auto in AUTO:
         s.rk_save({"id": rid, "state": "ready", "fp": fp, "at": time.time(), "ready_at": time.time(), "auto": auto})
+        _question.withdraw(c.events, "link")          # прежнее приглашение (если висело) сменено без вопроса
         log.info("gateway: новые ключи линка без вопроса (%s)", auto)
         if auto == "join":
             # первые ключи нового подключения: ответы на документы, не ушедшие
@@ -139,8 +141,10 @@ def answer(c: "Cfg", accept: bool) -> Rec | None:
     if accept:
         st.update(state="ready", ready_at=time.time())
         c.p.svc.rk_save(st)
+        _question.withdraw(c.events, "link")
         return {"id": st["id"], "state": "ready", "error": ""}
     decline_mark(c, st["id"])
+    _question.withdraw(c.events, "link")
     return {"id": st["id"], "state": "declined", "error": ""}
 
 
@@ -155,6 +159,8 @@ def cancel(c: "Cfg", msg: Rec) -> Rec | None:
         return None
     if st.get("state") in ("asked", "ready"):
         c.p.svc.rk_save({})
+        if st.get("state") == "asked":
+            _question.withdraw(c.events, "link")       # приглашение отозвано сервером — вопроса больше нет
         return {"msg": st.get("msg"), **({"auto": str(st["auto"])} if st.get("auto") else {})}
     return None
 

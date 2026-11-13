@@ -21,3 +21,8 @@ class CfgAskMixin:
     def cfg_question(self, section: str) -> dict | None:
         """Что показать: раздел и чем отличается (без значений секретов)."""
         return gw(self).cfg.question(section)
+
+    def cfg_announce_questions(self, again: bool = False) -> list[str]:
+        """Старт процесса: событие о каждом висящем вопросе, о котором очередь ещё не говорит;
+        `again` — после смены бота (доставленное прежним ботом — сказать снова). Ответ — разделы."""
+        return gw(self).cfg.announce(again=again)

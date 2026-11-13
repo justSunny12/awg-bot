@@ -13,6 +13,7 @@ from __future__ import annotations
 import threading
 from typing import TYPE_CHECKING, Any, Final
 
+from awgbot.agent.gw import _question
 from awgbot.agent.gw._kit import Rec
 from awgbot.agent.gw.cfg import _id1
 from awgbot.common.gwchan import gwcfg, id1
@@ -96,14 +97,18 @@ def hold(c: "Cfg", section: str, value: Any, server_print: str, gen: int, digest
 
 
 def release(c: "Cfg", section: str) -> None:
-    """Снять вопрос: pending и wait раздела стираются."""
+    """Снять вопрос: pending и wait раздела стираются, событие о нём — тоже (тем же шагом: каждый
+    путь, которым вопрос перестаёт висеть, — ответ, снятие ручной правкой, документ без раздела, —
+    идёт сюда)."""
     s = c.p.svc
     with Q_LOCK:
-        for key in (GWCFG_PENDING_KEY, GWCFG_WAIT_KEY):
-            data = s.cfg_json(key)
-            if section in data:
-                del data[section]
-                s.cfg_json_set(key, data)
+        with c.p.db().transaction():
+            for key in (GWCFG_PENDING_KEY, GWCFG_WAIT_KEY):
+                data = s.cfg_json(key)
+                if section in data:
+                    del data[section]
+                    s.cfg_json_set(key, data)
+            _question.withdraw(c.events, section)
         if section == "uplink":
             s.uplink_pending_drop()
 

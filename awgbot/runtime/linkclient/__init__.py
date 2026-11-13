@@ -6,7 +6,7 @@ linkclient/ — прежний путь клиента канала ВПС ↔ �
 через шлюз, набор обновлений, сопряжение) — в `awgbot/agent/gw/channel/`; там же —
 устройство канала. Здесь — то, что держит процесс: класс клиента из частей,
 единственный экземпляр (`_client` читают бот, гостевой канал и тесты), крючки
-бота (`set_notify`, `set_ask`, `set_edit` — их ставит вход), адрес и порт
+бота (`set_notify`, `set_edit` — их ставит вход), адрес и порт
 сервера и задержки переподключения (их подменяют тесты), подъём и такты
 (`ensure`, `on_tick`, `poke`, `own_changed`, `services_changed`), ответы
 человека серверу и передача бэкапа. Модули прежнего слоя, которые части агента
@@ -113,21 +113,12 @@ _client: LinkClient | None = None
 _conf_gone_since: float | None = None   # с какого момента (monotonic) нет конфига линка при живом клиенте
 CONF_GONE_STOP = 600                    # столько без конфига линка — снятие, а не перезапись: клиента гасим
 _notify = None
-_ask = None
 _edit = None
 def set_edit(fn) -> None:
     """Крючок правки (async fn(chat_id, message_id, text) -> bool): итог смены
     ключей и отзыв правят само сообщение приглашения. Ставит main."""
     global _edit
     _edit = fn
-
-
-def set_ask(fn) -> None:
-    """Крючок вопроса человеку (async fn(section)): документ с сервера принёс
-    почту или аплинк, отличные от стоящих, ключи линка или настройки шлюза
-    с сервера — показать вопрос живым меню."""
-    global _ask
-    _ask = fn
 
 
 def set_notify(fn) -> None:
@@ -307,13 +298,15 @@ async def shutdown() -> None:
 
 
 __all__ = ["LinkClient", "DEFAULT_PORT", "SEND_TIMEOUT", "_BACKOFF", "enabled", "server_port", "server_address",
-           "set_notify", "set_ask", "set_edit", "_edit", "report_cfg_answer", "report_rekey_answer", "report_keep_answer", "relay_backup", "relay_reserve", "relay_release", "_ask", "ensure", "role", "online", "view", "on_tick", "poke", "own_changed",
+           "set_notify", "set_edit", "_edit", "report_cfg_answer", "report_rekey_answer", "report_keep_answer", "relay_backup", "relay_reserve", "relay_release", "ensure", "role", "online", "view", "on_tick", "poke", "own_changed",
            "services_changed", "shutdown", "asyncio", "random", "gwlink"]
 
 
 async def report_cfg_answer(services, answer: dict) -> None:
     """Человек ответил на вопрос документа: ответ серверу — сразу, если сессия
-    открыта, иначе из очереди первым сообщением новой сессии."""
+    открыта, иначе из очереди первым сообщением новой сессии. Событие вопроса
+    уже снято самим ответом (модуль документа снимает его там, где вопрос
+    перестаёт висеть, — тем же путём идёт и ответ с терминала)."""
     ack = await asyncio.to_thread(services.cfg_answer_ack, answer)
     if not ack:
         return

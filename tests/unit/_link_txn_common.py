@@ -180,8 +180,9 @@ def _tries(svc, host, clock, until: float, step: float = 30) -> list[float]:
 
 class _Client:
     """Клиент канала без сокета: `_send` записывает, что ушло серверу;
-    крючки вопроса, уведомления и правки сообщения — пакета; `closed` —
-    сколько раз клиент сам закрыл свой writer; `kicks` — запуски частого такта."""
+    крючок правки сообщения — пакета, вопросы — событиями очереди (`asks`);
+    `closed` — сколько раз клиент сам закрыл свой writer; `kicks` — запуски
+    частого такта."""
 
     def __init__(self, svc, monkeypatch):
         self.client = linkclient.LinkClient(svc)
@@ -192,7 +193,6 @@ class _Client:
             self.closed += 1
         self.client._writer = types.SimpleNamespace(close=close)
         self.sent: list[tuple[str, dict]] = []
-        self.asks: list[str] = []
         self.edits: list[tuple[int, int, str]] = []
         self.edit_ok = True
         self.kicks = 0
@@ -205,9 +205,6 @@ class _Client:
             return True
         self.client._send = send
 
-        async def ask(section):
-            self.asks.append(section)
-
         async def edit(chat, mid, text):
             self.edits.append((chat, mid, text))
             return self.edit_ok
@@ -215,11 +212,16 @@ class _Client:
         def kick():
             self.kicks += 1
         self.client.rekey_kick = kick
-        monkeypatch.setattr(linkclient, "_ask", ask)
         monkeypatch.setattr(linkclient, "_edit", edit)
         monkeypatch.setattr(linkclient, "_client", self.client)
 
     @property
     def notes(self) -> list[str]:
-        """Что сказано человеку отдельно от правки приглашения: записи событий очереди."""
-        return eventkit.said_names(self.svc)
+        """Что сказано человеку отдельно от правки приглашения: записи событий очереди (кроме
+        вопроса — его считает `asks`)."""
+        return [n for n in eventkit.said_names(self.svc) if n != ev.evt_gateway_question_pending]
+
+    @property
+    def asks(self) -> list[str]:
+        """Разделы вопросов, выпущенных событием, по порядку — и вытесненных новым того же раздела."""
+        return [str(e.fields["section"]) for e in self.svc.agent.events.recent(100, "gateway_question")]

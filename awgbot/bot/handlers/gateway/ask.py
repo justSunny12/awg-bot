@@ -17,7 +17,7 @@ from awgbot.bot.handlers import gateway as pkg
 
 async def show_cfg_question(bot, services, chat_id: int) -> bool:
     """Открыть первый вопрос очереди живым меню (новым сообщением); очередь
-    пуста — False. Зовётся крючком канала и после ответа на предыдущий."""
+    пуста — False. Зовётся по событию вопроса и после ответа на предыдущий."""
     queue = await call(services.cfg_questions)
     if not queue:
         return False
@@ -31,6 +31,15 @@ async def show_cfg_question(bot, services, chat_id: int) -> bool:
         # снятый сервером вопрос свернёт это сообщение под кат
         await call(services.keep_mark_msg, chat_id, msg_id, texts.cfg_question_text(q))
     return True
+
+
+async def show_question_event(bot, services, chat_id: int, section: str) -> bool:
+    """Событие «вопрос ждёт ответа»: вопрос раздела ещё висит — первый вопрос очереди живым меню
+    (одно живое меню — один вопрос: событие второго раздела снова открывает первый в очереди, как
+    прежде второй вызов крючка канала); раздел уже решён — False, показывать нечего."""
+    if section not in await call(services.cfg_questions):
+        return False
+    return await show_cfg_question(bot, services, chat_id)
 
 
 @router.callback_query(GwCB.filter(F.action == "cfg_ask"))

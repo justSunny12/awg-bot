@@ -22,10 +22,12 @@
 очередь отдаёт вместо событий сводку: одно сообщение без звука «сколько и о
 чём», исход — всем её событиям разом. Срочные в сводку не входят.
 
-Сборка шлюза называет ещё две вещи: ворота (`gate`) — пока администратор не активирован в
+Сборка шлюза называет ещё три вещи: ворота (`gate`) — пока администратор не активирован в
 боте шлюза, интерфейс событий не берёт (бот не может писать тому, кто его не запускал: событие
-ушло бы в «не доставить» и пропало, а так оно ждёт, его видно в терминале и письмом), и
-колбэк доставки на аккаунт администратора (`on_delivered`) — доставка доказывает диалог.
+ушло бы в «не доставить» и пропало, а так оно ждёт, его видно в терминале и письмом); колбэк
+доставки на аккаунт администратора (`on_delivered`) — доставка доказывает диалог; таблицу событий
+живого меню (`live`, модуль `live.py`) — их интерфейс не рисует шаблоном, а открывает экран с
+кнопками, по одному за раз, чтобы два меню не погасили друг друга не в том порядке.
 
 Работает в процессе агента: договор тот же, каким интерфейс будет ходить к
 агенту по проводу.
@@ -40,10 +42,11 @@ from datetime import tzinfo
 from typing import Callable
 
 from awgbot.bot import notifier
+from awgbot.bot.events import live as live_
 from awgbot.bot.events import markup
 from awgbot.common import config
 from awgbot.bot import keyboards as kb
-from awgbot.proto.eventq import DELIVERED, FAILED_NETWORK, FAILED_OTHER, Digest, Event
+from awgbot.proto.eventq import DELIVERED, FAILED_NETWORK, FAILED_OTHER, Digest, Event, To
 from awgbot.render import digest as digest_words
 from awgbot.render import events as render
 
@@ -90,13 +93,16 @@ class _Tally:
 
 class Adapter:
     def __init__(self, bot, services, *, tz: Callable[[], tzinfo], href: Href | None = None,
-                 gate: Callable[[], bool] | None = None, on_delivered: Callable[[int], object] | None = None) -> None:
+                 gate: Callable[[], bool] | None = None, on_delivered: Callable[[int], object] | None = None,
+                 live: live_.Live | None = None) -> None:
         self._bot = bot
         self._services = services
         self._tz = tz
         self._href: Href = href if href is not None else (lambda kind, ident: None)
         self._gate = gate
         self._on_delivered = on_delivered
+        self._live: live_.Live = dict(live or {})
+        self._live_lock = asyncio.Lock()              # живое меню — одно за раз
         self._inflight: set[int] = set()              # отправлено, исход ещё не известен
         self._unacked: dict[int, str] = {}            # исход известен, очередь его ещё не приняла
         self._wake = asyncio.Event()
@@ -133,10 +139,14 @@ class Adapter:
         if self._gate is not None and not await asyncio.to_thread(self._gate):
             return 0                                  # своего канала ещё нет: события ждут в очереди
         batch = await asyncio.to_thread(events.pull, CHANNEL, 0, BATCH)
+        singles, digests = list(batch.events), list(batch.digests)
+        if self._live and digests:                    # живое меню из сводки — само по себе
+            digests, opened = live_.unfold(digests, await asyncio.to_thread(events.pending), self._live)
+            singles += opened
         busy = self._inflight | set(self._unacked)
-        fresh: list[Event | Digest] = [ev for ev in batch.events if ev.seq not in busy]
+        fresh: list[Event | Digest] = [ev for ev in singles if ev.seq not in busy]
         # сводка, чьи события уже в пути или ждут повтора подтверждения, второй раз не уходит
-        fresh += [d for d in batch.digests if not busy & set(d.seqs)]
+        fresh += [d for d in digests if not busy & set(d.seqs)]
         if fresh:
             await notifier.paced(fresh, self._send)
         return len(fresh)
@@ -150,6 +160,10 @@ class Adapter:
     # ── одно событие ─────────────────────────────────────────────────────────
 
     async def _one(self, ev: Event) -> None:
+        shown = None if ev.flaw else self._live.get(ev.kind)
+        if shown is not None:
+            await self._show(shown, ev)
+            return
         addrs = await asyncio.to_thread(self._addresses, ev)
         if not addrs:
             log.info("%s → %s: адреса в Telegram нет", ev.name, ev.role)
@@ -168,6 +182,27 @@ class Adapter:
         for tg_id in addrs:
             await notifier.send_event(self._bot, tg_id, text, keys, silent,
                                       on_sent=self._sent(ev.role, tg_id, note), on_fail=note)
+
+    async def _show(self, shown: live_.Show, ev: Event) -> None:
+        """Событие живого меню: открыто — «доставлено»; показывать нечего — нить снята."""
+        self._inflight.add(ev.seq)
+        try:
+            async with self._live_lock:
+                outcome = await live_.show(shown, ev)
+        finally:
+            self._inflight.discard(ev.seq)
+        if outcome != live_.NOTHING:
+            await asyncio.to_thread(self._ack, ev.seq, outcome)
+        elif ev.thread:
+            await asyncio.to_thread(self._withdraw, ev)
+        else:
+            await asyncio.to_thread(self._ack, ev.seq, FAILED_OTHER)
+
+    def _withdraw(self, ev: Event) -> None:
+        try:
+            self._services.agent.events.withdraw(ev.thread, To(ev.role, ev.pid))
+        except Exception as e:                        # noqa: BLE001 — событие ждёт: следующий такт попробует снова
+            log.warning("событие %s: нить %s не снята: %s", ev.seq, ev.thread, e)
 
     async def _digest(self, d: Digest) -> None:
         """Сводка после простоя одному адресату: одно сообщение без звука; исход — всем её событиям."""

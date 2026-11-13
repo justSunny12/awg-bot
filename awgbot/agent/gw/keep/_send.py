@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any, Final
 
+from awgbot.agent.gw import _question
 from awgbot.agent.gw._kit import Rec
 from awgbot.common.gwchan import gwkeep
 
@@ -146,7 +147,10 @@ def keep_ask_drop(k: "Keep") -> bool:
     вопрос был."""
     if not keep_ask(k):
         return False
-    k.p.db().set_state(GW_KEEP_ASK_KEY, "")
+    db = k.p.db()
+    with db.transaction():                     # вопрос и событие о нём — одним шагом
+        db.set_state(GW_KEEP_ASK_KEY, "")
+        _question.withdraw_keep(k.events)
     return True
 
 

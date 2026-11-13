@@ -70,17 +70,34 @@ class Agent:
         self.db.close()
 
 
+class _Asks:
+    """Вопросы агента, выпущенные событием очереди (и вытесненные новым того же раздела), — разделы
+    по порядку выпуска; `clear` — дальше считать только новые."""
+
+    def __init__(self, agent: Agent):
+        self._events = agent.s.agent.events
+        self._after = 0
+
+    def _rows(self) -> list:
+        return [e for e in self._events.recent(100, "gateway_question") if e.seq > self._after]
+
+    def clear(self) -> None:
+        rows = self._events.recent(1, "gateway_question")
+        self._after = rows[-1].seq if rows else self._after
+
+    def __eq__(self, other) -> bool:
+        return [e.fields["section"] for e in self._rows()] == other
+
+    def __repr__(self) -> str:
+        return repr([e.fields["section"] for e in self._rows()])
+
+
 class Wire:
     """Подставной канал: сервер слота `slot` ↔ агент."""
 
     def __init__(self, server, slot: int, agent: Agent, monkeypatch, *, caps=("keep1",)):
-        from awgbot.runtime import linkclient
         self.server, self.slot, self.agent, self.caps = server, slot, agent, caps
-        self.asks = []
-
-        async def ask(section):
-            self.asks.append(section)
-        monkeypatch.setattr(linkclient, "_ask", ask)
+        self.asks = _Asks(agent)
 
         async def send(kind, body=None, pad=0):
             agent.sent.append((kind, body))
@@ -241,7 +258,7 @@ def test_a_new_device_in_the_slot_is_asked_and_traffic_moves_either_way(server, 
     new = Agent(tmp_path, monkeypatch, fresh=True, name="new")
     w = Wire(server, 1, new, monkeypatch)
     h = w.hello()
-    assert h["body"]["why"] == "device" and w.asks == ["keep"] and new.sent == []
+    assert h["body"]["why"] == "device" and w.asks == ["keep_dev"] and new.sent == []
     assert new.s.cfg_questions() == ["keep_dev"]
     q = new.s.cfg_question("keep_dev")
     assert q["groups"] == ["тихие часы"]
@@ -281,7 +298,7 @@ def test_a_fresh_agent_without_a_block_gets_keep_none_and_a_touched_one_is_asked
     settings.set_value("quiet_hours.quiet_hours_start", 19)
     w = Wire(server, 1, b, monkeypatch)
     h = w.hello()
-    assert h["keep_new"] and not h["keep_fresh"] and w.asks == ["keep"] and b.sent == []
+    assert h["keep_new"] and not h["keep_fresh"] and w.asks == ["keep_same"] and b.sent == []
     b.close()
 
 

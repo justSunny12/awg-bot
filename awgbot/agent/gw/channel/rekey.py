@@ -5,7 +5,7 @@ import asyncio
 import contextlib
 from typing import TYPE_CHECKING, Any
 
-from awgbot.agent.gw.channel._ports import events_of, host
+from awgbot.agent.gw.channel._ports import asked, events_of, host
 from awgbot.agent.gw.channel._services import Rec
 from awgbot.agent.gw.channel.common import log
 from awgbot.agent.kernel.events import Emitter
@@ -44,7 +44,7 @@ class RekeyMixin:
         известно и правится), иначе событием."""
         if not said:
             return
-        pkg = host().package                              # крючки правки и вопроса — на пакете
+        pkg = host().package                              # крючок правки — на пакете
         try:
             if msg and pkg._edit is not None and await pkg._edit(int(msg[0]), int(msg[1]), EDIT_WORDS[said]):
                 return
@@ -61,9 +61,9 @@ class RekeyMixin:
             await self._send("link_ack", res["reply"], pad=h.gwlink.PAD_DELTA)
         if res.get("replaced"):
             await self._rekey_say("superseded", res["replaced"])
-        if res.get("ask") and h.package._ask is not None:
+        if res.get("ask"):
             try:
-                await h.package._ask("link")
+                await asyncio.to_thread(asked, self.services, "link")
             except Exception as e:                        # noqa: BLE001
                 log.warning("канал линка: приглашение о ключах линка не показано: %s", e)
 

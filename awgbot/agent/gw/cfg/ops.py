@@ -113,6 +113,9 @@ class Cfg:
     def question(self, section: str) -> Rec | None:
         return _ask.question(self, section)
 
+    def announce(self, *, again: bool) -> list[str]:
+        return _ask.announce(self, again=again)
+
     def mail_differs(self, value: Rec) -> list[str]:
         return _ask.mail_differs(self, value)
 

@@ -526,7 +526,6 @@ class _Chat:
             return True
 
         monkeypatch.setattr(linkclient, "_edit", edit)
-        monkeypatch.setattr(linkclient, "_ask", None)
 
     async def notified(self, svc) -> list[str]:
         """Что ушло отдельным сообщением: ждущие события очереди — доставкой интерфейса в чат."""

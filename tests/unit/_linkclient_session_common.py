@@ -260,16 +260,24 @@ class _CfgAgent(_Agent):
 
 @pytest.fixture()
 def cfg_hooks(monkeypatch):
-    """Крючки уведомления и вопроса — записывают, что ушло человеку."""
+    """Крючок уведомления и события вопроса — записывают, что ушло человеку (у подставного агента
+    своей очереди нет: события вопроса принимает строгая заглушка выпуска)."""
+    from awgbot.agent.gw.channel import _ports
+    from awgbot.agent.kernel.events import LogEmitter
+    from awgbot.proto import events as ev
     got = {"notes": [], "asks": []}
 
     async def notify(text):
         got["notes"].append(text)
 
-    async def ask(section):
-        got["asks"].append(section)
+    class _Asks(LogEmitter):
+        def emit(self, kind, variant="", fields=None, **kw):
+            super().emit(kind, variant, fields, **kw)
+            if kind == ev.evt_gateway_question_pending:
+                got["asks"].append(dict(fields or {})["section"])
+    asks = _Asks(strict=True)
     monkeypatch.setattr(linkclient, "_notify", notify)
-    monkeypatch.setattr(linkclient, "_ask", ask)
+    monkeypatch.setattr(_ports, "events_of", lambda services: asks)
     return got
 
 

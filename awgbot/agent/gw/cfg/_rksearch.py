@@ -11,6 +11,7 @@ import json
 import time
 from typing import TYPE_CHECKING, Final
 
+from awgbot.agent.gw import _question
 from awgbot.agent.gw._kit import Rec, log
 from awgbot.agent.gw.cfg._rekey import RK_LOCK
 from awgbot.common import wgconf
@@ -129,6 +130,8 @@ def _tick(c: "Cfg", st: Rec, now: float) -> Rec:
             # сервер так и не повёл переход (через сутки он снимает его и сам) —
             # снимаем и правим приглашение: иначе в чате висели бы живые кнопки
             s.rk_save({})
+            if state == "asked":
+                _question.withdraw(c.events, "link")
             if st.get("auto"):
                 log.info("gateway: смена ключей без вопроса снята — сервер её не повёл")
                 return quiet                           # запроса человек не видел — только журнал

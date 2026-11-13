@@ -12,13 +12,13 @@ _REKEY_ASKED = {"id": "0a1b2c3d4e5f", "state": "asked", "fp": "ab12 cd34"}
 
 
 async def _invite(services, bot):
-    """Крючок канала после link_next: первое в очереди — новым живым меню."""
+    """Событие вопроса после link_next: первое в очереди — новым живым меню."""
     from awgbot.bot.handlers.gateway import ask
     await ask.show_cfg_question(bot, services, config.ADMIN_ID)
 
 
 def _withdraw(kind: str):
-    """Приглашение показано крючком канала, затем сервер отозвал запрос
+    """Приглашение показано по событию вопроса, затем сервер отозвал запрос
     (cancel) или прислал новый (replaced): прежнее приглашение правится
     крючком правки так же, как его ставит main — текст без клавиатуры."""
     async def run(services, bot):
@@ -29,8 +29,8 @@ def _withdraw(kind: str):
         async def edit(chat_id, message_id, text):
             await bot.edit_message_text(text, chat_id=chat_id, message_id=message_id, reply_markup=None)
             return True
-        prev = linkclient._edit, linkclient._ask
-        linkclient._edit, linkclient._ask = edit, None
+        prev = linkclient._edit
+        linkclient._edit = edit
         try:
             client = linkclient.LinkClient(services)
             if kind == "cancel":
@@ -40,7 +40,7 @@ def _withdraw(kind: str):
                                                       "replaced": services.rekey_state().get("msg")}
                 await client._rekey_next({"id": "1b2c3d4e5f6a"})
         finally:
-            linkclient._edit, linkclient._ask = prev
+            linkclient._edit = prev
     return run
 
 

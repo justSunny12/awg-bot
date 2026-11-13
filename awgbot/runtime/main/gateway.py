@@ -132,13 +132,20 @@ async def run_gateway() -> None:
     services.agent.events.own_channel_by(attn.own_channel, eager=_eventmail.NOBOT_EAGER)
     services.agent.events.mail_by(_eventmail.mailer(services, lambda: config.TZ,
                                                     ready=lambda: services.egress_probe() is not None))
+    from awgbot.proto import events as ev
+
+    async def _question(e) -> bool:
+        # вопрос сервера (почта, аплинк, администратор, ключи линка, настройки шлюза) — живым меню:
+        # первый вопрос очереди новым сообщением в чате администратора
+        return await gateway_handlers.show_question_event(bot, services, config.ADMIN_ID,
+                                                          str(e.fields.get("section") or ""))
     events_adapter = _EventsAdapter(bot, services, tz=lambda: config.TZ, href=_events_href.of(services),
-                                    gate=attn.own_channel, on_delivered=attn.mark)
+                                    gate=attn.own_channel, on_delivered=attn.mark,
+                                    live={ev.evt_gateway_question_pending: _question})
     services.agent.events.on_emitted(events_adapter.wake)
     _bgtask.spawn(events_adapter.run(), name="events-telegram")
 
     # замечания при запуске — событием очереди (слова — шаблон интерфейса), как у шлюза без бота
-    from awgbot.proto import events as ev
     try:
         warns = await asyncio.to_thread(preflight.collect_warnings_gateway, services)
         if warns:
@@ -172,8 +179,13 @@ async def run_gateway() -> None:
 
     # перезагрузка хоста — событием очереди; у шлюза без бота её не говорят (там вход её не зовёт)
     await pkg._announce_reboot(bot, services.db, "агента", gateway_events=services.agent.events)
+    # Висящие вопросы — событиями очереди, о которых она ещё не говорит. На обычном старте показанное
+    # (доставленное) меню заново не открывается; после смены токена — вопросы показывает новый бот, когда
+    # скажет о себе: прежний, отозванный, их показать уже не может
+    note_pending = False
     try:
-        if not token_dead and await asyncio.to_thread(services.cfg_token_note_pending):
+        note_pending = not token_dead and await asyncio.to_thread(services.cfg_token_note_pending)
+        if note_pending:
             from awgbot.bot.notifier import notify_one
             from awgbot.bot import texts as _texts
 
@@ -181,13 +193,19 @@ async def run_gateway() -> None:
                 # по факту доставки — и отложенным повтором 429, когда notify_one уже вернул None:
                 # по возврату отметка оставалась, и сообщение пришло бы ещё раз на следующем старте
                 await asyncio.to_thread(services.cfg_token_note_clear)   # не дошло — скажем при следующем старте
-                # вопросы из того же документа показывал бы прежний, мёртвый бот
-                from awgbot.bot.handlers import gateway as gateway_handlers
-                await gateway_handlers.show_cfg_question(bot, services, config.ADMIN_ID)
+                # сообщение дошло до администратора в новом боте — диалог с ним есть (вопросы откроются
+                # здесь же, а не после /start), затем вопросы из того же документа
+                await asyncio.to_thread(attn.mark, config.ADMIN_ID)
+                await asyncio.to_thread(services.cfg_announce_questions, True)
 
             await notify_one(bot, config.ADMIN_ID, _texts.GW_TOKEN_SWITCHED, on_message=_switched)
     except Exception as e:                               # noqa: BLE001
         log.warning("итог смены токена не ушёл: %s", e)
+    if not token_dead and not note_pending:
+        try:
+            await asyncio.to_thread(services.cfg_announce_questions, False)
+        except Exception as e:                           # noqa: BLE001
+            log.warning("gateway: висящие вопросы не выпущены событиями: %s", e)
 
     # Планировщик — СТРОГО после финишера, как у роли основного бота. Его стартовая
     # проверка обновлений укладывается в секунду, и, запущенная раньше, она
@@ -217,11 +235,6 @@ async def run_gateway() -> None:
                 return False
         linkclient.set_edit(_chan_edit)
 
-        async def _chan_ask(section: str) -> None:
-            # вопрос с сервера AWG (почта, аплинк, настройки шлюза) — живым меню (первый в очереди)
-            from awgbot.bot.handlers import gateway as gateway_handlers
-            await gateway_handlers.show_cfg_question(bot, services, config.ADMIN_ID)
-        linkclient.set_ask(_chan_ask)
         linkclient.ensure(services)
     except Exception as e:                               # noqa: BLE001
         log.warning("канал линка: клиент не поднят: %s", e)

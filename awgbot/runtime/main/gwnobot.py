@@ -83,14 +83,19 @@ async def run_gateway_nobot() -> None:
     # планировщик — после итога обновления, как у входа с ботом
     scheduler = setup_gateway_scheduler(services, None, send=mail.deliver, resend=mail.resend)
 
+    # висящие вопросы — событиями очереди (ждут `awg-bot events --pending` и счётчика снимка), о каждом,
+    # о котором в очереди ещё нет ждущего события: ответ на них — `awg-bot ask`
+    try:
+        await asyncio.to_thread(services.cfg_announce_questions, True)
+    except Exception as e:                               # noqa: BLE001
+        log.warning("gateway: висящие вопросы не выпущены событиями: %s", e)
+
     # канал до сервера AWG: уведомления — приёмнику; правки сообщений нет вовсе (крючок не
     # ставится: клиент канала без него говорит отдельным уведомлением и не строит текстов
-    # бота для сообщения, которого у шлюза без бота быть не может); вопрос документа ждёт `awg-bot ask`
+    # бота для сообщения, которого у шлюза без бота быть не может); вопрос документа — событием
+    # очереди и строкой журнала (клиент канала), ответ на него — `awg-bot ask`
     try:
-        async def _chan_ask(section: str) -> None:
-            log.info("канал линка: вопрос сервера AWG (%s) ждёт ответа на шлюзе — sudo awg-bot ask", section)
         linkclient.set_notify(mail.say)
-        linkclient.set_ask(_chan_ask)
         linkclient.ensure(services)
     except Exception as e:                               # noqa: BLE001
         log.warning("канал линка: клиент не поднят: %s", e)

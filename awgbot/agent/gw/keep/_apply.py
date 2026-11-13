@@ -13,6 +13,7 @@ import json
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Final
 
+from awgbot.agent.gw import _question
 from awgbot.agent.gw._kit import Rec, log
 from awgbot.agent.gw.keep._send import (GW_KEEP_ANSWERED_KEY, GW_KEEP_ASK_KEY, GW_KEEP_FW_PENDING_KEY,
                                         GW_KEEP_MSG_KEY, GW_KEEP_SYNCED_KEY, GW_KEEP_TRAFFIC_GOT_KEY, keep_ask,
@@ -121,8 +122,9 @@ def keep_fw_finish(k: "Keep", *, throttled: bool = True) -> bool:
 
 def keep_back_in(k: "Keep", body: Rec) -> Rec:
     """keep_back с сервера. {"action": "send" — отправить своё (после
-    применения или без него) | "ask" — вопрос в чате | "wait" — вопрос
-    уже висит по тому же блоку или применение не удалось: своё не шлётся}.
+    применения или без него) | "ask" — вопрос человеку (`section` — его раздел
+    очереди) | "wait" — вопрос уже висит по тому же блоку или применение не
+    удалось: своё не шлётся}.
     Блок того же устройства, применённый молча, — событием: встал или нет."""
     db = k.p.db()
     why = str(body.get("why") or "")
@@ -152,7 +154,7 @@ def keep_back_in(k: "Keep", body: Rec) -> Rec:
     db.set_state(GW_KEEP_ASK_KEY, json.dumps(ask, ensure_ascii=False))
     if held and held.get("hash") == digest and held.get("why") == why:
         return {"action": "wait"}                      # тот же вопрос уже в чате — молча обновлён
-    return {"action": "ask"}
+    return {"action": "ask", "section": keep_section(k)}
 
 
 def _moment(at: Any) -> Rec:
@@ -203,8 +205,10 @@ def keep_answer(k: "Keep", accept: bool) -> Rec:
             out["error"] = res["error"]
             return out
     db = k.p.db()
-    db.set_state(GW_KEEP_ANSWERED_KEY, str(ask.get("hash") or ""))
-    db.set_state(GW_KEEP_SYNCED_KEY, "1")
-    db.set_state(GW_KEEP_ASK_KEY, "")
-    db.set_state(GW_KEEP_MSG_KEY, "")      # ответ правит это сообщение сам
+    with db.transaction():                 # ответ, снятый вопрос и событие о нём — одним шагом
+        db.set_state(GW_KEEP_ANSWERED_KEY, str(ask.get("hash") or ""))
+        db.set_state(GW_KEEP_SYNCED_KEY, "1")
+        db.set_state(GW_KEEP_ASK_KEY, "")
+        db.set_state(GW_KEEP_MSG_KEY, "")      # ответ правит это сообщение сам
+        _question.withdraw_keep(k.events)
     return out

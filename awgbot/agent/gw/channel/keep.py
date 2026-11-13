@@ -7,7 +7,7 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING
 
-from awgbot.agent.gw.channel._ports import host
+from awgbot.agent.gw.channel._ports import asked, host
 from awgbot.agent.gw.channel._services import Rec
 from awgbot.agent.gw.channel.common import log
 
@@ -22,7 +22,6 @@ class KeepMixin:
     _keep_ready = False                    # сервер в этой сессии ответил на hello о копии настроек
 
     async def _keep_reply(self: Client, msg: Rec) -> None:
-        pkg = host().package                              # крючки — на пакете: их ставит вход
         kind = msg.get("t")
         if kind in ("keep_ok", "keep_none"):
             # предлагать серверу нечего: висящий вопрос снят (иначе «вернуть»
@@ -45,11 +44,10 @@ class KeepMixin:
             return
         if res.get("action") == "ask":
             self._keep_ready = False
-            if pkg._ask is not None:
-                try:
-                    await pkg._ask("keep")
-                except Exception as e:                    # noqa: BLE001
-                    log.warning("канал линка: вопрос о настройках из бэкапа не показан: %s", e)
+            try:
+                await asyncio.to_thread(asked, self.services, str(res.get("section") or "keep"))
+            except Exception as e:                        # noqa: BLE001
+                log.warning("канал линка: вопрос о настройках из бэкапа не показан: %s", e)
             return
         self._keep_ready = True
         await self.keep_push(force=True)

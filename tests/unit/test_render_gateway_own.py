@@ -185,7 +185,8 @@ KEYS_OUTCOMES = {"superseded": (ev.evt_gateway_link_keys_superseded, ""),
 def test_the_rekey_tick_names_the_outcomes_of_the_events():
     saved: list = []
     c = SimpleNamespace(p=SimpleNamespace(svc=SimpleNamespace(rk_save=saved.append,
-                                                              rk_apply_file=lambda name: True)))
+                                                              rk_apply_file=lambda name: True)),
+                        events=LogEmitter(strict=True))
     asked = {"state": "asked", "at": 1.0, "msg": [1, 2]}
     assert _rksearch._tick(c, asked, 1.0 + _rksearch.SEARCH_SECONDS + 1)["say"] == "expired"
     switched = {"state": "switched", "switched_at": 1.0, "msg": [1, 2]}

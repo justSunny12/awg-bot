@@ -3,11 +3,16 @@
 Одно живое меню — один вопрос: остальные ждут в очереди (аплинк, администратор,
 почта, копия настроек шлюза — в этом порядке); решил одно — открывается
 следующее. Срока у вопроса нет.
+
+Что вопрос ждёт человека, говорит событие (`agent/gw/_question.py`): его выпускает
+клиент канала, когда вопрос повис по слову сервера, и старт процесса — о висящих
+вопросах, о которых очередь ещё не говорит (`announce`).
 """
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from awgbot.agent.gw import _question
 from awgbot.agent.gw._kit import Rec
 from awgbot.agent.gw.cfg import _decide, _id1
 from awgbot.agent.kernel.keys import pubkey_or_empty
@@ -28,6 +33,12 @@ def questions(c: "Cfg") -> list[str]:
     # очередь та же, что прежде
     return c.rekey.pending_section() + [keep if s == "keep" else s for s in id1.QUESTION_SECTIONS
                                         if s in wait or (s == "keep" and keep)]
+
+
+def announce(c: "Cfg", *, again: bool) -> list[str]:
+    """Старт процесса: событие о каждом висящем вопросе, о котором очередь ещё не говорит
+    (`_question.announce`: `again` — после смены бота). Ответ — разделы, о которых выпущено."""
+    return _question.announce(c.events, questions(c), again=again)
 
 
 def question(c: "Cfg", section: str) -> Rec | None:

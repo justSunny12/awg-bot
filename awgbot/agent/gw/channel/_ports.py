@@ -13,8 +13,8 @@
 тесты.
 
 Очередь событий установки — у агента прежнего объекта (`events_of`): итоги, о
-которых клиент говорит сам (смена ключей линка, команда обновления), он
-выпускает в неё.
+которых клиент говорит сам (смена ключей линка, команда обновления), и вопросы
+человеку, повисшие по слову сервера (`asked`), он выпускает в неё.
 """
 from __future__ import annotations
 
@@ -22,7 +22,9 @@ import asyncio
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Protocol, Sequence
 
+from awgbot.agent.gw import _question
 from awgbot.agent.gw.channel._services import Rec, Services
+from awgbot.agent.gw.channel.common import log
 from awgbot.agent.kernel.events import Emitter, LogEmitter
 
 
@@ -117,7 +119,6 @@ class Rand(Protocol):
 class Package(Protocol):
     """Пакет прежнего пути: крючки бота ставит вход, адрес, порт и задержки подменяют тесты."""
     _notify: Hook | None
-    _ask: Hook | None
     _edit: Hook | None
     _BACKOFF: tuple[int, ...]
     random: Rand
@@ -164,3 +165,12 @@ def events_of(services: Services) -> Emitter:
     без агента (собранного отдельно, подставного) очереди нет — выпуск строкой журнала."""
     events: Emitter | None = getattr(getattr(services, "agent", None), "events", None)
     return events if events is not None else LogEmitter()
+
+
+def asked(services: Services, section: str) -> None:
+    """Вопрос раздела повис по слову сервера и ждёт человека — событием очереди установки (зовётся
+    в потоке: запись базы). У шлюза без бота (токена бота нет) — и строкой журнала, как прежде:
+    ответ ждёт терминала."""
+    _question.asked(events_of(services), section)
+    if not host().config.BOT_TOKEN:
+        log.info("канал линка: вопрос сервера AWG (%s) ждёт ответа на шлюзе — sudo awg-bot ask", section)

@@ -226,7 +226,7 @@ async def test_the_channel_hooks_go_to_the_receiver_and_the_question_waits(monke
         assert run.sched_kw["resend"] == box.resend
         assert linkclient._notify == box.say, "уведомления канала — не приёмнику"
         assert linkclient._edit is None, "у шлюза без бота поставлен крючок правки сообщений — править нечего"
-        await linkclient._ask("mail")                      # вопрос ждёт терминала: ничего не падает и не шлёт
+        assert not hasattr(linkclient, "_ask"), "вопрос ждёт терминала событием очереди, а не крючком"
         await linkclient._notify("DUMMY <b>note</b>")
         assert any(r.name == "awgbot.gwmail" and r.levelno == logging.INFO and "DUMMY note" in r.getMessage()
                    for r in caplog.records), "уведомление канала не дошло до журнала"

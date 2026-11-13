@@ -47,13 +47,18 @@ async def test_questions_go_to_the_menu_and_the_client_says_nothing_itself(gatew
 
 
 async def test_a_broken_hook_does_not_lose_the_answer(gateway_role, conf, monkeypatch):
-    """Чат недоступен (Telegram не ответил) — ответ серверу всё равно ушёл."""
+    """Чат недоступен (Telegram не ответил), событие вопроса не легло в очередь — ответ серверу
+    всё равно ушёл."""
+    from awgbot.agent.gw.channel import _ports
     agent = _CfgAgent({**_CfgAgent().result, "ask": ["mail"]})
 
     async def boom(*a):
         raise RuntimeError("Telegram недоступен")
+
+    def refused(*a):
+        raise RuntimeError("очередь событий недоступна")
     monkeypatch.setattr(linkclient, "_notify", boom)
-    monkeypatch.setattr(linkclient, "_ask", boom)
+    monkeypatch.setattr(_ports, "events_of", refused)
     client = _live_client(agent)
     await client._apply_cfg({"t": "cfg", "gen": 7})
     assert [m["t"] for m in _sent(client)].count("cfg_ack") == 1 and agent.pending == {}

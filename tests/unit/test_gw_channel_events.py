@@ -93,7 +93,6 @@ def chat(monkeypatch):
         got.edits.append((chat_id, message_id, text))
         return got.ok
     monkeypatch.setattr(linkclient, "_edit", edit)
-    monkeypatch.setattr(linkclient, "_ask", None)
     return got
 
 

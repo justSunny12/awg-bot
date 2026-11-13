@@ -4,9 +4,9 @@
 Цена ошибки: прежний путь, отдающий копию модуля, а не его самого, — подмена
 теста (`upd.PAUSE_S`, `upd.svc_busy_wait`) ставится на копию, а код читает
 своё, и пауза набора или срок «занят» в бою не те, что проверены; крючок бота,
-поставленный входом на пакет (`set_notify`, `set_ask`, `set_edit`), не тот, что
-читают части, — итог смены ключей и вопрос о документе молча не приходят в
-чат; клиент процесса, которого бот и гостевой канал читают прямо
+поставленный входом на пакет (`set_notify`, `set_edit`), не тот, что читают
+части, — итог смены ключей молча не приходит в чат; вопрос, не ставший
+событием очереди сборки, — тоже; клиент процесса, которого бот и гостевой канал читают прямо
 (`linkclient._client`), — не тот, что держит сессию; переходник к модулю
 прежнего слоя, взявший модуль раньше вызова, — подмена атрибута модуля в тесте
 до тела не доходит; протокол сервисов, отставший от тела, — строгая проверка
@@ -159,23 +159,17 @@ async def test_the_process_client_by_the_old_path_is_the_one_the_parts_use(monke
         assert linkclient.role() == "active", "роль — со слов сервера у сервисов клиента процесса"
         assert linkclient.view() == {"online": False, "role": ""}, "панели роль — только при открытой сессии"
 
-        # крючки, поставленные на прежнем пакете, доходят до частей; итог, который правкой
-        # сказать не вышло, — в очередь событий агента сервисов клиента
+        # крючок, поставленный на прежнем пакете, доходит до частей; итог, который правкой
+        # сказать не вышло, и вопрос — в очередь событий агента сервисов клиента
         world.agent = types.SimpleNamespace(events=eventkit.queue_at(tmp_path / "ev.db"))   # type: ignore[attr-defined]
         edits: list[tuple[int, int, str]] = []
-        asks: list[str] = []
 
         async def edit(chat: int, mid: int, text: str, **kw: Any) -> bool:
             edits.append((chat, mid, text))
             return chat == 1
 
-        async def ask(section: str) -> None:
-            asks.append(section)
-
         linkclient.set_edit(edit)
-        linkclient.set_ask(ask)
-        monkeypatch.setattr(linkclient, "_edit", edit)            # снятие крючков после теста
-        monkeypatch.setattr(linkclient, "_ask", ask)
+        monkeypatch.setattr(linkclient, "_edit", edit)            # снятие крючка после теста
         await client._rekey_say("superseded", (1, 7))
         await client._rekey_say("withdrawn", (2, 8))
         assert edits == [(1, 7, channel.rekey.REPLACED), (2, 8, channel.rekey.WITHDRAWN)]
@@ -183,6 +177,7 @@ async def test_the_process_client_by_the_old_path_is_the_one_the_parts_use(monke
             "правка не вышла — событием")
         world.keep_back_in = lambda msg: {"action": "ask"}       # type: ignore[attr-defined]
         await client._keep_reply({"t": "keep_back"})
+        asks = [e.fields["section"] for e in eventkit.queued(world, ev.evt_gateway_question_pending)]
         assert asks == ["keep"] and client._keep_ready is False
     finally:
         await linkclient.shutdown()

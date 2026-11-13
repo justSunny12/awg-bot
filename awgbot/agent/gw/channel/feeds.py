@@ -6,7 +6,7 @@ import asyncio
 import contextlib
 from typing import TYPE_CHECKING, Any, cast
 
-from awgbot.agent.gw.channel._ports import host
+from awgbot.agent.gw.channel._ports import asked, host
 from awgbot.agent.gw.channel._services import Rec
 from awgbot.agent.gw.channel.common import log
 from awgbot.common.gwchan import gwownlists, gwservices
@@ -140,25 +140,24 @@ class FeedsMixin:
 
     async def _apply_cfg(self: Client, msg: Rec) -> None:
         """Документ с сервера: проверить, применить по разделам, ответить cfg_ack;
-        итог человеку — событием модуля документа; вопросы о почте и аплинке — живым меню.
+        итог человеку — событием модуля документа; вопросы о почте, аплинке и администраторе — событием
+        вопроса (в чате бота шлюза его открывает живое меню).
 
         Применение — в потоке (рестарт юнита и линка идут секунды). Ответ
         сначала в очередь: транзакция могла перезапустить линк, и сессия, по
         которой пришёл документ, умерла — тогда ответ уйдёт первым сообщением
         новой; ушёл сейчас — очередь пуста."""
-        pkg = host().package                              # крючок вопроса — на пакете
         result = await asyncio.to_thread(self.services.apply_cfg, msg)
         ack = result["ack"]
         await asyncio.to_thread(self.services.cfg_ack_pending_put, ack)
         await self.flush_cfg_ack()
         for section in ([] if result.get("restart") else result.get("ask") or []):
             # при перезапуске на новом токене вопрос показал бы прежний, отозванный
-            # бот — их покажет агент после старта
-            if pkg._ask is not None:
-                try:
-                    await pkg._ask(section)
-                except Exception as e:                    # noqa: BLE001
-                    log.warning("канал линка: вопрос о разделе %s не показан: %s", section, e)
+            # бот — событие о нём выпустит агент после старта, когда новый бот скажет о себе
+            try:
+                await asyncio.to_thread(asked, self.services, section)
+            except Exception as e:                        # noqa: BLE001
+                log.warning("канал линка: вопрос о разделе %s не показан: %s", section, e)
         if result.get("restart"):
             # новый токен бота в env: ответ серверу уже ушёл или лежит в очереди
             # (уйдёт первым словом новой сессии) — перезапуск вне своего cgroup

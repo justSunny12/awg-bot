@@ -58,9 +58,11 @@ class _Start:
                 await on_message(object())
             return st.notify_ok or None
 
-        async def show_question(bot, services, chat_id):
-            st.events.append("question")
-            return True
+        def announce(services, again=False):
+            # висящие вопросы — событиями: после смены токена (again) — «question», на обычном старте —
+            # «announce» (доставленное там не повторяется)
+            st.events.append("question" if again else "announce")
+            return []
 
         async def noop(*a, **k):
             return None
@@ -88,6 +90,7 @@ class _Start:
                 pass
 
         from awgbot.bot.handlers import gateway as gh
+        from awgbot.domain.gateway import GatewayServices
         from awgbot.runtime import linkclient, poolprobe, preflight, scheduler
         monkeypatch.setattr(notifier, "set_email_fallback", lambda fn: None)
         monkeypatch.setattr(notifier, "notify_one", notify_one)
@@ -100,7 +103,7 @@ class _Start:
         monkeypatch.setattr(poolprobe, "run", noop)
         monkeypatch.setattr(gh, "restore_panel_after_restart", noop)
         monkeypatch.setattr(gh, "send_first_panel", noop)
-        monkeypatch.setattr(gh, "show_cfg_question", show_question)
+        monkeypatch.setattr(GatewayServices, "cfg_announce_questions", announce)
         monkeypatch.setattr(scheduler, "setup_gateway_scheduler", lambda s, b: _Sched())
         monkeypatch.setattr(linkclient, "ensure", lambda s: st.events.append("channel"))
         monkeypatch.setattr(linkclient, "shutdown", noop)
