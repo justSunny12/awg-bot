@@ -1,0 +1,31 @@
+# Обращения переходников прежнего слоя к модулям агента (agentports_*.py, agentwire.py,
+# agentmods.py под awgbot/domain/**) к объекту общей базы — атрибут `.db`/`._db`, вызов метода
+# у имени `db`, getattr(…, "db"): «файл число». Сторож —
+# tests/unit/test_arch_down_legacy_reach.py. Числа только убывают: порт спрашивает модуль его
+# договором — число опускается, файл без обращений — строка снимается. Новых строк не появляется.
+awgbot/domain/gateway/agentports_cfg.py 1
+awgbot/domain/gateway/agentports_host.py 1
+awgbot/domain/gateway/agentports_keep.py 1
+awgbot/domain/gateway/agentports_lan.py 1
+awgbot/domain/gateway/agentports_mon.py 2
+awgbot/domain/gateway/agentports_own.py 1
+awgbot/domain/gateway/agentports_report.py 1
+awgbot/domain/gateway/agentports_ssh.py 1
+awgbot/domain/gateway/agentports_svc.py 1
+awgbot/domain/gateway/agentports_upd.py 1
+awgbot/domain/gateway/agentwire.py 1
+awgbot/domain/services/agentports_backups.py 11
+awgbot/domain/services/agentports_devices.py 5
+awgbot/domain/services/agentports_firewall.py 2
+awgbot/domain/services/agentports_mail.py 2
+awgbot/domain/services/agentports_migration.py 23
+awgbot/domain/services/agentports_routing.py 14
+awgbot/domain/services/agentports_slots_chan.py 14
+awgbot/domain/services/agentports_slots_join.py 8
+awgbot/domain/services/agentports_slots_link.py 13
+awgbot/domain/services/agentports_slots_link_nb.py 1
+awgbot/domain/services/agentports_subscription.py 8
+awgbot/domain/services/agentports_traffic.py 9
+awgbot/domain/services/agentports_updates_copy.py 1
+awgbot/domain/services/agentports_updates_fleet.py 4
+awgbot/domain/services/agentwire.py 20

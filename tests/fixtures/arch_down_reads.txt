@@ -1,0 +1,26 @@
+# Разрешённые чтения чужого ресурса — пары из `reads` реестра awgbot/proto/owners.toml:
+# «вид имя ← читатель». Сторож — tests/unit/test_arch_down_shared_layers.py. Перечень только
+# убывает: чтение заменено операцией договора владельца — строка снимается, потолок в тесте
+# опускается.
+conf bot/bot.env ← bot
+db claims ← agent.devices
+db claims ← agent.users
+db client_grace ← agent.users
+db client_pause ← agent.users
+db client_quota ← agent.users
+db client_subscription ← agent.users
+db clients ← agent.devices
+db device_traffic ← agent.devices
+db devices ← agent.slots
+db devices ← agent.users
+db gateways ← agent.devices
+db identities ← agent.devices
+db identities ← agent.reserve.pair
+db identities ← agent.users
+db participant_roles ← agent.reserve.pair
+file /var/lib/awg-bot/ui-4.2.json ← bot
+file /var/lib/awg-bot/ui-in.json ← agent.backups
+file /var/lib/awg-bot/ui-in.json ← agent.reserve
+netns awg-guest ← core.net
+netns awg-quo ← core.net
+state st_migration ← agent.devices
