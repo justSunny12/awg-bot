@@ -149,6 +149,7 @@ def test_run_threadsafe_without_a_loop_is_silent(monkeypatch):
 # ── кто зовёт ───────────────────────────────────────────────────────────────
 
 async def test_the_bot_restart_from_service_pauses_the_line_before_the_restart(lead, monkeypatch, fake_bot):
+    from awgbot.bot import roles
     from awgbot.bot.sections import svc
     order: list = []
 
@@ -158,7 +159,8 @@ async def test_the_bot_restart_from_service_pauses_the_line_before_the_restart(l
     monkeypatch.setattr(lead.s, "restart_bot", lambda: order.append("restart"))
     monkeypatch.setattr(lead.s, "set_restart_wait", lambda *a: None)
     nav = FakeMessage("…", chat_id=1, user_id=1, bot=fake_bot)
-    ctx = types.SimpleNamespace(cb=FakeCallback(message=nav, user_id=1, bot=fake_bot), services=lead.s)
+    ctx = types.SimpleNamespace(cb=FakeCallback(message=nav, user_id=1, bot=fake_bot), services=lead.s,
+                                br=roles.MAIN)
     await svc._bot_restart(ctx)
     assert len(order) == 2 and order[-1] == "restart", order
     assert order[0][0] == "run" and [a[:2] for a in order[0][1]] == [("send", "qpause"), ("gwlink", 1), ("gwlink", 2)], \
