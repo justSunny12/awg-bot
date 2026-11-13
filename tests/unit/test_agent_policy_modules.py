@@ -158,6 +158,7 @@ EXPECT: dict[str, tuple[frozenset[str], str | None]] = {
     # «работает» отдельным чтением — владелец
     "routing.state": (ADMIN, None),
     "routing.provision": (ADMIN, None),
+    "routing.probe": (ADMIN, None),
     "routing.switch": (ADMIN, None),
     "routing.profiles_put": (ADMIN, None),
     "routing.counts": (OWNER_TOO, "profile"),
@@ -174,7 +175,7 @@ EXPECT: dict[str, tuple[frozenset[str], str | None]] = {
     "routing.domains_add": (HOLDER_TOO, "self"),
     "routing.domain_remove": (HOLDER_TOO, "self"),
     "routing.domains_clear": (HOLDER_TOO, "self"),
-    "routing.lists_refresh": (NOBODY, None),
+    "routing.lists_refresh": (ADMIN, None),
     # slots: слоты шлюзов и их экраны — администратор
     "slots.list": (ADMIN, None),
     "slots.get": (ADMIN, None),
@@ -305,7 +306,7 @@ def test_every_operation_of_the_nine_contracts_has_a_row_in_the_table():
     extra = sorted(set(EXPECT) - set(SIGNATURES))
     assert not missing, f"операции без строки в таблице: {missing}"
     assert not extra, f"строки таблицы без операции в договоре: {extra}"
-    assert len(EXPECT) == 137, len(EXPECT)
+    assert len(EXPECT) == 138, len(EXPECT)
 
 
 # ── отдельные случаи ─────────────────────────────────────────────────────────

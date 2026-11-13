@@ -6,8 +6,9 @@
 идёт), вид — словарём прежней сборки (bot/screens/slots), тексты и клавиатуры прежние. Подпись,
 предпочтительный слот и тумблер «SMB в туннеле» — операции агента под ключом нажатия; отказ со
 словами — словами реестра отказов (bot/texts/refusals/slots.py), без слов — наверх. Чего у агента
-для этих экранов пока нет (экран «🛰 Шлюзы», переключение трафика, VPN-транзит и подсети слота,
-снятие, замер пинга, строка набора обновлений), — мостом (slotbridge).
+для этих экранов пока нет (строки слотов экрана «🛰 Шлюзы», VPN-транзит и подсети слота, снятие,
+замер пинга, строка набора обновлений), — мостом (slotbridge). Переключение трафика на слот —
+операция модуля маршрутизации (`routing.switch`).
 
 Обработчики регистрируются импортом из slots.py на прежнем месте роутера настроек: фильтры не
 пересекаются с соседними, порядок проверки прежний.
@@ -215,10 +216,15 @@ async def gw_slot_switch_ask(cb: CallbackQuery, callback_data: GwSlotCB, agent):
 
 @router.callback_query(GwSlotCB.filter(F.action == "switch_yes"))
 async def gw_slot_switch_yes(cb: CallbackQuery, callback_data: GwSlotCB, agent):
+    """Переключение трафика рукой — операцией маршрутизации `routing.switch`; слот уже несёт
+    трафик — ничего не меняется, отказ со словами (замок занят автоматом, слота нет) — всплывашкой."""
+    slot = int(callback_data.slot)
     try:
-        slot = await slotbridge.switch(callback_data.slot)
-    except slotbridge.Refused as e:
-        await cb.answer(ui.toast(e.cause), show_alert=True)
+        await agent.routing.switch(slot)
+    except ApiError as e:
+        if not spoken(e):
+            raise
+        await cb.answer(ui.toast(e), show_alert=True)
         return
     if callback_data.val == "l":
         await _render_list(cb)

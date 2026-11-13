@@ -8,9 +8,10 @@ restore_panel_after_restart), которыми пользуются осталь
 Главная и экраны за её счётчиками (онлайн, истекающие, трафик) в событии чата
 собираются над клиентом агента (bot/screens/panel, bot/screens/counters;
 обработчики счётчиков — handlers/admin/counters); вне события (обработчик позван
-напрямую, восстановление после перезапуска) — прежней сборкой ниже. Что главной
-агент ещё не даёт — РФ-доступ, строку резерва словами, строку гостевого
-экземпляра, — добирается прежним слоем одним заходом (_legacy).
+напрямую, восстановление после перезапуска) — прежней сборкой ниже. РФ-доступ
+главной — чтение модуля маршрутизации (`routing.admin_shown`); что агент ещё не
+даёт — строку резерва словами, строку гостевого экземпляра, — добирается прежним
+слоем одним заходом (_legacy).
 """
 
 from __future__ import annotations
@@ -59,26 +60,26 @@ def _panel_text_from(services, snap: dict) -> str:
 
 
 def _legacy(services, guest: bool) -> pn.Legacy:
-    """Что главной пока даёт прежний слой (bot/screens/panel): РФ-доступ — по профилю администратора,
-    строка резерва, состояние гостевого экземпляра; одним заходом в поток."""
-    ac = services.admin_client()
-    rt_visible = bool(ac and services.routing_client_visible(ac))
-    routing_ok = services.routing_health_for_client(ac) if (ac and rt_visible) else None
-    return pn.Legacy(rt_visible=rt_visible, routing_ok=routing_ok,
-                     routing_info=services.routing_admin_status() if routing_ok is not None else None,
-                     rsv_line=services.reserve_main_line() if hasattr(services, "reserve_main_line") else "",
+    """Что главной пока даёт прежний слой (bot/screens/panel): строка резерва, состояние гостевого
+    экземпляра; одним заходом в поток. РФ-доступ — у агента (`_panel_parts`)."""
+    return pn.Legacy(rsv_line=services.reserve_main_line() if hasattr(services, "reserve_main_line") else "",
                      rsv=services.reserve_main_status() if hasattr(services, "reserve_main_status") else {},
                      guest=services.guest_state() if guest else None)
 
 
 async def _panel_parts(services):
-    """(текст, клавиатура) главной: в событии чата — пачкой агента и одним заходом в прежний слой;
-    вне события — из ОДНОГО снимка прежнего слоя в одном потоке."""
+    """(текст, клавиатура) главной: в событии чата — пачкой агента, РФ-доступом модуля маршрутизации
+    и одним заходом в прежний слой; вне события — из ОДНОГО снимка прежнего слоя в одном потоке."""
     agent = bridge.get("agent")
     if agent is not None:
+        import dataclasses
+        from awgbot.bot.screens import rfaccess as rf
         guest = "guest" in agent.caps
         head = await pn.read(agent)
-        return pn.parts(head, await call(_legacy, services, guest), bot_username=_bot(services), guest=guest)
+        rt = await agent.routing.admin_shown()
+        legacy = dataclasses.replace(await call(_legacy, services, guest), rt_visible=rt.visible, routing_ok=rt.ok,
+                                     routing_info=rf.admin_info(rt.line))
+        return pn.parts(head, legacy, bot_username=_bot(services), guest=guest)
     snap = await call(services.admin_panel_snapshot)
     return _panel_text_from(services, snap), _menu_markup_from(snap)
 

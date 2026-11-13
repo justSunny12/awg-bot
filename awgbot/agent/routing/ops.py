@@ -30,7 +30,7 @@ from awgbot.agent.routing._ports import (ActiveHooks, Conf, Devices, Facade, Hos
                                          ProvisionFailed, Reserve, Settings, Slots)
 from awgbot.agent.routing.live import Live
 from awgbot.agent.routing.model import (AdminShown, Counts, DeviceSwitch, Domain, Domains, DomainsAdded,
-                                       Grantable, Panel, Params, RoutingState, Shown, Tell)
+                                       Grantable, Panel, Params, Probe, RoutingState, Shown, Tell)
 from awgbot.agent.routing.store import Store
 from awgbot.agent.slots.model import SlotId
 
@@ -295,11 +295,14 @@ class Routing:
     def provision(self) -> str:
         return _api.provision(self)
 
+    def probe(self) -> Probe | None:
+        return _api.probe(self)
+
     def switch(self, slot: SlotId) -> None:
         _api.switch(self, slot)
 
-    def profiles_put(self, profiles: list[ProfileId], allowed: bool) -> list[Tell]:
-        return _api.profiles_put(self, profiles, allowed)
+    def profiles_put(self, profiles: list[ProfileId], allowed: bool, notify: bool = False) -> list[Tell]:
+        return _api.profiles_put(self, profiles, allowed, notify)
 
     def counts(self, profile: ProfileId) -> Counts:
         on, total = self.routing_device_counts(profile)
@@ -344,6 +347,11 @@ class Routing:
     def domains_clear(self, profile: ProfileId) -> int:
         return self.routing_clear_domains(profile)
 
-    def lists_refresh(self) -> None:
+    def lists_refresh(self, force: bool = False) -> int:
         _api.host_only(self)
-        self.routing_update_lists()
+        return int(self.routing_update_lists(force))
+
+    def on_enabled(self) -> None:
+        """Реакция на запись выключателя доступа модулем настроек: наборы и цепочка — к новому
+        значению сразу, не дожидаясь такта (прежде сверку звал экран после записи)."""
+        self.reconcile_routing()

@@ -269,6 +269,7 @@ POLICY: Final[Mapping[str, Rule]] = {
     # устройств — владелец и держатель; личный список и счёт — владелец профиля
     "routing.state": Rule(roles=ADMINS),
     "routing.provision": Rule(roles=ADMINS),
+    "routing.probe": Rule(roles=ADMINS),                 # замер шлюза при включении доступа (экран «🛰 Шлюзы»)
     "routing.switch": Rule(roles=ADMINS),
     "routing.profiles_put": Rule(roles=ADMINS),
     "routing.counts": Rule(roles=USERS, owning="profile", arg="profile"),
@@ -283,7 +284,7 @@ POLICY: Final[Mapping[str, Rule]] = {
     "routing.domains_add": Rule(roles=HANDS, owning="self", arg="profile", target="profile"),
     "routing.domain_remove": Rule(roles=HANDS, owning="self", arg="profile", target="profile"),
     "routing.domains_clear": Rule(roles=HANDS, owning="self", arg="profile", target="profile"),
-    "routing.lists_refresh": _OWN,
+    "routing.lists_refresh": Rule(roles=ADMINS),         # «🔄 Обновить списки» в «⚙️ Параметрах»; такт — в процессе
     # что видят экраны профиля: владелец и держатель — свой, администратор — любой
     "routing.shown": Rule(roles=HANDS, owning="self", arg="profile"),
     "routing.panel": Rule(roles=HANDS, owning="self", arg="profile"),

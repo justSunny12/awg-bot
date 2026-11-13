@@ -395,11 +395,14 @@ class Agent:
                                                         copy=copyrel_ops.CopyRelease(ports=updates_copy)))
         self.reserve: Final = None if reserve is None else reserve_ops.Reserve(reserve, clock=clock)
         # настройки установки: файлы conf; добавку при исчерпании разбирает модуль трафика, подключён
-        # ли ящик для аварий на e-mail — модуль почты
+        # ли ящик для аварий на e-mail — модуль почты; выключатель доступа через шлюзы сводит наборы
+        # маршрутизации сразу после записи
         letters = self.mail
+        routing_on = self.routing
         self.settings: Final = settings_ops.Settings(
             conf=settings_files.Files(), bonus=self.traffic,
-            mailbox=None if letters is None else (lambda: letters.draft() is not None))
+            mailbox=None if letters is None else (lambda: letters.draft() is not None),
+            reactions=None if routing_on is None else {"app.routing.enabled": routing_on.on_enabled})
         acks.wire(self.events, acks.server(self))
 
     def _server_step(self) -> updates_server_ops.ServerStep:

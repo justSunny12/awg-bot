@@ -106,7 +106,7 @@ def _readers(fake: FakeAgent) -> set:
 async def test_the_main_screen_is_one_batch_of_reads_from_the_presser(fake, world):
     chat, counting = world
     await chat.press(Menu(action="main"))
-    assert _trips(counting) == [PROFILE_READS + ("health.server_ok", "devices.count", "devices.held")]
+    assert _trips(counting) == [PROFILE_READS + ("health.server_ok", "devices.count", "devices.held", "routing.shown")]
     assert _readers(fake) == {ACTOR} and fake.acts == []
     assert "Vera" in _sent(chat)[-1]
 
@@ -114,7 +114,7 @@ async def test_the_main_screen_is_one_batch_of_reads_from_the_presser(fake, worl
 async def test_plain_start_draws_the_main_screen_over_the_agent(fake, world):
     chat, counting = world
     await chat.say("/start")
-    assert _trips(counting) == [PROFILE_READS + ("health.server_ok", "devices.count", "devices.held")]
+    assert _trips(counting) == [PROFILE_READS + ("health.server_ok", "devices.count", "devices.held", "routing.shown")]
     assert "Vera" in _sent(chat)[-1]
 
 
@@ -147,7 +147,7 @@ async def test_the_warning_mark_changes_the_subscription_line(fake, world):
 async def test_the_subscription_screen_is_one_batch(fake, world):
     chat, counting = world
     await chat.press(Menu(action="info"))
-    assert _trips(counting) == [PROFILE_READS]
+    assert _trips(counting) == [PROFILE_READS + ("routing.shown",)]
     assert _readers(fake) == {ACTOR}
 
 

@@ -67,7 +67,11 @@ async def _screen(sec: str, services, key: str = ""):
     if sec == "rt":
         return await gateways_screen(services)
     if sec == "rt_gw":
-        if not config.ROUTING_ENABLED or not settings.get_bool("app.routing.enabled", False):
+        # выключатель читает агент от нажавшего (вне события — модуль агента в процессе); кандидаты в
+        # шлюзы и строки слотов договор слотов боту ещё не отдаёт — прежним слоем
+        from awgbot.bot.sections import conf
+        held = await conf.read(services, ["app.routing.enabled"])
+        if not config.ROUTING_ENABLED or not held.get_bool("app.routing.enabled", False):
             return texts.SETTINGS_ROUTING_SUBOFF, kb.settings_back("rt")
         cands = await call(services.gateway_candidates)
         slot = int(key or 0)
@@ -103,9 +107,26 @@ async def _screen(sec: str, services, key: str = ""):
     return await sections.screen("root", MAIN, services)
 
 
+async def _slot_rows(services) -> tuple[list, list]:
+    """Строки слотов и новые слоты в сопряжении — прежним слоем: договор слотов их боту одним
+    чтением без карточки слота ещё не отдаёт."""
+    states = await call(services.gateway_states)
+    joins = await call(services.gwjoin_new_cards) if hasattr(services, "gwjoin_new_cards") else []
+    return states, joins
+
+
 async def gateways_screen(services, chat_id: int = 0):
     """Экран «🛰 Шлюзы» с главной: не развёрнуто / спит до перезапуска /
-    выключено / слоты со строками состояния."""
+    выключено / слоты со строками состояния. В событии — чтениями агента
+    (bot/screens/gateways), строки слотов — прежним слоем; вне события — прежней
+    сборкой ниже."""
+    from awgbot.bot.sections import conf
+    viewer = chat_id or config.ADMIN_ID                   # чей номер страницы слотов: смотрящего, иначе основной
+    agent = conf.client_of(services)
+    if agent is not None:
+        from awgbot.bot.screens import gateways as gws
+        return await gws.screen(agent, lambda: _slot_rows(services), chat_id=viewer,
+                                bot_username=getattr(services, "bot_username", "") or "")
     if not config.ROUTING_ENABLED and not await call(services.routing_provisioned):
         return texts.ROUTING_PROVISION_INTRO, kb.gateways_kb((), provisioned=False)
     if not config.ROUTING_ENABLED:
@@ -129,7 +150,7 @@ async def gateways_screen(services, chat_id: int = 0):
     from awgbot.bot import paging
     return text, kb.gateways_kb(states, can_add=len(states) + len(joins) < config.ROUTING_GATEWAYS_MAX,
                                 failover_on=auto, smb_on=smb, joins=joins,
-                                page=paging.page_of(chat_id or config.ADMIN_ID, "rt_gw"))
+                                page=paging.page_of(viewer, "rt_gw"))
 
 
 async def _render(cb: CallbackQuery, sec: str, services, key: str = ""):

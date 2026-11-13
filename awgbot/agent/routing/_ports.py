@@ -149,6 +149,9 @@ class Slots(Protocol):
     def link(self, gw: Gw) -> str:
         """Имя слота ссылкой на карточку (готовая разметка)."""
 
+    def display(self, gw: Gw) -> str:
+        """«Имя (подпись)» слота для человека, сырое: экранирует показ."""
+
     def display_h(self, gw: Gw) -> str: ...
 
     def card_link(self, gw: Gw) -> str: ...

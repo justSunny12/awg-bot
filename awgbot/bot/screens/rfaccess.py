@@ -1,5 +1,5 @@
-"""rfaccess.py — «🇷🇺 РФ-доступ» профиля и «📋 Свои сайты», «👥 Кому доступен» и «⚙️ Параметры» у
-администратора: чтения у агента, сборка — здесь.
+"""rfaccess.py — «🇷🇺 РФ-доступ» профиля и «📋 Свои сайты», «👥 Кому доступен», «⚙️ Параметры» и
+уведомление о замере шлюза при включении у администратора: чтения у агента, сборка — здесь.
 
 Тексты и клавиатуры читают прежние имена полей: переключатель — `id`, `name`, `routing_on`,
 `is_managed`; переданное другому — имя и держатель (`holder_name`, `holder_tg_name`,
@@ -23,13 +23,14 @@ from typing import Any, Final
 
 from awgbot.agent.access.model import Who
 from awgbot.agent.devices.model import Parties
-from awgbot.agent.routing.model import AdminLine, Panel, Params, Shown
+from awgbot.agent.routing.model import AdminLine, Panel, Params, Probe, Shown
 from awgbot.agent.users.model import NO_PROFILE, Profile
 from awgbot.bot import keyboards as kb
 from awgbot.bot import paging, texts, ui
 from awgbot.bot.callbacks import ClientCB, FriendCB, Menu
 from awgbot.bot.handlers import pick
 from awgbot.bot.screens import devices as dv
+from awgbot.bot.screens import slots as sc
 from awgbot.bot.texts.fmt import profile_link
 from awgbot.proto.errors import ApiError
 from awgbot.proto.frame import MAX_BATCH
@@ -313,6 +314,21 @@ async def params_parts(agent: Any) -> tuple[str, Any]:
     return texts.routing_params_text(info, lists), kb.routing_params_kb(info, lists["every_hours"])
 
 
+def probe_warning(got: Probe | None, bot_username: str) -> str:
+    """Уведомление при включении доступа по замеру шлюза (`routing.probe`): трафик проходит или
+    замерять нечего — пусто. Шлюз назван ссылкой на свою карточку (у шлюзов второго сервера карточки
+    нет — именем), имени не узнать — «шлюз РФ-доступа»."""
+    if got is None:
+        return ""
+    if not got.name:
+        name = ""
+    elif got.virtual or not got.slot:
+        name = sc.card_link("", 0, got.name)
+    else:
+        name = sc.card_link(bot_username, int(got.slot), got.name)
+    return texts.routing_gateway_warning(got.verdict, at_start=False, gw=name)
+
+
 __all__ = ["GrantView", "LentView", "OwnerView", "Section", "SwitchView", "admin_info", "back_target", "foreign",
-           "gone", "grantable", "is_admin", "params_dicts", "params_parts", "role_of", "scope", "screen", "section",
-           "section_parts", "sites", "sites_parts", "subject_of", "users_parts", "visible"]
+           "gone", "grantable", "is_admin", "params_dicts", "params_parts", "probe_warning", "role_of", "scope",
+           "screen", "section", "section_parts", "sites", "sites_parts", "subject_of", "users_parts", "visible"]

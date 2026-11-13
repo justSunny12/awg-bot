@@ -55,6 +55,10 @@ def _routing(services, mp, *, enabled: bool = True, awake: bool = True) -> None:
     import time as _time
     services.routing_update_lists = lambda force=False: (services.db.set_state(services._RT_LISTS_KEY, str(int(_time.time()))), 12345)[1]
     services.routing_provision = lambda: "dnsmasq: ok\nlink: awglink up"
+    # экраны над агентом зовут операции модуля маршрутизации — подмена тела у модуля агента
+    mp.setattr(services.agent.routing, "routing_provisioned", lambda: True)
+    mp.setattr(services.agent.routing, "routing_update_lists", services.routing_update_lists)
+    mp.setattr(services.agent.routing, "routing_provision", services.routing_provision)
     tokens: dict[int, str] = {}
     services.gw_bot_token = lambda slot=None: tokens.get(int(slot or 1), "")
     services.set_gw_bot_token = lambda t, slot=None: tokens.__setitem__(int(slot or 1), t)

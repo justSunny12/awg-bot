@@ -56,7 +56,8 @@ async def test_provisioning_offers_a_restart_after_success(services, fake_bot, m
     спящей — итог предлагает перезапустить сейчас или позже, сам бот не
     перезапускается (момент выбирает человек)."""
     calls = []
-    monkeypatch.setattr(services, "routing_provision", lambda: calls.append("go") or "хвост вывода")
+    # кнопка зовёт операцию модуля маршрутизации — тело подменено у модуля агента
+    monkeypatch.setattr(services.agent.routing, "routing_provision", lambda: calls.append("go") or "хвост вывода")
     monkeypatch.setattr(services, "set_restart_wait", lambda c, m: calls.append("wait"))
     monkeypatch.setattr(services, "restart_bot", lambda: calls.append("restart"))
     # кнопка «🚀 Развернуть» по порядку фильтров попадает в routing_action
@@ -78,7 +79,7 @@ async def test_provisioning_failure_shows_the_reason_and_does_not_restart(servic
 
     def boom():
         raise ServiceError("обвязка хоста не отработал:\nнет пакета dnsmasq")
-    monkeypatch.setattr(services, "routing_provision", boom)
+    monkeypatch.setattr(services.agent.routing, "routing_provision", boom)
     monkeypatch.setattr(services, "restart_bot", lambda: calls.append("restart"))
     cb, nav = _acb(fake_bot)
     await sh.do_action(cb, SetCB(sec="rt", act="do", key="provision"), services)

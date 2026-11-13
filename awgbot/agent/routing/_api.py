@@ -8,7 +8,8 @@ from awgbot.agent.access.model import OWNER, DeviceId, ProfileId
 from awgbot.agent.kernel.transit import ServiceError
 from awgbot.agent.routing import _access
 from awgbot.agent.routing.model import (BUSY, GATEWAY, GUEST, NO_SLOT, NOT_ALLOWED, SCRIPT, DeviceSwitch,
-                                        DomainRefused, DomainsAdded, DomainWhy, RoutingState, Standby, Standing, Tell)
+                                        DomainRefused, DomainsAdded, DomainWhy, Probe, RoutingState, Standby, Standing,
+                                        Tell, Verdict)
 from awgbot.agent.slots.model import SlotId
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Moment
@@ -58,25 +59,58 @@ def provision(r: "Routing") -> str:
         raise failed(SCRIPT, detail=str(e)) from None
 
 
+def _slot_of(r: "Routing", slot: int) -> bool:
+    return any(int(g.id) == int(slot) for g in r.p.slots.gateways())
+
+
 def switch(r: "Routing", slot: SlotId) -> None:
     """Тело переключения — своё, рукой; слота нет — `no_slot`, замок занят
-    автоматом — `busy`, отказ обвязки — `script`."""
-    if not any(int(g.id) == int(slot) for g in r.p.slots.gateways()):
+    автоматом — `busy`, отказ обвязки — `script`. Прежняя обёртка экрана звала
+    тело и говорила словами исключения — доводки вокруг нет. Слот, снятый между
+    проверкой и переключением, отказывает тем же исключением, что занятый
+    замок: его отличает повторная проверка — человеку «такого шлюза нет», как
+    прежде говорил поиск слота, а не «повтори через несколько секунд»."""
+    if not _slot_of(r, slot):
         raise failed(NO_SLOT)
     try:
         r.gateway_switch(slot, manual=True)
     except ServiceError as e:
-        raise failed(BUSY, detail=str(e)) from None
+        raise failed(BUSY if _slot_of(r, slot) else NO_SLOT, detail=str(e)) from None
     except r.p.routing.RoutingError as e:
         raise failed(SCRIPT, detail=str(e)) from None
 
 
-def profiles_put(r: "Routing", profiles: list[ProfileId], allowed: bool) -> list[Tell]:
+_VERDICTS: tuple[Verdict, ...] = ("ok", "path", "down")
+
+
+def probe(r: "Routing") -> Probe | None:
+    """Замер при включении доступа — те же условия, что у прежнего экрана: слоты есть и обвязка
+    работает. Имя слота не узнать — пусто (экран скажет «шлюз РФ-доступа»): прежде отказ поиска
+    имени не стоил молчания о лежащем шлюзе."""
+    if not r.p.slots.gateways() or not r.routing_status()[0]:
+        return None
+    slot, name, virtual = 0, "", False
+    try:
+        active = r.active_gateway()
+        if active is not None:
+            slot, name = int(active.id), str(r.p.slots.display(active))[:256]
+            virtual = bool(r.p.slots.virtual(active))
+    except Exception:                                    # noqa: BLE001 — имя шлюза не стоит молчания о нём
+        slot, name, virtual = 0, "", False
+    got = str(r.routing_probe())
+    verdict: Verdict = next((v for v in _VERDICTS if v == got), "down")
+    return Probe(verdict=verdict, slot=slot, name=name, virtual=virtual)
+
+
+def profiles_put(r: "Routing", profiles: list[ProfileId], allowed: bool, notify: bool = False) -> list[Tell]:
     """Тело выдачи — то же, что у прежнего слоя (одна сверка на всех); кому сказать —
-    по тем же правилам: владельцу и каждому держателю его переданных устройств."""
+    по тем же правилам: владельцу и каждому держателю его переданных устройств. `notify` —
+    сказать событиями самой, после сверки (как прежняя обёртка экрана)."""
     clients = {int(p): r.p.devices.client(p) for p in profiles}
     was = {pid: None if c is None else bool(c.routing_allowed) for pid, c in clients.items()}  # флаг до выдачи
-    _access.allow_many(r, profiles, allowed)         # кому сказать — ответом вызывающему, событий тело не выпускает
+    changed = _access.allow_many(r, profiles, allowed)
+    if notify:
+        _access.announce(r, changed, allowed)
     what: Literal["granted", "revoked"] = "granted" if allowed else "revoked"
     out: list[Tell] = []
     for pid in clients:

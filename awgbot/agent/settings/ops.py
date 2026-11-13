@@ -8,11 +8,17 @@
 Аварии на e-mail без подключённого ящика не включаются: письму некуда уйти, а
 человек думал бы, что подстрахован. Подключён ли ящик, знает модуль почты своей
 сборки — порт `mailbox`; сборка его не назвала — проверки нет.
+
+Реакции модулей на свой ключ (`reactions`: ключ → что сделать) зовутся после
+записи этого ключа операцией модуля: прежде их делал экран, записавший
+настройку, — сразу, не дожидаясь такта. Запись при этом уже сделана: отказ
+реакции её не отменяет (строка журнала, досведёт такт модуля).
 """
 from __future__ import annotations
 
 import json
-from typing import Callable, Final, Protocol
+import logging
+from typing import Callable, Final, Mapping, Protocol
 
 from awgbot.agent.settings import _ranges
 from awgbot.agent.settings.files import Unwritable
@@ -33,6 +39,8 @@ class Conf(Protocol):
 
 # тумблер «аварии на e-mail»: включить его можно только при подключённом ящике
 MAIL_FALLBACK: Final = "notifications.email_fallback"
+
+log = logging.getLogger("awgbot.agent")
 
 
 class Bonuses(Protocol):
@@ -82,11 +90,14 @@ class Settings:
     """Настройки установки (см. шапку)."""
 
     def __init__(self, *, conf: Conf, bonus: Bonuses | None = None,
-                 mailbox: Callable[[], bool] | None = None) -> None:
-        """`mailbox` — подключён ли ящик почты сейчас (модуль почты сборки)."""
+                 mailbox: Callable[[], bool] | None = None,
+                 reactions: Mapping[str, Callable[[], None]] | None = None) -> None:
+        """`mailbox` — подключён ли ящик почты сейчас (модуль почты сборки); `reactions` —
+        реакции модулей сборки на запись своего ключа (см. шапку)."""
         self._conf: Final = conf
         self._bonus: Final = bonus
         self._mailbox: Final = mailbox
+        self._reactions: Final = dict(reactions or {})
 
     def get(self, keys: list[Key]) -> list[Value]:
         bad = [k for k in keys if not _ranges.key_ok(k)]
@@ -114,7 +125,17 @@ class Settings:
             self._conf.write(key, stored)
         except Unwritable as e:
             raise ApiError("failed", {"why": UNWRITABLE, "detail": str(e)}) from None
+        self._react(key)
         return value_of(key, *self._conf.read(key))
+
+    def _react(self, key: str) -> None:
+        react = self._reactions.get(key)
+        if react is None:
+            return
+        try:
+            react()
+        except Exception as e:                           # noqa: BLE001 — записанное не откатывается
+            log.warning("реакция на запись %s: %s", key, e)
 
     def _bonus_of(self, key: str, text: str) -> object:
         if self._bonus is None:

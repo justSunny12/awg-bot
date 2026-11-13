@@ -201,6 +201,21 @@ class Params:
     lists_sources: Annotated[int, Min(0)]
 
 
+Verdict = Literal["ok", "path", "down"]
+
+
+@dataclass(frozen=True)
+class Probe:
+    """Замер слота, несущего трафик, — сейчас и тем путём, которым ходят пользователи: трафик
+    наружу проходит (`ok`), шлюз отвечает, а наружу через него не пройти (`path`), не отвечает
+    (`down`). Слот (0 — трафик никто не несёт), его имя для человека (пусто — не узнать) и несут ли
+    трафик шлюзы второго сервера (`virtual`: карточки у такого слота нет)."""
+    verdict: Verdict
+    slot: Annotated[int, Min(0)]
+    name: Annotated[str, Max(256)]
+    virtual: bool
+
+
 # причины отказов `failed{why}`
 NO_SLOT: Final = "no_slot"                               # такого слота нет
 BUSY: Final = "busy"                                     # идёт автоматическое переключение — повторить через несколько секунд

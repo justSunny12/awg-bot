@@ -1,14 +1,18 @@
 """sections.py — открытие разделов, тумблеры, действия РФ-доступа.
 
-РФ-доступ у администратора: «👥 Кому доступен» читает агента от нажавшего (вне события — прежний
-слой), страницу списка помнит чат смотрящего; тумблеры доступа и автопереключения пишет модуль
-настроек агента. Сверка наборов после тумблера, проба шлюза при включении, выдача разрешения с
-уведомлением адресатов, развёртывание обвязки и обновление списков — прежним слоем.
+РФ-доступ у администратора — операциями модуля маршрутизации агента от нажавшего: «👥 Кому
+доступен» и выдача разрешения (события адресатам выпускает тело операции), замер шлюза при
+включении, обновление списков сейчас; страницу списка помнит чат смотрящего. Тумблеры доступа и
+автопереключения пишет модуль настроек агента, наборы после выключателя сводит его реакция на
+запись. Вне события (обработчик позван напрямую, не диспетчером) — те же операции модулем агента в
+процессе.
 """
 
 from __future__ import annotations
 
 import logging
+from typing import Any
+
 from aiogram import F
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery
@@ -18,12 +22,13 @@ from awgbot.bot import ui
 from awgbot.bot import keyboards as kb
 from awgbot.bot import screens
 from awgbot.bot import sections as secs
+from awgbot.bot.agent.refusal import tag
 from awgbot.bot.callbacks import SetCB
 from awgbot.bot.handlers import settingscore as core
 from awgbot.bot.roles import MAIN
-from awgbot.bot.notifier import send_notifications
 from awgbot.bot.handlers import pick
 from awgbot.bot.handlers.common import call, edit, show_main_menu, card_from_main, drop_message
+from awgbot.proto.errors import ApiError
 
 log = logging.getLogger("awgbot.handlers.settings")
 from ._router import router
@@ -60,6 +65,19 @@ def _viewer_chat(chat_id: int = 0) -> int:
     from awgbot.bot.screens import bridge
     chat = bridge.get("event_chat")
     return int(getattr(chat, "id", 0) or 0) or config.ADMIN_ID
+
+
+async def routing_op(services, op: str, *args: Any) -> Any:
+    """Операция модуля маршрутизации: в событии — агентом от нажавшего; вне события — модулем агента
+    в процессе (отказ помечается операцией, как у клиента: слова находит реестр отказов)."""
+    from awgbot.bot.sections import conf
+    agent = conf.client_of(services)
+    if agent is not None:
+        return await getattr(agent.routing, op)(*args)
+    try:
+        return await call(getattr(services.agent.routing, op), *args)
+    except ApiError as e:
+        raise tag(e, f"routing.{op}")
 
 
 async def _grantable(services) -> list:
@@ -118,27 +136,17 @@ async def toggle(cb: CallbackQuery, callback_data: SetCB, services):
         return
     if key == ROUTING_ON:
         # включение — сразу, со всплывашкой итога; состояние системы меняется
-        # тут же, не дожидаясь тика монитора; шлюз лежит — уведомление с именем
-        # и кнопкой «🛰 Шлюзы»: пока фича была выключена, о нём молчали.
-        # Сверка наборов и проба шлюза — прежним слоем: модуль настроек на смену
-        # этого ключа наборы не сверяет
+        # тут же, не дожидаясь тика монитора (наборы сводит реакция модуля
+        # настроек на запись выключателя); шлюз лежит — уведомление с именем
+        # и кнопкой «🛰 Шлюзы»: пока фича была выключена, о нём молчали
         if not await _put(cb, services, key, True):
             return
-        await call(services.reconcile_routing)
         await _render(cb, "rt", services)
         await cb.answer("РФ-доступ включён")
-        if await call(services.db.gateways):
-            ok, _reason = await call(services.routing_status)
-            if ok:
-                try:
-                    active = await call(services.active_gateway)
-                    link = services._gw_link(active) if active is not None else ""
-                except Exception:                      # noqa: BLE001 — имя шлюза не стоит молчания о нём
-                    link = ""
-                warn = texts.routing_gateway_warning(await call(services.routing_probe), at_start=False, gw=link)
-                if warn:
-                    await cb.message.answer(warn, reply_markup=kb.append_hide_row(
-                        ui.rows(("🛰 Шлюзы", SetCB(sec="rt")))))
+        from awgbot.bot.screens import rfaccess as rf
+        warn = rf.probe_warning(await routing_op(services, "probe"), getattr(services, "bot_username", "") or "")
+        if warn:
+            await cb.message.answer(warn, reply_markup=kb.append_hide_row(ui.rows(("🛰 Шлюзы", SetCB(sec="rt")))))
         return
 
     if callback_data.sec == "rt_mon" and key == FAILOVER_ON:
@@ -156,8 +164,8 @@ async def toggle(cb: CallbackQuery, callback_data: SetCB, services):
 @router.callback_query(SetCB.filter((F.sec == "rt") & (F.act == "do")))
 async def routing_action(cb: CallbackQuery, callback_data: SetCB, services, state: FSMContext | None = None):
     """Разрешение профилю на РФ-доступ — отметками на экране, применяет «✅
-    Применить» одной операцией (set_routing_allowed_many) с уведомлениями
-    адресатам. Верхний слой флага: снимая его, гасим эффект, но настройки
+    Применить» операцией агента (routing.profiles_put) на выдачу и на отзыв, адресатам
+    говорит её тело. Верхний слой флага: снимая его, гасим эффект, но настройки
     самого пользователя не разрушаем."""
     if callback_data.key == "provision":
         await _routing_provision(cb, services)
@@ -169,17 +177,16 @@ async def routing_action(cb: CallbackQuery, callback_data: SetCB, services, stat
         # ответ — сразу: скачивание идёт секунды, и к концу колбэк протухал
         # (всплывашка терялась); итог — первой строкой перерисованного раздела
         await cb.answer("Обновляю списки…")
-        n = await call(services.routing_update_lists, True)
+        n = await routing_op(services, "lists_refresh", True)
         from awgbot.bot.texts.fmt import plural_ru, num
         note = f"✅ Списки обновлены: {num(n)} " + plural_ru(int(n), 'запись', 'записи', 'записей')
         text, markup = await _screen("rt_params", services)
         await edit(cb, screens.with_note(text, note), markup)
         return
     if callback_data.key == "off!":
-        # подтверждённое выключение фичи целиком (см. toggle); сверка наборов — прежним слоем
+        # подтверждённое выключение фичи целиком (см. toggle); наборы гасит реакция модуля настроек
         if not await _put(cb, services, ROUTING_ON, False):
             return
-        await call(services.reconcile_routing)
         await _render(cb, "rt", services)
         await cb.answer("РФ-доступ выключен")
         return
@@ -213,17 +220,14 @@ async def _users_action(cb: CallbackQuery, callback_data: SetCB, services, state
             await cb.answer(ui.Toast.stale, show_alert=True)
             return
         # ответ колбэку — сразу (операция долгая: реконсиляция + dnsmasq);
-        # реконсиляция одна на всех разрешённых и одна на всех запрещённых.
-        # Выдача — прежним слоем: адресатам о ней говорит его тело событиями, а действие
-        # договора (routing.profiles_put) событий не выпускает — отвечает, кому сказать
+        # реконсиляция одна на всех разрешённых и одна на всех запрещённых;
+        # адресатам выдачи и отзыва говорит тело операции событиями (notify)
         names = {c.id: c.name for c in clients}
         await cb.answer(ui.toast(texts.routing_allowed_toast({names[i]: on for i, on in changes.items()})))
-        notes = []
         for target in (True, False):
             ids = [i for i, on in changes.items() if on is target]
             if ids:
-                notes += await call(services.set_routing_allowed_many, ids, target)
-        await send_notifications(cb.bot, notes)
+                await routing_op(services, "profiles_put", ids, target, True)
         await pick.drop(state)
         await edit(cb, *await _users_screen(services, None, chat))
         return

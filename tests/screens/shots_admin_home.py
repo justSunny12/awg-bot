@@ -100,6 +100,9 @@ def _down(services, mp):
     who = _slots(1)(services, mp)
     services.db.set_state("server_ok_view", "0")
     services.routing_admin_status = lambda: {"ok": False, "active": "NASPi", "active_slot": 1, "standby": []}
+    # главная над агентом читает сводку слотов у модуля маршрутизации — подмена тела там же
+    mp.setattr(services.agent.routing, "routing_admin_status",
+               lambda: {"ok": False, "active": "NASPi", "active_slot": 1, "active_virtual": False, "standby": []})
     return who
 
 

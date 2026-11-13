@@ -22,7 +22,7 @@ from awgbot.proto.ops import ops_of
 pytestmark = pytest.mark.unit
 
 MODULES = ("slots", "routing")
-OWN = ("routing.devices_put", "routing.lists_refresh")
+OWN = ("routing.devices_put",)
 OF_PROFILE = ("routing.counts", "routing.health")
 # раздел и личный список — у держателя свои, на профиле-держателе
 OF_SUBJECT = ("routing.domains", "routing.domains_add", "routing.domain_remove", "routing.domains_clear",
@@ -77,6 +77,7 @@ def test_the_switch_of_a_device_is_for_its_owner_and_holder_on_that_device():
 
 
 @pytest.mark.parametrize("name", ["routing.state", "routing.provision", "routing.switch", "routing.profiles_put",
-                                  "routing.grantable", "routing.admin_shown", "routing.params"])
+                                  "routing.grantable", "routing.admin_shown", "routing.params", "routing.probe",
+                                  "routing.lists_refresh"])
 def test_the_whole_and_the_permission_are_for_the_administrator(name):
     assert POLICY[name].roles == ADMINS, name

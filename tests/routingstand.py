@@ -255,6 +255,9 @@ class Slots:
     def link(self, gw: Gw) -> str:
         return f"slot-{gw.id}"
 
+    def display(self, gw: Gw) -> str:
+        return f"slot-{gw.id}"
+
     def display_h(self, gw: Gw) -> str:
         return f"slot-{gw.id}"
 

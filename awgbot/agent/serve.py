@@ -135,7 +135,9 @@ TERMINAL_ACTS: Final[Mapping[str, frozenset[str]]] = {
 # зовёт после кнопки отдельно.
 # - переезд профилей: включение, отмена, завершение, имя интерфейса, ставшего основным;
 # - доступ через шлюзы: переключатели устройств субъекта одной сверкой, личный список адресов (сверка
-#   наборов и досев — в телах).
+#   наборов и досев — в телах); разрешение профилям (события адресатам — в теле, `notify`), замер
+#   шлюза при включении, обновление списков сейчас, развёртывание обвязки, переключение трафика на
+#   слот рукой (сверку наборов после выключателя доступа делает реакция модуля настроек).
 # - слоты шлюзов: подпись, предпочтительный слот, тумблер «SMB в туннеле».
 BOT_ACTS: Final = frozenset({
     "backups.phrase_set",
@@ -160,7 +162,12 @@ BOT_ACTS: Final = frozenset({
     "routing.domain_remove",
     "routing.domains_add",
     "routing.domains_clear",
+    "routing.lists_refresh",
+    "routing.probe",
+    "routing.profiles_put",
+    "routing.provision",
     "routing.subject_put",
+    "routing.switch",
     "settings.set",
     "slots.label",
     "slots.prefer",

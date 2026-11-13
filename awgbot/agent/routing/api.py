@@ -11,7 +11,7 @@ from typing import Protocol
 
 from awgbot.agent.access.model import DeviceId, ProfileId
 from awgbot.agent.routing.model import (AdminShown, Counts, DeviceSwitch, Domain, Domains, DomainsAdded,
-                                       Grantable, Panel, Params, RoutingState, Shown, Tell)
+                                       Grantable, Panel, Params, Probe, RoutingState, Shown, Tell)
 from awgbot.agent.slots.model import SlotId
 from awgbot.proto.ops import act, read
 
@@ -31,6 +31,12 @@ class Api(Protocol):
         Ответ — хвост вывода скрипта. Отказ — `failed{why: script}`; гостевой
         экземпляр — `failed{why: guest}`."""
 
+    @act
+    def probe(self) -> Probe | None:
+        """Замерить слот, несущий трафик, сейчас — тем путём, которым ходят пользователи (две
+        попытки по 4 с ко всем целям разом: замер укладывается в 10 с). Слотов нет или обвязка не
+        работает — `None`: замерять нечего."""
+
     @act(time="script")
     def switch(self, slot: SlotId) -> None:
         """Переложить трафик на слот рукой. Интервал автомата не трогается: он
@@ -40,10 +46,12 @@ class Api(Protocol):
 
     # ── разрешение и устройства ───────────────────────────────────────────
     @act
-    def profiles_put(self, profiles: list[ProfileId], allowed: bool) -> list[Tell]:
+    def profiles_put(self, profiles: list[ProfileId], allowed: bool, notify: bool = False) -> list[Tell]:
         """Разрешение администратора профилям. Выдача включает доступ на всех
         устройствах профиля сразу, переданных тоже; отзыв гасит действие, не
-        трогая переключателей устройств. Ответ — кому сказать."""
+        трогая переключателей устройств. Ответ — кому сказать. `notify` —
+        сказать самой: владельцу и держателям его переданных устройств уходят
+        события выдачи и отзыва (профилю, у которого флаг уже такой, — нет)."""
 
     @read
     def counts(self, profile: ProfileId) -> Counts:
@@ -121,7 +129,8 @@ class Api(Protocol):
 
     # ── такты агента ──────────────────────────────────────────────────────
     @act(time="script")
-    def lists_refresh(self) -> None:
+    def lists_refresh(self, force: bool = False) -> int:
         """Обновить общие списки адресов из источников — как это делает такт:
         в свой срок; между сроками при непустом кэше ничего не скачивается.
-        Гостевой экземпляр — `failed{why: guest}`."""
+        `force` — сейчас, без срока (и при выключенном доступе). Ответ — сколько
+        записей в списках. Гостевой экземпляр — `failed{why: guest}`."""

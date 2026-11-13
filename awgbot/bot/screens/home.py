@@ -6,11 +6,11 @@
 («🟡 истекает» вместо «до …»), и он читает её прежним именем.
 
 Обходы агента. «💳 Подписка» — одна пачка: профиль, срок, расход месяца, отметка
-предупреждения. Главная — та же пачка и ещё живость сервера, занятые места и удерживаемые
-устройства; держит профиль чужие — вторая пачка, стороны первого удерживаемого: по ним
-хвост «(+1 от профиля Вася)», а его номера до первой пачки не знать.
+предупреждения, РФ-доступ профиля (`routing.shown`). Главная — та же пачка и ещё живость
+сервера, занятые места и удерживаемые устройства; держит профиль чужие — вторая пачка, стороны
+первого удерживаемого: по ним хвост «(+1 от профиля Вася)», а его номера до первой пачки не знать.
 
-РФ-доступ и имя бота для ссылок — у прежнего слоя (bot/screens/homebridge.py).
+РФ-доступ прежними именами и имя бота для ссылок — bot/screens/homebridge.py.
 """
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ from typing import Any, Final
 from awgbot.agent.access.model import Who
 from awgbot.agent.blocks.model import BITS
 from awgbot.agent.devices.model import Device
+from awgbot.agent.routing.model import Shown
 from awgbot.agent.subscription.model import Sub
 from awgbot.agent.traffic.model import Usage
 from awgbot.agent.users.model import Profile
@@ -84,12 +85,14 @@ def sub_parts_of(client: Subject, routing_visible: bool) -> tuple[str, Any]:
 
 
 async def sub_screen(agent: Any, who: Who) -> tuple[Subject, tuple[str, Any]] | None:
-    """Свой профиль и (текст, клавиатура) «💳 Подписка»; профиля нет — `None`."""
-    client = await read_subject(agent, who)
-    if client is None:
+    """Свой профиль и (текст, клавиатура) «💳 Подписка» — одной пачкой; профиля нет — `None`."""
+    pid = dv.profile_of(who)
+    if pid is None:
         return None
-    legacy = await homebridge.facts(client, health=False)
-    return client, sub_parts_of(client, legacy.routing_visible)
+    profile, sub, usage, warned, shown = await agent.batch(*_reads(agent, int(pid)),
+                                                           agent.routing.shown.call(int(pid)))
+    client = subject(profile, sub, usage, warned)
+    return client, sub_parts_of(client, homebridge.facts(shown, health=False).routing_visible)
 
 
 async def sub_parts(agent: Any, who: Who) -> tuple[str, Any] | None:
@@ -107,27 +110,29 @@ class Home:
     used: int                             # занято мест
     held: list[dv.DeviceView]             # удерживаемые чужие; у первого — стороны (ссылка на владельца)
     month: dict[str, int]                 # расход профиля за месяц прежними ключами: rx_month, tx_month
+    shown: Shown | None = None            # РФ-доступ профиля глазами его экранов
 
 
 async def home(agent: Any, who: Who) -> Home | None:
-    """Всё о главной, кроме РФ-доступа (см. шапку); профиля нет — `None`."""
+    """Всё о главной (см. шапку); профиля нет — `None`."""
     pid = dv.profile_of(who)
     if pid is None:
         return None
-    profile, sub, usage, warned, ok, used, held = await agent.batch(
+    profile, sub, usage, warned, ok, used, held, shown = await agent.batch(
         *_reads(agent, int(pid)), agent.health.server_ok.call(), agent.devices.count.call(int(pid)),
-        agent.devices.held.call(int(pid)))
+        agent.devices.held.call(int(pid)), agent.routing.shown.call(int(pid)))
     found: list[Device] = list(held)
     views = [dv.view(d) for d in found]
     if found:
         parties = await agent.devices.parties(found[0].id)
         views[0] = dv.view(found[0], None, parties)
     return Home(subject(profile, sub, usage, warned), bool(ok), int(used), views,
-                {"rx_month": int(usage.month.rx), "tx_month": int(usage.month.tx)})
+                {"rx_month": int(usage.month.rx), "tx_month": int(usage.month.tx)}, shown)
 
 
 def main_parts_of(found: Home, legacy: homebridge.Legacy) -> tuple[str, Any]:
-    """(текст, клавиатура) главной из прочитанного у агента и у прежнего слоя."""
+    """(текст, клавиатура) главной из прочитанного у агента; `legacy` — РФ-доступ прежними именами и
+    имя бота."""
     client, used, limit = found.client, found.used, int(found.client.device_limit)
     text = texts.greeting_client(client, found.server_ok, (used, limit), legacy.routing_ok, held=found.held,
                                  traffic=found.month, routing_on=legacy.routing_on, bot_username=legacy.bot_username)
@@ -141,7 +146,7 @@ async def main_parts(agent: Any, who: Who) -> tuple[str, Any] | None:
     found = await home(agent, who)
     if found is None:
         return None
-    return main_parts_of(found, await homebridge.facts(found.client))
+    return main_parts_of(found, homebridge.facts(found.shown))
 
 
 __all__ = ["Home", "Subject", "home", "main_parts", "main_parts_of", "pause_flags", "read_subject", "sub_parts",

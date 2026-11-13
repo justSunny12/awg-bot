@@ -96,14 +96,26 @@ async def _migration_prepare(cb: CallbackQuery, services, want_port: str = "") -
 
 async def _routing_provision(cb: CallbackQuery, services) -> None:
     """Развернуть обвязку условной маршрутизации. Долго (до минуты) и меняет
-    состояние хоста, поэтому: сразу сказать, что идём, и показать итог."""
+    состояние хоста, поэтому: сразу сказать, что идём, и показать итог.
+    Разворачивает операция агента `routing.provision` от нажавшего; отказ скрипта —
+    его вывод в итоге «не развёрнут», отказ со словами (гостевой экземпляр) — словами."""
+    from awgbot.agent.routing.model import SCRIPT
+    from awgbot.bot.errors import error_text, spoken
+    from awgbot.proto.errors import ApiError
+    from .sections import routing_op
     await cb.answer("Разворачиваю…")
     await edit(cb, "🚀 Разворачиваю РФ-доступ на сервере: dnsmasq, NAT, маршруты, линк. "
                    "Это до минуты — не нажимай ничего", None)
     try:
-        tail = await call(services.routing_provision)
-    except ServiceError as e:
-        await send_menu(cb.message, services, texts.routing_provision_failed(str(e)), kb.settings_back("rt"))
+        tail = await routing_op(services, "provision")
+    except ApiError as e:
+        if e.name == "failed" and e.data.get("why") == SCRIPT:
+            reason = str(e.data.get("detail") or "")
+        elif spoken(e):
+            reason = error_text(e)
+        else:
+            raise
+        await send_menu(cb.message, services, texts.routing_provision_failed(reason), kb.settings_back("rt"))
         return
     # Интерфейс линка читается при старте: без рестарта функция спит, экран
     # «🛰 Шлюзы» так и скажет — перезапуск по кнопке, сейчас или позже.

@@ -87,6 +87,9 @@ class _Slots:
     def link(self, gw) -> str:
         return self._s._gw_link(gw)
 
+    def display(self, gw) -> str:
+        return self._s._gw_display(gw)
+
     def display_h(self, gw) -> str:
         return self._s._gw_display_h(gw)
 

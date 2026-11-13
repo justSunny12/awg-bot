@@ -1,25 +1,24 @@
-"""homebridge.py — что главная и «💳 Подписка» пользователя ещё берут у прежнего слоя.
+"""homebridge.py — РФ-доступ профиля и имя бота для главной и «💳 Подписки» пользователя.
 
-Экраны собираются над агентом (bot/screens/home.py), кроме двух вещей:
-  • РФ-доступ — выдан ли он профилю, включён ли хоть на одном устройстве и жив ли канал через
-    шлюзы. Модуля маршрутизации на проводе класса `bot` нет, решение остаётся у прежнего слоя;
-  • имя бота для ссылок в тексте (`/start sub`, карточки устройств) — его прежний слой
-    запомнил на старте процесса.
-Сервисы берутся из данных события (bot/screens/bridge), как и у прочих мостов; вне события
-сервисов нет — РФ-доступа на экране нет, ссылки — простым текстом, как у прежнего слоя без имени
-бота. Модуль уходит, когда маршрутизация придёт на провод.
+Экраны собираются над агентом (bot/screens/home.py): РФ-доступ — выдан ли он профилю, включён ли
+хоть на одном устройстве и жив ли канал через шлюзы — приходит в их пачке чтением модуля
+маршрутизации (`routing.shown`: из базы и последнего замера монитора, без обращений к сети); здесь
+он переводится в прежние имена, которые читают тексты и клавиатуры. Имя бота для ссылок в тексте
+(`/start sub`, карточки устройств) прежний слой запомнил на старте процесса — его мост берёт из
+данных события (bot/screens/bridge); вне события ссылки — простым текстом, как у прежнего слоя без
+имени бота.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
 
+from awgbot.agent.routing.model import Shown
 from awgbot.bot.screens import bridge
 
 
 @dataclass(frozen=True)
 class Legacy:
-    """РФ-доступ профиля и имя бота — как их отдавал прежний слой экранам пользователя."""
+    """РФ-доступ профиля и имя бота — прежними именами экранов пользователя."""
     routing_visible: bool = False         # функция профилю выдана и развёрнута
     routing_on: bool = False              # включена хоть на одном устройстве
     routing_ok: bool | None = None        # строка «🇷🇺 РФ-доступ …» на главной; None — строки нет
@@ -31,20 +30,15 @@ def bot_username() -> str:
     return getattr(bridge.get("services"), "bot_username", "") or ""
 
 
-async def facts(profile: Any, *, health: bool = True) -> Legacy:
-    """РФ-доступ профиля `profile` (вид с `id` и `routing_allowed` — их и читает прежний слой) и
-    имя бота; `health=False` — только видимость (экрану «💳 Подписка» больше не нужно)."""
-    from awgbot.bot.handlers.common import call
-    services = bridge.get("services")
-    if services is None:
-        return Legacy()
+def facts(shown: Shown | None, *, health: bool = True) -> Legacy:
+    """РФ-доступ из ответа `routing.shown` (`None` — его нет: доступа на экране нет) и имя бота;
+    `health=False` — только видимость (экрану «💳 Подписка» больше не нужно)."""
     name = bot_username()
-    visible = bool(await call(services.routing_client_visible, profile))
-    if not health:
+    visible = shown is not None and bool(shown.visible)
+    if shown is None or not health:
         return Legacy(routing_visible=visible, bot_username=name)
-    ok = await call(services.routing_health_for_client, profile)
-    on = bool(await call(services.routing_profile_on, int(profile.id))) if visible else False
-    return Legacy(routing_visible=visible, routing_on=on, routing_ok=ok, bot_username=name)
+    return Legacy(routing_visible=visible, routing_on=visible and int(shown.on) > 0, routing_ok=shown.ok,
+                  bot_username=name)
 
 
 __all__ = ["Legacy", "bot_username", "facts"]

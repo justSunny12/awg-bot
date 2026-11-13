@@ -454,7 +454,7 @@ async def test_routing_lists_info_and_controls(services, fake_bot, monkeypatch):
     written = {}
     monkeypatch.setattr(settings, "set_value", lambda k, v: written.__setitem__(k, v) or [])
     forced = []
-    monkeypatch.setattr(services, "routing_update_lists", lambda force=False: forced.append(force) or 7)
+    monkeypatch.setattr(services.agent.routing, "routing_update_lists", lambda force=False: forced.append(force) or 7)
     async def noop_render(cb, sec, services_): pass
     monkeypatch.setattr(sh, "_render", noop_render)
     monkeypatch.setattr(sh.sections, "_render", noop_render)

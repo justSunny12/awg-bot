@@ -175,8 +175,14 @@ def set_routing_allowed_many(self: "Routing", client_ids: Iterable[int], allowed
     «Выбрать все»: флаг у всех, одна реконсиляция (и один перезапуск
     dnsmasq) вместо полной реконсиляции на каждый профиль — 15 профилей
     давали 15 рестартов и сброс DNS-кэша всем."""
-    changed = allow_many(self, client_ids, allowed)
-    with self.store.tx():                             # всем адресатам выдачи — одной записью
+    announce(self, allow_many(self, client_ids, allowed), allowed)
+    return []
+
+
+def announce(self: "Routing", changed: list[Any], allowed: bool) -> None:
+    """Сказать о выдаче или отзыве профилям `changed` (строки до записи, флаг у них сменился):
+    владельцу и держателям его переданных устройств — событием, всем — одной записью."""
+    with self.store.tx():
         for client in changed:
             to = _audience(self, client)
             if not to:
@@ -185,7 +191,6 @@ def set_routing_allowed_many(self: "Routing", client_ids: Iterable[int], allowed
                 self.events.emit(ev.evt_regionalRouting_access_granted, "", _fields(client), to=to)
             else:
                 self.events.emit(ev.evt_regionalRouting_access_revoked, "", _fields(client), to=to)
-    return []
 
 
 def allow_many(self: "Routing", client_ids: Iterable[int], allowed: bool) -> list[Any]:
