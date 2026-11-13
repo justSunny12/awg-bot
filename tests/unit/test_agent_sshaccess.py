@@ -135,6 +135,17 @@ def test_a_busy_port_is_refused_with_its_process(st):
     assert st.settings.port == 22 and not [c for c in st.calls if c[0] in ("conf", "sshd")]
 
 
+def test_the_same_and_busy_refusals_name_the_port(st):
+    """Слова «порт N уже выбран» / «порт N уже занят» рисует тот, кто показывает: порт — в данных отказа."""
+    with pytest.raises(ApiError) as e:
+        st.ssh.port_change(Port(22))
+    assert e.value.data["port"] == 22
+    st.sshd.busy = "nginx"
+    with pytest.raises(ApiError) as e:
+        st.ssh.port_change(Port(8443))
+    assert (e.value.data["port"], e.value.data["by"]) == (8443, "nginx")
+
+
 def test_an_unknown_busy_answer_changes_nothing(st):
     st.sshd.down["busy"] = DOWN
     with pytest.raises(ApiError) as e:

@@ -194,8 +194,34 @@ class _FwHost:
         self.st["listening"] = int(port)
         return old
 
+    # ── то же состояние ответами модулей агента: раздел над клиентом агента читает их ──
+    def fw_state(self):
+        from awgbot.agent.firewall.model import FwState
+        st = self.st
+        return FwState(enabled=bool(st["enabled"]), present=bool(st["present"]), in_file=True,
+                       allow=list(st["raw_allow"]), allow4=list(st["allow"]), allow6=[],
+                       unresolved=list(st["unresolved"]), held=list(st.get("held", [])), ssh_port=int(st["ssh_port"]),
+                       admin_addrs=list(st["admin_ips"]) if st["enabled"] else [], nat=bool(st["nat"]),
+                       trial_left_s=int(st["trial"]), ufw=bool(st["ufw"]), firewalld=bool(st["firewalld"]),
+                       tunnel_nets4=[], udp_ports=[], open_tcp=[], open_udp=[], admins=list(st["admin_ips"]),
+                       admins_live=None)
+
+    def ssh_port(self):
+        """Порт sshd: «не запущен» — порты прочитаны и пусты; порта нет и он не «не запущен» — не прочитаны."""
+        from awgbot.agent.sshaccess.model import PortFact
+        st, listening = self.st, self.st["listening"]
+        return PortFact(conf=int(st["ssh_port"]), listening=listening, ports=[] if listening is None else [listening],
+                        drift=bool(st["drift"]), known=bool(st["sshd_down"]) or listening is not None)
+
+    def ssh_owner(self):
+        from awgbot.agent.sshaccess.model import SshdOwner
+        st = self.st
+        return SshdOwner(kind=st["owner"], where=st["owner_where"], port=st["owner_port"], detail=st["owner_detail"],
+                         files=list(st["owner_files"]))
+
     def install(self, services) -> None:
         from awgbot.common import settings
+        from awgbot.proto.types import Port
         settings.set_value("app.firewall.ssh_allow", list(self.st["raw_allow"]))
         services.firewall_screen = self.screen
         services.ssh_port_busy = lambda port: "nginx" if port == 8080 else ""
@@ -204,6 +230,12 @@ class _FwHost:
         services.firewall_allow_remove = self.remove
         services.firewall_enable = lambda: self.turn(True)
         services.firewall_disable = lambda: self.turn(False)
+        agent = services.agent
+        agent.firewall.state = self.fw_state
+        agent.sshaccess.port = self.ssh_port
+        agent.sshaccess.owner = self.ssh_owner
+        agent.sshaccess.port_busy = lambda port: "nginx" if port == 8080 else ""
+        agent.sshaccess.port_change = lambda port: Port(self.port(port))
 
 
 def _fw(**over):
@@ -228,6 +260,10 @@ def _email_on(services):
         settings.set_value(k, v)
     services.email_check = lambda: (True, "")
     services.email_send_test = lambda: None
+    # то же модулем почты агента: раздел сервера проверяет ящик и шлёт тест-письмо через него
+    from awgbot.agent.notify.mail.model import Checked
+    services.agent.mail.check = lambda draft=None: Checked(ok=True, why="", detail="")
+    services.agent.mail.send_test = lambda: True
     return who
 
 

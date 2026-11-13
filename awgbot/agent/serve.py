@@ -121,6 +121,8 @@ TERMINAL_ACTS: Final[Mapping[str, frozenset[str]]] = {
 # прежней обёртки добавления для профиля пользователя — только слова и предел трафика (его бот ставит
 # `traffic.limit_device_put`), у отсрочки — только слова. Доводка нового устройства администратора
 # (SSH-доступ, SMB) пока у прежней обёртки: экраны администратора добавляют через неё.
+# Ящик установки из «✉️ E-mail»: проверка записанного ящика, тестовое письмо, отключение; порт входа
+# из «🛡 SSH-доступ» — то же: у прежних обёрток вокруг них только слова отказа.
 BOT_ACTS: Final = frozenset({
     "devices.add",
     "devices.handover",
@@ -129,7 +131,11 @@ BOT_ACTS: Final = frozenset({
     "gw.answer",
     "gw.repair",
     "identity.label_put",
+    "notify.mail.check",
+    "notify.mail.forget",
+    "notify.mail.send_test",
     "settings.set",
+    "sshaccess.port_change",
     "subscription.grace_take",
     "traffic.limit_device_put",
     "users.invite",

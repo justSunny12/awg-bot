@@ -12,7 +12,7 @@ from awgbot.bot import ui
 from awgbot.bot.roles import MAIN
 from awgbot.bot import keyboards as kb
 from awgbot.bot.callbacks import SetCB
-from awgbot.bot.states import MigrationPort, SshPort
+from awgbot.bot.states import MigrationPort
 from awgbot.bot.handlers import settingscore as core
 from awgbot.domain.services import ServiceError
 from awgbot.bot.handlers.common import call, edit, send_menu, ask_here, cleanup_content, reask
@@ -69,56 +69,9 @@ async def migration_port_ask(cb: CallbackQuery, state: FSMContext, services):
 
 # ── порт SSH ─────────────────────────────────────────────────────────────────
 # Тоже раньше общего edit_value: ключ "port" — не настройка из SETTINGS_BOUNDS,
-# а действие с проверками (занят ли порт, принял ли sshd).
-@router.callback_query(SetCB.filter((F.sec == "fw") & (F.act == "edit") & (F.key == "port")))
-async def ssh_port_ask(cb: CallbackQuery, state: FSMContext, services):
-    st = await call(services.firewall_screen)
-    if st.get("owner"):
-        # Конфигом sshd владеет другая программа — отказ сразу по кнопке.
-        await state.clear()
-        await edit(cb, texts.ssh_owner_refusal(st, st.get("listening"), MAIN, pressed=True), kb.settings_back("fw"))
-        await cb.answer()
-        return
-    await state.set_state(SshPort.value)
-    await ask_here(cb, services, state, texts.ssh_port_ask(st.get("ssh_port"), MAIN), "set_fw")
-    await cb.answer()
-
-
-def _port_dialog(services) -> core.PortDialog:
-    return core.PortDialog(
-        screen=services.firewall_screen, port_key="ssh_port", sec="fw",
-        owner_refusal=lambda st, listening: (
-            texts.ssh_owner_refusal(st, st.get("listening") if listening is None else listening, MAIN),
-            kb.settings_back("fw")),
-        finisher_kb=kb.ssh_port_finisher, changed_text=texts.ssh_port_changed)
-
-
-@router.message(SshPort.value)
-async def ssh_port_received(message: Message, state: FSMContext, services):
-    from awgbot.bot import sections as secs
-    await core.port_received(message, state, services, secs.hooks_for(MAIN), _port_dialog(services))
-
-
-@router.callback_query(SetCB.filter((F.sec == "fw") & (F.act == "do")
-                                    & F.key.in_({"port_retry", "port_back"})))
-async def ssh_port_finisher_action(cb: CallbackQuery, callback_data: SetCB, state: FSMContext,
-                                   services):
-    """Кнопки финишера: финишер остаётся в чате с одной «Скрыть», дальше —
-    новое приглашение или раздел новым сообщением."""
-    try:
-        await cb.message.edit_reply_markup(reply_markup=kb.hide_only())
-    except Exception:                                     # noqa: BLE001
-        pass
-    if callback_data.key == "port_retry":
-        await state.set_state(SshPort.value)
-        st = await call(services.firewall_screen)
-        sent = await send_menu(cb.message, services, texts.ssh_port_ask(st.get("ssh_port"), MAIN),
-                               kb.cancel_input("set_fw"), keep_id=cb.message.message_id)   # финишер — с одной «Скрыть»
-        # экран-контекст и сообщение с «✖️ Отмена»: переспрос несёт кнопку и снимает её с этого приглашения
-        await state.update_data(ctx_kind="set_fw", ctx_ref=0, ask_msg=sent)
-    else:
-        await send_menu(cb.message, services, *await _screen("fw", services), keep_id=cb.message.message_id)
-    await cb.answer()
+# а действие с проверками (занят ли порт, принял ли sshd). Обработчики — над
+# клиентом агента (sshport.py); импорт здесь держит их место в порядке регистрации.
+from .sshport import ssh_port_ask, ssh_port_received, ssh_port_finisher_action  # noqa: E402,F401
 
 
 # ── ввод значения (FSM) ──────────────────────────────────────────────────────
@@ -225,12 +178,12 @@ async def _firewall_action(cb: CallbackQuery, callback_data: SetCB, services) ->
             # val — номер записи в списке (см. keyboards.settings_firewall).
             # Список мог измениться с момента отрисовки: тогда честно скажем,
             # а не удалим соседа по сдвинувшемуся номеру.
-            allow = (await call(services.firewall_screen)).get("raw_allow", [])
+            allow = (await _fw_state(cb, services)).get("raw_allow", [])
             num, _dot, tag = (val or "").partition(".")
             idx = parse_uint(num)
             if idx is None or idx >= len(allow) or tag != kb.entry_tag(allow[idx]):   # без метки — не наша кнопка
                 await cb.answer(ui.Toast.list_changed, show_alert=True)
-                text, markup = await _screen("fw", services)
+                text, markup = await _fw_screen(cb, services)
                 await edit(cb, text, markup)
                 return
             entry = allow[idx]
@@ -248,5 +201,24 @@ async def _firewall_action(cb: CallbackQuery, callback_data: SetCB, services) ->
         await cb.answer(ui.toast(f"Не вышло: {e}"), show_alert=True)
         if key in ("confirm", "rollback"):
             return
-    text, markup = await _screen("fw", services)
+    text, markup = await _fw_screen(cb, services)
     await edit(cb, text, markup)
+
+
+async def _fw_state(cb: CallbackQuery, services) -> dict:
+    """Вид раздела «🛡 SSH-доступ»: у агента события — его пачкой (bot/screens/firewall), вне
+    события — прежним слоем."""
+    from awgbot.bot.screens import firewall as fws
+    agent = fws.agent_of_event()
+    if agent is None:
+        return await call(services.firewall_screen)
+    me = await cb.bot.me()
+    return await fws.view(agent, str(me.username or ""))
+
+
+async def _fw_screen(cb: CallbackQuery, services):
+    """(текст, клавиатура) раздела после действия; вид — как у `_fw_state`."""
+    from awgbot.bot.screens import firewall as fws
+    if fws.agent_of_event() is None:
+        return await _screen("fw", services)
+    return fws.parts(await _fw_state(cb, services), cb.message.chat.id)

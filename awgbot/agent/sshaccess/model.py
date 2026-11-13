@@ -51,6 +51,6 @@ class SshNote:
 
 # причины отказов `failed{why}`
 FOREIGN_OWNER: Final = "foreign_owner"                   # конфигом sshd владеет другая программа (`data`: kind, where, listening)
-SAME: Final = "same"                                     # этот порт уже выбран
-BUSY: Final = "busy"                                     # порт занят (`data.by` — кем)
+SAME: Final = "same"                                     # этот порт уже выбран (`data.port`)
+BUSY: Final = "busy"                                     # порт занят (`data.by` — кем, `data.port`)
 SSHD: Final = "sshd"                                     # sshd новый порт не принял: настройка возвращена

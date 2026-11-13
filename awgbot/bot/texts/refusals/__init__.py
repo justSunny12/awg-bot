@@ -17,15 +17,26 @@ from dataclasses import dataclass
 from types import ModuleType
 from typing import Callable, Final, Mapping, Union
 
-from awgbot.bot.texts.refusals import common, configs, devices
-from awgbot.bot.texts.refusals import users
+from awgbot.bot.texts.refusals import common
+from awgbot.bot.texts.refusals import (  # области — по одной на строку
+    configs,
+    devices,
+    mail,
+    sshaccess,
+    users,
+)
 
 Entry = Union[str, Callable[[Mapping[str, object]], str]]
 Key = tuple[str, str]
 
 # файлы областей: модуль с `WORDS` (и, если есть размеченные слова, `MARKUP`)
-_AREAS: Final[tuple[ModuleType, ...]] = (configs, devices,
-                                          users)
+_AREAS: Final[tuple[ModuleType, ...]] = (
+    configs,
+    devices,
+    mail,
+    sshaccess,
+    users,
+)
 
 
 def _merged() -> tuple[dict[Key, Entry], frozenset[Key]]:

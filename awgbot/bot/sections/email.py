@@ -37,8 +37,9 @@ def email_code_label(n: int) -> str:
     return f"🔢 Код: {n} {word}"
 
 
-def keyboard(br, configured: bool) -> InlineKeyboardMarkup:
-    s = settings
+def keyboard(br, configured: bool, held=None) -> InlineKeyboardMarkup:
+    """`held` — настройки раздела, прочитанные у агента (`screens.mail`); нет — из файла настроек."""
+    s = settings if held is None else held
     if not configured:
         return ui.rows(("✉️ Подключить ящик", br.cb.pack(ID, "do", "setup")), back_button(br))
     resume = br.has.email_resume
@@ -68,6 +69,15 @@ def offer_kb(br, back_sec: str) -> InlineKeyboardMarkup:
 
 
 async def screen(br, services, key: str = ""):
+    from awgbot.bot.screens import mail as mail_screen
+    agent = mail_screen.agent_of_event()
+    if agent is not None:
+        # сервер: ящик и его итоги — у модуля почты агента, одной пачкой
+        got = await mail_screen.section(agent)
+        resume_on = got.held.get_bool("email.resume_enabled", True) if br.has.email_resume else None
+        addr = got.address if br.has.email_resume else ""
+        return (texts.settings_email_text(got.acc, got.last, br, resume_on, addr),
+                keyboard(br, got.acc is not None, got.held))
     acc = await call(services.email_account)
     last = await call(services.email_last_check)
     resume_on = settings.get_bool("email.resume_enabled", True) if br.has.email_resume else None
@@ -110,7 +120,9 @@ async def _resume_self(ctx):
         await ctx.cb.answer(ui.Toast.stale, show_alert=True)
         return None
     await ctx.state.clear()
-    mailbox = await call(ctx.services.email_mailbox)
+    from awgbot.bot.screens import mail as mail_screen
+    agent = mail_screen.agent_of_event()
+    mailbox = await (mail_screen.mailbox(agent) if agent is not None else call(ctx.services.email_mailbox))
     old = str((await conf.read(ctx.services, [key])).get(key, "") or "") or mailbox
     if old == mailbox:
         note = texts.EMAIL_RESUME_ALREADY_SELF

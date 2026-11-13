@@ -34,7 +34,10 @@ async def start_edit(cb: CallbackQuery, services, hooks: Hooks, state: FSMContex
         # магического «-» нет: «↩️ Сам ящик» — кнопка под приглашением
         from awgbot.bot.sections import email as email_sec
         from awgbot.bot.handlers.common import edit
-        prompt = texts.email_ask_resume_address(await call(services.email_resume_address))
+        from awgbot.bot.screens import mail as mail_screen
+        agent = mail_screen.agent_of_event()
+        prompt = texts.email_ask_resume_address(await (mail_screen.resume_address(agent) if agent is not None
+                                                       else call(services.email_resume_address)))
         await state.update_data(ctx_kind=f"set_{email_sec.ID}", ctx_ref=0, ask_msg=cb.message.message_id)
         await edit(cb, prompt, email_sec.resume_prompt_kb(hooks.br))
         await call(store.of(services).add_content_msg_id, cb.message.chat.id, cb.message.message_id)
@@ -152,7 +155,10 @@ async def _receive_text(message: Message, state: FSMContext, services, hooks: Ho
         raw = parts[0]
         shown_new = ", ".join(parts)
     elif key == "email.resume_address":
-        mailbox = await call(services.email_mailbox)      # без алиаса код идёт на сам ящик
+        # без алиаса код идёт на сам ящик; у сервера ящик — у модуля почты агента
+        from awgbot.bot.screens import mail as mail_screen
+        agent = mail_screen.agent_of_event()
+        mailbox = await (mail_screen.mailbox(agent) if agent is not None else call(services.email_mailbox))
         old = old or mailbox
         shown_new = raw or mailbox
     try:

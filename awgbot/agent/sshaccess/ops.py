@@ -137,11 +137,12 @@ class SshAccess:
                 pass
             raise ApiError("failed", {"why": FOREIGN_OWNER, "kind": owner.kind, "where": owner.where,
                                       "listening": listening})
+        # порт — и в данных отказа: слова «порт N уже …» рисует тот, кто показывает
         if port == old:
-            raise ApiError("failed", {"why": SAME})
+            raise ApiError("failed", {"why": SAME, "port": int(port)})
         busy = self.port_busy(port)
         if busy:
-            raise ApiError("failed", {"why": BUSY, "by": busy})
+            raise ApiError("failed", {"why": BUSY, "by": busy, "port": int(port)})
         self._settings.ssh_port_put(port)
         try:
             self._sshd.port_put(port)

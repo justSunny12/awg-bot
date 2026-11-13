@@ -333,15 +333,33 @@ def test_dns_handler_is_registered_before_the_generic_do_action():
 
 
 # ── порт SSH ─────────────────────────────────────────────────────────────────
+# Обработчики порта — над клиентом агента: зовутся обвязкой переведённого обработчика (Thin), раздел
+# и смену отдают тела модулей агента (фильтр, порт sshd, его владелец), подменённые до сборки клиента.
+
+def _port_host(services, monkeypatch, *, busy=lambda port: "", change=lambda port: 22, **fw):
+    """Раздел «🛡 SSH-доступ» ответами модулей агента и обвязка обработчика от администратора."""
+    from awgbot.proto.types import Port
+    from tests.botagent import Thin
+    from tests.screens.shots_admin_common import _FwHost
+    host = _FwHost(**fw)
+    agent = services.agent
+    monkeypatch.setattr(agent.firewall, "state", host.fw_state)
+    monkeypatch.setattr(agent.sshaccess, "port", host.ssh_port)
+    monkeypatch.setattr(agent.sshaccess, "owner", host.ssh_owner)
+    monkeypatch.setattr(agent.sshaccess, "port_busy", busy)
+    monkeypatch.setattr(agent.sshaccess, "port_change", lambda port: Port(change(int(port))))
+    services.ensure_admin_client()                # администратор установки — участник с ролью, как после старта
+    return host, Thin(services, ADMIN, role="admin")
+
 
 async def test_port_button_opens_the_port_input(services, fake_bot, monkeypatch):
     """«🅿️ Порт» открывает ввод именно порта: следующее сообщение разбирается
     как порт SSH. Кнопка и приглашение — снимки adm.set.fw, adm.set.fw.port."""
     from awgbot.bot.states import SshPort
-    monkeypatch.setattr(services, "firewall_screen", lambda: _fw())
+    _host, thin = _port_host(services, monkeypatch)
     cb, _ = _acb(fake_bot)
     st = FakeState()
-    await sh.ssh_port_ask(cb, st, services)
+    await thin(sh.ssh_port_ask, cb, st)
     assert await st.get_state() == SshPort.value.state, "ввод порта не открыт"
 
 
@@ -349,13 +367,11 @@ async def test_busy_port_is_refused_with_retry_and_back(services, fake_bot, monk
     """Занятый порт — отказ финишером, а не переспрос: ввод закрыт, порт не
     менялся. Текст с именем процесса и кнопки — снимок adm.set.fw.port.busy."""
     changed = []
-    monkeypatch.setattr(services, "ssh_port_busy", lambda p: "nginx")
-    monkeypatch.setattr(services, "ssh_port_change", lambda p: changed.append(p) or 22)
-    monkeypatch.setattr(services, "firewall_screen", lambda: _fw())
+    _host, thin = _port_host(services, monkeypatch, busy=lambda port: "nginx", change=lambda p: changed.append(p) or 22)
     st = FakeState()
     await st.set_state("SshPort:value")
     msg = FakeMessage(text="8443", chat_id=ADMIN, user_id=ADMIN, bot=fake_bot)
-    await sh.ssh_port_received(msg, st, services)
+    await thin(sh.ssh_port_received, msg, st)
     assert not changed, "занятый порт всё-таки применён"
     assert await st.get_state() is None, "ввод остался открытым после отказа"
 
@@ -365,17 +381,17 @@ async def test_finisher_buttons_reopen_the_prompt_or_the_section(services, fake_
     «Скрыть» и приглашение — снимок adm.set.fw.port.retry); «Назад» — ввод
     закрыт (раздел новым сообщением — снимок adm.set.fw.port.back)."""
     from awgbot.bot.states import SshPort
-    monkeypatch.setattr(services, "firewall_screen", lambda: _fw())
+    _host, thin = _port_host(services, monkeypatch)
     cb, nav = _acb(fake_bot)
     st = FakeState()
-    await sh.ssh_port_finisher_action(cb, SetCB(sec="fw", act="do", key="port_retry"), st, services)
+    await thin(sh.ssh_port_finisher_action, cb, SetCB(sec="fw", act="do", key="port_retry"), st)
     assert await st.get_state() == SshPort.value.state, "«Другой порт» не открыл ввод"
     data = await st.get_data()
     # новое приглашение запомнено: переспрос несёт «✖️ Отмена» и снимает её с этого сообщения
     assert data.get("ctx_kind") == "set_fw" and data.get("ask_msg"), data
     cb, nav = _acb(fake_bot)
     st = FakeState()
-    await sh.ssh_port_finisher_action(cb, SetCB(sec="fw", act="do", key="port_back"), st, services)
+    await thin(sh.ssh_port_finisher_action, cb, SetCB(sec="fw", act="do", key="port_back"), st)
     assert await st.get_state() is None, "«Назад» оставил ввод порта открытым"
 
 
@@ -383,14 +399,12 @@ async def test_free_port_is_applied_and_the_input_closes(services, fake_bot, mon
     """Свободный порт уходит в sshd ровно один раз, ввод закрыт. Итог первой
     строкой перерисованного раздела — снимок adm.set.fw.port.done."""
     changed = []
-    monkeypatch.setattr(services, "ssh_port_busy", lambda p: "")
-    monkeypatch.setattr(services, "ssh_port_change", lambda p: changed.append(p) or 22)
-    # экран отдаёт текущий порт: до смены 22, после — новый
-    monkeypatch.setattr(services, "firewall_screen", lambda: _fw(ssh_port=changed[-1] if changed else 22))
+    # раздел отдаёт текущий порт: до смены 22, после — новый
+    host, thin = _port_host(services, monkeypatch, change=lambda p: changed.append(p) or host.port(p))
     st = FakeState()
     await st.set_state("SshPort:value")
     msg = FakeMessage(text="2222", chat_id=ADMIN, user_id=ADMIN, bot=fake_bot)
-    await sh.ssh_port_received(msg, st, services)
+    await thin(sh.ssh_port_received, msg, st)
     assert changed == [2222], "порт не применён или применён дважды"
     assert await st.get_state() is None, "ввод остался открытым"
 
@@ -398,11 +412,11 @@ async def test_free_port_is_applied_and_the_input_closes(services, fake_bot, mon
 async def test_bad_port_is_asked_again(services, fake_bot, monkeypatch):
     """Порт вне 1–65535 — переспрос, ввод открыт (текст — снимок
     adm.set.fw.port.range; отказ sshd — adm.set.fw.port.refused)."""
-    monkeypatch.setattr(services, "firewall_screen", lambda: _fw())
+    _host, thin = _port_host(services, monkeypatch)
     st = FakeState()
     await st.set_state("SshPort:value")
     msg = FakeMessage(text="70000", chat_id=ADMIN, user_id=ADMIN, bot=fake_bot)
-    await sh.ssh_port_received(msg, st, services)
+    await thin(sh.ssh_port_received, msg, st)
     assert await st.get_state() == "SshPort:value", "ввод открыт — можно поправить"
 
 
@@ -411,13 +425,12 @@ async def test_same_port_is_a_finisher_not_a_refusal(services, fake_bot, monkeyp
     отказ: закрываем ввод, ни проверки занятости, ни смены не зовём. Финишер
     — снимок adm.set.fw.port.same."""
     touched = []
-    monkeypatch.setattr(services, "ssh_port_busy", lambda p: touched.append(("busy", p)) or "sshd")
-    monkeypatch.setattr(services, "ssh_port_change", lambda p: touched.append(("change", p)) or 22)
-    monkeypatch.setattr(services, "firewall_screen", lambda: _fw(ssh_port=22))
+    _host, thin = _port_host(services, monkeypatch, busy=lambda port: touched.append(("busy", port)) or "sshd",
+                             change=lambda p: touched.append(("change", p)) or 22, ssh_port=22)
     st = FakeState()
     await st.set_state("SshPort:value")
     msg = FakeMessage(text="22", chat_id=ADMIN, user_id=ADMIN, bot=fake_bot)
-    await sh.ssh_port_received(msg, st, services)
+    await thin(sh.ssh_port_received, msg, st)
     assert not touched, f"тот же порт задел sshd: {touched}"
     assert await st.get_state() is None, "ввод остался открытым"
 
@@ -428,17 +441,16 @@ async def test_the_port_shown_in_the_prompt_comes_back_as_the_same_port(services
     не тронут)."""
     import re
     touched = []
-    monkeypatch.setattr(services, "ssh_port_busy", lambda p: touched.append(("busy", p)) or "sshd")
-    monkeypatch.setattr(services, "ssh_port_change", lambda p: touched.append(("change", p)) or 2222)
-    monkeypatch.setattr(services, "firewall_screen", lambda: _fw(ssh_port=2222))
+    _host, thin = _port_host(services, monkeypatch, busy=lambda port: touched.append(("busy", port)) or "sshd",
+                             change=lambda p: touched.append(("change", p)) or 2222, ssh_port=2222, listening=2222)
     cb, nav = _acb(fake_bot)
     st = FakeState()
-    await sh.ssh_port_ask(cb, st, services)
+    await thin(sh.ssh_port_ask, cb, st)
     prompt = next(s[1] for s in reversed(nav.sent) if s[0] == "edit_text")
     m = re.search(r"сейчас <code>(\d+)</code>", prompt)
     assert m, prompt
     msg = FakeMessage(text=m.group(1), chat_id=ADMIN, user_id=ADMIN, bot=fake_bot)
-    await sh.ssh_port_received(msg, st, services)
+    await thin(sh.ssh_port_received, msg, st)
     assert not touched and await st.get_state() is None, touched
     assert any(texts.ssh_port_same(2222) in str(s[1]) for s in msg.sent), msg.sent
 
@@ -448,12 +460,11 @@ async def test_foreign_owner_refuses_the_port_input(services, fake_bot, monkeypa
     снимок adm.set.fw.port.owner; предупреждения раздела о чужом владельце, о
     расхождении порта sshd и фильтра и о firewalld — adm.set.fw.owner,
     adm.set.fw.drift, adm.set.fw.firewalld)."""
-    monkeypatch.setattr(services, "firewall_screen",
-                        lambda: _fw(owner="generator", owner_detail="managed by ansible",
-                                    owner_files=["/etc/ssh/sshd_config"], listening=22, drift=False))
+    _host, thin = _port_host(services, monkeypatch, owner="generator", owner_detail="managed by ansible",
+                             owner_files=["/etc/ssh/sshd_config"], listening=22, drift=False)
     cb, _ = _acb(fake_bot)
     st = FakeState()
-    await sh.ssh_port_ask(cb, st, services)
+    await thin(sh.ssh_port_ask, cb, st)
     assert await st.get_state() is None, "ввод порта открыт при чужом владельце конфига"
 
 

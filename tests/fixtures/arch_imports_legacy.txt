@@ -90,7 +90,6 @@ awgbot.bot.handlers.settingscore.actions -> awgbot.domain.notices.backup
 awgbot.bot.handlers.settingscore.actions -> awgbot.domain.services
 awgbot.bot.handlers.settingscore.actions -> awgbot.infra.mail
 awgbot.bot.handlers.settingscore.actions -> awgbot.infra.sshd
-awgbot.bot.handlers.settingscore.email -> awgbot.domain.notices.gateway
 awgbot.bot.handlers.settingscore.email -> awgbot.infra.mail
 awgbot.bot.handlers.settingscore.register -> awgbot.domain.backup.crypto
 awgbot.bot.handlers.settingscore.values -> awgbot.domain.services

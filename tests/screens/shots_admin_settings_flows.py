@@ -299,6 +299,18 @@ def _mail_fails(services):
         raise mail.MailError("SMTP 535 <bad>")
     services.email_check = check
     services.email_send_test = send
+    # то же модулем почты агента (раздел сервера идёт через него): итог записан, письмо отвергнуто
+    from awgbot.agent.notify.mail.model import Checked
+    from awgbot.proto.errors import ApiError
+
+    def module_check(draft=None):
+        check()
+        return Checked(ok=False, why="login", detail="IMAP: <auth> отказ")
+
+    def module_send():
+        raise ApiError("failed", {"why": "send", "detail": "SMTP 535 <bad>"})
+    services.agent.mail.check = module_check
+    services.agent.mail.send_test = module_send
     return who
 
 
