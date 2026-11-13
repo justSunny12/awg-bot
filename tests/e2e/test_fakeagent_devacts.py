@@ -2,11 +2,11 @@
 перенос и удаление у администратора; удаление, своя блокировка, постановка и снятие паузы у
 пользователя — без базы агента и службы хоста.
 
-- место под новое устройство: всё занято — действие `users.limit_put(профиль, занято + 1, notify, plain)`
-  от нажавшего (слово владельцу без кнопки подписки говорит агент, бот не пишет никому); место есть —
-  ни действия, ни слова;
-- новое устройство: действие агента `devices.add(…, notify=True)` — владельцу с рядом выдачи говорит
-  агент, бот не пишет никому; имя длиннее договора — переспрос без действия; мест уже нет — строка гонки;
+- место под новое устройство: «➕ Слот и добавить» до ввода имени ничего не пишет — ни действия, ни
+  слова; приглашение показывает места, какими они станут; место добавляет агент вместе с устройством;
+- новое устройство: одно действие агента `devices.add(…, notify=True, add_slot=True)` — владельцу о месте
+  и об устройстве говорит агент, бот не пишет никому; имя длиннее договора — переспрос без действия;
+  мест уже нет — строка гонки;
 - перенос: есть место — `devices.move(…, notify=True)` (сторонам говорит агент, бот не пишет никому);
   мест нет — вопрос о месте без действия; отказ — всплывашкой словами реестра;
 - удаление: `devices.remove(…, notify=True)`; устройства уже нет — как удалённое; отказ — всплывашкой;
@@ -14,7 +14,7 @@
   действия, пауза и её снятие — действия агента; паузу администратора не снять — его слова.
 
 Цена ошибки: бот и агент оба пишут стороне — два сообщения; действие мимо агента — без прав и
-журнала; место, добавленное без нужды, — чужой профиль растёт молча.
+журнала; место, записанное до устройства, — после отмены ввода имени чужой профиль вырос, а устройства нет.
 """
 from __future__ import annotations
 
@@ -78,8 +78,8 @@ def admin_fake():
     agent.answer("access.whoami", Who(actor=ADMIN_ACTOR, participant=ADMIN, roles=["admin"], profile=OWN,
                                       holder=None, held=[], name="Admin"))
     phone = agent.samples["devices.get"]
-    agent.answer("devices.add", lambda profile, name, notify=False: replace(phone, id=DEVICE + 1, profile=profile,
-                                                                           name=name))
+    agent.answer("devices.add", lambda profile, name, notify=False, add_slot=False: replace(
+        phone, id=DEVICE + 1, profile=profile, name=name))
     return agent
 
 
@@ -88,13 +88,17 @@ def admin(admin_fake, tmp_path):
     return _world(admin_fake, tmp_path, ADMIN_TG, "admin", devacts.router, devcards.router)
 
 
-async def test_a_seat_is_added_only_when_all_are_taken_and_the_agent_tells_the_owner(admin_fake, admin):
+async def test_the_seat_is_not_written_before_the_name_and_goes_with_the_device_in_one_action(admin_fake, admin):
     admin_fake.answer("devices.count", 3)                          # профиль: 3 из 3
     await admin.press(ClientCB(action="add_device_slot", client_id=PROFILE))
-    assert _acts(admin_fake) == [("users.limit_put", ADMIN_ACTOR, {"profile": PROFILE, "device_limit": 4,
-                                                                   "notify": True, "plain": True})]
-    assert not _sent_to(admin, USER_TG), "бот пишет владельцу сам"
+    assert admin_fake.acts == [], "место записано до устройства — отмена ввода имени оставит его без устройства"
+    owner = adm.owner_of(admin_fake.samples["users.get"])
+    assert _bodies(admin)[-1] == texts.add_device_prompt_admin(owner, 3, 4), "приглашение — с местами после"
     assert not [s for s in admin_fake.calls if s.op == "users.recipients"]
+    await admin.say("Планшет")
+    assert _acts(admin_fake) == [("devices.add", ADMIN_ACTOR, {"profile": PROFILE, "name": "Планшет",
+                                                               "notify": True, "add_slot": True})]
+    assert not _sent_to(admin, USER_TG), "бот пишет владельцу сам"
 
 
 async def test_a_free_seat_asks_the_name_without_an_action_or_a_word(admin_fake, admin):
@@ -108,8 +112,9 @@ async def test_the_admins_own_profile_gets_the_seat_without_a_word(admin_fake, a
     admin_fake.answer("devices.count", 5)
     admin_fake.answer("users.get", admin_fake.samples["users.admin"])           # профиль администратора, 5 из 5
     await admin.press(ClientCB(action="add_device_slot", client_id=OWN))
-    assert [a[0] for a in _acts(admin_fake)] == ["users.limit_put"]
     assert not [s for s in admin_fake.calls if s.op == "users.recipients"]
+    await admin.say("Планшет")
+    assert [a[0] for a in _acts(admin_fake)] == ["devices.add"]
     assert not [c for c in admin.calls if c.head.startswith("+ send") and "чат tg" in c.head]
 
 
@@ -117,8 +122,18 @@ async def test_a_new_device_is_an_agent_action_that_tells_the_owner(admin_fake, 
     await admin.press(ClientCB(action="add_device_slot", client_id=PROFILE))
     await admin.say("Планшет")
     assert _acts(admin_fake) == [("devices.add", ADMIN_ACTOR, {"profile": PROFILE, "name": "Планшет",
-                                                               "notify": True})]
+                                                               "notify": True, "add_slot": True})]
     assert not _sent_to(admin, USER_TG), "бот пишет владельцу сам"
+
+
+async def test_the_plain_add_button_asks_for_no_seat(admin_fake, admin):
+    """«➕ Устройство» при свободном месте — то же действие, что и прежде, без места; отметка «с местом»
+    от брошенного диалога «➕ Слот и добавить» на него не переходит."""
+    await admin.press(ClientCB(action="add_device_slot", client_id=PROFILE))     # диалог начат и брошен
+    await admin.press(ClientCB(action="add_device", client_id=PROFILE))          # образец: 1 из 3
+    await admin.say("Планшет")
+    assert _acts(admin_fake) == [("devices.add", ADMIN_ACTOR, {"profile": PROFILE, "name": "Планшет",
+                                                               "notify": True})]
 
 
 async def test_a_name_longer_than_the_contract_is_asked_again_without_an_action(admin_fake, admin):

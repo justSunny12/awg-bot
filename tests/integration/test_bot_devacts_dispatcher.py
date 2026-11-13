@@ -1,9 +1,9 @@
 """Действия с устройствами и паузой через диспетчер роли над настоящим агентом (как в сборке процесса):
 охрана входа, мост реестра экранов, действия из чата в журнале агента от нажавшего.
 
-- администратор: перенос, удаление и место под новое устройство — действия агента от
-  `telegram:<номер администратора>`; сторонам переноса бот сам не пишет — слово приходит событием,
-  когда интерфейс его доставит; карточку после переноса реестр собирает над агентом;
+- администратор: перенос, удаление и новое устройство (с местом под него — тем же действием) —
+  действия агента от `telegram:<номер администратора>`; сторонам переноса бот сам не пишет — слово
+  приходит событием, когда интерфейс его доставит; карточку после переноса реестр собирает над агентом;
 - пользователь: удаление удерживаемого (у пользователя со своим профилем; владельцу — событием),
   своя блокировка, постановка и снятие паузы — действия агента от `telegram:<номер пользователя>`.
 
@@ -83,15 +83,21 @@ async def test_the_admin_removes_over_the_agent_and_the_holder_hears_by_an_event
     assert (e.variant, e.role) == ("by_admin", "holder")
 
 
-async def test_the_seat_for_a_new_device_is_an_agent_action_and_the_owner_hears_by_an_event(services, world):
+async def test_the_seat_for_a_new_device_goes_with_the_device_and_the_owner_hears_by_events(services, fake_awg,
+                                                                                           world):
     _owner, target, _laptop = world
     chat = Chat(dispatcher_of("client", services), ADMIN)
     await chat.press(ClientCB(action="add_device_slot", client_id=target.id))
+    assert services.db.get_client(target.id).device_limit == 1 and _journal(services) == [], "место — до устройства"
+    await chat.say("DUMMY-tab")
     assert services.db.get_client(target.id).device_limit == 2
-    assert _journal(services) == [(f"telegram:{ADMIN}", "users.limit_put", f"profile:{target.id}", "ok")]
+    assert _journal(services) == [(f"telegram:{ADMIN}", "devices.add", f"profile:{target.id}", "ok")]
     [e] = eventkit.queued(services, ev.evt_profile_terms_changed)
     assert (e.variant, e.role, e.fields["before"], e.fields["after"], tuple(e.actions)) == (
         "device_limit", "user", 1, 2, ())          # место под новое устройство — без кнопки подписки
+    [added] = eventkit.queued(services, ev.evt_device_added)
+    assert added.seq > e.seq, "слово об устройстве — раньше слова о месте"
+    assert (added.variant, added.fields["used"], added.fields["limit"]) == ("by_admin", 2, 2)
     assert not _sent_to(chat, TARGET), "бот пишет владельцу сам"
 
 

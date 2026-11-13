@@ -26,6 +26,7 @@ BITS: Final[Mapping[Reason, int]] = {
 # ручные причины — их ставит и снимает человек; остальные — следствия подписки и трафика
 ManualDevice = Literal["admin_silent", "admin_notified", "user"]
 ManualProfile = Literal["admin_silent", "admin_notified"]
+ManualProfiles = list[ManualProfile]                         # какие ручные причины профиля снять одним действием
 Reasons = list[Reason]                                       # перечень причин — именем: в договорах с операцией `list`
 
 

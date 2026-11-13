@@ -82,8 +82,7 @@ async def test_the_actions_are_journaled_from_the_admin_with_their_target(servic
         ("blocks.profile_block", lambda: agent.blocks.profile_block(c.id, "admin_silent", notify=False, pause=0),
          f"profile:{c.id}"),
         ("subscription.resume", lambda: agent.subscription.resume(c.id, "admin"), f"profile:{c.id}"),
-        ("blocks.profile_unblock", lambda: agent.blocks.profile_unblock(c.id, "admin_silent", notify=False),
-         f"profile:{c.id}"),
+        ("blocks.profile_unblock", lambda: agent.blocks.profile_unblock(c.id, ["admin_silent"]), f"profile:{c.id}"),
         ("users.remove", lambda: agent.users.remove(c.id), f"profile:{c.id}"),
     ]
     for i, (_op, step, _target) in enumerate(steps):

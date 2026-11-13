@@ -77,6 +77,7 @@ EXPECT: dict[str, tuple[frozenset[str], str | None]] = {
     "devices.wire": (NOBODY, None),
     "devices.secret": (NOBODY, None),                    # ключи — только сборке конфига
     "devices.add": (OWNER_TOO, "profile"),
+    "devices.add_handover": (OWNER_TOO, "profile"),      # устройство для передачи — как новое устройство
     "devices.remove": (HOLDER_TOO, "device"),           # держатель снимает переданное ему (экран держателя)
     "devices.rename": (OWNER_TOO, "owned"),
     "devices.rekey": (ADMIN, None),
@@ -319,7 +320,7 @@ def test_every_operation_of_the_nine_contracts_has_a_row_in_the_table():
     extra = sorted(set(EXPECT) - set(SIGNATURES))
     assert not missing, f"операции без строки в таблице: {missing}"
     assert not extra, f"строки таблицы без операции в договоре: {extra}"
-    assert len(EXPECT) == 151, len(EXPECT)
+    assert len(EXPECT) == 152, len(EXPECT)
 
 
 # ── отдельные случаи ─────────────────────────────────────────────────────────

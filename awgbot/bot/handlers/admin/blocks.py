@@ -9,10 +9,10 @@ handlers/admin/blocks.py — ручные блокировки (админ): у�
 «🔓 Разблокировка …» с выбором причины.
 
 Блокировка и снятие — операции модуля блокировок от `telegram:<номер>` под ключом нажатия; слова
-людям (владельцу, держателям) выпускает он сам. Снятие ручной причины с профиля на приостановке
-администратора — две операции в прежнем порядке: сначала снятие приостановки администратором (держателям —
-«доступ снова активен»), затем снятие причины. Профиля или устройства не стало между экраном и нажатием —
-действие молча ничего не делает, как прежде; устройство в слоте шлюза — отказ словами.
+людям (владельцу, держателям) выпускает он сам. Снятие ручных причин с профиля — одна операция на нажатие:
+какие из названных причин на профиле стоят, снимать ли идущую приостановку администратора и кому о чём
+сказать, решает модуль. Профиля или устройства не стало между экраном и нажатием — действие молча ничего
+не делает, как прежде; устройство в слоте шлюза — отказ словами.
 """
 
 from __future__ import annotations
@@ -36,7 +36,6 @@ from awgbot.bot.handlers.admin.blockmenu import router, admin_block_menu
 
 _KIND_TO_DEV: dict[str, ManualDevice] = {"silent": "admin_silent", "notified": "admin_notified", "user": "user"}
 _KIND_TO_CLI: dict[str, ManualProfile] = {"silent": "admin_silent", "notified": "admin_notified"}
-_ADMIN_PAUSES = ("admin_fixed", "admin_open")
 
 
 def _swallowed(e: ApiError) -> bool:
@@ -117,23 +116,12 @@ async def admin_block_do(cb: CallbackQuery, callback_data: BlockCB, agent):
 async def _do_unblock(cb, agent, target: str, ref: int, kind: str):
     kinds = ["silent", "notified", "user"] if kind == "all" else [kind]
     if target == "cli":
-        found = await pf.profile(agent, ref)
-        mask = int(found.block_reason) if found is not None else 0
-        todo: list[ManualProfile] = [w for k in kinds if (w := _KIND_TO_CLI.get(k)) is not None and mask & BITS[w]]
-        if todo and found is not None and found.pause_active_since and found.pause_mode in _ADMIN_PAUSES:
-            # приостановку закрывает администратор до снятия причины: держателям о ней — свой текст
-            # («снова активен» после паузы), а слово модуля блокировок его от снятия не отличает
-            try:
-                await agent.subscription.resume(ref, "admin")
-            except ApiError as e:
-                if e.name != "failed":
-                    raise
-        for w in todo:
-            try:
-                await agent.blocks.profile_unblock(ref, w, notify=w != "admin_silent")
-            except ApiError as e:
-                if not _swallowed(e):
-                    raise
+        # кнопка называет причины; что из них стоит и что снять прежде, решает модуль блокировок
+        try:
+            await agent.blocks.profile_unblock(ref, [w for k in kinds if (w := _KIND_TO_CLI.get(k)) is not None])
+        except ApiError as e:
+            if not _swallowed(e):
+                raise
     else:
         got = await pf.device_owner(agent, ref)
         mask = mask_of(list(got[0].blocked)) if got is not None else 0

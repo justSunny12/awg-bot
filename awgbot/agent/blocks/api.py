@@ -20,20 +20,23 @@ from __future__ import annotations
 from typing import Protocol
 
 from awgbot.agent.access.model import DeviceId, ProfileId
-from awgbot.agent.blocks.model import Blocked, ManualDevice, ManualProfile, PauseDays, Reason, Tell
+from awgbot.agent.blocks.model import Blocked, ManualDevice, ManualProfile, ManualProfiles, PauseDays, Reason
+from awgbot.agent.subscription.model import AdminDays, By, Resumed, Sub
 from awgbot.proto.ops import act
 
 
 class Pauses(Protocol):
     """Приостановка подписки вместе с блокировкой профиля — порт к модулю
-    подписок, отдаёт сборка."""
+    подписок: три операции его договора, сборка отдаёт сам модуль."""
 
-    def enter(self, profile: ProfileId, days: PauseDays) -> None:
+    def get(self, profile: ProfileId) -> Sub:
+        """Подписка профиля — идёт ли приостановка и какого вида."""
+
+    def pause_admin(self, profile: ProfileId, days: AdminDays) -> int:
         """Приостановить подписку администратором: `0` — без срока."""
 
-    def leave(self, profile: ProfileId) -> list[Tell]:
-        """Закрыть приостановку администратора, если она идёт; кому об этом
-        сказать — ответом. Приостановки нет — пусто."""
+    def resume(self, profile: ProfileId, by: By | None = None, owner: bool = False, tell: bool = True) -> Resumed:
+        """Снять идущую приостановку; держателям о ней говорит модуль подписок."""
 
 
 class Api(Protocol):
@@ -61,10 +64,16 @@ class Api(Protocol):
         его устройств."""
 
     @act
-    def profile_unblock(self, profile: ProfileId, reason: ManualProfile, notify: bool = True) -> Blocked:
-        """Снять ручную причину с профиля и его устройств; идущая приостановка
-        администратора закрывается первой (её слова — в `tell` всегда).
-        Владельцу и держателям говорят, только когда у них причин не осталось."""
+    def profile_unblock(self, profile: ProfileId, reasons: ManualProfiles) -> Blocked:
+        """Снять ручные причины с профиля и его устройств — одним действием: из
+        названных снимаются те, что на профиле стоят, скрытая первой; ни одной
+        не стоит — ничего не меняется. Идущая приостановка администратора
+        (срочная или открытая) снимается первой и один раз — модулем подписок:
+        держателям о ней его слова «доступ снова активен», владельцу — нет.
+        О снятии скрытой причины (`admin_silent`) не говорят; о снятии видимой —
+        владельцу и держателям, у кого причин не осталось вовсе. Записи — одной
+        транзакцией: отказ посередине не оставляет снятой приостановки при
+        стоящей причине, доступ в ядре открывается после неё."""
 
     # ── следствия подписки и трафика: зовут модули агента ───────────────────
     @act

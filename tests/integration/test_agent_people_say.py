@@ -145,8 +145,8 @@ def test_the_holders_block_tells_the_owner_the_holders_name_as_read_before(servi
 
 def test_a_silent_block_on_the_module_says_nothing(services, fake_awg, make_active_client):
     owner, dc = _lent(services, make_active_client, 7825, 7826)
-    assert _heard(services, lambda: services.agent.blocks.profile_block(owner.id, "admin_silent", False)) == []
-    got = _heard(services, lambda: services.agent.blocks.profile_unblock(owner.id, "admin_silent", True))
+    assert _heard(services, lambda: services.agent.blocks.profile_block(owner.id, "admin_notified", False)) == []
+    got = _heard(services, lambda: services.agent.blocks.profile_unblock(owner.id, ["admin_notified"]))
     assert sorted(got) == sorted([(ev.name(ev.evt_profile_unblocked, "profile"), "user", [7825]),
                                   (ev.name(ev.evt_profile_unblocked, "profile"), "holder", [7826])]), got
 

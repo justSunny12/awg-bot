@@ -74,8 +74,8 @@ def fake():
                                       held=[], name="Admin"))
     phone = agent.samples["devices.get"]
     agent.answer("devices.rename", lambda device, name: replace(phone, id=device, name=name))
-    agent.answer("devices.add", lambda profile, name, notify=False: replace(phone, id=DEVICE + 1, profile=profile,
-                                                                           name=name))
+    agent.answer("devices.add", lambda profile, name, notify=False, add_slot=False: replace(
+        phone, id=DEVICE + 1, profile=profile, name=name))
     return agent
 
 

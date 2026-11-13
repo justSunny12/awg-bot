@@ -21,8 +21,7 @@ import logging
 from typing import Iterator
 
 from awgbot.agent.access.model import Who
-from awgbot.agent.blocks.model import Tell
-from awgbot.agent.enums import FriendStatus, PauseMode, SubStatus
+from awgbot.agent.enums import SubStatus
 from awgbot.agent.kernel.actor import call_actor
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.peers.ops import Refused
@@ -136,37 +135,6 @@ class _Standing:
     def paused(self, profile: int) -> bool:
         client = self._db.get_client(profile)
         return client is not None and client.is_paused
-
-
-class _Pauses:
-    """Приостановка подписки администратором — методами прежнего слоя."""
-
-    _ADMIN = (PauseMode.ADMIN_FIXED, PauseMode.ADMIN_OPEN)
-
-    def __init__(self, services) -> None:
-        self._services = services
-
-    def enter(self, profile: int, days: int) -> None:
-        self._services.enter_admin_pause(profile, days)
-
-    def leave(self, profile: int) -> list[Tell]:
-        db = self._services.db
-        client = db.get_client(profile)
-        if client is None or not (client.pause_active_since and client.pause_mode in self._ADMIN):
-            return []
-        lent = [(d.id, d.holder_client_id) for d in db.list_devices(profile)
-                if d.friend_status == FriendStatus.ACTIVE and d.friend_tg_id]
-        # слова снятия приостановки — молча: держателю скажет модуль блокировок своим
-        # словом («разблокировано администратором»), иначе ему пришло бы два сообщения
-        ok, *_ = self._services.exit_pause(profile, auto=False, tell=False)
-        if not ok:
-            return []
-        out: list[Tell] = []
-        for device, holder in lent:
-            fresh = db.get_device(device)
-            if fresh is not None and int(fresh.block_reason) == 0:     # доступ вернулся — есть о чём сказать
-                out.append(Tell(to=holder, side="holder", what="device_unblocked", by="admin", device=device))
-        return out
 
 
 # ── конфиги и сверка пиров ──────────────────────────────────────────────────
@@ -353,7 +321,7 @@ def build(services) -> Agent:
                   add_period=lambda at, kind, extra: timeutil.add_period(at, kind, extra_seconds=extra))
     return Agent(db._kernel, clock=clock,
                  profiles=_Profiles(db),
-                 gate=_Gate(), pauses=_Pauses(services), standing=_Standing(db), who=_Who(services), actor=actor,
+                 gate=_Gate(), standing=_Standing(db), who=_Who(services), actor=actor,
                  # администратор второго сервера, как его называет пара, — у тел резерва прежнего слоя
                  peer_named=lambda: services.reserve_peer_admin_refs(),
                  # принятый код администратора мог сменить основную привязку — файл окружения за ней

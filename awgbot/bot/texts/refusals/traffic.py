@@ -18,6 +18,8 @@ def _over_profile(data: Mapping[str, object]) -> str:
 
 WORDS: Final[Mapping[tuple[str, str], Callable[[Mapping[str, object]], str]]] = {
     ("traffic.limit_device_put", "over_profile"): _over_profile,
+    # устройство для передачи заводится вместе с пределом: тот же отказ модуля трафика, те же слова
+    ("devices.add_handover", "over_profile"): _over_profile,
 }
 
 __all__ = ["WORDS"]

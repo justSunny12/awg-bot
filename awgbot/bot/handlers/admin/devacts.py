@@ -1,7 +1,8 @@
 """devacts.py — действия администратора с устройствами над клиентом агента: новое устройство профилю
 и место под него, перенос в другой профиль, удаление.
 
-Чтения — пачками экранов (bot/screens/admdevices), действия — операциями агента под ключом нажатия.
+Чтения — пачками экранов (bot/screens/admdevices), действия — операциями агента под ключом нажатия:
+устройство с местом под него — одна операция (место пишет агент, когда устройство заведено).
 Сторонам говорит агент (событиями после действия): владельцу — о месте под новое устройство (то же
 слово, что о смене числа мест, но с одной «Скрыть») и о самом устройстве (с рядом выдачи), получателю,
 прежнему владельцу и прежнему держателю — о переносе, держателю — об удалении.
@@ -45,24 +46,19 @@ async def _bot(event: CallbackQuery | Message) -> str:
 
 @router.callback_query(ClientCB.filter(F.action == "add_device_slot"))
 async def admin_add_device_slot(cb: CallbackQuery, callback_data: ClientCB, agent, store, state: FSMContext):
-    """«➕ Слот и добавить»: лимит профиля = занято + 1 (если всё занято), затем ввод имени."""
+    """«➕ Слот и добавить»: ввод имени; место под устройство добавит агент вместе с ним — приглашение
+    показывает места, какими они станут (занято + 1, если всё занято)."""
     found = await adm.seats(agent, callback_data.client_id)
     if found is None:
         await cb.answer(ui.Toast.no_profile, show_alert=True)
         return
     used, limit, prof = found
     if limit != 0 and used >= limit:
-        try:
-            # владельцу — «изменено число мест» без кнопки подписки (профилю администратора агент не говорит)
-            await agent.users.limit_put(prof.id, used + 1, notify=True, plain=True)
-        except ApiError as e:
-            if not adm.no_profile(e):                 # профиля нет — записывать некуда, как прежде
-                raise
         limit = used + 1
     client = adm.owner_of(prof)
     await state.set_state(AdminAddDevice.name)
     await ask_here(cb, store, state, texts.add_device_prompt_admin(client, used, limit),
-                   "cl", client.id, client_id=client.id)
+                   "cl", client.id, client_id=client.id, add_slot=True)
     await cb.answer()
 
 
@@ -84,8 +80,9 @@ async def admin_add_device_name(message: Message, agent, store, state: FSMContex
         return
     prof = found[2]
     try:
-        # владельцу — «администратор добавил устройство» с рядом выдачи (профилю администратора агент не говорит)
-        await agent.devices.add(prof.id, name, notify=True)
+        # владельцу — «администратор добавил устройство» с рядом выдачи (профилю администратора агент не говорит);
+        # с местом — тем же действием: сначала «изменено число мест» без кнопки подписки, затем устройство
+        await agent.devices.add(prof.id, name, notify=True, **({"add_slot": True} if data.get("add_slot") else {}))
     except ApiError as e:
         if e.name == "failed" and e.data.get("why") == NO_SEAT:
             await bridge.back_to_context(message, store, data, ROLE, note=texts.LIMIT_REACHED_RACE)

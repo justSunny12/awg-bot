@@ -15,7 +15,7 @@ from awgbot.agent.access.model import DeviceId, ProfileId
 from awgbot.agent.blocks.model import Reason
 from awgbot.agent.identity.model import ParticipantId
 from awgbot.agent.users.model import DeviceLimit, Name, Owned, Profile
-from awgbot.proto.types import Addr4, IfName, WgKey
+from awgbot.proto.types import Addr4, Bytes, IfName, WgKey
 
 
 class Refused(Exception):
@@ -129,7 +129,12 @@ class Users(Protocol):
 
     def holder_ensure(self, participant: ParticipantId, name: Name) -> Profile: ...
 
-    def limit_put(self, profile: ProfileId, device_limit: DeviceLimit) -> Profile: ...
+    def limit_put(self, profile: ProfileId, device_limit: DeviceLimit, notify: bool = False,
+                  plain: bool = False) -> Profile: ...
+
+
+# Предел трафика устройства — операция `limit_device_put` модуля трафика: её отдаёт сборка
+LimitPut = Callable[[DeviceId, Bytes], object]
 
 
 class Blocks(Protocol):

@@ -7,15 +7,15 @@
 - список — перечень профилей вместе с записями на связи, затем сроки; служебного, держателей и профиля
   администратора в нём нет, порядок — по имени без учёта регистра латиницы;
 - каждое действие — одна операция агента от `telegram:<номер>` под ключом события с аргументами экрана:
-  тумблер «уведомить» — в `notify`/`owner` (профилю администратора — никогда), снятие ручной причины с
-  профиля на приостановке администратора — снятие приостановки, затем снятие причины;
+  тумблер «уведомить» — в `notify`/`owner` (профилю администратора — никогда), снятие ручных причин с
+  профиля — одна операция с причинами кнопки, идёт ли приостановка администратора — дело агента;
 - отказ со словами — словами реестра; профиля не стало — как прежде (запись молча или «профиля нет»);
 - ввод, которого договор не примет (имя длиннее предела), — заранее, без обращения к агенту; какой
   срок продление даёт, решает агент — бот спрашивает его на каждое нажатие.
 
 Цена ошибки: действие мимо агента — без прав и журнала; тумблер, не дошедший до операции, — сообщение
-человеку, о котором администратор просил молчать; порядок снятия, перевёрнутый у блокировки на паузе, —
-держателям не те слова.
+человеку, о котором администратор просил молчать; снятие блокировки на паузе двумя действиями — после
+отказа второго подписка идёт, а профиль закрыт.
 """
 from __future__ import annotations
 
@@ -341,19 +341,34 @@ async def test_a_gateway_device_block_is_refused_in_words(fake, world):
     assert _toasts(chat) == [block_words.WORDS[("blocks.device_block", "gateway")]]
 
 
-@pytest.mark.parametrize("mode, lifted", [("admin_open", True), ("user", False), (None, False)])
-async def test_unblocking_a_profile_lifts_the_admin_pause_first(fake, world, mode, lifted):
+@pytest.mark.parametrize("mode", ["admin_open", "admin_fixed", "user", None])
+async def test_unblocking_a_profile_is_one_action_whatever_the_pause(fake, world, mode):
+    """Приостановку администратора снимает сам агент в той же операции: бот её не ищет и не снимает."""
     fake.answer("users.get", replace(fake.samples["users.get"], blocked=["admin_notified"]))
     if mode is not None:
         pause = Pause(mode=mode, since="2026-01-01T00:00:00+00:00", reserved_days=0, saved_end=None)
         fake.answer("subscription.get", replace(fake.samples["subscription.get"], pause=pause))
     chat, _ = world
     await chat.press(BlockCB(target="cli", action="menu_unblock", ref=PROFILE))
-    ops = [op for op, _a in _acts(fake)]
-    assert ops == (["subscription.resume"] if lifted else []) + ["blocks.profile_unblock"]
-    if lifted:
-        assert _acts(fake)[0][1] == {"profile": PROFILE, "by": "admin"}   # владельцу — нет, держателям — да
-    assert _acts(fake)[-1][1] == {"profile": PROFILE, "reason": "admin_notified", "notify": True}
+    assert _acts(fake) == [("blocks.profile_unblock", {"profile": PROFILE, "reasons": ["admin_notified"]})]
+    assert _keyed_from_the_presser(fake)
+
+
+@pytest.mark.parametrize("kind, reasons", [("all", ["admin_silent", "admin_notified"]), ("silent", ["admin_silent"]),
+                                           ("notified", ["admin_notified"])])
+async def test_the_unblock_button_names_its_reasons_in_one_action(fake, world, kind, reasons):
+    """«🔓 Снять все» — одно действие с обеими причинами, а не действие на причину."""
+    fake.answer("users.get", replace(fake.samples["users.get"], blocked=["admin_silent", "admin_notified"]))
+    chat, _ = world
+    await chat.press(BlockCB(target="cli", action="unblock", ref=PROFILE, kind=kind))
+    assert _acts(fake) == [("blocks.profile_unblock", {"profile": PROFILE, "reasons": reasons})]
+
+
+async def test_a_vanished_profile_unblock_does_nothing_quietly(fake, world):
+    fake.refuse("blocks.profile_unblock", "failed", {"why": "no_profile"})
+    chat, _ = world
+    await chat.press(BlockCB(target="cli", action="unblock", ref=PROFILE, kind="notified"))
+    assert [(d.op, d.outcome) for d in fake.acts] == [("blocks.profile_unblock", "failed")]
 
 
 async def test_a_device_unblock_takes_off_only_the_chosen_reason(fake, world):

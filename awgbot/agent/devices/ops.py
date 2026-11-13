@@ -24,15 +24,15 @@ from __future__ import annotations
 import logging
 from typing import Callable, Final
 
-from awgbot.agent.access.model import DeviceId, ProfileId, Who
+from awgbot.agent.access.model import ROLE, DeviceId, ProfileId, Who
 from awgbot.agent.blocks.model import Reasons, mask_of, reasons_of
-from awgbot.agent.devices import _handover, _rekey, _say
+from awgbot.agent.devices import _compose, _handover, _rekey, _say
 from awgbot.agent.devices.held.model import Donor
-from awgbot.agent.devices._ports import (Blocks, Gateways, Host, Migration, Mutations, Pool, Ports, Refused, Routing,
-                                         Rows, Taken, Users)
+from awgbot.agent.devices._ports import (Blocks, Gateways, Host, LimitPut, Migration, Mutations, Pool, Ports, Refused,
+                                         Routing, Rows, Taken, Users)
 from awgbot.agent.devices.model import (ADDRESS_BUSY, CORE, GATEWAY, NO_DEVICE, NO_SEAT, RESTART_PENDING, Device,
-                                        Devices as DeviceList, Moved, Name, Owners, Parties, Party, Removed, Secret,
-                                        Wire, Wires)
+                                        Devices as DeviceList, Lent, Moved, Name, Owners, Parties, Party, Removed,
+                                        Secret, Wire, Wires)
 from awgbot.agent.devices.store import Row, Store
 from awgbot.agent.identity import api as identity_api
 from awgbot.agent.identity.model import BindingRef, Claimed, Issued
@@ -43,7 +43,7 @@ from awgbot.agent.kernel.events import Emitter
 from awgbot.agent.subscription.model import Sub
 from awgbot.agent.users.api import People
 from awgbot.proto.errors import ApiError
-from awgbot.proto.types import Addr4, IfName, Moment, Page, WgKey
+from awgbot.proto.types import Addr4, Bytes, IfName, Moment, Page, WgKey
 
 __all__ = ["Blocks", "Devices", "Gateways", "Host", "Migration", "Mutations", "Pool", "Ports", "Refused", "Routing",
            "Rows", "Taken", "Users", "call_actor"]
@@ -54,10 +54,6 @@ log = logging.getLogger("awgbot.services")
 DELETED: Final = "deleted"                               # причина архива: устройство удалено
 
 
-
-
-
-
 def failed(why: str, **data: object) -> ApiError:
     return ApiError("failed", {"why": why, **data})
 
@@ -66,14 +62,15 @@ class Devices:
     def __init__(self, kernel: Kernel, *, clock: Clock, identity: identity_api.Api, users: Users, blocks: Blocks,
                  ports: Ports, actor: Callable[[], str | None] = call_actor, events: Emitter | None = None,
                  people: People | None = None, who: Callable[[], Who] | None = None,
-                 subscription: Callable[[ProfileId], Sub] | None = None) -> None:
+                 subscription: Callable[[ProfileId], Sub] | None = None, limit: LimitPut | None = None) -> None:
         """`identity` — коды передачи и участники; `users` — профили; `blocks` —
         причины блокировки нового и переведённого устройства; `ports` — служба хоста и соседи,
         которые ещё не переехали (их описание — у классов портов). `events` и `people` —
         куда и кому говорить; сборка без них людям не говорит. `who` — кто действует в этом
         вызове (модуль прав): по нему решается, кто снял устройство; не назван — как
         администратор. `subscription` — подписка профиля (модуль подписок): по ней держателю
-        видно, работает ли подписка владельца (`donor`)."""
+        видно, работает ли подписка владельца (`donor`). `limit` — предел трафика устройства
+        (операция модуля трафика): его получает устройство, заведённое для передачи."""
         self._store: Final = Store(kernel)
         self._clock: Final = clock
         self._identity: Final = identity
@@ -83,6 +80,7 @@ class Devices:
         self._actor: Final = actor
         self._who: Final = who
         self._subscription: Final = subscription
+        self._limit: Final = limit
         self._say: Final = _say.Say(events, people)
 
     # ── строки — в типы договора ─────────────────────────────────────────────
@@ -219,13 +217,17 @@ class Devices:
                 return Addr4(candidate)
         raise RuntimeError("Пул IP исчерпан")
 
-    def add(self, profile: ProfileId, name: Name, notify: bool = False) -> Device:
+    def add(self, profile: ProfileId, name: Name, notify: bool = False, add_slot: bool = False) -> Device:
         prof = self._users.get(profile)                  # профиля нет — его отказ `no_profile`
+        if add_slot and not self._by_admin():
+            # число мест — условие профиля, его правит администратор: владелец себе места не добавляет
+            raise ApiError("denied", {"why": ROLE})
         if self._p.migration.restart_pending():
             # до перезапуска настройки — от погашенного интерфейса: устройство
             # родилось бы на нём и не работало бы ни секунды
             raise failed(RESTART_PENDING)
-        if not prof.service and prof.device_limit != 0 and self.seats(profile) >= prof.device_limit:
+        full = not prof.service and prof.device_limit != 0 and self.seats(profile) >= prof.device_limit
+        if full and not add_slot:
             raise failed(NO_SEAT)
         # Закрытый профиль — закрытое устройство с первой записи: маска пишется
         # вместе со строкой, адрес закрывается до пира. Упади процесс между
@@ -259,6 +261,8 @@ class Devices:
                     except Refused:
                         pass
                 raise failed(CORE, via=str(e)) from e
+        # место под устройство — когда пир встал и до остального: не записалось — устройство убирается
+        limit = _compose.seat(self, profile, device, notify) if full else int(prof.device_limit)
         if not prof.service:
             # причины профиля — на новое устройство сразу: при исчерпанном пределе,
             # приостановке или ручной блокировке оно иначе работало бы (здесь
@@ -285,10 +289,13 @@ class Devices:
             self._p.admin_added()
         got = self.get(shown)
         if notify and not prof.service and self._by_admin():
-            # предел — прочитанный до добавления: отказ чтения после него обернулся бы отказом сделанного
-            self._say.added(profile, {"id": int(got.id), "name": str(got.name)}, self.seats(profile),
-                            int(prof.device_limit))
+            # предел — прочитанный до добавления (или записанный с местом под устройство): отказ чтения
+            # после него обернулся бы отказом сделанного
+            self._say.added(profile, {"id": int(got.id), "name": str(got.name)}, self.seats(profile), limit)
         return got
+
+    def add_handover(self, profile: ProfileId, name: Name, traffic_limit: Bytes = Bytes(0)) -> Lent:
+        return _compose.add_handover(self, profile, name, traffic_limit)
 
     def _by_admin(self) -> bool:
         """Действует администратор (или свой процесс, или сборка без модуля прав) — как у снятия:
@@ -326,7 +333,8 @@ class Devices:
             return "owner"
         return "admin"
 
-    def _remove(self, device: DeviceId) -> Removed:
+    def _remove(self, device: DeviceId, archive: str | None = DELETED) -> Removed:
+        """`archive` — причина архива записи; `None` — без архива: откат только что заведённого."""
         row = self._must(device)
         if self._gateway(row):
             raise failed(GATEWAY)
@@ -348,7 +356,7 @@ class Devices:
         for peer in pair:
             if int(peer["id"]) != device:
                 self._p.rows.drop(int(peer["id"]), None)
-        self._p.rows.drop(device, DELETED)
+        self._p.rows.drop(device, archive)
         return self._removed(row)
 
     def rename(self, device: DeviceId, name: Name) -> Device:

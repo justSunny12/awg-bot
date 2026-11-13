@@ -51,6 +51,7 @@ class _Old(DevicesMixin):
 VIA = "DUMMY-host-says-no"          # что ответила служба хоста: хвост слов добавления устройства
 _LEGACY = {
     "devices.add": lambda s: s.add_device(1, "x"),
+    "devices.add_handover": lambda s: s.add_device(1, "x"),     # устройство для друга заводил тот же путь
     "devices.rename": lambda s: s.rename_device(1, "x"),
     "devices.handover": lambda s: s.make_device_friendly(1),
     "devices.handover_regenerate": lambda s: s.reissue_friend_code(1),

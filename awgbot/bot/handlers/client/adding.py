@@ -1,14 +1,15 @@
 """adding.py — часть пакета client (см. __init__): добавление устройства (себе и другу) — над
 клиентом агента.
 
-Места и пределы — чтениями агента; новое устройство, его предел трафика и код передачи другу —
-действиями агента под ключом события. Мест не осталось, пока человек вводил имя, — строка
-«Лимит исчерпан…» экрана-контекста, как прежде; прочий отказ со словами — словами реестра
-отказов. Предел устройства не выше предела профиля бот проверяет сам, до вызова.
+Места и пределы — чтениями агента; новое устройство — действием агента под ключом события, устройство
+для друга (имя, предел трафика, код передачи) — тоже одним: отказ любого его шага не оставляет
+устройства без кода. Мест не осталось, пока человек вводил имя, — строка «Лимит исчерпан…»
+экрана-контекста, как прежде; прочий отказ со словами — словами реестра отказов. Предел устройства
+не выше предела профиля бот проверяет сам, до вызова.
 """
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Awaitable
 
 from aiogram import F
 from aiogram.fsm.context import FSMContext
@@ -123,10 +124,11 @@ async def _limit_note(agent, who) -> str:
     return "⚠️ " + (texts.limit_exhausted_line(used, limit) or "Лимит исчерпан")
 
 
-async def _add(target: Message, agent, who, store, name: str) -> Any:
-    """Новое устройство своего профиля; не вышло — экран-контекст с причиной и `None`."""
+async def _made(target: Message, agent, who, store, action: Awaitable[Any]) -> Any:
+    """Исход действия, которое заводит устройство своего профиля; не вышло — экран-контекст с
+    причиной и `None`."""
     try:
-        return await agent.devices.add(dv.profile_of(who), name)
+        return await action
     except ApiError as e:
         if _seats_gone(e):
             await bridge.back_to_context(target, store, {}, ROLE, note=await _limit_note(agent, who))
@@ -141,7 +143,7 @@ async def _create_own(message: Message, agent, who, store, name: str) -> None:
     """Своё устройство: без вопроса о лимите (ставится в карточке), сразу
     экран с рядом выдачи. Конфиг нового устройства проверяется сразу, как у прежнего
     добавления: не собирается — причина вместо экрана нового устройства."""
-    created = await _add(message, agent, who, store, name)
+    created = await _made(message, agent, who, store, agent.devices.add(dv.profile_of(who), name))
     if created is None:
         return
     cfg, usage = await agent.batch(agent.configs.of_device.call(created.id),
@@ -159,14 +161,11 @@ async def _create_own(message: Message, agent, who, store, name: str) -> None:
 
 
 async def _create_for_friend(target: Message, agent, who, store, name: str, tlimit: int) -> None:
-    created = await _add(target, agent, who, store, name)
-    if created is None:
+    lent = await _made(target, agent, who, store, agent.devices.add_handover(dv.profile_of(who), name, tlimit))
+    if lent is None:
         return
-    if tlimit:
-        await agent.traffic.limit_device_put(created.id, tlimit)
-    issued = await agent.devices.handover(created.id)
     await cleanup_content(target.bot, store, target.chat.id)
-    await _send_invite(target, store, created.name, issued.code)
+    await _send_invite(target, store, lent.device.name, lent.issued.code)
 
 
 @router.callback_query(PresetCB.filter((F.kind == "devlimit") & (F.ref == 0)), AddDevice.traffic)

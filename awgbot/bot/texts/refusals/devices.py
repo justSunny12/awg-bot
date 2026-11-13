@@ -21,13 +21,22 @@ def _via(data: Mapping[str, object]) -> str:
     return f"{data.get('via')}"
 
 
-WORDS: Final[Mapping[tuple[str, str], Union[str, Callable[[Mapping[str, object]], str]]]] = {
-    ("devices.add", "no_profile"): "Пользователь не найден",
-    ("devices.add", "restart_pending"): ("Бот ожидает перезапуска после завершения переезда — "
-                                         "перезапусти его в меню «🔧 Сервис» и повтори"),
-    ("devices.add", "no_seat"): "Достигнут лимит устройств",
-    ("devices.add", "address_busy"): lambda d: f"Конфликт при создании устройства, попробуй ещё раз: {_via(d)}",
-    ("devices.add", "core"): lambda d: f"Не удалось применить конфиг на сервере: {_via(d)}",
+_Entry = Union[str, Callable[[Mapping[str, object]], str]]
+
+# новое устройство: те же слова у устройства для передачи — оно заводится тем же путём
+_ADD: Final[Mapping[str, _Entry]] = {
+    "no_profile": "Пользователь не найден",
+    "restart_pending": ("Бот ожидает перезапуска после завершения переезда — "
+                        "перезапусти его в меню «🔧 Сервис» и повтори"),
+    "no_seat": "Достигнут лимит устройств",
+    "address_busy": lambda d: f"Конфликт при создании устройства, попробуй ещё раз: {_via(d)}",
+    "core": lambda d: f"Не удалось применить конфиг на сервере: {_via(d)}",
+}
+
+WORDS: Final[Mapping[tuple[str, str], _Entry]] = {
+    **{("devices.add", why): words for why, words in _ADD.items()},
+    # предел устройства для передачи выше предела профиля — слова модуля трафика (traffic.py)
+    **{("devices.add_handover", why): words for why, words in _ADD.items()},
     ("devices.rename", "no_device"): NOT_FOUND,
     ("devices.handover", "no_device"): NOT_FOUND,
     ("devices.handover", "gateway"): GATEWAY_LOCKED,

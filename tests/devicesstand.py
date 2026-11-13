@@ -209,6 +209,20 @@ class Blocks:
         return []
 
 
+@dataclass
+class Traffic:
+    """Пределы трафика устройств: `limits` — кому какой поставлен; `refuse` — отказ записи."""
+    calls: list[tuple[object, ...]]
+    limits: dict[int, int] = field(default_factory=dict)
+    refuse: Exception | None = None
+
+    def limit_device_put(self, device: int, limit: int) -> None:
+        self.calls.append(("traffic.limit", device, int(limit)))
+        if self.refuse is not None:
+            raise self.refuse
+        self.limits[device] = int(limit)
+
+
 class _UserDevices:
     """Устройства для модуля профилей — тем же модулем устройств."""
 
@@ -253,8 +267,9 @@ class DevicesStand:
                               profiled=lambda p: self.users.of_participant(p).own is not None)
         self.users = Users(self.kernel, clock=clock, identity=self.ident, devices=_UserDevices(self),
                            blocks=self.blocks, profiles=Profiles(self.kernel), actor=lambda: self.actor)
+        self.traffic = Traffic(self.calls)
         self.devices = Devices(self.kernel, clock=clock, identity=self.ident, users=self.users, blocks=self.blocks,
-                               ports=self.ports, actor=lambda: self.actor)
+                               ports=self.ports, actor=lambda: self.actor, limit=self.traffic.limit_device_put)
         self.ident.admin_put([tg(1, "Анна")])
         self.admin_profile = self.users.admin_ensure().id
         self.store = Store(self.kernel)

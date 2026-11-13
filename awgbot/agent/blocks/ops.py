@@ -10,6 +10,12 @@
 записанной причине — не отказ операции: расхождение маски и ядра вернёт сверка
 блокировок.
 
+Снятие ручных причин профиля — составное: приостановка администратора (модуль
+подписок), причины профиля, причины устройств. Его записи идут одной
+транзакцией (`_whole`), а адреса, с которых снята последняя причина, копятся и
+открываются в ядре после коммита: отказ посередине откатывает всё записанное,
+ядро не тронуто.
+
 В окне переезда у устройства две записи и два пира: причина ставится и
 снимается на обоих — заблокировать один, оставив второй, значит подарить доступ.
 
@@ -18,14 +24,17 @@
 """
 from __future__ import annotations
 
+import threading
+from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Callable, Final, Protocol
+from typing import Callable, Final, Iterator, Protocol
 
 from awgbot.agent.access.model import OWNER, DeviceId, ProfileId, Who
 from awgbot.agent.blocks import _say
 from awgbot.agent.blocks.api import Pauses
-from awgbot.agent.blocks.model import (ADMIN_PROFILE, GATEWAY, NO_DEVICE, NO_PROFILE, REASON, Blocked, By,
-                                       ManualDevice, ManualProfile, PauseDays, Reason, Reasons, Tell, What, mask_of)
+from awgbot.agent.blocks.model import (ADMIN_PROFILE, GATEWAY, HIDDEN, NO_DEVICE, NO_PROFILE, REASON, Blocked, By,
+                                       ManualDevice, ManualProfile, ManualProfiles, PauseDays, Reason, Reasons, Tell,
+                                       What, mask_of)
 from awgbot.agent.blocks.store import Store
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.actor import call_actor
@@ -38,12 +47,12 @@ from awgbot.proto.errors import ApiError
 UNBLOCKED: Final = "unblocked"                           # причина архива: снята последняя причина профиля
 # ручные причины профиля, которые устройство получает от владельца и с переездом не теряет:
 # на устройстве их не отличить от поставленных на нём самом
-_PROFILE_MANUAL: Final[tuple[Reason, ...]] = ("admin_silent", "admin_notified")
+_PROFILE_MANUAL: Final[tuple[ManualProfile, ...]] = ("admin_silent", "admin_notified")
 # следствия подписки и предела профиля: на устройстве они всегда от владельца
 _FROM_OWNER: Final[tuple[Reason, ...]] = ("expiry", "traffic_profile", "paused")
-
-
-
+# приостановки, которые ставит администратор (вместе с блокировкой профиля): их снятие блокировки
+# и закрывает; приостановку самого владельца оно не трогает
+_ADMIN_PAUSES: Final[tuple[str, ...]] = ("admin_fixed", "admin_open")
 
 
 def _failed(why: str) -> ApiError:
@@ -114,12 +123,14 @@ class Standing(Protocol):
 
 
 class Blocks:
-    def __init__(self, kernel: Kernel, *, clock: Clock, users: Users, devices: Devices, gate: Gate, pauses: Pauses,
-                 standing: Standing, who: Callable[[], Who], actor: Callable[[], str | None] = call_actor,
-                 events: Emitter | None = None, people: People | None = None) -> None:
+    def __init__(self, kernel: Kernel, *, clock: Clock, users: Users, devices: Devices, gate: Gate,
+                 pauses: Callable[[], Pauses], standing: Standing, who: Callable[[], Who],
+                 actor: Callable[[], str | None] = call_actor, events: Emitter | None = None,
+                 people: People | None = None) -> None:
         """`who` — кто действует в этом вызове (модуль прав): по нему решается,
         кто закрыл (`By`) и кому о своём же действии не говорить. `events` и
-        `people` — куда и кому говорить; сборка без них людям не говорит. Остальное —
+        `people` — куда и кому говорить; сборка без них людям не говорит. `pauses` —
+        модуль подписок на момент вызова: он собирается после этого модуля. Остальное —
         порты соседей (их описание — у классов портов выше)."""
         self._store: Final = Store(kernel)
         self._clock: Final = clock
@@ -131,8 +142,43 @@ class Blocks:
         self._who: Final = who
         self._actor: Final = actor
         self._say: Final = _say.Say(events, people)
+        self._held: Final = threading.local()            # адреса, ждущие коммита составного действия, — на поток
 
     # ── общее ────────────────────────────────────────────────────────────────
+    @contextmanager
+    def _whole(self) -> Iterator[None]:
+        """Составное действие — одной транзакцией с замком записи с первой строки, а доступ в
+        ядре — после её коммита: отказ посередине откатывает записи всех модулей (и слова,
+        которые они уже положили в очередь событий), а ядро остаётся каким было. Открывать
+        адрес внутри транзакции нельзя и по второй причине — замок записи ждал бы ответа
+        службы хоста. Вложенное в такое же действие — его часть."""
+        if getattr(self._held, "open", None) is not None:
+            yield
+            return
+        waiting: list[Look] = []
+        self._held.open = waiting
+        try:
+            with self._store.tx(immediate=True):
+                yield
+        finally:
+            self._held.open = None
+        for peer in waiting:
+            # пока шла транзакция, на пир могла лечь новая причина — тогда он закрыт по праву;
+            # записи уже нет — открыть всё равно: осиротевшая блокировка закрыла бы будущего
+            # владельца адреса
+            fresh = self._devices.look(peer.device)
+            if fresh is None or not fresh.reasons:
+                self._gate.open(peer.address)
+
+    def _open(self, peer: Look) -> None:
+        """Снята последняя причина пира: открыть адрес — сразу или, в составном действии,
+        после его коммита."""
+        waiting: list[Look] | None = getattr(self._held, "open", None)
+        if waiting is None:
+            self._gate.open(peer.address)
+        else:
+            waiting.append(peer)
+
     def _look(self, device: DeviceId) -> Look:
         look = self._devices.look(device)
         if look is None:
@@ -207,7 +253,7 @@ class Blocks:
         self.profile_put(profile, reason, True)
         if pause is not None:
             # приостановка — до разноса по устройствам: причина `paused` ложится туда же тем же проходом
-            self._pauses.enter(profile, pause)
+            self._pauses().pause_admin(profile, pause)
             self.profile_put(profile, "paused", True)
         tell: list[Tell] = []
         for device in self._devices.of_profile(profile):
@@ -224,23 +270,59 @@ class Blocks:
         self._say.profile(tell, ref, lent, blocked=True)
         return Blocked(reasons=after, changed=set(after) != set(before.blocked), tell=tell)
 
-    def profile_unblock(self, profile: ProfileId, reason: ManualProfile, notify: bool = True) -> Blocked:
+    def profile_unblock(self, profile: ProfileId, reasons: ManualProfiles) -> Blocked:
         before = self._users.get(profile)
+        # только то, что на профиле стоит: снятие причины, которой нет, не закрывает приостановку
+        # и не говорит «разблокировано» тем, кого не блокировали
+        todo = [r for r in _PROFILE_MANUAL if r in reasons and r in before.blocked]
+        if not todo:
+            return Blocked(reasons=list(before.blocked), changed=False, tell=[])
         who = self._who()
         ref, lent = self._say.lent(profile, self._devices.of_profile(profile))
-        tell = list(self._pauses.leave(profile))        # о закрытой приостановке говорят всегда
+        tell: list[Tell] = []
+        with self._whole():
+            self._resume(profile)
+            for reason in todo:
+                # о скрытой причине пользователь и держатель не знали — о её снятии им не говорят
+                tell.extend(self._lift(profile, reason, notify=reason not in HIDDEN))
+            after = self._users.get(profile).blocked
+        tell = self._skip(who, tell)
+        self._say.profile(tell, ref, lent, blocked=False)
+        return Blocked(reasons=after, changed=set(after) != set(before.blocked), tell=tell)
+
+    def _resume(self, profile: ProfileId) -> None:
+        """Идущую приостановку администратора снимает модуль подписок — до причин и один раз
+        на всё действие: держателям о ней его слова («доступ снова активен» после паузы), слово
+        о снятой блокировке их от снятия приостановки не отличает. Владельцу — нет: о снятии
+        блокировки ему скажет это действие."""
+        pauses = self._pauses()
+        try:
+            pause = pauses.get(profile).pause
+        except ApiError as e:
+            if e.name != "failed":
+                raise
+            return                                       # подписки у профиля нет — снимать нечего
+        if pause is None or pause.mode not in _ADMIN_PAUSES:
+            return
+        try:
+            pauses.resume(profile, by="admin")
+        except ApiError as e:
+            if e.name != "failed":                       # приостановку успели снять — причины снимаются дальше
+                raise
+
+    def _lift(self, profile: ProfileId, reason: ManualProfile, *, notify: bool) -> list[Tell]:
+        """Одна ручная причина — с профиля и его устройств; ответ — кому сказать: держателям
+        и владельцу, у кого причин не осталось вовсе."""
+        tell: list[Tell] = []
         self.profile_put(profile, reason, False)
         for device in self._devices.of_profile(profile):
             look = self._devices.look(device)
             self.device_put(device, reason, False)
             if notify and look is not None and look.holder is not None and not self._reasons(device):
                 tell.append(Tell(to=look.holder, side="holder", what="device_unblocked", by="admin", device=device))
-        after = self._users.get(profile).blocked
-        if notify and not after:
+        if notify and not self._users.get(profile).blocked:
             tell.append(Tell(to=profile, side="owner", what="profile_unblocked", by="admin", device=None))
-        tell = self._skip(who, tell)
-        self._say.profile(tell, ref, lent, blocked=False)
-        return Blocked(reasons=after, changed=set(after) != set(before.blocked), tell=tell)
+        return tell
 
     # ── следствия подписки и трафика ─────────────────────────────────────────
     def device_put(self, device: DeviceId, reason: Reason, on: bool) -> bool:
@@ -254,7 +336,7 @@ class Blocks:
                 self._devices.mask_put(peer.device, [reason], [])
                 self._gate.close(peer.address)
             elif not self._devices.mask_put(peer.device, [], [reason]):
-                self._gate.open(peer.address)            # снята последняя причина этого пира
+                self._open(peer)                         # снята последняя причина этого пира
         return True
 
     def profile_put(self, profile: ProfileId, reason: Reason, on: bool) -> bool:

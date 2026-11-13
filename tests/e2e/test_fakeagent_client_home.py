@@ -8,8 +8,8 @@
 - отметка «о скором конце уже предупреждали» меняет строку подписки на главной и в «💳 Подписка»;
 - отсрочка — действие агента от `telegram:<номер>` под ключом нажатия; кнопка с чужим номером — без
   обращения к агенту; отказ агента — та же всплывашка «неактуально», клавиатура снята;
-- новое устройство — действие агента; другу — ещё предел трафика и код передачи, по порядку, под
-  одним ключом события с номерами; мест не осталось — строка «Лимит исчерпан…», прочий отказ —
+- новое устройство — действие агента; другу — тоже одно: имя, предел трафика и код передачи — одной
+  операцией под ключом события; мест не осталось — строка «Лимит исчерпан…», прочий отказ —
   словами реестра; имя длиннее договора — переспрос без действия.
 
 Цена ошибки: главная, собранная не одной пачкой, показывает места и подписку из разных моментов;
@@ -202,30 +202,27 @@ async def test_the_own_device_is_an_agent_action_and_its_config_is_checked_at_on
     assert texts.device_created("Tablet", 0).split("\n")[0] in _sent(chat)[-1]
 
 
-async def test_a_device_for_a_friend_is_added_limited_and_handed_over_in_order(fake, world):
+async def test_a_device_for_a_friend_is_one_action_with_the_name_the_limit_and_the_code(fake, world):
     chat, _ = world
     await chat.press(DeviceCB(action="add"))
     await chat.press(DeviceCB(action="add_friend"))
     await chat.say("Pad")
     assert fake.acts == [], "устройство создано до выбора предела"
     await chat.press(PresetCB(kind="devlimit", ref=0, val=5))
-    device = fake.samples["devices.add"].id
     assert [(d.op, d.actor, d.args) for d in fake.acts] == [
-        ("devices.add", ACTOR, {"profile": PROFILE, "name": "Pad"}),
-        ("traffic.limit_device_put", ACTOR, {"device": device, "limit": 5 * GB}),
-        ("devices.handover", ACTOR, {"device": device})]
-    keys = [d.idem for d in fake.acts]
-    assert len({k.rsplit(".", 1)[0] for k in keys}) == 1 and [k.rsplit(".", 1)[1] for k in keys] == ["1", "2", "3"]
+        ("devices.add_handover", ACTOR, {"profile": PROFILE, "name": "Pad", "traffic_limit": 5 * GB})]
+    assert fake.acts[0].idem, "действие без ключа события"
     assert any(CODE in body for body in _sent(chat)), "приглашение без кода"
 
 
-async def test_no_limit_for_a_friend_puts_no_limit(fake, world):
+async def test_no_limit_for_a_friend_is_the_same_action_with_a_zero_limit(fake, world):
     chat, _ = world
     await chat.press(DeviceCB(action="add"))
     await chat.press(DeviceCB(action="add_friend"))
     await chat.say("Pad")
     await chat.press(PresetCB(kind="devlimit", ref=0, val=0))
-    assert [d.op for d in fake.acts] == ["devices.add", "devices.handover"]
+    assert [(d.op, d.args) for d in fake.acts] == [
+        ("devices.add_handover", {"profile": PROFILE, "name": "Pad", "traffic_limit": 0})]
 
 
 async def test_seats_gone_while_typing_is_the_exhausted_line_of_the_screen(fake, world):

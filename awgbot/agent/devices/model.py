@@ -13,7 +13,7 @@ from typing import Annotated, Final
 
 from awgbot.agent.access.model import DeviceId, ProfileId
 from awgbot.agent.blocks.model import Reason
-from awgbot.agent.identity.model import BindingRef
+from awgbot.agent.identity.model import BindingRef, Issued
 from awgbot.proto.types import Addr4, IfName, Max, Min, Moment, WgKey
 
 Name = Annotated[str, Min(1), Max(64)]
@@ -66,6 +66,13 @@ class Moved:
     slot_added: bool
     rekeyed: bool
     holder: ProfileId | None
+
+
+@dataclass(frozen=True)
+class Lent:
+    """Устройство, заведённое для передачи, и код, которым его примут."""
+    device: Device
+    issued: Issued
 
 
 @dataclass(frozen=True)

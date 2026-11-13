@@ -17,7 +17,6 @@ from awgbot.agent import acks
 from awgbot.agent.access.model import DeviceId, ProfileId, Who
 from awgbot.agent.access.ops import Access
 from awgbot.agent.backups import ops as backups_ops
-from awgbot.agent.blocks import api as blocks_api
 from awgbot.agent.blocks import ops as blocks_ops
 from awgbot.agent.blocks.model import Reason, Reasons
 from awgbot.agent.blocks.ops import Blocks
@@ -250,7 +249,7 @@ class Agent:
 
     def __init__(self, kernel: Kernel, *, clock: Clock,
                  profiles: users_ops.Profiles,
-                 gate: blocks_ops.Gate, pauses: blocks_api.Pauses,
+                 gate: blocks_ops.Gate,
                  standing: blocks_ops.Standing, who: Callable[[], Who] | None = None,
                  actor: Callable[[], str | None] = call_actor,
                  completes: Mapping[str, identity_api.Completes] | None = None,
@@ -280,8 +279,8 @@ class Agent:
                  updates_copy: copyrel_ops.Ports | None = None,
                  reserve: object | None = None,
                  reserve_exec: reserve_ops.Exec | None = None) -> None:
-        """`profiles` — порт модуля профилей; `gate`, `pauses`, `standing` —
-        модуля блокировок; устройства им, модулю прав, конфигам и сверке пиров
+        """`profiles` — порт модуля профилей; `gate`, `standing` — модуля блокировок
+        (приостановку ему отдаёт модуль подписок); устройства им, модулю прав, конфигам и сверке пиров
         отдаёт модуль устройств (`devices` — его порты: служба хоста и соседи,
         которые ещё не переехали). `who` — кто действует, для блокировок и снятия устройств
         (не названо — `access.whoami`). `actor` — актор текущего вызова у всех модулей.
@@ -360,11 +359,12 @@ class Agent:
         self.access: Final = Access(identity=self.identity, owners=_Owners(self.users, late_devices), actor=actor,
                                     snapshot=kernel.snapshot, fenced=None if reserve is None else self._fenced)
         self.blocks: Final = Blocks(kernel, clock=clock, users=self.users, devices=_BlockDevices(late_devices),
-                                    gate=gate, pauses=pauses, standing=standing, who=who or self.access.whoami,
-                                    actor=actor, events=self.events, people=people)
+                                    gate=gate, pauses=self._pauses, standing=standing,
+                                    who=who or self.access.whoami, actor=actor, events=self.events, people=people)
         self.devices: Final = Devices(kernel, clock=clock, identity=self.identity, users=self.users,
                                       blocks=self.blocks, ports=devices, actor=actor, events=self.events,
-                                      people=people, who=who or self.access.whoami, subscription=self._sub_of)
+                                      people=people, who=who or self.access.whoami, subscription=self._sub_of,
+                                      limit=self._limit_of)
         self.configs: Final = configs_ops.Configs(devices=self.devices, params=params, site=site,
                                                   admin_dns=admin_dns, lan=lan, admin_profile=admin_profile,
                                                   guest=guest)
@@ -447,6 +447,18 @@ class Agent:
         if found is None:
             raise RuntimeError("модуля подписок в сборке нет — подписку владельца не прочитать")
         return found.get(profile)
+
+    def _pauses(self) -> subscription_ops.Subscription:
+        """Приостановка для модуля блокировок — модулем подписок: он собирается позже."""
+        if self.subscription is None:               # блокировка с приостановкой — только в сборке с подписками
+            raise RuntimeError("subscription is not assembled")
+        return self.subscription
+
+    def _limit_of(self, device: DeviceId, limit: Bytes) -> None:
+        """Предел трафика устройства для модуля устройств — модулем трафика: он собирается позже."""
+        if self.traffic is None:                    # предел устройству — только в сборке с трафиком
+            raise RuntimeError("traffic is not assembled")
+        self.traffic.limit_device_put(device, limit)
 
     def _complete_profile(self, claimed: Claimed) -> Callable[[], None] | None:
         # держатель становится владельцем: переданные ему устройства переезжают в его профиль, и

@@ -12,7 +12,7 @@ from __future__ import annotations
 import pytest
 
 from awgbot.agent.access.model import OWNER
-from awgbot.agent.blocks.model import ADMIN_PROFILE, GATEWAY, NO_DEVICE, NO_PROFILE, REASON, Tell
+from awgbot.agent.blocks.model import ADMIN_PROFILE, GATEWAY, NO_DEVICE, NO_PROFILE, REASON
 from awgbot.agent.blocks.ops import UNBLOCKED
 from awgbot.proto.errors import ApiError
 from tests.blocksstand import BlocksStand
@@ -147,35 +147,34 @@ def test_profile_block_lays_the_reason_on_the_profile_and_every_device(st):
     assert st.mask(40) == st.mask(41) == st.mask(141) == ["admin_notified"]
     assert _tells(res) == [(st.holder, "holder", "device_blocked", "admin", 40),
                            (st.owner, "owner", "profile_blocked", "admin", None)]
-    assert st.blocks.profile_unblock(st.owner, "admin_notified", notify=False).tell == []
+    assert st.blocks.profile_unblock(st.owner, ["admin_notified"]).reasons == []
     assert st.blocks.profile_block(st.owner, "admin_silent", notify=False).tell == []
 
 
 def test_the_pause_goes_before_the_devices_and_paused_lands_everywhere(st):
     seen: list[int] = []
-    enter = st.pauses.enter
+    enter = st.pauses.pause_admin
 
     def watch(profile, days):
         seen.append(len(st.devices.writes))
-        enter(profile, days)
-    st.pauses.enter = watch
+        return enter(profile, days)
+    st.pauses.pause_admin = watch
     st.blocks.profile_block(st.owner, "admin_silent", notify=False, pause=0)
     assert st.pauses.entered == [(st.owner, 0)] and seen == [0], "приостановка — до разноса по устройствам"
     assert st.users.get(st.owner).blocked == ["admin_silent", "paused"]
     assert st.mask(40) == st.mask(141) == ["admin_silent", "paused"]
 
 
-def test_profile_unblock_tells_the_closed_pause_always_and_the_rest_when_free(st):
-    st.blocks.profile_block(st.owner, "admin_notified", notify=False)
-    paused = Tell(to=st.holder, side="holder", what="device_unblocked", by="admin", device=40)
-    st.pauses.leaving = [paused]
-    res = st.blocks.profile_unblock(st.owner, "admin_notified", notify=False)
-    assert res.tell == [paused] and st.pauses.left == [st.owner]
+def test_profile_unblock_tells_when_free_and_says_nothing_of_a_hidden_reason(st):
     st.blocks.profile_block(st.owner, "admin_notified", notify=False)
     st.blocks.profile_block(st.owner, "admin_silent", notify=False)
-    res = st.blocks.profile_unblock(st.owner, "admin_notified")
+    res = st.blocks.profile_unblock(st.owner, ["admin_notified"])
     assert res.reasons == ["admin_silent"] and res.tell == [], "причина осталась — говорить не о чем"
-    res = st.blocks.profile_unblock(st.owner, "admin_silent")
+    res = st.blocks.profile_unblock(st.owner, ["admin_silent"])
+    assert res.reasons == [] and res.tell == [], "о снятии скрытой причины не говорят"
+    assert "10.8.1.40" not in st.gate.closed
+    st.blocks.profile_block(st.owner, "admin_notified", notify=False)
+    res = st.blocks.profile_unblock(st.owner, ["admin_notified"])
     assert _tells(res) == [(st.holder, "holder", "device_unblocked", "admin", 40),
                            (st.owner, "owner", "profile_unblocked", "admin", None)]
     assert "10.8.1.40" not in st.gate.closed

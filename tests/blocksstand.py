@@ -16,8 +16,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from awgbot.agent.access.model import Who
-from awgbot.agent.blocks.model import BITS, Tell
+from awgbot.agent.blocks.model import BITS
 from awgbot.agent.blocks.ops import Blocks, Look
+from awgbot.agent.subscription.model import NOT_PAUSED, Pause, Resumed, Sub
+from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Actor
 from tests.usersstand import UsersStand
 
@@ -85,18 +87,34 @@ class Gate:
 
 @dataclass
 class Pauses:
-    """Приостановка: `entered` — кому и на сколько; `leaving` — что скажет закрытие."""
+    """Приостановка глазами модуля блокировок — три операции договора подписок. `entered` —
+    кому и на сколько её поставил администратор; `running` — какая идёт у профиля (вид);
+    `resumed` — кому и с какими словами сняли; `refuse` — отказ снятия (исключение)."""
     entered: list[tuple[int, int]] = field(default_factory=list)
-    leaving: list[Tell] = field(default_factory=list)
-    left: list[int] = field(default_factory=list)
+    running: dict[int, str] = field(default_factory=dict)
+    resumed: list[tuple[int, str | None, bool, bool]] = field(default_factory=list)
+    refuse: Exception | None = None
 
-    def enter(self, profile: int, days: int) -> None:
+    def get(self, profile: int) -> Sub:
+        mode = self.running.get(profile)
+        pause = None if mode is None else Pause(mode=mode, since="2026-01-01T00:00:00+00:00", reserved_days=0,
+                                                saved_end=None)
+        return Sub(profile=profile, kind="month", start=None, end=None, status="active", grace_used=False,
+                   grace_debt_s=0, pause=pause, pause_balance=0, pause_used=0)
+
+    def pause_admin(self, profile: int, days: int) -> int:
         self.entered.append((profile, days))
+        self.running[profile] = "admin_fixed" if days else "admin_open"
+        return days
 
-    def leave(self, profile: int) -> list[Tell]:
-        self.left.append(profile)
-        out, self.leaving = self.leaving, []
-        return out
+    def resume(self, profile: int, by: str | None = None, owner: bool = False, tell: bool = True) -> Resumed:
+        if self.refuse is not None:
+            raise self.refuse
+        if profile not in self.running:
+            raise ApiError("failed", {"why": NOT_PAUSED})
+        self.resumed.append((profile, by, owner, tell))
+        del self.running[profile]
+        return Resumed(profile=profile, days=0, end=None, tell=[])
 
 
 @dataclass
@@ -141,7 +159,7 @@ class BlocksStand:
         self.standing = Standing()
         self.actor = "telegram:1"
         self.blocks = Blocks(self.kernel, clock=u.clock, users=u.users, devices=self.devices, gate=self.gate,
-                             pauses=self.pauses, standing=_StandingPort(self.standing), who=self.who)
+                             pauses=lambda: self.pauses, standing=_StandingPort(self.standing), who=self.who)
         self.users = u.users
 
     WHO = {"admin": "telegram:1", "owner": "telegram:500", "holder": "telegram:600", "stranger": "telegram:700"}

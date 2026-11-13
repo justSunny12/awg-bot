@@ -3,8 +3,8 @@
 Кому (аккаунты, на которые событие доставит интерфейс Telegram, — те же, что у прежнего
 уведомления), каким вариантом, с какими полями и кнопками, сколько раз: держателю — по
 событию на каждое его устройство профиля, владельцу — одно; снявшему владельцу — итог на
-экране, а не сообщение; администратору решает тумблер; молчащий выход из приостановки
-модулем блокировок не говорит держателю второй раз.
+экране, а не сообщение; администратору решает тумблер; снятие блокировки модулем блокировок
+закрывает приостановку само и говорит о ней держателю один раз.
 
 Цена ошибки: держатель не узнаёт, что доступ вернулся (или узнаёт об одном устройстве из
 двух), владелец получает сообщение о том, что сделал сам, администратор с выключенным
@@ -195,13 +195,15 @@ def test_unblocking_a_profile_on_an_admin_pause_tells_the_holder_of_the_pause_fi
     _holders_told(services, [e for e in holder if e.kind == RESUMED], 7612, lent, "by_admin")
 
 
-def test_the_pause_closed_by_the_blocks_module_says_nothing_of_its_own(services, fake_awg, make_active_client):
-    """Модуль блокировок, снимая блокировку профиля на приостановке администратора, закрывает
-    её молча: держателю скажет своё «разблокировано» — одно сообщение, а не два."""
+def test_the_pause_closed_by_the_blocks_module_is_told_by_the_subscription_once(services, fake_awg,
+                                                                                 make_active_client):
+    """Модуль блокировок, снимая блокировку профиля на приостановке администратора, закрывает её
+    сам — операцией модуля подписок: держателю о ней те же слова, что прежде говорило снятие
+    приостановки администратором перед снятием блокировки, и один раз."""
     owner, lent = _lent(services, make_active_client, 7613, 7614, n=1)
     services.block_client_manual(owner.id, ClientBlock.ADMIN_NOTIFIED, notify=False, pause_days=0)
     services.db.update_device_fields(lent[0], block_reason=0)
     eventkit.take(services)
-    services.agent.blocks.profile_unblock(owner.id, _WORD[int(ClientBlock.ADMIN_NOTIFIED)], False)
+    services.agent.blocks.profile_unblock(owner.id, [_WORD[int(ClientBlock.ADMIN_NOTIFIED)]])
     assert not services.db.get_client(owner.id).is_paused, "приостановка не закрыта"
-    assert eventkit.queued(services, RESUMED) == []
+    _holders_told(services, eventkit.queued(services, RESUMED), 7614, lent, "by_admin")

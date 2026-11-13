@@ -6,7 +6,8 @@
 """
 from __future__ import annotations
 
-from typing import Final
+import sqlite3
+from typing import ContextManager, Final
 
 from awgbot.agent.kernel import storebase
 from awgbot.agent.kernel.db import Kernel
@@ -15,6 +16,10 @@ from awgbot.agent.kernel.db import Kernel
 class Store:
     def __init__(self, kernel: Kernel) -> None:
         self._db: Final = storebase.Store(kernel)
+
+    def tx(self, *, immediate: bool = False) -> ContextManager[sqlite3.Cursor]:
+        """Транзакция ядра — составному действию модуля: записи соседей внутри неё — её часть."""
+        return self._db.tx(immediate=immediate)
 
     def archive(self, profile: int, mask: int, reason: str, at: str) -> None:
         """Эпизод блокировки профиля закрыт: снятая маска — в историю."""

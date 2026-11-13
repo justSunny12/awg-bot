@@ -17,7 +17,6 @@ import logging
 from awgbot.common import config
 from awgbot.agent.blocks import DeviceBlock, ClientBlock
 from awgbot.agent.blocks.model import BITS, GATEWAY
-from awgbot.agent.enums import PauseMode
 from awgbot.domain.services.types import Notification, ServiceError
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Bytes
@@ -183,21 +182,13 @@ class BlocksMixin:
 
     def unblock_client_manual(self, client_id: int, bit: ClientBlock,
                              notify: bool) -> list["Notification"]:
-        """Снять ручной бит с пользователя и каскадно с устройств (тем же типом).
-        Если активна админская приостановка — сначала закрываем её через exit_pause
-        (пересчёт периода по факту), затем снимаем биты."""
-        client = self.db.get_client(client_id)
-        if client is None:
-            return []
-        had_admin_pause = (client.pause_active_since
-                           and client.pause_mode in (PauseMode.ADMIN_FIXED, PauseMode.ADMIN_OPEN))
-        if had_admin_pause:
-            # приостановку закрываем здесь, а не модулем: держателям о ней — свой текст
-            # («снова активен» после паузы), а слово модуля его от снятия блокировки не отличает;
-            # держателям — событием снятия администратором, до слов о снятии блокировки
-            self.exit_pause(client_id, auto=False, by="admin")
+        """Снять ручной бит с пользователя и каскадно с устройств (тем же типом) — одним
+        действием модуля блокировок: идущую админскую приостановку он закрывает сам, первой
+        (пересчёт периода по факту; держателям — «снова активен» до слов о снятии блокировки).
+        `notify` — от прежней сигнатуры: говорить ли о снятии, модуль решает по причине
+        (о скрытой — молча, о видимой — говорит)."""
         try:
-            self.agent.blocks.profile_unblock(client_id, _WORD[int(bit)], notify)
+            self.agent.blocks.profile_unblock(client_id, _words(bit))
         except ApiError as e:
             if _failed_why(e) is not None:
                 return []

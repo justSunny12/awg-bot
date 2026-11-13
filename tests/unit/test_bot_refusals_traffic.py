@@ -24,12 +24,16 @@ pytestmark = pytest.mark.unit
 GB = 1 << 30
 
 
+# предел ставит и правка предела устройства, и устройство для передачи (оно заводится вместе с пределом)
+OPS = ("traffic.limit_device_put", "devices.add_handover")
+
+
+@pytest.mark.parametrize("op", OPS)
 @pytest.mark.parametrize("limit", [GB, 50 * GB, 1536 * GB])
-def test_the_words_are_the_old_screen_words(limit):
-    said = refusals.said("failed", {"why": OVER_PROFILE, "limit": limit}, "traffic.limit_device_put")
+def test_the_words_are_the_old_screen_words(limit, op):
+    said = refusals.said("failed", {"why": OVER_PROFILE, "limit": limit}, op)
     assert said is not None and said.text == texts.device_limit_over(limit)
-    refused = tag(RemoteError("failed", {"why": OVER_PROFILE, "limit": limit}, via="agent"),
-                  "traffic.limit_device_put")
+    refused = tag(RemoteError("failed", {"why": OVER_PROFILE, "limit": limit}, via="agent"), op)
     assert errors.spoken(refused)
     assert errors.error_text(refused) == texts.device_limit_over(limit)
     assert errors.error_line(refused) == texts.device_limit_over(limit), "строка сообщения пометила ⚠️ второй раз"
@@ -37,4 +41,4 @@ def test_the_words_are_the_old_screen_words(limit):
 
 def test_the_area_is_in_the_registry():
     assert set(traffic_words.WORDS) <= set(refusals.WORDS)
-    assert set(traffic_words.WORDS) == {("traffic.limit_device_put", OVER_PROFILE)}
+    assert set(traffic_words.WORDS) == {(op, OVER_PROFILE) for op in OPS}

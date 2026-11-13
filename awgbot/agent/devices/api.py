@@ -10,9 +10,11 @@
 модуля (`claimed`). Держатель у устройства один, и держать можно устройства
 только одного владельца.
 
-Предел трафика нового устройства задаёт модуль трафика — в той же пачке
-действий клиента. Доступ через шлюзы и причины блокировки нового устройства
-ставят их модули, которых этот модуль зовёт сам (порты сборки).
+Доступ через шлюзы и причины блокировки нового устройства ставят их модули,
+которых этот модуль зовёт сам (порты сборки). Так же — то, что человек делает
+одним действием: устройство для передачи (имя, предел трафика, код передачи) и
+устройство с местом под него — одна операция, отказ любого её шага не оставляет
+половины.
 """
 from __future__ import annotations
 
@@ -21,10 +23,10 @@ from typing import Protocol
 from awgbot.agent.access.model import DeviceId, ProfileId
 from awgbot.agent.blocks.model import Reasons
 from awgbot.agent.devices.held.model import Donor
-from awgbot.agent.devices.model import Device, Devices, Moved, Name, Owners, Parties, Removed, Secret, Wires
+from awgbot.agent.devices.model import Device, Devices, Lent, Moved, Name, Owners, Parties, Removed, Secret, Wires
 from awgbot.agent.identity.model import Claimed, Issued
 from awgbot.proto.ops import act, read
-from awgbot.proto.types import Addr4, IfName, Page, WgKey
+from awgbot.proto.types import Addr4, Bytes, IfName, Page, WgKey
 
 
 class Api(Protocol):
@@ -74,7 +76,7 @@ class Api(Protocol):
 
     # ── действия ─────────────────────────────────────────────────────────────
     @act
-    def add(self, profile: ProfileId, name: Name, notify: bool = False) -> Device:
+    def add(self, profile: ProfileId, name: Name, notify: bool = False, add_slot: bool = False) -> Device:
         """Завести устройство: ключи, свободный адрес, запись, пир.
 
         Нет профиля — `failed{why: no_profile}`; мест нет — `failed{why:
@@ -86,7 +88,22 @@ class Api(Protocol):
         `notify` — когда заводит администратор (по актору вызова; вызов без актора —
         как администратор), сказать владельцу профиля «администратор добавил устройство»
         с местами после добавления (событием; профилю администратора и служебному — нет,
-        владельцу без аккаунта в чате — тоже)."""
+        владельцу без аккаунта в чате — тоже).
+
+        `add_slot` — мест нет: добавить место под это устройство (предел становится
+        равным занятому вместе с ним; есть свободное место или предела нет — предел не
+        трогается). Место добавляет только администратор (и свой процесс): прочим —
+        `denied{why: role}`. Место пишется, когда пир встал, и с `notify` владельцу
+        говорится о нём — до слова об устройстве; место не записалось — устройство
+        убирается: ни места без устройства, ни устройства сверх предела не остаётся."""
+
+    @act
+    def add_handover(self, profile: ProfileId, name: Name, traffic_limit: Bytes = Bytes(0)) -> Lent:
+        """Завести устройство для передачи — одним действием: устройство (как `add`,
+        с его отказами), его предел трафика (`0` — без предела; выше предела профиля —
+        отказ модуля трафика `failed{why: over_profile, limit}`) и код передачи (как
+        `handover`). Отказ предела или кода убирает заведённое устройство без следа в
+        истории: устройства без кода передачи не остаётся."""
 
     @act
     def remove(self, device: DeviceId, notify: bool = False) -> Removed:

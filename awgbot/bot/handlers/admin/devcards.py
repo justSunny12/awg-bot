@@ -97,8 +97,9 @@ async def admin_add_device_start(cb: CallbackQuery, callback_data: ClientCB, age
         await cb.answer()
         return
     await state.set_state(AdminAddDevice.name)
+    # без места: отметка «с местом» от брошенного диалога «➕ Слот и добавить» сюда не переходит
     await ask_here(cb, store, state, texts.add_device_prompt_admin(client, used, limit),
-                   "cl", client.id, client_id=client.id)
+                   "cl", client.id, client_id=client.id, add_slot=False)
     await cb.answer()
 
 

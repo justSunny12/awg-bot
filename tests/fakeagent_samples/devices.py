@@ -18,6 +18,7 @@ OWNER = m.Party(profile=PROFILE, name="Vera",
 
 SAMPLES = {
     "add": PHONE,
+    "add_handover": m.Lent(device=PHONE, issued=ISSUED),
     "claimed": None,
     "count": 1,
     "donor": Donor(profile=PROFILE, name="Vera", blocked=[], status="active", end=None, pause=None),
