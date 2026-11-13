@@ -9,9 +9,10 @@ restore_panel_after_restart), которыми пользуются осталь
 собираются над клиентом агента (bot/screens/panel, bot/screens/counters;
 обработчики счётчиков — handlers/admin/counters); вне события (обработчик позван
 напрямую, восстановление после перезапуска) — прежней сборкой ниже. РФ-доступ
-главной — чтение модуля маршрутизации (`routing.admin_shown`); что агент ещё не
-даёт — строку резерва словами, строку гостевого экземпляра, — добирается прежним
-слоем одним заходом (_legacy).
+главной — чтение модуля маршрутизации (`routing.admin_shown`), строка резерва —
+чтение модуля резерва (`reserve.main_status`) словами бота; что агент ещё не даёт —
+строку гостевого экземпляра и строку резерва у него же, — добирается прежним слоем
+одним заходом (_legacy).
 """
 
 from __future__ import annotations
@@ -60,11 +61,14 @@ def _panel_text_from(services, snap: dict) -> str:
 
 
 def _legacy(services, guest: bool) -> pn.Legacy:
-    """Что главной пока даёт прежний слой (bot/screens/panel): строка резерва, состояние гостевого
-    экземпляра; одним заходом в поток. РФ-доступ — у агента (`_panel_parts`)."""
+    """Что главной пока даёт прежний слой (bot/screens/panel): у гостевого экземпляра — его
+    состояние и строка резерва; одним заходом в поток. РФ-доступ и строка резерва сервера — у
+    агента (`_panel_parts`)."""
+    if not guest:
+        return pn.Legacy()
     return pn.Legacy(rsv_line=services.reserve_main_line() if hasattr(services, "reserve_main_line") else "",
                      rsv=services.reserve_main_status() if hasattr(services, "reserve_main_status") else {},
-                     guest=services.guest_state() if guest else None)
+                     guest=services.guest_state())
 
 
 async def _panel_parts(services):
@@ -79,6 +83,10 @@ async def _panel_parts(services):
         rt = await agent.routing.admin_shown()
         legacy = dataclasses.replace(await call(_legacy, services, guest), rt_visible=rt.visible, routing_ok=rt.ok,
                                      routing_info=rf.admin_info(rt.line))
+        if not guest:
+            from awgbot.bot.texts.reserve import mainline
+            st = await agent.reserve.main_status()
+            legacy = dataclasses.replace(legacy, rsv=mainline.main_status(st), rsv_line=mainline.main_line(st))
         return pn.parts(head, legacy, bot_username=_bot(services), guest=guest)
     snap = await call(services.admin_panel_snapshot)
     return _panel_text_from(services, snap), _menu_markup_from(snap)

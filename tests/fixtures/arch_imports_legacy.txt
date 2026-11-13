@@ -49,7 +49,6 @@ awgbot.bot.handlers.settings.gwjoin -> awgbot.domain.services
 awgbot.bot.handlers.settings.gwjoin -> awgbot.runtime.linkserver
 awgbot.bot.handlers.settings.gwmark -> awgbot.domain.services
 awgbot.bot.handlers.settings.gwmark -> awgbot.runtime.gwbotme
-awgbot.bot.handlers.settings.inputs -> awgbot.domain.services
 awgbot.bot.handlers.settings.reserve.accept -> awgbot.domain.services
 awgbot.bot.handlers.settings.reserve.accept -> awgbot.runtime.pairlink
 awgbot.bot.handlers.settings.reserve.c9wait -> awgbot.domain.services
