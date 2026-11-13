@@ -1,11 +1,11 @@
-"""edit.py — часть пакета clients (см. __init__): имя, лимиты устройств и трафика, период вручную.
+"""edit.py — часть пакета clients (см. __init__): имя, лимиты устройств и трафика, период вручную —
+запись после ввода и пресетов (приглашения к вводу — views.py, над агентом).
 
 Правка условий профиля (лимиты, период) — с тумблером «уведомить пользователя»
 (notify.py): уведомление уходит пользователю с кнопкой «💳 Подписка», когда тумблер
 включён."""
 from __future__ import annotations
 
-from awgbot.common import config
 from awgbot.bot import store
 from awgbot.bot import keyboards as kb
 from awgbot.bot import ui
@@ -23,7 +23,7 @@ from awgbot.domain.services import BYTES_PER_GB, ServiceError
 from awgbot.bot.states import EditLimit, EditName, EditPeriod, EditTrafficLimit
 from awgbot.proto import events as ev
 from .card import router, client_edit_parts
-from .notify import notify_on, profile_ref, reset_notify, tell_owner, tells_owner
+from .notify import notify_on, profile_ref, tell_owner, tells_owner
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -35,18 +35,6 @@ async def _client_or_alert(cb: CallbackQuery, services, client_id: int):
     if client is None:
         await cb.answer(ui.Toast.no_profile, show_alert=True)
     return client
-
-
-@router.callback_query(ClientCB.filter(F.action == "edit_name"))
-async def edit_name_start(cb: CallbackQuery, callback_data: ClientCB, services, state: FSMContext):
-    client = await _client_or_alert(cb, services, callback_data.client_id)
-    if client is None:
-        return
-    is_admin = client.tg_id == config.ADMIN_ID
-    await state.set_state(EditName.value)
-    await ask_here(cb, services, state, texts.client_name_prompt(client),
-                   "cl" if is_admin else "edit", client.id, client_id=client.id)
-    await cb.answer()
 
 
 @router.message(EditName.value)
@@ -64,18 +52,6 @@ async def edit_name_apply(message: Message, services, state: FSMContext):
         return
     await call(services.db.update_client_fields, old.id, name=name)
     await back_to_context(message, services, data, "admin", note=texts.client_name_note(old.name, name))
-
-
-@router.callback_query(ClientCB.filter(F.action == "edit_limit"))
-async def edit_limit_start(cb: CallbackQuery, callback_data: ClientCB, services, state: FSMContext):
-    client = await _client_or_alert(cb, services, callback_data.client_id)
-    if client is None:
-        return
-    await state.clear()
-    await reset_notify(state)
-    used = await call(services.db.count_devices, client.id)
-    await edit(cb, texts.devs_limit_prompt(client, used), kb.devs_limit_kb(client.id))
-    await cb.answer()
 
 
 async def _apply_devs_limit(cb_or_msg, services, client, new_limit: int, *, via_cb: CallbackQuery | None,
@@ -131,17 +107,6 @@ async def edit_limit_apply(message: Message, services, state: FSMContext):
         return
     await _apply_devs_limit(message, services, client, limit, via_cb=None, data=data,
                             notify=bool(data.get("notify", True)), state=state)
-
-
-@router.callback_query(ClientCB.filter(F.action == "edit_traffic"))
-async def edit_client_traffic_start(cb: CallbackQuery, callback_data: ClientCB, services, state: FSMContext):
-    client = await _client_or_alert(cb, services, callback_data.client_id)
-    if client is None:
-        return
-    await state.clear()
-    await reset_notify(state)
-    await edit(cb, texts.traffic_limit_prompt(client), kb.traffic_limit_kb(client.id))
-    await cb.answer()
 
 
 async def _apply_traffic_limit(cb_or_msg, services, client, gb_value: int, *, via_cb: CallbackQuery | None,
@@ -207,19 +172,6 @@ async def edit_traffic_apply(message: Message, services, state: FSMContext):
 # ── период вручную ───────────────────────────────────────────────────────────
 # Магических значений ввода нет: «➡️ Не менять» и «∞ Бессрочно» — кнопки под
 # приглашением; «-» и «0» текстом принимаются молча (прежняя привычка).
-
-@router.callback_query(ClientCB.filter(F.action == "edit_period"))
-async def edit_period_start(cb: CallbackQuery, callback_data: ClientCB, services, state: FSMContext):
-    client = await _client_or_alert(cb, services, callback_data.client_id)
-    if client is None:
-        return
-    await state.set_state(EditPeriod.start)
-    await state.update_data(ctx_kind="edit", ctx_ref=client.id, client_id=client.id, notify=True,
-                            ask_msg=cb.message.message_id)
-    await edit(cb, texts.period_start_prompt(client), kb.period_input_kb(client.id, end=False))
-    await call(store.of(services).add_content_msg_id, cb.message.chat.id, cb.message.message_id)
-    await cb.answer()
-
 
 async def _period_start_chosen(message: Message, services, state: FSMContext, client, new_start,
                                via_cb: CallbackQuery | None = None) -> None:

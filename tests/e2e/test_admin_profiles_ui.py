@@ -24,6 +24,7 @@ from awgbot.bot.handlers import admin as ah
 from awgbot.bot.handlers import reply_commands as rc
 from awgbot.common import config
 from awgbot.util import timeutil
+from tests.botagent import Thin
 from tests.conftest import FakeCallback, FakeMessage, FakeState
 
 pytestmark = pytest.mark.e2e
@@ -41,6 +42,13 @@ def _amsg(bot, text=""):
     return FakeMessage(text=text, chat_id=ADMIN, user_id=ADMIN, bot=bot)
 
 
+def _thin(services):
+    """Обработчик над клиентом агента от администратора: агент знает его после того же вызова, что
+    служба делает на старте."""
+    services.ensure_admin_client()
+    return Thin(services, ADMIN, role="admin")
+
+
 def _answers(msg):
     return [(t, m) for kind, t, m in msg.sent if kind == "answer"]
 
@@ -56,7 +64,7 @@ async def test_rename_refuses_an_empty_name_and_cleans_up_the_dialog(services, f
     st = FakeState()
     cb, nav = _acb(fake_bot)
     services.db.nav_touch(ADMIN, nav.message_id)
-    await ah.edit_name_start(cb, ClientCB(action="edit_name", client_id=c.id), services, st)
+    await _thin(services)(ah.edit_name_start, cb, ClientCB(action="edit_name", client_id=c.id), state=st)
     empty = _amsg(fake_bot, "  ")
     await ah.edit_name_apply(empty, services, st)
     assert services.db.get_client(c.id).name == "Ксюша", "пустое имя записано"
@@ -74,7 +82,7 @@ async def test_cancel_from_an_edit_prompt_goes_back_to_edit(services, fake_bot, 
     c = make_active_client("Ксюша", tg_id=4204)
     st = FakeState()
     cb, nav = _acb(fake_bot)
-    await ah.edit_name_start(cb, ClientCB(action="edit_name", client_id=c.id), services, st)
+    await _thin(services)(ah.edit_name_start, cb, ClientCB(action="edit_name", client_id=c.id), state=st)
     cancel = [s for s in nav.sent if s[0] == "edit_text"][-1][2].inline_keyboard[0][0].callback_data
     cb2, _ = _acb(fake_bot)
     await rc.on_cancel_inline(cb2, CancelCB.unpack(cancel), st, services, role="admin")
@@ -90,7 +98,7 @@ async def test_period_edit_parses_dates_and_asks_again_on_garbage(services, fake
     c = make_active_client("Ксюша", tg_id=4205, period_kind="month")
     st = FakeState()
     cb, _ = _acb(fake_bot)
-    await ah.edit_period_start(cb, ClientCB(action="edit_period", client_id=c.id), services, st)
+    await _thin(services)(ah.edit_period_start, cb, ClientCB(action="edit_period", client_id=c.id), state=st)
     bad = _amsg(fake_bot, "вчера")
     await ah.edit_period_start_apply(bad, services, st)
     year = timeutil.now().year + 1
@@ -108,7 +116,7 @@ async def test_period_end_zero_makes_it_unlimited(services, fake_bot, make_activ
     c = make_active_client("Ксюша", tg_id=4206, period_kind="month")
     st = FakeState()
     cb, _ = _acb(fake_bot)
-    await ah.edit_period_start(cb, ClientCB(action="edit_period", client_id=c.id), services, st)
+    await _thin(services)(ah.edit_period_start, cb, ClientCB(action="edit_period", client_id=c.id), state=st)
     await ah.edit_period_start_apply(_amsg(fake_bot, "-"), services, st)
     end = _amsg(fake_bot, "0")
     await ah.edit_period_end_apply(end, services, st)
@@ -125,7 +133,7 @@ async def test_period_button_of_another_profile_does_not_touch_the_open_input(se
     b_before = services.db.get_client(b.id)
     st = FakeState()
     cb, _ = _acb(fake_bot)
-    await ah.edit_period_start(cb, ClientCB(action="edit_period", client_id=a.id), services, st)
+    await _thin(services)(ah.edit_period_start, cb, ClientCB(action="edit_period", client_id=a.id), state=st)
     await ah.edit_period_start_apply(_amsg(fake_bot, "-"), services, st)
     cb, nav = _acb(fake_bot)
     await edit_h.edit_period_button(cb, ClientCB(action="period_never", client_id=b.id), services, st)
@@ -146,12 +154,12 @@ async def test_new_profile_presets_create_exactly_what_was_chosen(services, fake
     services.ensure_admin_client()
     st = FakeState()
     cb, _ = _acb(fake_bot)
-    await ah.add_client_start(cb, services, st)
-    await ah.add_client_name(_amsg(fake_bot, "Ксюша"), services, st)
+    await _thin(services)(ah.add_client_start, cb, state=st)
+    await _thin(services)(ah.add_client_name, _amsg(fake_bot, "Ксюша"), state=st)
     cb2, _ = _acb(fake_bot)
-    await ah.add_client_devs_preset(cb2, PresetCB(kind="new_devs", val=3), services, st)
+    await _thin(services)(ah.add_client_devs_preset, cb2, PresetCB(kind="new_devs", val=3), state=st)
     cb3, _ = _acb(fake_bot)
-    await ah.add_client_traffic_preset(cb3, PresetCB(kind="new_traffic", val=100), services, st)
+    await _thin(services)(ah.add_client_traffic_preset, cb3, PresetCB(kind="new_traffic", val=100), state=st)
     cb4, nav4 = _acb(fake_bot)
     await ah.add_client_period(cb4, PeriodCB(kind="month", ctx="create"), services, st)
     c = next(x for x in services.db.list_clients(include_service=False) if x.name == "Ксюша")
@@ -168,15 +176,15 @@ async def test_new_profile_other_number_comes_back_to_the_flow(services, fake_bo
     adm.new.devs.other, adm.new.period."""
     services.ensure_admin_client()
     st = FakeState()
-    await ah.add_client_name(_amsg(fake_bot, "Петя"), services, st)
+    await _thin(services)(ah.add_client_name, _amsg(fake_bot, "Петя"), state=st)
     cb, _ = _acb(fake_bot)
-    await ah.add_client_devs_preset(cb, PresetCB(kind="new_devs", val=-1), services, st)
+    await _thin(services)(ah.add_client_devs_preset, cb, PresetCB(kind="new_devs", val=-1), state=st)
     bad = _amsg(fake_bot, "семь")
-    await ah.add_client_limit(bad, services, st)
-    await ah.add_client_limit(_amsg(fake_bot, "7"), services, st)
+    await _thin(services)(ah.add_client_limit, bad, state=st)
+    await _thin(services)(ah.add_client_limit, _amsg(fake_bot, "7"), state=st)
     cb2, _ = _acb(fake_bot)
-    await ah.add_client_traffic_preset(cb2, PresetCB(kind="new_traffic", val=-1), services, st)
-    await ah.add_client_traffic(_amsg(fake_bot, "70"), services, st)
+    await _thin(services)(ah.add_client_traffic_preset, cb2, PresetCB(kind="new_traffic", val=-1), state=st)
+    await _thin(services)(ah.add_client_traffic, _amsg(fake_bot, "70"), state=st)
     data = await st.get_data()
     assert (data["limit"], data["traffic_gb"]) == (7, 70)
 

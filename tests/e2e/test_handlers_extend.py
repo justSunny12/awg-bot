@@ -21,6 +21,7 @@ from awgbot.bot.callbacks import ClientCB, PeriodCB
 from awgbot.bot.handlers import admin as admin_h
 from awgbot.common import config
 from awgbot.util import timeutil
+from tests.botagent import Thin
 from tests.conftest import FakeCallback, FakeMessage, FakeState
 
 pytestmark = pytest.mark.e2e
@@ -109,7 +110,9 @@ async def test_extend_from_the_expiring_list_takes_the_profile_out_of_it(
 
     state = FakeState()
     cb2, nav2 = _admin_cb(fake_bot)
-    await admin_h.extend_start(cb2, ClientCB.unpack(buttons[0].callback_data), services, state)
+    services.ensure_admin_client()                   # агент знает администратора, как после старта службы
+    await Thin(services, ADMIN, role="admin")(admin_h.extend_start, cb2, ClientCB.unpack(buttons[0].callback_data),
+                                              state=state)
     period = [x for x in _buttons(nav2) if x.text == "Месяц"][0]
     await admin_h.extend_period_chosen(cb2, PeriodCB.unpack(period.callback_data), services, state)
     left = [c.name for c, _ in services.expiring_subscriptions()]

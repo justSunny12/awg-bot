@@ -9,6 +9,7 @@ import pytest
 from awgbot.bot.handlers import admin as admin_h
 from awgbot.bot.callbacks import ClientCB, PeriodCB
 from awgbot.common import config
+from tests.botagent import Thin
 from tests.conftest import FakeCallback, FakeMessage, FakeState
 
 pytestmark = pytest.mark.e2e
@@ -40,11 +41,12 @@ async def test_create_client_full_fsm(services, fake_bot):
     state = FakeState()
     m = lambda text: FakeMessage(text=text, chat_id=ADMIN, user_id=ADMIN, bot=fake_bot)
 
-    await admin_h.add_client_name(m("Новичок"), services, state)
+    thin = Thin(services, ADMIN, role="admin")
+    await thin(admin_h.add_client_name, m("Новичок"), state=state)
     assert (await state.get_data())["name"] == "Новичок"
-    await admin_h.add_client_limit(m("3"), services, state)
+    await thin(admin_h.add_client_limit, m("3"), state=state)
     assert (await state.get_data())["limit"] == 3
-    await admin_h.add_client_traffic(m("100"), services, state)
+    await thin(admin_h.add_client_traffic, m("100"), state=state)
     assert (await state.get_data())["traffic_gb"] == 100
 
     # выбор периода → создание пользователя
@@ -57,10 +59,12 @@ async def test_create_client_full_fsm(services, fake_bot):
 # ── регенерация инвайта / удаление ───────────────────────────────────────────
 async def test_regen_invite(services, fake_bot):
     """Новое приглашение меняет код: старая ссылка перестаёт работать."""
+    services.ensure_admin_client()                   # агент знает администратора, как после старта службы
     created = services.create_client("Пенд", 1, "year")
     old = created.invite_code
     cb, nav = _admin_cb(services, fake_bot)
-    await admin_h.regen_invite(cb, ClientCB(action="regen_invite", client_id=created.client_id), services)
+    await Thin(services, ADMIN, role="admin")(
+        admin_h.regen_invite, cb, ClientCB(action="regen_invite", client_id=created.client_id))
     new_code = services.db.get_client(created.client_id).invite_code
     assert new_code != old
 
@@ -81,7 +85,9 @@ async def test_client_delete_ask_keeps_profile(services, make_active_client, fak
     client = make_active_client(name="Остаётся", tg_id=7003)
     services.add_device(client.id, "Тел")
     cb, nav = _admin_cb(services, fake_bot)
-    await admin_h.client_delete_confirm(cb, ClientCB(action="delete", client_id=client.id), services)
+    services.ensure_admin_client()                   # агент знает администратора, как после старта службы
+    await Thin(services, ADMIN, role="admin")(
+        admin_h.client_delete_confirm, cb, ClientCB(action="delete", client_id=client.id))
     assert services.db.get_client(client.id) is not None, "вопрос об удалении удалил профиль"
 
 

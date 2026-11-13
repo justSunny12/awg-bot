@@ -1,5 +1,7 @@
 """extend.py — часть пакета clients (см. __init__): продление с тумблерами остатка
-и уведомления, снятие паузы администратором."""
+и уведомления, снятие паузы администратором — запись (экраны продления и вопрос о
+снятии паузы — views.py, над агентом; прежняя сборка экрана продления — реестру
+экранов вне события)."""
 from __future__ import annotations
 
 from awgbot.bot import keyboards as kb
@@ -8,13 +10,13 @@ from awgbot.bot import texts
 from aiogram import F
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery
-from awgbot.bot.callbacks import ClientCB, Menu, PeriodCB
+from awgbot.bot.callbacks import ClientCB, PeriodCB
 from awgbot.bot.handlers.common import call, edit, send_menu
 from awgbot.domain.services import ServiceError
 from awgbot.bot.handlers.admin.panel import expiring_screen, _panel_parts, _bot
 from .card import router, client_card_parts, _show_client_card
 from .edit import _client_or_alert
-from .notify import notify_on, reset_notify, tells_owner
+from .notify import notify_on, tells_owner
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -36,39 +38,6 @@ async def extend_screen(services, client_id: int, *, keep: bool = True, notify: 
     return (texts.extend_text(client, cut_days, _bot(services), keep=keep),
             kb.period_kb("extend", client_id, min_days=cut_days, keep=keep,
                          has_remainder=remainder > 0, cancel_cb=cancel_to, notify=notify))
-
-
-def _cancel_to(data: dict):
-    return Menu(action="expiring").pack() if data.get("return_to") == "expiring" else None
-
-
-@router.callback_query(ClientCB.filter(F.action.in_(("extend", "extend_exp"))))
-async def extend_start(cb: CallbackQuery, callback_data: ClientCB, services, state: FSMContext):
-    """extend_exp — из списка истекающих: после продления или отмены —
-    обратно в список, пока он не пуст."""
-    if callback_data.action == "extend_exp":
-        await state.update_data(return_to="expiring")
-    await state.update_data(keep=True)
-    await reset_notify(state)
-    screen = await extend_screen(services, callback_data.client_id, cancel_to=_cancel_to(await state.get_data()))
-    if screen is None:
-        await cb.answer(ui.Toast.no_profile, show_alert=True)
-        return
-    await edit(cb, *screen)
-    await cb.answer()
-
-
-@router.callback_query(PeriodCB.filter((F.ctx == "extend") & (F.kind == "keep_tgl")))
-async def extend_keep_toggle(cb: CallbackQuery, callback_data: PeriodCB, services, state: FSMContext):
-    keep = bool(callback_data.keep)
-    await state.update_data(keep=keep)
-    screen = await extend_screen(services, callback_data.ref, keep=keep, notify=await notify_on(state),
-                                 cancel_to=_cancel_to(await state.get_data()))
-    if screen is None:
-        await cb.answer(ui.Toast.no_profile, show_alert=True)
-        return
-    await edit(cb, *screen)
-    await cb.answer()
 
 
 @router.callback_query(PeriodCB.filter(F.ctx == "extend"))
@@ -115,23 +84,6 @@ async def _do_extend(cb, services, client_id, kind, keep: bool, return_to: str |
 
 
 # ── админ снимает паузу пользователя ─────────────────────────────────────────
-
-@router.callback_query(ClientCB.filter(F.action == "resume_pause"))
-async def admin_resume_pause(cb: CallbackQuery, callback_data: ClientCB, services, state: FSMContext):
-    """Запасной выход из паузы пользователя (пользователь заперся: Telegram только через
-    этот VPN): подтверждение с тумблером уведомления."""
-    client = await _client_or_alert(cb, services, callback_data.client_id)
-    if client is None:
-        return
-    if not client.pause_active_since:
-        await cb.answer(ui.Toast.not_paused, show_alert=True)
-        await _show_client_card(cb, services, client.id, answer=False)
-        return
-    await state.clear()
-    await reset_notify(state)
-    await edit(cb, texts.resume_ask(client, _bot(services)), kb.resume_pause_kb(client.id))
-    await cb.answer()
-
 
 @router.callback_query(ClientCB.filter(F.action == "resume_pause_yes"))
 async def admin_resume_pause_yes(cb: CallbackQuery, callback_data: ClientCB, services, state: FSMContext):

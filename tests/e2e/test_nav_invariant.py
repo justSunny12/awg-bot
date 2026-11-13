@@ -109,8 +109,9 @@ async def test_block_pause_dialog_keeps_one_live_menu(services, fake_bot, make_a
     client = make_active_client(tg_id=6402, device_limit=5)
     cb, screen = _cb(fake_bot, ADMIN)
     services.db.nav_touch(ADMIN, screen.message_id)
-    await ah.admin_block_menu(cb, BlockCB(target="cli", action="menu_block", ref=client.id,
-                                          kind="notified", days=-1), services)
+    services.ensure_admin_client()                   # агент знает администратора, как после старта службы
+    await Thin(services, ADMIN, role="admin")(ah.admin_block_menu, cb, BlockCB(
+        target="cli", action="menu_block", ref=client.id, kind="notified", days=-1))
     assert [s[0] for s in screen.sent] == ["edit_text"], "шаг ушёл новым сообщением"
     assert services.db.get_nav_message_id(ADMIN) == screen.message_id
     assert services.db.pop_content_msg_ids(ADMIN) == [], "появились служебные сообщения ввода"

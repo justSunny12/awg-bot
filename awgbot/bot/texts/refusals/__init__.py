@@ -18,12 +18,14 @@ from types import ModuleType
 from typing import Callable, Final, Mapping, Union
 
 from awgbot.bot.texts.refusals import common, configs, devices
+from awgbot.bot.texts.refusals import users
 
 Entry = Union[str, Callable[[Mapping[str, object]], str]]
 Key = tuple[str, str]
 
 # файлы областей: модуль с `WORDS` (и, если есть размеченные слова, `MARKUP`)
-_AREAS: Final[tuple[ModuleType, ...]] = (configs, devices)
+_AREAS: Final[tuple[ModuleType, ...]] = (configs, devices,
+                                          users)
 
 
 def _merged() -> tuple[dict[Key, Entry], frozenset[Key]]:

@@ -115,9 +115,11 @@ TERMINAL_ACTS: Final[Mapping[str, frozenset[str]]] = {
 # сам модуль настроек (у сервера и у шлюза). Имя аккаунта чата на привязке бот пишет на входе:
 # запись — одна строка привязки, доводки вокруг нет. Карточка устройства пользователя: имя, код
 # передачи (и его перевыпуск), предел трафика своего устройства — доводки вокруг этих действий у
-# прежнего слоя не было, кроме слов отказа (они у бота).
+# прежнего слоя не было, кроме слов отказа (они у бота). Новое приглашение профиля у администратора —
+# то же: прежняя обёртка только переводила отказ в слова.
 BOT_ACTS: Final = frozenset({"devices.handover", "devices.handover_regenerate", "devices.rename", "gw.answer",
-                             "gw.repair", "identity.label_put", "settings.set", "traffic.limit_device_put"})
+                             "gw.repair", "identity.label_put", "settings.set", "traffic.limit_device_put",
+                             "users.invite"})
 
 
 def acts(agent: Agent | GwAgent, terminal: Iterable[str] = ()) -> frozenset[str]:

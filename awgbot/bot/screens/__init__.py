@@ -97,13 +97,21 @@ async def _render(kind: str, ref: int, services, role: str, client, chat_id: int
         if kind == "cl":
             parts = await clients.client_card_parts(services, ref)
             return parts if parts is not None else await panel._panel_parts(services)
+        from awgbot.bot.screens import bridge, profiles as pf
+        agent = bridge.get("agent")
         if kind == "edit":
+            # экран над агентом; вне события (обработчик позван напрямую) — прежняя сборка
+            if agent is not None:
+                return await pf.edit_screen(agent, ref)
             return await clients.client_edit_parts(services, ref)
         if kind == "clients":
             return await clients.clients_screen(services, chat_id)
         if kind == "extend":
             # сюда — только по ссылке из «Истекают» и уведомления: «Отмена» туда же
             from awgbot.bot.callbacks import Menu
+            if agent is not None:
+                return await pf.extend_screen(agent, ref, await pf.bot_name(bridge.get("bot")),
+                                              cancel_to=Menu(action="expiring").pack())
             return await clients.extend_screen(services, ref, cancel_to=Menu(action="expiring").pack())
         if kind == "dev":
             from awgbot.bot.handlers.common import call

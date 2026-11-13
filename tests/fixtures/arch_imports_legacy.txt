@@ -11,7 +11,6 @@ awgbot.bot.handlers.admin.blocks -> awgbot.agent.blocks
 awgbot.bot.handlers.admin.broadcast.send -> awgbot.util.textfmt.tail
 awgbot.bot.handlers.admin.broadcast.targets -> awgbot.util.livestep
 awgbot.bot.handlers.admin.clients.create -> awgbot.domain.services
-awgbot.bot.handlers.admin.clients.delete -> awgbot.domain.services
 awgbot.bot.handlers.admin.clients.edit -> awgbot.domain.services
 awgbot.bot.handlers.admin.clients.edit -> awgbot.util.timeutil
 awgbot.bot.handlers.admin.clients.extend -> awgbot.domain.services

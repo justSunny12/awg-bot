@@ -28,6 +28,7 @@ from awgbot.common import config, settings
 from awgbot.domain.services.traffic import bonus
 from awgbot.util import timeutil
 from tests import conftest
+from tests.botagent import Thin
 from tests.conftest import FakeCallback, FakeMessage, FakeState, restore_settings
 
 pytestmark = pytest.mark.e2e
@@ -82,7 +83,9 @@ async def test_period_shown_in_the_prompt_comes_back_as_the_same_moments(
     services.db.update_client_fields(c.id, period_start=timeutil.to_iso(s0), period_end=timeutil.to_iso(e0))
     st = FakeState()
     cb, nav = _acb(fake_bot)
-    await ah.edit_period_start(cb, ClientCB(action="edit_period", client_id=c.id), services, st)
+    services.ensure_admin_client()                   # агент знает администратора, как после старта службы
+    await Thin(services, ADMIN, role="admin")(ah.edit_period_start, cb, ClientCB(action="edit_period", client_id=c.id),
+                                              state=st)
     typed_start = _shown_value(nav)
     assert re.fullmatch(r"\d\d\.\d\d\.\d{4} \d\d:\d\d(:\d\d)?", typed_start), typed_start
     m1 = _amsg(fake_bot, typed_start)
@@ -101,7 +104,9 @@ async def test_open_ended_period_end_stays_a_word(services, fake_bot, make_activ
     services.db.update_client_fields(c.id, period_end=None)
     st = FakeState()
     cb, nav = _acb(fake_bot)
-    await ah.edit_period_start(cb, ClientCB(action="edit_period", client_id=c.id), services, st)
+    services.ensure_admin_client()                   # агент знает администратора, как после старта службы
+    await Thin(services, ADMIN, role="admin")(ah.edit_period_start, cb, ClientCB(action="edit_period", client_id=c.id),
+                                              state=st)
     m1 = _amsg(fake_bot, _shown_value(nav))
     await ah.edit_period_start_apply(m1, services, st)
     prompt = [str(s[1]) for s in m1.sent if "Окончание" in str(s[1])][-1]

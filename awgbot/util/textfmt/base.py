@@ -15,11 +15,12 @@ from awgbot.util import timeutil
 
 def profile_link(client, bot_username: str) -> str:
     """Имя профиля — ссылка на его карточку у админа (/start cl-<id>); у
-    профиля самого админа карточки нет — простым текстом."""
+    профиля самого админа карточки нет — простым текстом. Профиль из ответа агента
+    (и вид над ним) аккаунта не несёт — профиль администратора он отмечает сам (`admin`)."""
     from awgbot.common import config
     if client is None:
         return "?"
-    if getattr(client, "tg_id", 0) == config.ADMIN_ID:
+    if getattr(client, "admin", False) is True or getattr(client, "tg_id", 0) == config.ADMIN_ID:
         return _e(client.name)
     return deep_link(bot_username, f"cl-{int(client.id)}", client.name)
 

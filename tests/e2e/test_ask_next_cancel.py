@@ -21,6 +21,7 @@ from awgbot.bot import texts
 from awgbot.bot.callbacks import SetCB
 from awgbot.bot.handlers import common
 from awgbot.common import config
+from tests.botagent import Thin
 from tests.conftest import FakeCallback, FakeMessage, FakeState
 
 pytestmark = pytest.mark.e2e
@@ -191,8 +192,9 @@ async def _period_prompt(services, fake_bot, make_active_client):
     c = make_active_client(tg_id=9401, name="Вася")
     nav = _msg(fake_bot)
     st = FakeState()
-    await ah.edit_period_start(FakeCallback(message=nav, user_id=ADMIN, bot=fake_bot),
-                               ClientCB(action="edit_period", client_id=c.id), services, st)
+    services.ensure_admin_client()                   # агент знает администратора, как после старта службы
+    await Thin(services, ADMIN, role="admin")(ah.edit_period_start, FakeCallback(message=nav, user_id=ADMIN, bot=fake_bot),
+                                              ClientCB(action="edit_period", client_id=c.id), state=st)
     return ah, c, nav, st
 
 

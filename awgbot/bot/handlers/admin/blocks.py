@@ -14,7 +14,7 @@ from __future__ import annotations
 from awgbot.bot import keyboards as kb
 from awgbot.bot import ui
 from awgbot.bot import texts
-from aiogram import F, Router
+from aiogram import F
 from aiogram.types import CallbackQuery
 
 from awgbot.bot.callbacks import BlockCB
@@ -24,7 +24,8 @@ from awgbot.bot.handlers.admin.clients import _show_client_card
 from awgbot.bot.handlers.admin.devices import device_card_parts
 from awgbot.bot.handlers.admin.panel import _bot
 
-router = Router(name="admin.blocks")
+# роутер и первый экран («🔒 Блокировка …», над агентом) — blockmenu.py; здесь — запись и снятие
+from awgbot.bot.handlers.admin.blockmenu import router, admin_block_menu
 
 from awgbot.agent.blocks import DeviceBlock as DeviceBlock, ClientBlock as ClientBlock
 
@@ -46,33 +47,6 @@ async def _rerender_after_block(cb, services, target: str, ref: int):
 async def _owner_name(services, dev) -> str:
     oc = await call(services.db.get_client, dev.client_id)
     return oc.name if oc is not None and not oc.is_service else ""
-
-
-@router.callback_query(BlockCB.filter(F.action == "menu_block"))
-async def admin_block_menu(cb: CallbackQuery, callback_data: BlockCB, services):
-    """Экран блокировки; первое открытие (kind пуст) — тумблеры по умолчанию:
-    пауза и уведомление включены; нажатие тумблера приходит сюда же с новым
-    состоянием в kind и days."""
-    first = not callback_data.kind
-    notify = True if first else callback_data.kind == "notified"
-    if callback_data.target == "cli":
-        client = await call(services.db.get_client, callback_data.ref)
-        if client is None:
-            await cb.answer(ui.Toast.no_profile, show_alert=True)
-            return
-        pause = (True if first else callback_data.days >= 0) if client.period_end else None
-        await edit(cb, texts.block_client_ask(client, _bot(services), pause=bool(pause)),
-                   kb.block_kb("cli", client.id, pause=pause, notify=notify))
-    else:
-        dev = await call(services.db.get_device, callback_data.ref)
-        if dev is None:
-            await cb.answer(ui.Toast.no_device, show_alert=True)
-            return
-        owner = await call(services.db.get_client, dev.client_id)
-        await edit(cb, texts.block_device_ask_admin(dev.name, None if owner is None or owner.is_service else owner,
-                                                   _bot(services)),
-                   kb.block_kb("dev", dev.id, pause=None, notify=notify))
-    await cb.answer()
 
 
 @router.callback_query(BlockCB.filter(F.action == "menu_unblock"))
@@ -164,3 +138,7 @@ async def admin_unblock_do(cb: CallbackQuery, callback_data: BlockCB, services):
 async def admin_block_cancel(cb: CallbackQuery, callback_data: BlockCB, services):
     await _rerender_after_block(cb, services, callback_data.target, callback_data.ref)
     await cb.answer()
+
+
+__all__ = ["router", "admin_block_menu", "admin_unblock_menu", "admin_block_do", "admin_unblock_do",
+           "admin_block_cancel"]

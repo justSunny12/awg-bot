@@ -58,6 +58,18 @@ async def back_to_context(message: Any, store: Any, data: dict[str, Any], role: 
     await send_menu(message, store, *parts)
 
 
+async def edit_screen(cb: Any, kind: str, ref: int, role: str) -> bool:
+    """Экран реестра на месте сообщения под кнопкой — как переход по кнопке (карточка профиля после
+    отказа действия на ней); нажатие не отвечается — всплывашку даёт вызывающий. `False` — экрана нет."""
+    from awgbot.bot import screens
+    from awgbot.bot.handlers.common import edit
+    parts = await screens.render(kind, ref, **_kw(cb.message, role))
+    if parts is None:
+        return False
+    await edit(cb, *parts)
+    return True
+
+
 async def show_main(message: Any, store: Any, role: str) -> None:
     """Главная роли новым сообщением: служебные сообщения диалога убираются, прежнее меню гаснет."""
     from awgbot.bot import screens
@@ -69,4 +81,4 @@ async def show_main(message: Any, store: Any, role: str) -> None:
     await send_menu(message, store, *parts)
 
 
-__all__ = ["Bridge", "back_to_context", "get", "show_main"]
+__all__ = ["Bridge", "back_to_context", "edit_screen", "get", "show_main"]

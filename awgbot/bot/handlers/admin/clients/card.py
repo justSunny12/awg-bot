@@ -77,14 +77,3 @@ async def _show_client_card(cb: CallbackQuery, services, client_id: int, *, answ
 async def client_open(cb: CallbackQuery, callback_data: ClientCB, services, state: FSMContext):
     await state.clear()
     await _show_client_card(cb, services, callback_data.client_id)
-
-
-@router.callback_query(ClientCB.filter(F.action == "edit"))
-async def client_edit(cb: CallbackQuery, callback_data: ClientCB, services, state: FSMContext):
-    await state.clear()
-    parts = await client_edit_parts(services, callback_data.client_id)
-    if parts is None:
-        await cb.answer(ui.Toast.no_profile, show_alert=True)
-        return
-    await edit(cb, *parts)
-    await cb.answer()

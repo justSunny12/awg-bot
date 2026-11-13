@@ -11,6 +11,7 @@ import pytest
 from awgbot.bot.handlers import admin as ah
 from awgbot.bot.callbacks import ClientCB, DelDeviceCB, DeviceCB, ReassignCB
 from awgbot.common import config
+from tests.botagent import Thin
 from tests.conftest import FakeCallback, FakeMessage, FakeState
 
 pytestmark = pytest.mark.e2e
@@ -33,11 +34,11 @@ async def test_create_client_bad_inputs(services, fake_bot):
     adm.new.name.empty, adm.new.devs.bad)."""
     st = FakeState()
     m = _amsg(fake_bot, "   ")
-    await ah.add_client_name(m, services, st)
+    await Thin(services, ADMIN, role="admin")(ah.add_client_name, m, state=st)
     assert "name" not in await st.get_data(), "пустое имя принято"
     await st.update_data(name="X")
     m2 = _amsg(fake_bot, "abc")
-    await ah.add_client_limit(m2, services, st)
+    await Thin(services, ADMIN, role="admin")(ah.add_client_limit, m2, state=st)
     assert "limit" not in await st.get_data(), "нечисловой лимит принят"
 
 
@@ -57,7 +58,9 @@ async def test_edit_name_flow(services, fake_bot, make_active_client):
     client = make_active_client(tg_id=6003)
     st = FakeState()
     cb, nav = _acb(fake_bot)
-    await ah.edit_name_start(cb, ClientCB(action="edit_name", client_id=client.id), services, st)
+    services.ensure_admin_client()                   # агент знает администратора, как после старта службы
+    await Thin(services, ADMIN, role="admin")(ah.edit_name_start, cb, ClientCB(action="edit_name", client_id=client.id),
+                                              state=st)
     await ah.edit_name_apply(_amsg(fake_bot, "НовоеИмя"), services, st)
     assert services.db.get_client(client.id).name == "НовоеИмя"
 
@@ -68,7 +71,9 @@ async def test_edit_client_traffic_flow(services, fake_bot, make_active_client):
     client = make_active_client(tg_id=6004)
     st = FakeState()
     cb, nav = _acb(fake_bot)
-    await ah.edit_client_traffic_start(cb, ClientCB(action="edit_traffic", client_id=client.id), services, st)
+    services.ensure_admin_client()                   # агент знает администратора, как после старта службы
+    await Thin(services, ADMIN, role="admin")(
+        ah.edit_client_traffic_start, cb, ClientCB(action="edit_traffic", client_id=client.id), state=st)
     cb2, nav2 = _acb(fake_bot)
     await ah.edit_traffic_preset(cb2, PresetCB(kind="cli_traffic", ref=client.id, val=50), services, st)
     assert services.db.get_client(client.id).traffic_limit == 50 * (1024 ** 3)
@@ -105,7 +110,8 @@ async def test_delete_client_asks_before_deleting(services, fake_bot, make_activ
     само удаление — в test_handlers_admin.py."""
     client = make_active_client(tg_id=6007)
     cb, nav = _acb(fake_bot)
-    await ah.client_delete_confirm(cb, ClientCB(action="delete", client_id=client.id), services)
+    services.ensure_admin_client()                   # агент знает администратора, как после старта службы
+    await Thin(services, ADMIN, role="admin")(ah.client_delete_confirm, cb, ClientCB(action="delete", client_id=client.id))
     assert services.db.get_client(client.id) is not None
 
 

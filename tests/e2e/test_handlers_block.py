@@ -15,6 +15,7 @@ from awgbot.bot.callbacks import BlockCB
 from awgbot.common import config
 from awgbot.agent.blocks import ClientBlock, DeviceBlock
 from tests import eventkit
+from tests.botagent import Thin
 from tests.conftest import FakeCallback, FakeMessage
 
 pytestmark = pytest.mark.e2e
@@ -115,9 +116,10 @@ async def _pick(services, bot, client_id, *, pause: bool, notify: bool):
     (их нажатие приходит в тот же обработчик с kind и days) и вернуть кнопки
     экрана по подписям."""
     cb, nav = _admin_cb(bot)
-    await admin_h.admin_block_menu(cb, BlockCB(target="cli", action="menu_block", ref=client_id,
-                                               kind="notified" if notify else "silent",
-                                               days=0 if pause else -1), services)
+    services.ensure_admin_client()                   # агент знает администратора, как после старта службы
+    await Thin(services, ADMIN, role="admin")(admin_h.admin_block_menu, cb, BlockCB(
+        target="cli", action="menu_block", ref=client_id, kind="notified" if notify else "silent",
+        days=0 if pause else -1))
     markup = [s for s in nav.sent if s[0] == "edit_text"][-1][2]
     return {b.text: b.callback_data for row in markup.inline_keyboard for b in row}
 
