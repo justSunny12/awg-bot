@@ -195,7 +195,11 @@ async def test_a_revoked_token_keeps_the_channel_and_skips_polling(start):
     start.agent.me = TelegramUnauthorizedError(method=GetMe(), message="Unauthorized")
     start.note_pending()
     task = asyncio.ensure_future(main.run_gateway())
-    done, _ = await asyncio.wait({task}, timeout=0.5)
+    for _ in range(200):                               # до подъёма канала, не дольше 10 с: под нагрузкой старт небыстр
+        done, _ = await asyncio.wait({task}, timeout=0.05)
+        if done or "channel" in start.events:
+            break
+    done, _ = await asyncio.wait({task}, timeout=0.3)  # поллинг, начнись он, начался бы сразу за каналом
     try:
         assert not done, f"агент с отозванным токеном завершился: {task.exception() if done else ''}"
         assert "channel" in start.events, "канал до сервера не поднят — новый токен довезти нечем"
