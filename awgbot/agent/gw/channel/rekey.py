@@ -39,13 +39,16 @@ def say_keys(events: Emitter, said: str) -> None:
 
 
 class RekeyMixin:
-    async def _rekey_say(self: Client, said: str, msg: Any = None) -> None:
+    async def _rekey_say(self: Client, said: str, msg: Any = None, fp: str = "") -> None:
         """Итог перехода (`EDIT_WORDS`) — правкой сообщения приглашения (если оно
-        известно и правится), иначе событием."""
+        известно и правится), иначе событием. Каким сообщением бот показал приглашение
+        с отпечатком `fp`, помнит хранилище бота (отметка снимается этим итогом)."""
         if not said:
             return
         pkg = host().package                              # крючок правки — на пакете
         try:
+            if not msg and fp:
+                msg = await asyncio.to_thread(self.services.shown_msg, "link", fp)
             if msg and pkg._edit is not None and await pkg._edit(int(msg[0]), int(msg[1]), EDIT_WORDS[said]):
                 return
             await asyncio.to_thread(say_keys, events_of(self.services), said)
@@ -59,8 +62,13 @@ class RekeyMixin:
         res = await asyncio.to_thread(self.services.rekey_next_in, msg)
         if res.get("reply"):
             await self._send("link_ack", res["reply"], pad=h.gwlink.PAD_DELTA)
-        if res.get("replaced"):
-            await self._rekey_say("superseded", res["replaced"])
+        replaced = res.get("replaced")
+        if not replaced and res.get("replaced_fp"):
+            # прежнее приглашение бот показал сообщением — его помнит хранилище бота; не показано —
+            # говорить «заменено» не о чем
+            replaced = await asyncio.to_thread(self.services.shown_msg, "link", res["replaced_fp"])
+        if replaced:
+            await self._rekey_say("superseded", replaced)
         if res.get("ask"):
             try:
                 await asyncio.to_thread(asked, self.services, "link")
@@ -86,7 +94,7 @@ class RekeyMixin:
             if res.get("auto"):
                 log.warning("канал линка: новые ключи без вопроса не поднялись — вернул прежние")
             elif not res.get("quiet"):                    # устаревший link_go — ничего не трогали
-                await self._rekey_say("failed", res.get("msg"))
+                await self._rekey_say("failed", res.get("msg"), res.get("fp") or "")
             return
         self.rekey_kick()
         if self._writer is not None:
@@ -99,7 +107,7 @@ class RekeyMixin:
         if res is not None and res.get("auto"):
             log.info("канал линка: смена ключей без вопроса отозвана сервером AWG")   # запроса человек не видел
         elif res is not None:
-            await self._rekey_say("withdrawn", res.get("msg"))
+            await self._rekey_say("withdrawn", res.get("msg"), res.get("fp") or "")
 
     async def _rekey_answered(self: Client) -> None:
         """Первое подписанное слово сервера в новой сессии: закрепить выбор ключей
@@ -107,12 +115,12 @@ class RekeyMixin:
         res = await asyncio.to_thread(self.services.rekey_server_answered)
         if res.get("done"):
             await self._send("link_done", res["done"], pad=host().gwlink.PAD_DELTA)
-        await self._rekey_say(res.get("say") or "", res.get("msg"))
+        await self._rekey_say(res.get("say") or "", res.get("msg"), res.get("fp") or "")
 
     async def rekey_tick(self: Client) -> None:
         """Такт: срок переключения (90 с) и поиск рабочего конфига (сутки)."""
         res = await asyncio.to_thread(self.services.rekey_tick)
-        await self._rekey_say(res.get("say") or "", res.get("msg"))
+        await self._rekey_say(res.get("say") or "", res.get("msg"), res.get("fp") or "")
 
     async def rekey_tick_monitor(self: Client) -> None:
         """Такт монитора: переход ведёт свой цикл — второй такт в ту же

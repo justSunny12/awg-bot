@@ -218,7 +218,8 @@ def test_link_cancel_withdraws_only_the_named_question(svc, host, clock):
     svc.rekey_next_in(_msg(conf))
     svc.rekey_mark_msg(555, 42)
     assert svc.rekey_cancel({"id": "000000000000"}) is None and host.txn()["state"] == "asked"
-    assert svc.rekey_cancel({"id": "a1b2c3d4e5f6"}) == {"msg": [555, 42]}
+    fp = svc.rekey_state()["fp"]
+    assert svc.rekey_cancel({"id": "a1b2c3d4e5f6"}) == {"msg": [555, 42], "fp": fp}
     assert host.txn() == {} and host.etc_files() == set()
     _switched(svc, host, clock, rid="b2b2b2b2b2b2")
     assert svc.rekey_cancel({"id": "b2b2b2b2b2b2"}) is None and host.txn()["state"] == "switched"

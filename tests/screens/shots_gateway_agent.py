@@ -7,6 +7,11 @@ GatewayServices, построитель подменяет ему класс н�
 и свежие на каждый снимок, поэтому настройки, почта, фраза шифрования,
 мьют обновлений и снимок тика лежат там, где их ищет код.
 
+Экраны бота шлюза ходят к агенту шлюза (договор `gw`): его части, которые сами
+ходят на хост (SSH-доступ, свои списки, рецепт роутера, «несёт ли трафик»), на снимок
+переводятся на методы `_Agent` тех же имён, что у прежнего слоя (`tests/gwbotkit.route`), — хост
+отвечает из `_Host`, отказы — кодами договора, как у модуля.
+
 Упр. канал до сервера AWG: обвязка гасит `linkclient.enabled` и снимает
 клиента канала (`linkclient._client`) на каждом снимке, построитель ставит
 их monkeypatch'ем снимка — подмена откатывается в конце снимка и до
@@ -29,11 +34,11 @@ from awgbot.runtime import hostboot, linkclient
 from awgbot.common import config
 from awgbot.domain import gwcfg
 from awgbot.domain.gateway import GatewayServices, GwStatus
-from awgbot.domain.gwssh import SshOwnerRefusal
-from awgbot.domain.services import ServiceError
-from awgbot.infra import mail, sshd, updates
+from awgbot.infra import mail, updates
+from awgbot.proto.errors import ApiError
 from awgbot.util import timeutil
 
+from tests import gwbotkit
 from tests.screens.base import NOW, Shot
 from tests.screens.shots_gateway_common import (_OWN_OFF, _RELEASE,
                                                 _UPLINK_VALUE, _ssh, _status)
@@ -60,9 +65,9 @@ class _Host:
     ssh: dict = field(default_factory=_ssh)
     ssh_after: tuple = ()                                  # (N, правка): после N-го ssh_screen хост меняется
     busy: str = ""                                         # ssh_port_busy
-    port_error: str = ""                                   # ssh_port_change: ServiceError
+    port_error: str = ""                                   # ssh_port_change: ответ sshd (отказ `sshd`)
     port_refusal: bool = False                             # ssh_port_change: OMV успел переписать конфиг
-    filter_error: str = ""                                 # ssh_filter_on: ServiceError
+    filter_error: dict = field(default_factory=dict)       # ssh_filter_on: данные отказа `failed`
     own_items: list = field(default_factory=list)          # свои домены (vpn|ru, домен)
     own: dict = field(default_factory=lambda: dict(_OWN_OFF))
     lan_fail: str = ""                                     # скрипт своих списков отказал
@@ -74,7 +79,7 @@ class _Host:
     mail_error: str = ""                                   # проверка/тест-письмо падают
     upd: dict | None = None                                # команда набора с сервера AWG (gw_upd)
     server_version: str = ""                               # версия сервера из role: "" | old | X.Y.Z
-    cfg_ask: tuple = ()                                    # висящие вопросы документа: uplink | mail, по порядку
+    cfg_ask: tuple = ()                                    # висящие вопросы документа: uplink | admin | mail
     keep_ask: dict | None = None                           # висящий вопрос о настройках с сервера (keep_back)
     rekey: dict = field(default_factory=dict)              # переход ключей линка (link.txn): {"id", "state", "fp"}
     uplink_mine: str = "f00d" * 4                          # отпечаток стоящего аплинка (свой, не серверный)
@@ -149,14 +154,13 @@ class _Agent(GatewayServices):
         return list(self.h.ssh["allow"])
 
     def ssh_allow_add(self, raw):
-        """Как сервис: IPv6 и мусор — отказ; подсеть поглощает свои адреса."""
+        """Как модуль: IPv6 и мусор — отказ кодом; подсеть поглощает свои адреса."""
         allow = list(self.h.ssh["allow"])
         for tok in raw.split():
             if ":" in tok:
-                from awgbot.domain.gwssh import ipv6_refusal
-                raise ipv6_refusal(tok)
+                raise ApiError("failed", {"why": "ipv6", "token": tok})
             if "." not in tok:
-                raise ServiceError(f"«{tok}» не адрес, не подсеть и не имя")
+                raise ApiError("failed", {"why": "not_address", "token": tok})
             if "/" in tok:
                 net = ipaddress.ip_network(tok, strict=False)
                 allow = [a for a in allow if not _inside(a, net)]
@@ -171,7 +175,7 @@ class _Agent(GatewayServices):
 
     def ssh_filter_on(self):
         if self.h.filter_error:
-            raise ServiceError(self.h.filter_error)
+            raise ApiError("failed", dict(self.h.filter_error))
         self.h.ssh["filter"] = True
 
     def ssh_filter_off(self):
@@ -182,11 +186,12 @@ class _Agent(GatewayServices):
 
     def ssh_port_change(self, port):
         if self.h.port_error:
-            raise ServiceError(self.h.port_error)
+            raise ApiError("failed", {"why": "sshd", "detail": self.h.port_error})
         if self.h.port_refusal:
-            # OMV переписал sshd_config между вводом и сменой — отказ сервиса
+            # OMV переписал sshd_config между вводом и сменой — отказ модуля с полями экрана
             self.h.ssh.update(owner="omv", owner_port=22)
-            raise SshOwnerRefusal(sshd.SshdOwner("omv", "OMV: Службы → SSH", 22), 22)
+            raise ApiError("failed", {"why": "foreign_owner", "kind": "omv", "where": "OMV: Службы → SSH",
+                                      "port": 22, "detail": "", "files": [], "listening": 22})
         old = self.h.ssh["port"]
         self.h.ssh.update(port=port, ports=[port], conf_ports=[port], env_port=port)
         return old
@@ -239,6 +244,9 @@ class _Agent(GatewayServices):
 
     def own_status(self):
         return dict(self.h.own), []
+
+    def own_active(self):
+        return bool(self.h.own.get("active"))
 
     def own_reconcile(self):
         return getattr(self, "_own_changed", True)
@@ -312,6 +320,7 @@ def _agent(**opts):
         h = _Host(**copy.deepcopy(opts))
         services.__class__ = _Agent
         services.h = h
+        gwbotkit.route(services, mp)
         # администратор — участник с ролью в идентичности шлюза, как после старта службы
         # (adminid.start_gateway): разделы настроек читают и пишут через агента от его имени
         services.db.admin_sync(config.ADMIN_ID)
@@ -347,6 +356,11 @@ def _agent(**opts):
             if section == "uplink":
                 value = dict(_UPLINK_VALUE)
                 server_print = gwcfg.uplink_print(value["conf"], value["pubkey"], value["prev_pubkey"])
+            elif section == "admin":
+                # сервер называет администратором шлюза другой аккаунт: он добавится, нынешний уберётся
+                from awgbot.common.gwchan import id1
+                value = [{"p": "telegram", "s": "5550001112", "h": "anna_admin"}]
+                server_print = id1.admin_print(value)
             else:
                 value = {"login": "box@example.org", "password": "DUMMY-server", "imap_host": "imap.example.org",
                          "imap_port": 993, "smtp_host": "smtp.example.org", "smtp_port": 465}
@@ -360,7 +374,8 @@ def _agent(**opts):
         if h.update_pending:
             services.db.set_state("update_pending", h.update_pending)
         if h.restart_wait:
-            services.set_restart_wait(config.ADMIN_ID, 1)
+            from awgbot.bot import store
+            store.of(services).restart_wait_put(config.ADMIN_ID, 1)      # обещание — в хранилище бота
         # хост и сеть — мимо: конфиги интерфейсов копии сверяются с пустым
         # каталогом, тело релиза — из каталога, перезагрузка — «была»,
         # ожидание канала после применения — мгновенно

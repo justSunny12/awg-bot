@@ -75,14 +75,22 @@ class Relay(Protocol):
         """Сессия канала с сервером открыта сейчас."""
 
 
+class Marks(Protocol):
+    """Отметка «диалог администратора с ботом шлюза доказан» (`attn`)."""
+
+    def mark(self, account: int) -> bool: ...
+
+
 class Gw:
     def __init__(self, *, clock: Clock, cfg: Cfg, keep: Keep | None, host: Host, mon: Mon,
                  relay: Relay | None = None, ssh: Ssh | None = None, lan: Lan | None = None,
-                 own: Own | None = None, report: Report | None = None, upd: Upd | None = None) -> None:
+                 own: Own | None = None, report: Report | None = None, upd: Upd | None = None,
+                 attn: Marks | None = None) -> None:
         """`ssh`, `lan`, `own`, `report`, `upd` — части для экранов бота шлюза
         (SSH-доступ, VPN-транзит, свои списки, что шлюз знает о сервере, команда
         обновления); части нет — её операции отказывают `failed{why: off}`, строка
-        обновления пуста."""
+        обновления пуста. `attn` — отметка диалога администратора с ботом шлюза; нет —
+        отметка не пишется."""
         self.clock: Final = clock
         self._cfg: Final = cfg
         self._keep: Final = keep
@@ -94,6 +102,7 @@ class Gw:
         self._own: Final = own
         self._report: Final = report
         self._upd: Final = upd
+        self._attn: Final = attn
 
     # ── договор ─────────────────────────────────────────────────────────────
     def questions(self) -> list[Question]:
@@ -130,12 +139,25 @@ class Gw:
             if self._relay is not None:
                 self._relay.cfg_ack()
         if got.get("failed"):
-            return Answer(state="failed", section=section, accepted=accept, why=str(got["failed"])[:500])
+            # аплинк, который не встал: как кончилось и почему не вернулся прежний — итогу в чате
+            fail = got.get("note") or {}
+            return Answer(state="failed", section=section, accepted=accept, why=str(got["failed"])[:500],
+                          how=str(fail.get("how") or "")[:32], back_why=str(fail.get("back_why") or "")[:500])
         # принято и записано, а проверка после применения не прошла (почта сохранена, вход не вышел):
         # решено — но человеку у терминала это говорится, как в чате бота шлюза
         note = got.get("note") or {}
         warn = str(note.get("why") or "") if accept and note.get("state") == "fail" else ""
         return Answer(state="ok", section=section, accepted=accept, why=warn[:500])
+
+    def question_drop_stale(self, section: Section) -> bool:
+        """Как прежний экран перед ответом: стоящее поменяли руками — вопрос снят без памятки."""
+        if not self._cfg.question_stale(section):
+            return False
+        self._cfg.release(section)
+        return True
+
+    def admin_mark(self, account: int) -> bool:
+        return self._attn.mark(int(account)) if self._attn is not None else False
 
     def repair(self) -> Repaired:
         done = self._host.repair()

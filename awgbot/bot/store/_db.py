@@ -22,13 +22,14 @@ from typing import Callable, Iterator
 DATA = "data"
 COUNTERS = "counters"
 BUSY_MS = 5000
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2                  # 2 — отметки интерфейса (ui_mark)
 
 # nav — живое меню чата (at — когда указатель переставлен); content — служебные сообщения
 # к уборке при возврате в меню (порядок — порядок выдачи); nav_history — все меню чата
 # для повторного /start; list_snap — снимки и отметки «больше не хранится» (тело — JSON
 # прежнего вида, chat — для отбора своего чата в SQL); list_msg — записи сообщений;
-# meta — отметки самого хранилища (перенос из прежней базы)
+# meta — отметки самого хранилища (перенос из прежней базы); ui_mark — какое сообщение чата что
+# показывает (store/marks; таблицу добавил шаг 2: прежний файл получает её при первом открытии)
 DDL = """
 CREATE TABLE IF NOT EXISTS nav (
     chat     INTEGER PRIMARY KEY,
@@ -60,6 +61,12 @@ CREATE TABLE IF NOT EXISTS list_msg (
 CREATE TABLE IF NOT EXISTS meta (
     key      TEXT PRIMARY KEY,
     value    TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ui_mark (
+    name     TEXT PRIMARY KEY,
+    chat     INTEGER NOT NULL,
+    message  INTEGER NOT NULL,
+    body     TEXT NOT NULL
 );
 """
 

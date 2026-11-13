@@ -1,7 +1,7 @@
 """
 settingscore/ — общая механика экранов настроек для ОБЕИХ ролей.
 Части: base — крючки роли (Hooks), приглашение и раздел после ввода; values —
-ввод значения с проверками; actions — тумблер, порт SSH, бэкап сейчас, канал
+ввод значения с проверками; actions — тумблер, бэкап сейчас, канал
 бэкапа, начало ввода парольной фразы; email — действия раздела почты;
 register — регистрация обработчиков сообщений.
 
@@ -26,12 +26,12 @@ from .values import (
     start_edit, _validate_server_value, _receive_text, _receive_backup_when, _receive_bonus,
     receive_value)
 from .actions import (
-    toggle_bool, PortDialog, port_received, backup_now, set_backup_channel, passphrase_start,
+    toggle_bool, backup_now, set_backup_channel, passphrase_start,
     _take_secret_message)
 from .email import _render_with_note, email_action
 from .register import register
 
 __all__ = ["Hooks", "ask", "after_input", "start_edit", "_validate_server_value", "_receive_text",
-    "_receive_backup_when", "_receive_bonus", "receive_value", "toggle_bool", "PortDialog",
-    "port_received", "backup_now", "set_backup_channel", "passphrase_start", "_take_secret_message",
+    "_receive_backup_when", "_receive_bonus", "receive_value", "toggle_bool",
+    "backup_now", "set_backup_channel", "passphrase_start", "_take_secret_message",
     "_render_with_note", "email_action", "register"]

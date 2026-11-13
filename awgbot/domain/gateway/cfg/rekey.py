@@ -66,6 +66,19 @@ class CfgRekeyMixin:
         """Приглашение показано этим сообщением — итог и отзыв поправят его."""
         gw(self).cfg.rekey.mark_msg(chat_id, message_id)
 
+    def shown_msg(self, section: str, tag: str = "") -> list | None:
+        """Сообщение чата, которым бот шлюза показал вопрос раздела (`link` — приглашение с
+        отпечатком `tag`, `keep` — копия настроек): [чат, сообщение, текст], отметка снимается.
+        Номер сообщения — состояние интерфейса: его помнит хранилище бота (шов `uiport`); бота в
+        процессе нет (шлюз без бота) или отметки нет — None."""
+        from awgbot.common import uiport
+        try:
+            store = uiport.store_at(self.db.path)
+        except LookupError:
+            return None
+        got = store.question_msg_take(section, tag)
+        return None if got is None else [got[0], got[1], got[2]]
+
     def rekey_answer(self, accept: bool) -> dict | None:
         """Ответ человека: «Применить» — ready, «Отмена» — метка отказа. Тело link_ack или None."""
         return gw(self).cfg.rekey.answer(accept)

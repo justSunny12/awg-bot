@@ -11,6 +11,8 @@ SAMPLES = {
     "health": m.Health(link_up=True, handshake_age_s=30, egress_ok=True, checks=[], at=MOMENT),
     "questions": [],
     "repair": m.Repaired(ok=True),
+    "question_drop_stale": False,
+    "admin_mark": False,
     "status": fill(m.Status, link_up=True, handshake_age_ms=30_000, hostname="gw1", server_name="Alpha",
                    mark_status="confirmed", ts=MOMENT),
     "ssh_screen": fill(m.SshScreen, port=22, ports=[22], new_plumbing=True),

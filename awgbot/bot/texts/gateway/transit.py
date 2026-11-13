@@ -3,8 +3,8 @@ from __future__ import annotations
 
 from awgbot.render.textfmt import more_count
 
-from awgbot.domain import gwownlists
-from awgbot.domain.gwchecks import WRITE_ERROR, failure_detail
+from awgbot.common.gwchan import gwownlists
+from awgbot.common.gwchan.gwchecks import WRITE_ERROR, failure_detail
 from awgbot.bot import ui
 from ..fmt import _e, plural_ru, num
 from awgbot.bot.texts import gateway as pkg       # имена пакета — через него: их подменяют тесты
@@ -33,14 +33,14 @@ def _lists_updated_short(raw: str) -> str:
     return "обн. " + timeutil.iso_dt(raw, "?")
 
 
-def smb_line(svc: dict) -> str:
+def smb_line(smb: dict) -> str:
     """«🗂 SMB: свои — 1, извне — 2»; нулевая часть не выводится, обе нулевые
     — «не найдены», сервер ещё ничего не присылал — «обновляю…». Имена и
     avahi — только в здоровье."""
-    peers = svc.get("peer") or []
-    own = len(svc.get("own") or [])
+    peers = smb.get("peer") or []
+    own = len(smb.get("own") or [])
     if not peers and not own:
-        return "🗂 SMB: не найдены" if svc.get("ever") else "🗂 SMB: обновляю…"
+        return "🗂 SMB: не найдены" if smb.get("ever") else "🗂 SMB: обновляю…"
     parts = ([f"свои — {own}"] if own else []) + ([f"извне — {len(peers)}"] if peers else [])
     return "🗂 SMB: " + ", ".join(parts)
 

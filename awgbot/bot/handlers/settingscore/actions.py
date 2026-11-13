@@ -1,21 +1,16 @@
-"""actions.py — часть пакета settingscore (см. __init__): тумблер, порт SSH, бэкап сейчас, канал бэкапа, парольная фраза."""
+"""actions.py — часть пакета settingscore (см. __init__): тумблер, бэкап сейчас, канал бэкапа, парольная фраза."""
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
-from typing import Callable
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, FSInputFile, Message
 from awgbot.bot import keyboards as kb
-from awgbot.bot import store
 from awgbot.bot import ui
 from awgbot.bot import texts
 from awgbot.bot.states import BackupPassphrase
-from awgbot.bot.errors import error_html, error_line, spoken
-from awgbot.bot.handlers.common import call, cleanup_content, send_menu, reask
-from awgbot.bot.inputs import PORT_MAX, parse_uint
-from awgbot.domain.services import ServiceError
-from .base import Hooks, ask, after_input
+from awgbot.bot.errors import error_line, spoken
+from awgbot.bot.handlers.common import call
+from .base import Hooks, ask
 
 log = logging.getLogger("awgbot.settings")
 
@@ -70,72 +65,6 @@ async def toggle_bool(cb: CallbackQuery, services, hooks: Hooks, key: str, sec: 
 
 
 # ── резервные копии ──────────────────────────────────────────────────────────
-
-# ── порт SSH: приём нового значения ──────────────────────────────────────────
-@dataclass
-class PortDialog:
-    """Чем роли различаются в диалоге порта: экран раздела и ключ порта в нём,
-    отказ при чужом владельце sshd_config (текст и клавиатура), финишер «тот
-    же / занят», раздел для итога и текст «порт изменён»."""
-    screen: Callable[[], dict]
-    port_key: str
-    sec: str
-    owner_refusal: Callable[[dict, int | None], tuple]
-    finisher_kb: Callable[[], object]
-    changed_text: Callable[[int, int], str]
-
-
-async def port_received(message: Message, state: FSMContext, services, hooks: Hooks,
-                        spec: PortDialog) -> None:
-    """Ввод порта: число 1–65535; чужой владелец конфига — отказ экраном (гонка:
-    владелец появился между показом и вводом); тот же порт и занятый — не
-    ошибка и не переспрос: диалог закрыт, финишер с выбором; иначе смена с
-    проверками сервиса и итог первой строкой раздела."""
-    from awgbot.infra import sshd
-    from awgbot.domain.gwssh import SshOwnerRefusal
-    raw = (message.text or "").strip()
-    await call(store.of(services).add_content_msg_id, message.chat.id, message.message_id)
-    port = parse_uint(raw, 1, PORT_MAX)
-    if port is None or not sshd.valid_port(port):
-        await reask(message, services, state, "⚠️ Порт — число от 1 до 65535, попробуй ещё раз")
-        return
-    st = await call(spec.screen)
-    if st.get("owner"):
-        await state.clear()
-        await cleanup_content(message.bot, services, message.chat.id)
-        await send_menu(message, services,
-                        *spec.owner_refusal(st, None if st.get("sshd_down") else st.get(spec.port_key)))
-        return
-    if not st.get("sshd_down") and port == int(st.get(spec.port_key) or 0):
-        await state.clear()
-        await cleanup_content(message.bot, services, message.chat.id)
-        await send_menu(message, services, texts.ssh_port_same(port), spec.finisher_kb())
-        return
-    try:
-        busy = await call(services.ssh_port_busy, port)
-    except ServiceError as e:
-        await reask(message, services, state, error_line(e))
-        return
-    if busy:
-        await state.clear()
-        await cleanup_content(message.bot, services, message.chat.id)
-        await send_menu(message, services, texts.ssh_port_busy(port, "" if busy == "?" else busy),
-                        spec.finisher_kb())
-        return
-    await state.clear()
-    try:
-        old = await call(services.ssh_port_change, port)
-    except SshOwnerRefusal as e:
-        await cleanup_content(message.bot, services, message.chat.id)
-        st = await call(spec.screen)
-        await send_menu(message, services, *spec.owner_refusal(st, e.listening))
-        return
-    except ServiceError as e:
-        # действие не выполнено, ничего не изменилось — ⚠️ (🔴 — состояние объекта)
-        await after_input(message, services, hooks, spec.sec, f"⚠️ Порт не изменён: {error_html(e)}")
-    else:
-        await after_input(message, services, hooks, spec.sec, spec.changed_text(old, port))
-
 
 async def backup_now(cb: CallbackQuery, services, hooks: Hooks) -> None:
     """«Бэкап сейчас» сервера AWG: в почту, если канал — почта, иначе файлами в чат.

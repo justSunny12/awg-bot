@@ -57,6 +57,8 @@ class KeepMixin:
         катом, «не актуально» жирным, единственная кнопка — «Скрыть»."""
         h = host()
         msg = await asyncio.to_thread(self.services.keep_msg_pop)
+        if not msg:                                       # вопрос показан ботом — сообщение помнит его хранилище
+            msg = await asyncio.to_thread(self.services.shown_msg, "keep")
         if not msg or h.package._edit is None:
             return
         try:

@@ -227,6 +227,8 @@ async def test_the_gateway_restarts_its_bot_by_the_former_layer(tmp_path):
     fake = FakeAgent("gateway")
     chat, old = _world(fake, GATEWAY, tmp_path)
     await chat.press(GATEWAY.cb.pack("svc", "do", "bot!"))
-    assert [s[0] for s in old.seen] == ["set_restart_wait", "restart_bot"]
+    # обещание «бот перезапускается» — отметка интерфейса в хранилище бота; перезапуск — прежним слоем
+    assert [s[0] for s in old.seen] == ["restart_bot"]
+    assert store.of(old).restart_wait_take() is not None
     assert fake.acts == []
 

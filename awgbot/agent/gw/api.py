@@ -18,7 +18,7 @@ from typing import Annotated, Protocol
 from awgbot.agent.gw.model import (Answer, Channel, Domains, Done, Health, LanCmd, LanResult, Link, OwnItem, OwnState, Print,
                                    Question, Repaired, Router, Section, SshScreen, Status, SyncTail, UpdPanel)
 from awgbot.proto.ops import act, read
-from awgbot.proto.types import Max, Port
+from awgbot.proto.types import Max, Min, Port
 
 
 class Api(Protocol):
@@ -35,6 +35,17 @@ class Api(Protocol):
         Раздела среди вопросов нет или отпечаток не тот — `stale`. Принятый
         раздел `admin` заменяет привязки Telegram администратора шлюза
         описателем; привязка терминала не трогается."""
+
+    @act
+    def question_drop_stale(self, section: Section) -> bool:
+        """Снять вопрос без памятки, если стоящее на шлюзе поменяли руками, пока он висел
+        (отпечаток стоящего не тот, что был при вопросе). Ответ — снят ли; вопроса нет или
+        он не устарел — ничего не тронуто."""
+
+    @act
+    def admin_mark(self, account: Annotated[int, Min(1)]) -> bool:
+        """Диалог аккаунта администратора с нынешним ботом шлюза доказан (он написал боту):
+        с этим ботом у шлюза свой канал к нему. Ответ — записана ли новая отметка."""
 
     @act(time="script")
     def repair(self) -> Repaired:

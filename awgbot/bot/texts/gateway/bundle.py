@@ -3,8 +3,14 @@ from __future__ import annotations
 
 from awgbot.bot import ui
 from awgbot.render import health as _health_words
+from awgbot.render import words as _words
 
 from ..fmt import _e
+
+
+def _chat_ref(bot: dict | None, words: str) -> str:
+    """Слова о чате бота ({'username', 'name'}) — ссылкой на его чат; бот неизвестен — текстом."""
+    return _words.linked(_words.chat_ref("gateway_bot", 0, words), chats={"gateway_bot": bot})
 
 
 # Бэкап в чате агента — любой (шлюза прежних версий или сервера): своих копий у
@@ -26,8 +32,7 @@ def gw_relay_result(res: dict, server_bot: dict | None) -> str:
     """Итог передачи — правкой «⏳ Передаю…»: принят — где продолжать; отказ
     сервера — его словами (в причине уже есть следующий шаг, если он есть);
     канала нет, сервер старше, обрыв, большой файл — что делать."""
-    from awgbot.domain.notices.backup import chat_ref
-    bot = chat_ref(server_bot, "бота сервера AWG")
+    bot = _chat_ref(server_bot, "бота сервера AWG")
     why = str(res.get("why") or "")
     if res.get("ok"):
         return f"✅ Резервная копия передана: продолжи в чате {bot}"
@@ -35,7 +40,7 @@ def gw_relay_result(res: dict, server_bot: dict | None) -> str:
         reason = _e(str(res.get("error") or "отказ без причины"))
         reason = reason.replace(_e("sudo awg-bot restore <файл>"), _TERMINAL)
         if reason.endswith("в чат бота сервера"):                 # ссылку на бота сервера знает агент
-            reason = reason[:-len("бота сервера")] + chat_ref(server_bot, "бота сервера")
+            reason = reason[:-len("бота сервера")] + _chat_ref(server_bot, "бота сервера")
         return f"⚠️ Резервная копия не принята сервером AWG: {reason}"
     if why == "broken":
         return (f"⚠️ Передать резервную копию не удалось: связь с сервером AWG оборвалась — пришли файл снова (или "

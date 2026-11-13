@@ -24,10 +24,10 @@ from awgbot.domain import gwcfg
 from awgbot.domain.gateway import GatewayServices, GwStatus
 from awgbot.infra import mail as mailmod
 from awgbot.infra.db import Database
-from awgbot.runtime import linkclient
 from tests.conftest import FakeCallback, FakeMessage, FakeState
 from tests.unit import test_gw_cfg_apply as _apply
 from tests.unit.test_gw_cfg_apply import MAIL, _doc
+from tests import gwbotkit
 
 # фикстуры теста документа: своя копия conf и подставной хост
 conf_dir = _apply.conf_dir
@@ -48,14 +48,9 @@ def svc(tmp_path, conf_dir, host, monkeypatch):
 
 
 @pytest.fixture()
-def reported(monkeypatch):
-    """Что ушло серверу ответами человека."""
-    got: list[dict] = []
-
-    async def report(services, answer):
-        got.append(answer)
-    monkeypatch.setattr(linkclient, "report_cfg_answer", report)
-    return got
+def reported(svc, monkeypatch):
+    """Что ушло серверу ответами человека (ответ серверу ставит тело операции агента)."""
+    return gwbotkit.reported(svc, monkeypatch)
 
 
 @pytest.fixture()
@@ -88,12 +83,12 @@ async def test_the_panel_shows_the_queue_and_the_decide_button(svc, fake_bot):
     """Вопрос висит — на панели строка «⏳ Ждут решения: почта» и кнопка
     «⏳ Решить»; вопросов нет — ни строки, ни кнопки."""
     msg, cb = _nav(fake_bot)
-    await gh.gw_panel(cb, svc, FakeState())
+    await gwbotkit.thin(svc)(gh.gw_panel, cb, FakeState())
     text, markup = msg.sent[-1][1], msg.sent[-1][2]
     assert "Ждут решения" not in text and "⏳ Решить" not in _labels(markup)
     _own_mail(svc)
     svc.apply_cfg(_doc(mail=MAIL))
-    await gh.gw_panel(cb, svc, FakeState())
+    await gwbotkit.thin(svc)(gh.gw_panel, cb, FakeState())
     text, markup = msg.sent[-1][1], msg.sent[-1][2]
     assert "⏳ Ждут решения: почта" in text, text
     assert "⏳ Ответить (1)" in _labels(markup), _labels(markup)
@@ -103,7 +98,7 @@ async def test_decide_without_questions_says_so_and_shows_the_panel(svc, fake_bo
     """«⏳ Решить» со старой панели, когда решать уже нечего: всплывашка и
     свежая панель — а не пустой экран вопроса."""
     msg, cb = _nav(fake_bot)
-    await gh.gw_cfg_ask(cb, svc, FakeState())
+    await gwbotkit.thin(svc)(gh.gw_cfg_ask, cb, FakeState())
     assert cb.answers and "Вопросы уже решены" in cb.answers[-1][0], cb.answers
     kind, text, markup = msg.sent[-1]
     assert kind == "edit_text" and text.startswith("🛰 "), text
@@ -116,7 +111,7 @@ async def test_decide_opens_the_first_question(svc, fake_bot):
     _own_mail(svc)
     svc.apply_cfg(_doc(mail=MAIL))
     msg, cb = _nav(fake_bot)
-    await gh.gw_cfg_ask(cb, svc, FakeState())
+    await gwbotkit.thin(svc)(gh.gw_cfg_ask, cb, FakeState())
     kind, text, markup = msg.sent[-1]
     assert kind == "edit_text" and "Почта на шлюзе отличается" in text and "Различия: ящик" in text, text
     assert _labels(markup) == ["⬅️ Оставить своё", "✅ Принять", "⬅️ В меню"]
@@ -139,7 +134,7 @@ async def test_keep_own_answers_the_server_and_opens_the_next_question(svc, fake
     at = "2026-10-05T14:00:00+03:00"
     svc.db.set_state(svc._KEEP_ASK_KEY, json.dumps({"why": "restore", "from": at, "at": at, "items": {}}))
     msg, cb = _nav(fake_bot)
-    await gh.gw_cfg_answer(cb, GwCB(action="cfg_no", val="mail"), svc, FakeState())
+    await gwbotkit.thin(svc)(gh.gw_cfg_answer, cb, GwCB(action="cfg_no", val="mail"), FakeState())
     edits = [t for k, t, _ in msg.sent if k == "edit_text"]
     assert edits[-1].startswith("ℹ️ Почта шлюза осталась прежней"), edits
     assert svc.cfg_keep() == {"mail": gwcfg.mail_print(MAIL)}
@@ -156,7 +151,7 @@ async def test_the_last_answer_returns_to_the_panel(svc, fake_bot, reported, log
     _own_mail(svc)
     svc.apply_cfg(_doc(mail=MAIL))
     msg, cb = _nav(fake_bot)
-    await gh.gw_cfg_answer(cb, GwCB(action="cfg_ok!", val="mail"), svc, FakeState())
+    await gwbotkit.thin(svc)(gh.gw_cfg_answer, cb, GwCB(action="cfg_ok!", val="mail"), FakeState())
     edits = [t for k, t, _ in msg.sent if k == "edit_text"]
     assert edits[-1] == "✉️ Почта с сервера AWG принята: IMAP и SMTP отвечают, вход выполнен", edits
     assert svc.email_account().login == MAIL["login"]
@@ -182,7 +177,7 @@ async def test_accepting_mail_answers_the_tap_before_the_login_check(svc, fake_b
         seen["edits"] = [(t, m) for k, t, m in msg.sent if k == "edit_text"]
     monkeypatch.setattr(mailmod, "check_imap", imap)
     monkeypatch.setattr(mailmod, "check_smtp", lambda a, timeout=15.0: None)
-    await gh.gw_cfg_answer(cb, GwCB(action="cfg_ok!", val="mail"), svc, FakeState())
+    await gwbotkit.thin(svc)(gh.gw_cfg_answer, cb, GwCB(action="cfg_ok!", val="mail"), FakeState())
     assert seen["answers"] == [(MAIL_CHECKING_TOAST, False)], f"на нажатие не ответили до проверки: {seen}"
     assert seen["edits"] and seen["edits"][-1][0] == MAIL_CHECKING and not _labels(seen["edits"][-1][1]), \
         f"кнопки вопроса остались на время проверки: {seen['edits']}"
@@ -197,7 +192,7 @@ async def test_accepting_mail_already_answered_checks_nothing(svc, fake_bot, rep
     called = []
     monkeypatch.setattr(mailmod, "check_imap", lambda a, timeout=15.0: called.append(1))
     msg, cb = _nav(fake_bot)
-    await gh.gw_cfg_answer(cb, GwCB(action="cfg_ok!", val="mail"), svc, FakeState())
+    await gwbotkit.thin(svc)(gh.gw_cfg_answer, cb, GwCB(action="cfg_ok!", val="mail"), FakeState())
     assert called == [] and reported == []
     assert cb.answers and "уже решён" in cb.answers[-1][0], cb.answers
 
@@ -208,7 +203,7 @@ async def test_accepting_mail_with_a_failed_login_says_why(svc, fake_bot, report
     _own_mail(svc)
     svc.apply_cfg(_doc(mail=MAIL))
     msg, cb = _nav(fake_bot)
-    await gh.gw_cfg_answer(cb, GwCB(action="cfg_ok!", val="mail"), svc, FakeState())
+    await gwbotkit.thin(svc)(gh.gw_cfg_answer, cb, GwCB(action="cfg_ok!", val="mail"), FakeState())
     edits = [t for k, t, _ in msg.sent if k == "edit_text"]
     assert "но не работает: IMAP отверг пароль. Проверь логин и пароль" in edits[-1], edits
     assert MAIL["password"] not in edits[-1]
@@ -223,7 +218,7 @@ async def test_a_question_overtaken_by_a_manual_change_is_dropped(svc, fake_bot,
     svc.email_save("hand@example.net", "DUMMY-hand", OWN["imap_host"], OWN["imap_port"],
                    OWN["smtp_host"], OWN["smtp_port"])
     msg, cb = _nav(fake_bot)
-    await gh.gw_cfg_answer(cb, GwCB(action="cfg_ok!", val="mail"), svc, FakeState())
+    await gwbotkit.thin(svc)(gh.gw_cfg_answer, cb, GwCB(action="cfg_ok!", val="mail"), FakeState())
     edits = [t for k, t, _ in msg.sent if k == "edit_text"]
     assert edits[-1] == QUESTION_STALE["mail"], edits
     assert svc.email_account().login == "hand@example.net", "ручную правку затёрли почтой сервера"
@@ -236,8 +231,8 @@ async def test_a_second_tap_on_an_answered_question_changes_nothing(svc, fake_bo
     _own_mail(svc)
     svc.apply_cfg(_doc(mail=MAIL))
     msg, cb = _nav(fake_bot)
-    await gh.gw_cfg_answer(cb, GwCB(action="cfg_no", val="mail"), svc, FakeState())
-    await gh.gw_cfg_answer(cb, GwCB(action="cfg_ok!", val="mail"), svc, FakeState())
+    await gwbotkit.thin(svc)(gh.gw_cfg_answer, cb, GwCB(action="cfg_no", val="mail"), FakeState())
+    await gwbotkit.thin(svc)(gh.gw_cfg_answer, cb, GwCB(action="cfg_ok!", val="mail"), FakeState())
     assert len(reported) == 1, reported
     assert svc.cfg_keep() == {"mail": gwcfg.mail_print(MAIL)} and svc.email_account().login == OWN["login"]
     assert cb.answers and "уже решён" in cb.answers[-1][0], cb.answers
@@ -245,7 +240,7 @@ async def test_a_second_tap_on_an_answered_question_changes_nothing(svc, fake_bo
 
 async def test_an_unknown_section_is_refused(svc, fake_bot, reported):
     msg, cb = _nav(fake_bot)
-    await gh.gw_cfg_answer(cb, GwCB(action="cfg_ok!", val="token"), svc, FakeState())
+    await gwbotkit.thin(svc)(gh.gw_cfg_answer, cb, GwCB(action="cfg_ok!", val="token"), FakeState())
     assert reported == [] and cb.answers and "Кнопка устарела" in cb.answers[-1][0]
 
 

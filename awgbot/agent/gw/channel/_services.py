@@ -123,6 +123,11 @@ class Services(Protocol):
 
     def keep_msg_pop(self) -> list[Any] | None: ...
 
+    def shown_msg(self, section: str, tag: str = "") -> list[Any] | None:
+        """Сообщение чата, которым бот показал вопрос раздела (`link` — приглашение с отпечатком
+        `tag`, `keep` — копия настроек), — отметка интерфейса в хранилище бота, снимается:
+        [чат, сообщение, текст]; бота нет или отметки нет — None."""
+
     def keep_section(self) -> str: ...
 
     def keep_due(self) -> bool: ...

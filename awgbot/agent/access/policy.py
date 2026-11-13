@@ -309,6 +309,10 @@ POLICY: Final[Mapping[str, Rule]] = {
     # бота шлюза или с терминала шлюза; ключом API — нет: ответ на вопрос решает, кому верит шлюз
     "gw.questions": Rule(roles=ADMINS, via=_ON_GATEWAY),
     "gw.answer": Rule(roles=ADMINS, via=_ON_GATEWAY),
+    # вопрос, потерявший смысл после ручной правки на шлюзе, снимает тот же администратор
+    "gw.question_drop_stale": Rule(roles=ADMINS, via=_ON_GATEWAY),
+    # диалог администратора с ботом шлюза доказан его же сообщением (/start в чате бота шлюза)
+    "gw.admin_mark": Rule(roles=ADMINS, via=_ON_GATEWAY),
     "gw.repair": Rule(roles=ADMINS, via=_ON_GATEWAY),
     "gw.health": Rule(roles=ADMINS, via=_ON_GATEWAY),
     # экраны бота шлюза — те же, что прежний чат бота шлюза открывал только администратору

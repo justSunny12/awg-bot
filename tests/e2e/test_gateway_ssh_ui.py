@@ -15,10 +15,11 @@ from awgbot.bot.callbacks import GwCB
 from awgbot.bot.handlers import gateway as gh
 from awgbot.bot.states import SshPort, GwSshAllow
 from awgbot.domain.gateway import GatewayServices, GwStatus
-from awgbot.domain.services import ServiceError
+from awgbot.proto.errors import ApiError
 from awgbot.infra.db import Database
 from tests.e2e import _gw_sections as gs
 from tests.conftest import FakeCallback, FakeMessage, FakeState
+from tests import gwbotkit
 
 ADMIN = cfg.ADMIN_ID
 
@@ -58,9 +59,9 @@ class _Svc(GatewayServices):
 
     def ssh_allow_add(self, raw):
         if "мусор" in raw:
-            raise ServiceError("«мусор» не адрес, не подсеть и не имя: …")
+            raise ApiError("failed", {"why": "not_address", "token": "мусор"})
         if ":" in raw:
-            raise ServiceError(f"{raw} — IPv6, на шлюзе фильтр только по IPv4")
+            raise ApiError("failed", {"why": "ipv6", "token": raw})
         self.screen["allow"] = self.screen["allow"] + [raw]
         return list(self.screen["allow"])
 
@@ -101,15 +102,15 @@ async def test_same_and_busy_ports_change_nothing(svc, fake_bot):
     смены нет: sshd на чужом порту — потеря входа на шлюз."""
     cb, nav = _cb(fake_bot)
     st = FakeState()
-    await gh.gw_ssh_port_ask(cb, GwCB(action="ssh_port"), svc, st)
+    await gwbotkit.thin(svc)(gh.gw_ssh_port_ask, cb, GwCB(action="ssh_port"), st)
     assert await st.get_state() == SshPort.value.state
     msg = FakeMessage(text="22", chat_id=ADMIN, user_id=ADMIN, bot=fake_bot)
-    await gh.gw_ssh_port_received(msg, st, svc)
+    await gwbotkit.thin(svc)(gh.gw_ssh_port_received, msg, st)
     assert await st.get_state() is None and not svc.calls, svc.calls
     svc.busy = "nginx"
     await st.set_state(SshPort.value)
     msg = FakeMessage(text="8443", chat_id=ADMIN, user_id=ADMIN, bot=fake_bot)
-    await gh.gw_ssh_port_received(msg, st, svc)
+    await gwbotkit.thin(svc)(gh.gw_ssh_port_received, msg, st)
     assert ("busy", 8443) in svc.calls, "занятость не проверена"
     assert ("change", 8443) not in svc.calls
 
@@ -121,12 +122,12 @@ async def test_the_port_shown_in_the_prompt_comes_back_as_the_same_port(svc, fak
     svc.screen["port"] = 2222
     cb, nav = _cb(fake_bot)
     st = FakeState()
-    await gh.gw_ssh_port_ask(cb, GwCB(action="ssh_port"), svc, st)
+    await gwbotkit.thin(svc)(gh.gw_ssh_port_ask, cb, GwCB(action="ssh_port"), st)
     prompt = next(s[1] for s in reversed(nav.sent) if s[0] == "edit_text")
     m = re.search(r"сейчас <code>(\d+)</code>", prompt)
     assert m, prompt
     msg = FakeMessage(text=m.group(1), chat_id=ADMIN, user_id=ADMIN, bot=fake_bot)
-    await gh.gw_ssh_port_received(msg, st, svc)
+    await gwbotkit.thin(svc)(gh.gw_ssh_port_received, msg, st)
     assert await st.get_state() is None and not svc.calls, svc.calls
 
 
@@ -136,11 +137,11 @@ async def test_port_change_reaches_the_service_and_a_bad_port_keeps_the_input_op
     st = FakeState()
     await st.set_state(SshPort.value)
     msg = FakeMessage(text="2222", chat_id=ADMIN, user_id=ADMIN, bot=fake_bot)
-    await gh.gw_ssh_port_received(msg, st, svc)
+    await gwbotkit.thin(svc)(gh.gw_ssh_port_received, msg, st)
     assert ("change", 2222) in svc.calls
     await st.set_state(SshPort.value)
     msg = FakeMessage(text="70000", chat_id=ADMIN, user_id=ADMIN, bot=fake_bot)
-    await gh.gw_ssh_port_received(msg, st, svc)
+    await gwbotkit.thin(svc)(gh.gw_ssh_port_received, msg, st)
     assert await st.get_state() == SshPort.value.state, "переспрос — ввод открыт"
 
 
@@ -158,7 +159,7 @@ async def test_foreign_owner_refuses_before_touching_anything(svc, fake_bot, own
     st = FakeState()
     await st.set_state(SshPort.value)
     msg = FakeMessage(text="2200", chat_id=ADMIN, user_id=ADMIN, bot=fake_bot)
-    await gh.gw_ssh_port_received(msg, st, svc)
+    await gwbotkit.thin(svc)(gh.gw_ssh_port_received, msg, st)
     assert not svc.calls, f"при чужом владельце тронуты ss/sshd: {svc.calls}"
     assert await st.get_state() is None, "ввод порта остался открытым"
 
@@ -168,13 +169,13 @@ async def test_finisher_buttons_reopen_or_close_the_input(svc, fake_bot):
     следующий текст в чате менял бы порт SSH."""
     cb, nav = _cb(fake_bot)
     st = FakeState()
-    await gh.gw_ssh_port_ask(cb, GwCB(action="ssh_port_retry"), svc, st)
+    await gwbotkit.thin(svc)(gh.gw_ssh_port_ask, cb, GwCB(action="ssh_port_retry"), st)
     assert await st.get_state() == SshPort.value.state
     data = await st.get_data()
     # новое приглашение запомнено: переспрос снимет «✖️ Отмена» с него, а не оставит две кнопки в чате
     assert data.get("ctx_kind") == "set_ssh" and data.get("ask_msg"), data
     cb, nav = _cb(fake_bot)
-    await gh.gw_ssh_port_back(cb, svc, st)
+    await gwbotkit.thin(svc)(gh.gw_ssh_port_back, cb, st)
     assert await st.get_state() is None
 
 
@@ -186,19 +187,19 @@ async def test_allow_add_and_remove(svc, fake_bot):
     записи — отказ, а не удаление соседа."""
     cb, nav = _cb(fake_bot)
     st = FakeState()
-    await gh.gw_ssh_allow_ask(cb, svc, st)
+    await gwbotkit.thin(svc)(gh.gw_ssh_allow_ask, cb, st)
     assert await st.get_state() == GwSshAllow.value.state
     msg = FakeMessage(text="2001:db8::1", chat_id=ADMIN, user_id=ADMIN, bot=fake_bot)
-    await gh.gw_ssh_allow_received(msg, st, svc)
+    await gwbotkit.thin(svc)(gh.gw_ssh_allow_received, msg, st)
     assert await st.get_state() == GwSshAllow.value.state, "переспрос — ввод открыт"
     msg = FakeMessage(text="home2.dyn.example", chat_id=ADMIN, user_id=ADMIN, bot=fake_bot)
-    await gh.gw_ssh_allow_received(msg, st, svc)
+    await gwbotkit.thin(svc)(gh.gw_ssh_allow_received, msg, st)
     assert svc.screen["allow"] == ["home2.dyn.example"], svc.screen["allow"]
     assert await st.get_state() is None
     # «➖» — сразу, без подтверждения: удаление отменяется тем же «➕ Адрес»
     cb, nav = _cb(fake_bot)
     tag = kb.entry_tag("home2.dyn.example")
-    await gh.gw_ssh_action(cb, GwCB(action="ssh_del!", val=f"0.{tag}"), svc, FakeState())
+    await gwbotkit.thin(svc)(gh.gw_ssh_action, cb, GwCB(action="ssh_del!", val=f"0.{tag}"), FakeState())
     assert svc.calls == [("remove", "home2.dyn.example")], svc.calls
     # старая кнопка из сообщений 3.1.0 — без метки записи: номер один мог
     # сменить хозяина, поэтому отказ, а не удаление соседа
@@ -206,12 +207,11 @@ async def test_allow_add_and_remove(svc, fake_bot):
     n = len(svc.calls)
     for val in ("0", "7", "0.deadbeef"):
         cb, nav = _cb(fake_bot)
-        await gh.gw_ssh_action(cb, GwCB(action="ssh_del", val=val), svc, FakeState())
+        await gwbotkit.thin(svc)(gh.gw_ssh_action, cb, GwCB(action="ssh_del", val=val), FakeState())
         assert len(svc.calls) == n, f"по устаревшей кнопке {val!r} что-то убрано"
         assert cb.answers[0] == ("Список изменился — открой раздел заново", True)
     cb, nav = _cb(fake_bot)
-    await gh.gw_ssh_action(cb, GwCB(action="ssh_del", val=f"0.{kb.entry_tag('203.0.113.7')}"),
-                           svc, FakeState())
+    await gwbotkit.thin(svc)(gh.gw_ssh_action, cb, GwCB(action="ssh_del", val=f"0.{kb.entry_tag('203.0.113.7')}"), FakeState())
     assert svc.calls[-1] == ("remove", "203.0.113.7")
 
 
@@ -220,14 +220,14 @@ async def test_filter_on_and_off_are_immediate(svc, fake_bot):
     выключение доходят до таблицы шлюза одним нажатием; старые кнопки без
     «!» из сообщений 3.1.0 — тоже."""
     cb, nav = _cb(fake_bot)
-    await gh.gw_ssh_action(cb, GwCB(action="ssh_on!"), svc, FakeState())
+    await gwbotkit.thin(svc)(gh.gw_ssh_action, cb, GwCB(action="ssh_on!"), FakeState())
     assert svc.calls == [("on",)] and svc.screen["filter"] is True
     cb, nav = _cb(fake_bot)
-    await gh.gw_ssh_action(cb, GwCB(action="ssh_off!"), svc, FakeState())
+    await gwbotkit.thin(svc)(gh.gw_ssh_action, cb, GwCB(action="ssh_off!"), FakeState())
     assert svc.calls[-1] == ("off",) and svc.screen["filter"] is False
     # старые кнопки без «!» из сообщений 3.1.0 — тоже сразу
     cb, nav = _cb(fake_bot)
-    await gh.gw_ssh_action(cb, GwCB(action="ssh_on"), svc, FakeState())
+    await gwbotkit.thin(svc)(gh.gw_ssh_action, cb, GwCB(action="ssh_on"), FakeState())
     assert svc.calls[-1] == ("on",)
 
 
@@ -237,7 +237,7 @@ async def test_owner_refusal_comes_right_on_the_button(svc, fake_bot):
     svc.screen = _scr(owner="omv", owner_port=22)
     cb, nav = _cb(fake_bot)
     st = FakeState()
-    await gh.gw_ssh_port_ask(cb, GwCB(action="ssh_port"), svc, st)
+    await gwbotkit.thin(svc)(gh.gw_ssh_port_ask, cb, GwCB(action="ssh_port"), st)
     assert await st.get_state() is None, "ввод порта открыт, хотя порт задаёт OMV"
 
 
@@ -268,7 +268,7 @@ async def test_address_list_pages_and_removal_from_page_two_hits_the_right_entry
     # страница запомнена листанием — экран раздела рисует её
     paging.remember(ADMIN, "gwssh", 0, 1)
     cb, nav = _cb(fake_bot)
-    await gh.gw_ssh_section(cb, svc, FakeState())
+    await gwbotkit.thin(svc)(gh.gw_ssh_section, cb, FakeState())
     markup = nav.sent[-1][2]
     assert len(markup.inline_keyboard) <= kbc.MAX_ROWS, len(markup.inline_keyboard)
     rm =[b for row in markup.inline_keyboard for b in row if b.text.startswith("➖")]
@@ -281,7 +281,7 @@ async def test_address_list_pages_and_removal_from_page_two_hits_the_right_entry
     assert tag == kb.entry_tag(entry), "метка записи — не своей записи"
 
     cb, nav = _cb(fake_bot)
-    await gh.gw_ssh_action(cb, data, svc, FakeState())
+    await gwbotkit.thin(svc)(gh.gw_ssh_action, cb, data, FakeState())
     assert svc.calls == [("remove", entry)], f"убран не тот адрес: {svc.calls}"
 
 
@@ -298,7 +298,7 @@ async def test_cancel_under_a_prompt_closes_the_dialog_and_returns_the_section(s
     monkeypatch.setattr(cfg, "ROLE", "gateway")      # реестр экранов выбирает экраны агента по роли
     cb, nav = _cb(fake_bot)
     st = FakeState()
-    await gh.gw_ssh_port_ask(cb, GwCB(action="ssh_port"), svc, st)
+    await gwbotkit.thin(svc)(gh.gw_ssh_port_ask, cb, GwCB(action="ssh_port"), st)
     assert await st.get_state() == SshPort.value.state
     cb2, nav2 = _cb(fake_bot)
     await gs.cancel(cb2, CancelCB(kind="set_ssh", ref=0), svc, st)
@@ -340,7 +340,7 @@ async def test_fifteen_addresses_swallowed_by_a_net_are_named_with_it_in_text_an
     svc.bot_username = "test_bot"
     svc.screen["allow"] = [f"192.168.5.{n}" for n in range(1, 16)] + ["203.0.113.7"]
     msg = FakeMessage(text="192.168.5.0/24", chat_id=ADMIN, user_id=ADMIN, bot=fake_bot)
-    await gh.gw_ssh_allow_received(msg, FakeState(), svc)
+    await gwbotkit.thin(svc)(gh.gw_ssh_allow_received, msg, FakeState())
     text = _report(fake_bot)
     assert "; входят в уже добавленную подсеть <code>192.168.5.0/24</code>, поэтому не добавлены в список: " \
         "<code>192.168.5.1</code>" in text, text[:400]
@@ -360,7 +360,7 @@ async def test_two_nets_at_once_are_both_named_and_a_short_list_needs_no_snapsho
     svc.bot_username = "test_bot"
     svc.screen["allow"] = ["10.1.1.1", "192.168.5.4", "203.0.113.7"]
     msg = FakeMessage(text="10.0.0.0/8, 192.168.5.0/24", chat_id=ADMIN, user_id=ADMIN, bot=fake_bot)
-    await gh.gw_ssh_allow_received(msg, FakeState(), svc)
+    await gwbotkit.thin(svc)(gh.gw_ssh_allow_received, msg, FakeState())
     text = _report(fake_bot)
     assert ("; входят в уже добавленные подсети <code>10.0.0.0/8</code>, <code>192.168.5.0/24</code>, поэтому не "
             "добавлены в список: <code>10.1.1.1</code>, <code>192.168.5.4</code>") in text, text[:400]

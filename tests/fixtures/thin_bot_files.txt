@@ -37,6 +37,13 @@ awgbot/bot/handlers/client/pause.py
 awgbot/bot/handlers/devsteps.py
 awgbot/bot/handlers/fenced.py
 awgbot/bot/handlers/fleetacts.py
+awgbot/bot/handlers/gateway/__init__.py
+awgbot/bot/handlers/gateway/_router.py
+awgbot/bot/handlers/gateway/gwask.py
+awgbot/bot/handlers/gateway/gwlan.py
+awgbot/bot/handlers/gateway/gwrepair.py
+awgbot/bot/handlers/gateway/gwssh.py
+awgbot/bot/handlers/gateway/home.py
 awgbot/bot/handlers/guest.py
 awgbot/bot/handlers/holder.py
 awgbot/bot/handlers/peercodeask.py
@@ -59,6 +66,7 @@ awgbot/bot/handlers/settings/reserve/views.py
 awgbot/bot/handlers/settings/slotcards.py
 awgbot/bot/handlers/settings/slotremove.py
 awgbot/bot/handlers/settings/sshport.py
+awgbot/bot/lists/kinds/agent.py
 awgbot/bot/screens/admdevices.py
 awgbot/bot/screens/backups.py
 awgbot/bot/screens/broadcast.py
@@ -68,6 +76,7 @@ awgbot/bot/screens/devices.py
 awgbot/bot/screens/firewall.py
 awgbot/bot/screens/fleet.py
 awgbot/bot/screens/gateways.py
+awgbot/bot/screens/gwbot.py
 awgbot/bot/screens/held.py
 awgbot/bot/screens/home.py
 awgbot/bot/screens/join.py
@@ -82,6 +91,11 @@ awgbot/bot/screens/rfaccess.py
 awgbot/bot/screens/rsvmove.py
 awgbot/bot/screens/service.py
 awgbot/bot/texts/fleetwords.py
+awgbot/bot/texts/gateway/__init__.py
+awgbot/bot/texts/gateway/access.py
+awgbot/bot/texts/gateway/ask.py
+awgbot/bot/texts/gateway/bundle.py
+awgbot/bot/texts/gateway/common.py
 awgbot/bot/texts/refusals/__init__.py
 awgbot/bot/texts/refusals/backups.py
 awgbot/bot/texts/refusals/blocks.py

@@ -37,6 +37,7 @@ from awgbot.render import events as render_events
 from awgbot.render.gateway import own as own_words
 from awgbot.runtime import linkclient
 from tests import eventkit
+from tests import gwbotkit
 from tests.e2e import test_gateway_cfg_ui as cu
 from tests.e2e import test_gateway_confirm_ui as lu
 from tests.unit import test_gw_cfg_apply as _apply
@@ -252,7 +253,7 @@ async def test_the_event_opens_the_live_menu(svc, host, fake_bot, paced):
     assert [(r[0], r[1]) for r in fake_bot.records if r[0] == "send_message"] == [("send_message", cfg.ADMIN_ID)]
     assert _sent(fake_bot) == [texts.cfg_question_text(svc.cfg_question("link"))]
     assert _waiting(svc) == [] and _last_state(svc, "link") == "acked"
-    assert svc.rekey_state()["msg"][0] == cfg.ADMIN_ID, "итог и отзыв не найдут приглашения"
+    assert gwbotkit.mark(svc, "q:link")[0] == cfg.ADMIN_ID, "итог и отзыв не найдут приглашения"
 
 
 async def test_a_question_already_answered_shows_nothing_and_is_withdrawn(svc, host, fake_bot, paced):

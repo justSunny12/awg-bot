@@ -4,7 +4,7 @@ from __future__ import annotations
 from awgbot.render.textfmt import more_count
 
 from awgbot.bot import ui
-from awgbot.domain import gwchecks
+from awgbot.common.gwchan import gwchecks
 from ..fmt import _e, disk_lines, frac2, volume, ram_pair, updown_brief, num
 from awgbot.bot.texts import gateway as pkg       # имена пакета — через него: их подменяют тесты
 

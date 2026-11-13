@@ -1,66 +1,43 @@
 """Правка своего списка на шлюзе уходит серверу сразу — и когда шлюз один: канон своих
 списков хранит сервер, он раздаст его шлюзу, который подключат позже.
 
+Сверку, отправку и решение, куда уйдёт правка (хвост итога), ведёт агент — действие
+`gw.own_sync` (таблица «выключено / нового нет / другого шлюза нет / нет связи / на связи» —
+tests/integration/test_gw_screens_contract.py). Экран бота шлюза (handlers/gateway/gwlan) зовёт
+его после каждой удачной правки и говорит его словом; неудачная правка серверу не уходит.
+
 Цена ошибки: единственный шлюз молчит о правке до такта монитора — подключённый в эти
 минуты второй шлюз получает канон без неё; хвост «применится на остальных шлюзах» у
 единственного шлюза — обещание того, чего нет.
 """
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
-from awgbot.bot.handlers.gateway import transit
-from awgbot.runtime import linkclient
+from awgbot.bot.handlers.gateway import gwlan
 
 pytestmark = pytest.mark.unit
 
 
-class _Services:
-    def __init__(self, others):
-        self.others = others
+def _agent(tail: str):
+    calls: list[int] = []
 
-    def link_standby_known(self):
-        return self.others
-
-
-@pytest.fixture()
-def wired(monkeypatch):
-    seen = {"sent": 0, "changed": True, "active": True, "online": True}
-
-    async def own_changed(services):
-        seen["sent"] += 1
-        return seen["changed"]
-
-    async def own_info(services):
-        return {"active": seen["active"]}
-
-    monkeypatch.setattr(linkclient, "own_changed", own_changed)
-    monkeypatch.setattr(linkclient, "online", lambda: seen["online"])
-    monkeypatch.setattr(transit.pkg, "_own_info", own_info)
-    return seen
+    async def own_sync():
+        calls.append(1)
+        return tail
+    return SimpleNamespace(gw=SimpleNamespace(own_sync=own_sync)), calls
 
 
-async def test_a_single_gateway_sends_the_edit_at_once_and_adds_no_tail(wired):
-    assert await transit._own_sync_tail(_Services(False), True, "") == ""
-    assert wired["sent"] == 1, "правка не ушла серверу сразу"
+@pytest.mark.parametrize("tail", ["", "online", "offline"])
+async def test_a_successful_edit_is_sent_at_once_and_the_tail_is_the_agent_word(tail):
+    agent, calls = _agent(tail)
+    assert await gwlan._sync_tail(agent, True) == tail
+    assert calls == [1], "правка не ушла серверу сразу"
 
 
-@pytest.mark.parametrize("others", [True, None])
-async def test_with_other_gateways_the_tail_says_where_the_edit_goes(wired, others):
-    assert await transit._own_sync_tail(_Services(others), True, "") == "online"
-    wired["online"] = False
-    assert await transit._own_sync_tail(_Services(others), True, "") == "offline"
-    assert wired["sent"] == 2
-
-
-async def test_nothing_changed_means_no_tail(wired):
-    wired["changed"] = False
-    assert await transit._own_sync_tail(_Services(True), True, "") == ""
-    assert wired["sent"] == 1
-
-
-async def test_a_failed_edit_or_a_gateway_without_own_lists_sends_nothing(wired):
-    assert await transit._own_sync_tail(_Services(True), False, "") == ""
-    wired["active"] = False
-    assert await transit._own_sync_tail(_Services(True), True, "") == ""
-    assert wired["sent"] == 0
+async def test_a_failed_edit_sends_nothing():
+    agent, calls = _agent("online")
+    assert await gwlan._sync_tail(agent, False) == ""
+    assert calls == [], "неудачная правка ушла на сверку"

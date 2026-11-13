@@ -43,6 +43,7 @@ from tests.conftest import FakeCallback, FakeMessage, FakeState
 from tests.unit import test_gw_cfg_apply as _apply
 from tests.unit.test_wgconf_allowed import LINK
 from tests import eventkit
+from tests import gwbotkit
 
 pytestmark = pytest.mark.e2e
 
@@ -79,21 +80,18 @@ class _Client:
 
 
 @pytest.fixture()
-def channel(monkeypatch):
+async def channel(monkeypatch):
+    """Клиент канала с открытой сессией; ответ о ключах уходит ему портом отправки агента в цикле теста."""
     c = _Client()
     monkeypatch.setattr(linkclient, "_client", c)
+    gwbotkit.relay_here(monkeypatch)
     return c
 
 
 @pytest.fixture()
-def reported(monkeypatch):
-    """Ответы человека о разделах документа, ушедшие серверу."""
-    got: list[dict] = []
-
-    async def report(services, answer):
-        got.append(answer)
-    monkeypatch.setattr(linkclient, "report_cfg_answer", report)
-    return got
+def reported(svc, monkeypatch):
+    """Ответы человека о разделах документа, ушедшие серверу (ответ серверу ставит тело операции агента)."""
+    return gwbotkit.reported(svc, monkeypatch)
 
 
 def _nav(fake_bot):
@@ -140,7 +138,7 @@ async def test_link_invitation_shows_the_fingerprint_and_the_price(svc, host, fa
     до нажатия."""
     fp = _asked(svc)
     msg, cb = _nav(fake_bot)
-    await gh.gw_cfg_ask(cb, svc, FakeState())
+    await gwbotkit.thin(svc)(gh.gw_cfg_ask, cb, FakeState())
     kind, text, markup = msg.sent[-1]
     assert kind == "edit_text" and "Новые ключи линка с сервера AWG" in text, text
     assert f"Отпечаток <code>{fp}</code>" in text, text
@@ -150,7 +148,7 @@ async def test_link_invitation_shows_the_fingerprint_and_the_price(svc, host, fa
         GwCB(action="cfg_no", val="link").pack(), GwCB(action="cfg_ok!", val="link").pack()]
     svc.set_link_role(True, standby=False, name="NASPi")
     msg, cb = _nav(fake_bot)
-    await gh.gw_cfg_ask(cb, svc, FakeState())
+    await gwbotkit.thin(svc)(gh.gw_cfg_ask, cb, FakeState())
     assert "Линк переключится — РФ-доступ у всех прервётся на секунды" in msg.sent[-1][1], msg.sent[-1][1]
 
 
@@ -160,7 +158,7 @@ async def test_apply_link_keys_says_ready_to_the_server_and_waits_for_it(svc, ho
     итог придёт отдельно. Конфиг линка до link_go не тронут."""
     _asked(svc)
     msg, cb = _nav(fake_bot)
-    await gh.gw_cfg_answer(cb, GwCB(action="cfg_ok!", val="link"), svc, FakeState())
+    await gwbotkit.thin(svc)(gh.gw_cfg_answer, cb, GwCB(action="cfg_ok!", val="link"), FakeState())
     assert channel.rekey == [{"id": "0a1b2c3d4e5f", "state": "ready", "error": ""}], channel.rekey
     assert svc.rekey_state()["state"] == "ready"
     assert _edits(msg)[0] == LINK_KEYS_ACCEPTED, _edits(msg)
@@ -178,7 +176,7 @@ async def test_cancel_link_keys_drops_the_transition_and_tells_the_server(svc, h
     body, _ = _link_next()
     assert svc.rekey_next_in(body)["ask"] is True
     msg, cb = _nav(fake_bot)
-    await gh.gw_cfg_answer(cb, GwCB(action="cfg_no", val="link"), svc, FakeState())
+    await gwbotkit.thin(svc)(gh.gw_cfg_answer, cb, GwCB(action="cfg_no", val="link"), FakeState())
     assert channel.rekey == [{"id": "0a1b2c3d4e5f", "state": "declined", "error": ""}], channel.rekey
     st = svc.rekey_state()
     assert st.get("id") == "0a1b2c3d4e5f" and st.get("state") == "declined", st
@@ -202,9 +200,9 @@ async def test_a_decided_link_invitation_answers_with_a_toast(svc, host, fake_bo
     итог, будто что-то произошло."""
     _asked(svc)
     msg, cb = _nav(fake_bot)
-    await gh.gw_cfg_answer(cb, GwCB(action="cfg_ok!", val="link"), svc, FakeState())
+    await gwbotkit.thin(svc)(gh.gw_cfg_answer, cb, GwCB(action="cfg_ok!", val="link"), FakeState())
     msg, cb = _nav(fake_bot)
-    await gh.gw_cfg_answer(cb, GwCB(action="cfg_no", val="link"), svc, FakeState())
+    await gwbotkit.thin(svc)(gh.gw_cfg_answer, cb, GwCB(action="cfg_no", val="link"), FakeState())
     assert cb.answers and cb.answers[-1][0] == "Вопрос уже решён", cb.answers
     assert len(channel.rekey) == 1, f"второй ответ ушёл серверу: {channel.rekey}"
     assert svc.rekey_state()["state"] == "ready", "второе нажатие «Отмена» сняло уже согласованный переход"
@@ -267,7 +265,7 @@ async def test_uplink_invitation_names_the_device_key_and_the_fingerprint(svc, h
     msg, cb = _nav(fake_bot)
     _Uplink(svc, monkeypatch, msg.sent)
     _hold_uplink(svc, value)
-    await gh.gw_cfg_ask(cb, svc, FakeState())
+    await gwbotkit.thin(svc)(gh.gw_cfg_ask, cb, FakeState())
     _, text, markup = msg.sent[-1]
     assert "Новый конфиг аплинка с сервера AWG" in text, text
     assert f"Ключ устройства <code>{value['pubkey'][:4]}…</code>" in text, text
@@ -285,7 +283,7 @@ async def test_apply_uplink_warns_first_then_shows_the_result(svc, host, fake_bo
     msg, cb = _nav(fake_bot)
     up = _Uplink(svc, monkeypatch, msg.sent)
     server = _hold_uplink(svc, value)
-    await gh.gw_cfg_answer(cb, GwCB(action="cfg_ok!", val="uplink"), svc, FakeState())
+    await gwbotkit.thin(svc)(gh.gw_cfg_answer, cb, GwCB(action="cfg_ok!", val="uplink"), FakeState())
     assert len(up.calls) == 1 and up.calls[0][0] == value["conf"], up.calls
     assert up.calls[0][1] == UPLINK_APPLYING, f"применение началось до предупреждения: человек видел {up.calls[0][1]!r}"
     assert _edits(msg)[:2] == [UPLINK_APPLYING, "✅ Новый конфиг аплинка применён"], _edits(msg)
@@ -315,7 +313,7 @@ async def test_apply_uplink_that_failed_says_what_stands_now(svc, host, fake_bot
     up = _Uplink(svc, monkeypatch, msg.sent)
     up.result = {"ok": False, "error": error, "state": how}
     _hold_uplink(svc, value)
-    await gh.gw_cfg_answer(cb, GwCB(action="cfg_ok!", val="uplink"), svc, FakeState())
+    await gwbotkit.thin(svc)(gh.gw_cfg_answer, cb, GwCB(action="cfg_ok!", val="uplink"), FakeState())
     assert _edits(msg)[:2] == [UPLINK_APPLYING, want], _edits(msg)
     assert len(reported) == 1 and reported[0]["failed"] == error, reported
     assert svc.cfg_questions() == []
@@ -332,7 +330,7 @@ async def test_apply_uplink_while_the_unit_runs_keeps_the_question(svc, host, fa
     up = _Uplink(svc, monkeypatch, msg.sent)
     up.result = {"ok": False, "error": "обвязка занята", "state": "busy"}
     _hold_uplink(svc, value)
-    await gh.gw_cfg_answer(cb, GwCB(action="cfg_ok!", val="uplink"), svc, FakeState())
+    await gwbotkit.thin(svc)(gh.gw_cfg_answer, cb, GwCB(action="cfg_ok!", val="uplink"), FakeState())
     kind, text, markup = msg.sent[-1]
     assert kind == "edit_text" and "Новый конфиг аплинка с сервера AWG" in text, text
     assert text.endswith("\n" + UPLINK_BUSY), text
@@ -342,7 +340,7 @@ async def test_apply_uplink_while_the_unit_runs_keeps_the_question(svc, host, fa
     assert svc.cfg_questions() == ["uplink"] and svc.cfg_keep() == {}
     # через минуту — то же нажатие применяет
     up.result = {"ok": True, "error": "", "state": "applied"}
-    await gh.gw_cfg_answer(cb, GwCB(action="cfg_ok!", val="uplink"), svc, FakeState())
+    await gwbotkit.thin(svc)(gh.gw_cfg_answer, cb, GwCB(action="cfg_ok!", val="uplink"), FakeState())
     assert "✅ Новый конфиг аплинка применён" in _edits(msg), _edits(msg)
     assert len(up.calls) == 2 and len(reported) == 1
 
@@ -356,9 +354,9 @@ async def test_apply_uplink_twice_answers_that_the_question_is_decided(svc, host
     msg, cb = _nav(fake_bot)
     up = _Uplink(svc, monkeypatch, msg.sent)
     _hold_uplink(svc, value)
-    await gh.gw_cfg_answer(cb, GwCB(action="cfg_ok!", val="uplink"), svc, FakeState())
+    await gwbotkit.thin(svc)(gh.gw_cfg_answer, cb, GwCB(action="cfg_ok!", val="uplink"), FakeState())
     msg, cb = _nav(fake_bot)
-    await gh.gw_cfg_answer(cb, GwCB(action="cfg_ok!", val="uplink"), svc, FakeState())
+    await gwbotkit.thin(svc)(gh.gw_cfg_answer, cb, GwCB(action="cfg_ok!", val="uplink"), FakeState())
     assert len(up.calls) == 1, f"аплинк применён второй раз: {len(up.calls)}"
     assert cb.answers and cb.answers[-1][0] == QUESTION_ANSWERED, cb.answers
     assert _edits(msg)[:1] and _edits(msg)[0].startswith("🛰 "), _edits(msg)   # как у ключей линка: всплывашка и панель
@@ -381,7 +379,7 @@ async def test_the_result_comes_as_a_new_message_when_the_edit_dies(svc, host, f
             raise TimeoutError("соединение с Telegram ушло вместе с прежним аплинком")
         return await plain(text, reply_markup=reply_markup, **kw)
     msg.edit_text = edit_text
-    await gh.gw_cfg_answer(cb, GwCB(action="cfg_ok!", val="uplink"), svc, FakeState())
+    await gwbotkit.thin(svc)(gh.gw_cfg_answer, cb, GwCB(action="cfg_ok!", val="uplink"), FakeState())
     assert _edits(msg) == [UPLINK_APPLYING], _edits(msg)
     assert "✅ Новый конфиг аплинка применён" in _sent(fake_bot), f"итог потерян: {_sent(fake_bot)}"
     assert len(reported) == 1 and reported[0]["accepted"] is True
@@ -402,7 +400,7 @@ async def test_a_dead_warning_edit_does_not_send_a_second_message(svc, host, fak
             raise TimeoutError("Telegram не ответил")
         return await plain(text, reply_markup=reply_markup, **kw)
     msg.edit_text = edit_text
-    await gh.gw_cfg_answer(cb, GwCB(action="cfg_ok!", val="uplink"), svc, FakeState())
+    await gwbotkit.thin(svc)(gh.gw_cfg_answer, cb, GwCB(action="cfg_ok!", val="uplink"), FakeState())
     assert UPLINK_APPLYING not in _sent(fake_bot), "предупреждение пришло отдельным сообщением"
     assert len(up.calls) == 1 and _edits(msg)[0] == "✅ Новый конфиг аплинка применён", _edits(msg)
 
@@ -420,7 +418,7 @@ async def test_a_failing_next_screen_does_not_break_the_answer(svc, host, fake_b
     async def broken(*a, **kw):
         raise TimeoutError("Telegram не ответил")
     monkeypatch.setattr(ask, "show_cfg_question", broken)
-    await gh.gw_cfg_answer(cb, GwCB(action="cfg_ok!", val="uplink"), svc, FakeState())
+    await gwbotkit.thin(svc)(gh.gw_cfg_answer, cb, GwCB(action="cfg_ok!", val="uplink"), FakeState())
     assert _edits(msg)[-1] == "✅ Новый конфиг аплинка применён", _edits(msg)
     assert len(reported) == 1
 
@@ -433,7 +431,7 @@ async def test_cancel_uplink_keeps_the_old_one_and_remembers_the_refusal(svc, ho
     msg, cb = _nav(fake_bot)
     up = _Uplink(svc, monkeypatch, msg.sent)
     server = _hold_uplink(svc, value)
-    await gh.gw_cfg_answer(cb, GwCB(action="cfg_no", val="uplink"), svc, FakeState())
+    await gwbotkit.thin(svc)(gh.gw_cfg_answer, cb, GwCB(action="cfg_no", val="uplink"), FakeState())
     assert up.calls == [], "«Отмена» применила аплинк"
     assert svc.cfg_keep() == {"uplink": server}, svc.cfg_keep()
     assert _edits(msg)[0] == "ℹ️ Аплинк остался прежним", _edits(msg)
@@ -451,7 +449,7 @@ async def test_uplink_changed_by_hand_drops_the_invitation(svc, host, fake_bot, 
     up = _Uplink(svc, monkeypatch, msg.sent)
     _hold_uplink(svc, value)
     up.mine = "beef" * 4
-    await gh.gw_cfg_answer(cb, GwCB(action="cfg_ok!", val="uplink"), svc, FakeState())
+    await gwbotkit.thin(svc)(gh.gw_cfg_answer, cb, GwCB(action="cfg_ok!", val="uplink"), FakeState())
     assert _edits(msg)[0] == QUESTION_STALE["uplink"], _edits(msg)
     assert up.calls == [] and reported == [] and svc.cfg_keep() == {} and svc.cfg_questions() == []
 
@@ -473,15 +471,15 @@ async def test_the_queue_goes_link_then_uplink_then_mail(svc, host, fake_bot, ch
     _hold_uplink(svc, _uplink_value())
     assert svc.cfg_questions() == ["link", "uplink", "mail"], svc.cfg_questions()
     assert cfg_pending_line(svc.cfg_questions()) == "⏳ Ждут решения: ключи линка, конфиг аплинка, почта"
-    await gh.gw_panel(cb, svc, FakeState())
+    await gwbotkit.thin(svc)(gh.gw_panel, cb, FakeState())
     assert "⏳ Ждут решения: ключи линка, конфиг аплинка, почта" in msg.sent[-1][1], msg.sent[-1][1]
-    await gh.gw_cfg_ask(cb, svc, FakeState())
+    await gwbotkit.thin(svc)(gh.gw_cfg_ask, cb, FakeState())
     assert "Новые ключи линка" in msg.sent[-1][1]
-    await gh.gw_cfg_answer(cb, GwCB(action="cfg_no", val="link"), svc, FakeState())
+    await gwbotkit.thin(svc)(gh.gw_cfg_answer, cb, GwCB(action="cfg_no", val="link"), FakeState())
     assert "Новый конфиг аплинка с сервера AWG" in _sent(fake_bot)[-1], _sent(fake_bot)
-    await gh.gw_cfg_answer(cb, GwCB(action="cfg_no", val="uplink"), svc, FakeState())
+    await gwbotkit.thin(svc)(gh.gw_cfg_answer, cb, GwCB(action="cfg_no", val="uplink"), FakeState())
     assert "Почта на шлюзе отличается" in _sent(fake_bot)[-1], _sent(fake_bot)
-    await gh.gw_cfg_answer(cb, GwCB(action="cfg_no", val="mail"), svc, FakeState())
+    await gwbotkit.thin(svc)(gh.gw_cfg_answer, cb, GwCB(action="cfg_no", val="mail"), FakeState())
     kind, last, markup = msg.sent[-1]
     assert kind == "answer" and last.startswith("🛰 ") and "Ждут решения" not in last, last
     assert "⏳ Решить" not in _labels(markup), _labels(markup)
@@ -544,7 +542,7 @@ async def test_a_withdrawn_invitation_is_edited_in_place(svc, host, fake_bot, mo
     _asked(svc)
     assert await gh.show_cfg_question(fake_bot, svc, cfg.ADMIN_ID) is True
     invite = chat.ids[-1]
-    assert svc.rekey_state().get("msg") == [cfg.ADMIN_ID, invite], svc.rekey_state()
+    assert gwbotkit.mark(svc, "q:link") == [cfg.ADMIN_ID, invite], "приглашение не запомнено"
     await linkclient.LinkClient(svc)._rekey_cancel({"id": "0a1b2c3d4e5f"})
     assert chat.edited == [(invite, WITHDRAWN)], chat.edited
     assert await chat.notified(svc) == [], "отзыв пришёл отдельным сообщением при живом приглашении"
@@ -559,8 +557,8 @@ async def test_decide_button_remembers_the_panel_as_the_invitation(svc, host, fa
     chat = _Chat(fake_bot, monkeypatch)
     _asked(svc)
     msg, cb = _nav(fake_bot)
-    await gh.gw_cfg_ask(cb, svc, FakeState())
-    assert svc.rekey_state().get("msg") == [cfg.ADMIN_ID, msg.message_id], svc.rekey_state()
+    await gwbotkit.thin(svc)(gh.gw_cfg_ask, cb, FakeState())
+    assert gwbotkit.mark(svc, "q:link") == [cfg.ADMIN_ID, msg.message_id], "приглашение не запомнено"
     chat.gone.add(msg.message_id)
     await linkclient.LinkClient(svc)._rekey_cancel({"id": "0a1b2c3d4e5f"})
     assert chat.edited == [] and await chat.notified(svc) == [WITHDRAWN], chat.edited
@@ -590,7 +588,7 @@ async def test_a_declined_invitation_is_not_edited_by_a_late_withdrawal(svc, hos
     _asked(svc)
     await gh.show_cfg_question(fake_bot, svc, cfg.ADMIN_ID)
     msg, cb = _nav(fake_bot)
-    await gh.gw_cfg_answer(cb, GwCB(action="cfg_no", val="link"), svc, FakeState())
+    await gwbotkit.thin(svc)(gh.gw_cfg_answer, cb, GwCB(action="cfg_no", val="link"), FakeState())
     await linkclient.LinkClient(svc)._rekey_cancel({"id": "0a1b2c3d4e5f"})
     assert chat.edited == [] and await chat.notified(svc) == [], chat.edited
     assert svc.rekey_state() == {}

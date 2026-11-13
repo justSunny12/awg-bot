@@ -28,8 +28,15 @@ from awgbot.util import gwlink
 from tests.conftest import FakeCallback, FakeMessage, FakeState
 from tests.unit.test_gwlink_idle import PRIV, SN, _Wire
 from tests.unit.test_gwownlists import _Host, _synced
+from tests import gwbotkit
 
 pytestmark = pytest.mark.e2e
+
+
+@pytest.fixture(autouse=True)
+async def _relay(monkeypatch):
+    """Сверка своих списков и отправка серверу — портом агента в цикле теста, как в процессе шлюза."""
+    gwbotkit.relay_here(monkeypatch)
 
 
 # ── агент ────────────────────────────────────────────────────────────────────
@@ -63,7 +70,7 @@ async def _own_screen_parts(svc, fake_bot):
     """(текст, клавиатура) — когда нужен настоящий callback_data кнопки."""
     msg = FakeMessage(chat_id=cfg.ADMIN_ID, user_id=cfg.ADMIN_ID, bot=fake_bot)
     cb = FakeCallback(message=msg, user_id=cfg.ADMIN_ID, bot=fake_bot)
-    await gh.gw_transit(cb, svc, FakeState())
+    await gwbotkit.thin(svc)(gh.gw_transit, cb, FakeState())
     return msg.sent[-1][1], msg.sent[-1][2]
 
 
@@ -113,9 +120,9 @@ async def test_minus_removes_at_once_whatever_the_channel(
     _text, markup = await _own_screen_parts(gw, fake_bot)
     btn = next(b for row in markup.inline_keyboard for b in row if b.text == "➖ 🇷🇺 shop.ru")
     # кнопка без метки (номер один) — не наша: список мог измениться, соседа не трогаем
-    await gh.gw_transit_remove(cb, GwCB(action="lan_rm", val=btn.callback_data.split(":")[-1].split(".")[0]), gw)
+    await gwbotkit.thin(gw)(gh.gw_transit_remove, cb, GwCB(action="lan_rm", val=btn.callback_data.split(":")[-1].split(".")[0]))
     assert host.lists() == {"shop.ru": "ru", "a.com": "vpn"}, "по кнопке без метки убрано"
-    await gh.gw_transit_remove(cb, GwCB.unpack(btn.callback_data), gw)
+    await gwbotkit.thin(gw)(gh.gw_transit_remove, cb, GwCB.unpack(btn.callback_data))
     assert host.lists() == {"a.com": "vpn"}, "домен не убран тем же нажатием"
 
 
@@ -125,9 +132,9 @@ async def _type_domain(svc, fake_bot, kind: str, text: str) -> None:
     st = FakeState()
     msg = FakeMessage(chat_id=cfg.ADMIN_ID, user_id=cfg.ADMIN_ID, bot=fake_bot)
     cb = FakeCallback(message=msg, user_id=cfg.ADMIN_ID, bot=fake_bot)
-    await gh.gw_transit_ask(cb, GwCB(action=kind), svc, st)
+    await gwbotkit.thin(svc)(gh.gw_transit_ask, cb, GwCB(action=kind), st)
     reply = FakeMessage(text=text, chat_id=cfg.ADMIN_ID, user_id=cfg.ADMIN_ID, bot=fake_bot)
-    await gh.gw_transit_domain_received(reply, st, svc)
+    await gwbotkit.thin(svc)(gh.gw_transit_domain_received, reply, st)
 
 
 async def test_too_many_domains_at_once_are_asked_again_before_the_script(gw, fake_bot, monkeypatch):
@@ -141,11 +148,11 @@ async def test_too_many_domains_at_once_are_asked_again_before_the_script(gw, fa
     st = FakeState()
     msg = FakeMessage(chat_id=cfg.ADMIN_ID, user_id=cfg.ADMIN_ID, bot=fake_bot)
     cb = FakeCallback(message=msg, user_id=cfg.ADMIN_ID, bot=fake_bot)
-    await gh.gw_transit_ask(cb, GwCB(action="lan_add"), gw, st)
+    await gwbotkit.thin(gw)(gh.gw_transit_ask, cb, GwCB(action="lan_add"), st)
     n = gh.LAN_DOMAINS_MAX + 1
     reply = FakeMessage(text="\n".join(f"s{i}.example.com" for i in range(n)),
                         chat_id=cfg.ADMIN_ID, user_id=cfg.ADMIN_ID, bot=fake_bot)
-    await gh.gw_transit_domain_received(reply, st, gw)
+    await gwbotkit.thin(gw)(gh.gw_transit_domain_received, reply, st)
     assert calls == [], "скрипт вызван со списком выше потолка"
     assert await st.get_state() == GatewayTransitDomain.value.state, "диалог закрыт"
     answers = [s[1] for s in reply.sent if s[0] == "answer"]
@@ -153,7 +160,7 @@ async def test_too_many_domains_at_once_are_asked_again_before_the_script(gw, fa
     assert str(gh.LAN_DOMAINS_MAX) in answers[0] and str(n) in answers[0]
     reply2 = FakeMessage(text=" ".join(f"s{i}.example.com" for i in range(gh.LAN_DOMAINS_MAX)),
                          chat_id=cfg.ADMIN_ID, user_id=cfg.ADMIN_ID, bot=fake_bot)
-    await gh.gw_transit_domain_received(reply2, st, gw)
+    await gwbotkit.thin(gw)(gh.gw_transit_domain_received, reply2, st)
     assert len(calls) == 1 and len(calls[0]) == gh.LAN_DOMAINS_MAX
 
 
@@ -203,7 +210,7 @@ async def test_removing_by_button_sends_the_edit_at_once(gw, host, fake_bot, mon
     msg = FakeMessage(chat_id=cfg.ADMIN_ID, user_id=cfg.ADMIN_ID, bot=fake_bot)
     cb = FakeCallback(message=msg, user_id=cfg.ADMIN_ID, bot=fake_bot)
     from awgbot.bot.keyboards.gateway import lan_own_tag
-    await gh.gw_transit_remove(cb, GwCB(action="lan_rm!", val=f"0.{lan_own_tag('vpn', 'a.com')}"), gw)
+    await gwbotkit.thin(gw)(gh.gw_transit_remove, cb, GwCB(action="lan_rm!", val=f"0.{lan_own_tag('vpn', 'a.com')}"))
     assert host.lists() == {"b.com": "vpn"}, "домен не убран"
     msgs = wire.messages(gwlink.channel_key(PRIV))
     assert [e[1:3] for m in msgs for e in m["ev"]] == [["a.com", "del"]], msgs

@@ -20,6 +20,7 @@ from awgbot.bot.handlers import gateway as gh
 from awgbot.domain.gateway import GatewayServices
 from awgbot.infra.db import Database
 from tests.conftest import FakeBot, FakeCallback, FakeMessage, FakeState
+from tests import gwbotkit
 
 pytestmark = pytest.mark.e2e
 
@@ -75,17 +76,19 @@ async def test_a_gateway_backup_by_its_label_is_refused_and_removed(svc):
 
 
 async def test_a_failed_keep_answer_is_refused_honestly_and_the_question_stays(svc, monkeypatch):
-    from awgbot.runtime import linkclient
+    from awgbot.bot.errors import INTERNAL
     svc.db.set_state(svc._KEEP_ASK_KEY, json.dumps({"why": "restore", "hash": "ab" * 8, "items": {}}))
 
-    async def boom(services, accept):
-        raise RuntimeError("канал оборвался")
-    monkeypatch.setattr(linkclient, "report_keep_answer", boom)
+    def boom(accept):
+        raise RuntimeError("DUMMY: применение сорвалось")
+    thin = gwbotkit.thin(svc)
+    monkeypatch.setattr(svc.agent.keep, "answer", boom)
     bot = FakeBot()
     msg = FakeMessage(chat_id=cfg.ADMIN_ID, user_id=cfg.ADMIN_ID, bot=bot)
     cb = FakeCallback(message=msg, user_id=cfg.ADMIN_ID, bot=bot)
-    await gh.gw_cfg_answer(cb, GwCB(action="cfg_ok!", val="keep"), svc, FakeState())
-    assert cb.answers[-1] == ("⚠️ Ответ не принят: канал оборвался — вопрос остаётся, ответь ещё раз", True)
+    await thin(gh.gw_cfg_answer, cb, GwCB(action="cfg_ok!", val="keep"), FakeState())
+    # сырой текст исключения агента человеку не идёт — подробности в журнале агента
+    assert cb.answers[-1] == (f"⚠️ Ответ не принят: {INTERNAL} — вопрос остаётся, ответь ещё раз", True)
     assert svc.keep_section() == "keep", "вопрос пропал после сбоя"
 
 

@@ -204,8 +204,9 @@ def test_the_gateway_operations_go_over_the_wire_and_are_answered_on_the_gateway
     from awgbot.proto.codec import MethodCodec
     from awgbot.proto.ops import ops_of
     ops = ops_of(importlib.import_module("awgbot.agent.gw.api").Api, "gw")
-    assert sorted(ops) == ["answer", "channel", "health", "lan", "lan_domains", "link", "own", "own_sync",
-                           "questions", "repair", "restart_awg", "router", "ssh_allow", "ssh_allow_add",
+    assert sorted(ops) == ["admin_mark", "answer", "channel", "health", "lan", "lan_domains", "link", "own",
+                           "own_sync", "question_drop_stale", "questions", "repair",
+                           "restart_awg", "router", "ssh_allow", "ssh_allow_add",
                            "ssh_allow_remove", "ssh_filter_put", "ssh_port_busy", "ssh_port_change", "ssh_screen",
                            "status", "upd_panel"]
     for name, fn in ops.items():

@@ -1,7 +1,7 @@
 """
 Итог «➕ Адрес» SSH-доступа агента, когда введённая подсеть поглотила адреса,
 уже стоявшие в списке (nft не принимает пересечений — адреса уходят из
-списка): какая подсеть кого поглотила (handlers/gateway/access._absorbing) и
+списка): какая подсеть кого поглотила (handlers/gateway/gwssh.absorbing) и
 как это сказано человеку (texts/gateway/access).
 
 Цена ошибки: «вошли в неё» без имени подсети — человек не понимает, куда
@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import pytest
 
-from awgbot.bot.handlers.gateway.access import _absorbing
+from awgbot.bot.handlers.gateway.gwssh import absorbing as _absorbing
 from awgbot.bot.texts.gateway import access as ta
 
 pytestmark = pytest.mark.unit

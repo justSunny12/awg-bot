@@ -34,7 +34,7 @@ def test_a_server_answer_after_the_switch_fixes_the_new_keys(svc, host, clock):
     svc.rekey_go({"id": "a1b2c3d4e5f6"})
     res = svc.rekey_server_answered()
     assert res == {"done": {"id": "a1b2c3d4e5f6", "ok": True, "keys": "new"}, "say": "switched",
-                   "msg": [555, 42]}
+                   "msg": [555, 42], "fp": st["fp"]}
     # файлы перехода стёрты; осталась метка выпуска — момент смены ключей:
     # файл конфигурации, выпущенный раньше, несёт прежние ключи и получит отказ
     assert host.txn() == {} and host.etc_files() == {"issued_at"}

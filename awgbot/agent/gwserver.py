@@ -115,5 +115,5 @@ class GwAgent:
         self.gw: Final = (None if self.cfg is None or self.host is None or self.mon is None else
                           gw_ops.Gw(clock=clock, cfg=self.cfg, keep=self.keep, host=self.host, mon=self.mon,
                                     relay=relay, ssh=self.ssh, lan=self.lan, own=self.own, report=self.report,
-                                    upd=self.upd))
+                                    upd=self.upd, attn=self.attn))
         acks.wire(self.events, acks.gateway(self))

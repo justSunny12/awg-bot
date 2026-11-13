@@ -258,7 +258,8 @@ def test_root_answers_with_the_print_and_the_server_gets_the_answer_in_the_queue
     want = _asked(svc, [tg("222")])
     w = _Wire(svc)
     got = w.call("cli", "cli:root", "answer", section="admin", server_print=want, accept=True)
-    assert got.error is None and got.result == {"state": "ok", "section": "admin", "accepted": True, "why": ""}
+    assert got.error is None and got.result == {"state": "ok", "section": "admin", "accepted": True, "why": "",
+                                                "how": "", "back_why": ""}
     assert _telegram(svc) == ["222"] and _root_is_admin(svc)
     ack = svc.cfg_ack_pending_get()
     assert ack["applied"] == ["admin"] and ack["gen"] == 7, "ответ серверу не встал в очередь cfg_ack"

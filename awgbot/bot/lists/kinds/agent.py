@@ -1,10 +1,15 @@
-"""agent.py — виды агента шлюза (в чате только админ): откуда SSH открыт
-изнутри, имена SSH-доступа, которые не резолвятся, адреса в туннеле своей сети."""
+"""agent.py — виды бота шлюза (в чате только администратор): откуда SSH открыт изнутри, имена
+SSH-доступа, которые не резолвятся, адреса в туннеле своей сети.
+
+Читают договор шлюза клиентом агента события (`gw.ssh_screen`, `gw.link`). Виды открываются только
+из события чата (ссылка «и ещё N», листание); без клиента агента вида нет.
+"""
 from __future__ import annotations
+
+from typing import Any
 
 from awgbot.bot import ui
 from awgbot.bot.callbacks import GwCB
-from awgbot.bot.handlers.common import call
 from awgbot.bot.texts import lists as tl
 
 from .. import Kind, View, register
@@ -12,17 +17,25 @@ from .. import Kind, View, register
 ADMIN = ("admin",)
 
 
+def _agent() -> Any:
+    from awgbot.bot.screens import bridge
+    return bridge.get("agent")
+
+
 def _codes(items) -> list[str]:
     from awgbot.bot.texts.fmt import _e
     return [f"<code>{_e(str(x))}</code>" for x in items]
 
 
-async def sshfrom(services, ref: int, key: str, chat_id: int) -> View | None:
+async def sshfrom(_ctx: Any, ref: int, key: str, chat_id: int) -> View | None:
     """Две группы с подписями: «Из локальной сети», «Из подсетей других шлюзов»;
     группа без подсетей не выводится. Якоря — по номеру группы: хвост
     «list-sshfrom-2» открывает страницу подсетей других шлюзов."""
-    st = await call(services.ssh_screen)
-    lan, peers = list(st.get("lan") or []), list(st.get("peer_nets") or [])
+    agent = _agent()
+    if agent is None:
+        return None
+    st = await agent.gw.ssh_screen()
+    lan, peers = list(st.lan), list(st.peer_nets)
     rows: list[str] = []
     labels: list[int] = []
     anchors: list[int] = []
@@ -37,11 +50,14 @@ async def sshfrom(services, ref: int, key: str, chat_id: int) -> View | None:
                 back=ui.back(GwCB(action="ssh")), labels=tuple(labels), anchors=tuple(anchors))
 
 
-async def sshunres(services, ref: int, key: str, chat_id: int) -> View | None:
+async def sshunres(_ctx: Any, ref: int, key: str, chat_id: int) -> View | None:
     """Имена без подписи — первая группа; прошлые адреса под подписью — вторая:
     хвост «list-sshunres-2» открывает страницу, где они начинаются."""
-    st = await call(services.ssh_screen)
-    names, held = list(st.get("unresolved") or []), list(st.get("held") or [])
+    agent = _agent()
+    if agent is None:
+        return None
+    st = await agent.gw.ssh_screen()
+    names, held = list(st.unresolved), list(st.held)
     rows = _codes(names)
     labels: tuple[int, ...] = ()
     anchors: tuple[int, ...] = (0,)
@@ -52,8 +68,11 @@ async def sshunres(services, ref: int, key: str, chat_id: int) -> View | None:
                 back=ui.back(GwCB(action="ssh")), labels=labels, anchors=anchors)
 
 
-async def tunaddr(services, ref: int, key: str, chat_id: int) -> View | None:
-    virtual = list(await call(services.lan_virtual) or [])
+async def tunaddr(_ctx: Any, ref: int, key: str, chat_id: int) -> View | None:
+    agent = _agent()
+    if agent is None:
+        return None
+    virtual = list((await agent.gw.link()).lan_virtual)
     return View(title=tl.TUNADDR_TITLE, rows=_codes(virtual), count=str(len(virtual)) if virtual else "",
                 empty=tl.TUNADDR_EMPTY, back=ui.back(GwCB(action="lan")))
 

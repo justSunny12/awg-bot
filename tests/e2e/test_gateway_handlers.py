@@ -15,6 +15,7 @@ from awgbot.infra.db import Database
 from awgbot.util import bundlecrypt as bc
 from tests.e2e import _gw_sections as gs
 from tests.conftest import FakeBot, FakeCallback, FakeMessage, FakeState
+from tests import gwbotkit
 
 
 class _Svc(GatewayServices):
@@ -153,12 +154,12 @@ async def test_start_removes_all_previous_menus(svc, fake_bot):
     последнего: /start — «начать заново», и стопка мёртвых панелей над живой
     заставляла бы листать историю."""
     msg = FakeMessage(chat_id=cfg.ADMIN_ID, user_id=cfg.ADMIN_ID, bot=fake_bot)
-    await gh.gw_start(msg, svc, FakeState())
-    await gh.gw_start(msg, svc, FakeState())
+    await gwbotkit.thin(svc)(gh.gw_start, msg, FakeState())
+    await gwbotkit.thin(svc)(gh.gw_start, msg, FakeState())
     first_ids = [m for k, chat, m in
                  [(r[0], r[1], r[2]) for r in fake_bot.records if r[0] == "delete_message"]]
     assert first_ids, "прошлое меню не удалено при повторном /start"
-    await gh.gw_start(msg, svc, FakeState())
+    await gwbotkit.thin(svc)(gh.gw_start, msg, FakeState())
     deleted = [r[2] for r in fake_bot.records if r[0] == "delete_message"]
     assert len(deleted) >= 2, "удаляется не всё прошлое"
 
@@ -214,7 +215,7 @@ async def test_start_marks_the_first_panel_as_shown(svc, fake_bot, monkeypatch):
     monkeypatch.setattr(svc, "cached_status", lambda max_age: GwStatus(link_up=True, handshake_age=5.0))
     svc.db.admin_sync(cfg.ADMIN_ID)
     msg = FakeMessage(text="/start", chat_id=cfg.ADMIN_ID, user_id=cfg.ADMIN_ID, bot=fake_bot)
-    await gh.gw_start(msg, svc, FakeState())
+    await gwbotkit.thin(svc)(gh.gw_start, msg, FakeState())
     assert svc.agent.attn.own_channel()
     await gh.send_first_panel(fake_bot, svc)
     assert not [r for r in fake_bot.records if r[0] == "send_message"], "после /start первая панель не нужна"
@@ -233,14 +234,14 @@ async def test_panel_offers_the_lan_screen_only_when_enabled(svc, fake_bot, monk
     cb = FakeCallback(message=msg, user_id=cfg.ADMIN_ID, bot=fake_bot)
     monkeypatch.setattr(svc, "lan_own_lists", lambda: [])
     monkeypatch.setattr(svc, "cached_status", lambda max_age: GwStatus(link_up=True, handshake_age=5.0))
-    await gh.gw_panel(cb, svc, FakeState())
+    await gwbotkit.thin(svc)(gh.gw_panel, cb, FakeState())
     labels = [b.text for row in msg.sent[-1][2].inline_keyboard for b in row]
     assert "🔀 VPN-транзит" not in labels
     monkeypatch.setattr(svc, "cached_status", lambda max_age: _lan_status())
-    await gh.gw_panel(cb, svc, FakeState())
+    await gwbotkit.thin(svc)(gh.gw_panel, cb, FakeState())
     labels = [b.text for row in msg.sent[-1][2].inline_keyboard for b in row]
     assert "🔀 VPN-транзит" in labels
-    await gh.gw_transit(cb, svc, FakeState())
+    await gwbotkit.thin(svc)(gh.gw_transit, cb, FakeState())
     text, markup = msg.sent[-1][1], msg.sent[-1][2]
     assert text.startswith("🔀 <b>VPN-транзит</b> 🟢 работает") and "end0" in text \
         and "· свои: 1 в туннель" in text, text
@@ -256,10 +257,10 @@ async def test_domain_input_goes_to_the_script_and_the_prompt_is_cleaned(svc, fa
     msg = FakeMessage(chat_id=cfg.ADMIN_ID, user_id=cfg.ADMIN_ID, bot=fake_bot)
     cb = FakeCallback(message=msg, user_id=cfg.ADMIN_ID, bot=fake_bot)
     st = FakeState()
-    await gh.gw_transit_ask(cb, GwCB(action="lan_ru"), svc, st)
+    await gwbotkit.thin(svc)(gh.gw_transit_ask, cb, GwCB(action="lan_ru"), st)
     assert "Напрямую" in msg.sent[-1][1] and await st.get_state() is not None
     reply = FakeMessage(text="Example.com shop.ru", chat_id=cfg.ADMIN_ID, user_id=cfg.ADMIN_ID, bot=fake_bot)
-    await gh.gw_transit_domain_received(reply, st, svc)
+    await gwbotkit.thin(svc)(gh.gw_transit_domain_received, reply, st)
     assert calls == [("ru", ["Example.com", "shop.ru"])], "разбор — в скрипте, бот передаёт как есть"
     assert await st.get_state() is None
     deleted = [r[2] for r in fake_bot.records if r[0] == "delete_message"]
@@ -283,14 +284,14 @@ async def test_own_lists_screen_shows_domains_as_buttons_direct_first(svc, fake_
                         lambda: [("vpn", "zeta.com"), ("ru", "shop.ru"), ("vpn", "alpha.com"), ("ru", "bank.ru")])
     msg = FakeMessage(chat_id=cfg.ADMIN_ID, user_id=cfg.ADMIN_ID, bot=fake_bot)
     cb = FakeCallback(message=msg, user_id=cfg.ADMIN_ID, bot=fake_bot)
-    await gh.gw_transit(cb, svc, FakeState())
+    await gwbotkit.thin(svc)(gh.gw_transit, cb, FakeState())
     assert _own_lists_labels(msg) == [
         "➕ 🌍 В туннель", "➕ 🇷🇺 Напрямую",
         "➖ 🇷🇺 bank.ru", "➖ 🇷🇺 shop.ru", "➖ 🌍 alpha.com", "➖ 🌍 zeta.com",
         "🛜 Роутер", "⬅️ В меню"], _own_lists_labels(msg)
     assert "Пока пусто" not in msg.sent[-1][1]
     monkeypatch.setattr(svc, "lan_own_lists", lambda: [])
-    await gh.gw_transit(cb, svc, FakeState())
+    await gwbotkit.thin(svc)(gh.gw_transit, cb, FakeState())
     empty = msg.sent[-1][1]
     # подсказка пустого списка — под «подробнее», открытой строки «Пока пусто» нет
     assert "Пока пусто" not in empty, empty
@@ -315,10 +316,10 @@ async def test_removing_an_own_domain_is_immediate_and_removes_exactly_that_one(
     monkeypatch.setattr(svc, "lan_domains", _del)
     msg = FakeMessage(chat_id=cfg.ADMIN_ID, user_id=cfg.ADMIN_ID, bot=fake_bot)
     cb = FakeCallback(message=msg, user_id=cfg.ADMIN_ID, bot=fake_bot)
-    await gh.gw_transit(cb, svc, FakeState())
+    await gwbotkit.thin(svc)(gh.gw_transit, cb, FakeState())
     btn = next(b for row in msg.sent[-1][2].inline_keyboard for b in row if b.text == "➖ 🌍 alpha.com")
     cb = FakeCallback(message=msg, user_id=cfg.ADMIN_ID, bot=fake_bot)
-    await gh.gw_transit_remove(cb, GwCB.unpack(btn.callback_data), svc)
+    await gwbotkit.thin(svc)(gh.gw_transit_remove, cb, GwCB.unpack(btn.callback_data))
     assert calls == [("del", ["alpha.com"])], f"убран не тот домен: {calls}"
     assert cb.answers == [("✅ alpha.com: убран", False)], cb.answers
     labels = _own_lists_labels(msg)
@@ -335,7 +336,7 @@ async def test_a_stale_remove_button_does_not_touch_anything(svc, fake_bot, monk
     msg = FakeMessage(chat_id=cfg.ADMIN_ID, user_id=cfg.ADMIN_ID, bot=fake_bot)
     cb = FakeCallback(message=msg, user_id=cfg.ADMIN_ID, bot=fake_bot)
     for action, val in (("lan_rm", "5"), ("lan_rm", ""), ("lan_rm", "x"), ("lan_rm!", "5")):
-        await gh.gw_transit_remove(cb, GwCB(action=action, val=val), svc)
+        await gwbotkit.thin(svc)(gh.gw_transit_remove, cb, GwCB(action=action, val=val))
     assert calls == [], f"по устаревшей кнопке что-то удалено: {calls}"
     assert cb.answers[-1] == ("Список изменился — открой раздел заново", True)
 
@@ -354,11 +355,11 @@ async def test_a_button_pressed_after_the_list_changed_does_not_remove_a_neighbo
     monkeypatch.setattr(svc, "lan_domains", lambda cmd, domains: calls.append((cmd, domains)) or (True, ""))
     msg = FakeMessage(chat_id=cfg.ADMIN_ID, user_id=cfg.ADMIN_ID, bot=fake_bot)
     cb = FakeCallback(message=msg, user_id=cfg.ADMIN_ID, bot=fake_bot)
-    await gh.gw_transit(cb, svc, FakeState())
+    await gwbotkit.thin(svc)(gh.gw_transit, cb, FakeState())
     btn = next(b for row in msg.sent[-1][2].inline_keyboard for b in row if b.text == "➖ 🌍 beta.com")
     own.insert(0, ("vpn", "alpha.com"))                 # появился раньше по алфавиту
     cb = FakeCallback(message=msg, user_id=cfg.ADMIN_ID, bot=fake_bot)
-    await gh.gw_transit_remove(cb, GwCB.unpack(btn.callback_data), svc)
+    await gwbotkit.thin(svc)(gh.gw_transit_remove, cb, GwCB.unpack(btn.callback_data))
     assert ("del", ["alpha.com"]) not in calls, (
         "нажали «➖ beta.com», а убран alpha.com — соседний домен")
     assert calls == [], f"по кнопке устаревшего экрана что-то убрано: {calls}"
@@ -376,10 +377,10 @@ async def test_a_failed_removal_is_an_alert_and_the_domain_stays(svc, fake_bot, 
     monkeypatch.setattr(svc, "lan_domains", lambda cmd, domains: (False, "awg-lan-domain.sh: занято <lock>"))
     msg = FakeMessage(chat_id=cfg.ADMIN_ID, user_id=cfg.ADMIN_ID, bot=fake_bot)
     cb = FakeCallback(message=msg, user_id=cfg.ADMIN_ID, bot=fake_bot)
-    await gh.gw_transit(cb, svc, FakeState())
+    await gwbotkit.thin(svc)(gh.gw_transit, cb, FakeState())
     btn = next(b for row in msg.sent[-1][2].inline_keyboard for b in row if b.text == "➖ 🇷🇺 shop.ru")
     cb = FakeCallback(message=msg, user_id=cfg.ADMIN_ID, bot=fake_bot)
-    await gh.gw_transit_remove(cb, GwCB.unpack(btn.callback_data), svc)
+    await gwbotkit.thin(svc)(gh.gw_transit_remove, cb, GwCB.unpack(btn.callback_data))
     assert cb.answers == [("⚠️ shop.ru не убран: занято <lock>", True)], cb.answers
     assert "➖ 🇷🇺 shop.ru" in _own_lists_labels(msg)
 
@@ -438,6 +439,7 @@ async def chan(tmp_path, monkeypatch):
     client._sn = sn = gwlink.new_nonce()                        # нонс сервера открытой сессии
     client._task = asyncio.get_running_loop().create_future()   # задача «идёт» — ensure не перезапустит
     monkeypatch.setattr(linkclient, "_client", client)
+    gwbotkit.relay_here(monkeypatch)                            # снимок после восстановления — портом агента
     await client.push(full=True)
     key = gwlink.channel_key(priv)
     yield svc, lambda: [gwlink.unpack(key, x, nonce=sn) for x in client._writer.lines]
@@ -451,7 +453,7 @@ async def test_the_recovery_wizard_sends_the_new_state_to_the_server_at_once(cha
     svc, sent = chan
     msg = FakeMessage(chat_id=cfg.ADMIN_ID, user_id=cfg.ADMIN_ID, bot=fake_bot)
     cb = FakeCallback(message=msg, user_id=cfg.ADMIN_ID, bot=fake_bot)
-    await gh.gw_execute(cb, GwCB(action="reassert!"), svc)
+    await gwbotkit.thin(svc)(gh.gw_execute, cb, GwCB(action="reassert!"))
     msgs = sent()
     assert [m["t"] for m in msgs] == ["snap", "delta"], f"после мастера на ВПС ушло {msgs}"
     assert msgs[-1]["mark_status"] == "new"

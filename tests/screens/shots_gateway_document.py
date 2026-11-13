@@ -36,8 +36,10 @@ def _withdraw(kind: str):
             if kind == "cancel":
                 await client._rekey_cancel({"id": _REKEY_ASKED["id"]})
             else:
-                services.rekey_next_in = lambda msg: {"reply": None, "ask": False,
-                                                      "replaced": services.rekey_state().get("msg")}
+                # новое приглашение поверх показанного: модуль называет отпечаток прежнего, его
+                # сообщение — в хранилище бота
+                services.rekey_next_in = lambda msg: {"reply": None, "ask": False, "replaced": None,
+                                                      "replaced_fp": services.rekey_state().get("fp")}
                 await client._rekey_next({"id": "1b2c3d4e5f6a"})
         finally:
             linkclient._edit = prev
@@ -105,6 +107,8 @@ DOCUMENT = [
           rekey=_REKEY_ASKED, carries=True, title="приглашение о ключах линка: шлюз несёт трафик — цена с обрывом"),
     _shot("gw.cfg.ask.uplink", press=[GwCB(action="panel"), GwCB(action="cfg_ask")], tick=_status(),
           cfg_ask=("uplink",), title="приглашение «🔐 Новый конфиг аплинка»: ключ устройства и отпечаток пары"),
+    _shot("gw.cfg.ask.admin", press=[GwCB(action="panel"), GwCB(action="cfg_ask")], tick=_status(),
+          cfg_ask=("admin",), title="вопрос «👤 Аккаунты администратора с сервера AWG»: кто добавится и кто уберётся"),
     _shot("gw.cfg.accept.link", press=[GwCB(action="panel"), GwCB(action="cfg_ask"), GwCB(action="cfg_ok!", val="link")],
           tick=_status(), rekey=_REKEY_ASKED, title="«🔑 Применить»: согласие ушло серверу, переключит он — панель следом"),
     _shot("gw.cfg.cancel.link", press=[GwCB(action="panel"), GwCB(action="cfg_ask"), GwCB(action="cfg_no", val="link")],

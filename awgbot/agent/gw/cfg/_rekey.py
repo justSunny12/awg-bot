@@ -64,7 +64,7 @@ def decline_mark(c: "Cfg", rid: str, msg: Any = None) -> None:
 
 def next_in(c: "Cfg", msg: Rec) -> Rec:
     """link_next с сервера. Возвращает {"reply": тело link_ack, "ask": bool,
-    "replaced": сообщение прежнего приглашения или None}. Тот же id, что
+    "replaced": сообщение прежнего приглашения или None, "replaced_fp": его отпечаток}. Тот же id, что
     уже ждёт (сессия упала между asked и ready), — второй раз не
     спрашиваем, отвечаем своим состоянием; тот же id после отказа — отказ.
     `auto` (возможность rekey2): «i1» — переход линка на I1 пользователей
@@ -98,8 +98,10 @@ def next_in(c: "Cfg", msg: Rec) -> Rec:
     except gwcfg.CfgError as e:
         log.warning("gateway: новые ключи линка не прошли проверку: %s", e)
         return {**out, "reply": {"id": rid, "state": "declined", "error": str(e)[:300]}}
-    if st.get("state") in ("asked", "ready") and st.get("msg"):
-        out["replaced"] = st["msg"]                    # прежнее приглашение — «заменён более новым»
+    if st.get("state") in ("asked", "ready"):
+        # прежнее приглашение — «заменён более новым»: его сообщение (отпечатком — у бота)
+        out["replaced"] = st.get("msg") or None
+        out["replaced_fp"] = str(st.get("fp") or "")
     if displace:
         s.rk_drop_files()                              # конфиги прошлой смены — не о новом подключении
     fp = gwcfg.key_fp(pubkey_or_empty(conf.get("Interface", "PrivateKey")), conf.get("Peer", "PublicKey"))
@@ -161,7 +163,7 @@ def cancel(c: "Cfg", msg: Rec) -> Rec | None:
         c.p.svc.rk_save({})
         if st.get("state") == "asked":
             _question.withdraw(c.events, "link")       # приглашение отозвано сервером — вопроса больше нет
-        return {"msg": st.get("msg"), **({"auto": str(st["auto"])} if st.get("auto") else {})}
+        return {"msg": st.get("msg"), "fp": str(st.get("fp") or ""), **({"auto": str(st["auto"])} if st.get("auto") else {})}
     return None
 
 
@@ -190,7 +192,7 @@ def go(c: "Cfg", msg: Rec) -> Rec:
                             wgconf.render(merged, "link", stamp=merged.stamp or gwcfg.LINK_CONTRACT))
         except (OSError, wgconf.WgConfError, gwcfg.CfgError) as e:
             decline_mark(c, st["id"], st.get("msg"))
-            return {"ok": False, "error": str(e)[:300], "msg": st.get("msg"), "auto": str(st.get("auto") or "")}
+            return {"ok": False, "error": str(e)[:300], "msg": st.get("msg"), "fp": str(st.get("fp") or ""), "auto": str(st.get("auto") or "")}
         st.update(state="switched", switched_at=time.time())
         s.rk_save(st)
         ok, out = link_apply(c, s.rk_path("rekey.next"))
@@ -198,13 +200,13 @@ def go(c: "Cfg", msg: Rec) -> Rec:
         # скрипт вернул прежний конфиг сам — переходу конец, серверу отказ
         log.warning("gateway: новые ключи линка не встали: %s", out[-200:])
         decline_mark(c, st["id"], st.get("msg"))
-        return {"ok": False, "error": out.splitlines()[-1] if out else "скрипт отказал", "msg": st.get("msg"),
+        return {"ok": False, "error": out.splitlines()[-1] if out else "скрипт отказал", "msg": st.get("msg"), "fp": str(st.get("fp") or ""),
                 "auto": str(st.get("auto") or "")}
     # срок 90 с — от конца применения: скрипт мог ждать замка обвязки минуты
     st["switched_at"] = time.time()
     s.rk_save(st)
     log.info("gateway: линк переключён на новые ключи, ждём ответа сервера")
-    return {"ok": True, "error": "", "msg": st.get("msg")}
+    return {"ok": True, "error": "", "msg": st.get("msg"), "fp": str(st.get("fp") or "")}
 
 
 # ── ответ сервера ────────────────────────────────────────────────────────────
@@ -231,7 +233,8 @@ def server_answered(c: "Cfg") -> Rec:
         say = "" if st.get("auto") else "switched"
         if st.get("auto") == "join":
             s.join_linked()                            # сопряжение: обвязка полным прогоном
-        return {"done": {"id": st["id"], "ok": True, "keys": "new"}, "say": say, "msg": msg}
+        return {"done": {"id": st["id"], "ok": True, "keys": "new"}, "say": say, "msg": msg,
+                "fp": str(st.get("fp") or "")}
     if state in ("back", "switched"):
         s.rk_save({})
         # на прежних: о возврате человек уже знает (сказано на сроке переключения)

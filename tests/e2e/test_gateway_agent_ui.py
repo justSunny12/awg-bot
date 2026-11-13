@@ -26,6 +26,7 @@ from awgbot.infra.db import Database
 from awgbot.runtime import linkclient
 from tests.e2e import _gw_sections as gs
 from tests.conftest import FakeCallback, FakeMessage, FakeState
+from tests import gwbotkit
 
 pytestmark = pytest.mark.e2e
 ADMIN = cfg.ADMIN_ID
@@ -85,9 +86,9 @@ async def test_health_is_a_live_probe_not_the_tick_snapshot(svc, fake_bot):
     svc.live = GwStatus(link_up=True, hostname="naspi",
                         checks=[GwCheck("линк", True, "хендшейк 40 с"), GwCheck("обвязка", False, "нет цепочки")])
     cb, nav = _acb(fake_bot)
-    await gh.gw_health(cb, svc)
+    await gwbotkit.thin(svc)(gh.gw_health, cb)
     assert svc.probes == 1, "живой замер не снят"
-    await gh.gw_health(cb, svc)
+    await gwbotkit.thin(svc)(gh.gw_health, cb)
     assert svc.probes == 2, "второе нажатие не сняло замер заново"
 
 
@@ -102,9 +103,9 @@ async def test_recovery_touches_nothing_until_confirmed(svc, fake_bot, monkeypat
     monkeypatch.setattr(linkclient, "poke", _poke)
     _carrying(svc)
     cb, nav = _acb(fake_bot)
-    await gh.gw_confirm(cb, GwCB(action="reassert"), svc)
+    await gwbotkit.thin(svc)(gh.gw_confirm, cb, GwCB(action="reassert"))
     assert calls == [], "реассерт до подтверждения"
-    await gh.gw_execute(cb, GwCB(action="reassert!"), svc)
+    await gwbotkit.thin(svc)(gh.gw_execute, cb, GwCB(action="reassert!"))
     assert calls == [1], calls
 
 
@@ -133,7 +134,7 @@ async def _transit_text(svc, fake_bot, monkeypatch) -> str:
     monkeypatch.setattr(svc, "cached_status", lambda max_age: _transit_status())
     monkeypatch.setattr(svc, "lan_own_lists", lambda: [])
     cb, nav = _acb(fake_bot)
-    await gh.gw_transit(cb, svc, FakeState())
+    await gwbotkit.thin(svc)(gh.gw_transit, cb, FakeState())
     return nav.sent[-1][1]
 
 

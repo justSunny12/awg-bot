@@ -99,7 +99,8 @@ def test_no_server_answer_within_90_seconds_goes_back_once(svc, host, clock):
     clock.at(gwrekey.SWITCH_SECONDS - 5)
     assert svc.rekey_tick() == QUIET and host.txn()["state"] == "switched"
     clock.at(gwrekey.SWITCH_SECONDS + 5)
-    assert svc.rekey_tick() == {"say": "failed", "msg": [555, 42]}
+    fp = svc.rekey_state()["fp"]
+    assert svc.rekey_tick() == {"say": "failed", "msg": [555, 42], "fp": fp}
     assert host.installed() == gwcfg_render(host.standing), "прежний конфиг не вернулся"
     st = host.txn()
     assert st["state"] == "back" and st["current"] == "prev" and st["interval"] == gwrekey.SEARCH_FIRST
@@ -242,7 +243,8 @@ def test_an_unanswered_invitation_expires_after_a_day(svc, host, clock):
     svc.rekey_next_in(_msg(conf))
     svc.rekey_mark_msg(7, 42)
     clock.at(gwrekey.SEARCH_SECONDS + 10)
-    assert svc.rekey_tick() == {"say": "expired", "msg": [7, 42]}
+    fp = svc.rekey_state()["fp"]
+    assert svc.rekey_tick() == {"say": "expired", "msg": [7, 42], "fp": fp}
     assert host.txn() == {} and host.etc_files() == set()
 
 
@@ -274,7 +276,8 @@ def test_link_cancel_removes_consent(svc, host):
     _ready(svc, host)
     st = host.txn(); st["msg"] = [555, 42]
     (host.etc / "link.txn").write_text(json.dumps(st), encoding="utf-8")
-    assert svc.rekey_cancel({"id": "a1b2c3d4e5f6"}) == {"msg": [555, 42]}
+    fp = svc.rekey_state()["fp"]
+    assert svc.rekey_cancel({"id": "a1b2c3d4e5f6"}) == {"msg": [555, 42], "fp": fp}
     assert host.txn() == {} and host.etc_files() == set()
 
 

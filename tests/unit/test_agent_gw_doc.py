@@ -140,7 +140,7 @@ def test_a_withdrawn_invitation_returns_its_message(st):
     c = st.cfg()
     st.svc.rk = {"id": "a1", "state": "ready", "msg": [5, 6], "auto": "join"}
     assert c.rekey.cancel({"id": "zz"}) is None and st.svc.rk
-    assert c.rekey.cancel({"id": "a1"}) == {"msg": [5, 6], "auto": "join"} and st.svc.rk == {}
+    assert c.rekey.cancel({"id": "a1"}) == {"msg": [5, 6], "fp": "", "auto": "join"} and st.svc.rk == {}
 
 
 def test_a_go_that_is_not_ready_touches_nothing(st):

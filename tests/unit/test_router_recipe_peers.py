@@ -17,6 +17,7 @@ from awgbot.domain.gateway import GatewayServices
 from awgbot.infra import gwguard
 from awgbot.infra.db import Database
 from tests.conftest import FakeCallback, FakeMessage
+from tests import gwbotkit
 
 NET = "192.168.1.0/24"
 GW = "192.168.1.2"
@@ -166,7 +167,7 @@ async def test_the_agent_recipe_has_no_neighbour_lines(svc, fake_bot, tmp_path, 
     svc.set_link_role(True, standby=True, name="NASPi")
     msg = FakeMessage(chat_id=config.ADMIN_ID, user_id=config.ADMIN_ID, bot=fake_bot)
     cb = FakeCallback(message=msg, user_id=config.ADMIN_ID, bot=fake_bot)
-    await gh.gw_transit_router(cb, GwCB(action="lan_router", val=tab), svc)
+    await gwbotkit.thin(svc)(gh.gw_transit_router, cb, GwCB(action="lan_router", val=tab))
     text = msg.sent[-1][1]
     _no_peers(text)
     assert text == texts.gateway_router_text("NASPi", NET, GW, tab=tab)

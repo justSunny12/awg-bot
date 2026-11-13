@@ -25,7 +25,7 @@ from typing import Any
 
 from awgbot.common import uiport
 
-from . import intake, listsnap, nav, transfer
+from . import intake, listsnap, marks, nav, transfer
 from ._db import COUNTERS, DATA, CommitHook, Files
 from .listsnap import msgs as _msgs
 from .listsnap import snaps as _snaps
@@ -87,6 +87,26 @@ class Store:
 
     def pop_content_msg_ids(self, chat_id: int) -> list:
         return nav.pop_content(self.files, chat_id)
+
+    # ── отметки интерфейса (store/marks) ─────────────────────────────────────
+
+    def question_msg_put(self, section: str, chat_id: int, message_id: int, text: str = "", tag: str = "") -> None:
+        """Вопрос с сервера раздела `section` показан этим сообщением (`tag` — отпечаток показа)."""
+        marks.put(self.files, f"q:{section}", chat_id, message_id, text, tag)
+
+    def question_msg_take(self, section: str, tag: str = "") -> tuple[int, int, str] | None:
+        return marks.take(self.files, f"q:{section}", tag)
+
+    def question_msg_drop(self, section: str) -> None:
+        marks.drop(self.files, f"q:{section}")
+
+    def restart_wait_put(self, chat_id: int, message_id: int) -> None:
+        """Обещание «бот перезапускается» — это сообщение; исполнит новый процесс."""
+        marks.put(self.files, "restart_wait", chat_id, message_id)
+
+    def restart_wait_take(self) -> tuple[int, int] | None:
+        got = marks.take(self.files, "restart_wait")
+        return None if got is None else (got[0], got[1])
 
     # ── снимки списков ───────────────────────────────────────────────────────
 

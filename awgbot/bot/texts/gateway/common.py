@@ -5,8 +5,8 @@ from awgbot.render.textfmt import more_count
 
 import re
 
-from awgbot.domain import gwchecks
-from awgbot.domain.notices.gateway import mail_why, MAIL_FIX_TAIL   # общие с уведомлением домена
+from awgbot.common.gwchan import gwchecks
+from awgbot.render.gateway.doc import mail_why, MAIL_FIX_TAIL   # общие с уведомлением шлюза
 from awgbot.render import timeutil
 
 

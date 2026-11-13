@@ -11,6 +11,7 @@ from awgbot.domain.gateway import GatewayServices, GwStatus
 from awgbot.infra.db import Database
 from tests.e2e import _gw_sections as gs
 from tests.conftest import FakeCallback, FakeMessage, FakeState
+from tests import gwbotkit
 
 
 class _Svc(GatewayServices):
@@ -39,10 +40,10 @@ async def test_start_uses_the_tick_snapshot_and_refresh_probes_live(svc, fake_bo
     svc.snapshot()                                   # тик уже был
     assert svc.probes == 1
     msg = FakeMessage(chat_id=cfg.ADMIN_ID, user_id=cfg.ADMIN_ID, bot=fake_bot)
-    await gh.gw_start(msg, svc, FakeState())
+    await gwbotkit.thin(svc)(gh.gw_start, msg, FakeState())
     assert svc.probes == 1, "/start сходил по пробам вместо снимка"
     cb = FakeCallback(message=msg, user_id=cfg.ADMIN_ID, bot=fake_bot)
-    await gh.gw_refresh(cb, svc, FakeState())
+    await gwbotkit.thin(svc)(gh.gw_refresh, cb, FakeState())
     assert svc.probes == 2, "«Обновить» не сходил по пробам живьём"
 
 
@@ -52,7 +53,7 @@ async def test_stale_snapshot_falls_back_to_live(svc, fake_bot):
     svc.db.set_state(GatewayServices._SNAPSHOT_KEY,
                      GwStatus(ts="2000-01-01T00:00:00+03:00").to_json())
     msg = FakeMessage(chat_id=cfg.ADMIN_ID, user_id=cfg.ADMIN_ID, bot=fake_bot)
-    await gh.gw_start(msg, svc, FakeState())
+    await gwbotkit.thin(svc)(gh.gw_start, msg, FakeState())
     assert svc.probes == 1, "протухший снимок показан без живого замера"
 
 
@@ -66,17 +67,17 @@ async def test_bot_restart_is_confirmed_then_promised_and_kept(svc, fake_bot):
     assert svc.bot_restarts == 0, "бот перезапущен без подтверждения"
     await gs.press(cb, GwCB(action="botrestart!"), svc)
     assert svc.bot_restarts == 1
-    assert svc.db.get_state("restart_wait") == f"{cfg.ADMIN_ID}:{msg.message_id}"
+    assert gwbotkit.mark(svc, "restart_wait") == [cfg.ADMIN_ID, msg.message_id]     # обещание — в хранилище бота
     # новый процесс: обещание исполнено и забыто
     await gh.restore_panel_after_restart(fake_bot, svc)
-    assert svc.db.get_state("restart_wait") == "", "обещание не забыто — повторится на следующем старте"
+    assert gwbotkit.mark(svc, "restart_wait") is None, "обещание не забыто — повторится на следующем старте"
 
 
 async def test_health_screen_is_live(svc, fake_bot):
     """«Здоровье» — всегда живой замер, а не снимок тика."""
     msg = FakeMessage(chat_id=cfg.ADMIN_ID, user_id=cfg.ADMIN_ID, bot=fake_bot)
     cb = FakeCallback(message=msg, user_id=cfg.ADMIN_ID, bot=fake_bot)
-    await gh.gw_health(cb, svc)
+    await gwbotkit.thin(svc)(gh.gw_health, cb)
     assert svc.probes == 1, "здоровье нарисовано без живого замера"
 
 
@@ -129,7 +130,7 @@ async def test_two_refresh_taps_in_one_second_do_not_leave_a_second_panel(svc, f
     from aiogram.exceptions import TelegramBadRequest
     from aiogram.methods import EditMessageText
     from awgbot.bot import texts
-    from awgbot.bot.handlers.gateway import panel as gpanel
+    from awgbot.bot.handlers.gateway import home as gpanel
 
     class _Cmd:
         args = texts.REFRESH_PAYLOAD
@@ -146,5 +147,5 @@ async def test_two_refresh_taps_in_one_second_do_not_leave_a_second_panel(svc, f
         sent.append(a)
     monkeypatch.setattr(gpanel, "send_menu", _send_menu)
     msg = FakeMessage(text="/start refresh", chat_id=cfg.ADMIN_ID, user_id=cfg.ADMIN_ID, bot=fake_bot)
-    await gh.gw_start(msg, svc, FakeState(), command=_Cmd())
+    await gwbotkit.thin(svc)(gh.gw_start, msg, FakeState(), command=_Cmd())
     assert sent == [], "«без изменений» — а под панелью появилось второе меню"
