@@ -61,6 +61,7 @@ from awgbot.agent.notify.mail import api as mail_api
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.reserve import api as reserve_api
 from awgbot.agent.resolver import api as resolver_api
+from awgbot.agent.routing import api as routing_api
 from awgbot.agent.server import Agent
 from awgbot.agent.settings import api as settings_api
 from awgbot.agent.sshaccess import api as sshaccess_api
@@ -221,6 +222,7 @@ def _built(agent: Agent | GwAgent) -> list[tuple[str, type, object]]:
         ("backups", backups_api.Api, agent.backups),
         ("updates", updates_api.Api, agent.updates),
         ("reserve", reserve_api.Api, agent.reserve),
+        ("routing", routing_api.Api, agent.routing),
         ("settings", settings_api.Api, agent.settings),
     )
     return [(name, api, impl) for name, api, impl in table if impl is not None]

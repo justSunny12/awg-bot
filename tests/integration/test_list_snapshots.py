@@ -501,7 +501,6 @@ async def test_a_user_opens_the_snapshot_of_his_own_sites_report(services, make_
     from awgbot.bot.handlers import client as ch
     from awgbot.bot.handlers import rfaccess as routing_h
     from aiogram.filters import CommandObject
-    from tests.botagent import Thin
     from tests.conftest import FakeMessage, FakeState
     monkeypatch.setattr(config, "ROUTING_ENABLED", True)
     services.bot_username = "test_bot"
@@ -773,7 +772,6 @@ async def _sites_report(services, make_active_client, fake_bot, monkeypatch, rej
     модуля агента."""
     from awgbot.agent.routing.model import DomainRefused, DomainsAdded
     from awgbot.bot.handlers import rfaccess as routing_h
-    from tests.botagent import Thin
     from tests.conftest import FakeMessage, FakeState
     monkeypatch.setattr(config, "ROUTING_ENABLED", True)
     services.bot_username = "test_bot"
