@@ -1,20 +1,29 @@
-"""store.py — хранилище модуля identity: участники, роли, привязки, коды, ключи API.
+"""store.py — хранилище модуля identity: участники, роли, привязки, коды, ключи API,
+счёт неверных кодов администратора.
 
 Отозванный ключ API. Его привязка `apikey:<id>` снимается, а строка `api_keys`
 остаётся записью «чей был ключ и когда отозван» — участника она помнит сама.
 Номер такого ключа второй раз не выдаётся; с участником уходят и его ключи.
+
+Счёт неверных кодов администратора — ключ состояния модуля (`st_identity`): кто
+ошибся и когда, одной записью. Запись — счётчик, а не данные установки: о смене
+данных она не говорит (вид транзакции — у ядра), второму серверу не идёт, а
+восстановление копии оставляет её как есть.
 """
 from __future__ import annotations
 
+import json
 import sqlite3
-from typing import ContextManager, Final, Mapping
+from typing import ContextManager, Final, Mapping, Sequence
 
-from awgbot.agent.kernel import storebase
-from awgbot.agent.kernel.db import Kernel
+from awgbot.agent.kernel import state, storebase
+from awgbot.agent.kernel.db import COUNTERS, Kernel
 
 _BINDING: Final = "i.provider, i.subject, i.label, i.handle, i.seen_at, i.created_at"
 # что привязка говорит о человеке — колонки, которые прежний слой правит точечно
 _BINDING_SAYS: Final = frozenset({"label", "handle", "seen_at"})
+
+MISSES: Final = "admin_code_misses"                     # актор → моменты его неверных кодов администратора
 
 Row = sqlite3.Row                                       # строка запроса: столбцы — по именам
 
@@ -151,6 +160,35 @@ class Store:
 
     def claim_retarget(self, sha: str, target: int) -> None:
         self._q("UPDATE claims SET target_id = ? WHERE code_sha256 = ?", (target, sha))
+
+    # ── счёт неверных кодов администратора ───────────────────────────────────
+
+    def misses(self) -> dict[str, list[str]]:
+        """Актор → моменты его неверных кодов, как записаны. Запись, которую не
+        разобрать, читается пустой: счёт начинается заново, а не роняет предъявление."""
+        raw = state.get(self._db.conn(), MISSES)
+        if not raw:
+            return {}
+        try:
+            found = json.loads(raw)
+        except ValueError:
+            return {}
+        if not isinstance(found, dict):
+            return {}
+        return {str(actor): [str(at) for at in seen] for actor, seen in found.items() if isinstance(seen, list)}
+
+    def misses_put(self, seen: Mapping[str, Sequence[str]]) -> None:
+        """Счёт целиком; пустой — записи нет вовсе. То же значение не пишется."""
+        con = self._db.conn()
+        if seen:
+            body = json.dumps({actor: list(seen[actor]) for actor in sorted(seen)}, ensure_ascii=False)
+            wrote = state.put(con, MISSES, body, skip_same=True)
+        else:
+            wrote = state.has(con, MISSES)
+            if wrote:
+                state.delete(con, MISSES)
+        if wrote:
+            self._kernel.note(COUNTERS)
 
     # ── ключи API ────────────────────────────────────────────────────────────
 

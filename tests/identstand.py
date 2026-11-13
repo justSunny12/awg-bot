@@ -36,6 +36,7 @@ class Stand:
         self.kernel = Kernel(path, busy_timeout_ms=50)
         with self.kernel.tx(immediate=True):
             tables.ensure_identity(self.kernel.conn())
+            tables.ensure_state(self.kernel.conn())           # счёт неверных кодов администратора — ключ состояния
             self.kernel.conn().execute("CREATE TABLE done_marks (purpose TEXT, target INTEGER, participant INTEGER)")
         self.at = T0
         self.actor: str | None = "telegram:100"

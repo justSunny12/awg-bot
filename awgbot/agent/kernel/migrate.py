@@ -100,10 +100,12 @@ class Step:
 # в шапке: модулю шага нужны типы, объявленные выше.
 from .steps import s001 as _s001  # noqa: E402
 from .steps import s002 as _s002  # noqa: E402
+from .steps import s003 as _s003  # noqa: E402
 
 STEPS: Final[tuple[Step, ...]] = (
     Step(1, "5.0.0", _s001.TITLE, _s001.run, fk_off=True, rev=2),
     Step(2, "5.0.0", _s002.TITLE, _s002.run, rev=1),
+    Step(3, "5.0.0", _s003.TITLE, _s003.run, rev=1),
 )
 
 

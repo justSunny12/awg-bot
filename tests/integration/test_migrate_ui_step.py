@@ -65,10 +65,10 @@ def _moved(path: Path) -> Path:
     return Path(uiport.paths_for_base(path)[1])
 
 
-def test_the_steps_before_it_stay_as_they_were_and_it_is_the_last():
+def test_the_steps_before_it_stay_as_they_were_and_it_is_the_second():
     assert [(s.number, s.title, s.run, s.fk_off, s.rev) for s in migrate.STEPS[:1]] == [
         (1, s001.TITLE, s001.run, True, 2)], "прежний шаг задет"
-    assert migrate.STEPS[-1].run is s002.run and migrate.STEPS[-1].number == len(migrate.STEPS) == 2
+    assert migrate.STEPS[1].run is s002.run and (migrate.STEPS[1].number, migrate.STEPS[1].rev) == (2, 1)
 
 
 def test_the_traces_of_a_4_2_base_land_in_the_transfer_file_and_leave_the_base(tmp_path):
@@ -79,7 +79,7 @@ def test_the_traces_of_a_4_2_base_land_in_the_transfer_file_and_leave_the_base(t
         report = db.migrate_schema()
     finally:
         db.close()
-    assert [s.number for s in report.steps] == [2]
+    assert [s.number for s in report.steps][:1] == [2]
     data = json.loads(_moved(path).read_text(encoding="utf-8"))
     assert data == {"format": "awg-bot-ui/1",
                     "ui_state": [{"chat_id": c, "nav_message_id": n, "content_msg_ids": ids} for c, n, ids in sorted(ROWS)],

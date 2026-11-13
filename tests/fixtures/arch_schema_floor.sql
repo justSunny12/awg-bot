@@ -71,6 +71,7 @@ CREATE TABLE st_channel_telegram (key TEXT PRIMARY KEY, value TEXT NOT NULL, upd
 CREATE TABLE st_firewall (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE st_gw (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE st_health (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE st_identity (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE st_kernel (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE st_mail (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE st_migration (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);

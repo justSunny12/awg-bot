@@ -33,6 +33,9 @@ CODE_BODY: Final = codeform.CODE_BODY
 CODE_ALPHABET: Final = codeform.CODE_ALPHABET
 PREFIX: Final[Mapping[str, str]] = codeform.PREFIX
 ADMIN_CODE_S: Final = 600                                # код администратора живёт десять минут
+# неверных кодов администратора от одного актора за окно — не больше: дальше отказ без сверки кода
+ADMIN_MISS_MAX: Final = 5
+ADMIN_MISS_WINDOW_S: Final = 600
 KEY_PREFIX: Final = "awg"
 KEY_SECRET_BYTES: Final = 32
 TELEGRAM_MAX: Final = 4                                  # привязок Telegram у одного участника — не больше
@@ -123,6 +126,7 @@ ADMIN_EXISTS: Final = "admin_exists"                     # «первый» ко
 NO_ADMIN: Final = "no_admin"                             # «добавить»/«заменить», а администратора нет
 BINDINGS_FULL: Final = "bindings_full"                   # привязок Telegram у участника уже `TELEGRAM_MAX`
 NOT_TELEGRAM: Final = "not_telegram"                     # код предъявляют только из Telegram
+TOO_MANY: Final = "too_many"                             # неверных кодов администратора от актора — предел за окно
 KEY_UNKNOWN: Final = "key_unknown"                       # ключа нет, он отозван или секрет не тот — одним словом
 NO_PARTICIPANT: Final = "no_participant"
 LAST_ADMIN: Final = "last_admin"                         # роль администратора не снимается с единственного

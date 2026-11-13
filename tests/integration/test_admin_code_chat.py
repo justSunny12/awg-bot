@@ -22,6 +22,7 @@ import pytest
 from aiogram.types import Message, User
 
 from awgbot.agent import access_cache
+from awgbot.agent.identity.model import ADMIN_MISS_MAX
 from awgbot.bot.handlers import admincode
 from tests.botagent import Thin, access_of
 from awgbot.common import config
@@ -48,7 +49,6 @@ def world(services, monkeypatch, tmp_path):
     access_cache.invalidate_all()
     _ = services.agent
     config.admin_source_set(adminid.source(services))
-    admincode._wrong.clear()
     yield services, env
     adminid.stop()
     monkeypatch.setenv("ADMIN_ID", "1")
@@ -198,10 +198,10 @@ async def test_wrong_codes_beyond_the_limit_get_silence(world):
     services, _env = world
     _admin(services, FIRST)
     bad = "A" + "y" * (len(_code(services, "add")) - 1)
-    chats = [_Chat(THIRD, bad) for _ in range(admincode.WRONG_MAX + 2)]
+    chats = [_Chat(THIRD, bad) for _ in range(ADMIN_MISS_MAX + 2)]
     for c in chats:
         await Thin(services, c.from_user.id)(admincode.admin_code, c, services)
-    assert [len(c.answers) for c in chats] == [1] * admincode.WRONG_MAX + [0, 0], "перебор кодов без ограничения"
+    assert [len(c.answers) for c in chats] == [1] * ADMIN_MISS_MAX + [0, 0], "перебор кодов без ограничения"
     assert all(c.deleted == 1 for c in chats)
     assert services.admin_accounts() == {FIRST}
 

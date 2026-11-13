@@ -20,6 +20,8 @@ import pytest
 from aiogram.types import User
 
 from awgbot.agent import access_cache
+from awgbot.agent.identity.model import ADMIN_MISS_MAX
+from awgbot.agent.identity.store import MISSES
 from awgbot.agent.reserve.move.away import AWAY_REFUSED
 from awgbot.bot.handlers import admincode
 from awgbot.common import config
@@ -45,7 +47,6 @@ def world(services, monkeypatch, tmp_path):
     access_cache.invalidate_all()
     _ = services.agent
     config.admin_source_set(adminid.source(services))
-    admincode._wrong.clear()
     yield services
     adminid.stop()
     monkeypatch.setenv("ADMIN_ID", "1")
@@ -53,6 +54,12 @@ def world(services, monkeypatch, tmp_path):
 
 def _code(services, mode: str) -> str:
     return services.agent.identity.admin_code(mode).code
+
+
+def _misses(services) -> dict[int, list[str]]:
+    """Счёт неверных кодов администратора, как его держит агент: аккаунт → моменты."""
+    found = services.db.get_state_json(MISSES, {})
+    return {int(actor.partition(":")[2]): seen for actor, seen in found.items()}
 
 
 class _Chat:
@@ -119,11 +126,11 @@ async def test_a_refusal_while_following_is_not_a_wrong_code(world, monkeypatch)
     async def send(bot, notes):
         raise AssertionError("уведомления при отказе")
     monkeypatch.setattr(admincode, "send_notifications", send)
-    for _ in range(admincode.WRONG_MAX + 1):
+    for _ in range(ADMIN_MISS_MAX + 1):
         chat = _Chat(SECOND, code)
         await Thin(services, chat.from_user.id)(admincode.admin_code, chat, services)
         assert chat.deleted == 1 and len(chat.answers) == 1, "на живой код при следовании — молчание"
-    assert not admincode._wrong.get(SECOND), "отказ следования посчитан неверным кодом"
+    assert not _misses(services).get(SECOND), "отказ следования посчитан неверным кодом"
 
 
 async def test_a_wrong_code_while_following_is_still_counted(world):
@@ -132,4 +139,4 @@ async def test_a_wrong_code_while_following_is_still_counted(world):
     services.db.jrn_pass(holder="peer", role="follower", why="DUMMY")
     chat = _Chat(SECOND, "A" + "z" * 11)
     await Thin(services, chat.from_user.id)(admincode.admin_code, chat, services)
-    assert len(admincode._wrong.get(SECOND, [])) == 1
+    assert len(_misses(services).get(SECOND, [])) == 1

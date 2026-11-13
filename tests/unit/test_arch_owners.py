@@ -82,7 +82,7 @@ WAS_JRN_TABLES = {
     "api_keys": "местное", "claims": "решение",
 }
 # таблицы состояния владельцев — на месте прежней общей: класс таблицы тот же, решения — по ключам
-STATE_TABLES = ("st_slots", "st_gw", "st_channel_telegram", "st_backups", "st_updates", "st_kernel", "st_health",
+STATE_TABLES = ("st_slots", "st_gw", "st_identity", "st_channel_telegram", "st_backups", "st_updates", "st_kernel", "st_health",
                 "st_mail", "st_resolver", "st_routing", "st_reserve", "st_migration", "st_traffic", "st_users",
                 "st_sshaccess", "st_firewall", "st_ui")
 WAS_JRN_TABLES.update({name: "местное" for name in STATE_TABLES})
@@ -100,7 +100,7 @@ WAS_FORBIDDEN_STATE = ("backup_", "gw_", "gwcfg_", "gwlink_", "gwupd", "update_"
                        "admin_env_mirrored")             # отметка сведения окружения с идентичностью — этого хоста
 WAS_STATE_FROM_COPY = ("gwlink_own_lists", "email_login", "email_password", "private_dns_decision")
 WAS_STATE_RESET = ("email_check",)
-WAS_STATE_ALWAYS_CURRENT = ("gw_removed", "bot_identity", "restore_wait", "backup_event_due", "updates_muted",
+WAS_STATE_ALWAYS_CURRENT = ("gw_removed", "admin_code_misses", "bot_identity", "restore_wait", "backup_event_due", "updates_muted",
                             "fleet_target", "fleet_release",
                             "host_boot_id", "service_started_at", "routing_host_boot_id",
                             "fw_trial", "fw_trial_last",   # проба входа: ключи новые, копия их не возит

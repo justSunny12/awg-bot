@@ -399,6 +399,13 @@ keys = [
     "gw_admin_active",
 ]
 
+# счёт неверных кодов администратора — этого сервера и этих десяти минут: второму серверу не едет,
+# а восстановление копии его не трогает — копией счёт не обнулить и чужой не принести
+[state.st_identity]
+owner = "agent.identity"
+keys = ["admin_code_misses"]
+backup = "current"
+
 [state.st_channel_telegram]
 owner = "agent.channels.telegram"
 keys = ["bot_identity"]
