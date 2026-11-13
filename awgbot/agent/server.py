@@ -356,8 +356,9 @@ class Agent:
                                   blocks=_Late(lambda: self.blocks), profiles=profiles, actor=actor,
                                   events=self.events, people=people,
                                   terms=_Terms(lambda: self.subscription, lambda: self.traffic))
+        # лишён ли сервер кворума, права спрашивают у пары серверов; без неё в сборке ограждения не бывает
         self.access: Final = Access(identity=self.identity, owners=_Owners(self.users, late_devices), actor=actor,
-                                    snapshot=kernel.snapshot)
+                                    snapshot=kernel.snapshot, fenced=None if reserve is None else self._fenced)
         self.blocks: Final = Blocks(kernel, clock=clock, users=self.users, devices=_BlockDevices(late_devices),
                                     gate=gate, pauses=pauses, standing=standing, who=who or self.access.whoami,
                                     actor=actor, events=self.events, people=people)
@@ -458,6 +459,11 @@ class Agent:
     def _complete_holder(self, claimed: Claimed) -> Callable[[], None] | None:
         self.devices.claimed(claimed)
         return self.devices.claim_after(claimed)
+
+    def _fenced(self) -> bool:
+        """Сервер лишён кворума — чтением договора резерва: модуль прав собирается раньше него."""
+        found = self.reserve
+        return found is not None and found.fenced()
 
     def _away(self, error: BaseException) -> str | None:
         """Отказ записи «решения этой базы пишет второй сервер пары» — имя второго сервера."""

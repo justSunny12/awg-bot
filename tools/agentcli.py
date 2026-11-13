@@ -25,6 +25,7 @@ import sys
 import time
 from typing import Any, Callable, Final, Iterator, Mapping, Sequence, TextIO, cast
 
+from awgbot.agent.access.model import FENCED
 from awgbot.agent.gw import api as gw_api
 from awgbot.agent.identity import api as identity_api
 from awgbot.agent.notify.eventq import api as eventq_api
@@ -168,6 +169,9 @@ def refusal(op: str, e: RemoteError, *, host: str = "сервера") -> str:
     """Отказ агента одной строкой: код и причина — как пришли (их и ищут в журнале).
     `host` — чей терминал: «сервера» или «шлюза»."""
     why = e.data.get("why")
+    if e.name == "denied" and why == FENCED:
+        return (f"{op}: сервер без кворума — действие не выполнено. До возврата кворума действия принимает "
+                "только раздел «🛟 Резерв» в боте")
     if e.name == "denied":
         return f"{op}: терминалу {host} нельзя ({why or 'denied'})"
     if e.name == "unknown_op":

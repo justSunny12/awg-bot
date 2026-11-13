@@ -214,6 +214,19 @@ def test_an_interrupted_act_is_told_apart_from_a_plain_refusal(capsys):
     assert lost and plain and lost != plain and admin.OP in lost
 
 
+def test_the_fence_refusal_is_told_apart_from_a_denial_of_rights(capsys):
+    """Сервер без кворума — не «терминалу нельзя»: права у терминала есть, действие не выполнено
+    из-за кворума, и строка говорит это — у любой команды, что печатает отказ общим способом."""
+    fenced = RemoteError("denied", {"why": "fenced"}, via="agent")
+    said = agentcli.refusal("devices.remove", fenced)
+    plain = agentcli.refusal("devices.remove", RemoteError("denied", {"why": "role"}, via="agent"))
+    assert said != plain and "devices.remove" in said and "нельзя" not in said and "кворум" in said
+    assert not said.endswith(".") and "\n" not in said
+    assert said == agentcli.refusal("devices.remove", fenced, host="шлюза"), "строка зависит от того, чей терминал"
+    assert admin.main(["code"], caller=_keyed(_Fake(fenced))) == agentcli.RC_REFUSED
+    assert capsys.readouterr().err.strip() == agentcli.refusal(admin.OP, fenced)
+
+
 # ── actions: журнал чтением базы ────────────────────────────────────────────
 
 def _fill(kernel: Kernel) -> None:

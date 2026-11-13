@@ -222,13 +222,10 @@ async def test_the_fenced_admin_gets_the_toast_outside_the_reserve_section(tmp_p
     assert len([s for s in fake.calls if s.op == "reserve.fenced"]) == before, "кнопка раздела спросила ограждение"
 
 
-@pytest.mark.parametrize("answer", [False, "refuse"])
-async def test_not_fenced_or_a_failed_read_lets_the_admin_through(tmp_path, answer):
+async def test_not_fenced_lets_the_admin_through(tmp_path):
+    """Сбой чтения ограждения загородку не открывает — tests/e2e/test_bot_fence_unread.py."""
     fake = FakeAgent()
-    if answer == "refuse":
-        fake.refuse("reserve.fenced", "unavailable", {"via": "core"})
-    else:
-        fake.answer("reserve.fenced", answer)
+    fake.answer("reserve.fenced", False)
     chat = _admin(fake, tmp_path, fenced.router)
     await chat.press(Menu(action="online").pack())
     assert not _toasts(chat), "без ограждения — всплывашка загородки"

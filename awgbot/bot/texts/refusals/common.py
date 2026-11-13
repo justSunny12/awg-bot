@@ -5,6 +5,9 @@
     хосте не применено, повтор через минуту имеет смысл;
   • `denied` по владению, роли или поставщику (`owner`, `role`, `via`) — те же слова,
     что бот говорил, когда сам находил кнопку не своей: «кнопка устарела»;
+  • `denied` с `why: fenced` — сервер лишён кворума, действие вне раздела «🛟 Резерв»
+    агент не исполняет: те же слова, что у загородки бота. Перечня действий здесь нет —
+    какие закрыты, решает агент;
   • `failed` с `why: guest` — операция закрыта гостевому экземпляру (хост, на котором
     он работает, — второго сервера): слова загородки гостевого экземпляра. Область, у
     которой на эту причину свои слова, говорит их (слова операции ищутся первыми).
@@ -19,8 +22,9 @@ from __future__ import annotations
 
 from typing import Final, Mapping
 
-from awgbot.agent.access.model import OWNER, ROLE, VIA
+from awgbot.agent.access.model import FENCED, OWNER, ROLE, VIA
 from awgbot.bot.texts.refusals.migration import GUEST as GUEST_WORDS
+from awgbot.bot.texts.reserve.quorum import ADMIN_FENCED
 from awgbot.render.textfmt.atoms import Toast
 
 AGENT_DOWN_USER: Final = "Бот временно недоступен, VPN работает нормально"
@@ -42,6 +46,8 @@ def general(name: str, data: Mapping[str, object]) -> str | None:
         return CORE_DOWN
     if name == "denied" and data.get("why") in _STALE:
         return Toast.stale
+    if name == "denied" and data.get("why") == FENCED:
+        return ADMIN_FENCED
     if name == "failed" and data.get("why") == GUEST:
         return GUEST_WORDS
     return None

@@ -8,8 +8,16 @@
 Загородка — белый список, а не перечень закрытых кнопок: новая кнопка вне
 раздела закрыта сама, без правки этого файла (перечень пропускал удаление
 устройства, блокировку, паузу, кнопки уведомлений — их действие в базе под
-следованием не записывалось, а на хосте уже совершалось)."""
+следованием не записывалось, а на хосте уже совершалось).
+
+Загородка — удобство, а не правило: действию вне раздела на сервере без кворума
+отказывает сам агент, кто бы его ни позвал, — здесь человек слышит об этом сразу,
+до похода к агенту. Поэтому «не узнал» загородку не открывает: чтение не удалось —
+кнопка вне раздела дальше не идёт, человек слышит, что случилось (агент не
+отвечает — заглушка, отказал — слова отказа), как от любого экрана."""
 from __future__ import annotations
+
+from typing import Any
 
 from aiogram import F, Router
 from aiogram.filters import StateFilter
@@ -34,15 +42,21 @@ FREE: tuple[type[CallbackData], ...] = (RsvCB, PeerCB, PageCB, ListCB, HideCB, C
 
 
 async def _fenced(agent) -> bool:
-    """Лишён ли сервер кворума — чтением модуля резерва. Модуля нет в сборке, агента нет или чтение
-    не удалось — загородки нет: так было и у прежней проверки (не узнать — не закрывать администратору
-    всё, кроме резерва)."""
-    if agent is None:
+    """Лишён ли сервер кворума — чтением модуля резерва. Агента или модуля резерва в сборке нет —
+    ограждения не бывает. Чтение не удалось — отказ наружу: решает тот, кто спрашивал."""
+    reserve = getattr(agent, "reserve", None)
+    if reserve is None:
         return False
+    return bool(await reserve.fenced())
+
+
+async def _closed(agent) -> dict[str, Any] | bool:
+    """Ответ фильтра: `False` — ограждения нет, событие идёт дальше; иначе событие остаётся здесь,
+    а обработчику — `unread`: почему ограждение не прочитано (`None` — прочитано, сервер лишён кворума)."""
     try:
-        return bool(await agent.reserve.fenced())
-    except Exception:                                         # noqa: BLE001
-        return False
+        return {"unread": None} if await _fenced(agent) else False
+    except Exception as e:                                    # noqa: BLE001 — любой сбой чтения: «не узнал»
+        return {"unread": e}
 
 
 def _unpack(cls: type[CallbackData], data: str):
@@ -65,21 +79,25 @@ def allowed(data: str | None) -> bool:
     return menu is not None and menu.action in MENU_ALLOWED
 
 
-async def _outside_reserve(cb: CallbackQuery, agent=None, **_) -> bool:
-    return not allowed(cb.data) and await _fenced(agent)
+async def _outside_reserve(cb: CallbackQuery, agent=None, **_) -> dict[str, Any] | bool:
+    return False if allowed(cb.data) else await _closed(agent)
 
 
 @router.callback_query(_outside_reserve)
-async def outside_reserve(cb: CallbackQuery, **_):
+async def outside_reserve(cb: CallbackQuery, unread: BaseException | None = None, **_):
+    if unread is not None:
+        raise unread                                          # не узнал — общим путём отказов бота (bot/errors.py)
     await cb.answer(qt.ADMIN_FENCED, show_alert=True)
 
 
-async def _fenced_filter(event, agent=None, **_) -> bool:
-    return await _fenced(agent)
+async def _fenced_filter(event, agent=None, **_) -> dict[str, Any] | bool:
+    return await _closed(agent)
 
 
 @router.message(_fenced_filter, F.document, StateFilter(None))
-async def document(message: Message, **_):
+async def document(message: Message, unread: BaseException | None = None, **_):
+    if unread is not None:
+        raise unread
     await message.answer(qt.ADMIN_FENCED)
 
 

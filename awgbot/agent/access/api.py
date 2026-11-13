@@ -50,7 +50,9 @@ class Guard(Protocol):
         """Право актора на операцию по роли и поставщику — до разбора
         аргументов. Нет записи политики — `denied{why: no_rule}`; операция для
         своих или нет нужной роли — `denied{why: role}`; не тот поставщик —
-        `denied{why: via}`. Актора нет вовсе — `denied{why: role}`."""
+        `denied{why: via}`. Актора нет вовсе — `denied{why: role}`. Действие, которому
+        запись политики не разрешила исполняться без кворума, на сервере, лишённом кворума, —
+        `denied{why: fenced}`; лишён ли он кворума, узнать не удалось — `unavailable{why: fence}`."""
 
     def authorize_args(self, session: "Session", actor: str | None, op: "Op", kwargs: Mapping[str, object]) -> None:
         """Право на цель — после разбора аргументов: правило владения записи

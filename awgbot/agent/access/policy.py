@@ -29,10 +29,14 @@ class Rule:
     для журнала действий (`profile`, `device`; пусто — цели нет). `unclaimed` —
     операция открыта терминалу сервера (`cli:root`), пока роли `admin` нет ни
     у кого: на установке без администратора root и есть тот, кто вправе его
-    назначить, а участника у его привязки ещё нет."""
+    назначить, а участника у его привязки ещё нет. `fenced` — действие исполняется
+    и на сервере, лишённом кворума: без него администратор не вернёт кворум и не
+    уведёт пользователей; прочим действиям такой сервер отказывает до тела — на
+    хосте оно совершилось бы, а база решение не запишет. Чтений это не касается."""
     roles: frozenset[RoleName] = frozenset()
     anyone: bool = False
     unclaimed: bool = False
+    fenced: bool = False
     owning: Owning = "none"
     arg: str = ""
     via: frozenset[Via] = frozenset()
@@ -50,6 +54,7 @@ _ON_GATEWAY: Final[frozenset[Via]] = frozenset({"telegram", "cli"})           # 
 _CHAT: Final[frozenset[Via]] = frozenset({"telegram"})                         # только из чата бота
 _OWN: Final = Rule()                                     # только модули агента в своём процессе
 _TERMINAL: Final = Rule(roles=ADMINS, via=frozenset({"cli"}))   # администратор с терминала сервера
+_RESERVE: Final = Rule(roles=ADMINS, via=_CHAT, fenced=True)    # действие раздела «🛟 Резерв»: и без кворума
 
 POLICY: Final[Mapping[str, Rule]] = {
     "access.whoami": Rule(anyone=True),
@@ -190,10 +195,10 @@ POLICY: Final[Mapping[str, Rule]] = {
     "notify.mail.send": _OWN,
     "notify.mail.resume_tick": _OWN,
     # notify.eventq: очередь событий — администратору в терминале (сервера и шлюза); подтверждает
-    # он показанное ему же
+    # он показанное ему же — и без кворума: о потере кворума терминал узнаёт этой же очередью
     "notify.eventq.recent": _TERMINAL,
     "notify.eventq.pending": _TERMINAL,
-    "notify.eventq.ack": _TERMINAL,
+    "notify.eventq.ack": Rule(roles=ADMINS, via=frozenset({"cli"}), fenced=True),
     # firewall: фильтром входа распоряжается администратор. Сразу, без пробы, фильтр включается
     # только из чата (чат от входа по SSH не зависит); с терминала и по ключу API — пробой
     "firewall.state": Rule(roles=ADMINS),
@@ -437,46 +442,47 @@ POLICY: Final[Mapping[str, Rule]] = {
     "reserve.pairing": Rule(roles=ADMINS, via=_CHAT),
     "reserve.self_admin": Rule(roles=ADMINS, via=_CHAT),
     # кнопки хода переезда и возврата, пульт, «не ждать», возврат записи гостю — администратору, как
-    # прежние кнопки раздела; у гостевого экземпляра — его карточка и просьба о возврате
+    # прежние кнопки раздела; у гостевого экземпляра — его карточка и просьба о возврате. Действия
+    # раздела (`_RESERVE`) исполняются и без кворума: ими возвращают кворум и уводят пользователей
     "reserve.move_ask": Rule(roles=ADMINS, via=_CHAT),
-    "reserve.move": Rule(roles=ADMINS, via=_CHAT),
+    "reserve.move": _RESERVE,
     "reserve.return_ask": Rule(roles=ADMINS, via=_CHAT),
-    "reserve.return_start": Rule(roles=ADMINS, via=_CHAT),
+    "reserve.return_start": _RESERVE,
     "reserve.force_ask": Rule(roles=ADMINS, via=_CHAT),
-    "reserve.force": Rule(roles=ADMINS, via=_CHAT),
+    "reserve.force": _RESERVE,
     "reserve.evict_ask": Rule(roles=ADMINS, via=_CHAT),
-    "reserve.evict": Rule(roles=ADMINS, via=_CHAT),
-    "reserve.pult_give": Rule(roles=ADMINS, via=_CHAT),
+    "reserve.evict": _RESERVE,
+    "reserve.pult_give": _RESERVE,
     "reserve.c9_wait": Rule(roles=ADMINS, via=_CHAT),
-    "reserve.c9_drop": Rule(roles=ADMINS, via=_CHAT),
+    "reserve.c9_drop": _RESERVE,
     "reserve.rearm_ask": Rule(roles=ADMINS, via=_CHAT),
-    "reserve.rearm": Rule(roles=ADMINS, via=_CHAT),
+    "reserve.rearm": _RESERVE,
     "reserve.guest_card": Rule(roles=ADMINS, via=_CHAT),
-    "reserve.guest_back": Rule(roles=ADMINS, via=_CHAT),
+    "reserve.guest_back": _RESERVE,
     "reserve.dns": Rule(roles=ADMINS, via=_CHAT),
     "reserve.toggles": Rule(roles=ADMINS, via=_CHAT),
     # действия раздела «🛟 Резерв» — тоже администратору и только из чата бота: аварийный код уходит
     # тому, кто действует, строка приглашения несёт закрытый ключ линка
-    "reserve.ready_put": Rule(roles=ADMINS, via=_CHAT),
-    "reserve.rf_mine_put": Rule(roles=ADMINS, via=_CHAT),
-    "reserve.return_put": Rule(roles=ADMINS, via=_CHAT),
-    "reserve.code_show": Rule(roles=ADMINS, via=_CHAT),
-    "reserve.code_shown": Rule(roles=ADMINS, via=_CHAT),
-    "reserve.code_renew": Rule(roles=ADMINS, via=_CHAT),
-    "reserve.code_mail": Rule(roles=ADMINS, via=_CHAT),
-    "reserve.dns_provider_next": Rule(roles=ADMINS, via=_CHAT),
-    "reserve.dns_token_put": Rule(roles=ADMINS, via=_CHAT),
-    "reserve.dns_check": Rule(roles=ADMINS, via=_CHAT),
-    "reserve.invite": Rule(roles=ADMINS, via=_CHAT),
-    "reserve.invite_message_put": Rule(roles=ADMINS, via=_CHAT),
-    "reserve.pair_code": Rule(roles=ADMINS, via=_CHAT),
-    "reserve.invite_cancel": Rule(roles=ADMINS, via=_CHAT),
+    "reserve.ready_put": _RESERVE,
+    "reserve.rf_mine_put": _RESERVE,
+    "reserve.return_put": _RESERVE,
+    "reserve.code_show": _RESERVE,
+    "reserve.code_shown": _RESERVE,
+    "reserve.code_renew": _RESERVE,
+    "reserve.code_mail": _RESERVE,
+    "reserve.dns_provider_next": _RESERVE,
+    "reserve.dns_token_put": _RESERVE,
+    "reserve.dns_check": _RESERVE,
+    "reserve.invite": _RESERVE,
+    "reserve.invite_message_put": _RESERVE,
+    "reserve.pair_code": _RESERVE,
+    "reserve.invite_cancel": _RESERVE,
     "reserve.accept_check": Rule(roles=ADMINS, via=_CHAT),
-    "reserve.accept_go": Rule(roles=ADMINS, via=_CHAT),
-    "reserve.unpair": Rule(roles=ADMINS, via=_CHAT),
+    "reserve.accept_go": _RESERVE,
+    "reserve.unpair": _RESERVE,
     "reserve.peer_admin": Rule(roles=STAFF, via=_CHAT),
     "reserve.code_prompt": Rule(roles=STAFF, via=_CHAT),
-    "reserve.peer_admin_opened": Rule(roles=frozenset({"peer_admin"}), via=_CHAT),
+    "reserve.peer_admin_opened": Rule(roles=frozenset({"peer_admin"}), via=_CHAT, fenced=True),
     "reserve.gw_sections": _OWN,
     "reserve.gw_snapshot_in": _OWN,
     "reserve.after_gateway_change": _OWN,

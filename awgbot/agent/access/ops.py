@@ -14,17 +14,28 @@
   открыта кому-то через другого поставщика (что администратор с терминала её
   зовёт); `via` слышит только тот, у кого роль есть, — ему это и нужно знать,
   чтобы пойти правильным путём;
+- `fenced` — после `via` и до разбора аргументов: о сервере без кворума слышит
+  тот, кому действие иначе было бы можно, а годятся ли аргументы и чья цель, под
+  ограждением не узнать;
 - `owner` — последним и после разбора аргументов (это решает диспетчер): чужая,
   несуществующая и неназванная цель — одно слово.
+
+Ограждение. Сервер, лишённый кворума, решений в базу не пишет, а тело действия
+успело бы совершить своё на хосте — поэтому действию отказывают здесь, до тела,
+кто бы ни звал: чат, терминал, ключ API. Исполняются только действия, которым
+это разрешила запись политики (`Rule.fenced`); чтения не закрываются. Лишён ли
+сервер кворума, модуль не знает сам — спрашивает порт сборки (`fenced`); порта
+нет — сборка без пары серверов, ограждения в ней не бывает.
 """
 from __future__ import annotations
 
 import contextlib
+import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Callable, ContextManager, Final, Mapping, TypeGuard
 
 from awgbot.agent.access.api import Owners
-from awgbot.agent.access.model import NO_RULE, OWNER, ROLE, VIA, ProfileId, RoleName, Who
+from awgbot.agent.access.model import FENCE_UNREAD, FENCED, NO_RULE, OWNER, ROLE, VIA, ProfileId, RoleName, Who
 from awgbot.agent.access.policy import POLICY, STAFF, Rule
 from awgbot.agent.identity import api as identity_api
 from awgbot.agent.identity.model import Participant, Provider
@@ -34,6 +45,8 @@ from awgbot.proto.types import SHAPES, Actor
 
 if TYPE_CHECKING:
     from awgbot.proto.dispatch import Op, Session       # диспетчер тянет транспорт — модулю нужны только имена типов
+
+log = logging.getLogger("awgbot.agent")
 
 # порядок ролей в ответе `whoami` — от широких прав к узким
 _ROLE_ORDER: Final[tuple[RoleName, ...]] = ("admin", "peer_admin", "user", "holder")
@@ -91,16 +104,20 @@ _NOBODY: Final = _Seen(None, frozenset(), None, None, "")
 class Access:
     def __init__(self, *, identity: identity_api.Api, owners: Owners,
                  actor: Callable[[], str | None] = call_actor, policy: Mapping[str, Rule] = POLICY,
-                 snapshot: Callable[[], ContextManager[None]] | None = None) -> None:
+                 snapshot: Callable[[], ContextManager[None]] | None = None,
+                 fenced: Callable[[], bool] | None = None) -> None:
         """`actor` — кто действует в текущем вызове (для `whoami`); `policy` —
         записи прав по операциям; `snapshot` — читающая транзакция ядра: под
         ней участник, его роли и профили одной проверки читаются одним
-        состоянием базы. Без неё каждое чтение — своё."""
+        состоянием базы. Без неё каждое чтение — своё. `fenced` — лишён ли
+        сервер кворума сейчас (порт сборки к паре серверов); не назван — пары
+        в сборке нет, действия по ограждению не проверяются."""
         self._identity: Final = identity
         self._owners: Final = owners
         self._actor: Final = actor
         self._policy: Final = policy
         self._snapshot: Final = snapshot
+        self._fenced: Final = fenced
 
     def _scope(self) -> ContextManager[None]:
         return self._snapshot() if self._snapshot is not None else contextlib.nullcontext()
@@ -153,6 +170,21 @@ class Access:
                 raise _denied(ROLE)
         if rule.via and actor.partition(":")[0] not in rule.via:
             raise _denied(VIA)
+        if self._fenced is not None and not rule.fenced and op.kind == "act":
+            self._unfenced(op.name, self._fenced)
+
+    @staticmethod
+    def _unfenced(op: str, fenced: Callable[[], bool]) -> None:
+        """Действие вне перечня политики идёт дальше, только если сервер кворума не лишён.
+        Порт не ответил — действие тоже не исполняется: «не узнал» — не «не ограждён», а
+        тело успело бы сделать на хосте то, что база под ограждением не запишет."""
+        try:
+            on = fenced()
+        except Exception:                                # noqa: BLE001 — порт соседа: любой его сбой — «не узнал»
+            log.exception("%s: ограждён ли сервер, прочитать не удалось — действие не исполнено", op)
+            raise ApiError("unavailable", {"why": FENCE_UNREAD}) from None
+        if on:
+            raise _denied(FENCED)
 
     def authorize_args(self, session: "Session", actor: str | None, op: "Op", kwargs: Mapping[str, object]) -> None:
         rule = self._policy.get(op.name)
