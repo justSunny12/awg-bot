@@ -75,7 +75,8 @@ def test_an_event_is_issued_by_one_path_only():
 
 def test_the_probe_sees_a_notification_with_a_name():
     _emitted, noted = _paths()
-    assert len(noted) > 20, "прежних уведомлений с именем события почти не найдено — разбор слеп"
+    # перечень сокращается с каждой переведённой областью; пока прежний путь есть, разбор его видит
+    assert len(noted) > 3, "прежних уведомлений с именем события почти не найдено — разбор слеп"
 
 
 def test_every_after_ack_of_the_catalog_is_wired_or_still_on_the_former_path():

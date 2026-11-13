@@ -19,7 +19,9 @@ import shutil
 import pytest
 
 from awgbot.common import config, settings
+from awgbot.proto import events as ev
 from awgbot.util import timeutil
+from tests import eventkit
 from tests.integration.test_gwkeep_channel import Agent, Wire, _gw_traffic, _keep, _offer, _replace_device
 
 pytestmark = pytest.mark.integration
@@ -167,8 +169,8 @@ def test_a_failed_silent_apply_sends_nothing_and_says_why(server, conf, tmp_path
     w.hello()
     assert new.sent == [] and _keep(server) == before
     assert settings.get("quiet_hours.quiet_hours_start") == 23
-    assert w.notes == ["⚠️ Настройки шлюза с сервера AWG не применены: нет места — остались текущие, копия на "
-                       "сервере цела; повторю при следующем подключении к серверу"]
+    [row] = eventkit.queued(new.s)                        # слова — шаблон события; здесь — что и почему
+    assert row.kind == ev.evt_backup_gateway_settings_not_returned and "нет места" in str(row.fields), row
     new.close()
 
 
@@ -277,7 +279,8 @@ def test_the_silent_install_note_goes_without_sound(server, conf, tmp_path, monk
     new = Agent(tmp_path, monkeypatch, fresh=True, name="new")
     w = Wire(server, 1, new, monkeypatch)
     w.hello()
-    assert len(w.notes) == 1 and w.silent == [True], (w.notes, w.silent)
+    [row] = eventkit.queued(new.s)
+    assert (row.kind, row.urgency) == (ev.evt_backup_gateway_settings_returned, "silent"), row
     new.close()
 
 
