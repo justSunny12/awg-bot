@@ -71,6 +71,20 @@ def _identifiers(src: str) -> Counter:
     return out
 
 
+def _bare(src: str) -> Counter:
+    """Имена файла, взятые сами по себе (импорт, присваивание, вызов по имени) — так выглядит
+    реэкспорт; обращение через модуль (`common.general(...)`) — употребление, не реэкспорт."""
+    out = Counter()
+    for node in ast.walk(ast.parse(src)):
+        if isinstance(node, ast.Name):
+            out[node.id] += 1
+        elif isinstance(node, ast.alias):
+            out[node.name.rsplit(".", 1)[-1]] += 1
+            if node.asname:
+                out[node.asname] += 1
+    return out
+
+
 def _modules(bot: pathlib.Path) -> list[pathlib.Path]:
     return [*sorted((bot / "texts").rglob("*.py")), *sorted((bot / "keyboards").glob("*.py")),
             *sorted((bot / "sections").glob("*.py"))]
@@ -82,7 +96,7 @@ def dead_names(pkg_root: pathlib.Path = PKG) -> list[str]:
     code = {p: _ALL.sub("", p.read_text(encoding="utf-8")) for p in pkg_root.rglob("*.py")}
     # ссылки файла — его идентификаторы без его же определений
     refs_in = {p: _identifiers(src) - _definitions(src) for p, src in code.items()}
-    counts = {p: _identifiers(src) for p, src in code.items()}
+    counts: dict[pathlib.Path, Counter] = {}
     readers_of: dict[str, list[pathlib.Path]] = {}
     out = []
     for mod in _modules(bot):
@@ -99,10 +113,12 @@ def dead_names(pkg_root: pathlib.Path = PKG) -> list[str]:
         for name in sorted(_public_names(code[mod])):
             refs = sum(refs_in[p][name] for p in readers)
             if reexport is not None:
-                refs -= counts[reexport][name]
                 outer = reexport.parent.parent / "__init__.py"          # texts/__init__ над texts/routing
-                if outer.exists() and outer in counts:
-                    refs -= counts[outer][name]
+                for init in (reexport, outer):
+                    if init in code:
+                        if init not in counts:
+                            counts[init] = _bare(code[init])
+                        refs -= min(counts[init][name], refs_in[init][name])
             if refs == 0:
                 out.append(f"{mod.relative_to(bot)}:{name}")
     return out

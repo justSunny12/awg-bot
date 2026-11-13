@@ -166,7 +166,7 @@ def test_the_gateway_gets_no_executor(tmp_path):
         gw = GatewayServices(d)
         assert not hasattr(gw.agent, "updates") and isinstance(gw.agent.updates_self, SelfUpdate)
         assert {name for name, _api, _impl in serve.modules(gw.agent)} == {"identity", "access", "gw",
-                                                                            "notify.eventq"}
+                                                                            "notify.eventq", "settings"}
     finally:
         d.close()
 

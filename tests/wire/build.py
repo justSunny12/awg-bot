@@ -269,7 +269,9 @@ class Wire:
         """Примесь сервера keep поверх заглушки базы: блок слота (или нет)."""
         from awgbot.domain.services.gwchannel.keep import KeepMixin
         db = _MemDb([self._gw()], [self._dev()])
-        obj = _mixin(KeepMixin, db=db)
+        # шлюз эталона — с ботом: вопрос о копии настроек человек видит в его чате, события сервера нет
+        obj = _mixin(KeepMixin, db=db, gateway_bot_is_off=lambda self, slot: False,
+                     gwlink_agent_caps=lambda self, slot: [], gwlink_snapshot=lambda self, slot: {"cfg": {}})
         if block is not None:
             obj._gwkeep_save(SLOT, block)
         return obj

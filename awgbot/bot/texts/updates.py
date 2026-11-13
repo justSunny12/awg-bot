@@ -17,17 +17,6 @@ def changelog_details(body: str, header: str = "", header_len: int = 200, tag: s
     return _changelog_block(body, header or " " * header_len, tag)
 
 
-def update_available(tag: str, body: str, installed: str | None = None) -> str:
-    """Уведомление о доступной новой версии — цели набора обновлений. Тело — её
-    changelog; пропущенные ступени не перечисляются: старшая версия включает
-    правки младших. installed — от чего («сейчас»): выпуск набора."""
-    from awgbot.common import config
-    from awgbot.domain.notices.updates import _repo
-    from awgbot.render import updates as _render
-    return _render.available(tag, body, installed if installed is not None else config.INSTALLED_VERSION,
-                             _repo() if tag else "")
-
-
 def _seen_date(seen: str) -> str:
     from awgbot.render import timeutil
     return timeutil.iso_date_ui(seen)
@@ -54,7 +43,7 @@ def updates_notify_toast(*, enabled: bool) -> str:
 
 __all__ = [
     "_TG_LIMIT", "CHANGELOG_URL", "release_url", "changelog_link", "_changelog_block", "_ver",
-    "update_applied", "update_not_applied", "changelog_details", "update_available",
+    "update_applied", "update_not_applied", "changelog_details",
     "UPDATE_NOTHING", "UPDATE_STARTING", "UPDATES_MUTED_TOAST", "update_blocked_toast",
     "updates_notify_toast", "UPDATE_TARGET_CHANGED_TOAST", "UPDATE_CHECK_FAILED_TOAST",
     "update_skipped_lines", "_seen_date"]

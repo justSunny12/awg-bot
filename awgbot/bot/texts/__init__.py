@@ -57,7 +57,7 @@ from .routing import (
     routing_granted_holder_notice, routing_revoked_holder_notice,
     ROUTING_REVOKED_NOTICE)
 from .updates import (
-    update_available, release_url, UPDATE_NOTHING, UPDATE_STARTING, UPDATES_MUTED_TOAST,
+    release_url, UPDATE_NOTHING, UPDATE_STARTING, UPDATES_MUTED_TOAST,
     update_blocked_toast, updates_notify_toast, update_applied, update_not_applied, changelog_details, CHANGELOG_URL,
     UPDATE_TARGET_CHANGED_TOAST, UPDATE_CHECK_FAILED_TOAST, update_skipped_lines)
 from .client import (
@@ -165,7 +165,7 @@ __all__ = [
     "routing_add_report", "routing_sites_text", "routing_clear_ask", "ROUTING_UNAVAILABLE", "ROUTING_NOT_ALLOWED_ADMIN",
     "routing_gateway_warning", "ROUTING_DISABLE_CONFIRM", "ROUTING_GRANTED_NOTICE",
     "routing_granted_holder_notice", "routing_revoked_holder_notice",
-    "ROUTING_REVOKED_NOTICE", "update_available", "UPDATE_NOTHING", "UPDATE_STARTING", "UPDATES_MUTED_TOAST",
+    "ROUTING_REVOKED_NOTICE", "UPDATE_NOTHING", "UPDATE_STARTING", "UPDATES_MUTED_TOAST",
     "update_blocked_toast", "updates_notify_toast", "update_applied", "changelog_details", "CHANGELOG_URL",
     "UPDATE_TARGET_CHANGED_TOAST", "UPDATE_CHECK_FAILED_TOAST", "update_skipped_lines",
     "update_not_applied", "greeting_guest", "held_devices_tail", "device_delete_ask", "device_card_own",
