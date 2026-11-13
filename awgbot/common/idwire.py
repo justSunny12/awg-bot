@@ -60,6 +60,12 @@ def check_descriptor(raw: object) -> list[dict[str, str]]:
     return out
 
 
+def account(subject: object) -> int | None:
+    """Номер аккаунта Telegram из строки привязки или актора; не по форме номера — `None`."""
+    s = str(subject or "")
+    return int(s) if _SUBJECT.match(s) else None
+
+
 def subjects(descriptor: list[dict[str, str]]) -> list[str]:
     """Номера привязок описателя — по порядку."""
     return [entry["s"] for entry in descriptor]

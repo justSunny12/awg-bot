@@ -27,6 +27,7 @@ from awgbot.agent.traffic.model import DeviceUsage
 from awgbot.bot import keyboards as kb
 from awgbot.bot import paging, texts
 from awgbot.bot.callbacks import Menu
+from awgbot.common import idwire
 from awgbot.proto.errors import ApiError
 from awgbot.proto.frame import MAX_BATCH
 
@@ -91,7 +92,7 @@ def _person(party: Party | None) -> tuple[str, str, str, int | None]:
     chat = next((b for b in party.bindings if b.provider == _CHAT), None)
     if chat is None:
         return party.name, "", "", None
-    return party.name, chat.label, chat.handle, int(chat.subject) if chat.subject.isdigit() else None
+    return party.name, chat.label, chat.handle, idwire.account(chat.subject)
 
 
 def view(device: Device, use: DeviceUsage | None = None, parties: Parties | None = None) -> DeviceView:
@@ -119,7 +120,7 @@ def profile_of(who: Who) -> int | None:
 def account_of(who: Who) -> int:
     """Номер аккаунта чата из актора «кто я» (`telegram:<номер>`); не он — 0."""
     _, _, number = str(who.actor).partition(":")
-    return int(number) if number.isdigit() else 0
+    return idwire.account(number) or 0
 
 
 def gone(error: ApiError) -> bool:
