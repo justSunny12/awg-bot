@@ -17,7 +17,7 @@ from awgbot.bot import paging, texts, ui
 from awgbot.bot.callbacks import DeviceCB, Menu, PresetCB
 from awgbot.bot.errors import error_line, spoken
 from awgbot.bot.filters import RoleFilter
-from awgbot.bot.inputs import TRAFFIC_GB_MAX, parse_uint
+from awgbot.bot.inputs import DEVICE_NAME_MAX, TRAFFIC_GB_MAX, parse_uint
 from awgbot.bot.handlers.common import (
     ask_here, call, content_finisher, drop_message, edit, reask, send_device_config)
 from awgbot.bot.screens import bridge, with_note
@@ -126,6 +126,9 @@ async def client_device_edit_name_apply(message: Message, agent, who, store, sta
     await call(store.add_content_msg_id, message.chat.id, message.message_id)
     if not name:
         await reask(message, store, state, texts.NAME_EMPTY)
+        return
+    if len(name) > DEVICE_NAME_MAX:                   # договор длиннее не примет — переспросить словами
+        await reask(message, store, state, texts.name_too_long(DEVICE_NAME_MAX))
         return
     data = await state.get_data()
     await state.clear()

@@ -80,7 +80,7 @@ from .client import (
     pause_emergency_code, pause_entered_summary, pause_unavailable,
     pause_limit_exhausted, pause_resumed_self, PAUSE_WARNING_LINE,
     add_device_prompt, device_created, device_limit_prompt, device_limit_other_prompt,
-    device_limit_over, NUMBER_BAD, NAME_EMPTY, limit_note, name_note, device_name_prompt,
+    device_limit_over, NUMBER_BAD, NAME_EMPTY, name_too_long, limit_note, name_note, device_name_prompt,
     SUB_PAYLOAD, DEV_PAYLOAD, device_link)
 from .admin import (
     traffic_profiles_page, rf_traffic_line, client_devices_header, RF_PAYLOAD, TRAFFIC_PAYLOAD, UPD_PAYLOAD,
@@ -183,7 +183,7 @@ __all__ = [
     "CODE_NO_ARG", "grace_activated_client", "GRACE_STALE", "grace_activated_admin", "pause_ask",
     "pause_other_prompt", "pause_days_bad", "pause_emergency_code", "pause_entered_summary", "pause_unavailable",
     "pause_limit_exhausted", "pause_resumed_self", "PAUSE_WARNING_LINE", "add_device_prompt", "device_created",
-    "device_limit_prompt", "device_limit_other_prompt", "device_limit_over", "NUMBER_BAD", "NAME_EMPTY", "limit_note",
+    "device_limit_prompt", "device_limit_other_prompt", "device_limit_over", "NUMBER_BAD", "NAME_EMPTY", "name_too_long", "limit_note",
     "name_note", "device_name_prompt", "SUB_PAYLOAD", "DEV_PAYLOAD", "device_link",
     "traffic_profiles_page", "rf_traffic_line", "client_devices_header", "RF_PAYLOAD", "TRAFFIC_PAYLOAD",
     "UPD_PAYLOAD", "UNASSIGNED_PAYLOAD", "ONLINE_PAYLOAD", "EXPIRING_PAYLOAD", "REFRESH_PAYLOAD", "month_label",

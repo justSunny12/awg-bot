@@ -170,6 +170,21 @@ async def test_rename_is_an_agent_action_of_the_presser_under_the_key_of_the_mes
     assert texts.name_note("Phone", "Tablet") in _sent(chat)[-1]
 
 
+async def test_a_name_longer_than_the_contract_takes_is_asked_again_without_an_action(fake, world):
+    from typing import get_args
+
+    from awgbot.agent.devices.model import Name
+    from awgbot.bot.inputs import DEVICE_NAME_MAX
+    from awgbot.proto.types import Max
+    assert [m.n for m in get_args(Name)[1:] if isinstance(m, Max)] == [DEVICE_NAME_MAX]
+    chat, _ = world
+    await chat.press(DeviceCB(action="edit_name", device_id=DEVICE))
+    await chat.say("N" * (DEVICE_NAME_MAX + 1))
+    assert texts.name_too_long(DEVICE_NAME_MAX) in _sent(chat)[-1] and not fake.acts
+    await chat.say("N" * DEVICE_NAME_MAX)
+    assert [d.args["name"] for d in fake.acts] == ["N" * DEVICE_NAME_MAX]
+
+
 async def test_a_refused_rename_says_the_words_of_the_registry(fake, world):
     fake.refuse("devices.rename", "failed", {"why": "no_device"})
     chat, _ = world

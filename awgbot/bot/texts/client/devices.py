@@ -210,6 +210,10 @@ NUMBER_BAD = "⚠️ Нужно целое число ГБ"
 NAME_EMPTY = "⚠️ Имя пустое — пришли ещё раз"
 
 
+def name_too_long(limit: int) -> str:
+    return f"⚠️ Имя длиннее {limit} знаков — пришли короче"
+
+
 def limit_note(old_bytes: int, new_bytes: int, profile_limit_bytes: int = 0) -> str:
     """Итог правки лимита первой строкой карточки: «✅ Лимит трафика: ∞ → 50 ГБ»;
     снят у профиля с лимитом — «✅ Лимит трафика: 50 ГБ → ∞ (не более 100 ГБ —
