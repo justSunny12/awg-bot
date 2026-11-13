@@ -406,7 +406,8 @@ def test_the_snapshot_strips_exactly_what_the_registry_marks_out():
     assert reg.state_forms(backup="out") == (FORMER_KEYS[:2] + ("rsv_jrn_out", "rsv_jrn_in") + TAIL_KEYS[:2]
                                              + FORMER_KEYS[4:] + TAIL_KEYS[2:])
     assert set(reg.state_forms(backup="out")) == set(FORMER_KEYS) | set(TAIL_KEYS)
-    assert reg.state_prefixes(backup="out") == (listsnap.PREFIX,)
+    # сверх прежнего — адрес сервера, которым до него достучался шлюз: факт этого хоста, в копию не идёт
+    assert reg.state_prefixes(backup="out") == (listsnap.PREFIX, "gwlink_srv_ep_")
     assert reg.tables("backup", "out") == FORMER_TABLES
 
 
