@@ -187,13 +187,7 @@ awgbot.runtime.main.guest -> aiogram.enums
 awgbot.runtime.main.guest -> aiogram.exceptions
 awgbot.runtime.main.startup -> aiogram
 awgbot.runtime.main.startup -> aiogram.types
-awgbot.runtime.pollctl -> aiogram.client.session.middlewares.base
-awgbot.runtime.pollctl -> aiogram.exceptions
-awgbot.runtime.pollctl -> aiogram.methods
 awgbot.runtime.scheduler.backup -> aiogram.exceptions
 awgbot.runtime.scheduler.backup -> aiogram.types
 awgbot.runtime.tgsession -> aiogram.client.session.aiohttp
 awgbot.runtime.tgsession -> aiogram.exceptions
-awgbot.runtime.webhook -> aiogram.types
-awgbot.runtime.webhook -> aiogram.webhook.aiohttp_server
-awgbot.runtime.webhook -> aiogram.webhook.security

@@ -29,6 +29,7 @@ OPENER_HOMES = {"awgbot/agent/reserve/package/seal.py", "awgbot/util/rsvkeys.py"
 # модули гостя и обёртки зоны: всё, что работает в гостевом режиме
 GUEST_SIDE = (
     "awgbot/runtime/main/guest.py", "awgbot/runtime/webhook.py", "awgbot/runtime/pairlink/guestctl.py",
+    "awgbot/bot/tg/webhook.py",
     "awgbot/runtime/scheduler/guest.py", "awgbot/agent/reserve/guest/guest.py", "awgbot/infra/rsvzone.py",
     "awgbot/bot/handlers/guest.py", "awgbot/bot/handlers/settings/reserve/guest.py", "awgbot/bot/texts/reserve/guest.py",
 )
