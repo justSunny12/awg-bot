@@ -22,7 +22,8 @@
 
 В каталог, где пишет чужой владелец (хранилище и диск гостевого экземпляра),
 файл кладётся только закладкой (`place`): путь не разбирается по имени, ссылка
-на любом звене — отказ, владелец и права — у файла с первого байта.
+на любом звене — отказ, владелец и права — у файла с первого байта; переименование там
+(`rename`) — по тому же правилу.
 """
 from __future__ import annotations
 
@@ -95,6 +96,9 @@ class Host(Protocol):
         владелец (`(uid, gid)`, `None` — свой) и права — у файла с первого байта.
         `source` — байты или дескриптор соседа (обычный файл, с начала); длиннее
         `limit` — отказ `limit`, на месте ничего не меняется. Ответ — число байт."""
+    def rename(self, folder: str, name: str, to: str) -> bool:
+        """Переименовать `name` в `to` внутри `folder`, открытого как у `place`; ссылка на месте имени
+        переносится сама, её цель не трогается. `name` нет — `False`."""
 
 
 def tail(text: str) -> str:
@@ -356,6 +360,10 @@ class LinuxHost:
         finally:
             os.close(dfd)
         return done
+
+    def rename(self, folder: str, name: str, to: str) -> bool:
+        from awgbot.core.os.dirfd import rename_in     # он берёт отсюда открытие каталога без ссылок
+        return rename_in(folder, name, to)
 
 
 def open_dir_nofollow(folder: str) -> int:

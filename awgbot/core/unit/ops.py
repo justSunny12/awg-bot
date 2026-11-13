@@ -11,18 +11,21 @@
 человек только что заменил. Правка атомарна (запись 0600 и подмена), затем
 `daemon-reload`; не перечитались — прежний текст назад: иначе «не
 применилось» при новых значениях в файле — худший исход, следующая доставка
-увидела бы «совпало» и ничего бы не перезапустила.
+увидела бы «совпало» и ничего бы не перезапустила. Файл и юнит адаптера части
+бота (`adapter_*`) — в `adapter.py`.
 """
 from __future__ import annotations
 
 import logging
 import re
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Callable, Final
 
 from awgbot.common import timeouts
 from awgbot.core.os.host import Host, tail
-from awgbot.core.unit.model import GW_UNIT, UnitEnvLine, UnitEnvPut, UnitState
+from awgbot.core.unit.adapter import BOT_DIR, Adapters
+from awgbot.core.unit.model import GW_UNIT, Adapter, AdapterPut, Settle, UnitEnvLine, UnitEnvPut, UnitState
 from awgbot.proto.errors import ApiError, invalid
+from awgbot.proto.types import Fd
 
 if TYPE_CHECKING:
     from awgbot.core.os.applylock import ApplyLock
@@ -97,13 +100,19 @@ def rewrite(text: str, lines: tuple[UnitEnvLine, ...]) -> str:
 
 
 class Units:
-    def __init__(self, host: Host, *, unit_dir: str = UNIT_DIR, lock: "ApplyLock | None" = None) -> None:
+    def __init__(self, host: Host, *, unit_dir: str = UNIT_DIR, lock: "ApplyLock | None" = None,
+                 bot_dir: str = BOT_DIR, bot_ids: Callable[[], tuple[int, int] | None] | None = None) -> None:
         """`lock` — замок обвязки шлюза: правка строк её юнита идёт под ним
         (прогон юнита иначе мог бы прочитать юнит до правки и записать после неё
-        прежние строки); идущая транзакция аплинка его уже держит."""
+        прежние строки); идущая транзакция аплинка его уже держит. `bot_dir` — каталог
+        части бота (файл адаптера), `bot_ids` — владелец файла адаптера (по умолчанию —
+        пользователь части бота)."""
         self._host: Final = host
         self._dir: Final = unit_dir
         self._lock: Final = lock
+        # юнит адаптера перезапускается и останавливается по тем же правилам, что `restart`
+        self._adapters: Final = Adapters(host, restart=self.restart, no_wait=NO_WAIT, queue_s=QUEUE_S,
+                                         wait_s=RESTART_S, folder=bot_dir, ids=bot_ids)
 
     def state(self, name: str) -> UnitState:
         _unit(name)
@@ -180,6 +189,15 @@ class Units:
             raise
         log.info("юнит %s: строки окружения переписаны — %s", name, ", ".join(ln.key for ln in lines))
         return UnitEnvPut(True, prev)
+
+    def adapter_put(self, adapter: Adapter, secret: Fd) -> AdapterPut:
+        return self._adapters.put(adapter, secret)
+
+    def adapter_settle(self, adapter: Adapter, accepted: bool) -> Settle:
+        return self._adapters.settle(adapter, accepted)
+
+    def adapter_off(self, adapter: Adapter) -> bool:
+        return self._adapters.off(adapter)
 
     def _read(self, name: str) -> str | None:
         try:

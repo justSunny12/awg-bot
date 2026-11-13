@@ -424,7 +424,8 @@ def test_operation_kinds_and_time_classes():
     в классе действия (минута) ответ не дождался бы конца прогона."""
     ops = ops_of(unit_api.Api, "unit")
     assert {n: kind_of(f) for n, f in ops.items()} == {"state": "read", "env": "read", "restart": "act",
-                                                        "env_put": "act"}
+                                                        "env_put": "act", "adapter_put": "act",
+                                                        "adapter_settle": "act", "adapter_off": "act"}
     assert time_ms(ops["restart"]) == timeouts.CLASS_MS["script"]
     assert time_ms(ops["state"]) == time_ms(ops["env"]) == timeouts.CLASS_MS["read"]
 

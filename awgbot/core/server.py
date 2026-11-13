@@ -118,6 +118,8 @@ def build(host: Host, desired: Desired, *, awg_dir: str = AWG_DIR, state: Path |
     out.add("route", route_api.Api, route)
     out.add("dns", dns_api.Api, dns)
     lock = ApplyLock(gw_lock)                                 # замок обвязки шлюза: правка юнита и транзакция аплинка
+    # файл и юнит адаптера части бота (`unit.adapter_*`) — только агенту хоста: токен приходит от него
+    # дескриптором; гость, процесс открытия резерва и терминал этих операций не видят
     units = Units(host, lock=lock)
     out.add("unit", unit_api.Api, units)
     gw_link = GwLink(host, units, lock, scripts=scripts, jobs=jobs,

@@ -55,11 +55,11 @@ _GUEST_INACTIVE = Done(3, "inactive\n", "")
 class Event:
     """Шаг журнала подставного хоста.
 
-    `kind` — `run`, `write`, `place`, `remove`, `mkdir`, `chmod` или `rmdir`. У запуска —
+    `kind` — `run`, `write`, `place`, `remove`, `mkdir`, `chmod`, `rmdir` или `rename`. У запуска —
     `argv`, `stdin`, `env` (ровно то, что назвал вызывающий, без системного `PATH` и
     локали) и `timeout`; у записи — `path`, `data`, `mode`; у закладки — ещё `owner`
     (`(uid, gid)` или `None`); у удаления — `path`; у каталога и смены прав — `path` и
-    `mode`; у удаления каталога — `path`."""
+    `mode`; у удаления каталога — `path`; у переименования — `path` и `to`."""
     kind: str
     argv: tuple[str, ...] = ()
     stdin: bytes | None = None
@@ -69,6 +69,7 @@ class Event:
     data: bytes | None = None
     mode: int | None = None
     owner: tuple[int, int] | None = None
+    to: str = ""
 
 
 @dataclass
@@ -306,6 +307,28 @@ class FakeHost:
         if owner is not None:
             self.owners[path] = owner[0]
         return len(buf)
+
+    def rename(self, folder: str, name: str, to: str) -> bool:
+        """Переименование в каталоге: те же проверки имён, что у настоящего; ссылка на звене пути
+        к каталогу (`links`) — `OSError` ELOOP; ссылка на месте имени переезжает ссылкой (вместе с
+        записью в `files`, если она есть), владелец — с ней; имени нет — `False`; шаг журнала —
+        `rename` (`path` — откуда, `to` — куда)."""
+        absolute(folder)
+        for one in (name, to):
+            if not one or "/" in one or one in (".", "..") or "\0" in one:
+                raise ValueError(f"имя файла {one!r}: одно звено пути")
+        parts = folder.strip("/").split("/")
+        if any("/" + "/".join(parts[:i]) in self.links for i in range(1, len(parts) + 1)):
+            raise OSError(errno.ELOOP, "Too many levels of symbolic links", folder)
+        src, dst = f"{folder.rstrip('/')}/{name}", f"{folder.rstrip('/')}/{to}"
+        if src not in self.files and src not in self.links:
+            return False
+        self.events.append(Event("rename", path=src, to=dst))
+        for table in (self.files, self.links, self.owners):
+            table.pop(dst, None)
+            if src in table:
+                table[dst] = table.pop(src)
+        return True
 
 
 
