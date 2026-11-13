@@ -21,5 +21,6 @@ awgbot/common/quorum/probe.py: agent
 awgbot/common/quorum/timing.py: agent
 awgbot/common/quorum/voter.py: agent
 awgbot/common/rsvsize.py: core
+awgbot/common/scriptout.py: agent
 awgbot/common/shamir.py: agent
 awgbot/common/tokenwire.py: agent
