@@ -22,7 +22,7 @@ from typing import Any, Final, Iterable, Sequence
 from awgbot.agent.identity.model import BindingRef
 from awgbot.agent.subscription.model import DaysPlan, Sub
 from awgbot.agent.users.model import Profile, Recipient
-from awgbot.common import config
+from awgbot.common import config, idwire
 from awgbot.proto.frame import MAX_BATCH
 from awgbot.render import timeutil
 
@@ -93,7 +93,7 @@ class Look:
 def address(bindings: Sequence[BindingRef]) -> int | None:
     """Номер Telegram участника — по первой его привязке Telegram; нет — `None`."""
     chat = next((b for b in bindings if b.provider == _CHAT), None)
-    return int(chat.subject) if chat is not None and chat.subject.isdigit() else None
+    return idwire.account(chat.subject) if chat is not None else None
 
 
 async def bot_name(bot: Any) -> str:

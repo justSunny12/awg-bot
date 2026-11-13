@@ -254,7 +254,7 @@ def test_every_operation_of_the_eight_contracts_has_a_row_in_the_table():
     extra = sorted(set(EXPECT) - set(SIGNATURES))
     assert not missing, f"операции без строки в таблице: {missing}"
     assert not extra, f"строки таблицы без операции в договоре: {extra}"
-    assert len(EXPECT) == 88, len(EXPECT)
+    assert len(EXPECT) == 91, len(EXPECT)
 
 
 # ── отдельные случаи ─────────────────────────────────────────────────────────

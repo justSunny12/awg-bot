@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from aiogram import F
 from aiogram.fsm.context import FSMContext
-from aiogram.types import CallbackQuery, Message
+from aiogram.types import CallbackQuery
 from awgbot.bot import texts
 from awgbot.bot import ui
 from awgbot.bot.roles import MAIN
@@ -13,7 +13,7 @@ from awgbot.bot import keyboards as kb
 from awgbot.bot.callbacks import SetCB
 from awgbot.bot.handlers import settingscore as core
 from awgbot.domain.services import ServiceError
-from awgbot.bot.handlers.common import call, edit, send_menu, ask_here
+from awgbot.bot.handlers.common import call, edit, send_menu
 from awgbot.bot.inputs import PORT_MAX, parse_uint
 
 log = logging.getLogger("awgbot.handlers.settings")

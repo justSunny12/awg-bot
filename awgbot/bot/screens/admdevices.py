@@ -27,6 +27,7 @@ from typing import Any, Final
 from awgbot.agent.access.model import Who
 from awgbot.agent.devices.model import Device, Parties, Party
 from awgbot.agent.users.model import NO_PROFILE, Profile
+from awgbot.common import idwire
 from awgbot.bot import keyboards as kb
 from awgbot.bot import paging, texts
 from awgbot.bot.callbacks import ClientCB, Menu
@@ -51,7 +52,7 @@ class Owner:
 def owner_of(profile: Profile, party: Party | None = None) -> Owner:
     """Вид профиля из ответа `users.get`; `party` — сторона устройства (аккаунт владельца)."""
     chat = next((b for b in party.bindings if b.provider == _CHAT), None) if party is not None else None
-    tg = int(chat.subject) if chat is not None and chat.subject.isdigit() else None
+    tg = idwire.account(chat.subject) if chat is not None else None
     return Owner(id=int(profile.id), name=profile.name, is_service=int(profile.service),
                  device_limit=int(profile.device_limit), admin=bool(profile.admin), tg_id=tg)
 
