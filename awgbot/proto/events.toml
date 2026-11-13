@@ -6,7 +6,7 @@
 [evt_subscription_expired]
 audience = ["user", "holder", "admin"]
 ttl = "none"
-thread = "subscription:{profile}"
+thread = "subscription:{profile}:{device}"   # держателю — нить на устройство: два его устройства одного профиля — два сообщения
 actions = ["open:subscription", "do:extend"]
 [evt_subscription_expired.fields]
 profile = "profile"
@@ -32,7 +32,7 @@ label = "3 дня"
 variants = ["dated", "forever"]
 audience = ["user", "holder"]
 ttl = "24h"
-thread = "subscription:{profile}"
+thread = "subscription:{profile}:{device}"
 clears = true
 [evt_subscription_extended.fields]
 profile = "profile"
@@ -63,16 +63,16 @@ days = "int"
 [evt_subscription_paused]
 audience = ["holder"]
 ttl = "none"
-thread = "subscription_pause:{profile}"
+thread = "subscription_pause:{profile}:{device}"
 [evt_subscription_paused.fields]
 profile = "profile"
 device = "device?"
 
 [evt_subscription_resumed]
-variants = ["auto", "email_code", "by_admin"]
+variants = ["auto", "email_code", "by_admin", "by_owner"]
 audience = ["user", "holder"]
 ttl = "24h"
-thread = "subscription_pause:{profile}"
+thread = "subscription_pause:{profile}:{device}"
 clears = true
 actions = ["open:subscription"]
 [evt_subscription_resumed.fields]
@@ -81,6 +81,8 @@ device = "device?"
 at = "moment"
 days = "int?"
 end = "moment?"
+[evt_subscription_resumed.variant.by_owner]
+audience = ["holder"]                   # владелец снял приостановку сам: ему — итог на экране, держателям — событие
 
 # ── traffic ─────────────────────────────────────────────────────────────────────
 

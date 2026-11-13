@@ -282,7 +282,7 @@ CATALOG: Final[Mapping[str, tuple[str, ...]]] = {
     evt_subscription_extended: ("dated", "forever"),
     evt_subscription_grace_taken: (),
     evt_subscription_paused: (),
-    evt_subscription_resumed: ("auto", "email_code", "by_admin"),
+    evt_subscription_resumed: ("auto", "email_code", "by_admin", "by_owner"),
     evt_traffic_bonus_granted: (),
     evt_traffic_month_reset: (),
     evt_traffic_quota_exceeded: ("admin_device", "device", "handed_device", "admin_profile", "profile", "profile_no_bonus"),

@@ -557,3 +557,14 @@ def test_the_action_of_an_undeliverable_event_runs_in_the_transaction_of_the_out
     assert w.ev.ack(TG, seq, FAILED_OTHER) is False and calls == [seq, seq]
     other, = w.ev.emit("evt_health_gone")
     assert w.ev.ack(TG, other) and w.state(other) == "acked" and calls == [seq, seq]
+
+
+def test_events_of_one_family_with_different_optional_parts_do_not_replace_each_other():
+    """Настоящий каталог: держателю двух устройств одного профиля — два ждущих события (нить на
+    устройство), а повтор о том же устройстве заменяет ждущее."""
+    from awgbot.proto import events_load
+    record = events_load.catalog()["evt_subscription_expired"].resolved("")
+    assert record.thread is not None
+    keys = [record.thread.key({"profile": {"id": 7, "name": "A"}, **({"device": {"id": d, "name": "D"}} if d else {})})
+            for d in (11, 12, 11, 0)]
+    assert len(set(keys)) == 3 and keys[0] == keys[2]

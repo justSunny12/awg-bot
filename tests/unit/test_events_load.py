@@ -174,7 +174,7 @@ BAD = {
     "override_foreign_field": ("evt_health_x", 'variants = ["a"]\n[evt_health_x.variant.a]\nthread = "t"'),
     "override_field_retyped": ("evt_health_x", 'variants = ["a"]\n[evt_health_x.fields]\nn = "int"\n'
                                                '[evt_health_x.variant.a]\nfields = { n = "str" }'),
-    "thread_optional_hole": ("evt_health_x", 'thread = "a:{n}"\n[evt_health_x.fields]\nn = "int?"'),
+    "dedup_optional_hole": ("evt_health_x", 'dedup = "a:{n}"\n[evt_health_x.fields]\nn = "int?"'),
     "sample_unknown_field": ("evt_health_x", '[evt_health_x.sample]\nn = 1'),
     "sample_wrong_type": ("evt_health_x", '[evt_health_x.fields]\nn = "int"\n[evt_health_x.sample]\nn = "one"'),
     "renamed_shape": ("evt_health_x", 'renamed_from = ["old"]'),
@@ -245,3 +245,13 @@ def test_fields_are_checked_against_the_schema_of_the_variant():
     assert "version" in (el.check_fields(one, {**good, "version": "five"}) or "")
     problem = el.check_fields(one, {**good, "version": "five"})
     assert problem is not None and "five" not in problem, "значение поля попало в слово отказа"
+
+
+def test_a_thread_key_may_take_an_optional_field_and_is_empty_without_it():
+    """Нить с необязательным полем: событие без поля и событие с полем — разные ключи одного семейства."""
+    record = el.catalog()["evt_subscription_expired"].resolved("")
+    assert record.thread is not None and record.thread.family == "subscription"
+    with_device = record.thread.key({"profile": {"id": 7, "name": "A"}, "device": {"id": 11, "name": "B"}})
+    other = record.thread.key({"profile": {"id": 7, "name": "A"}, "device": {"id": 12, "name": "C"}})
+    without = record.thread.key({"profile": {"id": 7, "name": "A"}})
+    assert (with_device, other, without) == ("subscription:7:11", "subscription:7:12", "subscription:7:")

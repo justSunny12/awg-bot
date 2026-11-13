@@ -120,12 +120,16 @@ class Template:
         return self.text.split(":", 1)[0]
 
     def key(self, fields: Mapping[str, object], variant: str = "") -> str:
-        """Ключ по полям события. У поля-ссылки в ключ идёт номер."""
+        """Ключ по полям события. У поля-ссылки в ключ идёт номер; необязательного поля в
+        событии нет — на его месте пусто (нить: событие без устройства и событие об устройстве —
+        разные ключи одного семейства)."""
         def put(found: re.Match[str]) -> str:
             name = found.group(1)
             if name == VARIANT_HOLE:
                 return variant
-            value = fields[name]
+            value = fields.get(name)
+            if value is None:
+                return ""
             return str(value["id"]) if isinstance(value, Mapping) else str(value)
         return _HOLE.sub(put, self.text)
 
@@ -222,7 +226,10 @@ def _ttl(kind: str, text: str, urgency: str, fields: Mapping[str, str], where: s
     return Ttl("span", span=span)
 
 
-def _template(kind: str, text: str, fields: Mapping[str, str], where: str) -> Template | None:
+def _template(kind: str, text: str, fields: Mapping[str, str], where: str, *,
+              may_miss: bool = False) -> Template | None:
+    """`may_miss` — подстановкой может быть необязательное поле (нить); у склейки (`dedup`) — нет:
+    ключ «один раз» из поля, которого может не быть, склеил бы разное."""
     if not text:
         return None
     holes = tuple(_HOLE.findall(text))
@@ -233,7 +240,7 @@ def _template(kind: str, text: str, fields: Mapping[str, str], where: str) -> Te
             continue
         if name not in fields:
             raise _bad(kind, where, f"подстановки {name!r} нет среди полей")
-        if item_of(fields[name]) is not None or optional(fields[name]):
+        if item_of(fields[name]) is not None or (optional(fields[name]) and not may_miss):
             raise _bad(kind, where, f"подстановка {name!r} — список или необязательное поле, в ключ не идёт")
     return Template(text, holes)
 
@@ -353,7 +360,7 @@ def _record(kind: str, raw: Mapping[str, Any]) -> Record:
     base = Resolved(
         kind=kind, variant="", area=area, side=str(side), audience=audience, urgency=urgency,
         ttl=_ttl(kind, _typed(kind, raw, "ttl", str, "", ""), urgency, fields, "ttl"),
-        thread=_template(kind, thread_text, fields, "thread"), clears=clears,
+        thread=_template(kind, thread_text, fields, "thread", may_miss=True), clears=clears,
         dedup=_template(kind, dedup_text, fields, "dedup"), once=found.group(1) if found else "",
         escalate=_escalate(kind, raw.get("escalate", ""), "escalate"), mail_now=mail_now,
         actions=_actions(kind, raw.get("actions", []), "actions"), after_ack=after_ack,
@@ -387,7 +394,7 @@ def _record(kind: str, raw: Mapping[str, Any]) -> Record:
             kind=kind, variant=variant, area=area, side=str(side),
             audience=_audience(kind, over["audience"], f"{where}.audience") if "audience" in over else audience,
             urgency=v_urgency, ttl=ttl,
-            thread=_template(kind, thread_text, own, "thread"), clears=clears,
+            thread=_template(kind, thread_text, own, "thread", may_miss=True), clears=clears,
             dedup=_template(kind, dedup_text, own, "dedup"), once=base.once,
             escalate=_escalate(kind, over["escalate"], f"{where}.escalate") if "escalate" in over else base.escalate,
             mail_now=_typed(kind, over, "mail_now", bool, mail_now, f"{where}."),

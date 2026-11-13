@@ -129,7 +129,7 @@ OLD = {
     ("evt_subscription_extended", "forever", "holder"): lambda s, m: blocks._friend_unblocked_text(s["device"]["name"]),
     ("evt_subscription_paused", "", "holder"): lambda s, m: sub_notes._pause_friend_started(s["device"]["name"]),
     **{("evt_subscription_resumed", v, "holder"): (lambda s, m: sub_notes._pause_friend_ended(s["device"]["name"]))
-       for v in ("auto", "email_code", "by_admin")},
+       for v in ("auto", "email_code", "by_admin", "by_owner")},
     ("evt_subscription_resumed", "auto", "user"): lambda s, m: sub_notes._pause_auto_ended_client(s["days"], _end(s)),
     ("evt_subscription_resumed", "email_code", "user"): lambda s, m: sub_notes._pause_by_code_client(s["days"]),
     ("evt_subscription_resumed", "by_admin", "user"): lambda s, m: admin_notices.pause_lifted_notice(_end(s)),
