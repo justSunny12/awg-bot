@@ -1,5 +1,5 @@
 """server.py — виды основного бота вне слотов (админ): имена SSH-доступа, которые
-не резолвятся, и кто потеряет связь при завершении переезда профилей."""
+не резолвятся, и кто потеряет связь при завершении переезда профилей (над агентом)."""
 from __future__ import annotations
 
 from awgbot.bot import ui
@@ -22,11 +22,20 @@ async def fwunres(services, ref: int, key: str, chat_id: int) -> View | None:
 
 async def migdrop(services, ref: int, key: str, chat_id: int) -> View | None:
     """«профиль — устройство»: недавно активные, кто ещё не подключился на новой
-    конфигурации, — то же, что называет подтверждение «🚚 Завершить переезд?»."""
+    конфигурации, — то же, что называет подтверждение «🚚 Завершить переезд?».
+    Читает агент одной пачкой (состояние рычага и что произойдёт при завершении);
+    вне события (вид позван напрямую) — прежние чтения."""
+    from awgbot.bot.screens import bridge
     from awgbot.bot.texts.fmt import _e
-    if not await call(services.migration_running):
+    agent = bridge.get("agent")
+    if agent is not None:
+        from awgbot.bot.screens import migration as mg
+        running, dropped = await mg.dropped(agent)
+    else:
+        running = await call(services.migration_running)
+        dropped = (await call(services.migration_finish_preview))[1] if running else []
+    if not running:
         return View(title="", empty=tl.MIGRATION_NOT_RUNNING, back=ui.back(SetCB(sec="svc")))
-    _pairs, dropped, _twinless = await call(services.migration_finish_preview)
     return View(title=tl.MIGDROP_TITLE, rows=[_e(x) for x in dropped], count=str(len(dropped)) if dropped else "",
                 empty=tl.MIGDROP_EMPTY, back=ui.back(SetCB(sec="mig", act="do", key="finish")))
 

@@ -21,6 +21,7 @@ import pytest
 from awgbot.bot.callbacks import GwSlotCB, SetCB
 from awgbot.bot.handlers import settings as sh
 from awgbot.domain.services import ServiceError
+from tests.botagent import Thin
 from tests.conftest import FakeCallback, FakeMessage
 from tests.e2e.test_gateway_slots_ui import _acb, _settled, _slot1, _slot2, slots
 
@@ -38,9 +39,10 @@ async def test_migration_start_refusal_is_shown_in_the_chat(services, mig, fake_
     def dns_down(prefix):
         raise RuntimeError("dnsmasq не стартовал")
     monkeypatch.setattr(services, "private_dns_on_migration_start", dns_down)
+    services.ensure_admin_client()                     # администратор — участник: экран переезда ему
     msg = FakeMessage(chat_id=1, user_id=1, bot=fake_bot)
     cb = FakeCallback(message=msg, user_id=1, bot=fake_bot)
-    await sh.migration_action(cb, SetCB(sec="mig", act="do", key="start!"), services)
+    await Thin(services, 1, role="admin")(sh.migration_action, cb, SetCB(sec="mig", act="do", key="start!"))
     assert services.migration_running() is False
     shown = [t for kind, t, _ in msg.sent if kind == "edit_text"]
     assert shown, "отказ старта не оставил записи в чате"

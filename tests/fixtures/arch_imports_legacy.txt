@@ -50,8 +50,6 @@ awgbot.bot.handlers.restore -> awgbot.domain.notices.fleet
 awgbot.bot.handlers.restore -> awgbot.domain.selfupdate.marks
 awgbot.bot.handlers.restore -> awgbot.domain.services
 awgbot.bot.handlers.routing -> awgbot.util.textfmt
-awgbot.bot.handlers.settings.actions -> awgbot.domain.migration
-awgbot.bot.handlers.settings.actions -> awgbot.domain.services
 awgbot.bot.handlers.settings.actions -> awgbot.infra.awglock
 awgbot.bot.handlers.settings.actions -> awgbot.runtime.rsvactions
 awgbot.bot.handlers.settings.gwjoin -> awgbot.domain.notices.backup

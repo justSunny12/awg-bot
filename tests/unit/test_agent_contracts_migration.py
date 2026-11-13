@@ -21,11 +21,11 @@ from awgbot.proto.ops import kind_of, ops_of
 
 pytestmark = pytest.mark.unit
 
-OWN = {"migration.watch", "migration.greeting", "migration.birth_twin", "migration.restart_done",
-       "migration.promoted_pop"}
+OWN = {"migration.watch", "migration.greeting", "migration.birth_twin", "migration.restart_done"}
 READS = {"migration.state", "migration.progress", "migration.pending", "migration.overview",
          "migration.profile_devices", "migration.profile_progress", "migration.start_preview",
-         "migration.finish_preview", "migration.moved_devices", "migration.orphans", "migration.greeting"}
+         "migration.finish_preview", "migration.moved_devices", "migration.orphans", "migration.orphan_names",
+         "migration.greeting"}
 
 
 def _ops() -> dict[str, typing.Callable[..., object]]:

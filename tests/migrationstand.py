@@ -271,6 +271,9 @@ class _Reserve:
     def away(self) -> bool:
         return self.w.away
 
+    def peer(self) -> str:
+        return "DUMMY-peer"
+
     def refusal(self, error: BaseException) -> BaseException | None:
         return self.w.refusal
 

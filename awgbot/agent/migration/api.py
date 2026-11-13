@@ -62,13 +62,18 @@ class Api(Protocol):
     def orphans(self) -> list[DeviceId]:
         """Двойники без исходного устройства — след прерванного переезда."""
 
+    @read
+    def orphan_names(self) -> list[DeviceName]:
+        """Те же двойники по именам — профиль и устройство; профиля нет — «?»."""
+
     # ── действия администратора ───────────────────────────────────────────────
     @act(time="script")
     def prepare(self, port: Port | None, subnet_prefix: Annotated[str, Max(15)]) -> Prepared:
         """Поднять второй интерфейс под переезд и записать его в настройки. Порт
         и подсеть не названы (`None`, пусто) — случайный высокий порт и первая
         свободная подсеть. Отказы: `failed{why: guest}` (гостевой экземпляр),
-        `reserve_away | reserve_hosting`, `blocked` (`data.blocked`), `port`,
+        `reserve_away | reserve_hosting` (`data.peer`), `blocked` (`data.blocked`;
+        при `generation` — `data.generation`), `port`,
         `no_name` (свободного имени интерфейса нет), `subnet`, `script`
         (`data.detail`), `settings` (ключи не записались в настройки, интерфейс
         откатан; `data.detail`)."""
@@ -78,17 +83,17 @@ class Api(Protocol):
         """Включить переезд: заморозить состав и родить двойников живым
         устройствам. Повторное включение досоздаёт недостающих. Отказы:
         `failed{why: guest}` (гостевой экземпляр), `reserve_away |
-        reserve_hosting`, `not_prepared` (второго интерфейса нет), `busy`
-        (другой процесс переезда уже идёт), `resolver` (резолвер на втором
-        интерфейсе не запустился; `data.detail`)."""
+        reserve_hosting` (`data.peer`), `not_prepared` (второго интерфейса нет),
+        `busy` (другой процесс переезда уже идёт; `data.doing` — что идёт),
+        `resolver` (резолвер на втором интерфейсе не запустился; `data.detail`)."""
 
     @act(time="script")
     def cancel(self) -> int:
         """Отменить переезд: двойники снимаются, старый интерфейс остаётся
         основным. Ответ — сколько двойников снято. Отказы: `failed{why: guest}`
-        (гостевой экземпляр), `reserve_away | reserve_hosting`, `blocked`
-        (переезд затеян сменой ядра — не отменяется), `busy` (другой процесс
-        переезда уже идёт)."""
+        (гостевой экземпляр), `reserve_away | reserve_hosting` (`data.peer`),
+        `blocked` (переезд затеян сменой ядра — не отменяется; `data.generation`),
+        `busy` (другой процесс переезда уже идёт; `data.doing`)."""
 
     @act(time="script")
     def finish(self) -> Finished:
@@ -96,8 +101,8 @@ class Api(Protocol):
         работать, второй интерфейс становится основным (службе нужен
         перезапуск). Не закрытое этим вызовом (`failed` ответа) доберёт повтор.
         Отказы: `failed{why: guest}` (гостевой экземпляр), `reserve_away |
-        reserve_hosting`, `not_running` (переезд не идёт), `busy` (другой процесс
-        переезда уже идёт)."""
+        reserve_hosting` (`data.peer`), `not_running` (переезд не идёт), `busy`
+        (другой процесс переезда уже идёт; `data.doing`)."""
 
     @act
     def dedup_twins(self) -> int:
@@ -123,7 +128,7 @@ class Api(Protocol):
         есть — он же. Гостевому экземпляру не отказывает (двойник — в его зоне и
         базе). Отказы `failed{why}`: `no_device` (устройства нет), `conflict` (база
         не приняла строку двойника), `reserve_away | reserve_hosting` (запись
-        решения отложена резервом), `peer` (служба хоста не добавила пир;
+        решения отложена резервом; `data.peer`), `peer` (служба хоста не добавила пир;
         `data.detail`)."""
 
     @act

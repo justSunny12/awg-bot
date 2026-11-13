@@ -37,6 +37,8 @@ from awgbot.domain import gwcfg
 from awgbot.runtime import linkserver
 from awgbot.runtime.linkserver.common import _Session
 from awgbot.util import gwlink, wgconf
+from awgbot.agent.migration.model import Finished, FinishPreview
+from tests.botagent import Thin
 from tests.conftest import FakeCallback, FakeMessage, FakeState
 from tests.e2e import test_gateway_slots_ui as _slots_ui
 from tests.e2e.test_gateway_slots_ui import _slot1, _slot2
@@ -561,17 +563,20 @@ async def test_finish_dialog_names_the_gateway_still_on_the_old_uplink(services,
     Telegram."""
     monkeypatch.setattr(services, "migration_available", lambda: True)
     monkeypatch.setattr(services, "migration_running", lambda: True)
-    monkeypatch.setattr(services, "migration_finish_preview", lambda: (0, [], []))
+    monkeypatch.setattr(services.agent.migration, "finish_preview",
+                        lambda: FinishPreview(pairs=0, dropped=[], twinless=[]))
     monkeypatch.setattr(services, "gwcfg_old_uplink",
                         lambda: [("NASPi", {"username": "naspi_gw_bot", "name": "NASPi"}, 1)])
+    services.ensure_admin_client()                     # администратор — участник: экран переезда ему
+    thin = Thin(services, ADMIN, role="admin")
     cb, nav = _acb(fake_bot)
-    await sh.migration_action(cb, SetCB(sec="mig", act="do", key="finish"), services)
+    await thin(sh.migration_action, cb, SetCB(sec="mig", act="do", key="finish"))
     text = _edits(nav)[-1][0]
     assert "⚠️ NASPi ещё на прежнем аплинке: после завершения бот шлюза потеряет Telegram" in text, text
     assert 'href="https://t.me/naspi_gw_bot"' in text, text
     monkeypatch.setattr(services, "gwcfg_old_uplink", lambda: [])
     cb, nav = _acb(fake_bot)
-    await sh.migration_action(cb, SetCB(sec="mig", act="do", key="finish"), services)
+    await thin(sh.migration_action, cb, SetCB(sec="mig", act="do", key="finish"))
     assert "прежнем аплинке" not in _edits(nav)[-1][0]
 
 
@@ -583,11 +588,12 @@ async def test_finish_sends_no_file_to_any_slot(services, slots, fake_bot, monke
     _slot1(services, pi); _slot2(services, pi2)
     services.gwlink_session_opened(1, "3.3.0", 2, ["cfg1", "confirm1"])
     got = _bundles(services, monkeypatch)
-    monkeypatch.setattr(services, "migration_finish", lambda: (1, 0, []))
+    monkeypatch.setattr(services.agent.migration, "finish", lambda: Finished(pairs=1, dropped=[], failed=[]))
     monkeypatch.setattr(services, "migration_available", lambda: True)
     monkeypatch.setattr(services, "migration_running", lambda: True)
+    services.ensure_admin_client()
     cb, nav = _acb(fake_bot)
-    await sh.migration_action(cb, SetCB(sec="mig", act="do", key="finish!"), services)
+    await Thin(services, ADMIN, role="admin")(sh.migration_action, cb, SetCB(sec="mig", act="do", key="finish!"))
     assert got == [], f"файлы ушли слотам {got}"
     assert not any(s[0] == "document" for s in nav.sent)
 

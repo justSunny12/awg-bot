@@ -16,6 +16,9 @@ import pytest
 from awgbot.bot.callbacks import SetCB
 from awgbot.bot.handlers import settings as sh
 from awgbot.bot.texts import migration as tm
+from awgbot.agent.migration.model import FinishPreview
+from awgbot.common import config
+from tests.botagent import Thin
 from tests.e2e.test_gateway_rekey_ui import _acb, _edits
 
 pytestmark = pytest.mark.e2e
@@ -27,7 +30,8 @@ BOT_B = {"username": "DUMMY_b_gw_bot", "name": "DUMMY"}
 def _finish(services, monkeypatch, old, off):
     monkeypatch.setattr(services, "migration_available", lambda: True)
     monkeypatch.setattr(services, "migration_running", lambda: True)
-    monkeypatch.setattr(services, "migration_finish_preview", lambda: (0, [], []))
+    monkeypatch.setattr(services.agent.migration, "finish_preview",
+                        lambda: FinishPreview(pairs=0, dropped=[], twinless=[]))
     monkeypatch.setattr(services, "gwcfg_old_uplink", lambda: list(old))
     monkeypatch.setattr(services, "gateway_bot_is_off", lambda slot: slot in off)
     monkeypatch.setattr(services, "gwlink_agent_caps", lambda slot: [])
@@ -35,8 +39,9 @@ def _finish(services, monkeypatch, old, off):
 
 
 async def _text(services, fake_bot) -> str:
+    services.ensure_admin_client()                     # администратор — участник: экран переезда ему
     cb, nav = _acb(fake_bot)
-    await sh.migration_action(cb, SetCB(sec="mig", act="do", key="finish"), services)
+    await Thin(services, config.ADMIN_ID, role="admin")(sh.migration_action, cb, SetCB(sec="mig", act="do", key="finish"))
     return _edits(nav)[-1][0]
 
 

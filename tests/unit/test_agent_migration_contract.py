@@ -82,6 +82,9 @@ class _Reserve:
     def away(self) -> bool:
         return self._away
 
+    def peer(self) -> str:
+        return "DUMMY-peer"
+
     def refusal(self, error: BaseException) -> BaseException | None:
         return None
 

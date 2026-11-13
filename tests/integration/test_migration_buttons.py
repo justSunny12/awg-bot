@@ -24,9 +24,11 @@ async def test_stale_finish_button_is_refused(services, mig, make_active_client,
     _seen(services, twin.id, ago_days=0)
     services.migration_cancel()                          # орфан остался жить
 
+    from tests.botagent import Thin
+    services.ensure_admin_client()                       # администратор — участник: экран переезда ему
     cb = FakeCallback(message=FakeMessage(chat_id=1, user_id=1, bot=fake_bot),
                       user_id=1, bot=fake_bot)
-    await sh.migration_action(cb, SetCB(sec="mig", act="do", key="finish!"), services)
+    await Thin(services, 1, role="admin")(sh.migration_action, cb, SetCB(sec="mig", act="do", key="finish!"))
     assert services.db.get_device(dc.device_id) is not None, \
         "устаревшая кнопка выполнила завершение"
     assert twin.public_key in mig.peers_by_iface["awg1"]
@@ -36,10 +38,12 @@ def _press(services, key, fake_bot):
     """Нажать кнопку раздела переезда. Возвращает (cb, message)."""
     from awgbot.bot.callbacks import SetCB
     from awgbot.bot.handlers import settings as sh
+    from tests.botagent import Thin
     from tests.conftest import FakeCallback, FakeMessage
+    services.ensure_admin_client()                       # администратор — участник: экран переезда ему
     msg = FakeMessage(chat_id=1, user_id=1, bot=fake_bot)
     cb = FakeCallback(message=msg, user_id=1, bot=fake_bot)
-    return sh.migration_action(cb, SetCB(sec="mig", act="do", key=key), services), cb, msg
+    return Thin(services, 1, role="admin")(sh.migration_action, cb, SetCB(sec="mig", act="do", key=key)), cb, msg
 
 
 async def test_start_only_asks_and_does_not_change_issue_yet(services, mig, fake_bot,

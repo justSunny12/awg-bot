@@ -72,6 +72,9 @@ class Migration:
     def orphans(self) -> list[DeviceId]:
         return [int(d.id) for d in part_exits.orphans(self)]
 
+    def orphan_names(self) -> list[DeviceName]:
+        return _contract.orphan_names(self)
+
     # ── договор: действия администратора ─────────────────────────────────────
     def prepare(self, port: Port | None, subnet_prefix: Annotated[str, Max(15)]) -> Prepared:
         return _contract.prepare(self, port, subnet_prefix)

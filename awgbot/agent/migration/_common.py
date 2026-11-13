@@ -101,8 +101,10 @@ class _Lever:
     @contextmanager
     def __call__(self, verb: str) -> Iterator[None]:
         if not self._lock.acquire(blocking=False):
-            raise ServiceErrorMigration(f"процесс переезда уже {self.busy or 'меняется'} — дождись окончания операции",
-                                        why=BUSY)
+            doing = self.busy or "меняется"
+            # что идёт — и в данных отказа: слова договору рисует тот, кто показывает
+            raise ServiceErrorMigration(f"процесс переезда уже {doing} — дождись окончания операции",
+                                        why=BUSY, data={"doing": doing})
         self.busy = verb
         try:
             yield

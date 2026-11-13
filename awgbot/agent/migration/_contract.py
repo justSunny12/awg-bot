@@ -45,18 +45,24 @@ def failed(why: str, **data: object) -> ApiError:
 
 
 def coded(e: ServiceErrorMigration) -> Optional[ApiError]:
-    """Отказ тела с причиной договора — кодом (подробность обрезана пределом
-    договора); без причины — `None`: отказ уходит как есть."""
+    """Отказ тела с причиной договора — кодом, данные тела — с ним (каждое
+    обрезано пределом договора: подробность исполнителя, что идёт у занятого
+    рычага); без причины — `None`: отказ уходит как есть."""
     if not e.why:
         return None
-    if "detail" in e.data:
-        return failed(e.why, detail=clip(e.data["detail"], DETAIL_MAX))
-    return failed(e.why)
+    return failed(e.why, **{k: clip(v, DETAIL_MAX) for k, v in e.data.items()})
 
 
-def _reserve(m: Migration) -> str:
-    """Чей отказ резерва: мои пользователи у второго сервера пары — или его здесь."""
-    return AWAY if m.p.reserve.away() else HOSTING
+def _reserve(m: Migration) -> ApiError:
+    """Отказ резерва кодом: чей он (мои пользователи у второго сервера пары — или
+    его здесь) и имя второго сервера — слова отказа его называют."""
+    return failed(AWAY if m.p.reserve.away() else HOSTING, peer=m.p.reserve.peer())
+
+
+def _generation(m: Migration) -> ApiError:
+    """Переезд затеян сменой ядра — кодом с поколением, на которое он идёт:
+    слова отказа его называют."""
+    return failed(BLOCKED, blocked="generation", generation=m.p.generation.target())
 
 
 # ── проверки до тела ─────────────────────────────────────────────────────────
@@ -76,7 +82,7 @@ def refuse_host(m: Migration) -> None:
     try:
         m.p.reserve.refuse_if_away()
     except ServiceError:
-        raise failed(_reserve(m)) from None
+        raise _reserve(m) from None
 
 
 def blocked(m: Migration) -> Optional[Blocked]:
@@ -151,6 +157,13 @@ def finish_preview(m: Migration) -> FinishPreview:
     return FinishPreview(pairs=pairs, dropped=names(dropped), twinless=names(twinless))
 
 
+def orphan_names(m: Migration) -> list[DeviceName]:
+    """Двойники, пережившие отмену, — по именам, одним проходом (имя профиля —
+    один раз на профиль; профиля нет — «?»)."""
+    owners: dict[int, str] = {}
+    return names([part_exits.owned(m, dev, owners) for dev in part_exits.orphans(m)])
+
+
 def started(res: MigrationStart) -> Started:
     return Started(started=res.started, born=res.born, already=res.already, devices=res.cohort_devices,
                    profiles=res.cohort_clients, failed=names(res.failed_names))
@@ -192,6 +205,8 @@ def prepare(m: Migration, port: Optional[Port], subnet_prefix: str) -> Prepared:
     host_only(m)
     refuse_host(m)
     why = blocked(m)
+    if why == "generation":
+        raise _generation(m)
     if why is not None:
         raise failed(BLOCKED, blocked=why)
     if port is not None and not 1 <= int(port) <= 65535:
@@ -238,7 +253,7 @@ def cancel(m: Migration) -> int:
     host_only(m)
     refuse_host(m)
     if part_state.generation_driven(m):
-        raise failed(BLOCKED, blocked="generation")
+        raise _generation(m)
     try:
         return m._cancel()
     except ServiceErrorMigration as e:                    # рычаг занят
@@ -282,7 +297,7 @@ def birth_twin(m: Migration, device: int) -> int:
         raise
     except Exception as e:                                # noqa: BLE001
         if at == [part_start.REFUSED_RESERVE]:
-            raise failed(_reserve(m)) from None
+            raise _reserve(m) from None
         if at == [part_start.REFUSED_PEER]:
             raise failed(PEER, detail=clip(e, DETAIL_MAX)) from None
         raise

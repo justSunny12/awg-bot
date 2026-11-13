@@ -282,6 +282,7 @@ POLICY: Final[Mapping[str, Rule]] = {
     "migration.finish_preview": Rule(roles=ADMINS),
     "migration.moved_devices": Rule(roles=ADMINS),
     "migration.orphans": Rule(roles=ADMINS),
+    "migration.orphan_names": Rule(roles=ADMINS),
     "migration.prepare": Rule(roles=ADMINS),
     "migration.start": Rule(roles=ADMINS),
     "migration.cancel": Rule(roles=ADMINS),
@@ -291,7 +292,8 @@ POLICY: Final[Mapping[str, Rule]] = {
     "migration.greeting": _OWN,
     "migration.birth_twin": _OWN,
     "migration.restart_done": _OWN,
-    "migration.promoted_pop": _OWN,
+    # интерфейс, ставший основным на финале, — слово администратору под итогом завершения в чате
+    "migration.promoted_pop": Rule(roles=ADMINS),
     # backups: копии ведёт администратор — фраза, копия кнопкой, осмотр присланной и восстановление;
     # такты, события соседей, итог восстановления и слияние возврата — модулям своего процесса
     "backups.state": Rule(roles=ADMINS),

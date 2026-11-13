@@ -106,9 +106,11 @@ async def _finish_through_the_handler(services, fake_bot, make_active_client, mo
     calls: list = []
     monkeypatch.setattr(services, "set_restart_wait", lambda c_, m: calls.append(("wait", c_, m)))
     monkeypatch.setattr(services, "restart_bot", lambda: calls.append(("restart",)))
+    from tests.botagent import Thin
+    services.ensure_admin_client()                       # администратор — участник: экран переезда ему
     nav = FakeMessage(chat_id=config.ADMIN_ID, user_id=config.ADMIN_ID, bot=fake_bot)
     cb = FakeCallback(message=nav, user_id=config.ADMIN_ID, bot=fake_bot)
-    await sh.migration_action(cb, SetCB(sec="mig", act="do", key="finish!"), services)
+    await Thin(services, config.ADMIN_ID, role="admin")(sh.migration_action, cb, SetCB(sec="mig", act="do", key="finish!"))
     return c, nav, calls
 
 

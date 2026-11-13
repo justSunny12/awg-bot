@@ -126,9 +126,13 @@ async def _drift_note(services, bot):
 # ── переезд: 25 недавно активных не подключились на новой конфигурации ─────
 
 def _dropped(services, mp):
+    from awgbot.agent.migration.model import DeviceName, FinishPreview
     who = _mig_running(services, mp)
     names = [_long(f"Ксюша — iPhone {i}") for i in range(25)]
-    services.migration_finish_preview = lambda: ([], list(names), [])
+    # экран и список читают агента: «что произойдёт при завершении» — подменой операции модуля
+    dropped = [DeviceName(*n.split(" — ", 1)) for n in names]
+    mp.setattr(services.agent.migration, "finish_preview",
+               lambda: FinishPreview(pairs=0, dropped=list(dropped), twinless=[]))
     services.gwcfg_old_uplink = lambda: []
     return who
 

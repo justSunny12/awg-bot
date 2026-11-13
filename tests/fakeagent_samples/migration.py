@@ -15,6 +15,7 @@ SAMPLES = {
     "finish_preview": fill(m.FinishPreview),
     "greeting": None,
     "moved_devices": [],
+    "orphan_names": [],
     "orphans": [],
     "overview": fill(m.Overview, rows=[m.ProfileRow(profile=PROFILE, moved=0, live=1)]),
     "pending": [],

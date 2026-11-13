@@ -125,6 +125,8 @@ TERMINAL_ACTS: Final[Mapping[str, frozenset[str]]] = {
 # из «🛡 SSH-доступ» — то же: у прежних обёрток вокруг них только слова отказа.
 # Новое устройство: SSH к хосту и записи резолвера для устройства администратора делает само тело
 # (порт сборки), конфиг бот читает отдельно — у прежней обёртки сверх этого были только слова.
+# прежнего слоя не было, кроме слов отказа (они у бота). Переезд профилей: включение, отмена, завершение и
+# имя интерфейса, ставшего основным, — обёртки прежнего слоя звали тела модуля как есть.
 BOT_ACTS: Final = frozenset({
     "devices.add",
     "devices.handover",
@@ -133,6 +135,10 @@ BOT_ACTS: Final = frozenset({
     "gw.answer",
     "gw.repair",
     "identity.label_put",
+    "migration.cancel",
+    "migration.finish",
+    "migration.promoted_pop",
+    "migration.start",
     "notify.mail.check",
     "notify.mail.forget",
     "notify.mail.send_test",

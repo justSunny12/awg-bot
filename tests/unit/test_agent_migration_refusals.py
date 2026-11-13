@@ -52,7 +52,7 @@ def test_a_busy_lever_is_the_busy_code(st, op):
     t.start()
     try:
         assert st.w.entered.wait(5)
-        assert _refused(getattr(st.mig, op)) == {"why": mm.BUSY}
+        assert _refused(getattr(st.mig, op)) == {"why": mm.BUSY, "doing": "запускается"}   # что идёт — для слов
         with pytest.raises(ServiceErrorMigration):
             getattr(st.mig, f"_{op}")()                  # прежний слой — прежним отказом
     finally:
@@ -105,7 +105,7 @@ def test_a_refused_twin_row_is_the_conflict_code(st):
 def test_a_twin_row_refused_by_the_reserve_is_its_code(st, away, why):
     dev = st.device(1, "a")
     st.w.conflict, st.w.refusal, st.w.away = True, LookupError("DUMMY-following"), away
-    assert _refused(lambda: st.mig.birth_twin(dev.id)) == {"why": why}
+    assert _refused(lambda: st.mig.birth_twin(dev.id)) == {"why": why, "peer": "DUMMY-peer"}   # имя — для слов
     with pytest.raises(LookupError) as e:
         st.mig._birth_twin(dev)
     assert e.value is st.w.refusal, "прежний слой — отказ резерва как есть"

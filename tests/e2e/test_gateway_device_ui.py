@@ -15,6 +15,8 @@ from awgbot.bot.handlers import admin as ah
 from awgbot.bot.handlers import settings as sh
 from awgbot.common import config, settings
 from awgbot.util import gwsign
+from awgbot.agent.migration.model import DeviceName, Finished
+from tests.botagent import Thin
 from tests.conftest import FakeCallback, FakeMessage, FakeState
 from tests.e2e.test_gateway_slots_ui import _code_ok, _join_msgs
 
@@ -219,13 +221,17 @@ async def test_migration_finish_sends_no_file_to_the_gateway(services, fake_bot,
     _slot1(services, pi.id)
     monkeypatch.setattr(services, "migration_available", lambda: True)
     monkeypatch.setattr(services, "migration_running", lambda: True)
-    monkeypatch.setattr(services, "migration_finish", lambda: (1, 0, []))
+    services.ensure_admin_client()                     # администратор — участник: экран переезда ему
+    monkeypatch.setattr(services.agent.migration, "finish", lambda: Finished(pairs=1, dropped=[], failed=[]))
     cb, nav = _acb(fake_bot)
-    await sh.migration_action(cb, SetCB(sec="mig", act="do", key="finish!"), services)
+    await Thin(services, config.ADMIN_ID, role="admin")(sh.migration_action, cb,
+                                                        SetCB(sec="mig", act="do", key="finish!"))
     assert not any(s[0] == "document" for s in nav.sent), "после финала переезда выдан файл"
-    monkeypatch.setattr(services, "migration_finish", lambda: (0, 0, ["x"]))
+    monkeypatch.setattr(services.agent.migration, "finish",
+                        lambda: Finished(pairs=0, dropped=[], failed=[DeviceName(profile="DUMMY", device="x")]))
     cb, nav = _acb(fake_bot)
-    await sh.migration_action(cb, SetCB(sec="mig", act="do", key="finish!"), services)
+    await Thin(services, config.ADMIN_ID, role="admin")(sh.migration_action, cb,
+                                                        SetCB(sec="mig", act="do", key="finish!"))
     assert not any(s[0] == "document" for s in nav.sent), "с ошибками финала файл не выдаём"
 
 

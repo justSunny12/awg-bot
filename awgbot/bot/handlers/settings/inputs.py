@@ -6,16 +6,14 @@ import logging
 from aiogram import F
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
-from awgbot.bot import store
 from awgbot.bot import texts
 from awgbot.bot import ui
 from awgbot.bot.roles import MAIN
 from awgbot.bot import keyboards as kb
 from awgbot.bot.callbacks import SetCB
-from awgbot.bot.states import MigrationPort
 from awgbot.bot.handlers import settingscore as core
 from awgbot.domain.services import ServiceError
-from awgbot.bot.handlers.common import call, edit, send_menu, ask_here, cleanup_content, reask
+from awgbot.bot.handlers.common import call, edit, send_menu, ask_here
 from awgbot.bot.inputs import PORT_MAX, parse_uint
 
 log = logging.getLogger("awgbot.handlers.settings")
@@ -57,14 +55,9 @@ async def private_dns_action(cb: CallbackQuery, callback_data: SetCB, services, 
 
 
 # ── ввод порта для переезда ──────────────────────────────────────────────────
-# Регистрируется РАНЬШЕ общего edit_value: тот ловит любой act == "edit", а
-# ключ "port" в SETTINGS_BOUNDS не значится — кнопка «Задать порт» упиралась бы
-# в «Кнопка устарела — открой раздел заново».
-@router.callback_query(SetCB.filter((F.sec == "mig_prep") & (F.act == "edit")))
-async def migration_port_ask(cb: CallbackQuery, state: FSMContext, services):
-    await state.set_state(MigrationPort.value)
-    await ask_here(cb, services, state, texts.MIGRATION_ASK_PORT, "set_mig_prep")
-    await cb.answer()
+# Обработчики — над клиентом агента (migprep); импорт здесь задаёт их место в
+# порядке регистрации: РАНЬШЕ общего edit_value (тот ловит любой act == "edit").
+from .migprep import migration_port_ask, migration_port_received  # noqa: E402,F401
 
 
 # ── порт SSH ─────────────────────────────────────────────────────────────────
@@ -99,21 +92,6 @@ async def _migration_prepare(cb: CallbackQuery, services, want_port: str = "") -
     # перезапуск — по кнопке: бот читает интерфейсы при старте, а момент
     # выбирает человек («⬅️ Позже» — раздел напомнит)
     await send_menu(cb.message, services, texts.migration_prepared(res), kb.restart_now_or_later())
-
-
-@router.message(MigrationPort.value)
-async def migration_port_received(message: Message, state: FSMContext, services):
-    raw = (message.text or "").strip()
-    await call(store.of(services).add_content_msg_id, message.chat.id, message.message_id)
-    port = parse_uint(raw, 1, PORT_MAX)
-    if port is None:
-        await reask(message, services, state, "⚠️ Порт — число от 1 до 65535, попробуй ещё раз")
-        return
-    await state.clear()
-    d = await call(services.migration_prepare_data, port)
-    await cleanup_content(message.bot, services, message.chat.id)
-    await send_menu(message, services, texts.migration_prepare_intro(d),
-                    kb.migration_prepare_confirm(port))
 
 
 async def _routing_provision(cb: CallbackQuery, services) -> None:

@@ -212,6 +212,10 @@ class _Reserve:
     def away(self):
         return bool(self._s.reserve_away()) if hasattr(self._s, "reserve_away") else False
 
+    def peer(self) -> str:
+        # то же имя, что подставляет в слова отказ резерва
+        return str(self._s.reserve_peer_name() or "") if hasattr(self._s, "reserve_peer_name") else ""
+
     def refusal(self, error):
         return agentports_reserve.refusal_error(self._r.refusal(str(error)))
 
