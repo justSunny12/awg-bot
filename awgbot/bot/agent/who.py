@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import time
 from dataclasses import dataclass
 from typing import Any, Callable, Final, Protocol
@@ -38,7 +39,7 @@ class Seen:
 
 
 TTL_SECONDS: Final = 15.0
-_TELEGRAM: Final = "telegram:"
+_ACCOUNT: Final = re.compile(r"telegram:([0-9]{1,20})")   # актор — аккаунт Telegram: только ASCII-цифры
 
 
 class Cache:
@@ -72,8 +73,9 @@ class Cache:
         """Подписчик точки агента «состав доступа изменился». Актор не назван — забыть всё;
         назван аккаунт Telegram — забыть его запись; иной актор (терминал, ключ API) аккаунтом
         здесь не числится, а что от него зависит, память не знает — забыть всё."""
-        if actor is not None and actor.startswith(_TELEGRAM) and actor[len(_TELEGRAM):].isdigit():
-            self.drop(int(actor[len(_TELEGRAM):]))
+        account = _ACCOUNT.fullmatch(actor) if actor is not None else None
+        if account is not None:
+            self.drop(int(account.group(1)))
             return
         self._records.clear()
 
