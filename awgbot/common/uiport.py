@@ -6,8 +6,8 @@
 у него нет. База подписывается на коммиты хранилища своего файла (`listen`): пока следы
 лежали в общей базе, их запись была её коммитом, и подписчики базы видели её.
 
-Здесь же — где лежат файлы хранилища и переноса при базе (`paths_for_base`) и параметр
-/start снимка (`snap_param`): их берут и бот, и прежний слой.
+Здесь же — где лежат файлы хранилища, переноса и приёма при базе (`paths_for_base`,
+`intake_for_base`) и параметр /start снимка (`snap_param`): их берут и бот, и прежний слой.
 """
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ from typing import Any, Callable
 from awgbot.common import listlink
 
 TRANSFER_TAG = "ui-4.2.json"
+INTAKE_TAG = "ui-in.json"
 _ON_BASE = "bot.db"
 
 _provider: Callable[[str], Any] | None = None
@@ -34,6 +35,17 @@ def paths_for_base(db_path: str | os.PathLike[str]) -> tuple[str, str]:
         return os.path.join(folder, "ui.db"), os.path.join(folder, TRANSFER_TAG)
     stem = name[:-3] if name.endswith(".db") else name
     return os.path.join(folder, f"{stem}.ui.db"), os.path.join(folder, f"{stem}.{TRANSFER_TAG}")
+
+
+def intake_for_base(db_path: str | os.PathLike[str]) -> str:
+    """Файл приёма хранилища при базе (common/uihand): у `bot.db` — INTAKE_TAG в том же
+    каталоге, у базы с другим именем — `<имя>.<INTAKE_TAG>`; правило имён — то же, что у
+    файлов хранилища и переноса."""
+    folder, name = os.path.split(os.path.abspath(str(db_path)))
+    if name == _ON_BASE:
+        return os.path.join(folder, INTAKE_TAG)
+    stem = name[:-3] if name.endswith(".db") else name
+    return os.path.join(folder, f"{stem}.{INTAKE_TAG}")
 
 
 def provide(fn: Callable[[str], Any]) -> None:

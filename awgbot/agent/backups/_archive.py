@@ -5,7 +5,9 @@ _archive.py — копии (см. __init__): состав копии серве�
 Одна резервная копия — один шифрованный файл (*.tgz.enc), который
 разворачивает `awg-bot restore` на любом хосте: метка state/backup-meta.json
 (схема 3; поля базы и правило приёма — `_accept`),
-state/bot.db, state/conf/*.yaml (все настройки, из UI и не из UI),
+state/bot.db, state/ui.json (следы интерфейса бота из его хранилища рядом с базой:
+меню чатов, служебные сообщения и история меню — то, что прежде лежало в базе копии;
+снимков списков в копии нет и не было), state/conf/*.yaml (все настройки, из UI и не из UI),
 state/env (токены и id админа), awg/<iface>.conf (интерфейс AWG сервера и
 сторона ВПС каждого линка) и root/gw-<линк>.conf (выданные шлюзовые стороны) —
 их выгружает служба хоста (порт `Host`).
@@ -27,12 +29,13 @@ import sqlite3
 import tempfile
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from awgbot.agent.backups import _accept
 from awgbot.agent.backups._crypto import BackupKeyMissing, enc_kwargs
 from awgbot.agent.backups._ports import Files
 from awgbot.agent.kernel import state as _state
+from awgbot.common import uihand
 from awgbot.proto import owners
 
 if TYPE_CHECKING:
@@ -41,6 +44,7 @@ if TYPE_CHECKING:
 log = logging.getLogger("awgbot.backup")
 
 META_NAME = "state/backup-meta.json"
+UI_NAME = "state/ui.json"
 KEEP_BACKUPS = 5
 PARTIAL_MARK = "-partial"
 
@@ -123,6 +127,16 @@ def db_snapshot_bytes(path: str | Path) -> bytes | None:
                 pass
 
 
+def ui_part(db_path: str | Path) -> dict[str, Any] | None:
+    """Следы интерфейса бота при базе для копии — без того, что в копию не идёт по реестру
+    владения (семейства `backup = "out"`: снимки списков); бота в процессе нет — None,
+    файла в копии не будет (восстановление тогда меню не трогает)."""
+    data = uihand.export_at(str(db_path), full=True)
+    if data is None:
+        return None
+    return uihand.without(data, owners.load().state_prefixes(backup="out"))
+
+
 def extra(m: Backups) -> Extra:
     """Что кладём в копию сверх БД/conf/env. Один список на все случаи:
     копия из чата, по почте и `awg-bot backup` (tools/snapshot.py)."""
@@ -167,6 +181,9 @@ def archive(m: Backups, more: Extra | None = None) -> tuple[bytes, bool]:
         add(META_NAME, json.dumps(label, ensure_ascii=False).encode(), 0o644)
         if raw_db is not None:
             add("state/bot.db", raw_db)
+        ui = ui_part(m.p.setup.db_path())
+        if ui is not None:
+            add(UI_NAME, json.dumps(ui, ensure_ascii=False).encode())
         for p in m.p.files.conf_yamls(m.p.setup.conf_dir()):
             try:
                 add(f"state/conf/{os.path.basename(p)}", m.p.files.read(Path(p)), 0o644)

@@ -40,7 +40,7 @@ import pytest
 
 from awgbot.agent.kernel import migrate, state, tables
 from awgbot.agent.kernel.errors import StepFailedError
-from awgbot.agent.kernel.steps import s001
+from awgbot.agent.kernel.steps import s001, s002
 from awgbot.agent.kernel.steps.s001 import identity as s001_identity
 from awgbot.agent.kernel.steps.s001 import rebuild as s001_rebuild
 from awgbot.common import config
@@ -51,7 +51,8 @@ from tests.integration.test_migrate_420 import FIX, IDENTITY_MOVED, SETS, _conte
 pytestmark = pytest.mark.integration
 
 PAIR_SETS = ("pair_one_admin", "pair_two_admins")
-SKIP = IDENTITY_MOVED | set(s001.JOURNAL) | {s001.FORMER}
+# строки меню чатов уходят из базы в файл переноса хранилища бота шагом 2 (сверка — test_migrate_420)
+SKIP = IDENTITY_MOVED | set(s001.JOURNAL) | {s001.FORMER, s002.TABLE}
 
 
 # ── помощники ───────────────────────────────────────────────────────────────

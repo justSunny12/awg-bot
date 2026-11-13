@@ -601,6 +601,11 @@ restore_apply() {  # после остановки: слияние, подгот
     if [[ -f "$copy/state/bot.db" ]]; then
         restore_stage "$copy/state/bot.db" "$DATA_DIR/bot.db" 600 || prep=1
     fi
+    # следы интерфейса бота (меню чатов, история меню): файл приёма его хранилища — только
+    # когда слияние его положило (копия другой линии); хранилище заберёт его на старте
+    if [[ -f "$copy/state/ui-in.json" ]]; then
+        restore_stage "$copy/state/ui-in.json" "$DATA_DIR/ui-in.json" 600 || prep=1
+    fi
     for f in "$copy/state/conf"/*.yaml; do
         [[ -f "$f" ]] || continue
         restore_stage "$f" "$CONF_DIR/$(basename "$f")" 644 || prep=1

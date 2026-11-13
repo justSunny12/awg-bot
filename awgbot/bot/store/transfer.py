@@ -11,7 +11,8 @@
 причиной, строка журнала) — лежит для разбора; следы интерфейса — не данные,
 без них бот рисует меню заново.
 
-Вид файла — один и для переноса, и для выгрузки (`export`/`load`):
+Вид файла — один и для переноса, и для выгрузки (`export`/`load`), и для файла приёма
+(bot/store/intake, common/uihand — там ещё область и момент передачи):
 
     {"format": "awg-bot-ui/1",
      "ui_state": [{"chat_id": <int>, "nav_message_id": <int | null>,
@@ -30,14 +31,16 @@ import logging
 import os
 import sqlite3
 
+from awgbot.common import uihand
 from awgbot.render import timeutil
 
 from . import listsnap
 
 log = logging.getLogger("awgbot.db")
 
-FORMAT = "awg-bot-ui/1"
+FORMAT = uihand.FORMAT                 # один вид у переноса, выгрузки и файла приёма (common/uihand)
 NAV_HISTORY = "nav_history:"
+_ALL_TABLES = ("nav", "content", "nav_history", "list_snap", "list_msg")
 
 
 def _ids(raw) -> list[int]:
@@ -115,6 +118,17 @@ def apply(c: sqlite3.Connection, data: dict, *, replace: bool = False) -> dict[s
             n["list_snap"] += c.execute(f"{put} INTO list_snap (key, chat, body) VALUES (?, ?, ?)",
                                         (key[len(listsnap.PREFIX):], _body_chat(raw), raw)).rowcount
     return n
+
+
+def apply_scope(c: sqlite3.Connection, data: dict, scope: str) -> dict[str, int]:
+    """Записать содержимое файла приёма (common/uihand) в открытую транзакцию: `menus` —
+    меню и служебные сообщения всех чатов становятся ровно такими, как в содержимом,
+    его ключи заменяют свои; `all` — всё прежнее прочь, хранилище — ровно содержимое."""
+    if scope not in uihand.SCOPES:
+        raise ValueError(f"не та область приёма: {scope!r}")
+    for table in (("nav", "content") if scope == uihand.MENUS else _ALL_TABLES):
+        c.execute(f"DELETE FROM {table}")
+    return apply(c, data, replace=True)
 
 
 def take(c: sqlite3.Connection, path: str) -> None:

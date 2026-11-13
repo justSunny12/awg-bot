@@ -153,6 +153,9 @@ def test_what_the_base_bot_needs_travels(live, tmp_path):
         assert want, f"в исходной базе пусто: {table}"
         assert con.execute(f"SELECT {cols} FROM {table} ORDER BY 1").fetchall() == want, f"{table} не доехала"
     assert Database.client_tgs(con) == Database.client_tgs(src), "гость не узнает людей по их Telegram"
+    # меню пользователей — в хранилище бота рядом с базой: гостю оно едет частью `ui` пакета
+    menus = bot.ui_part(_db_path(live))["ui_state"]
+    assert {"chat_id": 555001, "nav_message_id": 4242, "content_msg_ids": None} in menus, "меню пользователей не доехало"
 
 
 def test_host_identities_api_keys_and_the_admin_code_stay_at_home(live, tmp_path):

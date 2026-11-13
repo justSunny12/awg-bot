@@ -12,8 +12,8 @@ package.py — часть пакета reserve (см. __init__): пакет пе
 слияние при возврате.
 
 Части пакета (`pkg4`, версия записи 3): `vpn`, настройки `conf.agent`, `conf.bot`,
-`app_guest` (по файлам каталогов частей, confparts), `lists`, реплика `db` и при
-журнале — `jrn`. Номера аккаунта администратора в пакете нет.
+`app_guest` (по файлам каталогов частей, confparts), `lists`, меню чатов `ui` (хранилище
+бота), реплика `db` и при журнале — `jrn`. Номера аккаунта администратора в пакете нет.
 
 Резерв: части складываются в сессии, целый пакет проверяется по отпечатку
 (заголовок открыт, ключей нет), кладётся в `reserve/guest.pkg` (0600), отметка
@@ -230,7 +230,7 @@ def reserve_pkg_build(self, force: bool = False) -> dict | None:
         lists = pkgbot.lists_part(str(config.DATA_DIR))
         import json
 
-        def _logical(db: bytes) -> str:
+        def _logical(db: bytes) -> str:              # без журнала меню чатов — в db, как прежде в реплике
             return hashlib.blake2b(db + json.dumps(
                 [vpn_part, *(conf[p] for p in pkgconf.PARTS), lists,
                  int(keys.get("m_gen") or 0), int(keys.get("k_gen") or 0), pairid1.PKG, bool(journal),
@@ -248,18 +248,20 @@ def reserve_pkg_build(self, force: bool = False) -> dict | None:
                 return None                           # по таймеру без изменений — не уходит
             self._jrn_snap_begin()                        # пачки счётчиков — не сворачивать, пока снимок в пути
         self.__dict__["_rsv_pkg_built_mono"] = time.monotonic()   # что записано после — не в пакете
-        db_bytes, marks = pkgbot.replica_marked(self.db.path if hasattr(self.db, "path") else self._db_path())
+        db_path = self.db.path if hasattr(self.db, "path") else self._db_path()
+        db_bytes, marks = pkgbot.replica_marked(db_path)
+        ui = pkgbot.ui_part(db_path)
         if journal:
             marks["cb"] = self.db.jrn_counts_bn()         # пачки по этот номер — из строк, учтённых снимком
             marks["reset"] = bool(self.rsv_get("rsv_jrn_out").get("reset"))
         pkgbot.assert_clean(db_bytes)
         if not journal:
-            logical = _logical(db_bytes)
+            logical = _logical(db_bytes + json.dumps(ui, sort_keys=True).encode())
             if not force and logical in (sent.get("logical"), sent.get("pending_logical")):
                 return None                           # по таймеру без изменений — не уходит
         gen = max(int(sent.get("gen") or 0), int(sent.get("pending_gen") or 0)) + 1
         dns = self._pkg_dns_envelope()
-        parts = {PKG_PART: vpn_part, **conf, "lists": lists}
+        parts = {PKG_PART: vpn_part, **conf, "lists": lists, "ui": ui}
         jrn = {"v": 1, **marks} if journal else None
         if jrn:
             parts["jrn"] = jrn

@@ -5,7 +5,8 @@ guest.py — часть пакета reserve (см. __init__): гость
 - шифрованные снимки `rep.bin`: тот же крючок коммита базы, что ставит
   отметку пакета у основы, здесь ставит отметку «снимок устарел» — любая
   запись, и счётчики тоже; такт пишет снимок базы под `K` из хранилища гостя
-  (ключ в памяти, на диске — только шифротекст);
+  (ключ в памяти, на диске — только шифротекст); следы интерфейса гостя
+  (хранилище бота рядом с базой) едут в том же снимке полем `ui`;
 - состояние основы глазами резерва — из локального канала с ботом резерва
   (`runtime/pairlink/guestctl`): для Т-РГ1, Т-РГ3 и кнопки возврата;
 - отказы хостовых сервисов: файервол хоста, SSH-доступ, резолвер админа,
@@ -20,7 +21,7 @@ import sqlite3
 import tempfile
 import time
 
-from awgbot.common import config
+from awgbot.common import config, uihand, uiport
 
 from awgbot.agent.kernel.transit import ServiceError
 from awgbot.proto import events as ev
@@ -128,8 +129,13 @@ def guest_snapshot_bytes(self) -> bytes:
     под `K` из хранилища; `pkg_gen` — из отметки процесса открытия."""
     k = bytes.fromhex(rsvzone.K_FILE.read_text(encoding="utf-8").strip())
     meta = rsvzone.read_json(rsvzone.RUN_DIR / "pkg.json")
-    return seal.snapshot_seal(k, {"pkg_gen": int(meta.get("pkg_gen") or 0), "at": timeutil.now_iso()},
-                              self._guest_db_bytes())
+    snap = {"pkg_gen": int(meta.get("pkg_gen") or 0), "at": timeutil.now_iso()}
+    # следы интерфейса — целиком, как прежде вся база гостя: снимок поднимает гостя после перезагрузки
+    # резерва, а основа при возврате берёт из него только меню
+    ui = uihand.export_at(str(config.DB_PATH), full=True)
+    if ui is not None:
+        snap["ui"] = ui
+    return seal.snapshot_seal(k, snap, self._guest_db_bytes())
 
 def _guest_db_bytes(self) -> bytes:
     fd, tmp = tempfile.mkstemp(prefix="rsv-snap-", suffix=".db", dir=str(config.DATA_DIR))
@@ -440,6 +446,13 @@ def guest_adopt_snapshot(self) -> bool:
     except (OSError, seal.PackageError) as e:
         log.warning("гость: база из rep.bin не подменена: %s", e)
         return False
+    if isinstance(snap.get("ui"), dict):
+        # следы интерфейса снимка — хранилищу бота гостя файлом приёма: прежде они лежали в базе,
+        # которую снимок подменял целиком; не записались — меню гость нарисует заново
+        try:
+            rsvzone.write_private(uiport.intake_for_base(path), uihand.intake_text(snap["ui"], uihand.ALL))
+        except (OSError, ValueError) as e:
+            log.warning("гость: следы интерфейса из rep.bin не переданы хранилищу бота: %s", e)
     log.info("гость: база взята из снимка rep.bin от %s", snap.get("at"))
     return True
 

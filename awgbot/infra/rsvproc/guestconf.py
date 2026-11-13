@@ -44,6 +44,19 @@ def write_lists(lists: object) -> None:
             rsvzone.write_private(rsvzone.RUN_DIR / "data" / f"routing-{kind}.lst", "\n".join(str(x) for x in lines) + "\n")
 
 
+def write_ui(ui: object) -> None:
+    """Следы интерфейса бота (меню чатов основы из части `ui` или следы гостя из снимка) —
+    хранилищу бота гостя файлом приёма (common/uihand), всё хранилище — ровно они: прежде они
+    лежали в базе, которую процесс кладёт целиком. Части нет — файла нет, меню гость
+    нарисует заново."""
+    if not isinstance(ui, dict):
+        return
+    from awgbot.common import uihand, uiport
+    from awgbot.infra import rsvzone
+    rsvzone.write_private(uiport.intake_for_base(rsvzone.RUN_DIR / "data" / "bot.db"),
+                          uihand.intake_text(ui, uihand.ALL))
+
+
 def _guest_app_yaml(bot_conf: dict, app_guest: dict, iface: str, tz: str, extra: list | None = None) -> str:
     """app.yaml гостя: разделы основы из белого списка + ключи для гостя + свои
     неизменяемые; второй интерфейс основы (окно переезда профилей) — как

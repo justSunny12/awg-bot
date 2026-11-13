@@ -43,7 +43,8 @@ def test_the_package_is_of_the_current_record_with_the_parts_of_its_format(paire
     blob = bytes.fromhex(built["blob"])
     assert seal.record_of(blob) == seal.FORMAT == pairid1.PKG_RECORD
     parts = seal.open_parts(blob, paired.reserve_k())
-    assert set(parts) == set(pairid1.PKG_PARTS) - pairid1.PKG_PARTS_OPTIONAL - {seal.DB_PART}, sorted(parts)
+    # часть меню чатов (ui) основа кладёт всегда — необязательна она только для приёма
+    assert set(parts) == set(pairid1.PKG_PARTS) - (pairid1.PKG_PARTS_OPTIONAL - {"ui"}) - {seal.DB_PART}, sorted(parts)
     assert seal.open_blob(blob, paired.reserve_k()).size > 0
     for part in ("conf.agent", "conf.bot", "app_guest"):
         assert parts[part] and all(f.startswith(("agent/", "bot/")) for f in parts[part]), (part, sorted(parts[part]))

@@ -37,7 +37,7 @@ import pytest
 
 from awgbot.agent.kernel import migrate, state, tables
 from awgbot.agent.kernel.errors import SchemaAheadError, SchemaBehindError, StepUnownedError
-from awgbot.agent.kernel.steps import s001
+from awgbot.agent.kernel.steps import s001, s002
 from awgbot.infra.db import Database
 from awgbot.proto import owners
 from tests import statekeys
@@ -136,6 +136,16 @@ def _content(path: Path, skip: set[str]) -> dict[str, str]:
         con.close()
 
 
+def _menus(path: Path) -> list[dict]:
+    """Строки меню чатов прежней базы — видом файла переноса."""
+    con = sqlite3.connect(str(path))
+    try:
+        return [{"chat_id": c, "nav_message_id": n, "content_msg_ids": ids} for c, n, ids in con.execute(
+            "SELECT chat_id, nav_message_id, content_msg_ids FROM ui_state ORDER BY chat_id")]
+    finally:
+        con.close()
+
+
 def _state_rows(con: sqlite3.Connection) -> dict[str, tuple[str, str]]:
     """Ключ → (таблица, значение) по всем таблицам состояния; ключ в двух таблицах — провал."""
     out: dict[str, tuple[str, str]] = {}
@@ -157,20 +167,34 @@ def _migrated(path: Path) -> tuple[Database, migrate.Report]:
     return db, report
 
 
+def _transfer(db: Database) -> dict:
+    """Файл переноса следов интерфейса рядом с базой (его пишет шаг 2); нет — пусто."""
+    path = Path(db.path).with_name("ui-4.2.json")
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"ui_state": [], "state": {}}
+
+
 def _check_laid_out(db: Database, was: dict[str, str], report: migrate.Report) -> None:
     reg = owners.load()
     con = db._connection()
     now = _state_rows(con)
     retired = [k for k in was if reg.find_state(k).retired]
+    # следы интерфейса шаг 1 кладёт по таблице владельца, а шаг 2 выписывает в файл переноса
+    # хранилища бота с тем же значением и из базы удаляет
+    moved = {k for k in was if k.startswith(s002.KEYS) and k not in retired}
+    carried = _transfer(db)["state"]
     for key, value in was.items():
         rec = reg.find_state(key)
         if rec.retired:
             assert key not in now, f"снятый ключ {key} остался в {now[key][0]}"
+        elif key in moved:
+            assert key not in now, f"след интерфейса {key} остался в {now[key][0]}"
+            assert carried.get(key) == value, f"{key}: в файле переноса не прежнее значение"
         else:
             assert now.get(key) == (rec.table, value), f"{key}: ждали {rec.table} с прежним значением, нашли {now.get(key)}"
             assert db.get_state(key) == value, f"{key}: продукт читает не то значение"
+    assert set(carried) == moved, sorted(set(carried) ^ moved)
     # db_line база получает и сама — здесь она уже была; других ключей шаг и старт не добавляют
-    assert set(now) == set(was) - set(retired), sorted(set(now) ^ (set(was) - set(retired)))
+    assert set(now) == set(was) - set(retired) - moved, sorted(set(now) ^ (set(was) - set(retired) - moved))
     tally = report.steps[0].counts[s001.FORMER]
     assert (tally.before, dict(tally.accounted)) == (
         len(was), {s001.PLACED: len(was) - len(retired), s001.RETIRED: len(retired)})
@@ -187,7 +211,8 @@ def test_the_step_lays_every_state_row_out_and_leaves_the_rest(name, tmp_path, f
     manifest = json.loads((FIX / name / "manifest.json").read_text(encoding="utf-8"))
     was = _former_rows(path)
     assert len(was) == manifest["server_state"]["count"] and sorted(was) == manifest["server_state"]["keys"]
-    before = _content(path, JOURNAL | IDENTITY_MOVED | {s001.FORMER})
+    menus = _menus(path)
+    before = _content(path, JOURNAL | IDENTITY_MOVED | {s001.FORMER, s002.TABLE})
     db, report = _migrated(path)
     try:
         assert (report.before, report.after, report.fresh) == (0, len(migrate.STEPS), False)
@@ -199,10 +224,13 @@ def test_the_step_lays_every_state_row_out_and_leaves_the_rest(name, tmp_path, f
         for table in JOURNAL - {"jrn_meta"}:
             assert con.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0, table
         assert con.execute("PRAGMA foreign_key_check").fetchall() == []
+        # строки меню чатов — в файле переноса хранилища бота дословно, в базе их нет
+        assert con.execute(f"SELECT COUNT(*) FROM {s002.TABLE}").fetchone()[0] == 0
+        assert _transfer(db)["ui_state"] == menus
     finally:
         db.close()
     new_tables = state.table_names() | {tables.name_of(s) for s in (*tables.IDENTITY, *tables.SERVICES)}
-    after = _content(path, JOURNAL | IDENTITY_MOVED | new_tables)
+    after = _content(path, JOURNAL | IDENTITY_MOVED | new_tables | {s002.TABLE})
     assert after == before, f"{name}: шаг тронул таблицы: {sorted(t for t in before if after.get(t) != before[t])}"
 
 

@@ -54,7 +54,9 @@ reserve open` (root, без песочницы; на непустом храни
 
 Шаги и строки хода (stdout и open.status): `m` → `k` → `parts` → `store`
 (conf, data — база и кэш списков РФ-доступа `routing-<вид>.lst` из части
-`lists`: источники списков гостю недоступны, — ключ, вебхук, пул; после журнала —
+`lists`: источники списков гостю недоступны, — меню чатов основы из части `ui` (база из
+`rep.bin` — следы гостя из того же снимка) файлом приёма хранилища бота гостя
+(common/uihand: гость продолжает меню, а не рисует их заново), ключ, вебхук, пул; после журнала —
 env: токен бота основы и номер её администратора по базе) → `clone_up`
 (--take: клон, veth, dnsmasq, юнит бота основы) → `record_try` → `record_set` → `record_fact` → `done`; отказ — `fail
 <причина>`, код 1. При готовом `k` вместо `m` → `k` — шаг `k_given`; по конверту — `eph` → `k_sealed`. Ждёт
@@ -141,7 +143,7 @@ import time
 from awgbot.infra.rsvproc.status import OpenError, _RECORD, _fail, _fail_err, _step
 from awgbot.infra.rsvproc.intake import _args, _read_input, _read_line_within, store_fresh_check
 from awgbot.infra.rsvproc.guestconf import DEFAULT_TG_POOL, _guest_app_yaml, _host_pool, _make_cert  # noqa: F401
-from awgbot.infra.rsvproc.guestconf import write_conf, write_lists
+from awgbot.infra.rsvproc.guestconf import write_conf, write_lists, write_ui
 from awgbot.infra.rsvproc.guestadmin import NoAdmin, admin_tg
 from awgbot.infra.rsvproc.record import FACT_RETRY_S, auth_has, wait_unknown
 
@@ -246,20 +248,22 @@ def recover_keys(data: dict, blob: bytes) -> tuple[bytes | None, bytes]:
 
 
 def _db_from_snapshot(k: bytes, pkg_gen: int):
-    """`rep.bin` новее пакета → (его база — seal.Packed, время снимка); нет или старее — (None, "")."""
+    """`rep.bin` новее пакета → (его база — seal.Packed, время снимка, следы интерфейса гостя из
+    того же снимка или None); нет или старее — (None, "", None)."""
     from awgbot.infra import rsvzone
     from awgbot.util.rsvpkg import seal
     try:
         blob = rsvzone.guest_read(rsvzone.REP_PATH)      # диск гостя — его: читается как данные, не по ссылке
     except OSError:
-        return None, ""
+        return None, "", None
     try:
         snap, db = seal.snapshot_open(k, blob)
     except seal.PackageError:
-        return None, ""
+        return None, "", None
     if int(snap.get("pkg_gen") or 0) < int(pkg_gen):
-        return None, ""
-    return db, str(snap.get("at") or "")
+        return None, "", None
+    ui = snap.get("ui")
+    return db, str(snap.get("at") or ""), (ui if isinstance(ui, dict) else None)
 
 
 def _journal(k: bytes, jrn: dict, *, button: bool) -> dict:
@@ -298,6 +302,7 @@ def fill_store(data: dict, k: bytes, parts: dict, db, iface: str, extra: list | 
     else:
         rsvzone.write_private_with(run / "data" / "bot.db", db.write_to)
     write_lists(parts.get("lists"))
+    write_ui(data.get("_ui") if isinstance(data.get("_ui"), dict) else parts.get("ui"))
     rsvzone.write_private(rsvzone.K_FILE, k.hex())
     from awgbot.util import timeutil
     rsvzone.write_private(run / "pkg.json", json.dumps({"pkg_gen": int(data.get("_pkg_gen") or 0),
@@ -390,9 +395,10 @@ def run(data: dict) -> int:
     iface = vpn["ifaces"][0]
     extra = [i for i in vpn["ifaces"][1:] if i.get("name") and i.get("addr")]   # окно переезда профилей
     jrn = parts.get("jrn") if isinstance(parts.get("jrn"), dict) else None
-    db, db_at = _db_from_snapshot(k, head.pkg_gen) if jrn is None else (None, "")
+    db, db_at, snap_ui = _db_from_snapshot(k, head.pkg_gen) if jrn is None else (None, "", None)
     from_snapshot = db is not None
     data["_db_at"] = db_at
+    data["_ui"] = snap_ui                                     # база из снимка — и следы гостя из него
     if db is None:
         try:
             db = seal.open_blob(blob, k, seal.DB_PART)

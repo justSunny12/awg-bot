@@ -391,7 +391,8 @@ def test_the_package_opens_with_k_from_m_and_carries_no_host_secrets(paired, mak
     assert (head.pkg_gen, head.m_gen, head.digest) == (built["gen"], int(keys["m_gen"]), built["fp"])
     assert seal.open_k(blob, bytes.fromhex(keys["m"])) == bytes.fromhex(keys["k"])
     parts = seal.open_parts(blob, bytes.fromhex(keys["k"]))
-    assert set(parts) == set(pairid1.PKG_PARTS) - pairid1.PKG_PARTS_OPTIONAL - {seal.DB_PART}, "база внутри JSON части"
+    # часть меню чатов (ui) основа кладёт всегда — необязательна она только для приёма
+    assert set(parts) == set(pairid1.PKG_PARTS) - (pairid1.PKG_PARTS_OPTIONAL - {"ui"}) - {seal.DB_PART}, "база внутри JSON части"
     db = seal.open_blob(blob, bytes.fromhex(keys["k"]), seal.DB_PART).read()
     assert db[:16] == b"SQLite format 3\x00", "реплика — не двоичной частью"
     assert parts["lists"].get("tun_domains") == ["gosuslugi.ru"], \

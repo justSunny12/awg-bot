@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 snapshot.py — `awg-bot backup`: бэкап сервера AWG одним шифрованным архивом,
-тем же составом, что копия из чата: БД, conf/*.yaml, env, конфиги
+тем же составом, что копия из чата: БД, следы интерфейса бота, conf/*.yaml, env, конфиги
 awg-интерфейсов, линки слотов и выданные шлюзовые стороны (root/gw-*.conf),
 метка схемы 2 с описью шлюзов. Сборщик один на все случаи: БД снимается через
 backup API SQLite — согласованно и на работающем боте (cp терял WAL).
@@ -57,6 +57,7 @@ def main(argv: list[str] | None = None) -> int:
             print(NO_PHRASE, file=sys.stderr)
             return 1
         from awgbot.infra.db import Database
+        import awgbot.bot.store  # noqa: F401 — хранилище бота рядом с базой: следы интерфейса — в копию, как из чата
         db = Database(config.DB_PATH)
         db.init_schema()              # база прежней схемы — отказ: шаги схемы исполняет только старт службы
         snap = _Snapshot(db)

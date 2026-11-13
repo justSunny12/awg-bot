@@ -2,7 +2,8 @@
 merge/ — слияние распакованного бэкапа с текущим состоянием хоста перед
 раскладкой (`awg-bot restore`, после остановки сервиса): data — база, recheck
 — пересчёт по фактическому времени, files — app.yaml, env, конфиги
-интерфейсов и линков, report — итог для маркера восстановления. Там же —
+интерфейсов и линков, ui — следы интерфейса бота (файл приёма его хранилища),
+report — итог для маркера восстановления. Там же —
 трёхстороннее слияние возврата пользователей с резерва (reserve, правила
 колонок — policy).
 
@@ -24,7 +25,7 @@ import sqlite3
 from typing import Any
 
 from .. import plan as _plan
-from . import data, files, recheck
+from . import data, files, recheck, ui
 from .report import REPORT_NAME, build_report
 
 # Соседи прежнего слоя: имена ставит прежний путь пакета при импорте.
@@ -92,6 +93,7 @@ def run(copy_dir: str, *, cur_db: str | None = None, conf_dir: str | None = None
         files.merge_iface_confs(copy_dir, p, awg_dir=awg_dir, link_ifs={s.link_if for s in p.slots},
                                 client_if=client_if, transplanted=out["moved"],
                                 lost_pubs={d.get("pub", "") for d in out["lost"]} | out["dead"])
+        ui.lay(copy_dir, p.same_line)
     except (sqlite3.Error, OSError, RuntimeError) as e:
         raise MergeError(f"слияние не прошло: {e}") from e
     report = build_report(p, db_path, out["lost"], out["recheck"])

@@ -410,8 +410,9 @@ def reserve_release_build(self) -> dict | None:
     except pkgbot.BotPartError as e:
         log.warning("резерв: финальная реплика не прошла сторожа: %s", e)
         return None
-    blob = seal.snapshot_seal(self.reserve_k(), {"pkg_gen": int(out.get("gen") or 0), "at": timeutil.now_iso()},
-                              db_bytes)
+    # меню чатов — рядом с базой снимка (хранилище бота), как прежде строками меню в этой реплике
+    blob = seal.snapshot_seal(self.reserve_k(), {"pkg_gen": int(out.get("gen") or 0), "at": timeutil.now_iso(),
+                                                 "ui": pkgbot.ui_part(self._db_path())}, db_bytes)
     too_big = self.pkg_too_big(blob)
     if too_big:
         # до смены шага: иначе ProtocolError при нарезке частей оставил бы шаг released без поллинга

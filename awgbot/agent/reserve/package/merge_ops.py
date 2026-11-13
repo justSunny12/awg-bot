@@ -6,7 +6,9 @@ merge_ops.py — часть пакета reserve (см. __init__): слияни�
 (финальная реплика передачи или снимок пакета; нет — копия живой базы и
 слияние без удалений), трёхстороннее слияние операцией модуля копий
 (`backups.merge_return`, портом `_merge_port`), пиры клона и блокировки по
-итогу, учёт трафика через резерв, отчёт Т-РУ5б.
+итогу, учёт трафика через резерв, отчёт Т-РУ5б. Меню чатов гостя (поле `ui` снимка) —
+хранилищу бота основы файлом приёма (`_return_ui`): прежде таблица меню бралась у реплики
+целиком тем же слиянием.
 
 Отказ слияния с причиной договора хранится кодом и данными (`_merge_refusal`),
 слова по нему строит текст уведомления; прочий отказ — словами исключения, как
@@ -19,7 +21,7 @@ import html
 import json
 import os
 
-from awgbot.common import config
+from awgbot.common import config, uihand
 
 from awgbot.agent.backups import api as backups_api
 from awgbot.agent.backups.model import ORPHANS, PEER_FORMER, UNRULED, LostRow, MergeMark
@@ -60,6 +62,7 @@ def _return_merge(self, blob: bytes, gen: int) -> dict:
     # после COMMIT отдаёт rep.bin с диска под другим nonce — отпечаток другой, слияние шло бы дважды
     episode = snap_gen or int(gen or 0)
     if episode and str(self.db.get_state(MERGED_KEY) or "") == str(episode):
+        self._return_ui(snap)                             # слияние легло, а приём меню мог не успеть до краха
         raise ReplicaMerged(episode)
     if snap_gen and (not gen or not os.path.exists(os.path.join(base_dir, f"base-{gen}.db"))):
         gen = snap_gen
@@ -84,6 +87,7 @@ def _return_merge(self, blob: bytes, gen: int) -> dict:
         # задания решений придержаны вызывающим (шаг merge возврата): слияние пишет живую базу на месте
         rpt = self._merge_port().merge_return(self._db_path(), base, rep, no_base,
                                               MergeMark(MERGED_KEY, str(episode)) if episode else None)
+        self._return_ui(snap)
         warnings = self._merge_watch_lines(before)
         if no_base:
             warnings.insert(0, "снимка для слияния не было — удалённое на резерве не выводилось")
@@ -131,6 +135,22 @@ def _return_merge(self, blob: bytes, gen: int) -> dict:
                     os.unlink(p)
             except OSError:
                 pass
+
+
+def _return_ui(self, snap: dict) -> None:
+    """Меню и служебные сообщения чатов гостя — хранилищу бота основы файлом приёма с
+    областью `menus`: меню всех чатов — ровно гостевые, история меню и снимки списков основы
+    остаются (прежде слияние брало у реплики таблицу меню целиком, а ключи истории и
+    снимков в реплику не ехали). Поля нет (снимок гостя без хранилища бота) — меню основы
+    не трогаются, как не трогалось слияние без таблицы меню в реплике. Повтор безвреден:
+    тот же приём даёт то же меню."""
+    ui = snap.get("ui")
+    if not isinstance(ui, dict):
+        return
+    try:
+        uihand.hand_over(self._db_path(), uihand.menus_only(ui), uihand.MENUS)
+    except (OSError, ValueError) as e:
+        log.warning("резерв: меню чатов с резерва не переданы хранилищу бота: %s", e)
 
 
 def _merge_port(self) -> backups_api.Api:

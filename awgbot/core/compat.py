@@ -15,4 +15,4 @@ SCHEMA_STEP — номер схемы базы, к которому привод
 """
 COMPAT_FLOOR = "4.9.0"
 UPDATE_FROM = "4.2.0"
-SCHEMA_STEP = 1
+SCHEMA_STEP = 2

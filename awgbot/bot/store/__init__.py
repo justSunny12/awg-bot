@@ -1,12 +1,15 @@
 """bot/store — хранилище бота (`ui.db`): живое меню чата, служебные сообщения к уборке,
 история меню (nav), снимки списков событий и записи сообщений, которые их показывают
-(listsnap). Следы интерфейса — не данные агента: база агента о них не знает, в её
-резервную копию, реплику и журнал пары они не идут.
+(listsnap). Следы интерфейса — не данные агента: база агента о них не знает. Гостю, основе
+при возврате и в резервную копию они едут своей частью рядом с базой (common/uihand), в
+журнал пары — нет.
 
 Файл — рядом с базой агента: у базы `bot.db` — `ui.db` в том же каталоге, у базы с
 другим именем `<имя>.ui.db` (две базы в одном каталоге — два хранилища). Файл
 переноса из прежней базы (TRANSFER_TAG, bot/store/transfer) — рядом же; его забирает
-первое открытие. Где лежат файлы, решает шов прежних слоёв (common/uiport): база
+первое открытие. Там же — файл приёма следов от другого хранилища (INTAKE_TAG,
+bot/store/intake: гостю из пакета резерва, основе при возврате, при восстановлении копии);
+его забирает ближайшее открытие. Где лежат файлы, решает шов прежних слоёв (common/uiport): база
 прежнего слоя подписывается на коммиты хранилища своего файла, а само хранилище
 ставит себя туда при импорте — нижние слои бота не импортируют.
 
@@ -21,12 +24,13 @@ from typing import Any
 
 from awgbot.common import uiport
 
-from . import listsnap, nav, transfer
+from . import intake, listsnap, nav, transfer
 from ._db import COUNTERS, DATA, CommitHook, Files
 from .listsnap import msgs as _msgs
 from .listsnap import snaps as _snaps
 
 TRANSFER_TAG = uiport.TRANSFER_TAG
+INTAKE_TAG = uiport.INTAKE_TAG
 paths_for_base = uiport.paths_for_base         # где лежат файлы при базе — общее с прежним слоем
 
 _stores: dict[str, "Store"] = {}
@@ -36,12 +40,22 @@ _stores_lock = threading.Lock()
 class Store:
     """Хранилище бота над одним файлом; методы — прежние имена базы."""
 
-    def __init__(self, path: str, transfer_path: str = "", *, busy_ms: int | None = None) -> None:
+    def __init__(self, path: str, transfer_path: str = "", *, intake_path: str = "",
+                 busy_ms: int | None = None) -> None:
         self.path = str(path)
         self.transfer_path = str(transfer_path)
-        take = (lambda c: transfer.take(c, self.transfer_path)) if transfer_path else None
+        self.intake_path = str(intake_path)
+        take = self._take if (transfer_path or intake_path) else None
         self.files = Files(self.path, take) if busy_ms is None else Files(self.path, take, busy_ms=busy_ms)
         self.files.on_commit(lambda kind: uiport.committed(self.path, kind))   # подписчики базы при файле
+
+    def _take(self, c) -> None:
+        """При открытии: файл переноса из прежней базы, затем файл приёма от другого хранилища
+        (приём после переноса: его область решает, что останется от перенесённого)."""
+        if self.transfer_path:
+            transfer.take(c, self.transfer_path)
+        if self.intake_path:
+            intake.take(c, self.intake_path)
 
     def on_commit(self, fn: CommitHook) -> None:
         """fn(вид) — после коммита каждой внешней транзакции хранилища (DATA / COUNTERS)."""
@@ -165,7 +179,7 @@ def for_base(db_path: str) -> Store:
     with _stores_lock:
         st = _stores.get(path)
         if st is None:
-            st = _stores[path] = Store(path, moved)
+            st = _stores[path] = Store(path, moved, intake_path=uiport.intake_for_base(db_path))
         return st
 
 
@@ -177,4 +191,4 @@ def of(services: Any) -> Store:
 # прежние слои зовут хранилище через шов, не импортируя бота
 uiport.provide(for_base)
 
-__all__ = ["Store", "for_base", "of", "paths_for_base", "listsnap", "DATA", "COUNTERS", "TRANSFER_TAG"]
+__all__ = ["Store", "for_base", "of", "paths_for_base", "listsnap", "DATA", "COUNTERS", "TRANSFER_TAG", "INTAKE_TAG"]

@@ -46,6 +46,7 @@ from tests.integration import _copy42 as c42
 pytestmark = pytest.mark.integration
 
 STEP, REV = _accept.code_base()
+ALL_STEPS = tuple(range(1, STEP + 1))                  # шаги, которые проходит база копии 4.2.0
 
 
 def _migrated(copy, admin):
@@ -65,14 +66,14 @@ def test_the_step_over_a_copy_gives_the_base_the_update_gives(name, tmp_path, mo
     shutil.copyfile(c42.base_of(copy), upd)
     admin = c42.env_admin(name)
     facts = _migrated(copy, admin)
-    assert facts.ok and (facts.before, facts.after, facts.steps, facts.admin) == (0, STEP, (1,), admin), facts
+    assert facts.ok and (facts.before, facts.after, facts.steps, facts.admin) == (0, STEP, ALL_STEPS, admin), facts
     monkeypatch.setattr(cfg, "ADMIN_ID", admin)            # обновление берёт администратора из окружения установки
     db = Database(str(upd))
     try:
         report = db.migrate_schema()
     finally:
         db.close()
-    assert [s.number for s in report.steps] == [1]
+    assert tuple(s.number for s in report.steps) == ALL_STEPS
     got, want = c42.dump(c42.base_of(copy)), c42.dump(upd)
     assert got.keys() == want.keys()
     assert [k for k in got if got[k] != want[k]] == []
@@ -91,7 +92,7 @@ def test_the_step_over_a_copy_gives_the_base_the_update_gives(name, tmp_path, mo
 
 def test_a_base_on_the_steps_is_left_alone_and_a_second_pass_changes_nothing(tmp_path):
     copy = c42.unpack("users", tmp_path / "copy")
-    assert _migrated(copy, c42.env_admin("users")).steps == (1,)
+    assert _migrated(copy, c42.env_admin("users")).steps == ALL_STEPS
     before = c42.base_of(copy).read_bytes()
     again = _migrated(copy, c42.env_admin("users"))
     assert again.ok and (again.before, again.after, again.steps) == (STEP, STEP, ())
@@ -151,7 +152,7 @@ def test_after_a_refused_lock_the_step_commits_as_before(tmp_path, monkeypatch):
         holder.close()
     assert c42.head(c42.base_of(copy))[0] == 0
     facts = _migrated(copy, c42.env_admin("users"))
-    assert facts.ok and facts.steps == (1,) and c42.head(c42.base_of(copy)) == (STEP, REV)
+    assert facts.ok and facts.steps == ALL_STEPS and c42.head(c42.base_of(copy)) == (STEP, REV)
 
 
 # ── правило приёма, выпуск и терминальные входы ─────────────────────────────

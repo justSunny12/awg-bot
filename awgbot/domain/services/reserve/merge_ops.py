@@ -22,7 +22,7 @@ _wire.late(_m, {
 })
 _m.ReserveMergeOpsMixin = _wire.mixin('ReserveMergeOpsMixin', _m, '',
     methods=(
-        '_return_merge', '_merge_watch_lines', '_lost_line', '_return_traffic',
+        '_return_merge', '_return_ui', '_merge_watch_lines', '_lost_line', '_return_traffic',
         '_merge_port', '_merged_clear',
     ),
     statics=(

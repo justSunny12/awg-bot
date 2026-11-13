@@ -71,10 +71,12 @@ BELOW_FLOOR_SPOKEN: Final[frozenset[str]] = frozenset({
 BELOW_FLOOR_ST_DROPPED: Final[frozenset[str]] = frozenset({"jrn", "quo", "rfp", "exposed", "tg_pult", "admin"})
 
 # Пакет `pkg4`: метка формата в заголовке — версия записи 3 (прежний пакет процесс открытия
-# отвергает до разбора); части под ключом пакета.
+# отвергает до разбора); части под ключом пакета. Часть `ui` — живое меню и служебные
+# сообщения чатов из хранилища бота основы (common/uihand); основа кладёт её всегда, а пакет
+# без неё открывается — гость тогда рисует меню заново.
 PKG_RECORD: Final = 3
-PKG_PARTS: Final[tuple[str, ...]] = ("vpn", "conf.agent", "conf.bot", "app_guest", "lists", "db", "jrn")
-PKG_PARTS_OPTIONAL: Final[frozenset[str]] = frozenset({"jrn"})
+PKG_PARTS: Final[tuple[str, ...]] = ("vpn", "conf.agent", "conf.bot", "app_guest", "lists", "ui", "db", "jrn")
+PKG_PARTS_OPTIONAL: Final[frozenset[str]] = frozenset({"jrn", "ui"})
 
 _KEY: Final = re.compile(r"[A-Za-z0-9+/]{43}=\Z")        # ключ WireGuard: base64 от 32 байт
 _OBF_KEYS: Final[tuple[str, ...]] = ("jc", "jmin", "jmax", "s1", "s2", "s3", "s4", "h1", "h2", "h3", "h4")
