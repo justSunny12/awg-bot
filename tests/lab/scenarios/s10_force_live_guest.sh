@@ -26,19 +26,6 @@ hook_info() {    # getWebhookInfo бота основы у макета (JSON re
     ip netns exec lab-A curl -s -m5 "$API_A/bot$TOKEN_A/getWebhookInfo" | "$PY" -c 'import json,sys; print(json.dumps(json.load(sys.stdin)["result"]))'
 }
 hook_q() { hook_info | "$PY" -c 'import json,sys; s=json.load(sys.stdin); print(eval(sys.argv[1], {"s": s}))' "$1"; }
-loud() {         # loud <подстрока> <с ts> — сколько sendMessage бота B админу B со звуком
-    "$PY" -c 'import json,sys
-n = 0
-for l in open(sys.argv[1], encoding="utf-8"):
-    r = json.loads(l) if l.strip() else None
-    if not r or r["method"] != "sendMessage" or r["bot"] != int(sys.argv[2]) or r["ts"] < float(sys.argv[5]):
-        continue
-    p = r["params"]
-    if str(p.get("chat_id")) == sys.argv[3] and sys.argv[4] in str(p.get("text")) \
-            and str(p.get("disable_notification")).lower() not in ("true", "1"):
-        n += 1
-print(n)' "$PL/botapi.jsonl" "${TOKEN_B%%:*}" "$ADMIN_B" "$1" "$2"
-}
 force() {        # force <json> — рычаг путём кнопки «Да» у A; на stdout — итог JSON
     pl_cmd A force "$1" 30
 }
@@ -95,12 +82,14 @@ rm -f "$PL/G/edit_one.done"
 printf '{"name": "После-рычага"}' > "$PL/G/edit_one"
 for _ in $(seq 1 40); do [ -e "$PL/G/edit_one.done" ] && break; sleep 0.25; done
 grep -q '"error"' "$PL/G/edit_one.done" 2>/dev/null || pl_fail "огражденный гость правку принял: $(cat "$PL/G/edit_one.done" 2>/dev/null)"
-for _ in $(seq 1 60); do [ "$(tg_count "$TOKEN_B" "$ADMIN_B" "вернулось на основной сервер" "$t_lever")" -ge 1 ] && break; sleep 1; done
-n="$(tg_count "$TOKEN_B" "$ADMIN_B" "вернулось на основной сервер" "$t_lever")"
+# «управление ботом вернулось на основной сервер» — событие evt_channel_foreign_owner резерва, срочное (со звуком)
+ev_wait B evt_channel_foreign_owner 60 "$t_lever" admin
+n="$(ev_count B evt_channel_foreign_owner "$t_lever" admin)"
 [ "$n" = 1 ] || pl_fail "админу B уведомлений о чужом вебхуке: $n, ожидалось одно"
-[ "$(loud "вернулось на основной сервер" "$t_lever")" = 1 ] || pl_fail "уведомление о чужом вебхуке без звука"
+[ "$(ev_row B evt_channel_foreign_owner "$t_lever" 'r["urgency"] == "critical"')" = 1 ] \
+    || pl_fail "уведомление о чужом вебхуке без звука: $(ev_fields B evt_channel_foreign_owner "$t_lever")"
 sleep $((WATCH + 15))                                        # следующий надзор гостя — повтор слова, не уведомления
-n="$(tg_count "$TOKEN_B" "$ADMIN_B" "вернулось на основной сервер" "$t_lever")"
-[ "$n" = 1 ] || pl_fail "уведомление о чужом вебхуке повторилось: $n"
+n="$(ev_issued B evt_channel_foreign_owner "$t_lever")"
+[ "$n" = 1 ] || pl_fail "уведомление о чужом вебхуке повторилось: выпусков $n"
 note "4: гость огражден через ${t_fence} с после рычага, уведомление админу B одно"
 echo "ok (${SUMMARY#; })"

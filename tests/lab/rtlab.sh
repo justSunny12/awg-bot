@@ -216,27 +216,6 @@ rt_cb() {          # rt_cb <узел> <действие> — callback_query от
                       \"from\": {\"id\": ${RT_TOKEN[$n]%%:*}, \"is_bot\": true, \"first_name\": \"bot\"}, \"text\": \"🛟 Резерв\"}}}" >/dev/null
 }
 
-rt_tg() {          # rt_tg <узел-бот> <подстрока> [с ts] [critical|silent] — сколько sendMessage админу узла
-    "$PY" -c 'import json,sys
-path, bot, chat, sub = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4]
-since = float(sys.argv[5]); kind = sys.argv[6]
-n = 0
-for l in open(path, encoding="utf-8"):
-    if not l.strip():
-        continue
-    r = json.loads(l)
-    p = r["params"]
-    if r["method"] != "sendMessage" or r["bot"] != bot or r["ts"] < since or str(p.get("chat_id")) != chat:
-        continue
-    if sub not in str(p.get("text")):
-        continue
-    silent = str(p.get("disable_notification")).lower() in ("true", "1")
-    if kind == "critical" and silent or kind == "silent" and not silent:
-        continue
-    n += 1
-print(n)' "$PL/botapi.jsonl" "${RT_TOKEN[$1]%%:*}" "${RT_ADMIN[$1]}" "$2" "${3:-0}" "${4:-any}"
-}
-
 rt_cleanup() {
     local n
     [ -n "$PL_RF_PID" ] && kill -9 "$PL_RF_PID" 2>/dev/null; PL_RF_PID=""

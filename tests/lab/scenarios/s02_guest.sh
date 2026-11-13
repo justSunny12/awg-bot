@@ -111,7 +111,7 @@ sleep 6
 kill -0 "$BOT_PID" 2>/dev/null || { echo "бот гостя не запустился: $(tail -n5 "$DATA/bot.log")"; exit 1; }
 curl -s -X POST "http://169.254.77.1:8081/inject/$TOKEN" -H 'Content-Type: application/json' \
     -d '{"message": {"message_id": 1, "date": 1, "chat": {"id": 880002, "type": "private"}, "from": {"id": 880002, "is_bot": false, "first_name": "Аня"}, "text": "/start"}}' >/dev/null
-ok=""; for _ in $(seq 1 20); do
+ok=""; for _ in $(seq 1 20); do                    # ответ нажавшему, не событие очереди — по журналу макета Bot API
     if grep -q '"method": "sendMessage"' "$JOURNAL" 2>/dev/null; then ok=1; break; fi; sleep 1
 done
 [ -n "$ok" ] || { echo "бот гостя не ответил на /start: $(tail -n5 "$DATA/bot.log")"; exit 1; }

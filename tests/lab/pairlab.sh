@@ -31,6 +31,7 @@
 #   pl_rsv <узел> <ключ> [выражение над v]   ключ резерва из базы узла (состояние, только чтение)
 #   pl_quo_trace <узел>           отметки кворума и окна кода узла одной строкой: rsv_view.code, rsv_qlog.tie_cand,
 #                                 rsv_in из базы, кандидат и t из status.json, выборка node.log (ничья, окно кода, линк)
+#   (события узлов — evlab.sh, подключается здесь: ev_count, ev_issued, ev_row, ev_fields, ev_wait)
 #   pl_cleanup                    всё снять (trap EXIT сценария); провал — каталог пары и quo-<узел>.txt в lab-fail
 set -u
 PL_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; PL_ROOT="$(cd "$PL_HERE/../.." && pwd)"
@@ -58,6 +59,10 @@ declare -A PL_GW=([A]=203.0.113.1 [B]=198.51.100.1)
 PL_BOTAPI_PID=""
 
 pl_fail() { printf '%s\n' "$*"; exit 1; }
+
+# что и кому сказано — по именам событий очереди узла (ev_count, ev_issued, ev_row, ev_fields, ev_wait), не по словам
+# сообщений в макете Bot API
+. "$PL_HERE/evlab.sh"
 
 pl_env() {   # окружение узла; у A свои каталоги состояния зоны — зону и локальный канал гостя ведёт B
     local n="$1" w="$PL/$1"

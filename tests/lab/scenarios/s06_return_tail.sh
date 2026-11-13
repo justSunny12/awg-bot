@@ -122,31 +122,18 @@ pl_wait A 's["out"].get("step") in ("record", "record_back") or s["out"].get("st
     "$PL/shared/dns.json" "$RECORD"                       # запись обратно меняет человек
 pl_wait A 's["out"].get("state") == "home" and s["jrn"]["role"] == "holder"' 300 "пользователи и эпоха — снова у A" || exit 1
 t_home=$(date +%s)
-out="$(cd "$PL_ROOT" && "$PY" - "$PL/botapi.jsonl" "${TOKEN_A%%:*}" "$ADMIN_A" <<'PYEOF'
-import json, sys, time
-path, bot_a, admin = sys.argv[1], int(sys.argv[2]), str(sys.argv[3])
-for _ in range(30):
-    rows = [json.loads(l) for l in open(path, encoding="utf-8") if l.strip()]
-    tj4 = [r for r in rows if r["method"] == "sendMessage" and str(r["params"].get("chat_id")) == admin
-           and "Изменения, сделанные здесь перед переездом" in str(r["params"].get("text"))]
-    if tj4:
-        break
-    time.sleep(1)
-if len(tj4) != 1:
-    print(f"Т-Ж4 админу основы: {len(tj4)} сообщений, ожидалось одно"); sys.exit(1)
-r = tj4[0]
-if r["bot"] != bot_a or r.get("from") != "203.0.113.5":
-    # у бота основы и гостя токен один — различает адрес отправителя
-    print(f"Т-Ж4 прислал бот {r['bot']} с {r.get('from')}, а не бот основы с 203.0.113.5 (гость Т-Ж4 не шлёт)"); sys.exit(1)
-text = str(r["params"]["text"])
-if "Спорный-1" not in text or "заменено более поздними решениями — 1" not in text \
-        or "устройств не больше: 5 здесь заменено более поздним 7" not in text:
-    print("в Т-Ж4 нет строки про «Спорного»: " + text[:400]); sys.exit(1)
-if "Хвост-" in text:
-    print("перенесённые правки попали в Т-Ж4 как спорные: " + text[:400]); sys.exit(1)
-print("ok")
-PYEOF
-)" || pl_fail "$out"
+# Т-Ж4 — сводное события хвоста (evt_reserveJournal_tail_replaced): одна строка доставки у основы и ни одной у гостя
+# (у бота основы и гостя токен один — различает журнал процесса); строка спорного — одна и про «Спорного» (метка ссылки
+# на его профиль; устройств не больше: 5 здесь заменено более поздним 7), заменено — одно: перенесённые правки в строки
+# спорного не попали
+cid="$(sql "$PL/A/data/bot.db" "SELECT id FROM clients WHERE name = 'Спорный-1'")"
+ev_wait A evt_reserveJournal_tail_replaced 30 0 admin
+n="$(ev_count A evt_reserveJournal_tail_replaced 0 admin)"
+[ "$n" = 1 ] || pl_fail "Т-Ж4 админу основы: доставок $n, ожидалась одна · $(ev_fields A evt_reserveJournal_tail_replaced)"
+[ "$(ev_count G evt_reserveJournal_tail_replaced)" = 0 ] || pl_fail "Т-Ж4 доставил гость (гость Т-Ж4 не шлёт)"
+tj4='int(f["replaced"]) == 1 and len(f["rows"]) == 1 and re.search(r"\b5\b.*\b7\b", f["rows"][0]) is not None'
+[ "$(ev_row A evt_reserveJournal_tail_replaced "$tj4 and 'data-ref=\"profile:$cid\"' in f[\"rows\"][0]")" = 1 ] \
+    || pl_fail "в Т-Ж4 нет строки про «Спорного» (профиль $cid) или в строки спорного попали перенесённые правки: $(ev_fields A evt_reserveJournal_tail_replaced)"
 # живая A после возврата: окна аварийного кода у B нет (2·T_no + 10 с — дольше «не вижу» с запасом; 100 с при умолчаниях)
 while [ $(( $(date +%s) - t_home )) -lt $((QT_NO * 2 + 10)) ]; do sleep 1; done
 pl_codewin_check "после возврата кнопкой, A жива"

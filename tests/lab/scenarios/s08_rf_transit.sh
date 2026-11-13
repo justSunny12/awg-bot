@@ -41,6 +41,9 @@ HERE="$(cd "$(dirname "$0")/.." && pwd)"
 . "$HERE/quolab.sh"
 . "$HERE/rtlab.sh"
 trap pl_cleanup EXIT
+# rt_said <узел> <имя> <с ts> <выражение> — «доставлено/подходит»: строк доставки администратору узла в его журнале
+# и строк очереди с ts, подходящих под выражение (срочность, поля); ровно одно событие и оно то — «1/1»
+rt_said() { echo "$(ev_count "$1" "$2" "$3" admin)/$(ev_row "$1" "$2" "$3" "$4")"; }
 
 seen_via() {     # seen_via <ожидаемый src> <адрес> <что> — один запрос /ip от cA, сайт видит ожидаемый адрес
     local got
@@ -113,10 +116,13 @@ sleep 2
 c1_up="$(rt_q B 'r["counters"]["up"]')"; c1_dn="$(rt_q B 'r["counters"]["dn"]')"
 [ "$(( c1_dn - c0_dn ))" -ge 5000000 ] || pl_fail "б: rfp_dn у B вырос на $(( c1_dn - c0_dn )) байт — меньше скачанного (5 МБ): $(rt_q B 'r["counters"]')"
 [ "$(( c1_up - c0_up ))" -gt 0 ] || pl_fail "б: rfp_up у B не растёт: $(rt_q B 'r["counters"]')"
-for _ in $(seq 1 30); do [ "$(rt_tg B '🇷🇺 РФ-доступ пользователей' "$ts_b")" -ge 1 ] && break; sleep 1; done
-[ "$(rt_tg A '🔁 РФ-доступ — через шлюзы' "$ts_b" silent)" = 1 ] || pl_fail "б: Т-РТ6 админу A: $(rt_tg A '🔁 РФ-доступ — через шлюзы' "$ts_b")"
-[ "$(rt_tg B '🇷🇺 РФ-доступ пользователей' "$ts_b" silent)" = 1 ] || pl_fail "б: Т-РТ10 админу B: $(rt_tg B '🇷🇺 РФ-доступ пользователей' "$ts_b")"
-[ "$(rt_tg A 'Шлюз' "$ts_b")" = 0 ] || pl_fail "б: при переключении на слот 29 ушло ещё и обычное письмо о шлюзе: $(rt_tg A 'Шлюз' "$ts_b")"
+ev_wait B evt_reserveSwitch_rf_peer_in_use 30 "$ts_b" admin
+r="$(rt_said A evt_reserveSwitch_rf_transit_on "$ts_b" 'r["urgency"] == "silent"')"
+[ "$r" = 1/1 ] || pl_fail "б: Т-РТ6 админу A (доставлено/без звука): $r · $(ev_fields A evt_reserveSwitch_rf_transit_on "$ts_b")"
+r="$(rt_said B evt_reserveSwitch_rf_peer_in_use "$ts_b" 'r["urgency"] == "silent"')"
+[ "$r" = 1/1 ] || pl_fail "б: Т-РТ10 админу B (доставлено/без звука): $r · $(ev_fields B evt_reserveSwitch_rf_peer_in_use "$ts_b")"
+[ "$(ev_issued A 'evt_regionalRouting_*' "$ts_b")" = 0 ] \
+    || pl_fail "б: при переключении на слот 29 ушло ещё и обычное о шлюзе: $(ev_fields A 'evt_regionalRouting_*' "$ts_b")"
 rt_wait A 'r.get("offer") == [False, "peer"]' 40 "согласие A — peer (сам хожу через шлюзы B)" || exit 1
 rt_wait B '29 not in (r.get("slots") or [])' 60 "у B нет слота 29 через шлюзы A, пока A на транзите" || exit 1
 ip netns exec lab-B nft list table inet awg_bot_guard | grep -q 'ip saddr 10.99.98.2 masquerade' \
@@ -161,11 +167,14 @@ bash "$PL_HERE/net.sh" heal >/dev/null
 rt_wait A 'r.get("active") == 1' 240 "A снова на G1" || exit 1
 t_ret=$WT; since_sw=$(( $(date +%s) - sw_at ))
 [ "$since_sw" -ge 58 ] || pl_fail "в: возврат на G1 через $since_sw с после переключения — раньше 1 мин"
-for _ in $(seq 1 40); do [ "$(rt_tg B 'снова идёт через его шлюзы' "$ts_v")" -ge 1 ] && break; sleep 1; done
-[ "$(rt_tg A '🟢 РФ-доступ снова через свой шлюз' "$ts_v" silent)" = 1 ] || pl_fail "в: Т-РТ7 админу A: $(rt_tg A '🟢 РФ-доступ снова через свой шлюз' "$ts_v")"
-[ "$(rt_tg B 'через твои прошло' "$ts_v" silent)" = 1 ] || pl_fail "в: Т-РТ11 админу B с объёмом: $(rt_tg B 'снова идёт через его шлюзы' "$ts_v") без объёма или нет"
-[ "$(rt_tg A 'снова в строю' "$ts_v")" = 0 ] || pl_fail "в: к Т-РТ7 ушло ещё и «снова в строю»"
-[ "$(rt_tg A '🔁 РФ-доступ — через шлюзы' "$ts_b")" = 1 ] || pl_fail "в: Т-РТ6 повторился"
+ev_wait B evt_reserveSwitch_rf_peer_done 40 "$ts_v" admin
+r="$(rt_said A evt_reserveSwitch_rf_transit_back "$ts_v" 'r["urgency"] == "silent"')"
+[ "$r" = 1/1 ] || pl_fail "в: Т-РТ7 админу A (доставлено/без звука): $r · $(ev_fields A evt_reserveSwitch_rf_transit_back "$ts_v")"
+# объём за эпизод — полями события (нули шаблон не выводит: строка без объёма — дефект счёта)
+r="$(rt_said B evt_reserveSwitch_rf_peer_done "$ts_v" 'r["urgency"] == "silent" and (int(f["up"]) > 0 or int(f["down"]) > 0)')"
+[ "$r" = 1/1 ] || pl_fail "в: Т-РТ11 админу B с объёмом (доставлено/без звука и с объёмом): $r · $(ev_fields B evt_reserveSwitch_rf_peer_done "$ts_v")"
+[ "$(ev_issued A evt_regionalRouting_restored "$ts_v")" = 0 ] || pl_fail "в: к Т-РТ7 ушло ещё и «снова в строю» шлюза"
+[ "$(ev_count A evt_reserveSwitch_rf_transit_on "$ts_b" admin)" = 1 ] || pl_fail "в: Т-РТ6 повторился"
 rt_wait A 'r.get("link_ok") is True' 30 "маркировка A на G1" || exit 1
 seen_via 10.1.1.2 "$RT_RF_SITE" "в: РФ-адрес снова через G1"
 note "в: возврат на G1 через ${t_ret} с после починки (${since_sw} с после переключения)"
@@ -183,8 +192,9 @@ rt_wait A 'r.get("raw_active") != "29" and 29 not in (r.get("slots") or [])' 40 
 t_off=$WT
 [ "$(rt_q A 'r.get("active")')" = 1 ] || pl_fail "г: A после отзыва согласия не на своём слоте: $(rt_q A 'r.get("active")')"
 [ "$(rt_q B 'r.get("rule151")')" = "false" ] || pl_fail "г: правило 151 у B осталось после отзыва"
-for _ in $(seq 1 15); do [ "$(rt_tg A '🔴 РФ-доступ через шлюзы' "$ts_g")" -ge 1 ] && break; sleep 1; done
-[ "$(rt_tg A 'его администратор выключил' "$ts_g" critical)" = 1 ] || pl_fail "г: Т-РТ8 со звуком с причиной «его администратор выключил»: $(rt_tg A '🔴 РФ-доступ через шлюзы' "$ts_g")"
+ev_wait A evt_reserveSwitch_rf_transit_lost 15 "$ts_g" admin
+r="$(rt_said A evt_reserveSwitch_rf_transit_lost "$ts_g" 'r["urgency"] != "silent" and f["reason"] == "off"')"
+[ "$r" = 1/1 ] || pl_fail "г: Т-РТ8 со звуком с причиной «его администратор выключил» (off): $r · $(ev_fields A evt_reserveSwitch_rf_transit_lost "$ts_g")"
 for _ in $(seq 1 20); do [ "$(rt_get cA "$RT_RF_SITE")" = 203.0.113.5 ] && break; sleep 1; done
 seen_via 203.0.113.5 "$RT_RF_SITE" "г: РФ-адрес после отзыва — зарубежный адрес A"
 rt_cb B rfmine
@@ -201,8 +211,9 @@ bash "$PL_HERE/net.sh" cut A B >/dev/null
 rt_wait A '29 not in (r.get("slots") or []) and r.get("raw_active") != "29"' 360 "слот 29 пропал после обрыва линка пары" || exit 1
 t_cut=$WT; hs_age=$(( $(date +%s) - hs ))
 [ "$hs_age" -le 225 ] || pl_fail "е: слот пропал через $hs_age с после последнего рукопожатия — дольше 180 с + такт"
-for _ in $(seq 1 15); do [ "$(rt_tg A '🔴 РФ-доступ через шлюзы' "$ts_e")" -ge 1 ] && break; sleep 1; done
-[ "$(rt_tg A 'нет связи с' "$ts_e" critical)" = 1 ] || pl_fail "е: Т-РТ8 «нет связи»: $(rt_tg A '🔴 РФ-доступ через шлюзы' "$ts_e")"
+ev_wait A evt_reserveSwitch_rf_transit_lost 15 "$ts_e" admin
+r="$(rt_said A evt_reserveSwitch_rf_transit_lost "$ts_e" 'r["urgency"] != "silent" and f["reason"] == "link"')"
+[ "$r" = 1/1 ] || pl_fail "е: Т-РТ8 «нет связи» (link): $r · $(ev_fields A evt_reserveSwitch_rf_transit_lost "$ts_e")"
 bash "$PL_HERE/net.sh" heal >/dev/null
 note "е: слот пропал через ${t_cut} с после обрыва (${hs_age} с после рукопожатия)"
 
@@ -245,7 +256,8 @@ for _ in $(seq 1 60); do [ "$(rt_q B 'r.get("file") is None and r.get("rule151")
 [ "$(rt_q B 'r.get("rule151")')" = false ] || pl_fail "д: правило 151 у B осталось"
 tr="$(ip netns exec lab-B nft list table inet awg_bot_guard | grep -E '10\.99\.98\.2 (masquerade|ct direction reply|oifname)|saddr 10\.99\.98\.2 oifname')"
 [ -z "$tr" ] || pl_fail "д: правила транзита у B остались: $tr"
-for _ in $(seq 1 20); do [ "$(rt_tg A 'резерв удалён' "$ts_d")" -ge 1 ] && break; sleep 1; done
-[ "$(rt_tg A 'резерв удалён' "$ts_d" critical)" = 1 ] || pl_fail "д: Т-РТ8 «резерв удалён»: $(rt_tg A '🔴 РФ-доступ через шлюзы' "$ts_d")"
+ev_wait A evt_reserveSwitch_rf_transit_lost 20 "$ts_d" admin
+r="$(rt_said A evt_reserveSwitch_rf_transit_lost "$ts_d" 'r["urgency"] != "silent" and f["reason"] == "unpaired"')"
+[ "$r" = 1/1 ] || pl_fail "д: Т-РТ8 «резерв удалён» (unpaired): $r · $(ev_fields A evt_reserveSwitch_rf_transit_lost "$ts_d")"
 note "д: удаление пары в эпизоде — всё снято"
 echo "ok (${SUMMARY#; })"

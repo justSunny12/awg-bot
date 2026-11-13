@@ -66,7 +66,8 @@ case "$(zone_phase)" in taking|serving) ;; *) pl_fail "фаза зоны $(zone_
 [ -e /run/awg-bot-guest/tg_take ] || pl_fail "факт записи есть, а отметки tg_take нет"
 grep -q "открытие доделываю сам" "$PL/B/node.log" || pl_fail "в журнале B нет строки о доделанном открытии"
 ! grep -q "пользователей «.*» не принял" "$PL/B/node.log" || pl_fail "B сорвал приём: $(grep 'не принял' "$PL/B/node.log" | tail -n2)"
-[ "$(tg_count "$TOKEN_B" "$ADMIN_B" "принять не удалось")" = 0 ] || pl_fail "админу B ушло «принять не удалось» при применённой записи"
+[ "$(ev_issued B evt_reserveSwitch_hosting_failed)" = 0 ] \
+    || pl_fail "у B выпущено «принять не удалось» при применённой записи: $(ev_fields B evt_reserveSwitch_hosting_failed)"
 note "1–2: исход решён через ${t_done} с после старта открытия, зона на месте"
 
 # ── 3. гость ставит вебхук и держит эпоху ────────────────────────────────────────────────────────

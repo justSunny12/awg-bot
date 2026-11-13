@@ -85,9 +85,13 @@ t_wait=$WT
 ip netns exec awg-guest ip link show awg0 >/dev/null 2>&1 || pl_fail "клона awg0 в зоне нет — зону сняли из-за Telegram"
 [ "$(zone_phase)" = serving ] || pl_fail "фаза зоны $(zone_phase), ожидалась serving"
 [ "$(pl_q B 's["in_tg"]')" = wait ] || pl_fail "st.in_tg у B: $(pl_q B 's["in_tg"]'), ожидалось wait"
-for _ in $(seq 1 20); do [ "$(tg_count "$TOKEN_B" "$ADMIN_B" "VPN работает")" -ge 1 ] && break; sleep 1; done
-[ "$(tg_count "$TOKEN_B" "$ADMIN_B" "VPN работает")" = 1 ] \
-    || pl_fail "админу B уведомлений «VPN работает, бот не отвечает»: $(tg_count "$TOKEN_B" "$ADMIN_B" "VPN работает"), ожидалось одно"
+# «VPN работает, бот не отвечает» — срочное событие нити channel_guest: такт повторяет его, пока гость молчит, а
+# нить держит одно — ровно одна строка доставки и одна строка очереди не замещена
+ev_wait B evt_channel_guest_not_answering 20 0 admin
+[ "$(ev_count B evt_channel_guest_not_answering 0 admin)" = 1 ] \
+    || pl_fail "админу B «гостевой экземпляр не отвечает»: доставок $(ev_count B evt_channel_guest_not_answering 0 admin), ожидалась одна · $(ev_fields B evt_channel_guest_not_answering)"
+[ "$(ev_row B evt_channel_guest_not_answering 'r["state"] != "replaced"')" = 1 ] \
+    || pl_fail "«гостевой экземпляр не отвечает» выпущен не один раз: строк очереди $(ev_row B evt_channel_guest_not_answering 'r["state"] != "replaced"')"
 card="$(pl_cmd B card)" || pl_fail "карточка B не собрана: $card"
 case "$card" in *"гостевой экземпляр не отвечает в Telegram"*) ;; *) pl_fail "в карточке B нет строки о боте без Telegram: ${card:0:600}" ;; esac
 

@@ -12,7 +12,6 @@
 #   gw_wait <слот> <выражение> <срок> <что>  то же над статусом шлюза (pl_gq)
 #   take_check <что> <срок>       B начал открытие не позже срока с T0 (секунды — в WT)
 #   guest_epoch_check <эпоха A>   процесс открытия done, эпоха гостя — A + 1, держатель
-#   tg_count <токен> <чат> <подстрока> [с ts]   сколько sendMessage бота в чат с подстрокой
 #   note <строка>                 строка итога сценария
 #
 #   q_move_button                 переезд кнопкой A → B до отъезда (гость запущен, запись — сценарием)
@@ -98,18 +97,6 @@ guest_epoch_check() {
     local got; got="$("$PY" -c 'import sqlite3,sys; c=sqlite3.connect("file:"+sys.argv[1]+"?mode=ro", uri=True)
 print("%s/%s/%s" % c.execute("SELECT epoch, holder, role FROM jrn_meta").fetchone())' "$GUEST_DB")"
     [ "$got" = "$(( $1 + 1 ))/self/holder" ] || pl_fail "эпоха гостя после открытия по кворуму $got, ожидалась $(( $1 + 1 ))/self/holder"
-}
-
-tg_count() {
-    "$PY" -c 'import json,sys
-path, bot, chat, sub = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4]
-since = float(sys.argv[5]) if len(sys.argv) > 5 else 0.0
-try:
-    rows = [json.loads(l) for l in open(path, encoding="utf-8") if l.strip()]
-except OSError:
-    rows = []
-print(sum(1 for r in rows if r["method"] == "sendMessage" and r["bot"] == bot and r["ts"] >= since
-          and str(r["params"].get("chat_id")) == chat and sub in str(r["params"].get("text"))))' "$PL/botapi.jsonl" "${1%%:*}" "$2" "$3" "${4:-0}"
 }
 
 q_move_button() {   # переезд кнопкой A → B до отъезда: снимок, открытие, гость, запись (меняет сценарий)

@@ -94,13 +94,14 @@ case "$card" in *"не ждать?"*) ;; *) pl_fail "после срока в к
 # ── 3. «не ждать» ────────────────────────────────────────────────────────────────────────────────
 t_drop=$(date +%s)
 res="$(pl_cmd A c9drop)" || pl_fail "«не ждать» не выполнено: $res"
-# итог — событием очереди (уведомлений действие не отдаёт); дошёл ли он администратору — ниже, по макету Bot API
+# итог — событием очереди (уведомлений действие не отдаёт); дошёл ли он администратору — ниже, строкой доставки
 case "$res" in *'"dropped": true'*'"notes": 0'*) ;; *) pl_fail "«не ждать» не сняло отметку: $res" ;; esac
 [ "$(pl_q A 'bool(s.get("c9"))')" = false ] || pl_fail "после «не ждать» отметка С9 на месте: $(pl_q A 's["c9"]')"
 [ "$(pl_q A 'bool(s.get("c9_view"))')" = false ] || pl_fail "после «не ждать» плашка на месте: $(pl_q A 's["c9_view"]')"
 grep -q "отметка С9 снята админом" "$PL/A/node.log" || pl_fail "в журнале A нет строки о снятии отметки админом"
-for _ in $(seq 1 15); do [ "$(tg_count "$TOKEN_A" "$ADMIN_A" "больше не жду" "$t_drop")" -ge 1 ] && break; sleep 1; done
-[ "$(tg_count "$TOKEN_A" "$ADMIN_A" "больше не жду" "$t_drop")" = 1 ] || pl_fail "админу A итог «не ждать»: $(tg_count "$TOKEN_A" "$ADMIN_A" "больше не жду" "$t_drop") сообщений"
+ev_wait A evt_reserveJournal_wait_dropped 15 "$t_drop" admin
+[ "$(ev_count A evt_reserveJournal_wait_dropped "$t_drop" admin)" = 1 ] \
+    || pl_fail "админу A итог «не ждать»: доставок $(ev_count A evt_reserveJournal_wait_dropped "$t_drop" admin), ожидалась одна"
 res="$(pl_cmd A c9drop)"
 case "$res" in *'"dropped": false'*) ;; *) pl_fail "повтор «не ждать»: $res" ;; esac
 note "1–3: срыв дома через ${T_HOME} с, ссылка «не ждать?» через ${t_over} с после проверки плашки"

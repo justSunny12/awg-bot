@@ -210,6 +210,7 @@ if has e; then
     case "$res" in *'"error"'*) ;; *) pl_fail "ж: правка A на старте (без большинства «да») принята: $res" ;; esac
     ip netns exec lab-A curl -s -m5 -X POST "$API_A/inject/$TOKEN_A" -H 'Content-Type: application/json' -d \
         '{"message": {"message_id": 5, "date": 1, "chat": {"id": 880555, "type": "private"}, "from": {"id": 880555, "is_bot": false, "first_name": "Гость"}, "text": "/start"}}' >/dev/null
+    # ответ нажавшему, не событие очереди: сравнение с константой текста Т-К9 по журналу макета Bot API
     tk9="$(cd "$PL_ROOT" && "$PY" - "$PL/botapi.jsonl" "${TOKEN_A%%:*}" <<'PYEOF'
 import json, sys, time
 from awgbot.bot.texts.reserve import quorum as qt

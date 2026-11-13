@@ -27,6 +27,9 @@ HERE="$(cd "$(dirname "$0")/.." && pwd)"
 trap pl_cleanup EXIT
 PARTS="${LAB_S07:-tie back q2}"
 has() { case " $PARTS " in *" $1 "*) return 0 ;; esac; return 1; }
+# тревога ничьей своему администратору (строки доставки в журнале узла): A — лидер (Т-К5), B — кандидат (Т-К5б)
+tie_a() { ev_count A evt_reserveQuorum_tie.leader "$ts0" admin; }
+tie_b() { ev_count B evt_reserveQuorum_tie.candidate "$ts0" admin; }
 
 # ── ничья при v = 4 ──────────────────────────────────────────────────────────────────────────────
 if has tie; then
@@ -39,21 +42,27 @@ if has tie; then
     for _ in $(seq 1 300); do
         [ "$(pl_q B 's["in"].get("state", "idle")')" = "idle" ] || pl_fail "B забрал при ничьей: $(pl_q B 's["in"]')"
         [ "$(pl_q A 's["quo"]["fenced"]')" = "false" ] || pl_fail "A лишена кворума при «да» 2 из 4: $(pl_q A 's["quo"]["count"]')"
-        [ "$(tg_count "$TOKEN_A" "$ADMIN_A" "🚨 Ничья о сервере" "$ts0")" -ge 1 ] && [ "$(tg_count "$TOKEN_B" "$ADMIN_B" "🚨 Ничья о сервере" "$ts0")" -ge 1 ] && break
+        [ "$(tie_a)" -ge 1 ] && [ "$(tie_b)" -ge 1 ] && break
         sleep 1
     done
     t_alarm=$(since "$T0")
-    na="$(tg_count "$TOKEN_A" "$ADMIN_A" "🚨 Ничья о сервере" "$ts0")"; nb="$(tg_count "$TOKEN_B" "$ADMIN_B" "🚨 Ничья о сервере" "$ts0")"
+    na="$(tie_a)"; nb="$(tie_b)"
     [ "$na" = 1 ] && [ "$nb" = 1 ] || pl_fail "тревога ничьей: от A $na, от B $nb (через $t_alarm с) — ожидалось по одной"
     [ $((t_alarm - t_tie0)) -ge $((QT_TIE - 10)) ] || pl_fail "тревога ничьей через $((t_alarm - t_tie0)) с после начала — раньше T_tie ($QT_TIE с)"
-    [ "$(tg_count "$TOKEN_B" "$ADMIN_B" "ещё не открывал" "$ts0")" = 1 ] || pl_fail "Т-К5б без строки «админ бот не открывал»"
-    [ "$(tg_count "$TOKEN_B" "$ADMIN_B" "со слов шлюз" "$ts0")" -ge 1 ] || pl_fail "в Т-К5б нет справки со слов видящего шлюза"
+    # админ A бот B не открывал — Т-К5б говорит об этом (peer_told ложно), Т-К5в не выпускается; справка — со слов
+    # видящего шлюза (info_by — из тех, кто видит)
+    [ "$(ev_row B evt_reserveQuorum_tie.candidate "$ts0" 'r["role"] == "admin" and f["peer_told"] is False')" = 1 ] \
+        || pl_fail "Т-К5б без отметки «админ бот не открывал»: $(ev_fields B evt_reserveQuorum_tie.candidate "$ts0")"
+    [ "$(ev_issued B evt_reserveQuorum_tie.candidate "$ts0")" = 1 ] \
+        || pl_fail "Т-К5б выпущен $(ev_issued B evt_reserveQuorum_tie.candidate "$ts0") раз (Т-К5в админу A, бот B не открывавшему?)"
+    [ "$(ev_row B evt_reserveQuorum_tie.candidate "$ts0" 'r["role"] == "admin" and f.get("info_by") in f["see"]')" -ge 1 ] \
+        || pl_fail "в Т-К5б нет справки со слов видящего шлюза: $(ev_fields B evt_reserveQuorum_tie.candidate "$ts0")"
     # окно кода открывает тот же такт, что шлёт тревогу (журнал B: обе строки в одну миллисекунду);
     # status.json стенд пишет своим циклом раз в полсекунды — ждём снимок, а не такт
     wait_t B '(s.get("code_window") or {}).get("open") is True' 5 \
         "у B окно кода открыто" || pl_fail "у B при ничьей и своём «не вижу» окно кода закрыто · $(pl_quo_trace B)"
     sleep $((QT_TIE_CLEAR + 10))
-    na="$(tg_count "$TOKEN_A" "$ADMIN_A" "🚨 Ничья о сервере" "$ts0")"; nb="$(tg_count "$TOKEN_B" "$ADMIN_B" "🚨 Ничья о сервере" "$ts0")"
+    na="$(tie_a)"; nb="$(tie_b)"
     [ "$na" = 1 ] && [ "$nb" = 1 ] || pl_fail "тревога ничьей повторилась: от A $na, от B $nb"
     bash "$PL_HERE/net.sh" heal >/dev/null
     T0=$(date +%s)
@@ -63,7 +72,7 @@ if has tie; then
     t_gone=""; t_oa=""; t_ob=""
     for _ in $(seq 1 240); do
         [ -n "$t_gone" ] || [ "$(pl_q B 'not (s["quo"]["cand"].get("no") == 2 and s["quo"]["cand"].get("see") == 2)')" != "true" ] || t_gone=$(since "$T0")
-        oa="$(tg_count "$TOKEN_A" "$ADMIN_A" "больше нет" "$ts0")"; ob="$(tg_count "$TOKEN_B" "$ADMIN_B" "больше нет" "$ts0")"
+        oa="$(ev_count A evt_reserveQuorum_tie_over "$ts0" admin)"; ob="$(ev_count B evt_reserveQuorum_tie_over "$ts0" admin)"
         [ -n "$t_oa" ] || [ "$oa" -lt 1 ] || t_oa=$(since "$T0")
         [ -n "$t_ob" ] || [ "$ob" -lt 1 ] || t_ob=$(since "$T0")
         [ "$oa" -ge 1 ] && [ "$ob" -ge 1 ] && break
@@ -71,7 +80,7 @@ if has tie; then
     done
     t_over=$(since "$T0")
     sleep $((QT_TIE_CLEAR / 2))
-    oa="$(tg_count "$TOKEN_A" "$ADMIN_A" "больше нет" "$ts0")"; ob="$(tg_count "$TOKEN_B" "$ADMIN_B" "больше нет" "$ts0")"
+    oa="$(ev_count A evt_reserveQuorum_tie_over "$ts0" admin)"; ob="$(ev_count B evt_reserveQuorum_tie_over "$ts0" admin)"
     [ "$oa" = 1 ] && [ "$ob" = 1 ] || pl_fail "отбой ничьей: от A $oa, от B $ob (за $t_over с после починки) — ожидалось по одному · $(pl_quo_trace B)"
     t_first=$(( t_oa < t_ob ? t_oa : t_ob ))
     [ "$t_first" -ge "$QT_TIE_CLEAR" ] || \

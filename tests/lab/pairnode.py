@@ -805,11 +805,17 @@ async def run(a: argparse.Namespace) -> None:
     pairlink.set_on_notes(on_notes)
     pc = pollctl.PollControl(dp, bot, svc)
     rsvactions.setup(bot, svc, pc)
-    # очередь событий агента — тем же интерфейсом Telegram, что у основы (runtime/main/client.py): часть
-    # слов резерва администратору идёт событиями очереди, а не уведомлениями действий
+    # очередь событий агента — так же, как у сборки основы (runtime/main/client.py): почтальон — запасной
+    # канал почты из настроек узла (у стенда ящика нет — письмо «не ушло», событие ждёт, как на хосте без
+    # почты), подписчик — интерфейс Telegram с адресами ссылок-меток (ссылки на экраны бота, снимки списков),
+    # повод — коммит выпуска; такт эскалации — задание events_escalate планировщика ниже. Сценарии проверяют
+    # сказанное по строкам журнала узла и по очереди в его базе (tests/lab/evlab.sh)
     from awgbot.bot import bgtask
+    from awgbot.bot.events import href as events_href
     from awgbot.bot.events.adapter import Adapter as EventsAdapter
-    events_adapter = EventsAdapter(bot, svc, tz=lambda: config.TZ)
+    from awgbot.runtime import eventmail
+    svc.agent.events.mail_by(eventmail.mailer(svc, lambda: config.TZ))
+    events_adapter = EventsAdapter(bot, svc, tz=lambda: config.TZ, href=events_href.of(svc))
     svc.agent.events.on_emitted(events_adapter.wake)
     bgtask.spawn(events_adapter.run(), name="events-telegram")
     svc.reserve_pkg_hook_install()
@@ -818,6 +824,8 @@ async def run(a: argparse.Namespace) -> None:
     await pairlink.ensure(svc)
     scheduler = AsyncIOScheduler(timezone=config.TZ)
     setup_reserve_jobs(scheduler, svc, bot)
+    from awgbot.runtime.scheduler.eventsmail import add_events_escalate
+    add_events_escalate(scheduler, svc)                        # письмо по срочному событию без подтверждения
     if rt:
         # РФ-доступ: файервол хоста (NAT пользователей и правила транзита), наборы и цепочка — как
         # на старте основы; такт живости — с цифрами app.yaml узла; опрос трафика (таблица учёта
