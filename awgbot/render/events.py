@@ -18,6 +18,8 @@ Telegram он строится по имени бота; где ссылку п�
 """
 from __future__ import annotations
 
+import threading
+
 import html
 import re
 from dataclasses import dataclass
@@ -69,6 +71,8 @@ class Template:
 
 _REGISTRY: dict[tuple[str, str, str], Template] = {}
 _loaded: list[bool] = []
+_loading: list[bool] = []                 # импорт шаблонов идёт (в этой же нити — повторный вход из импорта)
+_LOAD_LOCK = threading.RLock()
 
 
 class TemplateError(ValueError):
@@ -102,21 +106,30 @@ def template(kind: str, *, variants: Iterable[str] | None = None, roles: Iterabl
 
 
 def load() -> None:
-    """Импортировать модули шаблонов (один раз на процесс)."""
+    """Импортировать модули шаблонов (один раз на процесс). Отметка «загружено» ставится после
+    импортов и под замком: вторая нить, пришедшая за шаблоном, пока первая импортирует, ждёт
+    полного реестра, а не получает «шаблона нет» (человеку ушла бы запасная строка с именем)."""
     if _loaded:
         return
-    _loaded.append(True)
-    from awgbot.render import backup  # noqa: F401 — модуль называет свои шаблоны при импорте
-    from awgbot.render.reserve import events_journal, events_quorum  # noqa: F401 — то же
-    from awgbot.render import (device, dns, firewall, health, interface, migration, profile,  # noqa: F401
-                               service, subscription, traffic)
-    from awgbot.render import restore  # noqa: F401
-    from awgbot.render import updates  # noqa: F401
-    from awgbot.render import regional  # noqa: F401
-    from awgbot.render.gateway import drift, server  # noqa: F401
-    from awgbot.render.gateway import doc, own  # noqa: F401
-    from awgbot.render import remarks  # noqa: F401
-    from awgbot.render.reserve.events import channel, pair, switch  # noqa: F401
+    with _LOAD_LOCK:
+        if _loaded or _loading:           # уже загружено; или повторный вход из самого импорта
+            return
+        _loading.append(True)
+        try:
+            from awgbot.render import backup  # noqa: F401 — модуль называет свои шаблоны при импорте
+            from awgbot.render.reserve import events_journal, events_quorum  # noqa: F401 — то же
+            from awgbot.render import (device, dns, firewall, health, interface, migration, profile,  # noqa: F401
+                                       service, subscription, traffic)
+            from awgbot.render import restore  # noqa: F401
+            from awgbot.render import updates  # noqa: F401
+            from awgbot.render import regional  # noqa: F401
+            from awgbot.render.gateway import drift, server  # noqa: F401
+            from awgbot.render.gateway import doc, own  # noqa: F401
+            from awgbot.render import remarks  # noqa: F401
+            from awgbot.render.reserve.events import channel, pair, switch  # noqa: F401
+        finally:
+            _loading.clear()
+        _loaded.append(True)
 
 
 def find(kind: str, variant: str, role: str) -> Template | None:

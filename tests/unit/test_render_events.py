@@ -171,3 +171,30 @@ def _rewrite() -> int:
 
 if __name__ == "__main__":
     print(f"эталонов событий: {_rewrite()} — {ETALONS.relative_to(ROOT)}")
+
+
+def test_a_second_thread_waits_for_the_whole_registry_instead_of_missing_a_template(monkeypatch):
+    """Две нити доставки впервые после старта берут шаблон разом: вторая ждёт, пока первая
+    импортирует шаблоны, и видит полный реестр — иначе человеку ушла бы запасная строка."""
+    import threading
+    from awgbot.render import events as rev
+    rev.load()
+    full = len(rev.registered())
+    monkeypatch.setattr(rev, "_loaded", [])              # как в начале процесса: ещё не загружено
+    seen: list[int] = []
+    with rev._LOAD_LOCK:                                 # «первая нить» посреди импорта шаблонов
+        other = threading.Thread(target=lambda: seen.append(len(rev.registered())))
+        other.start()
+        other.join(0.3)
+        assert other.is_alive() and seen == [], "вторая нить не дождалась загрузки шаблонов"
+    other.join(5)
+    assert seen == [full] and rev._loaded
+
+
+def test_a_template_lookup_from_inside_the_load_does_not_hang(monkeypatch):
+    from awgbot.render import events as rev
+    rev.load()
+    monkeypatch.setattr(rev, "_loaded", [])
+    monkeypatch.setattr(rev, "_loading", [True])          # повторный вход из импорта той же нити
+    rev.load()
+    assert rev._loaded == []
