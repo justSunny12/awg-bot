@@ -18,8 +18,10 @@ from awgbot.agent.updates.github.release import UpdateError
 from awgbot.agent.updates.self import _common, install as body
 from awgbot.common import config
 from awgbot.domain.services import agentports_updates_self as wire
-from awgbot.infra import updates
-from awgbot.infra.updates import install
+from awgbot.domain.releases import github as ghub
+from awgbot.agent.updates.github import release as ghrel
+from awgbot.domain import updinstall
+from awgbot.domain import updinstall as install
 from awgbot.proto.errors import RemoteError
 from tests import netguard
 
@@ -38,21 +40,24 @@ pytestmark = pytest.mark.unit
     ("awgbot.domain.selfupdate", "SERVER_OLD", _common.SERVER_OLD),
     ("awgbot.domain.selfupdate.cache", "_LOCK", _common.LOCK),
     ("awgbot.domain.selfupdate.cache", "_BODY_MAX", _common.BODY_MAX),
-    ("awgbot.infra.updates.install", "sig_text", body.sig_text),
-    ("awgbot.infra.updates.install", "SERVICE_UNIT", body.SERVICE_UNIT),
-    ("awgbot.infra.updates.install", "Refused", body.Refused),
-    ("awgbot.infra.updates.install", "_SHA", body._SHA),
-    ("awgbot.infra.updates.install", "_SIG_OVERSIZE", body._SIG_OVERSIZE),
+    ("awgbot.domain.updinstall", "sig_text", body.sig_text),
+    ("awgbot.domain.updinstall", "SERVICE_UNIT", body.SERVICE_UNIT),
+    ("awgbot.domain.updinstall", "Refused", body.Refused),
+    ("awgbot.domain.updinstall", "_SHA", body._SHA),
+    ("awgbot.domain.updinstall", "_SIG_OVERSIZE", body._SIG_OVERSIZE),
 ])
 def test_the_previous_path_gives_the_same_object(old, name, new):
     import importlib
     assert getattr(importlib.import_module(old), name) is new
 
 
-def test_the_core_part_still_sees_the_package_of_releases():
-    """Тесты подменяют имена пакета через `selfupdate.core.updates`."""
+def test_the_port_of_releases_goes_to_the_one_client_of_the_process():
+    """Клиент выпусков у процесса один — его методы и подменяют тесты; второго узла
+    (прежнего имени пакета в `selfupdate.core`) нет."""
+    from awgbot.agent.updates.github.fetch import GitHub
+    from awgbot.domain import releases
     from awgbot.domain.selfupdate import core
-    assert core.updates is updates
+    assert releases.github is ghub and type(ghub) is GitHub and not hasattr(core, "updates")
 
 
 # ── один модуль на экземпляр, память у сборки та же ─────────────────────────
@@ -84,10 +89,10 @@ def test_the_gateway_builds_the_same_module(tmp_path):
 def test_instance_steps_reach_the_body(services, monkeypatch):
     seen: dict = {}
     monkeypatch.setattr(services, "_generation_ceiling", lambda: 7)
-    monkeypatch.setattr(updates, "next_release", lambda **kw: seen.update(kw))
+    monkeypatch.setattr(ghub, "next_release", lambda **kw: seen.update(kw))
     services.update_next()
     assert seen["max_generation"] == 7
-    rel = updates.Release(tag="v9.9.9", version=(9, 9, 9), body="", asset_url="u", sha256="x")
+    rel = ghrel.Release(tag="v9.9.9", version=(9, 9, 9), body="", asset_url="u", sha256="x")
     monkeypatch.setattr(services, "update_next", lambda: rel)
     assert services.update_scan() is rel and services.update_available_tag() == "v9.9.9"
 
@@ -95,13 +100,13 @@ def test_instance_steps_reach_the_body(services, monkeypatch):
 def test_package_names_reach_the_step_and_the_result(services, monkeypatch):
     held: list = []
     monkeypatch.setattr(services, "update_block_reason", lambda release: "")
-    monkeypatch.setattr(updates, "download_asset", lambda r: b"DUMMY")
-    monkeypatch.setattr(updates, "apply", lambda blob, hold="", sha256="", sig=b"": held.append((blob, hold, sha256)))
-    rel = updates.Release(tag="v9.9.9", version=(9, 9, 9), body="", asset_url="u", sha256="ab" * 32)
+    monkeypatch.setattr(ghub, "download_asset", lambda r: b"DUMMY")
+    monkeypatch.setattr(updinstall, "apply", lambda blob, hold="", sha256="", sig=b"": held.append((blob, hold, sha256)))
+    rel = ghrel.Release(tag="v9.9.9", version=(9, 9, 9), body="", asset_url="u", sha256="ab" * 32)
     services.apply_update(rel, hold="c0ffee11")
     assert held == [(b"DUMMY", "c0ffee11", "ab" * 32)] and services.db.get_state(_common.PENDING_KEY) == "v9.9.9"
     monkeypatch.setattr(config, "INSTALLED_VERSION", "9.9.9")
-    monkeypatch.setattr(updates, "release_body", lambda tag: "DUMMY-notes")
+    monkeypatch.setattr(ghub, "release_body", lambda tag: "DUMMY-notes")
     from awgbot.domain.notices.updates import update_applied
     note = services.confirm_applied_update()
     assert note is not None and note.text == update_applied("v9.9.9", "DUMMY-notes")
@@ -112,7 +117,7 @@ def test_the_sweep_and_the_restart_go_through_the_package(services, monkeypatch)
     from awgbot.core.update.model import PrevData
     from awgbot.domain.selfupdate import prevdata
     from awgbot.domain.services import ServiceError
-    monkeypatch.setattr(updates, "prev_sweep", lambda: PrevData(state="dropped", version="4.8.0", until=0))
+    monkeypatch.setattr(updinstall, "prev_sweep", lambda: PrevData(state="dropped", version="4.8.0", until=0))
     from awgbot.proto import events as ev
     from tests import eventkit
     assert prevdata.sweep_notes(services.agent.events) == []
@@ -121,7 +126,7 @@ def test_the_sweep_and_the_restart_go_through_the_package(services, monkeypatch)
 
     def refuse():
         raise UpdateError("DUMMY-refusal")
-    monkeypatch.setattr(updates, "restart_service", refuse)
+    monkeypatch.setattr(updinstall, "restart_service", refuse)
     with pytest.raises(ServiceError) as ei:
         services.restart_bot()
     assert str(ei.value) == "DUMMY-refusal"

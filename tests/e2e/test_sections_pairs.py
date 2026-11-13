@@ -197,26 +197,29 @@ async def test_an_unknown_cycle_key_is_refused(env, fake_bot, store, sec, key):
 # ── ⬆️ обновления (только сервер AWG: набор; у агента раздела нет) ──────────
 
 def _meta_release(tag):
-    from awgbot.infra import updates
+    from awgbot.agent.updates.github import release as ghrel
+    from awgbot.agent.updates.github import meta as ghmeta
     meta = {"schema": 1, "version": tag[1:], "awg_gen": 1,
             "roles": {"main": {"requires": "3.2.0"}, "gw": {"requires": "3.2.0"}}}
-    return updates.Release(tag=tag, version=updates.parse_version(tag), body="- пункт",
+    return ghrel.Release(tag=tag, version=ghrel.parse_version(tag), body="- пункт",
                            asset_url=f"https://api/assets/{tag}", sha256="a" * 64,
-                           meta=updates.meta.check(meta, tag))
+                           meta=ghmeta.check(meta, tag))
 
 
 @pytest.fixture()
 def upd(main_env, monkeypatch, store):
     """Список выпусков без сети: счётчик походов к GitHub."""
-    from awgbot.infra import awglock, updates
+    from awgbot.infra import awglock
+    from awgbot.agent.updates.github import release as ghrel
+    from awgbot.domain.releases import github as ghub
     scene = {"releases": [_meta_release("v3.2.0"), _meta_release("v3.3.1")], "fail": False, "calls": 0}
 
     def _list(**_):
         scene["calls"] += 1
         if scene["fail"]:
-            raise updates.UpdateError("GitHub не ответил")
+            raise ghrel.UpdateError("GitHub не ответил")
         return list(scene["releases"])
-    monkeypatch.setattr(updates, "list_releases", _list)
+    monkeypatch.setattr(ghub, "list_releases", _list)
     monkeypatch.setattr(awglock, "generation", lambda: 1)
     monkeypatch.setattr(config, "INSTALLED_VERSION", "3.2.0")
     store["updates.poll_schedule"] = "day"

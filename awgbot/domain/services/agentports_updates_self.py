@@ -6,8 +6,9 @@ agentports_updates_self.py — порты модуля своей установ
 момент вызова: тесты подменяют методы на экземпляре и подклассом (`update_next`,
 `update_scan`, `updates_muted`, `_generation_ceiling`,
 `migration_running`, `apply_update` соседей, `fleet_gateway_versions` на классе),
-имена пакета выпусков (`updates.next_release`, `updates.download_asset`,
-`updates.apply`, `updates.release_body`, `updates.list_releases` — через него),
+методы клиента выпусков (`github.next_release`, `github.download_asset`,
+`github.release_body`, `github.list_releases` — через него), имена установки
+(`updinstall.apply`, `updinstall.restart_service`, `updinstall.prev_sweep`),
 метки (`marks.*`), поколение (`awglock.*`), настройки (`settings.*`) и клиента
 службы хоста (`coreclient.*`) — подмена доходит до модуля. Где прежний код
 спрашивал `hasattr`/`callable(getattr(…))` о соседе, порт отвечает «нет»,
@@ -28,35 +29,36 @@ from awgbot.domain.services import agentports_reserve
 
 
 class _GitHub:
-    """Пакет выпусков прежнего пути — имя в момент вызова."""
+    """Клиент выпусков процесса (`domain/releases`) и прежние имена установки
+    (`domain/updinstall`) — имя в момент вызова."""
 
     def next_release(self, **kw):
-        from awgbot.infra import updates
-        return updates.next_release(**kw)
+        from awgbot.domain.releases import github
+        return github.next_release(**kw)
 
     def download_asset(self, release):
-        from awgbot.infra import updates
-        return updates.download_asset(release)
+        from awgbot.domain.releases import github
+        return github.download_asset(release)
 
     def release_body(self, tag: str) -> str:
-        from awgbot.infra import updates
-        return updates.release_body(tag)
+        from awgbot.domain.releases import github
+        return github.release_body(tag)
 
     def skipped(self, installed, releases):
-        from awgbot.infra import updates
-        return updates.skipped(installed, releases)
+        from awgbot.agent.updates.github import pick
+        return pick.skipped(installed, releases)
 
     def apply(self, blob, *, hold, sha256, sig) -> None:
-        from awgbot.infra import updates
-        updates.apply(blob, hold=hold, sha256=sha256, sig=sig)
+        from awgbot.domain import updinstall
+        updinstall.apply(blob, hold=hold, sha256=sha256, sig=sig)
 
     def restart_service(self) -> None:
-        from awgbot.infra import updates
-        updates.restart_service()
+        from awgbot.domain import updinstall
+        updinstall.restart_service()
 
     def prev_sweep(self):
-        from awgbot.infra import updates
-        return updates.prev_sweep()
+        from awgbot.domain import updinstall
+        return updinstall.prev_sweep()
 
 
 GITHUB = _GitHub()
@@ -201,7 +203,7 @@ def live(services) -> Live:
 
 
 def ports(services) -> Ports:
-    from awgbot.infra.updates.install import CORE
+    from awgbot.domain.updinstall import CORE
     return Ports(github=GITHUB, core=CORE, marks=_Marks(), generation=_Generation(),
                  settings=_Settings(), conf=_Conf(), reserve=_Reserve(services), hooks=_Hooks(services),
                  live=live(services),

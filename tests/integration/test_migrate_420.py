@@ -466,7 +466,8 @@ def test_the_terminal_tools_refuse_a_base_of_the_former_schema(tmp_path, monkeyp
 # ── чужие файлы прежней раскладки ───────────────────────────────────────────
 
 def test_data_of_the_peer_in_the_former_layout_is_refused_before_any_key_is_read(tmp_path):
-    from awgbot.domain.backup.merge import reserve as merge_reserve
+    from awgbot.agent.backups.merge import reserve as merge_reserve
+    from awgbot.util import dbnames
     from awgbot.util.rsvjrn import opener
     from awgbot.util.rsvpkg import bot as pkgbot
     former = _restore("clean", tmp_path / "former.db")
@@ -477,7 +478,7 @@ def test_data_of_the_peer_in_the_former_layout_is_refused_before_any_key_is_read
     base.write_bytes((tmp_path / "cur.db").read_bytes())
     for kw in ({"base_db": str(base), "rep_db": str(former)}, {"base_db": str(former), "rep_db": str(base)}):
         with pytest.raises(merge_reserve.MergeError, match=state.PEER_FORMER):
-            merge_reserve.merge(str(tmp_path / "cur.db"), **kw)
+            merge_reserve.merge(dbnames, str(tmp_path / "cur.db"), **kw)
     with pytest.raises(sqlite3.DatabaseError, match=state.PEER_FORMER):
         opener.build(former, b"k" * 32, {"line": "x"}, tmp_path / "keep", tmp_path / "guest", button=False)
     with pytest.raises(pkgbot.BotPartError, match=state.OWN_FORMER):

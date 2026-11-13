@@ -14,7 +14,8 @@ import pytest
 
 import awgbot.common.config as cfg
 from awgbot.domain.fleet import restore as fr
-from awgbot.infra import updates
+from awgbot.agent.updates.github import release as ghrel
+from awgbot.domain.releases import github as ghub
 
 pytestmark = pytest.mark.unit
 
@@ -23,7 +24,7 @@ HEX = hashlib.sha256(BLOB).hexdigest()
 
 
 def _rel(tag: str, *, sha: str = HEX, withdrawn: str = "", meta: dict | None = None, bad: str = ""):
-    return updates.Release(tag=tag, version=updates.parse_version(tag), body="", asset_url="DUMMY",
+    return ghrel.Release(tag=tag, version=ghrel.parse_version(tag), body="", asset_url="DUMMY",
                            sha256=sha, meta={"awg_gen": 1, "roles": {"main": {"requires": "4.0.0"}}}
                            if meta is None and not bad else meta,
                            meta_bad=bad, withdrawn=withdrawn)
@@ -38,16 +39,16 @@ def github(monkeypatch):
     def releases(*a, **kw):
         state["calls"] += 1
         if state["down"]:
-            raise updates.UpdateError("HTTP 503")
+            raise ghrel.UpdateError("HTTP 503")
         return list(state["releases"])
 
     def download(r):
         state["fetched"].append(r.tag)
         if state.get("fetch_fails"):
-            raise updates.UpdateError("HTTP 502")
+            raise ghrel.UpdateError("HTTP 502")
         return BLOB
-    monkeypatch.setattr(updates, "list_releases", releases)
-    monkeypatch.setattr(updates, "download_asset", download)
+    monkeypatch.setattr(ghub, "list_releases", releases)
+    monkeypatch.setattr(ghub, "download_asset", download)
     monkeypatch.setattr(cfg, "INSTALLED_VERSION", "4.0.2")
     # версии сценариев названы от линии 4.0.0: выбор выпуска под копию от значения линии не зависит
     from awgbot.common import compat
@@ -146,7 +147,7 @@ def test_the_asset_is_fetched_before_the_launch_and_passed_to_restore(services, 
     assert github["fetched"] == ["v4.0.1"] and open(path, "rb").read() == BLOB
     import os
     assert os.stat(path).st_mode & 0o777 == 0o600
-    from awgbot.infra.updates import install
+    from awgbot.domain import updinstall as install
     spawned = []
     monkeypatch.setattr(install, "restore", lambda copy, release, version: spawned.append((copy, release, version)))
     services.launch_restore("/x/restore-pending.tgz.enc", path)
@@ -158,12 +159,12 @@ def test_the_asset_is_fetched_before_the_launch_and_passed_to_restore(services, 
 def test_a_failed_download_launches_nothing(services, github):
     github["fetch_fails"] = True
     plan = {"release": fr.public(fr.plan_release(_label("4.0.1")))}
-    with pytest.raises(updates.UpdateError) as e:
+    with pytest.raises(ghrel.UpdateError) as e:
         services.prepare_restore_release(plan)
     assert str(e.value) == "выпуск v4.0.1 с GitHub не скачался — попробуй позже"
     github["fetch_fails"] = False
     github["releases"] = [_rel("v4.0.1", sha="e" * 64)]          # выпуск подменили между вопросом и кнопкой
-    with pytest.raises(updates.UpdateError) as e:
+    with pytest.raises(ghrel.UpdateError) as e:
         services.prepare_restore_release(plan)
     assert "sha256 другой" in str(e.value)
 
@@ -293,12 +294,12 @@ def test_the_backup_release_metadata_is_read_even_on_a_prerelease_build(github, 
     """На предрелизной сборке метаданные выпусков не читаются — а
     метаданные выпуска бэкапа нужны: plan_release просит их по тегу."""
     seen = []
-    real = updates.list_releases
+    real = ghub.list_releases
 
     def releases(*a, **kw):
         seen.append(kw.get("meta_tag"))
         return real(*a, **kw)
-    monkeypatch.setattr(updates, "list_releases", releases)
+    monkeypatch.setattr(ghub, "list_releases", releases)
     fr.plan_release(_label("4.0.1"))
     assert seen == ["v4.0.1"]
 
@@ -306,12 +307,12 @@ def test_the_backup_release_metadata_is_read_even_on_a_prerelease_build(github, 
 def test_list_releases_reads_the_named_tag_on_a_non_release_build(monkeypatch):
     """Сам list_releases: установка не из выпуска (X.Y.Z.N), meta_tag — метаданные
     этого тега прочитаны, остальных — нет."""
-    from awgbot.infra.updates import github as gh
+    from awgbot.domain.releases import github as gh
     raw = json.dumps([{"tag_name": t, "name": t, "body": "", "prerelease": False,
                        "assets": [{"name": "awg-bot.tgz", "url": "DUMMY", "digest": "sha256:" + HEX},
                                   {"name": "release-meta.json", "url": "DUMMY-META", "digest": "sha256:" + HEX}]}
                       for t in ("v4.0.1", "v4.0.2")]).encode()
-    monkeypatch.setattr(gh._up(), "_request", lambda url, accept: raw)
+    monkeypatch.setattr(gh, "_request", lambda url, accept: raw)
     monkeypatch.setattr(cfg, "INSTALLED_VERSION", "4.0.3.1")          # предрелизная сборка 4.0.3
     read = []
     monkeypatch.setattr(gh, "_read_meta", lambda tag, asset, cache: (read.append(tag), ({"awg_gen": 1}, None))[1])
@@ -407,7 +408,7 @@ def test_withdrawn_and_preliminary_releases_are_not_the_roles_version():
     (prerelease без «снят:») ниже upto; сам upto годится и снятым."""
     from awgbot.domain.fleet.plan import role_target
     rels = [_rel("v4.0.1"), _rel("v4.0.2", withdrawn="DUMMY"),
-            updates.Release(tag="v4.0.3", version=(4, 0, 3), body="", asset_url="DUMMY", sha256=HEX,
+            ghrel.Release(tag="v4.0.3", version=(4, 0, 3), body="", asset_url="DUMMY", sha256=HEX,
                             meta={"awg_gen": 1, "roles": {"gw": {"requires": "4.0.0"}}}, prerelease=True),
             _rel("v4.0.4", withdrawn="DUMMY")]
     for r in rels:
@@ -419,13 +420,13 @@ def test_withdrawn_and_preliminary_releases_are_not_the_roles_version():
 
 def test_a_preliminary_release_is_not_a_button_target(services, monkeypatch):
     """Вне оси: prerelease без «снят:» — тоже не цель кнопки набора и не ступень."""
-    from awgbot.infra.updates import pick
+    from awgbot.agent.updates.github import pick
     meta = {"awg_gen": 1, "roles": {"main": {"requires": "4.0.0"}, "gw": {"requires": "4.0.0"}}}
-    rels = [updates.Release(tag=t, version=updates.parse_version(t), body="", asset_url="DUMMY", sha256=HEX,
+    rels = [ghrel.Release(tag=t, version=ghrel.parse_version(t), body="", asset_url="DUMMY", sha256=HEX,
                             meta=meta, prerelease=pre) for t, pre in (("v4.0.2", False), ("v4.1.0", True))]
     assert services.fleet_pick((4, 0, 2), rels, None) is None
     assert pick._newer((4, 0, 2), rels, "main", None) == []
-    rels[1] = updates.Release(tag="v4.1.0", version=(4, 1, 0), body="", asset_url="DUMMY", sha256=HEX, meta=meta)
+    rels[1] = ghrel.Release(tag="v4.1.0", version=(4, 1, 0), body="", asset_url="DUMMY", sha256=HEX, meta=meta)
     assert services.fleet_pick((4, 0, 2), rels, None).tag == "v4.1.0"
 
 
@@ -433,7 +434,7 @@ def test_the_preliminary_flag_survives_the_saved_list(services, monkeypatch):
     from awgbot.common import compat
     monkeypatch.setattr(compat, "COMPAT_FLOOR", "4.0.0")       # выпуск сценария — в линии 4.0.0
     meta = {"awg_gen": 1, "roles": {"main": {"requires": "4.0.0"}}}
-    rel = updates.Release(tag="v4.1.0", version=(4, 1, 0), body="", asset_url="DUMMY", sha256=HEX, meta=meta,
+    rel = ghrel.Release(tag="v4.1.0", version=(4, 1, 0), body="", asset_url="DUMMY", sha256=HEX, meta=meta,
                           prerelease=True)
     services.agent.updates_self.store([rel], {})
     got = next(r for r in services._update_cached_releases(strict=False) if r.tag == "v4.1.0")

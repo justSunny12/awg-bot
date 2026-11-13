@@ -13,7 +13,9 @@ import pytest
 from tests.botscript import flat
 
 from awgbot.common import config
-from awgbot.infra import awglock, updates
+from awgbot.infra import awglock
+from awgbot.agent.updates.github import release as ghrel
+from awgbot.domain.releases import github as ghub
 
 
 @pytest.fixture()
@@ -97,7 +99,7 @@ def test_update_blocked_only_past_the_migration_target(lockdir):
 def test_release_generation_comes_from_the_body_hashtag():
     """Поколение надо знать ДО скачивания: в ассете оно лежит внутри архива."""
     def rel(body):
-        return updates.Release(tag="v3.0.0", version=(3, 0, 0), body=body,
+        return ghrel.Release(tag="v3.0.0", version=(3, 0, 0), body=body,
                                asset_url=None, sha256=None)
     assert rel("#all_bots\n#awg_gen2\n- ядро новее").awg_generation() == 2
     assert rel("#main_bot\nобычный релиз").awg_generation() == 0
@@ -111,13 +113,13 @@ def test_service_refuses_to_apply_a_blocked_update(tmp_path, monkeypatch, servic
     monkeypatch.setattr(awglock, "STATE_PATH", tmp_path / "awg.state")
     awglock.write_state(applied=1, target=2)
     svc = services
-    rel = updates.Release(tag="v3.0.0", version=(3, 0, 0), body="#awg_gen3",
+    rel = ghrel.Release(tag="v3.0.0", version=(3, 0, 0), body="#awg_gen3",
                           asset_url="u", sha256="x")
     reason = svc.update_block_reason(rel)
     assert "переезд" in reason and "v3.0.0" in reason
-    with pytest.raises(updates.UpdateError):
+    with pytest.raises(ghrel.UpdateError):
         svc.apply_update(rel)
-    ok = updates.Release(tag="v2.9.9", version=(2, 9, 9), body="#awg_gen2",
+    ok = ghrel.Release(tag="v2.9.9", version=(2, 9, 9), body="#awg_gen2",
                          asset_url="u", sha256="x")
     assert svc.update_block_reason(ok) == "", "поставка на цель переезда не блокируется"
 
@@ -134,10 +136,10 @@ def test_during_a_migration_the_target_stops_at_the_ceiling_and_the_screen_expla
     monkeypatch.setattr(config, "INSTALLED_VERSION", "2.0.0")
 
     def rel(tag, gen):
-        return updates.Release(tag=tag, version=updates.parse_version(tag),
+        return ghrel.Release(tag=tag, version=ghrel.parse_version(tag),
                                body=f"#requires_main_2.0.0\n#awg_gen{gen}", asset_url="u", sha256="x")
     releases = [rel("v2.0.0", 1), rel("v2.1.0", 2), rel("v2.2.0", 2), rel("v3.0.0", 3)]
-    monkeypatch.setattr(updates, "list_releases", lambda **_kw: releases)   # настоящие сервисы зовут с кэшем метаданных
+    monkeypatch.setattr(ghub, "list_releases", lambda **_kw: releases)   # настоящие сервисы зовут с кэшем метаданных
     svc = services
     assert svc.update_next().tag == "v2.2.0"
     assert svc.update_block_reason() == ""
@@ -221,7 +223,7 @@ def test_blocked_release_is_not_marked_as_notified(tmp_path, monkeypatch, servic
     """Иначе единственное уведомление о версии сгорит во время переезда, и
     после его завершения о ней никто не напомнит."""
     # релиз эпохи метаданных: поколение — из awg-bot-release.json, не из тела
-    rel = updates.Release(tag="v9.0.0", version=(9, 0, 0), body="", asset_url="u", sha256="x",
+    rel = ghrel.Release(tag="v9.0.0", version=(9, 0, 0), body="", asset_url="u", sha256="x",
                           meta={"schema": 1, "version": "9.0.0", "awg_gen": 3,
                                 "roles": {"main": {"requires": "1.0.0"}}})
     monkeypatch.setattr(services, "migration_running", lambda: True)

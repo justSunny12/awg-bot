@@ -36,7 +36,7 @@ INTO_LIST = ROOT / "tests" / "fixtures" / "arch_down_legacy_into_agent.txt"
 # признаков правила в файлах сборки — только вниз
 RULES = {"awgbot/agent/server.py": {"try": 5, "строка": 6, "sort": 1, "lambda": 13},
          "awgbot/agent/gwserver.py": {"lambda": 2}}
-INTO_CEILING = 76                                       # строк «файл → что» — только вниз
+INTO_CEILING = 71                                       # строк «файл → что» — только вниз
 
 
 def _is_text(node: ast.expr) -> bool:

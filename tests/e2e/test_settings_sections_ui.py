@@ -196,15 +196,16 @@ def _release(tag, body="- пункт", title=""):
 def upd(services, monkeypatch, store):
     """Проверка обновлений без сети: счётчик походов к списку релизов, цель —
     по ключу сцены; тег последней найденной пишет настоящий update_scan."""
-    from awgbot.infra import updates
+    from awgbot.agent.updates.github import release as ghrel
+    from awgbot.domain.releases import github as ghub
     scene = {"next": _release("v3.3.1"), "fail": False, "calls": 0}
 
     def _next(max_generation=None, **_):
         scene["calls"] += 1
         if scene["fail"]:
-            raise updates.UpdateError("GitHub не ответил")
+            raise ghrel.UpdateError("GitHub не ответил")
         return scene["next"]
-    monkeypatch.setattr(updates, "next_release", _next)
+    monkeypatch.setattr(ghub, "next_release", _next)
     monkeypatch.setattr(config, "INSTALLED_VERSION", "3.2.0")
     monkeypatch.setattr(services, "update_block_reason", lambda release=None: scene.get("blocked", ""))
     return scene

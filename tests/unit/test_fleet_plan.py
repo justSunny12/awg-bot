@@ -41,8 +41,8 @@ def test_the_button_target_is_the_newest_release_of_any_role(fleet):
 
 
 def test_the_target_stops_at_a_skipped_release_and_the_generation_ceiling(fleet, monkeypatch):
-    from awgbot.infra import updates
-    broken = updates.Release(tag="v3.4.2", version=(3, 4, 2), body="", asset_url="u", sha256="b" * 64,
+    from awgbot.agent.updates.github import release as ghrel
+    broken = ghrel.Release(tag="v3.4.2", version=(3, 4, 2), body="", asset_url="u", sha256="b" * 64,
                              meta=None, meta_bad="метаданные не прочитаны")
     fleet.releases(rel("v3.4.0", both=True), rel("v3.4.1", both=True), broken, rel("v3.4.3", both=True))
     assert fleet.s.fleet_target().tag == "v3.4.1", "цель перешагнула пропущенный выпуск"
@@ -170,8 +170,8 @@ async def test_the_blocked_line_is_escaped_and_fits_the_message(fleet, monkeypat
     пределе 4096, что и список изменений, и не теряется за ним."""
     from awgbot.bot import sections
     from awgbot.bot.roles import MAIN
-    from awgbot.infra import updates
-    big = updates.Release(tag="v3.5.0", version=(3, 5, 0), body="\n".join(f"- пункт {i} " + "x" * 60
+    from awgbot.agent.updates.github import release as ghrel
+    big = ghrel.Release(tag="v3.5.0", version=(3, 5, 0), body="\n".join(f"- пункт {i} " + "x" * 60
                                                                           for i in range(200)),
                           asset_url="https://api/assets/v3.5.0", sha256="a" * 64,
                           meta=rel("v3.5.0", both=True).meta)

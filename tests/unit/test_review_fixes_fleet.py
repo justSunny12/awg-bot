@@ -131,13 +131,13 @@ async def test_the_button_says_why_the_fleet_waits(fleet, fake_bot, monkeypatch)
     from awgbot.bot.handlers import fleetacts
     from awgbot.bot.texts import fleet as ft
     from awgbot.common import config
-    from awgbot.infra import updates
+    from awgbot.domain.releases import github as ghub
     from tests.botagent import Thin
     from tests.conftest import FakeCallback, FakeMessage
     releases = [rel("v3.4.0", both=True), rel("v3.5.0", both=True)]
     fleet.releases(*releases)
     fleet.slot(1)
-    monkeypatch.setattr(updates, "list_releases", lambda **_: list(releases))
+    monkeypatch.setattr(ghub, "list_releases", lambda **_: list(releases))
     fleet.s.agent.rekey.save(1, {"id": "a1b2c3d4e5f6", "state": "switched"})
     msg = FakeMessage(chat_id=config.ADMIN_ID, user_id=config.ADMIN_ID, bot=fake_bot)
     cb = FakeCallback(message=msg, user_id=config.ADMIN_ID, bot=fake_bot)

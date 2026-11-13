@@ -34,7 +34,7 @@ def _coded(e: Exception) -> ApiError:
     установки — его переводом; архив не скачался или sha256 — `fetch_failed`;
     гостевой экземпляр — `guest`; прочее — `internal`."""
     from awgbot.agent.updates.self import ops as self_ops
-    from awgbot.infra.updates import install
+    from awgbot.domain import updinstall as install
     if isinstance(e, ReserveRefused):
         return ApiError("failed", dict(e.data))
     if isinstance(e, self_ops.BlockedError):
@@ -81,12 +81,12 @@ class _Host:
 
     def commit(self) -> None:
         from awgbot.agent.updates.self import install
-        from awgbot.infra.updates.install import CORE
+        from awgbot.domain.updinstall import CORE
         install.commit(CORE)
 
     def revert(self) -> None:
         from awgbot.agent.updates.self import install
-        from awgbot.infra.updates.install import CORE
+        from awgbot.domain.updinstall import CORE
         install.revert(CORE)
 
 

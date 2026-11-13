@@ -15,7 +15,8 @@ import logging
 
 import pytest
 
-from awgbot.infra import updates
+from awgbot.agent.updates.github import release as ghrel
+from awgbot.domain.releases import github as ghub
 from awgbot.runtime import linkclient
 from awgbot.runtime.linkclient import upd as lc_upd
 from tests.integration import test_fleet_channel as _ch
@@ -89,8 +90,8 @@ async def test_github_silence_is_a_warning_with_the_outcome_and_the_reason(agent
     (failed): GitHub не ответил: …», чтобы по журналу шлюза было видно,
     что упало именно скачивание списка выпусков, а не команда сервера."""
     def boom(**_):
-        raise updates.UpdateError("сеть недоступна (api.github.com): timed out")
-    monkeypatch.setattr(updates, "list_releases", boom)
+        raise ghrel.UpdateError("сеть недоступна (api.github.com): timed out")
+    monkeypatch.setattr(ghub, "list_releases", boom)
     with caplog.at_level(logging.INFO, logger=LOGGER):
         sent = await _run(agent, _cmd("v4.0.1"))
     assert sent[-1]["state"] == "failed", sent
@@ -132,7 +133,7 @@ async def test_a_step_that_did_not_start_is_a_warning_with_the_error(agent, monk
     строка «скачиваю и ставлю» перед этим остаётся — по ней видно, где именно
     оборвалось."""
     def bad_apply(release, *, hold=""):
-        raise updates.UpdateError("sha256 не совпал")
+        raise ghrel.UpdateError("sha256 не совпал")
     monkeypatch.setattr(agent, "apply_update", bad_apply)
     with caplog.at_level(logging.INFO, logger=LOGGER):
         sent = await _run(agent, _cmd("v4.0.1"))

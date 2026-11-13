@@ -1,7 +1,6 @@
-"""install.py — часть пакета updates (см. __init__): установка выпуска, её
-служебные команды и запуск восстановления из резервной копии через службу
-хоста — прежние имена над телом модуля агента
-(`awgbot/agent/updates/self/install.py`).
+"""updinstall.py — установка выпуска, её служебные команды и запуск
+восстановления из резервной копии через службу хоста: прежние имена над телом
+модуля агента (`awgbot/agent/updates/self/install.py`).
 
 Тело отказывает кодом (`Refused`); здесь — слова для человека: `UpdateError`
 с причиной проверки архива (слова — из договора `core/update/model`), «занята»,
@@ -9,19 +8,21 @@
 (`infra/coreclient`) в момент вызова, гостевой экземпляр — по настройкам
 установки в момент вызова: обновлением и службой хоста он не управляет и
 службу хоста не зовёт — тот же `UpdateError`.
+
+Прежний слой зовёт функции по имени модуля в момент вызова (`updinstall.apply`,
+`updinstall.restore`): подмена имени модуля видна всем вызывающим.
 """
 from __future__ import annotations
 
 from typing import Any, Callable, TypeVar
 
+from awgbot.agent.updates.github.release import UpdateError
 from awgbot.agent.updates.self import install as _body
 from awgbot.agent.updates.self.install import _SHA, _SIG_OVERSIZE, SERVICE_UNIT, Refused, sig_text
 from awgbot.common import config
 from awgbot.core.update.model import (ARCHIVE_MAX, INSTALL_BUSY, RESTORE_COPY, RESTORE_RELEASE, RESTORE_VERSION,
                                       PrevData, denial)
 from awgbot.proto.errors import RemoteError
-
-from .model import UpdateError
 
 T = TypeVar("T")
 

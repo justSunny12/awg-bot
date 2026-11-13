@@ -22,7 +22,9 @@ import pytest
 from awgbot.common import compat, config
 from awgbot.domain.gateway import GatewayServices
 from awgbot.domain.gateway import upd as gw_upd
-from awgbot.infra import awglock, updates
+from awgbot.infra import awglock
+from awgbot.domain.releases import github as ghub
+from awgbot.agent.updates.github import release as ghrel
 from awgbot.infra.db import Database
 from awgbot.runtime import linkclient
 from awgbot.runtime.linkclient import upd as lc_upd
@@ -90,7 +92,7 @@ def agent(tmp_path, monkeypatch):
     def lr(**_):
         a.github_calls += 1
         return list(a.github)
-    monkeypatch.setattr(updates, "list_releases", lr)
+    monkeypatch.setattr(ghub, "list_releases", lr)
     monkeypatch.setattr(lc_upd, "PAUSE_S", (0, 0))
     yield a
     d.close()
@@ -154,7 +156,7 @@ async def test_every_failed_check_is_refused_with_its_reason(agent, monkeypatch,
     elif case == "missing":
         target, digest = "v4.2.0", ""
     elif case == "barrier":
-        broken = updates.Release(tag="v4.0.1", version=(4, 0, 1), body="", asset_url="u", sha256="b" * 64,
+        broken = ghrel.Release(tag="v4.0.1", version=(4, 0, 1), body="", asset_url="u", sha256="b" * 64,
                                  meta=None, meta_bad="битые метаданные")
         agent.github = [RELEASES[0], broken, rel("v4.0.2", both=True)]
         target, digest = "v4.0.2", f"sha256:{rel('v4.0.2', both=True).sha256}"
@@ -448,7 +450,7 @@ def test_dead_server_invariant(fleet, monkeypatch):
     releases = [rel("v3.4.0", both=True), v341, rel("v3.4.2", both=True)]
     fleet.releases(*releases)
     fleet.server("3.4.2")
-    monkeypatch.setattr(updates, "list_releases", lambda **kw: list(releases))
+    monkeypatch.setattr(ghub, "list_releases", lambda **kw: list(releases))
     plan = fr.plan_release({"version": "3.4.1", "digest": f"sha256:{v341.sha256}"})
     assert plan["kind"] == fr.DOWN and not plan["error"] and plan["release"].tag == "v3.4.1"
     fleet.slot(1, "3.4.2")                              # шлюз нового сервера — новейшей версии

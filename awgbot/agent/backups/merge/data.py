@@ -10,25 +10,26 @@
 (строка, устройство и двойник, слотовые ключи) и то, что принадлежит хосту.
 Пишет только в базу распакованного бэкапа; текущую читает.
 
-Соседей прежнего слоя (настройки установки, слотовые ключи, слой базы) модуль не
-импортирует — их имена ставит прежний путь (`awgbot/domain/backup/merge/data.py`).
+Реестр слотовых ключей и аккаунты привязки профилей отдаёт вызывающий портами
+(`_ports.SlotKeys`, `_ports.Profiles`) — аргументами функций, которым они нужны.
 """
 from __future__ import annotations
 
 import json
 import os
 import sqlite3
-from typing import Any
+from typing import Any, Callable, Iterable, Sequence
 
 from awgbot.agent.kernel import state as _state
+from awgbot.common import config
 from awgbot.proto import owners
 
 from .. import plan as _plan
+from ._ports import Profiles, SlotKeys
 
-# Соседи прежнего слоя: имена ставит прежний путь модуля при импорте.
-config: Any = None                  # настройки установки, awgbot/common/config.py
-slotkeys: Any = None                # ключи слота, awgbot/domain/services/gateway_link/slotkeys.py
-Database: Any = None                # слой базы, awgbot.infra.db.Database — в момент обращения
+Con = sqlite3.Connection
+Lost = dict[str, Any]                         # устройство копии, которое не встало
+Out = dict[str, Any]                          # что слияние базы отдаёт слиянию файлов: moved, dead
 
 # настройки сущностей, которые есть в обеих базах, — из бэкапа (та же линия)
 CLIENT_FROM_COPY = ("name", "device_limit", "kind", "routing_allowed")
@@ -54,22 +55,22 @@ PHRASE_KEYS = _OWNERS.state_forms(backup="phrase")
 _DEVICE_TABLES = ("device_traffic", "traffic_samples", "rf_samples", "migration_cohort")
 
 
-def _cols(con, table: str, schema: str = "main") -> list[str]:
+def _cols(con: Con, table: str, schema: str = "main") -> list[str]:
     return [r[1] for r in con.execute(f"PRAGMA {schema}.table_info({table})")]
 
 
-def _common(cur, con, table: str, skip=()) -> list[str]:
+def _common(cur: Con, con: Con, table: str, skip: Sequence[str] = ()) -> list[str]:
     """Колонки, которые есть в обеих базах: схемы текущей и бэкапа могут
     отличаться колонкой в пределах линии совместимости."""
     have = set(_cols(con, table))
     return [c for c in _cols(cur, table) if c in have and c not in skip]
 
 
-def _state_get(con, key: str, schema: str = "main"):
+def _state_get(con: Con, key: str, schema: str = "main") -> str | None:
     return _state.get(con, key, schema=schema)
 
 
-def _state_put(con, key: str, value) -> None:
+def _state_put(con: Con, key: str, value: str | None) -> None:
     if value is None:
         _state.delete(con, key)
     else:
@@ -90,7 +91,7 @@ def snapshot(src: str, dst: str) -> None:
         s.close()
 
 
-def _slot_devices(con, slot: int, schema: str = "main") -> list[int]:
+def _slot_devices(con: Con, slot: int, schema: str = "main") -> list[int]:
     """Устройство слота и его двойник переезда."""
     row = con.execute(f"SELECT device_id FROM {schema}.gateways WHERE id = ?", (slot,)).fetchone()
     if row is None:
@@ -104,7 +105,7 @@ def _slot_devices(con, slot: int, schema: str = "main") -> list[int]:
     return out
 
 
-def _keep_offer(copy_raw, cur_raw, created_at: str = "", live: bool = False):
+def _keep_offer(copy_raw: str | None, cur_raw: str | None, created_at: str = "", live: bool = False) -> str | None:
     """gwkeep из бэкапа с пометкой offer (и датой бэкапа — для вопроса в чате
     шлюза); поле traffic у живого слота — текущее (нет текущего — нет и
     счёта: расход живого шлюза — его)."""
@@ -128,7 +129,8 @@ def _keep_offer(copy_raw, cur_raw, created_at: str = "", live: bool = False):
     return json.dumps(keep, ensure_ascii=False)
 
 
-def _offer_keys(con, slots, *, copy_schema: str, cur_schema: str | None, created_at: str = "") -> None:
+def _offer_keys(slotkeys: SlotKeys, con: Con, slots: Iterable[int], *, copy_schema: str, cur_schema: str | None,
+                created_at: str = "") -> None:
     """Ключи слота с пометкой OFFER — из бэкапа (с offer). В бэкапе ключа нет
     (слот добавлен позже, агент старше) — остаётся текущий."""
     for n in slots:
@@ -141,14 +143,14 @@ def _offer_keys(con, slots, *, copy_schema: str, cur_schema: str | None, created
 
 # ── та же линия ──────────────────────────────────────────────────────────────
 
-def merge_same(result: str, copy_db: str, cur_db: str, p) -> None:
+def merge_same(slotkeys: SlotKeys, result: str, copy_db: str, cur_db: str, p: _plan.Plan) -> None:
     """Основа — текущая база; из бэкапа — настройки профилей и устройств,
     которые есть в обеих базах, личные списки, ящик почты, решения админа."""
     snapshot(cur_db, result)
     con = sqlite3.connect(result)
     try:
         con.execute("ATTACH DATABASE ? AS cp", (copy_db,))
-        slot_devs = set()
+        slot_devs: set[int] = set()
         for n in [g[0] for g in con.execute("SELECT id FROM gateways")]:
             slot_devs.update(_slot_devices(con, n))
         # одна и та же сущность — тот же id и то же время создания (id мог
@@ -175,7 +177,7 @@ def merge_same(result: str, copy_db: str, cur_db: str, p) -> None:
             _state_put(con, key, _state_get(con, key, "cp"))
         for key in STATE_RESET:
             _state_put(con, key, None)
-        _offer_keys(con, p.offer_slots(), copy_schema="cp", cur_schema="main", created_at=p.created_at)
+        _offer_keys(slotkeys, con, p.offer_slots(), copy_schema="cp", cur_schema="main", created_at=p.created_at)
         con.commit()
         con.execute("DETACH DATABASE cp")
     finally:
@@ -184,13 +186,13 @@ def merge_same(result: str, copy_db: str, cur_db: str, p) -> None:
 
 # ── другая линия ─────────────────────────────────────────────────────────────
 
-def _profile_of_admin(db) -> int | None:
+def _profile_of_admin(profiles: Profiles, db: Con) -> int | None:
     """Профиль, привязанный к Telegram-аккаунту администратора, в этой базе (чей аккаунт у
     профиля — знает слой базы: чтением по соединению)."""
-    return next((cid for cid, (tg, _name) in Database.client_tgs(db).items() if tg == int(config.ADMIN_ID)), None)
+    return next((cid for cid, (tg, _name) in profiles.tgs(db).items() if tg == int(config.ADMIN_ID)), None)
 
 
-def _admin_participant(con, cur) -> int:
+def _admin_participant(con: Con, cur: Con) -> int:
     """Участник администратора в базе бэкапа — по его аккаунту Telegram; нет — заводится с
     привязкой (имя аккаунта и момент — из текущей базы). Роль ему ставит старт бота, как
     на свежей установке."""
@@ -209,14 +211,14 @@ def _admin_participant(con, cur) -> int:
     return pid
 
 
-def _admin_client(con, cur) -> int:
+def _admin_client(profiles: Profiles, con: Con, cur: Con) -> int:
     """Профиль админа в базе бэкапа; нет — переносится текущий. Номер участника у
     каждой базы свой: строка профиля едет без него, участник — из базы бэкапа."""
-    found = _profile_of_admin(con)
+    found = _profile_of_admin(profiles, con)
     if found is not None:
         return found
     cols = _common(cur, con, "clients", skip=("id", "participant_id"))
-    admin_cur = _profile_of_admin(cur)
+    admin_cur = _profile_of_admin(profiles, cur)
     src = cur.execute(f"SELECT id, {','.join(cols)} FROM clients WHERE id = ?", (admin_cur,)).fetchone() \
         if admin_cur is not None else None
     if src is None:
@@ -233,7 +235,7 @@ def _admin_client(con, cur) -> int:
     return cid
 
 
-def _drop_device(con, dev_id: int) -> None:
+def _drop_device(con: Con, dev_id: int) -> None:
     for table in _DEVICE_TABLES:
         con.execute(f"DELETE FROM {table} WHERE device_id = ?", (dev_id,))
     con.execute("DELETE FROM claims WHERE purpose = 'holder' AND target_id = ?", (dev_id,))   # код передачи — с устройством
@@ -241,7 +243,8 @@ def _drop_device(con, dev_id: int) -> None:
     con.execute("DELETE FROM devices WHERE id = ?", (dev_id,))
 
 
-def _transplant(con, cur, slot: int, admin: int, lost: list[dict], dead: set[str]) -> dict[str, str]:
+def _transplant(slotkeys: SlotKeys, profiles: Profiles, con: Con, cur: Con, slot: int, admin: int, lost: list[Lost],
+                dead: set[str]) -> dict[str, str]:
     """Текущий слот — в базу бэкапа: строка слота, устройство и двойник с
     ключами и счётчиками, слотовые ключи CURRENT. Устройство бэкапа, занявшее
     адрес устройства слота, не восстанавливается — оно в итоге; устройство
@@ -251,8 +254,8 @@ def _transplant(con, cur, slot: int, admin: int, lost: list[dict], dead: set[str
     copy_devs = set(_slot_devices(con, slot))
     con.execute("DELETE FROM gateways WHERE id = ?", (slot,))
     dcols = _common(cur, con, "devices", skip=("id", "client_id", "twin_of", "holder_client_id"))
-    admin_cur = _profile_of_admin(cur)
-    tgs = Database.client_tgs(con)                            # Telegram владельцев — для ссылки в отчёте
+    admin_cur = _profile_of_admin(profiles, cur)
+    tgs = profiles.tgs(con)                                   # Telegram владельцев — для ссылки в отчёте
     id_map: dict[int, int] = {}
     moved: dict[str, str] = {}
     cur_devs = _slot_devices(cur, slot)
@@ -302,7 +305,7 @@ def _transplant(con, cur, slot: int, admin: int, lost: list[dict], dead: set[str
     return moved
 
 
-def _forget_slot(con, slot: int) -> None:
+def _forget_slot(slotkeys: SlotKeys, con: Con, slot: int) -> None:
     """Слот бэкапа, снятый после него: ни строки, ни ключей; устройство
     остаётся устройством профиля админа."""
     con.execute("DELETE FROM gateways WHERE id = ?", (slot,))
@@ -310,29 +313,30 @@ def _forget_slot(con, slot: int) -> None:
         _state_put(con, slotkeys.key(name, slot), None)
 
 
-def merge_other(result: str, copy_db: str, cur_db: str | None, p, out: dict | None = None) -> list[dict]:
+def merge_other(slotkeys: SlotKeys, profiles: Profiles, result: str, copy_db: str, cur_db: str | None, p: _plan.Plan,
+                out: Out | None = None) -> list[Lost]:
     """Основа — база бэкапа; текущие слоты и ключи хоста — из текущей.
     Возвращает устройства бэкапа, которые не встали (конфликт адреса); в out —
     перенесённые устройства слотов с интерфейсами (moved) и мёртвые пиры (dead)."""
-    lost: list[dict] = []
+    lost: list[Lost] = []
     out = out if out is not None else {}
     out.setdefault("moved", {})
     out.setdefault("dead", set())
     snapshot(copy_db, result)
     con = sqlite3.connect(result)
-    cur = None
+    cur: Con | None = None
     try:
         if cur_db and p.line != _plan.UNREADABLE:
             cur = sqlite3.connect(cur_db)
             cur.row_factory = sqlite3.Row
         for n in p.removed_slots():
-            _forget_slot(con, n)
+            _forget_slot(slotkeys, con, n)
         if cur is not None:
             live = p.current_slots()
             if live:
-                admin = _admin_client(con, cur)
+                admin = _admin_client(profiles, con, cur)
                 for n in live:
-                    out["moved"].update(_transplant(con, cur, n, admin, lost, out["dead"]))
+                    out["moved"].update(_transplant(slotkeys, profiles, con, cur, n, admin, lost, out["dead"]))
             for key in STATE_ALWAYS_CURRENT:
                 _state_put(con, key, _state.get(cur, key))
             if _state.get(cur, "backup_passphrase"):
@@ -344,14 +348,14 @@ def merge_other(result: str, copy_db: str, cur_db: str | None, p, out: dict | No
                     _state_put(con, k, v)
             con.commit()
             con.execute("ATTACH DATABASE ? AS cur", (cur_db,))
-            _offer_keys(con, [n for n in p.offer_slots()], copy_schema="main", cur_schema="cur",
+            _offer_keys(slotkeys, con, [n for n in p.offer_slots()], copy_schema="main", cur_schema="cur",
                         created_at=p.created_at)
             con.commit()
             con.execute("DETACH DATABASE cur")
             rest = [s.slot for s in p.slots if s.case == _plan.C_RESTORED]
         else:
             rest = [n for n in sorted({s.slot for s in p.slots}) if n not in p.removed_slots()]
-        _offer_keys(con, rest, copy_schema="main", cur_schema=None, created_at=p.created_at)
+        _offer_keys(slotkeys, con, rest, copy_schema="main", cur_schema=None, created_at=p.created_at)
         con.commit()
     finally:
         con.close()
@@ -360,7 +364,7 @@ def merge_other(result: str, copy_db: str, cur_db: str | None, p, out: dict | No
     return lost
 
 
-def replace_db(copy_dir: str, build) -> str:
+def replace_db(copy_dir: str, build: Callable[[str, str], None]) -> str:
     """База распакованного бэкапа подменяется собранной: build(result_path)
     пишет во временный файл рядом; прежняя база бэкапа читается из .copy."""
     state = os.path.join(copy_dir, "state")

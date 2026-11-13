@@ -8,7 +8,9 @@ import json
 
 import pytest
 
-from awgbot.infra import updates
+from awgbot.agent.updates.github import release as ghrel
+from awgbot.domain.releases import github as ghub
+from awgbot.domain import updinstall
 from awgbot.bot import texts
 import awgbot.common.config as cfg
 from awgbot.proto import events as ev
@@ -31,18 +33,18 @@ def _patch_releases(monkeypatch, releases_json):
     def fake_request(url, accept):
         if url.endswith("/releases?per_page=100"):
             return json.dumps(releases_json).encode()
-        raise updates.UpdateError(f"unexpected url {url}")
-    monkeypatch.setattr(updates, "_request", fake_request)
+        raise ghrel.UpdateError(f"unexpected url {url}")
+    monkeypatch.setattr(ghub, "_request", fake_request)
 
 
 # ── semver / следующая ступень ───────────────────────────────────────────────
 
 def test_parse_version():
-    assert updates.parse_version("v1.2.3") == (1, 2, 3)
-    assert updates.parse_version("1.2.3") == (1, 2, 3)
-    assert updates.parse_version("v1.10.0") == (1, 10, 0)
-    assert updates.parse_version("latest") is None
-    assert updates.parse_version("v1.2") is None
+    assert ghrel.parse_version("v1.2.3") == (1, 2, 3)
+    assert ghrel.parse_version("1.2.3") == (1, 2, 3)
+    assert ghrel.parse_version("v1.10.0") == (1, 10, 0)
+    assert ghrel.parse_version("latest") is None
+    assert ghrel.parse_version("v1.2") is None
 
 
 def test_target_is_the_latest_and_skipped_steps_are_listed(monkeypatch):
@@ -55,7 +57,7 @@ def test_target_is_the_latest_and_skipped_steps_are_listed(monkeypatch):
         _release_json("v1.3.0", digest_hex="b" * 64),
         _release_json("v1.2.0", digest_hex="c" * 64, title="v1.2.0 — середина"),   # вне порядка
     ])
-    nxt = updates.next_release()
+    nxt = ghub.next_release()
     assert nxt is not None and nxt.tag == "v1.3.0"
 
 
@@ -71,10 +73,10 @@ def test_requires_lowers_the_target_to_the_mandatory_step(monkeypatch):
         _release_json("v1.4.0", digest_hex="d" * 64),
     ]
     _patch_releases(monkeypatch, rel)
-    nxt = updates.next_release()
+    nxt = ghub.next_release()
     assert nxt.tag == "v1.2.0"
     monkeypatch.setattr(cfg, "INSTALLED_VERSION", "1.2.0")
-    nxt = updates.next_release()
+    nxt = ghub.next_release()
     assert nxt.tag == "v1.4.0"
 
 
@@ -87,11 +89,11 @@ def test_requires_chain_is_followed_one_link_at_a_time(monkeypatch):
         _release_json("v1.2.0", body="#requires_main_v1.1.0", digest_hex="c" * 64),
         _release_json("v1.3.0", body="#requires_main_1.2.0", digest_hex="d" * 64),
     ])
-    assert updates.next_release().tag == "v1.1.0"
+    assert ghub.next_release().tag == "v1.1.0"
     monkeypatch.setattr(cfg, "INSTALLED_VERSION", "1.1.0")
-    assert updates.next_release().tag == "v1.2.0"
+    assert ghub.next_release().tag == "v1.2.0"
     monkeypatch.setattr(cfg, "INSTALLED_VERSION", "1.2.0")
-    assert updates.next_release().tag == "v1.3.0"
+    assert ghub.next_release().tag == "v1.3.0"
 
 
 def test_requirements_are_per_role(monkeypatch):
@@ -104,11 +106,11 @@ def test_requirements_are_per_role(monkeypatch):
         _release_json("v1.3.0", body="#requires_main_1.0.0\n#requires_gw_1.0.0", digest_hex="c" * 64),
         _release_json("v1.4.0", body="#requires_main_1.2.0\n#requires_gw_1.3.0", digest_hex="d" * 64),
     ])
-    assert updates.next_release("gateway").tag == "v1.3.0", "минимум шлюза — 1.3.0"
-    assert updates.next_release("client").tag == "v1.2.0", "минимум основного — 1.2.0"
+    assert ghub.next_release("gateway").tag == "v1.3.0", "минимум шлюза — 1.3.0"
+    assert ghub.next_release("client").tag == "v1.2.0", "минимум основного — 1.2.0"
     monkeypatch.setattr(cfg, "INSTALLED_VERSION", "1.3.0")
-    assert updates.next_release("gateway").tag == "v1.4.0"
-    assert updates.next_release("client").tag == "v1.4.0"
+    assert ghub.next_release("gateway").tag == "v1.4.0"
+    assert ghub.next_release("client").tag == "v1.4.0"
 
 
 def test_generation_ceiling_hides_releases_beyond_the_migration_target(monkeypatch):
@@ -120,9 +122,9 @@ def test_generation_ceiling_hides_releases_beyond_the_migration_target(monkeypat
         _release_json("v1.2.0", body="#requires_main_1.0.0\n#awg_gen2", digest_hex="b" * 64),
         _release_json("v1.3.0", body="#requires_main_1.0.0\n#awg_gen3", digest_hex="c" * 64),
     ])
-    assert updates.next_release(max_generation=2).tag == "v1.2.0"
-    assert updates.next_release(max_generation=1) is None
-    assert updates.next_release().tag == "v1.3.0"
+    assert ghub.next_release(max_generation=2).tag == "v1.2.0"
+    assert ghub.next_release(max_generation=1) is None
+    assert ghub.next_release().tag == "v1.3.0"
 
 
 def test_semver_ordering_10_after_9(monkeypatch):
@@ -132,7 +134,7 @@ def test_semver_ordering_10_after_9(monkeypatch):
         _release_json("v1.9.0", digest_hex="a" * 64),
         _release_json("v1.10.0", digest_hex="b" * 64),
     ])
-    nxt = updates.next_release()
+    nxt = ghub.next_release()
     assert nxt is not None and nxt.tag == "v1.10.0"
 
 
@@ -142,7 +144,7 @@ def test_installed_is_latest_returns_none(monkeypatch):
         _release_json("v1.2.0", digest_hex="a" * 64),
         _release_json("v1.3.0", digest_hex="b" * 64),
     ])
-    assert updates.next_release() is None
+    assert ghub.next_release() is None
 
 
 def test_installed_not_in_releases_returns_none(monkeypatch):
@@ -152,7 +154,7 @@ def test_installed_not_in_releases_returns_none(monkeypatch):
         _release_json("v1.1.0", digest_hex="a" * 64),
         _release_json("v1.2.0", digest_hex="b" * 64),
     ])
-    assert updates.next_release() is None
+    assert ghub.next_release() is None
 
 
 def test_a_withdrawn_release_still_updates_to_its_hotfixes(monkeypatch):
@@ -165,11 +167,11 @@ def test_a_withdrawn_release_still_updates_to_its_hotfixes(monkeypatch):
         _release_json("v1.2.0.2", digest_hex="b" * 64),
         _release_json("v1.2.0.3", digest_hex="c" * 64),
     ])
-    assert updates.next_release().tag == "v1.2.0.3"
+    assert ghub.next_release().tag == "v1.2.0.3"
     monkeypatch.setattr(cfg, "INSTALLED_VERSION", "1.2.0.1")   # снятый хотфикс той же базы
-    assert updates.next_release().tag == "v1.2.0.3"
+    assert ghub.next_release().tag == "v1.2.0.3"
     monkeypatch.setattr(cfg, "INSTALLED_VERSION", "1.3.0")     # чужая база — молчим
-    assert updates.next_release() is None
+    assert ghub.next_release() is None
 
 
 def test_non_semver_tags_ignored(monkeypatch):
@@ -179,7 +181,7 @@ def test_non_semver_tags_ignored(monkeypatch):
         _release_json("nightly", digest_hex="c" * 64),      # не semver → мимо
         _release_json("v1.2.0", digest_hex="b" * 64),
     ])
-    nxt = updates.next_release()
+    nxt = ghub.next_release()
     assert nxt.tag == "v1.2.0"
 
 
@@ -188,37 +190,37 @@ def test_non_semver_tags_ignored(monkeypatch):
 def test_download_verifies_sha256(monkeypatch):
     blob = b"delivery-bytes"
     digest = hashlib.sha256(blob).hexdigest()
-    rel = updates.Release(tag="v1.2.0", version=(1, 2, 0), body="",
+    rel = ghrel.Release(tag="v1.2.0", version=(1, 2, 0), body="",
                           asset_url="https://api/assets/x", sha256=digest)
-    monkeypatch.setattr(updates, "_request", lambda url, accept: blob)
-    assert updates.download_asset(rel) == blob
+    monkeypatch.setattr(ghub, "_request", lambda url, accept: blob)
+    assert ghub.download_asset(rel) == blob
 
 
 def test_download_rejects_mismatched_sha256(monkeypatch):
-    rel = updates.Release(tag="v1.2.0", version=(1, 2, 0), body="",
+    rel = ghrel.Release(tag="v1.2.0", version=(1, 2, 0), body="",
                           asset_url="https://api/assets/x", sha256="d" * 64)
-    monkeypatch.setattr(updates, "_request", lambda url, accept: b"other-bytes")
+    monkeypatch.setattr(ghub, "_request", lambda url, accept: b"other-bytes")
     try:
-        updates.download_asset(rel)
+        ghub.download_asset(rel)
         assert False, "должно было отклонить по sha256"
-    except updates.UpdateError as e:
+    except ghrel.UpdateError as e:
         assert "sha256" in str(e)
 
 
 def test_download_rejects_missing_digest(monkeypatch):
-    rel = updates.Release(tag="v1.2.0", version=(1, 2, 0), body="",
+    rel = ghrel.Release(tag="v1.2.0", version=(1, 2, 0), body="",
                           asset_url="https://api/assets/x", sha256=None)
     try:
-        updates.download_asset(rel)
+        ghub.download_asset(rel)
         assert False, "без digest должно отклонять"
-    except updates.UpdateError as e:
+    except ghrel.UpdateError as e:
         assert "digest" in str(e)
 
 
 # ── mute / «ровно один раз на версию» (services) ─────────────────────────────
 
 def test_update_to_notify_once_then_muted(services, monkeypatch):
-    rel = updates.Release(tag="v1.2.0", version=(1, 2, 0), body="changelog",
+    rel = ghrel.Release(tag="v1.2.0", version=(1, 2, 0), body="changelog",
                           asset_url="u", sha256="a" * 64)
     monkeypatch.setattr(services, "update_next", lambda: rel)
 
@@ -228,7 +230,7 @@ def test_update_to_notify_once_then_muted(services, monkeypatch):
 
 
 def test_update_to_notify_respects_mute(services, monkeypatch):
-    rel = updates.Release(tag="v1.2.0", version=(1, 2, 0), body="x",
+    rel = ghrel.Release(tag="v1.2.0", version=(1, 2, 0), body="x",
                           asset_url="u", sha256="a" * 64)
     monkeypatch.setattr(services, "update_next", lambda: rel)
     services.agent.updates_self.mute_on()
@@ -238,11 +240,11 @@ def test_update_to_notify_respects_mute(services, monkeypatch):
 
 def test_new_version_notifies_even_after_previous_notified(services, monkeypatch):
     """Пропущенная (показанная) версия не мешает уведомить о следующей ступени."""
-    rel1 = updates.Release("v1.2.0", (1, 2, 0), "a", "u", "a" * 64)
+    rel1 = ghrel.Release("v1.2.0", (1, 2, 0), "a", "u", "a" * 64)
     monkeypatch.setattr(services, "update_next", lambda: rel1)
     assert services.update_to_notify().tag == "v1.2.0"
     assert services.update_to_notify() is None
-    rel2 = updates.Release("v1.3.0", (1, 3, 0), "b", "u", "b" * 64)
+    rel2 = ghrel.Release("v1.3.0", (1, 3, 0), "b", "u", "b" * 64)
     monkeypatch.setattr(services, "update_next", lambda: rel2)
     assert services.update_to_notify().tag == "v1.3.0"    # новая ступень — снова да
 
@@ -255,7 +257,7 @@ def _run_to(tag, state):
 
 
 def _rel(tag):
-    return updates.Release(tag=tag, version=updates.parse_version(tag), body="- пункт",
+    return ghrel.Release(tag=tag, version=ghrel.parse_version(tag), body="- пункт",
                            asset_url="u", sha256="a" * 64)
 
 
@@ -374,7 +376,7 @@ def test_changelog_empty_body():
 
 def test_confirm_applied_update_success(services, monkeypatch):
     monkeypatch.setattr(cfg, "INSTALLED_VERSION", "1.1.1")
-    monkeypatch.setattr(updates, "release_body", lambda tag: "- пункт changelog")
+    monkeypatch.setattr(ghub, "release_body", lambda tag: "- пункт changelog")
     services.db.set_state("update_pending", "v1.1.1")
     note = services.confirm_applied_update()
     assert note is not None
@@ -401,10 +403,10 @@ def test_confirm_applied_update_no_pending(services):
 
 
 def test_apply_update_sets_pending(services, monkeypatch):
-    rel = updates.Release("v9.9.9", (9, 9, 9), "", "u", "a" * 64)
-    monkeypatch.setattr(updates, "download_asset", lambda r: b"blob")
+    rel = ghrel.Release("v9.9.9", (9, 9, 9), "", "u", "a" * 64)
+    monkeypatch.setattr(ghub, "download_asset", lambda r: b"blob")
     held = []
-    monkeypatch.setattr(updates, "apply", lambda blob, hold="", sha256="", sig=b"": held.append((hold, sha256)))
+    monkeypatch.setattr(updinstall, "apply", lambda blob, hold="", sha256="", sig=b"": held.append((hold, sha256)))
     services.apply_update(rel)
     assert services.db.get_state("update_pending") == "v9.9.9" and held == [("", "a" * 64)]
     services.apply_update(rel, hold="a1b2c3d4")
@@ -414,13 +416,13 @@ def test_apply_update_sets_pending(services, monkeypatch):
 def test_apply_update_clears_pending_when_the_updater_refuses(services, monkeypatch):
     """Апдейтер не запустился — флага update_pending не остаётся: иначе следующий
     перезапуск по любой причине приносил бы ложное «не обновился до v9.9.9»."""
-    rel = updates.Release("v9.9.9", (9, 9, 9), "", "u", "a" * 64)
-    monkeypatch.setattr(updates, "download_asset", lambda r: b"blob")
+    rel = ghrel.Release("v9.9.9", (9, 9, 9), "", "u", "a" * 64)
+    monkeypatch.setattr(ghub, "download_asset", lambda r: b"blob")
 
     def refuse(blob, hold="", sha256="", sig=b""):
-        raise updates.UpdateError("юнит апдейтера не стартовал")
-    monkeypatch.setattr(updates, "apply", refuse)
-    with pytest.raises(updates.UpdateError):
+        raise ghrel.UpdateError("юнит апдейтера не стартовал")
+    monkeypatch.setattr(updinstall, "apply", refuse)
+    with pytest.raises(ghrel.UpdateError):
         services.apply_update(rel)
     assert not services.db.get_state("update_pending"), "флаг ожидания остался после отказа"
     assert services.confirm_applied_update() is None
@@ -433,7 +435,7 @@ def test_update_to_notify_respects_never_schedule(services, monkeypatch, tmp_pat
     (tmp_path / "updates.yaml").write_text('poll_schedule: "never"\n', encoding="utf-8")
     st.init(tmp_path)
     try:
-        rel = updates.Release("v9.9.9", (9, 9, 9), "x", "u", "a" * 64)
+        rel = ghrel.Release("v9.9.9", (9, 9, 9), "x", "u", "a" * 64)
         monkeypatch.setattr(services, "update_next", lambda: rel)
         assert services.updates_muted() is False        # мьют НЕ включён
         assert services.update_to_notify() is None      # но never глушит
@@ -450,9 +452,9 @@ def test_hotfix_version_has_a_fourth_digit():
     на который эту версию поставили руками, не находил себя среди тегов и
     выключал обновления навсегда — по правилу «нас нет в списке → не трогаем».
     """
-    assert updates.parse_version("v2.2.3.1") == (2, 2, 3, 1)
-    assert updates.parse_version("2.2.3.10") == (2, 2, 3, 10)
-    assert updates.parse_version("v2.2.3.1.4") is None      # пятая — уже не версия
+    assert ghrel.parse_version("v2.2.3.1") == (2, 2, 3, 1)
+    assert ghrel.parse_version("2.2.3.10") == (2, 2, 3, 10)
+    assert ghrel.parse_version("v2.2.3.1.4") is None      # пятая — уже не версия
 
 
 def test_hotfix_sorts_between_its_base_and_the_next_release():
@@ -460,7 +462,7 @@ def test_hotfix_sorts_between_its_base_and_the_next_release():
     короткий нулём НЕЛЬЗЯ: 2.2.3 и 2.2.3.0 стали бы одним значением, и бот на
     заплатке считал бы себя базовой версией — то есть предложил бы «обновиться»
     на то, что у него уже стоит."""
-    p = updates.parse_version
+    p = ghrel.parse_version
     assert p("2.2.3") < p("2.2.3.1") < p("2.2.4")
     assert p("2.2.3") != p("2.2.3.0")
     assert p("2.2.3.9") < p("2.3.0")
@@ -471,16 +473,16 @@ def test_hotfix_sorts_between_its_base_and_the_next_release():
 def test_release_audience_parsing():
     """Новый формат: строка на роль = адресат + минимум. Прежние хэштеги
     читаются у старых релизов; без хэштегов — общий."""
-    r = updates.Release("v1", (1,), "#requires_gw_2.10.0\n#awg_gen1\n- x", None, None)
+    r = ghrel.Release("v1", (1,), "#requires_gw_2.10.0\n#awg_gen1\n- x", None, None)
     assert r.audience() == {"gw_bot"} and r.applies_to("gateway") and not r.applies_to("client")
     assert r.requires("gateway") == (2, 10, 0) and r.requires("client") is None
-    both = updates.Release("v1", (1,), "#requires_main_2.10.0\n#requires_gw_2.12.0.1", None, None)
+    both = ghrel.Release("v1", (1,), "#requires_main_2.10.0\n#requires_gw_2.12.0.1", None, None)
     assert both.applies_to("gateway") and both.applies_to("client")
     assert both.requires("client") == (2, 10, 0) and both.requires("gateway") == (2, 12, 0, 1)
-    old = updates.Release("v1", (1,), "#gw_bot\n- x", None, None)
+    old = ghrel.Release("v1", (1,), "#gw_bot\n- x", None, None)
     assert old.audience() == {"gw_bot"} and old.applies_to("gateway") and not old.applies_to("client")
     assert old.requires("gateway") is None
-    legacy = updates.Release("v1", (1,), "без хэштегов", None, None)
+    legacy = ghrel.Release("v1", (1,), "без хэштегов", None, None)
     assert legacy.applies_to("gateway") and legacy.applies_to("client")
 
 
@@ -493,8 +495,8 @@ def test_gateway_skips_main_only_releases_to_its_own(monkeypatch):
         _release_json("v1.3.0", body="#gw_bot\n- агент", digest_hex="c" * 64),
         _release_json("v1.4.0", body="#all_bots", digest_hex="d" * 64),
     ])
-    assert updates.next_release("gateway").tag == "v1.4.0"
-    assert updates.next_release("client").tag == "v1.4.0"
+    assert ghub.next_release("gateway").tag == "v1.4.0"
+    assert ghub.next_release("client").tag == "v1.4.0"
 
 
 def test_role_with_nothing_addressed_is_up_to_date(monkeypatch):
@@ -503,8 +505,8 @@ def test_role_with_nothing_addressed_is_up_to_date(monkeypatch):
         _release_json("v1.1.0", body="#all_bots", digest_hex="a" * 64),
         _release_json("v1.2.0", body="#main_bot", digest_hex="b" * 64),
     ])
-    assert updates.next_release("gateway") is None
-    assert updates.next_release("client").tag == "v1.2.0"
+    assert ghub.next_release("gateway") is None
+    assert ghub.next_release("client").tag == "v1.2.0"
 
 
 def test_default_role_comes_from_config(monkeypatch):
@@ -515,7 +517,7 @@ def test_default_role_comes_from_config(monkeypatch):
         _release_json("v1.2.0", body="#main_bot", digest_hex="b" * 64),
         _release_json("v1.2.1", body="#gw_bot", digest_hex="c" * 64),
     ])
-    assert updates.next_release().tag == "v1.2.1"
+    assert ghub.next_release().tag == "v1.2.1"
 
 
 # ── что считается релизом ────────────────────────────────────────────────────
@@ -529,7 +531,7 @@ def test_draft_releases_are_ignored(monkeypatch):
         _release_json("v1.1.0", draft=True),
         _release_json("v1.2.0"),
     ])
-    nxt = updates.next_release()
+    nxt = ghub.next_release()
     assert nxt is not None and nxt.tag == "v1.2.0", "черновик просочился в ступени"
 
 
@@ -543,20 +545,20 @@ def test_release_without_our_asset_has_no_download_url(monkeypatch):
         _release_json("v1.1.0", asset=False),
         _release_json("v1.2.0", name="совсем-другой.tgz"),
     ])
-    rels = {r.tag: r for r in updates.list_releases()}
+    rels = {r.tag: r for r in ghub.list_releases()}
     assert rels["v1.1.0"].asset_url is None and rels["v1.2.0"].asset_url is None
-    with _pytest.raises(updates.UpdateError, match="нет ассета"):
-        updates.download_asset(rels["v1.1.0"])
+    with _pytest.raises(ghrel.UpdateError, match="нет ассета"):
+        ghub.download_asset(rels["v1.1.0"])
 
 
 def test_release_applies_to_the_role_it_names(monkeypatch):
     """Роли обновляются по своим хэштегам: агент шлюза не должен ставить
     поставку, адресованную только основному боту."""
-    main = updates.Release(tag="v1.1.0", version=(1, 1, 0), body="#main_bot",
+    main = ghrel.Release(tag="v1.1.0", version=(1, 1, 0), body="#main_bot",
                            asset_url="u", sha256="x")
-    gw = updates.Release(tag="v1.2.0", version=(1, 2, 0), body="#gw_bot", asset_url="u", sha256="x")
-    both = updates.Release(tag="v1.3.0", version=(1, 3, 0), body="#all_bots", asset_url="u", sha256="x")
-    plain = updates.Release(tag="v1.4.0", version=(1, 4, 0), body="без хэштегов",
+    gw = ghrel.Release(tag="v1.2.0", version=(1, 2, 0), body="#gw_bot", asset_url="u", sha256="x")
+    both = ghrel.Release(tag="v1.3.0", version=(1, 3, 0), body="#all_bots", asset_url="u", sha256="x")
+    plain = ghrel.Release(tag="v1.4.0", version=(1, 4, 0), body="без хэштегов",
                             asset_url="u", sha256="x")
     assert main.applies_to("client") and not main.applies_to("gateway")
     assert gw.applies_to("gateway") and not gw.applies_to("client")

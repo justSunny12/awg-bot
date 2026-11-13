@@ -94,8 +94,8 @@ def gw_state_line(g: dict, *, release: str = "", run: dict | None = None) -> str
         return (f"⚠️ не обновился до {_e(_ver(st.get('target')))}: {_e(st.get('error') or state)} — "
                 f"повтор в {_e(_clock(str(st['next_at'])))}")
     if want and ver and _ver(ver) != _ver(want):
-        from awgbot.infra import updates
-        a, b = updates.parse_version(ver), updates.parse_version(want)
+        from awgbot.common import version
+        a, b = version.parse(ver), version.parse(want)
         if not g.get("online"):
             return f"🟡 {_since(g)}: обновится, когда выйдет на связь"
         if a is not None and b is not None and a > b:

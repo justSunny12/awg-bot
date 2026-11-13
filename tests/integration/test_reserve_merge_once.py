@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import pytest
 
-from awgbot.domain.backup.merge import reserve as merge_mod
+from awgbot.agent.backups.merge import reserve as merge_mod
 from awgbot.domain.services.reserve import merge_ops
 from awgbot.util import timeutil
 
@@ -123,10 +123,10 @@ def test_the_decrypted_replica_is_born_private_and_a_stale_one_is_replaced(spy, 
     seen = {}
     real = merge_mod.merge
 
-    def peek(cur, base, rep, **k):
+    def peek(rows, cur, base, rep, **k):
         seen["mode"] = stat.S_IMODE(os.stat(rep).st_mode)
         seen["size"] = os.path.getsize(rep)
-        return real(cur, base, rep, **k)
+        return real(rows, cur, base, rep, **k)
     monkeypatch.setattr(merge_mod, "merge", peek)
     assert w.svc.reserve_released_in(rm.snapshot_blob(w.svc, gen=7)) == [("restart",)]
     assert seen["mode"] == 0o600 and seen["size"] > 5, seen

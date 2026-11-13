@@ -15,8 +15,9 @@ import pytest
 
 import awgbot.common.config as cfg
 from awgbot.domain.fleet import restore as fr
-from awgbot.infra import updates
-from awgbot.infra.updates.github import Asset
+from awgbot.domain.releases import github as ghub
+from awgbot.agent.updates.github import release as ghrel
+from awgbot.common.netbytes import Asset
 from tests.unit.test_restore_release import BLOB, HEX, _label, github  # noqa: F401 — фикстура
 
 pytestmark = pytest.mark.unit
@@ -41,8 +42,8 @@ def test_the_release_is_downloaded_with_its_signature_side_by_side(monkeypatch, 
     def request(url, accept):
         asked.append(url)
         return {"DUMMY-asset": BLOB, "DUMMY-sig": SIG}[url]
-    monkeypatch.setattr(updates, "_request", request)
-    rel = updates.Release(tag="v4.0.1", version=updates.parse_version("4.0.1"), body="", asset_url="DUMMY-asset",
+    monkeypatch.setattr(ghub, "_request", request)
+    rel = ghrel.Release(tag="v4.0.1", version=ghrel.parse_version("4.0.1"), body="", asset_url="DUMMY-asset",
                           sha256=HEX, sig_url="DUMMY-sig")
     path = fr.fetch_release({"release": rel, "version": "4.0.1"}, dest_dir=str(tmp_path), name="r.tgz")
     assert asked == ["DUMMY-asset", "DUMMY-sig"]
@@ -51,10 +52,10 @@ def test_the_release_is_downloaded_with_its_signature_side_by_side(monkeypatch, 
 
 
 def test_a_wrong_archive_is_refused_and_no_signature_lands(monkeypatch, tmp_path):
-    monkeypatch.setattr(updates, "_request", lambda url, accept: b"DUMMY-other" if url == "DUMMY-asset" else SIG)
-    rel = updates.Release(tag="v4.0.1", version=updates.parse_version("4.0.1"), body="", asset_url="DUMMY-asset",
+    monkeypatch.setattr(ghub, "_request", lambda url, accept: b"DUMMY-other" if url == "DUMMY-asset" else SIG)
+    rel = ghrel.Release(tag="v4.0.1", version=ghrel.parse_version("4.0.1"), body="", asset_url="DUMMY-asset",
                           sha256=HEX, sig_url="DUMMY-sig")
-    with pytest.raises(updates.UpdateError):
+    with pytest.raises(ghrel.UpdateError):
         fr.fetch_release({"release": rel, "version": "4.0.1"}, dest_dir=str(tmp_path), name="r.tgz")
     assert list(tmp_path.iterdir()) == []
 
@@ -71,7 +72,7 @@ def test_a_release_without_a_signature_leaves_no_former_one_beside(tmp_path):
 @pytest.mark.usefixtures("github")
 def test_the_chat_fetches_the_signature_into_the_backup_dir(services, monkeypatch, tmp_path):
     monkeypatch.setattr(cfg, "BACKUP_DIR", tmp_path)
-    monkeypatch.setattr(updates, "download_asset", lambda r: _signed())
+    monkeypatch.setattr(ghub, "download_asset", lambda r: _signed())
     plan = {"release": fr.public(fr.plan_release(_label("4.0.1")))}
     path = services.prepare_restore_release(plan)
     assert os.path.dirname(path) == str(tmp_path) and os.path.basename(path) == fr.RELEASE_FILE
@@ -81,7 +82,7 @@ def test_the_chat_fetches_the_signature_into_the_backup_dir(services, monkeypatc
 @pytest.mark.usefixtures("github")
 def test_the_terminal_tool_lays_the_signature_beside_its_out(monkeypatch, tmp_path, capsys):
     from tools import restore_release as tool
-    monkeypatch.setattr(updates, "download_asset", lambda r: _signed())
+    monkeypatch.setattr(ghub, "download_asset", lambda r: _signed())
     meta = tmp_path / "backup-meta.json"
     meta.write_text(json.dumps(_label("4.0.1")), encoding="utf-8")
     out = tmp_path / "op" / "release.tgz"

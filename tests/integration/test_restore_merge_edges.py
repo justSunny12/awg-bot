@@ -194,7 +194,8 @@ def test_a_slot_removed_and_reassigned_after_the_copy_gets_no_offer_of_the_remov
 
 
 def test_a_plan_that_changed_since_the_question_is_refused_and_nothing_changes(world, services, tmp_path):
-    from awgbot.domain.backup import merge, meta, plan
+    from awgbot.agent.backups import merge
+    from awgbot.domain.backup import mergeports, meta, plan
     gw2 = services.add_device(world.admin.id, "Pi4").device_id
     world.slot(2, gw2)
     copy = world.take_copy(tmp_path / "copy")
@@ -205,12 +206,12 @@ def test_a_plan_that_changed_since_the_question_is_refused_and_nothing_changes(w
     world.s.agent.mark.remove_slot(2)                      # между вопросом и остановкой сняли шлюз
     before, env = world.files(), world.env.read_bytes()
     with pytest.raises(merge.MergeError, match="изменились шлюзы или база"):
-        merge.run(str(copy), cur_db=world.db.path, conf_dir=str(world.conf), env_path=str(world.env),
+        mergeports.restore(str(copy), cur_db=world.db.path, conf_dir=str(world.conf), env_path=str(world.env),
                   awg_dir=str(world.awg), root_dir=str(world.gwroot), client_if="awg0", expect=asked)
     assert world.files() == before and world.env.read_bytes() == env
     assert not (copy / merge.REPORT_NAME).exists()
     again = plan.plan_for_dir(m, str(copy), cur_db=world.db.path, conf_dir=str(world.conf),
                               awg_dir=str(world.awg), root_dir=str(world.gwroot)).to_dict()
-    report = merge.run(str(copy), cur_db=world.db.path, conf_dir=str(world.conf), env_path=str(world.env),
+    report = mergeports.restore(str(copy), cur_db=world.db.path, conf_dir=str(world.conf), env_path=str(world.env),
                        awg_dir=str(world.awg), root_dir=str(world.gwroot), client_if="awg0", expect=again)
     assert {s["slot"]: s["case"] for s in report["slots"]} == {1: "same", 2: "removed"}

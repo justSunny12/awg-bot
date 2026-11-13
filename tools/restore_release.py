@@ -62,7 +62,7 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     from awgbot.domain.fleet import restore as fr
     from awgbot.domain.notices import backup as nb
-    from awgbot.infra import updates
+    from awgbot.agent.updates.github.release import UpdateError
     try:
         with open(args.meta, encoding="utf-8") as f:
             label = json.load(f)
@@ -113,7 +113,7 @@ def main(argv: list[str] | None = None) -> int:
         # сразу в --out (временный каталог операции): файл бота в каталоге
         # бэкапов (restore-pending.release.tgz) терминал не трогает
         fr.fetch_release(rel, dest_dir=os.path.dirname(out), name=os.path.basename(out))
-    except (updates.UpdateError, OSError) as e:
+    except (UpdateError, OSError) as e:
         print(str(e), file=sys.stderr)
         return 1
     print(ver)

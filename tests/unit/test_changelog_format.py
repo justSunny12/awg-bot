@@ -12,7 +12,7 @@ import json
 import re
 from pathlib import Path
 
-from awgbot.infra.updates import meta as release_meta
+from awgbot.agent.updates.github import meta as release_meta
 
 ROOT = Path(__file__).resolve().parents[2]
 RELEASES = ROOT / "docs" / "releases"

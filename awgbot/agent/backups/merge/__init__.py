@@ -11,26 +11,27 @@ report — итог для маркера восстановления. Там �
 отказ на любом шаге — живое не тронуто. План — тот же, что бот показал в
 вопросе (backup/plan.py).
 
-Соседей прежнего слоя (настройки установки, метку копии и её сторожа, слои
-базы и AWG, слотовые ключи, общие имена строк пары, часы показа) части пакета
-не импортируют: их имена ставит прежний путь (`awgbot/domain/backup/merge/`)
-при импорте — модули целиком, и подмена атрибута модуля видна телу в момент
-вызова. Тела переехали как есть.
+Соседей, которые ещё в прежнем слое (сторожа метки копии, слои базы и AWG,
+слотовые ключи, общие имена строк пары, место плана), части пакета не
+импортируют и ниоткуда не получают молча: их отдаёт вызывающий портами
+(`_ports`) — первым аргументом `run` (слияние копии с хостом) и
+`reserve.merge` (слияние возврата); настройки установки и часы показа — свои
+импорты, читаются в момент вызова.
 """
 from __future__ import annotations
 
 import json
 import os
 import sqlite3
+from datetime import datetime
 from typing import Any
+
+from awgbot.common import config
 
 from .. import plan as _plan
 from . import data, files, recheck, ui
+from ._ports import Ports
 from .report import REPORT_NAME, build_report
-
-# Соседи прежнего слоя: имена ставит прежний путь пакета при импорте.
-config: Any = None                  # настройки установки, awgbot/common/config.py
-_meta: Any = None                   # метка копии и её сторожа, awgbot/domain/backup/meta.py
 
 
 class MergeError(RuntimeError):
@@ -46,40 +47,42 @@ def _finalize(db_path: str) -> None:
         con.close()
 
 
-def run(copy_dir: str, *, cur_db: str | None = None, conf_dir: str | None = None,
+def run(nb: Ports, copy_dir: str, *, cur_db: str | None = None, conf_dir: str | None = None,
         env_path: str | None = None, awg_dir: str | None = None, root_dir: str | None = None,
-        client_if: str | None = None, now=None, expect: dict | None = None) -> dict:
+        client_if: str | None = None, now: datetime | None = None,
+        expect: dict[str, Any] | None = None) -> dict[str, Any]:
     """Слить бэкап в copy_dir с текущим; итог — в copy_dir/restore-merge.json.
-    expect — план, который человек видел в вопросе: после остановки сервиса он
-    обязан совпасть (иначе отказ, ничего не изменилось)."""
+    nb — соседи слияния (`_ports.Ports`). expect — план, который человек видел в
+    вопросе: после остановки сервиса он обязан совпасть (иначе отказ, ничего не
+    изменилось)."""
     cur_db = cur_db or str(config.DB_PATH)
     conf_dir = conf_dir or str(config.CONF_DIR)
     env_path = env_path or (str(config.ENV_PATH) if config.ENV_PATH is not None else "")
     awg_dir = awg_dir or config.AWG_DIR
-    root_dir = root_dir or _meta.ROOT_DIR
+    root_dir = root_dir or nb.site.root_dir()
     client_if = client_if or config.AWG_INTERFACE
     try:
-        with open(os.path.join(copy_dir, _meta.META_NAME), encoding="utf-8") as f:
+        with open(os.path.join(copy_dir, nb.label.META_NAME), encoding="utf-8") as f:
             meta = json.load(f)
     except (OSError, ValueError):
         meta = None
-    err = _meta.check(meta, chat=False, db=_meta.copy_base(copy_dir))     # какая в копии база — по её заголовку
+    err = nb.label.check(meta, chat=False, db=nb.label.copy_base(copy_dir))     # какая в копии база — по её заголовку
     if err:
         raise MergeError(err)
     if not os.path.exists(os.path.join(copy_dir, "state", "bot.db")):
         raise MergeError("в резервной копии нет базы")
     p = _plan.plan_for_dir(meta, copy_dir, cur_db=cur_db, conf_dir=conf_dir, awg_dir=awg_dir,
-                           root_dir=root_dir, now=now)
+                           root_dir=root_dir, now=now, site=nb.site)
     if expect is not None and _plan.Plan.from_dict(expect).signature() != p.signature():
         raise MergeError("с момента вопроса на сервере изменились шлюзы или база — резервная копия не применена")
-    out = {"lost": [], "recheck": {}, "moved": {}, "dead": set()}
+    out: dict[str, Any] = {"lost": [], "recheck": {}, "moved": {}, "dead": set()}
 
     def build(result: str, copy_db: str) -> None:
         if p.same_line:
-            data.merge_same(result, copy_db, cur_db, p)
+            data.merge_same(nb.slotkeys, result, copy_db, cur_db, p)
         else:
-            out["lost"] = data.merge_other(result, copy_db, cur_db, p, out)
-            out["recheck"] = recheck.recheck(result)
+            out["lost"] = data.merge_other(nb.slotkeys, nb.profiles, result, copy_db, cur_db, p, out)
+            out["recheck"] = recheck.recheck(nb.legacy, nb.bits, result)
         _finalize(result)
 
     provision = (not p.same_line and bool(_plan.conf_value(os.path.join(copy_dir, "state", "conf", "app.yaml"),
@@ -90,7 +93,7 @@ def run(copy_dir: str, *, cur_db: str | None = None, conf_dir: str | None = None
         files.merge_app_yaml(copy_dir, conf_dir, p.same_line)
         files.merge_env(copy_dir, env_path, p)
         files.merge_link_files(copy_dir, p, awg_dir=awg_dir, root_dir=root_dir)
-        files.merge_iface_confs(copy_dir, p, awg_dir=awg_dir, link_ifs={s.link_if for s in p.slots},
+        files.merge_iface_confs(nb.confs, copy_dir, p, awg_dir=awg_dir, link_ifs={s.link_if for s in p.slots},
                                 client_if=client_if, transplanted=out["moved"],
                                 lost_pubs={d.get("pub", "") for d in out["lost"]} | out["dead"])
         ui.lay(copy_dir, p.same_line)

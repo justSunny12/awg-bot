@@ -31,8 +31,8 @@ from awgbot.domain.fleet.words import Words
 from awgbot.domain.notices import fleet as notes_
 from awgbot.domain.selfupdate.core import blocked_words
 from awgbot.domain.services import agentports_updates_copy
-from awgbot.infra import updates
-from awgbot.infra.updates import install
+from awgbot.agent.updates.github import release as ghrel
+from awgbot.domain import updinstall as install
 from awgbot.proto.errors import ApiError, RemoteError
 from tests.archkit import PKG
 from tests.unit import _fleet_common as _fc
@@ -86,7 +86,7 @@ CASES = {
     "arg": (lambda: _refusal("arg", error=ValueError("DUMMY")), "invalid", {"detail": "DUMMY"},
             lambda: install.words(body.Refused("arg", "apply", ValueError("DUMMY")))),
     # сеть и сбой вне договора: код один, слова самого отказа — рядом с ним и на экране
-    "network": (lambda: updates.UpdateError("DUMMY-NET"), "fetch_failed", {"said": "DUMMY-NET"}, lambda: "DUMMY-NET"),
+    "network": (lambda: ghrel.UpdateError("DUMMY-NET"), "fetch_failed", {"said": "DUMMY-NET"}, lambda: "DUMMY-NET"),
     "other": (lambda: RuntimeError("DUMMY-NET"), "internal", {"said": "DUMMY-NET"}, lambda: "DUMMY-NET"),
     "wordless": (lambda: RuntimeError(""), "internal", {}, lambda: notes_.SERVER_APPLY_INTERNAL),
 }
@@ -144,7 +144,7 @@ def test_a_refused_commit_or_revert_is_the_body_code_and_the_prior_words(fleet, 
     monkeypatch.setattr(body, act, boom)
     if act == "revert":
         fleet.s.fleet_run_set({"state": "rolling_back", "steps": [], "undo": 0, "tag": "v3.5.0"})
-    with pytest.raises(updates.UpdateError) as e:
+    with pytest.raises(ghrel.UpdateError) as e:
         fleet.s.fleet_server_act(FleetOut(server=act))
     assert str(e.value) == install.words(refused) and e.value.refused is refused
 

@@ -456,7 +456,7 @@ def test_the_module_constants_for_outbound_requests_are_ten_seconds():
     """GitHub, пул адресов Telegram, getMe нового токена агента, запасной
     канал tgsend — по 10 с: иначе проверка обновлений или смена токена
     держит такт дольше правила."""
-    from awgbot.infra.updates import github
+    from awgbot.agent.updates.github import fetch as github
     from awgbot.domain.services.reserve import tgpool
     from awgbot.domain.gateway.cfg import token
     from awgbot.infra import tgsend

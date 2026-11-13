@@ -23,7 +23,7 @@ import logging
 import pytest
 
 from awgbot.agent.backups.model import ORPHANS, PEER_FORMER, UNRULED, LostRow, MergeMark
-from awgbot.domain.backup.merge import reserve as merge_mod
+from awgbot.agent.backups.merge import reserve as merge_mod
 from awgbot.domain.notices import reserve as rn
 from awgbot.domain.services.reserve import merge_ops
 from awgbot.proto import events as ev

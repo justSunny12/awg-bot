@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from awgbot.infra.updates import meta as m
+from awgbot.agent.updates.github import meta as m
 from tools import release_meta as tool
 
 pytestmark = pytest.mark.unit
@@ -132,7 +132,7 @@ def test_the_compat_line_is_optional_for_the_reader_and_never_a_condition():
     обновления: нет поля (выпуски до него) или в нём не версия — линия
     неизвестна, а выпуск рассматривается как прежде."""
     from awgbot.common import compat as code
-    from awgbot.infra import updates
+    from awgbot.agent.updates.github import release as ghrel
     assert m.compat_floor(m.check(_meta(), "v3.3.1")) == ""
     assert m.compat_floor(m.check(_meta(compat_floor="5.0.0"), "v3.3.1")) == "5.0.0"
     for bad in ("5.0", "5.0.0.1", "v5.0.0", 5, None, ["5.0.0"]):
@@ -140,7 +140,7 @@ def test_the_compat_line_is_optional_for_the_reader_and_never_a_condition():
         assert m.compat_floor(meta) == "", f"линия прочитана из {bad!r}"
         assert m.requires(meta) == {"main": (3, 3, 0), "gw": (3, 3, 0)}
     assert tool.compat_floor() == code.COMPAT_FLOOR
-    release = updates.Release(tag="v3.3.1", version=(3, 3, 1), body="", asset_url="u", sha256="b" * 64,
+    release = ghrel.Release(tag="v3.3.1", version=(3, 3, 1), body="", asset_url="u", sha256="b" * 64,
                               meta=_meta(compat_floor="5.0.0"))
     assert release.compat_floor() == "5.0.0"
     assert dataclasses.replace(release, meta=None).compat_floor() == "", "без метаданных линия неизвестна"

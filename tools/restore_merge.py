@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 restore_merge.py — слияние распакованного бэкапа с текущим состоянием сервера
-для `awg-bot restore` (domain/backup/merge).
+для `awg-bot restore` (agent/backups/merge; соседи — domain/backup/mergeports).
 
     python -m tools.restore_merge --migrate DIR       база копии выпуска 4.x — шагом схемы
                                                       на месте (до остановки сервиса,
@@ -84,7 +84,7 @@ def _plan(copy_dir: str, save: str | None = None) -> int:
 
 
 def _copy(copy_dir: str, expect: str | None = None) -> int:
-    from awgbot.domain.backup import merge
+    from awgbot.domain.backup import mergeports
     want = None
     if expect:
         try:
@@ -93,8 +93,8 @@ def _copy(copy_dir: str, expect: str | None = None) -> int:
         except (OSError, ValueError):
             want = None
     try:
-        merge.run(copy_dir, expect=want)
-    except merge.MergeError as e:
+        mergeports.restore(copy_dir, expect=want)
+    except mergeports.MergeError as e:
         print(str(e), file=sys.stderr)
         return 1
     return 0

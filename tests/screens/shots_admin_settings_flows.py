@@ -89,7 +89,7 @@ def _restore_ready(services, mp):
     хосте). Кнопка идёт операциями модуля копий агента: раскладка копии на место
     восстановления — настоящая, во временный каталог копий прогона."""
     from awgbot.common import config
-    from awgbot.infra.updates import install
+    from awgbot.domain import updinstall as install
     who = _people(services)
     mp.setattr(config, "INSTALLED_VERSION", "4.0.0")
     # версии копий в снимках названы от линии 4.0.0: тексты отказов от значения линии не зависят
@@ -108,24 +108,25 @@ def _releases(*, sha=_DIGEST, withdrawn="", down=False, tags=("v4.0.1", "v4.1.0"
     """Выпуски на GitHub для осмотра бэкапа другой версии — без сети;
     down — GitHub не ответил; fetch=False — ассет не скачался после «♻️ Восстановить»."""
     def build(services, mp):
-        from awgbot.infra import updates
+        from awgbot.agent.updates.github import release as ghrel
+        from awgbot.domain.releases import github as ghub
         who = _restore_ready(services, mp)
         from awgbot.common import config
         mp.setattr(config, "INSTALLED_VERSION", "4.0.2")
 
         def releases(*a, **kw):
             if down:
-                raise updates.UpdateError("HTTP 503")
-            return [updates.Release(tag=t, version=updates.parse_version(t), body="", asset_url="DUMMY",
+                raise ghrel.UpdateError("HTTP 503")
+            return [ghrel.Release(tag=t, version=ghrel.parse_version(t), body="", asset_url="DUMMY",
                                     sha256=sha, meta={"awg_gen": 1, "roles": {"main": {"requires": "4.0.0"}}},
                                     withdrawn=withdrawn) for t in tags]
-        mp.setattr(updates, "list_releases", releases)
+        mp.setattr(ghub, "list_releases", releases)
 
         def download(rel):
             if not fetch:
-                raise updates.UpdateError("HTTP 502")
+                raise ghrel.UpdateError("HTTP 502")
             return b"DUMMY-release"
-        mp.setattr(updates, "download_asset", download)
+        mp.setattr(ghub, "download_asset", download)
         from awgbot.agent.backups import _spy
         real = _spy.inspect
 

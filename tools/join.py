@@ -150,16 +150,18 @@ def _restart_agent() -> str:
     «Упал» с первого опроса — возможно, состояние ещё до приказа: отказом оно
     становится, только если держится. Ответ — причина отказа; пусто — агент
     работает."""
-    from awgbot.infra import coreclient, updates
+    from awgbot.agent.updates.github.release import UpdateError
+    from awgbot.domain import updinstall
+    from awgbot.infra import coreclient
     try:
-        updates.restart_service()
-    except updates.UpdateError as e:
+        updinstall.restart_service()
+    except UpdateError as e:
         return str(e)
     began = time.monotonic()
     moved = False
     while True:
         try:
-            active = coreclient.unit().state(updates.install.SERVICE_UNIT).active
+            active = coreclient.unit().state(updinstall.SERVICE_UNIT).active
         except Exception as e:                            # noqa: BLE001 — служба хоста не ответила: ждём дальше
             active, last = "", str(e)
         else:

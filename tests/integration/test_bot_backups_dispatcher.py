@@ -103,7 +103,7 @@ async def test_the_phrase_from_the_chat_is_journaled_and_not_kept_in_the_journal
 def stashed(services, monkeypatch):
     """Отложенная копия того же выпуска (без перехода); запуск службой хоста — записью."""
     from awgbot.domain.selfupdate import marks
-    from awgbot.infra.updates import install
+    from awgbot.domain import updinstall as install
     services.ensure_admin_client()
     services.backup_set_passphrase(PHRASE)
     services.restore_stash(FP, b"DUMMY-copy", {}, "2026-10-05T14:00:00+03:00")
@@ -126,7 +126,8 @@ async def test_a_press_prepares_and_starts_through_the_agent_once(stashed):
 
 
 async def test_a_refused_launch_says_why_drops_the_copy_and_frees_the_button(stashed, monkeypatch):
-    from awgbot.infra.updates import UpdateError, install
+    from awgbot.agent.updates.github.release import UpdateError
+    from awgbot.domain import updinstall as install
 
     def refuse(copy, release="", version=""):
         raise UpdateError("DUMMY: юнит не поставлен")

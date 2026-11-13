@@ -281,12 +281,13 @@ def test_a_server_not_from_a_release_sends_the_gateway_to_the_kit(services, vps,
     """Версия в токене — та, что есть на GitHub, или сообщение подключения ведёт к киту
     сервера (его код и есть эта версия)."""
     from awgbot.bot.texts.routing.join import join_message
-    from awgbot.infra import updates
+    from awgbot.agent.updates.github import release as ghrel
+    from awgbot.agent.updates.github import meta as ghmeta
     monkeypatch.setattr(config, "INSTALLED_VERSION", installed)
     meta = {"schema": 1, "awg_gen": 1, "roles": {"main": {"requires": "3.4.0"}, "gw": {"requires": "3.4.0"}}}
     rels = None if releases is None else [
-        updates.Release(tag=t, version=updates.parse_version(t), body="", asset_url=f"https://api/assets/{t}",
-                        sha256="a" * 64, meta=updates.meta.check({**meta, "version": t.lstrip("v")}, t))
+        ghrel.Release(tag=t, version=ghrel.parse_version(t), body="", asset_url=f"https://api/assets/{t}",
+                        sha256="a" * 64, meta=ghmeta.check({**meta, "version": t.lstrip("v")}, t))
         for t in releases]
     monkeypatch.setattr(services, "fleet_releases", lambda: rels)
     st = services.agent.join.issue()["state"]

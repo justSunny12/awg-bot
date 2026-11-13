@@ -13,7 +13,8 @@ import json
 import pytest
 
 from awgbot.bot.texts import fleet as ft
-from awgbot.infra import updates
+from awgbot.domain.releases import github as ghub
+from awgbot.agent.updates.github import release as ghrel
 from tests.unit import _fleet_common as _fc
 from tests.unit._fleet_common import rel
 from awgbot.proto import events as ev
@@ -39,7 +40,7 @@ def _three(fleet, target=None):
 def _no_github(monkeypatch):
     def boom(**_):
         raise AssertionError("откат пошёл на GitHub")
-    monkeypatch.setattr(updates, "list_releases", boom)
+    monkeypatch.setattr(ghub, "list_releases", boom)
 
 
 @pytest.mark.parametrize("state", ["failed", "rolled_back", "refused"])
@@ -206,7 +207,7 @@ def test_a_server_step_that_does_not_start_rolls_back_what_was_done(fleet):
     out = fleet.tick()
 
     def boom(r, hold=False):
-        raise updates.UpdateError("GitHub HTTP 500")
+        raise ghrel.UpdateError("GitHub HTTP 500")
     fleet.mp.setattr(fleet.s, "apply_update", boom)
     out = fleet.s.fleet_server_act(out)
     run = fleet.run()

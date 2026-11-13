@@ -34,7 +34,8 @@ from awgbot.runtime import hostboot, linkclient
 from awgbot.common import config
 from awgbot.domain import gwcfg
 from awgbot.domain.gateway import GatewayServices, GwStatus
-from awgbot.infra import mail, updates
+from awgbot.infra import mail
+from awgbot.domain.releases import github as ghub
 from awgbot.proto.errors import ApiError
 from awgbot.util import timeutil
 
@@ -381,7 +382,7 @@ def _agent(**opts):
         # каталогом, тело релиза — из каталога, перезагрузка — «была»,
         # ожидание канала после применения — мгновенно
         mp.setattr(config, "GW_CONF_DIR", "/nonexistent/DUMMY-awg-gw")
-        mp.setattr(updates, "release_body", lambda tag: _RELEASE.body)
+        mp.setattr(ghub, "release_body", lambda tag: _RELEASE.body)
         mp.setattr(hostboot, "reboot_detected", lambda db: True)
         mp.setattr(gateway_handlers, "asyncio", _FAST_ASYNCIO)
         if h.late_answer:

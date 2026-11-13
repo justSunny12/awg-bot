@@ -22,7 +22,7 @@ from awgbot.bot.agent import AgentClient, ApiError, scope
 from awgbot.bot.callbacks import UpdateCB
 from awgbot.bot.texts import fleet as ft
 from awgbot.common import config
-from awgbot.infra import updates
+from awgbot.domain.releases import github as ghub
 from tests.botagent import dispatcher_of
 from tests.botkit import Chat
 from tests.unit import _fleet_common as _fc
@@ -48,7 +48,7 @@ def _journal(services) -> list[tuple[str, str, str]]:
 def world(fleet, monkeypatch):
     fleet.releases(*RELEASES)
     fleet.slot(1)
-    monkeypatch.setattr(updates, "list_releases", lambda **_: list(RELEASES))
+    monkeypatch.setattr(ghub, "list_releases", lambda **_: list(RELEASES))
     return fleet
 
 

@@ -17,7 +17,9 @@ from typing import Optional
 import pytest
 
 import awgbot.common.config as cfg
-from awgbot.infra import updates
+from awgbot.agent.updates.github import release as ghrel
+from awgbot.domain.releases import github as ghub
+from awgbot.agent.updates.github import pick as ghpick
 
 pytestmark = pytest.mark.integration
 
@@ -54,13 +56,13 @@ class _GitHub:
         if url in self.blobs:
             self.meta_hits.append(url)
             return self.blobs[url]
-        raise updates.UpdateError(f"unexpected url {url}")
+        raise ghrel.UpdateError(f"unexpected url {url}")
 
 
 @pytest.fixture()
 def gh(monkeypatch):
     net = _GitHub()
-    monkeypatch.setattr(updates, "_request", net.request)
+    monkeypatch.setattr(ghub, "_request", net.request)
     return net
 
 
@@ -74,14 +76,14 @@ def test_metadata_is_fetched_only_for_newer_releases_and_only_past_the_cache(gh,
     gh.add("v3.3.0", meta=_meta("3.3.0", BOTH_320))
     gh.add("v3.3.1", meta=_meta("3.3.1", BOTH_330))
     cache: dict = {}
-    rel = updates.list_releases(meta_cache=cache)
+    rel = ghub.list_releases(meta_cache=cache)
     assert gh.meta_hits == ["https://api/assets/v3.3.1/meta"], "метаданные качаются только для новее установленного"
     assert rel[-1].meta["version"] == "3.3.1" and set(cache) == {"v3.3.1"}
-    updates.list_releases(meta_cache=cache)
+    ghub.list_releases(meta_cache=cache)
     assert len(gh.meta_hits) == 1, "тот же digest — метаданные из кэша, запроса нет"
     gh.releases[-1]["assets"][-1]["digest"] = "sha256:" + hashlib.sha256(b"x").hexdigest()
     gh.blobs["https://api/assets/v3.3.1/meta"] = b"x"
-    bad = updates.list_releases(meta_cache=cache)[-1]
+    bad = ghub.list_releases(meta_cache=cache)[-1]
     assert len(gh.meta_hits) == 2 and bad.meta is None and bad.meta_bad, "другой digest — перечитать"
 
 
@@ -90,7 +92,7 @@ def test_without_the_asset_before_332_the_body_is_read(gh, monkeypatch):
     gh.add("v3.2.1", "#requires_main_3.2.0\n#awg_gen1")
     gh.add("v3.3.0", "#requires_main_3.2.0\n#requires_gw_3.2.0\n#awg_gen1")
     gh.add("v3.3.1", "#requires_main_3.3.0\n#awg_gen1")
-    assert updates.next_release("client", meta_cache={}).tag == "v3.3.0", "минимум 3.3.0 из тела 3.3.1 учтён"
+    assert ghub.next_release("client", meta_cache={}).tag == "v3.3.0", "минимум 3.3.0 из тела 3.3.1 учтён"
 
 
 def test_without_the_asset_from_332_the_release_is_a_barrier(gh, monkeypatch):
@@ -101,10 +103,10 @@ def test_without_the_asset_from_332_the_release_is_a_barrier(gh, monkeypatch):
     gh.add("v3.3.1", meta=_meta("3.3.1", BOTH_330))
     gh.add("v3.3.2", "#requires_main_3.3.1\n#awg_gen1")          # тело с 3.3.2 не читается
     gh.add("v3.3.3", meta=_meta("3.3.3", BOTH_330))
-    releases = updates.list_releases(meta_cache={})
+    releases = ghub.list_releases(meta_cache={})
     for role in ("client", "gateway"):
-        assert updates.pick_target((3, 3, 0), releases, role).tag == "v3.3.1", role
-    assert [r.tag for r in updates.skipped((3, 3, 0), releases)] == ["v3.3.2"]
+        assert ghpick.pick_target((3, 3, 0), releases, role).tag == "v3.3.1", role
+    assert [r.tag for r in ghpick.skipped((3, 3, 0), releases)] == ["v3.3.2"]
 
 
 def test_a_broken_release_with_a_floor_behind_it_stops_the_host(gh, monkeypatch):
@@ -115,7 +117,7 @@ def test_a_broken_release_with_a_floor_behind_it_stops_the_host(gh, monkeypatch)
     gh.add("v3.4.0", meta=b"{broken")
     gh.add("v3.4.1", meta=_meta("3.4.1", {"main": {"requires": "3.4.0"}, "gw": {"requires": "3.4.0"}}))
     for role in ("client", "gateway"):
-        assert updates.next_release(role, meta_cache={}) is None, role
+        assert ghub.next_release(role, meta_cache={}) is None, role
 
 
 def test_a_broken_release_with_a_condition_behind_it_stops_the_host(gh, monkeypatch):
@@ -127,8 +129,8 @@ def test_a_broken_release_with_a_condition_behind_it_stops_the_host(gh, monkeypa
     blob = _meta("3.3.2", {"main": {"requires": "3.3.0", "needs_gw": "3.3.2"}})
     gh.add("v3.3.2", meta=blob, digest="b" * 64)                  # digest не совпал
     gh.add("v3.3.3", meta=_meta("3.3.3", BOTH_330))
-    assert updates.next_release("client", meta_cache={}, peer=lambda need: False) is None
-    assert updates.next_release("client", meta_cache={}) is None
+    assert ghub.next_release("client", meta_cache={}, peer=lambda need: False) is None
+    assert ghub.next_release("client", meta_cache={}) is None
 
 
 def test_a_non_release_build_fetches_no_metadata(gh, monkeypatch):
@@ -136,7 +138,7 @@ def test_a_non_release_build_fetches_no_metadata(gh, monkeypatch):
     gh.add("v3.2.1", "#requires_main_3.2.0")
     gh.add("v3.3.1", meta=_meta("3.3.1", BOTH_330))
     cache: dict = {}
-    assert updates.next_release("client", meta_cache=cache, decide=lambda *a: "решал") is None
+    assert ghub.next_release("client", meta_cache=cache, decide=lambda *a: "решал") is None
     assert gh.meta_hits == [] and cache == {}, "нерелизной сборке метаданные не нужны"
 
 
@@ -150,9 +152,9 @@ def test_a_broken_asset_skips_the_release_and_the_body_is_not_trusted(gh, monkey
     monkeypatch.setattr(cfg, "INSTALLED_VERSION", "3.3.0")
     gh.add("v3.3.0", meta=_meta("3.3.0", BOTH_320))
     gh.add("v3.3.1", "#requires_main_3.2.0\n#awg_gen1", meta=blob, digest=digest)
-    rel = updates.list_releases(meta_cache={})[-1]
+    rel = ghub.list_releases(meta_cache={})[-1]
     assert rel.meta is None and rel.meta_bad and not rel.usable(), why
-    assert updates.next_release("client", meta_cache={}) is None, f"{why}: битый ассет — не повод верить телу"
+    assert ghub.next_release("client", meta_cache={}) is None, f"{why}: битый ассет — не повод верить телу"
 
 
 def test_metadata_repeating_the_old_hashtags_gives_the_same_target(gh, monkeypatch):
@@ -163,12 +165,12 @@ def test_metadata_repeating_the_old_hashtags_gives_the_same_target(gh, monkeypat
               ("v3.2.1", "#requires_gw_3.2.0\n#awg_gen1")]
     for tag, body in bodies:
         gh.add(tag, body)
-    by_body = {role: updates.next_release(role).tag for role in ("client", "gateway")}
+    by_body = {role: ghub.next_release(role).tag for role in ("client", "gateway")}
     gh.releases.clear()
     for tag, body in bodies:
         roles = {k: {"requires": v} for k, v in re.findall(r"#requires_(main|gw)_(\S+)", body)}
         gh.add(tag, body, meta=_meta(tag[1:], roles))
-    by_meta = {role: updates.next_release(role, meta_cache={}).tag for role in ("client", "gateway")}
+    by_meta = {role: ghub.next_release(role, meta_cache={}).tag for role in ("client", "gateway")}
     assert by_body == by_meta == {"client": "v3.1.0", "gateway": "v3.2.0"}, "минимум 3.1.0 держит основного"
 
 
@@ -193,7 +195,7 @@ class _Release321:
         return int(m.group(1)) if m else 0
 
     def requirements(self) -> dict:
-        return {k: updates.parse_version(v) for k, v in _REQUIRES_RE.findall(self.body or "")}
+        return {k: ghrel.parse_version(v) for k, v in _REQUIRES_RE.findall(self.body or "")}
 
     def requires(self, role: str = "") -> Optional[tuple]:
         return self.requirements().get(_ROLE_KEY.get(role, "main"))
@@ -245,10 +247,10 @@ def test_a_32x_reader_lands_on_330_and_the_metadata_reader_goes_on(gh, monkeypat
     gh.add("v3.3.2", "- только для людей", meta=_meta("3.3.2", BOTH_330))
     gh.add("v3.4.0", "- только для людей", meta=_meta("3.4.0", {"main": {"requires": "3.3.1"},
                                                                 "gw": {"requires": "3.3.1"}}))
-    old = [_Release321(r["tag_name"], updates.parse_version(r["tag_name"]), r["body"]) for r in gh.releases]
+    old = [_Release321(r["tag_name"], ghrel.parse_version(r["tag_name"]), r["body"]) for r in gh.releases]
     for role in ("client", "gateway"):
         assert _pick_321((3, 2, 1), old, role).tag == "v3.3.0", f"читатель 3.2.x ({role}) перепрыгнул ступень"
     monkeypatch.setattr(cfg, "INSTALLED_VERSION", "3.3.0")
     for role in ("client", "gateway"):
-        assert updates.next_release(role, meta_cache={}).tag == "v3.3.1", \
+        assert ghub.next_release(role, meta_cache={}).tag == "v3.3.1", \
             "с 3.3.0 — по метаданным: 3.4.0 требует 3.3.1"

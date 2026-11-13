@@ -62,7 +62,7 @@ def _why(call) -> dict:
 
 def test_a_copy_goes_from_the_button_to_a_started_restore(real, monkeypatch):
     from awgbot.domain.selfupdate import marks
-    from awgbot.infra.updates import install
+    from awgbot.domain import updinstall as install
     bk = real.agent.backups
     made = bk.make()
     path = cfg.BACKUP_DIR / made.names[0]

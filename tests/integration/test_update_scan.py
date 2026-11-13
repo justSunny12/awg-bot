@@ -14,18 +14,21 @@ import threading
 import pytest
 
 from awgbot.common import config
-from awgbot.infra import awglock, updates
+from awgbot.infra import awglock
+from awgbot.agent.updates.github import release as ghrel
+from awgbot.agent.updates.github import meta as ghmeta
+from awgbot.domain.releases import github as ghub
 from awgbot.util import timeutil
 from awgbot.domain.services.gwchannel.common import chan
 
 pytestmark = pytest.mark.integration
 
 
-def _r(tag: str, roles: dict) -> updates.Release:
+def _r(tag: str, roles: dict) -> ghrel.Release:
     meta = {"schema": 1, "version": tag.lstrip("v"), "awg_gen": 1, "roles": roles}
-    return updates.Release(tag=tag, version=updates.parse_version(tag), body="- пункт",
+    return ghrel.Release(tag=tag, version=ghrel.parse_version(tag), body="- пункт",
                            asset_url=f"https://api/assets/{tag}", sha256="a" * 64,
-                           meta=updates.meta.check(meta, tag))
+                           meta=ghmeta.check(meta, tag))
 
 
 BOTH = {"main": {"requires": "3.4.0"}, "gw": {"requires": "3.4.0"}}
@@ -51,7 +54,7 @@ def vps(services, make_active_client, monkeypatch):
 def test_the_target_is_the_newest_release_for_any_role(vps, monkeypatch):
     """v3.4.2 — только для шлюзов: кнопка сервера её зажигает (раньше основной
     бот искал только свою цель, и выпуск для шлюзов молчал)."""
-    monkeypatch.setattr(updates, "list_releases", lambda **_: list(RELEASES))
+    monkeypatch.setattr(ghub, "list_releases", lambda **_: list(RELEASES))
     nxt = vps.update_scan()
     assert nxt.tag == "v3.4.2" and vps.update_available_tag() == "v3.4.2"
 
@@ -59,18 +62,18 @@ def test_the_target_is_the_newest_release_for_any_role(vps, monkeypatch):
 def test_a_network_failure_belongs_to_its_own_check(vps, monkeypatch):
     """Признак сбоя — у вызова, не у экземпляра: сбой чужой проверки в
     другом потоке не выдаёт себя за свой."""
-    monkeypatch.setattr(updates, "list_releases", lambda **_: list(RELEASES))
+    monkeypatch.setattr(ghub, "list_releases", lambda **_: list(RELEASES))
     assert vps.agent.updates_self.check_pair()[1] is False
 
     def boom(**_):
-        raise updates.UpdateError("GitHub не ответил")
+        raise ghrel.UpdateError("GitHub не ответил")
     out = {}
-    monkeypatch.setattr(updates, "list_releases", boom)
+    monkeypatch.setattr(ghub, "list_releases", boom)
     t = threading.Thread(target=lambda: out.update(r=vps.agent.updates_self.check_pair()))
     t.start()
     t.join(5)
     assert out["r"] == (None, True)
-    monkeypatch.setattr(updates, "list_releases", lambda **_: list(RELEASES))
+    monkeypatch.setattr(ghub, "list_releases", lambda **_: list(RELEASES))
     vps.update_scan_failed = True                                # след чужой проверки на экземпляре
     nxt, failed = vps.agent.updates_self.check_pair()
     assert nxt.tag == "v3.4.2" and failed is False
@@ -80,7 +83,7 @@ def test_a_tag_not_newer_than_the_fleet_release_is_not_shown(vps, monkeypatch):
     """Тег, записанный до обновления, строкой «⬆️ Доступна» не показывается;
     после хода к выпуску только для шлюзов выпуск набора — его тег, и тот же
     тег уже не «доступен»."""
-    monkeypatch.setattr(updates, "list_releases", lambda **_: list(RELEASES))
+    monkeypatch.setattr(ghub, "list_releases", lambda **_: list(RELEASES))
     vps.update_scan()
     vps.db.set_state(vps._AVAILABLE_KEY, "v3.4.0")
     assert vps.update_available_tag() == ""

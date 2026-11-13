@@ -27,10 +27,10 @@ async def _ev_installed(services, bot):
 def _upd_pending(tag: str):
     """Перед рестартом запущено обновление до tag; тело релиза — без сети."""
     def build(services, mp):
-        from awgbot.infra import updates
+        from awgbot.domain.releases import github as ghub
         who = _people(services)
         services.db.set_state("update_pending", tag)
-        mp.setattr(updates, "release_body", lambda t: "- исправлено одно\n- добавлено другое")
+        mp.setattr(ghub, "release_body", lambda t: "- исправлено одно\n- добавлено другое")
         return who
     return build
 

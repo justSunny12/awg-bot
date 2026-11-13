@@ -16,7 +16,7 @@ from awgbot.bot import texts
 from awgbot.bot.handlers import fleetacts
 from awgbot.bot.handlers import settings as sh
 from awgbot.common import config
-from awgbot.infra import updates
+from awgbot.domain.releases import github as ghub
 from tests.botagent import Thin
 from tests.conftest import FakeCallback, FakeMessage
 from tests.unit import _fleet_common as _fc
@@ -47,7 +47,7 @@ def _rolled_back(fleet, monkeypatch, *, newer: bool):
     if newer:
         releases.append(rel(V_NEW, main=ROLE, gw=ROLE))
         fleet.releases(*releases)                      # проверка по расписанию уже сохранила список
-    monkeypatch.setattr(updates, "list_releases", lambda **_: list(releases))
+    monkeypatch.setattr(ghub, "list_releases", lambda **_: list(releases))
     return fleet
 
 

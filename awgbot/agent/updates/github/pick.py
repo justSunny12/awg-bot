@@ -1,17 +1,12 @@
 """pick.py — часть пакета github (см. __init__): выбор цели обновления роли
 по списку релизов — минимумы, потолок поколения, условие на версию другой
-роли, релизная ли сборка, пропущенные релизы."""
+роли, релизная ли сборка, пропущенные релизы. Чистый выбор: сеть и настройки
+установки — у `fetch.GitHub` (`next_release` зовёт выбор отсюда)."""
 from __future__ import annotations
 
 from typing import Any, Callable, Optional
 
-from .release import Release, parse_version
-from .fetch import _up
-
-# Настройки установки (`awgbot/common/config.py`, модуль целиком: читаются в
-# момент вызова): части агента их не импортируют — имя ставит прежний путь при импорте.
-config: Any = None
-
+from .release import Release
 
 # peer(need) → выполнено ли условие «другая сторона не ниже need»: версии
 # другой роли знает вызывающий (домен), здесь — только выбор по списку.
@@ -22,47 +17,6 @@ Peer = Callable[[tuple[int, ...]], bool]
 # вызывающего — версии другой стороны он читает ПОСЛЕ ответа GitHub и решает
 # под своим замком вместе с записью результата (domain/selfupdate/cache.py).
 Decide = Callable[[tuple[int, ...], list[Release], str, Optional[int]], Optional[Release]]
-
-
-def next_release(role: Optional[str] = None,
-                 max_generation: Optional[int] = None,
-                 peer: Optional[Peer] = None,
-                 meta_cache: Optional[dict[str, Any]] = None,
-                 decide: Optional[Decide] = None) -> Optional[Release]:
-    """Цель обновления для ЭТОЙ РОЛИ, или None.
-
-    Цель — последний релиз новее установленного, адресованный роли; чужие не
-    в счёт: агент шлюза на 2.4.5 при релизах 2.4.6 (только main) и 2.4.7 (gw)
-    идёт на 2.4.7. Минимум роли у любого из пропускаемых релизов, которого
-    установленная версия не достигла, опускает цель до ближайшего релиза роли
-    не ниже него; у той ступени может быть свой минимум — цепочка. Релизы с
-    непрочитанными метаданными не рассматриваются вовсе (Release.usable).
-
-    max_generation — потолок поколения AmneziaWG (идёт переезд: поставка дальше
-    его цели недопустима, профили на трёх интерфейсах мигрировать нечем); релизы
-    выше потолка не рассматриваются вовсе.
-
-    peer — условие на версию другой роли (см. pick_target); без него условий
-    нет. meta_cache — кэш метаданных вызывающего (list_releases). decide —
-    выбор у вызывающего (вместо pick_target): зовётся только у релизной
-    сборки — нерелизной решать не о чем, и её сохранённое не затирается.
-
-    None означает «обновлять не на что / не от чего»:
-      • установленная версия НЕ найдена среди тегов релизов → молчим навсегда
-        (нерелизная сборка);
-      • нет релиза новее установленной, адресованного этой роли (и под потолком).
-    """
-    installed = parse_version(config.INSTALLED_VERSION)
-    if installed is None:
-        return None
-    role = (role if role is not None else config.ROLE) or ""
-    releases = (_up().list_releases(meta_cache=meta_cache) if meta_cache is not None
-                else _up().list_releases())
-    if not _is_release_build(installed, releases):
-        return None                      # нерелизная сборка → не трогаем (и кэш вызывающего тоже)
-    if decide is not None:
-        return decide(installed, releases, role, max_generation)
-    return pick_target(installed, releases, role, max_generation, peer)
 
 
 def _is_release_build(installed: tuple[int, ...], releases: list[Any]) -> bool:

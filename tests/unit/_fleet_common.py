@@ -22,7 +22,9 @@ import pytest
 from awgbot.common import config
 from awgbot.domain.fleet import server as fleet_server
 from awgbot.domain.selfupdate import marks
-from awgbot.infra import awglock, updates
+from awgbot.infra import awglock
+from awgbot.agent.updates.github import release as ghrel
+from awgbot.agent.updates.github import meta as ghmeta
 from awgbot.runtime.linkserver import upd as ls_upd
 from awgbot.util import timeutil
 
@@ -35,7 +37,7 @@ def said(value) -> str:
 
 
 def rel(tag: str, *, main: dict | None = None, gw: dict | None = None, both: bool = False,
-        gen: int = 1) -> updates.Release:
+        gen: int = 1) -> ghrel.Release:
     """Выпуск с метаданными: main / gw — поля роли (requires, needs_gw,
     needs_main); both — обеим ролям с минимумом 3.4.0."""
     roles: dict = {}
@@ -47,9 +49,9 @@ def rel(tag: str, *, main: dict | None = None, gw: dict | None = None, both: boo
     if gw is not None:
         roles["gw"] = gw
     meta = {"schema": 1, "version": tag[1:], "awg_gen": gen, "roles": roles}
-    return updates.Release(tag=tag, version=updates.parse_version(tag), body=f"- изменения {tag}",
+    return ghrel.Release(tag=tag, version=ghrel.parse_version(tag), body=f"- изменения {tag}",
                            asset_url=f"https://api/assets/{tag}", sha256=hashlib.sha256(tag.encode()).hexdigest(),
-                           meta=updates.meta.check(meta, tag))
+                           meta=ghmeta.check(meta, tag))
 
 
 class Fleet:

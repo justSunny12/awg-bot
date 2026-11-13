@@ -188,8 +188,8 @@ GitHub `vX.Y.Z.P — …`.
   и в журнал) и `tools/gwjoined.py` (признак «подключён» для `awg-bot
   reconfigure`), тексты и
   клавиатуры агента, `runtime/scheduler/gateway.py` — планировщик роли gateway) — одна
-  строка `gw`. Общий код (`domain/selfupdate/`, выпуски на GitHub `agent/updates/github/` с прежним
-  путём `infra/updates/`, договор модуля обновлений `agent/updates/api.py` и `model.py` (тел в нём
+  строка `gw`. Общий код (`domain/selfupdate/`, выпуски на GitHub `agent/updates/github/` (клиент процесса —
+  `domain/releases.py`), договор модуля обновлений `agent/updates/api.py` и `model.py` (тел в нём
   пока нет), правило «что едет письмом» `common/alertmail.py` (запасное письмо
   бота и письмо шлюза без бота), передача копии сервера частями через канал шлюза `agent/backups/relay.py` с прежним
   путём `domain/backup/relay.py` (нарезку на шлюзе и сборку на сервере правят вместе), `common.py`,
@@ -237,7 +237,7 @@ GitHub `vX.Y.Z.P — …`.
   `handlers/settingscore/` — шаги обновления и настроек у обеих ролей,
   `handlers/hide.py` — «Скрыть», `domain/evidence.py` — улики живости,
   `infra/hostmetrics.py`, `infra/hostfacts.py`, `infra/corejob.py`,
-  `infra/corewords.py`, `infra/updates/install.py`,
+  `infra/corewords.py`, `domain/updinstall.py`,
   `infra/bootid.py`, вообще `util/…` (`util/kvfile.py`, `util/nets.py`,
   `util/lanspace.py` — адреса в туннеле: вычисляет сервер, показывает агент,
   и перевод с показом не должны разойтись; `util/jointoken.py` — токен
@@ -794,7 +794,7 @@ GitHub `vX.Y.Z.P — …`.
 
 - **Самообновление из чата, ход набора, команда сервера шлюзу** — подпись
   проверяет служба хоста той роли, куда ставится выпуск (группа `update`,
-  `awgbot/core/update/`; фасад — `awgbot/infra/updates/install.py`): бот
+  `awgbot/core/update/`; фасад — `awgbot/domain/updinstall.py`): бот
   отдаёт ей архив дескриптором и подпись текстом, она копирует архив в свой
   файл, сверяет и только потом запускает установщик временным юнитом
   (`awg-bot-selfupdate-*`); фиксацию, откат набора и проверку «есть ли на что

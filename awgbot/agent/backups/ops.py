@@ -231,7 +231,7 @@ class Backups:
 
     def merge_return(self, cur: DbPath, base: DbPath, rep: DbPath, no_delete: bool,
                      mark: MergeMark | None = None) -> MergeReport:
-        return _return.merge_return(cur, base, rep, no_delete, mark)
+        return _return.merge_return(self.p.rows, cur, base, rep, no_delete, mark)
 
     # ── без экземпляра ───────────────────────────────────────────────────────
     @staticmethod

@@ -99,8 +99,9 @@ def test_the_pending_mark_is_written_before_the_host_service_gets_the_archive_an
         services, core_inproc, monkeypatch):
     """Служба хоста получает архив, когда `update_pending` уже стоит; отказ архива —
     отметка снята, прежний отказ словами пробрасывается."""
-    from awgbot.infra import updates
-    monkeypatch.setattr(updates, "download_asset", lambda release: b"DUMMY-ARCHIVE")
+    from awgbot.domain.releases import github as ghub
+    from awgbot.agent.updates.github import release as ghrel
+    monkeypatch.setattr(ghub, "download_asset", lambda release: b"DUMMY-ARCHIVE")
     seen: list[str] = []
     real = core_inproc.call
 
@@ -109,7 +110,7 @@ def test_the_pending_mark_is_written_before_the_host_service_gets_the_archive_an
             seen.append(services.db.get_state("update_pending") or "")
         return real(method, params, **kw)
     monkeypatch.setattr(core_inproc, "call", call)
-    with pytest.raises(updates.UpdateError):
+    with pytest.raises(ghrel.UpdateError):
         services.apply_update(rel("v9.9.9", both=True), hold="c0ffee11")
     assert seen == ["v9.9.9"], "архив ушёл службе хоста раньше отметки ожидания"
     assert services.db.get_state("update_pending") == ""

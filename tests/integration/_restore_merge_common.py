@@ -82,7 +82,8 @@ class World:
 
     def take_copy(self, dest: Path) -> Path:
         """Бэкап этого сервера — распакованным, как его видит слияние."""
-        from awgbot.domain.backup import meta, merge
+        from awgbot.agent.backups import merge
+        from awgbot.domain.backup import meta
         (dest / "state" / "conf").mkdir(parents=True)
         merge.data.snapshot(self.db.path, str(dest / "state" / "bot.db"))
         for f in self.conf.iterdir():
@@ -96,8 +97,8 @@ class World:
         return dest
 
     def run(self, copy: Path) -> dict:
-        from awgbot.domain.backup import merge
-        return merge.run(str(copy), cur_db=self.db.path, conf_dir=str(self.conf), env_path=str(self.env),
+        from awgbot.domain.backup import mergeports
+        return mergeports.restore(str(copy), cur_db=self.db.path, conf_dir=str(self.conf), env_path=str(self.env),
                          awg_dir=str(self.awg), root_dir=str(self.gwroot), client_if="awg0")
 
     def files(self) -> dict[str, bytes]:

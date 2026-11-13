@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+from typing import Any
 
 from awgbot.common import uihand, uiport
 from awgbot.proto import owners
@@ -29,7 +30,7 @@ _BASE = os.path.join("state", "bot.db")
 log = logging.getLogger("awgbot.backup")
 
 
-def _read(path: str) -> dict | None:
+def _read(path: str) -> dict[str, Any] | None:
     """Содержимое файла следов копии; нет файла — пусто ({}), не прочитан — None."""
     if not os.path.exists(path):
         return {}
@@ -57,7 +58,7 @@ def lay(copy_dir: str, same_line: bool) -> str:
         pass
     if same_line:
         return ""
-    found: dict | None = {}
+    found: dict[str, Any] | None = {}
     for src in (os.path.join(copy_dir, UI_NAME), uiport.paths_for_base(base)[1]):
         found = _read(src)
         if found is None or found:

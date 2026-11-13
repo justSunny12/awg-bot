@@ -22,11 +22,6 @@ awgbot/infra/nftguard/sources.py → awgbot.agent.firewall.spec.sources
 awgbot/infra/rsvproc/guestadmin.py → awgbot.agent.identity.ops
 awgbot/infra/rsvproc/guestconf.py → awgbot.agent.reserve.package.confparts
 awgbot/infra/rsvproc/guestconf.py → awgbot.agent.reserve.package.conftable
-awgbot/infra/updates/github.py → awgbot.agent.updates.github.fetch
-awgbot/infra/updates/install.py → awgbot.agent.updates.self.install
-awgbot/infra/updates/meta.py → awgbot.agent.updates.github.meta
-awgbot/infra/updates/model.py → awgbot.agent.updates.github.release
-awgbot/infra/updates/pick.py → awgbot.agent.updates.github.pick
 awgbot/runtime/agentsock.py → awgbot.agent.serve
 awgbot/runtime/fwterm.py → awgbot.agent.firewall.ops
 awgbot/runtime/gwmail.py → awgbot.agent.gw.mon.streaks

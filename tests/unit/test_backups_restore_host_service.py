@@ -33,8 +33,9 @@ from awgbot.core.update import ops as U
 from awgbot.core.update.ops import Update
 from awgbot.domain.backup.restore import BackupRestoreMixin
 from awgbot.domain.fleet import restore as fleet_restore
-from awgbot.infra import coreclient, updates
-from awgbot.infra.updates import install
+from awgbot.infra import coreclient
+from awgbot.agent.updates.github import release as ghrel
+from awgbot.domain import updinstall as install
 from awgbot.proto.dispatch import Dispatcher
 from awgbot.proto.errors import ApiError
 from awgbot.proto.hello import Greeter
@@ -60,7 +61,7 @@ def _files(core) -> None:
 
 
 def _words(call) -> str:
-    with pytest.raises(updates.UpdateError) as ei:
+    with pytest.raises(ghrel.UpdateError) as ei:
         call()
     text = str(ei.value)
     assert "core" not in text.lower(), f"слово core дошло до человека: {text}"

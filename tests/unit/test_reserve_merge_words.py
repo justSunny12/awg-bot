@@ -91,7 +91,7 @@ def test_the_refusal_journal_carries_the_table_and_its_columns(monkeypatch):
 
     monkeypatch.setattr(body, "merge", refuse)
     with pytest.raises(ApiError) as e:
-        _return.merge_return("DUMMY-cur", "DUMMY-base", "DUMMY-rep", False, None)
+        _return.merge_return(None, "DUMMY-cur", "DUMMY-base", "DUMMY-rep", False, None)
     reason, said = merge_ops._merge_refusal(e.value)
     assert reason == {"why": UNRULED, "table": "client_quota"}
     assert "client_quota" in str(said) and "DUMMY_col" in str(said)

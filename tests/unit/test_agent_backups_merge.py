@@ -1,20 +1,20 @@
-"""Слияние модулем копий агента (`agent/backups/merge`, `merge_return`): прежние пути
-частей — те же объекты модулей; соседей прежнего слоя тело получает от прежнего
-пути теми же объектами (подмена атрибута соседа видна телу); резерв зовёт
-слияние операцией модуля копий и через неё доходит до того же тела, видя подмену на нём; операция
+"""Слияние модулем копий агента (`agent/backups/merge`, `merge_return`): соседей тело
+не импортирует и ниоткуда молча не получает — их отдаёт вызывающий портами, и тело
+спрашивает именно порт; собранные над прежним слоем порты читают соседа в момент
+вызова (подмена атрибута соседа видна телу); резерв зовёт слияние операцией модуля
+копий и через неё доходит до того же тела, видя подмену на нём; операция
 `merge_return` сливает на месте, кладёт отметку той же транзакцией и отвечает
 типами договора, отказы тела — причинами договора; пересчёт после слияния идёт
 портом прежнего слоя и DROP в ядре не ставит.
 
-Цена ошибки: вторая копия модуля на прежнем пути — подмена в тесте или на стенде
-мимо тела, слияние в бою идёт по одной копии, а проверено по другой; сосед не
-поставлен — слияние возврата падает на первом же обращении, когда пользователи
-возвращаются с резерва; отметка не той же транзакцией — крах между ними сливает
-реплику дважды (счётчики и архивы удваиваются).
+Цена ошибки: имя, вписанное в модуль снаружи, — модуль «переехал», а без прежнего
+слоя падает на первом вызове, когда пользователи возвращаются с резерва; тело,
+берущее соседа мимо порта, — подмена в тесте или замена соседа идут мимо слияния;
+отметка не той же транзакцией — крах между ними сливает реплику дважды (счётчики
+и архивы удваиваются).
 """
 from __future__ import annotations
 
-import importlib
 import sqlite3
 import subprocess
 import sys
@@ -22,99 +22,142 @@ from pathlib import Path
 
 import pytest
 
+from awgbot.agent.backups.merge import reserve as body
 from awgbot.agent.backups.model import ORPHANS, PEER_FORMER, UNRULED, LostRow, MergeMark, MergeReport
 from awgbot.agent.kernel import state
-from awgbot.domain.backup.merge import reserve as old_reserve
 from awgbot.infra.db import Database
 from awgbot.proto.errors import ApiError
+from awgbot.util import dbnames
 from tests.backupsstand import Stand
 
 pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[2]
-PARTS = ("data", "files", "policy", "recheck", "report", "reserve")
+PARTS = ("data", "files", "policy", "recheck", "report", "reserve", "ui")
 MARK = "rsv_merged_gen"                                  # ключ резерва: эпизод слит
 
 
-# ── прежние пути ─────────────────────────────────────────────────────────────
+# ── соседи — портами ─────────────────────────────────────────────────────────
 
-@pytest.mark.parametrize("part", PARTS)
-def test_the_previous_path_of_each_part_is_the_same_module(part):
-    new = importlib.import_module(f"awgbot.agent.backups.merge.{part}")
-    assert importlib.import_module(f"awgbot.domain.backup.merge.{part}") is new
-    assert getattr(importlib.import_module("awgbot.domain.backup.merge"), part) is new
-
-
-def test_the_previous_package_gives_the_same_names():
-    import awgbot.agent.backups.merge as new
-    from awgbot.agent.backups.merge.report import build_report
-    from awgbot.domain.backup import merge
-    assert merge.run is new.run and merge.MergeError is new.MergeError
-    assert merge.REPORT_NAME == new.REPORT_NAME and merge._finalize is new._finalize
-    assert merge.build_report is build_report
-
-
-def test_the_previous_paths_give_the_bodies_their_neighbours_as_the_same_objects():
-    from awgbot.agent.blocks import ClientBlock, DeviceBlock
-    from awgbot.common import config
-    from awgbot.domain.backup import meta
-    from awgbot.domain.backup.merge import data, policy, recheck
-    from awgbot.domain.services.gateway_link import slotkeys
-    from awgbot.util import dbnames, timeutil
-    from awgbot.util.rsvpkg import bot as pkgbot
-    import awgbot.agent.backups.merge as pkg
-    assert pkg.config is config and pkg._meta is meta
-    assert data.config is config and data.slotkeys is slotkeys
-    assert (policy.OWN_ID, policy.REFS, policy.UNIQUE) == (dbnames.OWN_ID, dbnames.REFS, dbnames.UNIQUE)
-    assert policy.OWN_ID is dbnames.OWN_ID and policy.REFS is dbnames.REFS and policy.UNIQUE is dbnames.UNIQUE
-    assert old_reserve.timeutil is timeutil and old_reserve.GUEST_STATE is pkgbot.GUEST_STATE
-    assert old_reserve.refs_from is dbnames.refs_from and old_reserve.ref_holds is dbnames.ref_holds
-    assert old_reserve.rows_sql is dbnames.rows_sql
-    assert recheck.config is config and recheck.timeutil is timeutil
-    assert recheck.ClientBlock is ClientBlock and recheck.DeviceBlock is DeviceBlock and recheck.PASS is not None
-
-
-def test_a_neighbour_imported_inside_a_function_is_read_at_the_moment_of_the_call(monkeypatch):
-    """Слой базы и разбор конфигов AWG прежде импортировались внутри функций —
-    подмена атрибута источника видна телу и после импорта прежнего пути."""
-    from awgbot.domain.backup.merge import data, files
-    from awgbot.infra import db as infra_db
-    from awgbot.infra.awg import parsers
-
-    class Other:
-        @staticmethod
-        def client_tgs(con):
-            return {}
-
-    monkeypatch.setattr(infra_db, "Database", Other)
-    assert data.Database.client_tgs is Other.client_tgs
-    monkeypatch.setattr(parsers, "_split_conf", lambda text: ("DUMMY", []))
-    assert files.parsers._split_conf("") == ("DUMMY", [])
-
-
-def test_the_body_imported_without_its_previous_path_has_no_neighbours_until_the_assembly():
-    """Без прежнего пути у тела соседей нет — их ставит сборка модуля копий."""
-    code = ("import awgbot.agent.backups.merge.reserve as r\n"
-            "assert r.GUEST_STATE is None and r.timeutil is None\n"
-            "from awgbot.domain.services import agentports_backups as a\n"
-            "a.merge_neighbours()\n"
-            "from awgbot.agent.backups.merge import policy as p\n"
-            "assert r.GUEST_STATE and r.timeutil is not None and p.OWN_ID\n")
+def test_the_bodies_are_imported_without_the_previous_layer():
+    """Пакет слияния собирается сам: импорт не тянет ни одного модуля прежнего слоя
+    и не оставляет имён, которые кто-то обязан вписать."""
+    code = ("import sys\n"
+            "import awgbot.agent.backups.merge as m\n"
+            f"parts = {PARTS!r}\n"
+            "mods = [m] + [getattr(m, p, None) or __import__(m.__name__ + '.' + p, fromlist=['x']) for p in parts]\n"
+            "empty = [f'{x.__name__}.{k}' for x in mods for k, v in vars(x).items()\n"
+            "         if v is None and not k.startswith('__')]\n"
+            "assert not empty, empty\n"
+            "old = sorted(n for n in sys.modules if n.startswith(('awgbot.domain', 'awgbot.infra', 'awgbot.util',\n"
+            "                                                     'awgbot.runtime')))\n"
+            "assert not old, old\n")
     got = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, timeout=60)
     assert got.returncode == 0, got.stderr
 
 
+class _Rows:
+    """Общие имена строк пары — прежние, с записью того, что спросило тело."""
+
+    OWN_ID, REFS, UNIQUE = dbnames.OWN_ID, dbnames.REFS, dbnames.UNIQUE
+
+    def __init__(self) -> None:
+        self.asked: list[tuple[str, str]] = []
+
+    def refs_from(self, table):
+        self.asked.append(("refs_from", table))
+        return dbnames.refs_from(table)
+
+    def ref_holds(self, cond, values):
+        self.asked.append(("ref_holds", cond[0]))
+        return dbnames.ref_holds(cond, values)
+
+    def rows_sql(self, table):
+        self.asked.append(("rows_sql", table))
+        return dbnames.rows_sql(table)
+
+
+def test_the_return_merge_asks_the_port_for_the_pair_rows(three):
+    """Какие строки общие, кто на кого ссылается и что уникально — тело берёт у порта."""
+    cid = three.edit("rep", lambda db: _client(db, "B", 2002))
+    three.edit("rep", lambda db: _device(db, cid, "B-dev", "10.8.1.3"))
+    rows = _Rows()
+    rpt = body.merge(rows, three.p["cur"], three.p["base"], three.p["rep"])
+    assert rpt.inserted["clients"] == 1 and rpt.inserted["devices"] == 1
+    asked = set(rows.asked)
+    assert {("rows_sql", "clients"), ("rows_sql", "identities"), ("refs_from", "devices"),
+            ("refs_from", "clients")} <= asked, sorted(asked)
+
+
+def test_a_port_that_calls_no_row_shared_makes_the_merge_see_no_rows(three):
+    """Порт — не украшение: условие общих строк из порта решает, что тело читает."""
+    three.edit("rep", lambda db: _client(db, "B", 2002))
+
+    class Nothing(_Rows):
+        def rows_sql(self, table):
+            return "0"
+
+    rpt = body.merge(Nothing(), three.p["cur"], three.p["base"], three.p["rep"])
+    assert not rpt.inserted and not rpt.deleted and not rpt.updated.get("clients")
+    assert three.sql("cur", "SELECT COUNT(*) FROM clients WHERE name = 'B'") == [(0,)]
+
+
+def test_the_order_of_tables_follows_the_own_id_of_the_port():
+    from awgbot.agent.backups.merge import policy
+    got = policy.order(("devices", "clients", "zz_dummy"))
+    assert got[:2] == ["devices", "clients"] and "zz_dummy" not in got and set(got) == set(policy.TABLES)
+    assert policy.order(dbnames.OWN_ID)[:4] == list(dbnames.OWN_ID)
+
+
+def test_the_state_keys_of_the_merge_are_the_keys_of_the_package():
+    """Белый список состояния — из реестра владения: тот же, что у пакета переезда."""
+    from awgbot.agent.backups.merge import policy
+    from awgbot.util.rsvpkg import bot as pkgbot
+    assert policy.STATE_KEYS == tuple(pkgbot.GUEST_STATE) and policy.STATE_KEYS
+
+
+def test_the_assembly_gives_the_neighbours_of_the_previous_layer_as_the_same_objects():
+    from awgbot.agent.backups import plan
+    from awgbot.domain.backup import mergeports, meta
+    from awgbot.domain.services import agentports_backups
+    from awgbot.domain.services.gateway_link import slotkeys
+    assert mergeports.rows() is dbnames and agentports_backups.merge_rows() is dbnames
+    nb = mergeports.ports()
+    assert nb.label is meta and nb.slotkeys is slotkeys and nb.site is plan.SITE and nb.site is not None
+
+
+def test_a_neighbour_of_the_assembly_is_read_at_the_moment_of_the_call(monkeypatch):
+    """Слой базы и разбор конфигов AWG порты берут в момент вызова — подмена
+    атрибута источника видна телу и после сборки портов."""
+    from awgbot.domain.backup import mergeports
+    from awgbot.infra import db as infra_db
+    from awgbot.infra.awg import parsers
+    nb = mergeports.ports()
+
+    class Other:
+        @staticmethod
+        def client_tgs(con):
+            return {7: (None, "DUMMY")}
+
+    monkeypatch.setattr(infra_db, "Database", Other)
+    assert nb.profiles.tgs(None) == {7: (None, "DUMMY")}
+    monkeypatch.setattr(parsers, "_split_conf", lambda text: ("DUMMY", []))
+    monkeypatch.setattr(parsers, "_build_conf", lambda header, peers: f"{header}!")
+    assert nb.confs.split("") == ("DUMMY", []) and nb.confs.build("h", []) == "h!"
+
+
 def test_the_reserve_reaches_the_body_through_the_operation_and_sees_a_patch_there(st, monkeypatch):
     """Резерв зовёт операцию договора; операция берёт тело по имени в момент вызова —
-    подмена слияния на прежнем пути (так делают тесты резерва) до него доходит."""
-    from awgbot.agent.backups.merge import reserve as body
+    подмена слияния (так делают тесты резерва) до него доходит, а первым аргументом
+    тело получает общие имена строк, отданные сборкой модуля."""
     from awgbot.agent.reserve.package import merge_ops
     import awgbot.domain.services.reserve.merge_ops  # noqa: F401 — прежний путь ставит телу резерва соседей
-    assert old_reserve is body and not hasattr(merge_ops, "merge_mod"), "резерв держит сырое тело слияния"
+    assert not hasattr(merge_ops, "merge_mod"), "резерв держит сырое тело слияния"
     seen = []
-    monkeypatch.setattr(old_reserve, "merge", lambda *a, **k: seen.append(k) or body.Report())
+    monkeypatch.setattr(body, "merge", lambda *a, **k: seen.append((a, k)) or body.Report())
     st.bk.merge_return("c", "b", "r", True, MergeMark(MARK, "7"))
-    assert seen == [{"no_delete": True, "mark": (MARK, "7")}]
+    assert seen == [((st.ports.rows, "c", "b", "r"), {"no_delete": True, "mark": (MARK, "7")})]
+    assert st.ports.rows is dbnames
 
 
 # ── merge_return ─────────────────────────────────────────────────────────────
@@ -209,7 +252,7 @@ def test_no_delete_keeps_what_the_reserve_removed(st, three):
 def test_the_mark_rolls_back_with_the_merge(st, three, monkeypatch):
     """Отказ посреди слияния: ни правок, ни отметки — и отказ уходит как есть."""
     three.edit("rep", lambda db: _client(db, "B", 2002))
-    monkeypatch.setattr(old_reserve, "_merge_state", lambda con, rpt: (_ for _ in ()).throw(RuntimeError("DUMMY")))
+    monkeypatch.setattr(body, "_merge_state", lambda con, rpt: (_ for _ in ()).throw(RuntimeError("DUMMY")))
     with pytest.raises(RuntimeError, match="DUMMY"):
         st.bk.merge_return(three.p["cur"], three.p["base"], three.p["rep"], False, MergeMark(MARK, "7"))
     assert three.key(MARK) is None
@@ -257,7 +300,7 @@ def test_a_column_without_a_rule_is_refused_by_reason_with_its_table(st, three):
 
 
 def test_orphans_left_by_the_merge_roll_it_back_and_are_refused_by_reason(st, three, monkeypatch):
-    monkeypatch.setattr(old_reserve, "_parent_present", lambda con, parent, pid: True)
+    monkeypatch.setattr(body, "_parent_present", lambda con, parent, pid: True)
     three.edit("cur", lambda db: db.delete_client(three.a))
     three.edit("rep", lambda db: _device(db, three.a, "A-tab", "10.8.1.9"))
     with pytest.raises(ApiError) as e:
@@ -268,24 +311,24 @@ def test_orphans_left_by_the_merge_roll_it_back_and_are_refused_by_reason(st, th
 
 def test_a_refusal_outside_the_contract_goes_as_it_is(st, three, monkeypatch):
     def bad(con):
-        raise old_reserve.MergeError("DUMMY")
-    monkeypatch.setattr(old_reserve, "_check_schema", bad)
-    with pytest.raises(old_reserve.MergeError, match="DUMMY"):
+        raise body.MergeError("DUMMY")
+    monkeypatch.setattr(body, "_check_schema", bad)
+    with pytest.raises(body.MergeError, match="DUMMY"):
         st.bk.merge_return(three.p["cur"], three.p["base"], three.p["rep"], False)
 
 
 def test_the_body_keeps_its_words_and_carries_the_reason(three):
     """Текст отказа прежний (его ждут вызывающие прежнего слоя), причина — рядом."""
     three.sql("rep", "DROP TABLE st_ui")
-    with pytest.raises(old_reserve.MergeError) as e:
-        old_reserve.merge(three.p["cur"], three.p["base"], three.p["rep"])
+    with pytest.raises(body.MergeError) as e:
+        body.merge(dbnames, three.p["cur"], three.p["base"], three.p["rep"])
     assert str(e.value) == state.PEER_FORMER and e.value.why == PEER_FORMER
 
 
 # ── пересчёт после слияния — портом прежнего слоя ────────────────────────────
 
 def test_the_recheck_goes_through_the_old_layer_and_puts_no_drop_into_the_kernel(three, monkeypatch):
-    from awgbot.domain.backup.merge.recheck import recheck
+    from awgbot.domain.backup.mergeports import recheck
     from awgbot.infra import awg
     three.sql("cur", "UPDATE client_subscription SET period_end = '2020-01-01T00:00:00+03:00'")
     dropped = []

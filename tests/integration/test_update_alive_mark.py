@@ -173,9 +173,9 @@ def test_a_refused_commit_leaves_the_mark_and_the_decision_to_the_guard(data, co
 
 def test_the_guest_instance_does_not_ask_the_host_to_commit(core_inproc, monkeypatch):
     """Гостевой экземпляр обновлением хоста не управляет: отказ до службы хоста."""
-    from awgbot.infra import updates
+    from awgbot.agent.updates.github import release as ghrel
     monkeypatch.setattr(config, "GUEST", True)
-    with pytest.raises(updates.UpdateError, match="гостевой экземпляр"):
+    with pytest.raises(ghrel.UpdateError, match="гостевой экземпляр"):
         marks._commit_now()
     assert core_inproc.calls == []
 

@@ -1,5 +1,5 @@
 """Агент: уборка снимка данных прежней версии по сроку — фасад
-(`infra/updates/install.py: prev_sweep`), такт (`domain/selfupdate/prevdata.py`)
+(`domain/updinstall.py: prev_sweep`), такт (`domain/selfupdate/prevdata.py`)
 и его задание в планировщиках сервера AWG и шлюза
 (`runtime/scheduler/prevdata.py`).
 
@@ -29,8 +29,9 @@ from awgbot.core.os.programs import AWG_BOT
 from awgbot.core.update.model import PrevData
 from awgbot.domain.notices.updates import prev_data_dropped
 from awgbot.domain.selfupdate import prevdata
-from awgbot.infra import updates
-from awgbot.infra.updates import install
+from awgbot.domain import updinstall
+from awgbot.agent.updates.github import release as ghrel
+from awgbot.domain import updinstall as install
 from awgbot.proto import events as ev
 from awgbot.proto import events_load
 from awgbot.proto.errors import ApiError
@@ -84,14 +85,14 @@ def test_the_notice_text_is_exact():
 ])
 def test_the_facade_asks_the_host_service_and_returns_its_model(core_inproc, line, want):
     _says(core_inproc, line)
-    assert updates.prev_sweep() == want
+    assert updinstall.prev_sweep() == want
     assert core_inproc.calls == ["update.prev_sweep"] and core_inproc.installer() == [["__prev_data_sweep"]]
 
 
 def test_the_guest_instance_is_refused_before_the_host_service(core_inproc, monkeypatch):
     monkeypatch.setattr(config, "GUEST", True)
-    with pytest.raises(updates.UpdateError) as ei:
-        updates.prev_sweep()
+    with pytest.raises(ghrel.UpdateError) as ei:
+        updinstall.prev_sweep()
     assert str(ei.value) == install.GUEST_REFUSED
     assert core_inproc.calls == [] and core_inproc.host.events == []
 
@@ -101,8 +102,8 @@ def test_the_guest_instance_is_refused_before_the_host_service(core_inproc, monk
                          ids=["code", "shape", "timeout"])
 def test_a_refusal_of_the_host_service_is_an_update_error_in_words(core_inproc, answer):
     core_inproc.host.on(SWEEP, answer)
-    with pytest.raises(updates.UpdateError) as ei:
-        updates.prev_sweep()
+    with pytest.raises(ghrel.UpdateError) as ei:
+        updinstall.prev_sweep()
     text = str(ei.value)
     assert text.startswith(REFUSED) and "awg-bot" in text, text
     assert "core" not in text.lower(), f"слово core дошло до человека: {text}"
@@ -118,8 +119,8 @@ def test_an_absent_host_service_is_said_without_its_name():
         def call(self, *a, **k):
             raise RemoteError("unavailable", {"why": "absent"}, via="core")
     coreclient.use(Gone())
-    with pytest.raises(updates.UpdateError) as ei:
-        updates.prev_sweep()
+    with pytest.raises(ghrel.UpdateError) as ei:
+        updinstall.prev_sweep()
     assert str(ei.value) == f"{REFUSED} (unavailable, absent)"
 
 
@@ -145,7 +146,7 @@ def test_a_dropped_snapshot_is_one_silent_event_to_the_administrator(core_inproc
 
 def test_a_snapshot_without_its_version_is_said_without_it(core_inproc, q, monkeypatch):
     # строка установщика версию несёт всегда — снимок без версии отдаёт фасад
-    monkeypatch.setattr(updates, "prev_sweep", lambda: PrevData(state="dropped", version="", until=0))
+    monkeypatch.setattr(updinstall, "prev_sweep", lambda: PrevData(state="dropped", version="", until=0))
     assert prevdata.sweep_notes(q) == []
     (note,) = eventkit.queued(q)
     assert note.fields == {}

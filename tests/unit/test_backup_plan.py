@@ -120,7 +120,7 @@ def test_the_bot_plan_and_the_merge_plan_are_the_same(world, services, tmp_path,
     тому же файлу бэкапа случаи слотов совпадают."""
     import io
     import tarfile
-    from awgbot.domain.backup import merge, meta as meta_mod
+    from awgbot.domain.backup import mergeports, meta as meta_mod
     from awgbot.infra import awg
     from awgbot.util import secrets_util
     gw2 = services.add_device(world.admin.id, "Pi4").device_id
@@ -141,7 +141,7 @@ def test_the_bot_plan_and_the_merge_plan_are_the_same(world, services, tmp_path,
     plain = secrets_util.decrypt(blob, passphrase="correct horse battery")
     with tarfile.open(fileobj=io.BytesIO(plain), mode="r:*") as tar:
         tar.extractall(copy, filter="data")
-    report = merge.run(str(copy), cur_db=world.db.path, conf_dir=str(world.conf), env_path=str(world.env),
+    report = mergeports.restore(str(copy), cur_db=world.db.path, conf_dir=str(world.conf), env_path=str(world.env),
                        awg_dir=str(world.awg), root_dir=str(world.gwroot), client_if="awg0")
     assert bot == {1: "rekeyed", 2: "same"}
     assert {s["slot"]: s["case"] for s in report["slots"]} == bot

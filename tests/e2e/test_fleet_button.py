@@ -13,7 +13,8 @@ from awgbot.bot.handlers import fleet as fleet_flow
 from awgbot.bot.handlers import fleetacts
 from awgbot.bot.texts import fleet as ft
 from awgbot.common import config
-from awgbot.infra import updates
+from awgbot.domain.releases import github as ghub
+from awgbot.agent.updates.github import release as ghrel
 from awgbot.runtime.linkserver import upd as ls_upd
 from tests.botagent import Thin
 from tests.conftest import FakeCallback, FakeMessage
@@ -30,7 +31,7 @@ def world(fleet, monkeypatch, fake_bot):
     fleet.releases(*RELEASES)
     fleet.slot(1)
     fleet.s.ensure_admin_client()                  # администратор в идентичности — как после старта службы
-    monkeypatch.setattr(updates, "list_releases", lambda **_: list(RELEASES))
+    monkeypatch.setattr(ghub, "list_releases", lambda **_: list(RELEASES))
     shown = []
 
     async def on_fleet(services, out):
@@ -79,11 +80,11 @@ async def test_refusals_are_toasts_and_start_nothing(world, fake_bot, monkeypatc
     assert cb.answers[-1] == (texts.UPDATE_TARGET_CHANGED_TOAST, True) and world.run() == {}
 
     def boom(**_):
-        raise updates.UpdateError("GitHub не ответил")
-    monkeypatch.setattr(updates, "list_releases", boom)
+        raise ghrel.UpdateError("GitHub не ответил")
+    monkeypatch.setattr(ghub, "list_releases", boom)
     await _press(world)(fleetacts.start, cb, "v3.5.0")
     assert cb.answers[-1] == (texts.UPDATE_CHECK_FAILED_TOAST, True) and world.run() == {}
-    monkeypatch.setattr(updates, "list_releases", lambda **_: list(RELEASES))
+    monkeypatch.setattr(ghub, "list_releases", lambda **_: list(RELEASES))
     await _press(world)(fleetacts.start, cb, "v3.5.0")
     await _press(world)(fleetacts.install, cb, "v3.5.0")
     assert cb.answers[-1] == ("Обновление уже идёт", True)

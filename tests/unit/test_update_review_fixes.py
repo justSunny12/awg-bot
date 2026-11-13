@@ -10,7 +10,9 @@ import pytest
 
 import awgbot.common.config as cfg
 from awgbot.bot.texts import fleet as ft
-from awgbot.infra import updates
+from awgbot.domain import updinstall
+from awgbot.agent.updates.github import release as ghrel
+from awgbot.domain.releases import github as ghub
 from tests.unit import _fleet_common as _fc
 from tests.unit._fleet_common import rel
 
@@ -48,13 +50,13 @@ def test_the_updater_gets_the_verified_sha256_and_the_hold_id(core_inproc):
     from tests.corekit import installer_units, release_tgz
     blob = release_tgz("3.5.0")
     sha = hashlib.sha256(blob).hexdigest()
-    updates.apply(blob, hold="a1b2c3d4", sha256=sha)
-    updates.apply(blob, sha256=sha)
+    updinstall.apply(blob, hold="a1b2c3d4", sha256=sha)
+    updinstall.apply(blob, sha256=sha)
     first, second = installer_units(core_inproc.host)
     assert first.env["AWG_UPDATE_HOLD"] == "a1b2c3d4" and first.env["AWG_BOT_VERIFIED_SHA256"] == sha
     assert "AWG_UPDATE_HOLD" not in second.env and second.env["AWG_BOT_VERIFIED_SHA256"] == sha
-    with pytest.raises(updates.UpdateError, match="нет sha256"):
-        updates.apply(blob)
+    with pytest.raises(ghrel.UpdateError, match="нет sha256"):
+        updinstall.apply(blob)
     assert len(installer_units(core_inproc.host)) == 2
 
 
@@ -91,8 +93,8 @@ def test_a_hotfix_backup_on_its_base_release_is_a_transition(monkeypatch):
     from awgbot.domain.fleet import restore as fr
     blob = b"DUMMY-hotfix"
     hexd = hashlib.sha256(blob).hexdigest()
-    monkeypatch.setattr(updates, "list_releases", lambda **kw: [
-        updates.Release(tag="v3.4.0.1", version=(3, 4, 0, 1), body="", asset_url="DUMMY", sha256=hexd,
+    monkeypatch.setattr(ghub, "list_releases", lambda **kw: [
+        ghrel.Release(tag="v3.4.0.1", version=(3, 4, 0, 1), body="", asset_url="DUMMY", sha256=hexd,
                         meta={"awg_gen": 1, "roles": {"main": {"requires": "3.4.0"}}})])
     label = {"version": "3.4.0.1", "digest": f"sha256:{hexd}"}
     assert fr.plan_release(label, installed="3.4.0", installed_release=True)["kind"] == fr.UP

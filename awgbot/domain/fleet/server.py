@@ -59,7 +59,7 @@ class FleetServerMixin:
         apply — ступень сервера с удержанием прежнего (id хода); commit —
         прежнее прочь; revert — прежнее на место. Отказ — следующий такт.
         Отказ службы хоста фиксации или отката — `UpdateError` прежними словами."""
-        from awgbot.infra.updates import install
+        from awgbot.domain import updinstall as install
         try:
             return _step(self).act(out)
         except install.Refused as e:

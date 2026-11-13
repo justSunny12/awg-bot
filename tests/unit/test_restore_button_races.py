@@ -128,7 +128,7 @@ async def test_a_launch_the_host_service_declined_is_said_after_the_started_mess
     следом человеку сказано, что восстановление не запущено, файл вопроса и скачанный выпуск убраны, кнопка
     отпущена. Иначе в чате остаётся обещание перезапуска, которого не будет."""
     from awgbot.domain.notices import fleet as nf
-    from awgbot.infra.updates import UpdateError
+    from awgbot.agent.updates.github.release import UpdateError
     services, launched = world
     rel = tmp_path / "DUMMY-release.tgz"
     rel.write_bytes(b"DUMMY")

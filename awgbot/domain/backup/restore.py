@@ -60,7 +60,7 @@ class BackupRestoreMixin:
         """Слова отказа, если запуск восстановления не принят службой хоста
         (`launch_restore` ответил `UpdateError`: ничего не запущено, сервис
         работает как прежде); иной сбой — `None`: исход неизвестен."""
-        from awgbot.infra.updates import UpdateError
+        from awgbot.agent.updates.github.release import UpdateError
         return str(error) if isinstance(error, UpdateError) else None
 
     @staticmethod

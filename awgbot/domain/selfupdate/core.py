@@ -10,10 +10,10 @@ from __future__ import annotations
 from awgbot.agent.updates.self._common import DEFAULT_NOTE, AVAILABLE_KEY, MUTE_KEY, NOTIFIED_KEY, REPORTS_KEY
 from awgbot.agent.updates.self._common import BlockedError, _DefaultNote, log
 from awgbot.common import config
-from awgbot.infra import updates
+from awgbot.agent.updates.github.release import UpdateError
 from awgbot.proto import events as ev
 
-__all__ = ["DEFAULT_NOTE", "SelfUpdateCoreMixin", "_DefaultNote", "_notification", "blocked_words", "log", "updates"]
+__all__ = ["DEFAULT_NOTE", "SelfUpdateCoreMixin", "_DefaultNote", "_notification", "blocked_words", "log"]
 
 
 def _su(services):
@@ -69,7 +69,7 @@ class SelfUpdateCoreMixin:
         return _su(self).adopt_installed_digest()
 
     def update_next(self):
-        """Цель обновления (updates.Release) или None: последний релиз для роли
+        """Цель обновления (Release) или None: последний релиз для роли
         с учётом обязательных ступеней, потолка поколения при идущем переезде,
         метаданных релизов. Сетевые ошибки гасим в None; признак сбоя — в
         потоке вызова (проверка по расписанию), а не общим атрибутом."""
@@ -159,7 +159,7 @@ class SelfUpdateCoreMixin:
         как работал."""
         try:
             _su(self).restart_service()
-        except updates.UpdateError as e:
+        except UpdateError as e:
             from awgbot.domain.services import ServiceError
             raise ServiceError(str(e)) from None
 

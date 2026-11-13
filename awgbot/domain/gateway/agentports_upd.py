@@ -1,7 +1,7 @@
 """agentports_upd.py — порты команды обновления шлюза (`agent/gw/upd`) над прежним агентом.
 
 Выпуски, метки сторожа и поколение AmneziaWG — функциями прежних фасадов в момент
-вызова (тесты подменяют `updates.list_releases`, `marks.*`, `awglock.generation`);
+вызова (тесты подменяют `github.list_releases`, `marks.*`, `awglock.generation`);
 установка ступени, условие по версии сервера и смена ключей — прежними методами
 `services` по имени в момент вызова (подклассы тестов подменяют `apply_update`).
 Метка процесса — атрибут прежнего модуля `upd` (её подменяют тесты); итог
@@ -34,41 +34,41 @@ class _Svc:
 class _Host:
     @property
     def update_error(self) -> type[Exception]:
-        from awgbot.infra import updates
-        return updates.UpdateError
+        from awgbot.agent.updates.github.release import UpdateError
+        return UpdateError
 
     def installed(self) -> str:
         return config.INSTALLED_VERSION
 
     def parse_version(self, ver: str):
-        from awgbot.infra import updates
-        return updates.parse_version(ver)
+        from awgbot.agent.updates.github.release import parse_version
+        return parse_version(ver)
 
     def list_releases(self):
-        from awgbot.infra import updates
-        return updates.list_releases()
+        from awgbot.domain.releases import github
+        return github.list_releases()
 
     def is_release_build(self, inst, releases) -> bool:
-        from awgbot.infra import updates
-        return updates._is_release_build(inst, releases)
+        from awgbot.agent.updates.github import pick
+        return pick._is_release_build(inst, releases)
 
     def pick_target(self, inst, releases, peer=None):
-        from awgbot.infra import updates
+        from awgbot.agent.updates.github import pick
         if peer is None:
-            return updates.pick_target(inst, releases, "gateway")
-        return updates.pick_target(inst, releases, "gateway", None, peer)
+            return pick.pick_target(inst, releases, "gateway")
+        return pick.pick_target(inst, releases, "gateway", None, peer)
 
     def awg_generation(self):
         from awgbot.infra import awglock
         return awglock.generation()
 
     def commit(self) -> None:
-        from awgbot.infra import updates
-        updates.commit()
+        from awgbot.domain import updinstall
+        updinstall.commit()
 
     def revert(self) -> None:
-        from awgbot.infra import updates
-        updates.revert()
+        from awgbot.domain import updinstall
+        updinstall.revert()
 
     def guard_armed(self) -> bool:
         from awgbot.domain.selfupdate import marks

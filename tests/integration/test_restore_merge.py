@@ -297,8 +297,8 @@ def test_an_unreadable_current_database_keeps_slots_with_link_files(world, servi
     broken.write_bytes(b"not a database at all")
     (world.awg / "awglink2.conf").unlink(); (world.gwroot / "gw-awglink2.conf").unlink()
     world.link(1, "GWPUB1-LIVE", "VPSPUB1-LIVE")
-    from awgbot.domain.backup import merge
-    report = merge.run(str(copy), cur_db=str(broken), conf_dir=str(world.conf), env_path=str(world.env),
+    from awgbot.domain.backup import mergeports
+    report = mergeports.restore(str(copy), cur_db=str(broken), conf_dir=str(world.conf), env_path=str(world.env),
                        awg_dir=str(world.awg), root_dir=str(world.gwroot), client_if="awg0")
     assert report["line"] == "unreadable"
     assert {s["slot"]: s["case"] for s in report["slots"]} == {1: "rekeyed", 2: "removed"}
@@ -325,7 +325,7 @@ def test_a_merge_refusal_leaves_the_live_state_untouched(world, tmp_path):
     copy = world.take_copy(tmp_path / "copy")
     (copy / "state" / "bot.db").unlink()
     before, env = world.files(), world.env.read_bytes()
-    from awgbot.domain.backup import merge
+    from awgbot.agent.backups import merge
     with pytest.raises(merge.MergeError):
         world.run(copy)
     assert world.files() == before and world.env.read_bytes() == env
@@ -341,11 +341,12 @@ def test_the_cli_tool_merges_and_plans(world, tmp_path, monkeypatch, capsys):
     assert restore_merge.main(["--plan", str(copy)]) == 0
     out = capsys.readouterr().out
     assert out.startswith("♻️ Восстановить резервную копию от ") and "<" not in out, out
-    from awgbot.domain.backup import merge
+    from awgbot.agent.backups import merge
+    from awgbot.domain.backup import mergeports
     blocked = []
     from awgbot.infra import awg
     monkeypatch.setattr(awg, "block_ip", lambda ip: blocked.append(ip))
-    report = merge.run(str(copy), cur_db=world.db.path, conf_dir=str(world.conf), env_path=str(world.env),
+    report = mergeports.restore(str(copy), cur_db=world.db.path, conf_dir=str(world.conf), env_path=str(world.env),
                        awg_dir=str(world.awg), root_dir=str(world.gwroot), client_if="awg0")
     report_path = copy / merge.REPORT_NAME
     data = json.loads(report_path.read_text(encoding="utf-8"))

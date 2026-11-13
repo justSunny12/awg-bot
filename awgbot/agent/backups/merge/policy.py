@@ -36,21 +36,14 @@ policy.py — реестр правил слияния при возврате �
 """
 from __future__ import annotations
 
-from typing import Any
+from typing import Sequence
 
 from awgbot.proto import owners
-
-# Общие с журналом пары имена строк (awgbot/util/dbnames.py): ссылки, уникальность, свой id.
-# Модуль их не импортирует — значения ставит прежний путь (`awgbot/domain/backup/merge/policy.py`)
-# при импорте, как прежде их давал импорт уровня модуля.
-OWN_ID: Any = None
-REFS: Any = None
-UNIQUE: Any = None
 
 CHANGED, MASK, COUNTER, MAX, CUR, REP, KEY = "changed", "mask", "counter", "max", "cur", "rep", "key"
 
 # таблицы данных пользователей: ключ строки → правила колонок
-TABLES: dict[str, dict] = {
+TABLES: dict[str, dict[str, object]] = {
     # участник — раньше профиля: профиль ссылается на его номер
     "participants": {
         "_key": ("id",), "_cascade": "participant",
@@ -125,26 +118,52 @@ TABLE_CUR: tuple[str, ...] = _OWNERS.tables("replica", "cur", "merge")
 TABLE_REP: tuple[str, ...] = _OWNERS.tables("replica", "rep", "merge")
 TABLE_APPEND: tuple[str, ...] = _OWNERS.tables("replica", "append", "merge")
 TABLE_STATE: tuple[str, ...] = tuple(rec.name for rec in _OWNERS.of_kind("state"))
+# ключи состояния, что едут гостю в реплике (пометка `replica` ключа в реестре владения) —
+# тот же белый список, что у пакета переезда: из реплики слияние берёт только их
+STATE_KEYS: tuple[str, ...] = _OWNERS.state_forms(replica="in")
 
 # Уникальные значения, за которые спорят строка резерва и строка, созданная основой после
-# снимка (UNIQUE), ссылки на id при переносе строк под новый id (REFS) и таблицы со своим id
-# (OWN_ID) — из util/dbnames: те же, что у перебазирования хвоста журнала.
+# снимка, ссылки на id при переносе строк под новый id и таблицы со своим id — общие с
+# журналом пары имена строк: те же, что у перебазирования хвоста журнала. Их отдаёт
+# вызывающий портом (`_ports.PairRows`).
 # месячный архив при сбросе месяца на резерве: колонки счётчиков → колонки архива
 MONTH_ARCHIVE = {"traffic_rx_month": "rx", "traffic_tx_month": "tx", "rf_rx_month": "rf_rx", "rf_tx_month": "rf_tx"}
 
 
 def columns(table: str) -> dict[str, str]:
-    return {k: v for k, v in TABLES[table].items() if not k.startswith("_")}
+    return {k: str(v) for k, v in TABLES[table].items() if not k.startswith("_")}
+
+
+def _names(table: str, field: str) -> tuple[str, ...] | None:
+    """Служебное поле таблицы — перечень имён; поля нет — `None`."""
+    got = TABLES[table].get(field)
+    return tuple(str(x) for x in got) if isinstance(got, tuple) else None
 
 
 def key_of(table: str) -> tuple[str, ...]:
-    return tuple(TABLES[table]["_key"])
+    return _names(table, "_key") or ()
 
 
-def order() -> list[str]:
-    """Порядок слияния: сначала таблицы со своим id (родитель раньше ссылающегося) —
-    их новые номера нужны остальным."""
-    return [t for t in OWN_ID if t in TABLES] + [t for t in TABLES if t not in OWN_ID]
+def parent_of(table: str) -> tuple[str, str] | None:
+    """(таблица-родитель, колонка): строка без родителя в основе не вставляется."""
+    got = _names(table, "_parent")
+    return (got[0], got[1]) if got is not None else None
+
+
+def place_of(table: str) -> tuple[str, ...] | None:
+    """Место, которое строка занимает (код — место «цель кода»)."""
+    return _names(table, "_place")
+
+
+def cascade_of(table: str) -> str:
+    """Что уходит вместе с удалённой строкой; таблица без правил или без каскада — пусто."""
+    return str(TABLES.get(table, {}).get("_cascade") or "")
+
+
+def order(own_id: Sequence[str]) -> list[str]:
+    """Порядок слияния: сначала таблицы со своим id (`own_id`: родитель раньше
+    ссылающегося) — их новые номера нужны остальным."""
+    return [t for t in own_id if t in TABLES] + [t for t in TABLES if t not in own_id]
 
 
 def all_tables() -> set[str]:

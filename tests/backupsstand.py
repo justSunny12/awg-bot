@@ -24,6 +24,7 @@ from awgbot.agent.backups.ops import Backups, Ports
 from awgbot.agent.kernel import state, tables
 from awgbot.agent.kernel.clock import STORE_TZ, Clock
 from awgbot.agent.kernel.db import Kernel
+from awgbot.util import dbnames
 
 T0 = datetime(2026, 11, 11, 12, 0, 0, tzinfo=STORE_TZ)
 MAGIC = b"DUMMYBK"
@@ -459,7 +460,7 @@ class Stand:
         self.files = _Files()
         self.ports = Ports(slots=_Slots(self.w), reserve=_Reserve(self.w), mail=_Mail(self.w), label=_Label(self),
                            release=_Release(self.w), crypt=_Crypt(), files=self.files, host=self.host,
-                           setup=_Setup(self), hooks=_Hooks(self), site=_NoSite(), live=live or Live())
+                           setup=_Setup(self), hooks=_Hooks(self), site=_NoSite(), live=live or Live(), rows=dbnames)
         self.bk = Backups(self.kernel, clock=self.clock, ports=self.ports)
 
     def key(self, key: str) -> str | None:

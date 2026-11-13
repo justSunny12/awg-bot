@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from awgbot.common import version
-from awgbot.infra.updates.model import parse_version
+from awgbot.agent.updates.github.release import parse_version
 from tests.corekit import hostless_core_argv
 
 pytestmark = pytest.mark.unit

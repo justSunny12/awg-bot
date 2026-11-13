@@ -6,7 +6,7 @@ agentports_backups.py — порты модуля копий агента над
 `make_backup`, `backup_rekey_busy`, `_wait`, `gateway_rekey_active`,
 `email_account`, `backup_channel`, `email_send_backup`, `backup_event_take`,
 `backup_event_paths`, `backup_event_done`, …), атрибуты фасадов и настроек (`awg.read_local`,
-`updates.install.restore`, `meta.ROOT_DIR`, `awglock.generation`, `config.*`,
+`updinstall.restore`, `meta.ROOT_DIR`, `awglock.generation`, `config.*`,
 `settings.*`) и сроки на прежнем пути (`EVENT_SETTLE_S` прежнего пакета,
 `RESTORE_WAIT_MIN` текстов копий), и подмена доходит до модуля. Где прежний код
 спрашивал `hasattr` о соседе, порт молчит, если соседа нет: так тот же модуль
@@ -18,8 +18,8 @@ agentports_backups.py — порты модуля копий агента над
 
 Память процесса (частичная ли последняя копия) — одна на экземпляр прежнего слоя.
 
-Слиянию возврата с резерва (`merge_return`) соседей прежнего слоя ставит прежний
-путь тела слияния при импорте (`merge_neighbours`): сборка модуля его импортирует.
+Слиянию возврата с резерва (`merge_return`) общие для пары имена строк отдаются
+портом (`Ports.rows`, `merge_rows`).
 
 Операциям договора, собранным из тел: исход правила приёма кодом — тем же
 правилом, из которого метка строит слова (`meta.accept`, `meta.words`); код
@@ -216,8 +216,8 @@ class _Release:
         return fleet_restore.fetch_release(rel)
 
     def refuse(self, text):
-        from awgbot.infra import updates
-        raise updates.UpdateError(text)
+        from awgbot.agent.updates.github.release import UpdateError
+        raise UpdateError(text)
 
     def why(self, text, version):
         return release_why(text, version)
@@ -302,8 +302,8 @@ class Host:
         return hostfiles.export("backup", main, tuple(links), pair)
 
     def restore(self, copy, release, version) -> None:
-        from awgbot.infra.updates import install
-        install.restore(copy, release, version)
+        from awgbot.domain import updinstall
+        updinstall.restore(copy, release, version)
 
     def install_busy(self):
         from awgbot.domain.selfupdate import marks
@@ -462,11 +462,10 @@ def site():
     return plan.SITE
 
 
-def merge_neighbours() -> None:
-    """Соседи тела слияния (`agent/backups/merge`) — часы показа, общие имена строк
-    пары, белый список состояния пакета, слой базы — ставит его прежний путь при
-    импорте."""
-    import awgbot.domain.backup.merge.reserve  # noqa: F401 — прежний путь ставит телу соседей
+def merge_rows():
+    """Общие для пары имена строк — слиянию возврата (`agent/backups/merge/reserve`)."""
+    from awgbot.domain.backup import mergeports
+    return mergeports.rows()
 
 
 def live(services) -> Live:
@@ -476,10 +475,9 @@ def live(services) -> Live:
 
 
 def ports(services) -> Ports:
-    merge_neighbours()
     return Ports(slots=_Slots(services), reserve=_Reserve(services), mail=_Mail(services), label=_Label(services),
                  release=_Release(services), crypt=_Crypt(), files=Files(), host=Host(), setup=_Setup(services),
-                 hooks=_Hooks(services), site=site(), live=live(services))
+                 hooks=_Hooks(services), site=site(), live=live(services), rows=merge_rows())
 
 
 class _Alone:

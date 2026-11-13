@@ -70,7 +70,7 @@ def _state_json(db, key: str) -> dict:
 
 def _agent(db, slot: int) -> str:
     """Версия агента: из сессии, без неё — из последнего снимка."""
-    from awgbot.infra.updates.model import parse_version
+    from awgbot.agent.updates.github.release import parse_version
     sess = _state(db, f"gwlink_session_{slot}")
     for part in sess.split():
         if part.startswith("agent="):

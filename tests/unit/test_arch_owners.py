@@ -28,8 +28,8 @@ from pathlib import Path
 
 import pytest
 
-from awgbot.domain.backup.merge import data as merge_data
-from awgbot.domain.backup.merge import policy
+from awgbot.agent.backups.merge import data as merge_data
+from awgbot.agent.backups.merge import policy
 from awgbot.domain.services.gateway_link import slotkeys
 from awgbot.domain.services.reserve import state as reserve_state
 from awgbot.proto import owners

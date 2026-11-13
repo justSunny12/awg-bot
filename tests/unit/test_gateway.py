@@ -388,9 +388,9 @@ def test_tg_mark_ensure_reasserts_the_table_once_per_interval(svc, monkeypatch):
 def test_gateway_confirms_applied_update_like_the_client_role(svc, monkeypatch):
     """Механизм общий (SelfUpdateMixin): после рестарта агент сверяет
     установленную версию с ожидаемой и отчитывается ровно один раз."""
-    from awgbot.infra import updates
+    from awgbot.domain.releases import github as ghub
     monkeypatch.setattr(config, "INSTALLED_VERSION", "2.4.2")
-    monkeypatch.setattr(updates, "release_body", lambda tag: "заметки")
+    monkeypatch.setattr(ghub, "release_body", lambda tag: "заметки")
     svc.db.set_state("update_pending", "v2.4.2")
     note = svc.confirm_applied_update()
     assert note is not None and "2.4.2" in note.text

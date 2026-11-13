@@ -209,17 +209,20 @@ def test_the_bridge_of_the_slot_screens_is_gone():
 def _fleet_world(services, monkeypatch, *, caps=("cfg1", "upd1"), version="1.2.3", online=True):
     """Выпуски V0 (набор, версия сервера) и V1 в базе так, как их сохраняет проверка; шлюз слота 1 — с
     агентом `version` (не из этих выпусков — сборка не из выпуска)."""
-    from awgbot.infra import awglock, updates
+    from awgbot.infra import awglock
+    from awgbot.agent.updates.github import release as ghrel
+    from awgbot.agent.updates.github import meta as ghmeta
+    from awgbot.domain.releases import github as ghub
     monkeypatch.setattr(config, "INSTALLED_VERSION", V0[1:])   # до сохранения: список хранит выпуски не ниже своего
     releases = []
     for tag in (V0, V1):
         meta = {"schema": 1, "version": tag[1:], "awg_gen": 1,
                 "roles": {"main": {"requires": "1.2.0"}, "gw": {"requires": "1.2.0"}}}
-        releases.append(updates.Release(tag=tag, version=updates.parse_version(tag), body="- правка",
+        releases.append(ghrel.Release(tag=tag, version=ghrel.parse_version(tag), body="- правка",
                                         asset_url=f"https://api/assets/{tag}", sha256="ab" * 32, title="",
-                                        meta=updates.meta.check(meta, tag)))
+                                        meta=ghmeta.check(meta, tag)))
     services.agent.updates_self.store(releases, {})
-    monkeypatch.setattr(updates, "list_releases", lambda **_: list(releases))
+    monkeypatch.setattr(ghub, "list_releases", lambda **_: list(releases))
     monkeypatch.setattr(awglock, "generation", lambda: 1)
     services.gwlink_snapshot_in(1, {"agent_version": version}, 1, True)
     if online:

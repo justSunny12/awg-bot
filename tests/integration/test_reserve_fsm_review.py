@@ -174,7 +174,7 @@ def test_the_same_replica_resealed_with_another_nonce_is_merged_once(merge_world
     """Повторный back_req после слияния получает `rep.bin` с диска: то же
     содержимое того же поколения, другой nonce — второго слияния базы нет
     (поколение пакета сверяется до слияния, шаг — restart)."""
-    from awgbot.domain.backup.merge import reserve as merge_mod
+    from awgbot.agent.backups.merge import reserve as merge_mod
     from awgbot.util.rsvpkg import seal
     w = merge_world
     _returning(w)

@@ -159,14 +159,14 @@ def _no_network(monkeypatch):
     import socket
     import urllib.request
 
-    from awgbot.infra import updates
+    from awgbot.domain.releases import github as ghub
 
     def boom(*a, **k):
         raise AssertionError("сборка снимка пошла в сеть — инвариант канала нарушен")
 
     for mod, name in ((socket, "socket"), (socket, "getaddrinfo"),
                       (socket, "create_connection"), (urllib.request, "urlopen"),
-                      (updates, "list_releases"), (updates, "next_release"),
+                      (ghub, "list_releases"), (ghub, "next_release"),
                       (subprocess, "run"), (subprocess, "Popen")):
         monkeypatch.setattr(mod, name, boom)
 
@@ -210,9 +210,9 @@ def test_a_new_release_on_github_does_not_change_the_snapshot_by_a_byte(pi, monk
     никак не связанное ни с локальной сетью, ни с сервером, — породил бы дельту у всех
     слотов почти одновременно, а синхронный всплеск на нескольких линках сам по
     себе рисунок."""
-    from awgbot.infra import updates
+    from awgbot.domain.releases import github as ghub
     before = pi.snap()
-    monkeypatch.setattr(updates, "list_releases",
+    monkeypatch.setattr(ghub, "list_releases",
                         lambda: [type("R", (), {"tag": "v9.9.9"})()], raising=False)
     assert gwsnapshot.delta(before, pi.snap()) == {}, "снимок услышал чужой календарь"
 

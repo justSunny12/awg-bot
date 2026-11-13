@@ -62,7 +62,7 @@ def _cb():
 
 
 async def test_a_launch_the_host_service_declined_takes_the_prepared_copy_away(services, monkeypatch):
-    from awgbot.infra.updates import UpdateError
+    from awgbot.agent.updates.github.release import UpdateError
     monkeypatch.setattr(marks, "install_busy", lambda: False)
     services.restore_stash(FP, b"DUMMY-copy", {"line": "same"}, "")
 

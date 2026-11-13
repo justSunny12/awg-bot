@@ -21,16 +21,17 @@ SEEN = _iso(NOW.replace(day=12))          # «не на связи с 12.09»
 
 
 def _release(tag: str, *, main: bool = True, gw: bool = True, needs_gw: str = ""):
-    from awgbot.infra import updates
+    from awgbot.agent.updates.github import release as ghrel
+    from awgbot.agent.updates.github import meta as ghmeta
     roles: dict = {}
     if main:
         roles["main"] = {"requires": "1.2.0", **({"needs_gw": needs_gw} if needs_gw else {})}
     if gw:
         roles["gw"] = {"requires": "1.2.0"}
     meta = {"schema": 1, "version": tag[1:], "awg_gen": 1, "roles": roles}
-    return updates.Release(tag=tag, version=updates.parse_version(tag),
+    return ghrel.Release(tag=tag, version=ghrel.parse_version(tag),
                            body="- исправлено одно\n- добавлено другое", asset_url=f"https://api/assets/{tag}",
-                           sha256="ab" * 32, title="", meta=updates.meta.check(meta, tag))
+                           sha256="ab" * 32, title="", meta=ghmeta.check(meta, tag))
 
 
 def _fleet(*, target: str | None = V1, main: bool = True, gw: bool = True, needs_gw: str = "",
@@ -40,7 +41,8 @@ def _fleet(*, target: str | None = V1, main: bool = True, gw: bool = True, needs
     """Мир набора: выпуски (V0 и target), шлюзы (имя, версия агента, на связи,
     подпись), ход и состояния шлюзов. server — версия сервера после шага."""
     def build(services, mp):
-        from awgbot.infra import awglock, updates
+        from awgbot.infra import awglock
+        from awgbot.domain.releases import github as ghub
         who = _people(services)
         if routing:
             from tests.screens.shots_admin_common_gw import _routing
@@ -50,7 +52,7 @@ def _fleet(*, target: str | None = V1, main: bool = True, gw: bool = True, needs
             import dataclasses
             releases[-1] = dataclasses.replace(releases[-1], body=body)
         services.agent.updates_self.store(releases, {})
-        mp.setattr(updates, "list_releases", lambda **_: list(releases))
+        mp.setattr(ghub, "list_releases", lambda **_: list(releases))
         mp.setattr(awglock, "generation", lambda: 1)
         services.apply_update = lambda r, hold=False: None
         for i, (name, ver, online, label) in enumerate(gws, start=1):
@@ -167,12 +169,13 @@ def _skipped(services, mp):
 
 
 def _go_offline(services, mp):
-    from awgbot.infra import updates
+    from awgbot.agent.updates.github import release as ghrel
+    from awgbot.domain.releases import github as ghub
     who = _fleet()(services, mp)
 
     def boom(**_):
-        raise updates.UpdateError("сеть недоступна")
-    mp.setattr(updates, "list_releases", boom)
+        raise ghrel.UpdateError("сеть недоступна")
+    mp.setattr(ghub, "list_releases", boom)
     return who
 
 

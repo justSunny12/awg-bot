@@ -26,7 +26,9 @@ from awgbot.agent.updates.self.ops import SelfUpdate
 from awgbot.common import config
 from awgbot.domain.fleet import restore as fr
 from awgbot.domain.services import agentports_updates_copy
-from awgbot.infra import awglock, updates
+from awgbot.infra import awglock
+from awgbot.agent.updates.github import release as ghrel
+from awgbot.domain.releases import github as ghub
 from awgbot.proto.codec import MethodCodec
 from awgbot.proto.errors import ApiError
 from awgbot.proto.ops import ops_of, same_signature
@@ -280,8 +282,8 @@ class _Blob(bytes):
 
 
 def _rel(tag: str, *, sha: str = HEX, gen: int = 1, requires: str = "4.0.0", bad: str = "",
-         withdrawn: str = "") -> updates.Release:
-    return updates.Release(tag=tag, version=updates.parse_version(tag), body="",
+         withdrawn: str = "") -> ghrel.Release:
+    return ghrel.Release(tag=tag, version=ghrel.parse_version(tag), body="",
                            asset_url=f"https://example.org/{tag}.tgz", sha256=sha,
                            meta=None if bad else {"awg_gen": gen, "roles": {"main": {"requires": requires}}},
                            meta_bad=bad, withdrawn=withdrawn, sig_url=f"https://example.org/{tag}.tgz.sig")
@@ -294,18 +296,18 @@ def github(monkeypatch, tmp_path):
 
     def releases(*a, **kw):
         if state["down"]:
-            raise updates.UpdateError("DUMMY")
+            raise ghrel.UpdateError("DUMMY")
         return list(state["releases"])
 
     def download(r):
         if state["fetch_fails"]:
-            raise updates.UpdateError("DUMMY")
+            raise ghrel.UpdateError("DUMMY")
         blob = _Blob(BLOB)
         blob.sig = state["sig"]
         return blob
     from awgbot.common import compat
-    monkeypatch.setattr(updates, "list_releases", releases)
-    monkeypatch.setattr(updates, "download_asset", download)
+    monkeypatch.setattr(ghub, "list_releases", releases)
+    monkeypatch.setattr(ghub, "download_asset", download)
     monkeypatch.setattr(config, "INSTALLED_VERSION", "4.0.2")
     monkeypatch.setattr(config, "BACKUP_DIR", tmp_path / "backups")
     monkeypatch.setattr(compat, "COMPAT_FLOOR", "4.0.0")

@@ -38,7 +38,7 @@ def _apply_words(code: str, data: dict) -> str:
     они сохранены рядом с кодом, иначе общими словами кода."""
     from awgbot.agent.reserve.journal.tail import C9_WAIT_REFUSED, OWN_TAIL_REFUSED
     from awgbot.agent.reserve.move.away import AWAY_REFUSED, HOSTING_REFUSED
-    from awgbot.infra.updates import install
+    from awgbot.domain import updinstall as install
     if not _CODE.fullmatch(code):
         return code                                       # слова прежнего вызывающего — как есть
     peer = str(data.get("peer") or "")

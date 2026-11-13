@@ -18,10 +18,10 @@ from pathlib import Path
 
 import pytest
 
-from awgbot.domain.backup.merge import policy as P
-from awgbot.domain.backup.merge import reserve as M
+from awgbot.agent.backups.merge import policy as P
+from awgbot.agent.backups.merge import reserve as M
 from awgbot.infra.db import Database
-from awgbot.util import timeutil
+from awgbot.util import dbnames, timeutil
 from tests import statesql
 from tests.integration._identfile import profile_of_tg, tg_of
 
@@ -82,7 +82,7 @@ class Trio:
         for db in self._open:
             db.close()
         self._open.clear()
-        return M.merge(self.paths["cur"], self.paths["base"], self.paths["rep"])
+        return M.merge(dbnames, self.paths["cur"], self.paths["base"], self.paths["rep"])
 
     def result(self, query, args=()):
         return self.sql("cur", query, args)
@@ -608,7 +608,7 @@ def test_the_merge_is_all_or_nothing(trio, monkeypatch):
 def test_after_the_merge_a_subscription_that_ran_out_meanwhile_is_expired_by_the_recheck(trio):
     """Слияние не пересчитывает сроки: за них отвечает recheck при возврате
     (по фактическому времени, без уведомлений)."""
-    from awgbot.domain.backup.merge.recheck import recheck
+    from awgbot.domain.backup.mergeports import recheck
 
     def seed(db):
         cid = mk_client(db, "Аня", 2001, end="2020-01-01T00:00:00+03:00")
@@ -647,6 +647,6 @@ def test_without_deletions_a_row_removed_on_the_reserve_stays(trio):
     for db in t._open:
         db.close()
     t._open.clear()
-    M.merge(t.paths["cur"], t.paths["base"], t.paths["rep"], no_delete=True)
+    M.merge(dbnames, t.paths["cur"], t.paths["base"], t.paths["rep"], no_delete=True)
     assert t.result("SELECT COUNT(*) FROM devices WHERE id = ?", (t.seeded["db"],)) == [(1,)], \
         "без снимка устройство удалено слиянием"

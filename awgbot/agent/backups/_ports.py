@@ -4,7 +4,8 @@
 сторожа (`Label`), выпуск копии на GitHub (`Release`), шифрование (`Crypt`),
 файлы хоста (`Files`), служба хоста и конфиг интерфейса (`Host`), настройки
 установки (`Setup`), место плана восстановления (`Site`, см. `plan`) и шаги самих копий, которые прежний слой даёт подменить на
-своём экземпляре (`Hooks`). Память процесса — `Live`.
+своём экземпляре (`Hooks`). Память процесса — `Live`. Общие для пары имена строк
+(`PairRows`, см. `merge/_ports`) — слиянию возврата с резерва.
 
 Операциям договора, собранным из тел, нужно сверх того: код отказа по словам
 соседа (исход правила приёма — `Label.verdict`, отказ перехода — `Release.why`),
@@ -28,6 +29,7 @@ from typing import Any, NoReturn, Protocol, Sequence
 
 from awgbot.agent.backups._accept import Verdict
 from awgbot.agent.backups.live import Live
+from awgbot.agent.backups.merge._ports import PairRows
 from awgbot.agent.backups.plan import Site
 
 Rec = dict[str, Any]
@@ -339,3 +341,4 @@ class Ports:
     hooks: Hooks
     site: Site
     live: Live
+    rows: PairRows                     # общие для пары имена строк — слиянию возврата (`merge/_ports`)

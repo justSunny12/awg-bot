@@ -69,15 +69,15 @@ class _Conf:
 
 
 class _Core:
-    """Служба хоста — пакетом обновлений прежнего пути: отказ — `UpdateError` его словами."""
+    """Служба хоста — прежними именами установки (`domain/updinstall`): отказ — `UpdateError` его словами."""
 
     def alive(self) -> None:
-        from awgbot.infra import updates
-        updates.alive()
+        from awgbot.domain import updinstall
+        updinstall.alive()
 
     def revert_ready(self) -> bool:
-        from awgbot.infra import updates
-        return updates.revert_ready()
+        from awgbot.domain import updinstall
+        return updinstall.revert_ready()
 
 
 _markhost.wire(_markhost.Host(files=_Files(), conf=_Conf(), core=_Core()))

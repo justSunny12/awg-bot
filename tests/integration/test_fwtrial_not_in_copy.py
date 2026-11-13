@@ -12,7 +12,7 @@ import time
 import pytest
 
 from awgbot.agent.backups import _archive
-from awgbot.domain.backup.merge import data as mdata
+from awgbot.agent.backups.merge import data as mdata
 from tests import statesql
 from tests.integration._restore_merge_common import make_fresh, make_world
 

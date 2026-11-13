@@ -29,7 +29,7 @@ import types
 import pytest
 
 from awgbot.common import config
-from awgbot.domain.backup.merge import reserve as merge_mod
+from awgbot.agent.backups.merge import reserve as merge_mod
 from awgbot.domain.services.reserve import merge_ops
 from awgbot.domain.services.reserve import state as reserve_state
 from awgbot.proto import events as ev

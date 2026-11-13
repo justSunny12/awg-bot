@@ -12,8 +12,9 @@ import json
 import pytest
 
 import awgbot.common.config as cfg
-from awgbot.infra import updates
-from awgbot.infra.updates.github import withdrawn_reason
+from awgbot.domain.releases import github as ghub
+from awgbot.agent.updates.github import release as ghrel
+from awgbot.agent.updates.github.fetch import withdrawn_reason
 
 pytestmark = pytest.mark.unit
 
@@ -46,7 +47,7 @@ class _GitHub:
 @pytest.fixture()
 def gh(monkeypatch):
     net = _GitHub()
-    monkeypatch.setattr(updates, "_request", net.request)
+    monkeypatch.setattr(ghub, "_request", net.request)
     monkeypatch.setattr(cfg, "INSTALLED_VERSION", "3.4.0")
     net.add("v3.4.0")
     net.add("v3.4.1", name="v3.4.1 — снят: ломает маршруты шлюза", prerelease=True)
@@ -61,22 +62,22 @@ def test_the_mark_is_prerelease_plus_title():
 
 
 def test_withdrawn_is_parsed_and_its_metadata_is_read(gh):
-    rels = {r.tag: r for r in updates.list_releases()}
+    rels = {r.tag: r for r in ghub.list_releases()}
     assert rels["v3.4.1"].withdrawn == "ломает маршруты шлюза" and rels["v3.4.1"].meta is not None
     assert rels["v3.4.0"].withdrawn == ""
 
 
 def test_not_a_target_and_not_a_barrier(gh):
     gh.add("v3.4.2")
-    assert updates.next_release().tag == "v3.4.2", "снятый стал целью или барьером"
+    assert ghub.next_release().tag == "v3.4.2", "снятый стал целью или барьером"
     gh.releases.pop()
-    assert updates.next_release() is None, "снятый выпуск предложен кнопкой"
+    assert ghub.next_release() is None, "снятый выпуск предложен кнопкой"
 
 
 def test_who_stands_on_it_is_on_a_release_build(gh, monkeypatch):
     monkeypatch.setattr(cfg, "INSTALLED_VERSION", "3.4.1")
     gh.add("v3.4.2")
-    assert updates.next_release().tag == "v3.4.2", "стоящий на снятом не обновляется дальше"
+    assert ghub.next_release().tag == "v3.4.2", "стоящий на снятом не обновляется дальше"
 
 
 def test_the_fleet_does_not_pick_it(services, monkeypatch):
@@ -84,7 +85,7 @@ def test_the_fleet_does_not_pick_it(services, monkeypatch):
     monkeypatch.setattr(cfg, "ROLE", "client")
     monkeypatch.setattr(cfg, "INSTALLED_VERSION", "3.4.0")
     w = rel("v3.4.1", both=True)
-    w = updates.Release(**{**w.__dict__, "withdrawn": "ломает маршруты шлюза"})
+    w = ghrel.Release(**{**w.__dict__, "withdrawn": "ломает маршруты шлюза"})
     services.agent.updates_self.store([rel("v3.4.0", both=True), w], {})
     assert services.fleet_target() is None, "снятый выпуск — цель набора"
     services.agent.updates_self.store([rel("v3.4.0", both=True), w, rel("v3.4.2", both=True)], {})

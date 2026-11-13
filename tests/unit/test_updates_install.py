@@ -1,5 +1,5 @@
 """Агент: установка выпуска и её служебные команды через службу хоста
-(`infra/updates/install.py`) и вызывающие — кнопка и шаг набора
+(`domain/updinstall.py`) и вызывающие — кнопка и шаг набора
 (`apply_update`), команды шлюза, набор сервера, отметка жизни, перезапуск бота.
 
 Служба хоста — в том же процессе над подставным хостом (`core_inproc`): что
@@ -34,8 +34,11 @@ from awgbot.core.update import model as M
 from awgbot.core.update import ops as U
 from awgbot.domain.selfupdate import marks
 from awgbot.domain.services import ServiceError
-from awgbot.infra import updates
-from awgbot.infra.updates import github, install
+from awgbot.agent.updates.github import release as ghrel
+from awgbot.domain import updinstall
+from awgbot.domain.releases import github as ghub
+from awgbot.agent.updates.github import fetch as ghfetch
+from awgbot.common.netbytes import Asset
 from awgbot.proto.errors import ApiError
 from tests.corekit import installer_units, release_tgz
 from tests.unit import _fleet_common as _fc
@@ -77,7 +80,7 @@ def keys(tmp_path, core_inproc) -> _Keys:
 
 
 def _why(call) -> str:
-    with pytest.raises(updates.UpdateError) as ei:
+    with pytest.raises(ghrel.UpdateError) as ei:
         call()
     text = str(ei.value)
     assert "core" not in text.lower(), f"слово core дошло до человека: {text}"
@@ -88,7 +91,7 @@ def _why(call) -> str:
 
 def test_a_signed_delivery_goes_to_the_host_service_with_its_signature(core_inproc, keys):
     data = release_tgz("5.0.1")
-    assert updates.apply(data, hold="a1b2c3d4", sha256=_sha(data), sig=keys.sig(data)) is None
+    assert updinstall.apply(data, hold="a1b2c3d4", sha256=_sha(data), sig=keys.sig(data)) is None
     assert core_inproc.calls == ["update.apply"]
     (unit,) = installer_units(core_inproc.host)
     assert unit.args[0] == "update" and core_inproc.host.files[unit.args[1]].data == data
@@ -101,8 +104,8 @@ def test_without_keys_the_delivery_is_taken_by_its_sha_and_the_log_says_so(core_
     подпись (есть она или нет) не читается; агент пишет об этом в журнал."""
     data = release_tgz("5.0.1")
     with caplog.at_level("WARNING", logger="awgbot.updates"):
-        updates.apply(data, sha256=_sha(data))
-        updates.apply(data, sha256=_sha(data), sig=b"x" * 5000)
+        updinstall.apply(data, sha256=_sha(data))
+        updinstall.apply(data, sha256=_sha(data), sig=b"x" * 5000)
     assert caplog.text.count("принят службой хоста без подписи") == 2
     units = installer_units(core_inproc.host)
     assert len(units) == 2 and all("AWG_BOT_SIGNED" not in u.env for u in units)
@@ -111,7 +114,7 @@ def test_without_keys_the_delivery_is_taken_by_its_sha_and_the_log_says_so(core_
 @pytest.mark.parametrize("hold, want", [(True, "1"), (False, None), ("", None), ("c0ffee11", "c0ffee11")])
 def test_the_hold_is_the_step_id_or_a_plain_flag(core_inproc, hold, want):
     data = release_tgz()
-    updates.apply(data, hold=hold, sha256=_sha(data))
+    updinstall.apply(data, hold=hold, sha256=_sha(data))
     (unit,) = installer_units(core_inproc.host)
     assert unit.env.get("AWG_UPDATE_HOLD") == want
 
@@ -137,7 +140,7 @@ def test_a_refused_delivery_is_said_in_the_words_of_the_contract(core_inproc, ke
     data, sig = make(keys, release_tgz("5.0.1"))
     if why == "no_version":                              # не архив вовсе: подпись — над ним же
         sig, why = keys.sig(data), "archive"
-    text = _why(lambda: updates.apply(data, sha256=_sha(data), sig=sig))
+    text = _why(lambda: updinstall.apply(data, sha256=_sha(data), sig=sig))
     assert text == f"обновление отклонено: {M.WORDS[why]}", text
     assert installer_units(core_inproc.host) == []
     assert [p for p in core_inproc.host.files if p.startswith("/tmp/")] == []
@@ -145,20 +148,20 @@ def test_a_refused_delivery_is_said_in_the_words_of_the_contract(core_inproc, ke
 
 def test_without_keys_a_delivery_with_another_sha_is_said_in_its_own_words(core_inproc):
     data = release_tgz()
-    text = _why(lambda: updates.apply(data, sha256="0" * 64))
+    text = _why(lambda: updinstall.apply(data, sha256="0" * 64))
     assert text == f"обновление отклонено: {M.UNSIGNED_SHA}" and "подпись" not in text
     assert installer_units(core_inproc.host) == []
 
 
 def test_a_delivery_over_the_limit_is_said_with_the_limit(core_inproc, monkeypatch):
     monkeypatch.setattr(U, "ARCHIVE_MAX", 16)
-    text = _why(lambda: updates.apply(b"x" * 17, sha256=_sha(b"x" * 17)))
+    text = _why(lambda: updinstall.apply(b"x" * 17, sha256=_sha(b"x" * 17)))
     assert text == "обновление отклонено: архив поставки больше 256 МБ"
 
 
 @pytest.mark.parametrize("sha", ["", "abc", "A" * 64])
 def test_a_delivery_without_a_checked_sha_does_not_reach_the_host_service(core_inproc, sha):
-    text = _why(lambda: updates.apply(release_tgz(), sha256=sha))
+    text = _why(lambda: updinstall.apply(release_tgz(), sha256=sha))
     assert "нет sha256" in text and core_inproc.calls == []
 
 
@@ -173,7 +176,7 @@ def test_a_delivery_without_a_checked_sha_does_not_reach_the_host_service(core_i
 def test_an_installer_that_did_not_start_is_said_with_the_program_and_its_tail(core_inproc, answer, want):
     core_inproc.host.on(("systemd-run",), answer)
     data = release_tgz()
-    assert _why(lambda: updates.apply(data, sha256=_sha(data))) == want
+    assert _why(lambda: updinstall.apply(data, sha256=_sha(data))) == want
     assert [p for p in core_inproc.host.files if p.startswith("/tmp/")] == []
 
 
@@ -188,12 +191,12 @@ def test_an_absent_host_service_is_said_without_its_name(monkeypatch):
             raise RemoteError("unavailable", {"why": "absent"}, via="core")
     coreclient.use(Gone())
     data = release_tgz()
-    assert _why(lambda: updates.apply(data, sha256=_sha(data))) == \
+    assert _why(lambda: updinstall.apply(data, sha256=_sha(data))) == \
         "запуск обновления: служба хоста отказала (unavailable, absent)"
-    for call, what in ((updates.alive, "фиксация обновления"), (updates.commit, "фиксация набора"),
-                       (updates.revert, "откат набора"), (updates.revert_ready, "проверка отката"),
-                       (updates.prev_sweep, "уборка снимка данных"),
-                       (updates.restart_service, "перезапуск бота")):
+    for call, what in ((updinstall.alive, "фиксация обновления"), (updinstall.commit, "фиксация набора"),
+                       (updinstall.revert, "откат набора"), (updinstall.revert_ready, "проверка отката"),
+                       (updinstall.prev_sweep, "уборка снимка данных"),
+                       (updinstall.restart_service, "перезапуск бота")):
         assert _why(call) == f"{what}: служба хоста отказала (unavailable, absent)"
 
 
@@ -202,9 +205,9 @@ def test_an_absent_host_service_is_said_without_its_name(monkeypatch):
 def test_the_guest_instance_is_refused_before_the_host_service(core_inproc, monkeypatch):
     monkeypatch.setattr(config, "GUEST", True)
     data = release_tgz()
-    for call in (lambda: updates.apply(data, sha256=_sha(data)), updates.alive, updates.commit, updates.revert,
-                 updates.revert_ready, updates.prev_sweep, updates.restart_service):
-        assert _why(call) == install.GUEST_REFUSED
+    for call in (lambda: updinstall.apply(data, sha256=_sha(data)), updinstall.alive, updinstall.commit, updinstall.revert,
+                 updinstall.revert_ready, updinstall.prev_sweep, updinstall.restart_service):
+        assert _why(call) == updinstall.GUEST_REFUSED
     assert marks.revert_check() == 2
     assert core_inproc.calls == [] and core_inproc.host.events == []
 
@@ -219,11 +222,11 @@ def test_the_guest_cannot_restart_the_bot_of_the_host(services, core_inproc, mon
 # ── служебные команды и перезапуск ───────────────────────────────────────────
 
 def test_the_installer_commands_and_the_restart_go_through_the_host_service(core_inproc):
-    updates.alive()
-    updates.commit()
-    updates.revert()
-    assert updates.revert_ready() is True
-    updates.restart_service()
+    updinstall.alive()
+    updinstall.commit()
+    updinstall.revert()
+    assert updinstall.revert_ready() is True
+    updinstall.restart_service()
     assert core_inproc.calls == ["update.alive", "update.commit", "update.revert", "update.revert_ready",
                                  "unit.restart"]
     assert core_inproc.installer() == [["__update_guard", "--alive"], ["__update_commit"], ["__update_revert"],
@@ -265,7 +268,7 @@ def test_revert_check_takes_any_refusal_for_nothing_to_revert_to_and_logs_it(cor
 # ── вызывающие: apply_update ─────────────────────────────────────────────────
 
 def _release(data: bytes, tag: str = "v9.9.9"):
-    return updates.Release(tag, updates.parse_version(tag), "", "https://assets/tgz", _sha(data),
+    return ghrel.Release(tag, ghrel.parse_version(tag), "", "https://assets/tgz", _sha(data),
                            sig_url="https://assets/sig")
 
 
@@ -273,7 +276,7 @@ def test_apply_update_hands_the_archive_and_its_signature_over_and_sets_pending(
                                                                                  monkeypatch):
     data = release_tgz("9.9.9")
     sig = keys.sig(data, version="9.9.9")
-    monkeypatch.setattr(updates, "_request", lambda url, accept: {"https://assets/tgz": data,
+    monkeypatch.setattr(ghub, "_request", lambda url, accept: {"https://assets/tgz": data,
                                                                   "https://assets/sig": sig}[url])
     services.apply_update(_release(data), hold="a1b2c3d4")
     assert services.db.get_state("update_pending") == "v9.9.9"
@@ -288,7 +291,7 @@ def test_apply_update_refused_by_the_host_service_says_why_and_clears_pending(se
     `update_pending` снят: ложного «не обновился до X» на следующем старте нет."""
     data = release_tgz("9.9.9")
     sig = keys.sig(data, version="9.9.9", **({"sig": base64.b64encode(bytes(64)).decode()} if case == "forged" else {}))
-    monkeypatch.setattr(updates, "_request", lambda url, accept: {"https://assets/tgz": data,
+    monkeypatch.setattr(ghub, "_request", lambda url, accept: {"https://assets/tgz": data,
                                                                   "https://assets/sig": sig}[url])
     release = _release(data)
     if case == "no_sig_asset":
@@ -310,7 +313,7 @@ def test_the_guest_instance_does_not_update_the_host(services, core_inproc, monk
     assert "apply_update" in guest.HOST_ONLY and "fleet_start" in guest.HOST_ONLY
     monkeypatch.setattr(config, "GUEST", True)
     assert services.guest_install_refusals() == []
-    monkeypatch.setattr(updates, "download_asset", lambda r: pytest.fail("гость качает поставку"))
+    monkeypatch.setattr(ghub, "download_asset", lambda r: pytest.fail("гость качает поставку"))
     with pytest.raises(ServiceError, match="На резерве это недоступно"):
         services.apply_update(_release(release_tgz()))
     assert core_inproc.calls == [] and not services.db.get_state("update_pending")
@@ -326,7 +329,7 @@ def test_a_server_step_refused_by_the_host_service_rolls_the_run_back_with_the_r
     monkeypatch.setattr(fleet.s, "update_block_reason", lambda release: "")
     data = release_tgz("3.5.0")
     fleet.releases(rel("v3.4.0", both=True), rel("v3.5.0", both=True))
-    monkeypatch.setattr(updates, "download_asset", lambda release: github.Asset(data))
+    monkeypatch.setattr(ghub, "download_asset", lambda release: Asset(data))
     fleet.start()
     out = fleet.tick()
     assert out.server == "apply"
@@ -378,10 +381,10 @@ def _release_json(tag: str, digest: str, *, sig: bool):
 
 
 def test_the_list_of_releases_carries_the_address_of_the_signature_asset(monkeypatch):
-    assert github.sig_asset_name() == "awg-bot.tgz.sig"
+    assert ghfetch.sig_asset_name() == "awg-bot.tgz.sig"
     listing = [_release_json("v1.0.0", "a" * 64, sig=False), _release_json("v1.1.0", "b" * 64, sig=True)]
-    monkeypatch.setattr(updates, "_request", lambda url, accept: json.dumps(listing).encode())
-    old, new = updates.list_releases(fetch_meta=False)
+    monkeypatch.setattr(ghub, "_request", lambda url, accept: json.dumps(listing).encode())
+    old, new = ghub.list_releases(fetch_meta=False)
     assert old.sig_url is None, "ассета подписи нет — подписи нет"
     assert new.sig_url == "https://dl/v1.1.0/awg-bot.tgz.sig" and new.asset_url == "https://api/assets/v1.1.0"
 
@@ -395,13 +398,13 @@ def test_the_download_brings_the_signature_next_to_the_archive(monkeypatch):
     def request(url, accept):
         seen.append(url)
         return {"https://a/tgz": data, "https://a/sig": b'{"v":1}'}[url]
-    monkeypatch.setattr(updates, "_request", request)
-    signed = updates.Release("v1.0.0", (1, 0, 0), "", "https://a/tgz", _sha(data), sig_url="https://a/sig")
-    got = updates.download_asset(signed)
+    monkeypatch.setattr(ghub, "_request", request)
+    signed = ghrel.Release("v1.0.0", (1, 0, 0), "", "https://a/tgz", _sha(data), sig_url="https://a/sig")
+    got = ghub.download_asset(signed)
     assert got == data and isinstance(got, bytes) and got.sig == b'{"v":1}'
     assert seen == ["https://a/tgz", "https://a/sig"]
     import dataclasses
-    plain = updates.download_asset(dataclasses.replace(signed, sig_url=None))
+    plain = ghub.download_asset(dataclasses.replace(signed, sig_url=None))
     assert plain == data and plain.sig == b""
 
 
@@ -410,11 +413,11 @@ def test_a_signature_that_did_not_download_stops_the_update_as_a_network_failure
 
     def request(url, accept):
         if url.endswith("sig"):
-            raise updates.UpdateError("GitHub не ответил")
+            raise ghrel.UpdateError("GitHub не ответил")
         return data
-    monkeypatch.setattr(updates, "_request", request)
-    with pytest.raises(updates.UpdateError, match="GitHub не ответил"):
-        updates.download_asset(updates.Release("v1.0.0", (1, 0, 0), "", "https://a/tgz", _sha(data),
+    monkeypatch.setattr(ghub, "_request", request)
+    with pytest.raises(ghrel.UpdateError, match="GitHub не ответил"):
+        ghub.download_asset(ghrel.Release("v1.0.0", (1, 0, 0), "", "https://a/tgz", _sha(data),
                                                sig_url="https://a/sig"))
 
 
@@ -435,6 +438,6 @@ def test_the_signature_address_survives_the_saved_list_of_releases(services, mon
 def test_the_signature_file_becomes_the_text_of_the_call(raw, want):
     """Что пришло с GitHub, уходит службе хоста как есть; длиннее предела и не
     ASCII — заведомо негодным текстом: решает она, а не агент."""
-    assert install.sig_text(raw) == want
+    assert updinstall.sig_text(raw) == want
     with pytest.raises(verify.Refused):
         verify.parse(b"?")

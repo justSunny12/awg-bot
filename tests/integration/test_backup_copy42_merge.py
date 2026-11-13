@@ -49,8 +49,8 @@ class Server:
         self.env.write_text(f"BOT_TOKEN=DUMMY-BOT-HERE\nADMIN_ID={admin}\n", encoding="utf-8")
 
     def merge(self, copy: Path) -> dict:
-        from awgbot.domain.backup import merge
-        return merge.run(str(copy), cur_db=str(self.db), conf_dir=str(self.conf), env_path=str(self.env),
+        from awgbot.domain.backup import mergeports
+        return mergeports.restore(str(copy), cur_db=str(self.db), conf_dir=str(self.conf), env_path=str(self.env),
                          awg_dir=str(self.awg), root_dir=str(self.gwroot), client_if="awg0")
 
 

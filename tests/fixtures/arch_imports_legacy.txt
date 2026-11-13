@@ -64,7 +64,6 @@ awgbot.bot.texts.client.subscription -> awgbot.agent.enums
 awgbot.bot.texts.client.subscription -> awgbot.domain.notices.subscription
 awgbot.bot.texts.fleet -> awgbot.domain.notices.backup
 awgbot.bot.texts.fleet -> awgbot.domain.notices.fleet
-awgbot.bot.texts.fleet -> awgbot.infra.updates
 awgbot.bot.texts.fmt -> awgbot.util.textfmt.base
 awgbot.bot.texts.gateway.panel -> awgbot.domain.notices.fleet
 awgbot.bot.texts.gateway.panel -> awgbot.runtime.linkclient

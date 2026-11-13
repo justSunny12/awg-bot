@@ -18,12 +18,10 @@ from awgbot.common.gwchan.gwservices import (BROWSE_DOMAIN, LINE_RES, MAX_OWN, M
 from awgbot.common.gwchan.gwservices import (_HOST_RE, _HOST_STRIP_RE, _NAME_RE,  # noqa: F401
                                              _NAME_STRIP_RE, _unescape)
 from awgbot.util import nets as nets_util
-from awgbot.infra import updates as _updates
+from awgbot.agent.updates.github.release import version_at_least  # noqa: F401 — сравнение версий живёт у обновлений
 from awgbot.infra import gwguard
 
 CONF_NAME = gwguard.PEER_SERVICES_CONF_NAME       # файл в /etc/dnsmasq.d на получателе
-
-version_at_least = _updates.version_at_least     # сравнение версий живёт у обновлений
 
 
 def render_dnsmasq(items, own_nets, digest: str = "", owner: str = "") -> str:

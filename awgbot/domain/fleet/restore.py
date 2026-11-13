@@ -18,8 +18,9 @@ import logging
 import os
 
 from awgbot.common import config
+from awgbot.agent.updates.github.release import UpdateError, parse_version
 from awgbot.domain.notices import fleet as notes_
-from awgbot.infra import updates
+from awgbot.domain.releases import github
 
 log = logging.getLogger(__name__)
 
@@ -37,7 +38,7 @@ def same_version(ver: str, cur: str, *, releases: bool = False) -> bool:
     полный номер X.Y.Z.P: хотфикс — тоже переход. Иначе (локальная сборка
     X.Y.Z.N) — по X.Y.Z, как раньше; не разобрана одна из двух (рабочая копия
     без версии) — без перехода."""
-    want, have = updates.parse_version(str(ver or "")), updates.parse_version(str(cur or ""))
+    want, have = parse_version(str(ver or "")), parse_version(str(cur or ""))
     if want is None or have is None:
         return True
     return want == have if releases else want[:3] == have[:3]
@@ -85,7 +86,7 @@ def plan_release_why(label: dict, installed: str | None = None, meta_cache: dict
            "from": cur, "digest": str(label.get("digest") or ""), "withdrawn": "", "release": None, "error": ""}
     if same_version(ver, cur, releases=installed_release and bool(out["digest"])):
         return out, "", {}
-    want, have = updates.parse_version(ver), updates.parse_version(cur)
+    want, have = parse_version(ver), parse_version(cur)
     out["kind"] = UP if want > have else DOWN
     digest = out["digest"]
     hexd = digest[7:] if digest.startswith("sha256:") else ""
@@ -93,9 +94,9 @@ def plan_release_why(label: dict, installed: str | None = None, meta_cache: dict
         return out, NOT_RELEASE, {}
     try:
         # метаданные тега бэкапа — всегда, даже на предрелизной сборке
-        releases = (updates.list_releases(meta_cache=dict(meta_cache), meta_tag=out["tag"]) if meta_cache
-                    else updates.list_releases(meta_tag=out["tag"]))
-    except updates.UpdateError:
+        releases = (github.list_releases(meta_cache=dict(meta_cache), meta_tag=out["tag"]) if meta_cache
+                    else github.list_releases(meta_tag=out["tag"]))
+    except UpdateError:
         return out, GITHUB_DOWN, {}
     rel = next((r for r in releases if r.version == want), None)
     if rel is None:
@@ -146,12 +147,12 @@ def fetch_release(rel: dict, dest_dir: str | None = None, name: str = RELEASE_FI
     «подпись от другого архива» вместо «подписи нет»)."""
     release = rel.get("release")
     if release is None:
-        raise updates.UpdateError(notes_.restore_github_down(rel.get("version") or ""))
+        raise UpdateError(notes_.restore_github_down(rel.get("version") or ""))
     try:
-        blob = updates.download_asset(release)
-    except updates.UpdateError as e:
+        blob = github.download_asset(release)
+    except UpdateError as e:
         log.warning("выпуск бэкапа %s не скачался: %s", release.tag, e)
-        raise updates.UpdateError(notes_.restore_fetch_failed(rel.get("version") or "")) from e
+        raise UpdateError(notes_.restore_fetch_failed(rel.get("version") or "")) from e
     d = dest_dir or str(config.BACKUP_DIR)
     os.makedirs(d, exist_ok=True)
     path = os.path.join(d, name)

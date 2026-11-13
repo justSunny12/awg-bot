@@ -9,7 +9,7 @@ from typing import Any, Optional
 
 from . import meta as _meta
 
-_SEMVER_RE = _version._SEMVER_RE          # прежнее имя: его реэкспортирует пакет прежнего пути
+_SEMVER_RE = _version._SEMVER_RE          # прежнее имя разбора версии
 
 # vMAJOR.MINOR.PATCH (ведущее «v» необязательно). Пре-релизные суффиксы не
 # поддерживаем сознательно — релизы строго числовые.

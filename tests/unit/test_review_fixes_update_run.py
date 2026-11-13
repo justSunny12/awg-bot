@@ -250,11 +250,11 @@ def test_the_self_update_spawns_the_same_update_verb_outside_the_cgroup(core_inp
     (а он — сторожа) транзиентным юнитом — его запускает служба хоста; архив —
     в её файле, шаг — в окружении."""
     import hashlib
-    from awgbot.infra import updates
+    from awgbot.domain import updinstall
     from tests.corekit import installer_units, release_tgz
     blob = release_tgz("3.5.0")
     sha = hashlib.sha256(blob).hexdigest()
-    updates.apply(blob, hold="a1b2c3d4", sha256=sha)
+    updinstall.apply(blob, hold="a1b2c3d4", sha256=sha)
     (unit,) = installer_units(core_inproc.host)
     verb, path = unit.args
     assert verb == "update" and core_inproc.host.files[path].data == blob

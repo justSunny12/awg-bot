@@ -36,7 +36,9 @@ from awgbot.common import config
 from awgbot.domain.fleet import order
 from awgbot.domain.fleet import server as fleet_server
 from awgbot.domain.services import agentports_updates_self, agentports_updates_server
-from awgbot.infra import updates
+from awgbot.agent.updates.github import release as ghrel
+from awgbot.domain.releases import github as ghub
+from awgbot.domain import updinstall
 from awgbot.util.rsvpkg.bot import GUEST_STATE
 from tests.unit import _fleet_common as _fc
 from tests.unit._fleet_common import rel
@@ -91,8 +93,8 @@ def test_the_eleven_keys_are_written_and_read_through_the_kernel(services, tmp_p
     assert m.check_recent() is True and m.state().checked is not None
     assert '"version": "4.9.0"' in (_key(services, _common.CHECKED_KEY) or "")
 
-    own = updates.Release(tag="v4.9.0", version=(4, 9, 0), body="", asset_url="u", sha256=SHA)
-    newer = updates.Release(tag="v5.0.0", version=(5, 0, 0), body="", asset_url="u", sha256=SHA)
+    own = ghrel.Release(tag="v4.9.0", version=(4, 9, 0), body="", asset_url="u", sha256=SHA)
+    newer = ghrel.Release(tag="v5.0.0", version=(5, 0, 0), body="", asset_url="u", sha256=SHA)
     m.store([own, newer], {"v5.0.0": {"schema": 1}, "v1.0.0": {"schema": 1}})
     assert [r.tag for r in m.cached_releases() or []] == ["v4.9.0", "v5.0.0"]
     assert m.meta_cache() == {"v5.0.0": {"schema": 1}}
@@ -104,8 +106,8 @@ def test_the_eleven_keys_are_written_and_read_through_the_kernel(services, tmp_p
     assert services.update_to_notify(newer) is newer and _key(services, _common.NOTIFIED_KEY) == "v5.0.0"
 
     monkeypatch.setattr(services, "update_block_reason", lambda release: "")
-    monkeypatch.setattr(updates, "download_asset", lambda r: b"DUMMY")
-    monkeypatch.setattr(updates, "apply", lambda blob, hold="", sha256="", sig=b"": None)
+    monkeypatch.setattr(ghub, "download_asset", lambda r: b"DUMMY")
+    monkeypatch.setattr(updinstall, "apply", lambda blob, hold="", sha256="", sig=b"": None)
     services.apply_update(newer)
     assert _key(services, _common.PENDING_KEY) == "v5.0.0"
     m.clear_pending()
@@ -177,7 +179,7 @@ def test_the_prior_methods_and_the_contract_call_one_module(services, monkeypatc
 
 
 def test_a_patch_on_the_instance_reaches_the_module_of_the_agent(services, monkeypatch):
-    target = updates.Release(tag="v9.9.9", version=(9, 9, 9), body="", asset_url="u", sha256=SHA)
+    target = ghrel.Release(tag="v9.9.9", version=(9, 9, 9), body="", asset_url="u", sha256=SHA)
     monkeypatch.setattr(services, "update_next", lambda: target)
     got = services.agent.updates_self.check()
     assert got.target is not None and got.target.tag == "v9.9.9"

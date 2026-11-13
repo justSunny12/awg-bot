@@ -8,7 +8,7 @@ import copy
 
 from awgbot.domain import gwchecks as gc
 from awgbot.domain.gateway import GwCheck, GwStatus
-from awgbot.infra import updates
+from awgbot.agent.updates.github import release as ghrel
 
 
 # ── состояние хоста ──────────────────────────────────────────────────────────
@@ -101,7 +101,7 @@ def _ssh(**kw) -> dict:
 _OWN_OFF = {"active": False, "state": "off"}
 
 
-_RELEASE = updates.Release(
+_RELEASE = ghrel.Release(
     tag="v1.2.4", version=(1, 2, 4), asset_url=None, sha256=None,
     body="### Шлюз\n- панель: строка SSH с владельцем порта\n- «🔀 VPN-транзит»: свои списки листаются\n"
          "### Исправлено\n- итог применения конфигурации не терял строку почты\n\n#requires_gw_1.2.0")

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import sqlite3
+from typing import Any
 
 from .. import plan as _plan
 
@@ -21,7 +22,7 @@ def blocked_addresses(db_path: str) -> list[str]:
         con.close()
 
 
-def build_report(p, db_path: str, lost: list[dict], rechecked: dict) -> dict:
+def build_report(p: _plan.Plan, db_path: str, lost: list[dict[str, Any]], rechecked: dict[str, int]) -> dict[str, Any]:
     return {"line": p.line, "empty": p.empty, "created_at": p.created_at,
             "slots": [{"slot": s.slot, "case": s.case, "name": s.name, "label": s.label, "link_if": s.link_if}
                       for s in p.slots],
