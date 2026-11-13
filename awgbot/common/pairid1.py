@@ -68,7 +68,7 @@ BELOW_FLOOR_SPOKEN: Final[frozenset[str]] = frozenset({
     "open_eph", "up", "taken", "down", "back_req", "back", "resume", "wiped", "gone", "evict", "blocks", "pult_back",
 })
 # Поля слова `st`, которые ей не кладутся.
-BELOW_FLOOR_ST_DROPPED: Final[frozenset[str]] = frozenset({"jrn", "quo", "rfp", "exposed", "tg_pult", "admin"})
+BELOW_FLOOR_ST_DROPPED: Final[frozenset[str]] = frozenset({"jrn", "quo", "rfp", "exposed", "tg_pult", "admin", "you"})
 
 # Пакет `pkg4`: метка формата в заголовке — версия записи 3 (прежний пакет процесс открытия
 # отвергает до разбора); части под ключом пакета. Часть `ui` — живое меню и служебные

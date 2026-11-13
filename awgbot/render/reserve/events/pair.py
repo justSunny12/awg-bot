@@ -1,6 +1,6 @@
 """pair.py — шаблоны событий связи пары серверов (`reservePair`): связь с
 резервом, сопряжение и его снятие, совместимость направлений, администратор
-второго сервера, шлюзы и резерв, пакеты гостевой зоны."""
+второго сервера, шлюзы и резерв, пакеты гостевой зоны, адреса сторон пары."""
 from __future__ import annotations
 
 from awgbot.proto import events as ev
@@ -46,9 +46,19 @@ def _gateways_all_down(s: Shown) -> str:
     return gw.gateways_reserve_all_down(text(s, "peer"), text(s, "since"), tz=s.tz)
 
 
+@template(ev.evt_reservePair_own_address_differs)
+def _own_address_differs(s: Shown) -> str:
+    return pair.own_address_differs(text(s, "peer"), text(s, "seen"), text(s, "own"))
+
+
 @template(ev.evt_reservePair_paired)
 def _paired(s: Shown) -> str:
     return words.linked(text(s, "peer"), text(s, "bot"))
+
+
+@template(ev.evt_reservePair_peer_address_changed)
+def _peer_address_changed(s: Shown) -> str:
+    return pair.peer_address_changed(text(s, "peer"), text(s, "addr"))
 
 
 @template(ev.evt_reservePair_peer_down)

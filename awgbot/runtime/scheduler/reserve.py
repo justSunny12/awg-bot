@@ -236,7 +236,8 @@ def setup_reserve_jobs(scheduler, services, bot) -> None:
         from awgbot.runtime import rsvactions
         for fn, what in ((services.reserve_record_watch_tick, "надзор записи"),
                          (services.reserve_return_notify_tick, "уведомление о возврате"),
-                         (services.reserve_tools_tick, "пакеты зоны")):
+                         (services.reserve_tools_tick, "пакеты зоны"),
+                         (services.reserve_endpoint_tick, "адрес второй стороны линка пары")):
             try:
                 notes = await asyncio.to_thread(fn)
                 if notes:

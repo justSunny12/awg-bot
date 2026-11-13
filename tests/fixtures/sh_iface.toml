@@ -118,6 +118,7 @@ self = []
 "--rekey-revert" = "прежние ключи назад"
 "--rekey-drop" = ".prev и .next прочь"
 "--set-peer" = "адрес второй стороны в живой конфиг"
+"--set-endpoint" = "новый адрес второй стороны в живой конфиг, линк не переподнят"
 "--rollback" = "линк пары снят целиком"
 "--adopt" = "конфиг уже лежит (восстановление): юнит и подъём"
 "--reassert" = "ExecStart юнита: поднять, если не поднят"
@@ -164,6 +165,7 @@ stage = ["ok"]
 join = ["ok"]
 rekey = ["committed", "dropped", "reverted", "staged"]
 peer = ["set"]
+endpoint = ["set"]
 rollback = ["ok"]
 adopt = ["ok"]
 
@@ -701,7 +703,7 @@ env = ["ADMIN_IPS"]
 [core."awgbot/core/link/pair.py".calls."reserve-pair-setup.sh"]
 modes = []
 modes_from = "awgbot.core.link.api:Api.pair_run:mode"
-literal = ["join", "rekey-commit", "rekey-drop", "rekey-stage", "rollback", "set-peer", "stage"]
+literal = ["join", "rekey-commit", "rekey-drop", "rekey-stage", "rollback", "set-endpoint", "set-peer", "stage"]
 env = ["CONF_DIR"]
 how_from = "awgbot.core.link.pair:HOW_RE"
 

@@ -55,6 +55,13 @@ CASES = [
     Case(S, "set-peer.bad-obf", ("--set-peer",),
          env={"PAIR_PRIV": key("setpriv"), "PAIR_PEER_PUB": key("setpeer"), **OBF_ENV, "H1": "1-2;x"},
          seed=LIVE),
+    # новый адрес второй стороны: всё прочее и штамп — из живого конфига, линк не трогается
+    Case(S, "set-endpoint", ("--set-endpoint",), env={"PAIR_ENDPOINT": "203.0.113.7:47101"},
+         seed=LIVE, links=("awgpair",)),
+    Case(S, "set-endpoint.rekey", ("--set-endpoint",), env={"PAIR_ENDPOINT": "203.0.113.7:47101"},
+         seed={**LIVE, f"{CONF}.next": (pair_conf("new", psk=True), 0o600)}, links=("awgpair",)),
+    Case(S, "set-endpoint.bad", ("--set-endpoint",), env={"PAIR_ENDPOINT": "203.0.113.7:47101\nPostUp = id"},
+         seed=LIVE, links=("awgpair",)),
     Case(S, "rollback", ("--rollback",),
          seed={**LIVE, f"{CONF}.prev": (pair_conf("prev"), 0o600)}, links=("awgpair",)),
     # восстановление: конфиг есть, юнита и копии скрипта нет

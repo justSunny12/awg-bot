@@ -18,6 +18,7 @@ from __future__ import annotations
 from awgbot.render.reserve import pair as _pair
 from awgbot.render.reserve.pair import (direction_off, direction_on, pair_same_base, pair_unconfirmed, peer_admin_changed,
                                         peer_admin_clash, peer_unpaired, peer_up, zone_tools_failed)
+from awgbot.render.reserve.pair import own_address_differs, peer_address_changed  # noqa: F401  — те же объекты
 from awgbot.util import timeutil
 
 from .reserve_fmt import _e, _n, _when

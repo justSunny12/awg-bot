@@ -6,9 +6,10 @@ session.py — часть пакета reserve (см. __init__): что серв
 строке пары, в сопряжении — всегда), принявший подключается к адресу
 пригласившего. Секрет канала — PSK линка пары после сопряжения, закрытый ключ
 стороны принявшего до него. `st` — что сторона говорит о себе: готовность,
-имя, версия, возможности, поколение AWG, порты пользователей, собственный адрес,
-состояния направлений, что знаю о его пакете, `admin_id` (и описатель
-администратора `admin` — стороне новой формы), открыл ли его админ мой бот.
+имя, версия, возможности, поколение AWG, порты пользователей, собственный
+адрес и где вижу вторую сторону, состояния направлений, что знаю о его пакете,
+`admin_id` (и описатель администратора `admin` — стороне новой формы), открыл ли
+его админ мой бот.
 Уходит в начале сессии и по смене любого поля; стороне без `id1` — урезанным.
 """
 from __future__ import annotations
@@ -142,7 +143,8 @@ def reserve_st_body(self, peer_caps: list | None = None) -> dict:
             **({"quo": quo} if (quo := self._quo_st_part()) else {}),
             **({"rfp": rfp} if (rfp := self._rfp_st_part()) else {}),
             **({"exposed": ex} if (ex := self.reserve_exposed_st_part()) else {}),
-            **({"tg_pult": at} if (at := self.reserve_pult_st()) else {})}   # Telegram моего бота у меня (пульт)
+            **({"tg_pult": at} if (at := self.reserve_pult_st()) else {}),   # Telegram моего бота у меня (пульт)
+            **({"you": you} if (you := self.reserve_you_st()) else {})}   # где я её вижу (session/endpoint)
     # второй стороне без id1 — урезанное (pair/floor): её матрица сама увидит, что переезда с ней нет
     below = compat.peer_below_floor({"caps": peer_caps}) if peer_caps else self.reserve_peer_below_floor()
     return st_below_floor(body) if below else body
@@ -327,6 +329,7 @@ def reserve_st_in(self, body: dict) -> list[Notification]:
         if said:
             self._peer_admin_take(said, peer["name"] or row.get("name") or "резерв")
         self._reserve_compat_notes(peer)                 # совместимость направлений — событиями
+        self.reserve_self_seen_in(body.get("you"), peer["name"] or row.get("name") or "резерв")   # мой адрес её глазами
     # мой ключ мог стать известен второму серверу без моего K (точки, код) — поколение сменить
     notes.extend(self.reserve_exposed_in(body.get("exposed")))
     notes.extend(self.reserve_keep_st_in(body.get("in_keep")))   # у резерва сбой после смены моей записи

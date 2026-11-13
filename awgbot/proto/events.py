@@ -182,7 +182,9 @@ evt_reservePair_direction_on: Final = "evt_reservePair_direction_on"
 evt_reservePair_gateway_link_down: Final = "evt_reservePair_gateway_link_down"
 evt_reservePair_gateway_link_up: Final = "evt_reservePair_gateway_link_up"
 evt_reservePair_gateways_all_down: Final = "evt_reservePair_gateways_all_down"
+evt_reservePair_own_address_differs: Final = "evt_reservePair_own_address_differs"
 evt_reservePair_paired: Final = "evt_reservePair_paired"
+evt_reservePair_peer_address_changed: Final = "evt_reservePair_peer_address_changed"
 evt_reservePair_peer_down: Final = "evt_reservePair_peer_down"
 evt_reservePair_peer_up: Final = "evt_reservePair_peer_up"
 evt_reservePair_same_base: Final = "evt_reservePair_same_base"
@@ -398,7 +400,9 @@ CATALOG: Final[Mapping[str, tuple[str, ...]]] = {
     evt_reservePair_gateway_link_down: (),
     evt_reservePair_gateway_link_up: (),
     evt_reservePair_gateways_all_down: (),
+    evt_reservePair_own_address_differs: (),
     evt_reservePair_paired: (),
+    evt_reservePair_peer_address_changed: (),
     evt_reservePair_peer_down: (),
     evt_reservePair_peer_up: (),
     evt_reservePair_same_base: (),

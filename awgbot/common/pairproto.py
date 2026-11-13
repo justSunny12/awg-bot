@@ -99,7 +99,9 @@ PAIR_KINDS: dict[str, tuple[str, dict[str, tuple[type, int | None]]]] = {
                             "admin": (_L, None),
                             # линия совместимости стороны: матрица направлений сверяет её с настоящей линией
                             # второго сервера; прежняя сторона поля не шлёт и незнакомое поле пропускает
-                            "floor": (_S, 24)}),
+                            "floor": (_S, 24),
+                            # где я тебя вижу: адрес без порта, с которого ядро видит вторую сторону
+                            "you": (_S, MAX_HOST)}),
     "ping":         (BOTH, {"n": (_S, 32)}),
     "pong":         (BOTH, {"n": (_S, 32)}),
     "slots":        (BOTH, {"slots": (_L, MAX_LIST)}),
@@ -213,7 +215,7 @@ def kinds_for(proto: str) -> dict[str, tuple[str, dict[str, tuple[type, int | No
 # поля, которых может не быть (добавлены внутри линии; отсутствие — ложь/пусто)
 OPTIONAL: dict[str, frozenset[str]] = {"st": frozenset({"healthy", "can_return", "in_kind", "mem_free", "online", "in_by", "zone",
                                                      "jrn", "quo", "rfp", "exposed", "in_tg", "in_keep",
-                                                     "tg_pult", "floor", "admin"}),
+                                                     "tg_pult", "floor", "admin", "you"}),
                                    "pair_eph": frozenset({"floor"}),
                                    "down": frozenset({"rec"}),
                                    "ask": frozenset({"kind"}), "up": frozenset({"oid"}), "taken": frozenset({"oid"}),

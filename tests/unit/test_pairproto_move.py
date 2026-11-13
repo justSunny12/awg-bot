@@ -155,7 +155,8 @@ def test_the_optional_fields_are_only_the_listed_ones_of_st_and_state():
                                             "in_keep",   # in_keep — приём сорвался после смены записи
                                             "tg_pult",   # tg_pult — Telegram моего бота у меня, пользователи у второй (пульт)
                                             "floor",   # floor — линия совместимости стороны; 4.2.0 её не называет
-                                            "admin"}),   # admin — администратор описателем; стороне прежнего выпуска не идёт
+                                            "admin",   # admin — администратор описателем; стороне прежнего выпуска не идёт
+                                            "you"}),   # you — где я тебя вижу; стороне прежнего выпуска не идёт
                            "pair_eph": frozenset({"floor"}),
                            "down": frozenset({"rec"}),   # rec — запись на резерве, основе вернуть её себе
                            "ask": frozenset({"kind"}),

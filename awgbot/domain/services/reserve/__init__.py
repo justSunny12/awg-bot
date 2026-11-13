@@ -15,6 +15,8 @@ reserve — взаимный резерв серверов AWG на сторон
 - `session` — что сервисы отдают каналу пары (`hello`, `st`) и принимают из
   него, готовность направлений;
 - `liveness` — живость линка пары (пропуски keepalive, проба по подозрению);
+- `endpoint` — адреса сторон линка пары: адрес второй стороны в конфиг линка,
+  «где я тебя вижу» в `st`, сверка своего адреса;
 - `screen` — данные экранов раздела «🛟 Резерв»;
 - `peeradmin` — роль админа второго сервера (и общий админ обоих серверов,
   и он же пользователь этого — «👤 Меню пользователя»);
@@ -86,6 +88,7 @@ from __future__ import annotations
 from .away import ReserveAwayMixin
 from .codewin import ReserveCodeWindowMixin
 from .dns import ReserveDnsMixin
+from .endpoint import ReserveEndpointMixin
 from .guest import ReserveGuestMixin
 from .gwside import ReserveGwSideMixin
 from .inbound import ReserveInboundMixin
@@ -130,7 +133,7 @@ from .words import ReserveWordsMixin
 
 
 class ReserveMixin(ReserveStateMixin, ReserveKeysMixin, ReserveInviteMixin, ReservePairingMixin,
-                   ReserveSessionMixin, ReserveLivenessMixin, ReserveScreenMixin, ReservePeerAdminMixin, ReservePackageMixin, ReserveUnpairMixin,
+                   ReserveSessionMixin, ReserveLivenessMixin, ReserveEndpointMixin, ReserveScreenMixin, ReservePeerAdminMixin, ReservePackageMixin, ReserveUnpairMixin,
                    ReserveGuestMixin, ReserveDnsMixin, ReserveOutboundMixin, ReserveInboundMixin, ReserveNotifyMixin,
                    ReserveTrafficMixin, ReserveAwayMixin, ReserveGwSideMixin, ReserveZoneLinksMixin, ReserveGwGuestMixin,
                    ReserveOpeningMixin, ReserveRfZoneMixin, ReserveRfPeerMixin, ReserveTgPoolMixin, ReserveMergeOpsMixin,

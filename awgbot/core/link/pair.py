@@ -1,9 +1,9 @@
 """pair.py — линк пары серверов (резерв): скрипт `reserve-pair-setup.sh` под core.
 
 Режимы — закрытый перечень (`PairMode`): приглашение, принятие, смена ключей
-после кода, снятие. Ключи второй стороны и PSK идут скрипту окружением (в
-аргументах их нет), каждый — по форме ключа WireGuard; файлов скрипту агент
-не даёт. Каталог конфигов — константа core.
+после кода, новый адрес второй стороны (без переподъёма линка), снятие. Ключи
+второй стороны и PSK идут скрипту окружением (в аргументах их нет), каждый — по
+форме ключа WireGuard; файлов скрипту агент не даёт. Каталог конфигов — константа core.
 
 Режимы `stage` и `rekey-stage` создают ключи и печатают их строками
 `КЛЮЧ=значение`: агент везёт их второй стороне (приглашение, тело `pair_ok`).
@@ -22,7 +22,7 @@ from awgbot.core.os.gate import Gate
 from awgbot.core.os.host import Host
 
 SCRIPT: Final = "reserve-pair-setup.sh"
-HOW_RE: Final = re.compile(r"^(stage|join|rekey|peer|rollback): (.+)$", re.M)
+HOW_RE: Final = re.compile(r"^(stage|join|rekey|peer|endpoint|rollback): (.+)$", re.M)
 OBF_KEYS: Final = ("JC", "JMIN", "JMAX", "S1", "S2", "S3", "S4", "H1", "H2", "H3", "H4")
 # что скрипт читает из окружения и что называет агент: ключ → форма значения
 FORMS: Final[Mapping[str, R.Form]] = {

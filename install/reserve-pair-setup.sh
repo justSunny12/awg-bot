@@ -41,6 +41,10 @@
 #                   пригласившему: тот до этого слова живёт на ключах
 #                   приглашения, и ответ по линку на новых ключах до него не
 #                   дошёл бы
+#   --set-endpoint  адрес второй стороны (PAIR_ENDPOINT host:port) в живой конфиг —
+#                   тот, с которого её уже видит ядро; остальное, штамп тоже, из
+#                   конфига как было; линк не переподнимается; идёт смена ключей
+#                   (есть .next) — отказ
 #   --rollback   снять линк и конфиг (отмена приглашения, срок, третий код,
 #                удаление пары, пара без подтверждения сессией за 10 минут)
 #   --adopt      конфиг есть (восстановление из бэкапа): копия скрипта, юнит,
@@ -55,7 +59,7 @@
 # Снимают линк, юнит и копию ещё awg-bot uninstall и переустановка со сносом
 # данных (--down, затем файлы).
 #
-# Кто запускает. Режимы --stage, --join, --set-peer, --rekey-stage,
+# Кто запускает. Режимы --stage, --join, --set-peer, --set-endpoint, --rekey-stage,
 # --rekey-commit, --rekey-drop и --rollback по решению бота запускает core
 # (link.pair_run, awgbot/core/link/pair.py) копией из каталога поставки: режим —
 # из закрытого перечня, окружение — только ключи этого скрипта по форме
@@ -267,6 +271,34 @@ case "$mode" in
         rm -f "$CONF.prev"
         say "peer: set"
         ;;
+    --set-endpoint)
+        need_root; [ -f "$CONF" ] || die "конфига линка пары нет"
+        # .next несёт прежний Endpoint и при коммите лёг бы поверх — правило агента повторит после смены
+        [ -f "$CONF.next" ] && die "идёт смена ключей"
+        [ -n "${PAIR_ENDPOINT:-}" ] || die "нет адреса в окружении"
+        # всё, кроме Endpoint, — из живого конфига: ключи, PSK, обфускация, порт, keepalive и штамп те же
+        _addr="$(awk -F'[ /]+' '/^Address/{print $3; exit}' "$CONF")"
+        _paddr="$(awk -F'[ /]+' '/^AllowedIPs/{print $3; exit}' "$CONF")"
+        _priv="$(awk '/^PrivateKey/{print $3; exit}' "$CONF")"
+        _ppub="$(awk '/^PublicKey/{print $3; exit}' "$CONF")"
+        _psk="$(awk '/^PresharedKey/{print $3; exit}' "$CONF")"
+        _port="$(awk '/^ListenPort/{print $3; exit}' "$CONF")"; [ -n "$_port" ] && PAIR_PORT="$_port"
+        _ka="$(awk '/^PersistentKeepalive/{print $3; exit}' "$CONF")"
+        case "$_ka" in ''|*[!0-9-]*|-*|*-|*-*-*) ;; *) PAIR_KEEPALIVE="$_ka" ;; esac
+        _stamp="$(sed -n "s/^${STAMP_PREFIX}//p" "$CONF" | head -n1)"
+        for v in Jc:JC Jmin:JMIN Jmax:JMAX S1:S1 S2:S2 S3:S3 S4:S4 H1:H1 H2:H2 H3:H3 H4:H4; do
+            _x="$(awk -v k="${v%%:*}" '$1 == k && $2 == "=" {print $3; exit}' "$CONF")"
+            eval "${v#*:}=\$_x"
+        done
+        check_values "$_addr" "$_priv" "$_ppub" "$_paddr" "$_psk" "$PAIR_ENDPOINT"   # до записи: отказ — файл как был
+        # линк уже на этом адресе (ядро его и показало): конфиг — новым файлом и подменой, интерфейс не трогается
+        write_conf "$CONF.ep" "$_addr" "$_priv" "$_ppub" "$_paddr" "$_psk" "$PAIR_ENDPOINT" "$_stamp"
+        # обрезанный файл (кончилось место) живой конфиг не подменяет: последняя строка — keepalive
+        [ "$(tail -n 1 "$CONF.ep" 2>/dev/null)" = "PersistentKeepalive = $PAIR_KEEPALIVE" ] \
+            || { rm -f "$CONF.ep"; die "конфиг линка пары не записался"; }
+        mv -f "$CONF.ep" "$CONF"
+        say "endpoint: set"
+        ;;
     --rollback)
         need_root
         systemctl disable --now awg-pair.service >/dev/null 2>&1 || true
@@ -288,5 +320,5 @@ case "$mode" in
         else say "conf=absent"; fi
         ip link show "$PAIR_IF" >/dev/null 2>&1 && say "link=up" || say "link=down"
         ;;
-    *) say "использование: $0 --stage|--join|--rekey-stage|--rekey-commit|--rekey-revert|--rekey-drop|--set-peer|--rollback|--adopt|--reassert|--down|--status"; exit 2 ;;
+    *) say "использование: $0 --stage|--join|--rekey-stage|--rekey-commit|--rekey-revert|--rekey-drop|--set-peer|--set-endpoint|--rollback|--adopt|--reassert|--down|--status"; exit 2 ;;
 esac

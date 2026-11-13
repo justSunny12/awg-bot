@@ -15,7 +15,8 @@ RSV_ARG = 1024
 # режимы скрипта линка слота, которые зовёт агент (полная постановка и режимы юнита — не здесь)
 SlotMode = Literal["reassert", "adopt", "join-stage", "join-revert", "join-drop", "rekey", "rollback",
                    "rekey-stage", "rekey-commit", "rekey-revert", "rekey-drop"]
-PairMode = Literal["stage", "join", "set-peer", "rekey-stage", "rekey-commit", "rekey-drop", "rollback"]   # линк пары
+PairMode = Literal["stage", "join", "set-peer", "set-endpoint", "rekey-stage", "rekey-commit", "rekey-drop",
+                   "rollback"]   # линк пары
 SLOT_ENV_VALUE = 8192                    # значение окружения скрипта линка слота: строка I1 длиннее обычной
 
 
