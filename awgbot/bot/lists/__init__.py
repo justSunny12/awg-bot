@@ -23,7 +23,6 @@ msgs — учёт сообщений со ссылками, «Скрыть» и 
 """
 from __future__ import annotations
 
-import importlib
 import logging
 from dataclasses import dataclass, field
 from typing import Awaitable, Callable
@@ -70,9 +69,9 @@ def register(kind: Kind) -> Kind:
 
 def _load() -> None:
     """Все модули видов — импортом (регистрируются при нём); повторный импорт
-    бесплатен, а ранний импорт одного модуля видов остальных не прячет."""
-    for mod in ("agent", "server", "slots", "snap"):       # виды регистрируются при импорте
-        importlib.import_module(f"{__name__}.kinds.{mod}")
+    бесплатен, а ранний импорт одного модуля видов остальных не прячет. Импорт —
+    здесь, а не в шапке: модули видов берут реестр из этого пакета."""
+    from .kinds import agent, server, slots, snap  # noqa: F401 — виды регистрируются при импорте
 
 
 def kind_for(name: str, role: str) -> Kind | None:

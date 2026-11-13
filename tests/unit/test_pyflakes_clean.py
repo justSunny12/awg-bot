@@ -34,7 +34,7 @@ ROOT = Path(__file__).resolve().parents[2]
 DIRS = ("awgbot", "tools", "tests")
 
 # (путь от корня, кусок текста предупреждения) — осознанные исключения
-ALLOWED: set[tuple[str, str]] = set()    # исключений нет: модули видов списков грузятся через importlib
+ALLOWED: set[tuple[str, str]] = set()    # исключений нет
 
 
 _NOQA_F401 = re.compile(r"#\s*noqa:\s*(?:[A-Z]+[0-9]+\s*,\s*)*F401\b")

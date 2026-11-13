@@ -240,7 +240,7 @@ def test_the_start_list_is_the_old_tree_with_the_stage_one_moves():
 # ── механика загрузки кода в новых частях ──────────────────────────────────
 
 LOADER_EXCEPTIONS = ROOT / "tests" / "fixtures" / "arch_loader_exceptions.txt"
-LOADER_EXCEPTIONS_PIN = ("a02a9d6613e68f26812b7c4d9d40971c8c34fa5e77dc4697759edb21be75a17e", 3)
+LOADER_EXCEPTIONS_PIN = ("d0fb79b4f11c252d0e7e6bfd8629af418e16e12a591690f67fe139a30e03b8b3", 0)
 
 
 def _in_parts() -> list[Path]:
@@ -347,11 +347,25 @@ def test_the_loader_list_guard_catches_newcomers_stale_tokens_and_new_files():
             parse_exceptions([bad])
 
 
-def test_the_tree_scan_sees_the_legacy_loaders_in_the_bot():
-    """Сторож не зелёный по пустоте: сегодняшние законные места находятся
-    сканером (иначе перечень сверялся бы с ничем)."""
-    found, _ = _found_in_tree()
-    assert {"awgbot/bot/sections/__init__.py", "awgbot/bot/lists/__init__.py"} <= set(found), found
+def test_the_tree_scan_reaches_the_former_loaders_and_would_see_them_again():
+    """Сторож не зелёный по пустоте: перечень исключений пуст, но сканер обходит
+    файлы бота, где жила загрузка по строке, и поймал бы её прежний вид в каждом."""
+    scanned = {str(p.relative_to(ROOT)) for p in _in_parts()}
+    former = {
+        "awgbot/bot/lists/__init__.py":
+            "import importlib\nfor mod in ('agent', 'snap'):\n    importlib.import_module(f'{__name__}.kinds.{mod}')\n",
+        "awgbot/bot/sections/__init__.py":
+            "import importlib\ndef f(br):\n    mod, _, fn = br.main_screen.partition(':')\n"
+            "    return getattr(importlib.import_module(mod), fn)\n",
+        "awgbot/bot/sections/root.py":
+            "async def f(br, services):\n    import importlib\n    mod, _, fn = br.root_text.partition(':')\n"
+            "    return await getattr(importlib.import_module(mod), fn)(services)\n",
+    }
+    assert set(former) <= scanned, sorted(set(former) - scanned)
+    for path, src in former.items():
+        assert loader_tokens(dynamic_tricks(ROOT / path, src)) == {"importlib", "import_module"}, path
+    found, detail = _found_in_tree()
+    assert not found, detail
 
 
 def test_the_dynamic_scan_sees_every_trick():

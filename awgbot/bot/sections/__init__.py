@@ -25,8 +25,6 @@ InlineKeyboardMarkup` (по аннотации построитель наход
 """
 from __future__ import annotations
 
-import importlib
-
 from aiogram import Router
 from aiogram.filters import Filter
 from aiogram.fsm.context import FSMContext
@@ -37,6 +35,7 @@ from awgbot.bot import ui
 from awgbot.bot import texts
 from awgbot.bot.filters import RoleFilter
 from awgbot.bot.handlers.common import edit_nav
+from awgbot.bot.handlers.rolefns import role_fn
 from awgbot.bot.screens import with_note
 
 from .base import Confirm, Ctx
@@ -103,22 +102,16 @@ def cycle_values(key: str):
     return None
 
 
-def _role_screen_fn(br):
-    mod, _, fn = br.role_screens.partition(":")
-    return getattr(importlib.import_module(mod), fn)
-
-
 async def main_screen(br, services, chat_id: int):
-    """(text, markup) главного экрана роли — br.main_screen."""
-    mod, _, fn = br.main_screen.partition(":")
-    return await getattr(importlib.import_module(mod), fn)(services, chat_id)
+    """(text, markup) главного экрана роли — br.main_screen (функция по имени — handlers/rolefns)."""
+    return await role_fn(br.main_screen)(services, chat_id)
 
 
 async def screen(sec: str, br, services, key: str = ""):
     """(text, markup) раздела: модульный — его screen(br, …), ролевой — экраны роли."""
     if available(br, sec):
         return await SECTIONS[sec].screen(br, services, key)
-    return await _role_screen_fn(br)(sec, services, key)
+    return await role_fn(br.role_screens)(sec, services, key)
 
 
 async def render(cb: CallbackQuery, br, services, sec: str, key: str = "", note: str = "") -> None:
