@@ -1015,7 +1015,8 @@ class Wire:
         info = Info.from_dict({"hs": 37, "flow": True, "at": "2023-11-14T22:13:00+03:00"}) \
             if hasattr(Info, "from_dict") else None
         for w, inf in (("see", info), ("uns", None)):
-            voter = types.SimpleNamespace(epoch=12, info=lambda inf=inf: inf, said_no=lambda now: None)
+            # le — эпоха последнего ответа сервера: её несёт только гостевой канал, сюда она не идёт
+            voter = types.SimpleNamespace(epoch=12, info=lambda inf=inf: inf, said_no=lambda now: None, le=None)
             sect = {"g": 4, "views": {}}
             obj = _mixin(gq.GatewayQuorumMixin, quorum_section=lambda s: dict(sect), _QUO_STORE=str(store),
                          _pledge_store=lambda s, name, rec: None)
@@ -1135,6 +1136,36 @@ class Wire:
         return {"pair": {"spec": spec, "packed": lines},
                 "guest": {"spec": gspec, "packed": glines}}
 
+    def guest_extra(self) -> dict | None:
+        """Гостевой канал сверх словаря 4.2.0 (`pairproto.GUEST_EXTRA`): поля и `qview` шлюза
+        резерву без поля `le` (сервер ещё не отвечал) и с ним — настоящим взглядом голосующего
+        шлюза (domain/gateway/reserve/quorum), строка — тем же конвертом, что у гостевого
+        клиента. Только текущим деревом: у выпуска 4.2.0 этих полей нет — None (README,
+        current-only.json)."""
+        pp, gl = self.pairproto, self.gwlink
+        extra = getattr(pp, "GUEST_EXTRA", None)
+        if extra is None:
+            return None
+        from awgbot.domain.gateway.reserve import quorum as gq
+        from awgbot.util.quorum.probe import Info
+        gkey = pp.guest_key(DUMMY_RSV_PSK)
+        info = Info.from_dict({"hs": 37, "flow": True, "at": "2023-11-14T22:13:00+03:00"})
+        rows: list[dict] = []
+        for le in (None, 13):
+            voter = types.SimpleNamespace(epoch=12, info=lambda: info, said_no=lambda now: None, le=le)
+            sect = {"g": 4, "views": {}}
+            obj = _mixin(gq.GatewayQuorumMixin, quorum_section=lambda s: dict(sect), _QUO_STORE=str(self.tmp / "quo.json"),
+                         _pledge_store=lambda s, name, rec: None)
+            gq._write = lambda cur, path: None
+            acts = obj._quorum_view_changed("awgqah", {"l": "a", "target": "h"}, voter, "see")
+            body = next(a[2] for a in acts if a[0] == "guest")
+            assert ("le" in body) == (le is not None), body
+            pp.check(pp.GUEST_PROTO, "qview", body, pp.GATEWAY)
+            line = gl.pack(gkey, "qview", body, seq=3, pad=gl.PAD_DELTA, now=NOW, nonce=SERVER_NONCE)
+            rows.append({"raw": gl.unpack(gkey, line, nonce=SERVER_NONCE), "line": line.decode()})
+        fields = {k: {n: [t.__name__, cap] for n, (t, cap) in f.items()} for k, f in extra.items()}
+        return {"fields": fields, "qview": rows}
+
     def pair_prior_st(self) -> dict | None:
         """`st` второй стороне без новой формы канала пары (`id1`) — урезанной сборкой
         (agent/reserve/pair/floor.st_below_floor) из полного тела по словарю кода: без эпизода
@@ -1252,6 +1283,9 @@ class Wire:
         prior_st = self.pair_prior_st()                   # только текущим деревом (current-only.json)
         if prior_st is not None:
             out["pair-prior-st.json"] = prior_st
+        guest_extra = self.guest_extra()                  # только текущим деревом (current-only.json)
+        if guest_extra is not None:
+            out["guest-extra.json"] = guest_extra
         return out
 
     def _cfg_line(self, *, tg: bool) -> dict:

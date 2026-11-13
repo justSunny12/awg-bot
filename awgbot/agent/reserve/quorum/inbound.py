@@ -5,8 +5,9 @@ inbound.py — часть пакета quorum (см. __init__): слова ка�
 `qview{l, g, w, since, e, i}` — взгляд второго сервера (на мою линию — для
 карточки и ничьей; на свою — если он голосующий о клоне); `qstate{l, e,
 holder, r}` — эпоха и роль держателя. Гостевой канал: `qview` шлюзов основы
-о её линии (кандидату). Канал конфигурации: `qview` своих шлюзов о моей
-линии — о сервере дома (`tgt = h`) и, в отъезде, о моём клоне у резерва
+о её линии (кандидату), с эпохой последнего ответа основы шлюзу (`le`,
+хранится во взгляде шлюза, решений по ней здесь нет). Канал конфигурации:
+`qview` своих шлюзов о моей линии — о сервере дома (`tgt = h`) и, в отъезде, о моём клоне у резерва
 (`tgt = r`, аварийный возврат). Снимок шлюза (`quo`) — взгляд и поколение, как
 поле `rsv`.
 """
@@ -103,9 +104,17 @@ def reserve_quorum_guest_view_in(self, slot: int, body: dict) -> list[tuple]:
         return []
     l = str(body.get("l") or "")
     node = f"{l}{int(slot)}" if l else f"?{int(slot)}"
-    self._qgwviews[node] = {"w": w, "since": str(body.get("since") or ""), "e": int(body.get("e") or 0),
-                            "g": int(body.get("g") or 0), "l": l, "at": timeutil.now_iso(),
-                            "i": dict(body.get("i") or {}), "via": "guest"}
+    view = {"w": w, "since": str(body.get("since") or ""), "e": int(body.get("e") or 0),
+            "g": int(body.get("g") or 0), "l": l, "at": timeutil.now_iso(),
+            "i": dict(body.get("i") or {}), "via": "guest"}
+    le = body.get("le")
+    if isinstance(le, int) and not isinstance(le, bool) and le >= 0:
+        view["le"] = le
+    elif "le" in (prev := self._qgwviews.get(node) or {}):
+        # поля нет — «не знаю»: шлюз прежней версии его не шлёт, новый — пока сервер ему не ответил;
+        # последняя названная эпоха ответа остаётся, а не затирается нулём
+        view["le"] = prev["le"]
+    self._qgwviews[node] = view
     log.info("кворум: шлюз %s линии %s — %s", slot, l, "видит" if w in ("see", "held") else ("не видит" if w == "uns" else w))
     return []
 

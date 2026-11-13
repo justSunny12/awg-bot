@@ -35,6 +35,7 @@ _m.GatewayQuorumMixin = _wire.mixin('GatewayQuorumMixin', _m, 'Кворум на
     methods=(
         'quorum_probes_apply', 'quorum_tick', 'quorum_reply_in', 'quorum_probe_unsent',
         '_quorum_view_changed', 'quorum_guest_in', '_quorum_asked', '_quorum_qview_now',
+        '_quorum_guest_view', '_quorum_le_changed',
     ),
     props=(
         '_gw_qvoters',

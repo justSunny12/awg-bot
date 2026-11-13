@@ -232,6 +232,14 @@ OPTIONAL: dict[str, frozenset[str]] = {"st": frozenset({"healthy", "can_return",
 # поле пары, названное там, меняло бы словарь гостевого канала, который шлюзы 4.2.x знают как есть
 PAIR_OPTIONAL: dict[str, frozenset[str]] = {"hello": frozenset({"floor"})}
 
+# поля гостевого канала сверх словаря, который шлюзы и серверы 4.2.x знают как есть (GUEST_KINDS и
+# OPTIONAL сняты в эталон провода байт в байт): все необязательны. Прежний приёмник незнакомое поле
+# пропускает — `check` берёт только названные поля; шлюз прежней версии поля не шлёт — приём без
+# него тот же, что прежде
+GUEST_EXTRA: dict[str, dict[str, tuple[type, int | None]]] = {
+    "qview": {"le": (_I, None)},   # эпоха, которую сервер AWG назвал в последнем ответе на пробу кворума
+}
+
 
 class UnknownKind(ProtocolError):
     """Вид, которого этот выпуск не знает: пропуск с журналом, сессия цела."""
@@ -260,10 +268,12 @@ def check(proto: str, kind: str, body: dict[str, Any], sender: str) -> dict[str,
     allowed = _SIDES[proto].get(sender)
     if allowed is None or who not in allowed:
         raise ProtocolError(f"сообщение {kind!r} не с той стороны")
+    extra = GUEST_EXTRA.get(kind, {}) if proto == GUEST_PROTO else {}
     out: dict[str, Any] = {}
-    for name, (typ, cap) in fields.items():
+    for name, (typ, cap) in {**fields, **extra}.items():
         if name not in body:
-            if name in OPTIONAL.get(kind, ()) or (proto == PAIR_PROTO and name in PAIR_OPTIONAL.get(kind, ())):
+            if name in OPTIONAL.get(kind, ()) or name in extra \
+                    or (proto == PAIR_PROTO and name in PAIR_OPTIONAL.get(kind, ())):
                 continue                                   # поле появилось позже первого выпуска линии
             raise ProtocolError(f"в {kind!r} нет поля {name!r}")
         val = body[name]

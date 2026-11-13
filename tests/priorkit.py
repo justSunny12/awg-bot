@@ -18,6 +18,7 @@ priorkit.py — «что прочтёт прежний выпуск»: слов�
 
     seen = prior.st(body)              # тело `st` от второй стороны
     seen = prior.word("hello", body, sender=priorkit.ACCEPTOR)
+    seen = prior.guest_word("qview", body)                    # слово гостевого канала от шлюза
     many = prior.read([priorkit.req("st", b1), priorkit.req("st", b2)])   # одним запуском
     after = prior.pkg_after(gen=3, fp=fp, reply={"t": "pkg_ok", "gen": 3, "fp": fp}, st_pkg={"gen": 3, "fp": fp})
     seen = prior.probes_in(l="b", g=3, members=["b", "a", "b1"], epoch=7, probes=[(data, src)])
@@ -65,6 +66,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 TAG = "v4.2.0"
 INVITER, ACCEPTOR = "inviter", "acceptor"
+GATEWAY = "gateway"               # гостевой канал: шлюз основы → резерв
 PKG_FLOW = "@pkg_flow"            # не вид слова: запрос «что тег сделает со своим пакетом» (PriorPair.pkg_after)
 PROBE_FLOW = "@probe_flow"        # не вид слова: запрос «примет ли и посчитает ли ответчик тега пробы» (PriorPair.probes_in)
 
@@ -94,9 +96,10 @@ def unpack_tag(base: Path) -> Path:
     return tree
 
 
-def req(kind: str, body: dict, *, sender: str = ACCEPTOR, mine: dict | None = None) -> dict:
-    """Запрос к тегу: вид, тело (без конверта), сторона отправителя, правки своей стороны тега."""
-    return {"kind": kind, "body": body, "sender": sender, "mine": dict(mine or {})}
+def req(kind: str, body: dict, *, sender: str = ACCEPTOR, mine: dict | None = None, guest: bool = False) -> dict:
+    """Запрос к тегу: вид, тело (без конверта), сторона отправителя, правки своей стороны тега;
+    `guest` — слово гостевого канала (словарь `GUEST_KINDS` тега, стороны `gateway` / `reserve`)."""
+    return {"kind": kind, "body": body, "sender": sender, "mine": dict(mine or {}), "guest": bool(guest)}
 
 
 class PriorPair:
@@ -115,6 +118,10 @@ class PriorPair:
 
     def word(self, kind: str, body: dict, *, sender: str = ACCEPTOR, mine: dict | None = None) -> dict:
         return self.read([req(kind, body, sender=sender, mine=mine)])[0]
+
+    def guest_word(self, kind: str, body: dict, *, sender: str = GATEWAY) -> dict:
+        """Слово гостевого канала: разбор словарём тега (`accepted`, `kept`, `ignored`, `rejected`)."""
+        return self.read([req(kind, body, sender=sender, guest=True)])[0]
 
     def st(self, body: dict, *, sender: str = ACCEPTOR, mine: dict | None = None) -> dict:
         return self.word("st", body, sender=sender, mine=mine)
@@ -175,9 +182,9 @@ def _prepare(tree: Path) -> None:
     socket.create_connection = _no_net                # type: ignore[assignment]
 
 
-def _rejected(pp, kind: str, body: dict, sender: str, err: Exception) -> dict:
+def _rejected(pp, kind: str, body: dict, sender: str, err: Exception, proto: str = "") -> dict:
     """Причина отказа словаря тега — по его же словарю: поле и вид нарушения."""
-    proto = pp.PAIR_PROTO
+    proto = proto or pp.PAIR_PROTO
     who, fields = pp.kinds_for(proto)[kind]
     if who not in pp._SIDES[proto].get(sender, ()):
         return {"field": "", "why": "side"}
@@ -339,15 +346,18 @@ def _one(pp, compat, r: dict) -> dict:
     if kind == PROBE_FLOW:
         return _probe_flow(body)
     out: dict = {"accepted": False, "unknown_kind": False, "rejected": None}
+    proto = pp.GUEST_PROTO if r.get("guest") else pp.PAIR_PROTO
     try:
-        kept = pp.check(pp.PAIR_PROTO, kind, body, sender)
+        kept = pp.check(proto, kind, body, sender)
     except pp.UnknownKind:
         out["unknown_kind"] = True
         return out
     except pp.ProtocolError as e:
-        out["rejected"] = _rejected(pp, kind, body, sender, e)
+        out["rejected"] = _rejected(pp, kind, body, sender, e, proto)
         return out
     out.update(accepted=True, kept=sorted(kept), ignored=sorted(set(body) - set(kept)))
+    if proto == pp.GUEST_PROTO:
+        return out                                        # гостевой канал: только разбор словарём
     mine = _mine(compat, r.get("mine") or {})
     if kind == "st":
         peer = _peer_from_st(compat, kept)

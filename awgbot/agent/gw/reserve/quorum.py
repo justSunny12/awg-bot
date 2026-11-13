@@ -17,6 +17,9 @@ quorum.py — часть пакета reserve агента (см. __init__): к�
 после восстановления основы из копии номера идут заново; сервер прежней версии
 отпечатка не шлёт — тогда по номеру.
 
+`qview` резерву несёт и эпоху, которую сервер назвал в последнем ответе на
+пробу (`le`), и уходит при её смене, даже если взгляд прежний.
+
 Части класса: раздел документа, интерфейсы зондов и цифры лидера — quorum_doc;
 эпоха, обязательства и отданная точка на диске — quorum_disk; свой взгляд,
 панель и снимок — quorum_view; здесь — подъём зондов, такт голосующего, ответы,
@@ -144,14 +147,21 @@ def quorum_reply_in(self, name: str, data: bytes) -> list[tuple]:
     r = Reply.parse(data)
     if r is None:
         return []
+    le_before, insane = v.le, False
     if int(r.e) > int(v.epoch) and not self._quorum_epoch_sane(int(r.e)):
         import dataclasses
         log.warning("quorum: ответ %s несёт эпоху %s далеко впереди известной — эпоха не принята", name, r.e)
         r = dataclasses.replace(r, e=int(v.epoch))       # ответ — жизнь лидера, эпоха — нет
+        insane = True
     now = time.monotonic()
     actions: list[tuple] = []
     fact_before = int(v.fact)
-    for act in v.reply_in(r, now):
+    acts = v.reply_in(r, now)
+    if insane:
+        # подставленная эпоха — моя, а не названная сервером: резерву она сказала бы, что сервер
+        # под ней ответил; остаётся последняя названная, которой поверили
+        v.le = le_before
+    for act in acts:
         if act == "see":
             rec = self.quorum_probe_ifaces().get(name) or {"l": v.l, "target": name[-1:]}
             actions += self._quorum_view_changed(name, rec, v, "see")
@@ -162,6 +172,8 @@ def quorum_reply_in(self, name: str, data: bytes) -> list[tuple]:
             log.info("quorum: ответ %s несёт эпоху %s — принята", "клона" if name.endswith("r") else "сервера AWG", v.epoch)
     if int(v.fact) > fact_before:
         self._quorum_epoch_persist(int(v.fact))           # факт догнал поднятую по qtake — на диск (e_take прочь)
+    if not any(a[0] == "guest" for a in actions):
+        actions += self._quorum_le_changed(name, v)
     return actions
 
 def quorum_probe_unsent(self, name: str, data: bytes) -> None:
@@ -191,8 +203,7 @@ def _quorum_view_changed(self, name: str, rec: dict, v: Voter, w: str) -> list[t
     if w == "uns":
         v.said_no(time.monotonic())                       # «нет» кандидату (о сервере или о клоне) — обязательство под этой эпохой
         self._pledge_store(name, {"e": int(v.epoch), "at": timeutil.now_iso()})
-    # взгляд о клоне — только своему серверу: резерв цель не различает, «не вижу клон» лёг бы взглядом на основу
-    return ([("guest", "qview", body)] if rec.get("target") != "r" else []) + [("link", "qview", body), ("push",)]
+    return self._quorum_guest_view(name, rec, v, body) + [("link", "qview", body), ("push",)]
 
 def quorum_guest_in(self, kind: str, body: dict) -> list[tuple]:
     """Слово кандидата (резерв по гостевому каналу или свой сервер по каналу
@@ -274,4 +285,29 @@ def _quorum_qview_now(self, name: str, rec: dict, v: Voter) -> list[tuple]:
     if w == "uns":
         v.said_no(time.monotonic())
         self._pledge_store(name, {"e": int(v.epoch), "at": timeutil.now_iso()})
-    return ([("guest", "qview", body)] if rec.get("target") != "r" else []) + [("link", "qview", body)]
+    return self._quorum_guest_view(name, rec, v, body) + [("link", "qview", body)]
+
+def _quorum_guest_view(self, name: str, rec: dict, v: Voter, body: dict) -> list[tuple]:
+    """`qview` резерву по гостевому каналу — с полем `le`, если сервер уже отвечал: эпоха, которую он
+    назвал в последнем ответе на пробу. Поле — из словаря гостевого канала, своему серверу (канал
+    конфигурации) взгляд уходит без него. Отданное `le` — отметкой: по её смене взгляд уходит резерву
+    и без смены взгляда (`_quorum_le_changed`)."""
+    # взгляд о клоне — только своему серверу: резерв цель не различает, «не вижу клон» лёг бы взглядом на основу
+    if rec.get("target") == "r":
+        return []
+    out = dict(body)
+    if v.le is not None:
+        out["le"] = int(v.le)
+    self.__dict__.setdefault("_quo_le_sent", {})[name] = v.le
+    return [("guest", "qview", out)]
+
+def _quorum_le_changed(self, name: str, v: Voter) -> list[tuple]:
+    """Ответ сервера назвал эпоху, которой резерв от меня ещё не слышал, а взгляд не сменился:
+    `qview` резерву с новым `le` — только гостевым каналом и только при «вижу». При другом
+    взгляде новое `le` уйдёт со сменой взгляда: «не вижу» заново — это и обязательство «нет»
+    заново, а пропуск ответа (`sus`) резерву не говорится вовсе. Эпоха журнала сервера меняется
+    при переездах — слово редкое, своего расписания у него нет."""
+    if v.view != "see" or v.le is None or (self.__dict__.get("_quo_le_sent") or {}).get(name) == v.le:
+        return []
+    rec = self.quorum_probe_ifaces().get(name) or {"l": v.l, "target": name[-1:]}
+    return [a for a in self._quorum_qview_now(name, rec, v) if a[0] == "guest"]

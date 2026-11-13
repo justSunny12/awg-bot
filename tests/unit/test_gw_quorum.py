@@ -267,7 +267,8 @@ def test_two_replies_make_a_see_and_it_goes_to_the_reserve_the_server_and_the_sn
     assert kinds == [("guest", "qview"), ("link", "qview"), ("push",)], acts
     body = acts[0][2]
     assert (body["l"], body["g"], body["w"], body["e"]) == ("a", 4, "see", 12) and body["i"]["hs"] == 7
-    assert acts[1][2] == body, "серверу ушёл не тот взгляд, что резерву"
+    # эпоха ответа (le) — поле гостевого канала: своему серверу взгляд уходит без неё
+    assert acts[1][2] == {k: v for k, v in body.items() if k != "le"}, "серверу ушёл не тот взгляд, что резерву"
     assert _store(gw)["views"]["awgqah"]["w"] == "see", "взгляд не записан — после перезапуска панель пуста"
     clock.t += 1
     p3 = _next_probe(gw, clock)
