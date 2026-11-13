@@ -64,6 +64,7 @@ class Credit:
 
 
 Side = Literal["owner", "holder", "admin"]
+By = Literal["owner", "admin"]                           # кто снял приостановку: вариант слова держателям
 What = Literal[
     "extended",              # подписка продлена: `end` (`None` — без срока), `credit`
     "expired",               # подписка истекла

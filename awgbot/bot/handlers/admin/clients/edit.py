@@ -2,8 +2,8 @@
 запись после ввода и пресетов (приглашения к вводу — views.py, над агентом).
 
 Правка условий профиля (лимиты, период) — с тумблером «уведомить пользователя»
-(notify.py): уведомление уходит пользователю с кнопкой «💳 Подписка», когда тумблер
-включён."""
+(notify.py): тумблер уходит в запись, и событие пользователю с кнопкой «💳 Подписка»
+выпускает модуль агента, когда тумблер включён."""
 from __future__ import annotations
 
 from awgbot.bot import store
@@ -21,9 +21,9 @@ from awgbot.bot.handlers.common import call, edit, ask_here, back_to_context, as
 from awgbot.bot.notifier import send_notifications
 from awgbot.domain.services import BYTES_PER_GB, ServiceError
 from awgbot.bot.states import EditLimit, EditName, EditPeriod, EditTrafficLimit
-from awgbot.proto import events as ev
+from awgbot.proto.errors import ApiError
 from .card import router, client_edit_parts
-from .notify import notify_on, profile_ref, tell_owner, tells_owner
+from .notify import notify_on, tells_owner
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -50,22 +50,23 @@ async def edit_name_apply(message: Message, services, state: FSMContext):
     if old is None:
         await back_to_context(message, services, {}, "admin")
         return
-    await call(services.db.update_client_fields, old.id, name=name)
+    try:
+        await call(services.agent.users.name_put, old.id, name)
+    except ApiError as e:
+        if e.name != "failed":
+            raise                    # профиль удалили между чтением и записью — записывать некуда, как прежде
     await back_to_context(message, services, data, "admin", note=texts.client_name_note(old.name, name))
 
 
 async def _apply_devs_limit(cb_or_msg, services, client, new_limit: int, *, via_cb: CallbackQuery | None,
                             data: dict | None = None, notify: bool = True, state: FSMContext | None = None) -> None:
     """Применить лимит устройств: без подтверждения, итог первой строкой
-    «✏️ Изменить», пользователю — уведомление по тумблеру."""
+    «✏️ Изменить», пользователю — событие модуля профилей по тумблеру."""
     old_limit = int(client.device_limit)
-    used = await call(services.set_device_limit, client.id, new_limit)
+    used = await call(services.set_device_limit, client.id, new_limit, notify=notify)
     if state is not None:
         await state.clear()          # диалог ввода закрыт записью, а не до неё
     note = texts.devs_limit_note(old_limit, new_limit, used)
-    if old_limit != new_limit:
-        await tell_owner(services, client, notify, ev.evt_profile_terms_changed, "device_limit",
-                         {"profile": profile_ref(client), "before": old_limit, "after": int(new_limit)})
     if via_cb is not None:
         from awgbot.bot import screens
         text, markup = await client_edit_parts(services, client.id)
@@ -113,13 +114,11 @@ async def _apply_traffic_limit(cb_or_msg, services, client, gb_value: int, *, vi
                                data: dict | None = None, notify: bool = True, state: FSMContext | None = None) -> None:
     old_b = int(client.traffic_limit)
     new_b = gb_value * BYTES_PER_GB
-    await call(services.set_client_traffic_limit, client.id, new_b)
+    # пользователю о смене предела — событием модуля трафика по тумблеру
+    await call(services.set_client_traffic_limit, client.id, new_b, notify=notify)
     if state is not None:
         await state.clear()          # диалог ввода закрыт записью, а не до неё: отказ записи — повтор ввода
     note = texts.traffic_limit_note(old_b, new_b)
-    if old_b != new_b:
-        await tell_owner(services, client, notify, ev.evt_profile_terms_changed, "traffic_limit",
-                         {"profile": profile_ref(client), "before": old_b, "after": new_b})
     if via_cb is not None:
         from awgbot.bot import screens
         text, markup = await client_edit_parts(services, client.id)

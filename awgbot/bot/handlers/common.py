@@ -18,7 +18,6 @@ from aiogram.types import BufferedInputFile, CallbackQuery, InlineKeyboardMarkup
 NO_PREVIEW = LinkPreviewOptions(is_disabled=True)
 
 from awgbot.bot import keyboards as kb, store
-from awgbot.bot.notifier import notify_one
 
 
 async def call(fn, *args, **kwargs):
@@ -450,15 +449,10 @@ async def send_device_config(target: Message, services, dev, kind: str,
 
 
 async def remove_device_and_notify(bot, services, device_id: int) -> None:
-    """Удаляет устройство и, если его держал кто-то другой, уведомляет
-    держателя, что доступ прекращён — с указанием, кто удалил: владелец или
-    администратор. Обёртка над services.remove_device (тот возвращает tg
-    держателя или None)."""
-    from awgbot.bot import texts
-    dev = await call(services.db.get_device, device_id)
-    friend_tg = await call(services.remove_device, device_id)
-    if friend_tg and dev is not None:
-        await notify_one(bot, friend_tg, texts.lent_device_deleted_by_admin_notice(dev))
+    """Удаляет устройство; если его держал кто-то другой, держателю «удалено
+    администратором» говорит модуль устройств (событием). Обёртка над
+    services.remove_device."""
+    await call(services.remove_device, device_id, notify=True)
 
 
 async def forget_secret(message: Message) -> None:

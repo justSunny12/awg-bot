@@ -12,6 +12,9 @@
 
 В окне переезда у устройства две записи и два пира: причина ставится и
 снимается на обоих — заблокировать один, оставив второй, значит подарить доступ.
+
+О ручной блокировке и её снятии модуль говорит людям сам (`_say`) — событиями после
+действия, по тому же перечню «кому», что отдаёт ответом.
 """
 from __future__ import annotations
 
@@ -19,6 +22,7 @@ from dataclasses import dataclass
 from typing import Callable, Final, Protocol
 
 from awgbot.agent.access.model import OWNER, DeviceId, ProfileId, Who
+from awgbot.agent.blocks import _say
 from awgbot.agent.blocks.api import Pauses
 from awgbot.agent.blocks.model import (ADMIN_PROFILE, GATEWAY, NO_DEVICE, NO_PROFILE, REASON, Blocked, By,
                                        ManualDevice, ManualProfile, PauseDays, Reason, Reasons, Tell, What, mask_of)
@@ -26,6 +30,8 @@ from awgbot.agent.blocks.store import Store
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.actor import call_actor
 from awgbot.agent.kernel.db import Kernel
+from awgbot.agent.kernel.events import Emitter
+from awgbot.agent.users.api import People
 from awgbot.agent.users.model import Profile
 from awgbot.proto.errors import ApiError
 
@@ -109,9 +115,11 @@ class Standing(Protocol):
 
 class Blocks:
     def __init__(self, kernel: Kernel, *, clock: Clock, users: Users, devices: Devices, gate: Gate, pauses: Pauses,
-                 standing: Standing, who: Callable[[], Who], actor: Callable[[], str | None] = call_actor) -> None:
+                 standing: Standing, who: Callable[[], Who], actor: Callable[[], str | None] = call_actor,
+                 events: Emitter | None = None, people: People | None = None) -> None:
         """`who` — кто действует в этом вызове (модуль прав): по нему решается,
-        кто закрыл (`By`) и кому о своём же действии не говорить. Остальное —
+        кто закрыл (`By`) и кому о своём же действии не говорить. `events` и
+        `people` — куда и кому говорить; сборка без них людям не говорит. Остальное —
         порты соседей (их описание — у классов портов выше)."""
         self._store: Final = Store(kernel)
         self._clock: Final = clock
@@ -122,6 +130,7 @@ class Blocks:
         self._standing: Final = standing
         self._who: Final = who
         self._actor: Final = actor
+        self._say: Final = _say.Say(events, people)
 
     # ── общее ────────────────────────────────────────────────────────────────
     def _look(self, device: DeviceId) -> Look:
@@ -171,18 +180,22 @@ class Blocks:
             raise _failed(GATEWAY)
         who = self._who()
         by = self._by(who, look, reason)
+        seen = self._say.seen(device) if notify else None
         changed = self.device_put(device, reason, True)
-        tell = self._sides(look, "device_blocked", by) if notify else []
-        return Blocked(reasons=self._reasons(device), changed=changed, tell=self._skip(who, tell))
+        tell = self._skip(who, self._sides(look, "device_blocked", by) if notify else [])
+        self._say.device(tell, seen, blocked=True, by_admin=self._actor() is not None)
+        return Blocked(reasons=self._reasons(device), changed=changed, tell=tell)
 
     def device_unblock(self, device: DeviceId, reason: ManualDevice, notify: bool = True) -> Blocked:
         look = self._look(device)
         who = self._who()
         by = self._by(who, look, reason)
+        seen = self._say.seen(device) if notify else None
         changed = self.device_put(device, reason, False)
         after = self._reasons(device)
-        tell = self._sides(look, "device_unblocked", by) if notify and not after else []
-        return Blocked(reasons=after, changed=changed, tell=self._skip(who, tell))
+        tell = self._skip(who, self._sides(look, "device_unblocked", by) if notify and not after else [])
+        self._say.device(tell, seen, blocked=False, by_admin=self._actor() is not None)
+        return Blocked(reasons=after, changed=changed, tell=tell)
 
     def profile_block(self, profile: ProfileId, reason: ManualProfile, notify: bool = True,
                       pause: PauseDays | None = None) -> Blocked:
@@ -190,6 +203,7 @@ class Blocks:
         if before.service or before.admin:
             raise _failed(ADMIN_PROFILE)
         who = self._who()
+        ref, lent = self._say.lent(profile, self._devices.of_profile(profile)) if notify else ({}, {})
         self.profile_put(profile, reason, True)
         if pause is not None:
             # приостановка — до разноса по устройствам: причина `paused` ложится туда же тем же проходом
@@ -206,11 +220,14 @@ class Blocks:
         if notify:
             tell.append(Tell(to=profile, side="owner", what="profile_blocked", by="admin", device=None))
         after = self._users.get(profile).blocked
-        return Blocked(reasons=after, changed=set(after) != set(before.blocked), tell=self._skip(who, tell))
+        tell = self._skip(who, tell)
+        self._say.profile(tell, ref, lent, blocked=True)
+        return Blocked(reasons=after, changed=set(after) != set(before.blocked), tell=tell)
 
     def profile_unblock(self, profile: ProfileId, reason: ManualProfile, notify: bool = True) -> Blocked:
         before = self._users.get(profile)
         who = self._who()
+        ref, lent = self._say.lent(profile, self._devices.of_profile(profile))
         tell = list(self._pauses.leave(profile))        # о закрытой приостановке говорят всегда
         self.profile_put(profile, reason, False)
         for device in self._devices.of_profile(profile):
@@ -221,7 +238,9 @@ class Blocks:
         after = self._users.get(profile).blocked
         if notify and not after:
             tell.append(Tell(to=profile, side="owner", what="profile_unblocked", by="admin", device=None))
-        return Blocked(reasons=after, changed=set(after) != set(before.blocked), tell=self._skip(who, tell))
+        tell = self._skip(who, tell)
+        self._say.profile(tell, ref, lent, blocked=False)
+        return Blocked(reasons=after, changed=set(after) != set(before.blocked), tell=tell)
 
     # ── следствия подписки и трафика ─────────────────────────────────────────
     def device_put(self, device: DeviceId, reason: Reason, on: bool) -> bool:

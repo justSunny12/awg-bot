@@ -63,8 +63,10 @@ from awgbot.agent.updates import ops as updates_ops
 from awgbot.agent.updates.copyrel import ops as copyrel_ops
 from awgbot.agent.updates.fleet import ops as fleet_ops
 from awgbot.agent.users import ops as users_ops
+from awgbot.agent.users.model import Profile
 from awgbot.agent.users.ops import Users
 from awgbot.proto.errors import ApiError
+from awgbot.proto.eventq import To
 
 
 class _Owners:
@@ -156,6 +158,65 @@ class _BlockDevices:
 
     def mask_put(self, device: DeviceId, add: Reasons, drop: Reasons) -> Reasons:
         return self._devices().mask_put(device, add, drop)
+
+
+class _People:
+    """Кому из людей сказать и как их назвать — модулями профилей, идентичности и
+    устройств; профиль администратора — тем же портом, что у конфигов. Адресат —
+    участник профиля, если у него есть привязка поставщика чата (основная — первая
+    по порядку появления): у кого её нет, тому и прежде не писали."""
+
+    def __init__(self, users: Callable[[], Users], identity: Identity, devices: Callable[[], Devices],
+                 admin: configs_ops.AdminProfile) -> None:
+        self._users: Final = users
+        self._identity: Final = identity
+        self._devices: Final = devices
+        self._admin: Final = admin
+
+    def _profile(self, profile: ProfileId) -> Profile | None:
+        try:
+            return self._users().get(profile)
+        except ApiError as e:
+            if e.name != "failed":                       # профиля уже нет — да; прочий отказ — наверх
+                raise
+            return None
+
+    def _chat(self, profile: ProfileId) -> tuple[int, str] | None:
+        """(участник, подпись основной привязки чата) профиля; нет её — `None`."""
+        found = self._profile(profile)
+        if found is None or not found.participant:
+            return None
+        try:
+            bindings = self._identity.get(found.participant).bindings
+        except ApiError as e:
+            if e.name != "failed":
+                raise
+            return None
+        main = next((b for b in bindings if b.provider == "telegram"), None)
+        return None if main is None else (int(found.participant), str(main.label or ""))
+
+    def ref(self, profile: ProfileId) -> dict[str, object]:
+        found = self._profile(profile)
+        return {"id": int(profile), "name": str(found.name or "") if found is not None else ""}
+
+    def to(self, profile: ProfileId, role: str) -> To | None:
+        chat = self._chat(profile)
+        return None if chat is None else To(role, chat[0])
+
+    def label(self, profile: ProfileId) -> str:
+        chat = self._chat(profile)
+        return "" if chat is None else chat[1]
+
+    def admin(self, profile: ProfileId) -> bool:
+        return self._admin.is_admin(profile)
+
+    def device(self, device: DeviceId) -> Device | None:
+        try:
+            return self._devices().get(device)
+        except ApiError as e:
+            if e.name != "failed" or e.data.get("why") != NO_DEVICE:
+                raise
+            return None
 
 
 class Agent:
@@ -253,15 +314,19 @@ class Agent:
                                         profiled=lambda participant: self._profiled(participant),
                                         peer_named=peer_named)
         late_devices: Callable[[], Devices] = lambda: self.devices
+        # кому из людей сказать: модули, что говорят людям сами, получают его вместе с очередью
+        people = _People(lambda: self.users, self.identity, late_devices, admin_profile)
         self.users: Final = Users(kernel, clock=clock, identity=self.identity, devices=_UserDevices(late_devices),
-                                  blocks=_Late(lambda: self.blocks), profiles=profiles, actor=actor)
+                                  blocks=_Late(lambda: self.blocks), profiles=profiles, actor=actor,
+                                  events=self.events, people=people)
         self.access: Final = Access(identity=self.identity, owners=_Owners(self.users, late_devices), actor=actor,
                                     snapshot=kernel.snapshot)
         self.blocks: Final = Blocks(kernel, clock=clock, users=self.users, devices=_BlockDevices(late_devices),
                                     gate=gate, pauses=pauses, standing=standing, who=who or self.access.whoami,
-                                    actor=actor)
+                                    actor=actor, events=self.events, people=people)
         self.devices: Final = Devices(kernel, clock=clock, identity=self.identity, users=self.users,
-                                      blocks=self.blocks, ports=devices, actor=actor)
+                                      blocks=self.blocks, ports=devices, actor=actor, events=self.events,
+                                      people=people)
         self.configs: Final = configs_ops.Configs(devices=self.devices, params=params, site=site,
                                                   admin_dns=admin_dns, lan=lan, admin_profile=admin_profile,
                                                   guest=guest)
@@ -270,9 +335,11 @@ class Agent:
         # роли актора — тем же ответом «кто действует», что у блокировок: вызов прежнего слоя от
         # имени нажавшего получает его роли, вызов с провода — ответ `whoami`
         self.subscription: Final = (None if subscription is None else subscription_ops.Subscription(
-            kernel, clock=clock, ports=subscription, actor=actor, who=lambda: (who or self.access.whoami)().roles))
+            kernel, clock=clock, ports=subscription, actor=actor, who=lambda: (who or self.access.whoami)().roles,
+            events=self.events, people=people))
         self.mail: Final = None if mail is None else mail_ops.Mail(kernel, clock=clock, ports=mail)
-        self.traffic: Final = None if traffic is None else traffic_ops.Traffic(kernel, clock=clock, ports=traffic)
+        self.traffic: Final = None if traffic is None else traffic_ops.Traffic(kernel, clock=clock, ports=traffic,
+                                                                                   events=self.events, people=people)
         self.resolver: Final = None if resolver is None else resolver_ops.Resolver(kernel, ports=resolver,
                                                                                    events=self.events)
         self.sshaccess: Final = None if sshaccess is None else sshaccess_ops.SshAccess(kernel, ports=sshaccess,

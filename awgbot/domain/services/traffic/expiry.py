@@ -1,8 +1,7 @@
 """expiry.py — сроки подписок, истекающие, блокировка по сроку.
 
-Переходник: сроки решает и пишет модуль подписок агента
-(`self.agent.subscription`); здесь прежние имена, прежние типы ответа и
-события по фактам такта."""
+Переходник: сроки решает, пишет и говорит о них модуль подписок агента
+(`self.agent.subscription`); здесь прежние имена и прежние типы ответа."""
 from __future__ import annotations
 
 import logging
@@ -11,7 +10,6 @@ from awgbot.agent.blocks import DeviceBlock, ClientBlock
 from awgbot.agent.enums import FriendStatus
 from awgbot.agent.subscription import _expiry
 from awgbot.proto import events as ev
-from awgbot.domain.services.subscription.notes import notes
 
 log = logging.getLogger("awgbot.services")
 
@@ -61,5 +59,5 @@ class ExpiryMixin:
         """Такт сроков: о чём сказать — событиями (уведомлений не возвращает).
         `tell=False` — только пересчёт: слова такта выбрасываются (пересчёт на
         собранной базе после слияния копии — о них уже говорили)."""
-        got = self.agent.subscription.expiry_tick()
-        return notes(self, got.tell) if tell else []
+        self.agent.subscription.expiry_tick(tell=tell)
+        return []

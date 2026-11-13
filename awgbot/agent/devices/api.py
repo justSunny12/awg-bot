@@ -78,10 +78,11 @@ class Api(Protocol):
         окне переезда заводится парой; ответ — то, конфиг которого выдают."""
 
     @act
-    def remove(self, device: DeviceId) -> Removed:
+    def remove(self, device: DeviceId, notify: bool = False) -> Removed:
         """Снять устройство: пир (у пары — оба), блокировка в ядре, запись. Нет
         его — `failed{why: no_device}`; в слоте шлюза — `failed{why: gateway}`;
-        пир не снялся — `failed{why: core}`, запись остаётся."""
+        пир не снялся — `failed{why: core}`, запись остаётся. `notify` — сказать
+        держателю, что устройство удалено администратором."""
 
     @act
     def rename(self, device: DeviceId, name: Name) -> Device:
@@ -95,12 +96,13 @@ class Api(Protocol):
         возвращается, `failed{why: core}`."""
 
     @act
-    def move(self, device: DeviceId, profile: ProfileId, add_slot: bool = False) -> Moved:
+    def move(self, device: DeviceId, profile: ProfileId, add_slot: bool = False, notify: bool = False) -> Moved:
         """Перевести устройство другому владельцу. Мест у получателя нет —
         `failed{why: no_seat}`; с `add_slot` ему добавляется место (предел «без
         предела» не трогается). Держатель снимается всегда; было у держателя,
         и он не новый владелец — ключи перевыпускаются до перевода, перевод не
-        удался — возвращаются прежние. В слоте шлюза — `failed{why: gateway}`."""
+        удался — возвращаются прежние. В слоте шлюза — `failed{why: gateway}`.
+        `notify` — сказать получателю, прежнему владельцу и прежнему держателю."""
 
     @act
     def handover(self, device: DeviceId) -> Issued:

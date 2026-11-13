@@ -39,12 +39,13 @@ class ClientsMixin:
     def _gen_code_body(self) -> str:
         return "".join(secrets.choice(self._CODE_ALPHABET) for _ in range(self._CODE_BODY_LEN))
 
-    def set_device_limit(self, client_id: int, new_limit: int) -> int:
-        """Лимит устройств профиля; возвращает занятые места — для итога и
-        уведомления, которые остаются за обработчиком."""
+    def set_device_limit(self, client_id: int, new_limit: int, notify: bool = False) -> int:
+        """Лимит устройств профиля; возвращает занятые места — для итога, который
+        остаётся за обработчиком. `notify` — тумблер «уведомить» экрана правки:
+        владельцу о смене числа скажет модуль профилей."""
         used = self.db.count_devices(client_id)
         try:
-            self.agent.users.limit_put(client_id, int(new_limit))
+            self.agent.users.limit_put(client_id, int(new_limit), notify=notify)
         except ApiError as e:
             if _why(e) != NO_PROFILE:                   # профиля нет — записывать некуда, как прежде
                 raise

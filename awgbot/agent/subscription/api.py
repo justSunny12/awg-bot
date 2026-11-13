@@ -5,16 +5,17 @@
 выход из приостановки их снимают — и только их: устройство, закрытое ещё и
 по трафику, остаётся закрытым.
 
-Уведомлений модуль не строит: ответ действия несёт перечень «кому и о чём»
-(`tell`). Дни отсрочки, пороги предупреждений и размеры счёта приостановки —
-настройки агента: клиент их не называет.
+О фактах действия модуль говорит сам — событиями в очередь после записи; ответ
+действия несёт тот же перечень «кому и о чём» (`tell`). Дни отсрочки, пороги
+предупреждений и размеры счёта приостановки — настройки агента: клиент их не
+называет.
 """
 from __future__ import annotations
 
 from typing import Protocol
 
 from awgbot.agent.access.model import ProfileId
-from awgbot.agent.subscription.model import (AdminDays, Credit, DatesSet, Days, DaysAdded, DaysPlan, Expiring,
+from awgbot.agent.subscription.model import (AdminDays, By, Credit, DatesSet, Days, DaysAdded, DaysPlan, Expiring,
                                              ExpiryReport, Extended, Kind, Paused, Profiles, ResumeCode, Resumed, Sub)
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Moment
@@ -64,20 +65,25 @@ class Api(Protocol):
         первой оплате. Уведомлять некого (`tell` пуст)."""
 
     @act
-    def extend(self, profile: ProfileId, kind: Kind, keep_remainder: bool) -> Extended:
+    def extend(self, profile: ProfileId, kind: Kind, keep_remainder: bool, owner: bool = True) -> Extended:
         """Закрыть текущий период и начать новый от «сейчас»: с `keep_remainder`
         остаток прежнего прибавляется, долг отсрочки вычитается (у периода без
-        срока — нет). Идущая приостановка закрывается первой. Периодный трафик
-        обнуляется (модуль трафика), месячный — нет. Истёкшей подписке снимается
-        причина `expiry`. Вида нет в настройках — `failed{why: kind}`."""
+        срока — нет). Идущая приостановка закрывается первой (держателям —
+        «снята администратором»). Периодный трафик обнуляется (модуль трафика),
+        месячный — нет. Истёкшей подписке снимается причина `expiry`. `owner=False`
+        — владельцу о продлении не говорить (держателям — как всегда). Вида нет в
+        настройках — `failed{why: kind}`."""
 
     @act
-    def dates_put(self, profile: ProfileId, start: Moment, end: Moment | None) -> DatesSet:
+    def dates_put(self, profile: ProfileId, start: Moment, end: Moment | None, owner: bool = True,
+                  changed: bool = False) -> DatesSet:
         """Записать даты периода как есть (не продление): вид периода и
         приостановка не трогаются. Статус — по `end` относительно «сейчас»; при
         его смене причина `expiry` снимается или ставится, как при продлении и
         истечении. При открытой приостановке администратора правится сохранённый
-        конец."""
+        конец. О смене статуса — держателям всегда, владельцу — если `owner`;
+        `changed` — экран правки дат: владельцу, которому смена статуса ничего не
+        сказала, — «срок подписки изменён»."""
 
     @act
     def days_add(self, profiles: Profiles, days: Days) -> DaysAdded:
@@ -100,13 +106,17 @@ class Api(Protocol):
         `paused` — на профиль и устройства. Нельзя — `failed{why: no_pause}`."""
 
     @act
-    def resume(self, profile: ProfileId) -> Resumed:
+    def resume(self, profile: ProfileId, by: By | None = None, owner: bool = False, tell: bool = True) -> Resumed:
         """Снять идущую приостановку любого вида: конец периода пересчитывается
         по фактической длительности, неиспользованные дни возвращаются на счёт
         (у приостановки пользователя), причина `paused` снимается. Приостановки
         нет — `failed{why: not_paused}`. Владелец снимает только свою
         приостановку: ту, что поставил администратор, снимает администратор
-        (и модули агента в своём процессе) — владельцу `denied{why: admin_pause}`."""
+        (и модули агента в своём процессе) — владельцу `denied{why: admin_pause}`.
+        Держателям — «доступ снова активен» словами того, кто снял (`by`; не назван —
+        по актору: владелец или администратор); владельцу — «снята администратором»,
+        только с `owner` при снятии администратором. `tell=False` — никому не
+        говорить: вызывающий скажет своими словами."""
 
     # ── для модулей агента ───────────────────────────────────────────────────
     @act
@@ -117,20 +127,22 @@ class Api(Protocol):
         приостановлена — 0."""
 
     @act
-    def resume_by_code(self, code: ResumeCode) -> Resumed | None:
+    def resume_by_code(self, code: ResumeCode, tell: bool = True) -> Resumed | None:
         """Снять приостановку пользователя кодом из письма; код одноразовый.
         Кода нет или приостановка не пользователя — `None` (письмо остаётся без
-        ответа)."""
+        ответа). `tell=False` — о снятии пока не говорить: такт почты говорит после
+        дочитанного ящика."""
 
     @read
     def code_live(self) -> bool:
         """Есть ли приостановка с кодом выхода — пока нет, почту опрашивать незачем."""
 
     @act
-    def expiry_tick(self) -> ExpiryReport:
+    def expiry_tick(self, tell: bool = True) -> ExpiryReport:
         """Такт сроков: истёкшим — статус и причина `expiry` на профиль и
         устройства; подходящим к концу — предупреждение раз на порог (пороги —
-        настройка; месячной — без дальних)."""
+        настройка; месячной — без дальних). `tell=False` — только пересчёт, без слов
+        (база собрана из резервной копии: о том уже говорили)."""
 
     @act
     def pause_tick(self) -> list[Resumed]:

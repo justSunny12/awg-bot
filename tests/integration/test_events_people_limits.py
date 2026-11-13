@@ -239,12 +239,11 @@ def test_a_peer_gone_from_the_config_tells_the_admin_and_the_holder(services, fa
 # ── правка условий с экрана ──────────────────────────────────────────────────
 
 @pytest.mark.parametrize("notify, tg, told", [(True, 7351, True), (False, 7352, False), (True, ADMIN, False)])
-async def test_the_terms_change_follows_the_toggle_and_skips_the_admin(services, make_active_client, notify, tg, told):
+def test_the_terms_change_follows_the_toggle_and_skips_the_admin(services, make_active_client, notify, tg, told):
     from awgbot.bot.handlers.admin.clients import notify as nt
-    c = make_active_client(name="t", tg_id=tg)
+    c = make_active_client(name="t", tg_id=tg, device_limit=3)
     before = {e.seq for e in eventkit.queued(services)}
-    await nt.tell_owner(services, c, notify, ev.evt_profile_terms_changed, "device_limit",
-                        {"profile": nt.profile_ref(c), "before": 3, "after": 5})
+    services.set_device_limit(c.id, 5, notify=notify)
     got = [e for e in eventkit.queued(services) if e.seq not in before]
     assert bool(got) is told and nt.tells_owner(c, notify) is told
     if told:

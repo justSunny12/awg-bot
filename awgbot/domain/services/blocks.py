@@ -3,11 +3,9 @@ blocks.py — блокировки: биты причин, ручные блок
 изменение лимитов потребления с авто-разблокировкой.
 
 Причины блокировки и доступ в ядре исполняет модуль блокировок агента
-(`self.agent.blocks`); здесь — прежние сигнатуры (биты масок) и прежние
-отказы. Кому сказать, модуль отвечает фактами (`Tell`): о них — события
-участнику профиля-адресата (у кого аккаунта Telegram нет — тому и прежде не
-писали), слова — шаблоны интерфейса. Пределы трафика — у прежнего слоя: их
-модуль ещё не переехал.
+(`self.agent.blocks`), он же говорит людям о ручной блокировке и её снятии
+(событиями); здесь — прежние сигнатуры (биты масок), прежние отказы и пустой
+список уведомлений. Пределы трафика — модулем трафика агента.
 """
 from __future__ import annotations
 
@@ -18,12 +16,10 @@ import logging
 
 from awgbot.common import config
 from awgbot.agent.blocks import DeviceBlock, ClientBlock
-from awgbot.agent.blocks.model import BITS, GATEWAY, Tell
+from awgbot.agent.blocks.model import BITS, GATEWAY
 from awgbot.agent.enums import PauseMode
 from awgbot.domain.services.types import Notification, ServiceError
 from awgbot.proto.errors import ApiError
-from awgbot.proto import events as ev
-from awgbot.proto.eventq import To
 from awgbot.proto.types import Bytes
 from awgbot.render import profile as _render
 
@@ -57,12 +53,6 @@ def _holder_blocked_owner_text(dev) -> str:
 def _holder_unblocked_owner_text(dev) -> str:
     from awgbot.util.textfmt.base import holder_link
     return _render.holder_unblocked_owner_text(holder_link(dev), dev.name)
-
-
-def _holder_name(dev) -> str:
-    """Как звать держателя в ссылке на его Telegram — то же имя, что у `holder_link`."""
-    from awgbot.util.textfmt.base import holder_name
-    return holder_name(dev)
 
 
 _manual_client_blocked = _render.manual_client_blocked
@@ -142,102 +132,33 @@ class BlocksMixin:
         from awgbot.domain.services.agentwire import acting
         return acting(f"telegram:{int(actor_tg)}") if actor_tg else contextlib.nullcontext()
 
-    @staticmethod
-    def _tg_of(tell: Tell, dev) -> Optional[int]:
-        """Аккаунт адресата слова об устройстве — из устройства, прочитанного до
-        действия (так же его брал прежний текст)."""
-        if tell.side == "holder":
-            return dev.friend_tg_id if dev.holder_client_id == tell.to else None
-        return dev.owner_tg_id if dev.client_id == tell.to else None
-
-    def _to_of(self, tell: Tell, tg) -> "To | None":
-        """Адресат события по слову модуля: участник профиля-адресата в роли владельца
-        или держателя. `tg` — аккаунт, которому писало прежнее уведомление: его нет —
-        тому и прежде не писали."""
-        from awgbot.domain.services import eventto      # пакет services сам собирается из этого миксина
-        if not tg:
-            return None
-        pid = eventto.participant(self, int(tell.to))
-        return To("holder" if tell.side == "holder" else "user", pid) if pid > 0 else None
-
-    def _device_notes(self, tells: list[Tell], dev, actor_tg, blocked: bool) -> list["Notification"]:
-        """Слова модуля об устройстве — событиями; уведомлений не возвращает (пустой список)."""
-        from awgbot.domain.services import eventto      # пакет services сам собирается из этого миксина
-        owner = {"id": int(dev.client_id), "name": str(getattr(dev, "owner_name", "") or "")}
-        holder = {"id": int(dev.holder_client_id or 0), "name": str(_holder_name(dev) or "")}
-        for t in tells:
-            tg = self._tg_of(t, dev)
-            if not tg or (actor_tg and tg == actor_tg):  # нажавшему — итог на экране (как `_skip_actor`)
-                continue
-            to = self._to_of(t, tg)
-            if to is None:
-                continue
-            fields: dict = {"profile": owner, "device": eventto.ref(dev)}
-            if t.by == "holder" and t.side == "owner":
-                fields["holder"] = holder                # владельцу — кто из держателей
-            if blocked:
-                kind, variant = ev.evt_profile_blocked, f"device_by_{t.by}"
-                if t.by == "admin":
-                    # «администратором» — только когда нажал администратор, и не на своём устройстве
-                    fields["by_admin"] = bool(actor_tg)
-            else:
-                kind, variant = ev.evt_profile_unblocked, "device_by_holder" if t.by == "holder" else "device"
-            self.agent.events.emit(kind, variant, fields, to=[to])
-        return []
-
     def block_device_manual(self, device_id: int, bit: DeviceBlock,
                             notify: bool, actor_tg: int | None = None) -> list["Notification"]:
         """Ручной блок устройства заданным битом (ADMIN_SILENT/NOTIFIED/USER).
         notify=True → уведомить пользователя (пользователя-владельца и/или друга).
         Тихий блок (notify=False) уведомлений не шлёт."""
-        dev = self.db.get_device(device_id)
-        if dev is None:
-            return []
         try:
             with self._acting_as(actor_tg):
-                res = self.agent.blocks.device_block(device_id, _WORD[int(bit)], notify)
+                self.agent.blocks.device_block(device_id, _WORD[int(bit)], notify)
         except ApiError as e:
             if _failed_why(e) == GATEWAY:
                 raise ServiceError(self._TXT_GATEWAY_LOCKED) from e
             if _failed_why(e) is not None:
                 return []                              # устройства уже нет
             raise
-        return self._device_notes(res.tell, dev, actor_tg, blocked=True)
+        return []
 
     def unblock_device_manual(self, device_id: int, bit: DeviceBlock,
                               notify: bool, actor_tg: int | None = None) -> list["Notification"]:
         """Снять ручной бит с устройства. notify → уведомить, если после снятия
         устройство разблокировано полностью (не осталось других причин)."""
-        dev = self.db.get_device(device_id)
-        if dev is None:
-            return []
         try:
             with self._acting_as(actor_tg):
-                res = self.agent.blocks.device_unblock(device_id, _WORD[int(bit)], notify)
+                self.agent.blocks.device_unblock(device_id, _WORD[int(bit)], notify)
         except ApiError as e:
             if _failed_why(e) is not None:
                 return []
             raise
-        return self._device_notes(res.tell, dev, actor_tg, blocked=False)
-
-    def _profile_notes(self, tells: list[Tell], client, devs: dict, blocked: bool) -> list["Notification"]:
-        """Слова модуля о профиле — событиями (владельцу и держателям его устройств);
-        уведомлений не возвращает (пустой список)."""
-        from awgbot.domain.services import eventto      # пакет services сам собирается из этого миксина
-        kind, variant = ((ev.evt_profile_blocked, "profile_by_admin") if blocked
-                         else (ev.evt_profile_unblocked, "profile"))
-        profile = eventto.ref(client)
-        for t in tells:
-            if t.side == "owner":
-                to = self._to_of(t, client.tg_id)
-                if to is not None:
-                    self.agent.events.emit(kind, variant, {"profile": profile}, to=[to])
-                continue
-            dev = devs.get(t.device)
-            if dev is not None and dev.friend_tg_id and dev.holder_client_id == t.to:
-                to = self._to_of(t, dev.friend_tg_id)
-                if to is not None:
-                    self.agent.events.emit(kind, variant, {"profile": profile, "device": eventto.ref(dev)}, to=[to])
         return []
 
     def block_client_manual(self, client_id: int, bit: ClientBlock,
@@ -252,14 +173,13 @@ class BlocksMixin:
             return []
         if client.tg_id == config.ADMIN_ID:
             return []                    # пользователь админа не блокируется (defense-in-depth)
-        devs = {d.id: d for d in self.db.list_devices(client_id)}
         try:
-            res = self.agent.blocks.profile_block(client_id, _WORD[int(bit)], notify, pause=pause_days)
+            self.agent.blocks.profile_block(client_id, _WORD[int(bit)], notify, pause=pause_days)
         except ApiError as e:
             if _failed_why(e) is not None:
                 return []                # профиля нет или он администратора
             raise
-        return self._profile_notes(res.tell, client, devs, blocked=True)
+        return []
 
     def unblock_client_manual(self, client_id: int, bit: ClientBlock,
                              notify: bool) -> list["Notification"]:
@@ -276,14 +196,13 @@ class BlocksMixin:
             # («снова активен» после паузы), а слово модуля его от снятия блокировки не отличает;
             # держателям — событием снятия администратором, до слов о снятии блокировки
             self.exit_pause(client_id, auto=False, by="admin")
-        devs = {d.id: d for d in self.db.list_devices(client_id)}
         try:
-            res = self.agent.blocks.profile_unblock(client_id, _WORD[int(bit)], notify)
+            self.agent.blocks.profile_unblock(client_id, _WORD[int(bit)], notify)
         except ApiError as e:
             if _failed_why(e) is not None:
                 return []
             raise
-        return self._profile_notes(res.tell, client, devs, blocked=False)
+        return []
 
     # ── Изменение лимитов потребления (с авто-разблокировкой) ────────────────
 
@@ -299,14 +218,16 @@ class BlocksMixin:
             if _failed_why(e) != tm.NO_DEVICE:
                 raise
 
-    def set_client_traffic_limit(self, client_id: int, limit_bytes: int) -> None:
+    def set_client_traffic_limit(self, client_id: int, limit_bytes: int, notify: bool = False) -> None:
         """Задать/изменить тотал-лимит пользователя (модуль трафика агента):
         расход ниже лимита с добавкой или лимит снят — каскадная причина
         снимается с профиля и устройств, собственный лимит устройства не
-        трогается. Профиль администратора не ограничивается; профиля нет — ничего."""
+        трогается. Профиль администратора не ограничивается; профиля нет — ничего.
+        `notify` — тумблер «уведомить» экрана правки: владельцу о смене предела
+        скажет модуль трафика."""
         from awgbot.agent.traffic import model as tm
         try:
-            self.agent.traffic.limit_profile_put(int(client_id), Bytes(int(limit_bytes)))
+            self.agent.traffic.limit_profile_put(int(client_id), Bytes(int(limit_bytes)), notify=notify)
         except ApiError as e:
             if _failed_why(e) not in (tm.NO_PROFILE, tm.ADMIN_PROFILE):
                 raise

@@ -23,6 +23,7 @@ SAMPLES = {
                           created_at=MOMENT),
     "invite": ISSUED,
     "limit_put": OWNED,
+    "name_put": OWNED,
     "list": Page(items=(ADMIN_PROFILE, OWNED)),
     "mask_put": [],
     "recipients": [m.Recipient(participant=USER, owns=[PROFILE], holds=False, bindings=[

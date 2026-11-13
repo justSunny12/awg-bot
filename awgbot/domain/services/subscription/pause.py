@@ -2,17 +2,15 @@
 выход (руками, по сроку, по коду из письма), авто-выход планировщиком и
 каскад PAUSED на устройства с уведомлениями держателям.
 
-Переходник: решает и пишет модуль подписок агента (`self.agent.subscription`),
-здесь — прежние сигнатуры и кортежи ответа, события по фактам (notes); место в
+Переходник: решает, пишет и говорит людям модуль подписок агента
+(`self.agent.subscription`), здесь — прежние сигнатуры и кортежи ответа; место в
 кортеже уведомлений осталось — пустой список.
 Вызовы отсюда идут из своего процесса — без актора, как и прежде: владелец
 снимает здесь любую приостановку, и экраны сами решают, кому кнопку показать."""
 from __future__ import annotations
 
-from awgbot.domain.services.subscription.notes import end_of, notes
-from awgbot.proto import events as ev
+from awgbot.domain.services.subscription.notes import end_of
 from awgbot.proto.errors import ApiError
-from awgbot.util import timeutil
 
 
 class PauseMixin:
@@ -30,7 +28,7 @@ class PauseMixin:
             if e.name == "failed":
                 return (False, 0, [], None)
             raise
-        return (True, got.reserved_days, notes(self, got.tell), got.code)
+        return (True, got.reserved_days, [], got.code)
 
     def enter_admin_pause(self, client_id: int, days: int):
         """Приостановка подписки при АДМИНСКОМ блоке пользователя. days>0 — срочная
@@ -62,31 +60,12 @@ class PauseMixin:
         if auto:
             raise ValueError("exit_pause: выход по сроку — у такта приостановок (check_pauses)")
         try:
-            got = self.agent.subscription.resume(client_id)
+            got = self.agent.subscription.resume(client_id, by=by, owner=owner, tell=tell)
         except ApiError as e:
             if e.name != "failed":
                 raise
-            got = None
-        if got is None:
             return (False, 0, None, [])
-        if tell:
-            notes(self, got.tell, how=f"by_{by}")
-            if owner and by == "admin":
-                self._lifted_by_admin(client_id, got.end)
         return (True, got.days, end_of(got.end), [])
-
-    def _lifted_by_admin(self, client_id: int, end) -> None:
-        """«Пауза снята администратором» владельцу, с новым концом подписки (у кого
-        аккаунта Telegram нет — тому и прежде не писали)."""
-        from awgbot.domain.services import eventto      # пакет services сам собирается из этого миксина
-        client = self.db.get_client(client_id)
-        to = eventto.user(self, client)
-        if to is None:
-            return
-        fields = {"profile": eventto.ref(client), "at": timeutil.now_iso()}
-        if end:
-            fields["end"] = str(end)
-        self.agent.events.emit(ev.evt_subscription_resumed, "by_admin", fields, to=[to])
 
     def resume_by_email_code(self, code: str):
         """Аварийный email-выход: найти пользователя с активной паузой и данным
@@ -96,15 +75,11 @@ class PauseMixin:
         помечается прочитанным без ответа). Код одноразовый: выход гасит его,
         повторное письмо с тем же кодом уже не сматчится."""
         got = self.agent.subscription.resume_by_code(code)
-        if got is None:
-            return (False, [])
-        notes(self, got.tell, how="email_code")
-        return (True, [])
+        return (got is not None, [])
 
     def check_pauses(self) -> list:
         """Scheduler: авто-выход из СРОЧНЫХ приостановок (user/admin_fixed), у
         которых истёк зарезервированный срок. admin_open (бессрочные) — не трогаем,
         их снимает только админ. О снятых — событиями; уведомлений не возвращает."""
-        for got in self.agent.subscription.pause_tick():
-            notes(self, got.tell, how="auto")
+        self.agent.subscription.pause_tick()
         return []

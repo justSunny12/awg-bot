@@ -123,6 +123,9 @@ class Store:
     def state_put(self, profile: int, state: str) -> None:
         self._q("UPDATE clients SET activation_status = ? WHERE id = ?", (state, profile))
 
+    def name_put(self, profile: int, name: str) -> None:
+        self._q("UPDATE clients SET name = ? WHERE id = ?", (name, profile))
+
     def limit_put(self, profile: int, device_limit: int) -> None:
         self._q("UPDATE clients SET device_limit = ? WHERE id = ?", (device_limit, profile))
 

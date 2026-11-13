@@ -92,7 +92,7 @@ async def test_admin_traffic_limit_dialog_survives_a_refused_write(services, fak
     cb, _ = _cb(fake_bot, ADMIN)
     await ah.edit_traffic_preset(cb, PresetCB(kind="cli_traffic", ref=client.id, val=-1), services, st)
 
-    def refuse(client_id, new_b):
+    def refuse(client_id, new_b, notify=False):
         raise ServiceError("база занята")
     monkeypatch.setattr(services, "set_client_traffic_limit", refuse)
     with pytest.raises(ServiceError):

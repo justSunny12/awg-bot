@@ -79,18 +79,18 @@ class DevicesMixin:
         except Exception as e:                           # noqa: BLE001
             log.warning("SMB в туннеле: записи после добавления устройства админа не обновлены: %s", e)
 
-    def remove_device(self, device_id: int) -> Optional[int]:
+    def remove_device(self, device_id: int, notify: bool = False) -> Optional[int]:
         """Удаление устройства: сервер → БД (в таком порядке, чтобы не осталось
         записи в БД без реального снятия пира).
-        Возвращает friend_tg_id, если у устройства был активный друг (для
-        уведомления, что доступ прекращён), иначе None."""
+        Возвращает friend_tg_id, если у устройства был активный друг, иначе None.
+        `notify` — держателю «удалено администратором» скажет модуль устройств."""
         dev = self.db.get_device(device_id)
         if dev is None:
             return None
         self._refuse_if_gateway(dev)
         friend_tg = dev.friend_tg_id if dev.friend_status == FriendStatus.ACTIVE else None
         try:
-            self.agent.devices.remove(device_id)
+            self.agent.devices.remove(device_id, notify=notify)
         except ApiError as e:
             why = _why(e)
             if why == dm.NO_DEVICE:
@@ -245,15 +245,16 @@ class DevicesMixin:
         return e
 
     def reassign_device(self, device_id: int, new_client_id: int,
-                        add_slot: bool = False) -> dict:
+                        add_slot: bool = False, notify: bool = False) -> dict:
         """Перепривязка устройства к пользователю (модуль агента devices). Если
         add_slot — заодно поднимаем лимит на 1 (когда у получателя не было
-        свободного слота). Возвращает данные для уведомления ОБОИХ сторон:
+        свободного слота). Возвращает данные об обеих сторонах:
           name, donor{tg_id,count,limit}, recipient{tg_id,count,limit},
-          added_slot."""
+          added_slot. `notify` — получателю, прежнему владельцу и прежнему
+          держателю скажет модуль устройств."""
         dev = self.db.get_device(device_id)
         try:
-            moved = self.agent.devices.move(device_id, new_client_id, add_slot)
+            moved = self.agent.devices.move(device_id, new_client_id, add_slot, notify=notify)
         except ApiError as e:
             why = _why(e)
             if why == dm.NO_PROFILE:

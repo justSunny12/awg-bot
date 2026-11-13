@@ -19,6 +19,9 @@ blocks: модуль переехал — порт меняется на его 
 
 Настройки (виды периодов, пороги, дни отсрочки и счёта) модуль берёт у сборки
 функцией при каждом вызове: правка настройки действует без перезапуска.
+
+О фактах действия («кому и о чём», `tell` ответа) модуль говорит сам — событиями в
+очередь сборки после записи (`_say`); кому из людей сказать, отвечает порт `People`.
 """
 from __future__ import annotations
 
@@ -30,13 +33,15 @@ from awgbot.agent.blocks.model import Reason
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.actor import call_actor
 from awgbot.agent.kernel.db import Kernel
-from awgbot.agent.subscription import _credit, _expiry, _pause, _period
-from awgbot.agent.subscription.model import (NO_PROFILE, AdminDays, Credit, DatesSet, Days, DaysAdded, DaysPlan,
+from awgbot.agent.kernel.events import Emitter
+from awgbot.agent.subscription import _credit, _expiry, _pause, _period, _say
+from awgbot.agent.subscription.model import (NO_PROFILE, AdminDays, By, Credit, DatesSet, Days, DaysAdded, DaysPlan,
                                              Expiring, ExpiryReport, Extended, Kind, Pause, PauseMode, Paused,
-                                             ResumeCode, Resumed, Sub)
+                                             ResumeCode, Resumed, Sub, Tell)
 from awgbot.agent.subscription.model import Profiles as ProfileList
 from awgbot.agent.subscription._period import failed
 from awgbot.agent.subscription.store import Store
+from awgbot.agent.users.api import People
 from awgbot.proto.types import Moment
 
 
@@ -129,15 +134,19 @@ _KINDS: Final[dict[str, Kind]] = {"day": "day", "week": "week", "month": "month"
 class Subscription:
     def __init__(self, kernel: Kernel, *, clock: Clock, ports: Ports,
                  actor: Callable[[], str | None] = call_actor,
-                 who: Callable[[], Iterable[str]] = lambda: ()) -> None:
+                 who: Callable[[], Iterable[str]] = lambda: (),
+                 events: Emitter | None = None, people: People | None = None) -> None:
         """`clock` — с календарным сдвигом периода от сборки; `actor` — кто
         действует в текущем вызове (`None` — свой процесс: прежний слой, такт,
-        модули агента); `who` — роли этого актора."""
+        модули агента); `who` — роли этого актора. `events` и `people` — куда и кому
+        говорить о фактах действий; сборка без них людям не говорит."""
         self.store: Final = Store(kernel)
         self.clock: Final = clock
         self.ports: Final = ports
         self.actor: Final = actor
         self.who: Final = who
+        self.events: Final = events
+        self.people: Final = people
 
     def conf(self) -> Conf:
         return self.ports.conf()
@@ -188,37 +197,72 @@ class Subscription:
     def start(self, profile: ProfileId, kind: Kind) -> Extended:
         return _period.start(self, profile, kind)
 
-    def extend(self, profile: ProfileId, kind: Kind, keep_remainder: bool) -> Extended:
-        return _period.extend(self, profile, kind, keep_remainder)
+    def extend(self, profile: ProfileId, kind: Kind, keep_remainder: bool, owner: bool = True) -> Extended:
+        got = _period.extend(self, profile, kind, keep_remainder)
+        # идущую приостановку продление закрывает: держателям — «снята администратором»
+        _say.say(self, got.tell, owner=owner, how="by_admin")
+        return got
 
-    def dates_put(self, profile: ProfileId, start: Moment, end: Moment | None) -> DatesSet:
-        return _period.dates_put(self, profile, start, end)
+    def dates_put(self, profile: ProfileId, start: Moment, end: Moment | None, owner: bool = True,
+                  changed: bool = False) -> DatesSet:
+        got = _period.dates_put(self, profile, start, end)
+        _say.say(self, got.tell, owner=owner)
+        if changed and owner and not any(t.to == "owner" for t in got.tell):
+            _say.period_changed(self, profile, end)
+        return got
 
     def days_add(self, profiles: ProfileList, days: Days) -> DaysAdded:
-        return _period.days_add(self, profiles, days)
+        got = _period.days_add(self, profiles, days)
+        _say.say(self, got.tell)
+        return got
 
     # ── владелец ─────────────────────────────────────────────────────────────
     def grace_take(self, profile: ProfileId) -> Moment:
         return _period.grace_take(self, profile)
 
     def pause(self, profile: ProfileId, days: Days | None = None) -> Paused:
-        return _pause.enter(self, profile, days)
+        got = _pause.enter(self, profile, days)
+        _say.say(self, got.tell)
+        return got
 
-    def resume(self, profile: ProfileId) -> Resumed:
-        return _pause.resume(self, profile)
+    def resume(self, profile: ProfileId, by: By | None = None, owner: bool = False, tell: bool = True) -> Resumed:
+        if by is None:
+            # не назван — по актору: владелец снимает свою, иначе — администратор (и свой процесс)
+            by = "owner" if self.actor() is not None and "admin" not in set(self.who()) else "admin"
+        got = _pause.resume(self, profile)
+        if tell:
+            _say.say(self, got.tell, how=f"by_{by}")
+            if owner and by == "admin":
+                _say.lifted_by_admin(self, profile, got.end)
+        return got
 
     # ── для модулей агента ───────────────────────────────────────────────────
     def pause_admin(self, profile: ProfileId, days: AdminDays) -> int:
         return _pause.enter_admin(self, profile, days)
 
-    def resume_by_code(self, code: ResumeCode) -> Resumed | None:
-        return _pause.by_code(self, code)
+    def resume_by_code(self, code: ResumeCode, tell: bool = True) -> Resumed | None:
+        got = _pause.by_code(self, code)
+        if got is not None and tell:
+            _say.say(self, got.tell, how="email_code")
+        return got
 
     def code_live(self) -> bool:
         return self.store.code_live()
 
-    def expiry_tick(self) -> ExpiryReport:
-        return _expiry.tick(self)
+    def expiry_tick(self, tell: bool = True) -> ExpiryReport:
+        got = _expiry.tick(self)
+        if tell:
+            _say.say(self, got.tell)
+        return got
 
     def pause_tick(self) -> list[Resumed]:
-        return _pause.tick(self)
+        out = _pause.tick(self)
+        for got in out:
+            _say.say(self, got.tell, how="auto")
+        return out
+
+    # ── для прежнего слоя: не операция договора ──────────────────────────────
+    def say(self, tell: list[Tell], how: str = "") -> None:
+        """Сказать о фактах, которые вызывающий отложил (`tell=False` у действия): такт
+        почты говорит о снятых кодом приостановках только после дочитанного ящика."""
+        _say.say(self, tell, how=how)

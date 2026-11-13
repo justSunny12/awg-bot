@@ -136,7 +136,8 @@ class Resumer:
         return bool(self._s.db.any_active_resume_code())     # то же условие, что у `subscription.code_live`
 
     def resume_by_code(self, code: str) -> Resumed | None:
-        got = self._s.agent.subscription.resume_by_code((code or "").strip())
+        # о снятой — не сразу: переходник такта скажет после дочитанного ящика
+        got = self._s.agent.subscription.resume_by_code((code or "").strip(), tell=False)
         if got is None:
             return None
         with self._lock:

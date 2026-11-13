@@ -9,6 +9,10 @@
 
 Отказ хоста при чтении — не «нет»: дамп интерфейса не прочитан — его пиры
 ждут следующего такта; таблица учёта не прочитана — базы её дельт не трогаются.
+
+О словах такта пределов, месячного сброса и правки предела профиля модуль говорит
+людям сам (`_say`) — событиями после записи; кому из людей сказать, отвечает порт
+`People` сборки.
 """
 from __future__ import annotations
 
@@ -20,11 +24,13 @@ from awgbot.agent.access.model import DeviceId, ProfileId
 from awgbot.agent.blocks.model import Reason
 from awgbot.agent.kernel.clock import STORE_TZ, Clock
 from awgbot.agent.kernel.db import Kernel
-from awgbot.agent.traffic import _bonus, _limits, _poll, _reset, _rf
+from awgbot.agent.kernel.events import Emitter
+from awgbot.agent.traffic import _bonus, _limits, _poll, _reset, _rf, _say
 from awgbot.agent.traffic.model import (BONUS, NO_DEVICE, NO_PROFILE, Bonus, BonusText, DeviceUsage, Flow, LimitSet,
                                         LimitsReport, Online, PollReport, ProfileMonth, ResetReport, RfOf, RfShown,
                                         Total, Usage, Ym)
 from awgbot.agent.traffic.store import Counters, Journal, Store
+from awgbot.agent.users.api import People
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Bytes, Moment
 
@@ -176,10 +182,14 @@ def _flow(rx: int, tx: int) -> Flow:
 
 
 class Traffic:
-    def __init__(self, kernel: Kernel, *, clock: Clock, ports: Ports) -> None:
+    def __init__(self, kernel: Kernel, *, clock: Clock, ports: Ports, events: Emitter | None = None,
+                 people: People | None = None) -> None:
+        """`events` и `people` — куда и кому говорить; сборка без них людям не говорит."""
         self._store: Final = Store(kernel, ports.journal)
         self._clock: Final = clock
         self._p: Final = ports
+        self._say: Final = _say.Say(self._store, events, people)
+        self._people: Final = people
 
     # ── чтение ───────────────────────────────────────────────────────────────
     def month(self, profile: ProfileId) -> Usage:
@@ -295,8 +305,13 @@ class Traffic:
     def limit_device_put(self, device: DeviceId, limit: Bytes) -> LimitSet:
         return _limits.device_put(self._store, self._p, self._clock, device, int(limit))
 
-    def limit_profile_put(self, profile: ProfileId, limit: Bytes) -> LimitSet:
-        return _limits.profile_put(self._store, self._p, self._clock, profile, int(limit))
+    def limit_profile_put(self, profile: ProfileId, limit: Bytes, notify: bool = False) -> LimitSet:
+        before = self._store.quota(profile) if notify else None
+        name = str(self._people.ref(profile)["name"]) if notify and self._people is not None else ""
+        got = _limits.profile_put(self._store, self._p, self._clock, profile, int(limit))
+        if before is not None and before.limit != int(limit):
+            self._say.terms(profile, name, before.limit, int(limit))
+        return got
 
     # ── для модулей агента ───────────────────────────────────────────────────
     def period_reset(self, profile: ProfileId) -> None:
@@ -307,12 +322,20 @@ class Traffic:
         return _poll.poll(self._store, self._p, self._clock)
 
     def limits_tick(self) -> LimitsReport:
-        return _limits.tick(self._store, self._p, self._clock)
+        got = _limits.tick(self._store, self._p, self._clock)
+        self._say.limits(got.tell, self._p.conf().bonus)
+        return got
 
     def month_reset(self, month: Ym) -> ResetReport | None:
-        return _reset.run(self._store, self._p, self._clock, month, force=False)
+        got = _reset.run(self._store, self._p, self._clock, month, force=False)
+        if got is not None:
+            self._say.reset(got.tell)
+        return got
 
     def month_reset_direct(self, month: Ym) -> ResetReport | None:
         """Вне договора: прямой сброс прежнего слоя — без сверки с отметкой сброшенного
         месяца (с провода его нет)."""
-        return _reset.run(self._store, self._p, self._clock, month, force=True)
+        got = _reset.run(self._store, self._p, self._clock, month, force=True)
+        if got is not None:
+            self._say.reset(got.tell)
+        return got

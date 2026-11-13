@@ -87,6 +87,7 @@ POLICY: Final[Mapping[str, Rule]] = {
     "users.service": Rule(roles=ADMINS),
     "users.create": Rule(roles=ADMINS),
     "users.invite": Rule(roles=ADMINS, arg="profile", target="profile"),
+    "users.name_put": Rule(roles=ADMINS, arg="profile", target="profile"),
     "users.limit_put": Rule(roles=ADMINS, arg="profile", target="profile"),
     "users.remove": Rule(roles=ADMINS, arg="profile", target="profile"),
     "users.admin_ensure": _OWN,

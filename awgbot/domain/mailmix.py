@@ -186,7 +186,6 @@ class MailMixin:
         Ящик не прочитан — `MailError` с причиной (такт её только пишет в журнал);
         что успели снять до обрыва, уже снято, слов о том нет — как и прежде."""
         from awgbot.domain.services import agentports_mail
-        from awgbot.domain.services.subscription.notes import notes
         resumer = agentports_mail.resumer_for(self)
         resumer.drain()
         try:
@@ -195,7 +194,7 @@ class MailMixin:
             resumer.drain()
             raise mail.MailError(_detail(e) or e.name) from None
         for told in resumer.drain():
-            notes(self, told, how="email_code")
+            self.agent.subscription.say(told, how="email_code")
         return []
 
     # ── запасной канал для алертов ───────────────────────────────────────────

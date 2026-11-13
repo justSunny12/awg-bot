@@ -1,16 +1,15 @@
 """period.py — продление периода, прямая правка дат, +N дней объявлением и
 отсрочка годовой: всё, что двигает границы периода подписки (пауза — в pause).
 
-Переходник: решает и пишет модуль подписок агента (`self.agent.subscription`),
-здесь — прежние сигнатуры, прежние типы ответа, отказы прежними словами и
-события по фактам ответа (notes)."""
+Переходник: решает, пишет и говорит людям модуль подписок агента
+(`self.agent.subscription`), здесь — прежние сигнатуры, прежние типы ответа и
+отказы прежними словами; список уведомлений — пустой."""
 from __future__ import annotations
 
 from awgbot.util import timeutil
 from awgbot.agent.subscription.model import KIND
 from awgbot.domain.services.types import DaysExtension, ExtendResult, Notification, ServiceError
-from awgbot.domain.services.subscription.notes import credit_of, end_of, notes
-from awgbot.proto import events as ev
+from awgbot.domain.services.subscription.notes import credit_of, end_of
 from awgbot.proto.errors import ApiError
 
 
@@ -32,17 +31,14 @@ class PeriodMixin:
         `owner=False` — владельцу о продлении не говорить (тумблер экрана продления);
         держателям — как всегда."""
         try:
-            got = self.agent.subscription.extend(client_id, period_kind, keep_remainder)
+            got = self.agent.subscription.extend(client_id, period_kind, keep_remainder, owner=owner)
         except ApiError as e:
             if e.name == "failed" and _why(e) == KIND:
                 raise ServiceError(f"Неизвестный период: {period_kind}") from None
             if e.name == "failed":
                 raise ServiceError("Пользователь не найден") from None
             raise
-        # идущую приостановку продление закрывает: держателям — «снята администратором»
-        return ExtendResult(new_end=end_of(got.end),
-                            notifications=notes(self, got.tell, owner=owner, how="by_admin"),
-                            pause=credit_of(got.credit))
+        return ExtendResult(new_end=end_of(got.end), notifications=[], pause=credit_of(got.credit))
 
     def set_subscription_dates(self, client_id: int, new_start, new_end, *, owner: bool = True,
                                changed: bool = False):
@@ -58,28 +54,14 @@ class PeriodMixin:
         (тумблер экрана правки). `changed` — экран правки: владельцу, которому
         домен ничего не сказал (статус не сменился), — «срок подписки изменён»."""
         try:
-            got = self.agent.subscription.dates_put(
-                client_id, timeutil.to_iso(new_start), timeutil.to_iso(new_end) if new_end else None)
+            self.agent.subscription.dates_put(
+                client_id, timeutil.to_iso(new_start), timeutil.to_iso(new_end) if new_end else None,
+                owner=owner, changed=changed)
         except ApiError as e:
             if e.name == "failed":
                 raise ServiceError("Профиль не найден") from None
             raise
-        out = notes(self, got.tell, owner=owner)
-        if changed and owner and not any(t.to == "owner" for t in got.tell):
-            self._period_changed(client_id, new_end)
-        return new_start, new_end, out
-
-    def _period_changed(self, client_id: int, new_end) -> None:
-        """«Срок подписки изменён» владельцу (у кого аккаунта Telegram нет — тому и прежде не писали)."""
-        from awgbot.domain.services import eventto      # пакет services сам собирается из этого миксина
-        client = self.db.get_client(client_id)
-        to = eventto.user(self, client)
-        if to is None:
-            return
-        fields = {"profile": eventto.ref(client), "at": timeutil.now_iso()}
-        if new_end:
-            fields["end"] = timeutil.to_iso(new_end)
-        self.agent.events.emit(ev.evt_profile_terms_changed, "period", fields, to=[to])
+        return new_start, new_end, []
 
     # ── объявление с продлением: правая граница периода уезжает на N дней ────
 
@@ -111,7 +93,7 @@ class PeriodMixin:
         ids = sorted({int(c) for c in (client_ids or ())})
         before = {cid: self.db.get_client(cid) for cid in ids}     # профили в плане — какими были до записи
         got = self.agent.subscription.days_add(ids, int(days))
-        return self._days_extensions(got.plan, before), notes(self, got.tell)
+        return self._days_extensions(got.plan, before), []
 
     def activate_grace(self, client_id: int, days: int):
         """Пользователь сам продлевает годовую подписку на дни отсрочки (один раз

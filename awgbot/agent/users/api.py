@@ -12,12 +12,36 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from awgbot.agent.access.model import ProfileId
+from awgbot.agent.access.model import DeviceId, ProfileId
 from awgbot.agent.blocks.model import Reasons
+from awgbot.agent.devices.model import Device
 from awgbot.agent.identity.model import Claimed, Issued, ParticipantId
 from awgbot.agent.users.model import Created, DeviceLimit, Name, Owned, Profile, ProfileSet, Recipients, Removed
+from awgbot.proto.eventq import To
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Page
+
+
+class People(Protocol):
+    """Кому из людей сказать и как их назвать — порт, его отдаёт сборка модулям, которые
+    говорят людям сами (профили, подписки, блокировки, трафик, устройства). Адресат события —
+    участник профиля; у кого аккаунта в чате нет, тому и прежде не писали — адресата нет."""
+
+    def ref(self, profile: ProfileId) -> dict[str, object]:
+        """Поле-ссылка события на профиль — номер и имя сейчас; профиля нет — имя пусто."""
+
+    def to(self, profile: ProfileId, role: str) -> To | None:
+        """Участник профиля адресатом в роли `role` (`user`, `holder`), если у него есть
+        аккаунт в чате; иначе `None`."""
+
+    def label(self, profile: ProfileId) -> str:
+        """Подпись основного аккаунта в чате участника профиля; нет её — пусто."""
+
+    def admin(self, profile: ProfileId) -> bool:
+        """Профиль администратора установки: о правке своих условий он узнаёт с экрана."""
+
+    def device(self, device: DeviceId) -> Device | None:
+        """Устройство; нет его — `None`."""
 
 
 class Api(Protocol):
@@ -61,9 +85,15 @@ class Api(Protocol):
         Приглашение уже предъявлено — `failed{why: active}`."""
 
     @act
-    def limit_put(self, profile: ProfileId, device_limit: DeviceLimit) -> Profile:
+    def name_put(self, profile: ProfileId, name: Name) -> Profile:
+        """Переименовать профиль. Нет его — `failed{why: no_profile}`."""
+
+    @act
+    def limit_put(self, profile: ProfileId, device_limit: DeviceLimit, notify: bool = False) -> Profile:
         """Число мест под устройства; меньше занятого — можно: лишние
-        устройства остаются, новые не добавить."""
+        устройства остаются, новые не добавить. `notify` — сказать владельцу о
+        смене числа (событием, если число изменилось, у профиля есть аккаунт
+        в чате и это не профиль администратора)."""
 
     @act
     def remove(self, profile: ProfileId) -> Removed:

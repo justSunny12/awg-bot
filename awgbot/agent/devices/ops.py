@@ -14,7 +14,8 @@
 
 Что модулю нужно от службы хоста и соседей, которые ещё не переехали, приходит
 портами (`_ports.py`, набор `Ports`); профили, блокировки и идентичность —
-договорами их модулей.
+договорами их модулей. О снятом и переведённом устройстве людям (по просьбе
+вызывающего, `notify`) модуль говорит сам — событиями после действия (`_say`).
 """
 from __future__ import annotations
 
@@ -23,7 +24,7 @@ from typing import Callable, Final
 
 from awgbot.agent.access.model import DeviceId, ProfileId
 from awgbot.agent.blocks.model import Reasons, mask_of, reasons_of
-from awgbot.agent.devices import _handover, _rekey
+from awgbot.agent.devices import _handover, _rekey, _say
 from awgbot.agent.devices._ports import (Blocks, Gateways, Host, Migration, Mutations, Pool, Ports, Refused, Routing,
                                          Rows, Taken, Users)
 from awgbot.agent.devices.model import (ADDRESS_BUSY, CORE, GATEWAY, NO_DEVICE, NO_SEAT, RESTART_PENDING, Device,
@@ -35,6 +36,8 @@ from awgbot.agent.identity.model import BindingRef, Claimed, Issued
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.actor import call_actor
 from awgbot.agent.kernel.db import Kernel
+from awgbot.agent.kernel.events import Emitter
+from awgbot.agent.users.api import People
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Addr4, IfName, Moment, Page, WgKey
 
@@ -57,10 +60,12 @@ def failed(why: str, **data: object) -> ApiError:
 
 class Devices:
     def __init__(self, kernel: Kernel, *, clock: Clock, identity: identity_api.Api, users: Users, blocks: Blocks,
-                 ports: Ports, actor: Callable[[], str | None] = call_actor) -> None:
+                 ports: Ports, actor: Callable[[], str | None] = call_actor, events: Emitter | None = None,
+                 people: People | None = None) -> None:
         """`identity` — коды передачи и участники; `users` — профили; `blocks` —
         причины блокировки нового и переведённого устройства; `ports` — служба хоста и соседи,
-        которые ещё не переехали (их описание — у классов портов)."""
+        которые ещё не переехали (их описание — у классов портов). `events` и `people` —
+        куда и кому говорить; сборка без них людям не говорит."""
         self._store: Final = Store(kernel)
         self._clock: Final = clock
         self._identity: Final = identity
@@ -68,6 +73,7 @@ class Devices:
         self._blocks: Final = blocks
         self._p: Final = ports
         self._actor: Final = actor
+        self._say: Final = _say.Say(events, people)
 
     # ── строки — в типы договора ─────────────────────────────────────────────
     @staticmethod
@@ -257,7 +263,13 @@ class Devices:
             self._p.admin_added()
         return self.get(shown)
 
-    def remove(self, device: DeviceId) -> Removed:
+    def remove(self, device: DeviceId, notify: bool = False) -> Removed:
+        gone = self._remove(device)
+        if notify:
+            self._say.removed({"id": int(gone.device), "name": str(gone.name)}, gone.holder)
+        return gone
+
+    def _remove(self, device: DeviceId) -> Removed:
         row = self._must(device)
         if self._gateway(row):
             raise failed(GATEWAY)
@@ -292,8 +304,12 @@ class Devices:
     def rekey(self, device: DeviceId) -> Device:
         return _rekey.rekey(self, device)
 
-    def move(self, device: DeviceId, profile: ProfileId, add_slot: bool = False) -> Moved:
-        return _rekey.move(self, device, profile, add_slot)
+    def move(self, device: DeviceId, profile: ProfileId, add_slot: bool = False, notify: bool = False) -> Moved:
+        row = self._store.get(device) if notify else None
+        moved = _rekey.move(self, device, profile, add_slot)
+        if row is not None:
+            self._say.moved({"id": int(device), "name": str(row["name"])}, moved, moved.holder)
+        return moved
 
     def handover(self, device: DeviceId) -> Issued:
         return _handover.handover(self, device)

@@ -9,7 +9,8 @@
 - `Blocks` — причины блокировки устройства, переехавшего к другому владельцу;
 - `Profiles` — строки, которые заводятся и уходят вместе со строкой профиля, но
   принадлежат не этому модулю (подписка, квота, список адресов, история):
-  завести их, перенести и снять — дело их владельцев.
+  завести их, перенести и снять — дело их владельцев;
+- `People` — кому из людей сказать о правке его условий (событием в очередь `events`).
 
 Удаление профиля и снятие устройств — не одна транзакция: устройства снимаются
 в ядре (служба хоста), а замок записи на всё время обращений к ней держал бы
@@ -28,9 +29,12 @@ from awgbot.agent.identity.model import NO_ADMIN, TARGET_GONE, BindingRef, Claim
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.actor import call_actor
 from awgbot.agent.kernel.db import Kernel
+from awgbot.agent.kernel.events import Emitter
+from awgbot.agent.users.api import People
 from awgbot.agent.users.model import (ACTIVE, HAS_ACCESS, NO_PROFILE, SERVICE, Created, DeviceLimit, Kind, Name,
                                       Owned, Profile, ProfileSet, Recipient, Recipients, Removed, State)
 from awgbot.agent.users.store import Row, Store
+from awgbot.proto import events as ev
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Moment, Page
 
@@ -104,9 +108,11 @@ def _bindings(identity: identity_api.Api, participant: int) -> list[BindingRef]:
 
 class Users:
     def __init__(self, kernel: Kernel, *, clock: Clock, identity: identity_api.Api, devices: Devices,
-                 blocks: Blocks, profiles: Profiles, actor: Callable[[], str | None] = call_actor) -> None:
+                 blocks: Blocks, profiles: Profiles, actor: Callable[[], str | None] = call_actor,
+                 events: Emitter | None = None, people: People | None = None) -> None:
         """`identity` — участники и коды; `devices`, `blocks`, `profiles` — порты
-        соседей (их описание — у классов портов выше)."""
+        соседей (их описание — у классов портов выше). `events` и `people` — куда
+        и кому говорить о правке условий; сборка без них людям не говорит."""
         self._store: Final = Store(kernel)
         self._clock: Final = clock
         self._identity: Final = identity
@@ -114,6 +120,8 @@ class Users:
         self._blocks: Final = blocks
         self._profiles: Final = profiles
         self._actor: Final = actor
+        self._events: Final = events
+        self._people: Final = people
 
     # ── строки — в типы договора ─────────────────────────────────────────────
     def _admin_id(self) -> int | None:
@@ -207,11 +215,32 @@ class Users:
                 raise _failed(ACTIVE)
             return self._identity.code_issue("profile", profile)
 
-    def limit_put(self, profile: ProfileId, device_limit: DeviceLimit) -> Profile:
+    def name_put(self, profile: ProfileId, name: Name) -> Profile:
         with self._store.tx(immediate=True):
             self._must(profile)
-            self._store.limit_put(profile, device_limit)
+            self._store.name_put(profile, name)
             return self._profile(self._must(profile), self._admin_id())
+
+    def limit_put(self, profile: ProfileId, device_limit: DeviceLimit, notify: bool = False) -> Profile:
+        with self._store.tx(immediate=True):
+            before = self._must(profile)
+            self._store.limit_put(profile, device_limit)
+            after = self._profile(self._must(profile), self._admin_id())
+        if notify and int(before["device_limit"]) != int(device_limit):
+            self._limit_said(profile, str(before["name"]), int(before["device_limit"]), int(device_limit))
+        return after
+
+    def _limit_said(self, profile: ProfileId, name: str, before: int, after: int) -> None:
+        """«Изменено число мест» владельцу — после записи; профиль администратора правку видит
+        на экране, у кого аккаунта в чате нет — тому и прежде не писали."""
+        people, events = self._people, self._events
+        if people is None or events is None or people.admin(profile):
+            return
+        to = people.to(profile, "user")
+        if to is None:
+            return
+        events.emit(ev.evt_profile_terms_changed, "device_limit",
+                    {"profile": {"id": int(profile), "name": name}, "before": before, "after": after}, to=[to])
 
     def remove(self, profile: ProfileId) -> Removed:
         with self._store.snapshot():
