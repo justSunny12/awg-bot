@@ -665,7 +665,6 @@ audience = ["admin"]
 urgency = "critical"
 ttl = "24h"
 escalate = "mail:15m"
-after_ack = "gw.reserve_note_sent"
 [evt_gateway_reserve_move_failed.fields]
 reserve = "server"
 since = "moment?"
@@ -694,7 +693,7 @@ side = "gateway"
 audience = ["admin"]
 urgency = "silent"
 ttl = "24h"
-after_ack = "gw.reserve_note_sent"
+thread = "gateway_tg_via:{since}"       # нить — эпизод обхода: его конец снимает ждущую заметку
 [evt_gateway_tg_via_reserve.fields]
 server = "server"
 reserve = "server?"
@@ -835,8 +834,9 @@ urgency = "critical"
 ttl = "24h"
 escalate = "mail:15m"
 mail_now = true
-after_ack = "gw.reserve_note_sent"
+thread = "gateway_reserve_open:{move}"  # нить — переезд: закрытие пересылки снимает ждущую заметку
 [evt_gateway_users_moved_to_reserve.fields]
+move = "int"                            # номер переезда, о котором заметка
 reserve = "server"
 since = "moment?"
 record = "str?"
