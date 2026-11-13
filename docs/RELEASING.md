@@ -414,8 +414,8 @@ GitHub `vX.Y.Z.P — …`.
   ответа, лидер, кандидат, голосующий), блок зондов `util/probenet.py`,
   многочлен `util/shamir.py` и ящики `util/rsvkeys.py`, сокеты ответчика и
   проб `runtime/quorum.py` (их держат и сервер, и агент), обёртка
-  `infra/quoprobe.py` и скрипт пространства `awg-quo`
-  `install/quorum-probe-setup.sh` (одна механика зондов на сервере и шлюзе),
+  `infra/quoprobe.py` и зонды пространства `awg-quo` у службы хоста
+  `core/zone/quo` (одна механика зондов на сервере и шлюзе),
   раздел `quorum` и флаг `tg` раздела `reserve` документа конфигурации
   (`domain/gwcfg/`), поле `quo` снимка (`domain/gwsnapshot.py`), новые виды
   канала конфигурации (`qview`, `qshare` от шлюза; `qask`, `qtake`, `qrel`,
