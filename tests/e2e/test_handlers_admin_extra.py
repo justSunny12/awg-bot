@@ -37,6 +37,14 @@ def _amsg(bot, text=""):
     return FakeMessage(text=text, chat_id=ADMIN, user_id=ADMIN, bot=bot)
 
 
+def _thin(services):
+    """Обработчик над агентом, позванный напрямую от администратора (как его позвал бы диспетчер);
+    администратора агент знает после того, что служба делает на старте."""
+    from tests.botagent import Thin
+    services.ensure_admin_client()
+    return Thin(services, ADMIN, role="admin")
+
+
 # ── понижение лимита ниже числа устройств — без подтверждения ──────────────
 async def test_lowering_the_device_limit_by_preset_applies_at_once_and_notifies_once(
         services, fake_bot, make_active_client):
@@ -84,7 +92,7 @@ async def test_add_device_to_a_profile_creates_it_and_notifies_the_owner_once(
     client = make_active_client(tg_id=6307, name="Клиент-6307", device_limit=3)
     st = FakeState()
     cb, nav = _acb(fake_bot)
-    await ah.admin_add_device_start(cb, ClientCB(action="add_device", client_id=client.id), services, st)
+    await _thin(services)(ah.admin_add_device_start, cb, ClientCB(action="add_device", client_id=client.id), state=st)
     msg = _amsg(fake_bot, "Планшет")
     await ah.admin_add_device_name(msg, services, st)
     assert [d.name for d in services.db.list_devices(client.id)] == ["Планшет"]
@@ -101,7 +109,7 @@ async def test_add_device_to_a_full_profile_opens_no_name_input_and_keeps_the_li
     services.add_device(client.id, "a")
     st = FakeState()
     cb, nav = _acb(fake_bot)
-    await ah.admin_add_device_start(cb, ClientCB(action="add_device", client_id=client.id), services, st)
+    await _thin(services)(ah.admin_add_device_start, cb, ClientCB(action="add_device", client_id=client.id), state=st)
     assert await st.get_state() is None, "ввод имени открыт при исчерпанном лимите"
     assert services.db.get_client(client.id).device_limit == 1, "лимит поднят без согласия"
 
@@ -149,7 +157,7 @@ async def test_limit_race_while_typing_the_name_creates_nothing(
     services.add_device(client.id, "a")
     st = FakeState()
     cb, _ = _acb(fake_bot)
-    await ah.admin_add_device_start(cb, ClientCB(action="add_device", client_id=client.id), services, st)
+    await _thin(services)(ah.admin_add_device_start, cb, ClientCB(action="add_device", client_id=client.id), state=st)
     assert await st.get_state() == "AdminAddDevice:name"
     services.add_device(client.id, "b")                   # гонка: слот занят
     msg = _amsg(fake_bot, "Планшет")
@@ -167,7 +175,7 @@ async def test_self_add_over_a_limit_opens_no_name_input(services, fake_bot):
     services.db.update_client_fields(ac.id, device_limit=1)
     st = FakeState()
     cb, _ = _acb(fake_bot)
-    await ah.self_add_start(cb, services, st)
+    await _thin(services)(ah.self_add_start, cb, state=st)
     assert await st.get_state() is None, "ввод имени открыт при занятом лимите"
 
 
@@ -187,7 +195,7 @@ async def test_device_limit_other_refuses_above_profile_and_applies_within(
     dc = services.add_device(client.id, "Тел")
     st = FakeState()
     cb, nav = _acb(fake_bot)
-    await ah.device_limit_preset(cb, PresetCB(kind="devlimit", ref=dc.device_id, val=-1), services, st)
+    await _thin(services)(ah.device_limit_preset, cb, PresetCB(kind="devlimit", ref=dc.device_id, val=-1), state=st)
     over = _amsg(fake_bot, "70")
     await ah.edit_traffic_apply(over, services, st)
     assert int(services.db.get_device(dc.device_id).traffic_limit) == 0, "лимит выше профиля принят"

@@ -19,7 +19,6 @@ from awgbot.bot import texts
 from awgbot.bot.callbacks import DeviceCB, GuideCB
 from awgbot.bot.handlers import admin as ah
 from awgbot.bot.handlers import guide as gh
-from awgbot.bot.handlers.admin import devices as admin_devices
 from awgbot.bot.handlers.settings import gwjoin
 from awgbot.bot.states import GatewayJoinCode
 from awgbot.common import config
@@ -51,9 +50,15 @@ async def test_admin_device_issue_on_awg_failure_returns_the_panel(services, fak
                                                                   monkeypatch):
     client = make_active_client(tg_id=7201)
     dev = services.db.get_device(services.add_device(client.id, "ноут").device_id)
-    monkeypatch.setattr(admin_devices, "send_device_config", _raise_awg)
+    from awgbot.proto.errors import ApiError
+    from tests.botagent import Thin
+
+    def _core_down(device):                             # сбой AWG у агента: служба хоста не ответила
+        raise ApiError("unavailable", {"via": "core"})
+    monkeypatch.setattr(services.agent.configs, "of_device", _core_down)
+    services.ensure_admin_client()
     cb, nav = _cb(fake_bot, ADMIN)
-    await ah.admin_dev_gen(cb, DeviceCB(action="gen_link", device_id=dev.id), services)
+    await Thin(services, ADMIN, role="admin")(ah.admin_dev_gen, cb, DeviceCB(action="gen_link", device_id=dev.id))
     texts_sent = [s[1] for s in nav.sent if s[0] == "answer"]
     assert texts.issue_failed(AwgError("x")) in texts_sent, texts_sent
     assert _menus(nav), "после сбоя выдачи панель админа не показана — чат без меню"

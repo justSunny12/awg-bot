@@ -112,8 +112,11 @@ def _quiet(services):
 def _fake_config(services) -> None:
     """Ссылка и файл устройства — заглушки: ключи в тексте выдачи зависели бы
     от порядка снимков (счётчик ключей фейкового awg общий на тест)."""
-    services.generate_config = lambda dev_id, **k: {
-        "vpn": "vpn://RFVNTVktQ09ORklH", "conf": "[Interface]\nPrivateKey = DUMMY\n"}
+    from awgbot.agent.configs.model import Config
+    vpn, conf = "vpn://RFVNTVktQ09ORklH", "[Interface]\nPrivateKey = DUMMY\n"
+    services.generate_config = lambda dev_id, **k: {"vpn": vpn, "conf": conf}
+    # экраны над агентом берут конфиг у модуля конфигов — та же заглушка
+    services.agent.configs.of_device = lambda device: Config(device=device, conf=conf, vpn=vpn)
 
 
 def _people_gen(services):

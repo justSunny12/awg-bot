@@ -23,13 +23,15 @@ from typing import Any, Final
 from awgbot.agent.access.model import Who
 from awgbot.agent.blocks.model import mask_of
 from awgbot.agent.devices.model import NO_DEVICE, Device, Parties, Party
-from awgbot.agent.traffic.model import DeviceUsage
+from awgbot.agent.traffic.model import OVER_PROFILE, DeviceUsage
 from awgbot.bot import keyboards as kb
 from awgbot.bot import paging, texts
 from awgbot.bot.callbacks import Menu
 from awgbot.common import idwire
+from awgbot.bot.errors import error_text
 from awgbot.proto.errors import ApiError
 from awgbot.proto.frame import MAX_BATCH
+from awgbot.render.textfmt.base import _BYTES_PER_GB
 
 PAGE: Final = 200               # устройств за одно чтение перечня: у профиля пользователя столько не бывает
 _CHAT: Final = "telegram"       # поставщик, чья привязка — ссылка на человека в тексте
@@ -65,6 +67,7 @@ class DeviceView:
     owner_tg_name: str = ""
     owner_tg_username: str = ""
     owner_tg_id: int | None = None
+    address: str = ""                     # адрес в туннеле: его показывает карточка администратора
 
     @property
     def is_lent(self) -> bool:
@@ -109,7 +112,8 @@ def view(device: Device, use: DeviceUsage | None = None, parties: Parties | None
         traffic_tx_month=int(use.month.tx) if use is not None else 0,
         last_handshake=_unix(use.last_handshake) if use is not None else None,
         holder_name=holder[0], holder_tg_name=holder[1], holder_tg_username=holder[2], holder_tg_id=holder[3],
-        owner_name=owner[0], owner_tg_name=owner[1], owner_tg_username=owner[2], owner_tg_id=owner[3])
+        owner_name=owner[0], owner_tg_name=owner[1], owner_tg_username=owner[2], owner_tg_id=owner[3],
+        address=str(device.address))
 
 
 def profile_of(who: Who) -> int | None:
@@ -197,6 +201,43 @@ async def card_screen(agent: Any, who: Who, device: int) -> tuple[str, Any] | No
     return None if found is None else card_parts(found, who)
 
 
+# ── действия карточки ────────────────────────────────────────────────────────
+
+def over_profile(error: ApiError) -> bool:
+    """Отказ агента «предел устройства выше предела профиля»: предел профиля понизили между
+    экраном и нажатием."""
+    return error.name == "failed" and error.data.get("why") == OVER_PROFILE
+
+
+async def put_limit(agent: Any, found: Card, gb_value: int) -> tuple[str, bool]:
+    """Предел трафика устройства — не выше предела профиля-владельца: (итог, применено).
+
+    Правило решает агент; бот сверяет заранее по пределу из карточки, чтобы сказать сразу, и
+    теми же словами говорит отказ агента. Устройства уже нет — ничего, как прежде."""
+    plimit = found.owner_limit
+    new_b = gb_value * _BYTES_PER_GB
+    if plimit and new_b > plimit:
+        return texts.device_limit_over(plimit), False
+    try:
+        await agent.traffic.limit_device_put(found.device.id, new_b)
+    except ApiError as e:
+        if over_profile(e):
+            return error_text(e), False
+        if not gone(e):
+            raise
+    return texts.limit_note(int(found.device.traffic_limit), new_b, plimit), True
+
+
+# отказы выдачи конфига, которые человек слышит строкой «Не удалось получить настройки: …»
+_ISSUE_REFUSED: Final = frozenset({"no_device", "gateway", "later", "no_key"})
+
+
+def issue_refused(error: ApiError) -> bool:
+    """Отказ выдачи, о котором говорят строкой под главной: устройства нет, шлюз, ключа нет,
+    гостевой экземпляр; служба хоста не ответила — «сервер не отвечает»."""
+    return error.name == "unavailable" or (error.name == "failed" and error.data.get("why") in _ISSUE_REFUSED)
+
+
 # ── список ───────────────────────────────────────────────────────────────────
 
 @dataclass(frozen=True)
@@ -205,6 +246,7 @@ class Listing:
     held: list[DeviceView]                # чужие, которые профиль держит, — в порядке передачи
     used: int                             # занято мест
     limit: int                            # предел мест (0 — без предела)
+    name: str = ""                        # имя профиля: заголовок его списка у администратора
 
 
 def _chunks(calls: list[Any]) -> list[list[Any]]:
@@ -233,7 +275,7 @@ async def listing(agent: Any, profile: int) -> Listing:
     mine.sort(key=lambda d: (not d.gateway, str(d.created_at), int(d.id)))
     return Listing(own=[view(d, usage.get(int(d.id)), sides.get(int(d.id))) for d in mine],
                    held=[view(d, usage.get(int(d.id)), sides.get(int(d.id))) for d in held],
-                   used=int(used), limit=int(prof.device_limit))
+                   used=int(used), limit=int(prof.device_limit), name=prof.name)
 
 
 def list_parts(found: Listing, who: Who, chat_id: int = 0) -> tuple[str, Any]:
@@ -252,4 +294,5 @@ async def list_screen(agent: Any, who: Who, chat_id: int = 0) -> tuple[str, Any]
 
 
 __all__ = ["Card", "DeviceView", "Listing", "PAGE", "account_of", "card", "card_parts", "card_screen", "device",
-           "gone", "list_parts", "list_screen", "listing", "mine", "own", "profile_of", "view"]
+           "gone", "issue_refused", "list_parts", "list_screen", "listing", "mine", "over_profile", "own", "profile_of",
+           "put_limit", "view"]

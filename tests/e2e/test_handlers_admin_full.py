@@ -28,6 +28,14 @@ def _amsg(bot, text=""):
     return FakeMessage(text=text, chat_id=ADMIN, user_id=ADMIN, bot=bot)
 
 
+def _thin(services):
+    """Обработчик над агентом, позванный напрямую от администратора (как его позвал бы диспетчер);
+    администратора агент знает после того, что служба делает на старте."""
+    from tests.botagent import Thin
+    services.ensure_admin_client()
+    return Thin(services, ADMIN, role="admin")
+
+
 # ── создание пользователя (FSM) ──────────────────────────────────────────────
 async def test_create_client_bad_inputs(services, fake_bot):
     """Пустое имя и нечисловой лимит не принимаются (переспросы — снимки
@@ -47,7 +55,7 @@ async def test_admin_add_device_for_client(services, fake_bot, make_active_clien
     client = make_active_client(tg_id=6002, device_limit=3)
     st = FakeState()
     cb, nav = _acb(fake_bot)
-    await ah.admin_add_device_start(cb, ClientCB(action="add_device", client_id=client.id), services, st)
+    await _thin(services)(ah.admin_add_device_start, cb, ClientCB(action="add_device", client_id=client.id), state=st)
     await ah.admin_add_device_name(_amsg(fake_bot, "Дев"), services, st)
     assert any(d.name == "Дев" for d in services.db.list_devices(client.id))
     assert await st.get_data() == {}, "после имени диалог обязан закрыться — шага лимита больше нет"
@@ -121,7 +129,7 @@ async def test_reassign_flow_with_slot(services, fake_bot, make_active_client):
     b = make_active_client(tg_id=6012, device_limit=3)
     dc = services.add_device(a.id, "d")
     cb, nav = _acb(fake_bot)
-    await ah.device_reassign_start(cb, DeviceCB(action="reassign", device_id=dc.device_id), services)
+    await _thin(services)(ah.device_reassign_start, cb, DeviceCB(action="reassign", device_id=dc.device_id))
     cb2, nav2 = _acb(fake_bot)
     await ah.device_reassign_apply(cb2, ReassignCB(device_id=dc.device_id, client_id=b.id, stage="go"), services)
     assert services.db.get_device(dc.device_id).client_id == b.id
@@ -147,8 +155,8 @@ async def test_reassign_slot_no_aborts(services, fake_bot, make_active_client):
     services.add_device(b.id, "occupied")
     dc = services.add_device(a.id, "d")
     cb, nav = _acb(fake_bot)
-    await ah.device_reassign_slot_no(cb, ReassignCB(device_id=dc.device_id, client_id=b.id, stage="slot_no"),
-                                     services, FakeState())
+    await _thin(services)(ah.device_reassign_slot_no, cb,
+                          ReassignCB(device_id=dc.device_id, client_id=b.id, stage="slot_no"), state=FakeState())
     assert services.db.get_device(dc.device_id).client_id == a.id   # не перепривязано
 
 
@@ -184,9 +192,10 @@ async def test_admin_self_add(services, fake_bot):
     services.ensure_admin_client()
     st = FakeState()
     cb2, nav2 = _acb(fake_bot)
-    await ah.self_add_start(cb2, services, st)
+    thin = _thin(services)
+    await thin(ah.self_add_start, cb2, state=st)
     msg = _amsg(fake_bot, "МойДев")
-    await ah.self_add_name(msg, services, st)
+    await thin(ah.self_add_name, msg, state=st)
     ac = services.admin_client()
     assert any(d.name == "МойДев" for d in services.db.list_devices(ac.id))
 
@@ -197,7 +206,7 @@ async def test_admin_delete_device(services, fake_bot, make_active_client):
     d1 = services.add_device(client.id, "a")
     d2 = services.add_device(client.id, "b")
     cb, nav = _acb(fake_bot)
-    await ah.admin_del_ask(cb, DelDeviceCB(device_id=d2.device_id, stage="ask"), services)
+    await _thin(services)(ah.admin_del_ask, cb, DelDeviceCB(device_id=d2.device_id, stage="ask"))
     assert services.db.get_device(d2.device_id) is not None, "вопрос ещё ничего не удаляет"
     cb2, nav2 = _acb(fake_bot)
     await ah.admin_del_confirm(cb2, DelDeviceCB(device_id=d2.device_id, stage="confirm"), services)

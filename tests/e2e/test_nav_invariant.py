@@ -285,7 +285,9 @@ async def test_rf_lines_do_not_change_buttons_on_admin_screens(services, fake_bo
         await ah.client_open(cb, ClientCB(action="open", client_id=c.id), services, FakeState())
         out.append([s for s in nav.sent if s[0] == "edit_text"][-1])
         cb, nav = _cb(fake_bot, ADMIN)
-        await ah.admin_device_open(cb, DeviceCB(action="open", device_id=dc.device_id), services, FakeState())
+        services.ensure_admin_client()
+        await Thin(services, ADMIN, role="admin")(ah.admin_device_open, cb, DeviceCB(action="open", device_id=dc.device_id),
+                                                  state=FakeState())
         out.append([s for s in nav.sent if s[0] == "edit_text"][-1])
         for payload in ("traffic", f"traffic-{c.id}"):
             services.db.set_nav_message_id(ADMIN, None)

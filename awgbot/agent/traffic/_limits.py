@@ -16,7 +16,8 @@ from typing import TYPE_CHECKING
 from awgbot.agent.access.model import DeviceId, ProfileId
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.traffic import _bonus
-from awgbot.agent.traffic.model import ADMIN_PROFILE, NO_DEVICE, NO_PROFILE, LimitSet, LimitsReport, Side, Tell, What
+from awgbot.agent.traffic.model import (ADMIN_PROFILE, NO_DEVICE, NO_PROFILE, OVER_PROFILE, LimitSet, LimitsReport, Side,
+                                        Tell, What)
 from awgbot.agent.traffic.store import Counters, Store
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Bytes
@@ -145,12 +146,22 @@ def _profile(store: Store, ports: "Ports", clock: Clock, conf: "Conf", prof: "Pr
 
 def device_put(store: Store, ports: "Ports", clock: Clock, device: DeviceId, limit: int) -> LimitSet:
     """Предел устройства — на обеих записях пары (такт судит сумму пары против
-    предела пары, разъехавшиеся пределы сделали бы это бессмысленным)."""
+    предела пары, разъехавшиеся пределы сделали бы это бессмысленным).
+
+    Предел устройства не выше предела профиля-владельца, кто бы его ни ставил:
+    устройство не может обещать больше, чем даёт профиль. «Без предела» (0) у
+    устройства — всегда можно (его ограничивает предел профиля), как и любой
+    предел у профиля без предела. Предел профиля сверяется без добавки — им
+    его видит человек на экране."""
     with store.tx(immediate=True):
         pair = ports.devices.pair(device)
         if not pair:
             raise _failed(NO_DEVICE)
         dev = pair[0]
+        quota = store.quota(dev.profile)
+        ceiling = quota.limit if quota is not None else 0
+        if ceiling and limit > ceiling:
+            raise ApiError("failed", {"why": OVER_PROFILE, "limit": ceiling})
         prev = store.counters([device]).get(device)
         if prev is not None and prev.limit != limit:
             store.device_quota_archive(device, dev.profile, "limit_changed", clock.moment())

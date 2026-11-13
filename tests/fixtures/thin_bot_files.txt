@@ -16,10 +16,13 @@ awgbot/bot/handlers/admin/broadcast/send.py
 awgbot/bot/handlers/admin/broadcast/targets.py
 awgbot/bot/handlers/admin/clients/views.py
 awgbot/bot/handlers/admin/clients/wizard.py
+awgbot/bot/handlers/admin/devcards.py
+awgbot/bot/handlers/admin/selfops.py
 awgbot/bot/handlers/client/adding.py
 awgbot/bot/handlers/client/devices.py
 awgbot/bot/handlers/client/home.py
 awgbot/bot/handlers/settings/sshport.py
+awgbot/bot/screens/admdevices.py
 awgbot/bot/screens/broadcast.py
 awgbot/bot/screens/devices.py
 awgbot/bot/screens/firewall.py
@@ -33,4 +36,5 @@ awgbot/bot/texts/refusals/configs.py
 awgbot/bot/texts/refusals/devices.py
 awgbot/bot/texts/refusals/mail.py
 awgbot/bot/texts/refusals/sshaccess.py
+awgbot/bot/texts/refusals/traffic.py
 awgbot/bot/texts/refusals/users.py

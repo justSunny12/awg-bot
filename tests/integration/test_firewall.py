@@ -11,6 +11,7 @@ from tests import eventkit, eventto
 
 def test_admin_device_creation_reconciles_the_admin_set(services, fake_awg, make_active_client):
     admin = make_active_client(name="Админ", tg_id=config.ADMIN_ID)
+    services.ensure_admin_client()      # как служба на старте: агент знает профиль администратора
     dc = services.add_device(admin.id, "phone")
     assert fake_awg.fw_admin_ips == [dc.address]
 

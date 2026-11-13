@@ -12,7 +12,8 @@ handlers/admin — роутер администратора: пакет роу�
   panel      панель, /start с deep-link'ами, онлайн, истекающие, без профиля,
              трафик списком, обновить статус
   clients    профили: список, карточка, создание, имя/лимиты/период/продление/удаление
-  devices    устройства: добавление профилю, выдача, без профиля, карточка, перенос
+  devices    устройства: добавление профилю, перенос, удаление — с уведомлениями
+  devcards   устройства над клиентом агента: свои, профиля, карточка, выдача, имя, лимит
   selfops    личные устройства админа (AdminSelfCB)
   blocks     ручные блокировки устройств и пользователей
   broadcast  объявления, в том числе с продлением
@@ -27,6 +28,7 @@ from aiogram import Router
 from awgbot.bot.filters import RoleFilter
 from awgbot.bot.handlers.admin import (blocks, broadcast, clients, devices, panel,
                                        selfops)
+from awgbot.bot.handlers.admin import devcards
 from awgbot.bot.handlers.admin.panel import (
     _panel_parts, restore_panel_after_restart,
     admin_start, admin_document, admin_expiring, admin_traffic_profiles, admin_online,
@@ -41,12 +43,12 @@ from awgbot.bot.handlers.admin.clients import (
     edit_period_button, admin_resume_pause, admin_resume_pause_yes, notify_toggle,
     client_card_parts, client_edit_parts, clients_screen)
 from awgbot.bot.handlers.admin.devices import (
-    admin_menu_devices, admin_add_device_start, admin_add_device_name, admin_gen_for,
-    admin_client_devices, admin_dev_gen, admin_device_open, admin_device_connect_menu,
-    device_reassign_start, device_reassign_apply, device_reassign_slot_yes,
-    device_reassign_slot_no, device_edit_name_start, device_edit_name_apply,
-    edit_device_traffic_start, device_limit_preset, admin_del_ask, admin_del_confirm,
+    admin_add_device_name, admin_gen_for, device_reassign_apply, device_reassign_slot_yes, admin_del_confirm,
     device_card_parts, my_devices_parts)
+from awgbot.bot.handlers.admin.devcards import (
+    admin_menu_devices, admin_add_device_start, admin_client_devices, admin_dev_gen, admin_device_open,
+    admin_device_connect_menu, device_reassign_start, device_reassign_slot_no, device_edit_name_start,
+    device_edit_name_apply, edit_device_traffic_start, device_limit_preset, admin_del_ask)
 from awgbot.bot.handlers.admin.selfops import self_devices, self_gen_pick, self_add_start, self_add_name
 from awgbot.bot.sections.updates import menu as update_menu, mute as update_mute  # для тестов
 from awgbot.bot.handlers.fleet import install as update_install  # для тестов
@@ -66,6 +68,7 @@ router.callback_query.filter(RoleFilter("admin"))
 router.include_router(panel.router)
 router.include_router(clients.router)
 router.include_router(devices.router)
+router.include_router(devcards.router)
 router.include_router(selfops.router)
 router.include_router(blocks.router)
 router.include_router(broadcast.router)

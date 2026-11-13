@@ -22,7 +22,8 @@ back_to_context), ссылки /start <payload> в текстах, кнопки 
   sites    «📋 Сайты» РФ-доступа (ref — id профиля)
   guide    шаг 0 гайда подключения (ref — вариант: 0 connect, 1 connect_apple)
   админ:   cl (карточка профиля), edit («✏️ Изменить»), clients, extend
-           (экран продления), dev, devices («📱 Мои устройства»), online,
+           (экран продления), dev, gwdev (карточка устройства-шлюза по нажатию в
+           чате: карточка слота), devices («📱 Мои устройства»), online,
            expiring, unassigned, traffic, traffic_dev (ref — профиль), gw
            (карточка слота), gwedit («✏️ Изменить» слота), migration,
            migration_cl (обзор переезда и профиль в нём), upd (раздел обновлений)
@@ -113,10 +114,24 @@ async def _render(kind: str, ref: int, services, role: str, client, chat_id: int
                 return await pf.extend_screen(agent, ref, await pf.bot_name(bridge.get("bot")),
                                               cancel_to=Menu(action="expiring").pack())
             return await clients.extend_screen(services, ref, cancel_to=Menu(action="expiring").pack())
-        if kind == "dev":
+        from awgbot.bot.screens import admdevices as adm, bridge
+        agent, who = bridge.get("agent"), bridge.get("who")
+        if kind == "dev" and agent is not None and who is not None:
+            # над агентом; устройство-шлюз (карточка слота) и вне события — прежняя сборка ниже
+            found = await adm.card(agent, ref)
+            if found is None:
+                return None
+            if not found.gateway:
+                return adm.card_parts(found, panel._bot(services))
+        if kind == "devices" and agent is not None and who is not None:
+            return await adm.own_screen(agent, who, chat_id)
+        if kind in ("dev", "gwdev"):
             from awgbot.bot.handlers.common import call
             dev = await call(services.db.get_device, ref)
-            return None if dev is None else await devices.device_card_parts(services, dev)
+            if dev is None:
+                return None
+            # gwdev — карточка устройства-шлюза, открытая нажатием в чате (помнит, откуда пришли)
+            return await devices.device_card_parts(services, dev, chat_id if kind == "gwdev" else None)
         if kind == "devices":
             return await devices.my_devices_parts(services, chat_id)
         if kind == "online":

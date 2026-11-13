@@ -113,12 +113,14 @@ async def test_an_empty_device_name_is_asked_again_with_the_cancel(services, fak
     «✖️ Отмена» экрана «📱 Мои устройства»; у приглашения кнопки больше нет,
     ввод открыт."""
     from awgbot.bot.handlers import admin as ah
+    from tests.botagent import Thin
     services.ensure_admin_client()
+    thin = Thin(services, ADMIN, role="admin")
     nav = _msg(fake_bot)
     st = FakeState()
-    await ah.self_add_start(FakeCallback(message=nav, user_id=ADMIN, bot=fake_bot), services, st)
+    await thin(ah.self_add_start, FakeCallback(message=nav, user_id=ADMIN, bot=fake_bot), state=st)
     typed = _msg(fake_bot, "   ")
-    await ah.self_add_name(typed, services, st)
+    await thin(ah.self_add_name, typed, state=st)
     kind, text, markup = typed.sent[-1]
     assert text == texts.NAME_EMPTY and "✖️ Отмена" in _labels(markup), typed.sent
     assert nav.message_id in _stripped(fake_bot), "у приглашения кнопка отмены осталась"

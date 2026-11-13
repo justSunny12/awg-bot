@@ -87,12 +87,15 @@ async def test_the_admin_own_new_device_has_no_help_button(services, fake_bot, m
     """Своё устройство администратора («📱 Мои устройства» → «➕») — без «❓ Как
     подключить»: у администратора гайдов нет."""
     from awgbot.bot.handlers import admin as ah
+    from tests.botagent import Thin
     make_active_client(name="Админ", tg_id=config.ADMIN_ID, device_limit=0)
+    services.ensure_admin_client()
+    thin = Thin(services, config.ADMIN_ID, role="admin")
     nav = FakeMessage(chat_id=config.ADMIN_ID, user_id=config.ADMIN_ID, bot=fake_bot)
     st = FakeState()
-    await ah.self_add_start(FakeCallback(message=nav, user_id=config.ADMIN_ID, bot=fake_bot), services, st)
+    await thin(ah.self_add_start, FakeCallback(message=nav, user_id=config.ADMIN_ID, bot=fake_bot), state=st)
     msg = FakeMessage(text="Ноутбук", chat_id=config.ADMIN_ID, user_id=config.ADMIN_ID, bot=fake_bot)
-    await ah.self_add_name(msg, services, st)
+    await thin(ah.self_add_name, msg, state=st)
     markup = [s for s in msg.sent if s[2] is not None][-1][2]
     labels = [b.text for b in _buttons(markup)]
     assert "❓ Как подключить" not in labels and labels, labels

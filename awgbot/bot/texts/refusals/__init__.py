@@ -23,6 +23,7 @@ from awgbot.bot.texts.refusals import (  # области — по одной н
     devices,
     mail,
     sshaccess,
+    traffic,
     users,
 )
 
@@ -35,6 +36,7 @@ _AREAS: Final[tuple[ModuleType, ...]] = (
     devices,
     mail,
     sshaccess,
+    traffic,
     users,
 )
 

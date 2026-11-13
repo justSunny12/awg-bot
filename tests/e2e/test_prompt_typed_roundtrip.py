@@ -23,7 +23,7 @@ import pytest
 from awgbot.bot.callbacks import ClientCB, PresetCB, SetCB
 from awgbot.bot.handlers import admin as ah
 from awgbot.bot.handlers import settings as sh
-from awgbot.bot.handlers.admin import devices as adm_devices
+from awgbot.bot.handlers.admin import devcards as adm_devices
 from awgbot.common import config, settings
 from awgbot.domain.services.traffic import bonus
 from awgbot.util import timeutil
@@ -146,7 +146,10 @@ async def test_device_traffic_shown_in_gb_comes_back_unchanged(services, fake_bo
     services.set_device_traffic_limit(dev_id, 1024 * G)
     st = FakeState()
     cb, nav = _acb(fake_bot)
-    await adm_devices.device_limit_preset(cb, PresetCB(kind="devlimit", ref=dev_id, val=-1), services, st)
+    from tests.botagent import Thin
+    services.ensure_admin_client()
+    await Thin(services, ADMIN, role="admin")(adm_devices.device_limit_preset, cb,
+                                              PresetCB(kind="devlimit", ref=dev_id, val=-1), state=st)
     typed = _shown_value(nav)
     assert typed == "1024", typed
     await ah.edit_traffic_apply(_amsg(fake_bot, typed), services, st)

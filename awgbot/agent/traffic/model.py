@@ -157,4 +157,5 @@ def delta(prev_gen: str, gen: str, prev: int | None, cur: int) -> int:
 NO_PROFILE: Final = "no_profile"
 NO_DEVICE: Final = "no_device"
 ADMIN_PROFILE: Final = "admin_profile"                   # профилю администратора предел не ставится
+OVER_PROFILE: Final = "over_profile"                     # предел устройства выше предела профиля (`data.limit`)
 BONUS: Final = "bonus"                                   # запись добавки не разобрана

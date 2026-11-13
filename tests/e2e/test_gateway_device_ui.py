@@ -174,7 +174,10 @@ async def test_remove_gateway_from_settings_and_card(services, fake_bot, gwsetup
     assert services.modes == ["--rekey"]
     assert not any("GW1:" in (s[1] or "") for s in nav.sent)
     cb, nav = _acb(fake_bot)
-    await ah.admin_device_open(cb, DeviceCB(action="open", device_id=pi.id), services, FakeState())
+    from tests.botagent import Thin
+    services.ensure_admin_client()
+    await Thin(services, ADMIN, role="admin")(ah.admin_device_open, cb, DeviceCB(action="open", device_id=pi.id),
+                                              state=FakeState())
     _, markup = next((s[1], s[2]) for s in nav.sent if s[0] == "edit_text")
     assert any("Удалить" in b.text for row in markup.inline_keyboard for b in row)
     # повторное снятие — сообщение, а не падение

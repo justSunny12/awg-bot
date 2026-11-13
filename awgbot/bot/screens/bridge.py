@@ -70,6 +70,13 @@ async def edit_screen(cb: Any, kind: str, ref: int, role: str) -> bool:
     return True
 
 
+async def render(message: Any, kind: str, ref: int = 0, *, role: str, note: str = "") -> tuple[str, Any] | None:
+    """(текст, клавиатура) экрана реестра для чата сообщения — с переведённого экрана на экран, который
+    ещё строит прежний слой (карточка устройства-шлюза — карточка слота); экрана нет — `None`."""
+    from awgbot.bot import screens
+    return await screens.render(kind, ref, note=note, **_kw(message, role))
+
+
 async def show_main(message: Any, store: Any, role: str) -> None:
     """Главная роли новым сообщением: служебные сообщения диалога убираются, прежнее меню гаснет."""
     from awgbot.bot import screens
@@ -88,4 +95,4 @@ async def main_parts(message: Any, role: str) -> tuple[Any, Any] | None:
     return await screens.render("main", **_kw(message, role))
 
 
-__all__ = ["Bridge", "back_to_context", "edit_screen", "get", "main_parts", "show_main"]
+__all__ = ["Bridge", "back_to_context", "edit_screen", "get", "main_parts", "render", "show_main"]

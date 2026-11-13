@@ -242,6 +242,7 @@ def test_records_of_both_slots_reach_the_admin_resolver_through_the_line_whiteli
     assert text.splitlines()[0].startswith("# awg-bot (сервер AWG)")
     # пользователь на macOS ставит туннелю /32 — Mac ищет домен обзора в зоне своего
     # адреса; зона встаёт сразу при добавлении устройства, не с ближайшего такта
+    services.ensure_admin_client()      # как служба на старте: агент знает профиль администратора
     mac = services.add_device(services.db.get_client_by_tg(ADMIN).id, "MacBook")
     zone = ".".join(reversed(mac.address.split("/")[0].split("."))) + ".in-addr.arpa"
     assert f"ptr-record=b._dns-sd._udp.{zone},awg.internal" in adm.records, adm.records

@@ -24,12 +24,9 @@ from awgbot.bot.screens import bridge, with_note
 from awgbot.bot.screens import devices as dv
 from awgbot.bot.states import EditDeviceName, EditTrafficLimit
 from awgbot.proto.errors import ApiError
-from awgbot.render.textfmt.base import _BYTES_PER_GB
 from .main import router
 
 ROLE = "client"
-# отказы выдачи конфига, которые человек слышит строкой «Не удалось получить настройки: …»
-_ISSUE_REFUSED = frozenset({"no_device", "gateway", "later", "no_key"})
 
 
 # ── список ───────────────────────────────────────────────────────────────────
@@ -69,12 +66,6 @@ async def menu_gen_pick(cb: CallbackQuery, callback_data: Menu, agent, who, stor
     await cb.answer()
 
 
-def _issue_refused(e: ApiError) -> bool:
-    """Отказ выдачи, о котором говорят строкой под главной: устройства нет, шлюз, ключа нет,
-    гостевой экземпляр; служба хоста не ответила — «сервер не отвечает»."""
-    return e.name == "unavailable" or (e.name == "failed" and e.data.get("why") in _ISSUE_REFUSED)
-
-
 async def _issue(cb: CallbackQuery, agent, store, dev, kind: str) -> None:
     """Выдать ссылку/QR/файл одним сообщением с пояснением и «⬅️ В меню»."""
     if not dev.is_managed:
@@ -87,7 +78,7 @@ async def _issue(cb: CallbackQuery, agent, store, dev, kind: str) -> None:
         await send_device_config(cb.message, store, dev, kind, finisher=kb.to_menu(),
                                  config={"vpn": cfg.vpn, "conf": cfg.conf})
     except ApiError as e:
-        if not _issue_refused(e):
+        if not dv.issue_refused(e):
             raise
         await cb.message.answer(texts.issue_failed(e))
         await bridge.show_main(cb.message, store, ROLE)
@@ -173,23 +164,8 @@ async def client_edit_device_traffic(cb: CallbackQuery, callback_data: DeviceCB,
     await cb.answer()
 
 
-async def _put_limit(agent, found: dv.Card, gb_value: int) -> tuple[str, bool]:
-    """Лимит трафика устройства: не выше лимита профиля. (итог, применено)."""
-    plimit = found.owner_limit
-    if plimit and gb_value * _BYTES_PER_GB > plimit:
-        return texts.device_limit_over(plimit), False
-    old_b = int(found.device.traffic_limit)
-    new_b = gb_value * _BYTES_PER_GB
-    try:
-        await agent.traffic.limit_device_put(found.device.id, new_b)
-    except ApiError as e:
-        if not dv.gone(e):                           # устройства уже нет — ничего, как прежде
-            raise
-    return texts.limit_note(old_b, new_b, plimit), True
-
-
 async def _apply_device_limit(cb: CallbackQuery, agent, who, found: dv.Card, gb_value: int) -> None:
-    note, ok = await _put_limit(agent, found, gb_value)
+    note, ok = await dv.put_limit(agent, found, gb_value)
     if not ok:
         await cb.answer(note, show_alert=True)
         return
@@ -234,7 +210,7 @@ async def client_edit_traffic_apply(message: Message, agent, who, store, state: 
         await state.clear()
         await bridge.back_to_context(message, store, {}, ROLE)
         return
-    note, ok = await _put_limit(agent, found, gb_value)
+    note, ok = await dv.put_limit(agent, found, gb_value)
     if not ok:
         await reask(message, store, state, note)
         return

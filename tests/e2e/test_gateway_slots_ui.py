@@ -166,7 +166,8 @@ async def test_rename_from_the_edit_screen_renames_the_device_and_closes_the_inp
     """«✏️ Имя» — имя устройства-шлюза: ввод переименовывает устройство и
     закрывает диалог (иначе следующее сообщение снова уйдёт в имя).
     Приглашение — эталон adm.gw.name."""
-    from awgbot.bot.handlers.admin import devices as dh
+    from awgbot.bot.handlers.admin import devcards as dh
+    from tests.botagent import Thin
     _, pi, _ = slots
     _slot1(services, pi)
     st = FakeState()
@@ -174,7 +175,8 @@ async def test_rename_from_the_edit_screen_renames_the_device_and_closes_the_inp
     services.db.nav_touch(ADMIN, nav.message_id)
     await sh.gw_slot_name(cb, GwSlotCB(action="name", slot=1), services, st)
     msg = _amsg(fake_bot, "NAS")
-    await dh.device_edit_name_apply(msg, services, st)
+    services.ensure_admin_client()
+    await Thin(services, ADMIN, role="admin")(dh.device_edit_name_apply, msg, state=st)
     assert services.db.get_device(pi.id).name == "NAS"
     assert await st.get_state() is None, "ввод имени не закрыт"
 

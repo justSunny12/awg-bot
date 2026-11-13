@@ -28,7 +28,7 @@ pytestmark = pytest.mark.unit
 
 def _refusing(why: str) -> SimpleNamespace:
     def refuse(*_a, **_k):
-        raise ApiError("failed", {"why": why})
+        raise ApiError("failed", {"why": why, "via": VIA})
     module = SimpleNamespace(rename=refuse, handover=refuse, handover_regenerate=refuse, of_device=refuse,
                              of_gateway=refuse, add=refuse)
     return SimpleNamespace(devices=module, configs=module)
@@ -40,9 +40,10 @@ class _Old(DevicesMixin):
 
     def __init__(self, why: str) -> None:
         self.agent = _refusing(why)
-        self.db = SimpleNamespace(get_client=lambda _cid: SimpleNamespace(id=1, tg_id=0))  # профиль есть
+        self.db = SimpleNamespace(get_client=lambda cid: SimpleNamespace(id=cid, tg_id=None))
 
 
+VIA = "DUMMY-host-says-no"          # что ответила служба хоста: хвост слов добавления устройства
 _LEGACY = {
     "devices.add": lambda s: s.add_device(1, "x"),
     "devices.rename": lambda s: s.rename_device(1, "x"),
@@ -57,9 +58,9 @@ ROWS = sorted({**devices_words.WORDS, **configs_words.WORDS})
 def test_the_words_of_the_bot_are_the_words_of_the_old_wrapper(op, why):
     with pytest.raises(ServiceError) as old:
         _LEGACY[op](_Old(why))
-    said = refusals.said("failed", {"why": why}, op)
+    said = refusals.said("failed", {"why": why, "via": VIA}, op)
     assert said is not None and said.text == str(old.value)
-    refused = tag(RemoteError("failed", {"why": why}, via="agent"), op)
+    refused = tag(RemoteError("failed", {"why": why, "via": VIA}, via="agent"), op)
     assert errors.error_text(refused) == str(old.value)
 
 

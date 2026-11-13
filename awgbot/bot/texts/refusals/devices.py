@@ -14,13 +14,19 @@ GATEWAY_LOCKED: Final = ("Это устройство — шлюз РФ-дост
                          "заблокировать, удалить, передать или выдать ему ссылку. "
                          "Сначала «🛑 Не шлюз?» в карточке устройства.")
 
+
+def _via(data: Mapping[str, object]) -> str:
+    """Что ответила служба хоста (или база) — хвостом слов, как у прежней обёртки (нет — «None», как там)."""
+    return f"{data.get('via')}"
+
+
 WORDS: Final[Mapping[tuple[str, str], Union[str, Callable[[Mapping[str, object]], str]]]] = {
-    # новое устройство; мест нет (`no_seat`) — не слова, а строка «Лимит исчерпан…» экрана добавления
     ("devices.add", "no_profile"): "Пользователь не найден",
     ("devices.add", "restart_pending"): ("Бот ожидает перезапуска после завершения переезда — "
                                          "перезапусти его в меню «🔧 Сервис» и повтори"),
-    ("devices.add", "address_busy"): lambda d: f"Конфликт при создании устройства, попробуй ещё раз: {d.get('via')}",
-    ("devices.add", "core"): lambda d: f"Не удалось применить конфиг на сервере: {d.get('via')}",
+    ("devices.add", "no_seat"): "Достигнут лимит устройств",
+    ("devices.add", "address_busy"): lambda d: f"Конфликт при создании устройства, попробуй ещё раз: {_via(d)}",
+    ("devices.add", "core"): lambda d: f"Не удалось применить конфиг на сервере: {_via(d)}",
     ("devices.rename", "no_device"): NOT_FOUND,
     ("devices.handover", "no_device"): NOT_FOUND,
     ("devices.handover", "gateway"): GATEWAY_LOCKED,

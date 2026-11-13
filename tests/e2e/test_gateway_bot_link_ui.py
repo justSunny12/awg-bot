@@ -292,7 +292,10 @@ DEVICES = Menu(action="devices").pack()
 async def _open_from_devices(services, fake_bot, dev, chat_id=ADMIN):
     from awgbot.bot.callbacks import DeviceCB
     cb, nav = _cb_in(fake_bot, chat_id=chat_id)
-    await ah.admin_device_open(cb, DeviceCB(action="open", device_id=dev.id), services, FakeState())
+    from tests.botagent import Thin
+    services.ensure_admin_client()
+    await Thin(services, ADMIN, role="admin")(ah.admin_device_open, cb, DeviceCB(action="open", device_id=dev.id),
+                                              state=FakeState())
     return nav
 
 

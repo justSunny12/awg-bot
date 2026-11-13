@@ -241,19 +241,21 @@ class Devices:
                 with self._store.tx():
                     self._store.put(device, {"routing_on": 1})
                 self._p.routing.sync()
+        shown = device
         if self._p.migration.running():
             # в окне переезда — парой, человеку — новый конфиг: отмена переезда
             # возвращает людей на старые пиры, и этому было бы не на что вернуться
             try:
-                twin = self._p.migration.twin(device)
+                shown = self._p.migration.twin(device)
             except ApiError as e:                        # отказ переезда кодом — двойника доберёт он
                 log.warning("add_device: двойник для %s не создан: %s", name,
                             " ".join(str(v) for v in (e.data.get("why") or e.name, e.data.get("detail")) if v))
             except Exception as e:                       # noqa: BLE001 — двойника доберёт переезд
                 log.warning("add_device: двойник для %s не создан: %s", name, e)
-            else:
-                return self.get(twin)
-        return self.get(device)
+        if prof.admin:
+            # устройство администратора: SSH к хосту и записи резолвера — сразу (см. порт)
+            self._p.admin_added()
+        return self.get(shown)
 
     def remove(self, device: DeviceId) -> Removed:
         row = self._must(device)

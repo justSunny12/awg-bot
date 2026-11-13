@@ -155,4 +155,4 @@ class _Routing:
 def ports(services) -> Ports:
     return Ports(host=_Host(), mutations=_Mutations(), rows=_Rows(services), gateways=_Gateways(services),
                  migration=_Migration(services), routing=_Routing(services), pool=pool, unknown=unknown_name,
-                 naming=_naming.get)
+                 naming=_naming.get, admin_added=lambda: services._admin_device_added())

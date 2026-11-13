@@ -64,15 +64,14 @@ class DevicesMixin:
             for peer in self._device_pair(made) if made is not None else []:
                 self.db.update_device_fields(peer.id, traffic_limit=traffic_limit)
         cfg = self.generate_config(dev.id)
-        # новое устройство админа → сразу открыть ему SSH-к-хосту (не ждать цикла)
-        if client.tg_id == config.ADMIN_ID:
-            self._admin_device_added()
+        # новое устройство админа: SSH-к-хосту и записи резолвера ставит сам модуль
+        # (порт `admin_added` его сборки — `_admin_device_added` ниже)
         return DeviceCreated(device_id=dev.id, address=dev.address, vpn=cfg["vpn"], conf=cfg["conf"])
 
     def _admin_device_added(self) -> None:
-        """Новое устройство админа: набор admin4 в файерволе и обратная зона его
-        адреса в записях резолвера админа (по ней macOS ищет домен обзора SMB)
-        — сразу, а не с ближайшего такта: человек импортирует конфиг и
+        """Порт `admin_added` модуля устройств — новое устройство админа: набор
+        admin4 в файерволе и обратная зона его адреса в записях резолвера админа
+        (по ней macOS ищет домен обзора SMB) — сразу, а не с ближайшего такта: человек импортирует конфиг и
         подключается в ту же минуту."""
         self.reconcile_ssh_access()
         try:
