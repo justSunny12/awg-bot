@@ -333,7 +333,7 @@ def test_the_scan_sees_keys_and_blind_spots():
     s = statekeys.Scan()
     seen = {k for u in s.uses() for k in u.keys}
     for key in ("legacy_ssh_gate_removed", "migration_state", "routing_gw_1_up_streak", "gwlink_seen_1",
-                "rt_src_bad2:x", "gw_first_panel_sent", "last_backup"):
+                "rt_src_bad2:x", "routing_switched_at", "last_backup"):
         assert key in seen, f"разбор не увидел {key}"
     assert any(not u.keys for u in s.uses())
     assert "rsv_tail_keys" in s.sql_keys()

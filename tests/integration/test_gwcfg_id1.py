@@ -329,8 +329,8 @@ def test_a_snapshot_of_the_new_form_names_adapters_and_the_new_prints():
     assert len(gwsnapshot.sanitize({"adapters": [raw["adapters"][0]] * 9})["adapters"]) == 4
 
 
-def test_the_field_lists_of_the_new_form_differ_only_by_the_adapters():
-    assert set(gwsnapshot.FIELDS_ID1) ^ set(gwsnapshot.FIELDS) == {"agent_bot", "adapters"}
+def test_the_field_lists_of_the_new_form_differ_only_by_the_adapters_and_the_unread_count():
+    assert set(gwsnapshot.FIELDS_ID1) ^ set(gwsnapshot.FIELDS) == {"agent_bot", "adapters", "attn"}
     assert set(gwsnapshot.FACT_FIELDS_ID1) ^ set(gwsnapshot.FACT_FIELDS) == {"agent_bot", "adapters"}
     assert set(gwsnapshot._CFG_SECTIONS) | set(gwsnapshot._CFG_SECTIONS_ID1) == set(id1.SECTIONS) | {"token"}
 

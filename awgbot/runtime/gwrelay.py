@@ -7,7 +7,8 @@
 `report_keep_answer`, `poke`), и с теми же условиями: сессия открыта — уходит
 сейчас; нет — ответ на документ ждёт в очереди первым словом новой сессии, ответ о
 ключах линка — повтора приглашения сервером, свой блок настроек — ответа сервера на
-hello.
+hello. После показа ждущих событий в терминале — дельта снимка (число ждущих в нём
+сменилось); сессии нет — новая начнётся с полного снимка.
 
 Цикл называет вход шлюза (`bind`) рядом с подъёмом сокета агента и снимает при
 остановке (`unbind`); не назван (сокета нет, сборка в тесте модуля) — порт ничего
@@ -84,6 +85,12 @@ async def _keep_push() -> None:
         await client.keep_push(force=True)
 
 
+async def _snapshot() -> None:
+    client = _client()
+    if client is not None and client._writer is not None:
+        await client.push()
+
+
 async def _poke(services: Any) -> None:
     from awgbot.runtime import linkclient
     await linkclient.poke(services)
@@ -106,3 +113,6 @@ class Relay:
 
     def repaired(self) -> None:
         _soon("снимок после восстановления", lambda: _poke(self._services))
+
+    def snapshot(self) -> None:
+        _soon("снимок после показа ждущих событий", _snapshot)

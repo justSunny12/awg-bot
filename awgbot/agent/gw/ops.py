@@ -52,6 +52,9 @@ class Relay(Protocol):
     def repaired(self) -> None:
         """Обвязка переставлена — снимок серверу сейчас, а не тактом."""
 
+    def snapshot(self) -> None:
+        """Число ждущих событий сменилось (показ в терминале) — дельта снимка серверу сейчас."""
+
 
 class Gw:
     def __init__(self, *, clock: Clock, cfg: Cfg, keep: Keep | None, host: Host, mon: Mon,

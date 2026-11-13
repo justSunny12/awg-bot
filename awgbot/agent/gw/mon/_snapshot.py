@@ -27,6 +27,11 @@ def gw_snapshot(m: "Mon") -> Rec:
         # новая форма канала: вместо имени одного бота — перечень адаптеров
         # (бота нет — пустой), в отпечатках — разделы бота и администратора
         snap = m.p.snap.collect(**kw, adapters=_adapters(m), cfg=h.cfg_fingerprints())
+        # сколько событий ждёт человека, которому шлюзу некуда написать, — только без своего канала
+        # и только в новой форме: прежний сервер такого поля не знает
+        n = _attn(m)
+        if n is not None:
+            snap["attn"] = n
     else:
         snap = m.p.snap.collect(**kw, agent_bot={"username": m.p.adapter.bot_username(),
                                                  "name": m.p.adapter.bot_name()},
@@ -63,3 +68,10 @@ def _adapters(m: "Mon") -> list[Rec]:
         return []
     return [{"p": idwire.PROVIDER, "handle": str(m.p.adapter.bot_username() or "")[:32],
              "name": str(m.p.adapter.bot_name() or "")[:64]}]
+
+
+def _attn(m: "Mon") -> int | None:
+    """Число ждущих событий для снимка; канал свой или счётчика у сборки нет — поля нет. Отказ
+    чтения не глотается: снимок без поля сервер прочёл бы как «свой канал есть» и снял бы своё
+    «непрочитанное» — пусть лучше снимок не соберётся (клиент канала отправит его следующим тактом)."""
+    return None if m.attn is None else m.attn()

@@ -19,7 +19,7 @@ from awgbot.agent.kernel import keys
 from awgbot.agent.slots import _awaited
 from awgbot.agent.slots.link.store import slot_key
 from awgbot.agent.slots.token.ops import BOT_OFF_KEY
-from awgbot.common.gwchan import gwcfg, gwkeep, gwsnapshot, id1
+from awgbot.common.gwchan import gwcfg, gwkeep, id1
 from awgbot.proto import events as ev
 from tests import eventkit
 from tests import slotschanstand, slotslinkstand
@@ -257,21 +257,7 @@ def test_removing_the_slot_withdraws_every_event_waiting_about_it(ln):
 
 # ── непрочитанное на шлюзе ───────────────────────────────────────────────────
 
-@pytest.fixture()
-def attn_in(monkeypatch):
-    """Приём поля `attn` в снимке (его чистку добавляет сторона шлюза): здесь поле проходит как
-    пришло — тест сам кладёт то, что прислал бы шлюз."""
-    clean = gwsnapshot.sanitize
-
-    def keep_attn(raw: dict) -> dict:
-        out = clean(raw)
-        if isinstance(raw, dict) and "attn" in raw:
-            out["attn"] = raw["attn"]
-        return out
-    monkeypatch.setattr(gwsnapshot, "sanitize", keep_attn)
-
-
-def test_unread_notices_are_said_once_with_the_count_and_withdrawn_at_zero(ch, attn_in):
+def test_unread_notices_are_said_once_with_the_count_and_withdrawn_at_zero(ch):
     ch.slot(1)
     _no_bot(ch)
     assert ch.chan.snapshot_in(1, {"rev": 1, "attn": 3}, 1, True)
@@ -290,7 +276,7 @@ def test_unread_notices_are_said_once_with_the_count_and_withdrawn_at_zero(ch, a
     assert eventkit.queued(ch) == [], "поле исчезло — ждущее снято"
 
 
-def test_unread_notices_of_a_gateway_with_its_bot_or_without_the_field_are_not_said(ch, attn_in):
+def test_unread_notices_of_a_gateway_with_its_bot_or_without_the_field_are_not_said(ch):
     ch.slot(1)
     ch.slot(2)
     _no_bot(ch, 2)
@@ -299,7 +285,7 @@ def test_unread_notices_of_a_gateway_with_its_bot_or_without_the_field_are_not_s
     assert eventkit.queued(ch) == [] and ch.raw("gwlink_unread_told_1") in (None, "")
 
 
-def test_replacing_the_device_withdraws_the_unread_notices(ch, attn_in):
+def test_replacing_the_device_withdraws_the_unread_notices(ch):
     ch.slot(1)
     _no_bot(ch)
     ch.chan.snapshot_in(1, {"rev": 1, "attn": 3}, 1, True)

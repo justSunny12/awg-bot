@@ -208,6 +208,10 @@ class _Client:
         self._mark("keep", force, self._keep_ready)
         return True
 
+    async def push(self, *, full: bool = False) -> bool:
+        self._mark("snapshot", full)
+        return True
+
 
 @pytest.fixture()
 async def bound():
@@ -249,6 +253,16 @@ async def test_the_relay_does_not_wait_for_the_send(monkeypatch, bound):
     await asyncio.to_thread(relay.cfg_ack)                # вернулся, не дожидаясь цикла: тот занят этим тестом
     await asyncio.wait_for(client.done.wait(), 5)
     assert client.sent == [("cfg_ack",)]
+
+
+@pytest.mark.parametrize("live, sent", [(True, [("snapshot", False)]), (False, [])], ids=["session", "no-session"])
+async def test_a_shown_pending_list_sends_the_snapshot_delta_only_in_an_open_session(monkeypatch, bound, live, sent):
+    """После показа ждущих в терминале — дельта снимка; сессии нет — новая начнётся полным снимком."""
+    client = _Client(live=live)
+    monkeypatch.setattr(linkclient, "_client", client)
+    gwrelay.Relay(services=None).snapshot()
+    await _drained(gwrelay._soon("t", gwrelay._snapshot))
+    assert client.sent == sent * 2
 
 
 async def test_a_repair_pokes_the_channel_with_the_services(monkeypatch, bound):

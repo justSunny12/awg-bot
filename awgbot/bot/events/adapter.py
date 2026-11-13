@@ -22,6 +22,11 @@
 очередь отдаёт вместо событий сводку: одно сообщение без звука «сколько и о
 чём», исход — всем её событиям разом. Срочные в сводку не входят.
 
+Сборка шлюза называет ещё две вещи: ворота (`gate`) — пока администратор не активирован в
+боте шлюза, интерфейс событий не берёт (бот не может писать тому, кто его не запускал: событие
+ушло бы в «не доставить» и пропало, а так оно ждёт, его видно в терминале и письмом), и
+колбэк доставки на аккаунт администратора (`on_delivered`) — доставка доказывает диалог.
+
 Работает в процессе агента: договор тот же, каким интерфейс будет ходить к
 агенту по проводу.
 """
@@ -84,11 +89,14 @@ class _Tally:
 
 
 class Adapter:
-    def __init__(self, bot, services, *, tz: Callable[[], tzinfo], href: Href | None = None) -> None:
+    def __init__(self, bot, services, *, tz: Callable[[], tzinfo], href: Href | None = None,
+                 gate: Callable[[], bool] | None = None, on_delivered: Callable[[int], object] | None = None) -> None:
         self._bot = bot
         self._services = services
         self._tz = tz
         self._href: Href = href if href is not None else (lambda kind, ident: None)
+        self._gate = gate
+        self._on_delivered = on_delivered
         self._inflight: set[int] = set()              # отправлено, исход ещё не известен
         self._unacked: dict[int, str] = {}            # исход известен, очередь его ещё не приняла
         self._wake = asyncio.Event()
@@ -122,6 +130,8 @@ class Adapter:
         events = self._services.agent.events
         for seq, outcome in list(self._unacked.items()):
             await asyncio.to_thread(self._ack, seq, outcome)
+        if self._gate is not None and not await asyncio.to_thread(self._gate):
+            return 0                                  # своего канала ещё нет: события ждут в очереди
         batch = await asyncio.to_thread(events.pull, CHANNEL, 0, BATCH)
         busy = self._inflight | set(self._unacked)
         fresh: list[Event | Digest] = [ev for ev in batch.events if ev.seq not in busy]
@@ -157,7 +167,7 @@ class Adapter:
 
         for tg_id in addrs:
             await notifier.send_event(self._bot, tg_id, text, keys, silent,
-                                      on_sent=lambda: note("delivered"), on_fail=note)
+                                      on_sent=self._sent(ev.role, tg_id, note), on_fail=note)
 
     async def _digest(self, d: Digest) -> None:
         """Сводка после простоя одному адресату: одно сообщение без звука; исход — всем её событиям."""
@@ -179,7 +189,19 @@ class Adapter:
 
         for tg_id in addrs:
             await notifier.send_event(self._bot, tg_id, text, kb.hide_only(), True,
-                                      on_sent=lambda: note("delivered"), on_fail=note)
+                                      on_sent=self._sent(d.to.role, tg_id, note), on_fail=note)
+
+    def _sent(self, role: str, tg_id: int, note: Callable[[str], None]) -> Callable[[], None]:
+        """Исход «доставлено» одного адреса (зовётся из нити уведомителя): доставка на аккаунт
+        администратора — сначала колбэку сборки, затем в счёт исхода события."""
+        def done() -> None:
+            if self._on_delivered is not None and role == "admin":
+                try:
+                    self._on_delivered(int(tg_id))
+                except Exception as e:                # noqa: BLE001 — отметка не отменяет доставку
+                    log.warning("отметка доставки на аккаунт администратора не записана: %s", e)
+            note("delivered")
+        return done
 
     def _settle(self, seq: int, outcome: str | None) -> None:
         self._inflight.discard(seq)

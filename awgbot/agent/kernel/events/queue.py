@@ -285,6 +285,13 @@ class Events:
         """Ждущие события как есть (команде терминала): без сводки и без снятия по сроку."""
         return self._outbox.waiting(0, 0, roles)
 
+    def waiting_count(self, role: str = ADMIN) -> int:
+        """Сколько событий ждёт роль `role`, не дождавшись конца срока жизни: строка, чей срок вышел,
+        не в счёт, хотя снять её некому. Очередь не меняется (ни снятия по сроку, ни сводки) — это
+        чтение для счётчика непрочитанного, который снимок шлюза несёт серверу."""
+        now = str(self._clock.moment())
+        return sum(1 for ev in self._outbox.waiting(0, 0, (role,)) if not (ev.until and ev.until <= now))
+
     def recent(self, last: int = 20, area: str = "", before: int = 0) -> list[Event]:
         """Последние события с исходами; `area` — только этой области; `before` — только с номером
         меньше (страница вглубь)."""

@@ -286,6 +286,23 @@ def test_withdraw_takes_off_the_waiting_ones_of_a_thread_and_only_them(w):
     assert w.ev.withdraw("health_link:1") == 0
 
 
+def test_the_waiting_count_skips_the_lapsed_and_the_other_roles_and_changes_nothing(w):
+    """Счётчик ждущих роли: срок вышел — не в счёт, но строка остаётся ждущей (снимать её — дело
+    забора и такта писем); подтверждённое, снятое и чужой роли — не в счёт."""
+    short, = w.ev.emit("evt_health_short")
+    w.ev.emit("evt_health_note", "", {"n": 1})
+    w.ev.emit("evt_health_once", "", {"n": 1}, to=[To("user", 7)])
+    acked, = w.ev.emit("evt_health_note", "", {"n": 2})
+    assert w.ev.ack(TG, acked)
+    gone, = w.ev.emit("evt_health_down", "", {"n": 3})
+    w.ev.withdraw("health_link:3")
+    assert w.ev.waiting_count() == 2 and w.ev.waiting_count("user") == 1 and w.ev.waiting_count("holder") == 0
+    w.later(hours=2)
+    assert w.ev.waiting_count() == 1, "срок вышел ровно сейчас — уже не ждёт"
+    assert (w.state(short), w.state(gone)) == ("new", "replaced"), "чтение тронуло очередь"
+    assert w.ev.waiting_count() == 1 and len(w.ev.pending(("admin",))) == 2
+
+
 def test_without_an_own_interface_the_letter_goes_at_once_and_the_series_action_runs_at_the_issue(w):
     """Шлюз без бота: письмо — основной канал (без срока эскалации), действие серии — при выпуске;
     со своим интерфейсом оба ждут, как прежде."""

@@ -13,7 +13,7 @@
 """
 from __future__ import annotations
 
-from typing import Final
+from typing import Callable, Final
 
 from awgbot.agent.gw.mon import _alerts, _egress, _snapshot, _status
 from awgbot.agent.gw.mon._ports import Ports, Rec, Status
@@ -27,12 +27,15 @@ __all__ = ["Mon", "Ports"]
 
 
 class Mon:
-    def __init__(self, *, clock: Clock, ports: Ports, events: Emitter | None = None) -> None:
+    def __init__(self, *, clock: Clock, ports: Ports, events: Emitter | None = None,
+                 attn: Callable[[], int | None] | None = None) -> None:
         """`events` — очередь событий сборки; у объекта прежнего слоя без агента её нет —
-        выпуск строкой журнала."""
+        выпуск строкой журнала. `attn` — число ждущих администратора событий у шлюза без своего
+        канала (`None` — канал свой, поля в снимке нет); не назван — поля нет."""
         self.clock: Final = clock
         self.p: Final = ports
         self.events: Final[Emitter] = events if events is not None else LogEmitter()
+        self.attn: Final = attn
 
     # ── тревоги и тик ───────────────────────────────────────────────────────
     def streak_alert(self, key: str, bad: bool | None, streak: int, on_text: str, off_text: str,

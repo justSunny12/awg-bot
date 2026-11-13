@@ -189,6 +189,7 @@ async def test_first_start_sends_the_panel_once_when_the_dialog_exists(svc, fake
     """Опознание кодом: админ боту уже писал, установщик обещает «бот напишет
     сам» — агент присылает панель на первом старте, и только один раз."""
     monkeypatch.setattr(svc, "cached_status", lambda max_age: GwStatus(link_up=True, handshake_age=5.0))
+    svc.db.admin_sync(cfg.ADMIN_ID)
     await gh.send_first_panel(fake_bot, svc)
     sent = [r for r in fake_bot.records if r[0] == "send_message"]
     assert len(sent) == 1 and sent[0][1] == cfg.ADMIN_ID and sent[0][2].startswith("🛰 ")
@@ -204,15 +205,17 @@ async def test_first_start_stays_silent_without_a_dialog(svc, monkeypatch):
     class NoDialog(FakeBot):
         async def send_message(self, *a, **k):
             raise RuntimeError("Forbidden: bot can't initiate conversation with a user")
+    svc.db.admin_sync(cfg.ADMIN_ID)
     await gh.send_first_panel(NoDialog(), svc)
-    assert not svc.db.get_state(gh._FIRST_PANEL_KEY)
+    assert not svc.agent.attn.own_channel()
 
 
 async def test_start_marks_the_first_panel_as_shown(svc, fake_bot, monkeypatch):
     monkeypatch.setattr(svc, "cached_status", lambda max_age: GwStatus(link_up=True, handshake_age=5.0))
+    svc.db.admin_sync(cfg.ADMIN_ID)
     msg = FakeMessage(text="/start", chat_id=cfg.ADMIN_ID, user_id=cfg.ADMIN_ID, bot=fake_bot)
     await gh.gw_start(msg, svc, FakeState())
-    assert svc.db.get_state(gh._FIRST_PANEL_KEY) == "1"
+    assert svc.agent.attn.own_channel()
     await gh.send_first_panel(fake_bot, svc)
     assert not [r for r in fake_bot.records if r[0] == "send_message"], "после /start первая панель не нужна"
 

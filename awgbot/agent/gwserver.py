@@ -13,6 +13,7 @@ from typing import Callable, Final
 from awgbot.agent import acks
 from awgbot.agent.access.model import DeviceId, ProfileId
 from awgbot.agent.access.ops import Access
+from awgbot.agent.gw import attn as gw_attn
 from awgbot.agent.gw import ops as gw_ops
 from awgbot.agent.gw.cfg import ops as cfg_ops
 from awgbot.agent.gw.join import ops as join_ops
@@ -75,10 +76,15 @@ class GwAgent:
         self.clock: Final = clock
         # очередь событий этой установки: модули выпускают в неё, интерфейсы забирают и подтверждают
         self.events: Final = Events(kernel, clock=clock)
-        # она же глазами терминала: последние события, ждущие администратора, подтверждение показа
-        self.eventq: Final = EventQ(self.events, clock=clock)
         self.identity: Final = Identity(kernel, clock=clock, actor=actor, completes={},
                                         profiled=lambda participant: False)
+        # свой канал к администратору (бот, в котором он активирован) и число ждущих его без канала
+        self.attn: Final = gw_attn.Attn(kernel, identity=self.identity, events=self.events,
+                                        token=cfg.host.bot_token if cfg is not None else lambda: "",
+                                        push=relay.snapshot if relay is not None else None)
+        # очередь глазами терминала: последние события, ждущие администратора, подтверждение показа
+        # (подтверждённый показ меняет число ждущих — снимок серверу сразу)
+        self.eventq: Final = gw_attn.Shown(EventQ(self.events, clock=clock), self.attn)
         self.access: Final = Access(identity=self.identity, owners=_NoOwners(), actor=actor, snapshot=kernel.snapshot)
         self.settings: Final = settings_ops.Settings(conf=settings_files.Files())     # настройки установки: файлы conf
         self.cfg: Final = None if cfg is None else cfg_ops.Cfg(clock=clock, ports=cfg, identity=self.identity,
@@ -88,7 +94,8 @@ class GwAgent:
         self.upd: Final = None if upd is None else upd_ops.Upd(clock=clock, ports=upd)
         self.report: Final = None if report is None else report_ops.Report(clock=clock, ports=report)
         self.host: Final = None if host is None else host_ops.Host(clock=clock, ports=host)
-        self.mon: Final = None if mon is None else mon_ops.Mon(clock=clock, ports=mon, events=self.events)
+        self.mon: Final = None if mon is None else mon_ops.Mon(clock=clock, ports=mon, events=self.events,
+                                                               attn=self.attn.field)
         self.lan: Final = None if lan is None else lan_ops.Lan(clock=clock, ports=lan, events=self.events)
         self.own: Final = None if own is None else own_ops.Own(clock=clock, ports=own)
         self.svc: Final = None if svc is None else svc_ops.Svc(clock=clock, ports=svc)

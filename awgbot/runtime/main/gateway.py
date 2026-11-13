@@ -115,14 +115,25 @@ async def run_gateway() -> None:
         return True
     _notifier.set_email_fallback(_mail_fallback)
 
-    # очередь событий шлюза: почтальон — та же почта при живом прямом выходе, подписчик — этот интерфейс
+    # очередь событий шлюза: почтальон — та же почта при живом прямом выходе, подписчик — этот интерфейс.
+    # Свой канал у шлюза — только когда администратор активирован в этом боте (отметка: /start, первая
+    # панель, доставка ему): до того интерфейс событий не берёт, а очередь ведёт себя как у шлюза без
+    # бота — письмо по событию с письмом в каталоге без срока эскалации, действия серий при выпуске.
+    # Прежняя отметка первой панели — в отметку активации для этого бота (до первой панели ниже)
     from awgbot.bot import bgtask as _bgtask
     from awgbot.bot.events import href as _events_href
     from awgbot.bot.events.adapter import Adapter as _EventsAdapter
     from awgbot.runtime import eventmail as _eventmail
+    attn = services.agent.attn
+    try:
+        await asyncio.to_thread(attn.adopt)
+    except Exception as e:                               # noqa: BLE001
+        log.warning("gateway: отметка первой панели не перенесена: %s", e)
+    services.agent.events.own_channel_by(attn.own_channel, eager=_eventmail.NOBOT_EAGER)
     services.agent.events.mail_by(_eventmail.mailer(services, lambda: config.TZ,
                                                     ready=lambda: services.egress_probe() is not None))
-    events_adapter = _EventsAdapter(bot, services, tz=lambda: config.TZ, href=_events_href.of(services))
+    events_adapter = _EventsAdapter(bot, services, tz=lambda: config.TZ, href=_events_href.of(services),
+                                    gate=attn.own_channel, on_delivered=attn.mark)
     services.agent.events.on_emitted(events_adapter.wake)
     _bgtask.spawn(events_adapter.run(), name="events-telegram")
 

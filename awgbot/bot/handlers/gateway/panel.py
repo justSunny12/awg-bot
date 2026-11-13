@@ -116,29 +116,31 @@ async def restore_panel_after_restart(bot, services) -> None:
     await send_menu_to(bot, services, chat_id, *await pkg._panel_parts(services))
 
 
-_FIRST_PANEL_KEY = "gw_first_panel_sent"
-
-
 async def send_first_panel(bot, services) -> None:
     """Первый запуск после установки: панель админу сама, если диалог уже
     есть — при опознании кодом админ боту писал, и установщик обещает «бот
     напишет сам». Из файла первого применения диалога нет: Telegram не даёт
     боту начать первым, отправка не проходит — молчим, панель придёт на
-    /start, как и сказано в инструкции."""
+    /start, как и сказано в инструкции. Дошла — администратор активирован в
+    этом боте; уже активирован — первая панель не нужна."""
     from awgbot.common import config
-    if await call(services.db.get_state, pkg._FIRST_PANEL_KEY):
+    attn = services.agent.attn
+    if await call(attn.own_channel):
         return
+    chat = int(config.ADMIN_ID or 0)
     try:
-        await send_menu_to(bot, services, config.ADMIN_ID, *await pkg._panel_parts(services))
+        await send_menu_to(bot, services, chat, *await pkg._panel_parts(services))
     except Exception:                                  # noqa: BLE001
         return                                         # диалога ещё нет
-    await call(services.db.set_state, pkg._FIRST_PANEL_KEY, "1")
+    await call(attn.mark, chat)
 
 
 @router.message(CommandStart())
 async def gw_start(message: Message, services, state: FSMContext, command: CommandObject | None = None):
     await state.clear()
-    await call(services.db.set_state, pkg._FIRST_PANEL_KEY, "1")   # диалог есть — первая панель не нужна
+    # диалог есть — администратор активирован в этом боте, первая панель не нужна
+    if message.from_user is not None:
+        await call(services.agent.attn.mark, message.from_user.id)
     payload = ((command.args if command is not None else "") or "").strip()
     if payload == texts.REFRESH_PAYLOAD:
         await pkg._refresh_by_link(message, services)
