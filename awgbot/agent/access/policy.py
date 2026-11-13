@@ -353,7 +353,7 @@ POLICY: Final[Mapping[str, Rule]] = {
     "updates.reports_pop": _OWN,
     "updates.restart_wait_put": Rule(roles=ADMINS),       # «🔧 Сервис»: обещание «бот перезапускается»
     "updates.restart_wait_pop": _OWN,
-    "updates.fleet_message_put": _OWN,
+    "updates.fleet_message_put": Rule(roles=ADMINS),      # «⬆️ Обновить»: живое сообщение хода, которое правит такт
     # reserve: что о паре серверов нужно соседним модулям — только им, в своём процессе; боту — вход
     "reserve.away_guard": _OWN,
     "reserve.refusal": _OWN,

@@ -1,7 +1,10 @@
 """
-handlers/updates_flow.py — кнопки обновлений основного бота вокруг набора:
-«В меню» на итоге, «Не уведомлять» и тумблер. Диалог и ход
-набора — handlers/fleet.
+handlers/updates_flow.py — «В меню» на итоге обновления. Диалог и ход набора,
+«Не уведомлять» и тумблер уведомлений — handlers/fleetacts.
+
+«В меню» пока у прежнего слоя: снятие кнопок прочих окон итога ведёт общий со
+стартом процесса счёт снятий (handlers/common), а главная роли новым
+сообщением — реестр экранов над сервисами.
 """
 
 from __future__ import annotations
@@ -9,8 +12,7 @@ from __future__ import annotations
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery
 
-from awgbot.bot import texts
-from awgbot.bot.handlers.common import call, dismiss_update_reports
+from awgbot.bot.handlers.common import dismiss_update_reports
 
 
 async def menu(cb: CallbackQuery, services, state: FSMContext, *, return_panel) -> None:
@@ -27,27 +29,3 @@ async def menu(cb: CallbackQuery, services, state: FSMContext, *, return_panel) 
     await dismiss_update_reports(cb.bot, services,
                                  keep=(cb.message.chat.id, cb.message.message_id))
     await return_panel(cb.message, services)
-
-
-async def mute(cb: CallbackQuery, services) -> None:
-    """«Не уведомлять об обновлениях» на уведомлении — глушит автоуведомления
-    и стартовую проверку; само уведомление убираем, ручная кнопка в разделе
-    остаётся живой."""
-    await call(services.mute_updates)
-    await cb.answer(texts.UPDATES_MUTED_TOAST)
-    try:
-        await cb.message.delete()
-    except Exception:                                 # noqa: BLE001
-        pass
-
-
-async def toggle_mute(cb: CallbackQuery, services) -> None:
-    """Тумблер уведомлений в разделе: мьют в БД, не YAML; проверка по
-    расписанию идёт в любом случае — ради строки «⬆️ Доступна vX»."""
-    muted = await call(services.updates_muted)
-    if muted:
-        await call(services.unmute_updates)
-    else:
-        await call(services.mute_updates)
-    await cb.answer(texts.updates_notify_toast(enabled=muted))
-

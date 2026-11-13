@@ -21,7 +21,6 @@ awgbot.bot.handlers.client.main -> awgbot.util.listlink
 awgbot.bot.handlers.common -> awgbot.util.qrgen
 awgbot.bot.handlers.devcore -> awgbot.agent.blocks
 awgbot.bot.handlers.devcore -> awgbot.domain.services
-awgbot.bot.handlers.fleet -> awgbot.domain.services.types
 awgbot.bot.handlers.fleet -> awgbot.runtime.linkserver.upd
 awgbot.bot.handlers.friend -> awgbot.domain.services
 awgbot.bot.handlers.friend -> awgbot.infra.awg
@@ -42,7 +41,6 @@ awgbot.bot.handlers.mailwizard -> awgbot.infra.mail
 awgbot.bot.handlers.peeradmin -> awgbot.agent.access_cache
 awgbot.bot.handlers.peercode -> awgbot.runtime.rsvactions
 awgbot.bot.handlers.reply_commands -> awgbot.domain.services.types
-awgbot.bot.handlers.reply_commands -> awgbot.runtime.linkserver.upd
 awgbot.bot.handlers.restore -> awgbot.domain.backup.inspect
 awgbot.bot.handlers.restore -> awgbot.domain.backup.plan
 awgbot.bot.handlers.restore -> awgbot.domain.notices.backup

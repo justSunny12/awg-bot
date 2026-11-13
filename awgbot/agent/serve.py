@@ -126,6 +126,9 @@ TERMINAL_ACTS: Final[Mapping[str, frozenset[str]]] = {
 # Действие с доводкой вокруг (уведомления людям, второй модуль) сюда не идёт, пока доводка не в теле.
 # прежнего слоя не было, кроме слов отказа (они у бота). Перезапуск своей службы из «🔧 Сервис» и
 # сообщение «бот перезапускается», которое подменит новый процесс, — одна запись и приказ службе хоста.
+# Набор обновлений: проверка выпусков перед ходом, заглушка уведомлений, начало хода, повтор хода и
+# догона шлюза, номер живого сообщения хода — записи модуля; шаги хода делает такт набора, его бот
+# зовёт после кнопки отдельно.
 BOT_ACTS: Final = frozenset({
     "backups.phrase_set",
     "backups.restore_drop",
@@ -149,6 +152,12 @@ BOT_ACTS: Final = frozenset({
     "sshaccess.port_change",
     "subscription.grace_take",
     "traffic.limit_device_put",
+    "updates.check",
+    "updates.fleet_gw_retry",
+    "updates.fleet_message_put",
+    "updates.fleet_retry",
+    "updates.fleet_start",
+    "updates.mute",
     "updates.restart",
     "updates.restart_wait_put",
     "users.invite",

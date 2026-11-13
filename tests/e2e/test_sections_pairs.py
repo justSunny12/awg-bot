@@ -88,6 +88,20 @@ async def _press(env, bot, data, state=None):
     return cb, nav
 
 
+async def _press_thin(env, bot, data):
+    """Нажатие, которое раздел отдаёт агенту (тумблер уведомлений об обновлениях), — как его позвал бы
+    диспетчер: клиент агента от администратора (в идентичности — как после старта службы)."""
+    from tests.botagent import Thin
+    env.services.ensure_admin_client()
+    nav = FakeMessage(chat_id=ADMIN, user_id=ADMIN, bot=bot)
+    cb = FakeCallback(message=nav, user_id=ADMIN, bot=bot)
+    cb.data = data
+    packed = sections.resolve(env.br, data)
+    assert packed is not None, f"{env.br.name}: {data} не узнан роутером разделов — ушёл бы в устаревшую"
+    await Thin(env.services, ADMIN, role="admin")(sections.handle, cb, packed, env.services, FakeState(), env.br)
+    return cb, nav
+
+
 async def _type(env, bot, text, state):
     msg = FakeMessage(text=text, chat_id=ADMIN, user_id=ADMIN, bot=bot)
     await core.receive_value(msg, state, env.services, sections.hooks_for(env.br), "root")
@@ -236,7 +250,7 @@ async def test_notify_toggle_and_schedule_cycle_answer_at_once_without_the_netwo
     calls = upd["calls"]
     toggle = _button(markup, "✅ Уведомлять").callback_data
     cyc = _button(markup, "📅 Проверка: день").callback_data
-    cb, nav = await _press(env, fake_bot, toggle)
+    cb, nav = await _press_thin(env, fake_bot, toggle)
     assert env.services.updates_muted() and cb.answers[0][0] == "Уведомления об обновлениях выключены", cb.answers
     text, markup = _last_edit(nav)
     assert text.split("\n")[0] == "⬆️ <b>Обновления</b> · доступна v3.3.1", text

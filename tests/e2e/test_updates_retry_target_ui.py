@@ -13,10 +13,11 @@ from __future__ import annotations
 import pytest
 
 from awgbot.bot import texts
-from awgbot.bot.handlers import fleet as fleet_flow
+from awgbot.bot.handlers import fleetacts
 from awgbot.bot.handlers import settings as sh
 from awgbot.common import config
 from awgbot.infra import updates
+from tests.botagent import Thin
 from tests.conftest import FakeCallback, FakeMessage
 from tests.unit import _fleet_common as _fc
 from tests.unit._fleet_common import rel
@@ -84,7 +85,8 @@ async def test_retry_on_the_final_message_refuses_when_the_target_moved_on(fleet
     _rolled_back(fleet, monkeypatch, newer=True)
     before = fleet.run()
     cb = _cb(fake_bot)
-    await fleet_flow.retry(cb, fleet.s)
+    fleet.s.ensure_admin_client()
+    await Thin(fleet.s, config.ADMIN_ID, role="admin")(fleetacts.retry, cb)
     assert cb.answers[-1] == (texts.UPDATE_TARGET_CHANGED_TOAST, True), cb.answers
     assert fleet.run() == before, "итог откатившегося хода тронут отказом"
     assert [r for r in fake_bot.records if r[0] == "send_message"] == [], "живое сообщение хода при отказе"

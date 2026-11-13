@@ -128,10 +128,11 @@ def test_the_fleet_does_not_start_during_a_link_rekey_or_a_pairing(fleet, busy):
 
 async def test_the_button_says_why_the_fleet_waits(fleet, fake_bot, monkeypatch):
     """«⬆️ Обновить» при идущей смене ключей — всплывашка с причиной, хода нет."""
-    from awgbot.bot.handlers import fleet as fleet_flow
+    from awgbot.bot.handlers import fleetacts
     from awgbot.bot.texts import fleet as ft
     from awgbot.common import config
     from awgbot.infra import updates
+    from tests.botagent import Thin
     from tests.conftest import FakeCallback, FakeMessage
     releases = [rel("v3.4.0", both=True), rel("v3.5.0", both=True)]
     fleet.releases(*releases)
@@ -140,7 +141,8 @@ async def test_the_button_says_why_the_fleet_waits(fleet, fake_bot, monkeypatch)
     fleet.s._rekey_save(1, {"id": "a1b2c3d4e5f6", "state": "switched"})
     msg = FakeMessage(chat_id=config.ADMIN_ID, user_id=config.ADMIN_ID, bot=fake_bot)
     cb = FakeCallback(message=msg, user_id=config.ADMIN_ID, bot=fake_bot)
-    await fleet_flow.start(cb, fleet.s, "v3.5.0")
+    fleet.s.ensure_admin_client()
+    await Thin(fleet.s, config.ADMIN_ID, role="admin")(fleetacts.start, cb, "v3.5.0")
     assert cb.answers[-1] == (ft.UPDATE_LINKS_BUSY_TOAST, True), cb.answers
     assert fleet.run() == {}
 

@@ -17,6 +17,7 @@ from awgbot.bot.callbacks import HideCB, NoteCB
 from awgbot.bot.handlers import reply_commands as rc
 from awgbot.common import config
 from awgbot.runtime import linkserver as ls_pkg
+from tests.botagent import Thin
 from tests.conftest import FakeCallback, FakeMessage, FakeState
 from tests.unit import _fleet_common as _fc
 from tests.unit._fleet_common import rel
@@ -68,9 +69,13 @@ def _failed_catchup(fleet, monkeypatch):
 
 
 async def _press(services, fake_bot, ref, *, role="admin", client=None, chat=ADMIN):
+    """Нажатие, как его разбирает диспетчер: клиент агента от нажавшего (администратор — в
+    идентичности, как после старта службы)."""
+    services.ensure_admin_client()
     note = FakeMessage(text="уведомление", chat_id=chat, user_id=chat, bot=fake_bot)
     cb = FakeCallback(message=note, user_id=chat, bot=fake_bot)
-    await rc.on_note_action(cb, NoteCB(kind="gw_retry", ref=ref), FakeState(), services, role=role, client=client)
+    await Thin(services, chat, client, role=role)(rc.on_note_action, cb, NoteCB(kind="gw_retry", ref=ref),
+                                                  FakeState(), services, role=role, client=client)
     return cb, note
 
 

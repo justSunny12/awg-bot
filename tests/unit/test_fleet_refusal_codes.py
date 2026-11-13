@@ -207,18 +207,20 @@ def test_the_reserve_port_has_no_after_the_fact_refusal(fleet):
 
 
 async def test_the_retry_button_shows_a_reserve_refusal_like_the_start(fleet, monkeypatch, fake_bot):
+    """Кнопка зовёт повтор агентом: отказ резерва приходит кодом, всплывашка — словами отказчика."""
     from awgbot.bot import ui
-    from awgbot.bot.handlers import fleet as fleet_flow
+    from awgbot.bot.handlers import fleetacts
+    from tests.botagent import Thin
     from tests.conftest import FakeCallback, FakeMessage
-    err = ServiceError("DUMMY")
-
-    def refuse():
-        raise err
-    monkeypatch.setattr(fleet.s, "fleet_retry", refuse)
+    fleet.releases(rel("v3.4.0", both=True), rel("v3.5.0", both=True))
+    fleet.s.fleet_run_set({"id": "a1", "tag": "v3.5.0", "prev": "v3.4.0", "state": "rolled_back", "steps": [],
+                           "undo": 0})
+    _reserve(fleet, monkeypatch, away=True)
+    fleet.s.ensure_admin_client()
     msg = FakeMessage(chat_id=config.ADMIN_ID, user_id=config.ADMIN_ID, bot=fake_bot)
     cb = FakeCallback(data="", message=msg, user_id=config.ADMIN_ID, bot=fake_bot)
-    await fleet_flow.retry(cb, fleet.s)
-    assert cb.answers == [(ui.toast_cap(err), True)]
+    await Thin(fleet.s, config.ADMIN_ID, role="admin")(fleetacts.retry, cb)
+    assert cb.answers == [(ui.toast_cap(AWAY_REFUSED.format(name="Beta")), True)]
 
 
 # ── переход на выпуск копии ─────────────────────────────────────────────────

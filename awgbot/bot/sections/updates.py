@@ -1,8 +1,15 @@
 """«⬆️ Обновления» основного бота — раздел набора: сервер AWG и шлюзы на
 одном выпуске. Проверка при открытии, «⬆️ Обновить до vX» (диалог и
-ход — handlers/fleet), «🔁 Повторить» (набор откатился, догон не прошёл
-трижды), тумблер уведомлений (мьют в БД), цикл расписания день → неделя →
-месяц. «В меню» на итоге и «Не уведомлять» — handlers/updates_flow.
+ход — handlers/fleetacts), «🔁 Повторить» (набор откатился, догон не прошёл
+трижды), тумблер уведомлений (заглушка — у агента), цикл расписания день →
+неделя → месяц. «В меню» на итоге — handlers/updates_flow.
+
+Кнопки набора, тумблер и «Не уведомлять» ходят к агенту (handlers/fleetacts):
+клиент агента — из данных события. Сам раздел пока собирает прежний слой: при
+открытии он проверяет выпуски тем путём, что запоминает найденную версию для
+главной (у агента для бота такого действия нет), сводит «никогда» прежних
+настроек к «месяцу», а строки отката и шлюзов несут причины словами — их
+данные план агента переносит не целиком.
 
 У агента шлюза раздела нет: шлюзы обновляются только по команде сервера
 AWG; прежние кнопки агента — «Кнопка устарела…» (register_update_buttons).
@@ -15,13 +22,15 @@ from aiogram.types import CallbackQuery, InlineKeyboardMarkup
 
 from awgbot.bot import texts
 from awgbot.bot import ui
+from awgbot.bot import store as bot_store
 from awgbot.bot.callbacks import GwCB, UpdateCB
-from awgbot.bot.handlers import fleet as fleet_flow
+from awgbot.bot.handlers import fleetacts
 from awgbot.bot.handlers import updates_flow
 from awgbot.bot.handlers.common import call, cleanup_content, send_menu
 from awgbot.bot.texts import fleet as ft
 from awgbot.common import settings
 
+from . import conf
 from ._kb import _chk, back_button
 
 ID, LABEL, BACK = "upd", "⬆️ Обновления", "root"
@@ -105,19 +114,20 @@ async def open(ctx) -> bool:  # noqa: A001 — имя действия разд�
 
 
 async def toggle(ctx) -> bool:
-    """Тумблер «Уведомлять» — мьют в БД, не ключ conf; раздел — из кэша."""
+    """Тумблер «Уведомлять» — заглушка у агента, не ключ conf; раздел — из кэша."""
     if ctx.key != "notify":
         return False
     from . import render
-    await updates_flow.toggle_mute(ctx.cb, ctx.services)
+    await fleetacts.toggle_mute(ctx.cb, conf.client_of(ctx.services))
     await render(ctx.cb, ctx.br, ctx.services, ID, "cached")
     return True
 
 
 async def _retry(ctx):
     """«🔁 Повторить» в разделе: ход заново (живое сообщение) или догоны заново."""
-    await fleet_flow.retry(ctx.cb, ctx.services)
-    if not await call(ctx.services.fleet_running):
+    agent = conf.client_of(ctx.services)
+    await fleetacts.retry(ctx.cb, agent, bot_store.of(ctx.services))
+    if not await agent.updates.fleet_running():
         from . import render
         await render(ctx.cb, ctx.br, ctx.services, ID, "cached")
     return None
@@ -141,8 +151,8 @@ async def menu(cb: CallbackQuery, services, state: FSMContext) -> None:
     await updates_flow.menu(cb, services, state, return_panel=_back)
 
 
-async def mute(cb: CallbackQuery, services) -> None:
-    await updates_flow.mute(cb, services)
+async def mute(cb: CallbackQuery, agent) -> None:
+    await fleetacts.mute(cb, agent)
 
 
 def register_update_buttons(router, br=None) -> None:
@@ -170,18 +180,18 @@ def register_update_buttons(router, br=None) -> None:
         from . import render
         await render(cb, br, services, ID, "cached")
 
-    async def on_install(cb: CallbackQuery, callback_data: UpdateCB, services) -> None:
-        await fleet_flow.install(cb, services, callback_data.tag,
-                                 rerender=(lambda: _rerender(cb, services)) if br is not None else None)
+    async def on_install(cb: CallbackQuery, callback_data: UpdateCB, agent, store, services) -> None:
+        await fleetacts.install(cb, callback_data.tag, agent, store,
+                                rerender=(lambda: _rerender(cb, services)) if br is not None else None)
 
-    async def on_go(cb: CallbackQuery, callback_data: UpdateCB, services) -> None:
-        await fleet_flow.start(cb, services, callback_data.tag)
+    async def on_go(cb: CallbackQuery, callback_data: UpdateCB, agent, store) -> None:
+        await fleetacts.start(cb, callback_data.tag, agent, store)
 
-    async def on_cancel(cb: CallbackQuery, services) -> None:
-        await fleet_flow.cancel(cb, services, rerender=(lambda: _rerender(cb, services)) if br is not None else None)
+    async def on_cancel(cb: CallbackQuery, store, services) -> None:
+        await fleetacts.cancel(cb, store, rerender=(lambda: _rerender(cb, services)) if br is not None else None)
 
-    async def on_retry(cb: CallbackQuery, services) -> None:
-        await fleet_flow.retry(cb, services)
+    async def on_retry(cb: CallbackQuery, agent, store) -> None:
+        await fleetacts.retry(cb, agent, store)
 
     router.callback_query(UpdateCB.filter(F.action == "install"))(on_install)
     router.callback_query(UpdateCB.filter(F.action == "go"))(on_go)

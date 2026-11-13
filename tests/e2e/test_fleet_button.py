@@ -10,10 +10,12 @@ import pytest
 from awgbot.bot import texts
 from awgbot.bot.callbacks import UpdateCB
 from awgbot.bot.handlers import fleet as fleet_flow
+from awgbot.bot.handlers import fleetacts
 from awgbot.bot.texts import fleet as ft
 from awgbot.common import config
 from awgbot.infra import updates
 from awgbot.runtime.linkserver import upd as ls_upd
+from tests.botagent import Thin
 from tests.conftest import FakeCallback, FakeMessage
 from tests.unit import _fleet_common as _fc
 from tests.unit._fleet_common import rel
@@ -27,6 +29,7 @@ RELEASES = [rel("v3.4.0", both=True), rel("v3.5.0", both=True)]
 def world(fleet, monkeypatch, fake_bot):
     fleet.releases(*RELEASES)
     fleet.slot(1)
+    fleet.s.ensure_admin_client()                  # администратор в идентичности — как после старта службы
     monkeypatch.setattr(updates, "list_releases", lambda **_: list(RELEASES))
     shown = []
 
@@ -37,6 +40,11 @@ def world(fleet, monkeypatch, fake_bot):
     return fleet
 
 
+def _press(world):
+    """Кнопка набора, как её зовёт диспетчер: клиент агента от администратора, хранилище бота."""
+    return Thin(world.s, config.ADMIN_ID, role="admin")
+
+
 def _cb(fake_bot, data: str = "") -> FakeCallback:
     msg = FakeMessage(chat_id=config.ADMIN_ID, user_id=config.ADMIN_ID, bot=fake_bot)
     return FakeCallback(data=data, message=msg, user_id=config.ADMIN_ID, bot=fake_bot)
@@ -44,7 +52,7 @@ def _cb(fake_bot, data: str = "") -> FakeCallback:
 
 async def test_the_button_opens_the_dialog_with_the_order(world, fake_bot):
     cb = _cb(fake_bot)
-    await fleet_flow.install(cb, world.s, "v3.5.0")
+    await _press(world)(fleetacts.install, cb, "v3.5.0")
     kind, text, markup = cb.message.sent[-1]
     assert kind == "edit_text" and text == ft.fleet_confirm(world.s.fleet_plan(world.s.fleet_target()))
     labels = [b.text for row in markup.inline_keyboard for b in row]
@@ -55,7 +63,7 @@ async def test_the_button_opens_the_dialog_with_the_order(world, fake_bot):
 
 async def test_go_starts_the_fleet_with_one_silent_live_message(world, fake_bot):
     cb = _cb(fake_bot)
-    await fleet_flow.start(cb, world.s, "v3.5.0")
+    await _press(world)(fleetacts.start, cb, "v3.5.0")
     run = world.run()
     assert run["state"] == "running" and run["msg"] and run["steps"] == [["main", "v3.5.0"]]
     sends = [r for r in fake_bot.records if r[0] == "send_message"]
@@ -67,23 +75,23 @@ async def test_go_starts_the_fleet_with_one_silent_live_message(world, fake_bot)
 
 async def test_refusals_are_toasts_and_start_nothing(world, fake_bot, monkeypatch):
     cb = _cb(fake_bot)
-    await fleet_flow.start(cb, world.s, "v3.9.9")
+    await _press(world)(fleetacts.start, cb, "v3.9.9")
     assert cb.answers[-1] == (texts.UPDATE_TARGET_CHANGED_TOAST, True) and world.run() == {}
 
     def boom(**_):
         raise updates.UpdateError("GitHub не ответил")
     monkeypatch.setattr(updates, "list_releases", boom)
-    await fleet_flow.start(cb, world.s, "v3.5.0")
+    await _press(world)(fleetacts.start, cb, "v3.5.0")
     assert cb.answers[-1] == (texts.UPDATE_CHECK_FAILED_TOAST, True) and world.run() == {}
     monkeypatch.setattr(updates, "list_releases", lambda **_: list(RELEASES))
-    await fleet_flow.start(cb, world.s, "v3.5.0")
-    await fleet_flow.install(cb, world.s, "v3.5.0")
+    await _press(world)(fleetacts.start, cb, "v3.5.0")
+    await _press(world)(fleetacts.install, cb, "v3.5.0")
     assert cb.answers[-1] == ("Обновление уже идёт", True)
 
 
 async def test_the_final_message_keeps_the_history_and_offers_the_menu(world, fake_bot):
     cb = _cb(fake_bot)
-    await fleet_flow.start(cb, world.s, "v3.5.0")
+    await _press(world)(fleetacts.start, cb, "v3.5.0")
     world.server("3.5.0")                          # апдейтер ушёл с первым тактом — новый процесс
     out = world.tick()
     world.gw_done(1, "3.5.0")
@@ -96,7 +104,7 @@ async def test_the_final_message_keeps_the_history_and_offers_the_menu(world, fa
 
 async def test_retry_after_a_rollback_starts_again(world, fake_bot):
     cb = _cb(fake_bot)
-    await fleet_flow.start(cb, world.s, "v3.5.0")
+    await _press(world)(fleetacts.start, cb, "v3.5.0")
     assert world.s.fleet_tick().server == "", "второй такт снова позвал апдейтер сервера"
     world.server("3.5.0")
     world.tick()
@@ -106,6 +114,6 @@ async def test_retry_after_a_rollback_starts_again(world, fake_bot):
     world.s.fleet_tick()
     assert world.run()["state"] == "rolled_back"
     retry = _cb(fake_bot)
-    await fleet_flow.retry(retry, world.s)
+    await _press(world)(fleetacts.retry, retry)
     assert world.run()["state"] == "running" and world.run()["steps"] == [["main", "v3.5.0"]]
     assert retry.answers[0][0] == texts.UPDATE_STARTING

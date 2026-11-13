@@ -51,7 +51,7 @@ from awgbot.bot.handlers.admin.devcards import (
     device_edit_name_apply, edit_device_traffic_start, device_limit_preset, admin_del_ask)
 from awgbot.bot.handlers.admin.selfops import self_devices, self_gen_pick, self_add_start, self_add_name
 from awgbot.bot.sections.updates import menu as update_menu, mute as update_mute  # для тестов
-from awgbot.bot.handlers.fleet import install as update_install  # для тестов
+from awgbot.bot.handlers.fleetacts import install as update_install  # для тестов
 from awgbot.bot.handlers.admin.blocks import (
     admin_block_menu, admin_unblock_menu, admin_block_do, admin_unblock_do, admin_block_cancel)
 from awgbot.bot.handlers.admin.broadcast import (

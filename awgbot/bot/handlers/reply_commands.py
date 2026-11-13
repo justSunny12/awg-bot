@@ -23,10 +23,8 @@ from aiogram.types import CallbackQuery, Message
 
 from awgbot.bot import store
 from awgbot.bot import keyboards as kb
-from awgbot.bot import ui
 from awgbot.bot.callbacks import CancelCB, NoteCB
 from awgbot.bot.handlers.common import call, edit_nav, show_main_menu
-from awgbot.bot.texts.reserve import quorum as qt
 from awgbot.domain.services.types import ServiceError
 
 router = Router(name="reply_commands")
@@ -64,10 +62,12 @@ def make_cancel_router() -> Router:
 
 @router.callback_query(NoteCB.filter())
 async def on_note_action(cb: CallbackQuery, callback_data: NoteCB, state: FSMContext,
-                         services, role: str = "", client=None):
+                         services, role: str = "", client=None, agent=None):
     """Кнопка действия на уведомлении: кнопки снимаются (текст остаётся в
     истории), экран приходит новым живым меню. Роль — из middleware; чужая
-    подсказка (пользователя у админа и наоборот) — главная роли."""
+    подсказка (пользователя у админа и наоборот) — главная роли. «🔁 Повторить»
+    неудачного догона шлюза — действием агента (handlers/fleetacts), клиент
+    агента — из данных события."""
     from awgbot.bot import screens
     from awgbot.bot.handlers import guest as guest_fence
     from awgbot.bot.handlers.common import send_menu, cleanup_content
@@ -92,24 +92,9 @@ async def on_note_action(cb: CallbackQuery, callback_data: NoteCB, state: FSMCon
                         show_alert=bool(why))
         return
     if kind == "gw_retry" and role == "admin":
-        # неудачный догон шлюза: не ждать расписания повтора — команда ближайшим тактом
-        try:
-            why = await asyncio.to_thread(services.fleet_gw_retry, int(ref))
-        except ServiceError as e:
-            await cb.answer(ui.toast_cap(e), show_alert=True)
-            return
-        if why == "fenced":
-            await cb.answer(qt.ADMIN_FENCED, show_alert=True)
-            return
-        if why == "running":
-            await cb.answer("Обновление уже идёт", show_alert=True)
-            return
-        if why:
-            await cb.answer("Повторять нечего: шлюз не ждёт повтора", show_alert=True)
-            return
-        await cb.answer("Повторяю обновление шлюза")
-        from awgbot.runtime.linkserver import upd as fleet_upd
-        await fleet_upd.fleet_run_tick(services)
+        # неудачный догон шлюза: не ждать расписания повтора — команда ближайшим тактом (агент)
+        from awgbot.bot.handlers import fleetacts
+        await fleetacts.gw_retry(cb, int(ref), agent)
         return
     if kind == "gwcfg":
         # «📤 Конфигурация» на уведомлении выпусков до 3.3.1: файла перевыпуска
