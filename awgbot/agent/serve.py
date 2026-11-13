@@ -64,6 +64,7 @@ from awgbot.agent.resolver import api as resolver_api
 from awgbot.agent.routing import api as routing_api
 from awgbot.agent.server import Agent
 from awgbot.agent.settings import api as settings_api
+from awgbot.agent.slots import api as slots_api
 from awgbot.agent.sshaccess import api as sshaccess_api
 from awgbot.agent.subscription import api as subscription_api
 from awgbot.agent.traffic import api as traffic_api
@@ -135,6 +136,7 @@ TERMINAL_ACTS: Final[Mapping[str, frozenset[str]]] = {
 # - переезд профилей: включение, отмена, завершение, имя интерфейса, ставшего основным;
 # - доступ через шлюзы: переключатели устройств субъекта одной сверкой, личный список адресов (сверка
 #   наборов и досев — в телах).
+# - слоты шлюзов: подпись, предпочтительный слот, тумблер «SMB в туннеле».
 BOT_ACTS: Final = frozenset({
     "backups.phrase_set",
     "backups.restore_drop",
@@ -160,6 +162,9 @@ BOT_ACTS: Final = frozenset({
     "routing.domains_clear",
     "routing.subject_put",
     "settings.set",
+    "slots.label",
+    "slots.prefer",
+    "slots.smb_tunnel_put",
     "sshaccess.port_change",
     "subscription.grace_take",
     "traffic.limit_device_put",
@@ -224,6 +229,8 @@ def _built(agent: Agent | GwAgent) -> list[tuple[str, type, object]]:
         ("reserve", reserve_api.Api, agent.reserve),
         ("routing", routing_api.Api, agent.routing),
         ("settings", settings_api.Api, agent.settings),
+        # у слотов на провод идут операции с телом — их называет исполнитель
+        ("slots", slots_api.Api if agent.slots is None else agent.slots.contract, agent.slots),
     )
     return [(name, api, impl) for name, api, impl in table if impl is not None]
 

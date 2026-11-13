@@ -8,8 +8,6 @@
 роутере увела бы ответы мимо маскарада — и человек копирует блок целиком."""
 from __future__ import annotations
 
-import types
-
 import pytest
 
 from awgbot.bot import texts
@@ -91,21 +89,33 @@ def test_recipe_head_names_the_gateway_net_and_address_and_drops_the_panel_hint(
 
 # ── основной бот: «❓ Роутер» в карточке слота ───────────────────────────────
 
-class _MainServices:
-    """Слот с VPN-транзитом и соседями: подсети соседей в состоянии экрана
-    есть — рецепт их не берёт."""
-
-    def gateway_screen_state(self, slot, lazy_ping=True):
-        gw = types.SimpleNamespace(id=slot, lan_subnets=[NET], label="", lan_mode=True)
-        return {"gateway": gw, "device": types.SimpleNamespace(name="Pi4"), "peer_nets": list(PEERS)}
+def _main_agent():
+    """Подставной агент: слот с VPN-транзитом и соседями — подсети соседей в карточке слота есть,
+    рецепт их не берёт."""
+    from dataclasses import replace
+    from awgbot.agent.access.model import Who
+    from awgbot.bot.agent import AgentClient
+    from tests.fakeagent import FakeAgent
+    fake = FakeAgent("client")
+    fake.answer("access.whoami", Who(actor="telegram:1", participant=1, roles=["admin"], profile=None, holder=None,
+                                     held=[], name="A"))
+    card = fake.samples["slots.card"]
+    row = card.rows[0]
+    row = replace(row, gateway=replace(row.gateway, lan_subnets=[NET], lan_mode=True),
+                  device=replace(row.device, name="Pi4"))
+    fake.answer("slots.card", replace(card, rows=[row], peer_nets=list(PEERS)))
+    return AgentClient.connect(fake)
 
 
 @pytest.mark.parametrize("tab", ["mt", "ow"])
 async def test_the_main_bot_recipe_has_no_neighbour_lines(fake_bot, tab):
+    from awgbot.bot.agent import scope
     from awgbot.bot.handlers.settings import slots
     msg = FakeMessage(chat_id=1, user_id=1, bot=fake_bot)
     cb = FakeCallback(message=msg, user_id=1, bot=fake_bot)
-    await slots.gw_slot_router(cb, GwSlotCB(action="router", slot=1, val=tab), _MainServices())
+    agent = _main_agent()
+    with scope("telegram:1", None):
+        await slots.gw_slot_router(cb, GwSlotCB(action="router", slot=1, val=tab), agent)
     text = msg.sent[-1][1]
     assert text.startswith("🛜 <b>Настройка роутера для Pi4</b>"), text
     _no_peers(text)

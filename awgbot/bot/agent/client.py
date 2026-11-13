@@ -40,6 +40,7 @@ from awgbot.agent.reserve import api as reserve_api
 from awgbot.agent.resolver import api as resolver_api
 from awgbot.agent.routing import api as routing_api
 from awgbot.agent.settings import api as settings_api
+from awgbot.agent.slots import api as slots_api
 from awgbot.agent.sshaccess import api as sshaccess_api
 from awgbot.agent.subscription import api as subscription_api
 from awgbot.agent.traffic import api as traffic_api
@@ -129,6 +130,7 @@ _SERVER: Final[tuple[_Row, ...]] = (
     ("reserve", "reserve", reserve_api.Api, "reserve", ""),
     ("routing", "routing", routing_api.Api, "", ""),
     ("settings", "settings", settings_api.Api, "", ""),
+    ("slots", "slots", slots_api.Api, "slots", ""),
 )
 
 

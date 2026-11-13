@@ -42,10 +42,11 @@ def gateway_states(m: Link) -> list[dict[str, Any]]:
     return out
 
 
-def screen_state(m: Link, slot_id: int, *, lazy_ping: bool = True) -> dict[str, Any]:
+def screen_state(m: Link, slot_id: int, *, lazy_ping: bool = True, fleet: bool = True) -> dict[str, Any]:
     """Состояние слота для карточек: к строке gateway_states — пинг (лениво: пустой
     кэш заполняется замером при первом открытии экрана), подпись активного
-    и состояния всех слотов для соседних строк."""
+    и состояния всех слотов для соседних строк. `fleet=False` — без строки набора
+    обновлений: её экрану даёт модуль обновлений."""
     nb, h = m.p.nb, m.p.h
     states = h.gateway_states()
     st = next((x for x in states if x["gateway"].id == int(slot_id)), None)
@@ -80,7 +81,7 @@ def screen_state(m: Link, slot_id: int, *, lazy_ping: bool = True) -> dict[str, 
     st["rekey"] = h.gateway_rekey(int(slot_id))   # смена ключей линка: строка карточки и кнопка
     if nb.has("gateway_i1_line"):
         st["i1"] = h.gateway_i1_line(int(slot_id))  # I1 линка: строка «не встало трижды» (или ничего)
-    if nb.has("fleet_card"):
+    if fleet and nb.has("fleet_card"):
         st["fleet"] = nb.fleet_card(int(slot_id))   # набор обновлений: строка под каналом
     if nb.has("gwkeep_card"):
         # копия настроек шлюза для бэкапа: на дату, ждёт решения, агент не умеет

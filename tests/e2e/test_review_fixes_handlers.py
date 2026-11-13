@@ -26,6 +26,16 @@ from tests.conftest import FakeCallback, FakeMessage
 from tests.e2e.test_gateway_slots_ui import _acb, _settled, _slot1, _slot2, slots
 
 pytestmark = pytest.mark.e2e
+
+
+def _thin(services):
+    """Обработчик над клиентом агента, позванный напрямую от администратора (tests/botagent.Thin)."""
+    from awgbot.common import config as _config
+    from tests.botagent import Thin
+    services.ensure_admin_client()
+    return Thin(services, _config.ADMIN_ID, role="admin")
+
+
 __all__ = ["slots"]
 
 
@@ -60,18 +70,18 @@ def _gone(*a, **k):
 async def test_preferred_toggle_on_a_vanished_slot_is_an_alert(services, slots, fake_bot, monkeypatch):
     _, pi, pi2 = slots
     _slot1(services, pi); _slot2(services, pi2)
-    monkeypatch.setattr(services, "gateway_set_preferred", _gone)
+    monkeypatch.setattr(services.agent.mark, "set_preferred", _gone)      # тело операции slots.prefer
     cb, nav = _acb(fake_bot)
-    await sh.gw_slot_pref(cb, GwSlotCB(action="pref", slot=2), services)
+    await _thin(services)(sh.gw_slot_pref, cb, GwSlotCB(action="pref", slot=2))
     assert cb.answers == [("Такого шлюза нет", True)], cb.answers
 
 
 async def test_ping_on_a_vanished_slot_is_an_alert(services, slots, fake_bot, monkeypatch):
     _, pi, pi2 = slots
     _slot1(services, pi); _slot2(services, pi2)
-    monkeypatch.setattr(services, "gateway_screen_state", _gone)
+    monkeypatch.setattr(services.agent.link, "screen_state", _gone)       # тело чтения slots.card
     cb, nav = _acb(fake_bot)
-    await sh.gw_slot_ping(cb, GwSlotCB(action="ping", slot=2), services)
+    await _thin(services)(sh.gw_slot_ping, cb, GwSlotCB(action="ping", slot=2))
     assert cb.answers == [("Такого шлюза нет", True)], cb.answers
 
 
@@ -81,9 +91,9 @@ async def test_switch_from_the_card_when_the_slot_vanished_answers_once(services
     _, pi, pi2 = slots
     _slot1(services, pi); _slot2(services, pi2)
     _settled(services)
-    monkeypatch.setattr(services, "gateway_screen_state", _gone)
+    monkeypatch.setattr(services.agent.link, "screen_state", _gone)       # тело чтения slots.card
     cb, nav = _acb(fake_bot)
-    await sh.gw_slot_switch_yes(cb, GwSlotCB(action="switch_yes", slot=2, val=""), services)
+    await _thin(services)(sh.gw_slot_switch_yes, cb, GwSlotCB(action="switch_yes", slot=2, val=""))
     assert cb.answers == [("Такого шлюза нет", True)], cb.answers
 
 

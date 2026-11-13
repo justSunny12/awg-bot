@@ -56,6 +56,7 @@ from awgbot.agent.slots.mark.ops import Mark
 from awgbot.agent.slots.peers.ops import Peers as GwPeers
 from awgbot.agent.slots.rekey.ops import Rekey
 from awgbot.agent.slots.token.ops import Token
+from awgbot.agent.slots.wire import Wire as SlotsWire
 from awgbot.agent.sshaccess import ops as sshaccess_ops
 from awgbot.agent.subscription import ops as subscription_ops
 from awgbot.agent.traffic import ops as traffic_ops
@@ -368,6 +369,11 @@ class Agent:
         self.lanmap: Final = None if link is None else LanMap(kernel, clock=clock, ports=link)
         self.gwpeers: Final = None if link is None else GwPeers(kernel, clock=clock, ports=link)
         self.token: Final = None if link is None else Token(kernel, clock=clock, ports=link)
+        # договор слотов одним исполнителем — для провода (части модуля исполняют свои операции)
+        self.slots: Final = (None if self.link is None or self.mark is None or self.rekey is None or self.token is None
+                             or self.gwpeers is None or self.chan is None or self.join is None
+                             else SlotsWire(link=self.link, mark=self.mark, rekey_ops=self.rekey, token=self.token,
+                                            peers=self.gwpeers, chan=self.chan, join=self.join))
         self.migration: Final = None if migration is None else migration_ops.Migration(kernel, clock=clock,
                                                                                       ports=migration,
                                                                                       events=self.events)

@@ -48,6 +48,15 @@ from tests.integration import test_join_end_to_end as e2e
 
 pytestmark = pytest.mark.integration
 
+
+def _thin(services):
+    """Обработчик над клиентом агента, позванный напрямую от администратора (tests/botagent.Thin)."""
+    from awgbot.common import config as _config
+    from tests.botagent import Thin
+    services.ensure_admin_client()
+    return Thin(services, _config.ADMIN_ID, role="admin")
+
+
 admin, vps = jc.admin, jc.vps
 server, pi = e2e.server, e2e.pi
 listener = _rekey.listener
@@ -149,7 +158,7 @@ async def _prompt_data(fake_bot, srv) -> list[str]:
 async def _card_text(fake_bot, srv) -> str:
     """Карточка слота 1 так, как её рисует бот сервера."""
     cb, nav = _acb(fake_bot)
-    await sh.gw_slot_card(cb, GwSlotCB(action="card", slot=1), srv, FakeState())
+    await _thin(srv)(sh.gw_slot_card, cb, GwSlotCB(action="card", slot=1), state=FakeState())
     return _edits(nav)[-1][0]
 
 

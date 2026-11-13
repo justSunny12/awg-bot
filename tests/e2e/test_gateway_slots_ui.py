@@ -20,6 +20,16 @@ from tests import eventkit, eventto
 from tests.conftest import FakeCallback, FakeMessage, FakeState
 
 pytestmark = pytest.mark.e2e
+
+
+def _thin(services):
+    """Обработчик над клиентом агента, позванный напрямую от администратора (tests/botagent.Thin)."""
+    from awgbot.common import config as _config
+    from tests.botagent import Thin
+    services.ensure_admin_client()
+    return Thin(services, _config.ADMIN_ID, role="admin")
+
+
 ADMIN = config.ADMIN_ID
 PRIV = base64.b64encode(os.urandom(32)).decode()
 
@@ -120,15 +130,15 @@ async def test_the_card_pings_lazily_and_the_button_pings_anew(services, slots, 
     await sh.gw_slot_list(cb, services, FakeState())
     assert services.pings["n"] == 0, "список пингует — должен лениво только карточка"
     cb, nav = _acb(fake_bot)
-    await sh.gw_slot_card(cb, GwSlotCB(action="card", slot=2), services, FakeState())
+    await _thin(services)(sh.gw_slot_card, cb, GwSlotCB(action="card", slot=2), state=FakeState())
     assert services.pings["n"] == 1, "первое открытие карточки не измерило пинг"
     # второе открытие — из кэша
     cb, nav = _acb(fake_bot)
-    await sh.gw_slot_card(cb, GwSlotCB(action="card", slot=2), services, FakeState())
+    await _thin(services)(sh.gw_slot_card, cb, GwSlotCB(action="card", slot=2), state=FakeState())
     assert services.pings["n"] == 1, "второе открытие снова пошло в линк"
     # кнопка пинга меряет заново — и именно этот слот
     cb, nav = _acb(fake_bot)
-    await sh.gw_slot_ping(cb, GwSlotCB(action="ping", slot=2), services)
+    await _thin(services)(sh.gw_slot_ping, cb, GwSlotCB(action="ping", slot=2))
     assert services.pings["n"] == 2, "кнопка «📡 Пинг» не измерила заново"
 
 
@@ -140,7 +150,7 @@ async def test_card_never_has_more_than_eight_buttons(services, slots, fake_bot)
     services.gateway_set_lan_subnets(2, "192.168.68.0/24")
     services.db.gateway_update(2, lan_mode=1)
     cb, nav = _acb(fake_bot)
-    await sh.gw_slot_card(cb, GwSlotCB(action="card", slot=2), services, FakeState())
+    await _thin(services)(sh.gw_slot_card, cb, GwSlotCB(action="card", slot=2), state=FakeState())
     markup = next(s[2] for s in reversed(nav.sent) if s[0] == "edit_text")
     assert _rows(markup) == [["▶️ Сделать активным"], ["📡 Пинг"],
                              ["✅ VPN-транзит", "🗺 Подсети"], ["🛜 Роутер", "✏️ Изменить"], ["⬅️ Назад"]]
@@ -154,11 +164,11 @@ async def test_preferred_toggle_moves_and_clears(services, slots, fake_bot):
     _, pi, pi2 = slots
     _slot1(services, pi); _slot2(services, pi2)
     cb, nav = _acb(fake_bot)
-    await sh.gw_slot_pref(cb, GwSlotCB(action="pref", slot=2), services)
+    await _thin(services)(sh.gw_slot_pref, cb, GwSlotCB(action="pref", slot=2))
     assert services.db.gateway(2).preferred == 1 and services.db.gateway(1).preferred == 0, \
         "звезда не переехала на слот 2"
     cb, nav = _acb(fake_bot)
-    await sh.gw_slot_pref(cb, GwSlotCB(action="pref", slot=2), services)
+    await _thin(services)(sh.gw_slot_pref, cb, GwSlotCB(action="pref", slot=2))
     assert services.preferred_gateway() is None, "повторное нажатие не сняло предпочтительного"
 
 
@@ -173,7 +183,7 @@ async def test_rename_from_the_edit_screen_renames_the_device_and_closes_the_inp
     st = FakeState()
     cb, nav = _acb(fake_bot)
     services.db.nav_touch(ADMIN, nav.message_id)
-    await sh.gw_slot_name(cb, GwSlotCB(action="name", slot=1), services, st)
+    await _thin(services)(sh.gw_slot_name, cb, GwSlotCB(action="name", slot=1), state=st)
     msg = _amsg(fake_bot, "NAS")
     services.ensure_admin_client()
     await Thin(services, ADMIN, role="admin")(dh.device_edit_name_apply, msg, state=st)
@@ -191,18 +201,18 @@ async def test_manual_switch_both_ways_with_confirmation(services, slots, fake_b
     _slot1(services, pi); _slot2(services, pi2)
     _settled(services)
     cb, nav = _acb(fake_bot)
-    await sh.gw_slot_switch_ask(cb, GwSlotCB(action="switch_ask", slot=2, val="l"), services)
+    await _thin(services)(sh.gw_slot_switch_ask, cb, GwSlotCB(action="switch_ask", slot=2, val="l"))
     assert services.active_gateway().id == 1, "вопрос ничего не переключил"
     cb, nav = _acb(fake_bot)
-    await sh.gw_slot_switch_yes(cb, GwSlotCB(action="switch_yes", slot=2, val="l"), services)
+    await _thin(services)(sh.gw_slot_switch_yes, cb, GwSlotCB(action="switch_yes", slot=2, val="l"))
     assert services.active_gateway().id == 2, "трафик не переключён"
     # обратно — из карточки первого, который теперь в резерве
     cb, nav = _acb(fake_bot)
-    await sh.gw_slot_switch_yes(cb, GwSlotCB(action="switch_yes", slot=1), services)
+    await _thin(services)(sh.gw_slot_switch_yes, cb, GwSlotCB(action="switch_yes", slot=1))
     assert services.active_gateway().id == 1
     # активный — «уже идёт», без диалога
     cb, nav = _acb(fake_bot)
-    await sh.gw_slot_switch_ask(cb, GwSlotCB(action="switch_ask", slot=1), services)
+    await _thin(services)(sh.gw_slot_switch_ask, cb, GwSlotCB(action="switch_ask", slot=1))
     assert services.active_gateway().id == 1, "нажатие на активный что-то переключило"
 
 
@@ -215,23 +225,23 @@ async def test_lan_subnets_and_label_inputs(services, slots, fake_bot):
     _slot1(services, pi); _slot2(services, pi2)
     st = FakeState()
     cb, nav = _acb(fake_bot)
-    await sh.gw_slot_lan(cb, GwSlotCB(action="lan_nets", slot=1), services, st)
+    await _thin(services)(sh.gw_slot_lan, cb, GwSlotCB(action="lan_nets", slot=1), state=st)
     msg = _amsg(fake_bot, "192.168.1.0/24 мусор")
-    await sh.gateway_lan_received(msg, st, services)
+    await _thin(services)(sh.gateway_lan_received, msg, st)
     assert services.db.gateway(1).lan_subnets == ["192.168.1.0/24"], "мусор записан в подсети или принятое потеряно"
     st = FakeState()
     cb, nav = _acb(fake_bot)
-    await sh.gw_slot_label(cb, GwSlotCB(action="label", slot=2), services, st)
+    await _thin(services)(sh.gw_slot_label, cb, GwSlotCB(action="label", slot=2), state=st)
     msg = _amsg(fake_bot, "дача")
-    await sh.gateway_label_received(msg, st, services)
+    await _thin(services)(sh.gateway_label_received, msg, st)
     assert services.db.gateway(2).label == "дача"
     assert await st.get_state() is None
     # «—» — убрать подпись
     st = FakeState()
     cb, nav = _acb(fake_bot)
-    await sh.gw_slot_label(cb, GwSlotCB(action="label", slot=2), services, st)
+    await _thin(services)(sh.gw_slot_label, cb, GwSlotCB(action="label", slot=2), state=st)
     msg = _amsg(fake_bot, "—")
-    await sh.gateway_label_received(msg, st, services)
+    await _thin(services)(sh.gateway_label_received, msg, st)
     assert services.db.gateway(2).label == "", "«—» не убрало подпись"
 
 
@@ -243,10 +253,10 @@ async def test_failed_label_input_reasks_and_keeps_the_input_open(services, slot
     _slot1(services, pi); _slot2(services, pi2)
     st = FakeState()
     cb, nav = _acb(fake_bot)
-    await sh.gw_slot_label(cb, GwSlotCB(action="label", slot=2), services, st)
+    await _thin(services)(sh.gw_slot_label, cb, GwSlotCB(action="label", slot=2), state=st)
     services.db.gateway_delete(2)
     msg = _amsg(fake_bot, "подпись 2")
-    await sh.gateway_label_received(msg, st, services)
+    await _thin(services)(sh.gateway_label_received, msg, st)
     assert await st.get_state() is None, "ввод остался открытым, а слота уже нет"
     shown = [s for s in msg.sent if s[0] == "answer"][-1]
     assert shown[1] == "⚠️ Такого шлюза нет" and [b.text for r in shown[2].inline_keyboard for b in r] == ["⬅️ В меню"]
@@ -318,19 +328,19 @@ async def test_remove_standby_and_active(services, slots, fake_bot, monkeypatch)
     _slot1(services, pi); _slot2(services, pi2)
     _settled(services)
     cb, nav = _acb(fake_bot)
-    await sh.gw_slot_remove_yes(cb, GwSlotCB(action="remove_yes", slot=2), services)
+    await _thin(services)(sh.gw_slot_remove_yes, cb, GwSlotCB(action="remove_yes", slot=2))
     assert [g.id for g in services.db.gateways()] == [1] and services.runs[-1][0] == "--rollback"
     # снова два, убираем активный — трафик на второй
     _slot2(services, pi2)
     cb, nav = _acb(fake_bot)
-    await sh.gw_slot_remove_yes(cb, GwSlotCB(action="remove_yes", slot=1), services)
+    await _thin(services)(sh.gw_slot_remove_yes, cb, GwSlotCB(action="remove_yes", slot=1))
     assert services.active_gateway().id == 2 and services.runs[-1][0] == "--rekey"
     # последний — вопрос ничего не снимает, подтверждение снимает
     cb, nav = _acb(fake_bot)
-    await sh.gateway_remove_ask(cb, GwMarkCB(action="remove_ask", device_id=pi2.id), services)
+    await _thin(services)(sh.gateway_remove_ask, cb, GwMarkCB(action="remove_ask", device_id=pi2.id))
     assert [g.id for g in services.db.gateways()] == [2], "вопрос о снятии уже снял шлюз"
     cb, nav = _acb(fake_bot)
-    await sh.gw_slot_remove_yes(cb, GwSlotCB(action="remove_yes", slot=2), services)
+    await _thin(services)(sh.gw_slot_remove_yes, cb, GwSlotCB(action="remove_yes", slot=2))
     assert services.db.gateways() == [], "последний шлюз не снят"
 
 
@@ -348,7 +358,7 @@ async def test_removing_the_active_slot_on_a_routing_refusal_keeps_it_and_answer
         raise rt.RoutingError("ip route: RTNETLINK answers: No such process")
     monkeypatch.setattr(rt.marking, "switch_active", refuse)
     cb, nav = _acb(fake_bot)
-    await sh.gw_slot_remove_yes(cb, GwSlotCB(action="remove_yes", slot=1), services)
+    await _thin(services)(sh.gw_slot_remove_yes, cb, GwSlotCB(action="remove_yes", slot=1))
     assert [g.id for g in services.db.gateways()] == [1, 2], "слот снят при отказе перекладки трафика"
     text, labels = _screen(nav)
     assert "⚠️ ip route: RTNETLINK answers: No such process" in text, text
@@ -427,12 +437,12 @@ async def test_lan_mode_toggles_and_the_router_button_follows_it(services, slots
     services.gateway_set_lan_subnets(1, "192.168.68.0/24")
     monkeypatch.setattr(services, "gateway_resolver_addr", lambda gw: "")
     cb, nav = _acb(fake_bot)
-    await sh.gw_slot_lan_ask(cb, GwSlotCB(action="lan_ask", slot=1), services)
-    await sh.gw_slot_lan_yes(cb, GwSlotCB(action="lan_yes", slot=1), services)
+    await _thin(services)(sh.gw_slot_lan_ask, cb, GwSlotCB(action="lan_ask", slot=1))
+    await _thin(services)(sh.gw_slot_lan_yes, cb, GwSlotCB(action="lan_yes", slot=1))
     assert services.db.gateway(1).lan_mode == 1, "режим не включён"
     cb, nav = _acb(fake_bot)
-    await sh.gw_slot_lan_ask(cb, GwSlotCB(action="lan_ask", slot=1), services)
-    await sh.gw_slot_lan_yes(cb, GwSlotCB(action="lan_yes", slot=1), services)
+    await _thin(services)(sh.gw_slot_lan_ask, cb, GwSlotCB(action="lan_ask", slot=1))
+    await _thin(services)(sh.gw_slot_lan_yes, cb, GwSlotCB(action="lan_yes", slot=1))
     assert services.db.gateway(1).lan_mode == 0, "режим не выключен"
 
 
@@ -671,12 +681,12 @@ async def test_transit_confirmation_carries_the_target_state(services, slots, fa
     monkeypatch.setattr(services, "gateway_set_lan_mode", lambda slot, on: calls.append((slot, on)) or {})
     services.gateway_set_lan_subnets(1, "192.168.1.0/24")
     cb, nav = _acb(fake_bot)
-    await sh.gw_slot_lan_yes(cb, GwSlotCB(action="lan_yes", slot=1, val="1"), services)
+    await _thin(services)(sh.gw_slot_lan_yes, cb, GwSlotCB(action="lan_yes", slot=1, val="1"))
     assert calls == [(1, True)]
     # второе нажатие той же кнопки (цель «включить», а режим уже включён) — ничего не переключает
     services.db.gateway_update(1, lan_mode=1)
     cb, nav = _acb(fake_bot)
-    await sh.gw_slot_lan_yes(cb, GwSlotCB(action="lan_yes", slot=1, val="1"), services)
+    await _thin(services)(sh.gw_slot_lan_yes, cb, GwSlotCB(action="lan_yes", slot=1, val="1"))
     assert calls == [(1, True)], f"повтор кнопки переключил режим ещё раз: {calls}"
 
 
@@ -731,9 +741,9 @@ async def test_subnets_the_tunnel_cannot_carry_are_refused_at_input(services, sl
     _slot1(services, pi)
     st = FakeState()
     cb, nav = _acb(fake_bot)
-    await sh.gw_slot_lan(cb, GwSlotCB(action="lan_nets", slot=1), services, st)
+    await _thin(services)(sh.gw_slot_lan, cb, GwSlotCB(action="lan_nets", slot=1), state=st)
     msg = _amsg(fake_bot, "172.16.0.0/15 192.168.1.0/24 10.241.0.0/24 10.10.1.0/24")
-    await sh.gateway_lan_received(msg, st, services)
+    await _thin(services)(sh.gateway_lan_received, msg, st)
     assert services.db.gateway(1).lan_subnets == ["192.168.1.0/24"], "подсеть, которую туннель не повезёт, записана"
     text = _shown(msg, fake_bot)
     assert "<code>172.16.0.0/15</code> — шире /16: в туннеле на шлюз приходится /16, сузь подсеть" in text, text
@@ -748,9 +758,9 @@ async def test_subnets_the_tunnel_cannot_carry_are_refused_at_input(services, sl
                            ("192.168.0.0/23 10.0.2.0/24", ["192.168.0.0/23", "10.0.2.0/24"], "")):
         st = FakeState()
         cb, nav = _acb(fake_bot)
-        await sh.gw_slot_lan(cb, GwSlotCB(action="lan_nets", slot=1), services, st)
+        await _thin(services)(sh.gw_slot_lan, cb, GwSlotCB(action="lan_nets", slot=1), state=st)
         msg = _amsg(fake_bot, raw)
-        await sh.gateway_lan_received(msg, st, services)
+        await _thin(services)(sh.gateway_lan_received, msg, st)
         assert services.db.gateway(1).lan_subnets == kept, raw
         if why:
             assert why in _shown(msg, fake_bot), _shown(msg, fake_bot)
@@ -768,12 +778,12 @@ async def test_the_lan_prompt_shows_the_whole_list_in_its_input_form(services, s
     services.db.gateway_update(1, lan_subnets=nets)
     st = FakeState()
     cb, nav = _acb(fake_bot)
-    await sh.gw_slot_lan(cb, GwSlotCB(action="lan_nets", slot=1), services, st)
+    await _thin(services)(sh.gw_slot_lan, cb, GwSlotCB(action="lan_nets", slot=1), state=st)
     prompt, _ = _screen(nav)
     m = re.search(r"сейчас <code>(.*?)</code>", prompt)
     assert m and "[+" not in prompt, prompt
     msg = _amsg(fake_bot, html.unescape(m.group(1)))
-    await sh.gateway_lan_received(msg, st, services)
+    await _thin(services)(sh.gateway_lan_received, msg, st)
     assert services.db.gateway(1).lan_subnets == nets
 
 
@@ -790,9 +800,9 @@ async def test_new_subnets_of_a_slot_go_to_nobody_else(services, slots, fake_bot
     before = services.gwcfg_env(services.db.gateway(2))
     st = FakeState()
     cb, nav = _acb(fake_bot)
-    await sh.gw_slot_lan(cb, GwSlotCB(action="lan_nets", slot=1), services, st)
+    await _thin(services)(sh.gw_slot_lan, cb, GwSlotCB(action="lan_nets", slot=1), state=st)
     msg = _amsg(fake_bot, "192.168.2.0/24")
-    await sh.gateway_lan_received(msg, st, services)
+    await _thin(services)(sh.gateway_lan_received, msg, st)
     text = _shown(msg, fake_bot)
     assert "✅ Подсети NASPi: <code>192.168.2.0/24</code>" in text, text
     assert "остальным шлюзам" not in text and "перевыпуск" not in text, text
@@ -806,9 +816,9 @@ async def test_more_than_64_subnets_are_refused_with_a_reason(services, slots, f
     _slot1(services, pi)
     st = FakeState()
     cb, nav = _acb(fake_bot)
-    await sh.gw_slot_lan(cb, GwSlotCB(action="lan_nets", slot=1), services, st)
+    await _thin(services)(sh.gw_slot_lan, cb, GwSlotCB(action="lan_nets", slot=1), state=st)
     msg = _amsg(fake_bot, " ".join(f"172.16.{i}.0/24" for i in range(66)))
-    await sh.gateway_lan_received(msg, st, services)
+    await _thin(services)(sh.gateway_lan_received, msg, st)
     assert len(services.db.gateway(1).lan_subnets) == 64
     assert "<code>172.16.64.0/24</code> — у шлюза не больше 64 подсетей" in _shown(msg, fake_bot)
 

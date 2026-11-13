@@ -13,6 +13,15 @@ from tests.conftest import FakeCallback, FakeMessage
 
 pytestmark = pytest.mark.e2e
 
+
+def _thin(services):
+    """Обработчик над клиентом агента, позванный напрямую от администратора (tests/botagent.Thin)."""
+    from awgbot.common import config as _config
+    from tests.botagent import Thin
+    services.ensure_admin_client()
+    return Thin(services, _config.ADMIN_ID, role="admin")
+
+
 ADMIN = config.ADMIN_ID
 
 
@@ -39,6 +48,6 @@ async def test_the_transit_toast_names_what_will_actually_happen(services, slot,
     services.gwlink_session_opened(slot, version, gwlink.PROTO, caps=caps)
     nav = FakeMessage(chat_id=ADMIN, user_id=ADMIN, bot=fake_bot)
     cb = FakeCallback(message=nav, user_id=ADMIN, bot=fake_bot)
-    await sh.gw_slot_lan_yes(cb, GwSlotCB(action="lan_yes", slot=slot, val="1"), services)
+    await _thin(services)(sh.gw_slot_lan_yes, cb, GwSlotCB(action="lan_yes", slot=slot, val="1"))
     assert services.db.gateway(slot).lan_mode == 1
     assert (f"VPN-транзит включён: {tail}", True) in cb.answers, cb.answers

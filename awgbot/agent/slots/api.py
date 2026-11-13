@@ -13,9 +13,11 @@ from __future__ import annotations
 from typing import Protocol
 
 from awgbot.agent.access.model import DeviceId
-from awgbot.agent.slots.model import (BotChoice, BotToken, ChannelState, JoinCommand, JoinId, JoinKind, JoinVerdict,
-                                      Label, LanEntries, LanPut, Rekey, Slot, SlotId, Slots)
+from awgbot.agent.slots.model import (BotChoice, BotToken, Card, ChannelState, Drift, JoinCommand, JoinId, JoinKind,
+                                      JoinVerdict, Label, LanEntries, LanPut, NamedSlots, OldUplinks, PeerNets, Peers, Rekey,
+                                      Slot, SlotId, Slots, SmbTunnel)
 from awgbot.proto.ops import act, read
+from awgbot.proto.types import Addr4
 
 
 class Api(Protocol):
@@ -32,6 +34,56 @@ class Api(Protocol):
     def channel(self, slot: SlotId) -> ChannelState:
         """Канал конфигурации слота: сессия, возможности шлюза, возраст снимка,
         ответ на последний документ. Нет слота — `failed{why: no_slot}`."""
+
+    # ── экраны ───────────────────────────────────────────────────────────────
+    @read
+    def card(self, slot: SlotId) -> Card:
+        """Карточка слота со строками всех слотов. В пачку чтений не идёт: карточка
+        досчитывает документ конфигурации слота и запоминает то, что досчитала (поколение,
+        ответ шлюза на новый отпечаток, причину несобранного раздела), — запись в
+        читающей транзакции пачки недопустима. Замера пинга нет (он — в памяти, `ping`
+        строки). Нет слота — `failed{why: no_slot}`."""
+
+    @read
+    def resolver(self, slot: SlotId) -> Addr4 | None:
+        """Адрес резолвера, который получит шлюз слота с VPN-транзитом (`None` — свой
+        резолвер не настроен, шлюз возьмёт запасной через аплинк). Нет слота —
+        `failed{why: no_slot}`."""
+
+    @read
+    def peers(self, slot: SlotId) -> Peers:
+        """Соседи слота по связи подсетей и почему её нет. Нет слота — `failed{why: no_slot}`."""
+
+    @read
+    def peer_nets(self) -> PeerNets:
+        """Связь подсетей всех слотов с VPN-транзитом."""
+
+    @read
+    def drift(self, slot: SlotId) -> Drift:
+        """Расхождение конфигурации слота целиком. Как карточка, досчитывает документ слота
+        — в пачку не идёт. Нет слота — `failed{why: no_slot}`."""
+
+    @read
+    def by_device(self, device: DeviceId) -> SlotId | None:
+        """Слот устройства (`None` — устройство слоту не назначено)."""
+
+    @read
+    def rekey_slots(self) -> NamedSlots:
+        """Слоты, которым смену ключей линка можно предложить каналом: на устройстве, шлюз
+        принимает документ конфигурации."""
+
+    @read
+    def token_slots(self) -> NamedSlots:
+        """Слоты, которым новый токен бота шлюза довезёт канал: на устройстве, шлюз
+        принимает документ конфигурации."""
+
+    @read
+    def old_uplink(self) -> OldUplinks:
+        """Слоты, чей шлюз ещё не поднимал аплинк нового интерфейса переезда профилей."""
+
+    @read
+    def smb_tunnel(self) -> SmbTunnel:
+        """«SMB в туннеле»: тумблер и что мешает его включить."""
 
     # ── слот ──────────────────────────────────────────────────────────────
     @act(time="script")

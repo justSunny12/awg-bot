@@ -47,6 +47,16 @@ from awgbot.proto import events as ev
 from tests import eventkit
 
 pytestmark = pytest.mark.e2e
+
+
+def _thin(services):
+    """Обработчик над клиентом агента, позванный напрямую от администратора (tests/botagent.Thin)."""
+    from awgbot.common import config as _config
+    from tests.botagent import Thin
+    services.ensure_admin_client()
+    return Thin(services, _config.ADMIN_ID, role="admin")
+
+
 ADMIN = config.ADMIN_ID
 
 # фикстура слотов из теста экрана «🛰 Шлюзы»: устройства, скрипт линка, пробы
@@ -147,7 +157,7 @@ def listener(services, monkeypatch):
 async def _lk(cb, services, key: str, slot: int = 0) -> None:
     """Нажатие в «🔧 Сервис → 🔑 Ключи линка»: pick — выбор шлюза, ask — диалог
     по слоту, yes — «🔑 Сменить»."""
-    await sh.linkkeys_action(cb, SetCB(sec="lk", act="do", key=key, val=str(slot) if slot else ""), services)
+    await _thin(services)(sh.linkkeys_action, cb, SetCB(sec="lk", act="do", key=key, val=str(slot) if slot else ""), services=services)
 
 
 def _confirm(services, slot: int = 1) -> None:
@@ -319,7 +329,7 @@ async def test_change_stages_keys_sends_link_next_and_shows_the_result_first(
     assert "🔁 Перезапуск AWG" in _labels(markup), "под итогом — не «🔧 Сервис»"
     assert all(a[0] != GATEWAY_KEYS_QUEUED for a in cb.answers), cb.answers
     cb, nav = _acb(fake_bot)
-    await sh.gw_slot_card(cb, GwSlotCB(action="card", slot=1), services, FakeState())
+    await _thin(services)(sh.gw_slot_card, cb, GwSlotCB(action="card", slot=1), state=FakeState())
     card = _edits(nav)[-1][0]
     assert f"⏳ Ключи линка ждут подтверждения в чате бота шлюза · отпечаток <code>{stage.fp}</code>" in card, card
 
@@ -417,7 +427,7 @@ async def test_gateway_answers_move_the_card_and_a_refusal_notifies_once(
         and eventkit.queued(services) == [], "повтор отказа — второе уведомление"
     assert stage.modes.count("--rekey-drop") == 1, f"повтор отказа снова дёрнул скрипт: {stage.modes}"
     cb, nav = _acb(fake_bot)
-    await sh.gw_slot_card(cb, GwSlotCB(action="card", slot=1), services, FakeState())
+    await _thin(services)(sh.gw_slot_card, cb, GwSlotCB(action="card", slot=1), state=FakeState())
     card = _edits(nav)[-1][0]
     assert "Ключи линка ждут подтверждения" not in card, card
     assert "⚠️ Шлюз отклонил новые ключи линка — линк работает на прежних" in card, card
@@ -452,7 +462,7 @@ async def test_a_refusal_line_lives_a_day_and_leaves_silently(services, slots, s
     assert services.gateway_rekey(1) == {}
     assert stage.modes == modes, f"снятие строки отказа дёрнуло скрипт: {stage.modes[len(modes):]}"
     cb, nav = _acb(fake_bot)
-    await sh.gw_slot_card(cb, GwSlotCB(action="card", slot=1), services, FakeState())
+    await _thin(services)(sh.gw_slot_card, cb, GwSlotCB(action="card", slot=1), state=FakeState())
     assert "отклонил новые ключи" not in _edits(nav)[-1][0]
 
 
@@ -515,7 +525,7 @@ async def test_ready_from_the_gateway_switches_and_the_card_says_so(services, sl
     assert kinds == [("link_next", rid), ("link_go", rid)], kinds
     assert services.gateway_rekey(1)["state"] == "switched"
     cb, nav = _acb(fake_bot)
-    await sh.gw_slot_card(cb, GwSlotCB(action="card", slot=1), services, FakeState())
+    await _thin(services)(sh.gw_slot_card, cb, GwSlotCB(action="card", slot=1), state=FakeState())
     assert "🟡 Ключи линка: переключение…" in _edits(nav)[-1][0], _edits(nav)[-1][0]
     cb, _ = _acb(fake_bot)
     await _lk(cb, services, "ask", 1)
@@ -532,16 +542,16 @@ async def test_edit_screen_has_no_keys_button_for_any_agent(services, slots, fak
     _slot1(services, pi); _slot2(services, pi2)
     for slot in (1, 2):
         cb, nav = _acb(fake_bot)
-        await sh.gw_slot_edit(cb, GwSlotCB(action="edit", slot=slot), services, FakeState())
+        await _thin(services)(sh.gw_slot_edit, cb, GwSlotCB(action="edit", slot=slot), state=FakeState())
         assert "🔑 Ключи линка" not in _labels(_edits(nav)[-1][1])
     _confirm(services, 1); _confirm(services, 2)
     services.gwlink_snapshot_in(1, {"agent_version": "3.3.0", "rev": 1}, 1, True)
     for slot in (1, 2):
         cb, nav = _acb(fake_bot)
-        await sh.gw_slot_edit(cb, GwSlotCB(action="edit", slot=slot), services, FakeState())
+        await _thin(services)(sh.gw_slot_edit, cb, GwSlotCB(action="edit", slot=slot), state=FakeState())
         assert "🔑 Ключи линка" not in _labels(_edits(nav)[-1][1]), f"слот {slot}: кнопка ключей в «Изменить»"
         cb, nav = _acb(fake_bot)
-        await sh.gw_slot_card(cb, GwSlotCB(action="card", slot=slot), services, FakeState())
+        await _thin(services)(sh.gw_slot_card, cb, GwSlotCB(action="card", slot=slot), state=FakeState())
         assert "🔑 Ключи линка" not in _labels(_edits(nav)[-1][1]), f"слот {slot}: кнопка ключей в карточке"
 
 

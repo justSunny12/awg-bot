@@ -127,8 +127,8 @@ class Link:
     def gateway_states(self) -> list[dict[str, Any]]:
         return _screen.gateway_states(self)
 
-    def screen_state(self, slot_id: int, *, lazy_ping: bool = True) -> dict[str, Any]:
-        return _screen.screen_state(self, slot_id, lazy_ping=lazy_ping)
+    def screen_state(self, slot_id: int, *, lazy_ping: bool = True, fleet: bool = True) -> dict[str, Any]:
+        return _screen.screen_state(self, slot_id, lazy_ping=lazy_ping, fleet=fleet)
 
     # ── скрипт линка ────────────────────────────────────────────────────────
     def run_link_script(self, mode: str, env: Rec | None = None) -> None:
@@ -183,6 +183,10 @@ class Link:
                     lan_subnets=[Net4(str(n)) for n in row.lan_subnets or []], lan_mode=bool(row.lan_mode),
                     created_at=Moment(str(row.created_at)), online=bool(self.p.nb.gwlink_session(int(row.id))),
                     link_ok=st.get("link_ok"), handshake_age=None if age is None else max(0, int(age)), join=join)
+
+    def row_slot(self, row: Any, st: dict[str, Any]) -> Slot:
+        """Слот договора из строки слота и её записи `gateway_states` (виды экранов слотов)."""
+        return self._slot(row, st)
 
     def list(self) -> Slots:
         return [self._slot(st["gateway"], st) for st in self.gateway_states()]

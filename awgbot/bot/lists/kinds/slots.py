@@ -1,5 +1,8 @@
 """slots.py — виды слотов шлюзов (основной бот, админ): все подсети слота,
-связь подсетей слота и всех слотов, расхождение конфигурации целиком."""
+связь подсетей слота и всех слотов, расхождение конфигурации целиком.
+
+В событии виды читают модуль слотов агента (карточку слота, соседей по связи подсетей, связь
+подсетей всех слотов, расхождение); вне события (прямой вызов) — прежний слой."""
 from __future__ import annotations
 
 from awgbot.bot import ui
@@ -22,11 +25,61 @@ def _card(slot: int) -> tuple:
     return ui.back(GwSlotCB(action="card", slot=slot))
 
 
+def _agent():
+    from awgbot.bot.screens import bridge
+    return bridge.get("agent")
+
+
 async def _state(services, slot: int):
+    agent = _agent()
+    if agent is not None:
+        from awgbot.bot.screens import bridge, slots as sc
+        found = await sc.card(agent, slot)
+        return None if found is None else sc.card_state(found, bot=bridge.bot_username())
     try:
         return await call(services.gateway_screen_state, slot, lazy_ping=False)
     except ServiceError:
         return None
+
+
+async def _peers(services, slot: int) -> tuple[list[dict], str]:
+    """(соседи слота по связи подсетей — имя-ссылка, подпись, адреса в туннеле; почему связи нет)."""
+    agent = _agent()
+    if agent is None:
+        return await call(services.gateway_peer_cards, slot), await call(services.gateway_peers_off, slot)
+    from awgbot.bot.screens import bridge, slots as sc
+    got = await agent.slots.peers(slot)
+    bot = bridge.bot_username()
+    return [{"link": sc.card_link(bot, p.slot, p.name), "label": p.label, "twins": list(p.twins)}
+            for p in got.cards], got.off
+
+
+async def _peer_nets(services) -> dict:
+    agent = _agent()
+    if agent is None:
+        return await call(services.gateway_peer_nets_info)
+    got = await agent.slots.peer_nets()
+    return {"state": got.state, "pairs_named": [(p.name, p.label, list(p.nets)) for p in got.pairs]}
+
+
+async def _drift(services, slot: int) -> dict | None:
+    agent = _agent()
+    if agent is None:
+        try:
+            return await call(services.gw_drift_view, slot)
+        except ServiceError:
+            return None
+    from awgbot.bot.screens import slots as sc
+    from awgbot.proto.errors import ApiError
+    if not sc.numbered(slot):
+        return None
+    try:
+        got = await agent.slots.drift(slot)
+    except ApiError as e:
+        if sc.gone(e):
+            return None
+        raise
+    return {"name": got.name, "lines": list(got.lines), "n": got.n}
 
 
 async def gwnets(services, ref: int, key: str, chat_id: int) -> View | None:
@@ -58,12 +111,13 @@ async def gwpeers(services, ref: int, key: str, chat_id: int) -> View | None:
     if st is None:
         return _gone()
     name = slot_raw_name(st)
-    peers = [_peer_row(p) for p in await call(services.gateway_peer_cards, ref)] if st.get("peer_nets") else []
+    cards, off = await _peers(services, ref)
+    peers = [_peer_row(p) for p in cards] if st.get("peer_nets") else []
     rows = list(peers)
     pn = (st.get("channel") or {}).get("peer_nets") or {}
     if isinstance(pn, dict) and pn and not pn.get("ok"):
         rows += [f"⚠️ На шлюзе нет <code>{_e(str(n))}</code>" for n in pn.get("missing") or []]
-    empty = tl.gwpeers_empty(name, await call(services.gateway_peers_off, ref) if not rows else "")
+    empty = tl.gwpeers_empty(name, off if not rows else "")
     return View(title=tl.gwpeers_title(name), rows=rows,
                 count=tl.gateways_count(len(peers)) if peers else "", empty=empty, back=_card(ref))
 
@@ -80,7 +134,7 @@ def _peer_row(peer: dict) -> str:
 async def peernets(services, ref: int, key: str, chat_id: int) -> View | None:
     """Строка на слот с VPN-транзитом: имя и все адреса в туннеле."""
     from awgbot.bot.texts.fmt import _e
-    info = await call(services.gateway_peer_nets_info)
+    info = await _peer_nets(services)
     if info.get("state") != "ok":
         empty = tl.PEERNETS_OFF if info.get("state") == "off" else tl.PEERNETS_EMPTY
         return View(title=tl.PEERNETS_TITLE, empty=empty, back=ui.back(SetCB(sec="rt")))
@@ -95,9 +149,8 @@ async def peernets(services, ref: int, key: str, chat_id: int) -> View | None:
 
 async def drift(services, ref: int, key: str, chat_id: int) -> View | None:
     """Расхождение конфигурации слота целиком (без обрезки значений и групп)."""
-    try:
-        d = await call(services.gw_drift_view, ref)
-    except ServiceError:
+    d = await _drift(services, ref)
+    if d is None:
         return _gone()
     lines = list(d["lines"])
     # подписи групп устройств админа («На шлюзе не помечены …:») — строки без « · » в начале, с двоеточием в конце

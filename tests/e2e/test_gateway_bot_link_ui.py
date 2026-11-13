@@ -27,6 +27,16 @@ from tests.e2e import test_gateway_slots_ui as _slots_ui
 from tests.e2e.test_gateway_slots_ui import _acb, _amsg, _code_ok, _join_msgs, _screen, _slot1, _slot2
 
 pytestmark = pytest.mark.e2e
+
+
+def _thin(services):
+    """Обработчик над клиентом агента, позванный напрямую от администратора (tests/botagent.Thin)."""
+    from awgbot.common import config as _config
+    from tests.botagent import Thin
+    services.ensure_admin_client()
+    return Thin(services, _config.ADMIN_ID, role="admin")
+
+
 # два слота, заглушки линка и бандла, токены в памяти — та же сцена, что у
 # экранов слотов
 slots = _slots_ui.slots
@@ -64,7 +74,7 @@ def _ends_with_agent(text: str, agent: str = AGENT) -> bool:
 
 async def _card_text(services, fake_bot, slot):
     cb, nav = _acb(fake_bot)
-    await sh.gw_slot_card(cb, GwSlotCB(action="card", slot=slot), services, FakeState())
+    await _thin(services)(sh.gw_slot_card, cb, GwSlotCB(action="card", slot=slot), state=FakeState())
     return _screen(nav)
 
 
@@ -163,10 +173,10 @@ async def test_card_opened_from_the_list_goes_back_to_the_list(services, slots, 
     from awgbot.bot.handlers.admin import panel as _panel
     await _panel.admin_main_menu(cb, services, FakeState())
     cb, nav = _cb_in(fake_bot)
-    await sh.gw_slot_card(cb, GwSlotCB(action="card", slot=2), services, FakeState())
+    await _thin(services)(sh.gw_slot_card, cb, GwSlotCB(action="card", slot=2), state=FakeState())
     assert _back(_last_markup(nav, ("edit_text",))) == LIST, "открыли из списка, а «Назад» всё ещё на главную"
     cb, nav = _cb_in(fake_bot)
-    await sh.gw_slot_ping(cb, GwSlotCB(action="ping", slot=2), services)
+    await _thin(services)(sh.gw_slot_ping, cb, GwSlotCB(action="ping", slot=2))
     assert _back(_last_markup(nav, ("edit_text",))) == LIST, "пометка «с главной» вернулась после пинга"
 
 
@@ -177,10 +187,10 @@ async def test_card_from_main_exit_is_per_chat(services, slots, fake_bot):
     _slot1(services, pi); _slot2(services, pi2)
     await _deeplink(services, fake_bot)
     cb, nav = _cb_in(fake_bot, chat_id=ADMIN + 1)
-    await sh.gw_slot_ping(cb, GwSlotCB(action="ping", slot=2), services)
+    await _thin(services)(sh.gw_slot_ping, cb, GwSlotCB(action="ping", slot=2))
     assert _back(_last_markup(nav, ("edit_text",))) == LIST, "пометка чата админа сработала в чужом чате"
     cb, nav = _cb_in(fake_bot)
-    await sh.gw_slot_ping(cb, GwSlotCB(action="ping", slot=2), services)
+    await _thin(services)(sh.gw_slot_ping, cb, GwSlotCB(action="ping", slot=2))
     assert _back(_last_markup(nav, ("edit_text",))) == HOME, "чужой чат снял пометку у чата админа"
 
 
@@ -307,7 +317,7 @@ async def test_the_slot_card_opened_from_my_devices_goes_back_to_them(services, 
     nav = await _open_from_devices(services, fake_bot, pi2)
     assert _back(_last_markup(nav, ("edit_text",))) == DEVICES, "карточка из устройств ведёт не в устройства"
     cb, nav = _cb_in(fake_bot)
-    await sh.gw_slot_ping(cb, GwSlotCB(action="ping", slot=2), services)
+    await _thin(services)(sh.gw_slot_ping, cb, GwSlotCB(action="ping", slot=2))
     assert _back(_last_markup(nav, ("edit_text",))) == DEVICES, "пометка «из устройств» пропала после пинга"
 
 
@@ -319,7 +329,7 @@ async def test_entering_the_card_from_gateways_drops_the_devices_mark(services, 
     cb, _nav = _cb_in(fake_bot)
     await sh.gw_slot_list(cb, services, FakeState())
     cb, nav = _cb_in(fake_bot)
-    await sh.gw_slot_card(cb, GwSlotCB(action="card", slot=2), services, FakeState())
+    await _thin(services)(sh.gw_slot_card, cb, GwSlotCB(action="card", slot=2), state=FakeState())
     assert _back(_last_markup(nav, ("edit_text",))) == LIST, "вход из «Шлюзов» оставил выход в устройства"
 
 
@@ -330,7 +340,7 @@ async def test_start_drops_the_devices_mark(services, slots, fake_bot):
     await _open_from_devices(services, fake_bot, pi2)
     await ah.admin_start(_amsg(fake_bot, "/start"), services, FakeState(), command=_cmd(None))
     cb, nav = _cb_in(fake_bot)
-    await sh.gw_slot_ping(cb, GwSlotCB(action="ping", slot=2), services)
+    await _thin(services)(sh.gw_slot_ping, cb, GwSlotCB(action="ping", slot=2))
     assert _back(_last_markup(nav, ("edit_text",))) == LIST, "/start не снял пометку «из устройств»"
 
 
@@ -339,5 +349,5 @@ async def test_the_devices_mark_is_per_chat(services, slots, fake_bot):
     _slot1(services, pi); _slot2(services, pi2)
     await _open_from_devices(services, fake_bot, pi2, chat_id=ADMIN + 1)
     cb, nav = _cb_in(fake_bot)
-    await sh.gw_slot_ping(cb, GwSlotCB(action="ping", slot=2), services)
+    await _thin(services)(sh.gw_slot_ping, cb, GwSlotCB(action="ping", slot=2))
     assert _back(_last_markup(nav, ("edit_text",))) == LIST, "пометка чужого чата сработала у админа"

@@ -48,6 +48,15 @@ from tools import agentcli, ask
 
 pytestmark = pytest.mark.integration
 
+
+def _thin(services):
+    """Обработчик над клиентом агента, позванный напрямую от администратора (tests/botagent.Thin)."""
+    from awgbot.common import config as _config
+    from tests.botagent import Thin
+    services.ensure_admin_client()
+    return Thin(services, _config.ADMIN_ID, role="admin")
+
+
 admin, vps = jc.admin, jc.vps
 server, pi = e2e.server, e2e.pi
 
@@ -149,7 +158,7 @@ def _acb(bot):
 
 async def _card_text(fake_bot, srv) -> str:
     cb, nav = _acb(fake_bot)
-    await sh.gw_slot_card(cb, GwSlotCB(action="card", slot=1), srv, FakeState())
+    await _thin(srv)(sh.gw_slot_card, cb, GwSlotCB(action="card", slot=1), state=FakeState())
     return [t for k, t, _m in nav.sent if k == "edit_text"][-1]
 
 

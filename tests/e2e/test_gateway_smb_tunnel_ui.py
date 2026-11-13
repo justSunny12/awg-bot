@@ -24,6 +24,16 @@ from tests.e2e import test_gateway_slots_ui as _slots_ui
 from tests.e2e.test_gateway_slots_ui import _acb, _rows, _screen, _slot1, _slot2
 
 pytestmark = pytest.mark.e2e
+
+
+def _thin(services):
+    """Обработчик над клиентом агента, позванный напрямую от администратора (tests/botagent.Thin)."""
+    from awgbot.common import config as _config
+    from tests.botagent import Thin
+    services.ensure_admin_client()
+    return Thin(services, _config.ADMIN_ID, role="admin")
+
+
 slots = _slots_ui.slots
 ADMIN = config.ADMIN_ID
 NAS = {"t": "_smb._tcp", "n": "NASPi5", "h": "naspi5", "p": 445, "a": "192.168.1.10"}
@@ -131,12 +141,12 @@ async def test_turning_on_asks_first_then_writes_the_records(services, slots, sm
     services.gateway_set_lan_subnets(1, "192.168.1.0/24")
     services.gwlink_services_in(1, [NAS]); services.gwlink_session_opened(1, "3.3.0", 2)
     cb, nav = _acb(fake_bot)
-    await sh_slots.gw_slot_smb_ask(cb, services)
+    await _thin(services)(sh_slots.gw_slot_smb_ask, cb)
     text, labels = _screen(nav)
     assert text.startswith("🗂 SMB в туннеле — включить?") and "awg.internal" in text, text
     assert labels == ["⬅️ Отмена", "✅ Включить"], "«Отмена» первой"
     assert smb["store"]["app.routing.smb_tunnel"] is False and smb["calls"] == 0, "вопрос уже включил"
-    await sh_slots.gw_slot_smb_yes(cb, GwSlotCB(action="smb_yes", val="1"), services)
+    await _thin(services)(sh_slots.gw_slot_smb_yes, cb, GwSlotCB(action="smb_yes", val="1"))
     assert smb["store"]["app.routing.smb_tunnel"] is True
     assert smb["records"] and "host-record=naspi5.awg.internal,10.240.1.10" in smb["records"]
     text, labels = _screen(nav)
@@ -152,11 +162,11 @@ async def test_turning_off_asks_then_takes_the_records_down(services, slots, smb
     services.smb_tunnel_set(True)
     assert smb["records"]
     cb, nav = _acb(fake_bot)
-    await sh_slots.gw_slot_smb_ask(cb, services)
+    await _thin(services)(sh_slots.gw_slot_smb_ask, cb)
     text, labels = _screen(nav)
     assert text.startswith("🗂 SMB в туннеле — выключить?") and labels == ["⬅️ Отмена", "☑️ Выключить"]
     assert smb["store"]["app.routing.smb_tunnel"] is True, "вопрос о выключении уже выключил"
-    await sh_slots.gw_slot_smb_yes(cb, GwSlotCB(action="smb_yes", val="0"), services)
+    await _thin(services)(sh_slots.gw_slot_smb_yes, cb, GwSlotCB(action="smb_yes", val="0"))
     assert smb["store"]["app.routing.smb_tunnel"] is False and smb["records"] is None
     text, labels = _screen(nav)
     assert text.splitlines()[0] == "☑️ SMB в туннеле выключен" and "☑️ SMB в туннеле" in labels
@@ -174,7 +184,7 @@ async def test_turning_on_without_what_it_needs_is_a_toast_not_a_dialog(services
     else:
         monkeypatch.setattr(nftguard, "enabled", lambda: False)
     cb, nav = _acb(fake_bot)
-    await sh_slots.gw_slot_smb_ask(cb, services)
+    await _thin(services)(sh_slots.gw_slot_smb_ask, cb)
     assert cb.answers == [(WHY[why], True)], cb.answers
     assert not [s for s in nav.sent if s[0] == "edit_text"], "диалог нарисован, хотя включить нельзя"
     assert smb["store"]["app.routing.smb_tunnel"] is False and smb["calls"] == 0
@@ -187,7 +197,7 @@ async def test_a_stale_yes_without_the_resolver_says_why_and_shows_the_list(serv
     _slot1(services, pi)
     smb["conf"].unlink()
     cb, nav = _acb(fake_bot)
-    await sh_slots.gw_slot_smb_yes(cb, GwSlotCB(action="smb_yes", val="1"), services)
+    await _thin(services)(sh_slots.gw_slot_smb_yes, cb, GwSlotCB(action="smb_yes", val="1"))
     assert smb["store"]["app.routing.smb_tunnel"] is False and smb["calls"] == 0
     said = [s[1] for s in nav.sent if s[0] == "answer"]
     assert len(said) == 1 and "SMB в туннеле не переключён" in said[0] and WHY["no_resolver"] in said[0], said
@@ -201,7 +211,7 @@ async def test_a_repeated_yes_changes_nothing(services, slots, smb, fake_bot):
     _slot1(services, pi)
     smb["store"]["app.routing.smb_tunnel"] = True
     cb, nav = _acb(fake_bot)
-    await sh_slots.gw_slot_smb_yes(cb, GwSlotCB(action="smb_yes", val="1"), services)
+    await _thin(services)(sh_slots.gw_slot_smb_yes, cb, GwSlotCB(action="smb_yes", val="1"))
     assert cb.answers[0][0] == "Уже включён" and smb["calls"] == 0
     assert "✅ SMB в туннеле" in _screen(nav)[1]
 
@@ -220,7 +230,7 @@ async def test_records_that_did_not_land_are_said_instead_of_the_usual_result(se
     before = smb["records"]
     smb["fail"] = "records"
     cb, nav = _acb(fake_bot)
-    await sh_slots.gw_slot_smb_yes(cb, GwSlotCB(action="smb_yes", val="1" if on else "0"), services)
+    await _thin(services)(sh_slots.gw_slot_smb_yes, cb, GwSlotCB(action="smb_yes", val="1" if on else "0"))
     assert smb["store"]["app.routing.smb_tunnel"] is on
     assert smb["records"] == before, "непринятый резолвером файл остался вместо прежнего"
     first = _screen(nav)[0].splitlines()[0]
@@ -231,7 +241,7 @@ async def test_records_that_did_not_land_are_said_instead_of_the_usual_result(se
 
 async def _card(services, fake_bot, slot=1) -> str:
     cb, nav = _acb(fake_bot)
-    await sh.gw_slot_card(cb, GwSlotCB(action="card", slot=slot), services, FakeState())
+    await _thin(services)(sh.gw_slot_card, cb, GwSlotCB(action="card", slot=slot), state=FakeState())
     return _screen(nav)[0]
 
 

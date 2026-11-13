@@ -144,12 +144,18 @@ async def _render(kind: str, ref: int, services, role: str, client, chat_id: int
         if kind == "traffic_dev":
             return await panel.traffic_devices_screen(services, ref, chat_id)
         if kind == "gw":
+            if agent is not None:                     # карточка слота над агентом; вне события — прежняя сборка
+                from awgbot.bot.handlers.settings import slotcards
+                return await slotcards.card_screen(agent, ref, chat_id)
             return await panel.gateway_card_screen(services, ref, chat_id)
         if kind == "migration":
             return await panel.migration_overview_screen(services, chat_id)
         if kind == "migration_cl":
             return await panel.migration_client_screen(services, ref, chat_id)
         if kind == "gwedit":
+            if agent is not None:
+                from awgbot.bot.handlers.settings import slotcards
+                return await slotcards.edit_screen(agent, ref)
             from awgbot.bot.handlers import settings as sh
             return await sh.gateway_edit_screen(services, ref)
         if kind == "upd":

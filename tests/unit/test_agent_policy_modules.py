@@ -1,5 +1,5 @@
 """Политика прав модулей агента users, devices, blocks, configs, peers,
-subscription, traffic и notify.mail: кто вправе звать каждую операцию и на
+subscription, traffic, notify.mail и slots: кто вправе звать каждую операцию и на
 какой цели — таблицей, выписанной здесь руками по договорам модулей, и
 проверкой настоящей политики модулем прав со стенда.
 
@@ -36,6 +36,7 @@ MODULES = {
     "configs": "awgbot.agent.configs.api", "peers": "awgbot.agent.peers.api",
     "subscription": "awgbot.agent.subscription.api", "traffic": "awgbot.agent.traffic.api",
     "notify.mail": "awgbot.agent.notify.mail.api", "routing": "awgbot.agent.routing.api",
+    "slots": "awgbot.agent.slots.api",
 }
 
 KINDS = ("stranger", "user", "holder", "admin_tg", "admin_cli", "peer_admin", "key_user", "key_admin", "guest",
@@ -174,6 +175,33 @@ EXPECT: dict[str, tuple[frozenset[str], str | None]] = {
     "routing.domain_remove": (HOLDER_TOO, "self"),
     "routing.domains_clear": (HOLDER_TOO, "self"),
     "routing.lists_refresh": (NOBODY, None),
+    # slots: слоты шлюзов и их экраны — администратор
+    "slots.list": (ADMIN, None),
+    "slots.get": (ADMIN, None),
+    "slots.channel": (ADMIN, None),
+    "slots.card": (ADMIN, None),
+    "slots.resolver": (ADMIN, None),
+    "slots.peers": (ADMIN, None),
+    "slots.peer_nets": (ADMIN, None),
+    "slots.drift": (ADMIN, None),
+    "slots.by_device": (ADMIN, None),
+    "slots.rekey_slots": (ADMIN, None),
+    "slots.token_slots": (ADMIN, None),
+    "slots.old_uplink": (ADMIN, None),
+    "slots.smb_tunnel": (ADMIN, None),
+    "slots.remove": (ADMIN, None),
+    "slots.prefer": (ADMIN, None),
+    "slots.label": (ADMIN, None),
+    "slots.lan_put": (ADMIN, None),
+    "slots.rekey_state": (ADMIN, None),
+    "slots.rekey": (ADMIN, None),
+    "slots.rekey_cancel": (ADMIN, None),
+    "slots.join_issue": (ADMIN, None),
+    "slots.join_code": (ADMIN, None),
+    "slots.join_cancel": (ADMIN, None),
+    "slots.bot_put": (ADMIN, None),
+    "slots.bot_off": (ADMIN, None),
+    "slots.smb_tunnel_put": (ADMIN, None),
 }
 
 NOWHERE = 999
@@ -271,7 +299,7 @@ def test_the_target_check_lets_through_exactly_the_targets_the_table_names(stand
     assert got == want_target(name, kind, label), (name, kind, label)
 
 
-def test_every_operation_of_the_eight_contracts_has_a_row_in_the_table():
+def test_every_operation_of_the_nine_contracts_has_a_row_in_the_table():
     """Новая операция без строки — её права никто не проверил."""
     missing = sorted(set(SIGNATURES) - set(EXPECT))
     extra = sorted(set(EXPECT) - set(SIGNATURES))

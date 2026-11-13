@@ -1,0 +1,45 @@
+"""Образцы модуля slots: один слот на устройстве администратора, активный, канал не подключался."""
+from __future__ import annotations
+
+from awgbot.agent.slots import model as m
+from awgbot.proto.types import IfName, Moment, Net4, Port
+from tests.fakeagent import fill
+from tests.fakeagent_samples import DEVICE, SLOT
+
+SLOT_ROW = m.Slot(id=SLOT, device=DEVICE, link_if=IfName("awglink"), link_port=Port(443),
+                  link_cidr=Net4("198.51.100.0/30"), preferred=True, label="", lan_subnets=[], lan_mode=False,
+                  created_at=Moment("2026-11-01T12:00:00+03:00"), online=False, link_ok=True, handshake_age=12, join=None)
+ROW = fill(m.Row, gateway=SLOT_ROW, device=m.SlotDevice(id=DEVICE, name="NASPi", rx_month=0, tx_month=0),
+           active=True, display="NASPi", rekey=fill(m.RekeyCard))
+CARD = fill(m.Card, slot=SLOT, rows=[ROW], lan_space=fill(m.LanSpace))
+REKEY = m.Rekey(stage="", since=None)
+
+SAMPLES = {
+    "bot_off": None,
+    "bot_put": None,
+    "by_device": SLOT,
+    "card": CARD,
+    "channel": fill(m.ChannelState),
+    "drift": fill(m.Drift, name="NASPi"),
+    "get": SLOT_ROW,
+    "join_cancel": None,
+    "join_code": m.JoinVerdict(result="ok", left=3),
+    "join_issue": fill(m.JoinCommand, slot=SLOT, join="0123456789abcdef", command="DUMMY",
+                       expires_at=Moment("2026-11-01T13:00:00+03:00")),
+    "label": None,
+    "lan_put": fill(m.LanPut),
+    "list": [SLOT_ROW],
+    "old_uplink": [],
+    "peer_nets": fill(m.PeerNets, state="few"),
+    "peers": fill(m.Peers, off="few"),
+    "prefer": None,
+    "rekey": REKEY,
+    "rekey_cancel": None,
+    "rekey_slots": [m.Named(slot=SLOT, name="NASPi")],
+    "rekey_state": REKEY,
+    "remove": DEVICE,
+    "resolver": None,
+    "smb_tunnel": m.SmbTunnel(on=False, blocked=""),
+    "smb_tunnel_put": True,
+    "token_slots": [m.Named(slot=SLOT, name="NASPi")],
+}

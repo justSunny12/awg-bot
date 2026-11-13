@@ -254,6 +254,17 @@ POLICY: Final[Mapping[str, Rule]] = {
     "slots.bot_put": Rule(roles=ADMINS),
     "slots.bot_off": Rule(roles=ADMINS),
     "slots.smb_tunnel_put": Rule(roles=ADMINS),
+    # чтения экранов слотов — администратору, как прежние экраны шлюзов
+    "slots.card": Rule(roles=ADMINS),
+    "slots.resolver": Rule(roles=ADMINS),
+    "slots.peers": Rule(roles=ADMINS),
+    "slots.peer_nets": Rule(roles=ADMINS),
+    "slots.drift": Rule(roles=ADMINS),
+    "slots.by_device": Rule(roles=ADMINS),
+    "slots.rekey_slots": Rule(roles=ADMINS),
+    "slots.token_slots": Rule(roles=ADMINS),
+    "slots.old_uplink": Rule(roles=ADMINS),
+    "slots.smb_tunnel": Rule(roles=ADMINS),
     # routing: включение, разрешение профилям и переключение — администратор; переключатели
     # устройств — владелец и держатель; личный список и счёт — владелец профиля
     "routing.state": Rule(roles=ADMINS),

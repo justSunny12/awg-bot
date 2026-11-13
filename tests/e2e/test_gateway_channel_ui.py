@@ -40,6 +40,15 @@ from tests.conftest import FakeCallback, FakeMessage, FakeState
 
 pytestmark = pytest.mark.e2e
 
+
+def _thin(services):
+    """Обработчик над клиентом агента, позванный напрямую от администратора (tests/botagent.Thin)."""
+    from awgbot.common import config as _config
+    from tests.botagent import Thin
+    services.ensure_admin_client()
+    return Thin(services, _config.ADMIN_ID, role="admin")
+
+
 ADMIN = config.ADMIN_ID
 PRIV = base64.b64encode(os.urandom(32)).decode()
 
@@ -109,7 +118,7 @@ def _snap(services, *, bundle=None, online=True, caps=CAPS, **kw):
 
 async def _card(services, fake_bot):
     cb, nav = _acb(fake_bot)
-    await sh.gw_slot_card(cb, GwSlotCB(action="card", slot=1), services, FakeState())
+    await _thin(services)(sh.gw_slot_card, cb, GwSlotCB(action="card", slot=1), state=FakeState())
     return _screen(nav)
 
 
@@ -183,9 +192,9 @@ async def test_the_lan_mode_turns_off_with_a_live_channel(
     эталон adm.gw.lan_ask.off; итог — adm.gw.lan_yes.ch.live). Режим снят."""
     _snap(services)
     cb, nav = _acb(fake_bot)
-    await sh.gw_slot_lan_ask(cb, GwSlotCB(action="lan_ask", slot=1), services)
+    await _thin(services)(sh.gw_slot_lan_ask, cb, GwSlotCB(action="lan_ask", slot=1))
     assert services.db.gateway(1).lan_mode == 1, "вопрос уже выключил режим"
-    await sh.gw_slot_lan_yes(cb, GwSlotCB(action="lan_yes", slot=1), services)
+    await _thin(services)(sh.gw_slot_lan_yes, cb, GwSlotCB(action="lan_yes", slot=1))
     assert services.db.gateway(1).lan_mode == 0, "режим не выключен"
 
 
@@ -195,8 +204,8 @@ async def test_the_lan_mode_turns_off_without_a_channel(
     о перевыпуске (эталоны adm.gw.lan_ask.ch.dead, adm.gw.lan_yes.ch.dead)."""
     _snap(services, online=False)
     cb, nav = _acb(fake_bot)
-    await sh.gw_slot_lan_ask(cb, GwSlotCB(action="lan_ask", slot=1), services)
-    await sh.gw_slot_lan_yes(cb, GwSlotCB(action="lan_yes", slot=1), services)
+    await _thin(services)(sh.gw_slot_lan_ask, cb, GwSlotCB(action="lan_ask", slot=1))
+    await _thin(services)(sh.gw_slot_lan_yes, cb, GwSlotCB(action="lan_yes", slot=1))
     assert services.db.gateway(1).lan_mode == 0, "режим не выключен"
 
 
@@ -220,11 +229,11 @@ async def test_transit_on_names_the_networks_it_will_be_linked_with(services, sl
     line = ("🔗 Связь подсетей: устройства локальных подсетей шлюзов станут доступны из подсетей других шлюзов "
             "с включённым VPN-транзитом (NASPi)")
     cb, nav = _acb(fake_bot)
-    await sh.gw_slot_lan_ask(cb, GwSlotCB(action="lan_ask", slot=2), services)
+    await _thin(services)(sh.gw_slot_lan_ask, cb, GwSlotCB(action="lan_ask", slot=2))
     assert line in _screen(nav)[0], _screen(nav)[0]
     services.gateway_set_lan_mode(1, False)
     cb, nav = _acb(fake_bot)
-    await sh.gw_slot_lan_ask(cb, GwSlotCB(action="lan_ask", slot=2), services)
+    await _thin(services)(sh.gw_slot_lan_ask, cb, GwSlotCB(action="lan_ask", slot=2))
     assert "🔗 Связь подсетей:" not in _screen(nav)[0], _screen(nav)[0]
 
 
@@ -475,7 +484,7 @@ async def test_the_lan_mode_toast_for_cfg1_says_it_applies_by_itself(services, c
     тоже, как только шлюз вернётся: всплывашка не зовёт перевыпускать."""
     _cfg_snap(services, online=online)
     cb, nav = _acb(fake_bot)
-    await sh.gw_slot_lan_yes(cb, GwSlotCB(action="lan_yes", slot=1, val="0"), services)
+    await _thin(services)(sh.gw_slot_lan_yes, cb, GwSlotCB(action="lan_yes", slot=1, val="0"))
     assert services.db.gateway(1).lan_mode == 0
     assert ("VPN-транзит выключен: применится автоматически по каналу конфигурации", True) in cb.answers, cb.answers
 
@@ -495,10 +504,10 @@ async def test_transit_never_asks_for_a_reissue(services, cfg1, fake_bot, monkey
     services.gateway_set_lan_mode(1, on == "0")
     _cfg_snap(services)
     cb, nav = _acb(fake_bot)
-    await sh.gw_slot_lan_ask(cb, GwSlotCB(action="lan_ask", slot=1), services)
+    await _thin(services)(sh.gw_slot_lan_ask, cb, GwSlotCB(action="lan_ask", slot=1))
     assert "перевыпуск" not in _screen(nav)[0]
     cb, nav = _acb(fake_bot)
-    await sh.gw_slot_lan_yes(cb, GwSlotCB(action="lan_yes", slot=1, val=on), services)
+    await _thin(services)(sh.gw_slot_lan_yes, cb, GwSlotCB(action="lan_yes", slot=1, val=on))
     word = "включён" if on == "1" else "выключен"
     assert cb.answers == [(f"VPN-транзит {word}: применится автоматически по каналу конфигурации", True)], \
         cb.answers

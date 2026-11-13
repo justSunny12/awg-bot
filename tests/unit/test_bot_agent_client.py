@@ -32,7 +32,7 @@ pytestmark = pytest.mark.unit
 
 SERVER = {"identity", "access", "users", "devices", "blocks", "configs", "peers", "subscription", "mail", "eventq", "traffic",
           "resolver", "sshaccess", "health", "firewall", "migration", "backups", "updates", "reserve", "routing",
-          "settings"}
+          "settings", "slots"}
 REPAIRED = {"ok": True}
 
 

@@ -21,6 +21,16 @@ from tests.conftest import FakeCallback, FakeMessage, FakeState
 from tests.e2e.test_gateway_slots_ui import _code_ok, _join_msgs
 
 pytestmark = pytest.mark.e2e
+
+
+def _thin(services):
+    """Обработчик над клиентом агента, позванный напрямую от администратора (tests/botagent.Thin)."""
+    from awgbot.common import config as _config
+    from tests.botagent import Thin
+    services.ensure_admin_client()
+    return Thin(services, _config.ADMIN_ID, role="admin")
+
+
 ADMIN = config.ADMIN_ID
 PRIV = base64.b64encode(os.urandom(32)).decode()
 
@@ -171,7 +181,7 @@ async def test_remove_gateway_from_settings_and_card(services, fake_bot, gwsetup
     _, phone, pi = gwsetup
     _slot1(services, pi.id)
     cb, nav = _acb(fake_bot)
-    await sh.gateway_remove_yes(cb, GwMarkCB(action="remove_yes"), services)
+    await _thin(services)(sh.gateway_remove_yes, cb, GwMarkCB(action="remove_yes"))
     assert _gw_dev_id(services) is None
     assert services.modes == ["--rekey"]
     assert not any("GW1:" in (s[1] or "") for s in nav.sent)
@@ -184,7 +194,7 @@ async def test_remove_gateway_from_settings_and_card(services, fake_bot, gwsetup
     assert any("Удалить" in b.text for row in markup.inline_keyboard for b in row)
     # повторное снятие — сообщение, а не падение
     cb, nav = _acb(fake_bot)
-    await sh.gateway_remove_yes(cb, GwMarkCB(action="remove_yes"), services)
+    await _thin(services)(sh.gateway_remove_yes, cb, GwMarkCB(action="remove_yes"))
     assert [s for s in nav.sent if s[0] == "edit_text"], "повторное снятие ничего не ответило"
     assert _gw_dev_id(services) is None and services.modes == ["--rekey"], "повторное снятие что-то тронуло"
 
