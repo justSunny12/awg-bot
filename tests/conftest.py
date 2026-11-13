@@ -150,6 +150,18 @@ def _no_real_env_file(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _admin_source_does_not_leak():
+    """Поставщик номера администратора из идентичности — один на процесс (`config.admin_source_set`):
+    тест, дошедший до старта службы, оставлял его соседям по воркеру, и следующий тест читал
+    `config.ADMIN_ID` из чужой, уже закрытой базы — администратор переставал быть администратором.
+    После теста поставщик — как до него."""
+    from awgbot.common import config as _config
+    before = _config._admin_source
+    yield
+    _config.admin_source_set(before)
+
+
+@pytest.fixture(autouse=True)
 def _state_keys_have_owners():
     """Отказ шва мог быть проглочен (`except Exception` в такте, в обработчике):
     тест прошёл бы, а ключ остался без владельца. Шов помнит отказы — после

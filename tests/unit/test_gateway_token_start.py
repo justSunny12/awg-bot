@@ -29,10 +29,11 @@ from aiogram.exceptions import TelegramNetworkError, TelegramUnauthorizedError
 from aiogram.methods import GetMe, SendMessage
 
 from awgbot.agent.gw.cfg import ops as cfg_ops
-from awgbot.bot import notifier, texts
+from awgbot.bot import notifier
 from awgbot.bot.events import adapter as adapter_mod
 from awgbot.infra.db import Database
 from awgbot.proto import events as ev
+from awgbot.render.gateway import own as own_words
 from awgbot.runtime import main
 from tests import eventkit
 from tests.unit.test_gateway_agent_bot import _Agent
@@ -204,7 +205,7 @@ async def test_a_revoked_token_keeps_the_channel_and_skips_polling(start):
         assert not done, f"агент с отозванным токеном завершился: {task.exception() if done else ''}"
         assert "channel" in start.events, "канал до сервера не поднят — новый токен довезти нечем"
         assert "polling" not in start.events, "поллинг на отозванном токене"
-        assert texts.GW_TOKEN_SWITCHED not in start.notes
+        assert own_words.TOKEN_SWITCHED not in start.notes
         assert start.pending_now(), "метка снята, хотя сказать было нечем"
     finally:
         task.cancel()
@@ -229,9 +230,9 @@ async def test_after_the_switch_the_new_bot_says_so_once_and_asks(start):
         seen["own"] = start.agent.services.agent.attn.own_channel()
     start.at_polling = delivered
     await start.run_to_polling()
-    assert start.notes.count(texts.GW_TOKEN_SWITCHED) == 1, start.events
+    assert start.notes.count(own_words.TOKEN_SWITCHED) == 1, start.events
     assert not start.direct, f"сообщение мимо очереди: {start.direct}"
-    i = start.events.index(("notify", texts.GW_TOKEN_SWITCHED))
+    i = start.events.index(("notify", own_words.TOKEN_SWITCHED))
     assert "question" in start.events[i + 1:], "вопросы документа не показаны новым ботом"
     assert seen["own"], "доставка в новом боте не отметила диалог с администратором"
     assert not start.pending_now()
@@ -239,7 +240,7 @@ async def test_after_the_switch_the_new_bot_says_so_once_and_asks(start):
     start.agent.getme_calls = 0
     start.at_polling = start.settled
     await start.run_to_polling()
-    assert texts.GW_TOKEN_SWITCHED not in start.notes, "сообщение о смене повторилось на следующем старте"
+    assert own_words.TOKEN_SWITCHED not in start.notes, "сообщение о смене повторилось на следующем старте"
 
 
 async def test_an_undelivered_switch_note_stays_for_the_next_start(start):
@@ -249,14 +250,14 @@ async def test_an_undelivered_switch_note_stays_for_the_next_start(start):
     start.note_pending()
     start.notify_ok = False
     await start.run_to_polling()
-    assert start.notes.count(texts.GW_TOKEN_SWITCHED) == 1
+    assert start.notes.count(own_words.TOKEN_SWITCHED) == 1
     assert "question" not in start.events
     assert start.pending_now(), "недоставленное сообщение сняло метку"
     start.events.clear()
     start.agent.getme_calls = 0
     start.notify_ok = True
     await start.run_to_polling()
-    assert start.notes.count(texts.GW_TOKEN_SWITCHED) == 1, start.events
+    assert start.notes.count(own_words.TOKEN_SWITCHED) == 1, start.events
     assert "question" in start.events and not start.pending_now()
 
 
@@ -266,19 +267,19 @@ async def test_a_refused_switch_note_waits_for_the_next_start(start):
     start.note_pending()
     start.notify_ok = "refused"
     await start.run_to_polling()
-    assert start.notes.count(texts.GW_TOKEN_SWITCHED) == 1 and "question" not in start.events
+    assert start.notes.count(own_words.TOKEN_SWITCHED) == 1 and "question" not in start.events
     assert start.pending_now(), "отвергнутое сообщение сняло метку"
     start.events.clear()
     start.agent.getme_calls = 0
     start.notify_ok = True
     await start.run_to_polling()
-    assert start.notes.count(texts.GW_TOKEN_SWITCHED) == 1 and "question" in start.events
+    assert start.notes.count(own_words.TOKEN_SWITCHED) == 1 and "question" in start.events
     assert not start.pending_now()
 
 
 async def test_no_switch_note_without_the_mark(start):
     await start.run_to_polling()
-    assert texts.GW_TOKEN_SWITCHED not in start.notes and "question" not in start.events
+    assert own_words.TOKEN_SWITCHED not in start.notes and "question" not in start.events
 
 
 async def test_a_switch_note_delivered_by_a_later_attempt_clears_the_mark(start):
@@ -291,18 +292,18 @@ async def test_a_switch_note_delivered_by_a_later_attempt_clears_the_mark(start)
 
     async def later():
         await start.settled()
-        seen["first"] = (start.notes.count(texts.GW_TOKEN_SWITCHED), "question" in start.events,
+        seen["first"] = (start.notes.count(own_words.TOKEN_SWITCHED), "question" in start.events,
                          start.pending_now())
         start.notify_ok = True
         await start.settled()                            # следующая попытка дошла
     start.at_polling = later
     await start.run_to_polling()
     assert seen["first"] == (1, False, True), "до доставки метку снимать нельзя"
-    assert start.notes.count(texts.GW_TOKEN_SWITCHED) == 2
+    assert start.notes.count(own_words.TOKEN_SWITCHED) == 2
     assert not start.pending_now(), "доставленное поздней попыткой не сняло метку"
     assert start.events[-1] == "question", "вопросы документа не показаны после доставки"
     start.events.clear()
     start.agent.getme_calls = 0
     start.at_polling = start.settled
     await start.run_to_polling()
-    assert texts.GW_TOKEN_SWITCHED not in start.notes, "сообщение о смене повторилось на следующем старте"
+    assert own_words.TOKEN_SWITCHED not in start.notes, "сообщение о смене повторилось на следующем старте"

@@ -24,7 +24,6 @@ from awgbot.agent.gw.lan import _feeds
 from awgbot.agent.gw.mon import _alerts
 from awgbot.agent.gw.mon.streaks import SERIES_OF, STREAK_EVENTS
 from awgbot.agent.kernel.events import LogEmitter
-from awgbot.bot.texts.gateway import ask
 from awgbot.domain.notices import fleet as nf
 from awgbot.domain.notices import reserve_gw
 from awgbot.proto import events as ev
@@ -167,7 +166,7 @@ def test_tg_route_and_lists_are_the_words_of_their_places(monkeypatch, tmp_path)
 # ── бот шлюза и ключи линка ──────────────────────────────────────────────────
 
 def test_token_switched_and_link_keys_are_the_words_of_their_places():
-    assert ask.GW_TOKEN_SWITCHED == _marked(ev.evt_gateway_bot_token_switched)
+    assert own.TOKEN_SWITCHED == _marked(ev.evt_gateway_bot_token_switched)
     assert chan_rekey.REPLACED == _marked(ev.evt_gateway_link_keys_superseded)
     assert chan_rekey.WITHDRAWN == _marked(ev.evt_gateway_link_keys_withdrawn, "cancelled")
     assert chan_rekey.GO_FAILED == _marked(ev.evt_gateway_link_keys_failed)
