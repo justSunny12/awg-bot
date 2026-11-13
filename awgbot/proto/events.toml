@@ -1347,6 +1347,9 @@ once = "state:rsv_view"
 peer = "server"
 seen = "str"
 own = "str"
+[evt_reservePair_own_address_differs.sample]
+seen = "203.0.113.7"
+own = "198.51.100.4"
 
 [evt_reservePair_paired]
 audience = ["admin"]
@@ -1365,6 +1368,8 @@ once = "state:rsv_peer_state"
 [evt_reservePair_peer_address_changed.fields]
 peer = "server"
 addr = "str"
+[evt_reservePair_peer_address_changed.sample]
+addr = "203.0.113.7"
 
 [evt_reservePair_peer_down]
 audience = ["admin"]
