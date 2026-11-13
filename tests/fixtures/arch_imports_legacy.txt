@@ -73,7 +73,6 @@ awgbot.bot.handlers.settings.gwmark -> awgbot.runtime.gwbotme
 awgbot.bot.handlers.settings.gwtoken -> awgbot.domain.services.types
 awgbot.bot.handlers.settings.gwtoken -> awgbot.runtime.gwbotme
 awgbot.bot.handlers.settings.gwtoken -> awgbot.runtime.linkserver
-awgbot.bot.handlers.settings.gwtoken -> awgbot.runtime.tgsession
 awgbot.bot.handlers.settings.inputs -> awgbot.domain.services
 awgbot.bot.handlers.settings.linkkeys -> awgbot.domain.services.types
 awgbot.bot.handlers.settings.linkkeys -> awgbot.runtime.linkserver
@@ -182,5 +181,3 @@ awgbot.runtime.main.startup -> aiogram
 awgbot.runtime.main.startup -> aiogram.types
 awgbot.runtime.scheduler.backup -> aiogram.exceptions
 awgbot.runtime.scheduler.backup -> aiogram.types
-awgbot.runtime.tgsession -> aiogram.client.session.aiohttp
-awgbot.runtime.tgsession -> aiogram.exceptions

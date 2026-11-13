@@ -13,7 +13,7 @@ timeout 0)`) перед финальной репликой; `take()` — `delet
 `start_polling` до остановки.
 
 Модуль канала Telegram (agent/channels/telegram) зовёт это через исполнителя
-(runtime/tgexec): `unhook()` — только `deleteWebhook`, `resume()` — поллинг снова;
+(bot/tg/exec): `unhook()` — только `deleteWebhook`, `resume()` — поллинг снова;
 слово «отвечаю я» между ними пишет он сам, в своей нити, а не корутина здесь.
 """
 from __future__ import annotations

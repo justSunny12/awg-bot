@@ -60,7 +60,7 @@ WRAPPERS = {"fetch", "check_imap", "check_smtp", "send_mail", "http", "api", "sm
 
 # (файл, вызов, кусок строки) → почему предел не выводится из исходника
 ALLOWED_PY: dict[tuple[str, str, str], str] = {
-    ("awgbot/runtime/tgsession.py", "ClientTimeout", "total=float(total)"):
+    ("awgbot/bot/tg/session.py", "ClientTimeout", "total=float(total)"):
         "предел — TOTAL_S (test_the_default_total_limit_is_ten_seconds) либо явный "
         "timeout aiogram для long polling getUpdates: единственное законное исключение",
     ("tools/pair.py", "api", 'resp = api(token, "getUpdates"'):
