@@ -33,11 +33,13 @@ import types
 import pytest
 
 from awgbot.core.os.host import Done
+from awgbot.proto import events as ev
 from awgbot.runtime import linkclient
 from awgbot.util import timeutil, wgconf
 from tests.unit import test_gw_cfg_apply as _apply
 from tests.unit import test_gwlink_rekey as _vps
 from tests.unit.test_gwlink_rekey import gw_conf, keypair
+from tests import eventkit
 
 
 conf_dir = _apply.conf_dir
@@ -149,9 +151,13 @@ def _switched(svc, host, clock, rid: str = "a1b2c3d4e5f6") -> str:
     return conf
 
 
-QUIET = {"note": "", "msg": None}
-NONE_ANSWERED = {"done": None, "note": "", "msg": None}
+QUIET = {"say": "", "msg": None}
+NONE_ANSWERED = {"done": None, "say": "", "msg": None}
 BACK_NOTE = "⚠️ Новые ключи линка не поднялись — вернул прежние"
+# итоги смены ключей, которые правкой приглашения сказать не вышло, — записи событий очереди
+TOLD_WITHDRAWN = ev.name(ev.evt_gateway_link_keys_withdrawn, "cancelled")
+TOLD_BACK = ev.evt_gateway_link_keys_failed
+TOLD_SWITCHED = ev.evt_gateway_link_keys_switched
 
 
 def gwcfg_render(text: str) -> str:
@@ -179,6 +185,7 @@ class _Client:
 
     def __init__(self, svc, monkeypatch):
         self.client = linkclient.LinkClient(svc)
+        self.svc = svc
         self.closed = 0
 
         def close():
@@ -186,7 +193,6 @@ class _Client:
         self.client._writer = types.SimpleNamespace(close=close)
         self.sent: list[tuple[str, dict]] = []
         self.asks: list[str] = []
-        self.notes: list[str] = []
         self.edits: list[tuple[int, int, str]] = []
         self.edit_ok = True
         self.kicks = 0
@@ -202,9 +208,6 @@ class _Client:
         async def ask(section):
             self.asks.append(section)
 
-        async def notify(text):
-            self.notes.append(text)
-
         async def edit(chat, mid, text):
             self.edits.append((chat, mid, text))
             return self.edit_ok
@@ -213,6 +216,10 @@ class _Client:
             self.kicks += 1
         self.client.rekey_kick = kick
         monkeypatch.setattr(linkclient, "_ask", ask)
-        monkeypatch.setattr(linkclient, "_notify", notify)
         monkeypatch.setattr(linkclient, "_edit", edit)
         monkeypatch.setattr(linkclient, "_client", self.client)
+
+    @property
+    def notes(self) -> list[str]:
+        """Что сказано человеку отдельно от правки приглашения: записи событий очереди."""
+        return eventkit.said_names(self.svc)

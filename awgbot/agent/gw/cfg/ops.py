@@ -19,16 +19,21 @@ from awgbot.agent.gw.cfg.rekey import Rekey
 from awgbot.agent.gw.cfg.uplink import Uplink
 from awgbot.agent.identity.api import Api as IdentityApi
 from awgbot.agent.kernel.clock import Clock
+from awgbot.agent.kernel.events import Emitter, LogEmitter
 
 __all__ = ["Cfg", "Guard", "Host", "Ports", "Rekey", "Svc", "Uplink"]
 
 
 class Cfg:
-    def __init__(self, *, clock: Clock, ports: Ports, identity: IdentityApi | None = None) -> None:
+    def __init__(self, *, clock: Clock, ports: Ports, identity: IdentityApi | None = None,
+                 events: Emitter | None = None) -> None:
         """`identity` — идентичность шлюза: кто его администратор (раздел `admin`
         новой формы). Сборка без неё (прежний объект, собранный отдельно от
-        агента) раздела `admin` не знает."""
+        агента) раздела `admin` не знает. `events` — очередь событий установки: итог
+        документа и итоги такта аплинка; у объекта без агента очереди нет — выпуск
+        строкой журнала."""
         self.clock: Final = clock
+        self.events: Final[Emitter] = events if events is not None else LogEmitter()
         self.p: Final = ports
         self.identity: Final = identity
         self.uplink: Final = Uplink(self)

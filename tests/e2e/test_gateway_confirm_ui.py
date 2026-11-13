@@ -42,6 +42,7 @@ from awgbot.util import wgconf
 from tests.conftest import FakeCallback, FakeMessage, FakeState
 from tests.unit import test_gw_cfg_apply as _apply
 from tests.unit.test_wgconf_allowed import LINK
+from tests import eventkit
 
 pytestmark = pytest.mark.e2e
 
@@ -502,12 +503,13 @@ async def test_the_channel_hook_opens_the_link_invitation_as_a_new_menu(svc, hos
 class _Chat:
     """Чат агента так, как его видят крючки канала: правка по id сообщения
     (как bot.edit_message_text в main — без клавиатуры; удалённое или
-    слишком старое сообщение — False) и отдельное уведомление."""
+    слишком старое сообщение — False) и отдельное уведомление (событие очереди,
+    доставленное интерфейсом в чат)."""
 
     def __init__(self, fake_bot, monkeypatch):
+        self.bot = fake_bot
         self.ids: list[int] = []                    # id сообщений, ушедших новым меню
         self.edited: list[tuple[int, str]] = []
-        self.notified: list[str] = []
         self.gone: set[int] = set()
         send = fake_bot.send_message
 
@@ -523,11 +525,14 @@ class _Chat:
             self.edited.append((message_id, text))
             return True
 
-        async def notify(text):
-            self.notified.append(text)
         monkeypatch.setattr(linkclient, "_edit", edit)
-        monkeypatch.setattr(linkclient, "_notify", notify)
         monkeypatch.setattr(linkclient, "_ask", None)
+
+    async def notified(self, svc) -> list[str]:
+        """Что ушло отдельным сообщением: ждущие события очереди — доставкой интерфейса в чат."""
+        before = len(self.bot.records)
+        await eventkit.deliver(svc, self.bot)
+        return [r[2] for r in self.bot.records[before:] if r[0] == "send_message"]
 
 
 async def test_a_withdrawn_invitation_is_edited_in_place(svc, host, fake_bot, monkeypatch):
@@ -543,7 +548,7 @@ async def test_a_withdrawn_invitation_is_edited_in_place(svc, host, fake_bot, mo
     assert svc.rekey_state().get("msg") == [cfg.ADMIN_ID, invite], svc.rekey_state()
     await linkclient.LinkClient(svc)._rekey_cancel({"id": "0a1b2c3d4e5f"})
     assert chat.edited == [(invite, WITHDRAWN)], chat.edited
-    assert chat.notified == [], "отзыв пришёл отдельным сообщением при живом приглашении"
+    assert await chat.notified(svc) == [], "отзыв пришёл отдельным сообщением при живом приглашении"
     assert svc.rekey_state() == {} and svc.cfg_questions() == []
 
 
@@ -559,7 +564,7 @@ async def test_decide_button_remembers_the_panel_as_the_invitation(svc, host, fa
     assert svc.rekey_state().get("msg") == [cfg.ADMIN_ID, msg.message_id], svc.rekey_state()
     chat.gone.add(msg.message_id)
     await linkclient.LinkClient(svc)._rekey_cancel({"id": "0a1b2c3d4e5f"})
-    assert chat.edited == [] and chat.notified == [WITHDRAWN], (chat.edited, chat.notified)
+    assert chat.edited == [] and await chat.notified(svc) == [WITHDRAWN], chat.edited
 
 
 async def test_a_newer_invitation_marks_the_old_one_replaced(svc, host, fake_bot, monkeypatch):
@@ -588,5 +593,5 @@ async def test_a_declined_invitation_is_not_edited_by_a_late_withdrawal(svc, hos
     msg, cb = _nav(fake_bot)
     await gh.gw_cfg_answer(cb, GwCB(action="cfg_no", val="link"), svc, FakeState())
     await linkclient.LinkClient(svc)._rekey_cancel({"id": "0a1b2c3d4e5f"})
-    assert chat.edited == [] and chat.notified == [], (chat.edited, chat.notified)
+    assert chat.edited == [] and await chat.notified(svc) == [], chat.edited
     assert svc.rekey_state() == {}

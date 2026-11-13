@@ -12,8 +12,9 @@ import pytest
 from awgbot.domain.gateway.cfg import rekey as gwrekey
 from awgbot.runtime import linkclient
 from tests.unit import _link_txn_common as _c
+from tests import eventkit
 from tests.unit._link_txn_common import (
-    BACK_NOTE, NONE_ANSWERED, QUIET, _Client, _msg, _next_conf, _ready, _switched, _tries,
+    BACK_NOTE, NONE_ANSWERED, QUIET, TOLD_SWITCHED, TOLD_WITHDRAWN, _Client, _msg, _next_conf, _ready, _switched, _tries,
 )
 
 pytestmark = pytest.mark.unit
@@ -32,7 +33,7 @@ def test_a_server_answer_after_the_switch_fixes_the_new_keys(svc, host, clock):
     (host.etc / "link.txn").write_text(json.dumps(st), encoding="utf-8")
     svc.rekey_go({"id": "a1b2c3d4e5f6"})
     res = svc.rekey_server_answered()
-    assert res == {"done": {"id": "a1b2c3d4e5f6", "ok": True, "keys": "new"}, "note": "✅ Линк на новых ключах",
+    assert res == {"done": {"id": "a1b2c3d4e5f6", "ok": True, "keys": "new"}, "say": "switched",
                    "msg": [555, 42]}
     # файлы перехода стёрты; осталась метка выпуска — момент смены ключей:
     # файл конфигурации, выпущенный раньше, несёт прежние ключи и получит отказ
@@ -50,7 +51,7 @@ def test_a_server_answer_during_the_search_names_the_keys_that_work(svc, host, c
     clock.at(100)
     svc.rekey_tick()                                      # back, current prev
     res = svc.rekey_server_answered()
-    assert res == {"done": {"id": "a1b2c3d4e5f6", "ok": False, "keys": "old"}, "note": "", "msg": None}, res
+    assert res == {"done": {"id": "a1b2c3d4e5f6", "ok": False, "keys": "old"}, "say": "", "msg": None}, res
     assert host.txn() == {} and host.etc_files() == set()
 
     _switched(svc, host, clock, rid="c3c3c3c3c3c3")
@@ -60,7 +61,7 @@ def test_a_server_answer_during_the_search_names_the_keys_that_work(svc, host, c
     _tries(svc, host, clock, until=300 + gwrekey.SEARCH_FIRST + 2 * gwrekey.DEAD_CONFIRM_SECONDS)
     assert host.txn()["current"] == "next"
     res = svc.rekey_server_answered()
-    assert res["done"] == {"id": "c3c3c3c3c3c3", "ok": True, "keys": "new"} and res["note"] == "✅ Линк на новых ключах"
+    assert res["done"] == {"id": "c3c3c3c3c3c3", "ok": True, "keys": "new"} and res["say"] == "switched"
 
 
 def test_the_live_config_not_the_record_decides_which_keys_work(svc, host, clock):
@@ -70,7 +71,7 @@ def test_the_live_config_not_the_record_decides_which_keys_work(svc, host, clock
     _switched(svc, host, clock)
     host.link.write_text((host.etc / "rekey.prev").read_text(encoding="utf-8"), encoding="utf-8")
     res = svc.rekey_server_answered()
-    assert res["done"]["keys"] == "old" and res["done"]["ok"] is False and res["note"] == "", res
+    assert res["done"]["keys"] == "old" and res["done"]["ok"] is False and res["say"] == "", res
     assert host.txn() == {} and host.etc_files() == set()
 
 
@@ -96,7 +97,7 @@ def test_a_busy_transition_lock_skips_the_tick(svc, host, clock):
     finally:
         release.set()
         t.join(5)
-    assert svc.rekey_tick()["note"] == BACK_NOTE, "после освобождения замка срок не сработал"
+    assert svc.rekey_tick()["say"] == "failed", "после освобождения замка срок не сработал"
 
 
 def test_a_failed_search_step_waits_a_whole_interval(svc, host, clock):
@@ -196,14 +197,14 @@ async def test_link_cancel_tells_the_human_once(svc, host, monkeypatch):
     await c.client._handle(_msg(conf))
     await c.client._handle({"t": "link_cancel", "id": "a1b2c3d4e5f6"})
     await c.client._handle({"t": "link_cancel", "id": "a1b2c3d4e5f6"})
-    assert c.notes == ["🔑 Новые ключи линка: запрос отозван сервером AWG"] and c.edits == [], (c.notes, c.edits)
+    assert c.notes == [TOLD_WITHDRAWN] and c.edits == [], (c.notes, c.edits)
     newer, _, _ = _next_conf(host)
     await c.client._handle(_msg(newer, "eeee88889999"))
     svc.rekey_mark_msg(555, 43)
     c.edit_ok = False
     await c.client._handle({"t": "link_cancel", "id": "eeee88889999"})
     assert c.edits == [(555, 43, "🔑 Новые ключи линка: запрос отозван сервером AWG")]
-    assert c.notes == ["🔑 Новые ключи линка: запрос отозван сервером AWG"] * 2, "правка не прошла — человек не узнал"
+    assert c.notes == [TOLD_WITHDRAWN] * 2, "правка не прошла — человек не узнал"
 
 
 async def test_the_first_server_word_after_the_switch_sends_link_done(svc, host, clock, monkeypatch):
@@ -211,7 +212,7 @@ async def test_the_first_server_word_after_the_switch_sends_link_done(svc, host,
     _switched(svc, host, clock)
     await c.client._rekey_answered()
     assert c.sent == [("link_done", {"id": "a1b2c3d4e5f6", "ok": True, "keys": "new"})]
-    assert c.notes == ["✅ Линк на новых ключах"]
+    assert c.notes == [TOLD_SWITCHED]
 
 
 async def test_the_fast_tick_runs_while_the_transition_lives_and_stops_after(svc, host, monkeypatch):
@@ -260,23 +261,20 @@ async def test_a_stale_link_go_answers_declined_without_bothering_the_human(svc,
     assert c.notes == [] and c.edits == [], (c.notes, c.edits)
 
 
-async def test_the_uplink_tick_reports_the_answer_and_tells_the_human(svc, monkeypatch):
+async def test_the_uplink_tick_reports_the_answer_to_the_server(svc, monkeypatch):
     """Такт аплинка клиента: ответ аварийного применения — серверу тем же
-    путём, что ответ человека (очередь ответов), заметки — в чат по одной."""
+    путём, что ответ человека (очередь ответов); итоги человеку выпускает
+    модуль документа — клиент от себя ничего не говорит."""
     client = linkclient.LinkClient(svc)
     answer = {"ok": True, "section": "uplink", "accepted": True, "gen": 3, "hash": "ab", "print": "p"}
-    monkeypatch.setattr(svc, "cfg_uplink_tick", lambda: {"answer": answer, "notes": ["раз", "два"]})
-    reported, notes = [], []
+    monkeypatch.setattr(svc, "cfg_uplink_tick", lambda: {"answer": answer})
+    reported = []
 
     async def report(services, ans):
         reported.append(ans)
-
-    async def notify(text):
-        notes.append(text)
     monkeypatch.setattr(linkclient, "report_cfg_answer", report)
-    monkeypatch.setattr(linkclient, "_notify", notify)
     await client.uplink_tick()
-    assert reported == [answer] and notes == ["раз", "два"]
-    monkeypatch.setattr(svc, "cfg_uplink_tick", lambda: {"answer": None, "notes": []})
+    assert reported == [answer] and eventkit.queued(svc) == []
+    monkeypatch.setattr(svc, "cfg_uplink_tick", lambda: {"answer": None})
     await client.uplink_tick()
-    assert reported == [answer] and notes == ["раз", "два"], "пустой такт что-то отправил"
+    assert reported == [answer] and eventkit.queued(svc) == [], "пустой такт что-то отправил"

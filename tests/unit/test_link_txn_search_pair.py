@@ -16,7 +16,7 @@ from awgbot.runtime.linkserver import rekey as lsrekey
 from awgbot.util import gwlink, wgconf
 from tests.unit import _link_txn_common as _c
 from tests.unit import test_gwlink_rekey as _vps
-from tests.unit._link_txn_common import BACK_NOTE, _Client, gwcfg_render
+from tests.unit._link_txn_common import TOLD_BACK, TOLD_SWITCHED, TOLD_WITHDRAWN, _Client, gwcfg_render
 from tests.unit.test_gwlink_rekey import gw_conf, keypair
 from awgbot.proto import events as ev
 from tests import eventkit
@@ -174,7 +174,7 @@ async def test_a_clean_transition_ends_on_new_keys_on_both_sides(services, slot,
     assert await pair.session()
     assert vps.peer_pub() != old_gw_pub and vps.extra_files() == set()
     assert pair.server_events == [ev.evt_gateway_rekey_done], pair.server_notes
-    assert pair.c.notes == ["✅ Линк на новых ключах"]
+    assert pair.c.notes == [TOLD_SWITCHED]
     assert services.gateway_rekey(1) == {} and host.txn() == {} and host.etc_files() == {"issued_at"}
 
 
@@ -194,7 +194,7 @@ async def test_a_link_go_that_did_not_leave_is_repeated_in_the_next_session(serv
     assert await _settle(lambda: services.gateway_rekey(1).get("committed")), "переход не дошёл в новой сессии"
     assert pair.c.asks == ["link"], "человека спросили второй раз"
     assert await pair.session()
-    assert pair.c.notes == ["✅ Линк на новых ключах"] and services.gateway_rekey(1) == {}
+    assert pair.c.notes == [TOLD_SWITCHED] and services.gateway_rekey(1) == {}
 
 
 async def test_a_lost_link_go_ends_on_the_old_keys_on_both_sides(services, slot, vps, svc, host, clock, monkeypatch):
@@ -218,7 +218,7 @@ async def test_a_lost_link_go_ends_on_the_old_keys_on_both_sides(services, slot,
     assert pair.server_events == ["evt_gateway_rekey_failed.timeout"], pair.server_notes
     assert pair.to_gateway.count("link_cancel") == 1, pair.to_gateway
     assert host.txn() == {} and host.etc_files() == set(), "согласие на шлюзе не снято отзывом"
-    assert pair.c.notes == ["🔑 Новые ключи линка: запрос отозван сервером AWG"], f"агенту ушло: {pair.c.notes}"
+    assert pair.c.notes == [TOLD_WITHDRAWN], f"агенту ушло: {pair.c.notes}"
     assert services.gateway_rekey(1) == {} and vps.extra_files() == set()
     assert services.gateway_rekey_cancel_take(1) == "", "отзыв остался в очереди после доставки"
     assert "link" not in svc.cfg_questions() and rid
@@ -238,7 +238,7 @@ async def test_new_keys_that_never_come_up_bring_both_sides_back(services, slot,
     assert services.gateway_rekey(1)["state"] == "switched"
     clock.at(gwrekey.SWITCH_SECONDS + 5)
     await pair.tick()
-    assert host.txn()["state"] == "back" and pair.c.notes == [BACK_NOTE]
+    assert host.txn()["state"] == "back" and pair.c.notes == [TOLD_BACK]
     clock.at(_vps.rekeymod.SWITCH_SECONDS + 5)
     await pair.tick()
     host.broken = False
@@ -268,7 +268,7 @@ async def test_a_gateway_that_cannot_raise_the_new_keys_brings_the_vps_back_at_o
     assert pair.server_events == ["evt_gateway_rekey_failed.refused"], pair.server_notes
     [refused] = eventkit.queued(services, ev.evt_gateway_rekey_failed, "refused")
     assert "не прошёл проверку" in refused.fields["reason"], refused.fields
-    assert pair.c.notes == [BACK_NOTE], pair.c.notes
+    assert pair.c.notes == [TOLD_BACK], pair.c.notes
     assert vps.extra_files() == set() and services.gateway_rekey(1).get("state") == "declined"
     assert host.etc_files() == {"link.txn"} and host.txn()["state"] == "declined"
 
@@ -292,7 +292,7 @@ async def test_a_lost_server_answer_is_found_by_the_search(services, slot, vps, 
     await pair.run_until(clock, gwrekey.SWITCH_SECONDS + 5 + gwrekey.SEARCH_FIRST + 2 * gwrekey.DEAD_CONFIRM_SECONDS)
     assert pair.on_same_keys(), "поиск не нашёл новые ключи"
     assert vps.peer_pub() == new_gw_pub
-    assert pair.c.notes[-1] == "✅ Линк на новых ключах"
+    assert pair.c.notes[-1] == TOLD_SWITCHED
     assert host.txn() == {} and host.etc_files() == {"issued_at"}
 
 

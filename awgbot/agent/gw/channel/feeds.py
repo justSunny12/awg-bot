@@ -139,26 +139,18 @@ class FeedsMixin:
     # ── документ конфигурации ──
 
     async def _apply_cfg(self: Client, msg: Rec) -> None:
-        """Документ с сервера: проверить, применить по разделам, ответить cfg_ack,
-        сказать человеку; вопросы о почте и аплинке — живым меню.
+        """Документ с сервера: проверить, применить по разделам, ответить cfg_ack;
+        итог человеку — событием модуля документа; вопросы о почте и аплинке — живым меню.
 
         Применение — в потоке (рестарт юнита и линка идут секунды). Ответ
         сначала в очередь: транзакция могла перезапустить линк, и сессия, по
         которой пришёл документ, умерла — тогда ответ уйдёт первым сообщением
         новой; ушёл сейчас — очередь пуста."""
-        pkg = host().package                              # крючки уведомления и вопроса — на пакете
+        pkg = host().package                              # крючок вопроса — на пакете
         result = await asyncio.to_thread(self.services.apply_cfg, msg)
         ack = result["ack"]
         await asyncio.to_thread(self.services.cfg_ack_pending_put, ack)
         await self.flush_cfg_ack()
-        # только бот сменён (раздел token прежней формы, bot — новой) — итог слал бы
-        # ещё прежний, отозванный бот: его заменит сообщение после перезапуска на новом
-        quiet = bool(result.get("restart")) and set(result.get("changed") or []) <= {"token", "bot"}
-        if result.get("note") and pkg._notify is not None and not quiet:
-            try:
-                await pkg._notify(result["note"])
-            except Exception as e:                        # noqa: BLE001
-                log.warning("канал линка: уведомление о документе не ушло: %s", e)
         for section in ([] if result.get("restart") else result.get("ask") or []):
             # при перезапуске на новом токене вопрос показал бы прежний, отозванный
             # бот — их покажет агент после старта

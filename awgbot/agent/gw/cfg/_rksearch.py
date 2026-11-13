@@ -15,7 +15,6 @@ from awgbot.agent.gw._kit import Rec, log
 from awgbot.agent.gw.cfg._rekey import RK_LOCK
 from awgbot.common import wgconf
 from awgbot.common.gwchan import gwcfg
-from awgbot.render.gateway import own as _own_words
 
 if TYPE_CHECKING:
     from awgbot.agent.gw.cfg.ops import Cfg
@@ -98,10 +97,11 @@ def start_search(st: Rec, current: str, now: float) -> None:
 
 
 def tick(c: "Cfg") -> Rec:
-    """Такт: сроки и поиск. {"note": текст или "", "msg": сообщение
+    """Такт: сроки и поиск. {"say": итог человеку («expired» — запрос снят за
+    сроком, «failed» — новые ключи не поднялись) или "", "msg": сообщение
     приглашения или None}. Замок занят (идёт link_go, ответ сервера) —
     такт пропускается, не ждёт."""
-    quiet: Rec = {"note": "", "msg": None}
+    quiet: Rec = {"say": "", "msg": None}
     if not RK_LOCK.acquire(blocking=False):
         return quiet
     try:
@@ -119,7 +119,7 @@ def tick(c: "Cfg") -> Rec:
 def _tick(c: "Cfg", st: Rec, now: float) -> Rec:
     s = c.p.svc
     state = st.get("state")
-    quiet: Rec = {"note": "", "msg": None}
+    quiet: Rec = {"say": "", "msg": None}
     if state == "declined":
         if now - float(st.get("at") or now) > DECLINED_KEEP:
             s.rk_save({})
@@ -132,7 +132,7 @@ def _tick(c: "Cfg", st: Rec, now: float) -> Rec:
             if st.get("auto"):
                 log.info("gateway: смена ключей без вопроса снята — сервер её не повёл")
                 return quiet                           # запроса человек не видел — только журнал
-            return {"note": _own_words.KEYS_EXPIRED, "msg": st.get("msg")}
+            return {"say": "expired", "msg": st.get("msg")}
         return quiet
     if state == "switched" and now - float(st.get("switched_at") or now) > SWITCH_SECONDS:
         # ответа сервера нет — назад на прежние и ищем
@@ -142,7 +142,7 @@ def _tick(c: "Cfg", st: Rec, now: float) -> Rec:
         if st.get("auto"):
             log.warning("gateway: новые ключи линка (без вопроса) не поднялись — вернул прежние")
             return quiet
-        return {"note": _own_words.KEYS_FAILED, "msg": st.get("msg")}
+        return {"say": "failed", "msg": st.get("msg")}
     if state == "back":
         if now > float(st.get("search_until") or 0) and link_alive(c):
             s.rk_save({})                              # сутки вышли, линк явно жив — второй конфиг не нужен

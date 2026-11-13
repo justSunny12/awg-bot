@@ -35,7 +35,10 @@ from awgbot.domain.gateway import GatewayServices
 from awgbot.domain.gateway.cfg import txn
 from awgbot.infra import gwguard
 from awgbot.infra.db import Database
+from awgbot.proto import events as ev
+from awgbot.render.gateway import doc as doc_words
 from awgbot.util import wgconf
+from tests import eventkit
 from tests.unit._gw_unit_common import SETUP, UNIT_TEXT, _cp, _Unit, on_setup
 from tests.unit.test_wgconf_allowed import LINK
 
@@ -180,6 +183,11 @@ def host(tmp_path, monkeypatch):
     assert h.stray == [], f"агент звал systemctl юнита обвязки сам, мимо core: {h.stray}"
 
 
+def _told(svc) -> list[tuple[str, dict]]:
+    """Что документ сказал человеку: события очереди (имя, поля) — забранные из неё."""
+    return [(e.kind, dict(e.fields)) for e in eventkit.take(svc)]
+
+
 def _doc(*, gen: int = 7, env: dict | None = None, link: str | None = None, **sections) -> dict:
     """Тело сообщения cfg так, как его собирает сервер."""
     body = {"env": {**SAME_ENV, **(env or {})}}
@@ -261,7 +269,8 @@ def test_one_bad_value_rejects_the_whole_document_and_touches_nothing(svc, host)
     ack = res["ack"]
     assert set(ack["failed"]) == {"*"} and "AllowedIPs" in ack["failed"]["*"], ack
     assert ack["applied"] == [] and ack["gen"] == 7 and ack["hash"] == DIGEST
-    assert "не прошла проверку" in res["note"] and res["note"].endswith("Ничего не менял"), res["note"]
+    [(kind, fields)] = _told(svc)
+    assert kind == ev.evt_gateway_cfg_rejected and fields["reason"] == ack["failed"]["*"], fields
     assert res["ask"] == []
     assert host.text() == UNIT_TEXT, "юнит тронут документом, который не прошёл проверку"
     assert host.link.read_text(encoding="utf-8") == LINK, "конфиг линка тронут"
@@ -319,7 +328,7 @@ def test_env_alone_rewrites_the_unit_and_reasserts_once(svc, host):
     assert host.restarts == 1, f"реассертов {host.restarts}, нужен ровно один"
     assert host.link_runs == [], "конфиг линка тот же, а скрипт линка звали"
     assert res["ack"]["applied"] == ["env", "link"] and not res["ack"]["failed"]
-    assert res["note"] == "⚙️ Сервер AWG прислал конфигурацию шлюза — применено: устройства администратора", res["note"]
+    assert _told(svc) == [(ev.evt_gateway_cfg_applied, {"sections": ["ADMIN_IPS"], "notes": []})]
     assert svc.db.get_state(svc._CFG_GEN_KEY) == "7" and svc.db.get_state(svc._CFG_HASH_KEY) == DIGEST
     assert svc.cfg_fingerprints()["gen"] == 7
 
@@ -328,12 +337,13 @@ def test_unit_lines_are_written_under_the_document_names(svc, host):
     """С 3.3.1 имена юнита — те же, что у документа (PEER_LAN_NETS), прежних
     в юните нет. Подсеть соседа доезжает и в юнит, и в AllowedIPs линка —
     одной транзакцией."""
-    res = svc.apply_cfg(_doc(env={"PEER_LAN_NETS": "192.168.70.0/24"}, link=LINK_WITH_PEER))
+    svc.apply_cfg(_doc(env={"PEER_LAN_NETS": "192.168.70.0/24"}, link=LINK_WITH_PEER))
     assert gwguard.unit_env("PEER_LAN_NETS") == "192.168.70.0/24", host.text()
     assert "PEER_HOME_NETS" not in host.text(), "в юнит ушло прежнее имя"
     assert "192.168.70.0/24" in host.link.read_text(encoding="utf-8")
     assert host.link_applies == ["link.next"] and host.restarts == 1
-    assert "локальные подсети других шлюзов" in res["note"] and "конфиг линка" in res["note"], res["note"]
+    [(kind, fields)] = _told(svc)
+    assert kind == ev.evt_gateway_cfg_applied and {"PEER_LAN_NETS", "link"} <= set(fields["sections"]), fields
 
 
 def test_the_same_document_twice_changes_nothing_the_second_time(svc, host):
@@ -341,9 +351,10 @@ def test_the_same_document_twice_changes_nothing_the_second_time(svc, host):
     перезаписи юнита, ни реассерта, ни уведомления."""
     svc.apply_cfg(_doc(env={"ADMIN_IPS": "10.8.1.2 10.8.1.7"}, link=LINK_NEW_KA))
     restarts, runs = host.restarts, list(host.link_runs)
+    assert len(_told(svc)) == 1
     res = svc.apply_cfg(_doc(env={"ADMIN_IPS": "10.8.1.2 10.8.1.7"}, link=LINK_NEW_KA))
     assert host.restarts == restarts and host.link_runs == runs, "повтор того же документа дёрнул обвязку"
-    assert res["note"] == "" and res["ack"]["applied"] == ["env", "link"]
+    assert _told(svc) == [] and res["ack"]["applied"] == ["env", "link"]
 
 
 def test_keepalive_change_goes_by_syncconf_without_the_unit(svc, host):
@@ -361,7 +372,8 @@ def test_keepalive_change_goes_by_syncconf_without_the_unit(svc, host):
         "после фиксации файлы транзакции с ключом линка остались на диске")
     assert host.installed_link_print() == gwcfg.link_print(LINK_NEW_KA)
     assert host.restarts == 1
-    assert res["ack"]["applied"] == ["env", "link"] and res["note"].endswith("применено: конфиг линка"), res["note"]
+    assert res["ack"]["applied"] == ["env", "link"]
+    assert _told(svc) == [(ev.evt_gateway_cfg_applied, {"sections": ["link"], "notes": []})]
     assert not [c for c in host.calls if c[:2] == ["awg", "show"]], "после syncconf линк пробовать незачем"
 
 
@@ -405,9 +417,9 @@ def test_restarted_link_that_did_not_come_up_is_rolled_back(svc, host, monkeypat
     failed = res["ack"]["failed"]
     assert set(failed) == {"env", "link"} and "не поднялся" in failed["link"], failed
     assert "env" not in res["ack"]["applied"] and "link" not in res["ack"]["applied"]
-    assert "не применилась" in res["note"] and res["note"].endswith("Вернул прежнюю"), res["note"]
-    assert "устройства администратора" in res["note"] and "конфиг линка" in res["note"]
-    assert "применено:" not in res["note"]
+    # без заголовка «применено» — одна строка отказа с разделами и причиной
+    assert _told(svc) == [(ev.evt_gateway_cfg_applied,
+                           {"sections": [], "notes": [doc_words.env_failed(["ADMIN_IPS", "link"], failed["env"])]})]
     assert not svc.db.get_state(svc._CFG_GEN_KEY)
 
 
@@ -429,7 +441,9 @@ def test_the_script_refusing_the_link_conf_rolls_back_the_unit(svc, host):
     assert host.installed_link_print() == gwcfg.link_print(LINK)
     failed = res["ack"]["failed"]
     assert failed["link"].startswith("конфиг линка: ") and "не прошёл проверку" in failed["link"], failed
-    assert "Вернул прежнюю" in res["note"]
+    [(kind, fields)] = _told(svc)
+    assert kind == ev.evt_gateway_cfg_applied and fields["sections"] == [], fields
+    assert fields["notes"] == [doc_words.env_failed(["ADMIN_IPS", "link"], failed["env"])], fields
 
 
 def test_a_failed_reassert_rolls_back_both(svc, host):
@@ -450,7 +464,7 @@ def test_an_activating_unit_asks_the_server_to_retry_and_touches_nothing(svc, ho
     host.active = "activating"
     res = svc.apply_cfg(_doc(env={"ADMIN_IPS": "10.8.1.2 10.8.1.7"}, link=LINK_NEW_KA, server={"name": "AWG-SRV"}))
     assert res["ack"].get("retry") is True and "env" in res["ack"]["failed"], res["ack"]
-    assert res["note"] == "" and res["ask"] == []
+    assert _told(svc) == [] and res["ask"] == []
     assert host.text() == UNIT_TEXT and host.link_runs == [] and host.restarts == 0
     assert not svc.db.get_state(svc._CFG_GEN_KEY)
 
@@ -469,9 +483,10 @@ def test_a_unit_that_cannot_be_rewritten_fails_without_touching_the_link(svc, ho
 def test_server_name_is_stored_and_named_in_the_note(svc, host):
     res = svc.apply_cfg(_doc(server={"name": "AWG-SRV"}))
     assert svc.db.get_state(svc._SERVER_NAME_KEY) == "AWG-SRV"
-    assert res["note"].endswith("применено: имя сервера") and res["ack"]["applied"] == ["server", "env"]
-    again = svc.apply_cfg(_doc(server={"name": "AWG-SRV"}))
-    assert again["note"] == "", "то же имя второй раз — уведомление ни о чём"
+    assert res["ack"]["applied"] == ["server", "env"]
+    assert _told(svc) == [(ev.evt_gateway_cfg_applied, {"sections": ["server"], "notes": []})]
+    svc.apply_cfg(_doc(server={"name": "AWG-SRV"}))
+    assert _told(svc) == [], "то же имя второй раз — уведомление ни о чём"
 
 
 # ── очередь ответа ───────────────────────────────────────────────────────────
@@ -544,7 +559,7 @@ def test_a_busy_unit_rewrite_asks_the_server_to_repeat(svc, host, monkeypatch):
     monkeypatch.setattr(gwguard, "unit_set_env", later)
     res = svc.apply_cfg(_doc(env={"ADMIN_IPS": "10.8.1.2 10.8.1.7"}, link=LINK_NEW_KA))
     assert res["ack"].get("retry") is True, res["ack"]
-    assert res["note"] == "", "временный отказ ушёл человеку уведомлением"
+    assert _told(svc) == [], "временный отказ ушёл человеку уведомлением"
     assert host.link_runs == [] and host.text() == UNIT_TEXT and host.restarts == 0
     assert not svc.db.get_state(svc._CFG_GEN_KEY)
 

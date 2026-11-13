@@ -27,7 +27,9 @@ import shutil
 import pytest
 
 from awgbot.common import config, settings
+from awgbot.proto import events as ev
 from awgbot.util import timeutil
+from tests import eventkit
 
 pytestmark = pytest.mark.integration
 
@@ -74,15 +76,10 @@ class Wire:
     def __init__(self, server, slot: int, agent: Agent, monkeypatch, *, caps=("keep1",)):
         from awgbot.runtime import linkclient
         self.server, self.slot, self.agent, self.caps = server, slot, agent, caps
-        self.notes, self.asks, self.silent = [], [], []
-
-        async def notify(text, *, silent=False):
-            self.notes.append(text)
-            self.silent.append(silent)
+        self.asks = []
 
         async def ask(section):
             self.asks.append(section)
-        monkeypatch.setattr(linkclient, "_notify", notify)
         monkeypatch.setattr(linkclient, "_ask", ask)
 
         async def send(kind, body=None, pad=0):
@@ -211,7 +208,10 @@ def test_a_fresh_install_of_the_same_device_gets_its_settings_silently(server, c
     # своя почта легла раньше раздела mail документа: тот видит памятку и отвечает declined
     assert new.s.email_account().login == "own@example.org"
     assert new.s.cfg_decide("mail", server_mail)[0] == "declined"
-    assert len(w.notes) == 1 and w.notes[0].startswith("💾 Настройки шлюза получены с сервера AWG: ")
+    # человеку — событием без звука: что встало и на какую дату
+    [row] = eventkit.queued(new.s)
+    assert (row.kind, row.urgency) == (ev.evt_backup_gateway_settings_returned, "silent"), row
+    assert row.fields["groups"], row.fields
     assert [k for k, _ in new.sent] == ["keep"], "после применения своё не ушло"
     assert not server.db.get_state("backup_event_due"), "переустановка того же устройства — не новое устройство"
     new.close()

@@ -35,7 +35,6 @@ from awgbot.agent.gw.cfg._apply import ack_pending_drop
 from awgbot.agent.kernel.keys import pubkey_or_empty
 from awgbot.common import wgconf
 from awgbot.common.gwchan import gwcfg
-from awgbot.render.gateway import own as _own_words
 
 if TYPE_CHECKING:
     from awgbot.agent.gw.cfg.ops import Cfg
@@ -206,15 +205,16 @@ def go(c: "Cfg", msg: Rec) -> Rec:
 
 def server_answered(c: "Cfg") -> Rec:
     """Первый подписанный ответ сервера в новой сессии: выбор закреплён.
-    {"done": тело link_done или None, "note": текст или "", "msg": сообщение
-    приглашения или None}."""
+    {"done": тело link_done или None, "say": итог человеку («switched») или "",
+    "msg": сообщение приглашения или None}. Итог говорит клиент канала: сначала
+    правкой приглашения, не вышло — событием."""
     from awgbot.agent.gw.cfg._rksearch import live_is_next
     s = c.p.svc
     st = s.rekey_state()
     state = st.get("state")
     msg = st.get("msg")
     if state not in ("switched", "back"):
-        return {"done": None, "note": "", "msg": None}
+        return {"done": None, "say": "", "msg": None}
     on_new = live_is_next(c)
     if on_new is None:                                 # файлы перехода не читаются — по записи состояния
         on_new = state == "switched" or st.get("current") == "next"
@@ -222,12 +222,12 @@ def server_answered(c: "Cfg") -> Rec:
         s.rk_save({})                                  # сервер ответил на новых ключах — прежний не нужен
         s.bundle_issued_raise(int(time.time()))        # файлы до смены несут прежние ключи — им отказ
         # без вопроса (auto) человек ничего не начинал — и итог ему без строки
-        note = "" if st.get("auto") else _own_words.KEYS_SWITCHED
+        say = "" if st.get("auto") else "switched"
         if st.get("auto") == "join":
             s.join_linked()                            # сопряжение: обвязка полным прогоном
-        return {"done": {"id": st["id"], "ok": True, "keys": "new"}, "note": note, "msg": msg}
+        return {"done": {"id": st["id"], "ok": True, "keys": "new"}, "say": say, "msg": msg}
     if state in ("back", "switched"):
         s.rk_save({})
         # на прежних: о возврате человек уже знает (сказано на сроке переключения)
-        return {"done": {"id": st["id"], "ok": False, "keys": "old"}, "note": "", "msg": None}
-    return {"done": None, "note": "", "msg": None}
+        return {"done": {"id": st["id"], "ok": False, "keys": "old"}, "say": "", "msg": None}
+    return {"done": None, "say": "", "msg": None}

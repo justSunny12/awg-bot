@@ -23,6 +23,7 @@ from awgbot.agent.gw.cfg import _rksearch
 from awgbot.agent.gw.lan import _feeds
 from awgbot.agent.gw.mon import _alerts
 from awgbot.agent.gw.mon.streaks import SERIES_OF, STREAK_EVENTS
+from awgbot.agent.kernel.events import LogEmitter
 from awgbot.bot.texts.gateway import ask
 from awgbot.domain.notices import fleet as nf
 from awgbot.domain.notices import reserve_gw
@@ -175,16 +176,32 @@ def test_token_switched_and_link_keys_are_the_words_of_their_places():
     assert own.KEYS_SWITCHED == _marked(ev.evt_gateway_link_keys_switched)
 
 
-def test_the_rekey_tick_says_the_words_of_the_events():
+# итог смены ключей на шлюзе → событие, которое выпускается, когда правка приглашения не вышла
+KEYS_OUTCOMES = {"superseded": (ev.evt_gateway_link_keys_superseded, ""),
+                 "withdrawn": (ev.evt_gateway_link_keys_withdrawn, "cancelled"),
+                 "expired": (ev.evt_gateway_link_keys_withdrawn, "expired"),
+                 "failed": (ev.evt_gateway_link_keys_failed, ""),
+                 "switched": (ev.evt_gateway_link_keys_switched, "")}
+
+
+def test_the_rekey_tick_names_the_outcomes_of_the_events():
     saved: list = []
     c = SimpleNamespace(p=SimpleNamespace(svc=SimpleNamespace(rk_save=saved.append,
                                                               rk_apply_file=lambda name: True)))
     asked = {"state": "asked", "at": 1.0, "msg": [1, 2]}
-    assert _rksearch._tick(c, asked, 1.0 + _rksearch.SEARCH_SECONDS + 1)["note"] == _marked(
-        ev.evt_gateway_link_keys_withdrawn, "expired")
+    assert _rksearch._tick(c, asked, 1.0 + _rksearch.SEARCH_SECONDS + 1)["say"] == "expired"
     switched = {"state": "switched", "switched_at": 1.0, "msg": [1, 2]}
-    assert _rksearch._tick(c, switched, 1.0 + _rksearch.SWITCH_SECONDS + 1)["note"] == _marked(
-        ev.evt_gateway_link_keys_failed)
+    assert _rksearch._tick(c, switched, 1.0 + _rksearch.SWITCH_SECONDS + 1)["say"] == "failed"
+
+
+@pytest.mark.parametrize("said", sorted(KEYS_OUTCOMES))
+def test_a_rekey_outcome_edits_the_invitation_with_the_words_of_its_event(said):
+    """Правка приглашения и событие вместо неё говорят одно и то же."""
+    kind, variant = KEYS_OUTCOMES[said]
+    out = LogEmitter(strict=True)
+    chan_rekey.say_keys(out, said)
+    assert [(e.kind, e.variant) for e in out.seen] == [(kind, variant)]
+    assert chan_rekey.EDIT_WORDS[said] == _marked(kind, variant)
 
 
 # ── обновление агента ────────────────────────────────────────────────────────

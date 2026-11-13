@@ -94,7 +94,7 @@ class KeepMixin:
         return gw(self).keep.fw_finish(throttled=throttled)
 
     def keep_back_in(self, body: dict) -> dict:
-        """keep_back с сервера. {"action": "send" | "ask" | "wait", "note": текст для чата или ""}."""
+        """keep_back с сервера. {"action": "send" | "ask" | "wait"}; итог применения — событием модуля."""
         return gw(self).keep.back_in(body)
 
     # ── вопрос и ответ ───────────────────────────────────────────────────────

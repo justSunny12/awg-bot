@@ -236,7 +236,7 @@ class _CfgAgent(_Agent):
         self.pending: dict = {}
         self.docs: list[dict] = []
         self.result = result or {"ack": {"gen": 7, "hash": "ab" * 8, "applied": ["env"], "wait": {},
-                                         "declined": {}, "failed": {}}, "note": "", "ask": []}
+                                         "declined": {}, "failed": {}}, "ask": []}
 
     def apply_cfg(self, msg: dict) -> dict:
         self.docs.append(msg)

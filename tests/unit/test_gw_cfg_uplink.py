@@ -69,6 +69,33 @@ EMERGENCY_TWIN = ("⚠️ Аплинк молчал 10 мин — примени
 REVERTED = "⚠️ Новый конфиг аплинка не поднялся — вернул прежний"
 RECOVERED = "⚠️ Применение конфига аплинка прервал перезапуск агента — вернул прежний"
 
+# итоги такта аплинка — события очереди (запись `kind.variant`, поля)
+TICK_RECOVERED = (ev.name(ev.evt_gateway_uplink_rolled_back, "interrupted"), {})
+TICK_NOT_RECOVERED = (ev.name(ev.evt_gateway_uplink_rollback_failed, "interrupted"), {})
+TICK_DEFERRED_OK = (ev.name(ev.evt_gateway_uplink_rolled_back, "deferred"), {})
+TICK_DEFERRED_FAIL = (ev.name(ev.evt_gateway_uplink_rollback_failed, "deferred"), {})
+TICK_EMERGENCY_SAME = (ev.evt_gateway_uplink_emergency_applied, {"same_device": True})
+TICK_EMERGENCY_TWIN = (ev.evt_gateway_uplink_emergency_applied, {"same_device": False})
+TICK_REVERTED = (ev.name(ev.evt_gateway_uplink_apply_failed, "reverted"), {})
+
+
+def _told(s) -> list[tuple[str, dict]]:
+    """События человеку (запись, поля) — забранные из очереди."""
+    return [(e.name, dict(e.fields)) for e in eventkit.take(s)]
+
+
+def _notes(s) -> list[str]:
+    """Строки итога документа после заголовка — забранные из очереди; итога нет — пусто."""
+    return [str(n) for e in eventkit.take(s) if e.kind == ev.evt_gateway_cfg_applied for n in e.fields["notes"]]
+
+
+def _ticked(s) -> tuple[object, list[tuple[str, dict]]]:
+    """Такт аплинка: (ответ серверу, события, которые выпустил именно этот такт)."""
+    eventkit.take(s)
+    res = s.cfg_uplink_tick()
+    assert set(res) == {"answer"}, res
+    return res["answer"], _told(s)
+
 
 def uplink_conf(priv: str, srv_pub: str, endpoint: str = "vps.example.org:43125") -> str:
     """Конфиг аплинка так, как его шлёт сервер: как у устройства, без DNS, Table = off."""
@@ -275,7 +302,7 @@ def test_the_standing_uplink_counts_as_the_same_despite_the_policy_lines(svc, ho
     assert svc.cfg_fingerprints()["uplink"] == gwcfg.uplink_print(host.server_text, host.dev_pub, ""), (
         "отпечаток снимка не совпал с серверным для того же аплинка")
     res = svc.apply_cfg(_doc(uplink=_value(host)))
-    assert "uplink" in res["ack"]["applied"] and res["ask"] == [] and res["note"] == "", res
+    assert "uplink" in res["ack"]["applied"] and res["ask"] == [] and _told(svc) == [], res
     assert host.uplink_runs == [] and host.text() == host.unit_before
 
 
@@ -288,9 +315,10 @@ def test_only_new_recognition_keys_are_written_to_the_unit_silently(svc, host):
     assert host.unit_keys() == (host.dev_pub, other), host.text()
     assert host.uplink_runs == [] and host.finishes == [], "аплинк переподнят ради ключей признания"
     assert "uplink" in res["ack"]["applied"] and "uplink" in res["changed"] and res["ask"] == []
-    assert res["note"].startswith("⚙️ Сервер AWG прислал конфигурацию шлюза — применено:"), res["note"]
+    [(kind, fields)] = _told(svc)
+    assert kind == ev.evt_gateway_cfg_applied and "uplink" in fields["sections"], fields
     again = svc.apply_cfg(_doc(uplink=_value(host, prev=other)))
-    assert again["note"] == "" and again["changed"] == [], again
+    assert _told(svc) == [] and again["changed"] == [], again
 
 
 def test_recognition_keys_wait_for_a_running_unit_pass_and_do_not_overtake_it(svc, host, monkeypatch):
@@ -584,12 +612,12 @@ def test_a_restart_in_the_middle_of_the_transaction_puts_the_old_uplink_back(svc
     assert journal["unit"] == {"GATEWAY_PUBKEY": host.dev_pub, "GATEWAY_PREV_PUBKEY": ""}, \
         f"в журнале транзакции не прежние строки ключей признания: {journal['unit']!r}"
     fresh = GatewayServices(svc.db)
-    tick = fresh.cfg_uplink_tick()
-    assert tick["notes"] == [RECOVERED], tick
+    _answer, told = _ticked(fresh)
+    assert told == [TICK_RECOVERED], told
     assert host.unit_as_before(), "после перезапуска остались новые ключи признания"
     assert host.uplink.read_bytes() == host.uplink_bytes and not host.before.exists()
     assert sorted(n for n in ("uplink.next", "uplink.txn") if (host.etc / n).exists()) == []
-    assert fresh.cfg_uplink_tick()["notes"] == [], "о прерванной транзакции сказано дважды"
+    assert _ticked(fresh)[1] == [], "о прерванной транзакции сказано дважды"
     assert fresh.cfg_questions() == ["uplink"], "вопрос пропал — человеку не на что ответить снова"
     # замок, оставшийся у core от начала транзакции, откат отпустил — следующий прогон обвязки его возьмёт
     assert host.finishes == ["revert"] and host.held == [True, True], (host.finishes, host.held)
@@ -608,11 +636,11 @@ def test_a_journal_of_the_previous_release_with_the_unit_text_is_not_put_over_th
     host.etc.mkdir(parents=True, exist_ok=True)
     (host.etc / "uplink.txn").write_text(json.dumps({"iface": "awg0", "unit": host.unit_before, "at": time.time()}),
                                          encoding="utf-8")
-    tick = GatewayServices(svc.db).cfg_uplink_tick()
-    assert tick["notes"] == ["⚠️ Применение конфига аплинка прервал перезапуск агента, и прежний не вернулся"], tick
+    _answer, told = _ticked(GatewayServices(svc.db))
+    assert told == [TICK_NOT_RECOVERED], told
     assert host.text() == host.unit_before and host.writes() == [], "юнит переписан по журналу прежнего выпуска"
     assert not (host.etc / "uplink.txn").exists(), "журнал остался — откат повторялся бы каждым тиком"
-    assert GatewayServices(svc.db).cfg_uplink_tick()["notes"] == [], "о прерванной транзакции сказано дважды"
+    assert _ticked(GatewayServices(svc.db))[1] == [], "о прерванной транзакции сказано дважды"
 
 
 def _stale_before(host, text: str = "[Interface]\n# конфиг до сорванной транзакции\n") -> None:
@@ -682,7 +710,7 @@ def test_a_document_after_an_interrupted_transaction_is_compared_with_the_restor
     monkeypatch.setattr(gwguard, "uplink_begin", real)
     fresh = GatewayServices(svc.db)
     res = fresh.apply_cfg(_doc(uplink=value))
-    assert RECOVERED in res["note"], res["note"]
+    assert RECOVERED in _notes(fresh)
     assert host.uplink.read_bytes() == host.uplink_bytes and host.unit_as_before()
     assert res["ack"]["wait"] == {"uplink": gwcfg.uplink_print(value["conf"], value["pubkey"], "")}, (
         "полуновый аплинк сравнился как «то же»: " + str(res["ack"]))
@@ -702,11 +730,6 @@ def test_a_running_transaction_is_not_mistaken_for_an_interrupted_one(svc, host)
 # ── отказы «повторить позже» и отложенный откат ─────────────────────────────
 # core занят или не запущен (`later`) — действие не исполнено и исход известен:
 # журнал отката остаётся, откат повторяет такт; отказ по существу — журнал прочь.
-
-DEFERRED_OK = "⚠️ Отложенный откат конфига аплинка выполнен — прежний на месте"
-DEFERRED_FAIL = ("🔴 Отложенный откат конфига аплинка не удался: прежний не вернулся. "
-                 "Загляни в «🩺 Здоровье»")
-
 
 @pytest.mark.parametrize("err, state", [(gwguard.GwGuardError("юнит обвязки: служба хоста отказала (failed, read)"), "refused"),
                                         (gwguard.GwGuardLater("юнит обвязки: служба хоста отказала (unavailable, absent)"),
@@ -800,11 +823,11 @@ def test_the_tick_finishes_a_deferred_revert_and_says_so_once(svc, host, monkeyp
     _, real, _ = _deferred(svc, host, monkeypatch)
     monkeypatch.setattr(gwguard, "uplink_end", real)
     fresh = GatewayServices(svc.db)
-    assert fresh.cfg_uplink_tick()["notes"] == [DEFERRED_OK]
+    assert _ticked(fresh)[1] == [TICK_DEFERRED_OK]
     assert host.uplink.read_bytes() == host.uplink_bytes and host.unit_as_before()
     assert host._lock_is_held() is False
     assert not (host.etc / "uplink.txn").exists()
-    assert fresh.cfg_uplink_tick()["notes"] == [], "об отложенном откате сказано дважды"
+    assert _ticked(fresh)[1] == [], "об отложенном откате сказано дважды"
 
 
 def test_a_deferred_revert_that_fails_on_the_tick_says_the_old_one_is_not_back(svc, host, monkeypatch):
@@ -812,9 +835,9 @@ def test_a_deferred_revert_that_fails_on_the_tick_says_the_old_one_is_not_back(s
     monkeypatch.setattr(gwguard, "uplink_end", real)
     host.revert_rc = 1
     fresh = GatewayServices(svc.db)
-    assert fresh.cfg_uplink_tick()["notes"] == [DEFERRED_FAIL]
+    assert _ticked(fresh)[1] == [TICK_DEFERRED_FAIL]
     assert not (host.etc / "uplink.txn").exists(), "отказ по существу — журнал прочь: повтор ничего не даст"
-    assert fresh.cfg_uplink_tick()["notes"] == []
+    assert _ticked(fresh)[1] == []
 
 
 def test_a_tick_while_core_is_still_unavailable_keeps_the_journal_and_is_silent(svc, host, monkeypatch):
@@ -822,7 +845,7 @@ def test_a_tick_while_core_is_still_unavailable_keeps_the_journal_and_is_silent(
     отметкой — откат повторит следующий такт; ни одной заметки в чат."""
     _deferred(svc, host, monkeypatch)
     fresh = GatewayServices(svc.db)
-    assert fresh.cfg_uplink_tick()["notes"] == [], "недоступный core дал заметку в чат"
+    assert _ticked(fresh)[1] == [], "недоступный core дал заметку в чат"
     journal = json.loads((host.etc / "uplink.txn").read_text(encoding="utf-8"))
     assert journal.get("pending") is True, journal
 
@@ -846,11 +869,11 @@ def test_an_interrupted_transaction_with_core_unavailable_keeps_the_journal(svc,
     real_end = gwguard.uplink_end
     monkeypatch.setattr(gwguard, "uplink_end", lambda *a, **kw: ("later", "обвязка занята другим прогоном (ours)"))
     fresh = GatewayServices(svc.db)
-    assert fresh.cfg_uplink_tick()["notes"] == []
+    assert _ticked(fresh)[1] == []
     assert (host.etc / "uplink.txn").exists(), "журнал прерванной транзакции стёрт при недоступном core"
     monkeypatch.setattr(gwguard, "uplink_end", real_end)
-    notes = fresh.cfg_uplink_tick()["notes"]
-    assert notes in ([RECOVERED], [DEFERRED_OK]), notes
+    told = _ticked(fresh)[1]
+    assert told in ([TICK_RECOVERED], [TICK_DEFERRED_OK]), told
     assert host.uplink.read_bytes() == host.uplink_bytes and host.unit_as_before()
 
 
@@ -921,7 +944,7 @@ def test_a_dead_uplink_takes_the_new_conf_without_asking_and_says_so(svc, host, 
     _, prev = keypair()
     res = svc.apply_cfg(_doc(uplink=_value(host, text=_moved(host), prev=prev)))
     assert "uplink" in res["ack"]["applied"] and res["ask"] == [] and not res["ack"]["wait"], res["ack"]
-    assert res["note"] == EMERGENCY_SAME, res["note"]
+    assert _told(svc) == [(ev.evt_gateway_cfg_applied, {"sections": [], "notes": [EMERGENCY_SAME]})]
     assert host.unit_keys() == (host.dev_pub, prev) and [n for n, _, _ in host.uplink_runs] == ["uplink.next"]
     assert host.finishes == ["commit"]
 
@@ -947,7 +970,7 @@ def test_an_emergency_conf_that_does_not_come_up_keeps_the_question(svc, host, m
     res = svc.apply_cfg(_doc(uplink=value))
     assert "uplink" not in res["ack"]["failed"] and "uplink" not in res["ack"]["applied"], res["ack"]
     assert res["ack"]["wait"] == {"uplink": gwcfg.uplink_print(value["conf"], value["pubkey"], "")}, res["ack"]
-    assert REVERTED in res["note"], res["note"]
+    assert REVERTED in _notes(svc)
     assert host.finishes == ["revert"] and host.unit_as_before()
     assert host.uplink.read_bytes() == host.uplink_bytes
     assert svc.cfg_questions() == ["uplink"], "неудачная аварийная попытка сняла вопрос"
@@ -964,7 +987,7 @@ def test_a_declined_value_is_not_installed_even_when_the_uplink_is_dead(svc, hos
     _dead_for(svc, clock, upmod.UPLINK_DEAD_SECONDS)
     res = svc.apply_cfg(_doc(uplink=value))
     assert "uplink" in res["ack"]["declined"] and host.uplink_runs == [], res["ack"]
-    assert svc.cfg_uplink_tick() == {"answer": None, "notes": []}
+    assert _ticked(svc) == (None, [])
     assert host.uplink_runs == []
 
 
@@ -980,16 +1003,15 @@ def test_the_tick_installs_a_waiting_conf_once_the_uplink_has_been_dead_ten_minu
     first = svc.apply_cfg(_doc(gen=9, uplink=value))
     assert first["ask"] == ["uplink"]
     host.uplink_age = None
-    assert svc.cfg_uplink_tick() == {"answer": None, "notes": []}, "аварийно на первом же мёртвом замере"
+    assert _ticked(svc) == (None, []), "аварийно на первом же мёртвом замере"
     clock.t += upmod.UPLINK_DEAD_SECONDS
-    tick = svc.cfg_uplink_tick()
-    assert tick["notes"] == [EMERGENCY_SAME], tick
-    ans = tick["answer"]
+    ans, told = _ticked(svc)
+    assert told == [TICK_EMERGENCY_SAME], told
     assert ans and ans["accepted"] and ans["section"] == "uplink" and ans["gen"] == 9, ans
     assert svc.cfg_answer_ack(ans)["applied"] == ["uplink"]
     assert host.uplink.read_text(encoding="utf-8") == _installed_as(host, value["conf"])
     assert svc.cfg_questions() == [] and host.txn_files() == []
-    assert svc.cfg_uplink_tick() == {"answer": None, "notes": []}, "второй тик снова что-то сделал"
+    assert _ticked(svc) == (None, []), "второй тик снова что-то сделал"
 
 
 def test_the_emergency_note_names_a_twin_device_when_the_key_changed(svc, host, monkeypatch):
@@ -1002,7 +1024,7 @@ def test_the_emergency_note_names_a_twin_device_when_the_key_changed(svc, host, 
     host.uplink_age = None
     svc.cfg_uplink_tick()
     clock.t += upmod.UPLINK_DEAD_SECONDS
-    assert svc.cfg_uplink_tick()["notes"] == [EMERGENCY_TWIN]
+    assert _ticked(svc)[1] == [TICK_EMERGENCY_TWIN]
 
 
 def test_a_failed_emergency_attempt_on_the_tick_waits_ten_minutes_before_the_next(svc, host, monkeypatch):
@@ -1015,19 +1037,19 @@ def test_a_failed_emergency_attempt_on_the_tick_waits_ten_minutes_before_the_nex
     svc.cfg_uplink_tick()
     clock.t += upmod.UPLINK_DEAD_SECONDS
     host.comes_up = False
-    tick = svc.cfg_uplink_tick()
+    ans, told = _ticked(svc)
     attempt = clock.t                                      # отсчёт — от конца неудачной попытки (с пробой)
-    assert tick["answer"] is None and tick["notes"] == [REVERTED], tick
+    assert ans is None and told == [TICK_REVERTED], told
     assert svc.cfg_questions() == ["uplink"]
     runs = len(host.uplink_runs)
     host.uplink_age = None                                 # прежний «вернулся», но так и молчит
     clock.t = attempt + txnmod.EMERGENCY_RETRY_SECONDS - 10
-    assert svc.cfg_uplink_tick() == {"answer": None, "notes": []}
+    assert _ticked(svc) == (None, [])
     assert len(host.uplink_runs) == runs, "повтор аварийной попытки раньше 10 минут"
     clock.t += 10
     host.comes_up = True
-    tick = svc.cfg_uplink_tick()
-    assert tick["notes"] == [EMERGENCY_SAME] and len(host.uplink_runs) == runs + 1, tick
+    _ans, told = _ticked(svc)
+    assert told == [TICK_EMERGENCY_SAME] and len(host.uplink_runs) == runs + 1, told
 
 
 def test_a_busy_setup_on_the_tick_is_silent_and_retried_on_the_next_tick(svc, host, monkeypatch):
@@ -1040,13 +1062,13 @@ def test_a_busy_setup_on_the_tick_is_silent_and_retried_on_the_next_tick(svc, ho
     clock.t += upmod.UPLINK_DEAD_SECONDS
     fd = host.hold_lock()
     try:
-        assert svc.cfg_uplink_tick() == {"answer": None, "notes": []}
+        assert _ticked(svc) == (None, [])
     finally:
         os.close(fd)
     assert host.uplink_runs == [] and host.text() == host.unit_before
     assert clock.slept < 5, f"тик ждал замка {clock.slept} с"
     clock.t += 10
-    assert svc.cfg_uplink_tick()["notes"] == [EMERGENCY_SAME], "после занятой обвязки попытка ждёт 10 минут"
+    assert _ticked(svc)[1] == [TICK_EMERGENCY_SAME], "после занятой обвязки попытка ждёт 10 минут"
 
 
 def test_the_tick_marks_an_old_unit_for_the_comparison(svc, host):
@@ -1067,7 +1089,7 @@ def test_the_tick_without_a_question_does_nothing_even_when_the_uplink_is_dead(s
     host.uplink_age = None
     svc.cfg_uplink_tick()
     clock.t += upmod.UPLINK_DEAD_SECONDS * 2
-    assert svc.cfg_uplink_tick() == {"answer": None, "notes": []}
+    assert _ticked(svc) == (None, [])
     assert host.uplink_runs == []
 
 
@@ -1229,7 +1251,7 @@ def test_a_gateway_joined_by_command_takes_its_first_uplink_without_asking(svc, 
     res = svc.apply_cfg(_doc(uplink=_value(host)))
     if joined:
         assert "uplink" in res["ack"]["applied"] and res["ask"] == [], res
-        assert res["note"] != EMERGENCY_SAME and "молчал" not in (res["note"] or "")
+        assert not {EMERGENCY_SAME, EMERGENCY_TWIN} & set(_notes(svc)), "первый аплинк назван аварийным"
         assert [n for n, _, _ in host.uplink_runs] == ["uplink.next"] and host.finishes == ["commit"]
     else:
         assert res["ask"] == ["uplink"] and host.uplink_runs == [], res
@@ -1345,6 +1367,6 @@ def test_a_revert_cut_by_a_timeout_is_deferred_and_the_tick_finishes_it(svc, hos
     assert journal.get("pending") is True, journal
     monkeypatch.setattr(gwscript, "_link", real_link)
     fresh = GatewayServices(svc.db)
-    assert fresh.cfg_uplink_tick()["notes"] == [DEFERRED_OK]
+    assert _ticked(fresh)[1] == [TICK_DEFERRED_OK]
     assert host.uplink.read_bytes() == host.uplink_bytes and host.unit_as_before()
     assert not (host.etc / "uplink.txn").exists()

@@ -29,8 +29,10 @@ from awgbot.agent.gw.channel import _client, _ports, _services
 from awgbot.common import config
 from awgbot.common.gwchan.channelstate import ChannelState
 from awgbot.domain.backup import relay as backup_relay
+from awgbot.proto import events as ev
 from awgbot.runtime import linkclient
 from awgbot.util import backoff, bundlecrypt, gwlink, pairproto
+from tests import eventkit
 
 pytestmark = pytest.mark.unit
 
@@ -157,13 +159,11 @@ async def test_the_process_client_by_the_old_path_is_the_one_the_parts_use(monke
         assert linkclient.role() == "active", "роль — со слов сервера у сервисов клиента процесса"
         assert linkclient.view() == {"online": False, "role": ""}, "панели роль — только при открытой сессии"
 
-        # крючки, поставленные на прежнем пакете, доходят до частей
-        notes: list[str] = []
+        # крючки, поставленные на прежнем пакете, доходят до частей; итог, который правкой
+        # сказать не вышло, — в очередь событий агента сервисов клиента
+        world.agent = types.SimpleNamespace(events=eventkit.queue_at(tmp_path / "ev.db"))   # type: ignore[attr-defined]
         edits: list[tuple[int, int, str]] = []
         asks: list[str] = []
-
-        async def notify(text: str, *, silent: bool = False) -> None:
-            notes.append(text)
 
         async def edit(chat: int, mid: int, text: str, **kw: Any) -> bool:
             edits.append((chat, mid, text))
@@ -172,16 +172,15 @@ async def test_the_process_client_by_the_old_path_is_the_one_the_parts_use(monke
         async def ask(section: str) -> None:
             asks.append(section)
 
-        linkclient.set_notify(notify)
         linkclient.set_edit(edit)
         linkclient.set_ask(ask)
-        monkeypatch.setattr(linkclient, "_notify", notify)        # снятие крючков после теста
-        monkeypatch.setattr(linkclient, "_edit", edit)
+        monkeypatch.setattr(linkclient, "_edit", edit)            # снятие крючков после теста
         monkeypatch.setattr(linkclient, "_ask", ask)
-        await client._rekey_say(channel.rekey.REPLACED, (1, 7))
-        await client._rekey_say(channel.rekey.WITHDRAWN, (2, 8))
+        await client._rekey_say("superseded", (1, 7))
+        await client._rekey_say("withdrawn", (2, 8))
         assert edits == [(1, 7, channel.rekey.REPLACED), (2, 8, channel.rekey.WITHDRAWN)]
-        assert notes == [channel.rekey.WITHDRAWN], "правка не вышла — отдельным сообщением"
+        assert eventkit.said_names(world) == [ev.name(ev.evt_gateway_link_keys_withdrawn, "cancelled")], (
+            "правка не вышла — событием")
         world.keep_back_in = lambda msg: {"action": "ask"}       # type: ignore[attr-defined]
         await client._keep_reply({"t": "keep_back"})
         assert asks == ["keep"] and client._keep_ready is False

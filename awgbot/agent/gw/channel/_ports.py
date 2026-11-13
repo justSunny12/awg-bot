@@ -2,7 +2,7 @@
 
 Конверт канала, настройки установки, разброс переподключения, ключ из конфига
 линка, журнал незнакомых видов, сборка резервной копии частями, отметка жизни
-и окно сторожа обновления, тексты набора, срок «занят», финишер снятого
+и окно сторожа обновления, срок «занят», финишер снятого
 вопроса и действия гостевого канала — модули прежнего слоя, которые агенту
 импортировать нельзя. Их отдаёт сборка на прежнем пути
 (`awgbot/runtime/linkclient`) один раз при подъёме — самими модулями (атрибут
@@ -11,6 +11,10 @@
 пакет прежнего пути (`package`): крючки бота, адрес и порт сервера, задержки
 переподключения и клиент процесса живут на нём, их ставит вход и подменяют
 тесты.
+
+Очередь событий установки — у агента прежнего объекта (`events_of`): итоги, о
+которых клиент говорит сам (смена ключей линка, команда обновления), он
+выпускает в неё.
 """
 from __future__ import annotations
 
@@ -19,6 +23,7 @@ from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Protocol, Sequence
 
 from awgbot.agent.gw.channel._services import Rec, Services
+from awgbot.agent.kernel.events import Emitter, LogEmitter
 
 
 class Envelope(Protocol):
@@ -88,12 +93,7 @@ class Marks(Protocol):
 
 
 class Fleet(Protocol):
-    """Набор обновлений на шлюзе: строки в чат бота шлюза и срок «занят»."""
-    def agent_update_failed(self, tag: str, prev: str, reason: str, server_bot: Rec | None = None,
-                            state: str = "rolled_back", why: str = "", tries: int = 0) -> str: ...
-
-    def agent_reverted(self, prev: str, tag: str) -> str: ...
-
+    """Набор обновлений на шлюзе: срок «занят»."""
     def busy_wait_s(self) -> int: ...
 
 
@@ -157,3 +157,10 @@ def host() -> Host:
     if _host is None:
         raise RuntimeError("канал шлюза не собран: модули прежнего слоя отдаёт awgbot.runtime.linkclient")
     return _host
+
+
+def events_of(services: Services) -> Emitter:
+    """Очередь событий установки: у агента прежнего объекта (один на экземпляр). У объекта
+    без агента (собранного отдельно, подставного) очереди нет — выпуск строкой журнала."""
+    events: Emitter | None = getattr(getattr(services, "agent", None), "events", None)
+    return events if events is not None else LogEmitter()

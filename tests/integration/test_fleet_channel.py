@@ -219,11 +219,6 @@ async def test_a_guard_rollback_is_reported_as_rolled_back(agent, tmp_path, monk
     await _run(agent, _cmd("v4.0.1"))
     _restart(monkeypatch)
     (tmp_path / "update-rolled-back").write_text(json.dumps({"version": "4.0.1", "prev": "4.0.0"}), encoding="utf-8")
-    notes: list = []
-
-    async def notify(text, *, silent=False):
-        notes.append((text, silent))
-    monkeypatch.setattr(linkclient, "_notify", notify)
     client = linkclient.LinkClient(agent)
     got: list = []
 
@@ -233,9 +228,11 @@ async def test_a_guard_rollback_is_reported_as_rolled_back(agent, tmp_path, monk
     client._send, client._writer = send, object()
     await client._upd_resume()
     assert got[-1]["state"] == "rolled_back" and got[-1]["error"] == "обновлённый агент не вышел на связь за 10 минут"
-    assert notes and notes[0][1] is True
-    assert notes[0][0].startswith("⚠️ Обновление до v4.0.1 не удалось — агент вернулся на v4.0.0: "
-                                  "обновлённый агент не вышел на связь за 10 минут. Подробности — в чате")
+    # человеку — событием без звука: вернулся на прежнюю, подробности — в чате бота сервера (ход набора)
+    [row] = eventkit.queued(agent)
+    assert (row.kind, row.variant, row.urgency) == (ev.evt_gateway_update_failed, "fleet", "silent"), row
+    assert row.fields == {"version": "4.0.1", "prev": "4.0.0", "reason": got[-1]["error"], "state": "rolled_back",
+                          "tries": 0}, row.fields
     assert agent.upd_panel()["state"] == "failed"
 
 

@@ -23,6 +23,7 @@ class Channel(Protocol):
 
 class Services(Protocol):
     channel: Channel
+    agent: Any                  # очередь событий установки — у его агента (`_ports.events_of`)
 
     # ── сессия, снимок, роль ──
     def gw_snapshot(self) -> Rec: ...
@@ -35,8 +36,6 @@ class Services(Protocol):
 
     def set_link_role(self, active: bool, standby: Any = None, name: Any = None, caps: Any = None,
                       server: Any = ..., lan_virtual: Any = ..., bot: Any = ...) -> None: ...
-
-    def link_server_bot(self) -> Rec: ...
 
     def link_server_caps(self) -> list[str]: ...
 

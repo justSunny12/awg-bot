@@ -174,7 +174,7 @@ def test_the_tick_does_not_wait_for_the_lock_held_by_another_flow(st, monkeypatc
     t.start()
     held.wait()
     try:
-        assert c.rekey.tick() == {"note": "", "msg": None}
+        assert c.rekey.tick() == {"say": "", "msg": None}
         assert st.svc.rk["state"] == "declined", "такт ждал замка или писал мимо него"
     finally:
         done.set()

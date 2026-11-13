@@ -33,22 +33,22 @@ async def test_a_document_is_applied_answered_and_the_queue_emptied(gateway_role
     assert cfg_hooks == {"notes": [], "asks": []}, "человеку сказали, хотя сказать нечего"
 
 
-async def test_the_note_goes_to_the_human_and_questions_to_the_menu(gateway_role, conf, cfg_hooks):
-    """Что применено — одним уведомлением; почта и фраза, ждущие решения, —
-    вопросами живого меню, по разделу на вызов, в порядке очереди."""
+async def test_questions_go_to_the_menu_and_the_client_says_nothing_itself(gateway_role, conf, cfg_hooks):
+    """Что применено — событием модуля документа (клиент канала от себя ничего
+    не шлёт); почта и фраза, ждущие решения, — вопросами живого меню, по
+    разделу на вызов, в порядке очереди."""
     agent = _CfgAgent({"ack": {"gen": 7, "hash": "ab" * 8, "applied": ["env"], "wait": {"mail": "cd" * 8},
                                "declined": {}, "failed": {}},
-                       "note": "⚙️ Сервер AWG прислал конфигурацию шлюза — применено: резолвер",
                        "ask": ["mail", "backup"]})
     client = _live_client(agent)
     await client._apply_cfg({"t": "cfg", "gen": 7})
-    assert cfg_hooks["notes"] == ["⚙️ Сервер AWG прислал конфигурацию шлюза — применено: резолвер"]
+    assert cfg_hooks["notes"] == []
     assert cfg_hooks["asks"] == ["mail", "backup"]
 
 
 async def test_a_broken_hook_does_not_lose_the_answer(gateway_role, conf, monkeypatch):
     """Чат недоступен (Telegram не ответил) — ответ серверу всё равно ушёл."""
-    agent = _CfgAgent({**_CfgAgent().result, "note": "x", "ask": ["mail"]})
+    agent = _CfgAgent({**_CfgAgent().result, "ask": ["mail"]})
 
     async def boom(*a):
         raise RuntimeError("Telegram недоступен")

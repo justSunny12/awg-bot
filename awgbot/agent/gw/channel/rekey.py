@@ -5,9 +5,11 @@ import asyncio
 import contextlib
 from typing import TYPE_CHECKING, Any
 
-from awgbot.agent.gw.channel._ports import host
+from awgbot.agent.gw.channel._ports import events_of, host
 from awgbot.agent.gw.channel._services import Rec
 from awgbot.agent.gw.channel.common import log
+from awgbot.agent.kernel.events import Emitter
+from awgbot.proto import events as ev
 from awgbot.render.gateway import own as _own_words
 
 if TYPE_CHECKING:
@@ -17,19 +19,36 @@ REPLACED = _own_words.KEYS_SUPERSEDED
 WITHDRAWN = _own_words.KEYS_WITHDRAWN
 GO_FAILED = _own_words.KEYS_FAILED
 
+# итог перехода → слова правки приглашения (те же, что у события итога)
+EDIT_WORDS = {"superseded": REPLACED, "withdrawn": WITHDRAWN, "expired": _own_words.KEYS_EXPIRED,
+              "failed": GO_FAILED, "switched": _own_words.KEYS_SWITCHED}
+
+
+def say_keys(events: Emitter, said: str) -> None:
+    """Итог перехода, который правкой приглашения сказать не вышло, — событием."""
+    if said == "superseded":
+        events.emit(ev.evt_gateway_link_keys_superseded)
+    elif said == "withdrawn":
+        events.emit(ev.evt_gateway_link_keys_withdrawn, "cancelled")
+    elif said == "expired":
+        events.emit(ev.evt_gateway_link_keys_withdrawn, "expired")
+    elif said == "failed":
+        events.emit(ev.evt_gateway_link_keys_failed)
+    elif said == "switched":
+        events.emit(ev.evt_gateway_link_keys_switched)
+
 
 class RekeyMixin:
-    async def _rekey_say(self: Client, text: str, msg: Any = None) -> None:
-        """Итог перехода — правкой сообщения приглашения (если оно известно и
-        правится), иначе отдельным сообщением."""
-        if not text:
+    async def _rekey_say(self: Client, said: str, msg: Any = None) -> None:
+        """Итог перехода (`EDIT_WORDS`) — правкой сообщения приглашения (если оно
+        известно и правится), иначе событием."""
+        if not said:
             return
-        pkg = host().package                              # крючки уведомления, правки и вопроса — на пакете
+        pkg = host().package                              # крючки правки и вопроса — на пакете
         try:
-            if msg and pkg._edit is not None and await pkg._edit(int(msg[0]), int(msg[1]), text):
+            if msg and pkg._edit is not None and await pkg._edit(int(msg[0]), int(msg[1]), EDIT_WORDS[said]):
                 return
-            if pkg._notify is not None:
-                await pkg._notify(text)
+            await asyncio.to_thread(say_keys, events_of(self.services), said)
         except Exception as e:                            # noqa: BLE001
             log.warning("канал линка: итог смены ключей не ушёл в чат: %s", e)
 
@@ -41,7 +60,7 @@ class RekeyMixin:
         if res.get("reply"):
             await self._send("link_ack", res["reply"], pad=h.gwlink.PAD_DELTA)
         if res.get("replaced"):
-            await self._rekey_say(REPLACED, res["replaced"])
+            await self._rekey_say("superseded", res["replaced"])
         if res.get("ask") and h.package._ask is not None:
             try:
                 await h.package._ask("link")
@@ -67,7 +86,7 @@ class RekeyMixin:
             if res.get("auto"):
                 log.warning("канал линка: новые ключи без вопроса не поднялись — вернул прежние")
             elif not res.get("quiet"):                    # устаревший link_go — ничего не трогали
-                await self._rekey_say(GO_FAILED, res.get("msg"))
+                await self._rekey_say("failed", res.get("msg"))
             return
         self.rekey_kick()
         if self._writer is not None:
@@ -80,7 +99,7 @@ class RekeyMixin:
         if res is not None and res.get("auto"):
             log.info("канал линка: смена ключей без вопроса отозвана сервером AWG")   # запроса человек не видел
         elif res is not None:
-            await self._rekey_say(WITHDRAWN, res.get("msg"))
+            await self._rekey_say("withdrawn", res.get("msg"))
 
     async def _rekey_answered(self: Client) -> None:
         """Первое подписанное слово сервера в новой сессии: закрепить выбор ключей
@@ -88,12 +107,12 @@ class RekeyMixin:
         res = await asyncio.to_thread(self.services.rekey_server_answered)
         if res.get("done"):
             await self._send("link_done", res["done"], pad=host().gwlink.PAD_DELTA)
-        await self._rekey_say(res.get("note") or "", res.get("msg"))
+        await self._rekey_say(res.get("say") or "", res.get("msg"))
 
     async def rekey_tick(self: Client) -> None:
         """Такт: срок переключения (90 с) и поиск рабочего конфига (сутки)."""
         res = await asyncio.to_thread(self.services.rekey_tick)
-        await self._rekey_say(res.get("note") or "", res.get("msg"))
+        await self._rekey_say(res.get("say") or "", res.get("msg"))
 
     async def rekey_tick_monitor(self: Client) -> None:
         """Такт монитора: переход ведёт свой цикл — второй такт в ту же

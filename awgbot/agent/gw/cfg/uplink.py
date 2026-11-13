@@ -74,6 +74,9 @@ class Uplink:
     def recover_locked(self) -> str:
         return _uplinkback.recover_locked(self._c)
 
+    def recovered(self) -> _uplinkback.Recovered | None:
+        return _uplinkback.recovered(self._c)
+
     def recover(self) -> str:
         return _uplinkback.recover(self._c)
 

@@ -38,12 +38,8 @@ class KeepMixin:
                 return
             await self.keep_push(force=True)
             return
+        # настройки того же устройства встали сами (или нет) — событием модуля копии
         res = await asyncio.to_thread(self.services.keep_back_in, msg)
-        if res.get("note") and pkg._notify is not None:
-            try:
-                await pkg._notify(res["note"], silent=True)       # настройки встали сами — без звука
-            except Exception as e:                        # noqa: BLE001
-                log.warning("канал линка: уведомление о настройках с сервера не ушло: %s", e)
         if res.get("action") == "wait":
             self._keep_ready = False                      # вопрос уже в чате или не применилось — своё не шлём
             return

@@ -70,14 +70,14 @@ class AgentStub:
 
     def apply_cfg(self, msg: dict) -> dict:
         return {"ack": {"gen": int(msg.get("gen") or 0), "hash": str(msg.get("hash") or ""), "applied": [],
-                        "wait": {}, "declined": {}, "failed": {}}, "note": "", "ask": []}
+                        "wait": {}, "declined": {}, "failed": {}}, "ask": []}
 
     # смена ключей линка: заглушке переходить нечего
     def rekey_server_answered(self) -> dict:
-        return {"done": None, "note": "", "msg": None}
+        return {"done": None, "say": "", "msg": None}
 
     def rekey_tick(self) -> dict:
-        return {"note": "", "msg": None}
+        return {"say": "", "msg": None}
 
     def rekey_tick_every(self) -> int:
         return 0

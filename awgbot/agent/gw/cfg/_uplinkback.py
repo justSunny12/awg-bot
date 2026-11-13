@@ -1,5 +1,5 @@
 """_uplinkback.py — откат транзакции аплинка, восстановление после перезапуска, аварийное правило
-на тике и слова итогов.
+на тике, его события и слова итогов документа.
 
 Откат — одним вызовом core под его замком: прежний конфиг (если скрипт успел
 поставить новый) и прежние строки юнита из журнала. Журнал есть, а транзакции
@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Final
 
 from awgbot.agent.gw._kit import Rec, log
 from awgbot.agent.gw.cfg import _decide
+from awgbot.proto import events as ev
 from awgbot.render.gateway import doc as _doc_words
 
 if TYPE_CHECKING:
@@ -101,12 +102,15 @@ def probe(c: "Cfg", iface: str) -> bool:
 
 # ── тик: восстановление и аварийное правило ──────────────────────────────────
 
-def recover_locked(c: "Cfg") -> str:
+Recovered = tuple[bool, bool]                 # (прежний на месте, откат был отложенным)
+
+
+def recovered_locked(c: "Cfg") -> Recovered | None:
     """Под замками: журнал есть — транзакция прервана перезапуском; прежний
-    конфиг и прежний юнит назад. Текст уведомления или пусто."""
+    конфиг и прежний юнит назад. Исход отката или None — журнала нет."""
     nxt, txn = c.p.svc.uplink_paths()
     if not c.p.host.exists(txn):
-        return ""
+        return None
     journal = c.p.host.read_dict(txn)
     iface = str(journal.get("iface") or "")
     pending = bool(journal.get("pending"))
@@ -116,24 +120,72 @@ def recover_locked(c: "Cfg") -> str:
     ok = got == "ok"
     log.warning("gateway: %s — прежний %s", "отложенный откат конфига аплинка" if pending
                 else "применение конфига аплинка прервано перезапуском", "на месте" if ok else "не вернулся")
+    return ok, pending
+
+
+def recovered(c: "Cfg") -> Recovered | None:
+    """Журнал транзакции есть, а замки свободны — агент перезапустился
+    посреди: откат. Вопрос (если был) остаётся — человек ответит снова.
+    Замки заняты — не сейчас (транзакция идёт или обвязка занята): None, как
+    и без журнала."""
+    from awgbot.agent.gw.cfg._uplinktxn import locks
+    nxt, txn = c.p.svc.uplink_paths()
+    if not c.p.host.exists(txn):
+        return None
+    try:
+        with locks(c, 0):
+            return recovered_locked(c)
+    except (Busy, c.p.guard.error) as e:
+        log.info("gateway: откат прерванного применения аплинка отложен: %s", e)
+        return None
+
+
+def recovered_note(got: Recovered | None) -> str:
+    """Исход отката словами — строкой итога документа; пусто — отката не было."""
+    if got is None:
+        return ""
+    ok, pending = got
     case = "deferred" if pending else "interrupted"
     return _doc_words.ROLLED_BACK[case] if ok else _doc_words.ROLLBACK_FAILED[case]
 
 
+def recover_locked(c: "Cfg") -> str:
+    """`recovered_locked` словами: текст строки итога или пусто."""
+    return recovered_note(recovered_locked(c))
+
+
 def recover(c: "Cfg") -> str:
-    """Журнал транзакции есть, а замки свободны — агент перезапустился
-    посреди: откат. Вопрос (если был) остаётся — человек ответит снова.
-    Замки заняты — не сейчас (транзакция идёт или обвязка занята)."""
-    from awgbot.agent.gw.cfg._uplinktxn import locks
-    nxt, txn = c.p.svc.uplink_paths()
-    if not c.p.host.exists(txn):
-        return ""
-    try:
-        with locks(c, 0):
-            return recover_locked(c)
-    except (Busy, c.p.guard.error) as e:
-        log.info("gateway: откат прерванного применения аплинка отложен: %s", e)
-        return ""
+    """`recovered` словами: текст строки итога документа или пусто."""
+    return recovered_note(recovered(c))
+
+
+def _say_recovered(c: "Cfg", got: Recovered | None) -> None:
+    """Исход отката вне документа — событием: прежний на месте или нет, откат прерванный
+    перезапуском или отложенный."""
+    if got is None:
+        return
+    ok, pending = got
+    if ok and pending:
+        c.events.emit(ev.evt_gateway_uplink_rolled_back, "deferred")
+    elif ok:
+        c.events.emit(ev.evt_gateway_uplink_rolled_back, "interrupted")
+    elif pending:
+        c.events.emit(ev.evt_gateway_uplink_rollback_failed, "deferred")
+    else:
+        c.events.emit(ev.evt_gateway_uplink_rollback_failed, "interrupted")
+
+
+def _say_failed(c: "Cfg", res: Rec) -> None:
+    """Аварийная попытка не удалась — событием: скрипт не принял, не поднялся (прежний на
+    месте) или прежний не вернулся."""
+    state = res.get("state")
+    if state == "reverted":
+        c.events.emit(ev.evt_gateway_uplink_apply_failed, "reverted")
+    elif state == "revert_failed":
+        c.events.emit(ev.evt_gateway_uplink_apply_failed, "revert_failed",
+                      {"back_why": str(res.get("back_why") or ""), "reason": str(res.get("error") or "")})
+    else:
+        c.events.emit(ev.evt_gateway_uplink_apply_failed, "refused", {"reason": str(res.get("error") or "")})
 
 
 def unit_mark(c: "Cfg") -> None:
@@ -159,39 +211,36 @@ def unit_mark(c: "Cfg") -> None:
 def tick(c: "Cfg") -> Rec:
     """Такт агента: восстановление прерванной транзакции, замер аплинка и
     аварийное правило для висящего вопроса. {"answer": ответ серверу или
-    None, "notes": [тексты в чат]}."""
+    None}; человеку — события итогов (откат, аварийное применение и его отказ)."""
     up = c.uplink
-    notes = []
     unit_mark(c)
-    note = up.recover()
-    if note:
-        notes.append(note)
+    _say_recovered(c, up.recovered())
     dead = up.observe()
     wait = _decide.wait(c).get("uplink")
     value = _decide.pending(c).get("uplink")
     if not dead or not wait or not value or not value.get("conf"):
-        return {"answer": None, "notes": notes}
+        return {"answer": None}
     last = up.emergency_at
     if last is not None and time.monotonic() - last < EMERGENCY_RETRY_SECONDS:
-        return {"answer": None, "notes": notes}
+        return {"answer": None}
     if _decide.keep(c).get("uplink") == wait.get("server"):
-        return {"answer": None, "notes": notes}        # человек отказался — аварийно не ставим
+        return {"answer": None}                        # человек отказался — аварийно не ставим
     same = up.same_device(value)
     res = c.p.svc.uplink_apply(value, flock_wait=0)   # тик монитора не ждёт замков
     if res.get("state") == "busy":
-        return {"answer": None, "notes": notes}        # заняты — попробуем следующим тактом
+        return {"answer": None}                        # заняты — попробуем следующим тактом
     up.emergency_at = time.monotonic()
     if not res["ok"]:
-        notes.append(fail_note(res))
-        return {"answer": None, "notes": notes}        # вопрос висит, попытка повторится
+        _say_failed(c, res)
+        return {"answer": None}                        # вопрос висит, попытка повторится
     _decide.release(c, "uplink")
     keep = _decide.keep(c)
     if keep.pop("uplink", None) is not None:
         c.p.svc.cfg_json_set(_decide.GWCFG_KEEP_KEY, keep)
-    notes.append(emergency_note(same))
+    c.events.emit(ev.evt_gateway_uplink_emergency_applied, "", {"same_device": bool(same)})
     answer = {"ok": True, "section": "uplink", "accepted": True, "note": {"state": "ok"},
               "gen": int(wait.get("gen") or 0), "hash": str(wait.get("hash") or ""), "print": wait.get("server", "")}
-    return {"answer": answer, "notes": notes}
+    return {"answer": answer}
 
 
 # ── тексты итогов ────────────────────────────────────────────────────────────

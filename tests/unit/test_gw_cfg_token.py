@@ -33,6 +33,8 @@ import pytest
 from awgbot.common import config
 from awgbot.domain import gwcfg
 from awgbot.domain.gateway.cfg import token as tokenmod
+from awgbot.proto import events as ev
+from awgbot.render.gateway import doc as doc_words
 from tests.unit import test_gw_cfg_apply as _apply
 from tests.unit import _linkclient_session_common as _ls
 
@@ -193,8 +195,11 @@ def test_the_note_stays_pending_until_cleared(svc, env, tg):
 def test_a_rejected_token_with_markup_is_escaped_in_the_note(svc, host, env, tg, monkeypatch):
     """Причина отказа идёт в HTML-сообщение — экранируется."""
     monkeypatch.setattr(svc, "cfg_token_apply", lambda v: {"state": "failed", "error": "env не переписан (<b>RO</b>)"})
-    res = svc.apply_cfg(_apply._doc(token={"value": NEW}))
-    assert "&lt;b&gt;RO&lt;/b&gt;" in res["note"] and "<b>" not in res["note"], res["note"]
+    svc.apply_cfg(_apply._doc(token={"value": NEW}))
+    [(_kind, fields)] = _apply._told(svc)
+    [note] = fields["notes"]
+    assert note == doc_words.token_failed("env не переписан (<b>RO</b>)"), note
+    assert "&lt;b&gt;RO&lt;/b&gt;" in note and "<b>" not in note, note
 
 
 def test_a_missing_env_gets_just_the_token(svc, env, tg):
@@ -278,12 +283,12 @@ def test_getme_tells_a_dead_token_from_a_silent_telegram(svc, monkeypatch, resul
 
 def test_the_document_applies_the_token_and_asks_for_a_restart(svc, host, env, tg):
     """Раздел token тот же бот — applied, в changed, restart=True (перезапуск
-    сделает клиент канала после ответа); поколение записано; человеку —
-    «применено: токен бота»."""
+    сделает клиент канала после ответа); поколение записано; человеку — тишина:
+    итог слал бы ещё прежний, отозванный бот, скажет сообщение на новом."""
     res = svc.apply_cfg(_apply._doc(token={"value": NEW}))
     assert "token" in res["ack"]["applied"] and not res["ack"]["failed"], res["ack"]
     assert res["restart"] is True and "token" in res["changed"], res
-    assert res["note"].endswith("применено: токен бота"), res["note"]
+    assert _apply._told(svc) == [], "итог о токене ушёл бы через отозванного бота"
     assert f"BOT_TOKEN={NEW}" in env.read_text(encoding="utf-8")
     assert svc.db.get_state(svc._CFG_GEN_KEY) == "7"
     assert host.restarts == 0, "токен перевыставил обвязку"
@@ -292,7 +297,7 @@ def test_the_document_applies_the_token_and_asks_for_a_restart(svc, host, env, t
 def test_the_same_token_in_the_document_is_applied_silently(svc, host, env, tg):
     res = svc.apply_cfg(_apply._doc(token={"value": CUR}))
     assert "token" in res["ack"]["applied"] and res["restart"] is False, res
-    assert res["note"] == "", "тот же токен — уведомление ни о чём"
+    assert _apply._told(svc) == [], "тот же токен — уведомление ни о чём"
 
 
 def test_a_silent_telegram_makes_the_document_retry_without_saving_gen(svc, host, env, tg):
@@ -302,7 +307,7 @@ def test_a_silent_telegram_makes_the_document_retry_without_saving_gen(svc, host
     res = svc.apply_cfg(_apply._doc(token={"value": NEW}))
     assert res["ack"].get("retry") is True and "token" in res["ack"]["failed"], res["ack"]
     assert "token" not in res["ack"]["applied"]
-    assert res["restart"] is False and res["note"] == "", res
+    assert res["restart"] is False and _apply._told(svc) == [], res
     assert not svc.db.get_state(svc._CFG_GEN_KEY), "поколение записано при временном отказе"
 
 
@@ -321,7 +326,8 @@ def test_a_dead_token_fails_the_section(svc, host, env, tg):
     res = svc.apply_cfg(_apply._doc(token={"value": OTHER}))
     assert res["ack"]["failed"] == {"token": "Telegram не принял новый токен"}, res["ack"]
     # бот на прежнем токене может быть жив — человеку строка с причиной
-    assert res["note"] == "⚠️ Токен бота с сервера AWG не применён: Telegram не принял новый токен", res["note"]
+    assert _apply._told(svc) == [(ev.evt_gateway_cfg_applied,
+                                  {"sections": [], "notes": [doc_words.token_failed("Telegram не принял новый токен")]})]
     assert not res["ack"].get("retry") and res["restart"] is False
     assert env.read_text(encoding="utf-8") == ENV_TEXT
     assert not svc.db.get_state(svc._CFG_GEN_KEY)
@@ -366,8 +372,8 @@ class _RestartAgent(_ls._CfgAgent):
         self.events.append("restart")
 
 
-def _result(restart: bool, changed=None, note: str = "") -> dict:
-    return {"ack": gwcfg.ack_build(7, "ab" * 8, applied=["env", "token"]), "note": note, "ask": [],
+def _result(restart: bool, changed=None) -> dict:
+    return {"ack": gwcfg.ack_build(7, "ab" * 8, applied=["env", "token"]), "ask": [],
             "changed": list(changed) if changed is not None else (["token"] if restart else []),
             "restart": restart}
 
@@ -422,43 +428,29 @@ def test_token1_is_offered_by_both_sides():
     assert "token1" in CAPS and "token1" in SERVER_CAPS, (CAPS, SERVER_CAPS)
 
 
-async def test_a_token_only_change_is_not_told_by_the_revoked_bot(gateway_role, conf, cfg_hooks, no_sleep):
-    """Сменился только токен — итог «⚙️ Сервер AWG прислал конфигурацию…» в
-    чат не уходит: слал бы его ещё прежний, отозванный бот; человеку скажет
-    сообщение после перезапуска уже на новом токене."""
-    note = "⚙️ Сервер AWG прислал конфигурацию шлюза — применено: токен бота"
-    agent = _RestartAgent(_result(True, note=note))
-    client = _ls._live_client(agent)
-    await client._apply_cfg({"t": "cfg", "gen": 7})
-    assert cfg_hooks["notes"] == [], f"итог о токене ушёл через отозванного бота: {cfg_hooks['notes']}"
-    assert agent.events[-1] == "restart", agent.events
+def test_a_token_only_change_is_not_told_by_the_revoked_bot(svc, host, env, tg):
+    """Сменился только токен — итога «⚙️ Сервер AWG прислал конфигурацию…» нет:
+    слал бы его ещё прежний, отозванный бот; человеку скажет сообщение после
+    перезапуска уже на новом токене."""
+    res = svc.apply_cfg(_apply._doc(token={"value": NEW}))
+    assert res["restart"] is True and res["changed"] == ["token"], res
+    assert _apply._told(svc) == [], "итог о токене ушёл бы через отозванного бота"
 
 
-async def test_a_token_with_other_changes_tells_the_rest_then_restarts(gateway_role, conf, cfg_hooks,
-                                                                      no_sleep, monkeypatch):
-    """Вместе с токеном сменилось и другое (устройства админа) — итог уходит
-    как всегда и ДО перезапуска: после него процесс другой, и итог потерялся бы."""
-    note = "⚙️ Сервер AWG прислал конфигурацию шлюза — применено: устройства админа, токен бота"
-    agent = _RestartAgent(_result(True, changed=["ADMIN_IPS", "token"], note=note))
-
-    async def notify(text):
-        agent.events.append("note")
-        cfg_hooks["notes"].append(text)
-    monkeypatch.setattr(_ls.linkclient, "_notify", notify)
-    client = _ls._live_client(agent)
-    await client._apply_cfg({"t": "cfg", "gen": 7})
-    assert cfg_hooks["notes"] == [note], cfg_hooks["notes"]
-    assert agent.events == ["queued", "sent", "note", "restart"], agent.events
+def test_a_token_with_other_changes_tells_the_rest(svc, host, env, tg):
+    """Вместе с токеном сменилось и другое (устройства администратора) — итог
+    выпускается как всегда: он лежит в очереди событий и переживает перезапуск."""
+    res = svc.apply_cfg(_apply._doc(env={"ADMIN_IPS": "10.8.1.2 10.8.1.7"}, token={"value": NEW}))
+    assert res["restart"] is True, res
+    assert _apply._told(svc) == [(ev.evt_gateway_cfg_applied, {"sections": ["ADMIN_IPS", "token"], "notes": []})]
 
 
-async def test_a_note_without_a_restart_still_goes(gateway_role, conf, cfg_hooks, no_sleep):
+def test_a_note_without_a_restart_still_goes(svc, host, env, tg):
     """Без перезапуска (токен тот же) итог уходит, как раньше: тишина только
     для смены токена."""
-    note = "⚙️ Сервер AWG прислал конфигурацию шлюза — применено: имя сервера"
-    agent = _RestartAgent(_result(False, changed=["server"], note=note))
-    client = _ls._live_client(agent)
-    await client._apply_cfg({"t": "cfg", "gen": 7})
-    assert cfg_hooks["notes"] == [note] and "restart" not in agent.events, (cfg_hooks, agent.events)
+    res = svc.apply_cfg(_apply._doc(token={"value": CUR}, server={"name": "AWG-SRV"}))
+    assert res["restart"] is False, res
+    assert _apply._told(svc) == [(ev.evt_gateway_cfg_applied, {"sections": ["server"], "notes": []})]
 
 
 async def test_questions_wait_for_the_new_bot_on_restart(gateway_role, conf, cfg_hooks, no_sleep):

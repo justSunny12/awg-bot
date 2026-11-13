@@ -14,9 +14,13 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING
 
-from awgbot.agent.gw.channel._ports import host
+from awgbot.agent.gw.channel._ports import events_of, host
 from awgbot.agent.gw.channel._services import Rec
 from awgbot.agent.gw.channel.common import log
+from awgbot.agent.kernel.events import Emitter
+from awgbot.proto import events as ev
+from awgbot.proto.events_types import fits
+from awgbot.render.gateway.server import RETRY_WORDS
 
 if TYPE_CHECKING:
     from awgbot.agent.gw.channel._client import Client
@@ -32,6 +36,36 @@ def settle_max_s() -> int:
     return host().marks.guard_minutes() * 60 + 60
 
 
+def _bare(tag: object) -> str:
+    """Версия команды полем события — без буквы «v»: её ставят слова."""
+    return str(tag or "").removeprefix("v")
+
+
+def say_failed(events: Emitter, cmd: Rec) -> None:
+    """Обновление по команде сервера не удалось — событием. Вариант — почему пришла
+    команда: ход набора (подробности — в чате бота сервера) или догон и следование
+    (сервер повторит сам — через сколько, по прошлым неудачам, или уже не будет)."""
+    tries = int(cmd.get("tries") or 0)
+    # слова различают только «вернулся» (rolled_back) и «не выполнено» — пустое состояние читалось вторым
+    fields: Rec = {"version": _bare(cmd.get("target")), "reason": str(cmd.get("error") or ""),
+                   "state": str(cmd.get("state") or "failed"), "tries": tries}
+    prev = _bare(cmd.get("prev"))
+    if fits("version", prev):
+        fields["prev"] = prev
+    if str(cmd.get("why") or "") not in ("catchup", "follow"):
+        events.emit(ev.evt_gateway_update_failed, "fleet", fields)
+    elif tries < len(RETRY_WORDS):
+        events.emit(ev.evt_gateway_update_failed, "retry", fields)
+    else:
+        events.emit(ev.evt_gateway_update_failed, "final", fields)
+
+
+def say_reverted(events: Emitter, cmd: Rec) -> None:
+    """Откат набора по команде сервера — событием."""
+    events.emit(ev.evt_gateway_reverted, "", {"version": _bare(cmd.get("target")),
+                                              "prev": _bare(cmd.get("revert_to") or cmd.get("prev"))})
+
+
 class UpdMixin:
     async def flush_upd_ack(self: Client) -> bool:
         pending = await asyncio.to_thread(self.services.upd_ack_pending)
@@ -43,22 +77,11 @@ class UpdMixin:
         return True
 
     async def _upd_notify(self: Client, what: str) -> None:
-        """Строка в чат бота шлюза без звука: неудача обновления, откат набора."""
-        h = host()
-        pkg = h.package                                   # крючки и задержки — на пакете: их подменяют тесты
-        if pkg._notify is None:
-            return
-        notes_ = h.fleet
+        """Человеку — событием: неудача обновления, откат набора."""
         cmd = await asyncio.to_thread(self.services.upd_cmd)
-        if what == "failed":
-            bot = await asyncio.to_thread(self.services.link_server_bot)
-            text = notes_.agent_update_failed(cmd.get("target") or "", cmd.get("prev") or "",
-                                              cmd.get("error") or "", bot, state=cmd.get("state") or "",
-                                              why=str(cmd.get("why") or ""), tries=int(cmd.get("tries") or 0))
-        else:
-            text = notes_.agent_reverted(cmd.get("revert_to") or cmd.get("prev") or "", cmd.get("target") or "")
+        say = say_failed if what == "failed" else say_reverted
         try:
-            await pkg._notify(text, silent=True)
+            await asyncio.to_thread(say, events_of(self.services), cmd)
         except Exception as e:                            # noqa: BLE001
             log.warning("набор: строка в чат бота шлюза не ушла: %s", e)
 

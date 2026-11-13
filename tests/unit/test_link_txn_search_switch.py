@@ -13,7 +13,7 @@ from awgbot.domain.gateway.cfg import rekey as gwrekey
 from awgbot.util import wgconf
 from tests.unit import _link_txn_common as _c
 from tests.unit._link_txn_common import (
-    BACK_NOTE, QUIET, _msg, _next_conf, _ready, _switched, _tries, gwcfg_render,
+    QUIET, _msg, _next_conf, _ready, _switched, _tries, gwcfg_render,
 )
 
 pytestmark = pytest.mark.unit
@@ -99,7 +99,7 @@ def test_no_server_answer_within_90_seconds_goes_back_once(svc, host, clock):
     clock.at(gwrekey.SWITCH_SECONDS - 5)
     assert svc.rekey_tick() == QUIET and host.txn()["state"] == "switched"
     clock.at(gwrekey.SWITCH_SECONDS + 5)
-    assert svc.rekey_tick() == {"note": BACK_NOTE, "msg": [555, 42]}
+    assert svc.rekey_tick() == {"say": "failed", "msg": [555, 42]}
     assert host.installed() == gwcfg_render(host.standing), "прежний конфиг не вернулся"
     st = host.txn()
     assert st["state"] == "back" and st["current"] == "prev" and st["interval"] == gwrekey.SEARCH_FIRST
@@ -242,7 +242,7 @@ def test_an_unanswered_invitation_expires_after_a_day(svc, host, clock):
     svc.rekey_next_in(_msg(conf))
     svc.rekey_mark_msg(7, 42)
     clock.at(gwrekey.SEARCH_SECONDS + 10)
-    assert svc.rekey_tick() == {"note": "Запрос отозван сервером AWG", "msg": [7, 42]}
+    assert svc.rekey_tick() == {"say": "expired", "msg": [7, 42]}
     assert host.txn() == {} and host.etc_files() == set()
 
 
@@ -252,7 +252,7 @@ def test_consent_without_link_go_expires_after_a_day_on_a_live_link(svc, host, c
     svc.rekey_tick()
     assert host.txn()["state"] == "ready"
     clock.at(gwrekey.SEARCH_SECONDS + 10)
-    assert svc.rekey_tick()["note"] == "Запрос отозван сервером AWG"
+    assert svc.rekey_tick()["say"] == "expired"
     assert host.txn() == {} and host.etc_files() == set()
     assert host.link_runs == [], "живой линк трогали без link_go"
 

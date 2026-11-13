@@ -24,8 +24,9 @@ from awgbot.bot.texts.gateway.ask import (QUESTION_STALE, cfg_answer_text, cfg_p
 from awgbot.common import settings
 from awgbot.domain import gwcfg
 from awgbot.infra import mail as mailmod
+from awgbot.render.gateway import doc as doc_words
 from tests.unit import test_gw_cfg_apply as _apply
-from tests.unit.test_gw_cfg_apply import DIGEST, MAIL, _doc
+from tests.unit.test_gw_cfg_apply import DIGEST, MAIL, _doc, _told
 
 pytestmark = pytest.mark.unit
 
@@ -72,7 +73,8 @@ def test_mail_over_an_empty_box_is_applied_silently(svc, host, checks):
     assert _login(svc) == MAIL["login"] and svc.email_account().imap_host == MAIL["imap_host"]
     assert checks["calls"] == [MAIL["login"]], "почту сохранили без проверки входа"
     assert "mail" in res["ack"]["applied"] and not res["ack"]["wait"] and res["ask"] == []
-    assert "✉️ Почта с сервера AWG принята: IMAP и SMTP отвечают" in res["note"], res["note"]
+    [(_kind, fields)] = _told(svc)
+    assert "mail" in fields["sections"] and fields["notes"] == [doc_words.MAIL_OK], fields
     assert svc.cfg_wait() == {} and svc.cfg_pending() == {}
 
 
@@ -96,7 +98,7 @@ def test_a_phrase_section_of_an_older_server_is_not_applied(svc, host):
     res = svc.apply_cfg(_with_phrase(_doc()))
     assert not svc.db.get_state("backup_passphrase")
     assert "backup" not in res["ack"]["applied"] and "backup" not in res["ack"]["wait"] and res["ask"] == []
-    assert "фраз" not in res["note"]
+    assert _told(svc) == [], "о фразе прежнего сервера сказано человеку"
     assert not hasattr(svc, "backup_set_passphrase") and not hasattr(svc, "cfg_backup_print")
 
 
@@ -104,9 +106,11 @@ def test_a_failed_login_still_keeps_the_mail_and_says_why(svc, host, checks):
     """Проверка входа не прошла — почта всё равно сохранена (сервер прислал
     её как желаемое), человеку — причина."""
     checks["fail"] = "IMAP отверг логин/пароль"
-    res = svc.apply_cfg(_doc(mail=MAIL))
+    svc.apply_cfg(_doc(mail=MAIL))
     assert _login(svc) == MAIL["login"]
-    assert "но не работает: IMAP отверг логин/пароль. Проверь логин и пароль" in res["note"], res["note"]
+    [(_kind, fields)] = _told(svc)
+    assert fields["notes"] == [doc_words.mail_failed(doc_words.mail_why("IMAP отверг логин/пароль"),
+                                                     doc_words.MAIL_FIX_TAIL)], fields
 
 
 def test_a_backup_hint_in_the_mail_section_switches_nothing(svc, host, checks):
@@ -115,7 +119,8 @@ def test_a_backup_hint_in_the_mail_section_switches_nothing(svc, host, checks):
     res = svc.apply_cfg(_with_phrase(_doc(mail={**MAIL, "backup": "email"})))
     assert _login(svc) == MAIL["login"] and "mail" in res["ack"]["applied"]
     assert settings.get("app.scheduler.backup_channel", "") != "email"
-    assert "💾" not in res["note"] and not svc.db.get_state("gwcfg_mail_hint")
+    [(_kind, fields)] = _told(svc)
+    assert fields["notes"] == [doc_words.MAIL_OK] and not svc.db.get_state("gwcfg_mail_hint"), fields
 
 
 # ── совпало — ничего ─────────────────────────────────────────────────────────
@@ -127,7 +132,7 @@ def test_the_same_mail_changes_nothing(svc, host, checks):
                    MAIL["smtp_host"], MAIL["smtp_port"])
     assert svc.cfg_decide("mail", MAIL) == ("same", gwcfg.mail_print(MAIL))
     res = svc.apply_cfg(_doc(mail=MAIL))
-    assert checks["calls"] == [] and res["note"] == "" and "mail" in res["ack"]["applied"]
+    assert checks["calls"] == [] and _told(svc) == [] and "mail" in res["ack"]["applied"]
 
 
 # ── своё — вопрос ────────────────────────────────────────────────────────────
@@ -144,7 +149,7 @@ def test_own_mail_waits_for_the_human_and_stays(svc, host, checks):
     assert svc.cfg_pending()["mail"]["login"] == MAIL["login"]
     assert svc.cfg_wait()["mail"]["server"] == sp and svc.cfg_wait()["mail"]["gen"] == 7
     assert svc.cfg_questions() == ["mail"]
-    assert "почта" not in res["note"], "о вопросе в уведомлении писать нечего — он придёт меню"
+    assert _told(svc) == [], "о вопросе в уведомлении писать нечего — он придёт меню"
 
 
 def test_the_question_is_asked_once_per_server_value(svc, host, checks):

@@ -299,17 +299,20 @@ def test_the_agent_keeps_quiet_about_auto_rekeys(svc, host, monkeypatch):
     st["switched_at"] = _time.time() - 3600
     svc._rk_save(st)
     monkeypatch.setattr(svc, "_rk_apply_file", lambda name: True)
-    assert svc.rekey_tick()["note"] == "", "«не поднялись» в чат при auto"
+    assert svc.rekey_tick()["say"] == "", "«не поднялись» в чат при auto"
     svc._rk_save({**st, "state": "ready", "at": _time.time() - 10 * 24 * 3600})
-    assert svc.rekey_tick()["note"] == "", "«запрос отозван» в чат при auto"
+    assert svc.rekey_tick()["say"] == "", "«запрос отозван» в чат при auto"
 
 
-async def test_the_client_says_nothing_on_an_auto_cancel_or_failed_go(monkeypatch):
+async def test_the_client_says_nothing_on_an_auto_cancel_or_failed_go(monkeypatch, tmp_path):
+    import types
     from awgbot.runtime import linkclient
     from awgbot.runtime.linkclient import rekey as lrk
-    said: list = []
+    from tests import eventkit
 
     class _S:
+        agent = types.SimpleNamespace(events=eventkit.queue_at(tmp_path / "ev.db"))
+
         def rekey_cancel(self, msg):
             return {"msg": None, "auto": "i1"}
 
@@ -323,11 +326,8 @@ async def test_the_client_says_nothing_on_an_auto_cancel_or_failed_go(monkeypatc
         async def _send(self, kind, body, pad=0):
             return True
 
-    async def notify(text, **kw):
-        said.append(text)
-    monkeypatch.setattr(linkclient, "_notify", notify)
     monkeypatch.setattr(linkclient, "_edit", None)
     c = _C()
     await c._rekey_cancel({"id": "x"})
     await c._rekey_go({"id": "x"})
-    assert said == []
+    assert eventkit.queued(c.services) == []

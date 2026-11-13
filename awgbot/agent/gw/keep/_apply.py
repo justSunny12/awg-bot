@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from typing import TYPE_CHECKING, Any, Final
 
 from awgbot.agent.gw._kit import Rec, log
@@ -17,6 +18,8 @@ from awgbot.agent.gw.keep._send import (GW_KEEP_ANSWERED_KEY, GW_KEEP_ASK_KEY, G
                                         GW_KEEP_MSG_KEY, GW_KEEP_SYNCED_KEY, GW_KEEP_TRAFFIC_GOT_KEY, keep_ask,
                                         keep_ask_drop, keep_fresh, keep_print)
 from awgbot.common.gwchan import gwkeep
+from awgbot.proto import events as ev
+from awgbot.render.moment import STORE_TZ
 
 if TYPE_CHECKING:
     from awgbot.agent.gw.keep.ops import Keep
@@ -119,8 +122,8 @@ def keep_fw_finish(k: "Keep", *, throttled: bool = True) -> bool:
 def keep_back_in(k: "Keep", body: Rec) -> Rec:
     """keep_back с сервера. {"action": "send" — отправить своё (после
     применения или без него) | "ask" — вопрос в чате | "wait" — вопрос
-    уже висит по тому же блоку или применение не удалось: своё не шлётся,
-    "note": текст для чата или ""}."""
+    уже висит по тому же блоку или применение не удалось: своё не шлётся}.
+    Блок того же устройства, применённый молча, — событием: встал или нет."""
     db = k.p.db()
     why = str(body.get("why") or "")
     why = why if why in KINDS else "device"
@@ -131,22 +134,37 @@ def keep_back_in(k: "Keep", body: Rec) -> Rec:
     if gwkeep.print_(items) == keep_print(k):
         db.set_state(GW_KEEP_SYNCED_KEY, "1")
         keep_ask_drop(k)
-        return {"action": "send", "note": ""}
+        return {"action": "send"}
     if why == "same" and keep_fresh(k):
         res = keep_apply(k, items)
         if not res["ok"]:
             # своё не уходит: единственная копия блока — на сервере; повтор — со следующей сессией
-            return {"action": "wait", "note": k.p.host.keep_failed(res["error"])}
-        return {"action": "send", "note": k.p.host.keep_received(res["groups"], str(body.get("at") or ""))}
+            k.events.emit(ev.evt_backup_gateway_settings_not_returned, "", {"reason": str(res["error"])})
+            return {"action": "wait"}
+        k.events.emit(ev.evt_backup_gateway_settings_returned, "",
+                      {"groups": list(res["groups"]), **_moment(body.get("at"))})
+        return {"action": "send"}
     if db.get_state(GW_KEEP_ANSWERED_KEY) == digest:
-        return {"action": "send", "note": ""}          # на этот блок уже ответили — своё серверу
+        return {"action": "send"}                      # на этот блок уже ответили — своё серверу
     held = keep_ask(k)
     ask = {"why": why, "from": str(body.get("from") or "")[:40], "at": str(body.get("at") or "")[:40],
            "other": bool(body.get("other")), "hash": digest, "items": items}
     db.set_state(GW_KEEP_ASK_KEY, json.dumps(ask, ensure_ascii=False))
     if held and held.get("hash") == digest and held.get("why") == why:
-        return {"action": "wait", "note": ""}          # тот же вопрос уже в чате — молча обновлён
-    return {"action": "ask", "note": ""}
+        return {"action": "wait"}                      # тот же вопрос уже в чате — молча обновлён
+    return {"action": "ask"}
+
+
+def _moment(at: Any) -> Rec:
+    """Дата копии полем события: момент с поясом. Без пояса — пояс хранения (так такие строки
+    и писались, так их читали и слова); не разобрать или пусто — поля нет (слова скажут «?»)."""
+    try:
+        moment = datetime.fromisoformat(str(at or ""))
+    except ValueError:
+        return {}
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=STORE_TZ)
+    return {"at": moment.isoformat()}
 
 
 # ── вопрос и ответ ───────────────────────────────────────────────────────────

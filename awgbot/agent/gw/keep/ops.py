@@ -12,13 +12,17 @@ from awgbot.agent.gw._kit import Rec
 from awgbot.agent.gw.keep import _apply, _send
 from awgbot.agent.gw.keep._ports import Account, Host, Ports, Svc
 from awgbot.agent.kernel.clock import Clock
+from awgbot.agent.kernel.events import Emitter, LogEmitter
 
 __all__ = ["Account", "Host", "Keep", "Ports", "Svc"]
 
 
 class Keep:
-    def __init__(self, *, clock: Clock, ports: Ports) -> None:
+    def __init__(self, *, clock: Clock, ports: Ports, events: Emitter | None = None) -> None:
+        """`events` — очередь событий установки: настройки из копии на сервере встали
+        или нет; у объекта без агента очереди нет — выпуск строкой журнала."""
         self.clock: Final = clock
+        self.events: Final[Emitter] = events if events is not None else LogEmitter()
         self.p: Final = ports
 
     # ── сбор и отправка ─────────────────────────────────────────────────────

@@ -91,7 +91,7 @@ class CfgRekeyMixin:
 
     def rekey_server_answered(self) -> dict:
         """Первый подписанный ответ сервера в новой сессии: выбор закреплён.
-        {"done": тело link_done или None, "note": текст или "", "msg": …}."""
+        {"done": тело link_done или None, "say": итог человеку или "", "msg": …}."""
         return gw(self).cfg.rekey.server_answered()
 
     # ── отсчёт и поиск ───────────────────────────────────────────────────────

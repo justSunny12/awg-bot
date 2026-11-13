@@ -17,6 +17,7 @@ from awgbot.agent.gw.cfg import _decide
 from awgbot.agent.gw.cfg._prints import GW_SERVER_NAME_KEY, GWCFG_GEN_KEY, GWCFG_HASH_KEY
 from awgbot.common import wgconf
 from awgbot.common.gwchan import gwcfg, id1
+from awgbot.proto import events as ev
 from awgbot.render.gateway import doc as _doc_words
 
 if TYPE_CHECKING:
@@ -27,13 +28,14 @@ GWCFG_ACK_PENDING_KEY: Final = "gwcfg_ack_pending"    # ответ, которы
 
 def apply_cfg(c: "Cfg", msg: Rec) -> Rec:
     """Применить документ с сервера. Возвращает {"ack": тело cfg_ack,
-    "note": текст уведомления или пусто, "ask": [разделы с новыми вопросами]}.
+    "ask": [разделы с новыми вопросами], "changed", "restart"}; человеку —
+    событие итога (что применено и что при этом случилось) или отказа проверки.
 
     Документ проверяется целиком до первого действия: одно значение не
     прошло — отвергается всё, шлюз не тронут. Порядок разделов: имя
     сервера; env + link одной транзакцией; почта; фраза — по правилу
     «молча или вопрос». Временный отказ транзакции (юнит обвязки ещё
-    работает) — ответ с retry и без уведомления: сервер повторит."""
+    работает) — ответ с retry и без события: сервер повторит."""
     s = c.p.svc
     parsed = gwcfg.parse(msg)
     gen, digest = parsed["gen"], parsed["hash"]
@@ -48,8 +50,8 @@ def apply_cfg(c: "Cfg", msg: Rec) -> Rec:
                                      fixed=s.link_fixed(), iface_nets=s.iface_nets())
     except gwcfg.CfgError as e:
         log.warning("gateway: документ конфигурации №%s не прошёл проверку: %s", gen, e)
-        return {"ack": gwcfg.ack_build(gen, digest, failed={"*": str(e)}, names=form),
-                "note": _doc_words.rejected(str(e)), "ask": []}
+        c.events.emit(ev.evt_gateway_cfg_rejected, "", {"reason": str(e)})
+        return {"ack": gwcfg.ack_build(gen, digest, failed={"*": str(e)}, names=form), "ask": []}
     applied: list[str] = []
     changed: list[str] = []
     wait: Rec = {}
@@ -72,7 +74,7 @@ def apply_cfg(c: "Cfg", msg: Rec) -> Rec:
     res = s.apply_env_link(checked["env"], link_text)
     if res.get("retry"):
         return {"ack": gwcfg.ack_build(gen, digest, retry=True, failed={"env": res["error"]}, names=form),
-                "note": "", "ask": []}
+                "ask": []}
     if res["ok"]:
         applied.append("env")
         if link_conf is not None:
@@ -155,15 +157,20 @@ def apply_cfg(c: "Cfg", msg: Rec) -> Rec:
     # если токен приехал, без бота — если нет), тем же путём, что после токена
     if own == "bot" and "env" in applied and "link" in applied and s.join_doc_applied():
         restart = True
-    if not failed:
-        with db.transaction():
+    sections = changed if changed and not failed else []
+    # только бот сменён (раздел token прежней формы, bot — новой) — итог слал бы ещё
+    # прежний, отозванный бот: его заменит сообщение после перезапуска на новом
+    quiet = restart and set(changed) <= {"token", "bot"}
+    with db.transaction():                            # поколение документа и его итог — одной записью
+        if not failed:
             db.set_state(GWCFG_GEN_KEY, str(gen))
             db.set_state(GWCFG_HASH_KEY, digest)
+        if (sections or notes) and not quiet:
+            c.events.emit(ev.evt_gateway_cfg_applied, "", {"sections": sections, "notes": notes})
     s.invalidate_static()
-    text = _doc_words.applied(changed if changed and not failed else [], notes)
     return {"ack": gwcfg.ack_build(gen, digest, applied=applied, wait=wait, declined=declined, failed=failed,
                                    retry=retry, names=form),
-            "note": text, "ask": asks, "changed": changed, "restart": restart}
+            "ask": asks, "changed": changed, "restart": restart}
 
 
 def _admin(c: "Cfg", checked: Rec, gen: int, digest: str, applied: list[str], wait: Rec, declined: Rec,

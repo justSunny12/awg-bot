@@ -78,9 +78,10 @@ class GwAgent:
         self.identity: Final = Identity(kernel, clock=clock, actor=actor, completes={},
                                         profiled=lambda participant: False)
         self.access: Final = Access(identity=self.identity, owners=_NoOwners(), actor=actor, snapshot=kernel.snapshot)
-        self.cfg: Final = None if cfg is None else cfg_ops.Cfg(clock=clock, ports=cfg, identity=self.identity)
+        self.cfg: Final = None if cfg is None else cfg_ops.Cfg(clock=clock, ports=cfg, identity=self.identity,
+                                                               events=self.events)
         self.join: Final = None if join is None else join_ops.Join(clock=clock, ports=join, identity=self.identity)
-        self.keep: Final = None if keep is None else keep_ops.Keep(clock=clock, ports=keep)
+        self.keep: Final = None if keep is None else keep_ops.Keep(clock=clock, ports=keep, events=self.events)
         self.upd: Final = None if upd is None else upd_ops.Upd(clock=clock, ports=upd)
         self.report: Final = None if report is None else report_ops.Report(clock=clock, ports=report)
         self.host: Final = None if host is None else host_ops.Host(clock=clock, ports=host)

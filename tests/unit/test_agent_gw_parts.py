@@ -108,13 +108,13 @@ def test_the_note_after_restart_is_the_default_unless_the_command_reached_its_ta
 def test_the_same_block_from_the_server_sends_own_and_another_one_asks_once():
     st = Stand()
     k, svc = keep(st)
-    assert k.back_in({"why": "device", "items": svc.items, "hash": "h1"}) == {"action": "send", "note": ""}
+    assert k.back_in({"why": "device", "items": svc.items, "hash": "h1"}) == {"action": "send"}
     other = {"conf": {"app.gateway.handshake_max_age": 600}, "fw": {}, "mail": None}
     assert k.back_in({"why": "restore", "items": other, "hash": "h2"})["action"] == "ask"
     assert k.section() == "keep" and k.back_in({"why": "restore", "items": other, "hash": "h2"})["action"] == "wait"
     ans = k.answer(False)
     assert ans["ok"] and st.db.state["gw_keep_answered"] == "h2" and k.ask() == {}
-    assert k.back_in({"why": "restore", "items": other, "hash": "h2"}) == {"action": "send", "note": ""}
+    assert k.back_in({"why": "restore", "items": other, "hash": "h2"}) == {"action": "send"}
 
 
 def test_settings_that_moved_from_the_confirmed_print_are_due():
