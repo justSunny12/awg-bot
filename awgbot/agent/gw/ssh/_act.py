@@ -112,8 +112,9 @@ def filter_on(s: "Ssh") -> None:
         if not info or "ssh_in" not in info["chains"]:
             raise ApiError("failed", {"why": OLD_PLUMBING})
         g.write_env(SSH_FILTER="1")
-        ok, err = s.p.hooks.reassert_guarded("фильтр SSH снаружи")
-        if not ok and g.is_timeout(err):
+        asserted = s.p.hooks.reassert_guarded("фильтр SSH снаружи")
+        ok, err = asserted
+        if not ok and g.is_timeout(asserted):
             # юнит ещё работает и, скорее всего, поставит таблицу уже с
             # фильтром: откат файла оставил бы «фильтр выключен» в файле
             # при включённом в таблице
@@ -128,8 +129,9 @@ def filter_off(s: "Ssh") -> None:
     g = s.p.guard
     with LOCK:
         g.write_env(SSH_FILTER="0")
-        ok, err = s.p.hooks.reassert_guarded("фильтр SSH снаружи выключен")
-        if not ok and not g.is_timeout(err):
+        asserted = s.p.hooks.reassert_guarded("фильтр SSH снаружи выключен")
+        ok, err = asserted
+        if not ok and not g.is_timeout(asserted):
             # отказ (замок, activating, nft): таблица фильтрует по-прежнему —
             # файл возвращаем, иначе тумблер показал бы «выключен» при
             # включённом в таблице; по таймауту юнит доработает с файлом

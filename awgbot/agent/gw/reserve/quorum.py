@@ -74,8 +74,7 @@ def quorum_probes_apply(self, force: bool = False) -> dict:
             log.warning("quorum: зонд %s не снят: %s", name, e)
     for name, rec in want.items():
         try:
-            out = quoprobe.up(name, rec["conf"], int(rec.get("port") or 0))
-            if "same" not in out:
+            if quoprobe.raised(name, rec["conf"], int(rec.get("port") or 0)):
                 log.info("quorum: зонд %s поднят", name)
         except quoprobe.QuoError as e:
             log.warning("quorum: зонд %s не поднялся: %s", name, e)

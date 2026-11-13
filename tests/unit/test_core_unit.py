@@ -583,28 +583,32 @@ def test_reassert_ok(gw):
 
 def test_reassert_refusal_keeps_the_reason_and_is_not_a_timeout(gw):
     gw.host.on(RESTART, Done(1, "", "Job for awg-link-gw.service failed"))
-    ok, err = gwguard.reassert()
+    got = gwguard.reassert()
+    ok, err = got
     assert ok is False and "Job for awg-link-gw.service failed" in err and len(err) <= 300, err
-    assert not gwguard.is_timeout(err), "отказ принят за срок — транзакция не откатилась бы"
+    assert not gwguard.is_timeout(got), "отказ принят за срок — транзакция не откатилась бы"
 
 
 def test_reassert_without_systemctl_is_a_refusal(gw):
     gw.host.on(RESTART, ApiError("unavailable", {"cmd": "systemctl"}))
-    ok, err = gwguard.reassert()
-    assert ok is False and err and not gwguard.is_timeout(err), err
+    got = gwguard.reassert()
+    ok, err = got
+    assert ok is False and err and not gwguard.is_timeout(got), err
 
 
 @pytest.mark.parametrize("answer", [HOST_TIMEOUT, ApiError("timeout", {"op": "unit.restart"})],
                          ids=["host-ceiling", "call-ceiling"])
 def test_reassert_over_its_ceiling_is_reported_as_a_timeout(gw, answer):
     """Прогон обвязки не уложился в срок: юнит ещё работает. Реассерт обязан
-    вернуть строку с `TIMEOUT_MARK` — по ней транзакция ждёт юнит, а не
+    вернуть итог с кодом срока (и словами `TIMEOUT_MARK`) — по коду транзакция ждёт юнит, а не
     откатывает файлы и не перезапускает его поверх. Срок рестарта у core
     (90 с) короче потолка вызова, поэтому первым срабатывает срок хоста —
     `failed` с `why: timeout`, как его даёт `LinuxHost`."""
     gw.host.on(RESTART, answer)
-    ok, err = gwguard.reassert()
-    assert ok is False and gwguard.is_timeout(err), f"срок прогона не распознан: {err!r}"
+    got = gwguard.reassert()
+    ok, err = got
+    assert ok is False and gwguard.is_timeout(got), f"срок прогона не распознан: {err!r}"
+    assert gwguard.TIMEOUT_MARK in err, f"слова о сроке изменились: {err!r}"
     assert "90 с" in err, f"текст называет не срок core: {err!r}"
 
 

@@ -18,14 +18,28 @@ from awgbot.common.gwchan.gwchecks import WRITE_ERROR
 _NUDGE_AFTER_S: Final = 600
 
 
-def nudge_note(db: StateDb, times: Times, clock: Clock, key: str, err: str) -> None:
-    """Запомнить время отказа (нового) или снять, если отказа нет."""
-    if not err:
-        db.set_state(key, "")
-        return
-    cur = db.get_state_json(key, {})
-    if cur.get("err") != err:
-        db.set_state(key, json.dumps({"err": err, "since": times.to_iso(clock.now()), "asked": ""}))
+def nudge_note(db: StateDb, times: Times, clock: Clock, key: str, err: str, os_word: str = "") -> None:
+    """Запомнить время отказа (нового) или снять, если отказа нет. `os_word` — слово
+    errno поломки записи (`ENOSPC`): причину по нему, а не по словам `err`, узнаёт
+    тот, кто показывает; у прежнего отказа с тем же текстом оно дописывается, время
+    отказа остаётся."""
+    note = ""
+    if err:
+        cur = db.get_state_json(key, {})
+        if cur.get("err") != err:
+            cur = {"err": err, "since": times.to_iso(clock.now()), "asked": "", "os": os_word}
+        elif os_word and cur.get("os") != os_word:
+            cur = {**cur, "os": os_word}
+        else:
+            return
+        note = json.dumps(cur)
+    db.set_state(key, note)
+
+
+def noted_os(note: Any, err: str) -> str:
+    """Слово errno из записи об отказе (`nudge_note`), если она — об отказе с текстом `err`;
+    запись о другом отказе или без слова — пусто."""
+    return str(note.get("os") or "") if err and isinstance(note, dict) and note.get("err") == err else ""
 
 
 def nudge_due(db: StateDb, times: Times, clock: Clock, key: str) -> bool:

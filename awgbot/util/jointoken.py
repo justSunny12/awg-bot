@@ -114,9 +114,9 @@ def decode(text: str) -> JoinToken:
         vps_pub, gw_priv = body[p:p + 32], body[p + 32:p + 64]; p += 64
         jc, jmin, jmax, s4, hs, p = tw.unpack_obf(body, p)
     except (IndexError, struct.error, UnicodeDecodeError, ValueError) as e:
-        raise TokenError(_DAMAGED) from e
+        raise TokenError(_DAMAGED, tw.DAMAGED) from e
     if p != len(body) or len(vps_pub) != 32 or len(gw_priv) != 32 or not tw.host_ok(host) or not slot:
-        raise TokenError(_DAMAGED)
+        raise TokenError(_DAMAGED, tw.DAMAGED)
     return JoinToken(slot=slot, version=version, join_id=join_id, expires=expires, host=host,
                      link_port=link_port, channel_port=channel_port, gw_addr=gw_addr, vps_pub=vps_pub,
                      gw_priv=gw_priv, jc=jc, jmin=jmin, jmax=jmax, s=s4, h=hs)

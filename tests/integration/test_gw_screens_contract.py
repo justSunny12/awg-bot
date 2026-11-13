@@ -169,7 +169,8 @@ async def test_the_filter_on_old_plumbing_and_a_timeout_are_codes(svc, host, adm
         await agent.gw.ssh_filter_put(True)
     assert e.value.data == {"why": "old_plumbing"}
     host.chains.add("ssh_in")
-    monkeypatch.setattr(gwguard, "reassert", lambda: (False, f"юнит обвязки {gwguard.TIMEOUT_MARK} 90 с"))
+    monkeypatch.setattr(gwguard, "reassert",
+                        lambda: gwguard.Ran(False, f"юнит обвязки {gwguard.TIMEOUT_MARK} 90 с", why=gwguard.TIMEOUT))
     with scope(admin, "k-slow"), pytest.raises(ApiError) as e:
         await agent.gw.ssh_filter_put(True)
     assert e.value.data == {"why": "timeout", "on": True} and gwguard.read_env()["SSH_FILTER"] == "1"

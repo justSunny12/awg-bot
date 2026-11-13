@@ -171,12 +171,15 @@ class Rejected:
 class OwnState:
     """Свои списки, общие для всех шлюзов: синхронизация включена (`active`), её
     состояние (synced, pending, no_link, stale_server, failed, rejected, old_script,
-    off), правок в очереди, ошибка применения, что сервер не принял."""
+    off), правок в очереди, ошибка применения, что сервер не принял. `err_os` —
+    слово errno, если применение сорвала запись файла на шлюзе (`ENOSPC` — нет
+    места): причину показывающий узнаёт по нему, а не по словам `err`."""
     active: bool
     state: str
     pending: Annotated[int, Min(0)]
     err: str
     rej: tuple[Rejected, ...]
+    err_os: str = ""
 
 
 @dataclass(frozen=True)

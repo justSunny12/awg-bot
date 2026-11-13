@@ -357,7 +357,7 @@ def test_a_script_over_its_ceiling_is_named_in_words(tmp_path):
     """Срок прогона хоста (90 с) — не исключение, а итог с понятной причиной."""
     g = _Gw(tmp_path)
     g.host.on((SETUP,), HOST_TIMEOUT)
-    assert g.gw.link_apply(_conf(LINK), (), ()) == Script(False, "", "скрипт routing-gw-setup.sh не отработал за 90 с")
+    assert g.gw.link_apply(_conf(LINK), (), ()) == Script(False, "timeout", "скрипт routing-gw-setup.sh не отработал за 90 с")
 
 
 def test_another_host_refusal_is_not_hidden(tmp_path):
@@ -443,7 +443,7 @@ def test_a_begin_that_ran_over_its_ceiling_keeps_the_lock_until_the_end(tmp_path
     g = _Gw(tmp_path)
     g.host.on((SETUP, "--uplink"), HOST_TIMEOUT)
     got = g.gw.uplink_begin(_conf(UPLINK, "uplink"), "awg0", (), 0)
-    assert got == Script(False, "", "скрипт routing-gw-setup.sh не отработал за 90 с")
+    assert got == Script(False, "timeout", "скрипт routing-gw-setup.sh не отработал за 90 с")
     assert _taken(g.lock_path)
     g.gw.uplink_end("awg0", False)
     assert not _taken(g.lock_path)
@@ -838,7 +838,9 @@ def test_an_interface_name_that_is_not_a_name_is_refused(tmp_path):
 def gw(core_inproc, tmp_path, monkeypatch):
     core_inproc.host.files[UNIT_PATH] = File(UNIT_TEXT.encode(), 0o600)
     core_inproc.runs = []
-    on_setup(core_inproc.host, lambda run: (core_inproc.runs.append(run), (0, "link: syncconf\nuplink: installed\n"))[1])
+    # итог — строкой своего режима, как у скрипта: `--uplink` говорит «uplink: …», прочие — «link: …»
+    on_setup(core_inproc.host, lambda run: (core_inproc.runs.append(run), (
+        0, "uplink: installed\n" if run.mode == "--uplink" else "link: syncconf\n"))[1])
     monkeypatch.setattr(config, "GW_LINK_CONF", str(tmp_path / "awglink.conf"))
     return core_inproc
 
@@ -860,9 +862,10 @@ def test_conf_lines_refuse_a_text_outside_the_allow_list(text):
 def test_link_apply_reads_the_agent_file_and_returns_the_old_pair(gw, tmp_path):
     p = tmp_path / "link.next"
     p.write_text(LINK, encoding="utf-8")
-    ok, out = gwguard.link_apply(str(p), iface_nets=["192.168.68.0/24"], env_extra={"CLIENT_SUBNET": "10.8.1.0/24",
-                                                                                 "PEER_LAN_NETS": ""})
-    assert ok is True and gwguard.link_applied_how(out) == "syncconf", out
+    got = gwguard.link_apply(str(p), iface_nets=["192.168.68.0/24"], env_extra={"CLIENT_SUBNET": "10.8.1.0/24",
+                                                                                "PEER_LAN_NETS": ""})
+    ok, out = got
+    assert ok is True and gwguard.link_applied_how(got) == "syncconf", out
     (run,) = gw.runs
     assert run.mode == "--link-apply" and run.text == LINK
     assert run.env["IFACE_NETS"] == "192.168.68.0/24" and "PEER_LAN_NETS" not in run.env, run.env
@@ -902,8 +905,9 @@ def test_uplink_begin_turns_busy_into_the_word_busy(gw, tmp_path):
 def test_uplink_begin_and_finish_through_core(gw, tmp_path):
     p = tmp_path / "uplink.next"
     p.write_text(UPLINK, encoding="utf-8")
-    ok, out = gwguard.uplink_begin(str(p), "awg0", {"GATEWAY_PUBKEY": KEY_A, "GATEWAY_PREV_PUBKEY": ""}, 0)
-    assert ok and gwguard.uplink_applied_how(out) == "installed", out
+    got = gwguard.uplink_begin(str(p), "awg0", {"GATEWAY_PUBKEY": KEY_A, "GATEWAY_PREV_PUBKEY": ""}, 0)
+    ok, out = got
+    assert ok and gwguard.uplink_applied_how(got) == "installed", out
     assert gwguard.unit_env("GATEWAY_PUBKEY") == KEY_A and gwguard.unit_env("GATEWAY_PREV_PUBKEY") == ""
     lock = gw_lock(gw)
     assert lock.held

@@ -27,8 +27,19 @@ OBF_LEN = 3 + 4 + 32          # Jc, Jmin, Jmax; S1–S4; H1–H4
 _B64 = r"[A-Za-z0-9_-]{40,400}"
 
 
+NOT_OURS = "not_ours"         # не тот префикс: это вообще не токен этого вида
+DAMAGED = "damaged"           # порча: сумма, длина, поля
+NEWER = "newer"               # другая версия формата
+
+
 class TokenError(ValueError):
-    """Токен не разобрался: не наш, повреждён, другой версии формата."""
+    """Токен не разобрался: не наш, повреждён, другой версии формата. `why` —
+    код причины разбора (`NOT_OURS`, `DAMAGED`, `NEWER`): по нему, а не по словам
+    текста, вызывающий выбирает, что сказать человеку; у отказа сборки — пусто."""
+
+    def __init__(self, text: str, why: str = "") -> None:
+        super().__init__(text)
+        self.why = why
 
 
 # ── куски тела ───────────────────────────────────────────────────────────────
@@ -107,21 +118,21 @@ def unwrap(prefix: str, text: str, *, min_body: int, not_ours: str, damaged: str
     свои у каждого вида: не тот префикс, порча, другая версия формата."""
     s = str(text or "").strip()
     if not s.startswith(prefix):
-        raise TokenError(not_ours)
+        raise TokenError(not_ours, NOT_OURS)
     b64 = s[len(prefix):]
     if not re.fullmatch(_B64, b64):
-        raise TokenError(damaged)
+        raise TokenError(damaged, DAMAGED)
     try:
         raw = base64.urlsafe_b64decode(b64 + "=" * (-len(b64) % 4))
     except (ValueError, TypeError) as e:
-        raise TokenError(damaged) from e
+        raise TokenError(damaged, DAMAGED) from e
     if len(raw) < min_body + SUM:
-        raise TokenError(damaged)
+        raise TokenError(damaged, DAMAGED)
     body, got = raw[:-SUM], raw[-SUM:]
     if not hmac.compare_digest(_sum(body), got):
-        raise TokenError(damaged)
+        raise TokenError(damaged, DAMAGED)
     if body[0] != FORMAT:
-        raise TokenError(newer)
+        raise TokenError(newer, NEWER)
     return body
 
 

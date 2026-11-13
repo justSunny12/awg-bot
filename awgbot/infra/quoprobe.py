@@ -43,6 +43,7 @@ def port() -> int:
 
 
 GUEST_REFUSED = "гостевой экземпляр зондами кворума не управляет"
+UP_SAME = "up: same"        # слово итога `zone.quo_up`: интерфейс стоял с тем же конфигом
 
 
 def _env():
@@ -108,13 +109,26 @@ def probe_of(conf_text: str):
         raise QuoError(f"конфиг зонда без {e.args[0]}") from None
 
 
-def up(name: str, conf_text: str, port: int = 0) -> str:
-    """Интерфейс зонда поднят или обновлён — у core (`zone.quo_up`, конфиг параметрами).
-    `port` — порт ответчика той линии (правило output таблицы awg_quo), иначе свой."""
+def _up(name: str, conf_text: str, port: int):
     if config.GUEST:
         raise QuoError(GUEST_REFUSED)
     probe = probe_of(conf_text)
-    return _result(_call("зонды", lambda z: z.quo_up(_env(), str(name), probe, int(port or 0) or None)))
+    got = _call("зонды", lambda z: z.quo_up(_env(), str(name), probe, int(port or 0) or None))
+    _result(got)
+    return got
+
+
+def up(name: str, conf_text: str, port: int = 0) -> str:
+    """Интерфейс зонда поднят или обновлён — у core (`zone.quo_up`, конфиг параметрами).
+    `port` — порт ответчика той линии (правило output таблицы awg_quo), иначе свой."""
+    return _up(name, conf_text, port).out
+
+
+def raised(name: str, conf_text: str, port: int = 0) -> bool:
+    """То же, что `up`, ответом «поднят заново»: False — интерфейс стоял с тем же
+    конфигом, обновлена только таблица. Узнаётся по слову итога core (`how`), вывод
+    не читается."""
+    return _up(name, conf_text, port).how != UP_SAME
 
 
 def down(name: str) -> str:

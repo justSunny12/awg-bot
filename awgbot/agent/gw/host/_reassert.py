@@ -47,12 +47,13 @@ def reassert_guarded(h: "Host", why: str) -> tuple[bool, str]:
         if g.unit_state().get("ActiveState") == "activating":
             return False, BUSY_ACTIVATING
         h.p.mem.set_attr("_last_reassert", time.monotonic())
-        ok, err = g.reassert()
+        got = g.reassert()
     finally:
         _APPLY_LOCK.release()
+    ok, err = got
     if not ok:
         log.warning("gateway: реассерт обвязки не удался (%s): %s", why, err)
-    return ok, err
+    return got                # итог обвязки как есть: срок вызывающие узнают по его коду, а не по словам
 
 
 def reassert_due(h: "Host") -> bool:

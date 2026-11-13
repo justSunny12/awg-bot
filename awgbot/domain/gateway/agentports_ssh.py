@@ -107,8 +107,8 @@ class Guard:
     def plumbing_installed(self):
         return _g().plumbing_installed()
 
-    def is_timeout(self, err):
-        return _g().is_timeout(err)
+    def is_timeout(self, got):
+        return _g().is_timeout(got)
 
 
 def ports(services):

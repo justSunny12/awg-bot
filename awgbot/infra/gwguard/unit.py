@@ -11,6 +11,7 @@ from pathlib import Path
 
 from awgbot.common import config
 from awgbot.proto.errors import RemoteError
+from awgbot.infra.gwguard.common import REFUSED, TIMEOUT, Ran, refused_ran
 from awgbot.infra import gwguard as pkg       # имена пакета — через него: их подменяют тесты, и подмена должна видеться везде
 
 
@@ -243,27 +244,28 @@ def _restart_s() -> float:
     return RESTART_S
 
 
-def is_timeout(err: str) -> bool:
+def is_timeout(got: object) -> bool:
     """Отказ реассерта по времени: юнит ещё работает, а не отказал — откатывать
-    файлы и перезапускать его поверх нельзя."""
-    return pkg.TIMEOUT_MARK in (err or "")
+    файлы и перезапускать его поверх нельзя. `got` — итог `reassert` как есть:
+    срок назван его кодом (`Ran.why`), слова итога не читаются."""
+    return getattr(got, "why", "") == TIMEOUT
 
 
-def reassert() -> tuple[bool, str]:
+def reassert() -> Ran:
     """Перевыставить таблицу: рестарт юнита (у core, срок — его `unit.restart`,
     90 с) — тот зовёт скрипт с окружением бандла. Линк скрипт не трогает, если
-    конфиг не менялся. Не уложился — строка с `TIMEOUT_MARK`: юнит ещё
-    работает, вызывающий ждёт его, а не откатывает поверх."""
+    конфиг не менялся. Не уложился (отказ core с именем `timeout`) — итог с
+    кодом `TIMEOUT` и словами `TIMEOUT_MARK`: юнит ещё работает, вызывающий
+    ждёт его, а не откатывает поверх."""
     if config.GUEST:
-        return False, "гостевой экземпляр юнитом обвязки шлюза не управляет"
+        return Ran(False, "гостевой экземпляр юнитом обвязки шлюза не управляет", why=REFUSED)
     try:
         _core("юнит обвязки", lambda: _units().restart(config.GW_UNIT))
     except pkg.GwGuardError as e:
-        text = str(e)
-        if "(timeout" in text:
-            return False, f"скрипт обвязки {pkg.TIMEOUT_MARK} {int(_restart_s())} с"
-        return False, text[-300:]
-    return True, ""
+        if e.code == TIMEOUT:
+            return Ran(False, f"скрипт обвязки {pkg.TIMEOUT_MARK} {int(_restart_s())} с", why=TIMEOUT)
+        return Ran(False, str(e)[-300:], why=refused_ran(e).why)
+    return Ran(True, "")
 
 
 def unit_env(key: str) -> str:

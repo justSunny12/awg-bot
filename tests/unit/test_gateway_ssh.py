@@ -386,7 +386,8 @@ def test_filter_on_keeps_the_file_when_the_reassert_only_timed_out(svc, host, mo
     включённом в таблице. Отказ — словами, файл — с фильтром."""
     from awgbot.domain.services import ServiceError
     monkeypatch.setattr(gwguard, "reassert",
-                        lambda: host.acts.append(("reassert",)) or (False, f"юнит обвязки {gwguard.TIMEOUT_MARK} 90 с"))
+                        lambda: host.acts.append(("reassert",)) or gwguard.Ran(
+                            False, f"юнит обвязки {gwguard.TIMEOUT_MARK} 90 с", why=gwguard.TIMEOUT))
     with pytest.raises(ServiceError, match="дольше обычного"):
         svc.ssh_filter_on()
     assert gwguard.read_env().get("SSH_FILTER") == "1", "файл откачен по таймауту"
@@ -406,6 +407,25 @@ def test_the_port_fact_is_taken_under_the_lock_and_handed_to_the_checks(svc, hos
     assert svc.__dict__.get("_ssh_fact") == (22, [22]), svc.__dict__.get("_ssh_fact")
 
 
+def test_the_filter_tells_a_timeout_by_the_code_of_the_reassert_not_its_words(svc, host, monkeypatch):
+    """Слова о сроке без кода — отказ (файл откатывается); код срока с любыми
+    словами — срок (файл остаётся: юнит доработает с ним)."""
+    from awgbot.domain.services import ServiceError
+    words = f"юнит обвязки {gwguard.TIMEOUT_MARK} 90 с"
+    monkeypatch.setattr(gwguard, "reassert", lambda: (False, words))
+    gwguard.write_env(SSH_FILTER="0")
+    with pytest.raises(ServiceError, match="не перевыставлена"):
+        svc.ssh_filter_on()
+    assert gwguard.read_env().get("SSH_FILTER") == "0", "срок узнан по словам итога"
+    monkeypatch.setattr(gwguard, "reassert", lambda: gwguard.Ran(False, "вычитанные слова", why=gwguard.TIMEOUT))
+    with pytest.raises(ServiceError, match="дольше обычного"):
+        svc.ssh_filter_on()
+    assert gwguard.read_env().get("SSH_FILTER") == "1", "срок с другими словами принят за отказ"
+    with pytest.raises(ServiceError, match="дольше обычного"):
+        svc.ssh_filter_off()
+    assert gwguard.read_env().get("SSH_FILTER") == "0"
+
+
 def test_filter_off_puts_the_file_back_on_a_real_refusal(svc, host, monkeypatch):
     """Выключение при занятом замке писало SSH_FILTER=0 и получало отказ:
     тумблер показывал «выключен», а таблица фильтровала до следующего реассерта."""
@@ -416,7 +436,8 @@ def test_filter_off_puts_the_file_back_on_a_real_refusal(svc, host, monkeypatch)
         svc.ssh_filter_off()
     assert gwguard.read_env().get("SSH_FILTER") == "1", "файл говорит «выключен», таблица фильтрует"
     monkeypatch.setattr(svc, "reassert_guarded",
-                        lambda why, timeout=None: (False, f"юнит обвязки {gwguard.TIMEOUT_MARK} 90 с"))
+                        lambda why, timeout=None: gwguard.Ran(False, f"юнит обвязки {gwguard.TIMEOUT_MARK} 90 с",
+                                                              why=gwguard.TIMEOUT))
     with pytest.raises(ServiceError, match="дольше обычного"):
         svc.ssh_filter_off()
     assert gwguard.read_env().get("SSH_FILTER") == "0", "по таймауту юнит доработает с файлом"

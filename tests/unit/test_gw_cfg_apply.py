@@ -584,7 +584,7 @@ def test_a_busy_link_script_asks_the_server_to_repeat_and_the_unit_is_back(svc, 
 
     def busy_next(path, **kw):
         if path.endswith("link.next"):
-            return False, said
+            return gwguard.Ran(False, said, why=gwguard.BUSY)
         return real(path, **kw)
 
     monkeypatch.setattr(gwguard, "link_apply", busy_next)
@@ -592,6 +592,25 @@ def test_a_busy_link_script_asks_the_server_to_repeat_and_the_unit_is_back(svc, 
     assert res["ack"].get("retry") is True, res["ack"]
     assert host.text() == UNIT_TEXT, "юнит остался с новыми строками при нетронутом линке"
     assert host.installed_link_print() == gwcfg.link_print(LINK)
+
+
+@pytest.mark.parametrize("answer, retry", [
+    (lambda said: gwguard.Ran(False, "вычитанные слова отказа", why=gwguard.BUSY), True),
+    (lambda said: gwguard.Ran(False, said, why=gwguard.REFUSED), False),
+    (lambda said: (False, said), False)], ids=["code-other-words", "words-other-code", "words-no-code"])
+def test_the_repeat_follows_the_code_of_the_link_step_not_its_words(svc, host, monkeypatch, answer, retry):
+    """«Повтори» серверу — по коду итога шага линка: слова отказа вычитали — повтор
+    остаётся; прежние слова без кода «занято» повтора не назначают."""
+    real = gwguard.link_apply
+    said = "конфиг линка: служба хоста занята (pool)"
+
+    def next_answers(path, **kw):
+        return answer(said) if path.endswith("link.next") else real(path, **kw)
+
+    monkeypatch.setattr(gwguard, "link_apply", next_answers)
+    res = svc.apply_cfg(_doc(env={"ADMIN_IPS": "10.8.1.2 10.8.1.7"}, link=LINK_NEW_KA))
+    assert bool(res["ack"].get("retry")) is retry, res["ack"]
+    assert host.text() == UNIT_TEXT
 
 
 def test_a_link_script_refusing_on_the_merits_is_not_repeated(svc, host):

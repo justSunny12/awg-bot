@@ -3,19 +3,12 @@
 # двух пробелов и «# » — ложное срабатывание эвристики (значение — не текст отказа); в потолок
 # решений идут строки без пояснения. Перечень только убывает: условие переведено на код
 # отказа — строка снимается, потолок в тесте опускается.
-awgbot/agent/gw/cfg/_txn.py :: 'обвязка занята' in out
-awgbot/agent/gw/cfg/_txn.py :: 'служба хоста занята' in out
 awgbot/agent/gw/cfg/_uplinkback.py :: 'AWG_GW_UNIT_RUN=' in text  # text — содержимое файла юнита, не отказ
-awgbot/agent/gw/cfg/_uplinkback.py :: ln.startswith('ОШИБКА')
-awgbot/agent/gw/cfg/_uplinktxn.py :: 'занята' in str(e)
-awgbot/agent/gw/reserve/quorum.py :: 'same' not in out
 awgbot/agent/health/ops.py :: text.endswith('Z')  # text — отметка времени из свойства юнита
 awgbot/agent/health/ops.py :: text.startswith('0001')  # text — отметка времени из свойства юнита
 awgbot/agent/reserve/journal/handover.py :: 'jrn_unmoved' in out  # out — словарь шага переезда, ключ в нём
 awgbot/agent/reserve/journal/store/__init__.py :: 'no such' in str(exc)
 awgbot/agent/reserve/journal/store/rebase.py :: 'UNIQUE' in str(e).upper()
-awgbot/agent/reserve/pair/pairing.py :: 'не приглашение' in msg
-awgbot/agent/reserve/pair/pairing.py :: 'формата' in msg
 awgbot/agent/reserve/quorum/probes.py :: 'same' not in out
 awgbot/agent/settings/_ranges.py :: '%' in text  # text — значение настройки, введённое человеком
 awgbot/agent/slots/cfg/_doc.py :: 'uplink' in out['declined']  # out — словарь вида документа, в нём список разделов
@@ -23,7 +16,3 @@ awgbot/agent/slots/cfg/_doc.py :: 'uplink' in out['wait']  # out — слова�
 awgbot/agent/slots/channel/inbound.py :: 'cfg' in msg  # msg — словарь сообщения канала, ключ в нём
 awgbot/agent/slots/channel/inbound.py :: 'own_hash' in msg  # msg — словарь сообщения канала, ключ в нём
 awgbot/agent/slots/session/_session.py :: 'caps' not in out  # out — словарь разобранного привета, ключ в нём
-awgbot/infra/gwguard/unit.py :: '(timeout' in text
-awgbot/infra/linkscripts.py :: ln.strip().startswith('ОШИБКА')
-awgbot/infra/linkscripts.py :: re.compile('скрипт \\S+ не отработал за (\\d+) с')
-awgbot/infra/rsvzone.py :: line.startswith('ВНИМАНИЕ')

@@ -2,13 +2,16 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Annotated, Literal
+from typing import Annotated, Final, Literal
 
 from awgbot.proto.types import IfName, Max, Net4, Port
 
 CONF_LINES = 64                          # строк конфига интерфейса
 ENV_LINES = 24                           # добавок к окружению скрипта
 OUT_MAX = 4000                           # знаков вывода скрипта в ответе
+# `how` итога, когда скрипт снят по сроку: строки-итога нет, и срок вызывающий узнаёт по этому слову,
+# а не по словам вывода (своих итогов с таким словом у скриптов нет)
+HOW_TIMEOUT: Final = "timeout"
 ConfKind = Literal["link", "uplink", "rsvlink"]   # вид конфига по белому списку gw-wg-allow.list
 RsvMode = Literal["status", "reassert", "open", "close", "down", "remove", "tg"]   # режимы скрипта линка к резерву
 RSV_ARG = 1024
@@ -63,7 +66,8 @@ class Transfer:
 @dataclass(frozen=True)
 class Script:
     """Итог прогона скрипта обвязки: удался ли, последняя строка-итог
-    (`link: …`, `uplink: …`) и хвост вывода для человека."""
+    (`link: …`, `uplink: …`; скрипт снят по сроку — `HOW_TIMEOUT`) и хвост
+    вывода для человека."""
     ok: bool
     how: Annotated[str, Max(64)]
     out: Annotated[str, Max(OUT_MAX)]
@@ -81,6 +85,6 @@ class PairScript:
 
 
 # для подсказок типов на границе договора
-__all__ = ["CONF_LINES", "ENV_LINES", "OUT_MAX", "RSV_ARG", "ConfKind", "RsvMode", "SlotMode", "PairMode",
+__all__ = ["CONF_LINES", "ENV_LINES", "HOW_TIMEOUT", "OUT_MAX", "RSV_ARG", "ConfKind", "RsvMode", "SlotMode", "PairMode",
            "SLOT_ENV_VALUE", "ConfLine", "Conf", "EnvLine", "SlotEnvLine", "Script", "PairScript", "Transfer", "IfName",
            "Net4", "Port"]

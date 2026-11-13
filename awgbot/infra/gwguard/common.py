@@ -23,6 +23,33 @@ class GwGuardLater(GwGuardError):
     later = True
 
 
+BUSY = "busy"            # занято: замок обвязки или сама служба хоста — ничего не исполнено
+TIMEOUT = "timeout"      # вызов не уложился в срок: шаг ещё идёт, исход неизвестен
+REFUSED = "refused"      # иной отказ службы хоста или фасада (форма, гость, файл не прочитан)
+
+
+class Ran(tuple[bool, str]):
+    """Итог шага обвязки: прежняя пара `(ok, вывод)` и коды исхода полями — по ним,
+    а не по словам вывода, решают вызывающие. `how` — слово строки-итога скрипта
+    (`link: …`, `uplink: …` — его отдаёт служба хоста); `why` — почему шаг не
+    исполнен, когда отказал не скрипт: `BUSY`, `TIMEOUT`, `REFUSED`; скрипт
+    ответил сам (успехом или отказом) — пусто. Пара остаётся парой: распаковка и
+    сравнение с `(ok, вывод)` — как прежде."""
+    how: str
+    why: str
+
+    def __new__(cls, ok: bool, out: str, *, how: str = "", why: str = "") -> "Ran":
+        self = super().__new__(cls, (ok, out))
+        self.how, self.why = how, why
+        return self
+
+
+def refused_ran(e: Exception) -> Ran:
+    """Отказ фасада парой: код причины — из имени отказа службы хоста (`code`), а не из текста."""
+    code = getattr(e, "code", "")
+    return Ran(False, str(e), why=code if code in (BUSY, TIMEOUT) else REFUSED)
+
+
 LOCK_BUSY = ("script", "ours")       # причины `busy` о замке обвязки: скрипт юнита или своя транзакция аплинка
 
 
@@ -57,7 +84,7 @@ _HOST_RE = re.compile(r"[A-Za-z0-9.-]{1,253}")
 _ADDR_CHARS_RE = re.compile(r"[0-9A-Fa-f:./]+")     # ipaddress пускает scope id (%…) — sh нет
 
 
-TIMEOUT_MARK = "не отработал за"
+TIMEOUT_MARK = "не отработал за"      # слова человеку о сроке; срок узнают по коду (`Ran.why`), не по ним
 
 
 # ── шлюзовое устройство: аплинк этой машины и решение скрипта ────────────────

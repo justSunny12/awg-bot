@@ -35,7 +35,7 @@ import logging
 import os
 from pathlib import Path
 
-from awgbot.common import config
+from awgbot.common import config, scriptout
 from awgbot.util import fsatomic, jsonfile
 from awgbot.infra.rsvsize import (  # noqa: F401 — размеры зоны: имена модуля для вызывающих
     DB_SIZE_CEIL, GUEST_MEM_FLOOR_MB, GUEST_PROC_MB, OPEN_MEM_FLOOR_MB, PKG_MEM_WARN_BYTES, STORE_CEIL_MB,
@@ -212,7 +212,7 @@ def _script_result(mode: str, got) -> str:
     if not got.ok:
         raise ZoneError("\n".join(got.out.splitlines()[-4:]) or f"скрипт зоны --{mode} отказал")
     for line in got.out.splitlines():
-        if line.strip() and not line.startswith("ВНИМАНИЕ"):     # предупреждения core уже записал
+        if line.strip() and not scriptout.is_warning(line):     # предупреждения core уже записал
             log.debug("резерв: зона --%s: %s", mode, line)
     return got.out
 

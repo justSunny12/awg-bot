@@ -128,7 +128,7 @@ def test_a_slot_script_refusal_is_ok_false_with_its_error_line(core_inproc):
 def test_a_slot_script_over_its_ceiling_is_named_in_words(core_inproc):
     core_inproc.host.on((SLOT,), HOST_TIMEOUT)
     assert coreclient.link().slot_run("rekey-commit", _slot()) == Script(
-        False, "", "скрипт routing-link-setup.sh не отработал за 110 с")
+        False, "timeout", "скрипт routing-link-setup.sh не отработал за 110 с")
 
 
 def test_another_host_refusal_of_the_slot_script_is_not_hidden(core_inproc):
@@ -278,7 +278,7 @@ def test_the_real_host_stops_a_script_over_its_ceiling(tmp_path, monkeypatch):
     monkeypatch.setattr(R, "SCRIPT_S", 0.3)
     scripts = _stub_script(tmp_path, S.SCRIPT, "sleep 30\n")
     got = S.Slot(LinuxHost(scripts=(scripts,)), scripts=scripts, conf_dir="/etc/amnezia/amneziawg").run("adopt", _slot())
-    assert got == Script(False, "", "скрипт routing-link-setup.sh не отработал за 0 с")
+    assert got == Script(False, "timeout", "скрипт routing-link-setup.sh не отработал за 0 с")
 
 
 # ── линк пары ────────────────────────────────────────────────────────────────
@@ -343,7 +343,7 @@ def test_a_failed_pair_script_hands_no_values(core_inproc):
 def test_a_pair_script_over_its_ceiling_is_named_in_words(core_inproc):
     core_inproc.host.on((PAIR,), HOST_TIMEOUT)
     assert coreclient.link().pair_run("join", _pair()) == PairScript(
-        False, "", "скрипт reserve-pair-setup.sh не отработал за 110 с", ())
+        False, "timeout", "скрипт reserve-pair-setup.sh не отработал за 110 с", ())
 
 
 @pytest.mark.parametrize("mode", ["rekey-revert", "adopt", "reassert", "down", "status", "--stage", ""])

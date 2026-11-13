@@ -1,6 +1,7 @@
 """_apply.py — канон своих списков от сервера: применение скриптом `sync`, догрузка адресов, повтор отложенного."""
 from __future__ import annotations
 
+import errno
 import json
 from typing import TYPE_CHECKING, Any
 
@@ -68,7 +69,7 @@ def apply_own_lists(o: "Own", body: Rec) -> Rec:
         ok, tail = g.run_lan_domain("sync", [], text=gwownlists.render_sync(items))
     except OSError as e:
         return own_store(o, digest, None, False,
-                         f"{WRITE_ERROR}: {g.os_error_text(e)}")
+                         f"{WRITE_ERROR}: {g.os_error_text(e)}", os_word=errno.errorcode.get(e.errno or 0, ""))
     if ok:
         # база — то, что реально записано: скрипт мог отбросить хост Endpoint
         written = h.own_local()
@@ -96,7 +97,7 @@ def own_fill(o: "Own", domains: list[str]) -> tuple[bool, str]:
         return False, f"файл для fill не записан: {g.os_error_text(e)}"
 
 
-def own_store(o: "Own", digest: str, canon: Rec | None, ok: bool, err: str) -> Rec:
+def own_store(o: "Own", digest: str, canon: Rec | None, ok: bool, err: str, os_word: str = "") -> Rec:
     db = o.p.db
     with db.transaction():
         if ok and canon is not None:
@@ -106,7 +107,7 @@ def own_store(o: "Own", digest: str, canon: Rec | None, ok: bool, err: str) -> R
             db.set_state(_OWN_DEFER_KEY, "")
             db.set_state(_OWN_FP_KEY, _events.files_fp(o))
         db.set_state(_OWN_ERR_KEY, err)
-        _nudge.nudge_note(db, o.p.times, o.clock, _OWN_NUDGE_KEY, err)
+        _nudge.nudge_note(db, o.p.times, o.clock, _OWN_NUDGE_KEY, err, os_word)
     return {"ok": ok, "hash": digest, "n": len((canon or {}).get("items") or {}), "error": err}
 
 

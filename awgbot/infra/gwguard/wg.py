@@ -219,9 +219,8 @@ def link_restart(iface: str) -> tuple[bool, str]:
     return True, "поднят"
 
 
-def link_applied_how(out: str) -> str:
-    """Что сделал --link-apply по его выводу: unchanged | syncconf | restarted | пусто."""
-    for line in reversed(out.splitlines()):
-        if line.startswith("link: "):
-            return line[6:].strip()
-    return ""
+def link_applied_how(got: object) -> str:
+    """Что сделал --link-apply: unchanged | syncconf | restarted | пусто. `got` — итог
+    `link_apply` как есть: слово строки-итога отдала служба хоста (`Ran.how`), вывод
+    заново не разбирается."""
+    return str(getattr(got, "how", "") or "")

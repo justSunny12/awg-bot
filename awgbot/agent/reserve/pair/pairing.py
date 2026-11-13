@@ -34,7 +34,7 @@ import secrets
 from awgbot.common import config, settings
 from awgbot.agent.kernel.transit import ServiceError
 from awgbot.agent.kernel import joinsas
-from awgbot.common import pairid1, pairtoken
+from awgbot.common import pairid1, pairtoken, tokenwire
 # набор имён обфускации нужен уже при импорте (_OBF_ENV): прежний util.wgkeys — реэкспорт этого модуля
 from awgbot.agent.kernel import keys as wgkeys
 
@@ -150,10 +150,10 @@ def reserve_accept_parse(self, text: str) -> dict:
     try:
         tok = pairtoken.decode(raw)
     except pairtoken.TokenError as e:
-        msg = str(e)
-        if "не приглашение" in msg:
+        # причину называет код разбора, а не слова его текста: правка фразы разбора ответ не меняет
+        if e.why == tokenwire.NOT_OURS:
             raise ServiceError("Это не приглашение в резерв")
-        if "формата" in msg:
+        if e.why == tokenwire.NEWER:
             raise ServiceError("Приглашение другого формата — обнови бот")
         raise ServiceError("Приглашение повреждено — попроси переслать его заново")
     if tok.expires and tok.expires <= int(timeutil.now().timestamp()):

@@ -7,14 +7,16 @@
 процесса скрипту не достаётся. Здесь — перевод вызова и отказов словами:
 сервисы получают прежние тексты («не уложился в N с», «не отработал: ОШИБКА:
 …»), отказ самой службы хоста — общими словами (`corewords`), временный — с
-«повтори позже». Гостевой экземпляр этих скриптов не зовёт — отказ до core.
+«повтори позже». Что случилось, фасад узнаёт по кодам ответа (имя и причина
+отказа, `how` итога), а не по словам вывода: слова — только человеку.
+Гостевой экземпляр этих скриптов не зовёт — отказ до core.
 """
 from __future__ import annotations
 
 import re
 from typing import Mapping
 
-from awgbot.common import config
+from awgbot.common import config, scriptout
 from awgbot.infra import corewords
 
 SLOT = "скрипт линка"
@@ -23,7 +25,6 @@ GUEST_REFUSED = "гостевой экземпляр линками сервер
 # ключи слота, которые читает обвязка шлюза, а не скрипт линка: приходят общим словарём окружения слота
 _NOT_FOR_LINK = frozenset({"LAN_MODE", "LAN_SUBNETS", "RESOLVER"})
 _KEEPALIVE = re.compile(r"[0-9]{1,5}(-[0-9]{1,5})?")
-_TIMED_OUT = re.compile(r"скрипт \S+ не отработал за (\d+) с")
 
 
 class LinkScriptError(RuntimeError):
@@ -48,6 +49,8 @@ def _refused(what: str, e) -> LinkScriptError:
 def _call(label: str, mode: str, call):
     """Вызов core и разбор итога: отказ службы, срок, отказ скрипта —
     `LinkScriptError`; удался — ответ core. Гостя отводят вызывающие, до обращения."""
+    from awgbot.core.link.model import HOW_TIMEOUT
+    from awgbot.core.link.run import SCRIPT_S
     from awgbot.proto.errors import RemoteError
     what = f"{label} ({mode})"
     try:
@@ -58,12 +61,11 @@ def _call(label: str, mode: str, call):
         raise LinkScriptError(f"{what}: {e}") from None
     if got.ok:
         return got
-    late = _TIMED_OUT.fullmatch(got.out)
-    if late:
-        raise LinkScriptError(f"{what} не уложился в {late.group(1)} с")
+    if got.how == HOW_TIMEOUT:
+        # срок скрипту отмеряет служба хоста — его же и называем человеку
+        raise LinkScriptError(f"{what} не уложился в {int(SCRIPT_S)} с")
     # причину скрипт пишет строкой «ОШИБКА: …»; нет её — хвост вывода (в нём и сбои команд)
-    why = next((ln.strip() for ln in reversed(got.out.splitlines()) if ln.strip().startswith("ОШИБКА")), "")
-    raise LinkScriptError(f"{what} не отработал: " + (why or got.out.strip())[-200:])
+    raise LinkScriptError(f"{what} не отработал: " + (scriptout.error_line(got.out) or got.out.strip())[-200:])
 
 
 def slot(mode: str, env: Mapping[str, str] | None = None) -> None:

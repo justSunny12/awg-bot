@@ -27,7 +27,7 @@ from typing import Callable, Final, Mapping
 
 from awgbot.common import timeouts, wgconf
 from awgbot.core.os.applylock import ApplyLock
-from awgbot.core.link.model import OUT_MAX, Conf, EnvLine, Script, Transfer
+from awgbot.core.link.model import HOW_TIMEOUT, OUT_MAX, Conf, EnvLine, Script, Transfer
 from awgbot.core.os.host import Host, scrub
 from awgbot.core.os.jobs import Jobs
 from awgbot.core.job.model import Started
@@ -352,7 +352,7 @@ class GwLink:
             done = self._host.run([self._scripts + script, *args], timeout=timeout, env=env, ok=range(256))
         except ApiError as e:
             if e.name == "failed" and e.data.get("why") == "timeout":
-                return Script(False, "", f"скрипт {script} не отработал за {int(timeout)} с")
+                return Script(False, HOW_TIMEOUT, f"скрипт {script} не отработал за {int(timeout)} с")
             raise
         # вывод уходит агенту и в его журнал: `awg` при ошибке формата печатает строку конфига как есть
         out = scrub((done.out + done.err).strip())

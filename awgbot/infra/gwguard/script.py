@@ -1,12 +1,13 @@
 """script.py — скрипт обвязки шлюза под core: конфиг линка, транзакция аплинка,
 сопряжение. Агент отдаёт core конфиг параметрами (строки по белому списку
 `common/wgconf`), а не файлом или текстом; окружение скрипта core собирает из
-строк юнита обвязки сам. Итог — прежняя пара `(ok, вывод)`: вызывающие
-читают строку-итог `link: …` / `uplink: …` из вывода.
+строк юнита обвязки сам. Итог — прежняя пара `(ok, вывод)` с кодами исхода
+(`Ran`): слово строки-итога `link: …` / `uplink: …` — полем `how`, как его
+отдал core, причина несостоявшегося шага — полем `why`; вывод — человеку.
 
 Замок обвязки на транзакцию аплинка (`--uplink` … `--uplink-commit|revert`)
 теперь держит core (`gw_uplink_begin` … `gw_uplink_end`), агент его не берёт;
-занято — `GwGuardError` со словом «занята».
+занято — `GwGuardError` с признаком `later` и кодом `busy`.
 """
 from __future__ import annotations
 
@@ -14,7 +15,7 @@ from typing import Callable, Mapping, Sequence, TypeVar
 
 from awgbot.common import config, wgconf
 from awgbot.infra import gwguard as pkg
-from awgbot.infra.gwguard.common import core_refused
+from awgbot.infra.gwguard.common import BUSY, REFUSED, Ran, core_refused, refused_ran
 from awgbot.proto.errors import RemoteError
 
 T = TypeVar("T")
@@ -65,37 +66,45 @@ def _read(path: str) -> str:
         return f.read()
 
 
-def _result(got) -> tuple[bool, str]:
-    return bool(got.ok), str(got.out)
+def _result(got) -> Ran:
+    return Ran(bool(got.ok), str(got.out), how=str(got.how))
 
 
-def link_apply(path: str, timeout: int = 0, iface_nets: Sequence[str] = (), env_extra: dict | None = None) -> tuple[bool, str]:
+def link_apply(path: str, timeout: int = 0, iface_nets: Sequence[str] = (), env_extra: dict | None = None) -> Ran:
     """Поставить конфиг линка из файла агента режимом обвязки `--link-apply` у
     core: файл читается здесь, core получает строки по белому списку и ставит
-    (`syncconf` без перезапуска или down/up). (ok, вывод): в выводе строка
-    `link: unchanged|syncconf|restarted`. `timeout` — прежний параметр, срок
+    (`syncconf` без перезапуска или down/up). (ok, вывод), `how` —
+    `unchanged|syncconf|restarted` (строка `link: …` вывода); core занят —
+    `why == BUSY`. `timeout` — прежний параметр, срок
     держит core."""
     if config.GUEST:
-        return False, GUEST_REFUSED
+        return Ran(False, GUEST_REFUSED, why=REFUSED)
     try:
         conf = conf_lines(_read(path), "link")
     except OSError as e:
-        return False, f"конфиг линка не прочитан: {e}"
+        return Ran(False, f"конфиг линка не прочитан: {e}", why=REFUSED)
     except pkg.GwGuardError as e:
-        return False, str(e)
+        return refused_ran(e)
     nets = tuple(str(n) for n in iface_nets)
     try:
         return _result(_core("конфиг линка", lambda: _link().gw_link_apply(conf, nets, _env_lines(env_extra))))
     except pkg.GwGuardError as e:
-        return False, str(e)
+        return refused_ran(e)
 
 
-def uplink_begin(path: str, uplink_if: str, keys: Mapping[str, str], wait: float) -> tuple[bool, str]:
+def is_busy(got: object) -> bool:
+    """Шаг не исполнен, потому что занято — замок обвязки у чужого прогона или сама
+    служба хоста (соединения, исполнитель): ничего не тронуто, повтор имеет смысл.
+    `got` — итог шага как есть: причина названа кодом (`Ran.why`), слова не читаются."""
+    return getattr(got, "why", "") == BUSY
+
+
+def uplink_begin(path: str, uplink_if: str, keys: Mapping[str, str], wait: float) -> Ran:
     """Начать транзакцию аплинка у core: ключи признания — в юнит обвязки,
     конфиг из файла агента — скриптом `--uplink`; замок обвязки остаётся у
-    core до `uplink_finish`. Занято дольше `wait` с — `GwGuardError` («занята»);
+    core до `uplink_finish`. Занято дольше `wait` с — `GwGuardError` (`later`);
     конфиг не по форме или не прочитан — `GwGuardError`: core ещё не тронут.
-    (ok, вывод): `uplink: unchanged|installed|refused`."""
+    (ok, вывод), `how` — `unchanged|installed|refused` (строка `uplink: …`)."""
     from awgbot.core.unit.model import UnitEnvLine
     if config.GUEST:
         raise pkg.GwGuardError(GUEST_REFUSED)

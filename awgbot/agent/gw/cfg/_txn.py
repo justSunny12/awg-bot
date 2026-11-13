@@ -71,17 +71,18 @@ def apply_env_link(c: "Cfg", env: Rec, link_text: str | None) -> Rec:
                 rollback(c, before_unit, False, iface_nets)
                 return {"ok": False, "changed": changed, "error": f"конфиг линка не записан ({e})", "retry": False,
                         "how": ""}
-            ok, out = g.link_apply(s.link_next_path(), iface_nets=iface_nets)
-            how = g.link_applied_how(out) or ("syncconf" if ok else "")
+            applied = g.link_apply(s.link_next_path(), iface_nets=iface_nets)
+            ok, out = applied
+            how = g.link_applied_how(applied) or ("syncconf" if ok else "")
             if not ok:
                 log.warning("gateway: конфиг линка с сервера не применился: %s", out[-300:])
                 rollback(c, before_unit, prev_saved, iface_nets)
                 # обвязка занята чужим прогоном (core не дождался замка) или занят сам core (соединения,
                 # исполнитель) — ничего не тронуто: документ придёт снова; прежде скрипт сам ждал соседа
-                # до пяти минут
+                # до пяти минут. «Занято» называет код итога, а не слова вывода
                 return {"ok": False, "changed": changed,
                         "error": "конфиг линка: " + (out.splitlines()[-1] if out else "скрипт отказал"),
-                        "retry": "обвязка занята" in out or "служба хоста занята" in out, "how": ""}
+                        "retry": g.is_busy(applied), "how": ""}
             if how == "restarted":
                 # проба — сразу после перезапуска линка, до ожидания юнита: конфиг линка —
                 # не юнит, и его откат не «рестарт поверх идущего задания»
@@ -91,8 +92,9 @@ def apply_env_link(c: "Cfg", env: Rec, link_text: str | None) -> Rec:
                     rollback(c, before_unit, prev_saved, iface_nets)
                     return {"ok": False, "changed": changed, "error": err, "retry": False, "how": how}
         s.reasserted(time.monotonic())
-        ok, err = g.reassert()
-        if not ok and g.is_timeout(err):
+        asserted = g.reassert()
+        ok, err = asserted
+        if not ok and g.is_timeout(asserted):
             log.warning("gateway: конфигурация с сервера применяется дольше обычного: %s", err)
             state = s.unit_settled(300)
             if state == "activating":

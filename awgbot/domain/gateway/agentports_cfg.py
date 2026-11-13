@@ -236,17 +236,21 @@ class _Guard:
         from awgbot.infra import gwguard
         return gwguard.link_apply(path, **kw)
 
-    def link_applied_how(self, out: str) -> str:
+    def link_applied_how(self, got) -> str:
         from awgbot.infra import gwguard
-        return gwguard.link_applied_how(out)
+        return gwguard.link_applied_how(got)
+
+    def is_busy(self, got) -> bool:
+        from awgbot.infra import gwguard
+        return gwguard.is_busy(got)
 
     def reassert(self):
         from awgbot.infra import gwguard
         return gwguard.reassert()
 
-    def is_timeout(self, err: str) -> bool:
+    def is_timeout(self, got) -> bool:
         from awgbot.infra import gwguard
-        return gwguard.is_timeout(err)
+        return gwguard.is_timeout(got)
 
     def handshake_age(self, iface: str):
         from awgbot.infra import gwguard
@@ -264,9 +268,9 @@ class _Guard:
         from awgbot.infra import gwguard
         return gwguard.uplink_end(iface, **kw)
 
-    def uplink_applied_how(self, out: str) -> str:
+    def uplink_applied_how(self, got) -> str:
         from awgbot.infra import gwguard
-        return gwguard.uplink_applied_how(out)
+        return gwguard.uplink_applied_how(got)
 
     def uplink_conf_path(self, iface: str) -> str:
         from awgbot.infra import gwguard

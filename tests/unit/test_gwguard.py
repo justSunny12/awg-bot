@@ -499,5 +499,11 @@ def test_default_route_is_one_parse_for_device_and_gateway(core_inproc):
 
 
 def test_is_timeout_recognises_only_the_timeout_refusal():
-    assert gwguard.is_timeout(f"юнит обвязки {gwguard.TIMEOUT_MARK} 90 с")
-    assert not gwguard.is_timeout("systemctl не запустился: нет") and not gwguard.is_timeout("")
+    """Срок узнаётся по коду итога, а не по его словам: слова о сроке без кода — не срок,
+    код с любыми словами — срок."""
+    words = f"юнит обвязки {gwguard.TIMEOUT_MARK} 90 с"
+    assert gwguard.is_timeout(gwguard.Ran(False, words, why=gwguard.TIMEOUT))
+    assert gwguard.is_timeout(gwguard.Ran(False, "любые слова", why=gwguard.TIMEOUT))
+    assert not gwguard.is_timeout(gwguard.Ran(False, "systemctl не запустился: нет", why=gwguard.REFUSED))
+    assert not gwguard.is_timeout(gwguard.Ran(False, words, why=gwguard.REFUSED))
+    assert not gwguard.is_timeout((False, words)) and not gwguard.is_timeout(words) and not gwguard.is_timeout("")

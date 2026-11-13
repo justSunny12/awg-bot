@@ -53,6 +53,7 @@ class _Host:
         self.fail_up = ""
         monkeypatch.setattr(quoprobe, "standing", lambda: sorted(self.standing))
         monkeypatch.setattr(quoprobe, "up", self._up)
+        monkeypatch.setattr(quoprobe, "raised", lambda name, conf, port=0: self._up(name, conf, port) != quoprobe.UP_SAME)
         monkeypatch.setattr(quoprobe, "down", self._down)
         monkeypatch.setattr(quoprobe, "wipe", self._wipe)
 

@@ -68,8 +68,9 @@ def locks(c: "Cfg", flock_wait: float) -> Iterator[None]:
 
 
 def busy_if_locked(e: Exception) -> None:
-    """Отказ «повторить позже» (обвязка занята, core не запущен) — Busy, прочее — как есть."""
-    if getattr(e, "later", False) or "занята" in str(e):
+    """Отказ «повторить позже» (обвязка занята, core не запущен) — Busy, прочее — как есть.
+    «Позже» — признак отказа (`later`), его слова не читаются."""
+    if getattr(e, "later", False):
         raise Busy(str(e)) from None
 
 
@@ -165,7 +166,8 @@ def _txn(c: "Cfg", value: Rec, iface: str, nxt: str, txn: str) -> Rec:
     # остаётся у core до uplink_finish — поэтому после удавшегося начала итог зовётся всегда
     keys = {"GATEWAY_PUBKEY": value.get("pubkey", ""), "GATEWAY_PREV_PUBKEY": value.get("prev_pubkey", "")}
     try:
-        ok, out = g.uplink_begin(nxt, iface, keys, float(up.flock_wait))
+        begun = g.uplink_begin(nxt, iface, keys, float(up.flock_wait))
+        ok, out = begun
     except g.error as e:
         if getattr(e, "later", False):     # занята или core не запущен: до core не дошло — ничего не тронуто
             tidy(c)
@@ -180,12 +182,12 @@ def _txn(c: "Cfg", value: Rec, iface: str, nxt: str, txn: str) -> Rec:
         why = reason(out)
         # отказ до установки скрипт называет итогом «uplink: refused» — на диске ничего, но замок
         # у core: итог (без копии — «unchanged») его отпускает
-        refused = g.uplink_applied_how(out) == "refused"
+        refused = g.uplink_applied_how(begun) == "refused"
         back = c.uplink.back(iface, txn)
         log.warning("gateway: конфиг аплинка с сервера не применился: %s", why)
         return {"ok": False, "error": why, "back_why": up.back_why,
                 "state": "refused" if refused and back == "ok" else back_state(back)}
-    if g.uplink_applied_how(out) == "installed" and not _uplinkback.probe(c, iface):
+    if g.uplink_applied_how(begun) == "installed" and not _uplinkback.probe(c, iface):
         back = c.uplink.back(iface, txn)
         return {"ok": False, "error": f"аплинк не поднялся за {UPLINK_PROBE_SECONDS} с",
                 "back_why": up.back_why, "state": back_state(back)}

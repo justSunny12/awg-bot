@@ -265,8 +265,8 @@ def test_a_key_printed_by_the_reserve_script_does_not_leave_core(tmp_path):
 def test_a_script_over_its_ceiling_is_named_in_words(tmp_path):
     g = _Gw(tmp_path)
     g.host.on((RSV,), HOST_TIMEOUT)
-    assert g.gw.rsv("down", "") == Script(False, "", "скрипт reserve-gw-setup.sh не отработал за 90 с")
-    assert g.gw.rsv_up(_conf(CONF, "rsvlink"), ()) == Script(False, "", "скрипт reserve-gw-setup.sh не отработал за 90 с")
+    assert g.gw.rsv("down", "") == Script(False, "timeout", "скрипт reserve-gw-setup.sh не отработал за 90 с")
+    assert g.gw.rsv_up(_conf(CONF, "rsvlink"), ()) == Script(False, "timeout", "скрипт reserve-gw-setup.sh не отработал за 90 с")
 
 
 def test_another_host_refusal_is_not_hidden(tmp_path):

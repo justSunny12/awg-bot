@@ -150,9 +150,10 @@ def own_lists_state_line(own: dict) -> str:
     if state in ("failed", "old_script"):
         err = own.get("err") or "скрипт старого образца — обвязка перевыставляется"
         detail = failure_detail("Не применились", err)
-        # поломка записи (нет места) чинится не обвязкой — хвост только отказу скрипта
+        # поломка записи (нет места) чинится не обвязкой — хвост только отказу скрипта; что места
+        # нет, говорит код причины (слово errno), а не слова ошибки
         if err.startswith(WRITE_ERROR):
-            tail = " — освободи место на шлюзе" if "нет места" in err else ""
+            tail = " — освободи место на шлюзе" if own.get("err_os") == "ENOSPC" else ""
         else:
             tail = "" if state == "old_script" else OWN_FAIL_TAIL
         return "⚠️ " + _e(detail[:1].upper() + detail[1:]) + tail

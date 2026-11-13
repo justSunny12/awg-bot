@@ -120,9 +120,9 @@ def decode(text: str) -> PairToken:
         jc, jmin, jmax, s4, hs, p = tw.unpack_obf(body, p)
         awg_gen = body[p]; p += 1
     except (IndexError, struct.error, UnicodeDecodeError, ValueError) as e:
-        raise TokenError(_DAMAGED) from e
+        raise TokenError(_DAMAGED, tw.DAMAGED) from e
     if p != len(body) or len(inviter_pub) != 32 or len(peer_priv) != 32 or not tw.host_ok(host):
-        raise TokenError(_DAMAGED)
+        raise TokenError(_DAMAGED, tw.DAMAGED)
     return PairToken(version=version, pair_id=pair_id, expires=expires, host=host, pair_port=pair_port,
                      peer_addr=peer_addr, inviter_pub=inviter_pub, peer_priv=peer_priv,
                      jc=jc, jmin=jmin, jmax=jmax, s=s4, h=hs, awg_gen=awg_gen)

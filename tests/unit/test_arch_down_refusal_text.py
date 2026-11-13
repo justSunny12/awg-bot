@@ -43,13 +43,13 @@ SCOPE = (AGENT, "awgbot/infra/")
 DECISIONS_LIST = ROOT / "tests" / "fixtures" / "arch_down_text_decisions.txt"
 NOTE = "  # "
 
-DECISIONS_CEILING = 14                                  # строк перечня без пояснения — только вниз
+DECISIONS_CEILING = 3                                   # строк перечня без пояснения — только вниз
 EXCUSED_CEILING = 10                                    # строк с пояснением (ложные срабатывания) — только вниз
 DETAIL_TEXTS = 35                                       # `detail=str(…)` и `via=str(…)` в агенте — только вниз
 # литералов с кириллицей в `raise` и `return`, по подпакетам агента — только вниз
 CYRILLIC_RESULTS = {"awgbot/agent/(корень)": 4, "awgbot/agent/backups": 21, "awgbot/agent/blocks": 1,
                     "awgbot/agent/channels": 11, "awgbot/agent/configs": 2, "awgbot/agent/devices": 4,
-                    "awgbot/agent/gw": 74, "awgbot/agent/identity": 3, "awgbot/agent/kernel": 60,
+                    "awgbot/agent/gw": 72, "awgbot/agent/identity": 3, "awgbot/agent/kernel": 60,
                     "awgbot/agent/migration": 13, "awgbot/agent/reserve": 362, "awgbot/agent/routing": 22,
                     "awgbot/agent/slots": 54, "awgbot/agent/subscription": 4, "awgbot/agent/traffic": 2,
                     "awgbot/agent/updates": 30, "awgbot/agent/users": 3}

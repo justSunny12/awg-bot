@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Final
 
 from awgbot.agent.gw._kit import Rec, log
 from awgbot.agent.gw.cfg import _decide
+from awgbot.common import scriptout
 from awgbot.proto import events as ev
 from awgbot.render.gateway import doc as _doc_words
 
@@ -35,14 +36,10 @@ def back_state(back: str) -> str:
 
 
 def reason(out: str) -> str:
-    """Причина отказа из вывода скрипта: последняя строка «ОШИБКА…», иначе
-    последняя строка, кроме итога «uplink: …»."""
-    lines = [ln.strip() for ln in (out or "").splitlines() if ln.strip()]
-    for ln in reversed(lines):
-        if ln.startswith("ОШИБКА"):
-            return ln
-    rest = [ln for ln in lines if not ln.startswith("uplink: ")]
-    return rest[-1] if rest else "скрипт отказал"
+    """Причина отказа из вывода скрипта — человеку и в журнал: строка причины,
+    иначе последняя строка, кроме итога «uplink: …» (виды строк скрипта —
+    `common/scriptout`); решений по ней не принимают."""
+    return scriptout.said(out, "uplink") or "скрипт отказал"
 
 
 def back(c: "Cfg", iface: str, txn: str) -> str:

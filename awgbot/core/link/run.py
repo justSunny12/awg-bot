@@ -20,7 +20,7 @@ import re
 from typing import Callable, Final, Iterable, Mapping
 
 from awgbot.common import timeouts
-from awgbot.core.link.model import OUT_MAX, Script
+from awgbot.core.link.model import HOW_TIMEOUT, OUT_MAX, Script
 from awgbot.core.os.gate import Gate
 from awgbot.core.os.host import Done, Host, scrub
 from awgbot.proto.errors import ApiError, invalid
@@ -131,7 +131,7 @@ def run(on: Host, scripts: str | None, script: str, mode: str, env: Mapping[str,
     """Режим скрипта под замком своего скрипта. Итог — `Script` (вывод вычищен
     от ключей до обрезки хвоста, `how` — слово последней строки-итога) и сам
     исход программы (вызывающему, которому нужны значения из вывода; срок вышел
-    — `None`). Отказ скрипта — не отказ операции: `ok=False`, решает агент."""
+    — `None`, а `how` — `HOW_TIMEOUT`). Отказ скрипта — не отказ операции: `ok=False`, решает агент."""
     if scripts is None:
         raise ApiError("unavailable", {"why": "scripts"})
     with gate:
@@ -139,7 +139,7 @@ def run(on: Host, scripts: str | None, script: str, mode: str, env: Mapping[str,
             done = on.run([scripts + script, f"--{mode}"], timeout=SCRIPT_S, env=env, ok=range(256))
         except ApiError as e:
             if e.name == "failed" and e.data.get("why") == "timeout":
-                return Script(False, "", f"скрипт {script} не отработал за {int(SCRIPT_S)} с"), None
+                return Script(False, HOW_TIMEOUT, f"скрипт {script} не отработал за {int(SCRIPT_S)} с"), None
             raise
     out = scrub((done.out + done.err).strip())
     m = None

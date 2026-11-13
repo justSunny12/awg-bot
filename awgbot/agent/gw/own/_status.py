@@ -3,9 +3,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Final
 
-from awgbot.agent.gw.own import _events
+from awgbot.agent.gw.own import _events, _nudge
 from awgbot.agent.gw.own._ports import Check, Rec
-from awgbot.agent.gw.own.keys import _OWN_ERR_KEY, _OWN_REJ_KEY
+from awgbot.agent.gw.own.keys import _OWN_ERR_KEY, _OWN_NUDGE_KEY, _OWN_REJ_KEY
 from awgbot.common.gwchan import gwchecks as gc
 from awgbot.common.gwchan import gwownlists
 from awgbot.common.gwchan.gwchecks import failure_detail
@@ -28,6 +28,8 @@ def own_status(o: "Own") -> tuple[Rec, list[Check]]:
     p = _events.pending_raw(o)
     info["pending"] = len(p.get("ev") or [])
     info["err"] = db.get_state(_OWN_ERR_KEY) or ""
+    # причина поломки записи — кодом (слово errno): экран выбирает совет по нему, а не по словам ошибки
+    info["err_os"] = _nudge.noted_os(db.get_state_json(_OWN_NUDGE_KEY, {}), info["err"])
     info["rej"] = db.get_state_json(_OWN_REJ_KEY, [])
     info["synced"] = bool(h.own_base())
     online = bool(getattr(o.p.mem.attr("channel", None), "online", False))

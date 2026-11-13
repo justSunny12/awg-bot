@@ -61,6 +61,7 @@ def gw(tmp_path, clock, monkeypatch):
         return "up: same" if same else "up: ok"
     monkeypatch.setattr(quoprobe, "standing", lambda: sorted(standing))
     monkeypatch.setattr(quoprobe, "up", up)
+    monkeypatch.setattr(quoprobe, "raised", lambda name, conf, port=0: up(name, conf, port) != quoprobe.UP_SAME)
     monkeypatch.setattr(quoprobe, "down", lambda name: standing.pop(name, None) and "down: ok")
     monkeypatch.setattr(quoprobe, "wipe", lambda: standing.clear() or "wipe: ok")
     d = Database(tmp_path / "gw.db")

@@ -116,6 +116,17 @@ def test_probe_of_garbage_is_a_quo_error_without_the_key_in_the_text():
 
 # ── up / down / wipe ─────────────────────────────────────────────────────────
 
+def test_raised_tells_a_fresh_probe_from_a_standing_one_by_the_outcome_word(core, monkeypatch):
+    """«Поднят заново» или «стоял с тем же конфигом» — по слову итога службы хоста:
+    вывод с тем же словом посреди строк решения не меняет."""
+    assert quoprobe.raised("awgqah", CONF) is True
+    assert quoprobe.up("awgqah", CONF) == quoprobe.UP_SAME, "слово итога службы хоста изменилось"
+    assert quoprobe.raised("awgqah", CONF) is False
+    from awgbot.core.link.model import Script
+    monkeypatch.setattr(quoprobe, "_call", lambda what, call: Script(True, "up: ok", "the same as before\nup: ok"))
+    assert quoprobe.raised("awgqar", CONF) is True, "решение принято по слову в выводе"
+
+
 def test_up_keeps_the_conf_private_and_the_key_off_the_programs(core):
     assert quoprobe.up("awgqah", CONF) == "up: ok"
     assert _conf(core) == (CONF, 0o600), "конфиг зонда с ключом лёг не целиком или не 0600"

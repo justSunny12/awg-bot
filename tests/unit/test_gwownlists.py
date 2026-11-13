@@ -685,6 +685,54 @@ def test_a_full_disk_is_named_in_words_without_the_path(agent, host, monkeypatch
     assert detail == "не удалось применить. Ошибка записи файла: нет места на диске", detail
 
 
+def test_the_cause_of_a_write_failure_reaches_the_screen_as_a_code(agent, host, monkeypatch):
+    """Совет «освободи место» экран выбирает по слову errno, а не по словам ошибки:
+    слова о месте поменяли — совет остаётся; у иной поломки записи его нет."""
+    import errno
+    from awgbot.bot.texts.gateway import own_lists_state_line
+    from awgbot.infra import gwguard
+    _synced(agent, host, {"a.com": "vpn"})
+    monkeypatch.setitem(gwguard._OS_ERRORS, "ENOSPC", "диск заполнен до отказа")
+    host.write_error = OSError(errno.ENOSPC, "No space left on device")
+    agent.apply_own_lists(_canon({"b.com": "vpn"}, ver=2))
+    info = agent.own_status()[0]
+    assert (info["err"], info["err_os"]) == ("ошибка записи файла: диск заполнен до отказа", "ENOSPC"), info
+    assert own_lists_state_line(info) == (
+        "⚠️ Не удалось применить. Ошибка записи файла: диск заполнен до отказа — освободи место на шлюзе")
+    host.write_error = OSError(errno.EROFS, "Read-only file system")
+    agent.apply_own_lists(_canon({"c.com": "vpn"}, ver=3))
+    info = agent.own_status()[0]
+    assert (info["err"], info["err_os"]) == ("ошибка записи файла: диск только для чтения", "EROFS"), info
+    assert own_lists_state_line(info) == "⚠️ Не удалось применить. Ошибка записи файла: диск только для чтения"
+
+
+def test_the_former_words_about_space_keep_their_hint_and_do_not_choose_it():
+    from awgbot.bot.texts.gateway import own_lists_state_line
+    full = {"active": True, "state": "failed", "err": "ошибка записи файла: нет места на диске"}
+    assert own_lists_state_line({**full, "err_os": "ENOSPC"}) == (
+        "⚠️ Не удалось применить. Ошибка записи файла: нет места на диске — освободи место на шлюзе")
+    assert own_lists_state_line(full) == "⚠️ Не удалось применить. Ошибка записи файла: нет места на диске", \
+        "совет выбран по словам ошибки"
+
+
+def test_the_cause_code_is_added_to_a_failure_noted_without_it(agent, host):
+    """Отказ записан прежним выпуском без слова errno: тот же отказ повторился — слово
+    дописано, время отказа (от него считается просьба повтора) прежнее."""
+    import errno
+    import json
+    _synced(agent, host, {"a.com": "vpn"})
+    host.write_error = OSError(errno.ENOSPC, "No space left on device")
+    agent.apply_own_lists(_canon({"b.com": "vpn"}, ver=2))
+    key = type(agent)._OWN_NUDGE_KEY
+    noted = json.loads(agent.db.get_state(key))
+    agent.db.set_state(key, json.dumps({"err": noted["err"], "since": "2026-01-01T00:00:00+00:00", "asked": ""}))
+    assert agent.own_status()[0]["err_os"] == ""
+    agent.apply_own_lists(_canon({"b.com": "vpn"}, ver=2))
+    again = json.loads(agent.db.get_state(key))
+    assert (again["os"], again["since"]) == ("ENOSPC", "2026-01-01T00:00:00+00:00"), again
+    assert agent.own_status()[0]["err_os"] == "ENOSPC"
+
+
 # ── fill: адреса новых «в туннель» — после sync, фоном ──────────────────────
 
 def test_new_tunnel_domains_go_to_the_fill_list_and_nothing_else(agent, host):

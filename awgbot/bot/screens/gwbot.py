@@ -70,7 +70,7 @@ def status_shape(v: Status) -> SimpleNamespace:
 
 def own_shape(o: OwnState) -> dict[str, Any]:
     """Синхронизация своих списков — словарём, как её отдавал прежний слой."""
-    return {"active": o.active, "state": o.state, "pending": o.pending, "err": o.err,
+    return {"active": o.active, "state": o.state, "pending": o.pending, "err": o.err, "err_os": o.err_os,
             "rej": [[r.domain, r.why] for r in o.rej]}
 
 

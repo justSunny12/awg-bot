@@ -53,7 +53,8 @@ def own_state(own: Rec) -> OwnState:
     return OwnState(active=bool(own.get("active")), state=_str(own.get("state")), pending=_int(own.get("pending")),
                     err=_str(own.get("err")),
                     rej=tuple(Rejected(domain=_str(r[0]), why=_str(r[1])) for r in rej
-                              if isinstance(r, (list, tuple)) and len(r) >= 2))
+                              if isinstance(r, (list, tuple)) and len(r) >= 2),
+                    err_os=_str(own.get("err_os")))
 
 
 def _smb(svc: Rec) -> Smb:
