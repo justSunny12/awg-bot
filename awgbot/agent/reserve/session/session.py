@@ -22,6 +22,7 @@ from awgbot.common import pairproto
 
 
 from awgbot.agent.reserve.pair.floor import st_below_floor
+from awgbot.agent.reserve.session import hostmem
 from awgbot.agent.reserve.pair.state import _LOCK, PAIR_SENT_MEM, PAIR_SENT_NOT_SESSION, PAIR_SENT_VIEW
 from awgbot.proto import events as ev
 import logging
@@ -40,6 +41,7 @@ hostfiles: Any = None                               # awgbot.infra.hostfiles —
 wgconf: Any = None                                  # awgbot.util.wgconf — в момент вызова
 ReserveSessionMixin: Any = None                     # прежний класс-примесь: собирает прежний путь
 
+reserve_mem_free_mb = hostmem.reserve_mem_free_mb     # статическим методом примеси: прежний путь берёт имя отсюда
 PAIR_CONFIRM_S = 10 * 60          # пара без первой сессии на новых ключах дольше — снимается
 
 
@@ -188,17 +190,6 @@ def _jrn_st_part(self) -> dict:
             keep["guest_last"] = self._keep_guest_int("last")
         out["keep"] = keep
     return out
-
-def reserve_mem_free_mb() -> int:
-    """Доступная память хоста (MemAvailable), МБ; не прочитать — 0 (без строки)."""
-    try:
-        with open("/proc/meminfo", encoding="ascii", errors="replace") as f:
-            for line in f:
-                if line.startswith("MemAvailable:"):
-                    return int(line.split()[1]) // 1024
-    except (OSError, ValueError, IndexError):
-        pass
-    return 0
 
 def reserve_guest_online_set(self, n: int) -> None:
     """Число устройств основы на связи у гостя (локальный канал) — в st основе («там M»)."""
