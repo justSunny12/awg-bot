@@ -3,9 +3,10 @@
 Та же роль gateway, что у `run_gateway`, минус Telegram: токена бота у шлюза
 нет — администратор подключил его «Без бота» или убрал бота с сервера AWG.
 Настройки ведёт сервер AWG каналом конфигурации, вопросы документа ждут
-`awg-bot ask` на шлюзе (сокет агента), уведомления — письмом и в журнал
-(`runtime/gwmail`). Отметку жизни для сторожа обновления ставит подписанное
-слово сервера в канале.
+`awg-bot ask` на шлюзе (сокет агента), события очереди — письмом и в
+`awg-bot events --pending` (`runtime/eventmail`), уведомления, ещё не ставшие
+событиями, — письмом и в журнал (`runtime/gwmail`). Отметку жизни для сторожа
+обновления ставит подписанное слово сервера в канале.
 
 Вся цепочка импортов этого входа без aiogram и без пакета бота: шлюзу без бота
 они не нужны, и процесс без них собирается целиком.
@@ -58,10 +59,14 @@ async def run_gateway_nobot() -> None:
     from awgbot.runtime import eventmail
     eventmail.wire_nobot(services, lambda: config.TZ, asyncio.get_running_loop())
     mail = gwmail.Mailbox(services)
+    # замечания при запуске — событием очереди: письма по ним нет, как и прежде; ждут
+    # `awg-bot events --pending`
+    from awgbot.proto import events as ev
     try:
         warns = await asyncio.to_thread(preflight.collect_warnings_gateway, services)
         if warns:
-            await mail.say(preflight.format_warnings(warns))
+            await asyncio.to_thread(services.agent.events.emit, ev.evt_health_startup_remarks, "",
+                                    {"remarks": preflight.remark_lines(warns)})
     except Exception as e:                               # noqa: BLE001
         log.warning("gateway preflight warnings: %s", e)
     # итог самообновления — приёмнику: чата с окнами обновления у шлюза без бота нет

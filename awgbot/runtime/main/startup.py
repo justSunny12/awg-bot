@@ -147,15 +147,21 @@ async def _sync_bot_identity(bot: Bot, db: Database) -> bool:
     return True
 
 
-async def _announce_reboot(bot, db, who: str) -> None:
+async def _announce_reboot(bot, db, who: str, *, gateway_events=None) -> None:
     """«Хост перезагружен, запуск успешен» — после всех проверок старта. Только
     когда хост действительно перезагружался (boot_id сменился), не на каждый
-    рестарт сервиса."""
+    рестарт сервиса. `gateway_events` — очередь событий шлюза: шлюз называет
+    событие (слова — шаблон интерфейса); сервер пока говорит прежним уведомлением."""
     from awgbot.runtime import hostboot
     try:
         if not await asyncio.to_thread(hostboot.reboot_detected, db):
             return
         import socket
+        if gateway_events is not None:
+            from awgbot.proto import events as ev
+            await asyncio.to_thread(gateway_events.emit, ev.evt_health_host_rebooted, "gateway",
+                                    {"host": socket.gethostname()})
+            return
         from awgbot.bot.notifier import notify_one
         from awgbot.bot import texts
         await notify_one(bot, config.ADMIN_ID, texts.host_rebooted(socket.gethostname(), who))

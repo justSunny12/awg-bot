@@ -88,7 +88,8 @@ async def _update_result(services, bot):
 
 async def _rebooted(services, bot):
     from awgbot.runtime import main
-    await main._announce_reboot(bot, services.db, "агента")
+    # шлюз говорит о перезагрузке событием очереди: в чат его доставит такт интерфейса после шага
+    await main._announce_reboot(bot, services.db, "агента", gateway_events=services.agent.events)
 
 
 _SMB_PEERS = ["naspi5", "backup", "Time Machine", "<b>x</b>", "media"]

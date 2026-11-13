@@ -126,11 +126,13 @@ async def run_gateway() -> None:
     services.agent.events.on_emitted(events_adapter.wake)
     _bgtask.spawn(events_adapter.run(), name="events-telegram")
 
+    # замечания при запуске — событием очереди (слова — шаблон интерфейса), как у шлюза без бота
+    from awgbot.proto import events as ev
     try:
         warns = await asyncio.to_thread(preflight.collect_warnings_gateway, services)
         if warns:
-            from awgbot.bot.notifier import notify_one
-            await notify_one(bot, config.ADMIN_ID, preflight.format_warnings(warns))
+            await asyncio.to_thread(services.agent.events.emit, ev.evt_health_startup_remarks, "",
+                                    {"remarks": preflight.remark_lines(warns)})
     except Exception as e:                               # noqa: BLE001
         log.warning("gateway preflight warnings: %s", e)
 
@@ -157,7 +159,8 @@ async def run_gateway() -> None:
     except Exception as e:                               # noqa: BLE001
         log.warning("gateway send_first_panel: %s", e)
 
-    await pkg._announce_reboot(bot, services.db, "агента")
+    # перезагрузка хоста — событием очереди; у шлюза без бота её не говорят (там вход её не зовёт)
+    await pkg._announce_reboot(bot, services.db, "агента", gateway_events=services.agent.events)
     try:
         if not token_dead and await asyncio.to_thread(services.cfg_token_note_pending):
             from awgbot.bot.notifier import notify_one
