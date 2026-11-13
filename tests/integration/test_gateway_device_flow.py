@@ -154,7 +154,8 @@ def test_gateway_traffic_is_not_the_profiles_but_the_device_is_listed_first(
     assert t["rx_month"] == 5 and t["tx_month"] == 5, "трафик шлюза в профиле не считается"
     # лимит профиля не срабатывает от шлюза
     services.db.update_client_fields(admin.id, traffic_limit=1024)
-    notes = services.check_traffic_limits()
+    from tests import eventto
+    notes = eventto.sent(services, services.check_traffic_limits)
     assert not any("NASPi" in n.text for n in notes)
     assert services.db.get_device(pi.device_id).block_reason == 0
 

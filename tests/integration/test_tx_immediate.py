@@ -24,7 +24,7 @@ from awgbot.agent.blocks import ClientBlock
 from awgbot.util import timeutil
 from tests import statesql
 from awgbot.proto import events as ev
-from tests import eventkit
+from tests import eventto
 
 pytestmark = pytest.mark.integration
 
@@ -118,10 +118,10 @@ def test_expiry_tick_does_not_block_a_profile_extended_after_its_read(services, 
         return stale if calls["n"] == 1 else real(*a, **k)
 
     monkeypatch.setattr(services.db, "list_clients", once)
-    notes = services.check_expiry()
+    notes = eventto.fresh(services, services.check_expiry, ev.evt_subscription_expired)
     x = services.db.get_client(c.id)
     assert x.status != "expired" and int(x.block_reason) == 0
-    assert not eventkit.of(notes, ev.evt_subscription_expired), [n.text for n in notes]
+    assert notes == [], [(n.name, n.fields) for n in notes]
 
 
 def test_expiry_tick_still_expires_a_really_past_profile(services, make_active_client):

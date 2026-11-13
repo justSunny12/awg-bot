@@ -427,8 +427,20 @@ async def _deliver_events(services, bot) -> None:
     events = getattr(getattr(services, "agent", None), "events", None)
     if events is None or not events.pending():
         return
+    from awgbot.bot import notifier
+    from awgbot.common import config
     from tests import eventkit
-    await eventkit.deliver(services, bot)
+    paced = notifier.paced
+
+    async def in_order(items, fn) -> list:
+        # по порядку выпуска, по одному: параллельные отправки пачки приходят в чат снимка
+        # в порядке гонки нитей, и эталон шага из нескольких событий плавал бы от прогона к прогону
+        return [await fn(item) for item in items]
+    notifier.paced = in_order
+    try:
+        await eventkit.deliver(services, bot, tz=config.TZ)     # пояс показа — как у интерфейса в работе
+    finally:
+        notifier.paced = paced
 
 
 # ── снимок целиком ───────────────────────────────────────────────────────────

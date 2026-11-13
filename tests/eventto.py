@@ -50,3 +50,29 @@ def heard(services: object, step: Callable[[], object]) -> list[tuple[str, int]]
     for e in events:
         out += [(e.name, tg) for tg in accounts(services, e)]
     return out
+
+
+def sent(services: object, step: Callable[[], object]) -> list:
+    """Что шаг отправил бы в чат — по сообщению на аккаунт, по порядку: сначала уведомления, которые шаг
+    вернул (место ещё не переведено), — как есть, затем события, которые он выпустил, — так, как их
+    отправит интерфейс Telegram: `tg_id`, `text` (шаблон; ссылки — адресами интерфейса, пояс — показа),
+    `markup`, `kind`, `variant`, `name`, `role`, `urgency`, `fields`. Для сквозных тестов, которым важно
+    само сообщение; событие остаётся в очереди."""
+    from types import SimpleNamespace
+
+    from awgbot.bot.events import href, markup
+    from awgbot.bot.events.adapter import Adapter
+    from awgbot.common import config
+    got: list = []
+
+    def run() -> None:
+        got.extend(step() or ())
+
+    events = fresh(services, run)
+    adapter = Adapter(None, services, tz=lambda: config.TZ, href=href.of(services))
+    out = [n for n in got if hasattr(n, "tg_id")]
+    for e in events:
+        text, keys = adapter._text(e), markup.of(e.actions, e.fields)
+        out += [SimpleNamespace(tg_id=tg, text=text, markup=keys, kind=e.kind, variant=e.variant, name=e.name,
+                                role=e.role, urgency=e.urgency, fields=e.fields) for tg in adapter._addresses(e)]
+    return out

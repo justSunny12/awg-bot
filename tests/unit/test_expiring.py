@@ -8,6 +8,7 @@ import datetime as dt
 import awgbot.common.config as cfg
 from awgbot.domain.services import Services
 from awgbot.util import timeutil
+from tests import eventto
 
 
 def test_expiring_limit_days_rule():
@@ -45,10 +46,10 @@ def test_month_never_gets_the_30_day_threshold(services, make_active_client, mon
     c = make_active_client("Месяц 31", tg_id=2010)
     _set_period(services, c, now, now + dt.timedelta(days=31), "month")   # 31 день > 30
     services.db.update_client_fields(c.id, status="active")
-    notes = services.check_expiry()
+    notes = eventto.sent(services, services.check_expiry)
     assert not any("30 дней" in n.text for n in notes)
     y = make_active_client("Год", tg_id=2011)
     _set_period(services, y, now - dt.timedelta(days=340), now + dt.timedelta(days=25), "year")
-    notes = services.check_expiry()
+    notes = eventto.sent(services, services.check_expiry)
     # порог «30 дней» проспали (осталось 25): уведомление называет остаток, а не подпись порога
     assert any("25 дней" in n.text for n in notes) and not any("30 дней" in n.text for n in notes)

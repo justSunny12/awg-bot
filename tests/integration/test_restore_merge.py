@@ -27,7 +27,7 @@ from awgbot.agent.blocks import ClientBlock, DeviceBlock
 from awgbot.util import timeutil
 
 from tests.integration._restore_merge_common import ADMIN, APP, _copy_files, _one, _sql, make_fresh, make_world
-from tests import statesql
+from tests import eventto, statesql
 from tests.integration import _identfile
 
 pytestmark = pytest.mark.integration
@@ -230,7 +230,8 @@ def test_on_a_new_server_a_subscription_that_expired_meanwhile_is_expired_withou
     from awgbot.infra.db import Database
     d = Database(res)
     try:
-        assert Services(d).check_expiry() == [], "после пересчёта задача сроков прислала уведомления снова"
+        svc = Services(d)
+        assert eventto.heard(svc, svc.check_expiry) == [], "после пересчёта задача сроков прислала уведомления снова"
     finally:
         d.close()
 

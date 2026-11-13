@@ -13,8 +13,6 @@ from awgbot.proto.types import Moment
 from awgbot.infra import awg
 from awgbot.infra import routing
 from awgbot.util import probenet
-from awgbot.domain.services.base import _e
-from awgbot.domain.services.types import Notification
 
 
 from awgbot.render import interface as _iface_words
@@ -78,7 +76,7 @@ class ReconcileMixin:
             result[p["pubkey"]] = ip
         return result
 
-    def reconcile_peers(self) -> list[Notification]:
+    def reconcile_peers(self) -> list:
         """Сверка живого конфига с БД (модуль агента peers, `sweep`). Пропавшие
         пиры → грациозный детект удаления (MISSING_SWEEPS_THRESHOLD сверок
         подряд). Неизвестные → карантин на служебном профиле + ТРЕВОГА админу.
@@ -90,30 +88,29 @@ class ReconcileMixin:
         вмешательство. Принять его молча означало бы узаконить чужой доступ.
 
         Порядок проходов, сверка по своему интерфейсу у каждого устройства и
-        пропуск нечитаемого конфига — у модуля. Здесь — уведомления о снятом
-        устройстве: админу (кроме служебного профиля) и держателю; о чужом
-        пире — событие администратору со звуком.
+        пропуск нечитаемого конфига — у модуля. Здесь — события: о снятом
+        устройстве — администратору (кроме служебного профиля) и держателю; о
+        чужом пире — администратору со звуком. Уведомлений не возвращает.
         """
+        from awgbot.domain.services import eventto      # пакет services сам собирается из этого миксина
         from awgbot.domain.services.agentwire import sweeping
         with sweeping(self.db):                       # счёт пропаж — одним запросом на проход
             swept = self.agent.peers.sweep()
-        notifications: list[Notification] = []
         for gone in swept.gone:
             client = self.db.get_client(gone.profile)
             if client and not client.is_service:
-                notifications.append(Notification(
-                    config.ADMIN_ID,
-                    _TXT_PEER_GONE.format(name=_e(gone.name), client=self.cl_link(client)),
-                    kind=ev.evt_interface_config_changed_outside, variant="peer_gone"))
+                self.agent.events.emit(ev.evt_interface_config_changed_outside, "peer_gone",
+                                       {"device": str(gone.name), "profile": eventto.ref(client)})
             holder = self.db.get_client(gone.holder) if gone.holder is not None else None
-            if holder is not None and holder.tg_id:
-                notifications.append(Notification(holder.tg_id, _TXT_FRIEND_DEVICE_GONE,
-                                                  kind=ev.evt_interface_config_changed_outside, variant="peer_gone"))
+            to = eventto.user(self, holder, "holder")     # у кого аккаунта Telegram нет — тому и прежде не писали
+            if to is not None:
+                self.agent.events.emit(ev.evt_interface_config_changed_outside, "peer_gone",
+                                       {"device": str(gone.name)}, to=[to])
         for unknown in swept.unknown:
             # срочное: это событие безопасности, а не информационная строка.
             # Тихие часы для него — не та цена, которую стоит платить за сон.
             self.agent.events.emit(ev.evt_interface_foreign_peer_found, "", {"address": str(unknown.address)})
-        return notifications
+        return []
 
     # ── Реконсиляция блокировок после перезагрузки хоста ─────────────────────
 

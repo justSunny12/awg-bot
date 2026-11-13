@@ -14,7 +14,7 @@ from awgbot.bot.handlers import settings as sh
 from awgbot.bot.callbacks import BlockCB, ClientCB, DeviceCB, PauseCB, SetCB
 from tests.conftest import FakeCallback, FakeMessage, FakeState
 from awgbot.proto import events as ev
-from tests import eventkit
+from tests import eventkit, eventto
 
 pytestmark = pytest.mark.e2e
 ADMIN = config.ADMIN_ID
@@ -346,11 +346,14 @@ async def test_own_block_does_not_notify_the_one_who_pressed(services, fake_bot,
     dev = services.add_device(c.id, "Телефон")
     code = services.make_device_friendly(dev.device_id)
     services.activate_friend(code, tg_id=4201)
-    notes = services.block_device_manual(dev.device_id, DeviceBlock.USER, True, actor_tg=4200)
+    notes = eventto.sent(services, lambda: services.block_device_manual(dev.device_id, DeviceBlock.USER, True,
+                                                                        actor_tg=4200))
     assert [n.tg_id for n in notes] == [4201], notes
     assert eventkit.names(notes) == ["evt_profile_blocked.device_by_owner"], notes[0].text
-    notes = services.unblock_device_manual(dev.device_id, DeviceBlock.USER, True, actor_tg=4201)
+    notes = eventto.sent(services, lambda: services.unblock_device_manual(dev.device_id, DeviceBlock.USER, True,
+                                                                          actor_tg=4201))
     assert [n.tg_id for n in notes] == [4200], "держатель снял свой блок — владельцу сообщаем, ему нет"
-    notes = services.block_device_manual(dev.device_id, DeviceBlock.ADMIN_NOTIFIED, True, actor_tg=ADMIN)
+    notes = eventto.sent(services, lambda: services.block_device_manual(dev.device_id, DeviceBlock.ADMIN_NOTIFIED,
+                                                                        True, actor_tg=ADMIN))
     assert sorted(n.tg_id for n in notes) == [4200, 4201]
     assert eventkit.to(notes, ev.evt_profile_blocked, "device_by_admin").count(4201) == 1, [n.text for n in notes]

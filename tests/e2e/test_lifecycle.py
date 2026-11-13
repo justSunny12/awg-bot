@@ -6,6 +6,8 @@ import pytest
 from awgbot.agent.blocks import ClientBlock, DeviceBlock
 from awgbot.agent.enums import SubStatus
 from awgbot.util import timeutil
+from awgbot.proto import events as ev
+from tests import eventto
 
 pytestmark = pytest.mark.e2e
 
@@ -26,14 +28,14 @@ def test_full_happy_path_expire_then_extend(services, fake_awg, make_active_clie
 
     # истечение → блокировка устройства и пользователя, DROP наложен
     _expire(services.db, client.id)
-    notes = services.check_expiry()
+    said = eventto.heard(services, services.check_expiry)
     fresh = services.db.get_client(client.id)
     dev = services.db.get_device(dc.device_id)
     assert fresh.status == SubStatus.EXPIRED
     assert int(fresh.block_reason) & int(ClientBlock.EXPIRY)
     assert int(dev.block_reason) & int(DeviceBlock.EXPIRY)
     assert dc.address in fake_awg.blocked
-    assert any(n.tg_id == 500 for n in notes)              # пользователю — уведомление
+    assert any(tg == 500 for _, tg in said)                # пользователю — уведомление
 
     # продление → снятие EXPIRY, DROP снят, статус active
     result = services.extend_period(client.id, "year", keep_remainder=False)
@@ -65,17 +67,17 @@ def test_expiry_threshold_notification_with_grace_offer(services, make_active_cl
         period_start=timeutil.to_iso(now - datetime.timedelta(days=300)),
         period_end=timeutil.to_iso(now + datetime.timedelta(minutes=60)),
         status=SubStatus.ACTIVE)
-    notes = services.check_expiry()
-    client_notes = [n for n in notes if n.tg_id == 501]
+    notes = eventto.fresh(services, services.check_expiry, ev.evt_subscription_expires_soon)
+    client_notes = [n for n in notes if eventto.accounts(services, n) == [501]]
     assert client_notes, "пользователю должно прийти пред-уведомление об истечении"
     # предложение отсрочки прикреплено (годовой период, grace ещё не брали)
-    assert any(n.grace_offer_client_id == client.id for n in client_notes)
+    assert any(n.variant == "grace_offer" and n.fields["profile"]["id"] == client.id for n in client_notes)
 
 
 def test_expiry_idempotent_second_run_no_duplicate(services, make_active_client):
     client = make_active_client(tg_id=502, period_kind="year")
     _expire(services.db, client.id)
-    first = services.check_expiry()
-    second = services.check_expiry()          # уже EXPIRED → повторно не уведомляем
-    assert any(n.tg_id == 502 for n in first)
-    assert all(n.tg_id != 502 for n in second)
+    first = eventto.heard(services, services.check_expiry)
+    second = eventto.heard(services, services.check_expiry)    # уже EXPIRED → повторно не уведомляем
+    assert any(tg == 502 for _, tg in first)
+    assert all(tg != 502 for _, tg in second)

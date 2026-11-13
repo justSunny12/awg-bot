@@ -2,7 +2,7 @@
 
 Переходник: сроки решает и пишет модуль подписок агента
 (`self.agent.subscription`); здесь прежние имена, прежние типы ответа и
-уведомления по фактам такта."""
+события по фактам такта."""
 from __future__ import annotations
 
 import logging
@@ -10,9 +10,7 @@ import logging
 from awgbot.agent.blocks import DeviceBlock, ClientBlock
 from awgbot.agent.enums import FriendStatus
 from awgbot.agent.subscription import _expiry
-from awgbot.domain.services.types import Notification
 from awgbot.proto import events as ev
-from awgbot.domain.services.blocks import _friend_blocked_text
 from awgbot.domain.services.subscription.notes import notes
 
 log = logging.getLogger("awgbot.services")
@@ -21,20 +19,24 @@ log = logging.getLogger("awgbot.services")
 class ExpiryMixin:
     # ── Проверка сроков + уведомления (поток из ТЗ 7) ────────────────────────
 
-    def _block_client(self, client) -> list["Notification"]:
+    def _block_client(self, client) -> list:
         """Блокирует все устройства пользователя по причине EXPIRY (подписка истекла).
-        Ставит бит и пользователю. Возвращает уведомления друзьям переданных (active)
-        устройств — доступ приостановлен. Такт сроков и правка дат делают то же
-        внутри модуля подписок; здесь — для прежних мест вызова."""
-        notes_: list[Notification] = []
+        Ставит бит и пользователю. Держателям переданных (active) устройств —
+        событие «доступ приостановлен»; уведомлений не возвращает (пустой список).
+        Такт сроков и правка дат делают то же внутри модуля подписок; здесь — для
+        прежних мест вызова."""
+        from awgbot.domain.services import eventto      # пакет services сам собирается из этого миксина
         self._client_set_block(client.id, ClientBlock.EXPIRY)
         twins = self.db.twins_by_origin()
         for dev in self.db.list_devices(client.id):
             self._device_set_block(dev.id, DeviceBlock.EXPIRY, twins)
             if dev.friend_status == FriendStatus.ACTIVE and dev.friend_tg_id:
-                notes_.append(Notification(dev.friend_tg_id, _friend_blocked_text(dev.name, self.cl_link(client)),
-                                           kind=ev.evt_subscription_expired))
-        return notes_
+                to = eventto.holder(self, dev)
+                if to is not None:
+                    self.agent.events.emit(ev.evt_subscription_expired, "",
+                                           {"profile": eventto.ref(client), "device": eventto.ref(dev)},
+                                           to=[to], actions=[])
+        return []
 
     # ── истекающие подписки (панель админа) ──────────────────────────────────
 
@@ -55,5 +57,9 @@ class ExpiryMixin:
                 out.append((client, e.left_s))
         return out
 
-    def check_expiry(self) -> list[Notification]:
-        return notes(self, self.agent.subscription.expiry_tick().tell)
+    def check_expiry(self, *, tell: bool = True) -> list:
+        """Такт сроков: о чём сказать — событиями (уведомлений не возвращает).
+        `tell=False` — только пересчёт: слова такта выбрасываются (пересчёт на
+        собранной базе после слияния копии — о них уже говорили)."""
+        got = self.agent.subscription.expiry_tick()
+        return notes(self, got.tell) if tell else []

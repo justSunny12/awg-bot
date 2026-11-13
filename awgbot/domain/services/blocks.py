@@ -3,10 +3,11 @@ blocks.py — блокировки: биты причин, ручные блок
 изменение лимитов потребления с авто-разблокировкой.
 
 Причины блокировки и доступ в ядре исполняет модуль блокировок агента
-(`self.agent.blocks`); здесь — прежние сигнатуры (биты масок), прежние тексты
-уведомлений и прежние отказы. Кому сказать, модуль отвечает фактами (`Tell`):
-адрес — аккаунт Telegram профиля-адресата, текст — отсюда. Пределы трафика —
-у прежнего слоя: их модуль ещё не переехал.
+(`self.agent.blocks`); здесь — прежние сигнатуры (биты масок) и прежние
+отказы. Кому сказать, модуль отвечает фактами (`Tell`): о них — события
+участнику профиля-адресата (у кого аккаунта Telegram нет — тому и прежде не
+писали), слова — шаблоны интерфейса. Пределы трафика — у прежнего слоя: их
+модуль ещё не переехал.
 """
 from __future__ import annotations
 
@@ -22,6 +23,7 @@ from awgbot.agent.enums import PauseMode
 from awgbot.domain.services.types import Notification, ServiceError
 from awgbot.proto.errors import ApiError
 from awgbot.proto import events as ev
+from awgbot.proto.eventq import To
 from awgbot.proto.types import Bytes
 from awgbot.render import profile as _render
 
@@ -40,11 +42,6 @@ _friend_manual_blocked_text = _render.friend_manual_blocked_text
 _friend_manual_unblocked_text = _render.friend_manual_unblocked_text
 
 
-def _skip_actor(notes: list, actor_tg) -> list:
-    """Тому, кто нажал, о его же действии не сообщаем: итог он видит на экране."""
-    return [n for n in notes if not (actor_tg and n.tg_id == actor_tg)]
-
-
 # ── Тексты ручных блокировок (админ/пользователь) ────────────────────────────
 
 _manual_device_blocked_client = _render.manual_device_blocked_client
@@ -60,6 +57,12 @@ def _holder_blocked_owner_text(dev) -> str:
 def _holder_unblocked_owner_text(dev) -> str:
     from awgbot.util.textfmt.base import holder_link
     return _render.holder_unblocked_owner_text(holder_link(dev), dev.name)
+
+
+def _holder_name(dev) -> str:
+    """Как звать держателя в ссылке на его Telegram — то же имя, что у `holder_link`."""
+    from awgbot.util.textfmt.base import holder_name
+    return holder_name(dev)
 
 
 _manual_client_blocked = _render.manual_client_blocked
@@ -147,29 +150,40 @@ class BlocksMixin:
             return dev.friend_tg_id if dev.holder_client_id == tell.to else None
         return dev.owner_tg_id if dev.client_id == tell.to else None
 
+    def _to_of(self, tell: Tell, tg) -> "To | None":
+        """Адресат события по слову модуля: участник профиля-адресата в роли владельца
+        или держателя. `tg` — аккаунт, которому писало прежнее уведомление: его нет —
+        тому и прежде не писали."""
+        from awgbot.domain.services import eventto      # пакет services сам собирается из этого миксина
+        if not tg:
+            return None
+        pid = eventto.participant(self, int(tell.to))
+        return To("holder" if tell.side == "holder" else "user", pid) if pid > 0 else None
+
     def _device_notes(self, tells: list[Tell], dev, actor_tg, blocked: bool) -> list["Notification"]:
-        notes: list[Notification] = []
+        """Слова модуля об устройстве — событиями; уведомлений не возвращает (пустой список)."""
+        from awgbot.domain.services import eventto      # пакет services сам собирается из этого миксина
+        owner = {"id": int(dev.client_id), "name": str(getattr(dev, "owner_name", "") or "")}
+        holder = {"id": int(dev.holder_client_id or 0), "name": str(_holder_name(dev) or "")}
         for t in tells:
             tg = self._tg_of(t, dev)
-            if not tg:
+            if not tg or (actor_tg and tg == actor_tg):  # нажавшему — итог на экране (как `_skip_actor`)
                 continue
-            # «администратором» — только когда нажал администратор, и не на своём устройстве
-            by_admin = t.by == "admin" and bool(actor_tg)
-            if t.side == "owner" and blocked:
-                text = _holder_blocked_owner_text(dev) if t.by == "holder" \
-                    else _manual_device_blocked_client(dev.name, by_admin=by_admin)
-            elif t.side == "owner":
-                text = _holder_unblocked_owner_text(dev) if t.by == "holder" \
-                    else _manual_device_unblocked_client(dev.name)
-            else:
-                text = _friend_manual_blocked_text(dev.name, by_admin=by_admin) if blocked \
-                    else _friend_manual_unblocked_text(dev.name)
+            to = self._to_of(t, tg)
+            if to is None:
+                continue
+            fields: dict = {"profile": owner, "device": eventto.ref(dev)}
+            if t.by == "holder" and t.side == "owner":
+                fields["holder"] = holder                # владельцу — кто из держателей
             if blocked:
                 kind, variant = ev.evt_profile_blocked, f"device_by_{t.by}"
+                if t.by == "admin":
+                    # «администратором» — только когда нажал администратор, и не на своём устройстве
+                    fields["by_admin"] = bool(actor_tg)
             else:
                 kind, variant = ev.evt_profile_unblocked, "device_by_holder" if t.by == "holder" else "device"
-            notes.append(Notification(tg, text, kind=kind, variant=variant))
-        return _skip_actor(notes, actor_tg)
+            self.agent.events.emit(kind, variant, fields, to=[to])
+        return []
 
     def block_device_manual(self, device_id: int, bit: DeviceBlock,
                             notify: bool, actor_tg: int | None = None) -> list["Notification"]:
@@ -207,22 +221,24 @@ class BlocksMixin:
         return self._device_notes(res.tell, dev, actor_tg, blocked=False)
 
     def _profile_notes(self, tells: list[Tell], client, devs: dict, blocked: bool) -> list["Notification"]:
-        notes: list[Notification] = []
+        """Слова модуля о профиле — событиями (владельцу и держателям его устройств);
+        уведомлений не возвращает (пустой список)."""
+        from awgbot.domain.services import eventto      # пакет services сам собирается из этого миксина
         kind, variant = ((ev.evt_profile_blocked, "profile_by_admin") if blocked
                          else (ev.evt_profile_unblocked, "profile"))
+        profile = eventto.ref(client)
         for t in tells:
             if t.side == "owner":
-                if client.tg_id:
-                    notes.append(Notification(client.tg_id,
-                                 _manual_client_blocked() if blocked else _manual_client_unblocked(),
-                                 kind=kind, variant=variant))
+                to = self._to_of(t, client.tg_id)
+                if to is not None:
+                    self.agent.events.emit(kind, variant, {"profile": profile}, to=[to])
                 continue
             dev = devs.get(t.device)
             if dev is not None and dev.friend_tg_id and dev.holder_client_id == t.to:
-                notes.append(Notification(dev.friend_tg_id,
-                             _friend_manual_blocked_text(dev.name, by_admin=True) if blocked
-                             else _friend_unblocked_text(dev.name), kind=kind, variant=variant))
-        return notes
+                to = self._to_of(t, dev.friend_tg_id)
+                if to is not None:
+                    self.agent.events.emit(kind, variant, {"profile": profile, "device": eventto.ref(dev)}, to=[to])
+        return []
 
     def block_client_manual(self, client_id: int, bit: ClientBlock,
                            notify: bool, pause_days=None) -> list["Notification"]:

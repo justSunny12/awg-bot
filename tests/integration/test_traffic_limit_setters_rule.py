@@ -22,7 +22,7 @@ import pytest
 
 from awgbot.agent.blocks import ClientBlock, DeviceBlock
 from awgbot.common import config
-from tests import eventkit
+from tests import eventto
 from tests.integration._migration_common import _twin
 
 pytestmark = pytest.mark.integration
@@ -150,11 +150,11 @@ def test_a_reset_device_limit_lets_the_over_limit_notice_come_again(services, fa
     did = services.add_device(c.id, "phone").device_id
     services.set_device_traffic_limit(did, 100)
     _used(services, did, 120)
-    first = eventkit.events(services.check_traffic_limits())
-    assert first and all(to == 7306 for _k, _v, to in first), first
-    assert eventkit.events(services.check_traffic_limits()) == [], "исчерпание сообщено дважды"
+    first = eventto.heard(services, services.check_traffic_limits)
+    assert first and all(to == 7306 for _k, to in first), first
+    assert eventto.heard(services, services.check_traffic_limits) == [], "исчерпание сообщено дважды"
     services.set_device_traffic_limit(did, 110)                 # всё ещё исчерпан
-    assert eventkit.events(services.check_traffic_limits()) == first, "после правки предела о новом исчерпании молчок"
+    assert eventto.heard(services, services.check_traffic_limits) == first, "после правки предела о новом исчерпании молчок"
 
 
 def test_device_limit_of_the_admin_profile_is_written(services, make_active_client):

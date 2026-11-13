@@ -25,6 +25,7 @@ import pytest
 from awgbot.agent.blocks import ClientBlock, DeviceBlock
 from awgbot.agent.blocks.ops import UNBLOCKED
 from awgbot.util import timeutil
+from tests import eventto
 from tests.integration._migration_common import _twin
 
 pytestmark = pytest.mark.integration
@@ -75,7 +76,7 @@ def test_a_second_expiry_tick_changes_nothing(services, fake_awg, make_active_cl
     dc = services.add_device(c.id, "phone")
     _expire(services, c.id)
     before = (int(services.db.get_client(c.id).block_reason), int(services.db.get_device(dc.device_id).block_reason))
-    assert services.check_expiry() == [], "повторный такт сообщил об истечении снова"
+    assert eventto.heard(services, services.check_expiry) == [], "повторный такт сообщил об истечении снова"
     assert (int(services.db.get_client(c.id).block_reason),
             int(services.db.get_device(dc.device_id).block_reason)) == before
 

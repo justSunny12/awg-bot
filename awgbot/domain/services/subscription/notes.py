@@ -1,23 +1,21 @@
-"""notes.py — факты модуля подписок («кому и о чём») в прежние уведомления.
+"""notes.py — факты модуля подписок («кому и о чём») в события и прежние уведомления.
 
 Модуль агента говорит только, кому и о чём: владельцу, держателю устройства,
-администратору. Здесь — прежние тексты и признаки (`action`,
-`grace_offer_client_id`), адресат — Telegram-аккаунт профиля или держателя;
-у кого аккаунта нет, тому и прежде не писали.
+администратору. Истечение, приближение срока, продление и приостановка — событиями
+(адресат — участник профиля или держателя; у кого аккаунта Telegram нет, тому и
+прежде не писали); снятие приостановки — прежними уведомлениями (текст, адресат —
+Telegram-аккаунт профиля или держателя).
 """
 from __future__ import annotations
 
 from awgbot.common import config, settings
 from awgbot.proto import events as ev
 from awgbot.util import timeutil
-from awgbot.util.textfmt import _days
 from awgbot.render import subscription as _render
 from awgbot.domain.services import eventto
 from awgbot.domain.services.types import Notification, PauseCredit
-from awgbot.domain.services.blocks import _friend_blocked_text, _friend_unblocked_text
 from awgbot.domain.notices.subscription import pause_credit_line
-from awgbot.domain.notices.traffic import (_TXT_EXPIRED_ADMIN, _TXT_EXPIRED_CLIENT, _TXT_EXPIRING_ADMIN,
-                                            _TXT_EXPIRING_CLIENT, _TXT_EXPIRING_CLIENT_GRACE, _left_label)
+from awgbot.domain.notices.traffic import _left_label
 
 
 _TXT_EXTENDED = _render.TXT_EXTENDED
@@ -63,6 +61,18 @@ def _extended(t) -> str:
     return _render.extended_text(None if end is None else timeutil.fmt_end_ui(end), line)
 
 
+def _credit_fields(c) -> dict:
+    """Счёт приостановки после оплаты — полями события; полный размер начисления —
+    той же настройкой и при тех же условиях, что у строки счёта (`pause_credit_line`)."""
+    if c is None or c.kind not in ("year", "month"):
+        return {}
+    full = 0 if c.reason in ("expired", "grace", "cap") else (
+        settings.get_int("pause.pause_max_total_days", 28) if c.kind == "year"
+        else settings.get_int("pause.monthly_pause_days", 2))
+    return {"credit_kind": str(c.kind), "credit_reason": str(c.reason), "credit_before": int(c.before),
+            "credit_after": int(c.after), "credit_cap": int(c.cap), "credit_full": int(full)}
+
+
 # факт модуля → событие каталога: один факт разным адресатам — одно событие
 _KIND = {
     "extended": ev.evt_subscription_extended, "access_back": ev.evt_subscription_extended,
@@ -75,17 +85,19 @@ _KIND = {
 
 
 def _variant(t) -> str:
-    """Вариант события по факту: чем продлена, предложена ли отсрочка, как снята приостановка."""
-    if t.what == "extended" and t.to == "owner":
-        return "forever" if t.end is None else "dated"
-    if t.what == "expiring":
-        return "grace_offer" if t.grace_offer else "plain"
+    """Вариант события по факту: как снята приостановка."""
     return {"pause_auto_ended": "auto", "pause_ended_by_code": "email_code"}.get(t.what, "")
 
 
-def notes(services, tells) -> list[Notification]:
-    """Уведомления по фактам — в их порядке; приостановка держателю — событием (в ответ
-    не входит)."""
+def _ends(c) -> str:
+    """Вариант продления по подписке профиля: бессрочная или до даты (держателю слова одни)."""
+    return "forever" if c is not None and not getattr(c, "effective_period_end", None) else "dated"
+
+
+def notes(services, tells, *, owner: bool = True) -> list[Notification]:
+    """События по фактам — в их порядке; в ответе — прежние уведомления о снятии
+    приостановки. `owner=False` — владельцу не говорить (на экране правки условий
+    администратор выключил «уведомить»): держателям и администратору — как всегда."""
     clients: dict = {}
     devices: dict = {}
 
@@ -99,49 +111,65 @@ def notes(services, tells) -> list[Notification]:
             devices[did] = services.db.get_device(did)
         return devices[did]
 
+    events = services.agent.events
     out: list[Notification] = []
     for t in tells:
         kind, variant = _KIND[t.what], _variant(t)
         c = client(t.profile)
+        profile = eventto.ref(c) if c is not None else {"id": int(t.profile), "name": ""}
         if t.to == "admin":
-            link = services.cl_link(c)
-            text = (_TXT_EXPIRED_ADMIN.format(name=link) if t.what == "expired"
-                    else _TXT_EXPIRING_ADMIN.format(name=link, label=_label(t.minutes or 0, t.threshold)))
-            out.append(Notification(config.ADMIN_ID, text, action=("extend", int(t.profile)), kind=kind, variant=variant))
+            if t.what == "expired":
+                events.emit(ev.evt_subscription_expired, "", {"profile": profile}, actions=["do:extend"])
+            else:
+                events.emit(ev.evt_subscription_expires_soon, "plain",
+                            {"profile": profile, "left": int(t.minutes or 0) * 60,
+                             "label": _label(t.minutes or 0, t.threshold)}, actions=["do:extend"])
         elif t.to == "holder":
             d = device(t.device) if t.device is not None else None
             if d is None or not d.friend_tg_id:
                 continue
-            if t.what == "pause_started":
-                # приостановка — событием держателю (у кого аккаунта Telegram нет — тому и прежде не писали)
-                to = eventto.holder(services, d)
-                if to is not None:
-                    profile = eventto.ref(c) if c is not None else {"id": int(t.profile), "name": ""}
-                    services.agent.events.emit(ev.evt_subscription_paused, "",
-                                               {"profile": profile, "device": eventto.ref(d)}, to=[to])
+            if t.what == "pause_ended":
+                out.append(Notification(d.friend_tg_id, _pause_friend_ended(d.name), kind=kind, variant=variant))
                 continue
-            if t.what == "access_stopped":
-                text = _friend_blocked_text(d.name, services.cl_link(c))
-            elif t.what == "access_back":
-                text = _friend_unblocked_text(d.name)
-            else:
-                text = _pause_friend_ended(d.name)
-            out.append(Notification(d.friend_tg_id, text, kind=kind, variant=variant))
+            # у кого аккаунта Telegram нет — тому и прежде не писали
+            to = eventto.holder(services, d)
+            if to is None:
+                continue
+            fields = {"profile": profile, "device": eventto.ref(d)}
+            if t.what == "pause_started":
+                events.emit(ev.evt_subscription_paused, "", fields, to=[to])
+            elif t.what == "access_stopped":
+                events.emit(ev.evt_subscription_expired, "", fields, to=[to], actions=[])
+            else:                                       # access_back
+                events.emit(ev.evt_subscription_extended, _ends(c), {**fields, "at": timeutil.now_iso()}, to=[to])
         else:
-            if c is None or not c.tg_id:
+            if c is None or not c.tg_id or not owner:
+                continue
+            if t.what == "pause_auto_ended":
+                out.append(Notification(c.tg_id, _pause_auto_ended_client(t.days, end_of(t.end)), kind=kind,
+                                        variant=variant))
+                continue
+            if t.what == "pause_ended_by_code":
+                out.append(Notification(c.tg_id, _pause_by_code_client(t.days), kind=kind, variant=variant))
+                continue
+            to = eventto.user(services, c)
+            if to is None:
                 continue
             if t.what == "extended":
-                out.append(Notification(c.tg_id, _extended(t), kind=kind, variant=variant))
+                fields = {"profile": profile, "at": timeutil.now_iso(), **_credit_fields(t.credit)}
+                if t.end is not None:
+                    fields["end"] = str(t.end)
+                events.emit(ev.evt_subscription_extended, "forever" if t.end is None else "dated", fields, to=[to])
             elif t.what == "expired":
-                out.append(Notification(c.tg_id, _TXT_EXPIRED_CLIENT, action=("sub", 0), kind=kind, variant=variant))
+                events.emit(ev.evt_subscription_expired, "", {"profile": profile}, to=[to],
+                            actions=["open:subscription"])
             elif t.what == "expiring":
-                label = _label(t.minutes or 0, t.threshold)
-                text = (_TXT_EXPIRING_CLIENT_GRACE.format(label=label, days=_days(settings.get_int("grace.grace_days", 14)))
-                        if t.grace_offer else _TXT_EXPIRING_CLIENT.format(label=label))
-                out.append(Notification(c.tg_id, text, grace_offer_client_id=int(t.profile) if t.grace_offer else 0,
-                                        action=("sub", 0), kind=kind, variant=variant))
-            elif t.what == "pause_auto_ended":
-                out.append(Notification(c.tg_id, _pause_auto_ended_client(t.days, end_of(t.end)), kind=kind, variant=variant))
-            elif t.what == "pause_ended_by_code":
-                out.append(Notification(c.tg_id, _pause_by_code_client(t.days), kind=kind, variant=variant))
+                fields = {"profile": profile, "left": int(t.minutes or 0) * 60,
+                          "label": _label(t.minutes or 0, t.threshold)}
+                if t.grace_offer:
+                    fields["grace_days"] = settings.get_int("grace.grace_days", 14)
+                    events.emit(ev.evt_subscription_expires_soon, "grace_offer", fields, to=[to])
+                else:
+                    events.emit(ev.evt_subscription_expires_soon, "plain", fields, to=[to],
+                                actions=["open:subscription"])
     return out

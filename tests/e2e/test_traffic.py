@@ -3,6 +3,7 @@ import pytest
 
 from awgbot.agent.blocks import ClientBlock, DeviceBlock
 from awgbot.common import settings
+from tests import eventto
 
 pytestmark = pytest.mark.e2e
 
@@ -12,11 +13,11 @@ def test_device_limit_exceeded_blocks_device(services, fake_awg, make_active_cli
     dc = services.add_device(client.id, "d")
     services.set_device_traffic_limit(dc.device_id, 100)
     services.db.add_traffic_bulk([(dc.device_id, 60, 60)])          # 120 > 100
-    notes = services.check_traffic_limits()
+    said = eventto.heard(services, services.check_traffic_limits)
     dev = services.db.get_device(dc.device_id)
     assert int(dev.block_reason) & int(DeviceBlock.TRAFFIC_USER)
     assert dc.address in fake_awg.blocked
-    assert any(n.tg_id == 600 for n in notes)
+    assert any(tg == 600 for _, tg in said)
 
 
 def test_device_warn_at_80_percent(services, make_active_client):
@@ -24,10 +25,10 @@ def test_device_warn_at_80_percent(services, make_active_client):
     dc = services.add_device(client.id, "d")
     services.set_device_traffic_limit(dc.device_id, 100)
     services.db.add_traffic_bulk([(dc.device_id, 50, 35)])          # 85 → ≥80%, но <100
-    notes = services.check_traffic_limits()
+    said = eventto.heard(services, services.check_traffic_limits)
     dev = services.db.get_device(dc.device_id)
     assert int(dev.block_reason) & int(DeviceBlock.TRAFFIC_USER) == 0   # ещё не заблокирован
-    assert any(n.tg_id == 601 for n in notes)              # но предупреждён
+    assert any(tg == 601 for _, tg in said)                # но предупреждён
 
 
 def test_client_total_first_over_grants_bonus(services, make_active_client):

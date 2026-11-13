@@ -30,8 +30,7 @@ def core_jobs(services, bot, db) -> dict:
             if await asyncio.to_thread(pkg.following, services):
                 return                               # следование: счётчики — да, лимиты и уведомления — у держателя
             await pkg.send_notifications(bot, greetings)
-            notifs = await asyncio.to_thread(services.check_traffic_limits)
-            await pkg.send_notifications(bot, notifs)
+            await asyncio.to_thread(services.check_traffic_limits)    # о лимитах — событиями
         except Exception as e:                       # noqa: BLE001
             log.warning("poll_traffic: %s", e)
 
@@ -40,14 +39,8 @@ def core_jobs(services, bot, db) -> dict:
         if await asyncio.to_thread(pkg.following, services):
             return
         try:
-            notifs = await asyncio.to_thread(services.check_expiry)
-            # прикрепить кнопку отсрочки к отмеченным уведомлениям (UI-слой —
-            # scheduler-композиция, чтобы services не тянул keyboards)
-            from awgbot.bot import keyboards as kb
-            for n in notifs:
-                if getattr(n, "grace_offer_client_id", 0):
-                    n.reply_markup = kb.grace_offer(n.grace_offer_client_id, settings.get_int("grace.grace_days", 14))
-            await pkg.send_notifications(bot, notifs)
+            # о сроках — событиями (кнопку отсрочки собирает интерфейс по полям события)
+            await asyncio.to_thread(services.check_expiry)
             # авто-выход из приостановок по истечении зарезервированного срока
             pause_notes = await asyncio.to_thread(services.check_pauses)
             await pkg.send_notifications(bot, pause_notes)

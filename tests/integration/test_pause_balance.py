@@ -8,7 +8,7 @@ from awgbot.common import settings
 from awgbot.agent.enums import PauseMode
 from awgbot.util import timeutil
 from awgbot.proto import events as ev
-from tests import eventkit
+from tests import eventkit, eventto
 
 pytestmark = pytest.mark.integration
 
@@ -108,13 +108,24 @@ def test_open_admin_pause_keeps_balance_and_period_none(services, make_active_cl
     assert services.pause_available_days(y.id) == 0, "на открытой паузе входить некуда"
 
 
+def _extend(services, pid: int, kind: str):
+    """Продление и сообщения о нём — так, как их отправит интерфейс Telegram (о продлении — событием)."""
+    box: list = []
+
+    def step():
+        box.append(services.extend_period(pid, kind, keep_remainder=False))
+        return box[0].notifications
+    said = eventto.sent(services, step)
+    return box[0], said
+
+
 def test_credit_reasons_and_notifications(services, make_active_client):
     """Владельцу — вторая строка к «Подписка продлена до …»: что стало со
     счётом и почему; админу — та же строка коротко."""
     from awgbot.bot import texts
     m = make_active_client("M", tg_id=7570, period_kind="month")
-    r = services.extend_period(m.id, "month", keep_remainder=False)
-    own = [n.text for n in eventkit.of(r.notifications, ev.evt_subscription_extended, "dated") if n.tg_id == 7570][0]
+    r, said = _extend(services, m.id, "month")
+    own = [n.text for n in eventkit.of(said, ev.evt_subscription_extended, "dated") if n.tg_id == 7570][0]
     assert own.endswith("\n⏸️ Дней паузы +2 → 4"), own
 
     services.db.set_pause_balance(m.id, 23)
@@ -141,8 +152,8 @@ def test_credit_reasons_and_notifications(services, make_active_client):
     assert texts.pause_credit_line(r.pause) == "⏸️ Дней паузы +5 → 56 (максимум)"
     r = services.extend_period(y.id, "year", keep_remainder=False)
     assert texts.pause_credit_line(r.pause) == "⏸️ Дни паузы не добавлены: на счёте уже не меньше максимума годовой подписки (56)"
-    r = services.extend_period(y.id, "never", keep_remainder=False)
-    own = [n.text for n in eventkit.of(r.notifications, ev.evt_subscription_extended, "forever") if n.tg_id == 7571][0]
+    r, said = _extend(services, y.id, "never")
+    own = [n.text for n in eventkit.of(said, ev.evt_subscription_extended, "forever") if n.tg_id == 7571][0]
     assert "\n" not in own and texts.pause_credit_line(r.pause) == "", own
     d = make_active_client("D", tg_id=7572, period_kind="day")
     r = services.extend_period(d.id, "week", keep_remainder=False)

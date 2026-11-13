@@ -108,6 +108,7 @@ async def test_job_expiry_notifies_on_expiry(services, fake_bot, make_active_cli
     past = timeutil.to_iso(timeutil.now() - datetime.timedelta(days=1))
     services.db.update_client_fields(client.id, period_end=past)
     await _jobs(services, fake_bot)["expiry"]()
+    await eventkit.deliver(services, fake_bot)              # о сроках — событиями: шлёт интерфейс
     assert any(r[0] == "send_message" and r[1] == 9003 for r in fake_bot.records)
     assert services.db.get_client(client.id).status == "expired"
 

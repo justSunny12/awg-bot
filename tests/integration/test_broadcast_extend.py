@@ -8,6 +8,7 @@ import pytest
 from awgbot.bot import texts
 from awgbot.agent import models
 from awgbot.util import timeutil
+from tests import eventto
 
 pytestmark = pytest.mark.integration
 
@@ -42,13 +43,15 @@ def test_extend_days_shifts_only_the_right_border(services, make_active_client):
     services.db.update_client_fields(c.id, grace_used=1, grace_pending_cut=3 * 86400,
                                      notified_thresholds="10080")
     before = services.db.get_client(c.id)
-    plan, notes = services.extend_days([c.id], 7)
+    box: list = []
+    said = eventto.heard(services, lambda: box.append(services.extend_days([c.id], 7)) or box[0][1])
+    plan, _ = box[0]
     after = services.db.get_client(c.id)
     assert after.period_start == before.period_start and after.period_kind == before.period_kind
     assert timeutil.parse_iso(after.period_end) == timeutil.parse_iso(before.period_end) + datetime.timedelta(days=7)
     assert int(after.grace_pending_cut) == 3 * 86400 and int(after.grace_used) == 1
     assert after.notified_thresholds == set()
-    assert notes == [], "владельцу ушло штатное уведомление помимо шапки"
+    assert said == [], "владельцу ушло штатное уведомление помимо шапки"
     assert plan[0].new_end == timeutil.parse_iso(after.period_end)
 
 
@@ -61,11 +64,11 @@ def test_extend_days_reactivates_expired_and_tells_the_holder(services, fake_awg
     assert services.activate_friend(services.make_device_friendly(dc.device_id), tg_id=8021).ok
     _expire(services, owner)
     services._device_set_block(dc.device_id, DeviceBlock.EXPIRY)
-    plan, notes = services.extend_days([owner.id], 7)
+    said = eventto.heard(services, lambda: services.extend_days([owner.id], 7)[1])
     fresh = services.db.get_client(owner.id)
     assert fresh.status == "active" and timeutil.parse_iso(fresh.period_end) > timeutil.now()
     assert int(services.db.get_device(dc.device_id).block_reason) & int(DeviceBlock.EXPIRY) == 0
-    assert [n.tg_id for n in notes] == [8021]
+    assert [tg for _, tg in said] == [8021]
 
 
 def test_extend_days_on_open_admin_pause_moves_the_saved_end(services, make_active_client):

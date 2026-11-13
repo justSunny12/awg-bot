@@ -14,6 +14,7 @@ from awgbot.bot.handlers import admin as admin_h
 from awgbot.bot.callbacks import BlockCB
 from awgbot.common import config
 from awgbot.agent.blocks import ClientBlock, DeviceBlock
+from tests import eventkit
 from tests.conftest import FakeCallback, FakeMessage
 
 pytestmark = pytest.mark.e2e
@@ -35,6 +36,7 @@ async def test_block_device_notified(services, fake_bot, make_active_client):
         cb, BlockCB(target="dev", action="block", ref=dc.device_id, kind="notified"), services)
     dev = services.db.get_device(dc.device_id)
     assert int(dev.block_reason) & int(DeviceBlock.ADMIN_NOTIFIED)
+    await eventkit.deliver(services, fake_bot)        # о блокировке — событием: шлёт интерфейс
     assert any(r[0] == "send_message" and r[1] == 7100 for r in fake_bot.records)  # владелец уведомлён
 
 
@@ -48,6 +50,7 @@ async def test_block_device_silent_no_owner_notice(services, fake_bot, make_acti
         cb, BlockCB(target="dev", action="block", ref=dc.device_id, kind="silent"), services)
     dev = services.db.get_device(dc.device_id)
     assert int(dev.block_reason) & int(DeviceBlock.ADMIN_SILENT)
+    await eventkit.deliver(services, fake_bot)        # о блокировке — событием: шлёт интерфейс
     assert not any(r[0] == "send_message" and r[1] == 7101 for r in fake_bot.records), "тихий блок уведомил"
 
 
@@ -136,6 +139,7 @@ async def test_block_profile_with_pause_pauses_until_unblocked(services, fake_bo
     assert int(fresh.block_reason) & int(ClientBlock.ADMIN_NOTIFIED)
     assert fresh.is_paused and fresh.pause_mode == PauseMode.ADMIN_OPEN, fresh.pause_mode
     assert int(services.db.get_device(dc.device_id).block_reason) & int(DeviceBlock.PAUSED)
+    await eventkit.deliver(services, fake_bot)        # о блокировке — событием: шлёт интерфейс
     assert any(r[0] == "send_message" and r[1] == 7110 for r in fake_bot.records), "владелец не уведомлён"
 
     cb2, _ = _admin_cb(fake_bot)
@@ -156,6 +160,7 @@ async def test_block_profile_without_pause_and_silently(services, fake_bot, make
     fresh = services.db.get_client(client.id)
     assert int(fresh.block_reason) & int(ClientBlock.ADMIN_SILENT)
     assert not fresh.is_paused, "пауза без просьбы"
+    await eventkit.deliver(services, fake_bot)        # о блокировке — событием: шлёт интерфейс
     assert not any(r[0] == "send_message" and r[1] == 7111 for r in fake_bot.records), "тихий блок уведомил"
     assert BlockCB.unpack(buttons["✖️ Отмена"]).action == "cancel"
 

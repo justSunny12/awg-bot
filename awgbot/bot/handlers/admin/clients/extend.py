@@ -16,7 +16,7 @@ from awgbot.proto import events as ev
 from awgbot.bot.handlers.admin.panel import expiring_screen, _panel_parts, _bot
 from .card import router, client_card_parts, _show_client_card
 from .edit import _client_or_alert
-from .notify import client_notes, notify_on, reset_notify
+from .notify import client_notes, notify_on, reset_notify, tells_owner
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -97,7 +97,8 @@ async def _do_extend(cb, services, client_id, kind, keep: bool, return_to: str |
     не пуст) или карточка профиля."""
     client = await call(services.db.get_client, client_id)
     try:
-        result = await call(services.extend_period, client_id, kind, keep)
+        # пользователю о продлении — по тумблеру (держателям его устройств — всегда)
+        result = await call(services.extend_period, client_id, kind, keep, owner=tells_owner(client, notify))
     except ServiceError as e:
         await cb.answer(ui.toast(e), show_alert=True)
         return

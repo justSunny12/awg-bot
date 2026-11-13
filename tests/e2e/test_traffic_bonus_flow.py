@@ -16,7 +16,7 @@ from awgbot.common import config, settings
 from awgbot.agent.blocks import ClientBlock, DeviceBlock
 from awgbot.domain.services import BYTES_PER_GB as GB
 from awgbot.proto import events as ev
-from tests import eventkit
+from tests import eventkit, eventto
 
 pytestmark = pytest.mark.e2e
 
@@ -42,6 +42,11 @@ def _over(services, make_active_client, limit_gb, used_gb, tg_id=700, name="Ва
     services.set_client_traffic_limit(c.id, int(limit_gb * GB))
     services.db.add_traffic_bulk([(dc.device_id, int(used_gb * GB), 0)])
     return c, dc
+
+
+def _tick(services) -> list:
+    """Такт лимитов — сообщения, как их отправит интерфейс Telegram (о лимитах говорят события)."""
+    return eventto.sent(services, services.check_traffic_limits)
 
 
 def _texts(notes, tg_id):
@@ -79,7 +84,7 @@ def test_bonus_is_granted_by_the_rule_and_announced_once(services, fake_awg, mak
     повторных уведомлений."""
     rule["v"] = value
     c, dc = _over(services, make_active_client, limit_gb, limit_gb + 0.001)
-    notes = services.check_traffic_limits()
+    notes = _tick(services)
     fresh = services.db.get_client(c.id)
     assert fresh.bonus_granted_month == 1
     assert int(fresh.bonus_bytes) == given, f"выдано {int(fresh.bonus_bytes) / GB} ГБ вместо {given / GB}"
@@ -96,7 +101,7 @@ def test_bonus_is_granted_by_the_rule_and_announced_once(services, fake_awg, mak
         f": лимит исчерпан — выдано {amount}{note} до конца месяца"), adm[0]
     assert "Вася" in adm[0] and "разово" not in adm[0], adm[0]
 
-    again = services.check_traffic_limits()
+    again = _tick(services)
     assert int(services.db.get_client(c.id).bonus_bytes) == given, "бонус выдан второй раз в месяце"
     assert not eventkit.of(again, ev.evt_traffic_bonus_granted), \
         f"повтор уведомления о бонусе: {again}"
@@ -111,7 +116,7 @@ def test_no_80_percent_warning_right_after_the_bonus(services, fake_awg, make_ac
     rule["v"] = value
     _over(services, make_active_client, 100, 100.001)
     services.check_traffic_limits()
-    again = services.check_traffic_limits()
+    again = _tick(services)
     assert not _texts(again, 700), f"после бонуса — предупреждение о ~80% лимита: {_texts(again, 700)}"
 
 
@@ -122,7 +127,7 @@ def test_admin_bonus_notice_respects_its_toggle(services, fake_awg, make_active_
     monkeypatch.setattr(settings, "get_bool", lambda k, d=False: False
                         if k == "notifications.client_events.bonus" else real(k, d))
     _over(services, make_active_client, 100, 101)
-    notes = services.check_traffic_limits()
+    notes = _tick(services)
     assert _texts(notes, 700) and not _texts(notes, ADMIN), notes
 
 
@@ -132,7 +137,7 @@ def test_profile_without_a_limit_gets_no_bonus(services, fake_awg, make_active_c
     c = make_active_client(tg_id=701)
     dc = services.add_device(c.id, "d")
     services.db.add_traffic_bulk([(dc.device_id, 5000 * GB, 0)])
-    notes = services.check_traffic_limits()
+    notes = _tick(services)
     fresh = services.db.get_client(c.id)
     assert fresh.bonus_granted_month == 0 and int(fresh.bonus_bytes) == 0
     assert not _texts(notes, 701)
@@ -153,7 +158,7 @@ def test_off_blocks_at_once_with_its_own_texts(services, fake_awg, make_active_c
     было. Повторный тик — тишина."""
     rule["v"] = 0
     c, dc = _over(services, make_active_client, 10, 11)
-    notes = services.check_traffic_limits()
+    notes = _tick(services)
     fresh = services.db.get_client(c.id)
     assert fresh.bonus_granted_month == 0 and int(fresh.bonus_bytes) == 0, "при выкл. бонус не выдаётся"
     assert _blocked(services, c, dc, fake_awg) == (True, True, True), "доступ должен быть приостановлен сразу"
@@ -165,7 +170,7 @@ def test_off_blocks_at_once_with_its_own_texts(services, fake_awg, make_active_c
         ": лимит исчерпан — доступ приостановлен") and "Вася" in adm[0], adm
     assert not any("квота" in t for t in cli + adm), "про доп. квоту при выключенном бонусе — неправда"
 
-    again = services.check_traffic_limits()
+    again = _tick(services)
     assert not _texts(again, 700) and not _texts(again, ADMIN), f"повтор уведомлений: {again}"
 
 
@@ -179,7 +184,7 @@ def test_enabling_the_bonus_after_an_off_block_does_not_promise_traffic_to_a_blo
     c, dc = _over(services, make_active_client, 10, 10.5)
     services.check_traffic_limits()
     rule["v"] = "10%"
-    notes = services.check_traffic_limits()
+    notes = _tick(services)
     promised = bool(eventkit.of(_mine(notes, 700), ev.evt_traffic_bonus_granted))
     blocked = _blocked(services, c, dc, fake_awg)
     assert not (promised and any(blocked)), (
@@ -195,7 +200,7 @@ def test_exhausted_bonus_blocks_with_the_former_texts(services, fake_awg, make_a
     rule["v"] = value
     c, dc = _over(services, make_active_client, 10, 10.5)
     services.db.update_client_fields(c.id, bonus_granted_month=1, bonus_bytes=0)
-    notes = services.check_traffic_limits()
+    notes = _tick(services)
     assert _blocked(services, c, dc, fake_awg) == (True, True, True)
     cli = _texts(notes, 700)
     assert len(cli) == 1 and re.fullmatch(
@@ -210,12 +215,12 @@ def test_full_month_path_bonus_then_block(services, fake_awg, make_active_client
     лимита и бонуса → блок с прежними текстами, по одному разу."""
     rule["v"] = "10%"
     c, dc = _over(services, make_active_client, 10, 10.2)
-    first = services.check_traffic_limits()
+    first = _tick(services)
     assert int(services.db.get_client(c.id).bonus_bytes) == GB
     assert _blocked(services, c, dc, fake_awg) == (False, False, False)
     bonus = eventkit.of(_mine(first, 700), ev.evt_traffic_bonus_granted)
     assert bonus and "1 ГБ" in bonus[0].text, _texts(first, 700)
     services.db.add_traffic_bulk([(dc.device_id, GB, 0)])           # 11,2 > 11
-    second = services.check_traffic_limits()
+    second = _tick(services)
     assert _blocked(services, c, dc, fake_awg) == (True, True, True)
     assert eventkit.names(_mine(second, 700)) == ["evt_traffic_quota_exceeded.profile"], second

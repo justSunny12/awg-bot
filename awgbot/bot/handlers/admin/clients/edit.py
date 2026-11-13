@@ -22,7 +22,7 @@ from awgbot.domain.services import BYTES_PER_GB, ServiceError
 from awgbot.bot.states import EditLimit, EditName, EditPeriod, EditTrafficLimit
 from awgbot.proto import events as ev
 from .card import router, client_edit_parts
-from .notify import client_notes, notify_on, reset_notify
+from .notify import notify_on, profile_ref, reset_notify, tell_owner, tells_owner
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -87,9 +87,8 @@ async def _apply_devs_limit(cb_or_msg, services, client, new_limit: int, *, via_
         await state.clear()          # диалог ввода закрыт записью, а не до неё
     note = texts.devs_limit_note(old_limit, new_limit, used)
     if old_limit != new_limit:
-        await send_notifications(cb_or_msg.bot, client_notes(
-            client, notify, texts.limit_changed_notice(old_limit, new_limit),
-            kind=ev.evt_profile_terms_changed, variant="device_limit"))
+        await tell_owner(services, client, notify, ev.evt_profile_terms_changed, "device_limit",
+                         {"profile": profile_ref(client), "before": old_limit, "after": int(new_limit)})
     if via_cb is not None:
         from awgbot.bot import screens
         text, markup = await client_edit_parts(services, client.id)
@@ -153,9 +152,8 @@ async def _apply_traffic_limit(cb_or_msg, services, client, gb_value: int, *, vi
         await state.clear()          # диалог ввода закрыт записью, а не до неё: отказ записи — повтор ввода
     note = texts.traffic_limit_note(old_b, new_b)
     if old_b != new_b:
-        await send_notifications(cb_or_msg.bot, client_notes(
-            client, notify, texts.traffic_limit_changed_notice(old_b, new_b),
-            kind=ev.evt_profile_terms_changed, variant="traffic_limit"))
+        await tell_owner(services, client, notify, ev.evt_profile_terms_changed, "traffic_limit",
+                         {"profile": profile_ref(client), "before": old_b, "after": new_b})
     if via_cb is not None:
         from awgbot.bot import screens
         text, markup = await client_edit_parts(services, client.id)
@@ -244,16 +242,15 @@ async def _period_end_chosen(message: Message, services, state: FSMContext, clie
     if new_start is None:
         await back_to_context(message, services, data, "admin", note=texts.PERIOD_NO_START)
         return
+    # пользователю — по тумблеру: слова домена (истекла / продлена), а без них — «Срок
+    # подписки изменён»; держателям его устройств — всегда
     try:
-        s, e, notes = await call(services.set_subscription_dates, client.id, new_start, new_end)
+        s, e, notes = await call(services.set_subscription_dates, client.id, new_start, new_end,
+                                 owner=tells_owner(client, bool(data.get("notify", True))), changed=True)
     except ServiceError as ex:
         await back_to_context(message, services, data, "admin", note=error_line(ex))
         return
-    # пользователю — по тумблеру: уведомления домена (истекла / продлена), а без них
-    # — «Срок подписки изменён»; держателям его устройств — всегда
-    await send_notifications(message.bot, client_notes(client, bool(data.get("notify", True)),
-                                                       texts.period_changed_notice(e), notes,
-                                                       kind=ev.evt_profile_terms_changed, variant="period"))
+    await send_notifications(message.bot, notes)
     await back_to_context(message, services, data, "admin", note=texts.period_changed_note(s, e))
 
 

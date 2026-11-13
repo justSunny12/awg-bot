@@ -6,6 +6,7 @@ import pytest
 from awgbot.common import config
 from awgbot.common import settings
 from awgbot.domain.services import BYTES_PER_GB
+from tests import eventto
 
 pytestmark = pytest.mark.e2e
 
@@ -23,8 +24,7 @@ def test_friend_device_over_limit_notifies_host_and_friend(services, fake_awg, m
     dc = _befriend(services, owner.id, friend_tg=91200)
     services.set_device_traffic_limit(dc.device_id, 100)
     services.db.add_traffic_bulk([(dc.device_id, 70, 60)])
-    notes = services.check_traffic_limits()
-    targets = {n.tg_id for n in notes}
+    targets = {tg for _, tg in eventto.heard(services, services.check_traffic_limits)}
     assert 1200 in targets and 91200 in targets
 
 
@@ -44,7 +44,6 @@ def test_client_warn_threshold_notice(services, fake_awg, make_active_client):
     warn = settings.get_int("limits.traffic_warn_percent", 80)
     used = (warn + 5) * BYTES_PER_GB
     services.db.add_traffic_bulk([(dc.device_id, used, 0)])
-    notes = services.check_traffic_limits()
-    assert any(n.tg_id == 1201 for n in notes)
+    assert any(tg == 1201 for _, tg in eventto.heard(services, services.check_traffic_limits))
     fresh = services.db.get_client(client.id)
     assert fresh.bonus_granted_month == 0

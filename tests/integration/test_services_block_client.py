@@ -8,6 +8,7 @@ import pytest
 
 from awgbot.agent.blocks import ClientBlock, DeviceBlock
 from awgbot.agent.enums import PauseMode
+from tests import eventto
 
 pytestmark = pytest.mark.integration
 
@@ -33,23 +34,25 @@ def test_block_client_cascades_bit_to_devices(services, fake_awg, make_active_cl
 def test_block_client_notify_reaches_client_and_friend(services, fake_awg, make_active_client):
     client = make_active_client(tg_id=1001)
     _friended_device(services, client.id, friend_tg=91001)
-    notes = services.block_client_manual(client.id, ClientBlock.ADMIN_NOTIFIED, notify=True)
-    targets = {n.tg_id for n in notes}
+    said = eventto.heard(services, lambda: services.block_client_manual(client.id, ClientBlock.ADMIN_NOTIFIED,
+                                                                         notify=True))
+    targets = {tg for _, tg in said}
     assert 1001 in targets and 91001 in targets
 
 
 def test_block_client_silent_sends_nothing(services, fake_awg, make_active_client):
     client = make_active_client(tg_id=1002)
     _friended_device(services, client.id, friend_tg=91002)
-    notes = services.block_client_manual(client.id, ClientBlock.ADMIN_SILENT, notify=False)
-    assert notes == []
+    said = eventto.heard(services, lambda: services.block_client_manual(client.id, ClientBlock.ADMIN_SILENT,
+                                                                         notify=False))
+    assert said == []
 
 
 def test_block_client_is_service_noop(services, fake_awg):
     services.ensure_admin_client()               # запись админа как пользователя есть, но нам нужен служебный
     svc = services.db.get_service_client_id()
-    notes = services.block_client_manual(svc, ClientBlock.ADMIN_NOTIFIED, notify=True)
-    assert notes == []
+    assert eventto.heard(services, lambda: services.block_client_manual(svc, ClientBlock.ADMIN_NOTIFIED,
+                                                                         notify=True)) == []
 
 
 # ── блок с приостановкой подписки ────────────────────────────────────────────
@@ -79,13 +82,14 @@ def test_unblock_client_clears_cascade_and_notifies(services, fake_awg, make_act
     client = make_active_client(tg_id=1005)
     dc = _friended_device(services, client.id, friend_tg=91005)
     services.block_client_manual(client.id, ClientBlock.ADMIN_NOTIFIED, notify=False)
-    notes = services.unblock_client_manual(client.id, ClientBlock.ADMIN_NOTIFIED, notify=True)
+    said = eventto.heard(services, lambda: services.unblock_client_manual(client.id, ClientBlock.ADMIN_NOTIFIED,
+                                                                           notify=True))
     fresh = services.db.get_client(client.id)
     dev = services.db.get_device(dc.device_id)
     assert int(fresh.block_reason) == 0
     assert int(dev.block_reason) == 0
     assert dc.address not in fake_awg.blocked
-    targets = {n.tg_id for n in notes}
+    targets = {tg for _, tg in said}
     assert 1005 in targets and 91005 in targets              # пользователю и другу — «разблокировано»
 
 
@@ -107,8 +111,9 @@ def test_unblock_client_partial_keeps_other_reason(services, fake_awg, make_acti
     client = make_active_client(tg_id=1007)
     services.block_client_manual(client.id, ClientBlock.ADMIN_SILENT, notify=False)
     services.block_client_manual(client.id, ClientBlock.ADMIN_NOTIFIED, notify=False)
-    notes = services.unblock_client_manual(client.id, ClientBlock.ADMIN_SILENT, notify=True)
+    said = eventto.heard(services, lambda: services.unblock_client_manual(client.id, ClientBlock.ADMIN_SILENT,
+                                                                           notify=True))
     fresh = services.db.get_client(client.id)
     assert int(fresh.block_reason) & int(ClientBlock.ADMIN_NOTIFIED)  # второй бит цел
     assert int(fresh.block_reason) & int(ClientBlock.ADMIN_SILENT) == 0
-    assert notes == []                                       # не разблокирован → пользователю молчим
+    assert said == []                                        # не разблокирован → пользователю молчим

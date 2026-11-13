@@ -150,8 +150,9 @@ def test_admin_client_cannot_be_blocked(services, fake_awg, make_active_client):
     from awgbot.common import config
     from awgbot.agent.blocks import ClientBlock
     admin = make_active_client(tg_id=config.ADMIN_ID, name="Админ")
-    notes = services.block_client_manual(admin.id, ClientBlock.ADMIN_SILENT, notify=False)
-    assert notes == []
+    from tests import eventto
+    assert eventto.heard(services, lambda: services.block_client_manual(admin.id, ClientBlock.ADMIN_SILENT,
+                                                                         notify=False)) == []
     fresh = services.db.get_client(admin.id)
     assert int(fresh.block_reason) == 0        # не заблокирован
 

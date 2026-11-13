@@ -6,6 +6,7 @@ import pytest
 
 from awgbot.agent.blocks import DeviceBlock
 from awgbot.domain.services import LimitReached, ServiceError
+from tests import eventto
 
 pytestmark = pytest.mark.integration
 
@@ -140,10 +141,12 @@ def test_manual_unblock_clears_drop_when_no_reasons_left(services, fake_awg, mak
 def test_manual_block_notify_returns_owner_notification(services, make_active_client):
     client = make_active_client(tg_id=333)
     dc = services.add_device(client.id, "d")
-    notes = services.block_device_manual(dc.device_id, DeviceBlock.ADMIN_NOTIFIED, notify=True)
-    assert any(n.tg_id == 333 for n in notes)
+    said = eventto.heard(services, lambda: services.block_device_manual(dc.device_id, DeviceBlock.ADMIN_NOTIFIED,
+                                                                         notify=True))
+    assert any(tg == 333 for _, tg in said)
     silent = services.add_device(client.id, "d2")
-    quiet = services.block_device_manual(silent.device_id, DeviceBlock.ADMIN_SILENT, notify=False)
+    quiet = eventto.heard(services, lambda: services.block_device_manual(silent.device_id, DeviceBlock.ADMIN_SILENT,
+                                                                          notify=False))
     assert quiet == []                                    # тихий блок — без уведомлений
 
 

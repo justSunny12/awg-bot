@@ -42,9 +42,11 @@ def _ref(fields: Mapping[str, object], name: str) -> int:
 
 
 def _grace(fields: Mapping[str, object]):
-    """«Взять отсрочку»: кнопка с номером профиля и числом дней отсрочки из события."""
+    """«Взять отсрочку»: кнопка с номером профиля и числом дней отсрочки из события, под
+    ней — «💳 Подписка» (отсрочка не отменяет входа в подписку), «Скрыть» — последней."""
     days = fields.get("grace_days")
-    return kb.grace_offer(_ref(fields, "profile"), int(days) if isinstance(days, int) and not isinstance(days, bool) else 0)
+    offer = kb.grace_offer(_ref(fields, "profile"), int(days) if isinstance(days, int) and not isinstance(days, bool) else 0)
+    return notifier.action_markup(("sub", 0), offer)
 
 
 # действие каталога → своя клавиатура, собранная из полей события (вместо «Скрыть» и кнопки действия)

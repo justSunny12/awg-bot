@@ -39,7 +39,7 @@ class _Pass:
     def check_expiry(self, db):
         from awgbot.domain.services import Services
         with _no_host_blocks():
-            Services(db).check_expiry()            # уведомления выбрасываются: уже уходили
+            Services(db).check_expiry(tell=False)  # слова такта выбрасываются: о них уже говорили
 
 
 _same.PASS = _Pass()
