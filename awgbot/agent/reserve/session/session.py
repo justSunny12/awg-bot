@@ -363,11 +363,8 @@ def _reserve_compat_notes(self, peer: dict) -> list:
     if "out" in marks and (marks.get("out") or marks.get("in")) and not (now["out"] or now["in"]):
         back = "out" if marks.get("out") else "in"        # одно слово на оба; направление — первое выключенное
         self.agent.events.emit(ev.evt_reservePair_direction_on, "", {"peer": name, "direction": back})
-        other = "in" if back == "out" else "out"
-        if marks.get(other):
-            # отбой один, а недошедших «выключено» могло быть два (причины разные — нити разные):
-            # ждущее второго направления — прочь, иначе оно пришло бы после отбоя
-            self.agent.events.withdraw(f"pair_direction:{other}")
+        if marks.get("in" if back == "out" else "out"):   # отбой один: ждущее «выключено» второго направления — прочь
+            self.agent.events.withdraw(f"pair_direction:{'in' if back == 'out' else 'out'}")
     return []
 
 def _my_side(self) -> dict:
