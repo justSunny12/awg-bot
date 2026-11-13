@@ -117,6 +117,7 @@ async def test_screen_restored_by_cancel_is_not_swept_as_a_service_message(
                               role="client", client=cl)
     fake_bot.records.clear()
     cb = FakeCallback(data=Menu(action="main").pack(), message=nav, user_id=705, bot=fake_bot)
-    await ch.menu_main(cb, cl, services, FakeState())
+    from tests.botagent import Thin
+    await Thin(services, 705, cl)(ch.menu_main, cb, state=FakeState())
     deleted = {r[2] for r in fake_bot.records if r[0] == "delete_message"}
     assert nav.message_id not in deleted, "живой экран удалён как служебное сообщение"

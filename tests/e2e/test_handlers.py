@@ -38,7 +38,8 @@ async def test_try_activate_invalid_code(services, fake_bot):
 async def test_start_client_shows_menu_and_tracks_nav(services, make_active_client, fake_bot):
     client = make_active_client(tg_id=50)
     msg = FakeMessage(text="/start", chat_id=50, user_id=50, bot=fake_bot)
-    await client_h.start_client(msg, client, services, FakeState())
+    from tests.botagent import Thin
+    await Thin(services, 50, client)(client_h.start_client, msg, state=FakeState())
     # меню показано новым сообщением и стало активным нав-сообщением в БД
     assert any(s[0] == "answer" for s in msg.sent)
     assert services.db.get_nav_message_id(50) is not None

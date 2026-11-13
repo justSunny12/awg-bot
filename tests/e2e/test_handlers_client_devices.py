@@ -47,11 +47,12 @@ async def test_add_device_self_full_fsm(services, make_active_client, fake_bot):
     client = make_active_client(tg_id=64, device_limit=3, traffic_limit=100 * 1024 ** 3)
     state = FakeState()
     cb, nav = _cb_with_nav(fake_bot, 64)
-    await client_h.device_add_start(cb, DeviceCB(action="add"), client, services, state)
+    thin = Thin(services, 64, client)
+    await thin(client_h.device_add_start, cb, DeviceCB(action="add"), state=state)
     assert (await state.get_data())["for_friend"] is False
 
     typed = FakeMessage(text="Ноут", chat_id=64, user_id=64, bot=fake_bot)
-    await client_h.device_add_name(typed, client, services, state)
+    await thin(client_h.device_add_name, typed, state=state)
     devs = services.db.list_devices(client.id)
     assert [d.name for d in devs] == ["Ноут"] and devs[0].traffic_limit == 0
     assert await state.get_state() is None, "после имени спрашивают ещё что-то"
@@ -65,6 +66,6 @@ async def test_add_device_empty_name_reprompts(services, make_active_client, fak
     state = FakeState()
     await state.update_data(for_friend=False)
     msg = FakeMessage(text="   ", chat_id=65, user_id=65, bot=fake_bot)
-    await client_h.device_add_name(msg, client, services, state)
+    await Thin(services, 65, client)(client_h.device_add_name, msg, state=state)
     assert "dev_name" not in await state.get_data()       # пустое имя не принято
     assert services.db.list_devices(client.id) == [], "устройство с пустым именем создано"

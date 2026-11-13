@@ -164,6 +164,12 @@ class Subscription:
     def pause_available(self, profile: ProfileId) -> int:
         return _credit.available(self.store.state(profile))
 
+    def warned(self, profile: ProfileId) -> bool:
+        st = self.store.state(profile)
+        if st is None:
+            raise failed(NO_PROFILE)
+        return bool(st.notified)
+
     def expiring(self) -> list[Expiring]:
         return _expiry.expiring(self)
 

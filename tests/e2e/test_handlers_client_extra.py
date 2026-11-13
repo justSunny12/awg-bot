@@ -50,16 +50,17 @@ async def test_device_add_friend_creates_device_only_after_limit(
     cl = _fresh(services, client)
     st = FakeState()
     cb, nav = _cb(fake_bot, 5103)
-    await ch.device_add_start(cb, DeviceCB(action="add"), cl, services, st)
-    await ch.device_add_for_whom(cb, DeviceCB(action="add_friend"), cl, services, st)
+    thin = Thin(services, 5103, cl)
+    await thin(ch.device_add_start, cb, DeviceCB(action="add"), state=st)
+    await thin(ch.device_add_for_whom, cb, DeviceCB(action="add_friend"), state=st)
     assert (await st.get_data()).get("for_friend") is True
 
     typed = FakeMessage(text="Планшет", chat_id=5103, user_id=5103, bot=fake_bot)
-    await ch.device_add_name(typed, cl, services, st)
+    await thin(ch.device_add_name, typed, state=st)
     assert services.db.list_devices(client.id) == [], "устройство создано до выбора лимита"
 
     cb2, nav2 = _cb(fake_bot, 5103)
-    await ch.device_add_limit_preset(cb2, PresetCB(kind="devlimit", ref=0, val=50), cl, services, st)
+    await thin(ch.device_add_limit_preset, cb2, PresetCB(kind="devlimit", ref=0, val=50), state=st)
     dev = services.db.list_devices(client.id)[0]
     assert dev.name == "Планшет" and dev.traffic_limit == 50 * G and dev.friend_status == "pending"
     # код из базы не прочитать (там хэш) — его несёт приглашение в чате
@@ -83,14 +84,15 @@ async def test_a_repeated_limit_preset_creates_one_device(services, fake_bot, ma
     st = FakeState()
     await st.set_state(AddDevice.traffic)
     await st.update_data(for_friend=True, dev_name="Планшет", ctx_kind="main")
-    slow = services.profile_traffic_limit
+    slow = services.agent.traffic.month
 
-    def profile_traffic_limit(client_id):
+    def month(profile):
         time.sleep(0.05)                                   # второе нажатие успевает в это окно
-        return slow(client_id)
-    monkeypatch.setattr(services, "profile_traffic_limit", profile_traffic_limit)
+        return slow(profile)
+    monkeypatch.setattr(services.agent.traffic, "month", month)
     cbs = [_cb(fake_bot, 5107)[0] for _ in range(2)]
-    await asyncio.gather(*(ch.device_add_limit_preset(cb, PresetCB(kind="devlimit", ref=0, val=50), cl, services, st)
+    thin = Thin(services, 5107, cl)
+    await asyncio.gather(*(thin(ch.device_add_limit_preset, cb, PresetCB(kind="devlimit", ref=0, val=50), state=st)
                            for cb in cbs))
     assert len(services.db.list_devices(client.id)) == 1, "повтор пресета создал второе устройство"
     toasts = [a[0] for cb in cbs for a in cb.answers if a[0]]
@@ -108,10 +110,11 @@ async def test_a_preset_over_the_profile_limit_can_be_chosen_again(services, fak
     await st.set_state(AddDevice.traffic)
     await st.update_data(for_friend=True, dev_name="Планшет", ctx_kind="main")
     cb, _ = _cb(fake_bot, 5108)
-    await ch.device_add_limit_preset(cb, PresetCB(kind="devlimit", ref=0, val=50), cl, services, st)
+    thin = Thin(services, 5108, cl)
+    await thin(ch.device_add_limit_preset, cb, PresetCB(kind="devlimit", ref=0, val=50), state=st)
     assert services.db.list_devices(client.id) == [] and cb.answers[-1][1] is True
     cb2, _ = _cb(fake_bot, 5108)
-    await ch.device_add_limit_preset(cb2, PresetCB(kind="devlimit", ref=0, val=10), cl, services, st)
+    await thin(ch.device_add_limit_preset, cb2, PresetCB(kind="devlimit", ref=0, val=10), state=st)
     assert len(services.db.list_devices(client.id)) == 1
 
 
@@ -124,9 +127,10 @@ async def test_device_add_friend_other_limit_refuses_above_profile(services, fak
     await st.set_state(__import__("awgbot.bot.states", fromlist=["AddDevice"]).AddDevice.traffic)
     await st.update_data(for_friend=True, dev_name="Планшет", ctx_kind="main")
     cb, nav = _cb(fake_bot, 5106)
-    await ch.device_add_limit_preset(cb, PresetCB(kind="devlimit", ref=0, val=-1), cl, services, st)
+    thin = Thin(services, 5106, cl)
+    await thin(ch.device_add_limit_preset, cb, PresetCB(kind="devlimit", ref=0, val=-1), state=st)
     typed = FakeMessage(text="101", chat_id=5106, user_id=5106, bot=fake_bot)
-    await ch.device_add_traffic(typed, cl, services, st)
+    await thin(ch.device_add_traffic, typed, state=st)
     assert services.db.list_devices(client.id) == []
 
 
@@ -135,7 +139,7 @@ async def test_pause_cancel_does_not_pause(services, fake_bot, make_active_clien
     client = make_active_client(tg_id=5104, period_kind="year")
     cl = _fresh(services, client)
     cb, nav = _cb(fake_bot, 5104)
-    await ch.pause_cancel(cb, PauseCB(action="cancel", ref=client.id), cl, services, FakeState())
+    await Thin(services, 5104, cl)(ch.pause_cancel, cb, PauseCB(action="cancel", ref=client.id), state=FakeState())
     assert not _fresh(services, client).is_paused
 
 

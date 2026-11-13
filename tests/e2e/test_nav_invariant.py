@@ -125,11 +125,12 @@ async def test_client_pause_other_keeps_one_live_menu(services, fake_bot, make_a
     st = FakeState()
     cb, screen = _cb(fake_bot, cl.tg_id)
     services.db.nav_touch(cl.tg_id, screen.message_id)
-    await ch.pause_other(cb, PauseCB(action="other", ref=cl.id), cl, services, st)
+    thin = Thin(services, cl.tg_id, cl)
+    await thin(ch.pause_other, cb, PauseCB(action="other", ref=cl.id), state=st)
     assert [s[0] for s in screen.sent] == ["edit_text"], "приглашение не на месте экрана"
     assert [b.text for r in screen.sent[-1][2].inline_keyboard for b in r] == ["✖️ Отмена"]
     typed = _msg(fake_bot, cl.tg_id, "3")
-    await ch.pause_other_apply(typed, cl, services, st)
+    await thin(ch.pause_other_apply, typed, services=services, state=st)
     assert services.db.get_nav_message_id(cl.tg_id) != screen.message_id
     assert {screen.message_id, typed.message_id} <= _deleted(fake_bot), "приглашение или ввод остались"
     answers = [s for s in typed.sent if s[0] == "answer"]
@@ -145,8 +146,9 @@ async def test_add_device_for_friend_shows_slots_in_place(services, fake_bot, ma
     services.add_device(cl.id, "Своё")
     st = FakeState()
     cb, screen = _cb(fake_bot, cl.tg_id)
-    await ch.device_add_start(cb, DeviceCB(action="add"), cl, services, st)
-    await ch.device_add_for_whom(cb, DeviceCB(action="add_friend"), cl, services, st)
+    thin = Thin(services, cl.tg_id, cl)
+    await thin(ch.device_add_start, cb, DeviceCB(action="add"), state=st)
+    await thin(ch.device_add_for_whom, cb, DeviceCB(action="add_friend"), state=st)
     assert {s[0] for s in screen.sent} == {"edit_text"}, "экран не заменён приглашением"
     prompt = screen.sent[-1][1]
     assert "1 из 3" in prompt and "для друга" in prompt
@@ -194,7 +196,7 @@ async def test_client_resume_pause_result_then_info(services, fake_bot, make_act
     assert ok
     cl = services.db.get_client(cl.id)
     cb, screen = _cb(fake_bot, cl.tg_id)
-    await ch.pause_resume(cb, PauseCB(action="resume", ref=cl.id), cl, services)
+    await Thin(services, cl.tg_id, cl)(ch.pause_resume, cb, PauseCB(action="resume", ref=cl.id), services=services)
     edits = [s for s in screen.sent if s[0] == "edit_text"]
     assert edits and edits[-1][1].startswith("✅ Пауза снята · прошло ") and edits[-1][2] is not None
     assert "\n\n💳 <b>Подписка:</b> годовая · 🟢 активна" in edits[-1][1]
@@ -252,7 +254,7 @@ async def test_screen_after_creation_says_menu(services, fake_bot, make_active_c
     cl = make_active_client(tg_id=6412, device_limit=2)
     st = FakeState(); await st.update_data(for_friend=False)
     typed = _msg(fake_bot, cl.tg_id, "Тел")
-    await ch.device_add_name(typed, cl, services, st)
+    await Thin(services, cl.tg_id, cl)(ch.device_add_name, typed, state=st)
     answers = [s for s in typed.sent if s[0] == "answer" and s[2] is not None]
     labels = [b.text for row in answers[-1][2].inline_keyboard for b in row]
     assert "⬅️ В меню" in labels and "⬅️ Назад" not in labels
@@ -333,7 +335,7 @@ async def test_menu_under_the_issued_link_becomes_the_main_screen(services, fake
     assert finisher_id is not None and finisher_id != card.message_id
     cb2 = FakeCallback(message=FakeMessage(chat_id=4100, user_id=4100, bot=fake_bot, message_id=finisher_id),
                        user_id=4100, bot=fake_bot)
-    await ch.menu_main(cb2, c, services, FakeState())
+    await Thin(services, 4100, c)(ch.menu_main, cb2, state=FakeState())
     assert finisher_id not in _deleted(fake_bot), "завершитель удалён, а потом правился"
     assert services.db.get_nav_message_id(4100) == finisher_id
     assert [s for s in cb2.message.sent if s[0] == "edit_text"], "главная на месте завершителя"

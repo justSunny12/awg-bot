@@ -1,45 +1,17 @@
-"""menu.py — часть пакета client (см. __init__), которую ещё строит прежний слой: переход в главную,
-«💳 Подписка» и сборка «📱 Устройства» и карточки устройства для обработчиков, ещё не переведённых
-на агента (добавление и удаление устройства, блокировка своей кнопкой, пауза).
+"""menu.py — часть пакета client (см. __init__), которую ещё строит прежний слой: «💳 Подписка», «📱
+Устройства» и карточка устройства для реестра экранов вне события (обработчик позван напрямую) и
+для обработчиков, ещё не переведённых на агента (удаление устройства, блокировка своей кнопкой).
 
-Карточка и список здесь — те же экраны, что в devices.py над агентом, и печатают те же байты
-(снимки экранов сверяют оба пути); уходят вместе с последним обработчиком, который их зовёт.
+Эти экраны — те же, что над агентом (bot/screens/home.py, bot/screens/devices.py), и печатают те же
+байты (снимки экранов сверяют оба пути); уходят вместе с последним, кто их зовёт.
 """
 from __future__ import annotations
 
-from aiogram import F
-from aiogram.fsm.context import FSMContext
-from aiogram.types import CallbackQuery, Message
-from awgbot.bot import store
 from awgbot.bot import keyboards as kb
-from awgbot.bot import ui
 from awgbot.bot import texts
 from awgbot.bot.callbacks import Menu
-from awgbot.bot.handlers.common import call, content_finisher, edit
-from awgbot.agent.enums import PauseMode, SubStatus
-from .main import router, _bot_username, _show_main
-
-
-# ── меню ─────────────────────────────────────────────────────────────────────
-
-@router.callback_query(Menu.filter(F.action == "main"))
-async def menu_main(cb: CallbackQuery, client, services, state: FSMContext):
-    await state.clear()
-    await cb.answer()
-    await _show_main(None, services, client, via_edit=cb)
-
-
-def _pause_flags(client) -> tuple[bool, bool]:
-    """(paused_user, can_pause). «Снять» — только своя пауза (mode=user):
-    административную снимает админ. «Пауза» — есть срок и дни на счету."""
-    from awgbot.agent import blocks
-    paused_any = (client.is_paused
-                  or bool(int(client.block_reason) & int(blocks.ClientBlock.PAUSED)))
-    paused_user = client.is_paused and client.pause_mode == PauseMode.USER
-    can_pause = (not paused_any and bool(client.period_end)
-                 and client.status == SubStatus.ACTIVE
-                 and int(client.pause_balance_days) > 0)
-    return paused_user, can_pause
+from awgbot.bot.handlers.common import call
+from awgbot.bot.screens.home import pause_flags
 
 
 async def sub_parts(services, client_id: int):
@@ -48,19 +20,9 @@ async def sub_parts(services, client_id: int):
     if d is None:
         return None
     client = d["client"]
-    paused_user, can_pause = _pause_flags(client)
+    paused_user, can_pause = pause_flags(client)
     return (texts.subscription_text(client, routing_visible=d["routing"]),
             kb.subscription_kb(client.id, paused_user=paused_user, can_pause=can_pause))
-
-
-@router.callback_query(Menu.filter(F.action == "info"))
-async def menu_info(cb: CallbackQuery, client, services):
-    parts = await sub_parts(services, client.id)
-    if parts is None:
-        await cb.answer(ui.Toast.no_profile, show_alert=True)
-        return
-    await edit(cb, *parts)
-    await cb.answer()
 
 
 # ── устройства: сборка для обработчиков прежнего слоя ────────────────────────
@@ -87,15 +49,3 @@ async def device_card_parts(services, client, dev):
         return texts.device_card_lent(dev, int(client.traffic_limit)), kb.lent_out_device_actions(dev, back)
     return (texts.device_card_own(dev, int(client.traffic_limit)),
             kb.device_actions(dev, is_admin=False, back_target=back))
-
-
-async def _send_invite(message: Message, services, dev, code: str) -> None:
-    """Приглашение другу: сообщение с кнопками «📤 Отправить» и «📋
-    Скопировать», под ним — пояснение с «⬅️ В меню»."""
-    bot = _bot_username(services) or (await message.bot.me()).username
-    plain = texts.friend_invite_plain(dev.name, code, bot)
-    link = f"https://t.me/{bot}?start={code}"
-    sent = await message.answer(texts.friend_invite_message(dev.name, code, bot),
-                                reply_markup=kb.invite_kb(plain, link))
-    await call(store.of(services).add_content_msg_id, sent.chat.id, sent.message_id)
-    await content_finisher(message, services, texts.finish_friend_invite(dev.name), "client")

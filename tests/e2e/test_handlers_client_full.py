@@ -94,7 +94,7 @@ async def test_add_device_for_friend_flow(services, fake_bot, make_active_client
     st = FakeState()
     await st.update_data(for_friend=True, dev_name="ДругНоут")
     m_tr = FakeMessage(text="5", chat_id=5013, user_id=5013, bot=fake_bot)
-    await ch.device_add_traffic(m_tr, cl, services, st)
+    await Thin(services, 5013, cl)(ch.device_add_traffic, m_tr, state=st)
     dev = [d for d in services.db.list_devices(client.id) if d.name == "ДругНоут"][0]
     assert dev.friend_status == "pending" and dev.traffic_limit == 5 * G
 
@@ -133,15 +133,16 @@ async def test_pause_full_cycle(services, fake_bot, make_active_client):
     services.add_device(client.id, "d")
     cl = _fresh(services, client)
     cb, nav = _cb(fake_bot, 5017)
-    await ch.pause_ask(cb, PauseCB(action="ask", ref=client.id), cl, services, FakeState())
+    thin = Thin(services, 5017, cl)
+    await thin(ch.pause_ask, cb, PauseCB(action="ask", ref=client.id), state=FakeState())
     assert not _fresh(services, client).is_paused, "экран паузы уже поставил паузу"
     cb2, nav2 = _cb(fake_bot, 5017)
-    await ch.pause_pick(cb2, PauseCB(action="pick", ref=client.id, days=7), cl, services, FakeState())
+    await thin(ch.pause_pick, cb2, PauseCB(action="pick", ref=client.id, days=7), services=services, state=FakeState())
     fresh = _fresh(services, client)
     assert fresh.is_paused and int(fresh.pause_reserved_days) == 7
     cl2 = _fresh(services, client)
     cb3, nav3 = _cb(fake_bot, 5017)
-    await ch.pause_resume(cb3, PauseCB(action="resume", ref=client.id), cl2, services)
+    await Thin(services, 5017, cl2)(ch.pause_resume, cb3, PauseCB(action="resume", ref=client.id), services=services)
     assert not _fresh(services, client).is_paused, "снятие ждёт подтверждения"
 
 
@@ -152,13 +153,14 @@ async def test_pause_other_accepts_a_number_in_range_only(services, fake_bot, ma
     cl = _fresh(services, client)
     st = FakeState()
     cb, nav = _cb(fake_bot, 5023)
-    await ch.pause_other(cb, PauseCB(action="other", ref=client.id), cl, services, st)
+    thin = Thin(services, 5023, cl)
+    await thin(ch.pause_other, cb, PauseCB(action="other", ref=client.id), state=st)
     for bad in ("0", "29", "abc"):
         m = FakeMessage(text=bad, chat_id=5023, user_id=5023, bot=fake_bot)
-        await ch.pause_other_apply(m, cl, services, st)
+        await thin(ch.pause_other_apply, m, services=services, state=st)
     assert not _fresh(services, client).is_paused
     m = FakeMessage(text="3", chat_id=5023, user_id=5023, bot=fake_bot)
-    await ch.pause_other_apply(m, cl, services, st)
+    await thin(ch.pause_other_apply, m, services=services, state=st)
     assert int(_fresh(services, client).pause_reserved_days) == 3
 
 
@@ -169,7 +171,7 @@ async def test_resume_guard_blocks_non_user_pause(services, fake_bot, make_activ
     services._client_set_block(client.id, ClientBlock.PAUSED)
     cl = _fresh(services, client)
     cb, nav = _cb(fake_bot, 5019)
-    await ch.pause_resume(cb, PauseCB(action="resume", ref=client.id), cl, services)
+    await Thin(services, 5019, cl)(ch.pause_resume, cb, PauseCB(action="resume", ref=client.id), services=services)
     assert _fresh(services, client).is_paused
 
 
@@ -179,10 +181,11 @@ async def test_grace_take_happy_and_stale_ref(services, fake_bot, make_active_cl
     client = make_active_client(tg_id=5020, period_kind="year")
     cl = _fresh(services, client)
     cb, nav = _cb(fake_bot, 5020)
-    await ch.grace_take(cb, GraceCB(action="take", ref=999999), cl, services)
+    thin = Thin(services, 5020, cl)
+    await thin(ch.grace_take, cb, GraceCB(action="take", ref=999999))
     assert _fresh(services, client).grace_used == 0, "отсрочка по чужому номеру записана"
     cb2, nav2 = _cb(fake_bot, 5020)
-    await ch.grace_take(cb2, GraceCB(action="take", ref=client.id), cl, services)
+    await thin(ch.grace_take, cb2, GraceCB(action="take", ref=client.id))
     assert _fresh(services, client).grace_used == 1
 
 

@@ -40,14 +40,12 @@ def _admin_main_down(times: int):
 
 def _client_main_down(services, mp):
     """Пользователь «Вася»; главная — агент не ответил."""
-    from awgbot.bot.handlers import client as ch
-    from awgbot.bot.handlers.client import main
+    from awgbot.bot.screens import home
     who = owner(services)
 
     async def parts(*args, **kwargs):
         raise _silent()
-    mp.setattr(ch, "main_payload", parts)              # реестр экранов
-    mp.setattr(main, "main_payload", parts)            # /start пользователя
+    mp.setattr(home, "main_parts", parts)              # /start пользователя и реестр экранов
     return who
 
 

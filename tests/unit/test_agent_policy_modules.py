@@ -105,6 +105,7 @@ EXPECT: dict[str, tuple[frozenset[str], str | None]] = {
     "subscription.get": (HOLDER_TOO, "self"),
     "subscription.remaining": (ADMIN, None),
     "subscription.pause_available": (OWNER_TOO, "profile"),
+    "subscription.warned": (OWNER_TOO, "profile"),       # «🟡 истекает» — на экранах владельца
     "subscription.expiring": (ADMIN, None),              # перечень для панели
     "subscription.days_plan": (ADMIN, None),
     "subscription.credit_for": (NOBODY, None),
@@ -250,7 +251,7 @@ def test_every_operation_of_the_eight_contracts_has_a_row_in_the_table():
     extra = sorted(set(EXPECT) - set(SIGNATURES))
     assert not missing, f"операции без строки в таблице: {missing}"
     assert not extra, f"строки таблицы без операции в договоре: {extra}"
-    assert len(EXPECT) == 87, len(EXPECT)
+    assert len(EXPECT) == 88, len(EXPECT)
 
 
 # ── отдельные случаи ─────────────────────────────────────────────────────────
@@ -308,8 +309,8 @@ def test_the_user_is_refused_any_foreign_target_alike_with_a_missing_one(stand, 
     assert len(seen) == 1, f"{name}: чужое и несуществующее различимы по отказу: {seen}"
 
 
-@pytest.mark.parametrize("name", ["subscription.get", "subscription.pause_available", "traffic.month",
-                                  "traffic.of_devices"])
+@pytest.mark.parametrize("name", ["subscription.get", "subscription.pause_available", "subscription.warned",
+                                  "traffic.month", "traffic.of_devices"])
 def test_terms_and_traffic_of_a_profile_are_read_by_its_owner_only(stand, name):
     user = stand.people.actors["user"]
     assert by_role(stand, name, user) is None, name

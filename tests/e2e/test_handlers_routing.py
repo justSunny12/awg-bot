@@ -788,7 +788,8 @@ async def test_a_command_during_site_input_resets_the_input_for_a_client(service
     await st.set_state(RoutingDomains.value)
     await st.update_data(rt_client=c.id)
     msg = FakeMessage(text="/start", chat_id=c.tg_id, user_id=c.tg_id, bot=fake_bot)
-    await routing_h.routing_input_start(msg, c, services, st)
+    from tests.botagent import Thin
+    await Thin(services, c.tg_id, c)(routing_h.routing_input_start, msg, state=st)
     assert await st.get_state() is None, "ввод остался открытым"
 
 

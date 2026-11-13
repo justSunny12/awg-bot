@@ -302,9 +302,9 @@ async def routing_input_start_payload(message: Message, command: CommandObject, 
 
 
 @router.message(RoutingDomains.value, CommandStart(), RoleFilter("client"))
-async def routing_input_start(message: Message, client, services, state: FSMContext):
+async def routing_input_start(message: Message, agent, who, store, state: FSMContext):
     from awgbot.bot.handlers import client as ch
-    await ch.start_client(message, client, services, state)
+    await ch.start_client(message, agent, who, store, state)
 
 
 @router.message(RoutingDomains.value, Command("code"), RoleFilter("client"))

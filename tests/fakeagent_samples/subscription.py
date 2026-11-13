@@ -29,4 +29,5 @@ SAMPLES = {
     "resume": RESUMED,
     "resume_by_code": RESUMED,
     "start": EXTENDED,
+    "warned": False,
 }

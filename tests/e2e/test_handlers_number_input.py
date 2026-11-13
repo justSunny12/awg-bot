@@ -19,6 +19,7 @@ from awgbot.bot.inputs import TRAFFIC_GB_MAX
 from awgbot.bot.states import AddDevice, Broadcast, EditLimit, EditTrafficLimit, PauseDays
 from awgbot.common import config
 from awgbot.domain.services import ServiceError
+from tests.botagent import Thin
 from tests.conftest import FakeCallback, FakeMessage, FakeState
 
 pytestmark = pytest.mark.e2e
@@ -46,10 +47,11 @@ async def test_pause_days_odd_digits_are_asked_again_and_the_dialog_stays(servic
     cl = services.db.get_client(client.id)
     st = FakeState()
     cb, _ = _cb(fake_bot, 7101)
-    await ch.pause_other(cb, PauseCB(action="other", ref=client.id), cl, services, st)
+    thin = Thin(services, 7101, cl)
+    await thin(ch.pause_other, cb, PauseCB(action="other", ref=client.id), state=st)
     avail = services.pause_available_days(client.id)
     for bad in BAD:
-        await ch.pause_other_apply(_msg(fake_bot, 7101, bad), cl, services, st)
+        await thin(ch.pause_other_apply, _msg(fake_bot, 7101, bad), services=services, state=st)
     assert not services.db.get_client(client.id).is_paused
     assert await st.get_state() == PauseDays.value.state, "диалог закрылся без ответа"
     assert _asked(fake_bot, 7101, texts.pause_days_bad(avail)) == len(BAD)
@@ -110,7 +112,7 @@ async def test_client_device_limit_for_a_friend_rejects_odd_digits_and_the_ceili
     await st.set_state(AddDevice.traffic)
     await st.update_data(for_friend=True, dev_name="Ноут")
     for bad in BAD + (str(TRAFFIC_GB_MAX + 1),):
-        await ch.device_add_traffic(_msg(fake_bot, 7105, bad), cl, services, st)
+        await Thin(services, 7105, cl)(ch.device_add_traffic, _msg(fake_bot, 7105, bad), state=st)
     assert not [d for d in services.db.list_devices(client.id) if d.name == "Ноут"]
     assert await st.get_state() == AddDevice.traffic.state
     assert _asked(fake_bot, 7105, texts.NUMBER_BAD) == len(BAD) + 1

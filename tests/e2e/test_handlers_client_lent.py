@@ -78,6 +78,7 @@ async def test_created_for_friend_finisher(services, fake_bot, make_active_clien
     cl = make_active_client(tg_id=7105, device_limit=3, traffic_limit=50 * 1024 ** 3)
     st = FakeState(); await st.update_data(dev_name="Другу", for_friend=True)
     typed = FakeMessage(text="0", chat_id=7105, user_id=7105, bot=fake_bot)
-    await ch.device_add_traffic(typed, cl, services, st)
+    from tests.botagent import Thin
+    await Thin(services, 7105, cl)(ch.device_add_traffic, typed, state=st)
     dev = services.db.list_devices(cl.id)[0]
     assert dev.name == "Другу" and dev.traffic_limit == 0 and dev.friend_status == "pending"

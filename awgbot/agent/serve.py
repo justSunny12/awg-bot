@@ -117,9 +117,23 @@ TERMINAL_ACTS: Final[Mapping[str, frozenset[str]]] = {
 # передачи (и его перевыпуск), предел трафика своего устройства — доводки вокруг этих действий у
 # прежнего слоя не было, кроме слов отказа (они у бота). Новое приглашение профиля у администратора —
 # то же: прежняя обёртка только переводила отказ в слова.
-BOT_ACTS: Final = frozenset({"devices.handover", "devices.handover_regenerate", "devices.rename", "gw.answer",
-                             "gw.repair", "identity.label_put", "settings.set", "traffic.limit_device_put",
-                             "users.invite"})
+# прежнего слоя не было, кроме слов отказа (они у бота). Новое устройство пользователя и отсрочка: у
+# прежней обёртки добавления для профиля пользователя — только слова и предел трафика (его бот ставит
+# `traffic.limit_device_put`), у отсрочки — только слова. Доводка нового устройства администратора
+# (SSH-доступ, SMB) пока у прежней обёртки: экраны администратора добавляют через неё.
+BOT_ACTS: Final = frozenset({
+    "devices.add",
+    "devices.handover",
+    "devices.handover_regenerate",
+    "devices.rename",
+    "gw.answer",
+    "gw.repair",
+    "identity.label_put",
+    "settings.set",
+    "subscription.grace_take",
+    "traffic.limit_device_put",
+    "users.invite",
+})
 
 
 def acts(agent: Agent | GwAgent, terminal: Iterable[str] = ()) -> frozenset[str]:

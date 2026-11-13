@@ -153,6 +153,11 @@ async def _render(kind: str, ref: int, services, role: str, client, chat_id: int
         if kind in ("devices", "dev") and agent is not None and who is not None:
             # экран над агентом; вне события (обработчик позван напрямую) — прежняя сборка ниже
             return await (dv.list_screen(agent, who, chat_id) if kind == "devices" else dv.card_screen(agent, who, ref))
+        if (kind in ("main", "sub") and agent is not None and who is not None
+                and (client is None or dv.profile_of(who) == client.id)):
+            # главная и «💳 Подписка» над агентом — того, кто в событии; чужой профиль — прежней сборкой
+            from awgbot.bot.screens import home
+            return await (home.main_parts(agent, who) if kind == "main" else home.sub_parts(agent, who))
         if kind == "main":
             return await ch.main_payload(services, client)
         if kind == "devices":

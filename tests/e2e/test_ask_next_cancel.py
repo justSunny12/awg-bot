@@ -239,9 +239,11 @@ async def test_the_add_device_prompt_loses_its_keyboard_on_an_empty_name(service
     cl = services.db.get_client(client.id)
     nav = FakeMessage(chat_id=9411, user_id=9411, bot=fake_bot)
     st = FakeState()
-    await ch.device_add_start(FakeCallback(message=nav, user_id=9411, bot=fake_bot), DeviceCB(action="add"), cl,
-                              services, st)
+    from tests.botagent import Thin
+    thin = Thin(services, 9411, cl)
+    await thin(ch.device_add_start, FakeCallback(message=nav, user_id=9411, bot=fake_bot), DeviceCB(action="add"),
+               state=st)
     typed = FakeMessage(text="  ", chat_id=9411, user_id=9411, bot=fake_bot)
-    await ch.device_add_name(typed, cl, services, st)
+    await thin(ch.device_add_name, typed, state=st)
     assert typed.sent[-1][1] == texts.NAME_EMPTY and "✖️ Отмена" in _labels(typed.sent[-1][2]), typed.sent
     assert _stripped(fake_bot) == [nav.message_id], "у приглашения имени клавиатура осталась — две «✖️ Отмена»"

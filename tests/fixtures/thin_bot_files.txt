@@ -12,8 +12,11 @@ awgbot/bot/agent/who.py
 awgbot/bot/handlers/admin/blockmenu.py
 awgbot/bot/handlers/admin/clients/views.py
 awgbot/bot/handlers/admin/clients/wizard.py
+awgbot/bot/handlers/client/adding.py
 awgbot/bot/handlers/client/devices.py
+awgbot/bot/handlers/client/home.py
 awgbot/bot/screens/devices.py
+awgbot/bot/screens/home.py
 awgbot/bot/screens/profile.py
 awgbot/bot/screens/profiles.py
 awgbot/bot/texts/refusals/__init__.py

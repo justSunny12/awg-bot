@@ -133,6 +133,8 @@ POLICY: Final[Mapping[str, Rule]] = {
     "subscription.get": Rule(roles=HANDS, owning="self", arg="profile"),
     "subscription.remaining": Rule(roles=ADMINS),
     "subscription.pause_available": Rule(roles=USERS, owning="profile", arg="profile"),
+    # «🟡 истекает» на главной и в «💳 Подписка» владельца — своему профилю
+    "subscription.warned": Rule(roles=USERS, owning="profile", arg="profile"),
     "subscription.expiring": Rule(roles=ADMINS),
     "subscription.days_plan": Rule(roles=ADMINS),
     "subscription.credit_for": _OWN,

@@ -147,9 +147,9 @@ def _foreign_device(services, cid):
 
 
 def _vpn_down(build):
-    """Сервер VPN не отвечает (кэш проверки — «нет»)."""
+    """Сервер VPN не отвечает (отметка монитора у модуля здоровья — «нет»)."""
     def wrapped(services, mp):
-        mp.setattr(services, "server_ok_cached", lambda: False)
+        mp.setattr(services.agent.health, "server_ok", lambda live=False: False)
         return build(services)
     return wrapped
 

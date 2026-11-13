@@ -30,7 +30,7 @@ def _refusing(why: str) -> SimpleNamespace:
     def refuse(*_a, **_k):
         raise ApiError("failed", {"why": why})
     module = SimpleNamespace(rename=refuse, handover=refuse, handover_regenerate=refuse, of_device=refuse,
-                             of_gateway=refuse)
+                             of_gateway=refuse, add=refuse)
     return SimpleNamespace(devices=module, configs=module)
 
 
@@ -40,9 +40,11 @@ class _Old(DevicesMixin):
 
     def __init__(self, why: str) -> None:
         self.agent = _refusing(why)
+        self.db = SimpleNamespace(get_client=lambda _cid: SimpleNamespace(id=1, tg_id=0))  # профиль есть
 
 
 _LEGACY = {
+    "devices.add": lambda s: s.add_device(1, "x"),
     "devices.rename": lambda s: s.rename_device(1, "x"),
     "devices.handover": lambda s: s.make_device_friendly(1),
     "devices.handover_regenerate": lambda s: s.reissue_friend_code(1),
@@ -71,3 +73,19 @@ def test_both_areas_are_in_the_registry_and_each_code_has_one_area():
     keys = set(devices_words.WORDS) | set(configs_words.WORDS)
     assert keys <= set(refusals.WORDS)
     assert not set(devices_words.WORDS) & set(configs_words.WORDS)
+
+
+@pytest.mark.parametrize("why", ["address_busy", "core"])
+def test_the_add_refusal_names_what_the_host_service_answered_as_before(why):
+    """Отказ добавления с ответом службы хоста (`via`) — тот же хвост, что у прежней обёртки."""
+    class _Via(_Old):
+        def __init__(self) -> None:
+            super().__init__(why)
+
+            def refuse(*_a, **_k):
+                raise ApiError("failed", {"why": why, "via": "DUMMY-ANSWER"})
+            self.agent = SimpleNamespace(devices=SimpleNamespace(add=refuse))
+    with pytest.raises(ServiceError) as old:
+        _Via().add_device(1, "x")
+    refused = tag(RemoteError("failed", {"why": why, "via": "DUMMY-ANSWER"}, via="agent"), "devices.add")
+    assert errors.error_text(refused) == str(old.value) and "DUMMY-ANSWER" in str(old.value)

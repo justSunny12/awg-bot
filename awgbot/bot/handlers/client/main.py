@@ -1,4 +1,6 @@
-"""main.py — часть пакета client (см. __init__): роутер, главная, /start и активация."""
+"""main.py — часть пакета client (см. __init__): роутер, /start и активация (ещё на прежнем слое —
+с ними и сборка главной прежним слоем: её зовут активация, удаление устройства и реестр экранов
+вне события). Главная над агентом — home.py и bot/screens/home.py."""
 from __future__ import annotations
 
 from aiogram import Router
@@ -249,7 +251,11 @@ async def code_client(message: Message, command: CommandObject, client, services
 
 
 @router.message(CommandStart(), RoleFilter("client"))
-async def start_client(message: Message, client, services, state: FSMContext):
+async def start_client(message: Message, agent, who, store, state: FSMContext):
+    """/start без параметра — главная над агентом. Обработчик остаётся здесь: он должен стоять
+    раньше обработчиков ввода (/start посреди диалога — «начать заново»), а части пакета
+    регистрируются после этого модуля."""
+    from .home import show_main
     await state.clear()
-    await purge_menus(message.bot, services, message.chat.id)   # /start = заново
-    await _show_main(message, services, client)
+    await purge_menus(message.bot, store, message.chat.id)   # /start = заново
+    await show_main(message, agent, who, store)
