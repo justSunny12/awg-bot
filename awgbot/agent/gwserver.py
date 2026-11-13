@@ -30,6 +30,8 @@ from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.kernel.events import Events
 from awgbot.agent.notify.eventq.ops import EventQ
+from awgbot.agent.settings import files as settings_files
+from awgbot.agent.settings import ops as settings_ops
 from awgbot.agent.updates.self import ops as updates_self_ops
 
 
@@ -78,6 +80,7 @@ class GwAgent:
         self.identity: Final = Identity(kernel, clock=clock, actor=actor, completes={},
                                         profiled=lambda participant: False)
         self.access: Final = Access(identity=self.identity, owners=_NoOwners(), actor=actor, snapshot=kernel.snapshot)
+        self.settings: Final = settings_ops.Settings(conf=settings_files.Files())     # настройки установки: файлы conf
         self.cfg: Final = None if cfg is None else cfg_ops.Cfg(clock=clock, ports=cfg, identity=self.identity,
                                                                events=self.events)
         self.join: Final = None if join is None else join_ops.Join(clock=clock, ports=join, identity=self.identity)

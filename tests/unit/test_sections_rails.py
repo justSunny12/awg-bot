@@ -4,7 +4,8 @@
 гоняется через настоящий диспетчер роли — без единой строки обработчиков.
 
 Проверяется ровно обещание рельс: новый общий раздел — это модуль плюс ID в
-корне роли. Корень показывает кнопку, open рисует экран, тумблер пишет conf и
+корне роли (и строка его числа в таблице допустимого агента: записанное
+проверяет агент). Корень показывает кнопку, open рисует экран, тумблер пишет conf и
 перерисовывает, ввод открывает приглашение с «✖️ Отмена», число пишется и
 возвращает раздел с итогом первой строкой, отмена возвращает раздел; ни одна
 кнопка не падает в обработчик устаревшей.
@@ -23,6 +24,7 @@ import types
 import pytest
 from aiogram.types import InlineKeyboardMarkup
 
+from awgbot.agent.settings import _ranges
 from awgbot.bot import roles, sections, ui
 from awgbot.bot.callbacks import CancelCB, GwCB, SetCB
 from awgbot.bot.handlers.stale import STALE_BUTTON
@@ -71,6 +73,7 @@ def rails(monkeypatch):
     """Раздел — в MODULES/SECTIONS, ID — в корнях временных словарей обеих
     ролей; после теста всё возвращается (monkeypatch) и conf — в копию."""
     mod = _module()
+    monkeypatch.setitem(_ranges.RULES, HOUR, _ranges.Rule("int", 0, 23))      # граница ввода — и у агента
     monkeypatch.setattr(sections, "MODULES", sections.MODULES + (mod,))
     monkeypatch.setitem(sections.SECTIONS, ID, mod)
     for name in ("MAIN", "GATEWAY"):

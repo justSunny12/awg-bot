@@ -56,7 +56,7 @@ OPS = sorted(("gateway" if attr == "gw" else "client", attr, name)
 def test_the_samples_cover_every_module_of_the_three_builds():
     assert set(MODULES) == {"identity", "access", "users", "devices", "blocks", "configs", "peers", "subscription",
                             "mail", "eventq", "traffic", "resolver", "sshaccess", "health", "firewall", "migration", "backups",
-                            "updates", "reserve", "gw"}, "у сборок появился модуль: заведи ему образцы"
+                            "updates", "reserve", "settings", "gw"}, "у сборок появился модуль: заведи ему образцы"
 
 
 @pytest.mark.parametrize("attr", sorted(MODULES))

@@ -13,6 +13,8 @@ InlineKeyboardMarkup` (по аннотации построитель наход
 эталонов; разметка — ui.rows, кнопка — кортеж (подпись, br.cb.pack(…)),
 хвост «⬅️ Назад» — _kb.back_button), `async screen(br, services, key)`.
 
+Настройки обработчик читает и пишет операциями модуля настроек агента (`conf`).
+
 Отсюда выводится остальное: реестр SECTIONS из MODULES, доступность раздела
 роли (ID в settings_root или subsections), границы, умолчания, множители и
 циклы по ключу, раздел ключа, экран по имени (ролевые разделы — через br.role_screens), крючки для
@@ -34,12 +36,11 @@ from awgbot.bot import keyboards as kb
 from awgbot.bot import ui
 from awgbot.bot import texts
 from awgbot.bot.filters import RoleFilter
-from awgbot.bot.handlers.common import call, edit_nav
+from awgbot.bot.handlers.common import edit_nav
 from awgbot.bot.screens import with_note
-from awgbot.common import settings
 
 from .base import Confirm, Ctx
-from . import backup, email, mon, ncl, notify, root, svc, updates
+from . import backup, conf, email, mon, ncl, notify, root, svc, updates
 
 MODULES = (root, notify, ncl, mon, email, backup, updates, svc)
 SECTIONS = {m.ID: m for m in MODULES}
@@ -210,10 +211,14 @@ async def handle(cb: CallbackQuery, packed, services, state: FSMContext, br) -> 
         if values is None:
             await cb.answer(STALE, show_alert=True)
             return
-        new = next_in_cycle(values, settings.get(key, values[0]))
+        held = await conf.read(services, [key])
+        new = next_in_cycle(values, held.get(key, values[0]))
         try:
-            await call(settings.set_value, key, new)
-        except settings.SettingsWriteError as e:
+            await conf.write(services, key, new)
+        except conf.Invalid:
+            await cb.answer(STALE, show_alert=True)            # ряда кнопки у агента нет — кнопка не отсюда
+            return
+        except conf.Unwritable as e:
             await cb.answer(ui.toast(e), show_alert=True)
             return
         await cb.answer(texts.cycle_toast(key, new))

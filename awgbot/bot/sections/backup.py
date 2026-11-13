@@ -15,6 +15,7 @@ from awgbot.bot.handlers.common import call, edit_nav
 from awgbot.common import settings
 from awgbot.render import timeutil
 
+from . import conf
 from ._kb import _chk, back_button
 
 ID, LABEL, BACK = "backup", "💾 Бэкапы", "root"
@@ -84,7 +85,8 @@ async def cycle(ctx) -> bool:
     if ctx.key != "app.scheduler.backup_channel":
         return False
     from awgbot.bot.handlers import settingscore as core
-    cur = str(settings.get(ctx.key, "telegram") or "telegram").lower()
+    held = await conf.read(ctx.services, [ctx.key])
+    cur = str(held.get(ctx.key, "telegram") or "telegram").lower()
     await core.set_backup_channel(ctx.cb, ctx.services, ctx.hooks, "email" if cur == "telegram" else "telegram")
     return True
 

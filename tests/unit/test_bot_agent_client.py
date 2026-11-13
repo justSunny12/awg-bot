@@ -31,7 +31,7 @@ from tests.botagent import ROLE_CAPS
 pytestmark = pytest.mark.unit
 
 SERVER = {"identity", "access", "users", "devices", "blocks", "configs", "peers", "subscription", "mail", "eventq", "traffic",
-          "resolver", "sshaccess", "health", "firewall", "migration", "backups", "updates", "reserve"}
+          "resolver", "sshaccess", "health", "firewall", "migration", "backups", "updates", "reserve", "settings"}
 REPAIRED = {"ok": True}
 
 
@@ -73,7 +73,7 @@ def test_the_modules_follow_the_capabilities_of_the_build():
     assert set(modules_of(ROLE_CAPS["client"])) == SERVER
     assert set(modules_of(ROLE_CAPS["guest"])) == SERVER - {"sshaccess", "firewall"}
     assert set(modules_of(("reserve", "slots"))) == SERVER - {"migration", "backups"}
-    assert set(modules_of(ROLE_CAPS["gateway"])) == {"identity", "access", "gw", "eventq"}
+    assert set(modules_of(ROLE_CAPS["gateway"])) == {"identity", "access", "gw", "eventq", "settings"}
     assert modules_of(ROLE_CAPS["client"])["mail"][0] == "notify.mail"
 
 

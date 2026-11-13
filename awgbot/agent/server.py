@@ -43,6 +43,8 @@ from awgbot.agent.peers import api as peers_api
 from awgbot.agent.peers import ops as peers_ops
 from awgbot.agent.reserve import ops as reserve_ops
 from awgbot.agent.resolver import ops as resolver_ops
+from awgbot.agent.settings import files as settings_files
+from awgbot.agent.settings import ops as settings_ops
 from awgbot.agent.slots.chan import ops as chan_ops
 from awgbot.agent.routing import ops as routing_ops
 from awgbot.agent.slots.join import ops as join_ops
@@ -305,6 +307,8 @@ class Agent:
                                else updates_ops.Updates(own=self.updates_self, fleet=self.fleet,
                                                         copy=copyrel_ops.CopyRelease(ports=updates_copy)))
         self.reserve: Final = None if reserve is None else reserve_ops.Reserve(reserve, clock=clock)
+        # настройки установки: файлы conf; добавку при исчерпании разбирает модуль трафика
+        self.settings: Final = settings_ops.Settings(conf=settings_files.Files(), bonus=self.traffic)
         acks.wire(self.events, acks.server(self))
 
     def _server_step(self) -> updates_server_ops.ServerStep:

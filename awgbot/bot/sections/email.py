@@ -11,6 +11,7 @@ from awgbot.bot import ui
 from awgbot.bot.handlers.common import call
 from awgbot.common import settings
 
+from . import conf
 from ._kb import _chk, back_button
 from .base import Confirm
 
@@ -109,13 +110,13 @@ async def _resume_self(ctx):
         return None
     await ctx.state.clear()
     mailbox = await call(ctx.services.email_mailbox)
-    old = str(settings.get(key, "") or "") or mailbox
+    old = str((await conf.read(ctx.services, [key])).get(key, "") or "") or mailbox
     if old == mailbox:
         note = texts.EMAIL_RESUME_ALREADY_SELF
     else:
         try:
-            await call(settings.set_value, key, "")
-        except settings.SettingsWriteError as e:
+            await conf.write(ctx.services, key, "")
+        except conf.Refused as e:
             note = ui.fail("Не сохранено", str(e))
         else:
             note = texts.settings_changed(key, old, mailbox)

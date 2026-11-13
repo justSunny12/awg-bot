@@ -5,11 +5,9 @@ from __future__ import annotations
 import logging
 from aiogram import F
 from aiogram.types import CallbackQuery
-from awgbot.common import settings
 from awgbot.bot import texts
 from awgbot.bot import ui
 from awgbot.bot.callbacks import SetCB
-from awgbot.bot.handlers.common import call
 
 log = logging.getLogger("awgbot.handlers.settings")
 from ._router import router
@@ -40,17 +38,23 @@ def _next_in_cycle(key: str, current) -> object:
 @router.callback_query(SetCB.filter(F.act == "cycle"))
 async def cycle(cb: CallbackQuery, callback_data: SetCB, services):
     """Цикл вместо ввода у ролевых разделов — параметры РФ-доступа; циклы общих
-    разделов (почта, канал бэкапа, расписание проверки) — в sections."""
+    разделов (почта, канал бэкапа, расписание проверки) — в sections. Значение
+    читает и пишет модуль настроек агента."""
+    from awgbot.bot.sections import conf
     if await _shared(cb, callback_data, services):
         return
     key = callback_data.key
     if key not in _CYCLES:
         await cb.answer(ui.Toast.stale, show_alert=True)
         return
-    new = _next_in_cycle(key, settings.get(key, _CYCLES[key][0]))
+    held = await conf.read(services, [key])
+    new = _next_in_cycle(key, held.get(key, _CYCLES[key][0]))
     try:
-        await call(settings.set_value, key, new)
-    except settings.SettingsWriteError as e:
+        await conf.write(services, key, new)
+    except conf.Invalid:
+        await cb.answer(ui.Toast.stale, show_alert=True)
+        return
+    except conf.Unwritable as e:
         await cb.answer(ui.toast(e), show_alert=True)
         return
     await cb.answer(texts.cycle_toast(key, new))
@@ -59,14 +63,19 @@ async def cycle(cb: CallbackQuery, callback_data: SetCB, services):
 
 @router.callback_query(SetCB.filter(F.act == "pick"))
 async def pick(cb: CallbackQuery, callback_data: SetCB, services):
+    """Выбор из ряда у ролевых разделов: значение пишет модуль настроек агента."""
+    from awgbot.bot.sections import conf
     if callback_data.sec == "rt" and callback_data.key == "lists":
         hours = callback_data.val
         if hours not in ("3", "6", "12", "24"):
             await cb.answer(ui.Toast.stale, show_alert=True)
             return
         try:
-            await call(settings.set_value, "app.routing.lists_refresh_hours", int(hours))
-        except settings.SettingsWriteError as e:
+            await conf.write(services, "app.routing.lists_refresh_hours", int(hours))
+        except conf.Invalid:
+            await cb.answer(ui.Toast.stale, show_alert=True)
+            return
+        except conf.Unwritable as e:
             await cb.answer(ui.toast(e), show_alert=True)
             return
         await _render(cb, "rt_lists", services)
@@ -80,8 +89,11 @@ async def pick(cb: CallbackQuery, callback_data: SetCB, services):
             await cb.answer(ui.Toast.stale, show_alert=True)
             return
         try:
-            await call(settings.set_value, setting, int(callback_data.val))
-        except settings.SettingsWriteError as e:
+            await conf.write(services, setting, int(callback_data.val))
+        except conf.Invalid:
+            await cb.answer(ui.Toast.stale, show_alert=True)
+            return
+        except conf.Unwritable as e:
             await cb.answer(ui.toast(e), show_alert=True)
             return
         await _render(cb, "rt_mon", services)

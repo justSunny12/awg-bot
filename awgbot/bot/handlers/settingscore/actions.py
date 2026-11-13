@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from typing import Callable
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, FSInputFile, Message
-from awgbot.common import settings
 from awgbot.bot import keyboards as kb
 from awgbot.bot import ui
 from awgbot.bot import texts
@@ -27,8 +26,10 @@ async def toggle_bool(cb: CallbackQuery, services, hooks: Hooks, key: str, sec: 
     """Инвертировать bool в conf и перерисовать раздел. email_fallback без
     ящика не включается — предлагаем настроить, а не молча отказываем.
     after_set(key) — что применить сразу после записи (у основного —
-    реконсиляция маршрутизации)."""
-    if key == "notifications.email_fallback" and not settings.get_bool(key, False) \
+    реконсиляция маршрутизации). Значение читает и пишет модуль настроек агента."""
+    from awgbot.bot.sections import conf
+    held_conf = await conf.read(services, [key])
+    if key == "notifications.email_fallback" and not held_conf.get_bool(key, False) \
             and not await call(services.email_configured):
         from awgbot.bot.handlers.common import edit
         await edit(cb, texts.email_not_configured(sec), hooks.email_offer_kb(sec))
@@ -41,15 +42,18 @@ async def toggle_bool(cb: CallbackQuery, services, hooks: Hooks, key: str, sec: 
     # Ключ приходит из кнопки: тумблер переворачивает только то, что уже тумблер
     # (или ещё не записано). Иначе нажатие с чужим ключом записало бы «вкл/выкл»
     # поверх строки, числа или целого раздела настроек.
-    held = settings.get(key, None)
+    held = held_conf.get(key, None)
     words = ("1", "0", "true", "false", "yes", "no", "on", "off", "")       # так тумблер пишут в файле руками
     if held is not None and not isinstance(held, bool) and str(held).strip().lower() not in words:
         await cb.answer()
         return
-    cur = settings.get_bool(key, True if d is None else bool(d))
+    cur = held_conf.get_bool(key, True if d is None else bool(d))
     try:
-        await call(settings.set_value, key, not cur)
-    except settings.SettingsWriteError as e:
+        await conf.write(services, key, not cur)
+    except conf.Invalid:
+        await cb.answer()                                  # агент тумблером его не считает — как чужой ключ выше
+        return
+    except conf.Unwritable as e:
         await cb.answer(ui.toast(e), show_alert=True)
         return
     if after_set is not None:
@@ -179,7 +183,9 @@ async def backup_now(cb: CallbackQuery, services, hooks: Hooks) -> None:
 
 
 async def set_backup_channel(cb: CallbackQuery, services, hooks: Hooks, val: str) -> None:
-    """telegram | email; почта — только с настроенным ящиком и шифрованием."""
+    """telegram | email; почта — только с настроенным ящиком и шифрованием. Пишет модуль
+    настроек агента."""
+    from awgbot.bot.sections import conf
     if val not in ("telegram", "email"):
         await cb.answer(ui.Toast.stale, show_alert=True)
         return
@@ -193,8 +199,11 @@ async def set_backup_channel(cb: CallbackQuery, services, hooks: Hooks, val: str
             await cb.answer(texts.backup_needs_encryption(hooks.br), show_alert=True)
             return
     try:
-        await call(settings.set_value, "app.scheduler.backup_channel", val)
-    except settings.SettingsWriteError as e:
+        await conf.write(services, "app.scheduler.backup_channel", val)
+    except conf.Invalid:
+        await cb.answer(ui.Toast.stale, show_alert=True)
+        return
+    except conf.Unwritable as e:
         await cb.answer(ui.toast(e), show_alert=True)
         return
     await hooks.render(cb, services, "backup")

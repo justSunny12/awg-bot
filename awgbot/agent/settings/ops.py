@@ -1,0 +1,112 @@
+"""ops.py — исполнение договора модуля settings.
+
+Файлы настроек — порт `Conf` (сборка отдаёт `files.Files`: те же файлы и тот же
+кэш, что у всех мест установки). Разбор добавки при исчерпании — у модуля
+трафика (`Bonuses`): правило записи одно на установку. Модуля трафика в сборке
+нет (шлюз) — добавку здесь не записать.
+"""
+from __future__ import annotations
+
+import json
+from typing import Final, Protocol
+
+from awgbot.agent.settings import _ranges
+from awgbot.agent.settings.files import Unwritable
+from awgbot.agent.settings.model import FORMAT, KEY, UNWRITABLE, Key, Kind, Text, Value
+from awgbot.agent.traffic.model import Bonus, BonusText
+from awgbot.proto.errors import ApiError
+
+
+class Conf(Protocol):
+    """Файлы настроек установки."""
+
+    def read(self, key: str) -> tuple[bool, object]:
+        """(есть ли ключ в файле, значение)."""
+
+    def write(self, key: str, value: object) -> None:
+        """Записать значение; файл не разбирается — `files.Unwritable`."""
+
+
+class Bonuses(Protocol):
+    """Разбор записи добавки при исчерпании — модуль трафика (`traffic.bonus_parse`)."""
+
+    def bonus_parse(self, text: BonusText) -> Bonus: ...
+
+
+def value_of(key: str, found: bool, held: object) -> Value:
+    """Значение файла словом договора (`Value`)."""
+    kind: Kind
+    if not found:
+        kind, text = "absent", ""
+    elif held is None:
+        kind, text = "null", ""
+    elif isinstance(held, bool):
+        kind, text = "bool", "true" if held else "false"
+    elif isinstance(held, int):
+        kind, text = "int", str(held)
+    elif isinstance(held, float):
+        kind, text = "float", repr(held)
+    elif isinstance(held, str):
+        kind, text = "str", held
+    elif isinstance(held, (list, tuple, dict)):
+        kind, text = "json", json.dumps(held, ensure_ascii=False, default=str)
+    else:                                   # дата и прочее, что YAML разобрал сам, — словом
+        kind, text = "str", str(held)
+    return Value(key=Key(key), kind=kind, text=text)
+
+
+def _stored(bonus: Bonus) -> object:
+    """Добавка — в файл в прежней форме: число для «ГБ» и «выключено», слово для процентов."""
+    if bonus.kind == "off":
+        return 0
+    if bonus.kind == "gb":
+        return bonus.gb
+    if bonus.kind == "pct":
+        return f"{bonus.pct}%"
+    return f"{bonus.pct}% {bonus.cap}"
+
+
+def _invalid(bad: _ranges.Bad) -> ApiError:
+    return ApiError("invalid", {"why": bad.why, **bad.data})
+
+
+class Settings:
+    """Настройки установки (см. шапку)."""
+
+    def __init__(self, *, conf: Conf, bonus: Bonuses | None = None) -> None:
+        self._conf: Final = conf
+        self._bonus: Final = bonus
+
+    def get(self, keys: list[Key]) -> list[Value]:
+        bad = [k for k in keys if not _ranges.key_ok(k)]
+        if bad:
+            raise ApiError("invalid", {"why": KEY, "key": bad[0]})
+        return [value_of(k, *self._conf.read(k)) for k in keys]
+
+    def set(self, key: Key, value: Text) -> Value:
+        if not _ranges.key_ok(key):
+            raise ApiError("invalid", {"why": KEY, "key": key})
+        rule = _ranges.RULES.get(key)
+        stored: object
+        try:
+            if rule is None:
+                stored = _ranges.unlisted(key, value, *self._conf.read(key))
+            elif rule.kind == "bonus":
+                stored = self._bonus_of(key, value)
+            else:
+                stored = _ranges.parse(key, rule, value)
+        except _ranges.Bad as e:
+            raise _invalid(e) from None
+        try:
+            self._conf.write(key, stored)
+        except Unwritable as e:
+            raise ApiError("failed", {"why": UNWRITABLE, "detail": str(e)}) from None
+        return value_of(key, *self._conf.read(key))
+
+    def _bonus_of(self, key: str, text: str) -> object:
+        if self._bonus is None:
+            raise _ranges.Bad(KEY, key=key)
+        try:
+            return _stored(self._bonus.bonus_parse(BonusText(text)))
+        except ApiError:
+            raise _ranges.Bad(FORMAT) from None

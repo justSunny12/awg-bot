@@ -344,6 +344,9 @@ POLICY: Final[Mapping[str, Rule]] = {
     "reserve.gw_snapshot_in": _OWN,
     "reserve.after_gateway_change": _OWN,
     "reserve.spare": _OWN,
+    # settings: настройки установки читает и пишет администратор (у сервера и у шлюза)
+    "settings.get": Rule(roles=ADMINS),
+    "settings.set": Rule(roles=ADMINS),
     # channels.telegram: передачу канала ведут переезд и возврат пользователей — модули своего процесса
     "channels.telegram.prepare": _OWN,
     "channels.telegram.hand": _OWN,

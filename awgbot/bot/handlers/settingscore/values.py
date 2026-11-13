@@ -1,9 +1,12 @@
-"""values.py — часть пакета settingscore (см. __init__): ввод значения настройки с проверками."""
+"""values.py — часть пакета settingscore (см. __init__): ввод значения настройки с проверками.
+
+Значения читает и пишет модуль настроек агента (`bot/sections/conf`). Проверки ввода
+здесь — те же, что прежде, и со словами для человека; агент проверяет записываемое по
+своей таблице ещё раз."""
 from __future__ import annotations
 
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
-from awgbot.common import settings
 from awgbot.bot import ui
 from awgbot.bot import texts
 from awgbot.bot.callbacks import SetCB
@@ -19,6 +22,7 @@ async def start_edit(cb: CallbackQuery, services, hooks: Hooks, state: FSMContex
                      key: str, sec: str) -> bool:
     """Открыть ввод значения key; False — ключ неизвестен (старая клавиатура)."""
     from awgbot.bot import sections
+    from awgbot.bot.sections import conf
     from awgbot.domain.services.traffic import bonus
     if sections.bounds(key) is None and key not in texts.SETTINGS_TEXT and key not in ("backup_when", bonus.SETTING):
         await cb.answer(ui.Toast.stale, show_alert=True)
@@ -36,16 +40,20 @@ async def start_edit(cb: CallbackQuery, services, hooks: Hooks, state: FSMContex
         await cb.answer()
         return True
     elif key == bonus.SETTING:
-        prompt = texts.bonus_prompt(str(bonus.current(settings).stored()))     # форма ввода: «10% 50»
+        held = await conf.read(services, [key])
+        prompt = texts.bonus_prompt(str(bonus.current(held).stored()))     # форма ввода: «10% 50»
     elif key == "backup_when":
-        prompt = texts.backup_when_prompt(settings.get_int("app.scheduler.backup_day", 1),
-                                          settings.get_int("app.scheduler.backup_hour", 12))
+        held = await conf.read(services, ["app.scheduler.backup_day", "app.scheduler.backup_hour"])
+        prompt = texts.backup_when_prompt(held.get_int("app.scheduler.backup_day", 1),
+                                          held.get_int("app.scheduler.backup_hour", 12))
     elif key == "app.client_config.dns1":
-        d1 = str(settings.get(key, "") or "")
-        d2 = str(settings.get("app.client_config.dns2", "") or "")
+        held = await conf.read(services, [key, "app.client_config.dns2"])
+        d1 = str(held.get(key, "") or "")
+        d2 = str(held.get("app.client_config.dns2", "") or "")
         prompt = texts.settings_prompt(key, f"{d1}, {d2}" if d2 and d2 != d1 else d1)
     else:
-        cur = settings.get(key, sections.default(key))
+        held = await conf.read(services, [key])
+        cur = held.get(key, sections.default(key))
         k = sections.scale(key)
         if k != 1 and cur is not None:
             cur = max(1, -(-int(cur) // k))                  # вверх: 90 с — «2 мин»
@@ -96,6 +104,7 @@ def _validate_server_value(key: str, raw: str) -> tuple[bool, str]:
 
 async def _receive_text(message: Message, state: FSMContext, services, hooks: Hooks,
                         key: str, sec: str) -> None:
+    from awgbot.bot.sections import conf
     from awgbot.domain.services import ServiceError
     raw = (message.text or "").strip()
     if key == "email.resume_address":
@@ -106,7 +115,8 @@ async def _receive_text(message: Message, state: FSMContext, services, hooks: Ho
     elif key == "app.firewall.ssh_allow":
         # Вайтлист не «значение настройки», а список: пишет его сервис —
         # он же проверяет каждый адрес и перевыставляет таблицу.
-        before = list(settings.get("app.firewall.ssh_allow", []) or [])
+        held = await conf.read(services, ["app.firewall.ssh_allow"])
+        before = list(held.get("app.firewall.ssh_allow", []) or [])
         try:
             after = await call(services.firewall_allow_add, raw)
         except ServiceError as e:
@@ -125,7 +135,8 @@ async def _receive_text(message: Message, state: FSMContext, services, hooks: Ho
         if not ok:
             await reask(message, services, state, f"⚠️ {texts._e(err)}")
             return
-    old = str(settings.get(key, "") or "")
+    held = await conf.read(services, [key, "app.client_config.dns2"])
+    old = str(held.get(key, "") or "")
     shown_new = raw
     dns2 = None                                           # (новое значение, прежнее) — для отката
     if key == "app.client_config.dns1":
@@ -134,7 +145,7 @@ async def _receive_text(message: Message, state: FSMContext, services, hooks: Ho
         # строго по порядку, и «публичный вторым номером» вернул бы
         # утечку резолва мимо нашего dnsmasq.
         parts = [x for x in raw.replace(",", " ").split() if x]
-        old2 = str(settings.get("app.client_config.dns2", "") or "")
+        old2 = str(held.get("app.client_config.dns2", "") or "")
         old = f"{old}, {old2}" if old2 and old2 != old else old
         dns2 = (parts[1] if len(parts) > 1 else parts[0], old2)
         raw = parts[0]
@@ -147,14 +158,15 @@ async def _receive_text(message: Message, state: FSMContext, services, hooks: Ho
         # обе записи DNS — в одном try: отказ второй откатывает первую, пара
         # dns1/dns2 не остаётся разнородной
         if dns2 is not None:
-            await call(settings.set_value, "app.client_config.dns2", dns2[0])
+            await conf.write(services, "app.client_config.dns2", dns2[0])
         try:
-            await call(settings.set_value, key, raw)
-        except settings.SettingsWriteError:
+            await conf.write(services, key, raw)
+        except conf.Refused:
             if dns2 is not None:
-                await call(settings.set_value, "app.client_config.dns2", dns2[1])
+                await conf.write(services, "app.client_config.dns2", dns2[1])
             raise
-    except settings.SettingsWriteError as e:
+    except conf.Refused as e:
+        # отказ файла — его словами; отказ таблицы агента (проверка выше пропустила) — без причины
         await state.clear()
         await after_input(message, services, hooks, sec, ui.fail("Не сохранено", str(e)))
         return
@@ -165,6 +177,7 @@ async def _receive_text(message: Message, state: FSMContext, services, hooks: Ho
 async def _receive_backup_when(message: Message, state: FSMContext, services, hooks: Hooks,
                                sec: str) -> None:
     """«1 12» — день месяца и час автобэкапа одним приглашением."""
+    from awgbot.bot.sections import conf
     parts = (message.text or "").split()
     try:
         day, hour = int(parts[0]), int(parts[1])
@@ -173,11 +186,15 @@ async def _receive_backup_when(message: Message, state: FSMContext, services, ho
     except (ValueError, IndexError):
         await reask(message, services, state, texts.BACKUP_WHEN_BAD)
         return
-    old = (settings.get_int("app.scheduler.backup_day", 1), settings.get_int("app.scheduler.backup_hour", 12))
+    held = await conf.read(services, ["app.scheduler.backup_day", "app.scheduler.backup_hour"])
+    old = (held.get_int("app.scheduler.backup_day", 1), held.get_int("app.scheduler.backup_hour", 12))
     try:
-        await call(settings.set_value, "app.scheduler.backup_day", day)
-        await call(settings.set_value, "app.scheduler.backup_hour", hour)
-    except settings.SettingsWriteError as e:
+        await conf.write(services, "app.scheduler.backup_day", day)
+        await conf.write(services, "app.scheduler.backup_hour", hour)
+    except conf.Invalid:
+        await reask(message, services, state, texts.BACKUP_WHEN_BAD)
+        return
+    except conf.Unwritable as e:
         await state.clear()
         await after_input(message, services, hooks, sec, ui.fail("Не сохранено", str(e)))
         return
@@ -188,16 +205,20 @@ async def _receive_backup_when(message: Message, state: FSMContext, services, ho
 
 async def _receive_bonus(message: Message, state: FSMContext, services, hooks: Hooks, sec: str) -> None:
     """Бонус при исчерпании: «50», «10%», «10% 50» или «0» (выкл.)."""
+    from awgbot.bot.sections import conf
     from awgbot.domain.services.traffic import bonus
     try:
         spec = bonus.parse(message.text or "")
     except ValueError:
         await reask(message, services, state, texts.BONUS_BAD)
         return
-    old = bonus.screen_text(bonus.current(settings))
+    old = bonus.screen_text(bonus.current(await conf.read(services, [bonus.SETTING])))
     try:
-        await call(settings.set_value, bonus.SETTING, spec.stored())
-    except settings.SettingsWriteError as e:
+        await conf.write(services, bonus.SETTING, spec.stored())
+    except conf.Invalid:
+        await reask(message, services, state, texts.BONUS_BAD)
+        return
+    except conf.Unwritable as e:
         await state.clear()
         await after_input(message, services, hooks, sec, ui.fail("Не сохранено", str(e)))
         return
@@ -221,6 +242,7 @@ async def receive_value(message: Message, state: FSMContext, services, hooks: Ho
         await _receive_bonus(message, state, services, hooks, sec)
         return
     from awgbot.bot import sections
+    from awgbot.bot.sections import conf
     bounds = sections.bounds(key)
     if bounds is None:                        # рассинхрон state (не должен случаться)
         await state.clear()
@@ -235,13 +257,16 @@ async def receive_value(message: Message, state: FSMContext, services, hooks: Ho
     except ValueError:
         await reask(message, services, state, texts.settings_bad_value(key))
         return
-    old = settings.get(key, sections.default(key))
+    old = (await conf.read(services, [key])).get(key, sections.default(key))
     k = sections.scale(key)
     if k != 1 and old is not None:
         old = max(1, -(-int(old) // k))
     try:
-        await call(settings.set_value, key, val * k)
-    except settings.SettingsWriteError as e:
+        await conf.write(services, key, val * k)
+    except conf.Invalid:
+        await reask(message, services, state, texts.settings_bad_value(key))    # вне пределов агента — те же слова
+        return
+    except conf.Unwritable as e:
         await state.clear()
         await after_input(message, services, hooks, sec, ui.fail("Не сохранено", str(e)))
         return

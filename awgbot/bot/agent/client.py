@@ -38,6 +38,7 @@ from awgbot.agent.notify.mail import api as mail_api
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.reserve import api as reserve_api
 from awgbot.agent.resolver import api as resolver_api
+from awgbot.agent.settings import api as settings_api
 from awgbot.agent.sshaccess import api as sshaccess_api
 from awgbot.agent.subscription import api as subscription_api
 from awgbot.agent.traffic import api as traffic_api
@@ -102,6 +103,7 @@ _GATEWAY: Final[tuple[_Row, ...]] = (
     ("access", "access", access_api.Api, "", ""),
     ("gw", "gw", gw_api.Api, "", ""),
     ("eventq", "notify.eventq", eventq_api.Api, "", ""),
+    ("settings", "settings", settings_api.Api, "", ""),
 )
 # порядок — как у сборки сервера; гостевой экземпляр sshd и файервол хоста не трогает — этих модулей у него нет
 _SERVER: Final[tuple[_Row, ...]] = (
@@ -124,6 +126,7 @@ _SERVER: Final[tuple[_Row, ...]] = (
     ("backups", "backups", backups_api.Api, "backups", ""),
     ("updates", "updates", updates_api.Api, "", ""),
     ("reserve", "reserve", reserve_api.Api, "reserve", ""),
+    ("settings", "settings", settings_api.Api, "", ""),
 )
 
 

@@ -33,7 +33,7 @@
 На шлюзе сокет тот же и с теми же правилами — путь, класс, актор, журнал,
 повтор под ключом. Модули на нём — идентичность, права и договор шлюза
 (вопросы канала конфигурации, ответ на них, восстановление обвязки,
-здоровье) и очередь событий; какие модули и действия открыты, решает сборка:
+здоровье), очередь событий и настройки установки; какие модули и действия открыты, решает сборка:
 агент сервера или агент шлюза.
 """
 from __future__ import annotations
@@ -62,6 +62,7 @@ from awgbot.agent.peers import api as peers_api
 from awgbot.agent.reserve import api as reserve_api
 from awgbot.agent.resolver import api as resolver_api
 from awgbot.agent.server import Agent
+from awgbot.agent.settings import api as settings_api
 from awgbot.agent.sshaccess import api as sshaccess_api
 from awgbot.agent.subscription import api as subscription_api
 from awgbot.agent.traffic import api as traffic_api
@@ -110,7 +111,9 @@ TERMINAL_ACTS: Final[Mapping[str, frozenset[str]]] = {
 # Действия, открытые боту, — по тому же правилу, что терминалу: тело действия полно само. Ответ на
 # вопрос канала и восстановление обвязки шлюза зовут и чат бота шлюза, и терминал шлюза: ответ
 # серверу модуль шлёт сам. Модуля шлюза в сборке сервера нет — там они не появляются.
-BOT_ACTS: Final = frozenset({"gw.answer", "gw.repair"})
+# Запись настройки — тоже: проверку по таблице допустимого и реакции на изменившиеся ключи делает
+# сам модуль настроек (у сервера и у шлюза).
+BOT_ACTS: Final = frozenset({"gw.answer", "gw.repair", "settings.set"})
 
 
 def acts(agent: Agent | GwAgent, terminal: Iterable[str] = ()) -> frozenset[str]:
@@ -137,6 +140,7 @@ def _built(agent: Agent | GwAgent) -> list[tuple[str, type, object]]:
             ("access", access_api.Api, agent.access),
             ("gw", gw_api.Api, agent.gw),
             ("notify.eventq", eventq_api.Api, agent.eventq),
+            ("settings", settings_api.Api, agent.settings),
         )
         return [(name, api, impl) for name, api, impl in own if impl is not None]
     table: tuple[tuple[str, type, object | None], ...] = (
@@ -159,6 +163,7 @@ def _built(agent: Agent | GwAgent) -> list[tuple[str, type, object]]:
         ("backups", backups_api.Api, agent.backups),
         ("updates", updates_api.Api, agent.updates),
         ("reserve", reserve_api.Api, agent.reserve),
+        ("settings", settings_api.Api, agent.settings),
     )
     return [(name, api, impl) for name, api, impl in table if impl is not None]
 
