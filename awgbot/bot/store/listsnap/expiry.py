@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
-from awgbot.util import timeutil
+from awgbot.render import timeutil
 
 TTL_S = 30 * 86400                 # основа срока снимка: 30 дней, затем до полуночи
 TOMB_TTL_S = 90 * 86400            # отметка «больше не хранится»

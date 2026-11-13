@@ -10,6 +10,7 @@ from aiogram import F
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 
+from awgbot.bot import store
 from awgbot.bot import ui
 from awgbot.bot.callbacks import RsvCB
 from awgbot.bot.handlers.common import call, cleanup_content, edit, ask_next
@@ -91,7 +92,7 @@ async def connect(cb: CallbackQuery, services, state: FSMContext):
     await edit(cb, pt.connecting(str(st.get("host") or "")), rkb.accept_message())
     # диалог принятия был служебным сообщением; теперь это живое сообщение хода — «⬅️ В меню»
     # и /start его стирать не должны
-    await call(services.db.remove_content_msg_id, cb.message.chat.id, cb.message.message_id)
+    await call(store.of(services).remove_content_msg_id, cb.message.chat.id, cb.message.message_id)
     await call(services.reserve_invite_set_message, cb.message.chat.id, cb.message.message_id)
     from awgbot.runtime import pairlink
     try:

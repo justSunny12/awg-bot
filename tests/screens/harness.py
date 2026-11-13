@@ -509,7 +509,7 @@ def _reset_module_state(mp) -> None:
     heal._last.clear()
     # ключ снимка события — по счёту внутри снимка, а не из secrets: ссылка
     # «и ещё N» (list-snap-<ключ>) в эталоне иначе менялась бы от прогона к прогону
-    from awgbot.infra.db import listsnap
+    from awgbot.bot.store import listsnap
     seq = itertools.count(1)
     mp.setattr(listsnap, "new_key", lambda: f"snapkey{next(seq):03d}")
 

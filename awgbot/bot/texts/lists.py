@@ -87,7 +87,7 @@ SNAP_GONE = "📋 Этого списка больше нет"
 def snap_stale(at: str, why: str = "") -> str:
     """Снимка больше нет: протух (срок — из хранилища) или вытеснен новыми
     (why == "evicted" — в чате держится не больше PER_CHAT снимков)."""
-    from awgbot.infra.db import listsnap
+    from awgbot.bot.store import listsnap
     head = f"📋 Список от {at} больше не хранится" if at else "📋 Этот список больше не хранится"
     if why == "evicted":
         return f"{head} — бот держит {listsnap.PER_CHAT} последних списков чата"

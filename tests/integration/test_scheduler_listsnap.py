@@ -329,7 +329,7 @@ async def test_two_ticks_at_once_edit_a_message_once_and_count_it_once(rig, monk
     import threading
     a = await _sent_ago(rig, 25 * HOUR, "✅ Готово", kb.hide_only())
     both = threading.Barrier(2, timeout=5)
-    real_due = rig.db.list_msg_due
+    real_due = rig.store.list_msg_due
     reads = []
 
     def due(*args, **kwargs):
@@ -338,7 +338,7 @@ async def test_two_ticks_at_once_edit_a_message_once_and_count_it_once(rig, monk
         if len(reads) <= 2:
             both.wait()                               # оба такта прочли до правки
         return out
-    monkeypatch.setattr(rig.db, "list_msg_due", due)
+    monkeypatch.setattr(rig.store, "list_msg_due", due)
     outs = await asyncio.gather(heal.nightly(rig.bot, rig.services), heal.nightly(rig.bot, rig.services))
     got = [e for e in rig.session.edits if e[3] == a]
     assert len(got) == 1, f"сообщение поправлено {len(got)} раза"

@@ -27,6 +27,8 @@ from aiogram.exceptions import (TelegramBadRequest, TelegramForbiddenError, Tele
                                 TelegramRetryAfter, TelegramServerError, TelegramUnauthorizedError)
 from aiogram.types import LinkPreviewOptions
 
+from awgbot.bot import store
+
 from . import OWN, scan
 
 log = logging.getLogger(__name__)
@@ -105,7 +107,7 @@ async def heal_one(bot, services, rec: dict, *, in_action: bool, pace: _Pace | N
     "flood" (429 — сколько ждать, в _retry[(чат, номер)]; в действии повтор уже
     назначен фоновой задачей)."""
     from awgbot.bot.handlers.common import call
-    db = services.db
+    st = store.of(services)
     chat, mid = int(rec["chat"]), int(rec["mid"])
     async with _lock(chat):
         # темп — до перечитывания: окно между чтением записи и правкой минимально
@@ -114,14 +116,14 @@ async def heal_one(bot, services, rec: dict, *, in_action: bool, pace: _Pace | N
         await _chat_pace(chat)
         # запись перечитывается под замком чата: две правки разом (вытеснение из двух
         # действий, такт и догон) — вторая увидит уже поправленное и ничего не пошлёт
-        rec = await call(db.list_msg_due_one, chat, mid)
+        rec = await call(st.list_msg_due_one, chat, mid)
         if rec is None:
             return "noop"
         html2, kb2, text_changes = _plan(rec)
         dead = [str(k) for k in (rec.get("dead") or [])]
         if not text_changes and not rec.get("hide"):
             # ссылки мёртвые, а текста нет (запись без html): снять ключи, править нечего
-            await call(db.list_msg_put, chat, mid, str(rec.get("sent") or ""), html2, None,
+            await call(st.list_msg_put, chat, mid, str(rec.get("sent") or ""), html2, None,
                        [k for k in scan.keys(html2) if k not in dead], None)
             return "ok"
         token = OWN.set(True)
@@ -143,17 +145,17 @@ async def heal_one(bot, services, rec: dict, *, in_action: bool, pace: _Pace | N
             if "message is not modified" in why:
                 pass
             elif "message to edit not found" in why:
-                keys = await call(db.list_msg_forget, chat, mid, True)
+                keys = await call(st.list_msg_forget, chat, mid, True)
                 if keys:
                     log.info("lists: сообщение %d чата %d удалено — снимки %s сняты", mid, chat, keys)
                 return "gone"
             else:
-                await call(db.list_msg_final, chat, mid)
+                await call(st.list_msg_final, chat, mid)
                 log.info("lists: сообщение %d чата %d не поправить (%s) — запись снята, снимки %s отвечают отметкой",
                          mid, chat, why, dead)
                 return "final"
         except TelegramForbiddenError as e:
-            await call(db.list_msg_final, chat, mid)
+            await call(st.list_msg_final, chat, mid)
             log.info("lists: сообщение %d чата %d не поправить (%s) — запись снята, снимки %s отвечают отметкой",
                      mid, chat, e, dead)
             return "final"
@@ -166,14 +168,14 @@ async def heal_one(bot, services, rec: dict, *, in_action: bool, pace: _Pace | N
         finally:
             OWN.reset(token)
         # обработчик поправил то же сообщение, пока шла правка: его запись новее — не затирать
-        now_rec = await call(db.list_msg_get, chat, mid)
+        now_rec = await call(st.list_msg_get, chat, mid)
         if now_rec is not None and str(now_rec.get("upd") or "") != str(rec.get("upd") or ""):
             log.info("lists: сообщение %d чата %d — запись изменилась во время правки, оставлена", mid, chat)
             return "ok"
         # запись — по новому виду (посредник при «not modified» ответа не видел); итог
         # живого меню тоже без мёртвых ссылок — иначе след вернул бы их в чат
         note = scan.strip(str(rec.get("note") or ""), dead) if dead and rec.get("note") else None
-        await call(db.list_msg_put, chat, mid, str(rec.get("sent") or ""), html2, kb2,
+        await call(st.list_msg_put, chat, mid, str(rec.get("sent") or ""), html2, kb2,
                    [k for k in scan.keys(html2) if k not in dead], note)
         if dead:
             log.info("lists: сообщение %d чата %d — ссылки на снимки %s сняты правкой", mid, chat, dead)
@@ -185,7 +187,7 @@ async def _retry_later(bot, services, chat: int, mid: int, wait: int) -> None:
     _retry.pop((chat, mid), None)
     try:
         from awgbot.bot.handlers.common import call
-        recs = await call(services.db.list_msg_due, None, chat)
+        recs = await call(store.of(services).list_msg_due, None, chat)
         for rec in recs:
             if int(rec["mid"]) == mid:
                 if await heal_one(bot, services, rec, in_action=False) == "flood":
@@ -198,7 +200,7 @@ async def heal_chat(bot, services, chat: int) -> int:
     """Правка чата в действии (привязалась новая ссылка): сообщения с мёртвыми
     ключами — сейчас, до ответа обработчику. Возвращает число поправленных."""
     from awgbot.bot.handlers.common import call
-    recs = await call(services.db.list_msg_due, None, chat)
+    recs = await call(store.of(services).list_msg_due, None, chat)
     done = 0
     for rec in [r for r in recs if r.get("dead")][:ACTION_MAX]:      # остальное — такту: обработчик не ждёт
         if (int(rec["chat"]), int(rec["mid"])) in _retry:
@@ -214,11 +216,12 @@ async def nightly(bot, services) -> dict:
     не чаще одной правки в секунду, на бота — BOT_RATE в секунду. Нечего делать —
     ни одного запроса в Telegram."""
     from awgbot.bot.handlers.common import call
-    expired = await call(services.db.list_snap_expire_due)
-    swept = await call(services.db.list_msg_sweep)       # записи, которым некого править: старше 90 дней
+    st = store.of(services)
+    expired = await call(st.list_snap_expire_due)
+    swept = await call(st.list_msg_sweep)       # записи, которым некого править: старше 90 дней
     if swept:
         log.info("lists: такт — снято записей сообщений без дела: %d", swept)
-    recs = await call(services.db.list_msg_due)
+    recs = await call(st.list_msg_due)
     by_chat: dict[int, list[dict]] = {}
     for rec in recs:
         by_chat.setdefault(int(rec["chat"]), []).append(rec)

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 from awgbot.common import config
+from awgbot.bot import store
 from awgbot.bot import keyboards as kb
 from awgbot.bot import texts
 from awgbot.bot.bgtask import spawn
@@ -69,7 +70,7 @@ async def broadcast_receive(message: Message, state: FSMContext, services):
         # висеть, а вместе с ним и весь набранный черновик объявления. Под
         # замком: список id читается и пишется целиком, и параллельные апдейты
         # альбома теряли друг друга — снимки оставались в чате.
-        await pkg.call(services.db.add_content_msg_id, message.chat.id, message.message_id)
+        await pkg.call(store.of(services).add_content_msg_id, message.chat.id, message.message_id)
         data = await state.get_data()
         photos: list = list(data.get("photos") or ())
         draft: dict = {}
@@ -153,7 +154,7 @@ async def _bc_preview(message: Message, state: FSMContext, services):
             notes.append(texts.broadcast_too_long(length, limit, bool(photos)))
             note = await message.answer("\n\n".join(notes),
                                         reply_markup=kb.broadcast_cancel())
-            await pkg.call(services.db.add_content_msg_id, chat_id, note.message_id)
+            await pkg.call(store.of(services).add_content_msg_id, chat_id, note.message_id)
             await state.update_data(preview_ids=[note.message_id])
             return
         sel = set(data.get("targets") or ())
@@ -178,9 +179,9 @@ async def _bc_preview(message: Message, state: FSMContext, services):
         # Экран-приглашение тоже в уборку. Сам он не исчезнет: при переходе на
         # превью навигация лишь СНИМАЕТ с него кнопки (_dismiss_previous_nav), и
         # текст «пришли объявление» остаётся висеть над перепиской.
-        nav = await pkg.call(services.db.get_nav_message_id, chat_id)
+        nav = await pkg.call(store.of(services).get_nav_message_id, chat_id)
         if nav:
-            await pkg.call(services.db.add_content_msg_id, chat_id, nav)
+            await pkg.call(store.of(services).add_content_msg_id, chat_id, nav)
         # Битую разметку ловим здесь: если превью (обёрнутое в HTML) не
         # отправилось — тот же текст провалил бы и рассылку.
         try:

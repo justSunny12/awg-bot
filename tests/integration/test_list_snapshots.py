@@ -1,4 +1,4 @@
-"""Снимки событий для экрана «весь список» (infra/db/listsnap) и их вид snap
+"""Снимки событий для экрана «весь список» (bot/store/listsnap) и их вид snap
 (bot/lists/kinds/snap) на настоящей базе: запись и чтение, срок — до полуночи
 после 30 дней — на замороженных часах, вытеснение 51-го снимка чата по
 порядковому номеру, запись разбирает снимки только своего чата,
@@ -31,10 +31,10 @@ import pytest
 from awgbot.bot import lists
 from awgbot.bot.callbacks import FriendCB, GwCB, Menu, RoutingCB
 from awgbot.common import config
-from awgbot.infra.db import listsnap
+from awgbot.bot.store import listsnap
 from awgbot.util import timeutil
 from tests.integration._services_routing_common import _routing_all
-from tests import statesql
+from tests import statesql, uikit
 
 pytestmark = pytest.mark.integration
 
@@ -65,12 +65,12 @@ def _rows(n: int, tag: str = "r") -> list[str]:
 
 
 def _raw(db, key: str) -> dict | None:
-    row = statesql.row(db._connection(), listsnap.PREFIX + key)
+    row = uikit.row(db, listsnap.PREFIX + key)
     return None if row is None else json.loads(row[0])
 
 
 def _snap_keys(db) -> list[str]:
-    return statesql.keys(db._connection(), "list_snap:")
+    return uikit.keys(db, "list_snap:")
 
 
 def _buttons(markup) -> list[tuple[str, str]]:
@@ -188,7 +188,7 @@ def test_a_write_parses_only_the_snapshots_of_its_own_chat(db, clock, monkeypatc
     каждое уведомление. Отбор — в SQL, тела чужих чатов до json.loads не доходят;
     чат, чей номер — начало номера соседа (55 и 555), и строка снимка с текстом
     «"chat": N,» внутри (в JSON кавычки экранированы — отбор её не берёт) — не свои."""
-    from awgbot.infra.db.listsnap import snaps as snaps_mod
+    from awgbot.bot.store.listsnap import snaps as snaps_mod
     near, prefix = 555000, 55500                       # 55500 — начало 555000
     for n in range(30):
         db.list_snap_keep(near, "admin", f"сосед {n}", _rows(300))
@@ -331,7 +331,7 @@ def test_the_log_line_of_a_cut_row_is_limited_in_length(db, clock, caplog):
 def test_a_snapshot_never_grows_over_256_kb_and_says_how_many_are_left_out(db, clock):
     src = [f"<code>{i:04d}</code> " + "ж" * 500 for i in range(400)]      # ≈ 400 КБ в UTF-8
     key = db.list_snap_keep(CHAT, "admin", "x", src)
-    stored = statesql.row(db._connection(), listsnap.PREFIX + key)[0]
+    stored = uikit.row(db, listsnap.PREFIX + key)[0]
     assert len(stored.encode()) <= 256 * 1024, f"снимок {len(stored.encode())} байт"
     rows = db.list_snap_get(key, CHAT)["rows"]
     m = re.fullmatch(r"… и ещё (\d+) — полный список в журнале бота", rows[-1])
@@ -346,9 +346,9 @@ def test_a_snapshot_never_grows_over_256_kb_and_says_how_many_are_left_out(db, c
 
 def test_a_failed_write_returns_an_empty_key_and_a_log_line_instead_of_raising(db, clock, monkeypatch, caplog):
     """База заперта на записи — итог человека всё равно приходит (хвост — текстом)."""
-    def locked():
+    def locked(*_a, **_k):
         raise sqlite3.OperationalError("database is locked")
-    monkeypatch.setattr(db, "_tx", locked)
+    monkeypatch.setattr(uikit.of(db).files, "tx", locked)       # запись снимка — транзакцией хранилища бота
     with caplog.at_level(logging.ERROR, logger="awgbot.db"):
         key = db.list_snap_keep(CHAT, "admin", "⚠️ Не добавлено", _rows(10))
     assert key == "", f"ключ снимка, которого нет: {key!r}"
@@ -390,8 +390,7 @@ def test_the_producer_helper_writes_nothing_without_a_bot_username(db, clock):
 
 
 def test_a_broken_snapshot_record_is_read_as_no_snapshot(db, clock):
-    statesql.insert(db._connection(), listsnap.PREFIX + "brokenkey1", "{не json")
-    db._connection().commit()
+    uikit.put(db, listsnap.PREFIX + "brokenkey1", "{не json")
     assert db.list_snap_get("brokenkey1", CHAT) is None
     key = db.list_snap_keep(CHAT, "admin", "x", _rows(1))                  # уборка битую запись переживает
     assert db.list_snap_get(key, CHAT)

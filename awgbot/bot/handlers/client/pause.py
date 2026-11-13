@@ -8,6 +8,7 @@ from aiogram.types import CallbackQuery, Message
 from awgbot.common import config
 from awgbot.common import settings
 from awgbot.util import timeutil
+from awgbot.bot import store
 from awgbot.bot import keyboards as kb
 from awgbot.bot import screens
 from awgbot.bot import ui
@@ -183,7 +184,7 @@ async def pause_other(cb: CallbackQuery, callback_data: PauseCB, client, service
 @router.message(PauseDays.value, RoleFilter("client"))
 async def pause_other_apply(message: Message, client, services, state: FSMContext):
     raw = (message.text or "").strip()
-    await call(services.db.add_content_msg_id, message.chat.id, message.message_id)
+    await call(store.of(services).add_content_msg_id, message.chat.id, message.message_id)
     avail = await call(services.pause_available_days, client.id)
     days = parse_uint(raw, 1, avail)
     if days is None:

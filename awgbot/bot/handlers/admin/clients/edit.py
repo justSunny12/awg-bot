@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from awgbot.common import config
+from awgbot.bot import store
 from awgbot.bot import keyboards as kb
 from awgbot.bot import ui
 from awgbot.bot import texts
@@ -51,7 +52,7 @@ async def edit_name_start(cb: CallbackQuery, callback_data: ClientCB, services, 
 @router.message(EditName.value)
 async def edit_name_apply(message: Message, services, state: FSMContext):
     name = (message.text or "").strip()
-    await call(services.db.add_content_msg_id, message.chat.id, message.message_id)
+    await call(store.of(services).add_content_msg_id, message.chat.id, message.message_id)
     if not name:
         await reask(message, services, state, texts.NAME_EMPTY)
         return
@@ -117,7 +118,7 @@ async def edit_limit_preset(cb: CallbackQuery, callback_data: PresetCB, services
 @router.message(EditLimit.value)
 async def edit_limit_apply(message: Message, services, state: FSMContext):
     raw = (message.text or "").strip()
-    await call(services.db.add_content_msg_id, message.chat.id, message.message_id)
+    await call(store.of(services).add_content_msg_id, message.chat.id, message.message_id)
     limit = parse_uint(raw)
     if limit is None:
         await reask(message, services, state, texts.NUMBER_BAD_LIMIT)
@@ -183,7 +184,7 @@ async def edit_traffic_preset(cb: CallbackQuery, callback_data: PresetCB, servic
 async def edit_traffic_apply(message: Message, services, state: FSMContext):
     """Ввод лимита профиля или устройства («✏️ Другое»)."""
     raw = (message.text or "").strip()
-    await call(services.db.add_content_msg_id, message.chat.id, message.message_id)
+    await call(store.of(services).add_content_msg_id, message.chat.id, message.message_id)
     data = await state.get_data()
     gb_value = parse_uint(raw, 0, TRAFFIC_GB_MAX)
     if gb_value is None:
@@ -216,7 +217,7 @@ async def edit_period_start(cb: CallbackQuery, callback_data: ClientCB, services
     await state.update_data(ctx_kind="edit", ctx_ref=client.id, client_id=client.id, notify=True,
                             ask_msg=cb.message.message_id)
     await edit(cb, texts.period_start_prompt(client), kb.period_input_kb(client.id, end=False))
-    await call(services.db.add_content_msg_id, cb.message.chat.id, cb.message.message_id)
+    await call(store.of(services).add_content_msg_id, cb.message.chat.id, cb.message.message_id)
     await cb.answer()
 
 
@@ -262,7 +263,7 @@ async def _period_client(state: FSMContext, services):
 @router.message(EditPeriod.start)
 async def edit_period_start_apply(message: Message, services, state: FSMContext):
     raw = (message.text or "").strip()
-    await call(services.db.add_content_msg_id, message.chat.id, message.message_id)
+    await call(store.of(services).add_content_msg_id, message.chat.id, message.message_id)
     client = await _period_client(state, services)
     if client is None:
         await state.clear()
@@ -287,7 +288,7 @@ async def edit_period_start_apply(message: Message, services, state: FSMContext)
 @router.message(EditPeriod.end)
 async def edit_period_end_apply(message: Message, services, state: FSMContext):
     raw = (message.text or "").strip()
-    await call(services.db.add_content_msg_id, message.chat.id, message.message_id)
+    await call(store.of(services).add_content_msg_id, message.chat.id, message.message_id)
     client = await _period_client(state, services)
     if client is None:
         await state.clear()

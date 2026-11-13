@@ -145,7 +145,7 @@ def test_what_the_base_bot_needs_travels(live, tmp_path):
     src = sqlite3.connect(_db_path(live))
     con = _open(bot.replica(_db_path(live)), tmp_path)
     for table, cols in (("clients", "id, participant_id, name"), ("devices", "id, public_key, address, preshared_key"),
-                        ("gateways", "id, link_if, link_port, link_cidr"), ("ui_state", "chat_id, nav_message_id"),
+                        ("gateways", "id, link_if, link_port, link_cidr"),
                         ("participants", "id, name"), ("participant_roles", "participant_id, role"),
                         ("identities WHERE provider = 'telegram'", "id, participant_id, subject, label, handle"),
                         ("claims WHERE purpose IN ('profile', 'holder')", "code_sha256, purpose, target_id")):

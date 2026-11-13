@@ -27,6 +27,7 @@ from tests.screens.shots_admin_common import KS, LAPTOP, _fw, _people
 from tests.screens.shots_admin_common_gw import _slots
 from tests.screens.shots_client import RF_SITES
 from tests.screens.shots_gateway_common import _TICK_LAN, _ssh
+from tests import uikit
 
 pytestmark = pytest.mark.screens
 
@@ -110,12 +111,12 @@ async def test_a_menu_without_a_note_is_dimmed_as_before(tmp_path, frozen, fakes
 def _age(hours: float):
     """Записи сообщений чата — отправлены hours назад (меню давно висит)."""
     async def age(services, bot):
-        from awgbot.infra.db import listsnap
+        from awgbot.bot.store import listsnap
         from awgbot.util import timeutil
         import datetime as _dt
         for r in services.db.list_msg_all():
             r["sent"] = timeutil.to_iso(timeutil.now() - _dt.timedelta(hours=hours))
-            services.db.set_state(f"{listsnap.MSG_PREFIX}{r['chat']}:{r['mid']}", json.dumps(r, ensure_ascii=False))
+            uikit.put(services.db, f"{listsnap.MSG_PREFIX}{r['chat']}:{r['mid']}", json.dumps(r, ensure_ascii=False))
     return age
 
 

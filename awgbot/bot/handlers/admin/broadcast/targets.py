@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from awgbot.common import config
+from awgbot.bot import store
 from awgbot.bot import keyboards as kb
 from awgbot.bot import texts
 from aiogram import F, Router
@@ -175,9 +176,9 @@ async def _days_chosen(message: Message, state: FSMContext, services, days: int,
         await edit(via_cb, text, kb.broadcast_cancel())
         await via_cb.answer()
         return
-    nav = await pkg.call(services.db.get_nav_message_id, message.chat.id)
+    nav = await pkg.call(store.of(services).get_nav_message_id, message.chat.id)
     if nav:
-        await pkg.call(services.db.add_content_msg_id, message.chat.id, nav)
+        await pkg.call(store.of(services).add_content_msg_id, message.chat.id, nav)
     await cleanup_content(message.bot, services, message.chat.id)
     await send_menu(message, services, text, kb.broadcast_cancel())
 
@@ -188,7 +189,7 @@ async def broadcast_days_preset(cb: CallbackQuery, callback_data: PresetCB, stat
         # приглашение — на месте, «✖️ Отмена» — та же отмена объявления, что у
         # остальных шагов (bc:cancel), а не возврат на главную
         await edit(cb, texts.BROADCAST_DAYS_OTHER, kb.broadcast_cancel())
-        await pkg.call(services.db.add_content_msg_id, cb.message.chat.id, cb.message.message_id)
+        await pkg.call(store.of(services).add_content_msg_id, cb.message.chat.id, cb.message.message_id)
         await cb.answer()
         return
     await _days_chosen(cb.message, state, services, int(callback_data.val), via_cb=cb)
@@ -197,7 +198,7 @@ async def broadcast_days_preset(cb: CallbackQuery, callback_data: PresetCB, stat
 @router.message(Broadcast.days)
 async def broadcast_days(message: Message, state: FSMContext, services):
     """Своё число дней («✏️ Другое»)."""
-    await pkg.call(services.db.add_content_msg_id, message.chat.id, message.message_id)
+    await pkg.call(store.of(services).add_content_msg_id, message.chat.id, message.message_id)
     raw = (message.text or "").strip()
     days = parse_uint(raw, 1, 365)
     if days is None:

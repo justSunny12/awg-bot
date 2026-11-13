@@ -21,6 +21,7 @@ from aiogram.filters import StateFilter
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 
+from awgbot.bot import store
 from awgbot.bot import keyboards as kb
 from awgbot.bot import ui
 from awgbot.bot.callbacks import CancelCB, NoteCB
@@ -50,7 +51,7 @@ async def on_cancel_inline(cb: CallbackQuery, callback_data: CancelCB, state: FS
     await edit_nav(cb, services, *parts)
     # приглашение снова стало экраном: из служебных долой, иначе уборка при
     # возврате в меню снесёт живое меню
-    await call(services.db.remove_content_msg_id, cb.message.chat.id, cb.message.message_id)
+    await call(store.of(services).remove_content_msg_id, cb.message.chat.id, cb.message.message_id)
 
 
 def make_cancel_router() -> Router:

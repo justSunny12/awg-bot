@@ -18,10 +18,10 @@ from aiogram.methods import DeleteMessage, EditMessageCaption, EditMessageReplyM
 from awgbot.bot.lists import msgs
 from awgbot.bot.lists.msgs import heal
 from awgbot.common import config
-from awgbot.infra.db import listsnap
+from awgbot.bot.store import listsnap
 from awgbot.util import timeutil
 from tests.screens import harness
-from tests import statesql
+from tests import uikit
 
 CHAT, OTHER = 5550001, 5550002
 T0 = _dt.datetime(2026, 10, 27, 14, 5, 0, tzinfo=config.TZ)
@@ -143,6 +143,7 @@ class Rig:
     def __init__(self, services, monkeypatch, *, sent_at: _dt.datetime = T0):
         self.services = services
         self.db = services.db
+        self.store = uikit.of(self.db)          # хранилище бота при базе: его зовёт бот
         self.clock = Clock(monkeypatch)
         self.vt = VTime()
         monkeypatch.setattr(heal, "asyncio", AsyncioProxy(self.vt))
@@ -165,7 +166,7 @@ class Rig:
         return f'<a href="https://t.me/{harness.BOT_USERNAME}?start=list-snap-{key}{"-n" if new else ""}">{label}</a>'
 
     def raw(self, key: str) -> dict | None:
-        row = statesql.row(self.db._connection(), listsnap.PREFIX + key)
+        row = uikit.row(self.db, listsnap.PREFIX + key)
         return None if row is None else json.loads(row[0])
 
     def rec(self, mid: int, chat: int = CHAT) -> dict | None:

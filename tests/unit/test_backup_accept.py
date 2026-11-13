@@ -401,7 +401,7 @@ def test_the_snapshot_strips_exactly_what_the_registry_marks_out():
     """После переноса на реестр вырезается ровно прежнее: девять ключей пары, снимки списков,
     журнал данных и исходы действий, — состояние хвоста журнала и его переноса и очередь событий (она о
     живом процессе)."""
-    from awgbot.infra.db import listsnap
+    from awgbot.bot.store import listsnap
     reg = owners.load()
     assert reg.state_forms(backup="out") == (FORMER_KEYS[:2] + ("rsv_jrn_out", "rsv_jrn_in") + TAIL_KEYS[:2]
                                              + FORMER_KEYS[4:] + TAIL_KEYS[2:])

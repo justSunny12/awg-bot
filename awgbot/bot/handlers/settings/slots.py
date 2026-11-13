@@ -7,6 +7,7 @@ from aiogram import F
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 from awgbot.common import settings
+from awgbot.bot import store
 from awgbot.bot import texts
 from awgbot.bot import ui
 from awgbot.bot import keyboards as kb
@@ -284,7 +285,7 @@ async def gw_slot_lan(cb: CallbackQuery, callback_data: GwSlotCB, services, stat
 @router.message(GatewayLanSubnets.value)
 async def gateway_lan_received(message: Message, state: FSMContext, services):
     slot = int((await state.get_data()).get("gw_slot") or 0)
-    await call(services.db.add_content_msg_id, message.chat.id, message.message_id)
+    await call(store.of(services).add_content_msg_id, message.chat.id, message.message_id)
     try:
         res = await call(services.gateway_set_lan_subnets, slot, message.text or "")
         st = await call(services.gateway_screen_state, slot, lazy_ping=False)
@@ -357,7 +358,7 @@ async def gateway_label_received(message: Message, state: FSMContext, services):
     from awgbot.bot.handlers.common import back_to_context
     data = await state.get_data()
     slot = int(data.get("gw_slot") or 0)
-    await call(services.db.add_content_msg_id, message.chat.id, message.message_id)
+    await call(store.of(services).add_content_msg_id, message.chat.id, message.message_id)
     gw = await call(services.db.gateway, slot)
     if gw is None:
         # слот сняли, пока висело приглашение: ввод закрыт, выход — в меню

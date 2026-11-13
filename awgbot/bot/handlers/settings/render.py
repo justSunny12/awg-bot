@@ -8,6 +8,7 @@ import logging
 from aiogram.types import CallbackQuery, InlineKeyboardMarkup
 from awgbot.common import config
 from awgbot.common import settings
+from awgbot.bot import store
 from awgbot.bot import texts
 from awgbot.bot.roles import MAIN
 from awgbot.bot import keyboards as kb
@@ -182,7 +183,7 @@ async def bundle_installed(bot, services, slot_id: int) -> None:
     живое меню выше остаётся живым, второго не нужно."""
     display, agent_bot = await _bundle_display(services, slot_id)
     sent = await bot.send_message(config.ADMIN_ID, texts.gateway_installed_text(display, agent_bot))
-    await call(services.db.add_content_msg_id, config.ADMIN_ID, sent.message_id)
+    await call(store.of(services).add_content_msg_id, config.ADMIN_ID, sent.message_id)
 
 
 def card_kb(st: dict, chat_id: int | None) -> InlineKeyboardMarkup:

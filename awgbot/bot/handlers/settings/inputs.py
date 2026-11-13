@@ -6,6 +6,7 @@ import logging
 from aiogram import F
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
+from awgbot.bot import store
 from awgbot.bot import texts
 from awgbot.bot import ui
 from awgbot.bot.roles import MAIN
@@ -150,7 +151,7 @@ async def _migration_prepare(cb: CallbackQuery, services, want_port: str = "") -
 @router.message(MigrationPort.value)
 async def migration_port_received(message: Message, state: FSMContext, services):
     raw = (message.text or "").strip()
-    await call(services.db.add_content_msg_id, message.chat.id, message.message_id)
+    await call(store.of(services).add_content_msg_id, message.chat.id, message.message_id)
     port = parse_uint(raw, 1, PORT_MAX)
     if port is None:
         await reask(message, services, state, "⚠️ Порт — число от 1 до 65535, попробуй ещё раз")

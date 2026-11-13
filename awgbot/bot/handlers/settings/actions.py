@@ -7,6 +7,7 @@ import logging
 from aiogram import F
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery
+from awgbot.bot import store
 from awgbot.bot import texts
 from awgbot.bot import links
 from awgbot.bot import ui
@@ -44,7 +45,7 @@ async def _restart_after_promotion(bot, services, chat_id: int) -> None:
             return                                        # отметку снял старт нового процесса
         if await call(services.peek_restart_wait):
             return                                        # кнопка нажата — перезапуск уже в пути
-        nav = await call(services.db.get_nav_message_id, chat_id)
+        nav = await call(store.of(services).get_nav_message_id, chat_id)
         if nav:
             try:
                 await bot.edit_message_text(BOT_RESTARTING, chat_id=chat_id, message_id=nav, reply_markup=None)

@@ -1,5 +1,5 @@
 """snap.py — вид snap: снимок списка события (итог действия, отчёт, уведомление),
-который не влез, — из базы (infra/db/listsnap). Есть у обеих установок и у
+который не влез, — из хранилища бота (bot/store/listsnap). Есть у обеих установок и у
 всех ролей; открыть снимок можно только из чата, где он создан (роль
 создателя лежит в снимке справочно, экран её не сверяет).
 
@@ -10,6 +10,7 @@
 «📋 Этого списка больше нет»."""
 from __future__ import annotations
 
+from awgbot.bot import store
 from awgbot.bot.handlers.common import call
 from awgbot.bot.texts import lists as tl
 
@@ -20,7 +21,7 @@ ROLES = ("admin", "client", "invited")
 
 async def snap(services, ref: int, key: str, chat_id: int) -> View | None:
     from awgbot.render import timeutil
-    data = await call(services.db.list_snap_get, key, chat_id) if key else None
+    data = await call(store.of(services).list_snap_get, key, chat_id) if key else None
     back = _back(data)
     if data is None:
         return View(title="", empty=tl.SNAP_GONE, back=back, live=False)

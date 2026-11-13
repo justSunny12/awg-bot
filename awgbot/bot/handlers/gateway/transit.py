@@ -7,6 +7,7 @@ from aiogram import F
 from aiogram.fsm.context import FSMContext
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.types import CallbackQuery, Message
+from awgbot.bot import store
 from awgbot.bot import keyboards as kb
 from awgbot.bot import texts, ui
 from awgbot.bot.callbacks import GwCB
@@ -63,7 +64,7 @@ async def gw_transit_ask(cb: CallbackQuery, callback_data: GwCB, services, state
 @router.message(GatewayTransitDomain.value)
 async def gw_transit_domain_received(message: Message, state: FSMContext, services):
     kind = (await state.get_data()).get("kind") or "add"
-    await call(services.db.add_content_msg_id, message.chat.id, message.message_id)
+    await call(store.of(services).add_content_msg_id, message.chat.id, message.message_id)
     # как у пользователя: пробел, перенос строки, запятая или точка с запятой
     domains = [t for t in re.split(r"[\s,;]+", message.text or "") if t]
     if not domains:

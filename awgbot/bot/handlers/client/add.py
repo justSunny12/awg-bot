@@ -4,6 +4,7 @@ from __future__ import annotations
 from aiogram import F
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
+from awgbot.bot import store
 from awgbot.bot import keyboards as kb
 from awgbot.bot import ui
 from awgbot.bot import texts
@@ -41,7 +42,7 @@ async def device_add_start(cb: CallbackQuery, callback_data: DeviceCB, client, s
                             ask_msg=cb.message.message_id)
     await edit(cb, texts.add_device_prompt(used, limit, for_friend=False),
                kb.add_device_kb(for_friend=False, ctx_kind=ctx))
-    await call(services.db.add_content_msg_id, cb.message.chat.id, cb.message.message_id)
+    await call(store.of(services).add_content_msg_id, cb.message.chat.id, cb.message.message_id)
     await cb.answer()
 
 
@@ -66,7 +67,7 @@ async def device_add_for_whom_stale(cb: CallbackQuery, client, services, state: 
 @router.message(AddDevice.name, RoleFilter("client"))
 async def device_add_name(message: Message, client, services, state: FSMContext):
     name = (message.text or "").strip()
-    await call(services.db.add_content_msg_id, message.chat.id, message.message_id)
+    await call(store.of(services).add_content_msg_id, message.chat.id, message.message_id)
     if not name:
         await reask(message, services, state, texts.NAME_EMPTY)
         return
@@ -158,7 +159,7 @@ async def device_add_limit_preset(cb: CallbackQuery, callback_data: PresetCB, cl
 @router.message(AddDevice.traffic, RoleFilter("client"))
 async def device_add_traffic(message: Message, client, services, state: FSMContext):
     raw = (message.text or "").strip()
-    await call(services.db.add_content_msg_id, message.chat.id, message.message_id)
+    await call(store.of(services).add_content_msg_id, message.chat.id, message.message_id)
     gb_value = parse_uint(raw, 0, TRAFFIC_GB_MAX)
     if gb_value is None:
         await reask(message, services, state, texts.NUMBER_BAD)

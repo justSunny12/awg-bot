@@ -21,13 +21,13 @@ _NO_PREVIEW = LinkPreviewOptions(is_disabled=True)
 
 async def retire(bot, services, chat: int, mid: int) -> None:
     from awgbot.bot import keyboards as kb
-    from awgbot.bot import links
+    from awgbot.bot import links, store
     from awgbot.bot.handlers.common import call
-    from awgbot.infra.db.listsnap import hide_hopeless
+    from awgbot.bot.store.listsnap import hide_hopeless
     chat, mid = int(chat), int(mid)
     rec = None
     try:
-        rec = await call(services.db.list_msg_get, chat, mid)
+        rec = await call(store.of(services).list_msg_get, chat, mid)
     except Exception as e:                                 # noqa: BLE001 — гашение важнее учёта
         log.warning("lists: запись сообщения %d чата %d не прочитана: %s", mid, chat, e)
     note = str((rec or {}).get("note") or "")
@@ -46,7 +46,7 @@ async def retire(bot, services, chat: int, mid: int) -> None:
             return
         except Exception:                                  # noqa: BLE001 — как прежде: снять кнопки
             try:
-                await call(services.db.list_msg_drop_note, chat, mid)   # меню уже не станет следом
+                await call(store.of(services).list_msg_drop_note, chat, mid)   # меню уже не станет следом
             except Exception:                              # noqa: BLE001
                 pass
         finally:

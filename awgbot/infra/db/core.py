@@ -45,8 +45,19 @@ class DatabaseCore:
         self._kernel.on_commit(lambda _kind: self._hot_state_drop())
         self._kernel.on_commit(lambda _kind: _access_cache.invalidate_all())   # любая запись → middleware перечитает
         self._kernel.on_commit(self._commit_relay)
+        # следы интерфейса — в хранилище бота рядом с базой: их коммит для этих подписчиков — коммит базы
+        from awgbot.infra.db.nav import bind as _bind_ui
+        _bind_ui(self)
         # Инициализируем соединение основного потока (для init_schema).
         self._connection()
+
+    def _ui_committed(self, kind: str) -> None:
+        """Коммит хранилища бота при этой базе: те же подписчики и в том же порядке, что у коммита базы."""
+        for fn in (lambda: self._hot_state_drop(), _access_cache.invalidate_all, lambda: self._commit_relay(kind)):
+            try:
+                fn()
+            except Exception:                           # noqa: BLE001 — подписчик не роняет запись (как у ядра)
+                pass
 
     def _connection(self) -> sqlite3.Connection:
         """Соединение, привязанное к текущему потоку; внутри транзакции — её

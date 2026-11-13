@@ -17,7 +17,7 @@ from aiogram.types import BufferedInputFile, CallbackQuery, InlineKeyboardMarkup
 # им превью-вложение, которое в меню не нужно никогда.
 NO_PREVIEW = LinkPreviewOptions(is_disabled=True)
 
-from awgbot.bot import keyboards as kb
+from awgbot.bot import keyboards as kb, store
 from awgbot.bot.notifier import notify_one
 
 
@@ -35,7 +35,7 @@ async def call(fn, *args, **kwargs):
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Единственное активное inline-меню в чате. Храним id последнего нав-сообщения
-# в ui_state; при показе нового — гасим кнопки у прежнего. Так в чате всегда
+# в хранилище бота; при показе нового — гасим кнопки у прежнего. Так в чате всегда
 # ровно одно живое меню, а старые кнопки нельзя нажать (линейность не рушится).
 # ─────────────────────────────────────────────────────────────────────────────
 
@@ -44,7 +44,7 @@ async def _dismiss_previous_nav(bot, services, chat_id: int, keep_id=None) -> No
     редактируем): прежнее меню с итогом первой строкой становится следом (один
     итог и «Скрыть»), без итога — кнопки долой (bot/lists/msgs/retire). Ошибки
     (сообщение удалено/старое) — глушим."""
-    prev = await call(services.db.get_nav_message_id, chat_id)
+    prev = await call(store.of(services).get_nav_message_id, chat_id)
     if prev is None or prev == keep_id:
         return
     from awgbot.bot.lists.msgs import retire
@@ -57,7 +57,7 @@ async def send_menu_to(bot, services, chat_id: int, text, markup) -> int:
     активное гасится, как в send_menu. Возвращает id сообщения."""
     await _dismiss_previous_nav(bot, services, chat_id)
     sent = await bot.send_message(chat_id, text, reply_markup=markup, link_preview_options=NO_PREVIEW)
-    await call(services.db.nav_touch, chat_id, sent.message_id)
+    await call(store.of(services).nav_touch, chat_id, sent.message_id)
     return sent.message_id
 
 
@@ -69,7 +69,7 @@ async def send_menu(message: Message, services, text, markup, keep_id=None) -> i
     chat_id = message.chat.id
     await _dismiss_previous_nav(message.bot, services, chat_id, keep_id=keep_id)
     sent = await message.answer(text, reply_markup=markup, link_preview_options=NO_PREVIEW)
-    await call(services.db.nav_touch, chat_id, sent.message_id)
+    await call(store.of(services).nav_touch, chat_id, sent.message_id)
     return sent.message_id
 
 
@@ -100,10 +100,10 @@ async def purge_menus(bot, services, chat_id: int) -> None:
     экрана. Удаляем всё, что помним; что Telegram удалить не даст (старше 48 ч),
     молча пропускаем — оно и так мёртвое.
     """
-    ids = await call(services.db.pop_nav_history, chat_id)
+    ids = await call(store.of(services).pop_nav_history, chat_id)
     await delete_many(bot, chat_id, ids)
-    await call(services.db.set_nav_message_id, chat_id, None)
-    await call(services.db.list_msg_drop_notes, chat_id, ids)   # меню ушли мимо гашения: итоги записей не нужны
+    await call(store.of(services).set_nav_message_id, chat_id, None)
+    await call(store.of(services).list_msg_drop_notes, chat_id, ids)   # меню ушли мимо гашения: итоги записей не нужны
 
 
 _dismissed = 0          # сколько раз в этом процессе снимали кнопки окон обновления
@@ -135,7 +135,7 @@ async def _track_content(services, sent) -> None:
     """Запомнить id контент-сообщения (ссылка/QR/файл) для удаления при возврате."""
     if services is None or sent is None:
         return
-    await call(services.db.add_content_msg_id, sent.chat.id, sent.message_id)
+    await call(store.of(services).add_content_msg_id, sent.chat.id, sent.message_id)
 
 
 async def ask_here(cb: CallbackQuery, services, state, prompt: str, kind: str,
@@ -147,7 +147,7 @@ async def ask_here(cb: CallbackQuery, services, state, prompt: str, kind: str,
     # ask_msg — сообщение с «✖️ Отмена»: многошаговый диалог снимает кнопку с прежнего шага (ask_next)
     await state.update_data(ctx_kind=kind, ctx_ref=int(ref or 0), ask_msg=cb.message.message_id, **data)
     await edit(cb, prompt, markup if markup is not None else kb.cancel_input(kind, ref))
-    await call(services.db.add_content_msg_id, cb.message.chat.id, cb.message.message_id)
+    await call(store.of(services).add_content_msg_id, cb.message.chat.id, cb.message.message_id)
 
 
 async def back_to_context(message: Message, services, data: dict, role: str, client=None,
@@ -192,7 +192,7 @@ async def show_screen(message: Message, services, role: str, client, kind: str, 
 
 async def show_parts(message: Message, services, text, markup, new: bool = False) -> None:
     """Готовый экран по ссылке: на месте живого меню или, с new, новым сообщением."""
-    nav_id = None if new else await call(services.db.get_nav_message_id, message.chat.id)
+    nav_id = None if new else await call(store.of(services).get_nav_message_id, message.chat.id)
     if nav_id is not None:
         edited = True
         try:
@@ -208,7 +208,7 @@ async def show_parts(message: Message, services, text, markup, new: bool = False
             # приглашение к вводу было служебным — теперь это экран, уборка
             # при возврате в меню его не трогает; запись в БД — вне try: её
             # сбой не повод слать второе меню поверх уже отредактированного
-            await call(services.db.remove_content_msg_id, message.chat.id, nav_id)
+            await call(store.of(services).remove_content_msg_id, message.chat.id, nav_id)
             return
     await send_menu(message, services, text, markup)
 
@@ -235,7 +235,7 @@ async def cleanup_content(bot, services, chat_id: int, keep=None) -> None:
     keep — сообщение под нажатой кнопкой: оно станет экраном, а не улетит
     (финишер под выдачей, приглашение к вводу). Удалённое живое меню
     забывается — иначе следующий показ правил бы то, чего в чате нет."""
-    ids = await call(services.db.pop_content_msg_ids, chat_id)
+    ids = await call(store.of(services).pop_content_msg_ids, chat_id)
     ids = [i for i in ids if i != keep]
     await delete_many(bot, chat_id, ids)
     await forget_nav_if(services, chat_id, ids)
@@ -244,10 +244,10 @@ async def cleanup_content(bot, services, chat_id: int, keep=None) -> None:
 async def forget_nav_if(services, chat_id: int, deleted) -> None:
     """Живое меню среди удалённых — указатель долой."""
     deleted = {int(i) for i in (deleted if isinstance(deleted, (list, tuple, set)) else [deleted])}
-    nav = await call(services.db.get_nav_message_id, chat_id)
+    nav = await call(store.of(services).get_nav_message_id, chat_id)
     if nav is not None and int(nav) in deleted:
-        await call(services.db.set_nav_message_id, chat_id, None)
-        await call(services.db.list_msg_drop_note, chat_id, int(nav))
+        await call(store.of(services).set_nav_message_id, chat_id, None)
+        await call(store.of(services).list_msg_drop_note, chat_id, int(nav))
 
 
 async def content_finisher(message: Message, services, text: str, role: str,
@@ -268,7 +268,7 @@ async def content_finisher(message: Message, services, text: str, role: str,
         markup = _kb.to_menu()                     # Menu(action="main") — admin/client
     await _dismiss_previous_nav(message.bot, services, message.chat.id)
     sent = await message.answer(text, reply_markup=markup)
-    await call(services.db.set_nav_message_id, message.chat.id, sent.message_id)
+    await call(store.of(services).set_nav_message_id, message.chat.id, sent.message_id)
     await _track_content(services, sent)     # финишер-инструкцию тоже убираем при возврате
 
 
@@ -278,7 +278,7 @@ async def edit_nav(cb: CallbackQuery, services, text, markup) -> None:
     chat_id = cb.message.chat.id
     cur_id = cb.message.message_id
     # один хоп: прежнее активное + запись нового + история в одной транзакции
-    prev = await call(services.db.nav_touch, chat_id, cur_id)
+    prev = await call(store.of(services).nav_touch, chat_id, cur_id)
     if prev is not None and prev != cur_id:
         from awgbot.bot.lists.msgs import retire
         await retire.retire(cb.message.bot, services, chat_id, prev)   # прежнее с итогом — след
@@ -446,7 +446,7 @@ async def send_device_config(target: Message, services, dev, kind: str,
                              caption=texts.finish_qr(dev.name) if finisher else "")
     if finisher is not None and sent is not None:
         await _dismiss_previous_nav(target.bot, services, target.chat.id)
-        await call(services.db.set_nav_message_id, target.chat.id, sent.message_id)
+        await call(store.of(services).set_nav_message_id, target.chat.id, sent.message_id)
 
 
 async def remove_device_and_notify(bot, services, device_id: int) -> None:

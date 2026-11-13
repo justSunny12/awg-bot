@@ -208,7 +208,7 @@ async def test_the_notifier_retry_after_429_binds_the_snapshot_to_the_delivered_
 async def test_a_database_failure_in_the_watch_does_not_break_the_send(rig, monkeypatch, caplog):
     def locked(*a, **k):
         raise sqlite3.OperationalError("database is locked")
-    monkeypatch.setattr(rig.db, "list_msg_put", locked)
+    monkeypatch.setattr(rig.store, "list_msg_put", locked)
     key = rig.snap()
     with caplog.at_level(logging.WARNING):
         m = await rig.bot.send_message(CHAT, "Итог " + rig.link(key), reply_markup=kb.hide_only())

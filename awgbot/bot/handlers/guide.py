@@ -18,6 +18,7 @@ from aiogram.exceptions import TelegramBadRequest
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, FSInputFile, InputMediaPhoto, Message
 
+from awgbot.bot import store
 from awgbot.bot import guides
 from awgbot.bot import ui
 from awgbot.bot import texts
@@ -137,7 +138,7 @@ async def _render_screen(cb: CallbackQuery, services, text: str, image_path, mar
         sent = await msg.answer_photo(FSInputFile(image_path), caption=text, reply_markup=markup)
     else:
         sent = await msg.answer(text, reply_markup=markup)
-    await call(services.db.set_nav_message_id, sent.chat.id, sent.message_id)
+    await call(store.of(services).set_nav_message_id, sent.chat.id, sent.message_id)
 
 
 async def _deliver_and_advance(message: Message, services, client, dev, guide: str):
@@ -148,7 +149,7 @@ async def _deliver_and_advance(message: Message, services, client, dev, guide: s
     sent = await message.answer(guides.step_text(variant, 1, name=dev.name),
                                 reply_markup=kb.guide_connect_method(dev.id, variant,
                                                                      guest=_guest(client)))
-    await call(services.db.nav_touch, sent.chat.id, sent.message_id)
+    await call(store.of(services).nav_touch, sent.chat.id, sent.message_id)
 
 
 async def _send_captioned(target: Message, services, dev, kind: str) -> None:
@@ -186,7 +187,7 @@ async def guide_connect_deliver(cb: CallbackQuery, callback_data: GuideCB, servi
         guides.step_text(variant, 2),
         reply_markup=kb.guide_connect_done(variant, dev.id, guest=_guest(client),
                                            apple_end=guides.is_apple_connect(variant)))
-    await call(services.db.nav_touch, sent.chat.id, sent.message_id)
+    await call(store.of(services).nav_touch, sent.chat.id, sent.message_id)
     await cb.answer()
 
 
@@ -250,7 +251,7 @@ async def guide_add_device(cb: CallbackQuery, callback_data: GuideCB, services, 
 @router.message(AddDeviceGuide.name, RoleFilter("client"))
 async def guide_add_device_name(message: Message, services, client, state: FSMContext):
     name = (message.text or "").strip()
-    await call(services.db.add_content_msg_id, message.chat.id, message.message_id)
+    await call(store.of(services).add_content_msg_id, message.chat.id, message.message_id)
     if not name:
         await reask(message, services, state, texts.NAME_EMPTY)
         return

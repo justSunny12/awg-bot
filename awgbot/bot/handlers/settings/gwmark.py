@@ -7,6 +7,7 @@ import logging
 from aiogram import F
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
+from awgbot.bot import store
 from awgbot.bot import texts
 from awgbot.bot import ui
 from awgbot.bot import keyboards as kb
@@ -241,7 +242,7 @@ def _first_press(cb: CallbackQuery) -> bool:
 async def _screen_done(cb: CallbackQuery, services) -> None:
     """Экран выбора отслужил: команду несёт отдельное сообщение подключения."""
     await edit(cb, "🛰 Готовлю команду подключения…", None)
-    await call(services.db.add_content_msg_id, cb.message.chat.id, cb.message.message_id)
+    await call(store.of(services).add_content_msg_id, cb.message.chat.id, cb.message.message_id)
 
 
 async def _gateway_setup_go(message: Message, services, device_id: int | None = None,

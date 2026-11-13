@@ -1,4 +1,4 @@
-"""Срок снимка списка (infra/db/listsnap/expiry, snaps) на настоящей базе и
+"""Срок снимка списка (bot/store/listsnap/expiry, snaps) на настоящей базе и
 замороженных часах: полночь пояса показа после 30 дней, запись срока в пояс
 хранения, пояс с переходом времени, снимок 4.1.0 без `exp`, открытие за минуту
 до полуночи и в полночь, такт `list_snap_expire_due`, и то, что записи
@@ -27,10 +27,10 @@ import pytest
 
 from awgbot.bot import keyboards as kb
 from awgbot.common import config
-from awgbot.infra.db import listsnap
-from awgbot.infra.db.listsnap import expiry
+from awgbot.bot.store import listsnap
+from awgbot.bot.store.listsnap import expiry
 from awgbot.util import timeutil
-from tests import statesql
+from tests import uikit
 
 pytestmark = pytest.mark.integration
 
@@ -69,12 +69,12 @@ def _rows(n: int, tag: str = "r") -> list[str]:
 
 
 def _raw(db, key: str) -> dict | None:
-    row = statesql.row(db._connection(), listsnap.PREFIX + key)
+    row = uikit.row(db, listsnap.PREFIX + key)
     return None if row is None else json.loads(row[0])
 
 
 def _put_raw(db, key: str, body: dict) -> None:
-    db.set_state(listsnap.PREFIX + key, json.dumps(body, ensure_ascii=False))
+    uikit.put(db, listsnap.PREFIX + key, json.dumps(body, ensure_ascii=False))
 
 
 def _v1(at: _dt.datetime, chat: int = CHAT, seq: int = 1) -> dict:

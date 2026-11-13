@@ -4,6 +4,7 @@ from __future__ import annotations
 from aiogram import F
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
+from awgbot.bot import store
 from awgbot.bot import keyboards as kb
 from awgbot.bot import texts, ui
 from awgbot.bot.roles import GATEWAY
@@ -94,7 +95,7 @@ async def gw_ssh_allow_ask(cb: CallbackQuery, services, state: FSMContext):
 @router.message(GwSshAllow.value)
 async def gw_ssh_allow_received(message: Message, state: FSMContext, services):
     raw = (message.text or "").strip()
-    await call(services.db.add_content_msg_id, message.chat.id, message.message_id)
+    await call(store.of(services).add_content_msg_id, message.chat.id, message.message_id)
     before = await call(services.ssh_allow_current)
     try:
         after = await call(services.ssh_allow_add, raw)

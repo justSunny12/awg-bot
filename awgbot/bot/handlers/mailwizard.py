@@ -13,6 +13,7 @@ from __future__ import annotations
 from aiogram.fsm.context import FSMContext
 from aiogram.types import Message
 
+from awgbot.bot import store
 from awgbot.bot import texts
 from awgbot.bot.handlers.common import call, ask_next
 from awgbot.bot.inputs import PORT_MAX, parse_uint
@@ -46,7 +47,7 @@ def register(router, *, cancel_kb, done) -> dict:
     Возвращает обработчики по именам — для тестов."""
 
     async def _track(message: Message, services):
-        await call(services.db.add_content_msg_id, message.chat.id, message.message_id)
+        await call(store.of(services).add_content_msg_id, message.chat.id, message.message_id)
 
     async def _finish(message: Message, state: FSMContext, services, password: str):
         data = await state.get_data()

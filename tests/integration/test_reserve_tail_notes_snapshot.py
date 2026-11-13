@@ -18,7 +18,7 @@ import re
 import pytest
 
 from awgbot.common import config
-from tests import statesql
+from tests import uikit
 
 pytestmark = pytest.mark.integration
 
@@ -31,7 +31,7 @@ def _disputed(n: int) -> list[dict]:
 
 
 def _snaps(services) -> int:
-    return statesql.count(services.db._connection(), "list_snap:")
+    return uikit.count(services.db, "list_snap:")
 
 
 @pytest.fixture()

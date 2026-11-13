@@ -194,7 +194,7 @@ async def test_two_heals_of_a_chat_at_once_edit_the_message_once(rig, monkeypatc
     rig.snap()                                        # 51-й: первый вытеснен, но отправки ещё не было
     assert rig.raw(k1).get("gone") == 1
     both = threading.Barrier(2, timeout=5)
-    real_due = rig.db.list_msg_due
+    real_due = rig.store.list_msg_due
     reads = []
 
     def due(*a, **k):
@@ -203,7 +203,7 @@ async def test_two_heals_of_a_chat_at_once_edit_the_message_once(rig, monkeypatc
         if len(reads) <= 2:
             both.wait()                               # оба прочли до правки — дальше наперегонки
         return out                                    # перечитывание под замком чата — без ожидания
-    monkeypatch.setattr(rig.db, "list_msg_due", due)
+    monkeypatch.setattr(rig.store, "list_msg_due", due)
     await asyncio.gather(heal.heal_chat(rig.bot, rig.services, CHAT), heal.heal_chat(rig.bot, rig.services, CHAT))
     got = [e for e in _edits_of(rig, a) if e[1] == EditMessageText.__name__]
     assert len(got) == 1, f"сообщение поправлено {len(got)} раза — лишний запрос под флуд-контроль"

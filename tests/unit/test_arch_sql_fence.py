@@ -64,7 +64,6 @@ ZONES = {
     "awgbot/agent/reserve/package/merge_ops.py": _OPERATOR + "сверка расхода через резерв по файлам реплики "
                                                              "и снимка",
     "awgbot/agent/reserve/package/bot.py": _OPERATOR + "пакет реплики — копия базы и её очистка целиком",
-    "awgbot/infra/db/nav.py": "таблицы бота: навигация чата лежит в общей базе до хранилища бота",
 }
 
 # (файл, таблица) → почему литерал с ней здесь оставлен
@@ -253,14 +252,14 @@ def test_the_zones_and_exceptions_only_shrink():
     owner_of = fenced()
     old = stale(scan_tables(), ZONES, EXCEPTIONS, owner_of)
     assert not old, "перечень зон или исключений устарел:\n" + "\n".join(old)
-    assert len(ZONES) <= 8 and len(EXCEPTIONS) <= 1, "перечни забора — только вниз"
+    assert len(ZONES) <= 7 and len(EXCEPTIONS) <= 1, "перечни забора — только вниз"
 
 
 def test_the_database_layer_is_not_a_zone():
     """Слой базы — переходник к хранилищам: зоной в нём может быть только файл таблиц бота
     или описание схемы, поимённо, а не каталог целиком."""
     layer = [z for z in ZONES if z.startswith("awgbot/infra/db/")]
-    assert layer == ["awgbot/infra/db/schema/ddl.py", "awgbot/infra/db/nav.py"], layer
+    assert layer == ["awgbot/infra/db/schema/ddl.py"], layer
 
 
 def test_every_line_says_why_and_every_zone_exists():

@@ -13,6 +13,7 @@ import logging
 
 from aiogram.types import CallbackQuery
 
+from awgbot.bot import store
 from awgbot.bot import keyboards as kb
 from awgbot.bot import texts, ui
 from awgbot.bot.handlers.common import call, cleanup_content, dismiss_update_reports, drop_message, edit_nav
@@ -38,7 +39,7 @@ def _user(services) -> str:
 
 async def _is_live_menu(cb: CallbackQuery, services) -> bool:
     try:
-        live = await call(services.db.get_nav_message_id, cb.message.chat.id)
+        live = await call(store.of(services).get_nav_message_id, cb.message.chat.id)
     except Exception:                                     # noqa: BLE001
         return False
     return live is not None and live == cb.message.message_id

@@ -25,7 +25,7 @@ from tests.screens import catalog, harness
 from tests.screens import shots_snaps as ss
 from tests.screens.base import Shot
 from tests.screens.harness import take
-from tests import statesql
+from tests import uikit
 
 pytestmark = pytest.mark.screens
 
@@ -80,7 +80,7 @@ def _look(into: dict, *keys: str):
         db = services.db
         into["mids"] = [int(r["mid"]) for r in db.list_msg_all() if int(r["chat"]) == config.ADMIN_ID]
         for k in keys:
-            row = statesql.row(db._connection(), "list_snap:" + k)
+            row = uikit.row(db, "list_snap:" + k)
             into[k] = None if row is None else json.loads(row[0])
             into["get:" + k] = db.list_snap_get(k, config.ADMIN_ID)
         await bot.send_message(config.ADMIN_ID, "проверено")

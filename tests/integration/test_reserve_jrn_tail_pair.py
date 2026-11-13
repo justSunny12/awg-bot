@@ -49,7 +49,7 @@ from tests import eventkit
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
 from tests.integration._reserve_jrn_duo import JCAPS, Duo, checked, sends, to_guest
-from tests import statesql
+from tests import uikit
 
 pytestmark = pytest.mark.integration
 rsv = rc.rsv
@@ -644,7 +644,7 @@ def test_tj6_is_silent_without_a_lag(duo):
 # ── Т-Ж4 на 9 спорных: снимок всего списка в базе основы ────────────────────
 
 def _snap_keys(db) -> list[str]:
-    return [k[len("list_snap:"):] for k in statesql.keys(db._connection(), "list_snap:")]
+    return [k[len("list_snap:"):] for k in uikit.keys(db, "list_snap:")]
 
 
 def _tj4_link(text: str) -> str:
@@ -733,11 +733,11 @@ def test_tj4_with_one_dispute_has_no_tail_and_no_snapshot(duo):
 
 
 def test_tj4_keeps_the_text_tail_when_the_snapshot_is_not_written(duo, monkeypatch):
-    from awgbot.infra.db import listsnap
+    from awgbot.bot import store
 
     def locked(self, *a, **k):
         raise OSError("disk full")
-    monkeypatch.setattr(listsnap.ListSnapMixin, "_snap_keep", locked)
+    monkeypatch.setattr(store.Store, "_snap_keep", locked)
     duo.a.bot_username = "test_bot"
     tail, guest = _nine(duo, here="Здесь", there="Там")
     _crash(duo, tail=tail, guest=guest, extra=9)

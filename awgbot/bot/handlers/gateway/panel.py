@@ -8,6 +8,7 @@ from aiogram import F, Router
 from aiogram.filters import CommandObject, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
+from awgbot.bot import store
 from awgbot.bot import keyboards as kb
 from awgbot.bot import texts, ui
 from awgbot.bot.callbacks import GwCB
@@ -163,7 +164,7 @@ async def _refresh_by_link(message: Message, services) -> None:
     pending = await call(services.cfg_questions)
     text = texts.gateway_panel(st, await _upd(services), linkclient.view(), pending, _bot_username(services))
     markup = kb.gateway_panel_kb(bool(getattr(st, "lan", None)), pending=len(pending), broken=_has_problems(st))
-    nav_id = await call(services.db.get_nav_message_id, message.chat.id)
+    nav_id = await call(store.of(services).get_nav_message_id, message.chat.id)
     if nav_id is not None:
         try:
             await message.bot.edit_message_text(text, chat_id=message.chat.id, message_id=nav_id,

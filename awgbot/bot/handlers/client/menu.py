@@ -4,6 +4,7 @@ from __future__ import annotations
 from aiogram import F
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
+from awgbot.bot import store
 from awgbot.bot import keyboards as kb
 from awgbot.bot import ui
 from awgbot.bot import texts
@@ -164,7 +165,7 @@ async def client_device_edit_name_start(cb: CallbackQuery, callback_data: Device
 @router.message(EditDeviceName.value)
 async def client_device_edit_name_apply(message: Message, client, services, state: FSMContext):
     name = (message.text or "").strip()
-    await call(services.db.add_content_msg_id, message.chat.id, message.message_id)
+    await call(store.of(services).add_content_msg_id, message.chat.id, message.message_id)
     if not name:
         await reask(message, services, state, texts.NAME_EMPTY)
         return
@@ -244,7 +245,7 @@ async def device_limit_preset(cb: CallbackQuery, callback_data: PresetCB, client
 @router.message(EditTrafficLimit.value, RoleFilter("client"))
 async def client_edit_traffic_apply(message: Message, client, services, state: FSMContext):
     raw = (message.text or "").strip()
-    await call(services.db.add_content_msg_id, message.chat.id, message.message_id)
+    await call(store.of(services).add_content_msg_id, message.chat.id, message.message_id)
     gb_value = parse_uint(raw, 0, TRAFFIC_GB_MAX)
     if gb_value is None:
         await reask(message, services, state, texts.NUMBER_BAD)
@@ -282,7 +283,7 @@ async def _send_invite(message: Message, services, dev, code: str) -> None:
     link = f"https://t.me/{bot}?start={code}"
     sent = await message.answer(texts.friend_invite_message(dev.name, code, bot),
                                 reply_markup=kb.invite_kb(plain, link))
-    await call(services.db.add_content_msg_id, sent.chat.id, sent.message_id)
+    await call(store.of(services).add_content_msg_id, sent.chat.id, sent.message_id)
     await content_finisher(message, services, texts.finish_friend_invite(dev.name), "client")
 
 

@@ -388,7 +388,7 @@ def test_counters_and_local_state_are_written_by_the_follower(world):
     db.set_state("routing_active_gateway", "2")
     db.nav_touch(4242, 17)
     assert db.get_state("online_count") == "3" and db.get_state("routing_active_gateway") == "2"
-    assert db._connection().execute("SELECT nav_message_id FROM ui_state WHERE chat_id = 4242").fetchone()[0] == 17
+    assert db.get_nav_message_id(4242) == 17                  # меню — в хранилище бота при базе
     world.svc.purge_old_history()                            # чистка по сроку — своя у каждой стороны
 
 

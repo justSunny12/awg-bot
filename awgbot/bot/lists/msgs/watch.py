@@ -43,7 +43,8 @@ from aiogram.methods import (DeleteMessage, EditMessageCaption, EditMessageReply
                              SendAnimation, SendDocument, SendMessage, SendPhoto, SendVideo)
 from aiogram.types import Message
 
-from awgbot.infra.db.listsnap import kb_has_hide
+from awgbot.bot import store
+from awgbot.bot.store.listsnap import kb_has_hide
 from awgbot.render import timeutil
 
 from . import NOTE, OWN, REISSUE, scan
@@ -101,10 +102,10 @@ class ListMsgWatch(BaseRequestMiddleware):
 
     async def _after(self, bot, method, result) -> None:
         from awgbot.bot.handlers.common import call
-        db = self.services.db
+        st = store.of(self.services)
         chat = int(method.chat_id)
         if isinstance(method, DeleteMessage):
-            keys = await call(db.list_msg_forget, chat, int(method.message_id), True)
+            keys = await call(st.list_msg_forget, chat, int(method.message_id), True)
             if keys:
                 log.info("lists: сообщение %d чата %d удалено — снимки %s сняты", int(method.message_id), chat, keys)
             return
@@ -128,7 +129,7 @@ class ListMsgWatch(BaseRequestMiddleware):
             if isinstance(method, _SENDS) and not keys and not note and not kb_has_hide(kb):
                 return                                 # причин нет — база не трогается
             sent = _sent_iso(result)
-            bound = await call(db.list_msg_put, chat, mid, sent, html, kb, keys, note, cap)
+            bound = await call(st.list_msg_put, chat, mid, sent, html, kb, keys, note, cap)
             if bound:
                 from . import heal
                 await heal.heal_chat(bot, self.services, chat)
@@ -137,7 +138,7 @@ class ListMsgWatch(BaseRequestMiddleware):
             return
         if isinstance(method, EditMessageReplyMarkup):
             sent = _sent_iso(result)
-            await call(db.list_msg_set_kb, chat, mid, sent, kb)
+            await call(st.list_msg_set_kb, chat, mid, sent, kb)
             await self._hide_age(bot, chat, mid, sent, kb)
 
     async def _refused(self, method, e) -> None:
@@ -147,16 +148,16 @@ class ListMsgWatch(BaseRequestMiddleware):
         прочий отказ — сообщение на месте, запись цела. Было живым меню — живым
         станет присланное заново (REISSUE до следующей отправки в чат)."""
         from awgbot.bot.handlers.common import call
-        db = self.services.db
+        st = store.of(self.services)
         chat, mid = int(method.chat_id), int(getattr(method, "message_id", 0) or 0)
         if not mid:
             return
         gone = _gone(e)
         try:
-            rec = await call(db.list_msg_get, chat, mid)
+            rec = await call(st.list_msg_get, chat, mid)
             if rec is not None and gone:
-                await call(db.list_msg_forget, chat, mid, False)
-            nav = await call(db.get_nav_message_id, chat)
+                await call(st.list_msg_forget, chat, mid, False)
+            nav = await call(st.get_nav_message_id, chat)
         except Exception as err:                       # noqa: BLE001 — отказ уже уходит наверх
             log.warning("lists: запись сообщения %d чата %d не снята после отказа правки: %s", mid, chat, err)
             return
@@ -180,7 +181,7 @@ class ListMsgWatch(BaseRequestMiddleware):
         if pend[0] != chat:
             return
         from awgbot.bot.handlers.common import call
-        await call(self.services.db.nav_touch, chat, mid)
+        await call(store.of(self.services).nav_touch, chat, mid)
         log.info("lists: экран чата %d прислан заново (%d вместо %d) — живое меню теперь он", chat, mid, pend[1])
 
     async def _hide_age(self, bot, chat: int, mid: int, sent: str, kb: str) -> None:
@@ -188,7 +189,7 @@ class ListMsgWatch(BaseRequestMiddleware):
         трёхдневной давности, «⬅️ В меню» на итоге спустя выходные): кнопка, которую
         такт не успеет снять до предела удаления, в чате не стоит — снять сразу той
         же задачей. Моложе — стоит до такта, как у всех."""
-        from awgbot.infra.db.listsnap import hide_hopeless
+        from awgbot.bot.store.listsnap import hide_hopeless
         if kb_has_hide(kb) and hide_hopeless({"sent": sent}):
             from . import heal
             await heal.heal_one(bot, self.services, {"chat": chat, "mid": mid}, in_action=True)

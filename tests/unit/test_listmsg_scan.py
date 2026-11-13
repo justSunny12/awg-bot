@@ -25,7 +25,7 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, ReplyKeybo
 from awgbot.bot import keyboards as kb
 from awgbot.bot import links
 from awgbot.bot.lists.msgs import scan
-from awgbot.infra.db.listsnap import kb_has_hide
+from awgbot.bot.store.listsnap import kb_has_hide
 
 pytestmark = pytest.mark.unit
 

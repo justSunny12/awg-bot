@@ -1,4 +1,4 @@
-"""Записи сообщений `list_snap:m:<чат>:<номер>` (infra/db/listsnap/msgs) на
+"""Записи сообщений `list_snap:m:<чат>:<номер>` (bot/store/listsnap/msgs) на
 настоящей базе и замороженных часах: три причины держать запись (ссылки на
 снимки, «Скрыть», итог), возраст «Скрыть», привязка снимка к сообщению и её
 отказы, правка с ушедшей ссылкой, забвение и «править нечего», записи к
@@ -29,10 +29,10 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from awgbot.bot import keyboards as kb
 from awgbot.common import config
-from awgbot.infra.db import listsnap
-from awgbot.infra.db.listsnap import expiry
+from awgbot.bot.store import listsnap
+from awgbot.bot.store.listsnap import expiry
 from awgbot.util import timeutil
-from tests import statesql
+from tests import uikit
 
 pytestmark = pytest.mark.integration
 
@@ -84,12 +84,12 @@ def _html(*keys: str) -> str:
 
 
 def _raw(db, key: str) -> dict | None:
-    row = statesql.row(db._connection(), listsnap.PREFIX + key)
+    row = uikit.row(db, listsnap.PREFIX + key)
     return None if row is None else json.loads(row[0])
 
 
 def _msg_keys(db) -> list[str]:
-    return statesql.keys(db._connection(), "list_snap:m:")
+    return uikit.keys(db, "list_snap:m:")
 
 
 def _sent(at: _dt.datetime | None = None) -> str:
@@ -352,9 +352,7 @@ def test_due_names_dead_keys_and_old_hide_and_skips_the_healthy(db, clock):
     clock.advance(86400)                                       # 28.10
     gone = _snap(db)
     db.list_msg_put(CHAT, 41, _sent(), _html(gone), MENU_KB, [gone], None)
-    with db._tx() as c:                                        # снимка нет совсем (база восстановлена и т. п.)
-        statesql.delete(c, listsnap.PREFIX + gone)
-        db._tx_note(db._TX_COUNTERS)
+    uikit.delete(db, listsnap.PREFIX + gone)                   # снимка нет совсем (база восстановлена и т. п.)
     healthy = _snap(db)
     db.list_msg_put(CHAT, 42, _sent(), _html(healthy), MENU_KB, [healthy], None)
     db.list_msg_put(OTHER, 43, _sent(), "Уведомление", HIDE_KB, [], None)
@@ -407,7 +405,7 @@ def test_drop_live_removes_records_with_action_buttons_and_keeps_lone_hide(db, c
 def _put_rec(db, chat: int, mid: int, **fields) -> None:
     body = {"v": 1, "chat": chat, "mid": mid, "sent": "", "kb": "", "keys": [], "html": "", "note": "✅ Итог",
             **fields}
-    db.set_state(f"{listsnap.MSG_PREFIX}{chat}:{mid}", json.dumps(body, ensure_ascii=False))
+    uikit.put(db, f"{listsnap.MSG_PREFIX}{chat}:{mid}", json.dumps(body, ensure_ascii=False))
 
 
 def test_sweep_drops_records_untouched_for_more_than_90_days_and_keeps_the_rest(db, clock):
@@ -468,9 +466,7 @@ def test_a_snapshot_already_bound_to_this_message_binds_again_when_the_record_wa
     и ссылку, когда снимок умрёт, никто не поправит."""
     key = _snap(db)
     assert db.list_msg_put(CHAT, 30, _sent(), _html(key), HIDE_KB, [key], None) is True
-    with db._tx() as c:
-        statesql.delete(c, f"{listsnap.MSG_PREFIX}{CHAT}:30")
-        db._tx_note(db._TX_COUNTERS)
+    uikit.delete(db, f"{listsnap.MSG_PREFIX}{CHAT}:30")
     assert db.list_msg_get(CHAT, 30) is None and _raw(db, key)["msg"] == 30
     assert db.list_msg_put(CHAT, 30, _sent(), _html(key), None, [key], None) is True, \
         "снимок этого же сообщения не привязан снова"

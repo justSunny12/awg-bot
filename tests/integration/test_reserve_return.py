@@ -31,7 +31,7 @@ from tests import eventkit
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
 from tests.integration._reserve_move import OWN_IP, notices, sent
-from tests import statesql
+from tests import uikit
 
 pytestmark = pytest.mark.integration
 rsv = rc.rsv
@@ -591,5 +591,5 @@ def test_the_return_without_a_journal_sends_the_report_as_before_and_keeps_no_sn
     texts = [n.text for n in told]
     assert texts and eventkit.names(told)[0] == ev.evt_reserveSwitch_returned and "Планшет 8" in texts[0], texts
     assert not eventkit.of(told, ev.evt_reserveJournal_tail_replaced), "сводное уведомление на прежнем пути"
-    left = statesql.count(svc.db._connection(), "list_snap:")
+    left = uikit.count(svc.db, "list_snap:")
     assert left == 0, "на прежнем пути возврата лёг снимок списка"

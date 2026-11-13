@@ -135,6 +135,10 @@ _kstate.set_strict(True, TEST_STATE_KEYS)
 from awgbot.agent.kernel import events as _kevents  # noqa: E402
 _kevents.strict_by_default(True)
 
+# хранилище бота ставит себя в шов прежних слоёв при импорте (в бою — сборка процесса с ботом):
+# тесты, которые зовут следы интерфейса через базу, не зависят от того, импортировал ли кто-то бота
+import awgbot.bot.store  # noqa: E402,F401
+
 
 @pytest.fixture(autouse=True)
 def _no_real_env_file(monkeypatch):

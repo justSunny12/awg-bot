@@ -14,6 +14,7 @@ from aiogram import F
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 
+from awgbot.bot import store
 from awgbot.bot import gwbot, sections
 from awgbot.bot import keyboards as kb
 from awgbot.bot import texts, ui
@@ -92,7 +93,7 @@ async def _off(cb: CallbackQuery, services, state: FSMContext, key: str, val: st
         await state.clear()
         await edit(cb, td.gateway_bot_off_ask(names[slot]), kb.gateway_bot_off_confirm(slot))
         # приглашение стало диалогом: из служебных долой, иначе уборка снесёт его вместе с меню
-        await call(services.db.remove_content_msg_id, cb.message.chat.id, cb.message.message_id)
+        await call(store.of(services).remove_content_msg_id, cb.message.chat.id, cb.message.message_id)
         await cb.answer()
         return
     try:

@@ -1,6 +1,6 @@
 """Снимки всех ролей: снимки событий — итог, отчёт или уведомление, чей
 список не влез, оставляют хвост «и ещё N» ссылкой на экран «весь список»
-(bot/lists, вид snap; infra/db/listsnap).
+(bot/lists, вид snap; bot/store/listsnap).
 
 Источники: итог «Свои сайты» на 40 отказов (админ, пользователь, гость),
 итог «🗺 Подсети» с 10 отказами, отчёт рассылки на 30 недоставленных (-n),
@@ -33,6 +33,7 @@ from tests.screens.shots_admin_rf import _ks_sites
 from tests.screens.shots_client import GUEST_TG, RF_SITES, guest, rt
 from tests.screens.shots_gateway_agent import _shot as _gw_shot
 from tests.screens.shots_gateway_common import _TICK_LAN, _ssh
+from tests import uikit
 
 BAD40 = "\n".join(f"bad{i:02d}..ru" for i in range(40))
 NETS10 = "192.168.1.0/24 " + " ".join(f"10.241.{i}.0/24" for i in range(10))
@@ -59,11 +60,11 @@ def broken(builder):
     """Тот же построитель, но запись снимка падает (база заперта): итог обязан прийти
     с хвостом текстом, а не упасть."""
     def build(services, mp):
-        from awgbot.infra.db import listsnap
+        from awgbot.bot import store
 
         def locked(self, *a, **k):
             raise sqlite3.OperationalError("database is locked")
-        mp.setattr(listsnap.ListSnapMixin, "_snap_keep", locked)
+        mp.setattr(store.Store, "_snap_keep", locked)
         return _call(builder, services, mp)
     return build
 
@@ -135,12 +136,12 @@ def _with_snap(builder, chat: int, *, at: _dt.datetime | None = None, rows: int 
         key = services.db.list_snap_keep(chat, "admin", "⚠️ Не добавлено",
                                          [f"<code>bad{i:02d}..ru</code> — не похоже на адрес" for i in range(rows)], back)
         if at is not None:
-            from awgbot.infra.db.listsnap import expiry
+            from awgbot.bot.store.listsnap import expiry
             from awgbot.util import timeutil
-            data = json.loads(services.db.get_state("list_snap:" + key))
+            data = json.loads(uikit.get(services.db, "list_snap:" + key))
             data["at"] = timeutil.to_iso(at)
             data["exp"] = expiry.exp_iso(data["at"])
-            services.db.set_state("list_snap:" + key, json.dumps(data, ensure_ascii=False))
+            uikit.put(services.db, "list_snap:" + key, json.dumps(data, ensure_ascii=False))
         return who
     return build
 

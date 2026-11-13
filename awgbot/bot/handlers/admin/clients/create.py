@@ -1,6 +1,7 @@
 """create.py — часть пакета clients (см. __init__): новый профиль: имя → устройства → трафик → срок, приглашение."""
 from __future__ import annotations
 
+from awgbot.bot import store
 from awgbot.bot import keyboards as kb
 from awgbot.bot import ui
 from awgbot.bot import texts
@@ -31,7 +32,7 @@ async def add_client_start(cb: CallbackQuery, services, state: FSMContext):
 @router.message(CreateClient.name)
 async def add_client_name(message: Message, services, state: FSMContext):
     name = (message.text or "").strip()
-    await call(services.db.add_content_msg_id, message.chat.id, message.message_id)
+    await call(store.of(services).add_content_msg_id, message.chat.id, message.message_id)
     if not name:
         await reask(message, services, state, texts.NAME_EMPTY)
         return
@@ -68,7 +69,7 @@ async def _devs_chosen(message: Message, services, state: FSMContext, name: str,
 @router.message(CreateClient.limit)
 async def add_client_limit(message: Message, services, state: FSMContext):
     raw = (message.text or "").strip()
-    await call(services.db.add_content_msg_id, message.chat.id, message.message_id)
+    await call(store.of(services).add_content_msg_id, message.chat.id, message.message_id)
     limit = parse_uint(raw)
     if limit is None:
         await reask(message, services, state, texts.NUMBER_BAD_LIMIT)
@@ -105,7 +106,7 @@ async def _traffic_chosen(message: Message, services, state: FSMContext, data: d
 @router.message(CreateClient.traffic)
 async def add_client_traffic(message: Message, services, state: FSMContext):
     raw = (message.text or "").strip()
-    await call(services.db.add_content_msg_id, message.chat.id, message.message_id)
+    await call(store.of(services).add_content_msg_id, message.chat.id, message.message_id)
     gb_value = parse_uint(raw, 0, TRAFFIC_GB_MAX)
     if gb_value is None:
         await reask(message, services, state, texts.NUMBER_BAD_TRAFFIC)

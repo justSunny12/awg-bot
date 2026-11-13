@@ -12,9 +12,10 @@ log = logging.getLogger(__name__)
 
 async def on_hidden(services, chat: int, mid: int) -> list[str]:
     """Снимки и запись сообщения прочь; возвращает снятые ключи."""
+    from awgbot.bot import store
     from awgbot.bot.handlers.common import call
     try:
-        keys = await call(services.db.list_msg_forget, int(chat), int(mid), True)
+        keys = await call(store.of(services).list_msg_forget, int(chat), int(mid), True)
     except Exception as e:                                 # noqa: BLE001 — сообщение уже удалено
         log.warning("lists: запись сообщения %d чата %d не снята: %s", int(mid), int(chat), e)
         return []

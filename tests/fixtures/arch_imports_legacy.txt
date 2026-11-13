@@ -112,10 +112,6 @@ awgbot.bot.keyboards.client -> awgbot.agent.blocks
 awgbot.bot.keyboards.common -> awgbot.agent.blocks
 awgbot.bot.keyboards.settings -> awgbot.domain.services.traffic.bonus
 awgbot.bot.lists.kinds.slots -> awgbot.domain.services
-awgbot.bot.lists.msgs.retire -> awgbot.infra.db.listsnap
-awgbot.bot.lists.msgs.scan -> awgbot.infra.db.listsnap
-awgbot.bot.lists.msgs.watch -> awgbot.infra.db.listsnap
-awgbot.bot.lists.snapshot -> awgbot.infra.db.listsnap
 awgbot.bot.middleware -> awgbot.agent.access_cache
 awgbot.bot.middleware -> awgbot.agent.enums
 awgbot.bot.notifier -> awgbot.util.timeutil
@@ -146,7 +142,6 @@ awgbot.bot.texts.gateway.panel -> awgbot.domain.notices.fleet
 awgbot.bot.texts.gateway.panel -> awgbot.runtime.linkclient
 awgbot.bot.texts.gateway.transit -> awgbot.domain.gwchecks
 awgbot.bot.texts.gateway.transit -> awgbot.domain.gwownlists
-awgbot.bot.texts.lists -> awgbot.infra.db.listsnap
 awgbot.bot.texts.migration -> awgbot.domain.notices.migration
 awgbot.bot.texts.reserve.guest -> awgbot.domain.services.reserve.guest
 awgbot.bot.texts.reserve.pairing -> awgbot.util.joinsas

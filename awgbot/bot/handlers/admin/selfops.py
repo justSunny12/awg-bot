@@ -5,6 +5,7 @@ handlers/admin/selfops.py — личный VPN администратора (Adm
 
 from __future__ import annotations
 
+from awgbot.bot import store
 from awgbot.bot import keyboards as kb
 from awgbot.bot import ui
 from awgbot.bot import texts
@@ -66,7 +67,7 @@ async def self_add_start(cb: CallbackQuery, services, state: FSMContext):
 @router.message(AdminSelfAddDevice.name)
 async def self_add_name(message: Message, services, state: FSMContext):
     name = (message.text or "").strip()
-    await call(services.db.add_content_msg_id, message.chat.id, message.message_id)
+    await call(store.of(services).add_content_msg_id, message.chat.id, message.message_id)
     if not name:
         await reask(message, services, state, texts.NAME_EMPTY)
         return

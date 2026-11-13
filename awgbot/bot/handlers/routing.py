@@ -25,6 +25,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 
 from awgbot.common import config
+from awgbot.bot import store
 from awgbot.bot import keyboards as kb
 from awgbot.bot import ui
 from awgbot.bot import texts
@@ -319,7 +320,7 @@ async def routing_add_apply(message: Message, client, services, state: FSMContex
     data = await state.get_data()
     ref = int(data.get("rt_client") or 0)
     profile = await _profile(services, client, ref)
-    await call(services.db.add_content_msg_id, message.chat.id, message.message_id)
+    await call(store.of(services).add_content_msg_id, message.chat.id, message.message_id)
     await pick.clear_keep(state)                       # ввод закрыт, неприменённые отметки раздела — нет
     role = role_of(client)
     # тот же гвард, что и на кнопках: разрешение могли отозвать во время ввода

@@ -9,7 +9,6 @@
 """
 from __future__ import annotations
 
-import json
 import threading
 
 import pytest
@@ -45,8 +44,9 @@ def _interleave(first, second, monkeypatch, target, attr):
 
 def test_content_ids_from_two_threads_are_both_kept(db, monkeypatch):
     db.add_content_msg_id(1, 10)
+    from awgbot.bot.store import nav
     _interleave(lambda: db.add_content_msg_id(1, 11), lambda: db.add_content_msg_id(1, 12),
-                monkeypatch, json, "loads")
+                monkeypatch, nav, "_content_ids")
     assert sorted(db.pop_content_msg_ids(1)) == [10, 11, 12]
 
 
