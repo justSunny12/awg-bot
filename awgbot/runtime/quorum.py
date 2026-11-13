@@ -98,13 +98,17 @@ class QuorumRuntime:
             log.warning("кворум: план сокетов не собрался: %s", e)
             return
         await self._ensure_responder(plan.get("responder"), str(plan.get("responder_if") or ""))
-        await self._ensure_probes(plan.get("probes") or {})
         try:
             actions = await asyncio.to_thread(self.services.quorum_tick)
         except Exception as e:                                # noqa: BLE001
             log.warning("кворум: такт: %s", e)
-            return
-        await self.run(actions)
+            actions = None
+        # Сокеты зондов — после такта домена: интерфейсы зондов и их адреса поднимает он
+        # (`zone.quo_up`), а сокет, попрошенный раньше, служба хоста привязать не может — адреса
+        # ещё нет. Отказ такта сокетов плана не отменяет: пробы следующего такта уйдут из них.
+        await self._ensure_probes(plan.get("probes") or {})
+        if actions is not None:
+            await self.run(actions)
 
     async def run(self, actions) -> None:
         rest = []
@@ -216,7 +220,7 @@ class QuorumRuntime:
             if loop.time() - self._failed.get(name, -1e9) < 30:
                 continue
             try:
-                sock = await asyncio.to_thread(self._make_sock, node_addr)
+                sock = await self._probe_sock(node_addr)
                 transport, _proto = await loop.create_datagram_endpoint(
                     lambda n=name: _Prober(self.services, n, self.run), sock=sock)
             except Exception as e:                            # noqa: BLE001 — пространства ещё нет, адрес не поднят
@@ -225,6 +229,17 @@ class QuorumRuntime:
                 continue
             self._probes[name] = (dict(rec), transport)
             log.info("кворум: сокет зонда %s открыт (%s)", name, node_addr)
+
+    async def _probe_sock(self, node_addr: str) -> socket.socket:
+        """Сокет зонда; адрес, которого у пространства ещё нет (`EADDRNOTAVAIL` сразу после
+        подъёма интерфейса зонда), — один повтор тут же, без ожидания: адрес встаёт следом за
+        ответом подъёма. Второй отказ — вызывающему (строка журнала и повтор не раньше 30 с)."""
+        try:
+            return await asyncio.to_thread(self._make_sock, node_addr)
+        except OSError as e:
+            if getattr(e, "os_word", "") != "EADDRNOTAVAIL":
+                raise
+        return await asyncio.to_thread(self._make_sock, node_addr)
 
     @staticmethod
     def _make_sock(node_addr: str) -> socket.socket:

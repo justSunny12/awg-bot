@@ -59,7 +59,12 @@ def reserve_quorum_card(self) -> dict:
                                    "since": str(gv.get("since") or ""), "age": age, "silent": bool(seen is None or age < 0 or
                                    age > self.reserve_quorum_timing().yes_window_s)})
         if count:
-            mine.update(y=int(count["y"]), role=str(count["role"]), fenced_since=str(count.get("fenced_since") or ""))
+            # «видят N» — из тех же строк, что перечень под ним: одно чтение взглядов лидера. Счёт
+            # правила лидера (`count["y"]`) берёт пробы вторым проходом и не засчитывает «вижу» под
+            # обязательством, чужой эпохой или поколением, — перечень называет таких «видит», и
+            # карточка говорила «видят 1 из 2» над двумя «видит». Решения лидера считают своё.
+            mine.update(y=sum(1 for vt in mine["voters"] if _row_sees(vt)), role=str(count["role"]),
+                        fenced_since=str(count.get("fenced_since") or ""))
             tie = self.reserve_quorum_tie_view() if hasattr(self, "reserve_quorum_tie_view") else {}
             if tie:
                 mine["tie_since"] = str(tie.get("since") or "")
@@ -127,3 +132,9 @@ def _quorum_correlation_cached(self) -> list:
 
 def leader_here(mine: dict) -> bool:
     return bool(mine.get("leader_here"))
+
+
+def _row_sees(vt: dict) -> bool:
+    """Строка перечня голосующих скажет «видит»: взгляд «вижу» (и под обязательством) в
+    пробе не старше окна «да». Молчащий — не «видит», каким бы ни было последнее слово."""
+    return not vt.get("silent") and vt.get("w") in ("see", "held")

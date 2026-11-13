@@ -19,9 +19,11 @@ from awgbot.common import config
 
 
 class NetSockError(OSError):
-    """Служба хоста сокет не открыла; текст — словами отказа."""
+    """Служба хоста сокет не открыла; текст — словами отказа. `os_word` — слово errno
+    отказа ОС (`EADDRNOTAVAIL`), пусто — его нет."""
     code: str = ""
     why: str = ""
+    os_word: str = ""
 
 
 def quo_probe(addr: str) -> socket.socket:
@@ -56,7 +58,7 @@ def _open(what: str, purpose: str, **kw: Any) -> socket.socket:
         fd = coreclient.net().socket(purpose, **kw)               # type: ignore[arg-type]
     except RemoteError as e:
         err = NetSockError(corewords.refusal(what, e))
-        err.code, err.why = e.name, str(e.data.get("why") or "")
+        err.code, err.why, err.os_word = e.name, str(e.data.get("why") or ""), corewords.os_word(e)
         raise err from None
     except ValueError as e:                                        # значение не по форме договора
         raise NetSockError(f"{what}: {e}") from None

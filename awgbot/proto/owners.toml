@@ -391,6 +391,8 @@ keys = [
     "gwlink_server_version", "gwlink_lan_virtual", "gwlink_lists_at", "gwlink_lists_confirmed",
     "gwlink_lists_hash", "gwlink_installed_sent",
     "gwst_hi_*", "gwst_lo_*", "gwst_armed_*",
+    # отметки серий 4.2.0 приведены первым тактом монитора (тревога обвязки из-за выхода наружу)
+    "gw_mon_adopted",
     # очередь неушедших писем шлюза без бота — доставка этого хоста, серверу не едет
     "gw_mail_queue",
     # отметка «администратор активирован в боте шлюза» (бот — аккаунты): доставка этого хоста

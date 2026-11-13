@@ -13,6 +13,7 @@ import socket
 from typing import TYPE_CHECKING, Callable
 
 from awgbot.agent.gw.host.keys import log
+from awgbot.agent.gw.mon import _adopt
 from awgbot.agent.gw.mon._ports import Status
 from awgbot.agent.gw.mon.streaks import SERIES_OF, STREAK_EVENTS
 from awgbot.agent.kernel.transit import Notification
@@ -91,6 +92,7 @@ def monitor_tick(m: "Mon") -> list[Notification]:
     # стрики и события серий. Было три коммита за тик (снимок, трафик,
     # стрики) — на флеш шлюза это три fsync каждые три минуты; стал один.
     with m.p.db.transaction():
+        _adopt.adopt(m)                          # до снимка: он перепишет снимок, по которому видны причины
         st = h.snapshot()
         tick_alerts(m, st, streak)
 
