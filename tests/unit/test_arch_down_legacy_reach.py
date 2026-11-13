@@ -49,6 +49,7 @@ RUNTIME_BOT_CEILING = 47                                # строк «файл 
 GW_ADAPTER_IMPORTS = frozenset({
     "awgbot/domain/gateway/agentports_host.py → awgbot.agent.gw.host._ports",
     "awgbot/domain/gateway/agentports_mon.py → awgbot.agent.health._streak",
+    "awgbot/domain/gateway/agentports_reserve.py → awgbot.agent.gw.reserve._ports",
 })
 
 _BY_NAME = frozenset({"getattr", "attrgetter", "methodcaller"})

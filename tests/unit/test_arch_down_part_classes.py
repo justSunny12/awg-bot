@@ -36,7 +36,7 @@ INHERIT_LIST = ROOT / "tests" / "fixtures" / "arch_down_part_inherit.txt"
 
 INHERIT_CEILING = 22                                    # строк «файл Класс(Предок) ← файл агента» — только вниз
 BUILDERS = {"awgbot/domain/services": 1}                # функций, собирающих класс через type(…), — только вниз
-BUILT = {"awgbot/domain/gateway": 9, "awgbot/domain/services": 75}   # классов, собранных из модуля агента
+BUILT = {"awgbot/domain/gateway": 1, "awgbot/domain/services": 75}   # классов, собранных из модуля агента
 
 
 def _type_call(node: ast.AST) -> ast.Call | None:

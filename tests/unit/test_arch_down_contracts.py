@@ -54,7 +54,8 @@ EXECUTORS = {"access": 3, "backups": 33, "blocks": 2, "channels/telegram": 1, "c
 # то же у классов, которые сборка кладёт атрибутом агента без своего договора («файл.Класс») — только вниз
 PARTS = {"gw/attn.Attn": 5, "gw/attn.Shown": 3, "gw/cfg/ops.Cfg": 43, "gw/host/ops.Host": 24,
          "gw/join/ops.Join": 16, "gw/keep/ops.Keep": 22, "gw/lan/ops.Lan": 12, "gw/mon/ops.Mon": 16,
-         "gw/own/ops.Own": 20, "gw/report/ops.Report": 13, "gw/ssh/ops.Ssh": 17, "gw/svc/ops.Svc": 8,
+         "gw/own/ops.Own": 20, "gw/report/ops.Report": 13, "gw/reserve/ops.GwReserve": 47,
+         "gw/ssh/ops.Ssh": 17, "gw/svc/ops.Svc": 8,
          "gw/upd/ops.Upd": 18, "settings/files.Files": 2, "slots/chan/ops.Chan": 48, "slots/join/ops.Join": 40,
          "slots/lanmap/ops.LanMap": 14, "slots/link/ops.Link": 39, "slots/mark/ops.Mark": 12,
          "slots/peers/ops.Peers": 10, "slots/rekey/ops.Rekey": 35, "slots/token/ops.Token": 11,
