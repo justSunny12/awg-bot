@@ -478,7 +478,7 @@ def guest_jrn_release(self) -> dict:
     держатель переносит до передачи права (guestj_tail); не вышло или держатель не я — строка журнала:
     основе он не уйдёт, а зона снимется; сколько его записей — полем `unmoved` (итог возврата у основы)."""
     if self.db.jrn_meta()["holder"] == "self" and self.db.jrn_tail_rows(("open",)):
-        self._gj_open_tail_do()
+        self._gj_open_tail_try()                          # и под своим ограждением «хвост не перенесён»
     left = len(self.db.jrn_tail_rows(("open",)))
     if left:
         log.warning("гость: возврат — хвост из открытия не перенесён (%d записей), основе он не уйдёт", left)

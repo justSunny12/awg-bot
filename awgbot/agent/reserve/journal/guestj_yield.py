@@ -57,10 +57,12 @@ def _gj_yield_foreign_fence(self) -> bool:
 
 
 def _gj_would_yield(self, e: int) -> bool:
-    """Эпоха e основы увела бы меня из держателей (jrn_adopt): держатель здесь — пишущий или
-    огороженный ожиданием уступки, — а e не меньше моей и в разумных пределах."""
+    """Эпоха e основы увела бы меня из держателей (jrn_adopt): держатель здесь — пишущий,
+    огороженный ожиданием уступки или только своим ограждением «свой хвост не перенесён»
+    (guestj_tail; под чужим — как под чужим), — а e не меньше моей и в разумных пределах."""
     meta = self.db.jrn_meta()
-    if meta["holder"] != "self" or not (meta["role"] == "holder" or self._gj_yield_fenced_by_me(meta)):
+    own = self._gj_own_fenced_by_me(meta) and not self._gj_yield_foreign_fence()
+    if meta["holder"] != "self" or not (meta["role"] == "holder" or self._gj_yield_fenced_by_me(meta) or own):
         return False
     return epoch_sane(int(e), int(meta["epoch"])) and int(e) >= int(meta["epoch"])
 
@@ -75,7 +77,8 @@ def _gj_yield_ready(self, word: dict) -> bool:
         self._gj_yield_release()
         return True
     meta = self.db.jrn_meta()
-    fenced = self._gj_yield_fenced_by_me(meta)
+    # огорожен ожиданием уступки или своим «хвост не перенесён» — перенос перед уступкой снимет оба
+    fenced = self._gj_yield_fenced_by_me(meta) or self._gj_own_fenced_by_me(meta)
     if fenced and not self._gj_yield_foreign_fence():
         if self.db.jrn_unfence(why="перенос хвоста из открытия перед уступкой эпохи") is not None:
             fenced = False

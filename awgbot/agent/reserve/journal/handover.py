@@ -266,9 +266,8 @@ def _jrn_back_take(self, epoch: int, last: int) -> list[tuple]:
     if unmoved:
         # хвост из открытия, который гость не перенёс, — те же неприменённые правки гостевого экземпляра
         report["lost"].append(rt.jrn_lost(self.reserve_peer_name(), 1, unmoved))
-    mine = list(out.get("jrn_lost_mine") or [])
-    if len(mine) == 2 and int(mine[1]) >= int(mine[0]):
-        report["lost"].append(rt.jrn_mine_lost(self.reserve_peer_name(), int(mine[0]), int(mine[1])))
+    # мои решения под гостем — одной строкой на все пути возврата (move/outbound_return)
+    report["lost"] += self._lost_mine_lines(out)
     report.pop("extended", None)
     log.info("резерв: сводка эпохи %s: %s", epoch, json.dumps(report, ensure_ascii=False))
     self.reserve_monthly_settle()

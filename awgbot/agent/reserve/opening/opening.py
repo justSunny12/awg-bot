@@ -114,6 +114,7 @@ def reserve_open_by_points(self, secret: dict, kind: str, case: str) -> list[tup
         self._relay_yield()
         rsvzone.open_status_write("launching")
         self._rsvopen_forget()                            # код прошлого процесса — не о новом (запуск — после замка)
+        self.__dict__.pop("_rsv_guest_jrn", None)         # слово о журнале прошлого гостя — не этого приёма (journal/keep)
         self.reserve_set_in("taking", kind=kind, gen=int(pkg_in.get("gen") or 0), why=kind,   # why — гостю причина
                             by="code" if "code" in secret else "share",
                             open_started=timeutil.now_iso(), deadline=time.monotonic() + self._open_wait_s(),

@@ -137,6 +137,7 @@ def _go_launch(self, gen: int, kind: str, ttl: int, k_hex: str) -> str:
         self._relay_yield()                               # хвост уступает новому клону
         rsvzone.open_status_write("launching")           # прежний open.status не должен сойти за ход этого открытия
         self._rsvopen_forget()                            # и код прошлого процесса — за его итог (запуск — после замка)
+        self.__dict__.pop("_rsv_guest_jrn", None)         # слово о журнале прошлого гостя — не этого приёма (journal/keep)
         self.reserve_set_in("taking", kind=str(kind or "button"), gen=int(gen), why=str(kind or "button"), by="k",
                             open_started=timeutil.now_iso(), deadline=time.monotonic() + OPEN_WAIT_S,
                             deadline_boot=self._host_boot(),   # срок — на часах этой загрузки хоста

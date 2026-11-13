@@ -285,6 +285,10 @@ def _quorum_machine_sync(self, ld: Leader, now: float) -> None:
         # счёт «нет» — заново: T_down от этого момента (у эпохи по решению — от первого большинства «да»)
         ld.fenced, ld.starting, ld.high_since, ld.low_since = False, False, None, None
         log.info("кворум: право записи в журнале здесь — машина лидера без ограждения")
+        if hasattr(self, "_quorum_fence_episode_close"):
+            # эпизод «без кворума» кончился мимо правила лидера, как принятием эпохи или возвратом:
+            # следующее лишение — новый эпизод со своим уведомлением и своим моментом
+            self._quorum_fence_episode_close()
     try:
         meta = self.db.jrn_meta()
         self.__dict__["_quo_fenced"] = meta["holder"] == "self" and meta["role"] == "follower"

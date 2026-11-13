@@ -39,7 +39,7 @@ def test_a_yield_under_a_foreign_fence_keeps_both_tails_and_each_lands_once(duo,
     with duo.as_guest():
         mine = [(x.i, x.t) for x in duo.gdb.jrn_events_after(int(duo.gdb.jrn_meta()["acked"]), 1000, epoch=opened)]
         if fence == "quorum":
-            assert duo.gdb.jrn_fence(why="DUMMY: кворум без большинства") is not None
+            duo.gdb.jrn_fence(why="DUMMY: кворум без большинства")   # база уже огорожена своим — поверх
             duo.g.__dict__["_quo_fenced"] = True
         else:
             duo.g.guest_webhook_foreign()

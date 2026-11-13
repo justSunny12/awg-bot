@@ -251,8 +251,16 @@ def _tick_leaving(self, out: dict) -> list[tuple]:
     if step == "pkg":
         sent = self.rsv_get("rsv_pkg_sent")
         fresh = str(sent.get("at") or "") >= str(out.get("started_at") or "")
-        # журнал: у резерва снимок и все события подтверждены, вне базы ничего не изменилось — снимок тот же
-        if sent.get("gen") and (fresh or (out.get("pkg_unchanged") and self.reserve_jrn_all_acked())):
+        view = self.reserve_pkg_peer_view()               # пакет у резерва после `back` прошлого срыва (outbound_move)
+        if out.get("pkg_unchanged") and view == "gone":
+            # снимок тот же, а пакет резерв снял по `back`: слать заново (такт пакета соберёт его и без правок)
+            self.rsv_update("rsv_out", pkg_unchanged=False)
+            self.reserve_pkg_mark()
+            return []
+        # журнал: у резерва снимок и все события подтверждены, вне базы ничего не изменилось — снимок тот же;
+        # после `back` срыва — только когда `st` резерва после него назвал этот пакет у себя
+        unchanged = out.get("pkg_unchanged") and view in ("", "has") and self.reserve_jrn_all_acked()
+        if sent.get("gen") and (fresh or unchanged):
             # K уйдёт только конвертом к разовому ключу процесса открытия — сначала попросить ключ
             self._out_step("eph", EPH_WAIT_S, gen=int(sent["gen"]), pkg_at=str(sent.get("at") or ""))
             return [("send", "go_req", {"gen": int(sent["gen"]), "kind": str(out.get("kind") or "button"),

@@ -31,16 +31,34 @@ serving / releasing) — код в /opt меняется под работающ
 резерва могут быть потеряны»); отъезд и гостя не снимает. Базу не открыть вовсе —
 свободен, строкой в stderr «резерв: база не прочитана (…) — проверку резерва пропускаю».
 stderr при кодах 0 и 3 reserve_busy_guard (install/lib/update.sh) показывает человеку.
+
+Пара сопряжена, а состояние второй стороны агент после старта или потери связи ещё не
+получил (`rsv_peer_state.st_stale` — тот же признак, что у правила роли): своя база может
+не знать, что пользователи уже у второго сервера (разрез сети — резерв забрал их, пока
+связи не было; свой «отъезд» агент узнаёт из первого `st`). Сторож ждёт этот `st` не
+дольше PEER_WAIT_S, читая базу агента раз в секунду; получен — решает по своей базе и по
+нему: вторая сторона несёт моих пользователей (её `st` после моего перехода домой говорит
+`serving` — то же правило, что у агента для отъезда мимо меня) — занят, как в отъезде. Не
+получен за срок — строкой в stderr «состояние второго сервера не получено за 20 с —
+проверяю по своим данным» и дальше по своей базе (reserve_busy_guard кладёт строку и в
+системный журнал). `--no-wait` (`awg-bot rollback --force`) — не ждать. Без пары — не ждёт.
 """
 from __future__ import annotations
 
 import json
 import os
 import sys
+import time
 import types
 
 
-ACTS = {"обновление": "обновить", "восстановление": "восстановить", "откат": "откатить"}
+PEER_WAIT_S = 20                  # сколько ждать первого `st` второй стороны
+PEER_POLL_S = 1.0                 # как часто перечитывать базу агента, пока ждём
+PEER_WAIT_WORDS = "состояние второго сервера не получено за {s} с — проверяю по своим данным"
+_sleep = time.sleep               # часы ожидания — подменяются в тестах
+_now = time.monotonic
+
+ACTS ={"обновление": "обновить", "восстановление": "восстановить", "откат": "откатить"}
 # Состояние пары — словами экрана «🛟 Резерв» (bot/texts/reserve/section/card.py: «переезжают на»,
 # «на «…»», «возвращаются с», «здесь — принимаю», «здесь», «здесь — возвращаю»), а не внутренним
 # именем: человеку в терминале «(leaving)» ничего не говорит
@@ -61,6 +79,7 @@ def main(argv: list[str] | None = None) -> int:
     what = (args[0] if args else "").strip() or "обновление"
     verb = ACTS.get(what, "продолжить")
     with_kind = "--kind" in args[1:]
+    no_wait = "--no-wait" in args[1:]
 
     def busy(kind: str, why: str) -> int:
         if with_kind:
@@ -101,7 +120,11 @@ def main(argv: list[str] | None = None) -> int:
             except ValueError:
                 data = {}
             return data if isinstance(data, dict) else {}
-        out, inn = str(st("rsv_out").get("state") or ""), str(st("rsv_in").get("state") or "")
+        if not no_wait and not _peer_wait(lambda: st("rsv_peer_state")):
+            print(PEER_WAIT_WORDS.format(s=PEER_WAIT_S), file=sys.stderr)
+        out_rec, peer = st("rsv_out"), st("rsv_peer_state")
+        out, inn = str(out_rec.get("state") or ""), str(st("rsv_in").get("state") or "")
+        peer_hosts = out not in AWAY_WORDS and _peer_hosts_mine(out_rec, peer)
         # порядок и правила — как у бота (reserve_refuse_update_if_waiting): свой хвост, потом С9
         waiting, lose = "", ""
         peer = db.reserve_peer() or {}
@@ -132,9 +155,37 @@ def main(argv: list[str] | None = None) -> int:
         return busy("away", AWAY_WORDS[out].format(name=name))
     if inn in GUEST_WORDS:                                 # state.HOSTING (импорт домена — только под try выше)
         return busy("guest", GUEST_WORDS[inn].format(name=name))
+    if peer_hosts:                                         # отъезд мимо меня: своя база ещё «дома»
+        return busy("away", AWAY_WORDS["away"].format(name=name))
     if waiting:
         return busy("wait", f"{waiting}; {verb} немедленно — AWG_RESERVE_IGNORE_WAIT=1 перед командой ({lose})")
     return 0
+
+
+def _peer_wait(read_peer) -> bool:
+    """Ждать `st` второй стороны, если агент его после старта или потери связи ещё не получил:
+    True — получен (или ждать нечего), False — не получен за PEER_WAIT_S."""
+    end = _now() + PEER_WAIT_S
+    while read_peer().get("st_stale"):
+        if _now() >= end:
+            return False
+        _sleep(PEER_POLL_S)
+    return True
+
+
+def _peer_hosts_mine(out: dict, peer: dict) -> bool:
+    """Вторая сторона несёт моих пользователей, а своя база ещё «дома» (переезд мимо меня): её `st`,
+    полученный после потери связи, говорит `serving` и принят строго после моего перехода домой;
+    пока после «вернуть без резерва» ждётся слияние — нет. То же правило, что у агента
+    (journal/epoch `_peer_serving_after_home`)."""
+    if out.get("await_merge") or peer.get("st_stale") or str(peer.get("inn") or "") != "serving":
+        return False
+    try:
+        if peer.get("at_ts") is not None and out.get("at_ts") is not None:
+            return float(peer["at_ts"]) > float(out["at_ts"])
+    except (TypeError, ValueError):
+        return False
+    return str(peer.get("at") or "") > str(out.get("since") or "")
 
 
 if __name__ == "__main__":

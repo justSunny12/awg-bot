@@ -8,6 +8,8 @@ outbound_move.py — часть пакета reserve (см. __init__): «мои 
 """
 from __future__ import annotations
 
+import time
+
 from awgbot.common import settings
 
 from awgbot.agent.kernel.transit import ServiceError
@@ -131,7 +133,37 @@ def _move_fail(self, reason: str, released: bool = False, steps=()) -> list[tupl
         # передача могла остановить поллинг (`release`, rsv_poll = away): право отвечать снова
         # решает Telegram — разбудить сразу, а не ждать перепроверки (до 7 мин)
         actions[:0] = [("send", "back", {}), ("wake_poll",)]
+        self._pkg_back_sent()                             # резерв по `back` снимет пакет — «тот же» только по его st
     return actions
+
+# ── пакет у резерва после `back` срыва ──────────────────────────────────
+def _pkg_back_sent(self) -> None:
+    """`back` срыва переезда ушёл: резерв снимает пакет — подтверждённый до этого слова у него теперь
+    только со слов его `st` после `back` (`reserve_pkg_peer_view`). Отметка — в записи подтверждённого
+    пакета: новый подтверждённый пакет запись сменит, а с ней и отметку."""
+    if self.rsv_get("rsv_pkg_sent").get("gen"):
+        self.rsv_update("rsv_pkg_sent", back_ts=time.time())
+
+def reserve_pkg_peer_view(self) -> str:
+    """Есть ли у резерва подтверждённый пакет после `back` срыва переезда: "" — не о том (`back` не
+    было или пакет подтверждён после него), "wait" — `st` резерва после `back` ещё не пришёл, "has" —
+    его `st` после `back` назвал этот пакет (слово `back` до него не дошло), "gone" — не назвал. Шаг
+    `pkg` следующего переезда при журнале берёт «снимок тот же» только при "" и "has", при "gone"
+    шлёт пакет заново: иначе `go_req` просил бы открыть поколение, которого у резерва нет."""
+    sent = self.rsv_get("rsv_pkg_sent")
+    back = sent.get("back_ts")
+    if not back or not sent.get("gen"):
+        return ""
+    peer = self.reserve_peer_state()
+    try:
+        after = float(peer.get("at_ts") or 0) > float(back)
+    except (TypeError, ValueError):
+        after = False
+    if not after:
+        return "wait"
+    pkg = peer.get("pkg") or {}
+    same = int(pkg.get("gen") or 0) == int(sent["gen"]) and str(pkg.get("fp") or "") == str(sent.get("fp") or "")
+    return "has" if same else "gone"
 
 # ── события канала (переезд) ────────────────────────────────────────────
 def reserve_open_eph_in(self, gen: int, eph_hex: str, oid: str) -> list[tuple]:

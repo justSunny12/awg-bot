@@ -12,8 +12,10 @@ guestj_tail.py — часть пакета journal (см. __init__): свой х
 (rsvjrn.rebase: позднее решение главнее), пиры и сроки — по итогу, администратору
 — одно сводное уведомление на перенос (его отдаёт такт журнала по отметке,
 `guest_jrn_notes`). Пока свой хвост ждёт своего переноса, события новой эпохи не
-уходят ни на диск, ни основе (`_gj_own_tail_unmoved`); перенос после возврата
-права записи отказал — гость ещё и решений не пишет (`_gj_own_fence`).
+уходят ни на диск, ни основе (`_gj_own_tail_unmoved`); поэтому перенос, который
+не вышел, — после возврата права записи и после открытия (отказ базы или писать
+сейчас нельзя) — огораживает базу: гость решений не пишет (`_gj_own_fence`), правка
+отказывает человеку, а не пропадает с перезагрузкой резерва.
 
 Хвост после открытия переносит такт журнала гостя (`_gj_open_tail`): держатель
 здесь и пишет, возврата права записи нет. Это не возврат права записи: боту
@@ -98,8 +100,26 @@ def _gj_open_tail(self, now: float) -> None:
     if self.__dict__.get("_gj_rearm_retry") is not None:
         self.__dict__["_gj_open_next"] = now + RESEND_S
         return
-    got = self._gj_open_tail_do()
+    got = self._gj_open_tail_try()
     self.__dict__["_gj_open_next"] = None if got else now + RESEND_S
+
+
+def _gj_open_tail_try(self) -> bool:
+    """Хвост из открытия — перенести (такт журнала, возврат) под своим ограждением: пока он не
+    перенесён, события новой эпохи не уходят ни на диск, ни основе (`_gj_own_tail_unmoved`), и правка,
+    принятая в это окно, пропала бы с перезагрузкой резерва. На время переноса своё ограждение снято
+    (перенос пишет в базу; чужое и ограждение уступки не трогаются); не вышел — отказ базы или писать
+    сейчас нельзя (огорожен другим) — своё ограждение снова, отметка «своё нужно» живёт до переноса
+    (строка журнала — одна на эпизод); перенёс — ограждение снимает сам перенос (`_gj_open_tail_do`)."""
+    meta = self.db.jrn_meta()
+    if self._gj_own_fenced_by_me(meta) and not self._gj_yield_foreign_fence() and \
+            not self._gj_yield_fenced_by_me(meta):
+        self.db.jrn_unfence(why="перенос своего хвоста — повтор")
+    if self._gj_open_tail_do():
+        return True
+    if self.db.jrn_tail_rows(("open",)):
+        self._gj_own_fence(True, "open")
+    return False
 
 
 def _gj_open_tail_do(self, in_rearm: bool = False) -> bool:
@@ -124,6 +144,8 @@ def _gj_open_tail_do(self, in_rearm: bool = False) -> bool:
             return False
     self._gj_rearm_disk(self._gj(), int(mark["fork"]), int(mark["e"]), drop_after=int(mark["F"]))
     self.rsv_update("rsv_qlog", open_tail=None)
+    if self.rsv_get("rsv_qlog").get("own_fence") and not self._gj_own_tail_unmoved():
+        self._gj_own_fence(False)                         # свой хвост больше ничего не ждёт — решения снова здесь
     return True
 
 
@@ -139,9 +161,10 @@ def _gj_own_tail_unmoved(self) -> bool:
     return bool(self.rsv_get("rsv_qlog").get("rearm")) and self.reserve_tail_pending()
 
 
-def _gj_own_fence(self, on: bool) -> None:
-    """Ограждение «свой хвост не перенесён» после возврата права записи (как у уступки, ждущей
-    переноса хвоста из открытия, guestj_yield): `on` — перенос отказал, решений не пишу (база
+def _gj_own_fence(self, on: bool, variant: str = "rearm") -> None:
+    """Ограждение «свой хвост не перенесён» — после возврата права записи (`variant` rearm) и после
+    открытия (open, `_gj_open_tail_try`), как у уступки, ждущей переноса хвоста из открытия
+    (guestj_yield): `on` — перенос отказал или писать сейчас нельзя, решений не пишу (база
     огорожена, эпоха та же); иначе — своё ограждение прочь перед повтором. Ограждение,
     поставленное другим (кворум, «вебхук не здесь»), не трогается; снятое другим — снова, тактом
     (`_gj_own_refence`). Отметка «своё нужно» пишется и тогда, когда база уже огорожена другим:
@@ -149,10 +172,11 @@ def _gj_own_fence(self, on: bool) -> None:
     meta = self.db.jrn_meta()
     mine = bool(self.rsv_get("rsv_qlog").get("own_fence"))
     if on:
-        if meta["holder"] == "self" and (meta["role"] != "holder" or self.db.jrn_fence(why=OWN_FENCE_WHY) is not None):
+        why = _own_fence_why(variant)
+        if meta["holder"] == "self" and (meta["role"] != "holder" or self.db.jrn_fence(why=why) is not None):
             self.rsv_update("rsv_qlog", own_fence={"at": timeutil.now_iso()})
             if not mine:
-                log.warning("гость: свой хвост после возврата права записи не перенесён — решений не пишу до повтора")
+                log.warning("гость: %s — решений не пишу до повтора", why)
         return
     if not mine:
         return
@@ -169,7 +193,19 @@ def _gj_own_refence(self) -> None:
         return
     meta = self.db.jrn_meta()
     if meta["holder"] == "self" and meta["role"] == "holder" and self._gj_own_tail_unmoved():
-        self.db.jrn_fence(why=OWN_FENCE_WHY)
+        rearm = bool(self.rsv_get("rsv_qlog").get("rearm")) and self.reserve_tail_pending()
+        self.db.jrn_fence(why=_own_fence_why("rearm" if rearm else "open"))
+
+
+def _gj_own_fenced_by_me(self, meta: dict) -> bool:
+    """База огорожена моим ограждением «свой хвост не перенесён» (отметка стоит, держатель здесь без
+    права записи)."""
+    return bool(self.rsv_get("rsv_qlog").get("own_fence")) and meta["holder"] == "self" and meta["role"] != "holder"
+
+
+def _own_fence_why(variant: str) -> str:
+    """Причина своего ограждения словами журнала: после чего свой хвост не перенесён."""
+    return OWN_FENCE_WHY if variant != "open" else f"свой хвост {_WHEN['open']} не перенесён"
 
 
 def _tail_mark_get(self) -> dict:

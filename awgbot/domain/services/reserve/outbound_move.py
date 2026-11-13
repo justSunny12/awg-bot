@@ -27,6 +27,7 @@ _wire.late(_m, {
 _m.ReserveMoveMixin = _wire.mixin('ReserveMoveMixin', _m, '',
     methods=(
         'reserve_move_check', 'reserve_move_dialog_data', 'reserve_move_start', '_move_fail',
+        '_pkg_back_sent', 'reserve_pkg_peer_view',
         'reserve_open_eph_in', 'reserve_down_in', 'reserve_taken_in', 'reserve_move_live',
         '_online_count',
     ),

@@ -141,7 +141,8 @@ def reserve_pkg_tick(self) -> dict | None:
         by_event = True                                   # плановый снимок журнала
     if not by_event and not by_timer:
         return None
-    move = by_event and self._pkg_for_move() and self._pkg_journal()
+    # пакет, снятый резервом по `back` прошлого срыва (move/outbound_move), шлётся заново и без правок
+    move = by_event and self._pkg_for_move() and self._pkg_journal() and self.reserve_pkg_peer_view() != "gone"
     try:
         # шаг pkg переезда кнопкой при журнале: снимок — только если изменилось что-то вне базы
         # (события у резерва и так все); не изменилось — отметка автомату, go_req уйдёт с прежним
