@@ -1,5 +1,5 @@
 """Итог проверки входа между ботом и командой терминала: такт бота (задание
-планировщика с настоящей отправкой уведомлений) и опрос терминала (`poll`
+планировщика, его события доставляет интерфейс очереди) и опрос терминала (`poll`
 перед новой пробой) над одной кончившейся пробой — итог доходит до чата
 ровно один раз.
 
@@ -17,8 +17,8 @@ import types
 import pytest
 
 from awgbot.domain import fwtrial
-from awgbot.runtime import scheduler
 from awgbot.runtime.scheduler import setup_scheduler
+from tests import eventkit
 from tests.integration import test_fwtrial as _ft
 from tests.integration.test_fwtrial import _age, _msg, _start
 
@@ -27,21 +27,26 @@ pytestmark = pytest.mark.integration
 
 
 @pytest.fixture()
-def chat(svc, fake_bot, monkeypatch):
-    """Такт пробы бота и всё, что дошло до чата: от бота (`bot`) и от терминала (`term`).
-    `in_flight` — что сделать, пока уведомление бота в пути (до отметки доставки)."""
+def chat(svc, fake_bot):
+    """Такт пробы бота с доставкой его событий интерфейсом и всё, что дошло до чата: от бота
+    (`bot`) и от терминала (`term`). `in_flight` — что сделать, пока сообщение бота в пути (до
+    подтверждения доставки очереди)."""
     got = types.SimpleNamespace(bot=[], term=[], in_flight=None)
+    job = setup_scheduler(svc, fake_bot, svc.db).get_job("fw_trial").func
+    send = fake_bot.send_message
 
-    async def send_notifications(bot, notes):
-        for n in notes:
-            hook, got.in_flight = got.in_flight, None
-            if hook is not None:
-                hook()
-            got.bot.append(n.text)
-            if n.on_sent is not None:
-                n.on_sent()
-    monkeypatch.setattr(scheduler, "send_notifications", send_notifications)
-    got.tick = setup_scheduler(svc, fake_bot, svc.db).get_job("fw_trial").func
+    async def send_message(chat_id, text, **kw):
+        hook, got.in_flight = got.in_flight, None
+        if hook is not None:
+            hook()
+        got.bot.append(text)
+        return await send(chat_id, text, **kw)
+    fake_bot.send_message = send_message
+
+    async def tick():
+        await job()
+        await eventkit.deliver(svc, fake_bot)
+    got.tick = tick
     return got
 
 

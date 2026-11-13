@@ -97,7 +97,8 @@ async def test_an_expired_trial_reads_as_the_former_outcome_with_sound_and_only_
 
 async def test_a_trial_cut_short_is_one_event_however_many_ticks_pass(svc, world):
     """Канал молчит: такт отдаёт итог каждые 15 с (убрать сообщение о начале), событие —
-    одно; не доставить адресату — итог не сказан, но второго события нет."""
+    одно; адресату не доставить — итог считается сказанным (повтор этого не исправит): такт его
+    больше не отдаёт и второго события нет."""
     _start(world)
     _age(world, past=False)
     for _ in range(3):
@@ -105,7 +106,7 @@ async def test_a_trial_cut_short_is_one_event_however_many_ticks_pass(svc, world
     [event] = eventkit.queued(svc)
     assert (event.kind, event.variant, event.fields) == (ev.evt_firewall_rolled_back, "cut", {"trial": 1})
     assert eventkit.ack(svc, event, "failed_other")
-    assert svc.firewall_trial_tick() == {"msg": 0} and eventkit.queued(svc) == []
+    assert svc.firewall_trial_tick() is None and eventkit.queued(svc) == []
 
 
 async def test_a_trial_cancelled_by_disabling_reads_as_the_former_outcome(svc, world, monkeypatch):
