@@ -19,6 +19,14 @@ def accounts(services: object, event: object) -> list[int]:
     return Adapter(None, services, tz=lambda: timezone.utc)._addresses(event)
 
 
+def shown(services: object, event: object) -> str:
+    """Текст события, как его доставит интерфейс Telegram этой сборки (шаблон тройки, ссылки
+    по имени бота и карточкам): для проверок экранирования и ссылок, которых нет в полях."""
+    from awgbot.bot.events import href
+    from awgbot.bot.events.adapter import Adapter
+    return Adapter(None, services, tz=lambda: timezone.utc, href=href.of(services))._text(event)
+
+
 def fresh(services: object, step: Callable[[], object], kind: str | None = None) -> list:
     """События, которые выпустил шаг `step` (ждущие после него, которых не было до), — по порядку;
     `kind` — только этого события."""

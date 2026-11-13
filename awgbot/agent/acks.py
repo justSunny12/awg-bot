@@ -30,6 +30,16 @@ def server(agent: "Agent") -> dict[str, AfterAck]:
         def missed_told(ev: Event) -> None:
             backups.missed_told(str(ev.fields["month"]))
         table["backups.missed_told"] = missed_told
+    chan = agent.chan
+    if chan is not None:
+        # резолвер администратора: «тревога сказана» — по доставке тревоги, снята — по доставке отбоя
+        def admin_alert_armed(ev: Event) -> None:
+            chan.smb.dns_alert_put("1")
+
+        def admin_alert_disarmed(ev: Event) -> None:
+            chan.smb.dns_alert_put("0")
+        table["resolver.admin_alert_armed"] = admin_alert_armed
+        table["resolver.admin_alert_disarmed"] = admin_alert_disarmed
     return table
 
 

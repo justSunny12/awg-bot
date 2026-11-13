@@ -15,6 +15,8 @@ import pytest
 from awgbot.bot.callbacks import GwMarkCB, GwSlotCB, SetCB
 from awgbot.bot.handlers import settings as sh
 from awgbot.common import config, settings
+from awgbot.proto import events as ev
+from tests import eventkit, eventto
 from tests.conftest import FakeCallback, FakeMessage, FakeState
 
 pytestmark = pytest.mark.e2e
@@ -455,20 +457,27 @@ async def test_lan_mode_travels_in_the_bundle_and_the_channel_without_a_notifica
     env = services._lan_env(services.db.gateway(1))
     assert env["LAN_MODE"] == "1" and env["RESOLVER"] == "10.9.1.1"
     _snap_installed(services, 1)
-    assert services.gw_bundle_drift_notes() == []
+
+    def drift() -> list:
+        assert services.gw_bundle_drift_notes() == [], "о расхождении — событием очереди"
+        return eventkit.take(services)
+    eventkit.take(services)
+    assert drift() == []
     services.gateway_set_lan_subnets(1, "192.168.1.0/24")
-    assert services.gw_bundle_drift_notes() == [], "подсети едут каналом, а бот шлёт уведомление"
+    assert [e for e in drift() if e.kind == ev.evt_gateway_config_drift] == [], \
+        "подсети едут каналом, а бот шлёт уведомление"
     services.gateway_set_lan_mode(1, False)
-    assert services.gw_bundle_drift_notes() == [], "режим едет каналом, а бот шлёт уведомление"
+    assert [e for e in drift() if e.kind == ev.evt_gateway_config_drift] == [], \
+        "режим едет каналом, а бот шлёт уведомление"
     monkeypatch.setattr(services, "gwcfg_link_conf", lambda gw, env: "")
     doc = services.gwcfg_doc(services.db.gateway(1))
     services.gwcfg_ack_in(1, gwcfg.ack_build(doc["gen"], doc["hash"], failed={"env": "exit 1"}))
-    notes = services.gw_bundle_drift_notes()
-    assert len(notes) == 1, [n.text for n in notes]
-    text = notes[0].text
+    notes = [e for e in drift() if e.kind == ev.evt_gateway_config_drift]
+    assert len(notes) == 1, notes
+    text = eventto.shown(services, notes[0])
     assert "VPN-транзит: у сервера выключен, на шлюзе включён" in text and "резолвер" in text, text
     assert "без VPN" not in text
-    assert services.gw_bundle_drift_notes() == [], "одно уведомление на расхождение"
+    assert [e for e in drift() if e.kind == ev.evt_gateway_config_drift] == [], "одно уведомление на расхождение"
 
 
 # ── связь подсетей ───────
@@ -610,6 +619,7 @@ async def test_who_has_access_uses_select_all_both_ways(services, slots, fake_bo
     assert [r for r in fake_bot.records if r[0] == "send_message"][before:] == []
     cb, nav = _acb(fake_bot)
     await sh.routing_action(cb, SetCB(sec="rt", act="do", key="allow_apply"), services, st)
+    await eventkit.deliver(services, fake_bot)            # уведомления — событиями: доставка интерфейсом
     assert services.db.get_client(a.id).routing_allowed and services.db.get_client(b.id).routing_allowed
     assert cb.answers[-1] == ("РФ-доступ разрешён 2 профилям", False), cb.answers
     notified = [r for r in fake_bot.records if r[0] == "send_message"][before:]

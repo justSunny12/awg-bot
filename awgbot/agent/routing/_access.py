@@ -12,11 +12,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Iterable, Optional
 
+from awgbot.agent.kernel.events import To
 from awgbot.agent.kernel.transit import Notification, ServiceError
 from awgbot.agent.routing._ports import ProvisionFailed
 from awgbot.agent.routing.live import log
 from awgbot.proto import events as ev
-from awgbot.render import routing as texts
 
 if TYPE_CHECKING:
     from awgbot.agent.routing.ops import Routing
@@ -162,8 +162,8 @@ def routing_health_for_client(self: "Routing", client: Any) -> Optional[bool]:
 
 
 def set_routing_allowed_many(self: "Routing", client_ids: Iterable[int], allowed: bool) -> list[Notification]:
-    """Разрешение админа — верхний слой флага; возвращает уведомления
-    владельцам и держателям переданных устройств.
+    """Разрешение админа — верхний слой флага; владельцам и держателям
+    переданных устройств — событием (ответ — пустой перечень, прежняя форма).
 
     Выдача включает режим на ВСЕХ устройствах профиля сразу (и переданных
     тоже): человеку обещано «функция включена для всех твоих устройств», и
@@ -175,7 +175,22 @@ def set_routing_allowed_many(self: "Routing", client_ids: Iterable[int], allowed
     «Выбрать все»: флаг у всех, одна реконсиляция (и один перезапуск
     dnsmasq) вместо полной реконсиляции на каждый профиль — 15 профилей
     давали 15 рестартов и сброс DNS-кэша всем."""
-    notes: list[Notification] = []
+    changed = allow_many(self, client_ids, allowed)
+    with self.store.tx():                             # всем адресатам выдачи — одной записью
+        for client in changed:
+            to = _audience(self, client)
+            if not to:
+                continue
+            if allowed:
+                self.events.emit(ev.evt_regionalRouting_access_granted, "", _fields(client), to=to)
+            else:
+                self.events.emit(ev.evt_regionalRouting_access_revoked, "", _fields(client), to=to)
+    return []
+
+
+def allow_many(self: "Routing", client_ids: Iterable[int], allowed: bool) -> list[Any]:
+    """Тело выдачи без слов людям: флаг, устройства владельца (при выдаче), одна
+    сверка на всех. Ответ — профили, у которых флаг сменился (строки до записи)."""
     changed_clients = []
     with self.store.tx():
         for cid in client_ids:
@@ -188,20 +203,36 @@ def set_routing_allowed_many(self: "Routing", client_ids: Iterable[int], allowed
             changed_clients.append(client)
     if changed_clients:
         self.reconcile_routing()
-    kind = ev.evt_regionalRouting_access_granted if allowed else ev.evt_regionalRouting_access_revoked
-    for client in changed_clients:
-        if client.tg_id:
-            notes.append(Notification(client.tg_id, texts.GRANTED_NOTICE if allowed
-                                      else texts.REVOKED_NOTICE, kind=kind))
-        seen: set[int] = set()
-        for dev in self.p.devices.lent_out(client.id):
-            if dev.holder_tg_id and dev.holder_tg_id not in seen:
-                seen.add(dev.holder_tg_id)
-                link = self.p.devices.link(client)
-                notes.append(Notification(
-                    dev.holder_tg_id,
-                    texts.granted_holder(link) if allowed else texts.revoked_holder(link), kind=kind))
-    return notes
+    return changed_clients
+
+
+def _audience(self: "Routing", client: Any) -> list[To]:
+    """Кому сказать о выдаче: владельцу и каждому держателю его переданных устройств —
+    по разу. У кого нет привязанного аккаунта (или участника), тому и прежде не писали."""
+    to: list[To] = []
+    if client.tg_id:
+        pid = self.p.devices.participant(client.id)
+        if pid > 0:
+            to.append(To("user", pid))
+    seen: set[int] = set()
+    for dev in self.p.devices.lent_out(client.id):
+        if not dev.holder_tg_id or dev.holder_tg_id in seen:
+            continue
+        seen.add(dev.holder_tg_id)
+        pid = self.p.devices.participant(int(dev.holder_client_id or 0))
+        if pid > 0 and To("holder", pid) not in to:
+            to.append(To("holder", pid))
+    return to
+
+
+def _fields(client: Any) -> dict[str, Any]:
+    """Профиль владельца ссылкой и имя его привязанного аккаунта (пусто — у шаблона профильное):
+    то, из чего прежний текст держателю собирал ссылку на человека."""
+    out: dict[str, Any] = {"profile": {"id": int(client.id), "name": str(client.name or "")}}
+    owner = str(getattr(client, "tg_name", "") or "")
+    if owner:
+        out["owner_name"] = owner
+    return out
 
 
 def set_routing_device(self: "Routing", device_id: int, on: bool) -> None:

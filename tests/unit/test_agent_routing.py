@@ -29,9 +29,8 @@ from awgbot.proto import events as ev
 from awgbot.proto.dispatch import Dispatcher, Session
 from awgbot.proto.errors import ApiError
 from awgbot.proto.frame import Meta, Request
-from awgbot.render import routing as texts
 from tests import eventkit
-from tests.routingstand import ADMIN, T0, Stand
+from tests.routingstand import ADMIN, PARTICIPANT, T0, Stand
 
 pytestmark = pytest.mark.unit
 
@@ -119,16 +118,37 @@ def test_granting_turns_on_every_device_and_tells_the_owner_and_each_holder(st):
     assert st.r.profiles_put([7], True) == [], "флаг уже такой — ни устройств, ни уведомлений"
 
 
-def test_the_previous_layer_gets_notifications_by_event_and_the_same_words(st):
+def test_the_previous_layer_path_tells_the_owner_and_the_holder_by_event(st):
+    """Выдача прежним путём — событием владельцу (`user`) и держателю (`holder`) участниками их
+    профилей, поля — профиль владельца; ответ — пустой перечень."""
     st.profile(7, tg=70)
     st.device(2, 7, holder_client_id=8, holder_tg_id=80)
     st.profile(8, tg=80)
-    notes = st.r.set_routing_allowed_many([7], True)
-    assert eventkit.events(notes) == [(ev.evt_regionalRouting_access_granted, "", 70),
-                                      (ev.evt_regionalRouting_access_granted, "", 80)]
-    assert notes[0].text == texts.GRANTED_NOTICE and notes[1].text == texts.granted_holder("link-7")
-    notes = st.r.set_routing_allowed_many([7], False)
-    assert notes[0].text == texts.REVOKED_NOTICE and notes[1].text == texts.revoked_holder("link-7")
+    for allowed, kind in ((True, ev.evt_regionalRouting_access_granted), (False, ev.evt_regionalRouting_access_revoked)):
+        assert st.r.set_routing_allowed_many([7], allowed) == []
+        said = eventkit.take(st)
+        assert [(e.kind, e.role, e.pid) for e in said] == [(kind, "user", PARTICIPANT + 7),
+                                                           (kind, "holder", PARTICIPANT + 8)]
+        assert all(e.fields == {"profile": {"id": 7, "name": "P7"}} for e in said), said
+
+
+def test_nobody_without_an_account_hears_of_the_grant_and_a_holder_of_two_devices_hears_once(st):
+    st.profile(7)
+    st.profile(8, tg=80)
+    st.profile(9, tg=90)
+    st.device(2, 7, holder_client_id=8, holder_tg_id=80)
+    st.device(3, 7, holder_client_id=8, holder_tg_id=80)
+    st.device(4, 7, holder_client_id=9)                  # у держателя нет аккаунта — и прежде не писали
+    assert st.r.set_routing_allowed_many([7], True) == []
+    assert eventkit.said(st) == [(ev.evt_regionalRouting_access_granted, "", "holder", PARTICIPANT + 8)]
+
+
+def test_the_contract_grant_answers_whom_to_tell_and_issues_no_event(st):
+    """Операция договора отвечает вызывающему, кому сказать, — событий сама не выпускает (иначе
+    сказано было бы дважды)."""
+    st.profile(7, tg=70)
+    assert [t.to for t in st.r.profiles_put([7], True)] == [7]
+    assert eventkit.queued(st) == []
 
 
 def test_the_administrator_is_who_identity_names(st):
@@ -227,9 +247,12 @@ def test_a_hand_hold_keeps_the_dead_slot_until_it_comes_back(st):
     st.r.store.set_state(st.r._RT_HOLD_KEY, "1")
     notes = _tick_until(st, 6)
     assert st.r.store.get_state(st.r._RT_ACTIVE_KEY) is None, "удержание — автомат не переключает"
-    assert eventkit.names(notes) == [f"{ev.evt_regionalRouting_unavailable}.gateway_down"]
+    assert notes == [], "недоступность — событием очереди, не уведомлением"
+    [down] = eventkit.take(st)
+    assert (down.name, down.role, down.urgency, down.fields["slot"]["id"]) == (
+        f"{ev.evt_regionalRouting_unavailable}.gateway_down", "admin", "normal", 1)
     st.w.probe[1] = "ok"
-    _tick_until(st, 3)
+    assert _tick_until(st, 3) == []
     assert st.r.store.get_state(st.r._RT_HOLD_KEY) == "", "ожил — удержание снято"
 
 

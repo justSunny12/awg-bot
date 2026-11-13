@@ -32,8 +32,10 @@ import pytest
 from awgbot.common import config, settings
 from awgbot.domain import gwcfg
 from awgbot.domain.services.gwchannel import cfg as cfgmod
+from awgbot.proto import events as ev
 from awgbot.runtime import linkserver
 from awgbot.util import gwlink, wgconf
+from tests import eventkit
 from tests.integration.test_gwlink_channel import _Gw, _free_port, _until
 from tests.unit.test_wgconf_allowed import LINK
 
@@ -747,10 +749,12 @@ async def test_a_refusal_lands_in_state_and_notifies_once(services, srv):
                               "failed": {"env": "юнит обвязки не отработал за 600 с"}})
     await _until(lambda: services.gwcfg_ack(1))
     assert services.gwcfg_ack(1)["failed"] == {"env": "юнит обвязки не отработал за 600 с"}
-    notes = services.gw_bundle_drift_notes()
-    assert len(notes) == 1, [n.text for n in notes]
-    assert "Шлюз не применил: юнит обвязки не отработал за 600 с" in notes[0].text, notes[0].text
-    assert services.gw_bundle_drift_notes() == [], "тот же отказ — второе уведомление"
+    eventkit.take(services)
+    assert services.gw_bundle_drift_notes() == []
+    notes = eventkit.take(services)
+    assert [(e.kind, e.fields["reason"]) for e in notes] == [
+        (ev.evt_gateway_config_drift, "юнит обвязки не отработал за 600 с")], notes
+    assert services.gw_bundle_drift_notes() == [] and not eventkit.queued(services, ev.evt_gateway_config_drift), "тот же отказ — второе уведомление"
     await srv.deliver_all()
     assert await _next(gw, timeout=0.4) is None, "отвергнутый документ ушёл снова в той же сессии"
     await gw.close()

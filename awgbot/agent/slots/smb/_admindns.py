@@ -7,7 +7,6 @@ from awgbot.agent.kernel.transit import Notification
 from awgbot.agent.slots.chan._ports import DnsError
 from awgbot.agent.slots.chan.live import DNS_ALERT, DNS_FAIL, log
 from awgbot.proto import events as ev
-from awgbot.render import dns as _dns_words
 
 if TYPE_CHECKING:
     from awgbot.agent.slots.chan.ops import Chan
@@ -51,10 +50,11 @@ def fail_set(c: "Chan", value: str) -> None:
 def health_tick(c: "Chan") -> list[Notification]:
     """Резолвер администратора поставлен — обязан отвечать: от него DNS всех
     устройств администратора с конфигом, выданным после его установки, тумблер тут
-    ни при чём. Обычным уведомлением, не критическим: ломает DNS только
+    ни при чём. Обычным событием, не критическим: ломает DNS только
     администратору. Тревога — только если молчал и прошлый тик. Отметка «сказано» —
-    по факту доставки. Заодно — файл записей
-    (слоты, замолчавшие дольше суток, выпадают; фильтр выключили — снимается)."""
+    по факту доставки (действие после доставки события). Заодно — файл записей
+    (слоты, замолчавшие дольше суток, выпадают; фильтр выключили — снимается).
+    Ответ — прежней формы, пустой перечень: сказано событием."""
     if not c.p.dns.admin_installed():
         fail_set(c, "0")                              # снят и поставлен заново — счёт молчания с нуля
         return []
@@ -69,9 +69,13 @@ def health_tick(c: "Chan") -> list[Notification]:
         log.warning("резолвер админа не ответил — проверю на следующем тике")
         return []
     if alive and said:
-        return [Notification(c.p.site.admin_id(), _dns_words.ADMIN_RESOLVER_BACK,
-                             on_sent=c.armer(DNS_ALERT, "0"), kind=ev.evt_dns_admin_resolver_restored)]
-    if not alive and not said:
-        return [Notification(c.p.site.admin_id(), _dns_words.admin_resolver_down(c.p.dns.admin_addr()),
-                             on_sent=c.armer(DNS_ALERT, "1"), kind=ev.evt_dns_admin_resolver_down)]
+        c.events.emit(ev.evt_dns_admin_resolver_restored)
+    elif not alive and not said:
+        c.events.emit(ev.evt_dns_admin_resolver_down, "", {"address": str(c.p.dns.admin_addr())})
     return []
+
+
+def alert_put(c: "Chan", value: str) -> None:
+    """Отметка «тревога сказана» — действие после доставки события тревоги («1») и
+    отбоя («0»)."""
+    c.store.put(DNS_ALERT, value)

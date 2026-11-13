@@ -25,6 +25,7 @@ from awgbot.agent.routing.ops import Conf, Ports, ProvisionFailed, Routing
 T0 = datetime(2026, 11, 12, 12, 0, 0, tzinfo=STORE_TZ)
 ADMIN = 100                                              # профиль администратора
 ADMIN_TG = 12345                                         # его аккаунт — адресат уведомлений
+PARTICIPANT = 5000                                        # участник профиля N стенда — PARTICIPANT + N
 
 _DOMAINS_DDL = ("CREATE TABLE client_routing_domains (client_id INTEGER NOT NULL, domain TEXT NOT NULL, "
                 "added_at TEXT NOT NULL, PRIMARY KEY (client_id, domain))")
@@ -354,6 +355,10 @@ class Devices:
 
     def link(self, client: Client) -> str:
         return f"link-{client.id}"
+
+    def participant(self, profile: int) -> int:
+        """Участник профиля стенда — номером профиля сдвинутым на PARTICIPANT; профиля нет — 0."""
+        return PARTICIPANT + int(profile) if int(profile) in self.w.clients else 0
 
 
 class Identity:

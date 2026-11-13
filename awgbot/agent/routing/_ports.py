@@ -225,6 +225,9 @@ class Devices(Protocol):
     def link(self, client: Client) -> str:
         """Имя человека ссылкой (готовая разметка)."""
 
+    def participant(self, profile: int) -> int:
+        """Участник профиля — адресат события человеку; профиля нет или он ничей — 0."""
+
 
 class Identity(Protocol):
     def admin(self) -> Client | None:

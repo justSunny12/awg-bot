@@ -1,8 +1,9 @@
 """_announce.py — объявления такта живости: в том же такте, что и действие.
 
-Переключение и резервный слот — событиями очереди (поля — слоты ссылками: номер и имя,
-как на экранах); «шлюз недоступен» и «снова в строю» — пока уведомлениями: у такта без
-слотов (обвязка без строки слота) шлюз в них не назван, а событию нужен слот.
+Все объявления — событиями очереди (поля — слоты ссылками: номер и имя, как на
+экранах). У такта без слотов (обвязка без строки слота) шлюз в «недоступен» и
+«снова в строю» не назван: слот события — пустая ссылка (номер 0), шаблон тогда
+говорит «шлюз» без имени, как прежний текст.
 """
 from __future__ import annotations
 
@@ -23,13 +24,39 @@ def _slot(self: "Routing", g: Any) -> dict[str, Any]:
     return {"id": int(g.id), "name": html.unescape(self.p.slots.display_h(g))}
 
 
+# активного слота нет (обвязка без строки слота): шлюз не назван
+_UNNAMED: dict[str, Any] = {"id": 0, "name": ""}
+
+
+def _slot_or_none(self: "Routing", g: Any) -> dict[str, Any]:
+    return _slot(self, g) if g is not None else dict(_UNNAMED)
+
+
+def _unavailable(self: "Routing", active: Any, why: str, dead: list[Any]) -> dict[str, Any]:
+    """Поля «РФ-доступ недоступен»: то, из чего прежний текст брал слова (активный слот,
+    лежащие резервные, второй сервер без согласия на запасной РФ-доступ)."""
+    fields: dict[str, Any] = {"slot": _slot_or_none(self, active)}
+    if why == "switch_refused":
+        fields["minutes"] = _texts._rt_refused_minutes(self)
+        return fields
+    if dead:
+        fields["also"] = [_slot(self, g) for g in dead]
+    if why == "gateway_down" and active is not None and self.p.slots.virtual(active):
+        fields["virtual"] = True                    # «шлюзы «Beta» не отвечают»
+    peer, peer_why = _texts._rt_rfpeer(self)
+    if peer:
+        fields["peer"] = peer
+    if peer_why:
+        fields["peer_why"] = peer_why
+    return fields
+
+
 def _rt_announce(self: "Routing", slots: list[Any], results: dict[Any, Any], active: Any, akey: Any,
                  prev_akey: Any, raw_active: str, ups: dict[Any, int], verdict: str, switched_to: Any,
                  refused: bool, ok: bool) -> list[Notification]:
     """Объявления: в том же такте, что и действие."""
     routing = self.p.routing
-    admin = self.p.conf().admin_id
-    notes: list[Notification] = []
+    notes: list[Notification] = []                    # прежняя форма ответа: всё сказано событиями
     _a_up_k, a_ann_k = self._rt_keys(akey)
     announced = self.store.get_state(a_ann_k) == "1"
     others = [g for g in slots if g.id != akey]
@@ -51,28 +78,33 @@ def _rt_announce(self: "Routing", slots: list[Any], results: dict[Any, Any], act
             self.events.emit(ev.evt_regionalRouting_gateway_switched, "", fields)
     elif ok:
         if announced:
-            self.store.set_state(a_ann_k, "0")
             # слот «шлюзы второго сервера» пропал этим тактом (активным записан он, а в слотах его нет):
             # возврат на свой объявляет rfpeer (Т-РТ7), «снова в строю» было бы вторым письмом
             peer_gone = raw_active == str(self._RT_PEER_SLOT) \
                 and (active is None or active.id != self._RT_PEER_SLOT)
-            if not peer_gone:
-                notes.append(Notification(admin, _texts._txt_rt_gw_up(self, active),
-                                          kind=ev.evt_regionalRouting_restored, variant="gateway_up"))
+            with self.store.tx():                     # отметка и событие — одной записью
+                self.store.set_state(a_ann_k, "0")
+                if not peer_gone:
+                    self.events.emit(ev.evt_regionalRouting_restored, "gateway_up",
+                                     {"slot": _slot_or_none(self, active)})
     elif not announced and self._rt_unavailable(akey):
-        self.store.set_state(a_ann_k, "1")
+        dead: list[Any] = []
         if refused:
-            text, why = _texts._txt_rt_switch_refused(self, active), "switch_refused"
+            why = "switch_refused"
         else:
             # Разные причины — разный ремонт: «шлюз молчит» чинят на линке,
             # «за шлюзом нет интернета» — на самом шлюзе.
             dead = [g for g in others if self._rt_unavailable(g.id)]
-            no_path = verdict == routing.PROBE_NO_PATH
-            text = (_texts._txt_rt_gw_no_path(self, active, dead) if no_path
-                    else _texts._txt_rt_gw_down(self, active, dead))
-            why = "no_path" if no_path else "gateway_down"
-        notes.append(Notification(admin, text, critical=True,
-                                  kind=ev.evt_regionalRouting_unavailable, variant=why))
+            why = "no_path" if verdict == routing.PROBE_NO_PATH else "gateway_down"
+        fields = _unavailable(self, active, why, dead)
+        with self.store.tx():
+            self.store.set_state(a_ann_k, "1")
+            if why == "switch_refused":
+                self.events.emit(ev.evt_regionalRouting_unavailable, "switch_refused", fields)
+            elif why == "no_path":
+                self.events.emit(ev.evt_regionalRouting_unavailable, "no_path", fields)
+            else:
+                self.events.emit(ev.evt_regionalRouting_unavailable, "gateway_down", fields)
     # резерв: молчит всё окно — письмо без звука; ожил — «остаётся в резерве»
     for g in others:
         if self.p.reserve.is_peer_slot(g):

@@ -161,16 +161,21 @@ def _maybe(s: Shown, field: str) -> Any:
     return value if isinstance(value, dict) else None
 
 
+def _named(value: Any) -> str | None:
+    """Активный шлюз ссылкой; слота нет (номер 0 — обвязка без строки слота) — шлюз не назван."""
+    return _link(value) if entity(value)[0] else None
+
+
 @template(ev.evt_regionalRouting_unavailable, variants=["gateway_down"])
 def _down(s: Shown) -> str:
     slot = s.get("slot")
-    return gw_down(_link(slot), virtual_name=_name(slot) if s.get("virtual") else None,
+    return gw_down(_named(slot), virtual_name=_name(slot) if s.get("virtual") else None,
                    also=[_link(g) for g in items(s, "also")], peer=text(s, "peer"), peer_why=text(s, "peer_why"))
 
 
 @template(ev.evt_regionalRouting_unavailable, variants=["no_path"])
 def _no_path(s: Shown) -> str:
-    return gw_no_path(_link(s.get("slot")), also=[_link(g) for g in items(s, "also")], peer=text(s, "peer"),
+    return gw_no_path(_named(s.get("slot")), also=[_link(g) for g in items(s, "also")], peer=text(s, "peer"),
                       peer_why=text(s, "peer_why"))
 
 
@@ -182,7 +187,7 @@ def _refused(s: Shown) -> str:
 
 @template(ev.evt_regionalRouting_restored, variants=["gateway_up"])
 def _up(s: Shown) -> str:
-    return gw_up(_link(s.get("slot")))
+    return gw_up(_named(s.get("slot")))
 
 
 @template(ev.evt_regionalRouting_gateway_switched)

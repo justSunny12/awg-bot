@@ -136,13 +136,17 @@ def test_failover_needs_a_healthy_candidate_else_degrades(two, services):
     admin, g1, g2 = two
     _settle(services)
     services.probe[1] = services.probe[2] = "down"
+    eventkit.take(services)
     notes = []
     for _ in range(services._rt_fail_need()):
         notes += services.routing_liveness_tick()
     assert services.active_gateway().id == 1 and services.switched == []
     assert services.db.get_state(services._RT_LINK_KEY) == "0", "гашение, как без резерва"
-    assert eventkit.names(notes) == [ev.name(ev.evt_regionalRouting_unavailable, "gateway_down")] and notes[0].critical
-    assert "тоже не отвечает" in notes[0].text, "резервный слот не назван лежащим"
+    assert notes == [], "недоступность — событием очереди"
+    down = eventkit.queued(services, ev.evt_regionalRouting_unavailable)
+    assert [e.name for e in down] == [ev.name(ev.evt_regionalRouting_unavailable, "gateway_down")] and _mail_now(down[0])
+    assert down[0].urgency == "normal" and down[0].fields["slot"]["id"] == 1
+    assert [g["id"] for g in down[0].fields["also"]] == [2], "резервный слот не назван лежащим"
     # резерв ожил — вытаскивает из деградации
     services.probe[2] = "ok"
     for _ in range(services._RT_UP_STREAK):
@@ -161,12 +165,16 @@ def test_second_switch_within_the_interval_is_refused(two, services):
     for _ in range(services._RT_UP_STREAK):
         services.routing_liveness_tick()
     services.probe[2] = "down"
+    eventkit.take(services)
     notes = []
     for _ in range(services._rt_fail_need()):
         notes += services.routing_liveness_tick()
     assert services.active_gateway().id == 2, "второе переключение подряд не делаем"
     assert services.db.get_state(services._RT_LINK_KEY) == "0"
-    assert eventkit.names(notes) == [ev.name(ev.evt_regionalRouting_unavailable, "switch_refused")]
+    assert notes == []
+    refused = eventkit.queued(services, ev.evt_regionalRouting_unavailable)
+    assert [e.name for e in refused] == [ev.name(ev.evt_regionalRouting_unavailable, "switch_refused")]
+    assert refused[0].fields["slot"]["id"] == 2 and refused[0].fields["minutes"] >= 1
     # интервал прошёл — можно
     old = timeutil.to_iso(timeutil.now() - __import__("datetime").timedelta(minutes=30))
     services.db.set_state(services._RT_SWITCHED_KEY, old)

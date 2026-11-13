@@ -72,13 +72,19 @@ def _txt_rt_switched(self: "Routing", prev: Any, new: Any, verdict: Any) -> str:
                             verdict == self.p.routing.PROBE_NO_PATH)
 
 
-def _txt_rt_switch_refused(self: "Routing", active: Any) -> str:
+def _rt_refused_minutes(self: "Routing") -> int:
+    """Сколько минут прошло с переключения на слот, который снова перестал отвечать
+    (момент переключения не разобрать — порог между переключениями из настроек)."""
     raw = self.store.get_state(self._RT_SWITCHED_KEY) or ""
     try:
-        mins = max(1, int(self.elapsed(raw) // 60))
+        return max(1, int(self.elapsed(raw) // 60))
     except ValueError:
-        mins = self.p.settings.get_int("app.routing.failover.min_interval_minutes", 10)
-    return _render.switch_refused(self.p.slots.link(active), mins, self.p.slots.card_link(active))
+        return self.p.settings.get_int("app.routing.failover.min_interval_minutes", 10)
+
+
+def _txt_rt_switch_refused(self: "Routing", active: Any) -> str:
+    return _render.switch_refused(self.p.slots.link(active), _rt_refused_minutes(self),
+                                  self.p.slots.card_link(active))
 
 
 def _txt_rt_standby_also_down(self: "Routing", dead: Sequence[Any]) -> str:

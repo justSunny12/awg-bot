@@ -1,8 +1,10 @@
 """
-Уведомления о расхождении конфигурации шлюза по снимку канала
+События о расхождении конфигурации шлюза по снимку канала
 (domain/services/gateway_link: gw_bundle_drift_notes, _gw_drift_note,
-_gw_drift_pending, _gw_drift_text, _gw_admin_drift_lines) и окружение сборки
-бандла (LINK_KEEPALIVE).
+_gw_drift_pending, _gw_admin_drift_lines) и окружение сборки бандла
+(LINK_KEEPALIVE). Что сказано — по очереди событий: имя и поля, из которых
+шаблон собирает слова (слова сверяет тест шаблона); экранирование и ссылки —
+текстом, который доставит интерфейс Telegram.
 
 Канал обязателен, и конфигурацию он довозит сам документом: памяти о выдаче
 нет, судит только снимок — что реально стоит на шлюзе против того, что ВПС
@@ -21,12 +23,20 @@ import pytest
 from awgbot.common import config, settings
 from awgbot.proto import events as ev
 from awgbot.util import gwlink, timeutil
-from tests import eventkit
+from tests import eventkit, eventto
 from tests.conftest import SH
 
 pytestmark = pytest.mark.integration
 
 ADMIN = config.ADMIN_ID
+_DRIFT = (ev.evt_gateway_config_drift, ev.evt_gateway_config_drift_cleared)
+
+
+def _said(services) -> list:
+    """События одного прохода о расхождении (забираются: следующий проход видит только свои)."""
+    eventkit.take(services)                              # выпущенное шагами сценария до прохода
+    assert services.gw_bundle_drift_notes() == [], "о расхождении — событием очереди, не уведомлением"
+    return [e for e in eventkit.take(services) if e.kind in _DRIFT]
 
 
 @pytest.fixture()
@@ -95,9 +105,9 @@ def test_a_gateway_off_the_channel_is_never_notified_however_long_it_is_silent(s
     _refuse(services)
     _offline_for(services, 30)
     assert services.gwlink_config_drift_items(slot), "сценарий без расхождения ничего не проверяет"
-    assert services.gw_bundle_drift_notes() == [], "шлюз не на связи, а бот шлёт уведомление"
+    assert _said(services) == [], "шлюз не на связи, а бот шлёт уведомление"
     _offline_for(services, 400)
-    assert services.gw_bundle_drift_notes() == [], "молчание дольше — и уведомление пришло"
+    assert _said(services) == [], "молчание дольше — и уведомление пришло"
 
 
 def test_a_delivery_in_flight_is_not_notified(services, slot):
@@ -106,11 +116,11 @@ def test_a_delivery_in_flight_is_not_notified(services, slot):
     здесь сообщило бы о том, что вот-вот закроется само."""
     _snap(services, _installed(services, lan_subnets="192.168.1.0/24", resolver="1.1.1.1"))
     _online(services)
-    assert services.gw_bundle_drift_notes() == [], "доставка в пути, а бот уже шлёт уведомление"
+    assert _said(services) == [], "доставка в пути, а бот уже шлёт уведомление"
     from awgbot.domain import gwcfg
     doc = services.gwcfg_doc(slot)
     services.gwcfg_ack_in(1, gwcfg.ack_build(doc["gen"], doc["hash"], applied=["env"]))
-    assert services.gw_bundle_drift_notes() == [], "шлюз ответил «ок», а бот шлёт уведомление"
+    assert _said(services) == [], "шлюз ответил «ок», а бот шлёт уведомление"
 
 
 def test_without_a_snapshot_there_is_nothing_to_notify_about(services, slot):
@@ -121,10 +131,10 @@ def test_without_a_snapshot_there_is_nothing_to_notify_about(services, slot):
     _online(services)
     _refuse(services)
     assert services.gwlink_snapshot(1) == {}, "сценарий — без снимка"
-    assert services.gw_bundle_drift_notes() == []
+    assert _said(services) == []
     # снимок без блока конфигурации (агент его не прислал) — то же «не по чему»
     services.gwlink_snapshot_in(1, {"agent_version": "3.3.0", "rev": 1}, 1, True)
-    assert services.gw_bundle_drift_notes() == [], "снимок без bundle сошёл за расхождение"
+    assert _said(services) == [], "снимок без bundle сошёл за расхождение"
 
 
 def test_nothing_is_notified_while_routing_is_off(services, slot, monkeypatch):
@@ -134,9 +144,9 @@ def test_nothing_is_notified_while_routing_is_off(services, slot, monkeypatch):
     _online(services)
     _refuse(services)
     monkeypatch.setattr(config, "ROUTING_ENABLED", False)
-    assert services.gw_bundle_drift_notes() == []
+    assert _said(services) == []
     monkeypatch.setattr(config, "ROUTING_ENABLED", True)
-    assert len(services.gw_bundle_drift_notes()) == 1, "проверка выше ничего не доказывала"
+    assert len(_said(services)) == 1, "проверка выше ничего не доказывала"
 
 
 # ── отказ шлюза ──────────────────────────────────────────────────────────────
@@ -150,18 +160,19 @@ def test_a_refusal_of_the_current_set_is_notified_once(services, slot):
     _snap(services, _installed(services, lan_subnets="192.168.1.0/24"))
     _online(services)
     _refuse(services, "dnsmasq <b>не</b> поднялся & всё")
-    notes = services.gw_bundle_drift_notes()
-    assert eventkit.names(notes) == [ev.evt_gateway_config_drift], [n.text for n in notes]
+    notes = _said(services)
+    assert [e.kind for e in notes] == [ev.evt_gateway_config_drift], notes
     note = notes[0]
-    lines = note.text.splitlines()
-    assert lines[0] == ('🛰 <a href="https://t.me/awgtestbot?start=gw-1">NASPi</a>: '
-                        "конфигурация неактуальна — локальные подсети"), lines[0]
-    assert lines[1] == "Шлюз не применил: dnsmasq &lt;b&gt;не&lt;/b&gt; поднялся &amp; всё", lines[1]
-    assert ("локальные подсети: у сервера <code>192.168.68.0/24</code>, "
-            "на шлюзе <code>192.168.1.0/24</code>") in lines, "не сказано, что с чем разошлось"
-    assert "Перевыпусти" not in note.text
-    assert not note.action and note.tg_id == ADMIN
-    assert services.gw_bundle_drift_notes() == [], "то же расхождение — второе уведомление"
+    f = note.fields
+    assert f["slot"] == {"id": 1, "name": "NASPi"}
+    assert (f["keys"], f["server"], f["gateway"]) == (["LAN_SUBNETS"], ["192.168.68.0/24"], ["192.168.1.0/24"]), \
+        "не сказано, что с чем разошлось"
+    assert f["reason"] == "dnsmasq <b>не</b> поднялся & всё"
+    shown = eventto.shown(services, note)
+    assert '<a href="https://t.me/awgtestbot?start=gw-1">NASPi</a>' in shown.splitlines()[0], shown
+    assert "dnsmasq &lt;b&gt;не&lt;/b&gt; поднялся &amp; всё" in shown, "причина с чужой машины не экранирована"
+    assert not note.actions and note.role == "admin" and note.urgency == "normal"
+    assert _said(services) == [], "то же расхождение — второе уведомление"
 
 
 def test_a_new_set_of_differences_is_notified_again_once(services, slot):
@@ -170,11 +181,12 @@ def test_a_new_set_of_differences_is_notified_again_once(services, slot):
     _snap(services, _installed(services, lan_subnets="192.168.1.0/24"))
     _online(services)
     _refuse(services)
-    assert len(services.gw_bundle_drift_notes()) == 1
+    assert len(_said(services)) == 1
     _snap(services, _installed(services, lan_subnets="192.168.1.0/24", resolver="1.1.1.1"))
-    notes = services.gw_bundle_drift_notes()
-    assert eventkit.names(notes) == [ev.evt_gateway_config_drift] and "резолвер" in notes[0].text, "новое расхождение прошло молча"
-    assert services.gw_bundle_drift_notes() == []
+    notes = _said(services)
+    assert [e.kind for e in notes] == [ev.evt_gateway_config_drift] and "RESOLVER" in notes[0].fields["keys"], \
+        "новое расхождение прошло молча"
+    assert _said(services) == []
 
 
 # ── подсети других шлюзов ────────────────────────────────────────────────────
@@ -185,20 +197,26 @@ def test_markup_from_the_gateway_does_not_reach_the_message(services, slot):
     _snap(services, _installed(services, peer_lan_nets="<b>x</b>&"))
     _online(services)
     _refuse(services)
-    notes = services.gw_bundle_drift_notes()
-    assert eventkit.names(notes) == [ev.evt_gateway_config_drift]
-    assert "<b>x</b>" not in notes[0].text and "&lt;b&gt;x&lt;/b&gt;&amp;" in notes[0].text, notes[0].text
+    notes = _said(services)
+    assert [e.kind for e in notes] == [ev.evt_gateway_config_drift]
+    shown = eventto.shown(services, notes[0])
+    assert "<b>x</b>" not in shown and "&lt;b&gt;x&lt;/b&gt;&amp;" in shown, shown
 
 
 # ── устройства админа ────────────────────────────────────────────────────────
 
-def _admin_note(services) -> str:
+def _admin_event(services):
     _online(services)
     _refuse(services)
-    notes = services.gw_bundle_drift_notes()
-    assert eventkit.names(notes) == [ev.evt_gateway_config_drift], [n.text for n in notes]
-    assert notes[0].text.splitlines()[0].endswith("конфигурация неактуальна — устройства администратора"), notes[0].text
-    return notes[0].text
+    notes = _said(services)
+    assert [e.kind for e in notes] == [ev.evt_gateway_config_drift], notes
+    assert notes[0].fields["keys"] == ["ADMIN_IPS"], notes[0].fields
+    return notes[0]
+
+
+def _admin_note(services) -> dict:
+    """Поля события об устройствах администратора: группы адресов и имена по ним."""
+    return _admin_event(services).fields
 
 
 def test_admin_devices_missing_on_the_gateway_are_named(services, slot):
@@ -209,20 +227,18 @@ def test_admin_devices_missing_on_the_gateway_are_named(services, slot):
     a = services.add_device(_admin(services).id, "Ноутбук")
     b = services.add_device(_admin(services).id, "Телефон")
     _snap(services, _installed(services, admin_ips=before))
-    lines = _admin_note(services).splitlines()
-    i = lines.index("На шлюзе не помечены как устройства администратора:")
-    assert lines[i + 1:i + 3] == [f" · Ноутбук (<code>{a.address}</code>)",
-                                  f" · Телефон (<code>{b.address}</code>)"], lines
-    assert not any("удалённ" in x for x in lines), "лишних адресов на шлюзе нет, а группа есть"
+    f = _admin_note(services)
+    assert (f["admin_missing"], f["admin_missing_names"]) == ([a.address, b.address], ["Ноутбук", "Телефон"]), f
+    assert f["admin_gone"] == [] and f["admin_alien"] == [], "лишних адресов на шлюзе нет, а группа есть"
 
 
 def test_a_single_missing_admin_device_reads_in_singular(services, slot):
     before = services.gwlink_issued_env(slot)["ADMIN_IPS"]
     a = services.add_device(_admin(services).id, "<i>Ноут</i>")
     _snap(services, _installed(services, admin_ips=before))
-    lines = _admin_note(services).splitlines()
-    i = lines.index("На шлюзе не помечено как устройство администратора:")
-    assert lines[i + 1] == f" · &lt;i&gt;Ноут&lt;/i&gt; (<code>{a.address}</code>)", (
+    e = _admin_event(services)
+    assert (e.fields["admin_missing"], e.fields["admin_missing_names"]) == ([a.address], ["<i>Ноут</i>"])
+    assert f" · &lt;i&gt;Ноут&lt;/i&gt; (<code>{a.address}</code>)" in eventto.shown(services, e).splitlines(), (
         "имя устройства задаёт человек: без экранирования Telegram отверг бы сообщение")
 
 
@@ -234,10 +250,9 @@ def test_a_removed_admin_device_left_on_the_gateway_is_named_from_history(servic
     with_old = services.gwlink_issued_env(slot)["ADMIN_IPS"]
     services.remove_device(old.device_id)
     _snap(services, _installed(services, admin_ips=with_old))
-    lines = _admin_note(services).splitlines()
-    i = lines.index("На шлюзе как устройство администратора помечено удалённое устройство:")
-    assert lines[i + 1] == f" · Старый планшет (<code>{old.address}</code>)", lines
-    assert not any("не помечен" in x for x in lines), "недостающих нет, а группа есть"
+    f = _admin_note(services)
+    assert (f["admin_gone"], f["admin_gone_names"]) == ([old.address], ["Старый планшет"]), f
+    assert f["admin_missing"] == [], "недостающих нет, а группа есть"
 
 
 def test_a_reused_address_is_named_by_its_latest_history_record(services, slot):
@@ -255,7 +270,8 @@ def test_a_reused_address_is_named_by_its_latest_history_record(services, slot):
         "UPDATE devices_histories SET archived_at = ? WHERE name = 'Первый'",
         (timeutil.to_iso(timeutil.now() - datetime.timedelta(hours=1)),))
     _snap(services, _installed(services, admin_ips=with_second))
-    assert f" · Второй (<code>{second.address}</code>)" in _admin_note(services).splitlines()
+    f = _admin_note(services)
+    assert (f["admin_gone"], f["admin_gone_names"]) == ([second.address], ["Второй"]), f
 
 
 def test_unknown_and_many_addresses_are_listed_whole_from_the_snapshot(services, slot):
@@ -267,11 +283,9 @@ def test_unknown_and_many_addresses_are_listed_whole_from_the_snapshot(services,
     extra = [f"10.8.1.{n}" for n in range(200, 216)]
     _snap(services, _installed(services, admin_ips=" ".join([mine, *extra, "<b>x</b>"])))
     assert services.gwlink_config_drift_items(slot)[0][3].endswith("…"), "строка не обрезана — сценарий не тот"
-    text = _admin_note(services)
-    lines = text.splitlines()
-    i = lines.index("На шлюзе как устройства администратора помечены удалённые устройства:")
-    assert lines[i + 1:] == [f" · <code>{a}</code>" for a in extra], lines[i:]
-    assert "<b>x</b>" not in text, "разметка со шлюза дошла до сообщения"
+    e = _admin_event(services)
+    assert (e.fields["admin_gone"], e.fields["admin_gone_names"]) == (extra, [""] * len(extra)), e.fields
+    assert "<b>x</b>" not in eventto.shown(services, e), "разметка со шлюза дошла до сообщения"
 
 
 # ── отбой ────────────────────────────────────────────────────────────────────
@@ -282,11 +296,13 @@ def test_a_difference_that_went_away_gets_one_quiet_all_clear(services, slot):
     _snap(services, _installed(services, lan_subnets="192.168.1.0/24"))
     _online(services)
     _refuse(services)
-    assert len(services.gw_bundle_drift_notes()) == 1
+    assert len(_said(services)) == 1
     _snap(services, _installed(services))
-    notes = services.gw_bundle_drift_notes()
-    assert eventkit.names(notes) == [ev.evt_gateway_config_drift_cleared] and "NASPi" in notes[0].text, [n.text for n in notes]
-    assert services.gw_bundle_drift_notes() == [], "отбой повторился"
+    notes = _said(services)
+    assert [(e.kind, e.fields) for e in notes] == [(ev.evt_gateway_config_drift_cleared,
+                                                    {"slot": {"id": 1, "name": "NASPi"}})], notes
+    assert notes[0].urgency == "normal" and notes[0].role == "admin"
+    assert _said(services) == [], "отбой повторился"
 
 
 def test_no_all_clear_without_a_notification_before_it(services, slot):
@@ -294,9 +310,9 @@ def test_no_all_clear_without_a_notification_before_it(services, slot):
     отбой о том, о чём человек не слышал, был бы шумом."""
     _snap(services, _installed(services, lan_subnets="192.168.1.0/24"))
     _online(services)
-    assert services.gw_bundle_drift_notes() == []
+    assert _said(services) == []
     _snap(services, _installed(services))
-    assert services.gw_bundle_drift_notes() == [], "отбой без уведомления"
+    assert _said(services) == [], "отбой без уведомления"
 
 
 # ── окружение скрипта линка ──────────────────────────────────────────────────
@@ -368,10 +384,9 @@ def test_an_address_handed_to_another_profile_is_named_as_such_not_as_removed(se
     other = make_active_client(name="Гость", tg_id=ADMIN + 1, device_limit=0)
     dev = services.add_device(other.id, "Чужой ноутбук")
     _snap(services, _installed(services, admin_ips=services.gwlink_issued_env(slot)["ADMIN_IPS"] + f" {dev.address}"))
-    lines = _admin_note(services).splitlines()
-    i = lines.index("На шлюзе как устройство администратора помечено устройство другого профиля:")
-    assert lines[i + 1] == f" · Чужой ноутбук (<code>{dev.address}</code>)", lines
-    assert not any("удалённ" in x for x in lines), "живое устройство подписано как удалённое"
+    f = _admin_note(services)
+    assert (f["admin_alien"], f["admin_alien_names"]) == ([dev.address], ["Чужой ноутбук"]), f
+    assert f["admin_gone"] == [], "живое устройство подписано как удалённое"
 
 
 def test_a_long_group_is_cut_with_a_tail_count(services, slot):
@@ -381,9 +396,10 @@ def test_a_long_group_is_cut_with_a_tail_count(services, slot):
     mine = services.gwlink_issued_env(slot)["ADMIN_IPS"]
     extra = [f"10.8.1.{n}" for n in range(100, 125)]
     _snap(services, _installed(services, admin_ips=" ".join([mine, *extra])))
-    lines = _admin_note(services).splitlines()
-    i = lines.index("На шлюзе как устройства администратора помечены удалённые устройства:")
-    assert lines[i + 1:] == [f" · <code>{a}</code>" for a in extra[:20]] + [" · … и ещё 5"], lines[i:]
+    e = _admin_event(services)
+    assert e.fields["admin_gone"] == extra, "группа в событии — целиком, режет шаблон"
+    lines = eventto.shown(services, e).splitlines()
+    assert lines[-21:-1] == [f" · <code>{a}</code>" for a in extra[:20]] and lines[-1].endswith(" 5"), lines
 
 
 def test_the_notification_signature_sees_the_whole_list_not_its_first_160_characters(services, slot):
@@ -396,11 +412,11 @@ def test_the_notification_signature_sees_the_whole_list_not_its_first_160_charac
     _snap(services, _installed(services, admin_ips="10.8.1.250"))
     _online(services)
     _refuse(services)
-    assert len(services.gw_bundle_drift_notes()) == 1
+    assert len(_said(services)) == 1
     services.add_device(admin.id, "Ещё одно")
     _refuse(services)                                    # отказ и на новый набор
     assert services.gwlink_config_drift_items(slot)[0][2].endswith("…"), "строка не обрезана — сценарий не тот"
-    assert len(services.gw_bundle_drift_notes()) == 1, "новый список устройств сошёл за прежний"
+    assert len(_said(services)) == 1, "новый список устройств сошёл за прежний"
 
 
 # ── агент с документом конфигурации (cfg1) ───────────────────────────────────
@@ -436,14 +452,13 @@ def test_a_cfg1_refusal_of_the_current_document_is_notified_once(services, cfg1)
     почему шлюз не применил (экранировано — причина с чужой машины)."""
     _snap_cfg(services, _installed(services, lan_subnets="192.168.1.0/24"), env="0" * 16)
     _cfg_refuse(services, {"env": "dnsmasq <b>не</b> поднялся", "link": "dnsmasq <b>не</b> поднялся"})
-    notes = services.gw_bundle_drift_notes()
-    assert eventkit.names(notes) == [ev.evt_gateway_config_drift], [n.text for n in notes]
-    lines = notes[0].text.splitlines()
-    assert lines[0].endswith("конфигурация неактуальна — локальные подсети, конфиг линка"), lines[0]
-    assert lines[1].startswith("Шлюз не применил: dnsmasq &lt;b&gt;не&lt;/b&gt; поднялся"), lines[1]
-    assert ("локальные подсети: у сервера <code>192.168.68.0/24</code>, "
-            "на шлюзе <code>192.168.1.0/24</code>") in lines, lines
-    assert services.gw_bundle_drift_notes() == [], "тот же отказ — второе уведомление"
+    notes = _said(services)
+    assert [e.kind for e in notes] == [ev.evt_gateway_config_drift], notes
+    f = notes[0].fields
+    assert f["keys"] == ["LAN_SUBNETS", "link"], f
+    assert (f["server"][0], f["gateway"][0]) == ("192.168.68.0/24", "192.168.1.0/24"), f
+    assert f["reason"].startswith("dnsmasq <b>не</b> поднялся"), f
+    assert _said(services) == [], "тот же отказ — второе уведомление"
 
 
 def test_a_cfg1_gateway_without_a_refusal_is_silent_whatever_drifts(services, cfg1):
@@ -453,10 +468,10 @@ def test_a_cfg1_gateway_without_a_refusal_is_silent_whatever_drifts(services, cf
     _snap_cfg(services, _installed(services, lan_subnets="192.168.1.0/24", peer_lan_nets="192.168.2.0/24",
                                    admin_ips="10.8.1.250"), env="0" * 16)
     assert services.gwlink_config_drift_items(cfg1), "сценарий без расхождения ничего не проверяет"
-    assert services.gw_bundle_drift_notes() == [], "агенту с документом пришло уведомление без отказа"
+    assert _said(services) == [], "агенту с документом пришло уведомление без отказа"
     doc = services.gwcfg_doc(services.db.gateway(1))
     services.gwcfg_ack_in(1, {"gen": doc["gen"], "hash": doc["hash"], "applied": ["env"]})
-    assert services.gw_bundle_drift_notes() == [], "шлюз ответил «применено», а бот шлёт уведомление"
+    assert _said(services) == [], "шлюз ответил «применено», а бот шлёт уведомление"
 
 
 def test_a_cfg1_refusal_of_a_previous_document_is_not_notified(services, cfg1):
@@ -465,9 +480,9 @@ def test_a_cfg1_refusal_of_a_previous_document_is_not_notified(services, cfg1):
     _cfg_refuse(services, {"env": "exit 1"})
     services.gateway_set_lan_subnets(1, "192.168.70.0/24")
     _snap_cfg(services, _installed(services, lan_subnets="192.168.68.0/24"), env="0" * 16)
-    assert services.gw_bundle_drift_notes() == [], "отказ на прежний документ сошёл за отказ на текущий"
+    assert _said(services) == [], "отказ на прежний документ сошёл за отказ на текущий"
     _cfg_refuse(services, {"env": "exit 1"})
-    assert len(services.gw_bundle_drift_notes()) == 1, "проверка выше ничего не доказывала"
+    assert len(_said(services)) == 1, "проверка выше ничего не доказывала"
 
 
 def test_a_refused_link_is_named_in_the_head_without_values(services, cfg1):
@@ -476,12 +491,11 @@ def test_a_refused_link_is_named_in_the_head_without_values(services, cfg1):
     шлюз не отвергал."""
     _snap_cfg(services, _installed(services, lan_subnets="192.168.1.0/24"), link="0" * 16)
     _cfg_refuse(services, {"link": "AllowedIPs: 172.16.0.0/12 шире /16"})
-    notes = services.gw_bundle_drift_notes()
-    assert eventkit.names(notes) == [ev.evt_gateway_config_drift], [n.text for n in notes]
-    lines = notes[0].text.splitlines()
-    assert lines[0].endswith("конфигурация неактуальна — конфиг линка"), lines[0]
-    assert lines[1] == "Шлюз не применил: AllowedIPs: 172.16.0.0/12 шире /16", lines
-    assert len(lines) == 2, f"лишние строки у конфига линка: {lines}"
+    notes = _said(services)
+    assert [e.kind for e in notes] == [ev.evt_gateway_config_drift], notes
+    f = notes[0].fields
+    assert f["keys"] == ["link"] and f["reason"] == "AllowedIPs: 172.16.0.0/12 шире /16", f
+    assert len(eventto.shown(services, notes[0]).splitlines()) == 2, "лишние строки у конфига линка"
 
 
 def test_a_whole_document_refused_names_what_drifts(services, cfg1):
@@ -489,9 +503,9 @@ def test_a_whole_document_refused_names_what_drifts(services, cfg1):
     все, причина — второй строкой."""
     _snap_cfg(services, _installed(services, resolver="1.1.1.1"), env="0" * 16)
     _cfg_refuse(services, {"*": "PEER_LAN_NETS: 172.16.0.0/12 — префикс вне /16–/30"})
-    notes = services.gw_bundle_drift_notes()
-    assert eventkit.names(notes) == [ev.evt_gateway_config_drift] and "резолвер" in notes[0].text.splitlines()[0], [n.text for n in notes]
-    assert "Шлюз не применил: PEER_LAN_NETS" in notes[0].text
+    notes = _said(services)
+    assert [e.kind for e in notes] == [ev.evt_gateway_config_drift] and "RESOLVER" in notes[0].fields["keys"], notes
+    assert notes[0].fields["reason"].startswith("PEER_LAN_NETS")
 
 
 def test_a_cfg1_temporary_refusal_is_not_a_refusal(services, cfg1):
@@ -503,7 +517,7 @@ def test_a_cfg1_temporary_refusal_is_not_a_refusal(services, cfg1):
     doc = services.gwcfg_doc(services.db.gateway(1))
     services.gwcfg_ack_in(1, gwcfg.ack_build(doc["gen"], doc["hash"], retry=True,
                                              failed={"env": "юнит обвязки ещё работает"}))
-    assert services.gw_bundle_drift_notes() == [], "временный отказ агента принят за настоящий"
+    assert _said(services) == [], "временный отказ агента принят за настоящий"
     card = services.gwcfg_card(services.db.gateway(1), services.gwlink_snapshot(1))
     assert card["failed"] == {}, "карточка покажет «не применил — вернул прежнюю» на «повтори»"
 
@@ -514,9 +528,9 @@ def test_a_cfg1_notification_carries_no_file_button(services, cfg1):
     довезти."""
     _snap_cfg(services, _installed(services, lan_subnets="192.168.1.0/24"), env="0" * 16)
     _cfg_refuse(services, {"env": "exit 1"})
-    notes = services.gw_bundle_drift_notes()
-    assert eventkit.names(notes) == [ev.evt_gateway_config_drift]
-    assert not notes[0].action, f"кнопка файла под уведомлением: {notes[0].action}"
+    notes = _said(services)
+    assert [e.kind for e in notes] == [ev.evt_gateway_config_drift]
+    assert not notes[0].actions, f"кнопка файла под уведомлением: {notes[0].actions}"
 
 
 def test_a_refused_link_alone_is_notified_too(services, cfg1, monkeypatch):
@@ -527,14 +541,14 @@ def test_a_refused_link_alone_is_notified_too(services, cfg1, monkeypatch):
     _snap_cfg(services, _installed(services), link="0" * 16)
     assert not services.gwlink_config_drift_items(cfg1), "сценарий — без расхождения окружения"
     _cfg_refuse(services, {"link": "проба линка не прошла — вернул прежний"})
-    notes = services.gw_bundle_drift_notes()
-    assert eventkit.names(notes) == [ev.evt_gateway_config_drift], "отказ применить конфиг линка прошёл без уведомления"
-    assert "Шлюз не применил: проба линка не прошла" in notes[0].text
+    notes = _said(services)
+    assert [e.kind for e in notes] == [ev.evt_gateway_config_drift], "отказ применить конфиг линка прошёл без уведомления"
+    assert notes[0].fields["reason"].startswith("проба линка не прошла")
 
 
 # ── хвост группы — ссылкой на экран со всем расхождением ─────────────────────
 # Группа устройств админа в уведомлении режется на 20 строк; хвост «и ещё N»
-# — ссылка list-drift-<слот>. Уведомление уходит через notifier._send, и там
+# — ссылка list-drift-<слот>. Событие доставляет интерфейс Telegram, и там
 # ссылка получает метку «-n»: экран откроется новым сообщением внизу чата, а
 # не на месте меню где-то выше. Экран собирается из того же снимка заново —
 # без обрезки значений и без предела строк в группе.
@@ -551,13 +565,15 @@ async def test_the_tail_of_a_long_group_links_to_the_whole_drift_and_gets_the_ne
     """Хвост «и ещё 5» — ссылка на экран расхождения слота; в чат она уходит
     с меткой «-n» один раз, имя шлюза в шапке — тоже. Без ссылки человек
     знал бы, что адресов больше, и не мог бы их увидеть нигде."""
-    from awgbot.bot import notifier
     services.bot_username = "awgtestbot"
     _many_removed(services, slot)
-    text = _admin_note(services)
-    tail = text.splitlines()[-1]
+    _online(services)
+    _refuse(services)
+    eventkit.take(services)
+    assert services.gw_bundle_drift_notes() == []
+    tail = eventto.shown(services, eventkit.queued(services, ev.evt_gateway_config_drift)[0]).splitlines()[-1]
     assert tail == ' · … <a href="https://t.me/awgtestbot?start=list-drift-1">и ещё 5</a>', tail
-    await notifier._send(fake_bot, ADMIN, text, None, True)
+    await eventkit.deliver(services, fake_bot)
     sent = [r for r in fake_bot.records if r[0] == "send_message"]
     assert len(sent) == 1, fake_bot.records
     out = sent[0][2]
@@ -571,7 +587,8 @@ def test_without_the_bot_name_the_tail_stays_text(services, slot):
     раньше, а не битая ссылка."""
     services.bot_username = ""
     _many_removed(services, slot)
-    assert _admin_note(services).splitlines()[-1] == " · … и ещё 5"
+    tail = eventto.shown(services, _admin_event(services)).splitlines()[-1]
+    assert "href" not in tail and tail.endswith(" 5"), tail
 
 
 def test_the_whole_drift_view_lists_every_address_and_uncut_values(services, slot):

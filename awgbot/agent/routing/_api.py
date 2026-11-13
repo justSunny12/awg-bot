@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 
 from awgbot.agent.access.model import DeviceId, ProfileId
 from awgbot.agent.kernel.transit import ServiceError
+from awgbot.agent.routing import _access
 from awgbot.agent.routing.model import (BUSY, GATEWAY, GUEST, NO_SLOT, NOT_ALLOWED, SCRIPT, DeviceSwitch,
                                         DomainRefused, DomainsAdded, DomainWhy, RoutingState, Standby, Standing, Tell)
 from awgbot.agent.slots.model import SlotId
@@ -75,7 +76,7 @@ def profiles_put(r: "Routing", profiles: list[ProfileId], allowed: bool) -> list
     по тем же правилам: владельцу и каждому держателю его переданных устройств."""
     clients = {int(p): r.p.devices.client(p) for p in profiles}
     was = {pid: None if c is None else bool(c.routing_allowed) for pid, c in clients.items()}  # флаг до выдачи
-    r.set_routing_allowed_many(profiles, allowed)
+    _access.allow_many(r, profiles, allowed)         # кому сказать — ответом вызывающему, событий тело не выпускает
     what: Literal["granted", "revoked"] = "granted" if allowed else "revoked"
     out: list[Tell] = []
     for pid in clients:

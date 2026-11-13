@@ -86,6 +86,20 @@ def test_a_gateway_down_is_the_same_as_before(why, also):
         self, _gw(virt["slot"]), dead)
 
 
+@pytest.mark.parametrize("why", ["", "DUMMY <why>"])
+@pytest.mark.parametrize("also", [[], [{"id": 5, "name": "R & 1"}]])
+def test_without_an_active_slot_the_gateway_is_left_unnamed_as_before(why, also):
+    """Обвязка без строки слота: активного слота нет, событие несёт пустую ссылку (номер 0) —
+    шаблон даёт ту же строку, что прежняя функция текста без активного слота."""
+    none = {"id": 0, "name": ""}
+    f = {"slot": none} | ({"also": also} if also else {}) | ({"peer": "B&eta", "peer_why": why} if why else {})
+    self = _routing(why=why, peer="B&eta")
+    dead = [_gw(g) for g in also]
+    assert _shown(_marked(ev.evt_regionalRouting_unavailable, "gateway_down", f)) == rt._txt_rt_gw_down(self, None, dead)
+    assert _shown(_marked(ev.evt_regionalRouting_unavailable, "no_path", f)) == rt._txt_rt_gw_no_path(self, None, dead)
+    assert _shown(_marked(ev.evt_regionalRouting_restored, "gateway_up", {"slot": none})) == rt._txt_rt_gw_up(self, None)
+
+
 @pytest.mark.parametrize("minutes", [1, 7])
 def test_a_refused_second_switch_and_a_gateway_back_are_the_same_as_before(minutes):
     f = dict(_sample(ev.evt_regionalRouting_unavailable, "switch_refused"), minutes=minutes)

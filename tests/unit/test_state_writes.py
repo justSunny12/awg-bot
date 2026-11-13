@@ -4,6 +4,8 @@ from __future__ import annotations
 
 
 from awgbot.common import settings
+from awgbot.proto import events as ev
+from tests import eventkit
 
 
 def test_set_state_skips_unchanged_value(services):
@@ -69,7 +71,8 @@ def test_liveness_down_counter_is_capped_but_announces(services, fake_routing):
     notes = []
     for _ in range(services._rt_fail_need() * 3):
         notes += services.routing_liveness_tick()
-    assert len(notes) == 1, "письмо один раз, независимо от длины провала"
+    assert notes == [] and [e.kind for e in eventkit.queued(services, ev.evt_regionalRouting_unavailable)] == [
+        ev.evt_regionalRouting_unavailable], "письмо один раз, независимо от длины провала"
     assert services.db.get_state("routing_link_down_streak") is None, "стрика «плохих подряд» больше нет — окно в памяти"
     n0 = services.db.commits
     services.routing_liveness_tick()

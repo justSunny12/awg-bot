@@ -53,3 +53,6 @@ class Smb:
 
     def dns_health_tick(self) -> list[Notification]:
         return _admindns.health_tick(self.c)
+
+    def dns_alert_put(self, value: str) -> None:
+        _admindns.alert_put(self.c, value)

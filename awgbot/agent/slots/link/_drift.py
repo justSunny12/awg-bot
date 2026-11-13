@@ -1,5 +1,9 @@
 """_drift.py — расхождение конфигурации шлюза по снимку канала: что канал сам
-не закроет, одно уведомление на набор расхождений и тихий отбой."""
+не закроет, одно событие на набор расхождений и тихий отбой.
+
+Событие несёт данные, из которых шаблон собирает прежний текст: что разошлось
+(имена, ключи, значения обеих сторон), отказ шлюза, адреса устройств
+администратора группами с именами, обрезаны ли значения."""
 from __future__ import annotations
 
 import hashlib
@@ -10,7 +14,6 @@ from awgbot.agent.kernel.transit import Notification
 from awgbot.common import gwlink, listlink, nets
 from awgbot.proto import events as ev
 from awgbot.render.gateway import drift as _drift_words
-from awgbot.render.gateway import server as _words
 
 if TYPE_CHECKING:
     from awgbot.agent.slots.link.ops import Link
@@ -42,9 +45,10 @@ def pending(m: Link, g: Any, items: list[Any]) -> list[Any]:
 
 
 def note(m: Link, g: Any) -> Optional[Notification]:
-    """Одно уведомление на набор расхождений, которые канал сам не закроет;
-    сошлось после уведомления — один тихий отбой. Снимка нет — молчим:
-    судить не по чему."""
+    """Одно событие на набор расхождений, которые канал сам не закроет;
+    сошлось после него — один тихий отбой. Снимка нет — молчим: судить не по
+    чему. Отметка «сказано» (подпись набора) пишется одной записью с событием;
+    ответ — всегда `None` (прежняя форма: сказано событием)."""
     nb = m.p.nb
     snap = nb.gwlink_snapshot(g.id)
     if not isinstance(snap.get("bundle"), dict):
@@ -58,9 +62,9 @@ def note(m: Link, g: Any) -> Optional[Notification]:
     left = m.p.h.drift_pending(g, items)
     if not left:
         if not items and told:
-            m.store.put(key, "")
-            return Notification(m.p.setup.admin_id(), _words.drift_cleared(m.p.h.gw_link(g)),
-                                kind=ev.evt_gateway_config_drift_cleared)
+            with m.store.tx():
+                m.store.put(key, "")
+                m.events.emit(ev.evt_gateway_config_drift_cleared, "", {"slot": _slot(m, g)})
         return None
     # подпись — по полным значениям обеих сторон и итогу отказа: строки
     # расхождения обрезаны и слились бы у длинных списков
@@ -70,8 +74,37 @@ def note(m: Link, g: Any) -> Optional[Notification]:
     sig = hashlib.sha256("\n".join(src).encode()).hexdigest()
     if told == sig:
         return None
-    m.store.put(key, sig)
-    return Notification(m.p.setup.admin_id(), m.p.h.drift_text(g, left, full), kind=ev.evt_gateway_config_drift)
+    fields = drift_fields(m, g, left, full)
+    with m.store.tx():
+        m.store.put(key, sig)
+        m.events.emit(ev.evt_gateway_config_drift, "", fields)
+    return None
+
+
+def _slot(m: Link, g: Any) -> dict[str, Any]:
+    return {"id": int(g.id), "name": str(m.p.h.gw_display(g))}
+
+
+def drift_fields(m: Link, g: Any, left: list[Any], full: list[Any]) -> dict[str, Any]:
+    """Поля события — то, из чего `text` собирает слова: строки расхождения, отказ
+    шлюза, устройства администратора группами (адреса и имена — только когда они
+    разошлись), «значения обрезаны» — ссылка на экран всего расхождения."""
+    failed = m.p.nb.gwcfg_ack(g.id).get("failed") or {}
+    why = "; ".join(failed.values())
+    whole = {k: (mv, t) for k, _h, mv, t in full}
+    out: dict[str, Any] = {"slot": _slot(m, g),
+                           "changed": [str(h) for _k, h, _m, _t in left], "keys": [str(k) for k, _h, _m, _t in left],
+                           "server": [str(mv) for _k, _h, mv, _t in left],
+                           "gateway": [str(t) for _k, _h, _m, t in left]}
+    if why:
+        out["reason"] = why
+    if any(whole.get(k, (mv, t)) != (mv, t) for k, _h, mv, t in left if k not in ("ADMIN_IPS", "link")):
+        out["cut"] = True
+    if any(k == "ADMIN_IPS" for k, _h, _m, _t in left):
+        for name, (addrs, names) in zip(("admin_missing", "admin_alien", "admin_gone"), admin_groups(m, g)):
+            out[name] = list(addrs)
+            out[name + "_names"] = [names.get(a, "") for a in addrs]
+    return out
 
 
 def text(m: Link, g: Any, left: list[Any], full: list[Any]) -> str:
@@ -116,6 +149,24 @@ def admin_lines(m: Link, g: Any, limit: int | None = None) -> list[str]:
     истории, нет имени — только адрес. Адреса — из самого снимка, не из
     обрезанной строки расхождения; группа длиннее предела — «…и ещё N»
     ссылкой на экран со всем расхождением (limit=0 — без предела)."""
+    nb = m.p.nb
+
+    def more(n: int) -> str:
+        return str(nb.link(listlink.build("drift", ref=g.id), f"и ещё {n}"))
+
+    out: list[str] = []
+    words = (_drift_words.ADMIN_MISSING, _drift_words.ADMIN_ALIEN, _drift_words.ADMIN_GONE)
+    for (addrs, names), group in zip(admin_groups(m, g), words):
+        if addrs:
+            cap = DRIFT_MAX_LINES if limit is None else (limit or len(addrs))
+            out += _drift_words.admin_group(addrs, names, group, cap, more)
+    return out
+
+
+def admin_groups(m: Link, g: Any) -> list[tuple[list[str], dict[str, str]]]:
+    """Три группы устройств администратора (адреса по порядку и имена по адресу):
+    у сервера, но не на шлюзе; на шлюзе — живое устройство другого профиля; на
+    шлюзе — удалённое (имя из истории). Адреса — из самого снимка (не больше 64)."""
     nb, rows = m.p.nb, m.p.rows
     snap = nb.gwlink_snapshot(g.id)
     got: Any = snap.get("bundle") if isinstance(snap.get("bundle"), dict) else {}
@@ -128,29 +179,21 @@ def admin_lines(m: Link, g: Any, limit: int | None = None) -> list[str]:
         except ValueError:
             return (1, 0)
 
-    def more(n: int) -> str:
-        return str(nb.link(listlink.build("drift", ref=g.id), f"и ещё {n}"))
-
-    def group(addrs: list[str], names: dict[str, str], words: tuple[str, str]) -> list[str]:
-        if not addrs:
-            return []
-        cap = DRIFT_MAX_LINES if limit is None else (limit or len(addrs))
-        return _drift_words.admin_group(addrs, names, words, cap, more)
-
     missing = sorted(want - have, key=ip_key)
-    out = group(missing, rows.device_names_by_address(missing), _drift_words.ADMIN_MISSING)
+    out: list[tuple[list[str], dict[str, str]]] = [(missing, rows.device_names_by_address(missing))]
     extra = sorted(have - want, key=ip_key)
     alive = rows.device_names_by_address(extra)      # адрес живёт у устройства другого профиля
-    out += group([a for a in extra if a in alive], alive, _drift_words.ADMIN_ALIEN)
+    out.append(([a for a in extra if a in alive], alive))
     gone = [a for a in extra if a not in alive]
-    out += group(gone, rows.archived_device_names_by_address(gone), _drift_words.ADMIN_GONE)
+    out.append((gone, rows.archived_device_names_by_address(gone)))
     return out
 
 
 def bundle_drift_notes(m: Link) -> list[Notification]:
-    """Уведомления о расхождении конфигурации шлюзов — только по снимку канала:
-    что реально стоит на шлюзе против того, что ВПС выдал бы сейчас. Памяти о
-    выдаче больше нет: канал обязателен, и настройки обвязки он довозит сам."""
+    """Расхождение конфигурации шлюзов — только по снимку канала: что реально
+    стоит на шлюзе против того, что ВПС выдал бы сейчас. Памяти о выдаче больше
+    нет: канал обязателен, и настройки обвязки он довозит сам. Сказано —
+    событиями (`note`); ответ — прежней формы, пустой перечень."""
     if not m.p.setup.routing_enabled():
         return []
     notes = []

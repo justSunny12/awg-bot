@@ -31,7 +31,6 @@ AFTER_ACK_PENDING = {
     "gw.reserve_note_sent", "gw.streak_armed", "gw.streak_disarmed", "gw.token_note_shown",
     "health.resource_armed", "health.resource_disarmed",
     "reserve.own_moved_done",
-    "resolver.admin_alert_armed", "resolver.admin_alert_disarmed",
     "updates.result_shown", "updates.rolled_told",
 }
 

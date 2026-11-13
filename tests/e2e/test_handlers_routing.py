@@ -13,6 +13,8 @@ from awgbot.bot.handlers import routing as routing_h
 from awgbot.bot.callbacks import RoutingCB
 from awgbot.common import config
 from awgbot.infra import routing as _rt
+from awgbot.proto import events as ev
+from tests import eventkit
 from tests.conftest import FakeCallback, FakeMessage, FakeState
 from tests.integration._services_routing_common import _routing_all
 
@@ -622,6 +624,7 @@ async def test_grant_enables_all_devices_and_notifies_owner(services, make_activ
 
     fake_bot.records.clear()
     await _allow_apply(fake_bot, sh, c.id, services)
+    await eventkit.deliver(services, fake_bot)            # уведомление — событием: доставка интерфейсом
     assert services.routing_device_counts(c.id) == (2, 2)
     sent = [r for r in fake_bot.records if r[0] == "send_message" and r[1] == 150]
     assert sent and sent[0][2] == texts.ROUTING_GRANTED_NOTICE
@@ -629,13 +632,15 @@ async def test_grant_enables_all_devices_and_notifies_owner(services, make_activ
     services.set_routing_device([d for d in services.db.list_devices(c.id)][0].id, False)
     fake_bot.records.clear()
     await _allow_apply(fake_bot, sh, c.id, services)
+    await eventkit.deliver(services, fake_bot)
     assert services.db.get_client(c.id).routing_allowed == 0
     assert services.routing_device_counts(c.id) == (0, 0), "без разрешения — ничего не в режиме"
     assert sum(d.routing_on for d in services.db.list_devices(c.id)) == 1, "отзыв стёр флаги устройств"
     sent = [r for r in fake_bot.records if r[0] == "send_message" and r[1] == 150]
     assert sent and sent[0][2] == texts.ROUTING_REVOKED_NOTICE
 
-    assert services.set_routing_allowed(c.id, False) == [], "то же состояние — молча"
+    assert services.set_routing_allowed(c.id, False) == [] and not eventkit.queued(
+        services, ev.evt_regionalRouting_access_revoked), "то же состояние — молча"
 
 
 # ── общий выключатель фичи: выключение через подтверждение ──────────────────

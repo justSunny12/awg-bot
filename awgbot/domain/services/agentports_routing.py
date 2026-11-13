@@ -189,6 +189,10 @@ class _Devices:
         from awgbot.util.textfmt import client_link
         return client_link(client)
 
+    def participant(self, profile: int) -> int:
+        from awgbot.domain.services import eventto
+        return eventto.participant(self._s, profile)
+
 
 class _Identity:
     def __init__(self, services) -> None:

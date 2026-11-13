@@ -74,10 +74,10 @@ WORD_CEILINGS = {
 # отдельным уведомлением администратору со звуком (evt_reserveSwitch_dns_record_manual_needed, forced).
 TG_ID_CEILINGS = {
     "access_cache.py": 1, "backups": 1, "devices": 6, "gw": 2, "kernel": 9, "migration": 1, "models.py": 1,
-    "reserve": 48, "routing": 2, "users": 14,
+    "reserve": 48, "routing": 1, "users": 14,
 }
 ADMIN_ID_CEILINGS = {
-    "backups": 13, "gw": 11, "kernel": 12, "reserve": 53, "routing": 2, "slots": 8,
+    "backups": 13, "gw": 11, "kernel": 12, "reserve": 53, "routing": 1, "slots": 4,
 }
 
 KINDS = {

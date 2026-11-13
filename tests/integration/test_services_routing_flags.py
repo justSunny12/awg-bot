@@ -16,7 +16,7 @@ from awgbot.agent.blocks import DeviceBlock
 from awgbot.infra import routing
 from tests.integration._services_routing_common import _device, _routing_all, _srcset
 from awgbot.proto import events as ev
-from tests import eventkit
+from tests import eventkit, eventto
 
 pytestmark = pytest.mark.integration
 
@@ -195,14 +195,13 @@ def test_grant_and_revoke_notify_holders_too(services, make_active_client, fake_
     owner = make_active_client(tg_id=704, name="Вася", device_limit=3)
     _lend(services, owner, 9704, "A")
     _lend(services, owner, 9704, "B")
-    notes = services.set_routing_allowed(owner.id, True)
-    assert [n.tg_id for n in notes] == [704, 9704]
-    assert eventkit.to(notes, ev.evt_regionalRouting_access_granted) == [704, 9704], [n.text for n in notes]
-    assert '<a href="tg://user?id=704">Вася</a>' in notes[1].text, notes[1].text
-    notes = services.set_routing_allowed(owner.id, False)
-    assert [n.tg_id for n in notes] == [704, 9704]
-    assert eventkit.to(notes, ev.evt_regionalRouting_access_revoked) == [704, 9704], [n.text for n in notes]
-    assert '<a href="tg://user?id=704">Вася</a>' in notes[1].text, notes[1].text
+    for allowed, kind in ((True, ev.evt_regionalRouting_access_granted), (False, ev.evt_regionalRouting_access_revoked)):
+        said = eventto.heard(services, lambda: services.set_routing_allowed(owner.id, allowed))
+        assert said == [(kind, 704), (kind, 9704)], "владельцу и держателю — по разу, держателю двух устройств — одно"
+        user, holder = eventkit.take(services)[-2:]
+        assert (user.kind, user.role, holder.role) == (kind, "user", "holder")
+        assert holder.fields["profile"] == {"id": owner.id, "name": "Вася"}
+        assert '<a href="tg://user?id=704">Вася</a>' in eventto.shown(services, holder), "держателю — ссылка на владельца"
 
 
 def test_single_grant_is_the_bulk_path_and_a_repeat_changes_nothing(
@@ -218,14 +217,16 @@ def test_single_grant_is_the_bulk_path_and_a_repeat_changes_nothing(
     monkeypatch.setattr(services, "reconcile_routing", lambda *a, **kw: (calls.append(1), real(*a, **kw))[1])
     c = make_active_client(tg_id=705)
     d1, d2 = _device(services, c, "A"), _device(services, c, "B")
-    notes = services.set_routing_allowed(c.id, True)
-    assert [n.tg_id for n in notes] == [705] and len(calls) == 1
+    said = eventto.heard(services, lambda: services.set_routing_allowed(c.id, True))
+    assert said == [(ev.evt_regionalRouting_access_granted, 705)] and len(calls) == 1
     assert _marked(fake_routing) == sorted([d1.address, d2.address]), "выдача — все устройства"
     services.set_routing_device(d2.device_id, False)                 # человек выключил одно
     calls.clear()
-    assert services.set_routing_allowed(c.id, True) == [] and calls == [], "повтор выдачи — молча и без реконсиляции"
+    assert eventto.heard(services, lambda: services.set_routing_allowed(c.id, True)) == [] and calls == [], \
+        "повтор выдачи — молча и без реконсиляции"
     assert db.get_device(d2.device_id).routing_on == 0, "повтор выдачи включил выключенное человеком"
-    assert [n.tg_id for n in services.set_routing_allowed(c.id, False)] == [705]
-    assert services.set_routing_allowed_many([c.id], False) == [], "повтор отзыва — молча"
+    assert eventto.heard(services, lambda: services.set_routing_allowed(c.id, False)) == [
+        (ev.evt_regionalRouting_access_revoked, 705)]
+    assert eventto.heard(services, lambda: services.set_routing_allowed_many([c.id], False)) == [], "повтор отзыва — молча"
     assert db.get_client(c.id).routing_allowed == 0 and db.get_device(d1.device_id).routing_on == 1, \
         "отзыв гасит эффект, флаги устройств целы"

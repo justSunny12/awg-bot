@@ -29,7 +29,7 @@ from awgbot.infra import admindns, resolver
 from awgbot.util import timeutil
 from tests.corekit import File
 from awgbot.proto import events as ev
-from tests import eventkit
+from tests import eventkit, eventto
 
 pytestmark = pytest.mark.integration
 
@@ -482,45 +482,53 @@ def test_turning_the_filter_off_takes_the_records_down_at_once(services, two_slo
 
 # ── монитор ──────────────────────────────────────────────────────────────────
 
-def _deliver(notes):
-    for n in notes:
-        if n.on_sent:
-            n.on_sent()
-    return notes
+_ADMIN_DNS = (ev.evt_dns_admin_resolver_down, ev.evt_dns_admin_resolver_restored)
+
+
+def _said(services) -> list:
+    """Такт монитора резолвера админа: сказанное — событиями очереди (ждущие о нём)."""
+    assert services.admin_dns_health_tick() == [], "о резолвере — событием очереди, не уведомлением"
+    return [e for e in eventkit.queued(services) if e.kind in _ADMIN_DNS]
+
+
+def _deliver(services, events):
+    for e in events:
+        assert eventkit.ack(services, e)
 
 
 def test_the_monitor_says_once_when_the_admin_resolver_dies_and_once_when_back(services, two_slots, adm, monkeypatch):
     """От резолвера админа — DNS всех новых конфигов админа, тумблер тут ни при
     чём. Тревога — со второго тика молчания подряд. Отметка «сказано» — по
-    доставке: недоставленное повторяется, доставленное — нет."""
-    assert services.admin_dns_health_tick() == []
+    доставке: недоставленное ждёт в очереди (одно), доставленное не повторяется."""
+    assert _said(services) == []
     adm.alive = False
-    assert services.admin_dns_health_tick() == [], "один тик молчания — ещё не тревога"
+    assert _said(services) == [], "один тик молчания — ещё не тревога"
     adm.alive = True
-    assert services.admin_dns_health_tick() == [], "ответил — тревоги не было"
+    assert _said(services) == [], "ответил — тревоги не было"
     adm.alive = False
-    assert services.admin_dns_health_tick() == []
+    assert _said(services) == []
     # резолвер сняли и поставили заново — счёт молчания с нуля
     services.db.set_state("admin_dns_failed_once", "1")
     from awgbot.infra import admindns
     with monkeypatch.context() as m:
         m.setattr(admindns, "installed", lambda: False)
-        assert services.admin_dns_health_tick() == []
+        assert _said(services) == []
     assert services.db.get_state("admin_dns_failed_once") == "0"
-    assert services.admin_dns_health_tick() == [], "после переустановки первый отказ — не тревога"
-    notes = services.admin_dns_health_tick()
-    assert eventkit.names(notes) == [ev.evt_dns_admin_resolver_down], [n.text for n in notes]
-    assert f"<code>{ADDR}</code>" in notes[0].text, notes[0].text
-    assert notes[0].tg_id == ADMIN and not notes[0].critical and not notes[0].force_sound, \
+    assert _said(services) == [], "после переустановки первый отказ — не тревога"
+    notes = _said(services)
+    assert [(e.kind, e.fields) for e in notes] == [(ev.evt_dns_admin_resolver_down, {"address": ADDR})], notes
+    assert eventto.accounts(services, notes[0]) == [ADMIN] and notes[0].urgency == "normal", \
         "ломает DNS только устройствам администратора — без звука, не авария для всех"
-    assert len(services.admin_dns_health_tick()) == 1, "не доставленное уведомление потеряно"
-    _deliver(notes)
-    assert services.admin_dns_health_tick() == [], "повторный отказ — повторное уведомление"
+    assert eventkit.ack(services, notes[0], "failed_network")
+    again = _said(services)
+    assert [e.kind for e in again] == [ev.evt_dns_admin_resolver_down], "не доставленное уведомление потеряно"
+    _deliver(services, again)
+    assert _said(services) == [], "повторный отказ — повторное уведомление"
     adm.alive = True
-    back = services.admin_dns_health_tick()
-    assert eventkit.names(back) == [ev.evt_dns_admin_resolver_restored], [n.text for n in back]
-    _deliver(back)
-    assert services.admin_dns_health_tick() == []
+    back = _said(services)
+    assert [e.kind for e in back] == [ev.evt_dns_admin_resolver_restored], back
+    _deliver(services, back)
+    assert _said(services) == []
 
 
 def test_the_monitor_is_silent_without_the_admin_resolver(services, two_slots, toggle, monkeypatch, tmp_path, core_inproc):

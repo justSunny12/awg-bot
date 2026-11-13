@@ -18,6 +18,7 @@ from typing import Any
 import pytest
 
 from awgbot.common import config
+from awgbot.proto import events as ev
 from tests import eventkit
 from tests.slotslinkstand import Stand
 
@@ -93,12 +94,11 @@ def test_the_card_link_step_is_reached_from_the_drift_text(services, slot, monke
         services._gw_drift_text(slot, items, items)
 
 
-@pytest.mark.parametrize("step", ["_gw_drift_pending", "_gw_drift_text"])
-def test_the_drift_note_reaches_the_pending_and_text_steps(services, slot, monkeypatch, step):
+def test_the_drift_note_reaches_the_pending_step(services, slot, monkeypatch):
+    """Слова уведомления собирает шаблон события — шаг текста записка больше не зовёт; шаг
+    «что канал сам не закроет» — по-прежнему через порт."""
     _drift(monkeypatch, services)
-    if step == "_gw_drift_text":
-        monkeypatch.setattr(services, "_gw_drift_pending", lambda g, got: list(got))
-    _reach(monkeypatch, services, step)
+    _reach(monkeypatch, services, "_gw_drift_pending")
     with pytest.raises(_Reached):
         services._gw_drift_note(slot)
 
@@ -196,8 +196,8 @@ def test_the_drift_steps_go_through_the_port(ls):
     slot_by_no = _spy(ls, "gw_slot")
     link = _spy(ls, "gw_link")
     got = ls.link.bundle_drift_notes()
-    assert [n.text for n in got] == ["DUMMY-TEXT"]
-    assert len(note) == len(pending) == len(text) == 1
+    assert got == [] and [e.kind for e in eventkit.queued(ls.events)] == [ev.evt_gateway_config_drift]
+    assert len(note) == len(pending) == 1 and text == [], "слова собирает шаблон события, не шаг текста"
     ls.link.drift_text(g, [("ADMIN_IPS", "DUMMY", "a", "b")], [])
     ls.link.drift_view(1)
     assert [k for _a, k in lines] == [{}, {"limit": 0}] and len(slot_by_no) == 1 and len(link) == 1

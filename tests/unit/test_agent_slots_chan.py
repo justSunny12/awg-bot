@@ -31,7 +31,7 @@ from awgbot.proto import events as ev
 from tests import eventkit
 from awgbot.proto.dispatch import Dispatcher, Session
 from awgbot.proto.frame import Meta, Request
-from tests.slotschanstand import ADMIN_ID, PUB, PUB2, T0, Stand
+from tests.slotschanstand import PUB, PUB2, T0, Stand
 
 pytestmark = pytest.mark.unit
 
@@ -290,16 +290,43 @@ def test_a_refused_records_file_is_not_retried_every_tick(st):
 
 
 def test_the_admin_resolver_alarm_waits_a_second_silent_tick_and_arms_on_delivery(st):
+    """Тревога и отбой — событиями очереди; «сказано» ставит и снимает действие после
+    доставки из таблицы сборки сервера, не выпуск."""
+    from types import SimpleNamespace
+
+    from awgbot.agent import acks
+    acks.wire(st.events, acks.server(SimpleNamespace(backups=None, chan=st.chan)))   # type: ignore[arg-type]
     st.w.dns_alive = False
     assert st.chan.smb.dns_health_tick() == [] and ("silence", "1") in st.w.calls
-    notes = st.chan.smb.dns_health_tick()
-    assert [(n.tg_id, n.kind) for n in notes] == [(ADMIN_ID, ev.evt_dns_admin_resolver_down)]
+    assert eventkit.queued(st.events) == [], "первый тик молчания — ещё не тревога"
+    assert st.chan.smb.dns_health_tick() == []
+    [down] = eventkit.queued(st.events)
+    assert (down.kind, down.role, down.urgency, down.fields) == (
+        ev.evt_dns_admin_resolver_down, "admin", "normal", {"address": "10.8.1.1"})
     assert st.raw(live.DNS_ALERT) is None, "сказано — только по факту доставки"
-    notes[0].on_sent()
+    assert eventkit.ack(st.events, down)
     assert st.raw(live.DNS_ALERT) == "1" and st.chan.smb.dns_health_tick() == []
+    assert eventkit.queued(st.events) == [], "сказанное повторилось"
     st.w.dns_alive = True
-    notes = st.chan.smb.dns_health_tick()
-    assert [n.kind for n in notes] == [ev.evt_dns_admin_resolver_restored] and ("silence", "0") in st.w.calls
+    assert st.chan.smb.dns_health_tick() == [] and ("silence", "0") in st.w.calls
+    [back] = eventkit.queued(st.events)
+    assert (back.kind, back.fields) == (ev.evt_dns_admin_resolver_restored, {})
+    assert st.raw(live.DNS_ALERT) == "1", "отбой снят до доставки"
+    assert eventkit.ack(st.events, back) and st.raw(live.DNS_ALERT) == "0"
+    assert st.chan.smb.dns_health_tick() == [] and eventkit.queued(st.events) == []
+
+
+def test_an_undelivered_admin_resolver_alarm_waits_once_in_the_queue(st):
+    """Канал не донёс тревогу — следующий тик выпускает её снова (отметки «сказано» нет), а
+    в очереди она одна: свежая вместо ждущей той же нити."""
+    st.w.dns_alive = False
+    st.chan.smb.dns_health_tick()
+    st.chan.smb.dns_health_tick()
+    [down] = eventkit.queued(st.events)
+    assert eventkit.ack(st.events, down, "failed_network")
+    st.chan.smb.dns_health_tick()
+    assert [e.kind for e in eventkit.queued(st.events)] == [ev.evt_dns_admin_resolver_down]
+    assert st.raw(live.DNS_ALERT) is None
 
 
 def test_the_silence_mark_is_written_only_on_change(st):

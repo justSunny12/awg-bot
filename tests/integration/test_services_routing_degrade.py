@@ -7,8 +7,9 @@
 import pytest
 
 from tests.integration._services_routing_common import _device
+from awgbot.agent.routing import _texts
 from awgbot.proto import events as ev
-from tests import eventkit
+from tests import eventkit, eventto
 
 pytestmark = pytest.mark.integration
 
@@ -26,13 +27,19 @@ def _settle(services, fake_routing):
 
 def _fail_until_announced(services, fake_routing, verdict="down"):
     """Провалить зонд столько раз, сколько нужно для письма админу. Возвращает
-    уведомления за все такты: письмо может прийти и раньше последнего — в
-    скользящем окне ещё могут лежать неудачи прошлого провала."""
+    события очереди за все такты (забираются): письмо может прийти и раньше
+    последнего — в скользящем окне ещё могут лежать неудачи прошлого провала."""
     fake_routing.probe = verdict
-    notes = []
+    eventkit.take(services)
     for _ in range(services._rt_fail_need()):
-        notes += services.routing_liveness_tick()
-    return notes
+        assert services.routing_liveness_tick() == [], "сказано событием очереди, не уведомлением"
+    return eventkit.take(services)
+
+
+def _mail_now(e) -> bool:
+    """Письмом сразу при сетевом отказе канала — по каталогу (прежний признак «критичное»)."""
+    from awgbot.proto import events_load
+    return events_load.catalog()[e.kind].resolved(e.variant).mail_now
 
 
 def test_gateway_unreachable_disables_marking_and_alerts_admin_once(
@@ -44,9 +51,12 @@ def test_gateway_unreachable_disables_marking_and_alerts_admin_once(
 
     notes = _fail_until_announced(services, fake_routing)
     assert fake_routing.marking is False
-    assert eventkit.names(notes) == [ev.name(ev.evt_regionalRouting_unavailable, "gateway_down")], notes[0].text
-    assert notes[0].critical and not notes[0].action, "у «шлюз лёг» кнопки нет"
-    assert services.routing_liveness_tick() == []       # повтор — молчим
+    assert [e.name for e in notes] == [ev.name(ev.evt_regionalRouting_unavailable, "gateway_down")], notes
+    assert _mail_now(notes[0]) and notes[0].urgency == "normal" and not notes[0].actions, "у «шлюз лёг» кнопки нет"
+    # обвязка без строки слота: шлюз не назван — слот пустой ссылкой, слова те же, что у прежнего текста
+    assert notes[0].fields["slot"] == {"id": 0, "name": ""}, notes[0].fields
+    assert eventto.shown(services, notes[0]) == services._txt_rt_gw_down()
+    assert services.routing_liveness_tick() == [] and eventkit.queued(services) == []       # повтор — молчим
 
     _settle(services, fake_routing)
     assert fake_routing.marking is True
@@ -100,17 +110,18 @@ def test_tunnel_up_but_no_internet_behind_it_is_a_failure(services, fake_routing
     _settle(services, fake_routing)
     notes = _fail_until_announced(services, fake_routing, "path")
     assert fake_routing.marking is False
-    assert eventkit.names(notes) == [ev.name(ev.evt_regionalRouting_unavailable, "no_path")], [n.text for n in notes]
+    assert [e.name for e in notes] == [ev.name(ev.evt_regionalRouting_unavailable, "no_path")], notes
+    assert eventto.shown(services, notes[0]) == _texts._txt_rt_gw_no_path(services.agent.routing)
 
 
 def test_alert_names_the_place_to_fix(services, fake_routing):
     """«Шлюз молчит» чинят на линке, «за шлюзом нет интернета» — на самом шлюзе.
     Разный ремонт — разный текст, иначе админ идёт не туда."""
     _settle(services, fake_routing)
-    down = _fail_until_announced(services, fake_routing, "down")[0].text
+    down = _fail_until_announced(services, fake_routing, "down")[0]
     _settle(services, fake_routing)
-    path = _fail_until_announced(services, fake_routing, "path")[0].text
-    assert down != path
+    path = _fail_until_announced(services, fake_routing, "path")[0]
+    assert (down.variant, path.variant) == ("gateway_down", "no_path"), "разный ремонт — один вариант слов"
 
 
 def test_feature_disabled_is_a_no_op(services, make_active_client, fake_routing):
@@ -138,14 +149,14 @@ def test_short_blip_degrades_silently(services, fake_routing):
 
     fake_routing.probe = "down"
     for i in range(services._rt_fail_need() - 1):
-        assert services.routing_liveness_tick() == [], "написал админу до порога"
+        assert services.routing_liveness_tick() == [] and eventkit.queued(services) == [], "написал админу до порога"
         assert fake_routing.marking is True, f"погасили на {i + 1}-м замере из порога"
 
     fake_routing.probe = "ok"
     notes = []
     for _ in range(3):
         notes += services.routing_liveness_tick()
-    assert notes == [], "прислал «снова в строю» без предшествующего отвала"
+    assert notes == [] and eventkit.queued(services) == [], "прислал «снова в строю» без предшествующего отвала"
     assert fake_routing.marking is True, "рубильник дёрнулся на ровном месте"
 
 
@@ -159,7 +170,10 @@ def test_recovery_is_announced_only_after_a_real_alert(services, fake_routing):
     notes = []
     for _ in range(services._RT_UP_STREAK):
         notes += services.routing_liveness_tick()
-    assert eventkit.names(notes) == [ev.name(ev.evt_regionalRouting_restored, "gateway_up")], [n.text for n in notes]
+    assert notes == []
+    back = eventkit.take(services)
+    assert [e.name for e in back] == [ev.name(ev.evt_regionalRouting_restored, "gateway_up")], back
+    assert eventto.shown(services, back[0]) == _texts._txt_rt_gw_up(services.agent.routing), "шлюз без слота назван"
 
 
 # ── отказ применения не должен быть молчаливым ───────────────────────────────
