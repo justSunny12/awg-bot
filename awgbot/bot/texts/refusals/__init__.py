@@ -19,6 +19,7 @@ from typing import Callable, Final, Mapping, Union
 
 from awgbot.bot.texts.refusals import common
 from awgbot.bot.texts.refusals import (  # области — по одной на строку
+    backups,
     configs,
     devices,
     mail,
@@ -34,6 +35,7 @@ Key = tuple[str, str]
 
 # файлы областей: модуль с `WORDS` (и, если есть размеченные слова, `MARKUP`)
 _AREAS: Final[tuple[ModuleType, ...]] = (
+    backups,
     configs,
     devices,
     mail,

@@ -115,7 +115,14 @@ async def run_restore(cb: CallbackQuery, services, state, fp: str = "") -> None:
     """«♻️ Восстановить»: кнопка — того самого файла (отпечаток в кнопке и в
     данных вопроса); повтор, пока идёт подготовка, — «уже восстанавливаю».
     Файл — по отпечатку с диска (restore_stashed): сброс диалога между вопросом
-    и кнопкой восстановлению не мешает."""
+    и кнопкой восстановлению не мешает. В событии с клиентом агента — операциями
+    модуля копий (handlers/restorerun), вне события — прежним слоем."""
+    from awgbot.bot.screens import backups as _screen
+    agent = _screen.agent_of_event()
+    if agent is not None:
+        from awgbot.bot.handlers import restorerun
+        await restorerun.run(cb, agent, state, fp)
+        return
     if getattr(services, "_restore_running", False):     # запущено в этом процессе
         await cb.answer(ui.toast(texts.RESTORE_ALREADY), show_alert=True)
         return
@@ -214,9 +221,15 @@ def _drop_release(release: str) -> None:
 
 
 async def drop_restore(cb: CallbackQuery, services, state, hooks) -> None:
-    """Отказ: на месте вопроса — главный экран роли, одно живое меню в чате."""
+    """Отказ: на месте вопроса — главный экран роли, одно живое меню в чате.
+    Отложенную копию убирает модуль копий агента (в событии с клиентом агента)."""
+    from awgbot.bot.screens import backups as _screen
     fp = str((await state.get_data()).get("restore_fp") or "")
-    if fp:
+    agent = _screen.agent_of_event()
+    if fp and agent is not None:
+        from awgbot.bot.handlers import restorerun
+        await restorerun.drop(agent, fp)               # файл с ключами на диске не задерживается
+    elif fp:
         await call(services.restore_unstash, fp)       # файл с ключами на диске не задерживается
     await state.clear()
     await cb.answer(ui.Toast.file_dropped)

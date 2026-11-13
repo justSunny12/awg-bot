@@ -85,17 +85,18 @@ _BK_NAME = "awg-bot-backup-main-20261005_140000.tgz.enc"
 
 def _restore_ready(services, mp):
     """Восстановление из файла в чате: секрет задан, версия кода — 4.0.0;
-    раскладка на диск и запуск awg-bot restore — заглушки (они останавливают
-    сервис на хосте)."""
+    запуск awg-bot restore службой хоста — заглушка (он останавливает сервис на
+    хосте). Кнопка идёт операциями модуля копий агента: раскладка копии на место
+    восстановления — настоящая, во временный каталог копий прогона."""
     from awgbot.common import config
+    from awgbot.infra.updates import install
     who = _people(services)
     mp.setattr(config, "INSTALLED_VERSION", "4.0.0")
     # версии копий в снимках названы от линии 4.0.0: тексты отказов от значения линии не зависят
     from awgbot.common import compat
     mp.setattr(compat, "COMPAT_FLOOR", "4.0.0")
     services.backup_set_passphrase(_PHRASE_TEXT)
-    services.prepare_restore = lambda blob, plan=None: "/nonexistent/DUMMY-restore-pending.tgz.enc"
-    services.launch_restore = lambda path, release="": None
+    mp.setattr(install, "restore", lambda copy, release="", version="": None)
     from awgbot.bot.handlers import restore as rs
     mp.setattr(rs, "_fingerprint", lambda blob: "0123456789ab")   # шифрование со свежей солью — отпечаток постоянный
     return who

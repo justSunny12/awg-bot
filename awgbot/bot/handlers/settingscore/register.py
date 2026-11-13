@@ -25,11 +25,12 @@ def register(router, hooks: Hooks, *, default_sec: str = "root") -> dict:
         await receive_value(message, state, services, hooks, default_sec)
 
     async def passphrase_first_h(message: Message, state: FSMContext, services):
-        from awgbot.domain.backup.crypto import MIN_PASSPHRASE_LEN
+        # тот же предел, что у модуля копий агента: он и отказывает, бот лишь переспрашивает заранее
+        from awgbot.agent.backups.model import PHRASE_MIN
         phrase = await _take_secret_message(message)
-        if len(phrase) < MIN_PASSPHRASE_LEN:
+        if len(phrase) < PHRASE_MIN:
             await reask(message, services, state,
-                        f"⚠️ Ключевая фраза короче {MIN_PASSPHRASE_LEN} символов. Пришли другую")
+                        f"⚠️ Ключевая фраза короче {PHRASE_MIN} символов. Пришли другую")
             return
         await state.update_data(passphrase=phrase)
         await state.set_state(BackupPassphrase.second)
@@ -44,7 +45,12 @@ def register(router, hooks: Hooks, *, default_sec: str = "root") -> dict:
             await ask_next(message, services, state, texts.BACKUP_PASSPHRASE_MISMATCH, kb.cancel_input("set_backup"))
             return
         await state.clear()
-        await call(services.backup_set_passphrase, phrase)
+        from awgbot.bot.screens import backups as bscreen
+        agent = bscreen.agent_of_event()
+        if agent is not None:
+            await bscreen.phrase_set(agent, phrase)      # от приславшего, под ключом сообщения
+        else:
+            await call(services.backup_set_passphrase, phrase)
         await after_input(message, services, hooks, "backup", texts.BACKUP_PASSPHRASE_SET)
 
     phrase = {}

@@ -10,12 +10,14 @@ from ..fmt import _e, details
 # ── 💾 Бэкапы ────────────────────────────────────────────────────────────────
 
 def settings_backup_text(encryption: bool = False, channel: str = "telegram", br=None, *,
-                         has_slots: bool = False, slot_lines=()) -> str:
+                         has_slots: bool = False, slot_lines=(), held=None) -> str:
     """Бэкапы сервера AWG. Без фразы — только предупреждение (раздел держит
     одну кнопку «🔐 Шифрование»): открытых копий нет; с фразой — расписание,
-    блок шлюзов и строки по слотам (slot_lines — готовые строки)."""
-    from awgbot.common import settings as s
+    блок шлюзов и строки по слотам (slot_lines — готовые строки). `held` —
+    настройки раздела, прочитанные экраном у агента; нет — из файла настроек."""
+    from awgbot.common import settings
     from awgbot.domain.notices import backup as nb
+    s = settings if held is None else held
     on = s.get_bool("app.scheduler.backup_enabled", True)
     if not encryption:
         return ui.head("💾 Бэкапы", meta=["🔓 ключевая фраза не задана"]) + "\n" + nb.no_phrase_line(has_slots)
@@ -67,6 +69,12 @@ def restore_failed(reason: str) -> str:
     """Восстановление из чата не прошло — ничего не изменилось."""
     from awgbot.render import restore as _restore
     return _restore.failed_text(reason)
+
+
+def restore_not_launched(reason: str) -> str:
+    """После «♻️ Восстановить»: ничего не запущено, вопрос остаётся (кроме отказа
+    запуска службой хоста) — те же слова, что у уведомлений набора о восстановлении."""
+    return f"⚠️ Восстановление не запущено: {_e(reason)}"
 
 
 RESTORE_STARTED = "♻️ Восстанавливаю из резервной копии — бот перезапустится и через несколько секунд пришлёт отчёт"

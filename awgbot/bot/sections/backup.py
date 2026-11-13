@@ -3,7 +3,11 @@
 для восстановления), при включённых — канал циклом, день и час одной
 кнопкой, «сделать сейчас»; восстановление из файла в чате (handlers/restore).
 Без фразы — только «🔐 Шифрование»: открытых бэкапов нет; с фразой — ещё
-блок шлюзов и строки по слотам."""
+блок шлюзов и строки по слотам.
+
+Раздел и экран шифрования читают модуль копий агента и настройки раздела одной
+пачкой (`screens/backups`), когда в событии есть клиент агента; вне события —
+прежним путём."""
 from __future__ import annotations
 
 from aiogram.types import InlineKeyboardMarkup
@@ -37,8 +41,9 @@ def backup_when_label(day: int, hour: int) -> str:
     return f"✏️ {_day_label(day)}, {timeutil.fmt_hour_ui(hour, label=False)}"
 
 
-def keyboard(br, encryption: bool = False) -> InlineKeyboardMarkup:
-    s = settings
+def keyboard(br, encryption: bool = False, held=None) -> InlineKeyboardMarkup:
+    """`held` — настройки раздела, прочитанные у агента (`screens.backups`); нет — из файла настроек."""
+    s = settings if held is None else held
     if not encryption:
         # без фразы бэкапов сервера AWG нет вовсе: ни тумблера, ни канала, ни «Сделать сейчас»
         return ui.rows(("🔐 Шифрование", br.cb.pack(ID, "do", "enc")), back_button(br))
@@ -67,15 +72,26 @@ def restore_confirm_kb(br, fp: str = "") -> InlineKeyboardMarkup:
     return kb.confirm(br.cb.pack(ID, "do", "restore_drop"), "♻️ Восстановить", br.cb.pack(ID, "do", "restore!", fp))
 
 
+def _slot_lines(rows, bot: str) -> list[str]:
+    from awgbot.domain.notices import backup as nb
+    return [nb.slot_backup_line(nb.gw_ref(name, label, slot=slot, bot_username=bot), state, seen, keep_at)
+            for slot, name, label, state, seen, keep_at in rows]
+
+
 async def screen(br, services, key: str = ""):
+    from awgbot.bot.screens import backups as bscreen
+    agent = bscreen.agent_of_event()
+    if agent is not None:
+        got = await bscreen.section(agent)
+        lines = _slot_lines(got.rows, getattr(services, "bot_username", "") or "") if got.encryption else []
+        return (texts.settings_backup_text(got.encryption, got.channel, br, has_slots=got.has_slots,
+                                           slot_lines=lines, held=got.held),
+                keyboard(br, got.encryption, got.held))
     enc = await call(services.backup_encryption_enabled)
     channel = str(settings.get("app.scheduler.backup_channel", "telegram") or "")
-    from awgbot.domain.notices import backup as nb
-    has_slots, lines = bool(await call(services.db.gateways)), []
-    bot = getattr(services, "bot_username", "") or ""
-    for slot, name, label, state, seen, keep_at in (await call(services.backup_slot_states) if enc else []):
-        lines.append(nb.slot_backup_line(nb.gw_ref(name, label, slot=slot, bot_username=bot),
-                                         state, seen, keep_at))
+    has_slots = bool(await call(services.db.gateways))
+    rows = await call(services.backup_slot_states) if enc else []
+    lines = _slot_lines(rows, getattr(services, "bot_username", "") or "")
     return (texts.settings_backup_text(enc, channel, br, has_slots=has_slots, slot_lines=lines),
             keyboard(br, enc))
 
@@ -93,7 +109,10 @@ async def cycle(ctx) -> bool:
 
 async def _enc(ctx):
     """Экран шифрования: состояние и правила роли."""
-    mode = await call(ctx.services.backup_encryption_mode)
+    from awgbot.bot.screens import backups as bscreen
+    agent = bscreen.agent_of_event()
+    mode = await (bscreen.encryption_mode(agent) if agent is not None
+                  else call(ctx.services.backup_encryption_mode))
     await edit_nav(ctx.cb, ctx.services, texts.backup_encryption_text(mode, ctx.br), encryption_kb(ctx.br, bool(mode)))
     await ctx.cb.answer()
 

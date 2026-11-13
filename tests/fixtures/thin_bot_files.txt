@@ -22,10 +22,12 @@ awgbot/bot/handlers/admin/selfops.py
 awgbot/bot/handlers/client/adding.py
 awgbot/bot/handlers/client/devices.py
 awgbot/bot/handlers/client/home.py
+awgbot/bot/handlers/restorerun.py
 awgbot/bot/handlers/settings/migprep.py
 awgbot/bot/handlers/settings/migration.py
 awgbot/bot/handlers/settings/sshport.py
 awgbot/bot/screens/admdevices.py
+awgbot/bot/screens/backups.py
 awgbot/bot/screens/broadcast.py
 awgbot/bot/screens/counters.py
 awgbot/bot/screens/devices.py
@@ -38,6 +40,7 @@ awgbot/bot/screens/profile.py
 awgbot/bot/screens/profiles.py
 awgbot/bot/screens/service.py
 awgbot/bot/texts/refusals/__init__.py
+awgbot/bot/texts/refusals/backups.py
 awgbot/bot/texts/refusals/common.py
 awgbot/bot/texts/refusals/configs.py
 awgbot/bot/texts/refusals/devices.py

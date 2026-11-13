@@ -14,7 +14,7 @@ from typing import Protocol
 
 from awgbot.agent.backups.model import (BackupsState, CopyFact, CopyName, DbPath, EventKind, FileName,
                                         Fingerprint, Inspection, Made, MarkAt, MergeMark, MergeReport, Month,
-                                        Phrase, Prepared, RestoreDone, RestoreMerge, WaitFact)
+                                        Phrase, Prepared, RestoreDone, RestoreMerge, RestoreReady, WaitFact)
 from awgbot.agent.slots.model import SlotId
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Fd, Moment
@@ -67,6 +67,14 @@ class Api(Protocol):
         ждём правки журнала — `failed{why: reserve_waiting}` (`data.wait`:
         `tail` | `journal`, `data.peer`); на гостевом экземпляре —
         `failed{why: guest}`."""
+
+    @read
+    def restore_ready(self, fp: Fingerprint) -> RestoreReady:
+        """Что кнопке восстановления знать до ответа на нажатие: идёт ли
+        восстановление, отложена ли копия под отпечатком и не занят ли замок
+        установки. Ничего не готовит и не скачивает: подготовка с выпуском копии
+        бывает долгой, а «файла уже нет» и «уже восстанавливаю» человек слышит
+        всплывашкой на само нажатие."""
 
     @act(time="script")
     def restore_prepare(self, fp: Fingerprint) -> Prepared:

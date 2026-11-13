@@ -21,6 +21,7 @@ SAMPLES = {
     "restore_done": None,
     "restore_drop": None,
     "restore_prepare": fill(m.Prepared, created_at=MOMENT),
+    "restore_ready": fill(m.RestoreReady, file=True),
     "restore_start": None,
     "restore_wait_hello": [],
     "restore_wait_start": [],

@@ -30,7 +30,7 @@ OWN = {"backups.restore_done", "backups.event_mark", "backups.event_tick", "back
        "backups.copy_delivered", "backups.missed_told",
        "backups.restore_wait_start", "backups.restore_wait_hello", "backups.restore_wait_tick",
        "backups.merge_return"}
-READS = {"backups.state", "backups.open"}
+READS = {"backups.state", "backups.open", "backups.restore_ready"}
 # копия, архив, запуск восстановления, слияние баз — дольше применения
 SCRIPT = {"backups.make", "backups.inspect", "backups.restore_prepare", "backups.restore_start",
           "backups.event_tick", "backups.monthly", "backups.merge_return"}

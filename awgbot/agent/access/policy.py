@@ -305,6 +305,7 @@ POLICY: Final[Mapping[str, Rule]] = {
     "backups.phrase_set": Rule(roles=ADMINS),
     "backups.make": Rule(roles=ADMINS),
     "backups.inspect": Rule(roles=ADMINS),
+    "backups.restore_ready": Rule(roles=ADMINS),             # кнопка «♻️ Восстановить» — до ответа на нажатие
     "backups.restore_prepare": Rule(roles=ADMINS),
     "backups.restore_start": Rule(roles=ADMINS),
     "backups.restore_drop": Rule(roles=ADMINS),

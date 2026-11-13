@@ -21,8 +21,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Final
 
-from awgbot.agent.backups import (_archive, _crypto, _events, _flows, _inspect, _restore, _return, _slots, _ticks,
-                                  _wait)
+from awgbot.agent.backups import (_archive, _crypto, _events, _flows, _inspect, _ready, _restore, _return, _slots,
+                                  _ticks, _wait)
 from awgbot.agent.backups._archive import Extra
 from awgbot.agent.backups._crypto import BackupKeyMissing
 from awgbot.agent.backups._events import Month
@@ -31,7 +31,7 @@ from awgbot.agent.backups._slots import BackupBusy, Caption
 from awgbot.agent.backups._wait import Back, Late
 from awgbot.agent.backups.model import (BackupsState, CopyFact, CopyName, DbPath, EventKind, FileName, Fingerprint,
                                         Inspection, Made, MarkAt, MergeMark, MergeReport, Phrase, Prepared,
-                                        RestoreDone, RestoreMerge, WaitFact)
+                                        RestoreDone, RestoreMerge, RestoreReady, WaitFact)
 from awgbot.agent.backups.model import Month as MonthYM
 from awgbot.agent.backups.store import Store
 from awgbot.agent.kernel.clock import Clock
@@ -183,6 +183,9 @@ class Backups:
 
     def inspect(self, blob: Fd, filename: FileName = "") -> Inspection:
         return _flows.inspect(self, blob, filename)
+
+    def restore_ready(self, fp: Fingerprint) -> RestoreReady:
+        return _ready.restore_ready(self, fp)
 
     def restore_prepare(self, fp: Fingerprint) -> Prepared:
         return _flows.restore_prepare(self, fp)

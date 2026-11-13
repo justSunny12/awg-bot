@@ -138,7 +138,9 @@ async def port_received(message: Message, state: FSMContext, services, hooks: Ho
 
 
 async def backup_now(cb: CallbackQuery, services, hooks: Hooks) -> None:
-    """«Бэкап сейчас» сервера AWG: в почту, если канал — почта, иначе файлами в чат."""
+    """«Бэкап сейчас» сервера AWG: в почту, если канал — почта, иначе файлами в чат.
+    Прежним слоем: копия уходит и письмом (модуля почты на проводе с письмом копии нет),
+    и закрывает отметку копии по событию — это шаг такта копий своего процесса."""
     from awgbot.infra import mail
     from awgbot.domain.backup.crypto import BackupKeyMissing
     from awgbot.domain.notices import backup as nb
@@ -191,18 +193,27 @@ async def backup_now(cb: CallbackQuery, services, hooks: Hooks) -> None:
 
 async def set_backup_channel(cb: CallbackQuery, services, hooks: Hooks, val: str) -> None:
     """telegram | email; почта — только с настроенным ящиком и шифрованием. Пишет модуль
-    настроек агента."""
+    настроек агента; ящик и фразу в событии с клиентом агента читает одной пачкой
+    модулей почты и копий (`screens.backups`), вне события — прежний слой."""
     from awgbot.bot.sections import conf
     if val not in ("telegram", "email"):
         await cb.answer(ui.Toast.stale, show_alert=True)
         return
     if val == "email":
-        if not await call(services.email_configured):
+        from awgbot.bot.screens import backups as bscreen
+        agent = bscreen.agent_of_event()
+        if agent is not None:
+            configured, encryption = await bscreen.channel_gate(agent)
+        else:
+            configured, encryption = await call(services.email_configured), None
+        if not configured:
             from awgbot.bot.handlers.common import edit
             await edit(cb, texts.email_not_configured("backup"), hooks.email_offer_kb("backup"))
             await cb.answer()
             return
-        if not await call(services.backup_encryption_enabled):
+        if encryption is None:
+            encryption = await call(services.backup_encryption_enabled)
+        if not encryption:
             await cb.answer(texts.backup_needs_encryption(hooks.br), show_alert=True)
             return
     try:
