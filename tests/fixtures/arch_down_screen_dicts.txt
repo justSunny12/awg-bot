@@ -1,0 +1,20 @@
+# Строковые ключи словарей в экранах бота awgbot/bot/screens/** и превращения ответа агента в
+# словарь целиком: «файл число». Сторож — tests/unit/test_arch_down_contract_types.py. Числа только
+# убывают: текст читает ответ типом договора — число опускается, файл без словарей — строка
+# снимается. Новых строк не появляется.
+awgbot/bot/screens/bridge.py 4
+awgbot/bot/screens/claim.py 1
+awgbot/bot/screens/firewall.py 26
+awgbot/bot/screens/fleet.py 44
+awgbot/bot/screens/gateways.py 9
+awgbot/bot/screens/gwbot.py 47
+awgbot/bot/screens/home.py 3
+awgbot/bot/screens/join.py 13
+awgbot/bot/screens/panel.py 26
+awgbot/bot/screens/profcard.py 11
+awgbot/bot/screens/profiles.py 1
+awgbot/bot/screens/reserve.py 206
+awgbot/bot/screens/rfaccess.py 21
+awgbot/bot/screens/rsvmove.py 49
+awgbot/bot/screens/service.py 4
+awgbot/bot/screens/slots.py 92

@@ -1,0 +1,8 @@
+# Поля типов договора в awgbot/agent/**/model.py с «голой» строкой, словарём без типа или Any:
+# «файл число». Сторож — tests/unit/test_arch_down_contract_types.py. Числа только убывают:
+# поле названо перечнем слов, своим типом или строкой с пределом — число опускается, файл без
+# таких полей — строка снимается. Новых строк не появляется.
+awgbot/agent/backups/model.py 5
+awgbot/agent/firewall/model.py 7
+awgbot/agent/gw/model.py 60
+awgbot/agent/updates/model.py 2

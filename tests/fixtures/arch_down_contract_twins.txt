@@ -1,0 +1,15 @@
+# Слова о повторе условий тела («в том же порядке, что…», «те же условия», «тот же порядок»,
+# «теми же шагами / проверками», «тем же чтениям») в awgbot/agent/** и awgbot/core/**: «файл число».
+# Сторож — tests/unit/test_arch_down_refusal_codes.py. Числа только убывают: тело само отвечает
+# кодом, повтор снят — число опускается, файл без таких слов — строка снимается.
+awgbot/agent/backups/_contract.py 1
+awgbot/agent/backups/_flows.py 1
+awgbot/agent/backups/_ports.py 3
+awgbot/agent/backups/_ready.py 2
+awgbot/agent/backups/_ticks.py 2
+awgbot/agent/migration/_contract.py 6
+awgbot/agent/reserve/_main.py 2
+awgbot/agent/reserve/journal/tail.py 1
+awgbot/agent/routing/_api.py 1
+awgbot/agent/updates/copyrel/_ports.py 1
+awgbot/agent/updates/ops.py 1

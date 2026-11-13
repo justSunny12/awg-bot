@@ -1,0 +1,41 @@
+# Поля причины в каталоге событий awgbot/proto/events.toml, тип которых — не код причины:
+# «событие[.вариант] поле тип». Сторож — tests/unit/test_arch_down_event_text.py. Перечень только
+# убывает: поле получило тип reason_code (слова по коду собирает шаблон) или тип текста ошибки
+# системы — строка снимается, потолок в тесте опускается. Новых строк не появляется.
+evt_backup_gateway_settings_not_returned reason str
+evt_backup_refused reason str
+evt_backup_restore_failed reason str
+evt_channel_guest_not_answering reason str
+evt_channel_guest_webhook_stalled reason str
+evt_channel_webhook_stalled reason str
+evt_gateway_catchup_failed reason str
+evt_gateway_cfg_rejected reason str
+evt_gateway_config_drift reason str?
+evt_gateway_join_failed.revert_failed reason str
+evt_gateway_rekey_failed reason str?
+evt_gateway_reserve_move_failed reason str
+evt_gateway_token_apply_failed reason str
+evt_gateway_transit_lists_failed reason str
+evt_gateway_update_failed reason str?
+evt_gateway_uplink_apply_failed back_why str?
+evt_gateway_uplink_apply_failed reason str?
+evt_regionalRouting_apply_failed reason str
+evt_regionalRouting_lists_update_failed reason str?
+evt_regionalRouting_unavailable peer_why str?
+evt_reserveJournal_keep_write_failed reason str
+evt_reserveJournal_tail_self_failed reason str
+evt_reservePair_direction_off reason str
+evt_reservePair_zone_tools_failed reason str
+evt_reserveQuorum_code_open_failed reason str
+evt_reserveSwitch_dns_record_back reason str
+evt_reserveSwitch_dns_record_change_failed.provider_refused reason str
+evt_reserveSwitch_dns_record_unconfirmed reason str
+evt_reserveSwitch_hosting_failed.aborted reason str
+evt_reserveSwitch_hosting_failed.blocked reason str
+evt_reserveSwitch_hosting_failed.launch_failed reason str
+evt_reserveSwitch_hosting_refused reason str
+evt_reserveSwitch_kept reason str
+evt_reserveSwitch_move_failed reason str
+evt_reserveSwitch_peer_kept reason str
+evt_reserveSwitch_return_failed error str?
+evt_softwareUpdate_install_aborted reason str?

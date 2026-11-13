@@ -1,0 +1,38 @@
+# Места выпуска событий, которые кладут в поле текст (текст исключения или ошибки, фразу, слова
+# из пакета слов, причину не кодом): «файл число». Сторож — tests/unit/test_arch_down_event_text.py.
+# Числа только убывают: поле едет кодом причины, а слова собирает шаблон — число опускается,
+# файл без таких мест — строка снимается. Новых строк не появляется.
+awgbot/agent/channels/telegram/tgwait/inbound_tgwait.py 1
+awgbot/agent/gw/cfg/_apply.py 2
+awgbot/agent/gw/cfg/_uplinkback.py 3
+awgbot/agent/gw/channel/upd.py 1
+awgbot/agent/gw/keep/_apply.py 1
+awgbot/agent/gw/lan/_feeds.py 1
+awgbot/agent/gw/mon/_alerts.py 2
+awgbot/agent/gw/reserve/section.py 1
+awgbot/agent/gw/ssh/_tick.py 1
+awgbot/agent/reserve/guest/guest.py 1
+awgbot/agent/reserve/journal/keep.py 1
+awgbot/agent/reserve/journal/ownmove.py 1
+awgbot/agent/reserve/move/inbound.py 1
+awgbot/agent/reserve/move/inbound_go.py 1
+awgbot/agent/reserve/move/inbound_keep.py 1
+awgbot/agent/reserve/move/inbound_recwait.py 1
+awgbot/agent/reserve/move/outbound.py 1
+awgbot/agent/reserve/move/outbound_keep.py 3
+awgbot/agent/reserve/move/outbound_move.py 3
+awgbot/agent/reserve/move/outbound_return.py 2
+awgbot/agent/reserve/opening/codewin.py 3
+awgbot/agent/reserve/opening/opening.py 2
+awgbot/agent/reserve/pair/invite.py 1
+awgbot/agent/reserve/session/session.py 4
+awgbot/agent/routing/_announce.py 2
+awgbot/agent/routing/_sources.py 1
+awgbot/agent/routing/_tables.py 1
+awgbot/agent/slots/cfg/_doc.py 1
+awgbot/agent/slots/join/_say.py 1
+awgbot/agent/slots/link/_drift.py 1
+awgbot/agent/subscription/_say.py 2
+awgbot/domain/fleet/notes.py 1
+awgbot/domain/services/reserve/words.py 1
+awgbot/runtime/scheduler/backup.py 1

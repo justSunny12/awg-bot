@@ -1,0 +1,35 @@
+# Данные отказа в модулях агента и службы хоста не по правилу «причина — кодовое слово, текста в
+# данных нет»: «файл число». Сторож — tests/unit/test_arch_down_refusal_codes.py. Числа только
+# убывают: отказ назван кодом, слова собирает тот, кто показывает, — число опускается, файл без
+# таких мест — строка снимается. Новых строк не появляется.
+awgbot/agent/backups/_flows.py 5
+awgbot/agent/backups/_return.py 2
+awgbot/agent/backups/_spy.py 7
+awgbot/agent/devices/_rekey.py 1
+awgbot/agent/devices/ops.py 3
+awgbot/agent/firewall/_trial.py 1
+awgbot/agent/firewall/ops.py 3
+awgbot/agent/gw/ssh/_act.py 3
+awgbot/agent/gw/ssh/_read.py 1
+awgbot/agent/health/ops.py 1
+awgbot/agent/migration/_contract.py 3
+awgbot/agent/notify/mail/ops.py 2
+awgbot/agent/reserve/_moves.py 1
+awgbot/agent/reserve/acts/ops.py 5
+awgbot/agent/resolver/ops.py 1
+awgbot/agent/routing/_api.py 3
+awgbot/agent/settings/ops.py 3
+awgbot/agent/slots/chan/ops.py 4
+awgbot/agent/slots/join/ops.py 3
+awgbot/agent/slots/mark/ops.py 2
+awgbot/agent/slots/peers/ops.py 1
+awgbot/agent/slots/rekey/ops.py 3
+awgbot/agent/slots/token/ops.py 3
+awgbot/agent/sshaccess/ops.py 2
+awgbot/agent/subscription/_period.py 1
+awgbot/agent/updates/copyrel/ops.py 3
+awgbot/agent/updates/fleet/ops.py 5
+awgbot/agent/updates/self/ops.py 5
+awgbot/agent/users/ops.py 1
+awgbot/core/os/jobs.py 1
+awgbot/core/update/ops.py 2
