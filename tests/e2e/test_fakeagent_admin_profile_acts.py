@@ -10,8 +10,8 @@
   тумблер «уведомить» — в `notify`/`owner` (профилю администратора — никогда), снятие ручной причины с
   профиля на приостановке администратора — снятие приостановки, затем снятие причины;
 - отказ со словами — словами реестра; профиля не стало — как прежде (запись молча или «профиля нет»);
-- ввод, которого договор не примет (имя длиннее предела, вид периода не из настроек), — заранее, без
-  обращения к агенту.
+- ввод, которого договор не примет (имя длиннее предела), — заранее, без обращения к агенту; какой
+  срок продление даёт, решает агент — бот спрашивает его на каждое нажатие.
 
 Цена ошибки: действие мимо агента — без прав и журнала; тумблер, не дошедший до операции, — сообщение
 человеку, о котором администратор просил молчать; порядок снятия, перевёрнутый у блокировки на паузе, —
@@ -264,6 +264,36 @@ async def test_a_refused_extension_is_a_toast_in_the_words_of_the_registry(fake,
     chat, _ = world
     await chat.press(PeriodCB(kind="month", ctx="extend", ref=PROFILE, keep=1))
     assert _toasts(chat) == [sub_words.WORDS[("subscription.extend", "no_profile")]]
+
+
+@pytest.mark.parametrize("data, words", [
+    ({"why": "unlimited"}, texts.EXTEND_FOREVER_TOAST),
+    ({"why": "forever"}, ui.Toast.stale),
+    ({"why": "debt", "days": 14}, ui.Toast.stale),
+    ({"why": "kind", "kind": "week"}, sub_words.WORDS[("subscription.extend", "kind")]({"kind": "week"})),
+])
+async def test_a_period_the_agent_does_not_give_is_a_toast_and_the_bot_asks_the_agent_every_time(fake, world, data,
+                                                                                               words):
+    # своих проверок срока у бота нет: любое нажатие — операция агента, слова — по его отказу
+    fake.refuse("subscription.extend", "failed", data)
+    chat, _ = world
+    await chat.press(PeriodCB(kind="never" if data["why"] == "forever" else "week", ctx="extend", ref=PROFILE,
+                              keep=1))
+    assert _toasts(chat) == [words] and _sent(chat) == []
+    assert [s.op for s in fake.calls if s.op == "subscription.extend"] == ["subscription.extend"]
+
+
+async def test_a_refused_period_leaves_the_toggles_of_the_extend_screen_alive(fake, world):
+    # после «этот срок не даётся» экран продления остаётся открытым: «не уведомлять» и «из истекающих» живы
+    chat, _ = world
+    await chat.press(ClientCB(action="extend_exp", client_id=PROFILE))
+    await chat.press(ClientCB(action="ntf_extend", client_id=PROFILE))
+    fake.refuse("subscription.extend", "failed", {"why": "debt", "days": 14})
+    await chat.press(PeriodCB(kind="week", ctx="extend", ref=PROFILE, keep=1))
+    fake.answer("subscription.extend", fake.samples["subscription.extend"])
+    await chat.press(PeriodCB(kind="month", ctx="extend", ref=PROFILE, keep=1))
+    assert _acts(fake)[-1] == ("subscription.extend", {"profile": PROFILE, "kind": "month", "keep_remainder": True,
+                                                       "owner": False})
 
 
 async def test_lifting_a_pause_is_an_admin_action_and_a_missing_pause_is_a_toast(fake, world):

@@ -193,6 +193,9 @@ class Subscription:
                 raise failed(NO_PROFILE)
         return _credit.credit(self.conf(), state, kind)
 
+    def extend_kinds(self, profile: ProfileId) -> list[Kind]:
+        return [_KINDS[k] for k in _period.extend_kinds(self, profile) if k in _KINDS]
+
     # ── администратор ────────────────────────────────────────────────────────
     def start(self, profile: ProfileId, kind: Kind) -> Extended:
         return _period.start(self, profile, kind)

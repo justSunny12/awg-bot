@@ -71,7 +71,7 @@ def _is_markup(m):
 def test_static_keyboards_build():
     assert _is_markup(kb.hide_only())
     assert _is_markup(kb.help_menu(is_initial=True))
-    assert _is_markup(kb.period_kb("extend", ref=1, min_days=7))
+    assert _is_markup(kb.period_kb("extend", ref=1, kinds=["month", "year"]))
     assert _is_markup(kb.grace_offer(1, 14))
     assert _is_markup(kb.block_kb("cli", 1, pause=True, notify=True))
     assert _is_markup(kb.block_kb("dev", 1, pause=None, notify=False))

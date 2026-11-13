@@ -145,6 +145,7 @@ POLICY: Final[Mapping[str, Rule]] = {
     "subscription.expiring": Rule(roles=ADMINS),
     "subscription.days_plan": Rule(roles=ADMINS),
     "subscription.credit_for": _OWN,
+    "subscription.extend_kinds": Rule(roles=HANDS, owning="self", arg="profile"),
     "subscription.start": Rule(roles=ADMINS, arg="profile", target="profile"),
     "subscription.extend": Rule(roles=ADMINS, arg="profile", target="profile"),
     "subscription.dates_put": Rule(roles=ADMINS, arg="profile", target="profile"),

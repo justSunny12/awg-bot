@@ -110,12 +110,15 @@ def test_extend_starts_a_new_period_resets_thresholds_and_period_traffic(stand):
     assert got.tell == [Tell(to="owner", what="extended", profile=1, end=got.end, credit=got.credit)]
 
 
-def test_extend_to_never_has_no_end_and_an_empty_balance(stand):
+def test_a_subscription_without_a_term_has_no_end_and_nothing_to_pause(stand):
+    # бессрочной подписку делает правка дат (продление «в бессрочную» — отказ, см. правило
+    # продления): конца нет, брать приостановку не с чего, вид «без срока» счёт не пополняет
     stand.profile(1, "a", kind="year", days=5, balance=40)
-    got = stand.sub.extend(1, "never", True)
+    got = stand.sub.dates_put(1, stand.moment(), None)
     assert got.end is None and stand.end(1) is None
-    assert (got.credit.after, got.credit.reason) == (0, "none")
-    assert stand.row("client_pause", 1)["pause_balance_days"] == 0
+    assert stand.sub.pause_available(1) == 0
+    credit = stand.sub.credit_for(1, "never")
+    assert (credit.after, credit.reason) == (0, "none")
 
 
 def test_extend_of_an_expired_profile_takes_off_only_expiry(stand):

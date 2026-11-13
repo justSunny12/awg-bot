@@ -11,12 +11,15 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Annotated, Final, Literal
+from typing import Annotated, Final, Literal, Mapping
 
 from awgbot.agent.access.model import DeviceId, ProfileId
 from awgbot.proto.types import Max, Min, Moment
 
 Kind = Literal["day", "week", "month", "year", "never"]
+# Наименьшая длина периода в днях (месяц — февраль). Продление даёт только виды длиннее
+# долга отсрочки: долг вычитается из нового периода, и он не должен уйти в минус.
+KIND_MIN_DAYS: Final[Mapping[str, int]] = {"day": 1, "week": 7, "month": 28, "year": 365}
 Status = Literal["active", "expired"]
 PauseMode = Literal["user", "admin_fixed", "admin_open"]
 Days = Annotated[int, Min(1), Max(3650)]
@@ -159,6 +162,10 @@ class ExpiryReport:
 # причины отказов `failed{why}`
 NO_PROFILE: Final = "no_profile"
 KIND: Final = "kind"                                     # такого вида периода в настройках установки нет
+# продление не даётся (до любых изменений):
+UNLIMITED: Final = "unlimited"                           # подписка без срока — срок ей задаёт правка дат
+FOREVER: Final = "forever"                               # вид `never`: бессрочной подписку делает правка дат
+DEBT: Final = "debt"                                     # вид не длиннее долга отсрочки; `days` — долг в днях
 NO_OFFER: Final = "no_offer"                             # отсрочка не положена: истекла, уже брали, не годовая
 NO_PAUSE: Final = "no_pause"                             # приостановку не взять: уже идёт, счёт пуст, срока нет
 NOT_PAUSED: Final = "not_paused"                         # приостановки нет

@@ -109,7 +109,7 @@ async def notify_toggle(cb: CallbackQuery, callback_data: ClientCB, agent, state
     screen = callback_data.action[len("ntf_"):]
     number = int(callback_data.client_id)
     extra = {"cli_devs": [agent.devices.count.call(number)],
-             "extend": [agent.subscription.remaining.call(number)]}.get(screen, []) if number else []
+             "extend": pf.extend_reads(agent, number)}.get(screen, []) if number else []
     got = await pf.read(agent, number, *extra)
     if got is None:
         await cb.answer(ui.Toast.no_profile, show_alert=True)
@@ -125,7 +125,7 @@ async def notify_toggle(cb: CallbackQuery, callback_data: ClientCB, agent, state
         await edit(cb, *pf.period_parts(found, end=await state.get_state() == EditPeriod.end.state, notify=notify))
     elif screen == "extend":
         data = await state.get_data()
-        await edit(cb, *pf.extend_parts(found, int(got[1]), await pf.bot_name(cb.bot),
+        await edit(cb, *pf.extend_parts(found, int(got[1]), got[2], await pf.bot_name(cb.bot),
                                         keep=bool(data.get("keep", True)), notify=notify, cancel_to=_cancel_to(data)))
     elif screen == "resume":
         await edit(cb, *pf.resume_parts(found, await pf.bot_name(cb.bot), notify))

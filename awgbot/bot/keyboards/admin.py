@@ -247,17 +247,19 @@ def new_profile_traffic_kb() -> InlineKeyboardMarkup:
 PERIOD_SHORT = {"day": "День", "week": "Неделя", "month": "Месяц", "year": "Год"}
 
 
-def period_kb(ctx: str, ref: int = 0, *, min_days: int = 0, keep: bool = True,
+def period_kb(ctx: str, ref: int = 0, *, kinds=None, keep: bool = True,
               has_remainder: bool = False, cancel_cb=None, notify=None) -> InlineKeyboardMarkup:
-    """Сроки по два в ряд и отмена. У нового профиля — ещё «∞»; у продления
-    тумблеры первыми рядами: «✅ Остаток: сохранить» / «☑️ Остаток: сжечь»
-    (только при остатке) и «уведомить пользователя» — сроки срабатывают сразу,
-    тумблеры должны стоять выше них. Бессрочной продление не делают: «∞» в
-    продлении нет. Пресеты короче отсрочки не показываем."""
-    _MIN_DAYS = {"day": 1, "week": 7, "month": 28, "year": 365}
-    kinds = [k for k in config.PERIOD_CHOICES if k != "never" and _MIN_DAYS.get(k, 0) > min_days]
-    cancel = cancel_cb or (ClientCB(action="open", client_id=ref) if ctx == "extend" else CancelCB(kind="main"))
+    """Сроки по два в ряд и отмена. У нового профиля — все сроки установки и «∞»; у
+    продления — сроки `kinds`: перечень даёт агент (какие сроки продление сейчас
+    даст этому профилю — без «∞» и без сроков не длиннее отсрочки), здесь он только
+    рисуется. Тумблеры продления — первыми рядами: «✅ Остаток: сохранить» /
+    «☑️ Остаток: сжечь» (только при остатке) и «уведомить пользователя» — сроки
+    срабатывают сразу, тумблеры должны стоять выше них."""
     extend = ctx == "extend"
+    if not extend:
+        kinds = [k for k in config.PERIOD_CHOICES if k in PERIOD_SHORT]
+    kinds = [str(k) for k in (kinds or ())]
+    cancel = cancel_cb or (ClientCB(action="open", client_id=ref) if extend else CancelCB(kind="main"))
     return ui.rows(
         (("✅ Остаток: сохранить" if keep else "☑️ Остаток: сжечь"),
          PeriodCB(kind="keep_tgl", ctx=ctx, ref=ref, keep=int(not keep))) if extend and has_remainder else None,

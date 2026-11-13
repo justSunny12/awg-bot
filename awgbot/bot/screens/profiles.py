@@ -141,26 +141,34 @@ def credit(c: Any) -> Credit | None:
     return None if c is None else Credit(str(c.kind), int(c.before), int(c.after), int(c.cap), str(c.reason))
 
 
-def extend_parts(found: Profile, remaining: int, bot: str, *, keep: bool = True, notify: bool = True,
+def extend_parts(found: Profile, remaining: int, kinds: Any, bot: str, *, keep: bool = True, notify: bool = True,
                  cancel_to: Any = None) -> tuple[str, Any]:
-    """Экран продления. Бессрочную не продлевают: кнопок срока нет, срок задаётся в «✏️ Изменить»."""
+    """Экран продления. `kinds` — какие сроки продление сейчас даст профилю: перечень агента
+    (`subscription.extend_kinds`), экран его только рисует. Подписке без конца периода текст
+    говорит «бессрочная — срок задаётся в «✏️ Изменить»» (так же он говорит и на открытой
+    приостановке: конец на её время пуст) — под таким текстом кнопок срока нет."""
     if not found.period_end:
         return texts.extend_text(found, 0, bot, keep=keep), kb.extend_forever_kb(found.id)
-    cut_days = int(found.grace_pending_cut) // _DAY
+    cut_days = int(found.grace_pending_cut) // _DAY     # показ: сколько дней отсрочки вычтется
     return (texts.extend_text(found, cut_days, bot, keep=keep),
-            kb.period_kb("extend", found.id, min_days=cut_days, keep=keep, has_remainder=remaining > 0,
+            kb.period_kb("extend", found.id, kinds=kinds, keep=keep, has_remainder=remaining > 0,
                          cancel_cb=cancel_to, notify=notify))
+
+
+def extend_reads(agent: Any, number: int) -> list[Any]:
+    """Чтения экрана продления сверх вида профиля: остаток срока и сроки, которые продление даст."""
+    return [agent.subscription.remaining.call(int(number)), agent.subscription.extend_kinds.call(int(number))]
 
 
 async def extend_screen(agent: Any, number: int | None, bot: str, *, keep: bool = True, notify: bool = True,
                         cancel_to: Any = None) -> tuple[str, Any] | None:
-    """Экран продления одной пачкой (профиль и остаток срока); профиля нет — `None`."""
+    """Экран продления одной пачкой (профиль, остаток срока, сроки продления); профиля нет — `None`."""
     if not number:
         return None
-    got = await read(agent, number, agent.subscription.remaining.call(int(number)))
+    got = await read(agent, number, *extend_reads(agent, int(number)))
     if got is None:
         return None
-    return extend_parts(got[0], int(got[1]), bot, keep=keep, notify=notify, cancel_to=cancel_to)
+    return extend_parts(got[0], int(got[1]), got[2], bot, keep=keep, notify=notify, cancel_to=cancel_to)
 
 
 def resume_parts(found: Profile, bot: str, notify: bool = True) -> tuple[str, Any]:

@@ -14,6 +14,7 @@ from __future__ import annotations
 from aiogram import F
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery
+from awgbot.agent.subscription.model import DEBT, FOREVER, UNLIMITED
 from awgbot.bot import texts, ui
 from awgbot.bot.callbacks import ClientCB, PeriodCB
 from awgbot.bot.errors import spoken
@@ -21,8 +22,6 @@ from awgbot.bot.handlers.common import edit, send_menu
 from awgbot.bot.screens import bridge
 from awgbot.bot.screens import counters as ct
 from awgbot.bot.screens import profiles as pf
-from awgbot.bot.texts.refusals.users import unknown_period
-from awgbot.common import config
 from awgbot.proto.errors import ApiError
 from awgbot.render import timeutil
 from .card import router
@@ -31,6 +30,8 @@ from .edit import _client_or_alert
 from .notify import notify_on, tells_owner
 
 ROLE = "admin"
+# отказы продления «этот срок сейчас не даётся»: экран продления после них остаётся открытым
+_NOT_GIVEN = frozenset({UNLIMITED, FOREVER, DEBT})
 
 
 def _end(moment: str | None):
@@ -54,37 +55,34 @@ async def _card_or_main(cb: CallbackQuery, agent, store, number: int, bot: str) 
 @router.callback_query(PeriodCB.filter(F.ctx == "extend"))
 async def extend_period_chosen(cb: CallbackQuery, callback_data: PeriodCB, agent, who, store, state: FSMContext):
     """Срок выбран — продление сразу; остаток — по тумблеру в колбэке,
-    уведомление пользователю — по тумблеру в FSM. «∞» и бессрочная подписка —
-    не продление: срок задаётся в «✏️ Изменить»."""
+    уведомление пользователю — по тумблеру в FSM. Какой срок можно дать, решает
+    агент: бессрочной подписке, сроку «∞» и сроку не длиннее отсрочки он отказывает
+    (слова отказа — в реестре), и экран остаётся как был — с его тумблерами."""
     data = await state.get_data()
-    if callback_data.kind == "never":
-        await cb.answer(ui.Toast.stale, show_alert=True)
-        return
     found = await pf.profile(agent, callback_data.ref)
-    if found is not None and not found.period_end:
-        await cb.answer(texts.EXTEND_FOREVER_TOAST, show_alert=True)
-        return
-    await state.clear()
     await _do_extend(cb, agent, who, store, callback_data.ref, callback_data.kind, keep=bool(callback_data.keep),
-                     return_to=data.get("return_to"), notify=bool(data.get("notify", True)), found=found)
+                     return_to=data.get("return_to"), notify=bool(data.get("notify", True)), found=found,
+                     state=state)
 
 
 async def _do_extend(cb, agent, who, store, number: int, kind: str, keep: bool, return_to: str | None = None,
-                     notify: bool = True, found: pf.Profile | None = None):
+                     notify: bool = True, found: pf.Profile | None = None, state: FSMContext | None = None):
     """Итог — след в чате, следом — откуда пришли: список истекающих (пока
-    не пуст) или карточка профиля."""
-    if kind not in config.PERIOD_CHOICES:
-        # тот же перечень видов, что у агента: отказ — заранее, теми же словами
-        await cb.answer(ui.toast(unknown_period(kind)), show_alert=True)
-        return
+    не пуст) или карточка профиля. `state` — тумблеры экрана продления: сбрасываются,
+    кроме отказа «этот срок сейчас не даётся» — после него экран продления остаётся
+    открытым и его тумблеры живы."""
     try:
         # пользователю о продлении — по тумблеру (держателям его устройств — всегда)
         got = await agent.subscription.extend(int(number), kind, keep, owner=tells_owner(found, notify))
     except ApiError as e:
+        if state is not None and not (e.name == "failed" and e.data.get("why") in _NOT_GIVEN):
+            await state.clear()
         if not spoken(e):
             raise
         await cb.answer(ui.toast(e), show_alert=True)
         return
+    if state is not None:
+        await state.clear()
     new_end = _end(got.end)
     fresh = await pf.profile(agent, number)
     bot = await pf.bot_name(cb.bot)

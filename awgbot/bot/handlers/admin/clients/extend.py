@@ -21,6 +21,8 @@ async def extend_screen(services, client_id: int, *, keep: bool = True, notify: 
     from awgbot.domain.services import SECONDS_PER_DAY
     cut_days = int(client.grace_pending_cut) // SECONDS_PER_DAY
     remainder = await call(services.remaining_for, client_id)
+    # какие сроки продление даст — решает модуль подписок агента (он же откажет в остальных)
+    kinds = await call(services.agent.subscription.extend_kinds, client_id)
     return (texts.extend_text(client, cut_days, _bot(services), keep=keep),
-            kb.period_kb("extend", client_id, min_days=cut_days, keep=keep,
+            kb.period_kb("extend", client_id, kinds=kinds, keep=keep,
                          has_remainder=remainder > 0, cancel_cb=cancel_to, notify=notify))

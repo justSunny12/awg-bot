@@ -19,6 +19,7 @@ SAMPLES = {
     "expiring": [],
     "expiry_tick": m.ExpiryReport(expired=[], tell=[]),
     "extend": EXTENDED,
+    "extend_kinds": ["day", "week", "month", "year"],
     "get": fill(m.Sub, profile=PROFILE, kind="year", start=MOMENT, end=END, status="active", pause_balance=30),
     "grace_take": END,
     "pause": m.Paused(reserved_days=7, code="DUMMY", tell=[]),

@@ -42,6 +42,8 @@ pytestmark = pytest.mark.e2e
 ACTOR = f"telegram:{ADMIN_TG}"
 HOLDER = 21
 THREE = ("users.get", "subscription.get", "traffic.month")
+EXTEND = ("subscription.remaining", "subscription.extend_kinds")     # чтения экрана продления сверх вида
+KINDS = ["day", "week", "month", "year"]                             # образец перечня видов у подставного агента
 
 
 class Counting:
@@ -132,8 +134,8 @@ async def test_the_notify_toggle_redraws_its_screen_in_one_batch(fake, world):
     chat, counting = world
     await chat.press(ClientCB(action="ntf_cli_devs", client_id=PROFILE))
     await chat.press(ClientCB(action="ntf_extend", client_id=PROFILE))
-    assert _trips(counting) == [THREE + ("devices.count",), THREE + ("subscription.remaining",)]
-    assert _markup(chat) == kb.period_kb("extend", PROFILE, has_remainder=True, notify=True)
+    assert _trips(counting) == [THREE + ("devices.count",), THREE + EXTEND]
+    assert _markup(chat) == kb.period_kb("extend", PROFILE, kinds=KINDS, has_remainder=True, notify=True)
     await chat.press(ClientCB(action="ntf_cli_traffic", client_id=PROFILE))
     assert _markup(chat) == kb.traffic_limit_kb(PROFILE, False)    # тумблер один на все экраны: третье нажатие
 
@@ -153,11 +155,36 @@ async def test_extend_reads_the_remainder_in_the_same_batch_and_turns_the_grace_
     fake.answer("subscription.get", replace(fake.samples["subscription.get"], grace_debt_s=3 * 86400 + 5))
     chat, counting = world
     await chat.press(ClientCB(action="extend", client_id=PROFILE))
-    assert _trips(counting) == [THREE + ("subscription.remaining",)]
-    assert _markup(chat) == kb.period_kb("extend", PROFILE, min_days=3, keep=True, has_remainder=True, notify=True)
+    assert _trips(counting) == [THREE + EXTEND]
+    assert _markup(chat) == kb.period_kb("extend", PROFILE, kinds=KINDS, keep=True, has_remainder=True, notify=True)
+    assert "на 3 дн." in _sent(chat)[-1]                # долг в тексте — днями, из вида подписки
     fake.answer("subscription.remaining", 0)
     await chat.press(PeriodCB(kind="keep_tgl", ctx="extend", ref=PROFILE, keep=0))
-    assert _markup(chat) == kb.period_kb("extend", PROFILE, min_days=3, keep=False, has_remainder=False, notify=True)
+    assert _markup(chat) == kb.period_kb("extend", PROFILE, kinds=KINDS, keep=False, has_remainder=False, notify=True)
+
+
+async def test_the_extend_keyboard_draws_the_kinds_the_agent_gives_and_no_other(fake, world):
+    # какой срок можно дать, решает агент: долг у подписки большой, а на клавиатуре — ровно его перечень
+    fake.answer("subscription.get", replace(fake.samples["subscription.get"], grace_debt_s=40 * 86400))
+    fake.answer("subscription.extend_kinds", ["year", "week"])
+    chat, _ = world
+    await chat.press(ClientCB(action="extend", client_id=PROFILE))
+    markup = _markup(chat)
+    assert markup == kb.period_kb("extend", PROFILE, kinds=["year", "week"], has_remainder=True, notify=True)
+    periods = [PeriodCB.unpack(b.callback_data).kind for row in markup.inline_keyboard for b in row
+               if b.callback_data.startswith(PeriodCB.__prefix__ + ":")]
+    assert [k for k in periods if k != "keep_tgl"] == ["year", "week"]
+    fake.answer("subscription.extend_kinds", [])
+    await chat.press(ClientCB(action="ntf_extend", client_id=PROFILE))
+    assert _markup(chat) == kb.period_kb("extend", PROFILE, kinds=[], has_remainder=True, notify=False)
+
+
+async def test_an_open_admin_pause_shows_the_screen_of_a_subscription_without_an_end(fake, world):
+    # конец на открытой приостановке пуст: текст экрана говорит «бессрочная», кнопок срока под ним нет
+    fake.answer("subscription.get", replace(fake.samples["subscription.get"], end=None))
+    chat, _ = world
+    await chat.press(ClientCB(action="extend", client_id=PROFILE))
+    assert _markup(chat) == kb.extend_forever_kb(PROFILE)
 
 
 async def test_an_open_ended_subscription_is_not_extended(fake, world):

@@ -76,9 +76,9 @@ def test_switching_kinds(services, make_active_client):
     assert services.pause_available_days(y.id) == 5 + _md()
     services.extend_period(y.id, "week", keep_remainder=False)
     assert services.pause_available_days(y.id) == 5 + _md(), "неделя: счёт не пополняется, живёт"
-    services.extend_period(y.id, "never", keep_remainder=False)
+    # бессрочной подписку делает правка дат (продление «в бессрочную» модуль не даёт)
+    services.set_subscription_dates(y.id, timeutil.now(), None)
     assert services.pause_available_days(y.id) == 0, "бессрочной останавливать нечего"
-    assert services.db.get_client(y.id).pause_balance_days == 0, "у бессрочной счёт всегда ноль"
 
 
 def test_pause_spends_and_refunds_the_balance(services, fake_awg, make_active_client):
@@ -152,9 +152,12 @@ def test_credit_reasons_and_notifications(services, make_active_client):
     assert texts.pause_credit_line(r.pause) == "⏸️ Дней паузы +5 → 56 (максимум)"
     r = services.extend_period(y.id, "year", keep_remainder=False)
     assert texts.pause_credit_line(r.pause) == "⏸️ Дни паузы не добавлены: на счёте уже не меньше максимума годовой подписки (56)"
-    r, said = _extend(services, y.id, "never")
+    # «подписка теперь бессрочная» — без второй строки: бессрочной подписку делает правка дат
+    # (истёкшей — владельцу говорят о продлении), счёта у вида «без срока» нет
+    services.db.update_client_fields(y.id, status="expired", period_end="2026-09-01T00:00:00+03:00")
+    said = eventto.sent(services, lambda: services.set_subscription_dates(y.id, timeutil.now(), None)[2])
     own = [n.text for n in eventkit.of(said, ev.evt_subscription_extended, "forever") if n.tg_id == 7571][0]
-    assert "\n" not in own and texts.pause_credit_line(r.pause) == "", own
+    assert "\n" not in own and texts.pause_credit_line(services._pause_credit(None, "never")) == "", own
     d = make_active_client("D", tg_id=7572, period_kind="day")
     r = services.extend_period(d.id, "week", keep_remainder=False)
     assert texts.pause_credit_line(r.pause) == ""
