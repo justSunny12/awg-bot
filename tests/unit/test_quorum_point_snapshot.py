@@ -15,14 +15,13 @@ import json
 import pytest
 
 from awgbot.domain import gwsnapshot
-from awgbot.domain.gateway.reserve.quorum import GatewayQuorumMixin
+from tests import gwrsvkit
 
 pytestmark = pytest.mark.unit
 
 
-class _Agent(GatewayQuorumMixin):
-    def __init__(self, store):
-        self._QUO_STORE = store
+def _Agent(store):
+    return gwrsvkit.side(quo_store=store)
 
 
 def _store(path, **sec) -> None:

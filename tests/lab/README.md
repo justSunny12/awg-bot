@@ -204,7 +204,7 @@ B — лимит по сумме и DROP у обоих (нет конфигов 
 ### Кворум (`quolab.sh`, `gwnode.py`, `labbus.py`, `quorum_node.py`)
 
 `s06_quorum_move` и `s07_quorum_tie` поднимают ту же пару и к ней шлюзы основы: `gwnode.py` —
-настоящий голосующий агента (`GatewayQuorumMixin`, сокеты `runtime/quorum`) в `lab-G1`, `lab-G2`,
+настоящий голосующий агента (`GwReserve`, сокеты `runtime/quorum`) в `lab-G1`, `lab-G2`,
 `lab-GR` (слот 3), зонды — служба хоста узла в своём `awg-quo-<узел>`, пробы — через NAT стенда
 к порту AWG основы. Линков слотов и `awgrsv` стенд не поднимает: раздел `quorum` документа основа
 кладёт файлом `shared/gw<слот>.cfg.json`, снимок шлюза (`quo`) — `shared/gw<слот>.snap.json`, слова

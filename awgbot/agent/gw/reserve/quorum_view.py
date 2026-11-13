@@ -1,18 +1,20 @@
 """
-quorum_view.py — часть пакета reserve агента (см. __init__): кворум резерва на
+quorum_view.py — часть стороны резерва на шлюзе (класс — в `ops`): кворум резерва на
 шлюзе — свой взгляд зонда на сервер AWG, строка панели (Т-К17) и поле `quo`
 снимка (вынесено из quorum).
 """
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
+from awgbot.agent.gw.reserve._ports import Rec
 from awgbot.agent.kernel import rsvkeys
-from typing import Any
 
-# Соседи прежнего слоя: имена ставит сборка прежнего пути при импорте — модуль их не импортирует.
-GatewayQuorumViewMixin: Any = None                  # прежний класс-примесь: собирает прежний путь
+if TYPE_CHECKING:
+    from awgbot.agent.gw.reserve.ops import GwReserve
 
 
-def quorum_own_view(self) -> tuple[str, str]:
+def quorum_own_view(self: "GwReserve") -> tuple[str, str]:
     """Свой взгляд зонда на сервер AWG линии: (see | held | sus | uns | new | "", с какого момента);
     пусто — зонда нет (раздела quorum нет или шлюз не в составе)."""
     sec = self.quorum_section()
@@ -26,7 +28,7 @@ def quorum_own_view(self) -> tuple[str, str]:
         return str(v.view or ""), str(stored.get("since") or "")
     return str(stored.get("w") or ""), str(stored.get("since") or "")
 
-def quorum_panel_view(self) -> dict:
+def quorum_panel_view(self: "GwReserve") -> Rec:
     """Т-К17: {name, w, since, y, v} по зонду к основе; пусто — раздела нет."""
     sec = self.quorum_section()
     if not sec.get("l"):
@@ -36,12 +38,12 @@ def quorum_panel_view(self) -> dict:
     view = dict((sec.get("views") or {}).get(name) or {})
     out = {"name": str((self.reserve_section() if hasattr(self, "reserve_section") else {}).get("name") or ""),
            "w": v.view if v is not None else str(view.get("w") or ""), "since": str(view.get("since") or ""),
-           "reserve_online": bool(getattr(self, "_quo_reserve_online", False))}
+           "reserve_online": bool(self._quo_reserve_online)}
     if v is not None and v.last is not None:
         out.update(y=int(v.last.y), v=int(v.last.v), r=str(v.last.r))
     return out
 
-def quorum_snapshot(self) -> dict | None:
+def quorum_snapshot(self: "GwReserve") -> Rec | None:
     """Поле `quo` снимка: взгляд на основу, поколение, эпоха; `pg` — точка какого многочлена
     и когда отдана кандидату (основа по нему узнаёт о возможно известном ключе, даже если
     резерв промолчал)."""
@@ -51,6 +53,7 @@ def quorum_snapshot(self) -> dict | None:
     name = f"awgq{sec['l']}h"
     v = self._gw_qvoters.get(name)
     view = dict((sec.get("views") or {}).get(name) or {})
+    out: Rec
     out = {"w": v.view if v is not None else str(view.get("w") or ""), "since": str(view.get("since") or ""),
            "g": int(sec.get("g") or 0), "e": int(v.epoch) if v is not None else int(sec.get("e") or 0),
            "q": int((sec.get("point") or {}).get("q_gen") or 0)}      # поколение моей точки — подтверждение ключей

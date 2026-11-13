@@ -33,11 +33,13 @@ from awgbot.common import config
 from awgbot.domain.gateway.reserve import uplink
 from awgbot.core.os.host import Done
 from awgbot.infra import gwguard
+from tests import gwrsvkit
 from tests.corekit import File, wgkey
 
 pytestmark = pytest.mark.unit
 
 PUB = wgkey("DUMMYserverPubKey")
+SIDE = gwrsvkit.side()                      # сторона резерва над фасадами хоста: перерезолв — её методы
 
 
 class _Host:
@@ -122,27 +124,27 @@ def host(tmp_path, monkeypatch, core_inproc):
 
 def test_a_fresh_handshake_does_not_even_resolve_the_name(host):
     host.handshake_age = 30
-    assert uplink.reresolve() == "fresh"
+    assert SIDE.uplink_reresolve() == "fresh"
     assert host.lookups == [] and host.sets == [], "живой аплинк — запрос DNS каждую минуту"
 
 
 def test_the_same_address_is_left_alone(host):
-    assert uplink.reresolve() == "same"
+    assert SIDE.uplink_reresolve() == "same"
     assert host.lookups == ["vpn.example.net"]
     assert host.sets == [], "awg set при том же адресе"
 
 
 def test_a_moved_name_sets_the_new_endpoint_on_the_live_interface(host):
     host.dns["vpn.example.net"] = "203.0.113.5"
-    assert uplink.reresolve() == "set"
+    assert SIDE.uplink_reresolve() == "set"
     assert host.sets == [["set", "awgup", "peer", PUB, "endpoint", "203.0.113.5:51820"]]
 
 
 def test_a_second_pass_after_the_move_does_nothing(host):
     host.dns["vpn.example.net"] = "203.0.113.5"
-    assert uplink.reresolve() == "set"
+    assert SIDE.uplink_reresolve() == "set"
     host.live_ip = "203.0.113.5"                       # ядро встало на новый адрес
-    assert uplink.reresolve() == "same"
+    assert SIDE.uplink_reresolve() == "same"
     assert len(host.sets) == 1
 
 
@@ -151,13 +153,13 @@ def test_a_never_answering_peer_is_also_checked(host):
     перерезолв, а не «ждём»."""
     host.handshake_age = None
     host.dns["vpn.example.net"] = "203.0.113.5"
-    assert uplink.reresolve() == "set"
+    assert SIDE.uplink_reresolve() == "set"
 
 
 def test_an_ip_endpoint_has_nowhere_to_move(host):
     host.endpoint_conf = "198.51.100.7:51820"
     host.write_conf()
-    assert uplink.reresolve() == "skip:ip"
+    assert SIDE.uplink_reresolve() == "skip:ip"
     assert host.lookups == [] and host.sets == []
 
 
@@ -167,19 +169,19 @@ def test_no_interface_or_a_failing_awg_is_skipped(host, state):
         host.exists = False
     else:
         host.awg_fails = True
-    assert uplink.reresolve() == f"skip:{state}"
+    assert SIDE.uplink_reresolve() == f"skip:{state}"
     assert host.lookups == [] and host.sets == []
 
 
 def test_without_an_uplink_there_is_nothing_to_do(host, monkeypatch):
     monkeypatch.setattr(gwguard, "uplink_interface", lambda: "")
-    assert uplink.reresolve() == "skip:no-uplink"
+    assert SIDE.uplink_reresolve() == "skip:no-uplink"
     assert host.sets == []
 
 
 def test_an_unresolvable_name_is_skipped_without_touching_the_link(host):
     host.dns.clear()
-    assert uplink.reresolve() == "skip:unresolved"
+    assert SIDE.uplink_reresolve() == "skip:unresolved"
     assert host.sets == []
 
 
@@ -189,21 +191,21 @@ def test_a_missing_conf_or_endpoint_is_skipped(host, text):
         (host.dir / "awgup.conf").unlink()
     else:
         host.write_conf(text)
-    assert uplink.reresolve() == "skip:no-endpoint"
+    assert SIDE.uplink_reresolve() == "skip:no-endpoint"
     assert host.sets == []
 
 
 def test_a_failed_awg_set_is_reported_not_raised(host):
     host.dns["vpn.example.net"] = "203.0.113.5"
     host.set_rc = 1
-    assert uplink.reresolve() == "skip:set-failed"
+    assert SIDE.uplink_reresolve() == "skip:set-failed"
 
 
 def test_an_ipv6_endpoint_in_brackets_reads_as_an_ip(host):
     host.endpoint_conf = "[2001:db8::1]:51820"
     host.write_conf()
     assert uplink.conf_endpoint("awgup") == ("2001:db8::1", 51820)
-    assert uplink.reresolve() == "skip:ip"
+    assert SIDE.uplink_reresolve() == "skip:ip"
 
 
 # ── прикол адреса по авторитетной записи ─────────────────────────────────────
@@ -230,69 +232,69 @@ def moved(host, monkeypatch):
 
 
 def test_the_address_set_by_the_record_is_not_reverted_by_the_stale_cache(moved, caplog):
-    assert uplink.reresolve_now("vpn.example.net", "203.0.113.5", move=1) == "set"
+    assert SIDE.uplink_reresolve_now("vpn.example.net", "203.0.113.5", move=1) == "set"
     assert moved.sets[-1][-1] == "203.0.113.5:51820"
     moved.handshake_age = 600                           # рукопожатие с новым адресом ещё не освежилось
     with caplog.at_level("INFO", logger=uplink.log.name):
-        assert uplink.reresolve() == "skip:pinned"
+        assert SIDE.uplink_reresolve() == "skip:pinned"
         moved.clock.t += 60
-        assert uplink.reresolve() == "skip:pinned"
+        assert SIDE.uplink_reresolve() == "skip:pinned"
     assert len(moved.sets) == 1, "периодический проход вернул аплинк на адрес из кэша"
     assert sum("кэш резолвера даёт" in r.getMessage() for r in caplog.records) == 1, "строка журнала — один раз"
 
 
 def test_the_pin_lasts_for_the_record_ttl_but_not_less_than_five_minutes(moved):
     moved.auth = (["203.0.113.5"], 60)
-    assert uplink.reresolve_now("vpn.example.net", "203.0.113.5") == "set"
+    assert SIDE.uplink_reresolve_now("vpn.example.net", "203.0.113.5") == "set"
     moved.live_ip = "203.0.113.5"
     moved.clock.t += 299
-    assert uplink.reresolve() == "skip:pinned"
+    assert SIDE.uplink_reresolve() == "skip:pinned"
     moved.clock.t += 2                                  # 301 с — кэш системы своё отжил
-    assert uplink.reresolve() == "set"
+    assert SIDE.uplink_reresolve() == "set"
     assert moved.sets[-1][-1] == "198.51.100.7:51820"
 
 
 def test_a_long_ttl_keeps_the_pin_longer(moved):
     moved.auth = (["203.0.113.5"], 900)
-    assert uplink.reresolve_now("vpn.example.net", "203.0.113.5") == "set"
+    assert SIDE.uplink_reresolve_now("vpn.example.net", "203.0.113.5") == "set"
     moved.live_ip = "203.0.113.5"
     moved.clock.t += 600
-    assert uplink.reresolve() == "skip:pinned"
+    assert SIDE.uplink_reresolve() == "skip:pinned"
     moved.clock.t += 301
-    assert uplink.reresolve() == "set"
+    assert SIDE.uplink_reresolve() == "set"
 
 
 def test_the_same_address_confirmed_by_the_record_is_pinned_too(moved):
     """Ядро уже на адресе записи («same») — кэш с прежним ответом не уводит его назад."""
     moved.live_ip = "203.0.113.5"
-    assert uplink.reresolve_now("vpn.example.net", "203.0.113.5") == "same"
-    assert uplink.reresolve() == "skip:pinned"
+    assert SIDE.uplink_reresolve_now("vpn.example.net", "203.0.113.5") == "same"
+    assert SIDE.uplink_reresolve() == "skip:pinned"
     assert moved.sets == []
 
 
 def test_the_cache_agreeing_with_the_pin_passes_as_usual(moved):
-    assert uplink.reresolve_now("vpn.example.net", "203.0.113.5") == "set"
+    assert SIDE.uplink_reresolve_now("vpn.example.net", "203.0.113.5") == "set"
     moved.live_ip = "203.0.113.5"
     moved.dns["vpn.example.net"] = "203.0.113.5"        # кэш догнал запись
-    assert uplink.reresolve() == "same"
+    assert SIDE.uplink_reresolve() == "same"
 
 
 def test_no_pin_without_a_set_by_the_record(moved):
     """Запись не дала ожидаемого адреса — прикола нет, периодический проход как прежде."""
     moved.auth = (["198.51.100.7"], 300)
-    assert uplink.reresolve_now("vpn.example.net", "203.0.113.5") == "skip:record"
+    assert SIDE.uplink_reresolve_now("vpn.example.net", "203.0.113.5") == "skip:record"
     moved.dns["vpn.example.net"] = "192.0.2.44"
-    assert uplink.reresolve() == "set"
+    assert SIDE.uplink_reresolve() == "set"
 
 
 def test_a_new_move_by_the_record_replaces_the_pin(moved):
-    assert uplink.reresolve_now("vpn.example.net", "203.0.113.5") == "set"
+    assert SIDE.uplink_reresolve_now("vpn.example.net", "203.0.113.5") == "set"
     moved.live_ip = "203.0.113.5"
     moved.auth = (["198.51.100.7"], 300)               # возврат на основу
-    assert uplink.reresolve_now("vpn.example.net", "198.51.100.7") == "set"
+    assert SIDE.uplink_reresolve_now("vpn.example.net", "198.51.100.7") == "set"
     moved.live_ip = "198.51.100.7"
     moved.dns["vpn.example.net"] = "203.0.113.5"        # кэш застрял на адресе резерва
-    assert uplink.reresolve() == "skip:pinned"
+    assert SIDE.uplink_reresolve() == "skip:pinned"
 
 
 def _restart_agent(monkeypatch):
@@ -302,40 +304,40 @@ def _restart_agent(monkeypatch):
 
 
 def test_the_pin_survives_an_agent_restart_within_the_ttl(moved, monkeypatch):
-    assert uplink.reresolve_now("vpn.example.net", "203.0.113.5", move=1) == "set"
+    assert SIDE.uplink_reresolve_now("vpn.example.net", "203.0.113.5", move=1) == "set"
     moved.live_ip = "203.0.113.5"
     assert uplink.PIN_PATH.stat().st_mode & 0o777 == 0o600
     _restart_agent(monkeypatch)
     moved.clock.t += 120
-    assert uplink.reresolve() == "skip:pinned", "перезапуск в окно TTL снял прикол — аплинк ушёл по кэшу"
+    assert SIDE.uplink_reresolve() == "skip:pinned", "перезапуск в окно TTL снял прикол — аплинк ушёл по кэшу"
     assert moved.sets == [["set", "awgup", "peer", PUB, "endpoint", "203.0.113.5:51820"]]
 
 
 def test_a_restored_pin_still_expires_on_time(moved, monkeypatch):
-    assert uplink.reresolve_now("vpn.example.net", "203.0.113.5") == "set"
+    assert SIDE.uplink_reresolve_now("vpn.example.net", "203.0.113.5") == "set"
     moved.live_ip = "203.0.113.5"
     _restart_agent(monkeypatch)
     moved.clock.t += 301
-    assert uplink.reresolve() == "set"
+    assert SIDE.uplink_reresolve() == "set"
     assert moved.sets[-1][-1] == "198.51.100.7:51820"
     _restart_agent(monkeypatch)
-    assert "awgup" not in uplink._pins(), "истёкший прикол остался на диске"
+    assert "awgup" not in SIDE._uplink_pins(), "истёкший прикол остался на диске"
 
 
 def test_a_clock_jumping_back_does_not_stretch_the_pin(moved, monkeypatch):
     """Часы стены ушли назад (перезагрузка без RTC до NTP) — остаток больше срока: прикол не доверен."""
-    assert uplink.reresolve_now("vpn.example.net", "203.0.113.5") == "set"
+    assert SIDE.uplink_reresolve_now("vpn.example.net", "203.0.113.5") == "set"
     moved.live_ip = "203.0.113.5"
     _restart_agent(monkeypatch)
     moved.clock.t -= 86400
-    assert uplink.reresolve() == "set"
+    assert SIDE.uplink_reresolve() == "set"
 
 
 def test_a_broken_pin_file_is_no_pin(moved, monkeypatch):
     uplink.PIN_PATH.parent.mkdir(parents=True, exist_ok=True)
     uplink.PIN_PATH.write_text('{"awgup": {"ip": "nope", "until": "x"}', encoding="utf-8")
     _restart_agent(monkeypatch)
-    assert uplink.reresolve() == "same"
+    assert SIDE.uplink_reresolve() == "same"
 
 
 # ── задание в планировщике агента ────────────────────────────────────────────

@@ -188,6 +188,25 @@ def _mixin(cls, **attrs):
     return type("_On" + cls.__name__, (cls,), attrs)()
 
 
+def _gw_voter(sect: dict, store: Path):
+    """Голосующий шлюза с подставным разделом `quorum` и без записи на диск. В дереве выпуска —
+    примесь прежнего слоя; в нынешнем — сторона резерва агента шлюза (хост и соседи взгляду
+    голосующего не нужны: порты не названы)."""
+    from awgbot.domain.gateway.reserve import quorum as gq
+    if hasattr(gq, "GatewayQuorumMixin"):
+        obj = _mixin(gq.GatewayQuorumMixin, quorum_section=lambda s: dict(sect), _QUO_STORE=str(store),
+                     _pledge_store=lambda s, name, rec: None)
+        gq._write = lambda cur, path: None
+        return obj
+    from awgbot.agent.gw.reserve.ops import GwReserve
+    obj = GwReserve(ports=None, events=None)
+    obj.quorum_section = lambda: dict(sect)
+    obj._QUO_STORE = str(store)
+    obj._pledge_store = lambda name, rec: None
+    obj._write = lambda cur, path: None
+    return obj
+
+
 def _sub(kind: str, rec: dict) -> dict:
     """Одна запись эталона: разобранное тело (без добивки «_») и строка провода."""
     return {"kind": kind, **rec}
@@ -1008,7 +1027,6 @@ class Wire:
     def client_qview(self) -> list[dict]:
         """qview — настоящим взглядом голосующего шлюза (domain/gateway/reserve/quorum)
         и отправкой гостевого такта в канал конфигурации (runtime/guestlink)."""
-        from awgbot.domain.gateway.reserve import quorum as gq
         from awgbot.util.quorum.probe import Info
         store = self.tmp / "quo.json"
         rows: list[dict] = []
@@ -1018,9 +1036,7 @@ class Wire:
             # le — эпоха последнего ответа сервера: её несёт только гостевой канал, сюда она не идёт
             voter = types.SimpleNamespace(epoch=12, info=lambda inf=inf: inf, said_no=lambda now: None, le=None)
             sect = {"g": 4, "views": {}}
-            obj = _mixin(gq.GatewayQuorumMixin, quorum_section=lambda s: dict(sect), _QUO_STORE=str(store),
-                         _pledge_store=lambda s, name, rec: None)
-            gq._write = lambda cur, path: None
+            obj = _gw_voter(sect, store)
             acts = obj._quorum_view_changed("awgqah", {"l": "a", "target": "h"}, voter, w)
             body = next(a[2] for a in acts if a[0] == "link")
             svc = self.client_services()
@@ -1146,7 +1162,6 @@ class Wire:
         extra = getattr(pp, "GUEST_EXTRA", None)
         if extra is None:
             return None
-        from awgbot.domain.gateway.reserve import quorum as gq
         from awgbot.util.quorum.probe import Info
         gkey = pp.guest_key(DUMMY_RSV_PSK)
         info = Info.from_dict({"hs": 37, "flow": True, "at": "2023-11-14T22:13:00+03:00"})
@@ -1154,9 +1169,7 @@ class Wire:
         for le in (None, 13):
             voter = types.SimpleNamespace(epoch=12, info=lambda: info, said_no=lambda now: None, le=le)
             sect = {"g": 4, "views": {}}
-            obj = _mixin(gq.GatewayQuorumMixin, quorum_section=lambda s: dict(sect), _QUO_STORE=str(self.tmp / "quo.json"),
-                         _pledge_store=lambda s, name, rec: None)
-            gq._write = lambda cur, path: None
+            obj = _gw_voter(sect, self.tmp / "quo.json")
             acts = obj._quorum_view_changed("awgqah", {"l": "a", "target": "h"}, voter, "see")
             body = next(a[2] for a in acts if a[0] == "guest")
             assert ("le" in body) == (le is not None), body

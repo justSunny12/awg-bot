@@ -215,12 +215,11 @@ def test_the_failure_notice_survives_a_reboot_of_the_agent(ag):
 def test_the_failure_event_is_queued_before_the_section_is_written(ag, monkeypatch):
     """Событие — в очереди до записи снятой отметки: сорвалась запись раздела — срыв переезда
     всё равно дойдёт до админа (повтор держит очередь, а не файл раздела)."""
-    from awgbot.agent.gw.reserve import section
     _gave_point(ag)
 
     def broken(data, path=None):
         raise OSError("DUMMY: диск только для чтения")
-    monkeypatch.setattr(section, "_write", broken)
+    monkeypatch.setattr(ag.svc, "_write", broken)             # запись раздела — метод стороны резерва
     with pytest.raises(OSError):
         _state(ag.svc, reason=REASON)
     assert len(_moved_failed(ag.svc)) == 1, "срыв переезда пропал вместе с несостоявшейся записью раздела"

@@ -25,8 +25,11 @@ import pytest
 from awgbot.domain.gateway.reserve import uplink
 from awgbot.domain.services.reserve import inbound_back
 from awgbot.util import nets
+from tests import gwrsvkit
 
 pytestmark = pytest.mark.unit
+
+SIDE = gwrsvkit.side()                      # сторона резерва шлюза: разрешение имени аплинка — её метод
 
 _relay_ip = inbound_back.ReserveInboundBackMixin._relay_host_ip
 
@@ -53,7 +56,7 @@ def hung(monkeypatch):
 
 @pytest.mark.resolve_pool
 @pytest.mark.parametrize("call", [lambda: nets.resolve4("vpn.example.net", 0.3),
-                                  lambda: uplink.resolve("vpn.example.net", 0.3)],
+                                  lambda: SIDE.uplink_resolve("vpn.example.net", 0.3)],
                          ids=["nets", "uplink"])
 def test_a_hung_resolver_is_cut_at_the_timeout_and_the_default_stays(hung, call):
     before = socket.getdefaulttimeout()
@@ -108,7 +111,7 @@ def test_the_resolver_ceiling_stays_within_the_outbound_rule():
 def test_the_first_ipv4_in_resolver_order_is_taken(monkeypatch):
     monkeypatch.setattr(socket, "getaddrinfo", _answer("203.0.113.10", "203.0.113.9", "203.0.113.10"))
     assert nets.resolve4("vpn.example.net") == "203.0.113.10"
-    assert uplink.resolve("vpn.example.net") == "203.0.113.10"
+    assert SIDE.uplink_resolve("vpn.example.net") == "203.0.113.10"
     assert _relay_ip("vpn.example.net") == "203.0.113.10"
 
 
@@ -131,7 +134,7 @@ def test_a_failed_lookup_gives_nothing(err, monkeypatch):
         raise err
     monkeypatch.setattr(socket, "getaddrinfo", fail)
     assert nets.resolve4("vpn.example.net") == ""
-    assert uplink.resolve("vpn.example.net") == ""
+    assert SIDE.uplink_resolve("vpn.example.net") == ""
     assert _relay_ip("vpn.example.net") == ""
 
 

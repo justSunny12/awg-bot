@@ -1,5 +1,5 @@
 """
-quorum.py — часть пакета reserve агента (см. __init__): кворум резерва на
+quorum.py — часть стороны резерва на шлюзе (класс — в `ops`): кворум резерва на
 шлюзе — раздел `quorum` документа конфигурации (файл
 `/var/lib/awg-gw/quorum.json`, 0600: линия, поколение, состав, порог, конфиги
 зондов к основе и к клону, точка, эпоха), интерфейсы зондов в пространстве
@@ -29,62 +29,56 @@ from __future__ import annotations
 
 import json
 import time
+from typing import TYPE_CHECKING
 
 from awgbot.common import livestep
 from awgbot.common.quorum import timing as qt
 
-# прежние имена модуля (STORE_PATH, _read, _write, _point_prev, …) — отсюда же; части класса
-# (раздел документа, диск, взгляд) прежнему классу базами ставит сборка прежнего пути
+# прежние имена модуля (STORE_PATH, _KEEP_KEYS, _point_prev, …) — отсюда же
 from awgbot.agent.gw.reserve.quorum_disk import EPOCH_STEP_MAX
-from awgbot.agent.gw.reserve.quorum_doc import _KEEP_KEYS, STORE_PATH, _point_of_gen, _point_prev, _read, _write
+from awgbot.agent.gw._kit import log
+from awgbot.agent.gw.reserve._ports import Action, Rec
+from awgbot.agent.gw.reserve.quorum_doc import _KEEP_KEYS, STORE_PATH, _point_of_gen, _point_prev
 from awgbot.agent.gw.reserve.section import STORE_LOCK                                 # один замок на reserve.json и quorum.json
-from typing import Any
+from awgbot.common.quorum.probe import Probe, Reply
+from awgbot.common.quorum.voter import Voter
+from awgbot.render import timeutil
 
-# Соседи прежнего слоя: имена ставит сборка прежнего пути при импорте — модуль их не импортирует.
-Probe: Any = None                                   # awgbot.util.quorum.probe.Probe
-Reply: Any = None                                   # awgbot.util.quorum.probe.Reply
-Voter: Any = None                                   # awgbot.util.quorum.voter.Voter
-log: Any = None                                     # awgbot.domain.gateway.base.log
-timeutil: Any = None                                # awgbot.util.timeutil
-quoprobe: Any = None                                # awgbot.infra.quoprobe — в момент вызова
-GatewayQuorumMixin: Any = None                      # прежний класс-примесь: собирает прежний путь
+if TYPE_CHECKING:
+    from awgbot.agent.gw.reserve.ops import GwReserve
 
 APPLY_EVERY_S = 300
 
-__all__ = ["APPLY_EVERY_S", "EPOCH_STEP_MAX", "STORE_PATH", "GatewayQuorumMixin", "_KEEP_KEYS", "_point_of_gen",
-           "_point_prev", "_read", "_write"]
+__all__ = ["APPLY_EVERY_S", "EPOCH_STEP_MAX", "STORE_PATH", "_KEEP_KEYS", "_point_of_gen", "_point_prev"]
 
 
 _QUO_STORE = STORE_PATH
 
 # ── зонды: подъём по разделу ────────────────────────────────────────────
-def quorum_probes_apply(self, force: bool = False) -> dict:
+def quorum_probes_apply(self: "GwReserve", force: bool = False) -> Rec:
     want = self.quorum_probe_ifaces()
     digest = json.dumps(sorted((k, v["conf"]) for k, v in want.items()))
     now = time.monotonic()
-    if not force and self.__dict__.get("_quo_apply_digest") == digest and \
-            not livestep.mono_due(self.__dict__.get("_quo_apply_mono"), now, APPLY_EVERY_S):
+    if not force and self._quo_apply_digest == digest and \
+            not livestep.mono_due(self._quo_apply_mono, now, APPLY_EVERY_S):
         return want
-    self.__dict__["_quo_apply_digest"], self.__dict__["_quo_apply_mono"] = digest, now
-    for name in sorted(set(quoprobe.standing()) - set(want)):
+    self._quo_apply_digest, self._quo_apply_mono = digest, now
+    for name in sorted(set(self.p.probes.standing()) - set(want)):
         try:
-            quoprobe.down(name)
+            self.p.probes.down(name)
             log.info("quorum: зонд %s снят", name)
-        except quoprobe.QuoError as e:
+        except self.p.probes.QuoError as e:
             log.warning("quorum: зонд %s не снят: %s", name, e)
     for name, rec in want.items():
         try:
-            if quoprobe.raised(name, rec["conf"], int(rec.get("port") or 0)):
+            if self.p.probes.raised(name, rec["conf"], int(rec.get("port") or 0)):
                 log.info("quorum: зонд %s поднят", name)
-        except quoprobe.QuoError as e:
+        except self.p.probes.QuoError as e:
             log.warning("quorum: зонд %s не поднялся: %s", name, e)
     return want
 
 # ── правило голосующего ─────────────────────────────────────────────────
-def _gw_qvoters(self) -> dict:
-    return self.__dict__.setdefault("_gw_qvoters", {})
-
-def quorum_tick(self, now: float | None = None) -> list[tuple]:
+def quorum_tick(self: "GwReserve", now: float | None = None) -> list[Action]:
     """Такт голосующего (5 с): интерфейсы, пробы, взгляды → qview."""
     now = time.monotonic() if now is None else now
     if not self.quorum_present():
@@ -99,7 +93,7 @@ def quorum_tick(self, now: float | None = None) -> list[tuple]:
             self._gw_qvoters.pop(name, None)
     sec = self.quorum_section()
     timing = self.quorum_timing()
-    actions: list[tuple] = []
+    actions: list[Action] = []
     for name, rec in want.items():
         v = self._gw_qvoters.get(name)
         if v is None:
@@ -122,24 +116,24 @@ def quorum_tick(self, now: float | None = None) -> list[tuple]:
             elif act == "unpledge":
                 self._pledge_store(name, None)
                 log.info("quorum: обязательство «нет» снято по сроку")
-        due = (self.__dict__.get("_quo_ask_due") or {}).get(name)
+        due = self._quo_ask_due.get(name)
         if due is not None and now >= due:
-            self.__dict__["_quo_ask_due"].pop(name, None)
+            self._quo_ask_due.pop(name, None)
             actions += self._quorum_qview_now(name, rec, v)      # ответ на qask после свежих проб
-    online = bool(self.__dict__.get("_quo_reserve_online"))
-    sess = self.__dict__.get("_quo_guest_session")             # номер сессии от runtime (обрыв между тактами)
-    if online and (not self.__dict__.get("_quo_online_prev") or sess != self.__dict__.get("_quo_session_prev")):
+    online = bool(self._quo_reserve_online)
+    sess = self._quo_guest_session                             # номер сессии от runtime (обрыв между тактами)
+    if online and (not self._quo_online_prev or sess != self._quo_session_prev):
         # новая сессия гостевого канала: текущий взгляд о сервере — первым словом (у резерва взгляды в памяти)
         for name, rec in want.items():
             v = self._gw_qvoters.get(name)
             if v is not None and rec.get("target") == "h" and v.view != "new":
                 actions += self._quorum_qview_now(name, rec, v)
-    self.__dict__["_quo_online_prev"] = online
+    self._quo_online_prev = online
     if online:
-        self.__dict__["_quo_session_prev"] = sess
+        self._quo_session_prev = sess
     return actions
 
-def quorum_reply_in(self, name: str, data: bytes) -> list[tuple]:
+def quorum_reply_in(self: "GwReserve", name: str, data: bytes) -> list[Action]:
     v = self._gw_qvoters.get(name)
     if v is None:
         return []
@@ -153,7 +147,7 @@ def quorum_reply_in(self, name: str, data: bytes) -> list[tuple]:
         r = dataclasses.replace(r, e=int(v.epoch))       # ответ — жизнь лидера, эпоха — нет
         insane = True
     now = time.monotonic()
-    actions: list[tuple] = []
+    actions: list[Action] = []
     fact_before = int(v.fact)
     acts = v.reply_in(r, now)
     if insane:
@@ -175,7 +169,7 @@ def quorum_reply_in(self, name: str, data: bytes) -> list[tuple]:
         actions += self._quorum_le_changed(name, v)
     return actions
 
-def quorum_probe_unsent(self, name: str, data: bytes) -> None:
+def quorum_probe_unsent(self: "GwReserve", name: str, data: bytes) -> None:
     """Проба не ушла из сокета зонда (его ещё нет, ошибка отправки): ответа не ждать,
     время до неё — не молчание лидера (иначе qview{uns} о живом сервере после старта)."""
     v = self._gw_qvoters.get(name)
@@ -183,7 +177,7 @@ def quorum_probe_unsent(self, name: str, data: bytes) -> None:
     if v is not None and p is not None:
         v.unsent(int(p.s), time.monotonic())
 
-def _quorum_view_changed(self, name: str, rec: dict, v: Voter, w: str) -> list[tuple]:
+def _quorum_view_changed(self: "GwReserve", name: str, rec: Rec, v: Voter, w: str) -> list[Action]:
     target = "клон" if rec.get("target") == "r" else "сервер AWG"
     log.info("quorum: %s — %s", target, {"see": "вижу", "sus": "ответ пропущен", "uns": "не вижу"}[w])
     with STORE_LOCK:
@@ -191,7 +185,7 @@ def _quorum_view_changed(self, name: str, rec: dict, v: Voter, w: str) -> list[t
         views = dict(cur.get("views") or {})
         views[name] = {"w": w, "since": timeutil.now_iso(), "target": str(rec.get("target") or "")}
         cur["views"] = views
-        _write(cur, self._QUO_STORE)
+        self._write(cur, self._QUO_STORE)
     if w == "sus":
         return []
     body = {"l": str(rec.get("l") or ""), "g": int(cur.get("g") or 0), "w": w, "since": views[name]["since"], "e": int(v.epoch),
@@ -204,7 +198,7 @@ def _quorum_view_changed(self, name: str, rec: dict, v: Voter, w: str) -> list[t
         self._pledge_store(name, {"e": int(v.epoch), "at": timeutil.now_iso()})
     return self._quorum_guest_view(name, rec, v, body) + [("link", "qview", body), ("push",)]
 
-def quorum_guest_in(self, kind: str, body: dict) -> list[tuple]:
+def quorum_guest_in(self: "GwReserve", kind: str, body: Rec) -> list[Action]:
     """Слово кандидата (резерв по гостевому каналу или свой сервер по каналу
     конфигурации в отъезде, `tgt = r` — о своём клоне): `qstate` — эпоха линии; `qask` — опрос (взгляд сразу
     или после трёх свежих проб); `qtake{e}` — забирает под e + 1; `qrel{e}` —
@@ -260,7 +254,7 @@ def quorum_guest_in(self, kind: str, body: dict) -> list[tuple]:
         return []
     return []
 
-def _quorum_asked(self, name: str, v: Voter, now: float) -> list[tuple]:
+def _quorum_asked(self: "GwReserve", name: str, v: Voter, now: float) -> list[Action]:
     """`qask`: взгляд uns/sus — qview сразу; see и ответ свежее fresh_s — qview{see, i}
     сразу; see со старым ответом — три пробы за ≤ 15 с, qview после них."""
     rec = self.quorum_probe_ifaces().get(name) or {"l": v.l, "target": "h"}
@@ -268,11 +262,11 @@ def _quorum_asked(self, name: str, v: Voter, now: float) -> list[tuple]:
         return self._quorum_qview_now(name, rec, v)
     v.next_probe = now
     v.resends = 0
-    self.__dict__.setdefault("_quo_ask_due", {})[name] = now + 15.0
+    self._quo_ask_due[name] = now + 15.0
     log.info("quorum: опрос кандидата — три свежие пробы основы")
     return []
 
-def _quorum_qview_now(self, name: str, rec: dict, v: Voter) -> list[tuple]:
+def _quorum_qview_now(self: "GwReserve", name: str, rec: Rec, v: Voter) -> list[Action]:
     w = v.view if v.view != "sus" else "uns"
     cur = self.quorum_section()
     body = {"l": str(rec.get("l") or ""), "g": int(cur.get("g") or 0), "w": w,
@@ -286,7 +280,7 @@ def _quorum_qview_now(self, name: str, rec: dict, v: Voter) -> list[tuple]:
         self._pledge_store(name, {"e": int(v.epoch), "at": timeutil.now_iso()})
     return self._quorum_guest_view(name, rec, v, body) + [("link", "qview", body)]
 
-def _quorum_guest_view(self, name: str, rec: dict, v: Voter, body: dict) -> list[tuple]:
+def _quorum_guest_view(self: "GwReserve", name: str, rec: Rec, v: Voter, body: Rec) -> list[Action]:
     """`qview` резерву по гостевому каналу — с полем `le`, если сервер уже отвечал: эпоха, которую он
     назвал в последнем ответе на пробу. Поле — из словаря гостевого канала, своему серверу (канал
     конфигурации) взгляд уходит без него. Отданное `le` — отметкой: по её смене взгляд уходит резерву
@@ -297,16 +291,16 @@ def _quorum_guest_view(self, name: str, rec: dict, v: Voter, body: dict) -> list
     out = dict(body)
     if v.le is not None:
         out["le"] = int(v.le)
-    self.__dict__.setdefault("_quo_le_sent", {})[name] = v.le
+    self._quo_le_sent[name] = v.le
     return [("guest", "qview", out)]
 
-def _quorum_le_changed(self, name: str, v: Voter) -> list[tuple]:
+def _quorum_le_changed(self: "GwReserve", name: str, v: Voter) -> list[Action]:
     """Ответ сервера назвал эпоху, которой резерв от меня ещё не слышал, а взгляд не сменился:
     `qview` резерву с новым `le` — только гостевым каналом и только при «вижу». При другом
     взгляде новое `le` уйдёт со сменой взгляда: «не вижу» заново — это и обязательство «нет»
     заново, а пропуск ответа (`sus`) резерву не говорится вовсе. Эпоха журнала сервера меняется
     при переездах — слово редкое, своего расписания у него нет."""
-    if v.view != "see" or v.le is None or (self.__dict__.get("_quo_le_sent") or {}).get(name) == v.le:
+    if v.view != "see" or v.le is None or self._quo_le_sent.get(name) == v.le:
         return []
     rec = self.quorum_probe_ifaces().get(name) or {"l": v.l, "target": name[-1:]}
     return [a for a in self._quorum_qview_now(name, rec, v) if a[0] == "guest"]

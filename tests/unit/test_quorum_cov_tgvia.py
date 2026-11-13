@@ -28,7 +28,6 @@ import pytest
 
 from awgbot.common import config
 from awgbot.domain.gateway import GatewayServices
-from awgbot.domain.gateway.reserve import store as storemod
 from awgbot.domain.gateway.reserve import tgvia as tgmod
 from awgbot.infra import gwguard
 from awgbot.infra.db import Database
@@ -88,7 +87,7 @@ def _agent(tmp_path) -> GatewayServices:
 @pytest.fixture()
 def agent(tmp_path, net):
     svc = _agent(tmp_path)
-    storemod._write(_section(), svc._RSV_STORE)
+    svc._write(_section(), svc._RSV_STORE)
     return svc
 
 
@@ -130,7 +129,7 @@ def test_the_bypass_goes_on_only_with_a_dead_uplink_a_live_reserve_link_and_the_
     порога или его не было, рукопожатие awgrsv свежее. `unknown` аплинка — не
     «мёртв» (разовый сбой команды), его нет вовсе — решать не по чему."""
     svc = _agent(tmp_path)
-    storemod._write(_section(tg=flag), svc._RSV_STORE)
+    svc._write(_section(tg=flag), svc._RSV_STORE)
     net.hs = {UP: UPLINK[up], "awgrsv": RSV[rsv]}
     net.link = link
     acts = svc.reserve_tgvia_tick(T0)
@@ -214,7 +213,7 @@ def test_an_old_episode_notice_is_not_delivered_in_a_new_episode(agent, net):
 
 def test_without_a_peer_name_the_notice_says_the_reserve(tmp_path, net):
     svc = _agent(tmp_path)
-    storemod._write(_section(peer_name=""), svc._RSV_STORE)
+    svc._write(_section(peer_name=""), svc._RSV_STORE)
     svc.reserve_tgvia_tick(T0)
     (told,) = _tk24(svc)
     assert "reserve" not in told.fields, told.fields
@@ -296,7 +295,7 @@ def test_the_flag_or_the_link_gone_switch_the_bypass_off_at_once(agent, net, wha
     if what == "flag":
         sec = agent.reserve_section()
         sec["tg"] = False
-        storemod._write(sec, agent._RSV_STORE)
+        agent._write(sec, agent._RSV_STORE)
     else:
         net.link = False
     acts = agent.reserve_tgvia_tick(T0 + 1)                   # раньше окна проверки 15 с
@@ -347,7 +346,7 @@ def _pending(agent, **over) -> dict:
     p = {**PENDING, **over}
     sec = agent.reserve_section()
     sec["reresolve_pending"] = p
-    storemod._write(sec, agent._RSV_STORE)
+    agent._write(sec, agent._RSV_STORE)
     return p
 
 

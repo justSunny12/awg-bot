@@ -8,7 +8,7 @@ PSK линка (`pairproto.guest_key`), словарь — `pairproto.GUEST_KIND
 кандидата (`q*`). Переподключение с
 отступом и джиттером; линк восстановился — сразу.
 
-Такт 5 с (`tick`): наблюдатели живости (domain/gateway/reserve/watch) и
+Такт 5 с (`tick`): наблюдатели живости (agent/gw/reserve/watch) и
 исполнение их действий: проба основы по каналу конфигурации, слова резерву,
 пересылка (скрипт линка к резерву), снимок серверу. Заметки о резерве — события
 очереди событий агента: их доставляет она, не этот такт.
@@ -121,10 +121,9 @@ class GuestClient:
             self._writer = writer
             self.online = True
             self._confirmed = True
-            # номер сессии — домену: быстрый обрыв и подъём между тактами кворума флаг online
+            # номер сессии — стороне резерва: быстрый обрыв и подъём между тактами кворума флаг online
             # не покажет, а взгляд о сервере новой сессии сказать надо (у резерва он в памяти)
-            sess = int(self.services.__dict__.get("_quo_guest_session") or 0) + 1
-            self.services.__dict__["_quo_guest_session"] = sess
+            self.services.reserve_guest_session_opened()
             log.info("гостевой канал: сессия с резервом открыта (%s:%s)", host, port)
             await self._handle(msg)
             while True:
@@ -248,10 +247,9 @@ async def _one(services, act: tuple) -> None:
         await asyncio.to_thread(rsvlink.run, "tg", str(act[1]))
         await _renew_session(check=str(act[1]) == "on")
     elif kind == "reresolve":
-        from awgbot.domain.gateway.reserve import uplink
         p = dict(act[1] or {})
-        res = await asyncio.to_thread(uplink.reresolve_now, str(p.get("name") or ""), str(p.get("expect") or ""),
-                                      str(p.get("why") or ""), int(p.get("move") or 0))
+        res = await asyncio.to_thread(services.uplink_reresolve_now, str(p.get("name") or ""),
+                                      str(p.get("expect") or ""), str(p.get("why") or ""), int(p.get("move") or 0))
         if hasattr(services, "reserve_reresolve_done"):
             await asyncio.to_thread(services.reserve_reresolve_done, p, str(res or ""))
     elif kind == "tg_assert":
@@ -296,7 +294,13 @@ async def tick(services, bot=None, *, send=None) -> None:
         c.wake()
     await run_actions(services, actions)
     if c is not None:
-        services.__dict__["_quo_reserve_online"] = bool(c.online)
+        services.reserve_guest_online(bool(c.online))
+
+
+async def uplink_tick(services) -> None:
+    """Проход перерезолва аплинка из планировщика агента (своё задание, раз в минуту с
+    джиттером): адрес для пользователей переехал — аплинк идёт на новый адрес сам."""
+    await asyncio.to_thread(services.uplink_reresolve)
 
 
 _quo_q: tuple[object, asyncio.Lock] | None = None   # (петля, замок очереди слов кворума)
@@ -332,7 +336,7 @@ async def quorum_tick(services, bot=None, *, send=None) -> None:
     if send is not None:
         _send = send
     c = client()
-    services.__dict__["_quo_reserve_online"] = bool(c is not None and c.online)
+    services.reserve_guest_online(bool(c is not None and c.online))
     try:
         from awgbot.runtime import quorum as _quorum
 

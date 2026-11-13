@@ -35,10 +35,10 @@ AGENT = "awgbot/agent/"
 RESERVE = "awgbot/agent/reserve/"
 
 # имён `имя: Any = None` уровня модуля, по модулям агента — только вниз
-INJECTED = {"awgbot/agent/backups": 18, "awgbot/agent/channels": 33, "awgbot/agent/gw": 41,
-            "awgbot/agent/reserve": 383, "awgbot/agent/updates": 7}
+INJECTED = {"awgbot/agent/backups": 18, "awgbot/agent/channels": 33, "awgbot/agent/reserve": 383,
+            "awgbot/agent/updates": 7}
 # функций уровня модуля над чужим `self`, по модулям агента — только вниз
-FOREIGN_SELF = {"awgbot/agent/channels": 34, "awgbot/agent/gw": 71, "awgbot/agent/reserve": 866}
+FOREIGN_SELF = {"awgbot/agent/channels": 34, "awgbot/agent/reserve": 866}
 # обращений `self.<функция другого подпакета резерва>`, по подпакету, откуда зовут, — только вниз
 SIBLING_CALLS = {"awgbot/agent/reserve/guest": 24, "awgbot/agent/reserve/journal": 292,
                  "awgbot/agent/reserve/move": 411, "awgbot/agent/reserve/opening": 70,

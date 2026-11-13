@@ -26,7 +26,6 @@ import pytest
 
 from awgbot.core.os import netns as core_netns
 from awgbot.core.os.host import Done
-from awgbot.domain.gateway.reserve import uplink as upmod
 from awgbot.infra.gwguard import rsv as rsvlink
 from awgbot.runtime import guestlink, tgsession
 from awgbot.runtime import quorum as rq
@@ -128,9 +127,10 @@ async def test_a_silent_telegram_after_switching_on_does_not_break_the_actions(a
     done = []
 
     class _Svc:
+        uplink_reresolve_now = staticmethod(lambda *a, **k: "set")
+
         def reserve_reresolve_done(self, p, res):
             done.append(res)
-    monkeypatch.setattr(upmod, "reresolve_now", lambda *a, **k: "set")
     await guestlink.run_actions(_Svc(), [("tg", "on"), ("reresolve", {"name": "vpn.example.org", "expect": "198.51.100.7"})])
     assert done == ["set"], "молчащий getMe оборвал следующие действия"
 
@@ -160,9 +160,10 @@ async def test_a_failing_mark_script_does_not_stop_the_rest(agent_rt, monkeypatc
 
 async def test_the_reresolve_asks_the_record_and_reports_the_result(monkeypatch):
     calls, done = [], []
-    monkeypatch.setattr(upmod, "reresolve_now", lambda *a, **k: calls.append(a) or "same")
 
     class _Svc:
+        uplink_reresolve_now = staticmethod(lambda *a, **k: calls.append(a) or "same")
+
         def reserve_reresolve_done(self, p, res):
             done.append((p, res))
     p = {"name": "vpn-a.example.org", "expect": "198.51.100.7", "why": "переезд", "move": 3}
@@ -173,9 +174,10 @@ async def test_the_reresolve_asks_the_record_and_reports_the_result(monkeypatch)
 
 async def test_a_reresolve_with_a_garbage_reason_still_reports(monkeypatch):
     done = []
-    monkeypatch.setattr(upmod, "reresolve_now", lambda *a, **k: None)
 
     class _Svc:
+        uplink_reresolve_now = staticmethod(lambda *a, **k: None)
+
         def reserve_reresolve_done(self, p, res):
             done.append(res)
     await guestlink.run_actions(_Svc(), [("reresolve", None)])

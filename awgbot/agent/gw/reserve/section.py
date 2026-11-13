@@ -1,5 +1,5 @@
 """
-section.py — часть пакета reserve агента (см. __init__): раздел `reserve`
+section.py — часть стороны резерва на шлюзе (класс — в `ops`): раздел `reserve`
 документа конфигурации на шлюзе — файл `/var/lib/awg-gw/reserve.json` (0600:
 конфиг линка к резерву, адрес основы, состояние пересылки от основы с номером
 переезда, адрес и имя резерва, имя записи, имя и слот основы, флаг `tg`;
@@ -36,23 +36,20 @@ import os
 import threading
 from datetime import datetime
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
+from awgbot.agent.gw._kit import log
+from awgbot.agent.gw.reserve._ports import Action, Rec
 from awgbot.agent.kernel.clock import STORE_TZ
 from awgbot.proto import events as ev
 from awgbot.proto import events_load
 from awgbot.common import livestep
+from awgbot.common.gwchan import gwcfg
+from awgbot.render import timeutil
 from awgbot.render.gateway import doc as _doc_words
-from typing import Any
 
-# Соседи прежнего слоя: имена ставит сборка прежнего пути при импорте — модуль их не импортирует.
-jsonfile: Any = None                                # awgbot.util.jsonfile
-log: Any = None                                     # awgbot.domain.gateway.base.log
-rsvlink: Any = None                                 # awgbot.infra.gwguard.rsv
-timeutil: Any = None                                # awgbot.util.timeutil
-TG_OUT4: Any = None                                 # awgbot.infra.nftguard.common.TG_OUT4
-gwcfg: Any = None                                   # awgbot.domain.gwcfg — в момент вызова
-gwguard: Any = None                                 # awgbot.infra.gwguard — в момент вызова
-ReserveStoreMixin: Any = None                       # прежний класс-примесь: собирает прежний путь
+if TYPE_CHECKING:
+    from awgbot.agent.gw.reserve.ops import GwReserve
 
 
 STORE_PATH = Path("/var/lib/awg-gw/reserve.json")
@@ -62,12 +59,12 @@ STORE_PATH = Path("/var/lib/awg-gw/reserve.json")
 STORE_LOCK = threading.RLock()
 
 
-def _read(path: Path = STORE_PATH) -> dict:
-    return jsonfile.read_dict(path)
+def _read(self: "GwReserve", path: Path = STORE_PATH) -> Rec:
+    return self.p.files.read_dict(path)
 
 
-def _write(data: dict, path: Path = STORE_PATH) -> None:
-    jsonfile.write(path, data)
+def _write(self: "GwReserve", data: Rec, path: Path = STORE_PATH) -> None:
+    self.p.files.write(path, data)
 
 
 # своё о ходе дел в reserve.json — переживает каждый новый документ; `pending_notes` — прежняя
@@ -79,13 +76,13 @@ _KEEP_KEYS = ("open_at", "share_given_at", "share_move", "reserve_state_at", "mo
 
 _RSV_STORE = STORE_PATH
 
-def reserve_section(self) -> dict:
-    return _read(self._RSV_STORE)
+def reserve_section(self: "GwReserve") -> Rec:
+    return self._read(self._RSV_STORE)
 
-def reserve_present(self) -> bool:
+def reserve_present(self: "GwReserve") -> bool:
     return bool(self.reserve_section().get("conf"))
 
-def reserve_print(self) -> str:
+def reserve_print(self: "GwReserve") -> str:
     """Отпечаток стоящего раздела — в снимок (`cfg.reserve`): все поля, которые сервер кладёт
     в свой отпечаток, — и имя второго сервера (`peer_name`). Без него отпечаток не сходился с
     серверным никогда: карточка шлюза держала «расходится с выданной … применятся сами»."""
@@ -100,7 +97,7 @@ def reserve_print(self) -> str:
                                 "peer_name": sec.get("peer_name") or ""})
 
 # ── применение раздела ──────────────────────────────────────────────────
-def reserve_apply(self, checked: dict | None) -> dict:
+def reserve_apply(self: "GwReserve", checked: Rec | None) -> Rec:
     """Раздел из документа (проверенный) или None — раздела у сервера нет.
     {"changed": bool, "note": str}."""
     cur = self.reserve_section()
@@ -115,14 +112,14 @@ def reserve_apply(self, checked: dict | None) -> dict:
     # переподнял бы линк и закрыл администратору вход через него
     admins = list(cur.get("admins") or []) if known is None else known
     # адреса админов сменились — тоже повод переподнять: набор rsv_admin4 заполняет только --up
-    link_changed = cur.get("conf") != conf or not rsvlink.present() or cur.get("admins") != admins
+    link_changed = cur.get("conf") != conf or not self.p.link.present() or cur.get("admins") != admins
     note, up_err = "", None
     if link_changed:
         try:
-            rsvlink.up(conf, admins)                         # скрипт — вне замка: до 120 с
+            self.p.link.up(conf, admins)                         # скрипт — вне замка: до 120 с
             note = _doc_words.RESERVE_UP if not cur.get("conf") else _doc_words.RESERVE_REUP
             log.info("reserve: линк к резерву %s", "поднят" if not cur.get("conf") else "переподнят")
-        except rsvlink.RsvError as e:
+        except self.p.link.RsvError as e:
             # временный отказ (имя резерва не резолвится, модуль ещё не собран): раздел принят,
             # подъём повторит такт — иначе сервер считал бы раздел отвергнутым до смены отпечатка
             up_err = str(e)
@@ -130,6 +127,7 @@ def reserve_apply(self, checked: dict | None) -> dict:
             log.warning("reserve: линк к резерву не поднялся: %s — повтор тактом", e)
     with STORE_LOCK:
         cur = self.reserve_section()                      # свежий: пока поднимался линк, такт и слова писали своё
+        new: Rec
         new = {"conf": conf,
                "state": str(checked.get("state") or "idle"), "move": int(checked.get("move") or 0),
                "self": str(checked.get("self") or ""), "name": str(checked.get("name") or ""),
@@ -153,22 +151,22 @@ def reserve_apply(self, checked: dict | None) -> dict:
             new["reresolved"] = {**done, "back": new["move"]}
         if link_changed and up_err is None:
             new.pop("link_pending", None)
-        elif link_changed:
+        elif link_changed and up_err is not None:
             new["link_pending"] = up_err[:200]
             new["link_retry_mono"] = 0.0
-        _write(new, self._RSV_STORE)
+        self._write(new, self._RSV_STORE)
     # пересылку по новому разделу решает такт (≤ 5 с): здесь её действия исполнить некому —
     # решение отсюда записало бы «открыта» и «Т-РА3 объявлено» без открытия и без уведомления
     return {"changed": changed, "note": note}
 
-def reserve_link_retry_tick(self, now: float | None = None) -> list[tuple]:
+def reserve_link_retry_tick(self: "GwReserve", now: float | None = None) -> list[Action]:
     """Линк к резерву не поднялся при применении раздела (или пропал с хоста):
     повтор раз в минуту, пока не встанет; встал — снимок серверу."""
     import time as _t
     cur = self.reserve_section()
     if not cur.get("conf"):
         return []
-    if not cur.get("link_pending") and rsvlink.present():
+    if not cur.get("link_pending") and self.p.link.present():
         return []
     now = _t.monotonic() if now is None else now
     if not livestep.mono_due(cur.get("link_retry_mono"), now, 60):
@@ -176,11 +174,11 @@ def reserve_link_retry_tick(self, now: float | None = None) -> list[tuple]:
     with STORE_LOCK:
         fresh = self.reserve_section()
         fresh["link_retry_mono"] = now
-        _write(fresh, self._RSV_STORE)
+        self._write(fresh, self._RSV_STORE)
     err = ""
     try:
-        rsvlink.up(str(cur["conf"]), self._reserve_admin_ips())    # скрипт — вне замка
-    except rsvlink.RsvError as e:
+        self.p.link.up(str(cur["conf"]), self._reserve_admin_ips())    # скрипт — вне замка
+    except self.p.link.RsvError as e:
         err = str(e)
     with STORE_LOCK:
         fresh = self.reserve_section()
@@ -190,59 +188,59 @@ def reserve_link_retry_tick(self, now: float | None = None) -> list[tuple]:
             fresh["link_pending"] = err[:200]
         else:
             fresh.pop("link_pending", None)
-        _write(fresh, self._RSV_STORE)
+        self._write(fresh, self._RSV_STORE)
     if err:
         log.info("reserve: линк к резерву всё ещё не поднимается: %s", err)
         return []
     log.info("reserve: линк к резерву поднят повтором")
     return [("push",)]
 
-def reserve_counters_cached(self) -> tuple[int, int] | None:
+def reserve_counters_cached(self: "GwReserve") -> tuple[int, int] | None:
     """(rx, tx) линка к резерву — один раз на такт (такт и панель спрашивают
     порознь); такт сбрасывает кэш в начале (`reserve_counters_reset`)."""
-    cache = self.__dict__.get("_rsv_counters")
+    cache = self._rsv_counters
     if cache is not None:
         return cache
-    c = rsvlink.counters()
-    self.__dict__["_rsv_counters"] = c
+    c = self.p.link.counters()
+    self._rsv_counters = c
     return c
 
-def reserve_counters_reset(self) -> None:
-    self.__dict__["_rsv_counters"] = None
+def reserve_counters_reset(self: "GwReserve") -> None:
+    self._rsv_counters = None
 
-def reserve_remove(self) -> None:
+def reserve_remove(self: "GwReserve") -> None:
     cur = self.reserve_section()
     if cur:
         # раздел снят — с ним кончились и переезд, и обход через резерв: ждущие заметки о них — неправда
-        _moved_withdraw(self, cur)
+        self._moved_withdraw(cur)
         since = str(cur.get("tg_since") or "")
         if since:
-            self.agent.events.withdraw(_thread_of(ev.evt_gateway_tg_via_reserve, {"since": since}))
+            self.events.withdraw(_thread_of(ev.evt_gateway_tg_via_reserve, {"since": since}))
     try:
-        rsvlink.remove()
-    except rsvlink.RsvError as e:
+        self.p.link.remove()
+    except self.p.link.RsvError as e:
         log.warning("reserve: линк к резерву не снят: %s", e)
     try:
         os.unlink(str(self._RSV_STORE))
     except OSError:
         pass
 
-def _reserve_admin_ips_known(self) -> list[str] | None:
+def _reserve_admin_ips_known(self: "GwReserve") -> list[str] | None:
     """Адреса устройств администратора из юнита обвязки; None — core не ответил."""
-    raw = gwguard.unit_env_known("ADMIN_IPS")
+    raw = self.p.guard.unit_env_known("ADMIN_IPS")
     if raw is None:
         return None
     return [a.strip() for a in raw.replace(",", " ").split() if a.strip()]
 
-def _reserve_admin_ips(self) -> list[str]:
+def _reserve_admin_ips(self: "GwReserve") -> list[str]:
     try:
-        raw = gwguard.unit_env("ADMIN_IPS")
+        raw = self.p.guard.unit_env("ADMIN_IPS")
     except Exception:                                     # noqa: BLE001
         raw = ""
     return [a.strip() for a in str(raw or "").replace(",", " ").split() if a.strip()]
 
 # ── состояние резерва и пересылка ───────────────────────────────────────
-def reserve_state_in(self, state: str, move: int, reason: str = "", e: int = 0) -> list[tuple]:
+def reserve_state_in(self: "GwReserve", state: str, move: int, reason: str = "", e: int = 0) -> list[Action]:
     """`state{state, move[, reason]}` от резерва по гостевому каналу. `idle` с
     причиной после отданной этим шлюзом точки — переезд не состоялся: Т-РА5."""
     if not self.reserve_section() or state not in ("serving", "idle"):
@@ -258,7 +256,7 @@ def reserve_state_in(self, state: str, move: int, reason: str = "", e: int = 0) 
             return []
     return self.reserve_forward_decide()
 
-def _state_in_locked(self, state: str, move: int, reason: str) -> bool:
+def _state_in_locked(self: "GwReserve", state: str, move: int, reason: str) -> bool:
     """Слово резерва — в раздел; ответ — раздел есть."""
     cur = self.reserve_section()
     if not cur:
@@ -273,15 +271,15 @@ def _state_in_locked(self, state: str, move: int, reason: str) -> bool:
         cur["reresolved"] = {**done, "away": int(move)}
     cur["reserve_state"], cur["reserve_move"] = state, int(move)
     cur["reserve_state_at"] = timeutil.now_iso()
-    _write(cur, self._RSV_STORE)
+    self._write(cur, self._RSV_STORE)
     return True
 
-def _share_mark_state(self, cur: dict, state: str, move: int, reason: str) -> None:
+def _share_mark_state(self: "GwReserve", cur: Rec, state: str, move: int, reason: str) -> None:
     """Отметка отданной точки и слово `state` резерва. Попытка, взявшая точку, — первый
     `serving` после неё (номер пакета — `share_move`); её срыв — `idle` с причиной: Т-РА5.
     Попытка кончилась без срыва (возврат, пересылка хвоста — `idle` без причины после
     `serving`) или сорвалась другая — отметка снимается молча: чужой срыв позже — не мой."""
-    sm = cur.get("share_move")
+    sm: Any = cur.get("share_move")
     bound = sm not in (None, "")
     if state == "serving":
         if not bound:
@@ -297,7 +295,7 @@ def _share_mark_state(self, cur: dict, state: str, move: int, reason: str) -> No
         # в очередь — до записи снятой отметки: событие не теряется, если запись раздела сорвётся;
         # доставку и её повтор (бот агента ходит по аплинку, который сейчас может молчать) держит
         # очередь
-        self.agent.events.emit(ev.evt_gateway_reserve_move_failed, "", {
+        self.events.emit(ev.evt_gateway_reserve_move_failed, "", {
             "reserve": str(cur.get("name") or ""), "reason": str(reason), **({"since": since} if since else {})})
     cur["share_given_at"], cur["share_move"] = "", None
 
@@ -312,34 +310,34 @@ def _moment(iso: str) -> str:
     return (at if at.tzinfo is not None else at.replace(tzinfo=STORE_TZ)).isoformat()
 
 
-def _thread_of(kind: str, fields: dict) -> str:
+def _thread_of(kind: str, fields: Rec) -> str:
     """Нить события по каталогу — тот ключ, что очередь дала ему при выпуске."""
     thread = events_load.catalog()[kind].resolved().thread
     return thread.key(fields) if thread is not None else ""
 
 
-def _moved_withdraw(self, cur: dict) -> None:
+def _moved_withdraw(self: "GwReserve", cur: Rec) -> None:
     """Переезд кончился (пересылка закрыта или закрывается, раздел снят): ждущая заметка о нём
     (Т-РА3) — снята. Объявленный переезд — `moved_told`: его номер и есть нить заметки. Снятая
     нить помнится до следующей заметки: такт решает о пересылке каждые 5 с, а запись в очередь
     на каждом — лишняя; после перезапуска агента — одно снятие на всякий случай."""
     told = cur.get("moved_told")
-    if told in (None, "") or self.__dict__.get("_rsv_moved_withdrawn") == int(told):
+    if told in (None, "") or self._rsv_moved_withdrawn == int(told):
         return
-    self.agent.events.withdraw(_thread_of(ev.evt_gateway_users_moved_to_reserve, {"move": int(told)}))
-    self.__dict__["_rsv_moved_withdrawn"] = int(told)
+    self.events.withdraw(_thread_of(ev.evt_gateway_users_moved_to_reserve, {"move": int(told)}))
+    self._rsv_moved_withdrawn = int(told)
 
-def reserve_share_released(self) -> None:
+def reserve_share_released(self: "GwReserve") -> None:
     """`qrel` кандидата: «не забираю». Попытка с моей точкой ещё не началась (`serving` не
     было) — и не начнётся: отметка снимается; началась — её исход скажет `state`."""
     with STORE_LOCK:
         cur = self.reserve_section()
         if cur.get("share_given_at") and cur.get("share_move") in (None, ""):
             cur["share_given_at"], cur["share_move"] = "", None
-            _write(cur, self._RSV_STORE)
+            self._write(cur, self._RSV_STORE)
             log.info("reserve: кандидат не забирает — отметка отданной точки снята")
 
-def reserve_forward_decide(self) -> list[tuple]:
+def reserve_forward_decide(self: "GwReserve") -> list[Action]:
     """Открыть или закрыть пересылку с `awgrsv` по правилу раздела; действия
     для runtime: [("open", [подсети])] / [("close",)] / [] — без смены ничего."""
     cur = self.reserve_section()
@@ -350,14 +348,14 @@ def reserve_forward_decide(self) -> list[tuple]:
     with STORE_LOCK:
         return self._forward_decide_locked(fact)
 
-def _forward_decide_locked(self, fact: bool | None) -> list[tuple]:
+def _forward_decide_locked(self: "GwReserve", fact: bool | None) -> list[Action]:
     cur = self.reserve_section()
     if not cur:
         return []
     want_open = False
     primary_away = cur.get("state") == "away"
     reserve_serving = cur.get("reserve_state") == "serving"
-    is_open = rsvlink.is_open()
+    is_open = self.p.link.is_open()
     if primary_away:
         want_open = True
     elif reserve_serving:
@@ -371,7 +369,7 @@ def _forward_decide_locked(self, fact: bool | None) -> list[tuple]:
     if want_open and not is_open:
         srcs = self._reserve_sources()
         cur["open_at"] = timeutil.now_iso()
-        _write(cur, self._RSV_STORE)
+        self._write(cur, self._RSV_STORE)
         log.info("reserve: пересылка с awgrsv открыта для %s", ",".join(srcs))
         if hasattr(self, "_moved_notice"):
             self._moved_notice()                          # Т-РА3 — при любом открытии, не только по слову state
@@ -380,13 +378,13 @@ def _forward_decide_locked(self, fact: bool | None) -> list[tuple]:
         # пересылка закрыта или закрывается — переезд кончился, ждущая заметка о нём уже неправда:
         # снята в той же блокировке, где решено (заметка, выпущенная открытием, не уйдёт после
         # закрытия — и после закрытия мимо этого решения: перезапуск обвязки, руками)
-        _moved_withdraw(self, cur)
+        self._moved_withdraw(cur)
     if not want_open and is_open:
         log.info("reserve: пересылка с awgrsv закрыта")
         return [("close",)]
     return []
 
-def _reserve_sources(self) -> list[str]:
+def _reserve_sources(self: "GwReserve") -> list[str]:
     """Что пускать с `awgrsv` при открытой пересылке: все AllowedIPs стороны зоны
     из конфига линка — адрес зоны (с него идут зонды живости бота основы) и
     все подсети туннеля основы (основная и окно переезда профилей); конфига
@@ -395,28 +393,27 @@ def _reserve_sources(self) -> list[str]:
     cur = self.reserve_section()
     m = re.search(r"(?m)^\s*AllowedIPs\s*=\s*(.+)$", str(cur.get("conf") or ""))
     nets = [x.strip() for x in m.group(1).split(",") if x.strip()] if m else []
-    nets = [n for n in nets if n not in TG_OUT4]          # диапазоны Telegram — путь агента наружу, не источники
+    nets = [n for n in nets if n not in self.p.tg_nets]          # диапазоны Telegram — путь агента наружу, не источники
     if nets:
         return nets
     try:
-        net = str(gwguard.unit_env("CLIENT_SUBNET") or "").strip()
+        net = str(self.p.guard.unit_env("CLIENT_SUBNET") or "").strip()
     except Exception:                                     # noqa: BLE001
         net = ""
     return [net] if net else []
 
-def reserve_record_fact(self) -> bool:
+def reserve_record_fact(self: "GwReserve") -> bool | None:
     """Запись для пользователей основы указывает на адрес резерва — факт у
     авторитетного сервера (кэш в record.py)."""
-    from awgbot.agent.gw.reserve import record
     cur = self.reserve_section()
     name = str(cur.get("record") or "")
     target = str(cur.get("peer_host") or "")
     if not name or not target:
         return False
-    return record.points_to(name, target)                 # None — не прочиталось и кэша нет
+    return self.record_points_to(name, target)                 # None — не прочиталось и кэша нет
 
 # ── панель (Т-РА1) ──────────────────────────────────────────────────────
-def reserve_panel_view(self) -> dict:
+def reserve_panel_view(self: "GwReserve") -> Rec:
     """Строка панели и здоровье: имя резерва, связь по awgrsv (ok | suspect |
     down | absent, с какого момента), пересылка, счётчики линка, точка ключа кворума.
     Пусто — раздела нет."""
@@ -426,24 +423,24 @@ def reserve_panel_view(self) -> dict:
     seen, since = self.reserve_seen() if hasattr(self, "reserve_seen") else ("", "")
     c = self.reserve_counters_cached() or (0, 0)
     return {"name": str(cur.get("name") or ""), "peer_name": str(cur.get("peer_name") or ""), "seen": seen or "absent", "since": since,
-            "open": rsvlink.is_open(), "state": str(cur.get("reserve_state") or "idle"),
+            "open": self.p.link.is_open(), "state": str(cur.get("reserve_state") or "idle"),
             "since_open": str(cur.get("open_at") or ""), "rx": int(c[0]), "tx": int(c[1]),
             "share": self._quorum_point_present(),             # «часть ключа» — точка ключа кворума
             "tg_via": bool(cur.get("tg_via")), "tg_since": str(cur.get("tg_since") or ""),   # Т-К23
             "uplink_ip": self._uplink_conf_ip(), "primary": str(cur.get("self") or "")}    # Т-К27
 
-def _quorum_point_present(self) -> bool:
+def _quorum_point_present(self: "GwReserve") -> bool:
     """Точка ключа кворума лежит в разделе quorum документа, в разделе reserve её нет."""
     sec = self.quorum_section() if hasattr(self, "quorum_section") else {}
     return bool((sec.get("point") or {}).get("y"))
 
-def _uplink_conf_ip() -> str:
+def _uplink_conf_ip(self: "GwReserve") -> str:
     """Endpoint аплинка в конфиге — адрес, а не имя: за переездом не пойдёт (Т-К27);
     конфиг читается с диска, сети не трогает. Пусто — имя или аплинка нет."""
     from awgbot.common import config
     from awgbot.agent.gw.reserve import uplink
     try:
-        iface = config.GW_UPLINK_IF or gwguard.uplink_interface()
+        iface = config.GW_UPLINK_IF or self.p.guard.uplink_interface()
     except Exception:                                     # noqa: BLE001
         iface = ""
     if not iface:
@@ -452,13 +449,13 @@ def _uplink_conf_ip() -> str:
     return host if host and uplink.is_ip(host) else ""
 
 # ── снимок для сервера ──────────────────────────────────────────────────
-def reserve_snapshot(self) -> dict | None:
+def reserve_snapshot(self: "GwReserve") -> Rec | None:
     """Поле `rsv` снимка: связь с резервом, пересылка, состояние резерва. None — раздела нет."""
     cur = self.reserve_section()
     if not cur:
         return None
     seen, since = self.reserve_seen() if hasattr(self, "reserve_seen") else ("", "")
-    return {"seen": seen or "absent", "since": since, "open": rsvlink.is_open(),
+    return {"seen": seen or "absent", "since": since, "open": self.p.link.is_open(),
             "state": str(cur.get("reserve_state") or "idle")}
 
 

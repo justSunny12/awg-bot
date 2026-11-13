@@ -52,6 +52,10 @@ class _Gateway:
     def __init__(self, port: int, slot: int = 1):
         self.port, self.slot = port, slot
         self.got: list[tuple] = []
+        self.sessions = 0
+
+    def reserve_guest_session_opened(self):
+        self.sessions += 1                                # открытую сессию исполнитель называет стороне резерва
 
     def reserve_guest_target(self):
         return "127.0.0.1", self.port

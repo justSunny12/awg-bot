@@ -12,10 +12,18 @@ import sys
 
 from awgbot.agent.channels.telegram.gwvia import tgvia as _m
 from awgbot.domain.services.reserve import _wire
+from awgbot.util import jsonfile
 
+
+def _write(data: dict, path) -> None:
+    """Запись раздела reserve.json для тел обхода: они ещё исполняются на объекте сервисов, а
+    запись стороны резерва — её метод над портом файлов. Файл, замок и способ записи — те же."""
+    jsonfile.write(path, data)
+
+
+_m._write = _write
 _wire.inject(_m, {
     'STORE_LOCK': ('awgbot.domain.gateway.reserve.store', 'STORE_LOCK'),
-    '_write': ('awgbot.domain.gateway.reserve.store', '_write'),
     '_thread_of': ('awgbot.domain.gateway.reserve.store', '_thread_of'),
     'log': ('awgbot.domain.gateway.base', 'log'),
     'timeutil': ('awgbot.util', 'timeutil'),

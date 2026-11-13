@@ -1,5 +1,5 @@
 """
-vote.py — часть пакета reserve агента (см. __init__): гостевой канал со
+vote.py — часть стороны резерва на шлюзе (класс — в `ops`): гостевой канал со
 стороны шлюза — словарь `pairproto.GUEST_KINDS`: `hello{slot, caps}` в начале
 сессии, `pong` на `ping`; входящие `state`, `ping` и слова кворума (`q*` —
 quorum.py). Взгляд шлюза на сервер AWG — только зонд кворума (`qview` первым
@@ -8,27 +8,29 @@ quorum.py). Взгляд шлюза на сервер AWG — только зо�
 """
 from __future__ import annotations
 
-from awgbot.proto import events as ev
-from typing import Any
+from typing import TYPE_CHECKING
 
-# Соседи прежнего слоя: имена ставит сборка прежнего пути при импорте — модуль их не импортирует.
-log: Any = None                                     # awgbot.domain.gateway.base.log
-timeutil: Any = None                                # awgbot.util.timeutil
-ReserveVoteMixin: Any = None                        # прежний класс-примесь: собирает прежний путь
+from awgbot.agent.gw._kit import log
+from awgbot.agent.gw.reserve._ports import Action, Rec
+from awgbot.proto import events as ev
+from awgbot.render import timeutil
+
+if TYPE_CHECKING:
+    from awgbot.agent.gw.reserve.ops import GwReserve
 
 
 GW_CAPS: tuple[str, ...] = ("rsv1", "quo1", "rsvtg1")   # quo1 — кворум: зонды, взгляды, точка ключа кворума;
                                                           # rsvtg1 — выход в Telegram через awgrsv при мёртвом аплинке
 
 
-def reserve_guest_hello_body(self) -> dict | None:
+def reserve_guest_hello_body(self: "GwReserve") -> Rec | None:
     """Тело hello гостевого канала; None — раздела резерва нет."""
     cur = self.reserve_section()
     if not cur:
         return None
     return {"slot": int(cur.get("slot") or 0), "caps": list(GW_CAPS)}
 
-def reserve_guest_channel_key(self) -> bytes:
+def reserve_guest_channel_key(self: "GwReserve") -> bytes:
     """Ключ подписи гостевого канала — из PSK линка к резерву."""
     import re
     from awgbot.agent.kernel import chankeys
@@ -36,14 +38,14 @@ def reserve_guest_channel_key(self) -> bytes:
     m = re.search(r"(?m)^\s*PresharedKey\s*=\s*(\S+)", conf)
     return chankeys.guest_key(m.group(1)) if m else b""
 
-def reserve_guest_target(self) -> tuple[str, int]:
+def reserve_guest_target(self: "GwReserve") -> tuple[str, int]:
     """(адрес стороны зоны, порт гостевого канала)."""
     from awgbot.common import settings
     cur = self.reserve_section()
     port = int(cur.get("chan") or 0) or int(settings.get_int("app.gateway.guest_channel_port", 8787) or 8787)
     return str(cur.get("peer_addr") or ""), port
 
-def reserve_guest_in(self, kind: str, body: dict) -> list[tuple]:
+def reserve_guest_in(self: "GwReserve", kind: str, body: Rec) -> list[Action]:
     """Сообщение резерва по гостевому каналу → действия (как в watch)."""
     self.reserve_guest_word()
     if kind == "ping":
@@ -59,7 +61,18 @@ def reserve_guest_in(self, kind: str, body: dict) -> list[tuple]:
         return self.quorum_guest_in(kind, body)           # кворум: qask, qtake, qrel, qneed, qpause, qstate
     return []
 
-def _moved_notice(self) -> None:
+def reserve_guest_session_opened(self: "GwReserve") -> None:
+    """Исполнитель гостевого канала открыл сессию с резервом. Номер сессии — такту голосующего:
+    быстрый обрыв и подъём между тактами отметка «на связи» не покажет, а взгляд о сервере новой
+    сессии сказать надо (у резерва он в памяти)."""
+    self._quo_guest_session = int(self._quo_guest_session or 0) + 1
+
+def reserve_guest_online(self: "GwReserve", online: bool) -> None:
+    """Исполнитель гостевого канала: сессия с резервом сейчас открыта или нет — панели (Т-К17)
+    и такту голосующего."""
+    self._quo_reserve_online = bool(online)
+
+def _moved_notice(self: "GwReserve") -> None:
     """Т-РА3: пересылка открылась — пользователи переехали. По своему взгляду зонда на
     сервер AWG: «не вижу» — громкое событие с письмом (`dead`); «вижу» — без звука (`seen`,
     Т-РА3б: так решило большинство). Зовёт его только открытие пересылки."""
@@ -67,8 +80,8 @@ def _moved_notice(self) -> None:
     with STORE_LOCK:
         self._moved_notice_locked()
 
-def _moved_notice_locked(self) -> None:
-    from awgbot.agent.gw.reserve.section import _moment, _write
+def _moved_notice_locked(self: "GwReserve") -> None:
+    from awgbot.agent.gw.reserve.section import _moment
     cur = self.reserve_section()
     move = int(cur.get("reserve_move") or 0)
     if cur.get("moved_told") == move and move:
@@ -86,9 +99,9 @@ def _moved_notice_locked(self) -> None:
     # доставку и повтор (бот агента ходит по аплинку, который сейчас может молчать) держит очередь,
     # нить переезда снимает закрытие пересылки
     if sees:
-        self.agent.events.emit(ev.evt_gateway_users_moved_to_reserve, "seen", fields)
+        self.events.emit(ev.evt_gateway_users_moved_to_reserve, "seen", fields)
     else:
-        self.agent.events.emit(ev.evt_gateway_users_moved_to_reserve, "dead", fields)
-    self.__dict__.pop("_rsv_moved_withdrawn", None)       # новая заметка — её нить снимет конец переезда
-    _write(cur, self._RSV_STORE)
+        self.events.emit(ev.evt_gateway_users_moved_to_reserve, "dead", fields)
+    self._rsv_moved_withdrawn = None                      # новая заметка — её нить снимет конец переезда
+    self._write(cur, self._RSV_STORE)
     log.info("reserve: пользователи переехали на резерв (взгляд зонда: %s)", w or "нет")

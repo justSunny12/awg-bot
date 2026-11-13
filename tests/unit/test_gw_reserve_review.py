@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import pytest
 
-from awgbot.domain.gateway.reserve import store as store_mod
 from awgbot.infra.gwguard import rsv as rsvlink
 from awgbot.proto import events as ev
 from tests import eventkit
@@ -82,7 +81,7 @@ LEGACY = [{"id": "a1", "text": "🔴 DUMMY: пользователи перее�
 def _legacy(gw) -> None:
     cur = gw.reserve_section()
     cur["pending_notes"] = list(LEGACY)
-    store_mod._write(cur, gw._RSV_STORE)
+    gw._write(cur, gw._RSV_STORE)
 
 
 def _lines(caplog) -> list[str]:

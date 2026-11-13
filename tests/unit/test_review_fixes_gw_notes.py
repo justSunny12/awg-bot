@@ -20,7 +20,6 @@ import time
 
 import pytest
 
-from awgbot.domain.gateway.reserve import store as store_mod
 from tests.unit.test_gw_quorum_decision import Q_GEN, ag, clock
 from tests.unit.test_gw_reserve_agent import _checked, gw, host
 from awgbot.proto import events as ev
@@ -45,7 +44,7 @@ def test_the_moved_note_waits_after_the_tick_that_opens_the_forward(gw, host, qu
     host.fact = True
     cur = gw.reserve_section()
     cur["reserve_state"], cur["reserve_move"] = "serving", 3
-    store_mod._write(cur, gw._RSV_STORE)
+    gw._write(cur, gw._RSV_STORE)
     acts = gw.reserve_watch_tick(now=time.monotonic())
     assert [a[0] for a in acts][:1] == ["open"] and len(_moved(gw)) == 1, acts
     host.run(acts)                                            # пересылка открыта, отправка не дошла
@@ -58,7 +57,7 @@ def test_the_document_away_brings_the_moved_note(gw, host, quiet_tg):
     host.link = True
     cur = gw.reserve_section()
     cur["reserve_move"] = 3
-    store_mod._write(cur, gw._RSV_STORE)
+    gw._write(cur, gw._RSV_STORE)
     gw.reserve_apply(_checked(gw.conf, state="away", move=3))
     assert not gw.reserve_section().get("moved_told"), "«объявлено» записано при применении документа без события"
     acts = gw.reserve_watch_tick(now=time.monotonic())

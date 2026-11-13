@@ -1,5 +1,5 @@
 """
-notes.py — часть пакета reserve агента (см. __init__): прежняя очередь заметок
+notes.py — часть стороны резерва на шлюзе (класс — в `ops`): прежняя очередь заметок
 о резерве (`pending_notes` в reserve.json). Заметки агента о резерве (Т-РА3,
 Т-РА5, обход Telegram) — события очереди событий агента: доставку, повтор,
 срок и конец эпизода держит она. Записи прежней очереди, оставшиеся на диске
@@ -12,17 +12,18 @@ notes.py — часть пакета reserve агента (см. __init__): пр
 """
 from __future__ import annotations
 
-from awgbot.agent.gw.reserve.section import STORE_LOCK, _write
-from typing import Any
+from typing import TYPE_CHECKING
 
-# Соседи прежнего слоя: имена ставит сборка прежнего пути при импорте — модуль их не импортирует.
-log: Any = None                                     # awgbot.domain.gateway.base.log
-ReserveNotesMixin: Any = None                       # прежний класс-примесь: собирает прежний путь
+from awgbot.agent.gw._kit import log
+from awgbot.agent.gw.reserve.section import STORE_LOCK
+
+if TYPE_CHECKING:
+    from awgbot.agent.gw.reserve.ops import GwReserve
 
 HEAD_CHARS = 60                                     # начало текста записи — в строку журнала
 
 
-def reserve_legacy_notes_drop(self) -> None:
+def reserve_legacy_notes_drop(self: "GwReserve") -> None:
     """Записи прежней очереди заметок — строкой журнала каждая (имя события и начало текста),
     ключ — прочь. Нет ключа — ничего не пишется."""
     with STORE_LOCK:
@@ -38,4 +39,4 @@ def reserve_legacy_notes_drop(self) -> None:
                 name += "." + str(n["variant"])
             log.warning("reserve: заметка прежней очереди не перенесена и не отправлена: %s, «%s»",
                         name, str(n.get("text") or "")[:HEAD_CHARS])
-        _write(cur, self._RSV_STORE)
+        self._write(cur, self._RSV_STORE)

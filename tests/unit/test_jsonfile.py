@@ -109,13 +109,14 @@ def test_the_telegram_pool(tmp_path, monkeypatch):
 
 
 def test_the_gateway_reserve_store(tmp_path):
-    from awgbot.domain.gateway.reserve import store
+    from tests import gwrsvkit
+    side = gwrsvkit.side()
     p = tmp_path / "reserve.json"
     os.makedirs(f"{p}.tmp")
-    store._write({"state": "ok", "имя": "резерв"}, p)
-    assert store._read(p) == {"state": "ok", "имя": "резерв"} and _mode(p) == 0o600
+    side._write({"state": "ok", "имя": "резерв"}, p)
+    assert side._read(p) == {"state": "ok", "имя": "резерв"} and _mode(p) == 0o600
     p.write_text("[]", encoding="utf-8")
-    assert store._read(p) == {}
+    assert side._read(p) == {}
 
 
 def test_the_link_rekey_state(tmp_path, monkeypatch):
@@ -207,18 +208,20 @@ def test_the_agent_join_mode_and_the_channel_port(tmp_path, monkeypatch):
 
 def test_the_uplink_pins(tmp_path, monkeypatch):
     from awgbot.domain.gateway.reserve import uplink
+    from tests import gwrsvkit
+    side = gwrsvkit.side()
     monkeypatch.setattr(uplink, "_PIN", None)
     monkeypatch.setattr(uplink, "PIN_PATH", tmp_path / "state" / "uplink-pin.json")
     uplink.PIN_PATH.parent.mkdir()
     uplink.PIN_PATH.write_text("[1]", encoding="utf-8")
-    assert uplink._pins() == {}
+    assert side._uplink_pins() == {}
     os.makedirs(f"{uplink.PIN_PATH}.tmp")
-    uplink._pin("awgup", "203.0.113.7", 300)
+    side._uplink_pin("awgup", "203.0.113.7", 300)
     assert _mode(uplink.PIN_PATH) == 0o600
     on_disk = json.loads(uplink.PIN_PATH.read_text(encoding="utf-8"))
     assert list(on_disk) == ["awgup"] and on_disk["awgup"]["ip"] == "203.0.113.7" and on_disk["awgup"]["span"] == 300
     monkeypatch.setattr(uplink, "_PIN", None)
-    assert uplink._pins()["awgup"][0] == "203.0.113.7", "прикол не перечитался с диска"
+    assert side._uplink_pins()["awgup"][0] == "203.0.113.7", "прикол не перечитался с диска"
 
 
 @pytest.mark.parametrize("raw", ["[1]", "{", '{"pool": 7}', '{"pool": "1.2.3.0/24"}'],

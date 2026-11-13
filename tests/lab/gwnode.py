@@ -1,5 +1,5 @@
 """Шлюз основы для стенда — только кворум: настоящий голосующий агента
-(`domain/gateway/reserve/quorum.GatewayQuorumMixin` и сокеты `runtime/quorum`)
+(`agent/gw/reserve/ops.GwReserve` и сокеты `runtime/quorum`)
 в пространстве шлюза (`lab-G1`, `lab-G2`), зонды — служба хоста узла (`labcore`)
 в своём `awg-quo-<узел>`, пробы — настоящие, через NAT стенда к порту AWG основы.
 
@@ -59,22 +59,17 @@ def _write_json(p: Path, data) -> None:
 
 
 def make_gateway(work: Path, slot: int):
-    from awgbot.domain.gateway.reserve.quorum import GatewayQuorumMixin
-
-    class LabGateway(GatewayQuorumMixin):
-        _QUO_STORE = work / "quorum.json"
-        _RSV_STORE = work / "reserve.json"                   # раздел reserve агента (отметка отданной точки — Т-РА5)
-
-        def __init__(self) -> None:
-            self.slot = slot
-            self.doc_reserve: dict = {}
-            self.reserve_state = "idle"
-
-        def reserve_section(self) -> dict:
-            return {"slot": self.slot, "name": str(self.doc_reserve.get("name") or ""),
-                    "state": str(self.doc_reserve.get("state") or ""), "reserve_state": self.reserve_state}
-
-    return LabGateway()
+    """Сторона резерва агента шлюза над службой хоста узла; раздел `reserve` — не файлом агента,
+    а тем, что стенд знает из документа основы и слова резерва."""
+    from tests import gwrsvkit
+    gw = gwrsvkit.side(quo_store=work / "quorum.json",
+                       rsv_store=work / "reserve.json")     # раздел reserve агента (отметка отданной точки — Т-РА5)
+    gw.slot = slot
+    gw.doc_reserve = {}
+    gw.reserve_state = "idle"
+    gw.reserve_section = lambda: {"slot": gw.slot, "name": str(gw.doc_reserve.get("name") or ""),
+                                  "state": str(gw.doc_reserve.get("state") or ""), "reserve_state": gw.reserve_state}
+    return gw
 
 
 async def run(a: argparse.Namespace) -> None:
@@ -144,7 +139,7 @@ async def run(a: argparse.Namespace) -> None:
             if not guest and ch["guest"]:
                 log.info("гостевой канал: резерв недоступен")
             ch["link"], ch["guest"] = link, guest
-            gw.__dict__["_quo_reserve_online"] = guest
+            gw.reserve_guest_online(guest)
         # входящие слова
         for m in labbus.take(bus, me):
             c, kind, body = str(m.get("ch") or ""), str(m.get("kind") or ""), dict(m.get("body") or {})

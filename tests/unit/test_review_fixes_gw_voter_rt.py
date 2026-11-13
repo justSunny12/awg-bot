@@ -202,7 +202,8 @@ async def test_a_slow_quorum_word_does_not_hold_the_next_probe(monkeypatch):
         probes.append("probe")
         await act([("guest", "qview", {"w": "uns"}), ("link", "qview", {"w": "uns"})])
     monkeypatch.setattr(rq, "tick", fake_tick)
-    svc = types.SimpleNamespace()
+    online: list[bool] = []
+    svc = types.SimpleNamespace(reserve_guest_online=online.append)
     await asyncio.wait_for(guestlink.quorum_tick(svc), 1.0)
     await asyncio.wait_for(guestlink.quorum_tick(svc), 1.0)
     assert probes == ["probe", "probe"], "такт кворума ждёт отправки слов"
@@ -214,4 +215,4 @@ async def test_a_slow_quorum_word_does_not_hold_the_next_probe(monkeypatch):
             break
         await asyncio.sleep(0.01)
     assert sent == ["qview"] * 4, sent
-    assert svc._quo_reserve_online is False
+    assert online == [False, False], "без клиента гостевого канала отметка «на связи» — нет, каждым тактом"

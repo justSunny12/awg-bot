@@ -10,18 +10,18 @@ record.py — часть пакета reserve агента (см. __init__): ф�
 from __future__ import annotations
 
 import time
+from typing import TYPE_CHECKING
 
 from awgbot.common import backoff
-from typing import Any
 
-# Соседи прежнего слоя: имена ставит сборка прежнего пути при импорте — модуль их не импортирует.
-dnsapi: Any = None                                  # awgbot.util.dnsapi — в момент вызова
+if TYPE_CHECKING:
+    from awgbot.agent.gw.reserve.ops import GwReserve
 
 _CACHE: dict[str, tuple[float, bool, float]] = {}
 TTL = 60.0
 
 
-def points_to(name: str, ip: str, now: float | None = None) -> bool | None:
+def points_to(self: "GwReserve", name: str, ip: str, now: float | None = None) -> bool | None:
     """Запись `name` у авторитетного сервера содержит `ip`; не прочиталась —
     прежний ответ, а без него — None («не знаю», пересылка не меняется).
     Срок кэша — минута ± 40 %: запрос к авторитетным серверам — сеть, ровный
@@ -32,8 +32,8 @@ def points_to(name: str, ip: str, now: float | None = None) -> bool | None:
     if hit and now - hit[0] < hit[2]:
         return hit[1]
     try:
-        ok = ip in dnsapi.read_authoritative(name)
-    except dnsapi.DnsError:
+        ok = ip in self.p.dns.read_authoritative(name)
+    except self.p.dns.DnsError:
         return hit[1] if hit else None
     _CACHE[key] = (now, ok, backoff.jitter(TTL))
     return ok

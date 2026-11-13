@@ -27,7 +27,7 @@ import pytest
 
 from awgbot.common import config
 from awgbot.domain.gateway import GatewayServices
-from awgbot.domain.gateway.reserve import record as recordmod
+from awgbot.agent.gw.reserve.ops import GwReserve
 from awgbot.infra import gwguard
 from awgbot.infra.db import Database
 from awgbot.infra.gwguard import rsv as rsvlink
@@ -60,7 +60,8 @@ class _Host:
         monkeypatch.setattr(rsvlink, "remove", self._remove)
         monkeypatch.setattr(rsvlink, "is_open", lambda: bool(self.open))
         monkeypatch.setattr(rsvlink, "counters", lambda: None if self.rsv_rx is None else (self.rsv_rx, 50))
-        monkeypatch.setattr(recordmod, "points_to", self._points_to)
+        monkeypatch.setattr(GwReserve, "record_points_to",
+                            lambda _side, name, ip, now=None: self._points_to(name, ip, now))
         monkeypatch.setattr(gwguard, "unit_env", lambda k: {"CLIENT_SUBNET": SUBNET, "ADMIN_IPS": "203.0.113.200"}.get(k, ""))
         monkeypatch.setattr(gwguard, "unit_env_known", lambda k: {"CLIENT_SUBNET": SUBNET, "ADMIN_IPS": "203.0.113.200"}.get(k, ""))
 
@@ -220,8 +221,7 @@ def test_unknown_state_words_are_ignored(gw, host):
 
 def _own_view(gw, w: str, since: str = "2026-10-30T10:05:00+03:00") -> None:
     """Взгляд своего зонда кворума на сервер AWG линии — как его хранит quorum.json."""
-    from awgbot.domain.gateway.reserve.store import _write
-    _write({"l": "a", "views": {"awgqah": {"w": w, "since": since}}}, gw._QUO_STORE)
+    gw._write({"l": "a", "views": {"awgqah": {"w": w, "since": since}}}, gw._QUO_STORE)
 
 
 def _watch(gw, t0: float, seconds: int, step: int = 5) -> list[tuple]:

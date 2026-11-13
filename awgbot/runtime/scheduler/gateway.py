@@ -148,8 +148,8 @@ def setup_gateway_scheduler(services, bot, *, send=None, resend=None):
 
     async def job_gw_uplink_reresolve():
         try:
-            from awgbot.domain.gateway.reserve import uplink
-            await asyncio.to_thread(uplink.reresolve)
+            from awgbot.runtime import guestlink
+            await guestlink.uplink_tick(services)
         except Exception as e:                           # noqa: BLE001
             log.warning("gw_uplink_reresolve: %s", e)
 

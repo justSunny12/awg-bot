@@ -19,6 +19,7 @@ from awgbot.agent.gw.cfg import ops as cfg_ops
 from awgbot.agent.gw.join import ops as join_ops
 from awgbot.agent.gw.keep import ops as keep_ops
 from awgbot.agent.gw.report import ops as report_ops
+from awgbot.agent.gw.reserve import ops as reserve_ops
 from awgbot.agent.gw.upd import ops as upd_ops
 from awgbot.agent.gw.host import ops as host_ops
 from awgbot.agent.gw.lan import ops as lan_ops
@@ -61,6 +62,7 @@ class GwAgent:
                  lan: lan_ops.Ports | None = None, own: own_ops.Ports | None = None,
                  svc: svc_ops.Ports | None = None, ssh: ssh_ops.Ports | None = None,
                  relay: gw_ops.Relay | None = None,
+                 reserve: reserve_ops.Ports | None = None,
                  updates_self: updates_self_ops.Ports | None = None,
                  mailbox: Callable[[], bool] | None = None) -> None:
         """`actor` — актор текущего вызова у всех модулей. `cfg` — документа
@@ -70,7 +72,9 @@ class GwAgent:
         хост, база прежнего слоя). `host`, `mon`, `lan`, `own`, `svc` — порты
         модулей хоста шлюза (линк и обвязка, монитор, VPN-транзит, свои списки,
         сервисы соседних сетей): фасады хоста, база и шаги прежнего слоя; `ssh` —
-        SSH-доступа шлюза (sshd, файл и таблица обвязки). Порт не назван — модуля
+        SSH-доступа шлюза (sshd, файл и таблица обвязки); `reserve` — стороны
+        резерва (линк к резерву, зонды кворума, обвязка, запись у авторитетного
+        сервера, файлы состояния, сосед — обход через линк к резерву). Порт не назван — модуля
         в сборке нет. `relay` — отправка серверу сразу после
         ответа на вопрос и восстановления (клиент канала процесса); не назван —
         ответ ждёт новой сессии в очереди. `updates_self` — своей установки (та же,
@@ -106,6 +110,8 @@ class GwAgent:
         self.own: Final = None if own is None else own_ops.Own(clock=clock, ports=own)
         self.svc: Final = None if svc is None else svc_ops.Svc(clock=clock, ports=svc)
         self.ssh: Final = None if ssh is None else ssh_ops.Ssh(clock=clock, ports=ssh, events=self.events)
+        # сторона резерва: раздел и линк к резерву, пересылка, гостевой канал, голосующий кворума
+        self.reserve: Final = None if reserve is None else reserve_ops.GwReserve(ports=reserve, events=self.events)
         self.updates_self: Final = (None if updates_self is None else
                                     updates_self_ops.SelfUpdate(kernel, clock=clock, ports=updates_self,
                                                                 events=self.events))
