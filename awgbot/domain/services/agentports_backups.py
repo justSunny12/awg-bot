@@ -422,6 +422,9 @@ class _Hooks:
                                e)
             raise
 
+    def mail_now(self, paths):
+        return self._s.backup_mail_now(paths)
+
     def running(self):
         return bool(getattr(self._s, "_restore_running", False))
 

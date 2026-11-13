@@ -345,11 +345,14 @@ def test_from_the_contract_a_refused_step_is_step_failed_with_the_kernel_code_an
     """Тот же отказ шага операцией договора `inspect`: кодом `step_failed` с причиной ядра
     и ключами, а не внутренней ошибкой; слова прежнего пути — прежние (тест выше)."""
     from awgbot.agent.kernel.errors import StepUnownedError
+    from awgbot.agent.kernel.steps.s001 import state as s001_state
     from awgbot.proto.errors import ApiError
     src = tmp_path / "copy.tgz.enc"
     src.write_bytes(_reencrypted("zz_nobody_knows"))
     with pytest.raises(ApiError) as e:
         chat.agent.backups.inspect(os.open(src, os.O_RDONLY), "awg-bot-backup-main-x.tgz.enc")
     assert e.value.name == "failed"
-    assert dict(e.value.data) == {"why": bm.STEP_FAILED, "cause": StepUnownedError.why, "keys": ["zz_nobody_knows"]}
+    detail = str(StepUnownedError(1, s001_state.TITLE, ("zz_nobody_knows",)))
+    assert dict(e.value.data) == {"why": bm.STEP_FAILED, "cause": StepUnownedError.why, "detail": detail,
+                                  "keys": ["zz_nobody_knows"]}
     assert roots and not any(os.path.exists(d) for d in roots)

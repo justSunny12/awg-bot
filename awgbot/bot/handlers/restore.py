@@ -34,7 +34,9 @@ def _fingerprint(blob: bytes) -> str:
 async def offer_restore(message: Message, services, state) -> bool:
     """Скачать, осмотреть, задать вопрос с планом. Бэкап, который не годится,
     убирается из чата (в нём ключи); файл, не похожий на бэкап, остаётся.
-    True — файл принят к рассмотрению."""
+    True — файл принят к рассмотрению. Узнать файл по имени и содержимому и
+    убрать его из чата — здесь; осмотр и вопрос в событии с клиентом агента —
+    операцией модуля копий (handlers/restoreask), вне события — прежним слоем."""
     from awgbot.domain.backup import inspect as _ins
     doc = message.document
     name = doc.file_name or ""
@@ -50,6 +52,13 @@ async def offer_restore(message: Message, services, state) -> bool:
         await message.answer(texts.restore_rejected(_ins.NOT_BACKUP))
         return True
     await forget_secret(message)                       # в бэкапе вся база — в чате ему не место
+    from awgbot.bot.screens import backups as _screen
+    agent = _screen.agent_of_event()
+    if agent is not None:
+        from awgbot.bot import store
+        from awgbot.bot.handlers import restoreask
+        await restoreask.offer(message, agent, store.of(services), state, blob)
+        return True
     info = await call(services.inspect_backup, blob, name)
     if not info.get("ok"):
         await message.answer(texts.restore_rejected(info.get("error", "не удалось прочитать")))

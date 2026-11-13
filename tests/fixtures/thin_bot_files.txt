@@ -27,6 +27,7 @@ awgbot/bot/handlers/admin/counters.py
 awgbot/bot/handlers/admin/devacts.py
 awgbot/bot/handlers/admin/devcards.py
 awgbot/bot/handlers/admin/selfops.py
+awgbot/bot/handlers/backupnow.py
 awgbot/bot/handlers/client/add.py
 awgbot/bot/handlers/client/adding.py
 awgbot/bot/handlers/client/codes.py
@@ -40,6 +41,7 @@ awgbot/bot/handlers/guest.py
 awgbot/bot/handlers/peercodeask.py
 awgbot/bot/handlers/peerroutes.py
 awgbot/bot/handlers/peerscreen.py
+awgbot/bot/handlers/restoreask.py
 awgbot/bot/handlers/restorerun.py
 awgbot/bot/handlers/rfaccess.py
 awgbot/bot/handlers/settings/fwacts.py

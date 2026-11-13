@@ -10,14 +10,16 @@
 """
 from __future__ import annotations
 
-from typing import Protocol
+from typing import Annotated, Protocol
 
 from awgbot.agent.backups.model import (BackupsState, CopyFact, CopyName, DbPath, EventKind, FileName,
                                         Fingerprint, Inspection, Made, MarkAt, MergeMark, MergeReport, Month,
                                         Phrase, Prepared, RestoreDone, RestoreMerge, RestoreReady, WaitFact)
 from awgbot.agent.slots.model import SlotId
 from awgbot.proto.ops import act, read
-from awgbot.proto.types import Fd, Moment
+from awgbot.proto.types import Fd, Max, Moment
+
+MailTo = Annotated[str, Max(254)]                        # ящик, куда ушла копия; пусто — ящик отключили следом
 
 
 class Api(Protocol):
@@ -57,8 +59,8 @@ class Api(Protocol):
         (у правила приёма — `data.version`; у `too_old` ещё `data.floor`,
         когда отказано не по линии совместимости, а по нижней границе копий
         4.x); база копии 4.x не прошла шаг схемы — `step_failed`
-        (`data.cause` — код причины ядра, у ключей состояния без владельца —
-        `data.keys`); выпуск копии не годится — `not_release`, `github_down`,
+        (`data.cause` — код причины ядра, `data.detail` — она же словами ядра,
+        у ключей состояния без владельца — `data.keys`); выпуск копии не годится — `not_release`, `github_down`,
         `no_release`, `other_digest`, `meta_bad`, `other_generation`,
         `up_requires` (`data.version`, у поколения — `data.generation` и
         `data.here`, у минимума — `data.requires`); пара занята
@@ -66,6 +68,23 @@ class Api(Protocol):
         меня — `failed{why: reserve_away | reserve_hosting}` (`data.peer`),
         ждём правки журнала — `failed{why: reserve_waiting}` (`data.wait`:
         `tail` | `journal`, `data.peer`); на гостевом экземпляре —
+        `failed{why: guest}`."""
+
+    @act(time="script")
+    def mail(self, made_at: Moment, names: list[CopyName]) -> MailTo:
+        """Снятую копию (`make`: момент и файлы) — письмом на подключённый ящик,
+        теми же словами, что у копии такта. Ушло — ответ: ящик; отметка события,
+        поставленная не позже снятия копии, закрыта, как доставкой. Имя не копии
+        или файла нет в каталоге копий — `failed{why: no_file}`; письмо не ушло —
+        `failed{why: mail}` (`data.detail` — отказ почты словами), отметка
+        события остаётся; на гостевом экземпляре — `failed{why: guest}`."""
+
+    @act
+    def make_delivered(self, made_at: Moment) -> None:
+        """Копия кнопкой (`make`, снята в `made_at`) доставлена в чат
+        администратора: отметка события, поставленная не позже снятия, закрыта —
+        второй копии по ней не будет. Месячную копию не трогает (её закрывает
+        `copy_delivered` своего процесса). На гостевом экземпляре —
         `failed{why: guest}`."""
 
     @read

@@ -390,6 +390,7 @@ NO_FILE: Final = "no_file"                               # файла нет, с
 RUNNING: Final = "running"                               # восстановление уже запущено
 INSTALL_BUSY: Final = "install_busy"                     # идёт обновление, фиксация или откат
 LAUNCH: Final = "launch"                                 # восстановление не запустилось (`data.detail`)
+MAIL: Final = "mail"                                     # копия письмом не ушла (`data.detail` — отказ почты словами)
 # осмотр копии
 OPEN: Final = "open"                                     # копия не зашифрована
 NOT_BACKUP: Final = "not_backup"                         # не копия сервера AWG

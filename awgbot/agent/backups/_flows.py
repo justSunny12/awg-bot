@@ -24,8 +24,9 @@ from awgbot.agent.backups import _contract, _crypto, _events, _restore, _slots, 
 from awgbot.agent.backups._crypto import BackupKeyMissing
 from awgbot.agent.backups._ports import SIG_SUFFIX
 from awgbot.agent.backups.live import Ready
-from awgbot.agent.backups.model import (GUEST, INSTALL_BUSY, LAUNCH, NO_FILE, NO_PHRASE, RUNNING, SHORT, BackupsState,
-                                        Channel, Inspection, Made, Prepared, RestoreDone, RestoreMerge, WaitFact)
+from awgbot.agent.backups.model import (GUEST, INSTALL_BUSY, LAUNCH, MAIL, NO_FILE, NO_PHRASE, RUNNING, SHORT,
+                                        BackupsState, Channel, Inspection, Made, Prepared, RestoreDone, RestoreMerge,
+                                        WaitFact)
 from awgbot.agent.kernel.transit import ServiceError
 from awgbot.common import version as _version
 from awgbot.proto.errors import ApiError
@@ -69,8 +70,8 @@ def state(m: Backups) -> BackupsState:
                         event_at=_contract.moment(m.clock, due.get("at")))
 
 
-def open_copy(m: Backups, name: str) -> Fd:
-    """Только имя копии из каталога копий: путь, скрытый файл и чужое имя — «нет
+def _copy_path(m: Backups, name: str) -> Path:
+    """Файл копии по имени из каталога копий: путь, скрытый файл и чужое имя — «нет
     файла»; файл берётся из перечня каталога, а не по пути из имени."""
     if os.path.basename(name) != name or not fnmatchcase(name, COPY_GLOB):
         failed(NO_FILE)
@@ -78,6 +79,12 @@ def open_copy(m: Backups, name: str) -> Fd:
     path = folder / name
     if path not in m.p.files.glob(folder, COPY_GLOB):
         failed(NO_FILE)
+    return path
+
+
+def open_copy(m: Backups, name: str) -> Fd:
+    """Только имя копии из каталога копий (см. `_copy_path`)."""
+    path = _copy_path(m, name)
     try:
         return Fd(m.p.files.open_read(path))
     except OSError:
@@ -105,6 +112,34 @@ def make(m: Backups) -> Made:
     return _contract.made(paths, made_at, _contract.caption(m.clock, cap, None), cap.partial)
 
 
+def mail(m: Backups, made_at: str, names: list[str]) -> str:
+    """Копия кнопкой — письмом, как прежде кнопка: подпись и письмо — портом прежними
+    словами; ушло — ящик в ответ и отметка события закрыта копией (тем же шагом, что
+    доставка в чат); отказ почты — её словами, отметка остаётся. Почтой не ушло — в
+    чат кнопка файл не шлёт: человек выбрал почту и слышит, почему письма нет."""
+    host_only(m)
+    paths = [str(_copy_path(m, name)) for name in names]
+    said = m.p.hooks.mail_now(paths)
+    if said:
+        raise ApiError("failed", {"why": MAIL, "detail": said[:1000]})
+    acc = m.p.mail.account()
+    m.p.hooks.event_covered(made_at)
+    return str(getattr(acc, "login", "") or "")[:254]
+
+
+def make_delivered(m: Backups, made_at: str) -> None:
+    """Копия кнопкой дошла до чата: отметка события до её снятия закрыта; месячную
+    копию закрывает только `copy_delivered` своего процесса."""
+    host_only(m)
+    m.p.hooks.event_covered(made_at)
+
+
+def fingerprint(raw: bytes) -> str:
+    """Отпечаток присланного файла — начало sha256: под ним копия отложена и его несёт
+    кнопка вопроса."""
+    return hashlib.sha256(raw).hexdigest()[:12]
+
+
 def inspect(m: Backups, blob: Fd, filename: str) -> Inspection:
     """Файл — из дескриптора (он закрывается здесь и при отказе); годится —
     отложен под отпечатком, как его откладывает вопрос прежнего слоя. Гостевому
@@ -115,7 +150,7 @@ def inspect(m: Backups, blob: Fd, filename: str) -> Inspection:
         reserve_free(m)                               # пара занята — до расшифровки и выпуска копии
         raw = f.read()
     got = _spy.inspect(m, raw, filename)
-    fp = hashlib.sha256(raw).hexdigest()[:12]
+    fp = fingerprint(raw)
     created_at = str(got.get("created_at") or "")
     _restore.stash(m, fp, raw, got["plan"], created_at)
     return Inspection(fp=fp, created_at=created_at[:40], plan=_contract.plan(got["plan"]))

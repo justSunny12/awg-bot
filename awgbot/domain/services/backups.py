@@ -40,6 +40,17 @@ class BackupsMixin:
         head, _, rest = text.partition("\n")
         self.agent.backups.email_send(list(paths), head, nb.MAIL_BODY + (f"\n\n{rest}" if rest else ""))
 
+    def backup_mail_now(self, paths) -> str:
+        """Копия кнопкой «💾 Сделать сейчас» — письмом, как прежде кнопка: подпись —
+        `backup_caption`, письмо — `email_send_backup`. Пусто — ушло; отказ почты — его
+        слова (кнопка говорит их человеку, в чат файл не шлёт); иной отказ — как есть."""
+        from awgbot.infra import mail
+        try:
+            self.email_send_backup(paths, self.backup_caption())
+        except mail.MailError as e:
+            return str(e)
+        return ""
+
     def make_backup(self) -> list[str]:
         """Одна резервная копия — один шифрованный архив; без фразы —
         BackupKeyMissing. Разворачивается `awg-bot restore`."""

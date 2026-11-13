@@ -39,6 +39,26 @@ def restore_offer_plan(plan, bot_username: str = "") -> str:
     return nb.restore_plan(plan, bot_username=bot_username)
 
 
+def restore_plan_text(plan, bot_username: str = "") -> str:
+    """Вопрос перед восстановлением по плану из ответа модуля копий (`RestorePlan`) — тот же текст, что
+    `restore_offer_plan` по плану прежнего вида: тексту плана нужны те же поля и два вопроса к плану (слот
+    по номеру, слоты из копии целиком), переход на выпуск — с ключами, которые читает строка версии."""
+    from types import SimpleNamespace
+    slots = [SimpleNamespace(slot=s.slot, case=s.case, name=s.name, label=s.label, link_if=s.link_if)
+             for s in plan.slots]
+    rel = plan.release
+    release = {} if rel is None else {"kind": rel.kind, "tag": rel.tag, "version": rel.version,
+                                      "from": rel.installed, "digest": rel.digest, "withdrawn": rel.withdrawn,
+                                      "error": ""}
+    view = SimpleNamespace(line=plan.line, empty=plan.empty, slots=slots,
+                           replaced=(plan.replaced_profiles, plan.replaced_devices), expired_now=plan.expired_now,
+                           host_copy=plan.host_copy, host_cur=plan.host_cur, first_slot_back=plan.first_slot_back,
+                           created_at=plan.created_at, release=release,
+                           slot=lambda n: next((s for s in slots if s.slot == n), None),
+                           copy_slots=lambda: [s.slot for s in slots if s.case == "restored"])
+    return restore_offer_plan(view, bot_username)
+
+
 def restore_rejected(error: str) -> str:
     """Отказ словами осмотра; команда терминала — моноширинным."""
     from awgbot.domain.backup.inspect import TERMINAL
@@ -138,6 +158,45 @@ def backup_when_changed(old: tuple[int, int], new: tuple[int, int]) -> str:
 
 
 BACKUP_WHEN_BAD = "⚠️ Нужны два числа: день месяца 1–28 и час 0–23, например <code>1 12</code>"
+
+
+BACKUP_PREPARING = "Готовлю резервную копию…"           # всплывашка «💾 Сделать сейчас», пока копия снимается
+
+
+def backup_no_phrase(has_slots: bool) -> str:
+    """«Сделать сейчас» без ключевой фразы: копию не снять (всплывашка и строка) — те же слова, что в разделе."""
+    from awgbot.domain.notices import backup as nb
+    return nb.no_phrase_line(has_slots)
+
+
+def backup_busy_toast(kind: str, name: str) -> str:
+    """«Сделать сейчас», пока копия ждёт: подключение шлюза командой, смена ключей линка или приглашение
+    второго сервера (`Busy.kind` модуля копий: join, rekey, pair) — прежняя всплывашка; у приглашения
+    имени нет, вместо него — «второй сервер», как называл его прежний слой."""
+    from awgbot.domain.notices import backup as nb
+    return nb.rekey_wait_toast("второй сервер" if kind == "pair" else name, joining=kind != "rekey")
+
+
+def copy_caption(caption, partial: bool, bot_username: str = "") -> str:
+    """Подпись копии в чате по снятой копии модуля копий (`Made.caption`, `Made.partial`) — те же слова,
+    что строил прежний слой: дата — «сейчас» в момент подписи, шлюзы — ссылкой на карточку, пока слот
+    есть, кто не на связи — с датами, копия по событию — причиной в заголовке."""
+    from awgbot.domain.notices import backup as nb
+    from awgbot.render import timeutil as tu
+    refs: list[str] = []
+    offline: list[tuple[str, str, str]] = []
+    away = {o.gateway.slot: o for o in caption.offline}
+    for g in caption.gateways:
+        ref = nb.gw_ref(g.name, g.label, slot=g.slot, bot_username=bot_username)
+        refs.append(ref)
+        off = away.get(g.slot)
+        if off is not None:
+            offline.append((ref, off.seen, off.keep_at))
+    why = [{"kind": w.kind,
+            "ref": nb.gw_ref(w.gateway.name, w.gateway.label, slot=w.gateway.slot if w.gateway.live else 0,
+                             bot_username=bot_username) if w.gateway is not None else ""}
+           for w in caption.why]
+    return nb.backup_caption(tu.fmt_dt_ui(tu.now(), year=True), refs, offline, nb.event_tail(why), partial=partial)
 
 
 def backup_not_sent(reason: str) -> str:

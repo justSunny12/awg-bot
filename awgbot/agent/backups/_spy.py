@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     from awgbot.agent.backups.ops import Backups
 
 KEYS_MAX = 20                                            # ключей без владельца в отказе — как в словах ядра
+DETAIL_MAX = 1000                                        # слова причины в отказе — как у ответа внешнего исполнителя
 
 # слова отказов самого тела осмотра → код договора
 _WORDS = {_inspect.OPEN_REFUSAL: OPEN, _inspect.NOT_BACKUP: NOT_BACKUP, _inspect.RANDOM_KEY: RANDOM_KEY,
@@ -167,6 +168,8 @@ def _refusal(m: Backups, seen: _Seen, words: str) -> dict[str, Any]:
         step: dict[str, Any] = {"why": STEP_FAILED}
         if why:
             step["cause"] = why
+        if detail:
+            step["detail"] = detail[:DETAIL_MAX]          # слова ядра: из кода и ключей их не собрать
         if seen.keys:
             step["keys"] = list(seen.keys[:KEYS_MAX])
         return step

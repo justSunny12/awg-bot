@@ -32,7 +32,7 @@ OWN = {"backups.restore_done", "backups.event_mark", "backups.event_tick", "back
        "backups.merge_return"}
 READS = {"backups.state", "backups.open", "backups.restore_ready"}
 # копия, архив, запуск восстановления, слияние баз — дольше применения
-SCRIPT = {"backups.make", "backups.inspect", "backups.restore_prepare", "backups.restore_start",
+SCRIPT = {"backups.make", "backups.mail", "backups.inspect", "backups.restore_prepare", "backups.restore_start",
           "backups.event_tick", "backups.monthly", "backups.merge_return"}
 SECRET_FIELDS = {"phrase", "passphrase", "secret", "key", "password", "enc_kwargs"}
 

@@ -86,6 +86,7 @@ class World:
     planned: bool = True
     running: bool = False
     mail_fails: Exception | None = None
+    mail_said: str = ""                                  # копия кнопкой письмом: слова отказа почты (пусто — ушло)
 
 
 def _tag(kw: dict[str, Any]) -> bytes:
@@ -427,6 +428,10 @@ class _Hooks:
         if self.st.w.mail_fails is not None:
             raise self.st.w.mail_fails
         self.st.w.calls.append(("mail_copy", [os.path.basename(p) for p in paths], due is not None))
+
+    def mail_now(self, paths: list[str]) -> str:
+        self.st.w.calls.append(("mail_now", [os.path.basename(p) for p in paths]))
+        return self.st.w.mail_said
 
     def running(self) -> bool:
         return self.st.w.running

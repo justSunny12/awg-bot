@@ -139,8 +139,15 @@ async def port_received(message: Message, state: FSMContext, services, hooks: Ho
 
 async def backup_now(cb: CallbackQuery, services, hooks: Hooks) -> None:
     """«Бэкап сейчас» сервера AWG: в почту, если канал — почта, иначе файлами в чат.
-    Прежним слоем: копия уходит и письмом (модуля почты на проводе с письмом копии нет),
-    и закрывает отметку копии по событию — это шаг такта копий своего процесса."""
+    В событии с клиентом агента — операциями модуля копий (handlers/backupnow), раздел
+    после — здесь; вне события — прежним слоем."""
+    from awgbot.bot.screens import backups as bscreen
+    agent = bscreen.agent_of_event()
+    if agent is not None:
+        from awgbot.bot.handlers import backupnow
+        if await backupnow.run(cb, agent):
+            await hooks.render(cb, services, "backup")
+        return
     from awgbot.infra import mail
     from awgbot.domain.backup.crypto import BackupKeyMissing
     from awgbot.domain.notices import backup as nb
@@ -154,7 +161,8 @@ async def backup_now(cb: CallbackQuery, services, hooks: Hooks) -> None:
         # идёт смена ключей линка: на диске .next/.prev — копия после неё
         await cb.answer(nb.rekey_wait_toast(busy.name, joining=busy.joining), show_alert=True)
         return
-    await cb.answer("Готовлю резервную копию…")
+    from awgbot.bot.texts.settings.backup import BACKUP_PREPARING
+    await cb.answer(BACKUP_PREPARING)
     from awgbot.render import timeutil as _tu
     made_at = _tu.to_iso(_tu.now())
     try:

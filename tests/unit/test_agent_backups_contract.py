@@ -228,9 +228,9 @@ def test_a_failed_step_of_the_schema_is_step_failed_with_the_kernel_code_and_key
     assert _spy._refusal(st.bk, seen, "DUMMY") == {"why": bm.DB_UNREADABLE}
     keys = tuple(f"zz_DUMMY_{n:02}" for n in range(25))
     got = _spy._refusal(st.bk, _spy._Seen(step=("state_unowned", "DUMMY key"), keys=keys), "DUMMY")
-    assert got == {"why": bm.STEP_FAILED, "cause": "state_unowned", "keys": list(keys[:20])}
+    assert got == {"why": bm.STEP_FAILED, "cause": "state_unowned", "detail": "DUMMY key", "keys": list(keys[:20])}
     assert _spy._refusal(st.bk, _spy._Seen(step=("step_failed", "DUMMY")), "DUMMY") == \
-        {"why": bm.STEP_FAILED, "cause": "step_failed"}
+        {"why": bm.STEP_FAILED, "cause": "step_failed", "detail": "DUMMY"}
 
 
 # ── подготовка и запуск восстановления ───────────────────────────────────────

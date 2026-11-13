@@ -39,24 +39,27 @@ def _with_phrase(services):
     return who
 
 
-def _backup_files(services):
-    """«Сделать сейчас» в чат: файл копии — во временном каталоге."""
-    import tempfile
-    import os
+def _backup_files(services, mp):
+    """«Сделать сейчас» в чат: модуль копий агента снимает копию настоящей операцией,
+    подменён только сам архив — файл копии в каталоге копий прогона."""
+    from awgbot.agent.backups import _events
+    from awgbot.common import config
     who = _with_phrase(services)
-    d = tempfile.mkdtemp(prefix="awg-shot-")
-    path = os.path.join(d, "awg-bot-backup.tgz.enc")
-    with open(path, "wb") as f:
-        f.write(b"DUMMY")
-    services.make_backup = lambda: [path]
+    config.BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+    path = config.BACKUP_DIR / "awg-bot-backup-main-20260915_120000.tgz.enc"
+    path.write_bytes(b"DUMMY")
+    mp.setattr(_events, "make", lambda m: [str(path)])
     return who
 
 
-def _backup_many(services):
+def _backup_many(services, mp):
     """«Сделать сейчас» при 15 шлюзах с длинными именами, все не на связи:
-    подпись файла не длиннее 1024 — остальное «и ещё N»."""
+    подпись файла не длиннее 1024 — остальное «и ещё N». Имя бота для ссылок
+    подписи бот берёт у Bot API — макет отвечает тем же именем, что у раздела."""
+    from tests.screens import harness
     from tests.screens.shots_admin_common import ADM
-    who = _backup_files(services)
+    who = _backup_files(services, mp)
+    mp.setattr(harness, "BOT_USERNAME", "awg_test_bot")
     for slot in range(1, 16):
         dev = services.add_device(ADM, f"Шлюз-с-очень-длинным-именем-номер-{slot:02d}").device_id
         services.db.gateway_add(dev, "awglink" if slot == 1 else f"awglink{slot}", 8000 + slot,
@@ -87,12 +90,14 @@ def _backup_gw(phrase: bool = True):
 
 
 def _rekey_busy(services, mp):
-    """Идёт смена ключей линка первого шлюза: копия ждёт её конца."""
+    """Идёт смена ключей линка первого шлюза: копия ждёт её конца (кто держит копию —
+    у модуля копий агента)."""
     from tests.screens.shots_admin_common_gw import _slots
     who = _slots(1)(services, mp)
     services.backup_set_passphrase(_PHRASE)
+    from awgbot.agent.backups import _slots as bk_slots
     from awgbot.domain.services.backups import BackupBusy
-    services.backup_rekey_busy = lambda: BackupBusy(1, services._gw_name(services.db.gateway(1)), False)
+    mp.setattr(bk_slots, "rekey_busy", lambda m: BackupBusy(1, services._gw_name(services.db.gateway(1)), False))
     return who
 
 

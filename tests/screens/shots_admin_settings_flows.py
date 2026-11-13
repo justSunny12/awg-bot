@@ -97,8 +97,10 @@ def _restore_ready(services, mp):
     mp.setattr(compat, "COMPAT_FLOOR", "4.0.0")
     services.backup_set_passphrase(_PHRASE_TEXT)
     mp.setattr(install, "restore", lambda copy, release="", version="": None)
+    from awgbot.agent.backups import _flows
     from awgbot.bot.handlers import restore as rs
     mp.setattr(rs, "_fingerprint", lambda blob: "0123456789ab")   # шифрование со свежей солью — отпечаток постоянный
+    mp.setattr(_flows, "fingerprint", lambda raw: "0123456789ab")  # то же у осмотра модулем копий агента
     return who
 
 
@@ -124,15 +126,15 @@ def _releases(*, sha=_DIGEST, withdrawn="", down=False, tags=("v4.0.1", "v4.1.0"
                 raise updates.UpdateError("HTTP 502")
             return b"DUMMY-release"
         mp.setattr(updates, "download_asset", download)
-        real = services.inspect_backup
+        from awgbot.agent.backups import _spy
+        real = _spy.inspect
 
-        def inspect(blob, name=""):
-            # осмотр и строка версии — настоящие; линия — та же, шлюзов нет (сцена)
-            info = real(blob, name)
-            if info.get("ok"):
-                info["plan"].update(line="same", empty=False, slots=[], replaced=[0, 0])
+        def inspect(m, blob, name=""):
+            # осмотр модулем копий и строка версии — настоящие; линия — та же, шлюзов нет (сцена)
+            info = real(m, blob, name)
+            info["plan"].update(line="same", empty=False, slots=[], replaced=[0, 0])
             return info
-        services.inspect_backup = inspect
+        mp.setattr(_spy, "inspect", inspect)
         return who
     return build
 
@@ -145,16 +147,17 @@ def _plan(**plan):
     """Вопрос с планом: осмотр файла настоящий (фраза, метка), план — сцена."""
     def build(services, mp):
         who = _restore_ready(services, mp)
-        real = services.inspect_backup
+        from awgbot.agent.backups import _spy
+        real = _spy.inspect
 
-        def inspect(blob, name=""):
-            info = real(blob, name)
-            if info.get("ok"):
-                info["plan"] = {"line": "same", "empty": False, "slots": [], "replaced": [0, 0],
-                                "expired_now": 0, "host_copy": "", "host_cur": "", "first_slot_back": False,
-                                "created_at": info["created_at"], **plan}
+        def inspect(m, blob, name=""):
+            # осмотр модулем копий настоящий (отказ — его же), годный — план сцены
+            info = real(m, blob, name)
+            info["plan"] = {"line": "same", "empty": False, "slots": [], "replaced": [0, 0],
+                            "expired_now": 0, "host_copy": "", "host_cur": "", "first_slot_back": False,
+                            "created_at": info["created_at"], **plan}
             return info
-        services.inspect_backup = inspect
+        mp.setattr(_spy, "inspect", inspect)
         return who
     return build
 
@@ -372,12 +375,18 @@ SECTIONS = [
 
 # ── шаг 5: почта и бэкапы у основного — ветки из e2e ───────────────────────
 
-def _backup_to_mail(services):
-    """Бэкапы на e-mail: ящик подключён, шифрование включено; копия и письмо
-    — без диска и сети."""
+def _backup_to_mail(services, mp):
+    """Бэкапы на e-mail: ящик подключён, шифрование включено; копия — операцией модуля
+    копий агента с подменённым архивом (файлы — в каталоге копий прогона), письмо — без сети."""
+    from awgbot.agent.backups import _events
+    from awgbot.common import config
     who = _email_on(services)
     services.backup_set_passphrase("DUMMY-passphrase-1234")
-    services.make_backup = lambda: ["/nonexistent/DUMMY-a.enc", "/nonexistent/DUMMY-b.enc"]
+    config.BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+    paths = [config.BACKUP_DIR / f"awg-bot-backup-main-20260915_12000{n}.tgz.enc" for n in (0, 1)]
+    for p in paths:
+        p.write_bytes(b"DUMMY")
+    mp.setattr(_events, "make", lambda m: [str(p) for p in paths])
     services.email_send_backup = lambda paths, caption="": None
     return who
 

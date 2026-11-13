@@ -29,6 +29,7 @@ from awgbot.agent.backups._events import Month
 from awgbot.agent.backups._ports import Files, Host, Ports
 from awgbot.agent.backups._slots import BackupBusy, Caption
 from awgbot.agent.backups._wait import Back, Late
+from awgbot.agent.backups.api import MailTo
 from awgbot.agent.backups.model import (BackupsState, CopyFact, CopyName, DbPath, EventKind, FileName, Fingerprint,
                                         Inspection, Made, MarkAt, MergeMark, MergeReport, Phrase, Prepared,
                                         RestoreDone, RestoreMerge, RestoreReady, WaitFact)
@@ -182,6 +183,12 @@ class Backups:
 
     def make(self) -> Made:
         return _flows.make(self)
+
+    def mail(self, made_at: Moment, names: list[CopyName]) -> MailTo:
+        return _flows.mail(self, made_at, names)
+
+    def make_delivered(self, made_at: Moment) -> None:
+        _flows.make_delivered(self, made_at)
 
     def inspect(self, blob: Fd, filename: FileName = "") -> Inspection:
         return _flows.inspect(self, blob, filename)
