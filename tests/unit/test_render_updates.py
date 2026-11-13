@@ -40,16 +40,17 @@ def test_available_and_applied_are_the_same_as_before(body):
     from awgbot.common import config
     from awgbot.domain.notices import updates as nu
     f = dict(_sample(ev.evt_softwareUpdate_available), body=body, repo=config.UPDATES_REPO)
-    assert _marked(ev.evt_softwareUpdate_available, fields=f) == tu.update_available(f["version"], body, f["installed"])
+    # место выпуска зовёт прежнюю функцию с тегом («v» + версия), поле события — версия без буквы
+    assert _marked(ev.evt_softwareUpdate_available, fields=f) == tu.update_available("v" + f["version"], body, f["installed"])
     f = dict(_sample(ev.evt_softwareUpdate_applied), body=body, repo=config.UPDATES_REPO)
-    assert _marked(ev.evt_softwareUpdate_applied, fields=f) == nu.update_applied(f["version"], body)
+    assert _marked(ev.evt_softwareUpdate_applied, fields=f) == nu.update_applied("v" + f["version"], body)
 
 
 def test_a_cut_change_list_links_the_release_of_the_named_repository():
     f = dict(_sample(ev.evt_softwareUpdate_available), body=LONG)
     with_repo = _marked(ev.evt_softwareUpdate_available, fields=f)
     without = _marked(ev.evt_softwareUpdate_available, fields={k: v for k, v in f.items() if k != "repo"})
-    assert f'github.com/{f["repo"]}/releases/tag/' in with_repo and f["repo"] not in without
+    assert f'github.com/{f["repo"]}/releases/tag/v{f["version"]}"' in with_repo and f["repo"] not in without
     assert len(with_repo) <= 4096
 
 

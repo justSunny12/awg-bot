@@ -357,6 +357,7 @@ urgency = "critical"
 ttl = "none"
 thread = "firewall_trial"
 clears = true
+dedup = "{trial}"                       # итог одной проверки входа — одно событие: такт его не повторяет
 after_ack = "firewall.trial_told"
 [evt_firewall_rolled_back.fields]
 trial = "int"                           # номер проверки входа: доставка отмечает сказанным её итог
@@ -1067,6 +1068,7 @@ urgency = "silent"
 ttl = "none"
 dedup = "{mark}"                        # одна метка отката — одно событие: старт и такты его не повторяют
 after_ack = "updates.rolled_told"
+after_fail = "updates.rolled_told"          # адресату не доставить — метка снимается так же: повторять некому
 [evt_softwareUpdate_rolled_back.fields]
 version = "version"
 prev = "version"

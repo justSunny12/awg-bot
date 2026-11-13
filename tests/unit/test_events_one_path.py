@@ -81,7 +81,8 @@ def test_the_probe_sees_a_notification_with_a_name():
 
 
 def test_every_after_ack_of_the_catalog_is_wired_or_still_on_the_former_path():
-    named = {r.resolved(v).after_ack for r in events_load.catalog().values() for v in (r.variants or ("",))}
+    named = {name for r in events_load.catalog().values() for v in (r.variants or ("",))
+             for name in (r.resolved(v).after_ack, r.resolved(v).after_fail)}
     named.discard("")
     src = (ROOT / "agent" / "acks.py").read_text(encoding="utf-8")
     wired = {n.value for n in ast.walk(ast.parse(src)) if isinstance(n, ast.Constant) and isinstance(n.value, str)

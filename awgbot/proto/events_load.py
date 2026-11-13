@@ -28,6 +28,7 @@
     mail_now  = false               # письмом сразу при сетевом отказе канала
     actions   = ["open:slot"]       # смысловые кнопки
     after_ack = "fleet.rolled_told" # действие агента после доставки
+    after_fail = "fleet.rolled_told" # действие агента, когда адресату не доставить (канал отказал не по сети)
     digest    = "gateway"           # группа сводки после простоя; пусто — область
     stage     = 0                   # выпуск появится на этапе N; 0 — выпускается
     renamed_from = []               # прежние имена события
@@ -71,7 +72,7 @@ VERBS: Final = ("open", "do")
 
 RECORD_FIELDS: Final = frozenset({
     "side", "variants", "audience", "urgency", "ttl", "thread", "clears", "dedup", "once", "escalate", "mail_now",
-    "actions", "after_ack", "digest", "stage", "renamed_from", "fields", "variant", "sample"})
+    "actions", "after_ack", "after_fail", "digest", "stage", "renamed_from", "fields", "variant", "sample"})
 VARIANT_FIELDS: Final = frozenset({"audience", "urgency", "ttl", "escalate", "mail_now", "actions", "fields"})
 
 # срок жизни, если в записи пусто
@@ -148,6 +149,7 @@ class Resolved:
     mail_now: bool
     actions: tuple[str, ...]
     after_ack: str
+    after_fail: str                                   # действие агента, когда адресату не доставить; пусто — нет
     digest: str
     stage: int
     fields: Mapping[str, str]
@@ -333,6 +335,9 @@ def _record(kind: str, raw: Mapping[str, Any]) -> Record:
     after_ack = _typed(kind, raw, "after_ack", str, "", "")
     if after_ack and _AFTER.fullmatch(after_ack) is None:
         raise _bad(kind, "after_ack", f"имя действия {after_ack!r} не по форме")
+    after_fail = _typed(kind, raw, "after_fail", str, "", "")
+    if after_fail and _AFTER.fullmatch(after_fail) is None:
+        raise _bad(kind, "after_fail", f"имя действия {after_fail!r} не по форме")
     digest = _typed(kind, raw, "digest", str, "", "") or area
     if _DIGEST.fullmatch(digest) is None:
         raise _bad(kind, "digest", f"группа сводки {digest!r} не по форме")
@@ -351,8 +356,8 @@ def _record(kind: str, raw: Mapping[str, Any]) -> Record:
         thread=_template(kind, thread_text, fields, "thread"), clears=clears,
         dedup=_template(kind, dedup_text, fields, "dedup"), once=found.group(1) if found else "",
         escalate=_escalate(kind, raw.get("escalate", ""), "escalate"), mail_now=mail_now,
-        actions=_actions(kind, raw.get("actions", []), "actions"), after_ack=after_ack, digest=digest, stage=stage,
-        fields=fields)
+        actions=_actions(kind, raw.get("actions", []), "actions"), after_ack=after_ack,
+        after_fail=after_fail, digest=digest, stage=stage, fields=fields)
 
     overrides = raw.get("variant", {})
     if not isinstance(overrides, Mapping):
@@ -387,7 +392,7 @@ def _record(kind: str, raw: Mapping[str, Any]) -> Record:
             escalate=_escalate(kind, over["escalate"], f"{where}.escalate") if "escalate" in over else base.escalate,
             mail_now=_typed(kind, over, "mail_now", bool, mail_now, f"{where}."),
             actions=_actions(kind, over["actions"], f"{where}.actions") if "actions" in over else base.actions,
-            after_ack=after_ack, digest=digest, stage=stage, fields=own)
+            after_ack=after_ack, after_fail=after_fail, digest=digest, stage=stage, fields=own)
     stray = set(overrides) - set(variants)
     if stray:
         raise _bad(kind, f"variant.{sorted(stray)[0]}", "уточнение варианта, которого нет в перечне")

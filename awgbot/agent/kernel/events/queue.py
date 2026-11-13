@@ -101,7 +101,9 @@ class Events:
 
     def on_ack(self, name: str, fn: AfterAck) -> None:
         """Действие «после доставки» с именем из каталога (`after_ack`). Исполняется один раз,
-        в транзакции подтверждения: его отказ — подтверждения нет, событие доставят снова."""
+        в транзакции подтверждения: его отказ — подтверждения нет, событие доставят снова. Тем же
+        именем запись может назвать действие исхода «адресату не доставить» (`after_fail`): повтора
+        события не будет, и то, что держалось «до доставки» (метка, отметка), снимает оно."""
         if name in self._after:
             raise ValueError(f"действие после доставки {name!r} уже названо")
         self._after[name] = fn
@@ -297,7 +299,15 @@ class Events:
             raise ValueError(f"исхода доставки {outcome!r} нет")
         now = str(self._clock.moment())
         if outcome == FAILED_OTHER:
-            return self._outbox.fail(seq, channel, now)
+            with self._kernel.tx(immediate=True):
+                ev = self._outbox.get(seq)
+                if ev is None or not self._outbox.fail(seq, channel, now):
+                    return False
+                resolved = self._known(ev)
+                fn = self._after.get(resolved.after_fail) if resolved is not None and resolved.after_fail else None
+                if fn is not None:
+                    fn(ev)                                # отказ — исход не записан: событие возьмут снова
+            return True
         if outcome == FAILED_NETWORK:
             ev = self._outbox.get(seq)
             if ev is None or ev.state != "new":

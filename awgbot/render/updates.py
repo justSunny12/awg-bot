@@ -124,14 +124,19 @@ def install_aborted(what: str) -> str:
 
 # ── шаблоны ──────────────────────────────────────────────────────────────────
 
+def _tag(s: Shown) -> str:
+    """Тег выпуска по версии поля: поле несёт версию без буквы «v», страница релиза — по тегу с ней."""
+    return "v" + text(s, "version")
+
+
 @template(ev.evt_softwareUpdate_available)
 def _available(s: Shown) -> str:
-    return available(text(s, "version"), text(s, "body"), text(s, "installed"), text(s, "repo"))
+    return available(_tag(s), text(s, "body"), text(s, "installed"), text(s, "repo"))
 
 
 @template(ev.evt_softwareUpdate_applied)
 def _applied(s: Shown) -> str:
-    return applied(text(s, "version"), text(s, "body"), text(s, "repo"))
+    return applied(_tag(s), text(s, "body"), text(s, "repo"))
 
 
 @template(ev.evt_softwareUpdate_not_applied)

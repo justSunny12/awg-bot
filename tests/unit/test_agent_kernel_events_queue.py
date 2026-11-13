@@ -81,6 +81,11 @@ audience = ["admin"]
 ttl = "none"
 after_ack = "health.told"
 
+[evt_health_gone]
+audience = ["admin"]
+ttl = "none"
+after_fail = "health.gone"
+
 [evt_health_people]
 variants = ["plain", "loud"]
 audience = ["user", "holder", "admin"]
@@ -528,3 +533,27 @@ def test_the_purge_removes_only_what_no_longer_waits(w):
     w.ev.ack(TG, fresh)
     assert w.ev.purge() == 1
     assert [e.seq for e in w.ev.recent(10)] == [waiting, fresh]
+
+
+
+def test_the_action_of_an_undeliverable_event_runs_in_the_transaction_of_the_outcome(w):
+    """Запись с `after_fail`: «адресату не доставить» зовёт действие в той же транзакции, что
+    снимает строку; отказ действия — исход не записан, событие ждёт дальше. Доставка этой
+    записи действия не зовёт (у неё `after_ack` нет)."""
+    calls: list[int] = []
+
+    def gone(event):
+        calls.append(event.seq)
+        assert w.kernel.conn().in_transaction
+        if len(calls) == 1:
+            raise RuntimeError("DUMMY")
+
+    w.ev.on_ack("health.gone", gone)
+    seq, = w.ev.emit("evt_health_gone")
+    with pytest.raises(RuntimeError):
+        w.ev.ack(TG, seq, FAILED_OTHER)
+    assert w.state(seq) == "new" and calls == [seq]
+    assert w.ev.ack(TG, seq, FAILED_OTHER) and w.state(seq) == "failed" and calls == [seq, seq]
+    assert w.ev.ack(TG, seq, FAILED_OTHER) is False and calls == [seq, seq]
+    other, = w.ev.emit("evt_health_gone")
+    assert w.ev.ack(TG, other) and w.state(other) == "acked" and calls == [seq, seq]
