@@ -5,7 +5,7 @@
 `reserve_move_live`, `reserve_return_dialog_data`, `reserve_force_dialog_data`,
 `reserve_c9_wait_view`, `guest_screen_data`). Здесь эти словари собираются из видов договора — те же
 ключи, что читают тексты, значения как есть; свой адрес сервера в диалогах возврата экран берёт
-прежним путём и подставляет сюда. Тексты не меняются.
+чтением «🌐 DNS-записи» (`reserve.dns`) и подставляет сюда. Тексты не меняются.
 """
 from __future__ import annotations
 

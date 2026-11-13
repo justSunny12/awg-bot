@@ -4,7 +4,7 @@
 - раздел без пары и карточка пары над агентом дают те же тексты и кнопки, что прежняя сборка экрана, —
   дома, с готовым направлением и без, в отъезде, в приёме, на ходу переезда, при молчащем линке, с
   выпущенным приглашением; пары нет — карточки нет, есть раздел;
-- карточка договора не берёт блок голосов и строку DNS-записи (их сборщики пишут при чтении), а все
+- карточка договора несёт блок голосов и строку DNS-записи (их сборщики считают без записи), а все
   чтения экранов идут одной читающей транзакцией — ни одно из них не пишет;
 - экран роли и приглашение аварийного кода над агентом — те же тексты, что у прежней сборки;
 - «🆘 Аварийный код» и кнопки приглашения читают то же, что прежние вызовы;
@@ -25,6 +25,7 @@ import pytest
 
 from awgbot.agent import serve
 from awgbot.agent.kernel.db import SnapshotWriteError
+from awgbot.agent.reserve import _screens as rs_view
 from awgbot.bot.agent import AgentClient, ApiError, scope
 from awgbot.bot.handlers.settings.reserve.card import reserve_screen
 from awgbot.bot.keyboards import reserve as rkb
@@ -76,7 +77,7 @@ async def _same_card(services) -> None:
     agent = _client(services)
     card = await _as(ADMIN, agent.reserve.card)
     assert card is not None
-    d = rs.card_dict(card, services.reserve_dns_screen_data(), services._quorum_card_safe())
+    d = rs.card_dict(card)
     text, markup = rs.card_parts(card, d, "")
     old_text, old_markup = await reserve_screen(services)
     assert text == old_text
@@ -118,13 +119,13 @@ async def test_without_a_pair_the_card_is_none_and_the_section_draws_the_former_
         assert _labels(new_markup) == _labels(old_markup)
 
 
-async def test_the_card_of_the_contract_takes_neither_the_votes_nor_the_dns_line(world, monkeypatch):
-    def boom():
-        raise AssertionError("сборщик, который пишет при чтении, позван чтением договора")
-    monkeypatch.setattr(world.svc, "reserve_dns_screen_data", boom)
-    monkeypatch.setattr(world.svc, "_quorum_card_safe", boom)
-    card = await _as(ADMIN, _client(world.svc).reserve.card)
+async def test_the_card_of_the_contract_carries_the_dns_line_and_the_votes(world):
+    """Строка DNS-записи и блок голосов — в карточке договора, словами прежних сборщиков."""
+    svc = world.svc
+    card = await _as(ADMIN, _client(svc).reserve.card)
     assert card is not None and card.peer.name == "Beta"
+    assert rs.dns_dict(card.dns) == svc.reserve_dns_screen_data()
+    assert rs.quorum_dict(card.quorum) == rs.quorum_dict(rs_view.quorum_block(svc._quorum_card_safe()))
 
 
 async def test_every_screen_read_goes_in_one_reading_transaction(world):
@@ -138,16 +139,19 @@ async def test_every_screen_read_goes_in_one_reading_transaction(world):
     assert got[0] is not None and got[0].peer.name == "Beta"
 
 
-def test_the_reading_transaction_refuses_the_write_of_the_dns_line(world):
-    """Сторож предыдущего теста — не пустой: прежняя строка DNS-записи (свой адрес запоминается при
-    первом удачном резолве) в той же читающей транзакции — отказ записи."""
+def test_the_reading_transaction_refuses_the_write_of_the_own_address(world):
+    """Сторож предыдущего теста — не пустой: резолв своего адреса с записью (свой адрес запоминается
+    при первом удачном резолве) в читающей транзакции — отказ записи; строка DNS-записи экрана резолвит
+    без записи и проходит."""
     svc = world.svc
     svc.__dict__.pop("_rsv_own_ip", None)
     svc.rsv_update("rsv_dns", own_last="", own_last_host="")
     world.dns.system[rc.HOST_A] = [rm.OWN_IP]
+    with svc.agent.kernel.snapshot():
+        assert svc.reserve_dns_screen_data()["own_ip"] == rm.OWN_IP
     with pytest.raises(SnapshotWriteError):
         with svc.agent.kernel.snapshot():
-            svc.reserve_dns_screen_data()
+            svc.reserve_own_ip()
 
 
 async def test_the_emergency_screen_and_the_invite_buttons_read_what_the_former_calls_read(world):

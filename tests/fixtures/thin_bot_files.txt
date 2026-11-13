@@ -59,9 +59,17 @@ awgbot/bot/handlers/settings/gwtoken.py
 awgbot/bot/handlers/settings/linkkeys.py
 awgbot/bot/handlers/settings/migprep.py
 awgbot/bot/handlers/settings/migration.py
+awgbot/bot/handlers/settings/reserve/accept.py
 awgbot/bot/handlers/settings/reserve/c9wait.py
+awgbot/bot/handlers/settings/reserve/codemsg.py
+awgbot/bot/handlers/settings/reserve/codes.py
+awgbot/bot/handlers/settings/reserve/dns.py
 awgbot/bot/handlers/settings/reserve/guest.py
+awgbot/bot/handlers/settings/reserve/invite.py
+awgbot/bot/handlers/settings/reserve/livemsg.py
 awgbot/bot/handlers/settings/reserve/move.py
+awgbot/bot/handlers/settings/reserve/toggles.py
+awgbot/bot/handlers/settings/reserve/unpairing.py
 awgbot/bot/handlers/settings/reserve/views.py
 awgbot/bot/handlers/settings/slotcards.py
 awgbot/bot/handlers/settings/slotremove.py

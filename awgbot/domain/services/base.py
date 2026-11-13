@@ -25,6 +25,8 @@ class ServicesBase:
     channel_online = None
     # шаг сессии сопряжения шлюза из операций кода и отмены (ставит тот же слушатель)
     channel_join = None
+    # Шаги канала пары действиям модуля резерва из потоков исполнителя (ставит канал пары при подъёме)
+    pair_steps = None
 
     def _channel_touch(self) -> None:
         fn = getattr(self, "channel_touch", None)

@@ -14,7 +14,8 @@ pairlink/ — канал пары серверов AWG внутри линка �
 TCP-keepalive ядра на сокете — как у канала шлюзов.
 
 Крючки main: `set_on_event` — события сопряжения в чат (правка живого
-сообщения), `set_on_notes` — уведомления домена.
+сообщения), `set_on_notes` — уведомления домена, `attach_steps` — шаги канала
+действиям модуля резерва агента (`steps`; первый подъём ставит их и сам).
 """
 from __future__ import annotations
 
@@ -54,10 +55,21 @@ def online() -> bool:
     return bool(_link is not None and _link.online)
 
 
+def attach_steps(services) -> None:
+    """Шаги канала — действиям модуля резерва агента: порт `pair_steps` на сервисах, в этом цикле
+    событий (звать из цикла процесса)."""
+    import sys
+
+    from .steps import Steps
+    services.pair_steps = Steps(sys.modules[__name__], services, asyncio.get_running_loop())
+
+
 async def ensure(services) -> None:
     """Поднять нужную сторону по роли в паре (или в сопряжении): слушатель у
     пригласившего, клиент у принявшего; роли нет — снять."""
     global _link
+    if getattr(services, "pair_steps", None) is None:
+        attach_steps(services)
     role = await asyncio.to_thread(services.reserve_link_role)
     want = {"inviter": "server", "acceptor": "client", "": ""}[role]
     have = "" if _link is None else ("server" if hasattr(_link, "ensure") else "client")
@@ -184,6 +196,7 @@ async def drop_session() -> None:
         await _link.drop_session()
 
 
-__all__ = ["DEFAULT_PORT", "channel_port", "pair_hosts", "set_on_event", "set_on_notes", "online", "ensure",
+__all__ = ["DEFAULT_PORT", "channel_port", "pair_hosts", "set_on_event", "set_on_notes", "online", "attach_steps",
+           "ensure",
            "shutdown", "send", "flush_outbox", "send_package", "pair_accepted", "pair_wrong", "pair_close", "wake",
            "drop_session"]

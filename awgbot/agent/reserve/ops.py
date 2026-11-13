@@ -11,6 +11,9 @@
 действие ничего не делает. На сервере без пары и у гостевого экземпляра отвечают
 сами тела — как отвечали прежде.
 
+Действия раздела «🛟 Резерв» для бота исполняет `acts.ops.Acts` над тем же
+пространством имён (здесь — по одной строке на операцию), виды экранов — `_screens`.
+
 Прежним вызывающим своего процесса, которым нужен прежний вид, — методы ниже
 договора: отказ тела с его словами и классом вместе с кодом (`away_refused`),
 разделы документа шлюза словарём по строке слота и взгляд шлюза полем снимка как
@@ -26,13 +29,16 @@ from awgbot.agent.kernel.actor import call_actor
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.transit import ServiceError
 from awgbot.agent.reserve import _main, _moves, _screens
+from awgbot.agent.reserve.acts.model import (AcceptInfo, Accepting, Cancelled, CodeMailed, CodeShown, DnsCheck,
+                                             Invited, PairCode, ReadyPut, Toggles)
+from awgbot.agent.reserve.acts.ops import Acts
 from awgbot.agent.reserve.guest import view as guest_view
 from awgbot.agent.reserve.guest.model import GuestState
-from awgbot.agent.reserve.model import (NO_SLOT, AfterVersion, AwayVerdict, Card, CodePrompt, Emergency, GatewayChange,
-                                        GwSections, GwView, MainStatus, NoBackupWhy, Pairing, PeerAdmin, ProbeVerdict,
-                                        Refusal, Section, Spare, SpareKind)
+from awgbot.agent.reserve.model import (NO_SLOT, AfterVersion, AwayVerdict, GatewayChange, GwSections, GwView,
+                                        MainStatus, NoBackupWhy, ProbeVerdict, Refusal, Spare, SpareKind)
 from awgbot.agent.reserve.move.model import (C9Screen, Delivery, EvictAsk, ForceAsk, GuestCard, MoveAsk, MoveLive,
                                              RearmAsk, Rearmed, ReturnAsk)
+from awgbot.agent.reserve.views.model import Card, CodePrompt, DnsScreen, Emergency, Pairing, PeerAdmin, Section
 from awgbot.agent.reserve.rfpeer import slot as rfpeer_slot
 from awgbot.agent.reserve.zone import rfzone
 from awgbot.agent.slots.model import SlotId
@@ -84,6 +90,7 @@ class Reserve:
         self.ns: Final = ns
         self.clock: Final = clock
         self.executor: Final = executor
+        self.acts: Final = Acts(ns)
 
     def _has(self, name: str) -> bool:
         return hasattr(self.ns, name)
@@ -221,6 +228,9 @@ class Reserve:
     def card(self) -> Card | None:
         return _screens.card(self.ns)
 
+    def dns(self) -> DnsScreen:
+        return _screens.dns(self.ns)
+
     def emergency(self) -> Emergency:
         return _screens.emergency(self.ns)
 
@@ -242,6 +252,61 @@ class Reserve:
         provider, _, subject = str(call_actor() or "").partition(":")
         if provider == idwire.PROVIDER and subject.isdigit():
             self.ns.reserve_peer_admin_opened(int(subject))
+
+    # ── действия раздела «🛟 Резерв» (acts) ───────────────────────────────────
+    def toggles(self) -> Toggles:
+        return self.acts.toggles()
+
+    def ready_put(self, on: bool) -> ReadyPut:
+        return self.acts.ready_put(on)
+
+    def rf_mine_put(self, on: bool, now: bool = False) -> None:
+        self.acts.rf_mine_put(on, now)
+
+    def return_put(self, immediate: bool) -> None:
+        self.acts.return_put(immediate)
+
+    def code_show(self) -> CodeShown:
+        return self.acts.code_show()
+
+    def code_shown(self) -> None:
+        self.acts.code_shown()
+
+    def code_renew(self) -> CodeShown:
+        return self.acts.code_renew()
+
+    def code_mail(self) -> CodeMailed:
+        return self.acts.code_mail()
+
+    def dns_provider_next(self) -> None:
+        self.acts.dns_provider_next()
+
+    def dns_token_put(self, token: str) -> None:
+        self.acts.dns_token_put(token)
+
+    def dns_check(self) -> DnsCheck:
+        return self.acts.dns_check()
+
+    def invite(self) -> Invited:
+        return self.acts.invite()
+
+    def invite_message_put(self, chat: int, message: int) -> None:
+        self.acts.invite_message_put(chat, message)
+
+    def pair_code(self, text: str) -> PairCode:
+        return self.acts.pair_code(text)
+
+    def invite_cancel(self, pid: str = "") -> Cancelled:
+        return self.acts.invite_cancel(pid)
+
+    def accept_check(self, token: str) -> AcceptInfo:
+        return self.acts.accept_check(token)
+
+    def accept_go(self, token: str, rf_via_mine: bool) -> Accepting:
+        return self.acts.accept_go(token, rf_via_mine)
+
+    def unpair(self) -> str:
+        return self.acts.unpair()
 
     # ── ход переезда, возврат, пульт, ожидание правок, гостевой экземпляр ────
     def move_ask(self) -> MoveAsk:

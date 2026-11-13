@@ -24,7 +24,7 @@ import pytest
 from aiogram import Router
 
 from awgbot.agent.access.model import Who
-from awgbot.agent.reserve import model as m
+from awgbot.agent.reserve.views import model as m
 from awgbot.bot.agent import AgentClient, scope
 from awgbot.bot.callbacks import Menu, PeerCB, RsvCB
 from awgbot.bot.handlers import fenced, peeradmin, peercode
@@ -104,7 +104,7 @@ async def test_with_a_pair_the_card_is_the_card_read():
     fake = FakeAgent()
     fake.answer("reserve.card", CARD)
     text, markup = await _screen(fake)
-    assert text == st_t.card_text(rs.card_dict(CARD, {}, {}), "")
+    assert text == st_t.card_text(rs.card_dict(CARD), "")
     assert _labels(markup) == _labels(rkb.card(ready=True, rf_on=True, has_gateway=True, ret_immediate=False,
                                                name="Beta", can_move=True, can_evict=True, can_return=False,
                                                self_admin=False, can_force=True, pult=False, can_rearm=False))

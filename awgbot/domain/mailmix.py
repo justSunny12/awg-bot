@@ -88,6 +88,9 @@ class MailMixin:
     _MAIL_LOGIN_KEY = mail_store.LOGIN
     _MAIL_PASSWORD_KEY = mail_store.PASSWORD
     _MAIL_CHECK_KEY = mail_store.CHECK          # "ok|<iso>" / "fail|<iso>|<текст>"
+    # отказы писем этого переходника — модулям агента, которые зовут его на своём пространстве имён
+    # (резерв: аварийный код письмом) и не знают почтового слоя
+    email_errors: tuple[type[Exception], ...] = (mail.MailError,)
 
     @property
     def _mail(self):

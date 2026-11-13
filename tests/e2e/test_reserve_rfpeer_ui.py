@@ -20,10 +20,13 @@ import pytest
 
 from awgbot.bot.handlers.peeradmin import _screen as peer_screen
 from awgbot.bot.handlers.settings.reserve import card as card_h
+from awgbot.bot.handlers.settings.reserve import toggles as tg_h
+from awgbot.bot.handlers.settings.reserve import unpairing as up_h
 from awgbot.bot.texts.reserve import section as st_t
 from awgbot.common import config, settings
 from awgbot.util import timeutil
 from awgbot.util.textfmt.base import volume
+from tests.botagent import Thin
 from tests.conftest import FakeCallback, FakeMessage, last_screen
 from tests.integration import _rfpeer_common as rp
 
@@ -38,6 +41,12 @@ def ui(rf, monkeypatch):
     from awgbot.util import dnsapi
     monkeypatch.setattr(dnsapi, "read_system", lambda name, timeout=3.0: [])   # карточка не ходит в сеть за адресом
     return rf
+
+
+def _thin(services) -> Thin:
+    """Обработчик над клиентом агента — от администратора, которого знает агент."""
+    services.ensure_admin_client()
+    return Thin(services, ADMIN, role="admin")
 
 
 def _nav(fake_bot) -> FakeMessage:
@@ -85,7 +94,7 @@ async def test_the_switch_outside_an_episode_turns_off_at_once(ui, fake_bot):
     rp.settle(ui)
     nav = _nav(fake_bot)
     cb = _cb(nav, fake_bot)
-    await card_h.rf_mine_toggle(cb, ui)
+    await _thin(ui)(tg_h.rf_mine_toggle, cb)
     assert settings.get_bool("reserve.rf_via_mine", True) is False
     assert cb.answers[-1][0] == "Шлюзы для резерва: выкл", cb.answers
     assert "Выключить «Шлюзы для резерва»?" not in last_screen(nav)[0]
@@ -94,7 +103,7 @@ async def test_the_switch_outside_an_episode_turns_off_at_once(ui, fake_bot):
 async def test_the_switch_in_an_episode_asks_first_with_cancel_first(ui, fake_bot):
     since = _peer_episode(ui)
     nav = _nav(fake_bot)
-    await card_h.rf_mine_toggle(_cb(nav, fake_bot), ui)
+    await _thin(ui)(tg_h.rf_mine_toggle, _cb(nav, fake_bot))
     text, labels = last_screen(nav)
     assert text == ("🇷🇺 <b>Выключить «Шлюзы для резерва»?</b>\n\n"
                     f"Сейчас через шлюзы этого сервера идёт РФ-доступ пользователей «Beta» — с {_at(since)}, "
@@ -109,7 +118,7 @@ async def test_cancel_in_the_dialog_changes_nothing(ui, fake_bot):
     from awgbot.bot.handlers.settings.render import _render
     _peer_episode(ui)
     nav = _nav(fake_bot)
-    await card_h.rf_mine_toggle(_cb(nav, fake_bot), ui)
+    await _thin(ui)(tg_h.rf_mine_toggle, _cb(nav, fake_bot))
     await _render(_cb(nav, fake_bot), "rsv", ui)                 # «⬅️ Отмена» — назад в карточку
     assert settings.get_bool("reserve.rf_via_mine", False) is True and ui.k.rules == [rp.RULE151]
     assert "Резерв «Beta»" in last_screen(nav)[0]
@@ -120,7 +129,7 @@ async def test_turn_off_in_the_dialog_withdraws_the_offer_in_the_same_press(ui, 
     ui.reserve_st_if_changed()
     nav = _nav(fake_bot)
     cb = _cb(nav, fake_bot)
-    await card_h.rf_mine_off_yes(cb, ui)
+    await _thin(ui)(tg_h.rf_mine_off_yes, cb)
     assert settings.get_bool("reserve.rf_via_mine", True) is False
     assert ui.rsv_get("rsv_rfpeer")["offer"] == {"on": False, "why": "off", "since": ui.rsv_get("rsv_rfpeer")["offer"]["since"]}
     assert ui.k.rules == [] and ui.fw[-1] == {}, "правило 151 или таблица транзита пережили «Выключить»"
@@ -146,7 +155,7 @@ async def test_the_role_screen_says_allowed_and_since_when_it_is_used(ui):
 async def test_the_unpair_dialog_warns_the_transit_side(ui, fake_bot):
     _peer_episode(ui)
     nav = _nav(fake_bot)
-    await card_h.unpair_ask(_cb(nav, fake_bot), ui)
+    await _thin(ui)(up_h.unpair_ask, _cb(nav, fake_bot))
     text, labels = last_screen(nav)
     assert text.endswith("\n\nСейчас через твои шлюзы идёт РФ-доступ пользователей «Beta» — после удаления у них "
                          "он пропадёт"), text
@@ -157,7 +166,7 @@ async def test_the_unpair_dialog_warns_the_asking_side(ui, fake_bot):
     rp.settle(ui)
     ui.rsv_update("rsv_rfpeer", use={"since": timeutil.now_iso(), "from": 1})
     nav = _nav(fake_bot)
-    await card_h.unpair_ask(_cb(nav, fake_bot), ui)
+    await _thin(ui)(up_h.unpair_ask, _cb(nav, fake_bot))
     text, _ = last_screen(nav)
     assert text.endswith("\n\nСейчас РФ-доступ твоих пользователей идёт через шлюзы «Beta» — после удаления его не "
                          "будет, пока не ответит свой шлюз"), text
@@ -166,7 +175,7 @@ async def test_the_unpair_dialog_warns_the_asking_side(ui, fake_bot):
 async def test_the_unpair_dialog_without_transit_has_no_tail(ui, fake_bot):
     rp.settle(ui)
     nav = _nav(fake_bot)
-    await card_h.unpair_ask(_cb(nav, fake_bot), ui)
+    await _thin(ui)(up_h.unpair_ask, _cb(nav, fake_bot))
     assert last_screen(nav)[0].endswith("Подключить заново можно только новым приглашением")
 
 
@@ -174,12 +183,12 @@ async def test_the_unpair_dialog_says_that_the_dns_record_settings_go_with_the_p
     """Удаление пары стирает и провайдера записи с токеном — диалог говорит об этом, когда провайдер задан."""
     rp.settle(ui)
     nav = _nav(fake_bot)
-    await card_h.unpair_ask(_cb(nav, fake_bot), ui)
+    await _thin(ui)(up_h.unpair_ask, _cb(nav, fake_bot))
     plain, _ = last_screen(nav)
     ui.rsv_update("rsv_dns", provider="dyndns2", token="DUMMY")
     assert ui.reserve_dns_provider() != "manual", "подготовка: провайдер не задан"
     nav = _nav(fake_bot)
-    await card_h.unpair_ask(_cb(nav, fake_bot), ui)
+    await _thin(ui)(up_h.unpair_ask, _cb(nav, fake_bot))
     text, _ = last_screen(nav)
     assert text.startswith(plain) and len(text) > len(plain), "о настройке DNS-записи диалог молчит"
 

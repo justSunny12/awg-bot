@@ -33,17 +33,7 @@ awgbot.bot.handlers.restore -> awgbot.domain.services
 awgbot.bot.handlers.routing -> awgbot.util.textfmt
 awgbot.bot.handlers.settings.actions -> awgbot.infra.awglock
 awgbot.bot.handlers.settings.actions -> awgbot.runtime.rsvactions
-awgbot.bot.handlers.settings.reserve.accept -> awgbot.domain.services
-awgbot.bot.handlers.settings.reserve.accept -> awgbot.runtime.pairlink
-awgbot.bot.handlers.settings.reserve.card -> awgbot.domain.services
-awgbot.bot.handlers.settings.reserve.card -> awgbot.domain.services.reserve.away
-awgbot.bot.handlers.settings.reserve.card -> awgbot.infra.mail
-awgbot.bot.handlers.settings.reserve.card -> awgbot.runtime.pairlink
-awgbot.bot.handlers.settings.reserve.dns -> awgbot.domain.services
-awgbot.bot.handlers.settings.reserve.dns -> awgbot.domain.services.reserve.dns
 awgbot.bot.handlers.settings.reserve.events -> awgbot.domain.services
-awgbot.bot.handlers.settings.reserve.invite -> awgbot.domain.services
-awgbot.bot.handlers.settings.reserve.invite -> awgbot.runtime.pairlink
 awgbot.bot.handlers.settings.slots -> awgbot.domain.services
 awgbot.bot.handlers.settingscore.actions -> awgbot.domain.backup.crypto
 awgbot.bot.handlers.settingscore.actions -> awgbot.domain.notices.backup

@@ -10,6 +10,7 @@ server), чтение и смена записи через API, факт — у
 """
 from __future__ import annotations
 
+import contextvars
 import ipaddress
 import time
 
@@ -38,6 +39,9 @@ RECORD_WATCH_SECONDS = 120
 TTL_WARN_S = 300                  # TTL записи выше — предупреждение: пользователи переходят медленно
 _OWN_IP_TTL = 600
 _OWN_IP_RETRY_S = 20              # свой адрес не определился и прежнего нет — резолв снова не чаще
+# Свой адрес запоминается в `rsv_dns.own_last` при резолве; экран зовёт резолв без записи (False):
+# чтение экрана ничего не пишет, адрес запомнит ближайший вызов с записью
+_OWN_KEEP: contextvars.ContextVar[bool] = contextvars.ContextVar("rsv_own_keep", default=True)
 
 
 def _ttl_known(ttl: int) -> dict:
@@ -176,7 +180,11 @@ def reserve_own_ip(self) -> str:
     через системный резолвер; IP как есть. Кэш 10 мин; последний успешный адрес
     имени — в `rsv_dns.own_last` (свой адрес меняется редко): резолв не удался —
     он, а не пусто (смена записи на себя иначе молча пропускалась бы). Неудача без
-    прежнего адреса — повтор резолва не чаще раза в _OWN_IP_RETRY_S."""
+    прежнего адреса — повтор резолва не чаще раза в _OWN_IP_RETRY_S.
+
+    Экран (`reserve_dns_screen_data`) зовёт его без записи (`_OWN_KEEP`): новый адрес
+    остаётся в памяти отметкой `unkept`, и его запоминает первый же вызов с записью
+    (надзор записи, зонд кворума, переезд) — из памяти или новым резолвом."""
     host = own_host()
     if not host:
         return ""
@@ -184,7 +192,14 @@ def reserve_own_ip(self) -> str:
         return str(ipaddress.ip_address(host))
     except ValueError:
         pass
+    keep = _OWN_KEEP.get()
     cache = self.__dict__.get("_rsv_own_ip") or {}
+    unkept = str(cache.get("unkept") or "") if cache.get("host") == host else ""
+    if keep and unkept:
+        # адрес, который резолв экрана нашёл и не запомнил, — запомнить сейчас, как запомнил бы тот резолв
+        self.rsv_update("rsv_dns", own_last=unkept, own_last_host=host)
+        cache, unkept = {k: v for k, v in cache.items() if k != "unkept"}, ""
+        self.__dict__["_rsv_own_ip"] = cache
     now = time.monotonic()
     if cache.get("host") == host and now - cache.get("at", 0) < (_OWN_IP_TTL if cache.get("ip") else _OWN_IP_RETRY_S):
         return str(cache.get("ip") or "")
@@ -193,7 +208,12 @@ def reserve_own_ip(self) -> str:
     if ip:
         d = self.rsv_get("rsv_dns")
         if d.get("own_last") != ip or d.get("own_last_host") != host:
-            self.rsv_update("rsv_dns", own_last=ip, own_last_host=host)
+            if keep:
+                self.rsv_update("rsv_dns", own_last=ip, own_last_host=host)
+            else:
+                unkept = ip
+        elif not keep:
+            unkept = ""                                   # запомненный совпал с новым: запоминать нечего
     else:
         d = self.rsv_get("rsv_dns")
         ip = str(cache.get("ip") or "") if cache.get("host") == host else ""
@@ -201,7 +221,7 @@ def reserve_own_ip(self) -> str:
             ip = str(d.get("own_last") or "")
         if ip:
             log.warning("резерв: %s не разрешается — свой адрес по кэшу: %s", host, ip)
-    self.__dict__["_rsv_own_ip"] = {"host": host, "ip": ip, "at": now}
+    self.__dict__["_rsv_own_ip"] = {"host": host, "ip": ip, "at": now, **({"unkept": unkept} if unkept else {})}
     return ip
 
 def reserve_peer_ip(self) -> str:
@@ -233,9 +253,14 @@ def reserve_dns_line_data(self) -> dict:
 
 def reserve_dns_screen_data(self) -> dict:
     """Экран «🌐 DNS-запись» и карточка пары: описание записи плюс имя,
-    текущий адрес и свой (резолв через системный резолвер, кэш 10 мин)."""
+    текущий адрес и свой (резолв через системный резолвер, кэш 10 мин). Ничего
+    не пишет: новый свой адрес запомнит ближайший резолв с записью."""
     d = self.reserve_dns()
-    own = self.reserve_own_ip()
+    token = _OWN_KEEP.set(False)
+    try:
+        own = self.reserve_own_ip()
+    finally:
+        _OWN_KEEP.reset(token)
     cur = str(d.get("current") or "")
     return {**self.reserve_dns_line_data(), "name": d["name"], "current": cur, "own_ip": own,
             "points_here": bool(cur and cur == own)}

@@ -13,10 +13,11 @@ from __future__ import annotations
 
 import pytest
 
-from awgbot.bot.handlers.settings.reserve import card as card_h
+from awgbot.bot.handlers.settings.reserve import toggles as tg_h
 from awgbot.common import config, settings
 from awgbot.domain.notices import reserve as rn
 from awgbot.domain.services.reserve.rfpeer.offer import why_words
+from tests.botagent import Thin
 from tests.conftest import FakeCallback, FakeMessage
 from tests.integration import _rfpeer_common as rp
 
@@ -32,6 +33,12 @@ def ui(rf, monkeypatch):
     return rf
 
 
+def _thin(services) -> Thin:
+    """Обработчик над клиентом агента — от администратора, которого знает агент."""
+    services.ensure_admin_client()
+    return Thin(services, ADMIN, role="admin")
+
+
 def _cb(fake_bot) -> FakeCallback:
     nav = FakeMessage(chat_id=ADMIN, user_id=ADMIN, bot=fake_bot)
     return FakeCallback(message=nav, user_id=ADMIN, bot=fake_bot)
@@ -42,7 +49,7 @@ async def test_turn_off_does_not_run_the_transit_tick(ui, fake_bot, monkeypatch)
     rp.settle(ui)
     ticks: list[int] = []
     monkeypatch.setattr(ui, "reserve_rfpeer_tick", lambda: ticks.append(1) or [])
-    await card_h.rf_mine_off_yes(_cb(fake_bot), ui)
+    await _thin(ui)(tg_h.rf_mine_off_yes, _cb(fake_bot))
     assert ticks == [], "«Выключить» прогнал весь такт транзита"
     assert (ui.rsv_get("rsv_rfpeer").get("offer") or {}).get("on") is False, "согласие не снято тем же нажатием"
     assert settings.get_bool("reserve.rf_via_mine", True) is False
@@ -58,7 +65,7 @@ async def test_turn_off_while_the_peer_slot_goes_keeps_its_notice_for_the_tick(u
     assert ui.active_gateway().id == rp.VSLOT, "подготовка: слот 29 не активен"
     rp.peer_rfp(ui, offer=False, why="off")
     rp.fresh_handshake(ui)
-    await card_h.rf_mine_off_yes(_cb(fake_bot), ui)
+    await _thin(ui)(tg_h.rf_mine_off_yes, _cb(fake_bot))
     red = rp.crit(rp.tick(ui))
     assert red == [rn.rf_transit_lost("Beta", why_words("Beta")["off"])], \
         f"«Выключить» съел переход слота — Т-РТ8 не пришло: {red}"

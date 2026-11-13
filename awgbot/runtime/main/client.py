@@ -290,6 +290,7 @@ async def main() -> None:
         from awgbot.bot.handlers.settings.reserve import events as _rsv_events
         _pairlink.set_on_notes(_on_notes)
         _pairlink.set_on_event(_rsv_events.make_on_event(bot, services))
+        _pairlink.attach_steps(services)                  # шаги канала — действиям резерва у агента
 
         async def _on_restore(slot_id: int, blob: bytes, name: str) -> str:
             # бэкап сервера из чата бота шлюза: штатные рельсы — вопрос в чате

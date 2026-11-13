@@ -7,7 +7,7 @@ movebridge.refresh_live); «↩️ Вернуть пользователей» (
 Диалоги читают модуль резерва агента, кнопки «да» — его действия от нажавшего под ключом события:
 тело резерва как есть, его кортежи действий исполняет прежний исполнитель, и операция отвечает,
 когда они исполнены, — карточка после ответа видит их итог. Свой адрес сервера в диалогах возврата —
-прежним путём (movebridge.own_ip).
+чтением «🌐 DNS-записи» (`reserve.dns`): оно берёт адрес без записи.
 """
 from __future__ import annotations
 
@@ -25,7 +25,6 @@ from awgbot.bot.tg import poll
 from awgbot.proto.errors import ApiError
 
 from .._router import router
-from . import movebridge
 
 # чей вопрос getWebhookInfo — строкой журнала, если Telegram не ответил
 FORCE_ASKS = "рычаг «вернуть без резерва»"
@@ -61,6 +60,12 @@ async def move_go(cb: CallbackQuery, agent, **_):
 
 # ── возврат (основа, рычаг «по кнопке») ──────────────────────────────────────
 
+async def _own_ip(agent) -> str:
+    """Свой адрес сервера для диалогов возврата («запись вернётся на …») — тем же резолвом тела, что
+    у прежнего диалога, но без записи: новый адрес запомнит ближайший резолв с записью."""
+    return (await agent.reserve.dns()).own_ip
+
+
 async def back_ask(cb: CallbackQuery, agent, **_):
     """«↩️ Вернуть пользователей» у основы (рычаг «по кнопке»): диалог Т-Р11б. Зовётся
     из reserve/guest.py — там единственный хендлер этого действия."""
@@ -68,7 +73,7 @@ async def back_ask(cb: CallbackQuery, agent, **_):
     if ask.why:
         await cb.answer(ui.toast_cap(ask.why), show_alert=True)
         return
-    await edit(cb, st_t.return_dialog(rm.return_dict(ask, await movebridge.own_ip())), rkb.confirm_return())
+    await edit(cb, st_t.return_dialog(rm.return_dict(ask, await _own_ip(agent))), rkb.confirm_return())
     await cb.answer()
 
 
@@ -91,7 +96,7 @@ async def force_ask(cb: CallbackQuery, agent, **_):
     if ask.why:
         await cb.answer(ui.toast_cap(ask.why), show_alert=True)
         return
-    await edit(cb, st_t.force_dialog(rm.force_dict(ask, await movebridge.own_ip())), rkb.confirm_force())
+    await edit(cb, st_t.force_dialog(rm.force_dict(ask, await _own_ip(agent))), rkb.confirm_force())
     await cb.answer()
 
 

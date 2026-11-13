@@ -1,24 +1,27 @@
 """_screens.py — виды экранов раздела «🛟 Резерв» и экрана администратора второго сервера
-(`reserve.unpaired`, `card`, `emergency`, `pairing`, `peer_admin`, `code_prompt`).
+(`reserve.unpaired`, `card`, `dns`, `emergency`, `pairing`, `peer_admin`, `code_prompt`).
 
 Экраны прежнего слоя читают состояние пары словарями сборщиков резерва (`reserve_section_data`,
-`reserve_card_view`, `reserve_peer_admin_summary` …). Здесь те же словари, взятые теми же
+`reserve_card_data`, `reserve_peer_admin_summary` …). Здесь те же словари, взятые теми же
 сборщиками на пространстве имён резерва (подмены на экземпляре доходят), переводятся в виды
 договора: только поля, которые читают тексты и клавиатуры экранов, значения — как есть. Словарь,
 которого у сборщика могло не быть (пусто), — `None`; поле, которое тексты различают по
-присутствию (`probe_down` РФ-доступа), — тоже `None`, когда его нет.
+присутствию (`probe_down` РФ-доступа, счёт голосов о своём сервере), — тоже `None`, когда его нет.
 
-Ничего не пишет: карточка берётся без строки DNS-записи и блока голосов — их сборщики пишут при
-чтении (см. `reserve_card_data`), экран показывает их прежним путём.
+Ничего не пишет: сборщики строки DNS-записи и блока голосов считают без записи — свой адрес,
+найденный резолвом, запоминает ближайший резолв с записью, отметку «ключи подтверждены» — такт
+кворума.
 """
 from __future__ import annotations
 
 from typing import Any, Mapping
 
-from awgbot.agent.reserve.model import (AdminRf, C9Line, Card, CardPeer, CodePrompt, Direction, DnsLine, Emergency,
-                                        Follow, GuestGw, GuestRo, GwLink, KeepLine, Pairing, PairWait, PeerAdmin,
-                                        PeerQuorum, PeerRef, PeerSide, PkgMem, PultLine, RetHold, RfPeer, RfPeerUse,
-                                        RfUse, Section, SectionGateway, TgPool, Traffic, TrafficIn)
+from awgbot.agent.reserve.views.model import (AdminRf, C9Line, Card, CardPeer, CodePrompt, Correlation, Direction,
+                                              DnsLine, DnsScreen, Emergency, Follow, GuestGw, GuestRo, GwLink, GwVoice,
+                                              KeepLine, Pairing, PairWait, PeerAdmin, PeerQuorum, PeerRef, PeerSide,
+                                              PkgMem, PultLine, QuorumBlock, QuorumCand, QuorumMine, QuorumPeer,
+                                              RetHold, RfPeer, RfPeerUse, RfUse, Section, SectionGateway, TgPool,
+                                              Traffic, TrafficIn, Voter)
 
 
 def _s(v: Any) -> str:
@@ -40,6 +43,52 @@ def dns_line(d: Mapping[str, Any]) -> DnsLine:
                    has_token=bool(d.get("has_token")), check_ok=None if ok is None else bool(ok),
                    checked_at=_s(d.get("checked_at")), check_why=_s(d.get("check_why")), ttl=int(d.get("ttl") or 0),
                    addrs=[str(a) for a in d.get("addrs") or []], ttl_warn=int(d.get("ttl_warn") or 0))
+
+
+def dns_screen(d: Mapping[str, Any]) -> DnsScreen:
+    """Экран «🌐 DNS-запись» и строка записи карточки — словарь `reserve_dns_screen_data`."""
+    line = dns_line(d)
+    return DnsScreen(provider=line.provider, provider_label=line.provider_label, has_token=line.has_token,
+                     check_ok=line.check_ok, checked_at=line.checked_at, check_why=line.check_why, ttl=line.ttl,
+                     addrs=line.addrs, ttl_warn=line.ttl_warn, name=_s(d.get("name")), current=_s(d.get("current")),
+                     own_ip=_s(d.get("own_ip")), points_here=bool(d.get("points_here")))
+
+
+def dns(ns: Any) -> DnsScreen:
+    return dns_screen(_d(ns.reserve_dns_screen_data()))
+
+
+def _mine(m: Mapping[str, Any]) -> QuorumMine:
+    return QuorumMine(v=int(m.get("v") or 0), t=int(m.get("t") or 0), leader_here=bool(m.get("leader_here")),
+                      y=int(m.get("y") or 0) if "y" in m else None, role=_s(m.get("role")),
+                      fenced_since=_s(m.get("fenced_since")), tie_since=_s(m.get("tie_since")), back=bool(m.get("back")),
+                      voters=[Voter(node=_s(v.get("node")), name=_s(v.get("name")), w=_s(v.get("w")),
+                                    since=_s(v.get("since")), age=int(v.get("age", -1)), silent=bool(v.get("silent")))
+                              for v in m.get("voters") or []],
+                      correlation=[Correlation(names=[str(n) for n in names], net=_s(net))
+                                   for names, net in m.get("correlation") or []])
+
+
+def _qpeer(p: Mapping[str, Any]) -> QuorumPeer:
+    c = _d(p.get("cand"))
+    return QuorumPeer(active=bool(p.get("active")), v=int(p.get("v") or 0), my_w=_s(p.get("my_w")),
+                      my_since=_s(p.get("my_since")), y=int(p.get("y") or 0), yv=int(p.get("yv") or 0),
+                      gw_views=[GwVoice(node=_s(g.get("node")), name=_s(g.get("name")), w=_s(g.get("w")),
+                                        since=_s(g.get("since"))) for g in p.get("gw_views") or []],
+                      blind_since=_s(p.get("blind_since")),
+                      cand=QuorumCand(tie=bool(c.get("tie")), see=int(c.get("see") or 0), no=int(c.get("no") or 0),
+                                      deadline_at=_s(c.get("deadline_at")), own=_s(c.get("own"))) if c else None,
+                      tie_since=_s(p.get("tie_since")))
+
+
+def quorum_block(q: Mapping[str, Any]) -> QuorumBlock | None:
+    """Блок голосов карточки — словарь `reserve_quorum_card`; пусто — блока нет."""
+    if not q:
+        return None
+    mine, peer = _d(q.get("mine")), _d(q.get("peer"))
+    return QuorumBlock(on=bool(q.get("on")), why=[str(c) for c in q.get("why") or []], peer_name=_s(q.get("peer_name")),
+                       pending=bool(q.get("pending")), mine=_mine(mine) if mine else None,
+                       peer=_qpeer(peer) if peer else None)
 
 
 def unpaired(ns: Any) -> Section:
@@ -71,7 +120,8 @@ def _rfpeer(v: Any) -> RfPeer | None:
 
 
 def card(ns: Any) -> Card | None:
-    """Карточка пары; пары нет — `None` (экран тогда — раздел без пары)."""
+    """Карточка пары со строкой DNS-записи и блоком голосов; пары нет — `None` (экран тогда — раздел
+    без пары)."""
     if not ns.reserve_paired():
         return None
     d = ns.reserve_card_view()
@@ -106,7 +156,8 @@ def card(ns: Any) -> Card | None:
         in_tg_wait=_s(d.get("in_tg_wait")), in_keep=KeepLine(k=_s(keep.get("k")), why=_s(keep.get("why"))) if keep else None,
         in_ro=GuestRo(e=int(ro.get("e") or 0), at=_s(ro.get("at"))) if ro else None, in_rearm=bool(d.get("in_rearm")),
         pult=PultLine(at=_s(pult.get("at")), giving=bool(pult.get("giving"))) if pult else None,
-        peer_pult=bool(d.get("peer_pult")), can_return=bool(ns.reserve_can_return()))
+        peer_pult=bool(d.get("peer_pult")), can_return=bool(ns.reserve_can_return()),
+        dns=dns(ns), quorum=quorum_block(_d(ns._quorum_card_safe())))
 
 
 def emergency(ns: Any) -> Emergency:

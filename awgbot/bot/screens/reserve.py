@@ -2,32 +2,41 @@
 агента.
 
 Тексты и клавиатуры резерва читают данные экрана словарями прежней сборки (`reserve_section_data`,
-`reserve_card_data`, `reserve_peer_admin_summary` …). Здесь эти словари собираются из видов договора
-(`reserve.unpaired`, `card`, `peer_admin`, `code_prompt`) — те же ключи и значения; словарь, которого у
-сборщика не было, — пустой, поле, которое тексты различают по присутствию (`probe_down` РФ-доступа,
-месяц трафика без строк), — только когда оно есть. Тексты не меняются.
-
-Блок голосов и строку DNS-записи карточки агент не отдаёт: их сборщики пишут при чтении. Карточка
-берёт их прежним путём (bot/screens/rsvbridge).
+`reserve_card_data`, `reserve_dns_screen_data`, `reserve_peer_admin_summary` …). Здесь эти словари
+собираются из видов договора (`reserve.unpaired`, `card`, `dns`, `peer_admin`, `code_prompt`) — те же
+ключи и значения; словарь, которого у сборщика не было, — пустой, поле, которое тексты различают по
+присутствию (`probe_down` РФ-доступа, месяц трафика без строк, счёт голосов о своём сервере), — только
+когда оно есть. Тексты не меняются.
 """
 from __future__ import annotations
 
 from typing import Any, Mapping
 
-from awgbot.agent.reserve.model import Card, CodePrompt, Direction, DnsLine, PeerAdmin, Section
+from awgbot.agent.reserve.acts.model import InviteMsg
+from awgbot.agent.reserve.views.model import (Card, CodePrompt, Direction, DnsLine, DnsScreen, PeerAdmin, QuorumBlock,
+                                              QuorumMine, QuorumPeer, Section)
 from awgbot.bot.keyboards import reserve as rkb
-from awgbot.bot.screens import rsvbridge
 from awgbot.bot.screens.profiles import bot_name
 from awgbot.bot.texts.reserve import peeradmin as pt, section as st_t
+
 
 def _dir(d: Direction) -> tuple[bool, str]:
     return d.ok, d.why
 
 
-def dns_dict(d: DnsLine) -> dict[str, Any]:
-    return {"provider": d.provider, "provider_label": d.provider_label, "has_token": d.has_token,
-            "check_ok": d.check_ok, "checked_at": d.checked_at, "check_why": d.check_why, "ttl": d.ttl,
-            "addrs": list(d.addrs), "ttl_warn": d.ttl_warn}
+def dns_dict(d: DnsLine | DnsScreen) -> dict[str, Any]:
+    out = {"provider": d.provider, "provider_label": d.provider_label, "has_token": d.has_token,
+           "check_ok": d.check_ok, "checked_at": d.checked_at, "check_why": d.check_why, "ttl": d.ttl,
+           "addrs": list(d.addrs), "ttl_warn": d.ttl_warn}
+    if isinstance(d, DnsScreen):
+        out.update(name=d.name, current=d.current, own_ip=d.own_ip, points_here=d.points_here)
+    return out
+
+
+def dns_parts(d: DnsScreen) -> tuple[str, Any]:
+    """(текст, клавиатура) «🌐 DNS-запись» — как у прежней сборки экрана."""
+    return st_t.dns_text(dns_dict(d)), rkb.dns(provider_label=d.provider_label or "вручную", has_name=bool(d.name),
+                                               manual=d.provider == "manual")
 
 
 def section_dict(s: Section) -> dict[str, Any]:
@@ -62,9 +71,41 @@ def _rfpeer(c: Card) -> dict[str, Any]:
     return out
 
 
-def card_dict(c: Card, dns: Mapping[str, Any], quorum: Mapping[str, Any]) -> dict[str, Any]:
-    """Данные карточки словарём прежней сборки; `dns` и `quorum` — строка DNS-записи и блок голосов,
-    взятые прежним путём."""
+def _mine(m: QuorumMine) -> dict[str, Any]:
+    out: dict[str, Any] = {
+        "v": m.v, "t": m.t, "leader_here": m.leader_here, "role": m.role, "fenced_since": m.fenced_since,
+        "tie_since": m.tie_since, "back": m.back,
+        "voters": [{"node": v.node, "name": v.name, "w": v.w, "since": v.since, "age": v.age, "silent": v.silent}
+                   for v in m.voters],
+        "correlation": [[list(c.names), c.net] for c in m.correlation]}
+    if m.y is not None:
+        out["y"] = m.y
+    return out
+
+
+def _qpeer(p: QuorumPeer) -> dict[str, Any]:
+    c = p.cand
+    return {"active": p.active, "v": p.v, "my_w": p.my_w, "my_since": p.my_since, "y": p.y, "yv": p.yv,
+            "gw_views": [{"node": g.node, "name": g.name, "w": g.w, "since": g.since} for g in p.gw_views],
+            "blind_since": p.blind_since, "tie_since": p.tie_since,
+            "cand": {} if c is None else {"tie": c.tie, "see": c.see, "no": c.no, "deadline_at": c.deadline_at,
+                                          "own": c.own}}
+
+
+def quorum_dict(q: QuorumBlock | None) -> dict[str, Any]:
+    """Блок голосов словарём прежнего сборщика; блока нет — пусто."""
+    if q is None:
+        return {}
+    out: dict[str, Any] = {"on": q.on, "why": list(q.why), "peer_name": q.peer_name, "pending": q.pending}
+    if q.mine is not None:
+        out["mine"] = _mine(q.mine)
+    if q.peer is not None:
+        out["peer"] = _qpeer(q.peer)
+    return out
+
+
+def card_dict(c: Card) -> dict[str, Any]:
+    """Данные карточки словарём прежней сборки — со строкой DNS-записи и блоком голосов."""
     ps = c.peer_state
     return {
         "peer": {"name": c.peer.name, "host": c.peer.host},
@@ -79,7 +120,7 @@ def card_dict(c: Card, dns: Mapping[str, Any], quorum: Mapping[str, Any]) -> dic
         "traffic": {} if c.traffic is None else _traffic(c.traffic.month_label, c.traffic.out, c.traffic.inn),
         "pkg_error": c.pkg_error, "move_why": c.move_why, "evict_why": c.evict_why, "in_since": c.in_since,
         "in_relay_until": c.in_relay_until, "out_relay_until": c.out_relay_until, "out_step": c.out_step,
-        "dns": dict(dns),
+        "dns": dns_dict(c.dns),
         "gw_links": [{"name": g.name, "rsv1": g.rsv1, "seen": g.seen, "online": g.online, "since": g.since}
                      for g in c.gw_links],
         "auto_block": c.auto_block, "code_open": c.code_open, "code_by": c.code_by, "mem_free": c.mem_free,
@@ -91,7 +132,7 @@ def card_dict(c: Card, dns: Mapping[str, Any], quorum: Mapping[str, Any]) -> dic
         "pkg_mem": {} if c.pkg_mem is None else {"size": c.pkg_mem.size, "need": c.pkg_mem.need},
         "in_tg_wait": c.in_tg_wait, "in_keep": {} if c.in_keep is None else {"k": c.in_keep.k, "why": c.in_keep.why},
         "in_ro": {} if c.in_ro is None else {"e": c.in_ro.e, "at": c.in_ro.at}, "in_rearm": c.in_rearm,
-        "quorum": dict(quorum),
+        "quorum": quorum_dict(c.quorum),
         "pult": {} if c.pult is None else {"at": c.pult.at, "giving": c.pult.giving},
         "peer_pult": c.peer_pult,
     }
@@ -110,8 +151,7 @@ async def screen(agent: Any, bot: Any) -> tuple[str, Any]:
     бота в ссылках карточки."""
     found = await agent.reserve.card()
     if found is not None:
-        dns, quorum = await rsvbridge.card_blocks()
-        return card_parts(found, card_dict(found, dns, quorum), await bot_name(bot))
+        return card_parts(found, card_dict(found), await bot_name(bot))
     s = await agent.reserve.unpaired()
     return st_t.section_text(section_dict(s)), rkb.section(s.ready, invite_live=s.invite_live, accepting=s.accepting)
 
@@ -155,9 +195,15 @@ async def peer_admin_parts(agent: Any, *, in_card: bool) -> tuple[str, Any]:
                                                          in_card=in_card)
 
 
+def invite_dict(i: InviteMsg) -> dict[str, Any]:
+    """Приглашение словарём записи сопряжения — для текстов живого сообщения."""
+    return {"id": i.id, "state": i.state, "expires": i.expires, "endpoints": list(i.endpoints), "sessions": i.sessions,
+            "old_peer_version": i.old_peer_version, "old_peer_name": i.old_peer_name, "msg": list(i.msg)}
+
+
 def code_prompt_dict(c: CodePrompt) -> dict[str, Any]:
     return {"peer": c.peer, "me": c.me, "since": c.since, "code_by": c.code_by, "record": c.record}
 
 
-__all__ = ["card_dict", "card_parts", "code_prompt_dict", "dns_dict", "emergency_parts",
-           "peer_admin_dict", "peer_admin_parts", "screen", "section_dict"]
+__all__ = ["card_dict", "card_parts", "code_prompt_dict", "dns_dict", "dns_parts", "emergency_parts", "invite_dict",
+           "peer_admin_dict", "peer_admin_parts", "quorum_dict", "screen", "section_dict"]

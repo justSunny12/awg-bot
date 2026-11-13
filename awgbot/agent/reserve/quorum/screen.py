@@ -34,7 +34,16 @@ def _quorum_node_name(self, node: str, line: str) -> str:
     return f"шлюз {slot} «{self.reserve_peer_name()}»"
 
 def reserve_quorum_card(self) -> dict:
-    """Блок голосов карточки: {on, why, mine: {...}, peer: {...}}."""
+    """Блок голосов карточки: {on, why, mine: {...}, peer: {...}}. Ничего не пишет: отметку «ключи
+    подтверждены» ставит такт кворума."""
+    from awgbot.agent.reserve.quorum.keys import CONFIRM_KEEP
+    token = CONFIRM_KEEP.set(False)
+    try:
+        return self._quorum_card_build()
+    finally:
+        CONFIRM_KEEP.reset(token)
+
+def _quorum_card_build(self) -> dict:
     side = self.reserve_quorum_side()
     if not side or not self.reserve_paired():
         return {}

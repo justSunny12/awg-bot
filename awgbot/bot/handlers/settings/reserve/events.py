@@ -14,44 +14,22 @@ from awgbot.bot.texts.reserve import notices, pairing as pt, section as st_t
 from awgbot.common import config
 from awgbot.domain.services import ServiceError
 
+from . import codemsg
+from .codemsg import CODE_TTL, _delete_later
+from .livemsg import edit_live as _edit
+
 log = logging.getLogger("awgbot.handlers.settings")
-CODE_TTL = 10 * 60
-
-
-async def _edit(bot, st: dict, text: str, markup=None) -> bool:
-    """True — поправлено (или не изменилось); False — сообщения нет."""
-    msg = st.get("msg") or []
-    if len(msg) != 2:
-        return False
-    try:
-        await bot.edit_message_text(text, chat_id=int(msg[0]), message_id=int(msg[1]), reply_markup=markup)
-        return True
-    except Exception as e:                                # noqa: BLE001 — удалено, не изменилось
-        if "not modified" in str(e):
-            return True
-        log.info("резерв: живое сообщение не поправлено: %s", e)
-        return False
-
-
-async def _delete_later(bot, chat_id: int, message_id: int, delay: int = CODE_TTL) -> None:
-    await asyncio.sleep(delay)
-    try:
-        await bot.delete_message(chat_id, message_id)
-    except Exception:                                     # noqa: BLE001
-        pass
 
 
 async def send_code(bot, services, *, renewed_why: str = "") -> None:
-    """Аварийный код — отдельным сообщением со звуком, удаляется через 10 минут."""
+    """Аварийный код — отдельным сообщением со звуком, удаляется через 10 минут (после сопряжения и
+    по такту; кнопки «🆘 Аварийный код» берут код у агента — codes.py)."""
     code = await asyncio.to_thread(services.reserve_code)
     if not code:
         return
-    text = notices.code_renewed(code, renewed_why) if renewed_why else notices.code_issued(code)
     email = bool(await asyncio.to_thread(getattr(services, "email_configured", lambda: False)))
-    try:
-        sent = await bot.send_message(config.ADMIN_ID, text, reply_markup=rkb.code_message(email))
-    except Exception as e:                                # noqa: BLE001
-        log.warning("резерв: код не отправлен: %s", e)
+    sent = await codemsg.post(bot, config.ADMIN_ID, code, email=email, why=renewed_why)
+    if sent is None:
         return
     await asyncio.to_thread(services.reserve_code_shown)
     asyncio.get_running_loop().create_task(_delete_later(bot, sent.chat.id, sent.message_id))
@@ -111,4 +89,4 @@ def make_on_event(bot, services):
     return _on_event
 
 
-__all__ = ["make_on_event", "on_event", "send_code", "st_t"]
+__all__ = ["CODE_TTL", "make_on_event", "on_event", "send_code", "st_t"]

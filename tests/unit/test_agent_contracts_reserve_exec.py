@@ -45,7 +45,13 @@ WIRE = {"away_guard": {}, "refusal": {"error": "DUMMY"}, "hosting": {}, "pair_al
         "after_gateway_change": {"why": "removed"}, "spare": {"slot": 1, "active": False},
         # экраны бота: с терминала закрыты (только из чата)
         "unpaired": {}, "card": {}, "emergency": {}, "pairing": {}, "self_admin": {}, "peer_admin": {},
-        "code_prompt": {}, "peer_admin_opened": {},
+        "code_prompt": {}, "peer_admin_opened": {}, "dns": {}, "toggles": {},
+        # действия раздела «🛟 Резерв»: с терминала закрыты (только из чата)
+        "ready_put": {"on": True}, "rf_mine_put": {"on": True}, "return_put": {"immediate": True}, "code_show": {},
+        "code_shown": {}, "code_renew": {}, "code_mail": {}, "dns_provider_next": {}, "dns_token_put": {"token": "DUMMY"},
+        "dns_check": {}, "invite": {}, "invite_message_put": {"chat": 1, "message": 2}, "pair_code": {"text": "DUMMY"},
+        "invite_cancel": {}, "accept_check": {"token": "DUMMY"}, "accept_go": {"token": "DUMMY", "rf_via_mine": True},
+        "unpair": {},
         # кнопки хода и гостевой экземпляр: с терминала закрыты (только из чата)
         "move_ask": {}, "move": {"chat": 1, "message": 1}, "return_ask": {}, "return_start": {}, "force_ask": {},
         "force": {"seen": None}, "evict_ask": {}, "evict": {}, "pult_give": {}, "c9_wait": {}, "c9_drop": {},
@@ -60,7 +66,12 @@ BODIES = ("reserve_refuse_if_away", "reserve_refusal", "reserve_hosting", "_peer
           "reserve_move_check", "reserve_move_start", "reserve_move_live", "reserve_return_check",
           "reserve_return_start", "reserve_force_check", "reserve_force_webhook_check", "reserve_force_home",
           "reserve_evict_check", "reserve_pult_give", "reserve_c9_wait_view", "reserve_c9_drop",
-          "reserve_guest_rearm_check", "reserve_guest_rearm_take", "guest_state", "guest_can_return")
+          "reserve_guest_rearm_check", "reserve_guest_rearm_take", "guest_state", "guest_can_return",
+          "reserve_dns_screen_data", "reserve_rfpeer_view", "reserve_unpair_check", "reserve_tools_ensure",
+          "reserve_st_body", "reserve_rfpeer_offer_now", "reserve_code", "reserve_code_shown", "reserve_new_generation",
+          "email_send_reserve_code", "reserve_dns_set_provider", "reserve_dns_set_token", "reserve_dns_check",
+          "reserve_invite_issue", "reserve_invite_set_message", "reserve_pair_code", "reserve_invite_cancel",
+          "reserve_accept_parse", "reserve_accept_go", "reserve_unpair")
 
 
 def _r(ns) -> reserve_ops.Reserve:

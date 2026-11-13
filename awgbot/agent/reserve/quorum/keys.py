@@ -33,6 +33,7 @@ keys.py — часть пакета quorum (см. __init__): ключи вокр
 """
 from __future__ import annotations
 
+import contextvars
 import time
 
 from awgbot.common import config
@@ -55,6 +56,9 @@ ReserveQuorumKeysMixin: Any = None                  # прежний класс-
 
 RESEND_S = 60
 _HEX32 = 32
+# Отметку «ключи подтверждены» ставит такт кворума (через причины выключения); блок голосов карточки
+# считает те же причины без записи (False) — чтение экрана ничего не пишет
+CONFIRM_KEEP: contextvars.ContextVar[bool] = contextvars.ContextVar("rsv_qkeys_confirm_keep", default=True)
 M_QFS_MAX = 32                 # отпечатков многочленов одного поколения `M` — не больше (смены порога)
 
 
@@ -381,10 +385,11 @@ def reserve_quorum_peer_keys(self) -> dict:
 def reserve_quorum_keys_confirmed(self, keys_ok: bool) -> bool:
     """Ключи считались подтверждёнными у всех хоть раз с включения: отметка `confirmed` ставится
     по факту, снимается при выключении голосования (многочлен прочь). Пока она стоит, смена
-    поколения линию не выключает."""
+    поколения линию не выключает. Счёт без записи (`CONFIRM_KEEP`, блок голосов карточки) отвечает
+    так же, а отметку ставит ближайший такт кворума."""
     q = self.reserve_qkeys()
     if keys_ok:
-        if not q.get("confirmed"):
+        if not q.get("confirmed") and CONFIRM_KEEP.get():
             with _LOCK:
                 self.rsv_update("rsv_qkeys", confirmed=True)
         return True

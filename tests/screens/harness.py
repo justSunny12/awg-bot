@@ -550,6 +550,9 @@ async def take(shot: base.Shot, tmp: pathlib.Path, fakes=()) -> Record:
             mp.setattr(idcodes, "new_code", lambda purpose: PREFIX[purpose] + services._gen_code_body())
             uid, name = run_builder(shot, services, mp)
             access_cache.invalidate_all()
+            # шаги канала пары — действиям резерва у агента, в цикле снимка (как ставит старт процесса)
+            from awgbot.runtime import pairlink
+            pairlink.attach_steps(services)
             # гость: снимок включает config.GUEST шагом данных — диспетчер роли guest
             dp = dispatcher_of("guest" if config.GUEST else base.DISPATCHER[shot.role], services)
             session = StubSession(uid, base.NOW, base.PEERS, strict_deleted=shot.strict_deleted)

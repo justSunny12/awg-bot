@@ -15,7 +15,8 @@ from awgbot.domain.services.reserve import _wire
 
 _m.ReserveQuorumScreenMixin = _wire.mixin('ReserveQuorumScreenMixin', _m, '',
     methods=(
-        '_quorum_node_name', 'reserve_quorum_card', '_quorum_gw_voice_current', '_quorum_correlation_cached',
+        '_quorum_node_name', 'reserve_quorum_card', '_quorum_card_build', '_quorum_gw_voice_current',
+        '_quorum_correlation_cached',
     ),
 )
 sys.modules[__name__] = _m

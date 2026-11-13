@@ -55,6 +55,8 @@ def _host(services, mp):
     async def no_delete(*a, **k):
         return None
     mp.setattr(events, "_delete_later", no_delete)
+    from awgbot.bot.handlers.settings.reserve import codemsg
+    mp.setattr(codemsg, "_delete_later", no_delete)          # сообщение с кодом с кнопок «🆘 Аварийный код»
 
 
 def _rsv(*, host: str = "vpn.example.org", ready: bool = False, gw: str = "none", paired: bool = False,

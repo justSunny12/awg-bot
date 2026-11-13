@@ -20,7 +20,6 @@ from awgbot.bot.texts.reserve import guest as gt, section as st_t
 from awgbot.proto.errors import ApiError
 
 from .._router import router
-from . import movebridge
 from .movebridge import settings_root_text  # noqa: F401 — словарь роли гостя зовёт его по этому имени
 
 
@@ -31,6 +30,17 @@ async def root_text(agent) -> str:
 
 async def guest_screen(agent):
     return await rm.guest_parts(agent)
+
+
+async def _own_ip(agent, record: str) -> str:
+    """Адрес основы для диалога возврата: есть запись — чтением «🌐 DNS-записи» (резолв тела без
+    записи); отказ резолва или состояния — пусто, как у прежней карточки."""
+    if not record:
+        return ""
+    try:
+        return (await agent.reserve.dns()).own_ip
+    except ApiError:
+        return ""
 
 
 @router.callback_query(RsvCB.filter(F.action == "back"))
@@ -46,7 +56,7 @@ async def back_ask(cb: CallbackQuery, agent, **_):
     if not card.can_return:
         await cb.answer("Сервер ещё не в строю — вернуть пользователей пока нельзя", show_alert=True)
         return
-    own = await movebridge.guest_own_ip(card.record)
+    own = await _own_ip(agent, card.record)
     await edit(cb, gt.return_dialog(rm.guest_dict(card, own_ip=own)), rkb.confirm_return())
     await cb.answer()
 

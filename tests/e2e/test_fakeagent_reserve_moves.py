@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import pytest
 
-from awgbot.agent.reserve import model as m
+from awgbot.agent.reserve.views import model as m
 from awgbot.agent.reserve.move import model as mm
 from awgbot.bot.agent import AgentClient
 from awgbot.bot.callbacks import RsvCB
@@ -67,7 +67,7 @@ def _toasts(chat: Chat) -> list[str]:
 
 def _card_text() -> str:
     from awgbot.bot.screens import reserve as rs
-    return st_t.card_text(rs.card_dict(CARD, {}, {}), "")
+    return st_t.card_text(rs.card_dict(CARD), "")
 
 
 # ── диалоги ─────────────────────────────────────────────────────────────────

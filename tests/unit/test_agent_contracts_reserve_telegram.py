@@ -29,7 +29,8 @@ READS = {"reserve.away_guard", "reserve.refusal", "reserve.hosting", "reserve.pa
          "reserve.main_status", "reserve.gw_sections", "reserve.fenced", "reserve.pult", "channels.telegram.check",
          "reserve.unpaired", "reserve.card", "reserve.emergency", "reserve.pairing", "reserve.self_admin",
          "reserve.peer_admin", "reserve.code_prompt", "reserve.guest_state", "reserve.move_ask", "reserve.return_ask",
-         "reserve.force_ask", "reserve.evict_ask", "reserve.c9_wait", "reserve.rearm_ask", "reserve.guest_card"}
+         "reserve.force_ask", "reserve.evict_ask", "reserve.c9_wait", "reserve.rearm_ask", "reserve.guest_card",
+         "reserve.dns", "reserve.toggles", "reserve.accept_check"}
 # чтения входа бота: о каждом, кто пишет, — и о постороннем, только из чата
 OPEN = {"reserve.fenced", "reserve.pult"}
 # экраны бота, только из чата: строка главной и раздел «🛟 Резерв» — администратору; экран роли и
@@ -43,7 +44,12 @@ SCREENS = {"reserve.main_status": {"admin"}, "reserve.unpaired": {"admin"}, "res
            # гостевого экземпляра — администратору
            **{f"reserve.{op}": {"admin"} for op in (
                "move_ask", "move", "return_ask", "return_start", "force_ask", "force", "evict_ask", "evict",
-               "pult_give", "c9_wait", "c9_drop", "rearm_ask", "rearm", "guest_card", "guest_back")}}
+               "pult_give", "c9_wait", "c9_drop", "rearm_ask", "rearm", "guest_card", "guest_back")},
+           # «🌐 DNS-запись», тумблеры и действия раздела — администратору
+           **{f"reserve.{op}": {"admin"} for op in (
+               "dns", "toggles", "ready_put", "rf_mine_put", "return_put", "code_show", "code_shown", "code_renew",
+               "code_mail", "dns_provider_next", "dns_token_put", "dns_check", "invite", "invite_message_put",
+               "pair_code", "invite_cancel", "accept_check", "accept_go", "unpair")}}
 
 
 def _ops() -> dict[str, typing.Callable[..., object]]:

@@ -35,7 +35,11 @@ async def _screen(sec: str, services, key: str = "", *, bot=None, chat_id: int =
     if sec == "subs":
         return texts.settings_subs_text(), kb.settings_subs()
     if sec == "rsv_dns":
-        from .reserve.dns import dns_screen
+        from awgbot.bot.screens import bridge
+        if bridge.get("agent") is not None:            # над агентом; вне события — прежняя сборка
+            from awgbot.bot.screens import reserve as rs
+            return rs.dns_parts(await bridge.get("agent").reserve.dns())
+        from .reserve.card import dns_screen
         return await dns_screen(services)
     if sec == "rsv_c9":
         from awgbot.bot.screens import bridge
