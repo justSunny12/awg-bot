@@ -12,7 +12,17 @@ import pytest
 
 from tests.conftest import FakeState
 
+import awgbot.common.config as cfg
+
 pytestmark = pytest.mark.e2e
+
+
+def _as_admin(services):
+    """Обработчик объявления, позванный напрямую, — как его зовёт диспетчер: клиент агента от
+    администратора (участник с ролью — как после старта службы), хранилище бота, мост к главной."""
+    from tests.botagent import Thin
+    services.ensure_admin_client()
+    return Thin(services, cfg.ADMIN_ID, role="admin")
 
 
 # ── объявление: адресаты и черновик ─────────────────────────────────────────
@@ -36,7 +46,7 @@ async def test_broadcast_keeps_telegram_formatting(services, make_active_client,
     msg = FakeMessage(text="Профилактика в ночь на 12-е",
                       html_text="Профилактика <b>в ночь на 12-е</b>",
                       chat_id=cfg.ADMIN_ID, user_id=cfg.ADMIN_ID, bot=fake_bot)
-    await admin_h.broadcast_receive(msg, state, services)
+    await _as_admin(services)(admin_h.broadcast_receive, msg, state)
 
     assert (await state.get_data())["text"] == "Профилактика <b>в ночь на 12-е</b>"
 
@@ -76,7 +86,7 @@ async def test_photos_without_text_get_a_real_preview_not_a_demand(
     msgs = [FakeMessage(chat_id=cfg.ADMIN_ID, user_id=cfg.ADMIN_ID, bot=fake_bot,
                         photo=_photo(f"FILE{n}")) for n in (1, 2)]
     for m in msgs:
-        await admin_h.broadcast_receive(m, state, services)
+        await _as_admin(services)(admin_h.broadcast_receive, m, state)
     await _settled(admin_h, cfg.ADMIN_ID)
 
     albums = [r for r in fake_bot.records if r[0] == "send_media_group"]
@@ -109,9 +119,9 @@ async def test_one_batch_renders_the_preview_exactly_once(
     renders = []
     real_preview = admin_h._bc_preview
 
-    async def counting_preview(message, state, services_):
+    async def counting_preview(message, state, *rest):
         renders.append(1)
-        await real_preview(message, state, services_)
+        await real_preview(message, state, *rest)
 
     monkeypatch.setattr(admin_h, "_bc_preview", counting_preview)
     c = make_active_client(name="Ксюша", tg_id=7021)
@@ -121,7 +131,7 @@ async def test_one_batch_renders_the_preview_exactly_once(
     msgs = [FakeMessage(chat_id=cfg.ADMIN_ID, user_id=cfg.ADMIN_ID, bot=fake_bot,
                         photo=_photo(f"B{n}"), caption="текст" if n == 0 else None)
             for n in range(3)]
-    await asyncio.gather(*(admin_h.broadcast_receive(m, state, services)
+    await asyncio.gather(*(_as_admin(services)(admin_h.broadcast_receive, m, state)
                            for m in msgs))
     # дождаться живой таски рендера и всех переживших её (если единственность нарушена) — по самим
     # задачам, а не по часам: пауза фиксированной длины под нагрузкой кончалась раньше рендера
@@ -154,14 +164,14 @@ async def test_late_caption_joins_the_preview(services, make_active_client,
 
     first = FakeMessage(chat_id=cfg.ADMIN_ID, user_id=cfg.ADMIN_ID, bot=fake_bot,
                         photo=_photo("SLOW1"))
-    await admin_h.broadcast_receive(first, state, services)
+    await _as_admin(services)(admin_h.broadcast_receive, first, state)
     await _settled(admin_h, cfg.ADMIN_ID)
     old_ids = (await state.get_data())["preview_ids"]
     assert old_ids, "превью без текста не показано"
 
     late = FakeMessage(chat_id=cfg.ADMIN_ID, user_id=cfg.ADMIN_ID, bot=fake_bot,
                        photo=_photo("SLOW2"), caption="Важно! Обновление")
-    await admin_h.broadcast_receive(late, state, services)
+    await _as_admin(services)(admin_h.broadcast_receive, late, state)
     await _settled(admin_h, cfg.ADMIN_ID)
 
     deleted = [r[2] for r in fake_bot.records if r[0] == "delete_message"]
@@ -189,7 +199,7 @@ async def test_broadcast_sends_photos_without_text(services, make_active_client,
     cb = FakeCallback(message=FakeMessage(chat_id=cfg.ADMIN_ID, user_id=cfg.ADMIN_ID,
                                           bot=fake_bot),
                       user_id=cfg.ADMIN_ID, bot=fake_bot)
-    await admin_h.broadcast_send(cb, state, services)
+    await _as_admin(services)(admin_h.broadcast_send, cb, state)
 
     albums = [r for r in fake_bot.records if r[0] == "send_media_group"]
     assert albums and albums[-1][1] == 7018, "объявление без текста не ушло"
@@ -216,7 +226,7 @@ async def test_every_draft_prompt_offers_a_way_out(services, make_active_client,
     long_text = "я" * (cfg.TG_CAPTION_MAX + 1)
     over = FakeMessage(text=long_text, chat_id=cfg.ADMIN_ID, user_id=cfg.ADMIN_ID,
                        bot=fake_bot)
-    await admin_h.broadcast_receive(over, state, services)
+    await _as_admin(services)(admin_h.broadcast_receive, over, state)
     markups = [mk for kind, t, mk in over.sent if kind == "answer"]
     assert markups and markups[-1] is not None, "отказ по длине — тупик без кнопки"
 
@@ -239,8 +249,8 @@ async def test_broadcast_album_with_caption_is_one_action(
                         photo=_photo("A"), caption="Переезд начался")
     second = FakeMessage(chat_id=cfg.ADMIN_ID, user_id=cfg.ADMIN_ID, bot=fake_bot,
                          photo=_photo("B"))
-    await admin_h.broadcast_receive(first, state, services)
-    await admin_h.broadcast_receive(second, state, services)
+    await _as_admin(services)(admin_h.broadcast_receive, first, state)
+    await _as_admin(services)(admin_h.broadcast_receive, second, state)
     await _settled(admin_h, cfg.ADMIN_ID)
 
     albums = [r for r in fake_bot.records if r[0] == "send_media_group"]
@@ -273,13 +283,13 @@ async def test_broadcast_photos_after_text_rebuild_the_preview(
 
     txt = FakeMessage(text="Переезд начался", chat_id=cfg.ADMIN_ID,
                       user_id=cfg.ADMIN_ID, bot=fake_bot)
-    await admin_h.broadcast_receive(txt, state, services)
+    await _as_admin(services)(admin_h.broadcast_receive, txt, state)
     old_ids = (await state.get_data())["preview_ids"]
     assert old_ids, "текстовое превью не показано"
 
     pic = FakeMessage(chat_id=cfg.ADMIN_ID, user_id=cfg.ADMIN_ID, bot=fake_bot,
                       photo=_photo("A"))
-    await admin_h.broadcast_receive(pic, state, services)
+    await _as_admin(services)(admin_h.broadcast_receive, pic, state)
     await _settled(admin_h, cfg.ADMIN_ID)
 
     deleted = [r[2] for r in fake_bot.records if r[0] == "delete_message"]
@@ -309,7 +319,7 @@ async def test_broadcast_refuses_caption_over_limit_and_keeps_the_draft(
     long_text = "я" * (cfg.TG_CAPTION_MAX + 1)
     msg = FakeMessage(text=long_text, chat_id=cfg.ADMIN_ID, user_id=cfg.ADMIN_ID,
                       bot=fake_bot)
-    await admin_h.broadcast_receive(msg, state, services)
+    await _as_admin(services)(admin_h.broadcast_receive, msg, state)
 
     said = " ".join(t for _, t, _ in msg.sent)
     assert str(cfg.TG_CAPTION_MAX) in said and str(cfg.TG_CAPTION_MAX + 1) in said, \
@@ -322,7 +332,7 @@ async def test_broadcast_refuses_caption_over_limit_and_keeps_the_draft(
     await state2.update_data(targets=[c.id])
     msg2 = FakeMessage(text=long_text, chat_id=cfg.ADMIN_ID, user_id=cfg.ADMIN_ID,
                        bot=fake_bot)
-    await admin_h.broadcast_receive(msg2, state2, services)
+    await _as_admin(services)(admin_h.broadcast_receive, msg2, state2)
     assert any(t.startswith("👇 <b>Так увидят получатели</b>") for _, t, _ in msg2.sent)
 
 
@@ -347,7 +357,7 @@ async def test_broadcast_send_revalidates_the_limit(services, make_active_client
     cb = FakeCallback(message=FakeMessage(chat_id=cfg.ADMIN_ID, user_id=cfg.ADMIN_ID,
                                           bot=fake_bot),
                       user_id=cfg.ADMIN_ID, bot=fake_bot)
-    await admin_h.broadcast_send(cb, state, services)
+    await _as_admin(services)(admin_h.broadcast_send, cb, state)
     assert cb.answers and cb.answers[-1][1] is True, "отправка не остановлена"
     assert not [r for r in fake_bot.records if r[0] == "send_media_group"], \
         "объявление ушло сверх лимита"
@@ -389,7 +399,7 @@ async def test_broadcast_concurrent_album_updates_lose_nothing(
 
     msgs = [FakeMessage(chat_id=cfg.ADMIN_ID, user_id=cfg.ADMIN_ID, bot=fake_bot,
                         photo=_photo(f"F{n}")) for n in range(4)]
-    await asyncio.gather(*(admin_h.broadcast_receive(m, state, services)
+    await asyncio.gather(*(_as_admin(services)(admin_h.broadcast_receive, m, state)
                            for m in msgs))
     await _settled(admin_h, cfg.ADMIN_ID)
     assert sorted((await state.get_data())["photos"]) == ["F0", "F1", "F2", "F3"], \
@@ -413,7 +423,7 @@ async def test_broadcast_stops_at_the_album_limit(services, make_active_client,
 
     msg = FakeMessage(chat_id=cfg.ADMIN_ID, user_id=cfg.ADMIN_ID, bot=fake_bot,
                       photo=_photo("EXTRA"))
-    await admin_h.broadcast_receive(msg, state, services)
+    await _as_admin(services)(admin_h.broadcast_receive, msg, state)
     await _settled(admin_h, cfg.ADMIN_ID)
     assert any("лишние не приняты" in t for _, t, _ in msg.sent), msg.sent
     assert "EXTRA" not in (await state.get_data())["photos"]
@@ -462,7 +472,7 @@ async def test_broadcast_draft_chain_is_cleaned_on_cancel(services, make_active_
     state = FakeState()
     await state.update_data(targets=[c.id])
     msg = FakeMessage(text="Профилактика", chat_id=chat, user_id=chat, bot=fake_bot)
-    await admin_h.broadcast_receive(msg, state, services)
+    await _as_admin(services)(admin_h.broadcast_receive, msg, state)
 
     tracked = services.db.pop_content_msg_ids(chat)
     assert msg.message_id in tracked, "сообщение админа осталось бы висеть"
@@ -487,7 +497,8 @@ async def test_the_delivery_report_is_a_trace_with_one_hide_in_both_paths(servic
     state = FakeState()
     await state.update_data(targets=[c.id], photos=photos, text="Плановые работы")
     msg = FakeMessage(chat_id=cfg.ADMIN_ID, user_id=cfg.ADMIN_ID, bot=fake_bot)
-    await admin_h.broadcast_send(FakeCallback(message=msg, user_id=cfg.ADMIN_ID, bot=fake_bot), state, services)
+    cb = FakeCallback(message=msg, user_id=cfg.ADMIN_ID, bot=fake_bot)
+    await _as_admin(services)(admin_h.broadcast_send, cb, state)
     reports = [(kind, mk) for kind, t, mk in msg.sent if t and t.startswith("✅ Отправлено")]
     assert len(reports) == 1, f"отчёта нет или он не один: {[(k, (t or '')[:40]) for k, t, _ in msg.sent]}"
     kind, mk = reports[0]

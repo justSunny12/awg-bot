@@ -15,7 +15,7 @@ from typing import Protocol
 from awgbot.agent.access.model import ProfileId
 from awgbot.agent.blocks.model import Reasons
 from awgbot.agent.identity.model import Claimed, Issued, ParticipantId
-from awgbot.agent.users.model import Created, DeviceLimit, Name, Owned, Profile, Removed
+from awgbot.agent.users.model import Created, DeviceLimit, Name, Owned, Profile, ProfileSet, Recipients, Removed
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Page
 
@@ -30,6 +30,13 @@ class Api(Protocol):
     def list(self, after: int = 0, limit: int = 50) -> Page[Profile]:
         """Профили по возрастанию номера, начиная за `after`: обычные и
         держатели; служебного в перечне нет."""
+
+    @read
+    def recipients(self, profiles: ProfileSet, owners_only: bool = False) -> Recipients:
+        """Кому слово по набору профилей (объявление администратора): участники-владельцы
+        этих профилей и, кроме `owners_only`, участники-держатели их устройств — каждый один
+        раз, по возрастанию номера, с привязками. Служебного профиля и профиля без участника
+        (приглашение не предъявлено) в ответе нет; несуществующий номер пропускается."""
 
     @read
     def admin(self) -> Profile | None:

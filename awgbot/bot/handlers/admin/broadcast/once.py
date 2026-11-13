@@ -87,3 +87,22 @@ def extend(services, sel, days: int) -> tuple[list, list]:
 def done(services) -> None:
     """Рассылка дошла до конца: следующее такое же объявление — новое продление."""
     services.db.set_state(KEY, "")
+
+
+# ── мост для отправки, переведённой на агента ───────────────────────────────
+# Продление пишется прежним слоем: вокруг него — отметка «дни начислены» той же транзакцией и
+# уведомления держателям, у которых вернулся доступ. Отправка объявления берёт сервисы не из рук
+# обработчика, а из данных события (bot/screens/bridge), как переходы на прежние экраны.
+
+async def extended(sel, days: int) -> tuple[list, list]:
+    """`extend` над сервисами текущего события — вне потока событий."""
+    from awgbot.bot.handlers.admin import broadcast as pkg       # `call` пакета — его подменяют тесты
+    from awgbot.bot.screens import bridge
+    return await pkg.call(extend, bridge.get("services"), sel, days)
+
+
+async def finished() -> None:
+    """`done` над сервисами текущего события — вне потока событий."""
+    from awgbot.bot.handlers.admin import broadcast as pkg
+    from awgbot.bot.screens import bridge
+    await pkg.call(done, bridge.get("services"))

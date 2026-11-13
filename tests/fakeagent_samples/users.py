@@ -1,10 +1,11 @@
 """Образцы модуля users: профиль пользователя с тремя местами и профиль администратора."""
 from __future__ import annotations
 
+from awgbot.agent.identity.model import BindingRef
 from awgbot.agent.users import model as m
 from awgbot.proto.types import Page
 from tests.fakeagent import MOMENT, fill
-from tests.fakeagent_samples import ADMIN, PROFILE, SERVICE, USER
+from tests.fakeagent_samples import ADMIN, PROFILE, SERVICE, USER, USER_TG
 from tests.fakeagent_samples.identity import ISSUED
 
 OWNED = m.Profile(id=PROFILE, name="Vera", kind="owner", service=False, admin=False, state="active", participant=USER,
@@ -24,6 +25,8 @@ SAMPLES = {
     "limit_put": OWNED,
     "list": Page(items=(ADMIN_PROFILE, OWNED)),
     "mask_put": [],
+    "recipients": [m.Recipient(participant=USER, owns=[PROFILE], holds=False, bindings=[
+        BindingRef(provider="telegram", subject=str(USER_TG), label="Vera", handle="")])],
     "of_participant": fill(m.Owned, own=PROFILE, name="Vera"),
     "remove": fill(m.Removed, done=True),
     "service": SERVICE,

@@ -21,6 +21,14 @@ import awgbot.common.config as cfg
 pytestmark = pytest.mark.e2e
 
 
+def _as_admin(services):
+    """Обработчик объявления, позванный напрямую, — как его зовёт диспетчер: клиент агента от
+    администратора (участник с ролью — как после старта службы), хранилище бота, мост к главной."""
+    from tests.botagent import Thin
+    services.ensure_admin_client()
+    return Thin(services, cfg.ADMIN_ID, role="admin")
+
+
 def _cb(bot):
     nav = FakeMessage(chat_id=cfg.ADMIN_ID, user_id=cfg.ADMIN_ID, bot=bot)
     return FakeCallback(message=nav, user_id=cfg.ADMIN_ID, bot=bot), nav
@@ -28,7 +36,8 @@ def _cb(bot):
 
 async def _press(handler, bot, *args):
     cb, nav = _cb(bot)
-    await handler(cb, *args)
+    *rest, services = args
+    await _as_admin(services)(handler, cb, *rest)
     return last_screen(nav)
 
 
@@ -101,11 +110,11 @@ async def test_days_other_validates_then_prompts_for_text(services, make_active_
     await _press(admin_h.broadcast_days_preset, fake_bot, PresetCB(kind="bc_days", val=-1), state, services)
 
     bad = FakeMessage(text="400", chat_id=cfg.ADMIN_ID, user_id=cfg.ADMIN_ID, bot=fake_bot)
-    await admin_h.broadcast_days(bad, state, services)
+    await _as_admin(services)(admin_h.broadcast_days, bad, state)
     assert "days" not in await state.get_data(), "дни вне границ записаны"
 
     ok = FakeMessage(text="10", chat_id=cfg.ADMIN_ID, user_id=cfg.ADMIN_ID, bot=fake_bot)
-    await admin_h.broadcast_days(ok, state, services)
+    await _as_admin(services)(admin_h.broadcast_days, ok, state)
     assert (await state.get_data())["days"] == 10 and await state.get_state() == "Broadcast:text"
 
 
@@ -117,7 +126,7 @@ async def test_preview_changes_nothing(services, make_active_client, fake_bot):
     await state.set_data({"targets": [a.id], "extend": True, "days": 10})
     msg = FakeMessage(text="Спасибо за терпение", html_text="Спасибо за терпение",
                       chat_id=cfg.ADMIN_ID, user_id=cfg.ADMIN_ID, bot=fake_bot)
-    await admin_h.broadcast_receive(msg, state, services)
+    await _as_admin(services)(admin_h.broadcast_receive, msg, state)
     assert services.db.get_client(a.id).period_end == a.period_end, "превью продлило подписку"
 
 
@@ -138,7 +147,7 @@ async def test_send_extends_first_then_delivers_personal_headers(services, make_
     await state.set_data({"targets": [a.id, u.id, e.id], "extend": True, "days": 10,
                           "text": "Спасибо за терпение"})
     cb, nav = _cb(fake_bot)
-    await admin_h.broadcast_send(cb, state, services)
+    await _as_admin(services)(admin_h.broadcast_send, cb, state)
 
     sent = {r[1]: r[2] for r in fake_bot.records if r[0] == "send_message"}
     assert 9149 not in sent, "держатель получил объявление с продлением"

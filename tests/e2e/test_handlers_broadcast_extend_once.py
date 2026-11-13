@@ -26,6 +26,14 @@ import awgbot.common.config as cfg
 pytestmark = pytest.mark.e2e
 
 
+def _as_admin(services):
+    """Обработчик объявления, позванный напрямую, — как его зовёт диспетчер: клиент агента от
+    администратора (участник с ролью — как после старта службы), хранилище бота, мост к главной."""
+    from tests.botagent import Thin
+    services.ensure_admin_client()
+    return Thin(services, cfg.ADMIN_ID, role="admin")
+
+
 class _Restart(Exception):
     """Процесс умер посреди рассылки."""
 
@@ -51,7 +59,8 @@ async def _send(services, fake_bot, data):
     state = FakeState()
     await state.set_data(dict(data))
     nav = FakeMessage(chat_id=cfg.ADMIN_ID, user_id=cfg.ADMIN_ID, bot=fake_bot)
-    await admin_h.broadcast_send(FakeCallback(message=nav, user_id=cfg.ADMIN_ID, bot=fake_bot), state, services)
+    cb = FakeCallback(message=nav, user_id=cfg.ADMIN_ID, bot=fake_bot)
+    await _as_admin(services)(admin_h.broadcast_send, cb, state)
 
 
 def _end(services, cid):

@@ -8,8 +8,6 @@ awgbot.bot.errors -> awgbot.infra.mail
 awgbot.bot.errors -> awgbot.infra.routing
 awgbot.bot.filters -> awgbot.agent.access_cache
 awgbot.bot.handlers.admin.blocks -> awgbot.agent.blocks
-awgbot.bot.handlers.admin.broadcast.send -> awgbot.util.textfmt.tail
-awgbot.bot.handlers.admin.broadcast.targets -> awgbot.util.livestep
 awgbot.bot.handlers.admin.clients.create -> awgbot.domain.services
 awgbot.bot.handlers.admin.clients.edit -> awgbot.domain.services
 awgbot.bot.handlers.admin.clients.edit -> awgbot.util.timeutil

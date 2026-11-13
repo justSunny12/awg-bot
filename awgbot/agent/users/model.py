@@ -18,13 +18,14 @@ from typing import Annotated, Final, Literal
 from awgbot.agent.access.model import DeviceId, ProfileId
 from awgbot.agent.blocks.model import Reason
 from awgbot.agent.devices.model import Removed as DeviceRemoved
-from awgbot.agent.identity.model import Issued, ParticipantId
+from awgbot.agent.identity.model import BindingRef, Issued, ParticipantId
 from awgbot.proto.types import Max, Min, Moment
 
 Name = Annotated[str, Min(1), Max(64)]
 DeviceLimit = Annotated[int, Min(0)]                     # мест под устройства; 0 — без предела
 Kind = Literal["owner", "guest"]
 State = Literal["pending", "active"]                     # приглашение ещё не предъявлено / предъявлено
+ProfileSet = Annotated[list[ProfileId], Max(1000)]       # набор профилей одного вопроса
 
 
 @dataclass(frozen=True)
@@ -57,6 +58,20 @@ class Owned:
     own: ProfileId | None
     holder: ProfileId | None
     name: Annotated[str, Max(64)]
+
+
+@dataclass(frozen=True)
+class Recipient:
+    """Участник, до которого доходит слово по набору профилей: владелец профилей набора
+    (`owns`) и (или) держатель устройства одного из них (`holds`). Привязки участника — по
+    порядку появления; какую из них сделать адресом, решает показывающая сторона."""
+    participant: ParticipantId
+    owns: list[ProfileId]
+    holds: bool
+    bindings: list[BindingRef]
+
+
+Recipients = list[Recipient]                             # перечень именем: в договоре с операцией `list`
 
 
 @dataclass(frozen=True)

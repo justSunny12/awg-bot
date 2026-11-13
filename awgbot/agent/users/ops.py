@@ -24,12 +24,12 @@ from awgbot.agent.access.model import DeviceId, ProfileId
 from awgbot.agent.blocks.model import BITS, Reason, Reasons, mask_of, reasons_of
 from awgbot.agent.devices.model import Removed as DeviceRemoved
 from awgbot.agent.identity import api as identity_api
-from awgbot.agent.identity.model import NO_ADMIN, TARGET_GONE, Claimed, Issued, ParticipantId
+from awgbot.agent.identity.model import NO_ADMIN, TARGET_GONE, BindingRef, Claimed, Issued, ParticipantId
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.actor import call_actor
 from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.users.model import (ACTIVE, HAS_ACCESS, NO_PROFILE, SERVICE, Created, DeviceLimit, Kind, Name,
-                                      Owned, Profile, Removed, State)
+                                      Owned, Profile, ProfileSet, Recipient, Recipients, Removed, State)
 from awgbot.agent.users.store import Row, Store
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Moment, Page
@@ -93,6 +93,15 @@ class Profiles(Protocol):
         """Личный список адресов профиля `source` — профилю `target`."""
 
 
+def _bindings(identity: identity_api.Api, participant: int) -> list[BindingRef]:
+    """Привязки участника по порядку появления; участника уже не найти — без привязок."""
+    try:
+        found = identity.get(participant).bindings
+    except ApiError:
+        return []
+    return [BindingRef(provider=b.provider, subject=b.subject, label=b.label, handle=b.handle) for b in found]
+
+
 class Users:
     def __init__(self, kernel: Kernel, *, clock: Clock, identity: identity_api.Api, devices: Devices,
                  blocks: Blocks, profiles: Profiles, actor: Callable[[], str | None] = call_actor) -> None:
@@ -141,6 +150,26 @@ class Users:
             admin = self._admin_id()
         items = tuple(self._profile(r, admin) for r in rows[:size])
         return Page(items=items, next=items[-1].id if len(rows) > size and items else None)
+
+    def recipients(self, profiles: ProfileSet, owners_only: bool = False) -> Recipients:
+        ids = sorted({int(p) for p in profiles})
+        if not ids:
+            return []
+        owns: dict[int, set[int]] = {}
+        holds: set[int] = set()
+        with self._store.snapshot():
+            for row in self._store.audience(ids, owners_only):
+                participant = int(row["participant"])
+                owns.setdefault(participant, set())
+                if row["profile"] is None:
+                    holds.add(participant)
+                else:
+                    owns[participant].add(int(row["profile"]))
+            out: Recipients = []
+            for participant in sorted(owns):
+                out.append(Recipient(participant=participant, owns=sorted(owns[participant]),
+                                     holds=participant in holds, bindings=_bindings(self._identity, participant)))
+        return out
 
     def admin(self) -> Profile | None:
         with self._store.snapshot():

@@ -54,6 +54,7 @@ EXPECT: dict[str, tuple[frozenset[str], str | None]] = {
     # users: профилями распоряжается администратор, пользователь видит свой, держатель — свой держатель
     "users.get": (HOLDER_TOO, "self"),
     "users.list": (ADMIN, None),
+    "users.recipients": (ADMIN, None),                   # адресаты объявления
     "users.admin": (ADMIN, None),
     "users.of_participant": (NOBODY, None),              # для проверки прав и whoami
     "users.service": (NOBODY, None),

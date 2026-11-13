@@ -121,8 +121,10 @@ async def test_client_device_limit_for_a_friend_rejects_odd_digits_and_the_ceili
 async def test_broadcast_days_odd_digits_are_asked_again(services, fake_bot):
     st = FakeState()
     await st.set_state(Broadcast.days)
+    from tests.botagent import Thin
+    thin = Thin(services, ADMIN, role="admin")             # обработчик над клиентом агента и хранилищем бота
     for bad in BAD:
-        await bc.broadcast_days(_msg(fake_bot, ADMIN, bad), st, services)
+        await thin(bc.broadcast_days, _msg(fake_bot, ADMIN, bad), st)
     assert await st.get_state() == Broadcast.days.state
     assert _asked(fake_bot, ADMIN, texts.BROADCAST_DAYS_BAD) == len(BAD)
 

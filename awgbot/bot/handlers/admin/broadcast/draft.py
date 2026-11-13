@@ -1,9 +1,11 @@
-"""draft.py — часть пакета broadcast (см. __init__): приём черновика, замки по чату, отложенное превью."""
+"""draft.py — часть пакета broadcast (см. __init__): приём черновика, замки по чату, отложенное превью.
+
+Адресаты и план продления превью — чтениями агента (bot/screens/broadcast), хранилище бота — из
+данных диспетчера (`store`)."""
 from __future__ import annotations
 
 import asyncio
 from awgbot.common import config
-from awgbot.bot import store
 from awgbot.bot import keyboards as kb
 from awgbot.bot import texts
 from awgbot.bot.bgtask import spawn
@@ -12,8 +14,9 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import Message
 from awgbot.bot.handlers.common import ask_tracked, ask_next
 from awgbot.bot.notifier import send_announcement
+from awgbot.bot.screens import broadcast as bcv
 from awgbot.bot.states import Broadcast
-from .targets import router, _bc_selected
+from .targets import router
 from awgbot.bot.handlers.admin import broadcast as pkg       # имена пакета — через него: их подменяют тесты
 
 
@@ -47,13 +50,13 @@ def _bc_cancel_render(chat_id: int) -> None:
         task.cancel()
 
 
-async def _bc_render_later(message: Message, state: FSMContext, services):
+async def _bc_render_later(message: Message, state: FSMContext, agent, store):
     await asyncio.sleep(pkg._BC_SETTLE_SECONDS)
-    await pkg._bc_preview(message, state, services)
+    await pkg._bc_preview(message, state, agent, store)
 
 
 @router.message(Broadcast.text)
-async def broadcast_receive(message: Message, state: FSMContext, services):
+async def broadcast_receive(message: Message, state: FSMContext, agent, store):
     chat_id = message.chat.id
     # Ожидающий рендер отменяем дважды, и оба раза не случайно. ЗДЕСЬ, до
     # первого await, гасится таска, тикающая с ПРОШЛОГО апдейта, — иначе она
@@ -70,7 +73,7 @@ async def broadcast_receive(message: Message, state: FSMContext, services):
         # висеть, а вместе с ним и весь набранный черновик объявления. Под
         # замком: список id читается и пишется целиком, и параллельные апдейты
         # альбома теряли друг друга — снимки оставались в чате.
-        await pkg.call(store.of(services).add_content_msg_id, message.chat.id, message.message_id)
+        await pkg.call(store.add_content_msg_id, message.chat.id, message.message_id)
         data = await state.get_data()
         photos: list = list(data.get("photos") or ())
         draft: dict = {}
@@ -96,7 +99,7 @@ async def broadcast_receive(message: Message, state: FSMContext, services):
         if draft:
             await state.update_data(**draft)
         elif not message.photo:
-            await ask_next(message, services, state, texts.BROADCAST_EMPTY, kb.broadcast_cancel())
+            await ask_next(message, store, state, texts.BROADCAST_EMPTY, kb.broadcast_cancel())
             return
     # Превью: после картинки — с паузой (пачка альбома доезжает не одним
     # тиком), после голого текста — сразу, ему пачка не свойственна.
@@ -106,14 +109,14 @@ async def broadcast_receive(message: Message, state: FSMContext, services):
     if message.photo:
         _bc_cancel_render(chat_id)
         # под присмотром: упавшее превью — трасса в журнал, а не потерянное исключение
-        _bc_render_tasks[chat_id] = spawn(_bc_render_later(message, state, services),
+        _bc_render_tasks[chat_id] = spawn(_bc_render_later(message, state, agent, store),
                                           name=f"bc-preview-{chat_id}")
     else:
         _bc_cancel_render(chat_id)
-        await pkg._bc_preview(message, state, services)
+        await pkg._bc_preview(message, state, agent, store)
 
 
-async def _bc_preview(message: Message, state: FSMContext, services):
+async def _bc_preview(message: Message, state: FSMContext, agent, store):
     """Единая точка превью: собрать черновик, проверить, показать.
 
     Превью ПЕРЕСОБИРАЕТСЯ на каждом изменении черновика: прежнее удаляется,
@@ -154,34 +157,34 @@ async def _bc_preview(message: Message, state: FSMContext, services):
             notes.append(texts.broadcast_too_long(length, limit, bool(photos)))
             note = await message.answer("\n\n".join(notes),
                                         reply_markup=kb.broadcast_cancel())
-            await pkg.call(store.of(services).add_content_msg_id, chat_id, note.message_id)
+            await pkg.call(store.add_content_msg_id, chat_id, note.message_id)
             await state.update_data(preview_ids=[note.message_id])
             return
         sel = set(data.get("targets") or ())
-        tg_ids = await pkg.call(services.db.broadcast_recipients_for_clients,
-                            sel, config.ADMIN_ID, owners_only=extend)
+        # адресаты, отмеченные и (с продлением) план — одним обходом агента: экран один
+        days = int(data.get("days") or 0)
+        found = await bcv.look(agent, sel, owners_only=extend, days=days if extend else None)
+        tg_ids = found.tg_ids()
         if not tg_ids:
             await state.clear()
             await message.answer("Некому отправлять — нет активных получателей.")
             return
-        clients = await _bc_selected(services, data)
-        friends = (False if extend
-                   else await pkg.call(services.db.broadcast_has_friends, sel, config.ADMIN_ID))
+        clients = found.selected(sel)
+        friends = False if extend else found.friends()
         # С продлением: в превью — шапка с масками вместо чисел (у каждого
         # адресата они свои), в подвале — все даты.
         extension = None
         shown = text
         if extend:
-            days = int(data.get("days") or 0)
-            plan = await pkg.call(services.extension_plan, sel, days)
-            extension = (days, plan)
+            extension = (days, found.plan)
             shown = texts.announcement_text(texts.EXTENSION_HEADER_MASK, text)
         # Экран-приглашение тоже в уборку. Сам он не исчезнет: при переходе на
         # превью навигация лишь СНИМАЕТ с него кнопки (_dismiss_previous_nav), и
         # текст «пришли объявление» остаётся висеть над перепиской.
-        nav = await pkg.call(store.of(services).get_nav_message_id, chat_id)
+        nav = await pkg.call(store.get_nav_message_id, chat_id)
         if nav:
-            await pkg.call(store.of(services).add_content_msg_id, chat_id, nav)
+            await pkg.call(store.add_content_msg_id, chat_id, nav)
+        bot = await bcv.bot_name(message.bot)
         # Битую разметку ловим здесь: если превью (обёрнутое в HTML) не
         # отправилось — тот же текст провалил бы и рассылку.
         try:
@@ -202,7 +205,7 @@ async def _bc_preview(message: Message, state: FSMContext, services):
                     else [sent.message_id]
                 confirm_text = texts.broadcast_preview_photos(
                     len(tg_ids), clients, friends, has_text=bool(text), extension=extension,
-                    bot_username=getattr(services, "bot_username", "") or "")
+                    bot_username=bot)
                 if notes:
                     confirm_text = notes[0] + "\n\n" + confirm_text
                 confirm = await message.answer(confirm_text,
@@ -210,7 +213,7 @@ async def _bc_preview(message: Message, state: FSMContext, services):
                 await state.update_data(preview_ids=[*ids, confirm.message_id])
             else:
                 confirm_text = texts.broadcast_preview(shown, len(tg_ids), clients, friends,
-                                                       extension, bot_username=getattr(services, "bot_username", "") or "")
+                                                       extension, bot_username=bot)
                 if notes:
                     confirm_text = notes[0] + "\n\n" + confirm_text
                 confirm = await message.answer(confirm_text,
@@ -218,4 +221,4 @@ async def _bc_preview(message: Message, state: FSMContext, services):
                 await state.update_data(preview_ids=[confirm.message_id])
         except TelegramBadRequest as e:
             from awgbot.bot.texts import broadcast as tb
-            await ask_tracked(message, services, tb.broadcast_preview_refused(str(e)))
+            await ask_tracked(message, store, tb.broadcast_preview_refused(str(e)))

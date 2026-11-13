@@ -290,3 +290,19 @@ class Store:
                   f" WHERE d.client_id IN ({ph}) AND h.tg_id IS NOT NULL")
             params += list(profiles)
         return self._db.conn().execute(q, params).fetchall()
+
+    def audience(self, profiles: Sequence[int], owners_only: bool) -> list[Row]:
+        """(участник, профиль) владельцев этих профилей и, кроме `owners_only`, (участник, NULL)
+        держателей их устройств — строка на каждую связь; служебный профиль и профиль без
+        участника не в счёт. Кто из них с каким адресом, решает вызывающий по привязкам."""
+        ph = ",".join("?" * len(profiles))
+        q = (f"SELECT c.participant_id AS participant, c.id AS profile FROM clients c "
+             f" WHERE c.id IN ({ph}) AND c.participant_id IS NOT NULL AND c.is_service = 0 ")
+        params: list[object] = list(profiles)
+        if not owners_only:
+            q += ("UNION ALL "
+                  f"SELECT h.participant_id AS participant, NULL AS profile FROM devices d "
+                  f" JOIN clients h ON h.id = d.holder_client_id "
+                  f" WHERE d.client_id IN ({ph}) AND h.participant_id IS NOT NULL")
+            params += list(profiles)
+        return self._db.conn().execute(q, params).fetchall()

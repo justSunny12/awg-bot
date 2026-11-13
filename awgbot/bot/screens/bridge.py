@@ -81,4 +81,11 @@ async def show_main(message: Any, store: Any, role: str) -> None:
     await send_menu(message, store, *parts)
 
 
-__all__ = ["Bridge", "back_to_context", "edit_screen", "get", "show_main"]
+async def main_parts(message: Any, role: str) -> tuple[Any, Any] | None:
+    """(текст, клавиатура) главной роли — для правки сообщения на месте или показа рядом с итогом;
+    экрана нет — `None`."""
+    from awgbot.bot import screens
+    return await screens.render("main", **_kw(message, role))
+
+
+__all__ = ["Bridge", "back_to_context", "edit_screen", "get", "main_parts", "show_main"]

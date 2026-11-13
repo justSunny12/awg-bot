@@ -79,6 +79,8 @@ POLICY: Final[Mapping[str, Rule]] = {
     # профиль-держатель (профиль владельца переданного ему устройства — нет)
     "users.get": Rule(roles=HANDS, owning="self", arg="profile"),
     "users.list": Rule(roles=ADMINS),
+    # кому уходит объявление по отмеченным профилям — участники и их привязки; адрес выбирает бот
+    "users.recipients": Rule(roles=ADMINS),
     "users.admin": Rule(roles=ADMINS),
     "users.of_participant": _OWN,
     "users.service": _OWN,

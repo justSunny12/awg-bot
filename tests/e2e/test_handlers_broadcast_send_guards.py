@@ -34,6 +34,14 @@ from tests.conftest import FakeCallback, FakeMessage, FakeState
 pytestmark = pytest.mark.e2e
 
 
+def _as_admin(services):
+    """Обработчик объявления, позванный напрямую, — как его зовёт диспетчер: клиент агента от
+    администратора (участник с ролью — как после старта службы), хранилище бота, мост к главной."""
+    from tests.botagent import Thin
+    services.ensure_admin_client()
+    return Thin(services, cfg.ADMIN_ID, role="admin")
+
+
 @pytest.fixture(autouse=True)
 def _fresh(monkeypatch):
     admin_h._last_broadcast_at.clear()
@@ -52,7 +60,7 @@ async def test_a_refused_send_keeps_the_draft(services, make_active_client, fake
     draft = {"targets": [c.id], "text": long_text, "text_len": len(long_text)}
     await state.update_data(**draft)
     cb, msg = _cb(fake_bot)
-    await admin_h.broadcast_send(cb, state, services)
+    await _as_admin(services)(admin_h.broadcast_send, cb, state)
     assert cb.answers[-1][1] is True and "Не отправлено" in cb.answers[-1][0]
     assert await state.get_data() == draft, "черновик сброшен до проверки длины"
     assert not [r for r in fake_bot.records if r[0] == "send_message" and r[1] == 7301]
@@ -65,7 +73,7 @@ async def test_nobody_to_send_edits_in_place_and_registers_one_menu(services, ma
     state = FakeState()
     await state.update_data(targets=[c.id], text="Плановые работы")
     cb, msg = _cb(fake_bot)
-    await admin_h.broadcast_send(cb, state, services)
+    await _as_admin(services)(admin_h.broadcast_send, cb, state)
     edits = [(t, mk) for kind, t, mk in msg.sent if kind == "edit_text"]
     assert edits and edits[-1][0].startswith("Некому отправлять") and edits[-1][1] is None, edits
     menus = [(t, mk) for kind, t, mk in msg.sent if kind == "answer" and mk is not None]
@@ -80,14 +88,14 @@ async def test_the_delayed_preview_runs_under_watch(services, make_active_client
     state = FakeState()
     await state.update_data(targets=[c.id])
 
-    async def broken(message, state, services):
+    async def broken(message, state, *rest):
         raise RuntimeError("превью сломалось")
     monkeypatch.setattr(admin_h, "_bc_preview", broken)
     import types
     photo = [types.SimpleNamespace(file_id="F_small"), types.SimpleNamespace(file_id="F")]
     msg = FakeMessage(chat_id=cfg.ADMIN_ID, user_id=cfg.ADMIN_ID, bot=fake_bot, photo=photo)
     with caplog.at_level(logging.ERROR, logger="awgbot.bot.bgtask"):
-        await admin_h.broadcast_receive(msg, state, services)
+        await _as_admin(services)(admin_h.broadcast_receive, msg, state)
         task = admin_h._bc_render_tasks.get(cfg.ADMIN_ID)
         assert task is not None
         with pytest.raises(RuntimeError):

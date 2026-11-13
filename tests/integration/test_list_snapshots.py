@@ -737,10 +737,11 @@ def _cl(i: int):
 async def test_the_broadcast_report_writes_no_undelivered_snapshot_when_only_guests_failed(db, clock):
     """Не дошло троим гостям: в отчёте — число, снимка недоставленных нет (в нём
     была бы одна строка «3 адресата без профиля», а ссылка — на неё)."""
+    from awgbot.bot import store as bot_store
     from awgbot.bot.handlers.admin.broadcast import send
     svc = _Svc(db)
     svc.bot_username = "test_bot"
-    aud, und = await send._report_snaps(svc, CHAT, [_cl(1), _cl(2)], [9001, 9002, 9003], "test_bot")
+    aud, und = await send._report_snaps(bot_store.of(svc), CHAT, [_cl(1), _cl(2)], [9001, 9002, 9003], "test_bot")
     assert (aud, und) == ("", ""), (aud, und)
     assert not _snap_keys(db), "у одних гостей записан снимок недоставленных"
 
@@ -748,11 +749,12 @@ async def test_the_broadcast_report_writes_no_undelivered_snapshot_when_only_gue
 async def test_three_named_and_guests_undelivered_get_one_snapshot_with_everyone(db, clock):
     """Трое с профилем и двое гостей: хвост «и ещё 2» — ссылкой с «-n» на снимок
     всех пятерых (три профиля и строка гостей), в шапке — 5."""
+    from awgbot.bot import store as bot_store
     from awgbot.bot.handlers.admin.broadcast import send
     svc = _Svc(db)
     svc.bot_username = "test_bot"
     clients = [_cl(1), _cl(2), _cl(3)]
-    aud, und = await send._report_snaps(svc, CHAT, clients, [1001, 1002, 1003, 9001, 9002], "test_bot")
+    aud, und = await send._report_snaps(bot_store.of(svc), CHAT, clients, [1001, 1002, 1003, 9001, 9002], "test_bot")
     m = re.fullmatch(r' <a href="https://t\.me/test_bot\?start=list-snap-([a-z0-9]{10})">и ещё 2</a>', und)
     assert aud == "" and m, (aud, und)
     snap = db.list_snap_get(m.group(1), CHAT)
