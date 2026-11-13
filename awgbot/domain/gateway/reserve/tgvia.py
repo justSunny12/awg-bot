@@ -16,12 +16,12 @@ from awgbot.domain.services.reserve import _wire
 _wire.inject(_m, {
     'STORE_LOCK': ('awgbot.domain.gateway.reserve.store', 'STORE_LOCK'),
     '_write': ('awgbot.domain.gateway.reserve.store', '_write'),
+    '_thread_of': ('awgbot.domain.gateway.reserve.store', '_thread_of'),
     'log': ('awgbot.domain.gateway.base', 'log'),
     'timeutil': ('awgbot.util', 'timeutil'),
 })
 _wire.late(_m, {
     'gwguard': ('awgbot.infra', 'gwguard'),
-    'rn': ('awgbot.domain.notices', 'reserve'),
     'rsvlink': ('awgbot.infra.gwguard', 'rsv'),
     'uplink': ('awgbot.domain.gateway.reserve', 'uplink'),
     'uplinktxn': ('awgbot.infra.gwguard', 'uplinktxn'),

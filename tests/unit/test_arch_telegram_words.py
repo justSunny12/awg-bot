@@ -61,7 +61,7 @@ ADMIN_ID = re.compile(r"\badmin_id\b", re.I)
 # serve.py 0 → 1: класс вызывающего `bot` у диспетчера агента — правило, какого актора он вправе назвать
 # (`telegram:` — привязка аккаунта чата); одна строка правила, прочее о классе — без слова.
 WORD_CEILINGS = {
-    "access": 12, "backups": 21, "devices": 3, "firewall": 4, "gw": 39, "kernel": 23, "migration": 3,
+    "access": 12, "backups": 21, "devices": 3, "firewall": 4, "gw": 38, "kernel": 23, "migration": 3,
     "models.py": 1, "notify": 4, "reserve": 180, "routing": 2, "serve.py": 1, "slots": 13, "updates": 6,
     "users": 5,
 }
@@ -73,11 +73,11 @@ WORD_CEILINGS = {
 # reserve 98 → 99 (и admin_id 101 → 102): просьба сменить запись «вручную» после возврата без резерва —
 # отдельным уведомлением администратору со звуком (evt_reserveSwitch_dns_record_manual_needed, forced).
 TG_ID_CEILINGS = {
-    "access_cache.py": 1, "backups": 1, "devices": 6, "gw": 2, "kernel": 9, "migration": 1, "models.py": 1,
+    "access_cache.py": 1, "backups": 1, "devices": 6, "kernel": 9, "migration": 1, "models.py": 1,
     "reserve": 37, "routing": 1, "users": 14,
 }
 ADMIN_ID_CEILINGS = {
-    "backups": 13, "gw": 9, "kernel": 12, "reserve": 43, "routing": 1, "slots": 4,
+    "backups": 13, "gw": 7, "kernel": 12, "reserve": 43, "routing": 1, "slots": 4,
 }
 
 KINDS = {

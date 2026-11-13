@@ -10,7 +10,8 @@ PSK линка (`pairproto.guest_key`), словарь — `pairproto.GUEST_KIND
 
 Такт 5 с (`tick`): наблюдатели живости (domain/gateway/reserve/watch) и
 исполнение их действий: проба основы по каналу конфигурации, слова резерву,
-пересылка (скрипт линка к резерву), снимок серверу, уведомления.
+пересылка (скрипт линка к резерву), снимок серверу. Заметки о резерве — события
+очереди событий агента: их доставляет она, не этот такт.
 
 Такт кворума (`quorum_tick`) — своим заданием планировщика: у наблюдателей
 медленные шаги (подъём линка скриптом, DNS, уведомления, обход Telegram с
@@ -240,12 +241,6 @@ async def _one(services, act: tuple) -> None:
         lc = linkclient.ensure(services)
         if lc is not None:
             await lc.push()
-    elif kind == "notify":
-        if _send is not None:
-            await _send(act[1])
-        elif _bot is not None:
-            from awgbot.bot.notifier import send_notifications
-            await send_notifications(_bot, act[1])
     elif kind == "tg":
         # обход: Telegram агента через awgrsv (метка сокетов Bot API) и обратно; сессия Bot API —
         # заново на каждом переключении: живые соединения остались бы на прежнем пути

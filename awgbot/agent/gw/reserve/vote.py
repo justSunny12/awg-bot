@@ -3,8 +3,8 @@ vote.py — часть пакета reserve агента (см. __init__): го�
 стороны шлюза — словарь `pairproto.GUEST_KINDS`: `hello{slot, caps}` в начале
 сессии, `pong` на `ping`; входящие `state`, `ping` и слова кворума (`q*` —
 quorum.py). Взгляд шлюза на сервер AWG — только зонд кворума (`qview` первым
-словом новой сессии, quorum.py); уведомление о переезде (Т-РА3) — по своему
-взгляду зонда в момент открытия пересылки.
+словом новой сессии, quorum.py); событие о переезде (Т-РА3) — по своему
+взгляду зонда в момент открытия пересылки, в очередь событий агента.
 """
 from __future__ import annotations
 
@@ -14,7 +14,6 @@ from typing import Any
 # Соседи прежнего слоя: имена ставит сборка прежнего пути при импорте — модуль их не импортирует.
 log: Any = None                                     # awgbot.domain.gateway.base.log
 timeutil: Any = None                                # awgbot.util.timeutil
-rn: Any = None                                      # awgbot.domain.notices.reserve — в момент вызова
 ReserveVoteMixin: Any = None                        # прежний класс-примесь: собирает прежний путь
 
 
@@ -55,38 +54,41 @@ def reserve_guest_in(self, kind: str, body: dict) -> list[tuple]:
     if kind == "state":
         actions = self.reserve_state_in(str(body.get("state") or ""), int(body.get("move") or 0),
                                         str(body.get("reason") or ""), e=int(body.get("e") or 0))
-        return actions + [("push",)]                      # Т-РА3 даёт само открытие (reserve_forward_decide)
+        return actions + [("push",)]                      # Т-РА3 выпускает само открытие (reserve_forward_decide)
     if kind.startswith("q") and hasattr(self, "quorum_guest_in"):
         return self.quorum_guest_in(kind, body)           # кворум: qask, qtake, qrel, qneed, qpause, qstate
     return []
 
-def _moved_notice(self, actions: list[tuple]) -> list[tuple]:
-    """Т-РА3: пересылка открылась по `serving` резерва — пользователи переехали.
-    По своему взгляду зонда на сервер AWG: «не вижу» — 🔴 со звуком и почтой;
-    «вижу» — 🟡 без звука (Т-РА3б: так решило большинство)."""
-    if not any(a and a[0] == "open" for a in actions):
-        return []
+def _moved_notice(self) -> None:
+    """Т-РА3: пересылка открылась — пользователи переехали. По своему взгляду зонда на
+    сервер AWG: «не вижу» — громкое событие с письмом (`dead`); «вижу» — без звука (`seen`,
+    Т-РА3б: так решило большинство). Зовёт его только открытие пересылки."""
     from awgbot.agent.gw.reserve.section import STORE_LOCK
     with STORE_LOCK:
-        return self._moved_notice_locked()
+        self._moved_notice_locked()
 
-def _moved_notice_locked(self) -> list[tuple]:
+def _moved_notice_locked(self) -> None:
+    from awgbot.agent.gw.reserve.section import _moment, _write
     cur = self.reserve_section()
     move = int(cur.get("reserve_move") or 0)
     if cur.get("moved_told") == move and move:
-        return []                                         # этот переезд уже объявлен
+        return                                            # этот переезд уже объявлен
     cur["moved_told"] = move
     w, since = self.quorum_own_view() if hasattr(self, "quorum_own_view") else ("", "")
     sees = w in ("see", "held")
-    case = "seen" if sees else "dead"
-    text = rn.gateway_moved(str(cur.get("name") or ""), case, since, record=str(cur.get("record") or ""),
-                            ip=str(cur.get("peer_host") or ""))
     cur["open_at"] = cur.get("open_at") or timeutil.now_iso()
-    # со звуком — и с почтой как запасным каналом (critical): Telegram агента идёт по аплинку,
-    # который в этот момент может быть мёртв
-    note = self.reserve_note(cur, text, sound=not sees, silent=sees, cond={"open": True}, critical=not sees,
-                             kind=ev.evt_gateway_users_moved_to_reserve, variant=case)
-    from awgbot.agent.gw.reserve.section import _write
+    since = _moment(since)
+    record, address = str(cur.get("record") or ""), str(cur.get("peer_host") or "")
+    fields = {"move": move, "reserve": str(cur.get("name") or ""), **({"since": since} if since else {}),
+              **({"record": record} if record else {}), **({"address": address} if address else {})}
+    # в очередь — до записи раздела, в той же блокировке, что запись открытой пересылки: событие не
+    # теряется, если запись сорвётся (повтор открытия выпустит его снова — нить переезда оставит одно);
+    # доставку и повтор (бот агента ходит по аплинку, который сейчас может молчать) держит очередь,
+    # нить переезда снимает закрытие пересылки
+    if sees:
+        self.agent.events.emit(ev.evt_gateway_users_moved_to_reserve, "seen", fields)
+    else:
+        self.agent.events.emit(ev.evt_gateway_users_moved_to_reserve, "dead", fields)
+    self.__dict__.pop("_rsv_moved_withdrawn", None)       # новая заметка — её нить снимет конец переезда
     _write(cur, self._RSV_STORE)
     log.info("reserve: пользователи переехали на резерв (взгляд зонда: %s)", w or "нет")
-    return [("notify", [note])]

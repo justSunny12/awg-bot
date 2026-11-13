@@ -108,18 +108,16 @@ def test_the_reserve_online_mark_written_into_the_services_dict_reaches_the_pane
 def test_one_lock_guards_both_files_on_every_path():
     from awgbot.domain.gateway.reserve import notes, quorum, quorum_disk, quorum_doc, store, tgvia
     assert all(m.STORE_LOCK is store.STORE_LOCK for m in (notes, quorum, quorum_disk, quorum_doc, tgvia))
-    assert tgvia._write is store._write
+    assert tgvia._write is store._write and tgvia._thread_of is store._thread_of
 
 
 def test_the_names_from_the_previous_layer_are_the_same_objects():
     from awgbot.domain.gateway import base
     from awgbot.domain.gateway.reserve import notes, quorum, store, tgvia, uplink
-    from awgbot.domain.services import Notification
     from awgbot.infra.nftguard import common
-    assert notes.Notification is Notification
     assert store.TG_OUT4 is common.TG_OUT4, "кортеж сетей — значение, а не посредник"
     assert tgvia.uplink.reresolve_now is uplink.reresolve_now
-    assert quorum.log is base.log and tgvia.log is base.log
+    assert quorum.log is base.log and tgvia.log is base.log and notes.log is base.log
 
 
 def test_the_uplink_log_keeps_its_name():

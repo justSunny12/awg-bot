@@ -6,8 +6,8 @@ section.py — часть пакета reserve агента (см. __init__): р
 точки ключа здесь нет — она в разделе `quorum`), подъём линка `awgrsv` скриптом (отказ — раздел принят, повтор
 тактом раз в минуту, `link_pending`), решение «пересылка открыта или
 закрыта», поле `rsv` снимка для сервера. Свои отметки хода (`_KEEP_KEYS`:
-когда открыта пересылка, когда отдана точка ключа кворума, что сказано,
-очередь уведомлений) новый документ не стирает.
+когда открыта пересылка, когда отдана точка ключа кворума, что сказано)
+новый документ не стирает.
 
 Пересылку с `awgrsv` открывает только сам шлюз: по слову основы (`state =
 away` в документе) или по `state{serving}` от резерва вместе с фактом
@@ -22,11 +22,10 @@ away` в документе) или по `state{serving}` от резерва в
 снимается. Отметку связывает с попыткой первый `serving` после точки (номер
 пакета); исход попытки без срыва (`idle` без причины), срыв другого пакета и
 `qrel` до начала попытки снимают её молча. Т-РА3 — при любом открытии пересылки (по слову и по такту), один
-раз на номер переезда.
+раз на номер переезда; закрытие пересылки снимает его ждущую заметку (нить переезда).
 
-Уведомления агента о резерве с доставкой (очередь `pending_notes` этого же
-файла) — в `notes`; срыв переезда (Т-РА5) — событием очереди событий агента:
-доставку и повтор держит она. Чтение-изменение-запись reserve.json и quorum.json —
+Т-РА3, Т-РА5 и обход Telegram — события очереди событий агента: доставку и повтор держит
+она (прежняя очередь `pending_notes` этого файла разбирается в `notes`). Чтение-изменение-запись reserve.json и quorum.json —
 под одним замком `STORE_LOCK` (такт, ответы зондов, слова резерва, документ —
 разные потоки), скрипты и сеть — вне его; запись — своим временным файлом
 (util/fsatomic).
@@ -40,6 +39,7 @@ from pathlib import Path
 
 from awgbot.agent.kernel.clock import STORE_TZ
 from awgbot.proto import events as ev
+from awgbot.proto import events_load
 from awgbot.common import livestep
 from awgbot.render.gateway import doc as _doc_words
 from typing import Any
@@ -70,12 +70,11 @@ def _write(data: dict, path: Path = STORE_PATH) -> None:
     jsonfile.write(path, data)
 
 
-# своё о ходе дел в reserve.json — переживает каждый новый документ
+# своё о ходе дел в reserve.json — переживает каждый новый документ; `pending_notes` — прежняя
+# очередь заметок: держится до разбора первым тактом после обновления (`notes`)
 _KEEP_KEYS = ("open_at", "share_given_at", "share_move", "reserve_state_at", "moved_told",
               "pending_notes", "link_pending", "link_retry_mono", "reserve_down_last",
               "tg_via", "tg_since", "reresolve_pending", "reresolved")
-NOTE_TTL_S = 24 * 3600            # уведомление без доставки дольше — устарело
-NOTE_RETRY_S = 60
 
 
 _RSV_STORE = STORE_PATH
@@ -212,6 +211,13 @@ def reserve_counters_reset(self) -> None:
     self.__dict__["_rsv_counters"] = None
 
 def reserve_remove(self) -> None:
+    cur = self.reserve_section()
+    if cur:
+        # раздел снят — с ним кончились и переезд, и обход через резерв: ждущие заметки о них — неправда
+        _moved_withdraw(self, cur)
+        since = str(cur.get("tg_since") or "")
+        if since:
+            self.agent.events.withdraw(_thread_of(ev.evt_gateway_tg_via_reserve, {"since": since}))
     try:
         rsvlink.remove()
     except rsvlink.RsvError as e:
@@ -305,6 +311,24 @@ def _moment(iso: str) -> str:
         return ""
     return (at if at.tzinfo is not None else at.replace(tzinfo=STORE_TZ)).isoformat()
 
+
+def _thread_of(kind: str, fields: dict) -> str:
+    """Нить события по каталогу — тот ключ, что очередь дала ему при выпуске."""
+    thread = events_load.catalog()[kind].resolved().thread
+    return thread.key(fields) if thread is not None else ""
+
+
+def _moved_withdraw(self, cur: dict) -> None:
+    """Переезд кончился (пересылка закрыта или закрывается, раздел снят): ждущая заметка о нём
+    (Т-РА3) — снята. Объявленный переезд — `moved_told`: его номер и есть нить заметки. Снятая
+    нить помнится до следующей заметки: такт решает о пересылке каждые 5 с, а запись в очередь
+    на каждом — лишняя; после перезапуска агента — одно снятие на всякий случай."""
+    told = cur.get("moved_told")
+    if told in (None, "") or self.__dict__.get("_rsv_moved_withdrawn") == int(told):
+        return
+    self.agent.events.withdraw(_thread_of(ev.evt_gateway_users_moved_to_reserve, {"move": int(told)}))
+    self.__dict__["_rsv_moved_withdrawn"] = int(told)
+
 def reserve_share_released(self) -> None:
     """`qrel` кандидата: «не забираю». Попытка с моей точкой ещё не началась (`serving` не
     было) — и не начнётся: отметка снимается; началась — её исход скажет `state`."""
@@ -349,10 +373,14 @@ def _forward_decide_locked(self, fact: bool | None) -> list[tuple]:
         cur["open_at"] = timeutil.now_iso()
         _write(cur, self._RSV_STORE)
         log.info("reserve: пересылка с awgrsv открыта для %s", ",".join(srcs))
-        actions = [("open", srcs)]
         if hasattr(self, "_moved_notice"):
-            actions += self._moved_notice(actions)        # Т-РА3 — при любом открытии, не только по слову state
-        return actions
+            self._moved_notice()                          # Т-РА3 — при любом открытии, не только по слову state
+        return [("open", srcs)]
+    if not want_open:
+        # пересылка закрыта или закрывается — переезд кончился, ждущая заметка о нём уже неправда:
+        # снята в той же блокировке, где решено (заметка, выпущенная открытием, не уйдёт после
+        # закрытия — и после закрытия мимо этого решения: перезапуск обвязки, руками)
+        _moved_withdraw(self, cur)
     if not want_open and is_open:
         log.info("reserve: пересылка с awgrsv закрыта")
         return [("close",)]

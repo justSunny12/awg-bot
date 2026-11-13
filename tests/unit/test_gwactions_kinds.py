@@ -7,7 +7,7 @@ runtime/quorum. Сторож сверяет первые элементы кор
 предупреждением в журнал.
 
 Цена ошибки: опечатка в виде действия — слово резерву не ушло, пересылка не открыта,
-уведомление Т-РА5 не отправлено, и ни один тест этого не видит (раньше у исполнителя
+снимок серверу не ушёл, и ни один тест этого не видит (раньше у исполнителя
 шлюза сторожа не было, а генераторы списков не разбирал и сторож резерва).
 """
 from __future__ import annotations
@@ -62,7 +62,7 @@ def test_every_action_kind_of_the_gateway_domain_has_a_branch_in_the_executor():
     branches = executor_branches()
     unknown = {k: sorted(v) for k, v in kinds.items() if k not in branches | NOT_ACTIONS}
     assert not unknown, f"виды действий агента, которых исполнитель гостевого канала не знает: {unknown}"
-    assert {"guest", "push", "notify", "open", "close", "tg", "reresolve"} <= set(kinds), \
+    assert {"guest", "push", "open", "close", "tg", "reresolve"} <= set(kinds), \
         "сторож не нашёл действий агента — разбор сломан"
 
 
@@ -75,7 +75,7 @@ def test_the_guard_reads_list_comprehensions():
         if isinstance(n, (ast.ListComp, ast.GeneratorExp)) and isinstance(n.elt, ast.Tuple):
             kinds.add(n.elt.elts[0].value)
     assert kinds == {"sned", "push"}
-    assert "push" in action_kinds(GW_RESERVE) and "notify" in action_kinds(GW_RESERVE)
+    assert "push" in action_kinds(GW_RESERVE) and "tg" in action_kinds(GW_RESERVE)
 
 
 async def test_an_unknown_kind_is_skipped_without_breaking_the_rest(caplog):

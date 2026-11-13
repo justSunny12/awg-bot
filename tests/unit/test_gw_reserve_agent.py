@@ -299,48 +299,45 @@ def test_hello_without_the_section_is_none(gw):
 # ── Т-РА3 по взгляду зонда ──────────────────────────────────────────────────
 
 def _move(gw, host) -> list:
+    """Переезд на резерв глазами шлюза; ответ — Т-РА3 в очереди событий агента."""
     host.fact = True
     acts = gw.reserve_guest_in("state", {"state": "serving", "move": 3})
     host.run(acts)
-    return [n for a in acts if a[0] == "notify" for n in a[1]]
+    assert not [a for a in acts if a[0] == "notify"], "Т-РА3 ещё и прежним уведомлением"
+    return eventkit.queued(gw, ev.evt_gateway_users_moved_to_reserve)
 
 
 def test_opening_while_the_probe_does_not_see_the_server_is_loud_and_mailed(gw, host):
-    """Т-РА3: зонд шлюза сервер не видит — 🔴 «не отвечает» со звуком и почтой
-    (Telegram агента идёт по аплинку, который сейчас может быть мёртв), момент — из взгляда."""
+    """Т-РА3: зонд шлюза сервер не видит — громкое событие с письмом «сразу» (Telegram агента идёт
+    по аплинку, который сейчас может быть мёртв), момент — из взгляда, запись и адрес резерва — полями."""
     _own_view(gw, "uns", since="2026-10-30T10:05:00+03:00")
     told = _move(gw, host)
     assert host.open == OPEN and len(told) == 1, told
-    n = told[0]
-    assert eventkit.names(told) == ["evt_gateway_users_moved_to_reserve.dead"], n.text
-    assert "«Beta»" in n.text and "12:05" in n.text, f"в Т-РА3 нет резерва или момента из взгляда: {n.text}"
-    assert n.force_sound and n.critical, "Т-РА3 «сервер не отвечает» без звука или без почты"
-    assert RECORD in n.text and RESERVE_IP in n.text, "в Т-РА3 нет записи и адреса резерва"
+    e = told[0]
+    assert (e.name, e.role, e.urgency) == ("evt_gateway_users_moved_to_reserve.dead", "admin", "critical")
+    assert e.fields == {"move": 3, "reserve": "Beta", "since": "2026-10-30T10:05:00+03:00",
+                        "record": RECORD, "address": RESERVE_IP}, e.fields
 
 
 @pytest.mark.parametrize("w", ["see", "held"])
 def test_opening_while_the_probe_sees_the_server_is_quiet(gw, host, w):
-    """Т-РА3б: этому шлюзу сервер отвечает — переезд решило большинство; без
-    звука и без почты, 🟡."""
+    """Т-РА3б: этому шлюзу сервер отвечает — переезд решило большинство; без звука и без почты."""
     _own_view(gw, w)
     told = _move(gw, host)
     assert host.open == OPEN and len(told) == 1, told
-    n = told[0]
-    assert eventkit.names(told) == ["evt_gateway_users_moved_to_reserve.seen"], n.text
-    assert "«Beta»" in n.text, n.text
-    assert not n.force_sound and n.silent and not n.critical, f"Т-РА3б со звуком или почтой: {n}"
-    assert not n.text.endswith("."), n.text
+    e = told[0]
+    assert (e.name, e.role, e.urgency) == ("evt_gateway_users_moved_to_reserve.seen", "admin", "silent")
+    assert e.fields["reserve"] == "Beta" and e.fields["move"] == 3, e.fields
 
 
 def test_the_move_is_told_once_per_move_number(gw, host):
     _own_view(gw, "uns")
     first = _move(gw, host)
     assert len(first) == 1
-    if first[0].on_sent:
-        first[0].on_sent()                                  # доставлено — повтор отложенного не нужен
-    again = [n for a in gw.reserve_guest_in("state", {"state": "serving", "move": 3}) if a[0] == "notify" for n in a[1]]
-    again += [n for a in _watch(gw, 1000.0, 30) if a[0] == "notify" for n in a[1]]
-    assert not eventkit.of(again, ev.evt_gateway_users_moved_to_reserve), "Т-РА3 повторился на тот же переезд"
+    eventkit.ack(gw, first[0])                              # доставлено
+    gw.reserve_guest_in("state", {"state": "serving", "move": 3})
+    _watch(gw, 1000.0, 30)
+    assert not eventkit.queued(gw, ev.evt_gateway_users_moved_to_reserve), "Т-РА3 повторился на тот же переезд"
 
 
 @pytest.mark.parametrize("w", ["", "new", "sus"])
@@ -350,7 +347,7 @@ def test_without_a_clear_unseen_the_notice_is_still_the_loud_one(gw, host, w):
     if w:
         _own_view(gw, w)
     told = _move(gw, host)
-    assert len(told) == 1 and told[0].text.startswith("🔴") and told[0].force_sound, told
+    assert len(told) == 1 and told[0].variant == "dead" and told[0].urgency == "critical", told
 
 
 # ── аплинк по умолчанию ─────────────────────────────────────────────────────

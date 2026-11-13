@@ -37,10 +37,10 @@ from typing import Any
 # Соседи прежнего слоя: имена ставит сборка прежнего пути при импорте — модуль их не импортирует.
 STORE_LOCK: Any = None                              # awgbot.domain.gateway.reserve.store.STORE_LOCK
 _write: Any = None                                  # awgbot.domain.gateway.reserve.store._write
+_thread_of: Any = None                              # awgbot.domain.gateway.reserve.store._thread_of
 log: Any = None                                     # awgbot.domain.gateway.base.log
 timeutil: Any = None                                # awgbot.util.timeutil
 gwguard: Any = None                                 # awgbot.infra.gwguard — в момент вызова
-rn: Any = None                                      # awgbot.domain.notices.reserve — в момент вызова
 rsvlink: Any = None                                 # awgbot.infra.gwguard.rsv — в момент вызова
 uplink: Any = None                                  # awgbot.domain.gateway.reserve.uplink — в момент вызова
 uplinktxn: Any = None                               # awgbot.infra.gwguard.uplinktxn — в момент вызова
@@ -104,21 +104,25 @@ def _tgvia_on(self, cur: dict, now: float) -> list[tuple]:
     with STORE_LOCK:
         fresh = self.reserve_section() or cur             # свежий: проба и рукопожатия шли вне замка
         fresh.update(tg_via=True, tg_since=since)
-        # очередь уведомления — до записи раздела: Т-К24 не должно теряться, если аплинк мёртв и
-        # отправка не дошла (такт повторит недоставленное из pending_notes); повтор — только пока
-        # длится этот эпизод обхода: выключен или начался новый — прежнее не слать
-        note = self.reserve_note(fresh, rn.gateway_tg_via(str(fresh.get("name") or ""), str(fresh.get("peer_name") or ""), since),
-                                 silent=True, cond={"tg_via": since}, kind=ev.evt_gateway_tg_via_reserve)
+        # в очередь событий — до записи раздела: Т-К24 не теряется, если аплинк мёртв и отправка не
+        # дошла (повтор держит очередь); нить — этот эпизод обхода: его конец снимает ждущую заметку
+        peer = str(fresh.get("peer_name") or "")
+        self.agent.events.emit(ev.evt_gateway_tg_via_reserve, "", {
+            "server": str(fresh.get("name") or ""), **({"reserve": peer} if peer else {}), "since": since})
         _write(fresh, self._RSV_STORE)
     cur.update(tg_via=True, tg_since=since)
     st = self.__dict__.setdefault("_tgvia", {})
     st.update(probe_at=now + backoff.jitter(PROBE_EVERY_S), streak=0)
     log.warning("обход: аплинк молчит с %s, Telegram — через awgrsv", since)
-    return [("tg", "on"), ("notify", [note]), ("push",)]
+    return [("tg", "on"), ("push",)]
 
 def _tgvia_off(self, cur: dict, why: str) -> list[tuple]:
     with STORE_LOCK:
         fresh = self.reserve_section() or cur             # свежий: проба шла вне замка
+        since = str(fresh.get("tg_since") or "")
+        if since:
+            # эпизод обхода кончился — ждущая заметка о нём уже неправда: снята, пока отметка не стёрта
+            self.agent.events.withdraw(_thread_of(ev.evt_gateway_tg_via_reserve, {"since": since}))
         fresh.update(tg_via=False, tg_since="")
         _write(fresh, self._RSV_STORE)
     cur.update(tg_via=False, tg_since="")

@@ -2,8 +2,8 @@
 записи (domain/gateway/reserve/tgvia.py; поводы — store.reserve_state_in и
 reserve_apply): таблица истинности «аплинк × awgrsv × флаг tg × линк»,
 гистерезис двух ответов пробы, повтор правила метки раз в 10 минут и после
-перезапуска агента, Т-К24 один раз на эпизод (повтор недоставленного — только
-в том же эпизоде), серия перерезолва на номер
+перезапуска агента, Т-К24 один раз на эпизод — событием очереди событий агента
+с нитью эпизода (конец эпизода снимает недоставленное), серия перерезолва на номер
 переезда с повтором и пределом.
 
 Хост — `_Net`: рукопожатия интерфейсов (`gwguard.handshake_state`), есть ли
@@ -17,8 +17,8 @@ reserve_apply): таблица истинности «аплинк × awgrsv × 
 перезапуска агента — cgroup юнита новая, метки нет, обход только на бумаге;
 перерезолв один раз и сразу — запись у провайдера ещё старая, аплинк смотрит в
 мёртвый адрес до запасного пути по рукопожатию; перерезолв без предела —
-запрос к авторитетному серверу каждые 20 с бессрочно; Т-К24, повторяемое после
-выключения обхода, — сутки ложного «Telegram через резерв» раз в минуту.
+запрос к авторитетному серверу каждые 20 с бессрочно; Т-К24, ждущее доставки после
+выключения обхода, — ложное «Telegram через резерв», когда обхода уже нет.
 """
 from __future__ import annotations
 
@@ -96,8 +96,9 @@ def _kinds(actions) -> list[str]:
     return [a[0] if a[0] not in ("tg", "tg_assert") else f"{a[0]}:{a[1]}" for a in actions]
 
 
-def _notes(actions) -> list:
-    return [n for a in actions if a[0] == "notify" for n in a[1]]
+def _tk24(src) -> list:
+    """Т-К24 в очереди событий агента: доставку и повтор держит очередь."""
+    return eventkit.queued(src, ev.evt_gateway_tg_via_reserve)
 
 
 def _on(agent, now: float = T0) -> list[tuple]:
@@ -155,78 +156,76 @@ def test_without_the_reserve_section_nothing_is_done_and_the_state_is_forgotten(
 
 def test_switching_on_marks_the_section_tells_the_admin_quietly_and_pushes_the_snapshot(agent):
     acts = _on(agent)
-    assert _kinds(acts) == ["tg:on", "notify", "push"], acts
+    assert _kinds(acts) == ["tg:on", "push"], acts
     sec = agent.reserve_section()
     assert sec["tg_via"] is True and sec["tg_since"], sec
-    (note,) = _notes(acts)
-    assert note.silent and not note.force_sound, "Т-К24 со звуком"
-    assert eventkit.names([note]) == [ev.evt_gateway_tg_via_reserve], note.text
-    assert "«Alpha»" in note.text and "«Beta»" in note.text, note.text
-    assert not note.text.endswith("."), "уведомление с точкой в конце"
+    (told,) = _tk24(agent)
+    assert (told.role, told.urgency) == ("admin", "silent"), "Т-К24 не администратору или со звуком"
+    assert told.fields == {"server": "Alpha", "reserve": "Beta", "since": sec["tg_since"]}, told.fields
     assert agent.reserve_tgvia_view() == {"via": True, "since": sec["tg_since"]}
 
 
 def test_the_bypass_notice_goes_once_per_episode(agent):
     _on(agent)
     later = _run(agent, T0 + 5, 1800)
-    assert not [a for _, a in later if a[0] == "notify"], "Т-К24 повторилось в том же эпизоде обхода"
+    assert len(_tk24(agent)) == 1, "Т-К24 повторилось в том же эпизоде обхода"
     assert not [a for _, a in later if a == ("tg", "on")], "обход включается повторно, уже будучи включённым"
 
 
 def test_a_new_episode_tells_the_admin_again(agent, net):
     _on(agent)
+    eventkit.ack_all(agent)                                   # Т-К24 первого эпизода дошло
     net.hs[UP] = FRESH
     off = _run(agent, T0 + 15, 200)
     assert ("tg", "off") in [a for _, a in off], "подготовка: обход не выключился"
     net.hs[UP] = STALE
-    again = _run(agent, T0 + 220, 30)
-    assert len([a for _, a in again if a[0] == "notify"]) == 1, "новый эпизод обхода без Т-К24"
+    _run(agent, T0 + 220, 30)
+    assert len(_tk24(agent)) == 1, "новый эпизод обхода без Т-К24"
 
 
-def test_the_undelivered_bypass_notice_is_retried(agent):
-    """Т-К24 уходит в момент, когда Telegram агента только что переехал на awgrsv:
-    не дошло — повтор раз в минуту, как у Т-РА3/Т-РА4 (очередь `pending_notes` в
-    reserve.json). Без записи в очередь уведомление теряется бесследно."""
+def test_the_undelivered_bypass_notice_waits_in_the_queue(agent):
+    """Т-К24 уходит в момент, когда Telegram агента только что переехал на awgrsv: не дошло — ждёт
+    в очереди событий (повтор держит интерфейс). Без очереди уведомление терялось бы бесследно."""
     _on(agent)
-    again = agent.reserve_notes_retry(T0 + 120)
-    texts = [n.text for n in _notes(again)]
-    assert any(t.startswith("📨 Аплинк до «Alpha»") for t in texts), \
-        f"недоставленное Т-К24 не повторяется: очередь {agent.reserve_section().get('pending_notes')}"
+    (told,) = _tk24(agent)
+    eventkit.ack(agent, told, "failed_network")
+    assert [e.seq for e in _tk24(agent)] == [told.seq], "недоставленное Т-К24 не ждёт повтора"
 
 
-def _tk24(actions) -> list[str]:
-    return [n.text for n in _notes(actions) if n.text.startswith("📨 Аплинк до «Alpha»")]
-
-
-def test_the_undelivered_bypass_notice_is_not_retried_after_the_bypass_is_off(agent, net):
-    """Обход выключился раньше, чем дошло Т-К24: «молчит, Telegram через резерв»
-    уже неправда — повтор раз в минуту сутки напролёт вводил бы админа в
-    заблуждение; запись из очереди убрана."""
+def test_the_undelivered_bypass_notice_is_withdrawn_when_the_bypass_is_off(agent, net):
+    """Обход выключился раньше, чем дошло Т-К24: «молчит, Telegram через резерв» уже неправда —
+    конец эпизода снимает ждущее событие, интерфейс его не возьмёт."""
     _on(agent)
     net.hs[UP] = FRESH
     off = _run(agent, T0 + 15, 200)
     assert ("tg", "off") in [a for _, a in off], "подготовка: обход не выключился"
-    assert _tk24(agent.reserve_notes_retry(T0 + 300)) == [], "Т-К24 повторяется после выключения обхода"
-    assert agent.reserve_section().get("pending_notes") == [], "Т-К24 осталось в очереди"
+    assert _tk24(agent) == [], "Т-К24 ждёт доставки после выключения обхода"
 
 
-def test_an_old_episode_notice_is_not_retried_in_a_new_episode(agent, net):
-    """Недоставленное Т-К24 прежнего эпизода (с прежним «молчит с …») в новом
-    эпизоде не повторяется: у нового своё уведомление."""
+def test_an_old_episode_notice_is_not_delivered_in_a_new_episode(agent, net):
+    """Недоставленное Т-К24 прежнего эпизода (с прежним «молчит с …») в новом эпизоде не
+    уходит: у нового своё событие."""
     _on(agent)
-    first = agent.reserve_section()["tg_since"]
-    sec = agent.reserve_section()
-    sec.update(tg_since="2026-10-31T00:00:00+00:00")         # новый эпизод: обход выключали и включили снова
-    storemod._write(sec, agent._RSV_STORE)
-    assert first != sec["tg_since"]
-    assert _tk24(agent.reserve_notes_retry(T0 + 120)) == [], "Т-К24 прежнего эпизода повторилось в новом"
+    agent._tgvia_off(agent.reserve_section(), "DUMMY: конец эпизода")
+    agent._tgvia_on(agent.reserve_section(), T0 + 300)
+    told = _tk24(agent)
+    assert [e.fields["since"] for e in told] == [agent.reserve_section()["tg_since"]], [e.fields for e in told]
 
 
 def test_without_a_peer_name_the_notice_says_the_reserve(tmp_path, net):
     svc = _agent(tmp_path)
     storemod._write(_section(peer_name=""), svc._RSV_STORE)
-    (note,) = _notes(svc.reserve_tgvia_tick(T0))
-    assert note.text.endswith("через резерв"), note.text
+    svc.reserve_tgvia_tick(T0)
+    (told,) = _tk24(svc)
+    assert "reserve" not in told.fields, told.fields
+
+
+def test_the_section_removed_withdraws_the_undelivered_bypass_notice(agent):
+    """Раздел резерва снят во время обхода: обхода больше нет (такт его и не выключает — раздела
+    нет), ждущее Т-К24 снято вместе с разделом."""
+    _on(agent)
+    agent.reserve_remove()
+    assert _tk24(agent) == [], "Т-К24 пережило снятие раздела"
 
 
 # ── выключение: гистерезис ──────────────────────────────────────────────────
@@ -239,7 +238,7 @@ def test_two_answers_in_a_row_with_a_fresh_handshake_switch_the_bypass_off(agent
     assert offs, "аплинк снова жив — обход не выключился"
     first_probe = T0 + 60                                   # проба во время обхода — через 60 с от включения
     assert offs == [first_probe + 60], f"обход выключен не вторым ответом подряд: {offs}"
-    assert not [a for _, a in ev if a[0] == "notify"], "отбой обхода с уведомлением — по тексту его нет"
+    assert eventkit.queued(agent) == [], "отбой обхода с событием — по тексту его нет"
     sec = agent.reserve_section()
     assert sec["tg_via"] is False and sec["tg_since"] == ""
     assert ("push",) in [a for t, a in ev if t == offs[0]], "выключение без снимка серверу"

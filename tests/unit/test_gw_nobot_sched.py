@@ -149,7 +149,9 @@ async def test_the_prev_sweep_delivers_by_the_bot_when_no_delivery_is_named(monk
 
 # ── гостевой канал шлюза ─────────────────────────────────────────────────────
 
-async def test_the_guest_channel_notifies_through_the_delivery_and_skips_the_bot_session(monkeypatch):
+async def test_the_guest_channel_without_a_bot_skips_the_bot_session(monkeypatch):
+    """Заметки о резерве — события очереди событий агента: действия уведомления у гостевого канала
+    больше нет, а обход Telegram без бота сессию Bot API не трогает."""
     box = _Box()
     monkeypatch.setattr(guestlink, "_bot", None)
     monkeypatch.setattr(guestlink, "_send", box.send)
@@ -157,7 +159,7 @@ async def test_the_guest_channel_notifies_through_the_delivery_and_skips_the_bot
     runs: list = []
     monkeypatch.setattr(rsvlink, "run", lambda *a: runs.append(a))
     await guestlink.run_actions(types.SimpleNamespace(), [("notify", ["DUMMY"]), ("tg", "on")])
-    assert box.got == [["DUMMY"]] and runs == [("tg", "on")]
+    assert box.got == [] and runs == [("tg", "on")]
     await guestlink.shutdown()
     assert guestlink._send is None, "доставка остановленного входа осталась следующему"
 
