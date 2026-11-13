@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from typing import Any, Protocol, Sequence
 
+from awgbot.bot.agent.refusal import tag
 from awgbot.proto.client import Call
 from awgbot.proto.errors import ApiError
 from awgbot.proto.frame import MAX_BATCH
@@ -46,6 +47,7 @@ def run(caller: Batcher, calls: Sequence[Call], actor: str | None, partial: bool
                 raise wire
             out.append(call.result(wire, caller.via))
         except ApiError as e:
+            tag(e, call.op)                         # слова отказа — по операции этого чтения
             if not partial:
                 raise
             out.append(e)

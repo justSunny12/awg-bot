@@ -7,3 +7,6 @@ awgbot/bot/agent/__init__.py
 awgbot/bot/agent/batch.py
 awgbot/bot/agent/client.py
 awgbot/bot/agent/ids.py
+awgbot/bot/agent/refusal.py
+awgbot/bot/texts/refusals/__init__.py
+awgbot/bot/texts/refusals/common.py

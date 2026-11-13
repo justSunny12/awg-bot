@@ -19,7 +19,14 @@ class Menu(CallbackData, prefix="m"):
 
 class CancelCB(CallbackData, prefix="x"):
     """«✖️ Отмена» под приглашением к вводу: сбросить диалог и вернуть экран,
-    с которого пришли (kind, ref — экран реестра bot/screens.py)."""
+    с которого пришли (kind, ref — экран реестра bot/screens)."""
+    kind: str
+    ref: int = 0
+
+
+class RetryCB(CallbackData, prefix="ry"):
+    """«🔄 Повторить» под заглушкой «агент не отвечает»: собрать заново экран, на
+    котором агент замолчал (kind, ref — экран реестра bot/screens)."""
     kind: str
     ref: int = 0
 

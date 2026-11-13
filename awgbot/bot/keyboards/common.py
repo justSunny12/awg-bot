@@ -8,7 +8,7 @@ from __future__ import annotations
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, ReplyKeyboardRemove
 from awgbot.agent import blocks as _blocks
 from awgbot.bot import ui
-from awgbot.bot.callbacks import (BlockCB, CancelCB, Menu, PresetCB, HideCB, PageCB)
+from awgbot.bot.callbacks import (BlockCB, CancelCB, Menu, PresetCB, HideCB, PageCB, RetryCB)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -19,6 +19,7 @@ from awgbot.bot.callbacks import (BlockCB, CancelCB, Menu, PresetCB, HideCB, Pag
 # ─────────────────────────────────────────────────────────────────────────────
 
 BTN_CANCEL = "✖️ Отмена"  # ✖️ Отмена
+BTN_RETRY = "🔄 Повторить"
 
 
 def reply_hide() -> ReplyKeyboardRemove:
@@ -38,6 +39,12 @@ def cancel_input(kind: str, ref: int = 0) -> InlineKeyboardMarkup:
     """«✖️ Отмена» под приглашением к вводу — возврат на экран (kind, ref)
     реестра экранов без сообщения-следа."""
     return ui.rows((BTN_CANCEL, CancelCB(kind=kind, ref=ref)))
+
+
+def retry(kind: str, ref: int = 0) -> InlineKeyboardMarkup:
+    """«🔄 Повторить» под заглушкой «агент не отвечает» — экран (kind, ref) реестра
+    экранов заново."""
+    return ui.rows((BTN_RETRY, RetryCB(kind=kind, ref=ref)))
 
 
 def confirm(cancel_cb, do_text: str, do_cb, *, danger: bool = True) -> InlineKeyboardMarkup:

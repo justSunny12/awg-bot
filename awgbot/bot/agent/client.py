@@ -15,7 +15,8 @@
 `failed{why}`, …); слов для человека здесь нет — их рисует сторона, которая
 показывает. Агент не ответил (соединения нет, оборвалось, вышел срок ответа)
 — `AgentDown`: другой вид, чтобы обработчик, разбирающий отказы агента, не
-принял молчание агента за его ответ.
+принял молчание агента за его ответ. Отказ агента помечен операцией, которой он
+ответил (`refusal.tag`): по ней бот находит слова отказа.
 """
 from __future__ import annotations
 
@@ -44,6 +45,7 @@ from awgbot.agent.updates import api as updates_api
 from awgbot.agent.users import api as users_api
 from awgbot.bot.agent import batch as _batch
 from awgbot.bot.agent import ids
+from awgbot.bot.agent.refusal import tag
 from awgbot.proto.client import Call, aremote
 from awgbot.proto.errors import ApiError, RemoteError
 from awgbot.proto.hello import Welcome
@@ -59,11 +61,14 @@ _DOWN_WHY: Final = frozenset({"connect", "unsent", "io", "absent"})
 
 class AgentDown(Exception):
     """Агент не ответил: соединения нет, оборвалось или вышел срок ответа. `cause` — отказ
-    транспорта как есть (код и кодовые слова — для журнала, не для человека)."""
+    транспорта как есть (код и кодовые слова — для журнала, не для человека). `screen` — экран
+    реестра (вид, ссылка), который собирался, когда агент замолчал: его повторяет «🔄 Повторить»
+    заглушки; не из реестра — `None`."""
 
     def __init__(self, cause: ApiError) -> None:
         super().__init__(cause.name)
         self.cause: Final = cause
+        self.screen: tuple[str, int] | None = None
 
 
 def down(error: ApiError) -> bool:
@@ -151,6 +156,7 @@ class _Keyed:
         except ApiError as e:
             if down(e):
                 raise AgentDown(e) from None
+            tag(e, method)
             raise
 
     def call_batch(self, calls: Sequence[BatchCall], *, actor: str | None = None,

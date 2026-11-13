@@ -16403,3 +16403,39 @@ bad39..ru»
   [💳 Подписка | nt:sub:0]
 = markup #2
   [⏱ Продлить | nt:extend:4]
+
+### adm.stub.agent — агент не отвечает: заглушка администратора новым сообщением, «🔄 Повторить» главной
+> /start
++ send #2
+⚠️ Бот не получает данные: служба <code>awg-agent</code> не отвечает. VPN работает нормально
+Проверь: <code>systemctl status awg-agent</code>
+  [🔄 Повторить | ry:main:0]
+
+### adm.stub.agent.again — «🔄 Повторить», агент всё ещё молчит: всплывашка, заглушка на месте
+> press ry:main:0
+~ Бот временно недоступен, VPN работает нормально
+
+### adm.stub.agent.back — «🔄 Повторить», агент ответил: главная на месте заглушки
+> press ry:main:0
+~ (пустой ответ)
+= edit #2
+🛠 <b>pi</b> 🟢 работает · 3 дн
+
+📈 CPU 12% · RAM 3 200/7 812 МБ
+       диск 10/200 ГБ
+
+🇷🇺 РФ-доступ: 🟢 работает
+📶 Онлайн: <a href="https://t.me/test_bot?start=online">2 профиля, 2 устройства</a> · 🟡 Истекают: <a href="https://t.me/test_bot?start=expiring">1</a> · 📦 Без профиля: <a href="https://t.me/test_bot?start=unassigned">1</a>
+📊 Трафик за сентябрь: <a href="https://t.me/test_bot?start=traffic">6,7 ГБ</a>
+└ 🇷🇺 РФ-доступ: 0,6 ГБ
+
+<i>обновлено <a href="https://t.me/test_bot?start=refresh">15.09 12:00:00 (UTC+5) 🔄</a></i>
+  [🔗 Ссылка | m:gen_link] [🔳 QR | m:gen_qr] [📄 Файл | m:gen_file]
+  [📱 Мои устройства | m:devices] [🇷🇺 Мой РФ-доступ | rt:panel:2:-1:]
+  [👥 Профили | m:clients] [➕ Профиль | m:add_client]
+  [📢 Объявление | bc:pick:0] [🛰 Шлюзы | set:rt:open::]
+  [⚙️ Настройки | set:root:open::]
+
+### adm.stub.core — служба хоста не отвечает: действие не применено — всплывашка
+> press bl:dev:block:3:notified:-1
+~! ⚠️ Не применено: служба хоста не отвечает. Повтори через минуту

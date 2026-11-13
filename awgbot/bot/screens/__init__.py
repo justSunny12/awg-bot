@@ -1,9 +1,10 @@
 """
-screens.py — реестр экранов: (вид, ref) → (текст, клавиатура).
+screens — реестр экранов: (вид, ref) → (текст, клавиатура).
 
-Одна точка для трёх входов, которым нужен экран без нажатия на его кнопку:
+Одна точка для входов, которым нужен экран без нажатия на его кнопку:
 возврат после текстового ввода и «✖️ Отмена» (handlers/common.py: ask_here,
-back_to_context), ссылки /start <payload> в текстах, кнопки в уведомлениях.
+back_to_context), ссылки /start <payload> в текстах, кнопки в уведомлениях,
+«🔄 Повторить» под заглушкой «агент не отвечает» (screens/retry.py).
 Сборщики экранов живут в роутерах ролей; реестр их только зовёт, поэтому
 импорты ленивые — модуль не тянет хендлеры при загрузке.
 
@@ -53,9 +54,17 @@ def with_note(text: str, note: str) -> str:
 async def render(kind: str, ref: int = 0, *, services, role: str, client=None,
                  chat_id: int = 0, note: str = "", state=None):
     """(text, markup) экрана или None, если экрана нет (чужой ref, роль без
-    такого экрана). Ошибок наружу не бросает — вызывающий подставит главную."""
+    такого экрана). Ошибок наружу не бросает — вызывающий подставит главную.
+    Кроме одной: агент не ответил (AgentDown) — главная его тоже не дождётся, и
+    человек остался бы без ответа; отказ уходит наверх (заглушка, bot/errors.py)
+    и помнит этот экран — его повторит «🔄 Повторить»."""
+    from awgbot.bot.agent.client import AgentDown
     try:
         parts = await _render(kind, int(ref or 0), services, role, client, chat_id, state)
+    except AgentDown as e:
+        if e.screen is None:
+            e.screen = (kind, int(ref or 0))
+        raise
     except Exception as e:                             # noqa: BLE001
         log.warning("screens: экран %s/%s не собрался: %s", kind, ref, e)
         return None

@@ -103,6 +103,9 @@ def make_dispatcher(caps, agent, services=None, *, reattach: bool = False) -> Di
                               admin_code=getattr(services, "admin_code_shaped", None) if role == "client" else None)
     dp.message.outer_middleware(access)
     dp.callback_query.outer_middleware(access)
+    # агент не ответил обработчику — заглушка по роли из данных и «🔄 Повторить» (bot/screens/retry.py)
+    from awgbot.bot.screens import retry
+    retry.attach(dp)
     # упавший обработчик — всплывашка или строка «⚠️ …» человеку и трасса в журнал,
     # а не тишина (bot/errors.py); точечные except по-прежнему возвращают живое меню
     dp.errors.register(on_error)
