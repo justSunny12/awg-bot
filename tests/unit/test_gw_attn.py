@@ -195,7 +195,7 @@ def test_the_count_goes_to_the_snapshot_only_without_an_own_channel(w):
     assert w.attn.field() == 0
     w.refused()
     w.refused()
-    w.events.emit(ev.evt_gateway_link_down, "", {})
+    w.events.emit(ev.evt_gateway_link_down, "loud", {})
     assert w.attn.field() == 3
     w.t = T0 + timedelta(hours=25)
     assert w.attn.field() == 1, "срок вышел — уже не ждёт человека"
@@ -291,10 +291,10 @@ def test_without_an_own_channel_the_queue_mails_at_once_and_arms_the_series_at_t
     w.events.own_channel_by(w.attn.own_channel, eager=eventmail.NOBOT_EAGER)
     w.events.mail_by(lambda e: mailed.append(e.seq) or True)
     w.events.on_ack("gw.streak_armed", lambda e: armed.append(e.seq))
-    first, = w.events.emit(ev.evt_gateway_link_down, "", {})
+    first, = w.events.emit(ev.evt_gateway_link_down, "loud", {})
     assert armed == [first] and w.events.escalate() == 1 and mailed == [first]
     w.attn.mark(ADMIN_A)
     assert w.events.ack("telegram", first) and armed == [first, first]
-    second, = w.events.emit(ev.evt_gateway_link_down, "", {})
+    second, = w.events.emit(ev.evt_gateway_link_down, "loud", {})
     assert armed == [first, first] and w.events.escalate() == 0, "со своим каналом письмо ждёт срока эскалации"
     assert mailed == [first] and w.states([second]) == ["new"]

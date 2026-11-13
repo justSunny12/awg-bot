@@ -13,6 +13,8 @@
 """
 from __future__ import annotations
 
+import re
+
 import pytest
 from aiogram import F, Router
 from aiogram.types import Chat, Message, User
@@ -359,4 +361,6 @@ async def test_the_name_write_does_not_shift_the_key_of_the_handler_action():
     chat = botkit.Chat(dp, USER_TG, name="New")
     await chat.press("go")
     keys = {a.op: a.idem for a in world.fake.acts}
-    assert keys == {"identity.label_put": None, "devices.rename": f"{USER_TG}:1:go.1"}
+    assert set(keys) == {"identity.label_put", "devices.rename"} and keys["identity.label_put"] is None
+    # ключ нажатия — «чат:сообщение:данные:отпечаток показанного», действие обработчика — первое
+    assert re.fullmatch(rf"{USER_TG}:1:go:[0-9a-f]{{12}}\.1", keys["devices.rename"])
