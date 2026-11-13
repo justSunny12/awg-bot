@@ -81,18 +81,22 @@ def test_the_number_goes_into_the_c9_mark_and_its_closure_tells_it_alone(duo):
 def test_with_a_c9_summary_the_number_is_its_line(duo):
     n, _body = _number_at_home(duo)
     duo.a.rsv_update("rsv_c9", moved=2)
-    notes = _none(duo)
-    assert eventkit.names(notes) == [ev.name(ev.evt_reserveJournal_tail_moved, "c9")], eventkit.names(notes)
-    summary = rt.tail_moved("c9", duo.a.reserve_peer_name(), 2)
-    assert notes[0].text == f"{summary}\n\n{_line(duo, n)}", notes[0].text
+    eventkit.take(duo.a)
+    assert _none(duo) == []
+    # строка о непереданном — полем сводки С9 (шаблон кладёт её под сводку через пустую строку)
+    said = [(e.name, e.fields) for e in eventkit.take(duo.a) if e.kind == ev.evt_reserveJournal_tail_moved]
+    assert said == [(ev.name(ev.evt_reserveJournal_tail_moved, "c9"),
+                     {"peer": duo.a.reserve_peer_name(), "moved": 2, "unmoved": n})], said
 
 
 def test_the_return_closing_the_mark_tells_it_once(duo):
     n, _body = _number_at_home(duo)
     duo.a.rsv_update("rsv_c9", moved=2)
-    notes = duo.a.reserve_c9_notes()
-    assert [x.text.count(_line(duo, n)) for x in notes] == [1], [x.text for x in notes]
+    eventkit.take(duo.a)
     assert duo.a.reserve_c9_notes() == []
+    said = [e.fields.get("unmoved") for e in eventkit.take(duo.a) if e.kind == ev.evt_reserveJournal_tail_moved]
+    assert said == [n], said
+    assert duo.a.reserve_c9_notes() == [] and not eventkit.take(duo.a)
 
 
 def test_dont_wait_tells_the_number_beside_its_own_notice(duo, monkeypatch):
@@ -146,9 +150,11 @@ def test_the_lever_with_a_live_guest_tells_the_number_once_in_the_return_summary
     duo.a.rsv_update("rsv_c9", upto=int(body["last"]))
     acts = duo.a.reserve_released_jrn_in(body["epoch"], body["last"], body["unmoved"])
     assert ("take_tg",) in acts, acts
+    eventkit.take(duo.a)
     notes = rm.notices(duo.a.reserve_wiped_in())
     texts = [x.text for x in notes]
     assert sum(t.count(_line(duo, n)) for t in texts) == 1, texts
+    assert not [e for e in eventkit.take(duo.a) if e.fields.get("unmoved")], "строка о непереданном — дважды"
     (returned,) = eventkit.of(notes, ev.evt_reserveSwitch_returned)
     assert _line(duo, n) in returned.text
     assert duo.a.rsv_get("rsv_c9") == {}

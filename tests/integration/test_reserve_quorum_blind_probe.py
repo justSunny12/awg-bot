@@ -38,7 +38,8 @@ from awgbot.domain.services.reserve.quorum import voter as votermod
 from awgbot.util.quorum.probe import Probe, Reply
 from awgbot.util.quorum.voter import Voter
 from tests.integration import _reserve_common as rc
-from tests.integration._reserve_vote_common import LINE, PEER_ADMIN, Cand, box, notes
+from awgbot.proto import events as ev
+from tests.integration._reserve_vote_common import LINE, PEER_ADMIN, Cand, box, notes, took
 
 pytestmark = pytest.mark.integration
 rsv = rc.rsv
@@ -98,8 +99,9 @@ def test_a_fresh_probe_without_its_socket_does_not_open_the_window_after_the_ret
     w.run(60)
     box.s.reserve_set_in("relay")                         # возврат: зона свободна, кандидат встаёт
     w.run(120)
-    assert not w.opened, f"окно кода при живой основе через {w.opened} с после старта зонда: {[n.text for n in notes(w.acts)]}"
-    assert not notes(w.acts), [n.text for n in notes(w.acts)]
+    said = took(box.s)
+    assert not w.opened, f"окно кода при живой основе через {w.opened} с после старта зонда: {said}"
+    assert not notes(w.acts) and not said, ([n.text for n in notes(w.acts)], said)
     assert w.v.view == "see"
 
 
@@ -118,7 +120,8 @@ def test_a_dead_primary_still_opens_the_window_no_s_after_the_socket_came_up(box
     no_s = w.v.timing.no_s
     assert w.opened, "мёртвая основа: окно кода не открылось — пользователи без VPN"
     assert w.opened[0] <= 35 + no_s + 5 + 1, f"окно через {w.opened[0]} с — позже no_s от первой ушедшей пробы"
-    assert {n.tg_id for n in notes(w.acts)} >= {PEER_ADMIN}, [n.text for n in notes(w.acts)]
+    said = took(box.s)
+    assert {n.tg_id for n in said if n.kind == ev.evt_reserveQuorum_code_needed} >= {PEER_ADMIN}, said
 
 
 LIMIT = 100                                           # own_blind_limit при умолчаниях: T_up (100) > 2 × 30
@@ -135,7 +138,8 @@ def test_own_permanent_blindness_with_the_primary_on_the_link_is_not_her_death(b
     w = _World(box, monkeypatch, sock_in=10_000, answer_in=None)
     w.run(600)
     assert not w.opened and w.v.view == "new", f"окно {w.opened}, взгляд {w.v.view}"
-    assert not notes(w.acts), [n.text for n in notes(w.acts)]
+    said = took(box.s)
+    assert not notes(w.acts) and not said, ([n.text for n in notes(w.acts)], said)
     peer = box.s.reserve_quorum_card()["peer"]
     assert peer.get("blind_since"), f"карточка не знает о слепом зонде: {peer}"
     from awgbot.bot.texts.reserve.section import quorum_peer_lines
@@ -159,15 +163,14 @@ def test_a_dead_primary_and_a_blind_probe_open_the_window_by_the_link(box, monke
     assert w.opened, "мёртвая основа и слепой зонд: окна кода нет — пользователи без VPN"
     assert LIMIT <= w.opened[0] <= LIMIT + 5 + 1, f"окно через {w.opened[0]} с"
     assert box.s.rsv_get("rsv_view")["code"]["by"] == "link"
-    texts = [n.text for n in notes(w.acts)]
-    assert {n.tg_id for n in notes(w.acts)} >= {PEER_ADMIN}, texts
-    to_peer = [n.text for n in notes(w.acts) if n.tg_id == PEER_ADMIN]
-    mine = [n.text for n in notes(w.acts) if n.tg_id != PEER_ADMIN]
-    assert any("зонд резерва к серверу не работает" in t for t in to_peer), to_peer
-    # админу резерва зонд — его собственный: как в карточке, а не «зонд резерва»
-    name = box.s.reserve_peer_name()
-    assert mine and all(f"локальный зонд проверки «{name}» недоступен" in t for t in mine), mine
-    assert not any("зонд резерва" in t for t in mine), mine
+    said = [n for n in took(box.s) if n.kind == ev.evt_reserveQuorum_code_needed]
+    assert {n.tg_id for n in said} >= {PEER_ADMIN}, said
+    to_peer = [n for n in said if n.tg_id == PEER_ADMIN]
+    mine = [n for n in said if n.tg_id != PEER_ADMIN]
+    # причина «слепой зонд» — кодом; слова по адресату (админу резерва зонд — его собственный, как в
+    # карточке; админу основы — «зонд резерва») — у шаблонов вариантов
+    assert to_peer and all((n.variant, n.fields.get("off")) == ("at_primary", "blind") for n in to_peer), to_peer
+    assert mine and all((n.variant, n.fields.get("off")) == ("at_reserve", "blind") for n in mine), mine
 
 
 def test_two_voters_one_gateway_not_seeing_open_the_window_by_the_link(box, monkeypatch):
@@ -216,6 +219,7 @@ def test_the_probe_coming_back_hands_the_window_over_without_a_new_episode(box, 
     w.run(150)
     assert w.opened, "подготовка: окно по линку не открылось"
     n0 = len(notes(w.acts))
+    took(box.s)
     w.sock_at = w.b.clock.t                               # сокет встал
     for _ in range(int(w.v.timing.no_s + 30)):
         w.run(1)
@@ -223,3 +227,5 @@ def test_the_probe_coming_back_hands_the_window_over_without_a_new_episode(box, 
     assert w.v.view == "uns", "подготовка: зонд не сказал «не вижу»"
     assert box.s.rsv_get("rsv_view")["code"]["by"] == "quorum"
     assert len(notes(w.acts)) == n0, [n.text for n in notes(w.acts)[n0:]]
+    said = took(box.s)
+    assert not said, said

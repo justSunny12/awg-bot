@@ -20,7 +20,7 @@ from awgbot.bot.texts.reserve import peeradmin as pa_t
 from awgbot.common import config
 from awgbot.infra import rsvzone
 from tests.integration import _reserve_common as rc
-from tests.integration._reserve_vote_common import PEER_ADMIN, box, notes
+from tests.integration._reserve_vote_common import PEER_ADMIN, box, notes, took
 from tests.integration.test_reserve_emergency_code import CODE, h4
 
 pytestmark = pytest.mark.integration
@@ -60,19 +60,22 @@ def test_no_answer_in_time_is_accepted_as_pending(run):
 
 def test_a_wrong_code_is_answered_at_once_counted_and_the_window_reopened(run):
     run.status["cur"] = {"step": "fail", "reason": WRONG}
+    took(run.s)
     res = run.s.reserve_code_in(PEER_ADMIN, CODE)
     assert (res["ok"], res["why"], res["checked"], res["left"]) == (False, "wrong", True, 2), res
     assert run.s.reserve_in() == "idle" and run.s.reserve_code_window()["open"], "окно не открыто снова"
     assert _tries(run) == 1, "неподошедший код не засчитан попыткой"
     told = notes(res["actions"])
-    assert not [n for n in told if n.tg_id == PEER_ADMIN], "админу основы и ответ, и уведомление"
+    assert not [n for n in told + took(run.s) if n.tg_id == PEER_ADMIN], "админу основы и ответ, и уведомление"
     assert [n for n in told if n.tg_id == config.ADMIN_ID], "админу резерва не сказано, что пользователей не принял"
 
 
 def test_the_in_tick_after_an_answered_failure_says_nothing_more(run):
     run.status["cur"] = {"step": "fail", "reason": WRONG}
     run.s.reserve_code_in(PEER_ADMIN, CODE)
-    assert not [n for n in notes(run.s.reserve_in_tick()) if n.tg_id == PEER_ADMIN], "второе «не подошёл» тактом"
+    took(run.s)
+    told = notes(run.s.reserve_in_tick()) + took(run.s)
+    assert not [n for n in told if n.tg_id == PEER_ADMIN], "второе «не подошёл» тактом"
 
 
 def test_three_wrong_codes_lock_the_input_for_an_hour(run):
@@ -84,10 +87,11 @@ def test_three_wrong_codes_lock_the_input_for_an_hour(run):
 
 def test_a_failure_of_another_kind_reopens_the_window_without_a_try(run):
     run.status["cur"] = {"step": "fail", "reason": ZONE}
+    took(run.s)
     res = run.s.reserve_code_in(PEER_ADMIN, CODE)
     assert (res["ok"], res["why"], res["reason"], res["left"]) == (False, "open_failed", ZONE, 3), res
     assert run.s.reserve_code_window()["open"] and _tries(run) == 0, "сбой зоны засчитан попыткой кода"
-    assert not [n for n in notes(res["actions"]) if n.tg_id == PEER_ADMIN]
+    assert not [n for n in notes(res["actions"]) + took(run.s) if n.tg_id == PEER_ADMIN]
 
 
 def test_a_failure_without_a_reason_gets_a_default_one(run):

@@ -16,6 +16,9 @@ ownmove.py — часть пакета journal (см. __init__): свой пер
 побочные действия (`_own_moved_finish`, повтор безвреден) → сводка (у основы —
 её отдаёт возврат и такт дома, `_own_moved_notes`; у гостя — такт журнала,
 `guest_jrn_notes`) → отметка снимается последней, подтверждением доставки сводки.
+Сводка числом — событием с номером отметки (`mid`): её снимает действие после
+доставки события; пока событие ждёт в очереди, такт его не повторяет (очередь
+доставит сама, и после перезапуска процесса тоже).
 Такт, заставший отметку, доделывает начатое, а не переносит заново; отметка в
 базе переживает гибель процесса — сводка с ней не теряется.
 
@@ -36,7 +39,7 @@ from typing import Any
 from awgbot.agent.kernel import state as _state
 from awgbot.agent.kernel.transit import Notification
 from awgbot.agent.reserve.journal import tail
-from awgbot.agent.reserve.journal.tail_notes import replaced
+from awgbot.agent.reserve.journal.tail_notes import nothing_moved, replaced
 from awgbot.proto import events
 
 log = logging.getLogger("awgbot.services")
@@ -149,11 +152,19 @@ def _own_moved_done(self, mid: str) -> None:
 
 def _own_moved_note(self, m: dict) -> list[Notification]:
     """Сводка одного переноса — из его отметки (одна на перенос); число заменённого — отметки:
-    оно посчитано по полному списку, а в отметке список спорного может быть обрезан."""
+    оно посчитано по полному списку, а в отметке список спорного может быть обрезан. Т-Ж5 числом
+    уходит событием с номером отметки — ответ тогда пуст."""
     lost = m.get("lost")
     return self._tail_notes(str(m.get("variant") or ""), int(m.get("moved") or 0),
                             [d for d in m.get("disputed") or [] if isinstance(d, dict)], int(m.get("total") or 0),
-                            lost=int(lost) if isinstance(lost, int) and not isinstance(lost, bool) else None)
+                            lost=int(lost) if isinstance(lost, int) and not isinstance(lost, bool) else None,
+                            mid=str(m["id"]))
+
+
+def _own_moved_waiting(self, mid: str) -> bool:
+    """Сводка переноса `mid` событием уже ждёт в очереди: её доставка и снимет отметку."""
+    return any(e.kind == events.evt_reserveJournal_tail_moved and e.fields.get("mid") == mid
+               for e in self.agent.events.pending())
 
 
 def _own_moved_notes(self) -> list[Notification]:
@@ -192,6 +203,10 @@ def _own_moved_out(self, moves: list[dict], *, catch: bool) -> list:
         mid = str(m["id"])
         notes = cache.get(mid)
         if notes is None:
+            disputed = [d for d in m.get("disputed") or [] if isinstance(d, dict)]
+            said = not nothing_moved(int(m.get("moved") or 0), disputed, int(m.get("total") or 0))
+            if said and self._own_moved_waiting(mid):
+                continue                                  # событие сводки ждёт доставки — второго не нужно
             try:
                 notes = self._own_moved_note(m)
             except Exception as ex:                       # noqa: BLE001 — слова не держат право записи
@@ -200,6 +215,9 @@ def _own_moved_out(self, moves: list[dict], *, catch: bool) -> list:
                     raise
                 log.warning("гость: уведомление о переносе своего хвоста не собрано: %s", ex)
                 notes = []
+                said = False
+            if said and not notes:
+                continue                                  # Т-Ж5 ушло событием — отметку снимет его доставка
             cache[mid] = notes
         if not notes:
             self._own_moved_done(mid)                     # сказать нечего — отметка прочь

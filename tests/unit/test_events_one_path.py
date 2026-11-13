@@ -29,7 +29,6 @@ ROOT = Path(__file__).resolve().parents[2] / "awgbot"
 AFTER_ACK_PENDING = {
     "gw.token_note_shown",
     "health.resource_armed", "health.resource_disarmed",
-    "reserve.own_moved_done",
     "updates.result_shown",
 }
 

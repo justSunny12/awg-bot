@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import pytest
 
-from awgbot.domain.notices import reserve_tail as rt
 from awgbot.infra import awg
 from awgbot.proto import events as ev
 from tests import eventkit
@@ -45,13 +44,18 @@ def _mark(svc, e: int, **over) -> dict:
     return c9
 
 
+def _c9_said(svc) -> list:
+    """События сводки С9 числом, выпущенные с прошлого взгляда (очередь забирается вся)."""
+    return [e for e in eventkit.take(svc) if e.kind == C9 and e.variant == "c9"]
+
+
 def _summary_of(svc, notes, moved: int, unmoved: int = 0) -> list:
-    """Уведомления сводки С9 о `moved` перенесённых (и строкой о `unmoved` непереданных)."""
+    """Сводки С9 о `moved` перенесённых (и о `unmoved` непереданных — полем события): события очереди;
+    уведомлений сводки числом (`notes`) нет."""
+    assert not eventkit.of(notes, C9), eventkit.names(notes)
     name = svc.reserve_peer_name()
-    out = [n for n in eventkit.of(notes, C9, "c9") if n.text.startswith(rt.tail_moved("c9", name, moved))]
-    if unmoved:
-        out = [n for n in out if rt.jrn_lost(name, 1, unmoved) in n.text]
-    return out
+    return [e for e in _c9_said(svc) if e.fields["peer"] == name and e.fields["moved"] == moved
+            and int(e.fields.get("unmoved") or 0) == unmoved]
 
 
 @pytest.mark.parametrize("prev", [True, False], ids=["prev-mark", "no-mark"])
@@ -81,6 +85,7 @@ def test_the_c9_summary_of_a_previous_episode_reaches_the_admin_with_the_return(
     else:
         assert not eventkit.of(notes, C9) and not eventkit.of(notes, ev.evt_reserveJournal_tail_replaced), \
             eventkit.names(notes)
+        assert not _c9_said(a), "сводка С9 без отметки"
     assert a.rsv_get("rsv_c9") == {}
 
 
@@ -96,7 +101,8 @@ def test_the_replaced_marks_summary_travels_in_the_new_mark_and_the_home_tick_sa
     first = svc.reserve_c9_settle()
     assert len(_summary_of(svc, first, 2)) == 1, eventkit.names(first)
     assert svc.rsv_get("rsv_c9").get("e") == 5 and not svc.rsv_get("rsv_c9").get("prev")
-    assert not eventkit.of(svc.reserve_c9_settle(), C9), "сводка прошлой отметки сказана дважды"
+    svc.reserve_c9_settle()
+    assert not _c9_said(svc), "сводка прошлой отметки сказана дважды"
 
 
 def test_a_chain_of_replacements_says_every_summary_oldest_first(mv):
@@ -106,9 +112,10 @@ def test_a_chain_of_replacements_says_every_summary_oldest_first(mv):
     svc.rsv_update("rsv_c9", moved=2)
     svc.reserve_c9_arm(6)
     notes = svc.reserve_c9_notes()
-    texts = [n.text for n in eventkit.of(notes, C9, "c9")]
+    assert not eventkit.of(notes, C9), eventkit.names(notes)
+    said = [(e.fields["peer"], e.fields["moved"]) for e in _c9_said(svc)]
     name = svc.reserve_peer_name()
-    assert texts == [rt.tail_moved("c9", name, 1), rt.tail_moved("c9", name, 2)], eventkit.names(notes)
+    assert said == [(name, 1), (name, 2)], said
 
 
 def test_a_mark_with_nothing_to_say_leaves_no_summary(mv):
@@ -116,7 +123,7 @@ def test_a_mark_with_nothing_to_say_leaves_no_summary(mv):
     _mark(svc, 4)
     svc.reserve_c9_arm(5)
     assert "prev" not in svc.rsv_get("rsv_c9")
-    assert svc.reserve_c9_notes() == []
+    assert svc.reserve_c9_notes() == [] and not _c9_said(svc)
 
 
 def test_dont_wait_says_the_summaries_of_the_marks_it_replaced(duo):

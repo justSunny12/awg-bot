@@ -134,9 +134,13 @@ def test_a_reserve_back_empty_first_gives_the_summary_of_the_c9_mark(gone):
                            "at": "2026-11-10T10:00:00+03:00", "at_ts": 1.0, "k": svc.reserve_k().hex()})
     rm.st_in(svc, **{"in": "idle"})
     svc._lv.state = "ok"
+    eventkit.take(svc)
     notes = notices(svc.reserve_out_tick())
     assert svc.reserve_out() == "home" and not svc.rsv_get("rsv_c9")
-    moved = eventkit.of(notes, ev.evt_reserveJournal_tail_moved) + eventkit.of(notes, ev.evt_reserveJournal_tail_replaced)
-    assert moved and "3" in moved[0].text, f"сводка отметки С9 пропала: {eventkit.names(notes)}"
-    kinds = [n.kind for n in notes]
-    assert kinds.index(ev.evt_reserveSwitch_forced_without_merge) < kinds.index(moved[0].kind), kinds
+    # итог «вернулся пустым» — уведомлением; сводка отметки С9 числом (с непереданным хвостом) — событием
+    assert eventkit.of(notes, ev.evt_reserveSwitch_forced_without_merge), eventkit.names(notes)
+    assert not eventkit.of(notes, ev.evt_reserveJournal_tail_moved) and \
+        not eventkit.of(notes, ev.evt_reserveJournal_tail_replaced), eventkit.names(notes)
+    moved = [(e.name, e.fields) for e in eventkit.take(svc) if e.kind == ev.evt_reserveJournal_tail_moved]
+    assert moved == [(ev.name(ev.evt_reserveJournal_tail_moved, "c9"), {"peer": "Beta", "moved": 3, "unmoved": 2})], \
+        f"сводка отметки С9 пропала: {moved}"

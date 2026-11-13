@@ -43,7 +43,7 @@ from tests.integration import _rfpeer_common as rp
 from tests.integration._reserve_vote_common import RF, Cand as _VoteCand, box
 from tests.integration.test_reserve_gw_links import both
 from tests.integration.test_reserve_merge_once import _traffic_edit
-from tests.integration.test_reserve_quorum_tie import CLEAR, T_TIE, _Cand, _Lead, _tie_notes
+from tests.integration.test_reserve_quorum_tie import CLEAR, T_TIE, _Cand, _Lead, _addr, _tie_notes
 from tests.integration.test_reserve_return import away, merge_world
 
 pytestmark = pytest.mark.integration
@@ -136,29 +136,37 @@ def test_a_new_pairs_return_with_the_same_generation_is_merged(spy):
 
 # ── ничья, кончившаяся переездом: кандидат ──────────────────────────────────
 
-def _over(acts) -> list:
-    return eventkit.of(eventkit._notes(acts), ev.evt_reserveQuorum_tie_over)
+def _over(s, took: list | None = None) -> list:
+    """Отбои ничьей, выпущенные с прошлого взгляда (очередь забирается вся)."""
+    return [e for e in (eventkit.take(s) if took is None else took) if e.kind == ev.evt_reserveQuorum_tie_over]
 
 
 def test_a_told_candidate_tie_ends_as_moved_when_serving_starts_and_never_after_the_return(box, monkeypatch):
     c = _Cand(box, monkeypatch)
     c.tie()
-    told = _tie_notes(c.run(T_TIE + 5))
+    c.run(T_TIE + 5)
+    told = _tie_notes(c.s)
     assert told, "подготовка: тревога ничьей не пришла"
     c.s.reserve_set_in("taking")
-    assert not _over(c.tick()), "отбой «переехали» при приёме, который ещё срывается"
+    c.tick()
+    assert not _over(c.s), "отбой «переехали» при приёме, который ещё срывается"
     c.s.reserve_set_in("serving")
-    over = _over(c.tick())
-    assert sorted(int(n.tg_id) for n in over) == sorted(told), f"отбой не тем адресатам: {eventkit.events(over)}"
-    assert {n.variant for n in over} == {"moved"}, f"исход отбоя при состоявшемся приёме: {eventkit.events(over)}"
-    assert all(n.force_sound for n in over)
+    c.tick()
+    over = _over(c.s)
+    assert sorted(_addr(n.role) for n in over) == sorted(told), f"отбой не тем адресатам: {over}"
+    assert {n.variant for n in over} == {"moved"}, f"исход отбоя при состоявшемся приёме: {over}"
+    assert all(n.urgency == "critical" for n in over)
     assert c.s.reserve_quorum_tie_view("cand") == {}, "карточка при обслуживании показывает кончившуюся ничью"
-    assert not _over(c.tick() + c.run(60)), "отбой ничьей повторился, пока пользователи здесь"
+    c.tick()
+    c.run(60)
+    assert not _over(c.s), "отбой ничьей повторился, пока пользователи здесь"
     c.b.advance(3 * 86400)
     c.s.reserve_set_in("idle")
     c.untie()
-    acts = c.tick() + c.run(CLEAR + 10)
-    assert not _over(acts), f"после возврата — отбой ничьей прошлого эпизода: {eventkit.events(_over(acts))}"
+    c.tick()
+    c.run(CLEAR + 10)
+    over = _over(c.s)
+    assert not over, f"после возврата — отбой ничьей прошлого эпизода: {over}"
     cand = c.s.__dict__.get("_rsv_qcand")
     assert cand is not None and not cand.tie_told, "кандидат после возврата держит ничью прошлого эпизода"
 
@@ -166,13 +174,16 @@ def test_a_told_candidate_tie_ends_as_moved_when_serving_starts_and_never_after_
 def test_an_untold_candidate_tie_ends_silently_with_the_move(box, monkeypatch):
     c = _Cand(box, monkeypatch)
     c.tie()
-    assert not _tie_notes(c.run(T_TIE - 30)), "подготовка: тревога раньше T_tie"
+    c.run(T_TIE - 30)
+    assert not _tie_notes(c.s), "подготовка: тревога раньше T_tie"
     c.s.reserve_set_in("taking")
     acts = c.tick()
     c.s.reserve_set_in("idle")
     c.untie()
     acts += c.tick() + c.run(CLEAR + 10)
-    assert not _over(acts) and not _tie_notes(acts), f"несказанная ничья дала уведомления: {eventkit.events(acts)}"
+    took = eventkit.take(c.s)
+    assert not _over(c.s, took) and not _tie_notes(c.s, took=took) and not eventkit._notes(acts), \
+        f"несказанная ничья дала уведомления: {took}"
 
 
 # ── ничья, кончившаяся переездом: лидер ─────────────────────────────────────
@@ -186,24 +197,28 @@ def ld(mv, monkeypatch):
 
 def test_a_told_leader_tie_ends_as_moved_when_the_users_leave_and_never_after_the_return(ld):
     ld.tie()
-    assert _tie_notes(ld.run(T_TIE + 5)), "подготовка: тревога ничьей лидера не пришла"
+    ld.run(T_TIE + 5)
+    assert _tie_notes(ld.s), "подготовка: тревога ничьей лидера не пришла"
     rm.go_away(ld.s)
-    over = _over(ld.run(30))
-    assert [(int(n.tg_id), n.variant) for n in over] == [(config.ADMIN_ID, "moved")], \
-        f"отбой при уходе пользователей: {eventkit.events(over)}"
-    assert over[0].force_sound
+    ld.run(30)
+    over = _over(ld.s)
+    assert [(_addr(n.role), n.variant) for n in over] == [(config.ADMIN_ID, "moved")], \
+        f"отбой при уходе пользователей: {over}"
+    assert over[0].urgency == "critical"
     assert ld.s.reserve_quorum_tie_view("lead") == {}, "карточка в отъезде показывает кончившуюся ничью"
     ld.s.reserve_set_out("home")
     ld.yes = ["b", "a1", "a2"]
     ld.gw_view(2, "see")
     ld.gw_view(3, "see")
-    acts = ld.run(CLEAR + 20)
-    assert not _over(acts), f"после возврата — отбой ничьей прошлого эпизода: {eventkit.events(_over(acts))}"
+    ld.run(CLEAR + 20)
+    over = _over(ld.s)
+    assert not over, f"после возврата — отбой ничьей прошлого эпизода: {over}"
 
 
 def test_an_untold_leader_tie_ends_silently_with_the_move(ld):
     ld.tie()
-    assert not _tie_notes(ld.run(T_TIE - 30)), "подготовка: тревога раньше T_tie"
+    ld.run(T_TIE - 30)
+    assert not _tie_notes(ld.s), "подготовка: тревога раньше T_tie"
     rm.go_away(ld.s)
     acts = ld.run(30)
     ld.s.reserve_set_out("home")
@@ -211,7 +226,9 @@ def test_an_untold_leader_tie_ends_silently_with_the_move(ld):
     ld.gw_view(2, "see")
     ld.gw_view(3, "see")
     acts += ld.run(CLEAR + 20)
-    assert not _over(acts) and not _tie_notes(acts), f"несказанная ничья дала уведомления: {eventkit.events(acts)}"
+    took = eventkit.take(ld.s)
+    assert not _over(ld.s, took) and not _tie_notes(ld.s, took=took) and not eventkit._notes(acts), \
+        f"несказанная ничья дала уведомления: {took}"
 
 
 # ── снятие кворума: память процесса ─────────────────────────────────────────

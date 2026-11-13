@@ -30,7 +30,7 @@ from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
 from tests.integration._reserve_vote_common import box
 from tests.integration.test_reserve_quorum_fence import _Q, _notes as _fence_notes
-from tests.integration.test_reserve_quorum_tie import T_TIE, W, _Cand, _Lead, _Q3, _adopt_at_home, _tie_notes
+from tests.integration.test_reserve_quorum_tie import T_TIE, W, _Cand, _Lead, _Q3, _addr, _adopt_at_home, _tie_notes
 
 pytestmark = pytest.mark.integration
 rsv = rc.rsv
@@ -38,8 +38,9 @@ mv = rm.mv
 __all__ = ["box"]
 
 
-def _over(acts) -> list:
-    return eventkit.of(eventkit._notes(acts), ev.evt_reserveQuorum_tie_over)
+def _over(s, took: list | None = None) -> list:
+    """Отбои ничьей, выпущенные с прошлого взгляда (очередь забирается вся)."""
+    return [e for e in (eventkit.take(s) if took is None else took) if e.kind == ev.evt_reserveQuorum_tie_over]
 
 
 def _fenced_told(s) -> list:
@@ -59,28 +60,35 @@ def ld(mv, monkeypatch):
 @pytest.mark.parametrize("step", ["pkg", "record", "release", "released"])
 def test_a_leader_tie_is_not_over_on_a_handover_step_and_goes_on_after_the_move_fails(ld, step):
     ld.tie()
-    assert _tie_notes(ld.run(T_TIE + 5)), "подготовка: тревога ничьей лидера не пришла"
+    ld.run(T_TIE + 5)
+    assert _tie_notes(ld.s), "подготовка: тревога ничьей лидера не пришла"
     ld.s.reserve_set_out("leaving", step=step)            # переезд идёт (с записи шлюзам уже «away») и ещё срывается
-    over = _over(ld.run(30))
-    assert not over, f"шаг {step}: отбой «переехали» до переезда: {eventkit.events(over)}"
+    ld.run(30)
+    over = _over(ld.s)
+    assert not over, f"шаг {step}: отбой «переехали» до переезда: {over}"
     assert ld.s.reserve_quorum_tie_view("lead"), "карточка потеряла идущую ничью на шаге передачи"
     ld.s.reserve_set_out("home", step="")                 # срыв переезда: дома, ничья длится
-    acts = ld.run(T_TIE + 30)
-    assert not _over(acts), f"после срыва — отбой ничьей, которая длится: {eventkit.events(_over(acts))}"
-    assert not _tie_notes(acts), f"после срыва — вторая тревога того же эпизода: {eventkit.events(acts)}"
+    ld.run(T_TIE + 30)
+    took = eventkit.take(ld.s)
+    assert not _over(ld.s, took), f"после срыва — отбой ничьей, которая длится: {took}"
+    assert not _tie_notes(ld.s, took=took), f"после срыва — вторая тревога того же эпизода: {took}"
 
 
 def test_a_leader_tie_is_over_as_moved_once_when_the_users_are_at_the_reserve(ld):
     ld.tie()
-    assert _tie_notes(ld.run(T_TIE + 5)), "подготовка: тревога ничьей лидера не пришла"
+    ld.run(T_TIE + 5)
+    assert _tie_notes(ld.s), "подготовка: тревога ничьей лидера не пришла"
     ld.s.reserve_set_out("leaving", step="release")
-    assert not _over(ld.run(15)), "отбой на шаге передачи"
+    ld.run(15)
+    assert not _over(ld.s), "отбой на шаге передачи"
     rm.go_away(ld.s)
-    over = _over(ld.run(30))
-    assert [(int(n.tg_id), n.variant) for n in over] == [(config.ADMIN_ID, "moved")], \
-        f"отбой по отъезду: {eventkit.events(over)}"
+    ld.run(30)
+    over = _over(ld.s)
+    assert [(_addr(n.role), n.variant, n.fields.get("mine")) for n in over] == [(config.ADMIN_ID, "moved", True)], \
+        f"отбой по отъезду: {over}"
     assert ld.s.reserve_quorum_tie_view("lead") == {}, "карточка в отъезде показывает кончившуюся ничью"
-    assert not _over(ld.run(60)), "отбой повторился в отъезде"
+    ld.run(60)
+    assert not _over(ld.s), "отбой повторился в отъезде"
 
 
 # ── ничья кандидата: отбой — по состоявшемуся приёму ───────────────────────
@@ -88,16 +96,20 @@ def test_a_leader_tie_is_over_as_moved_once_when_the_users_are_at_the_reserve(ld
 def test_a_candidate_tie_is_not_over_while_taking_and_goes_on_after_the_opening_fails(box, monkeypatch):
     c = _Cand(box, monkeypatch)
     c.tie()
-    assert _tie_notes(c.run(T_TIE + 5)), "подготовка: тревога ничьей не пришла"
+    c.run(T_TIE + 5)
+    assert _tie_notes(c.s), "подготовка: тревога ничьей не пришла"
     c.s.reserve_set_in("taking", kind="code")             # код принят к проверке, открытие запущено
-    over = _over(c.tick() + c.run(10))
-    assert not over, f"приём ещё не состоялся, а отбой «переехали» ушёл: {eventkit.events(over)}"
+    c.tick()
+    c.run(10)
+    over = _over(c.s)
+    assert not over, f"приём ещё не состоялся, а отбой «переехали» ушёл: {over}"
     assert c.s.reserve_quorum_tie_view("cand"), "карточка потеряла идущую ничью при приёме"
     c.s.reserve_set_in("idle", fail_at="")               # код не подошёл / открытие сорвалось
     c.tie()
-    acts = c.run(T_TIE + 30)
-    assert not _over(acts), f"после срыва — отбой ничьей, которая длится: {eventkit.events(_over(acts))}"
-    assert not _tie_notes(acts), f"после срыва — вторая тревога того же эпизода: {eventkit.events(acts)}"
+    c.run(T_TIE + 30)
+    took = eventkit.take(c.s)
+    assert not _over(c.s, took), f"после срыва — отбой ничьей, которая длится: {took}"
+    assert not _tie_notes(c.s, took=took), f"после срыва — вторая тревога того же эпизода: {took}"
     cand = c.s.__dict__.get("_rsv_qcand")
     assert cand is not None and cand.tie_told, "кандидат после срыва приёма забыл, что ничья сказана"
 
@@ -105,17 +117,23 @@ def test_a_candidate_tie_is_not_over_while_taking_and_goes_on_after_the_opening_
 def test_a_candidate_tie_is_over_as_moved_once_when_serving_with_the_count_before_taking(box, monkeypatch):
     c = _Cand(box, monkeypatch)
     c.tie()
-    told = _tie_notes(c.run(T_TIE + 5))
+    c.run(T_TIE + 5)
+    told = _tie_notes(c.s)
     assert told, "подготовка: тревога ничьей не пришла"
     c.s.reserve_set_in("taking", kind="code")
-    assert not _over(c.tick() + c.run(10)), "отбой при приёме"
+    c.tick()
+    c.run(10)
+    assert not _over(c.s), "отбой при приёме"
     assert c.s.__dict__.get("_rsv_qcand") is None, "подготовка: машина кандидата при приёме не снята"
     c.s.reserve_set_in("serving")
-    over = _over(c.tick())
-    assert sorted(int(n.tg_id) for n in over) == sorted(told), f"отбой не тем адресатам: {eventkit.events(over)}"
-    assert {n.variant for n in over} == {"moved"} and all(n.force_sound for n in over), eventkit.events(over)
+    c.tick()
+    over = _over(c.s)
+    assert sorted(_addr(n.role) for n in over) == sorted(told), f"отбой не тем адресатам: {over}"
+    assert {n.variant for n in over} == {"moved"} and all(n.urgency == "critical" for n in over), over
     assert c.s.reserve_quorum_tie_view("cand") == {}, "карточка при обслуживании показывает кончившуюся ничью"
-    assert not _over(c.tick() + c.run(60)), "отбой повторился, пока пользователи здесь"
+    c.tick()
+    c.run(60)
+    assert not _over(c.s), "отбой повторился, пока пользователи здесь"
     assert "_quo_ctie" not in c.s.__dict__, "счёт ничьей пережил её отбой"
 
 
@@ -250,6 +268,6 @@ def test_the_guest_sees_no_tie_about_itself_and_raises_no_alarm(services, monkey
         q.advance(5)
     ld = services.__dict__.get("_rsv_qleader")
     assert ld is not None and ld.v == 4, f"подготовка: у гостя не четыре голосующих: {getattr(ld, 'v', None)}"
-    alarms = eventkit.of(_fence_notes(acts, q), ev.evt_reserveQuorum_tie)
-    assert not alarms, f"гость поднял тревогу ничьей о себе: {eventkit.events(alarms)}"
+    alarms = [n for n in _fence_notes(acts, q) if getattr(n, "kind", "") == ev.evt_reserveQuorum_tie]
+    assert not alarms, f"гость поднял тревогу ничьей о себе: {alarms}"
     assert not dict(services.rsv_get("rsv_qlog").get("tie_lead") or {}).get("told")

@@ -15,6 +15,7 @@ import pytest
 
 from awgbot.bot.texts.reserve import peeradmin as pa_t
 from awgbot.domain.services.reserve.gwguest import ReserveGwGuestMixin
+from awgbot.proto import events as ev
 from tests.integration import _reserve_common as rc
 from tests.integration._reserve_vote_common import Cand, box, code_window_outside, notes
 
@@ -55,11 +56,29 @@ def test_the_reserve_names_a_gateway_of_the_primary_by_its_slot():
 def test_the_code_window_texts_name_no_gateway_of_the_primary(box):
     """Т-К21 и Т-РН3 о сервере основы: ни имён её шлюзов, ни их номеров в
     кавычках — только имя сервера и счёт голосов."""
+    import asyncio
+    from awgbot.render import events as render_events
+    from tests import eventkit
+    from tests.conftest import FakeBot
+    # шаблоны — до первого такта: реестр, который две нити доставки грузят разом, одна из них видит неполным
+    render_events.load()
+    kinds = (ev.evt_reserveQuorum_code_needed, ev.evt_reserveQuorum_code_window_closed)
+    bot = FakeBot()
+
+    def chat(acts) -> None:
+        """Сообщения окна кода — в чат (как в работе: запрос доходит до отбоя); прочее — мимо."""
+        assert not notes(acts), [n.text for n in notes(acts)]
+        for e in eventkit.queued(box.s):
+            if e.kind not in kinds:
+                eventkit.ack(box.s, e, "failed_other")
+        asyncio.run(eventkit.deliver(box.s, bot))
     box.peer_admin_opened()
     c = Cand(box)
-    texts = [n.text for n in notes(code_window_outside(c))]
+    eventkit.take(box.s)
+    chat(code_window_outside(c))
     box.hello(1)
-    texts += [n.text for n in notes(c.view(1, "see") + c.tick())]
+    chat(c.view(1, "see") + c.tick())
+    texts = [r[2] for r in bot.records if r[0] == "send_message"]
     assert len(texts) == 3, texts
     for t in texts:
         assert "Дача" not in t and "Офис" not in t and "шлюз" not in t.lower(), t

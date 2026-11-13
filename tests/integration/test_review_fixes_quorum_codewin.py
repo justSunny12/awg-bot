@@ -29,7 +29,7 @@ from awgbot.util.quorum.voter import Voter
 from awgbot.proto import events as ev
 from tests import eventkit
 from tests.integration import _reserve_common as rc
-from tests.integration._reserve_vote_common import LINE, PEER_ADMIN, box, notes
+from tests.integration._reserve_vote_common import LINE, PEER_ADMIN, box, notes, took
 from tests.integration.test_reserve_emergency_code import CODE, h4
 
 pytestmark = pytest.mark.integration
@@ -58,24 +58,29 @@ def test_a_tick_between_closing_the_window_and_taking_does_not_reopen_it(h4, mon
     assert h4.s.reserve_in() == "taking"
     assert not h4.s.reserve_code_window()["open"], "такт посреди ввода кода открыл окно снова"
     monkeypatch.setattr(rsvzone, "open_status", lambda: dict(WRONG))
-    acts = h4.s.reserve_in_tick()
+    took(h4.s)
+    h4.s.reserve_in_tick()
     assert h4.s.reserve_code_window()["open"], "код не подошёл — окно не открыто снова"
-    assert [n for n in notes(acts) if n.tg_id == PEER_ADMIN], "код не подошёл — админу основы ничего"
+    assert [n for n in took(h4.s) if n.tg_id == PEER_ADMIN and n.kind == ev.evt_reserveQuorum_code_wrong], \
+        "код не подошёл — админу основы ничего"
 
 
 def test_while_hosting_after_the_code_the_window_stays_closed_and_a_new_episode_opens_it(h4, monkeypatch):
     assert h4.s.reserve_code_in(PEER_ADMIN, CODE)["ok"]
     h4.s.reserve_set_in("serving", kind="code")
     h4.advance(5)
+    took(h4.s)
     acts = h4.cand.tick()
-    assert not h4.s.reserve_code_window()["open"] and not notes(acts)
+    assert not h4.s.reserve_code_window()["open"] and not notes(acts) and not took(h4.s)
     assert not _window(h4.s).get("pending"), "переезд по коду состоялся, а отметка ввода кода осталась"
     assert not h4.s.reserve_peer_admin_summary()["code_needed"], "в обслуживании экран роли просит код"
     h4.s.reserve_set_in("idle")
     h4.advance(5)
     h4.cand.own("see")
+    took(h4.s)
     acts = h4.cand.tick()
-    assert not notes(acts), f"после возврата ложное «переезд не нужен»: {[n.text for n in notes(acts)]}"
+    said = took(h4.s)
+    assert not notes(acts) and not said, f"после возврата ложное «переезд не нужен»: {said}"
     h4.advance(5)
     h4.cand.own("uns")
     h4.cand.tick()
@@ -88,11 +93,12 @@ def test_an_open_window_is_closed_when_an_automatic_move_starts(h4):
     assert h4.s.reserve_code_window()["open"], "подготовка: окно не открыто"
     h4.s.reserve_set_in("taking", kind="dead", by="share")
     h4.advance(5)
-    acts = h4.cand.tick()
+    took(h4.s)
+    h4.cand.tick()
     assert not h4.s.reserve_code_window()["open"], "в приёме окно кода осталось открытым"
-    told = [n for n in notes(acts) if n.tg_id == PEER_ADMIN]
-    assert told and eventkit.names(told)[0] == ev.name(ev.evt_reserveQuorum_code_window_closed, "taken"), \
-        f"админу основы не сказано, что код не нужен: {eventkit.names(told)}"
+    told = [n for n in took(h4.s) if n.tg_id == PEER_ADMIN]
+    assert told and told[0].name == ev.name(ev.evt_reserveQuorum_code_window_closed, "taken"), \
+        f"админу основы не сказано, что код не нужен: {told}"
 
 
 # ── попытки кода — на час ───────────────────────────────────────────────────
@@ -144,13 +150,16 @@ def test_after_a_restart_the_window_waits_for_the_own_view(h4):
     assert before["open"], "подготовка: окно не открыто"
     _restart(h4)
     h4.advance(5)
+    took(h4.s)
     acts = h4.cand.tick()
     assert h4.s.reserve_code_window()["open"], "перезапуск закрыл окно кода по «ещё не смотрел»"
-    assert not notes(acts), f"перезапуск — админам: {[n.text[:60] for n in notes(acts)]}"
+    said = took(h4.s)
+    assert not notes(acts) and not said, f"перезапуск — админам: {said}"
     h4.advance(45)
     h4.cand.own("uns")
     acts = h4.cand.tick()
-    assert not notes(acts), f"тот же эпизод после перезапуска — снова «🆘 пришли код»: {[n.text[:60] for n in notes(acts)]}"
+    said = took(h4.s)
+    assert not notes(acts) and not said, f"тот же эпизод после перезапуска — снова «🆘 пришли код»: {said}"
     assert h4.s.reserve_code_window()["since"] == before["since"], "эпизод окна сменился после перезапуска"
 
 

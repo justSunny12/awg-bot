@@ -38,7 +38,6 @@ import types
 import pytest
 
 from awgbot.bot.texts.reserve import section as st_t
-from awgbot.domain.notices import reserve_tail as rt
 from awgbot.domain.services import ServiceError
 from awgbot.domain.services.reserve.journal import c9deliver
 from awgbot.domain.services.reserve.journal.c9deliver import C9_RETRY_FIRST_S, C9_RETRY_SLOW_S
@@ -46,6 +45,8 @@ from awgbot.domain.services.reserve.journal.c9wait import C9_PROGRESS_S, C9_WAIT
 from awgbot.infra import awg, rsvzone
 from awgbot.util import backoff, timeutil
 
+from awgbot.proto import events as ev
+from tests import eventkit
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
 from tests.integration._reserve_jrn_duo import JCAPS, Duo, checked, sends
@@ -146,11 +147,14 @@ def test_the_reserve_sends_the_guest_journal_itself_and_then_says_there_is_no_mo
     assert sends(at_a, "jack"), at_a
     upto, moved = int(duo.a.rsv_get("rsv_c9")["upto"]), int(duo.a.rsv_get("rsv_c9")["moved"])
     assert moved > 0
+    eventkit.take(duo.a)
     acts, at_a = _deliver(duo)                            # подтверждение — продвижение: следующий шаг сразу
     assert sends(acts) == [("jc9none", {"line": duo.line, "e": c9["e"], "last": upto})], acts
     assert duo.a.rsv_get("rsv_c9") == {}, "«журнала нет» после переданного — отметка осталась"
-    notes = [n.text for a in at_a if a[0] == "notify" for n in a[1]]
-    assert notes == [rt.tail_moved("c9", "Beta", moved)], f"итог перенесённого не сказан: {at_a}"
+    assert not [a for a in at_a if a[0] == "notify"], at_a
+    said = [(e.name, e.fields) for e in eventkit.take(duo.a)]
+    assert said == [(ev.name(ev.evt_reserveJournal_tail_moved, "c9"), {"peer": "Beta", "moved": moved})], \
+        f"итог перенесённого не сказан: {said}"
     _a_st_to_b(duo)
     assert duo.b.reserve_c9_deliver_tick() == [], "основа больше не ждёт — резерв всё шлёт"
 

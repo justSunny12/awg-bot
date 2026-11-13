@@ -19,6 +19,7 @@ import pytest
 
 from awgbot.runtime import pairlink, rsvactions
 from awgbot.runtime.scheduler import reserve as jobs
+from tests import eventkit
 from tests.conftest import FakeBot
 from tests.integration import _reserve_common as rc
 from tests.integration._reserve_vote_common import ADMIN, PEER_ADMIN, T_UP, box
@@ -63,7 +64,10 @@ def wired(box, monkeypatch):
 
 async def test_the_link_window_is_told_in_the_job_run_when_t_up_passes(box, wired):
     """Голосование о «Beta» не включено (ключи не у всех), линк пары молчит:
-    окно кода по линку пары — в том задании, где «нет связи» длится T_up."""
+    окно кода по линку пары — в том задании, где «нет связи» длится T_up (запрос кода — событием
+    очереди: в чат его доставляет такт интерфейса)."""
+    from awgbot.render import events as render_events
+    render_events.load()          # шаблоны — до первого такта: реестр, который две нити доставки грузят разом, неполон
     box.peer_admin_opened()
     box.peer_line(active=False, why=["keys"])
     fn = wired.jobs["rsv_liveness"][0]
@@ -78,12 +82,13 @@ async def test_the_link_window_is_told_in_the_job_run_when_t_up_passes(box, wire
     while box.clock.t - down_at < T_UP - 5:
         box.advance(5)
         await fn()
-    def code_msgs():
+    async def code_msgs():
+        await eventkit.deliver(box.s, wired.bot)
         return [r for r in wired.bot.records if r[0] == "send_message" and ("аварийн" in r[2] or "голосование" in r[2])]
-    assert not code_msgs(), "окно кода раньше T_up"
+    assert not await code_msgs(), "окно кода раньше T_up"
     box.advance(5)
     await fn()
-    msgs = code_msgs()
+    msgs = await code_msgs()
     to_peer = [r for r in msgs if r[1] == PEER_ADMIN]
     to_admin = [r for r in msgs if r[1] == ADMIN]
     assert len(to_peer) == 1 and "аварийный код" in to_peer[0][2], f"Т-К21д админу основы не в задании T_up: {msgs}"
@@ -92,6 +97,7 @@ async def test_the_link_window_is_told_in_the_job_run_when_t_up_passes(box, wire
     for _ in range(6):
         box.advance(5)
         await fn()
+    await eventkit.deliver(box.s, wired.bot)
     assert len(wired.bot.records) == before, "окно по линку пары повторило уведомления"
 
 

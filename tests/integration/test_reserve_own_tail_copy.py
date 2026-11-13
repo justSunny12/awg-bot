@@ -19,6 +19,7 @@ from awgbot.agent.backups import _archive
 from awgbot.domain.services import Services
 from awgbot.infra.db import Database
 from awgbot.proto import events as ev
+from tests import eventkit
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
 from tests.integration._reserve_open_layouts import duo
@@ -61,8 +62,12 @@ def test_a_copy_taken_before_the_summary_is_delivered_does_not_tell_it_after_a_r
     restored = Database(str(path))
     try:
         assert [k for k in _TAIL_KEYS if restored.get_state(k)] == [], "состояние хвоста уехало в копию"
-        assert _settle(Services(restored)) == [], "сводка о переносе отдана базой, восстановленной из копии"
+        svc = Services(restored)
+        assert _settle(svc) == [] and eventkit.queued(svc) == [], \
+            "сводка о переносе отдана базой, восстановленной из копии"
     finally:
         restored.close()
-    told = _settle(duo.a)
-    assert [(n.kind, n.variant) for n in told] == [(ev.evt_reserveJournal_tail_moved, "self")], told
+    # живая база: сводка числом ждёт доставки событием (выпущена возвратом), такт её не повторяет
+    assert _settle(duo.a) == []
+    told = eventkit.queued(duo.a, ev.evt_reserveJournal_tail_moved)
+    assert [(e.kind, e.variant) for e in told] == [(ev.evt_reserveJournal_tail_moved, "self")], told

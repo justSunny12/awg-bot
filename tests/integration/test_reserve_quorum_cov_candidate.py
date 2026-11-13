@@ -26,9 +26,8 @@ import pytest
 from awgbot.common import config
 
 from awgbot.proto import events as ev
-from tests import eventkit
 from tests.integration import _reserve_common as rc
-from tests.integration._reserve_vote_common import box, gw_sent, notes, sent
+from tests.integration._reserve_vote_common import box, gw_sent, notes, sent, took
 from tests.integration.test_reserve_quorum_candidate import ASK, LINE, MEMBERS, NEED2, RF, T_UP, _Cand
 
 pytestmark = pytest.mark.integration
@@ -62,57 +61,62 @@ def test_own_uns_with_silent_gateways_opens_the_code_window_and_tells_both_admin
     и (он открывал бота) админу основы с кнопкой кода, один раз."""
     c.b.peer_admin_opened(True)
     c.own("uns")
-    acts = c.tick()
+    took(c.s)
+    assert notes(c.tick()) == []
     cw = _code(c)
     assert cw.get("open") and cw.get("by") == "quorum" and cw.get("told"), cw
-    ns = notes(acts)
+    ns = took(c.s)
     by = {n.tg_id: n for n in ns}
-    assert set(by) == {int(config.ADMIN_ID), rc.PEER_ADMIN}, ns
+    assert set(by) == {int(config.ADMIN_ID), rc.PEER_ADMIN} and len(ns) == 2, ns
     mine = by[int(config.ADMIN_ID)]
-    assert eventkit.names([mine]) == [ev.name(ev.evt_reserveQuorum_code_needed, "at_reserve")] \
-        and "сбой фиксируют 1 из 3 узлов (требуется 2)" in mine.text, mine.text
-    assert "уже отправил ему запрос" in mine.text
+    assert mine.name == ev.name(ev.evt_reserveQuorum_code_needed, "at_reserve"), mine
+    # «сбой фиксируют 1 из 3 узлов (требуется 2)» и «уже отправил ему запрос» — словами шаблона по полям
+    assert {k: mine.fields[k] for k in ("no", "voters", "threshold", "reason", "peer_told", "same_admin")} == \
+        {"no": 1, "voters": 3, "threshold": 2, "reason": "short", "peer_told": True, "same_admin": False}, mine.fields
+    assert mine.actions == () and mine.urgency == "normal", mine
     peer = by[rc.PEER_ADMIN]
-    assert peer.keyboard == "peer_code" and peer.force_sound \
-        and eventkit.names([peer]) == [ev.name(ev.evt_reserveQuorum_code_needed, "at_primary")], peer
-    assert notes(c.run(60)) == [], "Т-К21 повторяется на каждом такте"
+    assert peer.actions == ("do:enter_code",) and peer.urgency == "critical" \
+        and peer.name == ev.name(ev.evt_reserveQuorum_code_needed, "at_primary"), peer
+    assert notes(c.run(60)) == [] and took(c.s) == [], "Т-К21 повторяется на каждом такте"
 
 
 def test_one_admin_of_both_servers_gets_one_request_with_the_code_button(c, monkeypatch):
     """Оба сервера ведёт один аккаунт: он в этом чате, «ещё не запускал этого бота» — не про него.
-    Запрос кода — одним сообщением с кнопкой ввода и со звуком, окно помнит, что администратор зван."""
-    from awgbot.domain.notices import reserve_quorum as rq
+    Запрос кода — одним сообщением с кнопкой ввода и со звуком, окно помнит, что администратор зван.
+    Слова «одного лица» — у своего варианта события (шаблон сверен с прежней функцией)."""
     monkeypatch.setattr(c.s, "reserve_peer_admin_id", lambda: int(config.ADMIN_ID))
     c.own("uns")
-    ns = notes(c.tick())
+    took(c.s)
+    assert notes(c.tick()) == []
+    ns = took(c.s)
     cw = _code(c)
     assert cw.get("open") and cw.get("told"), cw
     assert len(ns) == 1 and int(ns[0].tg_id) == int(config.ADMIN_ID), ns
     n = ns[0]
-    assert n.keyboard == "peer_code" and n.force_sound, n
-    assert eventkit.names([n]) == [ev.name(ev.evt_reserveQuorum_code_needed, "at_reserve")]
-    name, since = c.s.reserve_peer_name(), str(cw.get("since") or "")
-    assert n.text == rq.quorum_code_needed_reserve(name, since, 1, 3, 2, True, "", same_admin=True)
-    for opened in (True, False):
-        assert n.text != rq.quorum_code_needed_reserve(name, since, 1, 3, 2, opened, ""), "текст — как двум администраторам"
+    assert n.actions == ("do:enter_code",) and n.urgency == "critical", n
+    assert n.name == ev.name(ev.evt_reserveQuorum_code_needed, "at_reserve_same"), "запрос — словами для двух администраторов"
+    since = str(cw.get("since") or "")
+    assert (n.fields["peer"], n.fields["since"], n.fields["peer_told"]) == (c.s.reserve_peer_name(), since, True), n.fields
 
 
 def _reopen(c, since: str) -> list:
     """Окно того же эпизода закрылось и открылось снова."""
     c.s.reserve_code_window_set(False, by="quorum", quiet=True)
-    return notes(c.s.reserve_code_window_set(True, since=since, n=1, v=3, t=2))
+    took(c.s)
+    assert notes(c.s.reserve_code_window_set(True, since=since, n=1, v=3, t=2)) == []
+    return took(c.s)
 
 
 def test_the_same_episode_again_tells_one_admin_of_both_servers_with_his_own_words(c, monkeypatch):
-    from awgbot.domain.notices import reserve_quorum as rq
     monkeypatch.setattr(c.s, "reserve_peer_admin_id", lambda: int(config.ADMIN_ID))
     c.own("uns")
     c.tick()
     since = str(_code(c).get("since") or "")
     ns = _reopen(c, since)
-    assert len(ns) == 1 and ns[0].silent and ns[0].keyboard == "peer_code", ns
-    assert eventkit.names(ns) == [ev.name(ev.evt_reserveQuorum_code_needed, "at_reserve")], "повтор — словами для чужого администратора"
-    assert ns[0].text == rq.quorum_code_needed_reserve(c.s.reserve_peer_name(), since, 1, 3, 2, True, "", same_admin=True)
+    assert len(ns) == 1 and ns[0].urgency == "silent" and ns[0].actions == ("do:enter_code",), ns
+    assert [n.name for n in ns] == [ev.name(ev.evt_reserveQuorum_code_needed, "at_reserve_same")], \
+        "повтор — словами для чужого администратора"
+    assert (ns[0].fields["since"], ns[0].fields["peer_told"]) == (since, True), ns[0].fields
 
 
 def test_an_admin_who_started_the_bot_after_the_first_opening_is_called_on_the_next_one(c):
@@ -120,33 +124,38 @@ def test_an_admin_who_started_the_bot_after_the_first_opening_is_called_on_the_n
     того же эпизода запустил — запрос кода уходит ему сейчас, со звуком, и окно это помнит."""
     c.b.peer_admin_opened(False)
     c.own("uns")
-    first = notes(c.tick())
+    took(c.s)
+    c.tick()
+    first = took(c.s)
     assert {int(n.tg_id) for n in first} == {int(config.ADMIN_ID)} and not _code(c).get("told")
     since = str(_code(c).get("since") or "")
     assert _reopen(c, since) == [], "администратор бота не запускал — писать некуда"
     c.b.peer_admin_opened(True)
     ns = _reopen(c, since)
-    assert [int(n.tg_id) for n in ns] == [rc.PEER_ADMIN] and ns[0].force_sound and not ns[0].silent, ns
-    assert eventkit.names(ns) == [ev.name(ev.evt_reserveQuorum_code_needed, "at_primary")] and _code(c).get("told")
+    assert [int(n.tg_id) for n in ns] == [rc.PEER_ADMIN] and ns[0].urgency == "critical", ns
+    assert [n.name for n in ns] == [ev.name(ev.evt_reserveQuorum_code_needed, "at_primary")] and _code(c).get("told")
     again = _reopen(c, since)
-    assert len(again) == 1 and again[0].silent, "позванному повтор — без звука, как прежде"
+    assert len(again) == 1 and again[0].urgency == "silent", "позванному повтор — без звука, как прежде"
 
 
 def test_without_the_peer_admin_only_my_admin_is_told_that_nobody_can_be_written_to(c):
     c.b.peer_admin_opened(False)
     c.own("uns")
-    ns = notes(c.tick())
+    took(c.s)
+    assert notes(c.tick()) == []
+    ns = took(c.s)
     assert [n.tg_id for n in ns] == [int(config.ADMIN_ID)], ns
-    assert "написать ему не могу" in ns[0].text
+    assert ns[0].fields["peer_told"] is False, "Т-К21 говорит, что запрос администратору основы ушёл, а писать некому"
     assert _code(c).get("open") and not _code(c).get("told")
 
 
 def test_a_single_seeing_gateway_keeps_the_code_window_shut(c):
     c.own("uns")
     c.view(1, "see")
+    took(c.s)
     acts = c.tick() + c.run(30)
     assert not _code(c).get("open"), "окно кода открыто, хотя шлюз основы её видит"
-    assert notes(acts) == []
+    assert notes(acts) == [] and took(c.s) == []
 
 
 def test_own_see_keeps_the_code_window_shut(c):
@@ -161,13 +170,14 @@ def test_a_gateway_seeing_again_closes_the_quorum_code_window_and_tells_the_peer
     c.own("uns")
     c.tick()
     c.view(2, "see")
-    acts = c.tick()
+    took(c.s)
+    assert notes(c.tick()) == []
     cw = _code(c)
     assert not cw.get("open") and cw.get("closed_why") == "quorum", cw
-    ns = notes(acts)
+    ns = took(c.s)
     assert [n.tg_id for n in ns] == [rc.PEER_ADMIN], ns
-    assert eventkit.names(ns) == [ev.name(ev.evt_reserveQuorum_code_window_closed, "quorum")], eventkit.names(ns)
-    assert ns[0].text == "ℹ️ Большинство снова видит «Beta» — переезд не нужен", ns[0].text
+    assert [n.name for n in ns] == [ev.name(ev.evt_reserveQuorum_code_window_closed, "quorum")], ns
+    assert ns[0].fields["peer"] == "Beta", ns[0].fields
 
 
 def test_the_closed_window_without_a_told_admin_says_nothing(c):
@@ -175,7 +185,8 @@ def test_the_closed_window_without_a_told_admin_says_nothing(c):
     c.own("uns")
     c.tick()
     c.own("see")
-    assert notes(c.tick()) == []
+    took(c.s)
+    assert notes(c.tick()) == [] and took(c.s) == []
     assert not _code(c).get("open")
 
 
@@ -198,11 +209,12 @@ def test_the_window_reopened_in_the_same_episode_tells_only_the_peer_admin_silen
     assert not _code(c).get("open")
     c.b.advance(5)
     c.b.gone(1)
-    acts = c.tick()
+    took(c.s)
+    assert notes(c.tick()) == []
     assert _code(c).get("open"), "окно не открылось снова"
-    ns = notes(acts)
+    ns = took(c.s)
     assert [n.tg_id for n in ns] == [rc.PEER_ADMIN], f"повтор того же эпизода админу резерва: {ns}"
-    assert ns[0].silent and not ns[0].force_sound and ns[0].keyboard == "peer_code", ns[0]
+    assert ns[0].urgency == "silent" and ns[0].actions == ("do:enter_code",), ns[0]
 
 
 def test_a_new_own_unseen_is_a_new_episode_told_again(c):
@@ -213,10 +225,11 @@ def test_a_new_own_unseen_is_a_new_episode_told_again(c):
     c.tick()
     c.b.advance(30)
     c.own("uns")
-    acts = c.tick()
-    by = {n.tg_id: n for n in notes(acts)}
+    took(c.s)
+    c.tick()
+    by = {n.tg_id: n for n in took(c.s)}
     assert set(by) == {int(config.ADMIN_ID), rc.PEER_ADMIN}, f"новый эпизод не сказан обоим админам: {by}"
-    assert by[rc.PEER_ADMIN].force_sound, "новый эпизод админу основы — без звука"
+    assert by[rc.PEER_ADMIN].urgency == "critical", "новый эпизод админу основы — без звука"
 
 
 # ── исполнение: снятие своим «вижу» ─────────────────────────────────────────
@@ -329,5 +342,7 @@ def test_a_quiet_tie_window_keeps_the_fact_that_the_primary_admin_was_called(c):
     assert _code(c).get("told"), "тихое окно стёрло, что администратора основы уже звали"
     c.s.reserve_code_window_quiet(False)
     assert _code(c).get("told")
-    ns = notes(c.s.reserve_code_window_set(True, since=since, n=1, v=3, t=2))
-    assert len(ns) == 1 and ns[0].silent and not ns[0].force_sound, "после ничьей — повторный запрос со звуком"
+    took(c.s)
+    assert notes(c.s.reserve_code_window_set(True, since=since, n=1, v=3, t=2)) == []
+    ns = took(c.s)
+    assert len(ns) == 1 and ns[0].urgency == "silent", "после ничьей — повторный запрос со звуком"

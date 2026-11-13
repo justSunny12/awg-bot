@@ -27,6 +27,7 @@ from awgbot.agent.reserve.journal.ship import RESEND_S
 from awgbot.proto import events as ev
 from awgbot.util.rsvjrn import event
 from awgbot.util.rsvjrn.segments import Store
+from tests import eventkit
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
 from tests.integration._reserve_open_layouts import (_START, _FUTURE, disk, disk_raw, duo, gcreate, names, orphans,
@@ -132,7 +133,7 @@ def test_the_first_tick_moves_the_tail_and_the_two_bases_converge(duo, monkeypat
     assert not [k for k, _b in out if k in ("jtail", "jro")], out
     _moved(duo, res, f)
     with duo.as_guest():
-        notes = duo.g.guest_jrn_notes()
+        notes = duo.g.guest_jrn_notes() + eventkit.queued(duo.g, ev.evt_reserveJournal_tail_moved)   # числом — событием
     assert [(n.kind, n.variant) for n in notes] == [(ev.evt_reserveJournal_tail_moved, "open")], notes
     _back(duo)
     got = names(duo.a.db)
@@ -186,7 +187,7 @@ def test_a_refused_move_keeps_the_tail_silent_and_is_retried(duo, monkeypatch):
     assert not [k for k, _b in out if k == "jtail"], out
     with duo.as_guest():
         assert len(duo.gdb.jrn_tail_rows(("open",))) == res.guest_tail and duo.g.rsv_get("rsv_qlog").get("open_tail")
-        assert duo.g.guest_jrn_notes() == []
+        assert duo.g.guest_jrn_notes() == [] and not eventkit.queued(duo.g, ev.evt_reserveJournal_tail_moved)
     monkeypatch.setattr(duo.gdb, "jrn_rebase", real)
     assert not [k for k, _b in _tick(duo) if k == "jtail"]
     with duo.as_guest():

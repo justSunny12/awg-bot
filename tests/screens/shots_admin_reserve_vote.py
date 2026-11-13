@@ -12,7 +12,7 @@ from awgbot.bot.callbacks import PeerCB
 
 from tests.screens.base import NOW, Shot
 from tests.screens.shots_admin_common import _iso
-from tests.screens.shots_admin_reserve import PEER_ADMIN, RSV, _peer_admin, _rsv
+from tests.screens.shots_admin_reserve import RSV, _peer_admin, _rsv
 
 SINCE = _iso(NOW.replace(hour=11, minute=40))
 CODE_BAD = "0000-0000-0000-0000-0000-0000-0001"
@@ -31,12 +31,14 @@ def _h4(services, mp):
 def _offer(services, bot):
     """Т-К21: кандидат открыл окно кода — уведомление админу «Beta» с кнопкой ввода."""
     async def run():
-        from awgbot.bot.notifier import send_notifications
+        from tests import eventkit
         services.rsv_update("rsv_peer_admin", opened=True)
         services.rsv_put("rsv_pkg_in", {"gen": 3, "fp": "ab" * 8, "share": "cd" * 16, "m_gen": 1, "at": _iso(NOW)})
-        notes = [n for a in services.reserve_code_window_set(True, since=SINCE, n=1, v=3, t=2) if a[0] == "notify"
-                 for n in a[1]]
-        await send_notifications(bot, [n for n in notes if n.tg_id == PEER_ADMIN])
+        assert services.reserve_code_window_set(True, since=SINCE, n=1, v=3, t=2) == []
+        # запрос кода — событием; снимок — чат админа «Beta»: событие своему администратору — мимо
+        for e in eventkit.queued(services):
+            if e.role != "peer_admin":
+                eventkit.ack(services, e, "failed_other")
     return run()
 
 

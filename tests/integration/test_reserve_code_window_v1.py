@@ -31,9 +31,9 @@ import pytest
 from awgbot.common import settings
 from awgbot.util import timeutil
 from awgbot.proto import events as ev
-from tests import eventkit
 from tests.integration import _reserve_common as rc
-from tests.integration._reserve_vote_common import (ADMIN, LINE, PEER_ADMIN, T_UP, Cand, box, gw_sent, notes, sent)
+from tests.integration._reserve_vote_common import (ADMIN, LINE, PEER_ADMIN, T_UP, Cand, box, gw_sent, notes, sent,
+                                                     took)
 
 pytestmark = pytest.mark.integration
 rsv = rc.rsv
@@ -103,24 +103,30 @@ def test_with_v_1_the_window_tells_both_admins_once_per_episode(box):
     c = _solo(box)
     box.primary(False, since=timeutil.now_iso())
     c.own("uns")
-    first = _full_tick(c)
-    by = {n.tg_id: n for n in notes(first)}
-    assert set(by) == {ADMIN, PEER_ADMIN}, f"Т-К21г не обоим админам: {[(n.tg_id, n.text) for n in notes(first)]}"
-    assert by[PEER_ADMIN].force_sound and by[PEER_ADMIN].keyboard == "peer_code", by[PEER_ADMIN]
-    assert not notes(_run(c, 10 * T_UP)), "Т-К21г повторяется на каждом такте"
+    took(box.s)
+    assert not notes(_full_tick(c))
+    said = took(box.s)
+    by = {n.tg_id: n for n in said}
+    assert set(by) == {ADMIN, PEER_ADMIN} and len(said) == 2, f"Т-К21г не обоим админам: {said}"
+    assert by[PEER_ADMIN].urgency == "critical" and by[PEER_ADMIN].actions == ("do:enter_code",), by[PEER_ADMIN]
+    assert by[PEER_ADMIN].name == ev.name(ev.evt_reserveQuorum_code_needed, "at_primary"), by[PEER_ADMIN]
+    assert by[ADMIN].name == ev.name(ev.evt_reserveQuorum_code_needed, "at_reserve") and by[ADMIN].actions == (), by[ADMIN]
+    assert not notes(_run(c, 10 * T_UP)) and not took(box.s), "Т-К21г повторяется на каждом такте"
 
 
 def test_with_v_1_the_window_text_does_not_promise_an_automatic_move(box):
     """Т-К21г: голосует только этот сервер — «увидят большинство — переедут сами»
     и «не видят 1 из 1, нужно 1» были бы неправдой: автоматического переезда
-    при v = 1 нет. Текст говорит, что шлюзов «Beta» в голосовании нет."""
+    при v = 1 нет. Событие называет причину «голосует один» — слова о том, что шлюзов «Beta»
+    в голосовании нет, у шаблона этой причины."""
     c = _solo(box)
     c.own("uns")
-    texts = {n.tg_id: n.text for n in notes(_full_tick(c))}
-    assert texts, "окно при v = 1 не открылось"
-    for who, text in texts.items():
-        assert "переедут сами" not in text and "1 из 1" not in text, f"v = 1, админ {who}: обещание без голосов: {text}"
-        assert "шлюз" in text, f"v = 1, админ {who}: не сказано, что шлюзов в голосовании нет: {text}"
+    took(box.s)
+    _full_tick(c)
+    said = {n.tg_id: n.fields for n in took(box.s)}
+    assert said, "окно при v = 1 не открылось"
+    for who, f in said.items():
+        assert f["reason"] == "alone" and f["voters"] == 1 and "off" not in f, f"v = 1, админ {who}: {f}"
 
 
 def test_with_v_1_the_same_episode_again_is_silent_for_the_reserve_and_quiet_for_the_primary(box):
@@ -128,10 +134,12 @@ def test_with_v_1_the_same_episode_again_is_silent_for_the_reserve_and_quiet_for
     c.own("uns")
     _full_tick(c)
     box.s.reserve_code_window_set(False)                   # окно закрыто (например, на время ввода)
+    took(box.s)
     box.advance(5)
-    again = notes(_full_tick(c))
-    assert [n.tg_id for n in again] == [PEER_ADMIN] and again[0].silent, \
-        f"повтор эпизода: {[(n.tg_id, n.silent) for n in again]}"
+    assert not notes(_full_tick(c))
+    again = took(box.s)
+    assert [n.tg_id for n in again] == [PEER_ADMIN] and again[0].urgency == "silent", \
+        f"повтор эпизода: {again}"
 
 
 def test_with_v_1_own_see_closes_the_window_and_tells_the_primary_admin(box):
@@ -139,19 +147,21 @@ def test_with_v_1_own_see_closes_the_window_and_tells_the_primary_admin(box):
     c.own("uns")
     _full_tick(c)
     c.own("see")
-    acts = _full_tick(c)
+    took(box.s)
+    _full_tick(c)
     assert not box.s.reserve_code_window()["open"], "v = 1: свой «вижу» — окно осталось"
-    told = [n for n in notes(acts) if n.tg_id == PEER_ADMIN]
-    assert eventkit.names(told) == [ev.name(ev.evt_reserveQuorum_code_window_closed, "seen")], \
-        eventkit.names(notes(acts))
-    assert "Большинство" not in told[0].text, f"v = 1: «большинство» из одного голоса: {told[0].text}"
+    said = took(box.s)
+    told = [n.name for n in said if n.tg_id == PEER_ADMIN]
+    # «увидел сам», а не «большинство» (слова у шаблона варианта) — из одного голоса большинства нет
+    assert told == [ev.name(ev.evt_reserveQuorum_code_window_closed, "seen")], said
 
 
 def test_with_v_1_there_is_no_tie_alarm(box):
     c = _solo(box)
     c.own("uns")
-    acts = _full_tick(c) + _run(c, 600)
-    assert not eventkit.of(notes(acts), ev.evt_reserveQuorum_tie), "ничья при одном голосующем"
+    _full_tick(c)
+    _run(c, 600)
+    assert not [n for n in took(box.s) if n.kind == ev.evt_reserveQuorum_tie], "ничья при одном голосующем"
 
 
 # ── переходы v ──────────────────────────────────────────────────────────────
@@ -209,8 +219,8 @@ def test_v_2_to_1_with_own_see_closes_the_decision_window(box):
 
 # ── запасной сигнал по линку пары ───────────────────────────────────────────
 
-REASONS = [("timing:up_seconds 50 < …", "параметров резервирования"), ("overlap:10.0.0.0/8", "подсеть адресов зондов"),
-           ("slot:61", "слот"), ("not_acked", "состав"), ("keys", "ключи")]
+REASONS = [("timing:up_seconds 50 < …", "timing"), ("overlap:10.0.0.0/8", "overlap"), ("slot:61", "slot"),
+           ("not_acked", "not_acked"), ("keys", "keys")]
 
 
 def _off_line(box, why: str) -> None:
@@ -230,21 +240,24 @@ def _watch(box, seconds: float, step: float = 5) -> list[tuple]:
     return acts
 
 
-@pytest.mark.parametrize("why, word", REASONS, ids=[w for w, _ in REASONS])
-def test_without_her_quorum_the_window_opens_after_t_up_of_no_link_and_names_the_reason(box, why, word):
+@pytest.mark.parametrize("why, code", REASONS, ids=[w for w, _ in REASONS])
+def test_without_her_quorum_the_window_opens_after_t_up_of_no_link_and_names_the_reason(box, why, code):
     _off_line(box, why)
     _link_down(box)
+    took(box.s)
     early = _watch(box, T_UP - 5)
-    assert not box.s.reserve_code_window()["open"] and not notes(early), f"{why}: окно раньше up_seconds"
-    acts = _watch(box, 10)
+    assert not box.s.reserve_code_window()["open"] and not notes(early) and not took(box.s), \
+        f"{why}: окно раньше up_seconds"
+    _watch(box, 10)
     assert box.s.reserve_code_window()["open"] and _code(box.s).get("by") == "link", f"{why}: окна по линку нет"
-    by = {n.tg_id: n for n in notes(acts)}
-    assert set(by) == {ADMIN, PEER_ADMIN}, f"{why}: Т-К21д не обоим админам: {[(n.tg_id, n.text) for n in notes(acts)]}"
-    assert by[PEER_ADMIN].force_sound and by[PEER_ADMIN].keyboard == "peer_code"
+    said = took(box.s)
+    by = {n.tg_id: n for n in said}
+    assert set(by) == {ADMIN, PEER_ADMIN}, f"{why}: Т-К21д не обоим админам: {said}"
+    assert by[PEER_ADMIN].urgency == "critical" and by[PEER_ADMIN].actions == ("do:enter_code",)
     for n in by.values():
-        assert "кворум отключён" in n.text, n.text
-        assert word in n.text, f"{why}: в Т-К21д нет причины «{word}»: {n.text}"
-    assert not notes(_watch(box, 10 * T_UP)), f"{why}: Т-К21д повторяется в том же эпизоде"
+        # «кворум отключён» и причина словами — у шаблонов; событие несёт причину кодом
+        assert n.fields["reason"] == "off" and n.fields["off"] == code, f"{why}: причина Т-К21д: {n.fields}"
+    assert not notes(_watch(box, 10 * T_UP)) and not took(box.s), f"{why}: Т-К21д повторяется в том же эпизоде"
 
 
 def test_the_link_coming_back_closes_the_link_window_and_says_so(box):
@@ -253,11 +266,12 @@ def test_the_link_coming_back_closes_the_link_window_and_says_so(box):
     _watch(box, T_UP + 5)
     assert box.s.reserve_code_window()["open"]
     box.primary(True)
-    acts = _watch(box, 5)
+    took(box.s)
+    _watch(box, 5)
     assert not box.s.reserve_code_window()["open"], "связь вернулась — окно по линку осталось"
-    told = [n for n in notes(acts) if n.tg_id == PEER_ADMIN]
-    assert eventkit.names(told) == [ev.name(ev.evt_reserveQuorum_code_window_closed, "link")], \
-        eventkit.names(notes(acts))
+    said = took(box.s)
+    told = [n.name for n in said if n.tg_id == PEER_ADMIN]
+    assert told == [ev.name(ev.evt_reserveQuorum_code_window_closed, "link")], said
 
 
 def test_her_quorum_switching_on_hands_the_window_over_without_a_false_all_clear(box):
@@ -270,22 +284,24 @@ def test_her_quorum_switching_on_hands_the_window_over_without_a_false_all_clear
     assert _code(box.s).get("by") == "link"
     c = Cand(box, hello=False)                             # линия b включена, шлюзы молчат
     c.own("uns")
-    acts = _watch(box, 10)
+    took(box.s)
+    _watch(box, 10)
     assert _code(box.s).get("by") != "link", "кворум включился — окно по линку не уступило кандидату"
-    told = [n for n in notes(acts) if n.tg_id == PEER_ADMIN]
-    assert not eventkit.of(told, ev.evt_reserveQuorum_code_window_closed, "link"), \
-        f"ложный отбой при живой аварии: {eventkit.names(told)}"
+    told = [n.name for n in took(box.s) if n.tg_id == PEER_ADMIN]
+    assert ev.name(ev.evt_reserveQuorum_code_window_closed, "link") not in told, f"ложный отбой при живой аварии: {told}"
 
 
 def test_a_second_link_loss_is_a_new_episode_told_again(box):
     _off_line(box, "not_acked")
     _link_down(box)
-    assert notes(_watch(box, T_UP + 5))
+    _watch(box, T_UP + 5)
+    assert took(box.s)
     box.primary(True)
     _watch(box, 10)
     _link_down(box)
-    acts = _watch(box, T_UP + 5)
-    assert set(eventkit.to(notes(acts), ev.evt_reserveQuorum_code_needed)) == {ADMIN, PEER_ADMIN}, \
+    took(box.s)
+    _watch(box, T_UP + 5)
+    assert {n.tg_id for n in took(box.s) if n.kind == ev.evt_reserveQuorum_code_needed} == {ADMIN, PEER_ADMIN}, \
         "второй обрыв связи — новый эпизод не сказан"
 
 
@@ -295,8 +311,9 @@ def test_with_v_1_the_link_signal_does_not_open_its_own_window(box):
     c = _solo(box)
     c.own("see")
     _link_down(box)
+    took(box.s)
     acts = _watch(box, 3 * T_UP)
-    assert not box.s.reserve_code_window()["open"] and not notes(acts), \
+    assert not box.s.reserve_code_window()["open"] and not notes(acts) and not took(box.s), \
         f"v = 1: окно по линку пары рядом с кандидатом: {_code(box.s)}"
 
 
@@ -305,8 +322,10 @@ def test_no_link_window_while_the_zone_is_busy(box, busy):
     _off_line(box, "keys")
     box.s.reserve_set_in(busy)
     _link_down(box)
+    took(box.s)
     acts = _watch(box, 2 * T_UP)
-    assert not box.s.reserve_code_window()["open"] and not notes(acts), f"окно по линку при зоне {busy}"
+    assert not box.s.reserve_code_window()["open"] and not notes(acts) and not took(box.s), \
+        f"окно по линку при зоне {busy}"
 
 
 @pytest.mark.parametrize("block", ["ready_off", "mine_away"])
@@ -321,14 +340,18 @@ def test_no_link_window_when_an_opening_could_not_start_anyway(box, block):
         box.s.reserve_set_out("away")
     assert box.s.reserve_open_block(), "подготовка: предусловия открытия выполнены"
     _link_down(box)
+    took(box.s)
     acts = _watch(box, 2 * T_UP)
-    assert not box.s.reserve_code_window()["open"] and not notes(acts), \
-        f"{block}: окно кода и Т-К21д, хотя открытие невозможно: {[n.text for n in notes(acts)]}"
+    said = took(box.s)
+    assert not box.s.reserve_code_window()["open"] and not notes(acts) and not said, \
+        f"{block}: окно кода и Т-К21д, хотя открытие невозможно: {[n.text for n in notes(acts)]} {said}"
 
 
 def test_the_link_window_without_a_peer_admin_tells_only_mine(box):
     box.peer_line(active=False, why=["keys"])
     _link_down(box)
-    ns = notes(_watch(box, T_UP + 5))
-    assert [n.tg_id for n in ns] == [ADMIN], [(n.tg_id, n.text) for n in ns]
-    assert "написать ему не могу" in ns[0].text, ns[0].text
+    took(box.s)
+    assert not notes(_watch(box, T_UP + 5))
+    ns = took(box.s)
+    assert [n.tg_id for n in ns] == [ADMIN], ns
+    assert ns[0].fields["peer_told"] is False, "Т-К21 говорит, что запрос администратору основы ушёл, а писать некому"

@@ -60,16 +60,26 @@ RSV_Y = "ab" * rsvkeys.M_LEN
 QBOX = "00" * rsvkeys.BOX_LEN
 
 
-def _by_addr(ns) -> dict[int, list]:
+def _addr(role: str) -> int:
+    """Адресат события ролью: администратор этого сервера — `ADMIN_ID`, второго — `PEER_ADMIN`."""
+    return {"admin": int(config.ADMIN_ID), "peer_admin": rc.PEER_ADMIN}[role]
+
+
+def _by_addr(evs) -> dict[int, list]:
     out: dict[int, list] = {}
-    for n in ns:
-        out.setdefault(int(n.tg_id), []).append(n)
+    for e in evs:
+        out.setdefault(_addr(e.role), []).append(e)
     return out
 
 
-def _tie_notes(acts, kind: str = ev.evt_reserveQuorum_tie) -> dict[int, list]:
-    """Уведомления события `kind` (по умолчанию — тревога ничьей) по адресатам."""
-    return _by_addr(eventkit.of(notes(acts), kind))
+def _took(svc) -> list:
+    """События, выпущенные с прошлого взгляда: очередь забирается вся."""
+    return eventkit.take(svc)
+
+
+def _tie_notes(svc, kind: str = ev.evt_reserveQuorum_tie, took: list | None = None) -> dict[int, list]:
+    """События `kind` (по умолчанию — тревога ничьей), выпущенные с прошлого взгляда, по адресатам."""
+    return _by_addr(e for e in (_took(svc) if took is None else took) if e.kind == kind)
 
 
 # ── кандидат ────────────────────────────────────────────────────────────────
@@ -137,29 +147,31 @@ def c(box, monkeypatch):
 
 
 def test_a_tie_held_for_t_tie_tells_each_admin_once(c):
-    acts = c.tie()
-    acts += c.run(T_TIE - 5)
-    assert not _tie_notes(acts), "тревога ничьей раньше T_tie"
-    acts = c.run(10)
-    got = _tie_notes(acts)
+    c.tie()
+    c.run(T_TIE - 5)
+    assert not _tie_notes(c.s), "тревога ничьей раньше T_tie"
+    c.run(10)
+    got = _tie_notes(c.s)
     assert set(got) == {config.ADMIN_ID, rc.PEER_ADMIN}, f"адресаты тревоги ничьей: {sorted(got)}"
     mine, peer = got[config.ADMIN_ID], got[rc.PEER_ADMIN]
     assert len(mine) == 1 and len(peer) == 1, "тревога ничьей — не одно сообщение каждому"
-    assert mine[0].force_sound and peer[0].force_sound, "тревога ничьей без звука"
-    assert peer[0].keyboard == "peer_code", "Т-К5в без кнопки аварийного кода"
-    assert "бот написал ему" in mine[0].text, mine[0].text
-    assert "о твоём сервере" in peer[0].text, peer[0].text
-    more = c.run(600)
-    assert not _tie_notes(more), "ничья держится — тревога повторяется"
+    assert mine[0].urgency == peer[0].urgency == "critical", "тревога ничьей без звука"
+    assert mine[0].variant == peer[0].variant == "candidate"
+    assert peer[0].actions == ("do:enter_code",), "Т-К5в без кнопки аварийного кода"
+    assert mine[0].actions == ("open:reserve",), mine[0].actions
+    # «бот написал ему» и слова администратору спорного сервера — у шаблонов события по роли
+    assert mine[0].fields["peer_told"] is True and mine[0].fields == peer[0].fields, (mine[0].fields, peer[0].fields)
+    c.run(600)
+    assert not _tie_notes(c.s), "ничья держится — тревога повторяется"
 
 
 def test_the_tie_alarm_carries_the_traffic_note_of_a_seeing_gateway(c):
     c.tie()
-    acts = c.run(T_TIE + 5)
-    text = _tie_notes(acts)[config.ADMIN_ID][0].text
-    assert "на связи 37 устройств, трафик идёт" in text, f"справка видящего шлюза не в тревоге: {text}"
-    assert "со слов" in text and "шлюз" in text, f"не сказано, со слов кого справка: {text}"
-    assert "Видят:" in text and "Не видят:" in text
+    c.run(T_TIE + 5)
+    f = _tie_notes(c.s)[config.ADMIN_ID][0].fields
+    assert (f["online"], f["flow"]) == (37, True), f"справка видящего шлюза не в тревоге: {f}"
+    assert f["info_by"] and f["info_at"] == INFO["at"], f"не сказано, со слов кого справка: {f}"
+    assert len(f["see"]) == 2 and len(f["no"]) == 2, f
 
 
 def test_the_freshest_traffic_note_wins(c):
@@ -168,8 +180,9 @@ def test_the_freshest_traffic_note_wins(c):
     c.view(2, "see", info={**INFO, "hs": 5, "at": "2026-10-30T14:01:00+03:00"})
     c.view(3, "see", info={**INFO, "hs": 9, "at": "2026-10-30T14:06:00+03:00"})
     c.tick()
-    text = _tie_notes(c.run(T_TIE + 5))[config.ADMIN_ID][0].text
-    assert "на связи 9 устройств" in text and "шлюз 3" in text, f"справка не самая свежая: {text}"
+    c.run(T_TIE + 5)
+    f = _tie_notes(c.s)[config.ADMIN_ID][0].fields
+    assert f["online"] == 9 and "шлюз 3" in f["info_by"], f"справка не самая свежая: {f}"
 
 
 def test_without_a_traffic_note_the_alarm_says_there_is_none(c):
@@ -178,16 +191,18 @@ def test_without_a_traffic_note_the_alarm_says_there_is_none(c):
     c.view(2, "see")
     c.view(3, "see")
     c.tick()
-    text = _tie_notes(c.run(T_TIE + 5))[config.ADMIN_ID][0].text
-    assert "Справки о трафике «Beta» нет" in text, text
+    c.run(T_TIE + 5)
+    f = _tie_notes(c.s)[config.ADMIN_ID][0].fields
+    assert not {"online", "flow", "info_at", "info_by"} & set(f), f"справка без справки: {f}"
 
 
 def test_a_peer_admin_who_never_opened_the_bot_gets_nothing_and_the_alarm_says_so(c):
     c.b.peer_admin_opened(False)
     c.tie()
-    got = _tie_notes(c.run(T_TIE + 5))
+    c.run(T_TIE + 5)
+    got = _tie_notes(c.s)
     assert rc.PEER_ADMIN not in got, "Т-К5в админу, который бота не открывал — Telegram его не доставит"
-    assert "написать ему некуда" in got[config.ADMIN_ID][0].text, got[config.ADMIN_ID][0].text
+    assert got[config.ADMIN_ID][0].fields["peer_told"] is False, got[config.ADMIN_ID][0].fields
 
 
 def test_own_uns_at_a_tie_opens_the_code_window_quietly(c):
@@ -197,14 +212,14 @@ def test_own_uns_at_a_tie_opens_the_code_window_quietly(c):
     acts += c.run(T_TIE + 5)
     cw = c.s.rsv_get("rsv_view").get("code") or {}
     assert cw.get("open") and cw.get("by") == "tie", f"ничья и свой «не вижу» — окно кода не открыто ничьей: {cw}"
-    other = [n.text for n in notes(acts) if n.kind != ev.evt_reserveQuorum_tie]
+    other = [n.text for n in notes(acts)] + [e.name for e in _took(c.s) if e.kind != ev.evt_reserveQuorum_tie]
     assert not other, f"при ничьей сверх тревоги ушло ещё: {other}"
 
 
 def test_own_see_at_a_tie_does_not_open_the_code_window(c):
-    acts = c.tie("see")
-    acts += c.run(T_TIE + 5)
-    assert _tie_notes(acts), "предпосылка: ничья при своём «вижу» не наступила"
+    c.tie("see")
+    c.run(T_TIE + 5)
+    assert _tie_notes(c.s), "предпосылка: ничья при своём «вижу» не наступила"
     assert not c.s.reserve_code_window()["open"], "кандидат сам видит «Beta», а аварийный код принимается"
 
 
@@ -221,18 +236,21 @@ def test_no_tie_for_tie_clear_s_tells_the_all_clear_to_the_same_admins_and_close
     c.tie()
     c.run(T_TIE + 5)
     c.untie()
-    acts = c.tick() + c.run(CLEAR - 10)
-    assert not _tie_notes(acts, ev.evt_reserveQuorum_tie_over), "отбой раньше tie_clear_s"
-    acts = c.run(15)
-    got = _tie_notes(acts, ev.evt_reserveQuorum_tie_over)
+    c.tick()
+    c.run(CLEAR - 10)
+    assert not _tie_notes(c.s, ev.evt_reserveQuorum_tie_over), "отбой раньше tie_clear_s"
+    c.run(15)
+    got = _tie_notes(c.s, ev.evt_reserveQuorum_tie_over)
     assert set(got) == {config.ADMIN_ID, rc.PEER_ADMIN}, f"адресаты отбоя: {sorted(got)}"
-    assert all(len(v) == 1 and v[0].force_sound for v in got.values()), "отбой — не одно громкое сообщение каждому"
-    assert eventkit.names(got[config.ADMIN_ID]) == [ev.name(ev.evt_reserveQuorum_tie_over, "stayed")] \
-        and "«Beta»" in got[config.ADMIN_ID][0].text, got[config.ADMIN_ID][0].text
+    assert all(len(v) == 1 and v[0].urgency == "critical" for v in got.values()), \
+        "отбой — не одно громкое сообщение каждому"
+    assert [e.name for e in got[config.ADMIN_ID]] == [ev.name(ev.evt_reserveQuorum_tie_over, "stayed")] \
+        and got[config.ADMIN_ID][0].fields["server"] == "Beta", got[config.ADMIN_ID][0].fields
     assert not c.s.reserve_code_window()["open"], "ничьей нет — окно кода осталось открытым"
     assert (c.s.rsv_get("rsv_qlog").get("tie_cand") or {}).get("told") is False
     assert c.s.reserve_quorum_tie_view() == {}, "карточка показывает ничью после отбоя"
-    assert not _tie_notes(c.run(300), ev.evt_reserveQuorum_tie_over), "отбой повторяется"
+    c.run(300)
+    assert not _tie_notes(c.s, ev.evt_reserveQuorum_tie_over), "отбой повторяется"
 
 
 def test_a_tie_back_within_the_minute_is_the_same_episode(c):
@@ -241,8 +259,12 @@ def test_a_tie_back_within_the_minute_is_the_same_episode(c):
     c.untie()
     c.tick()
     c.run(CLEAR - 20)
-    acts = c.tie() + c.run(T_TIE + 30)
-    assert not _tie_notes(acts) and not _tie_notes(acts, ev.evt_reserveQuorum_tie_over), "дребезг меньше минуты — новая тревога или отбой"
+    _took(c.s)
+    c.tie()
+    c.run(T_TIE + 30)
+    took = _took(c.s)
+    assert not _tie_notes(c.s, took=took) and not _tie_notes(c.s, ev.evt_reserveQuorum_tie_over, took=took), \
+        "дребезг меньше минуты — новая тревога или отбой"
 
 
 def test_a_new_episode_after_the_all_clear_is_told_again(c):
@@ -252,8 +274,10 @@ def test_a_new_episode_after_the_all_clear_is_told_again(c):
     c.untie()
     c.tick()
     c.run(CLEAR + 5)
-    acts = c.tie() + c.run(T_TIE + 5)
-    got = _tie_notes(acts)
+    _took(c.s)
+    c.tie()
+    c.run(T_TIE + 5)
+    got = _tie_notes(c.s)
     assert len(got.get(config.ADMIN_ID, [])) == 1 and len(got.get(rc.PEER_ADMIN, [])) == 1, "второй эпизод ничьей без тревоги"
     assert c.s.rsv_get("rsv_qlog")["tie_cand"]["episode"] >= first
 
@@ -264,27 +288,31 @@ def test_the_admins_get_only_the_alarm_and_the_all_clear_for_one_episode(c):
     уведомлений (Т-РУ7 «голосов не хватает», «приём кода закрыт»): кнопка кода
     уже в Т-К5в, а второй текст о той же аварии противоречит первому."""
     acts = c.tie() + c.run(T_TIE + 5)
+    took = _took(c.s)                                     # тревога дошла (неподтверждённую отбой нити снял бы)
     c.untie()
     acts += c.tick() + c.run(CLEAR + 5)
-    got = _by_addr(notes(acts))
+    assert not notes(acts), [n.text for n in notes(acts)]
+    got = _by_addr(took + _took(c.s))
     assert {k: len(v) for k, v in got.items()} == {config.ADMIN_ID: 2, rc.PEER_ADMIN: 2}, \
-        {k: [n.text.split("\n")[0] for n in v] for k, v in got.items()}
+        {k: [e.name for e in v] for k, v in got.items()}
 
 
 def test_with_an_odd_v_there_is_never_a_tie(box, monkeypatch):
     c = _Cand(box, monkeypatch, members=["b", "a", "b1", "b2"])
     c.own("see")
     c.view(1, "uns")
-    acts = c.tick() + c.run(T_TIE * 3)
-    assert not _tie_notes(acts) and not c.s.rsv_get("rsv_qlog").get("tie"), "ничья при нечётном v"
+    c.tick()
+    c.run(T_TIE * 3)
+    assert not _tie_notes(c.s) and not c.s.rsv_get("rsv_qlog").get("tie"), "ничья при нечётном v"
 
 
 def test_a_leftover_act_off_in_the_settings_does_not_silence_the_alarm(c):
     """Ключа `quorum.act` больше нет: оставшийся в чьём-то reserve.yaml `false`
     (перенесён из app.yaml) не читается — решения по кворуму идут всегда, тревога ничьей тоже."""
     settings.set_value("reserve.quorum.act", False)
-    acts = c.tie() + c.run(T_TIE + 5)
-    assert set(_tie_notes(acts)) == {config.ADMIN_ID, rc.PEER_ADMIN}, "прежний act=false заглушил тревогу ничьей"
+    c.tie()
+    c.run(T_TIE + 5)
+    assert set(_tie_notes(c.s)) == {config.ADMIN_ID, rc.PEER_ADMIN}, "прежний act=false заглушил тревогу ничьей"
 
 
 # ── лидер ───────────────────────────────────────────────────────────────────
@@ -348,29 +376,33 @@ def ld(mv, monkeypatch):
 
 
 def test_the_leader_at_a_tie_tells_its_admin_by_name_once_after_t_tie(ld):
-    acts = ld.tie() + ld.run(T_TIE - 10)
-    assert not _tie_notes(acts), "Т-К5 раньше T_tie"
-    acts = ld.run(15)
-    got = _tie_notes(acts)
+    ld.tie()
+    ld.run(T_TIE - 10)
+    assert not _tie_notes(ld.s), "Т-К5 раньше T_tie"
+    ld.run(15)
+    got = _tie_notes(ld.s)
     assert list(got) == [config.ADMIN_ID] and len(got[config.ADMIN_ID]) == 1, f"Т-К5: {got}"
     n = got[config.ADMIN_ID][0]
-    assert n.force_sound, "Т-К5 без звука"
-    assert "«Beta»" in n.text and "«Шлюз 1»" in n.text, f"видящие не названы: {n.text}"
-    assert "«Шлюз 2»" in n.text and "«Шлюз 3»" in n.text, f"не видящие не названы: {n.text}"
-    assert "на связи 3 устройства, трафик идёт" in n.text, f"своя справка не в Т-К5: {n.text}"
-    assert "«🔀 Переезд на «Beta»»" in n.text
-    assert not _tie_notes(ld.run(600)), "Т-К5 повторяется, пока ничья держится"
+    assert n.urgency == "critical" and n.variant == "leader", "Т-К5 без звука"
+    f = n.fields
+    assert f["me"] == str(config.SERVER_NAME) and f["peer"] == "Beta", f
+    assert "Beta" in f["see"] and "Шлюз 1" in f["see"], f"видящие не названы: {f}"
+    assert sorted(f["no"]) == ["Шлюз 2", "Шлюз 3"], f"не видящие не названы: {f}"
+    assert (f["online"], f["flow"]) == (3, True) and "info_by" not in f, f"своя справка не в Т-К5: {f}"
+    ld.run(600)
+    assert not _tie_notes(ld.s), "Т-К5 повторяется, пока ничья держится"
 
 
 def test_the_leader_tie_alarm_has_the_move_and_reserve_buttons(ld):
     """Т-К5 — кнопки «🔀 Переезд на «Beta»» и «🛟 Резерв»:
     админ, у которого VPN не доходит до пользователей, переводит их из тревоги."""
-    from awgbot.bot import notifier
+    from awgbot.bot.events import markup
     ld.tie()
-    n = _tie_notes(ld.run(T_TIE + 5))[config.ADMIN_ID][0]
-    assert n.keyboard == "quorum_tie", f"Т-К5 без своей клавиатуры: keyboard={n.keyboard!r}"
-    assert n.keyboard_arg == ld.s.reserve_peer_name(), "клавиатура Т-К5 не знает имени второго сервера"
-    labels = [b.text for row in notifier.note_markup(n).inline_keyboard for b in row]
+    ld.run(T_TIE + 5)
+    n = _tie_notes(ld.s)[config.ADMIN_ID][0]
+    assert n.actions == ("do:move",), f"Т-К5 без своей клавиатуры: {n.actions!r}"
+    assert n.fields["peer"] == ld.s.reserve_peer_name(), "клавиатура Т-К5 не знает имени второго сервера"
+    labels = [b.text for row in markup.of(n.actions, n.fields).inline_keyboard for b in row]
     assert f"🔀 Переезд на «{ld.s.reserve_peer_name()}»" in labels and "🛟 Резерв" in labels, labels
 
 
@@ -379,14 +411,16 @@ def test_the_leader_all_clear_after_tie_clear_s_once(ld):
     ld.run(T_TIE + 5)
     ld.yes = ["b", "a1", "a2"]
     ld.gw_view(2, "see")
-    acts = ld.run(CLEAR - 10)
-    assert not _tie_notes(acts, ev.evt_reserveQuorum_tie_over), "отбой Т-К6 раньше tie_clear_s"
-    acts = ld.run(20)
-    got = _tie_notes(acts, ev.evt_reserveQuorum_tie_over)
+    ld.run(CLEAR - 10)
+    assert not _tie_notes(ld.s, ev.evt_reserveQuorum_tie_over), "отбой Т-К6 раньше tie_clear_s"
+    ld.run(20)
+    got = _tie_notes(ld.s, ev.evt_reserveQuorum_tie_over)
     assert list(got) == [config.ADMIN_ID] and len(got[config.ADMIN_ID]) == 1, got
-    assert got[config.ADMIN_ID][0].force_sound
-    assert "видят 3 из 4" in got[config.ADMIN_ID][0].text, got[config.ADMIN_ID][0].text
-    assert not _tie_notes(ld.run(300), ev.evt_reserveQuorum_tie_over), "Т-К6 повторяется"
+    assert got[config.ADMIN_ID][0].urgency == "critical"
+    assert got[config.ADMIN_ID][0].fields == {"server": str(config.SERVER_NAME), "yes": 3, "voters": 4, "mine": True}, \
+        got[config.ADMIN_ID][0].fields
+    ld.run(300)
+    assert not _tie_notes(ld.s, ev.evt_reserveQuorum_tie_over), "Т-К6 повторяется"
 
 
 def test_the_leader_tells_a_new_episode_again(ld):
@@ -397,15 +431,17 @@ def test_the_leader_tells_a_new_episode_again(ld):
     ld.run(CLEAR + 10)
     ld.yes = ["b", "a1"]
     ld.run(W + 5)                                         # «да» шлюза 2 вышло из окна
-    acts = ld.tie() + ld.run(T_TIE + 5)
-    assert len(_tie_notes(acts).get(config.ADMIN_ID, [])) == 1, "второй эпизод ничьей у лидера без Т-К5"
+    _took(ld.s)
+    ld.tie()
+    ld.run(T_TIE + 5)
+    assert len(_tie_notes(ld.s).get(config.ADMIN_ID, [])) == 1, "второй эпизод ничьей у лидера без Т-К5"
 
 
 def test_a_silent_voter_is_no_tie_for_the_leader(ld):
     """«Нет» лидер знает только по копиям qview; молчащий — не «нет»."""
     ld.gw_view(2, "uns")
-    acts = ld.run(T_TIE * 2)
-    assert not _tie_notes(acts), "лидер счёл молчащий шлюз за «нет» и объявил ничью"
+    ld.run(T_TIE * 2)
+    assert not _tie_notes(ld.s), "лидер счёл молчащий шлюз за «нет» и объявил ничью"
 
 
 def test_the_card_shows_the_tie_line_and_the_move_dialog_the_count(ld):

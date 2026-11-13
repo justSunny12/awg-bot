@@ -53,6 +53,15 @@ def server(agent: "Agent") -> dict[str, AfterAck]:
         def trial_told(ev: Event) -> None:
             firewall.told(int(str(ev.fields["trial"])))
         table["firewall.trial_told"] = trial_told
+    reserve = agent.reserve
+    if reserve is not None:
+        # перенос своего хвоста: его отметка снимается доставкой сводки (номер отметки — в поле `mid`);
+        # у сводок хвоста второй стороны и правок бота на резерве отметки нет — снимать нечего
+        def own_moved_done(ev: Event) -> None:
+            mid = ev.fields.get("mid")
+            if mid:
+                reserve.ns._own_moved_done(str(mid))
+        table["reserve.own_moved_done"] = own_moved_done
     return table
 
 

@@ -100,6 +100,7 @@ def test_after_force_home_and_an_empty_reserve_the_own_tail_is_moved_here(duo):
     и отложенных ключей нет, Т-Ж5 «перенесены после возврата»."""
     ids = _tail_left_behind(duo)
     rm.st_in(duo.a, caps=JCAPS, jrn={"keep": duo.b.reserve_keep_view()}, **{"in": "idle"})
+    eventkit.take(duo.a)
     acts = duo.a.reserve_out_tick()
     assert duo.a.reserve_out() == "home" and not duo.a.rsv_get("rsv_out").get("await_merge"), acts
     assert "Вера" in _names(duo.a.db), f"свой хвост остался откачен после возврата без резерва: {acts}"
@@ -107,9 +108,10 @@ def test_after_force_home_and_an_empty_reserve_the_own_tail_is_moved_here(duo):
     assert duo.a.rsv_get("rsv_tail") == {}
     assert (duo.a.db.get_state("rsv_tail_keys") or "") == "", "отложенные ключи хвоста не сняты"
     assert _priv(duo.a.db, ids["vera_dev"]) == "DUMMY-priv-vera", "закрытый ключ устройства из хвоста не вернулся"
-    tj5 = eventkit.of(rm.notices(acts), ev.evt_reserveJournal_tail_moved, "self")
-    assert len(tj5) == 1, eventkit.names(rm.notices(acts))
-    assert rm.notices(duo.a.reserve_out_tick()) == [], "Т-Ж5 повторилось на следующем такте"
+    assert not eventkit.of(rm.notices(acts), ev.evt_reserveJournal_tail_moved), eventkit.names(rm.notices(acts))
+    tj5 = [e for e in eventkit.take(duo.a) if e.kind == ev.evt_reserveJournal_tail_moved and e.variant == "self"]
+    assert len(tj5) == 1, tj5
+    assert rm.notices(duo.a.reserve_out_tick()) == [] and not eventkit.take(duo.a), "Т-Ж5 повторилось на следующем такте"
 
 
 def test_after_the_stuck_webhook_was_taken_the_own_tail_is_moved_here(duo):
@@ -160,8 +162,11 @@ def test_a_failing_own_tail_move_is_retried_each_minute_and_told_once_after_five
     assert len(failed) == 1 and "database is locked" in failed[0].fields["reason"], eventkit.said(duo.a)
     assert (failed[0].role, failed[0].fields["peer"]) == ("admin", duo.a.reserve_peer_name()), failed[0]
     monkeypatch.setattr(duo.a.db, "jrn_rebase", real)
+    eventkit.take(duo.a)
     ok = rm.notices(duo.a.reserve_out_tick())
-    assert "Вера" in _names(duo.a.db) and eventkit.of(ok, ev.evt_reserveJournal_tail_moved, "self"), eventkit.names(ok)
+    said = [e.name for e in eventkit.take(duo.a)]
+    assert "Вера" in _names(duo.a.db) and ev.name(ev.evt_reserveJournal_tail_moved, "self") in said, \
+        (eventkit.names(ok), said)
 
 
 # ── точка гостя дальше моих номеров — пропажа питания после отправки ────────

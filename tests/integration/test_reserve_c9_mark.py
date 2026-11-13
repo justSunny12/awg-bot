@@ -255,10 +255,13 @@ def test_back_at_the_live_guest_after_a_failed_move_brings_its_edits_as_the_c9_t
     assert duo.b.reserve_in() == "relay"
     # живой st резерва без гостя после моего перехода домой — отметка снята фактом
     duo.b.__dict__.pop("_rsv_guest_jrn", None)
+    eventkit.take(duo.a)
     with caplog.at_level(logging.INFO):
         rm.st_in(duo.a, caps=JCAPS, jrn={"keep": duo.b.reserve_keep_view()}, **{"in": "relay"})
         notes = duo.a.reserve_out_tick()
     assert duo.a.rsv_get("rsv_c9") == {}, "отметка С9 стоит, хотя гостя у резерва больше нет"
     lines = [r.getMessage() for r in caplog.records if "отметка С9 снята (перенесено " in r.getMessage()]
     assert lines and "(перенесено 0)" not in lines[0], lines   # число — событий, не профилей (стенд ждёт эту строку)
-    assert eventkit.of(rm.notices(notes), ev.evt_reserveJournal_tail_moved, "c9"), eventkit.names(rm.notices(notes))
+    assert not eventkit.of(rm.notices(notes), ev.evt_reserveJournal_tail_moved), eventkit.names(rm.notices(notes))
+    said = [e.name for e in eventkit.take(duo.a)]
+    assert ev.name(ev.evt_reserveJournal_tail_moved, "c9") in said, said

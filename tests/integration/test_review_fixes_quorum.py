@@ -41,7 +41,7 @@ from tests import eventkit
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
 from tests.integration import _reserve_quorum_common as qc
-from tests.integration._reserve_vote_common import (ASK, RF, T_UP, Cand as _Cand, box, gw_sent, notes, sent)
+from tests.integration._reserve_vote_common import (ASK, RF, T_UP, Cand as _Cand, box, gw_sent, sent, took)
 from tests.integration.test_reserve_quorum_tie import T_TIE, _Cand as _TieCand, _Lead as _TieLead
 
 pytestmark = pytest.mark.integration
@@ -327,8 +327,8 @@ def tl(mv, monkeypatch):
 def test_a_candidate_tie_does_not_overwrite_the_leader_tie(tc):
     tc.s.rsv_update("rsv_qlog", tie_lead=dict(LEAD_TIE))
     tc.tie()
-    acts = tc.run(T_TIE + 5)
-    assert eventkit.of(notes(acts), ev.evt_reserveQuorum_tie, "candidate"), "подготовка: тревоги ничьей кандидата нет"
+    tc.run(T_TIE + 5)
+    assert eventkit.of(took(tc.s), ev.evt_reserveQuorum_tie, "candidate"), "подготовка: тревоги ничьей кандидата нет"
     log = tc.s.rsv_get("rsv_qlog")
     assert log.get("tie_lead") == LEAD_TIE, f"ничья кандидата затёрла ничью лидера: {log.get('tie_lead')}"
     assert (log.get("tie_cand") or {}).get("told") is True, f"ничья кандидата не записана своей записью: {log}"
@@ -338,8 +338,9 @@ def test_a_candidate_tie_does_not_overwrite_the_leader_tie(tc):
 
 def test_a_leader_tie_does_not_overwrite_the_candidate_tie(tl):
     tl.s.rsv_update("rsv_qlog", tie_cand=dict(CAND_TIE))
-    acts = tl.tie() + tl.run(T_TIE + 10)
-    assert eventkit.of(notes(acts), ev.evt_reserveQuorum_tie, "leader"), "подготовка: Т-К5 нет"
+    tl.tie()
+    tl.run(T_TIE + 10)
+    assert eventkit.of(took(tl.s), ev.evt_reserveQuorum_tie, "leader"), "подготовка: Т-К5 нет"
     log = tl.s.rsv_get("rsv_qlog")
     assert log.get("tie_cand") == CAND_TIE, f"ничья лидера затёрла ничью кандидата: {log.get('tie_cand')}"
     assert (log.get("tie_lead") or {}).get("told") is True, f"ничья лидера не записана своей записью: {log}"
@@ -351,7 +352,8 @@ def test_a_leader_tie_mark_does_not_silence_a_new_candidate_tie(tc):
     tc.s.rsv_update("rsv_qlog", tie_lead=dict(LEAD_TIE))
     tc.s.__dict__.pop("_rsv_qcand", None)                    # перезапуск: машина кандидата заново
     tc.tie()
-    assert eventkit.of(notes(tc.run(T_TIE + 5)), ev.evt_reserveQuorum_tie, "candidate"), "отметка ничьей лидера заглушила тревогу кандидата"
+    tc.run(T_TIE + 5)
+    assert eventkit.of(took(tc.s), ev.evt_reserveQuorum_tie, "candidate"), "отметка ничьей лидера заглушила тревогу кандидата"
 
 
 def test_after_a_restart_the_candidate_takes_its_tie_mark_from_its_own_record(tc):
@@ -359,15 +361,17 @@ def test_after_a_restart_the_candidate_takes_its_tie_mark_from_its_own_record(tc
     tc.s.__dict__.pop("_rsv_qcand", None)
     tc.tie()
     assert tc.s._qcand.tie_told is True, "после перезапуска отметка ничьей кандидата не восстановлена"
-    assert not eventkit.of(notes(tc.run(T_TIE + 30)), ev.evt_reserveQuorum_tie), "тревога того же эпизода повторилась"
+    tc.run(T_TIE + 30)
+    assert not eventkit.of(took(tc.s), ev.evt_reserveQuorum_tie), "тревога того же эпизода повторилась"
 
 
 def test_after_a_restart_the_leader_takes_its_tie_mark_from_its_own_record(tl):
     tl.s.rsv_update("rsv_qlog", tie_lead=dict(LEAD_TIE))
     tl.s.__dict__.pop("_quo_ltie", None)
-    acts = tl.tie() + tl.run(T_TIE + 30)
+    tl.tie()
+    tl.run(T_TIE + 30)
     assert tl.s.__dict__["_quo_ltie"]["told"] is True, "после перезапуска отметка ничьей лидера не восстановлена"
-    assert not eventkit.of(notes(acts), ev.evt_reserveQuorum_tie), "Т-К5 того же эпизода повторился после перезапуска"
+    assert not eventkit.of(took(tl.s), ev.evt_reserveQuorum_tie), "Т-К5 того же эпизода повторился после перезапуска"
 
 
 # ── v = 1 не держит «решено» ────────────────────────────────────────────────

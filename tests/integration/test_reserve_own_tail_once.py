@@ -59,13 +59,17 @@ def _break(duo, mp, who, where: str) -> None:
 
 
 def _guest_notes(duo) -> list:
-    """Сводки гостя к доставке; доставлено — подтверждение (как у отправителя уведомлений)."""
+    """Сводки гостя к доставке; доставлено — подтверждение: у уведомления — его отметка (как у
+    отправителя уведомлений), у события очереди гостя — исход «доставлено» (действие после доставки)."""
     with duo.as_guest():
         notes = duo.g.guest_jrn_notes()
         for n in notes:
             if n.on_sent is not None:
                 n.on_sent()
-    return [n for n in notes if n.kind in _TAIL_NOTES]
+        evs = eventkit.queued(duo.g)
+        for e in evs:
+            eventkit.ack(duo.g, e)
+    return [n for n in notes + evs if n.kind in _TAIL_NOTES]
 
 
 def _count(db, *want: str) -> dict:
@@ -104,12 +108,14 @@ def test_the_open_tail_is_moved_once_after_a_break_past_the_commit(duo, monkeypa
 
 
 def test_the_open_tail_summary_survives_a_guest_restart(duo, monkeypatch):
-    """Сводка не доставлена (процесс гостя погиб) — новый процесс отдаёт её же, один раз."""
+    """Сводка не доставлена (процесс гостя погиб) — новый процесс отдаёт её же, один раз (числом —
+    событием в очереди гостя: она в его базе и переживает процесс)."""
     _layout(duo, monkeypatch, "wait")
     _reopen(duo)
     _tick(duo)
     with duo.as_guest():
-        assert [n.kind for n in duo.g.guest_jrn_notes()], "условие: сводка собрана"
+        duo.g.guest_jrn_notes()
+        assert eventkit.queued(duo.g, ev.evt_reserveJournal_tail_moved), "условие: сводка собрана"
     _restart_guest(duo)
     _tick(duo)
     notes = _guest_notes(duo)
@@ -176,11 +182,14 @@ def test_the_primarys_own_tail_is_moved_once_after_a_break_past_the_commit(duo, 
                 for n in act[1]:                                  # доставлено — подтверждение, как у отправителя
                     if n.on_sent is not None:
                         n.on_sent()
+        for e in eventkit.queued(duo.a):                          # событие сводки — доставлено
+            if e.kind in _TAIL_NOTES:
+                notes.append(e)
+                eventkit.ack(duo.a, e)
     assert _count(duo.a.db, "Вера") == {"Вера": 1}, names(duo.a.db)
     assert orphans(duo.a.db) == []
     assert duo.a.db.jrn_tail_rows(("wait", "hold")) == [] and duo.a.rsv_get("rsv_tail") == {}
     assert duo.a.rsv_get("rsv_tail_moved") == {}, "отметка переноса осталась"
     assert "DUMMY-pub-vera" in duo.fake.peers, "пир перенесённого устройства не поставлен"
     tails = [n for n in notes if n.kind in _TAIL_NOTES]
-    assert [(n.kind, n.variant) for n in tails] == [(ev.evt_reserveJournal_tail_moved, "self")], \
-        eventkit.names(notes)
+    assert [(n.kind, n.variant) for n in tails] == [(ev.evt_reserveJournal_tail_moved, "self")], tails

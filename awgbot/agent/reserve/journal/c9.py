@@ -106,9 +106,9 @@ def _c9_unsaid(c9: dict) -> list[dict]:
     return (chain + ([own] if own else []))[-PREV_MAX:]
 
 def _c9_summary_notes(self, s: dict) -> list[Notification]:
-    """Сводка одной отметки (Т-Ж5 или сводное с заменённым), с непереданным хвостом из открытия."""
-    notes = self._tail_notes("c9", int(s.get("moved") or 0), list(s.get("disputed") or []), int(s.get("total") or 0))
-    return self._c9_unmoved_notes(notes, s.get("unmoved"))
+    """Сводка одной отметки (Т-Ж5 — событием, или сводное с заменённым), с непереданным хвостом из открытия."""
+    return self._tail_notes("c9", int(s.get("moved") or 0), list(s.get("disputed") or []), int(s.get("total") or 0),
+                            unmoved=s.get("unmoved"))
 
 def _c9_prev_notes(self, c9: dict) -> list[Notification]:
     """Сводки заменённых отметок, которые несёт `c9` (`prev`), — по порядку, старшие первыми."""

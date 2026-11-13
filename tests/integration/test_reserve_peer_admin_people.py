@@ -72,6 +72,25 @@ def _code(services) -> dict:
     return dict(services.rsv_get("rsv_view").get("code") or {})
 
 
+def _step_to(services, step, kind: str, variant: str | None = None) -> tuple[list, list[int]]:
+    """Шаг и его события `kind` (варианта): сами события (вариант, роль, кнопки, срочность) и аккаунты,
+    куда их доставил интерфейс; прочие события шага снимаются молча, выпущенное до шага — не его."""
+    import asyncio
+    from tests.conftest import FakeBot
+    eventkit.take(services)
+    out = step()
+    assert not [a for a in out or [] if a and a[0] == "notify"], "и событием, и уведомлением"
+    got = []
+    for e in eventkit.queued(services):
+        if e.kind == kind and (variant is None or e.variant == variant):
+            got.append(e)
+        else:
+            eventkit.ack(services, e, "failed_other")
+    bot = FakeBot()
+    asyncio.run(eventkit.deliver(services, bot))
+    return got, sorted(r[1] for r in bot.records if r[0] == "send_message")
+
+
 # ── один человек на обоих серверах ───────────────────────────────────────────
 
 def test_one_person_with_another_main_account_there_is_the_admin_here(shared):
@@ -99,18 +118,21 @@ def test_another_person_is_not_the_admin_here(two_accounts):
 
 
 def test_the_code_request_of_one_person_comes_to_his_admin_chat_with_the_button(shared):
-    notes = eventkit.of(_open_window(shared), ev.evt_reserveQuorum_code_needed)
-    assert [(n.tg_id, n.variant, n.keyboard) for n in notes] == [(ADMIN, "at_reserve", "peer_code")], notes
+    got, to = _step_to(shared, lambda: _open_window(shared), ev.evt_reserveQuorum_code_needed)
+    assert [(e.variant, e.role, e.actions, e.urgency) for e in got] == \
+        [("at_reserve_same", "admin", ("do:enter_code",), "critical")] and to == [ADMIN], (got, to)
     assert _code(shared)["told"] is True
     shared.reserve_code_window_set(False, by="quorum")
-    again = eventkit.of(_open_window(shared), ev.evt_reserveQuorum_code_needed)
-    assert [(n.tg_id, n.keyboard) for n in again] == [(ADMIN, "peer_code")], "повтор эпизода ушёл не в его чат"
+    again, to = _step_to(shared, lambda: _open_window(shared), ev.evt_reserveQuorum_code_needed)
+    assert [(e.role, e.actions, e.urgency) for e in again] == [("admin", ("do:enter_code",), "silent")] and to == [ADMIN], \
+        "повтор эпизода ушёл не в его чат"
 
 
 def test_the_window_closing_for_one_person_goes_to_his_admin_chat(shared):
     _open_window(shared)
-    acts = shared.reserve_code_window_set(False, by="link")
-    assert eventkit.to(acts, ev.evt_reserveQuorum_code_window_closed) == [ADMIN]
+    got, to = _step_to(shared, lambda: shared.reserve_code_window_set(False, by="link"),
+                       ev.evt_reserveQuorum_code_window_closed)
+    assert [e.role for e in got] == ["admin"] and to == [ADMIN], (got, to)
 
 
 def test_the_code_is_taken_from_any_account_of_one_person_here(shared):
@@ -154,16 +176,16 @@ def test_a_record_of_the_prior_form_counts_the_main_binding_as_opened(two_accoun
 
 def test_the_code_request_goes_to_the_account_that_opened_the_bot(two_accounts):
     two_accounts.reserve_peer_admin_opened(SECOND)
-    acts = _open_window(two_accounts)
-    assert eventkit.to(acts, ev.evt_reserveQuorum_code_needed, "at_primary") == [SECOND]
-    assert eventkit.to(acts, ev.evt_reserveQuorum_code_needed, "at_reserve") == [ADMIN]
+    got, to = _step_to(two_accounts, lambda: _open_window(two_accounts), ev.evt_reserveQuorum_code_needed)
+    assert [(e.variant, e.role) for e in got] == [("at_reserve", "admin"), ("at_primary", "peer_admin")], got
+    assert to == sorted([ADMIN, SECOND]), to
     assert _code(two_accounts)["told"] is True
 
 
 def test_nobody_opened_the_bot_nobody_is_called_and_the_admin_is_not_told_otherwise(two_accounts):
-    acts = _open_window(two_accounts)
-    assert not eventkit.of(acts, ev.evt_reserveQuorum_code_needed, "at_primary")
-    assert eventkit.to(acts, ev.evt_reserveQuorum_code_needed, "at_reserve") == [ADMIN]
+    got, to = _step_to(two_accounts, lambda: _open_window(two_accounts), ev.evt_reserveQuorum_code_needed)
+    assert [(e.variant, e.role) for e in got] == [("at_reserve", "admin")] and to == [ADMIN], (got, to)
+    assert got[0].fields["peer_told"] is False, got[0].fields
     assert _code(two_accounts)["told"] is False
 
 
@@ -171,26 +193,29 @@ def test_the_window_opened_again_calls_the_account_that_opened_the_bot_since(two
     _open_window(two_accounts)
     two_accounts.reserve_code_window_set(False, by="quorum")
     two_accounts.reserve_peer_admin_opened(SECOND)
-    acts = _open_window(two_accounts)                     # тот же эпизод: теперь есть кому
-    got = eventkit.of(acts, ev.evt_reserveQuorum_code_needed, "at_primary")
-    assert [(n.tg_id, n.force_sound) for n in got] == [(SECOND, True)], got
+    got, to = _step_to(two_accounts, lambda: _open_window(two_accounts),   # тот же эпизод: теперь есть кому
+                       ev.evt_reserveQuorum_code_needed, "at_primary")
+    assert [(e.role, e.urgency) for e in got] == [("peer_admin", "critical")] and to == [SECOND], (got, to)
 
 
 def test_the_window_closing_and_the_code_outcome_go_to_the_accounts_that_opened(two_accounts):
     two_accounts.reserve_peer_admin_opened(SECOND)
     _open_window(two_accounts)
-    acts = two_accounts.reserve_code_window_set(False, by="seen")
-    assert eventkit.to(acts, ev.evt_reserveQuorum_code_window_closed) == [SECOND]
+    got, to = _step_to(two_accounts, lambda: two_accounts.reserve_code_window_set(False, by="seen"),
+                       ev.evt_reserveQuorum_code_window_closed)
+    assert [e.role for e in got] == ["peer_admin"] and to == [SECOND], (got, to)
     two_accounts.rsv_update("rsv_view", code={"pending": True, "open": False})
-    acts = two_accounts.reserve_code_failed("ключ пакета не снялся")
-    assert eventkit.to(acts, ev.evt_reserveQuorum_code_wrong) == [SECOND]
+    got, to = _step_to(two_accounts, lambda: two_accounts.reserve_code_failed("ключ пакета не снялся"),
+                       ev.evt_reserveQuorum_code_wrong)
+    assert [e.role for e in got] == ["peer_admin"] and to == [SECOND], (got, to)
 
 
 def test_the_code_outcome_without_anyone_who_opened_goes_to_the_main_binding(two_accounts):
     """Итог кода — как до перечня открывших: код ввели в чате роли, адресат есть всегда."""
     two_accounts.rsv_update("rsv_view", code={"pending": True, "open": False})
-    acts = two_accounts.reserve_code_failed("процесс открытия отказал")
-    assert eventkit.to(acts, ev.evt_reserveQuorum_code_open_failed) == [PEER_ADMIN]
+    got, to = _step_to(two_accounts, lambda: two_accounts.reserve_code_failed("процесс открытия отказал"),
+                       ev.evt_reserveQuorum_code_open_failed)
+    assert [e.role for e in got] == ["peer_admin"] and to == [PEER_ADMIN], (got, to)
 
 
 def _tie(**over):
@@ -201,16 +226,18 @@ def _tie(**over):
 
 def test_the_tie_alarm_and_its_end_go_to_the_accounts_that_opened(two_accounts):
     two_accounts.reserve_peer_admin_opened(SECOND)
-    acts = two_accounts.reserve_quorum_tie(_tie(), 0.0)
-    assert eventkit.to(acts, ev.evt_reserveQuorum_tie, "candidate") == [ADMIN, SECOND]
-    over = two_accounts.reserve_quorum_tie_over(_tie())
-    assert sorted(eventkit.to(over, ev.evt_reserveQuorum_tie_over)) == sorted([ADMIN, SECOND])
+    got, to = _step_to(two_accounts, lambda: two_accounts.reserve_quorum_tie(_tie(), 0.0), ev.evt_reserveQuorum_tie,
+                       "candidate")
+    assert [e.role for e in got] == ["admin", "peer_admin"] and to == sorted([ADMIN, SECOND]), (got, to)
+    got, to = _step_to(two_accounts, lambda: two_accounts.reserve_quorum_tie_over(_tie()), ev.evt_reserveQuorum_tie_over)
+    assert [e.role for e in got] == ["admin", "peer_admin"] and to == sorted([ADMIN, SECOND]), (got, to)
 
 
 def test_the_tie_alarm_of_one_person_is_one_message(shared):
-    acts = shared.reserve_quorum_tie(_tie(), 0.0)
-    assert eventkit.to(acts, ev.evt_reserveQuorum_tie, "candidate") == [ADMIN]
-    assert eventkit.to(shared.reserve_quorum_tie_over(_tie()), ev.evt_reserveQuorum_tie_over) == [ADMIN]
+    got, to = _step_to(shared, lambda: shared.reserve_quorum_tie(_tie(), 0.0), ev.evt_reserveQuorum_tie, "candidate")
+    assert [e.role for e in got] == ["admin"] and to == [ADMIN], (got, to)
+    got, to = _step_to(shared, lambda: shared.reserve_quorum_tie_over(_tie()), ev.evt_reserveQuorum_tie_over)
+    assert [e.role for e in got] == ["admin"] and to == [ADMIN], (got, to)
 
 
 def _enabled_to(services, line) -> tuple[list[str], list[int]]:

@@ -38,7 +38,7 @@ from awgbot.infra import rsvzone
 from awgbot.util import timeutil
 
 from tests.integration import _reserve_common as rc
-from tests.integration._reserve_vote_common import (ASK, NEED2, T_UP, Cand, box, gw_sent, notes)
+from tests.integration._reserve_vote_common import (ASK, NEED2, T_UP, Cand, box, gw_sent, notes, took)
 
 pytestmark = pytest.mark.integration
 rsv = rc.rsv
@@ -94,9 +94,10 @@ def test_in_relay_the_code_window_outside_a_decision_opens(c):
     for slot in (1, 2):
         c.b.gone(slot)
     c.own("uns")
-    acts = c.tick()
+    took(c.s)
+    c.tick()
     assert c.s.reserve_code_window()["open"], "в relay окно кода вне решения не открылось"
-    assert notes(acts), "в relay окно кода открыто без Т-К21"
+    assert took(c.s), "в relay окно кода открыто без Т-К21"
 
 
 def test_in_relay_the_quiet_code_window_of_a_tie_opens(c):
@@ -227,9 +228,11 @@ def test_the_code_window_outside_a_decision_needs_the_open_preconditions(c, what
     for slot in (1, 2):
         c.b.gone(slot)
     c.own("uns")
+    took(c.s)
     acts = c.tick() + c.run(30)
     assert not c.s.reserve_code_window()["open"], f"{what}: окно кода открыто, а код ничего не откроет"
-    assert not notes(acts), f"{what}: «введите код» при невыполнимых предусловиях: {[n.text[:60] for n in notes(acts)]}"
+    said = took(c.s)
+    assert not notes(acts) and not said, f"{what}: «введите код» при невыполнимых предусловиях: {said}"
 
 
 def test_the_code_window_outside_a_decision_opens_once_the_block_is_gone(c):
@@ -419,10 +422,13 @@ def test_diverging_digits_switch_the_candidate_off_and_leave_the_link_signal(c):
     assert not gw_sent(acts, "qtake") and not gw_sent(acts, "qask"), "цифры расходятся, а кандидат решает по своим"
     assert c.s.__dict__.get("_rsv_qcand") is None
     c.b.primary(False, since=timeutil.now_iso())
-    acts = c.run(T_UP + 10) + c.s.reserve_code_link_watch()
+    took(c.s)
+    c.run(T_UP + 10)
+    c.s.reserve_code_link_watch()
     assert c.s.reserve_code_window()["open"], "цифры расходятся — запасного окна кода по линку пары нет"
-    texts = [n.text for n in notes(acts)]
-    assert any("конфигурация параметров резервирования не синхронизирована" in t for t in texts), f"в Т-К21д нет причины: {texts}"
+    said = took(c.s)
+    # причина «параметры резервирования не синхронизированы» — кодом; слова у шаблона
+    assert any(n.fields.get("off") == "timing" for n in said), f"в Т-К21д нет причины: {said}"
 
 
 # ── согласие лидера на просьбу — по st.out ──────────────────────────────────

@@ -11,7 +11,9 @@ tail_notes.py — часть пакета journal (см. __init__): уведом
 ссылками или экранированным текстом, чьё значение осталось и чьё заменено (`won`
 записи), кто занял уникальное; весь список — снимком в базе этого бота (у основы
 он переживает `--wipe` резерва), хвост — ссылкой на него. Тексты —
-notices/reserve_tail; вариант: `crash` — мой хвост после аварии, `c9` — правки
+notices/reserve_tail. Т-Ж5 числом — событием (`tail_moved`, у переноса своего хвоста — с
+отметкой переноса `mid`: её снимает доставка); сводное — уведомлением: его хвост — ссылка
+на снимок списка в базе этого бота. Вариант: `crash` — мой хвост после аварии, `c9` — правки
 бота на резерве, `self` — свой хвост перенесён здесь, `rearm` — свой хвост
 гостевого экземпляра, которому вернули право записи, `open` — свой хвост
 гостевого экземпляра, отложенный открытием по журналу. Имена сторон у гостя — из
@@ -62,16 +64,30 @@ def _tail_names(self) -> tuple[str, str]:
     return self.reserve_peer_name(), ""
 
 
+def nothing_moved(moved: int, disputed: list[dict], total: int) -> bool:
+    """Сказать о переносе нечего: ничего не перенесено и спорного нет."""
+    return not moved and not disputed and not total
+
+
 def _tail_notes(self, variant: str, moved: int, disputed: list[dict], total: int,
-                lost: int | None = None) -> list[Notification]:
+                lost: int | None = None, *, mid: str = "", unmoved: object = None) -> list[Notification]:
     """`lost` — сколько заменено, если оно уже посчитано по полному списку (отметка своего
-    переноса хранит список обрезанным); не названо — считается по списку и `total`."""
+    переноса хранит список обрезанным); не названо — считается по списку и `total`. Спорного
+    нет — Т-Ж5 событием, ответ пуст; `mid` — отметка своего переноса, которую снимет его
+    доставка. `unmoved` — непереданный хвост гостя из открытия у сводки С9 (`_c9_unmoved_notes`):
+    у события — полем, у сводного — его строкой, а без сводки — отдельным уведомлением."""
     name, _own = self._tail_names()
     if not disputed and not total:
         if not moved:
-            return []
-        return [Notification(tg_id=int(config.ADMIN_ID), text=rt.tail_moved(variant, name, moved), silent=True,
-                             kind=ev.evt_reserveJournal_tail_moved, variant=variant)]
+            return [] if unmoved is None else self._c9_unmoved_notes([], unmoved)
+        fields: dict[str, object] = {"peer": name, "moved": int(moved)}
+        if mid:
+            fields["mid"] = mid
+        n = unmoved_count(unmoved)
+        if n:
+            fields["unmoved"] = n                         # строка о неприменённых правках — под сводкой С9
+        self.agent.events.emit(ev.evt_reserveJournal_tail_moved, variant, fields)
+        return []
     total = max(total, len(disputed))
     rows = [self._tail_line(d, variant) for d in disputed]
     lines = rows[:rt.TAIL_LINES_MAX]
@@ -88,8 +104,9 @@ def _tail_notes(self, variant: str, moved: int, disputed: list[dict], total: int
             more = more_line(total - len(lines), bot, param)
     text = rt.tail_replaced(variant, name, moved, lines, total, more,
                             replaced=replaced(disputed, total) if lost is None else int(lost))
-    return [Notification(tg_id=int(config.ADMIN_ID), text=text, silent=True, kind=ev.evt_reserveJournal_tail_replaced,
-                         variant=variant)]
+    notes = [Notification(tg_id=int(config.ADMIN_ID), text=text, silent=True, kind=ev.evt_reserveJournal_tail_replaced,
+                          variant=variant)]
+    return notes if unmoved is None else self._c9_unmoved_notes(notes, unmoved)
 
 def _c9_unmoved_notes(self, notes: list[Notification], unmoved: object) -> list[Notification]:
     """Отметка С9 закрыта, а гость, остановленный `back` основы, не перенёс хвост из открытия

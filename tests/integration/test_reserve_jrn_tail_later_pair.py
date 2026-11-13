@@ -159,6 +159,7 @@ def test_a_guest_base_value_without_a_primary_decision_stays_and_is_told_once(du
         assert duo.gdb.get_client(cid).name == "Иван без события"
         notes = duo.g.guest_jrn_notes()
         assert duo.g.guest_jrn_notes() == [], "уведомление отдано дважды"
+        assert not eventkit.queued(duo.g, ev.evt_reserveJournal_tail_moved), "и сводным, и числом"
     assert eventkit.names(notes) == [ev.name(ev.evt_reserveJournal_tail_replaced, "rearm")], eventkit.names(notes)
     assert all(isinstance(n, Notification) and n.silent for n in notes)
 
@@ -184,8 +185,11 @@ def test_a_guest_tail_without_replacements_is_one_moved_notice(duo):
     with duo.as_guest():
         assert duo.g.guest_jrn_in("takeover", dict(REARM)) == [("jro", {"e": 0, "rearm": True})]
         assert duo.gdb.get_client(cid).name == "Иван гостя"
-        notes = duo.g.guest_jrn_notes()
-    assert eventkit.names(notes) == [ev.name(ev.evt_reserveJournal_tail_moved, "rearm")], eventkit.names(notes)
+        assert duo.g.guest_jrn_notes() == []
+        said = eventkit.queued(duo.g)
+    # число перенесённого — событием очереди гостя, с отметкой переноса (её снимет доставка)
+    assert [e.name for e in said] == [ev.name(ev.evt_reserveJournal_tail_moved, "rearm")], said
+    assert said[0].fields["mid"] and said[0].urgency == "silent", said[0]
 
 
 def test_the_guest_names_both_servers_from_its_state(duo):
@@ -209,14 +213,18 @@ def test_one_notice_per_transfer_whatever_is_replaced(mv, variant):
     rc.pair_row(mv.svc)
     rows = [{"kind": "column", "table": "clients", "col": "name", "tail": f"T{n}", "kept": f"H{n}", "client_id": None,
              "name": f"P{n}", "won": TAIL if n % 2 else HOLDER} for n in range(3)]
+    eventkit.take(mv.svc)
     replaced = mv.svc._tail_notes(variant, 4, rows, 3)
-    moved = mv.svc._tail_notes(variant, 4, [], 0)
+    assert not eventkit.take(mv.svc), "сводное — и событием числа"
+    assert mv.svc._tail_notes(variant, 4, [], 0) == [], "число — и уведомлением"
+    moved = eventkit.take(mv.svc)
     assert [(n.kind, n.variant) for n in replaced] == [(ev.evt_reserveJournal_tail_replaced, variant)]
-    assert [(n.kind, n.variant) for n in moved] == [(ev.evt_reserveJournal_tail_moved, variant)]
-    assert replaced[0].silent and moved[0].silent
+    assert [(n.kind, n.variant, n.role, n.fields) for n in moved] == \
+        [(ev.evt_reserveJournal_tail_moved, variant, "admin", {"peer": mv.svc.reserve_peer_name(), "moved": 4})], moved
+    assert replaced[0].silent and moved[0].urgency == "silent"
     lines = replaced[0].text.split("\n")[1:]
     assert len(lines) == 3, replaced[0].text
     for n, line in enumerate(lines):                       # заменённое — первым, оставшееся — вторым
         lose, win = (f"H{n}", f"T{n}") if n % 2 else (f"T{n}", f"H{n}")
         assert line.index(lose) < line.index(win), line
-    assert mv.svc._tail_notes(variant, 0, [], 0) == [], "пустой перенос — без уведомления"
+    assert mv.svc._tail_notes(variant, 0, [], 0) == [] and not eventkit.take(mv.svc), "пустой перенос — без уведомления"

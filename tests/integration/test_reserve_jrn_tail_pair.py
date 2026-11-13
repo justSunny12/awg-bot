@@ -435,14 +435,16 @@ def test_a_tail_never_taken_by_the_guest_is_moved_by_the_primary_after_the_retur
     поверх своей базы; Т-Ж5 «после возврата»."""
     _crash(duo, tail=_tail_vera, guest=lambda db, i: None)
     duo.a.rsv_update("rsv_tail", at=_ago(11))
+    eventkit.take(duo.a)
     notes = _return_to_done(duo)
     assert "Вера" in _names(duo.a.db), "свой хвост после возврата не перенесён"
     assert not duo.a.db.jrn_tail_rows(), "хвост остался"
-    texts = [n.text for n in notes]
-    head, n = texts[1].rsplit(": ", 1)
-    assert eventkit.names(notes)[1] == ev.name(ev.evt_reserveJournal_tail_moved, "self") and int(n) >= 1, \
-        f"Т-Ж5 своего хвоста не вторым сообщением или не тем вариантом: {texts}"
-    assert notes[1].silent
+    # итог возврата — уведомлением, Т-Ж5 числом — событием (выпущено следом за сборкой итога)
+    assert eventkit.names(notes)[0] == ev.name(ev.evt_reserveSwitch_returned) and \
+        not eventkit.of(notes, ev.evt_reserveJournal_tail_moved), eventkit.names(notes)
+    said = [e for e in eventkit.take(duo.a) if e.kind == ev.evt_reserveJournal_tail_moved]
+    assert [(e.variant, e.urgency) for e in said] == [("self", "silent")] and said[0].fields["moved"] >= 1, \
+        f"Т-Ж5 своего хвоста не тем вариантом: {said}"
 
 
 # ── отказ обновления ────────────────────────────────────────────────────────
@@ -554,10 +556,13 @@ def test_c9_without_disputes_is_one_quiet_tj5(duo):
     with duo.as_guest():
         duo.g.db.create_client("Ольга", 1, _START, _FUTURE, "INV-DUMMY-O")
     del ids
+    eventkit.take(duo.a)
     notes = _c9_return_done(duo)
-    tj5 = eventkit.of(notes, ev.evt_reserveJournal_tail_moved, "c9")
-    assert len(tj5) == 1 and notes.index(tj5[0]) == 1, eventkit.names(notes)
-    assert not eventkit.of(notes, ev.evt_reserveJournal_tail_replaced), eventkit.names(notes)
+    tj5 = [e for e in eventkit.take(duo.a) if e.kind == ev.evt_reserveJournal_tail_moved]
+    assert [(e.variant, e.urgency) for e in tj5] == [("c9", "silent")], tj5
+    assert eventkit.names(notes)[0] == ev.name(ev.evt_reserveSwitch_returned), eventkit.names(notes)
+    assert not eventkit.of(notes, ev.evt_reserveJournal_tail_replaced) and \
+        not eventkit.of(notes, ev.evt_reserveJournal_tail_moved), eventkit.names(notes)
 
 
 def test_c9_after_a_reserve_reboot_takes_the_guests_journal_from_its_disk(duo):

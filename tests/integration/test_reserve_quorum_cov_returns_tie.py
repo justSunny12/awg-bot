@@ -33,7 +33,7 @@ from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
 from tests.integration import _reserve_quorum as rq
 from tests.integration import _reserve_quorum_common as qc
-from tests.integration._reserve_vote_common import box, notes
+from tests.integration._reserve_vote_common import box, took
 from tests.integration.test_reserve_quorum_returns import T_UP, _Away, gwlink
 from tests.integration.test_reserve_quorum_tie import T_TIE, _Cand as _TieCand, _Lead as _TieLead
 
@@ -124,14 +124,15 @@ def tc(box, monkeypatch):
 
 def test_after_a_restart_the_candidate_does_not_repeat_the_tie_alarm_but_sends_the_all_clear(tc):
     tc.tie()
-    first = tc.run(T_TIE + 5)
-    assert eventkit.of(notes(first), ev.evt_reserveQuorum_tie, "candidate"), "подготовка: тревоги ничьей нет"
+    tc.run(T_TIE + 5)
+    assert eventkit.of(took(tc.s), ev.evt_reserveQuorum_tie, "candidate"), "подготовка: тревоги ничьей нет"
     tc.s.__dict__.pop("_rsv_qcand", None)                    # перезапуск: машина кандидата заново, отметка — на диске
-    again = tc.tie() + tc.run(T_TIE + 30)
-    assert not eventkit.of(notes(again), ev.evt_reserveQuorum_tie), "после перезапуска тревога того же эпизода повторилась"
+    tc.tie()
+    tc.run(T_TIE + 30)
+    assert not eventkit.of(took(tc.s), ev.evt_reserveQuorum_tie), "после перезапуска тревога того же эпизода повторилась"
     tc.untie()
-    over = tc.run(CLEAR + 10)
-    assert eventkit.of(notes(over), ev.evt_reserveQuorum_tie_over), "после перезапуска отбой ничьей не пришёл"
+    tc.run(CLEAR + 10)
+    assert eventkit.of(took(tc.s), ev.evt_reserveQuorum_tie_over), "после перезапуска отбой ничьей не пришёл"
 
 
 @pytest.fixture()
@@ -142,14 +143,15 @@ def tl(mv, monkeypatch):
 
 
 def test_after_a_restart_the_leader_does_not_repeat_its_tie_alarm_but_sends_the_all_clear(tl):
-    acts = tl.tie() + tl.run(T_TIE + 10)
-    assert eventkit.of(notes(acts), ev.evt_reserveQuorum_tie, "leader"), "подготовка: Т-К5 нет"
+    tl.tie()
+    tl.run(T_TIE + 10)
+    assert eventkit.of(took(tl.s), ev.evt_reserveQuorum_tie, "leader"), "подготовка: Т-К5 нет"
     tl.s.__dict__.pop("_quo_ltie", None)
-    again = tl.run(T_TIE + 30)
-    assert not eventkit.of(notes(again), ev.evt_reserveQuorum_tie), "после перезапуска Т-К5 того же эпизода повторился"
+    tl.run(T_TIE + 30)
+    assert not eventkit.of(took(tl.s), ev.evt_reserveQuorum_tie), "после перезапуска Т-К5 того же эпизода повторился"
     tl.gw_view(2, "see")
-    over = tl.run(CLEAR + 15)
-    assert eventkit.of(notes(over), ev.evt_reserveQuorum_tie_over), "после перезапуска отбой Т-К6 не пришёл"
+    tl.run(CLEAR + 15)
+    assert eventkit.of(took(tl.s), ev.evt_reserveQuorum_tie_over), "после перезапуска отбой Т-К6 не пришёл"
 
 
 def test_a_tie_mark_of_the_other_role_does_not_silence_a_new_tie(tc):
@@ -157,8 +159,8 @@ def test_a_tie_mark_of_the_other_role_does_not_silence_a_new_tie(tc):
     о второй линии приходит."""
     tc.s.rsv_update("rsv_qlog", tie={"episode": "2026-10-30T10:00:00+03:00", "told": True, "side": "lead", "l": "a"})
     tc.tie()
-    acts = tc.run(T_TIE + 5)
-    assert eventkit.of(notes(acts), ev.evt_reserveQuorum_tie, "candidate"), "чужая отметка ничьей заглушила тревогу"
+    tc.run(T_TIE + 5)
+    assert eventkit.of(took(tc.s), ev.evt_reserveQuorum_tie, "candidate"), "чужая отметка ничьей заглушила тревогу"
 
 
 # ── такт и план ─────────────────────────────────────────────────────────────

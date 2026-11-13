@@ -5,7 +5,9 @@ journal/tail.py: `reserve_tail_settle`).
 Основа перенесла свой хвост сама (бот на резерве его так и не принял): отметка переноса снимается
 подтверждением доставки сводки, как у гостя, а не при её сборке — процесс, погибший до отправки, сводку
 не теряет: её отдаёт следующий такт дома (и новый процесс) из отметки. Не доставленная — снова не чаще
-раза в NOTE_RESEND_S, тем же объектом; доставлена — больше ни одной. Список спорного в отметке — не
+раза в NOTE_RESEND_S, тем же объектом; доставлена — больше ни одной. Сводка числом (Т-Ж5) — событием
+очереди с номером отметки: не доставленное событие ждёт в очереди (и переживает процесс), такт его не
+повторяет; отметку снимает действие после его доставки. Список спорного в отметке — не
 длиннее, чем в ответе держателя (`DISPUTED_MAX`), числа сводки (сколько всего, сколько заменено) — по
 всему списку.
 
@@ -26,6 +28,7 @@ from awgbot.agent.reserve.journal.tail_notes import replaced
 from awgbot.domain.notices import reserve_tail
 from awgbot.domain.services import Services
 from awgbot.proto import events as ev
+from tests import eventkit
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
 from tests.integration._reserve_open_layouts import duo
@@ -52,6 +55,11 @@ def _settle(duo) -> list:
     return [n for a in duo.a.reserve_tail_settle() if a[0] == "notify" for n in a[1] if n.kind in _TAIL_NOTES]
 
 
+def _queued(duo) -> list:
+    """Ждущие события сводки своего переноса (Т-Ж5 числом)."""
+    return eventkit.queued(duo.a, ev.evt_reserveJournal_tail_moved)
+
+
 def _moved_at_home(duo) -> list:
     """Свой хвост основы бот на резерве не принял — после возврата она переносит его сама; сводки."""
     _crash(duo, tail=_tail_vera, guest=lambda db, i: None)
@@ -62,31 +70,36 @@ def _moved_at_home(duo) -> list:
 
 def test_the_mark_stays_until_the_summary_is_delivered(clocked):
     duo = clocked
-    first = _moved_at_home(duo)
-    assert [(n.kind, n.variant) for n in first] == [(ev.evt_reserveJournal_tail_moved, "self")], first
-    assert first[0].on_sent is not None, "сводке нечем подтвердить доставку"
-    assert duo.a.reserve_own_moved_pending(), "отметка снята при сборке сводки, до её отправки"
-    assert _settle(duo) == [], "повтор раньше срока"
+    assert _moved_at_home(duo) == [], "сводка числом — и событием, и уведомлением"
+    first = _queued(duo)
+    assert [(e.kind, e.variant) for e in first] == [(ev.evt_reserveJournal_tail_moved, "self")], first
+    mid, = [m["id"] for m in duo.a._own_moves()]
+    assert first[0].fields.get("mid") == mid, "сводке нечем подтвердить доставку"
+    assert duo.a.reserve_own_moved_pending(), "отметка снята при выпуске сводки, до её доставки"
+    assert _settle(duo) == [] and _queued(duo) == first, "повтор раньше срока"
     duo.clock.advance(NOTE_RESEND_S + 1)
-    again = _settle(duo)
-    assert again == first and again[0] is first[0], "повтор не той же сводкой"
-    again[0].on_sent()
+    assert _settle(duo) == [] and [e.seq for e in _queued(duo)] == [first[0].seq], \
+        "ждущее событие сводки выпущено второй раз"
+    assert duo.a.reserve_own_moved_pending()
+    eventkit.ack(duo.a, first[0])
     assert duo.a.rsv_get("rsv_tail_moved") == {}, "доставлена — отметка осталась"
     duo.clock.advance(NOTE_RESEND_S + 1)
-    assert _settle(duo) == [], "сводка второй раз после доставки"
+    assert _settle(duo) == [] and _queued(duo) == [], "сводка второй раз после доставки"
 
 
 def test_a_summary_lost_with_the_process_comes_from_the_mark(clocked, monkeypatch):
     duo = clocked
-    assert _moved_at_home(duo), "условие: сводка собрана"
-    a = Services(duo.a.db)                                         # процесс основы погиб до отправки
+    _moved_at_home(duo)
+    assert _queued(duo), "условие: сводка выпущена"
+    a = Services(duo.a.db)                                         # процесс основы погиб до доставки
     monkeypatch.setattr(a, "reserve_keep_store", duo.a.reserve_keep_store)
     duo.a = a
-    notes = _settle(duo)
-    assert [(n.kind, n.variant) for n in notes] == [(ev.evt_reserveJournal_tail_moved, "self")], notes
-    notes[0].on_sent()
+    assert _settle(duo) == []
+    notes = _queued(duo)
+    assert [(e.kind, e.variant) for e in notes] == [(ev.evt_reserveJournal_tail_moved, "self")], notes
+    eventkit.ack(duo.a, notes[0])
     duo.clock.advance(NOTE_RESEND_S + 1)
-    assert _settle(duo) == [] and not duo.a.reserve_own_moved_pending()
+    assert _settle(duo) == [] and _queued(duo) == [] and not duo.a.reserve_own_moved_pending()
 
 
 def test_a_failed_summary_keeps_the_mark_for_the_next_tick(clocked, monkeypatch):
@@ -99,9 +112,11 @@ def test_a_failed_summary_keeps_the_mark_for_the_next_tick(clocked, monkeypatch)
     with pytest.raises(RuntimeError):
         _moved_at_home(duo)
     assert duo.a.reserve_own_moved_pending(), "отказ слов снял отметку"
+    assert _queued(duo) == []
     monkeypatch.setattr(Services, "_own_moved_note", real)
-    notes = _settle(duo)
-    assert [(n.kind, n.variant) for n in notes] == [(ev.evt_reserveJournal_tail_moved, "self")], notes
+    assert _settle(duo) == []
+    notes = _queued(duo)
+    assert [(e.kind, e.variant) for e in notes] == [(ev.evt_reserveJournal_tail_moved, "self")], notes
 
 
 def test_the_disputed_list_of_the_mark_is_capped_and_the_numbers_are_of_the_whole_list(duo, monkeypatch):
@@ -126,3 +141,18 @@ def test_the_disputed_list_of_the_mark_is_capped_and_the_numbers_are_of_the_whol
     notes = duo.a._own_moved_note(m)
     assert [n.kind for n in notes] == [ev.evt_reserveJournal_tail_replaced], notes
     assert said == {"total": 3, "replaced": 2, "lines": 2}, said
+
+
+def test_an_undeliverable_summary_is_issued_again_after_the_resend_time(clocked):
+    """Адресату не доставить — событие снято без действия после доставки, отметка на месте: такт
+    выпускает сводку снова не раньше NOTE_RESEND_S (как прежде — неподтверждённую), с той же отметкой."""
+    duo = clocked
+    _moved_at_home(duo)
+    [first] = _queued(duo)
+    assert eventkit.ack(duo.a, first, "failed_other")
+    assert duo.a.reserve_own_moved_pending(), "недоставленная сводка сняла отметку"
+    assert _settle(duo) == [] and _queued(duo) == [], "повтор раньше срока"
+    duo.clock.advance(NOTE_RESEND_S + 1)
+    assert _settle(duo) == []
+    [again] = _queued(duo)
+    assert again.seq != first.seq and (again.variant, again.fields) == (first.variant, first.fields), again

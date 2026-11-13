@@ -20,6 +20,7 @@
 """
 from __future__ import annotations
 
+import dataclasses
 import datetime
 import types
 
@@ -33,6 +34,7 @@ from awgbot.domain.services.reserve.quorum import candidate as cand_mod
 from awgbot.domain.services.reserve.quorum import inbound as qinbound_mod
 from awgbot.util import livestep, rsvkeys
 from awgbot.util.quorum.voter import Voter
+from tests import eventkit
 from tests.integration import _reserve_common as rc
 
 ADMIN = config.ADMIN_ID
@@ -231,6 +233,27 @@ def notes(actions) -> list:
         if a and a[0] == "notify":
             out += list(a[1])
     return out
+
+
+@dataclasses.dataclass(frozen=True)
+class Said:
+    """Событие очереди с адресатом номером, как у прежнего уведомления: администратор этого
+    сервера — `ADMIN`, администратор второго — `PEER_ADMIN` (роль `peer_admin`)."""
+    tg_id: int
+    kind: str
+    variant: str
+    name: str
+    urgency: str
+    actions: tuple
+    fields: dict
+
+
+def took(services) -> list[Said]:
+    """События, выпущенные с прошлого взгляда, по порядку: очередь забирается вся (без действия
+    после доставки)."""
+    addr = {"admin": int(ADMIN), "peer_admin": int(PEER_ADMIN)}
+    return [Said(addr[e.role], e.kind, e.variant, e.name, e.urgency, tuple(e.actions), dict(e.fields))
+            for e in eventkit.take(services)]
 
 
 def sent(actions, kind: str) -> list[dict]:

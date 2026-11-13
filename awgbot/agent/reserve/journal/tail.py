@@ -316,7 +316,9 @@ def reserve_tail_in(self, body: dict) -> list[tuple]:
         log.info("резерв: хвост эпохи %s: спорные: %s", e, rpt.disputed)
     acts = self._tail_reply(self.rsv_get("rsv_tail_done"))
     if not guest:
-        acts.append(("notify", self._tail_notes("c9", rpt.moved, rpt.disputed, len(rpt.disputed))))
+        notes = self._tail_notes("c9", rpt.moved, rpt.disputed, len(rpt.disputed))   # Т-Ж5 — событием
+        if notes:
+            acts.append(("notify", notes))
     return acts
 
 def _tail_done_write(self, conn, e: int, fork: int, rpt, guest: bool, before: int, upto: int = 0) -> None:

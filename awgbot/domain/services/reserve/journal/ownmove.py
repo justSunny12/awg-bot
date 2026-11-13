@@ -21,7 +21,7 @@ _m.ReserveOwnMoveMixin = _wire.mixin('ReserveOwnMoveMixin', _m, '',
     methods=(
         '_own_moves', '_own_moved_put', '_own_moved_write', '_own_move', '_own_moved_finish', '_own_moved_done',
         '_own_moved_note', '_own_moved_notes', 'guest_jrn_notes', '_own_moved_out', 'reserve_tail_self',
-        '_tail_answered',
+        '_own_moved_waiting', '_tail_answered',
         'reserve_own_moved_pending',
     ),
 )

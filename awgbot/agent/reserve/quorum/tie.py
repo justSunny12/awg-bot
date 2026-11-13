@@ -22,11 +22,14 @@ from __future__ import annotations
 
 from awgbot.common import config
 
+from awgbot.agent.kernel.clock import Clock
+from awgbot.agent.kernel.events import To
 from awgbot.proto import events as ev
 import logging
 from typing import Any
 
 log = logging.getLogger("awgbot.services")
+_CLOCK = Clock()
 
 # Соседи прежнего слоя: имена ставит сборка прежнего пути при импорте — модуль их не импортирует.
 timeutil: Any = None                                # awgbot.util.timeutil
@@ -35,8 +38,7 @@ ReserveQuorumTieMixin: Any = None                   # прежний класс-
 
 
 def reserve_quorum_tie(self, c, now: float) -> list[tuple]:
-    """Эпизод ничьей у кандидата: Т-К5б, Т-К5в, окно кода при своём «не вижу»."""
-    from awgbot.agent.kernel.transit import Notification
+    """Эпизод ничьей у кандидата: Т-К5б, Т-К5в (событиями), окно кода при своём «не вижу»."""
     name = self.reserve_peer_name()
     since = _episode_iso(now, c.tie_since)
     see = [self._quorum_node_name(n, c.l) for n in c.see_nodes()]
@@ -44,13 +46,13 @@ def reserve_quorum_tie(self, c, now: float) -> list[tuple]:
     info, said = self._quorum_tie_info(c)
     self.rsv_update("rsv_qlog", tie_cand={"episode": since, "told": True, "side": "cand", "l": c.l})
     to = self._quorum_peer_admin_to()
-    notes = [Notification(tg_id=int(config.ADMIN_ID), force_sound=True, keyboard="quorum_tie_cand",
-                          text=rn.quorum_tie_candidate(name, since, see, no, info, said, bool(to)),
-                          kind=ev.evt_reserveQuorum_tie, variant="candidate")]
-    notes += [Notification(tg_id=uid, force_sound=True, keyboard="peer_code",
-                           text=rn.quorum_tie_peer(name, since, see, no, info, said),
-                           kind=ev.evt_reserveQuorum_tie, variant="candidate") for uid in to]
-    actions: list[tuple] = [("notify", notes)]
+    fields = {"peer": name, "since": since, "see": see, "no": no, "peer_told": bool(to), **_info_fields(info, said)}
+    # кнопки у адресатов разные: своему — карточка резерва, администратору спорного сервера — ввод кода
+    self.agent.events.emit(ev.evt_reserveQuorum_tie, "candidate", fields, actions=["open:reserve"])
+    if to:
+        self.agent.events.emit(ev.evt_reserveQuorum_tie, "candidate", fields, to=[To("peer_admin")],
+                               actions=["do:enter_code"])
+    actions: list[tuple] = []
     if c.own == "uns" and not self.reserve_code_window()["open"]:
         actions += self.reserve_code_window_quiet(True)   # окно кода — пока свой взгляд «не вижу» и ничья длится
     log.warning("кворум: ничья о «%s» с %s — видят %s, не видят %s", name, since, see, no)
@@ -68,15 +70,12 @@ def reserve_quorum_tie_over(self, c) -> list[tuple]:
 
 def _quorum_tie_close(self, tie: dict, y: int, v: int, outcome: str) -> list[tuple]:
     """Отбой сказанной ничьей кандидата (Т-К6) обоим администраторам — тем же, кому ушла тревога."""
-    from awgbot.agent.kernel.transit import Notification
     name = self.reserve_peer_name()
     self.rsv_update("rsv_qlog", tie_cand={**tie, "told": False, "over": timeutil.now_iso()})
-    notes = [Notification(tg_id=int(config.ADMIN_ID), force_sound=True, text=rn.quorum_tie_over(name, y, v, outcome),
-                          kind=ev.evt_reserveQuorum_tie_over, variant=outcome)]
-    notes += [Notification(tg_id=uid, force_sound=True, text=rn.quorum_tie_over(name, y, v, outcome),
-                           kind=ev.evt_reserveQuorum_tie_over, variant=outcome) for uid in self._quorum_peer_admin_to()]
+    to = [To("admin")] + ([To("peer_admin")] if self._quorum_peer_admin_to() else [])
+    _tie_over(self.agent.events, outcome, {"server": name, "yes": int(y), "voters": int(v)}, to)
     log.info("кворум: ничьей о «%s» больше нет — %s", name, outcome)
-    return [("notify", notes)]
+    return []
 
 def reserve_quorum_tie_moved(self) -> list[tuple]:
     """Кандидат: пользователи спорного сервера здесь (приём состоялся) — сказанная ничья
@@ -129,7 +128,6 @@ def _quorum_tie_info(self, c) -> tuple[dict | None, str]:
 def reserve_quorum_leader_tie_tick(self, ld, now: float) -> list[tuple]:
     """Лидер видит ничью: «да» ровно v/2 и столько же «нет» по копиям qview — дольше
     T_tie — Т-К5 поимённо; прошло — Т-К6."""
-    from awgbot.agent.kernel.transit import Notification
     if ld.v % 2:
         return []
     yes = set(ld.yes_nodes(now))
@@ -159,10 +157,10 @@ def reserve_quorum_leader_tie_tick(self, ld, now: float) -> list[tuple]:
             no_n = [self._quorum_node_name(n, ld.l) for n in sorted(no)]
             info = self._quorum_info().to_dict()
             log.warning("кворум: ничья о «%s» — видят %s, не видят %s", name, see_n, no_n)
-            return [("notify", [Notification(tg_id=int(config.ADMIN_ID), force_sound=True, keyboard="quorum_tie",
-                                             keyboard_arg=self.reserve_peer_name(),
-                                             text=rn.quorum_tie_leader(name, self.reserve_peer_name(), since, see_n, no_n, info),
-                                             kind=ev.evt_reserveQuorum_tie, variant="leader")])]
+            # кнопки переезда и резерва; имя резерва в подписи — из поля `peer`
+            self.agent.events.emit(ev.evt_reserveQuorum_tie, "leader", {
+                "me": name, "peer": self.reserve_peer_name(), "since": since, "see": see_n, "no": no_n,
+                **_info_fields(info, "")}, actions=["do:move"])
         return []
     if st["told"]:
         if st["gone"] is None:
@@ -176,14 +174,12 @@ def reserve_quorum_leader_tie_tick(self, ld, now: float) -> list[tuple]:
 
 def _quorum_ltie_close(self, y: int, v: int, outcome: str) -> list[tuple]:
     """Отбой ничьей лидера (Т-К6) своему администратору; отметка в записи — прочь."""
-    from awgbot.agent.kernel.transit import Notification
     tie = dict(self.rsv_get("rsv_qlog").get("tie_lead") or {})
     if tie.get("told"):
         self.rsv_update("rsv_qlog", tie_lead={**tie, "told": False, "over": timeutil.now_iso()})
     name = str(config.SERVER_NAME or "")
-    return [("notify", [Notification(tg_id=int(config.ADMIN_ID), force_sound=True,
-                                     text=rn.quorum_tie_over(name, y, v, outcome, mine=True),
-                                     kind=ev.evt_reserveQuorum_tie_over, variant=outcome)])]
+    _tie_over(self.agent.events, outcome, {"server": name, "yes": int(y), "voters": int(v), "mine": True}, None)
+    return []
 
 def reserve_quorum_leader_tie_moved(self) -> list[tuple]:
     """Лидер: мои пользователи у резерва (отъезд состоялся: `away`, `returning`) — сказанная
@@ -214,6 +210,35 @@ def reserve_quorum_tie_view(self, side: str = "lead") -> dict:
     о моём сервере (блок «📤», Т-К18), `cand` — о втором (блок «📥»)."""
     tie = dict(self.rsv_get("rsv_qlog").get("tie_cand" if side == "cand" else "tie_lead") or {})
     return {"since": str(tie.get("episode") or "")} if tie.get("told") else {}
+
+
+def _tie_over(events, outcome: str, fields: dict[str, object], to: list[To] | None) -> None:
+    """Отбой ничьей (Т-К6) вариантом исхода: переехали, остались, лишён кворума (у лидера). Вариант —
+    литералом в выпуске: его сверяет с каталогом сторож мест выпуска."""
+    if outcome == "moved":
+        events.emit(ev.evt_reserveQuorum_tie_over, "moved", fields, to=to)
+    elif outcome == "fenced":
+        events.emit(ev.evt_reserveQuorum_tie_over, "fenced", fields, to=to)
+    else:
+        events.emit(ev.evt_reserveQuorum_tie_over, "stayed", fields, to=to)
+
+
+def _info_fields(info: dict | None, said: str) -> dict[str, object]:
+    """Справка о трафике спорного сервера — полями события: нет справки — нет и полей (у слов —
+    без строки о трафике); момент справки — по часам ответчика, наивный — пояса хранения, не
+    разобрать — без момента; `said` — чьих слов справка (у лидера она своя — пусто)."""
+    if not info:
+        return {}
+    out: dict[str, object] = {"online": int(info.get("hs") or 0), "flow": bool(info.get("flow"))}
+    try:
+        at = str(_CLOCK.moment(_CLOCK.parse(str(info["at"])))) if info.get("at") else ""
+    except (TypeError, ValueError):
+        at = ""
+    if at:
+        out["info_at"] = at
+    if said:
+        out["info_by"] = said
+    return out
 
 
 def _episode_iso(now: float, since_mono: float | None) -> str:

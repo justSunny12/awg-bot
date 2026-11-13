@@ -103,7 +103,8 @@ def test_the_primary_back_under_its_old_epoch_takes_one_above_the_guest_journal_
     got = names(duo.a.db)
     assert all(got.count(n) == 1 for n in ("Гостевая", "Гостевая2", "Пётр")), got
     assert orphans(duo.a.db) == []
-    assert len([n for n in notes if n.kind in _TAIL_NOTES and n.variant == "c9"]) == 1, eventkit.names(notes)
+    said = notes + [e for e in eventkit.take(duo.a) if e.kind in _TAIL_NOTES]   # Т-Ж5 числом — событием
+    assert len([n for n in said if n.kind in _TAIL_NOTES and n.variant == "c9"]) == 1, said
     assert [n for n in notes if n.kind not in _TAIL_NOTES] == [], eventkit.names(notes)
     duo.clock.advance(RESEND_S + 1)
     duo.tick()

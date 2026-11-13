@@ -29,7 +29,8 @@ from awgbot.domain.services.reserve.quorum import voter as votermod
 from awgbot.util.quorum.probe import Probe, Reply
 from awgbot.util.quorum.voter import Voter
 from tests.integration import _reserve_common as rc
-from tests.integration._reserve_vote_common import LINE, PEER_ADMIN, Cand, box, notes
+from awgbot.proto import events as ev
+from tests.integration._reserve_vote_common import LINE, PEER_ADMIN, Cand, box, notes, took
 
 pytestmark = pytest.mark.integration
 rsv = rc.rsv
@@ -95,9 +96,11 @@ def test_no_code_window_right_after_the_return_from_a_stale_dont_see(box, monkey
     w = _World(box, monkeypatch, cut_at=30, answer_at=140)
     _host_then_return(w, box, serving_s=140)
     assert w.v.view in ("uns", "new"), f"подготовка: к возврату взгляд «не вижу» не сложился ({w.v.view})"
+    took(box.s)
     w.run(120)
-    assert not w.opened, f"окно кода при живой основе через {w.opened} с: {[n.text for n in notes(w.acts)]}"
-    assert not notes(w.acts), [n.text for n in notes(w.acts)]
+    said = took(box.s)
+    assert not w.opened, f"окно кода при живой основе через {w.opened} с: {said}"
+    assert not notes(w.acts) and not said, ([n.text for n in notes(w.acts)], said)
     assert w.v.view == "see"
 
 
@@ -121,7 +124,8 @@ def test_a_primary_dead_after_the_return_still_gets_the_window_no_s_later(box, m
     no_s = w.v.timing.no_s
     assert w.opened, "основа умерла после возврата: окно кода не открылось — пользователи без VPN"
     assert w.opened[0] <= t_back + no_s + 5 + 1, f"окно через {w.opened[0]} с — позже no_s от возврата ({t_back} с)"
-    assert {n.tg_id for n in notes(w.acts)} >= {PEER_ADMIN}, [n.text for n in notes(w.acts)]
+    said = took(box.s)
+    assert {n.tg_id for n in said if n.kind == ev.evt_reserveQuorum_code_needed} >= {PEER_ADMIN}, said
 
 
 def test_serving_ended_without_a_return_keeps_the_view(box, monkeypatch):

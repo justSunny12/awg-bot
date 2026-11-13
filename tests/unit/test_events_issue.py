@@ -35,7 +35,12 @@ UNNAMED_MAX = 0
 AGENT = PKG / "agent"
 # вызов emit с вариантом-переменной: (файл, выражение варианта) → почему литерала нет.
 # Закрыт в обе стороны: строка, которой больше нечего прикрывать, — красная.
-VARIABLE_VARIANT: Mapping[tuple[str, str], str] = {}
+VARIABLE_VARIANT: Mapping[tuple[str, str], str] = {
+    # сводка переноса хвоста числом: вид переноса (crash, c9, self, rearm, open) называет зовущий — пять
+    # мест сборки сводки (хвост после аварии, правки бота на резерве, свой хвост основы и гостя); у события
+    # те же пять вариантов, что у сводного, и адресат у всех один
+    ("awgbot/agent/reserve/journal/tail_notes.py", "variant"): "вид переноса называет зовущий",
+}
 # сторона события области gateway по месту выпуска: сервер о своём слоте — server,
 # шлюз о себе — gateway
 SERVER_PLACES = ("awgbot/agent/slots/", "awgbot/domain/fleet/")
