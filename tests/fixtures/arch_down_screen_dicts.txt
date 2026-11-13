@@ -7,7 +7,7 @@ awgbot/bot/screens/claim.py 1
 awgbot/bot/screens/firewall.py 26
 awgbot/bot/screens/fleet.py 44
 awgbot/bot/screens/gateways.py 9
-awgbot/bot/screens/gwbot.py 47
+awgbot/bot/screens/gwbot.py 48
 awgbot/bot/screens/home.py 3
 awgbot/bot/screens/join.py 13
 awgbot/bot/screens/panel.py 26

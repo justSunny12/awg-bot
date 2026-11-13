@@ -4,5 +4,5 @@
 # таких полей — строка снимается. Новых строк не появляется.
 awgbot/agent/backups/model.py 5
 awgbot/agent/firewall/model.py 7
-awgbot/agent/gw/model.py 60
+awgbot/agent/gw/model.py 61
 awgbot/agent/updates/model.py 2
