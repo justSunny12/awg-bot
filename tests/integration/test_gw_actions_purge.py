@@ -1,6 +1,5 @@
-"""Суточная уборка журнала действий и исходов действий на шлюзе
-(awgbot/runtime/scheduler/actpurge.py): пишет их сокет агента шлюза, а задания
-`purge_history`, которое убирает их на сервере AWG, у шлюза нет.
+"""Суточная уборка журнала действий и исходов действий на шлюзе — такты ядра агента в
+планировщике шлюза (awgbot/runtime/scheduler/kernel.py): пишет их сокет агента шлюза.
 
 Цена ошибки: без уборки таблицы журнала и исходов на шлюзе только растут (годы
 работы на карте памяти); уборка, снявшая свежее, — действие терминала потом не
@@ -21,7 +20,7 @@ from awgbot.agent.kernel import actlog, idem
 from awgbot.common import config
 from awgbot.proto.dispatch import Session
 from awgbot.proto.frame import Meta, Request
-from awgbot.runtime.scheduler import actpurge
+from awgbot.runtime.scheduler import kernel as kjobs
 from tests.unit import test_gw_cfg_apply as _apply
 from tests.unit import test_gw_id1_admin as _id1
 
@@ -54,18 +53,32 @@ def _age(s, days: int) -> None:
         cur.execute("UPDATE kernel_idem SET expires = ?", (int(time.time()) - 5,))
 
 
+class _Engine:
+    def add_job(self, func, trigger, **kw):
+        return None
+
+
+def _purge(s) -> dict[str, int]:
+    """Обе уборки сейчас, как их исполнил бы планировщик; ответ — счёт сбоев тактов."""
+    sched = kjobs.add_kernel_jobs(_Engine(), s)
+    for name in ("kernel.actions_purge", "kernel.idem_purge"):
+        sched.run_now(name)
+    return sched.failures()
+
+
 def test_fresh_rows_stay_and_old_ones_go(svc, host, env_file):
     _answer(svc, "DUMMY-key-1")
     assert _rows(svc, "action_log") == 1 and _rows(svc, "kernel_idem") == 1
-    actpurge.purge(svc)
+    assert _purge(svc) == {}
     assert _rows(svc, "action_log") == 1 and _rows(svc, "kernel_idem") == 1, "свежее уборка не трогает"
     _age(svc, int(config.HISTORY_ACTION_LOG_DAYS) + 2)
-    actpurge.purge(svc)
+    assert _purge(svc) == {}
     assert _rows(svc, "action_log") == 0 and _rows(svc, "kernel_idem") == 0
 
 
-@pytest.mark.parametrize("broken, left", [("ActionLog", "action_log"), ("DbIdem", "kernel_idem")])
-def test_a_failure_of_one_sweep_does_not_cancel_the_other(svc, host, env_file, monkeypatch, caplog, broken, left):
+@pytest.mark.parametrize("broken, left, job", [("ActionLog", "action_log", "kernel.actions_purge"),
+                                               ("DbIdem", "kernel_idem", "kernel.idem_purge")])
+def test_a_failure_of_one_sweep_does_not_cancel_the_other(svc, host, env_file, monkeypatch, caplog, broken, left, job):
     _answer(svc, "DUMMY-key-2")
     _age(svc, int(config.HISTORY_ACTION_LOG_DAYS) + 2)
 
@@ -73,24 +86,28 @@ def test_a_failure_of_one_sweep_does_not_cancel_the_other(svc, host, env_file, m
         raise RuntimeError("DUMMY отказ")
 
     monkeypatch.setattr(getattr(actlog if broken == "ActionLog" else idem, broken), "purge", refuse)
-    actpurge.purge(svc)                                   # не бросает
+    assert _purge(svc) == {job: 1}                        # не бросает: сбой — счётом и строкой журнала
     other = "kernel_idem" if left == "action_log" else "action_log"
     assert _rows(svc, left) == 1 and _rows(svc, other) == 0
-    assert "gw_actions_purge" in caplog.text and "DUMMY отказ" in caplog.text
+    assert job in caplog.text and "DUMMY отказ" in caplog.text
 
 
-async def test_the_gateway_scheduler_has_the_job_and_the_job_sweeps(svc, host, env_file, monkeypatch):
+async def test_the_gateway_scheduler_has_the_jobs_and_the_jobs_sweep(svc, host, env_file, monkeypatch):
     from awgbot.runtime import scheduler as sch
     monkeypatch.setattr(config, "ROLE", "gateway")
     _answer(svc, "DUMMY-key-3")
     _age(svc, int(config.HISTORY_ACTION_LOG_DAYS) + 2)
     scheduler = sch.setup_gateway_scheduler(svc, object())
     try:
-        job = scheduler.get_job("gw_actions_purge")
-        assert job is not None, "у шлюза нет уборки журнала действий"
-        assert isinstance(job.trigger, CronTrigger), "уборка — раз в сутки"
-        run = job.func
+        runs = []
+        for name in kjobs.KERNEL_JOBS:
+            job = scheduler.get_job(name)
+            assert job is not None, f"у шлюза нет такта ядра {name}"
+            if name.endswith("_purge"):
+                assert isinstance(job.trigger, CronTrigger), "уборка — раз в сутки"
+                runs.append(job.func)
     finally:
         scheduler.shutdown(wait=False)                    # до первой уступки циклу: остальные задания шлюза не идут
-    await run()
+    for run in runs:
+        run()
     assert _rows(svc, "action_log") == 0 and _rows(svc, "kernel_idem") == 0

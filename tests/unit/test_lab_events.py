@@ -142,9 +142,9 @@ def test_pair_node_wires_the_event_queue_like_the_server_build():
     server = _called(_func(ROOT / "awgbot" / "runtime" / "main" / "client.py", "main"))
     assert want <= server, f"сборка сервера сменила проводку очереди событий — сторож устарел: {sorted(want - server)}"
     sched = (ROOT / "awgbot" / "runtime" / "scheduler" / "client.py").read_text(encoding="utf-8")
-    assert "add_events_escalate(scheduler, services)" in sched, "такт эскалации ушёл из планировщика сервера"
+    assert "add_kernel_jobs(scheduler, services)" in sched, "такты ядра агента ушли из планировщика сервера"
     node = _called(_func(LAB / "pairnode.py", "run"))
-    missing = sorted((want | {"add_events_escalate"}) - node)
+    missing = sorted((want | {"add_kernel_jobs"}) - node)
     assert not missing, f"узел стенда пары без части интерфейса очереди сервера: {missing}"
 
 

@@ -39,7 +39,7 @@ class _Box:
 def _svc(**kw):
     """Тактам, которые говорят событиями, отдавать нечего: что бы они ни вернули, доставки нет."""
     base = dict(monitor_tick=lambda: ["DUMMY-monitor"], lan_lists_update=lambda: ["DUMMY-lists"],
-                agent=types.SimpleNamespace(events="DUMMY-queue"))
+                agent=types.SimpleNamespace(events="DUMMY-queue", kernel="DUMMY-kernel"))
     base.update(kw)
     return types.SimpleNamespace(**base)
 

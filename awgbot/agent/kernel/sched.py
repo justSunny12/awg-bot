@@ -21,7 +21,9 @@
 её в потоке. Прежние задания сюда не переносятся — такт переезжает вместе со
 своим модулем.
 
-Свои такты ядра — уборка журнала действий и исходов действий (`own_jobs`).
+Свои такты ядра (`own_jobs`): уборка журнала действий и исходов действий и —
+у сборки с очередью событий — её два такта: письмо по срочному событию, которое
+никто не подтвердил, и суточная уборка очереди.
 """
 from __future__ import annotations
 
@@ -45,6 +47,9 @@ GRACE_DAILY_S: Final = 3600             # на сколько вправе оп�
 
 CLEANUP_HOUR: Final = 3                 # уборка — ночью
 CLEANUP_JITTER_S: Final = 3600          # и не в одну и ту же минуту каждую ночь
+
+ESCALATE_EVERY_S: Final = 60            # как часто будить очередь событий ради писем по сроку
+ESCALATE_JITTER_S: Final = 10           # такты установок — не в одну секунду
 
 
 class JobError(KernelError):
@@ -80,6 +85,16 @@ class Job:
 class HasJobs(Protocol):
     def jobs(self) -> Sequence[Job]:
         """Такты модуля."""
+
+
+class Events(Protocol):
+    """Что ядру тактов нужно от очереди событий."""
+
+    def escalate(self) -> int:
+        """Письма по срочным событиям, чей срок без подтверждения вышел; сколько ушло."""
+
+    def purge(self) -> int:
+        """Уборка событий, которые уже не ждут; сколько убрано."""
 
 
 class Engine(Protocol):
@@ -196,17 +211,35 @@ class Sched:
             return dict(self._failed)
 
 
-def own_jobs(actions: ActionLog, idem: DbIdem, *, days: Callable[[], int], batch: int = 500,
-             hour: int = CLEANUP_HOUR) -> tuple[Job, ...]:
-    """Свои такты ядра: ночная уборка журнала действий и исходов действий.
-    Два такта, а не один: сбой уборки одной таблицы не должен оставлять без
-    уборки вторую. `days` — срок журнала действий из настроек, читается при
-    каждом запуске: правка настройки вступает без перезапуска."""
+def own_jobs(actions: ActionLog, idem: DbIdem, events: Events | None = None, *, days: Callable[[], int],
+             batch: int = 500, hour: int = CLEANUP_HOUR) -> tuple[Job, ...]:
+    """Свои такты ядра: ночная уборка журнала действий и исходов действий; с очередью событий
+    `events` — ещё её такты. Уборки — отдельными тактами: сбой уборки одной таблицы не должен
+    оставлять без уборки остальные. `days` — срок журнала действий из настроек, читается при
+    каждом запуске: правка настройки вступает без перезапуска.
+
+    Такт писем только будит очередь: сроки, отметку «письмо ушло» и повтор неушедшего письма
+    решает она. Письмо — сеть, но такт к ней не привязан: он ходит в базу, а письмо шлёт только
+    при вышедшем сроке; сдвиг — чтобы такты установок не шли в одну секунду."""
     def actions_purge() -> None:
         actions.purge(days(), batch=batch)
 
     def idem_purge() -> None:
         idem.purge(batch=batch)
 
-    return (Job("kernel.actions_purge", Daily(hour), actions_purge, jitter=CLEANUP_JITTER_S),
-            Job("kernel.idem_purge", Daily(hour), idem_purge, jitter=CLEANUP_JITTER_S))
+    jobs = [Job("kernel.actions_purge", Daily(hour), actions_purge, jitter=CLEANUP_JITTER_S),
+            Job("kernel.idem_purge", Daily(hour), idem_purge, jitter=CLEANUP_JITTER_S)]
+    if events is not None:
+        queue = events
+
+        def events_escalate() -> None:
+            sent = queue.escalate()
+            if sent:
+                log.info("такт kernel.events_escalate: писем по неподтверждённым событиям — %d", sent)
+
+        def events_purge() -> None:
+            queue.purge()
+
+        jobs += [Job("kernel.events_escalate", Every(ESCALATE_EVERY_S), events_escalate, jitter=ESCALATE_JITTER_S),
+                 Job("kernel.events_purge", Daily(hour), events_purge, jitter=CLEANUP_JITTER_S)]
+    return tuple(jobs)

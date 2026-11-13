@@ -808,7 +808,7 @@ async def run(a: argparse.Namespace) -> None:
     # очередь событий агента — так же, как у сборки основы (runtime/main/client.py): почтальон — запасной
     # канал почты из настроек узла (у стенда ящика нет — письмо «не ушло», событие ждёт, как на хосте без
     # почты), подписчик — интерфейс Telegram с адресами ссылок-меток (ссылки на экраны бота, снимки списков),
-    # повод — коммит выпуска; такт эскалации — задание events_escalate планировщика ниже. Сценарии проверяют
+    # повод — коммит выпуска; такт эскалации — такт ядра kernel.events_escalate в планировщике ниже. Сценарии проверяют
     # сказанное по строкам журнала узла и по очереди в его базе (tests/lab/evlab.sh)
     from awgbot.bot import bgtask
     from awgbot.bot.events import href as events_href
@@ -824,8 +824,8 @@ async def run(a: argparse.Namespace) -> None:
     await pairlink.ensure(svc)
     scheduler = AsyncIOScheduler(timezone=config.TZ)
     setup_reserve_jobs(scheduler, svc, bot)
-    from awgbot.runtime.scheduler.eventsmail import add_events_escalate
-    add_events_escalate(scheduler, svc)                        # письмо по срочному событию без подтверждения
+    from awgbot.runtime.scheduler.kernel import add_kernel_jobs
+    add_kernel_jobs(scheduler, svc)                            # такты ядра агента: уборки и письмо по срочному событию
     if rt:
         # РФ-доступ: файервол хоста (NAT пользователей и правила транзита), наборы и цепочка — как
         # на старте основы; такт живости — с цифрами app.yaml узла; опрос трафика (таблица учёта

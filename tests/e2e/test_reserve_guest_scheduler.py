@@ -29,8 +29,9 @@ OWN = {"guest_monitor", "guest_snapshot", "guest_ctl", "guest_quorum"}
 ROUTING = {"guest_routing", "routing_liveness"}
 # снимки списков и «Скрыть» в базе зоны: такт после полуночи и догон на старте
 LISTSNAP = {"listsnap_nightly", "listsnap_startup"}
-# письмо по срочному событию без подтверждения: очередь событий у гостевого экземпляра своя
-EVENTS = {"events_escalate"}
+# такты ядра агента: уборки журнала действий, исходов и очереди событий, письмо по срочному событию без
+# подтверждения — очередь событий у гостевого экземпляра своя
+EVENTS = {"kernel.actions_purge", "kernel.idem_purge", "kernel.events_escalate", "kernel.events_purge"}
 HOST_JOBS = {"backup", "monitor", "fleet", "gwjoin", "migration_watch", "ssh_access", "hostmetrics", "gw_delivery",
              "resource_alerts", "update_check", "prev_data_sweep"}
 

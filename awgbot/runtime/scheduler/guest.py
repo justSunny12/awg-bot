@@ -29,7 +29,9 @@ CTL_TICK_SECONDS = 5
 # задания гостя — сторож-тест сверяет с планировщиком
 GUEST_JOBS: tuple[str, ...] = ("poll", "expiry", "monthly", "monthly_catchup", "purge_history", "email_resume",
                                "tg_names", "tg_names_startup", "guest_monitor", "guest_snapshot", "guest_ctl", "guest_quorum",
-                               "guest_routing", "routing_liveness", "listsnap_nightly", "listsnap_startup", "events_escalate")
+                               "guest_routing", "routing_liveness", "listsnap_nightly", "listsnap_startup",
+                               "kernel.actions_purge", "kernel.idem_purge", "kernel.events_escalate",
+                               "kernel.events_purge")
 
 
 def setup_guest_scheduler(services, bot, db, on_ctl_tick=None) -> AsyncIOScheduler:
@@ -175,6 +177,6 @@ def setup_guest_scheduler(services, bot, db, on_ctl_tick=None) -> AsyncIOSchedul
         settings.on_change(_key, _make_reschedule(_job_id, _factory))
     from awgbot.runtime.scheduler.listsnap import add_listsnap_nightly
     add_listsnap_nightly(scheduler, services, bot)          # записи и снимки — в базе зоны
-    from awgbot.runtime.scheduler.eventsmail import add_events_escalate
-    add_events_escalate(scheduler, services)                # письмо по срочному событию без подтверждения
+    from awgbot.runtime.scheduler.kernel import add_kernel_jobs
+    add_kernel_jobs(scheduler, services)                    # такты ядра агента: уборки и письмо по срочному событию
     return scheduler

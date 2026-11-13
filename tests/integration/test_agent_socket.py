@@ -292,24 +292,36 @@ async def test_a_socket_that_cannot_be_raised_does_not_stop_the_service(services
 
 # ── уборка журнала действий и исходов ───────────────────────────────────────
 
-def test_the_daily_purge_removes_old_action_rows_and_expired_outcomes(services, monkeypatch):
-    """Журнал действий и исходы под ключом пишет сокет агента — убирает их ежедневное задание прежнего
-    слоя: строки старше срока из настроек и истёкшие исходы."""
+def test_the_kernel_jobs_remove_old_action_rows_and_expired_outcomes(services):
+    """Журнал действий и исходы под ключом пишет сокет агента — убирают их такты ядра в
+    планировщике роли: строки старше срока из настроек и истёкшие исходы."""
+    from awgbot.runtime.scheduler import kernel as kjobs
     services.ensure_admin_client()
     d = serve.dispatcher(services.agent)
     assert _ask(d, "identity.apikey_revoke", {"key": "dummykey"}, idem="k-old").error is None
     with services.agent.kernel.tx() as cur:
         cur.execute("UPDATE action_log SET at = '2020-01-01T00:00:00+03:00'")
         cur.execute("UPDATE kernel_idem SET expires = 1")
-    assert services.actions_purge() == 1 and services.idem_purge() == 1
+
+    class Engine:
+        def add_job(self, func, trigger, **kw):
+            return None
+
+    sched = kjobs.add_kernel_jobs(Engine(), services)
+    assert set(sched.names) == set(kjobs.KERNEL_JOBS)
+    for name in ("kernel.actions_purge", "kernel.idem_purge"):
+        sched.run_now(name)
+    assert sched.failures() == {}
     with services.agent.kernel.tx() as cur:
         assert cur.execute("SELECT COUNT(*) FROM action_log").fetchone()[0] == 0
         assert cur.execute("SELECT COUNT(*) FROM kernel_idem").fetchone()[0] == 0
-    assert services.actions_purge() == 0 and services.idem_purge() == 0
 
 
-def test_the_purge_job_calls_both_purges_and_survives_a_failure_of_one(services):
+def test_the_server_scheduler_runs_the_kernel_jobs_and_the_history_purge_leaves_them_alone(services, fake_bot):
     import inspect
-    from awgbot.runtime.scheduler import jobs
+    from awgbot.runtime.scheduler import jobs, kernel as kjobs, setup_scheduler
+    ids = {j.id for j in setup_scheduler(services, fake_bot, services.db).get_jobs()}
+    assert set(kjobs.KERNEL_JOBS) <= ids, sorted(set(kjobs.KERNEL_JOBS) - ids)
     src = inspect.getsource(jobs)
-    assert "services.actions_purge" in src and "services.idem_purge" in src
+    assert "ActionLog" not in src and "DbIdem" not in src and "events.purge" not in src, \
+        "уборки ядра остались и в суточном задании истории — убирают дважды"

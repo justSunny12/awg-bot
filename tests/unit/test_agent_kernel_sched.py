@@ -281,6 +281,56 @@ def test_the_kernel_cleans_the_action_log_and_the_idem_outcomes_nightly_with_a_r
     assert {trigger for _, trigger, _ in engine.added.values()} == {"cron"}
 
 
+class _Queue:
+    """Очередь событий, которая только считает, сколько раз её будили."""
+
+    def __init__(self, mailed: int = 0, broken: bool = False) -> None:
+        self.mailed, self.broken, self.calls = mailed, broken, []
+
+    def escalate(self) -> int:
+        self.calls.append("escalate")
+        if self.broken:
+            raise RuntimeError("DUMMY почта не отвечает")
+        return self.mailed
+
+    def purge(self) -> int:
+        self.calls.append("purge")
+        return 0
+
+
+def test_with_an_event_queue_the_kernel_also_wakes_it_for_mail_and_cleans_it(kernel, engine):
+    queue = _Queue()
+    jobs = own_jobs(ActionLog(kernel), DbIdem(kernel), queue, days=lambda: 730)
+    assert [j.name for j in jobs] == ["kernel.actions_purge", "kernel.idem_purge", "kernel.events_escalate",
+                                      "kernel.events_purge"]
+    by = {j.name: j for j in jobs}
+    wake = by["kernel.events_escalate"]
+    assert wake.when == Every(60) and wake.jitter == 10 and not wake.network
+    assert by["kernel.events_purge"].when == Daily(3) and by["kernel.events_purge"].jitter == 3600
+    for job in jobs:
+        check(job, "kernel")
+    s = Sched(engine)
+    s.add_all(jobs)
+    assert engine.added["kernel.events_escalate"][1] == "interval"
+    assert engine.added["kernel.events_escalate"][2]["seconds"] == 60
+    s.run_now("kernel.events_escalate")
+    s.run_now("kernel.events_purge")
+    assert queue.calls == ["escalate", "purge"] and s.failures() == {}
+
+
+def test_the_mail_tick_says_how_many_letters_went_and_a_failing_queue_does_not_stop_the_schedule(kernel, engine, caplog):
+    caplog.set_level(logging.INFO, logger=LOGGER)
+    s = Sched(engine)
+    s.add_all(own_jobs(ActionLog(kernel), DbIdem(kernel), _Queue(mailed=2), days=lambda: 730))
+    s.run_now("kernel.events_escalate")
+    assert any(r.getMessage().endswith("— 2") for r in caplog.records), [r.getMessage() for r in caplog.records]
+    broken = Sched(FakeEngine())
+    broken.add_all(own_jobs(ActionLog(kernel), DbIdem(kernel), _Queue(broken=True), days=lambda: 730))
+    broken.run_now("kernel.events_escalate")
+    broken.run_now("kernel.events_escalate")
+    assert broken.failures() == {"kernel.events_escalate": 2}, "сбой такта не посчитан или унёс расписание"
+
+
 def test_the_cleanup_removes_what_is_past_its_term(kernel, engine):
     clock = Clock()
     journal, idem = ActionLog(kernel, clock=clock.moment), DbIdem(kernel, clock=clock.seconds)

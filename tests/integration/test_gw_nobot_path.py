@@ -227,7 +227,8 @@ async def test_the_full_start_without_a_bot_finishes_the_pairing_and_answers_on_
         assert built["resend"].__self__ is built["send"].__self__
         jobs = {j.id for j in built["scheduler"].get_jobs()}
         assert {"gw_monitor", "gw_lan_lists", "gw_reserve_tick", "gw_quorum_tick", "prev_data_sweep",
-                "gw_actions_purge", "events_escalate"} <= jobs, jobs
+                "kernel.actions_purge", "kernel.idem_purge", "kernel.events_escalate",
+                "kernel.events_purge"} <= jobs, jobs
         assert not any("listsnap" in j for j in jobs), "снимки списков сообщений без бота"
     st = gateway.s.join_state()
     assert st["state"] == "done" and st.get("name"), st
