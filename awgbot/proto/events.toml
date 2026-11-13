@@ -1482,6 +1482,9 @@ audience = ["admin"]
 ttl = "none"
 [evt_reserveSwitch_forced_without_merge.fields]
 peer = "server"
+lost = "list<str>?"                     # строки потерь, как в итоге возврата: мои решения под гостем
+[evt_reserveSwitch_forced_without_merge.sample]
+lost = []
 
 [evt_reserveSwitch_guest_took_over]
 variants = ["rf", "code", "dead"]

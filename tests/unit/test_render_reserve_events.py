@@ -255,3 +255,12 @@ def test_a_move_without_the_down_moment_and_the_address_reads_as_the_old_one(sho
     tpl = rev.registered()[(ev.evt_reserveSwitch_moved, "rf", "admin")]
     bare = {"peer": sample["peer"], "since": sample["since"]}
     assert tpl.marked(bare, TZ) == rn.moved_to_reserve(sample["peer"], "rf", sample["since"])
+
+
+def test_the_return_without_a_replica_carries_the_loss_lines_as_the_place_joins_them(shown_zone):
+    """Место выпуска клеит к словам «вернулся пустым» строки потерь через пустую строку — шаблон так же."""
+    from awgbot.render.reserve import tail as rt
+    lost = [rt.jrn_mine_lost("Beta", 4, 9)]
+    shown = rev.registered()[(ev.evt_reserveSwitch_forced_without_merge, "", "admin")]
+    assert shown.marked({"peer": "Beta", "lost": lost}, TZ) == "\n\n".join([rn.forced_no_merge("Beta"), *lost])
+    assert shown.marked({"peer": "Beta"}, TZ) == rn.forced_no_merge("Beta")

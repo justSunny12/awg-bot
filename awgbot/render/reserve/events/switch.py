@@ -214,7 +214,8 @@ def _returned(s: Shown) -> str:
 
 @template(ev.evt_reserveSwitch_forced_without_merge)
 def _forced_without_merge(s: Shown) -> str:
-    return move.forced_no_merge(text(s, "peer"))
+    # строки потерь — через пустую строку, как в итоге возврата
+    return "\n\n".join([move.forced_no_merge(text(s, "peer")), *texts(s, "lost")])
 
 
 # ── РФ-доступ через второй сервер ────────────────────────────────────────────
