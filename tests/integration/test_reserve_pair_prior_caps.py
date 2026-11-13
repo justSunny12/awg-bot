@@ -156,9 +156,12 @@ def test_a_bare_package_takes_away_her_former_package_and_store(paired):
 # ── слова причины ────────────────────────────────────────────────────────────
 
 def test_the_notice_names_the_second_server_once_and_the_card_keeps_the_name(paired):
-    notes = eventkit.of(paired.reserve_st_in(rm.peer_st(version="4.2.0", caps=PRIOR)), ev.evt_reservePair_direction_off)
-    assert len(notes) == 1, notes
-    assert notes[0].text.count("Beta") == 1, notes[0].text
-    assert f"v{compat.PAIR_FLOOR_RELEASE}" in notes[0].text and f"v{compat.PAIR_FLOOR} " not in notes[0].text
+    eventkit.take(paired)
+    assert not eventkit.of(paired.reserve_st_in(rm.peer_st(version="4.2.0", caps=PRIOR)), ev.evt_reservePair_direction_off)
+    told = eventkit.queued(paired, ev.evt_reservePair_direction_off)
+    assert len(told) == 1, eventkit.said(paired)
+    text = rm.shown(told[0])                              # слова — шаблоном на полях события, как покажет интерфейс
+    assert text.count("Beta") == 1, text
+    assert f"v{compat.PAIR_FLOOR_RELEASE}" in text and f"v{compat.PAIR_FLOOR} " not in text
     why = paired.reserve_directions()["out"][1]
     assert "Beta" in why and f"v{compat.PAIR_FLOOR_RELEASE}" in why, why

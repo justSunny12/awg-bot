@@ -15,10 +15,8 @@ outbound_stuck.py — часть пакета reserve (см. __init__): «мои
 from __future__ import annotations
 
 
-from awgbot.common import config
 from awgbot.common import backoff, livestep
 
-from awgbot.agent.kernel.transit import Notification
 from awgbot.agent.reserve.move import outbound_episode as episode
 from awgbot.agent.reserve.move.outbound import STUCK_IDLE_S, STUCK_PAIR_S
 from awgbot.proto import events as ev
@@ -90,12 +88,11 @@ def reserve_stuck_home(self) -> list[tuple]:
         self.reserve_new_k()
         self.reserve_pkg_mark()
         log.warning("резерв: вебхук «%s» снят — запись на мне, пользователей он не нёс; поллю сам", name)
-        notes = [Notification(tg_id=int(config.ADMIN_ID), text=rn.webhook_stuck_removed(name),
-                              kind=ev.evt_channel_reserve_hold_removed)]
+        self.agent.events.emit(ev.evt_channel_reserve_hold_removed, "", {"peer": name})
         # из away без моего `go` пакет открывали без моего K; из home — только по отметке compromised
-        notes += self.reserve_keys_after_foreign_open(out, by_out=str(out.get("state") or "") == "away",
-                                                      why="возврат после аварийного переезда")
-        return [("live",), ("notify", notes)]
+        notes = self.reserve_keys_after_foreign_open(out, by_out=str(out.get("state") or "") == "away",
+                                                     why="возврат после аварийного переезда")
+        return [("live",)] + ([("notify", notes)] if notes else [])
     journal = bool(self.reserve_jrn_on())                 # пара без журнала — реплика, как прежде
     log.warning("резерв: пользователи возвращены без данных с «%s» — %s, когда он выйдет на связь%s", name,
                 "его изменения перенесутся" if journal else "изменения из его реплики применятся",

@@ -406,12 +406,8 @@ async def _primary_back_notice(bot, services, told: dict) -> None:
     if not pr.get("can_return") or told.get("button"):
         return
     told["button"] = True
-    from awgbot.bot.notifier import send_notifications
-    from awgbot.domain.notices import reserve as rn
-    from awgbot.domain.services import Notification
     from awgbot.proto import events as ev
-    await send_notifications(bot, [Notification(config.ADMIN_ID, rn.primary_back(auto=False),
-                                                kind=ev.evt_reserveSwitch_primary_back, variant="manual")])
+    await asyncio.to_thread(services.agent.events.emit, ev.evt_reserveSwitch_primary_back, "manual")
 
 
 async def _watch(wh, bot, services, ctl) -> None:

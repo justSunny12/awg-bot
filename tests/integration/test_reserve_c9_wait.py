@@ -140,6 +140,7 @@ def test_an_old_mark_without_any_start_counts_from_the_first_home_tick(duo):
 
 def test_drop_removes_the_mark_logs_and_tells_the_admin(duo, caplog):
     _home_with_c9(duo)
+    eventkit.take(duo.a)                                  # сказанное подготовкой (снятый вебхук резерва) — не этот шаг
     duo.a.rsv_update("rsv_c9", at_ts=_ago(C9_WAIT_S + 1))
     caplog.set_level("WARNING")
     notes = duo.a.reserve_c9_drop()

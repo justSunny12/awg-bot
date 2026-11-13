@@ -19,7 +19,6 @@ import logging
 
 import pytest
 
-from awgbot.common import config
 from awgbot.domain.services.reserve import compat
 from awgbot.proto import events as ev
 from tests import eventkit
@@ -96,37 +95,41 @@ def test_the_reserve_is_free_again_and_a_new_attempt_launches(host):
 
 
 # ── резерв: отказ виден на нём самом ─────────────────────────────────────────
-def _notes(acts):
-    return [n for n in notices(acts)]
+def _refused(svc, acts) -> list:
+    """Отказ приёма — событием очереди (забирается этим взглядом); прежним путём его нет."""
+    assert notices(acts) == [], eventkit.names(notices(acts))
+    return [e for e in eventkit.take(svc) if e.kind == ev.evt_reserveSwitch_hosting_refused]
 
 
 def test_a_refusal_is_told_to_the_reserve_admin_silently_in_the_same_words(mv, caplog):
     svc = mv.svc
     with caplog.at_level(logging.WARNING):
         acts = svc.reserve_refused_here("у серверов разные линии совместимости")
-    (note,) = _notes(acts)
-    assert eventkit.names([note]) == [ev.evt_reserveSwitch_hosting_refused], eventkit.names([note])
-    assert note.text == "Сервер «Beta» пытался перевести сюда своих пользователей — отказано: у серверов разные линии совместимости"
-    assert note.silent and not note.force_sound and note.tg_id == int(config.ADMIN_ID)
+    (told,) = _refused(svc, acts)
+    assert (told.role, told.urgency) == ("admin", "silent"), (told.role, told.urgency)
+    assert told.fields == {"peer": "Beta", "reason": "у серверов разные линии совместимости"}, told.fields
+    assert rm.shown(told) == \
+        "Сервер «Beta» пытался перевести сюда своих пользователей — отказано: у серверов разные линии совместимости"
     assert any("пытался перевести сюда своих пользователей — отказано: у серверов разные линии совместимости"
                in r.getMessage() for r in caplog.records)
 
 
 def test_the_same_reason_within_an_hour_is_only_a_journal_line(mv, caplog):
     svc = mv.svc
-    assert _notes(svc.reserve_refused_here("зона занята"))
+    assert _refused(svc, svc.reserve_refused_here("зона занята"))
     mv.clock.advance(3599)
     with caplog.at_level(logging.WARNING):
-        assert svc.reserve_refused_here("зона занята") == [], "повтор той же причины в течение часа — без уведомления"
+        assert not _refused(svc, svc.reserve_refused_here("зона занята")), \
+            "повтор той же причины в течение часа — без уведомления"
     assert any("отказано: зона занята" in r.getMessage() for r in caplog.records), "строка журнала — каждый раз"
-    assert _notes(svc.reserve_refused_here("готовность выключена")), "другая причина — уведомление"
+    assert _refused(svc, svc.reserve_refused_here("готовность выключена")), "другая причина — уведомление"
     mv.clock.advance(2)
-    assert _notes(svc.reserve_refused_here("зона занята")), "через час — снова"
+    assert _refused(svc, svc.reserve_refused_here("зона занята")), "через час — снова"
 
 
 def test_the_reason_is_escaped_in_the_notice(mv):
-    (note,) = _notes(mv.svc.reserve_refused_here("<b>x</b> & y"))
-    assert note.text.endswith("отказано: &lt;b&gt;x&lt;/b&gt; &amp; y")
+    (told,) = _refused(mv.svc, mv.svc.reserve_refused_here("<b>x</b> & y"))
+    assert rm.shown(told).endswith("отказано: &lt;b&gt;x&lt;/b&gt; &amp; y")
 
 
 async def test_a_refused_go_req_sends_down_and_tells_the_admin_here(mv, monkeypatch):
@@ -146,12 +149,14 @@ async def test_a_refused_go_req_sends_down_and_tells_the_admin_here(mv, monkeypa
     await _Handler(mv.svc)._in_go_req(_sess(), {"gen": 99, "kind": "button"})
     (kind, body), = lines
     assert kind == "down" and "99" in body["reason"]
-    (note,) = notices(ran)
-    assert note.text.endswith("отказано: " + body["reason"]) and note.silent
+    assert notices(ran) == [], eventkit.names(notices(ran))
+    (told,) = eventkit.take(mv.svc)
+    assert told.kind == ev.evt_reserveSwitch_hosting_refused and told.urgency == "silent"
+    assert told.fields["reason"] == body["reason"], (told.fields, body)
     lines.clear(), ran.clear()
     monkeypatch.setattr(mv.svc, "reserve_go_req_in", lambda *a: "")
     await _Handler(mv.svc)._in_go_req(_sess(), {"gen": 7, "kind": "button"})
-    assert lines == [] and ran == [], "принятый go_req — ни down, ни уведомления"
+    assert lines == [] and ran == [] and eventkit.queued(mv.svc) == [], "принятый go_req — ни down, ни уведомления"
 
 
 # ── резерв: памяти на гостя не хватает ───────────────────────────────────────

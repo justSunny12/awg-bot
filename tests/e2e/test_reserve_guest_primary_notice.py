@@ -12,29 +12,29 @@ from __future__ import annotations
 
 import pytest
 
-from awgbot.bot import notifier
 from awgbot.common import config
 from awgbot.proto import events as ev
 from awgbot.runtime.main import guest as guest_main
+from tests import eventkit
+from tests.conftest import FakeBot
 
 pytestmark = pytest.mark.e2e
 
 
 @pytest.fixture()
-def said(monkeypatch):
-    out: list[tuple] = []
-
-    async def send_notifications(bot, notes):
-        for n in notes:
-            assert (n.kind, n.variant) == (ev.evt_reserveSwitch_primary_back, "manual"), "сообщение без имени события"
-            out.append((n.tg_id, n.text))
-    monkeypatch.setattr(notifier, "send_notifications", send_notifications)
-    return out
+def said():
+    """(аккаунт, текст) сообщений в чате: событие гостя доходит туда интерфейсом очереди."""
+    return []
 
 
 async def _tick(services, said_list, told, **state):
     services.guest_state_in(state)
     await guest_main._primary_back_notice(object(), services, told)
+    for e in eventkit.queued(services):
+        assert (e.kind, e.variant, e.role) == (ev.evt_reserveSwitch_primary_back, "manual", "admin"), e
+    bot = FakeBot()
+    await eventkit.deliver(services, bot)
+    said_list += [(r[1], r[2]) for r in bot.records if r[0] == "send_message"]
 
 
 async def test_the_immediate_lever_without_the_button_says_nothing(services, said):

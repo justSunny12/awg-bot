@@ -62,12 +62,15 @@ def tg(mv, monkeypatch):
     fake = _Tg()
     rsvactions.setup(FakeBot(), mv.svc, tg=fake)
     fake.sent = sent
+    fake.svc = mv.svc
     yield fake
     rsvactions._ctx.clear()
 
 
 def _stuck(fake) -> list:
-    return eventkit.of(fake.sent, ev.evt_channel_take_stuck)
+    """Сказанное «забрать не выходит» — событиями очереди; прежним путём его нет."""
+    assert not eventkit.of(fake.sent, ev.evt_channel_take_stuck), "прежним путём"
+    return eventkit.queued(fake.svc, ev.evt_channel_take_stuck)
 
 
 async def _until_told(svc, fake, limit: int = 130) -> int:
@@ -91,7 +94,7 @@ async def test_the_return_entered_with_its_own_attempt_tells_after_the_hundred_a
     await rsvactions.run(svc._return_without_replica())
     assert tg.takes == 1 and svc.rsv_get("rsv_out")["step"] == "take_tg"
     assert await _until_told(svc, tg) == 101
-    assert len(_stuck(tg)) == 1 and _stuck(tg)[0].force_sound
+    assert [(e.role, e.urgency) for e in _stuck(tg)] == [("admin", "critical")]
 
 
 async def test_the_return_after_the_restart_tells_after_the_hundredth(mv, tg):
@@ -108,7 +111,7 @@ async def test_the_return_tells_once_however_long_telegram_stays_away(mv, tg):
     assert await _until_told(svc, tg)
     for _ in range(150):
         await rsvactions.run(svc.reserve_out_tick())
-    assert len(_stuck(tg)) == 1, [n.kind for n in tg.sent]
+    assert len(_stuck(tg)) == 1, eventkit.said(svc)
 
 
 async def test_a_stuck_webhook_is_retried_without_telling(mv, tg, monkeypatch):

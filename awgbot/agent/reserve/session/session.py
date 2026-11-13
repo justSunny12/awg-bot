@@ -281,9 +281,7 @@ def reserve_st_in(self, body: dict) -> list[Notification]:
         # признак — у пары (карточка резерва его показывает); администратору — один раз на пару:
         # отметка в записи пары переживает перезапуск и уходит вместе с парой
         same_told = bool(prev.get("same_base_told"))
-        if same_base and not same_told:
-            same_told = True
-            notes.extend(self.reserve_same_base_notes(peer["name"]))   # слова — у прежнего слоя
+        tell_same, same_told = same_base and not same_told, same_told or same_base
         keep = jrn.get("keep") if isinstance(jrn.get("keep"), dict) else None
         mine = jrn.get("mine") if isinstance(jrn.get("mine"), dict) else None
         quo = body.get("quo") if isinstance(body.get("quo"), dict) else {}
@@ -292,6 +290,8 @@ def reserve_st_in(self, body: dict) -> list[Notification]:
                         jrn_keep=dict(keep or {}), jrn_mine=dict(mine or {}), quo=dict(quo or {}),
                         rfp={"offer": bool(rfp.get("offer")), "why": str(rfp.get("why") or "")[:16],
                              "use": str(rfp.get("use") or "")[:32]})
+        if tell_same:                                     # после записи отметки: сорвалась — следующий st повторит
+            self.reserve_same_base_tell(peer["name"])
         self.reserve_jrn_keep_in(keep)
         self.reserve_keep_mine_in(mine)
         row = self.reserve_peer() or {}
@@ -329,20 +329,21 @@ def reserve_st_in(self, body: dict) -> list[Notification]:
                                                {"peer": peer["name"] or row.get("name") or "резерв"})
         if said:
             self._peer_admin_take(said, peer["name"] or row.get("name") or "резерв")
-        notes.extend(self._reserve_compat_notes(peer))
+        self._reserve_compat_notes(peer)                 # совместимость направлений — событиями
     # мой ключ мог стать известен второму серверу без моего K (точки, код) — поколение сменить
     notes.extend(self.reserve_exposed_in(body.get("exposed")))
     notes.extend(self.reserve_keep_st_in(body.get("in_keep")))   # у резерва сбой после смены моей записи
     notes.extend(self.reserve_pult_seen_notes())          # Telegram бота второй стороны у неё, её пользователи здесь
     return notes
 
-def _reserve_compat_notes(self, peer: dict) -> list[Notification]:
+def _reserve_compat_notes(self, peer: dict) -> list:
     """Т-РУ9: направление выключилось по версии или возможностям — один раз
     на расхождение, в обе стороны; ловит и своё обновление (сравнение с
     последним сосчитанным состоянием, а не с прежним `st`); вернулось —
     «снова совместим» один раз. Расхождение — факт «направление выключено»,
     а не слова причины: сменились слова (номер версии в `st`, другая
-    возможность) — текст в отметке обновляется тихо."""
+    возможность) — текст в отметке обновляется тихо. Сказанное — событиями
+    после записи отметки; ответ — пустой перечень."""
     mine = self._my_side()
     out_ok, out_why = compat.direction_ready(mine, peer, named=False)   # имя называет заголовок уведомления
     in_ok, in_why = compat.direction_ready(peer, mine, named=False)
@@ -353,17 +354,21 @@ def _reserve_compat_notes(self, peer: dict) -> list[Notification]:
         return []
     self.rsv_update("rsv_view", compat=now)
     name = peer.get("name") or "резерв"
-    notes = []
     said: set[str] = set()
     for key in ("out", "in"):
         if now[key] and not marks.get(key) and now[key] not in said:
             said.add(now[key])                            # одна причина на оба направления — одно слово
-            notes.append(Notification(tg_id=int(config.ADMIN_ID), text=rn.direction_off(name, now[key]),
-                                      kind=ev.evt_reservePair_direction_off))
+            self.agent.events.emit(ev.evt_reservePair_direction_off, "",
+                                   {"peer": name, "reason": now[key], "direction": key})
     if "out" in marks and (marks.get("out") or marks.get("in")) and not (now["out"] or now["in"]):
-        notes.append(Notification(tg_id=int(config.ADMIN_ID), text=rn.direction_on(name),
-                                  kind=ev.evt_reservePair_direction_on))
-    return notes
+        back = "out" if marks.get("out") else "in"        # одно слово на оба; направление — первое выключенное
+        self.agent.events.emit(ev.evt_reservePair_direction_on, "", {"peer": name, "direction": back})
+        other = "in" if back == "out" else "out"
+        if marks.get(other):
+            # отбой один, а недошедших «выключено» могло быть два (причины разные — нити разные):
+            # ждущее второго направления — прочь, иначе оно пришло бы после отбоя
+            self.agent.events.withdraw(f"pair_direction:{other}")
+    return []
 
 def _my_side(self) -> dict:
     # память гостю — под базу второй стороны из её пакета (0 — размер не известен), и только пока

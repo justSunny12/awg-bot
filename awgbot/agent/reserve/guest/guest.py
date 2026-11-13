@@ -22,8 +22,6 @@ import time
 
 from awgbot.common import config
 
-from awgbot.agent.kernel.transit import Notification
-
 from awgbot.agent.kernel.transit import ServiceError
 from awgbot.proto import events as ev
 import logging
@@ -249,9 +247,8 @@ def reserve_guest_webhook_in(self, body: dict) -> list[tuple]:
             return []                                     # пульт у основы — о нём админу уже сказано (pult/peer)
         name = self.reserve_peer_name()
         log.warning("резерв: вебхук бота «%s» не у гостя — Telegram у основы, гость решений не пишет", name)
-        return [("notify", [Notification(tg_id=int(config.ADMIN_ID), force_sound=True,
-                                         text=rn.webhook_foreign_reserve(name),
-                                         kind=ev.evt_channel_foreign_owner)])]
+        self.agent.events.emit(ev.evt_channel_foreign_owner, "", {"peer": name})
+        return []
     stalled = bool(body.get("stalled"))
     if stalled == bool(cur.get("webhook_stalled")):
         return []
@@ -262,11 +259,13 @@ def reserve_guest_webhook_in(self, body: dict) -> list[tuple]:
             port = int(rsvzone.guest_json(rsvzone.WEBHOOK_FILE).get("port") or 0)
         except Exception:                                 # noqa: BLE001
             port = 0
-        text = rn.webhook_stalled_reserve(name, str(body.get("since") or ""), str(body.get("error") or ""), port)
+        # момент застоя называет гость; слово без него — момент, когда о застое узнал я
+        since = str(body.get("since") or "") or timeutil.now_iso()
+        self.agent.events.emit(ev.evt_channel_webhook_stalled, "",
+                               {"peer": name, "since": since, "reason": str(body.get("error") or ""), "port": port})
     else:
-        text = rn.webhook_restored_reserve(name)
-    kind = ev.evt_channel_webhook_stalled if stalled else ev.evt_channel_webhook_restored
-    return [("notify", [Notification(tg_id=int(config.ADMIN_ID), text=text, silent=True, kind=kind)])]
+        self.agent.events.emit(ev.evt_channel_webhook_restored, "", {"peer": name})
+    return []
 
 def guest_webhook_foreign(self) -> None:
     """Гость: вебхук указывает не сюда (основа забрала Telegram) — решений больше не пишу:

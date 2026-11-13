@@ -173,14 +173,17 @@ def test_the_card_shows_the_reason_in_both_direction_lines(prior_peer):
 
 
 def test_the_incompatibility_is_told_once_and_compatibility_back_once(paired):
-    first = paired.reserve_st_in(_st())
-    assert len(eventkit.of(first, ev.evt_reservePair_direction_off)) == 1, [n.text for n in first]
+    def said(st: dict, kind: str) -> list:
+        """События шага `kind` — очередью (прежним путём их нет); забираются этим взглядом."""
+        assert not eventkit.of(paired.reserve_st_in(st), kind), "прежним путём"
+        return [e for e in eventkit.take(paired) if e.kind == kind]
+
+    eventkit.take(paired)
+    assert len(said(_st(), ev.evt_reservePair_direction_off)) == 1
     for over in ({}, {"version": "4.2.0.1"}, {"ready": False}):
-        again = paired.reserve_st_in(_st(**over))
-        assert not eventkit.of(again, ev.evt_reservePair_direction_off), (over, [n.text for n in again])
-    back = paired.reserve_st_in(_new_st())
-    assert len(eventkit.of(back, ev.evt_reservePair_direction_on)) == 1, [n.text for n in back]
-    assert not eventkit.of(paired.reserve_st_in(_new_st()), ev.evt_reservePair_direction_on)
+        assert not said(_st(**over), ev.evt_reservePair_direction_off), over
+    assert len(said(_new_st(), ev.evt_reservePair_direction_on)) == 1
+    assert not said(_new_st(), ev.evt_reservePair_direction_on)
 
 
 # ── переход формы без перезапуска ────────────────────────────────────────────

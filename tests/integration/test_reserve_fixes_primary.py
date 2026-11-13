@@ -210,9 +210,9 @@ def test_the_stuck_home_brings_the_clients_home_with_a_new_k_and_one_notice(stuc
     acts = svc.reserve_stuck_home()
     assert svc.reserve_poll() == "mine" and svc.reserve_out() == "home"
     assert svc.reserve_k() != k and _pkg_due(svc), "резерв держал бот основы — K прежний"
-    texts = [n.text for n in notices(acts)]
-    assert eventkit.names(notices(acts)) == [ev.evt_channel_reserve_hold_removed], texts
-    assert not texts[0].rstrip().endswith("."), "уведомление с точкой в конце"
+    assert notices(acts) == [], eventkit.names(notices(acts))
+    assert eventkit.said(svc) == [(ev.evt_channel_reserve_hold_removed, "", "admin", 0)]
+    assert eventkit.queued(svc)[0].fields == {"peer": svc.reserve_peer_name()}
 
 
 async def test_take_home_deletes_the_webhook_first_and_only_then_goes_home(stuck, act):

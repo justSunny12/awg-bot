@@ -132,14 +132,19 @@ def test_a_line_named_once_is_not_kept_after_an_st_without_it(paired):
 def test_the_other_server_on_a_new_line_closes_both_directions_and_says_so_once(paired):
     paired.reserve_st_in(_st())
     assert _whys(paired) == ("", ""), f"подготовка: одна линия — оба направления готовы: {_whys(paired)}"
+    eventkit.take(paired)
     notes = paired.reserve_st_in(_st(floor="5.0.0"))
     assert _whys(paired) == (LINES, LINES)
-    off = [n.text for n in eventkit.of(notes, ev.evt_reservePair_direction_off)]
-    assert off == [f"⚠️ Резерв «Beta»: {LINES}"], f"линии разошлись молча или двумя словами: {off}"
-    assert not paired.reserve_st_in(_st(floor="5.0.0")), "то же расхождение — второе уведомление"
+    assert not eventkit.of(notes, ev.evt_reservePair_direction_off), "прежним путём"
+    off = [(e.kind, e.fields) for e in eventkit.take(paired) if e.kind == ev.evt_reservePair_direction_off]
+    assert off == [(ev.evt_reservePair_direction_off, {"peer": "Beta", "reason": LINES, "direction": "out"})], \
+        f"линии разошлись молча или двумя словами: {off}"
+    assert not paired.reserve_st_in(_st(floor="5.0.0")) and not eventkit.queued(paired), \
+        "то же расхождение — второе уведомление"
     back = paired.reserve_st_in(_st())
-    assert eventkit.names(back) == [ev.evt_reservePair_direction_on], eventkit.names(back)
-    assert [n.text for n in back] == ["🟢 Резерв «Beta» снова совместим"]
+    assert not eventkit.of(back, ev.evt_reservePair_direction_on), "прежним путём"
+    assert [(e.kind, e.fields) for e in eventkit.queued(paired) if e.kind.startswith("evt_reservePair_direction")] == \
+        [(ev.evt_reservePair_direction_on, {"peer": "Beta", "direction": "out"})], eventkit.said(paired)
     assert _whys(paired) == ("", "")
 
 

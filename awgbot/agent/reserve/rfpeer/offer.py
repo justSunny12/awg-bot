@@ -1,9 +1,8 @@
 """offer.py — часть пакета rfpeer: сторона транзитного сервера."""
 from __future__ import annotations
 
-from awgbot.common import config, settings
+from awgbot.common import settings
 
-from awgbot.agent.kernel.transit import Notification
 from awgbot.agent.reserve.pair.state import _LOCK
 from awgbot.proto import events as ev
 from awgbot.render.reserve.events import words as _words
@@ -61,20 +60,19 @@ def reserve_rfp_st_part(self) -> dict:
     return {"offer": bool(offer.get("on")), "why": str(offer.get("why") or ""), "use": str(use.get("since") or "")}
 
 # ── такт (после такта живости слотов) ───────────────────────────────────
-def reserve_rfpeer_tick(self) -> list[Notification]:
+def reserve_rfpeer_tick(self) -> list:
     """Согласие по смене (файл, файервол, правило, `st`), эпизод второй стороны
     (Т-РТ10/Т-РТ11), слот просящего (rfpeer/slot). Согласие — под замком
     резерва: удаление пары (`reserve_rfpeer_drop` под тем же замком) снимает
     правило, файл и состояние, и такт, начавшийся до него, не должен
     записать их заново уже без пары — иначе файл согласия и правило
-    транзита пережили бы пару до следующего сопряжения. Слот и его переходы говорят
-    событиями; ответ — уведомления эпизода второй стороны."""
+    транзита пережили бы пару до следующего сопряжения. Слот, его переходы и эпизод второй
+    стороны говорят событиями; ответ — пустой перечень."""
     if not self.reserve_paired():
         # уход со слота при удалении пары (reserve_rfpeer_drop) — этим тактом, после самого удаления
         for say in self.__dict__.pop("_rf_pending_notes", None) or ():
             say()
         return []
-    notes: list[Notification] = []
     try:
         with _LOCK:
             if self.reserve_paired():
@@ -82,7 +80,7 @@ def reserve_rfpeer_tick(self) -> list[Notification]:
     except Exception as e:                                # noqa: BLE001
         log.warning("РФ-доступ через второй сервер: согласие: %s", e)
     try:
-        notes += self._rf_peer_use_sync()
+        self._rf_peer_use_sync()
     except Exception as e:                                # noqa: BLE001
         log.warning("РФ-доступ через второй сервер: эпизод второй стороны: %s", e)
     if hasattr(self, "reserve_rf_slot_sync"):
@@ -90,9 +88,9 @@ def reserve_rfpeer_tick(self) -> list[Notification]:
             self.reserve_rf_slot_sync()
         except Exception as e:                            # noqa: BLE001
             log.warning("РФ-доступ через второй сервер: слот: %s", e)
-    return notes
+    return []
 
-def _rf_offer_sync(self) -> list[Notification]:
+def _rf_offer_sync(self) -> list:
     on, why = self.reserve_rf_offer()
     cur = self.rsv_get("rsv_rfpeer")
     prev = dict(cur.get("offer") or {})
@@ -141,7 +139,7 @@ def _rf_firewall_refresh(self) -> None:
         except Exception as e:                            # noqa: BLE001
             log.warning("РФ-доступ через второй сервер: файервол не перерисован: %s", e)
 
-def _rf_peer_use_sync(self) -> list[Notification]:
+def _rf_peer_use_sync(self) -> list:
     """Вторая сторона ходит через мои шлюзы (`st.rfp.use`): начало — Т-РТ10 один раз на
     эпизод, конец — Т-РТ11 с объёмом за эпизод. Эпизод узнаётся по моменту начала: другой
     `use` при живой записи (её эпизод кончился и начался снова, пока я не видел её `st` без
@@ -152,24 +150,24 @@ def _rf_peer_use_sync(self) -> list[Notification]:
     cur = self.rsv_get("rsv_rfpeer")
     ep = dict(cur.get("peer_use") or {})
     name = self.reserve_peer_name()
-    notes: list[Notification] = []
     if ep and (not use_since or use_since != str(ep.get("since") or "")):
         up, dn = self._rf_peer_episode_bytes(ep)
         self.rsv_update("rsv_rfpeer", peer_use=None)
         log.info("транзит: «%s» снова ходит своими шлюзами (через мои прошло ↑%d ↓%d)", name, up, dn)
-        notes.append(Notification(tg_id=int(config.ADMIN_ID), silent=True, text=rn.rf_peer_done(name, up, dn),
-                                  kind=ev.evt_reserveSwitch_rf_peer_done))
+        # нить — эпизод (момент его начала): «начал» следующего эпизода этим же тактом итог не вытесняет
+        self.agent.events.emit(ev.evt_reserveSwitch_rf_peer_done, "",
+                               {"peer": name, "up": up, "down": dn,
+                                "since": str(ep.get("since") or "") or timeutil.now_iso()})
         ep = {}
     if use_since and not ep:
         base = self.reserve_rf_peer_counters()
         self.rsv_update("rsv_rfpeer", peer_use={"since": use_since, "told": True, "base": base})
         log.warning("транзит: «%s» ходит через мои шлюзы с %s", name, use_since)
-        notes.append(Notification(tg_id=int(config.ADMIN_ID), silent=True, text=rn.rf_peer_use(name, use_since),
-                                  kind=ev.evt_reserveSwitch_rf_peer_in_use))
-        return notes
+        self.agent.events.emit(ev.evt_reserveSwitch_rf_peer_in_use, "", {"peer": name, "since": use_since})
+        return []
     if use_since and ep and int(self.__dict__.get("_rf_offer_tick", 0)) % 10 == 0:
         self._rf_peer_episode_advance(ep)                 # объём эпизода копится дельтами (перезагрузка не обнуляет)
-    return notes
+    return []
 
 def reserve_rf_peer_counters(self) -> dict:
     """Показания счётчиков транзита (байт ↑ в линки слотов, ↓ обратно) и поколение таблицы

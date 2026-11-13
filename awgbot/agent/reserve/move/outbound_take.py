@@ -6,7 +6,7 @@ outbound_take.py — часть пакета reserve (см. __init__): «мои 
 исполнителя: `take_tg` — шаг возврата, `take_home` — зависший вебхук резерва и рычаг
 «вернуть без резерва», `pult_take` — пульт (и он же из терминала). Попытки он считает
 сам, по ключу (эпоха, вид шага); здесь — эпоха попытки и номер попытки, на которой пора
-сказать человеку, и само уведомление.
+сказать человеку, и само событие.
 
 Шаг возврата повторяет попытку каждым тактом (3 с) и говорит один раз после сотой
 попытки такта (~5 минут): вход в шаг, который выдаёт первую попытку сам (возврат без
@@ -18,9 +18,6 @@ outbound_take.py — часть пакета reserve (см. __init__): «мои 
 """
 from __future__ import annotations
 
-from awgbot.common import config
-
-from awgbot.agent.kernel.transit import Notification
 from awgbot.proto import events as ev
 from typing import Any
 
@@ -57,6 +54,5 @@ def reserve_tg_take_stuck(self, kind: str, epoch: int) -> list[tuple]:
     if out.get("take_tg_told_e") == int(epoch):
         return []
     self.rsv_update("rsv_out", take_tg_told_e=int(epoch))
-    text = rn.take_tg_stuck(self.reserve_peer_name())
-    return [("notify", [Notification(tg_id=int(config.ADMIN_ID), force_sound=True, text=text,
-                                     kind=ev.evt_channel_take_stuck)])]
+    self.agent.events.emit(ev.evt_channel_take_stuck, "", {"peer": self.reserve_peer_name()})
+    return []

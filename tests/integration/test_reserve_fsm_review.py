@@ -30,6 +30,7 @@ from awgbot.infra import rsvzone
 from awgbot.util import livestep, timeutil
 
 from awgbot.proto import events as ev
+from tests import eventkit
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
 from tests.integration._reserve_move import notices, sent
@@ -130,8 +131,10 @@ async def test_a_stuck_delete_webhook_is_told_once_on_the_hundredth_try(away, mo
         assert ("take_tg",) in acts
         told += notices(acts)
         await rsvactions.run(acts)
-    assert len(told) == 1 and told[0].force_sound, f"застрявший deleteWebhook: {[n.text for n in told]}"
-    assert "Beta" in told[0].text
+    assert told == [], f"застрявший deleteWebhook прежним путём: {eventkit.names(told)}"
+    stuck = eventkit.queued(svc, ev.evt_channel_take_stuck)
+    assert [(e.role, e.urgency, e.fields) for e in stuck] == [("admin", "critical", {"peer": "Beta"})], \
+        f"застрявший deleteWebhook: {eventkit.said(svc)}"
 
 
 # ── возврат: реплика ────────────────────────────────────────────────────────

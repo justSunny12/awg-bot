@@ -13,7 +13,6 @@ from __future__ import annotations
 from awgbot.common import config, settings
 
 from awgbot.agent.kernel.events import To
-from awgbot.agent.kernel.transit import Notification
 from awgbot.proto import events as ev
 import logging
 from typing import Any
@@ -102,7 +101,7 @@ def reserve_move_notified_settle(self, out: dict) -> None:
     self.reserve_move_notified_reset()
 
 # ── переезд (гость) ─────────────────────────────────────────────────────
-def guest_move_notify(self, rf: bool = False) -> list[Notification]:
+def guest_move_notify(self, rf: bool = False) -> list:
     """Т-РК1 один раз: по `last_handshake` реплики, минус переехавшие."""
     if self.db.get_state(MOVE_NOTIFIED_KEY):
         return []
@@ -144,7 +143,7 @@ def guest_move_notify(self, rf: bool = False) -> list[Notification]:
     return []
 
 # ── возврат (основа) ────────────────────────────────────────────────────
-def reserve_return_notify_tick(self) -> list[Notification]:
+def reserve_return_notify_tick(self) -> list:
     """Т-РК2 через 10 мин после факта записи: устройства, идущие через резерв."""
     out = self.rsv_get("rsv_out")
     if str(out.get("state") or "") != "home" or out.get("notified") is not False:
@@ -180,8 +179,12 @@ def reserve_return_notify_tick(self) -> list[Notification]:
         d = by_pub.get(p.get("public_key"))
         if d is not None and not getattr(d, "block_reason", 0) and not getattr(d, "is_gateway", 0):
             targets.append(d.id)
-    text = rn.client_returned(str(out.get("relay_until") or ""))
-    notes = [Notification(tg_id=tg, text=text, kind=ev.evt_reserveSwitch_user_returned)
-             for tg in self._recipients(targets)]
-    log.info("резерв: «сервер вернулся» — %d адресатов", len(notes))
-    return notes
+    to = self._recipient_parts(targets)
+    if to:
+        # срок пересылки не назван — слова «пока работает» и срок события сутки; год у даты в словах —
+        # по моменту возврата, а не показа
+        until = str(out.get("relay_until") or "")
+        self.agent.events.emit(ev.evt_reserveSwitch_user_returned, "",
+                               {**({"until": until} if until else {}), "returned_at": timeutil.now_iso()}, to=to)
+    log.info("резерв: «сервер вернулся» — %d адресатов", len(to))
+    return []

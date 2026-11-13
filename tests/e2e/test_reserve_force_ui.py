@@ -225,11 +225,13 @@ def test_a_foreign_webhook_stops_the_decisions_of_the_guest_until_it_is_mine_aga
 
 def test_the_reserve_admin_is_told_once_that_the_webhook_left_the_guest(services, rsv):
     rc.pair_row(services)
-    notes = [n for a in services.reserve_guest_webhook_in({"foreign": True, "stalled": False}) if a[0] == "notify"
-             for n in a[1]]
-    assert len(notes) == 1 and notes[0].force_sound, notes
-    assert eventkit.names(notes) == [ev.evt_channel_foreign_owner] and "«Beta»" in notes[0].text, notes[0].text
-    assert services.reserve_guest_webhook_in({"foreign": True, "stalled": False}) == [], "повтор на каждом надзоре"
+    eventkit.take(services)
+    assert services.reserve_guest_webhook_in({"foreign": True, "stalled": False}) == []
+    told = eventkit.take(services)
+    assert [(e.kind, e.role, e.urgency, e.fields) for e in told] == \
+        [(ev.evt_channel_foreign_owner, "admin", "critical", {"peer": "Beta"})], told
+    assert services.reserve_guest_webhook_in({"foreign": True, "stalled": False}) == [] and not eventkit.queued(services), \
+        "повтор на каждом надзоре"
 
 
 async def test_the_guest_watch_fences_on_a_foreign_webhook_and_lifts_when_it_is_back(services, fake_bot):

@@ -115,21 +115,26 @@ def test_a_newer_peer_turns_its_direction_off_once(services, paired):
     """Т-РУ9: второй сервер обновился (v4.1.0), этот — v4.0.0: его пользователей
     этот сервер больше не примет — уведомление один раз на расхождение."""
     services.reserve_st_in(_st())
-    notes = services.reserve_st_in(_st(version="4.1.0"))
-    off = eventkit.of(notes, ev.evt_reservePair_direction_off)
-    assert len(off) == 1, f"направление выключилось по версии молча: {notes}"
-    assert not services.reserve_st_in(_st(version="4.1.0")), "то же расхождение — второе уведомление"
+    eventkit.take(services)
+    assert not eventkit.of(services.reserve_st_in(_st(version="4.1.0")), ev.evt_reservePair_direction_off)
+    off = _told(services, ev.evt_reservePair_direction_off)
+    assert len(off) == 1, "направление выключилось по версии молча"
+    assert off[0].role == "admin" and off[0].fields["peer"] == "Beta" and off[0].fields["direction"] == "in", off[0].fields
+    assert not services.reserve_st_in(_st(version="4.1.0")) and not eventkit.queued(services), \
+        "то же расхождение — второе уведомление"
 
 
 def test_a_peer_that_lost_a_capability_turns_my_direction_off_once(services, paired):
     """Второй сервер откатился на выпуск без зоны (`zone1`): мои пользователи к нему
     не переедут — уведомление один раз, повтор того же `st` — тишина."""
     services.reserve_st_in(_st())
+    eventkit.take(services)
     caps = [c for c in compat.CAPS if c != "zone1"]
-    notes = services.reserve_st_in(_st(caps=caps))
-    off = eventkit.of(notes, ev.evt_reservePair_direction_off)
-    assert len(off) == 1 and "принимать пользователей" in off[0].text, notes
-    assert not services.reserve_st_in(_st(caps=caps))
+    assert not eventkit.of(services.reserve_st_in(_st(caps=caps)), ev.evt_reservePair_direction_off)
+    off = _told(services, ev.evt_reservePair_direction_off)
+    assert len(off) == 1 and "принимать пользователей" in off[0].fields["reason"], [e.fields for e in off]
+    assert off[0].fields["direction"] == "out", off[0].fields
+    assert not services.reserve_st_in(_st(caps=caps)) and not eventkit.queued(services)
 
 
 def test_a_peer_without_quo1_makes_both_directions_not_ready_and_says_so_once(services, paired):
@@ -139,14 +144,16 @@ def test_a_peer_without_quo1_makes_both_directions_not_ready_and_says_so_once(se
     services.reserve_st_in(_st())
     assert services.reserve_directions()["out"][0], f"подготовка: {services.reserve_directions()}"
     caps = [c for c in compat.CAPS if c != "quo1"]
+    eventkit.take(services)
     notes = services.reserve_st_in(_st(caps=caps))
     dirs = services.reserve_directions()
     assert not dirs["out"][0], f"без quo1 у второй стороны мои пользователи к ней «переедут»: {dirs}"
-    off = eventkit.of(notes, ev.evt_reservePair_direction_off)
-    assert len(off) == 1, [n.text for n in notes]
-    assert not services.reserve_st_in(_st(caps=caps)), "Т-РУ9 повторилось на тот же st"
-    back = services.reserve_st_in(_st())
-    assert len(eventkit.of(back, ev.evt_reservePair_direction_on)) == 1, [n.text for n in back]
+    assert not eventkit.of(notes, ev.evt_reservePair_direction_off), "прежним путём"
+    off = _told(services, ev.evt_reservePair_direction_off)
+    assert len(off) == 1, [e.fields for e in off]
+    assert not services.reserve_st_in(_st(caps=caps)) and not eventkit.queued(services), "Т-РУ9 повторилось на тот же st"
+    services.reserve_st_in(_st())
+    assert len(_told(services, ev.evt_reservePair_direction_on)) == 1
 
 
 def _side(caps, **over) -> dict:
@@ -179,9 +186,12 @@ def test_compatibility_back_says_so_once(services, paired):
     services.reserve_st_in(_st())
     caps = [c for c in compat.CAPS if c != "zone1"]
     services.reserve_st_in(_st(caps=caps))
-    notes = services.reserve_st_in(_st())
-    assert len(eventkit.of(notes, ev.evt_reservePair_direction_on)) == 1, notes
-    assert not eventkit.of(services.reserve_st_in(_st()), ev.evt_reservePair_direction_on)
+    eventkit.take(services)
+    assert not eventkit.of(services.reserve_st_in(_st()), ev.evt_reservePair_direction_on), "прежним путём"
+    back = _told(services, ev.evt_reservePair_direction_on)
+    assert len(back) == 1 and back[0].fields == {"peer": "Beta", "direction": "out"}, [e.fields for e in back]
+    services.reserve_st_in(_st())
+    assert not _told(services, ev.evt_reservePair_direction_on)
 
 
 def test_a_changed_wording_of_the_same_reason_is_not_a_second_notification(services, paired):
@@ -189,12 +199,14 @@ def test_a_changed_wording_of_the_same_reason_is_not_a_second_notification(servi
     раз (v4.1.0 → v4.2.0) — причина та же, слова другие; текст в отметке обновляется тихо,
     «снова совместим» — когда расхождение ушло."""
     services.reserve_st_in(_st())
-    assert eventkit.of(services.reserve_st_in(_st(version="4.1.0")), ev.evt_reservePair_direction_off)
-    again = services.reserve_st_in(_st(version="4.2.0"))
-    assert not eventkit.of(again, ev.evt_reservePair_direction_off), f"смена слов причины — второе уведомление: {again}"
+    eventkit.take(services)
+    services.reserve_st_in(_st(version="4.1.0"))
+    assert _told(services, ev.evt_reservePair_direction_off)
+    services.reserve_st_in(_st(version="4.2.0"))
+    assert not _told(services, ev.evt_reservePair_direction_off), "смена слов причины — второе уведомление"
     assert "4.2.0" in services.rsv_get("rsv_view")["compat"]["in"], "текст причины в отметке не обновился"
-    back = services.reserve_st_in(_st())
-    assert len(eventkit.of(back, ev.evt_reservePair_direction_on)) == 1, back
+    services.reserve_st_in(_st())
+    assert len(_told(services, ev.evt_reservePair_direction_on)) == 1
 
 
 def test_my_own_update_turns_my_direction_off_once(services, paired, monkeypatch):
@@ -202,10 +214,12 @@ def test_my_own_update_turns_my_direction_off_once(services, paired, monkeypatch
     его `st` после переподключения прежний, но мои пользователи к нему больше не
     переедут: уведомление один раз."""
     services.reserve_st_in(_st())
+    eventkit.take(services)
     monkeypatch.setattr(config, "INSTALLED_VERSION", "4.1.0")
-    notes = services.reserve_st_in(_st())
-    off = eventkit.of(notes, ev.evt_reservePair_direction_off)
-    assert len(off) == 1, f"после своего обновления направление выключилось молча: {notes}"
+    services.reserve_st_in(_st())
+    off = _told(services, ev.evt_reservePair_direction_off)
+    assert len(off) == 1, "после своего обновления направление выключилось молча"
+    assert off[0].fields["direction"] == "out", off[0].fields
 
 
 def test_st_with_garbage_numbers_does_not_crash(services, paired):
@@ -390,15 +404,16 @@ def test_a_paired_pair_on_one_base_line_is_told_once_and_marked_for_the_card(ser
     from awgbot.proto import events as ev
     from tests import eventkit
     notes = services.reserve_st_in(_same_base_st(services))
-    told = eventkit.of(notes, ev.evt_reservePair_same_base)
-    assert len(told) == 1 and not told[0].silent, notes
+    assert eventkit.of(notes, ev.evt_reservePair_same_base) == [], "прежним путём"
+    told = _told(services, ev.evt_reservePair_same_base)
+    assert [(e.role, e.urgency, e.fields) for e in told] == [("admin", "normal", {"peer": "Beta"})], told
     assert services.reserve_peer_state().get("same_base") is True
-    again = services.reserve_st_in(_same_base_st(services))
-    assert eventkit.of(again, ev.evt_reservePair_same_base) == [], "второе сообщение о той же паре"
+    services.reserve_st_in(_same_base_st(services))
+    assert _told(services, ev.evt_reservePair_same_base) == [], "второе сообщение о той же паре"
     for k in [k for k in services.__dict__ if k.startswith("_rsv_same_line")]:
         services.__dict__.pop(k)                              # перезапуск процесса: память пуста, отметка — у пары
-    assert eventkit.of(services.reserve_st_in(_same_base_st(services)), ev.evt_reservePair_same_base) == [], \
-        "после перезапуска о той же паре сказано снова"
+    services.reserve_st_in(_same_base_st(services))
+    assert _told(services, ev.evt_reservePair_same_base) == [], "после перезапуска о той же паре сказано снова"
     with_mark = card.card_text(services.reserve_card_data())
     services.reserve_st_in(_st(jrn={"mine": {"line": "DUMMY-other-line"}}))
     assert services.reserve_peer_state().get("same_base") is False
@@ -409,6 +424,7 @@ def test_a_pair_on_different_base_lines_says_nothing(services, paired):
     from awgbot.proto import events as ev
     from tests import eventkit
     notes = services.reserve_st_in(_st(jrn={"mine": {"line": "DUMMY-other-line"}}))
-    assert eventkit.of(notes, ev.evt_reservePair_same_base) == []
+    assert eventkit.of(notes, ev.evt_reservePair_same_base) == [] == _told(services, ev.evt_reservePair_same_base)
     assert not services.reserve_peer_state().get("same_base")
-    assert eventkit.of(services.reserve_st_in(_st()), ev.evt_reservePair_same_base) == [], "линии нет в st — не «одна»"
+    services.reserve_st_in(_st())
+    assert _told(services, ev.evt_reservePair_same_base) == [], "линии нет в st — не «одна»"

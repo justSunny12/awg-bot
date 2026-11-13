@@ -12,9 +12,7 @@ from __future__ import annotations
 
 import time
 
-from awgbot.common import config
-
-from awgbot.agent.kernel.transit import Notification, ServiceError
+from awgbot.agent.kernel.transit import ServiceError
 from awgbot.agent.reserve.move.inbound import OPEN_WAIT_S
 from awgbot.agent.reserve.move.inbound_keep import EPISODE_RESET
 from awgbot.proto import events as ev
@@ -78,8 +76,8 @@ def reserve_refused_here(self, why: str) -> list[tuple]:
     if key in told and now - told[key] < REFUSED_QUIET_S:
         return []
     told[key] = now
-    return [("notify", [Notification(tg_id=int(config.ADMIN_ID), text=rn.hosting_refused(name, why), silent=True,
-                                     kind=ev.evt_reserveSwitch_hosting_refused)])]
+    self.agent.events.emit(ev.evt_reserveSwitch_hosting_refused, "", {"peer": name, "reason": str(why)})
+    return []
 
 def _launch_leftovers_drop(self) -> None:
     """Процесс открытия не запустился, а хранилище гостя бот уже смонтировал (`_rsvopen_launch`

@@ -167,9 +167,7 @@ def _tick_force_take(self, out: dict) -> list[tuple]:
     if long and not out.get("take_home_told"):
         self.rsv_update("rsv_out", take_home_told=True)
         log.warning("резерв: deleteWebhook не проходит %d мин — бот не отвечает", FORCE_TAKE_TELL_S // 60)
-        actions.append(("notify", [Notification(tg_id=int(config.ADMIN_ID), force_sound=True,
-                                                text=rn.take_tg_stuck(self.reserve_peer_name()),
-                                                kind=ev.evt_channel_take_stuck)]))
+        self.agent.events.emit(ev.evt_channel_take_stuck, "", {"peer": self.reserve_peer_name()})
     return actions
 
 def _tick_await_merge(self, out: dict) -> list[tuple]:

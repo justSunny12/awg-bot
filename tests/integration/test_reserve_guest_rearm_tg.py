@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import pytest
 
+from awgbot.proto import events as ev
 from tests import eventkit
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
@@ -92,11 +93,14 @@ def test_the_pult_of_the_primary_counts_as_given_back(svc):
 def test_a_foreign_word_before_the_guest_webhook_does_not_bring_the_hold_back(svc):
     _foreign_by_guest(svc)
     svc.reserve_guest_rearm_done(DONE)
-    assert svc.reserve_guest_webhook_in({"foreign": True}) == [], "админу — «не здесь» про прежний вебхук"
+    eventkit.take(svc)                                    # сказанное подготовкой — не этот шаг
+    assert svc.reserve_guest_webhook_in({"foreign": True}) == []
+    assert eventkit.taken(svc) == [], "админу — «не здесь» про прежний вебхук"
     assert svc.reserve_guest_tg_view()["go"] is True, "«не здесь» до вебхука гостя вернуло запрет"
     svc.reserve_guest_webhook_in({"ours": True})
     acts = svc.reserve_guest_webhook_in({"foreign": True})
-    assert rm.notices(acts), "после подтверждения «не здесь» — снова правда о Telegram у основы"
+    assert rm.notices(acts) == [] and eventkit.taken(svc) == [(ev.evt_channel_foreign_owner, "", "admin", 0)], \
+        "после подтверждения «не здесь» — снова правда о Telegram у основы"
     assert svc.reserve_guest_tg_view()["go"] is False
 
 

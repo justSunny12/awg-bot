@@ -23,6 +23,8 @@ import pytest
 from awgbot.common import config
 from awgbot.infra import rsvzone
 from awgbot.util import pairproto
+from awgbot.proto import events as ev
+from tests import eventkit
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
 
@@ -32,8 +34,11 @@ mv = rm.mv
 ADMIN = config.ADMIN_ID
 
 
-def _notes(actions) -> list:
-    return [n for a in actions or [] if a and a[0] == "notify" for n in a[1]]
+def _said(svc, body: dict) -> list:
+    """Слово гостя о надзоре вебхука: сказанное — событиями очереди (забираются этим взглядом);
+    действий у слова нет."""
+    assert svc.reserve_guest_webhook_in(body) == []
+    return eventkit.take(svc)
 
 
 # ── st: необязательные поля ─────────────────────────────────────────────────
@@ -115,28 +120,38 @@ STALLED = {"stalled": True, "since": "2026-10-21T03:12:00+05:00", "error": "Conn
 
 
 def test_a_stalled_webhook_is_told_to_the_reserve_admin_once_with_the_port(wh):
-    notes = _notes(wh.reserve_guest_webhook_in(STALLED))
-    assert len(notes) == 1 and notes[0].tg_id == ADMIN, notes
-    text = notes[0].text
-    assert "«Beta»" in text and "Connection timed out" in text and "<code>8443</code>" in text, text
-    assert not text.endswith("."), "уведомления без точки в конце"
-    assert wh.reserve_guest_webhook_in(STALLED) == [], "Т-РУ19 повторился на том же застое"
-    assert wh.reserve_guest_webhook_in({**STALLED, "error": "другая"}) == [], "повтор на смене текста ошибки"
+    eventkit.take(wh)
+    told = _said(wh, STALLED)
+    assert [(e.kind, e.role, e.urgency) for e in told] == [(ev.evt_channel_webhook_stalled, "admin", "silent")], told
+    assert told[0].fields == {"peer": "Beta", "since": STALLED["since"], "reason": "Connection timed out", "port": 8443}
+    assert _said(wh, STALLED) == [], "Т-РУ19 повторился на том же застое"
+    assert _said(wh, {**STALLED, "error": "другая"}) == [], "повтор на смене текста ошибки"
 
 
 def test_the_recovery_is_told_once_and_only_after_a_stall(wh):
-    assert wh.reserve_guest_webhook_in({"stalled": False}) == [], "«восстановлена» без застоя"
-    wh.reserve_guest_webhook_in(STALLED)
-    back = _notes(wh.reserve_guest_webhook_in({"stalled": False}))
-    assert len(back) == 1 and back[0].text.startswith("🟢") and "«Beta»" in back[0].text
-    assert wh.reserve_guest_webhook_in({"stalled": False}) == []
-    assert len(_notes(wh.reserve_guest_webhook_in(STALLED))) == 1, "новый застой после восстановления не сказан"
+    eventkit.take(wh)
+    assert _said(wh, {"stalled": False}) == [], "«восстановлена» без застоя"
+    _said(wh, STALLED)
+    back = _said(wh, {"stalled": False})
+    assert [(e.kind, e.role, e.urgency, e.fields) for e in back] == \
+        [(ev.evt_channel_webhook_restored, "admin", "silent", {"peer": "Beta"})], back
+    assert _said(wh, {"stalled": False}) == []
+    assert len(_said(wh, STALLED)) == 1, "новый застой после восстановления не сказан"
 
 
 def test_a_missing_webhook_file_does_not_stop_the_notice(wh, tmp_path):
     (tmp_path / "webhook.json").unlink()
-    notes = _notes(wh.reserve_guest_webhook_in(STALLED))
-    assert len(notes) == 1
+    eventkit.take(wh)
+    told = _said(wh, STALLED)
+    assert len(told) == 1 and told[0].fields["port"] == 0, told
+
+
+def test_a_stall_word_without_its_moment_is_dated_by_its_arrival(wh):
+    """Гость называет момент застоя всегда; слово без него (прежний гость, порча) — моментом,
+    когда о застое узнал этот сервер: поле обязательное, событие не теряется."""
+    eventkit.take(wh)
+    told = _said(wh, {**STALLED, "since": ""})
+    assert len(told) == 1 and told[0].fields["since"], told
 
 
 # ── гость: слово о застое — один раз на результат надзора ──────────────────

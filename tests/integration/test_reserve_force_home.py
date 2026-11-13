@@ -241,7 +241,8 @@ def test_a_stuck_webhook_without_the_lever_still_renews_k(gone):
     k = gone.svc.reserve_k()
     acts = gone.svc.reserve_stuck_home()
     assert gone.svc.reserve_k() != k and not gone.svc.rsv_get("rsv_out").get("await_merge")
-    assert eventkit.of(notices(acts), ev.evt_channel_reserve_hold_removed), eventkit.names(notices(acts))
+    assert eventkit.queued(gone.svc, ev.evt_channel_reserve_hold_removed), eventkit.said(gone.svc)
+    assert not eventkit.of(notices(acts), ev.evt_channel_reserve_hold_removed), eventkit.names(notices(acts))
 
 
 # ── 5в: снимок слияния — финальная реплика ──────────────────────────────────
@@ -299,9 +300,9 @@ def test_a_failed_take_of_the_lever_is_repeated_every_minute_and_told_after_five
         told += notices(acts)
         assert svc.reserve_out() == "away", acts
     assert takes == 12, f"deleteWebhook повторён {takes} раз из 12 минут"
-    assert len(told) == 1 and told[0].force_sound and "deleteWebhook" in told[0].text and "«Beta»" in told[0].text, \
-        [n.text for n in told]
-    assert not told[0].text.rstrip().endswith(".")
+    assert told == [], eventkit.names(told)
+    stuck = eventkit.queued(svc, ev.evt_channel_take_stuck)
+    assert [(e.role, e.urgency, e.fields) for e in stuck] == [("admin", "critical", {"peer": "Beta"})], eventkit.said(svc)
 
 
 def test_the_lever_take_that_finally_passes_ends_the_repeats(gone):

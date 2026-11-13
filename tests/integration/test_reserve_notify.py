@@ -19,7 +19,6 @@ from awgbot.util import timeutil
 from awgbot.util.rsvpkg import bot as pkgbot
 
 from awgbot.proto import events as ev
-from tests import eventkit
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
 from tests.integration._reserve_move import PEER_IP
@@ -62,10 +61,6 @@ def world(mv, make_active_client, monkeypatch):
     return mv
 
 
-def _tgs(notes) -> list[int]:
-    return sorted(n.tg_id for n in notes)
-
-
 def _moved(svc) -> list:
     """«Переподключи VPN» гостя: ход очередью — `guest_move_notify` событий не возвращает, они
     ждут в очереди гостевого экземпляра (забираются этим взглядом)."""
@@ -80,6 +75,21 @@ def _moved_tgs(svc) -> list[int]:
         assert e.role == "user" and e.pid > 0, (e.role, e.pid)
         who = svc.agent.identity.get(e.pid)
         out += [int(b.subject) for b in who.bindings if b.provider == "telegram"]
+    return sorted(out)
+
+
+def _returned(svc) -> list:
+    """«Сервер вернулся» основы: событиями очереди (забираются этим взглядом), такт их не возвращает."""
+    assert svc.reserve_return_notify_tick() == []
+    return [e for e in rm.told(svc) if e.kind == ev.evt_reserveSwitch_user_returned]
+
+
+def _tgs_of(svc, events) -> list[int]:
+    """Аккаунты адресатов событий: участник события → его привязки Telegram."""
+    out = []
+    for e in events:
+        assert e.role in ("user", "holder") and e.pid > 0, (e.role, e.pid)
+        out += [int(b.subject) for b in svc.agent.identity.get(e.pid).bindings if b.provider == "telegram"]
     return sorted(out)
 
 
@@ -200,10 +210,10 @@ def test_only_devices_still_going_through_the_reserve_are_asked_to_reconnect(wor
                   {"public_key": "DUMMY-unknown", "endpoint": f"{PEER_IP}:1", "last_handshake": NOW - 5},
                   {"public_key": pub_b, "endpoint": "", "last_handshake": NOW - 5}]
     _home_after_return(world, minutes_ago=11)
-    notes = svc.reserve_return_notify_tick()
-    assert _tgs(notes) == [7001], "эндпоинт — адрес резерва и рукопожатие за 15 минут; больше никого"
-    assert eventkit.names(notes) == [ev.evt_reserveSwitch_user_returned], eventkit.names(notes)
-    assert svc.reserve_return_notify_tick() == [], "Т-РК2 — один раз на возврат"
+    events = _returned(svc)
+    assert _tgs_of(svc, events) == [7001], "эндпоинт — адрес резерва и рукопожатие за 15 минут; больше никого"
+    assert [e.name for e in events] == [ev.evt_reserveSwitch_user_returned], [e.name for e in events]
+    assert _returned(svc) == [], "Т-РК2 — один раз на возврат"
 
 
 def test_the_return_notice_names_the_forwarding_date(world):
@@ -212,9 +222,9 @@ def test_the_return_notice_names_the_forwarding_date(world):
     world.dump = [_peer(pub, PEER_IP, NOW - 60)]
     until = timeutil.to_iso(timeutil.shift(timeutil.now(), 5 * 86400))
     _home_after_return(world, minutes_ago=11, relay_until=until)
-    notes = svc.reserve_return_notify_tick()
-    text = notes[0].text
-    assert "до " in text and eventkit.names(notes)[0] == ev.evt_reserveSwitch_user_returned, eventkit.names(notes)
+    events = _returned(svc)
+    assert [e.name for e in events] == [ev.evt_reserveSwitch_user_returned], [e.name for e in events]
+    assert events[0].fields["until"] == until and events[0].fields["returned_at"], events[0].fields
 
 
 def test_nobody_on_the_reserve_means_no_notice_but_the_event_is_consumed(world):
