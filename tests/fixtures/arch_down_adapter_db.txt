@@ -28,4 +28,4 @@ awgbot/domain/services/agentports_subscription.py 8
 awgbot/domain/services/agentports_traffic.py 9
 awgbot/domain/services/agentports_updates_copy.py 1
 awgbot/domain/services/agentports_updates_fleet.py 4
-awgbot/domain/services/agentwire.py 20
+awgbot/domain/services/agentwire.py 16
