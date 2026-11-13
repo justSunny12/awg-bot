@@ -15,6 +15,8 @@ import os
 import socket
 from typing import Any
 
+from awgbot.common import config
+
 
 class NetSockError(OSError):
     """Служба хоста сокет не открыла; текст — словами отказа."""
@@ -43,6 +45,11 @@ def uplink_dns(iface: str) -> socket.socket:
 
 
 def _open(what: str, purpose: str, **kw: Any) -> socket.socket:
+    if config.GUEST:
+        # гость живёт в своей зоне и свои сокеты открывает сам; к службе хоста он не ходит
+        err = NetSockError(f"{what}: гостевой экземпляр сокеты у службы хоста не просит")
+        err.code, err.why = "denied", "guest"
+        raise err
     from awgbot.infra import coreclient, corewords
     from awgbot.proto.errors import RemoteError
     try:
