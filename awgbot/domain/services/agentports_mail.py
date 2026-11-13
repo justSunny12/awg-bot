@@ -122,36 +122,37 @@ class Letters:
 
 
 class Resumer:
-    """Снятие приостановки кодом из письма — модулем подписок агента. Уведомления
-    о снятых приостановках (прежними текстами) копятся здесь, их забирает
-    переходник такта (`drain`)."""
+    """Снятие приостановки кодом из письма — модулем подписок агента. Слова модуля
+    о снятых приостановках копятся здесь до конца такта: переходник такта забирает
+    их (`drain`) и говорит о них событиями, только если ящик дочитан, — оборванный
+    такт их выбрасывает (о снятом до обрыва не говорится)."""
 
     def __init__(self, services) -> None:
         self._s = services
-        self._notes: list = []
+        self._told: list = []
         self._lock = threading.Lock()
 
     def code_live(self) -> bool:
         return bool(self._s.db.any_active_resume_code())     # то же условие, что у `subscription.code_live`
 
     def resume_by_code(self, code: str) -> Resumed | None:
-        from awgbot.domain.services.subscription.notes import notes
         got = self._s.agent.subscription.resume_by_code((code or "").strip())
         if got is None:
             return None
         with self._lock:
-            self._notes.extend(notes(self._s, got.tell))
+            self._told.append(got.tell)
         return got
 
     def drain(self) -> list:
+        """Слова снятых с прошлого забора — списком на каждое снятие."""
         with self._lock:
-            out, self._notes = self._notes, []
+            out, self._told = self._told, []
         return out
 
 
 def resumer_for(services) -> Resumer:
     """Порт снятия приостановки сервера — один на экземпляр прежнего слоя: его
-    уведомления забирает переходник такта того же экземпляра."""
+    слова забирает переходник такта того же экземпляра."""
     got = services.__dict__.get("_mail_resumer")
     if got is None:
         got = services.__dict__.setdefault("_mail_resumer", Resumer(services))

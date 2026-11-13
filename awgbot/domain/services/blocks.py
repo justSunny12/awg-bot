@@ -269,22 +269,21 @@ class BlocksMixin:
         client = self.db.get_client(client_id)
         if client is None:
             return []
-        notes: list[Notification] = []
         had_admin_pause = (client.pause_active_since
                            and client.pause_mode in (PauseMode.ADMIN_FIXED, PauseMode.ADMIN_OPEN))
         if had_admin_pause:
             # приостановку закрываем здесь, а не модулем: держателям о ней — свой текст
-            # («снова активен» после паузы), а слово модуля его от снятия блокировки не отличает
-            _, _, _, pause_notes = self.exit_pause(client_id, auto=False)
-            notes += pause_notes           # друзьям — о снятии паузы (из exit_pause)
+            # («снова активен» после паузы), а слово модуля его от снятия блокировки не отличает;
+            # держателям — событием снятия администратором, до слов о снятии блокировки
+            self.exit_pause(client_id, auto=False, by="admin")
         devs = {d.id: d for d in self.db.list_devices(client_id)}
         try:
             res = self.agent.blocks.profile_unblock(client_id, _WORD[int(bit)], notify)
         except ApiError as e:
             if _failed_why(e) is not None:
-                return notes
+                return []
             raise
-        return notes + self._profile_notes(res.tell, client, devs, blocked=False)
+        return self._profile_notes(res.tell, client, devs, blocked=False)
 
     # ── Изменение лимитов потребления (с авто-разблокировкой) ────────────────
 

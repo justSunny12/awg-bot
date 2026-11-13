@@ -10,13 +10,11 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery
 from awgbot.bot.callbacks import ClientCB, Menu, PeriodCB
 from awgbot.bot.handlers.common import call, edit, send_menu
-from awgbot.bot.notifier import send_notifications
 from awgbot.domain.services import ServiceError
-from awgbot.proto import events as ev
 from awgbot.bot.handlers.admin.panel import expiring_screen, _panel_parts, _bot
 from .card import router, client_card_parts, _show_client_card
 from .edit import _client_or_alert
-from .notify import client_notes, notify_on, reset_notify, tells_owner
+from .notify import notify_on, reset_notify, tells_owner
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -102,7 +100,6 @@ async def _do_extend(cb, services, client_id, kind, keep: bool, return_to: str |
     except ServiceError as e:
         await cb.answer(ui.toast(e), show_alert=True)
         return
-    await send_notifications(cb.bot, client_notes(client, notify, notes=result.notifications))
     fresh = await call(services.db.get_client, client_id)
     await cb.answer(texts.extended_toast(result.new_end))
     await edit(cb, texts.extended_note(fresh, kind, result.new_end, result.pause, _bot(services)), None)
@@ -138,19 +135,19 @@ async def admin_resume_pause(cb: CallbackQuery, callback_data: ClientCB, service
 
 @router.callback_query(ClientCB.filter(F.action == "resume_pause_yes"))
 async def admin_resume_pause_yes(cb: CallbackQuery, callback_data: ClientCB, services, state: FSMContext):
-    """Тот же exit_pause, что у пользователя; пользователю — по тумблеру."""
+    """Тот же exit_pause, что у пользователя; держателям его устройств — всегда,
+    пользователю — по тумблеру."""
     client = await _client_or_alert(cb, services, callback_data.client_id)
     if client is None:
         return
     notify = await notify_on(state)
     await state.clear()
-    ok, actual, new_end, notes = await call(services.exit_pause, client.id, auto=False)
+    ok, actual, new_end, _ = await call(services.exit_pause, client.id, auto=False, by="admin",
+                                        owner=tells_owner(client, notify))
     if not ok:
         await cb.answer(ui.Toast.not_paused, show_alert=True)
         await _show_client_card(cb, services, client.id, answer=False)
         return
-    await send_notifications(cb.bot, client_notes(client, notify, texts.pause_lifted_notice(new_end), notes,
-                                                  kind=ev.evt_subscription_resumed, variant="by_admin"))
     await cb.answer(ui.Toast.pause_lifted)
     await edit(cb, texts.resumed_note(client, actual, new_end, _bot(services)), None)
     parts = await client_card_parts(services, client.id)

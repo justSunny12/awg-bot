@@ -1208,10 +1208,6 @@ https://www.ozon.ru/catalog
 
 ### adm.cl.resume.yes — пауза снята — след, карточка, пользователю уведомление
 > press c:resume_pause_yes:3
-+ send #1 → чат tg 2001
-▶️ Пауза снята администратором — подписка до 15.09.27
-  [💳 Подписка | nt:sub:0]
-  [Скрыть | hd]
 ~ Пауза снята
 = edit #1
 ▶️ <a href="https://t.me/test_bot?start=cl-3">Ксюша</a>: пауза снята · подписка до 15.09.27
@@ -1228,6 +1224,10 @@ https://www.ozon.ru/catalog
   [🟢 Телефон | d:open:3]
   [🔴 Ноутбук | d:open:4]
   [➕ Устройство | c:add_device:3] [⬅️ Назад | m:clients]
++ send #1 → чат tg 2001
+▶️ Пауза снята администратором — подписка до 15.09.27
+  [💳 Подписка | nt:sub:0]
+  [Скрыть | hd]
 
 ### adm.cl.regen — новое приглашение
 > press c:regen_invite:5

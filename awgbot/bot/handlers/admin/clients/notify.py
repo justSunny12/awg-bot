@@ -20,7 +20,6 @@ from aiogram.types import CallbackQuery
 from awgbot.bot.callbacks import ClientCB
 from awgbot.bot.handlers.common import call, edit
 from awgbot.bot.states import EditPeriod
-from awgbot.domain.services.types import Notification
 from awgbot.bot.handlers.admin.panel import _bot
 from .card import router
 
@@ -41,21 +40,6 @@ def tells_owner(client, notify: bool) -> bool:
     tg = int(getattr(client, "tg_id", 0) or 0)
     from awgbot.common import config
     return bool(notify) and bool(tg) and tg != config.ADMIN_ID
-
-
-def client_notes(client, notify: bool, text: str = "", notes=(), *, kind: str = "",
-                 variant: str = "") -> list:
-    """Уведомления пользователю о правке: при выключенном тумблере — ничего ему (чужие
-    в списке остаются: держатели его устройств); при включённом — notes и,
-    если среди них нет адресованного пользователю, text с кнопкой «💳 Подписка».
-    kind и variant — событие правки из каталога: его знает экран, а не этот помощник."""
-    tg = int(getattr(client, "tg_id", 0) or 0)
-    if not tells_owner(client, notify):
-        return [n for n in notes if n.tg_id != tg]
-    out = list(notes)
-    if text and not any(n.tg_id == tg for n in out):
-        out.append(Notification(tg, text, action=("sub", 0), kind=kind, variant=variant))
-    return out
 
 
 def profile_ref(client) -> dict:

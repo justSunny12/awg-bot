@@ -181,11 +181,12 @@ class MailMixin:
         return self._mail.resume_where().address
 
     def email_resume_poll(self) -> list:
-        """Такт писем с кодом выхода из паузы: уведомления о снятых паузах.
+        """Такт писем с кодом выхода из паузы: о снятых паузах — событиями владельцу
+        и держателям после дочитанного ящика; уведомлений не возвращает.
         Ящик не прочитан — `MailError` с причиной (такт её только пишет в журнал);
-        что успели снять до обрыва, уже снято, уведомления о том не уходят —
-        как и прежде."""
+        что успели снять до обрыва, уже снято, слов о том нет — как и прежде."""
         from awgbot.domain.services import agentports_mail
+        from awgbot.domain.services.subscription.notes import notes
         resumer = agentports_mail.resumer_for(self)
         resumer.drain()
         try:
@@ -193,7 +194,9 @@ class MailMixin:
         except ApiError as e:
             resumer.drain()
             raise mail.MailError(_detail(e) or e.name) from None
-        return resumer.drain()
+        for told in resumer.drain():
+            notes(self, told, how="email_code")
+        return []
 
     # ── запасной канал для алертов ───────────────────────────────────────────
 

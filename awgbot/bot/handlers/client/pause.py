@@ -213,12 +213,12 @@ async def pause_resume(cb: CallbackQuery, callback_data: PauseCB, client, servic
     """Снять паузу — сразу: сколько спишется, видно на экране подписки."""
     if not await _user_pause_guard(cb, client, services):
         return
-    ok, actual, new_end, notes = await call(services.exit_pause, client.id, auto=False)
+    # держателям — событием «снял владелец»; ему самому — итог на экране, а не сообщение
+    ok, actual, new_end, _ = await call(services.exit_pause, client.id, auto=False, by="owner")
     if not ok:
         await cb.answer(ui.Toast.not_paused, show_alert=True)
         await _show_sub(cb, client, services)
         return
-    await send_notifications(cb.bot, notes)     # друзьям — о снятии
     await cb.answer(ui.Toast.pause_lifted)
     parts = await sub_parts(services, client.id)   # итог — первой строкой того же экрана
     if parts is not None:

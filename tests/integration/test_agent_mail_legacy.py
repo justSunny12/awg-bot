@@ -17,6 +17,8 @@ import pytest
 from awgbot.agent.notify.mail.model import LOGIN, UNREACHABLE, Draft
 from awgbot.domain.services import agentports_mail
 from awgbot.infra import email_resume, mail
+from awgbot.proto import events as ev
+from tests import eventkit, eventto
 
 pytestmark = pytest.mark.integration
 
@@ -110,9 +112,10 @@ def test_the_tick_lifts_the_pause_by_the_code_and_hands_over_the_notifications(s
     ok, _reserved, _notes, code = services.enter_pause(cid, 7)
     assert ok and code
     imap.subjects = ["WRONGCODE", code]
-    notes = services.email_resume_poll()
+    assert services.email_resume_poll() == []                      # о снятой — событием, не уведомлением
     assert imap.opened == 1 and imap.replies == ["user@example.org"], "ответ — только на принятый код"
-    assert 555 in [n.tg_id for n in notes], notes
+    told = eventkit.queued(services, ev.evt_subscription_resumed, "email_code")
+    assert [tg for e in told for tg in eventto.accounts(services, e)] == [555], told
     assert not int(services.db.get_client(cid).block_reason) & int(ClientBlock.PAUSED)
     assert services.email_resume_poll() == [] and imap.opened == 1, "код одноразовый — ящик больше не читается"
 

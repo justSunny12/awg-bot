@@ -17,7 +17,7 @@ from __future__ import annotations
 from .card import (
     router, clients_screen, clients_list, client_card_parts, client_edit_parts, _show_client_card,
     client_open, client_edit)
-from .notify import notify_toggle, notify_on, reset_notify, client_notes
+from .notify import notify_toggle, notify_on, reset_notify
 from .create import (
     add_client_start, add_client_name, add_client_devs_preset, _devs_chosen, add_client_limit,
     add_client_traffic_preset, _traffic_chosen, add_client_traffic, add_client_period, _invite_menu)
@@ -41,4 +41,4 @@ __all__ = ["router", "clients_screen", "clients_list", "client_card_parts", "cli
     "edit_period_start_apply", "edit_period_end_apply", "edit_period_button", "regen_invite",
     "client_delete_confirm", "client_delete_apply", "extend_screen", "extend_start", "extend_keep_toggle",
     "extend_period_chosen", "_do_extend", "admin_resume_pause", "admin_resume_pause_yes",
-    "notify_toggle", "notify_on", "reset_notify", "client_notes"]
+    "notify_toggle", "notify_on", "reset_notify"]

@@ -39,7 +39,9 @@ class PeriodMixin:
             if e.name == "failed":
                 raise ServiceError("Пользователь не найден") from None
             raise
-        return ExtendResult(new_end=end_of(got.end), notifications=notes(self, got.tell, owner=owner),
+        # идущую приостановку продление закрывает: держателям — «снята администратором»
+        return ExtendResult(new_end=end_of(got.end),
+                            notifications=notes(self, got.tell, owner=owner, how="by_admin"),
                             pause=credit_of(got.credit))
 
     def set_subscription_dates(self, client_id: int, new_start, new_end, *, owner: bool = True,

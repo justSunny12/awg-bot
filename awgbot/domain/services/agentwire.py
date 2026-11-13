@@ -156,7 +156,9 @@ class _Pauses:
             return []
         lent = [(d.id, d.holder_client_id) for d in db.list_devices(profile)
                 if d.friend_status == FriendStatus.ACTIVE and d.friend_tg_id]
-        ok, *_ = self._services.exit_pause(profile, auto=False)
+        # слова снятия приостановки — молча: держателю скажет модуль блокировок своим
+        # словом («разблокировано администратором»), иначе ему пришло бы два сообщения
+        ok, *_ = self._services.exit_pause(profile, auto=False, tell=False)
         if not ok:
             return []
         out: list[Tell] = []

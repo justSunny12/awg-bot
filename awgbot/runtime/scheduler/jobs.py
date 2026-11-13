@@ -41,9 +41,8 @@ def core_jobs(services, bot, db) -> dict:
         try:
             # о сроках — событиями (кнопку отсрочки собирает интерфейс по полям события)
             await asyncio.to_thread(services.check_expiry)
-            # авто-выход из приостановок по истечении зарезервированного срока
-            pause_notes = await asyncio.to_thread(services.check_pauses)
-            await pkg.send_notifications(bot, pause_notes)
+            # авто-выход из приостановок по истечении зарезервированного срока — о нём событиями
+            await asyncio.to_thread(services.check_pauses)
         except Exception as e:                       # noqa: BLE001
             log.warning("check_expiry: %s", e)
 
@@ -108,15 +107,13 @@ def core_jobs(services, bot, db) -> dict:
     # ── опрос IMAP: аварийный email-выход из приостановки ────────────────────
     async def job_email_resume():
         """Письма с кодом выхода из приостановки: читает ящик и снимает приостановку модуль почты
-        с модулем подписок; здесь — только рассылка уведомлений о снятых."""
+        с модулем подписок; о снятых — событиями (их выпускает такт после дочитанного ящика)."""
         if await asyncio.to_thread(pkg.following, services):
             return                                   # ящик читает держатель: двоим один код не разделить
         try:
             if not await asyncio.to_thread(services.email_resume_enabled):
                 return
-            notes = await asyncio.to_thread(services.email_resume_poll)
-            if notes:
-                await pkg.send_notifications(bot, notes)
+            await asyncio.to_thread(services.email_resume_poll)
         except Exception as e:                        # noqa: BLE001
             log.warning("email_resume poll: %s", e)
 

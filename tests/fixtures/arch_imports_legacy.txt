@@ -15,7 +15,6 @@ awgbot.bot.handlers.admin.clients.delete -> awgbot.domain.services
 awgbot.bot.handlers.admin.clients.edit -> awgbot.domain.services
 awgbot.bot.handlers.admin.clients.edit -> awgbot.util.timeutil
 awgbot.bot.handlers.admin.clients.extend -> awgbot.domain.services
-awgbot.bot.handlers.admin.clients.notify -> awgbot.domain.services.types
 awgbot.bot.handlers.admin.devices -> awgbot.domain.services
 awgbot.bot.handlers.admin.devices -> awgbot.infra.awg
 awgbot.bot.handlers.admin.panel -> awgbot.domain.services

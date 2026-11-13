@@ -5,12 +5,13 @@
 Что стережём — наблюдаемое поведение задания: ящик не открывается, пока нет
 ни одной приостановки с кодом или выход письмом выключен; принятый код
 снимает приостановку, отправителю уходит ответ, владельцу и держателям
-переданных устройств — уведомления, по одному на событие; неверный,
+переданных устройств — события очереди, по одному на адресата; неверный,
 просроченный и уже использованный код ничего не снимает и никому ничего не
 шлёт; два письма с кодами двух профилей за один такт снимают обе
 приостановки; одно и то же письмо дважды — одно снятие; ящик, упавший на
-середине, не роняет задание: что успели снять — снято, уведомлений о том не
-уходит (как и прежде), отказ — строкой журнала.
+середине, не роняет задание: что успели снять — снято, слов о том нет (как и
+прежде), отказ — строкой журнала. Само задание в чат не пишет: о снятых говорит
+очередь событий.
 
 Цена ошибки: человек, у которого Telegram ходит только через этот VPN, шлёт
 код — и не получает доступ (или получает, но никто, включая держателей его
@@ -31,7 +32,7 @@ from awgbot.proto import events as ev
 from awgbot.runtime import scheduler as schedpkg
 from awgbot.runtime.scheduler.jobs import core_jobs
 from awgbot.util import timeutil
-from tests import eventkit
+from tests import eventkit, eventto
 
 pytestmark = pytest.mark.e2e
 
@@ -117,6 +118,12 @@ def _flat(batches) -> list:
     return [n for b in batches for n in b]
 
 
+def _resumed(services) -> list[tuple[str, int]]:
+    """События «приостановка снята» в очереди: (вариант, аккаунт Telegram) по порядку."""
+    return [(e.variant, tg) for e in eventkit.queued(services, ev.evt_subscription_resumed)
+            for tg in eventto.accounts(services, e)]
+
+
 # ── когда ящик не открывается ────────────────────────────────────────────────
 
 async def test_the_box_is_not_opened_without_a_live_code(services, fake_bot, box, sent, make_active_client):
@@ -150,10 +157,11 @@ async def test_an_accepted_code_lifts_the_pause_answers_and_tells_owner_and_hold
     await _job(services, fake_bot)()
     assert not _is_paused(services, cid), "код принят, а приостановка осталась"
     assert box.replies == [SENDER], "ответ — ровно на принятый код"
-    got = eventkit.events(_flat(sent))
-    assert (ev.evt_subscription_resumed, "email_code", 7503) in got, got
-    assert sorted(to for _k, _v, to in got) == [7503, 97503], "владельцу и держателю — по одному уведомлению"
-    assert len(sent) == 1, "уведомления одного такта ушли не одной рассылкой"
+    got = _resumed(services)
+    assert ("email_code", 7503) in got, got
+    assert sorted(to for _v, to in got) == [7503, 97503], "владельцу и держателю — по одному событию"
+    assert {v for v, _to in got} == {"email_code"}, got
+    assert _flat(sent) == [], "задание само разослало уведомления мимо очереди"
 
 
 async def test_the_owner_notice_reaches_the_chat(services, fake_bot, box, make_active_client):
@@ -161,6 +169,7 @@ async def test_the_owner_notice_reaches_the_chat(services, fake_bot, box, make_a
     cid, code = _paused(services, make_active_client, "Chat", 7504)
     box.subjects = [code]
     await _job(services, fake_bot)()
+    await eventkit.deliver(services, fake_bot)
     assert [r[1] for r in fake_bot.records if r[0] == "send_message"] == [7504]
 
 
@@ -170,7 +179,7 @@ async def test_two_letters_with_two_codes_in_one_tick_lift_both(services, fake_b
     box.subjects = [code_a, code_b]
     await _job(services, fake_bot)()
     assert not _is_paused(services, a) and not _is_paused(services, b)
-    assert sorted(to for _k, _v, to in eventkit.events(_flat(sent))) == [7505, 7506]
+    assert sorted(to for _v, to in _resumed(services)) == [7505, 7506]
     assert box.replies == [SENDER, SENDER]
 
 
@@ -179,7 +188,7 @@ async def test_the_same_code_twice_in_one_tick_lifts_once(services, fake_bot, bo
     box.subjects = [code, code]
     await _job(services, fake_bot)()
     assert not _is_paused(services, cid)
-    assert eventkit.events(_flat(sent)) == [(ev.evt_subscription_resumed, "email_code", 7507)], \
+    assert _resumed(services) == [("email_code", 7507)], \
         "второе письмо с тем же кодом сняло приостановку второй раз"
     assert box.replies == [SENDER], "на второе письмо с погашенным кодом ушёл ответ"
 
@@ -191,7 +200,7 @@ async def test_a_wrong_code_lifts_nothing_and_tells_nobody(services, fake_bot, b
     box.subjects = ["ZZZZZZZZ", "WRONGXXX"]
     await _job(services, fake_bot)()
     assert _is_paused(services, cid), "неверный код снял приостановку"
-    assert _flat(sent) == [] and box.replies == []
+    assert _resumed(services) == [] and box.replies == []
     assert box.seen == {1, 2}, "непринятое письмо не помечено прочитанным — читалось бы каждый такт"
 
 
@@ -204,10 +213,10 @@ async def test_a_used_code_lifts_nothing_in_the_next_tick(services, fake_bot, bo
     ok, _r, _n, fresh = services.enter_pause(cid, 3)              # новая приостановка — новый код
     assert ok and fresh != code
     box.subjects, box.seen = [code], set()                        # письмо со старым кодом пришло снова
-    sent.clear()
+    eventkit.take(services)
     await job()
     assert _is_paused(services, cid), "погашенный код снял новую приостановку"
-    assert _flat(sent) == []
+    assert _resumed(services) == []
 
 
 async def test_a_code_of_a_pause_ended_by_its_term_lifts_nothing(services, fake_bot, box, sent, make_active_client):
@@ -219,9 +228,10 @@ async def test_a_code_of_a_pause_ended_by_its_term_lifts_nothing(services, fake_
         c.execute("UPDATE client_pause SET pause_active_since = ? WHERE client_id = ?", (long_ago, cid))
     services.check_pauses()
     assert not _is_paused(services, cid)
+    eventkit.take(services)
     box.subjects = [code]
     await _job(services, fake_bot)()
-    assert box.opened == 0 and _flat(sent) == []
+    assert box.opened == 0 and _resumed(services) == []
 
 
 # ── ящик упал ────────────────────────────────────────────────────────────────
@@ -235,5 +245,5 @@ async def test_a_box_failing_mid_tick_keeps_what_was_lifted_sends_nothing_and_lo
         await _job(services, fake_bot)()                          # задание не падает
     assert not _is_paused(services, a), "снятое до обрыва вернулось"
     assert _is_paused(services, b)
-    assert _flat(sent) == [], "уведомления такта, оборванного ящиком, ушли"
+    assert _resumed(services) == [], "слова такта, оборванного ящиком, ушли"
     assert "email_resume poll" in caplog.text and "DUMMY connection reset" in caplog.text, caplog.text
