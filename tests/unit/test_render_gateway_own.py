@@ -6,8 +6,8 @@
 Что стережём: место выпуска и прежняя функция текста по прежнему пути на значениях
 образца каталога дают ровно то, что шаблон тройки на тех же полях (чат бота сервера —
 меткой, адрес — по прежнему правилу ссылок на чат бота). Места, которые выпускают событие
-(серии монитора, кроме линка, политика Telegram, списки), — шаблон на полях выпущенного
-события даёт те же слова, что место говорило до событий.
+(серии монитора, политика Telegram, списки), — шаблон на полях выпущенного события даёт те
+же слова, что место говорило до событий.
 Цена ошибки: после переключения мест выпуска на события администратор шлюза получает
 другие слова, чем сегодня, — а вычитка видела прежние.
 """
@@ -68,13 +68,11 @@ class _Db(dict):
 
 def _tick(monkeypatch, tmp_path, *, rf: bool, checks: list, lan: dict | None, load: dict | None = None,
           **extra) -> dict:
-    """Тревога и отбой каждой серии: у серии линка — текст, который место отдаёт стрику; у серий
-    событиями — текст шаблона на полях события, которое место выпустило в очередь (серия
-    назначает тревогу на одном такте, отбой — на другом)."""
+    """Тревога и отбой каждой серии — текст шаблона на полях события, которое место выпустило
+    в очередь (серия назначает тревогу на одном такте, отбой — на другом)."""
     said: dict = {}
     settings = SimpleNamespace(get_int=lambda key, default=0: default, get_bool=lambda key, default=False: default)
-    hooks = SimpleNamespace(link_ok=lambda st: False, _rf_note=lambda tail: tail if rf else "",
-                            _streak_alert=lambda key, bad, streak, on, off, **kw: said.update({key: (on, off)}) or [])
+    hooks = SimpleNamespace(link_ok=lambda st: False, _rf_note=lambda tail: tail if rf else "")
     word: list[str] = []
     alerts = SimpleNamespace(advance=lambda hi, lo, bad, armed, streak: (hi, lo, word[0]))
     queue = eventkit.queue_at(tmp_path / "ev.db")
@@ -100,9 +98,9 @@ def _tick(monkeypatch, tmp_path, *, rf: bool, checks: list, lan: dict | None, lo
 @pytest.mark.parametrize("rf", [True, False])
 def test_link_and_uplink_alerts_are_the_words_of_the_monitor(monkeypatch, tmp_path, rf):
     said = _tick(monkeypatch, tmp_path, rf=rf, checks=[], lan=None)
-    fields = {"rf_down": True} if rf else {}
-    assert said["link"] == (_marked(ev.evt_gateway_link_down, "loud", fields=fields), _marked(ev.evt_gateway_link_up))
-    # слова места выпуска до событий: строка тревоги с хвостом от доклада, отбой с именем хоста
+    # слова места выпуска до событий: строка тревоги с хвостом от доклада, отбой (у выхода наружу — с
+    # именем хоста)
+    assert said["link"] == (own.LINK_DOWN + (own.LINK_DOWN_RF if rf else ""), own.LINK_UP)
     assert said["egress"] == (own.UPLINK_DOWN + (own.UPLINK_DOWN_RF if rf else ""), own.uplink_up(HOST))
 
 
@@ -142,8 +140,8 @@ def test_kernels_power_and_heat_are_the_words_of_the_monitor(monkeypatch, tmp_pa
 
 
 def test_every_series_of_the_table_is_issued_by_the_monitor(monkeypatch, tmp_path):
-    """Таблица серий и места выпуска не расходятся: каждая серия, кроме линка (прежний путь),
-    выпускает ровно события своей строки."""
+    """Таблица серий и места выпуска не расходятся: каждая серия выпускает ровно события своей
+    строки."""
     said = _tick(monkeypatch, tmp_path, rf=True, checks=[_Check(name="c", ok=False, detail="d", group="", off=False),
                                                           _Check(name="l", ok=False, detail="d", group="lan", off=False)],
                  lan={"subnet": "192.0.2.0/24"}, load={"cpu": 90.0, "ram": 90.0, "disk": 90.0},

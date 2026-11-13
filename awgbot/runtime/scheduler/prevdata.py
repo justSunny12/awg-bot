@@ -3,7 +3,8 @@
 
 Раз в сутки в 05:15 по поясу бота плюс до PREV_SWEEP_JITTER секунд (джиттер
 APScheduler — только вперёд): служба хоста убирает снимок, чей срок вышел;
-убран — администратору одно уведомление без звука (domain/selfupdate/prevdata).
+убран — администратору одно событие очереди без звука (domain/selfupdate/prevdata;
+доставляет интерфейс сборки, у шлюза без бота — `awg-bot events --pending`).
 Один и тот же у сервера AWG и у шлюза; у гостевого экземпляра его нет —
 обновлением хоста резерва он не управляет. Пропущенный такт не догоняется:
 сутки хранения сверх срока ничего не стоят.
@@ -15,24 +16,19 @@ import asyncio
 from apscheduler.triggers.cron import CronTrigger
 
 from awgbot.common import config
-from awgbot.runtime import scheduler as pkg          # подменяемое тестами — через пакет
 
 from .common import log
 
 PREV_SWEEP_JITTER = 1800       # до получаса после 05:15
 
 
-def add_prev_sweep(scheduler, bot, *, send=None) -> None:
-    """Суточный такт уборки снимка данных (задание `prev_data_sweep`). `send(notes)` —
-    доставка шлюза без бота; не названа — ботом `bot`."""
+def add_prev_sweep(scheduler, events) -> None:
+    """Суточный такт уборки снимка данных (задание `prev_data_sweep`). `events` — очередь
+    событий сборки: туда такт кладёт «снимок убран», доставлять заданию нечего."""
     async def job_prev_sweep():
         try:
             from awgbot.domain.selfupdate import prevdata
-            notes = await asyncio.to_thread(prevdata.sweep_notes)
-            if send is not None:
-                await send(notes)
-            else:
-                await pkg.send_notifications(bot, notes)
+            await asyncio.to_thread(prevdata.sweep_notes, events)
         except Exception as e:                           # noqa: BLE001
             log.warning("prev_data_sweep: %s", e)
 

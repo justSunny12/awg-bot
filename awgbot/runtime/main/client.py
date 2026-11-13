@@ -365,13 +365,15 @@ async def main() -> None:
             await pkg._sync_bot_identity(bot, db)
         except Exception as e:                           # noqa: BLE001
             log.warning("set_my_name/description/delete_commands: %s", e)
-        # Замечания preflight — первым содержательным сообщением админу. Через
-        # notifier: он и тихие часы соблюдает, и подставляет «Скрыть» — это
+        # Замечания preflight — событием очереди (строки — remark_lines, слова — шаблон
+        # интерфейса): интерфейс соблюдает тихие часы и подставляет «Скрыть» — это
         # проактивное уведомление, админ его не заказывал.
         try:
             warns = await asyncio.to_thread(preflight.collect_warnings, services, startup_ok)
             if warns:
-                await pkg.notify_one(bot, config.ADMIN_ID, preflight.format_warnings(warns))
+                from awgbot.proto import events as ev
+                await asyncio.to_thread(services.agent.events.emit, ev.evt_health_startup_remarks, "",
+                                        {"remarks": preflight.remark_lines(warns)})
         except Exception as e:                           # noqa: BLE001
             log.warning("preflight warnings: %s", e)
         try:
@@ -413,7 +415,7 @@ async def main() -> None:
             await gwbotme.ensure_all(services)
         except Exception as e:                           # noqa: BLE001
             log.warning("боты шлюзов: getMe: %s", e)
-        await pkg._announce_reboot(bot, db, "бота")
+        await pkg._announce_reboot(bot, db, "бота", events=services.agent.events)
         log.info("стартовые фоновые задачи завершены")
 
     after_start = asyncio.create_task(_after_start())

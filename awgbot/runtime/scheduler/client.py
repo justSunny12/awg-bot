@@ -405,7 +405,7 @@ def setup_scheduler(services, bot, db, watcher=None) -> AsyncIOScheduler:
 
     pkg.add_update_check(scheduler, services, bot, run_date=now, tag="update_check")
     pkg.add_listsnap_nightly(scheduler, services, bot)       # снимки списков и «Скрыть»: такт после полуночи
-    pkg.add_prev_sweep(scheduler, bot)                       # снимок данных прежней версии: уборка по сроку раз в сутки
+    pkg.add_prev_sweep(scheduler, services.agent.events)     # снимок данных прежней версии: уборка по сроку раз в сутки
 
     # имена Telegram-аккаунтов: разово на старте (после обновления они пусты у
     # всех) и раз в сутки для тех, кто давно не писал; в сеть — с джиттером

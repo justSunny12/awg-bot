@@ -20,30 +20,24 @@ def setup_gateway_scheduler(services, bot, *, send=None, resend=None):
     команде сервера AWG (набор обновлений). Своих копий у шлюза нет: его настройки —
     в бэкапе сервера AWG (копия настроек по каналу, linkclient/keep).
 
-    `send(notes)` — корутина доставки уведомлений всех заданий (шлюз без бота —
-    письмом и в журнал); не названа — прежняя доставка ботом `bot`. `resend()` —
-    корутина такта монитора после доставки (повтор неушедших писем шлюза без
-    бота). Снимки списков сообщений — только с ботом: без чата им нечего чинить.
+    `send(notes)` — корутина доставки уведомлений, которые такты резерва и
+    кворума ещё отдают прежним путём (шлюз без бота — письмом и в журнал); не
+    названа — прежняя доставка ботом `bot`. Такт монитора, списки и уборка
+    снимка говорят событиями очереди — доставлять им нечего. `resend()` —
+    корутина такта монитора (повтор неушедших писем шлюза без бота). Снимки
+    списков сообщений — только с ботом: без чата им нечего чинить.
 
     Нарочно не переиспользует setup_scheduler: задачи основной роли шлюзу не
     нужны, а «фабрика с ветками по роли» хуже двух честных функций.
     """
-    if send is None:
-        from awgbot.bot.notifier import send_notifications
-
-        async def deliver(notes) -> None:
-            await send_notifications(bot, notes)
-    else:
-        deliver = send
-
     scheduler = JobScheduler(timezone=config.TZ)        # задания — под quiet_cancel (common)
 
     async def job_gw_monitor():
         try:
-            # тревоги серий и разовые слова тика — события очереди (их доставляет интерфейс
-            # сборки); прежним путём — только то, что такт ещё отдаёт уведомлением
-            notes = await asyncio.to_thread(services.monitor_tick)
-            await deliver(notes)
+            # тревоги серий, порт sshd и разовые слова тика — события очереди (их доставляет
+            # интерфейс сборки, у шлюза без бота — письмо и `awg-bot events --pending`):
+            # доставлять такту нечего
+            await asyncio.to_thread(services.monitor_tick)
         except Exception as e:                           # noqa: BLE001
             log.warning("gw_monitor: %s", e)
         if resend is not None:
@@ -171,10 +165,7 @@ def setup_gateway_scheduler(services, bot, *, send=None, resend=None):
         from awgbot.runtime.scheduler.listsnap import add_listsnap_nightly
         add_listsnap_nightly(scheduler, services, bot)      # снимки списков и «Скрыть»: такт после полуночи
     from awgbot.runtime.scheduler.prevdata import add_prev_sweep
-    if send is None:
-        add_prev_sweep(scheduler, bot)                      # снимок данных прежней версии: уборка по сроку раз в сутки
-    else:
-        add_prev_sweep(scheduler, None, send=send)
+    add_prev_sweep(scheduler, services.agent.events)        # снимок данных прежней версии: уборка по сроку раз в сутки
     from awgbot.runtime.scheduler.actpurge import add_actions_purge
     add_actions_purge(scheduler, services)                  # журнал и исходы действий сокета агента: уборка раз в сутки
     from awgbot.runtime.scheduler.eventsmail import add_events_escalate

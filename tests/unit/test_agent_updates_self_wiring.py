@@ -113,9 +113,11 @@ def test_the_sweep_and_the_restart_go_through_the_package(services, monkeypatch)
     from awgbot.domain.selfupdate import prevdata
     from awgbot.domain.services import ServiceError
     monkeypatch.setattr(updates, "prev_sweep", lambda: PrevData(state="dropped", version="4.8.0", until=0))
-    from awgbot.domain.notices.updates import prev_data_dropped
-    (note,) = prevdata.sweep_notes()
-    assert note.silent and note.text == prev_data_dropped("4.8.0")
+    from awgbot.proto import events as ev
+    from tests import eventkit
+    assert prevdata.sweep_notes(services.agent.events) == []
+    (note,) = eventkit.queued(services, ev.evt_softwareUpdate_prev_data_dropped)
+    assert (note.urgency, note.fields) == ("silent", {"version": "4.8.0"})
 
     def refuse():
         raise UpdateError("DUMMY-refusal")

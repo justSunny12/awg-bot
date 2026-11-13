@@ -12,14 +12,19 @@
 """
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Mapping
+import logging
+from typing import TYPE_CHECKING, Final, Mapping
 
+from awgbot.agent.health.model import Resource, ResourceWhat
 from awgbot.agent.kernel.events import Event, Events
 from awgbot.agent.kernel.events.queue import AfterAck
 
 if TYPE_CHECKING:
     from awgbot.agent.gwserver import GwAgent
+    from awgbot.agent.health.api import Api as HealthApi
     from awgbot.agent.server import Agent
+
+log = logging.getLogger("awgbot.kernel.events")
 
 
 def server(agent: "Agent") -> dict[str, AfterAck]:
@@ -40,6 +45,17 @@ def server(agent: "Agent") -> dict[str, AfterAck]:
             chan.smb.dns_alert_put("0")
         table["resolver.admin_alert_armed"] = admin_alert_armed
         table["resolver.admin_alert_disarmed"] = admin_alert_disarmed
+    health = agent.health
+    if health is not None:
+        # тревоги ресурсов хоста: «взведено» — по доставке тревоги, снято — по доставке отбоя; ресурс
+        # называет вариант события
+        def resource_armed(ev: Event) -> None:
+            _resource_told(health, ev.variant, "high")
+
+        def resource_disarmed(ev: Event) -> None:
+            _resource_told(health, ev.variant, "recovered")
+        table["health.resource_armed"] = resource_armed
+        table["health.resource_disarmed"] = resource_disarmed
     fleet = agent.fleet
     if fleet is not None:
         # откат сервера сторожем: метка с моментом события — прочь и по доставке, и когда адресату
@@ -63,6 +79,20 @@ def server(agent: "Agent") -> dict[str, AfterAck]:
                 reserve.ns._own_moved_done(str(mid))
         table["reserve.own_moved_done"] = own_moved_done
     return table
+
+
+# вариант тревоги ресурса → ресурс модуля здоровья
+_RESOURCES: Final[Mapping[str, Resource]] = {"cpu": "cpu", "ram": "ram", "disk": "disk"}
+
+
+def _resource_told(health: "HealthApi", variant: str, what: ResourceWhat) -> None:
+    """«Взведено» / «снято» тревоги ресурса, который называет вариант события. Вариант вне
+    перечня — строка ошибки: повторять подтверждение бесполезно, отметке ставиться некуда."""
+    resource = _RESOURCES.get(variant)
+    if resource is None:
+        log.error("тревога ресурса с вариантом %r — «взведено» не поставлено", variant)
+        return
+    health.resource_told(resource, what)
 
 
 def gateway(agent: "GwAgent") -> dict[str, AfterAck]:

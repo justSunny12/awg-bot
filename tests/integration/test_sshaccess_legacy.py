@@ -1,5 +1,5 @@
-"""Прежние имена порта входа поверх модуля агента: уведомления такта несут
-прежние имена событий, гостевой экземпляр модуля не собирает и отвечает так же,
+"""Прежние имена порта входа поверх модуля агента: слова такта — события очереди
+с прежними именами, гостевой экземпляр модуля не собирает и отвечает так же,
 как отвечал фасад sshd у гостя.
 
 Цена ошибки: событие без имени или с чужим — тревога о запертом сервере
@@ -14,6 +14,7 @@ import pytest
 from awgbot.common import config
 from awgbot.domain.services import ServiceError
 from awgbot.infra import nftguard, sshd
+from awgbot.agent.sshaccess.model import SshNote
 from awgbot.proto import events as ev
 from awgbot.render import events as render
 from tests import eventkit
@@ -30,9 +31,17 @@ def test_the_drift_notes_keep_their_event_names(services, fw, sshd_owner_fake, m
     monkeypatch.setattr(settings, "get_int", lambda k, d=0: int(store.get(k, d)))
     sshd_owner_fake["listening"] = [2222]
     assert services.ssh_port_drift_notes() == [] and eventkit.said_names(services) == [ev.evt_firewall_ssh_port_locked]
+    eventkit.take(services)
     sshd_owner_fake["owner"] = sshd.SshdOwner("omv", "DUMMY-where", 2200, "", ["/etc/ssh/sshd_config"])
     sshd_owner_fake["listening"] = [2200]
-    assert [n.kind for n in services.ssh_port_drift_notes()] == [ev.evt_firewall_ssh_port_followed]
+    assert services.ssh_port_drift_notes() == []
+    (note,) = eventkit.queued(services)
+    assert (note.kind, note.variant, note.role, note.urgency) == (ev.evt_firewall_ssh_port_followed, "server",
+                                                                  "admin", "normal")
+    assert note.fields == {"before": 22, "after": 2200, "owner": "omv"}
+    # слова шаблона на полях события — те же, что место говорило прежней функцией
+    shown = render.find(note.kind, note.variant, "admin").marked(note.fields, timezone.utc)
+    assert shown == services._ssh_text(SshNote("port_followed", conf=22, listening=2200, owner="omv"))
 
 
 def test_the_open_note_keeps_its_event_name_and_shows_five_names(services, fw, monkeypatch, tmp_path):

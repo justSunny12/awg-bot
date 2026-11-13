@@ -296,10 +296,11 @@ def test_port_drift_is_followed_when_a_foreign_owner_sets_it(services, fw, sshd_
     monkeypatch.setattr(settings, "get_int", lambda k, d=0: int(store.get(k, d)))
     sshd_owner_fake["owner"] = sshd.SshdOwner("generator", "", None, "managed by ansible", ["/etc/ssh/sshd_config"])
     sshd_owner_fake["listening"] = [2222]
-    notes = services.ssh_port_drift_notes()
-    assert eventkit.names(notes) == [ev.evt_firewall_ssh_port_followed] and "<code>22</code> → <code>2222</code>" in notes[0].text and "другой процесс" in notes[0].text
+    assert services.ssh_port_drift_notes() == []
+    (note,) = eventkit.queued(services, ev.evt_firewall_ssh_port_followed)
+    assert (note.variant, note.urgency, note.fields) == ("server", "normal",
+                                                         {"before": 22, "after": 2222, "owner": "generator"})
     assert store["app.network.ssh_port"] == 2222, "чужой владелец — следуем, как агент"
-    assert notes[0].critical is False
 
 
 def _drift(services) -> list:

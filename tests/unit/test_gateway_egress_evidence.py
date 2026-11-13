@@ -330,15 +330,12 @@ def test_the_dead_link_alert_mentions_rf_access_only_when_this_gateway_carries_i
     сказал, что другой шлюз есть; сам алерт — всегда."""
     _tell_role(agent.svc, role, standby)
     monkeypatch.setattr(agent.svc, "link_status", lambda: (True, None, agent.rx, agent.tx))
-    notes: list[str] = []
+    alarms: list = []
     for _ in range(4):
-        for n in agent.svc.monitor_tick():
-            if n.kind == ev.evt_gateway_link_down:
-                notes.append(n.text)
-                n.on_sent()                       # рассылка доложила о доставке
-    assert len(notes) == 1, f"алерт о мёртвом линке должен прийти ровно один раз: {notes}"
-    assert notes[0].startswith("🚨 Линк до сервера AWG мёртв: хендшейка нет дольше допустимого"), notes[0]
-    assert ("РФ-доступ" in notes[0]) is rf, (
-        f"роль {role!r}, резерв {standby!r}: хвост про РФ-доступ {'потерян' if rf else 'лишний'} — {notes[0]!r}")
-    if rf:
-        assert notes[0].endswith(". РФ-доступ у пользователей не работает"), notes[0]
+        agent.svc.monitor_tick()
+        for e in eventkit.queued(agent.svc, ev.evt_gateway_link_down):
+            alarms.append(e)
+            eventkit.ack(agent.svc, e)            # интерфейс доложил о доставке
+    assert len(alarms) == 1, f"алерт о мёртвом линке должен прийти ровно один раз: {eventkit.said_names(agent.svc)}"
+    assert bool(alarms[0].fields.get("rf_down")) is rf, (
+        f"роль {role!r}, резерв {standby!r}: хвост про РФ-доступ {'потерян' if rf else 'лишний'} — {alarms[0].fields}")

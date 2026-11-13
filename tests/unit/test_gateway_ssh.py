@@ -90,14 +90,17 @@ def test_port_changed_by_omv_moves_the_table_and_notifies_once(svc, host):
     host.table_ports = {"tunnel_in": 22, "input": 22}
     host.owner = sshd.SshdOwner("omv", "OMV: Службы → SSH", 2222)
     host.listening = [2222]
-    notes = svc.ssh_reconcile(host.info())
+    assert svc.ssh_reconcile(host.info()) == []
     assert gwguard.read_env()["SSH_PORT"] == "2222"
     assert ("reassert",) in host.acts
     assert host.table_ports == {"tunnel_in": 2222, "input": 2222}, "все правила про SSH на новом порту"
-    assert len(notes) == 1 and "<code>22</code> → <code>2222</code>" in notes[0].text and "OMV" in notes[0].text
-    assert notes[0].critical is False
+    (note,) = eventkit.queued(svc)
+    assert (note.kind, note.variant, note.urgency, note.role) == (ev.evt_firewall_ssh_port_followed, "gateway",
+                                                                  "normal", "admin")
+    assert note.fields == {"before": 22, "after": 2222, "owner": "omv"}
     host.acts.clear()
     assert svc.ssh_reconcile(host.info()) == [] and ("reassert",) not in host.acts
+    assert len(eventkit.queued(svc)) == 1, "тот же порт сказан второй раз"
     # монитор: таблица держит порт sshd
     checks = {c.name: c for c in svc.ssh_checks(host.info())}
     assert checks["порт SSH"].ok is True and checks["фильтр SSH снаружи"].ok is True
@@ -107,14 +110,14 @@ def test_first_tick_on_a_fresh_machine_records_22_quietly(svc, host):
     """Файла нет, sshd на 22: записать SSH_PORT без реассерта и без
     уведомления — таблица и так на 22."""
     notes = svc.ssh_reconcile(host.info())
-    assert notes == [] and gwguard.read_env()["SSH_PORT"] == "22"
+    assert notes == [] and gwguard.read_env()["SSH_PORT"] == "22" and eventkit.queued(svc) == []
     assert ("reassert",) not in host.acts
 
 
 def test_first_tick_with_sshd_already_moved_reasserts_without_a_notice(svc, host):
     host.listening = [2222]
     notes = svc.ssh_reconcile(host.info())
-    assert notes == [], "менять некому не с чего: прежнего значения не было"
+    assert notes == [] and eventkit.queued(svc) == [], "менять некому не с чего: прежнего значения не было"
     assert ("reassert",) in host.acts and host.table_ports["tunnel_in"] == 2222
 
 
@@ -228,9 +231,9 @@ def test_a_port_notice_names_nobody_when_the_owner_is_unknown(svc, host, monkeyp
     gwguard.write_env(SSH_PORT="22")
     host.listening = [2222]
     monkeypatch.setattr(sshd, "owner", _silent())
-    notes = svc.ssh_reconcile(host.info())
-    assert eventkit.names(notes) == [ev.evt_firewall_ssh_port_followed] and "<code>22</code> → <code>2222</code>" in notes[0].text
-    assert "OMV" not in notes[0].text and "мимо бота" not in notes[0].text and "другой процесс" not in notes[0].text
+    assert svc.ssh_reconcile(host.info()) == []
+    (note,) = eventkit.queued(svc, ev.evt_firewall_ssh_port_followed)
+    assert note.variant == "gateway" and note.fields == {"before": 22, "after": 2222}, "владелец назван, хотя не узнан"
 
 
 # ── адреса снаружи и фильтр ──────────────────────────────────────────────────
@@ -311,8 +314,8 @@ def test_failed_reassert_is_reported_and_retried(svc, host, monkeypatch):
     gwguard.write_env(SSH_PORT="22")
     host.listening = [2222]
     monkeypatch.setattr(gwguard, "reassert", lambda: host.acts.append(("reassert",)) or (False, "timeout"))
-    notes = svc.ssh_reconcile(host.info())
-    assert eventkit.names(notes) == ["evt_firewall_ssh_port_followed.reassert_failed"], [n.text for n in notes]
+    assert svc.ssh_reconcile(host.info()) == []
+    assert eventkit.said_names(svc) == ["evt_firewall_ssh_port_followed.reassert_failed"]
     assert gwguard.read_env()["SSH_PORT"] == "2222"
     host.acts.clear()
     svc.ssh_reconcile(host.info())                        # таблица всё ещё на 22

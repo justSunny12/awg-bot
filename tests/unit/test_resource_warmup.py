@@ -19,6 +19,8 @@ from awgbot.common import settings
 from awgbot.domain.gateway.base import GwStatus
 from awgbot.domain.gateway.monitor import MonitorMixin
 from awgbot.infra import hostmetrics as hm
+from awgbot.proto import events as ev
+from tests import eventkit
 
 pytestmark = pytest.mark.unit
 
@@ -82,8 +84,8 @@ class _Db(dict):
 
 
 def _gw_tick(warmup: bool | None) -> list[str]:
-    """Ключи стриков одного такта шлюза (серия линка — прежним шагом, прочие — по счётчику
-    в состоянии); прогрев — отметка снимка этого такта."""
+    """Ключи стриков одного такта шлюза (по счётчику в состоянии; прежний шаг серии — на
+    случай, если такт его позовёт); прогрев — отметка снимка этого такта."""
     keys: list[str] = []
     db = _Db()
     stub = types.SimpleNamespace(
@@ -118,9 +120,13 @@ def test_the_server_warmup_tick_moves_no_counter(services):
     for _ in range(streak + 3):
         assert services.check_resource_alerts(dict(hi), warmup=True) == []
     assert all(services.db.get_state(f"res_hi_{k}") in (None, "0") for k in ("cpu", "ram", "disk"))
+    assert eventkit.queued(services) == []
     # после прогрева — счёт с нуля: тревога ровно на streak-м замере
-    fired = [services.check_resource_alerts(dict(hi)) for _ in range(streak)]
-    assert all(n == [] for n in fired[:-1]) and len(fired[-1]) == 3
+    fired = []
+    for _ in range(streak):
+        assert services.check_resource_alerts(dict(hi)) == []
+        fired.append(len(eventkit.queued(services, ev.evt_health_resource_high)))
+    assert fired == [0] * (streak - 1) + [3]
 
 
 def test_the_server_monitor_passes_the_warmup_of_its_reading():

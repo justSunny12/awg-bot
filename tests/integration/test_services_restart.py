@@ -66,22 +66,30 @@ def test_resource_alert_fires_after_streak_and_recovers(services, fake_awg):
     hi = {"cpu": 95, "ram": 10, "disk": 10}
     fired = []
     for _ in range(streak):
-        fired.append(services.check_resource_alerts(dict(hi)))
+        assert services.check_resource_alerts(dict(hi)) == []
+        fired.append(eventkit.said_names(services))
     # алерт ровно на достижении стрика, ни раньше, ни дважды
     assert all(n == [] for n in fired[:-1])
-    assert eventkit.names(fired[-1]) == [ev.name(ev.evt_health_resource_high, "cpu")] and "CPU" in fired[-1][0].text
-    # не доставлено (Telegram лежит) — следующий тик скажет то же самое
-    again = services.check_resource_alerts(dict(hi))
-    assert len(again) == 1 and again[0].text == fired[-1][0].text
-    again[0].on_sent()                                   # доставлено — взведён
+    assert fired[-1] == [ev.name(ev.evt_health_resource_high, "cpu")]
+    (first,) = eventkit.queued(services)
+    # не доставлено (Telegram лежит) — следующий тик скажет то же самое: свежая тревога вместо ждущей
+    services.check_resource_alerts(dict(hi))
+    (again,) = eventkit.queued(services)
+    assert again.seq != first.seq and (again.kind, again.variant, again.fields) == (first.kind, first.variant,
+                                                                                    first.fields)
+    eventkit.ack(services, again)                        # доставлено — взведён
     # держится выше — повторно не спамит
-    assert services.check_resource_alerts(dict(hi)) == []
+    services.check_resource_alerts(dict(hi))
+    assert eventkit.queued(services) == []
     # вернулось в норму на streak замеров подряд → один «отбой»
     lo = {"cpu": 10, "ram": 10, "disk": 10}
-    rec = [services.check_resource_alerts(dict(lo)) for _ in range(streak)]
+    rec = []
+    for _ in range(streak):
+        services.check_resource_alerts(dict(lo))
+        rec.append(eventkit.said_names(services))
     assert all(n == [] for n in rec[:-1])
-    assert eventkit.names(rec[-1]) == [ev.name(ev.evt_health_resource_recovered, "cpu")], [n.text for n in rec[-1]]
-    rec[-1][0].on_sent()
+    assert rec[-1] == [ev.name(ev.evt_health_resource_recovered, "cpu")]
+    eventkit.ack(services, eventkit.queued(services)[0])
     assert services.db.get_state("res_alert_cpu") == "0"
 
 
@@ -90,7 +98,7 @@ def test_resource_alert_none_metric_does_not_move_counters(services, fake_awg):
     # None по CPU не должен ни копить превышение, ни давать ложный отбой
     for _ in range(streak + 2):
         assert services.check_resource_alerts({"cpu": None, "ram": 10, "disk": 10}) == []
-    assert services.db.get_state("res_alert_cpu") in (None, "0")
+    assert services.db.get_state("res_alert_cpu") in (None, "0") and eventkit.queued(services) == []
 
 
 # ── purge_old_history ────────────────────────────────────────────────────────

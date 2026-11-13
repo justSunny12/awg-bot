@@ -31,7 +31,6 @@ import logging
 import threading
 import time
 
-from awgbot.common import config
 from awgbot.infra import gwguard
 from awgbot.domain.services import Notification, ServiceError
 from awgbot.domain import gwchecks as gc
@@ -378,11 +377,12 @@ class GwSshMixin:
 
     def ssh_reconcile(self, info: dict | None = None, fact: tuple | None = None) -> list[Notification]:
         """Порт как факт: sshd слушает не то, что в firewall.env → записать,
-        перевыставить таблицу сразу (одно событие, не стрик), уведомить один
-        раз на значение. Таблица всё ещё не на порту sshd (реассерт не
-        прошёл) — повторять не чаще раза в 10 минут. Затем — наборы с
-        динамикой. После --rollback (юнита нет) — ничего не пишем."""
-        from awgbot.infra import gwguard, sshd
+        перевыставить таблицу сразу (одно событие, не стрик), сказать один
+        раз на значение (событием очереди). Таблица всё ещё не на порту sshd
+        (реассерт не прошёл) — повторять не чаще раза в 10 минут. Затем —
+        наборы с динамикой. После --rollback (юнита нет) — ничего не пишем.
+        Ответ — прежней формы, пустой перечень: сказано событием."""
+        from awgbot.infra import gwguard
         notes: list[Notification] = []
         if not gwguard.plumbing_installed():
             return notes
@@ -410,19 +410,7 @@ class GwSshMixin:
                         seen = self.db.get_state(self._SSH_PORT_SEEN_KEY) or ""
                         if cur and seen != str(port):
                             self.invalidate_ssh_static()  # порт сменил, возможно, новый владелец
-                            try:
-                                owner = sshd.owner()
-                                who = _fw_words.gateway_who(
-                                    (_fw_words.GW_OWNER_OMV if owner.kind == 'omv' else _fw_words.GW_OWNER_OTHER)
-                                    if owner else _fw_words.GW_OWNER_MANUAL)
-                            except sshd.SshdError as e:       # кто сменил — не узнать: не называем никого
-                                log.warning("gateway: владелец sshd_config не прочитан: %s", e)
-                                who = ""
-                            notes.append(Notification(
-                                config.ADMIN_ID,
-                                _fw_words.gateway_port_followed(cur, port, who, ok),
-                                critical=False, kind=ev.evt_firewall_ssh_port_followed,
-                                variant="" if ok else "reassert_failed"))
+                            self._ssh_port_followed(cur, port, ok)
                         self.db.set_state(self._SSH_PORT_SEEN_KEY, str(port))
                 else:
                     held = (info or {}).get("ssh_ports", {}).get("tunnel_in") if info else None
@@ -439,6 +427,23 @@ class GwSshMixin:
             except Exception as e:                            # noqa: BLE001
                 log.warning("gateway: ssh sets: %s", e)
         return notes
+
+    def _ssh_port_followed(self, cur: str, port: int, ok: bool) -> None:
+        """Событие «фильтр последовал за портом sshd» (один раз на значение — отметку держит
+        реконсайл). Кто сменил порт — код владельца конфига: OMV, иная программа, правка мимо
+        бота; не узнать — не называем никого. `ok` ложь — таблицу перевыставить не удалось."""
+        from awgbot.infra import sshd
+        fields: dict[str, object] = {"before": int(cur) if cur.isdigit() else 0, "after": int(port)}
+        try:
+            owner = sshd.owner()
+            fields["owner"] = ((_fw_words.GW_OWNER_OMV if owner.kind == 'omv' else _fw_words.GW_OWNER_OTHER)
+                               if owner else _fw_words.GW_OWNER_MANUAL)
+        except sshd.SshdError as e:                   # кто сменил — не узнать: не называем никого
+            log.warning("gateway: владелец sshd_config не прочитан: %s", e)
+        if ok:
+            self.agent.events.emit(ev.evt_firewall_ssh_port_followed, "gateway", fields)
+        else:
+            self.agent.events.emit(ev.evt_firewall_ssh_port_followed, "reassert_failed", fields)
 
     def ssh_checks(self, info: dict | None, fact: tuple | None = None) -> list:
         """Проверки монитора: таблица держит порт sshd; фильтр снаружи (если

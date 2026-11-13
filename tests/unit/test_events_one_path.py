@@ -28,7 +28,6 @@ ROOT = Path(__file__).resolve().parents[2] / "awgbot"
 # им пока ставит прежний путь (on_sent). Перечень только сокращается; пуст — путь снят.
 AFTER_ACK_PENDING = {
     "gw.token_note_shown",
-    "health.resource_armed", "health.resource_disarmed",
     "updates.result_shown",
 }
 

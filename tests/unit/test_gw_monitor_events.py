@@ -3,14 +3,16 @@
 Тревога серии выпускается каждым тактом, пока она не «взведена»; «взведено» ставит
 действие после доставки (`gw.streak_armed`), снимает — доставка отбоя
 (`gw.streak_disarmed`). У шлюза без бота подтверждать некому: оба действия исполняются при
-выпуске. Тревога, которую такт повторяет, пока она не дошла, в очереди одна. Серия линка
-остаётся прежним уведомлением: её звук решает настройка «простой со звуком». События серий
-пишутся той же транзакцией, что счётчики такта.
+выпуске. Тревога, которую такт повторяет, пока она не дошла, в очереди одна. Звук тревоги
+линка решает настройка «простой со звуком» — вариантом события (loud / calm), письмо сразу у
+обоих. События серий пишутся той же транзакцией, что счётчики такта; такт ничего не отдаёт
+прежним путём.
 
 Цена ошибки: «взведено» до доставки — тревога, не дошедшая при лежащей сети, не повторится,
 а первым словом придёт отбой; без «взведено» по доставке — тревога каждые три минуты; у
 шлюза без бота — вторая беда молчит; N одинаковых тревог после возврата связи; событие,
-пережившее откат такта, — тревога без счётчиков, которые её решили.
+пережившее откат такта, — тревога без счётчиков, которые её решили; линк со звуком при
+выключенной настройке (или без звука при включённой) — администратора будят не тем.
 """
 from __future__ import annotations
 
@@ -158,15 +160,55 @@ def test_the_gateway_load_is_its_own_event_with_a_whole_percent(svc, box, monkey
     assert svc.db.get_state("gwst_armed_cpu") == "1"
 
 
-def test_the_link_series_stays_a_notification_with_its_sound_setting(svc, box, monkeypatch):
-    box.status = _status(handshake_age=9999.0)
+def _link_loud(monkeypatch, loud: bool) -> None:
     real = settings.get_bool
-    monkeypatch.setattr(settings, "get_bool", lambda key, default=False: False if key == "app.gateway.link_alert_loud"
+    monkeypatch.setattr(settings, "get_bool", lambda key, default=False: loud if key == "app.gateway.link_alert_loud"
                         else real(key, default))
+
+
+@pytest.mark.parametrize("loud, variant, urgency", [(True, "loud", "critical"), (False, "calm", "normal")])
+def test_the_link_alarm_takes_its_sound_from_the_setting_and_mails_at_once_either_way(svc, box, monkeypatch, loud,
+                                                                                      variant, urgency):
+    from awgbot.proto import events_load
+    box.status = _status(handshake_age=9999.0)
+    _link_loud(monkeypatch, loud)
     assert svc.monitor_tick() == []
-    (note,) = svc.monitor_tick()
-    assert note.kind == ev.evt_gateway_link_down and note.critical and not note.force_sound
-    assert not eventkit.queued(svc, ev.evt_gateway_link_down), "серия линка ушла и в очередь"
+    assert not eventkit.queued(svc, ev.evt_gateway_link_down), "тревога линка раньше своей серии"
+    assert svc.monitor_tick() == [], "такт отдал что-то прежним путём"
+    (alarm,) = eventkit.queued(svc, ev.evt_gateway_link_down)
+    assert (alarm.variant, alarm.urgency, alarm.role) == (variant, urgency, "admin")
+    assert events_load.catalog()[alarm.kind].resolved(alarm.variant).mail_now, "письмо сразу — как прежде"
+
+
+def test_the_link_series_is_armed_by_the_delivery_and_disarmed_by_the_delivery_of_its_recovery(svc, box, monkeypatch):
+    _link_loud(monkeypatch, False)
+    box.status = _status(handshake_age=9999.0)
+    for _ in range(5):
+        svc.monitor_tick()
+    (alarm,) = eventkit.queued(svc, ev.evt_gateway_link_down)
+    assert svc.db.get_state("gwst_armed_link") in (None, "0"), "«взведено» до доставки"
+    eventkit.ack(svc, alarm)
+    assert svc.db.get_state("gwst_armed_link") == "1"
+    svc.monitor_tick()
+    assert eventkit.said(svc) == [], "взведённая тревога линка повторилась"
+    box.status = _status()
+    svc.monitor_tick()
+    svc.monitor_tick()
+    (back,) = eventkit.queued(svc, ev.evt_gateway_link_up)
+    assert (back.variant, back.fields) == ("", {})
+    assert svc.db.get_state("gwst_armed_link") == "1", "снято до доставки отбоя"
+    eventkit.ack(svc, back)
+    assert svc.db.get_state("gwst_armed_link") == "0"
+
+
+def test_without_a_bot_the_link_series_arms_at_the_issue(svc, box):
+    svc.agent.events.own_channel_by(lambda: False, eager=eventmail.NOBOT_EAGER)
+    box.status = _status(handshake_age=9999.0)
+    svc.monitor_tick()
+    svc.monitor_tick()
+    assert svc.db.get_state("gwst_armed_link") == "1", "у шлюза без бота «взведено» не встало при выпуске"
+    svc.monitor_tick()
+    assert eventkit.said_names(svc) == [ev.name(ev.evt_gateway_link_down, "loud")], "тревога линка вышла второй раз"
 
 
 def test_an_event_issued_in_a_tick_that_fails_later_is_rolled_back_with_the_counters(svc, box, monkeypatch):
@@ -192,6 +234,10 @@ def test_the_gateway_table_arms_by_the_event_and_ignores_a_stranger(svc, caplog)
     (row,) = eventkit.queued(svc)
     table["gw.streak_armed"](row)
     assert svc.db.get_state("gwst_armed_plumbing") == "1"
+    for variant in ("loud", "calm"):                         # тревога линка — обоими вариантами одна серия
+        svc.db.set_state("gwst_armed_link", "0")
+        table["gw.streak_armed"](dataclasses.replace(row, kind=ev.evt_gateway_link_down, variant=variant))
+        assert svc.db.get_state("gwst_armed_link") == "1", variant
     stranger = dataclasses.replace(row, kind=ev.evt_gateway_tg_route_healed)
     caplog.set_level(logging.ERROR)
     table["gw.streak_disarmed"](stranger)                    # не серия: строка ошибки, не исключение

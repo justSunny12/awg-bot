@@ -1,10 +1,11 @@
 """_alerts.py — гистерезис тревог и тик монитора шлюза.
 
-Серии замеров (выход наружу, обвязка, VPN-транзит, ядра, питание, температура,
-нагрузка) и разовые слова тика выпускаются событиями очереди: имя — литералом на
-месте выпуска, «взведено» серии ставит действие после доставки (`streak_told`), у
-шлюза без бота — сам выпуск. Серия линка — прежним уведомлением: её звук решает
-настройка «простой со звуком», а у события звук один.
+Серии замеров (линк, выход наружу, обвязка, VPN-транзит, ядра, питание,
+температура, нагрузка) и разовые слова тика выпускаются событиями очереди: имя —
+литералом на месте выпуска, «взведено» серии ставит действие после доставки
+(`streak_told`), у шлюза без бота — сам выпуск. Звук тревоги линка решает настройка
+«простой со звуком»: она выбирает вариант события (`loud` — срочно, `calm` — по тихим
+часам), письмо «сразу» у обоих.
 """
 from __future__ import annotations
 
@@ -79,11 +80,11 @@ def monitor_tick(m: "Mon") -> list[Notification]:
 
     Отказ линка — ГРОМКИЙ и с коротким стриком: шлюз существует ради линка,
     и час тишины здесь равен часу неработающего РФ-доступа у всех. Остальное
-    — обычные события с обычными стриками. Ответ — то, что ещё идёт прежним
-    уведомлением: серия линка и «фильтр последовал за портом sshd».
+    — обычные события с обычными стриками. Ответ — прежней формы, пустой
+    перечень: всё сказано событиями (и «фильтр последовал за портом sshd» —
+    реконсайл SSH внутри снимка).
     """
     h, mem = m.p.hooks, m.p.mem
-    notes: list[Notification] = []
     streak = m.p.settings.get_int("app.monitoring.alert_streak", 5)
 
     # Весь тик — одной транзакцией: снимок для панели, месячный трафик,
@@ -91,7 +92,7 @@ def monitor_tick(m: "Mon") -> list[Notification]:
     # стрики) — на флеш шлюза это три fsync каждые три минуты; стал один.
     with m.p.db.transaction():
         st = h.snapshot()
-        notes += tick_alerts(m, st, streak)
+        tick_alerts(m, st, streak)
 
     try:
         h.tg_mark_ensure(st.tg_missing)          # без повторной пробы
@@ -113,28 +114,32 @@ def monitor_tick(m: "Mon") -> list[Notification]:
     except Exception as e:                          # noqa: BLE001
         log.warning("gateway: keep_fw_finish: %s", e)
     # Реконсайл SSH прошёл внутри status() — до проверок, чтобы снимок не
-    # называл «реассерт не прошёл» то, что ещё не пробовали; уведомления
-    # оттуда забираем здесь.
-    notes += mem.pop("_ssh_pending", [])
+    # называл «реассерт не прошёл» то, что ещё не пробовали; его слово о
+    # смене порта уже в очереди событий.
     if fixed:
         # Одно событие на факт: пропажа правила — событие (обычно
         # перезапуск systemd-networkd), о котором стоит знать, а не стрик.
         m.events.emit(ev.evt_gateway_tg_route_healed, "", {"rules": [str(r) for r in fixed]})
 
-    return [n for n in notes if n.text]
+    return []
 
 
 def tick_alerts(m: "Mon", st: Status, streak: int) -> list[Notification]:
-    """Серии одного такта. Ответ — уведомления серии линка (прежний путь); остальные
-    серии выпущены событиями."""
+    """Серии одного такта — событиями очереди. Ответ — прежней формы, пустой перечень."""
     h, settings, events = m.p.hooks, m.p.settings, m.events
-    notes: list[Notification] = []
     hs_bad = not h.link_ok(st)
-    notes += h._streak_alert(
-        "link", hs_bad, settings.get_int("app.gateway.link_alert_streak", 2),
-        _own_words.LINK_DOWN + h._rf_note(_own_words.LINK_DOWN_RF),
-        _own_words.LINK_UP,
-        loud=settings.get_bool("app.gateway.link_alert_loud", True))
+    # Хвост «РФ-доступ у пользователей не работает» решает сторона доклада (`_rf_note`), звук —
+    # настройка «простой со звуком»: выключена — тревога та же, но по тихим часам (вариант calm)
+    def _link_rf() -> dict[str, object]:
+        return {"rf_down": True} if h._rf_note(_own_words.LINK_DOWN_RF) else {}
+    if settings.get_bool("app.gateway.link_alert_loud", True):
+        def link_down() -> object:
+            return events.emit(ev.evt_gateway_link_down, "loud", _link_rf())
+    else:
+        def link_down() -> object:
+            return events.emit(ev.evt_gateway_link_down, "calm", _link_rf())
+    _series(m, "link", hs_bad, settings.get_int("app.gateway.link_alert_streak", 2), link_down,
+            lambda: events.emit(ev.evt_gateway_link_up))
 
     # Лежащий канал шлюза для РФ-доступа равносилен лежащему линку —
     # тот же короткий стрик, а не общий на пять тиков. Хвост «РФ-доступ не
@@ -200,4 +205,4 @@ def tick_alerts(m: "Mon", st: Status, streak: int) -> list[Notification]:
             value = 0 if val is None else round(val)
             _series(m, name, bad, streak, lambda: high(value), back)
 
-    return notes
+    return []

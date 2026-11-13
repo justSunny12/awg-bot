@@ -88,10 +88,10 @@ def status(m: "Mon") -> Status:
         # реконсайла: снятый до замка факт при смене порта из чата в тот же
         # момент откатывал бы порт и врал «правили мимо бота». Проверки и
         # панель берут тот же факт. Реассерт внутри реконсайла — перечитать таблицу.
+        # Смену порта реконсайл называет событием очереди сам.
         before = mem.attr("_ssh_last_reassert")
         mem.pop("_ssh_fact", None)
-        mem.setdefault("_ssh_pending", []).extend(
-            h.ssh_reconcile(mem.attr("_guard_info")))
+        h.ssh_reconcile(mem.attr("_guard_info"))
         fact = mem.pop("_ssh_fact", None) or h.ssh_port_fact()
         if mem.attr("_ssh_last_reassert") != before:
             g = m.p.guard

@@ -27,6 +27,11 @@ STREAK_EVENTS: Final[dict[str, tuple[str, str, str]]] = {
     "disk": (ev.evt_health_gateway_load_high, ev.evt_health_gateway_load_recovered, "disk"),
 }
 
+# варианты тревоги серии, когда они не общие с отбоем: тревога линка — громкая или по тихим часам (звук
+# решает настройка «простой со звуком»), а отбой у неё один, без варианта
+ALARM_VARIANTS: Final[dict[str, tuple[str, ...]]] = {"link": ("loud", "calm")}
+
 # (событие, вариант) тревоги или отбоя → ключ серии: действие после доставки ставит её «взведено»
 SERIES_OF: Final[dict[tuple[str, str], str]] = {
-    pair: key for key, (on, off, variant) in STREAK_EVENTS.items() for pair in ((on, variant), (off, variant))}
+    pair: key for key, (on, off, variant) in STREAK_EVENTS.items()
+    for pair in ((off, variant), *((on, v) for v in ALARM_VARIANTS.get(key, (variant,))))}

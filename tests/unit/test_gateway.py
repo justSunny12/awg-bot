@@ -337,9 +337,10 @@ def _quiet_status(**kw):
 
 def test_dead_link_alerts_after_two_ticks(svc, monkeypatch):
     monkeypatch.setattr(svc, "status", lambda: _quiet_status(handshake_age=9999.0))
+    assert svc.monitor_tick() == [] and not eventkit.queued(svc, ev.evt_gateway_link_down)
     assert svc.monitor_tick() == []
-    notes = svc.monitor_tick()
-    assert eventkit.names(notes) == [ev.evt_gateway_link_down] and notes[0].force_sound
+    (alarm,) = eventkit.queued(svc, ev.evt_gateway_link_down)
+    assert (alarm.variant, alarm.urgency) == ("loud", "critical")
 
 
 def test_quiet_gateway_produces_no_notes_and_stores_snapshot(svc, monkeypatch):

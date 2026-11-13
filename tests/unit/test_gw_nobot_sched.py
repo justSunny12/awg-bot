@@ -1,9 +1,9 @@
 """Планировщик шлюза с доставкой без бота (runtime/scheduler/gateway.py, prevdata.py,
-runtime/guestlink.py): названа доставка — все задания шлюза, которые ещё отдают
-уведомления (замечание о списках — событием очереди), отдают их ей,
-такт монитора зовёт повтор неушедшего, снимков списков сообщений нет; не названа —
-прежняя доставка ботом и прежний набор заданий. Пакет планировщика при импорте
-бота не тянет: доставка ботом берётся при первом обращении.
+runtime/guestlink.py): названа доставка — такты резерва и кворума, которые ещё отдают
+уведомления, отдают их ей (такт монитора, списки и уборка снимка говорят событиями
+очереди и не доставляют ничего), такт монитора зовёт повтор неушедшего, снимков
+списков сообщений нет; не названа — прежняя доставка ботом и прежний набор заданий.
+Пакет планировщика при импорте бота не тянет: доставка ботом берётся при первом обращении.
 
 Цена ошибки: задание, забывшее доставку, — уведомление шлюза без бота уходит в бот,
 которого нет (и тянет aiogram в процесс); повтор не на такте монитора — письмо,
@@ -37,7 +37,9 @@ class _Box:
 
 
 def _svc(**kw):
-    base = dict(monitor_tick=lambda: ["DUMMY-monitor"], lan_lists_update=lambda: ["DUMMY-lists"])
+    """Тактам, которые говорят событиями, отдавать нечего: что бы они ни вернули, доставки нет."""
+    base = dict(monitor_tick=lambda: ["DUMMY-monitor"], lan_lists_update=lambda: ["DUMMY-lists"],
+                agent=types.SimpleNamespace(events="DUMMY-queue"))
     base.update(kw)
     return types.SimpleNamespace(**base)
 
@@ -66,7 +68,8 @@ def _jobs(services, bot, **kw):
 async def test_every_job_delivers_through_the_named_delivery_and_the_monitor_resends(quiet, monkeypatch):
     box = _Box()
     from awgbot.domain.selfupdate import prevdata
-    monkeypatch.setattr(prevdata, "sweep_notes", lambda: ["DUMMY-prev"])
+    swept: list = []
+    monkeypatch.setattr(prevdata, "sweep_notes", lambda events: swept.append(events) or ["DUMMY-prev"])
     ticks: list = []
 
     async def tick(services, bot=None, *, send=None):
@@ -80,24 +83,29 @@ async def test_every_job_delivers_through_the_named_delivery_and_the_monitor_res
     jobs = _jobs(_svc(lan_lists_update=lambda: lists.append(1) or []), None, send=box.send, resend=box.resend)
     assert not [j for j in jobs if j.startswith("listsnap")], "снимки списков сообщений без бота"
     await jobs["gw_monitor"]()
-    assert box.got == [["DUMMY-monitor"]] and box.resent == 1, "такт монитора не повторил неушедшее"
+    assert box.got == [] and box.resent == 1, "такт монитора не повторил неушедшее или доставил прежним путём"
     await jobs["gw_lan_lists"]()
     await jobs["prev_data_sweep"]()
-    # замечание о списках — событием очереди: заданию списков доставлять нечего
-    assert lists == [1] and box.got[1:] == [["DUMMY-prev"]]
+    # замечание о списках и уборка снимка — событиями очереди: заданиям доставлять нечего
+    assert lists == [1] and swept == ["DUMMY-queue"] and box.got == []
     await jobs["gw_reserve_tick"]()
     await jobs["gw_quorum_tick"]()
     assert ticks == [("tick", None, box.send), ("quorum", None, box.send)]
 
 
-async def test_a_failing_resend_does_not_stop_the_monitor_tick(quiet):
+async def test_a_failing_resend_does_not_stop_the_monitor_tick(quiet, monkeypatch):
     box = _Box()
 
     async def boom() -> None:
         raise RuntimeError("DUMMY")
+    linked: list = []
+
+    async def on_tick(services):
+        linked.append(1)
+    monkeypatch.setattr(linkclient, "on_tick", on_tick)
     jobs = _jobs(_svc(), None, send=box.send, resend=boom)
     await jobs["gw_monitor"]()                           # исключение — в журнал, такт идёт дальше
-    assert box.got == [["DUMMY-monitor"]]
+    assert linked == [1] and box.got == []
 
 
 async def test_without_a_named_delivery_the_bot_delivers_as_before(monkeypatch):
@@ -113,7 +121,7 @@ async def test_without_a_named_delivery_the_bot_delivers_as_before(monkeypatch):
         return None
     monkeypatch.setattr(linkclient, "on_tick", idle)
     from awgbot.domain.selfupdate import prevdata
-    monkeypatch.setattr(prevdata, "sweep_notes", lambda: ["DUMMY-prev"])
+    monkeypatch.setattr(prevdata, "sweep_notes", lambda events: ["DUMMY-prev"])
     ticks: list = []
 
     async def tick(services, bot=None, **kw):
@@ -125,26 +133,22 @@ async def test_without_a_named_delivery_the_bot_delivers_as_before(monkeypatch):
     await jobs["gw_monitor"]()
     await jobs["prev_data_sweep"]()
     await jobs["gw_reserve_tick"]()
-    assert sent == [(bot, ["DUMMY-monitor"]), (bot, ["DUMMY-prev"])]
+    assert sent == [], "такт монитора или уборка снимка доставили прежним путём"
     assert ticks == [(bot, {})], "такт резерва с ботом зовётся не по-прежнему"
 
 
-async def test_the_prev_sweep_delivers_by_the_bot_when_no_delivery_is_named(monkeypatch):
-    sent: list = []
-
-    async def by_bot(bot, notes):
-        sent.append((bot, notes))
-    monkeypatch.setattr(sched, "send_notifications", by_bot)
+async def test_the_prev_sweep_gives_its_build_queue_to_the_tact(monkeypatch):
+    swept: list = []
     from awgbot.domain.selfupdate import prevdata
-    monkeypatch.setattr(prevdata, "sweep_notes", lambda: ["DUMMY"])
+    monkeypatch.setattr(prevdata, "sweep_notes", lambda events: swept.append(events) or [])
     added: dict = {}
 
     class _S:
         def add_job(self, fn, *a, **k):
             added[k["id"]] = fn
-    sched_prevdata.add_prev_sweep(_S(), "BOT")
+    sched_prevdata.add_prev_sweep(_S(), "DUMMY-queue")
     await added["prev_data_sweep"]()
-    assert sent == [("BOT", ["DUMMY"])]
+    assert swept == ["DUMMY-queue"]
 
 
 # ── гостевой канал шлюза ─────────────────────────────────────────────────────

@@ -3,9 +3,9 @@ health.py — здоровье хоста: живость службы AWG, пр
 обновление статуса по кнопке, перезапуск AWG.
 
 Решает и хранит модуль здоровья агента (`self.agent.health`); здесь — прежние
-имена `Services` поверх него: простой службы — событием очереди, тревоги ресурсов —
-прежними текстами, адресатом и признаками уведомлений (те же события выпускает и
-монитор шлюза прежним путём).
+имена `Services` поверх него: простой службы и тревоги ресурсов — событиями очереди
+(«взведено» тревоги ресурса ставит и снимает доставка — действия после доставки
+`health.resource_armed` / `health.resource_disarmed` сборки сервера).
 Живость здесь меряется прежним `self.server_ok()` — подмена метода на
 экземпляре действует и на кнопку обновления, и на отметку без прогрева.
 """
@@ -15,23 +15,13 @@ import logging
 
 from awgbot.agent.health.model import HealthNote, Metrics, ResourceNote
 from awgbot.agent.health.ops import load
-from awgbot.common import config
 from awgbot.common import settings
-from awgbot.domain.services.types import Notification
 from awgbot.proto import events as ev
 from awgbot.proto.errors import ApiError
-from awgbot.render import health as _health_words
 from awgbot.util import timeutil
 
 
 log = logging.getLogger("awgbot.services")
-
-# ресурс → (подпись, значок) прежних текстов
-_LABELS = _health_words.LABELS
-
-
-def _admin() -> int:
-    return config.ADMIN_ID
 
 
 class HealthMixin:
@@ -57,7 +47,7 @@ class HealthMixin:
 
     # ── Статус сервера (мониторинг) ──────────────────────────────────────────
 
-    def check_resource_alerts(self, metrics: dict, warmup: bool = False) -> list["Notification"]:
+    def check_resource_alerts(self, metrics: dict, warmup: bool = False) -> list:
         """Гистерезис загрузки хоста по СТРИКАМ (замерам подряд). Вызывается на
         каждом тике монитора с локальным снимком {cpu, ram, disk} (% или None).
 
@@ -71,28 +61,27 @@ class HealthMixin:
         При streak=5 и тике монитора 3 мин реакция ≤ 15 мин. Алерт — критичный и
         со звуком даже в тихие часы; отбой — обычный. None-метрика не двигает
         счётчики (нет данных ≠ норма); warmup (первый замер процесса) — тоже.
-        «Взведён» ставится по факту доставки (on_sent): иначе при недоступном
-        Telegram алерт терялся, а потом приходил одинокий отбой."""
+        «Взведён» ставится по факту доставки (действие после доставки события):
+        иначе при недоступном Telegram алерт терялся, а потом приходил одинокий
+        отбой. Тревога и отбой — событиями очереди; ответ — прежней формы, пустой
+        перечень."""
         health = self.agent.health
         notes = health.resources(Metrics(cpu=load(metrics.get("cpu")), ram=load(metrics.get("ram")),
                                          disk=load(metrics.get("disk"))), warmup)
-        return [self._resource_alert(note) for note in notes]
+        for note in notes:
+            self._resource_alert(note)
+        return []
 
-    def _resource_alert(self, note: ResourceNote) -> Notification:
-        health = self.agent.health
-        resource, what = note.resource, note.what
-
-        def told() -> None:
-            health.resource_told(resource, what)
-
+    def _resource_alert(self, note: ResourceNote) -> None:
+        """Событие ресурса: вариант — сам ресурс, поля — замер целым процентом (как его пишут
+        человеку), порог и длина серии из настроек."""
         if note.what == "high":
-            return Notification(
-                _admin(), _health_words.resource_high(note.resource, note.value, note.threshold, note.streak),
-                force_sound=True, critical=True, on_sent=told, kind=ev.evt_health_resource_high,
-                variant=note.resource)
-        return Notification(
-            _admin(), _health_words.resource_recovered(note.resource, note.value, note.threshold),
-            on_sent=told, kind=ev.evt_health_resource_recovered, variant=note.resource)
+            self.agent.events.emit(ev.evt_health_resource_high, note.resource,
+                                   {"value": int(note.value), "threshold": int(note.threshold),
+                                    "streak": int(note.streak)})
+            return
+        self.agent.events.emit(ev.evt_health_resource_recovered, note.resource,
+                               {"value": int(note.value), "threshold": int(note.threshold)})
 
     def server_status_cached(self) -> dict:
         """Статусный блок из state — ни одного exec. Живость awg пишет монитор,

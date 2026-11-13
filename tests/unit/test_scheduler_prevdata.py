@@ -7,15 +7,17 @@
 установщика — строка его stdout.
 
 Цена ошибки:
-- уведомление ушло не при `dropped` — ложное «`awg-bot rollback` больше
+- событие ушло не при `dropped` — ложное «`awg-bot rollback` больше
   недоступен», пока снимок цел;
 - при `dropped` его нет — администратор узнаёт об этом, набрав команду;
-- уведомление со звуком — сводка, ради которой будить некого;
-- отказ службы хоста стал уведомлением или уронил задание;
+- событие со звуком — сводка, ради которой будить некого;
+- отказ службы хоста стал событием или уронил задание;
 - гостевой экземпляр дошёл до службы хоста — убрал снимок хоста резерва;
 - задание без джиттера — маячок по расписанию; задание у гостя.
 """
 from __future__ import annotations
+
+from datetime import timezone
 
 import pytest
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
@@ -29,9 +31,13 @@ from awgbot.domain.notices.updates import prev_data_dropped
 from awgbot.domain.selfupdate import prevdata
 from awgbot.infra import updates
 from awgbot.infra.updates import install
+from awgbot.proto import events as ev
+from awgbot.proto import events_load
 from awgbot.proto.errors import ApiError
+from awgbot.render import events as render
 from awgbot.runtime import scheduler as sch
 from awgbot.runtime.scheduler import prevdata as job
+from tests import eventkit
 
 pytestmark = pytest.mark.unit
 
@@ -48,20 +54,15 @@ def _sweeps(core_inproc) -> int:
     return core_inproc.host.commands().count(SWEEP)
 
 
-class _Bot:
-    """Бот, который помнит и звук отправки."""
-
-    def __init__(self) -> None:
-        self.sent: list[tuple[int, str, bool]] = []
-
-    async def send_message(self, chat_id, text, reply_markup=None, disable_notification=None, **kw):
-        self.sent.append((chat_id, text, bool(disable_notification)))
-
-
-def _scheduled(bot) -> AsyncIOScheduler:
+def _scheduled(events) -> AsyncIOScheduler:
     scheduler = AsyncIOScheduler(timezone=config.TZ)
-    job.add_prev_sweep(scheduler, bot)
+    job.add_prev_sweep(scheduler, events)
     return scheduler
+
+
+@pytest.fixture()
+def q(tmp_path):
+    return eventkit.queue_at(tmp_path / "ev.db")
 
 
 # ── текст ────────────────────────────────────────────────────────────────────
@@ -124,21 +125,39 @@ def test_an_absent_host_service_is_said_without_its_name():
 
 # ── такт ─────────────────────────────────────────────────────────────────────
 
-def test_a_dropped_snapshot_is_one_silent_notice_to_the_administrator(core_inproc, caplog):
-    _says(core_inproc, "dropped 4.2.0")
+@pytest.mark.parametrize("line, fields", [("dropped 4.2.0", {"version": "4.2.0"}),
+                                          ("dropped v4.2.0", {"version": "4.2.0"})])
+def test_a_dropped_snapshot_is_one_silent_event_to_the_administrator(core_inproc, caplog, q, line, fields):
+    _says(core_inproc, line)
     with caplog.at_level("INFO", logger="awgbot.selfupdate"):
-        (note,) = prevdata.sweep_notes()
-    assert (note.tg_id, note.text) == (config.ADMIN_ID, TEXT)
-    assert note.silent is True and note.force_sound is False and note.critical is False
+        assert prevdata.sweep_notes(q) == []
+    (note,) = eventkit.queued(q)
+    assert (note.kind, note.variant, note.role, note.urgency) == (ev.evt_softwareUpdate_prev_data_dropped, "",
+                                                                  "admin", "silent")
+    assert note.fields == fields
+    rec = events_load.catalog()[note.kind].resolved("")
+    assert not rec.mail_now and not rec.escalate, "письмом сводка не уходила и не уходит"
+    # слова шаблона на полях события — те же, что место говорило прежней функцией
+    assert render.find(note.kind, "", "admin").marked(note.fields, timezone.utc) == prev_data_dropped("4.2.0")
     assert _sweeps(core_inproc) == 1
     assert "убран по сроку" in caplog.text
 
 
+def test_a_snapshot_without_its_version_is_said_without_it(core_inproc, q, monkeypatch):
+    from awgbot.agent.updates.model import PrevSwept
+    monkeypatch.setattr(prevdata, "sweep", lambda github: PrevSwept(dropped=True, version=""))
+    assert prevdata.sweep_notes(q) == []
+    (note,) = eventkit.queued(q)
+    assert note.fields == {}
+    assert render.find(note.kind, "", "admin").marked(note.fields, timezone.utc) == prev_data_dropped("")
+
+
 @pytest.mark.parametrize("line", ["none", "busy", "pending 4.2.0", "kept 4.2.0 1794000000"])
-def test_every_other_state_is_silence(core_inproc, caplog, line):
+def test_every_other_state_is_silence(core_inproc, caplog, q, line):
     _says(core_inproc, line)
     with caplog.at_level("WARNING", logger="awgbot.selfupdate"):
-        assert prevdata.sweep_notes() == []
+        assert prevdata.sweep_notes(q) == []
+    assert eventkit.queued(q) == []
     assert _sweeps(core_inproc) == 1
     assert not [r for r in caplog.records if r.name == "awgbot.selfupdate"]
 
@@ -146,63 +165,59 @@ def test_every_other_state_is_silence(core_inproc, caplog, line):
 @pytest.mark.parametrize("answer", [Done(1, "", "нужен root"), Done(0, "dropped\n", ""),
                                     ApiError("failed", {"cmd": "awg-bot", "why": "timeout", "tail": ""})],
                          ids=["code", "shape", "timeout"])
-def test_a_refusal_of_the_host_service_is_a_log_line_not_a_notice(core_inproc, caplog, answer):
+def test_a_refusal_of_the_host_service_is_a_log_line_not_a_notice(core_inproc, caplog, q, answer):
     core_inproc.host.on(SWEEP, answer)
     with caplog.at_level("WARNING", logger="awgbot.selfupdate"):
-        assert prevdata.sweep_notes() == []
+        assert prevdata.sweep_notes(q) == []
+    assert eventkit.queued(q) == []
     assert "уборка по сроку не прошла — повтор следующим тактом" in caplog.text
     assert "служба хоста отказала" in caplog.text
 
 
-def test_the_guest_instance_sweeps_nothing_and_notifies_nobody(core_inproc, monkeypatch):
+def test_the_guest_instance_sweeps_nothing_and_notifies_nobody(core_inproc, monkeypatch, q):
     monkeypatch.setattr(config, "GUEST", True)
-    assert prevdata.sweep_notes() == []
-    assert core_inproc.calls == []
+    assert prevdata.sweep_notes(q) == []
+    assert core_inproc.calls == [] and eventkit.queued(q) == []
 
 
 # ── задание планировщика ─────────────────────────────────────────────────────
 
-async def test_the_job_sends_the_notice_without_sound_even_outside_quiet_hours(core_inproc, monkeypatch):
-    from awgbot.bot import notifier
-    monkeypatch.setattr(notifier, "_silent_now", lambda force_sound: False)      # не тихие часы
+async def test_the_job_puts_the_event_into_the_queue_of_its_build(core_inproc, q):
     _says(core_inproc, "dropped 4.2.0")
-    bot = _Bot()
-    await _scheduled(bot).get_job("prev_data_sweep").func()
-    assert bot.sent == [(config.ADMIN_ID, TEXT, True)]
+    await _scheduled(q).get_job("prev_data_sweep").func()
+    assert eventkit.said_names(q) == [ev.evt_softwareUpdate_prev_data_dropped]
 
 
 @pytest.mark.parametrize("line", ["none", "busy", "pending 4.2.0", "kept 4.2.0 1794000000"])
-async def test_the_job_is_silent_on_every_other_state(core_inproc, line):
+async def test_the_job_is_silent_on_every_other_state(core_inproc, q, line):
     _says(core_inproc, line)
-    bot = _Bot()
-    await _scheduled(bot).get_job("prev_data_sweep").func()
-    assert bot.sent == [] and _sweeps(core_inproc) == 1
+    await _scheduled(q).get_job("prev_data_sweep").func()
+    assert eventkit.queued(q) == [] and _sweeps(core_inproc) == 1
 
 
-async def test_a_refusal_leaves_the_job_alive_and_the_next_tick_asks_again(core_inproc, caplog):
+async def test_a_refusal_leaves_the_job_alive_and_the_next_tick_asks_again(core_inproc, caplog, q):
     core_inproc.host.on(SWEEP, Done(1, "", "нужен root"))
-    bot = _Bot()
-    run = _scheduled(bot).get_job("prev_data_sweep").func
+    run = _scheduled(q).get_job("prev_data_sweep").func
     with caplog.at_level("WARNING"):
         await run()
-    assert bot.sent == [] and "повтор следующим тактом" in caplog.text
+    assert eventkit.queued(q) == [] and "повтор следующим тактом" in caplog.text
     _says(core_inproc, "dropped 4.2.0")
     await run()
-    assert [text for _, text, _ in bot.sent] == [TEXT] and _sweeps(core_inproc) == 2
+    assert eventkit.said_names(q) == [ev.evt_softwareUpdate_prev_data_dropped] and _sweeps(core_inproc) == 2
 
 
-async def test_a_failing_send_is_a_log_line_not_a_crash(core_inproc, monkeypatch, caplog):
-    async def boom(bot, notes):
-        raise RuntimeError("Telegram недоступен")
-    monkeypatch.setattr(sch, "send_notifications", boom)
+async def test_a_failing_queue_is_a_log_line_not_a_crash(core_inproc, caplog):
+    class _Broken:
+        def emit(self, *a, **k):
+            raise RuntimeError("DUMMY-queue")
     _says(core_inproc, "dropped 4.2.0")
     with caplog.at_level("WARNING", logger="awgbot.scheduler"):
-        await _scheduled(_Bot()).get_job("prev_data_sweep").func()
-    assert "prev_data_sweep: Telegram недоступен" in caplog.text
+        await _scheduled(_Broken()).get_job("prev_data_sweep").func()
+    assert "prev_data_sweep: DUMMY-queue" in caplog.text
 
 
 def test_the_job_is_daily_with_jitter_in_the_zone_of_the_bot():
-    t = _scheduled(_Bot()).get_job("prev_data_sweep").trigger
+    t = _scheduled(None).get_job("prev_data_sweep").trigger
     assert isinstance(t, CronTrigger)
     fields = {f.name: str(f) for f in t.fields}
     assert (fields["hour"], fields["minute"], fields["day"], fields["day_of_week"]) == ("5", "15", "*", "*")

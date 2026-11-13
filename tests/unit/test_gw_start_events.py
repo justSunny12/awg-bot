@@ -1,5 +1,6 @@
 """Старт шлюза говорит событиями очереди: замечания при запуске (с ботом и без бота) и
-перезагрузка хоста (только вход с ботом — шлюз без бота о ней не говорил и не говорит).
+перезагрузка хоста (только вход с ботом — шлюз без бота о ней не говорил и не говорит);
+сервер AWG о своей перезагрузке — тем же событием, своим вариантом.
 
 Сборка входов настоящая (`run_gateway`, `run_gateway_nobot`) до поллинга или ожидания;
 подменены Telegram, планировщик, канал и сокет агента. Очередь читается после остановки
@@ -8,8 +9,8 @@
 Цена ошибки: замечание, ушедшее прежним уведомлением рядом с событием, — два сообщения о
 том же; замечания шлюза без бота письмом — письма на каждый старт, которых прежде не было
 (письмо у него — только критичному); перезагрузка у шлюза без бота — новое сообщение, которого
-не решали говорить; сервер, заговоривший о перезагрузке очередью без своего перевода, — его
-отметки и адресаты разошлись бы с прежним путём.
+не решали говорить; перезагрузка сервера вариантом шлюза — слова о шлюзе там, где перезагрузился
+сервер.
 """
 from __future__ import annotations
 
@@ -20,7 +21,6 @@ import pytest
 
 from awgbot.bot import notifier, texts
 from awgbot.bot.events import adapter as events_adapter
-from awgbot.common import config
 from awgbot.proto import events as ev
 from awgbot.render import remarks
 from awgbot.runtime import hostboot, main, preflight
@@ -83,17 +83,36 @@ async def test_with_a_bot_a_host_reboot_is_the_gateway_variant_of_the_event(star
     assert texts.host_rebooted(socket.gethostname(), "агента") not in start.notes, "и прежним уведомлением"
 
 
-async def test_the_server_still_says_a_reboot_by_the_former_note(monkeypatch):
-    """Сервер AWG свою перезагрузку пока говорит прежним уведомлением: зовёт без очереди шлюза."""
+@pytest.mark.parametrize("rebooted", [True, False])
+async def test_the_server_says_a_reboot_by_the_server_variant_of_the_event(monkeypatch, tmp_path, rebooted):
+    """Сервер AWG называет свою очередь: вариант server с именем хоста, прежнего уведомления нет."""
     sent: list = []
 
     async def notify_one(bot, chat_id, text, *a, **k):
         sent.append((chat_id, text))
     monkeypatch.setattr(notifier, "notify_one", notify_one)
-    monkeypatch.setattr(config, "ADMIN_ID", 7)
+    monkeypatch.setattr(hostboot, "reboot_detected", lambda db: rebooted)
+    q = eventkit.queue_at(tmp_path / "ev.db")
+    await startup._announce_reboot(object(), object(), "бота", events=q)
+    got = eventkit.queued(q)
+    assert sent == [], "перезагрузка сервера ушла и прежним уведомлением"
+    if not rebooted:
+        assert got == [], "о перезагрузке сказано без перезагрузки"
+        return
+    assert [(e.kind, e.variant, e.role, e.fields) for e in got] == [
+        (ev.evt_health_host_rebooted, "server", "admin", {"host": socket.gethostname()})]
+
+
+async def test_without_a_queue_a_reboot_is_a_log_line(monkeypatch, caplog):
+    sent: list = []
+
+    async def notify_one(bot, chat_id, text, *a, **k):
+        sent.append((chat_id, text))
+    monkeypatch.setattr(notifier, "notify_one", notify_one)
     monkeypatch.setattr(hostboot, "reboot_detected", lambda db: True)
-    await startup._announce_reboot(object(), object(), "бота")
-    assert sent == [(7, texts.host_rebooted(socket.gethostname(), "бота"))]
+    with caplog.at_level(logging.WARNING):
+        await startup._announce_reboot(object(), object(), "бота")
+    assert sent == [] and "announce_reboot" in caplog.text
 
 
 # ── вход без бота ────────────────────────────────────────────────────────────
