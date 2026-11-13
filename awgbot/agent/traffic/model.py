@@ -31,6 +31,7 @@ class DeviceUsage:
     period: Flow
     rf_month: Flow                                       # из месячного — через шлюзы
     last_handshake: Moment | None
+    online: bool                                         # на связи: рукопожатие не старше порога на момент чтения
 
 
 @dataclass(frozen=True)
@@ -72,10 +73,13 @@ class ProfileMonth:
 @dataclass(frozen=True)
 class Online:
     """Запись устройства на связи. Записи пары переезда и устройство в слоте шлюза —
-    каждая своей записью, со своим рукопожатием."""
+    каждая своей записью, со своим рукопожатием. В перечень запись попадает по моменту
+    опроса; `online` — на связи ли она и по часам на момент чтения (тем же правилом, что
+    у устройства в `DeviceUsage`): между опросами рукопожатие могло выйти за порог."""
     device: DeviceId
     profile: ProfileId                                   # владелец
     last_handshake: Moment
+    online: bool
 
 
 @dataclass(frozen=True)

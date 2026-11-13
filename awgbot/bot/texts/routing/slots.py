@@ -8,7 +8,7 @@ from awgbot.bot import ui
 from awgbot.render import timeutil
 from awgbot.domain.gwchecks import WRITE_ERROR
 
-from ..fmt import _e, volume, _updown, plain_ip, details, num
+from ..fmt import _e, volume, _updown, plain_ip, details, num, device_online
 
 
 # ── адреса в туннеле: пары «настоящая → в туннеле» ──────────────────────────
@@ -114,12 +114,13 @@ def gateway_device_card(dev, state=None) -> str:
     """Карточка устройства-шлюза без слота (у слота — карточка слота): один
     значок состояния в заголовке, трафик, роль; жирная фраза о трафике —
     только когда слот активен (без слота через устройство ничего не идёт)."""
+    online = device_online(dev)
     if not dev.last_handshake:
         status = "🔴 ещё не подключалось"
-    elif timeutil.handshake_is_online(dev.last_handshake):
+    elif online:
         status = "🟢 онлайн"
     else:
-        status = f"🔴 офлайн · последнее подключение: {timeutil.fmt_handshake(dev.last_handshake)}"
+        status = f"🔴 офлайн · последнее подключение: {timeutil.fmt_handshake(dev.last_handshake, online=online)}"
     rx, tx = int(dev.traffic_rx_month), int(dev.traffic_tx_month)
     head = (ui.head(f"🛰 {_e(dev.name)}", status=f"({plain_ip(dev.address)}) {status}") + "\n"
             # стрелки — со стороны шлюза: его исходящее — это tx сервера

@@ -168,12 +168,13 @@ def age_ago(seconds: Any) -> str:
     return age_short(v) + " назад"
 
 
-def fmt_ago(unix_ts: Optional[int], ref: Optional[datetime] = None) -> str:
-    """Давность последнего подключения словами: «только что» (сейчас онлайн),
-    «5 мин назад», «3 ч назад», «вчера», дальше — дата «12.09»."""
+def fmt_ago(unix_ts: Optional[int], ref: Optional[datetime] = None, *, online: bool) -> str:
+    """Давность последнего подключения словами: «только что» (сейчас на связи:
+    `online` — ответ агента, порога здесь нет), «5 мин назад», «3 ч назад»,
+    «вчера», дальше — дата «12.09»."""
     if not unix_ts:
         return "никогда"
-    if pkg.handshake_is_online(unix_ts, ref):
+    if online:
         return "только что"
     ref = ref or pkg.now()
     age = int(ref.timestamp() - unix_ts)

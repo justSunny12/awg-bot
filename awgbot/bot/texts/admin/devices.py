@@ -5,7 +5,7 @@ from __future__ import annotations
 from awgbot.render import timeutil
 from awgbot.bot import ui
 from ..fmt import (
-    _e, volume, gb, device_state, plain_ip, rf_line, updown_brief, profile_link,
+    _e, volume, gb, device_online, device_state, plain_ip, rf_line, updown_brief, profile_link,
     holder_link)
 from .common import LIMIT_REACHED
 
@@ -48,10 +48,11 @@ def admin_device_card(dev, client, *, rf=None, profile_limit_bytes: int = 0,
     «добавлено не ботом»."""
     from awgbot.agent import blocks
     who = profile_link(client, bot_username) if client is not None and not getattr(client, "is_service", 0) else "без профиля"
-    if timeutil.handshake_is_online(dev.last_handshake):
+    online = device_online(dev)
+    if online:
         seen = "В сети"                                # кружок в шапке уже зелёный
     else:
-        ago = timeutil.fmt_ago(dev.last_handshake)
+        ago = timeutil.fmt_ago(dev.last_handshake, online=online)
         seen = "Не подключался" if ago == "никогда" else f"Был в сети {ago}"
     parts = [ui.head(f"{device_state(dev, for_admin=True)} {_e(dev.name)}", meta=[plain_ip(dev.address), who]),
              f"{seen} · 📊 {_admin_usage(dev, profile_limit_bytes)}"]

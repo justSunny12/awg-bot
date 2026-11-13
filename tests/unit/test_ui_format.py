@@ -15,7 +15,6 @@ import pytest
 from awgbot.bot import keyboards as kb
 from awgbot.bot import texts
 from awgbot.bot.callbacks import RoutingCB
-from awgbot.common import settings
 from awgbot.util import timeutil as t
 
 pytestmark = pytest.mark.unit
@@ -100,16 +99,16 @@ def test_date_input_rejects_what_the_prompt_does_not_offer(raw):
 # ── давность и остаток ───────────────────────────────────────────────────────
 
 def test_ago_in_words():
-    online = settings.get_int("app.online_handshake_seconds", 300)
-    assert online < 20 * 60, "порог онлайна вырос — пересчитай отрезки теста"
     ts = int(REF.timestamp())
-    assert t.fmt_ago(None, REF) == "никогда" and t.fmt_ago(0, REF) == "никогда"
-    assert t.fmt_ago(ts - 30, REF) == "только что"
-    assert t.fmt_ago(ts - 20 * 60, REF) == "20 мин назад"
-    assert t.fmt_ago(ts - 3 * 3600 - 59, REF) == "3 ч назад"
-    assert t.fmt_ago(ts - 30 * 3600, REF) == "вчера"
-    assert t.fmt_ago(int(_dt(2026, 9, 12, 10).timestamp()), REF) == "12.09"
-    assert t.fmt_ago(int(_dt(2025, 9, 12, 10).timestamp()), REF) == "12.09.25"
+    assert t.fmt_ago(None, REF, online=False) == "никогда" and t.fmt_ago(0, REF, online=False) == "никогда"
+    assert t.fmt_ago(ts - 30, REF, online=True) == "только что"      # на связи — ответ агента
+    assert t.fmt_ago(ts - 20 * 60, REF, online=True) == "только что", "порога в форматтере нет"
+    assert t.fmt_ago(ts - 30, REF, online=False) == "1 мин назад"
+    assert t.fmt_ago(ts - 20 * 60, REF, online=False) == "20 мин назад"
+    assert t.fmt_ago(ts - 3 * 3600 - 59, REF, online=False) == "3 ч назад"
+    assert t.fmt_ago(ts - 30 * 3600, REF, online=False) == "вчера"
+    assert t.fmt_ago(int(_dt(2026, 9, 12, 10).timestamp()), REF, online=False) == "12.09"
+    assert t.fmt_ago(int(_dt(2025, 9, 12, 10).timestamp()), REF, online=False) == "12.09.25"
 
 
 def test_remaining_brief_rounds_days_up_and_says_expired():
@@ -312,7 +311,7 @@ def test_two_moments_of_one_screen_over_dst_have_their_own_labels(monkeypatch):
 def test_handshake_without_the_full_year():
     from datetime import timedelta
     ts = int((t.now() - timedelta(days=3)).timestamp())
-    got = t.fmt_handshake(ts)
+    got = t.fmt_handshake(ts, online=False)
     assert got.endswith(" (UTC+5)") and len(got.split()[0]) == 5, got
 
 

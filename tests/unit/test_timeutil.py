@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 import pytest
 
 from awgbot.common import settings
+from awgbot.util import handshake
 from awgbot.util import timeutil as t
 
 pytestmark = pytest.mark.unit
@@ -96,10 +97,10 @@ def test_quiet_hours_empty_window():
 def test_handshake_online():
     ref = _dt(2026, 6, 1, 12)
     base = int(ref.timestamp())
-    assert t.handshake_is_online(None, ref=ref) is False
-    assert t.handshake_is_online(base - 10, ref=ref) is True
-    assert t.handshake_is_online(base - (settings.get_int("app.online_handshake_seconds", 300) + 100), ref=ref) is False
-    assert t.handshake_is_online(base + 100, ref=ref) is False       # из будущего → не онлайн
+    assert handshake.is_online(None, ref=ref) is False
+    assert handshake.is_online(base - 10, ref=ref) is True
+    assert handshake.is_online(base - (settings.get_int("app.online_handshake_seconds", 300) + 100), ref=ref) is False
+    assert handshake.is_online(base + 100, ref=ref) is False       # из будущего → не онлайн
 
 
 # ── склонения через fmt_remaining_short ──────────────────────────────────────
@@ -140,15 +141,16 @@ def test_parse_started_at_never_and_garbage():
 
 # ── fmt_handshake ────────────────────────────────────────────────────────────
 def test_fmt_handshake_never_and_old():
-    assert t.fmt_handshake(None) == "никогда"
-    assert t.fmt_handshake(0) == "никогда"
-    old = t.fmt_handshake(int(datetime(2020, 1, 1, tzinfo=timezone.utc).timestamp()))
+    assert t.fmt_handshake(None, online=False) == "никогда"
+    assert t.fmt_handshake(0, online=False) == "никогда"
+    old = t.fmt_handshake(int(datetime(2020, 1, 1, tzinfo=timezone.utc).timestamp()), online=False)
     assert old == "01.01.20 05:00 (UTC+5)", "год — двумя цифрами, метка пояса"
 
 
 def test_fmt_handshake_online_now():
-    fresh = int(t.now().timestamp()) - 10      # в пределах порога онлайна (300с)
-    assert t.fmt_handshake(fresh) == "только что"
+    fresh = int(t.now().timestamp()) - 10
+    assert t.fmt_handshake(fresh, online=True) == "только что"      # на связи ли — ответ агента, не возраст
+    assert t.fmt_handshake(fresh, online=False) != "только что"
 
 
 def test_online_threshold_is_keyword_only():
@@ -158,13 +160,13 @@ def test_online_threshold_is_keyword_only():
     import pytest as _pytest
     from awgbot.util import timeutil as tu
     now_ts = int(tu.now().timestamp())
-    assert tu.handshake_is_online(now_ts - 10, threshold=300)
-    assert not tu.handshake_is_online(now_ts - 10, threshold=5)
-    assert not tu.handshake_is_online(0, threshold=300)
+    assert handshake.is_online(now_ts - 10, threshold=300)
+    assert not handshake.is_online(now_ts - 10, threshold=5)
+    assert not handshake.is_online(0, threshold=300)
     with _pytest.raises(TypeError):
-        tu.handshake_is_online(now_ts, 300, 300)      # третьего позиционного нет
+        handshake.is_online(now_ts, 300, 300)      # третьего позиционного нет
     # и опорное время по-прежнему работает как опорное время
-    assert tu.handshake_is_online(now_ts - 10, tu.now())
+    assert handshake.is_online(now_ts - 10, tu.now())
 
 
 

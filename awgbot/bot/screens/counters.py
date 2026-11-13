@@ -59,6 +59,7 @@ class OnlineDevice:
     block_reason: int                     # маска причин блокировки, как в базе
     handover: bool                        # выпущен код передачи и ещё не предъявлен
     last_handshake: int | None            # unix
+    online: bool                          # на связи по часам на момент чтения — ответ агента: значок строки
 
     @property
     def friend(self) -> Friend | None:
@@ -114,7 +115,8 @@ async def online_rows(agent: Any) -> list[tuple[OnlineDevice, Person | None]]:
             continue
         out.append((OnlineDevice(id=int(dev.id), name=dev.name, address=str(dev.address), is_gateway=bool(dev.gateway),
                                  block_reason=mask_of(list(dev.blocked)), handover=bool(dev.handover),
-                                 last_handshake=_unix(row.last_handshake)), people.get(int(row.profile))))
+                                 last_handshake=_unix(row.last_handshake), online=bool(row.online)),
+                    people.get(int(row.profile))))
     out.sort(key=lambda r: (0 if r[0].is_gateway else 1, (r[1].name if r[1] is not None else "").lower(),
                             r[0].name.lower()))
     return out

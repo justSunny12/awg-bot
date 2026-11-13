@@ -14,10 +14,11 @@ timeutil/ — единый источник времени и все форма�
 Моменты из линка — ISO со смещением или unix-время; показ пересчитывает их в
 пояс показа.
 
-Пояс показа и порог онлайна — настройки установки, а `render` настроек не
-читает: их ставит прежний путь `awgbot.util.timeutil` при своём импорте (TZ —
-пояс из config, модулю awg — common.settings). До того TZ — пояс хоста (то же,
-что config.TZ без ключа timezone): пакет годится и там, где установки нет.
+Пояс показа — настройка установки, а `render` настроек не читает: его ставит
+прежний путь `awgbot.util.timeutil` при своём импорте (TZ — пояс из config). До
+того TZ — пояс хоста (то же, что config.TZ без ключа timezone): пакет годится и
+там, где установки нет. Порога «на связи» здесь нет вовсе: правило — у агента,
+форматтерам давности (`fmt_ago`, `fmt_handshake`) его ответ приходит аргументом.
 Прежний путь — тот же объект пакета, не копия: подмена `timeutil.now` /
 `timeutil.TZ` по любому из двух имён видна всем.
 
@@ -31,7 +32,7 @@ timeutil/ — единый источник времени и все форма�
 («5 мин назад», «ост. 3 дн.») — нет; у кнопок — нет (label=False).
 
 Части пакета: zone — метка пояса; clock — «сейчас», ISO, ввод, периоды,
-арифметика; fmt — форматтеры экранов; awg — хендшейк, старт сервиса, аптайм. Части
+арифметика; fmt — форматтеры экранов; awg — давность хендшейка, старт сервиса, аптайм. Части
 зовут через пакет всё, что подменяют тесты (pkg.now(), pkg.TZ): заморозка
 часов в эталонах подменяет timeutil.now, и форматтеры соседнего модуля
 обязаны её видеть.
@@ -53,7 +54,7 @@ from .fmt import (fmt_dt_ui, fmt_clock_ui, fmt_hour_ui, fmt_refreshed, fmt_end_u
                   iso_clock, iso_dt, iso_dt_input, iso_date_yy, iso_date_ui,
                   fmt_ago, first_of_next_month_str, in_quiet_hours, _plural_ru, fmt_remaining,
                   remaining_brief, fmt_remaining_short, brief_units)
-from .awg import handshake_is_online, fmt_handshake, parse_started_at, fmt_uptime  # noqa: E402
+from .awg import fmt_handshake, parse_started_at, fmt_uptime  # noqa: E402
 
 __all__ = [
     "TZ", "STORE_TZ", "tz_label", "tz_tail",
@@ -63,5 +64,5 @@ __all__ = [
     "iso_clock", "iso_dt", "iso_dt_input", "iso_date_yy", "iso_date_ui",
     "fmt_ago", "first_of_next_month_str", "in_quiet_hours", "_plural_ru", "fmt_remaining",
     "remaining_brief", "fmt_remaining_short", "brief_units",
-    "handshake_is_online", "fmt_handshake", "parse_started_at", "fmt_uptime",
+    "fmt_handshake", "parse_started_at", "fmt_uptime",
 ]

@@ -10,7 +10,7 @@ from awgbot.render.textfmt.base import (  # noqa: F401  — прежние им�
     _n_devices, _num, _updown, addr_codes, admin_device_link, amount, client_link, deep_link, details, frac2, gb,
     holder_link, holder_name, month_name, more, num, owner_link, owner_name, plain_ip, plural_ru, refreshed_link,
     rf_value, sub_line, tg_link, tree, unit_for, unlimited, updown_brief, used_of_limit, volume)
-from awgbot.util import timeutil
+from awgbot.util import handshake
 
 
 def profile_link(client, bot_username: str) -> str:
@@ -64,4 +64,14 @@ def device_state(dev, *, for_admin: bool = False) -> str:
     friend = getattr(dev, "friend", None)
     if friend is not None and getattr(friend, "status", None) == "pending":
         return "⏳"
-    return "🟢" if timeutil.handshake_is_online(getattr(dev, "last_handshake", None)) else "🔴"
+    return "🟢" if device_online(dev) else "🔴"
+
+
+def device_online(dev) -> bool:
+    """На связи ли устройство — полем чтения агента (`online` вида устройства): правило и порог —
+    у модуля трафика, здесь ответ только показывается. У записи прежнего слоя (устройство прямо из
+    базы) такого поля нет — для неё, пока её экраны не переехали к агенту, правило прежнего слоя."""
+    got = getattr(dev, "online", None)
+    if got is None:
+        return handshake.is_online(getattr(dev, "last_handshake", None))
+    return bool(got)

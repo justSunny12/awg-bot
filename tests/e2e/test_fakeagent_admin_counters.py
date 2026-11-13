@@ -92,7 +92,7 @@ def _actors(fake: FakeAgent) -> set[str | None]:
 def _devices(fake: FakeAgent, n: int) -> None:
     """`n` записей на связи у одного профиля, устройство — по номеру записи."""
     phone = fake.samples["devices.get"]
-    fake.answer("traffic.online", [Online(device=100 + i, profile=PROFILE, last_handshake=MOMENT) for i in range(n)])
+    fake.answer("traffic.online", [Online(device=100 + i, profile=PROFILE, last_handshake=MOMENT, online=True) for i in range(n)])
     fake.answer("devices.get", lambda device: replace(phone, id=device, name=f"Dev{device:03d}"))
 
 
@@ -169,7 +169,7 @@ async def test_traffic_by_device_is_one_batch_and_a_gateway_gets_no_rf_line(worl
     fake.answer("devices.list", Page(items=(phone, gw)))
     rf = Flow(rx=GB, tx=GB)
     fake.answer("traffic.of_devices", [DeviceUsage(device=d, limit=0, month=Flow(rx=GB, tx=GB), period=Flow(rx=0, tx=0),
-                                                   rf_month=rf, last_handshake=None) for d in (DEVICE, DEVICE + 1)])
+                                                   rf_month=rf, last_handshake=None, online=False) for d in (DEVICE, DEVICE + 1)])
     chat = Chat(dp, ADMIN_TG)
     await chat.press(ClientCB(action="traffic", client_id=PROFILE).pack())
     assert counting.trips == [("users.get", "devices.list", "traffic.of_devices", "traffic.month")]

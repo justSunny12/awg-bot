@@ -59,6 +59,7 @@ class DeviceView:
     traffic_rx_month: int = 0
     traffic_tx_month: int = 0
     last_handshake: int | None = None     # unix
+    online: bool = False                  # на связи — ответ агента (`traffic`): значок и «в сети» берут его
     holder_name: str = ""
     holder_tg_name: str = ""
     holder_tg_username: str = ""
@@ -111,6 +112,7 @@ def view(device: Device, use: DeviceUsage | None = None, parties: Parties | None
         traffic_rx_month=int(use.month.rx) if use is not None else 0,
         traffic_tx_month=int(use.month.tx) if use is not None else 0,
         last_handshake=_unix(use.last_handshake) if use is not None else None,
+        online=bool(use.online) if use is not None else False,
         holder_name=holder[0], holder_tg_name=holder[1], holder_tg_username=holder[2], holder_tg_id=holder[3],
         owner_name=owner[0], owner_tg_name=owner[1], owner_tg_username=owner[2], owner_tg_id=owner[3],
         address=str(device.address))

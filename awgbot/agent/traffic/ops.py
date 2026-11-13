@@ -229,8 +229,9 @@ class Traffic:
         # и сравнение с часами гасило бы тех, кто был на связи в момент опроса, с каждой минутой
         # после него — счётчик на главной и список по ссылке расходились бы
         ref = int(polled) if polled.isdigit() and 0 <= now - int(polled) <= limit else now
-        return [Online(device=d.device, profile=d.profile, last_handshake=self._unix(d.last_handshake))
-                for d in devs if d.last_handshake and 0 <= ref - d.last_handshake <= limit]
+        return [Online(device=d.device, profile=d.profile, last_handshake=self._unix(d.last_handshake),
+                       online=_poll.on_air(d.last_handshake, now, limit))
+                for d in devs if d.last_handshake and _poll.on_air(d.last_handshake, ref, limit)]
 
     def of_device(self, device: DeviceId) -> DeviceUsage:
         with self._store.snapshot():
@@ -238,7 +239,7 @@ class Traffic:
             if not pair:
                 raise failed(NO_DEVICE)
             rows = self._store.counters(d.device for d in pair)
-        return self._usage(pair, rows)
+        return self._usage(pair, rows, *self._air())
 
     def owner_limit(self, device: DeviceId) -> Bytes:
         with self._store.snapshot():
@@ -252,10 +253,17 @@ class Traffic:
         with self._store.snapshot():
             pairs = [self._p.devices.pair(d.device) for d in self._p.devices.of_profile(profile, False)]
             rows = self._store.counters(d.device for pair in pairs for d in pair)
-        return [self._usage(pair, rows) for pair in pairs if pair]
+        at, limit = self._air()
+        return [self._usage(pair, rows, at, limit) for pair in pairs if pair]
 
-    def _usage(self, pair: list[Dev], rows: dict[int, Counters]) -> DeviceUsage:
-        """Устройство суммой по паре переезда; предел — его (у пары он один)."""
+    def _air(self) -> tuple[float, int]:
+        """(момент, порог) для «на связи» у устройства: по часам на момент чтения — значок и
+        «в сети» на карточке говорят о «сейчас»; порог — настройка на момент вызова."""
+        return self._clock.now().timestamp(), self._p.conf().online_seconds
+
+    def _usage(self, pair: list[Dev], rows: dict[int, Counters], at: float, limit: int) -> DeviceUsage:
+        """Устройство суммой по паре переезда; предел — его (у пары он один); на связи —
+        по самому свежему рукопожатию пары."""
         c = [rows[d.device] for d in pair if d.device in rows]
         own = rows.get(pair[0].device)
         seen = [d.last_handshake for d in pair if d.last_handshake]
@@ -263,7 +271,8 @@ class Traffic:
                            month=_flow(sum(x.rx_month for x in c), sum(x.tx_month for x in c)),
                            period=_flow(sum(x.rx_period for x in c), sum(x.tx_period for x in c)),
                            rf_month=_flow(sum(x.rf_rx for x in c), sum(x.rf_tx for x in c)),
-                           last_handshake=self._unix(max(seen)) if seen else None)
+                           last_handshake=self._unix(max(seen)) if seen else None,
+                           online=_poll.on_air(max(seen), at, limit) if seen else False)
 
     def _unix(self, at: int) -> Moment:
         return self._clock.moment(datetime.fromtimestamp(int(at), STORE_TZ))

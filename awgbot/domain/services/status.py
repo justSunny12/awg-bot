@@ -11,7 +11,7 @@ from typing import Optional
 
 from awgbot.common import config
 from awgbot.common import settings
-from awgbot.util import timeutil
+from awgbot.util import handshake, timeutil
 from awgbot.infra import awg
 
 
@@ -90,7 +90,7 @@ class StatusMixin:
     def _devices_online(self, devices) -> bool:
         thr = settings.get_int("app.online_handshake_seconds", 300)
         ref = self.online_ref()
-        return any(timeutil.handshake_is_online(d.traffic.last_handshake, ref, threshold=thr)
+        return any(handshake.is_online(d.traffic.last_handshake, ref, threshold=thr)
                    for d in devices)
 
     def client_card_data(self, client_id: int) -> Optional[dict]:
@@ -141,7 +141,7 @@ class StatusMixin:
         устройства."""
         ref = self.online_ref()
         devs = [d for d in self.db.list_all_devices()
-                if timeutil.handshake_is_online(d.traffic.last_handshake, ref)]
+                if handshake.is_online(d.traffic.last_handshake, ref)]
         clients = {c.id: c for c in self.db.list_clients(include_service=True)}
         devs.sort(key=lambda d: (0 if d.is_gateway else 1,
                                  getattr(clients.get(d.client_id), "name", "").lower(), d.name.lower()))

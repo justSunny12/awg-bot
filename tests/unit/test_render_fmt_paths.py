@@ -119,7 +119,7 @@ def _samples():
         ("fmt_end_ui", (at + timedelta(days=40),), {}), ("fmt_date_yy", (at,), {}), ("fmt_dt_input", (at,), {}),
         ("iso_dt", ("2026-11-15T01:00:00", "?"), {}), ("iso_date_ui", ("x", "?"), {}),
         ("age_ago", (5400,), {}), ("fmt_remaining", (at + timedelta(days=3, hours=2),), {}),
-        ("fmt_ago", (int(REF.timestamp()) - 4000,), {}), ("fmt_hour_ui", (20,), {}),
+        ("fmt_ago", (int(REF.timestamp()) - 4000,), {"online": False}), ("fmt_hour_ui", (20,), {}),
         ("to_iso", (at,), {}), ("tz_tail", (at,), {}),
     ], [
         ("deep_link", ("example_bot", "cl-5", "a<b"), {}), ("tree", ([("a", ["b"]), ("c", [])],), {}),
@@ -144,12 +144,15 @@ def test_the_old_and_new_paths_give_the_same_output_on_samples(monkeypatch):
 
 
 def test_the_online_threshold_is_read_from_the_settings_at_call_time(monkeypatch):
-    assert new_timeutil.awg.settings is settings
+    """Правило прежнего слоя (для устройств прямо из базы) читает порог в момент вызова; в общих
+    форматтерах ни правила, ни настроек нет."""
+    from awgbot.util import handshake
+    assert not hasattr(new_timeutil.awg, "settings") and not hasattr(new_timeutil, "handshake_is_online")
     ts = int(REF.timestamp()) - 60
     monkeypatch.setattr(settings, "get_int", lambda key, default: 30)
-    assert new_timeutil.handshake_is_online(ts, REF) is False
+    assert handshake.is_online(ts, REF) is False
     monkeypatch.setattr(settings, "get_int", lambda key, default: 120)
-    assert new_timeutil.handshake_is_online(ts, REF) is True
+    assert handshake.is_online(ts, REF) is True
 
 
 def test_the_address_journal_keeps_its_name(monkeypatch, caplog):
@@ -177,14 +180,14 @@ def test_the_render_helpers_load_without_the_installation_or_the_old_layer():
         "from awgbot.common import clock\n"
         "print(sorted(m for m in sys.modules if m.startswith(('awgbot.util', 'awgbot.infra', 'awgbot.domain',"
         " 'awgbot.bot', 'awgbot.agent', 'awgbot.common.config', 'awgbot.common.settings', 'aiogram'))))\n"
-        "print(t.awg.settings is None, t.TZ == clock.host_zone()[0])\n")
-    assert out.splitlines() == ["[]", "True True"], out
+        "print(hasattr(t.awg, 'settings'), t.TZ == clock.host_zone()[0])\n")
+    assert out.splitlines() == ["[]", "False True"], out
 
 
-def test_the_old_path_binds_the_display_zone_and_the_settings_on_import():
+def test_the_old_path_binds_the_display_zone_on_import_and_puts_no_settings_in():
     out = _fresh(
         "import awgbot.render.timeutil as t\n"
         "import awgbot.util.timeutil as old\n"
-        "from awgbot.common import config, settings\n"
-        "print(old is t, t.TZ is config.TZ, t.awg.settings is settings)\n")
-    assert out == "True True True", out
+        "from awgbot.common import config\n"
+        "print(old is t, t.TZ is config.TZ, hasattr(t.awg, 'settings'))\n")
+    assert out == "True True False", out

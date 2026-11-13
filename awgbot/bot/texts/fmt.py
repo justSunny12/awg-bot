@@ -14,7 +14,7 @@ from awgbot.render.textfmt.base import (  # noqa: F401
     rf_value, updown_brief, _BYTES_PER_GB, _limit_devices_str, details,
     plain_ip, tg_link, client_link, owner_name, holder_name, owner_link, holder_link,
     _n_devices, num, more, unlimited, plural_ru, _days_word, _days, frac2)
-from awgbot.util.textfmt.base import access_status_line, device_state, profile_link  # noqa: F401
+from awgbot.util.textfmt.base import access_status_line, device_online, device_state, profile_link  # noqa: F401
 
 
 DISK_INDENT = " " * 7           # строки носителей — под строкой «📈 …»: «диск» встаёт под «CPU» (подобрано по экрану)
@@ -82,6 +82,6 @@ __all__ = [
     "deep_link", "refreshed_link", "profile_link", "admin_device_link", "_SUB", "tree", "sub_line",
     "access_status_line", "_e", "_num", "gb", "_BYTES_PER_TB", "unit_for", "amount", "volume",
     "used_of_limit", "_updown", "rf_value", "updown_brief", "_BYTES_PER_GB",
-    "_limit_devices_str", "device_state", "details", "plain_ip", "tg_link",
+    "_limit_devices_str", "device_online", "device_state", "details", "plain_ip", "tg_link",
     "client_link", "owner_name", "holder_name", "owner_link", "holder_link", "_n_devices", "num",
     "more", "unlimited", "plural_ru", "_days_word", "_days", "gb_typed", "rf_line"]

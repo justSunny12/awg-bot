@@ -6,7 +6,7 @@ from awgbot.render import timeutil
 from awgbot.bot import ui
 from awgbot.agent.enums import FriendStatus
 from ..fmt import (
-    device_state, _e, used_of_limit, gb, gb_typed, volume, holder_link, owner_link, owner_name)
+    device_online, device_state, _e, used_of_limit, gb, gb_typed, volume, holder_link, owner_link, owner_name)
 from .common import TELEGRAM_RISK
 
 
@@ -31,7 +31,7 @@ def _usage(dev, profile_limit_bytes: int, whose: str) -> str:
 
 
 def _seen(dev) -> str:
-    ago = timeutil.fmt_ago(dev.last_handshake)
+    ago = timeutil.fmt_ago(dev.last_handshake, online=device_online(dev))
     return "Не подключался" if ago == "никогда" else f"Был в сети {ago}"
 
 

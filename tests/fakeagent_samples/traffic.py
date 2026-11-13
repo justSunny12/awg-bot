@@ -22,7 +22,7 @@ SAMPLES = {
     "months": [m.ProfileMonth(profile=PROFILE, month=FLOW, rf_month=ZERO)],
     "of_device": OF_DEVICE,
     "of_devices": [OF_DEVICE],
-    "online": [m.Online(device=DEVICE, profile=PROFILE, last_handshake=MOMENT)],
+    "online": [m.Online(device=DEVICE, profile=PROFILE, last_handshake=MOMENT, online=True)],
     "owner_limit": 0,
     "period_reset": None,
     "poll": m.PollReport(online=1, first_seen=[]),

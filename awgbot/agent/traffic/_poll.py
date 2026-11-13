@@ -35,11 +35,16 @@ def poll(store: Store, ports: "Ports", clock: Clock) -> PollReport:
         return _locked(store, ports, clock)
 
 
+def on_air(handshake: int | None, at: float, limit: int) -> bool:
+    """Правило «на связи» — одно на счётчик такта, перечень и поле устройства:
+    рукопожатие (unix) не старше порога `limit` секунд на момент `at`, ровно порог —
+    ещё на связи; рукопожатия нет или оно из будущего — не на связи."""
+    return bool(handshake) and 0 <= at - int(handshake or 0) <= limit
+
+
 def _online(peers: "dict[str, Peer]", at: float, limit: int) -> int:
-    """Устройств на связи: рукопожатие не старше порога (из будущего — не на связи);
-    зонды кворума — не устройства."""
-    return sum(1 for p in peers.values()
-               if p.last_handshake and 0 <= at - p.last_handshake <= limit and not p.probe)
+    """Устройств на связи; зонды кворума — не устройства."""
+    return sum(1 for p in peers.values() if on_air(p.last_handshake, at, limit) and not p.probe)
 
 
 def _locked(store: Store, ports: "Ports", clock: Clock) -> PollReport:
