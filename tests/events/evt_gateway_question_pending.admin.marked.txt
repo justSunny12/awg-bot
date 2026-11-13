@@ -1,0 +1,1 @@
+⏳ Вопрос сервера AWG ждёт ответа: <code>sudo awg-bot ask</code>

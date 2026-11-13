@@ -183,6 +183,34 @@ def _lists_failed(s: Shown) -> str:
     return transit_lists_failed(text(s, "reason"))
 
 
+# ── вопрос человеку ждёт ответа ──────────────────────────────────────────────
+
+ASK: Final = "<code>sudo awg-bot ask</code>"
+
+# раздел → что ждёт ответа (простая форма — терминалу шлюза без своего канала; в чате бота шлюза
+# вопрос открывается живым меню, а не этими словами)
+QUESTIONS: Final = {
+    "uplink": "Новый конфиг аплинка с сервера AWG ждёт подтверждения",
+    "admin": "Новые аккаунты администратора с сервера AWG ждут решения",
+    "mail": "Почта сервера AWG отличается от почты шлюза — ждёт решения",
+    "link": "Новые ключи линка с сервера AWG ждут подтверждения",
+    "keep": "Настройки шлюза из резервной копии ждут решения",
+}
+QUESTION_OTHER: Final = "Вопрос сервера AWG ждёт ответа"
+
+
+def question_pending(section: str) -> str:
+    """Вопрос ждёт ответа человека на этом шлюзе; разделы копии настроек (`keep`, `keep_dev`,
+    `keep_same`) — одними словами: чем они различаются, покажет сам вопрос."""
+    what = QUESTIONS.get("keep" if section.startswith("keep") else section, QUESTION_OTHER)
+    return f"⏳ {what}: {ASK}"
+
+
+@template(ev.evt_gateway_question_pending)
+def _question_pending(s: Shown) -> str:
+    return question_pending(text(s, "section"))
+
+
 # ── шаблоны: бот и ключи линка ───────────────────────────────────────────────
 
 @template(ev.evt_gateway_bot_token_switched)
