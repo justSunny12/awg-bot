@@ -49,9 +49,16 @@ def _grace(fields: Mapping[str, object]):
     return notifier.action_markup(("sub", 0), offer)
 
 
+def _update(fields: Mapping[str, object]):
+    """«⬆️ Обновить» объявленной версии и «🔕 Не уведомлять»: кнопка несёт тег выпуска («v» + версия поля)."""
+    version = fields.get("version")
+    return kb.update_notify("v" + version if isinstance(version, str) and version else "")
+
+
 # действие каталога → своя клавиатура, собранная из полей события (вместо «Скрыть» и кнопки действия)
 BUILT_ACTIONS: Final[Mapping[str, object]] = {
     "do:grace": _grace,
+    "do:update": _update,
 }
 
 

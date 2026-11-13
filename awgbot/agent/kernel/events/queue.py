@@ -307,6 +307,7 @@ class Events:
                 fn = self._after.get(resolved.after_fail) if resolved is not None and resolved.after_fail else None
                 if fn is not None:
                     fn(ev)                                # отказ — исход не записан: событие возьмут снова
+            log.warning("%s → %s: адресату не доставить (%s) — повтора не будет", ev.name, ev.role, channel)
             return True
         if outcome == FAILED_NETWORK:
             ev = self._outbox.get(seq)

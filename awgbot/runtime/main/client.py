@@ -14,24 +14,6 @@ from awgbot.runtime import main as pkg          # подменяемое тес�
 from .common import log, shutdown_steps
 
 
-def rolled_refused_told(notes) -> None:
-    """Уведомление об откате сервера сторожем повторяет каждый такт набора, пока
-    оно не дошло: недоступный Telegram — частая причина самого отката. Отказ не по
-    сети (администратор заблокировал бота, чата нет) повтор не исправит — тогда
-    метка отката снимается так же, как при доставке, а в журнале остаётся строка."""
-    from awgbot.proto import events as ev
-    for n in notes or ():
-        told = getattr(n, "on_sent", None)
-        if getattr(n, "kind", "") != ev.evt_softwareUpdate_rolled_back or told is None:
-            continue
-
-        def refused(told=told) -> None:
-            log.warning("уведомление об откате обновления не доставить: Telegram отказал не по сети — "
-                        "метка отката снята, повтора не будет")
-            told()
-        setattr(n, "on_refused", refused)
-
-
 async def main() -> None:
     if pkg.join_pending():
         # шлюз, подключаемый командой: токена бота и ADMIN_ID ещё нет — их
@@ -318,9 +300,8 @@ async def main() -> None:
         _linkserver.set_on_restore(_on_restore)
 
         async def _on_fleet(services_, out) -> None:
-            # набор обновлений: живое сообщение хода и уведомления (догон, откат сервера)
+            # набор обновлений: живое сообщение хода (догон и откат сервера — события очереди)
             from awgbot.bot.handlers.fleet import fleet_show
-            rolled_refused_told(out.notes)
             await fleet_show(bot, services_, out)
         _linkserver.set_on_fleet(_on_fleet)
     except Exception as e:                               # noqa: BLE001

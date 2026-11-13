@@ -16,20 +16,23 @@ def test_versions_carry_v_prefix():
     assert "vv" not in texts.update_available("v2.4.2.9", "", "v2.4.2.8")
 
 
-async def test_notify_update_available_dismisses_previous_finisher(monkeypatch):
+async def test_notify_update_available_dismisses_previous_finisher(monkeypatch, tmp_path):
+    from awgbot.common import config
+    from awgbot.proto import events as ev
+    from tests import eventkit
     calls = []
+    services = types.SimpleNamespace(agent=types.SimpleNamespace(events=eventkit.queue_at(tmp_path / "ev.db")))
 
-    async def dismiss(bot, services, keep=None):
-        calls.append("dismiss")
-
-    async def send(bot, notes):
-        calls.append(("send", notes[0].text.splitlines()[0].split(" · ")[0]))
+    async def dismiss(bot, services_, keep=None):
+        calls.append(("dismiss", len(eventkit.queued(services))))
 
     monkeypatch.setattr("awgbot.bot.handlers.common.dismiss_update_reports", dismiss)
-    monkeypatch.setattr("awgbot.bot.notifier.send_notifications", send)
+    monkeypatch.setattr(config, "INSTALLED_VERSION", "2.4.2.8")
     nxt = types.SimpleNamespace(tag="v2.4.2.9", body="- x")
-    await sched.notify_update_available(object(), object(), nxt)
-    assert calls == ["dismiss", ("send", "⬆️ <b>Доступна v2.4.2.9</b>")]
+    await sched.notify_update_available(object(), services, nxt)
+    assert calls == [("dismiss", 0)], "окна прошлых обновлений не сняты до выпуска"
+    [event] = eventkit.queued(services, ev.evt_softwareUpdate_available)
+    assert event.fields["version"] == "2.4.2.9" and event.fields["installed"] == "2.4.2.8", event.fields
 
 
 def test_updates_sections_show_current_version_with_v():

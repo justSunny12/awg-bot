@@ -295,7 +295,8 @@ def test_the_admin_resolver_alarm_waits_a_second_silent_tick_and_arms_on_deliver
     from types import SimpleNamespace
 
     from awgbot.agent import acks
-    acks.wire(st.events, acks.server(SimpleNamespace(backups=None, chan=st.chan)))   # type: ignore[arg-type]
+    agent = SimpleNamespace(backups=None, chan=st.chan, fleet=None, firewall=None)
+    acks.wire(st.events, acks.server(agent))   # type: ignore[arg-type]
     st.w.dns_alive = False
     assert st.chan.smb.dns_health_tick() == [] and ("silence", "1") in st.w.calls
     assert eventkit.queued(st.events) == [], "первый тик молчания — ещё не тревога"

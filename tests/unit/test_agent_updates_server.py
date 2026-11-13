@@ -7,10 +7,10 @@
 - своё обновление: `update_pending` записан → архив отдан службе хоста → при
   отказе отметка снята;
 - откат сторожем: метка прочитана → ход разобран один раз (в метку дописаны
-  `taken` и версия) → факт отката → уведомление → метка снята только по
-  доставке и только та же; недоставленное повторяет следующий старт тем же
-  текстом без второго разбора хода, в том числе после перезапуска процесса
-  между разбором и доставкой;
+  `taken` и версия) → факт отката → событие → метка снята только по
+  доставке и только та же; недоставленное ждёт в очереди, следующий старт его
+  не повторяет и хода второй раз не разбирает, в том числе после перезапуска
+  процесса между разбором и доставкой;
 - операция договора `on_start` своей установки несёт факт отката с моментом
   метки и метку не снимает; снимает её не-договорный `rolled_told`;
 - память процесса (отметка процесса шага) — одна на процесс у любых сборок.
@@ -32,10 +32,8 @@ from awgbot.agent.updates.fleet import ops as fleet_ops
 from awgbot.agent.updates.model import FleetFact, FleetOut, Reason
 from awgbot.agent.updates.self import _step
 from awgbot.agent.updates.self import server as step_mod
-from awgbot.common import config
 from awgbot.domain.fleet import server as fleet_server
 from awgbot.domain.fleet.words import Words
-from awgbot.domain.notices import fleet as notes_
 from awgbot.domain.services import Services, agentports_updates_fleet
 from awgbot.domain.selfupdate import marks
 from awgbot.proto import events as ev
@@ -156,23 +154,25 @@ def test_a_repeat_after_a_restart_between_parse_and_delivery_says_the_same_and_l
     """Разобрал один процесс, доставить не успел; новый процесс (другой экземпляр и
     отметка процесса) повторяет тот же текст, ход не трогает; доставка снимает метку."""
     _rolled_run(fleet)
-    first = fleet.s.fleet_on_start()
+    fleet.s.fleet_on_start()
+    [first] = eventkit.queued(fleet.s, ev.evt_softwareUpdate_rolled_back)
     fleet.start()                                         # администратор начал новый ход
     before = fleet.run()
     fleet.server("3.4.0")
     again = Services(fleet.s.db).fleet_on_start()
-    assert eventkit.names(again.notes) == [ev.evt_softwareUpdate_rolled_back]
-    assert again.notes[0].text == first.notes[0].text and fleet.run() == before and again.server == ""
-    again.notes[0].on_sent()
+    assert eventkit.queued(fleet.s, ev.evt_softwareUpdate_rolled_back) == [first], "повтор — вторым событием"
+    assert fleet.run() == before and again.server == ""
+    assert eventkit.ack(fleet.s, first)
     assert not (fleet.tmp / "update-rolled-back").exists()
 
 
-def test_the_notice_from_the_fact_is_the_prior_one(fleet):
+def test_the_event_from_the_fact_carries_the_versions_the_window_and_the_mark(fleet):
     _rolled_run(fleet)
-    (note,) = fleet.s.fleet_on_start().notes
-    assert (note.tg_id, note.text, note.silent) == (config.ADMIN_ID, notes_.server_rolled_back("v3.5.0", "3.4.0"),
-                                                    True)
-    assert (note.kind, note.variant) == (ev.evt_softwareUpdate_rolled_back, "")
+    assert fleet.s.fleet_on_start().notes == []
+    assert eventkit.said(fleet.s) == [(ev.evt_softwareUpdate_rolled_back, "", "admin", 0)]
+    [event] = eventkit.queued(fleet.s)
+    assert event.urgency == "silent"
+    assert event.fields == {"version": "3.5.0", "prev": "3.4.0", "window": marks.guard_minutes() * 60, "mark": AT}
 
 
 def test_a_mark_without_a_run_names_its_version(fleet):

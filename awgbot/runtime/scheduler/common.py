@@ -57,16 +57,10 @@ class JobScheduler(AsyncIOScheduler):
 
 
 async def firewall_trial_done(bot, done: dict) -> None:
-    """Итог проверки входа — новым сообщением со звуком (правка сообщения в
-    Telegram беззвучна) и с единственной кнопкой «Скрыть»; сообщение о начале
-    проверки убирается: под ним не остаётся кнопки отката. Удалить не вышло —
-    с него хотя бы снимаются кнопки. `on_sent` итога — отметка «сообщён»: её
-    ставит доставка, не дошёл — такт отдаст итог снова."""
-    from awgbot.domain.services import Notification
-    await pkg.send_notifications(bot, [Notification(config.ADMIN_ID, str(done["text"]), force_sound=True,
-                                                    kind=ev.evt_firewall_rolled_back,
-                                                    variant=str(done.get("variant") or ""),
-                                                    on_sent=done.get("on_sent"))])
+    """Итог проверки входа уже выпущен событием (такт `firewall_trial_tick`: новым
+    сообщением со звуком и единственной кнопкой «Скрыть»); здесь сообщение о начале
+    проверки убирается: под ним не остаётся кнопки отката. Удалить не вышло — с него
+    хотя бы снимаются кнопки."""
     msg = int(done.get("msg") or 0)
     if not msg:
         return
@@ -81,24 +75,35 @@ async def firewall_trial_done(bot, done: dict) -> None:
 
 
 async def notify_update_available(bot, services, nxt) -> None:
-    """Уведомление «доступна следующая версия» — основной бот, цель набора.
+    """Событие «доступна следующая версия» — основной бот, цель набора; кнопки
+    «⬆️ Обновить» (объявленный тег) и «🔕 Не уведомлять» собирает интерфейс.
 
-    Перед отправкой снимаем «В меню» у всех прошлых окон обновления: после
+    Перед выпуском снимаем «В меню» у всех прошлых окон обновления: после
     ступени в чате висит финишер «обновлён до…» с живой кнопкой, а следующее
     сообщение — это уведомление; две живые кнопки в двух соседних окнах ведут
     в одно место. Тексты финишеров не трогаем. Только основной бот: цель —
-    выпуск набора (сервер AWG и шлюзы одной кнопкой)."""
-    from awgbot.bot import texts
-    from awgbot.bot import keyboards as kb
-    from awgbot.bot.notifier import send_notifications
+    выпуск набора (сервер AWG и шлюзы одной кнопкой). «Уведомлён» отмечает
+    `update_to_notify` до выпуска, как прежде до отправки."""
     from awgbot.bot.handlers.common import dismiss_update_reports
-    from awgbot.domain.services import Notification
     await dismiss_update_reports(bot, services)
     installed = (await asyncio.to_thread(services.fleet_release) or None
                  if hasattr(services, "fleet_release") else None)
-    await send_notifications(bot, [Notification(
-        config.ADMIN_ID, texts.update_available(nxt.tag, nxt.body, installed=installed),
-        reply_markup=kb.update_notify(nxt.tag), kind=ev.evt_softwareUpdate_available)])
+    fields: dict = {"version": _ver(nxt.tag), "installed": _ver(installed or config.INSTALLED_VERSION),
+                    "body": str(nxt.body or "")}
+    repo = _repo() if nxt.tag else ""
+    if repo:
+        fields["repo"] = repo
+    await asyncio.to_thread(services.agent.events.emit, ev.evt_softwareUpdate_available, "", fields)
+
+
+def _ver(tag: object) -> str:
+    """Версия поля события — без буквы «v» тега: её ставят шаблон и кнопка."""
+    return str(tag or "").strip().removeprefix("v")
+
+
+def _repo() -> str:
+    from awgbot.domain.notices.updates import _repo as repo
+    return repo()
 
 
 # Задания решений над данными пользователей: у основы в следовании (её пользователи и

@@ -40,6 +40,19 @@ def server(agent: "Agent") -> dict[str, AfterAck]:
             chan.smb.dns_alert_put("0")
         table["resolver.admin_alert_armed"] = admin_alert_armed
         table["resolver.admin_alert_disarmed"] = admin_alert_disarmed
+    fleet = agent.fleet
+    if fleet is not None:
+        # откат сервера сторожем: метка с моментом события — прочь и по доставке, и когда адресату
+        # не доставить (тем же действием, `after_fail`): метку следующего отката не трогает
+        def rolled_told(ev: Event) -> None:
+            fleet.rolled_told(str(ev.fields["mark"]))
+        table["updates.rolled_told"] = rolled_told
+    firewall = agent.firewall
+    if firewall is not None:
+        # итог проверки входа сказан: такт его больше не отдаёт (уже отмеченный — ничего не меняет)
+        def trial_told(ev: Event) -> None:
+            firewall.told(int(str(ev.fields["trial"])))
+        table["firewall.trial_told"] = trial_told
     return table
 
 

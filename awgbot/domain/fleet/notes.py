@@ -5,16 +5,14 @@
 «retry» или «final», с «🔁 Повторить» над «Скрыть» — не ждать расписания
 повтора) — событием в очередь, слова — шаблоны интерфейса. Имя и подпись шлюза —
 по его строке в момент выпуска; строки нет — нет и события. Откат сервера
-сторожем — прежним уведомлением (`domain/notices/fleet.py`), без звука, первым в
-итоге; доставлено — модуль снимает метку с моментом из факта (не доставлено —
-метка цела, и факт повторит следующий старт или такт набора); отказ адресата не
-по сети снимает её так же (крючок процесса, `runtime/main/client.py`) — у
-очереди событий такого действия по отказу нет, поэтому откат идёт прежним путём.
+сторожем — тоже событием, с моментом метки отката (`mark`): доставлено — модуль
+снимает метку с этим моментом (действие после доставки `updates.rolled_told`);
+адресату не доставить (Telegram отказал не по сети) — снимает так же, повтор
+этого не исправит; не доставлено по сети — метка цела, факт повторит следующий
+старт или такт набора, а склейка по метке второго события не даёт.
 """
 from __future__ import annotations
 
-from awgbot.common import config
-from awgbot.domain.notices import fleet as notes_
 from awgbot.proto import events as ev
 
 from .words import Words
@@ -55,23 +53,20 @@ def told(services, out):
     return out
 
 
-def rolled_back(services, out, told):
-    """Уведомление об откате сервера сторожем из факта `server_rolled_back` — первым
-    в `out.notes`; доставлено — `told(момент метки)`. Факт из итога уходит."""
-    from awgbot.domain.services import Notification
+def rolled_back(services, out):
+    """Событие об откате сервера сторожем из факта `server_rolled_back`; метку
+    снимает его доставка (или исход «адресату не доставить»). Факт из итога уходит."""
     left = []
     for fact in out.facts:
         if fact.kind != "server_rolled_back":
             left.append(fact)
             continue
-        out.notes.insert(0, Notification(config.ADMIN_ID, notes_.server_rolled_back(fact.version, fact.prev,
-                                                                                    fact.minutes),
-                                         silent=True,
-                                         on_sent=_told_at(told, fact.mark),
-                                         kind=ev.evt_softwareUpdate_rolled_back))
+        minutes = fact.minutes
+        if minutes is None:                               # окна в метке нет — из своих настроек, как прежде
+            from awgbot.domain.selfupdate.marks import guard_minutes
+            minutes = guard_minutes()
+        services.agent.events.emit(ev.evt_softwareUpdate_rolled_back, "", {
+            "version": _ver(fact.version), "prev": _ver(fact.prev), "window": int(minutes) * 60,
+            "mark": str(fact.mark or "")})
     out.facts = left
     return out
-
-
-def _told_at(told, at: str):
-    return lambda: told(at)

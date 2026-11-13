@@ -241,6 +241,7 @@ async def test_a_finisher_delivered_after_the_next_stage_was_announced_drops_its
     from awgbot.runtime.main import report_update_result
     from awgbot.runtime.scheduler import notify_update_available
     from awgbot.domain.services import Notification
+    from tests import eventkit
     from awgbot.bot import keyboards as kb
     import awgbot.common.config as cfg
 
@@ -272,6 +273,7 @@ async def test_a_finisher_delivered_after_the_next_stage_was_announced_drops_its
 
     await report_update_result(fake_bot, services)           # 429 на 300 с — повтор фоном
     await notify_update_available(fake_bot, services, types.SimpleNamespace(tag="v9.9.9", body="- следующая"))
+    await eventkit.deliver(services, fake_bot)               # «доступна следующая» — событием очереди
     sent = [r for r in fake_bot.records if r[0] == "send_message"]
     assert len(sent) == 1 and "9.9.9" in sent[0][2], sent
     gate.set()

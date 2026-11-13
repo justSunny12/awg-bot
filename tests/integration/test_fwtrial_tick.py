@@ -25,7 +25,6 @@ import pytest
 from awgbot.common import config
 from awgbot.domain import fwtrial
 from awgbot.proto import events as ev
-from awgbot.runtime import scheduler
 from awgbot.runtime.scheduler import setup_scheduler
 from tests import eventkit
 from tests.integration import test_fwtrial as _ft
@@ -37,15 +36,9 @@ pytestmark = pytest.mark.integration
 
 @pytest.fixture()
 def tick(svc, world, fake_bot, monkeypatch):
-    """Такт пробы и всё, что он сделал: уведомления, вызовы службы хоста."""
+    """Такт пробы и всё, что он сделал: события (доставленные тактом интерфейса Telegram
+    следом — как у настоящей отправки), вызовы службы хоста."""
     sent: list = []
-
-    async def send_notifications(bot, notes):
-        sent.extend(notes)
-        for n in notes:                    # доставлено — как у настоящей отправки
-            if n.on_sent is not None:
-                n.on_sent()
-    monkeypatch.setattr(scheduler, "send_notifications", send_notifications)
     asked: list = []                       # вопросы службе хоста о пробе — от такта
     in_tick: list = []
     from awgbot.domain.services import agentports_firewall
@@ -64,6 +57,7 @@ def tick(svc, world, fake_bot, monkeypatch):
             await job()
         finally:
             in_tick.clear()
+        sent.extend(await eventkit.deliver(svc, fake_bot))
     return types.SimpleNamespace(run=run, sent=sent, asked=asked, bot=fake_bot)
 
 
@@ -79,8 +73,7 @@ async def test_a_trial_cut_before_its_term_is_closed_on_the_next_tick_as_cut(tic
     world.core.left = 0                    # служба хоста перезапустилась: пробы в ядре нет, срок не вышел
     await tick.run()
     (note,) = tick.sent
-    assert eventkit.names([note]) == [ev.name(ev.evt_firewall_rolled_back, "cut")], note.text
-    assert note.force_sound is True
+    assert (note.kind, note.variant, note.urgency) == (ev.evt_firewall_rolled_back, "cut", "critical"), note
     assert fwtrial.current(world.db) is None and fwtrial.last(world.db)["outcome"] == fwtrial.CUT
     assert _deleted(tick.bot) == [("delete_message", config.ADMIN_ID, 555)], "сообщение с кнопками не заменено итогом"
     await tick.run()
@@ -94,7 +87,7 @@ async def test_a_trial_whose_term_ran_out_is_expired_as_before(tick, world):
     _age(world, past=True)
     await tick.run()
     (note,) = tick.sent
-    assert eventkit.names([note]) == [ev.name(ev.evt_firewall_rolled_back, "expired")], note.text
+    assert (note.kind, note.variant, note.urgency) == (ev.evt_firewall_rolled_back, "expired", "critical"), note
     assert fwtrial.last(world.db)["outcome"] == fwtrial.EXPIRED
     assert _deleted(tick.bot) == [("delete_message", config.ADMIN_ID, 777)]
 

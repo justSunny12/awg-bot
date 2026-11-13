@@ -339,7 +339,9 @@ urgency = "critical"
 ttl = "none"
 thread = "firewall_trial"
 clears = true
+dedup = "{trial}"                       # подтверждение одной проверки входа — одно событие
 after_ack = "firewall.trial_told"
+after_fail = "firewall.trial_told"
 [evt_firewall_change_confirmed.fields]
 trial = "int"
 by_channel = "str?"
@@ -361,6 +363,7 @@ thread = "firewall_trial"
 clears = true
 dedup = "{trial}"                       # итог одной проверки входа — одно событие: такт его не повторяет
 after_ack = "firewall.trial_told"
+after_fail = "firewall.trial_told"      # адресату не доставить — итог тоже сказан: такт его больше не отдаёт
 [evt_firewall_rolled_back.fields]
 trial = "int"                           # номер проверки входа: доставка отмечает сказанным её итог
 by = "str?"

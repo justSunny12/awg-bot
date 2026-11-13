@@ -24,6 +24,8 @@ import pytest
 
 from awgbot.domain import fwtrial
 from awgbot.infra import nftguard
+from awgbot.proto import events as ev
+from tests import eventkit
 
 pytestmark = pytest.mark.integration
 
@@ -427,12 +429,15 @@ def test_disabling_during_a_trial_reports_it_on_the_next_tick_once(svc, world):
     _msg(world)
     svc.firewall_disable()
     assert world.core.left == 0 and world.store["app.firewall.enabled"] is False
+    assert eventkit.queued(svc) == [], "итог выпущен до такта"
     done = svc.firewall_trial_tick()
-    assert done["msg"] == 555
-    assert done["text"] == BOT_HEAD + "Возвращён доступ со всех адресов", done["text"]
-    assert "Возвращён список адресов" not in done["text"], "фильтр выключен — не «прежний список»"
-    done["on_sent"]()                              # доставлен в чат
-    assert svc.firewall_trial_tick() is None
+    assert done == {"msg": 555}
+    [event] = eventkit.queued(svc, ev.evt_firewall_rolled_back)
+    assert (event.variant, event.urgency) == ("cancelled", "critical")
+    # фильтр выключен — «возвращён доступ со всех адресов», не прежний список: поля `returned` нет
+    assert event.fields == {"trial": 1, "ended_by": "bot"}, event.fields
+    assert svc.firewall_trial_tick() is None, "выпущенный итог такт отдал снова"
+    assert eventkit.queued(svc) == [event]
 
 
 def test_disabling_without_a_trial_reports_nothing(svc, world):
@@ -455,10 +460,14 @@ def test_the_tick_reports_an_expired_trial_with_its_message(svc, world):
     assert svc.firewall_trial_tick() is None, "проба идёт — сообщать не о чем"
     _age(world, past=True)
     done = svc.firewall_trial_tick()
-    assert done["msg"] == 777 and done["variant"] == "expired", done
+    assert done == {"msg": 777}, done
+    [event] = eventkit.queued(svc, ev.evt_firewall_rolled_back)
+    assert (event.variant, event.urgency, event.fields) == ("expired", "critical", {"trial": 1}), event
+    assert eventkit.ack(svc, event, "failed_network")
     again = svc.firewall_trial_tick()
-    assert again is not None and again["text"] == done["text"], "итог не доставлен — такт отдаёт его снова"
-    done["on_sent"]()                              # доставлен в чат
+    assert again == {"msg": 777}, "итог не доставлен — такт отдаёт его снова (убрать сообщение о начале)"
+    assert eventkit.queued(svc) == [event], "повтор такта — вторым событием"
+    assert eventkit.ack(svc, event)                # доставлен в чат — итог сказан
     assert svc.firewall_trial_tick() is None
 
 

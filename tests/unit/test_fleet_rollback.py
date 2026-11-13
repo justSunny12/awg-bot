@@ -192,11 +192,11 @@ def test_the_server_guard_rolling_the_server_back_ends_the_run(fleet):
     out = fleet.s.fleet_on_start()
     run = fleet.run()
     assert run["state"] == "rolled_back" and run["failed_on"] == "main" and fleet.sent(out) == []
-    assert out.notes and out.notes[0].silent
-    assert eventkit.names(out.notes) == [ev.evt_softwareUpdate_rolled_back], [n.text for n in out.notes]
-    assert all(v in out.notes[0].text for v in ("v3.5.0", "10 минут", "v3.4.0", "<code>journalctl -u awg-bot -o short-iso</code>")), out.notes[0].text
+    [event] = eventkit.queued(fleet.s, ev.evt_softwareUpdate_rolled_back)
+    assert event.urgency == "silent" and out.notes == []
+    assert (event.fields["version"], event.fields["prev"], event.fields["window"]) == ("3.5.0", "3.4.0", 600)
     assert (fleet.tmp / "update-rolled-back").exists(), "метка снята до доставки уведомления"
-    out.notes[0].on_sent()                                 # доставлено — теперь метки нет
+    assert eventkit.ack(fleet.s, event)                    # доставлено — теперь метки нет
     assert not (fleet.tmp / "update-rolled-back").exists()
 
 

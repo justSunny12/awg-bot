@@ -10,6 +10,7 @@ from awgbot.common import config
 from awgbot.common import settings
 from awgbot.infra import awg
 from awgbot.domain.services.types import ServiceError
+from awgbot.proto import events as ev
 
 
 log = logging.getLogger("awgbot.services")
@@ -244,19 +245,23 @@ class FirewallMixin:
     def firewall_trial_tick(self) -> dict | None:
         """Такт: итог проверки входа, ещё не сообщённый в чат, — проверка кончилась
         без участия человека (срок вышел, её сняла другая постановка таблицы) или её
-        сняло выключение фильтра из чата. В ответе: `text` — итог для чата, `msg` —
-        номер сообщения о её начале (его пора убрать), `variant` — чем кончилась
-        (вариант события отката из каталога), `on_sent` — отметить итог сообщённым
-        (зовёт доставка: не дошёл — следующий такт отдаст его снова); иначе None.
-        Итогов несколько — по одному за такт."""
+        сняло выключение фильтра из чата. Итог — событием в очередь (со звуком: правка
+        сообщения в Telegram беззвучна); в ответе — `msg`, номер сообщения о её начале
+        (его пора убрать); иначе None. Сказанным итог отмечает доставка события
+        (`firewall.trial_told`): не дошёл — такт отдаёт его снова, а склейка по номеру
+        проверки второго события не даёт. Итог выключения фильтра держит память
+        процесса: выпущен — из неё уходит. Итогов несколько — по одному за такт."""
         from awgbot.domain import fwtrial
-        from awgbot.domain.notices import firewall as notes
         from awgbot.domain.services import agentports_firewall as fwports
         if config.GUEST:
             return None                              # файервол хоста — не дело гостевого экземпляра
         off = self.__dict__.get("_fw_off_outcomes")
         if off:
-            return off[0]                            # проверку сняло выключение фильтра из чата; по одному за такт
+            # проверку сняло выключение фильтра из чата; по одному за такт
+            outcome = off[0]
+            self.agent.events.emit(ev.evt_firewall_rolled_back, "cancelled", outcome["fields"])
+            self._fw_off_told(outcome)
+            return {"msg": outcome["msg"]}
         fw = self._fw_module()
         with fwports.watch() as calls:
             ends = fw.tick()
@@ -268,9 +273,13 @@ class FirewallMixin:
             return None
         end = ends[0]
         rec = fwtrial.record(fw, end)
-        return {"text": notes.trial_outcome(end.outcome, rec), "msg": int(rec.get("msg") or 0),
-                "variant": {fwtrial.EXPIRED: "expired", fwtrial.CUT: "cut"}.get(end.outcome, ""),
-                "on_sent": lambda: fw.told(end.id)}
+        if end.outcome == fwtrial.CONFIRMED:
+            # подтверждение начато, и настройки уже его (процесс упал до постановки) — итог «подтверждено»
+            self.agent.events.emit(ev.evt_firewall_change_confirmed, "", _confirmed_fields(rec))
+        else:
+            variant = {fwtrial.EXPIRED: "expired", fwtrial.ROLLED: "cancelled"}.get(end.outcome, "cut")
+            self.agent.events.emit(ev.evt_firewall_rolled_back, variant, _rolled_fields(rec))
+        return {"msg": int(rec.get("msg") or 0)}
 
     def firewall_trial_due(self):
         """Когда будить такт пробы: срок идущей пробы и ещё немного (дата с поясом);
@@ -287,17 +296,17 @@ class FirewallMixin:
         """Снять фильтр. NAT пользователей таблица держит дальше: «выключить
         файервол» не обещает «оставить пользователей без интернета»."""
         from awgbot.domain import fwtrial
-        from awgbot.domain.notices import firewall as notes
         from awgbot.domain.services import agentports_firewall as fwports
         fw = self._fw_module()
         # шла проверка входа — она снята: выключают то, что пробовали
         with self._fw_words(chat=True):
             off = fw.disable()
         if off.trial is not None:
-            # её сообщение в чате уберёт ближайший такт, он же пришлёт итог; снимает его доставка
+            # её сообщение в чате уберёт ближайший такт, он же выпустит итог; выпущенный уходит из памяти
             rec = fwtrial.record(fw, off.trial)
-            outcome: dict = {"text": notes.off_outcome(rec), "msg": int(rec.get("msg") or 0), "variant": "cancelled"}
-            outcome["on_sent"] = lambda: self._fw_off_told(outcome)
+            # после выключения вход открыт со всех адресов, каким бы ни был прежний список
+            outcome: dict = {"fields": _rolled_fields({**rec, "was": None, "now": None}),
+                             "msg": int(rec.get("msg") or 0)}
             self.__dict__.setdefault("_fw_off_outcomes", []).append(outcome)
         r = off.refused
         if r is not None:
@@ -308,7 +317,7 @@ class FirewallMixin:
         return done
 
     def _fw_off_told(self, outcome: dict) -> None:
-        """Итог проверки, снятой выключением фильтра, доставлен — такт его больше не отдаёт."""
+        """Итог проверки, снятой выключением фильтра, выпущен — такт его больше не отдаёт."""
         queue = self.__dict__.get("_fw_off_outcomes") or []
         self.__dict__["_fw_off_outcomes"] = [o for o in queue if o is not outcome]
 
@@ -337,3 +346,31 @@ class FirewallMixin:
             log.warning("firewall: старые ворота не сняты: %s", e)
             return
         self.db.set_state("legacy_ssh_gate_removed", "1")
+
+
+def _rolled_fields(rec: dict) -> dict:
+    """Поля итога «изменения не применены» из записи проверки: номер, к чему вернулись
+    (`now` — факт на конец проверки, иначе прежний список; пусто — доступ со всех адресов),
+    откуда пришла отмена."""
+    fields: dict = {"trial": int(rec.get("id") or 0)}
+    back = rec["now"] if "now" in rec else rec.get("was")
+    if back:
+        fields["returned"] = [str(a) for a in back]
+    channel = (rec.get("ended_by") or {}).get("channel")
+    if channel:
+        fields["ended_by"] = str(channel)
+    return fields
+
+
+def _confirmed_fields(rec: dict) -> dict:
+    """Поля итога «изменения подтверждены»: номер, кто начал, новый список и прежний
+    (`was` нет — фильтр включался впервые)."""
+    by = rec.get("by") or {}
+    fields: dict = {"trial": int(rec.get("id") or 0), "allow": [str(a) for a in rec.get("allow") or []]}
+    if rec.get("was") is not None:
+        fields["was"] = [str(a) for a in rec["was"]]
+    if by.get("channel"):
+        fields["by_channel"] = str(by["channel"])
+    if by.get("user"):
+        fields["by_user"] = str(by["user"])
+    return fields
