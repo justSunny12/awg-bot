@@ -424,8 +424,9 @@ def mine_or_held(services, client, device_id: int):
 async def send_device_config(target: Message, services, dev, kind: str,
                              *, finisher=None, config=None) -> None:
     """Единая точка «сгенерировать и отправить конфиг устройства».
-    kind: link | file | qr | both; config — уже полученный ({"vpn", "conf"}), иначе — у
-    services. Поднимает ServiceError наверх (хендлер решает, как показать).
+    kind: link | file | qr | both; config — уже полученный ({"vpn", "conf"}: экраны над агентом
+    читают его сами), иначе — у services (выдача гостю-держателю, handlers/friend.py). Поднимает
+    ServiceError наверх (хендлер решает, как показать).
 
     finisher — клавиатура «⬅️ В меню»: тогда пояснение («☝️ Ссылка для
     iPhone — …») и кнопка едут в ОДНОМ сообщении с содержимым, и оно
@@ -446,13 +447,6 @@ async def send_device_config(target: Message, services, dev, kind: str,
     if finisher is not None and sent is not None:
         await _dismiss_previous_nav(target.bot, services, target.chat.id)
         await call(store.of(services).set_nav_message_id, target.chat.id, sent.message_id)
-
-
-async def remove_device_and_notify(bot, services, device_id: int) -> None:
-    """Удаляет устройство; если его держал кто-то другой, держателю «удалено
-    администратором» говорит модуль устройств (событием). Обёртка над
-    services.remove_device."""
-    await call(services.remove_device, device_id, notify=True)
 
 
 async def forget_secret(message: Message) -> None:

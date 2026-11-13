@@ -10,8 +10,8 @@ subscription, traffic, notify.mail и slots: кто вправе звать ка
 Цена ошибки: операция администратора, открытая пользователю, — он продлевает
 себе подписку или снимает предел трафика; правило цели слабее нужного —
 пользователь читает и правит чужой профиль или чужое устройство; держатель,
-принятый за хозяина, удаляет переданное ему устройство или отдаёт его
-третьему; операция «модуль — модулю», открытая с провода, — клиент двигает
+принятый за хозяина, переименовывает переданное ему устройство или отдаёт его
+третьему, а снимает — не только своё переданное; операция «модуль — модулю», открытая с провода, — клиент двигает
 маску причин, сбрасывает месяц или снимает приостановку мимо модуля, который
 за это отвечает; разные отказы на чужое и несуществующее — по ответам
 перебираются номера чужих профилей и устройств.
@@ -77,7 +77,7 @@ EXPECT: dict[str, tuple[frozenset[str], str | None]] = {
     "devices.wire": (NOBODY, None),
     "devices.secret": (NOBODY, None),                    # ключи — только сборке конфига
     "devices.add": (OWNER_TOO, "profile"),
-    "devices.remove": (OWNER_TOO, "owned"),
+    "devices.remove": (HOLDER_TOO, "device"),           # держатель снимает переданное ему (экран держателя)
     "devices.rename": (OWNER_TOO, "owned"),
     "devices.rekey": (ADMIN, None),
     "devices.move": (ADMIN, None),                       # к другому владельцу
@@ -337,8 +337,18 @@ def test_the_holder_sees_and_blocks_the_device_handed_to_him(stand, name):
         assert by_target(stand, name, holder, {"device": other}) == OWNER, (name, other)
 
 
-@pytest.mark.parametrize("name", ["devices.remove", "devices.rename", "devices.handover"])
-def test_the_holder_neither_removes_renames_nor_hands_on_the_device_handed_to_him(stand, name):
+def test_the_holder_removes_the_device_handed_to_him_and_no_other(stand):
+    """«🗑 Удалить» держателя — снятие переданного ему устройства; устройство пользователя, чужое
+    и несуществующее — отказ по цели одним словом."""
+    holder = stand.people.actors["holder"]
+    assert by_role(stand, "devices.remove", holder) is None
+    assert by_target(stand, "devices.remove", holder, {"device": HELD_DEVICE}) is None
+    for other in (OWN_DEVICE, FOREIGN_DEVICE, NOWHERE):
+        assert by_target(stand, "devices.remove", holder, {"device": other}) == OWNER, other
+
+
+@pytest.mark.parametrize("name", ["devices.rename", "devices.handover"])
+def test_the_holder_neither_renames_nor_hands_on_the_device_handed_to_him(stand, name):
     """Отказ и по роли, и по цели: держатель, у которого появится и свой профиль, хозяином
     переданного не станет."""
     holder = stand.people.actors["holder"]

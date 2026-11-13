@@ -1,20 +1,36 @@
-"""_say.py — кому и о чём говорит модуль устройств: снятое устройство — его держателю,
+"""_say.py — кому и о чём говорит модуль устройств: снятое устройство — второй его стороне
+(держателю — кто снял: администратор или владелец; владельцу — что снял держатель),
 переведённое — получателю, прежнему владельцу и прежнему держателю. Событиями в очередь,
 после действия.
 
 Адресат — участник профиля; у кого аккаунта в чате нет, тому и прежде не писали.
 Администратору (получателю или прежнему владельцу) — по умолчанию: интерфейс говорит на
-все его аккаунты. Имя устройства — каким оно было до действия.
+все его аккаунты. Имя устройства и имена сторон — какими они были до действия: так их брал
+и прежний текст. Сторону зовут именем её аккаунта в чате, а нет его — именем профиля.
 """
 from __future__ import annotations
 
-from typing import Final
+from dataclasses import dataclass
+from typing import Final, Literal
 
 from awgbot.agent.access.model import ProfileId
 from awgbot.agent.devices.model import Moved
 from awgbot.agent.kernel.events import Emitter
 from awgbot.agent.users.api import People
 from awgbot.proto import events as ev
+
+By = Literal["admin", "owner", "holder"]                 # кто снял устройство
+
+
+@dataclass(frozen=True)
+class Scene:
+    """Снимаемое устройство до снятия: оно само, его стороны и кто снимает."""
+    device: dict[str, object]
+    by: By
+    owner: ProfileId
+    holder: ProfileId | None
+    owner_ref: dict[str, object]
+    holder_ref: dict[str, object]
 
 
 class Say:
@@ -24,14 +40,41 @@ class Say:
         self._events: Final = events
         self._people: Final = people
 
-    def removed(self, device: dict[str, object], holder: ProfileId | None) -> None:
-        """Держателю — «устройство удалено администратором»."""
+    def _named(self, profile: ProfileId) -> dict[str, object]:
+        people = self._people
+        assert people is not None
+        return {"id": int(profile), "name": people.label(profile) or str(people.ref(profile)["name"])}
+
+    def scene(self, device: dict[str, object], owner: ProfileId, holder: ProfileId | None, by: By) -> Scene | None:
+        """Сцена снятия; сборка, которая людям не говорит, — `None`."""
+        if self._events is None or self._people is None:
+            return None
+        return Scene(device=device, by=by, owner=owner, holder=holder, owner_ref=self._named(owner),
+                     holder_ref={} if holder is None else self._named(holder))
+
+    def removed(self, scene: Scene, seats: tuple[int, int] | None) -> None:
+        """Снял держатель — владельцу «удалил у себя» с его местами после снятия (`seats` —
+        занято и предел); снял администратор или владелец — держателю, если он был."""
         events, people = self._events, self._people
-        if events is None or people is None or holder is None:
+        if events is None or people is None:
             return
-        to = people.to(holder, "holder")
-        if to is not None:
-            events.emit(ev.evt_device_removed, "by_admin", {"device": device}, to=[to])
+        if scene.by == "holder":
+            to = people.to(scene.owner, "user")
+            if to is not None and seats is not None:
+                events.emit(ev.evt_device_removed, "by_holder",
+                            {"device": scene.device, "holder": scene.holder_ref, "used": int(seats[0]),
+                             "limit": int(seats[1])}, to=[to])
+            return
+        if scene.holder is None:
+            return
+        gone = people.to(scene.holder, "holder")
+        if gone is None:
+            return
+        if scene.by == "owner":
+            events.emit(ev.evt_device_removed, "by_owner", {"device": scene.device, "owner": scene.owner_ref},
+                        to=[gone])
+        else:
+            events.emit(ev.evt_device_removed, "by_admin", {"device": scene.device}, to=[gone])
 
     def moved(self, device: dict[str, object], moved: Moved, holder: ProfileId | None) -> None:
         """Получателю — «добавлено» (с местом — «и место под него»), прежнему владельцу —

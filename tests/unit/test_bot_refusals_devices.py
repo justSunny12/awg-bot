@@ -2,7 +2,8 @@
 
 Таблица на образцах: каждый код (операция, причина) из `bot/texts/refusals/{devices,configs}.py`
 прогоняется через прежнюю обёртку (переименование, передача другу, перевыдача приглашения, выдача
-конфига) — её слова и слова бота совпадают; строка через `error_text` клиента агента — тоже.
+конфига, удаление, перепривязка) — её слова и слова бота совпадают; строка через `error_text`
+клиента агента — тоже.
 
 Цена ошибки: человек, перешедший на экран над агентом, слышит не то, что слышал вчера, — или
 «внутреннюю ошибку» вместо причины.
@@ -30,17 +31,21 @@ def _refusing(why: str) -> SimpleNamespace:
     def refuse(*_a, **_k):
         raise ApiError("failed", {"why": why, "via": VIA})
     module = SimpleNamespace(rename=refuse, handover=refuse, handover_regenerate=refuse, of_device=refuse,
-                             of_gateway=refuse, add=refuse)
+                             of_gateway=refuse, add=refuse, remove=refuse, move=refuse)
     return SimpleNamespace(devices=module, configs=module)
 
 
 class _Old(DevicesMixin):
     """Прежние обёртки над агентом, который отказывает кодом."""
     _TXT_GATEWAY_LOCKED = BlocksMixin._TXT_GATEWAY_LOCKED
+    _refuse_if_gateway = BlocksMixin._refuse_if_gateway
 
     def __init__(self, why: str) -> None:
         self.agent = _refusing(why)
-        self.db = SimpleNamespace(get_client=lambda cid: SimpleNamespace(id=cid, tg_id=None))
+        dev = SimpleNamespace(id=1, name="x", client_id=1, is_gateway=False, friend_status=None, friend_tg_id=None,
+                              holder_tg_id=None)
+        self.db = SimpleNamespace(get_client=lambda cid: SimpleNamespace(id=cid, tg_id=None),
+                                  get_device=lambda did: dev)
 
 
 VIA = "DUMMY-host-says-no"          # что ответила служба хоста: хвост слов добавления устройства
@@ -50,6 +55,8 @@ _LEGACY = {
     "devices.handover": lambda s: s.make_device_friendly(1),
     "devices.handover_regenerate": lambda s: s.reissue_friend_code(1),
     "configs.of_device": lambda s: s.generate_config(1),
+    "devices.remove": lambda s: s.remove_device(1),
+    "devices.move": lambda s: s.reassign_device(1, 2),
 }
 ROWS = sorted({**devices_words.WORDS, **configs_words.WORDS})
 

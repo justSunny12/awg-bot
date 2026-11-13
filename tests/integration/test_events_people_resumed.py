@@ -119,7 +119,7 @@ async def test_the_owner_lifting_his_pause_tells_only_the_holders(services, fake
     cl = services.db.get_client(owner.id)
     cb, _nav = _cb(fake_bot, 7605)
     from tests.botagent import Thin
-    await Thin(services, 7605, cl)(ch.pause_resume, cb, PauseCB(action="resume", ref=owner.id), services=services)
+    await Thin(services, 7605, cl)(ch.pause_resume, cb, PauseCB(action="resume", ref=owner.id))
     assert not services.db.get_client(owner.id).is_paused
     got = _by_role(services, eventkit.queued(services, RESUMED))
     assert set(got) == {"holder"}, "снявшему — итог на экране, а не сообщение"

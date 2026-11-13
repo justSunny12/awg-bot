@@ -124,8 +124,11 @@ TERMINAL_ACTS: Final[Mapping[str, frozenset[str]]] = {
 #   после записи (наборы доступа через шлюзы, файл окружения) делают достройщики сборки;
 # - устройства: имя, код передачи и его перевыпуск, предел трафика устройства (правило «не выше
 #   предела профиля» — в теле), новое устройство (SSH к хосту и записи резолвера для устройства
-#   администратора делает само тело портом сборки; конфиг бот читает отдельно);
-# - подписка: отсрочка; профили: новое приглашение;
+#   администратора делает само тело портом сборки; конфиг бот читает отдельно); перенос и снятие
+#   (что сказать сторонам и кто снял — в теле, по актору);
+# - блокировки: своя и чужая ручная причина устройства (слова сторонам — в теле);
+# - подписка: отсрочка, приостановка и её снятие (держателям — в теле); профили: новое приглашение,
+#   число мест;
 # - почта установки: проверка записанного ящика, тестовое письмо, отключение; порт входа SSH;
 # - переезд профилей: включение, отмена, завершение, имя интерфейса, ставшего основным.
 # - резервные копии: ключевая фраза; восстановление отложенной копии — подготовка (выпуск копии, файл на
@@ -154,9 +157,13 @@ BOT_ACTS: Final = frozenset({
     "backups.restore_drop",
     "backups.restore_prepare",
     "backups.restore_start",
+    "blocks.device_block",
+    "blocks.device_unblock",
     "devices.add",
     "devices.handover",
     "devices.handover_regenerate",
+    "devices.move",
+    "devices.remove",
     "devices.rename",
     "firewall.allow_add",
     "firewall.allow_remove",
@@ -206,6 +213,8 @@ BOT_ACTS: Final = frozenset({
     "slots.smb_tunnel_put",
     "sshaccess.port_change",
     "subscription.grace_take",
+    "subscription.pause",
+    "subscription.resume",
     "traffic.limit_device_put",
     "updates.check",
     "updates.fleet_gw_retry",
@@ -216,6 +225,7 @@ BOT_ACTS: Final = frozenset({
     "updates.restart",
     "updates.restart_wait_put",
     "users.invite",
+    "users.limit_put",
 })
 
 

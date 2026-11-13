@@ -17,12 +17,16 @@ awgbot/bot/handlers/admin/broadcast/targets.py
 awgbot/bot/handlers/admin/clients/views.py
 awgbot/bot/handlers/admin/clients/wizard.py
 awgbot/bot/handlers/admin/counters.py
+awgbot/bot/handlers/admin/devacts.py
 awgbot/bot/handlers/admin/devcards.py
 awgbot/bot/handlers/admin/selfops.py
+awgbot/bot/handlers/client/add.py
 awgbot/bot/handlers/client/adding.py
 awgbot/bot/handlers/client/codes.py
 awgbot/bot/handlers/client/devices.py
 awgbot/bot/handlers/client/home.py
+awgbot/bot/handlers/client/pause.py
+awgbot/bot/handlers/devsteps.py
 awgbot/bot/handlers/fleetacts.py
 awgbot/bot/handlers/restorerun.py
 awgbot/bot/handlers/rfaccess.py

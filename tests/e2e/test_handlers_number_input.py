@@ -51,7 +51,7 @@ async def test_pause_days_odd_digits_are_asked_again_and_the_dialog_stays(servic
     await thin(ch.pause_other, cb, PauseCB(action="other", ref=client.id), state=st)
     avail = services.pause_available_days(client.id)
     for bad in BAD:
-        await thin(ch.pause_other_apply, _msg(fake_bot, 7101, bad), services=services, state=st)
+        await thin(ch.pause_other_apply, _msg(fake_bot, 7101, bad), state=st)
     assert not services.db.get_client(client.id).is_paused
     assert await st.get_state() == PauseDays.value.state, "диалог закрылся без ответа"
     assert _asked(fake_bot, 7101, texts.pause_days_bad(avail)) == len(BAD)

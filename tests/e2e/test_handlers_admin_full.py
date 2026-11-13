@@ -56,7 +56,7 @@ async def test_admin_add_device_for_client(services, fake_bot, make_active_clien
     st = FakeState()
     cb, nav = _acb(fake_bot)
     await _thin(services)(ah.admin_add_device_start, cb, ClientCB(action="add_device", client_id=client.id), state=st)
-    await ah.admin_add_device_name(_amsg(fake_bot, "Дев"), services, st)
+    await _thin(services)(ah.admin_add_device_name, _amsg(fake_bot, "Дев"), state=st)
     assert any(d.name == "Дев" for d in services.db.list_devices(client.id))
     assert await st.get_data() == {}, "после имени диалог обязан закрыться — шага лимита больше нет"
 
@@ -131,7 +131,7 @@ async def test_reassign_flow_with_slot(services, fake_bot, make_active_client):
     cb, nav = _acb(fake_bot)
     await _thin(services)(ah.device_reassign_start, cb, DeviceCB(action="reassign", device_id=dc.device_id))
     cb2, nav2 = _acb(fake_bot)
-    await ah.device_reassign_apply(cb2, ReassignCB(device_id=dc.device_id, client_id=b.id, stage="go"), services)
+    await _thin(services)(ah.device_reassign_apply, cb2, ReassignCB(device_id=dc.device_id, client_id=b.id, stage="go"))
     assert services.db.get_device(dc.device_id).client_id == b.id
 
 
@@ -141,10 +141,11 @@ async def test_reassign_no_slot_prompts_then_slot_yes(services, fake_bot, make_a
     services.add_device(b.id, "occupied")
     dc = services.add_device(a.id, "d")
     cb, nav = _acb(fake_bot)
-    await ah.device_reassign_apply(cb, ReassignCB(device_id=dc.device_id, client_id=b.id, stage="go"), services)
+    await _thin(services)(ah.device_reassign_apply, cb, ReassignCB(device_id=dc.device_id, client_id=b.id, stage="go"))
     assert services.db.get_device(dc.device_id).client_id == a.id, "перенесено без согласия на слот"
     cb2, nav2 = _acb(fake_bot)
-    await ah.device_reassign_slot_yes(cb2, ReassignCB(device_id=dc.device_id, client_id=b.id, stage="slot_yes"), services)
+    await _thin(services)(ah.device_reassign_slot_yes, cb2,
+                          ReassignCB(device_id=dc.device_id, client_id=b.id, stage="slot_yes"))
     assert services.db.get_device(dc.device_id).client_id == b.id
     assert services.db.get_client(b.id).device_limit == 2
 
@@ -209,7 +210,7 @@ async def test_admin_delete_device(services, fake_bot, make_active_client):
     await _thin(services)(ah.admin_del_ask, cb, DelDeviceCB(device_id=d2.device_id, stage="ask"))
     assert services.db.get_device(d2.device_id) is not None, "вопрос ещё ничего не удаляет"
     cb2, nav2 = _acb(fake_bot)
-    await ah.admin_del_confirm(cb2, DelDeviceCB(device_id=d2.device_id, stage="confirm"), services)
+    await _thin(services)(ah.admin_del_confirm, cb2, DelDeviceCB(device_id=d2.device_id, stage="confirm"))
     assert services.db.get_device(d2.device_id) is None
     assert services.db.get_device(d1.device_id) is not None, "соседнее устройство цело"
 

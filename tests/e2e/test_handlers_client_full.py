@@ -106,10 +106,10 @@ async def test_delete_device_flow(services, fake_bot, make_active_client):
     d2 = services.add_device(client.id, "b")
     cl = _fresh(services, client)
     cb, nav = _cb(fake_bot, 5014)
-    await ch.device_delete_ask(cb, DelDeviceCB(device_id=d2.device_id, stage="ask"), cl, services)
+    await Thin(services, 5014, cl)(ch.device_delete_ask, cb, DelDeviceCB(device_id=d2.device_id, stage="ask"))
     assert services.db.get_device(d2.device_id) is not None, "вопрос удалил устройство"
     cb2, nav2 = _cb(fake_bot, 5014)
-    await ch.device_delete_confirm(cb2, DelDeviceCB(device_id=d2.device_id, stage="confirm"), cl, services)
+    await Thin(services, 5014, cl)(ch.device_delete_confirm, cb2, DelDeviceCB(device_id=d2.device_id, stage="confirm"))
     assert services.db.get_device(d2.device_id) is None
 
 
@@ -119,10 +119,11 @@ async def test_client_block_unblock_own_device(services, fake_bot, make_active_c
     dc = services.add_device(client.id, "d")
     cl = _fresh(services, client)
     cb, nav = _cb(fake_bot, 5015)
-    await ch.client_block_device(cb, BlockCB(target="dev", action="menu_block", ref=dc.device_id), cl, services)
+    await Thin(services, 5015, cl)(ch.client_block_device, cb, BlockCB(target="dev", action="menu_block", ref=dc.device_id))
     assert int(services.db.get_device(dc.device_id).block_reason) & int(DeviceBlock.USER)
     cb2, nav2 = _cb(fake_bot, 5015)
-    await ch.client_unblock_device(cb2, BlockCB(target="dev", action="menu_unblock", ref=dc.device_id), cl, services)
+    await Thin(services, 5015, cl)(ch.client_unblock_device, cb2,
+                                   BlockCB(target="dev", action="menu_unblock", ref=dc.device_id))
     assert int(services.db.get_device(dc.device_id).block_reason) & int(DeviceBlock.USER) == 0
 
 
@@ -137,12 +138,12 @@ async def test_pause_full_cycle(services, fake_bot, make_active_client):
     await thin(ch.pause_ask, cb, PauseCB(action="ask", ref=client.id), state=FakeState())
     assert not _fresh(services, client).is_paused, "экран паузы уже поставил паузу"
     cb2, nav2 = _cb(fake_bot, 5017)
-    await thin(ch.pause_pick, cb2, PauseCB(action="pick", ref=client.id, days=7), services=services, state=FakeState())
+    await thin(ch.pause_pick, cb2, PauseCB(action="pick", ref=client.id, days=7), state=FakeState())
     fresh = _fresh(services, client)
     assert fresh.is_paused and int(fresh.pause_reserved_days) == 7
     cl2 = _fresh(services, client)
     cb3, nav3 = _cb(fake_bot, 5017)
-    await Thin(services, 5017, cl2)(ch.pause_resume, cb3, PauseCB(action="resume", ref=client.id), services=services)
+    await Thin(services, 5017, cl2)(ch.pause_resume, cb3, PauseCB(action="resume", ref=client.id))
     assert not _fresh(services, client).is_paused, "снятие ждёт подтверждения"
 
 
@@ -157,10 +158,10 @@ async def test_pause_other_accepts_a_number_in_range_only(services, fake_bot, ma
     await thin(ch.pause_other, cb, PauseCB(action="other", ref=client.id), state=st)
     for bad in ("0", "29", "abc"):
         m = FakeMessage(text=bad, chat_id=5023, user_id=5023, bot=fake_bot)
-        await thin(ch.pause_other_apply, m, services=services, state=st)
+        await thin(ch.pause_other_apply, m, state=st)
     assert not _fresh(services, client).is_paused
     m = FakeMessage(text="3", chat_id=5023, user_id=5023, bot=fake_bot)
-    await thin(ch.pause_other_apply, m, services=services, state=st)
+    await thin(ch.pause_other_apply, m, state=st)
     assert int(_fresh(services, client).pause_reserved_days) == 3
 
 
@@ -171,7 +172,7 @@ async def test_resume_guard_blocks_non_user_pause(services, fake_bot, make_activ
     services._client_set_block(client.id, ClientBlock.PAUSED)
     cl = _fresh(services, client)
     cb, nav = _cb(fake_bot, 5019)
-    await Thin(services, 5019, cl)(ch.pause_resume, cb, PauseCB(action="resume", ref=client.id), services=services)
+    await Thin(services, 5019, cl)(ch.pause_resume, cb, PauseCB(action="resume", ref=client.id))
     assert _fresh(services, client).is_paused
 
 

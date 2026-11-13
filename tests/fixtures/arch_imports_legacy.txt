@@ -12,11 +12,9 @@ awgbot.bot.handlers.admin.clients.create -> awgbot.domain.services
 awgbot.bot.handlers.admin.clients.edit -> awgbot.domain.services
 awgbot.bot.handlers.admin.clients.edit -> awgbot.util.timeutil
 awgbot.bot.handlers.admin.clients.extend -> awgbot.domain.services
-awgbot.bot.handlers.admin.devices -> awgbot.domain.services
 awgbot.bot.handlers.admin.panel -> awgbot.domain.services
 awgbot.bot.handlers.admin.panel -> awgbot.util.listlink
 awgbot.bot.handlers.admin.panel -> awgbot.util.timeutil
-awgbot.bot.handlers.client.add -> awgbot.domain.services
 awgbot.bot.handlers.client.main -> awgbot.util.listlink
 awgbot.bot.handlers.common -> awgbot.util.qrgen
 awgbot.bot.handlers.devcore -> awgbot.agent.blocks

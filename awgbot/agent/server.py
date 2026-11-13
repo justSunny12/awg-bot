@@ -257,8 +257,8 @@ class Agent:
         """`profiles` — порт модуля профилей; `gate`, `pauses`, `standing` —
         модуля блокировок; устройства им, модулю прав, конфигам и сверке пиров
         отдаёт модуль устройств (`devices` — его порты: служба хоста и соседи,
-        которые ещё не переехали). `who` — кто действует, для блокировок (не названо —
-        `access.whoami`). `actor` — актор текущего вызова у всех модулей.
+        которые ещё не переехали). `who` — кто действует, для блокировок и снятия устройств
+        (не названо — `access.whoami`). `actor` — актор текущего вызова у всех модулей.
         `completes` — достройщики кодов с целью сверх кодов профиля и передачи
         устройства (их достраивают модули профилей и устройств); без
         достройщика код через `identity.claim` не открывается. `peer_named` — чем пара
@@ -335,7 +335,7 @@ class Agent:
                                     actor=actor, events=self.events, people=people)
         self.devices: Final = Devices(kernel, clock=clock, identity=self.identity, users=self.users,
                                       blocks=self.blocks, ports=devices, actor=actor, events=self.events,
-                                      people=people)
+                                      people=people, who=who or self.access.whoami)
         self.configs: Final = configs_ops.Configs(devices=self.devices, params=params, site=site,
                                                   admin_dns=admin_dns, lan=lan, admin_profile=admin_profile,
                                                   guest=guest)

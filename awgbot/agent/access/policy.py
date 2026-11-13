@@ -94,8 +94,8 @@ POLICY: Final[Mapping[str, Rule]] = {
     "users.holder_ensure": _OWN,
     "users.mask_put": _OWN,
     "users.claimed": _OWN,                               # достройщика зовёт identity.claim, не клиент
-    # devices: своими устройствами распоряжается владелец; держателю — смотреть и получать конфиг
-    # (его переданные устройства называет whoami)
+    # devices: своими устройствами распоряжается владелец; держателю — смотреть, получать конфиг и
+    # снять (его переданные устройства называет whoami)
     "devices.get": Rule(roles=HANDS, owning="device", arg="device"),
     "devices.list": Rule(roles=USERS, owning="profile", arg="profile"),
     # переданные профилю: пользователь, которому передавали устройства, держит их своим же профилем
@@ -105,7 +105,8 @@ POLICY: Final[Mapping[str, Rule]] = {
     "devices.wire": _OWN,
     "devices.secret": _OWN,                              # ключи — только сборке конфига
     "devices.add": Rule(roles=USERS, owning="profile", arg="profile", target="profile"),
-    "devices.remove": Rule(roles=USERS, owning="owned", arg="device", target="device"),
+    # снять устройство может и держатель — то, что ему передали (экран держателя давал «🗑 Удалить»)
+    "devices.remove": Rule(roles=HANDS, owning="device", arg="device", target="device"),
     "devices.rename": Rule(roles=USERS, owning="owned", arg="device", target="device"),
     "devices.rekey": Rule(roles=ADMINS, arg="device", target="device"),
     "devices.move": Rule(roles=ADMINS, arg="device", target="device"),

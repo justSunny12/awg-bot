@@ -17,7 +17,7 @@ import pytest
 
 from awgbot.bot import texts
 from awgbot.bot.handlers import admin as ah
-from awgbot.bot.handlers.admin import devices as admin_devices
+from awgbot.bot.handlers.admin import devacts as admin_devices
 from awgbot.bot.callbacks import ClientCB
 from awgbot.common import config
 from tests import eventkit
@@ -94,7 +94,7 @@ async def test_add_device_to_a_profile_creates_it_and_notifies_the_owner_once(
     cb, nav = _acb(fake_bot)
     await _thin(services)(ah.admin_add_device_start, cb, ClientCB(action="add_device", client_id=client.id), state=st)
     msg = _amsg(fake_bot, "Планшет")
-    await ah.admin_add_device_name(msg, services, st)
+    await _thin(services)(ah.admin_add_device_name, msg, state=st)
     assert [d.name for d in services.db.list_devices(client.id)] == ["Планшет"]
     owner_notes = [r for r in fake_bot.records if r[0] == "send_message" and r[1] == 6307]
     assert len(owner_notes) == 1, owner_notes
@@ -124,13 +124,14 @@ async def test_add_slot_raises_the_limit_notifies_the_owner_once_and_asks_the_na
     services.add_device(client.id, "a")
     st = FakeState()
     cb, nav = _acb(fake_bot)
-    await admin_devices.admin_add_device_slot(cb, ClientCB(action="add_device_slot", client_id=client.id), services, st)
+    await _thin(services)(admin_devices.admin_add_device_slot, cb, ClientCB(action="add_device_slot", client_id=client.id),
+                          state=st)
     assert services.db.get_client(client.id).device_limit == 2
     notes = [r[2] for r in fake_bot.records if r[0] == "send_message" and r[1] == 6309]
     assert len(notes) == 1, notes
     assert await st.get_state() == "AdminAddDevice:name"
     msg = _amsg(fake_bot, "Планшет")
-    await ah.admin_add_device_name(msg, services, st)
+    await _thin(services)(ah.admin_add_device_name, msg, state=st)
     assert sorted(d.name for d in services.db.list_devices(client.id)) == ["a", "Планшет"]
 
 
@@ -142,8 +143,8 @@ async def test_add_slot_pressed_twice_raises_the_limit_only_once(
     services.add_device(client.id, "a")
     for _ in range(2):
         cb, _ = _acb(fake_bot)
-        await admin_devices.admin_add_device_slot(cb, ClientCB(action="add_device_slot", client_id=client.id),
-                                       services, FakeState())
+        await _thin(services)(admin_devices.admin_add_device_slot, cb,
+                              ClientCB(action="add_device_slot", client_id=client.id), state=FakeState())
     assert services.db.get_client(client.id).device_limit == 2, "двойное нажатие дало два слота"
     notes = [r for r in fake_bot.records if r[0] == "send_message" and r[1] == 6310]
     assert len(notes) == 1, notes
@@ -161,7 +162,7 @@ async def test_limit_race_while_typing_the_name_creates_nothing(
     assert await st.get_state() == "AdminAddDevice:name"
     services.add_device(client.id, "b")                   # гонка: слот занят
     msg = _amsg(fake_bot, "Планшет")
-    await ah.admin_add_device_name(msg, services, st)
+    await _thin(services)(ah.admin_add_device_name, msg, state=st)
     assert "Планшет" not in [d.name for d in services.db.list_devices(client.id)], "устройство сверх лимита"
 
 

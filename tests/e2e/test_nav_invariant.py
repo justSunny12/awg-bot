@@ -130,7 +130,7 @@ async def test_client_pause_other_keeps_one_live_menu(services, fake_bot, make_a
     assert [s[0] for s in screen.sent] == ["edit_text"], "приглашение не на месте экрана"
     assert [b.text for r in screen.sent[-1][2].inline_keyboard for b in r] == ["✖️ Отмена"]
     typed = _msg(fake_bot, cl.tg_id, "3")
-    await thin(ch.pause_other_apply, typed, services=services, state=st)
+    await thin(ch.pause_other_apply, typed, state=st)
     assert services.db.get_nav_message_id(cl.tg_id) != screen.message_id
     assert {screen.message_id, typed.message_id} <= _deleted(fake_bot), "приглашение или ввод остались"
     answers = [s for s in typed.sent if s[0] == "answer"]
@@ -196,7 +196,7 @@ async def test_client_resume_pause_result_then_info(services, fake_bot, make_act
     assert ok
     cl = services.db.get_client(cl.id)
     cb, screen = _cb(fake_bot, cl.tg_id)
-    await Thin(services, cl.tg_id, cl)(ch.pause_resume, cb, PauseCB(action="resume", ref=cl.id), services=services)
+    await Thin(services, cl.tg_id, cl)(ch.pause_resume, cb, PauseCB(action="resume", ref=cl.id))
     edits = [s for s in screen.sent if s[0] == "edit_text"]
     assert edits and edits[-1][1].startswith("✅ Пауза снята · прошло ") and edits[-1][2] is not None
     assert "\n\n💳 <b>Подписка:</b> годовая · 🟢 активна" in edits[-1][1]
@@ -225,8 +225,7 @@ async def test_client_delete_last_device_goes_to_main(services, fake_bot, make_a
     cl = make_active_client(tg_id=6410, device_limit=2)
     dc = services.add_device(cl.id, "Телефон")
     cb, screen = _cb(fake_bot, cl.tg_id)
-    await ch.device_delete_confirm(cb, DelDeviceCB(device_id=dc.device_id, stage="confirm"),
-                                   cl, services)
+    await Thin(services, cl.tg_id, cl)(ch.device_delete_confirm, cb, DelDeviceCB(device_id=dc.device_id, stage="confirm"))
     edits = [s for s in screen.sent if s[0] == "edit_text"]
     assert edits[-1][1].startswith("🗑 Устройство «Телефон» удалено · можно добавить ещё 2\n\n👋 "), \
         "после последнего — итог первой строкой главной, а не пустой список"
@@ -240,8 +239,7 @@ async def test_client_delete_one_of_two_returns_to_device_list(services, fake_bo
     cl = make_active_client(tg_id=6411, device_limit=3)
     a = services.add_device(cl.id, "A"); services.add_device(cl.id, "B")
     cb, screen = _cb(fake_bot, cl.tg_id)
-    await ch.device_delete_confirm(cb, DelDeviceCB(device_id=a.device_id, stage="confirm"),
-                                   cl, services)
+    await Thin(services, cl.tg_id, cl)(ch.device_delete_confirm, cb, DelDeviceCB(device_id=a.device_id, stage="confirm"))
     edits = [s for s in screen.sent if s[0] == "edit_text"]
     assert edits[-1][1] == "🗑 Устройство «A» удалено · можно добавить ещё 2\n\n📱 <b>Устройства</b> · 1 из 3"
     labels = [b.text for row in edits[-1][2].inline_keyboard for b in row]

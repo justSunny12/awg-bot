@@ -1,6 +1,6 @@
-"""E2E: удаление устройства администратором и переименование профиля — слово держателю говорит
-модуль агента событием, обработчик сам в чат ему больше не пишет; сообщение приходит, когда
-интерфейс доставит событие. Перенос — каждой стороне ровно одно сообщение.
+"""E2E: удаление и перенос устройства администратором, переименование профиля — слово держателю
+(и сторонам переноса) говорит модуль агента событием, обработчик сам в чат им больше не пишет;
+сообщение приходит, когда интерфейс доставит событие. Перенос — каждой стороне ровно одно сообщение.
 
 Цена ошибки: обработчик и модуль оба говорят — человек получает два сообщения; ни один —
 не получает ни одного.
@@ -25,6 +25,14 @@ def _acb(bot):
     return FakeCallback(message=nav, user_id=ADMIN, bot=bot)
 
 
+def _thin(services):
+    """Обработчик над агентом, позванный напрямую от администратора (как его позвал бы диспетчер);
+    администратора агент знает после того, что служба делает на старте."""
+    from tests.botagent import Thin
+    services.ensure_admin_client()
+    return Thin(services, ADMIN, role="admin")
+
+
 def _sent_to(bot, chat_id: int) -> list:
     return [r for r in bot.records if r[0] == "send_message" and r[1] == chat_id]
 
@@ -38,13 +46,14 @@ def _lent(services, make_active_client, owner_tg, holder_tg):
 
 
 async def test_the_reassignment_reaches_each_side_once(services, fake_bot, fake_awg, make_active_client):
-    """Обработчик переноса пишет сторонам сам и модуль при этом молчит: каждой стороне — одно
-    сообщение, и после такта интерфейса тоже одно."""
+    """Сторонам переноса говорит модуль, обработчик сам не пишет: каждой стороне — одно
+    сообщение, и только после такта интерфейса."""
     owner, dc = _lent(services, make_active_client, 7871, 7872)
     b = make_active_client(name="b", tg_id=7873, device_limit=3)
-    await ah.device_reassign_apply(_acb(fake_bot), ReassignCB(device_id=dc.device_id, client_id=b.id, stage="go"),
-                                   services)
+    await _thin(services)(ah.device_reassign_apply, _acb(fake_bot),
+                          ReassignCB(device_id=dc.device_id, client_id=b.id, stage="go"))
     assert services.db.get_device(dc.device_id).client_id == b.id
+    assert [len(_sent_to(fake_bot, tg)) for tg in (7871, 7872, 7873)] == [0, 0, 0], "обработчик пишет сам"
     await eventkit.deliver(services, fake_bot)
     assert [len(_sent_to(fake_bot, tg)) for tg in (7871, 7872, 7873)] == [1, 1, 1]
     assert eventkit.queued(services, ev.evt_device_reassigned) == []
@@ -53,7 +62,7 @@ async def test_the_reassignment_reaches_each_side_once(services, fake_bot, fake_
 async def test_the_admins_removal_is_told_to_the_holder_by_the_module(services, fake_bot, fake_awg,
                                                                      make_active_client):
     _owner, dc = _lent(services, make_active_client, 7874, 7875)
-    await ah.admin_del_confirm(_acb(fake_bot), DelDeviceCB(device_id=dc.device_id, stage="confirm"), services)
+    await _thin(services)(ah.admin_del_confirm, _acb(fake_bot), DelDeviceCB(device_id=dc.device_id, stage="confirm"))
     assert services.db.get_device(dc.device_id) is None
     assert not _sent_to(fake_bot, 7875), "обработчик сам пишет держателю"
     [e] = eventkit.queued(services, ev.evt_device_removed)

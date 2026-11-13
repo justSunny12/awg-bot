@@ -6,7 +6,8 @@
 которые читают тексты администратора: `name`, `is_service`, `device_limit` и `tg_id` — по нему
 ссылка на профиль знает профиль администратора (у него карточки нет — простым текстом). Аккаунт
 Telegram владельца — первая привязка Telegram его участника в ответе «стороны устройства», как
-прежде номер аккаунта в записи профиля; где сторон нет (места профиля без устройства), его нет.
+прежде номер аккаунта в записи профиля; где сторон нет (места профиля без устройства), его нет в
+виде, а кому сказать о новом месте, называет `account` — по участникам-владельцам профиля.
 
 Обходы агента. Карточка — две пачки: устройство, расход, стороны, предел профиля-владельца и
 показ трафика через шлюзы; затем профиль-владелец и переданные ему устройства (номер владельца до
@@ -68,6 +69,17 @@ async def own_profile(agent: Any, who: Who) -> int | None:
         return int(who.profile)
     found: Profile | None = await agent.users.admin()
     return None if found is None else int(found.id)
+
+
+async def account(agent: Any, profile: int) -> int | None:
+    """Аккаунт Telegram владельца профиля, где устройства, по которому его назвать, нет (место под
+    новое): первая привязка Telegram участника-владельца, как у стороны устройства; профиль без
+    участника (приглашение не предъявлено) — `None`."""
+    for found in await agent.users.recipients([int(profile)], True):
+        if int(profile) in found.owns:
+            chat = next((b for b in found.bindings if b.provider == _CHAT), None)
+            return idwire.account(chat.subject) if chat is not None else None
+    return None
 
 
 async def seats(agent: Any, profile: int) -> tuple[int, int, Profile] | None:
@@ -225,5 +237,5 @@ async def side(agent: Any, device: int) -> Side | None:
     return Side(dv.view(found, None, parties), owner_of(prof, parties.owner), int(used))
 
 
-__all__ = ["AdminCard", "Owner", "PAGE", "Side", "back_target", "card", "card_parts", "no_profile", "own_parts",
+__all__ = ["AdminCard", "Owner", "PAGE", "Side", "account", "back_target", "card", "card_parts", "no_profile", "own_parts",
            "own_profile", "own_screen", "owner_of", "profile_parts", "seats", "side", "targets"]

@@ -16,13 +16,15 @@
 портами (`_ports.py`, набор `Ports`); профили, блокировки и идентичность —
 договорами их модулей. О снятом и переведённом устройстве людям (по просьбе
 вызывающего, `notify`) модуль говорит сам — событиями после действия (`_say`).
+Кто снял устройство — администратор, владелец или держатель — модуль узнаёт по
+актору вызова (`who`): от этого зависит, кому и какими словами сказать.
 """
 from __future__ import annotations
 
 import logging
 from typing import Callable, Final
 
-from awgbot.agent.access.model import DeviceId, ProfileId
+from awgbot.agent.access.model import DeviceId, ProfileId, Who
 from awgbot.agent.blocks.model import Reasons, mask_of, reasons_of
 from awgbot.agent.devices import _handover, _rekey, _say
 from awgbot.agent.devices._ports import (Blocks, Gateways, Host, Migration, Mutations, Pool, Ports, Refused, Routing,
@@ -61,11 +63,13 @@ def failed(why: str, **data: object) -> ApiError:
 class Devices:
     def __init__(self, kernel: Kernel, *, clock: Clock, identity: identity_api.Api, users: Users, blocks: Blocks,
                  ports: Ports, actor: Callable[[], str | None] = call_actor, events: Emitter | None = None,
-                 people: People | None = None) -> None:
+                 people: People | None = None, who: Callable[[], Who] | None = None) -> None:
         """`identity` — коды передачи и участники; `users` — профили; `blocks` —
         причины блокировки нового и переведённого устройства; `ports` — служба хоста и соседи,
         которые ещё не переехали (их описание — у классов портов). `events` и `people` —
-        куда и кому говорить; сборка без них людям не говорит."""
+        куда и кому говорить; сборка без них людям не говорит. `who` — кто действует в этом
+        вызове (модуль прав): по нему решается, кто снял устройство; не назван — как
+        администратор."""
         self._store: Final = Store(kernel)
         self._clock: Final = clock
         self._identity: Final = identity
@@ -73,6 +77,7 @@ class Devices:
         self._blocks: Final = blocks
         self._p: Final = ports
         self._actor: Final = actor
+        self._who: Final = who
         self._say: Final = _say.Say(events, people)
 
     # ── строки — в типы договора ─────────────────────────────────────────────
@@ -264,10 +269,33 @@ class Devices:
         return self.get(shown)
 
     def remove(self, device: DeviceId, notify: bool = False) -> Removed:
+        row = self._store.get(device) if notify else None
+        # кто снимает и как назвать стороны — до снятия: после него записи, по которой это узнать, нет
+        scene = None if row is None else self._say.scene(
+            {"id": int(row["id"]), "name": str(row["name"])}, int(row["client_id"]),
+            None if row["holder_client_id"] is None else int(row["holder_client_id"]), self._remover(row))
+        # владельцу, у кого держатель удалил устройство, — сколько мест у него теперь: предел
+        # читается до снятия (после него отказ чтения обернулся бы отказом уже сделанного)
+        limit = self._users.get(scene.owner).device_limit if scene is not None and scene.by == "holder" else 0
         gone = self._remove(device)
-        if notify:
-            self._say.removed({"id": int(gone.device), "name": str(gone.name)}, gone.holder)
+        if scene is not None:
+            self._say.removed(scene, (self.seats(scene.owner), limit) if scene.by == "holder" else None)
         return gone
+
+    def _remover(self, row: Row) -> _say.By:
+        """Кто снимает устройство: держатель этого устройства, его владелец (не администратор) или
+        администратор. Своё устройство администратор снимает как администратор — так его и
+        называли прежде. Вызов без актора (свой процесс) и сборка без модуля прав — как
+        администратор: о таком снятии держателю и говорили «удалено администратором»."""
+        if self._who is None or self._actor() is None:
+            return "admin"
+        who = self._who()
+        holder = row["holder_client_id"]
+        if who.holder is not None and holder is not None and int(holder) == who.holder:
+            return "holder"
+        if who.profile is not None and who.profile == int(row["client_id"]) and "admin" not in who.roles:
+            return "owner"
+        return "admin"
 
     def _remove(self, device: DeviceId) -> Removed:
         row = self._must(device)
