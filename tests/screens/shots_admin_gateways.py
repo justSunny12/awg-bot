@@ -423,5 +423,5 @@ SLOTS = [
     # ── файервол ВПС ─────────────────────────────────────────────────────
     Shot("adm.set.fw.unresolved", role="admin", press=[SetCB(sec="fw")],
          data=_fw(enabled=True, present=True, allow=[], raw_allow=_FW_UNRESOLVED, unresolved=_FW_UNRESOLVED,
-                  admin_ips=["x"]), title="15 имён не резолвятся — блок предупреждений"),
+                  admin_ips=["10.8.1.2"]), title="15 имён не резолвятся — блок предупреждений"),
 ]

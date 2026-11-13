@@ -72,8 +72,10 @@ async def screen(br, services, key: str = ""):
     from awgbot.bot.screens import mail as mail_screen
     agent = mail_screen.agent_of_event()
     if agent is not None:
-        # сервер: ящик и его итоги — у модуля почты агента, одной пачкой
-        got = await mail_screen.section(agent)
+        # сервер: ящик и его итоги — у модуля почты агента, одной пачкой; итог проверки ящика до
+        # записи (мастер) — из данных диалога смотрящего
+        from awgbot.bot.screens import bridge
+        got = await mail_screen.section(agent, await mail_screen.draft_of(bridge.get("state")))
         resume_on = got.held.get_bool("email.resume_enabled", True) if br.has.email_resume else None
         addr = got.address if br.has.email_resume else ""
         return (texts.settings_email_text(got.acc, got.last, br, resume_on, addr),

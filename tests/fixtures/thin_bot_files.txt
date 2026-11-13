@@ -26,6 +26,7 @@ awgbot/bot/handlers/client/home.py
 awgbot/bot/handlers/fleetacts.py
 awgbot/bot/handlers/restorerun.py
 awgbot/bot/handlers/rfaccess.py
+awgbot/bot/handlers/settings/fwacts.py
 awgbot/bot/handlers/settings/migprep.py
 awgbot/bot/handlers/settings/migration.py
 awgbot/bot/handlers/settings/slotcards.py
@@ -53,6 +54,8 @@ awgbot/bot/texts/refusals/backups.py
 awgbot/bot/texts/refusals/common.py
 awgbot/bot/texts/refusals/configs.py
 awgbot/bot/texts/refusals/devices.py
+awgbot/bot/texts/refusals/firewall.py
+awgbot/bot/texts/refusals/health.py
 awgbot/bot/texts/refusals/identity.py
 awgbot/bot/texts/refusals/mail.py
 awgbot/bot/texts/refusals/migration.py

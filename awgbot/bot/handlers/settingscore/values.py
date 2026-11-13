@@ -109,7 +109,6 @@ def _validate_server_value(key: str, raw: str) -> tuple[bool, str]:
 async def _receive_text(message: Message, state: FSMContext, services, hooks: Hooks,
                         key: str, sec: str) -> None:
     from awgbot.bot.sections import conf
-    from awgbot.domain.services import ServiceError
     raw = (message.text or "").strip()
     if key == "email.resume_address":
         from awgbot.infra import mail
@@ -117,17 +116,28 @@ async def _receive_text(message: Message, state: FSMContext, services, hooks: Ho
             await reask(message, services, state, texts.EMAIL_BAD_ADDRESS)
             return
     elif key == "app.firewall.ssh_allow":
-        # Вайтлист не «значение настройки», а список: пишет его сервис —
-        # он же проверяет каждый адрес и перевыставляет таблицу.
-        held = await conf.read(services, ["app.firewall.ssh_allow"])
-        before = list(held.get("app.firewall.ssh_allow", []) or [])
+        # Вайтлист не «значение настройки», а список: пишет его модуль фильтра агента от
+        # приславшего — он же проверяет каждый адрес, перевыставляет таблицу и даёт слово шлюзам
+        # (bot/screens/firewall); бот лишь делит ввод на записи.
+        import html
+        from awgbot.bot.errors import spoken
+        from awgbot.bot.screens import firewall as fws
+        from awgbot.proto.errors import ApiError
+        entries = fws.entries_of(raw)
+        problem = fws.input_problem(entries)
+        if problem is not None:
+            # как строка отказа (`error_line`): экранировано без кавычек
+            await reask(message, services, state, f"⚠️ {html.escape(problem, quote=False)}")
+            return
         try:
-            after = await call(services.firewall_allow_add, raw)
-        except ServiceError as e:
+            added = await fws.allow_add(fws.agent_of_event(), entries)
+        except ApiError as e:
+            if not spoken(e):
+                raise
             await reask(message, services, state, error_line(e))
             return
         await state.clear()
-        added = [x for x in after if x not in before] or [raw]
+        added = added or [raw]
         from awgbot.bot.lists.snapshot import snap_codes
         from awgbot.bot.texts.settings.inputs import SSH_ADDED_TITLE, SSH_SHOWN
         await after_input(message, services, hooks, sec,

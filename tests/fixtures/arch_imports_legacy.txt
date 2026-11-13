@@ -85,7 +85,6 @@ awgbot.bot.handlers.settingscore.actions -> awgbot.domain.services
 awgbot.bot.handlers.settingscore.actions -> awgbot.infra.mail
 awgbot.bot.handlers.settingscore.actions -> awgbot.infra.sshd
 awgbot.bot.handlers.settingscore.email -> awgbot.infra.mail
-awgbot.bot.handlers.settingscore.values -> awgbot.domain.services
 awgbot.bot.handlers.settingscore.values -> awgbot.domain.services.traffic.bonus
 awgbot.bot.handlers.settingscore.values -> awgbot.infra.mail
 awgbot.bot.keyboards.admin -> awgbot.agent.blocks

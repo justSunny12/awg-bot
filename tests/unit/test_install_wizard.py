@@ -91,7 +91,7 @@ def test_chat_buttons_match_what_the_bot_handles():
     from awgbot.bot.callbacks import SetCB
     from awgbot.runtime.fwterm import fw_cb as _fw_cb
     # Бот эти кнопки больше не рисует (из чата таймера нет), но их колбэки
-    # по-прежнему ведёт _firewall_action по ключам confirm / rollback.
+    # по-прежнему ведёт firewall_action по ключам confirm / rollback.
     assert _fw_cb("confirm") == SetCB(sec="fw", act="do", key="confirm").pack()
     assert _fw_cb("rollback") == SetCB(sec="fw", act="do", key="rollback").pack()
 

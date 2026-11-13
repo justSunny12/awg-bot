@@ -4,7 +4,8 @@
   него собран над агентом (одной пачкой экрана почты); «🗑 Отключить» — тоже действие агента;
 - смена порта SSH из чата — действие `sshaccess.port_change` в журнале агента, раздел после неё —
   над агентом;
-- действие фильтра (включение) идёт прежним путём, а раздел после него собран над агентом.
+- действие фильтра (включение) — действие модуля фильтра агента от нажавшего, раздел после него —
+  над агентом.
 
 Цена ошибки: мост, который не видит клиента агента в данных события, молча рисует раздел прежним
 слоем — байты те же, но экран держит прежний слой живым; действие мимо журнала — кто отключил ящик
@@ -43,9 +44,9 @@ def spied(monkeypatch):
     built: list[str] = []
     real_mail, real_fw = mails.section, fws.view
 
-    async def mail_spy(agent):
+    async def mail_spy(agent, *args):
         built.append("mail")
-        return await real_mail(agent)
+        return await real_mail(agent, *args)
 
     async def fw_spy(agent, bot_username=""):
         built.append("fw")
@@ -80,10 +81,10 @@ async def test_the_port_change_is_journaled_and_the_section_after_it_is_built_ov
     assert spied == ["fw", "fw", "fw"], "приглашение, приём и раздел после смены — над агентом"
 
 
-async def test_a_filter_action_goes_the_old_way_and_the_section_after_it_over_the_agent(services, chat, spied):
+async def test_a_filter_action_goes_to_the_agent_and_the_section_after_it_over_the_agent(services, chat, spied):
     host = _FwHost(allow=["203.0.113.5"], raw_allow=["203.0.113.5"])
     host.install(services)
     await chat.press(SetCB(sec="fw", act="do", key="on").pack())
-    assert host.st["enabled"] is True                 # включил прежний слой (подмена сервиса)
-    assert _journal(services) == []
+    assert host.st["enabled"] is True                 # включил модуль фильтра агента (подмена тела)
+    assert _journal(services) == [(f"telegram:{config.ADMIN_ID}", "firewall.enable")]
     assert spied == ["fw"]

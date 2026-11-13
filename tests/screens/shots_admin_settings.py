@@ -309,27 +309,48 @@ BRANCHES = [
 ]
 
 
+def _trial_end(outcome: str, ended_by: str | None = None):
+    """Итог проверки входа №3 ответом модуля фильтра: включение фильтра с двумя адресами, начата из
+    терминала; `ended_by` — канал того, кто её снял."""
+    from awgbot.agent.firewall.model import By, TrialEnd
+    return TrialEnd(id=3, outcome=outcome, kind="on", allow=list(_FW_ALLOW["raw_allow"]), was=None, now=None,
+                    by=By(channel="terminal", user="admin"),
+                    ended_by=By(channel=ended_by, user="") if ended_by else None, msg=0, told=False,
+                    until=_iso(NOW))
+
+
 def _trial_rollback(outcome: str):
-    """Ответ сервиса на «Откатить сейчас»: проверка входа №3 (включение фильтра
-    с двумя адресами, начата из терминала) и её исход — тексты настоящие."""
-    from awgbot.domain import fwtrial
-    from awgbot.domain.notices import firewall as notes
-    rec = {"id": 3, "allow": list(_FW_ALLOW["raw_allow"]), "was": None, "seconds": 180,
-           "by": {"channel": fwtrial.SSH, "user": "admin"}, "msg": 0}
-    if outcome == fwtrial.ROLLED:
-        rec["ended_by"] = {"channel": fwtrial.BOT}       # откат — этим нажатием кнопки
-    return lambda trial_id=0: {"rolled": outcome == fwtrial.ROLLED, "loud": outcome == fwtrial.ROLLED,
-                               "toast": notes.rollback_toast(outcome), "text": notes.trial_outcome(outcome, rec)}
+    """Ответ модуля фильтра на «Откатить сейчас» под сообщением проверки №3: откат этим нажатием
+    (итог ещё не сообщался) или её прежний итог — тексты настоящие."""
+    from awgbot.agent.firewall.model import RolledBack
+    rolled = outcome == "rolled"
+    end = _trial_end(outcome, "chat" if rolled else None)          # откат — этим нажатием кнопки
+    return {"firewall.rollback": lambda trial=0, user="": RolledBack(end=end, fresh=rolled)}
 
 
 def _trial_confirm(outcome: str):
-    """Ответ сервиса на «✅ Подтвердить» под сообщением той же проверки №3."""
-    from awgbot.domain import fwtrial
-    from awgbot.domain.notices import firewall as notes
-    rec = {"id": 3, "allow": list(_FW_ALLOW["raw_allow"]), "was": None, "seconds": 180,
-           "by": {"channel": fwtrial.SSH, "user": "admin"}, "msg": 0}
-    return lambda trial_id=0: {"confirmed": outcome == fwtrial.CONFIRMED, "loud": True,
-                               "toast": notes.confirm_toast(outcome), "text": notes.trial_outcome(outcome, rec)}
+    """Ответ модуля фильтра на «✅ Подтвердить» под сообщением той же проверки №3 (она идёт)."""
+    from awgbot.agent.firewall.model import By, Trial
+    trial = Trial(id=3, kind="on", allow=list(_FW_ALLOW["raw_allow"]), was=None, seconds=180, until=_iso(NOW),
+                  by=By(channel="terminal", user="admin"), msg=0)
+    return {"firewall.trial": lambda: trial, "firewall.last": lambda: None,
+            "firewall.confirm": lambda trial=0: _trial_end(outcome)}
+
+
+def _refuse_entry(entry: str):
+    """Отказ модуля фильтра: запись не адрес, не подсеть и не имя."""
+    def boom(*_a, **_k):
+        from awgbot.proto.errors import ApiError
+        raise ApiError("failed", {"why": "entry", "entry": entry})
+    return boom
+
+
+def _core_refuses(op: str, code: str, detail: str):
+    """Отказ службы хоста в ответе модуля фильтра: её операция, вид отказа и её слова."""
+    def boom(*_a, **_k):
+        from awgbot.proto.errors import ApiError
+        raise ApiError("unavailable", {"via": "core", "op": op, "code": code, "why": "", "detail": detail})
+    return boom
 
 
 def _fw_with(extra: dict | None = None, agent: dict | None = None, **over):
@@ -393,19 +414,19 @@ SSH = [
     Shot("adm.set.fw.on.empty", role="admin", press=[SetCB(sec="fw")], data=_fw(enabled=True, present=True),
          title="SSH-доступ: фильтр включён, адресов нет — выключить можно"),
     Shot("adm.set.fw.confirm", role="admin", press=[SetCB(sec="fw", act="do", key="confirm", val="3")],
-         data=_fw_with({"firewall_trial_confirm": _trial_confirm("confirmed")}, enabled=True, present=True,
+         data=_fw_with(agent=_trial_confirm("confirmed"), enabled=True, present=True,
                        trial=120, **_FW_ALLOW),
          title="«✅ Подтвердить» под сообщением проверки входа: итог новым сообщением, проверка убрана"),
     Shot("adm.set.fw.confirm.expired", role="admin", press=[SetCB(sec="fw", act="do", key="confirm", val="3")],
-         data=_fw_with({"firewall_trial_confirm": _trial_confirm("expired")}, enabled=False, present=True,
+         data=_fw_with(agent=_trial_confirm("expired"), enabled=False, present=True,
                        **_FW_ALLOW),
          title="«✅ Подтвердить» после срока: изменения не применены"),
     Shot("adm.set.fw.rollback", role="admin", press=[SetCB(sec="fw", act="do", key="rollback", val="3")],
-         data=_fw_with({"firewall_trial_rollback": _trial_rollback("rolled")}, enabled=False, present=True,
+         data=_fw_with(agent=_trial_rollback("rolled"), enabled=False, present=True,
                        trial=120, **_FW_ALLOW),
          title="«Откатить сейчас» под сообщением проверки входа: итог новым сообщением, проверка убрана"),
     Shot("adm.set.fw.rollback.late", role="admin", press=[SetCB(sec="fw", act="do", key="rollback", val="3")],
-         data=_fw_with({"firewall_trial_rollback": _trial_rollback("confirmed")}, enabled=True, present=True,
+         data=_fw_with(agent=_trial_rollback("confirmed"), enabled=True, present=True,
                        **_FW_ALLOW),
          title="«Откатить сейчас» после подтверждения: ничего не откатывается, сообщение — итогом"),
     Shot("adm.set.fw.rollback.old", role="admin", press=[SetCB(sec="fw", act="do", key="rollback")],
@@ -413,15 +434,16 @@ SSH = [
          title="«Откатить сейчас» без номера проверки (сообщение прежнего выпуска): только «Скрыть», ничего не откатывается"),
     Shot("adm.set.fw.add.bad", role="admin",
          press=[SetCB(sec="fw", act="edit", key="app.firewall.ssh_allow")], text="мусор",
-         data=_fw_with({"firewall_allow_add": _raise("service", "«мусор» не адрес, не подсеть и не имя")}),
+         data=_fw_with(agent={"firewall.allow_add": _refuse_entry("мусор")}),
          title="адрес: не адрес — отказ, ввод открыт"),
     Shot("adm.set.fw.del.stale", role="admin", press=[SetCB(sec="fw", act="do", key="del", val="5")],
          data=_fw(**_FW_ALLOW), title="убрать адрес: список изменился — номер вне списка"),
     Shot("adm.set.fw.unknown", role="admin", press=[SetCB(sec="fw", act="do", key="чего-то-нет")],
          data=_fw(), title="неизвестное действие раздела — кнопка устарела"),
     Shot("adm.set.fw.on.fail", role="admin", press=[SetCB(sec="fw", act="do", key="on")],
-         data=_fw_with({"firewall_enable": _raise("runtime", "nft: Operation not permitted")}, **_FW_ALLOW),
-         title="включить фильтр: отказ nft — «Не вышло», раздел перерисован"),
+         data=_fw_with(agent={"firewall.enable": _core_refuses("host_put", "failed", "nft: Operation not permitted")},
+                       **_FW_ALLOW),
+         title="включить фильтр: служба хоста таблицу не поставила — её словами, раздел перерисован"),
     Shot("adm.set.fw.owner", role="admin", press=[SetCB(sec="fw")],
          data=_fw(owner="generator", owner_detail="managed by ansible", owner_files=["/etc/ssh/sshd_config"]),
          title="SSH-доступ: конфигом sshd владеет другой процесс"),

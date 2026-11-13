@@ -17,9 +17,11 @@ from awgbot.bot.handlers.common import call, edit, send_menu, card_is_from_main,
 log = logging.getLogger("awgbot.handlers.settings")
 
 # ── рендер экранов ───────────────────────────────────────────────────────────
-async def _screen(sec: str, services, key: str = ""):
+async def _screen(sec: str, services, key: str = "", *, bot=None, chat_id: int = 0):
     """(text, markup) ролевого раздела sec; общие разделы обеих ролей — в
-    bot/sections/ (sections.screen), сюда они не приходят.
+    bot/sections/ (sections.screen), сюда они не приходят. `bot` и `chat_id` —
+    бот и чат нажатия (раздел «🛡 SSH-доступ» берёт из них имя бота для ссылки
+    и страницу списка); не названы — из данных текущего события.
 
     Корутина, а не обычная функция: разделы «rt» ходят в БД и в
     self_check (тот при холодном кэше запускает ip/ipset/iptables). Синхронный
@@ -60,6 +62,13 @@ async def _screen(sec: str, services, key: str = ""):
                     kb.settings_server(d["blocked"]))
         return texts.migration_prepare_intro(d), kb.migration_prepare_confirm()
     if sec == "fw":
+        # над агентом события: раздел одной пачкой, страница списка — чата смотрящего; вне события —
+        # прежний слой
+        from awgbot.bot.screens import bridge, firewall as fws
+        agent = fws.agent_of_event()
+        if agent is not None:
+            chat = chat_id or int(getattr(bridge.get("event_chat"), "id", 0) or 0)
+            return fws.parts(await fws.view(agent, await fws.bot_name(bot or bridge.get("bot"))), chat)
         st = await call(services.firewall_screen)
         from awgbot.bot import paging
         return texts.settings_firewall_text(st), kb.settings_firewall(
@@ -154,7 +163,7 @@ async def gateways_screen(services, chat_id: int = 0):
 
 
 async def _render(cb: CallbackQuery, sec: str, services, key: str = ""):
-    text, markup = await _screen(sec, services, key)
+    text, markup = await _screen(sec, services, key, bot=cb.bot, chat_id=cb.message.chat.id)
     await edit(cb, text, markup)
 
 
@@ -162,7 +171,7 @@ async def _render_nav(cb: CallbackQuery, sec: str, services, key: str = ""):
     """Раздел после диалога settingscore — через edit_nav: запасной путь edit()
     (сообщение удалено или слишком старое) шлёт новое, и оно обязано стать
     живым меню, иначе в чате два меню."""
-    text, markup = await _screen(sec, services, key)
+    text, markup = await _screen(sec, services, key, bot=cb.bot, chat_id=cb.message.chat.id)
     await edit_nav(cb, services, text, markup)
 
 

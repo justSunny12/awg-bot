@@ -7,6 +7,9 @@ mailwizard.py — мастер подключения почтового ящи�
 send_menu роли, чтобы прежний экран погас). Сообщение с паролем удаляется до
 любой проверки — в чате он не остаётся; вопросы и ответы человека трекаются и
 убираются при показе раздела, остаётся только итог.
+
+Последний шаг у сервера — над модулем почты агента (bot/screens/mail.connect); у шлюза модуля почты
+на проводе нет — его ящик ведёт прежний слой.
 """
 from __future__ import annotations
 
@@ -52,6 +55,13 @@ def register(router, *, cancel_kb, done) -> dict:
     async def _finish(message: Message, state: FSMContext, services, password: str):
         data = await state.get_data()
         await state.clear()
+        from awgbot.bot.screens import mail as mail_screen
+        agent = mail_screen.agent_of_event()
+        if agent is not None:
+            # сервер: проверка, запись и проверка записанного — модулем почты агента от приславшего;
+            # итог неудачной проверки до записи остаётся в данных диалога для шапки раздела
+            await done(message, services, await mail_screen.connect(agent, state, data, password))
+            return
         acc = mail.MailAccount(login=data["email_address"], password=password,
                                imap_host=data["imap_host"], imap_port=int(data["imap_port"]),
                                smtp_host=data["smtp_host"], smtp_port=int(data["smtp_port"]))

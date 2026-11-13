@@ -18,7 +18,7 @@ from awgbot.bot.inputs import PORT_MAX, parse_uint
 
 log = logging.getLogger("awgbot.handlers.settings")
 from ._router import router
-from .render import _render, _screen, _shared
+from .render import _render, _shared
 
 # ── свой DNS-резолвер: три решения ───────────────────────────────────────────
 # Выше do_action по той же причине, что и остальные специфичные обработчики:
@@ -65,6 +65,13 @@ from .migprep import migration_port_ask, migration_port_received  # noqa: E402,F
 # а действие с проверками (занят ли порт, принял ли sshd). Обработчики — над
 # клиентом агента (sshport.py); импорт здесь держит их место в порядке регистрации.
 from .sshport import ssh_port_ask, ssh_port_received, ssh_port_finisher_action  # noqa: E402,F401
+
+
+# ── действия раздела «🛡 SSH-доступ» ────────────────────────────────────────
+# Фильтр снаружи, снятие адреса из списка, кнопки проверки входа — над клиентом агента (fwacts.py).
+# Импорт здесь — после финишера порта (у него свои ключи того же раздела) и раньше общего
+# do_action (тот ловит любой act == "do").
+from .fwacts import firewall_action  # noqa: E402,F401
 
 
 # ── ввод значения (FSM) ──────────────────────────────────────────────────────
@@ -121,94 +128,3 @@ async def _routing_provision(cb: CallbackQuery, services) -> None:
     # «🛰 Шлюзы» так и скажет — перезапуск по кнопке, сейчас или позже.
     await send_menu(cb.message, services, texts.routing_provisioned(tail), kb.restart_now_or_later())
 
-
-async def _firewall_action(cb: CallbackQuery, callback_data: SetCB, services) -> None:
-    """Действия раздела «Доступ по SSH». Из чата всё применяется сразу, без
-    пробы со сроком: чат от SSH не зависит, и любое действие отменяется той же
-    кнопкой. Пробу начинает команда терминала (`awg-bot firewall setup`); под её
-    сообщением в чате два действия — confirm («Подтвердить») и rollback («Откатить
-    сейчас»), кнопки несут номер пробы; те же действия есть в терминале. Итог пробы приходит новым
-    сообщением со звуком и с одной кнопкой «Скрыть», сообщение о её начале при
-    этом уходит. Кнопка отката, нажатая после конца пробы, ничего не откатывает:
-    сообщение тихо правится тем, чем проба кончилась на самом деле. Кнопки под
-    сообщением прежнего выпуска (без номера пробы) идущую пробу не трогают."""
-    key, val = callback_data.key, callback_data.val
-    try:
-        if key == "on":
-            await call(services.firewall_enable)
-            await cb.answer(texts.FIREWALL_ON_ALERT, show_alert=True)
-        elif key == "off":
-            await call(services.firewall_disable)
-            await cb.answer("Фильтр снят")
-        elif key in ("confirm", "rollback"):
-            act = services.firewall_trial_confirm if key == "confirm" else services.firewall_trial_rollback
-            done = await call(act, parse_uint(val) or 0)
-            await cb.answer(done["toast"])
-            text = done["text"]
-            if not text:
-                # кнопка без номера проверки — под сообщением прежнего выпуска: действия за ней нет
-                try:
-                    await cb.message.edit_reply_markup(reply_markup=kb.hide_only())
-                except Exception:                             # noqa: BLE001
-                    pass
-                return
-            if not done["loud"]:
-                # итог этой проверки уже приходил: под сообщением кнопка отката осталась по
-                # ошибке — оно тихо заменяется итогом, ничего не откатывается
-                await edit(cb, text, kb.hide_only())
-                return
-            # итог — новым сообщением со звуком (правка беззвучна); сообщение проверки — прочь
-            await cb.message.answer(text, reply_markup=kb.hide_only())
-            try:
-                await cb.message.delete()
-            except Exception:                                 # noqa: BLE001 — слишком старое: хотя бы без кнопок
-                await edit(cb, text, kb.hide_only())
-            return
-        elif key == "del":
-            # val — номер записи в списке (см. keyboards.settings_firewall).
-            # Список мог измениться с момента отрисовки: тогда честно скажем,
-            # а не удалим соседа по сдвинувшемуся номеру.
-            allow = (await _fw_state(cb, services)).get("raw_allow", [])
-            num, _dot, tag = (val or "").partition(".")
-            idx = parse_uint(num)
-            if idx is None or idx >= len(allow) or tag != kb.entry_tag(allow[idx]):   # без метки — не наша кнопка
-                await cb.answer(ui.Toast.list_changed, show_alert=True)
-                text, markup = await _fw_screen(cb, services)
-                await edit(cb, text, markup)
-                return
-            entry = allow[idx]
-            await call(services.firewall_allow_remove, entry)
-            await cb.answer(ui.toast(f"{entry} убран"))
-        else:
-            await cb.answer(ui.Toast.stale, show_alert=True)
-            return
-    except ServiceError as e:
-        await cb.answer(ui.toast(e), show_alert=True)
-        if key in ("confirm", "rollback"):
-            return                                        # проверка идёт дальше: её сообщение и кнопки остаются
-    except Exception as e:                                # noqa: BLE001
-        log.warning("firewall %s: %s", key, e)
-        await cb.answer(ui.toast(f"Не вышло: {e}"), show_alert=True)
-        if key in ("confirm", "rollback"):
-            return
-    text, markup = await _fw_screen(cb, services)
-    await edit(cb, text, markup)
-
-
-async def _fw_state(cb: CallbackQuery, services) -> dict:
-    """Вид раздела «🛡 SSH-доступ»: у агента события — его пачкой (bot/screens/firewall), вне
-    события — прежним слоем."""
-    from awgbot.bot.screens import firewall as fws
-    agent = fws.agent_of_event()
-    if agent is None:
-        return await call(services.firewall_screen)
-    me = await cb.bot.me()
-    return await fws.view(agent, str(me.username or ""))
-
-
-async def _fw_screen(cb: CallbackQuery, services):
-    """(текст, клавиатура) раздела после действия; вид — как у `_fw_state`."""
-    from awgbot.bot.screens import firewall as fws
-    if fws.agent_of_event() is None:
-        return await _screen("fw", services)
-    return fws.parts(await _fw_state(cb, services), cb.message.chat.id)

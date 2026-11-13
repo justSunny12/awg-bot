@@ -12,24 +12,41 @@
 не превращается в «выключено».
 
 Строка «⚠️ Не резолвятся» ведёт на полный список ссылкой на бота — имя бота даёт вызывающий
-(из `getMe` своего бота).
+(из `getMe` своего бота, `bot_name`).
+
+Адрес в список («➕ Адрес») добавляет модуль фильтра (`allow_add`): он же разбирает каждую запись и
+отказывает на первой негодной, перевыставляет таблицу и даёт слово шлюзам. Бот только делит ввод на
+записи и сверяет то, чего договор не несёт: пустой ввод (слова прежние) и запись длиннее предела
+договора — её разбирает сам тем же разбором, что модуль, чтобы назвать её прежними словами.
 """
 from __future__ import annotations
 
 import logging
 from typing import Any, Final
 
-from awgbot.agent.firewall.model import FwState
+from awgbot.agent.firewall.model import Added, FwState
 from awgbot.agent.sshaccess.model import PortFact, SshdOwner
 from awgbot.bot import keyboards as kb
 from awgbot.bot import paging, texts
 from awgbot.bot.screens import bridge
+from awgbot.bot.texts.refusals import firewall as words
+from awgbot.common.nets import classify
 from awgbot.proto.errors import ApiError
 
 log = logging.getLogger("awgbot.bot.screens.firewall")
 
 MODULES: Final = frozenset({"firewall", "sshaccess"})   # без них (гостевой экземпляр) раздела нет
 SCREEN: Final = "fw"                                     # имя списка адресов у листания
+ENTRY_MAX: Final = 253                                   # запись списка входа — предел договора (`Entry`)
+EMPTY: Final = "пусто: жду адрес, подсеть или имя"
+
+
+async def bot_name(bot: Any) -> str:
+    """Имя бота для ссылки «Не резолвятся» — из `getMe` (aiogram помнит ответ); бота нет — пусто."""
+    if bot is None:
+        return ""
+    me = await bot.me()
+    return str(me.username or "")
 
 
 def agent_of_event() -> Any | None:
@@ -88,4 +105,40 @@ async def screen(agent: Any, chat_id: int, bot_username: str = "") -> tuple[str,
     return parts(await view(agent, bot_username), chat_id)
 
 
-__all__ = ["MODULES", "agent_of_event", "compose", "parts", "screen", "view"]
+# ── «➕ Адрес» ─────────────────────────────────────────────────────────────────
+def entries_of(raw: str) -> list[str]:
+    """Записи ввода — через запятые и пробелы, без повторов, в порядке ввода."""
+    out: list[str] = []
+    for tok in str(raw).replace(",", " ").split():
+        if tok not in out:
+            out.append(tok)
+    return out
+
+
+def input_problem(entries: list[str]) -> str | None:
+    """Что с вводом не так до обращения к агенту (простой текст) или `None` (см. шапку)."""
+    if not entries:
+        return EMPTY
+    if any(len(e) > ENTRY_MAX for e in entries):
+        # длиннее предела договора — разбор здесь, по порядку ввода: первая негодная — прежними словами
+        for e in entries:
+            try:
+                classify(e)
+            except ValueError as err:
+                return words.entry_words(e, str(err))
+    return None
+
+
+async def allow_add(agent: Any, entries: list[str]) -> list[str]:
+    """Добавить записи в список действием модуля от приславшего; ответ — что добавлено (уже бывшие в
+    списке пропущены). Таблицу служба хоста не поставила — настройка записана, строка в журнал:
+    таблицу доставит сверка."""
+    got: Added = await agent.firewall.allow_add(entries)
+    r = got.refused
+    if r is not None:
+        log.warning("firewall: %s", words.host_words(r.op, r.code, r.why, r.detail))
+    return list(got.entries)
+
+
+__all__ = ["EMPTY", "ENTRY_MAX", "MODULES", "agent_of_event", "allow_add", "bot_name", "compose", "entries_of",
+           "input_problem", "parts", "screen", "view"]

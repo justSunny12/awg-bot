@@ -204,11 +204,11 @@ LISTS = [
     # ── SSH-доступ: имена, которые не резолвятся ───────────────────────────
     Shot("adm.list.fwunres.screen", role="admin", press=[SetCB(sec="fw")],
          data=_fw(enabled=True, present=True, allow=[], raw_allow=_FW_NAMES, unresolved=_FW_NAMES,
-                  admin_ips=["x"], bot_username="test_bot"),
+                  admin_ips=["10.8.1.2"], bot_username="test_bot"),
          title="«🛡 SSH-доступ»: 15 имён не резолвятся — «и ещё 3» ссылкой"),
     Shot("adm.list.fwunres", role="admin", steps=[_MAIN, ("press", SetCB(sec="fw")), ("start", "list-fwunres")],
          data=_fw(enabled=True, present=True, allow=[], raw_allow=_FW_NAMES, unresolved=_FW_NAMES,
-                  admin_ips=["x"], bot_username="test_bot"),
+                  admin_ips=["10.8.1.2"], bot_username="test_bot"),
          title="все имена, которые не резолвятся, — имена в 64 знака экранированы"),
     Shot("adm.list.fwunres.empty", role="admin", start="list-fwunres", data=_fw(),
          title="все имена резолвятся — пустое состояние словами"),

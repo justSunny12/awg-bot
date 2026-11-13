@@ -318,6 +318,12 @@ def _mail_fails(services):
 def _awg_restart_fails(services):
     who = _restarts(services)
     services.restart_service = _raise("runtime", "awg-quick: интерфейс не поднялся")
+
+    def refuse():
+        # служба хоста не перезапустила AWG: её ответ — в отказе модуля здоровья
+        from awgbot.proto.errors import ApiError
+        raise ApiError("unavailable", {"via": "core", "detail": "awg-quick: интерфейс не поднялся"})
+    services.agent.health.restart_awg = refuse
     return who
 
 

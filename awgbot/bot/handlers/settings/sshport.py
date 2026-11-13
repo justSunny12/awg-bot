@@ -37,14 +37,9 @@ SEC = "fw"
 CTX = f"set_{SEC}"
 
 
-async def _bot_name(bot: Any) -> str:
-    """Имя бота для ссылки «Не резолвятся» — из `getMe` (aiogram помнит ответ)."""
-    me = await bot.me()
-    return str(me.username or "")
-
-
 async def _view(agent: Any, bot: Any) -> dict[str, Any]:
-    return await fws.view(agent, await _bot_name(bot))
+    # имя бота для ссылки «Не резолвятся» — из `getMe` (aiogram помнит ответ)
+    return await fws.view(agent, await fws.bot_name(bot))
 
 
 def _owner_refusal(st: dict[str, Any], listening: int | None) -> tuple[str, Any]:

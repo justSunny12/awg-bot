@@ -16,7 +16,7 @@ from awgbot.bot.handlers.common import call
 
 log = logging.getLogger("awgbot.handlers.settings")
 from ._router import router
-from .inputs import _firewall_action, _migration_prepare, _routing_provision
+from .inputs import _migration_prepare, _routing_provision
 from .render import _shared
 
 PROMOTED_RESTART_DELAY_S = 60                 # финал переезда: перезапуск сам, если кнопку не нажали
@@ -105,9 +105,6 @@ async def do_action(cb: CallbackQuery, callback_data: SetCB, services):
     if await _shared(cb, callback_data, services):
         return
     key = callback_data.key
-    if callback_data.sec == "fw":
-        await _firewall_action(cb, callback_data, services)
-        return
     if callback_data.sec == "rt" and key == "provision":
         await _routing_provision(cb, services)
         return

@@ -142,6 +142,10 @@ TERMINAL_ACTS: Final[Mapping[str, frozenset[str]]] = {
 #   шлюза при включении, обновление списков сейчас, развёртывание обвязки, переключение трафика на
 #   слот рукой (сверку наборов после выключателя доступа делает реакция модуля настроек).
 # - слоты шлюзов: подпись, предпочтительный слот, тумблер «SMB в туннеле».
+# - фильтр входа из «🛡 SSH-доступ»: включение, выключение, адрес в список и из списка, подтверждение и
+#   откат проверки входа (слово шлюзам, «SMB в туннеле», своя правка настроек, итог снятой пробы —
+#   в теле); перезапуск AWG сервера (сверка метки старта и блокировок — в теле); запись ящика почты
+#   мастером подключения.
 BOT_ACTS: Final = frozenset({
     "backups.phrase_set",
     "backups.restore_drop",
@@ -151,6 +155,12 @@ BOT_ACTS: Final = frozenset({
     "devices.handover",
     "devices.handover_regenerate",
     "devices.rename",
+    "firewall.allow_add",
+    "firewall.allow_remove",
+    "firewall.confirm",
+    "firewall.disable",
+    "firewall.enable",
+    "firewall.rollback",
     "gw.answer",
     "gw.lan_domains",
     "gw.own_sync",
@@ -160,6 +170,7 @@ BOT_ACTS: Final = frozenset({
     "gw.ssh_allow_remove",
     "gw.ssh_filter_put",
     "gw.ssh_port_change",
+    "health.restart_awg",
     "identity.claim",
     "identity.label_put",
     "migration.cancel",
@@ -168,6 +179,7 @@ BOT_ACTS: Final = frozenset({
     "migration.start",
     "notify.mail.check",
     "notify.mail.forget",
+    "notify.mail.put",
     "notify.mail.send_test",
     "routing.domain_remove",
     "routing.domains_add",

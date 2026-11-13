@@ -5947,9 +5947,9 @@ IMAP и SMTP отвечают, вход выполнен
 > press set:fw:do:чего-то-нет:
 ~! Кнопка устарела — открой раздел заново
 
-### adm.set.fw.on.fail — включить фильтр: отказ nft — «Не вышло», раздел перерисован
+### adm.set.fw.on.fail — включить фильтр: служба хоста таблицу не поставила — её словами, раздел перерисован
 > press set:fw:do:on:
-~! Не вышло: nft: Operation not permitted
+~! таблица файервола: служба хоста отказала (failed) — nft: Operation not permitted
 = edit #1
 🛡 <b>SSH-доступ</b>
 
@@ -8986,7 +8986,7 @@ NASPi — 🟢 Активен
 Адреса для SSH-доступа (фильтр): 15 адресов — убрать: «➖» ниже
 
 <b>Предупреждения:</b>
-⚠️ Не резолвятся: <code>h0.example</code>, <code>h1.example</code>, <code>h2.example</code>, <code>h3.example</code>, <code>h4.example</code>, <code>h5.example</code>, <code>h6.example</code>, <code>h7.example</code>, <code>h8.example</code>, <code>h9.example</code>, <code>h10.example</code>, <code>h11.example</code> [+3]
+⚠️ Не резолвятся: <code>h0.example</code>, <code>h1.example</code>, <code>h2.example</code>, <code>h3.example</code>, <code>h4.example</code>, <code>h5.example</code>, <code>h6.example</code>, <code>h7.example</code>, <code>h8.example</code>, <code>h9.example</code>, <code>h10.example</code>, <code>h11.example</code> <a href="https://t.me/test_bot?start=list-fwunres">и ещё 3</a>
   [🅿️ Порт | set:fw:edit:port:] [➕ Адрес | set:fw:edit:app.firewall.ssh_allow:]
   [➖ h0.example | set:fw:do:del:0.68e4d2ce]
   [➖ h1.example | set:fw:do:del:1.5120d5a7]

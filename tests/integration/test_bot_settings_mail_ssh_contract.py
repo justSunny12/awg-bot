@@ -1,7 +1,7 @@
 """Действия «✉️ E-mail» и «🅿️ Порт» с провода класса `bot` (настоящий агент в процессе).
 
 - проверка записанного ящика, тестовое письмо, отключение ящика и смена порта входа открыты боту;
-  запись ящика и действия фильтра входа — нет (вокруг них прежний слой делает своё);
+  такт писем с кодом и письмо модулей агента — нет (их зовут только модули);
 - действие администратора из чата — в журнале действий от `telegram:<номер>` нажавшего, отказ —
   тоже; повтор нажатия под тем же ключом второй раз не исполняется;
 - пользователю и постороннему действия ящика и порта закрыты (`denied{role}`), в журнал не идут;
@@ -25,8 +25,7 @@ pytestmark = pytest.mark.integration
 
 ADMIN, USER = 4242, 5150
 OPENED = {"notify.mail.check", "notify.mail.send_test", "notify.mail.forget", "sshaccess.port_change"}
-CLOSED = {"notify.mail.put", "firewall.enable", "firewall.disable", "firewall.allow_add", "firewall.allow_remove",
-          "firewall.confirm", "firewall.rollback"}
+CLOSED = {"notify.mail.send", "notify.mail.resume_tick"}
 
 
 def _journal(services) -> list[tuple[str, str, str]]:

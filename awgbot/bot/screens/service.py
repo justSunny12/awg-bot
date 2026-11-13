@@ -7,13 +7,20 @@
 идёт» — стадия `running` (прежнее слово состояния — «running», не идёт — пусто),
 «переезд настроен» — стадия не `off` (второй интерфейс и его подсеть заданы). Готовность
 идёт экрану только пока переезд идёт, число двойников — только пока не идёт, как прежде.
+
+«🔁 Перезапуск AWG» сервера — действие модуля здоровья (`restart_awg`): сверку метки старта и
+блокировок после перезапуска делает его тело.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Final
 
+from awgbot.bot.texts.refusals import health as health_words
+from awgbot.proto.errors import ApiError
+
 RUNNING: Final = "running"
+HEALTH: Final = "health"                       # модуль здоровья у клиента агента (у шлюза его на проводе нет)
 
 
 @dataclass(frozen=True)
@@ -38,4 +45,19 @@ async def migration(agent: Any) -> dict[str, Any]:
             "progress": shown if running else None, "orphans": 0 if running else len(orphans)}
 
 
-__all__ = ["MigrationProgress", "RUNNING", "migration"]
+def restarts_awg(agent: Any) -> bool:
+    """У клиента агента есть модуль здоровья: перезапуск AWG — его действием."""
+    return agent is not None and HEALTH in getattr(agent, "modules", ())
+
+
+async def restart_awg(agent: Any) -> tuple[bool, str]:
+    """Перезапустить службу AWG от нажавшего: (ок, причина отказа). Отказ модуля — не перезапущено,
+    причина — ответ службы хоста (как у прежней обёртки: любой отказ модуля — итогом, не сбоем)."""
+    try:
+        await agent.health.restart_awg()
+    except ApiError as e:
+        return False, health_words.restart_why(e.data)
+    return True, ""
+
+
+__all__ = ["HEALTH", "MigrationProgress", "RUNNING", "migration", "restart_awg", "restarts_awg"]

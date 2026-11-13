@@ -239,6 +239,28 @@ class _FwHost:
         agent.sshaccess.owner = self.ssh_owner
         agent.sshaccess.port_busy = lambda port: "nginx" if port == 8080 else ""
         agent.sshaccess.port_change = lambda port: Port(self.port(port))
+        # действия раздела — тоже модулем фильтра агента: кнопки меняют то же состояние
+        agent.firewall.allow_add = self.agent_add
+        agent.firewall.allow_remove = self.agent_remove
+        agent.firewall.enable = lambda: self.turn(True)
+        agent.firewall.disable = self.agent_off
+
+    def agent_add(self, entries, *_a, **_k):
+        from awgbot.agent.firewall.model import Added
+        before = list(self.st["raw_allow"])
+        self.add(" ".join(entries))
+        return Added(entries=[e for e in self.st["raw_allow"] if e not in before])
+
+    def agent_remove(self, entries, *_a, **_k):
+        from awgbot.agent.firewall.model import Removed
+        for entry in entries:
+            self.remove(entry)
+        return Removed(allow=list(self.st["raw_allow"]), trial=None)
+
+    def agent_off(self, *_a, **_k):
+        from awgbot.agent.firewall.model import Off
+        self.turn(False)
+        return Off(trial=None)
 
 
 def _fw(**over):
@@ -275,6 +297,7 @@ def _restarts(services):
     who = _people(services)
     services.restart_service = lambda: None
     services.restart_bot = lambda: None
+    services.agent.health.restart_awg = lambda: None     # перезапуск AWG сервера — модулем здоровья агента
     return who
 
 

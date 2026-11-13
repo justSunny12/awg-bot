@@ -141,3 +141,48 @@ def ssh_port_changed(old: int, new: int) -> str:
 
 FIREWALL_ON_ALERT = ("Фильтр включён: снаружи — только адреса из списка, из туннеля — устройства "
                      "администратора. Проверь вход новым подключением")
+
+
+# ── проверка входа: итог под кнопками «✅ Подтвердить» и «↩️ Откатить сейчас» ──
+# Слова итога — общие с уведомлениями о пробе (render/firewall); здесь — итог из ответа модуля
+# фильтра (`TrialEnd`): канал действия договора — тем ключом, каким его пишет запись пробы.
+
+TRIAL_NONE = "Проверки входа нет — она уже завершена"
+_CHANNEL_KEY = {"terminal": "ssh", "chat": "bot", "api": "api"}
+
+
+def _channel(by) -> str:
+    return _CHANNEL_KEY.get(by.channel, by.channel)
+
+
+def trial_end_text(end) -> str:
+    """Итог проверки входа по ответу модуля (под ним — «Скрыть»); итога нет — «проверки нет»."""
+    from awgbot.render import firewall as fr
+    if end is None:
+        return TRIAL_NONE
+    if end.outcome == "confirmed":
+        return fr.trial_confirmed(fr.by_words(_channel(end.by), end.by.user), fr.changes(list(end.allow), end.was))
+    back = fr.returned(end.now)                       # к чему вернулись — по факту на конец пробы
+    if end.outcome == "rolled":
+        return fr.trial_rolled(fr.cancelled(_channel(end.ended_by) if end.ended_by is not None else None), back)
+    if end.outcome == "expired":
+        return fr.trial_expired(back)
+    if end.outcome == "cut":
+        return fr.trial_cut(back)
+    return TRIAL_NONE
+
+
+def trial_confirm_toast(outcome: str) -> str:
+    """Всплывашка на нажатие «Подтвердить»."""
+    if outcome == "confirmed":
+        return "Изменения подтверждены"
+    if outcome in ("expired", "cut"):
+        return "Изменения не применены"
+    return "Проверка входа уже завершена"
+
+
+def trial_rollback_toast(outcome: str) -> str:
+    """Всплывашка на нажатие «Откатить сейчас»."""
+    if outcome == "rolled":
+        return "Изменения отменены"
+    return "Проверка входа уже завершена"
