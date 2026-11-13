@@ -13,9 +13,44 @@ from awgbot.common import config
 
 log = logging.getLogger(__name__)
 
+# сколько такт живости ждёт запись слова в сокет пары, прежде чем идти дальше (к такту кворума)
+WORDS_WAIT_S = 2.0
+
 
 def setup_reserve_jobs(scheduler, services, bot) -> None:
     from awgbot.bot.notifier import send_notifications
+
+    # Слова паре идут рядом с тактом, а не внутри него. Когда вторая сторона пропала, а буфер сокета
+    # пары полон (поток событий журнала), запись слова ждёт сокет до срока отправки — и такт кворума,
+    # который стоит в этом же задании следом, ждал вместе с ней: отрезанный сервер терял право записи
+    # на полминуты позже положенного. Обычно слово уходит за миллисекунды, и такт дожидается его, как
+    # прежде (порядок «слова — затем кворум» тот же); не ушло за WORDS_WAIT_S — такт идёт дальше, слово
+    # дописывается своей задачей, а пока она не кончилась, новые слова этого вида не ставятся.
+    aside: dict[str, asyncio.Task] = {}
+
+    async def _aside(name: str, make) -> None:
+        prev = aside.get(name)
+        if prev is not None and not prev.done():
+            return
+        from awgbot.bot import bgtask
+        task = aside[name] = bgtask.spawn(make(), name=f"rsv-{name}")
+        await asyncio.wait({task}, timeout=WORDS_WAIT_S)
+
+    async def _pair_words(ping: bool) -> None:
+        from awgbot.runtime import pairlink
+        try:
+            if ping:
+                await pairlink.send("ping", {"n": services.reserve_ping_nonce()})
+        except Exception as e:                           # noqa: BLE001
+            log.warning("резерв: такт живости: %s", e)
+        try:
+            # `st` второй стороне по смене тела (направления, здоровье, рычаг, пакет) — не только в начале сессии
+            if pairlink.online():
+                body = await asyncio.to_thread(services.reserve_st_if_changed)
+                if body is not None and not await pairlink.send("st", body):
+                    await asyncio.to_thread(services.reserve_st_sent_reset)
+        except Exception as e:                           # noqa: BLE001
+            log.warning("резерв: st по смене: %s", e)
 
     async def job_liveness():
         try:
@@ -25,25 +60,15 @@ def setup_reserve_jobs(scheduler, services, bot) -> None:
             if notes:
                 await send_notifications(bot, notes)
             from awgbot.runtime import pairlink
-            if act == "ping":
-                await pairlink.send("ping", {"n": services.reserve_ping_nonce()})
-            elif act == "down":
+            if act == "down":
                 # линк молчит, а TCP сессии полуоткрыт: сам он до keepalive ядра не умрёт,
                 # и слова уходили бы в никуда — сессию закрываем, следующая начнётся с st
-                await pairlink.drop_session()
+                await _aside("drop", pairlink.drop_session)
             elif act == "up":
                 pairlink.wake()                           # клиенту канала не досиживать отступ: линк ожил
+            await _aside("words", lambda: _pair_words(act == "ping"))
         except Exception as e:                           # noqa: BLE001
             log.warning("резерв: такт живости: %s", e)
-        try:
-            # `st` второй стороне по смене тела (направления, здоровье, рычаг, пакет) — не только в начале сессии
-            from awgbot.runtime import pairlink
-            if pairlink.online():
-                body = await asyncio.to_thread(services.reserve_st_if_changed)
-                if body is not None and not await pairlink.send("st", body):
-                    await asyncio.to_thread(services.reserve_st_sent_reset)
-        except Exception as e:                           # noqa: BLE001
-            log.warning("резерв: st по смене: %s", e)
         try:
             # гостевой канал шлюзов основы: живость по сторонам зоны, слово state — действия
             # исполняет rsvactions (решения о переезде — у кворума, его такт — в живости пары)

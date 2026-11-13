@@ -125,3 +125,54 @@ async def test_a_failing_tick_does_not_break_the_job(services, rsv, wired, monke
     monkeypatch.setattr(services, "reserve_liveness_tick", lambda now=None: ticks.append(1) or [])
     await wired.jobs["rsv_liveness"][0]()
     assert ticks == [1], "следующий такт после отказа не пошёл"
+
+
+async def test_a_word_stuck_in_the_pair_socket_does_not_hold_the_quorum_tick(services, rsv, wired, monkeypatch):
+    """Вторая сторона пропала, буфер сокета пары полон: запись слова ждёт сокет. Такт кворума стоит в
+    том же задании следом — он идёт дальше через короткий срок, а не вместе со словом; пока слово
+    дописывается, новые слова не ставятся и задание не ждёт вовсе; ушло — слова идут как прежде."""
+    import asyncio
+
+    from awgbot.runtime import quorum as rq
+    rc.pair_row(services)
+    stuck, sent, ticks = asyncio.Event(), [], []
+
+    async def send(kind, body=None):
+        sent.append(kind)
+        await stuck.wait()                                # сокет не принимает
+        return True
+
+    async def tick(svc, act):
+        ticks.append(len(sent))
+    monkeypatch.setattr(pairlink, "send", send)
+    monkeypatch.setattr(rq, "tick", tick)
+    monkeypatch.setattr(jobs, "WORDS_WAIT_S", 0.05)
+    monkeypatch.setattr(services, "reserve_liveness_tick", lambda now=None: ("ping", []))
+    fn = wired.jobs["rsv_liveness"][0]
+    await asyncio.wait_for(fn(), 2)
+    assert sent == ["ping"] and ticks == [1], "такт кворума не дождался своего хода за словом паре"
+    monkeypatch.setattr(jobs, "WORDS_WAIT_S", 60)         # слово ещё пишется: задание его не ждёт вовсе
+    await asyncio.wait_for(fn(), 2)
+    assert sent == ["ping"] and ticks == [1, 1], "при недописанном слове поставлено второе"
+    stuck.set()
+    await asyncio.sleep(0.05)
+    await asyncio.wait_for(fn(), 2)
+    assert sent.count("ping") == 2 and len(ticks) == 3, "после ушедшего слова пробы не возобновились"
+
+
+async def test_words_to_the_pair_still_go_before_the_quorum_tick(services, rsv, wired, monkeypatch):
+    from awgbot.runtime import quorum as rq
+    rc.pair_row(services)
+    order = []
+
+    async def send(kind, body=None):
+        order.append(kind)
+        return True
+
+    async def tick(svc, act):
+        order.append("quorum")
+    monkeypatch.setattr(pairlink, "send", send)
+    monkeypatch.setattr(rq, "tick", tick)
+    monkeypatch.setattr(services, "reserve_liveness_tick", lambda now=None: ("ping", []))
+    await wired.jobs["rsv_liveness"][0]()
+    assert order[0] == "ping" and order[-1] == "quorum", order
