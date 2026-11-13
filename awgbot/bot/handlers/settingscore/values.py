@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
+from awgbot.bot import store
 from awgbot.bot import ui
 from awgbot.bot import texts
 from awgbot.bot.callbacks import SetCB
@@ -36,7 +37,7 @@ async def start_edit(cb: CallbackQuery, services, hooks: Hooks, state: FSMContex
         prompt = texts.email_ask_resume_address(await call(services.email_resume_address))
         await state.update_data(ctx_kind=f"set_{email_sec.ID}", ctx_ref=0, ask_msg=cb.message.message_id)
         await edit(cb, prompt, email_sec.resume_prompt_kb(hooks.br))
-        await call(services.db.add_content_msg_id, cb.message.chat.id, cb.message.message_id)
+        await call(store.of(services).add_content_msg_id, cb.message.chat.id, cb.message.message_id)
         await cb.answer()
         return True
     elif key == bonus.SETTING:
@@ -230,7 +231,7 @@ async def receive_value(message: Message, state: FSMContext, services, hooks: Ho
                         default_sec: str) -> None:
     data = await state.get_data()
     key, sec = data.get("key"), data.get("sec", default_sec)
-    await call(services.db.add_content_msg_id, message.chat.id, message.message_id)
+    await call(store.of(services).add_content_msg_id, message.chat.id, message.message_id)
     if key in texts.SETTINGS_TEXT:
         await _receive_text(message, state, services, hooks, key, sec)
         return

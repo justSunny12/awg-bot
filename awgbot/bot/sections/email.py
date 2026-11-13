@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from aiogram.types import InlineKeyboardMarkup
 
+from awgbot.bot import store
 from awgbot.bot import texts
 from awgbot.bot import ui
 from awgbot.bot.handlers.common import call
@@ -121,7 +122,7 @@ async def _resume_self(ctx):
         else:
             note = texts.settings_changed(key, old, mailbox)
     # приглашение снова станет экраном раздела: из служебных долой
-    await call(ctx.services.db.remove_content_msg_id, ctx.cb.message.chat.id, ctx.cb.message.message_id)
+    await call(store.of(ctx.services).remove_content_msg_id, ctx.cb.message.chat.id, ctx.cb.message.message_id)
     await ctx.cb.answer()
     return note
 

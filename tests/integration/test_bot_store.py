@@ -369,15 +369,11 @@ def test_the_nightly_job_lives_with_the_bot_and_keeps_its_terms():
     assert jobs.log.name == "awgbot.runtime.scheduler.listsnap", "строки такта сменили имя журнала"
 
 
-# Обращения к следам интерфейса через базу сервисов, оставшиеся в боте: файлы, которые
-# переводит своя порция (настройки). Перечень закрыт в обе стороны.
+# Обращения к следам интерфейса через базу сервисов, оставшиеся в боте: их нет. Перечень закрыт
+# в обе стороны — новое обращение через базу роняет тест.
 _UI_OPS = ("get_nav_message_id", "nav_touch", "set_nav_message_id", "pop_nav_history", "add_content_msg_id",
            "remove_content_msg_id", "pop_content_msg_ids")
-LEFT = {
-    "awgbot/bot/handlers/settingscore/actions.py": 1,
-    "awgbot/bot/handlers/settingscore/values.py": 2,
-    "awgbot/bot/sections/email.py": 1,
-}
+LEFT: dict[str, int] = {}
 
 
 def _db_ui_calls(path: Path) -> int:

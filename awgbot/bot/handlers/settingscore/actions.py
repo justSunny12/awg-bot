@@ -7,6 +7,7 @@ from typing import Callable
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, FSInputFile, Message
 from awgbot.bot import keyboards as kb
+from awgbot.bot import store
 from awgbot.bot import ui
 from awgbot.bot import texts
 from awgbot.bot.states import BackupPassphrase
@@ -87,7 +88,7 @@ async def port_received(message: Message, state: FSMContext, services, hooks: Ho
     from awgbot.infra import sshd
     from awgbot.domain.gwssh import SshOwnerRefusal
     raw = (message.text or "").strip()
-    await call(services.db.add_content_msg_id, message.chat.id, message.message_id)
+    await call(store.of(services).add_content_msg_id, message.chat.id, message.message_id)
     port = parse_uint(raw, 1, PORT_MAX)
     if port is None or not sshd.valid_port(port):
         await reask(message, services, state, "⚠️ Порт — число от 1 до 65535, попробуй ещё раз")
