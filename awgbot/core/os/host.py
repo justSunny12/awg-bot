@@ -2,7 +2,8 @@
 
 Правила запуска:
 - только перечисленные программы, скрипты поставки и названные помощники (`programs.py`), всегда
-  списком аргументов — оболочки нет, строка от соседа командой стать не может;
+  списком аргументов — оболочки нет, строка от соседа командой стать не может; программа, которую
+  `ip netns exec` запустит в пространстве, — тоже из перечня;
 - окружение — своё: системный `PATH` и локаль `C` (вывод разбирается одинаково
   на любом хосте); что нужно программе сверх этого, называет вызывающий;
 - срок называется при каждом запуске, умолчания нет; не уложилась — программа
@@ -35,6 +36,7 @@ import subprocess
 from dataclasses import dataclass
 from typing import IO, Callable, Collection, Final, Mapping, Protocol, Sequence
 
+from awgbot.core.os.ipexec import netns_inner
 from awgbot.core.os.programs import PATH_ENV, PROGRAMS
 from awgbot.proto.errors import ApiError, clip
 
@@ -69,6 +71,10 @@ class Host(Protocol):
         """Имена в каталоге; каталога нет — пусто."""
     def mkdir(self, path: str, *, mode: int = 0o755) -> None:
         """Каталог есть (один уровень: каталог над ним обязан быть). Уже есть — не трогается."""
+    def chmod(self, path: str, mode: int) -> None:
+        """Права файла или каталога — ровно `mode` (и у того, что уже было); пути нет — `FileNotFoundError`."""
+    def rmdir(self, path: str) -> bool:
+        """Удалить пустой каталог; `False` — его и не было; в нём что-то есть — `OSError`."""
     def mode(self, path: str) -> int | None:
         """Права файла (биты доступа) — чтобы подмена чужого конфига их сохранила; файла нет — `None`."""
     def link(self, path: str) -> str | None:
@@ -251,6 +257,18 @@ class LinuxHost:
         finally:
             os.close(fd)
 
+    def chmod(self, path: str, mode: int) -> None:
+        absolute(path)
+        os.chmod(path, mode)
+
+    def rmdir(self, path: str) -> bool:
+        absolute(path)
+        try:
+            os.rmdir(path)
+        except FileNotFoundError:
+            return False
+        return True
+
     def mode(self, path: str) -> int | None:
         absolute(path)
         try:
@@ -370,6 +388,9 @@ def program_of(argv: Sequence[str], programs: Collection[str], scripts: Sequence
     if "/" not in head:
         if head not in programs:
             raise ValueError(f"программы {head!r} нет в перечне core/os/programs.py")
+        inner = netns_inner(argv) if head == "ip" else None
+        if inner is not None:
+            program_of(argv[inner:], programs, ())
         return head
     if os.path.normpath(head) != head or not (head in helpers or any(head.startswith(folder) for folder in scripts)):
         raise ValueError(f"скрипт {head!r} не из каталогов поставки")

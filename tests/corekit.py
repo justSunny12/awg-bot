@@ -55,10 +55,11 @@ _GUEST_INACTIVE = Done(3, "inactive\n", "")
 class Event:
     """Шаг журнала подставного хоста.
 
-    `kind` — `run`, `write`, `place`, `remove` или `mkdir`. У запуска — `argv`, `stdin`,
-    `env` (ровно то, что назвал вызывающий, без системного `PATH` и локали) и
-    `timeout`; у записи — `path`, `data`, `mode`; у закладки — ещё `owner`
-    (`(uid, gid)` или `None`); у удаления — `path`; у каталога — `path` и `mode`."""
+    `kind` — `run`, `write`, `place`, `remove`, `mkdir`, `chmod` или `rmdir`. У запуска —
+    `argv`, `stdin`, `env` (ровно то, что назвал вызывающий, без системного `PATH` и
+    локали) и `timeout`; у записи — `path`, `data`, `mode`; у закладки — ещё `owner`
+    (`(uid, gid)` или `None`); у удаления — `path`; у каталога и смены прав — `path` и
+    `mode`; у удаления каталога — `path`."""
     kind: str
     argv: tuple[str, ...] = ()
     stdin: bytes | None = None
@@ -89,6 +90,7 @@ class FakeHost:
         self.events: list[Event] = []
         self.files: dict[str, File] = {}
         self.dirs: set[str] = set()
+        self.dir_modes: dict[str, int] = {}                   # права каталогов, созданных или сменённых здесь
         self.links: dict[str, str] = {}
         self.owners: dict[str, int] = {}
         # каталог подставного хоста → каталог настоящего диска (или функция, называющая его в момент
@@ -212,7 +214,37 @@ class FakeHost:
         if path in self.files:
             raise FileExistsError(errno.EEXIST, "File exists", path)
         self.events.append(Event("mkdir", path=path, mode=mode))
+        if path not in self.dirs:
+            self.dir_modes[path] = mode
         self.dirs.add(path)
+
+    def chmod(self, path: str, mode: int) -> None:
+        """Права файла (`files`) или каталога (`dirs`, права — в `dir_modes`); пути нет —
+        `FileNotFoundError`, как у настоящего."""
+        absolute(path)
+        if path in self.files:
+            self.files[path].mode = mode
+        elif path in self.dirs:
+            self.dir_modes[path] = mode
+        else:
+            raise FileNotFoundError(errno.ENOENT, "No such file or directory", path)
+        self.events.append(Event("chmod", path=path, mode=mode))
+
+    def rmdir(self, path: str) -> bool:
+        """Пустой каталог из `dirs` — прочь; в нём файл или каталог — `OSError` ENOTEMPTY;
+        на месте каталога файл — `NotADirectoryError`; каталога нет — `False`."""
+        absolute(path)
+        self.events.append(Event("rmdir", path=path))
+        if path in self.files:
+            raise NotADirectoryError(errno.ENOTDIR, "Not a directory", path)
+        if path not in self.dirs:
+            return False
+        inside = path.rstrip("/") + "/"
+        if any(p.startswith(inside) for p in (*self.files, *self.dirs)):
+            raise OSError(errno.ENOTEMPTY, "Directory not empty", path)
+        self.dirs.discard(path)
+        self.dir_modes.pop(path, None)
+        return True
 
     def mode(self, path: str) -> int | None:
         absolute(path)

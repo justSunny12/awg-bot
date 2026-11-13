@@ -646,21 +646,20 @@ def test_the_jobs_registry_is_shared_by_the_whole_core(tmp_path):
     assert J.KEEP_S == 3600.0
 
 
-# ── зонды кворума: `zone.quo_*` (скрипт quorum-probe-setup.sh) ───────────────
+# ── зонды кворума: `zone.quo_*` (служба хоста, `core/zone/quo`) ────────────────
 #
-# Цена ошибки: закрытый ключ зонда в аргументах или окружении скрипта — виден в
-# `ps`; файл конфига, читаемый не только root или оставшийся после прогона, —
+# Цена ошибки: закрытый ключ зонда в аргументах или окружении программы — виден в
+# `ps`; файл конфига, читаемый не только root или оставшийся после отказа, —
 # ключ лежит на диске; параметр протокола или Endpoint с переводом строки —
 # лишняя директива в конфиге, который awg-quick исполнит от root; каталог
-# конфигов не по форме — `--wipe` чистит не тот каталог; отказ скрипта,
-# принятый за успех, — голоса нет, а бот считает зонд поднятым.
+# конфигов не по роли — стирание чистит не тот каталог; отказ, принятый за
+# успех, — голоса нет, а агент считает зонд поднятым.
 
-QUO = SCRIPTS + "quorum-probe-setup.sh"
 QSTATE = "/var/lib/awg-core"
-QTMP = QSTATE + "/zone"
 QENV = Z.QuoEnv("server", 8789)   # type: ignore[arg-type]
-QENV_VARS = {"QUO_NS": Z.QUO_NS, "QUO_CONF_DIR": Z.QUO_DIRS["server"], "QUO_PORT": "8789"}
 QKEY = "Q" * 43 + "="                           # закрытый ключ зонда (DUMMY по форме)
+QDIR = Z.QUO_DIRS["server"]
+QNSP = f"/run/netns/{Z.QUO_NS}"
 
 
 def _probe(**kw):
@@ -671,8 +670,9 @@ def _probe(**kw):
     return Probe(**args)   # type: ignore[arg-type]
 
 
-def _quo_runs(zn):
-    return [e for e in zn.runs() if e.argv[0] == QUO]
+def _world(zn, **kw):
+    from tests.quokit import QuoWorld
+    return QuoWorld(zn.host, **kw)
 
 
 def test_the_probe_config_is_the_server_text_with_the_preshared_key():
@@ -725,80 +725,75 @@ def test_a_probe_option_out_of_shape_is_refused_before_any_file(z, opt, path):
     assert z.host.events == []
 
 
-@pytest.mark.parametrize("call, args, extra", [
-    (lambda zn: zn.quo_status(QENV), ("--status",), {}),
-    (lambda zn: zn.quo_down(QENV, "awgqar"), ("--down", "awgqar"), {}),
-    (lambda zn: zn.quo_wipe(QENV), ("--wipe",), {}),
-], ids=["status", "down", "wipe"])
-def test_each_probe_mode_gets_exactly_its_arguments_environment_and_time(z, call, args, extra):
-    """Окружение режима зондов — ровно пространство, каталог и порт вызова,
-    без путей и подсетей зоны; скрипт — из каталога поставки core."""
+@pytest.mark.parametrize("call, limit", [
+    (lambda zn: zn.quo_status(QENV), Z.READ_S),
+    (lambda zn: zn.quo_up(QENV, "awgqah", _probe(), None), Z.SCRIPT_S),
+    (lambda zn: zn.quo_down(QENV, "awgqar"), Z.SCRIPT_S),
+    (lambda zn: zn.quo_wipe(QENV), Z.SCRIPT_S),
+], ids=["status", "up", "down", "wipe"])
+def test_each_probe_operation_runs_in_the_probe_namespace_within_its_time(z, call, limit):
+    """Операция зондов — программы хоста в пространстве зондов роли, без окружения
+    и без скрипта; срок первой программы — срок операции (класс договора), у
+    следующих — остаток."""
+    _world(z)
+    z.host.files[QNSP] = File(b"", 0o644)
     call(z.zone)
-    (run,) = _quo_runs(z)
-    assert run.argv == (QUO, *args), run.argv
-    assert dict(run.env) == {**QENV_VARS, **extra}, dict(run.env)
-    assert run.timeout == (Z.READ_S if args[0] == "--status" else Z.SCRIPT_S) and run.stdin is None
-    assert not z.script_runs(), "режим зондов ушёл в скрипт зоны"
+    runs = z.runs()
+    assert runs and limit - 1 < runs[0].timeout <= limit and all(0 < r.timeout <= limit for r in runs), \
+        [r.timeout for r in runs]
+    assert all(dict(r.env) == {} for r in runs), "окружение у программ зондов"
+    assert not z.script_runs() and not any("/" in r.argv[0] for r in runs), "операция зондов ушла в скрипт"
+    assert any(r.argv[:4] == ("ip", "netns", "exec", Z.QUO_NS) for r in runs), [r.argv for r in runs]
 
 
-def test_up_hands_the_probe_by_a_private_file_and_removes_it_after_the_run(z):
-    """Конфиг с ключом зонда — файлом каталога core (0700), сам файл 0600 и
-    лежит ровно на время прогона; в аргументах — только путь, в окружении —
-    только имя интерфейса."""
-    seen = {}
-
-    def script(argv, stdin):
-        f = z.host.files.get(argv[2])
-        seen["file"] = (f.data.decode(), f.mode) if f else None
-        return Done(0, "up: ok\n", "")
-    z.host.on((QUO,), script)
+def test_up_keeps_the_key_only_in_the_private_files_of_the_role_directory(z):
+    """Ключ зонда — только в конфиге каталога роли (0600, каталог 0700) и во
+    временном `.<имя>.setconf` на время `awg setconf`; в аргументах, окружении и
+    каталоге core его нет."""
+    world = _world(z)
     got = z.zone.quo_up(QENV, "awgqah", _probe(), None)
     assert got == Script(True, "up: ok", "up: ok"), got
-    (run,) = _quo_runs(z)
-    path = run.argv[2]
-    assert run.argv[:2] == (QUO, "--up") and path.startswith(QTMP + "/") and path.endswith(".conf"), run.argv
-    assert seen["file"] == (Z.render_probe(_probe()), 0o600), "конфиг зонда до прогона лёг не целиком или не 0600"
-    mk = [e for e in z.host.events if e.kind == "mkdir"]
-    assert [(e.path, e.mode) for e in mk] == [(QTMP, 0o700)], mk
-    assert path not in z.host.files, "временный файл с ключом зонда остался после прогона"
-    assert [e.kind for e in z.host.events] == ["mkdir", "write", "run", "remove"], z.host.kinds()
-    assert dict(run.env) == {**QENV_VARS, "QUO_IF": "awgqah"}, dict(run.env)
-    assert QKEY not in " ".join(run.argv) and not any(QKEY in v for v in run.env.values()), "ключ зонда вне файла"
+    assert z.host.files[f"{QDIR}/awgqah.conf"].data.decode() == Z.render_probe(_probe())
+    assert z.host.files[f"{QDIR}/awgqah.conf"].mode == 0o600 and z.host.dir_modes[QDIR] == 0o700
+    keyed = [e.path for e in z.host.events if e.kind == "write" and QKEY.encode() in (e.data or b"")]
+    assert keyed == [f"{QDIR}/awgqah.conf", f"{QDIR}/.awgqah.setconf"], keyed
+    assert f"{QDIR}/.awgqah.setconf" not in z.host.files, "временный файл с ключом остался"
+    assert not any(p.startswith(QSTATE + "/") for p in z.host.files), "ключ зонда в каталоге core"
+    assert not any(QKEY in " ".join(e.argv) or any(QKEY in v for v in e.env.values()) for e in z.runs()), \
+        "ключ зонда вне файла"
+    assert world.links() == ["awgqah"]
 
 
-@pytest.mark.parametrize("answer", [Done(1, "", "ОШИБКА: интерфейс зонда awgqah не поднялся\n"),
-                                    ApiError("failed", {"cmd": "quorum-probe-setup.sh", "why": "timeout", "tail": ""}),
-                                    ApiError("unavailable", {"cmd": "quorum-probe-setup.sh"})],
-                         ids=["code-1", "timeout", "cannot-start"])
-def test_the_probe_file_is_removed_whatever_the_script_did(z, answer):
-    z.host.on((QUO,), answer)
-    try:
-        z.zone.quo_up(QENV, "awgqah", _probe(), None)
-    except ApiError:
-        pass
-    (run,) = _quo_runs(z)
-    assert run.argv[2] not in z.host.files, "после отказа скрипта файл с ключом зонда остался"
-    assert z.host.kinds()[-1] == "remove", z.host.kinds()
+@pytest.mark.parametrize("answer", [None, "unavailable"], ids=["code-2", "cannot-start"])
+def test_no_key_file_stays_after_a_failed_up(z, answer):
+    from tests.shkit import rule
+    _world(z, rules=(rule("ip link add *", rc=2),))
+    if answer:
+        z.host.on(("ip", "link", "add"), ApiError(answer, {"cmd": "ip"}))
+    got = z.zone.quo_up(QENV, "awgqah", _probe(), None)
+    assert not got.ok and got.how == "" and got.out.endswith("ОШИБКА: интерфейс зонда awgqah не поднялся"), got
+    assert not any(QKEY.encode() in f.data for f in z.host.files.values()), "после отказа файл с ключом зонда остался"
 
 
 def test_the_port_parameter_wins_over_the_port_of_the_environment(z):
     """Порт ответчика той линии (правило выхода таблицы зондов) — параметром;
     не назван — свой порт роли."""
+    world = _world(z)
     z.zone.quo_up(QENV, "awgqah", _probe(), 9911)
-    z.zone.quo_up(QENV, "awgqbr", _probe(), None)
-    first, second = _quo_runs(z)
-    assert (first.env["QUO_PORT"], first.env["QUO_IF"]) == ("9911", "awgqah"), dict(first.env)
-    assert (second.env["QUO_PORT"], second.env["QUO_IF"]) == ("8789", "awgqbr"), dict(second.env)
+    assert z.host.files[f"{QDIR}/awgqah.port"].data == b"9911\n"
+    z.zone.quo_up(QENV, "awgqbr", _probe(allowed="169.254.88.2"), None)
+    assert z.host.files[f"{QDIR}/awgqbr.port"].data == b"8789\n"
+    assert "udp dport { 8789, 9911 }" in world.tables()[-1], world.tables()[-1]
 
 
 @pytest.mark.parametrize("role, want", [("server", Z.QUO_DIRS["server"]), ("gateway", Z.QUO_DIRS["gateway"])])
 def test_the_probe_directory_is_a_core_constant_by_role_not_an_argument(z, role, want):
-    """Каталог конфигов уходит скрипту, а `--wipe` его чистит: агент каталога не
-    называет (запись в произвольный путь ему не положена) — core берёт свой по
-    роли (`QUO_CONF_DIR` окружения — только переопределение стенда)."""
+    """Стирание чистит каталог конфигов: агент каталога не называет (запись в
+    произвольный путь ему не положена) — core берёт свой по роли (`QUO_CONF_DIR`
+    окружения процесса — только переопределение стенда)."""
+    _world(z)
     z.zone.quo_wipe(Z.QuoEnv(role, 8789))   # type: ignore[arg-type]
-    (ev,) = [e for e in z.host.events if e.kind == "run"]
-    assert ev.env["QUO_CONF_DIR"] == want and ev.env["QUO_NS"] == Z.QUO_NS
+    assert [e.path for e in z.host.events if e.kind == "rmdir"] == [want]
     assert want.startswith("/") and ".." not in want
 
 
@@ -811,64 +806,78 @@ def test_a_role_out_of_the_list_is_refused_on_the_wire_before_the_host(tmp_path,
     assert z.host.commands() == []
 
 
-def test_without_the_scripts_directory_probe_modes_are_unavailable_and_nothing_is_written():
+def test_probes_need_no_scripts_directory():
+    """Зонды — у службы хоста целиком: без каталога скриптов поставки они работают,
+    а операции зоны по-прежнему отказывают."""
     zn = _Zone(scripts=None)
-    for call in (lambda: zn.zone.quo_status(QENV), lambda: zn.zone.quo_up(QENV, "awgqah", _probe(), None),
-                 lambda: zn.zone.quo_down(QENV, "awgqah"), lambda: zn.zone.quo_wipe(QENV)):
-        with pytest.raises(ApiError) as ei:
-            call()
-        assert (ei.value.name, ei.value.data) == ("unavailable", {"why": "scripts"}), ei.value
-    assert zn.host.events == [], "без скрипта ключ зонда всё равно лёг на диск"
+    _world(zn)
+    assert zn.zone.quo_up(QENV, "awgqah", _probe(), None).ok
+    assert zn.zone.quo_status(QENV)[0] == KvLine("ns", "present")
+    assert zn.zone.quo_down(QENV, "awgqah").ok and zn.zone.quo_wipe(QENV).ok
+    with pytest.raises(ApiError) as ei:
+        zn.zone.plan(NETS)
+    assert (ei.value.name, ei.value.data) == ("unavailable", {"why": "scripts"}), ei.value
 
 
 def test_probe_status_is_key_value_lines(z):
-    z.host.on((QUO, "--status"), Done(0, "ns=present\nifaces=awgqah awgqar\nhs_awgqah=37\nмусор\nhs_awgqar=never\n", ""))
-    assert z.zone.quo_status(QENV) == (KvLine("ns", "present"), KvLine("ifaces", "awgqah awgqar"),
-                                       KvLine("hs_awgqah", "37"), KvLine("hs_awgqar", "never"))
+    import time
+    from tests.shkit import rule
+    _world(z, links=("awgqah", "awgqar", "eth0"),
+           rules=(rule("awg show awgqah latest-handshakes", out=f"{PUB}\t{int(time.time()) - 37}\n"),))
+    z.host.files[QNSP] = File(b"", 0o644)
+    got = z.zone.quo_status(QENV)
+    assert got[:2] == (KvLine("ns", "present"), KvLine("ifaces", "awgqah awgqar")), got
+    kv = {ln.key: ln.value for ln in got}
+    assert kv["hs_awgqar"] == "never" and 37 <= int(kv["hs_awgqah"]) <= 40 and kv["conf_awgqah"] == "absent", kv
 
 
-@pytest.mark.parametrize("answer, tail", [(Done(2, "", "ОШИБКА: нет netns\n"), "нет netns"),
-                                          (ApiError("failed", {"cmd": "x", "why": "timeout", "tail": ""}), "")],
-                         ids=["code-2", "timeout"])
-def test_a_failed_probe_status_is_refused_with_the_tail(z, answer, tail):
-    z.host.on((QUO, "--status"), answer)
+def test_a_hanging_probe_status_is_refused_with_the_tail(z):
+    z.host.files[QNSP] = File(b"", 0o644)
+    z.host.on(("ip",), ApiError("failed", {"cmd": "ip", "why": "timeout", "tail": ""}))
     with pytest.raises(ApiError) as ei:
         z.zone.quo_status(QENV)
     assert (ei.value.name, ei.value.data.get("cmd"), ei.value.data.get("why")) == ("failed", "quorum-probe-setup.sh",
                                                                                     "script"), ei.value
-    assert tail in ei.value.data.get("tail", ""), ei.value
+    assert ei.value.data.get("tail") == f"скрипт зондов --status не отработал за {int(Z.READ_S)} с", ei.value
 
 
-def test_a_failing_probe_mode_is_not_ok_with_the_output_tail(z):
-    z.host.on((QUO,), Done(1, "a\n", "ОШИБКА: зонд не снялся\n"))
+def test_a_failing_probe_operation_is_not_ok_with_the_output_tail(z):
+    from tests.shkit import rule
+    _world(z, rules=(rule("nft -f -", rc=1, out="a\n", err="Error: syntax\n"),))
+    z.host.files[QNSP] = File(b"", 0o644)
     got = z.zone.quo_down(QENV, "awgqah")
-    assert got.ok is False and got.how == "" and got.out.endswith("ОШИБКА: зонд не снялся"), got
+    assert got.ok is False and got.how == "" and got.out.endswith("ОШИБКА: nft отверг таблицу awg-quo"), got
+    assert got.out.startswith("a\n"), "вывод программ — до ошибок, как у прежнего скрипта"
 
 
 @pytest.mark.parametrize("call, mode", [(lambda zn: zn.quo_up(QENV, "awgqah", _probe(), None), "--up"),
                                         (lambda zn: zn.quo_down(QENV, "awgqah"), "--down"),
                                         (lambda zn: zn.quo_wipe(QENV), "--wipe")], ids=["up", "down", "wipe"])
-def test_a_hanging_probe_script_is_a_result_naming_the_probes_mode_and_time(z, call, mode):
-    z.host.on((QUO,), ApiError("failed", {"cmd": "quorum-probe-setup.sh", "why": "timeout", "tail": ""}))
+def test_a_hanging_probe_operation_is_a_result_naming_the_probes_mode_and_time(z, call, mode):
+    _world(z)
+    z.host.files[QNSP] = File(b"", 0o644)
+    z.host.on(("ip", "netns", "exec"), ApiError("failed", {"cmd": "ip", "why": "timeout", "tail": ""}))
     got = call(z.zone)
     assert got == Script(False, "", f"скрипт зондов {mode} не отработал за {int(Z.SCRIPT_S)} с"), got
 
 
 def test_warnings_of_a_successful_probe_mode_go_to_the_core_journal_as_probes(z, caplog):
+    from tests.shkit import rule
     caplog.set_level(logging.DEBUG, logger="awgbot.core")
-    z.host.on((QUO,), Done(0, "ВНИМАНИЕ: правило выхода не встало\nup: ok\n", ""))
+    _world(z, rules=(rule("nft -f -", out="ВНИМАНИЕ: правило выхода не встало\n", times=1),
+                     rule("nft -f -", rc=1, out="ВНИМАНИЕ: что-то\n")))
     z.zone.quo_up(QENV, "awgqah", _probe(), None)
     warns = [r.getMessage() for r in caplog.records if r.name == "awgbot.core" and r.levelno == logging.WARNING]
     assert warns == ["зонды --up: ВНИМАНИЕ: правило выхода не встало"], warns
     caplog.clear()
-    z.host.on((QUO,), Done(1, "ВНИМАНИЕ: что-то\n", ""))
-    z.zone.quo_wipe(QENV)
+    assert not z.zone.quo_down(QENV, "awgqah").ok
     assert not [r for r in caplog.records if r.levelno == logging.WARNING], "предупреждение при отказе"
 
 
 def test_the_probe_operations_fit_their_classes():
-    """`--status` — чтение класса «применение», режимы — действия класса
-    «скрипт»; срок прогона короче класса, ответ с итогом успевает уйти."""
+    """Состояние — чтение класса «применение», подъём, снятие и стирание —
+    действия класса «скрипт»; срок операции короче класса, ответ с итогом
+    успевает уйти."""
     ops = ops_of(zone_api.Api, "zone")
     assert kind_of(ops["quo_status"]) == "read" and time_ms(ops["quo_status"]) == timeouts.CLASS_MS["apply"]
     for n in ("quo_up", "quo_down", "quo_wipe"):
@@ -876,46 +885,49 @@ def test_the_probe_operations_fit_their_classes():
     assert Z.READ_S * 1000 < timeouts.CLASS_MS["apply"] and Z.SCRIPT_S * 1000 < timeouts.CLASS_MS["script"]
 
 
-def test_two_probes_raised_at_once_each_hand_their_own_config(z):
+def test_two_probes_raised_at_once_each_keep_their_own_config(z):
     """Агент может поднимать зонды разных линий разом (пул исполнителя core
-    многопоточный): скрипт каждого прогона обязан прочитать свой конфиг, а
-    уборка одного прогона — не отнять файл у другого."""
+    многопоточный): у каждого подъёма свой временный интерфейс у хоста и свой
+    конфиг для `awg setconf`, соседний подъём их не трогает."""
+    world = _world(z)
     first_in, go = threading.Event(), threading.Event()
-    seen = {}
+    seen: dict = {}
 
-    def script(argv, stdin):
+    def setconf(argv, stdin):
         name = "awgqah" if not first_in.is_set() else "awgqbr"
         if name == "awgqah":
             first_in.set()
             go.wait(5)
-        f = z.host.files.get(argv[2])
-        seen[name] = f.data.decode() if f else None
-        return Done(0, "up: ok", "")
-    z.host.on((QUO,), script)
-    a, b = _probe(addr="169.254.88.5"), _probe(addr="169.254.88.9")
+        f = z.host.files.get(argv[3])
+        seen[name] = (argv[2], f.data.decode() if f else None)
+        return world._answer(argv, stdin)
+    z.host.on(("awg", "setconf"), setconf)
+    a, b = _probe(addr="169.254.88.5"), _probe(addr="169.254.88.9", allowed="169.254.88.2")
     t = threading.Thread(target=z.zone.quo_up, args=(QENV, "awgqah", a, None))
     t.start()
     assert first_in.wait(5)
     try:
-        z.zone.quo_up(QENV, "awgqbr", b, None)
+        assert z.zone.quo_up(QENV, "awgqbr", b, None).ok
     finally:
         go.set()
         t.join(5)
-    assert seen == {"awgqah": Z.render_probe(a), "awgqbr": Z.render_probe(b)}, \
-        f"конфиг зонда подменён соседним прогоном: {seen}"
+    from awgbot.core.zone.quo.conf import for_setconf
+    assert seen["awgqah"][1] == for_setconf(Z.render_probe(a)) and seen["awgqbr"][1] == for_setconf(Z.render_probe(b)), \
+        f"конфиг зонда подменён соседним подъёмом: {seen}"
+    assert seen["awgqah"][0] != seen["awgqbr"][0], "два подъёма — одно временное имя интерфейса"
+    assert world.links() == ["awgqah", "awgqbr"]
 
 
 def test_probes_go_over_the_wire_for_the_agent(tmp_path):
     """Путь агента целиком: зонд параметрами по проводу, итог — `Script`,
     чтение — строки."""
+    from tests.quokit import QuoWorld
     host = FakeHost(scripts=(SCRIPTS,))
-    host.on((QUO, "--up"), Done(0, "up: ok\n", ""))
-    host.on((QUO, "--status"), Done(0, "ns=present\nifaces=awgqah\n", ""))
+    QuoWorld(host)
     zone = remote(zone_api.Api, "zone", _link(tmp_path, host))
     assert zone.quo_up(QENV, "awgqah", _probe(), 9911) == Script(True, "up: ok", "up: ok")
     assert zone.quo_up(QENV, "awgqah", _probe(psk=None, opts=()), None).ok
-    assert zone.quo_status(QENV) == (KvLine("ns", "present"), KvLine("ifaces", "awgqah"))
-    assert [c[:2] for c in host.commands()] == [(QUO, "--up"), (QUO, "--up"), (QUO, "--status")]
+    assert zone.quo_status(QENV)[:2] == (KvLine("ns", "present"), KvLine("ifaces", "awgqah"))
 
 
 @pytest.mark.parametrize("bad", [dict(priv="DUMMY\nPostUp = id"), dict(peer_pub="DUMMY"), dict(addr="169.254.88.5/32")],

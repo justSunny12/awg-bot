@@ -4,12 +4,13 @@
 #
 # Что нужно от стенда: топология topo.sh (A, B, G1, G2, inet, cA), модуль AmneziaWG, venv (~/venv).
 # Ответчик — tests/lab/quorum_node.py (правило лидера util/quorum на UDP-сокете в пространстве A без
-# Telegram и базы); зонды — install/quorum-probe-setup.sh в пространствах B, G1, G2 (QUO_NS=awg-quo-<узел>:
-# три голосующих на одном хосте).
+# Telegram и базы); зонды — операции службы хоста (core/zone/quo, командой tests/lab/quocli.py) в
+# пространствах B, G1, G2 (QUO_NS=awg-quo-<узел>: три голосующих на одном хосте).
 #
 # Проверяет:
-#   1. --selftest скрипта зондов на модуле стенда: RESULT_SOCKET_AT_HOST=1 (сокет интерфейса, созданного у
-#      хоста и перенесённого в пространство, остаётся у хоста) и RESULT_TUNNEL_PING=1;
+#   1. самопроверка «сокет у хоста» (tests/lab/quoselftest.py) на модуле стенда: RESULT_SOCKET_AT_HOST=1
+#      (сокет интерфейса, созданного у хоста и перенесённого в пространство, остаётся у хоста) и
+#      RESULT_TUNNEL_PING=1;
 #   2. awg0 «Alpha» на A (запись — infra/awg add_peer и ensure_second_address, как у основы): второй адрес
 #      169.254.88.1/26 — отдельной строкой Address сразу после основной, без комментария; пиры-зонды B (.4),
 #      G1 (.5), G2 (.6) — ровно один /32 каждый; правило рельса 4.1.x (probenet) узнаёт зонды и не узнаёт
@@ -38,7 +39,6 @@ HERE="$(cd "$(dirname "$0")/.." && pwd)"; ROOT="$(cd "$HERE/../.." && pwd)"
 USER_="${SUDO_USER:-$(id -un)}"; HOME_="$(getent passwd "$USER_" | cut -d: -f6)"
 PY="${LAB_PY:-$HOME_/venv/bin/python}"
 eval "$(cd "$ROOT" && "$PY" -m tests.lab.pairnode digits)" || exit 1   # QT_* — цифры уровня (LAB_FAST), как у ответчика
-SCRIPT="$ROOT/install/quorum-probe-setup.sh"
 Q=/var/lib/awglab-quo
 A_PUB_IP=203.0.113.5; A_PORT=45871; RESP=169.254.88.1
 declare -A ADDR=([B]=169.254.88.4 [G1]=169.254.88.5 [G2]=169.254.88.6)
@@ -46,11 +46,12 @@ declare -A NODE=([B]=b [G1]=a1 [G2]=a2)
 PIDS=""
 
 fail() { printf 'FAIL: %s\n' "$*"; exit 1; }
-qsh() {       # qsh <узел> <аргументы скрипта> — скрипт зондов в пространстве узла, своё awg-quo
+qsh() {       # qsh <узел> <режим> [аргумент] — зонды службы хоста в пространстве узла, своё awg-quo
     local n="$1"; shift
-    # nsenter --net, не ip netns exec: у того своё пространство монтирования, и `ip netns add` скрипта
+    # nsenter --net, не ip netns exec: у того своё пространство монтирования, и `ip netns add` зондов
     # смонтировал бы файл awg-quo-<узел> только в нём (снаружи — пустой файл, setns — EINVAL)
-    nsenter --net="/run/netns/lab-$n" env QUO_NS="awg-quo-$n" QUO_CONF_DIR="$Q/$n/quo" sh "$SCRIPT" "$@"
+    (cd "$ROOT" && nsenter --net="/run/netns/lab-$n" env QUO_NS="awg-quo-$n" QUO_CONF_DIR="$Q/$n/quo" \
+        PYTHONPATH="$ROOT" "$PY" -m tests.lab.quocli "$@")
 }
 qpy() {       # qpy <пространство> <аргументы quorum_node>
     local ns="$1"; shift
@@ -81,8 +82,8 @@ trap cleanup EXIT
 cleanup
 mkdir -p "$Q/A" "$Q/B" "$Q/G1" "$Q/G2"
 
-# ── 1. самопроверка скрипта зондов на модуле стенда ───────────────────────────────────────────────
-out="$(sh "$SCRIPT" --selftest 2>&1)" || fail "selftest скрипта зондов не прошёл: $out"
+# ── 1. самопроверка «сокет у хоста» на модуле стенда ─────────────────────────────────────────────
+out="$(cd "$ROOT" && PYTHONPATH="$ROOT" "$PY" -m tests.lab.quocli --selftest 2>&1)" || fail "самопроверка зондов не прошла: $out"
 printf '%s\n' "$out" | grep -q 'RESULT_SOCKET_AT_HOST=1' || fail "сокет зонда не остался у хоста: $out"
 printf '%s\n' "$out" | grep -q 'RESULT_TUNNEL_PING=1' || fail "туннель зонда не ожил: $out"
 

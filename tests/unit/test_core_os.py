@@ -575,8 +575,8 @@ def test_fake_host_matches_host_protocol_signatures():
     """Подставной хост — те же методы с теми же сигнатурами, что протокол:
     модуль, проверенный на нём, вызывает настоящий так же."""
     names = [n for n, v in vars(Host).items() if callable(v) and not n.startswith("_")]
-    assert set(names) == {"run", "read", "write", "remove", "exists", "regular", "names", "mkdir", "mode", "link",
-                          "owner", "take", "open", "place"}
+    assert set(names) == {"run", "read", "write", "remove", "exists", "regular", "names", "mkdir", "chmod", "rmdir",
+                          "mode", "link", "owner", "take", "open", "place"}
     for n in names:
         want = inspect.signature(getattr(Host, n))
         assert inspect.signature(getattr(FakeHost, n)) == want, n
@@ -858,11 +858,12 @@ def test_programs_core_may_run_are_exactly_these():
     `smartctl`, `vcgencmd` и `modinfo` — факты о хосте: вердикт SMART, слово
     питания платы, версия модуля ядра AWG. `systemd-run` — только команды
     установщика временным юнитом (они останавливают и сам core) и процесс
-    открытия резерва; `openssl` — только сертификат вебхука гостя. Установщик —
-    помощником, полным путём."""
+    открытия резерва; `openssl` — только сертификат вебхука гостя; `modprobe` и
+    `sysctl` — зонды кворума (модуль AWG, пересылка выключена в их пространстве).
+    Установщик — помощником, полным путём."""
     from awgbot.core.os.programs import PROGRAMS
     assert PROGRAMS == frozenset({"apt-get", "awg", "awg-quick", "avahi-browse", "dig", "dnsmasq", "ip", "ipset", "iptables",
-                                  "modinfo", "nft", "omv-confdbadm", "openssl", "ping", "smartctl", "ss", "sshd",
-                                  "systemctl", "systemd-run", "vcgencmd"}), sorted(PROGRAMS)
+                                  "modinfo", "modprobe", "nft", "omv-confdbadm", "openssl", "ping", "smartctl", "ss",
+                                  "sshd", "sysctl", "systemctl", "systemd-run", "vcgencmd"}), sorted(PROGRAMS)
     from awgbot.core.os import programs
     assert programs.AWG_BOT == "/usr/local/bin/awg-bot" and programs.AWG_BOT not in programs.LAN_HELPERS

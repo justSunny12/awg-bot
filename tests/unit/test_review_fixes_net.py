@@ -2,7 +2,7 @@
 
 - пакет `awgbot.infra.nftguard` отдаёт SET_TG_OUT и TG_OUT4 — рендер таблицы с tg-блоком
   зоны и сбор `collect.zone_tg()` берут их через пакет;
-- install/quorum-probe-setup.sh: порт ответчика каждого стоящего зонда (`<имя>.port`),
+- зонды кворума службы хоста: порт ответчика каждого стоящего зонда (`<имя>.port`),
   выход таблицы `awg_quo` — на порты всех стоящих зондов;
 - отпечатки разделов `quorum` (timing) и `reserve` (peer_name);
 - install/reserve-zone-setup.sh `tg_path_up`: правило к Telegram ищется без /32;
@@ -12,8 +12,9 @@
 - чистые правила: эпоха голосующего по фактам (`Voter.fact`, `raise_to`), смена состава
   кандидата снимает «решено».
 
-Скрипты — прогоном функций под sh/bash с подставными командами в PATH (хосты
-tests/unit/test_quorum_probe_script.py и tests/unit/test_reserve_zone_netmap.py).
+Скрипты — прогоном функций под sh/bash с подставными командами в PATH (хост
+tests/unit/test_reserve_zone_netmap.py); зонды — у службы хоста над подставным хостом
+голосующего (tests/quokit.py).
 
 Цена ошибки: рендер таблицы с tg-блоком падает — файервол хоста резерва не
 перерисовывается вовсе, пока оболочка зоны стоит; зонд к линии второго сервера с другим
@@ -34,7 +35,6 @@ from pathlib import Path
 import pytest
 
 from tests.conftest import fake_cmd
-from tests.unit.test_quorum_probe_script import _Host, _chain, probe_conf
 from tests.unit.test_reserve_zone_netmap import _Zone
 
 pytestmark = pytest.mark.unit
@@ -82,37 +82,63 @@ def test_zone_tg_without_the_veth_gives_nothing(monkeypatch, st):
     assert collect.zone_tg() == {}
 
 
-# ── зонды: порты всех стоящих (скрипт) ──────────────────────────────────────────
+# ── зонды: порты всех стоящих (служба хоста) ─────────────────────────────────
+
+class _Voter:
+    """Хост голосующего (`tests/quokit.py`) и зонды службы хоста над ним."""
+
+    def __init__(self):
+        from awgbot.core.zone.quo.probe import Probes
+        from tests.corekit import FakeHost
+        from tests.quokit import QuoWorld
+        self.host = FakeHost()
+        self.world = QuoWorld(self.host)
+        self.probes = Probes(self.host, "awg-quo")
+
+    def port(self, name):
+        from tests.quokit import DIR
+        f = self.host.files.get(f"{DIR}/{name}.port")
+        return f.data.decode().strip() if f else None
+
+    def tables(self):
+        return self.world.tables()
+
 
 @pytest.fixture()
-def host(tmp_path):
-    return _Host(tmp_path)
+def host():
+    return _Voter()
 
 
-def _up(host, name, resp, **env):
-    f = host.put(f"{name}.in", probe_conf(resp=resp))
-    return host.sh(f'cmd_up "{f}"', QUO_IF=name, **env)
+def _chain(text: str, name: str) -> list[str]:
+    body = text.split(f"chain {name} {{", 1)[1].split("\n    }", 1)[0]
+    return [ln.strip() for ln in body.splitlines() if ln.strip()]
+
+
+def _up(host, name, resp, port=8789):
+    from tests.quokit import DIR, conf
+    return host.probes.up(DIR, port, name, conf(resp=resp), 60.0)
 
 
 OUT = "ip daddr @resp4 udp dport {{ {} }} accept"
 
 
 def test_two_probes_with_different_responder_ports_are_both_let_out(host):
-    assert _up(host, "awgqah", "169.254.88.1/32").returncode == 0
-    r = _up(host, "awgqbh", "169.254.88.65/32", QUO_PORT="9911")
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert (host.conf_dir / "awgqah.port").read_text().strip() == "8789"
-    assert (host.conf_dir / "awgqbh.port").read_text().strip() == "9911", "порт ответчика зонда не записан"
+    assert _up(host, "awgqah", "169.254.88.1/32").code == 0
+    r = _up(host, "awgqbh", "169.254.88.65/32", port=9911)
+    assert r.code == 0, r
+    assert host.port("awgqah") == "8789"
+    assert host.port("awgqbh") == "9911", "порт ответчика зонда не записан"
     out = _chain(host.tables()[-1], "output")
     assert OUT.format("8789, 9911") in out, f"выход таблицы не на порты обоих ответчиков: {out}"
 
 
 def test_down_takes_its_port_out_of_the_table(host):
+    from tests.quokit import DIR
     _up(host, "awgqah", "169.254.88.1/32")
-    _up(host, "awgqbh", "169.254.88.65/32", QUO_PORT="9911")
-    r = host.sh("cmd_down awgqbh")
-    assert r.returncode == 0 and "down: ok" in r.stdout
-    assert not (host.conf_dir / "awgqbh.port").exists(), "порт снятого зонда остался"
+    _up(host, "awgqbh", "169.254.88.65/32", port=9911)
+    r = host.probes.down(DIR, 8789, "awgqbh", 60.0)
+    assert r.code == 0 and "down: ok" in r.out
+    assert host.port("awgqbh") is None, "порт снятого зонда остался"
     out = _chain(host.tables()[-1], "output")
     assert OUT.format("8789") in out, f"порт снятого зонда остался в выходе: {out}"
 
@@ -124,10 +150,11 @@ def test_the_same_port_twice_is_listed_once(host):
 
 
 def test_wipe_takes_every_port_file(host):
+    from tests.quokit import DIR
     _up(host, "awgqah", "169.254.88.1/32")
-    _up(host, "awgqbh", "169.254.88.65/32", QUO_PORT="9911")
-    assert host.sh("cmd_wipe").returncode == 0
-    assert not list(host.d.glob("quorum/*.port")), "после --wipe файлы портов остались"
+    _up(host, "awgqbh", "169.254.88.65/32", port=9911)
+    assert host.probes.wipe(DIR, 60.0).code == 0
+    assert not [p for p in host.host.files if p.endswith(".port")], "после стирания файлы портов остались"
 
 
 # ── отпечатки разделов ──────────────────────────────────────────────────────

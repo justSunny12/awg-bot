@@ -28,42 +28,6 @@
 # Раздел [shell.<файл>.<скрипт>] — вызовы в скриптах поставки: литеральные режимы, режимы из
 # переменных как написаны (dynamic), переменные перед вызовом (env).
 
-# ── сервер и шлюз: зонды кворума ─────────────────────────────────────────────
-
-[scripts."quorum-probe-setup.sh"]
-source = "install/quorum-probe-setup.sh"
-dispatch = '"${1:-}"'
-style = "dash"
-units = []
-self = []
-
-[scripts."quorum-probe-setup.sh".modes]
-"--up" = "зонд по конфигу: пространство, интерфейс, адрес, маршрут, таблица inet awg_quo"
-"--down" = "интерфейс, конфиг и порт зонда прочь; пространство остаётся"
-"--wipe" = "все зонды и пространство прочь"
-"--status" = "key=value: ns, ifaces, hs_<имя>, conf_<имя>"
-"--selftest" = "проверка «сокет у хоста» на модуле ядра этой машины"
-
-[scripts."quorum-probe-setup.sh".env]
-QUO_NS = "имя пространства (awg-quo)"
-QUO_CONF_DIR = "каталог конфигов зондов (по роли)"
-QUO_PORT = "порт ответчика линии"
-QUO_IF = "имя интерфейса для --up"
-QUO_SELFTEST_PORT = "порт пробы --selftest"
-
-[scripts."quorum-probe-setup.sh".exits]
-"0" = "сделано"
-"1" = "отказ (die)"
-"2" = "неверный вызов"
-
-[scripts."quorum-probe-setup.sh".results]
-up = ["ok", "same"]
-down = ["ok"]
-wipe = ["ok"]
-
-[scripts."quorum-probe-setup.sh".reached_by]
-"--selftest" = "человек и сценарий стенда (tests/lab); в поставке вызова нет"
-
 # ── сервер: резолвер пользователей ───────────────────────────────────────────
 
 [scripts."awg-resolver-setup.sh"]
@@ -779,10 +743,6 @@ env = ["GUEST_ADDR", "GUEST_ADMIN", "GUEST_CHANNEL_PORT", "GUEST_DNS", "GUEST_EX
        "GUEST_PROBE_ADDR", "GUEST_PROBE_NET", "GUEST_PROBE_PORT", "GUEST_STORE_MB", "GUEST_UPSTREAMS", "RELAY_TO", "RF_TABLE",
        "RSV_LINKS_DIR", "RSV_RUN", "RSV_STATE_DIR", "RSV_VAR", "RSV_ZONE", "WEBHOOK_PORT", "ZONE_CIDR", "ZONE_POOL",
        "ZONE_RF_CIDR", "ZONE_TG_CIDR"]
-
-[core."awgbot/core/zone/ops.py".calls."quorum-probe-setup.sh"]
-modes = ["--down", "--status", "--up", "--wipe"]
-env = ["QUO_CONF_DIR", "QUO_IF", "QUO_NS", "QUO_PORT"]
 
 # ── скрипты поставки ─────────────────────────────────────────────────────────
 
