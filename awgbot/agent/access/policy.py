@@ -263,12 +263,22 @@ POLICY: Final[Mapping[str, Rule]] = {
     "routing.counts": Rule(roles=USERS, owning="profile", arg="profile"),
     "routing.device_put": Rule(roles=HANDS, owning="device", arg="device"),
     "routing.devices_put": _OWN,                         # пачка — прежнему слою в процессе: цель у неё не одна
+    # пачка одного субъекта: цель — субъект (держатель — свой профиль-держатель), что каждое
+    # устройство его — проверяет тело
+    "routing.subject_put": Rule(roles=HANDS, owning="self", arg="profile", target="profile"),
     "routing.health": Rule(roles=USERS, owning="profile", arg="profile"),
-    "routing.domains": Rule(roles=USERS, owning="profile", arg="profile"),
-    "routing.domains_add": Rule(roles=USERS, owning="profile", arg="profile"),
-    "routing.domain_remove": Rule(roles=USERS, owning="profile", arg="profile"),
-    "routing.domains_clear": Rule(roles=USERS, owning="profile", arg="profile"),
+    # раздел и личный список у держателя — свои, на его профиле-держателе (прежний экран гостя)
+    "routing.domains": Rule(roles=HANDS, owning="self", arg="profile"),
+    "routing.domains_add": Rule(roles=HANDS, owning="self", arg="profile", target="profile"),
+    "routing.domain_remove": Rule(roles=HANDS, owning="self", arg="profile", target="profile"),
+    "routing.domains_clear": Rule(roles=HANDS, owning="self", arg="profile", target="profile"),
     "routing.lists_refresh": _OWN,
+    # что видят экраны профиля: владелец и держатель — свой, администратор — любой
+    "routing.shown": Rule(roles=HANDS, owning="self", arg="profile"),
+    "routing.panel": Rule(roles=HANDS, owning="self", arg="profile"),
+    "routing.grantable": Rule(roles=ADMINS),
+    "routing.admin_shown": Rule(roles=ADMINS),
+    "routing.params": Rule(roles=ADMINS),
     # gw (роль шлюза): отвечает на вопросы и чинит обвязку только администратор шлюза — в чате
     # бота шлюза или с терминала шлюза; ключом API — нет: ответ на вопрос решает, кому верит шлюз
     "gw.questions": Rule(roles=ADMINS, via=_ON_GATEWAY),

@@ -25,6 +25,7 @@ awgbot/bot/handlers/client/devices.py
 awgbot/bot/handlers/client/home.py
 awgbot/bot/handlers/fleetacts.py
 awgbot/bot/handlers/restorerun.py
+awgbot/bot/handlers/rfaccess.py
 awgbot/bot/handlers/settings/migprep.py
 awgbot/bot/handlers/settings/migration.py
 awgbot/bot/handlers/settings/sshport.py
@@ -42,6 +43,7 @@ awgbot/bot/screens/migration.py
 awgbot/bot/screens/panel.py
 awgbot/bot/screens/profile.py
 awgbot/bot/screens/profiles.py
+awgbot/bot/screens/rfaccess.py
 awgbot/bot/screens/service.py
 awgbot/bot/texts/fleetwords.py
 awgbot/bot/texts/refusals/__init__.py
@@ -52,6 +54,7 @@ awgbot/bot/texts/refusals/devices.py
 awgbot/bot/texts/refusals/identity.py
 awgbot/bot/texts/refusals/mail.py
 awgbot/bot/texts/refusals/migration.py
+awgbot/bot/texts/refusals/routing.py
 awgbot/bot/texts/refusals/settings.py
 awgbot/bot/texts/refusals/sshaccess.py
 awgbot/bot/texts/refusals/traffic.py

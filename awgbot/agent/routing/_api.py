@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Literal, cast
 
-from awgbot.agent.access.model import DeviceId, ProfileId
+from awgbot.agent.access.model import OWNER, DeviceId, ProfileId
 from awgbot.agent.kernel.transit import ServiceError
 from awgbot.agent.routing import _access
 from awgbot.agent.routing.model import (BUSY, GATEWAY, GUEST, NO_SLOT, NOT_ALLOWED, SCRIPT, DeviceSwitch,
@@ -115,6 +115,20 @@ def devices_put(r: "Routing", changes: list[DeviceSwitch]) -> int:
     for change in changes:
         _check(r, change)
     return r.set_routing_devices({c.device: c.on for c in changes})
+
+
+def subject_put(r: "Routing", profile: ProfileId, changes: list[DeviceSwitch]) -> int:
+    """Пачка переключателей одного субъекта: право на субъект проверила политика по `profile`,
+    здесь — что каждое устройство пачки его (своё непереданное или удерживаемое им), до записи.
+    Несуществующее устройство пропускается, как в `devices_put`."""
+    for change in changes:
+        dev = r.p.devices.device(change.device)
+        if dev is None:
+            continue
+        subject = dev.holder_client_id if dev.holder_client_id is not None else dev.client_id
+        if int(subject) != int(profile):
+            raise ApiError("denied", {"why": OWNER})
+    return devices_put(r, changes)
 
 
 def domains_add(r: "Routing", profile: ProfileId, entries: list[str]) -> DomainsAdded:

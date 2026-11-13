@@ -23,8 +23,10 @@ pytestmark = pytest.mark.unit
 
 MODULES = ("slots", "routing")
 OWN = ("routing.devices_put", "routing.lists_refresh")
-OF_PROFILE = ("routing.counts", "routing.health", "routing.domains", "routing.domains_add", "routing.domain_remove",
-              "routing.domains_clear")
+OF_PROFILE = ("routing.counts", "routing.health")
+# раздел и личный список — у держателя свои, на профиле-держателе
+OF_SUBJECT = ("routing.domains", "routing.domains_add", "routing.domain_remove", "routing.domains_clear",
+              "routing.panel", "routing.shown", "routing.subject_put")
 
 
 def _ops() -> dict[str, typing.Callable[..., object]]:
@@ -63,11 +65,18 @@ def test_the_list_and_the_counts_are_within_ones_own_profile(name):
     assert (rule.roles, rule.owning, rule.arg) == (USERS, "profile", "profile"), name
 
 
+@pytest.mark.parametrize("name", OF_SUBJECT)
+def test_the_section_and_the_list_are_within_ones_own_subject(name):
+    rule = POLICY[name]
+    assert (rule.roles, rule.owning, rule.arg) == (HANDS, "self", "profile"), name
+
+
 def test_the_switch_of_a_device_is_for_its_owner_and_holder_on_that_device():
     rule = POLICY["routing.device_put"]
     assert (rule.roles, rule.owning, rule.arg) == (HANDS, "device", "device")
 
 
-@pytest.mark.parametrize("name", ["routing.state", "routing.provision", "routing.switch", "routing.profiles_put"])
+@pytest.mark.parametrize("name", ["routing.state", "routing.provision", "routing.switch", "routing.profiles_put",
+                                  "routing.grantable", "routing.admin_shown", "routing.params"])
 def test_the_whole_and_the_permission_are_for_the_administrator(name):
     assert POLICY[name].roles == ADMINS, name

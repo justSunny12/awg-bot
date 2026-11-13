@@ -85,9 +85,16 @@ async def _screen(sec: str, services, key: str = ""):
     if sec in ("rt_lists", "rt_users", "rt_mon", "rt_params"):
         # Подразделы существуют только при включённой функции. Колбэк приходит
         # и из старого сообщения — тогда честно говорим, что раздел пуст.
-        if not config.ROUTING_ENABLED or not settings.get_bool("app.routing.enabled", False):
+        # Выключатель и подраздел читает агент от нажавшего; вне события — прежний слой.
+        from awgbot.bot.sections import conf
+        held = await conf.read(services, ["app.routing.enabled"])
+        if not config.ROUTING_ENABLED or not held.get_bool("app.routing.enabled", False):
             return texts.SETTINGS_ROUTING_SUBOFF, kb.settings_back("rt")
         if sec in ("rt_mon", "rt_lists", "rt_params"):
+            agent = conf.client_of(services)
+            if agent is not None:
+                from awgbot.bot.screens import rfaccess as rf
+                return await rf.params_parts(agent)
             info = await call(services.routing_monitor_info)
             lists = await call(services.routing_lists_info)
             return texts.routing_params_text(info, lists), kb.routing_params_kb(info, lists["every_hours"])

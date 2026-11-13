@@ -131,6 +131,9 @@ TERMINAL_ACTS: Final[Mapping[str, frozenset[str]]] = {
 # Набор обновлений: проверка выпусков перед ходом, заглушка уведомлений, начало хода, повтор хода и
 # догона шлюза, номер живого сообщения хода — записи модуля; шаги хода делает такт набора, его бот
 # зовёт после кнопки отдельно.
+# - переезд профилей: включение, отмена, завершение, имя интерфейса, ставшего основным;
+# - доступ через шлюзы: переключатели устройств субъекта одной сверкой, личный список адресов (сверка
+#   наборов и досев — в телах).
 BOT_ACTS: Final = frozenset({
     "backups.phrase_set",
     "backups.restore_drop",
@@ -151,6 +154,10 @@ BOT_ACTS: Final = frozenset({
     "notify.mail.check",
     "notify.mail.forget",
     "notify.mail.send_test",
+    "routing.domain_remove",
+    "routing.domains_add",
+    "routing.domains_clear",
+    "routing.subject_put",
     "settings.set",
     "sshaccess.port_change",
     "subscription.grace_take",

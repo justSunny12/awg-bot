@@ -35,7 +35,7 @@ MODULES = {
     "users": "awgbot.agent.users.api", "devices": "awgbot.agent.devices.api", "blocks": "awgbot.agent.blocks.api",
     "configs": "awgbot.agent.configs.api", "peers": "awgbot.agent.peers.api",
     "subscription": "awgbot.agent.subscription.api", "traffic": "awgbot.agent.traffic.api",
-    "notify.mail": "awgbot.agent.notify.mail.api",
+    "notify.mail": "awgbot.agent.notify.mail.api", "routing": "awgbot.agent.routing.api",
 }
 
 KINDS = ("stranger", "user", "holder", "admin_tg", "admin_cli", "peer_admin", "key_user", "key_admin", "guest",
@@ -152,6 +152,28 @@ EXPECT: dict[str, tuple[frozenset[str], str | None]] = {
     "notify.mail.fallback_on": (NOBODY, None),
     "notify.mail.send": (NOBODY, None),
     "notify.mail.resume_tick": (NOBODY, None),
+    # routing: включение, разрешение и переключение — администратор; переключатели, раздел и личный
+    # список — владелец и держатель на своём (держатель — на профиле-держателе); счёт и строка
+    # «работает» отдельным чтением — владелец
+    "routing.state": (ADMIN, None),
+    "routing.provision": (ADMIN, None),
+    "routing.switch": (ADMIN, None),
+    "routing.profiles_put": (ADMIN, None),
+    "routing.counts": (OWNER_TOO, "profile"),
+    "routing.device_put": (HOLDER_TOO, "device"),
+    "routing.devices_put": (NOBODY, None),               # пачка без субъекта — прежнему слою в процессе
+    "routing.subject_put": (HOLDER_TOO, "self"),         # пачка своего субъекта; устройства — проверяет тело
+    "routing.health": (OWNER_TOO, "profile"),
+    "routing.shown": (HOLDER_TOO, "self"),
+    "routing.panel": (HOLDER_TOO, "self"),
+    "routing.grantable": (ADMIN, None),
+    "routing.admin_shown": (ADMIN, None),
+    "routing.params": (ADMIN, None),
+    "routing.domains": (HOLDER_TOO, "self"),
+    "routing.domains_add": (HOLDER_TOO, "self"),
+    "routing.domain_remove": (HOLDER_TOO, "self"),
+    "routing.domains_clear": (HOLDER_TOO, "self"),
+    "routing.lists_refresh": (NOBODY, None),
 }
 
 NOWHERE = 999

@@ -23,13 +23,14 @@ from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.kernel.events import Emitter
 from awgbot.agent.kernel.transit import Notification
-from awgbot.agent.routing import (_access, _active, _api, _coldstart, _domains, _probes, _sources, _tables, _tick,
-                                  _window)
+from awgbot.agent.routing import (_access, _active, _api, _coldstart, _domains, _probes, _reads, _sources, _tables,
+                                  _tick, _window)
 from awgbot.agent.routing._domains import Added
 from awgbot.agent.routing._ports import (ActiveHooks, Conf, Devices, Facade, Host, Hooks, Identity, Ports,
                                          ProvisionFailed, Reserve, Settings, Slots)
 from awgbot.agent.routing.live import Live
-from awgbot.agent.routing.model import Counts, DeviceSwitch, Domain, Domains, DomainsAdded, RoutingState, Tell
+from awgbot.agent.routing.model import (AdminShown, Counts, DeviceSwitch, Domain, Domains, DomainsAdded,
+                                       Grantable, Panel, Params, RoutingState, Shown, Tell)
 from awgbot.agent.routing.store import Store
 from awgbot.agent.slots.model import SlotId
 
@@ -312,6 +313,24 @@ class Routing:
 
     def health(self, profile: ProfileId) -> bool | None:
         return self.routing_health_for_client(self.p.devices.client(profile))
+
+    def subject_put(self, profile: ProfileId, changes: list[DeviceSwitch]) -> int:
+        return _api.subject_put(self, profile, changes)
+
+    def shown(self, profile: ProfileId) -> Shown:
+        return _reads.shown(self, profile)
+
+    def panel(self, profile: ProfileId) -> Panel:
+        return _reads.panel(self, profile)
+
+    def grantable(self) -> list[Grantable]:
+        return _reads.grantable(self)
+
+    def admin_shown(self) -> AdminShown:
+        return _reads.admin_shown(self)
+
+    def params(self) -> Params:
+        return _reads.params(self)
 
     def domains(self, profile: ProfileId) -> Domains:
         return self.routing_domains(profile)

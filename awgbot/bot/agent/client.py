@@ -38,6 +38,7 @@ from awgbot.agent.notify.mail import api as mail_api
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.reserve import api as reserve_api
 from awgbot.agent.resolver import api as resolver_api
+from awgbot.agent.routing import api as routing_api
 from awgbot.agent.settings import api as settings_api
 from awgbot.agent.sshaccess import api as sshaccess_api
 from awgbot.agent.subscription import api as subscription_api
@@ -126,6 +127,7 @@ _SERVER: Final[tuple[_Row, ...]] = (
     ("backups", "backups", backups_api.Api, "backups", ""),
     ("updates", "updates", updates_api.Api, "", ""),
     ("reserve", "reserve", reserve_api.Api, "reserve", ""),
+    ("routing", "routing", routing_api.Api, "", ""),
     ("settings", "settings", settings_api.Api, "", ""),
 )
 

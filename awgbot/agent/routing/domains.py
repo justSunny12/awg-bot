@@ -52,7 +52,7 @@ def normalize(raw: str) -> str:
     """
     s = (raw or "").strip().strip('.,;"\'<>()[]')
     if not s:
-        raise DomainRejected("пусто")
+        raise DomainRejected("пусто", "empty")
 
     s = re.sub(r"^[a-zA-Z][a-zA-Z0-9+.-]*://", "", s)   # схема
     s = s.split("/", 1)[0]                               # путь
@@ -64,14 +64,14 @@ def normalize(raw: str) -> str:
     if s.startswith("www."):
         s = s[4:]
     if not s:
-        raise DomainRejected("пусто")
+        raise DomainRejected("пусто", "empty")
 
     # IDN → punycode. Делаем ДО валидации меток: те работают с ASCII.
     if any(ord(ch) > 127 for ch in s):
         try:
             s = s.encode("idna").decode("ascii")
         except UnicodeError:
-            raise DomainRejected("не удалось разобрать имя")
+            raise DomainRejected("не удалось разобрать имя", "idna")
 
     if _RE_IPV4.match(s):
         raise DomainRejected("это IP-адрес, а нужен домен", "ip")
@@ -83,9 +83,9 @@ def normalize(raw: str) -> str:
         raise DomainRejected("нужен адрес вида sberbank.ru")
     for lab in labels:
         if not lab or len(lab) > MAX_LABEL_LEN or not _RE_LABEL.match(lab):
-            raise DomainRejected("недопустимые символы в имени")
+            raise DomainRejected("недопустимые символы в имени", "chars")
     if labels[-1].isdigit():
-        raise DomainRejected("зона не может быть числом")
+        raise DomainRejected("зона не может быть числом", "zone")
     return s
 
 

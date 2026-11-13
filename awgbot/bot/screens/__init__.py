@@ -93,8 +93,7 @@ async def _render(kind: str, ref: int, services, role: str, client, chat_id: int
         if kind == "main":
             return await panel._panel_parts(services)
         if kind in ("rf", "sites"):
-            from awgbot.bot.handlers import routing as rt
-            return await rt.screen_for(services, None, ref, kind, state)
+            return await _rf_screen(services, None, ref, kind, chat_id, state)
         if kind == "cl":
             parts = await clients.client_card_parts(services, ref)
             return parts if parts is not None else await panel._panel_parts(services)
@@ -184,8 +183,7 @@ async def _render(kind: str, ref: int, services, role: str, client, chat_id: int
         if kind == "sub":
             return await ch.sub_parts(services, client.id)
         if kind in ("rf", "sites"):
-            from awgbot.bot.handlers import routing as rt
-            return await rt.screen_for(services, client, client.id, kind, state)
+            return await _rf_screen(services, client, getattr(client, "id", 0), kind, chat_id, state)
         if kind == "guide":
             from awgbot.bot.handlers import guide as gh
             return await gh.connect_step0_payload(services, client, ref, chat_id)
@@ -200,13 +198,24 @@ async def _render(kind: str, ref: int, services, role: str, client, chat_id: int
             dev = await fh.held_one(services, client, ref)
             return None if dev is None else await fh.card_payload(services, dev)
         if kind in ("rf", "sites"):
-            from awgbot.bot.handlers import routing as rt
-            return await rt.screen_for(services, client, client.id, kind, state)
+            return await _rf_screen(services, client, getattr(client, "id", 0), kind, chat_id, state)
         if kind == "guide":
             from awgbot.bot.handlers import guide as gh
             return await gh.connect_step0_payload(services, client, ref, chat_id)
         return None
     return None
+
+
+async def _rf_screen(services, client, ref: int, kind: str, chat_id: int, state):
+    """«🇷🇺 РФ-доступ» и «📋 Свои сайты»: в событии — над агентом (страницу помнит чат смотрящего);
+    вне события (обработчик позван напрямую) — прежняя сборка."""
+    from awgbot.bot.screens import bridge
+    agent, who = bridge.get("agent"), bridge.get("who")
+    if agent is not None and who is not None:
+        from awgbot.bot.screens import devices as dv, rfaccess as rf
+        return await rf.screen(agent, who, ref, kind, chat_id or dv.account_of(who), state, bridge.bot_username())
+    from awgbot.bot.handlers import routing as rt
+    return await rt.screen_for(services, client, ref, kind, state)
 
 
 __all__ = ["render", "with_note"]

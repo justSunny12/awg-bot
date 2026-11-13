@@ -83,8 +83,9 @@ async def test_holder_toggles_held_device_owner_cannot(services, fake_bot, make_
     со старой кнопки, админ из чужой панели — тоже. Отказ владельцу
     всплывашкой — снимок cl.rf.dev.lent."""
     from awgbot.common import config
-    from awgbot.bot.handlers import routing as rh
+    from awgbot.bot.handlers import rfaccess as rh
     from awgbot.bot.callbacks import RoutingCB
+    from tests.botagent import Thin
     monkeypatch.setattr(config, "ROUTING_ENABLED", True)
     owner = make_active_client(tg_id=8120, device_limit=3)
     services.set_routing_allowed(owner.id, True)
@@ -92,16 +93,20 @@ async def test_holder_toggles_held_device_owner_cannot(services, fake_bot, make_
     assert services.db.get_device(dc.device_id).routing_on == 1
     st = FakeState()
     cb, _ = _cb(fake_bot, 98120)
-    await rh.routing_device_toggle(cb, RoutingCB(action="dev", ref=dc.device_id), guest, services, st)
+    await Thin(services, 98120, guest)(rh.routing_device_toggle, cb, RoutingCB(action="dev", ref=dc.device_id),
+                                       state=st)
     cb, _ = _cb(fake_bot, 98120)
-    await rh.routing_apply(cb, RoutingCB(action="apply", ref=guest.id), guest, services, st)
+    await Thin(services, 98120, guest)(rh.routing_apply, cb, RoutingCB(action="apply", ref=guest.id), state=st)
     assert services.db.get_device(dc.device_id).routing_on == 0
     owner = services.db.get_client(owner.id)
     cb, _ = _cb(fake_bot, 8120)
-    await rh.routing_device_toggle(cb, RoutingCB(action="dev", ref=dc.device_id), owner, services, FakeState())
+    await Thin(services, 8120, owner)(rh.routing_device_toggle, cb, RoutingCB(action="dev", ref=dc.device_id),
+                                      state=FakeState())
     assert services.db.get_device(dc.device_id).routing_on == 0, "владелец переключил переданное"
+    services.ensure_admin_client()
     cb, _ = _cb(fake_bot, config.ADMIN_ID)
-    await rh.routing_device_toggle(cb, RoutingCB(action="dev", ref=dc.device_id), None, services, FakeState())
+    await Thin(services, config.ADMIN_ID)(rh.routing_device_toggle, cb, RoutingCB(action="dev", ref=dc.device_id),
+                                          state=FakeState())
     assert cb.answers[-1][1] is True and services.db.get_device(dc.device_id).routing_on == 0
 
 

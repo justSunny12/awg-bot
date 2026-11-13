@@ -381,8 +381,12 @@ async def test_params_screen_cycles_probe_window_threshold_and_lists(services, s
 async def test_params_turn_off_asks_first_and_returns_to_params(services, slots, fake_bot, monkeypatch):
     """«🔴 Выключить РФ-доступ» — только через подтверждение; «Отмена» — назад
     в «Параметры», а не в корень."""
+    from awgbot.common import settings
     _, pi, _ = slots
     _slot1(services, pi)
+    # выключатель включён — значением файла: тумблер его читает модулем настроек агента
+    real_get = settings.get
+    monkeypatch.setattr(settings, "get", lambda k, d=None: True if k == "app.routing.enabled" else real_get(k, d))
     cb, nav = _acb(fake_bot)
     await sh.toggle(cb, SetCB(sec="rt", act="toggle", key="app.routing.enabled"), services)
     text, labels = _screen(nav)

@@ -9,12 +9,14 @@ gst.rf.*); здесь — только ветки, которых в этало�
 import pytest
 
 from awgbot.bot import keyboards as kb
+from awgbot.bot.handlers import rfaccess as rf
 from awgbot.bot.handlers import routing as routing_h
 from awgbot.bot.callbacks import RoutingCB
 from awgbot.common import config
 from awgbot.infra import routing as _rt
 from awgbot.proto import events as ev
 from tests import eventkit
+from tests.botagent import Thin
 from tests.conftest import FakeCallback, FakeMessage, FakeState
 from tests.integration._services_routing_common import _routing_all
 
@@ -26,14 +28,22 @@ def _cb(bot, uid, data=""):
     return FakeCallback(data=data, message=nav, user_id=uid, bot=bot), nav
 
 
+def _thin(services, event, client):
+    """Обработчик раздела над агентом — как его позвал бы диспетчер: актор — тот, кто нажал или
+    написал. Администратор (client=None) — с ролью в идентичности, как после старта службы."""
+    if client is None:
+        services.ensure_admin_client()
+    return Thin(services, event.from_user.id, client)
+
+
 async def _all_apply(bot, uid, ref, client, services):
     """«Все устройства» и «✅ Применить» — два нажатия с одним FSM: тумблер
     только отмечает, применяет вторая кнопка."""
     st = FakeState()
     cb, _ = _cb(bot, uid)
-    await routing_h.routing_all_toggle(cb, RoutingCB(action="all", ref=ref), client, services, st)
+    await _thin(services, cb, client)(rf.routing_all_toggle, cb, RoutingCB(action="all", ref=ref), state=st)
     cb, nav = _cb(bot, uid)
-    await routing_h.routing_apply(cb, RoutingCB(action="apply", ref=ref), client, services, st)
+    await _thin(services, cb, client)(rf.routing_apply, cb, RoutingCB(action="apply", ref=ref), state=st)
     return cb, nav
 
 
@@ -41,9 +51,9 @@ async def _dev_apply(bot, uid, dev_id, ref, client, services):
     """Отметить устройство и применить."""
     st = FakeState()
     cb, _ = _cb(bot, uid)
-    await routing_h.routing_device_toggle(cb, RoutingCB(action="dev", ref=dev_id), client, services, st)
+    await _thin(services, cb, client)(rf.routing_device_toggle, cb, RoutingCB(action="dev", ref=dev_id), state=st)
     cb, nav = _cb(bot, uid)
-    await routing_h.routing_apply(cb, RoutingCB(action="apply", ref=ref), client, services, st)
+    await _thin(services, cb, client)(rf.routing_apply, cb, RoutingCB(action="apply", ref=ref), state=st)
     return cb, nav
 
 
@@ -77,7 +87,7 @@ async def test_revoked_permission_blocks_stale_button(
     services.set_routing_allowed(c.id, False)
     c = services.db.get_client(c.id)
     cb, _ = _cb(fake_bot, 72)
-    await routing_h.routing_all_toggle(cb, RoutingCB(action="all", ref=c.id), c, services, FakeState())
+    await _thin(services, cb, c)(rf.routing_all_toggle, cb, RoutingCB(action="all", ref=c.id), state=FakeState())
     assert services.routing_profile_on(c.id) is False, "старая кнопка сработала после отзыва"
 
 
@@ -90,7 +100,7 @@ async def test_bulk_toggle_flips_and_persists(services, make_active_client, fake
     services.add_device(c.id, "Телефон")                  # включено с рождения
     # сам тумблер ничего не применяет
     cb, _ = _cb(fake_bot, 73)
-    await routing_h.routing_all_toggle(cb, RoutingCB(action="all", ref=c.id), c, services, FakeState())
+    await _thin(services, cb, c)(rf.routing_all_toggle, cb, RoutingCB(action="all", ref=c.id), state=FakeState())
     assert services.routing_profile_on(c.id) is True, "тумблер применил без «Применить»"
     cb, _ = await _all_apply(fake_bot, 73, c.id, c, services)
     assert services.routing_profile_on(c.id) is False
@@ -110,10 +120,10 @@ async def test_add_domains_reports_each_line(services, make_active_client, fake_
     c = _allowed_client(services, make_active_client, 77)
     st = FakeState()
     cb, nav = _cb(fake_bot, 77)
-    await routing_h.routing_add_start(cb, RoutingCB(action="add", ref=c.id), c, services, st)
+    await _thin(services, cb, c)(rf.routing_add_start, cb, RoutingCB(action="add", ref=c.id), state=st)
     msg = FakeMessage(text="https://www.bank.com/x\nсбер.мусор_\nnetflix.com",
                       chat_id=77, user_id=77, bot=fake_bot)
-    await routing_h.routing_add_apply(msg, c, services, st)
+    await _thin(services, msg, c)(rf.routing_add_apply, msg, state=st)
     assert set(services.routing_domains(c.id)) == {"bank.com", "netflix.com"}
 
 
@@ -124,8 +134,7 @@ async def test_delete_by_stale_index_does_not_remove_wrong_domain(
     c = _allowed_client(services, make_active_client, 78)
     services.routing_add_domains(c.id, "a.com b.com")
     cb, _ = _cb(fake_bot, 78)
-    await routing_h.routing_delete(cb, RoutingCB(action="del", ref=c.id, idx=9),
-                                   c, services)
+    await _thin(services, cb, c)(rf.routing_delete, cb, RoutingCB(action="del", ref=c.id, idx=9))
     assert services.routing_domains(c.id) == ["a.com", "b.com"], "удалён не тот адрес"
 
 
@@ -133,8 +142,8 @@ async def test_delete_removes_selected_domain(services, make_active_client, fake
     c = _allowed_client(services, make_active_client, 79)
     services.routing_add_domains(c.id, "a.com b.com")
     cb, _ = _cb(fake_bot, 79)
-    await routing_h.routing_delete(cb, RoutingCB(action="del", ref=c.id, idx=0,
-                                                 tag=kb.entry_tag("a.com")), c, services)
+    await _thin(services, cb, c)(rf.routing_delete, cb, RoutingCB(action="del", ref=c.id, idx=0,
+                                                 tag=kb.entry_tag("a.com")))
     assert services.routing_domains(c.id) == ["b.com"]
 
 
@@ -142,11 +151,11 @@ async def test_clear_confirm_then_apply(services, make_active_client, fake_bot):
     c = _allowed_client(services, make_active_client, 80)
     services.routing_add_domains(c.id, "a.com b.com")
     cb, nav = _cb(fake_bot, 80)
-    await routing_h.routing_clear_ask(cb, RoutingCB(action="clear", ref=c.id), c, services)
+    await _thin(services, cb, c)(rf.routing_clear_ask, cb, RoutingCB(action="clear", ref=c.id))
     assert services.routing_domains(c.id) == ["a.com", "b.com"]   # ещё не тронуто
 
     cb2, _ = _cb(fake_bot, 80)
-    await routing_h.routing_clear_apply(cb2, RoutingCB(action="clear_yes", ref=c.id), c, services)
+    await _thin(services, cb2, c)(rf.routing_clear_apply, cb2, RoutingCB(action="clear_yes", ref=c.id))
     assert services.routing_domains(c.id) == []
 
 
@@ -244,7 +253,7 @@ async def test_admin_master_refused_without_grant(services, make_active_client, 
     adm.rf.all.denied)."""
     c = make_active_client(tg_id=97)                      # разрешения нет
     cb, _ = _cb(fake_bot, 1)
-    await routing_h.routing_all_toggle(cb, RoutingCB(action="all", ref=0), None, services, FakeState())
+    await _thin(services, cb, None)(rf.routing_all_toggle, cb, RoutingCB(action="all", ref=0), state=FakeState())
     assert services.routing_profile_on(c.id) is False, "режим включён без разрешения"
 
 
@@ -259,7 +268,7 @@ async def test_add_domains_without_dialog_context_lands_on_main_with_the_report(
     _routing_all(services, c.id, True)
     c = services.db.get_client(c.id)
     msg = FakeMessage(text="bank.com", chat_id=99, user_id=99, bot=fake_bot)
-    await routing_h.routing_add_apply(msg, c, services, FakeState())
+    await _thin(services, msg, c)(rf.routing_add_apply, msg, state=FakeState())
 
     sent = [s for s in msg.sent if s[0] == "answer"]
     assert len(sent) == 1 and sent[0][2] is not None, sent
@@ -281,7 +290,7 @@ async def test_add_report_says_how_many_were_routed_right_away(
     _routing_all(services, c.id, True)
     c = services.db.get_client(c.id)
     msg = FakeMessage(text="bank.com\nnothing.example", chat_id=98, user_id=98, bot=fake_bot)
-    await routing_h.routing_add_apply(msg, c, services, FakeState())
+    await _thin(services, msg, c)(rf.routing_add_apply, msg, state=FakeState())
 
     sent = [s for s in msg.sent if s[0] == "answer"]
     first = sent[0][1].split("\n\n", 1)[0]
@@ -299,7 +308,7 @@ async def test_revoked_permission_blocks_the_pending_input(
     c = services.db.get_client(c.id)
 
     msg = FakeMessage(text="bank.com", chat_id=91, user_id=91, bot=fake_bot)
-    await routing_h.routing_add_apply(msg, c, services, FakeState())
+    await _thin(services, msg, c)(rf.routing_add_apply, msg, state=FakeState())
 
     assert services.routing_domains(c.id) == [], "домен принят после отзыва доступа"
 
@@ -350,8 +359,8 @@ async def test_device_toggle_rejects_foreign_device(
     _routing_all(services, b.id, True)
 
     cb, _ = _cb(fake_bot, 122)
-    await routing_h.routing_device_toggle(
-        cb, RoutingCB(action="dev", ref=victim.device_id), a, services, FakeState())
+    await _thin(services, cb, a)(rf.routing_device_toggle, cb, RoutingCB(action="dev", ref=victim.device_id),
+        state=FakeState())
 
     assert cb.answers[0][1] is True
     assert services.db.get_device(victim.device_id).routing_on == 1
@@ -498,25 +507,23 @@ async def test_admin_edits_foreign_list_not_his_own(services, make_active_client
     admin, other = await _foreign_setup(services, make_active_client, monkeypatch)
 
     cb, _ = _admin_cb(fake_bot)
-    await routing_h.routing_delete(cb, RoutingCB(action="del", ref=other.id, idx=0,
-                                                 tag=kb.entry_tag("a.ru")), None, services)
+    await _thin(services, cb, None)(rf.routing_delete, cb, RoutingCB(action="del", ref=other.id, idx=0,
+                                                 tag=kb.entry_tag("a.ru")))
     assert services.routing_domains(other.id) == ["b.ru"]
     assert services.routing_domains(admin.id) == []
 
     st = FakeState()
     cb, _ = _admin_cb(fake_bot)
-    await routing_h.routing_add_start(cb, RoutingCB(action="add", ref=other.id),
-                                      None, services, st)
+    await _thin(services, cb, None)(rf.routing_add_start, cb, RoutingCB(action="add", ref=other.id), state=st)
     msg = FakeMessage(text="z.ru", chat_id=admin.tg_id, user_id=admin.tg_id, bot=fake_bot)
-    await routing_h.routing_add_apply(msg, None, services, st)
+    await _thin(services, msg, None)(rf.routing_add_apply, msg, state=st)
     assert set(services.routing_domains(other.id)) == {"b.ru", "z.ru"}
     assert services.routing_domains(admin.id) == []
     # после приёма — «Сайты» чужого профиля, «Назад» — в его раздел: снимок
     # adm.rf.sites.add.done
 
     cb, _ = _admin_cb(fake_bot)
-    await routing_h.routing_clear_apply(cb, RoutingCB(action="clear_yes", ref=other.id),
-                                        None, services)
+    await _thin(services, cb, None)(rf.routing_clear_apply, cb, RoutingCB(action="clear_yes", ref=other.id))
     assert services.routing_domains(other.id) == []
 
 
@@ -528,15 +535,15 @@ async def test_admin_own_list_without_ref_and_client_cannot_reach_foreign(
     _routing_all(services, admin.id, True)
     st = FakeState()
     cb, _ = _admin_cb(fake_bot)
-    await routing_h.routing_add_start(cb, RoutingCB(action="add", ref=0), None, services, st)
+    await _thin(services, cb, None)(rf.routing_add_start, cb, RoutingCB(action="add", ref=0), state=st)
     msg = FakeMessage(text="mine.ru", chat_id=admin.tg_id, user_id=admin.tg_id, bot=fake_bot)
-    await routing_h.routing_add_apply(msg, None, services, st)
+    await _thin(services, msg, None)(rf.routing_add_apply, msg, state=st)
     assert services.routing_domains(admin.id) == ["mine.ru"]
 
     other = services.db.get_client(other.id)
     cb, _ = _cb(fake_bot, other.tg_id)
-    await routing_h.routing_delete(cb, RoutingCB(action="del", ref=admin.id, idx=0,
-                                                 tag=kb.entry_tag("a.ru")), other, services)
+    await _thin(services, cb, other)(rf.routing_delete, cb, RoutingCB(action="del", ref=admin.id, idx=0,
+                                                 tag=kb.entry_tag("a.ru")))
     assert services.routing_domains(admin.id) == ["mine.ru"], "пользователь удалил у админа"
     assert services.routing_domains(other.id) == ["b.ru"]
 
@@ -555,11 +562,10 @@ async def test_device_switches_consistent_for_admin_and_client(
         return [b.text for row in nav.sent[-1][2].inline_keyboard for b in row]
 
     cb_a, nav_a = _admin_cb(fake_bot)
-    await routing_h.routing_panel(cb_a, RoutingCB(action="devs", ref=other.id),
-                                  None, services, FakeState())
+    await _thin(services, cb_a, None)(rf.routing_panel, cb_a, RoutingCB(action="devs", ref=other.id), state=FakeState())
     cb_c, nav_c = _cb(fake_bot, other.tg_id)
-    await routing_h.routing_panel(cb_c, RoutingCB(action="devs", ref=other.id),
-                                  other, services, FakeState())
+    await _thin(services, cb_c, other)(rf.routing_panel, cb_c, RoutingCB(action="devs", ref=other.id),
+        state=FakeState())
     # кнопки одни; различается только выход: админ — в карточку профиля, пользователь — на главную
     assert labels(nav_a)[:-1] == labels(nav_c)[:-1], "админ и пользователь видят разное"
     assert (labels(nav_a)[-1], labels(nav_c)[-1]) == ("⬅️ Назад", "⬅️ В меню")
@@ -567,22 +573,20 @@ async def test_device_switches_consistent_for_admin_and_client(
     # админ включил второе — пользователь видит; пользователь выключил первое — админ видит
     await _dev_apply(fake_bot, config.ADMIN_ID, d2.device_id, other.id, None, services)
     cb_c, nav_c = _cb(fake_bot, other.tg_id)
-    await routing_h.routing_panel(cb_c, RoutingCB(action="devs", ref=other.id),
-                                  other, services, FakeState())
+    await _thin(services, cb_c, other)(rf.routing_panel, cb_c, RoutingCB(action="devs", ref=other.id),
+        state=FakeState())
     cb_a, nav_a = _admin_cb(fake_bot)
-    await routing_h.routing_panel(cb_a, RoutingCB(action="devs", ref=other.id),
-                                  None, services, FakeState())
+    await _thin(services, cb_a, None)(rf.routing_panel, cb_a, RoutingCB(action="devs", ref=other.id), state=FakeState())
     assert labels(nav_a)[:-1] == labels(nav_c)[:-1], "после правки админа пользователь видит другое"
     assert services.routing_device_counts(other.id) == (2, 2), "правка админа не дошла до профиля"
 
     first = [d for d in services.db.list_devices(other.id) if d.name == "Чужой"][0]
     await _dev_apply(fake_bot, other.tg_id, first.id, other.id, other, services)
     cb_a, nav_a = _admin_cb(fake_bot)
-    await routing_h.routing_panel(cb_a, RoutingCB(action="devs", ref=other.id),
-                                  None, services, FakeState())
+    await _thin(services, cb_a, None)(rf.routing_panel, cb_a, RoutingCB(action="devs", ref=other.id), state=FakeState())
     cb_c, nav_c = _cb(fake_bot, other.tg_id)
-    await routing_h.routing_panel(cb_c, RoutingCB(action="devs", ref=other.id),
-                                  other, services, FakeState())
+    await _thin(services, cb_c, other)(rf.routing_panel, cb_c, RoutingCB(action="devs", ref=other.id),
+        state=FakeState())
     assert labels(nav_a)[:-1] == labels(nav_c)[:-1], "после правки пользователя админ видит другое"
     assert services.routing_device_counts(other.id) == (1, 2)
 
@@ -598,8 +602,8 @@ async def test_feature_toggle_blocks_both_editors_and_keeps_device_flags(
     other = services.db.get_client(other.id)
 
     cb, nav = _admin_cb(fake_bot)
-    await routing_h.routing_delete(cb, RoutingCB(action="del", ref=other.id, idx=0,
-                                                 tag=kb.entry_tag("a.ru")), None, services)
+    await _thin(services, cb, None)(rf.routing_delete, cb, RoutingCB(action="del", ref=other.id, idx=0,
+                                                 tag=kb.entry_tag("a.ru")))
     assert services.routing_domains(other.id) == ["a.ru", "b.ru"], "правка прошла после отзыва"
 
     services.set_routing_allowed(other.id, True)
@@ -652,9 +656,11 @@ async def test_global_switch_off_needs_confirmation_and_on_is_immediate(
     from awgbot.common import config, settings
     monkeypatch.setattr(config, "ROUTING_ENABLED", True)
     state = {"app.routing.enabled": True}
-    real_bool = settings.get_bool
+    real_bool, real_get = settings.get_bool, settings.get
     monkeypatch.setattr(settings, "get_bool",
                         lambda k, d=False: state.get(k, real_bool(k, d)))
+    # тумблер читает модуль настроек агента — значением из файла
+    monkeypatch.setattr(settings, "get", lambda k, d=None: state.get(k, real_get(k, d)))
     monkeypatch.setattr(settings, "set_value",
                         lambda k, v: state.__setitem__(k, v) or [k])
     monkeypatch.setattr(services, "reconcile_routing", lambda: None)
@@ -731,8 +737,7 @@ async def test_delete_with_a_stale_tag_does_not_remove_a_neighbour(
     services.routing_add_domains(c.id, "a.com b.com")
     for tag in ("", kb.entry_tag("b.com"), "deadbeef"):
         cb, _ = _cb(fake_bot, 78)
-        await routing_h.routing_delete(cb, RoutingCB(action="del", ref=c.id, idx=0, tag=tag),
-                                       c, services)
+        await _thin(services, cb, c)(rf.routing_delete, cb, RoutingCB(action="del", ref=c.id, idx=0, tag=tag))
         assert services.routing_domains(c.id) == ["a.com", "b.com"], tag
 
 
@@ -770,12 +775,12 @@ async def test_add_site_from_the_panel_returns_to_the_panel(services, fake_bot, 
     c = _allowed_client(services, make_active_client, 79)
     st = FakeState()
     cb, nav = _cb(fake_bot, 79)
-    await routing_h.routing_add_start(cb, RoutingCB(action="add", ref=c.id, tag="panel"), c, services, st)
+    await _thin(services, cb, c)(rf.routing_add_start, cb, RoutingCB(action="add", ref=c.id, tag="panel"), state=st)
     data = await st.get_data()
     assert data.get("ctx_kind") == "rf" and data.get("ctx_ref") == c.id, data
     st2 = FakeState()
     cb, nav = _cb(fake_bot, 79)
-    await routing_h.routing_add_start(cb, RoutingCB(action="add", ref=c.id), c, services, st2)
+    await _thin(services, cb, c)(rf.routing_add_start, cb, RoutingCB(action="add", ref=c.id), state=st2)
     assert (await st2.get_data()).get("ctx_kind") == "sites"
 
 
@@ -797,19 +802,16 @@ async def test_admin_paging_in_a_foreign_profile_section_remembers_the_viewer(se
                                                                               make_active_client, monkeypatch):
     """Страницу раздела РФ-доступа помнит смотрящий: у админа в чужом профиле
     листание шло без чата смотрящего и не работало («Сайты» правку получили)."""
-    from types import SimpleNamespace
-    seen = {}
-
-    async def fake_panel_view(services_, client, back, viewer_chat=None, **kw):
-        seen["viewer"] = viewer_chat
-        return "x", None
-
-    monkeypatch.setattr(routing_h, "panel_view", fake_panel_view)
-    c = make_active_client(tg_id=9302)
+    from awgbot.bot import paging
+    seen = []
+    real = paging.page_of
+    monkeypatch.setattr(paging, "page_of", lambda chat, screen, ref=0: seen.append((chat, screen, ref)) or
+                        real(chat, screen, ref))
+    c = _allowed_client(services, make_active_client, 9302)
     cb = FakeCallback(message=FakeMessage(chat_id=config.ADMIN_ID, user_id=config.ADMIN_ID, bot=fake_bot),
                       user_id=config.ADMIN_ID, bot=fake_bot)
-    await routing_h.show_panel(cb, services, c, SimpleNamespace(tg_id=config.ADMIN_ID, id=1))
-    assert seen.get("viewer") == config.ADMIN_ID, seen
+    await _thin(services, cb, None)(rf.routing_panel, cb, RoutingCB(action="panel", ref=c.id), state=FakeState())
+    assert (config.ADMIN_ID, "rtpanel", c.id) in seen, seen
 
 
 # ── отметки устройств переживают вложенные экраны ────────────────────────────
@@ -825,7 +827,7 @@ async def _marked(services, fake_bot, make_active_client, uid):
     was = bool(services.db.get_device(dev_id).routing_on)
     st = FakeState()
     cb, _ = _cb(fake_bot, uid)
-    await routing_h.routing_device_toggle(cb, RoutingCB(action="dev", ref=dev_id), c, services, st)
+    await _thin(services, cb, c)(rf.routing_device_toggle, cb, RoutingCB(action="dev", ref=dev_id), state=st)
     return c, dev_id, was, st
 
 
@@ -835,9 +837,9 @@ async def test_marks_survive_adding_a_site_from_the_panel(services, fake_bot, ma
     применено, пока человек не нажал «Применить»."""
     c, dev, was, st = await _marked(services, fake_bot, make_active_client, 181)
     cb, _ = _cb(fake_bot, 181)
-    await routing_h.routing_add_start(cb, RoutingCB(action="add", ref=c.id, tag="panel"), c, services, st)
+    await _thin(services, cb, c)(rf.routing_add_start, cb, RoutingCB(action="add", ref=c.id, tag="panel"), state=st)
     msg = FakeMessage(text="netflix.com", chat_id=181, user_id=181, bot=fake_bot)
-    await routing_h.routing_add_apply(msg, c, services, st)
+    await _thin(services, msg, c)(rf.routing_add_apply, msg, state=st)
     sent = [s for s in msg.sent if len(s) > 2 and s[2] is not None]
     assert sent, msg.sent
     assert any("Применить" in t for t in _labels(sent[-1][2])), "отметки потеряны после «➕ Сайт»"
@@ -849,12 +851,12 @@ async def test_marks_survive_the_sites_screen_and_its_back_button(services, fake
     свежий вход в раздел — снова с сохранённого."""
     c, dev, was, st = await _marked(services, fake_bot, make_active_client, 182)
     cb, _ = _cb(fake_bot, 182)
-    await routing_h.routing_sites(cb, RoutingCB(action="sites", ref=c.id), c, services, st)
+    await _thin(services, cb, c)(rf.routing_sites, cb, RoutingCB(action="sites", ref=c.id), state=st)
     cb, nav = _cb(fake_bot, 182)
-    await routing_h.routing_panel(cb, RoutingCB(action="panel", ref=c.id, tag="back"), c, services, st)
+    await _thin(services, cb, c)(rf.routing_panel, cb, RoutingCB(action="panel", ref=c.id, tag="back"), state=st)
     assert any("Применить" in t for t in _labels(nav.sent[-1][2])), "отметки потеряны после «Свои сайты»"
     cb, nav = _cb(fake_bot, 182)
-    await routing_h.routing_panel(cb, RoutingCB(action="panel", ref=c.id), c, services, st)
+    await _thin(services, cb, c)(rf.routing_panel, cb, RoutingCB(action="panel", ref=c.id), state=st)
     assert not any("Применить" in t for t in _labels(nav.sent[-1][2])), "свежий вход взял старые отметки"
 
 
@@ -864,7 +866,7 @@ async def test_marks_survive_cancelling_the_site_input(services, fake_bot, make_
     from awgbot.bot.handlers.reply_commands import on_cancel_inline
     c, dev, was, st = await _marked(services, fake_bot, make_active_client, 183)
     cb, _ = _cb(fake_bot, 183)
-    await routing_h.routing_add_start(cb, RoutingCB(action="add", ref=c.id, tag="panel"), c, services, st)
+    await _thin(services, cb, c)(rf.routing_add_start, cb, RoutingCB(action="add", ref=c.id, tag="panel"), state=st)
     cb, nav = _cb(fake_bot, 183)
     await on_cancel_inline(cb, CancelCB(kind="rf", ref=c.id), st, services, role="client", client=c)
     shown = [s for s in nav.sent if len(s) > 2 and s[2] is not None]

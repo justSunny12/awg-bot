@@ -10,7 +10,8 @@ from __future__ import annotations
 from typing import Protocol
 
 from awgbot.agent.access.model import DeviceId, ProfileId
-from awgbot.agent.routing.model import Counts, DeviceSwitch, Domain, Domains, DomainsAdded, RoutingState, Tell
+from awgbot.agent.routing.model import (AdminShown, Counts, DeviceSwitch, Domain, Domains, DomainsAdded,
+                                       Grantable, Panel, Params, RoutingState, Shown, Tell)
 from awgbot.agent.slots.model import SlotId
 from awgbot.proto.ops import act, read
 
@@ -65,6 +66,38 @@ class Api(Protocol):
     def health(self, profile: ProfileId) -> bool | None:
         """Что показать владельцу профиля: `None` — ничего (доступ ему не
         разрешён); `True` — работает; `False` — сейчас не работает."""
+
+    @act
+    def subject_put(self, profile: ProfileId, changes: list[DeviceSwitch]) -> int:
+        """Переключатели устройств субъекта `profile` одной сверкой наборов: его свои непереданные
+        и удерживаемые. Устройство другого субъекта — `denied{why: owner}`, до записи; несуществующее
+        пропускается. Остальное — как `devices_put`: каждое проверяется, пачка — целиком до записи.
+        Ответ — сколько устройств изменилось."""
+
+    # ── что показывают экраны ─────────────────────────────────────────────
+    @read
+    def shown(self, profile: ProfileId) -> Shown:
+        """Доступ глазами экранов профиля: виден ли, сколько устройств включено и всего, строка
+        «работает» по последнему замеру монитора — без обращений к сети."""
+
+    @read
+    def panel(self, profile: ProfileId) -> Panel:
+        """Раздел доступа профиля одним чтением: переключатели субъекта, переданные другим, счёт,
+        личный список и живость канала по последнему замеру."""
+
+    @read
+    def grantable(self) -> list[Grantable]:
+        """Профили, которым администратор может разрешить доступ, в порядке списка профилей:
+        служебного и профиля администратора нет."""
+
+    @read
+    def admin_shown(self) -> AdminShown:
+        """Доступ на главной администратора — по его профилю: виден ли, строка «работает» и
+        сводка слотов из замеров такта, без обращений к сети."""
+
+    @read
+    def params(self) -> Params:
+        """«⚙️ Параметры»: проверка живости и общие списки — из настроек и кэша."""
 
     # ── личный список адресов ─────────────────────────────────────────────
     @read

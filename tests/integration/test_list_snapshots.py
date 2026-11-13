@@ -499,8 +499,9 @@ async def test_a_user_opens_the_snapshot_of_his_own_sites_report(services, make_
     """Пользователь вставил 40 неадресов: в итоге «и ещё 35» — ссылкой на снимок; по
     ссылке — все 40 отказов, «⬅️ Назад» — на его «📋 Свои сайты»."""
     from awgbot.bot.handlers import client as ch
-    from awgbot.bot.handlers import routing as routing_h
+    from awgbot.bot.handlers import rfaccess as routing_h
     from aiogram.filters import CommandObject
+    from tests.botagent import Thin
     from tests.conftest import FakeMessage, FakeState
     monkeypatch.setattr(config, "ROUTING_ENABLED", True)
     services.bot_username = "test_bot"
@@ -511,7 +512,7 @@ async def test_a_user_opens_the_snapshot_of_his_own_sites_report(services, make_
     st = FakeState()
     await st.update_data(rt_client=c.id)
     msg = FakeMessage(text="\n".join(f"bad{i:02d}..ru" for i in range(40)), chat_id=7101, user_id=7101, bot=fake_bot)
-    await routing_h.routing_add_apply(msg, c, services, st)
+    await Thin(services, 7101, c)(routing_h.routing_add_apply, msg, state=st)
     report = [s for s in msg.sent if s[0] == "answer"][-1][1]
     m = re.search(r'<a href="https://t\.me/test_bot\?start=list-snap-([a-z0-9]{10})">и ещё 35</a>', report)
     assert m, f"хвост отказов — не ссылка на снимок: {report[:600]}"
@@ -768,8 +769,11 @@ async def test_three_named_and_guests_undelivered_get_one_snapshot_with_everyone
 # ── «Свои сайты»: снимок — по тем же группам причин, что итог ───────────────
 
 async def _sites_report(services, make_active_client, fake_bot, monkeypatch, rejected):
-    from types import SimpleNamespace
-    from awgbot.bot.handlers import routing as routing_h
+    """Итог «➕ Сайт» с отказами `rejected` — (адрес, причина договора); разбор пачки — подменой тела
+    модуля агента."""
+    from awgbot.agent.routing.model import DomainRefused, DomainsAdded
+    from awgbot.bot.handlers import rfaccess as routing_h
+    from tests.botagent import Thin
     from tests.conftest import FakeMessage, FakeState
     monkeypatch.setattr(config, "ROUTING_ENABLED", True)
     services.bot_username = "test_bot"
@@ -777,13 +781,14 @@ async def _sites_report(services, make_active_client, fake_bot, monkeypatch, rej
     services.set_routing_allowed(c.id, True)
     _routing_all(services, c.id, True)
     c = services.db.get_client(c.id)
-    monkeypatch.setattr(services, "routing_add_domains",
-                        lambda cid, text: SimpleNamespace(added=[], rejected=list(rejected), over_limit=0, limit=100,
-                                                          routed_now=0, routed_later=0))
+    monkeypatch.setattr(services.agent.routing, "domains_add",
+                        lambda profile, entries: DomainsAdded(
+                            added=[], refused=[DomainRefused(entry=e, why=w) for e, w in rejected], over_limit=0,
+                            limit=100, routed_now=0, routed_later=0))
     st = FakeState()
     await st.update_data(rt_client=c.id)
     msg = FakeMessage(text="x", chat_id=7102, user_id=7102, bot=fake_bot)
-    await routing_h.routing_add_apply(msg, c, services, st)
+    await Thin(services, 7102, c)(routing_h.routing_add_apply, msg, state=st)
     return [s for s in msg.sent if s[0] == "answer"][-1][1]
 
 
@@ -791,8 +796,7 @@ async def test_twelve_rejections_spread_over_three_reasons_need_no_snapshot(serv
                                                                            monkeypatch):
     """12 отказов, по 4 на причину: каждая причина в итоге целиком, хвостов «и
     ещё N» нет — снимка тоже нет (решение по сумме отказов писало бы его зря)."""
-    rejected = [(f"r{k}{i}", reason) for k, reason in enumerate(("не похоже на адрес", "адрес локальной сети",
-                                                                  "уже в общем списке")) for i in range(4)]
+    rejected = [(f"r{k}{i}", reason) for k, reason in enumerate(("format", "ip", "duplicate")) for i in range(4)]
     report = await _sites_report(services, make_active_client, fake_bot, monkeypatch, rejected)
     assert "и ещё" not in report and "list-snap-" not in report, report
     assert not _snap_keys(services.db), "снимок отказов, хотя каждая причина видна целиком"
@@ -802,10 +806,10 @@ async def test_six_rejections_of_one_reason_among_others_get_the_snapshot_link(s
                                                                               monkeypatch):
     """Шесть отказов одной причины (вторая по счёту в итоге) — у её строки «и ещё 1»
     ссылкой на снимок всех отказов; у причины, что влезла, хвоста нет."""
-    rejected = [("a..ru", "не похоже на адрес")] + [(f"10.0.0.{i}", "адрес локальной сети") for i in range(6)]
+    rejected = [("a..ru", "chars")] + [(f"10.0.0.{i}", "ip") for i in range(6)]
     report = await _sites_report(services, make_active_client, fake_bot, monkeypatch, rejected)
     lines = [ln for ln in report.split("\n") if ln.startswith("⚠️ Не добавлено:")]
     assert len(lines) == 2 and "и ещё" not in lines[0], lines
-    m = re.search(r'start=list-snap-([a-z0-9]{10})">и ещё 1</a> — адрес локальной сети$', lines[1])
+    m = re.search(r'start=list-snap-([a-z0-9]{10})">и ещё 1</a> — это IP-адрес, а нужен домен$', lines[1])
     assert m, lines[1]
     assert len(services.db.list_snap_get(m.group(1), 7102)["rows"]) == 7

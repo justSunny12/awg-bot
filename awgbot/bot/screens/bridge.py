@@ -48,15 +48,18 @@ def _kw(message: Any, role: str) -> dict[str, Any]:
     return {"services": get("services"), "role": role, "client": get("client"), "chat_id": message.chat.id}
 
 
-async def back_to_context(message: Any, store: Any, data: dict[str, Any], role: str, note: str = "") -> None:
+async def back_to_context(message: Any, store: Any, data: dict[str, Any], role: str, note: str = "",
+                          state: Any = None) -> None:
     """После ввода — как `handlers/common.back_to_context`: убрать приглашение и ввод, показать
     экран-контекст (вид и ссылка — в данных диалога) новым сообщением с итогом первой строкой;
-    экрана нет — главная роли."""
+    экрана нет — главная роли. `state` — диалог смотрящего: экрану-контексту — его неприменённые
+    отметки."""
     from awgbot.bot import screens
     from awgbot.bot.handlers.common import cleanup_content, send_menu
     await cleanup_content(message.bot, store, message.chat.id)
     kw = _kw(message, role)
-    parts = await screens.render(data.get("ctx_kind") or "main", data.get("ctx_ref") or 0, note=note, **kw)
+    parts = await screens.render(data.get("ctx_kind") or "main", data.get("ctx_ref") or 0, note=note, state=state,
+                                 **kw)
     if parts is None:
         parts = await screens.render("main", note=note, **kw)
     if parts is None:

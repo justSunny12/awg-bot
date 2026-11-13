@@ -1,4 +1,10 @@
-"""sections.py — открытие разделов, тумблеры, действия РФ-доступа."""
+"""sections.py — открытие разделов, тумблеры, действия РФ-доступа.
+
+РФ-доступ у администратора: «👥 Кому доступен» читает агента от нажавшего (вне события — прежний
+слой), страницу списка помнит чат смотрящего; тумблеры доступа и автопереключения пишет модуль
+настроек агента. Сверка наборов после тумблера, проба шлюза при включении, выдача разрешения с
+уведомлением адресатов, развёртывание обвязки и обновление списков — прежним слоем.
+"""
 
 from __future__ import annotations
 
@@ -6,7 +12,7 @@ import logging
 from aiogram import F
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery
-from awgbot.common import config, settings
+from awgbot.common import config
 from awgbot.bot import texts
 from awgbot.bot import ui
 from awgbot.bot import keyboards as kb
@@ -23,6 +29,10 @@ log = logging.getLogger("awgbot.handlers.settings")
 from ._router import router
 from .inputs import _routing_provision
 from .render import _render, _screen, _shared
+
+ROUTING_ON = "app.routing.enabled"
+FAILOVER_ON = "app.routing.failover.enabled"
+
 
 # ── открытие раздела ─────────────────────────────────────────────────────────
 @router.callback_query(SetCB.filter(F.act == "open"))
@@ -42,24 +52,53 @@ async def open_section(cb: CallbackQuery, callback_data: SetCB, services, state:
 USERS_SCOPE = "rt_users"          # область отметок «👥 Кому доступен» в FSM (handlers/pick)
 
 
-async def _users_screen(services, marks: dict | None = None):
+def _viewer_chat(chat_id: int = 0) -> int:
+    """Чат смотрящего — страницу «Кому доступен» помнит он: второй аккаунт администратора листает
+    свою. Не назван — чат текущего события; вне события — основной аккаунт, как прежде."""
+    if chat_id:
+        return int(chat_id)
+    from awgbot.bot.screens import bridge
+    chat = bridge.get("event_chat")
+    return int(getattr(chat, "id", 0) or 0) or config.ADMIN_ID
+
+
+async def _grantable(services) -> list:
+    """Кому можно разрешить доступ: в событии — агентом от нажавшего, вне события — прежним слоем."""
+    from awgbot.bot.sections import conf
+    agent = conf.client_of(services)
+    if agent is not None:
+        from awgbot.bot.screens import rfaccess as rf
+        return await rf.grantable(agent)
+    return await call(services.routing_grantable_clients)
+
+
+async def _users_screen(services, marks: dict | None = None, chat_id: int = 0, clients: list | None = None):
     """(текст, клавиатура) «👥 Кому доступен» с отметками marks (без них —
-    сохранённое, ряда «Применить» нет)."""
-    clients = await call(services.routing_grantable_clients)
-    saved = {c.id: bool(c.routing_allowed) for c in clients}
-    marks = marks if marks is not None else saved
-    from awgbot.bot import paging
-    return texts.routing_users_text(), kb.settings_routing_users(
-        clients, marks, dirty=bool(pick.changed(marks, saved)), page=paging.page_of(config.ADMIN_ID, "rtusers"))
+    сохранённое, ряда «Применить» нет); clients — уже прочитанные профили."""
+    from awgbot.bot.screens import rfaccess as rf
+    found = clients if clients is not None else await _grantable(services)
+    return rf.users_parts(found, marks, _viewer_chat(chat_id))
 
 
 @router.callback_query(SetCB.filter((F.sec == "rt_users") & (F.act == "page")))
 async def routing_users_page(cb: CallbackQuery, services, state: FSMContext):
     """Листание «Кому доступен»: отметки как есть."""
-    clients = await call(services.routing_grantable_clients)
+    clients = await _grantable(services)
     marks = await pick.load(state, USERS_SCOPE, {c.id: bool(c.routing_allowed) for c in clients})
-    await edit(cb, *await _users_screen(services, marks))
+    await edit(cb, *await _users_screen(services, marks, cb.message.chat.id, clients))
     await cb.answer()
+
+
+async def _put(cb: CallbackQuery, services, key: str, value: bool) -> bool:
+    """Записать тумблер доступа модулем настроек агента; отказ — всплывашкой, как прежний отказ
+    файла настроек (своих слов у него нет). True — записано."""
+    from awgbot.bot.sections import conf
+    try:
+        await conf.write(services, key, value)
+    except conf.Refused as e:
+        await cb.answer(ui.toast(e), show_alert=True)
+        return False
+    return True
 
 
 # ── тумблеры (bool в YAML или mute обновлений в БД) ───────────────────────────
@@ -68,20 +107,22 @@ async def toggle(cb: CallbackQuery, callback_data: SetCB, services):
     if await _shared(cb, callback_data, services):
         return
     key = callback_data.key
-    if key == "app.routing.enabled" and settings.get_bool(key, False):
+    if key in (ROUTING_ON, FAILOVER_ON):
+        from awgbot.bot.sections import conf
+        held = await conf.read(services, [key])
+    if key == ROUTING_ON and held.get_bool(key, False):
         # Выключение бьёт по всем, кому фича разрешена, — только через
         # подтверждение; включение — сразу.
         await edit(cb, texts.ROUTING_DISABLE_CONFIRM, kb.routing_disable_confirm())
         await cb.answer()
         return
-    if key == "app.routing.enabled":
+    if key == ROUTING_ON:
         # включение — сразу, со всплывашкой итога; состояние системы меняется
         # тут же, не дожидаясь тика монитора; шлюз лежит — уведомление с именем
-        # и кнопкой «🛰 Шлюзы»: пока фича была выключена, о нём молчали
-        try:
-            await call(settings.set_value, key, True)
-        except settings.SettingsWriteError as e:
-            await cb.answer(ui.toast(e), show_alert=True)
+        # и кнопкой «🛰 Шлюзы»: пока фича была выключена, о нём молчали.
+        # Сверка наборов и проба шлюза — прежним слоем: модуль настроек на смену
+        # этого ключа наборы не сверяет
+        if not await _put(cb, services, key, True):
             return
         await call(services.reconcile_routing)
         await _render(cb, "rt", services)
@@ -100,13 +141,10 @@ async def toggle(cb: CallbackQuery, callback_data: SetCB, services):
                         ui.rows(("🛰 Шлюзы", SetCB(sec="rt")))))
         return
 
-    if callback_data.sec == "rt_mon" and key == "app.routing.failover.enabled":
+    if callback_data.sec == "rt_mon" and key == FAILOVER_ON:
         # тумблер из «Мониторинга» 3.1.0: теперь он на экране «Шлюзы»
-        new = not settings.get_bool(key, True)
-        try:
-            await call(settings.set_value, key, new)
-        except settings.SettingsWriteError as e:
-            await cb.answer(ui.toast(e), show_alert=True)
+        new = not held.get_bool(key, True)
+        if not await _put(cb, services, key, new):
             return
         await _render(cb, "rt", services)
         await cb.answer("Автопереключение " + ("включено" if new else "выключено"))
@@ -138,11 +176,8 @@ async def routing_action(cb: CallbackQuery, callback_data: SetCB, services, stat
         await edit(cb, screens.with_note(text, note), markup)
         return
     if callback_data.key == "off!":
-        # подтверждённое выключение фичи целиком (см. toggle)
-        try:
-            await call(settings.set_value, "app.routing.enabled", False)
-        except settings.SettingsWriteError as e:
-            await cb.answer(ui.toast(e), show_alert=True)
+        # подтверждённое выключение фичи целиком (см. toggle); сверка наборов — прежним слоем
+        if not await _put(cb, services, ROUTING_ON, False):
             return
         await call(services.reconcile_routing)
         await _render(cb, "rt", services)
@@ -166,18 +201,21 @@ async def routing_action(cb: CallbackQuery, callback_data: SetCB, services, stat
 
 
 async def _users_action(cb: CallbackQuery, callback_data: SetCB, services, state) -> None:
-    clients = await call(services.routing_grantable_clients)
+    clients = await _grantable(services)
     saved = {c.id: bool(c.routing_allowed) for c in clients}
+    chat = cb.message.chat.id
     if callback_data.key == "allow_apply":
         marks = await pick.pending(state, USERS_SCOPE)
         changes = pick.changed(marks, saved) if marks is not None else {}
         if not changes:
             await pick.drop(state)
-            await edit(cb, *await _users_screen(services))
+            await edit(cb, *await _users_screen(services, None, chat, clients))
             await cb.answer(ui.Toast.stale, show_alert=True)
             return
         # ответ колбэку — сразу (операция долгая: реконсиляция + dnsmasq);
-        # реконсиляция одна на всех разрешённых и одна на всех запрещённых
+        # реконсиляция одна на всех разрешённых и одна на всех запрещённых.
+        # Выдача — прежним слоем: адресатам о ней говорит его тело событиями, а действие
+        # договора (routing.profiles_put) событий не выпускает — отвечает, кому сказать
         names = {c.id: c.name for c in clients}
         await cb.answer(ui.toast(texts.routing_allowed_toast({names[i]: on for i, on in changes.items()})))
         notes = []
@@ -187,7 +225,7 @@ async def _users_action(cb: CallbackQuery, callback_data: SetCB, services, state
                 notes += await call(services.set_routing_allowed_many, ids, target)
         await send_notifications(cb.bot, notes)
         await pick.drop(state)
-        await edit(cb, *await _users_screen(services))
+        await edit(cb, *await _users_screen(services, None, chat))
         return
     marks = await pick.load(state, USERS_SCOPE, saved)
     if callback_data.key == "allow_all":
@@ -199,5 +237,5 @@ async def _users_action(cb: CallbackQuery, callback_data: SetCB, services, state
             return
         marks[cid] = not marks[cid]
     await pick.store(state, USERS_SCOPE, marks)
-    await edit(cb, *await _users_screen(services, marks))
+    await edit(cb, *await _users_screen(services, marks, chat, clients))
     await cb.answer()
