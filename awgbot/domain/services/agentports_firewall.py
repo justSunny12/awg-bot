@@ -26,7 +26,7 @@ from typing import Callable, ContextManager, Iterable, Iterator, Mapping, Sequen
 
 from awgbot.agent.firewall._trial import CONFIRMING
 from awgbot.agent.firewall.model import NOT_ACCEPTED
-from awgbot.agent.firewall.ops import Conf, Ports, Refused
+from awgbot.agent.firewall.ops import Around, Conf, Ports, Refused
 from awgbot.agent.firewall.store import Store
 from awgbot.common import config, settings
 from awgbot.core.fw.host import render as core_render
@@ -225,6 +225,28 @@ class _Host:
             raise Refused("failed", "", str(e), "gate") from None
 
 
+class _Around:
+    """Соседи действий фильтра — прежним слоем: отметка «своя правка», доставка
+    каналом шлюзам и «SMB в туннеле». Оба соседа отказ гасят сами строкой журнала;
+    зовутся мимо актора действия, как их звала прежняя обёртка — после него."""
+
+    def __init__(self, services) -> None:
+        self._s = services
+
+    def own(self) -> ContextManager[object]:
+        return self._s._own_settings_change()
+
+    def admin_ips(self) -> None:
+        from awgbot.domain.services import agentwire
+        with agentwire.acting(None):
+            self._s._channel_touch()
+
+    def filter_moved(self) -> None:
+        from awgbot.domain.services import agentwire
+        with agentwire.acting(None):
+            self._s._smb_tunnel_follow()
+
+
 def conf() -> Conf:
     return Conf(trial_seconds=int(nftguard.ROLLBACK_SECONDS))
 
@@ -252,19 +274,21 @@ def core(store: Store | None = None) -> _Core:
 
 def ports_for(db, *, admin: Callable[[], Iterable[str]] = _none, transit: Callable[[], Iterable[str]] = _none,
               channel_extra: Callable[[], Iterable[int]] = _none,
-              own_change: Callable[[], ContextManager[object]] = contextlib.nullcontext) -> Ports:
+              own_change: Callable[[], ContextManager[object]] = contextlib.nullcontext,
+              around: Around | None = None) -> Ports:
     """Порты над базой `db` (`None` — базы ещё нет: запись пробы не читается). Что
     из базы (устройства администратора, линки с VPN-транзитом, прежние порты
     канала) — функциями: их зовут при каждой сборке. `own_change` — отметка
     «своя правка» на время записи настроек (команде терминала не нужна:
-    наблюдатель настроек живёт в процессе бота)."""
+    наблюдатель настроек живёт в процессе бота). `around` — соседи действий
+    (не названы — без соседей)."""
     sources = Sources(admin=admin, transit=transit, channel_extra=channel_extra)
     return Ports(core=core(None if db is None else Store(db._kernel)), sources=sources,
-                 settings=_Settings(own_change), host=_Host(), conf=conf, resolve=_resolve)
+                 settings=_Settings(own_change), host=_Host(), conf=conf, resolve=_resolve, around=around)
 
 
 def ports(services) -> Ports:
     return ports_for(services.db, admin=lambda: services.db.admin_device_addresses(config.ADMIN_ID),
                      transit=lambda: services.gateway_transit_links(),
                      channel_extra=lambda: services.gwcfg_channel_ports()[1:],
-                     own_change=lambda: services._own_settings_change())
+                     own_change=lambda: services._own_settings_change(), around=_Around(services))

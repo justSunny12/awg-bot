@@ -2,10 +2,11 @@
 health.py — здоровье хоста: живость службы AWG, простой, тревоги ресурсов,
 обновление статуса по кнопке, перезапуск AWG.
 
-Решает и хранит модуль здоровья агента (`self.agent.health`); здесь — прежние
-имена `Services` поверх него: простой службы и тревоги ресурсов — событиями очереди
-(«взведено» тревоги ресурса ставит и снимает доставка — действия после доставки
-`health.resource_armed` / `health.resource_disarmed` сборки сервера).
+Решает и хранит модуль здоровья агента (`self.agent.health`), он же выпускает
+события простоя службы и тревог ресурсов («взведено» тревоги ресурса ставит и
+снимает доставка — действия после доставки `health.resource_armed` /
+`health.resource_disarmed` сборки сервера); здесь — прежние имена `Services`
+поверх него.
 Живость здесь меряется прежним `self.server_ok()` — подмена метода на
 экземпляре действует и на кнопку обновления, и на отметку без прогрева.
 """
@@ -13,10 +14,8 @@ from __future__ import annotations
 
 import logging
 
-from awgbot.agent.health.model import HealthNote, Metrics, ResourceNote
+from awgbot.agent.health.model import Metrics
 from awgbot.agent.health.ops import load
-from awgbot.common import settings
-from awgbot.proto import events as ev
 from awgbot.proto.errors import ApiError
 from awgbot.util import timeutil
 
@@ -31,19 +30,10 @@ class HealthMixin:
         """Громкий алерт при НЕПРЕРЫВНОМ простое awg-сервиса ≥ N минут.
         Начало простоя и «алерт за этот эпизод отправлен» держит модуль
         здоровья в своём состоянии (переживает рестарт бота). Мигнул вверх →
-        сброс. Алерт — событием в очередь; уведомлений не возвращает."""
-        note = self.agent.health.downtime(ok)
-        if note is not None:
-            self.service_stayed_down_alert(note)
+        сброс. Алерт — событием модуля (письмо — сразу; «простой со звуком»
+        управляет только звуком); уведомлений не возвращает."""
+        self.agent.health.downtime(ok)
         return []
-
-    def service_stayed_down_alert(self, note: HealthNote) -> None:
-        """Событие «служба не поднимается дольше порога» (письмо — сразу). «Простой
-        со звуком» управляет только звуком (как у агента): выключен — алерт всё
-        равно приходит, но по правилам тихих часов (вариант `calm`)."""
-        loud = settings.get_bool("app.monitoring.service_failure_alert_loud", True)
-        self.agent.events.emit(ev.evt_interface_service_stayed_down, "loud" if loud else "calm",
-                               {"minutes": int(note.minutes)})
 
     # ── Статус сервера (мониторинг) ──────────────────────────────────────────
 
@@ -63,25 +53,11 @@ class HealthMixin:
         счётчики (нет данных ≠ норма); warmup (первый замер процесса) — тоже.
         «Взведён» ставится по факту доставки (действие после доставки события):
         иначе при недоступном Telegram алерт терялся, а потом приходил одинокий
-        отбой. Тревога и отбой — событиями очереди; ответ — прежней формы, пустой
+        отбой. Тревога и отбой — событиями модуля; ответ — прежней формы, пустой
         перечень."""
-        health = self.agent.health
-        notes = health.resources(Metrics(cpu=load(metrics.get("cpu")), ram=load(metrics.get("ram")),
-                                         disk=load(metrics.get("disk"))), warmup)
-        for note in notes:
-            self._resource_alert(note)
+        self.agent.health.resources(Metrics(cpu=load(metrics.get("cpu")), ram=load(metrics.get("ram")),
+                                            disk=load(metrics.get("disk"))), warmup)
         return []
-
-    def _resource_alert(self, note: ResourceNote) -> None:
-        """Событие ресурса: вариант — сам ресурс, поля — замер целым процентом (как его пишут
-        человеку), порог и длина серии из настроек."""
-        if note.what == "high":
-            self.agent.events.emit(ev.evt_health_resource_high, note.resource,
-                                   {"value": int(note.value), "threshold": int(note.threshold),
-                                    "streak": int(note.streak)})
-            return
-        self.agent.events.emit(ev.evt_health_resource_recovered, note.resource,
-                               {"value": int(note.value), "threshold": int(note.threshold)})
 
     def server_status_cached(self) -> dict:
         """Статусный блок из state — ни одного exec. Живость awg пишет монитор,
@@ -164,9 +140,7 @@ class HealthMixin:
 
     def restart_service(self) -> None:
         """Перезапуск AmneziaWG по кнопке админа: awg-quick down/up — метка
-        старта не меняется, блокировки не слетают, и reconcile_blocks ниже лишь
-        подтверждает картину. Отказ службы хоста — `ApiError` модуля здоровья
-        с её ответом в `detail`."""
+        старта не меняется, блокировки не слетают; детект метки и сверку
+        блокировок после него делает сама операция модуля. Отказ службы хоста —
+        `ApiError` модуля здоровья с её ответом в `detail`."""
         self.agent.health.restart_awg()
-        self.detect_and_handle_restart()
-        self.reconcile_blocks()

@@ -9,17 +9,21 @@
 наверх (рождать двойников с мёртвым DNS нельзя), на финале и отмене —
 строка журнала, шаг идёт дальше.
 
-Решение администратора и отметки такта — в хранилище модуля.
+Решение администратора и отметки такта — в хранилище модуля. Слово такта
+(резолвер молчит, снова отвечает) — событие очереди администратору тем же
+шагом, что ставит отметку «сказано».
 """
 from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import Final, Protocol
+from typing import Callable, Final, Protocol
 
 from awgbot.agent.kernel.db import Kernel
+from awgbot.agent.kernel.events import Emitter, LogEmitter
 from awgbot.agent.resolver.model import Decision, Mode, Prefix, ResolverInfo, ResolverNote
 from awgbot.agent.resolver.store import Store
+from awgbot.proto import events as ev
 from awgbot.proto.errors import ApiError, invalid
 from awgbot.proto.types import Addr4
 
@@ -79,18 +83,27 @@ class Settings(Protocol):
     def migration_dns_put(self, addr: str) -> None: ...
 
 
+def _nothing() -> None:
+    return None
+
+
 @dataclass(frozen=True)
 class Ports:
-    """Что модулю отдаёт сборка."""
+    """Что модулю отдаёт сборка. `admin_follow` — резолвер администратора
+    (сосед): после финала переезда он отдаёт остальное резолверу пользователей
+    уже на новый адрес; не назван — шага нет."""
     host: Host
     settings: Settings
+    admin_follow: Callable[[], None] = _nothing
 
 
 class Resolver:
-    def __init__(self, kernel: Kernel, *, ports: Ports) -> None:
+    def __init__(self, kernel: Kernel, *, ports: Ports, events: Emitter | None = None) -> None:
         self._store: Final = Store(kernel)
         self._host: Final = ports.host
         self._settings: Final = ports.settings
+        self._admin_follow: Final = ports.admin_follow
+        self._events: Final[Emitter] = events if events is not None else LogEmitter()
 
     def _mode(self, dns1: str, dns2: str) -> Mode:
         # свой — только когда оба поля на этом хосте: один публичный — утечка есть
@@ -159,6 +172,13 @@ class Resolver:
                 self._host.unlisten(old)
             except Refused as e:
                 log.warning("финал переезда: старый адрес резолвера %s не снят: %s", old, e)
+        # резолвер администратора отдаёт остальное резолверу пользователей — на новый адрес
+        # сразу, не при следующем старте (у устройств администратора иначе нет DNS); его
+        # отказ финал не отменяет
+        try:
+            self._admin_follow()
+        except Exception as e:                            # noqa: BLE001
+            log.warning("финал переезда: резолвер админа не подтянут: %s", e)
         return Addr4(addr)
 
     def on_cancel(self) -> None:
@@ -208,10 +228,15 @@ class Resolver:
         if alive and said:
             with self._store.tx():
                 self._store.alerted_put(False)
+                self._events.emit(ev.evt_dns_resolver_restored, "", {"addresses": [str(a) for a in addrs]})
             return ResolverNote(what="restored", addrs=addrs, hint="")
         if not alive and not said:
+            active = self._host.unit_active()
             with self._store.tx():
                 self._store.alerted_put(True)
-            active = self._host.unit_active()
+                if active is False:
+                    self._events.emit(ev.evt_dns_resolver_down, "unit_inactive", {"addresses": [str(a) for a in addrs]})
+                else:
+                    self._events.emit(ev.evt_dns_resolver_down, "no_answer", {"addresses": [str(a) for a in addrs]})
             return ResolverNote(what="down", addrs=addrs, hint="unit_inactive" if active is False else "no_answer")
         return None

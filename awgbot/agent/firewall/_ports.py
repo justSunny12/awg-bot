@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Callable, Final, Protocol, Sequence
+from typing import Callable, ContextManager, Final, Protocol, Sequence
 
 from awgbot.agent.firewall.spec.sources import Sources
 from awgbot.core.fw.model import HostPut, HostSpec, HostState, SetLive
@@ -70,6 +70,22 @@ class Host(Protocol):
         """Снять прежние ворота входа из туннеля; `True` — что-то снято. Отказ — `Refused`."""
 
 
+class Around(Protocol):
+    """Соседи действий фильтра — порт сборки. Отказ соседа действие не отменяет:
+    порт сам пишет строку журнала, сосед досведёт своим тактом."""
+
+    def own(self) -> ContextManager[object]:
+        """Подтверждение пробы целиком — своя правка настроек: наблюдатель
+        настроек второй постановкой таблицу за модулем не ставит."""
+
+    def admin_ips(self) -> None:
+        """Список входа сменился — шлюзам сразу (канал конфигурации), а не тактом сверки."""
+
+    def filter_moved(self) -> None:
+        """Фильтр включён или выключен — «SMB в туннеле» за ним сразу, а не тактом:
+        без фильтра его записи увидели бы все пользователи."""
+
+
 @dataclass(frozen=True)
 class Conf:
     trial_seconds: int = 180                             # срок пробы, если вызывающий не назвал
@@ -78,10 +94,12 @@ class Conf:
 @dataclass(frozen=True)
 class Ports:
     """`resolve` — чем разрешать имена списка входа (не названо — резолв модуля
-    с кэшем процесса)."""
+    с кэшем процесса). `around` — соседи действий (не названы — действия без
+    соседей: так у команды терминала, чей процесс соседей не держит)."""
     core: Core
     sources: Sources
     settings: Settings
     host: Host
     conf: Callable[[], Conf]
     resolve: Callable[[str], Sequence[str]] | None = None
+    around: Around | None = None

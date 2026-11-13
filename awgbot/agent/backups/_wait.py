@@ -4,13 +4,18 @@ _wait.py — копии (см. __init__): после восстановлени�
 
 Ожидание — ключ `restore_wait` {"at", "empty", "slots": {номер: {name, label,
 link_if}}}. Ответы — фактами: кто вышел на связь (`Back`) и кто не вышел за срок
-(`Late`); тексты и события уведомлений строит вызывающий.
+(`Late`); о каждом факте модуль выпускает событие очереди администратору (без
+звука, слова — шаблоны интерфейса). Имя и подпись шлюза в событии — по строке
+слота сейчас; слот снят с сервера после копии — из отчёта восстановления и без
+ссылки на карточку (`removed`).
 """
 from __future__ import annotations
 
 import json
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
+
+from awgbot.proto import events as ev
 
 if TYPE_CHECKING:
     from awgbot.agent.backups.ops import Backups
@@ -33,6 +38,34 @@ class Late:
     slots: tuple[Back, ...]
 
 
+def _gw(m: Backups, slot: int, rec: dict[str, Any]) -> dict[str, Any]:
+    """Поля шлюза события ожидания."""
+    gw = m.p.slots.gateway(slot)
+    if gw is not None:
+        return {"slot": {"id": int(slot), "name": str(m.p.slots.name(gw))}, "label": str(gw.label or ""),
+                "removed": False}
+    return {"slot": {"id": int(slot), "name": str(rec.get("name", "") or "")},
+            "label": str(rec.get("label", "") or ""), "removed": True}
+
+
+def _back(m: Backups, b: Back) -> None:
+    m.events.emit(ev.evt_backup_gateway_back, "", _gw(m, b.slot, b.rec))
+
+
+def _late(m: Backups, late: Late) -> None:
+    """Кто не вышел за срок — одно событие на слот. Ссылку на чат бота шлюза ставит интерфейс."""
+    for b in late.slots:
+        fields = _gw(m, b.slot, b.rec)
+        link_if = str(b.rec.get("link_if") or "")
+        if link_if:
+            fields["iface"] = link_if
+        if late.empty:
+            m.events.emit(ev.evt_backup_gateway_not_back, "empty_server", fields)
+        else:
+            fields["no_bot"] = bool(m.p.slots.no_bot(b.slot))
+            m.events.emit(ev.evt_backup_gateway_not_back, "same_link", fields)
+
+
 def start(m: Backups, report: dict[str, Any]) -> list[Back]:
     """Отчёт ушёл: по каждому слоту, к которому бэкап применён, ждём hello.
     Пустой сервер — свой текст на случай, если шлюз не выйдет. Слот, чья
@@ -52,12 +85,15 @@ def start(m: Backups, report: dict[str, Any]) -> list[Back]:
             back.append(Back(slot, rec))
             continue
         slots[str(slot)] = rec
-    if not slots:
-        m.store.put(WAIT_KEY, "")
-        return back
-    m.store.put(WAIT_KEY, json.dumps(
-        {"at": m.clock.moment(), "empty": bool(report.get("empty")), "slots": slots},
-        ensure_ascii=False))
+    with m.kernel.tx():                   # ожидание и «уже на связи» — одним шагом
+        if not slots:
+            m.store.put(WAIT_KEY, "")
+        else:
+            m.store.put(WAIT_KEY, json.dumps(
+                {"at": m.clock.moment(), "empty": bool(report.get("empty")), "slots": slots},
+                ensure_ascii=False))
+        for b in back:
+            _back(m, b)
     return back
 
 
@@ -85,7 +121,9 @@ def hello(m: Backups, slot_id: int) -> Back | None:
         if rec is None:
             return None
         _save(m, w)
-    return Back(int(slot_id), rec)
+        got = Back(int(slot_id), rec)
+        _back(m, got)
+    return got
 
 
 def tick(m: Backups) -> Late | None:
@@ -105,5 +143,8 @@ def tick(m: Backups) -> Late | None:
         if age < limit:
             return None
         m.store.put(WAIT_KEY, "")
-    return Late(bool(w.get("empty")),
-                tuple(Back(int(n), rec) for n, rec in sorted((w.get("slots") or {}).items(), key=lambda x: int(x[0]))))
+        late = Late(bool(w.get("empty")),
+                    tuple(Back(int(n), rec)
+                          for n, rec in sorted((w.get("slots") or {}).items(), key=lambda x: int(x[0]))))
+        _late(m, late)
+    return late

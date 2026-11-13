@@ -210,5 +210,8 @@ def terminal(services: Any) -> dict[str, object]:
     if fw is None:
         return {}
     from awgbot.domain.services import agentwire
-    twin = Firewall(services.agent.kernel, clock=fw.clock, ports=fw.p, actor=agentwire.actor)
+    # соседи действий из чата (слово шлюзам, «SMB в туннеле», своя правка на подтверждение) — не у
+    # терминала: его действия их и прежде не звали
+    twin = Firewall(services.agent.kernel, clock=fw.clock, ports=dataclasses.replace(fw.p, around=None),
+                    actor=agentwire.actor)
     return {"firewall": TerminalFirewall(twin)}

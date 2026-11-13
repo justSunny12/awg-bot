@@ -273,9 +273,12 @@ class Agent:
             kernel, clock=clock, ports=subscription, actor=actor, who=lambda: (who or self.access.whoami)().roles))
         self.mail: Final = None if mail is None else mail_ops.Mail(kernel, clock=clock, ports=mail)
         self.traffic: Final = None if traffic is None else traffic_ops.Traffic(kernel, clock=clock, ports=traffic)
-        self.resolver: Final = None if resolver is None else resolver_ops.Resolver(kernel, ports=resolver)
-        self.sshaccess: Final = None if sshaccess is None else sshaccess_ops.SshAccess(kernel, ports=sshaccess)
-        self.health: Final = None if health is None else health_ops.Health(kernel, clock=clock, ports=health)
+        self.resolver: Final = None if resolver is None else resolver_ops.Resolver(kernel, ports=resolver,
+                                                                                   events=self.events)
+        self.sshaccess: Final = None if sshaccess is None else sshaccess_ops.SshAccess(kernel, ports=sshaccess,
+                                                                                       events=self.events)
+        self.health: Final = None if health is None else health_ops.Health(kernel, clock=clock, ports=health,
+                                                                           events=self.events)
         self.firewall: Final = None if firewall is None else firewall_ops.Firewall(
             kernel, clock=clock, ports=firewall, actor=actor)
         self.join: Final = None if join is None else join_ops.Join(kernel, clock=clock, ports=join)
@@ -291,8 +294,10 @@ class Agent:
         self.gwpeers: Final = None if link is None else GwPeers(kernel, clock=clock, ports=link)
         self.token: Final = None if link is None else Token(kernel, clock=clock, ports=link)
         self.migration: Final = None if migration is None else migration_ops.Migration(kernel, clock=clock,
-                                                                                      ports=migration)
-        self.backups: Final = None if backups is None else backups_ops.Backups(kernel, clock=clock, ports=backups)
+                                                                                      ports=migration,
+                                                                                      events=self.events)
+        self.backups: Final = None if backups is None else backups_ops.Backups(kernel, clock=clock, ports=backups,
+                                                                               events=self.events)
         # набор и шаг сервера нужны друг другу, а собираются по очереди: набор зовёт уже собранный шаг
         if fleet is not None and updates_server is not None:
             fleet = updates_server_ops.fleet_ports(fleet, self._server_step)
@@ -302,7 +307,8 @@ class Agent:
                 clock=clock,
                 ports=updates_server_ops.ServerPorts.of(updates_server, updates_server_ops.FleetOfStep(self.fleet))))
         self.updates_self: Final = (None if updates_self is None else
-                                    updates_self_ops.SelfUpdate(kernel, clock=clock, ports=updates_self))
+                                    updates_self_ops.SelfUpdate(kernel, clock=clock, ports=updates_self,
+                                                                events=self.events))
         self.updates: Final = (None if self.fleet is None or self.updates_self is None or updates_copy is None
                                else updates_ops.Updates(own=self.updates_self, fleet=self.fleet,
                                                         copy=copyrel_ops.CopyRelease(ports=updates_copy)))

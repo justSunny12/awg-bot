@@ -291,6 +291,21 @@ def test_the_sweep_is_quiet_unless_dropped(st, state):
     assert st.built().prev_sweep() == um.PrevSwept(dropped=False, version="")
 
 
+@pytest.mark.parametrize("version, fields", [("v4.8.0", {"version": "4.8.0"}), ("", {})])
+def test_a_dropped_snapshot_is_said_by_the_operation_itself(st, tmp_path, version, fields):
+    """Такт по договору (мимо прежнего такта планировщика) говорит то же: одно событие без звука."""
+    from awgbot.proto import events as ev
+    from tests import eventkit
+    q = eventkit.queue_at(tmp_path / "ev.db")
+    mod = SelfUpdate(st.kernel, clock=st.built().clock, ports=st.built().p, events=q)
+    st.sweep_answer = PrevData(state="dropped", version=version, until=0)
+    assert mod.prev_sweep().dropped is True
+    assert [(e.kind, e.fields) for e in eventkit.queued(q)] == [(ev.evt_softwareUpdate_prev_data_dropped, fields)]
+    st.sweep_answer = PrevData(state="kept", version="4.8.0", until=1)
+    mod.prev_sweep()
+    assert len(eventkit.queued(q)) == 1, "снимок не убран — молчание"
+
+
 def test_a_sweep_refused_by_the_host_service_goes_to_the_log(st, caplog):
     st.sweep_answer = UpdateError("DUMMY")
     with caplog.at_level(logging.WARNING, logger="awgbot.selfupdate"):

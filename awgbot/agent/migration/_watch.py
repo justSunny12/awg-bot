@@ -1,15 +1,19 @@
 """_watch.py — поздравление пользователю, тик первых хендшейков, готовность когорты.
 
 Модуль отвечает фактами: кому сказать «переехал» (`Greeting`) и готовность, о
-которой пора доложить администратору; тексты строит вызывающий.
+которой пора доложить администратору; о каждом факте он же выпускает событие
+очереди (слова — шаблоны интерфейса). Адресат поздравления — участник того, у
+кого конфиг на руках; кому прежде не писали, тому не пишут и теперь.
 """
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Optional
 
 from awgbot.agent.enums import FriendStatus
+from awgbot.agent.kernel.events import To
 from awgbot.agent.migration._common import READY_ANNOUNCED, Greeting, MigrationProgress, log
 from awgbot.agent.migration._ports import HostError
+from awgbot.proto import events as ev
 
 if TYPE_CHECKING:
     from awgbot.agent.migration.ops import Migration
@@ -42,6 +46,35 @@ def greeting(m: Migration, dev: Any) -> Optional[Greeting]:
     if not target:
         return None                       # профиль без Telegram — некому
     return Greeting(to=target, device=dev.name)
+
+
+def _to(m: Migration, dev: Any) -> To | None:
+    """Участник того, кому `greeting` адресовал поздравление (зовётся после него, адресат у
+    поздравления уже есть): держатель переданного устройства, иначе владелец; участника
+    нет — некому."""
+    if dev.friend_status == FriendStatus.ACTIVE and dev.friend_tg_id:
+        pid = m.p.participant(getattr(dev, "holder_client_id", None))
+        return To("holder", pid) if pid > 0 else None
+    pid = m.p.participant(dev.client_id)
+    return To("user", pid) if pid > 0 else None
+
+
+def hello(m: Migration, dev: Any) -> None:
+    """Событие «устройство переехало» по устройству, о котором `greeting` сказал «уместно»
+    (только после него)."""
+    to = _to(m, dev)
+    if to is None:
+        return
+    m.events.emit(ev.evt_migration_device_moved, "", {"device": {"id": int(dev.id), "name": str(dev.name or "")}},
+                  to=[to])
+
+
+def greet(m: Migration, dev: Any) -> Optional[Greeting]:
+    """Поздравление по устройству, если оно уместно, — событием; ответ — тот же факт."""
+    note = greeting(m, dev)
+    if note is not None:
+        hello(m, dev)
+    return note
 
 
 def watch(m: Migration) -> list[Greeting]:
@@ -87,7 +120,7 @@ def moved(m: Migration) -> list[tuple[Any, Greeting]]:
             continue
         if not m.p.devices.claim_first_handshake(dev.id, p["last_handshake"]):
             continue                      # опрос трафика успел раньше
-        note = greeting(m, dev)
+        note = greet(m, dev)
         if note is not None:
             notes.append((dev, note))
     return notes
@@ -114,5 +147,9 @@ def ready(m: Migration) -> Optional[MigrationProgress]:
         return None
     if m.store.get(READY_ANNOUNCED) == "1":
         return None
-    m.store.put(READY_ANNOUNCED, "1")
+    with m.kernel.tx():                   # отметка «доложено» и сам доклад — одним шагом
+        m.store.put(READY_ANNOUNCED, "1")
+        m.events.emit(ev.evt_migration_ready, "", {
+            "profiles_done": int(p.clients_done), "profiles_total": int(p.clients_total),
+            "devices_done": int(p.devices_done), "devices_total": int(p.devices_total)})
     return p

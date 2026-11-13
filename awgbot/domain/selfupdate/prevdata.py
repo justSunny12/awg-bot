@@ -16,7 +16,6 @@ from typing import TYPE_CHECKING
 
 from awgbot.agent.updates.self._apply import sweep
 from awgbot.agent.updates.self._common import log
-from awgbot.proto import events as ev
 
 if TYPE_CHECKING:
     from awgbot.agent.kernel.events import Emitter
@@ -25,14 +24,9 @@ __all__ = ["log", "sweep_notes"]
 
 
 def sweep_notes(events: "Emitter") -> list:
-    """Такт уборки: снимок убран этим вызовом — событие в очередь `events` (версия
-    данных снимка — без буквы v, как её пишет каталог; не записана — без неё).
-    Ответ — прежней формы, пустой перечень: сказано событием. Отказ службы хоста
-    гасится в такте (журнал)."""
+    """Такт уборки: снимок убран этим вызовом — событие в очередь `events` выпускает
+    такт модуля. Ответ — прежней формы, пустой перечень: сказано событием. Отказ
+    службы хоста гасится в такте (журнал)."""
     from awgbot.domain.services import agentports_updates_self
-    got = sweep(agentports_updates_self.GITHUB)
-    if not got.dropped:
-        return []
-    version = str(got.version or "").strip().removeprefix("v")
-    events.emit(ev.evt_softwareUpdate_prev_data_dropped, "", {"version": version} if version else {})
+    sweep(agentports_updates_self.GITHUB, events)
     return []

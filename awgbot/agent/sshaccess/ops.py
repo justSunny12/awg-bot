@@ -11,6 +11,10 @@ sshd, настройка порта и фильтр входа — порты с
 себя молча), поэтому такт предупреждает, а не следует; следует только при
 найденном чужом владельце: облачный образ порт не трогает, а программа
 управления конфигами — может.
+
+Слово такта администратору — событие очереди, выпущенное тем же шагом, что
+ставит отметку «сказано»: отметка без события (и событие без отметки) при
+обрыве не остаётся.
 """
 from __future__ import annotations
 
@@ -19,8 +23,10 @@ from dataclasses import dataclass
 from typing import Final, Protocol
 
 from awgbot.agent.kernel.db import Kernel
+from awgbot.agent.kernel.events import Emitter, LogEmitter
 from awgbot.agent.sshaccess.model import BUSY, FOREIGN_OWNER, SAME, SSHD, PortFact, SshdOwner, SshNote
 from awgbot.agent.sshaccess.store import Store
+from awgbot.proto import events as ev
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Port
 
@@ -89,11 +95,26 @@ def _unavailable(e: Refused) -> ApiError:
 
 
 class SshAccess:
-    def __init__(self, kernel: Kernel, *, ports: Ports) -> None:
+    def __init__(self, kernel: Kernel, *, ports: Ports, events: Emitter | None = None) -> None:
         self._store: Final = Store(kernel)
         self._sshd: Final = ports.sshd
         self._settings: Final = ports.settings
         self._filter: Final = ports.filter
+        self._events: Final[Emitter] = events if events is not None else LogEmitter()
+
+    def _say(self, note: SshNote) -> None:
+        """Слово такта — событием очереди администратору."""
+        if note.what == "port_followed":
+            # кто задал порт — владелец конфига sshd (у этого слова он есть всегда: без владельца
+            # порт не следуют, а предупреждают)
+            self._events.emit(ev.evt_firewall_ssh_port_followed, "server",
+                              {"before": int(note.conf or 0), "after": int(note.listening or 0),
+                               "owner": str(note.owner)})
+        elif note.what == "port_locked":
+            self._events.emit(ev.evt_firewall_ssh_port_locked, "",
+                              {"listening": int(note.listening or 0), "conf": int(note.conf or 0)})
+        else:
+            self._events.emit(ev.evt_firewall_ssh_open_to_all, "", {"names": [str(n) for n in note.names]})
 
     # ── чтение ───────────────────────────────────────────────────────────────
     def port(self) -> PortFact:
@@ -180,12 +201,18 @@ class SshAccess:
             # владелец решает, следовать или предупреждать: не узнали — скажем следующим тактом, отметку не ставим
             log.warning("firewall: владелец sshd_config не прочитан: %s", e)
             return []
+        if owner.kind:
+            with self._store.tx():
+                self._store.drift_seen_put(fact.listening)
+            self._settings.ssh_port_put(fact.listening)
+            note = SshNote(what="port_followed", conf=fact.conf, listening=fact.listening, owner=owner.kind)
+            self._say(note)                        # после записи настройки: слово говорит «последовал»
+            return [note]
+        note = SshNote(what="port_locked", conf=fact.conf, listening=fact.listening)
         with self._store.tx():
             self._store.drift_seen_put(fact.listening)
-        if owner.kind:
-            self._settings.ssh_port_put(fact.listening)
-            return [SshNote(what="port_followed", conf=fact.conf, listening=fact.listening, owner=owner.kind)]
-        return [SshNote(what="port_locked", conf=fact.conf, listening=fact.listening)]
+            self._say(note)
+        return [note]
 
     def open_tick(self) -> list[SshNote]:
         """Фильтр включён, в списке только имена, ни одно не резолвится и
@@ -207,8 +234,10 @@ class SshAccess:
         key = ",".join(sorted(bad))
         if seen == key:
             return []
+        note = SshNote(what="open_to_all", names=bad)
         with self._store.tx():
             self._store.open_seen_put(key)
+            self._say(note)
         log.warning("firewall: ни одно имя списка SSH не резолвится (%s), прежних адресов нет — SSH снаружи открыт всем",
                     ", ".join(bad))
-        return [SshNote(what="open_to_all", names=bad)]
+        return [note]

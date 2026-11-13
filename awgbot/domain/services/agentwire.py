@@ -355,7 +355,7 @@ def build(services) -> Agent:
                  traffic=agentports_traffic.ports(services),
                  # резолвер пользователей собирается и у гостевого экземпляра: его чтения зовёт экран
                  # сервера, а от управления гостя закрывает перечень отказов гостя, как прежде
-                 resolver=agentports_resolver.ports(),
+                 resolver=agentports_resolver.ports(services),
                  # sshd хоста гостевой экземпляр не трогает — модуля порта входа у него нет
                  sshaccess=None if config.GUEST else agentports_sshaccess.ports(),
                  health=agentports_health.ports(services),

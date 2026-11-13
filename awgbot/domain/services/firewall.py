@@ -125,7 +125,7 @@ class FirewallMixin:
             log.warning("firewall: %s", fwports.words(r.op, r.code, r.why, r.detail))
         elif fwports.changed(calls):
             log.info("firewall: таблица awg_bot_guard — %s", "applied")
-        self._channel_touch()                              # ADMIN_IPS — шлюзам сразу
+        # ADMIN_IPS шлюзам сразу — шаг самой операции (сосед модуля)
         return list(settings.get("app.firewall.ssh_allow", []) or [])
 
     def firewall_allow_remove(self, entry: str) -> list[str]:
@@ -149,7 +149,8 @@ class FirewallMixin:
                 raise
             if nftguard.enabled():                       # такого адреса нет — таблица по настройкам, как была
                 self._firewall_apply()
-        self._channel_touch()                              # ADMIN_IPS — шлюзам сразу
+            # операция отказала до правки — шлюзам сразу то, что есть (снятый адрес слово им даёт сама)
+            self._channel_touch()
         return cur
 
     def _firewall_apply(self) -> None:
@@ -174,7 +175,6 @@ class FirewallMixin:
                 fw.enable()
         except nftguard.GuardError as e:
             raise ServiceError(str(e))
-        self._smb_tunnel_follow()
 
     def firewall_trial_confirm(self, trial_id: int = 0) -> dict:
         """«✅ Подтвердить» под сообщением проверки входа — то же, что
@@ -199,7 +199,8 @@ class FirewallMixin:
         if not trial_id or cur is None or int(cur.get("id") or 0) != int(trial_id):
             return not_mine()
         try:
-            with self._own_settings_change(), self._fw_words(chat=True):
+            # своя правка настроек на всё подтверждение и «SMB в туннеле» за принятым фильтром — шаги операции
+            with self._fw_words(chat=True):
                 # номер — и в само подтверждение: проверка могла смениться, пока ждали замок
                 end = fw.confirm(int(trial_id))
         except nftguard.GuardError as e:
@@ -208,8 +209,6 @@ class FirewallMixin:
             if (e.data or {}).get("why") == TRIAL_GONE:
                 return not_mine()
             raise
-        if end.outcome == fwtrial.CONFIRMED:
-            self._smb_tunnel_follow()
         # итог — в ответе этой кнопки: модуль закрыл его сообщённым, такт его не повторит
         return {"confirmed": end.outcome == fwtrial.CONFIRMED, "loud": True, "toast": notes.confirm_toast(end.outcome),
                 "text": notes.trial_outcome(end.outcome, fwtrial.record(fw, end))}
@@ -250,19 +249,21 @@ class FirewallMixin:
         (его пора убрать); иначе None. Сказанным итог отмечает доставка события
         (`firewall.trial_told`): не дошёл — такт отдаёт его снова, а склейка по номеру
         проверки второго события не даёт. Итог выключения фильтра держит память
-        процесса: выпущен — из неё уходит. Итогов несколько — по одному за такт."""
+        процесса модуля: выпущен — из неё уходит. Итогов несколько — по одному за такт."""
         from awgbot.domain import fwtrial
         from awgbot.domain.services import agentports_firewall as fwports
         if config.GUEST:
             return None                              # файервол хоста — не дело гостевого экземпляра
-        off = self.__dict__.get("_fw_off_outcomes")
-        if off:
-            # проверку сняло выключение фильтра из чата; по одному за такт
-            outcome = off[0]
-            self.agent.events.emit(ev.evt_firewall_rolled_back, "cancelled", outcome["fields"])
-            self._fw_off_told(outcome)
-            return {"msg": outcome["msg"]}
         fw = self._fw_module()
+        off = fw.off_pending()
+        if off is not None:
+            # проверку сняло выключение фильтра; по одному за такт
+            rec = fwtrial.record(fw, off)
+            # после выключения вход открыт со всех адресов, каким бы ни был прежний список
+            self.agent.events.emit(ev.evt_firewall_rolled_back, "cancelled",
+                                   _rolled_fields({**rec, "was": None, "now": None}))
+            fw.off_told(off)
+            return {"msg": int(rec.get("msg") or 0)}
         with fwports.watch() as calls:
             ends = fw.tick()
         got = fwports.refused(calls)
@@ -295,31 +296,19 @@ class FirewallMixin:
     def firewall_disable(self) -> list[str]:
         """Снять фильтр. NAT пользователей таблица держит дальше: «выключить
         файервол» не обещает «оставить пользователей без интернета»."""
-        from awgbot.domain import fwtrial
         from awgbot.domain.services import agentports_firewall as fwports
         fw = self._fw_module()
-        # шла проверка входа — она снята: выключают то, что пробовали
+        # шла проверка входа — она снята: выключают то, что пробовали. Её сообщение в чате уберёт
+        # ближайший такт, он же выпустит итог (итог ждёт его в памяти модуля); «SMB в туннеле» за
+        # выключенным фильтром — шаг самой операции
         with self._fw_words(chat=True):
             off = fw.disable()
-        if off.trial is not None:
-            # её сообщение в чате уберёт ближайший такт, он же выпустит итог; выпущенный уходит из памяти
-            rec = fwtrial.record(fw, off.trial)
-            # после выключения вход открыт со всех адресов, каким бы ни был прежний список
-            outcome: dict = {"fields": _rolled_fields({**rec, "was": None, "now": None}),
-                             "msg": int(rec.get("msg") or 0)}
-            self.__dict__.setdefault("_fw_off_outcomes", []).append(outcome)
         r = off.refused
         if r is not None:
             done = [f"NAT-only форма не применена: {fwports.words(r.op, r.code, r.why, r.detail)}"]
         else:
             done = ["фильтр снят, выход пользователей в интернет (NAT) оставлен"]
-        self._smb_tunnel_follow()
         return done
-
-    def _fw_off_told(self, outcome: dict) -> None:
-        """Итог проверки, снятой выключением фильтра, выпущен — такт его больше не отдаёт."""
-        queue = self.__dict__.get("_fw_off_outcomes") or []
-        self.__dict__["_fw_off_outcomes"] = [o for o in queue if o is not outcome]
 
     def _smb_tunnel_follow(self) -> None:
         """«SMB в туннеле» держит записи только при фильтре снаружи: без него

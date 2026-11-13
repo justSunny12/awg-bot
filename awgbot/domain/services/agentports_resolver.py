@@ -80,5 +80,14 @@ class Settings:
         settings.set_value(_MIGRATION_DNS, addr)
 
 
-def ports() -> resolver_ops.Ports:
-    return resolver_ops.Ports(host=Host(), settings=Settings())
+def ports(services=None) -> resolver_ops.Ports:
+    """`services` — прежний слой с резолвером администратора (сосед финала переезда);
+    без него шага нет."""
+    if services is None:
+        return resolver_ops.Ports(host=Host(), settings=Settings())
+
+    def admin_follow() -> None:
+        ensure = getattr(services, "admin_dns_ensure", None)
+        if ensure is not None:
+            ensure()
+    return resolver_ops.Ports(host=Host(), settings=Settings(), admin_follow=admin_follow)

@@ -37,6 +37,7 @@ from awgbot.agent.backups.store import Store
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.kernel.transit import ServiceError
+from awgbot.agent.kernel.events import Emitter, LogEmitter
 from awgbot.agent.slots.model import SlotId
 from awgbot.proto.types import Fd, Moment
 
@@ -44,12 +45,13 @@ __all__ = ["Back", "BackupBusy", "BackupKeyMissing", "Backups", "Caption", "Late
 
 
 class Backups:
-    def __init__(self, kernel: Kernel, *, clock: Clock, ports: Ports) -> None:
+    def __init__(self, kernel: Kernel, *, clock: Clock, ports: Ports, events: Emitter | None = None) -> None:
         self.kernel: Final = kernel
         self.store: Final = Store(kernel)
         self.clock: Final = clock
         self.p: Final = ports
         self.live: Final = ports.live
+        self.events: Final[Emitter] = events if events is not None else LogEmitter()
 
     # ── секрет шифрования ────────────────────────────────────────────────────
     def enc_kwargs(self) -> dict[str, Any] | None:

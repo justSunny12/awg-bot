@@ -18,6 +18,7 @@ from typing import Any, Final, Optional, get_args
 
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.db import Kernel
+from awgbot.agent.kernel.events import Emitter
 from awgbot.agent.updates.fleet._common import ReserveRefused
 from awgbot.agent.updates.github.release import Release, UpdateError
 from awgbot.agent.updates.model import (FETCH_FAILED, GENERATION, GUEST, Applied,
@@ -77,9 +78,10 @@ def _target_of(rel: Any) -> Target | None:
 
 
 class SelfUpdate:
-    def __init__(self, kernel: Kernel, *, clock: Clock, ports: Ports) -> None:
+    def __init__(self, kernel: Kernel, *, clock: Clock, ports: Ports, events: Emitter | None = None) -> None:
         self.clock: Final = clock
         self.p: Final = ports
+        self.events: Final = events                    # «снимок данных убран» — такту уборки
         # `store` у исполнителя — прежний метод (сохранить список выпусков), поэтому хранилище — `kv`
         self.kv: Final = store.Store(kernel)
 
@@ -254,7 +256,7 @@ class SelfUpdate:
         return StartFacts(applied=applied, fleet=fleet)
 
     def prev_sweep(self) -> PrevSwept:
-        return _apply.sweep(self.p.github)
+        return _apply.sweep(self.p.github, self.events)
 
     def alive(self, reason: str) -> bool:
         return self.p.marks.mark_alive(reason)

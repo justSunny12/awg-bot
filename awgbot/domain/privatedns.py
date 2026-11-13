@@ -9,8 +9,8 @@ privatedns.py — свой DNS-резолвер пользователей: пр
 переезд профилей — «сейчас», «при следующем переезде» или «не нужно».
 Решение хранит модуль; переезд читает его на включении рычага, финал стирает.
 
-Здесь — только перевод: ответы модуля в прежние словари и уведомления с
-прежними текстами, отказ службы хоста на старте переезда — в прежний
+Здесь — только перевод: ответы модуля в прежние словари (события такта
+выпускает модуль), отказ службы хоста на старте переезда — в прежний
 `ResolverError` (его слова идут в отказ переезда). Имена, которые зовёт
 переезд (`domain/migration/*`), прежние.
 
@@ -22,7 +22,6 @@ from __future__ import annotations
 import logging
 
 from awgbot.infra import resolver
-from awgbot.proto import events as ev
 from awgbot.proto.errors import ApiError
 
 log = logging.getLogger(__name__)
@@ -85,20 +84,11 @@ class PrivateDnsMixin:
 
     def private_dns_on_promote(self, old_prefix: str) -> str:
         """Финал: dns1/dns2 = адрес двойников, старый адрес снят с резолвера,
-        решение стёрто. Возвращает новый адрес или "" (переезд без DNS)."""
+        решение стёрто, резолвер админа подтянут на новый адрес (шаг модуля).
+        Возвращает новый адрес или "" (переезд без DNS)."""
         mod = self.agent.resolver
         addr = mod.on_promote(old_prefix) if mod is not None else None
-        if not addr:
-            return ""
-        # резолвер админа отдаёт остальное резолверу пользователей — на новый адрес
-        # сразу, не при следующем старте бота (у устройств админа иначе нет DNS)
-        ensure = getattr(self, "admin_dns_ensure", None)
-        if ensure is not None:
-            try:
-                ensure()
-            except Exception as e:                        # noqa: BLE001
-                log.warning("финал переезда: резолвер админа не подтянут: %s", e)
-        return addr
+        return addr or ""
 
     def private_dns_on_cancel(self) -> None:
         """Отмена переезда: адрес двойников с резолвера снимается, ключ
@@ -120,14 +110,7 @@ class PrivateDnsMixin:
         """Приватный DNS у пользователей — значит резолвер обязан отвечать. Проба
         UDP-запросом с хоста, с повторами (resolver.probe). Отказ — тревога, только
         если молчал и прошлый тик: одна неудачная проба людей без DNS не оставляет,
-        а критичная тревога будит админа. Отказ — одно событие, восстановление — одно;
-        уведомлений не возвращает (события — в очереди)."""
-        note = self._resolver().tick()
-        if note is None:
-            return []
-        addresses = [str(a) for a in note.addrs]
-        if note.what == "restored":
-            self.agent.events.emit(ev.evt_dns_resolver_restored, "", {"addresses": addresses})
-        else:
-            self.agent.events.emit(ev.evt_dns_resolver_down, note.hint or "no_answer", {"addresses": addresses})
+        а критичная тревога будит админа. Отказ — одно событие, восстановление — одно
+        (выпускает модуль); уведомлений не возвращает."""
+        self._resolver().tick()
         return []

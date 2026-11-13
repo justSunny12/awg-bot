@@ -5,7 +5,8 @@ agentports_health.py — порты модуля здоровья хоста а�
 функции зовутся по имени модуля при каждом вызове, поэтому подмены тестов
 (`fake_awg` и прочие) доходят и до модуля агента. У гостевого экземпляра
 фасад сам идёт путём зоны — порты те же. Окно переезда, которое ждёт
-перезапуска, — методом `Services` через экземпляр.
+перезапуска, — методом `Services` через экземпляр; так же — шаги после перезапуска
+по кнопке (детект смены метки старта и сверка блокировок).
 """
 from __future__ import annotations
 
@@ -22,7 +23,8 @@ def conf() -> Conf:
                 cpu=settings.get_int("resource_alerts.thresholds_percent.cpu", 80),
                 ram=settings.get_int("resource_alerts.thresholds_percent.ram", 80),
                 disk=settings.get_int("resource_alerts.thresholds_percent.disk", 80),
-                down_minutes=settings.get_int("app.monitoring.service_failure_alert_minutes", 5))
+                down_minutes=settings.get_int("app.monitoring.service_failure_alert_minutes", 5),
+                down_loud=settings.get_bool("app.monitoring.service_failure_alert_loud", True))
 
 
 class _Service:
@@ -52,4 +54,8 @@ class _Meter:
 
 
 def ports(services) -> Ports:
-    return Ports(service=_Service(services), metrics=_Meter(), conf=conf)
+    # после перезапуска по кнопке: метка старта — детектом прежнего слоя (при её смене он
+    # переналагает блокировки и фильтр), затем сверка блокировок модулем пиров
+    return Ports(service=_Service(services), metrics=_Meter(), conf=conf,
+                 restarted=lambda: services.detect_and_handle_restart(),
+                 blocks=lambda: services.reconcile_blocks())

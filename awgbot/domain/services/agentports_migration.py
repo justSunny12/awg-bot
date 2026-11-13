@@ -340,7 +340,16 @@ class _Hooks:
         return self._s._promote_migration_interface()
 
 
+def _participant(services):
+    """Участник профиля — модулем профилей (адресат поздравления с переездом)."""
+    def of(profile):
+        from awgbot.domain.services import eventto      # пакет services сам собирается из этих портов
+        return eventto.participant(services, profile)
+    return of
+
+
 def ports(services) -> Ports:
     return Ports(devices=_Devices(services), peers=_Peers(), gate=_Gate(), resolver=_Resolver(services),
                  sshaccess=_SshAccess(services), slots=_Slots(services), reserve=_Reserve(services),
-                 generation=_Generation(), host=Host(), setup=_Setup(), hooks=_Hooks(services))
+                 generation=_Generation(), host=Host(), setup=_Setup(), hooks=_Hooks(services),
+                 participant=_participant(services))

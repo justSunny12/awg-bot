@@ -103,7 +103,8 @@ class GwAgent:
         self.own: Final = None if own is None else own_ops.Own(clock=clock, ports=own)
         self.svc: Final = None if svc is None else svc_ops.Svc(clock=clock, ports=svc)
         self.updates_self: Final = (None if updates_self is None else
-                                    updates_self_ops.SelfUpdate(kernel, clock=clock, ports=updates_self))
+                                    updates_self_ops.SelfUpdate(kernel, clock=clock, ports=updates_self,
+                                                                events=self.events))
         # договор шлюза (вопросы, ответы, восстановление, здоровье) — над документом, копией
         # настроек, хостом и монитором; без любого из них договора в сборке нет
         self.gw: Final = (None if self.cfg is None or self.host is None or self.mon is None else

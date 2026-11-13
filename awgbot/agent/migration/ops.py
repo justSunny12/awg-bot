@@ -17,6 +17,7 @@ from typing import Annotated, Any, Final, Optional
 from awgbot.agent.access.model import DeviceId, ProfileId
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.db import Kernel
+from awgbot.agent.kernel.events import Emitter, LogEmitter
 from awgbot.agent.migration import _contract
 from awgbot.agent.migration import _exits as part_exits
 from awgbot.agent.migration import _promote as part_promote
@@ -36,10 +37,12 @@ __all__ = ["Conflict", "HostError", "IfaceFailed", "Migration", "Ports", "Script
 
 
 class Migration:
-    def __init__(self, kernel: Kernel, *, clock: Clock, ports: Ports) -> None:
+    def __init__(self, kernel: Kernel, *, clock: Clock, ports: Ports, events: Emitter | None = None) -> None:
         self.store: Final = Store(kernel)
+        self.kernel: Final = kernel
         self.clock: Final = clock
         self.p: Final = ports
+        self.events: Final[Emitter] = events if events is not None else LogEmitter()
 
     # ── договор: состояние и обзор ───────────────────────────────────────────
     def state(self) -> MigrationState:
@@ -161,6 +164,9 @@ class Migration:
     # ── прежний слой: поздравление, тик, готовность ──────────────────────────
     def _greeting(self, dev: Any) -> Optional[Greeting]:
         return part_watch.greeting(self, dev)
+
+    def _greet(self, dev: Any) -> Optional[Greeting]:
+        return part_watch.greet(self, dev)
 
     def _watch(self) -> list[Greeting]:
         return part_watch.watch(self)

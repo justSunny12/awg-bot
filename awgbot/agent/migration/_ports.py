@@ -15,7 +15,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, ContextManager, Protocol, Sequence
+from typing import Any, Callable, ContextManager, Protocol, Sequence
 
 Rec = dict[str, Any]
 
@@ -242,8 +242,14 @@ class Hooks(Protocol):
     def promote(self) -> str: ...
 
 
+def _nobody(profile: int | None) -> int:
+    return 0
+
+
 @dataclass(frozen=True)
 class Ports:
+    """`participant` — участник профиля (0 — профиля нет или он ничей): адресат
+    поздравления с переездом; не назван — поздравлять некого."""
     devices: Devices
     peers: Peers
     gate: Gate
@@ -255,3 +261,4 @@ class Ports:
     host: Host
     setup: Setup
     hooks: Hooks
+    participant: Callable[[int | None], int] = _nobody

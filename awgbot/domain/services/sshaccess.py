@@ -5,7 +5,7 @@ sshaccess.py — порт входа на сервере (README §6b, «🅿️
 Решает модуль: смена порта с проверками, расхождение порта sshd с настройкой,
 «вход открыт всем». Здесь — прежние ответы: отказы — `ServiceError` прежними
 словами, отказ из-за чужого владельца конфига — `SshOwnerRefusal` с полями для
-экрана, намерения такта — события очереди администратору.
+экрана; слова такта администратору выпускает модуль событиями очереди.
 
 Гостевой экземпляр sshd хоста не трогает: модуля у него нет, ответы — те же,
 что давал фасад sshd на гостевом экземпляре.
@@ -17,7 +17,6 @@ from awgbot.agent.sshaccess.model import BUSY, FOREIGN_OWNER, SAME, SshNote
 from awgbot.common import config
 from awgbot.common import settings
 from awgbot.domain.services.types import ServiceError
-from awgbot.proto import events as ev
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Port
 from awgbot.render import firewall as _fw_words
@@ -118,32 +117,20 @@ class SshAccessMixin:
     def ssh_port_drift_notes(self) -> list:
         """Тик: порт sshd ≠ conf → при чужом владельце следовать (conf →
         хук пересобирает таблицу), иначе — предупредить один раз на значение.
-        Оба слова — событиями; ответ — прежней формы, пустой перечень."""
+        Оба слова — событиями модуля; ответ — прежней формы, пустой перечень."""
         ssh = self._ssh()
-        return [] if ssh is None else self._ssh_say(ssh.drift_tick())
+        if ssh is not None:
+            ssh.drift_tick()
+        return []
 
     def firewall_open_notes(self) -> list:
         """Тик: фильтр включён, в списке только имена, ни одно не резолвится,
         и прежних адресов в файле таблицы нет — таблица открыла SSH снаружи
-        всем. Сказать один раз на состав имён (событием); адреса появились —
+        всем. Сказать один раз на состав имён (событием модуля); адреса появились —
         отметку снять. Уведомлений не возвращает."""
         ssh = self._ssh()
-        return [] if ssh is None else self._ssh_say(ssh.open_tick())
-
-    def _ssh_say(self, notes) -> list:
-        """Слова такта — событиями очереди; «сказано» держит модуль. Ответ — пустой перечень."""
-        for note in notes:
-            if note.what == "port_followed":
-                # кто задал порт — владелец конфига sshd (у слова такта он есть всегда: без владельца
-                # порт не следуют, а предупреждают)
-                self.agent.events.emit(ev.evt_firewall_ssh_port_followed, "server",
-                                       {"before": int(note.conf or 0), "after": int(note.listening or 0),
-                                        "owner": str(note.owner)})
-            elif note.what == "port_locked":
-                self.agent.events.emit(ev.evt_firewall_ssh_port_locked, "",
-                                       {"listening": int(note.listening or 0), "conf": int(note.conf or 0)})
-            else:
-                self.agent.events.emit(ev.evt_firewall_ssh_open_to_all, "", {"names": [str(n) for n in note.names]})
+        if ssh is not None:
+            ssh.open_tick()
         return []
 
     @staticmethod

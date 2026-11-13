@@ -6,7 +6,8 @@ backups.py — бэкап сервера AWG в сервисном слое: п�
 
 Модуль отвечает фактами (что сказать в подписи, кто вышел на связь, кто не
 вышел за срок): подпись строится здесь прежними функциями текста, а «вышел на
-связь» и «не вышел за срок» — события очереди (слова — шаблоны интерфейса).
+связь» и «не вышел за срок» модуль сам выпускает событиями очереди (слова —
+шаблоны интерфейса).
 """
 from __future__ import annotations
 
@@ -15,7 +16,6 @@ import logging
 from awgbot.agent.backups._events import EVENT_FILE_KEY, EVENT_KEY, EVENT_SETTLE_S
 from awgbot.agent.backups._slots import BackupBusy
 from awgbot.agent.backups._wait import WAIT_KEY
-from awgbot.proto import events as ev
 from awgbot.util import timeutil
 
 log = logging.getLogger("awgbot.services")
@@ -108,10 +108,9 @@ class BackupsMixin:
 
     def restore_wait_start(self, report: dict) -> list:
         """Отчёт ушёл: по каждому слоту, к которому бэкап применён, ждём hello;
-        слот, уже вышедший на связь в этом процессе, — сразу «на связи» (событием).
-        Уведомлений не возвращает."""
-        for b in self.agent.backups._wait_start(report):
-            self._wait_back(b)
+        слот, уже вышедший на связь в этом процессе, — сразу «на связи» (событием
+        модуля). Уведомлений не возвращает."""
+        self.agent.backups._wait_start(report)
         return []
 
     def _wait(self) -> dict:
@@ -139,42 +138,15 @@ class BackupsMixin:
         return nb.gw_ref(name, label, slot=slot if gw is not None else 0,
                          bot_username=getattr(self, "bot_username", "") or "")
 
-    def _wait_gw(self, slot: int, rec: dict) -> dict:
-        """Поля шлюза события ожидания: имя и подпись — по строке слота сейчас; слот снят
-        с сервера после копии — из отчёта восстановления и без ссылки на карточку
-        (`removed`)."""
-        gw = self.db.gateway(slot)
-        if gw is not None:
-            return {"slot": {"id": int(slot), "name": str(self._gw_name(gw))}, "label": str(gw.label or ""),
-                    "removed": False}
-        return {"slot": {"id": int(slot), "name": str(rec.get("name", "") or "")},
-                "label": str(rec.get("label", "") or ""), "removed": True}
-
-    def _wait_back(self, back) -> None:
-        self.agent.events.emit(ev.evt_backup_gateway_back, "", self._wait_gw(back.slot, back.rec))
-
     def restore_wait_hello(self, slot_id: int) -> list:
-        """Шлюз вышел на связь после восстановления — без звука, один раз (событием).
-        Уведомлений не возвращает."""
-        back = self.agent.backups._wait_hello(slot_id)
-        if back is not None:
-            self._wait_back(back)
+        """Шлюз вышел на связь после восстановления — без звука, один раз (событием
+        модуля). Уведомлений не возвращает."""
+        self.agent.backups._wait_hello(slot_id)
         return []
 
     def restore_wait_tick(self) -> list:
-        """Такт канала: кто не вышел за срок — одно событие на слот (без звука),
-        дальше ожидание снимается. Ссылку на чат бота шлюза ставит интерфейс.
+        """Такт канала: кто не вышел за срок — одно событие модуля на слот (без
+        звука), дальше ожидание снимается. Ссылку на чат бота шлюза ставит интерфейс.
         Уведомлений не возвращает."""
-        late = self.agent.backups._wait_tick()
-        if late is None:
-            return []
-        for b in late.slots:
-            fields = self._wait_gw(b.slot, b.rec)
-            link_if = str(b.rec.get("link_if") or "")
-            if link_if:
-                fields["iface"] = link_if
-            if not late.empty:
-                fields["no_bot"] = self._wait_no_bot(b.slot)
-            self.agent.events.emit(ev.evt_backup_gateway_not_back, "empty_server" if late.empty else "same_link",
-                                   fields)
+        self.agent.backups._wait_tick()
         return []

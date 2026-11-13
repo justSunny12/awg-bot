@@ -144,8 +144,8 @@ def test_a_dropped_snapshot_is_one_silent_event_to_the_administrator(core_inproc
 
 
 def test_a_snapshot_without_its_version_is_said_without_it(core_inproc, q, monkeypatch):
-    from awgbot.agent.updates.model import PrevSwept
-    monkeypatch.setattr(prevdata, "sweep", lambda github: PrevSwept(dropped=True, version=""))
+    # строка установщика версию несёт всегда — снимок без версии отдаёт фасад
+    monkeypatch.setattr(updates, "prev_sweep", lambda: PrevData(state="dropped", version="", until=0))
     assert prevdata.sweep_notes(q) == []
     (note,) = eventkit.queued(q)
     assert note.fields == {}

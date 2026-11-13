@@ -15,13 +15,14 @@
 """
 from __future__ import annotations
 
+import contextlib
 import secrets
 
 from datetime import timedelta
-from typing import Callable, Final, Mapping, Sequence
+from typing import Callable, ContextManager, Final, Mapping, Sequence
 
 from awgbot.agent.firewall import _put, _tell, _trial
-from awgbot.agent.firewall._ports import Conf, Core, Host, Ports, Refused, Settings
+from awgbot.agent.firewall._ports import Around, Conf, Core, Host, Ports, Refused, Settings
 from awgbot.agent.firewall.model import (ABSENT, ADMIN_SET, ENTRY, LAST_ADDRESS, NO_ADDRESS, Added, By, Channel,
                                          Entries, FwState, HostRefusal, Off, OpenPorts, Preview, Removed, RolledBack,
                                          Synced, Trial, TrialEnd)
@@ -35,7 +36,7 @@ from awgbot.common.nets import classify
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Addr4, Moment, Port
 
-__all__ = ["Conf", "Core", "Firewall", "Host", "Ports", "Refused", "Settings", "call_actor"]
+__all__ = ["Around", "Conf", "Core", "Firewall", "Host", "Ports", "Refused", "Settings", "call_actor"]
 
 DUE_SLACK_S: Final = 2                                   # будильник такта — через столько после срока пробы
 
@@ -70,6 +71,19 @@ class _NoAdmin:
         return self._src.held_hosts()
 
 
+class _Alone:
+    """Действия без соседей (сборка их не назвала)."""
+
+    def own(self) -> ContextManager[object]:
+        return contextlib.nullcontext()
+
+    def admin_ips(self) -> None:
+        return None
+
+    def filter_moved(self) -> None:
+        return None
+
+
 class Firewall:
     def __init__(self, kernel: Kernel, *, clock: Clock, ports: Ports,
                  actor: Callable[[], str | None] = call_actor) -> None:
@@ -78,6 +92,11 @@ class Firewall:
         self.p: Final = ports
         self._actor: Final = actor
         self.token: Final = secrets.token_hex(4)         # экземпляр модуля: чья аренда итога на время доставки
+        self._around: Final[Around] = ports.around if ports.around is not None else _Alone()
+        # итоги проб, снятых выключением фильтра, которые такт ещё не выпустил: выключивший получил итог
+        # в ответе (запись закрыта сказанным), а слово в чат — за тактом. Память процесса, как и прежде:
+        # после перезапуска такой итог не повторяется
+        self._off: Final[list[TrialEnd]] = []
 
     # ── общее ────────────────────────────────────────────────────────────────
     def refusal(self, e: Refused) -> ApiError:
@@ -183,6 +202,7 @@ class Firewall:
         except Refused as e:
             settings.put(enabled=False)                  # таблица не встала — и настройки этого не говорят
             raise self.refusal(e) from None
+        self._around.filter_moved()
 
     def disable(self, user: str = "") -> Off:
         # шла проба — она снята первой: выключают то, что пробовали
@@ -195,6 +215,9 @@ class Firewall:
         # настройка — и при отказе постановки: фильтр выключен по решению человека, форму
         # без фильтра доставит сверка
         self.p.settings.put(enabled=False)
+        if ended is not None:
+            self._off.append(ended)                      # её итог в чат выпустит ближайший такт
+        self._around.filter_moved()
         return Off(trial=ended, refused=refused)
 
     def allow_add(self, entries: Entries) -> Added:
@@ -210,6 +233,7 @@ class Firewall:
                 _put.put(self, self.spec().host)
             except Refused as e:
                 refused = self._refused(e)
+        self._around.admin_ips()                         # и при отказе постановки: список в настройках уже новый
         return Added(entries=new, refused=refused)
 
     def open_ports_put(self, tcp: OpenPorts, udp: OpenPorts) -> None:
@@ -234,6 +258,7 @@ class Firewall:
         settings.put(allow=rest)
         if on:
             _put.put_or_refuse(self, self.spec().host)
+        self._around.admin_ips()
         return Removed(allow=rest, trial=None)
 
     def trial_start(self, allow: Entries, seconds: int, user: str = "") -> Trial:
@@ -243,7 +268,11 @@ class Firewall:
         return _trial.attach(self, trial, msg)
 
     def confirm(self, trial: int = 0) -> TrialEnd:
-        return _trial.confirm(self, trial)
+        with self._around.own():
+            end = _trial.confirm(self, trial)
+        if end.outcome == _trial.CONFIRMED:
+            self._around.filter_moved()
+        return end
 
     def rollback(self, trial: int = 0, user: str = "") -> RolledBack:
         return _trial.rollback(self, trial, self.by(user))
@@ -254,6 +283,15 @@ class Firewall:
 
     def told(self, trial: int) -> bool:
         return _tell.told(self, trial)
+
+    # ── прежнему слою в процессе (в договор не входит, на провод не идёт) ─────
+    def off_pending(self) -> TrialEnd | None:
+        """Первый итог пробы, снятой выключением фильтра, который такт ещё не выпустил."""
+        return self._off[0] if self._off else None
+
+    def off_told(self, end: TrialEnd) -> None:
+        """Итог выпущен — такт его больше не отдаёт."""
+        self._off[:] = [o for o in self._off if o is not end]
 
     def legacy_gate_retire(self) -> bool:
         # только когда новая таблица уже держит вход: иначе снятие открыло бы вход из туннеля всем

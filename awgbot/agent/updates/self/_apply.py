@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any, Callable, Optional
 
+from awgbot.agent.kernel.events import Emitter
 from awgbot.agent.kernel.transit import ServiceError
 from awgbot.agent.updates.fleet._common import ReserveRefused
 from awgbot.agent.updates.github.release import UpdateError, parse_version
@@ -26,6 +27,7 @@ from awgbot.agent.updates.self import _target
 from awgbot.agent.updates.self._common import (DEFAULT_NOTE, MUTE_KEY, PENDING_KEY, REPORTS_KEY, REPORTS_MAX,
                                                RESTART_WAIT_KEY, SCHEDULE_KEY, BlockedError, Confirmed, log)
 from awgbot.agent.updates.self._ports import GitHub, SettingsWriteFailed
+from awgbot.proto import events as ev
 
 if TYPE_CHECKING:
     from awgbot.agent.updates.self.ops import SelfUpdate
@@ -155,9 +157,11 @@ def confirm(su: SelfUpdate) -> Optional[Confirmed]:
 
 # ── уборка снимка данных прежней версии ──────────────────────────────────────
 
-def sweep(github: GitHub) -> PrevSwept:
-    """Такт уборки: убран ли снимок этим вызовом. Отказ службы хоста гасится
-    здесь (журнал)."""
+def sweep(github: GitHub, events: Emitter | None = None) -> PrevSwept:
+    """Такт уборки: убран ли снимок этим вызовом. Убран — событие администратору
+    в `events` (без звука: команды возврата больше нет; версия данных снимка — без
+    буквы v, как её пишет каталог; не записана — без неё). Отказ службы хоста
+    гасится здесь (журнал)."""
     try:
         got = github.prev_sweep()
     except UpdateError as e:
@@ -166,6 +170,9 @@ def sweep(github: GitHub) -> PrevSwept:
     if got.state != "dropped":
         return PrevSwept(dropped=False, version="")
     log.info("снимок данных прежней версии %s убран по сроку", got.version or "(версия не записана)")
+    if events is not None:
+        version = str(got.version or "").strip().removeprefix("v")
+        events.emit(ev.evt_softwareUpdate_prev_data_dropped, "", {"version": version} if version else {})
     return PrevSwept(dropped=True, version=got.version)
 
 

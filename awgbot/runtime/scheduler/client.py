@@ -14,7 +14,6 @@ from awgbot.util import timeutil
 from awgbot.runtime import scheduler as pkg          # подменяемое тестами — через пакет
 
 from .common import MANDATORY, JobScheduler, log
-from awgbot.proto import events as ev
 
 FW_TRIAL_TICK_S = 10                    # такт пробы фильтра входа: 10–15 с с джиттером
 FW_TRIAL_JITTER_S = 5
@@ -137,13 +136,8 @@ def setup_scheduler(services, bot, db, watcher=None) -> AsyncIOScheduler:
                     # (1) скачок статуса 🔴/🟢 — обычное событие (тихое ночью) той же транзакцией, что
                     #     отметки монитора и показа в шапке (их ведёт модуль здоровья);
                     # (2) устойчивый простой сервиса ≥ N минут → ГРОМКИЙ алерт (один раз) — событием
-                    #     той же транзакцией
-                    for note in health.observe(ok):
-                        if note.what == "service_stayed_down":
-                            services.service_stayed_down_alert(note)
-                            continue
-                        services.agent.events.emit(ev.evt_interface_service_up if note.what == "service_up"
-                                                   else ev.evt_interface_service_down)
+                    #     той же транзакцией. Оба события выпускает сам модуль
+                    health.observe(ok)
                     # (3) метрики железа: co-located — читаем локально (/proc, statvfs),
                     #     снимок в state (инфобокс) + гистерезис ресурс-алертов
                     snap = health.measure()

@@ -6,13 +6,16 @@
 (читаются при каждом вызове: правка из чата действует сразу).
 
 Текстов модуль не пишет: такт получает намерения (`HealthNote`,
-`ResourceNote`), слова и адресата им даёт вызывающий. Слово о тревоге ресурса
-повторяется каждым замером, пока вызывающий не назовёт его доставленным
-(`resource_told`).
+`ResourceNote`), и о каждом модуль выпускает событие очереди администратору
+тем же шагом, что ведёт отметку (слова — шаблоны интерфейса). Слово о тревоге
+ресурса повторяется каждым замером, пока его не назовут доставленным
+(`resource_told` — действие после доставки).
 
 Метку старта модуль только сравнивает и записывает: что делать, когда она
 сменилась (переналожить блокировки, фильтр, обвязку), решает тот, кто
-спрашивал, по ответу `started_put`.
+спрашивал, по ответу `started_put`. Перезапуск службы AWG по кнопке — с
+шагами соседей сразу после него (`Ports.restarted`, `Ports.blocks`): иначе
+заблокированные оставались бы открытыми до такта монитора.
 """
 from __future__ import annotations
 
@@ -28,6 +31,8 @@ from awgbot.agent.health.model import (Disk, HealthNote, HostStatus, Load, Megs,
 from awgbot.agent.health.store import Store
 from awgbot.agent.kernel.clock import STORE_TZ, Clock
 from awgbot.agent.kernel.db import Kernel
+from awgbot.agent.kernel.events import Emitter, LogEmitter
+from awgbot.proto import events as ev
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Moment
 
@@ -64,23 +69,35 @@ class Meter(Protocol):
 @dataclass(frozen=True)
 class Conf:
     """Настройки здоровья: тревоги по ресурсам включены, длина серии, пороги
-    ресурсов в процентах, сколько минут простоя — повод для тревоги."""
+    ресурсов в процентах, сколько минут простоя — повод для тревоги и со звуком
+    ли она (выключено — та же тревога по правилам тихих часов)."""
     alerts_on: bool = True
     streak: int = 5
     cpu: int = 80
     ram: int = 80
     disk: int = 80
     down_minutes: int = 5
+    down_loud: bool = True
 
     def threshold(self, resource: Resource) -> int:
         return {"cpu": self.cpu, "ram": self.ram, "disk": self.disk}[resource]
 
 
+def _nothing() -> object:
+    return None
+
+
 @dataclass(frozen=True)
 class Ports:
+    """`restarted` — сверить метку старта службы после перезапуска по кнопке (и
+    сделать, что положено при её смене); `blocks` — сверить блокировки в ядре
+    с базой. Оба — соседи, зовутся после перезапуска в этом порядке; не названы —
+    шага нет."""
     service: Service
     metrics: Meter
     conf: Callable[[], Conf]
+    restarted: Callable[[], object] = _nothing
+    blocks: Callable[[], object] = _nothing
 
 
 def load(value: object) -> Load | None:
@@ -139,12 +156,15 @@ def _instant(raw: str) -> datetime | None:
 
 
 class Health:
-    def __init__(self, kernel: Kernel, *, clock: Clock, ports: Ports) -> None:
+    def __init__(self, kernel: Kernel, *, clock: Clock, ports: Ports, events: Emitter | None = None) -> None:
         self._store: Final = Store(kernel)
         self._clock: Final = clock
         self._service: Final = ports.service
         self._meter: Final = ports.metrics
         self._conf: Final = ports.conf
+        self._restarted: Final = ports.restarted
+        self._blocks: Final = ports.blocks
+        self._events: Final[Emitter] = events if events is not None else LogEmitter()
 
     # ── чтения ───────────────────────────────────────────────────────────────
     def status(self) -> HostStatus:
@@ -200,6 +220,11 @@ class Health:
             self._service.restart()
         except Refused as e:
             raise ApiError("unavailable", {"via": "core", "detail": str(e)}) from e
+        # awg-quick down/up метку старта не меняет и блокировки не снимает: сверка лишь
+        # подтверждает картину, но без неё сорвавшийся подъём оставил бы заблокированных
+        # открытыми до такта монитора
+        self._restarted()
+        self._blocks()
 
     # ── для тактов агента ────────────────────────────────────────────────────
     def observe(self, ok: bool) -> list[HealthNote]:
@@ -208,6 +233,11 @@ class Health:
             prev = self._store.server_ok()
             if prev is not None and prev != ok:
                 notes.append(HealthNote(what="service_up" if ok else "service_down"))
+                # скачок 🔴/🟢 — обычное событие той же транзакцией, что отметки монитора и показа
+                if ok:
+                    self._events.emit(ev.evt_interface_service_up)
+                else:
+                    self._events.emit(ev.evt_interface_service_down)
             self._store.server_ok_put(ok)
             # показ — тоже за монитором, иначе после первого «обновить» шапка замерзала бы
             self._store.shown_ok_put(ok)
@@ -234,9 +264,31 @@ class Health:
                 counts, word = _streak.advance(_streak.Counts(hi, lo), bad, armed, conf.streak)
                 self._store.streak_put(resource, counts.hi, counts.lo)
                 if word is not None:
-                    notes.append(ResourceNote(what=word, resource=resource, value=value.shown,
-                                              threshold=threshold, streak=conf.streak))
+                    note = ResourceNote(what=word, resource=resource, value=value.shown,
+                                        threshold=threshold, streak=conf.streak)
+                    notes.append(note)
+                    self._say_resource(note)
         return notes
+
+    def _say_resource(self, note: ResourceNote) -> None:
+        """Событие ресурса: вариант — сам ресурс, поля — замер целым процентом (как его пишут
+        человеку), порог и длина серии из настроек."""
+        if note.what == "high":
+            high = {"value": int(note.value), "threshold": int(note.threshold), "streak": int(note.streak)}
+            if note.resource == "cpu":
+                self._events.emit(ev.evt_health_resource_high, "cpu", high)
+            elif note.resource == "ram":
+                self._events.emit(ev.evt_health_resource_high, "ram", high)
+            else:
+                self._events.emit(ev.evt_health_resource_high, "disk", high)
+            return
+        back = {"value": int(note.value), "threshold": int(note.threshold)}
+        if note.resource == "cpu":
+            self._events.emit(ev.evt_health_resource_recovered, "cpu", back)
+        elif note.resource == "ram":
+            self._events.emit(ev.evt_health_resource_recovered, "ram", back)
+        else:
+            self._events.emit(ev.evt_health_resource_recovered, "disk", back)
 
     def resource_told(self, resource: Resource, what: ResourceWhat) -> None:
         with self._store.tx():
@@ -290,11 +342,19 @@ class Health:
             if not since:
                 self._store.down_since_put(self._clock.moment())
                 return None
-            minutes = self._conf().down_minutes
+            conf = self._conf()
+            minutes = conf.down_minutes
             down = (self._clock.now() - self._clock.parse(since)).total_seconds()
             if down >= minutes * 60 and not self._store.down_told():
                 self._store.down_told_put()
-                return HealthNote(what="service_stayed_down", minutes=max(0, minutes))
+                note = HealthNote(what="service_stayed_down", minutes=max(0, minutes))
+                # письмо — сразу; «простой со звуком» управляет только звуком: выключен — тревога
+                # всё равно приходит, но по правилам тихих часов
+                if conf.down_loud:
+                    self._events.emit(ev.evt_interface_service_stayed_down, "loud", {"minutes": int(note.minutes)})
+                else:
+                    self._events.emit(ev.evt_interface_service_stayed_down, "calm", {"minutes": int(note.minutes)})
+                return note
         return None
 
     def measure(self) -> Mapping[str, object]:

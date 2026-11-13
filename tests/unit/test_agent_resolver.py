@@ -330,3 +330,51 @@ def test_the_marks_of_the_tick_are_counters_and_an_unchanged_tick_writes_nothing
     before = st.kernel.conn().total_changes
     st.mod.tick()
     assert st.kernel.conn().total_changes == before, "такт без перемен пишет в базу"
+
+
+# ── слова такта и соседи финала — у модуля ────────────────────────────────────
+# Такт, вызванный мимо прежней обёртки (провод), молчит — критичная тревога о резолвере не уходит;
+# отметка «сказано» без события — тревога не повторится никогда; резолвер администратора не подтянут
+# на новый адрес при финале — у его устройств нет DNS до следующего старта.
+
+def _spoken(st: Stand):
+    from awgbot.agent.kernel.events import Events
+    with st.kernel.tx(immediate=True):
+        tables.ensure_services(st.kernel.conn())
+    q = Events(st.kernel, strict=True)
+    return q, Resolver(st.kernel, ports=Ports(host=st.host, settings=st.settings), events=q)
+
+
+@pytest.mark.parametrize("unit, variant", [(False, "unit_inactive"), (None, "no_answer")])
+def test_the_alarm_and_the_recovery_are_events_of_the_module(st, unit, variant):
+    from awgbot.proto import events as ev
+    from tests import eventkit
+    q, mod = _spoken(st)
+    st.host.unit = unit
+    mod.tick()
+    assert eventkit.queued(q) == [], "первое молчание — без слова"
+    mod.tick()
+    mod.tick()
+    (down,) = eventkit.queued(q)
+    assert (down.kind, down.variant, down.fields) == (ev.evt_dns_resolver_down, variant, {"addresses": [OWN]})
+    st.host.alive[OWN] = True
+    mod.tick()
+    assert eventkit.said_names(q)[-1] == ev.evt_dns_resolver_restored
+    assert eventkit.queued(q, ev.evt_dns_resolver_restored)[0].fields == {"addresses": [OWN]}
+
+
+def test_promote_pulls_the_admin_resolver_after_the_fields_and_its_refusal_is_a_journal_line(st, caplog):
+    done: list[object] = []
+
+    def follow() -> None:
+        done.append(st.settings.dns())
+        raise RuntimeError("DUMMY-admin-dns")
+    mod = Resolver(st.kernel, ports=Ports(host=st.host, settings=st.settings, admin_follow=follow))
+    st.settings.mig = TWIN
+    with caplog.at_level(logging.WARNING, logger="awgbot.domain.privatedns"):
+        assert mod.on_promote("10.8.1") == TWIN
+    assert done == [(TWIN, TWIN)], "резолвер администратора подтянут до записи нового адреса"
+    assert "DUMMY-admin-dns" in caplog.text
+    done.clear()
+    st.settings.mig = ""
+    assert mod.on_promote("10.8.1") is None and done == [], "переезд без своего DNS — подтягивать нечего"
