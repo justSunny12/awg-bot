@@ -238,6 +238,7 @@ evt_reserveJournal_follow_ok: Final = "evt_reserveJournal_follow_ok"
 evt_reserveJournal_follow_stalled: Final = "evt_reserveJournal_follow_stalled"
 evt_reserveJournal_keep_write_failed: Final = "evt_reserveJournal_keep_write_failed"
 evt_reserveJournal_open_gap: Final = "evt_reserveJournal_open_gap"
+evt_reserveJournal_own_changes_lost: Final = "evt_reserveJournal_own_changes_lost"
 evt_reserveJournal_tail_moved: Final = "evt_reserveJournal_tail_moved"
 evt_reserveJournal_tail_replaced: Final = "evt_reserveJournal_tail_replaced"
 evt_reserveJournal_tail_self_failed: Final = "evt_reserveJournal_tail_self_failed"
@@ -447,6 +448,7 @@ CATALOG: Final[Mapping[str, tuple[str, ...]]] = {
     evt_reserveJournal_follow_stalled: (),
     evt_reserveJournal_keep_write_failed: ("no_space", "io"),
     evt_reserveJournal_open_gap: (),
+    evt_reserveJournal_own_changes_lost: (),
     evt_reserveJournal_tail_moved: ("crash", "c9", "self", "rearm", "open"),
     evt_reserveJournal_tail_replaced: ("crash", "c9", "self", "rearm", "open"),
     evt_reserveJournal_tail_self_failed: (),

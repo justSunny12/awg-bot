@@ -211,6 +211,7 @@ def _follow_jev_in(self, body: dict) -> list[tuple]:
         for ev, why in res.lost:
             log.warning("резерв: событие %s (%s %s) не встало: %s", ev.i, ev.op, ev.t, why)
         applied = res.last
+        self.db.jrn_durable()                             # подтверждаю только то, что уже на диске
     return [("send", "jack", {"line": line, "i": applied})] + self._jrn_back_caught_up()
 
 def _follow_jcnt_in(self, body: dict) -> list[tuple]:

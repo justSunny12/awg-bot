@@ -1920,6 +1920,15 @@ peer = "server"
 gap = "int"
 lost = "int"
 
+[evt_reserveJournal_own_changes_lost]
+audience = ["admin"]
+urgency = "silent"
+ttl = "none"
+once = "state:rsv_jrn_out"              # раз на расхождение: отметка — номер, до которого события есть у резерва
+[evt_reserveJournal_own_changes_lost.fields]
+peer = "server"
+lost = "int"
+
 [evt_reserveJournal_tail_moved]
 variants = ["crash", "c9", "self", "rearm", "open"]
 audience = ["admin"]

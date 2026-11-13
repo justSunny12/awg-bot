@@ -176,6 +176,23 @@ def test_a_repeated_batch_is_not_applied_twice(duo):
     assert duo.a.rsv_get("rsv_out")["jrn_report"]["clients"] == 1, "повтор посчитан в сводке"
 
 
+def test_the_follower_acks_only_what_is_on_its_disk(duo, monkeypatch):
+    """Подтверждение применённого уходит после записи на диск (коммит под полной синхронизацией):
+    иначе держатель сочтёт доставленным то, что следующий потеряет с питанием. Повтор уже
+    применённого диск не трогает."""
+    _ivan(duo)
+    _away(duo)
+    body = _guest_jev(duo, lambda db: db.create_client("Вера", 1, _START, _FUTURE, "INV-DUMMY-V"))
+    calls: list[int] = []
+    real = duo.a.db.jrn_durable
+    monkeypatch.setattr(duo.a.db, "jrn_durable", lambda: (calls.append(int(duo.a.db.jrn_meta()["applied"])), real())[1])
+    first = duo.a.reserve_jrn_in("jev", body)
+    last = body["from"] + body["n"] - 1
+    assert sends(first, "jack")[0][1]["i"] == last and calls == [last], (first, calls)
+    again = duo.a.reserve_jrn_in("jev", body)
+    assert sends(again, "jack") and calls == [last], "барьер на повтор уже применённого"
+
+
 def test_a_gap_asks_from_the_applied_and_applies_nothing(duo):
     _ivan(duo)
     _away(duo)

@@ -10,7 +10,8 @@ from awgbot.render.reserve import tail as _tail
 from awgbot.render.reserve.tail import (TAIL_LINES_MAX, _TAIL_ACCOUNT, _TAIL_BYTES, _TAIL_DATES,  # noqa: F401  — те же объекты
                                         _TAIL_FIELDS, _TAIL_FLAGS, _TAIL_TAKEN, _TAIL_WORDS, _tail_subject, c9_dropped,
                                         follow_ok, follow_stalled, jrn_lost, jrn_mine_lost, keep_write_failed,
-                                        open_gap, plural_ru, returned_without_guest_tail, tail_moved, tail_replaced,
+                                        open_gap, own_changes_lost, plural_ru, returned_without_guest_tail, tail_moved,
+                                        tail_replaced,
                                         tail_self_failed, tail_sides, tail_snap_rest, tail_snap_title, tail_where)
 from awgbot.util import timeutil
 

@@ -242,6 +242,11 @@ def test_open_gap_self_failed_and_dropped(tz):
     assert _shown(ev.evt_reserveJournal_tail_self_failed, "", "admin", fields, tz) == \
         rt.tail_self_failed(PEER, "database is locked <x>")
     assert _shown(ev.evt_reserveJournal_wait_dropped, "", "admin", {"peer": PEER}, tz) == rt.c9_dropped(PEER)
+    for lost in (1, 3, 12):
+        assert _shown(ev.evt_reserveJournal_own_changes_lost, "", "admin", {"peer": PEER, "lost": lost}, tz) == \
+            rt.own_changes_lost(PEER, lost)
+    assert rt.own_changes_lost(PEER, 1).startswith("⚠️ 1 изменение этого сервера не вернётся\n")
+    assert rt.own_changes_lost(PEER, 3).startswith("⚠️ 3 изменения этого сервера не вернутся\n")
 
 
 @pytest.mark.parametrize("variant", events_journal.TAIL_VARIANTS)

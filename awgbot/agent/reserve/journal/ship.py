@@ -45,6 +45,7 @@ HOSTING: Any = None                                 # awgbot.domain.services.res
 _LOCK: Any = None                                   # awgbot.domain.services.reserve.state._LOCK
 compat: Any = None                                  # awgbot.domain.services.reserve.compat
 from awgbot.common import pairproto    # сборка ставит awgbot.util.pairproto
+from awgbot.proto import events as ev
 schema_too_old: Any = None                          # awgbot.util.rsvjrn.schema_too_old
 timeutil: Any = None                                # awgbot.util.timeutil
 event: Any = None                                   # awgbot.util.rsvjrn.event — в момент вызова
@@ -189,6 +190,13 @@ def reserve_jrn_keep_in(self, keep: dict | None) -> None:
         self._jrn_snap_need("у резерва нет снимка этой базы")
         return
     if last > mine:
+        # после барьера перед отправкой так бывает только при откате базы (восстановление из копии,
+        # потеря диска): резерв своё по линии снимет — сказать один раз на расхождение
+        if int(self._jrn_out().get("lost_told") or 0) != last:
+            with self.db.transaction():
+                self.rsv_update("rsv_jrn_out", lost_told=last)
+                self.agent.events.emit(ev.evt_reserveJournal_own_changes_lost, "",
+                                       {"peer": self.reserve_peer_name(), "lost": last - mine})
         self._jrn_snap_need(f"у резерва события до {last}, здесь до {mine}")
         return
     first = self.db.jrn_first_i()
@@ -291,8 +299,11 @@ def _jrn_events_out(self, s: dict, epoch: int, now: float) -> list[tuple]:
     evs = self.db.jrn_events_after(int(s.get("sent") or 0), EV_LIMIT)
     if not evs:
         return []
+    # сначала на диск, потом паре: прочитанное закоммичено, но до диска могло не дойти — резерв
+    # кладёт принятое на диск сразу, и после пропажи питания у него оказалось бы то, чего здесь нет
+    self.db.jrn_durable()
     k, line = self.reserve_k(), self.db.jrn_line()
-    recs = event.runs([event.seal_event(k, line, ev) for ev in evs], EV_BYTES)[0]   # подряд, в одно сообщение
+    recs = event.runs([event.seal_event(k, line, rec) for rec in evs], EV_BYTES)[0]   # подряд, в одно сообщение
     last = evs[0].i + len(recs) - 1
     s.update(sent=last, top=max(int(s.get("top") or 0), last), sent_at=now, sent_mono=now)
     return [("send", "jev", {"line": line, "e": epoch, "from": evs[0].i, "n": len(recs),

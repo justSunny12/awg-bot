@@ -22,8 +22,8 @@ from awgbot.proto import events as ev
 from awgbot.render.events import Shown, ref, template
 from awgbot.render.moment import iso_clock
 
-from .tail import (c9_dropped, follow_ok, follow_stalled, jrn_lost, keep_write_failed, open_gap, tail_moved, tail_replaced,
-                   tail_self_failed)
+from .tail import (c9_dropped, follow_ok, follow_stalled, jrn_lost, keep_write_failed, open_gap, own_changes_lost,
+                   tail_moved, tail_replaced, tail_self_failed)
 
 TAIL_VARIANTS = ("crash", "c9", "self", "rearm", "open")
 FOLLOW_HALT = "его журнал расходится с уже подтверждённым — изменения не применяются до возврата"
@@ -129,6 +129,11 @@ def _replaced_c9(s: Shown) -> str:
 @template(ev.evt_reserveJournal_tail_self_failed)
 def _tail_self_failed(s: Shown) -> str:
     return tail_self_failed(_s(s, "peer"), _s(s, "reason"))
+
+
+@template(ev.evt_reserveJournal_own_changes_lost)
+def _own_changes_lost(s: Shown) -> str:
+    return own_changes_lost(_s(s, "peer"), _i(s, "lost"))
 
 
 @template(ev.evt_reserveJournal_wait_dropped)

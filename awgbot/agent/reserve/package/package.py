@@ -250,6 +250,8 @@ def reserve_pkg_build(self, force: bool = False) -> dict | None:
         self.__dict__["_rsv_pkg_built_mono"] = time.monotonic()   # что записано после — не в пакете
         db_path = self.db.path if hasattr(self.db, "path") else self._db_path()
         db_bytes, marks = pkgbot.replica_marked(db_path)
+        if journal:
+            self.db.jrn_durable()                     # что прочитано в снимок — на диск раньше, чем он уйдёт резерву
         ui = pkgbot.ui_part(db_path)
         if journal:
             marks["cb"] = self.db.jrn_counts_bn()         # пачки по этот номер — из строк, учтённых снимком
