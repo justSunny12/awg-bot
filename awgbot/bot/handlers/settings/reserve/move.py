@@ -1,168 +1,153 @@
-"""move.py — переезд кнопкой и возврат в карточке резерва: «🔀 Переезд на
-«Beta»» → диалог (Т-Р10) → живое сообщение хода (Т-Р10б; его правят такты
-автомата через `refresh_live`); «↩️ Вернуть пользователей» (основа, рычаг
-«по кнопке»); «↩️ Вернуть всё на «Alpha»» (резерв, Т-Р12 → `evict`); «📤 Отдать
-Telegram резерву» (пульт у основы — domain reserve/pult)."""
-from __future__ import annotations
+"""move.py — переезд кнопкой и возврат в карточке резерва над клиентом агента: «🔀 Переезд на
+«Beta»» → диалог (Т-Р10) → живое сообщение хода (Т-Р10б; его правят такты автомата —
+movebridge.refresh_live); «↩️ Вернуть пользователей» (основа, рычаг «по кнопке»); «⚠️ Вернуть без
+«Beta»» (С9); «↩️ Вернуть всё на «Alpha»» (резерв, Т-Р12 → `evict`); «📤 Вернуть бота на «Beta»»
+(пульт у основы).
 
-import logging
+Диалоги читают модуль резерва агента, кнопки «да» — его действия от нажавшего под ключом события:
+тело резерва как есть, его кортежи действий исполняет прежний исполнитель, и операция отвечает,
+когда они исполнены, — карточка после ответа видит их итог. Свой адрес сервера в диалогах возврата —
+прежним путём (movebridge.own_ip).
+"""
+from __future__ import annotations
 
 from aiogram import F
 from aiogram.types import CallbackQuery
 
+from awgbot.agent.reserve.move.model import Delivery
 from awgbot.bot import ui
 from awgbot.bot.callbacks import RsvCB
-from awgbot.bot.handlers.common import call, edit
+from awgbot.bot.handlers.common import edit
 from awgbot.bot.keyboards import reserve as rkb
+from awgbot.bot.screens import reserve as rs, rsvmove as rm
 from awgbot.bot.texts.reserve import pult as pult_t, section as st_t
-from awgbot.domain.services import ServiceError
+from awgbot.bot.tg import poll
+from awgbot.proto.errors import ApiError
 
 from .._router import router
-from ..render import _render
+from . import movebridge
 
-log = logging.getLogger("awgbot.handlers.settings")
+# чей вопрос getWebhookInfo — строкой журнала, если Telegram не ответил
+FORCE_ASKS = "рычаг «вернуть без резерва»"
 
 
-async def _run(actions) -> None:
-    from awgbot.runtime import rsvactions
-    await rsvactions.run(actions)
+async def _card(cb: CallbackQuery, agent) -> None:
+    """Карточка резерва на месте сообщения — после действия кнопки."""
+    await edit(cb, *await rs.screen(agent, cb.bot))
 
 
 # ── переезд кнопкой ──────────────────────────────────────────────────────────
 
 @router.callback_query(RsvCB.filter(F.action == "move"))
-async def move_ask(cb: CallbackQuery, services, **_):
-    why = await call(services.reserve_move_check)
-    if why:
-        await cb.answer(ui.toast_cap(why), show_alert=True)
+async def move_ask(cb: CallbackQuery, agent, **_):
+    ask = await agent.reserve.move_ask()
+    if ask.why:
+        await cb.answer(ui.toast_cap(ask.why), show_alert=True)
         return
-    d = await call(services.reserve_move_dialog_data)
-    await edit(cb, st_t.move_dialog(d), rkb.confirm_move())
+    await edit(cb, st_t.move_dialog(rm.move_dict(ask)), rkb.confirm_move())
     await cb.answer()
 
 
 @router.callback_query(RsvCB.filter(F.action == "move_yes"))
-async def move_go(cb: CallbackQuery, services, **_):
+async def move_go(cb: CallbackQuery, agent, **_):
     try:
-        await call(services.reserve_move_start, cb.message.chat.id, cb.message.message_id)
-    except ServiceError as e:
-        await cb.answer(ui.toast_cap(e, html=getattr(e, "html", False)), show_alert=True)
+        live = await agent.reserve.move(cb.message.chat.id, cb.message.message_id)
+    except ApiError as e:
+        await cb.answer(rm.refused(e), show_alert=True)
         return
-    await edit(cb, st_t.move_live(await call(services.reserve_move_live)), None)
+    await edit(cb, st_t.move_live(rm.live_dict(live)), None)
     await cb.answer("Перевод начат")
-
-
-async def refresh_live(bot, services) -> None:
-    """Такт автомата: перерисовать живое сообщение хода, если оно есть."""
-    d = await call(services.reserve_move_live)
-    msg = d.get("msg") or []
-    if len(msg) != 2:
-        return
-    done = d.get("state") in ("away", "home")
-    try:
-        # итог — с кнопкой назад в раздел: сообщение хода было живым меню, без кнопок админ в тупике
-        await bot.edit_message_text(st_t.move_live(d), chat_id=int(msg[0]), message_id=int(msg[1]),
-                                    reply_markup=rkb.after_move() if done else None)
-    except Exception as e:                                # noqa: BLE001 — не изменилось, удалено
-        if "not modified" not in str(e):
-            log.info("резерв: живое сообщение хода не поправлено: %s", e)
-    if done:
-        # ход закончен — сообщение больше не правим
-        await call(services.rsv_update, "rsv_out", msg=[])
 
 
 # ── возврат (основа, рычаг «по кнопке») ──────────────────────────────────────
 
-async def back_ask(cb: CallbackQuery, services, **_):
+async def back_ask(cb: CallbackQuery, agent, **_):
     """«↩️ Вернуть пользователей» у основы (рычаг «по кнопке»): диалог Т-Р11б. Зовётся
     из reserve/guest.py — там единственный хендлер этого действия."""
-    why = await call(services.reserve_return_check)
-    if why:
-        await cb.answer(ui.toast_cap(why), show_alert=True)
+    ask = await agent.reserve.return_ask()
+    if ask.why:
+        await cb.answer(ui.toast_cap(ask.why), show_alert=True)
         return
-    d = await call(services.reserve_return_dialog_data)
-    await edit(cb, st_t.return_dialog(d), rkb.confirm_return())
+    await edit(cb, st_t.return_dialog(rm.return_dict(ask, await movebridge.own_ip())), rkb.confirm_return())
     await cb.answer()
 
 
-async def back_go(cb: CallbackQuery, services, **_):
+async def back_go(cb: CallbackQuery, agent, **_):
     try:
-        actions = await call(services.reserve_return_start, "button")
-    except ServiceError as e:
-        await cb.answer(ui.toast_cap(e, html=getattr(e, "html", False)), show_alert=True)
+        await agent.reserve.return_start()
+    except ApiError as e:
+        await cb.answer(rm.refused(e), show_alert=True)
         return
-    await _run(actions)
-    await _render(cb, "rsv", services)
+    await _card(cb, agent)
     await cb.answer("Возврат начат")
 
 
 # ── вернуть пользователей к основе (резерв) ──────────────────────────────────
 
 @router.callback_query(RsvCB.filter(F.action == "force"))
-async def force_ask(cb: CallbackQuery, services, **_):
+async def force_ask(cb: CallbackQuery, agent, **_):
     """С9: резерв не на связи — вернуть пользователей без него (диалог)."""
-    why = await call(services.reserve_force_check)
-    if why:
-        await cb.answer(ui.toast_cap(why), show_alert=True)
+    ask = await agent.reserve.force_ask()
+    if ask.why:
+        await cb.answer(ui.toast_cap(ask.why), show_alert=True)
         return
-    d = await call(services.reserve_force_dialog_data)
-    await edit(cb, st_t.force_dialog(d), rkb.confirm_force())
+    await edit(cb, st_t.force_dialog(rm.force_dict(ask, await movebridge.own_ip())), rkb.confirm_force())
     await cb.answer()
 
 
-async def _webhook_info(bot):
-    """Чей канал Telegram для рычага С9 — операцией модуля канала над ботом обработчика
-    (getWebhookInfo, вебхук не снимается); не ответил за 10 с — None."""
-    from awgbot.runtime import rsvactions
-    return await rsvactions.check_by(bot, "рычаг «вернуть без резерва»")
+async def _delivery(bot) -> Delivery | None:
+    """Что Telegram говорит о получателе сообщений бота (getWebhookInfo ботом обработчика, вебхук не
+    снимается); не ответил — None. Адрес приёма агенту не нужен — только стоит ли он."""
+    raw = await poll.webhook_info(bot, FORCE_ASKS) if bot is not None else None
+    if raw is None:
+        return None
+    return Delivery(addressed=bool(str(raw.get("url") or "")), pending=max(0, int(raw.get("pending_update_count") or 0)),
+                    error_at=max(0, int(raw.get("last_error_date") or 0)))
 
 
 @router.callback_query(RsvCB.filter(F.action == "force_yes"))
-async def force_go(cb: CallbackQuery, services, **_):
-    why = await call(services.reserve_force_check)          # рычаг вообще возможен — до запроса Telegram
-    if why:
-        await cb.answer(ui.toast_cap(why), show_alert=True)
+async def force_go(cb: CallbackQuery, agent, **_):
+    ask = await agent.reserve.force_ask()                   # рычаг вообще возможен — до запроса Telegram
+    if ask.why:
+        await cb.answer(ui.toast_cap(ask.why), show_alert=True)
         return
     try:
-        await call(services.reserve_force_webhook_check, await _webhook_info(cb.bot))
-        actions = await call(services.reserve_force_home)
-    except ServiceError as e:
-        await cb.answer(ui.toast_cap(e, html=getattr(e, "html", False)), show_alert=True)
+        await agent.reserve.force(await _delivery(cb.bot))
+    except ApiError as e:
+        await cb.answer(rm.refused(e), show_alert=True)
         return
-    await _run(actions)
-    await _render(cb, "rsv", services)
+    await _card(cb, agent)
     await cb.answer("Запись возвращается, Telegram забираю")
 
 
 @router.callback_query(RsvCB.filter(F.action == "pult_give"))
-async def pult_give(cb: CallbackQuery, services, **_):
+async def pult_give(cb: CallbackQuery, agent, **_):
     """«📤 Вернуть бота на «Beta»» (пульт у основы): слово паре, вебхук поставит гость."""
     try:
-        actions = await call(services.reserve_pult_give)
-    except ServiceError as e:
-        await cb.answer(ui.toast_cap(e, html=getattr(e, "html", False)), show_alert=True)
+        await agent.reserve.pult_give()
+    except ApiError as e:
+        await cb.answer(rm.refused(e), show_alert=True)
         return
-    await _run(actions)
-    await _render(cb, "rsv", services)
+    await _card(cb, agent)
     await cb.answer(pult_t.GIVE_TOAST)
 
 
 @router.callback_query(RsvCB.filter(F.action == "evict"))
-async def evict_ask(cb: CallbackQuery, services, **_):
-    why = await call(services.reserve_evict_check)
-    if why:
-        await cb.answer(ui.toast_cap(why), show_alert=True)
+async def evict_ask(cb: CallbackQuery, agent, **_):
+    ask = await agent.reserve.evict_ask()
+    if ask.why:
+        await cb.answer(ui.toast_cap(ask.why), show_alert=True)
         return
-    await edit(cb, st_t.evict_dialog(await call(services.reserve_peer_name)), rkb.confirm_evict())
+    await edit(cb, st_t.evict_dialog(ask.name), rkb.confirm_evict())
     await cb.answer()
 
 
 @router.callback_query(RsvCB.filter(F.action == "evict_yes"))
-async def evict_go(cb: CallbackQuery, services, **_):
-    why = await call(services.reserve_evict_check)
-    if why:
-        await cb.answer(ui.toast_cap(why), show_alert=True)
+async def evict_go(cb: CallbackQuery, agent, **_):
+    try:
+        await agent.reserve.evict()
+    except ApiError as e:
+        await cb.answer(rm.refused(e), show_alert=True)
         return
-    await _run([("send", "evict", {})])
-    await _render(cb, "rsv", services)
+    await _card(cb, agent)
     await cb.answer("Просьба о возврате отправлена")

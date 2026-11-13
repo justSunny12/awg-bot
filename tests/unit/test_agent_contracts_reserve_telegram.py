@@ -1,7 +1,7 @@
 """Договоры модулей reserve и channels.telegram: каждая операция переносима проводом и
 закрыта с провода — их зовут только модули агента своего процесса; кроме чтений входа бота и
-экранов резерва (раздел, карточка, экран роли администратора второго сервера), открытых ровно
-своим ролям.
+экранов резерва (раздел, карточка, экран роли администратора второго сервера) и кнопок хода
+переезда и возврата, открытых ровно своим ролям.
 
 Цена ошибки: операция пары, открытая с провода, — пауза голосования или смена
 поколения ключа переезда по чужому слову; операция канала — передача бота сервера
@@ -28,7 +28,8 @@ MODULES = ("reserve", "channels.telegram")
 READS = {"reserve.away_guard", "reserve.refusal", "reserve.hosting", "reserve.pair_alive", "reserve.after_version",
          "reserve.main_status", "reserve.gw_sections", "reserve.fenced", "reserve.pult", "channels.telegram.check",
          "reserve.unpaired", "reserve.card", "reserve.emergency", "reserve.pairing", "reserve.self_admin",
-         "reserve.peer_admin", "reserve.code_prompt", "reserve.guest_state"}
+         "reserve.peer_admin", "reserve.code_prompt", "reserve.guest_state", "reserve.move_ask", "reserve.return_ask",
+         "reserve.force_ask", "reserve.evict_ask", "reserve.c9_wait", "reserve.rearm_ask", "reserve.guest_card"}
 # чтения входа бота: о каждом, кто пишет, — и о постороннем, только из чата
 OPEN = {"reserve.fenced", "reserve.pult"}
 # экраны бота, только из чата: строка главной и раздел «🛟 Резерв» — администратору; экран роли и
@@ -37,7 +38,12 @@ SCREENS = {"reserve.main_status": {"admin"}, "reserve.unpaired": {"admin"}, "res
            "reserve.emergency": {"admin"}, "reserve.pairing": {"admin"}, "reserve.self_admin": {"admin"},
            "reserve.peer_admin": {"admin", "peer_admin"}, "reserve.code_prompt": {"admin", "peer_admin"},
            "reserve.peer_admin_opened": {"peer_admin"},
-           "reserve.guest_state": {"admin"}}                    # первая строка главной гостевого экземпляра
+           "reserve.guest_state": {"admin"},                    # первая строка главной гостевого экземпляра
+           # кнопки хода переезда и возврата, пульт, «не ждать», возврат записи гостю, карточка и просьба
+           # гостевого экземпляра — администратору
+           **{f"reserve.{op}": {"admin"} for op in (
+               "move_ask", "move", "return_ask", "return_start", "force_ask", "force", "evict_ask", "evict",
+               "pult_give", "c9_wait", "c9_drop", "rearm_ask", "rearm", "guest_card", "guest_back")}}
 
 
 def _ops() -> dict[str, typing.Callable[..., object]]:

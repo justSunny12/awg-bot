@@ -196,6 +196,7 @@ def test_the_host_only_services_cover_the_notification_buttons():
 
 
 async def test_the_reserve_card_and_the_settings_root_are_open(run, services):
+    services.ensure_admin_client()                   # агент знает администратора: карточку читает он
     for cb in (SetCB(sec="root"), SetCB(sec="rsv"), RsvCB(action="refresh")):
         calls = await run.press(cb)
         edits = [c for c in calls if type(c).__name__ == "EditMessageText"]

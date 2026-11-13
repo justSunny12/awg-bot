@@ -45,14 +45,22 @@ WIRE = {"away_guard": {}, "refusal": {"error": "DUMMY"}, "hosting": {}, "pair_al
         "after_gateway_change": {"why": "removed"}, "spare": {"slot": 1, "active": False},
         # экраны бота: с терминала закрыты (только из чата)
         "unpaired": {}, "card": {}, "emergency": {}, "pairing": {}, "self_admin": {}, "peer_admin": {},
-        "code_prompt": {}, "peer_admin_opened": {}}
+        "code_prompt": {}, "peer_admin_opened": {},
+        # кнопки хода и гостевой экземпляр: с терминала закрыты (только из чата)
+        "move_ask": {}, "move": {"chat": 1, "message": 1}, "return_ask": {}, "return_start": {}, "force_ask": {},
+        "force": {"seen": None}, "evict_ask": {}, "evict": {}, "pult_give": {}, "c9_wait": {}, "c9_drop": {},
+        "rearm_ask": {}, "rearm": {}, "guest_card": {}, "guest_back": {}}
 # прежние имена тел, которые зовёт исполнитель
 BODIES = ("reserve_refuse_if_away", "reserve_refusal", "reserve_hosting", "_peer_alive", "reserve_after_version",
           "reserve_quorum_pause_sync", "reserve_quorum_pause_cancel_sync", "reserve_main_status", "gwcfg_reserve",
           "gwcfg_quorum", "reserve_quorum_snapshot_in", "_reserve_after_gateway_change", "_spare_verdict",
           "reserve_rf_no_backup_code", "reserve_quorum_fenced", "reserve_pult_on", "reserve_section_data",
           "reserve_card_view", "reserve_keys", "reserve_pair_wait", "reserve_self_peer_admin",
-          "reserve_peer_admin_summary", "reserve_code_prompt_data", "reserve_peer_admin_opened", "guest_state")
+          "reserve_peer_admin_summary", "reserve_code_prompt_data", "reserve_peer_admin_opened",
+          "reserve_move_check", "reserve_move_start", "reserve_move_live", "reserve_return_check",
+          "reserve_return_start", "reserve_force_check", "reserve_force_webhook_check", "reserve_force_home",
+          "reserve_evict_check", "reserve_pult_give", "reserve_c9_wait_view", "reserve_c9_drop",
+          "reserve_guest_rearm_check", "reserve_guest_rearm_take", "guest_state", "guest_can_return")
 
 
 def _r(ns) -> reserve_ops.Reserve:

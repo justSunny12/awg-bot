@@ -24,7 +24,7 @@ from aiogram import Bot
 from aiogram.types import CallbackQuery, Chat, Message, Update, User
 
 from awgbot.bot.callbacks import NoteCB, RsvCB, SetCB
-from awgbot.bot.handlers.settings.reserve import move as move_h
+from awgbot.bot.handlers.settings.reserve import movebridge as live_h
 from tests.botagent import dispatcher_of
 from awgbot.common import config
 from awgbot.domain.services.reserve import guest as guest_svc
@@ -260,18 +260,18 @@ async def test_the_tick_edits_the_live_message_and_forgets_it_when_the_move_has_
     bot = FakeBot()
     rm.to_step(svc, "record")
     svc.rsv_update("rsv_out", msg=[ADMIN, 555])
-    await move_h.refresh_live(bot, svc)
+    await live_h.refresh_live(bot, svc)
     edits = [r for r in bot.records if r[0] == "edit_message_text"]
     assert len(edits) == 1 and edits[0][1] == ADMIN and "Перевод пользователей на" in edits[0][2]
     assert svc.rsv_get("rsv_out")["msg"] == [ADMIN, 555], "ход ещё идёт: сообщение держим"
     svc.reserve_set_out("away")
-    await move_h.refresh_live(bot, svc)
+    await live_h.refresh_live(bot, svc)
     assert svc.rsv_get("rsv_out")["msg"] == [], "ход закончен, а сообщение продолжают править"
 
 
 async def test_the_tick_without_a_live_message_edits_nothing(ui):
     bot = FakeBot()
-    await move_h.refresh_live(bot, ui.svc)
+    await live_h.refresh_live(bot, ui.svc)
     assert bot.records == []
 
 
@@ -281,11 +281,11 @@ async def test_an_edit_that_telegram_rejects_does_not_break_the_tick(ui):
             raise RuntimeError("message is not modified")
     rm.to_step(ui.svc, "up")
     ui.svc.rsv_update("rsv_out", msg=[ADMIN, 555])
-    await move_h.refresh_live(Bad(), ui.svc)
+    await live_h.refresh_live(Bad(), ui.svc)
     # ход не кончен — сообщение остаётся живым, следующий такт правит его снова
     assert ui.svc.rsv_get("rsv_out")["msg"] == [ADMIN, 555], "отказ правки снял живое сообщение хода"
     bot = FakeBot()
-    await move_h.refresh_live(bot, ui.svc)
+    await live_h.refresh_live(bot, ui.svc)
     assert [r[0] for r in bot.records] == ["edit_message_text"], bot.records
 
 
@@ -484,6 +484,7 @@ async def test_the_return_button_of_the_primary_is_handled_by_the_primarys_handl
 def gui(mv, make_active_client, monkeypatch):
     monkeypatch.setattr(config, "GUEST", True)
     make_active_client(name="Админ", tg_id=ADMIN, device_limit=0)
+    mv.svc.ensure_admin_client()                     # администратор, которого знает агент: раздел читает он
     mv.run = _Run(mv.svc, "guest")
     return mv
 

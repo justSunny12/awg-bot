@@ -38,14 +38,21 @@ async def _screen(sec: str, services, key: str = "", *, bot=None, chat_id: int =
         from .reserve.dns import dns_screen
         return await dns_screen(services)
     if sec == "rsv_c9":
-        from .reserve.c9wait import c9_screen
-        return await c9_screen(services)
+        from awgbot.bot.screens import bridge
+        if bridge.get("agent") is not None:            # над агентом; вне события — прежняя сборка
+            from .reserve.c9wait import c9_screen
+            return await c9_screen(bridge.get("agent"))
+        from .reserve import movebridge
+        return await movebridge.c9_screen(services)
     if sec == "rsv":
         from awgbot.bot import roles
-        if roles.is_guest(services):                   # по привету агента; вне события — прежний слой
-            from .reserve.guest import guest_screen
-            return await guest_screen(services)
         from awgbot.bot.screens import bridge
+        if roles.is_guest(services):                   # по привету агента; вне события — прежний слой
+            if bridge.get("agent") is not None:        # над агентом; вне события — прежняя сборка
+                from .reserve.guest import guest_screen
+                return await guest_screen(bridge.get("agent"))
+            from .reserve import movebridge
+            return await movebridge.guest_screen(services)
         if bridge.get("agent") is not None:            # над агентом; вне события — прежняя сборка
             from awgbot.bot.screens import reserve as rs
             return await rs.screen(bridge.get("agent"), bridge.get("bot"))

@@ -659,18 +659,19 @@ async def _command(svc, w: Path, name: str, args: dict, bot=None) -> dict:
         d = await asyncio.to_thread(svc.reserve_card_data)
         return {"text": st_t.card_text(d, svc.bot_username or "lab_bot")}
     if name == "force":
-        # «⚠️ Вернуть без …» → «Да» (handlers/settings/reserve/move.force_go): возможность рычага,
-        # слово Telegram (getWebhookInfo, вебхук не снимается), сам рычаг
-        from awgbot.bot.handlers.settings.reserve.move import _webhook_info
+        # «⚠️ Вернуть без …» → «Да» (handlers/settings/reserve/move.force_go → действие reserve.force):
+        # возможность рычага, слово Telegram (getWebhookInfo, вебхук не снимается), сам рычаг
+        from awgbot.agent.reserve import _moves
+        from awgbot.bot.handlers.settings.reserve.move import _delivery
         from awgbot.domain.services import ServiceError
         why = await asyncio.to_thread(svc.reserve_force_check)
         if why:
             return {"refused": why, "stage": "check"}
         import dataclasses
-        verdict = None if args.get("tg_silent") else await _webhook_info(bot)
-        info = None if verdict is None else dataclasses.asdict(verdict)      # в итог команды — словарём
+        seen = None if args.get("tg_silent") else await _delivery(bot)
+        info = None if seen is None else dataclasses.asdict(seen)           # в итог команды — словарём
         try:
-            await asyncio.to_thread(svc.reserve_force_webhook_check, verdict)
+            await asyncio.to_thread(svc.reserve_force_webhook_check, _moves._delivery_said(seen))
         except ServiceError as e:
             return {"refused": str(e), "stage": "webhook", "info": info}
         if args.get("dry"):

@@ -86,9 +86,9 @@ def _move_done(services, bot):
     """Такт автомата после перевода: пользователи у резерва — живое сообщение хода
     становится итогом с кнопкой назад в раздел."""
     async def run():
-        from awgbot.bot.handlers.settings.reserve import move as move_ui
+        from awgbot.bot.handlers.settings.reserve import movebridge as live_ui
         services.rsv_update("rsv_out", state="away", step="", taken_at=_iso(NOW), last_switch=_iso(NOW))
-        await move_ui.refresh_live(bot, services)
+        await live_ui.refresh_live(bot, services)
     return run()
 
 

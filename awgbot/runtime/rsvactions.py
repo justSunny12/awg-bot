@@ -155,6 +155,11 @@ def services():
     return _ctx.get("services")
 
 
+def loop():
+    """Цикл событий процесса бота, на котором живут действия; сборка его не поставила — `None`."""
+    return _ctx.get("loop")
+
+
 async def run(actions) -> None:
     for act in actions or []:
         if not act or act[0] not in ACTION_KINDS:
@@ -216,9 +221,9 @@ async def _one(act: tuple) -> None:
             # вывод скрипта (`relay-flush: ok`) идёт отладкой — факт сброса виден в журнале этой строкой
             log.info("резерв: записи conntrack по портам клонов сброшены")
     elif kind == "live":
-        from awgbot.bot.handlers.settings.reserve import move as move_ui
+        from awgbot.bot.handlers.settings.reserve import movebridge as live_ui
         if bot is not None and svc is not None:
-            await move_ui.refresh_live(bot, svc)
+            await live_ui.refresh_live(bot, svc)
     elif kind == "release":
         await _release(svc)
     elif kind == "restart":

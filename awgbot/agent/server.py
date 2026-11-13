@@ -277,7 +277,8 @@ class Agent:
                  updates_self: updates_self_ops.Ports | None = None,
                  updates_server: updates_server_ops.StepPorts | None = None,
                  updates_copy: copyrel_ops.Ports | None = None,
-                 reserve: object | None = None) -> None:
+                 reserve: object | None = None,
+                 reserve_exec: reserve_ops.Exec | None = None) -> None:
         """`profiles` — порт модуля профилей; `gate`, `pauses`, `standing` —
         модуля блокировок; устройства им, модулю прав, конфигам и сверке пиров
         отдаёт модуль устройств (`devices` — его порты: служба хоста и соседи,
@@ -330,7 +331,8 @@ class Agent:
         слоем). Договор обновлений (`updates`) собирается над набором, своей установкой и
         переходом на выпуск копии — без любой из частей его в сборке нет. `reserve` —
         пространство имён тел резерва (объект прежнего слоя): договор резерва для соседей
-        исполняется над ним. Порты не названы — модуля в сборке нет: гостевой экземпляр
+        исполняется над ним; `reserve_exec` — исполнитель кортежей действий тел и локальный канал к
+        гостевому экземпляру в процессе бота (кнопки хода переезда и возврата). Порты не названы — модуля в сборке нет: гостевой экземпляр
         sshd хоста не трогает."""
         self.kernel: Final = kernel
         self.clock: Final = clock
@@ -418,7 +420,8 @@ class Agent:
         self.updates: Final = (None if self.fleet is None or self.updates_self is None or updates_copy is None
                                else updates_ops.Updates(own=self.updates_self, fleet=self.fleet,
                                                         copy=copyrel_ops.CopyRelease(ports=updates_copy)))
-        self.reserve: Final = None if reserve is None else reserve_ops.Reserve(reserve, clock=clock)
+        self.reserve: Final = (None if reserve is None
+                               else reserve_ops.Reserve(reserve, clock=clock, executor=reserve_exec))
         # настройки установки: файлы conf; добавку при исчерпании разбирает модуль трафика, подключён
         # ли ящик для аварий на e-mail — модуль почты; выключатель доступа через шлюзы сводит наборы
         # маршрутизации сразу после записи

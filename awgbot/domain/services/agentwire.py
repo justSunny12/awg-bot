@@ -337,6 +337,11 @@ def _admin_env(services) -> bool:
     return adminid.mirror(services)
 
 
+def _reserve_exec():
+    from awgbot.runtime import rsvport
+    return rsvport.Port()
+
+
 def build(services) -> Agent:
     """Агент над базой прежнего слоя `services`. Часы — те же, что у прежнего слоя
     (один «сейчас» у обеих половин перехода); помощник времени берётся при каждом
@@ -394,4 +399,6 @@ def build(services) -> Agent:
                  updates_copy=agentports_updates_copy.ports(services),
                  # договор резерва — над телами резерва этого же объекта, и у гостевого экземпляра тоже:
                  # прежние вызывающие звали тела на нём, у гостя — на его объекте
-                 reserve=services)
+                 reserve=services,
+                 # кортежи действий кнопок хода резерва — прежнему исполнителю на цикле процесса бота
+                 reserve_exec=_reserve_exec())

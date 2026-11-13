@@ -4,7 +4,9 @@
 - «🛟 Резерв» с парой: прежний сборщик карточки целиком не зовётся — карточку собирает чтение агента,
   а строку DNS-записи и блок голосов экран берёт прежним путём;
 - /start администратора второго сервера: отметка «открыл бот» — в журнале действий от его
-  `telegram:`, экран роли — без прежней сборки.
+  `telegram:`, экран роли — без прежней сборки;
+- диалоги переезда и возврата — без прежних сборщиков диалога, «да» — действия агента в журнале от
+  нажавшего, слово паре уходит исполнителю кортежей из операции агента.
 
 Цена ошибки: экран «переведён», а в бою рисуется прежним слоем — последняя порция снимает прежний
 слой с диспетчера, и раздел резерва падает у людей на первом нажатии.
@@ -61,3 +63,37 @@ async def test_start_of_the_peer_admin_goes_through_the_agent_journal(mv, monkey
     with mv.svc.agent.kernel.tx() as cur:
         rows = [tuple(r) for r in cur.execute("SELECT actor, op, outcome FROM action_log ORDER BY id")]
     assert (f"telegram:{PEER_ADMIN}", "reserve.peer_admin_opened", "ok") in rows, rows
+
+
+def _journal(svc) -> list[tuple]:
+    with svc.agent.kernel.tx() as cur:
+        return [tuple(r) for r in cur.execute("SELECT actor, op, outcome FROM action_log ORDER BY id")
+                if str(r[1]).startswith("reserve.")]
+
+
+async def test_the_move_buttons_in_the_dispatcher_go_through_the_agent(mv, make_active_client, monkeypatch):
+    """Диалог переезда и «🔀 Перевести»: прежние сборщики диалога и хода не зовутся мимо агента —
+    переезд в журнале действий от нажавшего, а слово паре после возврата уходит исполнителю кортежей
+    из операции агента."""
+    from awgbot.bot.callbacks import RsvCB
+    from awgbot.runtime import pairlink
+    make_active_client(name="Админ", tg_id=config.ADMIN_ID, device_limit=0)
+    mv.svc.ensure_admin_client()
+    monkeypatch.setattr(mv.svc, "reserve_move_dialog_data", _former)
+    run = _Run(mv.svc)
+    assert _edits(await run.press(RsvCB(action="move"))), "диалог переезда не показан"
+    await run.press(RsvCB(action="move_yes"))
+    assert mv.svc.reserve_out() == "leaving"
+    assert (f"telegram:{config.ADMIN_ID}", "reserve.move", "ok") in _journal(mv.svc)
+    sent: list[str] = []
+
+    async def send(kind, body=None):
+        sent.append(kind)
+        return True
+    monkeypatch.setattr(pairlink, "send", send)
+    rm.go_away(mv.svc)
+    monkeypatch.setattr(mv.svc, "reserve_return_dialog_data", _former)
+    assert _edits(await run.press(RsvCB(action="back"))), "диалог возврата не показан"
+    await run.press(RsvCB(action="back_yes"))
+    assert sent == ["back_req"] and mv.svc.reserve_out() == "returning"
+    assert (f"telegram:{config.ADMIN_ID}", "reserve.return_start", "ok") in _journal(mv.svc)

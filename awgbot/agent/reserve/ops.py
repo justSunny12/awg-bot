@@ -25,12 +25,14 @@ from typing import Any, Final, Literal, cast, get_args
 from awgbot.agent.kernel.actor import call_actor
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.transit import ServiceError
-from awgbot.agent.reserve import _main, _screens
+from awgbot.agent.reserve import _main, _moves, _screens
 from awgbot.agent.reserve.guest import view as guest_view
 from awgbot.agent.reserve.guest.model import GuestState
 from awgbot.agent.reserve.model import (NO_SLOT, AfterVersion, AwayVerdict, Card, CodePrompt, Emergency, GatewayChange,
                                         GwSections, GwView, MainStatus, NoBackupWhy, Pairing, PeerAdmin, ProbeVerdict,
                                         Refusal, Section, Spare, SpareKind)
+from awgbot.agent.reserve.move.model import (C9Screen, Delivery, EvictAsk, ForceAsk, GuestCard, MoveAsk, MoveLive,
+                                             RearmAsk, Rearmed, ReturnAsk)
 from awgbot.agent.reserve.rfpeer import slot as rfpeer_slot
 from awgbot.agent.reserve.zone import rfzone
 from awgbot.agent.slots.model import SlotId
@@ -68,14 +70,20 @@ def _section(value: Any) -> str | None:
     return None if value is None else json.dumps(value, ensure_ascii=False)
 
 
+Exec = _moves.Exec
+
+
 class Reserve:
     """Исполнитель договора резерва над пространством имён `ns` (объект сервисов
     прежнего слоя). `clock` — часы строки статуса: срок пересылки хвоста сверяется
-    с «сейчас» сборки."""
+    с «сейчас» сборки. `executor` — исполнитель кортежей действий тел и локальный канал
+    к гостевому экземпляру в процессе бота (действия переезда, возврата, пульта); не
+    назван — сборка без бота, действий кнопок у неё нет."""
 
-    def __init__(self, ns: Any, *, clock: Clock) -> None:
+    def __init__(self, ns: Any, *, clock: Clock, executor: Exec | None = None) -> None:
         self.ns: Final = ns
         self.clock: Final = clock
+        self.executor: Final = executor
 
     def _has(self, name: str) -> bool:
         return hasattr(self.ns, name)
@@ -234,6 +242,52 @@ class Reserve:
         provider, _, subject = str(call_actor() or "").partition(":")
         if provider == idwire.PROVIDER and subject.isdigit():
             self.ns.reserve_peer_admin_opened(int(subject))
+
+    # ── ход переезда, возврат, пульт, ожидание правок, гостевой экземпляр ────
+    def move_ask(self) -> MoveAsk:
+        return _moves.move_ask(self.ns)
+
+    def move(self, chat: int, message: int) -> MoveLive:
+        return _moves.move(self.ns, chat, message)
+
+    def return_ask(self) -> ReturnAsk:
+        return _moves.return_ask(self.ns)
+
+    def return_start(self) -> None:
+        _moves.return_start(self.ns, self.executor)
+
+    def force_ask(self) -> ForceAsk:
+        return _moves.force_ask(self.ns)
+
+    def force(self, seen: Delivery | None) -> None:
+        _moves.force(self.ns, self.executor, seen)
+
+    def evict_ask(self) -> EvictAsk:
+        return _moves.evict_ask(self.ns)
+
+    def evict(self) -> None:
+        _moves.evict(self.ns, self.executor)
+
+    def pult_give(self) -> None:
+        _moves.pult_give(self.ns, self.executor)
+
+    def c9_wait(self) -> C9Screen:
+        return _moves.c9_wait(self.ns)
+
+    def c9_drop(self) -> bool:
+        return _moves.c9_drop(self.ns, self.executor)
+
+    def rearm_ask(self) -> RearmAsk:
+        return _moves.rearm_ask(self.ns)
+
+    def rearm(self) -> Rearmed:
+        return _moves.rearm(self.ns, self.executor)
+
+    def guest_card(self) -> GuestCard:
+        return _moves.guest_card(self.ns)
+
+    def guest_back(self) -> None:
+        _moves.guest_back(self.executor)
 
     # ── прежним вызывающим своего процесса ────────────────────────────────────
     def away_refused(self) -> tuple[AwayVerdict, ServiceError | None]:

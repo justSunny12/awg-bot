@@ -51,7 +51,6 @@ awgbot.bot.handlers.settings.gwmark -> awgbot.domain.services
 awgbot.bot.handlers.settings.gwmark -> awgbot.runtime.gwbotme
 awgbot.bot.handlers.settings.reserve.accept -> awgbot.domain.services
 awgbot.bot.handlers.settings.reserve.accept -> awgbot.runtime.pairlink
-awgbot.bot.handlers.settings.reserve.c9wait -> awgbot.domain.services
 awgbot.bot.handlers.settings.reserve.card -> awgbot.domain.services
 awgbot.bot.handlers.settings.reserve.card -> awgbot.domain.services.reserve.away
 awgbot.bot.handlers.settings.reserve.card -> awgbot.infra.mail
@@ -59,11 +58,8 @@ awgbot.bot.handlers.settings.reserve.card -> awgbot.runtime.pairlink
 awgbot.bot.handlers.settings.reserve.dns -> awgbot.domain.services
 awgbot.bot.handlers.settings.reserve.dns -> awgbot.domain.services.reserve.dns
 awgbot.bot.handlers.settings.reserve.events -> awgbot.domain.services
-awgbot.bot.handlers.settings.reserve.guest -> awgbot.runtime.pairlink.guestctl
 awgbot.bot.handlers.settings.reserve.invite -> awgbot.domain.services
 awgbot.bot.handlers.settings.reserve.invite -> awgbot.runtime.pairlink
-awgbot.bot.handlers.settings.reserve.move -> awgbot.domain.services
-awgbot.bot.handlers.settings.reserve.move -> awgbot.runtime.rsvactions
 awgbot.bot.handlers.settings.slots -> awgbot.domain.services
 awgbot.bot.handlers.settingscore.actions -> awgbot.domain.backup.crypto
 awgbot.bot.handlers.settingscore.actions -> awgbot.domain.gwssh
