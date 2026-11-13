@@ -33,7 +33,7 @@ class _Ns:
 def wired(tmp_path):
     q = eventkit.queue_at(tmp_path / "ev.db")
     ns = _Ns()
-    acks.wire(q, acks.server(SimpleNamespace(backups=None, chan=None, reserve=SimpleNamespace(ns=ns))))   # type: ignore[arg-type]
+    acks.wire(q, acks.server(SimpleNamespace(backups=None, chan=None, fleet=None, firewall=None, reserve=SimpleNamespace(ns=ns))))   # type: ignore[arg-type]
     return q, ns
 
 
@@ -65,5 +65,5 @@ def test_an_undeliverable_summary_keeps_the_mark(wired):
 
 def test_without_the_reserve_bodies_the_action_is_not_in_the_table():
     """Сборка без тел резерва (шлюз, снимок копии) — действия нет: событий резерва она не выпускает."""
-    table = acks.server(SimpleNamespace(backups=None, chan=None, reserve=None))   # type: ignore[arg-type]
+    table = acks.server(SimpleNamespace(backups=None, chan=None, fleet=None, firewall=None, reserve=None))   # type: ignore[arg-type]
     assert "reserve.own_moved_done" not in table
