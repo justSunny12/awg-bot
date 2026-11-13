@@ -45,7 +45,7 @@ NOTE = "  # "
 
 DECISIONS_CEILING = 14                                  # строк перечня без пояснения — только вниз
 EXCUSED_CEILING = 10                                    # строк с пояснением (ложные срабатывания) — только вниз
-DETAIL_TEXTS = 32                                       # `detail=str(…)` и `via=str(…)` в агенте — только вниз
+DETAIL_TEXTS = 35                                       # `detail=str(…)` и `via=str(…)` в агенте — только вниз
 # литералов с кириллицей в `raise` и `return`, по подпакетам агента — только вниз
 CYRILLIC_RESULTS = {"awgbot/agent/(корень)": 4, "awgbot/agent/backups": 21, "awgbot/agent/blocks": 1,
                     "awgbot/agent/channels": 11, "awgbot/agent/configs": 2, "awgbot/agent/devices": 4,

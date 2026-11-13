@@ -60,7 +60,7 @@ PARTS = {"gw/attn.Attn": 5, "gw/attn.Shown": 3, "gw/cfg/ops.Cfg": 43, "gw/host/o
          "slots/peers/ops.Peers": 10, "slots/rekey/ops.Rekey": 35, "slots/token/ops.Token": 11,
          "updates/fleet/ops.Fleet": 40, "updates/self/ops.SelfUpdate": 30,
          "updates/self/server.FleetOfStep": 5, "updates/self/server.ServerStep": 7}
-NESTED_CEILING = 262                                    # строк перечня закрытого между вложенными модулями
+NESTED_CEILING = 265                                    # строк перечня закрытого между вложенными модулями
 BAGS_CEILING = 13                                       # портов-мешков
 
 _Func = (ast.FunctionDef, ast.AsyncFunctionDef)

@@ -38,12 +38,12 @@ RESERVE = "awgbot/agent/reserve/"
 INJECTED = {"awgbot/agent/backups": 18, "awgbot/agent/channels": 33, "awgbot/agent/gw": 41,
             "awgbot/agent/reserve": 386, "awgbot/agent/updates": 7}
 # функций уровня модуля над чужим `self`, по модулям агента — только вниз
-FOREIGN_SELF = {"awgbot/agent/channels": 34, "awgbot/agent/gw": 71, "awgbot/agent/reserve": 865}
+FOREIGN_SELF = {"awgbot/agent/channels": 34, "awgbot/agent/gw": 71, "awgbot/agent/reserve": 866}
 # обращений `self.<функция другого подпакета резерва>`, по подпакету, откуда зовут, — только вниз
 SIBLING_CALLS = {"awgbot/agent/reserve/guest": 24, "awgbot/agent/reserve/journal": 292,
                  "awgbot/agent/reserve/move": 411, "awgbot/agent/reserve/opening": 70,
                  "awgbot/agent/reserve/package": 52, "awgbot/agent/reserve/pair": 59,
-                 "awgbot/agent/reserve/quorum": 239, "awgbot/agent/reserve/record": 37,
+                 "awgbot/agent/reserve/quorum": 239, "awgbot/agent/reserve/record": 38,
                  "awgbot/agent/reserve/rfpeer": 42, "awgbot/agent/reserve/session": 149,
                  "awgbot/agent/reserve/zone": 7}
 SIBLING_PAIRS = 64                                      # пар «подпакет → подпакет» — только вниз

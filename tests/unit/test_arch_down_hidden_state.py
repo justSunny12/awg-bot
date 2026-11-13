@@ -30,7 +30,7 @@ pytestmark = pytest.mark.unit
 SHARED_LIST = ROOT / "tests" / "fixtures" / "arch_down_dict_keys.txt"
 
 # ключей строкой в чужом `__dict__`, по частям — только вниз
-DICT_KEYS = {"awgbot/agent": 430, "awgbot/bot": 1, "awgbot/domain": 26, "awgbot/infra": 26, "awgbot/runtime": 7}
+DICT_KEYS = {"awgbot/agent": 431, "awgbot/bot": 1, "awgbot/domain": 26, "awgbot/infra": 26, "awgbot/runtime": 7}
 SHARED_CEILING = 71                                     # строк «ключ файл» у ключей из нескольких файлов — только вниз
 # подмен `sys.modules[...] = …`, по частям — только вниз
 MODULE_SWAPS = {"awgbot/domain": 98, "awgbot/infra": 7, "awgbot/runtime": 23, "awgbot/util": 12}

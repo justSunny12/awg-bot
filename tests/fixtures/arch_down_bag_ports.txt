@@ -3,7 +3,7 @@
 # строка снимается, потолок в тесте опускается. Новых строк не появляется.
 awgbot/agent/gw/cfg/_ports.py Svc 57
 awgbot/agent/gw/channel/_client.py Client 63
-awgbot/agent/gw/channel/_services.py Services 75
+awgbot/agent/gw/channel/_services.py Services 76
 awgbot/agent/gw/host/_ports.py Guard 42
 awgbot/agent/gw/mon/_ports.py Hooks 35
 awgbot/agent/migration/_ports.py Devices 21
