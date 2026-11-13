@@ -22,9 +22,11 @@
 очередь отдаёт вместо событий сводку: одно сообщение без звука «сколько и о
 чём», исход — всем её событиям разом. Срочные в сводку не входят.
 
-Сборка шлюза называет ещё три вещи: ворота (`gate`) — пока администратор не активирован в
+Сборка шлюза называет ещё четыре вещи: ворота (`gate`) — пока администратор не активирован в
 боте шлюза, интерфейс событий не берёт (бот не может писать тому, кто его не запускал: событие
-ушло бы в «не доставить» и пропало, а так оно ждёт, его видно в терминале и письмом); колбэк
+ушло бы в «не доставить» и пропало, а так оно ждёт, его видно в терминале и письмом); события,
+которые берутся и при закрытых воротах (`ungated`), — слово нового бота о себе: открывал ли
+администратор этот бот, показывает только попытка написать, и её доставка ставит отметку; колбэк
 доставки на аккаунт администратора (`on_delivered`) — доставка доказывает диалог; таблицу событий
 живого меню (`live`, модуль `live.py`) — их интерфейс не рисует шаблоном, а открывает экран с
 кнопками, по одному за раз, чтобы два меню не погасили друг друга не в том порядке.
@@ -39,14 +41,14 @@ import logging
 import re
 import threading
 from datetime import tzinfo
-from typing import Callable
+from typing import Callable, Iterable
 
 from awgbot.bot import notifier
 from awgbot.bot.events import live as live_
 from awgbot.bot.events import markup
 from awgbot.common import config
 from awgbot.bot import keyboards as kb
-from awgbot.proto.eventq import DELIVERED, FAILED_NETWORK, FAILED_OTHER, Digest, Event, To
+from awgbot.proto.eventq import DELIVERED, FAILED_NETWORK, FAILED_OTHER, Batch, Digest, Event, To
 from awgbot.render import digest as digest_words
 from awgbot.render import events as render
 
@@ -93,13 +95,14 @@ class _Tally:
 
 class Adapter:
     def __init__(self, bot, services, *, tz: Callable[[], tzinfo], href: Href | None = None,
-                 gate: Callable[[], bool] | None = None, on_delivered: Callable[[int], object] | None = None,
-                 live: live_.Live | None = None) -> None:
+                 gate: Callable[[], bool] | None = None, ungated: Iterable[str] = (),
+                 on_delivered: Callable[[int], object] | None = None, live: live_.Live | None = None) -> None:
         self._bot = bot
         self._services = services
         self._tz = tz
         self._href: Href = href if href is not None else (lambda kind, ident: None)
         self._gate = gate
+        self._ungated: frozenset[str] = frozenset(ungated)
         self._on_delivered = on_delivered
         self._live: live_.Live = dict(live or {})
         self._live_lock = asyncio.Lock()              # живое меню — одно за раз
@@ -137,8 +140,11 @@ class Adapter:
         for seq, outcome in list(self._unacked.items()):
             await asyncio.to_thread(self._ack, seq, outcome)
         if self._gate is not None and not await asyncio.to_thread(self._gate):
-            return 0                                  # своего канала ещё нет: события ждут в очереди
-        batch = await asyncio.to_thread(events.pull, CHANNEL, 0, BATCH)
+            if not self._ungated:
+                return 0                              # своего канала ещё нет: события ждут в очереди
+            batch = await asyncio.to_thread(self._pull_ungated)
+        else:
+            batch = await asyncio.to_thread(events.pull, CHANNEL, 0, BATCH)
         singles, digests = list(batch.events), list(batch.digests)
         if self._live and digests:                    # живое меню из сводки — само по себе
             digests, opened = live_.unfold(digests, await asyncio.to_thread(events.pending), self._live)
@@ -150,6 +156,12 @@ class Adapter:
         if fresh:
             await notifier.paced(fresh, self._send)
         return len(fresh)
+
+    def _pull_ungated(self) -> Batch:
+        """При закрытых воротах — только события, которые берутся и до активации; остальные ждут.
+        Без сводки: в сводку попали бы и те, кому ворота закрыты."""
+        waiting = self._services.agent.events.pull(CHANNEL, 0, 0, digest=False).events
+        return Batch(tuple(ev for ev in waiting if ev.kind in self._ungated)[:BATCH])
 
     async def _send(self, item: Event | Digest) -> None:
         if isinstance(item, Digest):

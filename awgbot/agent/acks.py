@@ -109,6 +109,16 @@ def gateway(agent: "GwAgent") -> dict[str, AfterAck]:
             mon.streak_told(ev.kind, ev.variant, False)
         table["gw.streak_armed"] = streak_armed
         table["gw.streak_disarmed"] = streak_disarmed
+    cfg = agent.cfg
+    if cfg is not None:
+        # бот на новом токене сказал о себе: метка «сказать на старте» прочь, затем висящие вопросы
+        # того же документа — снова, уже этому боту (прежний, отозванный, их показывал). Диалог в новом
+        # боте отмечает не это действие, а доставка на аккаунт администратора (колбэк интерфейса):
+        # подтверждение показа в терминале диалога в боте не доказывает
+        def token_note_shown(ev: Event) -> None:
+            cfg.token_note_clear()
+            cfg.announce(again=True)
+        table["gw.token_note_shown"] = token_note_shown
     return table
 
 

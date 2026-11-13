@@ -18,6 +18,14 @@ from . import alive
 from .common import log, shutdown_steps
 
 
+def _say_token_switched(events) -> None:
+    """Событие «бот на новом токене». Ждёт с прошлого старта (Telegram тогда не ответил) — второе не
+    выпускается: прежде на каждом старте уходило одно сообщение, а ждущее дойдёт и так."""
+    from awgbot.proto import events as ev
+    if not any(e.kind == ev.evt_gateway_bot_token_switched for e in events.pending()):
+        events.emit(ev.evt_gateway_bot_token_switched)
+
+
 async def run_gateway() -> None:
     """Сборка и запуск роли gateway: панель + монитор, больше ничего.
 
@@ -139,9 +147,12 @@ async def run_gateway() -> None:
         # первый вопрос очереди новым сообщением в чате администратора
         return await gateway_handlers.show_question_event(bot, services, config.ADMIN_ID,
                                                           str(e.fields.get("section") or ""))
+    # слово бота на новом токене — и до активации: в новом боте администратор ещё не отмечен, а
+    # доставка ему и есть доказательство диалога (отметку ставит колбэк доставки); Telegram отказал
+    # (диалога нет) — событие снято, метка «сказать» ждёт следующего старта; сеть молчит — событие ждёт
     events_adapter = _EventsAdapter(bot, services, tz=lambda: config.TZ, href=_events_href.of(services),
-                                    gate=attn.own_channel, on_delivered=attn.mark,
-                                    live={ev.evt_gateway_question_pending: _question})
+                                    gate=attn.own_channel, ungated=(ev.evt_gateway_bot_token_switched,),
+                                    on_delivered=attn.mark, live={ev.evt_gateway_question_pending: _question})
     services.agent.events.on_emitted(events_adapter.wake)
     _bgtask.spawn(events_adapter.run(), name="events-telegram")
 
@@ -182,23 +193,14 @@ async def run_gateway() -> None:
     # Висящие вопросы — событиями очереди, о которых она ещё не говорит. На обычном старте показанное
     # (доставленное) меню заново не открывается; после смены токена — вопросы показывает новый бот, когда
     # скажет о себе: прежний, отозванный, их показать уже не может
+    # Бот на новом токене говорит о себе событием очереди. Метку «сказать» снимает доставка (действие
+    # после доставки), а не выпуск: не дошло — скажем при следующем старте; там же, по доставке, —
+    # вопросы из того же документа, уже этому боту
     note_pending = False
     try:
         note_pending = not token_dead and await asyncio.to_thread(services.cfg_token_note_pending)
         if note_pending:
-            from awgbot.bot.notifier import notify_one
-            from awgbot.bot import texts as _texts
-
-            async def _switched(_msg) -> None:
-                # по факту доставки — и отложенным повтором 429, когда notify_one уже вернул None:
-                # по возврату отметка оставалась, и сообщение пришло бы ещё раз на следующем старте
-                await asyncio.to_thread(services.cfg_token_note_clear)   # не дошло — скажем при следующем старте
-                # сообщение дошло до администратора в новом боте — диалог с ним есть (вопросы откроются
-                # здесь же, а не после /start), затем вопросы из того же документа
-                await asyncio.to_thread(attn.mark, config.ADMIN_ID)
-                await asyncio.to_thread(services.cfg_announce_questions, True)
-
-            await notify_one(bot, config.ADMIN_ID, _texts.GW_TOKEN_SWITCHED, on_message=_switched)
+            await asyncio.to_thread(_say_token_switched, services.agent.events)
     except Exception as e:                               # noqa: BLE001
         log.warning("итог смены токена не ушёл: %s", e)
     if not token_dead and not note_pending:

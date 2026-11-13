@@ -313,6 +313,7 @@ class Stand:
                                                    conf=conf), events=self.events)
         self.lan = Lan(clock=clock, ports=LanPorts(hooks=s, db=self.db, mem=mem, guard=self.guard, files=files,
                                                    kinds=kinds, times=self.times, conf=conf), events=self.events)
+        self.cfg = None                                  # документа конфигурации у стенда хоста нет
         acks.wire(self.events, acks.gateway(self))       # стенд вместо сборки шлюза: монитор у него свой
         self.own = Own(clock=clock, ports=OwnPorts(hooks=s, db=self.db, mem=mem, guard=self.guard, files=files,
                                                    kinds=kinds, times=self.times, run=_Run(s),

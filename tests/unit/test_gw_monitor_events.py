@@ -229,7 +229,7 @@ def test_an_event_issued_in_a_tick_that_fails_later_is_rolled_back_with_the_coun
 
 def test_the_gateway_table_arms_by_the_event_and_ignores_a_stranger(svc, caplog):
     table = acks.gateway(svc.agent)
-    assert set(table) == {"gw.streak_armed", "gw.streak_disarmed"}
+    assert set(table) == {"gw.streak_armed", "gw.streak_disarmed", "gw.token_note_shown"}
     svc.agent.events.emit(ev.evt_gateway_plumbing_broken, "", {"checks": ["DUMMY"]})
     (row,) = eventkit.queued(svc)
     table["gw.streak_armed"](row)
@@ -245,4 +245,4 @@ def test_the_gateway_table_arms_by_the_event_and_ignores_a_stranger(svc, caplog)
 
 
 def test_a_gateway_build_without_the_monitor_names_no_series_actions():
-    assert acks.gateway(SimpleNamespace(mon=None)) == {}
+    assert acks.gateway(SimpleNamespace(mon=None, cfg=None)) == {}
