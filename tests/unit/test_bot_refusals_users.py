@@ -34,7 +34,7 @@ class _Old(ClientsMixin):
         self.agent = SimpleNamespace(users=SimpleNamespace(invite=refuse))
 
 
-@pytest.mark.parametrize("op, why", sorted(users_words.WORDS))
+@pytest.mark.parametrize("op, why", sorted(k for k in users_words.WORDS if k[0] == "users.invite"))
 def test_the_words_of_the_bot_are_the_words_of_the_old_wrapper(op, why):
     with pytest.raises(ServiceError) as old:
         _Old(why).regenerate_invite(7)

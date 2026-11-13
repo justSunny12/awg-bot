@@ -17,6 +17,12 @@ pytestmark = pytest.mark.e2e
 ADMIN = config.ADMIN_ID
 
 
+def _admin(services) -> Thin:
+    """Обработчик над агентом от администратора — агент знает его, как после старта службы."""
+    services.ensure_admin_client()
+    return Thin(services, config.ADMIN_ID, role="admin")
+
+
 def _admin_cb(services, bot, data=""):
     nav = FakeMessage(chat_id=ADMIN, user_id=ADMIN, bot=bot)
     return FakeCallback(data=data, message=nav, user_id=ADMIN, bot=bot), nav
@@ -51,7 +57,7 @@ async def test_create_client_full_fsm(services, fake_bot):
 
     # выбор периода → создание пользователя
     cb, nav = _admin_cb(services, fake_bot)
-    await admin_h.add_client_period(cb, PeriodCB(kind="year", ctx="create"), services, state)
+    await _admin(services)(admin_h.add_client_period, cb, PeriodCB(kind="year", ctx="create"), state=state)
     names = [c.name for c in services.db.list_clients(include_service=False)]
     assert "Новичок" in names
 
@@ -74,8 +80,8 @@ async def test_client_delete_apply(services, make_active_client, fake_bot):
     client = make_active_client(name="НаУдаление", tg_id=7002)
     services.add_device(client.id, "d")
     cb, nav = _admin_cb(services, fake_bot)
-    await admin_h.client_delete_apply(
-        cb, ClientCB(action="delete_yes", client_id=client.id), services)
+    await _admin(services)(admin_h.client_delete_apply,
+        cb, ClientCB(action="delete_yes", client_id=client.id))
     assert services.db.get_client(client.id) is None
 
 

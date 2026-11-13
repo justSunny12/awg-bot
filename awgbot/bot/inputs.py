@@ -17,6 +17,7 @@ _UINT = re.compile(r"[0-9]{1,9}")
 
 TRAFFIC_GB_MAX = 1_000_000      # лимит трафика, ГБ: больше — опечатка, не намерение
 DEVICE_NAME_MAX = 64            # имя устройства: предел договора агента (devices.model.Name)
+PROFILE_NAME_MAX = 64           # имя профиля: предел договора агента (users.model.Name)
 DAYS_MAX = 3650                 # дни паузы и продления: десять лет
 PORT_MAX = 65535
 

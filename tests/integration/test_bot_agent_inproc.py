@@ -104,10 +104,10 @@ async def test_the_bot_class_names_no_terminal_actor(server):
 async def test_an_action_outside_the_bot_list_is_unseen_and_not_journaled(services):
     services.agent.identity.admin_put([BindingRef(provider="telegram", subject=str(ADMIN), label="A", handle="")])
     agent = AgentClient.connect(serve.inproc(services.agent))
-    assert "users.create" not in serve.BOT_ACTS
+    assert "users.holder_ensure" not in serve.BOT_ACTS
     with scope(f"telegram:{ADMIN}", "k"):
         with pytest.raises(ApiError) as e:
-            await agent.users.create("Вера", 3)
+            await agent.users.holder_ensure(1, "Вера")
         page = await agent.users.list()
     assert e.value.name == "unknown_op"
     assert page.items == () or all(p.name != "Вера" for p in page.items)

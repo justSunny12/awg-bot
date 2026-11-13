@@ -21,6 +21,12 @@ pytestmark = pytest.mark.e2e
 ADMIN = config.ADMIN_ID
 
 
+def _admin(services) -> Thin:
+    """Обработчик над агентом от администратора — агент знает его, как после старта службы."""
+    services.ensure_admin_client()
+    return Thin(services, config.ADMIN_ID, role="admin")
+
+
 def _cb(bot, uid):
     nav = FakeMessage(chat_id=uid, user_id=uid, bot=bot)
     return FakeCallback(message=nav, user_id=uid, bot=bot), nav
@@ -93,7 +99,8 @@ async def test_lower_limit_preset_result_in_place(services, fake_bot, make_activ
     cb, screen = _cb(fake_bot, ADMIN)
     services.db.nav_touch(ADMIN, screen.message_id)
     fake_bot.records.clear()
-    await ah.edit_limit_preset(cb, PresetCB(kind="cli_devs", ref=client.id, val=1), services, FakeState())
+    await _admin(services)(ah.edit_limit_preset, cb, PresetCB(kind="cli_devs", ref=client.id, val=1),
+                           state=FakeState())
     assert [s[0] for s in screen.sent] == ["edit_text"], "итог ушёл новым сообщением"
     assert screen.sent[-1][1].startswith("✅ Лимит устройств: 5 → 1 · ⚠️ занято 2"), screen.sent[-1][1]
     assert screen.sent[-1][2] is not None, "после итога нет меню"
@@ -180,9 +187,12 @@ async def test_admin_resume_pause_result_then_card(services, fake_bot, make_acti
     assert ok
     cb, card = _cb(fake_bot, ADMIN)
     services.db.nav_touch(ADMIN, card.message_id)
-    await ah.admin_resume_pause_yes(cb, ClientCB(action="resume_pause_yes", client_id=cl.id), services, FakeState())
+    await _admin(services)(ah.admin_resume_pause_yes, cb, ClientCB(action="resume_pause_yes", client_id=cl.id),
+                           state=FakeState())
     edits = [s for s in card.sent if s[0] == "edit_text"]
-    assert edits and edits[-1][1].startswith(f"▶️ {cl.name}: пауза снята") and edits[-1][2] is None
+    # имя бота для ссылки — у самого бота (bot.me()): имя профиля в итоге — ссылкой на карточку
+    assert edits and edits[-1][1].startswith("▶️ ") and f"{cl.name}</a>: пауза снята" in edits[-1][1]
+    assert edits[-1][2] is None
     answers = [s for s in card.sent if s[0] == "answer"]
     assert answers and answers[-1][2] is not None, "карточка не пришла следом"
     assert services.db.get_nav_message_id(ADMIN) != card.message_id
@@ -280,7 +290,8 @@ async def test_rf_lines_do_not_change_buttons_on_admin_screens(services, fake_bo
     async def buttons():
         out = []
         cb, nav = _cb(fake_bot, ADMIN)
-        await ah.client_open(cb, ClientCB(action="open", client_id=c.id), services, FakeState())
+        from awgbot.bot.handlers.admin.clients import profile_open
+        await _admin(services)(profile_open, cb, ClientCB(action="open", client_id=c.id), state=FakeState())
         out.append([s for s in nav.sent if s[0] == "edit_text"][-1])
         cb, nav = _cb(fake_bot, ADMIN)
         services.ensure_admin_client()

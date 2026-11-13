@@ -245,6 +245,8 @@ def test_the_terms_change_follows_the_toggle_and_skips_the_admin(services, make_
     before = {e.seq for e in eventkit.queued(services)}
     services.set_device_limit(c.id, 5, notify=notify)
     got = [e for e in eventkit.queued(services) if e.seq not in before]
-    assert bool(got) is told and nt.tells_owner(c, notify) is told
+    services.ensure_admin_client()                      # агент знает администратора, как после старта службы
+    seen = services.agent.users.get(c.id)               # профиль глазами экрана: отметка администратора — у агента
+    assert bool(got) is told and nt.tells_owner(seen, notify) is told
     if told:
         assert eventto.accounts(services, got[0]) == [tg] and got[0].fields["after"] == 5

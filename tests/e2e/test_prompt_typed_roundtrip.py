@@ -33,6 +33,12 @@ from tests.conftest import FakeCallback, FakeMessage, FakeState, restore_setting
 
 pytestmark = pytest.mark.e2e
 ADMIN = config.ADMIN_ID
+
+
+def _admin(services) -> Thin:
+    """Обработчик над агентом от администратора — агент знает его, как после старта службы."""
+    services.ensure_admin_client()
+    return Thin(services, config.ADMIN_ID, role="admin")
 G = 1024 ** 3
 _CODE = re.compile(r"<code>(.*?)</code>", re.S)
 
@@ -89,10 +95,10 @@ async def test_period_shown_in_the_prompt_comes_back_as_the_same_moments(
     typed_start = _shown_value(nav)
     assert re.fullmatch(r"\d\d\.\d\d\.\d{4} \d\d:\d\d(:\d\d)?", typed_start), typed_start
     m1 = _amsg(fake_bot, typed_start)
-    await ah.edit_period_start_apply(m1, services, st)
+    await _admin(services)(ah.edit_period_start_apply, m1, state=st)
     typed_end = _shown_value(m1)
     m2 = _amsg(fake_bot, typed_end)
-    await ah.edit_period_end_apply(m2, services, st)
+    await _admin(services)(ah.edit_period_end_apply, m2, state=st)
     fresh = services.db.get_client(c.id)
     assert timeutil.parse_iso(fresh.period_start) == s0, (typed_start, fresh.period_start)
     assert timeutil.parse_iso(fresh.period_end) == e0, (typed_end, fresh.period_end)
@@ -108,7 +114,7 @@ async def test_open_ended_period_end_stays_a_word(services, fake_bot, make_activ
     await Thin(services, ADMIN, role="admin")(ah.edit_period_start, cb, ClientCB(action="edit_period", client_id=c.id),
                                               state=st)
     m1 = _amsg(fake_bot, _shown_value(nav))
-    await ah.edit_period_start_apply(m1, services, st)
+    await _admin(services)(ah.edit_period_start_apply, m1, state=st)
     prompt = [str(s[1]) for s in m1.sent if "Окончание" in str(s[1])][-1]
     assert "сейчас бессрочно" in prompt, prompt
 
@@ -119,10 +125,10 @@ async def test_device_limit_shown_comes_back_unchanged(services, fake_bot, make_
     c = make_active_client("Ксюша", tg_id=4513, device_limit=7)
     st = FakeState()
     cb, nav = _acb(fake_bot)
-    await ah.edit_limit_preset(cb, PresetCB(kind="cli_devs", ref=c.id, val=-1), services, st)
+    await _admin(services)(ah.edit_limit_preset, cb, PresetCB(kind="cli_devs", ref=c.id, val=-1), state=st)
     typed = _shown_value(nav)
     assert typed == "7"
-    await ah.edit_limit_apply(_amsg(fake_bot, typed), services, st)
+    await _admin(services)(ah.edit_limit_apply, _amsg(fake_bot, typed), state=st)
     assert services.db.get_client(c.id).device_limit == 7
 
 
@@ -133,10 +139,10 @@ async def test_profile_traffic_shown_in_gb_comes_back_unchanged(services, fake_b
     c = make_active_client("Ксюша", tg_id=4514, traffic_limit=limit_gb * G)
     st = FakeState()
     cb, nav = _acb(fake_bot)
-    await ah.edit_traffic_preset(cb, PresetCB(kind="cli_traffic", ref=c.id, val=-1), services, st)
+    await _admin(services)(ah.edit_traffic_preset, cb, PresetCB(kind="cli_traffic", ref=c.id, val=-1), state=st)
     typed = _shown_value(nav)
     assert typed == str(limit_gb), typed
-    await ah.edit_traffic_apply(_amsg(fake_bot, typed), services, st)
+    await _admin(services)(ah.edit_traffic_apply, _amsg(fake_bot, typed), state=st)
     assert services.db.get_client(c.id).traffic_limit == limit_gb * G
 
 
@@ -152,7 +158,7 @@ async def test_device_traffic_shown_in_gb_comes_back_unchanged(services, fake_bo
                                               PresetCB(kind="devlimit", ref=dev_id, val=-1), state=st)
     typed = _shown_value(nav)
     assert typed == "1024", typed
-    await ah.edit_traffic_apply(_amsg(fake_bot, typed), services, st)
+    await _admin(services)(ah.edit_traffic_apply, _amsg(fake_bot, typed), state=st)
     assert services.db.get_device(dev_id).traffic_limit == 1024 * G
 
 

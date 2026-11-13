@@ -5,8 +5,9 @@
 идентичности (`identity.claim`), а та зовёт достройщика этого модуля
 (`claimed`) — профиль получает участника и становится активным.
 
-Срок подписки и пределы трафика нового профиля задают их модули — в той же
-пачке действий клиента.
+Срок подписки и предел трафика нового профиля создание задаёт их модулями — той
+же транзакцией, что и сам профиль: заведённый профиль без срока или предела, о
+которых просил администратор, не остаётся.
 """
 from __future__ import annotations
 
@@ -16,10 +17,11 @@ from awgbot.agent.access.model import DeviceId, ProfileId
 from awgbot.agent.blocks.model import Reasons
 from awgbot.agent.devices.model import Device
 from awgbot.agent.identity.model import Claimed, Issued, ParticipantId
+from awgbot.agent.subscription.model import Kind
 from awgbot.agent.users.model import Created, DeviceLimit, Name, Owned, Profile, ProfileSet, Recipients, Removed
 from awgbot.proto.eventq import To
 from awgbot.proto.ops import act, read
-from awgbot.proto.types import Page
+from awgbot.proto.types import Bytes, Page
 
 
 class People(Protocol):
@@ -76,8 +78,13 @@ class Api(Protocol):
 
     # ── действия администратора ──────────────────────────────────────────────
     @act
-    def create(self, name: Name, device_limit: DeviceLimit) -> Created:
-        """Завести профиль, ждущий приглашения, и выпустить ему код."""
+    def create(self, name: Name, device_limit: DeviceLimit, kind: Kind | None = None,
+               traffic_limit: Bytes = Bytes(0)) -> Created:
+        """Завести профиль, ждущий приглашения, и выпустить ему код. `kind` — первый
+        период подписки (модуль подписок: от «сейчас», счёт приостановки по первой
+        оплате); не назван — срок, с каким профиль заводится. `traffic_limit` — предел
+        трафика за месяц (модуль трафика; 0 — без предела). Всё — одной транзакцией:
+        вида периода нет в настройках — `failed{why: kind, kind}`, профиля нет."""
 
     @act
     def invite(self, profile: ProfileId) -> Issued:
@@ -100,8 +107,10 @@ class Api(Protocol):
         """Удалить профиль вместе с устройствами. Пир устройства не снялся в
         ядре — устройство и профиль остаются: доступ работал бы, а записи, по
         которой его найти, не стало бы. Удалён — его участник без ролей
-        убирается у идентичности, живое приглашение гаснет. Служебный профиль и
-        профиль администратора — `failed{why: service}`."""
+        убирается у идентичности, живое приглашение гаснет. Держателю каждого
+        снятого устройства — событие «администратор удалил устройство» (и при
+        частичном отказе: снятое снято). Служебный профиль и профиль
+        администратора — `failed{why: service}`."""
 
     # ── для модулей агента ───────────────────────────────────────────────────
     @act

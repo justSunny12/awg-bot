@@ -66,10 +66,10 @@ async def test_rename_refuses_an_empty_name_and_cleans_up_the_dialog(services, f
     services.db.nav_touch(ADMIN, nav.message_id)
     await _thin(services)(ah.edit_name_start, cb, ClientCB(action="edit_name", client_id=c.id), state=st)
     empty = _amsg(fake_bot, "  ")
-    await ah.edit_name_apply(empty, services, st)
+    await _thin(services)(ah.edit_name_apply, empty, state=st)
     assert services.db.get_client(c.id).name == "Ксюша", "пустое имя записано"
     msg = _amsg(fake_bot, "Ксения")
-    await ah.edit_name_apply(msg, services, st)
+    await _thin(services)(ah.edit_name_apply, msg, state=st)
     assert services.db.get_client(c.id).name == "Ксения", "имя не записано"
     deleted = {r[2] for r in fake_bot.records if r[0] == "delete_message"}
     assert {nav.message_id, empty.message_id, msg.message_id} <= deleted, "приглашение или ввод остались"
@@ -100,12 +100,12 @@ async def test_period_edit_parses_dates_and_asks_again_on_garbage(services, fake
     cb, _ = _acb(fake_bot)
     await _thin(services)(ah.edit_period_start, cb, ClientCB(action="edit_period", client_id=c.id), state=st)
     bad = _amsg(fake_bot, "вчера")
-    await ah.edit_period_start_apply(bad, services, st)
+    await _thin(services)(ah.edit_period_start_apply, bad, state=st)
     year = timeutil.now().year + 1
     start = _amsg(fake_bot, f"01.02.{year}")
-    await ah.edit_period_start_apply(start, services, st)
+    await _thin(services)(ah.edit_period_start_apply, start, state=st)
     end = _amsg(fake_bot, f"01.03.{year} 18:30")
-    await ah.edit_period_end_apply(end, services, st)
+    await _thin(services)(ah.edit_period_end_apply, end, state=st)
     fresh = services.db.get_client(c.id)
     assert timeutil.parse_iso(fresh.period_end) == datetime.datetime(year, 3, 1, 18, 30, tzinfo=timeutil.TZ)
     assert timeutil.parse_iso(fresh.period_start) == datetime.datetime(year, 2, 1, 0, 0, tzinfo=timeutil.TZ), \
@@ -117,9 +117,9 @@ async def test_period_end_zero_makes_it_unlimited(services, fake_bot, make_activ
     st = FakeState()
     cb, _ = _acb(fake_bot)
     await _thin(services)(ah.edit_period_start, cb, ClientCB(action="edit_period", client_id=c.id), state=st)
-    await ah.edit_period_start_apply(_amsg(fake_bot, "-"), services, st)
+    await _thin(services)(ah.edit_period_start_apply, _amsg(fake_bot, "-"), state=st)
     end = _amsg(fake_bot, "0")
-    await ah.edit_period_end_apply(end, services, st)
+    await _thin(services)(ah.edit_period_end_apply, end, state=st)
     assert services.db.get_client(c.id).period_end is None, "«0» у окончания не сделал профиль бессрочным"
 
 
@@ -134,9 +134,9 @@ async def test_period_button_of_another_profile_does_not_touch_the_open_input(se
     st = FakeState()
     cb, _ = _acb(fake_bot)
     await _thin(services)(ah.edit_period_start, cb, ClientCB(action="edit_period", client_id=a.id), state=st)
-    await ah.edit_period_start_apply(_amsg(fake_bot, "-"), services, st)
+    await _thin(services)(ah.edit_period_start_apply, _amsg(fake_bot, "-"), state=st)
     cb, nav = _acb(fake_bot)
-    await edit_h.edit_period_button(cb, ClientCB(action="period_never", client_id=b.id), services, st)
+    await _thin(services)(edit_h.edit_period_button, cb, ClientCB(action="period_never", client_id=b.id), state=st)
     assert cb.answers and cb.answers[-1][1] is True, cb.answers
     b_after = services.db.get_client(b.id)
     assert (b_after.period_start, b_after.period_end) == (b_before.period_start, b_before.period_end), \
@@ -161,7 +161,7 @@ async def test_new_profile_presets_create_exactly_what_was_chosen(services, fake
     cb3, _ = _acb(fake_bot)
     await _thin(services)(ah.add_client_traffic_preset, cb3, PresetCB(kind="new_traffic", val=100), state=st)
     cb4, nav4 = _acb(fake_bot)
-    await ah.add_client_period(cb4, PeriodCB(kind="month", ctx="create"), services, st)
+    await _thin(services)(ah.add_client_period, cb4, PeriodCB(kind="month", ctx="create"), state=st)
     c = next(x for x in services.db.list_clients(include_service=False) if x.name == "Ксюша")
     assert (c.device_limit, int(c.traffic_limit), c.period_kind) == (3, 100 * G, "month")
     assert _answers(nav4), "приглашение не отправлено"
@@ -195,7 +195,7 @@ async def test_new_profile_with_a_stale_dialog_does_not_create_anything(services
     services.ensure_admin_client()
     before = len(services.db.list_clients(include_service=False))
     cb, nav = _acb(fake_bot)
-    await ah.add_client_period(cb, PeriodCB(kind="month", ctx="create"), services, FakeState())
+    await _thin(services)(ah.add_client_period, cb, PeriodCB(kind="month", ctx="create"), state=FakeState())
     assert len(services.db.list_clients(include_service=False)) == before, "профиль создан из устаревшего диалога"
 
 
@@ -206,11 +206,13 @@ async def test_admin_profile_has_no_card_and_its_name_is_not_a_link(services, fa
     карточка была набором запрещённых кнопок. Открытие по кнопке и по ссылке
     cl-<id> ведёт на главную (снимки adm.cl.admin, adm.link.cl.admin), имя
     профиля админа в текстах — не ссылка."""
-    from awgbot.bot.handlers.admin.clients import client_card_parts
+    from awgbot.bot.handlers.admin.clients import cards, client_card_parts
     services.bot_username = "awg_test_bot"
     services.ensure_admin_client()
     ac = services.admin_client()
     assert await client_card_parts(services, ac.id) is None, "карточка профиля админа собирается"
+    assert await _thin(services)(cards.card_parts, number=ac.id, bot_username="awg_test_bot") is None, \
+        "карточка профиля админа собирается над агентом"
     assert texts.profile_link(ac, "awg_test_bot") == ac.name
     assert services.cl_link(ac) == ac.name, "ссылка на несуществующую карточку админа"
 
@@ -221,12 +223,24 @@ async def test_deleting_a_profile_with_a_partial_failure_still_tells_the_holders
                                                                                  make_active_client, monkeypatch):
     """Снятие одного пира упало — снятые устройства всё равно сняты, и их
     держатели обязаны узнать: раньше обработчик выходил по отказу до рассылки,
-    и у гостей VPN гас без объяснений."""
-    from types import SimpleNamespace
+    и у гостей VPN гас без объяснений. Держателям говорит операция удаления
+    агента — событием, доставка — интерфейсом."""
+    from awgbot.agent.devices.ops import Refused
+    from tests import eventkit
     c = make_active_client(tg_id=4190, name="Даритель")
-    dev = SimpleNamespace(name="Планшет", id=777)
-    monkeypatch.setattr(services, "delete_client_with_devices",
-                        lambda cid: {"failed": ["Ноут"], "removed": [(8100, dev)], "n": 1})
+    lent = services.add_device(c.id, "Планшет").device_id
+    assert services.activate_friend(services.make_device_friendly(lent), tg_id=8100, tg_name="Гость").ok
+    stuck = services.add_device(c.id, "Ноут").device_id
+    host = services.agent.devices._p.host
+    real, key = host.peer_remove, services.db.get_device(stuck).public_key
+
+    def remove(public_key, iface):
+        if public_key == key:
+            raise Refused("awg: пир не снят")
+        return real(public_key, iface)
+    monkeypatch.setattr(host, "peer_remove", remove)
     cb, nav = _acb(fake_bot)
-    await ah.client_delete_apply(cb, ClientCB(action="delete_yes", client_id=c.id), services)
+    await _thin(services)(ah.client_delete_apply, cb, ClientCB(action="delete_yes", client_id=c.id))
+    assert services.db.get_client(c.id) is not None and services.db.get_device(lent) is None
+    await eventkit.deliver(services, fake_bot)
     assert any(r[0] == "send_message" and r[1] == 8100 for r in fake_bot.records), fake_bot.records

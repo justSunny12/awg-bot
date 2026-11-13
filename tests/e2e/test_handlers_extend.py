@@ -29,6 +29,12 @@ pytestmark = pytest.mark.e2e
 ADMIN = config.ADMIN_ID
 
 
+def _admin(services) -> Thin:
+    """Обработчик над агентом от администратора — агент знает его, как после старта службы."""
+    services.ensure_admin_client()
+    return Thin(services, config.ADMIN_ID, role="admin")
+
+
 def _admin_cb(bot):
     nav = FakeMessage(chat_id=ADMIN, user_id=ADMIN, bot=bot)
     return FakeCallback(message=nav, user_id=ADMIN, bot=bot), nav
@@ -49,8 +55,8 @@ async def test_period_applies_at_once_leaves_a_two_line_note_and_returns_to_the_
     old_end = timeutil.parse_iso(services.db.get_client(client.id).period_end)
     cb, nav = _admin_cb(fake_bot)
     state = FakeState()
-    await admin_h.extend_period_chosen(
-        cb, PeriodCB(kind="month", ctx="extend", ref=client.id, keep=keep), services, state)
+    await _admin(services)(admin_h.extend_period_chosen,
+        cb, PeriodCB(kind="month", ctx="extend", ref=client.id, keep=keep), state=state)
     fresh = services.db.get_client(client.id)
     new_end = timeutil.parse_iso(fresh.period_end)
     base = old_end if keep else timeutil.now()
@@ -66,8 +72,8 @@ async def test_never_is_not_an_extension(services, fake_bot, make_active_client)
     подписка не меняется; бессрочной делает «✏️ Изменить» → период."""
     client = make_active_client(tg_id=7204, period_kind="year")
     cb, nav = _admin_cb(fake_bot)
-    await admin_h.extend_period_chosen(
-        cb, PeriodCB(kind="never", ctx="extend", ref=client.id, keep=1), services, FakeState())
+    await _admin(services)(admin_h.extend_period_chosen,
+        cb, PeriodCB(kind="never", ctx="extend", ref=client.id, keep=1), state=FakeState())
     fresh = services.db.get_client(client.id)
     assert fresh.period_kind == "year" and fresh.period_end, "«∞» из старого сообщения сделал бессрочной"
     assert cb.answers and cb.answers[0][1] is True
@@ -79,8 +85,8 @@ async def test_extend_from_expired_reactivates(services, fake_bot, make_active_c
     services.db.update_client_fields(client.id, status="expired")
     services._client_set_block(client.id, ClientBlock.EXPIRY)
     cb, nav = _admin_cb(fake_bot)
-    await admin_h.extend_period_chosen(
-        cb, PeriodCB(kind="month", ctx="extend", ref=client.id, keep=0), services, FakeState())
+    await _admin(services)(admin_h.extend_period_chosen,
+        cb, PeriodCB(kind="month", ctx="extend", ref=client.id, keep=0), state=FakeState())
     fresh = services.db.get_client(client.id)
     assert fresh.status == "active"
     assert int(fresh.block_reason) & int(ClientBlock.EXPIRY) == 0, "причина EXPIRY не снята"
@@ -115,6 +121,6 @@ async def test_extend_from_the_expiring_list_takes_the_profile_out_of_it(
     await Thin(services, ADMIN, role="admin")(admin_h.extend_start, cb2, ClientCB.unpack(buttons[0].callback_data),
                                               state=state)
     period = [x for x in _buttons(nav2) if x.text == "Месяц"][0]
-    await admin_h.extend_period_chosen(cb2, PeriodCB.unpack(period.callback_data), services, state)
+    await _admin(services)(admin_h.extend_period_chosen, cb2, PeriodCB.unpack(period.callback_data), state=state)
     left = [c.name for c, _ in services.expiring_subscriptions()]
     assert left == ["Боря"], left

@@ -5,8 +5,8 @@ clients.py — инвайты и пользователи: создание, а�
 Профили исполняет модуль профилей агента (`self.agent.users`), приглашение
 предъявляется у идентичности (`self.agent.identity.claim`); здесь — прежние
 сигнатуры, прежние типы ответа и прежние слова отказов. Срок подписки и предел
-трафика нового профиля — у прежнего слоя (их модули ещё не переехали), той же
-транзакцией, что и сам профиль.
+трафика нового профиля задаёт сама операция создания — той же транзакцией, что и
+профиль.
 """
 from __future__ import annotations
 
@@ -55,8 +55,9 @@ class ClientsMixin:
         """Удалить профиль вместе с устройствами: {failed: имена устройств,
         чей пир не снялся, removed: [(tg держателя | None, устройство)], n}.
         Пир не снялся с сервера — профиль НЕ удаляем: доступ работал бы, а
-        записи, по которой его найти, не стало бы. Устройства читаются до
-        удаления: о снятых ещё нужно сказать их держателям."""
+        записи, по которой его найти, не стало бы. Держателям снятых говорит
+        сама операция удаления (событием); `removed` — прежняя форма ответа,
+        устройства для неё читаются до удаления."""
         devices = self.db.list_devices(client_id)
         try:
             res = self.agent.users.remove(client_id)
@@ -74,17 +75,22 @@ class ClientsMixin:
 
     def create_client(self, name: str, device_limit: int, period_kind: str,
                       traffic_limit: int = 0) -> ClientCreated:
+        """Профиль, его первый период и предел трафика — одной операцией модуля профилей
+        (срок и предел он задаёт модулями подписок и трафика той же транзакцией)."""
         if period_kind not in config.PERIOD_CHOICES:
             raise ServiceError(f"Неизвестный период: {period_kind}")
+        from awgbot.agent.subscription.model import KIND
         from awgbot.domain.services.subscription.notes import end_of
-        with self.db.transaction(immediate=True):
-            created = self.agent.users.create(name, device_limit)
-            cid = int(created.profile.id)
-            # первый период и счёт приостановки по первой оплате — модуль подписок
-            started = self.agent.subscription.start(cid, period_kind)
-            if traffic_limit:
-                self.db.update_client_fields(cid, traffic_limit=traffic_limit)
-        return ClientCreated(client_id=cid, invite_code=created.invite.code, period_end=end_of(started.end))
+        from awgbot.proto.types import Bytes
+        try:
+            created = self.agent.users.create(name, device_limit, period_kind, Bytes(int(traffic_limit)))
+        except ApiError as e:
+            if e.name == "failed" and _why(e) == KIND:
+                raise ServiceError(f"Неизвестный период: {period_kind}") from None
+            raise
+        cid = int(created.profile.id)
+        return ClientCreated(client_id=cid, invite_code=created.invite.code,
+                             period_end=end_of(self.agent.subscription.get(cid).end))
 
     def activate_client(self, invite_code: str, tg_id: int) -> ActivationResult:
         """Предъявить приглашение от аккаунта `tg_id` — один вызов идентичности:

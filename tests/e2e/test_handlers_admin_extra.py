@@ -57,7 +57,7 @@ async def test_lowering_the_device_limit_by_preset_applies_at_once_and_notifies_
     services.add_device(client.id, "a")
     services.add_device(client.id, "b")
     cb2, nav2 = _acb(fake_bot)
-    await ah.edit_limit_preset(cb2, PresetCB(kind="cli_devs", ref=client.id, val=1), services, FakeState())
+    await _thin(services)(ah.edit_limit_preset, cb2, PresetCB(kind="cli_devs", ref=client.id, val=1), state=FakeState())
     assert services.db.get_client(client.id).device_limit == 1, "лимит не применён сразу"
     await eventkit.deliver(services, fake_bot)              # о новом лимите — событием: шлёт интерфейс
     notes = [r for r in fake_bot.records if r[0] == "send_message" and r[1] == 6300]
@@ -73,12 +73,12 @@ async def test_typed_device_limit_rejects_garbage_and_applies_the_number(service
     services.add_device(client.id, "a")
     st = FakeState()
     cb, nav = _acb(fake_bot)
-    await ah.edit_limit_preset(cb, PresetCB(kind="cli_devs", ref=client.id, val=-1), services, st)
+    await _thin(services)(ah.edit_limit_preset, cb, PresetCB(kind="cli_devs", ref=client.id, val=-1), state=st)
     bad = _amsg(fake_bot, "много")
-    await ah.edit_limit_apply(bad, services, st)
+    await _thin(services)(ah.edit_limit_apply, bad, state=st)
     assert services.db.get_client(client.id).device_limit == 2, "мусор применился как лимит"
     ok = _amsg(fake_bot, "7")
-    await ah.edit_limit_apply(ok, services, st)
+    await _thin(services)(ah.edit_limit_apply, ok, state=st)
     assert services.db.get_client(client.id).device_limit == 7
     assert await st.get_data() == {}, "диалог не закрыт"
 
@@ -198,8 +198,8 @@ async def test_device_limit_other_refuses_above_profile_and_applies_within(
     cb, nav = _acb(fake_bot)
     await _thin(services)(ah.device_limit_preset, cb, PresetCB(kind="devlimit", ref=dc.device_id, val=-1), state=st)
     over = _amsg(fake_bot, "70")
-    await ah.edit_traffic_apply(over, services, st)
+    await _thin(services)(ah.edit_traffic_apply, over, state=st)
     assert int(services.db.get_device(dc.device_id).traffic_limit) == 0, "лимит выше профиля принят"
     ok = _amsg(fake_bot, "20")
-    await ah.edit_traffic_apply(ok, services, st)
+    await _thin(services)(ah.edit_traffic_apply, ok, state=st)
     assert int(services.db.get_device(dc.device_id).traffic_limit) == 20 * 1024 ** 3

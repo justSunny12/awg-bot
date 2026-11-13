@@ -10,7 +10,7 @@ from aiogram.types import CallbackQuery, Message
 from awgbot.bot import keyboards as kb
 from awgbot.bot import texts
 from awgbot.bot.callbacks import Menu, PresetCB
-from awgbot.bot.inputs import TRAFFIC_GB_MAX, parse_uint
+from awgbot.bot.inputs import PROFILE_NAME_MAX, TRAFFIC_GB_MAX, parse_uint
 from awgbot.bot.handlers.common import call, edit, ask_here, cleanup_content, send_menu, reask
 from awgbot.bot.states import CreateClient
 from .card import router
@@ -33,6 +33,9 @@ async def add_client_name(message: Message, store, state: FSMContext):
     await call(store.add_content_msg_id, message.chat.id, message.message_id)
     if not name:
         await reask(message, store, state, texts.NAME_EMPTY)
+        return
+    if len(name) > PROFILE_NAME_MAX:                  # договор агента длиннее не примет — переспросить словами
+        await reask(message, store, state, texts.name_too_long(PROFILE_NAME_MAX))
         return
     await state.update_data(name=name)
     await state.set_state(CreateClient.limit)

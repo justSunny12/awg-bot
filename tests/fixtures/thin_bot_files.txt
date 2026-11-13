@@ -10,10 +10,17 @@ awgbot/bot/agent/ids.py
 awgbot/bot/agent/refusal.py
 awgbot/bot/agent/who.py
 awgbot/bot/handlers/admin/blockmenu.py
+awgbot/bot/handlers/admin/blocks.py
 awgbot/bot/handlers/admin/broadcast/__init__.py
 awgbot/bot/handlers/admin/broadcast/draft.py
 awgbot/bot/handlers/admin/broadcast/send.py
 awgbot/bot/handlers/admin/broadcast/targets.py
+awgbot/bot/handlers/admin/clients/cards.py
+awgbot/bot/handlers/admin/clients/create.py
+awgbot/bot/handlers/admin/clients/delete.py
+awgbot/bot/handlers/admin/clients/edit.py
+awgbot/bot/handlers/admin/clients/notify.py
+awgbot/bot/handlers/admin/clients/renew.py
 awgbot/bot/handlers/admin/clients/views.py
 awgbot/bot/handlers/admin/clients/wizard.py
 awgbot/bot/handlers/admin/counters.py
@@ -51,6 +58,7 @@ awgbot/bot/screens/home.py
 awgbot/bot/screens/mail.py
 awgbot/bot/screens/migration.py
 awgbot/bot/screens/panel.py
+awgbot/bot/screens/profcard.py
 awgbot/bot/screens/profile.py
 awgbot/bot/screens/profiles.py
 awgbot/bot/screens/rfaccess.py
@@ -58,6 +66,7 @@ awgbot/bot/screens/service.py
 awgbot/bot/texts/fleetwords.py
 awgbot/bot/texts/refusals/__init__.py
 awgbot/bot/texts/refusals/backups.py
+awgbot/bot/texts/refusals/blocks.py
 awgbot/bot/texts/refusals/common.py
 awgbot/bot/texts/refusals/configs.py
 awgbot/bot/texts/refusals/devices.py
@@ -70,6 +79,7 @@ awgbot/bot/texts/refusals/routing.py
 awgbot/bot/texts/refusals/settings.py
 awgbot/bot/texts/refusals/slots.py
 awgbot/bot/texts/refusals/sshaccess.py
+awgbot/bot/texts/refusals/subscription.py
 awgbot/bot/texts/refusals/traffic.py
 awgbot/bot/texts/refusals/updates.py
 awgbot/bot/texts/refusals/users.py

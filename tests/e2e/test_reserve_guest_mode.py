@@ -204,6 +204,7 @@ async def test_a_file_from_the_admin_is_refused_not_taken_for_a_restore(run):
 
 async def test_the_refusal_does_not_touch_the_admins_row_of_clients_menu(run, services):
     """Кнопки админа как пользователя (профили) живут: загородка берёт только хостовое."""
+    services.ensure_admin_client()                   # агент знает администратора, как после старта службы
     calls = await run.press("m:clients")
     texts = [getattr(c, "text", "") or "" for c in calls]
     assert guest_svc.GUEST_REFUSED not in texts, "список профилей на резерве закрыт загородкой"

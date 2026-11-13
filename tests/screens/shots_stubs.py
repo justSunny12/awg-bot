@@ -9,9 +9,8 @@
 from __future__ import annotations
 
 from awgbot.bot.agent.client import AgentDown
-from awgbot.bot.agent.refusal import tag
 from awgbot.bot.callbacks import BlockCB, RetryCB
-from awgbot.proto.errors import RemoteError
+from awgbot.proto.errors import ApiError, RemoteError
 from tests.screens.base import Shot, owner
 from tests.screens.shots_admin_common import PHONE, _people
 
@@ -50,13 +49,13 @@ def _client_main_down(services, mp):
 
 
 def _core_down(services):
-    """Блокировка устройства: агент не достучался до службы хоста."""
+    """Блокировка устройства: агент не достучался до службы хоста — отказ тела операции модуля
+    блокировок, до бота он доходит через клиента агента."""
     who = _people(services)
 
     def refuse(*args, **kwargs):
-        raise tag(RemoteError("unavailable", {"via": "core", "code": "unavailable", "why": "connect"}, via="agent"),
-                  "blocks.device_block")
-    services.block_device_manual = refuse
+        raise ApiError("unavailable", {"via": "core", "code": "unavailable", "why": "connect"})
+    services.agent.blocks.device_block = refuse
     return who
 
 

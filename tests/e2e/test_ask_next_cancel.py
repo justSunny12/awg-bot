@@ -28,6 +28,12 @@ pytestmark = pytest.mark.e2e
 ADMIN = config.ADMIN_ID
 
 
+def _admin(services) -> Thin:
+    """Обработчик над агентом от администратора — агент знает его, как после старта службы."""
+    services.ensure_admin_client()
+    return Thin(services, config.ADMIN_ID, role="admin")
+
+
 def _labels(markup):
     return [b.text for row in markup.inline_keyboard for b in row] if markup else []
 
@@ -206,19 +212,19 @@ async def test_a_bad_period_date_is_asked_again_with_the_period_keyboard(service
     клавиатура снимается, когда приходит следующий шаг."""
     ah, c, nav, st = await _period_prompt(services, fake_bot, make_active_client)
     bad = _msg(fake_bot, "вчера")
-    await ah.edit_period_start_apply(bad, services, st)
+    await _admin(services)(ah.edit_period_start_apply, bad, state=st)
     kind, text, markup = bad.sent[-1]
     assert text == texts.PERIOD_BAD
     assert markup.model_dump() == kb.period_input_kb(c.id, end=False, notify=True).model_dump(), _labels(markup)
     reask_id = (await st.get_data())["ask_msg"]
 
     good = _msg(fake_bot, "01.01.2027")
-    await ah.edit_period_start_apply(good, services, st)
+    await _admin(services)(ah.edit_period_start_apply, good, state=st)
     assert "∞ Бессрочно" in _labels(good.sent[-1][2]), good.sent
     assert reask_id in _stripped(fake_bot), "с переспроса начала клавиатура не снята"
     await st.update_data(notify=False)
     bad_end = _msg(fake_bot, "никогда")
-    await ah.edit_period_end_apply(bad_end, services, st)
+    await _admin(services)(ah.edit_period_end_apply, bad_end, state=st)
     assert bad_end.sent[-1][2].model_dump() == kb.period_input_kb(c.id, end=True, notify=False).model_dump(), \
         _labels(bad_end.sent[-1][2])
 
@@ -227,7 +233,7 @@ async def test_the_first_period_prompt_loses_its_keyboard_on_a_reask(services, f
     """Приглашение даты на месте карточки — первое сообщение ввода: переспрос
     снимает с него клавиатуру периода (с «✖️ Отмена»), иначе в чате две."""
     ah, _c, nav, st = await _period_prompt(services, fake_bot, make_active_client)
-    await ah.edit_period_start_apply(_msg(fake_bot, "вчера"), services, st)
+    await _admin(services)(ah.edit_period_start_apply, _msg(fake_bot, "вчера"), state=st)
     assert _stripped(fake_bot) == [nav.message_id], "у приглашения на месте карточки клавиатура периода осталась"
 
 

@@ -69,7 +69,7 @@ async def test_edit_name_flow(services, fake_bot, make_active_client):
     services.ensure_admin_client()                   # агент знает администратора, как после старта службы
     await Thin(services, ADMIN, role="admin")(ah.edit_name_start, cb, ClientCB(action="edit_name", client_id=client.id),
                                               state=st)
-    await ah.edit_name_apply(_amsg(fake_bot, "НовоеИмя"), services, st)
+    await _thin(services)(ah.edit_name_apply, _amsg(fake_bot, "НовоеИмя"), state=st)
     assert services.db.get_client(client.id).name == "НовоеИмя"
 
 
@@ -83,7 +83,7 @@ async def test_edit_client_traffic_flow(services, fake_bot, make_active_client):
     await Thin(services, ADMIN, role="admin")(
         ah.edit_client_traffic_start, cb, ClientCB(action="edit_traffic", client_id=client.id), state=st)
     cb2, nav2 = _acb(fake_bot)
-    await ah.edit_traffic_preset(cb2, PresetCB(kind="cli_traffic", ref=client.id, val=50), services, st)
+    await _thin(services)(ah.edit_traffic_preset, cb2, PresetCB(kind="cli_traffic", ref=client.id, val=50), state=st)
     assert services.db.get_client(client.id).traffic_limit == 50 * (1024 ** 3)
 
 
@@ -97,9 +97,9 @@ async def test_edit_client_traffic_other_writes_the_typed_number(
     client = make_active_client(tg_id=6006, traffic_limit=50 * (1024 ** 3))
     st = FakeState()
     cb3, nav3 = _acb(fake_bot)
-    await ah.edit_traffic_preset(cb3, PresetCB(kind="cli_traffic", ref=client.id, val=-1), services, st)
+    await _thin(services)(ah.edit_traffic_preset, cb3, PresetCB(kind="cli_traffic", ref=client.id, val=-1), state=st)
     msg = _amsg(fake_bot, "70")
-    await ah.edit_traffic_apply(msg, services, st)
+    await _thin(services)(ah.edit_traffic_apply, msg, state=st)
     assert services.db.get_client(client.id).traffic_limit == 70 * (1024 ** 3), "своё число не записано"
 
 
@@ -108,7 +108,7 @@ async def test_edit_limit_raise(services, fake_bot, make_active_client):
     from awgbot.bot.callbacks import PresetCB
     client = make_active_client(tg_id=6005, device_limit=2)
     cb, nav = _acb(fake_bot)
-    await ah.edit_limit_preset(cb, PresetCB(kind="cli_devs", ref=client.id, val=5), services, FakeState())
+    await _thin(services)(ah.edit_limit_preset, cb, PresetCB(kind="cli_devs", ref=client.id, val=5), state=FakeState())
     assert services.db.get_client(client.id).device_limit == 5
 
 
@@ -233,8 +233,8 @@ async def test_delete_client_keeps_profile_when_peer_stays_on_server(
                         lambda pub, iface=None: (_ for _ in ()).throw(awg.AwgError("awg не отвечает")))
 
     cb, nav = _acb(fake_bot)
-    await ah.client_delete_apply(
-        cb, ClientCB(action="delete_yes", client_id=client.id), services)
+    await _thin(services)(ah.client_delete_apply,
+        cb, ClientCB(action="delete_yes", client_id=client.id))
 
     assert services.db.get_client(client.id) is not None, "профиль удалён вопреки отказу"
     assert services.db.get_device(dc.device_id) is not None

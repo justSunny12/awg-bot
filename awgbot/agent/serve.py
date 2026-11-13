@@ -152,6 +152,9 @@ TERMINAL_ACTS: Final[Mapping[str, frozenset[str]]] = {
 # - слоты шлюзов: подпись, предпочтительный слот, тумблер «SMB в туннеле»; локальные подсети и VPN-транзит,
 #   замер пинга, снятие слота, смена ключей линка с предложением шлюзу, токен бота шлюза и «без бота»
 #   (доставка шлюзу каналом — в телах).
+# - профили у администратора: создание (срок и предел — той же операцией), имя, места, удаление (держателям
+#   снятых устройств — событием тела); срок — продление, правка дат, снятие приостановки; предел трафика
+#   профиля; ручные блокировки профиля и устройства и их снятие (слова людям — события тел).
 BOT_ACTS: Final = frozenset({
     "backups.phrase_set",
     "backups.restore_drop",
@@ -159,6 +162,8 @@ BOT_ACTS: Final = frozenset({
     "backups.restore_start",
     "blocks.device_block",
     "blocks.device_unblock",
+    "blocks.profile_block",
+    "blocks.profile_unblock",
     "devices.add",
     "devices.handover",
     "devices.handover_regenerate",
@@ -212,10 +217,13 @@ BOT_ACTS: Final = frozenset({
     "slots.remove",
     "slots.smb_tunnel_put",
     "sshaccess.port_change",
+    "subscription.dates_put",
+    "subscription.extend",
     "subscription.grace_take",
     "subscription.pause",
     "subscription.resume",
     "traffic.limit_device_put",
+    "traffic.limit_profile_put",
     "updates.check",
     "updates.fleet_gw_retry",
     "updates.fleet_message_put",
@@ -224,8 +232,11 @@ BOT_ACTS: Final = frozenset({
     "updates.mute",
     "updates.restart",
     "updates.restart_wait_put",
+    "users.create",
     "users.invite",
     "users.limit_put",
+    "users.name_put",
+    "users.remove",
 })
 
 

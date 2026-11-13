@@ -1,14 +1,20 @@
-"""card.py — часть пакета clients (см. __init__): роутер, список, карточка, подменю «✏️ Изменить»."""
+"""card.py — часть пакета clients (см. __init__): роутер пакета и прежние сборки списка, карточки и
+«✏️ Изменить».
+
+Обработчики списка и карточки — над агентом (cards.py). Здесь остаются сборки прежнего слоя для реестра
+экранов вне события (обработчик позван напрямую, восстановление после перезапуска — клиента агента в
+данных нет) и `client_open` — карточка для кнопки старого образца «Выдать конфиг»
+(handlers/admin/devices.py, прежний слой): сам он больше не регистрируется."""
 from __future__ import annotations
 
 from awgbot.common import config
 from awgbot.bot import keyboards as kb
 from awgbot.bot import ui
 from awgbot.bot import texts
-from aiogram import F, Router
+from aiogram import Router
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery
-from awgbot.bot.callbacks import ClientCB, Menu
+from awgbot.bot.callbacks import ClientCB
 from awgbot.bot.handlers.common import call, edit
 from awgbot.bot.handlers.admin.panel import _bot
 
@@ -17,7 +23,7 @@ router = Router(name="admin.clients")
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Список / карточка / «✏️ Изменить»
+# Список / карточка / «✏️ Изменить» — прежние сборки
 # ─────────────────────────────────────────────────────────────────────────────
 
 async def clients_screen(services, chat_id: int = 0):
@@ -27,14 +33,6 @@ async def clients_screen(services, chat_id: int = 0):
     n_online = sum(1 for c in clients if c.id in online)
     return (texts.profiles_header(len(clients), n_online),
             kb.admin_clients(clients, online, page=paging.page_of(chat_id, "clients")))
-
-
-@router.callback_query(Menu.filter(F.action == "clients"))
-async def clients_list(cb: CallbackQuery, services, state: FSMContext):
-    # Профиль админа скрыт: его устройства и РФ-доступ — на главной.
-    await state.clear()
-    await cb.answer()
-    await edit(cb, *await clients_screen(services, cb.message.chat.id))
 
 
 async def client_card_parts(services, client_id: int):
@@ -73,7 +71,6 @@ async def _show_client_card(cb: CallbackQuery, services, client_id: int, *, answ
         await cb.answer()
 
 
-@router.callback_query(ClientCB.filter(F.action == "open"))
 async def client_open(cb: CallbackQuery, callback_data: ClientCB, services, state: FSMContext):
     await state.clear()
     await _show_client_card(cb, services, callback_data.client_id)

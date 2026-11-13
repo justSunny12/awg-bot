@@ -13,11 +13,18 @@ from awgbot.bot.states import EditName
 from awgbot.common import config
 from awgbot.proto import events as ev
 from tests import eventkit
+from tests.botagent import Thin
 from tests.conftest import FakeCallback, FakeMessage, FakeState
 
 pytestmark = pytest.mark.e2e
 
 ADMIN = config.ADMIN_ID
+
+
+def _admin(services) -> Thin:
+    """Обработчик над агентом от администратора — агент знает его, как после старта службы."""
+    services.ensure_admin_client()
+    return Thin(services, config.ADMIN_ID, role="admin")
 
 
 def _acb(bot):
@@ -83,5 +90,6 @@ async def test_the_profile_name_is_written_by_the_module(services, fake_bot, mak
     st = FakeState()
     await st.set_state(EditName.value)
     await st.update_data(client_id=c.id)
-    await ah.edit_name_apply(FakeMessage(text="  DUMMY-new ", chat_id=ADMIN, user_id=ADMIN, bot=fake_bot), services, st)
+    typed = FakeMessage(text="  DUMMY-new ", chat_id=ADMIN, user_id=ADMIN, bot=fake_bot)
+    await _admin(services)(ah.edit_name_apply, typed, state=st)
     assert calls == [(c.id, "DUMMY-new")] and services.db.get_client(c.id).name == "DUMMY-new"

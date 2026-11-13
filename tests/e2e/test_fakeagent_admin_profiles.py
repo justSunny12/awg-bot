@@ -200,7 +200,7 @@ async def test_a_new_invite_is_an_agent_action_of_the_presser_under_the_key_of_t
     assert _markup(chat).inline_keyboard[-1][0].callback_data == ClientCB(action="open", client_id=PROFILE).pack()
 
 
-@pytest.mark.parametrize("why", sorted(why for _op, why in words.WORDS))
+@pytest.mark.parametrize("why", sorted(why for op, why in words.WORDS if op == "users.invite"))
 async def test_a_refused_invite_is_a_toast_in_the_words_of_the_registry(fake, world, why):
     fake.refuse("users.invite", "failed", {"why": why})
     chat, _ = world

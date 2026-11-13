@@ -28,9 +28,17 @@ from awgbot.domain.services.blocks import _WORD
 from awgbot.proto import events as ev
 from awgbot.util import timeutil
 from tests import eventkit, eventto
+from tests.botagent import Thin
 from tests.conftest import FakeCallback, FakeMessage, FakeState
 
 pytestmark = pytest.mark.integration
+
+
+def _admin(services) -> Thin:
+    """Обработчик над агентом от администратора — агент знает его, как после старта службы."""
+    services.ensure_admin_client()
+    return Thin(services, config.ADMIN_ID, role="admin")
+
 
 RESUMED = ev.evt_subscription_resumed
 
@@ -138,7 +146,8 @@ async def test_the_admin_lifting_a_pause_follows_the_toggle_for_the_owner_only(
     await st.update_data(notify=notify)
     cb, card = _cb(fake_bot, config.ADMIN_ID)
     services.db.nav_touch(config.ADMIN_ID, card.message_id)
-    await ah.admin_resume_pause_yes(cb, ClientCB(action="resume_pause_yes", client_id=owner.id), services, st)
+    await _admin(services)(ah.admin_resume_pause_yes, cb, ClientCB(action="resume_pause_yes", client_id=owner.id),
+                           state=st)
     got = _by_role(services, eventkit.queued(services, RESUMED))
     _holders_told(services, got.pop("holder"), 7608, lent, "by_admin")
     if not notify:
@@ -158,7 +167,8 @@ async def test_the_admin_lifting_the_pause_of_his_own_profile_tells_him_nothing(
     _paused(services, me.id)
     cb, card = _cb(fake_bot, config.ADMIN_ID)
     services.db.nav_touch(config.ADMIN_ID, card.message_id)
-    await ah.admin_resume_pause_yes(cb, ClientCB(action="resume_pause_yes", client_id=me.id), services, FakeState())
+    await _admin(services)(ah.admin_resume_pause_yes, cb, ClientCB(action="resume_pause_yes", client_id=me.id),
+                           state=FakeState())
     assert not services.db.get_client(me.id).is_paused
     assert eventkit.queued(services, RESUMED) == []
 

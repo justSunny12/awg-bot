@@ -18,13 +18,19 @@ from awgbot.bot.handlers.admin import broadcast as bc
 from awgbot.bot.inputs import TRAFFIC_GB_MAX
 from awgbot.bot.states import AddDevice, Broadcast, EditLimit, EditTrafficLimit, PauseDays
 from awgbot.common import config
-from awgbot.domain.services import ServiceError
+from awgbot.proto.errors import ApiError
 from tests.botagent import Thin
 from tests.conftest import FakeCallback, FakeMessage, FakeState
 
 pytestmark = pytest.mark.e2e
 
 ADMIN = config.ADMIN_ID
+
+
+def _admin(services) -> Thin:
+    """Обработчик над агентом от администратора — агент знает его, как после старта службы."""
+    services.ensure_admin_client()
+    return Thin(services, config.ADMIN_ID, role="admin")
 G = 1024 ** 3
 BAD = ("²", "⑤", "٣", "12345678901")
 
@@ -61,9 +67,9 @@ async def test_admin_device_limit_odd_digits_are_asked_again(services, fake_bot,
     client = make_active_client(tg_id=7102, device_limit=2)
     st = FakeState()
     cb, _ = _cb(fake_bot, ADMIN)
-    await ah.edit_limit_preset(cb, PresetCB(kind="cli_devs", ref=client.id, val=-1), services, st)
+    await _admin(services)(ah.edit_limit_preset, cb, PresetCB(kind="cli_devs", ref=client.id, val=-1), state=st)
     for bad in BAD:
-        await ah.edit_limit_apply(_msg(fake_bot, ADMIN, bad), services, st)
+        await _admin(services)(ah.edit_limit_apply, _msg(fake_bot, ADMIN, bad), state=st)
     assert services.db.get_client(client.id).device_limit == 2
     assert await st.get_state() == EditLimit.value.state
     assert _asked(fake_bot, ADMIN, texts.NUMBER_BAD_LIMIT) == len(BAD)
@@ -73,13 +79,13 @@ async def test_admin_traffic_limit_above_the_ceiling_is_asked_again(services, fa
     client = make_active_client(tg_id=7103, traffic_limit=5 * G)
     st = FakeState()
     cb, _ = _cb(fake_bot, ADMIN)
-    await ah.edit_traffic_preset(cb, PresetCB(kind="cli_traffic", ref=client.id, val=-1), services, st)
+    await _admin(services)(ah.edit_traffic_preset, cb, PresetCB(kind="cli_traffic", ref=client.id, val=-1), state=st)
     for bad in BAD + (str(TRAFFIC_GB_MAX + 1),):
-        await ah.edit_traffic_apply(_msg(fake_bot, ADMIN, bad), services, st)
+        await _admin(services)(ah.edit_traffic_apply, _msg(fake_bot, ADMIN, bad), state=st)
     assert services.db.get_client(client.id).traffic_limit == 5 * G
     assert await st.get_state() == EditTrafficLimit.value.state
     assert _asked(fake_bot, ADMIN, texts.NUMBER_BAD_TRAFFIC) == len(BAD) + 1
-    await ah.edit_traffic_apply(_msg(fake_bot, ADMIN, str(TRAFFIC_GB_MAX)), services, st)
+    await _admin(services)(ah.edit_traffic_apply, _msg(fake_bot, ADMIN, str(TRAFFIC_GB_MAX)), state=st)
     assert services.db.get_client(client.id).traffic_limit == TRAFFIC_GB_MAX * G
     assert await st.get_state() is None
 
@@ -90,16 +96,16 @@ async def test_admin_traffic_limit_dialog_survives_a_refused_write(services, fak
     client = make_active_client(tg_id=7104, traffic_limit=5 * G)
     st = FakeState()
     cb, _ = _cb(fake_bot, ADMIN)
-    await ah.edit_traffic_preset(cb, PresetCB(kind="cli_traffic", ref=client.id, val=-1), services, st)
+    await _admin(services)(ah.edit_traffic_preset, cb, PresetCB(kind="cli_traffic", ref=client.id, val=-1), state=st)
 
-    def refuse(client_id, new_b, notify=False):
-        raise ServiceError("база занята")
-    monkeypatch.setattr(services, "set_client_traffic_limit", refuse)
-    with pytest.raises(ServiceError):
-        await ah.edit_traffic_apply(_msg(fake_bot, ADMIN, "7"), services, st)
+    def refuse(profile, limit, notify=False):
+        raise ApiError("failed", {"why": "busy"})
+    monkeypatch.setattr(services.agent.traffic, "limit_profile_put", refuse)   # запись — операцией модуля трафика
+    with pytest.raises(ApiError):
+        await _admin(services)(ah.edit_traffic_apply, _msg(fake_bot, ADMIN, "7"), state=st)
     assert await st.get_state() == EditTrafficLimit.value.state, "диалог закрыт до записи"
     monkeypatch.undo()
-    await ah.edit_traffic_apply(_msg(fake_bot, ADMIN, "7"), services, st)
+    await _admin(services)(ah.edit_traffic_apply, _msg(fake_bot, ADMIN, "7"), state=st)
     assert services.db.get_client(client.id).traffic_limit == 7 * G
     assert await st.get_state() is None
 

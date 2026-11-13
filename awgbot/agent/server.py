@@ -59,6 +59,7 @@ from awgbot.agent.slots.token.ops import Token
 from awgbot.agent.slots.wire import Wire as SlotsWire
 from awgbot.agent.sshaccess import ops as sshaccess_ops
 from awgbot.agent.subscription import ops as subscription_ops
+from awgbot.agent.subscription.model import Kind as PeriodKind
 from awgbot.agent.traffic import ops as traffic_ops
 from awgbot.agent.updates import ops as updates_ops
 from awgbot.agent.updates.copyrel import ops as copyrel_ops
@@ -68,6 +69,7 @@ from awgbot.agent.users.model import Profile
 from awgbot.agent.users.ops import Users
 from awgbot.proto.errors import ApiError
 from awgbot.proto.eventq import To
+from awgbot.proto.types import Bytes
 
 
 class _Owners:
@@ -220,6 +222,28 @@ class _People:
             return None
 
 
+class _Terms:
+    """Срок и предел нового профиля глазами модуля профилей — модулями подписок и трафика: они
+    собираются после него, обращение идёт к уже собранным."""
+
+    def __init__(self, subscription: Callable[[], subscription_ops.Subscription | None],
+                 traffic: Callable[[], traffic_ops.Traffic | None]) -> None:
+        self._subscription: Final = subscription
+        self._traffic: Final = traffic
+
+    def start(self, profile: ProfileId, kind: PeriodKind) -> None:
+        found = self._subscription()
+        if found is None:
+            raise RuntimeError("модуля подписок в сборке нет — срок нового профиля не задать")
+        found.start(profile, kind)
+
+    def limit(self, profile: ProfileId, limit: Bytes) -> None:
+        found = self._traffic()
+        if found is None:
+            raise RuntimeError("модуля трафика в сборке нет — предел нового профиля не задать")
+        found.limit_profile_put(profile, limit)
+
+
 class Agent:
     """Модули агента одной установки."""
 
@@ -327,7 +351,8 @@ class Agent:
         people = _People(lambda: self.users, self.identity, late_devices, admin_profile)
         self.users: Final = Users(kernel, clock=clock, identity=self.identity, devices=_UserDevices(late_devices),
                                   blocks=_Late(lambda: self.blocks), profiles=profiles, actor=actor,
-                                  events=self.events, people=people)
+                                  events=self.events, people=people,
+                                  terms=_Terms(lambda: self.subscription, lambda: self.traffic))
         self.access: Final = Access(identity=self.identity, owners=_Owners(self.users, late_devices), actor=actor,
                                     snapshot=kernel.snapshot)
         self.blocks: Final = Blocks(kernel, clock=clock, users=self.users, devices=_BlockDevices(late_devices),

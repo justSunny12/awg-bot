@@ -23,6 +23,12 @@ pytestmark = pytest.mark.e2e
 ADMIN = config.ADMIN_ID
 
 
+def _thin(services) -> Thin:
+    """Обработчик над агентом от администратора — агент знает его, как после старта службы."""
+    services.ensure_admin_client()
+    return Thin(services, ADMIN, role="admin")
+
+
 def _admin_cb(bot, data=""):
     nav = FakeMessage(chat_id=ADMIN, user_id=ADMIN, bot=bot)
     return FakeCallback(data=data, message=nav, user_id=ADMIN, bot=bot), nav
@@ -33,8 +39,8 @@ async def test_block_device_notified(services, fake_bot, make_active_client):
     client = make_active_client(tg_id=7100)
     dc = services.add_device(client.id, "d")
     cb, nav = _admin_cb(fake_bot)
-    await admin_h.admin_block_do(
-        cb, BlockCB(target="dev", action="block", ref=dc.device_id, kind="notified"), services)
+    await _thin(services)(admin_h.admin_block_do,
+        cb, BlockCB(target="dev", action="block", ref=dc.device_id, kind="notified"))
     dev = services.db.get_device(dc.device_id)
     assert int(dev.block_reason) & int(DeviceBlock.ADMIN_NOTIFIED)
     await eventkit.deliver(services, fake_bot)        # о блокировке — событием: шлёт интерфейс
@@ -47,8 +53,8 @@ async def test_block_device_silent_no_owner_notice(services, fake_bot, make_acti
     client = make_active_client(tg_id=7101)
     dc = services.add_device(client.id, "d")
     cb, nav = _admin_cb(fake_bot)
-    await admin_h.admin_block_do(
-        cb, BlockCB(target="dev", action="block", ref=dc.device_id, kind="silent"), services)
+    await _thin(services)(admin_h.admin_block_do,
+        cb, BlockCB(target="dev", action="block", ref=dc.device_id, kind="silent"))
     dev = services.db.get_device(dc.device_id)
     assert int(dev.block_reason) & int(DeviceBlock.ADMIN_SILENT)
     await eventkit.deliver(services, fake_bot)        # о блокировке — событием: шлёт интерфейс
@@ -60,8 +66,8 @@ async def test_block_client_notified_cascades(services, fake_bot, make_active_cl
     client = make_active_client(tg_id=7102)
     dc = services.add_device(client.id, "d")
     cb, nav = _admin_cb(fake_bot)
-    await admin_h.admin_block_do(
-        cb, BlockCB(target="cli", action="block", ref=client.id, kind="notified", days=-1), services)
+    await _thin(services)(admin_h.admin_block_do,
+        cb, BlockCB(target="cli", action="block", ref=client.id, kind="notified", days=-1))
     fresh = services.db.get_client(client.id)
     dev = services.db.get_device(dc.device_id)
     assert int(fresh.block_reason) & int(ClientBlock.ADMIN_NOTIFIED)
@@ -75,8 +81,8 @@ async def test_unblock_menu_single_reason_auto(services, fake_bot, make_active_c
     dc = services.add_device(client.id, "d")
     services.block_device_manual(dc.device_id, DeviceBlock.ADMIN_NOTIFIED, notify=False)
     cb, nav = _admin_cb(fake_bot)
-    await admin_h.admin_unblock_menu(
-        cb, BlockCB(target="dev", action="menu_unblock", ref=dc.device_id), services)
+    await _thin(services)(admin_h.admin_unblock_menu,
+        cb, BlockCB(target="dev", action="menu_unblock", ref=dc.device_id))
     dev = services.db.get_device(dc.device_id)
     assert int(dev.block_reason) == 0                         # единственную причину сняли сразу
 
@@ -87,8 +93,8 @@ async def test_unblock_menu_multiple_reasons_shows_dialog(services, fake_bot, ma
     services.block_device_manual(dc.device_id, DeviceBlock.ADMIN_SILENT, notify=False)
     services.block_device_manual(dc.device_id, DeviceBlock.USER, notify=False)
     cb, nav = _admin_cb(fake_bot)
-    await admin_h.admin_unblock_menu(
-        cb, BlockCB(target="dev", action="menu_unblock", ref=dc.device_id), services)
+    await _thin(services)(admin_h.admin_unblock_menu,
+        cb, BlockCB(target="dev", action="menu_unblock", ref=dc.device_id))
     dev = services.db.get_device(dc.device_id)
     # две причины → диалог выбора, ничего пока не сняли
     assert int(dev.block_reason) & int(DeviceBlock.ADMIN_SILENT)
@@ -101,8 +107,8 @@ async def test_unblock_do_removes_specific_bit(services, fake_bot, make_active_c
     services.block_device_manual(dc.device_id, DeviceBlock.ADMIN_SILENT, notify=False)
     services.block_device_manual(dc.device_id, DeviceBlock.USER, notify=False)
     cb, nav = _admin_cb(fake_bot)
-    await admin_h.admin_unblock_do(
-        cb, BlockCB(target="dev", action="unblock", ref=dc.device_id, kind="user"), services)
+    await _thin(services)(admin_h.admin_unblock_do,
+        cb, BlockCB(target="dev", action="unblock", ref=dc.device_id, kind="user"))
     dev = services.db.get_device(dc.device_id)
     assert int(dev.block_reason) & int(DeviceBlock.USER) == 0        # снят именно USER
     assert int(dev.block_reason) & int(DeviceBlock.ADMIN_SILENT)     # остальное цело
@@ -136,7 +142,7 @@ async def test_block_profile_with_pause_pauses_until_unblocked(services, fake_bo
     buttons = await _pick(services, fake_bot, client.id, pause=True, notify=True)
     assert "⏸️ Пауза: вкл" in buttons and "✅ Уведомить" in buttons, buttons
     cb, nav = _admin_cb(fake_bot)
-    await admin_h.admin_block_do(cb, BlockCB.unpack(buttons["🔒 Заблокировать"]), services)
+    await _thin(services)(admin_h.admin_block_do, cb, BlockCB.unpack(buttons["🔒 Заблокировать"]))
     fresh = services.db.get_client(client.id)
     assert int(fresh.block_reason) & int(ClientBlock.ADMIN_NOTIFIED)
     assert fresh.is_paused and fresh.pause_mode == PauseMode.ADMIN_OPEN, fresh.pause_mode
@@ -145,7 +151,7 @@ async def test_block_profile_with_pause_pauses_until_unblocked(services, fake_bo
     assert any(r[0] == "send_message" and r[1] == 7110 for r in fake_bot.records), "владелец не уведомлён"
 
     cb2, _ = _admin_cb(fake_bot)
-    await admin_h.admin_unblock_menu(cb2, BlockCB(target="cli", action="menu_unblock", ref=client.id), services)
+    await _thin(services)(admin_h.admin_unblock_menu, cb2, BlockCB(target="cli", action="menu_unblock", ref=client.id))
     back = services.db.get_client(client.id)
     assert int(back.block_reason) == 0 and not back.is_paused, "снятие блокировки не закрыло паузу"
     assert back.period_end, "срок подписки не вернулся после паузы"
@@ -158,7 +164,7 @@ async def test_block_profile_without_pause_and_silently(services, fake_bot, make
     buttons = await _pick(services, fake_bot, client.id, pause=False, notify=False)
     assert "⏸️ Пауза: выкл" in buttons and "☑️ Не уведомлять" in buttons, buttons
     cb, _ = _admin_cb(fake_bot)
-    await admin_h.admin_block_do(cb, BlockCB.unpack(buttons["🔒 Заблокировать"]), services)
+    await _thin(services)(admin_h.admin_block_do, cb, BlockCB.unpack(buttons["🔒 Заблокировать"]))
     fresh = services.db.get_client(client.id)
     assert int(fresh.block_reason) & int(ClientBlock.ADMIN_SILENT)
     assert not fresh.is_paused, "пауза без просьбы"
@@ -172,5 +178,5 @@ async def test_block_profile_cancel_changes_nothing(services, fake_bot, make_act
     client = make_active_client(tg_id=7112)
     buttons = await _pick(services, fake_bot, client.id, pause=True, notify=True)
     cb, nav = _admin_cb(fake_bot)
-    await admin_h.admin_block_cancel(cb, BlockCB.unpack(buttons["✖️ Отмена"]), services)
+    await _thin(services)(admin_h.admin_block_cancel, cb, BlockCB.unpack(buttons["✖️ Отмена"]))
     assert int(services.db.get_client(client.id).block_reason) == 0, "отмена заблокировала профиль"

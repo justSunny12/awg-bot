@@ -10,7 +10,8 @@
 - `Profiles` — строки, которые заводятся и уходят вместе со строкой профиля, но
   принадлежат не этому модулю (подписка, квота, список адресов, история):
   завести их, перенести и снять — дело их владельцев;
-- `People` — кому из людей сказать о правке его условий (событием в очередь `events`).
+- `People` — кому из людей сказать о правке его условий (событием в очередь `events`);
+- `Terms` — срок подписки и предел трафика нового профиля (модули подписок и трафика).
 
 Удаление профиля и снятие устройств — не одна транзакция: устройства снимаются
 в ядре (служба хоста), а замок записи на всё время обращений к ней держал бы
@@ -19,7 +20,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Callable, Final, Protocol
+from typing import Callable, Final, Protocol, Sequence
 
 from awgbot.agent.access.model import DeviceId, ProfileId
 from awgbot.agent.blocks.model import BITS, Reason, Reasons, mask_of, reasons_of
@@ -30,13 +31,15 @@ from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.actor import call_actor
 from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.kernel.events import Emitter
+from awgbot.agent.subscription.model import KIND
+from awgbot.agent.subscription.model import Kind as PeriodKind
 from awgbot.agent.users.api import People
 from awgbot.agent.users.model import (ACTIVE, HAS_ACCESS, NO_PROFILE, SERVICE, Created, DeviceLimit, Kind, Name,
                                       Owned, Profile, ProfileSet, Recipient, Recipients, Removed, State)
 from awgbot.agent.users.store import Row, Store
 from awgbot.proto import events as ev
 from awgbot.proto.errors import ApiError
-from awgbot.proto.types import Moment, Page
+from awgbot.proto.types import Bytes, Moment, Page
 
 # строки журнала — под прежним именем: переезд кода в модуль журнал службы не меняет
 log = logging.getLogger("awgbot.services")
@@ -97,6 +100,17 @@ class Profiles(Protocol):
         """Личный список адресов профиля `source` — профилю `target`."""
 
 
+class Terms(Protocol):
+    """Срок и предел нового профиля — порт к модулям подписок и трафика, отдаёт сборка.
+    Зовётся в транзакции создания: отказ отменяет и профиль."""
+
+    def start(self, profile: ProfileId, kind: PeriodKind) -> None:
+        """Первый период подписки от «сейчас»; вида нет в настройках — `failed{why: kind}`."""
+
+    def limit(self, profile: ProfileId, limit: Bytes) -> None:
+        """Предел трафика профиля за месяц."""
+
+
 def _bindings(identity: identity_api.Api, participant: int) -> list[BindingRef]:
     """Привязки участника по порядку появления; участника уже не найти — без привязок."""
     try:
@@ -109,10 +123,12 @@ def _bindings(identity: identity_api.Api, participant: int) -> list[BindingRef]:
 class Users:
     def __init__(self, kernel: Kernel, *, clock: Clock, identity: identity_api.Api, devices: Devices,
                  blocks: Blocks, profiles: Profiles, actor: Callable[[], str | None] = call_actor,
-                 events: Emitter | None = None, people: People | None = None) -> None:
+                 events: Emitter | None = None, people: People | None = None,
+                 terms: Terms | None = None) -> None:
         """`identity` — участники и коды; `devices`, `blocks`, `profiles` — порты
         соседей (их описание — у классов портов выше). `events` и `people` — куда
-        и кому говорить о правке условий; сборка без них людям не говорит."""
+        и кому говорить о правке условий; сборка без них людям не говорит. `terms` —
+        срок и предел нового профиля; без него создание их не задаёт."""
         self._store: Final = Store(kernel)
         self._clock: Final = clock
         self._identity: Final = identity
@@ -122,6 +138,7 @@ class Users:
         self._actor: Final = actor
         self._events: Final = events
         self._people: Final = people
+        self._terms: Final = terms
 
     # ── строки — в типы договора ─────────────────────────────────────────────
     def _admin_id(self) -> int | None:
@@ -202,10 +219,25 @@ class Users:
         return found
 
     # ── действия администратора ──────────────────────────────────────────────
-    def create(self, name: Name, device_limit: DeviceLimit) -> Created:
+    def create(self, name: Name, device_limit: DeviceLimit, kind: PeriodKind | None = None,
+               traffic_limit: Bytes = Bytes(0)) -> Created:
+        terms = self._terms
+        if (kind is not None or traffic_limit) and terms is None:
+            raise RuntimeError("срок и предел нового профиля задаются портом сборки — его нет")
         with self._store.tx(immediate=True):
             profile = self._profiles.new(name, device_limit)
             invite = self._identity.code_issue("profile", profile)
+            # срок и предел — той же транзакцией: отказ модуля подписок (вида периода нет) отменяет и профиль
+            if terms is not None and kind is not None:
+                try:
+                    terms.start(profile, kind)
+                except ApiError as e:
+                    if e.name != "failed" or e.data.get("why") != KIND:
+                        raise
+                    # слова отказа называют вид периода — его знает только этот вызов
+                    raise ApiError("failed", {"why": KIND, "kind": str(kind)}) from None
+            if terms is not None and traffic_limit:
+                terms.limit(profile, traffic_limit)
             row = self._must(profile)
         return Created(profile=self._profile(row, None), invite=invite)
 
@@ -255,6 +287,9 @@ class Users:
                 gone.append(self._devices.remove(device))
             except ApiError:
                 kept.append(device)                      # пир остался в ядре — запись о нём нужна
+        # снятые сняты в любом случае: их держатели узнают сразу, иначе при частичном отказе
+        # VPN у них просто гаснет без объяснений
+        self._gone_said(gone)
         if kept:
             return Removed(done=False, kept=kept, gone=gone)
         with self._store.tx(immediate=True):
@@ -266,6 +301,20 @@ class Users:
                 if participant is not None:
                     self._identity.participant_drop(int(participant))
         return Removed(done=True, kept=[], gone=gone)
+
+    def _gone_said(self, gone: Sequence[DeviceRemoved]) -> None:
+        """Держателю каждого снятого устройства — «администратор удалил устройство»; у кого
+        аккаунта в чате нет, тому и прежде не писали."""
+        people, events = self._people, self._events
+        if people is None or events is None:
+            return
+        for removed in gone:
+            if removed.holder is None:
+                continue
+            to = people.to(removed.holder, "holder")
+            if to is not None:
+                events.emit(ev.evt_device_removed, "profile_deleted",
+                            {"device": {"id": int(removed.device), "name": str(removed.name)}}, to=[to])
 
     # ── для модулей агента ───────────────────────────────────────────────────
     def admin_ensure(self) -> Profile:

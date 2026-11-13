@@ -5,9 +5,8 @@
 Чтения — пачкой экрана (bot/screens/profiles), новое приглашение — действием агента под ключом нажатия;
 отказ со словами — словами реестра отказов (bot/texts/refusals), без слов — наверх, как прежде. Права
 на профиль решает агент: профиля нет или нажал не администратор — для экрана одно, «профиля нет».
-Запись условий профиля (лимиты, период, продление, снятие паузы, удаление) делает прежний слой — там
-же уведомления пользователю и держателям (edit, extend, delete); карточка профиля — тоже его экран,
-переход туда — мостом реестра экранов (bot/screens/bridge).
+Запись условий профиля (лимиты, период, продление, снятие паузы, удаление) — edit, renew, delete, тоже
+над агентом: уведомления пользователю и держателям выпускают модули агента в теле операции.
 
 Обработчики регистрируются на роутере пакета сразу за карточкой: их фильтры с прочими обработчиками
 пакета не пересекаются (у каждого своё действие), поэтому порядок проверки прежний по смыслу.
@@ -22,14 +21,12 @@ from awgbot.bot import texts, ui
 from awgbot.bot.callbacks import ClientCB, Menu, PeriodCB
 from awgbot.bot.errors import spoken
 from awgbot.bot.handlers.common import ask_here, call, drop_message, edit, send_menu
-from awgbot.bot.screens import bridge
 from awgbot.bot.screens import profiles as pf
 from awgbot.bot.states import EditName, EditPeriod
 from awgbot.proto.errors import ApiError
 from .card import router
+from .cards import show_card
 from .notify import notify_on, reset_notify
-
-ROLE = "admin"
 
 
 async def _profile_or_alert(cb: CallbackQuery, agent, number: int):
@@ -176,7 +173,7 @@ async def admin_resume_pause(cb: CallbackQuery, callback_data: ClientCB, agent, 
         return
     if not found.pause_active_since:
         await cb.answer(ui.Toast.not_paused, show_alert=True)
-        await bridge.edit_screen(cb, "cl", found.id, ROLE)     # карточка — экран прежнего слоя
+        await show_card(cb, agent, found.id, answer=False)
         return
     await state.clear()
     await reset_notify(state)

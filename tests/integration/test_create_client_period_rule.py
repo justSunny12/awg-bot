@@ -81,7 +81,7 @@ def test_a_failure_inside_creation_leaves_no_profile(services, monkeypatch):
 
     def boom(*a, **k):
         raise RuntimeError("DUMMY write failure")
-    monkeypatch.setattr(services.db, "update_client_fields", boom)
+    monkeypatch.setattr(services.agent.traffic._store, "quota_limit_put", boom)   # предел пишет модуль трафика
     with pytest.raises(RuntimeError):
         services.create_client("F", 3, "month", traffic_limit=100)
     monkeypatch.undo()

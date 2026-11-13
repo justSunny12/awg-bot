@@ -9,7 +9,7 @@
 Блокировка держит тумблер в колбэке — у неё экран без FSM
 (handlers/admin/blocks.py). Здесь — состояние тумблера и правило «говорить ли
 пользователю»; само событие правки условий выпускают модули агента при записи
-(обработчики edit и extend передают им тумблер)."""
+(обработчики edit и renew передают им тумблер)."""
 from __future__ import annotations
 
 from aiogram.fsm.context import FSMContext
@@ -25,9 +25,8 @@ async def reset_notify(state: FSMContext) -> None:
     await state.update_data(notify=True)
 
 
-def tells_owner(client, notify: bool) -> bool:
-    """Говорить ли пользователю о правке его условий: тумблер включён, у профиля есть
-    аккаунт Telegram и это не профиль администратора (правку он видит на экране)."""
-    tg = int(getattr(client, "tg_id", 0) or 0)
-    from awgbot.common import config
-    return bool(notify) and bool(tg) and tg != config.ADMIN_ID
+def tells_owner(found, notify: bool) -> bool:
+    """Говорить ли пользователю о правке его условий: тумблер включён и это не профиль
+    администратора (правку он видит на экране; отметка `admin` — из ответа агента). У кого
+    аккаунта в чате нет, тому модуль агента и не скажет — адресата нет."""
+    return bool(notify) and not bool(getattr(found, "admin", False))

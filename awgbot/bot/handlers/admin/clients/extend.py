@@ -1,27 +1,13 @@
-"""extend.py — часть пакета clients (см. __init__): продление с тумблерами остатка
-и уведомления, снятие паузы администратором — запись (экраны продления и вопрос о
-снятии паузы — views.py, над агентом; прежняя сборка экрана продления — реестру
-экранов вне события)."""
+"""extend.py — часть пакета clients (см. __init__): прежняя сборка экрана продления — реестру экранов
+вне события (клиента агента в данных нет). Экран продления и вопрос о снятии паузы — views.py,
+продление и снятие паузы — renew.py, над агентом."""
 from __future__ import annotations
 
 from awgbot.bot import keyboards as kb
-from awgbot.bot import ui
 from awgbot.bot import texts
-from aiogram import F
-from aiogram.fsm.context import FSMContext
-from aiogram.types import CallbackQuery
-from awgbot.bot.callbacks import ClientCB, PeriodCB
-from awgbot.bot.handlers.common import call, edit, send_menu
-from awgbot.domain.services import ServiceError
-from awgbot.bot.handlers.admin.panel import expiring_screen, _panel_parts, _bot
-from .card import router, client_card_parts, _show_client_card
-from .edit import _client_or_alert
-from .notify import notify_on, tells_owner
+from awgbot.bot.handlers.common import call
+from awgbot.bot.handlers.admin.panel import _bot
 
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Продление: срок сразу, «остаток» и «уведомить» — тумблерами над сроками
-# ─────────────────────────────────────────────────────────────────────────────
 
 async def extend_screen(services, client_id: int, *, keep: bool = True, notify: bool = True, cancel_to=None):
     """Экран продления или None — профиля нет. Бессрочную не продлевают:
@@ -38,70 +24,3 @@ async def extend_screen(services, client_id: int, *, keep: bool = True, notify: 
     return (texts.extend_text(client, cut_days, _bot(services), keep=keep),
             kb.period_kb("extend", client_id, min_days=cut_days, keep=keep,
                          has_remainder=remainder > 0, cancel_cb=cancel_to, notify=notify))
-
-
-@router.callback_query(PeriodCB.filter(F.ctx == "extend"))
-async def extend_period_chosen(cb: CallbackQuery, callback_data: PeriodCB, services, state: FSMContext):
-    """Срок выбран — продление сразу; остаток — по тумблеру в колбэке,
-    уведомление пользователю — по тумблеру в FSM. «∞» и бессрочная подписка —
-    не продление: срок задаётся в «✏️ Изменить»."""
-    data = await state.get_data()
-    if callback_data.kind == "never":
-        await cb.answer(ui.Toast.stale, show_alert=True)
-        return
-    client = await call(services.db.get_client, callback_data.ref)
-    if client is not None and not client.period_end:
-        await cb.answer(texts.EXTEND_FOREVER_TOAST, show_alert=True)
-        return
-    await state.clear()
-    await _do_extend(cb, services, callback_data.ref, callback_data.kind, keep=bool(callback_data.keep),
-                     return_to=data.get("return_to"), notify=bool(data.get("notify", True)))
-
-
-async def _do_extend(cb, services, client_id, kind, keep: bool, return_to: str | None = None,
-                     notify: bool = True):
-    """Итог — след в чате, следом — откуда пришли: список истекающих (пока
-    не пуст) или карточка профиля."""
-    client = await call(services.db.get_client, client_id)
-    try:
-        # пользователю о продлении — по тумблеру (держателям его устройств — всегда)
-        result = await call(services.extend_period, client_id, kind, keep, owner=tells_owner(client, notify))
-    except ServiceError as e:
-        await cb.answer(ui.toast(e), show_alert=True)
-        return
-    fresh = await call(services.db.get_client, client_id)
-    await cb.answer(texts.extended_toast(result.new_end))
-    await edit(cb, texts.extended_note(fresh, kind, result.new_end, result.pause, _bot(services)), None)
-    keep_id = cb.message.message_id
-    if return_to == "expiring" and await call(services.expiring_subscriptions):
-        await send_menu(cb.message, services, *await expiring_screen(services, cb.message.chat.id), keep_id=keep_id)
-        return
-    parts = await client_card_parts(services, client_id)
-    if parts is None:
-        await send_menu(cb.message, services, *await _panel_parts(services), keep_id=keep_id)
-        return
-    await send_menu(cb.message, services, *parts, keep_id=keep_id)
-
-
-# ── админ снимает паузу пользователя ─────────────────────────────────────────
-
-@router.callback_query(ClientCB.filter(F.action == "resume_pause_yes"))
-async def admin_resume_pause_yes(cb: CallbackQuery, callback_data: ClientCB, services, state: FSMContext):
-    """Тот же exit_pause, что у пользователя; держателям его устройств — всегда,
-    пользователю — по тумблеру."""
-    client = await _client_or_alert(cb, services, callback_data.client_id)
-    if client is None:
-        return
-    notify = await notify_on(state)
-    await state.clear()
-    ok, actual, new_end, _ = await call(services.exit_pause, client.id, auto=False, by="admin",
-                                        owner=tells_owner(client, notify))
-    if not ok:
-        await cb.answer(ui.Toast.not_paused, show_alert=True)
-        await _show_client_card(cb, services, client.id, answer=False)
-        return
-    await cb.answer(ui.Toast.pause_lifted)
-    await edit(cb, texts.resumed_note(client, actual, new_end, _bot(services)), None)
-    parts = await client_card_parts(services, client.id)
-    if parts is not None:
-        await send_menu(cb.message, services, *parts, keep_id=cb.message.message_id)

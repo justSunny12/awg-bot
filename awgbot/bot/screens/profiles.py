@@ -47,7 +47,8 @@ def gone(error: ApiError) -> bool:
     return error.name == "denied" or (error.name == "failed" and error.data.get("why") == NO_PROFILE)
 
 
-def _of(owned: Owned, sub: Sub, usage: Usage) -> Profile:
+def view_of(owned: Owned, sub: Sub, usage: Usage) -> Profile:
+    """Вид профиля из ответов `users.get`, `subscription.get`, `traffic.month` одного профиля."""
     base = profile_view(owned, sub, usage)
     return Profile(**{f.name: getattr(base, f.name) for f in fields(base)}, admin=bool(owned.admin))
 
@@ -65,7 +66,7 @@ async def read(agent: Any, number: int | None, *extra: Any) -> list[Any] | None:
         if gone(e):
             return None
         raise
-    return [_of(got[0], got[1], got[2]), *got[3:]]
+    return [view_of(got[0], got[1], got[2]), *got[3:]]
 
 
 async def profile(agent: Any, number: int | None) -> Profile | None:
@@ -120,6 +121,25 @@ def period_parts(found: Profile, *, end: bool, notify: bool = True) -> tuple[str
 
 
 # ── продление и снятие паузы ─────────────────────────────────────────────────
+
+@dataclass(frozen=True)
+class Credit:
+    """Счёт приостановки после оплаты периода — полями, которые читает след продления (`added`)."""
+    kind: str
+    before: int
+    after: int
+    cap: int
+    reason: str
+
+    @property
+    def added(self) -> int:
+        return self.after - self.before
+
+
+def credit(c: Any) -> Credit | None:
+    """Счёт приостановки из ответа продления (`Extended.credit`)."""
+    return None if c is None else Credit(str(c.kind), int(c.before), int(c.after), int(c.cap), str(c.reason))
+
 
 def extend_parts(found: Profile, remaining: int, bot: str, *, keep: bool = True, notify: bool = True,
                  cancel_to: Any = None) -> tuple[str, Any]:
@@ -193,6 +213,6 @@ async def device_owner(agent: Any, device: int | None) -> tuple[Device, Owned | 
     return dev, None if owner.service else owner
 
 
-__all__ = ["Profile", "bot_name", "delete_screen", "device_owner", "edit_parts", "edit_screen", "extend_parts",
-           "extend_screen", "gone", "limit_parts", "period_parts", "profile", "read", "resume_parts",
-           "traffic_parts", "with_seats"]
+__all__ = ["Credit", "Profile", "bot_name", "credit", "delete_screen", "device_owner", "edit_parts", "edit_screen",
+           "extend_parts", "extend_screen", "gone", "limit_parts", "period_parts", "profile", "read", "resume_parts",
+           "traffic_parts", "view_of", "with_seats"]

@@ -29,7 +29,7 @@ BOT = "awg_test_bot"
 
 def _view(**owned):
     profile = replace(users.OWNED, **owned)
-    return pf._of(profile, subscription.SAMPLES["get"], traffic.SAMPLES["month"])
+    return pf.view_of(profile, subscription.SAMPLES["get"], traffic.SAMPLES["month"])
 
 
 def test_the_view_has_the_fields_of_the_user_view_and_the_admin_mark():
