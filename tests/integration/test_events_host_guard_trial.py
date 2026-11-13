@@ -153,7 +153,6 @@ async def test_a_confirmation_the_process_did_not_finish_is_told_as_confirmed(sv
 
 async def test_the_update_offer_reads_as_the_former_notice_with_its_buttons(services, monkeypatch):
     from awgbot.bot import keyboards as kb
-    from awgbot.bot import texts
     from awgbot.runtime.scheduler import notify_update_available
     monkeypatch.setattr(services, "fleet_release", lambda: "v9.9.8", raising=False)
     bot = _Bot()
@@ -163,5 +162,5 @@ async def test_the_update_offer_reads_as_the_former_notice_with_its_buttons(serv
     assert event.fields["version"] == "9.9.9" and event.fields["installed"] == "9.9.8", event.fields
     await eventkit.deliver(services, bot)
     [(chat, text, markup, _silent)] = bot.sent
-    assert (chat, text) == (int(config.ADMIN_ID), texts.update_available("v9.9.9", "- DUMMY", installed="v9.9.8"))
+    assert (chat, text) == (int(config.ADMIN_ID), eventkit.update_offer("v9.9.9", "- DUMMY", installed="v9.9.8"))
     assert _data(markup) == _data(kb.update_notify("v9.9.9")), "«⬆️ Обновить» ставит не объявленный тег"

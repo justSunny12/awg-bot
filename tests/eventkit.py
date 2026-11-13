@@ -149,3 +149,13 @@ def queue_at(path: object):
     with kernel.tx(immediate=True):
         tables.ensure_services(kernel.conn())
     return Events(kernel, strict=True)
+
+
+def update_offer(tag: str, body: str, installed: str | None = None) -> str:
+    """Слова уведомления «доступна версия», какими их покажет шаблон события: тег цели, её журнал,
+    от чего (не названо — выпуск этой установки) и место выпусков из настроек."""
+    from awgbot.common import config
+    from awgbot.domain.notices.updates import _repo
+    from awgbot.render import updates as words
+    return words.available(tag, body, installed if installed is not None else config.INSTALLED_VERSION,
+                           _repo() if tag else "")

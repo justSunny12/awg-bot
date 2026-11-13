@@ -36,12 +36,12 @@ def _marked(kind: str, variant: str = "", fields: dict | None = None) -> str:
 
 @pytest.mark.parametrize("body", ["", "#requires_main_4.2.0", "DUMMY & <b>", LONG])
 def test_available_and_applied_are_the_same_as_before(body):
-    from awgbot.bot.texts import updates as tu
     from awgbot.common import config
+    from tests import eventkit
     from awgbot.domain.notices import updates as nu
     f = dict(_sample(ev.evt_softwareUpdate_available), body=body, repo=config.UPDATES_REPO)
-    # место выпуска зовёт прежнюю функцию с тегом («v» + версия), поле события — версия без буквы
-    assert _marked(ev.evt_softwareUpdate_available, fields=f) == tu.update_available("v" + f["version"], body, f["installed"])
+    # слова — по тегу («v» + версия), поле события — версия без буквы
+    assert _marked(ev.evt_softwareUpdate_available, fields=f) == eventkit.update_offer("v" + f["version"], body, f["installed"])
     f = dict(_sample(ev.evt_softwareUpdate_applied), body=body, repo=config.UPDATES_REPO)
     assert _marked(ev.evt_softwareUpdate_applied, fields=f) == nu.update_applied("v" + f["version"], body)
 

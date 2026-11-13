@@ -338,18 +338,18 @@ def test_skipped_steps_are_not_listed_and_the_tail_links_the_release():
     """Прыжок через ступени: старшая версия включает правки младших, поэтому
     пропущенные версии не перечисляются; хвост обрезанного списка — ссылка на страницу релиза цели, не на журнал
     целиком и не на diff кода — админ читает релиз, а не исходники."""
-    text = texts.update_available("v1.3.0", "- x", installed="1.1.0")
+    text = eventkit.update_offer("v1.3.0", "- x", installed="1.1.0")
     assert "v1.2.0" not in text and "Вместе с ней" not in text and "/compare/" not in text
     assert "⬆️ <b>Доступна v1.3.0</b> · сейчас v1.1.0" in text and "- x" in text
     assert 'href' not in text, "короткий список — без ссылок"
 
-    many = texts.update_available("v1.20.0", "- y\n" * 2000, installed="1.1.0")
+    many = eventkit.update_offer("v1.20.0", "- y\n" * 2000, installed="1.1.0")
     assert len(many) <= 4096 and "v1.19.0" not in many
     assert f'href="https://github.com/{cfg.UPDATES_REPO}/releases/tag/v1.20.0">Весь список изменений — на GitHub</a>' in many
 
 
 def test_changelog_fits_untruncated():
-    msg = texts.update_available("v1.2.0", "строка один\nстрока два")
+    msg = eventkit.update_offer("v1.2.0", "строка один\nстрока два")
     assert "<blockquote expandable>" in msg
     assert "обрезаны" not in msg
     assert len(msg) <= 4096
@@ -357,7 +357,7 @@ def test_changelog_fits_untruncated():
 
 def test_changelog_truncated_when_huge():
     body = "\n".join(f"пункт номер {i} с некоторым текстом" for i in range(600))
-    msg = texts.update_available("v1.2.0", body)
+    msg = eventkit.update_offer("v1.2.0", body)
     assert len(msg) <= 4096
     # хвост обрезки — ссылка на полный журнал, а не тупик «(изменения обрезаны)»
     assert "обрезаны" not in msg and f'<a href="{texts.release_url("v1.2.0")}">Весь список изменений — на GitHub</a>' in msg
@@ -366,7 +366,7 @@ def test_changelog_truncated_when_huge():
 
 
 def test_changelog_empty_body():
-    msg = texts.update_available("v1.2.0", "")
+    msg = eventkit.update_offer("v1.2.0", "")
     assert "v1.2.0" in msg and "<blockquote" not in msg
 
 
