@@ -17,6 +17,7 @@ from awgbot.infra.db import Database
 from awgbot.util import timeutil
 from awgbot.proto import events as ev
 from tests import eventkit
+from awgbot.domain.gateway.agentports_host import module
 
 
 @pytest.fixture()
@@ -258,10 +259,10 @@ def test_the_first_look_judges_by_what_dnsmasq_accumulated(svc, monkeypatch):
     """Первый взгляд после старта агента — по накопленному с запуска dnsmasq:
     на все отправленные ни одного ответа — апстрим молчит."""
     st = _Stats(monkeypatch, sent=40, failed=3)
-    assert svc._upstream_verdict() is True
+    assert module(svc, 'lan').upstream_verdict() is True
     svc2 = GatewayServices(svc.db)
     st.set(40, 40)
-    assert svc2._upstream_verdict() is False, "ни одного ответа на 40 запросов — это отказ"
+    assert module(svc2, 'lan').upstream_verdict() is False, "ни одного ответа на 40 запросов — это отказ"
 
 
 def test_a_fresh_dnsmasq_that_sent_nothing_yet_is_not_an_unreadable_statistic(svc, monkeypatch):
@@ -270,55 +271,55 @@ def test_a_fresh_dnsmasq_that_sent_nothing_yet_is_not_an_unreadable_statistic(sv
     отказов в ней нет. Прошлого вердикта нет — значит считаем, что всё хорошо,
     как и в простое после первого взгляда."""
     _Stats(monkeypatch, sent=0, failed=0)
-    assert svc._upstream_verdict() is True
+    assert module(svc, 'lan').upstream_verdict() is True
 
 
 def test_failures_growing_without_sends_are_a_silent_upstream(svc, monkeypatch):
     """Аплинк лёг: dnsmasq пробует, отказы растут, успешных отправок нет."""
     st = _Stats(monkeypatch, sent=100, failed=2)
-    assert svc._upstream_verdict() is True
+    assert module(svc, 'lan').upstream_verdict() is True
     st.set(100, 9)
-    assert svc._upstream_verdict() is False
+    assert module(svc, 'lan').upstream_verdict() is False
     st.set(130, 9)                                  # ожил: отправки пошли, отказов не прибавилось
-    assert svc._upstream_verdict() is True
+    assert module(svc, 'lan').upstream_verdict() is True
 
 
 def test_an_idle_tick_keeps_the_previous_verdict(svc, monkeypatch):
     """Ночью запросов нет вовсе: счётчики стоят. Спрашивать наружу ради
     проверки значит завести маячок — держим прошлый вердикт, в обе стороны."""
     st = _Stats(monkeypatch, sent=100, failed=2)
-    svc._upstream_verdict()
+    module(svc, 'lan').upstream_verdict()
     st.set(100, 9)
-    assert svc._upstream_verdict() is False
+    assert module(svc, 'lan').upstream_verdict() is False
     for _ in range(3):
-        assert svc._upstream_verdict() is False, "простой перевернул отказ в «работает»"
+        assert module(svc, 'lan').upstream_verdict() is False, "простой перевернул отказ в «работает»"
     st.set(150, 9)
-    assert svc._upstream_verdict() is True
+    assert module(svc, 'lan').upstream_verdict() is True
     for _ in range(3):
-        assert svc._upstream_verdict() is True
+        assert module(svc, 'lan').upstream_verdict() is True
 
 
 def test_a_dnsmasq_restart_starts_the_count_over(svc, monkeypatch):
     """Счётчики dnsmasq сбрасываются рестартом (новые фиды — рестарт). Разница
     «ушла вниз» — не отказ: судим по накопленному с нового старта."""
     st = _Stats(monkeypatch, sent=500, failed=10)
-    svc._upstream_verdict()
+    module(svc, 'lan').upstream_verdict()
     st.set(20, 0)
-    assert svc._upstream_verdict() is True
+    assert module(svc, 'lan').upstream_verdict() is True
     st.set(3, 3)
     svc3 = GatewayServices(svc.db)
-    svc3._upstream_verdict()
+    module(svc3, 'lan').upstream_verdict()
     st.set(0, 0)                                    # рестарт, отправок ещё нет
-    assert svc3._upstream_verdict() is False, "рестарт без отправок перевернул прошлый отказ"
+    assert module(svc3, 'lan').upstream_verdict() is False, "рестарт без отправок перевернул прошлый отказ"
 
 
 def test_no_statistic_is_the_third_state(svc, monkeypatch):
     """dig нет или dnsmasq не ответил — «нечем проверить», а не «работает»."""
     st = _Stats(monkeypatch)
     st.value = None
-    assert svc._upstream_verdict() is None
+    assert module(svc, 'lan').upstream_verdict() is None
     st.value = {}
-    assert svc._upstream_verdict() is None
+    assert module(svc, 'lan').upstream_verdict() is None
 
 
 def test_the_panel_says_what_is_wrong_with_the_upstream(svc, monkeypatch):
@@ -556,7 +557,7 @@ def test_router_masquerade_matches_the_default_route(svc, monkeypatch):
     """Правило к адресу роутера, роутер тот же — зелёная, без реассерта;
     группа «svc»: уведомлений нет, как у прочих проверок соседей."""
     _router_env(monkeypatch)
-    c = svc._router_masq_check(_info("192.168.1.1"), _route())
+    c = module(svc, 'host').router_masq_check(_info("192.168.1.1"), _route())
     assert (c.name, c.ok, c.group, c.detail) == (ROUTER_CHECK, True, "svc", "роутер 192.168.1.1")
     assert _stale(svc) is False
 
@@ -576,7 +577,7 @@ def test_router_masquerade_diverged_is_red_and_flags_a_reassert(svc, monkeypatch
     умолчанию пропал шлюз или роутер ушёл из своей сети, а правило стоит, —
     красная, флаг перевыставить обвязку."""
     _router_env(monkeypatch)
-    c = svc._router_masq_check(_info(*have), route)
+    c = module(svc, 'host').router_masq_check(_info(*have), route)
     assert (c.ok, c.detail) == (False, detail)
     assert _stale(svc) is True
 
@@ -591,7 +592,7 @@ def test_no_router_address_without_a_rule_is_unknown(svc, monkeypatch, route, ho
     """Шлюза у маршрута по умолчанию нет или он вне своих подсетей, правила
     нет — скрипт его и не поставит: «не проверено», перевыставлять нечего."""
     _router_env(monkeypatch, home=home)
-    c = svc._router_masq_check(_info(), route)
+    c = module(svc, 'host').router_masq_check(_info(), route)
     assert (c.ok, c.detail) == (None, detail)
     assert _stale(svc) is False
 
@@ -601,7 +602,7 @@ def test_no_default_route_at_all_is_unknown(svc, monkeypatch, have):
     """Маршрута по умолчанию нет вовсе (или `ip -j` пуст): адрес роутера не
     узнать, и стоящее правило — не повод перевыставлять обвязку вслепую."""
     _router_env(monkeypatch)
-    c = svc._router_masq_check(_info(*have), _route("", present=False))
+    c = module(svc, 'host').router_masq_check(_info(*have), _route("", present=False))
     assert (c.ok, c.detail) == (None, "маршрута по умолчанию нет: адрес роутера не узнать")
     assert _stale(svc) is False
 
@@ -620,7 +621,7 @@ def test_plumbing_from_the_previous_script_is_reasserted(svc, monkeypatch):
     шлюзе уже новая (её кладёт обновление агента): правило встанет только
     после прогона — флаг, агент перевыставит."""
     _router_env(monkeypatch, status={"GW_STATUS": "confirmed", "LAN_ADDR": "192.168.1.2"})
-    c = svc._router_masq_check(_info(), _route())
+    c = module(svc, 'host').router_masq_check(_info(), _route())
     assert (c.ok, c.detail) == (False, "обвязка старого образца: сам роутер из подсетей других шлюзов недоступен; "
                                    "обвязка перевыставится в ближайшие минуты")
     assert _stale(svc) is True
@@ -631,7 +632,7 @@ def test_an_unconfirmed_gateway_is_unknown_and_not_reasserted(svc, monkeypatch, 
     """Слот помечен другому устройству или аплинка не видно — скрипт выходит
     до таблицы, и реассерт ничего не поставит: «не проверено», без флага."""
     _router_env(monkeypatch, status={"GW_STATUS": gw_status, "ROUTER": "192.168.1.1"})
-    c = svc._router_masq_check(_info(), _route())
+    c = module(svc, 'host').router_masq_check(_info(), _route())
     assert (c.ok, c.detail) == (None, "шлюз слота не подтверждён, обвязка не установлена")
     assert _stale(svc) is False
 
@@ -641,9 +642,9 @@ def test_no_router_masquerade_check_without_transit_or_peers(svc, monkeypatch, e
     """Без VPN-транзита или без соседей правила нет и быть не должно — проверки
     нет вовсе, флага тоже (даже если бы маршрут разошёлся)."""
     _router_env(monkeypatch, **env)
-    assert svc._router_masq_check(_info("192.168.1.1"), _route("192.168.1.254")) is None
+    assert module(svc, 'host').router_masq_check(_info("192.168.1.1"), _route("192.168.1.254")) is None
     assert _stale(svc) is False
-    assert svc._router_masq_check(None, _route()) is None, "таблицы нет — о ней скажет своя проверка"
+    assert module(svc, 'host').router_masq_check(None, _route()) is None, "таблицы нет — о ней скажет своя проверка"
 
 
 def test_router_masquerade_is_part_of_the_plumbing_checks(svc, monkeypatch, core_inproc):
@@ -682,7 +683,7 @@ def test_a_diverged_router_masquerade_is_reasserted_at_most_every_ten_minutes(sv
 
     def status():
         st = _quiet_status()
-        st.checks.append(svc._router_masq_check(_info("192.168.1.1"), _route("192.168.1.254")))
+        st.checks.append(module(svc, 'host').router_masq_check(_info("192.168.1.1"), _route("192.168.1.254")))
         return st
     monkeypatch.setattr(svc, "status", status)
     monkeypatch.setattr(svc, "uplink_policy_heal", lambda: [])
@@ -727,7 +728,7 @@ def test_a_stale_snapshot_does_not_reassert_twice(svc, monkeypatch, state, fresh
 
     def status():
         st = _quiet_status()
-        st.checks.append(svc._router_masq_check(_info("192.168.1.1"), _route("192.168.1.254")))
+        st.checks.append(module(svc, 'host').router_masq_check(_info("192.168.1.1"), _route("192.168.1.254")))
         return st
     monkeypatch.setattr(svc, "status", status)
     monkeypatch.setattr(svc, "uplink_policy_heal", lambda: [])
@@ -760,10 +761,10 @@ def test_lists_date_is_the_latest_server_confirmation_on_a_channel_fed_gateway(t
     agent = _T.__new__(_T)
     agent.db = _DB()
     written = "2026-10-13T03:27:44+05:00"
-    assert agent._lists_seen_at(written) == written                  # подтверждений не было
+    assert module(agent, 'lan').lists_seen_at(written) == written                  # подтверждений не было
     agent.db.set_state(_T._LAN_CHANNEL_CONFIRMED_KEY, str(int(_time.time())))
-    assert agent._lists_seen_at(written) == written, "без применённых из канала фидов подтверждение не в счёт"
+    assert module(agent, 'lan').lists_seen_at(written) == written, "без применённых из канала фидов подтверждение не в счёт"
     agent.db.set_state(_T._LAN_CHANNEL_HASH_KEY, "ab" * 32)
-    assert agent._lists_seen_at(written) != written, "свежее подтверждение сервера не показано"
+    assert module(agent, 'lan').lists_seen_at(written) != written, "свежее подтверждение сервера не показано"
     agent.db.set_state(_T._LAN_CHANNEL_CONFIRMED_KEY, "1")         # подтверждение старше записи
-    assert agent._lists_seen_at(written) == written
+    assert module(agent, 'lan').lists_seen_at(written) == written

@@ -33,10 +33,6 @@ class CfgPrintsMixin:
         except OSError:
             return ""
 
-    def cfg_link_conf(self):
-        """Разобранный установленный конфиг линка или None (нет файла, не разбирается)."""
-        return gw(self).cfg.link_conf()
-
     def cfg_link_address(self) -> str:
         """Адрес линка шлюзовой стороны из установленного конфига («10.99.99.2/30»)."""
         return gw(self).cfg.link_address()
@@ -48,9 +44,6 @@ class CfgPrintsMixin:
     def cfg_link_fixed(self) -> dict:
         """Ключи, PSK и обфускация стоящего линка — то, что документ менять не вправе."""
         return gw(self).cfg.link_fixed()
-
-    def cfg_mail_print(self) -> str:
-        return gw(self).cfg.mail_print()
 
     def cfg_spoken(self) -> bool:
         """Говорит ли шлюз с сервером новой формой канала (сервер назвал её в `role`)."""

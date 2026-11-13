@@ -19,12 +19,6 @@ from awgbot.infra import awg
 class LinkI1Mixin:
     """Значение I1 для линков и то, что стоит у линка сейчас."""
 
-    def gateway_client_i1(self, cached: bool = False) -> tuple[bool, str]:
-        """(прочитано, значение) I1 интерфейса AWG сервера; пусто — строки нет
-        или она пустая. Не прочитано (интерфейс не отвечает) — (False, "").
-        cached (такт живости) — после неудачи чтения без exec какое-то время."""
-        return self.agent.rekey.client_i1(cached)
-
     def _gw_link_conf_path(self, gw) -> str:
         return f"/root/gw-{gw.link_if}.conf"
 

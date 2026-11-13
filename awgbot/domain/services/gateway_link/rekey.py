@@ -27,9 +27,6 @@ class RekeyMixin:
     def gateway_rekey(self, slot_id: int) -> dict:
         return self.agent.rekey.state(slot_id)
 
-    def _rekey_save(self, slot_id: int, st: dict) -> None:
-        self.agent.rekey.save(slot_id, st)
-
     def gateway_rekey_active(self, slot_id: int) -> bool:
         return self.agent.rekey.active(slot_id)
 
@@ -39,10 +36,6 @@ class RekeyMixin:
         """id отзыва, ждущий доставки, или пусто (очередь не трогается)."""
         return self.agent.rekey.cancel_peek(slot_id)
 
-    def gateway_rekey_cancel_take(self, slot_id: int) -> str:
-        """id отзыва из очереди — и снять его."""
-        return self.agent.rekey.cancel_take(slot_id)
-
     def gateway_rekey_cancel_done(self, slot_id: int, rid: str) -> None:
         """Отзыв ушёл в сокет — снять из очереди, если там всё ещё он."""
         self.agent.rekey.cancel_done(slot_id, rid)
@@ -50,9 +43,6 @@ class RekeyMixin:
     def _rekey_paths(self, gw) -> tuple[str, str]:
         """(сторона ВПС .next, сторона шлюза .next)."""
         return f"{config.AWG_DIR}/{gw.link_if}.conf.next", f"/root/gw-{gw.link_if}.conf.next"
-
-    def _rekey_env(self, gw, i1: str = "") -> dict:
-        return self.agent.rekey.env(gw, i1)
 
     def _rekey_run(self, gw, mode: str, i1: str = "") -> Optional[str]:
         """Режим скрипта линка; отказ — причина словами, успех — None."""
@@ -64,9 +54,6 @@ class RekeyMixin:
         """«🔑 Сменить» (auto пусто) или смена без вопроса (auto: i1 | join):
         новые ключи в .next обеих сторон, живые не тронуты. Возвращает состояние."""
         return self.agent.rekey.stage(slot_id, auto)
-
-    def _rekey_i1_for(self, gw, auto: str) -> str:
-        return self.agent.rekey.i1_for(gw, auto)
 
     def gateway_rekey_next_body(self, slot_id: int, stage: bool = False) -> Optional[dict]:
         """Тело link_next: конфиг шлюзовой стороны с новыми ключами (чистый

@@ -42,6 +42,7 @@ from tests.integration import test_join_end_to_end as e2e
 from tests.protokit import sock_dir
 from tools import agentcli, ask
 from tools import join as tjoin
+from awgbot.domain.services.gwchannel.common import chan
 
 pytestmark = pytest.mark.integration
 admin, vps, pi = jc.admin, jc.vps, e2e.pi
@@ -94,9 +95,9 @@ def _doc(srv, gw) -> dict:
 
 def _paired_without_bot(srv, gw) -> None:
     """«Без бота» на сервере, команда, код, постоянные ключи, новая форма."""
-    gw.join(srv.gwjoin_issue(no_bot=True)["command"])
+    gw.join(srv.agent.join.issue(no_bot=True)["command"])
     code = e2e._pair(srv, gw)
-    assert srv.gwjoin_code(1, srv.gwjoin(1)["id"], joinsas.show(code))["result"] == "ok"
+    assert srv.agent.join.code(1, srv.gwjoin(1)["id"], joinsas.show(code))["result"] == "ok"
     e2e._keys(srv, gw)
     assert srv.gateway_bot_is_off(1) and gw.s.join_state()["state"] == "linked"
     _new_form(srv, gw)
@@ -189,10 +190,10 @@ async def _running_without_bot(gw, monkeypatch):
 # ── пути без BOT_TOKEN ───────────────────────────────────────────────────────
 
 async def test_pairing_without_a_token_starts_the_pairing_mode(server, gateway, entries):
-    gateway.join(server.gwjoin_issue(no_bot=True)["command"])
+    gateway.join(server.agent.join.issue(no_bot=True)["command"])
     assert await entries.start() == "run_join"
     code = e2e._pair(server, gateway)
-    assert server.gwjoin_code(1, server.gwjoin(1)["id"], joinsas.show(code))["result"] == "ok"
+    assert server.agent.join.code(1, server.gwjoin(1)["id"], joinsas.show(code))["result"] == "ok"
     e2e._keys(server, gateway)
     assert gateway.s.join_state()["state"] == "linked"
     assert await entries.start() == "run_join", "линк на постоянных ключах, документа ещё нет — сопряжение не доведено"
@@ -207,7 +208,7 @@ async def test_the_first_applied_document_ends_the_pairing_without_a_token(serve
     assert res["restart"], "первый документ без токена не перезапускает агента — шлюз остаётся в сопряжении"
     assert e2e._env_token(gateway) == "" and config.BOT_TOKEN == ""
     assert gateway.s.join_state()["state"] == "linked", "конец сопряжения — у полного старта, не у документа"
-    server.gwcfg_ack_in(1, res["ack"])
+    chan(server).cfg.ack_in(1, res["ack"])
     assert await entries.start() == "run_gateway_nobot"
     again = gateway.s.apply_cfg(_doc(server, gateway))
     assert again["restart"], "агент не перезапустился, а документ пришёл снова — перезапуск повторяется"
@@ -217,7 +218,7 @@ async def test_the_full_start_without_a_bot_finishes_the_pairing_and_answers_on_
         server, gateway, monkeypatch, capsys):
     _paired_without_bot(server, gateway)
     res = gateway.s.apply_cfg(_doc(server, gateway))
-    server.gwcfg_ack_in(1, res["ack"])
+    chan(server).cfg.ack_in(1, res["ack"])
     async with _running_without_bot(gateway, monkeypatch) as (path, built, channel):
         listed = await asyncio.to_thread(ask.main, [], caller=live._link(path))
         out = capsys.readouterr()
@@ -243,7 +244,7 @@ async def test_the_full_start_without_a_bot_finishes_the_pairing_and_answers_on_
 
 async def test_a_document_on_a_running_gateway_without_a_bot_needs_no_restart(server, gateway, entries):
     _paired_without_bot(server, gateway)
-    server.gwcfg_ack_in(1, gateway.s.apply_cfg(_doc(server, gateway))["ack"])
+    chan(server).cfg.ack_in(1, gateway.s.apply_cfg(_doc(server, gateway))["ack"])
     assert gateway.s.join_finish_start("") is True                  # полный старт без бота
     body = gateway.s.join_done_pending()
     server.gwjoin_installed(1, body["id"])
@@ -259,7 +260,7 @@ async def test_a_document_on_a_running_gateway_without_a_bot_needs_no_restart(se
 
 def _finished_without_bot(srv, gw) -> None:
     _paired_without_bot(srv, gw)
-    srv.gwcfg_ack_in(1, gw.s.apply_cfg(_doc(srv, gw))["ack"])
+    chan(srv).cfg.ack_in(1, gw.s.apply_cfg(_doc(srv, gw))["ack"])
     assert gw.s.join_finish_start("")
     srv.gwjoin_installed(1, gw.s.join_done_pending()["id"])
     gw.s.join_done_sent()
@@ -267,7 +268,7 @@ def _finished_without_bot(srv, gw) -> None:
 
 async def test_a_token_from_the_server_brings_the_bot_up_on_restart(server, gateway, entries, monkeypatch):
     _finished_without_bot(server, gateway)
-    server.gateway_token_replace(1, e2e.TOKEN)
+    server.agent.token.replace(1, e2e.TOKEN)
     doc = _doc(server, gateway)
     assert doc["bot"] == {"p": idwire.PROVIDER, "token": e2e.TOKEN}
     res = gateway.s.apply_cfg(doc)
@@ -279,7 +280,7 @@ async def test_a_token_from_the_server_brings_the_bot_up_on_restart(server, gate
 
 async def test_no_bot_for_a_gateway_with_a_bot_restarts_it_without_one(server, gateway, entries, monkeypatch):
     _finished_without_bot(server, gateway)
-    server.gateway_token_replace(1, e2e.TOKEN)
+    server.agent.token.replace(1, e2e.TOKEN)
     gateway.s.apply_cfg(_doc(server, gateway))
     monkeypatch.setattr(config, "BOT_TOKEN", e2e._env_token(gateway))
     server.gateway_bot_off(1)

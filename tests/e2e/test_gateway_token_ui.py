@@ -210,7 +210,7 @@ async def test_pick_with_two_agents_shows_a_choice(services, slots, env, fake_bo
     _, pi, pi2 = slots
     _slot1(services, pi); _slot2(services, pi2)
     _caps(services, 1); _caps(services, 2)
-    services.gateway_set_label(2, "север")
+    services.agent.mark.set_label(2, "север")
     state = FakeState()
     _, nav = await _gtk(fake_bot, services, state, "pick")
     text, markup = _edits(nav)[-1]
@@ -247,7 +247,7 @@ async def test_the_same_bot_token_is_stored_and_service_says_it_went(services, s
     _, pi, _ = slots
     _slot1(services, pi)
     _caps(services)
-    services.gateway_token_replace(1, OLD)            # прежний токен когда-то вводили кнопкой
+    services.agent.token.replace(1, OLD)            # прежний токен когда-то вводили кнопкой
     have = services.gwcfg_doc(services.db.gateway(1))["prints"]
     assert have["token"] == gwcfg.token_print(OLD)
     services.gwlink_snapshot_in(1, {"agent_version": "3.3.0", "rev": 1, "cfg": {"gen": 1, **have}}, 1, True)

@@ -89,7 +89,7 @@ def test_removing_the_second_slot_rolls_back_its_own_link(services, make_active_
     assert services.gateway_candidates() == []
     assert services.active_gateway().id == 1, "активный — первый"
     # снять второй — rollback своего линка, первый жив
-    prev = services.gateway_remove(2)
+    prev = services.agent.mark.remove_slot(2)
     assert prev.id == pi2.device_id and runs[-1][0] == "--rollback" and runs[-1][1]["LINK_IF"] == "awglink2"
     assert [g.id for g in services.db.gateways()] == [1]
 
@@ -98,10 +98,10 @@ def test_removing_the_active_slot_hands_traffic_to_the_other(two, services, monk
     admin, g1, g2 = two
     store = {}
     monkeypatch.setattr(settings, "set_value", lambda k, v: store.__setitem__(k, v) or [k])
-    services.gateway_remove(1)
+    services.agent.mark.remove_slot(1)
     assert services.active_gateway().id == 2 and services.switched == ["awglink2"]
     assert "app.routing.enabled" not in store, "резерв есть — функцию не выключаем"
-    services.gateway_remove(2)
+    services.agent.mark.remove_slot(2)
     assert store.get("app.routing.enabled") is False and services.active_gateway() is None
 
 
@@ -392,19 +392,19 @@ def test_lan_subnets_are_parsed_and_the_same_subnet_is_no_conflict(two, services
     видна по адресам в туннеле, у каждого слота свои; маршрута «достаётся
     первому» больше нет, обе подсети — в таблице."""
     admin, g1, g2 = two
-    res = services.gateway_set_lan_subnets(1, "192.168.1.0/24, мусор 10.8.1.0/24 10.99.99.0/30 2001:db8::/64")
+    res = services.agent.mark.set_lan_subnets(1, "192.168.1.0/24, мусор 10.8.1.0/24 10.99.99.0/30 2001:db8::/64")
     assert res["kept"] == ["192.168.1.0/24"] and "conflict" not in res
     assert res["twins"] == [("192.168.1.0/24", "10.240.1.0/24")]
     reasons = dict(res["rejected"])
     assert "мусор" in reasons and "10.8.1.0/24" in reasons and "10.99.99.0/30" in reasons
-    res = services.gateway_set_lan_subnets(2, "192.168.1.1/24")
+    res = services.agent.mark.set_lan_subnets(2, "192.168.1.1/24")
     assert res["kept"] == ["192.168.1.0/24"] and "conflict" not in res
     assert res["twins"] == [("192.168.1.0/24", "10.241.1.0/24")]
-    assert services.gateway_slots_policy() == [(1, "awglink"), (2, "awglink2")]
+    assert services.agent.mark.slots_policy() == [(1, "awglink"), (2, "awglink2")]
     assert "10.240.1.0/24 : 192.168.1.0/24, 10.241.1.0/24 : 192.168.1.0/24" in fake_routing.lanmap
-    assert services.gateway_set_lan_subnets(2, "—")["kept"] == []
+    assert services.agent.mark.set_lan_subnets(2, "—")["kept"] == []
     assert "10.241.1.0/24" not in fake_routing.lanmap
-    services.gateway_set_label(2, "  дача   2  очень длинная подпись сверх меры")
+    services.agent.mark.set_label(2, "  дача   2  очень длинная подпись сверх меры")
     assert services.db.gateway(2).label == "дача 2 очень длинная"
 
 
@@ -677,7 +677,7 @@ def test_link_changes_refresh_the_host_firewall_and_clear_the_hold(services, mak
     services.gateway_slot_add(pi.device_id, "awglink", 443, "10.99.99.0/30", slot_id=1)
     services.gateway_slot_add(pi2.device_id, "awglink2", 8443, "10.99.99.4/30", slot_id=2)
     services.db.set_state(services._RT_HOLD_KEY, "2")
-    services.gateway_remove(2)
+    services.agent.mark.remove_slot(2)
     assert refreshed == [1] and services.db.get_state(services._RT_HOLD_KEY) == ""
 
 
@@ -941,7 +941,7 @@ def test_removing_a_slot_forgets_its_bot_token_and_the_ping_memory(two, services
     env.write_text("BOT_TOKEN=DUMMY\nGW_BOT_TOKEN=111:AAA\nGW_BOT_TOKEN_2=222:BBB\n", encoding="utf-8")
     monkeypatch.setenv("AWG_BOT_ENV", str(env))
     assert services.gw_bot_token(2) == "222:BBB"
-    services.gateway_remove(2)
+    services.agent.mark.remove_slot(2)
     assert services.gw_bot_token(2) == "" and services.gw_bot_token(1) == "111:AAA"
     assert "GW_BOT_TOKEN_2" not in env.read_text(encoding="utf-8")
 
@@ -998,6 +998,6 @@ def test_chat_edits_of_channel_data_request_delivery_at_once(two, services):
     channel_touch."""
     calls = []
     services.channel_touch = lambda: calls.append(1)
-    services.gateway_set_lan_subnets(1, "192.168.50.0/24")
-    services.gateway_set_lan_mode(1, True)
+    services.agent.mark.set_lan_subnets(1, "192.168.50.0/24")
+    services.agent.gwpeers.set_lan_mode(1, True)
     assert len(calls) == 2, "правка из чата не запросила доставку каналом"

@@ -23,6 +23,7 @@ from awgbot.domain.services.types import ServiceError
 from tests.integration import test_gwcfg_delivery as _d
 from awgbot.proto import events as ev
 from tests import eventkit
+from awgbot.domain.services.gwchannel.common import chan
 
 pytestmark = pytest.mark.integration
 
@@ -52,24 +53,24 @@ def test_no_token_section_for_a_token_not_entered_by_the_button(services, slot, 
     возможностей агента: все агенты не ниже 3.3.0 его понимают)."""
     services.set_gw_bot_token(OLD, 1)
     _caps(services, 1)
-    assert services.gwcfg_token(slot) is None
-    assert "token" not in gwcfg.build(1, "ab" * 8, services.gwcfg_desired(slot))
+    assert chan(services).cfg.token(slot) is None
+    assert "token" not in gwcfg.build(1, "ab" * 8, chan(services).cfg.desired(slot))
 
 
 def test_no_token_section_without_a_token_on_the_server(services, slot, env):
     """Слот заведён до вопроса о токене — на шлюзе своё, не трогаем."""
     _caps(services)
-    assert services.gwcfg_token(slot) is None
+    assert chan(services).cfg.token(slot) is None
     assert services.gwcfg_doc(slot)["prints"]["token"] == ""
 
 
 def test_the_token_section_carries_the_server_token(services, slot, env):
     """token1 и токен, введённый кнопкой, — раздел с ним и его отпечаток в
     документе; в env ВПС — он же."""
-    services.gateway_token_replace(1, OLD)
+    services.agent.token.replace(1, OLD)
     assert services.gw_bot_token(1) == OLD
     _caps(services)
-    assert services.gwcfg_token(slot) == {"value": OLD}
+    assert chan(services).cfg.token(slot) == {"value": OLD}
     doc = services.gwcfg_doc(slot)
     assert doc["prints"]["token"] == gwcfg.token_print(OLD)
     assert OLD not in str(doc["prints"]), "в отпечатках — сам токен"
@@ -83,7 +84,7 @@ def test_a_token_from_the_setup_without_the_mark_does_not_go(services, slot, env
     «Telegram не принял»."""
     services.set_gw_bot_token(OLD, 1)
     _caps(services)
-    assert services.gwcfg_token(slot) is None
+    assert chan(services).cfg.token(slot) is None
     assert services.gwcfg_doc(slot)["prints"]["token"] == ""
     assert services.gateway_token_pushed(1, OLD) is False
 
@@ -91,18 +92,18 @@ def test_a_token_from_the_setup_without_the_mark_does_not_go(services, slot, env
 def test_the_mark_follows_the_token_not_the_slot(services, slot, env):
     """Метка — отпечаток введённого токена: токен в env потом сменили иным
     путём (перевыпуск с настройкой) — метка с ним не совпала, раздела нет."""
-    services.gateway_token_replace(1, OLD)
+    services.agent.token.replace(1, OLD)
     _caps(services)
-    assert services.gwcfg_token(slot) == {"value": OLD}
+    assert chan(services).cfg.token(slot) == {"value": OLD}
     services.set_gw_bot_token(NEW, 1)
     assert services.gateway_token_pushed(1, NEW) is False
-    assert services.gwcfg_token(slot) is None, "токен без метки поехал шлюзу"
+    assert chan(services).cfg.token(slot) is None, "токен без метки поехал шлюзу"
 
 
 def test_the_mark_is_forgotten_with_the_slot(services, slot, env):
     """Слот сняли — метка уходит с ним: новый слот с тем же номером не
     повезёт токен, введённый для прежнего."""
-    services.gateway_token_replace(1, OLD)
+    services.agent.token.replace(1, OLD)
     services._slot_forget(1)
     assert services.db.get_state(services._gw_slot_key(services._TOKEN_PUSH_KEY, 1)) in ("", None)
     services.set_gw_bot_token(OLD, 1)
@@ -115,20 +116,20 @@ def test_a_token_that_would_not_pass_the_agent_check_does_not_go(services, slot,
     env.write_text("GW_BOT_TOKEN=not-a-token\n", encoding="utf-8")
     services.db.set_state(services._gw_slot_key(services._TOKEN_PUSH_KEY, 1), gwcfg.token_print("not-a-token"))
     _caps(services)
-    assert services.gwcfg_token(slot) is None
+    assert chan(services).cfg.token(slot) is None
     assert services.gwcfg_doc(slot)["prints"]["token"] == ""
 
 
 def test_a_matching_token_print_brings_nothing_a_new_token_brings_the_document(services, slot, env):
     """Снимок с отпечатком того же токена — документ не едет; токен на ВПС
     сменили — расхождение только в token, документ с новым токеном."""
-    services.gateway_token_replace(1, OLD)
+    services.agent.token.replace(1, OLD)
     _caps(services)
     _d._snap(services, _d._have(services))
     assert services.gwcfg_due(slot) is None, "токен совпадает, а документ едет"
-    services.gateway_token_replace(1, NEW)
+    services.agent.token.replace(1, NEW)
     doc = services.gwcfg_doc(slot)
-    assert services.gwcfg_diff(slot, doc, _d._have(services, token=gwcfg.token_print(OLD))) == ["token"]
+    assert chan(services).cfg.diff(slot, doc, _d._have(services, token=gwcfg.token_print(OLD))) == ["token"]
     _d._snap(services, _d._have(services, token=gwcfg.token_print(OLD)))
     body = services.gwcfg_due(slot)
     assert body is not None and body["token"] == {"value": NEW}, body
@@ -142,7 +143,7 @@ def test_token_slots_are_all_but_agents_below_330(services, slot, env):
     services.gwlink_session_opened(1, "3.2.1", 2, [])
     assert services.gateway_token_slots() == [], "агенту ниже 3.3.0 токен не довезти"
     _caps(services)
-    services.gateway_set_label(1, "север")
+    services.agent.mark.set_label(1, "север")
     assert services.gateway_token_slots() == [(1, "NASPi (север)")]
 
 
@@ -168,7 +169,7 @@ def test_the_same_bot_is_not_a_new_bot(services, slot, env, server_bot):
     """Прежний токен слота на ВПС, новый токен того же бота — годится, без
     строки про «Старт»."""
     services.set_gw_bot_token(OLD, 1)
-    got = services.gateway_token_check(1, NEW, 123456789, "naspi_gw_bot")
+    got = services.agent.token.check(1, NEW, 123456789, "naspi_gw_bot")
     assert got == {"new_bot": False, "username": "naspi_gw_bot"}, got
 
 
@@ -176,7 +177,7 @@ def test_a_new_bot_for_the_own_slot_is_taken(services, slot, env, server_bot):
     """Прежнего бота удалили — токен нового принимается (вся настройка шлюза
     остаётся), new_bot=True и его имя: человеку нажать у него «Старт»."""
     services.set_gw_bot_token(OLD, 1)
-    got = services.gateway_token_check(1, OTHER, 987654321, "other_gw_bot")
+    got = services.agent.token.check(1, OTHER, 987654321, "other_gw_bot")
     assert got == {"new_bot": True, "username": "other_gw_bot"}, got
 
 
@@ -184,14 +185,14 @@ def test_without_the_old_token_the_name_tells_a_new_bot(services, slot, env, ser
     """Токена слота на ВПС нет — новый ли бот, решает имя из снимка канала
     (без учёта регистра)."""
     services.gwlink_snapshot_in(1, {"agent_bot": {"username": "NASPi_gw_bot", "name": "NASPi"}, "rev": 1}, 1, True)
-    assert services.gateway_token_check(1, NEW, 123456789, "naspi_gw_bot")["new_bot"] is False
-    assert services.gateway_token_check(1, OTHER, 987654321, "other_gw_bot")["new_bot"] is True
+    assert services.agent.token.check(1, NEW, 123456789, "naspi_gw_bot")["new_bot"] is False
+    assert services.agent.token.check(1, OTHER, 987654321, "other_gw_bot")["new_bot"] is True
 
 
 def test_nothing_to_compare_with_is_not_a_refusal(services, slot, env, server_bot):
     """Ни прежнего токена, ни имени бота — токен живой, бот ничей: годится;
     «новый бот» не утверждаем — не с чем сравнить."""
-    got = services.gateway_token_check(1, NEW, 123456789, "naspi_gw_bot")
+    got = services.agent.token.check(1, NEW, 123456789, "naspi_gw_bot")
     assert got == {"new_bot": False, "username": "naspi_gw_bot"}, got
 
 
@@ -199,22 +200,22 @@ def test_getme_must_name_the_bot_of_the_token(services, slot, env, server_bot):
     """getMe назвал не тот id, что в токене, — отказ до любых сверок."""
     services.set_gw_bot_token(OLD, 1)
     with pytest.raises(ServiceError, match="Telegram назвал другого бота, чем в токене"):
-        services.gateway_token_check(1, NEW, 555555555, "x_bot")
+        services.agent.token.check(1, NEW, 555555555, "x_bot")
 
 
 def test_the_server_bot_is_refused(services, slot, env, server_bot):
     """Токен бота сервера AWG — отказ: два процесса на одном боте."""
     with pytest.raises(ServiceError, match="это токен бота сервера AWG — шлюзу нужен свой бот"):
-        services.gateway_token_check(1, SERVER, 111111111, "awg_srv_bot")
+        services.agent.token.check(1, SERVER, 111111111, "awg_srv_bot")
 
 
 def test_a_bot_of_another_gateway_is_refused_by_its_token(services, slot, env, server_bot):
     """id совпал с токеном другого слота в env ВПС — отказ с именем того шлюза."""
     _second(services)
     services.set_gw_bot_token(OTHER, 2)
-    services.gateway_set_label(2, "север")
+    services.agent.mark.set_label(2, "север")
     with pytest.raises(ServiceError, match=r"этот бот уже у шлюза Pi2 \(север\) — нужен свой бот для каждого шлюза"):
-        services.gateway_token_check(1, "987654321:BB-another-dummy-token", 987654321, "other_gw_bot")
+        services.agent.token.check(1, "987654321:BB-another-dummy-token", 987654321, "other_gw_bot")
 
 
 def test_a_bot_of_another_gateway_is_refused_by_its_name(services, slot, env, server_bot):
@@ -223,7 +224,7 @@ def test_a_bot_of_another_gateway_is_refused_by_its_name(services, slot, env, se
     _second(services)
     services.gwlink_snapshot_in(2, {"agent_bot": {"username": "Other_GW_bot", "name": "Pi2"}, "rev": 1}, 1, True)
     with pytest.raises(ServiceError, match="этот бот уже у шлюза Pi2"):
-        services.gateway_token_check(1, OTHER, 987654321, "other_gw_bot")
+        services.agent.token.check(1, OTHER, 987654321, "other_gw_bot")
 
 
 def test_the_own_slot_is_not_another_gateway(services, slot, env, server_bot):
@@ -232,7 +233,7 @@ def test_the_own_slot_is_not_another_gateway(services, slot, env, server_bot):
     _second(services)
     services.set_gw_bot_token(OLD, 1)
     services.set_gw_bot_identity(1, "naspi_gw_bot", "NASPi")
-    assert services.gateway_token_check(1, OLD, 123456789, "naspi_gw_bot")["new_bot"] is False
+    assert services.agent.token.check(1, OLD, 123456789, "naspi_gw_bot")["new_bot"] is False
 
 
 # ── отказ шлюза: уведомление ─────────────────────────────────────────────────

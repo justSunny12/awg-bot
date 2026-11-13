@@ -24,6 +24,7 @@ from awgbot.domain.gateway import GatewayServices
 from awgbot.infra import gwguard
 from awgbot.infra.db import Database
 from tests.unit._gw_unit_common import UNIT_TEXT, _Unit
+from awgbot.domain.gateway.agentmods import gw
 
 pytestmark = pytest.mark.unit
 
@@ -104,7 +105,7 @@ def test_a_question_hung_by_the_channel_and_an_answer_at_once_lose_nothing(agent
         for key in (agent._CFG_PENDING_KEY, agent._CFG_WAIT_KEY, agent._CFG_KEEP_KEY):
             agent.db.set_state(key, "")
         monkeypatch.setattr(agent.db, "get_state_json", real)
-        agent.cfg_hold("mail", mail, "ab" * 8, 2, "cd" * 8)
+        gw(agent).cfg.hold("mail", mail, "ab" * 8, 2, "cd" * 8)
         monkeypatch.setattr(agent.db, "get_state_json", slow)
         errors: list = []
 
@@ -114,8 +115,8 @@ def test_a_question_hung_by_the_channel_and_an_answer_at_once_lose_nothing(agent
                 fn()
             except Exception as e:                        # noqa: BLE001
                 errors.append(e)
-        threads = [threading.Thread(target=run, args=(lambda: agent.cfg_answer("mail", accept=False), 0)),
-                   threading.Thread(target=run, args=(lambda: agent.cfg_hold("link", {"conf": "DUMMY"}, "ef" * 8,
+        threads = [threading.Thread(target=run, args=(lambda: gw(agent).cfg.answer("mail", accept=False), 0)),
+                   threading.Thread(target=run, args=(lambda: gw(agent).cfg.hold("link", {"conf": "DUMMY"}, "ef" * 8,
                                                                              3, "01" * 8), step * 0.015))]
         for t in threads:
             t.start()
@@ -123,7 +124,7 @@ def test_a_question_hung_by_the_channel_and_an_answer_at_once_lose_nothing(agent
             t.join(10)
         monkeypatch.setattr(agent.db, "get_state_json", real)
         assert errors == [], errors
-        got = (sorted(agent.cfg_pending()), sorted(agent.cfg_wait()), agent.cfg_keep())
+        got = (sorted(gw(agent).cfg.pending()), sorted(gw(agent).cfg.wait()), agent.cfg_keep())
         if got != (["link"], ["link"], {"mail": "ab" * 8}):
             lost.append((step, got))
     assert lost == [], f"одна запись затёрла другую (сдвиг, pending, wait, keep): {lost}"

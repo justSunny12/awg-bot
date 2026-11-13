@@ -216,12 +216,6 @@ def restore_meta_bad(ver: str) -> str:
     return f"метаданные выпуска {_ver(ver)} на GitHub не прочитаны — переходить на него не буду"
 
 
-def restore_version_done(ver: str) -> str:
-    """Строка в отчёте после восстановления с переходом."""
-    from awgbot.render import restore as _restore
-    return _restore.version_done_line(ver)
-
-
 def restore_version_failed(ver: str, reason: str, cur: str) -> str:
     """Отказ перехода (новым процессом, прежняя версия)."""
     from awgbot.render import restore as _restore

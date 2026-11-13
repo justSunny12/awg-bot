@@ -182,7 +182,7 @@ def test_cancel_drops_the_new_address_but_keeps_the_decision(
     services.add_device(c.id, "Тел")
     services.migration_start()
     assert fake_resolver.addrs() == ["10.9.1.1"]
-    services.migration_cancel()
+    services.agent.migration._cancel()
     assert ("remove", "10.9.1.1") in fake_resolver.calls and fake_resolver.addrs() == []
     assert written["app.awg.migration_dns"] == ""
     assert services.private_dns_decision() == "pending", "решение ждёт следующего переезда"

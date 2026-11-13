@@ -16,6 +16,7 @@ from tests import eventkit
 from tests.unit._link_txn_common import (
     BACK_NOTE, NONE_ANSWERED, QUIET, TOLD_SWITCHED, TOLD_WITHDRAWN, _Client, _msg, _next_conf, _ready, _switched, _tries,
 )
+from awgbot.domain.gateway.agentmods import gw
 
 pytestmark = pytest.mark.unit
 
@@ -144,7 +145,7 @@ async def test_a_replaced_invitation_is_edited_to_say_so(svc, host, monkeypatch)
     c = _Client(svc, monkeypatch)
     conf, _, _ = _next_conf(host)
     await c.client._handle(_msg(conf))
-    svc.rekey_mark_msg(555, 42)
+    gw(svc).cfg.rekey.mark_msg(555, 42)
     newer, _, _ = _next_conf(host)
     await c.client._handle(_msg(newer, "dddd66667777"))
     assert c.edits == [(555, 42, "🔑 Новые ключи линка: пришёл более новый запрос — он ниже")] and c.notes == [], (c.edits, c.notes)
@@ -200,7 +201,7 @@ async def test_link_cancel_tells_the_human_once(svc, host, monkeypatch):
     assert c.notes == [TOLD_WITHDRAWN] and c.edits == [], (c.notes, c.edits)
     newer, _, _ = _next_conf(host)
     await c.client._handle(_msg(newer, "eeee88889999"))
-    svc.rekey_mark_msg(555, 43)
+    gw(svc).cfg.rekey.mark_msg(555, 43)
     c.edit_ok = False
     await c.client._handle({"t": "link_cancel", "id": "eeee88889999"})
     assert c.edits == [(555, 43, "🔑 Новые ключи линка: запрос отозван сервером AWG")]

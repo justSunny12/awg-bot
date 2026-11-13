@@ -87,28 +87,14 @@ class GwSshMixin:
         from awgbot.domain.gateway.agentports_host import module
         return module(self, "ssh")
 
-    def _ssh_static(self) -> tuple:
-        return self._ssh().static()
-
     def invalidate_ssh_static(self) -> None:
         self._ssh().invalidate_static()
 
     # ── чтение ───────────────────────────────────────────────────────────────
 
-    @staticmethod
-    def _ssh_allow_split(env: dict) -> list[str]:
-        return [t for t in env.get("SSH_ALLOW", "").split() if t]
-
-    def ssh_allow_current(self) -> list[str]:
-        """Адреса SSH снаружи, как записаны в firewall.env сейчас."""
-        return self._ssh().allow_current()
-
     def ssh_port_fact(self, env: dict | None = None) -> tuple[int | None, list[int]]:
         """(порт, на котором слушает sshd | None — не запущен, все его порты)."""
         return self._ssh().port_fact(env)
-
-    def _ssh_resolve(self, allow: list[str], env: dict) -> tuple[list[str], list[str], list[str]]:
-        return self._ssh().resolve(allow, env)
 
     def ssh_screen(self, info: dict | None = None, fact: tuple | None = None,
                    conf: bool = True) -> dict:
@@ -154,9 +140,6 @@ class GwSshMixin:
         except ApiError as e:
             _said(e)
 
-    def _ssh_sync_sets(self, info: dict | None = None) -> dict:
-        return self._ssh().sync_sets(info)
-
     # ── тик ──────────────────────────────────────────────────────────────────
 
     def ssh_reconcile(self, info: dict | None = None, fact: tuple | None = None) -> list[Notification]:
@@ -164,9 +147,6 @@ class GwSshMixin:
         перечень: сказано событием очереди."""
         self._ssh().reconcile(info, fact)
         return []
-
-    def _ssh_port_followed(self, cur: str, port: int, ok: bool) -> None:
-        self._ssh().port_followed(cur, port, ok)
 
     def ssh_checks(self, info: dict | None, fact: tuple | None = None) -> list:
         """Проверки монитора: таблица держит порт sshd; фильтр снаружи (если включён) стоит."""

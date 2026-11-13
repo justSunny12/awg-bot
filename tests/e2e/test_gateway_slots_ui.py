@@ -18,6 +18,7 @@ from awgbot.common import config, settings
 from awgbot.proto import events as ev
 from tests import eventkit, eventto
 from tests.conftest import FakeCallback, FakeMessage, FakeState
+from awgbot.domain.services.gwchannel.common import chan
 
 pytestmark = pytest.mark.e2e
 
@@ -99,7 +100,7 @@ def _code_ok(services, slot: int = 0) -> dict:
     и устройство по виду сопряжения, смена ключей после кода начата."""
     st = services.gwjoin(slot) if slot else services.gwjoin_all()[0]
     services._gwjoin_live_set(int(st["slot"]), {"code": "K7F2QX", "kp": bytes(32), "sid": "s1"})
-    res = services.gwjoin_code(int(st["slot"]), st["id"], "k7f-2qx")
+    res = services.agent.join.code(int(st["slot"]), st["id"], "k7f-2qx")
     assert res["result"] == "ok", res
     return res["st"]
 
@@ -147,7 +148,7 @@ async def test_card_never_has_more_than_eight_buttons(services, slots, fake_bot)
     VPN-транзитом (у него и «Сделать активным», и «❓ Роутер»)."""
     _, pi, pi2 = slots
     _slot1(services, pi); _slot2(services, pi2)
-    services.gateway_set_lan_subnets(2, "192.168.68.0/24")
+    services.agent.mark.set_lan_subnets(2, "192.168.68.0/24")
     services.db.gateway_update(2, lan_mode=1)
     cb, nav = _acb(fake_bot)
     await _thin(services)(sh.gw_slot_card, cb, GwSlotCB(action="card", slot=2), state=FakeState())
@@ -434,7 +435,7 @@ async def test_lan_mode_toggles_and_the_router_button_follows_it(services, slots
     сломал бы сеть): эталоны adm.gw.lan_yes и adm.gw.lan_yes.off."""
     _, pi, _ = slots
     _slot1(services, pi)
-    services.gateway_set_lan_subnets(1, "192.168.68.0/24")
+    services.agent.mark.set_lan_subnets(1, "192.168.68.0/24")
     monkeypatch.setattr(services, "gateway_resolver_addr", lambda gw: "")
     cb, nav = _acb(fake_bot)
     await _thin(services)(sh.gw_slot_lan_ask, cb, GwSlotCB(action="lan_ask", slot=1))
@@ -465,11 +466,11 @@ async def test_lan_mode_travels_in_the_bundle_and_the_channel_without_a_notifica
     from awgbot.domain import gwcfg
     _, pi, _ = slots
     _slot1(services, pi)
-    services.gateway_set_lan_subnets(1, "192.168.68.0/24")
+    services.agent.mark.set_lan_subnets(1, "192.168.68.0/24")
     monkeypatch.setattr(services, "gateway_resolver_addr", lambda g: "10.9.1.1" if g.lan_mode else "")
     env = services._lan_env(services.db.gateway(1))
     assert env["LAN_MODE"] == "0" and env["LAN_SUBNETS"] == "192.168.68.0/24" and env["RESOLVER"] == ""
-    services.gateway_set_lan_mode(1, True)
+    services.agent.gwpeers.set_lan_mode(1, True)
     env = services._lan_env(services.db.gateway(1))
     assert env["LAN_MODE"] == "1" and env["RESOLVER"] == "10.9.1.1"
     _snap_installed(services, 1)
@@ -479,15 +480,15 @@ async def test_lan_mode_travels_in_the_bundle_and_the_channel_without_a_notifica
         return eventkit.take(services)
     eventkit.take(services)
     assert drift() == []
-    services.gateway_set_lan_subnets(1, "192.168.1.0/24")
+    services.agent.mark.set_lan_subnets(1, "192.168.1.0/24")
     assert [e for e in drift() if e.kind == ev.evt_gateway_config_drift] == [], \
         "подсети едут каналом, а бот шлёт уведомление"
-    services.gateway_set_lan_mode(1, False)
+    services.agent.gwpeers.set_lan_mode(1, False)
     assert [e for e in drift() if e.kind == ev.evt_gateway_config_drift] == [], \
         "режим едет каналом, а бот шлёт уведомление"
     monkeypatch.setattr(services, "gwcfg_link_conf", lambda gw, env: "")
     doc = services.gwcfg_doc(services.db.gateway(1))
-    services.gwcfg_ack_in(1, gwcfg.ack_build(doc["gen"], doc["hash"], failed={"env": "exit 1"}))
+    chan(services).cfg.ack_in(1, gwcfg.ack_build(doc["gen"], doc["hash"], failed={"env": "exit 1"}))
     notes = [e for e in drift() if e.kind == ev.evt_gateway_config_drift]
     assert len(notes) == 1, notes
     text = eventto.shown(services, notes[0])
@@ -514,8 +515,8 @@ def test_peer_nets_are_prefixes_of_the_other_transit_slots(services, slots, monk
     store = _peer_conf(monkeypatch)
     _, pi, pi2 = slots
     _slot1(services, pi); _slot2(services, pi2)
-    services.gateway_set_lan_subnets(1, "192.168.1.0/24")
-    services.gateway_set_lan_subnets(2, "192.168.68.0/24")
+    services.agent.mark.set_lan_subnets(1, "192.168.1.0/24")
+    services.agent.mark.set_lan_subnets(2, "192.168.68.0/24")
     info = services.gateway_peer_nets_info()
     assert services.gateway_peer_nets(1) == [] and info == {"state": "few"}
     services.db.gateway_update(1, lan_mode=1)
@@ -527,7 +528,7 @@ def test_peer_nets_are_prefixes_of_the_other_transit_slots(services, slots, monk
         assert services.gateway_peer_nets(1) == ["10.241.0.0/16"] and services.gateway_peer_nets(2) == ["10.240.0.0/16"]
         info = services.gateway_peer_nets_info()
         assert info["state"] == "ok" and [n for _, _, n in info["pairs_named"]] == [["10.240.1.0/24"], ["10.241.68.0/24"]]
-    res = services.gateway_set_lan_subnets(2, "192.168.1.0/24")
+    res = services.agent.mark.set_lan_subnets(2, "192.168.1.0/24")
     assert res["kept"] == ["192.168.1.0/24"] and "conflict" not in res and "peer_others" not in res
     assert services.gateway_peer_nets(1) == ["10.241.0.0/16"], "подсети соседа префиксу не указ"
     assert [n for _, _, n in services.gateway_peer_nets_info()["pairs_named"]] == [["10.240.1.0/24"], ["10.241.1.0/24"]]
@@ -535,7 +536,7 @@ def test_peer_nets_are_prefixes_of_the_other_transit_slots(services, slots, monk
     assert env["PEER_LAN_NETS"] == "10.241.0.0/16"
     import pytest as _pt
     with _pt.raises(Exception, match="сначала выключи"):
-        services.gateway_set_lan_subnets(2, "")             # при включённом режиме без VPN подсети не убрать
+        services.agent.mark.set_lan_subnets(2, "")             # при включённом режиме без VPN подсети не убрать
 
 
 async def test_the_gateways_screen_has_no_peer_button_and_shows_the_line(services, slots, monkeypatch):
@@ -545,8 +546,8 @@ async def test_the_gateways_screen_has_no_peer_button_and_shows_the_line(service
     _peer_conf(monkeypatch)
     _, pi, pi2 = slots
     _slot1(services, pi); _slot2(services, pi2)
-    services.gateway_set_lan_subnets(1, "192.168.1.0/24")
-    services.gateway_set_lan_subnets(2, "192.168.68.0/24")
+    services.agent.mark.set_lan_subnets(1, "192.168.1.0/24")
+    services.agent.mark.set_lan_subnets(2, "192.168.68.0/24")
     text, markup = await sh.gateways_screen(services)
     assert not [b for row in _rows(markup) for b in row if "Связь подсетей" in b]
     assert "🔗 Связь подсетей появится, когда VPN-транзит будет включён хотя бы у двух шлюзов" in text, text
@@ -565,7 +566,7 @@ async def test_peer_nets_info_follows_the_transit_of_the_slots(services, slots, 
     _peer_conf(monkeypatch)
     _, pi, pi2 = slots
     _slot1(services, pi); _slot2(services, pi2)
-    services.gateway_set_lan_subnets(1, "192.168.1.0/24"); services.gateway_set_lan_subnets(2, "192.168.1.0/25")
+    services.agent.mark.set_lan_subnets(1, "192.168.1.0/24"); services.agent.mark.set_lan_subnets(2, "192.168.1.0/25")
     services.db.gateway_update(1, lan_mode=transit[0]); services.db.gateway_update(2, lan_mode=transit[1])
     assert services.gateway_peer_nets_info()["state"] == state
 
@@ -579,14 +580,14 @@ async def test_turning_transit_on_redraws_the_firewall_with_the_transit_links(se
     _peer_conf(monkeypatch)
     _, pi, pi2 = slots
     _slot1(services, pi); _slot2(services, pi2)
-    services.gateway_set_lan_subnets(1, "192.168.1.0/24"); services.gateway_set_lan_subnets(2, "192.168.68.0/24")
+    services.agent.mark.set_lan_subnets(1, "192.168.1.0/24"); services.agent.mark.set_lan_subnets(2, "192.168.68.0/24")
     services.db.gateway_update(1, lan_mode=1)
     for enabled in (True, False):
         monkeypatch.setattr(nftguard, "enabled", lambda e=enabled: e)
         before = fake_awg.fw_calls
-        services.gateway_set_lan_mode(2, True)
+        services.agent.gwpeers.set_lan_mode(2, True)
         assert fake_awg.fw_calls == before + 1 and fake_awg.fw_transit == ["awglink", "awglink2"]
-        services.gateway_set_lan_mode(2, False)
+        services.agent.gwpeers.set_lan_mode(2, False)
         assert fake_awg.fw_calls == before + 2 and fake_awg.fw_transit == ["awglink"]
 
 
@@ -679,7 +680,7 @@ async def test_transit_confirmation_carries_the_target_state(services, slots, fa
     _slot1(services, pi)
     calls = []
     monkeypatch.setattr(services.agent.gwpeers, "lan_mode", lambda slot, on: calls.append((slot, on)))
-    services.gateway_set_lan_subnets(1, "192.168.1.0/24")
+    services.agent.mark.set_lan_subnets(1, "192.168.1.0/24")
     cb, nav = _acb(fake_bot)
     await _thin(services)(sh.gw_slot_lan_yes, cb, GwSlotCB(action="lan_yes", slot=1, val="1"))
     assert calls == [(1, True)]

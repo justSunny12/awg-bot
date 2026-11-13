@@ -74,7 +74,7 @@ def test_removed_with_the_journal_and_before_it(world, services, tmp_path):
     world.slot(2, gw2)
     copy = world.take_copy(tmp_path / "c")
     services._run_link_script = lambda mode, env=None: None
-    services.gateway_remove(2)
+    services.agent.mark.remove_slot(2)
     journal = json.loads(services.db.get_state("gw_removed"))
     assert journal[-1]["slot"] == 2 and journal[-1]["link_gw_pub"] == "GWPUB2"
     assert _cases(_plan(world, copy)) == {1: "same", 2: "removed"}
@@ -152,7 +152,7 @@ def test_a_slot_removed_and_assigned_again_after_the_copy(world, services, tmp_p
     добавленный; копия настроек снятого новому не предлагается."""
     copy = world.take_copy(tmp_path / "c")
     services._run_link_script = lambda mode, env=None: None
-    services.gateway_remove(1)
+    services.agent.mark.remove_slot(1)
     other = services.add_device(world.admin.id, "Pi-новый").device_id
     world.slot(1, other, "GWPUB1-B", "VPSPUB1-B")
     p = _plan(world, copy)

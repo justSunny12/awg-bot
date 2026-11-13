@@ -16,6 +16,7 @@ import pytest
 from awgbot.common import config
 from awgbot.infra import awglock, updates
 from awgbot.util import timeutil
+from awgbot.domain.services.gwchannel.common import chan
 
 pytestmark = pytest.mark.integration
 
@@ -59,19 +60,19 @@ def test_a_network_failure_belongs_to_its_own_check(vps, monkeypatch):
     """Признак сбоя — у вызова, не у экземпляра: сбой чужой проверки в
     другом потоке не выдаёт себя за свой."""
     monkeypatch.setattr(updates, "list_releases", lambda **_: list(RELEASES))
-    assert vps.update_check()[1] is False
+    assert vps.agent.updates_self.check_pair()[1] is False
 
     def boom(**_):
         raise updates.UpdateError("GitHub не ответил")
     out = {}
     monkeypatch.setattr(updates, "list_releases", boom)
-    t = threading.Thread(target=lambda: out.update(r=vps.update_check()))
+    t = threading.Thread(target=lambda: out.update(r=vps.agent.updates_self.check_pair()))
     t.start()
     t.join(5)
     assert out["r"] == (None, True)
     monkeypatch.setattr(updates, "list_releases", lambda **_: list(RELEASES))
     vps.update_scan_failed = True                                # след чужой проверки на экземпляре
-    nxt, failed = vps.update_check()
+    nxt, failed = vps.agent.updates_self.check_pair()
     assert nxt.tag == "v3.4.2" and failed is False
 
 
@@ -112,4 +113,4 @@ def test_seen_is_touched_only_for_live_sessions_with_a_fresh_handshake(vps, make
     vps.db.set_state("gwlink_seen_2", _ago(days=3))
     ages["awglink2"] = 10
     vps.gwlink_seen_touch([2])
-    assert vps._gwlink_seen_recent(2, 3600) is False, "без сессии время не трогается — это была бы подделка"
+    assert chan(vps).seen_recent(2, 3600) is False, "без сессии время не трогается — это была бы подделка"

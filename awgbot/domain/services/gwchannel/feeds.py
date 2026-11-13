@@ -51,7 +51,3 @@ class FeedsMixin:
 
     def gwlink_lists_ack_in(self, slot_id: int, body: dict) -> None:
         chan(self).lists_ack_in(slot_id, body)
-
-    def gwlink_lists(self, slot_id: int) -> dict:
-        """Что шлюз ответил на последнюю доставку фидов: ok, hash, at, error."""
-        return chan(self).lists(slot_id)

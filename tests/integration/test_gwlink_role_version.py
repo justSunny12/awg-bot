@@ -94,7 +94,7 @@ async def test_new_subnets_reach_the_agent_with_the_next_role(services, link, pi
     уходят агенту следующим тактом доставки сами."""
     await _up(services, pi)
     await _until(lambda: pi["agent"].lan_virtual())
-    services.gateway_set_lan_subnets(1, "192.168.1.0/24 192.168.2.0/24")
+    services.agent.mark.set_lan_subnets(1, "192.168.1.0/24 192.168.2.0/24")
     await link.deliver_all()
     await _until(lambda: pi["agent"].lan_virtual() != ["10.240.68.0/24"])
     assert pi["agent"].lan_virtual() == ["10.240.1.0/24", "10.240.2.0/24"]

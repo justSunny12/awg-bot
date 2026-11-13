@@ -15,6 +15,7 @@ import pytest
 from awgbot.domain import gwcfg
 
 from tests.integration import test_gwcfg_delivery as _d
+from awgbot.domain.services.gwchannel.common import chan
 
 pytestmark = pytest.mark.integration
 host, slot = _d.host, _d.slot
@@ -42,16 +43,16 @@ def test_the_v420_agent_print_without_the_peer_name_is_not_a_difference(services
     doc = _doc(services, slot, sec)
     old = gwcfg.reserve_print({**sec, "peer_name": ""})
     assert old != doc["prints"]["reserve"], "условие: отпечатки агента 4.2.0 и сервера разные"
-    assert "reserve" not in services.gwcfg_diff(slot, doc, _d._have(services, reserve=old))
+    assert "reserve" not in chan(services).cfg.diff(slot, doc, _d._have(services, reserve=old))
 
 
 def test_the_full_print_of_the_new_agent_is_not_a_difference(services, slot):
     doc = _doc(services, slot, _section())
-    assert "reserve" not in services.gwcfg_diff(slot, doc, _d._have(services, reserve=doc["prints"]["reserve"]))
+    assert "reserve" not in chan(services).cfg.diff(slot, doc, _d._have(services, reserve=doc["prints"]["reserve"]))
 
 
 def test_another_section_on_the_gateway_is_still_a_difference(services, slot):
     doc = _doc(services, slot, _section(move=3))
     stale = gwcfg.reserve_print({**_section(move=2), "peer_name": ""})
-    assert "reserve" in services.gwcfg_diff(slot, doc, _d._have(services, reserve=stale)), \
+    assert "reserve" in chan(services).cfg.diff(slot, doc, _d._have(services, reserve=stale)), \
         "раздел другого номера переезда принят за совпадение"

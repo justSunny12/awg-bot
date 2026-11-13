@@ -27,9 +27,6 @@ class CfgTokenMixin:
     def _cfg_env_path() -> str:
         return os.environ.get("AWG_BOT_ENV", "/etc/awg-bot/env")
 
-    def cfg_token_print(self) -> str:
-        return gw(self).cfg.token_print()
-
     @staticmethod
     def _cfg_token_getme(token: str) -> tuple[str, int]:
         """("ok", id) | ("bad", 0) — Telegram токен не принял | ("net", 0) — не ответил."""

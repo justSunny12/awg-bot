@@ -262,7 +262,7 @@ def test_migration_pending_pages_show_everyone_once(services, mig, n, total):
     """«🚚 Ещё не переехали»: подсказка «Каждому нужно заново получить
     конфигурацию» — на каждой странице, иначе на второй непонятно, что делать."""
     _running(services, n)
-    rows = services.migration_pending()
+    rows = services.agent.migration._pending()
     pgs = _walk(lambda p: texts.migration_pending_page(rows, page=p))
     assert len(pgs) == total, f"{n} устройств — {len(pgs)} страниц, ждали {total}"
     assert _glued(pgs, r"Тел (\d\d)") == _expect(n), "устройства потеряны или повторены на стыке"
@@ -276,7 +276,7 @@ def test_migration_orphans_pages_show_everyone_once(services, mig, n, total):
     now = int(timeutil.now().timestamp())
     for twin in services.db.twins_by_origin().values():
         services.db.update_device_fields(twin, last_handshake=now)
-    services.migration_cancel()
+    services.agent.migration._cancel()
     rows = services.migration_orphan_rows()
     assert len(rows) == n
     pgs = _walk(lambda p: texts.migration_orphans_page(rows, page=p))

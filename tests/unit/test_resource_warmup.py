@@ -17,10 +17,10 @@ import pytest
 
 from awgbot.common import settings
 from awgbot.domain.gateway.base import GwStatus
-from awgbot.domain.gateway.monitor import MonitorMixin
 from awgbot.infra import hostmetrics as hm
 from awgbot.proto import events as ev
 from tests import eventkit
+from awgbot.domain.gateway.agentports_host import module
 
 pytestmark = pytest.mark.unit
 
@@ -94,7 +94,7 @@ def _gw_tick(warmup: bool | None) -> list[str]:
     if warmup is not None:
         stub.__dict__["_cpu_warmup"] = warmup
     st = GwStatus(link_up=True, handshake_age=1.0, cpu=99.0, ram=99.0, disk=99.0, temp=50.0)
-    MonitorMixin._tick_alerts(stub, st, 5)
+    module(stub, 'mon').tick_alerts(st, 5)
     assert "_cpu_warmup" not in stub.__dict__, "отметка прогрева пережила свой такт"
     return keys + [k.removeprefix("gwst_hi_") for k in db if k.startswith("gwst_hi_")]
 

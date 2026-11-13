@@ -367,11 +367,11 @@ def test_the_peer_slot_gets_its_table_rule_and_clamp_and_loses_them(rf, monkeypa
     part = next(m for m in routing._PARTS if "ensure_policy" in vars(m))
     monkeypatch.setattr(part, "ensure_policy", lambda active_iface="", slots=(): laid.append(list(slots)))
     _ready(rf)
-    assert (V, "awgpair") in rf.gateway_slots_policy()
+    assert (V, "awgpair") in rf.agent.mark.slots_policy()
     assert laid and (V, "awgpair") in laid[-1], "таблица 129, правило метки и MSS-кламп слоту не ставятся"
     rp.peer_rfp(rf, offer=False, why="off")
     rp.ticks(rf, 2)
-    assert (V, "awgpair") not in rf.gateway_slots_policy()
+    assert (V, "awgpair") not in rf.agent.mark.slots_policy()
     assert ("drop", V) in rf.slot_policy, "таблица 129 и правило метки пережили пропажу слота"
 
 

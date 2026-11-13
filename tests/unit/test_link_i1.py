@@ -46,20 +46,20 @@ def _caps(services, n: int) -> None:
 @pytest.mark.parametrize("line", [f"#I1 = {I1}", f"I1 = {I1}", f"# I1 = {I1}"])
 def test_the_value_is_the_client_line_byte_for_byte(services, monkeypatch, line):
     _client(monkeypatch, AWG1.replace(f"#I1 = {I1}", line))
-    assert services.gateway_client_i1() == (True, I1)
+    assert services.agent.rekey.client_i1() == (True, I1)
 
 
 @pytest.mark.parametrize("text", [AWG1.replace(f"#I1 = {I1}\n", ""), AWG1.replace(f"#I1 = {I1}", "#I1 =")])
 def test_no_line_or_an_empty_one_is_no_i1(services, monkeypatch, text):
     _client(monkeypatch, text)
-    assert services.gateway_client_i1() == (True, "")
+    assert services.agent.rekey.client_i1() == (True, "")
 
 
 def test_an_unreadable_interface_is_not_no_i1(services, monkeypatch):
     def boom(**_):
         raise awg.AwgError("нет интерфейса")
     monkeypatch.setattr(awg, "read_server_params", boom)
-    assert services.gateway_client_i1() == (False, "")
+    assert services.agent.rekey.client_i1() == (False, "")
 
 
 def test_every_slot_gets_the_same_value(services, slot, vps, monkeypatch):
@@ -69,7 +69,7 @@ def test_every_slot_gets_the_same_value(services, slot, vps, monkeypatch):
     env = [env for mode, env in vps.runs if mode == "--rekey-stage"][0]
     gws = services.db.gateways()
     assert env["LINK_I1"] == I1
-    assert {services._rekey_i1_for(gw, "i1") for gw in gws} == {I1}, "у слотов разный I1"
+    assert {services.agent.rekey.i1_for(gw, "i1") for gw in gws} == {I1}, "у слотов разный I1"
 
 
 def test_without_a_client_i1_the_link_goes_without_one_and_the_card_says_so(services, slot, vps, monkeypatch):
@@ -95,7 +95,7 @@ def test_a_changed_client_i1_plans_a_rekey_for_every_slot_with_another(services,
     have = {1: I1, 2: "<b 0x01>"}
     monkeypatch.setattr(services, "gateway_link_i1", lambda gw: (True, have[gw.id]))
     services.gateway_i1_tick()
-    assert services.gateway_i1_plan(1) == {} and services.gateway_i1_plan(2).get("want") == I1
+    assert services.agent.rekey.plan(1) == {} and services.agent.rekey.plan(2).get("want") == I1
     _client(monkeypatch, AWG1.replace(I1, "<b 0x02>"))       # I1 сервера сменили на хосте
     services.gateway_i1_tick()
-    assert services.gateway_i1_plan(1).get("want") == "<b 0x02>" and services.gateway_i1_plan(2).get("want") == "<b 0x02>"
+    assert services.agent.rekey.plan(1).get("want") == "<b 0x02>" and services.agent.rekey.plan(2).get("want") == "<b 0x02>"

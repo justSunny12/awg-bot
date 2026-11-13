@@ -24,6 +24,7 @@ from awgbot.infra.db import Database
 from awgbot.util import timeutil
 from tests.unit.test_gwownlists import _canon, _Host
 from tests.unit.test_gwservices import H_NAS, NAS, _Peer
+from awgbot.domain.gateway.agentports_host import module
 
 OWN, SVC = GatewayServices._OWN_NUDGE_KEY, GatewayServices._SVC_NUDGE_KEY
 AFTER = GatewayServices._NUDGE_AFTER_S
@@ -74,7 +75,7 @@ def agent(tmp_path, monkeypatch):
 
 
 def _due(agent, key: str) -> bool:
-    return agent._nudge_due(key)
+    return module(agent, 'own').nudge_due(key)
 
 
 # ── интервалы ────────────────────────────────────────────────────────────────
@@ -82,7 +83,7 @@ def _due(agent, key: str) -> bool:
 def test_a_fresh_refusal_is_not_nudged_before_the_interval(agent, clock):
     """Первые десять минут после отказа — ни одной просьбы: поломку ещё не
     починили, а просьба сразу дала бы тот же отказ."""
-    agent._nudge_note(OWN, FULL)
+    module(agent, 'own').nudge_note(OWN, FULL)
     for t in (0, 60, AFTER - 1):
         clock.at(t)
         assert _due(agent, OWN) is False, f"просьба через {t} с после отказа"
@@ -93,7 +94,7 @@ def test_a_fresh_refusal_is_not_nudged_before_the_interval(agent, clock):
 def test_after_a_nudge_the_next_one_waits_a_full_interval(agent, clock):
     """Просьба ушла, сервер повторил, отказ тот же — следующая не раньше
     интервала: иначе на каждом тике по пакету в туннель."""
-    agent._nudge_note(OWN, FULL)
+    module(agent, 'own').nudge_note(OWN, FULL)
     clock.at(AFTER)
     assert _due(agent, OWN) is True
     for t in (AFTER, AFTER + 1, 2 * AFTER - 1):
@@ -107,9 +108,9 @@ def test_after_a_nudge_the_next_one_waits_a_full_interval(agent, clock):
 def test_the_same_refusal_again_does_not_restart_the_wait(agent, clock):
     """Сервер повторил, шлюз ответил тем же — отсчёт «с какого момента
     отказ» не сдвигается: иначе повтор откладывал бы повтор бесконечно."""
-    agent._nudge_note(OWN, FULL)
+    module(agent, 'own').nudge_note(OWN, FULL)
     clock.at(AFTER - 100)
-    agent._nudge_note(OWN, FULL)
+    module(agent, 'own').nudge_note(OWN, FULL)
     clock.at(AFTER)
     assert _due(agent, OWN) is True, "тот же отказ перезапустил ожидание"
 
@@ -117,11 +118,11 @@ def test_the_same_refusal_again_does_not_restart_the_wait(agent, clock):
 def test_a_different_refusal_restarts_the_wait(agent, clock):
     """Отказ сменился (диск почистили, но стал только для чтения) — новая
     поломка, новый отсчёт; прошлая просьба не в счёт."""
-    agent._nudge_note(OWN, FULL)
+    module(agent, 'own').nudge_note(OWN, FULL)
     clock.at(AFTER)
     assert _due(agent, OWN) is True
     clock.at(AFTER + 100)
-    agent._nudge_note(OWN, "ошибка записи файла: диск только для чтения")
+    module(agent, 'own').nudge_note(OWN, "ошибка записи файла: диск только для чтения")
     clock.at(2 * AFTER + 99)
     assert _due(agent, OWN) is False, "новая поломка — просьба раньше интервала от её начала"
     clock.at(2 * AFTER + 100)
@@ -131,8 +132,8 @@ def test_a_different_refusal_restarts_the_wait(agent, clock):
 def test_a_success_clears_the_nudge(agent, clock):
     """Применилось — просьба снята: ни одного пакета ни через интервал, ни
     через сутки."""
-    agent._nudge_note(OWN, FULL)
-    agent._nudge_note(OWN, "")
+    module(agent, 'own').nudge_note(OWN, FULL)
+    module(agent, 'own').nudge_note(OWN, "")
     assert (agent.db.get_state(OWN) or "") == "", "ключ просьбы пережил успех"
     for t in (AFTER, 86400):
         clock.at(t)
@@ -149,7 +150,7 @@ def test_a_refusal_for_the_old_plumbing_is_never_nudged(agent, clock, err):
     """Обвязка старого образца — не поломка: отложенное повторяется само на
     тике (own_retry / services_retry). Просьба к серверу дала бы второй повтор
     того же — и лишний пакет в туннеле."""
-    agent._nudge_note(OWN, err)
+    module(agent, 'own').nudge_note(OWN, err)
     for t in (AFTER, 10 * AFTER, 86400):
         clock.at(t)
         assert _due(agent, OWN) is False, f"просьба при отложенном из-за обвязки ({t} с)"
@@ -168,8 +169,8 @@ def test_a_refusal_that_is_not_a_breakage_is_never_nudged(agent, clock, err):
     """Просьба — только при поломке на шлюзе («ошибка записи файла…»):
     остальные отказы от повтора того же канона не пройдут, а просьба раз в
     10 минут — вечный маячок в туннеле и перезапись файлов на шлюзе."""
-    agent._nudge_note(OWN, err)
-    agent._nudge_note(SVC, err)
+    module(agent, 'own').nudge_note(OWN, err)
+    module(agent, 'own').nudge_note(SVC, err)
     for t in (AFTER, 10 * AFTER, 86400):
         clock.at(t)
         assert _due(agent, OWN) is False and _due(agent, SVC) is False, f"просьба при «{err}» ({t} с)"

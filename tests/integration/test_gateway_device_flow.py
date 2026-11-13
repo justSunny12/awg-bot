@@ -174,11 +174,11 @@ def test_remove_unmarks_rekeys_and_disables_routing(gw, services, monkeypatch):
     _slot1(services, pi.device_id)
     store = {}
     monkeypatch.setattr(settings, "set_value", lambda k, v: store.__setitem__(k, v) or [k])
-    prev = services.gateway_remove()
+    prev = services.agent.mark.remove_slot()
     assert prev.id == pi.device_id and _gw_dev_id(services) is None
     assert store.get("app.routing.enabled") is False
     assert services.modes == ["--rekey"], "прежняя машина теряет линк сама"
-    assert services.gateway_remove() is None and services.modes == ["--rekey"]
+    assert services.agent.mark.remove_slot() is None and services.modes == ["--rekey"]
 
 
 def test_migration_hands_the_flag_to_the_twin(services, fake_awg, make_active_client, monkeypatch):

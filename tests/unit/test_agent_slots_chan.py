@@ -32,6 +32,7 @@ from tests import eventkit
 from awgbot.proto.dispatch import Dispatcher, Session
 from awgbot.proto.frame import Meta, Request
 from tests.slotschanstand import PUB, PUB2, T0, Stand
+from awgbot.domain.services.gwchannel.common import chan
 
 pytestmark = pytest.mark.unit
 
@@ -431,4 +432,4 @@ def test_a_mixin_without_an_agent_runs_over_its_own_base(tmp_path):
     obj = type("_On", (OwnListsMixin,), {"db": Db()})()
     obj.gwlink_own_hello_in(2, True)
     assert obj.db.state == {"gwlink_own_cap_2": "1"}
-    assert obj.gwlink_own_canon()["gen"] == json.loads(obj.db.state["gwlink_own_lists"])["gen"]
+    assert chan(obj).own_canon()["gen"] == json.loads(obj.db.state["gwlink_own_lists"])["gen"]

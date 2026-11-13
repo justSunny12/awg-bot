@@ -48,6 +48,7 @@ from tests.protokit import sock_dir
 from tests.unit import test_gw_cfg_apply as _apply
 from tests.unit import test_gw_id1_admin as _id1
 from tools import agentcli, ask, call, repair
+from awgbot.domain.gateway.agentmods import gw
 
 pytestmark = pytest.mark.integration
 
@@ -213,7 +214,7 @@ class _AnsweredMeanwhile(_Tty):
         self.s = s
 
     def readline(self, *a: Any) -> str:
-        assert self.s.cfg_answer("admin", False)["ok"]
+        assert gw(self.s).cfg.answer("admin", False)["ok"]
         return super().readline(*a)
 
 

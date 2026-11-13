@@ -45,7 +45,7 @@ def _stand(fleet, *, online: bool = True):
     fleet.mp.setattr(config, "INSTALLED_VERSION", "4.0.0")
     fleet.releases(rel("v3.4.0", both=True), rel("v4.0.0", both=True), rel("v4.0.1", both=True))
     fleet.slot(1, "3.4.0", online=online)
-    fleet.s.fleet_slot_set(1, {"id": "c0ffee11", "run": "", "target": "v4.0.0", "prev": "v3.4.0",
+    fleet.s.agent.fleet.slot_set(1, {"id": "c0ffee11", "run": "", "target": "v4.0.0", "prev": "v3.4.0",
                                "state": "sent", "step": "", "error": "", "why": "catchup", "hold": False,
                                "at": fleet_order._now_iso(), "digest": "", "tries": 0})
     assert fleet.start("v4.0.1") == "", "ход не начался"
@@ -131,7 +131,7 @@ def test_an_unread_release_cache_is_noted_once_and_the_run_resumes_when_it_is_ba
     fleet.releases(rel("v4.0.0", both=True), rel("v4.0.1", both=True))
     fleet.slot(1, "4.0.0")
     assert fleet.start("v4.0.1") == ""
-    fleet.s._update_store([], {})                              # кэш выпусков пуст
+    fleet.s.agent.updates_self.store([], {})                              # кэш выпусков пуст
     with caplog.at_level(logging.INFO, logger=LOGGER):
         out = fleet.tick()
         assert out.server == "" and fleet.run()["steps"] == []

@@ -30,7 +30,7 @@ def slot(services, fake_awg, fake_routing, make_active_client, monkeypatch):
     admin = make_active_client(name="Админ", tg_id=ADMIN, device_limit=0)
     pi = services.add_device(admin.id, "NASPi")
     services.db.gateway_add(pi.device_id, "awglink", 443, "10.99.99.0/30", slot_id=1)
-    services.gateway_set_lan_subnets(1, "192.168.68.0/24")
+    services.agent.mark.set_lan_subnets(1, "192.168.68.0/24")
     monkeypatch.setattr(services, "gateway_resolver_addr", lambda g: "10.9.1.1" if g.lan_mode else "")
     monkeypatch.setattr(services, "_run_link_script", lambda mode, env=None: None)
     monkeypatch.setattr(config, "ROUTING_ENABLED", True)

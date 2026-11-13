@@ -20,6 +20,7 @@ from tests import eventkit
 from tests.unit import _link_txn_common as _c
 from tests.unit import test_gwlink_rekey as _vps
 from tests.unit._link_txn_common import _msg, _next_conf
+from awgbot.domain.gateway.agentmods import gw
 
 pytestmark = pytest.mark.integration
 
@@ -67,7 +68,7 @@ def caps(services, n: int, *extra: str, rekey2: bool = True) -> None:
 def _due(server, clock):
     """План составлен — момент его попытки: не раньше 30 минут и не позже 6 часов."""
     server.gateway_i1_tick()
-    plan = server.gateway_i1_plan(1)
+    plan = server.agent.rekey.plan(1)
     from awgbot.util import timeutil
     wait = timeutil.elapsed(timeutil.now(), timeutil.parse_iso(plan["next_at"]))
     assert 30 * 60 - 5 <= wait <= 6 * HOUR + 5, wait
@@ -91,14 +92,14 @@ def test_auto_i1_goes_without_a_question_and_commits_by_hello(server, vps, clock
     assert res["notes"] == [] and [e.urgency for e in done] == ["silent"], "итог смены без вопроса — со звуком"
     assert wgconf.parse(vps.gw.read_text(encoding="utf-8")).get("Interface", "I1") == I1
     server.gateway_i1_tick()
-    assert server.gateway_i1_plan(1) == {}, "план пережил вставший I1"
+    assert server.agent.rekey.plan(1) == {}, "план пережил вставший I1"
 
 
 def test_the_agent_takes_auto_i1_without_asking(svc, host):
     conf, _, _ = _next_conf(host)
     res = svc.rekey_next_in({**_msg(conf), "auto": "i1"})
     assert res["reply"]["state"] == "ready" and not res["ask"], "смена без вопроса спросила человека"
-    assert svc.rekey_question() is None
+    assert gw(svc).cfg.rekey.question() is None
     res = svc.rekey_next_in({**_msg(conf, "b1b2c3d4e5f6"), "auto": "evil"})
     assert res["ask"] and res["reply"]["state"] == "asked", "неизвестный auto — без вопроса"
 
@@ -114,13 +115,13 @@ def test_a_failed_attempt_returns_and_retries_daily_and_after_three_the_card_say
         rekey = [e.name for e in eventkit.take(server) if e.kind.startswith("evt_gateway_rekey")]
         assert notes == [] and rekey == [], "отказ смены без вопроса — уведомлением"
         server.gateway_i1_tick()
-        plan = server.gateway_i1_plan(1)
+        plan = server.agent.rekey.plan(1)
         assert plan["tries"] == n and not plan.get("rid")
         from awgbot.util import timeutil
         wait = timeutil.elapsed(timeutil.now(), timeutil.parse_iso(plan["next_at"]))
         assert 24 * HOUR * 0.6 - 5 <= wait <= 24 * HOUR * 1.4 + 5
         assert server.gateway_i1_tick()[0] == [], "повтор раньше суток"
-        server._rekey_save(1, {})                         # строка отказа прошла
+        server.agent.rekey.save(1, {})                         # строка отказа прошла
         clock.at(clock.shift + 24 * HOUR * 1.4 + 10)
         if n < 3:
             assert server.gateway_i1_line(1) is None
@@ -189,13 +190,13 @@ def test_a_failure_after_the_switch_counts_as_a_try(server, vps, clock):
     _due(server, clock)
     rid = _switched(server, vps)
     assert server.gateway_i1_tick()[0] == []
-    plan = server.gateway_i1_plan(1)
+    plan = server.agent.rekey.plan(1)
     assert plan.get("rid") == rid and plan["tries"] == 0, "план стёрт до фиксации"
     clock.at(clock.shift + 200)
     server.gateway_rekey_tick()                               # 180 с без hello — прежние ключи
     assert server.gateway_rekey(1) == {}
     server.gateway_i1_tick()
-    plan = server.gateway_i1_plan(1)
+    plan = server.agent.rekey.plan(1)
     assert plan["tries"] == 1 and not plan.get("rid"), plan
     from awgbot.util import timeutil
     wait = timeutil.elapsed(timeutil.now(), timeutil.parse_iso(plan["next_at"]))
@@ -212,7 +213,7 @@ def test_the_slot_is_on_i1_only_after_the_hello(server, vps, clock, caplog):
         assert "на I1 интерфейса AWG сервера" not in caplog.text
         assert not server.gateway_rekey_hello(1, vps.session_key())["hold"] and server.gateway_rekey(1) == {}
         server.gateway_i1_tick()
-    assert server.gateway_i1_plan(1) == {} and "на I1 интерфейса AWG сервера" in caplog.text
+    assert server.agent.rekey.plan(1) == {} and "на I1 интерфейса AWG сервера" in caplog.text
 
 
 def test_a_refused_stage_is_a_failure_too(server, clock, monkeypatch):
@@ -225,7 +226,7 @@ def test_a_refused_stage_is_a_failure_too(server, clock, monkeypatch):
     monkeypatch.setattr(server, "gateway_rekey_stage", boom)
     for n in (1, 2, 3):
         assert server.gateway_i1_tick()[0] == []
-        assert server.gateway_i1_plan(1)["tries"] == n
+        assert server.agent.rekey.plan(1)["tries"] == n
         clock.at(clock.shift + 24 * HOUR * 1.4 + 10)
     from awgbot.domain.services.gateway_link.rekey_i1 import T_L1
     assert server.gateway_i1_line(1) == T_L1
@@ -236,18 +237,18 @@ def test_the_plan_goes_with_the_device(server):
     не наследует."""
     from awgbot.domain.services.gateway_link import slotkeys
     assert slotkeys.KEYS["gwlink_i1"].when == slotkeys.DEVICE
-    server._i1_plan_save(1, {"want": I1, "tries": 3, "next_at": "2026-10-01T00:00:00+03:00", "rid": "x"})
+    server.agent.rekey.plan_save(1, {"want": I1, "tries": 3, "next_at": "2026-10-01T00:00:00+03:00", "rid": "x"})
     server.gwlink_forget(1)
-    assert server.gateway_i1_plan(1) == {}
+    assert server.agent.rekey.plan(1) == {}
 
 
 def test_no_attempt_while_an_update_command_is_in_flight(server, clock):
     """Команда обновления шлюзу вне хода ещё в пути — тоже не начинаем."""
     server.gateway_i1_tick()
     clock.at(7 * HOUR)
-    server.fleet_slot_set(1, {"state": "sent", "tag": "v3.4.1"})
+    server.agent.fleet.slot_set(1, {"state": "sent", "tag": "v3.4.1"})
     assert server.gateway_i1_tick()[0] == [] and server.gateway_rekey(1) == {}
-    server.fleet_slot_set(1, {"state": "done", "tag": "v3.4.1"})
+    server.agent.fleet.slot_set(1, {"state": "done", "tag": "v3.4.1"})
     assert server.gateway_i1_tick()[0] == [1]
 
 
@@ -263,7 +264,7 @@ def test_a_failing_client_interface_read_is_not_retried_every_tick(server, monke
     for _ in range(5):
         assert server.gateway_i1_tick() == ([], [])
     assert calls["n"] == 1, "такт читал неотвечающий интерфейс каждый раз"
-    assert server.gateway_client_i1() == (False, "") and calls["n"] == 2
+    assert server.agent.rekey.client_i1() == (False, "") and calls["n"] == 2
 
 
 def test_t_l2_only_when_a_link_really_has_no_i1(server, vps, monkeypatch):

@@ -106,7 +106,7 @@ def test_no_main_slots_means_no_spare_and_no_routing_slots(services, monkeypatch
 
 def test_the_spare_policy_is_laid_for_its_link_too(two, monkeypatch):
     _guest(two, monkeypatch)
-    assert (SPARE, "awggr-n") in two.gateway_slots_policy(), "таблица и правило запасного слота не ставятся"
+    assert (SPARE, "awggr-n") in two.agent.mark.slots_policy(), "таблица и правило запасного слота не ставятся"
 
 
 # ── переключение на запасной и обратно ──────────────────────────────────────

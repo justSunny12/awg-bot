@@ -21,12 +21,6 @@ class OwnListsMixin:
     def gwlink_own_hello_in(self, slot_id: int, capable: bool) -> None:
         chan(self).own_hello_in(slot_id, capable)
 
-    def gwlink_own_canon(self) -> dict:
-        return chan(self).own_canon()
-
-    def _gwlink_own_upto(self, slot_id: int) -> list:
-        return chan(self).own_upto(slot_id)
-
     def gwlink_own_in(self, slot_id: int, run: str, events) -> bool:
         """События слота → канон. True — канон изменился."""
         return chan(self).own_in(slot_id, run, events)
@@ -38,18 +32,11 @@ class OwnListsMixin:
     def gwlink_own_ack_in(self, slot_id: int, body: dict) -> None:
         chan(self).own_ack_in(slot_id, body)
 
-    def gwlink_hello_ack_in(self, key: str, slot_id: int, digest: str) -> None:
-        """Агент назвал в hello отпечаток, совпавший с каноном: это подтверждение."""
-        chan(self).hello_ack_in(key, slot_id, digest)
-
     def gwlink_own_hello_ack(self, slot_id: int, digest: str) -> None:
         chan(self).own_hello_ack(slot_id, digest)
 
     def gwlink_peer_services_hello_ack(self, slot_id: int, digest: str) -> None:
         chan(self).peer_services_hello_ack(slot_id, digest)
-
-    def gwlink_own_ack(self, slot_id: int) -> dict:
-        return chan(self).own_ack(slot_id)
 
     def gwlink_own_card(self, gw) -> dict:
         """Строка карточки слота: числа канона и что с ним на шлюзе."""

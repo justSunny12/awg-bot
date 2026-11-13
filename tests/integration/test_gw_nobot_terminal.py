@@ -45,6 +45,7 @@ from tests.integration import _join_common as jc
 from tests.integration import test_gw_agent_socket as _sock
 from tests.integration import test_join_end_to_end as e2e
 from tools import agentcli, ask
+from awgbot.domain.services.gwchannel.common import chan
 
 pytestmark = pytest.mark.integration
 
@@ -79,7 +80,7 @@ def _snapshot(srv, gw) -> dict:
 
 
 def _card(srv) -> dict:
-    return srv.gwcfg_card(srv.db.gateway(1), srv.gwlink_snapshot(1))
+    return chan(srv).cfg.card(srv.db.gateway(1), srv.gwlink_snapshot(1))
 
 
 def _telegram(gw) -> list[str]:
@@ -101,9 +102,9 @@ def _joined_without_bot(srv, gw, monkeypatch) -> dict:
     аккаунт администратора: оба раздела — вопросом человеку на шлюзе.
     Возвращает ответ шлюза на документ."""
     srv.forget_gw_bot_token(1)                            # токена у сервера нет: выбрали «Без бота»
-    gw.join(srv.gwjoin_issue(no_bot=True)["command"])
+    gw.join(srv.agent.join.issue(no_bot=True)["command"])
     code = e2e._pair(srv, gw)
-    assert srv.gwjoin_code(1, srv.gwjoin(1)["id"], joinsas.show(code))["result"] == "ok"
+    assert srv.agent.join.code(1, srv.gwjoin(1)["id"], joinsas.show(code))["result"] == "ok"
     assert srv.gateway_bot_is_off(1), "верный код не записал решение «без бота»"
     e2e._keys(srv, gw)
     assert _telegram(gw) == [str(ADMIN)], "администратор из ответа сопряжения не назван"

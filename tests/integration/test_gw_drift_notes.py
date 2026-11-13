@@ -25,6 +25,7 @@ from awgbot.proto import events as ev
 from awgbot.util import gwlink, timeutil
 from tests import eventkit, eventto
 from tests.conftest import SH
+from awgbot.domain.services.gwchannel.common import chan
 
 pytestmark = pytest.mark.integration
 
@@ -45,8 +46,8 @@ def slot(services, fake_awg, fake_routing, make_active_client, monkeypatch):
     admin = make_active_client(name="Админ", tg_id=ADMIN, device_limit=0)
     pi = services.add_device(admin.id, "NASPi")
     services.db.gateway_add(pi.device_id, "awglink", 443, "10.99.99.0/30", slot_id=1)
-    services.gateway_set_lan_subnets(1, "192.168.68.0/24")
-    services.gateway_set_lan_mode(1, True)
+    services.agent.mark.set_lan_subnets(1, "192.168.68.0/24")
+    services.agent.gwpeers.set_lan_mode(1, True)
     monkeypatch.setattr(services, "gateway_resolver_addr", lambda g: "10.9.1.1" if g.lan_mode else "")
     monkeypatch.setattr(services, "_run_link_script", lambda mode, env=None: None)
     monkeypatch.setattr(config, "ROUTING_ENABLED", True)
@@ -81,7 +82,7 @@ def _refuse(services, error: str = "exit 1") -> None:
     сейчас (отпечаток документа — в ответе)."""
     from awgbot.domain import gwcfg
     doc = services.gwcfg_doc(services.db.gateway(1))
-    services.gwcfg_ack_in(1, gwcfg.ack_build(doc["gen"], doc["hash"], failed={"env": error}))
+    chan(services).cfg.ack_in(1, gwcfg.ack_build(doc["gen"], doc["hash"], failed={"env": error}))
 
 
 def _offline_for(services, days: float) -> None:
@@ -119,7 +120,7 @@ def test_a_delivery_in_flight_is_not_notified(services, slot):
     assert _said(services) == [], "доставка в пути, а бот уже шлёт уведомление"
     from awgbot.domain import gwcfg
     doc = services.gwcfg_doc(slot)
-    services.gwcfg_ack_in(1, gwcfg.ack_build(doc["gen"], doc["hash"], applied=["env"]))
+    chan(services).cfg.ack_in(1, gwcfg.ack_build(doc["gen"], doc["hash"], applied=["env"]))
     assert _said(services) == [], "шлюз ответил «ок», а бот шлёт уведомление"
 
 
@@ -362,16 +363,16 @@ def test_lan_subnets_take_only_the_three_private_ranges(services, fake_awg, fake
     bad = {"8.8.8.0/24": "частная", "198.18.0.0/15": "частная", "192.0.2.0/24": "частная",
            "100.64.0.0/10": "частная", "127.0.0.0/8": "частная", "192.168.1.5/32": "один адрес",
            "10.0.0.0/7": "частная", "10.0.0.0/8": "шире /16", "10.241.3.0/24": "в служебном пространстве сервера AWG"}
-    res = services.gateway_set_lan_subnets(1, "192.168.1.0/24 " + " ".join(bad))
+    res = services.agent.mark.set_lan_subnets(1, "192.168.1.0/24 " + " ".join(bad))
     assert res["kept"] == ["192.168.1.0/24"]
     reasons = {tok: why for tok, why in res["rejected"]}
     for tok, want in bad.items():
         assert want in reasons.get(tok, ""), (tok, reasons.get(tok))
-    res = services.gateway_set_lan_subnets(1, "192.168.1.0/24 192.168.0.0/16 172.16.5.0/24")
+    res = services.agent.mark.set_lan_subnets(1, "192.168.1.0/24 192.168.0.0/16 172.16.5.0/24")
     assert res["kept"] == ["192.168.1.0/24", "172.16.5.0/24"]
     assert any("пересекается" in why for _t, why in res["rejected"])
     assert "192.168.1.0/24" in fake_routing.lanmap
-    services.gateway_set_lan_subnets(1, "172.16.5.0/24")
+    services.agent.mark.set_lan_subnets(1, "172.16.5.0/24")
     assert "192.168.1.0/24" not in fake_routing.lanmap and "172.16.5.0/24 : 10.240.5.0/24" in fake_routing.lanmap
 
 
@@ -442,7 +443,7 @@ def _snap_cfg(services, bundle: dict, **over) -> None:
 
 def _cfg_refuse(services, failed: dict, *, digest: str | None = None, **extra) -> None:
     doc = services.gwcfg_doc(services.db.gateway(1))
-    services.gwcfg_ack_in(1, {"gen": doc["gen"], "hash": doc["hash"] if digest is None else digest,
+    chan(services).cfg.ack_in(1, {"gen": doc["gen"], "hash": doc["hash"] if digest is None else digest,
                               "applied": [], "failed": failed, **extra})
 
 
@@ -470,7 +471,7 @@ def test_a_cfg1_gateway_without_a_refusal_is_silent_whatever_drifts(services, cf
     assert services.gwlink_config_drift_items(cfg1), "сценарий без расхождения ничего не проверяет"
     assert _said(services) == [], "агенту с документом пришло уведомление без отказа"
     doc = services.gwcfg_doc(services.db.gateway(1))
-    services.gwcfg_ack_in(1, {"gen": doc["gen"], "hash": doc["hash"], "applied": ["env"]})
+    chan(services).cfg.ack_in(1, {"gen": doc["gen"], "hash": doc["hash"], "applied": ["env"]})
     assert _said(services) == [], "шлюз ответил «применено», а бот шлёт уведомление"
 
 
@@ -478,7 +479,7 @@ def test_a_cfg1_refusal_of_a_previous_document_is_not_notified(services, cfg1):
     """Шлюз отверг прежний документ, человек уже поправил подсети на ВПС.
     Старый отказ — не про новый документ: «не применил» сейчас было бы ложью."""
     _cfg_refuse(services, {"env": "exit 1"})
-    services.gateway_set_lan_subnets(1, "192.168.70.0/24")
+    services.agent.mark.set_lan_subnets(1, "192.168.70.0/24")
     _snap_cfg(services, _installed(services, lan_subnets="192.168.68.0/24"), env="0" * 16)
     assert _said(services) == [], "отказ на прежний документ сошёл за отказ на текущий"
     _cfg_refuse(services, {"env": "exit 1"})
@@ -515,10 +516,10 @@ def test_a_cfg1_temporary_refusal_is_not_a_refusal(services, cfg1):
     from awgbot.domain import gwcfg
     _snap_cfg(services, _installed(services, lan_subnets="192.168.1.0/24"), env="0" * 16)
     doc = services.gwcfg_doc(services.db.gateway(1))
-    services.gwcfg_ack_in(1, gwcfg.ack_build(doc["gen"], doc["hash"], retry=True,
+    chan(services).cfg.ack_in(1, gwcfg.ack_build(doc["gen"], doc["hash"], retry=True,
                                              failed={"env": "юнит обвязки ещё работает"}))
     assert _said(services) == [], "временный отказ агента принят за настоящий"
-    card = services.gwcfg_card(services.db.gateway(1), services.gwlink_snapshot(1))
+    card = chan(services).cfg.card(services.db.gateway(1), services.gwlink_snapshot(1))
     assert card["failed"] == {}, "карточка покажет «не применил — вернул прежнюю» на «повтори»"
 
 

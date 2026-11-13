@@ -17,12 +17,6 @@ class ServicesMixin:
         """Список SMB-серверов сети слота от его агента. True — изменился."""
         return chan(self).services_in(slot_id, items)
 
-    def gwlink_services(self, slot_id: int) -> list[dict]:
-        return chan(self).services(slot_id)
-
-    def _gwlink_seen_recent(self, slot_id: int, within_s: int) -> bool:
-        return chan(self).seen_recent(slot_id, within_s)
-
     def gwlink_peer_services_for(self, gw, allowed: list[str] | None = None) -> tuple[str, list[dict]]:
         """Что раздать слоту: (отпечаток, записи); пусто — («», [])."""
         return chan(self).peer_services_for(gw, allowed)

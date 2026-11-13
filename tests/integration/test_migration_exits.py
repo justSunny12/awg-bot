@@ -66,7 +66,7 @@ def test_pending_list_names_who_is_left(services, mig, make_active_client):
     services.migration_start()
     _seen(services, _twin(services, a.device_id).id, ago_days=0)
 
-    assert services.migration_pending() == [("Дима", "Ноут")]
+    assert services.agent.migration._pending() == [("Дима", "Ноут")]
 
 
 # ── выходы ───────────────────────────────────────────────────────────────────
@@ -81,7 +81,7 @@ def test_cancel_keeps_moved_peers_alive(services, mig, make_active_client):
     twin = _twin(services, dc.device_id)
     _seen(services, twin.id, ago_days=0)
 
-    moved = services.migration_cancel()
+    moved = services.agent.migration._cancel()
     assert moved == 1
     assert not services.migration_running()
     assert services.db.cohort_ids() == set()

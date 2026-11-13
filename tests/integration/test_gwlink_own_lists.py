@@ -38,6 +38,8 @@ from awgbot.runtime import linkclient, linkserver
 from awgbot.util import gwlink
 from tests.integration.test_gwlink_channel import _Gw, _free_port, _until
 from tests.integration.test_gwlink_services import _next
+from awgbot.domain.services.gwchannel.common import chan
+from awgbot.domain.gateway.agentports_host import module
 
 pytestmark = pytest.mark.integration
 
@@ -58,8 +60,8 @@ async def pair(services, make_active_client, monkeypatch):
     pi2 = services.add_device(admin.id, "Pi2")
     services.db.gateway_add(pi.device_id, "awglink", 443, "10.99.99.0/30", slot_id=1)
     services.db.gateway_add(pi2.device_id, "awglink2", 8443, "10.99.99.4/30", slot_id=2)
-    services.gateway_set_lan_subnets(1, "192.168.1.0/24")
-    services.gateway_set_lan_subnets(2, "192.168.68.0/24")
+    services.agent.mark.set_lan_subnets(1, "192.168.1.0/24")
+    services.agent.mark.set_lan_subnets(2, "192.168.68.0/24")
     services.db.gateway_update(1, lan_mode=1)
     services.db.gateway_update(2, lan_mode=1)
     monkeypatch.setattr(config, "SERVER_HOST", VPS)
@@ -126,7 +128,7 @@ def _own_sets(p, slot: int) -> int:
 def _canon(s) -> dict:
     """{домен: вид} канона на ВПС."""
     from awgbot.domain import gwownlists
-    return gwownlists.canon_items(s.gwlink_own_canon())
+    return gwownlists.canon_items(chan(s).own_canon())
 
 
 def _card(s, slot: int) -> dict:
@@ -257,13 +259,13 @@ async def test_a_replay_after_a_broken_session_is_not_merged_twice(pair):
     await _next(y, "own_set")
     await y.send("own_ev", {"run": "ry", "ev": [[1, "a.com", "del", False]]})
     assert await _until(lambda: "a.com" not in _canon(s))
-    ver = s.gwlink_own_canon()["ver"]
+    ver = chan(s).own_canon()["ver"]
     x2 = await _hello(pair, 1)
     await _next(x2, "own_set")
     await x2.send("own_ev", {"run": "rx", "ev": [[1, "a.com", "vpn", False]]})
     msg = await _next(x2, "own_set", 0.6)
     assert "a.com" not in _canon(s), "повтор после обрыва воскресил удалённый домен"
-    assert s.gwlink_own_canon()["ver"] == ver
+    assert chan(s).own_canon()["ver"] == ver
     assert msg is None or msg["upto"] == ["rx", 1]
     await x2.close(); await y.close()
 
@@ -272,7 +274,7 @@ def test_two_gateways_merging_at_once_lose_nothing(pair):
     """События двух слотов разбираются в разных потоках: без блокировки и
     транзакции чтение-правка-запись канона теряла бы правки друг друга."""
     s = pair.services
-    s.gwlink_own_canon()
+    chan(s).own_canon()
     errors: list[BaseException] = []
 
     def feed(slot: int) -> None:
@@ -288,7 +290,7 @@ def test_two_gateways_merging_at_once_lose_nothing(pair):
         t.join()
     assert errors == []
     assert len(_canon(s)) == 80, f"потеряны правки при параллельном слиянии: {len(_canon(s))} из 80"
-    assert s.gwlink_own_canon()["ver"] == 80
+    assert chan(s).own_canon()["ver"] == 80
 
 
 def test_the_first_edit_on_a_fresh_server_creates_the_canon_without_hanging(pair):
@@ -319,13 +321,13 @@ def test_two_threads_create_one_generation(pair, monkeypatch):
         return f"{next(n):0{2 * k}x}"
     monkeypatch.setattr(gwchannel.own.secrets, "token_hex", slow_token)
     gens: list[str] = []
-    threads = [threading.Thread(target=lambda: gens.append(s.gwlink_own_canon()["gen"])) for _ in range(4)]
+    threads = [threading.Thread(target=lambda: gens.append(chan(s).own_canon()["gen"])) for _ in range(4)]
     for t in threads:
         t.start()
     for t in threads:
         t.join(5)
     assert len(gens) == 4 and len(set(gens)) == 1, f"поколений создано несколько: {gens}"
-    assert s.gwlink_own_canon()["gen"] == gens[0]
+    assert chan(s).own_canon()["gen"] == gens[0]
 
 
 def test_a_slot_without_lan_mode_is_off_and_the_canon_is_not_even_created(pair):
@@ -343,7 +345,7 @@ def test_an_ack_is_stored_as_json_with_foreign_fields_cleaned(pair):
     s = pair.services
     s.gwlink_own_ack_in(1, {"ok": False, "hash": "<b>" + "ab" * 32 + "</b>", "n": "много",
                             "error": "dnsmasq\n  отверг\tсписки"})
-    ack = s.gwlink_own_ack(1)
+    ack = chan(s).own_ack(1)
     assert ack["ok"] is False and ack["n"] == 0 and ack["error"] == "dnsmasq отверг списки", ack
     assert set(ack["hash"]) <= set("0123456789abcdef") and len(ack["hash"]) <= 64, ack
     assert ack["at"], "время ответа не записано"
@@ -371,7 +373,7 @@ def test_an_ack_in_the_old_text_format_reads_as_no_answer(pair):
     s = pair.services
     digest, _ = s.gwlink_own_for(s.db.gateway(1))
     s.db.set_state(s._gwlink_key(s._GWLINK_OWN_ACK_KEY, 1), f"ok {digest} 0 2026-09-20T10:00:00+03:00")
-    assert s.gwlink_own_ack(1) == {}
+    assert chan(s).own_ack(1) == {}
     assert _card(s, 1)["state"] in ("pending", "offline"), _card(s, 1)
 
 
@@ -594,7 +596,7 @@ async def test_a_second_button_in_the_same_run_also_reaches_the_canon(pair, pi):
         assert ok, out
         await linkclient.own_changed(a)
         assert await _until(lambda: d in _canon(s), timeout=3), (
-            f"правка {d} не вошла в канон: события {pair.ev}, upto {s._gwlink_own_upto(1)}")
+            f"правка {d} не вошла в канон: события {pair.ev}, upto {chan(s).own_upto(1)}")
         assert await _until(lambda: a.own_status()[0]["state"] == "synced", timeout=3), a.own_status()[0]
 
 
@@ -642,7 +644,7 @@ async def test_an_offline_edit_and_a_restart_reach_the_canon_on_connect(pair, pi
     assert info["state"] == "no_link", info
     assert checks[0].detail == "ждут синхронизации (1 правка): нет связи с сервером AWG", checks[0].detail
     restarts = pi.host.restarts()
-    old_run = a._own_run_id()
+    old_run = module(a, 'own').run_id()
     # перезапуск агента: новый процесс — новая метка (атрибут класса — через
     # monkeypatch, чтобы метка не перетекла в соседние тесты)
     monkeypatch.setattr(type(a), "_own_run", "")
@@ -684,7 +686,7 @@ async def test_a_server_restored_from_an_old_copy_gets_the_lists_back_as_init(pa
     """ВПС восстановлен из копии, где канон старше: шлюз не принимает его на
     веру, а присылает свой список init — канон снова полон."""
     s = pair.services
-    old = s.gwlink_own_canon()
+    old = chan(s).own_canon()
     _seed(s, {"a.com": "vpn", "b.ru": "ru"})
     a = pi.agent()
     c = await pi.up(a)

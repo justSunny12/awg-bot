@@ -220,9 +220,9 @@ def test_a_failed_i1_read_is_remembered_across_a_second_build(services, slot, mo
         reads.append(1)
         raise awg.AwgError("DUMMY-no-interface")
     monkeypatch.setattr(awg, "read_server_params", refuse)
-    assert services.gateway_client_i1(cached=True) == (False, "")
+    assert services.agent.rekey.client_i1(cached=True) == (False, "")
     _rebuild(services)
-    assert services.gateway_client_i1(cached=True) == (False, "")
+    assert services.agent.rekey.client_i1(cached=True) == (False, "")
     assert len(reads) == 1, "после второй сборки такт снова зовёт exec без выдержки"
 
 
@@ -244,9 +244,9 @@ def test_the_startup_revert_happens_once_per_process_across_a_second_build(servi
 def test_the_previous_methods_answer_a_missing_slot_as_before(services, slot):
     """Прежние методы: снятие — тихо «ничего», подпись и предпочтение — отказ словами
     прежнего класса, не причиной договора."""
-    assert services.gateway_remove(9) is None
+    assert services.agent.mark.remove_slot(9) is None
     with pytest.raises(ServiceError) as label:
-        services.gateway_set_label(9, "x")
+        services.agent.mark.set_label(9, "x")
     with pytest.raises(ServiceError) as prefer:
         services.gateway_set_preferred(9)
     with pytest.raises(ServiceError) as plain:

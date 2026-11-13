@@ -64,7 +64,7 @@ def _foreign_command(fleet):
     fleet.mp.setattr(config, "INSTALLED_VERSION", "4.0.0")
     fleet.releases(rel("v3.4.0", both=True), rel("v4.0.0", both=True), rel("v4.0.1", both=True))
     fleet.slot(1, "3.4.0")
-    fleet.s.fleet_slot_set(1, {"id": "c0ffee11", "run": "", "target": "v4.0.0", "prev": "v3.4.0",
+    fleet.s.agent.fleet.slot_set(1, {"id": "c0ffee11", "run": "", "target": "v4.0.0", "prev": "v3.4.0",
                                "state": "sent", "step": "", "error": "", "why": "catchup", "hold": False,
                                "at": fleet_order._now_iso(), "digest": "", "tries": 0})
     assert fleet.start("v4.0.1") == ""
@@ -212,7 +212,7 @@ def test_the_tick_answers_with_commands_of_the_contract(fleet):
     out = _part(fleet).fleet_tick()
     assert isinstance(out, FleetOut) and out.server == "apply" and out.step is not None
     assert out.step.tag == "v3.5.0" and out.step.sha256 == rel("v3.5.0", both=True).sha256 and out.step.generation == 1
-    fleet.s.fleet_server_act(fleet_order.FleetOut(server="apply", step=fleet.s.fleet_release_of("v3.5.0")))
+    fleet.s.fleet_server_act(fleet_order.FleetOut(server="apply", step=fleet.s.agent.fleet.release_of("v3.5.0")))
     fleet.server("3.5.0")
     out = _part(fleet).fleet_tick()
     st = fleet.st(1)
@@ -308,7 +308,7 @@ def test_plan_card_progress_delivered_message_and_slot_drop(fleet):
     part.fleet_message_put(55, 77)
     assert fleet.run()["msg"] == [55, 77]
     assert part.fleet_plan("v3.5.0").run.message.message == 77
-    fleet.s.fleet_slot_set(2, {"id": "abcd0001", "pending": "upd_commit", "hold": True})
+    fleet.s.agent.fleet.slot_set(2, {"id": "abcd0001", "pending": "upd_commit", "hold": True})
     part.fleet_delivered(2, "upd_commit", UpdBody(id="abcd0001"))
     assert (fleet.st(2)["pending"], fleet.st(2)["hold"]) == ("", False)
     part.slot_drop(2)

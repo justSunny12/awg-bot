@@ -116,7 +116,7 @@ def test_after_cancel_the_old_rows_come_back(services, mig, make_active_client):
     services.migration_start()
     assert services.db.list_devices(c.id)[0].iface == "awg1"
 
-    services.migration_cancel()
+    services.agent.migration._cancel()
     visible = services.db.list_devices(c.id)
     assert len(visible) == 1 and visible[0].iface == ""
     assert len(services.db.list_devices(c.id, all_rows=True)) == 2, "двойник снесён"
@@ -165,7 +165,7 @@ def test_ready_is_announced_once_per_migration(services, mig, make_active_client
     assert notes[0].fields == {"profiles_done": 1, "profiles_total": 1, "devices_done": 1, "devices_total": 1}
     assert _ready(services) == [], "доклад повторился"
 
-    services.migration_cancel()
+    services.agent.migration._cancel()
     services.migration_start()
     _seen(services, _twin(services, dc.device_id).id, ago_days=0)
     assert len(_ready(services)) == 1, "следующий переезд промолчал"
@@ -219,7 +219,7 @@ def test_dangling_twin_visible_even_without_finish(services, mig, make_active_cl
     services.migration_start()
     twin = _twin(services, dc.device_id)
     services.db.delete_device(dc.device_id, archive_reason=None)
-    services.migration_cancel()
+    services.agent.migration._cancel()
 
     assert [d.id for d in services.db.list_devices(c.id)] == [twin.id]
 
@@ -280,7 +280,7 @@ def test_friend_sees_the_device_once(services, mig, make_active_client):
     assert len(rows) == 1, "друг видит устройство дважды"
     assert rows[0].iface == "awg1", "другу показан уходящий интерфейс"
 
-    services.migration_cancel()
+    services.agent.migration._cancel()
     rows = services.db.list_held_devices(holder.id)
     assert len(rows) == 1 and rows[0].iface == "", "после отмены друг не вернулся на старую"
 
@@ -371,7 +371,7 @@ def test_cancel_returns_pending_invite_to_the_old_row(services, mig,
     moved = services.db.get_device_by_friend_code(code)
     assert moved is not None and moved.twin_of == dc.device_id, "код не ведёт к двойнику"
 
-    services.migration_cancel()
+    services.agent.migration._cancel()
     assert services.db.get_device(dc.device_id).friend_status == "pending"
     assert services.db.get_device_by_friend_code(code).id == dc.device_id
 
@@ -385,7 +385,7 @@ def test_rename_is_pairwise(services, mig, make_active_client):
     twin = _twin(services, dc.device_id)
     services.rename_device(twin.id, "Новое имя")
 
-    services.migration_cancel()
+    services.agent.migration._cancel()
     assert services.db.list_devices(c.id)[0].name == "Новое имя"
 
 

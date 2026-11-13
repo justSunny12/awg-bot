@@ -11,12 +11,12 @@ pytestmark = pytest.mark.e2e
 def test_pause_available_days_year(services, make_active_client):
     client = make_active_client(period_kind="year")
     # min(единичный лимит, остаток суммарного, остаток подписки); подписка ~год
-    assert services.pause_available_days(client.id) == settings.get_int("pause.pause_max_total_days", 28)
+    assert services.agent.subscription.pause_available(client.id) == settings.get_int("pause.pause_max_total_days", 28)
 
 
 def test_pause_unavailable_without_balance(services, make_active_client):
     client = make_active_client(period_kind="day")               # день/неделя счёт не копят
-    assert services.pause_available_days(client.id) == 0
+    assert services.agent.subscription.pause_available(client.id) == 0
     ok, reserved, _, _ = services.enter_pause(client.id)
     assert ok is False and reserved == 0
 
@@ -60,7 +60,7 @@ def test_pause_accumulates_used_days_limit(services, make_active_client):
     assert used >= 1                                       # фактические дни зачтены
     # доступное теперь = min(single, total-used, remaining)
     left = settings.get_int("pause.pause_max_total_days", 28) - used
-    assert services.pause_available_days(client.id) == left
+    assert services.agent.subscription.pause_available(client.id) == left
 
 
 # ── отсрочка (grace) ─────────────────────────────────────────────────────────

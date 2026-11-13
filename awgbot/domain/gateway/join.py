@@ -45,10 +45,6 @@ class GatewayJoinMixin:
         """Ход для терминала (`awg-bot join`, `--status`) — целиком, атомарно."""
         gw(self).join.status(**fields)
 
-    def join_pairing(self) -> bool:
-        """hello несёт join: код не введён, или код верный, а линк ещё на ключах токена."""
-        return gw(self).join.pairing()
-
     def join_active(self) -> bool:
         """Агенту ещё нужен режим сопряжения (без Telegram): код не введён или
         после кода ещё не приехал токен бота шлюза."""

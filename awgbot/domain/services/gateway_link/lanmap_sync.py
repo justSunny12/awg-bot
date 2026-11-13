@@ -19,10 +19,6 @@ class LanMapSyncMixin:
         """Такт живости: первый и каждый 10-й — сверка таблицы."""
         self.agent.lanmap.tick(slot_policy)
 
-    def lan_map_up(self) -> bool:
-        """Таблица с записями стоит: текст поставлен без отказа и есть в ядре."""
-        return self.agent.lanmap.up()
-
     def lan_map_startup(self) -> None:
         """Старт бота: таблицы слотов и awg_lan_map — на место до первого такта."""
         self.agent.lanmap.startup()

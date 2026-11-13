@@ -246,7 +246,7 @@ def connect(services, gwside: Gateway, slot: int, **kw) -> dict:
 def accept(services, vps, gwside: Gateway, slot: int) -> dict:
     """Код верный и смена ключей после кода доведена до фиксации (hello новым ключом)."""
     st = services.gwjoin(slot)
-    res = services.gwjoin_code(slot, st["id"], joinsas.show(gwside.code))
+    res = services.agent.join.code(slot, st["id"], joinsas.show(gwside.code))
     assert res["result"] == "ok", res
     rk = services.gateway_rekey(slot)
     assert rk.get("auto") == "join" and rk.get("state") == "staged", rk

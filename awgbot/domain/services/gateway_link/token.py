@@ -11,22 +11,12 @@ class TokenMixin:
 
     _TOKEN_PUSH_KEY = "gw_token_push"     # отпечаток токена, введённого кнопкой: только такой едет шлюзу
 
-    def gateway_token_replace(self, slot_id: int, token: str) -> None:
-        """Новый токен слота — в env ВПС и метка «введён кнопкой»: раздел token
-        документа едет только с ним."""
-        self.agent.token.replace(slot_id, token)
-
     def gateway_token_pushed(self, slot_id: int, token: str) -> bool:
         return self.agent.token.pushed(slot_id, token)
 
     def gateway_token_slots(self) -> list[tuple[int, str]]:
         """Шлюзы, которым токен можно довезти каналом: [(слот, «имя (подпись)»)]."""
         return self.agent.token.slots()
-
-    def gateway_token_check(self, slot_id: int, token: str, bot_id: int, username: str) -> dict:
-        """Новый токен годится этому слоту: бот не сервера AWG и не занят другим
-        шлюзом. Нет — ServiceError с причиной словами. {"new_bot", "username"}."""
-        return self.agent.token.check(slot_id, token, bot_id, username)
 
     def gateway_bot_is_off(self, slot_id: int) -> bool:
         """Администратор решил: шлюз слота — без бота."""

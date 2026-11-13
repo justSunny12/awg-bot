@@ -37,6 +37,7 @@ from awgbot.bot.callbacks import GwSlotCB
 from awgbot.bot.handlers import settings as sh
 from awgbot.common import config, settings
 from tests.conftest import FakeCallback, FakeMessage, FakeState
+from awgbot.domain.services.gwchannel.common import chan
 
 pytestmark = pytest.mark.e2e
 
@@ -70,8 +71,8 @@ def slot(services, fake_awg, fake_routing, make_active_client, monkeypatch):
     admin = make_active_client(name="Админ", tg_id=ADMIN, device_limit=0)
     pi = services.add_device(admin.id, "NASPi")
     services.db.gateway_add(pi.device_id, "awglink", 443, "10.99.99.0/30", slot_id=1)
-    services.gateway_set_lan_subnets(1, "192.168.68.0/24")
-    services.gateway_set_lan_mode(1, True)
+    services.agent.mark.set_lan_subnets(1, "192.168.68.0/24")
+    services.agent.gwpeers.set_lan_mode(1, True)
     monkeypatch.setattr(services, "gateway_resolver_addr", lambda g: "10.9.1.1" if g.lan_mode else "")
     monkeypatch.setattr(services, "_link_privkey", lambda g=None: PRIV)
     monkeypatch.setattr(services, "_run_link_script", lambda mode, env=None: None)
@@ -141,7 +142,7 @@ def _refuse(services):
     """Шлюз на связи отверг раздел env документа, который ВПС хочет сейчас."""
     from awgbot.domain import gwcfg
     doc = services.gwcfg_doc(services.db.gateway(1))
-    services.gwcfg_ack_in(1, gwcfg.ack_build(doc["gen"], doc["hash"], failed={"env": "exit 1"}))
+    chan(services).cfg.ack_in(1, gwcfg.ack_build(doc["gen"], doc["hash"], failed={"env": "exit 1"}))
 
 
 def test_a_matching_installed_configuration_notifies_nothing(services, slot):
@@ -225,13 +226,13 @@ async def test_transit_on_names_the_networks_it_will_be_linked_with(services, sl
     admin = services.db.get_client_by_tg(ADMIN)
     pi2 = services.add_device(admin.id, "Pi2")
     services.db.gateway_add(pi2.device_id, "awglink2", 8443, "10.99.99.4/30", slot_id=2)
-    services.gateway_set_lan_subnets(2, "192.168.70.0/24")
+    services.agent.mark.set_lan_subnets(2, "192.168.70.0/24")
     line = ("🔗 Связь подсетей: устройства локальных подсетей шлюзов станут доступны из подсетей других шлюзов "
             "с включённым VPN-транзитом (NASPi)")
     cb, nav = _acb(fake_bot)
     await _thin(services)(sh.gw_slot_lan_ask, cb, GwSlotCB(action="lan_ask", slot=2))
     assert line in _screen(nav)[0], _screen(nav)[0]
-    services.gateway_set_lan_mode(1, False)
+    services.agent.gwpeers.set_lan_mode(1, False)
     cb, nav = _acb(fake_bot)
     await _thin(services)(sh.gw_slot_lan_ask, cb, GwSlotCB(action="lan_ask", slot=2))
     assert "🔗 Связь подсетей:" not in _screen(nav)[0], _screen(nav)[0]
@@ -244,8 +245,8 @@ def _neighbour(services, monkeypatch):
     admin = services.db.get_client_by_tg(ADMIN)
     pi2 = services.add_device(admin.id, "Pi2")
     services.db.gateway_add(pi2.device_id, "awglink2", 8443, "10.99.99.4/30", slot_id=2)
-    services.gateway_set_lan_subnets(2, "192.168.70.0/24")
-    services.gateway_set_lan_mode(2, True)
+    services.agent.mark.set_lan_subnets(2, "192.168.70.0/24")
+    services.agent.gwpeers.set_lan_mode(2, True)
     assert services.gateway_peer_nets(1) == ["10.241.0.0/16"], "сценарий собран не так"
 
 
@@ -353,7 +354,7 @@ def _cfg_snap(services, *, online=True, caps=("cfg1",), snap=None, **over):
 
 def _cfg_ack(services, **body):
     doc = _doc(services)
-    services.gwcfg_ack_in(1, {"gen": doc["gen"], "hash": doc["hash"], **body})
+    chan(services).cfg.ack_in(1, {"gen": doc["gen"], "hash": doc["hash"], **body})
 
 
 async def test_an_up_to_date_cfg1_card_has_no_file_button(services, cfg1, fake_bot):
@@ -501,7 +502,7 @@ async def test_transit_never_asks_for_a_reissue(services, cfg1, fake_bot, monkey
     services.db.gateway_add(pi2.device_id, "awglink2", 8443, "10.99.99.4/30", slot_id=2)
     services.db.gateway_update(2, lan_subnets=["192.168.70.0/24"], lan_mode=1)
     services.gwlink_session_opened(2, "3.3.0" if caps2 else "3.2.1", 2, caps2)
-    services.gateway_set_lan_mode(1, on == "0")
+    services.agent.gwpeers.set_lan_mode(1, on == "0")
     _cfg_snap(services)
     cb, nav = _acb(fake_bot)
     await _thin(services)(sh.gw_slot_lan_ask, cb, GwSlotCB(action="lan_ask", slot=1))

@@ -41,6 +41,7 @@ from tests import gwbotkit
 from tests.e2e import test_gateway_cfg_ui as cu
 from tests.e2e import test_gateway_confirm_ui as lu
 from tests.unit import test_gw_cfg_apply as _apply
+from awgbot.domain.gateway.agentmods import gw
 
 pytestmark = pytest.mark.e2e
 
@@ -123,7 +124,7 @@ def test_a_chat_answer_withdraws_and_the_counter_drops(svc, host):
     _mail_asked(svc)
     _ports.asked(svc, "mail")
     assert svc.agent.attn.field() == 1
-    assert svc.cfg_answer("mail", False)["ok"]
+    assert gw(svc).cfg.answer("mail", False)["ok"]
     assert _waiting(svc) == [] and _last_state(svc, "mail") == "replaced"
     assert svc.agent.attn.field() == 0
 
@@ -148,7 +149,7 @@ def test_a_question_dropped_by_a_manual_edit_withdraws(svc, host):
 def test_a_stale_question_released_from_the_chat_withdraws(svc, host):
     _mail_asked(svc)
     _ports.asked(svc, "mail")
-    svc.cfg_release("mail")
+    gw(svc).cfg.release("mail")
     assert _waiting(svc) == []
 
 
@@ -233,7 +234,7 @@ def test_without_a_bot_the_question_waits_for_the_terminal(svc, host, monkeypatc
     assert entry.name == KIND and entry.text == render_events.plain(own_words.question_pending("mail"))
     assert svc.agent.attn.field() == 1
     assert svc.agent.events.escalate() == 0 and mailed == [], "о вопросе ушло письмо"
-    assert svc.cfg_answer("mail", False)["ok"]
+    assert gw(svc).cfg.answer("mail", False)["ok"]
     assert svc.agent.attn.field() == 0 and svc.agent.eventq.pending().items == ()
 
 

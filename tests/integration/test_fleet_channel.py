@@ -32,6 +32,7 @@ from tests.unit._fleet_common import rel
 from tests.unit._linkclient_session_common import KEY, _Conn, _reply
 from awgbot.proto import events as ev
 from tests import eventkit
+from awgbot.domain.gateway.agentmods import gw
 
 pytestmark = pytest.mark.integration
 
@@ -259,7 +260,7 @@ async def test_an_agent_newer_than_the_fleet_goes_down_without_a_chain(agent, mo
     sent = await _run(agent, _cmd("v4.0.0", hold=False))
     assert sent[0]["state"] == "accepted" and sent[0]["step"] == "v4.0.0"
     assert agent.applied == [("v4.0.0", False)]
-    agent._upd_save({})                                            # та команда доведена
+    gw(agent).upd.save({})                                            # та команда доведена
     sent = await _run(agent, _cmd("v3.9.9", rid="c1c2c3c4", hold=False, digest=""))
     assert sent[0]["state"] == "refused" and "ниже версии совместимости" in sent[0]["error"]
 
@@ -327,7 +328,7 @@ async def test_a_reconnect_while_the_updater_works_is_not_a_rollback(agent, monk
     assert agent.upd_resume() == "" and agent.upd_cmd()["state"] == "applying", "ложный откат набора"
     cmd = agent.upd_cmd()
     cmd["applied_at"] = "2020-01-01T00:00:00+00:00"                # прошло больше 90 секунд, апдейтера нет
-    agent._upd_save(cmd)
+    gw(agent).upd.save(cmd)
     assert agent.upd_resume() == "failed"
     assert agent.upd_ack_pending()["state"] == "failed"
 
@@ -348,12 +349,12 @@ def test_the_agent_tells_the_server_it_takes_the_command():
 
 
 def test_the_applied_note_of_the_agent_is_one_silent_line(agent):
-    agent._upd_save({"id": "a1b2c3d4", "target": "v4.0.1", "state": "applying", "step": "v4.0.1"})
+    gw(agent).upd.save({"id": "a1b2c3d4", "target": "v4.0.1", "state": "applying", "step": "v4.0.1"})
     note = agent.update_applied_note("v4.0.1", True)
     assert eventkit.names([note]) == [ev.evt_gateway_updated] and "v4.0.1" in note.text and note.silent, note.text
-    agent._upd_save({"id": "a1b2c3d4", "target": "v4.1.0", "state": "applying", "step": "v4.0.1"})
+    gw(agent).upd.save({"id": "a1b2c3d4", "target": "v4.1.0", "state": "applying", "step": "v4.0.1"})
     assert agent.update_applied_note("v4.0.1", True) is None, "промежуточная ступень сказала «обновлён»"
-    agent._upd_save({})
+    gw(agent).upd.save({})
     from awgbot.domain.selfupdate.core import DEFAULT_NOTE
     assert agent.update_applied_note("v4.0.1", True) is DEFAULT_NOTE, "обновление руками потеряло обычный итог"
 

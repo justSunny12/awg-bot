@@ -424,7 +424,7 @@ def test_the_signature_address_survives_the_saved_list_of_releases(services, mon
     import dataclasses
     monkeypatch.setattr(config, "INSTALLED_VERSION", "3.4.0")
     signed = dataclasses.replace(rel("v3.5.0", both=True), sig_url="https://dl/v3.5.0/awg-bot.tgz.sig")
-    services._update_store([rel("v3.4.0", both=True), signed, rel("v3.6.0", both=True)], {})
+    services.agent.updates_self.store([rel("v3.4.0", both=True), signed, rel("v3.6.0", both=True)], {})
     back = {r.tag: r.sig_url for r in services._update_cached_releases()}
     assert back["v3.5.0"] == "https://dl/v3.5.0/awg-bot.tgz.sig" and back["v3.6.0"] is None
 

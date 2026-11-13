@@ -11,9 +11,6 @@ class MigrationReportMixin:
     def migration_progress(self) -> MigrationProgress:
         return self.agent.migration._progress()
 
-    def migration_pending(self) -> list[tuple[str, str]]:
-        return self.agent.migration._pending()
-
     def migration_overview(self) -> dict:
         return self.agent.migration._overview()
 

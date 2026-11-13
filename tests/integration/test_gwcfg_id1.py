@@ -33,6 +33,7 @@ from tests.integration import _join_common as _jc
 from tests.integration import test_gwcfg_delivery as _d
 from tests.integration import test_gwlink_lists_role_diag as _role
 from tests.integration.test_gwlink_channel import _Gw
+from awgbot.domain.services.gwchannel.common import chan
 
 pytestmark = pytest.mark.integration
 
@@ -74,7 +75,7 @@ def test_a_gateway_without_the_capability_gets_the_prior_document(services, slot
     _caps(services, PRIOR)
     _admin(services, monkeypatch, [_entry(111), _entry(222)])
     services.gateway_bot_off(1)
-    sections = services.gwcfg_desired(slot)
+    sections = chan(services).cfg.desired(slot)
     assert set(sections) == set(gwcfg.SECTIONS)
     doc = services.gwcfg_doc(slot)
     assert set(doc["prints"]) == set(gwcfg.SECTIONS) and doc["hash"] == gwcfg.doc_print(doc["prints"])
@@ -85,7 +86,7 @@ def test_a_gateway_without_the_capability_gets_the_prior_document(services, slot
 
 def test_a_gateway_with_the_capability_gets_admin_and_bot_in_place_of_the_token(services, slot, env):
     _caps(services, NEW)
-    sections = services.gwcfg_desired(slot)
+    sections = chan(services).cfg.desired(slot)
     assert set(sections) == set(id1.SECTIONS) and "token" not in sections
     doc = services.gwcfg_doc(slot)
     assert doc["form"] == id1.SECTIONS and set(doc["prints"]) == set(id1.SECTIONS)
@@ -111,9 +112,9 @@ def test_the_admin_section_is_the_descriptor_of_the_server_admin(services, slot,
     """Без подмены: описатель — привязки Telegram участника с ролью администратора;
     пока роли нет ни у кого — раздела нет."""
     _caps(services, NEW)
-    assert services.gwcfg_desired(slot)["admin"] is None
+    assert chan(services).cfg.desired(slot)["admin"] is None
     services.ensure_admin_client()
-    got = services.gwcfg_desired(slot)["admin"]
+    got = chan(services).cfg.desired(slot)["admin"]
     assert idwire.subjects(got) == [str(config.ADMIN_ID)]
     assert services.gwcfg_doc(slot)["prints"]["admin"] == id1.admin_print(got)
 
@@ -122,10 +123,10 @@ def test_the_admin_section_carries_one_to_four_bindings_main_first(services, slo
     _caps(services, NEW)
     many = [_entry(100 + i, f"name_{i}") for i in range(6)]
     _admin(services, monkeypatch, many)
-    got = services.gwcfg_desired(slot)["admin"]
+    got = chan(services).cfg.desired(slot)["admin"]
     assert got == many[:idwire.MAX], "сверх предела описателя не едет; основная — первой"
     _admin(services, monkeypatch, many[:1])
-    assert services.gwcfg_desired(slot)["admin"] == many[:1]
+    assert chan(services).cfg.desired(slot)["admin"] == many[:1]
 
 
 def test_an_admin_without_telegram_bindings_gives_an_empty_descriptor(services, slot, env, monkeypatch):
@@ -161,7 +162,7 @@ def test_the_admin_section_goes_out_when_the_bindings_change_and_not_otherwise(s
     assert services.gwcfg_due(slot) is None, "имя в отпечаток не входит — документ не уходит"
     _admin(services, monkeypatch, [_entry(111), _entry(222)])
     again = services.gwcfg_doc(slot)
-    assert services.gwcfg_diff(slot, again, {"gen": doc["gen"], **doc["prints"]}) == ["admin"]
+    assert chan(services).cfg.diff(slot, again, {"gen": doc["gen"], **doc["prints"]}) == ["admin"]
     body = services.gwcfg_due(slot)
     assert body is not None and body["admin"] == [_entry(111), _entry(222)] and body["gen"] == doc["gen"] + 1
 
@@ -173,7 +174,7 @@ def test_a_snapshot_without_the_admin_print_makes_the_section_due(services, slot
     _admin(services, monkeypatch, [_entry(111)])
     doc = services.gwcfg_doc(slot)
     have = {"gen": 1, **{s: doc["prints"][s] for s in gwcfg.SECTIONS if s in doc["prints"]}}
-    assert services.gwcfg_diff(slot, doc, have) == ["admin"]
+    assert chan(services).cfg.diff(slot, doc, have) == ["admin"]
 
 
 # ── раздел bot ───────────────────────────────────────────────────────────────
@@ -188,7 +189,7 @@ def test_no_bot_section_without_a_decision_of_the_admin(services, slot, env):
 
 def test_the_bot_section_carries_the_token_entered_by_the_button(services, slot, env):
     _caps(services, NEW)
-    services.gateway_token_replace(1, TOKEN)
+    services.agent.token.replace(1, TOKEN)
     doc = services.gwcfg_doc(slot)
     want = {"p": idwire.PROVIDER, "token": TOKEN}
     assert doc["sections"]["bot"] == want and doc["prints"]["bot"] == id1.bot_print(want)
@@ -197,14 +198,14 @@ def test_the_bot_section_carries_the_token_entered_by_the_button(services, slot,
 
 def test_the_same_token_is_the_token_section_for_a_gateway_of_the_prior_form(services, slot, env):
     _caps(services, PRIOR)
-    services.gateway_token_replace(1, TOKEN)
+    services.agent.token.replace(1, TOKEN)
     doc = services.gwcfg_doc(slot)
     assert doc["sections"]["token"] == {"value": TOKEN} and "bot" not in doc["sections"]
 
 
 def test_removing_the_bot_takes_the_token_off_the_server_and_tells_the_gateway(services, slot, env):
     _caps(services, NEW)
-    services.gateway_token_replace(1, TOKEN)
+    services.agent.token.replace(1, TOKEN)
     services.set_gw_bot_identity(1, "DUMMY_gw_bot", "DUMMY")
     services.gateway_bot_off(1)
     assert services.gateway_bot_is_off(1) and services.gw_bot_token(1) == ""
@@ -217,14 +218,14 @@ def test_removing_the_bot_takes_the_token_off_the_server_and_tells_the_gateway(s
 def test_a_new_token_takes_the_no_bot_decision_back(services, slot, env):
     _caps(services, NEW)
     services.gateway_bot_off(1)
-    services.gateway_token_replace(1, TOKEN)
+    services.agent.token.replace(1, TOKEN)
     assert not services.gateway_bot_is_off(1)
     assert services.gwcfg_doc(slot)["sections"]["bot"] == {"p": idwire.PROVIDER, "token": TOKEN}
 
 
 def test_the_no_bot_decision_goes_away_with_the_slot(services, slot, env):
     services.gateway_bot_off(1)
-    services.gateway_remove(1)
+    services.agent.mark.remove_slot(1)
     assert services.db.get_state("gw_bot_off_1") in (None, ""), "ключ слота — по реестру слотовых ключей"
 
 
@@ -271,27 +272,27 @@ def test_the_answer_of_a_new_form_gateway_keeps_the_admin_question(services, slo
     doc = services.gwcfg_doc(slot)
     have = {"gen": doc["gen"], **{**doc["prints"], "admin": id1.admin_print([_entry(111)])}}
     _d._snap(services, have)
-    assert services.gwcfg_diff(slot, doc, have) == ["admin"]
-    got = services.gwcfg_ack_in(1, gwcfg.ack_build(doc["gen"], doc["hash"], applied=["env"],
+    assert chan(services).cfg.diff(slot, doc, have) == ["admin"]
+    got = chan(services).cfg.ack_in(1, gwcfg.ack_build(doc["gen"], doc["hash"], applied=["env"],
                                                    wait={"admin": doc["prints"]["admin"]}, names=id1.SECTIONS))
     assert got["wait"] == {"admin": doc["prints"]["admin"]}
-    assert services.gwcfg_diff(slot, doc, have) == [], "ждёт человека на шлюзе — повторно не шлётся"
-    assert services.gwcfg_card(slot, services.gwlink_snapshot(1))["wait"] == ["admin"]
+    assert chan(services).cfg.diff(slot, doc, have) == [], "ждёт человека на шлюзе — повторно не шлётся"
+    assert chan(services).cfg.card(slot, services.gwlink_snapshot(1))["wait"] == ["admin"]
     _admin(services, monkeypatch, [_entry(111), _entry(333)])
-    assert services.gwcfg_diff(slot, services.gwcfg_doc(slot), have) == ["admin"], "другое значение — другой вопрос"
+    assert chan(services).cfg.diff(slot, services.gwcfg_doc(slot), have) == ["admin"], "другое значение — другой вопрос"
 
 
 def test_the_answer_of_a_prior_form_gateway_never_names_the_new_sections(services, slot, env):
     _caps(services, PRIOR)
     doc = services.gwcfg_doc(slot)
-    got = services.gwcfg_ack_in(1, {"gen": doc["gen"], "hash": doc["hash"], "applied": ["env", "admin", "bot"],
+    got = chan(services).cfg.ack_in(1, {"gen": doc["gen"], "hash": doc["hash"], "applied": ["env", "admin", "bot"],
                                     "wait": {"admin": "ab" * 8}, "failed": {"bot": "DUMMY"}})
     assert got["applied"] == ["env"] and got["wait"] == {} and got["failed"] == {}
 
 
 def test_a_refused_bot_section_is_told_once_like_a_refused_token(services, slot, env):
     _caps(services, NEW)
-    services.gateway_token_replace(1, TOKEN)
+    services.agent.token.replace(1, TOKEN)
     doc = services.gwcfg_doc(slot)
     body = gwcfg.ack_build(doc["gen"], doc["hash"], failed={"bot": "DUMMY"}, names=id1.SECTIONS)
     eventkit.take(services)
@@ -382,7 +383,7 @@ async def test_a_server_without_a_bot_names_no_adapters(services, link):
 # ── сопряжение ───────────────────────────────────────────────────────────────
 
 def _join(services):
-    res = services.gwjoin_issue()
+    res = services.agent.join.issue()
     return res, _jc.Gateway(res["command"])
 
 
@@ -407,7 +408,7 @@ def test_the_join_answer_names_the_admin_by_the_descriptor_and_the_server_adapte
     _res, gwside = _join(services)
     _jc.connect(services, gwside, 1)
     st = services.gwjoin(1)
-    assert services.gwjoin_code(1, st["id"], joinsas.show(gwside.code))["result"] == "ok"
+    assert services.agent.join.code(1, st["id"], joinsas.show(gwside.code))["result"] == "ok"
     box = id1.check_join_box(joinsas.unseal(gwside.kp, services.gwjoin_ok_body(1)["box"]))
     assert idwire.subjects(box["admin"]) == [str(config.ADMIN_ID)] and box["slot"] == 1
     assert box["server_adapters"] == [{"p": "telegram", "handle": "DUMMY_srv_bot", "name": "DUMMY"}]
@@ -418,7 +419,7 @@ def test_the_join_answer_of_a_server_without_a_bot_names_no_adapters(services, v
     services.bot_username = ""
     _res, gwside = _join(services)
     _jc.connect(services, gwside, 1)
-    services.gwjoin_code(1, services.gwjoin(1)["id"], joinsas.show(gwside.code))
+    services.agent.join.code(1, services.gwjoin(1)["id"], joinsas.show(gwside.code))
     assert joinsas.unseal(gwside.kp, services.gwjoin_ok_body(1)["box"])["server_adapters"] == []
 
 
@@ -447,13 +448,13 @@ async def test_the_chat_message_says_the_gateway_is_of_a_prior_version(services,
 
 def _code(services, gwside) -> None:
     _jc.connect(services, gwside, 1)
-    assert services.gwjoin_code(1, services.gwjoin(1)["id"], joinsas.show(gwside.code))["result"] == "ok"
+    assert services.agent.join.code(1, services.gwjoin(1)["id"], joinsas.show(gwside.code))["result"] == "ok"
 
 
 def test_the_no_bot_choice_of_the_join_is_written_to_the_slot_by_the_right_code(services, vps, env):
     """«Без бота» при подключении: до верного кода слот ничего не знает; с кодом
     решение записано, и шлюзу новой формы оно едет разделом документа."""
-    res = services.gwjoin_issue(no_bot=True)
+    res = services.agent.join.issue(no_bot=True)
     gwside = _jc.Gateway(res["command"])
     assert not services.gateway_bot_is_off(1), "заявка ещё не слот"
     _code(services, gwside)

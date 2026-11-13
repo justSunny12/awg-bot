@@ -11,11 +11,6 @@ from typing import Optional
 class GwJoinAcceptMixin:
     """Верный код, фиксация сопряжения, итог и возврат."""
 
-    def gwjoin_accept(self, slot_id: int) -> None:
-        """Строка слота и устройство — по виду сопряжения; затем смена ключей
-        без вопроса. Зовёт gwjoin_code под замком сопряжения."""
-        self.agent.join.accept(slot_id)
-
     def gwjoin_next_body(self, slot_id: int) -> Optional[dict]:
         """link_next сессии сопряжения после верного кода (под ключом сопряжения)."""
         return self.agent.join.next_body(slot_id)

@@ -27,11 +27,6 @@ class BackupArchiveMixin:
     PARTIAL_MARK = PARTIAL_MARK
 
     @staticmethod
-    def backup_role() -> str:
-        """Роль в метке: копии бывают только у сервера AWG."""
-        return Backups.role()
-
-    @staticmethod
     def db_snapshot_bytes(path) -> bytes | None:
         """Содержимое БД целиком, включая незачекпоинченный WAL (backup API
         SQLite); нет файла — None."""
@@ -43,11 +38,6 @@ class BackupArchiveMixin:
 
     def build_backup_archive(self, extra: list[tuple[str, bytes]] | None = None) -> bytes:
         return self.agent.backups.build_archive(extra)
-
-    def write_backup_archive(self, tag: str, extra: list[tuple[str, bytes]] | None = None) -> list[str]:
-        """Собрать архив, зашифровать и положить в BACKUP_DIR; без секрета —
-        BackupKeyMissing. Возвращает список из одного пути."""
-        return self.agent.backups.write_archive(tag, extra)
 
     @classmethod
     def _rotate_backups(cls) -> None:

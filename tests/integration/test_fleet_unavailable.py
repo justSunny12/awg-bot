@@ -235,7 +235,7 @@ def test_a_revert_that_did_not_reach_the_socket_comes_again_on_hello(fleet):
     fleet.ack(2, "reverted")
     assert fleet.run()["state"] == "rolled_back"
     # откат вне хода (шлюз вернулся после отката новой версией) — тот же путь
-    fleet.s.fleet_slot_set(2, {**fleet.st(2), "state": "done", "hold": True, "pending": ""})
+    fleet.s.agent.fleet.slot_set(2, {**fleet.st(2), "state": "done", "hold": True, "pending": ""})
     fleet.drop = {2}
     out = fleet.hello(2, "3.4.1")
     assert [s for s, _ in fleet.sent(out, "upd_revert")] == [2] and fleet.st(2)["pending"] == "upd_revert"

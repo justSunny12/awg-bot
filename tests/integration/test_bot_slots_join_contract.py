@@ -197,7 +197,7 @@ async def test_the_join_screens_go_through_the_agent(services, joinable, fake_bo
 async def test_a_code_in_the_dialog_goes_through_the_agent(services, joinable, fake_bot, monkeypatch):
     (pi, _pi2), _tokens = joinable
     _slot1(services, pi)
-    got = services.gwjoin_issue(slot_id=None)
+    got = services.agent.join.issue(slot_id=None)
     _no_former(services, monkeypatch)
     state = FakeState()
     await state.set_state(GatewayJoinCode.value)

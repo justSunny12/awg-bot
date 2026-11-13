@@ -14,12 +14,6 @@ from awgbot.agent.migration.ops import Migration as _M
 class MigrationExitsMixin:
     """Выходы: отмена, завершение, повышение интерфейса."""
 
-    def migration_cancel(self) -> int:
-        return self.agent.migration._cancel()
-
-    def migration_moved_devices(self) -> list:
-        return self.agent.migration._moved_devices()
-
     def migration_finish_preview(self) -> tuple[int, list[str], list[str]]:
         return self.agent.migration._finish_preview()
 
@@ -47,6 +41,3 @@ class MigrationExitsMixin:
     def _retire_interface(name: str) -> None:
         from awgbot.domain.services.agentports_migration import Host
         _M.retire_interface(Host(), name)
-
-    def pop_promoted_iface(self) -> str:
-        return self.agent.migration.promoted_pop()

@@ -30,6 +30,7 @@ import stat
 import pytest
 
 from awgbot.util import jsonfile
+from awgbot.domain.gateway.agentmods import gw
 
 pytestmark = pytest.mark.unit
 
@@ -276,11 +277,11 @@ def test_an_uplink_txn_journal_that_is_not_an_object_is_rolled_back_without_a_cr
     nxt, txn = me._cfg_uplink_paths()
     (tmp_path / "uplink.txn").write_text(raw, encoding="utf-8")
     (tmp_path / "uplink.next").write_text("[Interface]\n", encoding="utf-8")
-    assert me._cfg_uplink_back("", txn) == "ok"
+    assert gw(me).cfg.uplink.back("", txn) == "ok"
     assert ended == [("", False, None)], f"строки юнита из журнала не-объекта: {ended}"
     assert not os.path.exists(txn) and not os.path.exists(nxt)
     (tmp_path / "uplink.txn").write_text('{"iface": "awgup", "unit": {"GATEWAY_PUBKEY": "K="}}', encoding="utf-8")
-    assert me._cfg_uplink_back("awgup", txn) == "ok"
+    assert gw(me).cfg.uplink.back("awgup", txn) == "ok"
     assert ended[-1] == ("awgup", False, {"GATEWAY_PUBKEY": "K="}), ended
 
 

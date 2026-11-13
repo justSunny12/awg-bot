@@ -172,7 +172,7 @@ def test_the_prior_methods_and_the_contract_call_one_module(services, monkeypatc
     assert not hasattr(agentports_updates_self, "module") and not hasattr(agentports_updates_server, "module")
     monkeypatch.setattr(m, "muted", lambda: True)
     assert services.updates_muted() is True, "прежний метод зовёт модуль сборки агента"
-    services.mute_updates()
+    services.agent.updates_self.mute_on()
     assert "_update_self" not in services.__dict__, "второй сборки у экземпляра нет"
 
 
@@ -212,7 +212,7 @@ def test_the_step_is_assembled_next_to_the_set(services):
 def test_the_set_and_the_step_call_each_other_without_the_prior_methods(fleet, monkeypatch):
     s = fleet.s
     for name in ("_fleet_server_wait", "_fleet_server_mark", "fleet_server_settled", "_fleet_rollback_begin",
-                 "_fleet_backward", "fleet_run_set"):
+                 "fleet_run_set"):
         monkeypatch.setattr(s, name, _boom(name))
     step, part = s.agent.updates_server, s.agent.fleet
     run: dict = {}
@@ -233,8 +233,7 @@ def test_the_set_and_the_step_call_each_other_without_the_prior_methods(fleet, m
 
 
 def test_a_whole_step_of_the_set_goes_without_the_prior_step_methods(fleet, monkeypatch):
-    for name in ("_fleet_server_wait", "_fleet_server_mark", "fleet_server_settled", "_fleet_rollback_begin",
-                 "_fleet_backward"):
+    for name in ("_fleet_server_wait", "_fleet_server_mark", "fleet_server_settled", "_fleet_rollback_begin"):
         monkeypatch.setattr(fleet.s, name, _boom(name))
     fleet.releases(rel("v3.4.0", both=True), rel("v3.5.0", both=True))
     fleet.slot(1)

@@ -34,18 +34,11 @@ class MonitorMixin:
         """Один проход: снять всё, сохранить снимок для панели, вернуть алерты."""
         return module(self, "mon").monitor_tick()
 
-    def _tick_alerts(self, st: GwStatus, streak: int) -> list:
-        return module(self, "mon").tick_alerts(st, streak)
-
     # ── имя ВПС и потребление ────────────────────────────────────────────────
 
     def server_name(self) -> str:
         """Имя ВПС для «Линк до …»: явная настройка → имя из бандла → «ВПС»."""
         return module(self, "mon").server_name()
-
-    def _account_traffic(self, rx: int, tx: int) -> tuple[int, int]:
-        """Месячный итог трафика линка."""
-        return module(self, "mon").account_traffic(rx, tx)
 
     # ── сводка ───────────────────────────────────────────────────────────────
 

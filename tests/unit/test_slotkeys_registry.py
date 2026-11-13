@@ -21,6 +21,7 @@ import pytest
 
 from awgbot.common import config
 from awgbot.domain.services.gateway_link import slotkeys
+from awgbot.domain.services.gwchannel.common import chan
 
 pytestmark = pytest.mark.unit
 
@@ -217,7 +218,7 @@ def _left(services, sid: int, which) -> set[str]:
 
 
 def test_removing_a_slot_clears_its_slot_and_device_keys(slots, services):
-    services.gateway_remove(2)
+    services.agent.mark.remove_slot(2)
     assert not _left(services, 2, slotkeys.KEYS), "снятие слота оставило ключи"
     assert _left(services, 1, slotkeys.KEYS) == set(slotkeys.KEYS), "снятие слота 2 задело слот 1"
 
@@ -234,12 +235,12 @@ def test_replacing_the_device_clears_only_device_keys(slots, services):
 def test_the_gateway_settings_copy_survives_a_replacement_and_goes_with_the_slot(slots, services):
     services.gateway_device_replace(2, slots.device_id)
     assert services.db.get_state("gwkeep_2") == VALUE, "копия настроек шлюза снята заменой устройства"
-    services.gateway_remove(2)
+    services.agent.mark.remove_slot(2)
     assert not services.db.get_state("gwkeep_2"), "копия настроек шлюза пережила снятие слота"
 
 
 def test_partial_forgets_take_their_part_of_the_registry(slots, services):
-    services.gwcfg_forget(2)
+    chan(services).cfg.forget(2)
     assert not _left(services, 2, slotkeys.names(part="cfg"))
     assert _left(services, 2, slotkeys.names(part="link")) == set(slotkeys.names(part="link"))
     assert _left(services, 2, slotkeys.names(part="slot")) == set(slotkeys.names(part="slot"))

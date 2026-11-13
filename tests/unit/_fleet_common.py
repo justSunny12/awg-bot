@@ -86,7 +86,7 @@ class Fleet:
     # ── мир ─────────────────────────────────────────────────────────────────
 
     def releases(self, *items) -> None:
-        self.s._update_store(list(items), {})
+        self.s.agent.updates_self.store(list(items), {})
 
     def slot(self, n: int, version: str = "3.4.0", *, online: bool = True, caps=("cfg1", "upd1"),
              name: str = "") -> None:

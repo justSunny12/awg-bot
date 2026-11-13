@@ -59,13 +59,6 @@ class CfgRekeyMixin:
         "replaced": сообщение прежнего приглашения или None}."""
         return gw(self).cfg.rekey.next_in(msg)
 
-    def rekey_question(self) -> dict | None:
-        return gw(self).cfg.rekey.question()
-
-    def rekey_mark_msg(self, chat_id: int, message_id: int) -> None:
-        """Приглашение показано этим сообщением — итог и отзыв поправят его."""
-        gw(self).cfg.rekey.mark_msg(chat_id, message_id)
-
     def shown_msg(self, section: str, tag: str = "") -> list | None:
         """Сообщение чата, которым бот шлюза показал вопрос раздела (`link` — приглашение с
         отпечатком `tag`, `keep` — копия настроек): [чат, сообщение, текст], отметка снимается.
@@ -96,10 +89,6 @@ class CfgRekeyMixin:
     def _rk_apply_file(self, name: str) -> bool:
         return gw(self).cfg.rekey.apply_file(name)
 
-    def _rk_link_apply(self, path: str) -> tuple[bool, str]:
-        """--link-apply конфига перехода (в сопряжении — окружение проверки из самого конфига)."""
-        return gw(self).cfg.rekey.link_apply(path)
-
     # ── ответ сервера ────────────────────────────────────────────────────────
 
     def rekey_server_answered(self) -> dict:
@@ -116,7 +105,3 @@ class CfgRekeyMixin:
     def rekey_tick_every(self) -> int:
         """Сколько секунд до следующего такта перехода; 0 — переход не идёт."""
         return gw(self).cfg.rekey.tick_every()
-
-    def rekey_pending_section(self) -> list[str]:
-        """«link» в очереди вопросов, пока приглашение ждёт человека."""
-        return gw(self).cfg.rekey.pending_section()

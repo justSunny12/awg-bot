@@ -61,9 +61,6 @@ class FleetPlanMixin:
         """Сохранённый список выпусков (без сети) или None — проверки не было."""
         return self.agent.fleet.releases()
 
-    def fleet_release_of(self, tag: str):
-        return self.agent.fleet.release_of(tag)
-
     def fleet_server_release_build(self) -> bool:
         return self.agent.fleet.server_release_build()
 
@@ -89,14 +86,6 @@ class FleetPlanMixin:
     def fleet_gateway_versions(self) -> set:
         """Версии агентов всех слотов (кортежи) — их выпуски хранит кэш выпусков."""
         return self.agent.fleet.gateway_versions()
-
-    def fleet_gateways(self) -> list[dict]:
-        """Слоты для набора, по порядку хода: резервные (по номеру), активный последним."""
-        return self.agent.fleet.gateways()
-
-    def fleet_server_step(self, target):
-        """(ступень сервера, нужны ли сначала шлюзы) к его версии в выпуске target."""
-        return self.agent.fleet.server_step(target)
 
     # ── план для экрана и диалога ───────────────────────────────────────────
 

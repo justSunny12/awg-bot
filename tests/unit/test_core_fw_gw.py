@@ -738,7 +738,7 @@ def test_the_facade_keeps_the_lan_set_of_the_ssh_sync_in_step(gw_core, tmp_path,
     handler.emit = records.append
     logging.getLogger().addHandler(handler)
     try:
-        out = svc._ssh_sync_sets()
+        out = svc._ssh().sync_sets()
     finally:
         logging.getLogger().removeHandler(handler)
     warned = [r.getMessage() for r in records if "наборы SSH не приведены" in r.getMessage()]

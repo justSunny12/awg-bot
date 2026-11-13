@@ -42,6 +42,7 @@ from tests.e2e.test_gateway_confirm_ui import _asked
 from tests.screens.shots_gateway_common import _UPLINK_VALUE
 from tests.unit import test_gw_cfg_apply as _apply
 from tests.unit.test_agent_gw_views import _bare, _full
+from awgbot.domain.gateway.agentmods import gw
 
 pytestmark = pytest.mark.integration
 
@@ -77,7 +78,7 @@ def _uplink(svc, monkeypatch, mine: str = "f00d" * 4) -> str:
     monkeypatch.setattr(svc, "cfg_uplink_print", lambda cached=False: mine)
     value = dict(_UPLINK_VALUE)
     server = gwcfg.uplink_print(value["conf"], value["pubkey"], value["prev_pubkey"])
-    svc.cfg_hold("uplink", value, server, 18, "9c41" * 4)
+    gw(svc).cfg.hold("uplink", value, server, 18, "9c41" * 4)
     return server
 
 
@@ -104,7 +105,7 @@ def test_the_link_invitation_from_the_view_is_the_bytes_of_the_former_question(s
 
 def test_the_uplink_and_admin_questions_from_the_view_are_the_bytes_of_the_former(svc, monkeypatch):
     _uplink(svc, monkeypatch)
-    svc.cfg_hold("admin", ADMINS_NEW, id1.admin_print(ADMINS_NEW), 18, "9c41" * 4)
+    gw(svc).cfg.hold("admin", ADMINS_NEW, id1.admin_print(ADMINS_NEW), 18, "9c41" * 4)
     _same_text(svc, "uplink")
     _same_text(svc, "admin")
     q = next(q for q in svc.agent.gw.questions() if q.section == "admin")
@@ -207,8 +208,8 @@ def test_no_message_numbers_go_into_the_gateway_contract():
 
 # ── экраны идут через агента ─────────────────────────────────────────────────
 
-_LEGACY = ("cfg_questions", "cfg_question", "upd_panel", "link_server_bot", "ssh_screen", "ssh_allow_current",
-           "lan_own_lists", "lan_virtual", "own_status", "rekey_mark_msg", "keep_mark_msg")
+_LEGACY = ("cfg_questions", "cfg_question", "upd_panel", "link_server_bot", "ssh_screen",
+           "lan_own_lists", "lan_virtual", "own_status", "keep_mark_msg")
 
 
 async def test_the_panel_questions_and_the_ssh_section_do_not_call_the_former_services(svc, fake_bot, monkeypatch):

@@ -26,11 +26,6 @@ class BackupRestoreMixin:
     RESTORE_FAILED = _restore.RESTORE_FAILED
     RESTORE_PRUNE = _restore.RESTORE_PRUNE
 
-    @staticmethod
-    def _restore_stash_dir():
-        from awgbot.common import config
-        return Backups.stash_dir(config.BACKUP_DIR)
-
     def restore_stash(self, fp: str, blob: bytes, plan: dict | None, created_at: str) -> None:
         """Отложить файл вопроса под отпечатком (0600); прежние вопросы — прочь."""
         self.agent.backups.stash(fp, blob, plan, created_at)

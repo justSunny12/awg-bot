@@ -55,7 +55,7 @@ async def test_pause_days_odd_digits_are_asked_again_and_the_dialog_stays(servic
     cb, _ = _cb(fake_bot, 7101)
     thin = Thin(services, 7101, cl)
     await thin(ch.pause_other, cb, PauseCB(action="other", ref=client.id), state=st)
-    avail = services.pause_available_days(client.id)
+    avail = services.agent.subscription.pause_available(client.id)
     for bad in BAD:
         await thin(ch.pause_other_apply, _msg(fake_bot, 7101, bad), state=st)
     assert not services.db.get_client(client.id).is_paused

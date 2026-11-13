@@ -235,11 +235,11 @@ def test_slot_events_mark_a_backup(services, slot, monkeypatch, tmp_path):
     services.backup_set_passphrase(PHRASE)
     monkeypatch.setattr(services, "_run_link_script", lambda mode, env=None: None)
     monkeypatch.setattr(services, "_link_privkey", lambda gw=None: "DUMMY")
-    services.gateway_token_replace(1, "2222222222:DUMMYDUMMYDUMMYDUMMYDUMMY")
+    services.agent.token.replace(1, "2222222222:DUMMYDUMMYDUMMYDUMMYDUMMY")
     services.gwcfg_channel_port_tick(8787); services.gwcfg_channel_port_tick(9797)
     admin = services.db.get_device(slot.device_id).client_id
     services.gateway_device_replace(1, services.add_device(admin, "Pi-новый").device_id)
-    services.gateway_remove(1)
+    services.agent.mark.remove_slot(1)
     kinds = [w["kind"] for w in json.loads(services.db.get_state("backup_event_due"))["why"]]
     assert kinds == ["token", "chport", "replace", "remove"], kinds
     journal = json.loads(services.db.get_state("gw_removed"))

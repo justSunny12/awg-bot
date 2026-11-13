@@ -85,7 +85,7 @@ def test_the_whole_rekey_environment_of_a_slot_passes_the_host_service(services,
     services.db.gateway_add(dev, "awglink", 443, "10.99.99.0/30", slot_id=1)
     gw = services.db.gateway(1)
     i1 = "<b 0x" + "c7" * 1400 + "><r 16>"
-    services._run_link_script("--rekey-stage", services._rekey_env(gw, i1))
+    services._run_link_script("--rekey-stage", services.agent.rekey.env(gw, i1))
     services._run_link_script("--join-stage", {**services._slot_env(gw), "JOIN_ID": PID, "JOIN_PREV": "1"})
     first, second = _runs(core_inproc, SLOT)
     assert first.env["LINK_I1"] == i1 and first.env["LINK_IF"] == "awglink" and "LAN_MODE" not in first.env

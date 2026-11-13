@@ -23,7 +23,7 @@ def _mig_finishing(services, mp):
 def _mig_cancelled(services, mp):
     """Переезд отменён, а один двойник уже успел переехать."""
     who = _mig_running(services, mp)
-    services.migration_cancel()
+    services.agent.migration._cancel()
     return who
 
 

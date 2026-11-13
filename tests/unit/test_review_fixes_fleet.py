@@ -78,8 +78,8 @@ def test_replacing_the_device_forgets_the_fleet_command_of_that_slot_only(fleet)
     fleet.slot(1)
     fleet.slot(2)
     old = {"id": "a1b2c3d4", "state": "lost", "hold": True, "run": "r1", "final": True, "tries": 3}
-    fleet.s.fleet_slot_set(1, dict(old))
-    fleet.s.fleet_slot_set(2, dict(old))
+    fleet.s.agent.fleet.slot_set(1, dict(old))
+    fleet.s.agent.fleet.slot_set(2, dict(old))
     fleet.s.gwlink_forget(1)
     assert fleet.st(1) == {}, "команда прежнего устройства пережила замену"
     assert fleet.st(2) == old, "забыта команда соседнего слота"
@@ -93,16 +93,16 @@ def test_no_join_command_is_issued_while_the_fleet_runs(fleet):
     fleet.releases(rel("v3.4.0", both=True), rel("v3.5.0", both=True))
     fleet.slot(1)
     assert fleet.start() == ""
-    for call in (lambda: fleet.s.gwjoin_peek_slot(), lambda: fleet.s.gwjoin_issue(slot_id=1)):
+    for call in (lambda: fleet.s.agent.join.peek_slot(), lambda: fleet.s.agent.join.issue(slot_id=1)):
         with pytest.raises(ServiceError) as e:
             call()
         assert str(e.value) == JOIN_FLEET_BUSY
     assert fleet.s.gwjoin(1) == {} and fleet.s.gwjoin_all() == [], "запись сопряжения заведена посреди хода"
     fleet.s.fleet_run_set({**fleet.run(), "state": "rolling_back"})
     with pytest.raises(ServiceError):
-        fleet.s.gwjoin_peek_slot()
+        fleet.s.agent.join.peek_slot()
     fleet.s.fleet_run_set({**fleet.run(), "state": "rolled_back"})
-    assert fleet.s.gwjoin_peek_slot() == 2, "после итога хода подключение по-прежнему закрыто"
+    assert fleet.s.agent.join.peek_slot() == 2, "после итога хода подключение по-прежнему закрыто"
 
 
 # ── ход ждёт смену ключей и сопряжение ──────────────────────────────────────
@@ -115,14 +115,14 @@ def test_the_fleet_does_not_start_during_a_link_rekey_or_a_pairing(fleet, busy):
     fleet.releases(rel("v3.4.0", both=True), rel("v3.5.0", both=True))
     fleet.slot(1)
     if busy == "rekey":
-        fleet.s._rekey_save(1, {"id": "a1b2c3d4e5f6", "state": "staged"})
+        fleet.s.agent.rekey.save(1, {"id": "a1b2c3d4e5f6", "state": "staged"})
     else:
-        fleet.s._gwjoin_save(2, {"id": "0123456789abcdef", "slot": 2, "kind": "new",
+        fleet.s.agent.join.save(2, {"id": "0123456789abcdef", "slot": 2, "kind": "new",
                                  "state": "waiting" if busy == "join" else "closing"})
     assert fleet.start() == "links"
     assert fleet.run() == {} and fleet.applied == [], "ход начат посреди смены ключей"
-    fleet.s._rekey_save(1, {})
-    fleet.s._gwjoin_save(2, {})
+    fleet.s.agent.rekey.save(1, {})
+    fleet.s.agent.join.save(2, {})
     assert fleet.start() == "" and fleet.run()["state"] == "running"
 
 
@@ -138,7 +138,7 @@ async def test_the_button_says_why_the_fleet_waits(fleet, fake_bot, monkeypatch)
     fleet.releases(*releases)
     fleet.slot(1)
     monkeypatch.setattr(updates, "list_releases", lambda **_: list(releases))
-    fleet.s._rekey_save(1, {"id": "a1b2c3d4e5f6", "state": "switched"})
+    fleet.s.agent.rekey.save(1, {"id": "a1b2c3d4e5f6", "state": "switched"})
     msg = FakeMessage(chat_id=config.ADMIN_ID, user_id=config.ADMIN_ID, bot=fake_bot)
     cb = FakeCallback(message=msg, user_id=config.ADMIN_ID, bot=fake_bot)
     fleet.s.ensure_admin_client()
@@ -156,7 +156,7 @@ def test_exhausted_retries_do_not_stop_the_gateway_from_following_a_new_target(f
     fleet.releases(rel("v3.4.0", both=True), rel("v3.4.1", gw=BOTH), rel("v3.4.2", both=True))
     fleet.slot(1, online=False)
     fleet.s.fleet_release_set("v3.4.1")
-    fleet.s.fleet_slot_set(1, {"id": "a1b2c3d4", "state": "failed", "target": "v3.4.1", "tries": 3,
+    fleet.s.agent.fleet.slot_set(1, {"id": "a1b2c3d4", "state": "failed", "target": "v3.4.1", "tries": 3,
                                "final": True, "next_at": "", "why": "catchup"})
     fleet.online(1, "3.4.0")
     assert fleet.tick().send == [], "сценарий собран не так: исчерпанный догон снова пошёл"
@@ -194,8 +194,8 @@ def test_retry_waits_for_a_link_rekey_and_keeps_the_final_on_screen(fleet):
     fleet.slot(1)
     assert fleet.start() == ""
     fleet.s.fleet_run_set({**fleet.run(), "state": "rolled_back"})
-    fleet.s._rekey_save(1, {"id": "a1b2c3d4e5f6", "state": "staged"})
+    fleet.s.agent.rekey.save(1, {"id": "a1b2c3d4e5f6", "state": "staged"})
     assert fleet.s.fleet_retry() == "links"
     assert fleet.run()["state"] == "rolled_back", "итог хода закрыт, а новый ход не начат"
-    fleet.s._rekey_save(1, {})
+    fleet.s.agent.rekey.save(1, {})
     assert fleet.s.fleet_retry() == "" and fleet.run()["state"] == "running"

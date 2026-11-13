@@ -7,8 +7,6 @@
 """
 from __future__ import annotations
 
-from typing import Optional
-
 from awgbot.agent.slots.join._issue import JOIN_FLEET_BUSY  # noqa: F401  — прежнее имя (тесты, тексты)
 from awgbot.agent.slots.join.live import new_id as _new_id  # noqa: F401  — id сопряжения; подменяют тесты экранов
 from awgbot.domain.services.selfhost import own_host
@@ -28,22 +26,6 @@ class GwJoinIssueMixin:
 
     def _gwjoin_kit(self) -> bool:
         return self.agent.join.kit()
-
-    def gwjoin_command(self, token: str) -> str:
-        return self.agent.join.command(token)
-
-    def gwjoin_issue(self, *, device_id: Optional[int] = None, slot_id: Optional[int] = None,
-                     same: bool = False, no_bot: bool = False) -> dict:
-        """«🛰 Подключить шлюз» (slot_id нет: новый слот; device_id — своё
-        устройство, None — новое «Шлюз N») или замена в слоте slot_id
-        (device_id — своё / None — новое; same — «🔁 Настроить заново»: то же
-        устройство). {"state", "token", "command", "stale": сообщение прежней
-        команды слота или None}."""
-        return self.agent.join.issue(device_id=device_id, slot_id=slot_id, same=same, no_bot=no_bot)
-
-    def gwjoin_peek_slot(self) -> int:
-        """Номер слота, который получит следующая команда «🛰 Подключить шлюз»."""
-        return self.agent.join.peek_slot()
 
     def gwjoin_command_for(self, st: dict) -> str:
         """Та же команда для сообщения подключения; не собралась — пусто."""

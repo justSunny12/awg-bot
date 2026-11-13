@@ -44,8 +44,8 @@ def test_finish_promotes_the_migration_interface(services, mig, make_active_clie
     assert written["app.awg.migration_subnet_prefix"] == ""
     assert retired == [config.AWG_INTERFACE], "старый интерфейс не погашен"
     assert awglock.applied_generation() == 2 and awglock.target_generation() == 2
-    assert services.pop_promoted_iface() == config.MIGRATION_INTERFACE
-    assert services.pop_promoted_iface() == "", "имя отдаётся один раз"
+    assert services.agent.migration.promoted_pop() == config.MIGRATION_INTERFACE
+    assert services.agent.migration.promoted_pop() == "", "имя отдаётся один раз"
 
 
 def test_finish_without_generation_change_keeps_the_protocol_id(services, mig,
@@ -87,7 +87,7 @@ def test_promotion_is_skipped_when_the_new_port_cannot_be_read(services, mig,
         raise infra_awg.AwgError("интерфейс не читается")
     monkeypatch.setattr(infra_awg, "read_server_params", boom)
     removed, dropped, failed = services.migration_finish()
-    assert not failed and written == {} and services.pop_promoted_iface() == ""
+    assert not failed and written == {} and services.agent.migration.promoted_pop() == ""
 
 
 async def _finish_through_the_handler(services, fake_bot, make_active_client, monkeypatch, tg_id):
@@ -203,7 +203,7 @@ def test_partial_config_write_during_promotion_is_reported(services, mig,
     with caplog.at_level("WARNING"):
         removed, dropped, failed = services.migration_finish()
     assert not failed and removed
-    assert services.pop_promoted_iface() == "", "полуприменённая перестановка выдана за успех"
+    assert services.agent.migration.promoted_pop() == "", "полуприменённая перестановка выдана за успех"
     assert any("app.yaml" in r.message for r in caplog.records)
 
 

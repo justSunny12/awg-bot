@@ -32,7 +32,7 @@ async def test_a_snapshot_from_the_live_session_of_a_removed_slot_is_not_stored(
                                                                                  kind):
     gw, row, sess = await _live_session(services, link)
     monkeypatch.setattr(services, "_run_link_script", lambda mode, env=None: None)
-    await asyncio.to_thread(services.gateway_remove, 1)
+    await asyncio.to_thread(services.agent.mark.remove_slot, 1)
     assert services.gwlink_snapshot(1) == {}
     msg = {"t": kind, **_ch.SNAP, "rev": 1} if kind == "snap" else {"t": kind, "rev": 2, "egress_ok": False}
     await link._handle(row, sess, msg)

@@ -13,6 +13,7 @@ from __future__ import annotations
 import pytest
 
 from tests.integration import test_gwcfg_delivery as _d
+from awgbot.domain.services.gwchannel.common import chan
 
 pytestmark = pytest.mark.integration
 host, slot = _d.host, _d.slot
@@ -27,15 +28,15 @@ def test_a_reserve_section_left_on_the_gateway_without_a_pair_is_due(services, s
     _caps(services)
     doc = services.gwcfg_doc(slot)
     assert not doc["prints"].get("reserve"), "у сервера без пары раздел reserve в документе"
-    assert services.gwcfg_diff(slot, doc, _d._have(services, reserve="DUMMY-print-of-the-old-section")) == ["reserve"], \
+    assert chan(services).cfg.diff(slot, doc, _d._have(services, reserve="DUMMY-print-of-the-old-section")) == ["reserve"], \
         "раздел reserve на шлюзе без пары не снимается"
 
 
 def test_no_reserve_on_either_side_brings_no_document(services, slot):
     _caps(services)
     doc = services.gwcfg_doc(slot)
-    assert services.gwcfg_diff(slot, doc, _d._have(services, reserve="")) == []
-    assert services.gwcfg_diff(slot, doc, _d._have(services)) == []
+    assert chan(services).cfg.diff(slot, doc, _d._have(services, reserve="")) == []
+    assert chan(services).cfg.diff(slot, doc, _d._have(services)) == []
 
 
 def test_the_document_without_reserve_reaches_the_gateway_after_its_snapshot(services, slot):

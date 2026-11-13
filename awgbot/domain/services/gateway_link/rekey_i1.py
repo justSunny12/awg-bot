@@ -17,16 +17,6 @@ class RekeyI1Mixin:
 
     _I1_KEY = "gwlink_i1"
 
-    def gateway_i1_plan(self, slot_id: int) -> dict:
-        return self.agent.rekey.plan(slot_id)
-
-    def _i1_plan_save(self, slot_id: int, plan: dict) -> None:
-        self.agent.rekey.plan_save(slot_id, plan)
-
-    def _i1_failed(self, gw, plan: dict, why: str) -> None:
-        """Попытка не встала (или не начата) — неудача в счёт, повтор через сутки."""
-        self.agent.rekey.i1_failed(gw, plan, why)
-
     def gateway_i1_tick(self) -> tuple[list[int], list[Notification]]:
         """Такт живости: ([слот, которому начата смена ключей], уведомления)."""
         return self.agent.rekey.i1_tick()

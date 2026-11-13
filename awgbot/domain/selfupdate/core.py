@@ -49,11 +49,6 @@ class SelfUpdateCoreMixin:
     def updates_muted(self) -> bool:
         return _su(self).muted()
 
-    def mute_updates(self) -> None:
-        """Выключить автоуведомления и стартовую проверку об обновлениях.
-        Ручная проверка «Обновление бота» продолжает работать."""
-        _su(self).mute_on()
-
     def normalize_update_schedule(self) -> bool:
         """3.2.0: расписания «никогда» больше нет ни у одной роли — проверка
         идёт всегда ради строки «⬆️ Доступна vX». Прежнее never (старый conf,
@@ -61,10 +56,6 @@ class SelfUpdateCoreMixin:
         обеих ролей и на открытие раздела; планировщик never не знает вовсе.
         Возвращает, была ли перезапись."""
         return _su(self).normalize_schedule()
-
-    def unmute_updates(self) -> None:
-        """Включить автоуведомления об обновлениях обратно."""
-        _su(self).mute_off()
 
     def _generation_ceiling(self):
         """Потолок поколения для цели обновления: идёт переезд — не дальше его
@@ -77,21 +68,12 @@ class SelfUpdateCoreMixin:
         в базу, файл прочь (marks.py)."""
         return _su(self).adopt_installed_digest()
 
-    def clear_update_pending(self) -> None:
-        """Обновление не взлетело до апдейтера — снять флаг, иначе следующий
-        старт принесёт ложное «не применилось»."""
-        _su(self).clear_pending()
-
     def update_next(self):
         """Цель обновления (updates.Release) или None: последний релиз для роли
         с учётом обязательных ступеней, потолка поколения при идущем переезде,
         метаданных релизов. Сетевые ошибки гасим в None; признак сбоя — в
-        потоке вызова (update_check), а не общим атрибутом."""
+        потоке вызова (проверка по расписанию), а не общим атрибутом."""
         return _su(self).next()
-
-    def update_check(self):
-        """(цель, сбой сети) — update_next с признаком сбоя этого вызова."""
-        return _su(self).check_pair()
 
     _AVAILABLE_KEY = AVAILABLE_KEY
 

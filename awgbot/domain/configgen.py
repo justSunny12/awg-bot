@@ -70,12 +70,6 @@ def iface_params(server_params: dict) -> build.Iface:
                        server_pubkey=server_params["server_pubkey"], psk=server_params["psk"])
 
 
-def split_tunnel() -> bool:
-    """Конфиги сервера с раздельным туннелем: client_config.allowed_ips не
-    покрывает весь IPv4 одной строкой (0.0.0.0/0)."""
-    return build.split_tunnel(str(config.CLIENT_ALLOWED_IPS))
-
-
 def extra_needed(extra_nets) -> list[str]:
     """Какие из extra_nets база client_config.allowed_ips не покрывает."""
     return build.extra_needed(str(config.CLIENT_ALLOWED_IPS), extra_nets)

@@ -50,10 +50,6 @@ class FleetOrderMixin:
         (всплывашкой): идёт ход, цель сменилась, сервер не на сборке из выпуска."""
         return self.agent.fleet.start(tag)
 
-    def _fleet_links_busy(self) -> bool:
-        """Идёт смена ключей линка или сопряжение: ход набора их ждёт."""
-        return self.agent.fleet.links_busy()
-
     def update_applied_note(self, pending: str, ok: bool):
         """Итог своего обновления после перезапуска (selfupdate/core): в ходе
         набора — без отдельного сообщения, о нём говорит живое сообщение
@@ -61,25 +57,12 @@ class FleetOrderMixin:
         from awgbot.domain.selfupdate.core import DEFAULT_NOTE
         return None if self.agent.fleet.running() else DEFAULT_NOTE
 
-    def fleet_set_message(self, chat_id: int, message_id: int) -> None:
-        self.agent.fleet.set_message(chat_id, message_id)
-
     # ── такт ─────────────────────────────────────────────────────────────────
 
     def fleet_tick(self) -> FleetOut:
         """Следующий шаг набора по фактам. Вне хода — догон и следование
         шлюзов за выпуском набора."""
         return told(self, self.agent.fleet.tick())
-
-    def _fleet_expect(self, run: dict, gws: list) -> None:
-        self.agent.fleet.expect(run, gws)
-
-    def fleet_expect_view(self, run: dict, gws: list) -> dict:
-        """Кого ход ждёт после перезапуска сервера и до какого момента (ISO): {slots, until}."""
-        return self.agent.fleet.expect_view(run, gws)
-
-    def _fleet_expecting(self, run: dict, gws: list) -> bool:
-        return self.agent.fleet.expecting(run, gws)
 
     def _fleet_commit(self, run: dict, out: FleetOut) -> FleetOut:
         return told(self, self.agent.fleet.commit(run, out))

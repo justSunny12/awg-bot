@@ -30,6 +30,7 @@ from awgbot.common import config, settings
 from awgbot.proto import events as ev
 from awgbot.util import timeutil
 from tests import eventkit
+from awgbot.domain.gateway.agentmods import gw
 
 pytestmark = pytest.mark.integration
 
@@ -224,7 +225,7 @@ def test_a_fresh_install_of_the_same_device_gets_its_settings_silently(server, c
     assert json.loads(new.db.get_state("gw_traffic"))["rx"] == 510, "счёт линка не продолжил цифры блока"
     # своя почта легла раньше раздела mail документа: тот видит памятку и отвечает declined
     assert new.s.email_account().login == "own@example.org"
-    assert new.s.cfg_decide("mail", server_mail)[0] == "declined"
+    assert gw(new.s).cfg.decide("mail", server_mail)[0] == "declined"
     # человеку — событием без звука: что встало и на какую дату
     [row] = eventkit.queued(new.s)
     assert (row.kind, row.urgency) == (ev.evt_backup_gateway_settings_returned, "silent"), row

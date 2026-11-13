@@ -45,6 +45,7 @@ from tests.e2e import test_gateway_rekey_ui as _rekey
 from tests.e2e import test_gateway_token_ui as _token
 from tests.integration import _join_common as jc
 from tests.integration import test_join_end_to_end as e2e
+from awgbot.domain.services.gwchannel.common import chan
 
 pytestmark = pytest.mark.integration
 
@@ -107,15 +108,15 @@ def _present(sections: dict) -> set[str]:
 
 
 def _card(srv) -> dict:
-    return srv.gwcfg_card(srv.db.gateway(1), srv.gwlink_snapshot(1))
+    return chan(srv).cfg.card(srv.db.gateway(1), srv.gwlink_snapshot(1))
 
 
 def _joined_with_bot(srv, gw, monkeypatch) -> None:
     """Шлюз подключён командой, говорит новой формой, работает со своим ботом;
     всё доехало — документу расходиться не в чем."""
-    gw.join(srv.gwjoin_issue()["command"])
+    gw.join(srv.agent.join.issue()["command"])
     code = e2e._pair(srv, gw)
-    assert srv.gwjoin_code(1, srv.gwjoin(1)["id"], joinsas.show(code))["result"] == "ok"
+    assert srv.agent.join.code(1, srv.gwjoin(1)["id"], joinsas.show(code))["result"] == "ok"
     e2e._keys(srv, gw)
     _hello(srv, gw)
     _snapshot(srv, gw)
@@ -177,7 +178,7 @@ def _assert_botless_and_in_sync(srv, gw) -> None:
     got = _card(srv)
     assert "bot" not in got["due"] and "bot" not in got["failed"] and "bot" not in got["wait"], got
     # (обвязка в сцене подставная: env шлюза не встаёт, и его раздел расходится всегда — смотрим раздел bot)
-    assert "bot" not in srv.gwcfg_diff(srv.db.gateway(1), doc, snap["cfg"]), "раздел bot уходит снова"
+    assert "bot" not in chan(srv).cfg.diff(srv.db.gateway(1), doc, snap["cfg"]), "раздел bot уходит снова"
 
 
 # ── 1. «🚫 Убрать бота шлюза» насквозь ───────────────────────────────────────
@@ -282,7 +283,7 @@ async def test_a_new_token_brings_the_bot_back_and_the_card_is_the_one_with_a_bo
     got = _card(server)
     assert not {"bot"} & (set(got["due"]) | set(got["failed"]) | set(got["wait"])), got
     now = server.gwcfg_doc(server.db.gateway(1))
-    assert "bot" not in server.gwcfg_diff(server.db.gateway(1), now, snap["cfg"]), "раздел bot уходит снова"
+    assert "bot" not in chan(server).cfg.diff(server.db.gateway(1), now, snap["cfg"]), "раздел bot уходит снова"
     assert not await gwbot.no_bot(server, 1)
     assert tcard.NO_BOT_LINE not in await _card_text(fake_bot, server), "у шлюза с ботом карточка «без бота»"
     assert OFF_ASK in await _prompt_data(fake_bot, server), "кнопка «убрать» не вернулась к шлюзу с ботом"

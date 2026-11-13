@@ -33,7 +33,7 @@ async def join(services, vps, monkeypatch):
     """Команда подключения нового слота 1 и слушатель канала на петле: адрес
     линка сопряжения — 127.0.0.1 (на петле локальный адрес и адрес пира
     совпадают — сопоставление пары подменено)."""
-    res = services.gwjoin_issue()
+    res = services.agent.join.issue()
     real = services.gwjoin_addresses
     monkeypatch.setattr(services, "gwjoin_addresses", lambda: [(s, "127.0.0.1") for s, _a in real()])
     monkeypatch.setattr(services, "gwjoin_for_addr", lambda local, peer: services.gwjoin(1))
@@ -87,12 +87,12 @@ async def test_wrong_codes_and_the_third_close_the_session_and_drop_the_link(ser
     gw, side, _first = await _hello(join)
     jid = services.gwjoin(1)["id"]
     wrong = "AAAAAA" if side.code != "AAAAAA" else "BBBBBB"
-    out = services.gwjoin_code(1, jid, wrong)
+    out = services.agent.join.code(1, jid, wrong)
     await join.join_wrong(1, out["left"])
     m = await gw.recv()
     assert m["t"] == "join_wrong" and m["left"] == 2, m
-    services.gwjoin_code(1, jid, wrong)
-    out = services.gwjoin_code(1, jid, wrong)
+    services.agent.join.code(1, jid, wrong)
+    out = services.agent.join.code(1, jid, wrong)
     assert out["result"] == "refused"
     await join.join_close(1, "code")
     msgs = []
@@ -106,7 +106,7 @@ async def test_wrong_codes_and_the_third_close_the_session_and_drop_the_link(ser
 async def test_the_right_code_sends_the_secrets_and_the_new_keys(services, join, vps):
     gw, side, _first = await _hello(join)
     jid = services.gwjoin(1)["id"]
-    assert services.gwjoin_code(1, jid, joinsas.show(side.code))["result"] == "ok"
+    assert services.agent.join.code(1, jid, joinsas.show(side.code))["result"] == "ok"
     await join.join_accepted(1)
     ok = await gw.recv()
     assert ok["t"] == "join_ok" and [e["s"] for e in joinsas.unseal(side.kp, ok["box"])["admin"]] == [str(jc.ADMIN)]
@@ -199,7 +199,7 @@ def test_the_command_is_refused_and_unstaged_when_the_firewall_fails(services, v
                                        "detail": "nft: синтаксис"})
     monkeypatch.setattr(Firewall, "sync", boom)                      # сверку модуля подменяет и fake_awg
     with pytest.raises(ServiceError, match="Команда не выдана"):
-        services.gwjoin_issue()
+        services.agent.join.issue()
     assert services.gwjoin(1) == {} and not vps.stamped("awglink") and vps.modes[-1] == "--rekey"
 
 
@@ -210,7 +210,7 @@ def test_a_failed_stage_is_unstaged(services, vps):
     slot_with_device(services, vps, 1)
     vps.fail["--join-stage"] = "awg-quick: нет"
     with pytest.raises(ServiceError):
-        services.gwjoin_issue(slot_id=1)
+        services.agent.join.issue(slot_id=1)
     assert vps.modes[-1] == "--join-revert" and services.gwjoin(1) == {}
 
 
@@ -230,7 +230,7 @@ async def replacing(services, vps, monkeypatch):
     srvs = []
 
     async def start(same: bool):
-        res = services.gwjoin_issue(slot_id=1, same=same)
+        res = services.agent.join.issue(slot_id=1, same=same)
         srv = linkserver.LinkServer(services)
         await srv.ensure()
         assert srv._bound
@@ -269,13 +269,13 @@ async def test_accepted_but_not_switched_is_still_barred(services, replacing):
     side = Gateway(srv.command)
     connect_res = services.gwjoin_hello(1, side.hello())
     side.eph_in(connect_res["body"])
-    assert services.gwjoin_code(1, services.gwjoin(1)["id"], side.code)["result"] == "ok"
+    assert services.agent.join.code(1, services.gwjoin(1)["id"], side.code)["result"] == "ok"
     assert services.gwjoin_session_barred(1)
     gw = await _plain_hello(srv)
     assert await gw.next_msg(1.0) is None
     await gw.close()
     rk = services.gateway_rekey(1)
-    services._rekey_save(1, {**rk, "state": "switched", "committed": True})
+    services.agent.rekey.save(1, {**rk, "state": "switched", "committed": True})
     assert not services.gwjoin_session_barred(1)
 
 
@@ -284,8 +284,8 @@ def test_a_stamp_without_a_record_bars_the_session_too(services, vps):
     from tests.integration._join_common import slot_with_device
     slot_with_device(services, vps, 1)
     assert not services.gwjoin_session_barred(1)
-    services.gwjoin_issue(slot_id=1)
-    services._gwjoin_save(1, {})
+    services.agent.join.issue(slot_id=1)
+    services.agent.join.save(1, {})
     assert vps.stamped("awglink") and services.gwjoin_session_barred(1)
 
 
@@ -298,7 +298,7 @@ async def test_a_join_hello_on_the_permanent_keys_is_a_plain_session(services, r
     srv = await replacing(False)
     side = Gateway(srv.command)
     jc.connect(services, side, 1)
-    assert services.gwjoin_code(1, services.gwjoin(1)["id"], joinsas.show(side.code))["result"] == "ok"
+    assert services.agent.join.code(1, services.gwjoin(1)["id"], joinsas.show(side.code))["result"] == "ok"
     rk = services.gateway_rekey(1)
     assert services.gateway_rekey_ack_in(1, {"id": rk["id"], "state": "ready"})[0] == "go"
     services.gateway_rekey_go(1)

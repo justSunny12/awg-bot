@@ -22,7 +22,7 @@ async def test_stale_finish_button_is_refused(services, mig, make_active_client,
     services.migration_start()
     twin = _twin(services, dc.device_id)
     _seen(services, twin.id, ago_days=0)
-    services.migration_cancel()                          # орфан остался жить
+    services.agent.migration._cancel()                          # орфан остался жить
 
     from tests.botagent import Thin
     services.ensure_admin_client()                       # администратор — участник: экран переезда ему

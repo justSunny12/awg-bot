@@ -27,6 +27,7 @@ from awgbot.proto.frame import Meta, Request
 from awgbot.util import joinsas
 from tests.integration import _join_common as jc
 from tests.integration import test_join_end_to_end as e2e
+from awgbot.domain.services.gwchannel.common import chan
 
 pytestmark = pytest.mark.integration
 admin, vps = jc.admin, jc.vps
@@ -68,9 +69,9 @@ def _telegram(gw) -> list[str]:
 
 
 def test_a_new_form_session_reaches_an_applied_admin_section(server, vps, pi, monkeypatch):
-    pi.join(server.gwjoin_issue()["command"])
+    pi.join(server.agent.join.issue()["command"])
     code = e2e._pair(server, pi)
-    assert server.gwjoin_code(1, server.gwjoin(1)["id"], joinsas.show(code))["result"] == "ok"
+    assert server.agent.join.code(1, server.gwjoin(1)["id"], joinsas.show(code))["result"] == "ok"
     e2e._keys(server, pi)
     assert _telegram(pi.s) == [str(config.ADMIN_ID)], "описатель сопряжения не применён"
     # постоянные ключи: hello шлюза называет новую форму, сервер называет её в ответ
@@ -85,7 +86,7 @@ def test_a_new_form_session_reaches_an_applied_admin_section(server, vps, pi, mo
     assert idwire.subjects(doc["admin"]) == [str(config.ADMIN_ID)]
     res = pi.s.apply_cfg(doc)
     assert {"admin", "bot"} <= set(res["ack"]["applied"]) and res["ask"] == [], res["ack"]
-    server.gwcfg_ack_in(1, res["ack"])
+    chan(server).cfg.ack_in(1, res["ack"])
     monkeypatch.setattr(config, "BOT_TOKEN", e2e._env_token(pi))       # новый процесс агента прочёл env
 
     # на сервере у администратора второй аккаунт — шлюз спрашивает, ничего не меняя
@@ -96,10 +97,10 @@ def test_a_new_form_session_reaches_an_applied_admin_section(server, vps, pi, mo
     assert doc is not None and doc["admin"] == two
     res = pi.s.apply_cfg(doc)
     assert res["ask"] == ["admin"] and _telegram(pi.s) == [str(config.ADMIN_ID)]
-    server.gwcfg_ack_in(1, res["ack"])
+    chan(server).cfg.ack_in(1, res["ack"])
     _snapshot(server, pi.s)
     # (обвязка в сцене подставная: env шлюза не встаёт, и его раздел расходится всегда)
-    card = server.gwcfg_card(server.db.gateway(1), server.gwlink_snapshot(1))
+    card = chan(server).cfg.card(server.db.gateway(1), server.gwlink_snapshot(1))
     assert card["wait"] == ["admin"] and "admin" not in card["due"], "ждёт решения на шлюзе — раздел уходит снова"
 
     # root шлюза отвечает на вопрос с отпечатком; ответ серверу — из очереди
@@ -110,9 +111,9 @@ def test_a_new_form_session_reaches_an_applied_admin_section(server, vps, pi, mo
     got = call("answer", section="admin", server_print=asked[0]["server_print"], accept=True)
     assert got.result["state"] == "ok" and _telegram(pi.s) == [str(config.ADMIN_ID), "222000"]
     ack = pi.s.cfg_ack_pending_get()
-    server.gwcfg_ack_in(1, {k: v for k, v in ack.items() if k != "at"})
+    chan(server).cfg.ack_in(1, {k: v for k, v in ack.items() if k != "at"})
     pi.s.cfg_ack_pending_clear()
     _snapshot(server, pi.s)
-    card = server.gwcfg_card(server.db.gateway(1), server.gwlink_snapshot(1))
+    card = chan(server).cfg.card(server.db.gateway(1), server.gwlink_snapshot(1))
     assert card["wait"] == [] and not {"admin", "bot"} & set(card["due"]) and "admin" not in card["failed"]
     assert server.gwlink_snapshot(1)["cfg"]["admin"] == id1.admin_print(two)

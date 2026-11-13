@@ -125,8 +125,8 @@ def two(services, make_active_client):
 
 
 def test_a_slot_without_subnets_is_not_in_the_table(two, fake_routing):
-    two.gateway_set_lan_subnets(1, "192.168.1.0/24")
-    assert two.lan_map_entries() == [E(1, "awglink", "192.168.1.0/24", "10.240.1.0/24")]
+    two.agent.mark.set_lan_subnets(1, "192.168.1.0/24")
+    assert two.agent.lanmap.entries() == [E(1, "awglink", "192.168.1.0/24", "10.240.1.0/24")]
     text = fake_routing.lanmap
     assert "real1" in text and "real2" not in text and "10.241.0.0/16" not in text and "awglink2" not in text
 
@@ -136,7 +136,7 @@ def test_a_subnet_in_the_space_or_with_a_clashing_twin_stays_out(two, fake_routi
     таблицу не идут — карточка говорит причину."""
     two.db.gateway_update(1, lan_subnets=["192.168.1.0/24", "10.241.0.0/24", "10.10.1.0/24"])
     two.lan_map_ensure()
-    assert two.lan_map_entries() == [E(1, "awglink", "192.168.1.0/24", "10.240.1.0/24")]
+    assert two.agent.lanmap.entries() == [E(1, "awglink", "192.168.1.0/24", "10.240.1.0/24")]
     assert "10.241.0.0/24" not in fake_routing.lanmap and "10.10.1.0/24" not in fake_routing.lanmap
     issues = two.lan_space_card(two.db.gateway(1))["issues"]
     assert [(i["kind"], i["net"]) for i in issues] == [("space", "10.241.0.0/24"), ("clash", "10.10.1.0/24")]

@@ -23,10 +23,6 @@ class LanMapMixin:
         """Причина, по которой адреса в туннеле выключены целиком, или "" (lan_off)."""
         return self.agent.lanmap.space_problem()
 
-    def lan_map_entries(self) -> list:
-        """Записи таблицы по всем слотам с подсетями; пространство неисправно — пусто."""
-        return self.agent.lanmap.entries()
-
     def lan_twins(self, gw, slots=None) -> list[tuple[str, str]]:
         """[(настоящая, в туннеле)] подсетей слота, которые стоят в таблице."""
         return self.agent.lanmap.twins(gw, slots)

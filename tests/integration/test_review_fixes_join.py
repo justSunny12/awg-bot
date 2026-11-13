@@ -33,11 +33,11 @@ admin, vps = jc.admin, jc.vps                     # фикстуры сцены
 
 def _accepted_new(services):
     """Новый слот 1: команда, hello шлюза, верный код — смена ключей заведена."""
-    res = services.gwjoin_issue()
+    res = services.agent.join.issue()
     side = Gateway(res["command"])
     connect(services, side, 1)
     st = services.gwjoin(1)
-    assert services.gwjoin_code(1, st["id"], joinsas.show(side.code))["result"] == "ok"
+    assert services.agent.join.code(1, st["id"], joinsas.show(side.code))["result"] == "ok"
     return side
 
 
@@ -69,7 +69,7 @@ def test_without_a_live_pairing_session_no_keys_are_sent(services, vps):
 def test_a_copy_waits_for_a_new_slot_being_joined(services, vps, monkeypatch):
     """Новый слот: строки в gateways ещё нет, линк со штампом уже стоит —
     копия ждёт; после отмены и возврата — нет."""
-    res = services.gwjoin_issue()
+    res = services.agent.join.issue()
     assert services.db.gateway(1) is None, "сценарий собран не так: строка слота до кода"
     busy = services.backup_rekey_busy()
     assert busy is not None and busy.slot == 1 and busy.joining, "копия снимется посреди сопряжения нового слота"
@@ -88,7 +88,7 @@ def test_a_copy_waits_for_a_new_slot_being_joined(services, vps, monkeypatch):
 
 def test_a_copy_waits_for_a_device_replacement_and_names_the_slot(services, vps):
     slot_with_device(services, vps, 1)
-    res = services.gwjoin_issue(slot_id=1)
+    res = services.agent.join.issue(slot_id=1)
     busy = services.backup_rekey_busy()
     assert busy is not None and busy.slot == 1 and busy.joining
     assert nb.rekey_wait_toast(busy.name, joining=busy.joining) == \
@@ -103,7 +103,7 @@ async def test_the_backup_button_says_the_gateway_is_being_joined(services, vps,
     from awgbot.common import config
     from tests.conftest import FakeCallback, FakeMessage
     slot_with_device(services, vps, 1)
-    services.gwjoin_issue(slot_id=1)
+    services.agent.join.issue(slot_id=1)
     services.backup_set_passphrase("correct horse battery staple")
     made = []
     services.make_backup = lambda: made.append(1) or []
@@ -123,13 +123,13 @@ def test_a_rekey_for_i1_taken_away_by_the_pairing_is_not_a_failure(services, vps
     i1t._client(monkeypatch, i1t.AWG1)
     services.gwlink_session_opened(1, "3.4.0", gwlink.PROTO, caps=("cfg1", "confirm1", "upd1", "rekey2"))
     monkeypatch.setattr(services, "gateway_link_i1", lambda gw: (True, "<b 0x01>"))
-    services._i1_plan_save(1, {"want": i1t.I1, "rid": "a1b2c3d4e5f6", "tries": 0,
+    services.agent.rekey.plan_save(1, {"want": i1t.I1, "rid": "a1b2c3d4e5f6", "tries": 0,
                                "next_at": "2020-01-01T00:00:00+00:00"})
-    services.gwjoin_issue(slot_id=1)                      # замена устройства сняла смену плана
+    services.agent.join.issue(slot_id=1)                      # замена устройства сняла смену плана
     for _ in range(3):
         started, _notes = services.gateway_i1_tick()
         assert started == [], "смена ради I1 начата посреди сопряжения"
-    plan = services.gateway_i1_plan(1)
+    plan = services.agent.rekey.plan(1)
     assert int(plan.get("tries") or 0) == 0 and not plan.get("rid"), plan
     assert services.gateway_i1_line(1) is None, "ложная строка «не встало» в карточке"
 
@@ -155,7 +155,7 @@ def test_giving_the_link_back_restores_the_slot_policy_and_the_neighbours(servic
         (active_iface, sorted(slots))))
     touched: list = []
     monkeypatch.setattr(services, "channel_touch", lambda: touched.append(1), raising=False)
-    res = services.gwjoin_issue(slot_id=1)
+    res = services.agent.join.issue(slot_id=1)
     side = Gateway(res["command"])
     assert services.gateway_peer_nets(2) == [], "сценарий собран не так: слот в замене виден соседу"
     jid = res["state"]["id"]
@@ -164,13 +164,13 @@ def test_giving_the_link_back_restores_the_slot_policy_and_the_neighbours(servic
     elif how == "expired":
         st = services.gwjoin(1)
         st["expires"] = st["issued"]
-        services._gwjoin_save(1, st)
+        services.agent.join.save(1, st)
         services.gwjoin_tick()
     else:
         connect(services, side, 1)
         wrong = "AAAAAA" if side.code != "AAAAAA" else "BBBBBB"
         for _ in range(3):
-            services.gwjoin_code(1, jid, wrong)
+            services.agent.join.code(1, jid, wrong)
     policies.clear(); touched.clear()
     assert services.gwjoin_revert(1, how) == ""
     assert policies and policies[-1] == ("awglink2", [(1, "awglink"), (2, "awglink2")]), \

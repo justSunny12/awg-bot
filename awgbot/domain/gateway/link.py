@@ -20,10 +20,6 @@ class LinkMixin:
     def plumbing_checks(self) -> list:
         return module(self, "host").plumbing_checks()
 
-    def _router_masq_check(self, info: dict | None, route: dict):
-        """Маскарад соседей к роутеру: проверка группы «svc» и флаг для тика."""
-        return module(self, "host").router_masq_check(info, route)
-
     def _router_masq_stale_now(self) -> bool:
         """Перепроверка флага маскарада к роутеру перед реассертом — на свежем состоянии."""
         return module(self, "host").router_masq_stale_now()

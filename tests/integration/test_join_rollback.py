@@ -31,11 +31,11 @@ def _ago(seconds: int) -> str:
 
 def _coded(services, slot: int = 1, **issue) -> Gateway:
     """Команда выдана, шлюз подключился, код верный (смена ключей — в стадии)."""
-    res = services.gwjoin_issue(**issue)
+    res = services.agent.join.issue(**issue)
     side = Gateway(res["command"])
     connect(services, side, slot)
     from awgbot.util import joinsas
-    assert services.gwjoin_code(slot, services.gwjoin(slot)["id"], joinsas.show(side.code))["result"] == "ok"
+    assert services.agent.join.code(slot, services.gwjoin(slot)["id"], joinsas.show(side.code))["result"] == "ok"
     return side
 
 
@@ -66,7 +66,7 @@ async def test_accepted_too_long_rolls_a_new_slot_back(services, vps, server):
     _coded(services)
     assert services.db.gateway(1) is not None and "Шлюз" in _names(services)
     st = services.gwjoin(1)
-    services._gwjoin_save(1, {**st, "accepted_at": _ago(2 * 3600)})
+    services.agent.join.save(1, {**st, "accepted_at": _ago(2 * 3600)})
     await server.join_tick()
     assert [e for e, _s, _x in server.events] == ["stuck"]
     assert services.gwjoin(1) == {} and services.db.gateway(1) is None
@@ -82,7 +82,7 @@ async def test_accepted_too_long_gives_a_replaced_slot_its_old_device_back(servi
     _coded(services, slot_id=1)
     assert services.db.get_device(services.db.gateway(1).device_id).name == "Шлюз"
     st = services.gwjoin(1)
-    services._gwjoin_save(1, {**st, "accepted_at": _ago(2 * 3600)})
+    services.agent.join.save(1, {**st, "accepted_at": _ago(2 * 3600)})
     await server.join_tick()
     assert [e for e, _s, _x in server.events] == ["stuck"]
     assert services.db.get_device(services.db.gateway(1).device_id).name == "NASPi"
@@ -95,7 +95,7 @@ async def test_a_failed_revert_keeps_closing_says_it_once_and_the_tick_retries(s
     """Возврат упал — запись «closing», ответ — причина; такт повторяет
     каждую минуту, а сказано — один раз; удалось — событие по причине (cancel)."""
     slot_with_device(services, vps, 1)
-    services.gwjoin_issue(slot_id=1)
+    services.agent.join.issue(slot_id=1)
     jid = services.gwjoin(1)["id"]
     vps.fail["--join-revert"] = "awg-quick: занято"
     assert services.gwjoin_cancel(1, jid)
@@ -116,11 +116,11 @@ async def test_a_failed_revert_keeps_closing_says_it_once_and_the_tick_retries(s
 def test_the_cancel_button_marks_it_told(services, vps):
     """Отмена кнопкой уже сказала «не вернулся» — такт второй раз не скажет."""
     slot_with_device(services, vps, 1)
-    services.gwjoin_issue(slot_id=1)
+    services.agent.join.issue(slot_id=1)
     jid = services.gwjoin(1)["id"]
-    assert services.gwjoin_revert_told(1, jid) is True
-    assert services.gwjoin_revert_told(1, jid) is False
-    assert services.gwjoin_revert_told(1, "0" * 16) is False
+    assert services.agent.join.revert_told(1, jid) is True
+    assert services.agent.join.revert_told(1, jid) is False
+    assert services.agent.join.revert_told(1, "0" * 16) is False
 
 
 async def test_linked_without_the_agents_word_goes_stale(services, vps, server):
@@ -130,7 +130,7 @@ async def test_linked_without_the_agents_word_goes_stale(services, vps, server):
     accept_rest(services, vps, side)
     st = services.gwjoin(1)
     assert st["state"] == "linked"
-    services._gwjoin_save(1, {**st, "linked_at": _ago(25 * 3600)})
+    services.agent.join.save(1, {**st, "linked_at": _ago(25 * 3600)})
     runs = len(vps.runs)
     await server.join_tick()
     assert [e for e, _s, _x in server.events] == ["stale"]
@@ -150,12 +150,12 @@ def accept_rest(services, vps, side):
 def test_the_join_rekey_says_no_keys_changed(services, vps):
     """Итог смены ключей сопряжения — сообщением подключения, без
     «🔑 ключи линка сменены»."""
-    res = services.gwjoin_issue()
+    res = services.agent.join.issue()
     side = Gateway(res["command"])
     connect(services, side, 1)
     st = services.gwjoin(1)
     from awgbot.util import joinsas
-    assert services.gwjoin_code(1, st["id"], joinsas.show(side.code))["result"] == "ok"
+    assert services.agent.join.code(1, st["id"], joinsas.show(side.code))["result"] == "ok"
     out = accept_rest(services, vps, side)
     assert services.gateway_rekey(1) == {} and out["notes"] == []
 
@@ -164,7 +164,7 @@ def test_a_manual_rekey_of_a_pairing_slot_is_refused(services, vps):
     """«🔑 Сменить» у слота в замене — отказ, ключи ведёт сопряжение."""
     from awgbot.domain.services.types import ServiceError
     slot_with_device(services, vps, 1)
-    services.gwjoin_issue(slot_id=1)
+    services.agent.join.issue(slot_id=1)
     with pytest.raises(ServiceError, match="Идёт подключение шлюза командой"):
         services.gateway_rekey_stage(1)
 
@@ -174,7 +174,7 @@ def test_an_accepted_new_slot_is_not_counted_twice(services, vps, monkeypatch):
     раз не занимает: при пределе в два следующий слот — второй."""
     monkeypatch.setattr(config, "ROUTING_GATEWAYS_MAX", 2)
     _coded(services)
-    res = services.gwjoin_issue()
+    res = services.agent.join.issue()
     assert res["state"]["slot"] == 2
 
 
@@ -198,9 +198,9 @@ async def test_cancel_drops_the_open_code_input_of_this_join(services, vps):
     from awgbot.bot.callbacks import GwJoinCB
     from awgbot.bot.handlers.settings import gwjoin as h
     from awgbot.bot.states import GatewayJoinCode
-    services.gwjoin_issue()
+    services.agent.join.issue()
     jid = services.gwjoin(1)["id"]
-    services.gwjoin_set_message(1, 1, 7)
+    services.agent.join.set_message(1, 1, 7)
 
     class _Bot:
         async def edit_message_text(self, *a, **kw):
@@ -226,9 +226,9 @@ async def test_cancel_drops_the_open_code_input_of_this_join(services, vps):
     thin = Thin(services, config.ADMIN_ID, role="admin")
     await thin(h._cancel, cb, GwJoinCB(action="cancel", slot=1, jid=jid), state=state)
     assert await state.get_state() is None and services.gwjoin(1) == {}
-    services.gwjoin_issue()
+    services.agent.join.issue()
     other = services.gwjoin(1)["id"]
-    services.gwjoin_set_message(1, 1, 7)
+    services.agent.join.set_message(1, 1, 7)
     await state.set_state(GatewayJoinCode.value)
     await state.update_data(gwjoin_slot=2, gwjoin_id="f" * 16)
     await thin(h._cancel, cb, GwJoinCB(action="cancel", slot=1, jid=other), state=state)
@@ -289,7 +289,7 @@ def test_a_server_not_from_a_release_sends_the_gateway_to_the_kit(services, vps,
                         sha256="a" * 64, meta=updates.meta.check({**meta, "version": t.lstrip("v")}, t))
         for t in releases]
     monkeypatch.setattr(services, "fleet_releases", lambda: rels)
-    st = services.gwjoin_issue()["state"]
+    st = services.agent.join.issue()["state"]
     assert bool(st.get("kit")) is kit
     text = join_message(st, "curl … --join AWGJ1.DUMMY")
     assert ("sudo awg-bot gw-kit --stdout" in text) is kit and ("нужен доступ к GitHub" in text) is not kit
@@ -301,9 +301,9 @@ def test_the_tick_checks_the_state_under_the_lock(services, vps, monkeypatch, se
     """Такт читает записи без замка; пока он шёл, код ввели (или
     сопряжение довели, или отменили) — под замком сверяется и состояние, и
     свежая запись не закрывается по устаревшему виду."""
-    services.gwjoin_issue()
+    services.agent.join.issue()
     st = services.gwjoin(1)
-    services._gwjoin_save(1, {**st, "state": now_state})
+    services.agent.join.save(1, {**st, "state": now_state})
     old = {**st, "state": seen, "expires": _ago(10), "accepted_at": _ago(2 * 3600), "linked_at": _ago(25 * 3600)}
     monkeypatch.setattr(services, "gwjoin_all", lambda: [old])
     assert services.gwjoin_tick() == []
@@ -314,9 +314,9 @@ async def test_an_expired_hello_says_the_honest_result_first(services, vps, serv
     """Вне оси: срок вышел внутри сессии, а возврат линка не удался — сначала
     «не вернулся» (один раз), не «срок вышел»."""
     slot_with_device(services, vps, 1)
-    services.gwjoin_issue(slot_id=1)
+    services.agent.join.issue(slot_id=1)
     st = services.gwjoin(1)
-    services._gwjoin_save(1, {**st, "expires": _ago(10)})
+    services.agent.join.save(1, {**st, "expires": _ago(10)})
     vps.fail["--join-revert"] = "awg-quick: занято"
     sent = []
 

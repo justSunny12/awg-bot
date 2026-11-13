@@ -54,31 +54,6 @@ class CfgUplinkMixin:
         признания из юнита. Аплинка нет — пусто. cached — для снимка, без команд."""
         return gw(self).cfg.uplink.print_(cached)
 
-    @staticmethod
-    def cfg_uplink_fp(value: dict) -> str:
-        """Отпечаток пары ключей нового аплинка — устройство и сервер: тот же
-        показывает карточка слота на ВПС."""
-        from awgbot.agent.gw.cfg.uplink import Uplink
-        return Uplink.fp(value)
-
-    # ── «аплинк мёртв» — только по наблюдению ────────────────────────────────
-
-    def cfg_uplink_observe(self) -> bool:
-        """Замер и ответ «мёртв ли аплинк» (по монотонным часам, 10 минут подряд
-        без свежего хендшейка); сбой `awg show` — «не знаю»."""
-        return gw(self).cfg.uplink.observe()
-
-    # ── решение ──────────────────────────────────────────────────────────────
-
-    def cfg_uplink_decide(self, value: dict) -> tuple[str, str]:
-        """Что делать с разделом uplink: same | keys | declined | emergency | fresh | ask —
-        и отпечаток серверного значения."""
-        return gw(self).cfg.uplink.decide(value)
-
-    def cfg_uplink_same_device(self, value: dict) -> bool:
-        """Ключ устройства в новом конфиге — тот же, что у стоящего аплинка."""
-        return gw(self).cfg.uplink.same_device(value)
-
     # ── ожидающий конфиг — файлом, не в базе ─────────────────────────────────
     # Пока приглашение висит, конфиг с приватным ключом устройства лежит в
     # /etc/awg-gw/uplink.pending (0600 root), в базе — только ключи признания.

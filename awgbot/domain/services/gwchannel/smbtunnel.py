@@ -27,34 +27,16 @@ class SmbTunnelMixin:
     def smb_tunnel_on(self) -> bool:
         return chan(self).smb.on()
 
-    def smb_tunnel_unavailable(self) -> str:
-        """Почему тумблер нельзя включить; пусто — можно."""
-        return chan(self).smb.unavailable()
-
-    def smb_tunnel_set(self, on: bool) -> bool:
-        """Тумблер «SMB в туннеле»: включить можно только при доступности;
-        файл записей — сразу. False — тумблер переставлен, а записи поставить
-        или снять не вышло."""
-        return chan(self).smb.put(on)
-
     # ── файл записей ─────────────────────────────────────────────────────────
 
     def smb_tunnel_items(self) -> list[dict]:
         """SMB всех слотов на связи — в адресах в туннеле его сети."""
         return chan(self).smb.items()
 
-    def smb_tunnel_nets(self) -> list[str]:
-        """Подсети обратных зон для доменов обзора устройств администратора."""
-        return chan(self).smb.nets()
-
     def smb_tunnel_sync(self, force: bool = False) -> bool:
         """Поставить записи резолвера админа через службу хоста, если они изменились.
         True — поставлено (или нечего ставить)."""
         return chan(self).smb.sync(force)
-
-    def smb_tunnel_slot(self, gw) -> bool:
-        """SMB этого слота сейчас в резолвере админа."""
-        return chan(self).smb.slot(gw)
 
     # ── резолвер админа: старт и здоровье ────────────────────────────────────
 

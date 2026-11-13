@@ -181,7 +181,7 @@ def test_a_slot_removed_and_reassigned_after_the_copy_gets_no_offer_of_the_remov
     world.db.set_state("gwkeep_1", json.dumps({"v": 1, "hash": "old-device", "at": "A", "items": {}}))
     copy = world.take_copy(tmp_path / "copy")
     services._run_link_script = lambda mode, env=None: None
-    services.gateway_remove(1)
+    services.agent.mark.remove_slot(1)
     other = services.add_device(world.admin.id, "Pi-новый").device_id
     world.slot(1, other, "GWPUB1-B", "VPSPUB1-B")
     world.db.set_state("gwkeep_1", json.dumps({"v": 1, "hash": "new-device", "at": "B", "items": {}}))
@@ -202,7 +202,7 @@ def test_a_plan_that_changed_since_the_question_is_refused_and_nothing_changes(w
     asked = plan.plan_for_dir(m, str(copy), cur_db=world.db.path, conf_dir=str(world.conf),
                               awg_dir=str(world.awg), root_dir=str(world.gwroot)).to_dict()
     world.s._run_link_script = lambda mode, env=None: None
-    world.s.gateway_remove(2)                      # между вопросом и остановкой сняли шлюз
+    world.s.agent.mark.remove_slot(2)                      # между вопросом и остановкой сняли шлюз
     before, env = world.files(), world.env.read_bytes()
     with pytest.raises(merge.MergeError, match="изменились шлюзы или база"):
         merge.run(str(copy), cur_db=world.db.path, conf_dir=str(world.conf), env_path=str(world.env),

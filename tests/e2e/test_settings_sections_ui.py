@@ -227,7 +227,7 @@ async def test_nothing_to_update_and_a_failed_check_are_different(services, fake
 async def test_muted_updates_still_refresh_the_home_line(services, fake_bot, upd):
     """«☑️ Уведомлять» глушит уведомление, но не проверку: тег для строки
     «⬆️ Доступна vX» на главной обновляется, уведомлять — нечего."""
-    services.mute_updates()
+    services.agent.updates_self.mute_on()
     found = services.update_scan()
     assert found.tag == "v3.3.1" and services.update_available_tag() == "v3.3.1"
     assert services.update_to_notify(found) is None

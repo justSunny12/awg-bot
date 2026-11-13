@@ -25,6 +25,7 @@ from awgbot.domain.gateway import GatewayServices
 from awgbot.infra import gwguard
 from awgbot.infra.db import Database
 from awgbot.util import timeutil
+from awgbot.domain.gateway.agentports_host import module
 
 NOW = "2026-09-25T10:00:00+03:00"
 VPS = "vps.example.net"
@@ -353,7 +354,7 @@ def _synced(agent, host, items: dict, gen="g1", ver=1) -> None:
 
 
 def _pending(agent) -> list:
-    return agent._own_pending_raw().get("ev") or []
+    return module(agent, 'own').pending_raw().get("ev") or []
 
 
 # ── сверка ───────────────────────────────────────────────────────────────────
@@ -459,7 +460,7 @@ def test_unsent_edits_are_renumbered_under_a_new_run(agent, host, monkeypatch):
     monkeypatch.setattr(GatewayServices, "_own_run", "run-a")
     host.write(vpn=["a.com", "b.com"], ru=["c.ru"])
     agent.own_reconcile()
-    assert agent._own_pending_raw()["run"] == "run-a"
+    assert module(agent, 'own').pending_raw()["run"] == "run-a"
     monkeypatch.setattr(GatewayServices, "_own_run", "run-b")
     run, ev = agent.own_pending_events()
     assert run == "run-b" and [e[0] for e in ev] == [1, 2]
@@ -472,12 +473,12 @@ def test_the_send_time_is_set_once_and_cleared_by_a_new_edit(agent, host):
     host.write(vpn=["a.com", "b.com"])
     agent.own_reconcile()
     agent.own_pending_events()
-    first = agent._own_pending_raw()["sent_at"]
+    first = module(agent, 'own').pending_raw()["sent_at"]
     agent.own_pending_events()
-    assert agent._own_pending_raw()["sent_at"] == first, "повторная отправка сдвинула время ожидания"
+    assert module(agent, 'own').pending_raw()["sent_at"] == first, "повторная отправка сдвинула время ожидания"
     host.write(vpn=["a.com", "b.com", "c.com"])
     agent.own_reconcile()
-    assert "sent_at" not in agent._own_pending_raw(), "новая правка — ожидание заново"
+    assert "sent_at" not in module(agent, 'own').pending_raw(), "новая правка — ожидание заново"
 
 
 def test_numbers_keep_growing_after_a_canon_is_applied(agent, host):
@@ -561,7 +562,7 @@ def test_the_first_sync_sends_the_whole_list_as_init_once(agent, host):
     assert host.lists() == {"a.com": "vpn", "b.ru": "ru"}, "пустой канон стёр список при первой синхронизации"
     ev = _pending(agent)
     assert [e[1:] for e in ev] == [["a.com", "vpn", True], ["b.ru", "ru", True]]
-    run = agent._own_pending_raw()["run"]
+    run = module(agent, 'own').pending_raw()["run"]
     res = agent.apply_own_lists(_canon({"x.com": "vpn"}, ver=1))
     assert res.get("skipped") == "pending" and len(_pending(agent)) == 2, "init ушёл второй раз"
     res = agent.apply_own_lists(_canon({"a.com": "vpn", "b.ru": "ru", "x.com": "vpn"}, ver=2, upto=(run, 2)))
@@ -963,9 +964,9 @@ def test_status_says_why_edits_wait(agent, host):
     info, c = _checks(agent)
     assert info["state"] == "pending" and c.detail == "ждут синхронизации (2 правки): сервер AWG ещё не ответил"
     # сервер молчит 11 минут — старый основной бот не знает own_ev
-    p = agent._own_pending_raw()
+    p = module(agent, 'own').pending_raw()
     p["sent_at"] = timeutil.to_iso(timeutil.now() - datetime.timedelta(minutes=11))
-    agent._own_pending_set(p)
+    module(agent, 'own').pending_set(p)
     info, c = _checks(agent)
     assert info["state"] == "stale_server" and c.ok is None
     assert c.detail == "сервер AWG не отвечает на правки 11 мин: обнови бот сервера AWG", c.detail

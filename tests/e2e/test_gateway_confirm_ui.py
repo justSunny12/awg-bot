@@ -44,6 +44,7 @@ from tests.unit import test_gw_cfg_apply as _apply
 from tests.unit.test_wgconf_allowed import LINK
 from tests import eventkit
 from tests import gwbotkit
+from awgbot.domain.gateway.agentmods import gw
 
 pytestmark = pytest.mark.e2e
 
@@ -253,7 +254,7 @@ class _Uplink:
 def _hold_uplink(svc, value) -> str:
     server = gwcfg.uplink_print(value["conf"], value["pubkey"], value["prev_pubkey"])
     clean = {k: v for k, v in value.items() if not k.startswith("_")}
-    svc.cfg_hold("uplink", clean, server, 18, "9c41" * 4)
+    gw(svc).cfg.hold("uplink", clean, server, 18, "9c41" * 4)
     return server
 
 

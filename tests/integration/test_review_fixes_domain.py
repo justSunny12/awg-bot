@@ -92,8 +92,8 @@ def lan_slot(services, make_active_client):
     admin = make_active_client(name="Админ", tg_id=7100, device_limit=0)
     pi = services.add_device(admin.id, "Шлюз")
     services.db.gateway_add(pi.device_id, "awglink", 443, "127.0.0.0/30", slot_id=1)
-    services.gateway_set_lan_subnets(1, "192.168.68.0/24")
-    services.gateway_set_lan_mode(1, True)
+    services.agent.mark.set_lan_subnets(1, "192.168.68.0/24")
+    services.agent.gwpeers.set_lan_mode(1, True)
     return services
 
 

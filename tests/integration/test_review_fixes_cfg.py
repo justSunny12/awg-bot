@@ -27,6 +27,7 @@ import pytest
 from tests.integration import test_gwcfg_delivery as _d
 from tests.integration.test_gwcfg_delivery import _connect, _gw, _have, _snap
 from tests.integration.test_gwlink_channel import _until
+from awgbot.domain.services.gwchannel.common import chan
 
 pytestmark = pytest.mark.integration
 host, slot, srv = _d.host, _d.slot, _d.srv              # фикстуры сцены
@@ -37,7 +38,7 @@ OLD = "ab" * 8                       # отпечаток документа, в
 def _answered_old(services, **extra) -> None:
     """Шлюз применил прежний документ (всё, что в нём было)."""
     doc = services.gwcfg_doc(_gw(services))
-    services.gwcfg_ack_in(1, {"gen": doc["gen"], "hash": OLD, "applied": list(doc["prints"]), **extra})
+    chan(services).cfg.ack_in(1, {"gen": doc["gen"], "hash": OLD, "applied": list(doc["prints"]), **extra})
 
 
 def _stored_by_the_old_server(services, held: str) -> None:
@@ -63,7 +64,7 @@ def test_an_answer_to_the_previous_document_follows_it_when_nothing_differs(serv
     assert ack["hash"] == doc["hash"], "ответ остался «на другой документ»"
     assert ack["declined"] == {"mail": "cd" * 8}, "удержание прежнего «оставить своё» снялось"
     assert ack["failed"] == {}, "отказ прежнего документа выдан за отказ текущего (расхождения нет)"
-    card = services.gwcfg_card(gw, services.gwlink_snapshot(1))
+    card = chan(services).cfg.card(gw, services.gwlink_snapshot(1))
     assert card["applied_at"] and card["due"] == [] and card["failed"] == {}, card
 
 
@@ -74,7 +75,7 @@ def test_the_card_alone_keeps_the_applied_date_after_the_server_update(services,
     services.gwlink_session_opened(1, "3.4.0", 2, ["cfg1", "keep1"])
     _answered_old(services)
     _snap(services, _have(services))
-    card = services.gwcfg_card(gw, services.gwlink_snapshot(1))
+    card = chan(services).cfg.card(gw, services.gwlink_snapshot(1))
     assert card["applied_at"] and card["due"] == [], card
     assert services.gwcfg_ack(1)["hash"] == services.gwcfg_doc(gw)["hash"]
 
@@ -90,7 +91,7 @@ def test_a_temporary_refusal_or_a_real_drift_is_not_rewritten(services, slot):
     _snap(services, _have(services, env="0" * 16))
     assert services.gwcfg_due(gw) is not None
     assert services.gwcfg_ack(1)["hash"] == OLD, "расхождение есть, а ответ переписан на новый документ"
-    assert services.gwcfg_card(gw, services.gwlink_snapshot(1))["applied_at"] == ""
+    assert chan(services).cfg.card(gw, services.gwlink_snapshot(1))["applied_at"] == ""
 
 
 # ── досылка агенту прежнего выпуска ─────────────────────────────────────────

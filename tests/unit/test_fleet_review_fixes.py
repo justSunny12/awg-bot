@@ -97,11 +97,11 @@ def test_the_scheduled_tick_runs_only_when_there_is_something_to_do(fleet):
     fleet.releases(rel("v3.4.0", both=True), rel("v3.5.0", both=True))
     fleet.slot(1)
     assert fleet.s.fleet_needs_tick() is False, "такт без дела"
-    fleet.s.fleet_slot_set(1, {"id": "a1b2c3d4", "state": "done", "hold": True, "run": "x"})
+    fleet.s.agent.fleet.slot_set(1, {"id": "a1b2c3d4", "state": "done", "hold": True, "run": "x"})
     assert fleet.s.fleet_needs_tick() is True, "удержание без такта не снимется"
-    fleet.s.fleet_slot_set(1, {"id": "a1b2c3d4", "state": "failed", "next_at": "2020-01-01T00:00:00+00:00"})
+    fleet.s.agent.fleet.slot_set(1, {"id": "a1b2c3d4", "state": "failed", "next_at": "2020-01-01T00:00:00+00:00"})
     assert fleet.s.fleet_needs_tick() is True, "повтор в срок без такта"
-    fleet.s.fleet_slot_set(1, {})
+    fleet.s.agent.fleet.slot_set(1, {})
     assert fleet.start() == "" and fleet.s.fleet_needs_tick() is True, "идущий ход без такта"
 
 
@@ -177,7 +177,7 @@ def test_interleaved_server_steps_are_undone_by_one_server_revert(fleet):
     run = fleet.run()
     run.update(steps=[["main", "v3.4.1"], ["gw", 1, "v3.5.0"], ["main", "v3.5.0"]], undo=3)
     fleet.s.fleet_run_set(run)
-    fleet.s.fleet_slot_set(1, {"id": "a1b2c3d4", "run": run["id"], "target": "v3.5.0", "prev": "v3.4.0",
+    fleet.s.agent.fleet.slot_set(1, {"id": "a1b2c3d4", "run": run["id"], "target": "v3.5.0", "prev": "v3.4.0",
                                "state": "done", "hold": True})
     fleet.server("3.5.0")
     from awgbot.domain.fleet.order import FleetOut
@@ -198,7 +198,7 @@ def test_a_catch_up_in_flight_holds_the_run_and_an_unstarted_one_yields(fleet):
     fleet.releases(rel("v3.4.0", both=True), rel("v3.4.1", gw=BOTH))
     fleet.slot(1)
     fleet.slot(2)
-    fleet.s.fleet_slot_set(1, {"id": "c1c2c3c4", "run": "", "target": "v3.4.1", "state": "accepted",
+    fleet.s.agent.fleet.slot_set(1, {"id": "c1c2c3c4", "run": "", "target": "v3.4.1", "state": "accepted",
                                "at": _fc.timeutil.now_iso(), "why": "catchup"})
     fleet.start()
     assert fleet.tick().send == [], "ход пошёл, пока у шлюза идёт догон"
@@ -206,7 +206,7 @@ def test_a_catch_up_in_flight_holds_the_run_and_an_unstarted_one_yields(fleet):
     out = fleet.ack_id(1, "c1c2c3c4", "done", "v3.4.1")
     assert [s for s, _ in fleet.sent(out)] == [2], "ход не пошёл после итога догона"
     # не начатый догон («sent») посреди хода по hello не повторяется — ход даст свою команду
-    fleet.s.fleet_slot_set(1, {"id": "d1d2d3d4", "run": "", "target": "v3.4.1", "state": "sent"})
+    fleet.s.agent.fleet.slot_set(1, {"id": "d1d2d3d4", "run": "", "target": "v3.4.1", "state": "sent"})
     out = fleet.hello(1, "3.4.1")
     assert not [b for s, b in fleet.sent(out) if b["id"] == "d1d2d3d4"], "догон повторён посреди хода"
     assert fleet.st(1)["state"] == ""
@@ -218,7 +218,7 @@ def test_the_hold_of_a_superseded_run_is_committed_by_its_command_id(fleet):
     fleet.releases(rel("v3.4.0", both=True), rel("v3.4.1", gw=BOTH))
     fleet.slot(1, "3.4.1")
     fleet.s.fleet_run_set({"id": "newrun01", "tag": "v3.4.1", "state": "done", "steps": []})
-    fleet.s.fleet_slot_set(1, {"id": "a1b2c3d4", "run": "oldrun01", "target": "v3.4.1", "state": "done",
+    fleet.s.agent.fleet.slot_set(1, {"id": "a1b2c3d4", "run": "oldrun01", "target": "v3.4.1", "state": "done",
                                "hold": True})
     out = fleet.tick()
     assert fleet.sent(out, "upd_commit") == [(1, {"id": "a1b2c3d4"})], "удержание снято молча"

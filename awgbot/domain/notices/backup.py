@@ -75,18 +75,8 @@ def slot_backup_line(ref: str, state: str, seen_iso: str = "", keep_at: str = ""
     return ""
 
 
-def missed_backup_notice(has_slots: bool) -> str:
-    return _render.missed_text(has_slots)
-
-
 REKEY_WAIT_TOAST = "Идёт смена ключей линка {name} — резервную копию сниму сразу после неё"
 JOIN_WAIT_TOAST = "Идёт подключение шлюза {name} — резервную копию сниму сразу после него"
-
-
-def backup_refused_notice(reason: str) -> str:
-    """Бэкап по расписанию или по событию: Telegram отверг сам файл — повтор
-    того же впустую, человеку — что делать."""
-    return _render.refused_text(reason)
 
 
 def rekey_wait_toast(name: str, joining: bool = False) -> str:

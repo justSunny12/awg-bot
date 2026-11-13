@@ -30,7 +30,7 @@ ITEMS = {"conf": {"quiet_hours.quiet_hours_start": 21}, "fw": {}, "mail": None}
 def _replace(services, vps, *, same: bool = False, device_id=None):
     gw = slot_with_device(services, vps, 1)
     before = vps.peer_pub("awglink")
-    res = services.gwjoin_issue(slot_id=1, same=same, device_id=device_id)
+    res = services.agent.join.issue(slot_id=1, same=same, device_id=device_id)
     return gw, before, res, Gateway(res["command"])
 
 
@@ -54,7 +54,7 @@ def test_a_slot_in_replacement_leaves_the_transit_and_the_neighbours(services, v
     for n in (1, 2):
         services.db.gateway_update(n, lan_subnets=[f"192.168.{n}.0/24"], lan_mode=1)
     assert services.gateway_peer_nets(2) == ["10.240.0.0/16"]
-    services.gwjoin_issue(slot_id=1)
+    services.agent.join.issue(slot_id=1)
     assert [g.id for g in services.gateway_transit_slots()] == [2]
     assert services.gateway_peer_nets(2) == [], "подсети слота в замене остались у соседа"
 
@@ -68,13 +68,13 @@ def test_cancel_expiry_and_three_wrong_codes_give_the_link_back_at_once(services
     elif how == "expired":
         st = services.gwjoin(1)
         st["expires"] = st["issued"]
-        services._gwjoin_save(1, st)
+        services.agent.join.save(1, st)
         assert [c["slot"] for c in services.gwjoin_tick()] == [1]
     else:
         connect(services, gwside, 1)
         wrong = "AAAAAA" if gwside.code != "AAAAAA" else "BBBBBB"
         for _ in range(3):
-            out = services.gwjoin_code(1, jid, wrong)
+            out = services.agent.join.code(1, jid, wrong)
         assert out["result"] == "refused"
     services.gwjoin_revert(1, how)
     assert vps.modes[-1] == "--join-revert"

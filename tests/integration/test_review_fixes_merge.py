@@ -29,6 +29,7 @@ from awgbot.domain.services.gwchannel import cfg as cfgmod
 from tests.integration._restore_merge_common import make_fresh, make_world
 from tests.unit.test_wgconf_allowed import LINK
 from tests import statesql
+from awgbot.domain.services.gwchannel.common import chan
 
 pytestmark = pytest.mark.integration
 
@@ -133,6 +134,6 @@ def test_the_restored_document_matches_what_the_gateway_has_including_the_link(w
         doc = s.gwcfg_doc(gw2)
         assert "link" in doc["sections"], "по восстановленным файлам раздел link не собрался"
         assert doc["prints"]["link"] == live["prints"]["link"], "восстановление шлёт шлюзу ключи линка из бэкапа"
-        assert s.gwcfg_diff(gw2, doc, have) == [], s.gwcfg_diff(gw2, doc, have)
+        assert chan(s).cfg.diff(gw2, doc, have) == [], chan(s).cfg.diff(gw2, doc, have)
     finally:
         d.close()

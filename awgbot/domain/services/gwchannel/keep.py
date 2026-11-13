@@ -17,10 +17,6 @@ class KeepMixin:
     def _gwkeep_save(self, slot_id: int, block: dict) -> None:
         chan(self).keep_save(slot_id, block)
 
-    def _slot_same_device(self, slot_id: int, dev_pub: str) -> bool:
-        """Блок — от устройства этого слота (или его двойника в окне переезда)."""
-        return chan(self).keep_same_device(slot_id, dev_pub)
-
     def gwkeep_device_moved(self, slot_id: int, old_pub: str, new_pub: str) -> None:
         """Финал переезда: блок помечается новым ключом той же машины."""
         chan(self).keep_device_moved(slot_id, old_pub, new_pub)

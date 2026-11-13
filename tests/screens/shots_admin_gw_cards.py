@@ -237,7 +237,7 @@ SMB = [
 
 def _svc1(services, mp):
     """Слот 1 (192.168.1.0/24) на связи назвал свой SMB-сервер."""
-    services.gateway_set_lan_subnets(1, LAN1)
+    services.agent.mark.set_lan_subnets(1, LAN1)
     services.gwlink_services_in(1, [_NAS])
     services.gwlink_session_opened(1, "3.1.0", 2)
 

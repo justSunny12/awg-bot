@@ -71,10 +71,6 @@ class FleetServerMixin:
         (`Reason`) или словами прежнего вызывающего."""
         return _step(self).failed(_code(reason, True))
 
-    def fleet_server_revert_failed(self, reason) -> FleetOut:
-        """Откатить сервер нечем (прежнего кода нет) — остальные откатываются дальше."""
-        return _step(self).revert_failed(_code(reason, True))
-
     # ── старт процесса: откат сервера сторожем ──────────────────────────────
 
     def fleet_on_start(self) -> FleetOut:

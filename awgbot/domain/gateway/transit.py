@@ -44,10 +44,6 @@ class TransitMixin:
 
     # ── локальная сеть без VPN ───────────────────────────────────────────────
 
-    def _upstream_verdict(self) -> bool | None:
-        """Отвечает ли апстрим — по статистике dnsmasq, без запроса наружу."""
-        return module(self, "lan").upstream_verdict()
-
     def lan_status(self) -> tuple[dict, list]:
         """(блок для панели, проверки) — только при LAN_MODE=1 в юните; иначе ({}, [])."""
         return module(self, "lan").lan_status()
@@ -73,10 +69,6 @@ class TransitMixin:
         return module(self, "lan").lan_router_params()
 
     # ── фиды локальной сети по каналу ────────────────────────────────────────
-
-    def _lists_seen_at(self, written: str) -> str:
-        """Дата для «📋 Списки · обн. …»: позднее из записи списков и подтверждения сервера."""
-        return module(self, "lan").lists_seen_at(written)
 
     def lan_feeds_applied_hash(self) -> str:
         """Отпечаток фидов, применённых из канала; пусто — не применяли."""

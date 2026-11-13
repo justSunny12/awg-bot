@@ -188,7 +188,7 @@ def test_backup_extra_is_the_servers(services, make_active_client, monkeypatch, 
     assert f"awg/{cfg.AWG_INTERFACE}.conf" in names and "awg/awglink.conf" in names, names
     assert not any(n.startswith("awg-gw/") for n in names)
     monkeypatch.setattr(cfg, "ROLE", "gateway")
-    assert [n for n, _ in services.backup_extra()] == names and services.backup_role() == "main"
+    assert [n for n, _ in services.backup_extra()] == names and services.agent.backups.role() == "main"
 
 
 def test_drop_after_restore_goes_through_the_bots_single_entry(core_inproc, tmp_path):

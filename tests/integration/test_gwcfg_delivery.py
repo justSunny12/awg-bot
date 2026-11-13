@@ -40,6 +40,7 @@ from awgbot.util import gwlink, wgconf
 from tests import eventkit
 from tests.integration.test_gwlink_channel import _Gw, _free_port, _until
 from tests.unit.test_wgconf_allowed import LINK
+from awgbot.domain.services.gwchannel.common import chan
 
 pytestmark = pytest.mark.integration
 
@@ -111,8 +112,8 @@ def slot(services, fake_awg, fake_routing, make_active_client, monkeypatch, host
     pi = services.add_device(admin.id, "NASPi")
     services.add_device(admin.id, "iPhone")
     services.db.gateway_add(pi.device_id, "awglink", 443, "10.99.99.0/30", slot_id=1)
-    services.gateway_set_lan_subnets(1, "192.168.68.0/24")
-    services.gateway_set_lan_mode(1, True)
+    services.agent.mark.set_lan_subnets(1, "192.168.68.0/24")
+    services.agent.gwpeers.set_lan_mode(1, True)
     monkeypatch.setattr(services, "gateway_resolver_addr", lambda g: "10.9.1.1" if g.lan_mode else "")
     monkeypatch.setattr(services, "_run_link_script", lambda mode, env=None: None)
     monkeypatch.setattr(config, "ROUTING_ENABLED", True)
@@ -187,7 +188,7 @@ def test_the_client_subnet_follows_the_network_setting(services, slot, host):
     """Подсеть пользователей — тот же ключ, что вшивает скрипт линка
     (`network.subnet_cidr`): она и в env, и первой записью AllowedIPs линка."""
     host.conf["app.network.subnet_cidr"] = "10.20.30.0/24"
-    want = services.gwcfg_desired(slot)
+    want = chan(services).cfg.desired(slot)
     assert want["env"]["CLIENT_SUBNET"] == "10.20.30.0/24"
     allowed = _parsed(want["link"]["conf"]).get("Peer", "AllowedIPs")
     assert allowed.startswith("10.20.30.0/24"), allowed
@@ -198,7 +199,7 @@ def test_a_neighbours_subnets_and_the_lan_mode_go_into_env(services, slot):
     снят — режим, резолвер и подсети соседей уходят вместе с ним."""
     _neighbour(services, ["192.168.70.0/24"])
     assert services.gwcfg_env(_gw(services))["PEER_LAN_NETS"] == "10.241.0.0/16"
-    services.gateway_set_lan_mode(1, False)
+    services.agent.gwpeers.set_lan_mode(1, False)
     env = services.gwcfg_env(_gw(services))
     assert env["LAN_MODE"] == "0" and env["RESOLVER"] == "" and env["PEER_LAN_NETS"] == "", env
 
@@ -270,10 +271,10 @@ def test_without_the_source_the_link_is_left_out_and_the_reason_is_kept(services
     """Источника нет — раздела link в документе нет (своё на шлюзе не трогаем),
     причина лежит для карточки; источник вернулся — причина снята."""
     host.source(None)
-    assert services.gwcfg_desired(slot)["link"] is None
+    assert chan(services).cfg.desired(slot)["link"] is None
     assert "не прочитан" in services.gwcfg_link_error(1), services.gwcfg_link_error(1)
     host.source(LINK)
-    assert services.gwcfg_desired(slot)["link"] is not None
+    assert chan(services).cfg.desired(slot)["link"] is not None
     assert services.gwcfg_link_error(1) == "", "причина отказа пережила починку"
 
 
@@ -281,7 +282,7 @@ def test_a_source_with_a_root_command_is_not_passed_on(services, slot, host):
     """PostUp в источнике awg-quick исполнил бы на шлюзе от root. Сервер не
     передаёт такой конфиг дальше — раздела нет, причина названа."""
     host.source(LINK.replace("[Peer]", "PostUp = /bin/sh -c id\n\n[Peer]"))
-    assert services.gwcfg_desired(slot)["link"] is None
+    assert chan(services).cfg.desired(slot)["link"] is None
     assert services.gwcfg_link_error(1), "причина не записана"
 
 
@@ -294,7 +295,7 @@ def test_the_document_carries_prefixes_and_the_link_passes_the_agents_check(serv
     gw = _gw(services)
     env = services.gwcfg_env(gw)
     assert env["PEER_LAN_NETS"] == "10.241.0.0/16"
-    link = services.gwcfg_desired(gw)["link"]
+    link = chan(services).cfg.desired(gw)["link"]
     assert link is not None and services.gwcfg_link_error(1) == ""
     src = _parsed(LINK)
     fixed = {k: v for _s, items in src.sections for k, v in items
@@ -308,9 +309,9 @@ def test_neighbour_subnets_do_not_touch_the_document_only_its_lan_mode_does(serv
     слота 2 — меняет: связь подсетей с ним кончилась."""
     _neighbour(services, ["192.168.70.0/24"])
     before = services.gwcfg_doc(_gw(services))["hash"]
-    services.gateway_set_lan_subnets(2, "192.168.71.0/24")
+    services.agent.mark.set_lan_subnets(2, "192.168.71.0/24")
     assert services.gwcfg_doc(_gw(services))["hash"] == before
-    services.gateway_set_lan_mode(2, False)
+    services.agent.gwpeers.set_lan_mode(2, False)
     assert services.gwcfg_env(_gw(services))["PEER_LAN_NETS"] == ""
     assert services.gwcfg_doc(_gw(services))["hash"] != before
 
@@ -339,18 +340,18 @@ def test_a_bad_env_is_shown_as_the_whole_document_not_the_link(services, slot, m
     gw = _gw(services)
     services.gwlink_session_opened(1, "3.3.0", 2, ["cfg1"])
     _snap(services, _have(services))
-    services._gwcfg_link_error_set(1, "прошлая причина")
+    chan(services).cfg.link_error_set(1, "прошлая причина")
     real = services.gwcfg_env
     monkeypatch.setattr(services, "gwcfg_env", lambda g: {**real(g), "CLIENT_SUBNET": "10.8.1.1/24"})
-    assert all(v is None for v in services.gwcfg_desired(gw).values())
-    card = services.gwcfg_card(gw, services.gwlink_snapshot(1))
+    assert all(v is None for v in chan(services).cfg.desired(gw).values())
+    card = chan(services).cfg.card(gw, services.gwlink_snapshot(1))
     assert card["env_err"] and card["link_err"] == "", card
     warns = _cfg_lines(card, {})
     assert any(w.startswith("⚠️ Конфигурация для шлюза не собрана: ") for w in warns), warns
     assert not any("Конфиг линка" in w for w in warns), warns
     monkeypatch.setattr(services, "gwcfg_env", real)
-    services.gwcfg_desired(gw)
-    assert services.gwcfg_card(gw, services.gwlink_snapshot(1))["env_err"] == "", "причина пережила починку"
+    chan(services).cfg.desired(gw)
+    assert chan(services).cfg.card(gw, services.gwlink_snapshot(1))["env_err"] == "", "причина пережила починку"
 
 
 # ── желаемое: почта, имя сервера, аплинк, токен ──────────────────────────────
@@ -396,7 +397,7 @@ def test_uplink_and_token_are_not_in_this_document(services, slot, host):
     рождает расхождения."""
     _mail_on(services, host)
     services.db.set_state("backup_passphrase", "DUMMY phrase long enough")
-    want = services.gwcfg_desired(slot)
+    want = chan(services).cfg.desired(slot)
     assert want["uplink"] is None and want["token"] is None
     body = gwcfg.build(1, "ab" * 8, want)
     assert "uplink" not in body and "token" not in body, sorted(body)
@@ -424,11 +425,11 @@ def test_the_generation_grows_only_when_the_document_changes(services, slot):
     again = services.gwcfg_doc(gw)
     assert (again["gen"], again["hash"]) == (first["gen"], first["hash"])
     assert services.db.commits == commits, "повторный расчёт того же документа что-то записал"
-    services.gateway_set_lan_subnets(1, "192.168.70.0/24")
+    services.agent.mark.set_lan_subnets(1, "192.168.70.0/24")
     second = services.gwcfg_doc(_gw(services))
     assert second["gen"] == first["gen"] + 1 and second["hash"] != first["hash"]
     assert services.gwcfg_doc(_gw(services))["gen"] == second["gen"]
-    services.gateway_set_lan_subnets(1, "192.168.68.0/24")
+    services.agent.mark.set_lan_subnets(1, "192.168.68.0/24")
     third = services.gwcfg_doc(_gw(services))
     assert third["hash"] == first["hash"] and third["gen"] == second["gen"] + 1, (third["gen"], second["gen"])
 
@@ -481,7 +482,7 @@ def test_mail_waiting_for_a_decision_is_not_sent_again_until_it_changes(services
     doc = services.gwcfg_doc(gw)
     _snap(services, _have(services, mail="ab" * 8))
     assert services.gwcfg_due(gw) is not None, "сценарий без расхождения ничего не проверяет"
-    services.gwcfg_ack_in(1, {"gen": doc["gen"], "hash": doc["hash"], "applied": [],
+    chan(services).cfg.ack_in(1, {"gen": doc["gen"], "hash": doc["hash"], "applied": [],
                               "wait": {"mail": doc["prints"]["mail"]}})
     assert services.gwcfg_due(gw) is None, "почта в ожидании решения ушла снова"
     services.db.set_state("email_password", "DUMMY-other")
@@ -495,7 +496,7 @@ def test_kept_own_mail_is_not_sent_again_until_the_server_mail_changes(services,
     gw = _gw(services)
     doc = services.gwcfg_doc(gw)
     _snap(services, _have(services, mail="ab" * 8))
-    services.gwcfg_ack_in(1, {"gen": doc["gen"], "hash": doc["hash"], "applied": [],
+    chan(services).cfg.ack_in(1, {"gen": doc["gen"], "hash": doc["hash"], "applied": [],
                               "declined": {"mail": doc["prints"]["mail"]}})
     assert services.gwcfg_due(gw) is None, "отклонённая почта ушла снова"
     services.db.set_state("email_password", "DUMMY-other")
@@ -509,7 +510,7 @@ def test_a_decline_of_an_older_value_does_not_hold_the_new_one(services, slot, h
     gw = _gw(services)
     doc = services.gwcfg_doc(gw)
     _snap(services, _have(services, mail="ab" * 8))
-    services.gwcfg_ack_in(1, {"gen": doc["gen"], "hash": doc["hash"], "declined": {"mail": "ef" * 8}})
+    chan(services).cfg.ack_in(1, {"gen": doc["gen"], "hash": doc["hash"], "declined": {"mail": "ef" * 8}})
     assert services.gwcfg_due(gw) is not None
 
 
@@ -519,9 +520,9 @@ def test_a_held_section_does_not_hold_the_others(services, slot, host):
     gw = _gw(services)
     doc = services.gwcfg_doc(gw)
     _snap(services, _have(services, mail="ab" * 8))
-    services.gwcfg_ack_in(1, {"gen": doc["gen"], "hash": doc["hash"], "wait": {"mail": doc["prints"]["mail"]}})
+    chan(services).cfg.ack_in(1, {"gen": doc["gen"], "hash": doc["hash"], "wait": {"mail": doc["prints"]["mail"]}})
     assert services.gwcfg_due(gw) is None
-    services.gateway_set_lan_subnets(1, "192.168.70.0/24")
+    services.agent.mark.set_lan_subnets(1, "192.168.70.0/24")
     assert services.gwcfg_due(_gw(services)) is not None, "ожидание почты заглушило смену подсетей"
 
 
@@ -531,7 +532,7 @@ def test_the_answer_is_kept_whole_with_its_time_and_without_garbage(services, sl
     """Ответ — одним JSON со временем приёма: по нему карточка пишет
     «применена …». Чужие разделы, не-hex отпечатки и разметка в причине —
     данные с чужой машины — не сохраняются как есть."""
-    ack = services.gwcfg_ack_in(1, {"gen": 3, "hash": "ab" * 8, "applied": ["env", "bogus"],
+    ack = chan(services).cfg.ack_in(1, {"gen": 3, "hash": "ab" * 8, "applied": ["env", "bogus"],
                                     "wait": {"mail": "<b>x</b>", "zzz": "ab"},
                                     "failed": {"link": "нет\nстроки"}, "retry": True, "extra": 1})
     stored = services.gwcfg_ack(1)
@@ -552,9 +553,9 @@ def test_removing_the_slot_forgets_its_document_state(services, slot, monkeypatc
     """Снятие слота уносит поколение, отпечаток, ответ и причину: чужой отказ
     не должен проступить у следующего шлюза в том же слоте."""
     services.gwcfg_doc(slot)
-    services.gwcfg_ack_in(1, {"gen": 1, "hash": "ab" * 8, "failed": {"env": "x"}})
+    chan(services).cfg.ack_in(1, {"gen": 1, "hash": "ab" * 8, "failed": {"env": "x"}})
     services.db.set_state("gwcfg_link_err_1", "x")
-    services.gateway_remove(1)
+    services.agent.mark.remove_slot(1)
     for key in ("gwcfg_gen_1", "gwcfg_hash_1", "gwcfg_ack_1", "gwcfg_link_err_1"):
         assert not services.db.get_state(key), f"{key} пережил снятие слота"
 
@@ -566,7 +567,7 @@ def test_the_card_knows_nothing_of_the_document_for_an_agent_without_cfg1(servic
     карточке сказать нечего, строка «обнови агента» — её дело."""
     services.gwlink_session_opened(1, "3.2.1", 2)
     _snap(services, _have(services, env="0" * 16))
-    card = services.gwcfg_card(slot, services.gwlink_snapshot(1))
+    card = chan(services).cfg.card(slot, services.gwlink_snapshot(1))
     assert services.gwlink_agent_outdated(1) is True
     assert card["due"] == [] and card["failed"] == {} and "cfg1" not in card
 
@@ -579,19 +580,19 @@ def test_the_card_follows_the_answer_to_the_current_document_only(services, slot
     services.gwlink_session_opened(1, "3.3.0", 2, ["cfg1"])
     _snap(services, _have(services, env="0" * 16))
     doc = services.gwcfg_doc(gw)
-    card = services.gwcfg_card(gw, services.gwlink_snapshot(1))
+    card = chan(services).cfg.card(gw, services.gwlink_snapshot(1))
     assert card["due"] == ["env"], card
     assert card["failed"] == {} and card["applied_at"] == ""
-    services.gwcfg_ack_in(1, {"gen": doc["gen"], "hash": doc["hash"], "failed": {"env": "exit 1"}})
-    card = services.gwcfg_card(gw, services.gwlink_snapshot(1))
+    chan(services).cfg.ack_in(1, {"gen": doc["gen"], "hash": doc["hash"], "failed": {"env": "exit 1"}})
+    card = chan(services).cfg.card(gw, services.gwlink_snapshot(1))
     assert card["failed"] == {"env": "exit 1"} and card["applied_at"] == "", card
-    services.gateway_set_lan_subnets(1, "192.168.70.0/24")
-    card = services.gwcfg_card(_gw(services), services.gwlink_snapshot(1))
+    services.agent.mark.set_lan_subnets(1, "192.168.70.0/24")
+    card = chan(services).cfg.card(_gw(services), services.gwlink_snapshot(1))
     assert card["failed"] == {}, "отказ на прежний документ выдан за отказ на текущий"
     doc = services.gwcfg_doc(_gw(services))
-    services.gwcfg_ack_in(1, {"gen": doc["gen"], "hash": doc["hash"], "applied": ["env"]})
+    chan(services).cfg.ack_in(1, {"gen": doc["gen"], "hash": doc["hash"], "applied": ["env"]})
     _snap(services, _have(services))
-    card = services.gwcfg_card(_gw(services), services.gwlink_snapshot(1))
+    card = chan(services).cfg.card(_gw(services), services.gwlink_snapshot(1))
     assert card["due"] == [] and card["applied_at"] and card["gen"] == doc["gen"], card
 
 
@@ -603,9 +604,9 @@ def test_the_card_names_waiting_and_kept_sections(services, slot, host):
     services.gwlink_session_opened(1, "3.3.0", 2, ["cfg1"])
     doc = services.gwcfg_doc(gw)
     _snap(services, _have(services, mail="ab" * 8))
-    services.gwcfg_ack_in(1, {"gen": doc["gen"], "hash": doc["hash"], "wait": {"mail": doc["prints"]["mail"]},
+    chan(services).cfg.ack_in(1, {"gen": doc["gen"], "hash": doc["hash"], "wait": {"mail": doc["prints"]["mail"]},
                               "declined": {"backup": "cd" * 8}})
-    card = services.gwcfg_card(gw, services.gwlink_snapshot(1))
+    card = chan(services).cfg.card(gw, services.gwlink_snapshot(1))
     assert card["wait"] == ["mail"] and card["declined"] == [] and card["due"] == [], card
 
 
@@ -633,7 +634,7 @@ async def srv(services, make_active_client, monkeypatch, host):
     admin = make_active_client(name="Админ", tg_id=ADMIN, device_limit=0)
     pi = services.add_device(admin.id, "NASPi")
     services.db.gateway_add(pi.device_id, "awglink", 443, "127.0.0.0/30", slot_id=1)
-    services.gateway_set_lan_subnets(1, "192.168.68.0/24")
+    services.agent.mark.set_lan_subnets(1, "192.168.68.0/24")
     monkeypatch.setattr(services, "_link_privkey", lambda g=None: PRIV)
     monkeypatch.setattr(services, "gwcfg_link_conf", lambda gw, env: "")
     monkeypatch.setattr(config, "ROUTING_ENABLED", True)
@@ -733,7 +734,7 @@ async def test_a_matching_gateway_hears_nothing(services, srv):
 async def test_a_new_edit_goes_out_in_the_same_session(services, srv):
     gw = await _connect(srv, services, cfg=_have(services, env="0" * 16))
     first = await _next(gw)
-    services.gateway_set_lan_subnets(1, "192.168.70.0/24")
+    services.agent.mark.set_lan_subnets(1, "192.168.70.0/24")
     await srv.deliver_all()
     second = await _next(gw)
     assert second is not None and second["t"] == "cfg", "правка на ВПС не ушла в той же сессии"

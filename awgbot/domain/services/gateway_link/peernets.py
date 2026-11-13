@@ -47,7 +47,3 @@ class PeerNetsMixin:
     def gateway_peer_nets_info(self) -> dict:
         """Строка «🔗 Связь подсетей» экрана «Шлюзы»: {'state', …}."""
         return self.agent.gwpeers.peer_nets_info()
-
-    def gateway_set_lan_mode(self, slot_id: int, on: bool) -> dict:
-        """Включить/выключить «за шлюзом — без VPN» у слота: {'gateway', 'resolver'}."""
-        return self.agent.gwpeers.set_lan_mode(slot_id, on)

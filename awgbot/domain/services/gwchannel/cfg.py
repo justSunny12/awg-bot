@@ -69,24 +69,12 @@ class CfgMixin:
         в gwcfg_link_error."""
         return chan(self).cfg.link_conf(gw, env)
 
-    def _gwcfg_link_error_set(self, slot_id: int, text: str) -> None:
-        chan(self).cfg.link_error_set(slot_id, text)
-
     def gwcfg_link_error(self, slot_id: int) -> str:
         return chan(self).cfg.link_error(slot_id)
-
-    def gwcfg_uplink(self, gw) -> dict | None:
-        """Раздел uplink: конфиг устройства-шлюза в форме для шлюза и ключи
-        признания; нет устройства или конфиг не собран — None."""
-        return chan(self).cfg.uplink(gw)
 
     def gwcfg_old_uplink(self) -> list[tuple[str, dict, int]]:
         """Финал переезда: слоты, чей шлюз ещё не поднимал аплинк двойника. [(имя, бот, слот)]."""
         return chan(self).cfg.old_uplink()
-
-    def gwcfg_token(self, gw) -> dict | None:
-        """Раздел token — только токен, введённый аварийной кнопкой."""
-        return chan(self).cfg.token(gw)
 
     def gwcfg_mail(self) -> dict | None:
         return chan(self).cfg.mail()
@@ -94,10 +82,6 @@ class CfgMixin:
     @staticmethod
     def gwcfg_server() -> dict | None:
         return _desired.server_named(_hostname)
-
-    def gwcfg_desired(self, gw) -> dict:
-        """Разделы документа слота: None — у сервера раздела нет."""
-        return chan(self).cfg.desired(gw)
 
     @staticmethod
     def gwcfg_prints(sections: dict) -> dict:
@@ -113,10 +97,6 @@ class CfgMixin:
     def gwcfg_ack(self, slot_id: int) -> dict:
         return chan(self).cfg.ack(slot_id)
 
-    def gwcfg_ack_in(self, slot_id: int, body: dict) -> dict:
-        """Ответ шлюза на документ — одним JSON в state."""
-        return chan(self).cfg.ack_in(slot_id, body)
-
     def gwcfg_ack_take(self, slot_id: int, body: dict) -> tuple[dict, list]:
         """cfg_ack от слушателя: ответ сохранён и уведомления о нём."""
         return chan(self).cfg.ack_take(slot_id, body)
@@ -124,14 +104,6 @@ class CfgMixin:
     def gwcfg_due(self, gw) -> dict | None:
         """Что отправить слоту сейчас, или None."""
         return chan(self).cfg.due(gw)
-
-    def gwcfg_diff(self, gw, doc: dict, have: dict) -> list[str]:
-        """Разделы, в которых желаемое расходится с отпечатками снимка."""
-        return chan(self).cfg.diff(gw, doc, have)
-
-    def gwcfg_card(self, gw, snap: dict) -> dict:
-        """Что карточка слота знает о документе — только state."""
-        return chan(self).cfg.card(gw, snap)
 
     # ── порт канала: смена без обрыва ─────────────────────────────────────────
     _CHPORT_CUR_KEY = "gw_chport_cur"
@@ -146,7 +118,3 @@ class CfgMixin:
         """Порты канала для слушателя и файервола: текущий и прежний, пока тот
         не отслужил неделю."""
         return chan(self).cfg.channel_ports(cur)
-
-    def gwcfg_forget(self, slot_id: int) -> None:
-        """Состояние документа слота — по реестру slotkeys."""
-        chan(self).cfg.forget(slot_id)

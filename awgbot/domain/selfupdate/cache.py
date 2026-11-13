@@ -23,12 +23,6 @@ class SelfUpdateCacheMixin:
     def _update_meta_cache(self) -> dict:
         return _su(self).meta_cache()
 
-    def _update_store(self, releases: list, meta_cache) -> None:
-        """Скачанный список (только новее установленного) и кэш метаданных — в
-        state: по ним пересчёт без сети и следующая проверка без лишних
-        запросов."""
-        _su(self).store(releases, meta_cache)
-
     _CHECKED_KEY = CHECKED_KEY
     _CHECK_INTERVAL_S = CHECK_INTERVAL_S
 

@@ -35,6 +35,7 @@ from awgbot.util import joinsas, jointoken
 
 from tests.integration import _join_common as jc
 from tests.unit.test_join_rekey_e2e import _script_check
+from awgbot.domain.services.gwchannel.common import chan
 
 pytestmark = pytest.mark.integration
 admin, vps = jc.admin, jc.vps                     # фикстуры сцены
@@ -191,9 +192,9 @@ def test_a_new_gateway_gets_its_bot_token_and_finishes(server, vps, pi, monkeypa
     до join_done. Раздел token едет в документе (токен, введённый при
     «Подключить шлюз», помечен для доставки), агент его применяет, полный
     старт закрывает сопряжение у обеих сторон."""
-    pi.join(server.gwjoin_issue()["command"])
+    pi.join(server.agent.join.issue()["command"])
     code = _pair(server, pi)
-    assert server.gwjoin_code(1, server.gwjoin(1)["id"], joinsas.show(code))["result"] == "ok"
+    assert server.agent.join.code(1, server.gwjoin(1)["id"], joinsas.show(code))["result"] == "ok"
     _keys(server, pi)
     assert server.gwjoin(1)["state"] == "linked" and pi.s.join_state()["state"] == "linked"
     msg = _doc(server, pi)
@@ -215,9 +216,9 @@ def test_a_gateway_that_had_the_same_bot_finishes_without_a_token_section(server
     jc.slot_with_device(server, vps, 1)
     pi = _Pi(tmp_path, monkeypatch, bot_token=TOKEN)
     try:
-        pi.join(server.gwjoin_issue(slot_id=1, same=True)["command"])
+        pi.join(server.agent.join.issue(slot_id=1, same=True)["command"])
         code = _pair(server, pi)
-        assert server.gwjoin_code(1, server.gwjoin(1)["id"], joinsas.show(code))["result"] == "ok"
+        assert server.agent.join.code(1, server.gwjoin(1)["id"], joinsas.show(code))["result"] == "ok"
         _keys(server, pi)
         assert pi.s.join_state()["state"] == "done", "полный агент не закончил сопряжение на линке"
         msg = _doc(server, pi)
@@ -235,9 +236,9 @@ def test_a_reinstalled_gateway_with_another_bot_gets_the_new_token(server, vps, 
     jc.slot_with_device(server, vps, 1)
     pi = _Pi(tmp_path, monkeypatch, bot_token=OTHER)
     try:
-        pi.join(server.gwjoin_issue(slot_id=1)["command"])
+        pi.join(server.agent.join.issue(slot_id=1)["command"])
         code = _pair(server, pi)
-        assert server.gwjoin_code(1, server.gwjoin(1)["id"], joinsas.show(code))["result"] == "ok"
+        assert server.agent.join.code(1, server.gwjoin(1)["id"], joinsas.show(code))["result"] == "ok"
         _keys(server, pi)
         msg = _doc(server, pi)
         assert msg is not None and (msg.get("sections") or msg).get("token", {}).get("value") == TOKEN
@@ -251,9 +252,9 @@ def test_a_server_restart_between_join_ok_and_link_go_still_gets_through(server,
     """Обрыв (перезапуск сервера) после join_ok, до link_go. Агент
     приходит снова hello с join и тем же эфемерным ключом — сервер повторяет
     join_ok и link_next (стадии нет — заводит заново), подключение доходит."""
-    pi.join(server.gwjoin_issue()["command"])
+    pi.join(server.agent.join.issue()["command"])
     code = _pair(server, pi)
-    assert server.gwjoin_code(1, server.gwjoin(1)["id"], joinsas.show(code))["result"] == "ok"
+    assert server.agent.join.code(1, server.gwjoin(1)["id"], joinsas.show(code))["result"] == "ok"
     assert pi.s.join_ok_in(server.gwjoin_ok_body(1))
     first = server.gwjoin_next_body(1)
     pi.s.rekey_next_in({"t": "link_next", **first})     # агент готов, link_go не пришёл
@@ -280,8 +281,8 @@ def test_the_token_mark_is_set_by_the_code(server, vps, pi):
     (документа шлюзу в карантине и так не шлют)."""
     gw_print = server.db.get_state(server._gw_slot_key(server._TOKEN_PUSH_KEY, 1)) or ""
     assert gw_print == ""
-    pi.join(server.gwjoin_issue()["command"])
+    pi.join(server.agent.join.issue()["command"])
     code = _pair(server, pi)
-    server.gwjoin_code(1, server.gwjoin(1)["id"], joinsas.show(code))
+    server.agent.join.code(1, server.gwjoin(1)["id"], joinsas.show(code))
     assert server.gateway_token_pushed(1, TOKEN)
-    assert json.loads(json.dumps(server.gwcfg_token(server.db.gateway(1)))) == {"value": TOKEN}
+    assert json.loads(json.dumps(chan(server).cfg.token(server.db.gateway(1)))) == {"value": TOKEN}

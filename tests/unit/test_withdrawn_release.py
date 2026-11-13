@@ -85,9 +85,9 @@ def test_the_fleet_does_not_pick_it(services, monkeypatch):
     monkeypatch.setattr(cfg, "INSTALLED_VERSION", "3.4.0")
     w = rel("v3.4.1", both=True)
     w = updates.Release(**{**w.__dict__, "withdrawn": "ломает маршруты шлюза"})
-    services._update_store([rel("v3.4.0", both=True), w], {})
+    services.agent.updates_self.store([rel("v3.4.0", both=True), w], {})
     assert services.fleet_target() is None, "снятый выпуск — цель набора"
-    services._update_store([rel("v3.4.0", both=True), w, rel("v3.4.2", both=True)], {})
+    services.agent.updates_self.store([rel("v3.4.0", both=True), w, rel("v3.4.2", both=True)], {})
     assert services.fleet_target().tag == "v3.4.2"
     stored = {r.tag: r for r in services.fleet_releases()}
     assert stored["v3.4.1"].withdrawn == "ломает маршруты шлюза", "пометка не пережила сохранённый список"

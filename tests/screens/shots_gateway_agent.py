@@ -42,6 +42,7 @@ from tests import gwbotkit
 from tests.screens.base import NOW, Shot
 from tests.screens.shots_gateway_common import (_OWN_OFF, _RELEASE,
                                                 _UPLINK_VALUE, _ssh, _status)
+from awgbot.domain.gateway.agentmods import gw
 
 
 async def _no_sleep(_s=0):
@@ -346,7 +347,7 @@ def _agent(**opts):
                 services.db.set_state(services._MAIL_CHECK_KEY,
                                       "fail|2026-09-14T09:30:00+05:00|SMTP: авторизация отклонена")
         if h.upd:
-            services._upd_save({"id": "a1b2c3d4", "prev": "v1.2.3", **h.upd})
+            gw(services).upd.save({"id": "a1b2c3d4", "prev": "v1.2.3", **h.upd})
         if h.server_version:
             services.db.set_state(services._LINK_SERVER_VERSION_KEY, h.server_version)
         if h.lan_virtual:
@@ -365,7 +366,7 @@ def _agent(**opts):
                 value = {"login": "box@example.org", "password": "DUMMY-server", "imap_host": "imap.example.org",
                          "imap_port": 993, "smtp_host": "smtp.example.org", "smtp_port": 465}
                 server_print = gwcfg.mail_print(value)
-            services.cfg_hold(section, value, server_print, 18, "9c41" * 4)
+            gw(services).cfg.hold(section, value, server_print, 18, "9c41" * 4)
         if h.keep_ask:
             import json
             services.db.set_state(services._KEEP_ASK_KEY, json.dumps(h.keep_ask, ensure_ascii=False))

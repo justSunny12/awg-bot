@@ -8,7 +8,7 @@ def test_pause_day_choice_and_days(services, fake_awg):
     cid = services.db.create_client("P", 1, timeutil.now_iso(), end, "c", period_kind="year")
     services.db.activate_client("c", 5)
     services.db.set_pause_balance(cid, settings.get_int("pause.pause_max_total_days", 28))
-    avail = services.pause_available_days(cid)
+    avail = services.agent.subscription.pause_available(cid)
     # клавиатура: если avail<14, кнопки «14 дн.» быть не должно
     labels = [b.text for r in kb.pause_kb(cid, avail).inline_keyboard for b in r]
     if avail < 14:
@@ -21,7 +21,7 @@ def test_pause_day_choice_and_days(services, fake_awg):
     assert ok and reserved == 5
     # сверх доступного — капается до доступного
     services.exit_pause(cid, auto=False)
-    avail_now = services.pause_available_days(cid)
+    avail_now = services.agent.subscription.pause_available(cid)
     ok, reserved, _, _ = services.enter_pause(cid, 9999)
     assert ok and reserved == avail_now
 
@@ -60,7 +60,7 @@ def test_pause_not_capped_by_subscription_remainder(services, fake_awg):
     cid = services.db.create_client("Short", 1, timeutil.now_iso(), end, "c", period_kind="year")
     services.db.activate_client("c", 5)
     services.db.set_pause_balance(cid, settings.get_int("pause.pause_max_total_days", 28))
-    avail = services.pause_available_days(cid)
+    avail = services.agent.subscription.pause_available(cid)
     # не должно быть 2 (остаток подписки) — должно быть весь суммарный лимит
     assert avail == settings.get_int("pause.pause_max_total_days", 28)
     # и реально можно поставить на весь лимит

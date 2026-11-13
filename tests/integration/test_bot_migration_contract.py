@@ -101,7 +101,7 @@ async def test_the_orphans_read_by_names(world):
     services, dev = world
     services.migration_start()
     _seen(services, _twin(services, dev).id, ago_days=0)
-    services.migration_cancel()
+    services.agent.migration._cancel()
     agent = _client(services)
     got = await _as(config.ADMIN_ID, None, agent.migration.orphan_names)
     assert got == [mm.DeviceName(profile="Вера", device="Телефон")]

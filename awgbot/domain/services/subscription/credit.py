@@ -27,21 +27,7 @@ class CreditMixin:
     def pause_month_days() -> int:
         return settings.get_int("pause.monthly_pause_days", 2)
 
-    @classmethod
-    def pause_month_cap(cls) -> int:
-        return 12 * cls.pause_month_days()
-
-    @classmethod
-    def pause_year_cap(cls) -> int:
-        return 2 * cls.pause_year_days()
-
     def _pause_credit(self, client, new_kind: str) -> "PauseCredit":
         """Счёт после оплаты периода new_kind. client — профиль ДО оплаты (None при
         создании): модуль читает его состояние сам, по номеру."""
         return credit_of(self.agent.subscription.credit_for(None if client is None else client.id, new_kind))
-
-    def pause_available_days(self, client_id: int) -> int:
-        """Сколько дней приостановки пользователь может взять ПРЯМО СЕЙЧАС — его счёт.
-        Бессрочной паузе нечего останавливать — 0. Ни остатком подписки, ни
-        «максимумом за один вход» не ограничиваем."""
-        return self.agent.subscription.pause_available(client_id)

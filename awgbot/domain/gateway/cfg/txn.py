@@ -39,13 +39,6 @@ class CfgTxnMixin:
         except Exception:                                  # noqa: BLE001 — нет ip, нет интерфейса: правило без этой части
             return []
 
-    def cfg_env_changes(self, env: dict) -> dict:
-        """Какие строки юнита отличаются от желаемых."""
-        return gw(self).cfg.env_changes(env)
-
-    def cfg_link_changed(self, link_text: str) -> bool:
-        return gw(self).cfg.link_changed(link_text)
-
     def cfg_apply_env_link(self, env: dict, link_text: str | None) -> dict:
         """Применить проверенные env и (если прислан) конфиг линка одной
         транзакцией. Возвращает {"ok", "changed": [ключи документа и "link"],

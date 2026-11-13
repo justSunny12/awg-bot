@@ -10,6 +10,7 @@ from awgbot.domain import gateway as gw
 from awgbot.domain.gateway import GatewayServices, GwStatus, GwCheck
 from awgbot.infra.db import Database
 from awgbot.infra import hostmetrics
+from awgbot.domain.gateway.agentports_host import module
 
 
 @pytest.fixture()
@@ -25,14 +26,14 @@ def test_month_traffic_accumulates_across_counter_resets(svc, monkeypatch):
     import datetime as dt
     t = [dt.datetime(2026, 9, 5, 12, 0, tzinfo=timeutil.TZ)]
     monkeypatch.setattr(gw.base.timeutil, "now", lambda: t[0])
-    assert svc._account_traffic(100, 10) == (100, 10)      # первый замер — весь счётчик
-    assert svc._account_traffic(160, 25) == (160, 25)      # +60 / +15
-    assert svc._account_traffic(20, 5) == (180, 30)        # счётчик обнулился: +20 / +5
+    assert module(svc, 'mon').account_traffic(100, 10) == (100, 10)      # первый замер — весь счётчик
+    assert module(svc, 'mon').account_traffic(160, 25) == (160, 25)      # +60 / +15
+    assert module(svc, 'mon').account_traffic(20, 5) == (180, 30)        # счётчик обнулился: +20 / +5
     t[0] = dt.datetime(2026, 10, 1, 0, 5, tzinfo=timeutil.TZ)
-    assert svc._account_traffic(30, 7) == (10, 2)          # новый месяц: только дельта
+    assert module(svc, 'mon').account_traffic(30, 7) == (10, 2)          # новый месяц: только дельта
     # пояс сменился на западный: «сейчас» снова сентябрь — октябрьский итог не обнуляется
     t[0] = dt.datetime(2026, 9, 30, 23, 30, tzinfo=timeutil.TZ)
-    assert svc._account_traffic(40, 9) == (20, 4)
+    assert module(svc, 'mon').account_traffic(40, 9) == (20, 4)
 
 
 def test_snapshot_roundtrip_keeps_checks_and_metrics(svc, monkeypatch):

@@ -8,7 +8,6 @@ import logging
 
 from awgbot.agent.blocks import DeviceBlock, ClientBlock
 from awgbot.agent.enums import FriendStatus
-from awgbot.agent.subscription import _expiry
 from awgbot.proto import events as ev
 
 log = logging.getLogger("awgbot.services")
@@ -37,12 +36,6 @@ class ExpiryMixin:
         return []
 
     # ── истекающие подписки (панель админа) ──────────────────────────────────
-
-    @staticmethod
-    def expiring_limit_days(length_days: int) -> int | None:
-        """Порог «истекает» по длине периода L (дней): L < 12 — всегда в списке
-        (None); иначе остаток ≤ max(⌊L/12⌋, 7) дней. Год → 30, месяц → 7."""
-        return _expiry.limit_days(length_days)
 
     def expiring_subscriptions(self) -> list[tuple]:
         """[(client, секунд до конца)] — активные с конечным периодом, попавшие

@@ -25,9 +25,6 @@ class GatewayUpdMixin:
     def upd_cmd(self) -> dict:
         return gw(self).upd.cmd()
 
-    def _upd_save(self, cmd: dict) -> None:
-        gw(self).upd.save(cmd)
-
     def upd_ack_pending(self) -> dict:
         return gw(self).upd.ack_pending()
 

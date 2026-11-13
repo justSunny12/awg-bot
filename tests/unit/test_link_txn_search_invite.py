@@ -11,6 +11,7 @@ from awgbot.domain.gateway.cfg import rekey as gwrekey
 from tests.unit import _link_txn_common as _c
 from tests.unit._link_txn_common import QUIET, _msg, _next_conf, _switched
 from tests.unit.test_gwlink_rekey import gw_conf, keypair
+from awgbot.domain.gateway.agentmods import gw
 
 pytestmark = pytest.mark.unit
 
@@ -34,7 +35,7 @@ def test_new_keys_are_checked_kept_aside_and_asked_about(svc, host):
     assert nxt.read_text(encoding="utf-8").startswith("# awg-bot: контракт линка 1\n")
     st = host.txn()
     assert st["state"] == "asked" and st["fp"] == gwcfg.key_fp(pub, vpub), st
-    assert svc.rekey_question() == {"section": "link", "fp": gwcfg.key_fp(pub, vpub), "carries": False}
+    assert gw(svc).cfg.rekey.question() == {"section": "link", "fp": gwcfg.key_fp(pub, vpub), "carries": False}
     assert svc.cfg_questions()[0] == "link" and svc.cfg_question("link")["fp"] == st["fp"]
     assert host.link_runs == [], "скрипт линка звали до согласия"
 
@@ -59,7 +60,7 @@ def test_a_newer_invitation_replaces_the_shown_one(svc, host):
     сообщение прежнего отдаётся, чтобы его поправить («заменён более новым»)."""
     conf, _, _ = _next_conf(host)
     svc.rekey_next_in(_msg(conf))
-    svc.rekey_mark_msg(555, 42)
+    gw(svc).cfg.rekey.mark_msg(555, 42)
     newer, pub, vpub = _next_conf(host)
     res = svc.rekey_next_in(_msg(newer, "bbbb22223333"))
     assert res["ask"] is True and res["replaced"] == [555, 42], res
@@ -72,7 +73,7 @@ def test_a_newer_invitation_after_consent_replaces_it_too(svc, host):
     сообщение — «заменён», вопрос — о новом."""
     conf, _, _ = _next_conf(host)
     svc.rekey_next_in(_msg(conf))
-    svc.rekey_mark_msg(555, 42)
+    gw(svc).cfg.rekey.mark_msg(555, 42)
     svc.rekey_answer(True)
     newer, _, _ = _next_conf(host)
     res = svc.rekey_next_in(_msg(newer, "bbbb22223333"))
@@ -82,10 +83,10 @@ def test_a_newer_invitation_after_consent_replaces_it_too(svc, host):
 
 def test_the_invitation_message_is_remembered_only_while_asking(svc, host):
     conf, _, _ = _next_conf(host)
-    svc.rekey_mark_msg(555, 1)
+    gw(svc).cfg.rekey.mark_msg(555, 1)
     assert host.txn() == {}
     svc.rekey_next_in(_msg(conf))
-    svc.rekey_mark_msg(555, 42)
+    gw(svc).cfg.rekey.mark_msg(555, 42)
     assert host.txn()["msg"] == [555, 42]
 
 
@@ -216,7 +217,7 @@ def test_link_cancel_withdraws_only_the_named_question(svc, host, clock):
     уже на новых ключах."""
     conf, _, _ = _next_conf(host)
     svc.rekey_next_in(_msg(conf))
-    svc.rekey_mark_msg(555, 42)
+    gw(svc).cfg.rekey.mark_msg(555, 42)
     assert svc.rekey_cancel({"id": "000000000000"}) is None and host.txn()["state"] == "asked"
     fp = svc.rekey_state()["fp"]
     assert svc.rekey_cancel({"id": "a1b2c3d4e5f6"}) == {"msg": [555, 42], "fp": fp}

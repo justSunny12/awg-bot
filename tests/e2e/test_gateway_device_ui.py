@@ -165,7 +165,7 @@ async def test_settings_new_machine_asks_for_the_agent_token_once(services, fake
 
     # Токен уже есть — второй раз не спрашиваем: сразу команда
     services.db.gateway_delete(1)
-    services._gwjoin_save(1, {})
+    services.agent.join.save(1, {})
     cb, nav = _acb(fake_bot)
     st2 = FakeState()
     await _thin(services)(sh.gateway_new_yes, cb, GwMarkCB(action="new_yes"), state=st2)

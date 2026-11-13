@@ -18,6 +18,7 @@ from awgbot.common import config
 from tests.screens.base import NOW, Shot
 from tests.screens.shots_admin_common import ADM, IPHONE, KS, _fw, _iso, _mig_running, _people
 from tests.screens.shots_admin_common_gw import NASPI, PI4, _ch, _ch_base, _chan, _gw, _installed, _slots
+from awgbot.domain.services.gwchannel.common import chan
 
 
 def _long(base: str) -> str:
@@ -109,7 +110,7 @@ def _refused(services, mp):
     services.gwlink_snapshot_in(1, snap, 1, True)
     services.db.set_state(services._gwlink_key(services._GWLINK_SNAP_AT_KEY, 1), _iso(NOW))
     services.gwlink_session_opened(1, "3.3.0", 2, ["cfg1", "confirm1", "token1"])
-    services.gwcfg_ack_in(1, {"gen": doc["gen"], "hash": doc["hash"], "applied": [],
+    chan(services).cfg.ack_in(1, {"gen": doc["gen"], "hash": doc["hash"], "applied": [],
                               "failed": {"env": "dnsmasq <b>не</b> поднялся"}})
 
 
@@ -347,7 +348,7 @@ def _mig(n: int, *, cancelled: bool = False):
         if cancelled:
             for twin in services.db.twins_by_origin().values():
                 services.db.update_device_fields(twin, last_handshake=int(NOW.timestamp()))
-            services.migration_cancel()
+            services.agent.migration._cancel()
         return _who()
     return build
 

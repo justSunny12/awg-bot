@@ -231,7 +231,7 @@ def test_update_to_notify_respects_mute(services, monkeypatch):
     rel = updates.Release(tag="v1.2.0", version=(1, 2, 0), body="x",
                           asset_url="u", sha256="a" * 64)
     monkeypatch.setattr(services, "update_next", lambda: rel)
-    services.mute_updates()
+    services.agent.updates_self.mute_on()
     assert services.updates_muted() is True
     assert services.update_to_notify() is None            # заглушено
 

@@ -149,7 +149,7 @@ def test_keeping_is_remembered_by_the_server_print(svc, host):
     _name_admin(svc, "111")
     server = [tg("222")]
     svc.apply_cfg(_doc(admin=server))
-    answer = svc.cfg_answer("admin", False)
+    answer = gw_mods(svc).cfg.answer("admin", False)
     assert answer["ok"] and not answer["accepted"] and _telegram(svc) == ["111"]
     assert svc.cfg_answer_ack(answer)["declined"] == {"admin": id1.admin_print(server)}
     again = svc.apply_cfg(_doc(gen=8, admin=server))
@@ -166,7 +166,7 @@ def test_accepting_in_the_chat_replaces_the_telegram_bindings_and_keeps_the_term
     _name_admin(svc, "111")
     server = [tg("222", "bob"), tg("333")]
     svc.apply_cfg(_doc(admin=server))
-    answer = svc.cfg_answer("admin", True)
+    answer = gw_mods(svc).cfg.answer("admin", True)
     assert answer["ok"] and answer["accepted"] and answer["note"] == {"state": "ok"}
     assert _telegram(svc) == ["222", "333"] and _root_is_admin(svc)
     assert svc.cfg_answer_ack(answer)["applied"] == ["admin"]
@@ -179,7 +179,7 @@ def test_accepting_an_empty_descriptor_takes_the_admin_id_line_away(svc, host, e
     _new_form(svc)
     _name_admin(svc, "111")
     svc.apply_cfg(_doc(admin=[]))
-    assert svc.cfg_answer("admin", True)["ok"]
+    assert gw_mods(svc).cfg.answer("admin", True)["ok"]
     assert _telegram(svc) == [] and _root_is_admin(svc), "терминал шлюза ушёл вместе с привязками"
     assert env_file.read_text(encoding="utf-8").splitlines() == ["BOT_TOKEN=DUMMY"] and config.admin_env() == 0
 
@@ -189,7 +189,7 @@ def test_an_account_of_another_participant_fails_and_the_question_stays(svc, hos
     _name_admin(svc, "111")
     svc.agent.identity.peer_admin_put([BindingRef(provider="telegram", subject="222", label="", handle="")])
     svc.apply_cfg(_doc(admin=[tg("222")]))
-    answer = svc.cfg_answer("admin", True)
+    answer = gw_mods(svc).cfg.answer("admin", True)
     assert answer["ok"] and answer["failed"] and answer["note"]["state"] == "fail"
     assert _telegram(svc) == ["111"] and svc.cfg_questions() == ["admin"]
     assert set(svc.cfg_answer_ack(answer)["failed"]) == {"admin"}
@@ -202,7 +202,7 @@ def test_a_local_change_while_asking_drops_the_question(svc, host):
     _name_admin(svc, "111")
     svc.apply_cfg(_doc(admin=[tg("222")]))
     _name_admin(svc, "444")
-    assert svc.cfg_questions() == [] and svc.cfg_answer("admin", True)["ok"] is False
+    assert svc.cfg_questions() == [] and gw_mods(svc).cfg.answer("admin", True)["ok"] is False
 
 
 def test_a_document_without_the_section_drops_the_question(svc, host):

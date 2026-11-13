@@ -131,7 +131,7 @@ def test_retry_is_running_while_a_run_is_active(fleet):
     fleet.releases(rel("v3.4.0", both=True), rel("v3.4.1", gw=BOTH))
     fleet.slot(1)
     fleet.slot(2)
-    fleet.s.fleet_slot_set(2, {"id": "a1b2c3d4", "state": "failed", "target": "v3.4.1", "tries": 2,
+    fleet.s.agent.fleet.slot_set(2, {"id": "a1b2c3d4", "state": "failed", "target": "v3.4.1", "tries": 2,
                                "final": False, "next_at": "2030-01-01T00:00:00+00:00", "why": "catchup"})
     fleet.start()
     assert fleet.run()["state"] == "running"

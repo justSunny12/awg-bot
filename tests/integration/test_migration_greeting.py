@@ -151,7 +151,7 @@ def test_fast_tick_is_idle_outside_the_migration_window(services, mig, monkeypat
     dc = services.add_device(c.id, "Тел")
     services.migration_start()
     twin = _twin(services, dc.device_id)
-    services.migration_cancel()
+    services.agent.migration._cancel()
 
     seen: list = []
     assert _watch(services, monkeypatch, twin, seen) == []
@@ -202,7 +202,7 @@ def test_no_greeting_when_migration_is_not_running(services, mig, monkeypatch,
     dc = services.add_device(c.id, "Тел")
     services.migration_start()
     twin = _twin(services, dc.device_id)
-    services.migration_cancel()
+    services.agent.migration._cancel()
     assert _connect(services, monkeypatch, twin) == []
 
 

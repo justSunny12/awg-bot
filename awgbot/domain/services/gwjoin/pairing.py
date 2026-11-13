@@ -31,31 +31,12 @@ class GwJoinPairingMixin:
         """Сессия сопряжения закрылась: её код больше ничего не значит."""
         self.agent.join.session_closed(slot_id, sid)
 
-    # ── ввод кода ────────────────────────────────────────────────────────────
-
-    def gwjoin_code(self, slot_id: int, join_id: str, text: str) -> dict:
-        """Код из чата к заявке нажатой кнопки. {"result": format |
-        wait | gone | expired | wrong | refused | ok, "left": попыток, "st"}."""
-        return self.agent.join.code(slot_id, join_id, text)
-
-    def gwjoin_wait(self, slot_id: int, join_id: str) -> str:
-        """Нажатие «✏️ Ввести код»: ask — можно вводить; wait — шлюз ещё не
-        подключился; gone — заявки нет."""
-        return self.agent.join.wait(slot_id, join_id)
-
-    def gwjoin_set_message(self, slot_id: int, chat_id: int, message_id: int) -> None:
-        self.agent.join.set_message(slot_id, chat_id, message_id)
-
     # ── отмена и срок ───────────────────────────────────────────────────────
 
     def gwjoin_cancel(self, slot_id: int, join_id: str = "") -> dict:
         """«⬅️ Отменить» / «↩️ Отменить замену»: запись, помеченная «closing»,
         или пусто; закрывает вызывающий (join_refused шлюзу, затем gwjoin_revert)."""
         return self.agent.join.cancel(slot_id, join_id)
-
-    def gwjoin_revert_told(self, slot_id: int, join_id: str) -> bool:
-        """Возврат по такту не удался: сказать человеку — один раз на запись."""
-        return self.agent.join.revert_told(slot_id, join_id)
 
     def gwjoin_revert_said(self, slot_id: int, join_id: str, err: str) -> bool:
         """Возврат, начатый слушателем или тактом, не удался: сказать человеку — один раз на запись

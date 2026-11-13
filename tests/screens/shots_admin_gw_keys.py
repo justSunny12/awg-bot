@@ -11,6 +11,7 @@ from tests.screens.base import NOW, Shot, in_zone
 from tests.screens.shots_admin_common import _iso
 from tests.screens.shots_admin_common_gw import (TOKEN, _card, _ch, _ch_base, _chan, _gw, _installed, _label,
                                                  _slots)
+from awgbot.domain.services.gwchannel.common import chan
 
 
 # ── документ конфигурации (cfg1) в карточке слота — ветки из e2e ────────────
@@ -59,7 +60,7 @@ def _cfg_ack(*, applied=(), wait=(), declined=(), failed=None):
     берутся у желаемого ВПС (о каком значении спросили)."""
     def step(services, mp):
         doc = services.gwcfg_doc(services.db.gateway(1))
-        services.gwcfg_ack_in(1, {"gen": doc["gen"], "hash": doc["hash"], "applied": list(applied),
+        chan(services).cfg.ack_in(1, {"gen": doc["gen"], "hash": doc["hash"], "applied": list(applied),
                                   "wait": {s: doc["prints"][s] for s in wait},
                                   "declined": {s: doc["prints"][s] for s in declined},
                                   "failed": dict(failed or {})})
@@ -153,7 +154,7 @@ def _real_uplink_keys(services, mp):
 def _rekey(state: str, slot: int = 1, fp: str = _REKEY_FP):
     """Переход ключей линка слота в состоянии state (staged | asked | switched)."""
     def step(services, mp):
-        services._rekey_save(slot, {"id": "0a1b2c3d4e5f", "state": state, "fp": fp, "at": _iso(NOW)})
+        services.agent.rekey.save(slot, {"id": "0a1b2c3d4e5f", "state": state, "fp": fp, "at": _iso(NOW)})
     return step
 
 
@@ -174,7 +175,7 @@ def _uplink(*, wait=(), declined=()):
 
 def _stage_ok(services, mp):
     """Стадия на ВПС удалась: новые ключи в .next, переход staged (тело стадии модуля агента)."""
-    mp.setattr(services.agent.rekey, "stage", lambda slot, auto="": services._rekey_save(
+    mp.setattr(services.agent.rekey, "stage", lambda slot, auto="": services.agent.rekey.save(
         slot, {"id": "0a1b2c3d4e5f", "state": "staged", "fp": _REKEY_FP, "at": _iso(NOW)}))
 
 
@@ -247,17 +248,17 @@ REKEY = [
 
 def _rekey_declined(services, mp):
     """Шлюз отклонил новые ключи (link_ack declined): переход снят, отказ — строкой сутки."""
-    services._rekey_save(1, {"state": "declined", "at": _iso(NOW), "error": ""})
+    services.agent.rekey.save(1, {"state": "declined", "at": _iso(NOW), "error": ""})
 
 
 def _rekey_auto(services, mp):
     """Смена ключей без вопроса (I1 живому линку): ждать подтверждения некого."""
-    services._rekey_save(1, {"id": "0a1b2c3d4e5f", "state": "staged", "fp": _REKEY_FP, "at": _iso(NOW), "auto": "i1"})
+    services.agent.rekey.save(1, {"id": "0a1b2c3d4e5f", "state": "staged", "fp": _REKEY_FP, "at": _iso(NOW), "auto": "i1"})
 
 
 def _i1_failed(services, mp):
     """Смена ключей ради I1 не встала трижды — строка карточки."""
-    services._i1_plan_save(1, {"want": "<b 0x01>", "tries": 3, "next_at": _iso(NOW)})
+    services.agent.rekey.plan_save(1, {"want": "<b 0x01>", "tries": 3, "next_at": _iso(NOW)})
 
 
 REKEY_DECLINED = [

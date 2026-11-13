@@ -19,7 +19,3 @@ class EgressMixin:
         """TCP-коннект к российскому и к зарубежному адресу через default-маршрут;
         время первого удачного, мс; None — никто не ответил."""
         return module(self, "mon").egress_probe()
-
-    def _egress_idle_seconds(self) -> float:
-        """Секунд между зондами наружу, когда через линк не ходит никто."""
-        return module(self, "mon").egress_idle_seconds()

@@ -143,7 +143,7 @@ def test_removing_the_slot_wipes_its_identity(two_slots, monkeypatch):
     monkeypatch.setattr(s, "_run_link_script", lambda mode, env=None: None)
     s.set_gw_bot_token(TOKEN2, 2)
     s.set_gw_bot_identity(2, "pi2_gw_bot", "Pi2")
-    s.gateway_remove(2)
+    s.agent.mark.remove_slot(2)
     assert not s.db.get_state("gw_bot_me_2"), "кэш снятого слота остался в state"
     assert s.gw_bot_identity(2) == {}
 
@@ -408,7 +408,7 @@ def test_a_delta_with_a_new_bot_moves_the_link_and_forgetting_the_slot_drops_it(
     assert s.gw_bot_identity(2) == {}, "агент без getMe, а ссылка осталась прежней"
     monkeypatch.setattr(s, "_run_link_script", lambda mode, env=None: None)
     _snap_in(s, 2, {"username": "pi2_gw_bot", "name": "Шлюз Pi2"}, rev=1)
-    s.gateway_remove(2)
+    s.agent.mark.remove_slot(2)
     assert s.gw_bot_identity(2) == {}, "снятый слот оставил ссылку из снимка"
 
 

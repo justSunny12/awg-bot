@@ -226,7 +226,7 @@ async def test_two_gateways_get_a_pick_screen(services, slots, stage, fake_bot):
     _, pi, pi2 = slots
     _slot1(services, pi); _slot2(services, pi2)
     _confirm(services, 1); _confirm(services, 2)
-    services.gateway_set_label(2, "север")
+    services.agent.mark.set_label(2, "север")
     cb, nav = _acb(fake_bot)
     await _lk(cb, services, "pick")
     text, markup = _edits(nav)[-1]
@@ -249,7 +249,7 @@ async def test_keys_dialog_names_the_slot_with_its_label(services, slots, stage,
     _, pi, _ = slots
     _slot1(services, pi)
     _confirm(services)
-    services.gateway_set_label(1, "север <b>")
+    services.agent.mark.set_label(1, "север <b>")
     cb, nav = _acb(fake_bot)
     await _lk(cb, services, "ask", 1)
     text = _edits(nav)[-1][0]
@@ -291,7 +291,7 @@ async def test_keys_button_refuses_while_any_slot_is_mid_transition(services, sl
     _, pi, pi2 = slots
     _slot1(services, pi); _slot2(services, pi2)
     _confirm(services, 1); _confirm(services, 2)
-    services._rekey_save(1, {"id": "a1", "state": "asked", "fp": "ab12 cd34"})
+    services.agent.rekey.save(1, {"id": "a1", "state": "asked", "fp": "ab12 cd34"})
     cb, nav = _acb(fake_bot)
     await _lk(cb, services, "ask", 1)
     assert cb.answers[-1] == ("Смена ключей уже идёт", True), cb.answers
@@ -461,7 +461,7 @@ async def test_a_refusal_line_lives_a_day_and_leaves_silently(services, slots, s
     assert services.gateway_rekey(1).get("state") == "declined"
     st = services.gateway_rekey(1)
     st["at"] = timeutil.to_iso(timeutil.now() - timedelta(hours=25))
-    services._rekey_save(1, st)
+    services.agent.rekey.save(1, st)
     assert services.gateway_rekey_tick() == ([], []), "снятие суточного отказа — с link_cancel или уведомлением"
     assert services.gateway_rekey(1) == {}
     assert stage.modes == modes, f"снятие строки отказа дёрнуло скрипт: {stage.modes[len(modes):]}"

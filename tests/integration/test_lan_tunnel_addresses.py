@@ -99,7 +99,7 @@ def test_a_broken_space_turns_the_addresses_off_entirely(two, fake_routing, monk
 def test_removing_a_slot_takes_its_twins_out_of_the_table(two, fake_routing):
     two.lan_map_ensure()
     assert "10.241.1.0/24" in fake_routing.lanmap
-    two.gateway_remove(2)
+    two.agent.mark.remove_slot(2)
     assert "10.241.1.0/24" not in fake_routing.lanmap and "10.240.1.0/24 : 192.168.1.0/24" in fake_routing.lanmap
 
 
@@ -147,7 +147,7 @@ def test_a_table_that_did_not_go_in_keeps_the_real_routes_and_is_said(two, fake_
             "journalctl -u awg-bot -o short-iso | grep 'адреса в туннеле'") in warns, warns
     monkeypatch.setattr(routing.lanmap, "put", ok_put)
     two.lan_map_ensure()
-    assert two.lan_space_card(two.db.gateway(1))["error"] == "" and two.lan_map_up()
+    assert two.lan_space_card(two.db.gateway(1))["error"] == "" and two.agent.lanmap.up()
     assert fake_routing.lanmap and two.db.get_state("lanmap_text") == fake_routing.lanmap
 
 

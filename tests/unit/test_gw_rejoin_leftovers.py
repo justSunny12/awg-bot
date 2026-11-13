@@ -26,6 +26,7 @@ from awgbot.domain.gateway.cfg import rekey as gwrekey
 from tests.unit import _link_txn_common as _c
 from tests.unit import test_gw_join_agent as _ja
 from tests.unit._link_txn_common import _msg, _next_conf, _switched
+from awgbot.domain.gateway.agentmods import gw
 
 pytestmark = pytest.mark.unit
 
@@ -85,7 +86,7 @@ def test_a_rekey_without_the_join_still_waits_for_the_abandoned_switch(svc, host
 def test_a_hanging_question_is_replaced_by_the_join_keys_not_silently(svc, host):
     conf, _, _ = _next_conf(host)
     svc.rekey_next_in(_msg(conf))
-    svc.rekey_mark_msg(5, 77)
+    gw(svc).cfg.rekey.mark_msg(5, 77)
     res = _join_keys(svc, host)
     assert res["replaced"] == [5, 77] and res["reply"]["state"] == "ready", res
 
@@ -105,7 +106,7 @@ def test_the_join_command_keeps_a_hanging_question(svc, host, joinrun):
     а не команда молча."""
     conf, _, _ = _next_conf(host)
     svc.rekey_next_in(_msg(conf))
-    svc.rekey_mark_msg(5, 77)
+    gw(svc).cfg.rekey.mark_msg(5, 77)
     before = host.txn()
     assert _join_cmd(joinrun) == 0
     assert host.txn() == before and "rekey.next" in host.etc_files()

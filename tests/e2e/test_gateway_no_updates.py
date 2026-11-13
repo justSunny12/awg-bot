@@ -14,6 +14,7 @@ from awgbot.common import config
 from awgbot.domain.gateway import GatewayServices, GwStatus
 from awgbot.infra.db import Database
 from awgbot.runtime import linkclient
+from awgbot.domain.gateway.agentmods import gw
 
 pytestmark = pytest.mark.e2e
 
@@ -60,16 +61,16 @@ async def test_old_update_buttons_say_where_updates_live_now(agent, fake_bot):
 
 def test_the_panel_shows_the_command_while_it_runs_and_its_failure_after(agent):
     st = GwStatus(link_up=True, handshake_age=5.0, hostname="naspi")
-    agent._upd_save({"id": "a1b2c3d4", "target": "v3.5.0", "prev": "v3.4.0", "state": "applying"})
+    gw(agent).upd.save({"id": "a1b2c3d4", "target": "v3.5.0", "prev": "v3.4.0", "state": "applying"})
     text = texts.gateway_panel(st, agent.upd_panel(), {"online": True, "role": "active"}, ())
     assert "⬆️ Обновляюсь до v3.5.0 по команде сервера AWG" in text
-    agent._upd_save({"id": "a1b2c3d4", "target": "v3.5.0", "prev": "v3.4.0", "state": "rolled_back",
+    gw(agent).upd.save({"id": "a1b2c3d4", "target": "v3.5.0", "prev": "v3.4.0", "state": "rolled_back",
                      "error": "обновленный агент не вышел на связь за 10 минут"})
     upd = {**agent.upd_panel(), "server_bot": {"username": "awg_srv_bot"}}
     text = texts.gateway_panel(st, upd, {"online": True, "role": "active"}, ())
     assert ("⚠️ Обновление до v3.5.0 не удалось — агент вернулся на v3.4.0: обновленный агент не вышел на "
             'связь за 10 минут. Подробности — в чате <a href="https://t.me/awg_srv_bot">бота сервера AWG</a>') in text
-    agent._upd_save({"id": "a1b2c3d4", "target": "v3.5.0", "prev": "v3.4.0", "state": "done"})
+    gw(agent).upd.save({"id": "a1b2c3d4", "target": "v3.5.0", "prev": "v3.4.0", "state": "done"})
     text = texts.gateway_panel(st, agent.upd_panel(), {"online": True, "role": "active"}, ())
     assert "Обновл" not in text, "удачное обновление оставило строку в панели"
 
@@ -79,7 +80,7 @@ def test_a_command_that_never_started_says_the_agent_stayed(agent):
     «вернулся на» — только когда обновлённый агент не вышел на связь."""
     st = GwStatus(link_up=True, handshake_age=5.0, hostname="naspi")
     for state in ("refused", "failed"):
-        agent._upd_save({"id": "a1b2c3d4", "target": "v3.5.0", "prev": "v3.4.0", "state": state,
+        gw(agent).upd.save({"id": "a1b2c3d4", "target": "v3.5.0", "prev": "v3.4.0", "state": state,
                          "error": "GitHub не ответил"})
         text = texts.gateway_panel(st, agent.upd_panel(), {"online": True, "role": "active"}, ())
         assert ("⚠️ Обновление до v3.5.0 не выполнено — агент остался на v3.4.0: GitHub не ответил. "

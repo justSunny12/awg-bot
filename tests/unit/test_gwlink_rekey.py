@@ -602,7 +602,7 @@ def test_removing_the_slot_removes_the_staged_keys(services, slot, vps, monkeypa
     monkeypatch.setattr(services, "_ensure_gateway_policy", lambda: None)
     services.gateway_rekey_stage(1)
     assert vps.extra_files(), "модель: стадия не положила .next"
-    services.gateway_remove(1)
+    services.agent.mark.remove_slot(1)
     assert "--rekey-drop" in vps.modes and vps.extra_files() == set(), vps.extra_files()
 
 
@@ -854,8 +854,8 @@ def test_a_return_queues_link_cancel_for_the_next_session(services, slot, vps, c
     st = _switched(services, vps)
     clock.at(rekeymod.SWITCH_SECONDS + 5)
     services.gateway_rekey_tick()
-    assert services.gateway_rekey_cancel_take(1) == st["id"]
-    assert services.gateway_rekey_cancel_take(1) == "", "отзыв выдан дважды"
+    assert services.agent.rekey.cancel_take(1) == st["id"]
+    assert services.agent.rekey.cancel_take(1) == "", "отзыв выдан дважды"
 
 
 @pytest.mark.parametrize("how", ["startup", "commit_failed", "day"])
@@ -873,7 +873,7 @@ def test_every_return_queues_link_cancel(services, slot, vps, clock, how):
         st = _asked(services, vps)
         clock.at(rekeymod.ASK_HOURS * 3600 + 60)
         services.gateway_rekey_tick()
-    assert services.gateway_rekey_cancel_take(1) == st["id"], how
+    assert services.agent.rekey.cancel_take(1) == st["id"], how
 
 
 def test_a_new_stage_forgets_the_previous_withdrawal(services, slot, vps, clock):
@@ -882,7 +882,7 @@ def test_a_new_stage_forgets_the_previous_withdrawal(services, slot, vps, clock)
     clock.at(rekeymod.SWITCH_SECONDS + 5)
     services.gateway_rekey_tick()
     services.gateway_rekey_stage(1)
-    assert services.gateway_rekey_cancel_take(1) == ""
+    assert services.agent.rekey.cancel_take(1) == ""
 
 
 async def test_a_queued_withdrawal_goes_first_in_the_next_session(services, slot, vps, monkeypatch, clock):
@@ -914,7 +914,7 @@ async def test_the_liveness_tick_tells_a_live_session_about_the_return_at_once(s
     wire.server.send = dead
     await wire.server.rekey_tick()
     assert ("link_cancel", {"id": st["id"]}) in wire.sent
-    assert services.gateway_rekey_cancel_take(1) == st["id"], "не ушедший отзыв выпал из очереди"
+    assert services.agent.rekey.cancel_take(1) == st["id"], "не ушедший отзыв выпал из очереди"
 
 
 async def test_the_liveness_tick_removes_a_delivered_withdrawal_from_the_queue(services, slot, vps, monkeypatch,
@@ -924,7 +924,7 @@ async def test_the_liveness_tick_removes_a_delivered_withdrawal_from_the_queue(s
     clock.at(rekeymod.SWITCH_SECONDS + 5)
     await wire.server.rekey_tick()
     assert wire.kinds().count("link_cancel") == 1 and wire.sent[0][1] == {"id": st["id"]}, wire.sent
-    assert services.gateway_rekey_cancel_take(1) == ""
+    assert services.agent.rekey.cancel_take(1) == ""
 
 
 async def test_a_session_that_came_during_the_commit_is_not_dropped(services, slot, vps, monkeypatch):

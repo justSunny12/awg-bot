@@ -36,6 +36,7 @@ from awgbot.infra.db import Database
 from awgbot.runtime import linkclient, linkserver
 from awgbot.util import gwlink, timeutil
 from tests.integration.test_gwlink_channel import _Gw, _free_port, _until
+from awgbot.domain.services.gwchannel.common import chan
 
 pytestmark = pytest.mark.integration
 
@@ -70,8 +71,8 @@ async def pair(services, make_active_client, monkeypatch):
     pi2 = services.add_device(admin.id, "Pi2")
     services.db.gateway_add(pi.device_id, "awglink", 443, "10.99.99.0/30", slot_id=1)
     services.db.gateway_add(pi2.device_id, "awglink2", 8443, "10.99.99.4/30", slot_id=2)
-    services.gateway_set_lan_subnets(1, X_NETS)
-    services.gateway_set_lan_subnets(2, Y_NETS)
+    services.agent.mark.set_lan_subnets(1, X_NETS)
+    services.agent.mark.set_lan_subnets(2, Y_NETS)
     services.db.gateway_update(1, lan_mode=1)
     services.db.gateway_update(2, lan_mode=1)
     monkeypatch.setattr(services, "gateway_resolver_addr", lambda g: "10.9.1.1")
@@ -149,7 +150,7 @@ async def test_services_of_one_gateway_reach_the_neighbour_exactly_once(pair):
     s = pair.services
     x = await _hello(pair, 1)
     await x.send("svc", {"items": [NAS]})
-    assert await _until(lambda: s.gwlink_services(1)) == [NAS]
+    assert await _until(lambda: chan(s).services(1)) == [NAS]
     y = await _hello(pair, 2)
     assert await _next(y, "peer_svc", 0.4) is None, "без снимка получателя записи ушли вслепую"
     await y.send("snap", _snap(Y_NETS, X_PEER))
@@ -229,7 +230,7 @@ async def test_the_same_subnet_behind_two_gateways_shares_both_records(pair):
     10.240.1.10 за слотом 1, 10.241.1.10 за слотом 2."""
     s = pair.services
     _x_known(s)
-    s.gateway_set_lan_subnets(2, X_NETS)
+    s.agent.mark.set_lan_subnets(2, X_NETS)
     assert s.gwlink_services_in(2, [NAS]) is True
     s.db.set_state(s._gwlink_key(s._GWLINK_SEEN_KEY, 2), timeutil.to_iso(timeutil.now()))
     assert s.gateway_peer_nets(2) == [X_PEER] and s.gateway_peer_nets(1) == [Y_PEER]
@@ -272,7 +273,7 @@ async def test_the_server_drops_what_is_not_in_the_senders_subnet(pair):
     bad = [{**NAS, "a": "192.168.68.5"}, {**NAS, "n": 'x",server=/a/1.1.1.1', "a": "192.168.1.11"},
            {**NAS, "t": "_ssh._tcp", "a": "192.168.1.12"}, "мусор"]
     await x.send("svc", {"items": bad + [NAS]})
-    assert await _until(lambda: s.gwlink_services(1)) == [NAS]
+    assert await _until(lambda: chan(s).services(1)) == [NAS]
     msg = await _next(y, "peer_svc")
     assert msg is not None and msg["items"] == [T_NAS], msg
     await x.close(); await y.close()
@@ -331,7 +332,7 @@ def test_forgetting_a_slot_clears_its_two_service_keys(pair):
     assert all(s.db.get_state(k) for k in keys)
     s.gwlink_forget(1)
     assert [s.db.get_state(k) or "" for k in keys] == ["", ""], "ключи сервисов пережили снятие слота"
-    assert s.gwlink_services(1) == [] and s.gwlink_peer_services_ack(1) == {}
+    assert chan(s).services(1) == [] and s.gwlink_peer_services_ack(1) == {}
 
 
 # ── оба конца: настоящий агент ───────────────────────────────────────────────
@@ -530,7 +531,7 @@ async def test_an_old_server_skips_svc_and_the_session_lives_on(pair, real_agent
     await linkclient.services_changed(agent)
     await asyncio.sleep(0.5)
     assert client._writer is writer and pair.srv.online(1), "незнакомый старому серверу вид порвал сессию"
-    assert s.gwlink_services(1) == [], "старый сервер не должен был ничего сохранить"
+    assert chan(s).services(1) == [], "старый сервер не должен был ничего сохранить"
     assert s.gwlink_snapshot(1), "снимок не дошёл"
 
 

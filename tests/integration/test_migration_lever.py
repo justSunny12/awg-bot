@@ -69,13 +69,13 @@ def test_finish_and_cancel_share_the_lever_with_start(services, mig, make_active
         with pytest.raises(ServiceErrorMigration, match="уже запускается"):
             services.migration_finish()
         with pytest.raises(ServiceErrorMigration, match="уже запускается"):
-            services.migration_cancel()
+            services.agent.migration._cancel()
     finally:
         go.set()
         t.join(5)
     assert services.migration_running()
     # замок отпущен — следующее действие проходит
-    assert services.migration_cancel() == 0
+    assert services.agent.migration._cancel() == 0
 
 
 def test_birth_twin_rechecks_the_pair_under_the_mutation_lock(services, mig, make_active_client):
@@ -114,7 +114,8 @@ def test_lever_actions_refuse_while_users_are_away(services, mig, make_active_cl
     monkeypatch.setattr(services, "reserve_away", lambda: True)
     monkeypatch.setattr(services, "reserve_peer_name", lambda: "Резерв")
     with pytest.raises(ServiceError, match=AWAY_REFUSED.format(name="Резерв")[:30]):
-        getattr(services, action)()
+        # отмена — операцией модуля переезда: прежнего переходника у сервисов больше нет
+        (services.agent.migration._cancel if action == "migration_cancel" else getattr(services, action))()
     if action != "migration_start":
         assert services.migration_running(), "рычаг тронут при отказе"
         assert services.db.get_device(dc.device_id) is not None

@@ -6,17 +6,17 @@ import datetime as dt
 
 
 import awgbot.common.config as cfg
-from awgbot.domain.services import Services
+from awgbot.agent.subscription import _expiry
 from awgbot.util import timeutil
 from tests import eventto
 
 
 def test_expiring_limit_days_rule():
-    assert Services.expiring_limit_days(365) == 30      # год: ⌊365/12⌋
-    assert Services.expiring_limit_days(31) == 7        # месяц: max(2, 7)
-    assert Services.expiring_limit_days(12) == 7
-    assert Services.expiring_limit_days(7) is None      # неделя — всегда в списке
-    assert Services.expiring_limit_days(1) is None
+    assert _expiry.limit_days(365) == 30      # год: ⌊365/12⌋
+    assert _expiry.limit_days(31) == 7        # месяц: max(2, 7)
+    assert _expiry.limit_days(12) == 7
+    assert _expiry.limit_days(7) is None      # неделя — всегда в списке
+    assert _expiry.limit_days(1) is None
 
 
 def _set_period(services, client, start: dt.datetime, end: dt.datetime, kind: str):

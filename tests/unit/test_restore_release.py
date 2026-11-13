@@ -435,6 +435,6 @@ def test_the_preliminary_flag_survives_the_saved_list(services, monkeypatch):
     meta = {"awg_gen": 1, "roles": {"main": {"requires": "4.0.0"}}}
     rel = updates.Release(tag="v4.1.0", version=(4, 1, 0), body="", asset_url="DUMMY", sha256=HEX, meta=meta,
                           prerelease=True)
-    services._update_store([rel], {})
+    services.agent.updates_self.store([rel], {})
     got = next(r for r in services._update_cached_releases(strict=False) if r.tag == "v4.1.0")
     assert got.prerelease is True and got.not_target

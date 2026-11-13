@@ -17,6 +17,7 @@ from awgbot.domain.gateway import GatewayServices, GwStatus
 from awgbot.domain.notices.fleet import agent_update_failed
 from awgbot.infra.db import Database
 from awgbot.runtime import linkclient
+from awgbot.domain.gateway.agentmods import gw
 
 pytestmark = pytest.mark.e2e
 
@@ -58,7 +59,7 @@ def test_the_panel_hands_why_and_tries_over_after_a_failure(agent):
     panel = agent.upd_panel()
     assert panel["state"] == "failed" and panel["how"] == "failed", panel
     assert (panel["why"], panel["tries"]) == ("catchup", 2), panel
-    agent._upd_save({**agent.upd_cmd(), "state": "applying"})
+    gw(agent).upd.save({**agent.upd_cmd(), "state": "applying"})
     assert "tries" not in agent.upd_panel(), "строка хода несёт лишнее"
 
 
@@ -111,7 +112,7 @@ def test_the_panel_line_counts_past_failures_and_the_end_of_retries(agent):
     agent._upd_state("failed", error="GitHub не ответил")
     text = texts.gateway_panel(st, agent.upd_panel(), {"online": True, "role": "active"}, ())
     assert "Сервер AWG повторит попытку через 6 часов" in text, text
-    agent._upd_save({})
+    gw(agent).upd.save({})
     agent.upd_in(_cmd(id="b2c3d4e5", why="catchup", tries=3))
     agent._upd_state("failed", error="GitHub не ответил")
     text = texts.gateway_panel(st, agent.upd_panel(), {"online": True, "role": "active"}, ())

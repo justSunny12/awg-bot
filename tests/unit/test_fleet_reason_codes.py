@@ -52,7 +52,7 @@ def test_an_unread_release_list_is_a_wait_code_in_memory_and_words_for_the_bot(f
     fleet.releases(rel("v3.4.0", both=True), rel("v3.5.0", both=True))
     fleet.slot(1, "3.4.0")
     assert fleet.start() == ""
-    fleet.s._update_store([], {})
+    fleet.s.agent.updates_self.store([], {})
     fleet.tick()
     rid = fleet.run()["id"]
     assert fleet_order._WAIT_NOTED[rid] == {"why": "releases"}
@@ -65,7 +65,7 @@ def test_a_foreign_command_is_a_wait_code_with_the_slot_name_and_target(fleet):
     fleet.mp.setattr(config, "INSTALLED_VERSION", "4.0.0")
     fleet.releases(rel("v3.4.0", both=True), rel("v4.0.0", both=True), rel("v4.0.1", both=True))
     fleet.slot(1, "3.4.0")
-    fleet.s.fleet_slot_set(1, {"id": "c0ffee11", "run": "", "target": "v4.0.0", "prev": "v3.4.0", "state": "sent",
+    fleet.s.agent.fleet.slot_set(1, {"id": "c0ffee11", "run": "", "target": "v4.0.0", "prev": "v3.4.0", "state": "sent",
                                "step": "", "error": "", "why": "catchup", "hold": False,
                                "at": fleet_order._now_iso(), "digest": "", "tries": 0})
     assert fleet.start("v4.0.1") == ""
@@ -156,7 +156,7 @@ def test_what_stops_working_in_the_pair_is_data_in_the_plan_and_the_prior_words_
     shift = {"out": True, "in": False, "line": False, "back": False, "name": "Beta", "version": "3.5.0",
              "floor": "3.5.0", "peer_version": "3.4.0", "peer_floor": "3.4.0"}
     monkeypatch.setattr(fleet.s, "reserve_after_version", lambda tag, floor: dict(shift), raising=False)
-    tgt = fleet.s.fleet_release_of("v3.5.0")
+    tgt = fleet.s.agent.fleet.release_of("v3.5.0")
     assert _part(fleet).plan(tgt)["pair_after"] == shift
     assert fleet.s.fleet_plan(tgt)["pair_after"] == compat_after.text(shift)
     assert _part(fleet).fleet_plan("v3.5.0").pair_after is not None
@@ -184,7 +184,7 @@ def test_free_words_of_the_prior_form_go_to_the_contract_by_who_failed(fleet):
     fleet.s.fleet_run_set({"id": "a1", "tag": "v3.5.0", "prev": "v3.4.0", "state": "rolled_back", "steps": [],
                            "undo": 0, "failed_on": 1, "reason": "DUMMY words", "revert_failed": []})
     fleet.slot(1)
-    fleet.s.fleet_slot_set(1, {"id": "b1", "run": "a1", "state": "failed", "target": "v3.5.0",
+    fleet.s.agent.fleet.slot_set(1, {"id": "b1", "run": "a1", "state": "failed", "target": "v3.5.0",
                                "error": "DUMMY gw words"})
     assert _part(fleet).fleet_plan().run.reason == Reason(why="gateway", detail="DUMMY words")
     assert _part(fleet).fleet_card(1).row.step.error == Reason(why="gateway", detail="DUMMY gw words")

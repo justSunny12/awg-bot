@@ -149,7 +149,7 @@ def test_a_check_without_a_substitute_meets_the_closed_network(services, monkeyp
     сторож сети сразу: сбой, а не тихий зелёный ответ."""
     monkeypatch.setattr(fetch, "_RETRY_PAUSE", 0)
     netguard.take()
-    assert services.update_check() == (None, True)
+    assert services.agent.updates_self.check_pair() == (None, True)
     tried = netguard.take()
     assert tried and all("api.github.com" in t for t in tried), tried
 

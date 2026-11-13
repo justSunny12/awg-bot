@@ -100,7 +100,7 @@ async def test_press_during_a_run_says_it_is_already_running(fleet, fake_bot, li
     fleet.releases(rel("v3.4.0", both=True), rel("v3.4.1", gw=BOTH))
     fleet.slot(1)
     fleet.slot(2)
-    fleet.s.fleet_slot_set(2, {"id": "a1b2c3d4", "state": "failed", "target": "v3.4.1", "tries": 1,
+    fleet.s.agent.fleet.slot_set(2, {"id": "a1b2c3d4", "state": "failed", "target": "v3.4.1", "tries": 1,
                                "final": False, "next_at": "2030-01-01T00:00:00+00:00", "why": "catchup"})
     fleet.start()
     cb, _ = await _press(fleet.s, fake_bot, 2)

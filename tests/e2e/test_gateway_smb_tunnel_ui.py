@@ -22,6 +22,7 @@ from tests.corekit import File
 from tests.conftest import FakeState
 from tests.e2e import test_gateway_slots_ui as _slots_ui
 from tests.e2e.test_gateway_slots_ui import _acb, _rows, _screen, _slot1, _slot2
+from awgbot.domain.services.gwchannel.common import chan
 
 pytestmark = pytest.mark.e2e
 
@@ -138,7 +139,7 @@ async def test_turning_on_asks_first_then_writes_the_records(services, slots, sm
     итог первой строкой «🛰 Шлюзы» с тумблером ✅."""
     _, pi, _ = slots
     _slot1(services, pi)
-    services.gateway_set_lan_subnets(1, "192.168.1.0/24")
+    services.agent.mark.set_lan_subnets(1, "192.168.1.0/24")
     services.gwlink_services_in(1, [NAS]); services.gwlink_session_opened(1, "3.3.0", 2)
     cb, nav = _acb(fake_bot)
     await _thin(services)(sh_slots.gw_slot_smb_ask, cb)
@@ -157,9 +158,9 @@ async def test_turning_on_asks_first_then_writes_the_records(services, slots, sm
 async def test_turning_off_asks_then_takes_the_records_down(services, slots, smb, fake_bot):
     _, pi, _ = slots
     _slot1(services, pi)
-    services.gateway_set_lan_subnets(1, "192.168.1.0/24")
+    services.agent.mark.set_lan_subnets(1, "192.168.1.0/24")
     services.gwlink_services_in(1, [NAS]); services.gwlink_session_opened(1, "3.3.0", 2)
-    services.smb_tunnel_set(True)
+    chan(services).smb.put(True)
     assert smb["records"]
     cb, nav = _acb(fake_bot)
     await _thin(services)(sh_slots.gw_slot_smb_ask, cb)
@@ -223,10 +224,10 @@ async def test_records_that_did_not_land_are_said_instead_of_the_usual_result(se
     записи на месте."""
     _, pi, _ = slots
     _slot1(services, pi)
-    services.gateway_set_lan_subnets(1, "192.168.1.0/24")
+    services.agent.mark.set_lan_subnets(1, "192.168.1.0/24")
     services.gwlink_services_in(1, [NAS]); services.gwlink_session_opened(1, "3.3.0", 2)
     if not on:
-        assert services.smb_tunnel_set(True) is True and smb["records"], "сцена собрана не так"
+        assert chan(services).smb.put(True) is True and smb["records"], "сцена собрана не так"
     before = smb["records"]
     smb["fail"] = "records"
     cb, nav = _acb(fake_bot)
@@ -252,7 +253,7 @@ async def test_the_card_says_own_smb_servers_are_in_the_tunnel_with_a_single_gat
     «🗂 SMB: свои — 2 · в туннеле ✅»)."""
     _, pi, _ = slots
     _slot1(services, pi)
-    services.gateway_set_lan_subnets(1, "192.168.1.0/24")
+    services.agent.mark.set_lan_subnets(1, "192.168.1.0/24")
     services.gwlink_services_in(1, [NAS]); services.gwlink_session_opened(1, "3.3.0", 2)
     smb["store"]["app.routing.smb_tunnel"] = True
     text = await _card(services, fake_bot)
@@ -263,7 +264,7 @@ async def test_the_card_adds_the_tunnel_mark_next_to_peer_nets(services, slots, 
     """Вместе со связью подсетей — тем же хвостом в той же строке."""
     _, pi, pi2 = slots
     _slot1(services, pi); _slot2(services, pi2)
-    services.gateway_set_lan_subnets(1, "192.168.1.0/24"); services.gateway_set_lan_subnets(2, "192.168.68.0/24")
+    services.agent.mark.set_lan_subnets(1, "192.168.1.0/24"); services.agent.mark.set_lan_subnets(2, "192.168.68.0/24")
     services.db.gateway_update(1, lan_mode=1); services.db.gateway_update(2, lan_mode=1)
     smb["store"]["app.routing.peer_nets.enabled"] = True
     services.gwlink_services_in(1, [NAS]); services.gwlink_session_opened(1, "3.3.0", 2)

@@ -27,6 +27,7 @@ from awgbot.infra import mail as mailmod
 from awgbot.render.gateway import doc as doc_words
 from tests.unit import test_gw_cfg_apply as _apply
 from tests.unit.test_gw_cfg_apply import DIGEST, MAIL, _doc, _told
+from awgbot.domain.gateway.agentmods import gw
 
 pytestmark = pytest.mark.unit
 
@@ -75,7 +76,7 @@ def test_mail_over_an_empty_box_is_applied_silently(svc, host, checks):
     assert "mail" in res["ack"]["applied"] and not res["ack"]["wait"] and res["ask"] == []
     [(_kind, fields)] = _told(svc)
     assert "mail" in fields["sections"] and fields["notes"] == [doc_words.MAIL_OK], fields
-    assert svc.cfg_wait() == {} and svc.cfg_pending() == {}
+    assert gw(svc).cfg.wait() == {} and gw(svc).cfg.pending() == {}
 
 
 def test_a_half_set_box_counts_as_empty(svc, host, checks):
@@ -130,7 +131,7 @@ def test_the_same_mail_changes_nothing(svc, host, checks):
     уведомления — раздел просто «применён»."""
     svc.email_save(MAIL["login"], MAIL["password"], MAIL["imap_host"], MAIL["imap_port"],
                    MAIL["smtp_host"], MAIL["smtp_port"])
-    assert svc.cfg_decide("mail", MAIL) == ("same", gwcfg.mail_print(MAIL))
+    assert gw(svc).cfg.decide("mail", MAIL) == ("same", gwcfg.mail_print(MAIL))
     res = svc.apply_cfg(_doc(mail=MAIL))
     assert checks["calls"] == [] and _told(svc) == [] and "mail" in res["ack"]["applied"]
 
@@ -146,8 +147,8 @@ def test_own_mail_waits_for_the_human_and_stays(svc, host, checks):
     assert _login(svc) == OWN["login"] and checks["calls"] == [], "своя почта заменена без вопроса"
     assert res["ack"]["wait"] == {"mail": sp} and "mail" not in res["ack"]["applied"]
     assert res["ask"] == ["mail"]
-    assert svc.cfg_pending()["mail"]["login"] == MAIL["login"]
-    assert svc.cfg_wait()["mail"]["server"] == sp and svc.cfg_wait()["mail"]["gen"] == 7
+    assert gw(svc).cfg.pending()["mail"]["login"] == MAIL["login"]
+    assert gw(svc).cfg.wait()["mail"]["server"] == sp and gw(svc).cfg.wait()["mail"]["gen"] == 7
     assert svc.cfg_questions() == ["mail"]
     assert _told(svc) == [], "о вопросе в уведомлении писать нечего — он придёт меню"
 
@@ -162,7 +163,7 @@ def test_the_question_is_asked_once_per_server_value(svc, host, checks):
     newer = {**MAIL, "password": "DUMMY-pass-2"}
     res = svc.apply_cfg(_doc(gen=8, mail=newer))
     assert res["ask"] == ["mail"], "новое серверное значение не спросили"
-    assert svc.cfg_pending()["mail"]["password"] == "DUMMY-pass-2" and svc.cfg_wait()["mail"]["gen"] == 8
+    assert gw(svc).cfg.pending()["mail"]["password"] == "DUMMY-pass-2" and gw(svc).cfg.wait()["mail"]["gen"] == 8
 
 
 def test_accepting_applies_the_server_mail(svc, host, checks):
@@ -170,11 +171,11 @@ def test_accepting_applies_the_server_mail(svc, host, checks):
     нет, вопрос снят; ответ — applied от имени спросившего документа."""
     _own_mail(svc)
     svc.apply_cfg(_doc(mail=MAIL))
-    ans = svc.cfg_answer("mail", True)
+    ans = gw(svc).cfg.answer("mail", True)
     assert ans["ok"] and ans["accepted"] and ans["note"]["state"] == "ok"
     assert (ans["gen"], ans["hash"], ans["print"]) == (7, DIGEST, gwcfg.mail_print(MAIL))
     assert _login(svc) == MAIL["login"] and checks["calls"] == [MAIL["login"]]
-    assert svc.cfg_keep() == {} and svc.cfg_pending() == {} and svc.cfg_wait() == {}
+    assert svc.cfg_keep() == {} and gw(svc).cfg.pending() == {} and gw(svc).cfg.wait() == {}
     assert svc.cfg_questions() == []
     assert svc.cfg_answer_ack(ans)["applied"] == ["mail"]
 
@@ -185,11 +186,11 @@ def test_keeping_own_remembers_the_server_value_and_does_not_ask_again(svc, host
     почту — новый вопрос."""
     _own_mail(svc)
     svc.apply_cfg(_doc(mail=MAIL))
-    ans = svc.cfg_answer("mail", False)
+    ans = gw(svc).cfg.answer("mail", False)
     sp = gwcfg.mail_print(MAIL)
     assert ans["ok"] and not ans["accepted"] and ans["print"] == sp
     assert _login(svc) == OWN["login"] and checks["calls"] == []
-    assert svc.cfg_keep() == {"mail": sp} and svc.cfg_pending() == {} and svc.cfg_wait() == {}
+    assert svc.cfg_keep() == {"mail": sp} and gw(svc).cfg.pending() == {} and gw(svc).cfg.wait() == {}
     assert svc.cfg_answer_ack(ans)["declined"] == {"mail": sp}
 
     res = svc.apply_cfg(_doc(gen=8, mail=MAIL))
@@ -201,8 +202,8 @@ def test_keeping_own_remembers_the_server_value_and_does_not_ask_again(svc, host
 
 
 def test_an_answer_without_a_question_is_not_ok(svc, host):
-    assert svc.cfg_answer("mail", True)["ok"] is False
-    assert svc.cfg_answer("backup", False)["ok"] is False and svc.cfg_keep() == {}, "раздел прежних версий"
+    assert gw(svc).cfg.answer("mail", True)["ok"] is False
+    assert gw(svc).cfg.answer("backup", False)["ok"] is False and svc.cfg_keep() == {}, "раздел прежних версий"
 
 
 def test_the_question_names_what_differs_without_values(svc, host):
@@ -231,12 +232,12 @@ def test_a_manual_change_while_asked_drops_the_question_without_a_memo(svc, host
     спросит заново по новому стоящему."""
     _own_mail(svc)
     svc.apply_cfg(_doc(mail=MAIL))
-    assert not svc.cfg_question_stale("mail")
+    assert not gw(svc).cfg.question_stale("mail")
     svc.email_save("hand@example.net", "DUMMY-hand", OWN["imap_host"], OWN["imap_port"],
                    OWN["smtp_host"], OWN["smtp_port"])
-    assert svc.cfg_question_stale("mail")
+    assert gw(svc).cfg.question_stale("mail")
     assert svc.cfg_questions() == [] and svc.cfg_question("mail") is None
-    assert svc.cfg_wait() == {} and svc.cfg_pending() == {} and svc.cfg_keep() == {}
+    assert gw(svc).cfg.wait() == {} and gw(svc).cfg.pending() == {} and svc.cfg_keep() == {}
     assert _login(svc) == "hand@example.net"
 
 
@@ -252,7 +253,7 @@ def test_questions_and_answers_carry_no_secret(svc, host, checks):
     _own_mail(svc)
     svc.apply_cfg(_doc(mail=MAIL))
     shown = [cfg_question_text(svc.cfg_question("mail"))]
-    mail_yes = svc.cfg_answer("mail", True)
+    mail_yes = gw(svc).cfg.answer("mail", True)
     shown += [cfg_answer_text("mail", True, mail_yes["note"]), cfg_answer_text("mail", False, {}),
               cfg_answer_text("mail", True, {"state": "fail", "why": "IMAP: таймаут"})]
     for text in shown:

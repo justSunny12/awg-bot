@@ -34,7 +34,7 @@ def _thin(services):
 async def test_a_code_without_a_pairing_session_gets_its_own_prompt(services, vps, fake_bot):
     from awgbot.bot.handlers.settings import gwjoin as h
     from awgbot.bot.states import GatewayJoinCode
-    res = services.gwjoin_issue()
+    res = services.agent.join.issue()
     jid = res["state"]["id"]
     state = FakeState()
     await state.set_state(GatewayJoinCode.value)
@@ -52,7 +52,7 @@ async def test_a_code_without_a_pairing_session_gets_its_own_prompt(services, vp
 
 async def test_the_button_before_the_gateway_connects_keeps_the_former_toast(services, vps, fake_bot):
     from awgbot.bot.handlers.settings import gwjoin as h
-    res = services.gwjoin_issue()
+    res = services.agent.join.issue()
     jid = res["state"]["id"]
     cb = FakeCallback(data=GwJoinCB(action="code", slot=1, jid=jid).pack(), user_id=ADMIN, bot=fake_bot)
     await _thin(services)(h.gwjoin_code_ask, cb, GwJoinCB(action="code", slot=1, jid=jid), state=FakeState())

@@ -97,7 +97,7 @@ def test_the_contract_runs_the_same_bodies_as_the_previous_layer(services, mig, 
     assert m.watch().ready == mm.Progress(1, 1, 1, 1, complete=True)
     assert eventto.fresh(services, services.migration_ready_alerts) == [], "готовность доложена второй раз"
     assert m.finish() == mm.Finished(pairs=1, dropped=[], failed=[])
-    assert m.promoted_pop() == config.MIGRATION_INTERFACE and services.pop_promoted_iface() == ""
+    assert m.promoted_pop() == config.MIGRATION_INTERFACE and services.agent.migration.promoted_pop() == ""
 
 
 def test_after_the_previous_readiness_report_the_contract_tick_does_not_report_it_again(services, mig,

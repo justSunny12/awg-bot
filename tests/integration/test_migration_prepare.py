@@ -33,7 +33,7 @@ def test_prepare_is_blocked_while_a_generation_migration_runs(services, mig,
     services.add_device(c.id, "Тел")
     services.migration_start()
     awglock.write_state(applied=1, target=2)
-    assert services.migration_generation_driven() is True
+    assert services.agent.migration.generation_driven() is True
     reason = services.migration_blocked_reason()
     assert "поколение 2" in reason and "завершиться" in reason
     with pytest.raises(ServiceErrorMigration):
@@ -48,7 +48,7 @@ def test_prepare_is_blocked_while_any_migration_runs(services, mig, make_active_
     services.add_device(c.id, "Тел")
     services.migration_start()
     awglock.write_state(applied=1, target=1)
-    assert not services.migration_generation_driven()
+    assert not services.agent.migration.generation_driven()
     assert services.migration_blocked_reason() == "переезд уже идёт"
     with pytest.raises(ServiceErrorMigration):
         services.migration_prepare()

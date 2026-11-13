@@ -21,9 +21,6 @@ class GwJoinStateMixin:
     def gwjoin(self, slot_id: int) -> dict:
         return self.agent.join.get(slot_id)
 
-    def _gwjoin_save(self, slot_id: int, st: dict) -> None:
-        self.agent.join.save(slot_id, st)
-
     def gwjoin_all(self) -> list[dict]:
         """Живые сопряжения по всем слотам, которые могут быть: строки слотов и
         номера сверх них (новый слот строки ещё не имеет)."""

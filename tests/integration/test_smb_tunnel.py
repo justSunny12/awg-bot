@@ -30,6 +30,7 @@ from awgbot.util import timeutil
 from tests.corekit import File
 from awgbot.proto import events as ev
 from tests import eventkit, eventto
+from awgbot.domain.services.gwchannel.common import chan
 
 pytestmark = pytest.mark.integration
 
@@ -144,8 +145,8 @@ def two_slots(services, make_active_client, host):
     pi2 = services.add_device(admin.id, "Pi2")
     services.db.gateway_add(pi.device_id, "awglink", 443, "10.99.99.0/30", slot_id=1)
     services.db.gateway_add(pi2.device_id, "awglink2", 8443, "10.99.99.4/30", slot_id=2)
-    services.gateway_set_lan_subnets(1, LAN1)
-    services.gateway_set_lan_subnets(2, LAN2)
+    services.agent.mark.set_lan_subnets(1, LAN1)
+    services.agent.mark.set_lan_subnets(2, LAN2)
     return admin
 
 
@@ -247,7 +248,7 @@ def test_records_of_both_slots_reach_the_admin_resolver_through_the_line_whiteli
     zone = ".".join(reversed(mac.address.split("/")[0].split("."))) + ".in-addr.arpa"
     assert f"ptr-record=b._dns-sd._udp.{zone},awg.internal" in adm.records, adm.records
     assert gwservices.lines_ok(adm.records)
-    assert services.smb_tunnel_slot(services.db.gateway(1)) and services.smb_tunnel_slot(services.db.gateway(2))
+    assert chan(services).smb.slot(services.db.gateway(1)) and chan(services).smb.slot(services.db.gateway(2))
 
 
 def test_the_digest_of_the_records_fits_the_contract_of_core(services, two_slots, adm, toggle, caplog):
@@ -269,7 +270,7 @@ def test_the_digest_of_the_records_fits_the_contract_of_core(services, two_slots
 def test_the_same_address_behind_two_slots_gives_two_records(services, two_slots, adm, toggle):
     """Одинаковые подсети и одинаковые адреса за двумя шлюзами больше не
     сливаются при чистке: у каждого свой адрес в туннеле, видны оба."""
-    services.gateway_set_lan_subnets(2, LAN1)
+    services.agent.mark.set_lan_subnets(2, LAN1)
     services.gwlink_services_in(1, [NAS]); _seen(services, 1, 1)
     services.gwlink_services_in(2, [{**NAS, "n": "Other", "h": "other"}]); _seen(services, 2, 1)
     toggle["on"] = True
@@ -396,10 +397,10 @@ def test_without_the_admin_resolver_sync_does_nothing(services, two_slots, toggl
 
 def test_turning_on_writes_the_setting_and_the_records_at_once(services, two_slots, adm, toggle):
     services.gwlink_services_in(1, [NAS]); _seen(services, 1, 1)
-    assert services.smb_tunnel_unavailable() == ""
-    assert services.smb_tunnel_set(True) is True
+    assert chan(services).smb.unavailable() == ""
+    assert chan(services).smb.put(True) is True
     assert toggle["on"] is True and "naspi5.awg.internal" in adm.records
-    assert services.smb_tunnel_set(False) is True
+    assert chan(services).smb.put(False) is True
     assert toggle["on"] is False and adm.records is None, "выключили — имена остались"
 
 
@@ -408,7 +409,7 @@ def test_a_failed_records_file_is_reported_by_the_toggle(services, two_slots, ad
     а не «включён»."""
     services.gwlink_services_in(1, [NAS]); _seen(services, 1, 1)
     adm.fail = "records"
-    assert services.smb_tunnel_set(True) is False and toggle["on"] is True
+    assert chan(services).smb.put(True) is False and toggle["on"] is True
     assert adm.records is None
 
 
@@ -434,9 +435,9 @@ def test_turning_on_is_refused_where_names_would_leak_or_not_resolve(services, t
         a.alive = False
     if why == "no_firewall":
         monkeypatch.setattr(nftguard, "enabled", lambda: False)
-    assert services.smb_tunnel_unavailable() == _WHY[why]
+    assert chan(services).smb.unavailable() == _WHY[why]
     with pytest.raises(ServiceError) as e:
-        services.smb_tunnel_set(True)
+        chan(services).smb.put(True)
     assert str(e.value) == _WHY[why]
     assert toggle["on"] is False and a.calls == [] and a.puts() == 0
 
@@ -447,7 +448,7 @@ def test_turning_off_is_never_refused(services, two_slots, toggle, monkeypatch, 
     _AdminDns(monkeypatch, tmp_path, core_inproc)
     toggle["on"] = True
     monkeypatch.setattr(nftguard, "enabled", lambda: False)
-    services.smb_tunnel_set(False)
+    chan(services).smb.put(False)
     assert toggle["on"] is False
 
 
@@ -804,7 +805,7 @@ def test_removing_one_of_two_slots_takes_its_smb_out_at_once(services, removal, 
     иначе вёл бы на машину, до которой маршрута больше нет. Тумблер остаётся —
     второй шлюз на месте."""
     n = adm.puts()
-    services.gateway_remove(2)
+    services.agent.mark.remove_slot(2)
     assert removal["app.routing.smb_tunnel"] is True, "снятие одного из двух выключило SMB в туннеле"
     assert adm.puts() > n, "снятие шлюза не отдало записи core"
     assert adm.records and "naspi5.awg.internal" in adm.records and "backup" not in adm.records, adm.records
@@ -813,8 +814,8 @@ def test_removing_one_of_two_slots_takes_its_smb_out_at_once(services, removal, 
 def test_removing_the_last_slot_switches_the_toggle_off_silently(services, removal, adm):
     """Шлюзов нет — показывать нечего: тумблер выключается молча, записи
     снимаются, уведомлений нет (монитор после этого тоже молчит о записях)."""
-    services.gateway_remove(2)
-    out = services.gateway_remove(1)
+    services.agent.mark.remove_slot(2)
+    out = services.agent.mark.remove_slot(1)
     assert out is not None
     assert removal["app.routing.smb_tunnel"] is False, "без шлюзов «SMB в туннеле» остался включённым"
     assert adm.records is None, "шлюзов нет, а записи на месте"
@@ -825,7 +826,7 @@ def test_a_refusing_admin_resolver_does_not_break_the_removal(services, removal,
     """Core отказал в записях (резолвер их не принял) — шлюз всё равно снят
     (иначе слот не убрать вовсе из-за побочной функции)."""
     adm.fail = "records"
-    services.gateway_remove(2)
+    services.agent.mark.remove_slot(2)
     assert services.db.gateway(2) is None
     assert [g.id for g in services.db.gateways()] == [1]
 
@@ -834,5 +835,5 @@ def test_an_exception_in_sync_does_not_break_the_removal(services, removal, monk
     def boom(force=False):
         raise RuntimeError("подставной сбой")
     monkeypatch.setattr(services, "smb_tunnel_sync", boom)
-    services.gateway_remove(1)
+    services.agent.mark.remove_slot(1)
     assert services.db.gateway(1) is None

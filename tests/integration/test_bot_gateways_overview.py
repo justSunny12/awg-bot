@@ -154,7 +154,7 @@ async def test_two_slots_with_a_label_a_star_and_a_failing_standby_are_the_forme
     pi, pi2 = slots
     _slot1(services, pi)
     _slot2(services, pi2)
-    services.gateway_set_label(2, "дача")
+    services.agent.mark.set_label(2, "дача")
     services.gateway_set_preferred(2)
     monkeypatch.setattr(services, "_rt_unavailable", lambda slot: int(slot) == 1)       # резерв лежит
     monkeypatch.setattr(services, "_rt_bad_ticks", lambda slot: 30 if int(slot) == 1 else 0)
@@ -218,7 +218,7 @@ def _fleet_world(services, monkeypatch, *, caps=("cfg1", "upd1"), version="1.2.3
         releases.append(updates.Release(tag=tag, version=updates.parse_version(tag), body="- правка",
                                         asset_url=f"https://api/assets/{tag}", sha256="ab" * 32, title="",
                                         meta=updates.meta.check(meta, tag)))
-    services._update_store(releases, {})
+    services.agent.updates_self.store(releases, {})
     monkeypatch.setattr(updates, "list_releases", lambda **_: list(releases))
     monkeypatch.setattr(awglock, "generation", lambda: 1)
     services.gwlink_snapshot_in(1, {"agent_version": version}, 1, True)
@@ -268,7 +268,7 @@ async def test_the_fleet_line_of_the_card_is_the_former_one(services, slots, mon
     _slot1(services, pi)
     _fleet_world(services, monkeypatch, version="1.2.3")
     if state:
-        services.fleet_slot_set(1, _gw_state(**state))
+        services.agent.fleet.slot_set(1, _gw_state(**state))
     new = await _same_card(services)
     assert (want in _line(new)) if want else _line(new) == "", _line(new)
     assert not want or want in texts.gateway_card_text(new, new["states"])
@@ -281,7 +281,7 @@ async def test_a_running_fleet_line_is_the_former_one(services, slots, monkeypat
     services.fleet_run_set({"id": "a1b2c3d4", "tag": V1, "prev": V0, "why": "button", "at": "2026-11-13T10:00:00+00:00",
                             "digest": "", "failed_on": "", "reason": "", "revert_failed": [], "msg": [ADMIN, 1],
                             "undo": 0, "state": "running", "steps": [["main", V1]]})
-    services.fleet_slot_set(1, _gw_state(run="a1b2c3d4", target=V1, prev=V0, state="sent", hold=True))
+    services.agent.fleet.slot_set(1, _gw_state(run="a1b2c3d4", target=V1, prev=V0, state="sent", hold=True))
     new = await _same_card(services)
     assert _line(new) == "🟡 обновляется до v1.3.0"
 

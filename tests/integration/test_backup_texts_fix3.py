@@ -17,6 +17,7 @@ from awgbot.bot.roles import MAIN
 from awgbot.common import config
 from awgbot.common.compat import BACKUP_FLOOR
 from awgbot.domain.notices import backup as nb
+from awgbot.render import backup as rb
 from tests.conftest import FakeBot, FakeMessage, FakeState
 
 pytestmark = pytest.mark.integration
@@ -52,7 +53,7 @@ def test_the_plan_and_refusals_are_word_for_word():
     assert "из резервной копии." not in nb.restore_plan(u), "точка в конце строки без слотов"
     assert meta.check({"schema": 1, "role": "main"}) == f"резервная копия снята версией до {BACKUP_FLOOR} — восстановиться из неё не получится"
     assert texts.restore_failed("x") == "⚠️ Восстановление из резервной копии не удалось: x"
-    assert nb.backup_refused_notice("r").startswith("⚠️ Резервная копия сервера AWG не отправлена: r — попробуй вручную в ")
+    assert rb.refused_text("r").startswith("⚠️ Резервная копия сервера AWG не отправлена: r — попробуй вручную в ")
 
 
 def test_chat_references_are_links_to_the_gateway_bot():

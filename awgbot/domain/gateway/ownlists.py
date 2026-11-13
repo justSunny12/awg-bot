@@ -30,16 +30,6 @@ class OwnListsMixin:
     def own_base(self) -> dict:
         return module(self, "own").own_base()
 
-    def _own_pending_raw(self) -> dict:
-        return module(self, "own").pending_raw()
-
-    def _own_run_id(self) -> str:
-        return module(self, "own").run_id()
-
-    def _own_pending_set(self, p: dict) -> None:
-        """Очередь правок; пустая хранит run и n."""
-        module(self, "own").pending_set(p)
-
     def own_local(self) -> dict[str, str] | None:
         """{домен: вид} из файлов через скрипт; None — файлов нет."""
         return module(self, "own").own_local()
@@ -75,14 +65,6 @@ class OwnListsMixin:
         return module(self, "own").own_fill(domains)
 
     # ── повтор после поломки на шлюзе ───────────────────────────────────────
-
-    def _nudge_note(self, key: str, err: str) -> None:
-        """Запомнить время отказа (нового) или снять, если отказа нет."""
-        module(self, "own").nudge_note(key, err)
-
-    def _nudge_due(self, key: str) -> bool:
-        """Пора ли просить повтор (только для поломки на шлюзе)."""
-        return module(self, "own").nudge_due(key)
 
     def own_nudge_due(self) -> bool:
         return module(self, "own").own_nudge_due()

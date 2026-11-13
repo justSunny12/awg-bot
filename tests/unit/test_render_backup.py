@@ -59,12 +59,12 @@ def test_a_copy_without_gateways_has_no_gateway_lines():
 
 
 def test_missed_and_refused_copy_are_the_same_as_before():
-    from awgbot.domain.notices import backup as nb
+    from awgbot.render import backup as rb
     for has in (True, False):
         f = dict(_sample(ev.evt_backup_missed), has_gateways=has)
-        assert _marked(ev.evt_backup_missed, fields=f) == nb.missed_backup_notice(has)
+        assert _marked(ev.evt_backup_missed, fields=f) == rb.missed_text(has)
     f = dict(_sample(ev.evt_backup_refused), reason="a <b> & c")
-    assert _marked(ev.evt_backup_refused, fields=f) == nb.backup_refused_notice("a <b> & c")
+    assert _marked(ev.evt_backup_refused, fields=f) == rb.refused_text("a <b> & c")
 
 
 @pytest.mark.parametrize("bot", ["", BOT])

@@ -22,6 +22,7 @@ from tests.unit._link_txn_common import TOLD_BACK, TOLD_SWITCHED, TOLD_WITHDRAWN
 from tests.unit.test_gwlink_rekey import gw_conf, keypair
 from awgbot.proto import events as ev
 from tests import eventkit
+from awgbot.domain.gateway.agentmods import gw
 
 pytestmark = pytest.mark.unit
 
@@ -222,7 +223,7 @@ async def test_a_lost_link_go_ends_on_the_old_keys_on_both_sides(services, slot,
     assert host.txn() == {} and host.etc_files() == set(), "согласие на шлюзе не снято отзывом"
     assert pair.c.notes == [TOLD_WITHDRAWN], f"агенту ушло: {pair.c.notes}"
     assert services.gateway_rekey(1) == {} and vps.extra_files() == set()
-    assert services.gateway_rekey_cancel_take(1) == "", "отзыв остался в очереди после доставки"
+    assert services.agent.rekey.cancel_take(1) == "", "отзыв остался в очереди после доставки"
     assert "link" not in svc.cfg_questions() and rid
 
 
@@ -382,7 +383,7 @@ def test_keys_staged_by_the_real_script_pass_the_gateway_check(services, slot, s
     body = services.gateway_rekey_next_body(1)
     res = svc.rekey_next_in({"t": "link_next", **body})
     assert res["reply"]["state"] == "asked", res
-    assert svc.rekey_question()["fp"] == st["fp"], "отпечатки на ВПС и в чате агента разошлись"
+    assert gw(svc).cfg.rekey.question()["fp"] == st["fp"], "отпечатки на ВПС и в чате агента разошлись"
 
 
 def test_keys_staged_after_a_domain_change_pass_the_gateway_check(services, slot, svc, host, tmp_path, monkeypatch):

@@ -263,7 +263,7 @@ async def test_join_done_finishes_the_pairing_even_on_an_old_install(link, servi
         events.append((event, st.get("id")))
     monkeypatch.setattr(linkserver, "_on_join", on_join)
     monkeypatch.setattr(linkserver, "_on_installed", None)
-    services._gwjoin_save(1, {"id": "0123456789abcdef", "kind": "same", "slot": 1, "state": "linked",
+    services.agent.join.save(1, {"id": "0123456789abcdef", "kind": "same", "slot": 1, "state": "linked",
                               "link_if": "awglink", "port": 443, "cidr": "127.0.0.0/30", "name": "NASPi"})
     _first_start(pi, 60 * 24 * 30)                      # давняя установка
     from pathlib import Path

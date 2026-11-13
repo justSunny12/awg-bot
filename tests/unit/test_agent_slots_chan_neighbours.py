@@ -23,6 +23,7 @@ import pytest
 from awgbot.agent.slots import model as m
 from awgbot.proto.errors import ApiError
 from tests.slotschanstand import SettingsRefused, Stand
+from awgbot.domain.services.gwchannel.common import chan
 
 pytestmark = pytest.mark.unit
 
@@ -67,8 +68,8 @@ def test_forget_asks_the_updates_module_last_and_its_refusal_goes_to_the_caller(
 
 
 def test_the_previous_layer_forgets_the_fleet_state_through_the_updates_module(services, monkeypatch):
-    services.fleet_slot_set(1, {"id": "a1b2c3d4", "state": "lost"})
-    services.fleet_slot_set(2, {"id": "a1b2c3d4", "state": "lost"})
+    services.agent.fleet.slot_set(1, {"id": "a1b2c3d4", "state": "lost"})
+    services.agent.fleet.slot_set(2, {"id": "a1b2c3d4", "state": "lost"})
     asked: list[int] = []
     drop = services.agent.updates.slot_drop
     monkeypatch.setattr(services.agent.updates, "slot_drop", lambda slot: asked.append(slot) or drop(slot))
@@ -137,7 +138,7 @@ def test_the_previous_method_raises_the_settings_write_error_and_the_contract_an
         raise settings.SettingsWriteError("DUMMY")
     monkeypatch.setattr(settings, "set_value", broken)
     with pytest.raises(settings.SettingsWriteError):
-        services.smb_tunnel_set(False)
+        chan(services).smb.put(False)
     with pytest.raises(ApiError) as e:
         services.agent.chan.smb_tunnel_put(False)
     assert e.value.data == {"why": m.SMB, "detail": "DUMMY"}

@@ -17,6 +17,7 @@ from awgbot.domain.gateway import GatewayServices
 from awgbot.infra.db import Database
 from awgbot.proto import events as ev
 from tests import eventkit
+from awgbot.domain.gateway.agentports_host import module
 
 
 @pytest.fixture()
@@ -77,7 +78,7 @@ def agent(db, monkeypatch):
 
 def _no_jitter_window(agent) -> float:
     """Такт зонда в простое по умолчанию: monitor_minutes × idle_multiplier."""
-    return agent.svc._egress_idle_seconds()
+    return module(agent.svc, 'mon').egress_idle_seconds()
 
 
 # ── улики сильнее зонда ──────────────────────────────────────────────────────

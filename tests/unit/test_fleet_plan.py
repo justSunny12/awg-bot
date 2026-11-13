@@ -80,12 +80,12 @@ def test_only_a_gateway_with_a_live_session_holds_the_run_and_needs_gw(fleet):
     fleet.slot(1, "3.4.0", online=False)
     from awgbot.util import timeutil
     fleet.s.db.set_state("gwlink_seen_1", timeutil.now_iso())        # был на связи только что
-    rows = fleet.s.fleet_gateways()
+    rows = fleet.s.agent.fleet.gateways()
     assert rows[0]["online"] is False and rows[0]["participant"] is False
-    step, needs_gw = fleet.s.fleet_server_step(fleet.s.fleet_release_of("v3.4.2"))
+    step, needs_gw = fleet.s.agent.fleet.server_step(fleet.s.agent.fleet.release_of("v3.4.2"))
     assert step.tag == "v3.4.2" and needs_gw is False, "недоступный шлюз удержал ступень сервера"
     fleet.online(1, "3.4.0")
-    step, needs_gw = fleet.s.fleet_server_step(fleet.s.fleet_release_of("v3.4.2"))
+    step, needs_gw = fleet.s.agent.fleet.server_step(fleet.s.agent.fleet.release_of("v3.4.2"))
     assert step is None and needs_gw is True, "доступный шлюз ниже needs_gw не удержал сервер"
 
 
@@ -93,7 +93,7 @@ def test_agents_that_cannot_take_the_command_do_not_participate(fleet):
     fleet.releases(rel("v3.4.0", both=True), rel("v3.4.1", both=True))
     fleet.slot(1, "3.3.1", caps=("cfg1",))                     # агент 3.3.x — без upd1
     fleet.slot(2, "3.9.9.1")                                    # своя сборка: такого выпуска нет
-    rows = {r["slot"]: r for r in fleet.s.fleet_gateways()}
+    rows = {r["slot"]: r for r in fleet.s.agent.fleet.gateways()}
     assert rows[1]["participant"] is False and rows[1]["upd"] is False
     assert rows[2]["participant"] is False and rows[2]["release"] is False
     plan = fleet.s.fleet_plan(fleet.s.fleet_target())
@@ -109,7 +109,7 @@ def test_the_queue_goes_standby_first_and_the_active_one_last(fleet):
     for n in (1, 2, 3):
         fleet.slot(n)
     fleet.active(2)
-    assert [r["slot"] for r in fleet.s.fleet_gateways()] == [1, 3, 2]
+    assert [r["slot"] for r in fleet.s.agent.fleet.gateways()] == [1, 3, 2]
 
 
 def test_the_section_and_the_dialog_say_the_plan(fleet):

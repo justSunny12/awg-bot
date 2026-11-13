@@ -128,32 +128,50 @@ FLEET_ROLLBACK = """
 _fleet_backward _fleet_revert_answered _fleet_rollback_begin fleet_gw_retry fleet_retry
 """.split()
 
-# ── снятые при переезде закрытые имена: их больше никто не зовёт ─────────────
+# ── снятые имена: закрытые — при переезде, остальные — переходники, которых в приложении
+#    не звал никто (вторым абзацем каждого перечня) ────────────────────────────────────
 REMOVED_LINK = frozenset("""
 _gateway_switch _gw_cached _removed_journal_add _smb_tunnel_after_remove _lan_clash_reason _gw_token_id
 _gw_bot_identity_cached _rekey_cancel_queue _rekey_restarted _rekey_stage _rekey_notes _i1_blocked _i1_is_active
 _i1_none_note _lan_split _lan_log_once _lan_table_ok
 _GW_PING_TTL _GW_PING_FAIL_TTL
+
+_gw_nonce_seen _i1_failed _i1_plan_save _rekey_env _rekey_i1_for _rekey_save gateway_client_i1 gateway_i1_plan
+gateway_rekey_cancel_take gateway_remove gateway_set_label gateway_set_lan_mode gateway_set_lan_subnets
+gateway_slots_policy gateway_token_check gateway_token_replace lan_map_entries lan_map_up
 """.split())
 REMOVED_MIGRATION = frozenset("""
 _MIG_IF_CANDIDATES _PROMOTED_KEY _READY_ANNOUNCED _RESTART_KEY _finish_plan _free_subnet_prefix _inherit_friend
 _is_live _migratable _migration_cancel_locked _migration_finish_locked _migration_start_locked _owned_name
 _rollback_prepared_interface
+
+migration_cancel migration_generation_driven migration_moved_devices migration_pending pop_promoted_iface
 """.split())
 REMOVED_BACKUP = frozenset("""
 _BK_PASSPHRASE_KEY _build_backup_archive _keep_at _restore_plan _wait_save
+
+_restore_stash_dir backup_role write_backup_archive
 """.split())
 REMOVED_FLEET = frozenset("""
 _FLEET_SLOT_KEY _fleet_command _fleet_forward _fleet_outside _fleet_outside_ack _fleet_wait_note _gw_agent_version
+
+_fleet_expect _fleet_expecting _fleet_links_busy fleet_expect_view fleet_gateways fleet_release_of fleet_server_step
+fleet_set_message fleet_slot_set
 """.split())
 REMOVED_SELFUPDATE = frozenset("""
 _update_choose _update_decide _update_gated _update_lock _update_tl
+
+_update_store clear_update_pending mute_updates unmute_updates update_check
 """.split())
 REMOVED_FLEET_SERVER = frozenset("""
 _fleet_reserve_held _fleet_server_revert_failed_run
+
+fleet_server_revert_failed
 """.split())
 REMOVED_FLEET_ROLLBACK = frozenset("""
 _fleet_revert_answered
+
+_fleet_backward
 """.split())
 REMOVED_ROUTING = frozenset("""
 _RT_PRESEED_ASK _RT_PRESEED_BUDGET _active_verdict _routing_drop_orphan_sets _routing_preseed _routing_src_said

@@ -23,6 +23,7 @@ from awgbot.proto import events as ev
 from awgbot.util import timeutil
 from tests import eventkit
 from tests.integration.test_gwkeep_channel import Agent, Wire, _gw_traffic, _keep, _offer, _replace_device
+from awgbot.domain.services.gwchannel.common import chan
 
 pytestmark = pytest.mark.integration
 
@@ -235,7 +236,7 @@ def test_a_migrated_slot_is_still_the_same_device(server, conf, tmp_path, monkey
     dev = server.db.get_device(server.slot_dev)
     twin = server.add_device(server.admin_id_, "NASPi-двойник").device_id
     server.db.update_device_fields(twin, twin_of=dev.id)
-    assert server._slot_same_device(1, server.db.get_device(twin).public_key), "в окне переезда двойник — чужой"
+    assert chan(server).keep_same_device(1, server.db.get_device(twin).public_key), "в окне переезда двойник — чужой"
     server.db.gateway_update(1, device_id=twin)              # финал переезда
     server.db.update_device_fields(twin, twin_of=None)
     server.gwkeep_device_moved(1, dev.public_key, server.db.get_device(twin).public_key)

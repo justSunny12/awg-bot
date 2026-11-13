@@ -55,7 +55,7 @@ def _joined(slot: int, *addrs: str, hosts: dict | None = None):
         st["hosts"] = dict(hosts or {})
         st["sessions"] = len(addrs)
         st["state"] = "connected"
-        services._gwjoin_save(slot, st)
+        services.agent.join.save(slot, st)
         services._gwjoin_live_set(slot, {"code": CODE, "kp": bytes(32), "sid": "s1"})
     return step
 
@@ -107,7 +107,7 @@ def _tick(slot: int, **fields):
     async def step(services, bot):
         st = services.gwjoin(slot)
         st.update(fields)
-        services._gwjoin_save(slot, st)
+        services.agent.join.save(slot, st)
         await _listener_tick(services, bot)
     return step
 
@@ -147,7 +147,7 @@ def _accepted(slot: int):
     async def step(services, bot):
         st = services.gwjoin(slot)
         st["state"] = "accepted"
-        services._gwjoin_save(slot, st)
+        services.agent.join.save(slot, st)
     return step
 
 

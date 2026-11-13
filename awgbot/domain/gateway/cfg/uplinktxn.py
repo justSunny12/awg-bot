@@ -25,12 +25,6 @@ class CfgUplinkTxnMixin:
         from awgbot.infra import gwguard
         return f"{gwguard.GW_ETC}/uplink.next", f"{gwguard.GW_ETC}/uplink.txn"
 
-    # ── ключи признания ──────────────────────────────────────────────────────
-
-    def cfg_uplink_keys_only(self, value: dict) -> dict:
-        """Только ключи признания — строки юнита. Обвязка занята — busy (сервер повторит)."""
-        return gw(self).cfg.uplink.keys_only(value)
-
     # ── транзакция ───────────────────────────────────────────────────────────
 
     def cfg_uplink_apply(self, value: dict, flock_wait: float | None = None, fresh: bool = False) -> dict:
@@ -40,35 +34,10 @@ class CfgUplinkTxnMixin:
         аплинк шлюза, подключённого командой."""
         return gw(self).cfg.uplink.apply(value, flock_wait, fresh)
 
-    def _cfg_uplink_drop_stale_before(self, iface: str) -> None:
-        """Копия прежнего от сорванной транзакции старше стоящего конфига — прочь."""
-        gw(self).cfg.uplink.drop_stale_before(iface)
-
-    def _cfg_uplink_back(self, iface: str, txn: str) -> str:
-        """Откат одним вызовом core под его замком. Исход: ok | failed | later."""
-        return gw(self).cfg.uplink.back(iface, txn)
-
     # ── тик: восстановление и аварийное правило ──────────────────────────────
-
-    def cfg_uplink_recover(self) -> str:
-        """Журнал транзакции есть, а замки свободны — агент перезапустился
-        посреди: откат. Замки заняты — не сейчас."""
-        return gw(self).cfg.uplink.recover()
 
     def cfg_uplink_tick(self) -> dict:
         """Такт агента: восстановление прерванной транзакции, замер аплинка и
         аварийное правило для висящего вопроса. {"answer": ответ серверу или
         None}; итоги человеку — событиями модуля."""
         return gw(self).cfg.uplink.tick()
-
-    # ── тексты итогов ────────────────────────────────────────────────────────
-
-    @staticmethod
-    def cfg_uplink_emergency_note(same_device: bool) -> str:
-        from awgbot.agent.gw.cfg.uplink import Uplink
-        return Uplink.emergency_note(same_device)
-
-    @staticmethod
-    def cfg_uplink_fail_note(res: dict) -> str:
-        from awgbot.agent.gw.cfg.uplink import Uplink
-        return Uplink.fail_note(res)

@@ -38,10 +38,6 @@ class SnapshotMixin:
     def gwlink_snapshot(self, slot_id: int) -> dict:
         return chan(self).snapshot(slot_id)
 
-    def gwlink_snapshot_age(self, slot_id: int) -> int | None:
-        """Секунд с приёма ПО ЧАСАМ СЕРВЕРА; None — снимка не было."""
-        return chan(self).snapshot_age(slot_id)
-
     def gwlink_forget(self, slot_id: int) -> None:
         """Замена устройства и снятие слота: ключи канала и документа уходят
         вместе с прежним устройством — по реестру slotkeys, пометка «устройство»."""

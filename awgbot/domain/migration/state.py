@@ -11,9 +11,6 @@ class MigrationStateMixin:
     def migration_available(self) -> bool:
         return self.agent.migration.available()
 
-    def migration_generation_driven(self) -> bool:
-        return self.agent.migration.generation_driven()
-
     def migration_blocked_reason(self) -> str:
         return self.agent.migration.blocked_reason()
 

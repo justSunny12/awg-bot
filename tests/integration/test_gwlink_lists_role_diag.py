@@ -37,6 +37,7 @@ from awgbot.util import gwlink
 from tests.integration.test_gwlink_channel import _Gw, _free_port, _until
 from tests.unit._gw_unit_common import UNIT_TEXT, _Unit
 from tests.conftest import SH
+from awgbot.domain.services.gwchannel.common import chan
 
 pytestmark = pytest.mark.integration
 
@@ -103,8 +104,8 @@ async def link(services, make_active_client, monkeypatch):
     admin = make_active_client(name="Админ", tg_id=ADMIN, device_limit=0)
     pi = services.add_device(admin.id, "NASPi")
     services.db.gateway_add(pi.device_id, "awglink", 443, "127.0.0.0/30", slot_id=1)
-    services.gateway_set_lan_subnets(1, "192.168.68.0/24")
-    services.gateway_set_lan_mode(1, True)
+    services.agent.mark.set_lan_subnets(1, "192.168.68.0/24")
+    services.agent.gwpeers.set_lan_mode(1, True)
     monkeypatch.setattr(services, "gateway_resolver_addr", lambda g: "10.9.1.1" if g.lan_mode else "")
     monkeypatch.setattr(services, "_link_privkey", lambda g=None: PRIV)
     port = _free_port()
@@ -147,11 +148,11 @@ def test_the_server_fetches_lan_feeds_only_when_a_slot_needs_them(services, link
     """Без слота с режимом без VPN фиды не нужны никому — и сервер за ними не
     ходит. С ним — один раз за период; негодное не заменяет годного."""
     net = _Net(monkeypatch)
-    services.gateway_set_lan_mode(1, False)
+    services.agent.gwpeers.set_lan_mode(1, False)
     assert services.gwlink_lan_feeds_update() is False
     assert net.urls == [], "фиды качаются, хотя их некому везти"
 
-    services.gateway_set_lan_mode(1, True)
+    services.agent.gwpeers.set_lan_mode(1, True)
     assert services.gwlink_lan_feeds_update() is True
     feeds = services.gwlink_lan_feeds()
     assert feeds["domains"] == DOMAINS
@@ -235,8 +236,8 @@ async def test_feeds_go_to_a_gateway_whose_fingerprint_differs_and_only_once(ser
     assert _unpack_lists(msg) == {"domains": feeds["domains"], "nets": feeds["nets"]}
 
     await gw.send("lists_ack", {"ok": False, "hash": feeds["hash"], "error": "dnsmasq --test"})
-    await _until(lambda: services.gwlink_lists(1))
-    assert services.gwlink_lists(1)["ok"] is False and "dnsmasq" in services.gwlink_lists(1)["error"]
+    await _until(lambda: chan(services).lists(1))
+    assert chan(services).lists(1)["ok"] is False and "dnsmasq" in chan(services).lists(1)["error"]
     await link.deliver_all()
     assert await _next(gw, "lists", 0.4) is None, "отвергнутый фид отправлен в сессии ещё раз"
     await gw.close()
@@ -255,7 +256,7 @@ async def test_a_gateway_that_already_has_the_feeds_gets_nothing(services, link,
 async def test_a_gateway_without_local_network_mode_never_gets_feeds(services, link, monkeypatch):
     _Net(monkeypatch)
     services.gwlink_lan_feeds_update(force=True)
-    services.gateway_set_lan_mode(1, False)
+    services.agent.gwpeers.set_lan_mode(1, False)
     gw = await _hello(link, lists_hash="")
     await link.deliver_all()
     assert await _next(gw, "lists", 0.4) is None
@@ -342,9 +343,9 @@ async def test_feeds_from_the_server_are_applied_and_confirmed(services, link, p
     _Net(monkeypatch)
     services.gwlink_lan_feeds_update(force=True)
     await _up(services, pi)
-    await _until(lambda: services.gwlink_lists(1))
-    assert services.gwlink_lists(1)["ok"] is True, services.gwlink_lists(1)
-    assert services.gwlink_lists(1)["hash"] == services.gwlink_lan_feeds()["hash"]
+    await _until(lambda: chan(services).lists(1))
+    assert chan(services).lists(1)["ok"] is True, chan(services).lists(1)
+    assert chan(services).lists(1)["hash"] == services.gwlink_lan_feeds()["hash"]
     assert pi["lists_runs"] == [str(gwguard.LAN_FEED_DIR)], "фиды применены не из каталога канала"
     assert pi["agent"].lan_lists_update() == []
     assert "" not in pi["lists_runs"], "фиды привёз канал, а агент всё равно пошёл в сеть"
@@ -458,9 +459,9 @@ async def test_a_large_feed_does_not_break_the_session(services, link, pi, monke
     assert gwlink.MAX_LINE < packed < GatewayServices._LAN_FEED_MAX, packed
     await _up(services, pi)
     writer = pi["client"]._writer
-    await _until(lambda: services.gwlink_lists(1) or pi["client"]._writer is not writer, timeout=6)
+    await _until(lambda: chan(services).lists(1) or pi["client"]._writer is not writer, timeout=6)
     assert pi["client"]._writer is writer, "большой фид порвал сессию канала"
-    assert services.gwlink_lists(1), "на доставку фидов шлюз так и не ответил"
+    assert chan(services).lists(1), "на доставку фидов шлюз так и не ответил"
 
 
 # ── роль слота ───────────────────────────────────────────────────────────────
@@ -635,7 +636,7 @@ async def test_an_accepted_feed_delivery_is_not_followed_by_an_extra_confirmatio
     gw = await _hello(link, lists_hash="старый")
     assert await _next(gw, "lists") is not None
     await gw.send("lists_ack", {"ok": True, "hash": feeds["hash"]})
-    await _until(lambda: services.gwlink_lists(1))
+    await _until(lambda: chan(services).lists(1))
     await link.deliver_all()
     assert await _next(gw, "lists_ok", 0.4) is None, "после принятых фидов ушло лишнее подтверждение"
     await gw.close()

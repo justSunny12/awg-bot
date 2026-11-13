@@ -32,8 +32,5 @@ class FleetStateMixin:
     def fleet_slot(self, slot_id: int) -> dict:
         return self.agent.fleet.slot(slot_id)
 
-    def fleet_slot_set(self, slot_id: int, data: dict) -> None:
-        self.agent.fleet.slot_set(slot_id, data)
-
     def fleet_running(self) -> bool:
         return self.agent.fleet.running()

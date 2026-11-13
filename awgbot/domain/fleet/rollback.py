@@ -17,9 +17,6 @@ class FleetRollbackMixin:
         from .server import _code
         return self.agent.fleet.rollback_begin(run, out, failed_on, _code(reason, failed_on == "main"))
 
-    def _fleet_backward(self, run: dict, out: FleetOut) -> FleetOut:
-        return self.agent.fleet.backward(run, out)
-
     def fleet_gw_retry(self, slot_id: int) -> str:
         """«🔁 Повторить» на уведомлении о неудачном догоне одного шлюза: не
         ждать расписания повтора — команда уйдёт ближайшим тактом. Пусто —

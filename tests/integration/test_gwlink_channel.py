@@ -26,6 +26,7 @@ from awgbot.domain.channelstate import ChannelState
 from awgbot.runtime import linkserver
 from awgbot.util import gwlink, gwsign
 from tests.linkstubs import AgentStub
+from awgbot.domain.services.gwchannel.common import chan
 
 pytestmark = pytest.mark.integration
 
@@ -152,8 +153,8 @@ async def link(services, make_active_client, monkeypatch):
     admin = make_active_client(name="Админ", tg_id=ADMIN, device_limit=0)
     pi = services.add_device(admin.id, "NASPi")
     services.db.gateway_add(pi.device_id, "awglink", 443, "127.0.0.0/30", slot_id=1)
-    services.gateway_set_lan_subnets(1, "192.168.68.0/24")
-    services.gateway_set_lan_mode(1, True)
+    services.agent.mark.set_lan_subnets(1, "192.168.68.0/24")
+    services.agent.gwpeers.set_lan_mode(1, True)
     monkeypatch.setattr(services, "gateway_resolver_addr", lambda g: "10.9.1.1" if g.lan_mode else "")
     # Снимок фикстуры — ровно то, что ВПС выдаёт этому слоту (снимок без
     # отпечатков cfg — документа сервер не шлёт, тесты здесь не про него).
@@ -206,7 +207,7 @@ async def test_a_connecting_gateway_gets_a_session_and_its_snapshot_is_stored(se
     snap = services.gwlink_snapshot(1)
     assert snap["bundle"]["lan_subnets"] == "192.168.68.0/24"
     assert snap["agent_version"] == "3.1.0" and snap["egress_ok"] is True
-    assert services.gwlink_snapshot_age(1) is not None and services.gwlink_snapshot_age(1) < 60
+    assert chan(services).snapshot_age(1) is not None and chan(services).snapshot_age(1) < 60
     assert link.online(1) is True
     assert await gw.role(), "после hello сервер обязан один раз сказать роль слота"
     assert await gw.silent(), "в простое сервер не шлёт ни одного пакета"
@@ -614,9 +615,9 @@ async def test_removing_the_slot_forgets_everything_the_channel_left(services, l
     await gw.close()
 
     monkeypatch.setattr(services, "_run_link_script", lambda mode, env=None: None)
-    services.gateway_remove(1)
+    services.agent.mark.remove_slot(1)
     assert services.gwlink_snapshot(1) == {} and services.gwlink_session(1) == {}
-    assert services.gwlink_snapshot_age(1) is None
+    assert chan(services).snapshot_age(1) is None
     for key in ("gwlink_snap_1", "gwlink_snap_rev_1", "gwlink_snap_at_1",
                 "gwlink_snap_ts_1", "gwlink_seen_1"):
         assert not services.db.get_state(key), f"ключ {key} пережил снятие слота"
@@ -637,7 +638,7 @@ async def test_the_snapshot_survives_a_restart_of_the_bot(services, link, db):
     from awgbot.domain.services import Services
     fresh = Services(db)
     assert fresh.gwlink_snapshot(1)["bundle"]["lan_subnets"] == "192.168.68.0/24"
-    assert fresh.gwlink_snapshot_age(1) is not None
+    assert chan(fresh).snapshot_age(1) is not None
     assert fresh.gwlink_snapshot(1)["agent_version"] == "3.1.0"
 
 
@@ -672,7 +673,7 @@ def test_age_is_counted_by_the_server_clock_not_by_the_clock_of_the_raspberry(se
     from awgbot.util import timeutil
     ahead = timeutil.to_iso(timeutil.now() + datetime.timedelta(hours=1))
     services.gwlink_snapshot_in(1, {**SNAP, "ts": ahead}, 1, True)
-    age = services.gwlink_snapshot_age(1)
+    age = chan(services).snapshot_age(1)
     assert age is not None and age < 60, f"возраст поехал за часами шлюза: {age} с"
     assert services.db.get_state("gwlink_snap_ts_1") == ahead, (
         "часы шлюза хранятся справочно — по ним и видно, что они разошлись")
@@ -682,7 +683,7 @@ def test_without_a_snapshot_there_is_no_age_and_no_verdict(services):
     """Шлюз ещё не сообщал, что у него стоит. Пустой список расхождений значит
     «сказать нечего», а не «всё сошлось»: выдумывать вердикт из ничего —
     худшее, что может сделать экран."""
-    assert services.gwlink_snapshot(1) == {} and services.gwlink_snapshot_age(1) is None
+    assert services.gwlink_snapshot(1) == {} and chan(services).snapshot_age(1) is None
     assert services.gwlink_card(type("G", (), {"id": 1, "lan_mode": 0})(), 10)["has_snap"] is False
 
 
@@ -694,7 +695,7 @@ def test_a_broken_row_in_the_state_does_not_take_the_screen_down(services):
     services.db.set_state("gwlink_snap_1", '["список"]')
     assert services.gwlink_snapshot(1) == {}
     services.db.set_state("gwlink_snap_at_1", "вчера")
-    assert services.gwlink_snapshot_age(1) is None
+    assert chan(services).snapshot_age(1) is None
 
 
 def test_sanitized_snapshot_and_deltas_add_up_to_the_same_object(services):

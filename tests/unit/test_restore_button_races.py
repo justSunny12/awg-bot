@@ -101,7 +101,7 @@ async def test_a_cleared_dialog_between_the_question_and_the_button_does_not_los
 
 async def test_the_stash_is_private_short_lived_and_dropped_with_the_question(world):
     services, _ = world
-    d = services._restore_stash_dir()
+    d = services.agent.backups.stash_dir(cfg.BACKUP_DIR)
     assert oct(os.stat(d / f"pending-{FP}.bin").st_mode & 0o777) == "0o600"
     got = services.restore_stashed(FP)
     assert got["blob"] == b"DUMMY" and got["plan"] == {"line": "same"}

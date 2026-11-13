@@ -48,7 +48,7 @@ def test_the_release_of_a_gateway_agent_below_the_floor_stays_in_the_cache(fleet
     tags = _tags(fleet)
     assert "v3.4.0" in tags, f"выпуск агента шлюза выпал из кэша: {tags}"
     assert "v3.3.0" not in tags, f"в кэше выпуск, на котором никто не стоит: {tags}"
-    row = fleet.s.fleet_gateways()[0]
+    row = fleet.s.agent.fleet.gateways()[0]
     assert row["release"] is True and row["participant"] is True, row
 
 
@@ -59,10 +59,10 @@ def test_the_agent_version_from_the_snapshot_counts_when_the_gateway_is_offline(
     fleet.slot(1, "3.4.0", online=False)
     _github(fleet, monkeypatch)
     assert "v3.4.0" in _tags(fleet), "выпуск агента по снимку не сохранён"
-    row = fleet.s.fleet_gateways()[0]
+    row = fleet.s.agent.fleet.gateways()[0]
     assert row["release"] is True and row["participant"] is False, "не на связи — не участник, но сборка из выпуска"
     fleet.online(1, "3.4.0")
-    assert fleet.s.fleet_gateways()[0]["participant"] is True, "вернувшийся шлюз не участник"
+    assert fleet.s.agent.fleet.gateways()[0]["participant"] is True, "вернувшийся шлюз не участник"
 
 
 def test_without_gateways_the_release_below_the_floor_drops_as_before(fleet, monkeypatch):
@@ -123,7 +123,7 @@ def _expecting(fleet, monkeypatch, *, expect_at_min_ago: int, started_min_ago: i
     run = {"id": "a1b2c3d4", "tag": "v3.5.0", "state": "running", "steps": [["main", "v3.5.0"]],
            "expect": [1], "expect_at": timeutil.to_iso(_ago(expect_at_min_ago))}
     fleet.s.fleet_run_set(run)
-    return fleet.s._fleet_expecting(run, fleet.s.fleet_gateways()), run
+    return fleet.s.agent.fleet.expecting(run, fleet.s.agent.fleet.gateways()), run
 
 
 def test_a_fresh_process_waits_for_the_gateways_even_if_the_step_was_planned_long_ago(fleet, monkeypatch):
@@ -158,5 +158,5 @@ def test_a_gateway_that_came_back_is_not_waited_for(fleet, monkeypatch):
     run = {"id": "a1b2c3d4", "tag": "v3.5.0", "state": "running", "steps": [["main", "v3.5.0"]],
            "expect": [1], "expect_at": timeutil.now_iso()}
     fleet.s.fleet_run_set(run)
-    assert fleet.s._fleet_expecting(run, fleet.s.fleet_gateways()) is False, "вернувшийся шлюз всё ещё ожидается"
+    assert fleet.s.agent.fleet.expecting(run, fleet.s.agent.fleet.gateways()) is False, "вернувшийся шлюз всё ещё ожидается"
     assert run["expect"] == []

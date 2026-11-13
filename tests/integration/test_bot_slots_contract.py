@@ -33,6 +33,7 @@ from awgbot.bot.screens import slots as sc
 from awgbot.common import config
 from awgbot.common.gwchan import id1
 from awgbot.proto.ops import kind_of, ops_of
+from awgbot.domain.services.gwchannel.common import chan
 
 pytestmark = pytest.mark.integration
 
@@ -199,9 +200,9 @@ async def test_two_slots_with_subnets_transit_and_label_are_the_former_cards(ser
     pi, pi2 = slots
     _slot1(services, pi)
     _slot2(services, pi2)
-    services.gateway_set_lan_subnets(2, "192.168.68.0/24 192.168.70.0/24")
-    services.gateway_set_lan_mode(2, True)
-    services.gateway_set_label(2, "дача")
+    services.agent.mark.set_lan_subnets(2, "192.168.68.0/24 192.168.70.0/24")
+    services.agent.gwpeers.set_lan_mode(2, True)
+    services.agent.mark.set_label(2, "дача")
     services.gateway_set_preferred(2)
     agent = _client(services)
     for slot in (1, 2):
@@ -254,4 +255,4 @@ async def test_the_smb_toggle_read_is_the_former_one(services, slots):
     got = await _as(ADMIN, None, lambda: agent.slots.smb_tunnel())
     assert got.on == services.smb_tunnel_on()
     from awgbot.bot.texts.refusals.slots import SMB_BLOCKED
-    assert SMB_BLOCKED.get(got.blocked, "") == services.smb_tunnel_unavailable()
+    assert SMB_BLOCKED.get(got.blocked, "") == chan(services).smb.unavailable()

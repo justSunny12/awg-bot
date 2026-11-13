@@ -3,6 +3,7 @@ import json
 
 import pytest
 
+from awgbot.agent.configs import build
 from awgbot.common import config
 from awgbot.common import settings
 from awgbot.domain import configgen as cg
@@ -350,7 +351,7 @@ def test_a_covering_line_stays_byte_for_byte_with_the_space_too(monkeypatch, all
 ])
 def test_split_is_told_by_the_allowed_ips_line(monkeypatch, allowed, split):
     monkeypatch.setattr(config, "CLIENT_ALLOWED_IPS", allowed)
-    assert cg.split_tunnel() is split
+    assert build.split_tunnel(str(config.CLIENT_ALLOWED_IPS)) is split
 
 
 @pytest.mark.parametrize("allowed", ["0.0.0.0/0, ::/0", "0.0.0.0/0", "10.0.0.0/8, ::/0"])

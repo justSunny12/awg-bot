@@ -66,7 +66,7 @@ async def test_the_wire_carries_the_command_and_the_answer(services, link, monke
     # версии сценария названы от линии 4.0.0: догон отставшего шлюза от значения линии не зависит
     monkeypatch.setattr(compat, "COMPAT_FLOOR", "4.0.0")
     monkeypatch.setattr(awglock, "generation", lambda: 1)
-    services._update_store([rel("v4.0.0", both=True), rel("v4.0.1", both=True)], {})
+    services.agent.updates_self.store([rel("v4.0.0", both=True), rel("v4.0.1", both=True)], {})
     services.fleet_run_set({"id": "a1b2c3d4", "tag": "v4.0.1", "state": "done", "steps": [], "prev": "v4.0.0"})
     shown: list = []
 
@@ -97,7 +97,7 @@ async def test_the_wire_carries_the_command_and_the_answer(services, link, monke
 async def test_an_agent_without_upd1_gets_no_command(services, link, monkeypatch):
     monkeypatch.setattr(config, "INSTALLED_VERSION", "4.0.1")
     monkeypatch.setattr(awglock, "generation", lambda: 1)
-    services._update_store([rel("v4.0.0", both=True), rel("v4.0.1", both=True)], {})
+    services.agent.updates_self.store([rel("v4.0.0", both=True), rel("v4.0.1", both=True)], {})
     gw = await _connect(link)
     await gw.send("hello", {"proto": gwlink.PROTO, "agent": "4.0.0", "caps": ["cfg1"]})
     kinds = []

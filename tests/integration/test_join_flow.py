@@ -23,7 +23,7 @@ pytestmark = pytest.mark.integration
 
 
 def _issue(services, **kw) -> tuple[dict, Gateway]:
-    res = services.gwjoin_issue(**kw)
+    res = services.agent.join.issue(**kw)
     return res, Gateway(res["command"])
 
 
@@ -122,12 +122,12 @@ def test_the_code_belongs_to_the_pressed_request_only(services, vps):
     кода нет; формат не тот — не попытка."""
     res, gwside = _issue(services)
     jid = res["state"]["id"]
-    assert services.gwjoin_wait(1, jid) == "wait"
-    assert services.gwjoin_code(1, jid, "K7F2QX")["result"] == "wait"
+    assert services.agent.join.wait(1, jid) == "wait"
+    assert services.agent.join.code(1, jid, "K7F2QX")["result"] == "wait"
     connect(services, gwside, 1)
-    assert services.gwjoin_wait(1, jid) == "ask" and services.gwjoin_wait(1, "0" * 16) == "gone"
-    assert services.gwjoin_code(1, "0" * 16, gwside.code)["result"] == "gone"
-    assert services.gwjoin_code(1, jid, "K7F")["result"] == "format"
+    assert services.agent.join.wait(1, jid) == "ask" and services.agent.join.wait(1, "0" * 16) == "gone"
+    assert services.agent.join.code(1, "0" * 16, gwside.code)["result"] == "gone"
+    assert services.agent.join.code(1, jid, "K7F")["result"] == "format"
     assert services.gwjoin(1)["attempts"] == 0, "ошибка формата сожгла попытку"
 
 
@@ -139,11 +139,11 @@ def test_three_wrong_codes_close_the_join_and_the_token_is_dead_at_once(services
     jid = res["state"]["id"]
     connect(services, gwside, 1)
     wrong = "AAAAAA" if gwside.code != "AAAAAA" else "BBBBBB"
-    assert services.gwjoin_code(1, jid, wrong)["result"] == "wrong"
-    assert services.gwjoin_code(1, jid, wrong)["result"] == "wrong"
+    assert services.agent.join.code(1, jid, wrong)["result"] == "wrong"
+    assert services.agent.join.code(1, jid, wrong)["result"] == "wrong"
     st = services.gwjoin(1)
     assert st["attempts"] == 2
-    out = services.gwjoin_code(1, jid, wrong)
+    out = services.agent.join.code(1, jid, wrong)
     assert out["result"] == "refused" and services.gwjoin(1)["state"] == "closing"
     assert services.gwjoin_addresses() == [], "слушатель остался бы на адресе закрытого сопряжения"
     services.gwjoin_revert(1, "code")
@@ -156,8 +156,8 @@ def test_the_wrong_code_reports_the_attempts_left(services, vps):
     res, gwside = _issue(services)
     connect(services, gwside, 1)
     wrong = "AAAAAA" if gwside.code != "AAAAAA" else "BBBBBB"
-    assert services.gwjoin_code(1, res["state"]["id"], wrong)["left"] == 2
-    assert services.gwjoin_code(1, res["state"]["id"], wrong)["left"] == 1
+    assert services.agent.join.code(1, res["state"]["id"], wrong)["left"] == 2
+    assert services.agent.join.code(1, res["state"]["id"], wrong)["left"] == 1
 
 
 def test_a_new_slot_that_is_not_the_first_is_rolled_back(services, vps):
@@ -182,7 +182,7 @@ def test_the_right_code_makes_the_slot_and_rekeys_without_asking(services, vps):
     res, gwside = _issue(services)
     connect(services, gwside, 1)
     st = services.gwjoin(1)
-    out = services.gwjoin_code(1, st["id"], joinsas.show(gwside.code).lower())
+    out = services.agent.join.code(1, st["id"], joinsas.show(gwside.code).lower())
     assert out["result"] == "ok"
     gw = services.db.gateway(1)
     assert gw is not None and services.db.get_device(gw.device_id).name == "Шлюз"
@@ -219,7 +219,7 @@ def test_the_join_ok_is_repeated_only_to_the_gateway_whose_code_was_entered(serv
     эфемерным ключом — отказ: ни секретов, ни постоянных ключей."""
     res, gwside = _issue(services)
     connect(services, gwside, 1)
-    services.gwjoin_code(1, res["state"]["id"], gwside.code)
+    services.agent.join.code(1, res["state"]["id"], gwside.code)
     assert services.gwjoin_hello(1, Gateway(res["command"]).hello()) == {"ok": False, "why": "gone"}
     again = Gateway(res["command"])
     again.priv, again.pub = gwside.priv, gwside.pub              # тот же шлюз — та же пара
@@ -233,7 +233,7 @@ def test_the_join_ok_is_repeated_only_to_the_gateway_whose_code_was_entered(serv
 def _expire(services, slot):
     st = services.gwjoin(slot)
     st["expires"] = timeutil.to_iso(timeutil.shift(timeutil.now(), -1))
-    services._gwjoin_save(slot, st)
+    services.agent.join.save(slot, st)
 
 
 def test_the_hour_ends_the_join_at_once(services, vps):
@@ -256,7 +256,7 @@ def test_an_expired_code_input_closes_too(services, vps):
     res, gwside = _issue(services)
     connect(services, gwside, 1)
     _expire(services, 1)
-    out = services.gwjoin_code(1, res["state"]["id"], gwside.code)
+    out = services.agent.join.code(1, res["state"]["id"], gwside.code)
     assert out["result"] == "expired" and services.gwjoin(1)["state"] == "closing"
 
 
@@ -266,7 +266,7 @@ def test_a_new_command_for_the_same_slot_kills_the_old_one(services, vps):
     slot_with_device(services, vps, 1)
     first, gw1 = _issue(services, slot_id=1)
     connect(services, gw1, 1)
-    services.gwjoin_set_message(1, ADMIN, 41)
+    services.agent.join.set_message(1, ADMIN, 41)
     second, _gw2 = _issue(services, slot_id=1)
     assert second["stale"] == [ADMIN, 41]
     assert services.gwjoin_hello(1, gw1.hello())["why"] == "gone"

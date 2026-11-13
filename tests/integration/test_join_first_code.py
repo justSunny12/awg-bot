@@ -66,7 +66,7 @@ async def test_after_wait_the_input_stays_open_and_the_next_code_is_taken(servic
     monkeypatch.setattr(services, "channel_join", step, raising=False)
     services.ensure_admin_client()
     thin = Thin(services, ADMIN, role="admin")
-    res = services.gwjoin_issue()
+    res = services.agent.join.issue()
     jid = res["state"]["id"]
     state = FakeState()
     await state.set_state(GatewayJoinCode.value)

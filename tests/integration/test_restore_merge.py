@@ -157,7 +157,7 @@ def test_a_slot_removed_after_the_copy_does_not_come_back(world, services, tmp_p
     world.slot(2, gw2)
     copy = world.take_copy(tmp_path / "copy")
     world.s._run_link_script = lambda mode, env=None: None
-    world.s.gateway_remove(2)
+    world.s.agent.mark.remove_slot(2)
     for f in (world.awg / "awglink2.conf", world.gwroot / "gw-awglink2.conf"):
         f.unlink()
     world.env_set("GW_BOT_TOKEN_2", "")

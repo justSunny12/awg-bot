@@ -15,6 +15,7 @@ from tests.unit import _link_txn_common as _c
 from tests.unit._link_txn_common import (
     QUIET, _msg, _next_conf, _ready, _switched, _tries, gwcfg_render,
 )
+from awgbot.domain.gateway.agentmods import gw
 
 pytestmark = pytest.mark.unit
 
@@ -28,7 +29,7 @@ def test_link_go_keeps_the_old_conf_and_installs_the_new_one(svc, host, clock):
     ставится скриптом (--link-apply из rekey.next), состояние switched, и
     записано оно ДО применения: перезапуск посреди продолжит отсчёт."""
     conf = _ready(svc, host)
-    svc.rekey_mark_msg(555, 42)
+    gw(svc).cfg.rekey.mark_msg(555, 42)
     res = svc.rekey_go({"id": "a1b2c3d4e5f6"})
     assert res["ok"] is True and res["error"] == "", res
     seen_state = [json.loads(seen["link.txn"][0])["state"] for seen in host.etc_seen]
@@ -241,7 +242,7 @@ def test_an_unanswered_invitation_expires_after_a_day(svc, host, clock):
     link_cancel от сервера не найдёт состояния — кнопки висели бы вечно)."""
     conf, _, _ = _next_conf(host)
     svc.rekey_next_in(_msg(conf))
-    svc.rekey_mark_msg(7, 42)
+    gw(svc).cfg.rekey.mark_msg(7, 42)
     clock.at(gwrekey.SEARCH_SECONDS + 10)
     fp = svc.rekey_state()["fp"]
     assert svc.rekey_tick() == {"say": "expired", "msg": [7, 42], "fp": fp}

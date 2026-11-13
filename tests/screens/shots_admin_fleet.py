@@ -49,7 +49,7 @@ def _fleet(*, target: str | None = V1, main: bool = True, gw: bool = True, needs
         if body and target:
             import dataclasses
             releases[-1] = dataclasses.replace(releases[-1], body=body)
-        services._update_store(releases, {})
+        services.agent.updates_self.store(releases, {})
         mp.setattr(updates, "list_releases", lambda **_: list(releases))
         mp.setattr(awglock, "generation", lambda: 1)
         services.apply_update = lambda r, hold=False: None
@@ -72,7 +72,7 @@ def _fleet(*, target: str | None = V1, main: bool = True, gw: bool = True, needs
                                     "at": _iso(NOW), "digest": "", "failed_on": "", "reason": "",
                                     "revert_failed": [], "msg": [config.ADMIN_ID, 1], "undo": 0, **run})
         for slot, st in (slots or {}).items():
-            services.fleet_slot_set(slot, {"id": f"b{slot}b2c3d4", "run": "a1b2c3d4", "target": target or V0,
+            services.agent.fleet.slot_set(slot, {"id": f"b{slot}b2c3d4", "run": "a1b2c3d4", "target": target or V0,
                                            "prev": V0, "hold": True, "at": _iso(NOW), **st})
         return who
     return build
@@ -104,13 +104,13 @@ async def _catchup_failed(services, bot):
 
 async def _catchup_given_up(services, bot):
     st = services.fleet_slot(2)
-    services.fleet_slot_set(2, {**st, "tries": 3})
+    services.agent.fleet.slot_set(2, {**st, "tries": 3})
     await _ack(services, bot, 2, "failed", "GitHub не ответил")
 
 
 async def _followed_up(services, bot):
     st = services.fleet_slot(2)
-    services.fleet_slot_set(2, {**st, "why": "follow", "prev": "v1.2.3", "target": V1})
+    services.agent.fleet.slot_set(2, {**st, "why": "follow", "prev": "v1.2.3", "target": V1})
     await _catchup_done(services, bot)
 
 

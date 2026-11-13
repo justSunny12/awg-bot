@@ -46,7 +46,7 @@ def installed(services, monkeypatch, tmp_path):
 def test_an_empty_digest_of_a_published_release_is_taken_from_the_list(installed):
     s = installed
     own = rel("v3.4.0", both=True)
-    s._update_store([own, rel("v3.4.1", both=True)], {})
+    s.agent.updates_self.store([own, rel("v3.4.1", both=True)], {})
     assert s.db.get_state(marks.DIGEST_KEY) == f"3.4.0 {own.sha256}"
     assert meta.installed_digest(s.db) == f"sha256:{own.sha256}", "бэкапы этой установки — без digest выпуска"
 
@@ -54,7 +54,7 @@ def test_an_empty_digest_of_a_published_release_is_taken_from_the_list(installed
 def test_a_digest_given_by_the_archive_is_not_replaced(installed):
     s = installed
     s.db.set_state(marks.DIGEST_KEY, "3.4.0 " + "a" * 64)
-    s._update_store([rel("v3.4.0", both=True)], {})
+    s.agent.updates_self.store([rel("v3.4.0", both=True)], {})
     assert s.db.get_state(marks.DIGEST_KEY) == "3.4.0 " + "a" * 64
 
 
@@ -62,7 +62,7 @@ def test_an_own_build_stays_without_a_digest(installed, monkeypatch):
     """Установленной версии в списке выпусков нет (своя сборка следующего
     номера) — digest не выдумывается из чужого ассета."""
     monkeypatch.setattr(config, "INSTALLED_VERSION", "3.4.2")
-    installed._update_store([rel("v3.4.0", both=True), rel("v3.4.1", both=True)], {})
+    installed.agent.updates_self.store([rel("v3.4.0", both=True), rel("v3.4.1", both=True)], {})
     assert not installed.db.get_state(marks.DIGEST_KEY)
     assert meta.installed_digest(installed.db) == ""
 
@@ -74,7 +74,7 @@ def test_the_digest_of_the_previous_version_is_kept_for_a_way_back(installed):
     s.db.set_state(marks.DIGEST_KEY, "3.3.1 " + "b" * 64)
     marks.adopt_installed_digest(s.db)                    # старт: installed-digest не писался
     own = rel("v3.4.0", both=True)
-    s._update_store([own], {})
+    s.agent.updates_self.store([own], {})
     assert s.db.get_state(marks.DIGEST_KEY) == f"3.4.0 {own.sha256}"
     assert ("3.3.1 " + "b" * 64) in (s.db.get_state(marks.DIGEST_PREV_KEY) or "").splitlines()
 

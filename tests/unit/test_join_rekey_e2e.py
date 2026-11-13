@@ -23,6 +23,7 @@ from awgbot.util import jointoken, wgconf
 from tests.conftest import SH
 from tests.unit import _link_txn_common as _c
 from tests.unit.test_gwlink_rekey import keypair
+from awgbot.domain.gateway.agentmods import gw
 
 pytestmark = pytest.mark.unit
 
@@ -205,10 +206,10 @@ def test_the_env_comes_from_the_conf_only_while_pairing(joined, monkeypatch):
     monkeypatch.setattr(gwguard, "link_apply", lambda path, iface_nets=(), env_extra=None: (seen.append(env_extra), (True, ""))[1])
     p = Path(joined._rk_path("rekey.next")); p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(_server_next("10.241.0.0/16"), encoding="utf-8")
-    joined._rk_link_apply(str(p))
+    gw(joined).cfg.rekey.link_apply(str(p))
     assert seen[-1] == {"CLIENT_SUBNET": "10.8.1.0/24", "PEER_LAN_NETS": "10.241.0.0/16"}
     monkeypatch.setattr(joined, "join_active", lambda: False)
-    joined._rk_link_apply(str(p))
+    gw(joined).cfg.rekey.link_apply(str(p))
     assert seen[-1] == {}
 
 
