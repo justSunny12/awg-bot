@@ -9,6 +9,7 @@ import pytest
 
 from awgbot.bot.handlers import client as client_h
 from awgbot.common import config
+from tests.botagent import Thin
 from tests.conftest import FakeMessage
 
 pytestmark = pytest.mark.e2e
@@ -29,7 +30,7 @@ async def test_activate_friend_code_happy(services, fake_bot, make_active_client
     dc, code = _friendly_device(services, owner.id)
     msg = FakeMessage(text=f"/start {code}", chat_id=98200, user_id=98200,
                       username="guest", bot=fake_bot)
-    await client_h._try_activate(msg, services, code)
+    await Thin(services, 98200, role="activation")(client_h._try_activate, msg, services, code)
     dev = services.db.get_device(dc.device_id)
     assert dev.friend_tg_id == 98200
     # хозяину ушло уведомление, что друг подключился
@@ -39,10 +40,11 @@ async def test_activate_friend_code_happy(services, fake_bot, make_active_client
 async def test_activate_friend_code_by_admin_is_refused(services, fake_bot, make_active_client):
     """Админ открыл чужой код друга — отказ, а не гостевой профиль поверх
     админского."""
+    services.ensure_admin_client()
     owner = make_active_client(tg_id=8202)
     _, code = _friendly_device(services, owner.id)
     msg = FakeMessage(chat_id=config.ADMIN_ID, user_id=config.ADMIN_ID, bot=fake_bot)
-    await client_h._try_activate(msg, services, code)
+    await Thin(services, config.ADMIN_ID, role="activation")(client_h._try_activate, msg, services, code)
     from awgbot.bot import texts
     assert any(s[0] == "answer" and s[1] == texts.FRIEND_ALREADY_USER for s in msg.sent)
 
@@ -55,7 +57,7 @@ async def test_activate_client_invite_happy(services, fake_bot):
     created = services.create_client("Новый", 3, "year", traffic_limit=0)
     msg = FakeMessage(text=f"/start {created.invite_code}", chat_id=8300, user_id=8300,
                       username="newbie", bot=fake_bot)
-    await client_h._try_activate(msg, services, created.invite_code)
+    await Thin(services, 8300, role="activation")(client_h._try_activate, msg, services, created.invite_code)
     fresh = services.db.get_client_by_tg(8300)
     assert fresh is not None and fresh.activation_status == "active"
     # админу — уведомление об активации

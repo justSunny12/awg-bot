@@ -87,11 +87,12 @@ class ClientsMixin:
         return ClientCreated(client_id=cid, invite_code=created.invite.code, period_end=end_of(started.end))
 
     def activate_client(self, invite_code: str, tg_id: int) -> ActivationResult:
-        """Предъявить приглашение от аккаунта `tg_id`. Держатель переданных
-        устройств становится владельцем (`upgrade`): что переедет и от кого,
-        читается до предъявления той же транзакцией — достройщик профиля ответа
-        не несёт. Отказ откатывает всё, что предъявление успело записать: отказ
-        выходит из транзакции, а не ловится внутри неё."""
+        """Предъявить приглашение от аккаунта `tg_id` — один вызов идентичности:
+        держатель переданных устройств становится владельцем, наборы доступа
+        через шлюзы сводит агент после коммита. Что переехало и от кого
+        (`upgrade`), читается до предъявления — его ответ этого не несёт.
+        Решения базы пишет второй сервер пары — отказ наверх, как и прежде."""
+        from awgbot.agent.identity.model import AWAY
         from awgbot.domain.services.agentwire import acting
         existing = self.db.get_client_by_tg(tg_id)
         if existing is not None and not existing.is_service and not existing.is_guest:
@@ -99,22 +100,19 @@ class ClientsMixin:
         if not str(invite_code or "").startswith(PREFIX["profile"]):
             return ActivationResult(ok=False, reason="invalid")   # код передачи устройства — не приглашение
         guest = existing if existing is not None and existing.is_guest else None
+        held = self.db.list_held_devices(guest.id) if guest is not None else []
+        donor = self.db.get_client(held[0].client_id) if held else None
         try:
-            with self.db.transaction(immediate=True):
-                held = self.db.list_held_devices(guest.id) if guest is not None else []
-                donor = self.db.get_client(held[0].client_id) if held else None
-                with acting(f"telegram:{int(tg_id)}"):
-                    claimed = self.agent.identity.claim(invite_code)
+            with acting(f"telegram:{int(tg_id)}"):
+                claimed = self.agent.identity.claim(invite_code)
         except ApiError as e:
-            if e.name != "failed":
+            if e.name != "failed" or _why(e) == AWAY:
                 raise
             if _why(e) == HAS_ACCESS:
                 return ActivationResult(ok=False, reason="already_has_access",
                                         client=self.db.get_client_by_tg(tg_id))
             return ActivationResult(ok=False, reason="invalid")
         upgrade = GuestUpgrade(donor=donor, moved=held) if guest is not None else None
-        if upgrade is not None and upgrade.moved:
-            self.reconcile_routing()                  # наборы — после коммита
         return ActivationResult(ok=True, reason="ok", client=self.db.get_client(claimed.target),
                                 upgrade=upgrade)
 

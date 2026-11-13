@@ -243,11 +243,10 @@ class DevicesStand:
         self.migration = Migration(self.rows)
         self.routing = Routing()
         self.blocks = Blocks()
-        self.named = ""
         self.pool = Pool(prefix=PREFIX, start=2, end=20)
         self.ports = Ports(host=self.host, mutations=self.lock, rows=self.rows, gateways=self.gateways,
                            migration=self.migration, routing=self.routing, pool=lambda: self.pool,
-                           unknown=lambda address: f"DUMMY-unknown {address}", naming=lambda: self.named)
+                           unknown=lambda address: f"DUMMY-unknown {address}")
         self.ident = Identity(self.kernel, clock=clock, actor=lambda: self.actor,
                               completes={"profile": lambda c: self.users.claimed(c),
                                          "holder": lambda c: self.devices.claimed(c)},
@@ -261,11 +260,11 @@ class DevicesStand:
         self.store = Store(self.kernel)
 
     # ── люди и устройства ────────────────────────────────────────────────────
-    def claim(self, code: str, subject: int | str) -> object:
+    def claim(self, code: str, subject: int | str, label: str = "") -> object:
         prev = self.actor
         self.actor = f"telegram:{subject}"
         try:
-            return self.ident.claim(code)
+            return self.ident.claim(code, label)
         finally:
             self.actor = prev
 

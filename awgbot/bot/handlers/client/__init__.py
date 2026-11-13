@@ -1,7 +1,7 @@
 """
 handlers/client/ — роутер пользователя (и активация инвайта).
-Части: main — роутер, /start и активация (в том числе кодом друга и кодом у
-действующего профиля); menu — «💳 Подписка», «📱 Устройства» и карточка
+Части: main — роутер, /start и команды с кодом (в том числе кодом друга и кодом
+у действующего профиля); codes — предъявление кода над клиентом агента; menu — «💳 Подписка», «📱 Устройства» и карточка
 устройства прежним слоем для реестра экранов вне события и для частей, ещё не
 переведённых на агента; home — главная, «💳 Подписка», помощь, отсрочка и вход
 в паузу над клиентом агента; devices — «📱 Устройства», выдача, карточка
@@ -24,8 +24,8 @@ from __future__ import annotations
 
 from .main import (
     router, ADD_FROM_DEVICES, _bot_username, main_payload, _show_main, start_activation, start_cold,
-    code_activation, _try_activate, _activate_friend, _notify_owner_activated, take_code_as_member,
-    parse_link, start_client_with_code, open_list_link, code_client, start_client)
+    code_activation, _try_activate, take_code_as_member, parse_link, start_client_with_code, open_list_link,
+    code_client, start_client)
 from .menu import sub_parts, devices_payload, device_card_parts
 from .home import (
     show_main, menu_main, menu_info, help_root, help_skip, grace_take, show_sub, pause_ask, pause_other,
@@ -44,8 +44,7 @@ from .pause import (
     pause_other_apply, pause_resume)
 
 __all__ = ["router", "ADD_FROM_DEVICES", "_bot_username", "main_payload", "_show_main", "start_activation",
-    "start_cold", "code_activation", "_try_activate", "_activate_friend", "_notify_owner_activated",
-    "take_code_as_member", "parse_link", "start_client_with_code", "open_list_link", "code_client", "start_client",
+    "start_cold", "code_activation", "_try_activate", "take_code_as_member", "parse_link", "start_client_with_code", "open_list_link", "code_client", "start_client",
     "sub_parts", "devices_payload", "device_card_parts", "show_main", "menu_main", "menu_info", "help_root",
     "help_skip", "grace_take", "show_sub", "pause_ask", "pause_other", "user_pause_guard", "pause_cancel",
     "menu_devices", "_issuable", "menu_gen_pick", "_issue", "device_open",

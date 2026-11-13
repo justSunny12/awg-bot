@@ -23,7 +23,7 @@ from aiogram.types import Message, User
 
 from awgbot.agent import access_cache
 from awgbot.bot.handlers import admincode
-from tests.botagent import access_of
+from tests.botagent import Thin, access_of
 from awgbot.common import config
 from awgbot.domain import adminid
 from awgbot.domain.notices import adminaccess as texts
@@ -189,7 +189,7 @@ async def test_the_handler_removes_the_code_message_and_answers(world, monkeypat
     monkeypatch.setattr(admincode, "send_notifications", send)
     _admin(services, FIRST)
     chat = _Chat(SECOND, _code(services, "add"))
-    await admincode.admin_code(chat, services)
+    await Thin(services, chat.from_user.id)(admincode.admin_code, chat, services)
     assert chat.deleted == 1 and chat.answers == [texts.claimed("added")]
     assert [int(n.tg_id) for n in sent] == [FIRST]
 
@@ -200,7 +200,7 @@ async def test_wrong_codes_beyond_the_limit_get_silence(world):
     bad = "A" + "y" * (len(_code(services, "add")) - 1)
     chats = [_Chat(THIRD, bad) for _ in range(admincode.WRONG_MAX + 2)]
     for c in chats:
-        await admincode.admin_code(c, services)
+        await Thin(services, c.from_user.id)(admincode.admin_code, c, services)
     assert [len(c.answers) for c in chats] == [1] * admincode.WRONG_MAX + [0, 0], "перебор кодов без ограничения"
     assert all(c.deleted == 1 for c in chats)
     assert services.admin_accounts() == {FIRST}
@@ -234,10 +234,10 @@ async def test_a_stranger_with_a_word_shaped_as_a_code_gets_no_answer(world):
     services, _env = world
     _admin(services, FIRST)
     chat = _Chat(THIRD, "Aleksandrova")
-    await admincode.admin_code(chat, services, role="activation")
+    await Thin(services, chat.from_user.id)(admincode.admin_code, chat, services, role="activation")
     assert chat.answers == [] and chat.deleted == 1, "незнакомцу бот ответил на слово по форме кода"
     known = _Chat(FIRST, "Aleksandrova")
-    await admincode.admin_code(known, services, role="admin")
+    await Thin(services, known.from_user.id)(admincode.admin_code, known, services, role="admin")
     assert known.answers == [texts.refused("code_unknown")]
 
 
@@ -245,7 +245,7 @@ async def test_an_admin_code_sent_by_the_code_command_goes_the_same_way(world, m
     from awgbot.bot.handlers.client import main as client_main
     services, _env = world
     chat = _Chat(FIRST, "")
-    await client_main._try_activate(chat, services, _code(services, "first"))
+    await Thin(services, FIRST, role="activation")(client_main._try_activate, chat, services, _code(services, "first"))
     assert chat.answers == [texts.claimed("first")] and chat.deleted == 1
     assert services.admin_accounts() == {FIRST}
 
@@ -263,7 +263,7 @@ async def test_the_other_accounts_are_told_even_when_the_answer_does_not_go(worl
     async def broken(text, **_):
         raise RuntimeError("DUMMY: telegram down")
     chat.answer = broken
-    await admincode.admin_code(chat, services)
+    await Thin(services, chat.from_user.id)(admincode.admin_code, chat, services)
     assert [int(n.tg_id) for n in sent] == [FIRST], "смена записана, а остальным аккаунтам не сказано"
 
 

@@ -24,6 +24,7 @@ from awgbot.agent.reserve.move.away import AWAY_REFUSED
 from awgbot.bot.handlers import admincode
 from awgbot.common import config
 from awgbot.domain import adminid
+from tests.botagent import Thin
 from tests.integration import _reserve_common as rc
 from tests.integration._reserve_common import PEER_ADMIN
 
@@ -120,7 +121,7 @@ async def test_a_refusal_while_following_is_not_a_wrong_code(world, monkeypatch)
     monkeypatch.setattr(admincode, "send_notifications", send)
     for _ in range(admincode.WRONG_MAX + 1):
         chat = _Chat(SECOND, code)
-        await admincode.admin_code(chat, services)
+        await Thin(services, chat.from_user.id)(admincode.admin_code, chat, services)
         assert chat.deleted == 1 and len(chat.answers) == 1, "на живой код при следовании — молчание"
     assert not admincode._wrong.get(SECOND), "отказ следования посчитан неверным кодом"
 
@@ -130,5 +131,5 @@ async def test_a_wrong_code_while_following_is_still_counted(world):
     assert services.admin_code_claim(FIRST, _code(services, "first"))["ok"]
     services.db.jrn_pass(holder="peer", role="follower", why="DUMMY")
     chat = _Chat(SECOND, "A" + "z" * 11)
-    await admincode.admin_code(chat, services)
+    await Thin(services, chat.from_user.id)(admincode.admin_code, chat, services)
     assert len(admincode._wrong.get(SECOND, [])) == 1

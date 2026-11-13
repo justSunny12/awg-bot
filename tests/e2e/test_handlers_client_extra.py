@@ -151,5 +151,5 @@ async def test_code_activation_binds_friend_device(services, fake_bot, make_acti
     st = FakeState()
     m = FakeMessage(text=f"/code {code}", chat_id=95105, user_id=95105, bot=fake_bot)
     cmd = types.SimpleNamespace(args=code)
-    await ch.code_activation(m, cmd, services, st)
+    await Thin(services, 95105, role="activation")(ch.code_activation, m, cmd, services, state=st)
     assert services.db.get_device(dc.device_id).friend_tg_id == 95105

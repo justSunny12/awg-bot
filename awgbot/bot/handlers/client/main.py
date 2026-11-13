@@ -1,18 +1,16 @@
-"""main.py — часть пакета client (см. __init__): роутер, /start и активация (ещё на прежнем слое —
-с ними и сборка главной прежним слоем: её зовут активация, удаление устройства и реестр экранов
-вне события). Главная над агентом — home.py и bot/screens/home.py."""
+"""main.py — часть пакета client (см. __init__): роутер, /start и команды с кодом (они стоят раньше
+обработчиков ввода; код предъявляет агент — codes.py) и сборка главной прежним слоем: её зовут
+удаление устройства, ссылки на экраны и реестр экранов вне события. Главная над агентом — home.py и
+bot/screens/home.py."""
 from __future__ import annotations
 
 from aiogram import Router
 from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.types import Message
-from awgbot.common import config
-from awgbot.common import settings
 from awgbot.bot import keyboards as kb
 from awgbot.bot import links, texts
 from awgbot.bot.filters import RoleFilter
-from awgbot.bot.notifier import notify_one
 from awgbot.bot.handlers.common import (
     call, cleanup_content, edit_nav, purge_menus, send_menu, show_screen)
 
@@ -63,7 +61,7 @@ async def _show_main(target, services, client, *, via_edit=None):
 # ── /start и активация ───────────────────────────────────────────────────────
 
 @router.message(CommandStart(deep_link=True), RoleFilter("activation"))
-async def start_activation(message: Message, command: CommandObject, services, state: FSMContext):
+async def start_activation(message: Message, command: CommandObject, services, agent, store, state: FSMContext):
     """Переход по ссылке-инвайту /start {код}; ссылка на список — не код:
     незнакомцу — как холодный старт."""
     from awgbot.util import listlink
@@ -72,7 +70,7 @@ async def start_activation(message: Message, command: CommandObject, services, s
     if listlink.is_list(code):
         await message.answer(texts.COLD_START_GREETING)
         return
-    await _try_activate(message, services, code)
+    await _try_activate(message, services, code, agent, store)
 
 
 @router.message(CommandStart(), RoleFilter("activation"))
@@ -83,124 +81,45 @@ async def start_cold(message: Message, state: FSMContext):
 
 
 @router.message(Command("code"), RoleFilter("activation"))
-async def code_activation(message: Message, command: CommandObject, services, state: FSMContext):
+async def code_activation(message: Message, command: CommandObject, services, agent, store, state: FSMContext):
     await state.clear()
     code = (command.args or "").strip()
     if not code:
         await message.answer(texts.CODE_NO_ARG)
         return
-    await _try_activate(message, services, code)
+    await _try_activate(message, services, code, agent, store)
 
 
-async def _try_activate(message: Message, services, code: str):
+async def _try_activate(message: Message, services, code: str, agent, store):
+    """Код от незнакомца — по виду: код администратора, код передачи устройства (F…), иначе
+    приглашение. Предъявляет агент (handlers/client/codes.py)."""
+    from . import codes
     code = code.strip()
     if getattr(services, "admin_code_shaped", lambda _t: False)(code):
         # код администратора, присланный командой /code или ссылкой /start: тот же путь, что сообщением
         from awgbot.bot.handlers import admincode
-        await admincode.claim(message, services, code, stranger=True)
+        await admincode.claim(message, services, agent, code, stranger=True)
         return
     if code[:1] == "F":
-        await _activate_friend(message, services, code)
+        await codes.holder_stranger(message, agent, store, code)
         return
-    res = await call(services.activate_client, code, message.from_user.id)
-    if not res.ok:
-        if res.reason == "already_has_access":
-            await message.answer(texts.ACTIVATION_ALREADY)
-        else:
-            await message.answer(texts.ACTIVATION_INVALID)
-        return
-    # одно сообщение: «доступ открыт» и сразу выбор устройства для гайда
-    await send_menu(message, services, texts.ACTIVATION_OK_HELP, kb.help_menu(is_initial=True))
-    u = message.from_user
-    handle = f"@{u.username}" if u.username else (u.full_name or str(u.id))
-    if settings.get_bool("notifications.client_events.activation", True):
-        await notify_one(message.bot, config.ADMIN_ID,
-                         texts.activated_admin_notice(res.client, handle, _bot_username(services)))
+    await codes.profile_stranger(message, agent, store, code)
 
 
-async def _activate_friend(message: Message, services, code: str):
-    """Активация кода друга (F…) незнакомцем: заводится гостевой профиль."""
-    u = message.from_user
-    res = await call(services.activate_friend, code, u.id, (u.first_name or u.username or ""))
-    if not res.ok:
-        if res.reason == "already_user":
-            await message.answer(texts.FRIEND_ALREADY_USER)
-        else:
-            await message.answer(texts.ACTIVATION_INVALID)
-        return
-    # одно сообщение: «тебе передали» и сразу выбор устройства для гайда, как у
-    # пользователя; «✅ Настрою сам» — на главную гостя
-    await purge_menus(message.bot, services, message.chat.id)
-    await send_menu(message, services, texts.friend_activated(res.device_name),
-                    kb.help_menu(is_initial=True, guest=True))
-    await _notify_owner_activated(message, services, res)
-
-
-async def _notify_owner_activated(message: Message, services, res) -> None:
-    dev = await call(services.db.get_device, res.device_id)
-    host = await call(services.db.get_client, dev.client_id) if dev else None
-    u = message.from_user
-    who = texts.tg_link(u.full_name or u.username or str(u.id), u.id, u.username or "")
-    if host and host.tg_id:
-        await notify_one(message.bot, host.tg_id,
-                         texts.friend_activated_host_notice(dev.name, who))
-
-
-async def take_code_as_member(message: Message, services, client, code: str) -> None:
+async def take_code_as_member(message: Message, agent, store, code: str) -> None:
     """Код от того, у кого уже есть профиль — гость или пользователь.
 
     F… — ещё одно устройство от того же владельца (иной владелец — отказ, код
     цел). C… — у пользователя отказ «уже есть доступ»; у гостя — переход во
-    владельцы с переносом всех переданных устройств.
+    владельцы с переносом всех переданных устройств. Предъявляет агент
+    (handlers/client/codes.py).
     """
+    from . import codes
     code = code.strip()
-    u = message.from_user
     if code[:1] == "F":
-        res = await call(services.activate_friend, code, u.id, (u.first_name or u.username or ""))
-        if not res.ok:
-            if res.reason == "other_donor":
-                await message.answer(texts.friend_other_donor_refusal(res.held, res.donor))
-            elif res.reason == "own_device":
-                await message.answer(texts.OWN_DEVICE_CODE)
-            else:
-                await message.answer(texts.ACTIVATION_INVALID)
-            return
-        holder = res.holder
-        dev = await call(services.db.get_device, res.device_id)
-        await message.answer(texts.friend_device_added(dev, res.donor, len(res.held),
-                                                       guest=bool(holder.is_guest)))
-        if holder.is_guest:
-            from awgbot.bot.handlers.friend import show_guest_main
-            await show_guest_main(message, services, holder)
-        else:
-            await _show_main(message, services, holder)
-        await _notify_owner_activated(message, services, res)
+        await codes.holder_member(message, agent, store, code)
         return
-    if not client.is_guest:
-        await message.answer(texts.ACTIVATION_ALREADY)
-        await _show_main(message, services, client)
-        return
-    res = await call(services.activate_client, code, u.id)
-    if not res.ok:
-        await message.answer(texts.ACTIVATION_INVALID)
-        return
-    up, new = res.upgrade, res.client
-    handle = f"@{u.username}" if u.username else (u.full_name or str(u.id))
-    if up is not None and up.moved:
-        await message.answer(texts.guest_upgraded(up.donor, up.moved, new.device_limit))
-        if up.donor is not None and up.donor.tg_id:
-            used, limit = await call(services.device_quota, up.donor.id)
-            await notify_one(message.bot, up.donor.tg_id,
-                             texts.guest_upgraded_donor_notice(up.moved, new, used, limit))
-        admin_text = (texts.activated_admin_notice(new, handle, _bot_username(services))
-                      + texts.guest_upgraded_admin_tail(up.donor, up.moved, new.device_limit,
-                                                       _bot_username(services)))
-    else:
-        await message.answer(texts.ACTIVATION_OK)
-        admin_text = texts.activated_admin_notice(new, handle, _bot_username(services))
-    await _show_main(message, services, new)
-    if settings.get_bool("notifications.client_events.activation", True):
-        await notify_one(message.bot, config.ADMIN_ID, admin_text)
+    await codes.profile_member(message, agent, store, code)
 
 
 # грамматика ссылок — bot/links.py (её знает и уведомитель: метка «-n»); имя
@@ -209,7 +128,7 @@ parse_link = links.parse_client
 
 
 @router.message(CommandStart(deep_link=True), RoleFilter("client"))
-async def start_client_with_code(message: Message, command: CommandObject, client, services,
+async def start_client_with_code(message: Message, command: CommandObject, client, services, agent, store,
                                  state: FSMContext):
     """/start {payload} у действующего пользователя: ссылка на экран (подписка,
     РФ-доступ, устройство) или чужое устройство ему в держание."""
@@ -223,7 +142,7 @@ async def start_client_with_code(message: Message, command: CommandObject, clien
         if not await show_screen(message, services, "client", client, *link, new=new):
             await _show_main(message, services, client)
         return
-    await take_code_as_member(message, services, client, payload)     # код — по исходному параметру
+    await take_code_as_member(message, agent, store, payload)     # код — по исходному параметру
 
 
 async def open_list_link(message: Message, services, role: str, client, payload: str) -> bool:
@@ -241,13 +160,13 @@ async def open_list_link(message: Message, services, role: str, client, payload:
 
 
 @router.message(Command("code"), RoleFilter("client"))
-async def code_client(message: Message, command: CommandObject, client, services, state: FSMContext):
+async def code_client(message: Message, command: CommandObject, agent, store, state: FSMContext):
     await state.clear()
     code = (command.args or "").strip()
     if not code:
         await message.answer(texts.CODE_NO_ARG)
         return
-    await take_code_as_member(message, services, client, code)
+    await take_code_as_member(message, agent, store, code)
 
 
 @router.message(CommandStart(), RoleFilter("client"))

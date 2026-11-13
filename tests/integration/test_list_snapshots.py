@@ -35,6 +35,7 @@ from awgbot.bot.store import listsnap
 from awgbot.util import timeutil
 from tests.integration._services_routing_common import _routing_all
 from tests import statesql, uikit
+from tests.botagent import Thin
 
 pytestmark = pytest.mark.integration
 
@@ -519,8 +520,9 @@ async def test_a_user_opens_the_snapshot_of_his_own_sites_report(services, make_
     snap = services.db.list_snap_get(key, 7101)
     assert snap and snap["n"] == 40 and len(snap["rows"]) == 40, snap
     opened = FakeMessage(text=f"/start list-snap-{key}", chat_id=7101, user_id=7101, bot=fake_bot)
-    await ch.start_client_with_code(opened, CommandObject(prefix="/", command="start", args=f"list-snap-{key}"),
-                                    c, services, FakeState())
+    await Thin(services, 7101, c)(ch.start_client_with_code, opened,
+                                  CommandObject(prefix="/", command="start", args=f"list-snap-{key}"), c, services,
+                                  state=FakeState())
     shown = [s for s in opened.sent if s[0] == "answer"] + \
         [("edit", r[2], None) for r in fake_bot.records if r[0] == "edit_message_text"]
     texts = [s[1] for s in shown if s[1] and "Не добавлено" in s[1]]

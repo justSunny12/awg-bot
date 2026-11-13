@@ -2,9 +2,10 @@
 
 Администратор — участник с ролью и привязками Telegram (их может быть несколько).
 Код администратора выпускает терминал сервера, предъявляют его боту сообщением:
-здесь — предъявление от имени приславшего аккаунта, сведение файла окружения с
-новой основной привязкой и уведомления остальным аккаунтам (и письмом, если
-почта настроена): о смене доступа должны узнать все, кто его имел.
+бот предъявляет его агенту от имени приславшего аккаунта (файл окружения за новой
+основной привязкой сводит сам агент), а здесь — слова ответа и уведомления остальным
+аккаунтам (и письмом, если почта настроена): о смене доступа должны узнать все, кто
+его имел.
 """
 from __future__ import annotations
 
@@ -12,7 +13,6 @@ import html
 import logging
 
 from awgbot.agent import access_cache
-from awgbot.domain import adminid
 from awgbot.domain.notices import adminaccess as texts
 from awgbot.domain.services.types import Notification
 from awgbot.proto import events as ev
@@ -54,8 +54,9 @@ class AdminAccessMixin(AdminAccountsMixin):
 
     def admin_code_claim(self, tg_id: int, code: str, *, name: str = "", handle: str = "") -> dict:
         """Код администратора от аккаунта `tg_id`. {"ok", "text": ответ приславшему, "why": причина
-        отказа, "variant": first | added | replaced, "notes": уведомления остальным аккаунтам}."""
-        from awgbot.agent.identity.model import BOUND_ELSEWHERE, TELEGRAM_MAX
+        отказа, "variant": first | added | replaced, "notes": уведомления остальным аккаунтам}.
+        Бот предъявляет код сам, с провода, и зовёт отсюда только слова и уведомления
+        (`admin_code_refused`, `admin_code_accepted`)."""
         from awgbot.domain.services import agentwire
         from awgbot.proto.errors import ApiError
         before = set(self.admin_accounts())
@@ -65,13 +66,7 @@ class AdminAccessMixin(AdminAccountsMixin):
         except ApiError as e:
             if e.name != "failed":
                 raise
-            why = str(e.data.get("why") or "")
-            profile = ""
-            if why == BOUND_ELSEWHERE:
-                own = self.db.get_client_by_tg(int(tg_id))
-                profile = str(getattr(own, "name", "") or "")
-            log.warning("администратор: код от аккаунта %s не принят (%s)", int(tg_id), why or "failed")
-            return {"ok": False, "why": why, "text": texts.refused(why, profile, TELEGRAM_MAX), "notes": []}
+            return self.admin_code_refused(tg_id, e)
         except Exception as e:                               # noqa: BLE001 — отказ журнала приходит IntegrityError
             # Решения этой базы сейчас пишет второй сервер: привязки — решение, их запись отвергнута,
             # а код жив (транзакция откатилась) — отказ словами следования, а не «внутренняя ошибка».
@@ -80,6 +75,30 @@ class AdminAccessMixin(AdminAccountsMixin):
                 raise
             log.warning("администратор: код от аккаунта %s не принят — решения базы пишет второй сервер", int(tg_id))
             return {"ok": False, "why": FOLLOWING, "text": said, "notes": []}
+        return self.admin_code_accepted(tg_id, before, got, name=name, handle=handle)
+
+    def admin_code_refused(self, tg_id: int, e) -> dict:
+        """Отказ идентичности коду администратора от аккаунта `tg_id` — словами ответа (ответ — как у
+        `admin_code_claim`). Решения базы пишет второй сервер пары — слова следования: код жив, и
+        неверным его не считают."""
+        from awgbot.agent.identity.model import AWAY, BOUND_ELSEWHERE, TELEGRAM_MAX
+        why = str(e.data.get("why") or "")
+        if why == AWAY:
+            from awgbot.agent.reserve.move.away import AWAY_REFUSED
+            log.warning("администратор: код от аккаунта %s не принят — решения базы пишет второй сервер", int(tg_id))
+            said = html.escape(AWAY_REFUSED.format(name=e.data.get("peer") or ""), quote=False)
+            return {"ok": False, "why": FOLLOWING, "text": f"⚠️ {said}", "notes": []}
+        profile = ""
+        if why == BOUND_ELSEWHERE:
+            own = self.db.get_client_by_tg(int(tg_id))
+            profile = str(getattr(own, "name", "") or "")
+        log.warning("администратор: код от аккаунта %s не принят (%s)", int(tg_id), why or "failed")
+        return {"ok": False, "why": why, "text": texts.refused(why, profile, TELEGRAM_MAX), "notes": []}
+
+    def admin_code_accepted(self, tg_id: int, before: set[int], got, *, name: str = "", handle: str = "") -> dict:
+        """Код администратора от аккаунта `tg_id` принят (`got` — ответ идентичности, `before` — аккаунты
+        администратора до него): ответ приславшему и уведомления остальным, как у `admin_code_claim`.
+        Файл окружения за новой основной привязкой сводит сам агент после записи кода."""
         access_cache.invalidate_all()
         dropped = [x for x in _telegram(got.dropped) if x != int(tg_id)]
         if not dropped and int(tg_id) in before:
@@ -88,10 +107,6 @@ class AdminAccessMixin(AdminAccountsMixin):
             log.info("администратор: код от аккаунта %s ничего не изменил — он уже администратор", int(tg_id))
             return {"ok": True, "why": "", "variant": "same", "text": texts.ALREADY, "notes": []}
         variant = "replaced" if dropped else ("added" if before else "first")
-        try:
-            adminid.mirror(self)                             # основная привязка могла смениться — файл окружения за ней
-        except Exception as e:                               # noqa: BLE001 — сведёт такт и старт
-            log.warning("администратор: файл окружения не сведён сразу: %s", e)
         log.warning("администратор: код принят от аккаунта %s (%s)%s", int(tg_id), variant,
                     f", отвязаны: {', '.join(str(x) for x in dropped)}" if dropped else "")
         who = texts.account(int(tg_id), name, handle)

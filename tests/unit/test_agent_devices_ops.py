@@ -340,8 +340,7 @@ def test_the_claimer_becomes_the_holder_of_both_records_named_as_he_called_himse
     dev = st.devices.add(vera, "Телефон")
     st.migration.window = True
     twin = st.migration.twin(dev.id)
-    st.named = "Артём"
-    claimed = st.claim(st.devices.handover(twin).code, 800)
+    claimed = st.claim(st.devices.handover(twin).code, 800, label="Артём")
     holder = st.devices.get(twin).holder
     assert holder is not None and st.devices.get(dev.id).holder == holder
     prof = st.users.get(holder)

@@ -229,6 +229,7 @@ class Agent:
                  actor: Callable[[], str | None] = call_actor,
                  completes: Mapping[str, identity_api.Completes] | None = None,
                  peer_named: identity_admin.PeerNamed | None = None,
+                 admin_env: Callable[[], object] | None = None,
                  devices: devices_ops.Ports, site: Callable[[], configs_build.Site], guest: bool,
                  params: configs_ops.Params, admin_dns: configs_ops.AdminDns, lan: configs_ops.Lan,
                  admin_profile: configs_ops.AdminProfile, misses: peers_api.Misses,
@@ -262,6 +263,11 @@ class Agent:
         достройщика код через `identity.claim` не открывается. `peer_named` — чем пара
         называет администратора второго сервера сейчас (модуль пары): идентичность
         применяет это заново после замены аккаунтов администратора этого сервера.
+        `admin_env` — свести окружение установки с основной привязкой администратора
+        (файл окружения читают терминал, установщик и копии): после принятого кода
+        администратора, когда он записан; отказ — строка журнала, сведёт такт.
+        Предъявление кода, пока решения базы пишет второй сервер пары, идентичность
+        узнаёт по договору резерва (`reserve`) и отвечает кодом отказа.
 
         Конфигам и сверке пиров: `site` —
         настройки установки при каждой выдаче; `guest` — это гостевой экземпляр;
@@ -310,9 +316,11 @@ class Agent:
         done: dict[str, identity_api.Completes] = dict(completes or {})
         done["profile"] = lambda claimed: self._complete_profile(claimed)
         done["holder"] = lambda claimed: self._complete_holder(claimed)
+        if admin_env is not None:
+            done["admin"] = lambda claimed: admin_env
         self.identity: Final = Identity(kernel, clock=clock, actor=actor, completes=done,
                                         profiled=lambda participant: self._profiled(participant),
-                                        peer_named=peer_named)
+                                        peer_named=peer_named, refused=lambda error: self._away(error))
         late_devices: Callable[[], Devices] = lambda: self.devices
         # кому из людей сказать: модули, что говорят людям сами, получают его вместе с очередью
         people = _People(lambda: self.users, self.identity, late_devices, admin_profile)
@@ -394,11 +402,22 @@ class Agent:
             raise RuntimeError("updates_server is not assembled")
         return step
 
-    def _complete_profile(self, claimed: Claimed) -> None:
+    def _complete_profile(self, claimed: Claimed) -> Callable[[], None] | None:
+        # держатель становится владельцем: переданные ему устройства переезжают в его профиль, и
+        # хоть одно переехало — наборы доступа через шлюзы сводятся после коммита
+        owned = self.users.of_participant(claimed.participant)
+        moved = owned.own is None and owned.holder is not None and bool(self.devices.held(owned.holder))
         self.users.claimed(claimed)
+        return self.devices.resync if moved else None
 
-    def _complete_holder(self, claimed: Claimed) -> None:
+    def _complete_holder(self, claimed: Claimed) -> Callable[[], None] | None:
         self.devices.claimed(claimed)
+        return self.devices.claim_after(claimed)
+
+    def _away(self, error: BaseException) -> str | None:
+        """Отказ записи «решения этой базы пишет второй сервер пары» — имя второго сервера."""
+        found = self.reserve.refusal(str(error)) if self.reserve is not None else None
+        return None if found is None else found.peer
 
     def _profiled(self, participant: int) -> bool:
         owned = self.users.of_participant(participant)

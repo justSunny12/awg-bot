@@ -295,10 +295,10 @@ async def routing_add_start(cb: CallbackQuery, callback_data: RoutingCB, client,
 # и /start или /code ушли бы в список сайтов. Сброс ввода и обычная обработка —
 # как у гостя, чей роутер стоит раньше этого.
 @router.message(RoutingDomains.value, CommandStart(deep_link=True), RoleFilter("client"))
-async def routing_input_start_payload(message: Message, command: CommandObject, client, services,
+async def routing_input_start_payload(message: Message, command: CommandObject, client, services, agent, store,
                                       state: FSMContext):
     from awgbot.bot.handlers import client as ch
-    await ch.start_client_with_code(message, command, client, services, state)
+    await ch.start_client_with_code(message, command, client, services, agent, store, state)
 
 
 @router.message(RoutingDomains.value, CommandStart(), RoleFilter("client"))
@@ -308,9 +308,9 @@ async def routing_input_start(message: Message, agent, who, store, state: FSMCon
 
 
 @router.message(RoutingDomains.value, Command("code"), RoleFilter("client"))
-async def routing_input_code(message: Message, command: CommandObject, client, services, state: FSMContext):
+async def routing_input_code(message: Message, command: CommandObject, agent, store, state: FSMContext):
     from awgbot.bot.handlers import client as ch
-    await ch.code_client(message, command, client, services, state)
+    await ch.code_client(message, command, agent, store, state)
 
 
 @router.message(RoutingDomains.value)

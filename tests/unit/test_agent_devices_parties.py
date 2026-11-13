@@ -57,8 +57,7 @@ def test_the_parties_name_the_owner_by_profile_and_bindings_and_no_holder_yet(st
 def test_the_holder_side_appears_once_the_code_is_claimed(st):
     vera = st.user(500)
     dev = st.devices.add(vera, "Телефон")
-    st.named = "Артём"
-    st.claim(st.devices.handover(dev.id).code, 800)
+    st.claim(st.devices.handover(dev.id).code, 800, label="Артём")
     got = st.devices.parties(dev.id)
     assert got.owner.profile == vera
     assert got.holder is not None and got.holder.profile == st.devices.get(dev.id).holder

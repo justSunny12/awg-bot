@@ -16,7 +16,9 @@ from aiogram.filters import StateFilter
 from aiogram.types import Message
 
 from awgbot.bot.handlers.common import call, forget_secret
+from awgbot.bot.middleware import forget
 from awgbot.bot.notifier import send_notifications
+from awgbot.proto.errors import ApiError
 
 router = Router(name="admincode")
 
@@ -38,22 +40,35 @@ def _quiet(uid: int, now: float) -> bool:
 
 
 @router.message(StateFilter(None), F.text, is_admin_code)
-async def admin_code(message: Message, services, role: str = "", **_):
-    await claim(message, services, (message.text or "").strip(), stranger=role == "activation")
+async def admin_code(message: Message, services, agent, role: str = "", **_):
+    await claim(message, services, agent, (message.text or "").strip(), stranger=role == "activation")
 
 
-async def claim(message: Message, services, code: str, *, stranger: bool = False) -> None:
-    """Предъявить код администратора от имени приславшего. `stranger` — аккаунт боту незнаком:
-    на код, которого нет, ему не отвечаем — слово из двенадцати букв совпадает с формой кода, а
-    незнакомцу бот не отвечает ничем."""
+async def claim(message: Message, services, agent, code: str, *, stranger: bool = False) -> None:
+    """Предъявить код администратора от имени приславшего — действием агента `identity.claim` под
+    ключом события. `stranger` — аккаунт боту незнаком: на код, которого нет, ему не отвечаем — слово
+    из двенадцати букв совпадает с формой кода, а незнакомцу бот не отвечает ничем.
+
+    Слова ответа и уведомления остальным аккаунтам администратора (и письмо) — у прежнего слоя:
+    кому говорить, он узнаёт по аккаунтам до и после кода, а уведомления людям переходят на события
+    отдельным этапом."""
     uid = message.from_user.id
     await forget_secret(message)
     now = time.monotonic()
     if _quiet(uid, now):
         return
     user = message.from_user
-    res = await call(services.admin_code_claim, uid, code,
-                     name=(user.full_name or "").strip()[:128], handle=(user.username or "").strip()[:64])
+    before = set(await call(services.admin_accounts))
+    try:
+        got = await agent.identity.claim(code)
+    except ApiError as e:
+        if e.name != "failed":
+            raise
+        res = await call(services.admin_code_refused, uid, e)
+    else:
+        forget(uid)                                       # роль сменилась — охрана входа спросит агента заново
+        res = await call(services.admin_code_accepted, uid, before, got,
+                         name=(user.full_name or "").strip()[:128], handle=(user.username or "").strip()[:64])
     if res["ok"]:
         _wrong.pop(uid, None)
     elif res.get("why") != "following":                   # решения пишет второй сервер: код жив — не неверный

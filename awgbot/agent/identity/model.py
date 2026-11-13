@@ -126,3 +126,5 @@ NOT_TELEGRAM: Final = "not_telegram"                     # код предъяв
 KEY_UNKNOWN: Final = "key_unknown"                       # ключа нет, он отозван или секрет не тот — одним словом
 NO_PARTICIPANT: Final = "no_participant"
 LAST_ADMIN: Final = "last_admin"                         # роль администратора не снимается с единственного
+# решения этой базы сейчас пишет второй сервер пары (`data.peer` — его имя): ничего не записано, код жив
+AWAY: Final = "reserve_away"

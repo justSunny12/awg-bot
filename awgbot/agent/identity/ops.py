@@ -19,7 +19,7 @@ from awgbot.agent.identity import admin as admins
 from awgbot.agent.identity import claim as claims
 from awgbot.agent.identity import codes, rows
 from awgbot.agent.identity.api import Completes
-from awgbot.agent.identity.model import (ADMIN_CODE_S, ADMIN_EXISTS, KEY_UNKNOWN, NO_ADMIN, NO_PARTICIPANT,
+from awgbot.agent.identity.model import (ADMIN_CODE_S, ADMIN_EXISTS, AWAY, KEY_UNKNOWN, NO_ADMIN, NO_PARTICIPANT,
                                          AdminMode, BindingRef, Claimed, Code, Handle, Issued, Key, KeyId,
                                          KeyIssued, KeyOwner, KeyText, Label, Participant, ParticipantId, Provider,
                                          Purpose, Subject, TargetId, TargetPurpose)
@@ -44,7 +44,8 @@ _NO_HASH: Final = "0" * 64
 class Identity:
     def __init__(self, kernel: Kernel, *, clock: Clock, actor: Callable[[], str | None] = call_actor,
                  completes: Mapping[str, Completes], profiled: admins.Profiled | None = None,
-                 peer_named: admins.PeerNamed | None = None) -> None:
+                 peer_named: admins.PeerNamed | None = None,
+                 refused: Callable[[BaseException], str | None] | None = None) -> None:
         """`actor` — кто действует в текущем вызове; `completes` — достройщики по
         назначению кода (`profile`, `holder`): назначения без достройщика код не
         открывает. `profiled` — есть ли у участника профиль (модуль профилей):
@@ -53,13 +54,18 @@ class Identity:
         администратора не принимает. `peer_named` — какими привязками
         пара называет администратора второго сервера сейчас (модуль пары): замена
         аккаунтов администратора этого сервера не меняет того, кого сервер считает
-        администратором второго, — названное применяется заново в той же транзакции."""
+        администратором второго, — названное применяется заново в той же транзакции.
+        `refused` — отказ записи значит «решения этой базы сейчас пишет второй сервер
+        пары»: ответ — его имя, иной отказ — `None` (модуль пары); код, предъявленный
+        в такой момент, отвечает кодом отказа, а не сбоем: он жив, и его предъявят
+        после возврата."""
         self._store: Final = Store(kernel)
         self._clock: Final = clock
         self._actor: Final = actor
         self._completes: Final = dict(completes)
         self._profiled: Final = profiled
         self._peer_named: Final = peer_named
+        self._refused: Final = refused
 
     # ── кто это ──────────────────────────────────────────────────────────────
     def of_binding(self, provider: Provider, subject: Subject) -> Participant | None:
@@ -82,9 +88,17 @@ class Identity:
             return rows.participant(self._store, self._store.holder("peer_admin"))
 
     # ── коды ─────────────────────────────────────────────────────────────────
-    def claim(self, code: Code) -> Claimed:
-        return claims.claim(self._store, self._clock, self._actor, self._completes, code, after_admin=self._repin,
-                            profiled=self._profiled)
+    def claim(self, code: Code, label: Label = "") -> Claimed:
+        try:
+            return claims.claim(self._store, self._clock, self._actor, self._completes, code, label=label,
+                                after_admin=self._repin, profiled=self._profiled)
+        except ApiError:
+            raise
+        except Exception as e:
+            peer = self._refused(e) if self._refused is not None else None
+            if peer is None:
+                raise
+            raise ApiError("failed", {"why": AWAY, "peer": peer}) from e
 
     def _new_code(self, purpose: Purpose) -> tuple[str, str]:
         """Код и его хэш; хэш живого кода не повторяется — совпал, выпускаем другой."""

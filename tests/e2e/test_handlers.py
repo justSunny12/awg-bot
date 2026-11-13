@@ -18,7 +18,7 @@ pytestmark = pytest.mark.e2e
 async def test_try_activate_valid_code(services, fake_bot):
     created = services.create_client("Клиент", 2, "year")
     msg = FakeMessage(text="/start", chat_id=42, user_id=42, bot=fake_bot)
-    await client_h._try_activate(msg, services, created.invite_code)
+    await Thin(services, 42, role="activation")(client_h._try_activate, msg, services, created.invite_code)
     # пользователь активирован в БД
     row = services.db.get_client_by_tg(42)
     assert row is not None and row.activation_status == "active"
@@ -30,7 +30,7 @@ async def test_try_activate_valid_code(services, fake_bot):
 async def test_try_activate_invalid_code(services, fake_bot):
     """Неверный код профиля не заводит (ответ — эталон cl.start.bad_code)."""
     msg = FakeMessage(text="/start", chat_id=43, user_id=43, bot=fake_bot)
-    await client_h._try_activate(msg, services, "Cnonexistent")
+    await Thin(services, 43, role="activation")(client_h._try_activate, msg, services, "Cnonexistent")
     assert services.db.get_client_by_tg(43) is None, "по неверному коду появился профиль"
 
 

@@ -6,15 +6,10 @@ agentports_devices.py — порты модуля устройств агент�
 — по имени модуля в момент вызова). Запись устройства со строкой счётчиков,
 слоты шлюзов, переезд, доступ через шлюзы и отказ записи в следовании — методами
 `Services` и его базы. Сосед переехал — его порт отсюда уходит.
-
-Кто как назвался. Код передачи предъявляют из Telegram; имя аккаунта прежний
-слой знает из сообщения раньше, чем идентичность заведёт привязку, — он
-называет его модулю на время вызова (`naming`), как называет актора (`acting`).
 """
 from __future__ import annotations
 
 import contextlib
-import contextvars
 import sqlite3
 from typing import Iterator
 
@@ -22,18 +17,6 @@ from awgbot.agent.devices.ops import Pool, Ports, Refused, Taken
 from awgbot.common import config
 from awgbot.domain.services import agentports_reserve
 from awgbot.infra import awg
-
-_naming: contextvars.ContextVar[str] = contextvars.ContextVar("awgbot_legacy_naming", default="")
-
-
-@contextlib.contextmanager
-def naming(label: str) -> Iterator[None]:
-    """Вызовы модуля внутри — от человека, назвавшегося у поставщика `label`."""
-    token = _naming.set(label or "")
-    try:
-        yield
-    finally:
-        _naming.reset(token)
 
 
 def unknown_name(address: str) -> str:
@@ -155,4 +138,4 @@ class _Routing:
 def ports(services) -> Ports:
     return Ports(host=_Host(), mutations=_Mutations(), rows=_Rows(services), gateways=_Gateways(services),
                  migration=_Migration(services), routing=_Routing(services), pool=pool, unknown=unknown_name,
-                 naming=_naming.get, admin_added=lambda: services._admin_device_added())
+                 admin_added=lambda: services._admin_device_added())

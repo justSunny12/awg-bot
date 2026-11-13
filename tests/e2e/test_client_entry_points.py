@@ -23,6 +23,7 @@ from awgbot.bot.handlers import client as ch
 from awgbot.bot.handlers import friend as fh
 from awgbot.bot.handlers import stale
 from awgbot.bot.handlers.common import show_main_menu
+from tests.botagent import Thin
 from tests.conftest import FakeCallback, FakeMessage, FakeState
 
 pytestmark = pytest.mark.e2e
@@ -108,7 +109,8 @@ async def test_stale_router_catches_any_callback_no_screen_took(services):
 
 async def _start(services, fake_bot, cl, payload):
     msg = FakeMessage(text=f"/start {payload}", chat_id=cl.tg_id, user_id=cl.tg_id, bot=fake_bot)
-    await ch.start_client_with_code(msg, _cmd(payload), cl, services, FakeState())
+    await Thin(services, cl.tg_id, cl)(ch.start_client_with_code, msg, _cmd(payload), cl, services,
+                                       state=FakeState())
     return msg
 
 
@@ -128,7 +130,8 @@ async def test_friend_code_through_start_still_activates_for_a_client(
 
 async def _guest_start(services, fake_bot, guest, payload):
     msg = FakeMessage(text=f"/start {payload}", chat_id=guest.tg_id, user_id=guest.tg_id, bot=fake_bot)
-    await fh.friend_start_with_code(msg, _cmd(payload), guest, services, FakeState())
+    await Thin(services, guest.tg_id, guest, "invited")(fh.friend_start_with_code, msg, _cmd(payload), guest, services,
+                                                          state=FakeState())
     return [s for s in msg.sent if s[0] == "answer"]
 
 

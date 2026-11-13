@@ -332,6 +332,11 @@ class _AdminProfile:
         return bool(tg) and int(tg) == int(config.ADMIN_ID or 0)
 
 
+def _admin_env(services) -> bool:
+    from awgbot.domain import adminid
+    return adminid.mirror(services)
+
+
 def build(services) -> Agent:
     """Агент над базой прежнего слоя `services`. Часы — те же, что у прежнего слоя
     (один «сейчас» у обеих половин перехода); помощник времени берётся при каждом
@@ -346,6 +351,8 @@ def build(services) -> Agent:
                  gate=_Gate(), pauses=_Pauses(services), standing=_Standing(db), who=_Who(services), actor=actor,
                  # администратор второго сервера, как его называет пара, — у тел резерва прежнего слоя
                  peer_named=lambda: services.reserve_peer_admin_refs(),
+                 # принятый код администратора мог сменить основную привязку — файл окружения за ней
+                 admin_env=lambda: _admin_env(services),
                  devices=agentports_devices.ports(services), site=lambda: configgen.site(), guest=bool(config.GUEST),
                  params=_Params(), admin_dns=_AdminDns(), lan=_Lan(services), admin_profile=_AdminProfile(db),
                  misses=_Misses(db), following=_Following(services), ifaces=_Ifaces(services), peers_gate=_PeersGate(),

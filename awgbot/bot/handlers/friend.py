@@ -82,7 +82,7 @@ async def card_payload(services, dev):
 
 
 @router.message(CommandStart(deep_link=True))
-async def friend_start_with_code(message: Message, command: CommandObject, client, services,
+async def friend_start_with_code(message: Message, command: CommandObject, client, services, agent, store,
                                  state: FSMContext):
     """/start {payload} у гостя: ссылка на экран (РФ-доступ, устройство), ещё
     одно устройство от того же владельца или переход во владельцы."""
@@ -98,18 +98,18 @@ async def friend_start_with_code(message: Message, command: CommandObject, clien
         if not await show_screen(message, services, "invited", client, *link, new=new):
             await show_guest_main(message, services, client)
         return
-    await take_code_as_member(message, services, client, payload)     # код — по исходному параметру
+    await take_code_as_member(message, agent, store, payload)     # код — по исходному параметру
 
 
 @router.message(Command("code"))
-async def friend_code(message: Message, command: CommandObject, client, services, state: FSMContext):
+async def friend_code(message: Message, command: CommandObject, agent, store, state: FSMContext):
     from awgbot.bot.handlers.client import take_code_as_member
     await state.clear()
     code = (command.args or "").strip()
     if not code:
         await message.answer(texts.CODE_NO_ARG)
         return
-    await take_code_as_member(message, services, client, code)
+    await take_code_as_member(message, agent, store, code)
 
 
 @router.message(CommandStart())

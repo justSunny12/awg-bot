@@ -2,14 +2,15 @@
 
 Код — у идентичности: этот модуль решает, что устройство можно передать, и
 просит выпустить код; предъявивший становится держателем в транзакции
-`identity.claim` — отказ достройщика откатывает её целиком, код остаётся живым.
+`identity.claim` — отказ достройщика откатывает её целиком, код остаётся живым;
+наборы доступа через шлюзы сводятся уже после коммита (`after`).
 
 Правило одного владельца: держать можно устройства только одного владельца —
 иначе после перевода «чьё это» у держателя не было бы ответа.
 """
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Callable, Final
 
 from awgbot.agent.access.model import DeviceId
 from awgbot.agent.devices.model import ADMIN, GATEWAY, HELD, NO_HANDOVER, NO_KEY, OTHER_DONOR, OWN_DEVICE
@@ -50,15 +51,21 @@ def regenerate(d: Devices, device: DeviceId) -> Issued:
 
 
 def _label(d: Devices, participant: ParticipantId) -> str:
-    """Имя у поставщика: названное вызывающим, иначе подпись основной привязки Telegram."""
-    named = d._p.naming()
-    if named:
-        return named
+    """Имя у поставщика — подпись основной привязки Telegram: у привязки, которую завело само
+    предъявление, это подпись, с которой вызывающий предъявил код."""
     try:
         bindings = d._identity.get(participant).bindings
     except ApiError:
         return ""
     return next((b.label for b in bindings if b.provider == "telegram"), "")
+
+
+def after(d: Devices, claimed: Claimed) -> Callable[[], None] | None:
+    """Что свести после коммита предъявления кода передачи: устройство с доступом через шлюзы —
+    его адрес теперь в наборе держателя, наборы сверяет порт маршрутизации; без доступа —
+    нечего (условие — флаг самого устройства, как было у прежнего слоя)."""
+    row = d._store.get(claimed.target) if claimed.target is not None else None
+    return d.resync if row is not None and row["routing_on"] else None
 
 
 def claimed(d: Devices, claimed: Claimed) -> None:

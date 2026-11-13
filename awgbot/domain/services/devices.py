@@ -183,9 +183,10 @@ class DevicesMixin:
         аккаунта: гость (заводится при первом коде, имя — из Telegram) или
         обычный пользователь. Правило одного дарителя: у держателя уже есть
         устройства от другого владельца → отказ other_donor, код не сгорает.
-        Админ и своё устройство — отказ. Что показать — читается после
-        предъявления."""
-        from awgbot.domain.services.agentports_devices import naming
+        Админ и своё устройство — отказ. Имя из Telegram — подпись привязки,
+        которую заводит предъявление; наборы доступа через шлюзы сводит агент
+        после коммита. Что показать — читается после предъявления."""
+        from awgbot.agent.identity.model import AWAY
         from awgbot.domain.services.agentwire import acting
         dev = self.db.get_device_by_friend_code(code)
         if dev is None or dev.friend_status != FriendStatus.PENDING:
@@ -193,10 +194,10 @@ class DevicesMixin:
         if tg_id == config.ADMIN_ID:
             return FriendActivation(ok=False, reason="already_user")
         try:
-            with acting(f"telegram:{int(tg_id)}"), naming(tg_name):
-                self.agent.identity.claim(code)
+            with acting(f"telegram:{int(tg_id)}"):
+                self.agent.identity.claim(code, tg_name or "")
         except ApiError as e:
-            if e.name != "failed":
+            if e.name != "failed" or _why(e) == AWAY:
                 raise
             holder = self.db.get_client_by_tg(tg_id)
             if holder is not None and holder.is_service:
@@ -215,8 +216,6 @@ class DevicesMixin:
             return FriendActivation(ok=False, reason="invalid")
         now = self.db.get_device(dev.id)
         holder = self.db.get_client(now.holder_client_id) if now is not None and now.holder_client_id else None
-        if dev.routing_on:
-            self.reconcile_routing()                  # адрес переезжает в набор держателя
         return FriendActivation(ok=True, reason="ok", device_id=dev.id, device_name=dev.name,
                                 holder=holder, donor=self.db.get_client(dev.client_id),
                                 held=self.db.list_held_devices(holder.id) if holder is not None else [])

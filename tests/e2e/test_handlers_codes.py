@@ -8,6 +8,7 @@ import pytest
 
 from awgbot.common import config
 from awgbot.bot.handlers import client as ch
+from tests.botagent import Thin
 from tests.conftest import FakeMessage
 
 pytestmark = pytest.mark.e2e
@@ -37,7 +38,7 @@ async def test_guest_takes_second_code_from_the_same_owner(services, fake_bot, m
     code = services.make_device_friendly(d2.device_id)
     msg = _msg(fake_bot, 96200, username="artem")
     fake_bot.records.clear()
-    await ch.take_code_as_member(msg, services, guest, code)
+    await Thin(services, guest.tg_id, guest, "invited")(ch.take_code_as_member, msg, code=code)
     assert services.db.get_device(d2.device_id).holder_client_id == guest.id
     assert any("принял приглашение — устройство «Ноутбук» теперь у него" in t
                for t in _sent_to(fake_bot, 6200))
@@ -55,7 +56,7 @@ async def test_guest_refused_code_from_another_owner_code_survives(services, fak
     foreign = services.add_device(other.id, "Чужое")
     code = services.make_device_friendly(foreign.device_id)
     msg = _msg(fake_bot, 96201)
-    await ch.take_code_as_member(msg, services, guest, code)
+    await Thin(services, guest.tg_id, guest, "invited")(ch.take_code_as_member, msg, code=code)
     assert services.db.get_device_by_friend_code(code) is not None, "код сгорел"
 
 
@@ -70,7 +71,7 @@ async def test_guest_becomes_owner_with_all_devices(services, fake_bot, make_act
     created = services.create_client("Артём", 2, "year", 0)
     msg = _msg(fake_bot, 96206, username="artem")
     fake_bot.records.clear()
-    await ch.take_code_as_member(msg, services, guest, created.invite_code)
+    await Thin(services, guest.tg_id, guest, "invited")(ch.take_code_as_member, msg, code=created.invite_code)
     assert len(_sent_to(fake_bot, 6206)) == 1, "владелец не узнал о переезде (или узнал дважды)"
     assert len(_sent_to(fake_bot, config.ADMIN_ID)) == 1, "админ не узнал об активации (или узнал дважды)"
     new = services.db.get_client_by_tg(96206)
@@ -86,6 +87,6 @@ async def test_guest_upgrade_within_limit_notifies_owner_once(services, fake_bot
     created = services.create_client("Артём", 3, "year", 0)
     msg = _msg(fake_bot, 96207)
     fake_bot.records.clear()
-    await ch.take_code_as_member(msg, services, guest, created.invite_code)
+    await Thin(services, guest.tg_id, guest, "invited")(ch.take_code_as_member, msg, code=created.invite_code)
     sent = _sent_to(fake_bot, 6207)
     assert len(sent) == 1 and "устройство «Телефон» перешло в его профиль" in sent[0], sent

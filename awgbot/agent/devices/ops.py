@@ -353,6 +353,15 @@ class Devices:
             slots = self._p.gateways.devices()
             return [self._device(r, slots) for r in self._pair(row)]
 
+    def claim_after(self, claimed: Claimed) -> Callable[[], None] | None:
+        """Что свести после коммита предъявления кода передачи (`None` — нечего)."""
+        return _handover.after(self, claimed)
+
+    def resync(self) -> None:
+        """Сверить наборы доступа через шлюзы с флагами устройств — после записи, которая меняет,
+        в чьём наборе адрес устройства (держатель стал владельцем, устройство ушло держателю)."""
+        self._p.routing.sync()
+
     def rehome(self, device: DeviceId, profile: ProfileId) -> None:
         """Устройство (и его пара) — владельцу `profile`, без держателя: держатель
         стал владельцем. Пиры в ядре те же."""
