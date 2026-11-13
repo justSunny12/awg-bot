@@ -1,5 +1,7 @@
 """Договоры модулей reserve и channels.telegram: каждая операция переносима проводом и
-закрыта с провода — их зовут только модули агента своего процесса.
+закрыта с провода — их зовут только модули агента своего процесса; кроме чтений входа бота и
+экранов резерва (раздел, карточка, экран роли администратора второго сервера), открытых ровно
+своим ролям.
 
 Цена ошибки: операция пары, открытая с провода, — пауза голосования или смена
 поколения ключа переезда по чужому слову; операция канала — передача бота сервера
@@ -24,9 +26,17 @@ pytestmark = pytest.mark.unit
 
 MODULES = ("reserve", "channels.telegram")
 READS = {"reserve.away_guard", "reserve.refusal", "reserve.hosting", "reserve.pair_alive", "reserve.after_version",
-         "reserve.main_status", "reserve.gw_sections", "reserve.fenced", "reserve.pult", "channels.telegram.check"}
+         "reserve.main_status", "reserve.gw_sections", "reserve.fenced", "reserve.pult", "channels.telegram.check",
+         "reserve.unpaired", "reserve.card", "reserve.emergency", "reserve.pairing", "reserve.self_admin",
+         "reserve.peer_admin", "reserve.code_prompt"}
 # чтения входа бота: о каждом, кто пишет, — и о постороннем, только из чата
 OPEN = {"reserve.fenced", "reserve.pult"}
+# экраны бота, только из чата: строка главной и раздел «🛟 Резерв» — администратору; экран роли и
+# приглашение кода — и администратору второго сервера; отметка «открыл бот» — только ему
+SCREENS = {"reserve.main_status": {"admin"}, "reserve.unpaired": {"admin"}, "reserve.card": {"admin"},
+           "reserve.emergency": {"admin"}, "reserve.pairing": {"admin"}, "reserve.self_admin": {"admin"},
+           "reserve.peer_admin": {"admin", "peer_admin"}, "reserve.code_prompt": {"admin", "peer_admin"},
+           "reserve.peer_admin_opened": {"peer_admin"}}
 
 
 def _ops() -> dict[str, typing.Callable[..., object]]:
@@ -47,10 +57,17 @@ def test_every_operation_has_a_policy_record_and_no_record_is_left_without_an_op
     assert named == set(_ops()), sorted(named ^ set(_ops()))
 
 
-@pytest.mark.parametrize("name", sorted(set(_ops()) - OPEN))
+@pytest.mark.parametrize("name", sorted(set(_ops()) - OPEN - set(SCREENS)))
 def test_every_operation_is_closed_on_the_wire(name):
     rule = POLICY[name]
     assert not rule.roles and not rule.anyone and not rule.unclaimed, name
+
+
+@pytest.mark.parametrize("name", sorted(SCREENS))
+def test_the_screen_operations_are_open_exactly_to_their_roles(name):
+    rule = POLICY[name]
+    assert set(rule.roles) == SCREENS[name] and not rule.anyone and not rule.unclaimed, name
+    assert rule.via == {"telegram"}, name
 
 
 @pytest.mark.parametrize("name", sorted(OPEN))

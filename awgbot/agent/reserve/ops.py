@@ -22,14 +22,17 @@ import json
 from dataclasses import dataclass
 from typing import Any, Final, Literal, cast, get_args
 
+from awgbot.agent.kernel.actor import call_actor
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.transit import ServiceError
-from awgbot.agent.reserve import _main
-from awgbot.agent.reserve.model import (NO_SLOT, AfterVersion, AwayVerdict, GatewayChange, GwSections, GwView,
-                                        MainStatus, NoBackupWhy, ProbeVerdict, Refusal, Spare, SpareKind)
+from awgbot.agent.reserve import _main, _screens
+from awgbot.agent.reserve.model import (NO_SLOT, AfterVersion, AwayVerdict, Card, CodePrompt, Emergency, GatewayChange,
+                                        GwSections, GwView, MainStatus, NoBackupWhy, Pairing, PeerAdmin, ProbeVerdict,
+                                        Refusal, Section, Spare, SpareKind)
 from awgbot.agent.reserve.rfpeer import slot as rfpeer_slot
 from awgbot.agent.reserve.zone import rfzone
 from awgbot.agent.slots.model import SlotId
+from awgbot.common import idwire
 from awgbot.proto.errors import ApiError
 
 # Тело смены поколения ключа после смены шлюза пишет причину словами в отметку ключей
@@ -191,6 +194,37 @@ class Reserve:
         if slot == rfpeer_slot.RF_PEER_ID:
             return _Virtual(id=slot, link_if=str(rfpeer_slot.RF_PEER_IF or ""))
         return _Virtual(id=slot, link_if="")
+
+    # ── экраны раздела «🛟 Резерв» и роли администратора второго сервера ──────
+    # Сборщики экранов — тела сервера (и гостевого экземпляра); у сборки над одной базой (снимок
+    # копии) бота нет, и экраны у неё не спрашивают.
+    def unpaired(self) -> Section:
+        return _screens.unpaired(self.ns)
+
+    def card(self) -> Card | None:
+        return _screens.card(self.ns)
+
+    def emergency(self) -> Emergency:
+        return _screens.emergency(self.ns)
+
+    def pairing(self) -> Pairing:
+        return _screens.pairing(self.ns)
+
+    def peer_admin(self) -> PeerAdmin:
+        return _screens.peer_admin(self.ns)
+
+    def code_prompt(self) -> CodePrompt:
+        return _screens.code_prompt(self.ns)
+
+    def self_admin(self) -> bool:
+        return bool(self.ns.reserve_self_peer_admin())
+
+    def peer_admin_opened(self) -> None:
+        """Аккаунт того, кто действует, — аккаунт чата (поставщик привязок описателя администратора):
+        тело запоминает его, только если он среди привязок роли; иной актор — ничего."""
+        provider, _, subject = str(call_actor() or "").partition(":")
+        if provider == idwire.PROVIDER and subject.isdigit():
+            self.ns.reserve_peer_admin_opened(int(subject))
 
     # ── прежним вызывающим своего процесса ────────────────────────────────────
     def away_refused(self) -> tuple[AwayVerdict, ServiceError | None]:

@@ -41,12 +41,17 @@ WIRE = {"away_guard": {}, "refusal": {"error": "DUMMY"}, "hosting": {}, "pair_al
         "after_version": {"version": "5.0.0", "floor": "5.0.0"}, "quorum_pause": {"seconds": 0}, "main_status": {},
         "gw_sections": {"slot": 1}, "gw_snapshot_in": {"slot": 1, "view": MethodCodec(
             OPS["gw_snapshot_in"], owner="reserve").encode_params({"slot": 1, "view": VIEW})["view"]},
-        "after_gateway_change": {"why": "removed"}, "spare": {"slot": 1, "active": False}}
+        "after_gateway_change": {"why": "removed"}, "spare": {"slot": 1, "active": False},
+        # экраны бота: с терминала закрыты (только из чата)
+        "unpaired": {}, "card": {}, "emergency": {}, "pairing": {}, "self_admin": {}, "peer_admin": {},
+        "code_prompt": {}, "peer_admin_opened": {}}
 # прежние имена тел, которые зовёт исполнитель
 BODIES = ("reserve_refuse_if_away", "reserve_refusal", "reserve_hosting", "_peer_alive", "reserve_after_version",
           "reserve_quorum_pause_sync", "reserve_quorum_pause_cancel_sync", "reserve_main_status", "gwcfg_reserve",
           "gwcfg_quorum", "reserve_quorum_snapshot_in", "_reserve_after_gateway_change", "_spare_verdict",
-          "reserve_rf_no_backup_code", "reserve_quorum_fenced", "reserve_pult_on")
+          "reserve_rf_no_backup_code", "reserve_quorum_fenced", "reserve_pult_on", "reserve_section_data",
+          "reserve_card_view", "reserve_keys", "reserve_pair_wait", "reserve_self_peer_admin",
+          "reserve_peer_admin_summary", "reserve_code_prompt_data", "reserve_peer_admin_opened")
 
 
 def _r(ns) -> reserve_ops.Reserve:

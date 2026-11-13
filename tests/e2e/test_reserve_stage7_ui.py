@@ -24,6 +24,7 @@ from awgbot.agent import access_cache
 from awgbot.common import config
 from awgbot.domain.services.reserve import tgpool
 from awgbot.util import timeutil
+from tests.botagent import Thin
 from tests.conftest import FakeCallback, FakeMessage
 from tests.e2e.test_reserve_move_ui import _card, _edits, _labels, _live_text, ui
 from tests.integration import _reserve_common as rc
@@ -110,7 +111,7 @@ async def _role_screen(services, fake_bot, monkeypatch, **over) -> tuple[str, li
     for k, v in over.items():
         monkeypatch.setattr(services, k, v)
     msg = FakeMessage(text="/start", chat_id=PEER_ADMIN, user_id=PEER_ADMIN, bot=fake_bot)
-    await peeradmin.start(msg, services)
+    await Thin(services, PEER_ADMIN, role="peer_admin")(peeradmin.start, msg)
     text, markup = msg.sent[-1][1], msg.sent[-1][2]
     return text, [b.text for row in markup.inline_keyboard for b in row]
 

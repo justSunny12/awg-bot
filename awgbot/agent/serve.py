@@ -155,6 +155,7 @@ TERMINAL_ACTS: Final[Mapping[str, frozenset[str]]] = {
 # - профили у администратора: создание (срок и предел — той же операцией), имя, места, удаление (держателям
 #   снятых устройств — событием тела); срок — продление, правка дат, снятие приостановки; предел трафика
 #   профиля; ручные блокировки профиля и устройства и их снятие (слова людям — события тел).
+# - резерв: отметка «администратор второго сервера открыл бот» — одна запись тела.
 BOT_ACTS: Final = frozenset({
     "backups.phrase_set",
     "backups.restore_drop",
@@ -196,6 +197,7 @@ BOT_ACTS: Final = frozenset({
     "notify.mail.forget",
     "notify.mail.put",
     "notify.mail.send_test",
+    "reserve.peer_admin_opened",
     "routing.domain_remove",
     "routing.domains_add",
     "routing.domains_clear",

@@ -2,8 +2,8 @@
 админу доступен только раздел «🛟 Резерв» и его действия (карточка, переезд кнопкой,
 возврат, С9); всё остальное —
 всплывашка Т-К10. Роутер стоит ДО админских, как загородка гостя, и до
-кнопок уведомлений (reply_commands); действует только пока сервисы говорят
-«лишён кворума» (reserve_quorum_fenced).
+кнопок уведомлений (reply_commands); действует только пока агент говорит
+«лишён кворума» (`reserve.fenced`).
 
 Загородка — белый список, а не перечень закрытых кнопок: новая кнопка вне
 раздела закрыта сама, без правки этого файла (перечень пропускал удаление
@@ -33,10 +33,14 @@ MENU_ALLOWED = frozenset({"main", "refresh"})
 FREE: tuple[type[CallbackData], ...] = (RsvCB, PeerCB, PageCB, ListCB, HideCB, CancelCB)
 
 
-def _fenced(services) -> bool:
-    fn = getattr(services, "reserve_quorum_fenced", None)
+async def _fenced(agent) -> bool:
+    """Лишён ли сервер кворума — чтением модуля резерва. Модуля нет в сборке, агента нет или чтение
+    не удалось — загородки нет: так было и у прежней проверки (не узнать — не закрывать администратору
+    всё, кроме резерва)."""
+    if agent is None:
+        return False
     try:
-        return bool(fn()) if fn is not None else False
+        return bool(await agent.reserve.fenced())
     except Exception:                                         # noqa: BLE001
         return False
 
@@ -61,8 +65,8 @@ def allowed(data: str | None) -> bool:
     return menu is not None and menu.action in MENU_ALLOWED
 
 
-def _outside_reserve(cb: CallbackQuery, services, **_) -> bool:
-    return _fenced(services) and not allowed(cb.data)
+async def _outside_reserve(cb: CallbackQuery, agent=None, **_) -> bool:
+    return not allowed(cb.data) and await _fenced(agent)
 
 
 @router.callback_query(_outside_reserve)
@@ -70,8 +74,8 @@ async def outside_reserve(cb: CallbackQuery, **_):
     await cb.answer(qt.ADMIN_FENCED, show_alert=True)
 
 
-def _fenced_filter(event, services, **_) -> bool:
-    return _fenced(services)
+async def _fenced_filter(event, agent=None, **_) -> bool:
+    return await _fenced(agent)
 
 
 @router.message(_fenced_filter, F.document, StateFilter(None))

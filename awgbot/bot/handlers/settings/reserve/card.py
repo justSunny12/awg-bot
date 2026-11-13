@@ -1,7 +1,10 @@
 """card.py — раздел «🛟 Резерв»: экран без пары (Т-Р1) и карточка резерва
-(Т-Р9), тумблеры «Готов быть резервом» (выключение при паре — через диалог
-Т-Р14) и «Шлюзы для резерва», рычаг возврата (Т-Р15), «🆘 На крайний
-случай» (Т-Р18: показать, сменить), «🗑 Удалить резерв» (Т-Р13)."""
+(Т-Р9) прежней сборкой — вне события (в событии их рисует реестр над агентом,
+bot/screens/reserve), тумблеры «Готов быть резервом» (выключение при паре — через
+диалог Т-Р14) и «Шлюзы для резерва», рычаг возврата (Т-Р15: ключ настройки читает
+одно тело резерва), показ и смена аварийного кода (Т-Р18), «🗑 Удалить резерв»
+(Т-Р13). Экран «🆘 Аварийный код», вопрос смены кода и экран роли «🛰 Для «…»» —
+над агентом (views, регистрация — импортом в конце файла)."""
 from __future__ import annotations
 
 import logging
@@ -115,26 +118,6 @@ async def return_lever(cb: CallbackQuery, services):
     await cb.answer("Возврат пользователей: сразу" if nxt == "immediate" else "Возврат пользователей: по кнопке")
 
 
-@router.callback_query(RsvCB.filter(F.action == "role"))
-async def role_screen(cb: CallbackQuery, services):
-    """Общий админ обоих серверов: экран роли «🛰 Для «Alpha»» — разделом карточки."""
-    from awgbot.bot.texts.reserve import peeradmin as pt
-    d = await call(services.reserve_peer_admin_summary)
-    await edit(cb, pt.screen(d), rkb.peer_admin(code_needed=bool(d.get("code_needed")), in_card=True))
-    await cb.answer()
-
-
-@router.callback_query(RsvCB.filter(F.action == "emerg"))
-async def emergency(cb: CallbackQuery, services):
-    keys = await call(services.reserve_keys)
-    peer = await call(services.reserve_peer) or {}
-    bot_user = str(peer.get("bot_username") or "").lstrip("@")
-    await edit(cb, st_t.emergency_text(bool(keys.get("m")), str(keys.get("code_shown_at") or "")),
-               rkb.emergency(bool(keys.get("m")), peer_bot_url=f"https://t.me/{bot_user}" if bot_user else "",
-                             peer_name=str(peer.get("name") or "")))
-    await cb.answer()
-
-
 @router.callback_query(RsvCB.filter(F.action == "show_code"))
 async def show_code(cb: CallbackQuery, services):
     code = await call(services.reserve_code)
@@ -161,15 +144,6 @@ async def code_mail(cb: CallbackQuery, services):
         return
     await edit(cb, notices.code_issued(code) + "\n\n" + notices.code_mailed(addr), kc.hide_only())
     await cb.answer("Отправлено на e-mail")
-
-
-@router.callback_query(RsvCB.filter(F.action == "new_code"))
-async def new_code_ask(cb: CallbackQuery, services):
-    if not await call(services.reserve_paired):
-        await cb.answer("Резерва нет", show_alert=True)
-        return
-    await edit(cb, st_t.new_code_dialog(await call(services.reserve_peer_name)), rkb.confirm_new_code())
-    await cb.answer()
 
 
 @router.callback_query(RsvCB.filter(F.action == "new_code_yes"))
@@ -223,3 +197,6 @@ async def unpair_yes(cb: CallbackQuery, services):
     await _render(cb, "rsv", services)
     await cb.message.answer(notices.unpaired(peer.get("name") or "резерв"))
     await cb.answer("Резерв удалён")
+
+
+from . import views as _views  # noqa: E402,F401 — экраны над агентом: регистрация на этом месте

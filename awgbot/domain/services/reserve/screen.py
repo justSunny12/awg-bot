@@ -25,7 +25,7 @@ _wire.late(_m, {
 })
 _m.ReserveScreenMixin = _wire.mixin('ReserveScreenMixin', _m, '',
     methods=(
-        '_reserve_gateways_view', 'reserve_section_data', 'reserve_card_data',
+        '_reserve_gateways_view', 'reserve_section_data', 'reserve_card_data', 'reserve_card_view',
         '_reserve_ret_hold_view', '_reserve_pkg_mem_view', '_quorum_card_safe',
         '_reserve_traffic_view',
     ),

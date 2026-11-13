@@ -18,7 +18,7 @@ from aiogram.types import Chat, Message, User
 
 from awgbot.agent import access_cache
 from awgbot.bot.filters import PeerAdminFilter
-from tests.botagent import access_of
+from tests.botagent import Thin, access_of, client_of
 from awgbot.util import pairproto
 from tests.conftest import FakeMessage
 from tests.integration import _reserve_common as rc
@@ -42,6 +42,19 @@ def _st(services, **over) -> None:
     services.reserve_st_in(pairproto.check(pairproto.PAIR_PROTO, "st", rm.peer_st(**over), pairproto.INVITER))
 
 
+class _Filter:
+    """Фильтр кнопок роли — как его зовёт диспетчер: в области актора администратора, с клиентом
+    агента над агентом `services` в данных события."""
+
+    def __init__(self) -> None:
+        self.flt = PeerAdminFilter()
+
+    async def __call__(self, event, *, role: str, services) -> bool:
+        from awgbot.bot.agent import scope
+        with scope(f"telegram:{int(ADMIN)}", None):
+            return await self.flt(event, role=role, agent=client_of(services))
+
+
 async def _role(services, uid: int):
     seen = {}
 
@@ -55,28 +68,31 @@ async def _role(services, uid: int):
 
 
 async def test_one_person_with_another_main_account_gets_the_section_and_the_code_entry(services, rsv):
+    services.ensure_admin_client()                       # администратор, которого знает агент
     rc.pair_as_inviter(services, rsv)
     rc.own_admin(services, int(ADMIN))
     _st(services, admin=rc.desc(THERE, ADMIN))
     assert await _role(services, ADMIN) == "admin"
     assert await _role(services, THERE) is None, "аккаунт, названный второй стороной, стал администратором здесь"
-    flt = PeerAdminFilter()
+    flt = _Filter()
     assert await flt(object(), role="admin", services=services) is True, "кнопки раздела второго сервера закрыты"
 
 
 async def test_another_person_keeps_the_admin_out_of_the_role_buttons(services, rsv):
+    services.ensure_admin_client()                       # администратор, которого знает агент
     rc.pair_as_inviter(services, rsv)
     _st(services, admin=rc.desc(PEER_ADMIN, SECOND))
-    assert await PeerAdminFilter()(object(), role="admin", services=services) is False
+    assert await _Filter()(object(), role="admin", services=services) is False
     assert await _role(services, SECOND) == "peer_admin"
 
 
 async def test_the_same_person_mark_lives_with_the_role_cache(services, rsv, monkeypatch):
+    services.ensure_admin_client()                       # администратор, которого знает агент
     rc.pair_as_inviter(services, rsv)
     asked: list[int] = []
     real = services.reserve_self_peer_admin
     monkeypatch.setattr(services, "reserve_self_peer_admin", lambda: asked.append(1) or real())
-    flt = PeerAdminFilter()
+    flt = _Filter()
     assert await flt(object(), role="admin", services=services) is False
     assert await flt(object(), role="admin", services=services) is False
     assert len(asked) == 1, "признак читается на каждое сообщение администратора"
@@ -90,6 +106,7 @@ async def test_start_in_the_role_marks_the_account_that_pressed_it(services, rsv
     rc.pair_as_inviter(services, rsv)
     _st(services, admin=rc.desc(PEER_ADMIN, SECOND))
     monkeypatch.setattr(services, "server_ok", lambda: True)
-    await peeradmin.start(FakeMessage(text="/start", chat_id=SECOND, user_id=SECOND, bot=fake_bot), services)
+    await Thin(services, SECOND, role="peer_admin")(peeradmin.start,
+                                                    FakeMessage(text="/start", chat_id=SECOND, user_id=SECOND, bot=fake_bot))
     assert services.rsv_get("rsv_peer_admin")["opened_by"] == [SECOND]
     assert services.reserve_peer_admin_targets() == [SECOND]

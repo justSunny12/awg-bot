@@ -87,7 +87,12 @@ async def _render(kind: str, ref: int, services, role: str, client, chat_id: int
         return None
     if role == "peer_admin":
         from awgbot.bot.handlers import peeradmin
-        return await peeradmin._screen(services) if kind == "main" else None
+        from awgbot.bot.screens import bridge, reserve as rs
+        if kind != "main":
+            return None
+        if bridge.get("agent") is not None:            # экран роли над агентом; вне события — прежняя сборка
+            return await rs.peer_admin_parts(bridge.get("agent"), in_card=False)
+        return await peeradmin._screen(services)
     if role == "admin":
         from awgbot.bot.handlers.admin import panel, clients, devices
         if kind == "main":

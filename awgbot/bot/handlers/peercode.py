@@ -3,31 +3,23 @@
 Код принимается только от этого аккаунта (RoleFilter) и только пока приём
 открыт; сообщение с кодом удаляется до ответа; код уходит транзитом в
 процесс открытия — бот его не хранит. Роутер стоит перед peeradmin, иначе
-текст с кодом ловил бы общий ответ роли."""
+текст с кодом ловил бы общий ответ роли.
+
+Кнопка, приглашение, «⬅️ Отмена» и команда вместо кода — над клиентом агента
+(peercodeask, регистрация — импортом ниже: команда раньше кода текстом). Сам
+код — здесь, прежним слоем: после проверки процесс открытия запускает
+исполнитель действий резерва."""
 from __future__ import annotations
 
-from aiogram import F, Router
+from aiogram import F
 from aiogram.fsm.context import FSMContext
-from aiogram.types import CallbackQuery, Message
+from aiogram.types import Message
 
-from awgbot.bot.callbacks import PeerCB
-from awgbot.bot.filters import PeerAdminFilter
-from awgbot.bot.handlers.common import call, edit
-from awgbot.bot.keyboards import reserve as rkb
+from awgbot.bot.handlers.common import call
+from awgbot.bot.handlers.peercodeask import code_cancel, code_command, code_start  # noqa: F401 — регистрация раньше кода
+from awgbot.bot.handlers.peerroutes import code as router
 from awgbot.bot.states import PeerCode
 from awgbot.bot.texts.reserve import peeradmin as pt
-
-router = Router(name="peercode")
-router.message.filter(PeerAdminFilter())                  # только код в состоянии PeerCode
-router.callback_query.filter(PeerAdminFilter())
-
-
-@router.message(PeerCode.value, F.text.startswith("/"))
-async def code_command(message: Message, state: FSMContext, services, **_):
-    """Команда вместо кода (/start, передумал): ввод закрыт, экран роли — попытка не в счёт."""
-    await state.clear()
-    text, markup = await _role_screen(services)
-    await message.answer(text, reply_markup=markup)
 
 
 @router.message(PeerCode.value, F.text)
@@ -62,25 +54,3 @@ async def code_text(message: Message, state: FSMContext, services, **_):
 async def _role_screen(services):
     from awgbot.bot.handlers.peeradmin import _screen
     return await _screen(services)
-
-
-@router.callback_query(PeerCB.filter(F.action == "code"))
-async def code_start(cb: CallbackQuery, state: FSMContext, services, **_):
-    d = await call(services.reserve_code_prompt_data)
-    window = await call(services.reserve_code_window)
-    if not window.get("open"):
-        await cb.answer("Приём кода закрыт — переезд не нужен или идёт сам", show_alert=True)
-        return
-    await state.set_state(PeerCode.value)
-    await edit(cb, pt.code_prompt(d), rkb.peer_code_cancel())   # на месте экрана роли, не вторым сообщением
-    await state.update_data(prompt=[cb.message.chat.id, cb.message.message_id])
-    await cb.answer()
-
-
-@router.callback_query(PeerCB.filter(F.action == "code_cancel"))
-async def code_cancel(cb: CallbackQuery, state: FSMContext, services, role: str = "peer_admin", **_):
-    await state.clear()
-    d = await call(services.reserve_peer_admin_summary)
-    await edit(cb, pt.screen(d), rkb.peer_admin(code_needed=bool(d.get("code_needed")), has_client=bool(d.get("has_client")),
-                                                in_card=(role == "admin")))
-    await cb.answer()

@@ -27,9 +27,11 @@ from awgbot.bot.handlers.settings.reserve import accept as acc_h
 from awgbot.bot.handlers.settings.reserve import card as card_h
 from awgbot.bot.handlers.settings.reserve import events as ev
 from awgbot.bot.handlers.settings.reserve import invite as inv_h
+from awgbot.bot.handlers.settings.reserve import views as views_h
 from awgbot.bot.texts.reserve import pairing as pt
 from awgbot.common import config, settings
 from awgbot.runtime import pairlink
+from tests.botagent import Thin
 from tests.conftest import FakeCallback, FakeMessage, FakeState, last_screen
 from tests.integration import _reserve_common as rc
 from tests.integration._reserve_common import Acceptor, Inviter
@@ -62,6 +64,12 @@ def _nav(fake_bot) -> FakeMessage:
 
 def _cb(nav, fake_bot) -> FakeCallback:
     return FakeCallback(message=nav, user_id=ADMIN, bot=fake_bot)
+
+
+def _thin(services) -> Thin:
+    """Обработчик над клиентом агента — от администратора, которого знает агент."""
+    services.ensure_admin_client()
+    return Thin(services, ADMIN, role="admin")
 
 
 def _labels(markup) -> list[str]:
@@ -120,7 +128,7 @@ async def test_enter_code_before_the_reserve_connects_is_an_alert(services, ui, 
     await inv_h.invite(_cb(nav, fake_bot), services, FakeState())
     cb = _cb(nav, fake_bot)
     state = FakeState()
-    await inv_h.code_ask(cb, RsvCB(action="code", pid=services.reserve_invite()["id"]), services, state)
+    await _thin(services)(views_h.code_ask, cb, RsvCB(action="code", pid=services.reserve_invite()["id"]), state=state)
     assert cb.answers[-1] == (pt.CODE_WAIT, True) and await state.get_state() is None
 
 
@@ -128,7 +136,7 @@ async def test_three_wrong_codes_close_the_invitation_and_drop_the_link(services
     nav, acc = await _invited_and_connected(services, ui, fake_bot)
     state = FakeState()
     cb = _cb(nav, fake_bot)
-    await inv_h.code_ask(cb, RsvCB(action="code", pid=services.reserve_invite()["id"]), services, state)
+    await _thin(services)(views_h.code_ask, cb, RsvCB(action="code", pid=services.reserve_invite()["id"]), state=state)
     assert await state.get_state() == "ReserveInviteCode:value"
     wrong = "AAAAAA" if acc.code != "AAAAAA" else "BBBBBB"
     answers = []
@@ -147,7 +155,7 @@ async def test_three_wrong_codes_close_the_invitation_and_drop_the_link(services
 async def test_a_malformed_code_asks_again_and_keeps_the_input(services, ui, fake_bot):
     nav, _acc = await _invited_and_connected(services, ui, fake_bot)
     state = FakeState()
-    await inv_h.code_ask(_cb(nav, fake_bot), RsvCB(action="code"), services, state)
+    await _thin(services)(views_h.code_ask, _cb(nav, fake_bot), RsvCB(action="code"), state=state)
     msg = FakeMessage(text="K7F", chat_id=ADMIN, user_id=ADMIN, bot=fake_bot)
     await inv_h.code_received(msg, services, state)
     assert msg.sent[-1][1] == pt.CODE_FORMAT and await state.get_state() == "ReserveInviteCode:value"
@@ -157,7 +165,7 @@ async def test_a_malformed_code_asks_again_and_keeps_the_input(services, ui, fak
 async def test_the_right_code_is_accepted(services, ui, fake_bot):
     nav, acc = await _invited_and_connected(services, ui, fake_bot)
     state = FakeState()
-    await inv_h.code_ask(_cb(nav, fake_bot), RsvCB(action="code"), services, state)
+    await _thin(services)(views_h.code_ask, _cb(nav, fake_bot), RsvCB(action="code"), state=state)
     msg = FakeMessage(text=acc.code, chat_id=ADMIN, user_id=ADMIN, bot=fake_bot)
     await inv_h.code_received(msg, services, state)
     assert "Код верный" in msg.sent[-1][1] and services.reserve_invite()["state"] == "accepted"
@@ -185,7 +193,7 @@ async def test_enter_code_under_a_previous_invitation_is_an_alert_and_opens_no_i
     state = FakeState()
     cb = _cb(nav, fake_bot)
     live = services.reserve_invite()["id"]
-    await inv_h.code_ask(cb, RsvCB(action="code", pid=live + "x"), services, state)
+    await _thin(services)(views_h.code_ask, cb, RsvCB(action="code", pid=live + "x"), state=state)
     assert cb.answers[-1] == (pt.CODE_GONE, True), cb.answers
     assert await state.get_state() is None, "кнопка прежнего приглашения открыла ввод кода"
     assert services.reserve_invite()["id"] == live and services.reserve_invite()["attempts"] == 0
@@ -364,7 +372,7 @@ async def test_the_return_lever_flips_and_every_reader_sees_the_same_mode(servic
 
 async def test_the_emergency_screen_without_a_pair_has_no_code_buttons(services, ui, fake_bot):
     nav = _nav(fake_bot)
-    await card_h.emergency(_cb(nav, fake_bot), services)
+    await _thin(services)(views_h.emergency, _cb(nav, fake_bot))
     text, labels = last_screen(nav)
     assert "Кода нет" in text and labels == ["⬅️ Назад"]
 
@@ -431,7 +439,7 @@ async def test_the_code_message_offers_mail_only_with_a_mailbox_and_the_button_s
 async def test_new_code_asks_first_and_changes_nothing_yet(services, paired, fake_bot):
     before = services.reserve_code()
     nav = _nav(fake_bot)
-    await card_h.new_code_ask(_cb(nav, fake_bot), services)
+    await _thin(services)(views_h.new_code_ask, _cb(nav, fake_bot))
     text, labels = last_screen(nav)
     assert labels and labels[0].startswith("⬅️"), "«Отмена» не первая в диалоге смены кода"
     assert services.reserve_code() == before and services.reserve_keys()["m_gen"] == 1, "код сменён без подтверждения"

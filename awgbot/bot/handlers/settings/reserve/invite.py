@@ -1,6 +1,6 @@
 """invite.py — приглашение в пару (пригласивший): «📤 Пригласить» — строка в
-живом сообщении (Т-Р2); «✏️ Ввести код» — приглашение кода (Т-Р7), приём,
-попытки; «⬅️ Отменить». Сообщение приглашения — обычное сообщение, не живое
+живом сообщении (Т-Р2); приём кода (Т-Р7) и попытки; «⬅️ Отменить». Кнопка
+«✏️ Ввести код» — над агентом (views). Сообщение приглашения — обычное сообщение, не живое
 меню: его правит ход сопряжения."""
 from __future__ import annotations
 
@@ -59,24 +59,6 @@ async def _foreign_invite(callback_data: RsvCB, services) -> bool:
         return False
     st = await call(services.reserve_invite)
     return str(st.get("id") or "") != pid
-
-
-@router.callback_query(RsvCB.filter(F.action == "code"))
-async def code_ask(cb: CallbackQuery, callback_data: RsvCB, services, state: FSMContext):
-    if await _foreign_invite(callback_data, services):
-        await cb.answer(pt.CODE_GONE, show_alert=True)     # кнопка под сообщением прежнего приглашения
-        return
-    res = await call(services.reserve_pair_wait)
-    if res == "gone":
-        await cb.answer(pt.CODE_GONE, show_alert=True)
-        return
-    if res == "wait":
-        await cb.answer(pt.CODE_WAIT, show_alert=True)
-        return
-    await state.set_state(ReserveInviteCode.value)
-    await state.update_data(rsv_pid=callback_data.pid)
-    await ask_next(cb.message, services, state, pt.CODE_PROMPT, rkb.code_prompt())
-    await cb.answer()
 
 
 @router.message(ReserveInviteCode.value, F.text)

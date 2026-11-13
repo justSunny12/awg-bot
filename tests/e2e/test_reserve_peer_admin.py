@@ -19,7 +19,7 @@ import inspect
 import pytest
 from aiogram.types import Chat, Message, User
 
-from tests.botagent import access_of
+from tests.botagent import Thin, access_of
 from awgbot.agent import access_cache
 from awgbot.common import config
 from tests.conftest import FakeCallback, FakeMessage
@@ -174,7 +174,7 @@ async def test_start_shows_the_role_screen_and_marks_the_bot_opened(services, rs
     rc.pair_as_inviter(services, rsv)
     monkeypatch.setattr(services, "server_ok", lambda: True)
     msg = FakeMessage(text="/start", chat_id=PEER_ADMIN, user_id=PEER_ADMIN, bot=fake_bot)
-    await peeradmin.start(msg, services)
+    await Thin(services, PEER_ADMIN, role="peer_admin")(peeradmin.start, msg)
     text, markup = msg.sent[-1][1], msg.sent[-1][2]
     assert "Ты — администратор «Beta»" in text and "управлять «Alpha» отсюда нельзя" in text
     labels = [b.text for row in markup.inline_keyboard for b in row]
@@ -188,5 +188,5 @@ async def test_refresh_redraws_in_place(services, rsv, fake_bot, monkeypatch):
     monkeypatch.setattr(services, "server_ok", lambda: True)
     nav = FakeMessage(chat_id=PEER_ADMIN, user_id=PEER_ADMIN, bot=fake_bot)
     cb = FakeCallback(message=nav, user_id=PEER_ADMIN, bot=fake_bot)
-    await peeradmin.refresh(cb, services)
+    await Thin(services, PEER_ADMIN, role="peer_admin")(peeradmin.refresh, cb)
     assert [s[0] for s in nav.sent] == ["edit_text"] and cb.answers[-1][0] == "Обновлено"

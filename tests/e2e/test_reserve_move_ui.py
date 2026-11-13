@@ -102,6 +102,7 @@ def _toast(calls):
 @pytest.fixture()
 def ui(mv, make_active_client):
     make_active_client(name="Админ", tg_id=ADMIN, device_limit=0)
+    mv.svc.ensure_admin_client()                     # администратор, которого знает агент: раздел читает он
     mv.run = _Run(mv.svc)
     return mv
 

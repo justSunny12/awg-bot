@@ -44,6 +44,10 @@ async def _screen(sec: str, services, key: str = "", *, bot=None, chat_id: int =
         if config.GUEST:
             from .reserve.guest import guest_screen
             return await guest_screen(services)
+        from awgbot.bot.screens import bridge
+        if bridge.get("agent") is not None:            # над агентом; вне события — прежняя сборка
+            from awgbot.bot.screens import reserve as rs
+            return await rs.screen(bridge.get("agent"), bridge.get("bot"))
         from .reserve.card import reserve_screen
         return await reserve_screen(services)
     if sec == "srv":

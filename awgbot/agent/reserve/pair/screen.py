@@ -56,6 +56,14 @@ def reserve_section_data(self) -> dict:
             "accepting": live and inv.get("role") == "acceptor"}
 
 def reserve_card_data(self) -> dict:
+    """Данные карточки пары целиком: карточка без двух блоков (`reserve_card_view`), строка DNS-записи
+    и блок голосов. Эти два блока собраны отдельно, потому что их сборщики пишут при чтении: свой
+    адрес резолвом запоминается в состоянии записи, а ключи голосования, впервые сошедшиеся у всех,
+    — отметкой «подтверждены»; чтение договора их не берёт."""
+    return {**self.reserve_card_view(), "dns": self.reserve_dns_screen_data(), "quorum": self._quorum_card_safe()}
+
+def reserve_card_view(self) -> dict:
+    """Карточка пары без строки DNS-записи и блока голосов — ничего не пишет."""
     peer = self.reserve_peer() or {}
     ps = self.reserve_peer_state()
     dirs = self.reserve_directions()
@@ -76,7 +84,6 @@ def reserve_card_data(self) -> dict:
             "in_since": str(self.rsv_get("rsv_in").get("taken_at") or self.rsv_get("rsv_in").get("since") or ""),
             "in_relay_until": str(self.rsv_get("rsv_in").get("relay_until") or ""),
             "out_relay_until": str(out.get("relay_until") or ""), "out_step": str(out.get("step") or ""),
-            "dns": self.reserve_dns_screen_data(),
             "gw_links": self.reserve_gateway_views(),
             "auto_block": str(self.rsv_get("rsv_view").get("auto_block") or ""),
             "code_open": bool(self.reserve_code_window()["open"]),
@@ -93,7 +100,6 @@ def reserve_card_data(self) -> dict:
             "in_keep": self.reserve_in_keep(),
             # гостевой экземпляр только читает (эпоху после него взяла основа) и можно ли вернуть ему запись
             "in_ro": self.reserve_guest_ro_view(), "in_rearm": not self.reserve_guest_rearm_check(),
-            "quorum": self._quorum_card_safe(),
             "pult": self.reserve_pult_view(),               # Telegram моего бота здесь, пользователи у резерва
             "peer_pult": bool(self.reserve_hosting() and self.reserve_pult_hold_why())}   # …и наоборот
 

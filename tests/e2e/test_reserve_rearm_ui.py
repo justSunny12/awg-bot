@@ -60,6 +60,7 @@ class _Srv:
 @pytest.fixture()
 def ui(mv, make_active_client, monkeypatch):
     make_active_client(name="Админ", tg_id=int(config.ADMIN_ID), device_limit=0)
+    mv.svc.ensure_admin_client()                     # администратор, которого знает агент: раздел читает он
     mv.run = _Run(mv.svc)
     mv.svc.reserve_set_in("serving", taken_at=AT)
     mv.svc.reserve_guest_ro_in({"e": 7, "at": AT})

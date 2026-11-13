@@ -1,49 +1,29 @@
-"""peeradmin.py — роль админа второго сервера: экран Т-РН1 по /start и
-«🔄 Обновить», «🙈 Скрыть». Ни одного обработчика, пишущего в данные этого
-сервера: роль — только чтение сведений о паре; ввод аварийного кода, пока
-открыто окно кода, — в peercode.py (его роутер стоит перед этим). Роутер —
-только под RoleFilter("peer_admin")."""
+"""peeradmin.py — роль админа второго сервера: роутер роли, экран Т-РН1 прежней сборкой (вне события
+и для итога ввода кода в peercode.py) и «👤 Меню пользователя». Ни одного обработчика, пишущего в
+данные этого сервера: роль — только чтение сведений о паре; ввод аварийного кода, пока открыто окно
+кода, — в peercode.py (его роутер стоит перед этим). Роутер — только под RoleFilter("peer_admin").
+
+/start, любой текст и «🔄 Обновить» — над клиентом агента (peerscreen, регистрация — импортом ниже, на
+прежнем месте). «👤 Меню пользователя» остаётся здесь: профиль прежнего вида, запись охраны входа о
+сессии пользователя и главная пользователя у реестра экранов — прежним путём.
+"""
 from __future__ import annotations
 
-from aiogram import F, Router
-from aiogram.filters import CommandStart
-from aiogram.types import CallbackQuery, Message
+from aiogram import F
+from aiogram.types import CallbackQuery
 
 from awgbot.bot.callbacks import PeerCB
-from awgbot.bot.filters import PeerAdminFilter, RoleFilter
-from awgbot.bot.handlers.common import call, edit
+from awgbot.bot.handlers.common import call
 from awgbot.bot.keyboards import reserve as rkb
+from awgbot.bot.handlers.peerroutes import role as router
+from awgbot.bot.handlers.peerscreen import any_text, refresh, start  # noqa: F401 — регистрация раньше «👤 Меню пользователя»
 from awgbot.bot.texts.reserve import peeradmin as pt
-
-router = Router(name="peeradmin")
-router.message.filter(RoleFilter("peer_admin"))
-router.callback_query.filter(PeerAdminFilter())
 
 
 async def _screen(services, role: str = "peer_admin"):
     d = await call(services.reserve_peer_admin_summary)
     return pt.screen(d), rkb.peer_admin(code_needed=bool(d.get("code_needed")), has_client=bool(d.get("has_client")),
                                         in_card=(role == "admin"))
-
-
-@router.message(CommandStart())
-async def start(message: Message, services, **_):
-    await call(services.reserve_peer_admin_opened, int(message.from_user.id))   # писать можно этому аккаунту
-    text, markup = await _screen(services)
-    await message.answer(text, reply_markup=markup)
-
-
-@router.message(F.text)
-async def any_text(message: Message, services, **_):
-    text, markup = await _screen(services)
-    await message.answer(text, reply_markup=markup)
-
-
-@router.callback_query(PeerCB.filter(F.action == "refresh"))
-async def refresh(cb: CallbackQuery, services, role: str = "peer_admin", **_):
-    text, markup = await _screen(services, role)
-    await edit(cb, text, markup)
-    await cb.answer("Обновлено")
 
 
 @router.callback_query(PeerCB.filter(F.action == "client"))

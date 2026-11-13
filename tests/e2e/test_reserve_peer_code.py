@@ -19,6 +19,7 @@ import pytest
 from awgbot.bot.states import PeerCode
 from awgbot.runtime import rsvactions
 from awgbot.util import rsvkeys
+from tests.botagent import Thin
 from tests.conftest import FakeCallback, FakeMessage, FakeState
 from tests.integration import _reserve_common as rc
 from tests.integration._reserve_vote_common import PEER_ADMIN, Cand, box, code_window_by_decision, code_window_outside
@@ -74,12 +75,12 @@ async def test_the_role_screen_offers_the_code_only_while_the_candidate_holds_th
     c = Cand(box)
     c.tick()
     msg = FakeMessage(text="/start", chat_id=PEER_ADMIN, user_id=PEER_ADMIN, bot=fake_bot)
-    await peeradmin.start(msg, box.s)
+    await Thin(box.s, PEER_ADMIN, role="peer_admin")(peeradmin.start, msg)
     assert "🔑 Ввести аварийный код" not in _labels(msg.sent[-1][2]), "кнопка кода без окна кода"
     assert "Отправь аварийный код" not in msg.sent[-1][1]
     opener(c)
     msg = FakeMessage(text="/start", chat_id=PEER_ADMIN, user_id=PEER_ADMIN, bot=fake_bot)
-    await peeradmin.start(msg, box.s)
+    await Thin(box.s, PEER_ADMIN, role="peer_admin")(peeradmin.start, msg)
     assert "🔑 Ввести аварийный код" in _labels(msg.sent[-1][2]), "окно кода открыто, а на экране роли нет кнопки кода"
     assert "Голосов для автоматического переезда не хватает. Отправь аварийный код" in msg.sent[-1][1], msg.sent[-1][1]
 
@@ -88,7 +89,7 @@ async def test_the_button_with_the_window_closed_is_an_alert_and_no_input(box, f
     from awgbot.bot.handlers import peercode
     nav = FakeMessage(chat_id=PEER_ADMIN, user_id=PEER_ADMIN, bot=fake_bot)
     cb, st = FakeCallback(message=nav, user_id=PEER_ADMIN, bot=fake_bot), FakeState()
-    await peercode.code_start(cb, st, box.s)
+    await Thin(box.s, PEER_ADMIN, role="peer_admin")(peercode.code_start, cb, st)
     assert cb.answers and cb.answers[-1][1] is True and "закрыт" in cb.answers[-1][0]
     assert await st.get_state() is None and not nav.sent, "ввод кода открыт вне Н4"
 
@@ -97,7 +98,7 @@ async def test_the_button_in_h4_asks_for_the_code_with_cancel(h4, fake_bot):
     from awgbot.bot.handlers import peercode
     nav = FakeMessage(chat_id=PEER_ADMIN, user_id=PEER_ADMIN, bot=fake_bot)
     cb, st = FakeCallback(message=nav, user_id=PEER_ADMIN, bot=fake_bot), FakeState()
-    await peercode.code_start(cb, st, h4.s)
+    await Thin(h4.s, PEER_ADMIN, role="peer_admin")(peercode.code_start, cb, st)
     assert await st.get_state() == PeerCode.value.state
     kind, text, markup = nav.sent[-1]
     assert kind == "edit_text" and "Отправь аварийный код" in text and "будет удалено сразу" in text, \
@@ -111,7 +112,7 @@ async def test_cancel_returns_to_the_role_screen(h4, fake_bot):
     nav = FakeMessage(chat_id=PEER_ADMIN, user_id=PEER_ADMIN, bot=fake_bot)
     cb, st = FakeCallback(message=nav, user_id=PEER_ADMIN, bot=fake_bot), FakeState()
     await st.set_state(PeerCode.value)
-    await peercode.code_cancel(cb, st, h4.s)
+    await Thin(h4.s, PEER_ADMIN, role="peer_admin")(peercode.code_cancel, cb, st)
     assert await st.get_state() is None
     assert nav.sent[-1][0] == "edit_text" and "Ты — администратор «Beta»" in nav.sent[-1][1]
     assert "🔑 Ввести аварийный код" in _labels(nav.sent[-1][2])
@@ -151,7 +152,7 @@ async def test_a_command_instead_of_the_code_closes_the_input_without_a_try(h4, 
     msg = FakeMessage(text="/start", chat_id=PEER_ADMIN, user_id=PEER_ADMIN, bot=fake_bot)
     st = FakeState()
     await st.set_state(PeerCode.value)
-    await peercode.code_command(msg, st, h4.s)
+    await Thin(h4.s, PEER_ADMIN, role="peer_admin")(peercode.code_command, msg, st)
     assert await st.get_state() is None
     assert "Ты — администратор «Beta»" in msg.sent[-1][1] and "🔑 Ввести аварийный код" in _labels(msg.sent[-1][2])
     assert not h4.launched and not h4.s._code_tries(dict(h4.s.rsv_get("rsv_view").get("code") or {}))
@@ -161,7 +162,7 @@ async def test_after_the_result_the_role_screen_comes_back_in_place_of_the_promp
     from awgbot.bot.handlers import peercode
     nav = FakeMessage(chat_id=PEER_ADMIN, user_id=PEER_ADMIN, bot=fake_bot)
     cb, st = FakeCallback(message=nav, user_id=PEER_ADMIN, bot=fake_bot), FakeState()
-    await peercode.code_start(cb, st, h4.s)
+    await Thin(h4.s, PEER_ADMIN, role="peer_admin")(peercode.code_start, cb, st)
     msg = FakeMessage(text=CODE, chat_id=PEER_ADMIN, user_id=PEER_ADMIN, bot=fake_bot)
     await peercode.code_text(msg, st, h4.s)
     edits = [r for r in fake_bot.records if r[0] == "edit_message_text"]

@@ -409,7 +409,18 @@ POLICY: Final[Mapping[str, Rule]] = {
     "reserve.pult": Rule(anyone=True, via=_CHAT),
     "reserve.after_version": _OWN,
     "reserve.quorum_pause": _OWN,
-    "reserve.main_status": _OWN,
+    # строка главной и экраны «🛟 Резерв» — администратору, как прежние, и только из чата бота (терминал их не
+    # показывал); экран роли и приглашение кода — и администратору второго сервера (общий администратор
+    # обоих видит экран роли разделом своего «🛟 Резерв»)
+    "reserve.main_status": Rule(roles=ADMINS, via=_CHAT),
+    "reserve.unpaired": Rule(roles=ADMINS, via=_CHAT),
+    "reserve.card": Rule(roles=ADMINS, via=_CHAT),
+    "reserve.emergency": Rule(roles=ADMINS, via=_CHAT),
+    "reserve.pairing": Rule(roles=ADMINS, via=_CHAT),
+    "reserve.self_admin": Rule(roles=ADMINS, via=_CHAT),
+    "reserve.peer_admin": Rule(roles=STAFF, via=_CHAT),
+    "reserve.code_prompt": Rule(roles=STAFF, via=_CHAT),
+    "reserve.peer_admin_opened": Rule(roles=frozenset({"peer_admin"}), via=_CHAT),
     "reserve.gw_sections": _OWN,
     "reserve.gw_snapshot_in": _OWN,
     "reserve.after_gateway_change": _OWN,
