@@ -11,7 +11,8 @@ from typing import TYPE_CHECKING, Any, Callable
 
 from awgbot.agent.slots.chan._ports import Gw
 from awgbot.agent.slots.chan.live import CFG_ENV_ERR, CFG_LINK_ERR, CFG_UPLINK_ERR, key, log
-from awgbot.common import idwire, wgconf
+from awgbot.agent.slots import _srvep
+from awgbot.common import idwire, srvaddr, wgconf
 from awgbot.common.gwchan import gwcfg, id1
 
 if TYPE_CHECKING:
@@ -57,8 +58,10 @@ def link_conf(c: "Chan", gw: Gw, got_env: Rec) -> str:
         link_error_set(c, gw.id, f"исходный файл не прочитан: {e}")
         return ""
     # собственный адрес сервера (network.self_host), если задан: адрес для
-    # пользователей при паре переезжает на резерв, линк шлюза — нет
-    host = c.p.host.own_host() or conf.get("Peer", "Endpoint").rpartition(":")[0]
+    # пользователей при паре переезжает на резерв, линк шлюза — нет. Шлюз слота дошёл до
+    # сервера по другому адресу (сервер сменил адрес, записанный ещё прежний) — адрес шлюза:
+    # иначе документ вернул бы его линк на мёртвый адрес
+    host = _srvep.host(c, gw.id) or c.p.host.own_host() or conf.get("Peer", "Endpoint").rpartition(":")[0]
     wgconf.set_value(conf, "Peer", "Endpoint", f"{host}:{c.p.host.live_port(gw)}")
     want = wgconf.allowed_ips_want(client_subnet=got_env["CLIENT_SUBNET"], link_cidr=gw.link_cidr,
                                    peer_nets=got_env["PEER_LAN_NETS"].split())
@@ -236,14 +239,22 @@ def desired(c: "Chan", gw: Gw) -> Rec:
 
 
 def quorum_safe(c: "Chan", gw: Gw) -> Rec | None:
-    """Раздел `quorum` — у сервера с парой и шлюза в составе линии."""
+    """Раздел `quorum` — у сервера с парой и шлюза в составе линии. Зонд шлюза к серверу (`h`)
+    стучится туда же, куда его линк: адрес, по которому шлюз слота дошёл до сервера, — и в его
+    `Endpoint`; зонд к клону (`r`) смотрит на второй сервер и не трогается."""
     if not c.p.hooks.has("gwcfg_quorum"):
         return None
     try:
-        return c.p.reserve.quorum(gw)
+        sec = c.p.reserve.quorum(gw)
     except Exception as e:                            # noqa: BLE001
         log.warning("документ конфигурации: слот %s, раздел quorum не собрался: %s", gw.id, e)
         return None
+    if not sec:
+        return sec
+    ip, probes = _srvep.host(c, gw.id), sec.get("probes")
+    if not ip or not isinstance(probes, dict) or not probes.get("h"):
+        return sec
+    return {**sec, "probes": {**probes, "h": srvaddr.with_host(str(probes["h"]), ip)}}
 
 
 def reserve_safe(c: "Chan", gw: Gw) -> Rec | None:

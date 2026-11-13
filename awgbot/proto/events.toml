@@ -1339,12 +1339,14 @@ peer = "server"
 since = "moment"
 
 [evt_reservePair_own_address_differs]
+variants = ["pair", "gateway"]          # кто видит этот сервер с другого адреса: второй сервер пары (`peer`) или шлюз (`gateway`)
 audience = ["admin"]
 urgency = "silent"
 ttl = "none"
-once = "state:rsv_view"
+once = "state:rsv_view"                 # отметка одна на адрес: пара и шлюзы об одном адресе дважды не говорят
 [evt_reservePair_own_address_differs.fields]
-peer = "server"
+peer = "server?"
+gateway = "slot?"
 seen = "str"
 own = "str"
 [evt_reservePair_own_address_differs.sample]

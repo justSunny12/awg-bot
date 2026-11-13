@@ -79,7 +79,9 @@ OLD = {
     (ev.evt_reservePair_gateway_link_down, ""): lambda x: rn.gateway_reserve_down(_gw(x), x["peer"], x["since"]),
     (ev.evt_reservePair_gateway_link_up, ""): lambda x: rn.gateway_reserve_up(_gw(x), x["peer"]),
     (ev.evt_reservePair_gateways_all_down, ""): lambda x: rn.gateways_reserve_all_down(x["peer"], x["since"]),
-    (ev.evt_reservePair_own_address_differs, ""): lambda x: rn.own_address_differs(x["peer"], x["seen"], x["own"]),
+    (ev.evt_reservePair_own_address_differs, "pair"): lambda x: rn.own_address_differs(x["peer"], x["seen"], x["own"]),
+    (ev.evt_reservePair_own_address_differs, "gateway"):
+        lambda x: rn.own_address_differs_gateway(_gw(x), x["seen"], x["own"]),
     (ev.evt_reservePair_paired, ""): lambda x: bn.linked(x["peer"], x["bot"]),
     (ev.evt_reservePair_peer_address_changed, ""): lambda x: rn.peer_address_changed(x["peer"], x["addr"]),
     (ev.evt_reservePair_peer_down, ""): lambda x: rn.peer_down(x["peer"], x["since"]),

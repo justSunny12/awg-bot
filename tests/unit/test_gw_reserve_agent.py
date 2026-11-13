@@ -287,7 +287,8 @@ def test_hello_is_ready_at_once_and_carries_only_the_slot_and_caps(gw, host):
     """Ждать «первого взгляда на основу» больше не нужно: взгляд — `qview` зонда
     первым словом сессии, hello — только слот и возможности."""
     body = gw.reserve_guest_hello_body()
-    assert body == {"slot": 1, "caps": ["rsv1", "quo1", "rsvtg1"]}, body   # quo1 — кворум, rsvtg1 — Telegram через awgrsv
+    # quo1 — кворум, rsvtg1 — Telegram через awgrsv, addr1 — слово `addr` (адрес сервера AWG глазами резерва)
+    assert body == {"slot": 1, "caps": ["rsv1", "quo1", "rsvtg1", "addr1"]}, body
     pairproto.check(pairproto.GUEST_PROTO, "hello", body | {"nonce": ""}, pairproto.GATEWAY)
 
 

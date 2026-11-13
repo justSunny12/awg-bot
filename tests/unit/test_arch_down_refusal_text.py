@@ -50,7 +50,7 @@ DETAIL_TEXTS = 35                                       # `detail=str(…)` и `
 CYRILLIC_RESULTS = {"awgbot/agent/(корень)": 4, "awgbot/agent/backups": 20, "awgbot/agent/blocks": 1,
                     "awgbot/agent/channels": 11, "awgbot/agent/configs": 2, "awgbot/agent/devices": 4,
                     "awgbot/agent/gw": 72, "awgbot/agent/identity": 3, "awgbot/agent/kernel": 60,
-                    "awgbot/agent/migration": 13, "awgbot/agent/reserve": 362, "awgbot/agent/routing": 22,
+                    "awgbot/agent/migration": 13, "awgbot/agent/reserve": 363, "awgbot/agent/routing": 22,
                     "awgbot/agent/slots": 54, "awgbot/agent/subscription": 4, "awgbot/agent/traffic": 2,
                     "awgbot/agent/updates": 29, "awgbot/agent/users": 3}
 

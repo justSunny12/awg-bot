@@ -68,6 +68,10 @@ class Reserve(Protocol):
     def snapshot(self) -> Rec | None: ...
     def quorum_snapshot(self) -> Rec | None: ...
 
+    def srv_ep(self) -> str:
+        """Адрес, на котором ядро держит линк с сервером AWG по свежему рукопожатию; пусто —
+        линк не свежий или не узнать."""
+
 
 class Channel(Protocol):
     online: bool

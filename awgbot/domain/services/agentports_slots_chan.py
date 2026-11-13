@@ -87,6 +87,9 @@ class _Slots:
         from awgbot.domain.services.gateway_link import slotkeys
         return [slotkeys.key(name, slot) for name in slotkeys.names(when=when, part=part)]
 
+    def channel_touch(self) -> None:
+        self._s._channel_touch()
+
 
 class _Mail:
     def __init__(self, services) -> None:
@@ -103,6 +106,12 @@ class _Reserve:
 
     def snapshot_in(self, slot: int, quo) -> None:
         self._r.snapshot_in(slot, quo)
+
+    def address_seen(self, gateway: dict, seen: str, own: str) -> None:
+        # отметка «сказано» — одна на адрес с наблюдением второго сервера пары: её ведёт тело резерва
+        said = getattr(self._s, "reserve_self_seen_in", None)
+        if said is not None:
+            said(seen, "", gateway=gateway, own=own)
 
     def section(self, gw):
         return self._r.section(gw)
@@ -146,9 +155,15 @@ class _DbUpdates:
         self._db.set_state(slotkeys.key(fleet_state._FLEET_SLOT_KEY, slot), "")
 
 
+_OWN_IP_TTL = 600.0            # с: разрешённый собственный адрес помнится
+_OWN_IP_RETRY = 60.0           # с: после неудачи имя не спрашивается снова
+_OWN_IP_TIMEOUT = 3.0          # с: потолок разрешения имени
+
+
 class _Host:
     def __init__(self, services) -> None:
         self._s = services
+        self._own_ip: tuple[str, str, float] | None = None    # (имя, адрес, когда) — последнее разрешение
 
     def link_source(self, link_if: str) -> str:
         # конфиги линка читает прежний пакет: тесты подменяют `open` его модуля
@@ -162,6 +177,27 @@ class _Host:
     def own_host(self) -> str:
         from awgbot.domain.services.gwchannel import cfg
         return cfg._own_host()
+
+    def own_ip(self) -> str:
+        # имя разрешается системным резолвером с потолком; ответ помнится (свой адрес меняется редко),
+        # неудача — недолго: вопрос задаётся на каждый снимок шлюза
+        import ipaddress
+        import time
+        from awgbot.util import nets
+        host = self.own_host()
+        try:
+            return str(ipaddress.IPv4Address(host))
+        except ValueError:
+            pass
+        if not host:
+            return ""
+        now = time.monotonic()
+        had = self._own_ip
+        if had is not None and had[0] == host and now - had[2] < (_OWN_IP_TTL if had[1] else _OWN_IP_RETRY):
+            return had[1]
+        ip = str(nets.resolve4(host, _OWN_IP_TIMEOUT) or "")
+        self._own_ip = (host, ip, now)
+        return ip
 
     def hostname(self) -> str:
         from awgbot.domain.services.gwchannel import cfg
@@ -305,6 +341,13 @@ class _Site:
 
     def guest(self) -> bool:
         return bool(config.GUEST)
+
+    def on_host_change(self, changed) -> None:
+        # реакция настроек: срабатывает и на перечитывание файла наблюдателем, и на запись операцией
+        def hook(_key, _value) -> None:
+            changed()
+        settings.on_change("app.network.self_host", hook)
+        settings.on_change("app.network.server_host", hook)
 
 
 class _Hooks:

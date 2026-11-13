@@ -5,7 +5,8 @@
 связи с резервом (`watch`), гостевой канал (`vote`), кворум — раздел и зонды
 (`quorum_doc`), диск голосующего (`quorum_disk`), взгляд, панель и снимок
 (`quorum_view`), такт голосующего и слова кандидата (`quorum`), факт записи у
-авторитетного сервера (`record`), перерезолв аплинка (`uplink`). Здесь они
+авторитетного сервера (`record`), перерезолв аплинка (`uplink`); проба адреса
+сервера AWG по подсказке резерва — своим объектом с памятью (`srvaddr`). Здесь они
 собраны в класс: что части берут у хоста и соседей — порты конструктора
 (`_ports.Ports`), события — очередь сборки, память процесса — поля объекта.
 
@@ -18,8 +19,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Final
 
-from awgbot.agent.gw.reserve import (notes, quorum, quorum_disk, quorum_doc, quorum_view, record, section, uplink,
-                                     vote, watch)
+from awgbot.agent.gw.reserve import (notes, quorum, quorum_disk, quorum_doc, quorum_view, record, section, srvaddr,
+                                     uplink, vote, watch)
 from awgbot.agent.gw.reserve._ports import Events, Ports
 from awgbot.common import livestep
 from awgbot.common.quorum.voter import Voter
@@ -55,6 +56,8 @@ class GwReserve:
         self._quo_guest_session: int | None = None            # номер сессии гостевого канала (ставит исполнитель)
         self._quo_online_prev = False                         # отметка «на связи» прошлого такта
         self._quo_session_prev: int | None = None             # и номер сессии
+        # ── память процесса: проба адреса сервера AWG по подсказке резерва (правило — `srvaddr`) ──
+        self.srvaddr: Final = srvaddr.SrvAddr(srvaddr.LinkHost(self))
 
     # ── файлы состояния ─────────────────────────────────────────────────────
     _read = section._read

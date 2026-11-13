@@ -246,15 +246,22 @@ def gwcfg_quorum(self, gw) -> dict | None:
 # ── свои интерфейсы зондов ──────────────────────────────────────────────
 def reserve_quorum_probe_ifaces(self) -> dict:
     """Какие интерфейсы зондов должны стоять у меня: имя → {conf, l, target,
-    node_addr, resp, port}. К AWG второй линии — всегда, пока есть её конфиг;
+    node_addr, resp, port}. К AWG второй линии — всегда, пока есть её конфиг
+    (хост `Endpoint` — её записанный адрес или подставленный адрес линка пары);
     к своему клону — пока мои пользователи у резерва."""
     out: dict = {}
     probes = self.reserve_probes()
     side = self.reserve_quorum_side()
     peer_port = int(self.reserve_quorum_peer_line().get("port") or 0) if side else 0   # порт её ответчика (st.quo)
+    moved = getattr(self, "rsv_probeaddr", None)
     for name, rec in (probes.get("mine") or {}).items():
         conf = str(rec.get("conf") or "")
         if name.startswith("awgq") and len(name) == 6 and conf:
+            if moved is not None:
+                # вторая сторона сменила адрес, а конфиг зонда — с её записанным: зонд пробует адрес, с
+                # которого её видит линк пары (probeaddr); подстановка — здесь, иначе повтор подъёма её снял бы
+                voter = self._qvoters.get(name)
+                conf = moved.conf(name, conf, str(voter.view) if voter is not None else "new")
             out[name] = {"conf": conf, "l": name[4], "target": "h",
                          **_conf_addrs(conf, peer_port if name[4] != side else 0)}
     if side and self.reserve_quorum_leader_host() == probenet.other_side(side):
@@ -321,6 +328,9 @@ def reserve_quorum_drop(self) -> None:
         log.warning("кворум: пространство зондов не снято: %s", e)
     for k in QUORUM_PAIR_MEM:
         self.__dict__.pop(k, None)
+    moved = getattr(self, "rsv_probeaddr", None)
+    if moved is not None:
+        moved.reset()                                     # подстановка адреса своего зонда — тоже память о паре
 
 
 def _probe_conf_ok(conf: str) -> bool:

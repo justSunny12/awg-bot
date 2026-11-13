@@ -84,6 +84,10 @@ class Reserve:
     def quorum_snapshot(self):
         return self._s.quorum_snapshot() if hasattr(self._s, "quorum_snapshot") else None
 
+    def srv_ep(self) -> str:
+        probe = getattr(self._s, "srvaddr", None)
+        return str(probe.seen() or "") if probe is not None else ""
+
 
 def ports(services):
     from awgbot.agent.gw.mon.ops import Ports

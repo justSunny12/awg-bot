@@ -46,9 +46,14 @@ def _gateways_all_down(s: Shown) -> str:
     return gw.gateways_reserve_all_down(text(s, "peer"), text(s, "since"), tz=s.tz)
 
 
-@template(ev.evt_reservePair_own_address_differs)
+@template(ev.evt_reservePair_own_address_differs, variants=("pair",))
 def _own_address_differs(s: Shown) -> str:
     return pair.own_address_differs(text(s, "peer"), text(s, "seen"), text(s, "own"))
+
+
+@template(ev.evt_reservePair_own_address_differs, variants=("gateway",))
+def _own_address_differs_gateway(s: Shown) -> str:
+    return pair.own_address_differs_gateway(ref_name(s, "gateway"), text(s, "seen"), text(s, "own"))
 
 
 @template(ev.evt_reservePair_paired)

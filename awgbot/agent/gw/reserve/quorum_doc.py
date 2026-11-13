@@ -109,13 +109,17 @@ def quorum_remove(self: "GwReserve") -> None:
 # ── интерфейсы зондов и цифры лидера ────────────────────────────────────
 def quorum_probe_ifaces(self: "GwReserve") -> Rec:
     """Имя → {conf, l, target, node_addr, resp, port}: `h` всегда, `r` — пока
-    пользователи основы у резерва."""
+    пользователи основы у резерва. Конфиг `h` — из документа; пока идёт проба адреса сервера
+    AWG по подсказке резерва или адрес выучен — с этим адресом в `Endpoint`."""
     sec = self.quorum_section()
     l = str(sec.get("l") or "")
     probes = sec.get("probes") or {}
     if not l or not probes.get("h"):
         return {}
-    out = {f"awgq{l}h": {"conf": str(probes["h"]), "l": l, "target": "h", **self._conf_addrs(str(probes["h"]), sec)}}
+    # проба подсказанного адреса сервера AWG и выученный адрес — здесь, а не разовым подъёмом:
+    # повтор подъёма зондов вернул бы текст документа
+    conf_h = self.srvaddr.probe_conf(str(probes["h"]))
+    out = {f"awgq{l}h": {"conf": conf_h, "l": l, "target": "h", **self._conf_addrs(conf_h, sec)}}
     if probes.get("r") and self._primary_away():
         out[f"awgq{l}r"] = {"conf": str(probes["r"]), "l": l, "target": "r", **self._conf_addrs(str(probes["r"]), sec)}
     return out

@@ -400,7 +400,7 @@ CATALOG: Final[Mapping[str, tuple[str, ...]]] = {
     evt_reservePair_gateway_link_down: (),
     evt_reservePair_gateway_link_up: (),
     evt_reservePair_gateways_all_down: (),
-    evt_reservePair_own_address_differs: (),
+    evt_reservePair_own_address_differs: ("pair", "gateway"),
     evt_reservePair_paired: (),
     evt_reservePair_peer_address_changed: (),
     evt_reservePair_peer_down: (),

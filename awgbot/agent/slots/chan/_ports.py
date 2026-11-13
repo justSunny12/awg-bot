@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Protocol, Sequence
+from typing import Any, Callable, Protocol, Sequence
 
 Rec = dict[str, Any]
 
@@ -114,6 +114,9 @@ class Slots(Protocol):
     def slot_keys(self, slot: int, *, when: str | None = None, part: str | None = None) -> list[str]:
         """Ключи слота по реестру слотовых ключей с пометками `when` и частью `part`."""
 
+    def channel_touch(self) -> None:
+        """Доставка документов шлюзам сейчас, а не на ближайшей сверке."""
+
 
 class Mail(Protocol):
     def account(self) -> Account | None: ...
@@ -132,6 +135,10 @@ class Reserve(Protocol):
     установки — `Hooks.has`."""
 
     def snapshot_in(self, slot: int, quo: Any) -> None: ...
+
+    def address_seen(self, gateway: Rec, seen: str, own: str) -> None:
+        """Шлюз `gateway` (`{id, name}`) дошёл до сервера по адресу `seen`, а собственный адрес
+        сервера — `own`: слово администратору, один раз на адрес. Резерва у установки нет — ничего."""
 
     def section(self, gw: Gw) -> Rec | None: ...
 
@@ -163,6 +170,10 @@ class Host(Protocol):
 
     def own_host(self) -> str:
         """Собственный адрес сервера; не задан — пусто."""
+
+    def own_ip(self) -> str:
+        """Собственный адрес сервера адресом IPv4: записан адрес — он, имя — разрешённое; не задан
+        или не разрешилось — пусто («не узнать», а не «адреса нет»)."""
 
     def hostname(self) -> str:
         """Имя хоста; не узнать — `OSError`."""
@@ -252,6 +263,10 @@ class Site(Protocol):
 
     def guest(self) -> bool:
         """Это гостевой экземпляр второго сервера."""
+
+    def on_host_change(self, changed: Callable[[], None]) -> None:
+        """Звать `changed` после каждой правки адреса сервера в настройках (собственного адреса и
+        адреса для пользователей) — и файлом, и операцией записи; то же значение — не правка."""
 
 
 class Hooks(Protocol):

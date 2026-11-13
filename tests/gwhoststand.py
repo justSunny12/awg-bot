@@ -395,6 +395,9 @@ class _NoReserve:
     def quorum_snapshot(self) -> dict[str, Any] | None:
         return None
 
+    def srv_ep(self) -> str:
+        return ""
+
 
 class _Run:
     def __init__(self, services: Services) -> None:

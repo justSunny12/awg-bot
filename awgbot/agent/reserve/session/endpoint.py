@@ -25,7 +25,9 @@ endpoint.py — часть пакета reserve (см. __init__): адреса �
 появилось (было «совпадает», стало «не совпадает») — одно тихое событие, сам
 адрес не правится. «Не совпадало с самого начала» — сервер с двумя адресами
 (исходящий линка пары и адрес для пользователей законно разные): ни одного
-события. Отметка — `self_seen` в `rsv_view`.
+события. Отметка — `self_seen` в `rsv_view`. То же расхождение называет и шлюз,
+дошедший до сервера не по записанному адресу (снимок шлюза, слоты): событие —
+вариантом, отметка «сказано» — та же, об одном адресе говорится один раз.
 """
 from __future__ import annotations
 
@@ -62,6 +64,13 @@ def _ipv4_of(ep: str) -> str:
         return str(ipaddress.IPv4Address(host))
     except ValueError:
         return ""
+
+
+def conf_peer_host(conf: str) -> str:
+    """Адрес второй стороны из строки `Endpoint` конфига линка пары — тот, что записало правило
+    «запомнить адрес»; имя (его вписал администратор), нет строки или конфига — пусто."""
+    m = _ENDPOINT.search(conf or "")
+    return _ipv4_of(m.group(1)) if m else ""
 
 
 def _pair_peer_now(self, pub: str) -> tuple[str, int | None, int] | None:
@@ -164,31 +173,63 @@ def _own_ip_recorded(self) -> str:
     return str(d.get("own_last") or "") if str(d.get("own_last_host") or "") == own else ""
 
 
-def reserve_self_seen_in(self, you: Any, peer_name: str) -> None:
+def gateway_mark(prev: dict, seen: str, own: str) -> dict | None:
+    """Отметка после слова шлюза «дошёл до сервера по адресу `seen`» при собственном адресе `own`;
+    `None` — говорить нечего: адрес свой, о нём уже сказано по слову второго сервера (`told`) или
+    по слову шлюза при том же собственном адресе (`gw {ip, own}`). Взгляд второго сервера
+    (`you`, `ok`) слово шлюза не трогает."""
+    gw = prev.get("gw") if isinstance(prev.get("gw"), dict) else {}
+    if seen == own or str(prev.get("told") or "") == seen or (gw.get("ip") == seen and gw.get("own") == own):
+        return None
+    return {**prev, "gw": {"ip": seen, "own": own}}
+
+
+def reserve_self_seen_in(self, you: Any, peer_name: str, *, gateway: dict | None = None, own: str = "",
+                         force: bool = False) -> None:
     """`you` из `st` второй стороны: расхождение со своим адресом появилось — одно событие.
     Отметка `self_seen {you, ok, told}`: `ok` — совпадал ли последний `you`, `told` — о каком
     адресе уже сказано. Первое `you` только запоминается: «не совпадало всегда» — не повод.
-    Совпало снова — отметка сказанного снимается, новое расхождение будет сказано."""
+    Совпало снова — отметка сказанного снимается, новое расхождение будет сказано.
+
+    `gateway` — то же расхождение по слову шлюза (слот `{id, name}`): он дошёл до сервера по
+    адресу `you`, а собственный адрес сервера — `own` (его называют слоты). Отметка «сказано»
+    общая: об адресе, названном вторым сервером, шлюзы второй раз не говорят, и наоборот; о
+    шлюзе — `gw {ip, own}` рядом, один раз на адрес при том же собственном.
+
+    `force` — расхождение значимо и без перехода «совпадало → не совпадает»: на этот адрес
+    указывает запись DNS (надзор записи). Уже сказанное не повторяется и тогда."""
     if not isinstance(you, str) or not you:
         return
     try:
         you = str(ipaddress.IPv4Address(you))
     except ValueError:
         return
-    own = self._own_ip_recorded()
-    if not own:
-        return
-    ok = you == own
     prev = self.rsv_get("rsv_view").get("self_seen")
     prev = prev if isinstance(prev, dict) else {}
-    told = "" if ok else str(prev.get("told") or "")
-    tell = bool(prev) and bool(prev.get("ok")) and not ok and told != you
-    mark = {"you": you, "ok": ok, "told": you if tell else told}
-    if prev == mark:
-        return
+    if gateway is not None:
+        mark = gateway_mark(prev, you, own) if own else None
+        if mark is None:
+            return
+        tell, fields = True, {"gateway": gateway, "seen": you, "own": own}
+    else:
+        own = own or self._own_ip_recorded()                 # надзор записи называет свой адрес сам (он его разрешал)
+        if not own:
+            return
+        ok = you == own
+        told = "" if ok else str(prev.get("told") or "")
+        gw = prev.get("gw") if isinstance(prev.get("gw"), dict) else {}
+        tell = ((force or (bool(prev) and bool(prev.get("ok")))) and not ok and told != you
+                and not (gw.get("ip") == you and gw.get("own") == own))
+        mark = {"you": you, "ok": ok, "told": you if tell else told, **({"gw": gw} if gw else {})}
+        if prev == mark:
+            return
+        fields = {"peer": peer_name, "seen": you, "own": own}
     with self.db.transaction():
         self.rsv_update("rsv_view", self_seen=mark)
         if tell:
-            log.warning("резерв: «%s» видит этот сервер с %s, а свой адрес записан как %s", peer_name, you, own)
-            self.agent.events.emit(ev.evt_reservePair_own_address_differs, "",
-                                   {"peer": peer_name, "seen": you, "own": own})
+            log.warning("резерв: %s видит этот сервер с %s, а свой адрес записан как %s",
+                        f"шлюз {gateway.get('id')}" if gateway is not None else f"«{peer_name}»", you, own)
+            if gateway is not None:
+                self.agent.events.emit(ev.evt_reservePair_own_address_differs, "gateway", fields)
+            else:
+                self.agent.events.emit(ev.evt_reservePair_own_address_differs, "pair", fields)

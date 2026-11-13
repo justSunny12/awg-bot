@@ -11,6 +11,11 @@ gwsnapshot.py — снимок состояния шлюза для канала
      (`attn` — одно число без содержания, только у шлюза без своего канала и только
      в новой форме; со своим каналом поля нет вовсе).
 
+К первому вопросу — и поле `srv_ep` новой формы: адрес, по которому шлюз на деле достучался
+до сервера (адрес пира линка в ядре при свежем рукопожатии). Сервер своего публичного адреса
+после его смены не знает — знает записанный; по факту шлюза он кладёт в документ этого слота
+тот адрес, на котором линк жив. Линк не свежий — поля нет.
+
 Всё, что не отвечает ни на один из четырёх, сюда не входит — даже если его легко
 взять и оно красиво выглядит на экране. Вердикты, по которым решение принимает
 сам агент (железо, монитор здоровья, SSH, локальная сеть, маршруты к Telegram),
@@ -39,6 +44,7 @@ FACT_FIELDS = ("bundle", "link_contract", "mark_status",
 # Поля блока bundle — те же ключи, что везёт бандл в юнит, одной таблицей в
 # common/gwlink: разойдись списки, сверка на ВПС молча не видела бы расхождения.
 from awgbot.common import gwlink as _gwlink  # noqa: E402
+from awgbot.common import srvaddr as _srvaddr  # noqa: E402
 BUNDLE_FIELDS = tuple(_gwlink.snap_field(k) for k in _gwlink.BUNDLE_KEYS)
 # lan_addr — адрес шлюза в его локальной сети (интерфейс VPN-транзита): ВПС
 # подставляет его в настройку роутера вместо плейсхолдера. Локальное чтение,
@@ -54,8 +60,9 @@ _CFG_SECTIONS = ("env", "link", "uplink", "mail", "token", "server", "reserve", 
 # `cfg` — `bot` вместо `token` и `admin`. Перечни выше — прежняя форма, они
 # заморожены: по ним сервер говорит со шлюзом прежнего выпуска.
 # `attn` — четвёртый вопрос шапки: только в новой форме (прежний сервер его не знает).
+# `srv_ep` — где шлюз достучался до сервера: тоже только в новой форме.
 FACT_FIELDS_ID1 = tuple("adapters" if f == "agent_bot" else f for f in FACT_FIELDS)
-FIELDS_ID1 = tuple("adapters" if f == "agent_bot" else f for f in FIELDS) + ("attn",)
+FIELDS_ID1 = tuple("adapters" if f == "agent_bot" else f for f in FIELDS) + ("attn", "srv_ep")
 ATTN_MAX = 999                                     # больше — не число шлюза, а мусор: поле отброшено
 _CFG_SECTIONS_ID1 = ("bot", "admin")               # сверх прежних; приходят только в новой форме
 _ADAPTERS_MAX = 4
@@ -128,6 +135,12 @@ def sanitize(raw: dict) -> dict:
         n = src["attn"]
         if n is None or (isinstance(n, int) and not isinstance(n, bool) and 0 <= n <= ATTN_MAX):
             out["attn"] = n
+    if "srv_ep" in src:
+        # адрес идёт в `Endpoint` документа слота: только одноадресный IPv4 как есть; исчез (дельта) —
+        # None, прочее отброшено — как без поля
+        ep = src["srv_ep"]
+        if ep is None or _srvaddr.unicast(ep):
+            out["srv_ep"] = None if ep is None else _srvaddr.unicast(ep)
     if "egress_ok" in src:
         val = src["egress_ok"]
         out["egress_ok"] = bool(val) if isinstance(val, bool) else None

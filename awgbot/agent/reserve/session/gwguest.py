@@ -2,8 +2,9 @@
 gwguest.py — часть пакета reserve (см. __init__): гостевой канал шлюзов основы
 со стороны резерва — сессии, живость (счётчики сторон зоны, `ping`/`pong`),
 слово `state{serving|idle, move, e}` шлюзам и первые слова новой сессии
-(`state`, `qstate` с эпохой линии). Взгляды и решения о переезде — только у
-кворума (quorum/*): `qview` и `qshare` шлюза уходят туда.
+(`state`, `qstate` с эпохой линии, `addr` — адрес их сервера по линку пары,
+gwaddr). Взгляды и решения о переезде — только у кворума (quorum/*): `qview` и
+`qshare` шлюза уходят туда.
 
 Имён шлюзов основы у резерва нет: в текстах резерва шлюз — «шлюз N».
 """
@@ -14,6 +15,7 @@ import time
 
 from awgbot.common import settings
 from awgbot.common import livestep
+from awgbot.common import srvaddr
 import logging
 from typing import Any
 
@@ -49,6 +51,9 @@ def reserve_guest_opened(self, slot: int, hello: dict) -> list[tuple]:
         actions.append(("gw", int(slot), "qstate", qs))   # эпоха линии первым словом новой сессии
     actions += self._quorum_retake_on_hello(int(slot))
     actions += self._quorum_gw_view_forget(int(slot), rec.get("caps") or [])
+    hints = getattr(self, "rsv_gwaddr", None)
+    if hints is not None:
+        actions += hints.first(int(slot), rec.get("caps") or [])   # адрес его сервера по линку пары — сразу
     return actions
 
 def _quorum_retake_on_hello(self, slot: int) -> list[tuple]:
@@ -131,9 +136,13 @@ def reserve_guest_in(self, slot: int, kind: str, body: dict) -> list[tuple]:
 
 # ── такт ────────────────────────────────────────────────────────────────
 def reserve_gwguest_tick(self) -> list[tuple]:
-    """Такт 5 с: живость шлюзов по счётчикам сторон зоны, проба `ping`, слово `state` по смене."""
+    """Такт 5 с: живость шлюзов по счётчикам сторон зоны, проба `ping`, слово `state` по смене,
+    подсказка адреса второго сервера его шлюзам (`addr`, gwaddr)."""
+    hints = getattr(self, "rsv_gwaddr", None)
     if not self.reserve_paired():
         self.__dict__.pop("_rsv_gwviews", None)
+        if hints is not None:
+            hints.reset()
         return []
     suspect_s, probe_s = self._gw_thresholds()
     now = time.monotonic()
@@ -150,6 +159,10 @@ def reserve_gwguest_tick(self) -> list[tuple]:
         elif act == "up":
             rec["down_since"] = ""
     actions += self.reserve_gw_state_actions()
+    if hints is not None:
+        actions += hints.tick(lambda: self._pair_peer_now(""),
+                              [s for s, rec in list(self._gwv.items())
+                               if rec.get("online") and srvaddr.CAP in (rec.get("caps") or [])])
     return actions
 
 # ── для экранов ─────────────────────────────────────────────────────────

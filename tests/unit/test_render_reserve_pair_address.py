@@ -45,16 +45,32 @@ def test_the_own_address_warning_is_a_title_and_lines_by_the_rules(name):
     assert "<b>" not in text
 
 
+@pytest.mark.parametrize("name", NAMES)
+def test_the_gateway_variant_follows_the_same_rules_and_names_the_gateway(name):
+    text = pair.own_address_differs_gateway(name, "203.0.113.7", "198.51.100.4")
+    head, *body = text.split("\n")
+    assert head == pair.own_address_differs("Beta", "203.0.113.7", "198.51.100.4").split("\n")[0], "заголовок вариантов разный"
+    assert body and all(line.endswith(".") for line in body[:-1]) and not text.endswith(".")
+    for code in ("<code>203.0.113.7</code>", "<code>198.51.100.4</code>", "<code>network.self_host</code>"):
+        assert code in text, code
+    assert "<b>" not in text
+    assert ("&lt;b&gt;" in text) if "<b>" in name else (f"«{name}»" in text)
+
+
 def test_the_templates_give_the_words_of_the_functions():
     shown = rev.registered()
     got = shown[(ev.evt_reservePair_peer_address_changed, "", "admin")].marked(
         {"peer": "Beta", "addr": "203.0.113.7"}, TZ)
     assert got == pair.peer_address_changed("Beta", "203.0.113.7")
-    got = shown[(ev.evt_reservePair_own_address_differs, "", "admin")].marked(
+    got = shown[(ev.evt_reservePair_own_address_differs, "pair", "admin")].marked(
         {"peer": "Beta", "seen": "203.0.113.7", "own": "198.51.100.4"}, TZ)
     assert got == pair.own_address_differs("Beta", "203.0.113.7", "198.51.100.4")
+    got = shown[(ev.evt_reservePair_own_address_differs, "gateway", "admin")].marked(
+        {"gateway": {"id": 2, "name": "Север"}, "seen": "203.0.113.7", "own": "198.51.100.4"}, TZ)
+    assert got == pair.own_address_differs_gateway("Север", "203.0.113.7", "198.51.100.4")
 
 
 def test_the_words_are_on_the_old_path_too():
     assert old_path.peer_address_changed is pair.peer_address_changed
     assert old_path.own_address_differs is pair.own_address_differs
+    assert old_path.own_address_differs_gateway is pair.own_address_differs_gateway

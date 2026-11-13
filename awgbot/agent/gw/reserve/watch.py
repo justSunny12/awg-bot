@@ -31,8 +31,15 @@ def reserve_watch_tick(self: "GwReserve", now: float | None = None) -> list[Acti
     каналу конфигурации; ("guest", "ping", {n}) — проба резерва; ("guest",
     "seen", {...}) — взгляд сменился; ("push",) — снимок серверу; ("open"/"close") —
     пересылка. Заметки о резерве — события очереди событий агента, не действия."""
+    actions: list[Action] = []
+    # проба адреса сервера AWG по подсказке резерва — до проверки раздела: раздел могли снять
+    # посреди пробы, а её итог (адрес оставить или вернуть прежний) должен наступить
+    try:
+        actions += self.srvaddr.tick()
+    except Exception as e:                                # noqa: BLE001
+        log.info("reserve: проба адреса сервера AWG: %s", e)
     if not self.reserve_present():
-        return []
+        return actions
     if not self._rsv_legacy_notes_done:
         try:
             self.reserve_legacy_notes_drop()              # прежняя очередь заметок — раз за процесс
@@ -43,7 +50,6 @@ def reserve_watch_tick(self: "GwReserve", now: float | None = None) -> list[Acti
     suspect_s, probe_s = self._rsv_thresholds()
     if hasattr(self, "reserve_counters_reset"):
         self.reserve_counters_reset()                     # счётчики линка — свежие на этот такт
-    actions: list[Action] = []
     # резерв — по awgrsv
     lr = self._rsv_lv_reserve
     act = livestep.step(lr, now, self._reserve_rx(), suspect_s=suspect_s, probe_s=probe_s)

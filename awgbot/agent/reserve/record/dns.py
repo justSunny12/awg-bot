@@ -36,6 +36,7 @@ PROVIDERS: tuple[str, ...] = ("manual", "cloudflare", "duckdns", "dyndns2", "dig
 PROVIDER_LABELS = {"manual": "вручную", "cloudflare": "Cloudflare", "duckdns": "DuckDNS", "dyndns2": "DynDNS2",
                    "digitalplat": "DigitalPlat"}
 RECORD_WATCH_SECONDS = 120
+PROVEN = "proven:"                # начало отметки надзора: запись на адресе, доказанном для этого сервера
 TTL_WARN_S = 300                  # TTL записи выше — предупреждение: пользователи переходят медленно
 _OWN_IP_TTL = 600
 _OWN_IP_RETRY_S = 20              # свой адрес не определился и прежнего нет — резолв снова не чаще
@@ -266,10 +267,36 @@ def reserve_dns_screen_data(self) -> dict:
             "points_here": bool(cur and cur == own)}
 
 # ── надзор ───────────────────────────────────────────────────────────────
+def proven_by(addr: str, self_seen: Any, gateways: list[dict]) -> tuple[str, dict | None] | None:
+    """Кто доказал, что `addr` — адрес этого сервера: `("pair", None)` — с него сервер видит второй
+    сервер пары (отметка `self_seen.you`: адрес ядро взяло из пакетов на ключах пары);
+    `("gateway", {id, name})` — по нему до сервера дошёл шлюз на связи (поле снимка `srv_ep` при
+    открытой сессии канала: за ним рукопожатие линка слота); `None` — никто. Адрес не по форме —
+    никто: отметки надзора «нет записи» и «несколько адресов» адресами не являются."""
+    try:
+        addr = str(ipaddress.IPv4Address(addr))
+    except ValueError:
+        return None
+    if isinstance(self_seen, dict) and str(self_seen.get("you") or "") == addr:
+        return "pair", None
+    for v in gateways:
+        if v.get("online") and str(v.get("srv_ep") or "") == addr:
+            return "gateway", {"id": int(v["slot"]), "name": str(v.get("name") or "")}
+    return None
+
+
+def _record_proven(self, addr: str) -> tuple[str, dict | None] | None:
+    """Доказан ли адрес записи для этого сервера (`proven_by`) — по взгляду второго сервера и
+    снимкам своих шлюзов."""
+    return proven_by(addr, self.rsv_get("rsv_view").get("self_seen"), self.reserve_gateway_views())
+
+
 def reserve_record_watch_tick(self) -> list[Notification]:
     """Раз в 2 мин ± 40 %: запись указывает не сюда, а пользователи не у резерва —
     Т-РУ16 один раз на адрес; вернулась — отметка снята. Пока мои пользователи у
-    резерва (переезд был) — молчим."""
+    резерва (переезд был) — молчим. Запись на адресе, по которому этот сервер видят
+    второй сервер или шлюзы (сервер сменил адрес, записанный ещё прежний), — не
+    «не сюда»: отметка `proven:<адрес>`, а слово — о расхождении своего адреса."""
     if not self.reserve_paired() or not self.reserve_dns_name():
         return []
     w = self.rsv_get("rsv_record_watch")
@@ -313,6 +340,16 @@ def reserve_record_watch_tick(self) -> list[Notification]:
         self.agent.events.emit(ev.evt_reserveSwitch_dns_record_anomaly, "multiple",
                                {"record": name, "addrs": list(addrs)})
         return []
+    who = self._record_proven(addrs[0])
+    if who is not None:
+        # запись на адресе, по которому этот сервер видят второй сервер или шлюзы, — это он сам по новому
+        # адресу (записанный ещё прежний): «указывает не сюда» с возвратом на прежний не говорится
+        if w.get("told") != PROVEN + addrs[0]:
+            self.rsv_update("rsv_record_watch", told=PROVEN + addrs[0], told_at=timeutil.now_iso())
+            log.info("резерв: запись DNS указывает на %s — этот сервер по новому адресу, возврат не предлагаю", addrs[0])
+            # о расхождении своего адреса — если о нём ещё не сказано (отметка общая, второй раз не скажет)
+            self.reserve_self_seen_in(addrs[0], self.reserve_peer_name(), gateway=who[1], own=own, force=True)
+        return []
     if w.get("told") == addrs[0]:
         return []
     self.rsv_update("rsv_record_watch", told=addrs[0], told_at=timeutil.now_iso())
@@ -325,7 +362,8 @@ def reserve_record_return(self) -> str:
     """«↩️ Вернуть запись»: на свой адрес; пусто — ок, иначе причина. Лишённый
     кворума или следующий за резервом запись на себя не переводит: решение о
     том, где пользователи, сейчас не за ним (переезд по кворуму мог увести их
-    за записью)."""
+    за записью). Запись, которую надзор видел на адресе, доказанном для этого
+    сервера, не трогается: «свой адрес» здесь — записанный, уже прежний."""
     if self.reserve_quorum_barred():
         return "бот без кворума"
     if self.reserve_following():
@@ -333,6 +371,12 @@ def reserve_record_return(self) -> str:
     own = self.reserve_own_ip()
     if not own:
         return "свой адрес не определился"
+    told = str(self.rsv_get("rsv_record_watch").get("told") or "")
+    seen = told[len(PROVEN):] if told.startswith(PROVEN) else told
+    if seen != own and self._record_proven(seen) is not None:
+        # кнопка из прежнего сообщения: запись уже на адресе, по которому этот сервер видят, — возврат
+        # на записанный (прежний) адрес увёл бы пользователей на мёртвый
+        return "она уже указывает на этот сервер по новому адресу — сначала исправь network.self_host"
     try:
         self.reserve_dns_switch(own)
     except ServiceError as e:

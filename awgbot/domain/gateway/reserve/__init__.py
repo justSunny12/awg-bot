@@ -68,6 +68,8 @@ FORWARDED = (
     "_rsv_counters", "_rsv_moved_withdrawn", "_rsv_lv_reserve", "_rsv_legacy_notes_done", "_rsv_reserve_since",
     "_gw_qvoters", "_quo_apply_digest", "_quo_apply_mono", "_quo_ask_due", "_quo_le_sent", "_quo_reserve_online",
     "_quo_guest_session", "_quo_online_prev", "_quo_session_prev",
+    # проба адреса сервера AWG по подсказке резерва: правило и его память — объектом
+    "srvaddr",
 )
 
 

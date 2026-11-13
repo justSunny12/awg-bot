@@ -1,4 +1,15 @@
 {
+ "addr": [
+  {
+   "line": "GL1:eyJpcCI6IjIwMy4wLjExMy43IiwidCI6ImFkZHIiLCJzZXEiOjMsInRzIjoxNzAwMDAwMDAwLCJfIjoiICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIn0.lcsPLtLBtmiOSRN_r6hSBdIftJE\n",
+   "raw": {
+    "ip": "203.0.113.7",
+    "seq": 3,
+    "t": "addr",
+    "ts": 1700000000
+   }
+  }
+ ],
  "fields": {
   "qview": {
    "le": [
@@ -6,6 +17,17 @@
     null
    ]
   }
+ },
+ "kinds": {
+  "addr": [
+   "reserve",
+   {
+    "ip": [
+     "str",
+     15
+    ]
+   }
+  ]
  },
  "qview": [
   {

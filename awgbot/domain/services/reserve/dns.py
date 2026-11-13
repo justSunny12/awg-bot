@@ -30,7 +30,7 @@ _m.ReserveDnsMixin = _wire.mixin('ReserveDnsMixin', _m, '',
         'reserve_dns_set_provider', 'reserve_dns_set_token', 'reserve_dns_forget_token',
         'reserve_dns_check', 'reserve_dns_switch', 'reserve_dns_points_to', 'reserve_own_ip',
         'reserve_peer_ip', 'reserve_dns_line_data', 'reserve_dns_screen_data',
-        'reserve_record_watch_tick', 'reserve_record_return',
+        '_record_proven', 'reserve_record_watch_tick', 'reserve_record_return',
     ),
 )
 sys.modules[__name__] = _m

@@ -54,6 +54,7 @@ KEYS: dict[str, SlotKey] = {
     "gwlink_error": SlotKey(DEVICE, "link"),
     "gwlink_caps": SlotKey(DEVICE, "link"),
     "gwlink_unread_told": SlotKey(DEVICE, "link"),        # о непрочитанном на шлюзе без бота сказано
+    "gwlink_srv_ep": SlotKey(DEVICE, "link"),             # адрес сервера, по которому до него дошёл шлюз слота
     "gwlink_lists": SlotKey(DEVICE, "link"),
     "gwlink_svc": SlotKey(DEVICE, "link"),
     "gwlink_peer_svc": SlotKey(DEVICE, "link"),

@@ -1156,7 +1156,8 @@ class Wire:
         """Гостевой канал сверх словаря 4.2.0 (`pairproto.GUEST_EXTRA`): поля и `qview` шлюза
         резерву без поля `le` (сервер ещё не отвечал) и с ним — настоящим взглядом голосующего
         шлюза (domain/gateway/reserve/quorum), строка — тем же конвертом, что у гостевого
-        клиента. Только текущим деревом: у выпуска 4.2.0 этих полей нет — None (README,
+        клиента; и виды сверх того же словаря (`GUEST_EXTRA_KINDS`): `addr` резерва шлюзу.
+        Только текущим деревом: у выпуска 4.2.0 этих полей и видов нет — None (README,
         current-only.json)."""
         pp, gl = self.pairproto, self.gwlink
         extra = getattr(pp, "GUEST_EXTRA", None)
@@ -1177,7 +1178,17 @@ class Wire:
             line = gl.pack(gkey, "qview", body, seq=3, pad=gl.PAD_DELTA, now=NOW, nonce=SERVER_NONCE)
             rows.append({"raw": gl.unpack(gkey, line, nonce=SERVER_NONCE), "line": line.decode()})
         fields = {k: {n: [t.__name__, cap] for n, (t, cap) in f.items()} for k, f in extra.items()}
-        return {"fields": fields, "qview": rows}
+        out = {"fields": fields, "qview": rows}
+        # виды сверх словаря 4.2.0 (`GUEST_EXTRA_KINDS`): словарь и строка каждого — `addr` резерва шлюзу
+        kinds = getattr(pp, "GUEST_EXTRA_KINDS", None)
+        if kinds:
+            out["kinds"] = {k: [who, {n: [t.__name__, cap] for n, (t, cap) in f.items()}]
+                            for k, (who, f) in kinds.items()}
+            body = {"ip": "203.0.113.7"}
+            pp.check(pp.GUEST_PROTO, "addr", body, pp.RESERVE)
+            line = gl.pack(gkey, "addr", body, seq=3, pad=gl.PAD_DELTA, now=NOW, nonce=SERVER_NONCE)
+            out["addr"] = [{"raw": gl.unpack(gkey, line, nonce=SERVER_NONCE), "line": line.decode()}]
+        return out
 
     def pair_prior_st(self) -> dict | None:
         """`st` второй стороне без новой формы канала пары (`id1`) — урезанной сборкой

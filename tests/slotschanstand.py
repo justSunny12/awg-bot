@@ -4,7 +4,7 @@
 
 Соседи ведут себя ровно настолько, насколько их читает модуль: строки слотов и
 устройства — словари стенда, исходного конфига линка нет (раздел link не
-собирается), имя хоста и настройки — поля мира. Шаги, которые прежний слой даёт
+собирается), пока мир его не назвал, имя хоста, адрес сервера и настройки — поля мира. Шаги, которые прежний слой даёт
 подменить (`Hooks`), стенд отдаёт самому модулю — как прежний метод с тем же
 именем.
 """
@@ -67,6 +67,11 @@ class World:
     settings_refuse: str = ""                            # запись настроек отказывает этими словами
     updates_forgot: list[int] = field(default_factory=list)
     bot_off: set[int] = field(default_factory=set)       # слоты, у которых администратор убрал бота шлюза
+    own_host: str = "vpn.example.org"                    # собственный адрес сервера, как записан
+    own_ip: str = ""                                     # он же адресом; пусто — не узнать
+    link_sources: dict[str, str] = field(default_factory=dict)   # исходные конфиги линка шлюзовой стороны по интерфейсу
+    quorum: dict[int, dict[str, Any]] = field(default_factory=dict)   # раздел quorum документа по слоту (от резерва)
+    host_changed: list[Any] = field(default_factory=list)        # реакции на правку адреса сервера в настройках
 
 
 class Slots:
@@ -127,9 +132,12 @@ class Slots:
         self.w.calls.append(("firewall",))
 
     def slot_keys(self, slot: int, *, when: str | None = None, part: str | None = None) -> list[str]:
-        names = {"cfg": ["gwcfg_gen", "gwcfg_hash", "gwcfg_ack"], "link": ["gwlink_session", "gwlink_snap"],
-                 "fleet": ["gwupd"]}
+        names = {"cfg": ["gwcfg_gen", "gwcfg_hash", "gwcfg_ack"],
+                 "link": ["gwlink_session", "gwlink_snap", "gwlink_srv_ep"], "fleet": ["gwupd"]}
         return [f"{n}_{int(slot)}" for n in names.get(part or "", [])]
+
+    def channel_touch(self) -> None:
+        self.w.calls.append(("touch",))
 
 
 class Mail:
@@ -144,11 +152,14 @@ class Reserve:
     def snapshot_in(self, slot: int, quo: Any) -> None:
         self.w.calls.append(("quo", slot, quo))
 
+    def address_seen(self, gateway: dict[str, Any], seen: str, own: str) -> None:
+        self.w.calls.append(("address", gateway, seen, own))
+
     def section(self, gw: Gw) -> None:
         return None
 
-    def quorum(self, gw: Gw) -> None:
-        return None
+    def quorum(self, gw: Gw) -> dict[str, Any] | None:
+        return self.w.quorum.get(gw.id)
 
 
 class Backups:
@@ -164,13 +175,18 @@ class Host:
         self.w = w
 
     def link_source(self, link_if: str) -> str:
+        if link_if in self.w.link_sources:
+            return self.w.link_sources[link_if]
         raise FileNotFoundError(f"/root/gw-{link_if}.conf")
 
     def live_port(self, gw: Gw) -> int:
         return gw.link_port
 
     def own_host(self) -> str:
-        return "vpn.example.org"
+        return self.w.own_host
+
+    def own_ip(self) -> str:
+        return self.w.own_ip
 
     def hostname(self) -> str:
         return self.w.hostname
@@ -287,6 +303,9 @@ class Site:
 
     def guest(self) -> bool:
         return self.w.guest
+
+    def on_host_change(self, changed: Any) -> None:
+        self.w.host_changed.append(changed)
 
 
 class Hooks:

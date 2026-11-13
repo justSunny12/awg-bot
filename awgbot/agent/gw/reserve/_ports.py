@@ -63,6 +63,10 @@ class Guard(Protocol):
     def set_peer_endpoint(self, iface: str, pub: str, endpoint: str) -> bool: ...
     def _endpoint_host(self, iface: str) -> str:
         """Хост адреса второй стороны на живом интерфейсе."""
+    def peer_state(self, iface: str) -> tuple[str, str, int | None] | None:
+        """(ключ, адрес второй стороны «адрес:порт», момент последнего рукопожатия) единственного пира
+        интерфейса одним чтением ядра; адреса ядро не знает — пусто, рукопожатия не было — нет.
+        `None` — не узнать: интерфейса нет, служба хоста не ответила, пиров не один."""
 
 
 class Dns(Protocol):

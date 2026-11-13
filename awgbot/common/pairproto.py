@@ -243,6 +243,15 @@ GUEST_EXTRA: dict[str, dict[str, tuple[type, int | None]]] = {
 }
 
 
+# виды гостевого канала сверх того же словаря: вид шлётся только стороне, назвавшей в `hello`
+# возможность вида (шлюз прежней версии её не называет и слова не получает; получи он его —
+# пропустил бы как незнакомое, сессия цела). `addr` — адрес сервера AWG, с которого его видит
+# второй сервер пары по линку пары (IPv4 без порта): подсказка шлюзу, чей сервер сменил адрес
+GUEST_EXTRA_KINDS: dict[str, tuple[str, dict[str, tuple[type, int | None]]]] = {
+    "addr": (RESERVE, {"ip": (_S, 15)}),
+}
+
+
 class UnknownKind(ProtocolError):
     """Вид, которого этот выпуск не знает: пропуск с журналом, сессия цела."""
 
@@ -264,6 +273,8 @@ def check(proto: str, kind: str, body: dict[str, Any], sender: str) -> dict[str,
     без служебных полей конверта. Незнакомый вид — UnknownKind, неверное тело
     известного — ProtocolError."""
     spec = kinds_for(proto).get(kind)
+    if spec is None and proto == GUEST_PROTO:
+        spec = GUEST_EXTRA_KINDS.get(kind)
     if spec is None:
         raise UnknownKind(f"неизвестный вид сообщения {kind[:32]!r}")
     who, fields = spec

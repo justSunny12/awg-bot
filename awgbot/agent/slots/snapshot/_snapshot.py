@@ -11,6 +11,7 @@ import json
 from typing import TYPE_CHECKING, Any
 
 from awgbot.agent.slots import _awaited
+from awgbot.agent.slots import _srvep
 from awgbot.agent.slots.chan.live import SNAP, SNAP_AT, SNAP_REV, SNAP_TS, UNREAD_TOLD, key, log
 from awgbot.common.gwchan import gwsnapshot
 
@@ -47,12 +48,20 @@ def snapshot_in(c: "Chan", slot_id: int, patch: Rec, rev: int, full: bool) -> bo
             c.p.reserve.snapshot_in(int(slot_id), snap.get("quo"))   # кворум: взгляд шлюза из снимка
         except Exception as e:                            # noqa: BLE001
             log.info("кворум: поле quo снимка слота %s не разобрано: %s", slot_id, e)
+    seen = _srvep.judge(c, snap)                           # где шлюз достучался до сервера (поле `srv_ep`)
     with c.store.tx():
         c.store.put(key(SNAP, slot_id), json.dumps(snap, ensure_ascii=False))
         c.store.put(rev_key, str(int(rev)))
         c.store.put(key(SNAP_AT, slot_id), c.clock.moment(now))
         c.store.put(key(SNAP_TS, slot_id), c.p.host.sent_at(patch.get("ts")))
         unread(c, slot_id, snap)
+        if seen is not None:
+            _srvep.put(c, slot_id, seen, c.clock.moment(now))
+    if seen is not None:
+        try:
+            _srvep.tell(c, slot_id, seen)                 # слово администратору — у резерва, раз на адрес
+        except Exception as e:                            # noqa: BLE001
+            log.info("канал линка: слот %s — расхождение адреса сервера не сказано: %s", slot_id, e)
     return True
 
 

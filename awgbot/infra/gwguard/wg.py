@@ -67,6 +67,19 @@ def peer_pubkey(iface: str) -> str:
     return str(peers[0].pub) if peers else ""
 
 
+def peer_state(iface: str) -> tuple[str, str, int | None] | None:
+    """(ключ, адрес второй стороны «адрес:порт», момент последнего рукопожатия) единственного пира
+    интерфейса одним чтением ядра; адреса ядро не знает — пусто, рукопожатия не было — нет.
+    None — не узнать (интерфейса нет, core не ответил, пиров не один): не «пир мёртв»."""
+    if config.GUEST:
+        return None
+    peers = _quiet(lambda: _iface().show(iface), None)
+    if peers is None or len(peers) != 1:
+        return None
+    p = peers[0]
+    return str(p.pub), str(p.endpoint or ""), p.handshake
+
+
 def set_peer_endpoint(iface: str, pub: str, endpoint: str) -> bool:
     """Адрес второй стороны пира — на живом интерфейсе (`awg set … endpoint`)."""
     if config.GUEST:

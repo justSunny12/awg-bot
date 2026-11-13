@@ -15,6 +15,7 @@ import ipaddress
 from awgbot.common import config, settings
 
 from awgbot.agent.kernel.transit import Notification
+from awgbot.agent.reserve.session import endpoint
 from awgbot.agent.reserve.pair.state import _LOCK
 from awgbot.proto import events as ev
 import logging
@@ -134,8 +135,11 @@ def gwcfg_reserve(self, gw) -> dict | None:
     tg = "rsvtg1" in (caps or []) and "rsvtg1" in (self.reserve_peer_state().get("caps") or [])
     if tg:
         allowed += list(TG_OUT4)
+    # адрес зоны — тот, что назвал второй сервер; он сменил адрес, а шлюз до зоны не достаёт — адрес,
+    # на котором его видит линк пары (`zone.alt`), порт зоны прежний
+    host = str((zone.get("alt") or {}).get("ip") or zone["host"])
     lines += ["", "[Peer]", f"PublicKey = {zone['pub']}", f"PresharedKey = {rec['psk']}",
-              f"AllowedIPs = {', '.join(allowed)}", f"Endpoint = {zone['host']}:{int(zone['port'])}",
+              f"AllowedIPs = {', '.join(allowed)}", f"Endpoint = {host}:{int(zone['port'])}",
               f"PersistentKeepalive = {ka}"]
     return {"self": own_host(), "name": str(config.SERVER_NAME or ""), "peer_name": self.reserve_peer_name(), "slot": int(gw.id),
             "state": self.reserve_gw_state(), "move": self.reserve_move_gen(),
@@ -156,7 +160,7 @@ def reserve_gw_state(self) -> str:
 # ── взгляды шлюзов из снимков ───────────────────────────────────────────
 def reserve_gateway_views(self) -> list[dict]:
     """По слотам: имя, на связи ли с сервером, связь с резервом (из снимка),
-    взгляд на основу, пересылка."""
+    взгляд на основу, пересылка, адрес сервера глазами шлюза."""
     out = []
     for gw in self.db.gateways():
         snap = self.gwlink_snapshot(gw.id) if hasattr(self, "gwlink_snapshot") else {}
@@ -166,12 +170,50 @@ def reserve_gateway_views(self) -> list[dict]:
                     "rsv1": "rsv1" in (caps or []), "online": bool(self.gwlink_session(gw.id)) if hasattr(self, "gwlink_session") else False,
                     "seen": str(rsv.get("seen") or ""), "since": str(rsv.get("since") or ""),
                     "primary": str(rsv.get("primary") or ""), "gen": int(rsv.get("gen") or 0),
-                    "open": bool(rsv.get("open")), "state": str(rsv.get("state") or "")})
+                    "open": bool(rsv.get("open")), "state": str(rsv.get("state") or ""),
+                    # адрес, по которому шлюз дошёл до этого сервера (свежее рукопожатие его линка)
+                    "srv_ep": str((snap or {}).get("srv_ep") or "")})
     return out
+
+def zone_alt(links: dict, seen_at: str, down: set[str], at: str) -> list[str] | None:
+    """Подстановка адреса зоны шлюзам (`zone.alt {ip, at}` записи слота) — правкой `links` на месте.
+    Второй сервер назвал адрес зоны в `slots_ok` один раз и заново не называет, пока не сменится
+    состав слотов; сменил он адрес — линки моих шлюзов к его зоне мертвы. `seen_at` — адрес, на
+    котором его держит линк пары (строка `Endpoint` конфига: ядро взяло его из пакетов, прошедших
+    ключи пары); пусто — не записан.
+
+    Ставится слоту из `down` (его шлюз докладывает линк к резерву лежащим), когда адрес есть и
+    отличается от названного. Снимается, когда адреса сравнялись. По «линк ожил» не снимается:
+    ожил он как раз на подставленном адресе — снятие вернуло бы мёртвый. Новая сторона зоны от
+    второго сервера приходит записью целиком, без подстановки. Ответ: слоты, которым адрес
+    поставлен сейчас; `None` — запись не менялась."""
+    put: list[str] = []
+    changed = False
+    for key, rec in links.items():
+        zone = rec.get("zone") if isinstance(rec, dict) else None
+        if not isinstance(zone, dict) or not zone.get("host"):
+            continue
+        alt = str((zone.get("alt") or {}).get("ip") or "")
+        if not seen_at or seen_at == str(zone["host"]):
+            if alt and seen_at:
+                zone.pop("alt")
+                changed = True
+        elif key in down and alt != seen_at:
+            zone["alt"] = {"ip": seen_at, "at": at}
+            put.append(key)
+            changed = True
+    return put if changed else None
+
+
+def zone_alt_set(links: dict) -> bool:
+    """Стоит ли подстановка адреса зоны хотя бы у одного слота."""
+    return any(isinstance(rec, dict) and (rec.get("zone") or {}).get("alt") for rec in links.values())
+
 
 def reserve_gw_links_tick(self) -> list[Notification]:
     """Т-РУ18: шлюз не на связи с резервом ≥ 10 мин — один раз на расхождение;
-    вернулся — «снова на связи»; ни одного — отдельная строка."""
+    вернулся — «снова на связи»; ни одного — отдельная строка. Тем же тактом — адрес зоны
+    шлюзам, чей линк к резерву лежит (`zone_alt`)."""
     if not self.reserve_paired():
         return []
     name = self.reserve_peer_name()
@@ -182,6 +224,23 @@ def reserve_gw_links_tick(self) -> list[Notification]:
         marks.pop(key)                                    # слота больше нет — его отметка уходит с ним, молча
     views = [v for v in every if v["rsv1"]]
     now = timeutil.now()
+    down_now = {str(v["slot"]) for v in views if v["seen"] == "down" or (v["seen"] == "absent" and v["online"])}
+    # конфиг линка пары читает служба хоста: только когда есть что решать — линк шлюза к резерву
+    # лежит или подстановка уже стоит (её пора сверить)
+    if not config.GUEST and (down_now or zone_alt_set(self.reserve_gw_links())):
+        try:
+            seen_at = endpoint.conf_peer_host(self._pair_conf_text())
+        except Exception as e:                            # noqa: BLE001 — не прочитан ≠ нет: подстановки не трогаю
+            log.info("резерв: линк пары: конфиг не прочитан (%s) — адрес зоны шлюзам не сверяю", e)
+            seen_at = None
+        if seen_at is not None:
+            with _LOCK:
+                links = self.reserve_gw_links()
+                moved = zone_alt(links, seen_at, down_now, timeutil.now_iso())
+                if moved is not None:
+                    self.rsv_put("rsv_gw_links", links)
+            for key in moved or ():
+                log.info("резерв: шлюзы для «%s»: зона слота %s — на %s (адрес линка пары)", name, key, seen_at)
     for v in views:
         key = str(v["slot"])
         down = v["seen"] == "down" or (v["seen"] == "absent" and v["online"])

@@ -2,9 +2,10 @@
 vote.py — часть стороны резерва на шлюзе (класс — в `ops`): гостевой канал со
 стороны шлюза — словарь `pairproto.GUEST_KINDS`: `hello{slot, caps}` в начале
 сессии, `pong` на `ping`; входящие `state`, `ping` и слова кворума (`q*` —
-quorum.py). Взгляд шлюза на сервер AWG — только зонд кворума (`qview` первым
-словом новой сессии, quorum.py); событие о переезде (Т-РА3) — по своему
-взгляду зонда в момент открытия пересылки, в очередь событий агента.
+quorum.py), подсказка адреса сервера AWG (`addr` — srvaddr.py). Взгляд шлюза на
+сервер AWG — только зонд кворума (`qview` первым словом новой сессии, quorum.py);
+событие о переезде (Т-РА3) — по своему взгляду зонда в момент открытия
+пересылки, в очередь событий агента.
 """
 from __future__ import annotations
 
@@ -12,6 +13,7 @@ from typing import TYPE_CHECKING
 
 from awgbot.agent.gw._kit import log
 from awgbot.agent.gw.reserve._ports import Action, Rec
+from awgbot.common import srvaddr as srvaddr_rule
 from awgbot.proto import events as ev
 from awgbot.render import timeutil
 
@@ -19,8 +21,9 @@ if TYPE_CHECKING:
     from awgbot.agent.gw.reserve.ops import GwReserve
 
 
-GW_CAPS: tuple[str, ...] = ("rsv1", "quo1", "rsvtg1")   # quo1 — кворум: зонды, взгляды, точка ключа кворума;
-                                                          # rsvtg1 — выход в Telegram через awgrsv при мёртвом аплинке
+GW_CAPS: tuple[str, ...] = ("rsv1", "quo1", "rsvtg1", srvaddr_rule.CAP)
+# quo1 — кворум: зонды, взгляды, точка ключа кворума; rsvtg1 — выход в Telegram через awgrsv при мёртвом
+# аплинке; addr1 — знаю слово `addr`: адрес сервера AWG, с которого его видит резерв
 
 
 def reserve_guest_hello_body(self: "GwReserve") -> Rec | None:
@@ -57,6 +60,10 @@ def reserve_guest_in(self: "GwReserve", kind: str, body: Rec) -> list[Action]:
         actions = self.reserve_state_in(str(body.get("state") or ""), int(body.get("move") or 0),
                                         str(body.get("reason") or ""), e=int(body.get("e") or 0))
         return actions + [("push",)]                      # Т-РА3 выпускает само открытие (reserve_forward_decide)
+    if kind == "addr":
+        # адрес сервера AWG глазами резерва — подсказка: пробовать ли, решает правило (srvaddr)
+        self.srvaddr.hint(body.get("ip"))
+        return []
     if kind.startswith("q") and hasattr(self, "quorum_guest_in"):
         return self.quorum_guest_in(kind, body)           # кворум: qask, qtake, qrel, qneed, qpause, qstate
     return []

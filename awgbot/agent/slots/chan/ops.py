@@ -37,6 +37,7 @@ from awgbot.agent.slots.model import NO_SLOT, SMB, Adapter, CfgAck, ChannelState
 from awgbot.agent.slots.own import _own
 from awgbot.agent.slots.session import _card, _session
 from awgbot.agent.slots.smb.ops import Smb
+from awgbot.agent.slots import _srvep
 from awgbot.agent.slots.snapshot import _drift, _snapshot
 from awgbot.agent.slots.svc import _svc
 from awgbot.common.gwchan import gwsnapshot
@@ -67,6 +68,15 @@ class Chan:
         self.feeds_cache: tuple[tuple[int, int, int], str] | None = None
         self.cfg: Final = Cfg(self)
         self.smb: Final = Smb(self)
+        # правка адреса сервера в настройках снимает подставленные адреса шлюзов — сразу, а не сверкой
+        ports.site.on_host_change(self._host_changed)
+
+    def _host_changed(self) -> None:
+        """Реакция настроек на правку адреса сервера: подстановки адреса, доказанные шлюзами при
+        прежнем собственном адресе, снимаются (источник снова один), документы уходят сразу — у
+        слота, чей шлюз уже на новом записанном адресе, текст тот же, и ему ничего не едет."""
+        _srvep.reset(self)
+        self.p.slots.channel_touch()
 
     # ── время ───────────────────────────────────────────────────────────────
     def now_iso(self) -> Moment:

@@ -70,6 +70,21 @@ class ServicesBase:
         from awgbot.domain.services import agentwire
         return agentwire.build(self)
 
+    @functools.cached_property
+    def rsv_gwaddr(self):
+        """Адрес второго сервера по линку пары и подсказка о нём его шлюзам (правило и память
+        процесса — `agent/reserve/session/gwaddr.py`): одна на экземпляр."""
+        from awgbot.agent.reserve.session.gwaddr import Hints
+        return Hints()
+
+    @functools.cached_property
+    def rsv_probeaddr(self):
+        """Подстановка того же адреса в свой зонд кворума ко второму серверу
+        (`agent/reserve/quorum/probeaddr.py`): адрес берёт у `rsv_gwaddr`."""
+        from awgbot.agent.reserve.quorum.probeaddr import ProbeAddr
+        hints = self.rsv_gwaddr
+        return ProbeAddr(lambda: hints.addr)
+
     def __init__(self, db):
         self.db = db
         # канал линка: сессии и байты по слоту — пишет runtime/linkserver,
