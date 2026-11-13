@@ -12,7 +12,6 @@ from awgbot.bot.roles import MAIN
 from awgbot.bot import keyboards as kb
 from awgbot.bot.callbacks import SetCB
 from awgbot.bot.handlers import settingscore as core
-from awgbot.domain.services import ServiceError
 from awgbot.bot.handlers.common import call, edit, send_menu
 from awgbot.bot.inputs import PORT_MAX, parse_uint
 
