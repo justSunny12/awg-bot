@@ -109,6 +109,7 @@ async def test_silence_before_the_role_is_known_gives_the_stub_without_the_hint(
 
 async def test_retry_draws_the_screen_the_button_carries_in_place_of_the_stub(dp, services, monkeypatch):
     from awgbot.bot.handlers.admin import panel
+    services.ensure_admin_client()                   # администратор, которого знает агент: экран читает он
     asked = []
     real = panel.online_screen
 

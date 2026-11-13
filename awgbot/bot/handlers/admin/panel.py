@@ -1,10 +1,16 @@
 """
 handlers/admin/panel.py — панель администратора.
 
-/start админа (в том числе ссылки на экраны панели), главная, списки онлайн,
-истекающих, без профиля, трафик списком; общие помощники панели
-(_panel_parts / _return_panel / restore_panel_after_restart),
-которыми пользуются остальные роутеры пакета.
+/start админа (в том числе ссылки на экраны панели), главная, список без
+профиля; общие помощники панели (_panel_parts / _return_panel /
+restore_panel_after_restart), которыми пользуются остальные роутеры пакета.
+
+Главная и экраны за её счётчиками (онлайн, истекающие, трафик) в событии чата
+собираются над клиентом агента (bot/screens/panel, bot/screens/counters;
+обработчики счётчиков — handlers/admin/counters); вне события (обработчик позван
+напрямую, восстановление после перезапуска) — прежней сборкой ниже. Что главной
+агент ещё не даёт — РФ-доступ, строку резерва словами, строку гостевого
+экземпляра, — добирается прежним слоем одним заходом (_legacy).
 """
 
 from __future__ import annotations
@@ -22,6 +28,9 @@ from awgbot.bot.handlers.common import (call, edit_nav, purge_menus, cleanup_con
                                         show_screen)
 from awgbot.bot.notifier import send_notifications
 from awgbot.bot.handlers.common import send_menu_to
+from awgbot.bot.screens import bridge
+from awgbot.bot.screens import counters as ct
+from awgbot.bot.screens import panel as pn
 
 router = Router(name="admin.panel")
 
@@ -49,8 +58,27 @@ def _panel_text_from(services, snap: dict) -> str:
     return text
 
 
+def _legacy(services, guest: bool) -> pn.Legacy:
+    """Что главной пока даёт прежний слой (bot/screens/panel): РФ-доступ — по профилю администратора,
+    строка резерва, состояние гостевого экземпляра; одним заходом в поток."""
+    ac = services.admin_client()
+    rt_visible = bool(ac and services.routing_client_visible(ac))
+    routing_ok = services.routing_health_for_client(ac) if (ac and rt_visible) else None
+    return pn.Legacy(rt_visible=rt_visible, routing_ok=routing_ok,
+                     routing_info=services.routing_admin_status() if routing_ok is not None else None,
+                     rsv_line=services.reserve_main_line() if hasattr(services, "reserve_main_line") else "",
+                     rsv=services.reserve_main_status() if hasattr(services, "reserve_main_status") else {},
+                     guest=services.guest_state() if guest else None)
+
+
 async def _panel_parts(services):
-    """(текст, клавиатура) главной — из ОДНОГО снимка в одном потоке."""
+    """(текст, клавиатура) главной: в событии чата — пачкой агента и одним заходом в прежний слой;
+    вне события — из ОДНОГО снимка прежнего слоя в одном потоке."""
+    agent = bridge.get("agent")
+    if agent is not None:
+        guest = "guest" in agent.caps
+        head = await pn.read(agent)
+        return pn.parts(head, await call(_legacy, services, guest), bot_username=_bot(services), guest=guest)
     snap = await call(services.admin_panel_snapshot)
     return _panel_text_from(services, snap), _menu_markup_from(snap)
 
@@ -85,7 +113,15 @@ def _page(chat_id: int, screen: str, ref: int = 0) -> int:
     return paging.page_of(chat_id or config.ADMIN_ID, screen, ref)
 
 
+def _viewer():
+    """Клиент агента и «кто я» события чата; вне события — (None, None): экран прежней сборкой."""
+    return bridge.get("agent"), bridge.get("who")
+
+
 async def expiring_screen(services, chat_id: int = 0):
+    agent, who = _viewer()
+    if agent is not None:
+        return await ct.expiring_screen(agent, who, chat_id, _bot(services))
     rows = await call(services.expiring_subscriptions)
     pg = texts.expiring_page(rows, _bot(services), page=_page(chat_id, "expiring"))
     return pg.text, kb.expiring_kb(rows, pg)
@@ -94,6 +130,9 @@ async def expiring_screen(services, chat_id: int = 0):
 async def online_screen(services, chat_id: int = 0):
     """Живой экран: последней строкой — «обновлено в … 🔄» ссылкой на самого
     себя (/start online перерисовывает экран на месте, с той же страницы)."""
+    agent, who = _viewer()
+    if agent is not None:
+        return await ct.online_screen(agent, who, chat_id, _bot(services))
     from awgbot.util import timeutil
     devs = await call(services.online_devices)
     refreshed = texts.refreshed_line(_bot(services), texts.ONLINE_PAYLOAD, timeutil.now())
@@ -110,6 +149,9 @@ async def unassigned_screen(services, chat_id: int = 0):
 
 
 async def traffic_profiles_screen(services, chat_id: int = 0):
+    agent, who = _viewer()
+    if agent is not None:
+        return await ct.traffic_profiles_screen(agent, who, chat_id, _bot(services))
     rows = await call(services.traffic_by_profile)
     tot = await call(services.db.get_total_month_traffic)
     rf = await call(services.rf_screen_data)
@@ -120,6 +162,9 @@ async def traffic_profiles_screen(services, chat_id: int = 0):
 
 
 async def traffic_devices_screen(services, client_id: int, chat_id: int = 0):
+    agent, who = _viewer()
+    if agent is not None:
+        return await ct.traffic_devices_screen(agent, who, client_id, chat_id, _bot(services))
     client = await call(services.db.get_client, client_id)
     if client is None:
         return None
@@ -250,37 +295,11 @@ async def admin_document(message: Message, services, state: FSMContext):
         await rs.offer_restore(message, services, state)
 
 
-@router.callback_query(Menu.filter(F.action == "expiring"))
-async def admin_expiring(cb: CallbackQuery, services, state: FSMContext):
-    await state.clear()
-    await edit_nav(cb, services, *await expiring_screen(services, cb.message.chat.id))
-    await cb.answer()
-
-
-@router.callback_query(Menu.filter(F.action.in_(("traffic", "traffic_local"))))
-async def admin_traffic_profiles(cb: CallbackQuery, services):
-    """«Назад» из разбивки по устройствам — в список по профилям (прежние
-    кнопки «РФ-доступ» ведут туда же)."""
-    await edit_nav(cb, services, *await traffic_profiles_screen(services, cb.message.chat.id))
-    await cb.answer()
-
-
-@router.callback_query(ClientCB.filter(F.action == "traffic"))
-async def admin_traffic_devices(cb: CallbackQuery, callback_data: ClientCB, services):
-    """Трафик профиля по устройствам — колбэком (листание страниц отдаёт его заново)."""
-    parts = await traffic_devices_screen(services, callback_data.client_id, cb.message.chat.id)
-    if parts is None:
-        from awgbot.bot import ui
-        await cb.answer(ui.Toast.no_profile, show_alert=True)   # профиль сняли, пока экран висел
-        return
-    await edit_nav(cb, services, *parts)
-    await cb.answer()
-
-
-@router.callback_query(Menu.filter(F.action == "online"))
-async def admin_online(cb: CallbackQuery, services):
-    await edit_nav(cb, services, *await online_screen(services, cb.message.chat.id))
-    await cb.answer()
+# экраны за счётчиками главной — обработчики над клиентом агента; импорт здесь, на их прежнем
+# месте среди обработчиков панели: порядок проверки фильтров роутера прежний
+from awgbot.bot.handlers.admin import counters as _counters  # noqa: E402
+admin_expiring, admin_online = _counters.admin_expiring, _counters.admin_online
+admin_traffic_devices, admin_traffic_profiles = _counters.admin_traffic_devices, _counters.admin_traffic_profiles
 
 
 @router.callback_query(Menu.filter(F.action == "unassigned"))

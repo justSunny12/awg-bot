@@ -61,6 +61,24 @@ class RfOf:
 
 
 @dataclass(frozen=True)
+class ProfileMonth:
+    """Месяц профиля-владельца для перечня администратора: сумма по его устройствам
+    (устройства в слотах шлюзов не в счёт)."""
+    profile: ProfileId
+    month: Flow
+    rf_month: Flow
+
+
+@dataclass(frozen=True)
+class Online:
+    """Запись устройства на связи. Записи пары переезда и устройство в слоте шлюза —
+    каждая своей записью, со своим рукопожатием."""
+    device: DeviceId
+    profile: ProfileId                                   # владелец
+    last_handshake: Moment
+
+
+@dataclass(frozen=True)
 class RfShown:
     """Показывать ли трафик через шлюзы: `enabled` — доступ через шлюзы развёрнут и
     включён; `visible` — строка на главной (включён, либо в месяце такой трафик

@@ -57,7 +57,7 @@ EXPECT: dict[str, tuple[frozenset[str], str | None]] = {
     "users.recipients": (ADMIN, None),                   # адресаты объявления
     "users.admin": (ADMIN, None),
     "users.of_participant": (NOBODY, None),              # для проверки прав и whoami
-    "users.service": (NOBODY, None),
+    "users.service": (ADMIN, None),                      # номер служебного: «без профиля» на экранах
     "users.create": (ADMIN, None),
     "users.invite": (ADMIN, None),
     "users.limit_put": (ADMIN, None),
@@ -129,6 +129,8 @@ EXPECT: dict[str, tuple[frozenset[str], str | None]] = {
     "traffic.of_devices": (OWNER_TOO, "profile"),
     "traffic.month_total": (ADMIN, None),
     "traffic.rf_by_profile": (ADMIN, None),
+    "traffic.months": (ADMIN, None),
+    "traffic.online": (ADMIN, None),
     "traffic.rf_shown": (ADMIN, None),
     "traffic.bonus": (ADMIN, None),
     "traffic.bonus_parse": (ADMIN, None),

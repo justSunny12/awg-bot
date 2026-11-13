@@ -22,7 +22,8 @@ from awgbot.agent.kernel.clock import STORE_TZ, Clock
 from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.traffic import _bonus, _limits, _poll, _reset, _rf
 from awgbot.agent.traffic.model import (BONUS, NO_DEVICE, NO_PROFILE, Bonus, BonusText, DeviceUsage, Flow, LimitSet,
-                                        LimitsReport, PollReport, ResetReport, RfOf, RfShown, Total, Usage, Ym)
+                                        LimitsReport, Online, PollReport, ProfileMonth, ResetReport, RfOf, RfShown,
+                                        Total, Usage, Ym)
 from awgbot.agent.traffic.store import Counters, Journal, Store
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Bytes, Moment
@@ -186,12 +187,40 @@ class Traffic:
             quota = self._store.quota(profile)
             if self._p.profiles.get(profile) is None or quota is None:
                 raise failed(NO_PROFILE)
-            rows = self._store.counters(d.device for d in self._p.devices.of_profile(profile, True) if not d.gateway)
-        c = list(rows.values())
+            c = self._own_counters(profile)
         return Usage(profile=profile, limit=Bytes(quota.limit), bonus=Bytes(quota.bonus), bonus_granted=quota.granted,
                      month=_flow(sum(x.rx_month for x in c), sum(x.tx_month for x in c)),
                      period=_flow(sum(x.rx_period for x in c), sum(x.tx_period for x in c)),
                      rf_month=_flow(sum(x.rf_rx for x in c), sum(x.rf_tx for x in c)))
+
+    def _own_counters(self, profile: ProfileId) -> list[Counters]:
+        """Счётчики всех записей устройств профиля (обе записи пары переезда), кроме слотов шлюзов."""
+        return list(self._store.counters(d.device for d in self._p.devices.of_profile(profile, True)
+                                         if not d.gateway).values())
+
+    def months(self) -> list[ProfileMonth]:
+        out: list[ProfileMonth] = []
+        with self._store.snapshot():
+            # список владельцев — по имени; профиль администратора — первым (сортировка устойчива)
+            for p in sorted(self._p.profiles.owners(), key=lambda p: not p.admin):
+                c = self._own_counters(p.profile)
+                out.append(ProfileMonth(profile=p.profile,
+                                        month=_flow(sum(x.rx_month for x in c), sum(x.tx_month for x in c)),
+                                        rf_month=_flow(sum(x.rf_rx for x in c), sum(x.rf_tx for x in c))))
+        return out
+
+    def online(self) -> list[Online]:
+        limit = self._p.conf().online_seconds
+        with self._store.snapshot():
+            polled = self._store.state_get("online_polled_at") or ""
+            devs = self._p.devices.all()
+        now = self._clock.now().timestamp()
+        # «на связи» — на момент опроса, а не «сейчас»: рукопожатия в базе свежее опроса не бывают,
+        # и сравнение с часами гасило бы тех, кто был на связи в момент опроса, с каждой минутой
+        # после него — счётчик на главной и список по ссылке расходились бы
+        ref = int(polled) if polled.isdigit() and 0 <= now - int(polled) <= limit else now
+        return [Online(device=d.device, profile=d.profile, last_handshake=self._unix(d.last_handshake))
+                for d in devs if d.last_handshake and 0 <= ref - d.last_handshake <= limit]
 
     def of_device(self, device: DeviceId) -> DeviceUsage:
         with self._store.snapshot():

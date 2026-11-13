@@ -8,7 +8,8 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from awgbot.agent.health.model import HealthNote, HostStatus, Metrics, Resource, ResourceNote, ResourceWhat
+from awgbot.agent.health.model import (HealthNote, HostStatus, Metrics, Resource, ResourceNote, ResourceWhat,
+                                       Shown)
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Moment
 
@@ -17,6 +18,11 @@ class Api(Protocol):
     @read
     def status(self) -> HostStatus:
         """Здоровье хоста по состоянию последнего такта."""
+
+    @read
+    def shown(self) -> Shown:
+        """Здоровье хоста для шапки главной: живость для показа, метка старта и
+        последний замер с памятью и носителями — из состояния, без службы хоста."""
 
     @read
     def server_ok(self, live: bool = False) -> bool:

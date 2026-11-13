@@ -231,6 +231,7 @@ async def test_the_shared_sections_are_fenced_too(world, cb):
 
 @pytest.mark.parametrize("cb", [SetCB(sec="rsv"), SetCB(sec="root"), Menu(action="main")])
 async def test_the_admin_reaches_the_reserve_section_and_the_main_menu(world, cb):
+    world.ensure_admin_client()                      # администратор, которого знает агент: главную читает он
     _fence(world)
     calls = await _press(world, config.ADMIN_ID, cb)
     assert f"~! {qt.ADMIN_FENCED}" not in _toasts(calls), f"{cb.pack()} перехвачен загородкой"

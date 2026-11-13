@@ -45,6 +45,32 @@ class HostStatus:
     metrics_at: Moment | None
 
 
+Deci = Annotated[int, Min(0)]                            # десятые доли гигабайта: так замер их и округляет
+Megs = Annotated[int, Min(0)]
+
+
+@dataclass(frozen=True)
+class Disk:
+    """Носитель из замера: занято и всего."""
+    used: Deci
+    total: Deci
+
+
+@dataclass(frozen=True)
+class Shown:
+    """Здоровье хоста, как его показывает шапка главной: `ok` — живость для показа
+    (отметка показа, без неё — монитора; `None` — ещё не мерили); `started_at` —
+    метка старта службы; последний замер ресурсов, память в мегабайтах, носители и
+    когда замер снят. Замера нет — ресурсы `None`, носителей нет."""
+    ok: bool | None
+    started_at: Moment | None
+    metrics: Metrics
+    ram_used_mb: Megs | None
+    ram_total_mb: Megs | None
+    disks: list[Disk]
+    metrics_at: Moment | None
+
+
 HealthWhat = Literal["service_down", "service_up", "service_stayed_down"]
 
 

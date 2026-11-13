@@ -91,7 +91,7 @@ def _nobody_online(services):
 def _update_and_migration(services, mp):
     """Идёт переезд, и проверка нашла версию; тег — без «v»."""
     who = _mig_running(services, mp)
-    services.update_available_tag = lambda: "1.3.0"
+    mp.setattr(services.agent.updates_self, "available_tag", lambda: "1.3.0")   # найденная версия — у агента
     return who
 
 

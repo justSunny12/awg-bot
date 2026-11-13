@@ -108,6 +108,7 @@ async def test_a_stranger_with_an_invite_gets_the_maintenance_answer(world):
 
 
 async def test_the_admin_gets_the_menu_as_usual(world):
+    world.ensure_admin_client()                      # администратор, которого знает агент: главную читает он
     _pult(world)
     calls = await _press(world, config.ADMIN_ID, Menu(action="main"))
     assert pt.USER_MAINTENANCE not in " ".join(_toasts(calls) + _sends(calls)), "админу — «бот на техработах»"

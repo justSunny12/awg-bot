@@ -48,6 +48,7 @@ PLAN = um.ReleasePlan(kind="up", tag="v4.2.0", version="4.2.0", installed="4.1.0
 # операция → (часть, метод части, аргументы): кто её исполняет
 OWNER: dict[str, tuple[str, str, tuple]] = {
     "state": ("own", "state", ()),
+    "available": ("own", "available_tag", ()),
     "check": ("own", "check", ()),
     "mute": ("own", "mute", (True,)),
     "restart": ("own", "restart", ()),

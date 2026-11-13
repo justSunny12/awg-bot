@@ -72,7 +72,7 @@ def test_the_reads_answer_to_the_administrator_as_the_contract_types(services):
     assert got.error is None, got
     plan = _decoded("fleet_plan", got.result)
     assert isinstance(plan, um.FleetPlan) and plan.run is None
-    for op in ("fleet_progress", "fleet_running", "fleet_release", "fleet_gw_target"):
+    for op in ("available", "fleet_progress", "fleet_running", "fleet_release", "fleet_gw_target"):
         got = _ask(d, f"updates.{op}")
         assert got.error is None, (op, got)
         _decoded(op, got.result)
@@ -81,7 +81,7 @@ def test_the_reads_answer_to_the_administrator_as_the_contract_types(services):
 @pytest.mark.parametrize("op", sorted(CLOSED))
 def test_the_actions_are_closed_on_the_wire(services, op):
     services.ensure_admin_client()
-    assert set(CLOSED) == {n for n in OPS} - {"state", "fleet_plan", "fleet_progress", "fleet_card",
+    assert set(CLOSED) == {n for n in OPS} - {"state", "available", "fleet_plan", "fleet_progress", "fleet_card",
                                                "fleet_running", "fleet_release", "fleet_gw_target"}
     got = _ask(serve.dispatcher(services.agent), f"updates.{op}", CLOSED[op], idem=f"k-{op}")
     assert got.error is not None and got.error.name in ("denied", "unknown_op"), got

@@ -83,7 +83,8 @@ POLICY: Final[Mapping[str, Rule]] = {
     "users.recipients": Rule(roles=ADMINS),
     "users.admin": Rule(roles=ADMINS),
     "users.of_participant": _OWN,
-    "users.service": _OWN,
+    # служебный профиль — номер: устройства на нём администратор видит строкой «без профиля»
+    "users.service": Rule(roles=ADMINS),
     "users.create": Rule(roles=ADMINS),
     "users.invite": Rule(roles=ADMINS, arg="profile", target="profile"),
     "users.limit_put": Rule(roles=ADMINS, arg="profile", target="profile"),
@@ -159,6 +160,8 @@ POLICY: Final[Mapping[str, Rule]] = {
     "traffic.of_devices": Rule(roles=USERS, owning="profile", arg="profile"),
     "traffic.month_total": Rule(roles=ADMINS),
     "traffic.rf_by_profile": Rule(roles=ADMINS),
+    "traffic.months": Rule(roles=ADMINS),
+    "traffic.online": Rule(roles=ADMINS),
     "traffic.rf_shown": Rule(roles=ADMINS),
     "traffic.bonus": Rule(roles=ADMINS),
     "traffic.bonus_parse": Rule(roles=ADMINS),
@@ -226,6 +229,7 @@ POLICY: Final[Mapping[str, Rule]] = {
     # health: работает ли сервер, видят все, у кого есть доступ; остальное — администратору
     "health.status": Rule(roles=ADMINS),
     "health.server_ok": Rule(roles=HANDS),
+    "health.shown": Rule(roles=ADMINS),
     "health.refresh": Rule(roles=ADMINS),
     "health.restart_awg": Rule(roles=ADMINS),
     "health.observe": _OWN,
@@ -318,6 +322,7 @@ POLICY: Final[Mapping[str, Rule]] = {
     # снятие слота и переход на выпуск копии — модулям своего процесса; номера сообщений в чате
     # хранятся за бота, пока у него нет своего хранилища, и с провода тоже закрыты
     "updates.state": Rule(roles=ADMINS),
+    "updates.available": Rule(roles=ADMINS),
     "updates.check": Rule(roles=ADMINS),
     "updates.mute": Rule(roles=ADMINS),
     "updates.restart": Rule(roles=ADMINS),

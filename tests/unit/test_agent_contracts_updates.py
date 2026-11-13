@@ -30,7 +30,7 @@ OWN = {"updates.apply", "updates.tick_check", "updates.on_start", "updates.fleet
        "updates.fleet_ack", "updates.fleet_delivered", "updates.prev_sweep", "updates.alive", "updates.slot_drop",
        "updates.after_restore", "updates.release_plan", "updates.release_fetch", "updates.reports_put",
        "updates.reports_pop", "updates.restart_wait_put", "updates.restart_wait_pop", "updates.fleet_message_put"}
-READS = {"updates.state", "updates.fleet_plan", "updates.fleet_progress", "updates.fleet_card",
+READS = {"updates.state", "updates.available", "updates.fleet_plan", "updates.fleet_progress", "updates.fleet_card",
          "updates.fleet_running", "updates.fleet_release", "updates.fleet_gw_target"}
 # в сеть или к установщику: потолок времени — по самому долгому
 SCRIPT = {"updates.check", "updates.apply", "updates.tick_check", "updates.on_start", "updates.prev_sweep",

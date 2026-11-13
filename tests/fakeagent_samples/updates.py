@@ -12,6 +12,7 @@ SAMPLES = {
     "after_restore": None,
     "alive": True,
     "apply": None,
+    "available": "",
     "check": m.Checked(target=None, failed=False),
     "fleet_ack": OUT,
     "fleet_card": fill(m.FleetCard, row=fill(m.FleetGw, slot=SLOT, name="gw1", version=TAG, online=True), release=TAG),

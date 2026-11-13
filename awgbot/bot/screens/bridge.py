@@ -38,6 +38,12 @@ def get(key: str) -> Any:
     return None if found is None else found.get(key)
 
 
+def bot_username() -> str:
+    """Короткое имя бота для ссылок `/start <payload>` в текстах экранов: его узнаёт сборка процесса
+    и пока держит на прежнем слое; вне события — пусто (ссылки — простым текстом, как без имени)."""
+    return str(getattr(get("services"), "bot_username", "") or "")
+
+
 def _kw(message: Any, role: str) -> dict[str, Any]:
     return {"services": get("services"), "role": role, "client": get("client"), "chat_id": message.chat.id}
 
@@ -95,4 +101,4 @@ async def main_parts(message: Any, role: str) -> tuple[Any, Any] | None:
     return await screens.render("main", **_kw(message, role))
 
 
-__all__ = ["Bridge", "back_to_context", "edit_screen", "get", "main_parts", "render", "show_main"]
+__all__ = ["Bridge", "back_to_context", "bot_username", "edit_screen", "get", "main_parts", "render", "show_main"]

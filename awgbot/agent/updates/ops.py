@@ -39,6 +39,9 @@ class Updates:
     def state(self) -> UpdatesState:
         return self.own.state()
 
+    def available(self) -> Tag:
+        return self.own.available_tag()
+
     def check(self) -> Checked:
         return self.own.check()
 

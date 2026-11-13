@@ -15,6 +15,8 @@ SAMPLES = {
     "resources": [],
     "restart_awg": None,
     "server_ok": True,
+    "shown": m.Shown(ok=True, started_at=MOMENT, metrics=m.Metrics(cpu=LOAD, ram=LOAD, disk=LOAD), ram_used_mb=512,
+                     ram_total_mb=4096, disks=[m.Disk(used=105, total=2000)], metrics_at=MOMENT),
     "started_put": True,
     "status": STATUS,
 }

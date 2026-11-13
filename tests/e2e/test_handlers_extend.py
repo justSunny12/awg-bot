@@ -105,7 +105,8 @@ async def test_extend_from_the_expiring_list_takes_the_profile_out_of_it(
     _expiring(services, make_active_client, "Боря", 7211, 3)
 
     cb, nav = _admin_cb(fake_bot)
-    await admin_h.admin_expiring(cb, services, FakeState())
+    services.ensure_admin_client()                   # администратор, которого знает агент: список — его чтение
+    await Thin(services, ADMIN, role="admin")(admin_h.admin_expiring, cb, state=FakeState())
     buttons = _buttons(nav)
 
     state = FakeState()

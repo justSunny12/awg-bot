@@ -14,8 +14,8 @@ from __future__ import annotations
 from typing import Protocol
 
 from awgbot.agent.access.model import DeviceId, ProfileId
-from awgbot.agent.traffic.model import (Bonus, BonusText, DeviceUsage, LimitSet, LimitsReport, PollReport,
-                                        ResetReport, RfOf, RfShown, Total, Usage, Ym)
+from awgbot.agent.traffic.model import (Bonus, BonusText, DeviceUsage, LimitSet, LimitsReport, Online, PollReport,
+                                        ProfileMonth, ResetReport, RfOf, RfShown, Total, Usage, Ym)
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Bytes
 
@@ -44,6 +44,17 @@ class Api(Protocol):
     @read
     def month_total(self) -> Total:
         """Месяц по всему серверу."""
+
+    @read
+    def months(self) -> list[ProfileMonth]:
+        """Месяц каждого профиля-владельца (служебный и держатели не в счёт) — в
+        порядке списка администратора: его профиль первым, остальные по имени."""
+
+    @read
+    def online(self) -> list[Online]:
+        """Записи устройств на связи: рукопожатие не старше порога на момент
+        последнего опроса. Опрос старше порога — на «сейчас»: опросчик встал, и
+        честнее показать всех вне связи, чем гасить их по одному с каждой минутой."""
 
     @read
     def rf_by_profile(self) -> list[RfOf]:

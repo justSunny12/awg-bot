@@ -184,7 +184,13 @@ async def test_a_button_no_screen_takes_is_seen_as_stale(tmp_path, frozen, fakes
     устаревшей — и запись это показывает. Иначе проверка «ни одно нажатие не
     ушло в устаревшую» была бы зелёной всегда."""
     from awgbot.bot.handlers.stale import STALE_BUTTON
-    rec = await take(catalog.Shot("adm.stale", role="admin", press=["cs:manage:1"]), tmp_path, fakes)
+    from awgbot.common import config
+
+    def known_admin(services):
+        """Администратор, которого знает агент (как после старта службы): главную после всплывашки читает он."""
+        services.ensure_admin_client()
+        return config.ADMIN_ID, "Админ"
+    rec = await take(catalog.Shot("adm.stale", role="admin", press=["cs:manage:1"], data=known_admin), tmp_path, fakes)
     heads = [c.head for c in rec.everything]
     assert f"~ {STALE_BUTTON}" in heads, heads
     assert "- markup off #1" in heads, "у старого сообщения остались живые кнопки"

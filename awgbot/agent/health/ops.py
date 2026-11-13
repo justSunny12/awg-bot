@@ -23,8 +23,8 @@ from datetime import datetime
 from typing import Callable, Final, Mapping, Protocol
 
 from awgbot.agent.health import _streak
-from awgbot.agent.health.model import (HealthNote, HostStatus, Load, Metrics, Percent, Resource, ResourceNote,
-                                       ResourceWhat)
+from awgbot.agent.health.model import (Disk, HealthNote, HostStatus, Load, Megs, Metrics, Percent, Resource,
+                                       ResourceNote, ResourceWhat, Shown)
 from awgbot.agent.health.store import Store
 from awgbot.agent.kernel.clock import STORE_TZ, Clock
 from awgbot.agent.kernel.db import Kernel
@@ -92,6 +92,36 @@ def load(value: object) -> Load | None:
     return Load(shown=shown, centi=min(10_000, max(0, int(value * 100))))
 
 
+def _number(value: object) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value)
+
+
+def _megs(value: object) -> Megs | None:
+    """Память замера в мегабайтах; не число — `None`."""
+    got = _number(value)
+    return None if got is None else max(0, int(got))
+
+
+def _disks(value: object) -> list[Disk]:
+    """Носители замера — [[занято ГБ, всего ГБ, точка], …] или [{used_gb, total_gb}, …] —
+    в десятых долях гигабайта (замер округляет их до десятых); носитель без чисел пропущен,
+    как его пропускала строка шапки."""
+    out: list[Disk] = []
+    for d in value if isinstance(value, list) else []:
+        if isinstance(d, dict):
+            used, total = _number(d.get("used_gb")), _number(d.get("total_gb"))
+        elif isinstance(d, (list, tuple)) and len(d) >= 2:
+            used, total = _number(d[0]), _number(d[1])
+        else:
+            continue
+        if used is None or total is None:
+            continue
+        out.append(Disk(used=max(0, round(used * 10)), total=max(0, round(total * 10))))
+    return out
+
+
 def _instant(raw: str) -> datetime | None:
     """Метка старта или момент замера — датой с поясом. Служба хоста отдаёт
     время загрузки с «Z», прежние записи бывали с долями секунды; пустая и
@@ -130,6 +160,20 @@ class Health:
                           metrics=Metrics(cpu=load(snap.get("cpu")), ram=load(snap.get("ram")),
                                           disk=load(snap.get("disk"))) if snap else Metrics(None, None, None),
                           metrics_at=self._clock.moment(at) if at else None)
+
+    def shown(self) -> Shown:
+        with self._store.snapshot():
+            ok = self._store.shown_ok()
+            started = self._store.started()
+            raw = self._store.metrics()
+        snap = self._decode(raw) or {}
+        mark = _instant(started) if started else None
+        taken = snap.get("ts")
+        at = _instant(taken) if isinstance(taken, str) else None
+        return Shown(ok=ok, started_at=self._clock.moment(mark) if mark else None,
+                     metrics=Metrics(cpu=load(snap.get("cpu")), ram=load(snap.get("ram")), disk=load(snap.get("disk"))),
+                     ram_used_mb=_megs(snap.get("ram_used_mb")), ram_total_mb=_megs(snap.get("ram_total_mb")),
+                     disks=_disks(snap.get("disks")), metrics_at=self._clock.moment(at) if at else None)
 
     def server_ok(self, live: bool = False) -> bool:
         if not live:
