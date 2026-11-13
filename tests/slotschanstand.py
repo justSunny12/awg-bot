@@ -66,6 +66,7 @@ class World:
     guest: bool = False                                  # гостевой экземпляр второго сервера
     settings_refuse: str = ""                            # запись настроек отказывает этими словами
     updates_forgot: list[int] = field(default_factory=list)
+    bot_off: set[int] = field(default_factory=set)       # слоты, у которых администратор убрал бота шлюза
 
 
 class Slots:
@@ -99,6 +100,9 @@ class Slots:
 
     def token_pushed(self, slot: int, token: str) -> bool:
         return False
+
+    def bot_off(self, slot: int) -> bool:
+        return int(slot) in self.w.bot_off
 
     def bot_identity(self, slot: int) -> Any:
         return {"username": "DUMMY_gw_bot"}

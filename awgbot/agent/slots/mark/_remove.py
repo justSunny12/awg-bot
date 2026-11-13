@@ -6,6 +6,7 @@ import json
 from typing import TYPE_CHECKING, Any, Optional
 
 from awgbot.agent.kernel.transit import ServiceError
+from awgbot.agent.slots import _awaited
 from awgbot.agent.slots.link._ports import HostError, log
 
 if TYPE_CHECKING:
@@ -34,6 +35,8 @@ def slot_forget(m: Mark, slot_id: int) -> None:
     # токен бота снятого устройства: новый слот с тем же номером иначе увёз
     # бы его в файл первого применения — два агента на одном токене
     h.forget_gw_bot_token(sid)
+    # о снятом слоте человеку на шлюзе ждать нечего: ни вопросов, ни непрочитанного
+    _awaited.withdraw_slot(m.events, sid)
 
 
 def smb_tunnel_after_remove(m: Mark, last: bool) -> None:

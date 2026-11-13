@@ -7,6 +7,7 @@ from awgbot.util import timeutil
 from awgbot.domain import gwcfg
 from awgbot.domain.notices.backup import chat_ref
 from awgbot.domain.notices.lanmap import lan_map_failed_line, lan_space_off_line
+from awgbot.render.gateway.server import notices_unread_line
 
 from awgbot.util import listlink
 from awgbot.util.textfmt import deep_link, more_link
@@ -383,6 +384,10 @@ def gateway_card_text(state: dict, states: list) -> str:
                      "«⚙️ Настройки» → «🔧 Сервис» → «🔑 Ключи линка»")
     if state.get("i1"):
         lines.append(state["i1"])                          # I1 линка — уже готовой строкой
+    attn = state.get("attn")
+    if isinstance(attn, int) and not isinstance(attn, bool) and attn > 0:
+        # непрочитанное на шлюзе без своего канала — по полю снимка; нет поля — нет строки
+        lines.append(notices_unread_line(attn))
     lines += ch_warns
     nets = gw.lan_subnets
     nets_s = (lan_pairs(nets, state.get("lan_twins"), bot=bot, payload=listlink.build("gwnets", slot)) if nets

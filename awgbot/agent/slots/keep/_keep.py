@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any, Iterable
 
+from awgbot.agent.slots import _awaited
 from awgbot.agent.slots.chan.live import key, log
 from awgbot.common import gwlink
 from awgbot.common.gwchan import gwkeep
@@ -34,7 +35,22 @@ def get(c: "Chan", slot_id: int) -> Rec:
 
 
 def save(c: "Chan", slot_id: int, block: Rec) -> None:
-    c.store.put(key(KEEP, slot_id), json.dumps(block, ensure_ascii=False) if block else "")
+    """Блок слота — и вопрос о нём шлюзу без бота: вопрос поставлен (или сменился) — одно событие,
+    снят (блок принят, предложение снято) — ждущее прочь; той же записью, что блок. Отметка
+    «сказано» — сам вопрос в блоке: повтор hello с тем же вопросом молчит."""
+    was = str(get(c, slot_id).get("asked") or "")
+    now = str((block or {}).get("asked") or "")
+    raw = json.dumps(block, ensure_ascii=False) if block else ""
+    if now == was:
+        c.store.put(key(KEEP, slot_id), raw)
+        return
+    with c.store.tx():
+        c.store.put(key(KEEP, slot_id), raw)
+        _awaited.withdraw(c.events, _awaited.answer_thread(slot_id, "keep"))
+        gw = c.p.slots.gateway(slot_id) if now else None
+        if gw is not None and _awaited.no_bot(c.p.slots.bot_off(slot_id), c.p.hooks.agent_caps(slot_id),
+                                              c.p.hooks.snapshot(slot_id)):
+            _awaited.say_answer(c.events, "keep", {"id": int(gw.id), "name": str(c.p.slots.display(gw))})
 
 
 def device_pub(c: "Chan", slot_id: int) -> str:

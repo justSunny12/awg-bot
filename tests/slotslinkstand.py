@@ -89,6 +89,7 @@ class World:
     switch_lock: Any = field(default_factory=threading.Lock)
     switch_wait: float = 2.0
     guest: bool = False                                  # гостевой экземпляр второго сервера
+    caps: dict[int, list[str]] = field(default_factory=dict)   # возможности шлюза слота, если не прежние
 
     def calls_of(self, name: str) -> list[tuple[Any, ...]]:
         return [c for c in self.calls if c[0] == name]
@@ -350,7 +351,7 @@ class Neighbors:
         return {"sid": "DUMMY"} if int(slot) in self.w.sessions else None
 
     def gwlink_agent_caps(self, slot: int) -> list[str]:
-        return ["cfg1", "rekey2"]
+        return list(self.w.caps.get(int(slot), ["cfg1", "rekey2"]))
 
     def gwlink_agent_outdated(self, slot: int) -> bool:
         return int(slot) in self.w.outdated
@@ -510,7 +511,7 @@ class Stand:
                            nb=Neighbors(self.w), h=Hooks(self))  # type: ignore[arg-type]
         kw: dict[str, Any] = {"clock": self.clock, "ports": self.ports}
         self.link = Link(self.kernel, **kw, events=self.events)
-        self.mark = Mark(self.kernel, **kw)
+        self.mark = Mark(self.kernel, **kw, events=self.events)
         self.rekey = Rekey(self.kernel, **kw, events=self.events)
         self.lanmap = LanMap(self.kernel, **kw)
         self.peers = Peers(self.kernel, **kw)

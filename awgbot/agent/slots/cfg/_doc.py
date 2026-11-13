@@ -6,10 +6,11 @@ from typing import TYPE_CHECKING, Any
 
 from awgbot.agent.kernel import keys
 from awgbot.agent.kernel.transit import Notification
+from awgbot.agent.slots import _awaited
 from awgbot.agent.slots.cfg._desired import names, prints
 from awgbot.agent.slots.chan._ports import Gw
 from awgbot.agent.slots.chan.live import (CFG_ACK, CFG_BACKUP_NUDGED, CFG_ENV_ERR, CFG_GEN, CFG_HASH, CFG_TOKEN_TOLD,
-                                          CFG_UPLINK_ERR, CFG_UPLINK_TOLD, key, log)
+                                          CFG_UPLINK_ERR, CFG_UPLINK_TOLD, CFG_WAIT_TOLD, key, log)
 from awgbot.common import wgconf
 from awgbot.common.gwchan import gwcfg
 from awgbot.proto import events as ev
@@ -102,7 +103,57 @@ def ack_take(c: "Chan", slot_id: int, body: Rec) -> tuple[Rec, list[Notification
             if gw is not None:
                 c.events.emit(ev.evt_gateway_token_apply_failed, "",
                               {"slot": _slot(c, gw), "reason": str(failed_token)})
+    awaited(c, slot_id, got)
     return got, []
+
+
+def awaited(c: "Chan", slot_id: int, got: Rec) -> None:
+    """Разделы, ждущие решения человека на шлюзе без бота: раздел впервые ждёт с этим
+    отпечатком — одно событие; ушёл из ожидания (решён по разделу, ответ на другой документ его
+    не держит, ждёт уже другого значения) — ждущее снимается. О чём сказано — своим ключом
+    (раздел → отпечаток), одной записью с событием: сохранённый ответ дополняется ответами по
+    разделу и заменяется ответом на другой документ, «впервые» по нему не определить. Временный
+    отказ («повтори») об ожидании ничего не говорит — его ответ не трогает ни отметку, ни нити.
+    О шлюзе с ботом молчим: вопрос человек видит в чате бота шлюза."""
+    if got.get("retry"):
+        return
+    told_key = key(CFG_WAIT_TOLD, slot_id)
+    told = {s: str(p) for s, p in c.store.json(told_key, {}).items() if s in _awaited.SECTIONS}
+    wait = {s: str(p) for s, p in (got.get("wait") or {}).items() if s in _awaited.SECTIONS and p}
+    gone = [s for s in _awaited.SECTIONS if s in told and wait.get(s) != told[s]]
+    new = [s for s in _awaited.SECTIONS if s in wait and told.get(s) != wait[s]]
+    if not gone and not new:
+        return
+    gw = c.p.slots.gateway(slot_id) if new else None
+    speak = gw is not None and _awaited.no_bot(c.p.slots.bot_off(slot_id), c.p.hooks.agent_caps(slot_id),
+                                                c.p.hooks.snapshot(slot_id))
+    keep = {s: p for s, p in told.items() if s not in gone}
+    with c.store.tx():
+        _awaited.withdraw_answers(c.events, slot_id, gone)
+        if speak and gw is not None:
+            for s in new:
+                keep[s] = wait[s]
+                _awaited.say_answer(c.events, s, _slot(c, gw), uplink_fp(c, gw, wait[s]) if s == "uplink" else "")
+        c.store.put(told_key, json.dumps(keep, sort_keys=True) if keep else "")
+
+
+def uplink_fp(c: "Chan", gw: Gw, want: str) -> str:
+    """Отпечаток ключей аплинка, как в карточке слота, — только когда раздел у сервера сейчас
+    тот, что ждёт на шлюзе (иначе назвали бы ключи другого конфига)."""
+    up = c.cfg.uplink(gw)
+    if not up or gwcfg.uplink_print(up.get("conf", ""), up.get("pubkey", ""), up.get("prev_pubkey", "")) != want:
+        return ""
+    return _uplink_fp(up)
+
+
+def _uplink_fp(up: Rec) -> str:
+    try:
+        conf = wgconf.parse(up.get("conf", ""))
+        fp: str = gwcfg.key_fp(keys.pubkey_or_empty(conf.get("Interface", "PrivateKey")),
+                               conf.get("Peer", "PublicKey"))
+        return fp
+    except wgconf.WgConfError:
+        return ""
 
 
 def _slot(c: "Chan", gw: Gw) -> Rec:
@@ -230,11 +281,5 @@ def card(c: "Chan", gw: Gw, snap: Rec) -> Rec:
     out["link_err"] = "" if out["env_err"] else c.p.hooks.link_error(gw.id)
     out["uplink_err"] = c.store.get(key(CFG_UPLINK_ERR, gw.id)) or ""
     if "uplink" in out["wait"] or "uplink" in out["declined"]:
-        up = got["sections"].get("uplink") or {}
-        try:
-            conf = wgconf.parse(up.get("conf", ""))
-            out["uplink_fp"] = gwcfg.key_fp(keys.pubkey_or_empty(conf.get("Interface", "PrivateKey")),
-                                            conf.get("Peer", "PublicKey"))
-        except wgconf.WgConfError:
-            pass
+        out["uplink_fp"] = _uplink_fp(got["sections"].get("uplink") or {})
     return out

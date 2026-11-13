@@ -6,7 +6,9 @@ import json
 from typing import TYPE_CHECKING, Any, Optional
 
 from awgbot.agent.kernel.transit import ServiceError
+from awgbot.agent.slots import _awaited
 from awgbot.agent.slots.link._ports import Rec, log
+from awgbot.agent.slots.token.ops import BOT_OFF_KEY
 
 if TYPE_CHECKING:
     from awgbot.agent.slots.rekey.ops import Rekey
@@ -25,7 +27,34 @@ def state(m: Rekey, slot_id: int) -> Rec:
 
 
 def save(m: Rekey, slot_id: int, st: Rec) -> None:
-    m.store.put(m.slot_key(REKEY_KEY, slot_id), json.dumps(st, ensure_ascii=False) if st else "")
+    """Запись перехода; выход из «шлюз спросил человека» (ответили, сроки, возврат, снятие
+    перехода другим путём) снимает ждущее событие о ключах у шлюза без бота той же записью."""
+    raw = json.dumps(st, ensure_ascii=False) if st else ""
+    if st.get("state") == "asked" or m.state(slot_id).get("state") != "asked":
+        m.store.put(m.slot_key(REKEY_KEY, slot_id), raw)
+        return
+    with m.store.tx():
+        m.store.put(m.slot_key(REKEY_KEY, slot_id), raw)
+        _awaited.withdraw(m.events, _awaited.answer_thread(slot_id, "link"))
+
+
+def asked(m: Rekey, slot_id: int, st: Rec, gw: Any) -> None:
+    """Шлюз спросил человека о новых ключах: запись перехода и — шлюзу без бота — событие с
+    отпечатком ключей, одной записью. Переход «спросил» бывает раз на смену (из «отправлено»):
+    повтор ответа шлюза его не повторяет. Смена без вопроса (auto) человека не ждёт."""
+    st["state"] = "asked"
+    with m.store.tx():
+        save(m, slot_id, st)
+        if st.get("auto") or not no_bot(m, slot_id):
+            return
+        _awaited.say_answer(m.events, "link", {"id": int(gw.id), "name": str(m.p.h.gw_display(gw))},
+                            str(st.get("fp") or ""))
+
+
+def no_bot(m: Rekey, slot_id: int) -> bool:
+    """У шлюза слота своего бота нет — по тому же правилу, что у карточки слота."""
+    off = (m.store.get(m.slot_key(BOT_OFF_KEY, slot_id)) or "") == "1"
+    return _awaited.no_bot(off, m.p.nb.gwlink_agent_caps(slot_id), m.p.nb.gwlink_snapshot(slot_id))
 
 
 def active(m: Rekey, slot_id: int) -> bool:

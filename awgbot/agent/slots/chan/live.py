@@ -27,6 +27,8 @@ SNAP_AT: Final = "gwlink_snap_at"
 SNAP_TS: Final = "gwlink_snap_ts"
 ERROR: Final = "gwlink_error"
 CAPS: Final = "gwlink_caps"
+# сколько непрочитанного на шлюзе без бота было в сказанном событии; пусто — не говорили
+UNREAD_TOLD: Final = "gwlink_unread_told"
 
 # ── сервисы соседних сетей ───────────────────────────────────────────────────
 SVC: Final = "gwlink_svc"                 # список SMB-серверов сети слота (после чистки)
@@ -66,6 +68,8 @@ CFG_ENV_ERR: Final = "gwcfg_env_err"            # раздел env не прош
 CFG_UPLINK_TOLD: Final = "gwcfg_uplink_declined_told"
 CFG_TOKEN_TOLD: Final = "gwcfg_token_failed_told"
 CFG_BACKUP_NUDGED: Final = "gwcfg_backup_q_nudged"
+# о каких разделах, ждущих решения на шлюзе без бота, уже сказано: раздел → отпечаток ожидания
+CFG_WAIT_TOLD: Final = "gwcfg_wait_told"
 
 # ── порт канала: смена без обрыва ────────────────────────────────────────────
 CHPORT_CUR: Final = "gw_chport_cur"

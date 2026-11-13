@@ -283,7 +283,7 @@ class Agent:
                                                                                    events=self.events)
         self.link: Final = None if link is None else link_ops.Link(kernel, clock=clock, ports=link,
                                                                           events=self.events)
-        self.mark: Final = None if link is None else Mark(kernel, clock=clock, ports=link)
+        self.mark: Final = None if link is None else Mark(kernel, clock=clock, ports=link, events=self.events)
         self.rekey: Final = None if link is None else Rekey(kernel, clock=clock, ports=link, events=self.events)
         self.lanmap: Final = None if link is None else LanMap(kernel, clock=clock, ports=link)
         self.gwpeers: Final = None if link is None else GwPeers(kernel, clock=clock, ports=link)

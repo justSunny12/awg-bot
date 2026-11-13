@@ -36,6 +36,7 @@ from awgbot.bot.texts.routing import card as tcard
 from awgbot.common import config, idwire
 from awgbot.common.gwchan import gwcfg, id1
 from awgbot.infra import mail as mailmod
+from awgbot.proto import events as ev
 from awgbot.runtime import linkclient
 from awgbot.util import joinsas
 from tests import eventkit
@@ -107,7 +108,7 @@ def _joined_without_bot(srv, gw, monkeypatch) -> dict:
     assert doc is not None and doc["bot"] == {"p": ""} and doc["admin"] == two, sorted(doc or {})
     assert doc["mail"]["login"] == SERVERS["login"]
     res = gw.s.apply_cfg(doc)
-    srv.gwcfg_ack_in(1, res["ack"])
+    srv.gwcfg_ack_take(1, res["ack"])                     # как слушатель канала: ответ и события о нём
     assert config.BOT_TOKEN == "" and e2e._env_token(gw) == "", "у шлюза без бота появился токен"
     _snapshot(srv, gw)
     return res
@@ -182,6 +183,8 @@ async def test_a_botless_gateway_asks_on_its_terminal_and_the_answers_clear_the_
     res = _joined_without_bot(server, pi, monkeypatch)
     assert "bot" in res["ack"]["applied"] and res["restart"], res["ack"]
     assert set(res["ask"]) == {"admin", "mail"}, res["ask"]
+    waiting = [e.variant for e in eventkit.queued(server, ev.evt_gateway_answer_awaited)]
+    assert sorted(waiting) == ["admin", "mail"], "шлюз без бота: каждый вопрос на шлюзе — событием"
     got = _card(server)
     assert set(got["wait"]) == {"admin", "mail"} and not {"admin", "mail", "bot"} & set(got["due"]), got
     assert await gwbot.no_bot(server, 1)
@@ -201,6 +204,7 @@ async def test_a_botless_gateway_asks_on_its_terminal_and_the_answers_clear_the_
     assert [sorted(b.get("applied") or []) for b in chan.said][0] == ["admin"], chan.said
     assert chan.said[1]["declined"] == {"mail": gwcfg.mail_print(SERVERS)}, chan.said
     assert chan.notes == [], chan.notes
+    assert eventkit.queued(server, ev.evt_gateway_answer_awaited) == [], "ответили на шлюзе — ждать нечего"
     assert pi.s.cfg_ack_pending_get() == {}, "ответ остался в очереди шлюза"
     assert _telegram(pi) == [str(ADMIN), SECOND] and pi.s.email_account().login == MINE["login"]
     _snapshot(server, pi)

@@ -8,6 +8,8 @@
 """
 from __future__ import annotations
 
+import json
+
 from awgbot.bot.callbacks import GwJoinCB, GwMarkCB, GwSlotCB, SetCB
 from awgbot.common.gwchan import id1
 
@@ -48,6 +50,15 @@ def _nb(*steps, n: int = 1, off: bool = True, wait=(), declined=(), failed=None,
                *steps, lan=True)
 
 
+def _attn(n: int):
+    """Шлюз без своего канала прислал в снимке счётчик непрочитанного: поле кладётся в принятый
+    снимок как есть (так его хранит сервер после приёма)."""
+    def step(services, mp):
+        snap = {**services.gwlink_snapshot(1), "attn": n}
+        services.db.set_state(services._gwlink_key(services._GWLINK_SNAP_KEY, 1), json.dumps(snap, ensure_ascii=False))
+    return step
+
+
 def _snap_no_adapters(services, mp):
     """Снимок новой формы: адаптеров нет — бота у шлюза нет; на шлюзе нет подсетей соседа."""
     services.gwlink_snapshot_in(1, {"adapters": [], "peer_nets": _PEER_MISSING, "rev": 2}, 2, False)
@@ -66,6 +77,8 @@ CARDS = [
           "шлюз новой формы без адаптера в снимке: восстановление — командой на шлюзе", "adm.gw.card.nobot.snap"),
     _card(2, _gw(2, _keep("device"), _id1(2), _bot_off(2)), "без бота: копия настроек ждёт решения командой на шлюзе",
           "adm.gw.card.nobot.keep"),
+    _card(1, _nb(_attn(3)), "без бота: на шлюзе ждут прочтения уведомления — строка с командой на шлюзе",
+          "adm.gw.card.nobot.attn"),
     Shot("adm.gw.router.nobot", role="admin", press=[GwSlotCB(action="router", slot=1)],
          data=_gw(1, _bot_off(), lan=True), title="без бота: адрес шлюза для рецепта роутера — на самом шлюзе"),
 ]

@@ -13,6 +13,7 @@ from typing import Any, Final, Optional
 from awgbot.agent.access.model import DeviceId
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.db import Kernel
+from awgbot.agent.kernel.events import Emitter, LogEmitter
 from awgbot.agent.kernel.transit import ServiceError
 from awgbot.agent.slots._host import host_only
 from awgbot.agent.slots.link._ports import Ports
@@ -29,10 +30,12 @@ def _no_slot() -> ApiError:
 
 
 class Mark:
-    def __init__(self, kernel: Kernel, *, clock: Clock, ports: Ports) -> None:
+    def __init__(self, kernel: Kernel, *, clock: Clock, ports: Ports, events: Emitter | None = None) -> None:
         self.store: Final = Store(kernel)
         self.clock: Final = clock
         self.p: Final = ports
+        # снятие слота снимает и ждущие события о нём; сборка без очереди — выпуск строкой журнала
+        self.events: Final[Emitter] = events if events is not None else LogEmitter()
 
     def age(self, iso: str) -> float:
         """Секунд от момента хранения до «сейчас» по абсолютному времени; не разбирается — `ValueError`."""

@@ -10,7 +10,8 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any
 
-from awgbot.agent.slots.chan.live import SNAP, SNAP_AT, SNAP_REV, SNAP_TS, key, log
+from awgbot.agent.slots import _awaited
+from awgbot.agent.slots.chan.live import SNAP, SNAP_AT, SNAP_REV, SNAP_TS, UNREAD_TOLD, key, log
 from awgbot.common.gwchan import gwsnapshot
 
 if TYPE_CHECKING:
@@ -51,7 +52,30 @@ def snapshot_in(c: "Chan", slot_id: int, patch: Rec, rev: int, full: bool) -> bo
         c.store.put(rev_key, str(int(rev)))
         c.store.put(key(SNAP_AT, slot_id), c.clock.moment(now))
         c.store.put(key(SNAP_TS, slot_id), c.p.host.sent_at(patch.get("ts")))
+        unread(c, slot_id, snap)
     return True
+
+
+def unread(c: "Chan", slot_id: int, snap: Rec) -> None:
+    """Непрочитанное на шлюзе без своего канала (поле `attn` принятого снимка): стало больше
+    нуля — одно событие с числом, вернулось к нулю или поля нет — ждущее снимается. Сказано ли —
+    своим ключом, одной записью с событием и снимком: новый полный снимок той же сессии того же
+    числа второй раз не говорит. О шлюзе с ботом молчим: свои уведомления он показывает в чате."""
+    n = _awaited.attn(snap)
+    told_key = key(UNREAD_TOLD, slot_id)
+    told = c.store.get(told_key) or ""
+    if not n:
+        if told:
+            c.store.put(told_key, "")
+            _awaited.withdraw(c.events, _awaited.unread_thread(slot_id))
+        return
+    if told:
+        return
+    gw = c.p.slots.gateway(slot_id)
+    if gw is None or not _awaited.no_bot(c.p.slots.bot_off(slot_id), c.p.hooks.agent_caps(slot_id), snap):
+        return
+    c.store.put(told_key, str(n))
+    _awaited.say_unread(c.events, {"id": int(gw.id), "name": str(c.p.slots.display(gw))}, n)
 
 
 def snapshot(c: "Chan", slot_id: int) -> Rec:
@@ -76,6 +100,9 @@ def forget(c: "Chan", slot_id: int) -> None:
     c.cfg.forget(slot_id)
     for k in c.p.slots.slot_keys(slot_id, when="device", part="link"):
         c.store.put(k, "")
+    # о прежнем устройстве: его ожидания разделов и непрочитанное больше не ждут человека
+    _awaited.withdraw_answers(c.events, slot_id, _awaited.SECTIONS)
+    _awaited.withdraw(c.events, _awaited.unread_thread(slot_id))
     # команда набора обновлений — тоже о прежнем устройстве: новое её не знает; ключ —
     # модуля обновлений, и снимает его он сам своим хранилищем
     c.p.updates.forget(slot_id)

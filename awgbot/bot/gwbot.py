@@ -59,7 +59,29 @@ async def removable(services: Any, slot: int) -> bool:
     return await asyncio.to_thread(_removable, services, slot)
 
 
+def _attn(services: Any, slot: int) -> int | None:
+    """Сколько уведомлений ждёт прочтения на шлюзе слота — по полю принятого снимка (его кладёт
+    шлюз без своего канала). Поля нет, оно не целое больше нуля или снимок не прочитан — `None`:
+    «не узнать» — не «ноль», строки в карточке нет."""
+    read = getattr(services, "gwlink_snapshot", None)
+    if read is None:
+        return None
+    try:
+        snap = read(int(slot))
+    except Exception:                                     # noqa: BLE001 — отказ чтения: строки нет
+        return None
+    got = snap.get("attn") if isinstance(snap, dict) else None
+    if not isinstance(got, int) or isinstance(got, bool) or got <= 0:
+        return None
+    return got
+
+
 async def mark(services: Any, st: dict) -> dict:
-    """Состояние слота для экранов — с пометкой no_bot (её читают тексты карточки)."""
-    st["no_bot"] = await no_bot(services, st["gateway"].id)
+    """Состояние слота для экранов — с пометкой no_bot и числом непрочитанного на шлюзе `attn`
+    (если оно известно; их читают тексты карточки)."""
+    slot = st["gateway"].id
+    st["no_bot"] = await no_bot(services, slot)
+    n = await asyncio.to_thread(_attn, services, slot)
+    if n is not None:
+        st["attn"] = n
     return st

@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 from awgbot.agent.kernel.transit import Notification
 from awgbot.agent.slots.link._ports import Rec, log
-from awgbot.agent.slots.rekey._state import said as _said
+from awgbot.agent.slots.rekey._state import asked as _asked, said as _said
 from awgbot.agent.slots.rekey.live import _REKEY_LOCK
 from awgbot.proto import events as ev
 
@@ -27,8 +27,7 @@ def ack_in(m: Rekey, slot_id: int, body: Rec) -> tuple[str, list[Notification]]:
         state = str(body.get("state") or "")
         gw = h.gw_slot(slot_id)
         if state == "asked" and st.get("state") == "staged":
-            st["state"] = "asked"
-            m.save(slot_id, st)
+            _asked(m, slot_id, st, gw)
             return "", []
         if state == "ready" and st.get("state") in ("staged", "asked"):
             return "go", []

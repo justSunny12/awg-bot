@@ -43,6 +43,7 @@ KEYS: dict[str, SlotKey] = {
     "gwcfg_env_err": SlotKey(DEVICE, "cfg"),
     "gwcfg_uplink_declined_told": SlotKey(DEVICE, "cfg"),
     "gwcfg_token_failed_told": SlotKey(DEVICE, "cfg"),
+    "gwcfg_wait_told": SlotKey(DEVICE, "cfg"),            # о каких разделах, ждущих решения на шлюзе без бота, сказано
     # канал линка: сессия, снимок, ответы (gwchannel/)
     "gwlink_session": SlotKey(DEVICE, "link"),
     "gwlink_seen": SlotKey(DEVICE, "link"),
@@ -52,6 +53,7 @@ KEYS: dict[str, SlotKey] = {
     "gwlink_snap_ts": SlotKey(DEVICE, "link"),
     "gwlink_error": SlotKey(DEVICE, "link"),
     "gwlink_caps": SlotKey(DEVICE, "link"),
+    "gwlink_unread_told": SlotKey(DEVICE, "link"),        # о непрочитанном на шлюзе без бота сказано
     "gwlink_lists": SlotKey(DEVICE, "link"),
     "gwlink_svc": SlotKey(DEVICE, "link"),
     "gwlink_peer_svc": SlotKey(DEVICE, "link"),
