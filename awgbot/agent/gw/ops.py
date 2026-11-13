@@ -1,5 +1,7 @@
 """ops.py — исполнение договора модуля gw: вопросы человеку на шлюзе, ответы на них,
-восстановление обвязки, здоровье.
+восстановление обвязки, здоровье; экраны бота шлюза (снимок панели, SSH-доступ,
+VPN-транзит и свои списки, что шлюз знает о сервере, команда обновления,
+перезапуск AWG) — над частями модуля, виды — `_views`.
 
 Над частями модуля: документ конфигурации (`cfg`: вопросы об аплинке,
 администраторе и почте, приглашение сменить ключи линка), копия настроек на
@@ -17,16 +19,25 @@
 """
 from __future__ import annotations
 
-from typing import Final, Protocol, cast, get_args
+from typing import Final, Protocol, TypeVar, cast, get_args
 
+from awgbot.agent.gw import _views
 from awgbot.agent.gw._kit import Rec
 from awgbot.agent.gw.cfg.ops import Cfg
 from awgbot.agent.gw.host.ops import Host
 from awgbot.agent.gw.keep.ops import Keep
-from awgbot.agent.gw.model import Answer, Binding, Health, MailPart, Print, Question, Repaired, Section
+from awgbot.agent.gw.lan.ops import Lan
+from awgbot.agent.gw.model import (OFF, Answer, Binding, Channel, Done, Health, LanCmd, LanResult, Link, MailPart,
+                                   OwnItem, OwnState, Print, Question, Repaired, Router, Section, SshScreen, Status,
+                                   SyncTail, UpdPanel)
 from awgbot.agent.gw.mon.ops import Mon
+from awgbot.agent.gw.own.ops import Own
+from awgbot.agent.gw.report.ops import Report
+from awgbot.agent.gw.ssh.ops import Ssh
+from awgbot.agent.gw.upd.ops import Upd
 from awgbot.agent.kernel.clock import Clock
-from awgbot.proto.types import Moment
+from awgbot.proto.errors import ApiError
+from awgbot.proto.types import Moment, Port
 
 __all__ = ["Gw", "Relay"]
 
@@ -55,16 +66,34 @@ class Relay(Protocol):
     def snapshot(self) -> None:
         """Число ждущих событий сменилось (показ в терминале) — дельта снимка серверу сейчас."""
 
+    def own_changed(self) -> bool:
+        """Правка своих списков из чата: сверка файлов сейчас — под тем же замком, что
+        сверка канала, — и правки серверу, если сессия открыта (нет — уйдут при
+        подключении). Ждёт сверки (не отправки); True — сверка нашла новые правки."""
+
+    def online(self) -> bool:
+        """Сессия канала с сервером открыта сейчас."""
+
 
 class Gw:
     def __init__(self, *, clock: Clock, cfg: Cfg, keep: Keep | None, host: Host, mon: Mon,
-                 relay: Relay | None = None) -> None:
+                 relay: Relay | None = None, ssh: Ssh | None = None, lan: Lan | None = None,
+                 own: Own | None = None, report: Report | None = None, upd: Upd | None = None) -> None:
+        """`ssh`, `lan`, `own`, `report`, `upd` — части для экранов бота шлюза
+        (SSH-доступ, VPN-транзит, свои списки, что шлюз знает о сервере, команда
+        обновления); части нет — её операции отказывают `failed{why: off}`, строка
+        обновления пуста."""
         self.clock: Final = clock
         self._cfg: Final = cfg
         self._keep: Final = keep
         self._host: Final = host
         self._mon: Final = mon
         self._relay: Final = relay
+        self._ssh: Final = ssh
+        self._lan: Final = lan
+        self._own: Final = own
+        self._report: Final = report
+        self._upd: Final = upd
 
     # ── договор ─────────────────────────────────────────────────────────────
     def questions(self) -> list[Question]:
@@ -117,6 +146,95 @@ class Gw:
     def health(self) -> Health:
         return self._mon.health()
 
+    # ── экраны бота шлюза ───────────────────────────────────────────────────
+    def status(self, fresh: bool = False) -> Status:
+        return _views.status(self._mon.panel_status(fresh))
+
+    def ssh_screen(self) -> SshScreen:
+        return _views.ssh_screen(_part(self._ssh).screen())
+
+    def ssh_allow(self) -> list[str]:
+        return _part(self._ssh).allow_current()
+
+    def ssh_port_busy(self, port: Port) -> str:
+        return _part(self._ssh).port_busy(int(port))
+
+    def ssh_port_change(self, port: Port) -> Port:
+        return Port(_part(self._ssh).port_change(int(port)))
+
+    def ssh_allow_add(self, raw: str) -> list[str]:
+        return _part(self._ssh).allow_add(raw)
+
+    def ssh_allow_remove(self, entry: str) -> list[str]:
+        return _part(self._ssh).allow_remove(entry)
+
+    def ssh_filter_put(self, on: bool) -> None:
+        ssh = _part(self._ssh)
+        if on:
+            ssh.filter_on()
+        else:
+            ssh.filter_off()
+
+    def lan(self) -> list[OwnItem]:
+        return _views.own_items(_part(self._lan).lan_own_lists())
+
+    def router(self) -> Router:
+        net, addr = _part(self._lan).lan_router_params()
+        return Router(net=str(net or ""), addr=str(addr or ""))
+
+    def own(self) -> OwnState:
+        info, _checks = _part(self._own).own_status()
+        return _views.own_state(info)
+
+    def link(self) -> Link:
+        r = _part(self._report)
+        return Link(server_bot=dict(r.link_server_bot()), standby_known=r.link_standby_known(),
+                    slot_name=r.link_slot_name(), lan_virtual=list(r.lan_virtual()),
+                    carries_traffic=bool(r.carries_traffic()))
+
+    def channel(self) -> Channel:
+        """Как прежний вид канала у панели: роль — только при открытой сессии; отправки
+        сразу (клиента канала) в сборке нет — сессии нет."""
+        online = self._relay is not None and self._relay.online()
+        report = _part(self._report)
+        role = ""
+        if online:
+            try:
+                role = report.link_role()
+            except Exception:                            # noqa: BLE001 — не прочитана: роль не говорим, как прежде
+                role = ""
+        return Channel(online=online, role=role)
+
+    def upd_panel(self) -> UpdPanel:
+        if self._upd is None:
+            return UpdPanel(state="")                    # команды обновления в сборке нет — строки нет
+        upd = self._upd.panel()
+        if upd.get("state") != "failed":
+            return _views.upd_panel(upd, {})
+        return _views.upd_panel(upd, _part(self._report).link_server_bot())
+
+    def lan_domains(self, cmd: LanCmd, domains: list[str]) -> LanResult:
+        ok, out = _part(self._lan).lan_domains(cmd, list(domains))
+        return LanResult(ok=bool(ok), out=str(out))
+
+    def own_sync(self) -> SyncTail:
+        """Хвост итога правки — только когда он правда: синхронизация выключена или
+        новых правок нет — хвоста нет; сервер сказал, что другого шлюза нет, — тоже
+        (сверка и отправка при этом идут: канон своих списков хранит сервер и раздаст
+        его шлюзу, который подключат позже); иначе — уйдёт сейчас или при связи.
+        Изменилось ли что-то, решает сверка файлов, а не слова вывода скрипта."""
+        own, report = _part(self._own), _part(self._report)
+        if not own.own_active():
+            return ""
+        changed = self._relay.own_changed() if self._relay is not None else own.own_reconcile()
+        if report.link_standby_known() is False or not changed:
+            return ""
+        return "online" if self._relay is not None and self._relay.online() else "offline"
+
+    def restart_awg(self) -> Done:
+        ok, detail = self._host.restart_awg()
+        return Done(ok=bool(ok), detail=str(detail))
+
     # ── вопрос в типах договора ─────────────────────────────────────────────
     def _question(self, section: str) -> Question | None:
         if section not in _SECTIONS:
@@ -167,6 +285,16 @@ class Gw:
             return self.clock.moment(self.clock.parse(raw))
         except ValueError:
             return None
+
+
+_P = TypeVar("_P")
+
+
+def _part(part: _P | None) -> _P:
+    """Часть шлюза для операции экрана; в сборке её нет — `failed{why: off}`."""
+    if part is None:
+        raise ApiError("failed", {"why": OFF})
+    return part
 
 
 def _bindings(raw: object) -> tuple[Binding, ...]:

@@ -193,6 +193,21 @@ def snapshot(m: "Mon") -> Status:
     return st
 
 
+def panel_status(m: "Mon", fresh: bool) -> Status:
+    """Снимок для экранов бота шлюза. fresh — живой снимок (и он же сохраняется для
+    следующих показов), статика — живьём; иначе снимок последнего тика, пока он не
+    старше двух тиков (пропущенный тик — уже повод сходить живьём, а не показывать
+    позавчерашнее), а нет — живой. Шаги — через объект сервисов, как у прежнего экрана."""
+    h = m.p.hooks
+    if not fresh:
+        st = h.cached_status(2 * 60 * m.p.settings.get_int("app.gateway.monitor_minutes", 3))
+        if st is not None:
+            return st
+        return h.snapshot()
+    h.invalidate_static()                             # «Статус»: и статику живьём
+    return h.snapshot()
+
+
 def cached_status(m: "Mon", max_age_seconds: float) -> Status | None:
     """Снимок последнего тика, если он не старше max_age; иначе None —
     вызывающий снимет живьём. Панель из снимка стоит ноль проб и рисуется

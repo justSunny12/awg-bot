@@ -24,6 +24,7 @@ from awgbot.agent.gw.host import ops as host_ops
 from awgbot.agent.gw.lan import ops as lan_ops
 from awgbot.agent.gw.mon import ops as mon_ops
 from awgbot.agent.gw.own import ops as own_ops
+from awgbot.agent.gw.ssh import ops as ssh_ops
 from awgbot.agent.gw.svc import ops as svc_ops
 from awgbot.agent.identity.ops import Identity
 from awgbot.agent.kernel.actor import call_actor
@@ -58,7 +59,8 @@ class GwAgent:
                  report: report_ops.Ports | None = None,
                  host: host_ops.Ports | None = None, mon: mon_ops.Ports | None = None,
                  lan: lan_ops.Ports | None = None, own: own_ops.Ports | None = None,
-                 svc: svc_ops.Ports | None = None, relay: gw_ops.Relay | None = None,
+                 svc: svc_ops.Ports | None = None, ssh: ssh_ops.Ports | None = None,
+                 relay: gw_ops.Relay | None = None,
                  updates_self: updates_self_ops.Ports | None = None,
                  mailbox: Callable[[], bool] | None = None) -> None:
         """`actor` — актор текущего вызова у всех модулей. `cfg` — документа
@@ -67,8 +69,9 @@ class GwAgent:
         обновления, `report` — доклада серверу: порты над прежним агентом (соседи,
         хост, база прежнего слоя). `host`, `mon`, `lan`, `own`, `svc` — порты
         модулей хоста шлюза (линк и обвязка, монитор, VPN-транзит, свои списки,
-        сервисы соседних сетей): фасады хоста, база и шаги прежнего слоя. Порт не
-        назван — модуля в сборке нет. `relay` — отправка серверу сразу после
+        сервисы соседних сетей): фасады хоста, база и шаги прежнего слоя; `ssh` —
+        SSH-доступа шлюза (sshd, файл и таблица обвязки). Порт не назван — модуля
+        в сборке нет. `relay` — отправка серверу сразу после
         ответа на вопрос и восстановления (клиент канала процесса); не назван —
         ответ ждёт новой сессии в очереди. `updates_self` — своей установки (та же,
         что у сервера AWG: ступень по команде сервера, итог после перезапуска,
@@ -102,12 +105,15 @@ class GwAgent:
         self.lan: Final = None if lan is None else lan_ops.Lan(clock=clock, ports=lan, events=self.events)
         self.own: Final = None if own is None else own_ops.Own(clock=clock, ports=own)
         self.svc: Final = None if svc is None else svc_ops.Svc(clock=clock, ports=svc)
+        self.ssh: Final = None if ssh is None else ssh_ops.Ssh(clock=clock, ports=ssh, events=self.events)
         self.updates_self: Final = (None if updates_self is None else
                                     updates_self_ops.SelfUpdate(kernel, clock=clock, ports=updates_self,
                                                                 events=self.events))
-        # договор шлюза (вопросы, ответы, восстановление, здоровье) — над документом, копией
-        # настроек, хостом и монитором; без любого из них договора в сборке нет
+        # договор шлюза (вопросы, ответы, восстановление, здоровье, экраны бота шлюза) — над
+        # документом, копией настроек, хостом и монитором (без любого из них договора в сборке
+        # нет) и частями экранов: SSH-доступ, VPN-транзит, свои списки, доклад, обновление
         self.gw: Final = (None if self.cfg is None or self.host is None or self.mon is None else
                           gw_ops.Gw(clock=clock, cfg=self.cfg, keep=self.keep, host=self.host, mon=self.mon,
-                                    relay=relay))
+                                    relay=relay, ssh=self.ssh, lan=self.lan, own=self.own, report=self.report,
+                                    upd=self.upd))
         acks.wire(self.events, acks.gateway(self))

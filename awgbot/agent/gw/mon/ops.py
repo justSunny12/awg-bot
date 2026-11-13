@@ -83,6 +83,9 @@ class Mon:
     def cached_status(self, max_age_seconds: float) -> Status | None:
         return _status.cached_status(self, max_age_seconds)
 
+    def panel_status(self, fresh: bool) -> Status:
+        return _status.panel_status(self, fresh)
+
     # ── выход наружу ────────────────────────────────────────────────────────
     def egress_probe(self) -> float | None:
         return _egress.egress_probe(self)

@@ -8,7 +8,9 @@
 сейчас; нет — ответ на документ ждёт в очереди первым словом новой сессии, ответ о
 ключах линка — повтора приглашения сервером, свой блок настроек — ответа сервера на
 hello. После показа ждущих событий в терминале — дельта снимка (число ждущих в нём
-сменилось); сессии нет — новая начнётся с полного снимка.
+сменилось); сессии нет — новая начнётся с полного снимка. После правки своих
+списков из чата — сверка файлов и правки серверу (`linkclient.own_changed`): её
+итог операция ждёт — по нему решается хвост итога правки.
 
 Цикл называет вход шлюза (`bind`) рядом с подъёмом сокета агента и снимает при
 остановке (`unbind`); не назван (сокета нет, сборка в тесте модуля) — порт ничего
@@ -116,3 +118,33 @@ class Relay:
 
     def snapshot(self) -> None:
         _soon("снимок после показа ждущих событий", _snapshot)
+
+    def own_changed(self) -> bool:
+        """Правка своих списков из чата — та же сверка, что у прежнего экрана
+        (`linkclient.own_changed`: под замком сверки канала, правки серверу при открытой
+        сессии); ждёт её итога. Цикла нет (сокета нет, сборка в тесте) или зовут из
+        самого цикла (ждать в нём нельзя) — сверка здесь же, как без клиента канала."""
+        loop = _loop
+        if loop is None or loop.is_closed() or _in(loop):
+            return bool(self._services.own_reconcile())
+        from awgbot.common import timeouts
+        from awgbot.runtime import linkclient
+        coro = linkclient.own_changed(self._services)
+        try:
+            fut = asyncio.run_coroutine_threadsafe(coro, loop)
+        except RuntimeError:                              # цикл закрылся между проверкой и постановкой
+            coro.close()
+            return bool(self._services.own_reconcile())
+        return bool(fut.result(timeout=timeouts.LOCAL_SCRIPT))
+
+    def online(self) -> bool:
+        from awgbot.runtime import linkclient
+        return linkclient.online()
+
+
+def _in(loop: asyncio.AbstractEventLoop) -> bool:
+    """Этот поток — поток цикла `loop`."""
+    try:
+        return asyncio.get_running_loop() is loop
+    except RuntimeError:
+        return False

@@ -322,15 +322,17 @@ def _clock():
 
 
 def module(services, name: str):
-    """Модуль `name` (host, mon, lan, own, svc) для переходника прежнего миксина."""
+    """Модуль `name` (host, mon, lan, own, svc, ssh) для переходника прежнего миксина."""
     if hasattr(type(services), "agent"):
         return getattr(services.agent, name)
     from awgbot.agent.gw.host.ops import Host
     from awgbot.agent.gw.lan.ops import Lan
     from awgbot.agent.gw.mon.ops import Mon
     from awgbot.agent.gw.own.ops import Own
+    from awgbot.agent.gw.ssh.ops import Ssh
     from awgbot.agent.gw.svc.ops import Svc
-    from awgbot.domain.gateway import agentports_lan, agentports_mon, agentports_own, agentports_svc
+    from awgbot.domain.gateway import agentports_lan, agentports_mon, agentports_own, agentports_ssh, agentports_svc
     cls, build = {"host": (Host, ports), "mon": (Mon, agentports_mon.ports), "lan": (Lan, agentports_lan.ports),
-                  "own": (Own, agentports_own.ports), "svc": (Svc, agentports_svc.ports)}[name]
+                  "own": (Own, agentports_own.ports), "svc": (Svc, agentports_svc.ports),
+                  "ssh": (Ssh, agentports_ssh.ports)}[name]
     return cls(clock=_clock(), ports=build(services))
