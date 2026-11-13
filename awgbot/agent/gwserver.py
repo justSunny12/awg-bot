@@ -59,7 +59,8 @@ class GwAgent:
                  host: host_ops.Ports | None = None, mon: mon_ops.Ports | None = None,
                  lan: lan_ops.Ports | None = None, own: own_ops.Ports | None = None,
                  svc: svc_ops.Ports | None = None, relay: gw_ops.Relay | None = None,
-                 updates_self: updates_self_ops.Ports | None = None) -> None:
+                 updates_self: updates_self_ops.Ports | None = None,
+                 mailbox: Callable[[], bool] | None = None) -> None:
         """`actor` — актор текущего вызова у всех модулей. `cfg` — документа
         конфигурации с сервера (аплинк и смена ключей линка — его части), `join` —
         сопряжения, `keep` — копии настроек на сервере, `upd` — команды
@@ -71,7 +72,8 @@ class GwAgent:
         ответа на вопрос и восстановления (клиент канала процесса); не назван —
         ответ ждёт новой сессии в очереди. `updates_self` — своей установки (та же,
         что у сервера AWG: ступень по команде сервера, итог после перезапуска,
-        перезапуск, уборка снимка данных)."""
+        перезапуск, уборка снимка данных). `mailbox` — подключён ли ящик почты шлюза
+        (настройкам: аварии на e-mail без ящика не включаются)."""
         self.kernel: Final = kernel
         self.clock: Final = clock
         # очередь событий этой установки: модули выпускают в неё, интерфейсы забирают и подтверждают
@@ -86,7 +88,8 @@ class GwAgent:
         # (подтверждённый показ меняет число ждущих — снимок серверу сразу)
         self.eventq: Final = gw_attn.Shown(EventQ(self.events, clock=clock), self.attn)
         self.access: Final = Access(identity=self.identity, owners=_NoOwners(), actor=actor, snapshot=kernel.snapshot)
-        self.settings: Final = settings_ops.Settings(conf=settings_files.Files())     # настройки установки: файлы conf
+        # настройки установки: файлы conf
+        self.settings: Final = settings_ops.Settings(conf=settings_files.Files(), mailbox=mailbox)
         self.cfg: Final = None if cfg is None else cfg_ops.Cfg(clock=clock, ports=cfg, identity=self.identity,
                                                                events=self.events)
         self.join: Final = None if join is None else join_ops.Join(clock=clock, ports=join, identity=self.identity)

@@ -1,6 +1,7 @@
 """Договор модуля updates: каждая операция переносима проводом, выпуски, своя установка
 и набор — только администратору, ступень, такты и номера сообщений за бота закрыты с
-провода; ответы, включая все виды фактов набора, проходят кодек туда и обратно.
+провода (кроме сообщения «бот перезапускается»: его ставит администратор из «🔧 Сервис» перед
+перезапуском); ответы, включая все виды фактов набора, проходят кодек туда и обратно.
 
 Цена ошибки: ступень или фиксация с провода — установка выпуска мимо кнопки и мимо
 порядка набора; такт набора с провода — команды шлюзам вне хода и двойное «откачено»;
@@ -29,7 +30,7 @@ pytestmark = pytest.mark.unit
 OWN = {"updates.apply", "updates.tick_check", "updates.on_start", "updates.fleet_tick", "updates.fleet_hello",
        "updates.fleet_ack", "updates.fleet_delivered", "updates.prev_sweep", "updates.alive", "updates.slot_drop",
        "updates.after_restore", "updates.release_plan", "updates.release_fetch", "updates.reports_put",
-       "updates.reports_pop", "updates.restart_wait_put", "updates.restart_wait_pop", "updates.fleet_message_put"}
+       "updates.reports_pop", "updates.restart_wait_pop", "updates.fleet_message_put"}
 READS = {"updates.state", "updates.available", "updates.fleet_plan", "updates.fleet_progress", "updates.fleet_card",
          "updates.fleet_running", "updates.fleet_release", "updates.fleet_gw_target"}
 # в сеть или к установщику: потолок времени — по самому долгому

@@ -35,5 +35,6 @@ HOST: Final = "host"                     # не IP-адрес и не домен
 LONG: Final = "long"                     # длиннее допустимого (`max`)
 ADDRESS: Final = "address"               # не IP-адрес (у адреса резолвера) или не адрес почты
 
-# причина отказа `failed{why}`
+# причины отказа `failed{why}`
 UNWRITABLE: Final = "unwritable"         # файл настроек не разбирается на запись (`detail` — слова хранилища)
+NO_MAILBOX: Final = "no_mailbox"         # аварии на e-mail включают без подключённого ящика

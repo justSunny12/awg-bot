@@ -1,7 +1,13 @@
 """«🔔 Уведомления»: тихие часы и их границы, алерты хоста и пороги (у роли с
 порогом температуры — четыре кнопки по две в ряд), аварии на e-mail; у роли с
-подразделом «👥 События» — кнопка в него."""
+подразделом «👥 События» — кнопка в него.
+
+Значения экран читает одной операцией модуля настроек агента до сборки текста и
+клавиатуры (`screen`) и отдаёт им снимок; без снимка текст и клавиатура читают
+файлы настроек сами, как прежде."""
 from __future__ import annotations
+
+from typing import Callable
 
 from aiogram.types import InlineKeyboardMarkup
 
@@ -10,6 +16,7 @@ from awgbot.bot import ui
 from awgbot.common import settings
 from awgbot.render import timeutil
 
+from . import conf as _conf
 from ._kb import _chk, back_button
 
 ID, LABEL, BACK = "notify", "🔔 Уведомления", "root"
@@ -44,12 +51,22 @@ def _bool(key: str) -> bool:
     return settings.get_bool(key, DEFAULTS[key])
 
 
-def text(br) -> str:
-    return texts.settings_notify_text(br)
+def readers(held: "_conf.Conf | None" = None) -> tuple[Callable[[str], int], Callable[[str], bool]]:
+    """(число, тумблер) ключа раздела с его умолчанием: из снимка экрана `held`; без снимка —
+    из файлов настроек (`_int`, `_bool`)."""
+    if held is None:
+        return _int, _bool
+    return (lambda key: held.get_int(key, DEFAULTS[key])), (lambda key: held.get_bool(key, DEFAULTS[key]))
 
 
-def keyboard(br) -> InlineKeyboardMarkup:
+def text(br, held: "_conf.Conf | None" = None) -> str:
+    return texts.settings_notify_text(br, held)
+
+
+def keyboard(br, held: "_conf.Conf | None" = None) -> InlineKeyboardMarkup:
+    """`held` — снимок значений, прочитанный экраном; без него — файлы настроек."""
     from . import available
+    _int, _bool = readers(held)
     qh = _bool("quiet_hours.quiet_hours_enabled")
     ra = _bool("resource_alerts.enabled")
     cpu = (f"CPU {_int('resource_alerts.thresholds_percent.cpu')}%", br.cb.pack(ID, "edit", "resource_alerts.thresholds_percent.cpu"))
@@ -75,4 +92,5 @@ def keyboard(br) -> InlineKeyboardMarkup:
 
 
 async def screen(br, services, key: str = ""):
-    return text(br), keyboard(br)
+    held = await _conf.read(services, KEYS)
+    return text(br, held), keyboard(br, held)

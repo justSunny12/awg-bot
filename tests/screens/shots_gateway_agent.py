@@ -312,6 +312,9 @@ def _agent(**opts):
         h = _Host(**copy.deepcopy(opts))
         services.__class__ = _Agent
         services.h = h
+        # администратор — участник с ролью в идентичности шлюза, как после старта службы
+        # (adminid.start_gateway): разделы настроек читают и пишут через агента от его имени
+        services.db.admin_sync(config.ADMIN_ID)
         if h.tick is not None:
             st = GwStatus.from_json(h.tick.to_json())
             st.ts = timeutil.to_iso(NOW - _dt.timedelta(seconds=h.tick_age))

@@ -27,4 +27,5 @@ class Api(Protocol):
         пишется только тумблер и только поверх тумблера или пустого места.
         Отказы: `invalid{why: key | format | range | choice | not_toggle | empty |
         ip_typo | host | long | address}`; файл настроек не разбирается на запись
-        (правили руками) — `failed{why: unwritable, detail}`, прежние значения целы."""
+        (правили руками) — `failed{why: unwritable, detail}`, прежние значения целы;
+        аварии на e-mail включают, а ящик не подключён, — `failed{why: no_mailbox}`."""

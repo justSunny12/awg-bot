@@ -4,15 +4,19 @@
 кэш, что у всех мест установки). Разбор добавки при исчерпании — у модуля
 трафика (`Bonuses`): правило записи одно на установку. Модуля трафика в сборке
 нет (шлюз) — добавку здесь не записать.
+
+Аварии на e-mail без подключённого ящика не включаются: письму некуда уйти, а
+человек думал бы, что подстрахован. Подключён ли ящик, знает модуль почты своей
+сборки — порт `mailbox`; сборка его не назвала — проверки нет.
 """
 from __future__ import annotations
 
 import json
-from typing import Final, Protocol
+from typing import Callable, Final, Protocol
 
 from awgbot.agent.settings import _ranges
 from awgbot.agent.settings.files import Unwritable
-from awgbot.agent.settings.model import FORMAT, KEY, UNWRITABLE, Key, Kind, Text, Value
+from awgbot.agent.settings.model import FORMAT, KEY, NO_MAILBOX, UNWRITABLE, Key, Kind, Text, Value
 from awgbot.agent.traffic.model import Bonus, BonusText
 from awgbot.proto.errors import ApiError
 
@@ -25,6 +29,10 @@ class Conf(Protocol):
 
     def write(self, key: str, value: object) -> None:
         """Записать значение; файл не разбирается — `files.Unwritable`."""
+
+
+# тумблер «аварии на e-mail»: включить его можно только при подключённом ящике
+MAIL_FALLBACK: Final = "notifications.email_fallback"
 
 
 class Bonuses(Protocol):
@@ -73,9 +81,12 @@ def _invalid(bad: _ranges.Bad) -> ApiError:
 class Settings:
     """Настройки установки (см. шапку)."""
 
-    def __init__(self, *, conf: Conf, bonus: Bonuses | None = None) -> None:
+    def __init__(self, *, conf: Conf, bonus: Bonuses | None = None,
+                 mailbox: Callable[[], bool] | None = None) -> None:
+        """`mailbox` — подключён ли ящик почты сейчас (модуль почты сборки)."""
         self._conf: Final = conf
         self._bonus: Final = bonus
+        self._mailbox: Final = mailbox
 
     def get(self, keys: list[Key]) -> list[Value]:
         bad = [k for k in keys if not _ranges.key_ok(k)]
@@ -97,6 +108,8 @@ class Settings:
                 stored = _ranges.parse(key, rule, value)
         except _ranges.Bad as e:
             raise _invalid(e) from None
+        if key == MAIL_FALLBACK and stored is True and self._mailbox is not None and not self._mailbox():
+            raise ApiError("failed", {"why": NO_MAILBOX})
         try:
             self._conf.write(key, stored)
         except Unwritable as e:

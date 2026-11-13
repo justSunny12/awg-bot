@@ -1,21 +1,25 @@
 """conf.py — настройки установки глазами бота: операциями модуля настроек агента.
 
-Чтение — одной операцией на все ключи, которые нужны обработчику (`read`):
-ответ — снимок `Conf` с прежними `get` / `get_int` / `get_bool` (умолчание
-ставит место показа, как прежде). Запись — `write`: значение проверяет агент
-по своей таблице допустимого; отказ — `Invalid` (причина агента), файл
-настроек не разбирается на запись — `Unwritable` со словами хранилища.
+Чтение — одной операцией на все ключи, которые нужны экрану (`read`): ответ —
+снимок `Conf` с прежними `get` / `get_int` / `get_bool` (умолчание ставит место
+показа, как прежде). Запись — `write`: значение проверяет агент по своей таблице
+допустимого; отказ — `Invalid` (причина агента), файл настроек не разбирается на
+запись — `Unwritable` со словами хранилища, аварии на e-mail без ящика — `NoMailbox`.
 
-Модуль настроек зовётся в процессе — у агента, которого собрал прежний слой
-(`services.agent`): кто вправе нажать кнопку раздела, пока решает доступ бота
-(администратор — по его правилам), как и для остальных действий из чата.
+Модуль настроек зовётся клиентом агента по проводу: права нажавшего (настройки —
+только администратору) и журнал действий — у агента. Клиент — переданный
+обработчиком или, если передан прежний слой, из данных текущего события (мост
+реестра экранов): разделы и диалоги ввода зовут чтение с сервисами, а событие
+несёт клиента. Вне события (обработчик позван напрямую, не диспетчером) клиента
+нет — модуль зовётся в процессе у агента прежнего слоя, как реестр экранов строит
+вне события прежний экран.
 """
 from __future__ import annotations
 
 import json
 from typing import Any, Final, Iterable, Mapping
 
-from awgbot.agent.settings.model import UNWRITABLE, Value
+from awgbot.agent.settings.model import NO_MAILBOX, UNWRITABLE, Value
 from awgbot.bot.handlers.common import call
 from awgbot.proto.errors import CODES, ApiError
 
@@ -42,6 +46,10 @@ class Invalid(Refused):
 
 class Unwritable(Refused):
     """Файл настроек не разбирается на запись (правили руками); текст — слова хранилища."""
+
+
+class NoMailbox(Refused):
+    """Аварии на e-mail включают, а ящик не подключён: экран предлагает подключить ящик."""
 
 
 def decode(value: Value) -> Any:
@@ -91,24 +99,48 @@ class Conf:
         return bool(v) if isinstance(v, bool) else str(v).strip().lower() in _TRUE
 
 
-async def read(services: Any, keys: Iterable[str]) -> Conf:
-    """Ключи одной операцией агента (`settings.get`)."""
-    got = await call(services.agent.settings.get, list(dict.fromkeys(keys)))
+def client_of(src: Any) -> Any:
+    """Клиент агента: `src` сам клиент, иначе — клиент из данных текущего события; вне
+    события — `None` (см. шапку)."""
+    from awgbot.bot.agent.client import AgentClient
+    if isinstance(src, AgentClient):
+        return src
+    from awgbot.bot.screens import bridge
+    found = bridge.get("agent")
+    return found if isinstance(found, AgentClient) else None
+
+
+async def read(src: Any, keys: Iterable[str]) -> Conf:
+    """Ключи одной операцией агента (`settings.get`); `src` — клиент агента или прежний слой."""
+    wanted = list(dict.fromkeys(keys))
+    client = client_of(src)
+    if client is not None:
+        got = await client.settings.get(wanted)
+    else:
+        got = await call(src.agent.settings.get, wanted)
     return Conf({v.key: decode(v) for v in got})
 
 
-async def write(services: Any, key: str, value: object) -> None:
+async def write(src: Any, key: str, value: object) -> None:
     """Записать значение операцией агента (`settings.set`). Отказ таблицы — `Invalid`,
-    отказ файла — `Unwritable`; прочие отказы агента — как есть."""
+    отказ файла — `Unwritable`, аварии на e-mail без ящика — `NoMailbox`; прочие отказы
+    агента — как есть."""
+    client = client_of(src)
     try:
-        await call(services.agent.settings.set, key, encode(value))
+        if client is not None:
+            await client.settings.set(key, encode(value))
+        else:
+            await call(src.agent.settings.set, key, encode(value))
     except ApiError as e:
         why = str(e.data.get("why") or "")
         if e.code == _FAILED and why == UNWRITABLE:
             raise Unwritable(why, str(e.data.get("detail") or ""), e.data) from None
+        if e.code == _FAILED and why == NO_MAILBOX:
+            raise NoMailbox(why, "", e.data) from None
         if e.code == _INVALID:
             raise Invalid(why, "", e.data) from None
         raise
 
 
-__all__ = ["ABSENT", "Conf", "Invalid", "Refused", "Unwritable", "decode", "encode", "read", "write"]
+__all__ = ["ABSENT", "Conf", "Invalid", "NoMailbox", "Refused", "Unwritable", "client_of", "decode", "encode", "read",
+           "write"]

@@ -27,4 +27,5 @@ def build(services) -> GwAgent:
                    host=agentports_host.ports(services), mon=agentports_mon.ports(services),
                    lan=agentports_lan.ports(services), own=agentports_own.ports(services),
                    svc=agentports_svc.ports(services), relay=gwrelay.Relay(services),
-                   updates_self=agentports_updates_self.ports(services))
+                   updates_self=agentports_updates_self.ports(services),
+                   mailbox=services.email_configured)

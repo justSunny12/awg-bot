@@ -22,10 +22,12 @@ def settings_root_text(installed: str | None = None) -> str:
 SETTINGS_NOTIFY_CLIENTS = ui.head("👥 События профилей") + " — о чём сообщать"
 
 
-def settings_notify_text(br) -> str:
+def settings_notify_text(br, held=None) -> str:
     """Тихие часы и алерты хоста — строками по текущим значениям; про аварии
-    на e-mail — под «подробнее». Порог температуры и перечень аварий — роли."""
-    from awgbot.bot.sections.notify import _bool, _int
+    на e-mail — под «подробнее». Порог температуры и перечень аварий — роли.
+    `held` — снимок значений, прочитанный экраном; без него — файлы настроек."""
+    from awgbot.bot.sections.notify import readers
+    _int, _bool = readers(held)
     lines = [ui.head("🔔 Уведомления")]
     if _bool("quiet_hours.quiet_hours_enabled"):
         lines.append(f"Тихие часы {timeutil.fmt_hour_ui(_int('quiet_hours.quiet_hours_start'), label=False)}–"
@@ -74,14 +76,16 @@ def settings_subs_text() -> str:
 
 # ── 🩺 Мониторинг ────────────────────────────────────────────────────────────
 
-def settings_mon_text(br) -> str:
+def settings_mon_text(br, held=None) -> str:
     """Одной строкой: опрос, порог алерта, порог простоя роли (у агента —
-    молчание линка; хранится в секундах, показывается в минутах вверх)."""
-    from awgbot.common import settings as s
+    молчание линка; хранится в секундах, показывается в минутах вверх).
+    `held` — снимок значений, прочитанный экраном; без него — файлы настроек."""
+    from awgbot.common import settings
     from awgbot.bot.sections import mon
+    s = settings if held is None else held
     loud = s.get_bool(br.keys.outage_loud, True)
     streak = s.get_int("app.monitoring.alert_streak", mon.DEFAULTS["app.monitoring.alert_streak"])
-    mins = mon.outage_minutes(br)
+    mins = mon.outage_minutes(br, held)
     return ui.head("🩺 Мониторинг", meta=[
         f"опрос раз в {s.get_int(br.keys.monitor_minutes, mon.DEFAULTS[br.keys.monitor_minutes])} мин",
         f"алерт после {streak} {plural_ru(streak, 'плохого замера', 'плохих замеров', 'плохих замеров')}",

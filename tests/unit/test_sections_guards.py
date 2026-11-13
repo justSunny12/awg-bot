@@ -145,7 +145,9 @@ SAMPLES = {"encryption": (False, True), "configured": (False, True), "has_secret
            "muted": (False, True), "target_tag": ("", "v9.9.9"), "blocked": ("", "переезд"),
            "migration": ("", "running"), "available": (False, True), "orphans": (0, 2),
            "link_keys": (False, True), "bot_token": (False, True), "fp": ("", "0123456789ab"),
-           "retry": (False, True), "running": (False, True)}
+           "retry": (False, True), "running": (False, True),
+           # снимок значений, прочитанный экраном у агента; без снимка — файлы настроек (тумблеры — по флагу ниже)
+           "held": (None,)}
 
 
 def _builders(m):

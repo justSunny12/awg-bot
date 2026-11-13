@@ -25,14 +25,15 @@ log = logging.getLogger("awgbot.settings")
 async def toggle_bool(cb: CallbackQuery, services, hooks: Hooks, key: str, sec: str,
                       after_set=None) -> None:
     """Инвертировать bool в conf и перерисовать раздел. email_fallback без
-    ящика не включается — предлагаем настроить, а не молча отказываем.
+    ящика не включается — предлагаем настроить, а не молча отказываем: правило
+    у модуля настроек агента (отказ `NoMailbox`), здесь — та же проверка заранее.
     after_set(key) — что применить сразу после записи (у основного —
     реконсиляция маршрутизации). Значение читает и пишет модуль настроек агента."""
+    from awgbot.bot.handlers.common import edit
     from awgbot.bot.sections import conf
     held_conf = await conf.read(services, [key])
     if key == "notifications.email_fallback" and not held_conf.get_bool(key, False) \
             and not await call(services.email_configured):
-        from awgbot.bot.handlers.common import edit
         await edit(cb, texts.email_not_configured(sec), hooks.email_offer_kb(sec))
         await cb.answer()
         return
@@ -51,6 +52,11 @@ async def toggle_bool(cb: CallbackQuery, services, hooks: Hooks, key: str, sec: 
     cur = held_conf.get_bool(key, True if d is None else bool(d))
     try:
         await conf.write(services, key, not cur)
+    except conf.NoMailbox:
+        # ящик отключили между проверкой и записью — тот же вопрос, что при проверке заранее
+        await edit(cb, texts.email_not_configured(sec), hooks.email_offer_kb(sec))
+        await cb.answer()
+        return
     except conf.Invalid:
         await cb.answer()                                  # агент тумблером его не считает — как чужой ключ выше
         return

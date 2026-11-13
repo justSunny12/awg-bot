@@ -350,7 +350,7 @@ POLICY: Final[Mapping[str, Rule]] = {
     "updates.release_fetch": _OWN,
     "updates.reports_put": _OWN,
     "updates.reports_pop": _OWN,
-    "updates.restart_wait_put": _OWN,
+    "updates.restart_wait_put": Rule(roles=ADMINS),       # «🔧 Сервис»: обещание «бот перезапускается»
     "updates.restart_wait_pop": _OWN,
     "updates.fleet_message_put": _OWN,
     # reserve: что о паре серверов нужно соседним модулям — только им, в своём процессе; боту — вход

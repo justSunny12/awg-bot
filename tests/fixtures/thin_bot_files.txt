@@ -36,12 +36,14 @@ awgbot/bot/screens/migration.py
 awgbot/bot/screens/panel.py
 awgbot/bot/screens/profile.py
 awgbot/bot/screens/profiles.py
+awgbot/bot/screens/service.py
 awgbot/bot/texts/refusals/__init__.py
 awgbot/bot/texts/refusals/common.py
 awgbot/bot/texts/refusals/configs.py
 awgbot/bot/texts/refusals/devices.py
 awgbot/bot/texts/refusals/mail.py
 awgbot/bot/texts/refusals/migration.py
+awgbot/bot/texts/refusals/settings.py
 awgbot/bot/texts/refusals/sshaccess.py
 awgbot/bot/texts/refusals/traffic.py
 awgbot/bot/texts/refusals/users.py

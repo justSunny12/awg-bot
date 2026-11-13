@@ -2,7 +2,15 @@
 итог первой строкой раздела; переезд профилей — у роли с has.migration,
 «🔑 Ключи линка» и «🤖 Токен шлюза» шлюзов — у роли с has.gw_emergency
 (кнопки ведут в обработчики основного бота: переезд — sec="mig", ключи —
-sec="lk", токен — sec="gtk")."""
+sec="lk", токен — sec="gtk").
+
+Строку переезда экран читает пачкой модуля переезда агента (bot/screens/service),
+перезапуск бота — действия модуля обновлений агента: запомнить сообщение «бот
+перезапускается» и перезапустить службу. Чего у агента этой сборки нет или нет на
+проводе, остаётся прежнему слою: у шлюза модуля обновлений нет, перезапуск AWG сервера
+после службы хоста сверяет блокировки (модуль пиров) — это доводка прежнего слоя,
+«несёт ли роль трафик», слоты для смены ключей линка и токена, плановая пауза лидера
+кворума. Вне события (обработчик позван напрямую) клиента агента нет — всё прежним слоем."""
 from __future__ import annotations
 
 from aiogram.types import InlineKeyboardMarkup
@@ -10,7 +18,9 @@ from aiogram.types import InlineKeyboardMarkup
 from awgbot.bot import texts
 from awgbot.bot import ui
 from awgbot.bot.handlers.common import call, edit_nav
+from awgbot.bot.screens import service
 
+from . import conf
 from ._kb import back_button
 from .base import Confirm
 
@@ -45,8 +55,16 @@ def keyboard(br, migration: str = "", available: bool = False, orphans: int = 0,
         back_button(br))
 
 
+def _own_updates(agent) -> bool:
+    """У сборки агента есть модуль обновлений своей установки (у шлюза — нет)."""
+    return agent is not None and "updates" in agent.modules
+
+
 async def screen(br, services, key: str = ""):
-    if br.has.migration:
+    agent = conf.client_of(services)
+    if br.has.migration and agent is not None and "migration" in agent.modules:
+        d = await service.migration(agent)                # одна пачка чтений
+    elif br.has.migration:
         d = await call(services.svc_screen_data)          # один хоп вместо четырёх
     else:
         d = {"state": "", "progress": None, "available": False, "orphans": 0}
@@ -81,11 +99,19 @@ async def _bot_restart(ctx) -> None:
     сообщение панелью (restore_panel_after_restart). Рестарт — вне cgroup."""
     await ctx.cb.answer("Перезапускаю бота…")
     await edit_nav(ctx.cb, ctx.services, BOT_RESTARTING, None)
-    await call(ctx.services.set_restart_wait, ctx.cb.message.chat.id, ctx.cb.message.message_id)
+    agent = conf.client_of(ctx.services)
+    msg = ctx.cb.message
+    if _own_updates(agent):
+        await agent.updates.restart_wait_put(msg.chat.id, msg.message_id)
+    else:
+        await call(ctx.services.set_restart_wait, msg.chat.id, msg.message_id)
     if hasattr(ctx.services, "reserve_quorum_pause_actions"):
         from awgbot.runtime import rsvactions
         await rsvactions.run(await call(ctx.services.reserve_quorum_pause_actions))   # кворум: плановая пауза лидера
-    await call(ctx.services.restart_bot)
+    if _own_updates(agent):
+        await agent.updates.restart()
+    else:
+        await call(ctx.services.restart_bot)
     return None
 
 

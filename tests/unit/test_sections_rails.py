@@ -29,7 +29,7 @@ from awgbot.bot import roles, sections, ui
 from awgbot.bot.callbacks import CancelCB, GwCB, SetCB
 from awgbot.bot.handlers.stale import STALE_BUTTON
 from awgbot.bot.sections._kb import back_button
-from awgbot.common import settings
+from awgbot.common import config, settings
 from tests.conftest import restore_settings
 from tests.screens import harness
 from tests.screens.base import Shot
@@ -93,10 +93,22 @@ def _br(role):
 _N = itertools.count(1)
 
 
+def _admin(role):
+    """Построитель прогона: администратор — участник с ролью в идентичности агента, как после старта
+    службы (разделы читают и пишут настройки через агента от его имени)."""
+    def build(services):
+        if role == "admin":
+            services.ensure_admin_client()
+        else:
+            services.db.admin_sync(config.ADMIN_ID)
+        return config.ADMIN_ID, "Админ"
+    return build
+
+
 async def _take(tmp_path, role, *steps, conf=None):
     """Один прогон через диспетчер роли: свежие conf и БД (своя папка на прогон)."""
     shot = Shot(f"{'adm' if role == 'admin' else 'gw'}.rails{next(_N)}", role=role, steps=steps,
-                conf=conf or {})
+                conf=conf or {}, data=_admin(role))
     return await harness.take(shot, tmp_path)
 
 

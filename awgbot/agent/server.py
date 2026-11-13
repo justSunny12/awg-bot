@@ -307,8 +307,12 @@ class Agent:
                                else updates_ops.Updates(own=self.updates_self, fleet=self.fleet,
                                                         copy=copyrel_ops.CopyRelease(ports=updates_copy)))
         self.reserve: Final = None if reserve is None else reserve_ops.Reserve(reserve, clock=clock)
-        # настройки установки: файлы conf; добавку при исчерпании разбирает модуль трафика
-        self.settings: Final = settings_ops.Settings(conf=settings_files.Files(), bonus=self.traffic)
+        # настройки установки: файлы conf; добавку при исчерпании разбирает модуль трафика, подключён
+        # ли ящик для аварий на e-mail — модуль почты
+        letters = self.mail
+        self.settings: Final = settings_ops.Settings(
+            conf=settings_files.Files(), bonus=self.traffic,
+            mailbox=None if letters is None else (lambda: letters.draft() is not None))
         acks.wire(self.events, acks.server(self))
 
     def _server_step(self) -> updates_server_ops.ServerStep:
