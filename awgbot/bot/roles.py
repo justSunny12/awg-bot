@@ -131,6 +131,7 @@ class Has:
     migration: bool              # переезд профилей в «Сервисе»
     gw_emergency: bool = False   # аварийные смены секретов шлюзов в «Сервисе»: ключи линка, токен шлюза
     fleet: bool = False          # «⬆️ Обновления» — набор: сервер AWG и шлюзы одной кнопкой (у агента раздела нет)
+    restart_mark_own: bool = False   # обещание «бот перезапускается» — отметкой в хранилище бота (бот шлюза)
     updates_stale: bool = False  # кнопки прежних «⬆️ Обновлений» роли — «устарели» (агент); без флага роль их не ведёт
 
 
@@ -222,7 +223,7 @@ GATEWAY = BotRole(
               outage="app.gateway.handshake_max_age",
               outage_loud="app.gateway.link_alert_loud",
               temp_alert="app.gateway.temp_alert_c"),
-    has=Has(email_resume=False, migration=False, updates_stale=True),
+    has=Has(email_resume=False, migration=False, updates_stale=True, restart_mark_own=True),
     cb=_GatewayCB("gateway"),
 )
 

@@ -399,17 +399,37 @@ def agent(monkeypatch):
     lists._load()
 
 
+def _gw_agent(**screen):
+    """Клиент агента шлюза события: виды бота шлюза читают экран SSH-доступа у него, а не у сервисов."""
+    from types import SimpleNamespace
+    view = SimpleNamespace(**{"lan": [], "peer_nets": [], "unresolved": [], "held": [], **screen})
+
+    async def ssh_screen():
+        return view
+
+    return SimpleNamespace(caps=frozenset({"gateway"}), gw=SimpleNamespace(ssh_screen=ssh_screen))
+
+
+async def _in_event(agent, fn):
+    """Вызов в событии чата: клиент агента — из данных события, как у обработчика."""
+    from awgbot.bot.screens.bridge import Bridge
+
+    async def run(_event, _data):
+        return await fn()
+
+    return await Bridge()(run, None, {"agent": agent})
+
+
 async def test_the_peers_anchor_of_sshfrom_opens_their_page_even_without_lan_subnets(agent):
     """«🛡 Из подсетей других шлюзов: … и ещё N» ведёт на «list-sshfrom-2»: когда
     подсетей локальной сети нет, их группа пустая, но номер группы в ссылке
     тот же — открывается первая страница с подписью подсетей шлюзов, а не
     страница, запомненная с прошлого раза."""
-    from types import SimpleNamespace
     from awgbot.bot import paging
-    services = SimpleNamespace(ssh_screen=lambda: {"lan": [], "peer_nets": [f"10.24{k}.{i}.0/24"
-                                                                           for k in range(1, 3) for i in range(60)]})
+    seen = _gw_agent(lan=[], peer_nets=[f"10.24{k}.{i}.0/24" for k in range(1, 3) for i in range(60)])
     paging.remember(77, lists.screen_name("sshfrom"), 2, 3)
-    text, _ = await lists.render(services, "sshfrom", role="admin", ref=2, anchor=2, chat_id=77, page=3)
+    text, _ = await _in_event(seen, lambda: lists.render(None, "sshfrom", role="admin", ref=2, anchor=2,
+                                                         chat_id=77, page=3))
     assert "стр. 1 из" in text.splitlines()[0], f"якорь пустой первой группы промахнулся: {text.splitlines()[0]}"
     assert "<b>Из подсетей других шлюзов:</b>" in text, text[:300]
     assert paging.page_of(77, lists.screen_name("sshfrom"), 2) == 0, "страница якоря не запомнена"
@@ -418,8 +438,8 @@ async def test_the_peers_anchor_of_sshfrom_opens_their_page_even_without_lan_sub
 async def test_the_held_anchor_of_sshunres_without_held_addresses_keeps_the_page(agent):
     """Прошлых адресов уже нет (имена снова резолвятся), а ссылка «list-sshunres-2»
     в старом итоге осталась: группы нет — страница как без якоря, без падения."""
-    from types import SimpleNamespace
-    services = SimpleNamespace(ssh_screen=lambda: {"unresolved": [f"h{i:02d}.example" for i in range(80)], "held": []})
-    text, _ = await lists.render(services, "sshunres", role="admin", ref=2, anchor=2, chat_id=78, page=1)
+    seen = _gw_agent(unresolved=[f"h{i:02d}.example" for i in range(80)], held=[])
+    text, _ = await _in_event(seen, lambda: lists.render(None, "sshunres", role="admin", ref=2, anchor=2,
+                                                         chat_id=78, page=1))
     assert "стр. 2 из" in text.splitlines()[0], text.splitlines()[0]
     assert "Держу прошлые адреса" not in text, text[:300]

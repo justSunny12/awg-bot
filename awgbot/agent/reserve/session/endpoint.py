@@ -69,6 +69,8 @@ def _pair_peer_now(self, pub: str) -> tuple[str, int | None, int] | None:
     ключа — единственный. None — не прочитано (интерфейса нет, служба хоста не ответила): «не
     узнать» не превращается в «адреса нет»."""
     from awgbot.proto.errors import RemoteError
+    if config.GUEST:
+        return None                                       # у гостевого экземпляра линка пары и службы хоста нет
     try:
         peers = coreclient.iface().show(self._pair_env()["PAIR_IF"])
     except (RemoteError, ValueError):

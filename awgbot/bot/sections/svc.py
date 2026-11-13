@@ -113,10 +113,10 @@ async def _bot_restart(ctx) -> None:
     await edit_nav(ctx.cb, ctx.services, BOT_RESTARTING, None)
     agent = conf.client_of(ctx.services)
     msg = ctx.cb.message
-    from awgbot.bot import roles, store
+    from awgbot.bot import store
     if _own_updates(agent):
         await agent.updates.restart_wait_put(msg.chat.id, msg.message_id)
-    elif getattr(ctx, "br", None) is roles.GATEWAY:
+    elif ctx.br.has.restart_mark_own:
         # бот шлюза: обещание — отметка интерфейса в хранилище бота (исполняет handlers/gateway/panel)
         await call(store.of(ctx.services).restart_wait_put, msg.chat.id, msg.message_id)
     else:
