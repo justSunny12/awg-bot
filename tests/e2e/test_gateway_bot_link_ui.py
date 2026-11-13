@@ -199,26 +199,31 @@ async def test_card_from_main_exit_is_per_chat(services, slots, fake_bot):
 async def _enter_second_token(services, fake_bot):
     st = FakeState()
     cb, nav = _acb(fake_bot)
-    await sh.gateway_new_yes(cb, GwMarkCB(action="new_yes", slot=0), services, st)
+    await _thin(services)(sh.gateway_new_yes, cb, GwMarkCB(action="new_yes", slot=0), state=st)
     msg = _amsg(fake_bot, TOKEN2)
-    await sh.gateway_token_received(msg, st, services)
+    await _thin(services)(sh.gateway_token_received, msg, st)
     return msg
 
 
 async def test_token_input_asks_telegram_for_that_slot(services, slots, fake_bot, monkeypatch):
-    """Токен второго слота — getMe по нему и для слота 2, уже сохранённым:
-    карточка нового слота знает бота с первого показа."""
+    """Токен второго слота — getMe по нему (спрашивает бот сервера), ответ запомнен слоту 2 вместе
+    с токеном: карточка нового слота знает бота с первого показа."""
     _, pi, pi2 = slots
     _slot1(services, pi)
     services.token[1] = "111111111:AA-first-token-value-long-enough"
     asked = []
+    import aiogram
 
-    async def _refresh(svc, slot):
-        asked.append((slot, svc.gw_bot_token(slot)))
-        return True
-    monkeypatch.setattr(gwbotme, "refresh", _refresh)
+    def bot(token, *a, **k):
+        asked.append(token)
+        return types.SimpleNamespace(get_me=_async(types.SimpleNamespace(id=222222222, username="pi2_gw_bot",
+                                                                          first_name="Шлюз <Pi2>")),
+                                     session=types.SimpleNamespace(close=_async(None)))
+    monkeypatch.setattr(aiogram, "Bot", bot)
     await _enter_second_token(services, fake_bot)
-    assert asked == [(2, TOKEN2)], "getMe не для того слота или до сохранения токена"
+    assert asked == [TOKEN2], "getMe не тем токеном"
+    assert services.token[2] == TOKEN2 and services.gw_bot_identity(2).get("username") == "pi2_gw_bot", \
+        "ответ getMe не запомнен слоту 2"
 
 
 async def test_token_input_fills_the_card_link_end_to_end(services, slots, fake_bot, monkeypatch):
@@ -227,7 +232,7 @@ async def test_token_input_fills_the_card_link_end_to_end(services, slots, fake_
     _slot1(services, pi)
     import aiogram
     monkeypatch.setattr(aiogram, "Bot", lambda token, *a, **k: types.SimpleNamespace(
-        get_me=_async(types.SimpleNamespace(username="pi2_gw_bot", first_name="Шлюз <Pi2>")),
+        get_me=_async(types.SimpleNamespace(id=222222222, username="pi2_gw_bot", first_name="Шлюз <Pi2>")),
         session=types.SimpleNamespace(close=_async(None))))
     await _enter_second_token(services, fake_bot)
     _code_ok(services, 2)

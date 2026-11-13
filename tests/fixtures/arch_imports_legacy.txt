@@ -40,11 +40,6 @@ awgbot.bot.handlers.restore -> awgbot.domain.services
 awgbot.bot.handlers.routing -> awgbot.util.textfmt
 awgbot.bot.handlers.settings.actions -> awgbot.infra.awglock
 awgbot.bot.handlers.settings.actions -> awgbot.runtime.rsvactions
-awgbot.bot.handlers.settings.gwjoin -> awgbot.domain.notices.backup
-awgbot.bot.handlers.settings.gwjoin -> awgbot.domain.services
-awgbot.bot.handlers.settings.gwjoin -> awgbot.runtime.linkserver
-awgbot.bot.handlers.settings.gwmark -> awgbot.domain.services
-awgbot.bot.handlers.settings.gwmark -> awgbot.runtime.gwbotme
 awgbot.bot.handlers.settings.reserve.accept -> awgbot.domain.services
 awgbot.bot.handlers.settings.reserve.accept -> awgbot.runtime.pairlink
 awgbot.bot.handlers.settings.reserve.card -> awgbot.domain.services

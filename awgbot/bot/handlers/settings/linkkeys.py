@@ -8,7 +8,7 @@
 Выбор шлюза и диалог читают модуль слотов агента (слоты, умеющие смену каналом, и карточку слота).
 Сама смена — одна операция агента под ключом нажатия: новые ключи и предложение шлюзу на связи
 (ответ — ушло ли оно сейчас); отказ — словами реестра отказов всплывашкой. Раздел «🔧 Сервис» с
-итогом рисуют общие разделы над сервисами — мостом (slotbridge)."""
+итогом — общий раздел над тем же клиентом агента."""
 from __future__ import annotations
 
 from aiogram import F
@@ -19,11 +19,10 @@ from awgbot.bot import texts, ui
 from awgbot.bot.callbacks import SetCB
 from awgbot.bot.errors import spoken
 from awgbot.bot.handlers.common import edit, edit_nav
-from awgbot.bot.screens import with_note
+from awgbot.bot.screens import service, with_note
 from awgbot.bot.texts.routing.dialogs import gateway_keys_note
 from awgbot.proto.errors import ApiError
 
-from . import slotbridge
 from ._router import router
 from .slotcards import _state
 
@@ -91,6 +90,6 @@ async def _yes(cb: CallbackQuery, agent, store, slot: int) -> None:
     # не на связи — ключи записаны и ждут подключения: «ушли» было бы неправдой;
     # у шлюза без бота подтверждают командой на нём
     no_bot = (await agent.slots.bot(slot)).no_bot
-    text, markup = await slotbridge.svc_screen()
+    text, markup = await service.section(agent)
     await edit_nav(cb, store, with_note(text, gateway_keys_note(got.sent, no_bot)), markup)
     await cb.answer()

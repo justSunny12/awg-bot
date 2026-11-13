@@ -196,6 +196,34 @@ class _Hooks:
         return issue._new_id()
 
 
+class _Listener:
+    """Слушатель канала процесса: он ставит себя на сервисы при подъёме (`channel_join`, как
+    `channel_rekey`); его нет — шаг не сделан."""
+
+    def __init__(self, services) -> None:
+        self._s = services
+
+    def _step(self, step: str, slot: int = 0, arg=0) -> None:
+        fn = getattr(self._s, "channel_join", None)
+        if callable(fn):
+            fn(step, slot, arg)
+
+    def wrong(self, slot: int, left: int) -> None:
+        self._step("wrong", slot, left)
+
+    def accepted(self, slot: int) -> None:
+        self._step("accepted", slot)
+
+    def refused(self, slot: int, why: str) -> None:
+        self._step("refused", slot, why)
+
+    def ensure(self) -> None:
+        self._step("ensure")
+
+    def rebind(self) -> None:
+        self._step("rebind")
+
+
 def conf(services) -> Conf:
     from awgbot.util import lanspace
     return Conf(gateways_max=config.ROUTING_GATEWAYS_MAX, link_ports=config.ROUTING_LINK_PORTS,
@@ -229,4 +257,5 @@ def _adapters(services) -> list[dict]:
 
 def ports(services) -> Ports:
     return Ports(devices=_Devices(services), identity=_Identity(services), host=_Host(services),
-                 slots=_Slots(services), fleet=_Fleet(services), conf=lambda: conf(services), hooks=_Hooks(services))
+                 slots=_Slots(services), fleet=_Fleet(services), conf=lambda: conf(services), hooks=_Hooks(services),
+                 listener=_Listener(services))

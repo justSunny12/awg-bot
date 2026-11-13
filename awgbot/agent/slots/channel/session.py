@@ -23,6 +23,8 @@ class SessionMixin:
         # токен и «без бота» отвечают, на связи ли шлюз
         services.channel_rekey = self.rekey_now
         services.channel_online = self.online
+        # код и отмена сопряжения из потоков исполнителя: «код не совпал», секреты, отказ шлюзу, слушатели
+        services.channel_join = self.join_now
         self._servers: dict[tuple[str, int], asyncio.AbstractServer] = {}
         self._sessions: dict[int, _Session] = {}
         self._rejected_at: dict[str, float] = {}     # чужие коннекты: когда последний раз писали в журнал

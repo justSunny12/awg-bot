@@ -97,13 +97,13 @@ async def test_settings_assign_existing_device_goes_the_full_way(services, fake_
     «Шлюзах» не зелёный, пока не поднялся, — эталон adm.rt.one.fresh."""
     _, phone, pi = gwsetup
     cb, nav = _acb(fake_bot)
-    await sh.gateway_pick(cb, GwMarkCB(action="pick", device_id=pi.id), services)
+    await _thin(services)(sh.gateway_pick, cb, GwMarkCB(action="pick", device_id=pi.id))
     st = FakeState()
     cb, nav = _acb(fake_bot)
-    await sh.gateway_mark_yes(cb, GwMarkCB(action="mark_yes", device_id=pi.id), services, st)
+    await _thin(services)(sh.gateway_mark_yes, cb, GwMarkCB(action="mark_yes", device_id=pi.id), state=st)
     assert _gw_dev_id(services) is None, "назначено до токена"
     msg = _amsg(fake_bot, "123456789:AA-token-value-long-enough-here")
-    await sh.gateway_token_received(msg, st, services)
+    await _thin(services)(sh.gateway_token_received, msg, st)
     assert services.modes == ["--join-stage"], "линк — на ключах токена"
     assert _gw_dev_id(services) is None, "назначено до кода"
     assert len(_join_msgs(msg)) == 1 and not _docs(msg), msg.sent
@@ -118,14 +118,14 @@ async def test_settings_change_gateway_rekeys_and_gives_plain_first_run_file(ser
     _, phone, pi = gwsetup
     _slot1(services, pi.id)
     cb, nav = _acb(fake_bot)
-    await sh.gateway_pick(cb, GwMarkCB(action="pick", device_id=phone.id, slot=1), services)
+    await _thin(services)(sh.gateway_pick, cb, GwMarkCB(action="pick", device_id=phone.id, slot=1))
     # токен бота слота — один на слот: у слота его ещё нет, спрашивается
     st = FakeState()
     cb, nav = _acb(fake_bot)
-    await sh.gateway_mark_yes(cb, GwMarkCB(action="mark_yes", device_id=phone.id, slot=1), services, st)
+    await _thin(services)(sh.gateway_mark_yes, cb, GwMarkCB(action="mark_yes", device_id=phone.id, slot=1), state=st)
     assert _gw_dev_id(services) == pi.id, "до токена шлюз прежний"
     msg = _amsg(fake_bot, "123456789:AA-token-value-long-enough-here")
-    await sh.gateway_token_received(msg, st, services)
+    await _thin(services)(sh.gateway_token_received, msg, st)
     nav = msg
     assert services.modes == ["--join-stage"]
     assert _gw_dev_id(services) == pi.id, "до кода шлюз прежний"
@@ -150,11 +150,11 @@ async def test_settings_new_machine_asks_for_the_agent_token_once(services, fake
     # новый слот — сразу к токену, без промежуточного подтверждения
     st = FakeState()
     cb, nav = _acb(fake_bot)
-    await sh.gateway_new_ask(cb, GwMarkCB(action="new_ask"), services, st)
+    await _thin(services)(sh.gateway_new_ask, cb, GwMarkCB(action="new_ask"), state=st)
     assert _gw_dev_id(services) is None, "без токена ничего не создаём"
 
     msg = _amsg(fake_bot, "123456789:AA-token-value-long-enough-here")
-    await sh.gateway_token_received(msg, st, services)
+    await _thin(services)(sh.gateway_token_received, msg, st)
     assert services.modes == ["--join-stage"]
     assert stored["t"].startswith("123456789:")
     assert len(_join_msgs(msg)) == 1 and not _docs(msg), msg.sent
@@ -168,7 +168,7 @@ async def test_settings_new_machine_asks_for_the_agent_token_once(services, fake
     services._gwjoin_save(1, {})
     cb, nav = _acb(fake_bot)
     st2 = FakeState()
-    await sh.gateway_new_yes(cb, GwMarkCB(action="new_yes"), services, st2)
+    await _thin(services)(sh.gateway_new_yes, cb, GwMarkCB(action="new_yes"), state=st2)
     assert await st2.get_state() is None, "известный токен спрошен заново"
     assert services.gwjoin(1).get("state") == "waiting", f"команда не выпущена: {nav.sent}"
 

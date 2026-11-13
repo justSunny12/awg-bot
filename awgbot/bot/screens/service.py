@@ -9,7 +9,7 @@
 идёт экрану только пока переезд идёт, число двойников — только пока не идёт, как прежде.
 
 «🔁 Перезапуск AWG» сервера — действие модуля здоровья (`restart_awg`): сверку метки старта и
-блокировок после перезапуска делает его тело.
+блокировок после перезапуска делает его тело. Раздел целиком над клиентом агента — `section`.
 """
 from __future__ import annotations
 
@@ -60,4 +60,14 @@ async def restart_awg(agent: Any) -> tuple[bool, str]:
     return True, ""
 
 
-__all__ = ["HEALTH", "MigrationProgress", "RUNNING", "migration", "restart_awg", "restarts_awg"]
+async def section(agent: Any) -> tuple[str, Any]:
+    """(текст, клавиатура) раздела «🔧 Сервис» сервера над одним клиентом агента — возврат с итогом
+    экранов, которые к прежнему слою не ходят (смена ключей линка, токен бота шлюза)."""
+    from awgbot.bot import sections                       # разделы читают этот модуль: импорт — в вызове
+    from awgbot.bot.roles import MAIN
+    from awgbot.bot.sections.svc import ID
+    parts: tuple[str, Any] = await sections.screen(ID, MAIN, agent)
+    return parts
+
+
+__all__ = ["HEALTH", "MigrationProgress", "RUNNING", "migration", "restart_awg", "restarts_awg", "section"]

@@ -385,7 +385,7 @@ class Agent:
                                                                            events=self.events)
         self.firewall: Final = None if firewall is None else firewall_ops.Firewall(
             kernel, clock=clock, ports=firewall, actor=actor)
-        self.join: Final = None if join is None else join_ops.Join(kernel, clock=clock, ports=join)
+        self.join: Final = None if join is None else join_ops.Join(kernel, clock=clock, ports=join, events=self.events)
         self.chan: Final = None if chan is None else chan_ops.Chan(kernel, clock=clock, ports=chan,
                                                                        events=self.events)
         self.routing: Final = None if routing is None else routing_ops.Routing(kernel, clock=clock, ports=routing,

@@ -46,6 +46,8 @@ awgbot/bot/handlers/restoreask.py
 awgbot/bot/handlers/restorerun.py
 awgbot/bot/handlers/rfaccess.py
 awgbot/bot/handlers/settings/fwacts.py
+awgbot/bot/handlers/settings/gwjoin.py
+awgbot/bot/handlers/settings/gwmark.py
 awgbot/bot/handlers/settings/gwtoken.py
 awgbot/bot/handlers/settings/linkkeys.py
 awgbot/bot/handlers/settings/migprep.py
@@ -68,6 +70,7 @@ awgbot/bot/screens/fleet.py
 awgbot/bot/screens/gateways.py
 awgbot/bot/screens/held.py
 awgbot/bot/screens/home.py
+awgbot/bot/screens/join.py
 awgbot/bot/screens/mail.py
 awgbot/bot/screens/migration.py
 awgbot/bot/screens/panel.py

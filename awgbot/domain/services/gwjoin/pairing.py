@@ -57,6 +57,11 @@ class GwJoinPairingMixin:
         """Возврат по такту не удался: сказать человеку — один раз на запись."""
         return self.agent.join.revert_told(slot_id, join_id)
 
+    def gwjoin_revert_said(self, slot_id: int, join_id: str, err: str) -> bool:
+        """Возврат, начатый слушателем или тактом, не удался: сказать человеку — один раз на запись
+        (отметка и событие «возврат не удался» — телом модуля)."""
+        return self.agent.join.revert_said(slot_id, join_id, err)
+
     def gwjoin_tick(self) -> list[dict]:
         """Такт: сопряжения, у которых вышел срок, — помечены «closing» и
         возвращены (закрывает вызывающий: join_refused, затем gwjoin_revert)."""

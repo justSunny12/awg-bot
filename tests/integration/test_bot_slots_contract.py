@@ -3,8 +3,8 @@
 - модуль выставлен операциями с телом; отзыв смены ключей тела не имеет и отвечает «нет такой
   операции» — как любая незнакомая, а не сбоем исполнителя;
 - боту открыты подпись, предпочтительный слот, тумблер «SMB в туннеле», подсети и VPN-транзит,
-  пинг, снятие слота, смена ключей и бот шлюза; сопряжение — нет (вокруг него прежний слой делает
-  своё);
+  пинг, снятие слота, смена ключей, бот шлюза и подключение шлюза командой (команда, сообщение
+  подключения, токен до кода, код, отмена — шаги слушателя канала в телах);
 - подпись и предпочтение из чата — в журнале действий от `telegram:<номер>` нажавшего; повтор
   нажатия под тем же ключом второй раз не исполняется;
 - чтения экранов слотов — администратору; пользователю — `denied{role}`;
@@ -41,7 +41,8 @@ USER = 5150
 PRIV = base64.b64encode(b"\xab" * 32).decode()
 NO_BODY = {"slots.rekey_cancel"}
 OPENED = {"slots.label", "slots.prefer", "slots.smb_tunnel_put", "slots.lan_nets", "slots.lan_mode", "slots.ping",
-          "slots.remove", "slots.rekey", "slots.bot_put", "slots.bot_off"}
+          "slots.remove", "slots.rekey", "slots.bot_put", "slots.bot_off", "slots.join_issue", "slots.join_message",
+          "slots.join_code", "slots.join_cancel", "slots.join_bot_put"}
 
 
 @pytest.fixture()
@@ -132,7 +133,7 @@ async def test_an_operation_without_a_body_is_an_unknown_one(services, slots):
     assert e.value.name == "unknown_op"
 
 
-def test_only_the_slot_acts_with_a_body_and_without_pairing_are_open_to_the_bot():
+def test_only_the_slot_acts_with_a_body_are_open_to_the_bot():
     acts = {f"slots.{n}" for n, fn in ops_of(slots_api.Api, "slots").items() if kind_of(fn) == "act"}
     assert acts & serve.BOT_ACTS == OPENED
     assert not OPENED & serve.ACTS

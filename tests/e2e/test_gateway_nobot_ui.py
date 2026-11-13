@@ -41,6 +41,7 @@ ADMIN = config.ADMIN_ID
 
 slots = _slots_ui.slots
 listener = _rekey.listener
+_thin = _rekey._thin
 env = _token.env
 OLD = _token.OLD
 PRIOR = ("cfg1", "confirm1", "token1", "keep1")
@@ -66,7 +67,7 @@ async def _prompt(fake_bot, services, pi2) -> tuple[FakeCallback, FakeMessage, F
     """«Из моих устройств» → Pi2 → «🛰 Подключить»: токена слота 2 нет — приглашение."""
     cb, nav = _acb(fake_bot)
     state = FakeState()
-    await sh.gateway_mark_yes(cb, GwMarkCB(action="mark_yes", device_id=pi2.id, slot=0), services, state)
+    await _thin(services)(sh.gateway_mark_yes, cb, GwMarkCB(action="mark_yes", device_id=pi2.id, slot=0), state=state)
     assert await state.get_state() == "GatewayToken:value"
     return cb, nav, state
 
@@ -81,7 +82,7 @@ async def test_the_token_prompt_offers_no_bot_with_the_device_and_slot_of_the_jo
     assert _data(markup) == [[GwMarkCB(action="no_bot", device_id=pi2.id, slot=0).pack()],
                              [CancelCB(kind="set_rt_gw", ref=0).pack()]], _data(markup)
     cb, nav = _acb(fake_bot)
-    await sh.gateway_new_yes(cb, GwMarkCB(action="new_yes", slot=0), services, FakeState())
+    await _thin(services)(sh.gateway_new_yes, cb, GwMarkCB(action="new_yes", slot=0), state=FakeState())
     _, markup = _edits(nav)[-1]
     assert _data(markup)[0] == [GwMarkCB(action="no_bot", device_id=0, slot=0).pack()]
 
@@ -93,7 +94,7 @@ async def test_no_bot_issues_the_command_and_the_right_code_makes_the_slot_botle
     _, pi, pi2 = slots
     _slot1(services, pi)
     cb, nav, state = await _prompt(fake_bot, services, pi2)
-    await sh.gateway_no_bot(cb, GwMarkCB(action="no_bot", device_id=pi2.id, slot=0), services, state)
+    await _thin(services)(sh.gateway_no_bot, cb, GwMarkCB(action="no_bot", device_id=pi2.id, slot=0), state=state)
     assert await state.get_state() is None, "ввод токена остался открытым"
     assert len(_join_msgs(nav)) == 1, nav.sent
     st = services.gwjoin(2)
@@ -110,8 +111,8 @@ async def test_a_double_press_of_no_bot_gives_one_command(services, slots, fake_
     _slot1(services, pi)
     cb, nav, state = await _prompt(fake_bot, services, pi2)
     press = GwMarkCB(action="no_bot", device_id=pi2.id, slot=0)
-    await sh.gateway_no_bot(cb, press, services, state)
-    await sh.gateway_no_bot(cb, press, services, state)
+    await _thin(services)(sh.gateway_no_bot, cb, press, state=state)
+    await _thin(services)(sh.gateway_no_bot, cb, press, state=state)
     assert len(_join_msgs(nav)) == 1, nav.sent
     assert cb.answers[-1][1] is True, cb.answers
     assert len(services.gwjoin_all()) == 1
@@ -122,12 +123,12 @@ async def test_the_token_path_asks_for_the_command_in_the_prior_words(services, 
     _, pi, pi2 = slots
     _slot1(services, pi)
     seen: list[dict] = []
-    orig = services.gwjoin_issue
+    orig = services.agent.join.issue
 
     def issue(**kw):
         seen.append(dict(kw))
         return orig(**kw)
-    monkeypatch.setattr(services, "gwjoin_issue", issue)
+    monkeypatch.setattr(services.agent.join, "issue", issue)
     _, _, state = await _prompt(fake_bot, services, pi2)
     msg = FakeMessage(text="222222222:BB-second-token-value-long-enough", chat_id=ADMIN, user_id=ADMIN, bot=fake_bot)
     from awgbot.runtime import gwbotme
@@ -135,8 +136,8 @@ async def test_the_token_path_asks_for_the_command_in_the_prior_words(services, 
     async def _no_refresh(*a, **k):
         return None
     monkeypatch.setattr(gwbotme, "refresh", _no_refresh)
-    await sh.gateway_token_received(msg, state, services)
-    assert seen == [{"device_id": pi2.id, "slot_id": None, "same": False}], seen
+    await _thin(services)(sh.gateway_token_received, msg, state)
+    assert seen == [{"device_id": pi2.id, "slot_id": None, "same": False, "no_bot": False}], seen
     assert services.gwjoin(2).get("bot") is None
 
 
@@ -258,10 +259,10 @@ async def test_no_bot_on_a_prompt_whose_token_was_already_accepted_issues_nothin
         return None
     monkeypatch.setattr(gwbotme, "refresh", _no_refresh)
     msg = FakeMessage(text="222222222:BB-second-token-value-long-enough", chat_id=ADMIN, user_id=ADMIN, bot=fake_bot)
-    await sh.gateway_token_received(msg, state, services)
+    await _thin(services)(sh.gateway_token_received, msg, state)
     issued = len(services.gwjoin_all())
     assert issued == 1, services.gwjoin_all()
-    await sh.gateway_no_bot(cb, GwMarkCB(action="no_bot", device_id=pi2.id, slot=0), services, state)
+    await _thin(services)(sh.gateway_no_bot, cb, GwMarkCB(action="no_bot", device_id=pi2.id, slot=0), state=state)
     assert cb.answers[-1][1] is True, cb.answers
     assert len(services.gwjoin_all()) == issued, "устаревшая кнопка выпустила ещё одну команду"
     assert all(st.get("bot") != "off" for st in services.gwjoin_all()), services.gwjoin_all()
@@ -274,7 +275,7 @@ async def test_no_bot_does_not_close_another_input(services, slots, fake_bot):
     _slot1(services, pi)
     cb, nav, state = await _prompt(fake_bot, services, pi2)
     await state.set_state("DUMMY:other")
-    await sh.gateway_no_bot(cb, GwMarkCB(action="no_bot", device_id=pi2.id, slot=0), services, state)
+    await _thin(services)(sh.gateway_no_bot, cb, GwMarkCB(action="no_bot", device_id=pi2.id, slot=0), state=state)
     assert await state.get_state() == "DUMMY:other", "устаревшая кнопка закрыла чужой ввод"
     assert cb.answers[-1][1] is True and not services.gwjoin_all()
 

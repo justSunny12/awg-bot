@@ -113,6 +113,9 @@ class Package(Protocol):
 
     def current(self) -> Server | None: ...
 
+    def ensure(self, services: Any) -> Awaitable[Any]:
+        """Слушатель процесса — поднять или перевесить (смена ключей посреди перехода, слушатели, доставка)."""
+
 
 @dataclass(frozen=True)
 class Host:

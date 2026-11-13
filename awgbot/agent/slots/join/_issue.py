@@ -183,7 +183,8 @@ def issue(j: "Join", *, device_id: int | None = None, slot_id: int | None = None
     except ServiceError as e:
         # без карантина команду не выдаём: интерфейс под токен — прочь
         _accept.revert(j, n, "firewall")
-        raise refuse(f"Команда не выдана — {e}", LINK, detail=str(e)) from None
+        # слова отказа — целиком, с «Команда не выдана»: их показывает экран (`data.detail` операции)
+        raise refuse(f"Команда не выдана — {e}", LINK) from None
     if kind != "new":
         j.p.slots.channel_touch()                        # подсети слота уходят из PEER_LAN_NETS соседей
     log.info("сопряжение: слот %s — команда выпущена (%s, id %s…)", n, kind, jid[:4])

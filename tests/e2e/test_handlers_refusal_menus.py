@@ -85,9 +85,11 @@ async def test_gwjoin_code_refusal_is_answered_and_the_dialog_stays(services, fa
 
     def refuse(slot, jid, text):
         raise ServiceError("база занята — повтори через минуту")
-    monkeypatch.setattr(services, "gwjoin_code", refuse)
+    monkeypatch.setattr(services.agent.join, "code", refuse)
     msg = FakeMessage(text="K7F2QX", chat_id=ADMIN, user_id=ADMIN, bot=fake_bot)
-    await gwjoin.gwjoin_code_received(msg, st, services)
+    from tests.botagent import Thin
+    services.ensure_admin_client()
+    await Thin(services, ADMIN, role="admin")(gwjoin.gwjoin_code_received, msg, st)
     assert msg.deleted, "ввод кода остался в чате"
     answers = [s for s in msg.sent if s[0] == "answer"]
     assert answers and answers[-1][1] == "⚠️ база занята — повтори через минуту", answers

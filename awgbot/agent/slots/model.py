@@ -126,36 +126,11 @@ class Rekey:
 @dataclass(frozen=True)
 class BotChoice:
     """Бот шлюза при сопряжении: токен или «без бота» (`token` — `None`):
-    шлюз без бота пишет администратору письмом, вопросы решаются с терминала."""
+    шлюз без бота пишет администратору письмом, вопросы решаются с терминала.
+    `keep` — бот есть, токен у слота уже записан (`join_bot_put` или стоял прежде):
+    без токена в выборе это не «без бота»."""
     token: BotToken | None
-
-
-@dataclass(frozen=True)
-class JoinCommand:
-    """Команда для машины-шлюза. `kit` — выпуска на GitHub для этой версии нет
-    (сервер на своей сборке): шлюз ставится только из набора."""
-    slot: SlotId
-    join: JoinId
-    command: Annotated[str, Max(4096)]
-    expires_at: Moment
-    kit: bool
-
-
-JoinResult = Literal[
-    "ok",                    # код верный: слот записан
-    "format",                # не похоже на код — попытка не тратится
-    "wait",                  # шлюз ещё не подключился
-    "wrong",                 # код не тот — попытка потрачена
-    "refused",               # попытки кончились: заявка закрыта
-    "gone",                  # заявки нет
-    "expired",               # срок заявки вышел
-]
-
-
-@dataclass(frozen=True)
-class JoinVerdict:
-    result: JoinResult
-    left: Annotated[int, Min(0), Max(3)]
+    keep: bool = False
 
 
 # ── виды для экранов слотов ──────────────────────────────────────────────────

@@ -3,35 +3,45 @@
 Тела — функциями по частям (`_issue`, `_pairing`, `_accept`, `_quarantine`);
 здесь — исполнитель с прежними именами для прежнего слоя (ответы — прежние
 словари, отказы — `ServiceError` прежними словами) и операции договора слотов
-(`join_issue`, `join_code`, `join_cancel`) в его типах.
+(чтения записи, ожидания кода, команды и номера следующего слота; `join_issue`,
+`join_message`, `join_code`, `join_cancel`) в его типах (`model.py` пакета).
 
 Карантин держат три рубежа: строки нового слота нет в `gateways` до кода;
 файервол сервера — по штампу «сопряжение» в конфиге линка; слушатель канала
 разбирает в сессии сопряжения только её сообщения.
 
 Отказ и закрытие идут вызывающему: шлюзу — `join_refused` по каналу, затем
-возврат линка. Операции договора закрывают так же — запись «closing» доводит
-такт сопряжений.
+возврат линка. Операции договора делают шаги сессии сопряжения сами — портом к
+слушателю канала процесса (`Listener`): «код не совпал», секреты после верного
+кода, отказ и возврат сразу, слушатель на адресе новой заявки; прежде их делал
+экран после операции. Возврат не удался — запись «closing» доводит такт.
 """
 from __future__ import annotations
 
+import typing
 from typing import Any, Final
 
 from awgbot.agent.access.model import DeviceId
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.db import Kernel
+from awgbot.agent.kernel.events import Emitter, LogEmitter
 from awgbot.agent.kernel.transit import ServiceError
 from awgbot.agent.slots._host import host_only
-from awgbot.agent.slots.join import _accept, _issue, _pairing, _quarantine
-from awgbot.agent.slots.join._ports import Conf, Devices, Fleet, Hooks, Host, Identity, PolicyError, Ports, Slots
+from awgbot.agent.slots.join import _accept, _issue, _pairing, _quarantine, _view
+from awgbot.agent.slots.join._ports import (Conf, Devices, Fleet, Hooks, Host, Identity, Listener, PolicyError, Ports,
+                                            Slots)
 from awgbot.agent.slots.join.live import _LOCK, MAX_ATTEMPTS, new_id
+from awgbot.agent.slots.join.model import Issued, JoinClosed, JoinRec, JoinVerdict, JoinWait, Reason
 from awgbot.agent.slots.join.store import Rec, Store
-from awgbot.agent.slots.model import (JOINED, LINK, NO_SLOT, BotChoice, JoinCommand, JoinId, JoinKind, JoinVerdict,
-                                      SlotId)
+from awgbot.agent.slots.model import JOINED, LINK, NO_SLOT, BotChoice, JoinId, JoinKind, SlotId
 from awgbot.proto.errors import ApiError
-from awgbot.proto.types import Moment
+from awgbot.proto.types import Max, Moment
 
-__all__ = ["Conf", "Devices", "Fleet", "Host", "Hooks", "Identity", "Join", "PolicyError", "Ports", "Slots"]
+__all__ = ["Conf", "Devices", "Fleet", "Host", "Hooks", "Identity", "Join", "Listener", "PolicyError", "Ports",
+           "Slots"]
+
+# слова отказа возврата в ответе — в пределах поля договора
+REASON_MAX: Final = next(m.n for m in typing.get_args(Reason)[1:] if isinstance(m, Max))
 
 
 def failed(why: str, **data: object) -> ApiError:
@@ -45,10 +55,11 @@ def _refusal(e: ServiceError) -> ApiError:
 
 
 class Join:
-    def __init__(self, kernel: Kernel, *, clock: Clock, ports: Ports) -> None:
+    def __init__(self, kernel: Kernel, *, clock: Clock, ports: Ports, events: Emitter | None = None) -> None:
         self.store: Final = Store(kernel)
         self.clock: Final = clock
         self.p: Final = ports
+        self.events: Final[Emitter] = events if events is not None else LogEmitter()
 
     # ── запись и время ──────────────────────────────────────────────────────
     def get(self, slot_id: int) -> Rec:
@@ -181,22 +192,63 @@ class Join:
     def card(self, slot_id: int) -> Rec:
         return _quarantine.card(self, slot_id)
 
+    # ── шаги слушателя канала ───────────────────────────────────────────────
+    def close(self, slot_id: int, why: str) -> str:
+        """Закрыть сопряжение сразу: шлюзу живой сессии — отказ, линк — назад, слушатели — заново (то же,
+        что делал экран через слушатель; без слушателя — только возврат). "" — сделано, иначе слова
+        отказа возврата: запись осталась «closing», такт повторит."""
+        listener = self.p.listener
+        if listener is not None:
+            listener.refused(int(slot_id), why)
+        err = self.revert(int(slot_id), why)
+        if listener is not None:
+            listener.rebind()
+        return err
+
+    def revert_said(self, slot_id: int, join_id: str, err: str) -> bool:
+        return _pairing.revert_said(self, slot_id, join_id, err)
+
     # ── договор ─────────────────────────────────────────────────────────────
+    def join(self, slot: SlotId) -> JoinRec | None:
+        return _view.rec(self, self.get(slot))
+
+    def join_wait(self, slot: SlotId, join: JoinId) -> JoinWait:
+        how = self.wait(slot, join)
+        return "ask" if how == "ask" else "wait" if how == "wait" else "gone"
+
+    def join_command(self, slot: SlotId, join: JoinId) -> str:
+        st = self.get(slot)
+        return self.command_for(st) if st.get("id") == join else ""
+
+    def join_peek(self) -> SlotId:
+        try:
+            return int(self.peek_slot())
+        except ServiceError as e:
+            raise _refusal(e) from None
+
     def join_issue(self, kind: JoinKind, slot: SlotId | None, device: DeviceId | None,
-                   bot: BotChoice) -> JoinCommand:
-        # токен бота шлюза при подключении прежний слой ведёт своим путём (токен слота до
-        # кода); здесь — только выбор «без бота»
+                   bot: BotChoice) -> Issued:
+        # токен бота шлюза при подключении записывает `join_bot_put` (токен слота до кода); здесь —
+        # только выбор «без бота»
         host_only(self.p.conf().guest)                   # карантин, линк и файервол — хост основы
         if kind != "new" and slot is None:
             raise failed(NO_SLOT)
         try:
             got = self.issue(device_id=device, slot_id=None if kind == "new" else slot, same=kind == "same",
-                             no_bot=bot.token is None)
+                             no_bot=bot.token is None and not bot.keep)
         except ServiceError as e:
             raise _refusal(e) from None
         st: dict[str, Any] = got["state"]
-        return JoinCommand(slot=int(st["slot"]), join=str(st["id"]), command=str(got["command"]),
-                           expires_at=Moment(str(st["expires"])), kit=bool(st.get("kit")))
+        if self.p.listener is not None:
+            self.p.listener.ensure()                     # слушатель на адресе линка сопряжения — сразу
+        rec = _view.rec(self, st)
+        assert rec is not None                           # запись только что записана
+        return Issued(slot=int(st["slot"]), join=str(st["id"]), command=str(got["command"]),
+                      expires_at=Moment(str(st["expires"])), kit=bool(st.get("kit")), rec=rec,
+                      stale=_view.msg_of(got.get("stale")))
+
+    def join_message(self, slot: SlotId, chat: int, message: int) -> None:
+        self.set_message(slot, chat, message)
 
     def join_code(self, slot: SlotId, join: JoinId, code: str) -> JoinVerdict:
         host_only(self.p.conf().guest)                   # верный код меняет ключи линка на хосте основы
@@ -206,13 +258,33 @@ class Join:
             raise _refusal(e) from None
         st: Rec = got.get("st") or {}
         left = got["left"] if "left" in got else (MAX_ATTEMPTS - int(st.get("attempts") or 0) if st else 0)
-        return JoinVerdict(result=got["result"], left=max(0, min(MAX_ATTEMPTS, int(left))))
+        left = max(0, min(MAX_ATTEMPTS, int(left)))
+        result = got["result"]
+        rec = _view.rec(self, st)                        # строка слота — до возврата, как видел экран
+        err = ""
+        listener = self.p.listener
+        if result == "wrong" and listener is not None:
+            listener.wrong(int(slot), left)
+        elif result == "ok" and listener is not None:
+            listener.accepted(int(slot))                 # секреты и новые ключи — живой сессии сопряжения
+        elif result in ("refused", "expired"):
+            err = self.close(int(slot), "code" if result == "refused" else "expired")
+            if err:
+                self.revert_told(int(slot), str(st.get("id") or ""))   # сказано сообщением — такт не повторит
+        return JoinVerdict(result=result, left=left, rec=rec, revert=err[:REASON_MAX])
 
-    def join_cancel(self, slot: SlotId, join: JoinId) -> None:
+    def join_cancel(self, slot: SlotId, join: JoinId) -> JoinClosed | None:
         host_only(self.p.conf().guest)                   # отмена возвращает линк слота на хосте основы
         with _LOCK:
-            if self.cancel(slot, join):
-                return
-            st = self.get(slot)
-            if st.get("id") == join and st.get("state") in ("accepted", "linked"):
-                raise failed(JOINED)
+            st = self.cancel(slot, join)
+            if not st:
+                cur = self.get(slot)
+                if cur.get("id") == join and cur.get("state") in ("accepted", "linked"):
+                    raise failed(JOINED)
+                return None
+        err = self.close(int(slot), "cancel")            # интерфейс под токен — сразу, не по сроку
+        if err:
+            self.revert_told(int(slot), str(st.get("id") or ""))       # сказано сообщением — такт не повторит
+        rec = _view.rec(self, st)
+        assert rec is not None                           # помечена «closing» этим вызовом
+        return JoinClosed(rec=rec, revert=err[:REASON_MAX])

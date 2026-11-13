@@ -39,8 +39,9 @@ ACTOR = f"telegram:{ADMIN_TG}"
 
 
 class Legacy:
-    """Прежний слой — то, что разделам ещё нужно мостом: слоты аварийных смен шлюзов, «несёт ли
-    трафик», ящик почты для проверки заранее, перезапуск бота у шлюза. Каждый вызов записывается."""
+    """Прежний слой — то, что разделам ещё нужно мостом: «несёт ли трафик», ящик почты для проверки
+    заранее, перезапуск бота у шлюза; слоты аварийных смен шлюзов — у сборки без модуля слотов.
+    Каждый вызов записывается."""
 
     def __init__(self, base: Path, *, gateway: bool = False, mailbox: bool = True) -> None:
         self.db = type("Db", (), {"path": str(base)})()
@@ -67,6 +68,9 @@ class Legacy:
 def _world(fake: FakeAgent, br, tmp_path: Path, **legacy):
     fake.answer("access.whoami", Who(actor=ACTOR, participant=ADMIN, roles=["admin"], profile=None, holder=None,
                                      held=[], name="A"))
+    if br is not GATEWAY:                                # аварийных смен шлюзов некому — их кнопок нет
+        fake.answer("slots.rekey_slots", [])
+        fake.answer("slots.token_slots", [])
     old = Legacy(tmp_path / "bot.db", gateway=br is GATEWAY, **legacy)
     dp = dispatcher(AgentClient.connect(fake), sections.make_router(br), role="admin", store=store.of(old))
     dp["services"] = old
@@ -185,7 +189,8 @@ async def test_the_service_screen_reads_the_migration_in_one_batch(fake, tmp_pat
                                                   devices_total=4, complete=False))
     chat, _ = _world(fake, MAIN, tmp_path)
     await chat.press(MAIN.cb.pack("svc"))
-    assert _ops(fake) == [("migration.state", ACTOR), ("migration.progress", ACTOR), ("migration.orphans", ACTOR)]
+    assert _ops(fake) == [("migration.state", ACTOR), ("migration.progress", ACTOR), ("migration.orphans", ACTOR),
+                          ("slots.rekey_slots", ACTOR), ("slots.token_slots", ACTOR)]
     body = _last(chat).body or ""
     assert "🚚 Переезд идёт: переехали 1 из 2 профилей · 3 из 4 устройств" in body
     assert "👥 Кто не переехал" in _labels(chat)

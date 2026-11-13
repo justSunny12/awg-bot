@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from awgbot.agent.slots import model as m
 from awgbot.agent.slots.acts import model as acts
+from awgbot.agent.slots.join import model as jm
 from awgbot.agent.slots.views import model as views
 from awgbot.proto.types import IfName, Moment, Net4, Port
 from tests.fakeagent import fill
@@ -25,10 +26,19 @@ SAMPLES = {
     "channel": fill(m.ChannelState),
     "drift": fill(m.Drift, name="NASPi"),
     "get": SLOT_ROW,
+    "join": None,
+    "join_bot_put": None,
     "join_cancel": None,
-    "join_code": m.JoinVerdict(result="ok", left=3),
-    "join_issue": fill(m.JoinCommand, slot=SLOT, join="0123456789abcdef", command="DUMMY",
-                       expires_at=Moment("2026-11-01T13:00:00+03:00")),
+    "join_code": jm.JoinVerdict(result="ok", left=3),
+    "join_command": "",
+    "join_issue": fill(jm.Issued, slot=SLOT, join="0123456789abcdef", command="DUMMY",
+                       expires_at=Moment("2026-11-01T13:00:00+03:00"),
+                       rec=fill(jm.JoinRec, slot=SLOT, join="0123456789abcdef", kind="new", state="waiting",
+                                expires="2026-11-01T13:00:00+03:00")),
+    "join_message": None,
+    "join_peek": SLOT,
+    "join_wait": "gone",
+    "candidates": [],
     "label": None,
     "lan_mode": None,
     "lan_nets": fill(acts.LanPut),

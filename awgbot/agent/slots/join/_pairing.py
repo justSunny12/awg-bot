@@ -16,7 +16,7 @@ import secrets
 from typing import TYPE_CHECKING, Any, Final
 
 from awgbot.agent.kernel import joinsas
-from awgbot.agent.slots.join import _accept
+from awgbot.agent.slots.join import _accept, _say
 from awgbot.agent.slots.join.live import (JOIN_TTL, MAX_ATTEMPTS, MAX_SESSIONS, OPEN, OPEN_OR_CLOSING, PAIRING, _LOCK,
                                           live, live_set, log)
 from awgbot.common import gwlink, tokenwire
@@ -223,12 +223,27 @@ def cancel(j: "Join", slot_id: int, join_id: str = "") -> Rec:
 def revert_told(j: "Join", slot_id: int, join_id: str) -> bool:
     """Возврат по такту не удался: сказать человеку — один раз на запись
     (такт повторяет каждую минуту, сообщение — нет). True — сказать сейчас."""
+    return _told(j, slot_id, join_id, None)
+
+
+def revert_said(j: "Join", slot_id: int, join_id: str, err: str) -> bool:
+    """То же, когда неудачу заметил слушатель канала или такт, а не человек в чате: отметка «сказано»
+    и событие «возврат не удался» со словами отказа `err` — одной транзакцией. True — отметка
+    поставлена этим вызовом (сообщение подключения — поправить)."""
+    return _told(j, slot_id, join_id, str(err))
+
+
+def _told(j: "Join", slot_id: int, join_id: str, err: str | None) -> bool:
+    """Отметка «сказано» записи; `err` не `None` — с событием о неудаче возврата."""
     with _LOCK:
         st = j.get(slot_id)
         if not st or st.get("id") != join_id or st.get("err_told"):
             return False
         st["err_told"] = 1
-        j.save(slot_id, st)
+        with j.store.tx():
+            j.save(slot_id, st)
+            if err is not None:
+                _say.revert_failed(j, st, err)
         return True
 
 
@@ -252,7 +267,7 @@ def tick(j: "Join") -> list[Rec]:
                 closed.append({**st, "event": "stuck"})
         elif st.get("state") == "linked" and _older(j, st.get("linked_at") or st.get("expires"), STALE_LINKED_S):
             # линк на постоянных ключах, а агент так и не доложил конец:
-            # запись снимается, человеку — одно уведомление
+            # запись снимается, человеку — одно уведомление (событием вместе со снятием)
             if _close_same(j, st, None):
                 closed.append({**st, "event": "stale"})
     return closed
@@ -260,15 +275,18 @@ def tick(j: "Join") -> list[Rec]:
 
 def _close_same(j: "Join", st: Rec, why: str | None) -> bool:
     """Под замком: запись та же, что видел такт (id и состояние), — помечена
-    «closing» с причиной why (None — снята вовсе). False — код ввели,
-    отменили или итог агента пришёл, пока такт шёл."""
+    «closing» с причиной why (None — снята вовсе, и администратору — «не
+    доведено» событием). False — код ввели, отменили или итог агента пришёл,
+    пока такт шёл."""
     slot = int(st["slot"])
     with _LOCK:
         cur = j.get(slot)
         if cur.get("id") != st.get("id") or cur.get("state") != st.get("state"):
             return False
         if why is None:
-            j.save(slot, {})
+            with j.store.tx():
+                j.save(slot, {})
+                _say.stale(j, cur)
         else:
             cur.update(state="closing", why=why)
             j.save(slot, cur)

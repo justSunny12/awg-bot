@@ -23,6 +23,8 @@ class ServicesBase:
     # ключей линка слоту сейчас с ожиданием отправки и «сессия слота открыта»
     channel_rekey = None
     channel_online = None
+    # шаг сессии сопряжения шлюза из операций кода и отмены (ставит тот же слушатель)
+    channel_join = None
 
     def _channel_touch(self) -> None:
         fn = getattr(self, "channel_touch", None)

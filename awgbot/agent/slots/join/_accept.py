@@ -11,7 +11,8 @@ SecretBox(Kp); смена ключей `auto=join` (постоянные клю�
 Возврат (отмена, срок, третий неверный код) — сразу: новый слот — линк
 снимается (первый слот — новые случайные ключи, как при снятии слота), замена
 — `.join-prev` на место; слушатель на адресе закрывается со следующим
-`ensure`, файервол перерисовывается.
+`ensure`, файервол перерисовывается. Возврат по сроку и по «не доведено» говорит
+администратору событием (`_say`) в той же транзакции, что снятие записи.
 """
 from __future__ import annotations
 
@@ -19,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 from awgbot.agent.kernel import joinsas
 from awgbot.agent.kernel.transit import ServiceError
+from awgbot.agent.slots.join import _say
 from awgbot.agent.slots.join._ports import PolicyError
 from awgbot.agent.slots.join.live import _LOCK, live, live_set, log, new_device_name, slot_of
 from awgbot.common import idwire
@@ -232,7 +234,11 @@ def revert(j: "Join", slot_id: int, why: str) -> str:
     if not err:
         with _LOCK:
             if j.get(slot_id).get("id") == st.get("id"):
-                j.save(slot_id, {})
+                with j.store.tx():
+                    j.save(slot_id, {})
+                    _say.after_revert(j, st, why)
+            else:
+                _say.after_revert(j, st, why)            # запись сменилась, а возврат этой — сделан
     j.p.slots.firewall_refresh()
     log.info("сопряжение: слот %s — %s (%s)", slot_id, "закрыто" if not err else "возврат не удался", why)
     return err

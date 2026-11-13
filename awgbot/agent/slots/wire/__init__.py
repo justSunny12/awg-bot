@@ -20,13 +20,13 @@ from awgbot.agent.kernel.transit import ServiceError
 from awgbot.agent.slots import api
 from awgbot.agent.slots.acts.model import BotMe, BotPut, BotState, LanPut, LanText, RekeyStarted, Removed
 from awgbot.agent.slots.chan.ops import Chan
+from awgbot.agent.slots.join.model import Candidate, Candidates, Issued, JoinClosed, JoinRec, JoinVerdict, JoinWait
 from awgbot.agent.slots.join.ops import Join
 from awgbot.agent.slots.link.ops import Link
 from awgbot.agent.slots.mark.ops import Mark
-from awgbot.agent.slots.model import (NO_SLOT, BotChoice, BotToken, Card, ChannelState, Drift, JoinCommand, JoinId,
-                                      JoinKind, JoinVerdict, Label, Named, NamedSlots, OldUplink, OldUplinks,
-                                      PeerCard, PeerNets, PeerPair, Peers, PeersOff, Rekey, Slot, SlotId, Slots,
-                                      SmbBlock, SmbTunnel)
+from awgbot.agent.slots.model import (NO_SLOT, BotChoice, BotToken, Card, ChannelState, Drift, JoinId, JoinKind,
+                                      Label, Named, NamedSlots, OldUplink, OldUplinks, PeerCard, PeerNets, PeerPair,
+                                      Peers, PeersOff, Rekey, Slot, SlotId, Slots, SmbBlock, SmbTunnel)
 from awgbot.agent.slots.peers.ops import Peers as GwPeers
 from awgbot.agent.slots.rekey.ops import Rekey as RekeyOps
 from awgbot.agent.slots.smb._smb import blocker
@@ -69,9 +69,16 @@ class Served:
     lan_mode = api.Api.lan_mode
     rekey_state = api.Api.rekey_state
     rekey = api.Api.rekey
+    join = api.Api.join
+    join_wait = api.Api.join_wait
+    join_command = api.Api.join_command
+    join_peek = api.Api.join_peek
+    candidates = api.Api.candidates
     join_issue = api.Api.join_issue
+    join_message = api.Api.join_message
     join_code = api.Api.join_code
     join_cancel = api.Api.join_cancel
+    join_bot_put = api.Api.join_bot_put
     bot_put = api.Api.bot_put
     bot_off = api.Api.bot_off
     smb_tunnel_put = api.Api.smb_tunnel_put
@@ -224,15 +231,37 @@ class Wire:
     def rekey(self, slot: SlotId) -> RekeyStarted:
         return self._rekey.rekey(slot)
 
+    def join(self, slot: SlotId) -> JoinRec | None:
+        return self._join.join(slot)
+
+    def join_wait(self, slot: SlotId, join: JoinId) -> JoinWait:
+        return self._join.join_wait(slot, join)
+
+    def join_command(self, slot: SlotId, join: JoinId) -> str:
+        return self._join.join_command(slot, join)
+
+    def join_peek(self) -> SlotId:
+        return self._join.join_peek()
+
+    def candidates(self) -> Candidates:
+        return [Candidate(id=int(d.id), name=_card.text(d.name, 256), address=Addr4(str(d.address)))
+                for d in self._mark.candidates()]
+
     def join_issue(self, kind: JoinKind, slot: SlotId | None, device: DeviceId | None,
-                   bot: BotChoice) -> JoinCommand:
+                   bot: BotChoice) -> Issued:
         return self._join.join_issue(kind, slot, device, bot)
+
+    def join_message(self, slot: SlotId, chat: int, message: int) -> None:
+        self._join.join_message(slot, chat, message)
 
     def join_code(self, slot: SlotId, join: JoinId, code: str) -> JoinVerdict:
         return self._join.join_code(slot, join, code)
 
-    def join_cancel(self, slot: SlotId, join: JoinId) -> None:
-        self._join.join_cancel(slot, join)
+    def join_cancel(self, slot: SlotId, join: JoinId) -> JoinClosed | None:
+        return self._join.join_cancel(slot, join)
+
+    def join_bot_put(self, slot: SlotId, token: BotToken, me: BotMe | None = None) -> None:
+        self._token.join_bot_put(slot, token, me)
 
     def bot_put(self, slot: SlotId, token: BotToken, me: BotMe | None = None) -> BotPut:
         return self._token.bot_put(slot, token, me)

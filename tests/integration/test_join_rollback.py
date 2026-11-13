@@ -221,14 +221,17 @@ async def test_cancel_drops_the_open_code_input_of_this_join(services, vps):
     state = FSMContext(storage=storage, key=StorageKey(bot_id=1, chat_id=1, user_id=1))
     await state.set_state(GatewayJoinCode.value)
     await state.update_data(gwjoin_slot=1, gwjoin_id=jid)
-    await h._cancel(cb, services, GwJoinCB(action="cancel", slot=1, jid=jid), state)
+    from tests.botagent import Thin
+    services.ensure_admin_client()
+    thin = Thin(services, config.ADMIN_ID, role="admin")
+    await thin(h._cancel, cb, GwJoinCB(action="cancel", slot=1, jid=jid), state=state)
     assert await state.get_state() is None and services.gwjoin(1) == {}
     services.gwjoin_issue()
     other = services.gwjoin(1)["id"]
     services.gwjoin_set_message(1, 1, 7)
     await state.set_state(GatewayJoinCode.value)
     await state.update_data(gwjoin_slot=2, gwjoin_id="f" * 16)
-    await h._cancel(cb, services, GwJoinCB(action="cancel", slot=1, jid=other), state)
+    await thin(h._cancel, cb, GwJoinCB(action="cancel", slot=1, jid=other), state=state)
     assert await state.get_state() == GatewayJoinCode.value.state
 
 
@@ -241,10 +244,10 @@ async def test_a_double_press_issues_one_command(services, vps, monkeypatch):
     from awgbot.bot.handlers.settings import gwmark
     issued, toasts = [], []
 
-    async def go(message, services, device_id=None, slot=0):
+    async def go(message, agent, device_id=None, slot=0):
         issued.append(slot)
 
-    async def done(cb, services):
+    async def done(cb, store):
         return None
     monkeypatch.setattr(gwmark, "_gateway_setup_go", go)
     monkeypatch.setattr(gwmark, "_screen_done", done)
@@ -259,8 +262,11 @@ async def test_a_double_press_issues_one_command(services, vps, monkeypatch):
     class _State:
         async def clear(self):
             return None
+    from tests.botagent import Thin
+    services.ensure_admin_client()
+    thin = Thin(services, config.ADMIN_ID, role="admin")
     for mid in (5, 5, 6):
-        await gwmark.gateway_new_yes(cb(mid), GwMarkCB(action="new_yes", slot=0), services, _State())
+        await thin(gwmark.gateway_new_yes, cb(mid), GwMarkCB(action="new_yes", slot=0), state=_State())
     assert len(issued) == 2 and toasts.count(gwmark.JOIN_PREPARING) == 1
 
 

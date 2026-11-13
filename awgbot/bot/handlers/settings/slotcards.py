@@ -3,7 +3,8 @@
 подсети, «SMB в туннеле». Снятие слота — slotremove.py (то же устройство, свой файл по размеру).
 
 Карточка — одно чтение модуля слотов (`slots.card`: она досчитывает документ слота и в пачку не
-идёт), вид — словарём прежней сборки (bot/screens/slots), тексты и клавиатуры прежние. Подпись,
+идёт), вид — словарём прежней сборки (bot/screens/slots), тексты и клавиатуры прежние; имя бота для
+ссылок — у самого бота (`bot.me()`, бот — из данных события: реестр экранов зовёт карточку без него). Подпись,
 предпочтительный слот, тумблер «SMB в туннеле», VPN-транзит, подсети, замер пинга и снятие слота —
 операции агента под ключом нажатия (сообщения); отказ со словами — словами реестра отказов
 (bot/texts/refusals/slots.py), без слов — наверх. Строка набора обновлений карточки — чтение модуля
@@ -29,6 +30,7 @@ from awgbot.bot.screens import bridge, with_note
 from awgbot.bot.screens import fleet as fleetview
 from awgbot.bot.screens import gateways as gws
 from awgbot.bot.screens import slots as sc
+from awgbot.bot.screens.profiles import bot_name
 from awgbot.bot.states import EditDeviceName, GatewayLabel, GatewayLanSubnets
 from awgbot.bot.texts import refusals
 from awgbot.bot.texts.refusals.slots import SMB_BLOCKED, lan_why
@@ -61,7 +63,8 @@ async def state_of(agent, slot: int, *, lazy_ping: bool = True) -> dict | None:
     if found is None:
         return None
     ms = await _ping(agent, slot) if lazy_ping and sc.lazy_ping(found) else None
-    return sc.card_state(found, bot=bridge.bot_username(), fleet=await fleetview.card_line(agent, slot), ping_ms=ms)
+    return sc.card_state(found, bot=await bot_name(bridge.get("bot")), fleet=await fleetview.card_line(agent, slot),
+                         ping_ms=ms)
 
 
 async def _state(cb: CallbackQuery, agent, slot: int, *, lazy_ping: bool = True) -> dict | None:
@@ -371,7 +374,7 @@ async def gateway_lan_received(message: Message, state: FSMContext, agent, store
         # отказы после ввода больше нигде не видны — все снимком; «⬅️ Назад» — на карточку слота
         from awgbot.bot.lists.snapshot import snap_param_sync
         from awgbot.bot.texts.routing.slots import slot_raw_name
-        snap = await call(snap_param_sync, store, bridge.bot_username(), message.chat.id, "admin",
+        snap = await call(snap_param_sync, store, await bot_name(bridge.get("bot")), message.chat.id, "admin",
                           td.lan_rejected_title(slot_raw_name(st)), td.lan_rejected_rows(rejected),
                           GwSlotCB(action="card", slot=slot).pack())
     await send_menu(message, store,

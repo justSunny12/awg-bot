@@ -256,6 +256,8 @@ POLICY: Final[Mapping[str, Rule]] = {
     "slots.join_issue": Rule(roles=ADMINS),
     "slots.join_code": Rule(roles=ADMINS),
     "slots.join_cancel": Rule(roles=ADMINS),
+    "slots.join_message": Rule(roles=ADMINS),
+    "slots.join_bot_put": Rule(roles=ADMINS),
     "slots.bot_put": Rule(roles=ADMINS),
     "slots.bot_off": Rule(roles=ADMINS),
     "slots.smb_tunnel_put": Rule(roles=ADMINS),
@@ -272,6 +274,11 @@ POLICY: Final[Mapping[str, Rule]] = {
     "slots.old_uplink": Rule(roles=ADMINS),
     "slots.smb_tunnel": Rule(roles=ADMINS),
     "slots.bot": Rule(roles=ADMINS),
+    "slots.join": Rule(roles=ADMINS),
+    "slots.join_wait": Rule(roles=ADMINS),
+    "slots.join_command": Rule(roles=ADMINS),
+    "slots.join_peek": Rule(roles=ADMINS),
+    "slots.candidates": Rule(roles=ADMINS),
     # routing: включение, разрешение профилям и переключение — администратор; переключатели
     # устройств — владелец и держатель; личный список и счёт — владелец профиля
     "routing.state": Rule(roles=ADMINS),

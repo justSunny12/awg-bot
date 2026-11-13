@@ -20,6 +20,16 @@ from awgbot.agent.slots.channel.common import _Session, log
 if TYPE_CHECKING:
     from awgbot.agent.slots.channel._server import Server
 
+JOIN_WAIT_EXTRA = 10.0   # с сверх срока отправки: секреты и ключи после кода читают запись и .next в потоках цикла
+
+
+async def _ensured(coro: Any) -> None:
+    """Слушатели после новой заявки — их никто не ждёт: отказ — строкой журнала (прежние слова экрана)."""
+    try:
+        await coro
+    except Exception as e:                                # noqa: BLE001
+        log.warning("сопряжение: слушатель канала не поднят: %s", e)
+
 
 class JoinMixin:
     @property
@@ -66,8 +76,10 @@ class JoinMixin:
                 err = await self.join_close(slot, "expired")    # отказ ушёл — интерфейс под токен прочь
                 if not err:
                     await self._join_event("expired", res["st"])
-                elif await asyncio.to_thread(self.services.gwjoin_revert_told, slot, str(res["st"].get("id") or "")):
-                    # возврат не удался — сначала честный итог; «срок вышел» скажет такт после возврата
+                elif await asyncio.to_thread(self.services.gwjoin_revert_said, slot, str(res["st"].get("id") or ""),
+                                             err):
+                    # возврат не удался — сначала честный итог (событием из тела); «срок вышел» скажет такт
+                    # после возврата
                     await self._join_event("revert_failed", res["st"], err=err)
             return
         old = self._join_sessions.get(slot)
@@ -130,13 +142,67 @@ class JoinMixin:
         """Отказ шлюзу (если сессия жива) — затем интерфейс под токен прочь сразу
         "" — сделано; иначе причина: запись осталась «closing», такт
         сопряжений повторит возврат."""
+        await self._join_refuse(slot, why)
+        err = await asyncio.to_thread(self.services.gwjoin_revert, slot, why)
+        await self.ensure()                           # слушатель на адресе линка — прочь
+        return err or ""
+
+    # ── шаги сопряжения из операций модуля слотов (потоки исполнителя) ───────
+
+    def join_now(self: Server, step: str, slot: int, arg: int | str = 0) -> bool:
+        """Шаг сессии сопряжения из потока исполнителя операции: `wrong` (arg — попыток осталось),
+        `accepted`, `refused` (arg — причина: отказ шлюзу, сессия сопряжения прочь), `rebind` (слушатели
+        по адресам линков после возврата) — в цикле слушателя, поток ждёт итога (не дольше срока отправки
+        с запасом); `ensure` — подъём слушателя процесса после новой заявки, не ждёт. Цикла нет или он закрыт, позвали из самого цикла (ждать себя нельзя), итог не пришёл в срок
+        — `False`: шаг не сделан, как прежде без поднятого слушателя."""
+        loop = self._loop
+        if loop is None or loop.is_closed():
+            return False
+        try:
+            running = asyncio.get_running_loop()
+        except RuntimeError:
+            running = None
+        if step == "ensure":
+            coro: Any = host().package.ensure(self.services)
+        elif step == "wrong":
+            coro = self.join_wrong(int(slot), int(arg))
+        elif step == "accepted":
+            coro = self.join_accepted(int(slot))
+        elif step == "refused":
+            coro = self._join_refuse(int(slot), str(arg))
+        elif step == "rebind":
+            coro = self.ensure()
+        else:
+            raise ValueError(f"шаг сопряжения {step!r}")
+        if step == "ensure":
+            coro = _ensured(coro)
+        if running is loop:
+            if step == "ensure":
+                loop.create_task(coro)
+                return True
+            coro.close()
+            return False
+        try:
+            fut = asyncio.run_coroutine_threadsafe(coro, loop)
+        except RuntimeError:                              # цикл закрылся между проверкой и постановкой
+            coro.close()
+            return False
+        if step == "ensure":
+            return True
+        try:
+            fut.result(timeout=self.SEND_TIMEOUT + JOIN_WAIT_EXTRA)
+        except Exception as e:                            # noqa: BLE001 — срок или отказ: шаг не сделан
+            log.info("канал линка: сопряжение слота %s — шаг «%s» не сделан (%s)", slot, step, e)
+            return False
+        return True
+
+    async def _join_refuse(self: Server, slot: int, why: str) -> None:
+        """Отказ шлюзу живой сессии сопряжения и сессия прочь — первая половина `join_close` (возврат линка
+        и слушатели делает операция)."""
         sess = self._join_sessions.pop(slot, None)
         if sess is not None:
             await self._join_send(sess, "join_refused", {"why": why})
             await self._close_session(sess)
-        err = await asyncio.to_thread(self.services.gwjoin_revert, slot, why)
-        await self.ensure()                           # слушатель на адресе линка — прочь
-        return err or ""
 
     async def _join_link_ack(self: Server, slot: int, sess: _Session, msg: dict[str, Any]) -> None:
         action, notes = await asyncio.to_thread(self.services.gateway_rekey_ack_in, slot, msg)
@@ -180,8 +246,9 @@ class JoinMixin:
                 continue
             err = await self.join_close(int(st["slot"]), event)
             if err:
-                # возврат не удался — такт повторит; человеку — один раз
-                if await asyncio.to_thread(self.services.gwjoin_revert_told, int(st["slot"]), str(st.get("id") or "")):
+                # возврат не удался — такт повторит; человеку — один раз (событием из тела)
+                if await asyncio.to_thread(self.services.gwjoin_revert_said, int(st["slot"]), str(st.get("id") or ""),
+                                           err):
                     await self._join_event("revert_failed", st, err=err)
                 continue
             await self._join_event(event, st)

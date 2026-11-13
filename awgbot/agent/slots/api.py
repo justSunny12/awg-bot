@@ -14,9 +14,9 @@ from typing import Protocol
 
 from awgbot.agent.access.model import DeviceId
 from awgbot.agent.slots.acts.model import BotMe, BotPut, BotState, LanPut, LanText, RekeyStarted, Removed
-from awgbot.agent.slots.model import (BotChoice, BotToken, Card, ChannelState, Drift, JoinCommand, JoinId, JoinKind,
-                                      JoinVerdict, Label, NamedSlots, OldUplinks, PeerNets, Peers, Rekey, Slot, SlotId,
-                                      Slots, SmbTunnel)
+from awgbot.agent.slots.join.model import Candidates, Issued, JoinClosed, JoinRec, JoinVerdict, JoinWait
+from awgbot.agent.slots.model import (BotChoice, BotToken, Card, ChannelState, Drift, JoinId, JoinKind, Label,
+                                      NamedSlots, OldUplinks, PeerNets, Peers, Rekey, Slot, SlotId, Slots, SmbTunnel)
 from awgbot.agent.slots.views.model import Overview
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Addr4
@@ -159,28 +159,67 @@ class Api(Protocol):
         убираются, шлюзу уходит отзыв (сразу или при подключении)."""
 
     # ── сопряжение ────────────────────────────────────────────────────────
+    @read
+    def join(self, slot: SlotId) -> JoinRec | None:
+        """Запись сопряжения слота для сообщения подключения (`None` — сопряжения нет)."""
+
+    @read
+    def join_wait(self, slot: SlotId, join: JoinId) -> JoinWait:
+        """«✏️ Ввести код» к заявке: `ask` — шлюз подключился, код на его экране; `wait` — ещё не
+        подключился; `gone` — заявки нет или её срок вышел."""
+
+    @read
+    def join_command(self, slot: SlotId, join: JoinId) -> str:
+        """Команда подключения заявки заново (собирается из конфигов линка — та же, что выдана); заявки
+        нет или команда не собралась — пусто."""
+
+    @read
+    def join_peek(self) -> SlotId:
+        """Номер слота, который получит следующая команда нового подключения. Идёт набор обновлений —
+        `failed{why: fleet}`; слотов больше не завести — `failed{why: limit}` (слова — в `data.detail`)."""
+
+    @read
+    def candidates(self) -> Candidates:
+        """Устройства администратора, выпущенные ботом и не занятые слотами: могут стать шлюзом."""
+
     @act(time="script")
     def join_issue(self, kind: JoinKind, slot: SlotId | None, device: DeviceId | None,
-                   bot: BotChoice) -> JoinCommand:
+                   bot: BotChoice) -> Issued:
         """Выдать команду подключения шлюза. `new` — новый слот (`slot` —
         `None`); `replace` — другое устройство в слоте; `same` — то же
         устройство заново. `device` — своё устройство администратора без
-        слота, `None` — завести новое. Прежняя заявка слота закрывается.
-        `bot` без токена — шлюз без бота: решение пишется слоту с верным кодом;
-        токен бота слоту задаёт `bot_put`.
+        слота, `None` — завести новое. Прежняя заявка слота закрывается (её
+        сообщение — `stale` ответа); слушатель канала встаёт на адрес линка заявки.
+        `bot` без токена и без `keep` — шлюз без бота: решение пишется слоту с
+        верным кодом; токен бота слоту до кода задаёт `join_bot_put`.
         Отказы: `failed{why: no_admin}`, `no_slot`, `limit`, `device`, `fleet`,
-        `link`, `bot`, `guest` (гостевой экземпляр)."""
+        `link`, `guest` (гостевой экземпляр); слова, кроме `no_slot`, — в `data.detail`."""
+
+    @act
+    def join_message(self, slot: SlotId, chat: int, message: int) -> None:
+        """Сообщение подключения заявки слота — его правит ход сопряжения."""
 
     @act(time="script")
     def join_code(self, slot: SlotId, join: JoinId, code: str) -> JoinVerdict:
-        """Код с экрана шлюза к заявке. Три неверных кода закрывают заявку.
-        Гостевой экземпляр — `failed{why: guest}`."""
+        """Код с экрана шлюза к заявке. Не совпал — шлюзу «код не совпал»; верный — живой сессии
+        сопряжения секреты и новые ключи; три неверных кода и вышедший срок закрывают заявку сразу
+        (шлюзу — отказ, линк — назад; не вернулся — слова в `revert`, такт повторит). Отказ после
+        кода (устройство, строка слота) — `failed{why: link}` со словами в `data.detail`; гостевой
+        экземпляр — `failed{why: guest}`."""
 
     @act(time="script")
-    def join_cancel(self, slot: SlotId, join: JoinId) -> None:
+    def join_cancel(self, slot: SlotId, join: JoinId) -> JoinClosed | None:
         """Отменить сопряжение до принятого кода: шлюзу — отказ, линк слота —
-        как был до заявки. Код уже принят — `failed{why: joined}`; гостевой
+        как был до заявки, сразу (не вернулся — слова в `revert`, такт повторит).
+        Заявки нет — `None`; код уже принят — `failed{why: joined}`; гостевой
         экземпляр — `failed{why: guest}`."""
+
+    @act
+    def join_bot_put(self, slot: SlotId, token: BotToken, me: BotMe | None = None) -> None:
+        """Токен бота шлюза при подключении командой — до кода; строки слота может ещё не быть (номер
+        нового слота — `join_peek`). Шлюзу его повезёт документ после верного кода. `me` — кто бот
+        этого токена по ответу мессенджера (спрашивает бот сервера; нет ответа — не запоминается).
+        Токен не той формы или не записан — `failed{why: bot}` (слова — в `data.detail`)."""
 
     # ── бот шлюза ─────────────────────────────────────────────────────────
     @act

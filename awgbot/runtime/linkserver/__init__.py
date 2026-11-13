@@ -78,17 +78,6 @@ def set_on_join(fn) -> None:
     _on_join = fn
 
 
-async def join_accepted(slot: int) -> None:
-    """Код верный (из чата): секреты и новые ключи — живой сессии сопряжения."""
-    if _server is not None:
-        await _server.join_accepted(int(slot))
-
-
-async def join_wrong(slot: int, left: int) -> None:
-    if _server is not None:
-        await _server.join_wrong(int(slot), int(left))
-
-
 async def join_close(services, slot: int, why: str) -> str:
     """Отказ шлюзу и интерфейс под токен прочь — сразу. "" — сделано,
     иначе причина (возврат повторит такт)."""

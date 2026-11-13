@@ -350,7 +350,8 @@ def test_the_contract_operations_answer_over_the_wire(st):
     assert a.error is None and (a.result["slot"], a.result["kit"]) == (1, False)
     assert a.result["expires_at"] == st.join.get(1)["expires"] and a.result["join"] == st.join.get(1)["id"]
     jid = a.result["join"]
-    assert call("join_code", slot=1, join=jid, code="K7F-2QX").result == {"result": "wait", "left": 3}
+    got = call("join_code", slot=1, join=jid, code="K7F-2QX").result
+    assert (got["result"], got["left"], got["revert"]) == ("wait", 3, "")
     side, _ = st.connect(1)
     assert call("join_code", slot=1, join=jid, code=joinsas.show(side.code)).result["result"] == "ok"
     refused = call("join_cancel", slot=1, join=jid)
@@ -371,4 +372,4 @@ def test_the_contract_refuses_by_reason(st):
     st.w.fail.clear()
     jid = call("join_issue", kind="new", slot=None, device=None, bot={"token": None}).result["join"]
     assert call("join_cancel", slot=1, join=jid).error is None
-    assert st.join.get(1)["state"] == "closing", "закрывает такт сопряжений, как у прежних мест"
+    assert st.join.get(1) == {}, "закрывает сама операция: слушателя у стенда нет — возврат линка сразу"

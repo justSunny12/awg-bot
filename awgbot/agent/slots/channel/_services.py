@@ -36,6 +36,7 @@ class Services(Protocol):
     channel_touch: Callable[[], None] | None          # ставит слушатель: доставка сразу после правки из чата
     channel_rekey: Callable[[int], bool] | None       # ставит слушатель: link_next слоту сейчас (из потока)
     channel_online: Callable[[int], bool] | None      # ставит слушатель: сессия слота открыта
+    channel_join: Callable[[str, int, int | str], bool] | None   # ставит слушатель: шаг сессии сопряжения (из потока)
     bot_username: str
     bot_name: str
 
@@ -156,7 +157,7 @@ class Services(Protocol):
 
     def gwjoin_revert(self, slot_id: int, why: str) -> str: ...
 
-    def gwjoin_revert_told(self, slot_id: int, join_id: str) -> bool: ...
+    def gwjoin_revert_said(self, slot_id: int, join_id: str, err: str) -> bool: ...
 
     def gwjoin_tick(self) -> list[Rec]: ...
 

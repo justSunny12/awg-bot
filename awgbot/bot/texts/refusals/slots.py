@@ -10,7 +10,8 @@
 Подсети: причина отказа каждой подсети — по коду и полям (`lan_why`), отказ «ни одной годной» — из
 первых отказов; VPN-транзит — по коду. Слова скрипта линка и обвязки (смена ключей, перекладка
 трафика при снятии) и отказ токена агент отдаёт в `data.detail` — они идут как есть, кроме «нужен
-шлюз новее» (код `old_agent`), у которого слова свои.
+шлюз новее» (код `old_agent`), у которого слова свои. Подключение шлюза командой (номер следующего
+слота, команда, код, токен бота до кода) — так же словами тела в `data.detail`.
 """
 from __future__ import annotations
 
@@ -108,4 +109,20 @@ WORDS: Final[Mapping[tuple[str, str], Entry]] = {
     ("slots.bot_put", "no_slot"): GONE,
     ("slots.bot_put", "bot"): _detail,
     ("slots.bot_off", "no_slot"): GONE,
+    # подключение шлюза командой: слова тела — в `data.detail` (у «нет такого слота» без слов — свои)
+    ("slots.join_peek", "fleet"): _detail,
+    ("slots.join_peek", "limit"): _detail,
+    ("slots.join_peek", "link"): _detail,
+    ("slots.join_issue", "no_admin"): _detail,
+    ("slots.join_issue", "no_slot"): GONE,
+    ("slots.join_issue", "limit"): _detail,
+    ("slots.join_issue", "device"): _detail,
+    ("slots.join_issue", "fleet"): _detail,
+    ("slots.join_issue", "link"): _detail,
+    ("slots.join_code", "link"): _detail,
+    ("slots.join_bot_put", "bot"): _detail,
 }
+
+# «нет порта или подсети линка» — слова с разметкой (имена настроек моноширинным); прочие слова причины
+# «слотов больше не завести» разметки не несут и показываются так же
+MARKUP: Final = frozenset({("slots.join_peek", "limit"), ("slots.join_issue", "limit")})

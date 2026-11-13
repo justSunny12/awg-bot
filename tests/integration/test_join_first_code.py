@@ -55,12 +55,17 @@ async def test_any_other_word_still_breaks_the_session(services, join, caplog):
 async def test_after_wait_the_input_stays_open_and_the_next_code_is_taken(services, vps, fake_bot, monkeypatch):
     from awgbot.bot.handlers.settings import gwjoin as h
     from awgbot.bot.states import GatewayJoinCode
-    from awgbot.runtime import linkserver
+    from tests.botagent import Thin
     accepted: list[int] = []
 
-    async def join_accepted(slot):
-        accepted.append(slot)
-    monkeypatch.setattr(linkserver, "join_accepted", join_accepted)
+    def step(name, slot, arg=0):
+        # шаг слушателя канала, который операция кода делает сама: «секреты живой сессии»
+        if name == "accepted":
+            accepted.append(slot)
+        return True
+    monkeypatch.setattr(services, "channel_join", step, raising=False)
+    services.ensure_admin_client()
+    thin = Thin(services, ADMIN, role="admin")
     res = services.gwjoin_issue()
     jid = res["state"]["id"]
     state = FakeState()
@@ -71,7 +76,7 @@ async def test_after_wait_the_input_stays_open_and_the_next_code_is_taken(servic
     first = connect(services, stale, 1)
     services.gwjoin_session_closed(1, first["sid"])
     msg = FakeMessage(text=joinsas.show(stale.code), chat_id=ADMIN, user_id=ADMIN, bot=fake_bot)
-    await h.gwjoin_code_received(msg, state, services)
+    await thin(h.gwjoin_code_received, msg, state)
     assert await state.get_state() == GatewayJoinCode.value.state, "ввод кода закрыт ответом «ещё не подключился»"
     answers = [s for s in msg.sent if s[0] == "answer"]
     assert answers and answers[-1][2] is not None, "под ответом нет «✖️ Отмена»"
@@ -80,6 +85,6 @@ async def test_after_wait_the_input_stays_open_and_the_next_code_is_taken(servic
     fresh = Gateway(res["command"])
     connect(services, fresh, 1)
     msg = FakeMessage(text=joinsas.show(fresh.code), chat_id=ADMIN, user_id=ADMIN, bot=fake_bot)
-    await h.gwjoin_code_received(msg, state, services)
+    await thin(h.gwjoin_code_received, msg, state)
     assert accepted == [1] and services.gwjoin(1)["state"] == "accepted"
     assert await state.get_state() is None

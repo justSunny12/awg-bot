@@ -223,7 +223,7 @@ async def test_gateway_token_message_deleted_even_when_rejected(services, fake_b
     async def delete():
         deleted["n"] += 1
     typed.delete = delete
-    await sh.gateway_token_received(typed, st, services)
+    await _admin(services)(sh.gateway_token_received, typed, st)
     assert deleted["n"] == 1
     assert any("не похоже на токен" in s[1] for s in typed.sent if s[0] == "answer")
 

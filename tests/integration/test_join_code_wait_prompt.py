@@ -24,6 +24,13 @@ pytestmark = pytest.mark.integration
 admin, vps = jc.admin, jc.vps                    # фикстуры сцены
 
 
+def _thin(services):
+    """Обработчик над клиентом агента от администратора (tests/botagent.Thin)."""
+    from tests.botagent import Thin
+    services.ensure_admin_client()
+    return Thin(services, ADMIN, role="admin")
+
+
 async def test_a_code_without_a_pairing_session_gets_its_own_prompt(services, vps, fake_bot):
     from awgbot.bot.handlers.settings import gwjoin as h
     from awgbot.bot.states import GatewayJoinCode
@@ -36,7 +43,7 @@ async def test_a_code_without_a_pairing_session_gets_its_own_prompt(services, vp
     first = connect(services, stale, 1)
     services.gwjoin_session_closed(1, first["sid"])
     msg = FakeMessage(text=joinsas.show(stale.code), chat_id=ADMIN, user_id=ADMIN, bot=fake_bot)
-    await h.gwjoin_code_received(msg, state, services)
+    await _thin(services)(h.gwjoin_code_received, msg, state)
     answers = [s for s in msg.sent if s[0] == "answer"]
     assert answers and answers[-1][1] == jt.JOIN_CODE_WAIT_RETRY, answers
     assert answers[-1][2] is not None, "под переспросом нет «✖️ Отмена»"
@@ -48,7 +55,7 @@ async def test_the_button_before_the_gateway_connects_keeps_the_former_toast(ser
     res = services.gwjoin_issue()
     jid = res["state"]["id"]
     cb = FakeCallback(data=GwJoinCB(action="code", slot=1, jid=jid).pack(), user_id=ADMIN, bot=fake_bot)
-    await h.gwjoin_code_ask(cb, GwJoinCB(action="code", slot=1, jid=jid), services, FakeState())
+    await _thin(services)(h.gwjoin_code_ask, cb, GwJoinCB(action="code", slot=1, jid=jid), state=FakeState())
     assert cb.answers == [(jt.JOIN_CODE_WAIT, True)]
 
 

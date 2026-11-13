@@ -129,7 +129,8 @@ async def test_connecting_a_gateway_sends_no_file(services, slots):
     bot = _Bot()
     nav = _Msg(bot=bot)
     cb = FakeCallback(message=nav, user_id=ADMIN, bot=bot)
-    await sh.gateway_mark_yes(cb, GwMarkCB(action="mark_yes", device_id=pi2.id, slot=0), services, FakeState())
+    await _slots_ui._thin(services)(sh.gateway_mark_yes, cb, GwMarkCB(action="mark_yes", device_id=pi2.id, slot=0),
+                                    state=FakeState())
     assert nav.docs == [], "выдан файл"
     assert any(s[0] == "answer" and "--join AWGJ1." in s[1] for s in nav.sent), nav.sent
     assert services.db.gateway(2) is None, "строка слота до кода"

@@ -274,8 +274,11 @@ async def main() -> None:
         _linkserver.set_on_installed(_on_installed)
 
         # сообщение подключения шлюза командой: подключился, срок, готово
-        from awgbot.bot.handlers.settings import gwjoin_set_hooks
-        gwjoin_set_hooks(bot, services)
+        from awgbot.bot.handlers.settings import on_join_event
+
+        async def _on_join(event: str, st: dict, extra: dict) -> None:
+            await on_join_event(bot, services, event, st, extra)
+        _linkserver.set_on_join(_on_join)
 
         async def _on_notes(notes) -> None:
             # события смены ключей линка: «сменены», «отклонили», «вернул прежние»

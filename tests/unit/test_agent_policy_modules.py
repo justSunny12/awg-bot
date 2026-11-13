@@ -193,6 +193,11 @@ EXPECT: dict[str, tuple[frozenset[str], str | None]] = {
     "slots.old_uplink": (ADMIN, None),
     "slots.smb_tunnel": (ADMIN, None),
     "slots.bot": (ADMIN, None),
+    "slots.join": (ADMIN, None),
+    "slots.join_wait": (ADMIN, None),
+    "slots.join_command": (ADMIN, None),
+    "slots.join_peek": (ADMIN, None),
+    "slots.candidates": (ADMIN, None),
     "slots.remove": (ADMIN, None),
     "slots.prefer": (ADMIN, None),
     "slots.label": (ADMIN, None),
@@ -205,6 +210,8 @@ EXPECT: dict[str, tuple[frozenset[str], str | None]] = {
     "slots.join_issue": (ADMIN, None),
     "slots.join_code": (ADMIN, None),
     "slots.join_cancel": (ADMIN, None),
+    "slots.join_message": (ADMIN, None),
+    "slots.join_bot_put": (ADMIN, None),
     "slots.bot_put": (ADMIN, None),
     "slots.bot_off": (ADMIN, None),
     "slots.smb_tunnel_put": (ADMIN, None),
@@ -311,7 +318,7 @@ def test_every_operation_of_the_nine_contracts_has_a_row_in_the_table():
     extra = sorted(set(EXPECT) - set(SIGNATURES))
     assert not missing, f"операции без строки в таблице: {missing}"
     assert not extra, f"строки таблицы без операции в договоре: {extra}"
-    assert len(EXPECT) == 143, len(EXPECT)
+    assert len(EXPECT) == 150, len(EXPECT)
 
 
 # ── отдельные случаи ─────────────────────────────────────────────────────────

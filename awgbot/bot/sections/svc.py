@@ -9,9 +9,11 @@ sec="lk", токен — sec="gtk").
 перезапускается» и перезапустить службу; перезапуск AWG сервера — действие модуля
 здоровья (сверку метки старта и блокировок после него делает его тело). Чего у агента
 этой сборки нет или нет на проводе, остаётся прежнему слою: у шлюза модулей обновлений и
-здоровья нет, «несёт ли роль трафик», слоты для смены ключей линка и токена, плановая
-пауза лидера кворума. Вне события (обработчик позван напрямую) клиента агента нет — всё
-прежним слоем."""
+здоровья нет, «несёт ли роль трафик», плановая пауза лидера кворума. Слоты для смены ключей
+линка и токена бота шлюза — чтения модуля слотов одной пачкой. Раздел сервера собирается и
+над одним клиентом агента (`screen(br, agent)`: возврат в «🔧 Сервис» с итогом экранов
+слотов) — тогда «несёт ли трафик» — ответ сервера AWG, он несёт всегда. Вне события
+(обработчик позван напрямую) клиента агента нет — всё прежним слоем."""
 from __future__ import annotations
 
 from aiogram.types import InlineKeyboardMarkup
@@ -69,8 +71,13 @@ async def screen(br, services, key: str = ""):
         d = await call(services.svc_screen_data)          # один хоп вместо четырёх
     else:
         d = {"state": "", "progress": None, "available": False, "orphans": 0}
-    link_keys = bool(await call(services.gateway_rekey_slots)) if br.has.gw_emergency else False
-    bot_token = bool(await call(services.gateway_token_slots)) if br.has.gw_emergency else False
+    if br.has.gw_emergency and agent is not None and "slots" in agent.modules:
+        rekeys, tokens = await agent.batch(agent.slots.rekey_slots.call(), agent.slots.token_slots.call())
+        link_keys, bot_token = bool(rekeys), bool(tokens)
+    else:
+        link_keys = bool(await call(services.gateway_rekey_slots)) if br.has.gw_emergency else False
+        bot_token = bool(await call(services.gateway_token_slots)) if br.has.gw_emergency else False
+    # сервер AWG несёт трафик всегда; у клиента агента вместо прежнего слоя (раздел над агентом) — тоже он
     carries = await call(services.carries_traffic) if hasattr(services, "carries_traffic") else True
     return (texts.settings_svc_text(br, d["state"], d["progress"], d["available"], carries=carries),
             keyboard(br, d["state"], available=d["available"], orphans=d["orphans"], link_keys=link_keys,

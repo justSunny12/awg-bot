@@ -16,7 +16,7 @@ closing — возврат линка начат (срок, отмена, код
 from __future__ import annotations
 
 import json
-from typing import Any, Final
+from typing import Any, ContextManager, Final
 
 from awgbot.agent.kernel import state, storebase
 from awgbot.agent.kernel.db import COUNTERS, Kernel
@@ -34,6 +34,10 @@ class Store:
     def __init__(self, kernel: Kernel) -> None:
         self._db: Final = storebase.Store(kernel)
         self._kernel: Final = kernel
+
+    def tx(self) -> ContextManager[object]:
+        """Транзакция записи: факт сопряжения и событие о нём — вместе (транзакции ядра вложенные)."""
+        return self._db.tx()
 
     def get(self, slot: int) -> Rec:
         raw = state.get(self._db.conn(), key(slot)) or ""

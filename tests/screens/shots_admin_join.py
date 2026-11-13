@@ -6,14 +6,22 @@
 
 Сеть шлюза не трогается: «шлюз подключился» — запись сопряжения и код в
 памяти процесса так, как их положил бы слушатель канала по hello
-сопряжения, и событие хода тем же крючком, что у слушателя. Токен и id
-сопряжений — заглушки построителя (shots_admin_common_gw._routing).
+сопряжения, и событие хода тем же крючком, что у слушателя. Такт сопряжений
+(срок, «не доведено», возврат не удался) — настоящим телом модуля и тем же
+порядком шагов, что у слушателя: второе сообщение без звука выпускает тело
+событием очереди. Токен и id сопряжений — заглушки построителя
+(shots_admin_common_gw._routing).
 """
 from __future__ import annotations
 
-from awgbot.bot.callbacks import GwJoinCB, GwMarkCB, GwSlotCB, SetCB
+import datetime as _dt
+from unittest import mock
 
-from tests.screens.base import Shot
+from awgbot.agent.kernel.transit import ServiceError
+from awgbot.bot.callbacks import GwJoinCB, GwMarkCB, GwSlotCB, SetCB
+from awgbot.util import timeutil
+
+from tests.screens.base import NOW, Shot
 from tests.screens.shots_admin_common_gw import TOKEN2, _gw, _slots
 
 CODE = "K7F2QX"
@@ -23,6 +31,13 @@ J2 = f"{2:016x}"
 
 def _token2(services, mp):
     services._shot_tokens[2] = TOKEN2
+
+
+def _shown_now(services, mp):
+    """Шаблон события показывает срок относительно «сейчас» показа — часы снимка и для него (прежнее
+    сообщение считало «сейчас» по тем же часам, что и экраны)."""
+    from awgbot.render.gateway import server
+    mp.setattr(server, "now", lambda tz: NOW.astimezone(tz))
 
 
 def _kit(services, mp):
@@ -55,18 +70,56 @@ def _event(slot: int, event: str, *addrs: str, hosts: dict | None = None):
     return step
 
 
+async def _listener_tick(services, bot) -> None:
+    """Такт сопряжений так, как его делает слушатель канала (`join_tick`): снять закрытое, возврат
+    линка, «сказано» при неудаче, правка сообщения подключения крючком."""
+    from awgbot.bot.handlers.settings import on_join_event
+    from awgbot.runtime import linkserver
+    for st in services.gwjoin_tick():
+        event = st.get("event") or "expired"
+        if event == "stale":
+            await on_join_event(bot, services, "stale", st, {})
+            continue
+        err = await linkserver.join_close(services, int(st["slot"]), event)
+        if err:
+            if services.gwjoin_revert_said(int(st["slot"]), str(st.get("id") or ""), err):
+                await on_join_event(bot, services, "revert_failed", st, {"err": err})
+            continue
+        await on_join_event(bot, services, event, st, {})
+
+
 def _expire(slot: int):
-    """Час вышел: такт сопряжений закрывает и правит сообщение."""
+    """Час вышел: такт сопряжений закрывает и правит сообщение. Часы снимка на время такта — через
+    два часа (срок записи — настоящий: он и в тексте); сообщения показываются уже по часам снимка."""
     async def step(services, bot):
-        from awgbot.bot.handlers.settings import on_join_event
-        from awgbot.runtime import linkserver
+        with mock.patch.object(timeutil, "now", lambda: NOW + _dt.timedelta(hours=2)):
+            await _listener_tick(services, bot)
+    return step
+
+
+def _ago(hours: float) -> str:
+    return (NOW - _dt.timedelta(hours=hours)).isoformat(timespec="seconds")
+
+
+def _tick(slot: int, **fields):
+    """Запись сопряжения слота с полями `fields` (код был час назад, на постоянных ключах сутки) —
+    и такт сопряжений."""
+    async def step(services, bot):
         st = services.gwjoin(slot)
-        until = st["expires"]
-        st["expires"] = st["issued"]                     # часы снимка стоят: срок — уже в прошлом
+        st.update(fields)
         services._gwjoin_save(slot, st)
-        for closed in services.gwjoin_tick():
-            await linkserver.join_close(services, int(closed["slot"]), "expired")
-            await on_join_event(bot, services, "expired", {**closed, "expires": until}, {})
+        await _listener_tick(services, bot)
+    return step
+
+
+def _revert_fails(slot: int, err: str):
+    """Возврат по сроку повторяет такт, а скрипт линка отказывает словами `err`."""
+    async def step(services, bot):
+        def script(mode, env=None):
+            if mode == "--rollback":
+                raise ServiceError(err)
+        services._run_link_script = script
+        await _tick(slot, state="closing", why="expired")(services, bot)
     return step
 
 
@@ -103,11 +156,11 @@ REPLACE = GwMarkCB(action="new_yes", slot=1)      # замена устройс�
 
 
 def _new(*steps, title: str, sid: str):
-    return Shot(sid, role="admin", steps=[("press", NEW), *steps], data=_gw(1, _token2), title=title)
+    return Shot(sid, role="admin", steps=[("press", NEW), *steps], data=_gw(1, _token2, _shown_now), title=title)
 
 
 def _replace(*steps, title: str, sid: str):
-    return Shot(sid, role="admin", steps=[("press", REPLACE), *steps], data=_slots(1), title=title)
+    return Shot(sid, role="admin", steps=[("press", REPLACE), *steps], data=_gw(1, _shown_now), title=title)
 
 
 JOIN = [
@@ -148,11 +201,12 @@ JOIN = [
          ("call", _only(2, "connected"), "переподключился"),
          title="код уже верный, шлюз переподключился — «код верный» остаётся (ui-6)", sid="adm.join.accepted.again"),
     _new(("call", _joined(2, "203.0.113.50"), "подключился"), ("call", _accepted(2), "код верный"),
-         ("call", _only(2, "stuck"), "час после кода"),
+         ("call", _tick(2, accepted_at=_ago(2)), "час после кода"),
          title="код верный, а ключи не встали за час — откат и уведомление (quar-3)", sid="adm.join.stuck"),
-    _new(("call", _joined(2, "203.0.113.50"), "подключился"), ("call", _only(2, "stale"), "сутки без итога"),
+    _new(("call", _joined(2, "203.0.113.50"), "подключился"),
+         ("call", _tick(2, state="linked", linked_at=_ago(25)), "сутки без итога"),
          title="на постоянных ключах, а агент не доложил за сутки (quar-7)", sid="adm.join.stale_linked"),
-    _new(("call", _only(2, "revert_failed", err="скрипт линка (--rollback) не отработал: занято"), "возврат упал"),
+    _new(("call", _revert_fails(2, "скрипт линка (--rollback) не отработал: занято"), "возврат упал"),
          title="возврат линка не удался — честно, один раз (quar-4)", sid="adm.join.revert_failed"),
     Shot("adm.join.kit", role="admin", steps=[("press", NEW)], data=_gw(1, _kit),
          title="сервер не из выпуска — шлюз ставится китом (flow-12)"),

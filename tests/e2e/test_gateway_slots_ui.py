@@ -274,10 +274,10 @@ async def test_add_second_slot_as_new_machine_asks_its_own_token(services, slots
     services.token[1] = "111111111:AA-first-token-value-long-enough"
     st = FakeState()
     cb, nav = _acb(fake_bot)
-    await sh.gateway_new_ask(cb, GwMarkCB(action="new_ask", slot=0), services, st)
+    await _thin(services)(sh.gateway_new_ask, cb, GwMarkCB(action="new_ask", slot=0), state=st)
     assert services.runs == [] and [g.id for g in services.db.gateways()] == [1], "до токена что-то выпущено"
     msg = _amsg(fake_bot, "222222222:BB-second-token-value-long-enough")
-    await sh.gateway_token_received(msg, st, services)
+    await _thin(services)(sh.gateway_token_received, msg, st)
     assert services.token[2].startswith("222222222:")
     assert nav.message_id in [r[2] for r in fake_bot.records if r[0] == "delete_message"], \
         "приглашение ввести токен отслужило"
@@ -296,7 +296,7 @@ async def test_replacing_a_machine_still_asks_first(services, slots, fake_bot):
     _, pi, _ = slots
     _slot1(services, pi)
     cb, nav = _acb(fake_bot)
-    await sh.gateway_new_ask(cb, GwMarkCB(action="new_ask", slot=1), services, FakeState())
+    await _thin(services)(sh.gateway_new_ask, cb, GwMarkCB(action="new_ask", slot=1), state=FakeState())
     assert services.runs == [], "вопрос ничего не выпустил"
 
 
@@ -309,10 +309,10 @@ async def test_add_second_slot_from_my_devices(services, slots, fake_bot):
     _slot1(services, pi)
     services.token[2] = "222222222:BB-second-token-value-long-enough"
     cb, nav = _acb(fake_bot)
-    await sh.gateway_pick(cb, GwMarkCB(action="pick", device_id=pi2.id, slot=0), services)
+    await _thin(services)(sh.gateway_pick, cb, GwMarkCB(action="pick", device_id=pi2.id, slot=0))
     assert services.db.gateway_by_device(pi2.id) is None, "вопрос «станет шлюзом?» уже назначил"
     cb, nav = _acb(fake_bot)
-    await sh.gateway_mark_yes(cb, GwMarkCB(action="mark_yes", device_id=pi2.id, slot=0), services, FakeState())
+    await _thin(services)(sh.gateway_mark_yes, cb, GwMarkCB(action="mark_yes", device_id=pi2.id, slot=0), state=FakeState())
     assert services.db.gateway_by_device(pi2.id) is None, "назначено до кода"
     assert len(_join_msgs(nav)) == 1, f"команда подключения не выдана: {nav.sent}"
     _code_ok(services, 2)
@@ -700,7 +700,7 @@ async def test_no_free_slot_is_an_alert_not_a_spinning_button(services, slots, f
     monkeypatch.setattr(services, "_gwjoin_next_slot", lambda: (_ for _ in ()).throw(ServiceError("свободных слотов нет")))
     st = FakeState()
     cb, nav = _acb(fake_bot)
-    await sh.gateway_new_ask(cb, GwMarkCB(action="new_ask", slot=0), services, st)
+    await _thin(services)(sh.gateway_new_ask, cb, GwMarkCB(action="new_ask", slot=0), state=st)
     assert cb.answers, "колбэк без ответа — кнопка крутится"
     assert await st.get_state() is None
 

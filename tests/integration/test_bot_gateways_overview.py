@@ -28,7 +28,7 @@ from awgbot.agent.updates.model import Reason
 from awgbot.bot import gwbot, keyboards as kb, texts
 from awgbot.bot.agent import AgentClient, ApiError, scope
 from awgbot.bot.callbacks import GwSlotCB, SetCB
-from awgbot.bot.handlers.settings import render, slotbridge, slotcards
+from awgbot.bot.handlers.settings import render, slotcards
 from awgbot.bot.screens import fleet as fleetview
 from awgbot.bot.screens import gateways as gws
 from awgbot.bot.screens import slots as sc
@@ -199,8 +199,9 @@ async def test_the_return_to_the_screen_shows_the_page_of_the_viewer(services, s
     assert seen == [(777, "rt_gw")]
 
 
-def test_the_bridge_has_no_screen_and_no_fleet_line_any_more():
-    assert not hasattr(slotbridge, "gateways_screen") and not hasattr(slotbridge, "fleet")
+def test_the_bridge_of_the_slot_screens_is_gone():
+    import importlib.util
+    assert importlib.util.find_spec("awgbot.bot.handlers.settings.slotbridge") is None
 
 
 # ── строка набора карточки ───────────────────────────────────────────────────

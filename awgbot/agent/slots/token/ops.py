@@ -179,6 +179,20 @@ class Token:
         self.p.nb.channel_touch()                         # документ с новым токеном — без ожидания такта
         return BotPut(new_bot=bool(got.get("new_bot")), online=bool(self.p.nb.channel_online(int(slot))))
 
+    def join_bot_put(self, slot: SlotId, token: BotToken, me: BotMe | None = None) -> None:
+        """Токен бота шлюза при подключении командой — до кода, строки слота может ещё не быть (номер
+        нового слота): только в env ВПС. Шлюзу его повезёт документ после верного кода (сопряжение
+        помечает токен слота «введён кнопкой»), поэтому ни метки, ни доставки здесь нет; проверки
+        «не бот сервера, не бот другого шлюза» при подключении не было и нет. `me` — ответ мессенджера
+        по этому токену (спрашивает бот сервера): по нему запоминается, кто этот бот; без ответа —
+        не запоминается (спросит такт). Токен не той формы или не записан — `failed{why: bot}`."""
+        try:
+            self.p.h.set_gw_bot_token(str(token).strip(), int(slot))
+        except ServiceError as e:
+            raise ApiError("failed", {"why": BOT, "bot": "refused", "detail": str(e)}) from None
+        if me is not None:
+            self.set_identity(int(slot), me.username, me.name)
+
     def bot_off(self, slot: SlotId) -> bool:
         """Шлюз слота — без бота (см. `turn_off`); документ «без бота» — шлюзу сразу. Ответ — шлюз
         на связи."""

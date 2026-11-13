@@ -13,8 +13,8 @@
 и «без бота» — его действия от telegram:<номер> под ключом события; документ шлюзу уходит из тела
 операции, ответ говорит, на связи ли шлюз. Жив ли новый токен и чей это бот, спрашивает сам бот
 сервера — `getMe` своей сессией Bot API (короткие сроки, повтор соединения): ответ уходит агенту
-вместе с токеном, агент по нему сверяет бота и запоминает, кто он. Раздел «🔧 Сервис» с итогом
-рисуют общие разделы над сервисами — мостом (slotbridge)."""
+вместе с токеном, агент по нему сверяет бота и запоминает, кто он. Раздел «🔧 Сервис» с итогом —
+общий раздел над тем же клиентом агента."""
 from __future__ import annotations
 
 import re
@@ -31,14 +31,13 @@ from awgbot.bot.agent.refusal import op_of
 from awgbot.bot.callbacks import SetCB
 from awgbot.bot.errors import spoken
 from awgbot.bot.handlers.common import ask_here, call, edit, edit_nav, reask
-from awgbot.bot.screens import bridge, with_note
+from awgbot.bot.screens import bridge, service, with_note
 from awgbot.bot.states import GatewayBotToken
 from awgbot.bot.texts import refusals
 from awgbot.bot.texts.routing import dialogs as td
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Max
 
-from . import slotbridge
 from ._router import router
 
 ROLE = "admin"
@@ -133,7 +132,7 @@ async def _off(cb: CallbackQuery, agent, store, state: FSMContext, key: str, val
             raise
         await cb.answer(ui.toast(e), show_alert=True)
         return
-    text, markup = await slotbridge.svc_screen()
+    text, markup = await service.section(agent)
     await edit_nav(cb, store, with_note(text, td.gateway_bot_off_done(names[slot], online)), markup)
     await cb.answer()
 
