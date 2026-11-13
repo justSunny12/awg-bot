@@ -1,0 +1,16 @@
+# Протоколы портов агента больше чем с 20 методами: «файл Класс число-методов». Сторож —
+# tests/unit/test_arch_down_contracts.py. Число только убывает; порт похудел до 20 и меньше —
+# строка снимается, потолок в тесте опускается. Новых строк не появляется.
+awgbot/agent/gw/cfg/_ports.py Svc 57
+awgbot/agent/gw/channel/_client.py Client 63
+awgbot/agent/gw/channel/_services.py Services 75
+awgbot/agent/gw/host/_ports.py Guard 42
+awgbot/agent/gw/mon/_ports.py Hooks 35
+awgbot/agent/migration/_ports.py Devices 21
+awgbot/agent/routing/_ports.py Facade 23
+awgbot/agent/slots/channel/_server.py Server 54
+awgbot/agent/slots/channel/_services.py Services 65
+awgbot/agent/slots/join/_ports.py Slots 24
+awgbot/agent/slots/link/_neighbors.py Hooks 52
+awgbot/agent/slots/link/_neighbors.py Neighbors 48
+awgbot/agent/slots/link/_ports.py Host 32

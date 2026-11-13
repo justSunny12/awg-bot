@@ -1,0 +1,45 @@
+# Места, где ключ состояния пишет или читает не владелец из awgbot/proto/owners.toml и не
+# названный в `reads`: «файл форма-ключа запись|чтение». Сторож —
+# tests/unit/test_arch_down_legacy_data.py. Перечень только убывает: место ушло к владельцу —
+# строка снимается, потолок в тесте опускается.
+awgbot/agent/backups/merge/recheck.py last_monthly_reset чтение
+awgbot/agent/reserve/journal/follow.py last_monthly_reset запись
+awgbot/agent/reserve/journal/follow.py last_monthly_reset чтение
+awgbot/agent/reserve/journal/store/jrn.py db_line чтение
+awgbot/agent/reserve/move/notify.py online_polled_at чтение
+awgbot/agent/reserve/move/outbound_move.py online_count чтение
+awgbot/agent/reserve/rfpeer/screen.py routing_gw_N_down_since чтение
+awgbot/agent/reserve/rfpeer/slot.py routing_active_gateway запись
+awgbot/agent/reserve/rfpeer/slot.py routing_active_gateway чтение
+awgbot/agent/reserve/rfpeer/slot.py routing_gw_N_down_since чтение
+awgbot/agent/reserve/rfpeer/slot.py routing_gw_N_up_streak чтение
+awgbot/agent/routing/_active.py routing_gw_N_up_streak чтение
+awgbot/agent/routing/_tick.py routing_gw_N_down_since запись
+awgbot/agent/routing/_tick.py routing_gw_N_down_since чтение
+awgbot/bot/handlers/settings/render.py routing_switched_at чтение
+awgbot/domain/adminid.py admin_env_mirrored запись
+awgbot/domain/adminid.py admin_env_mirrored чтение
+awgbot/domain/services/agentports_backups.py gwkeep_N чтение
+awgbot/domain/services/agentports_backups.py gwlink_seen_N чтение
+awgbot/domain/services/agentports_slots_chan.py admin_dns_failed_once запись
+awgbot/domain/services/agentports_slots_chan.py gwupd_N запись
+awgbot/domain/services/agentports_slots_join.py gw_bot_off_N запись
+awgbot/domain/services/agentports_slots_join.py gw_token_push_N запись
+awgbot/domain/services/agentports_updates_fleet.py gwlink_seen_N чтение
+awgbot/domain/services/clients.py admin_bootstrap_device запись
+awgbot/domain/services/clients.py admin_bootstrap_device чтение
+awgbot/domain/services/firewall.py legacy_ssh_gate_removed запись
+awgbot/domain/services/firewall.py legacy_ssh_gate_removed чтение
+awgbot/domain/services/status.py online_polled_at чтение
+awgbot/infra/db/core.py migration_state чтение
+awgbot/infra/hostmetrics.py host_metrics запись
+awgbot/infra/hostmetrics.py host_metrics чтение
+awgbot/runtime/gwmail.py gw_mail_queue запись
+awgbot/runtime/gwmail.py gw_mail_queue чтение
+awgbot/runtime/hostboot.py host_boot_id запись
+awgbot/runtime/hostboot.py host_boot_id чтение
+awgbot/runtime/main/startup.py bot_identity запись
+awgbot/runtime/main/startup.py bot_identity чтение
+awgbot/runtime/preflight.py lanmap_error чтение
+awgbot/runtime/scheduler/jobs.py last_monthly_reset запись
+awgbot/runtime/scheduler/jobs.py last_monthly_reset чтение

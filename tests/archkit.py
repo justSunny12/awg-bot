@@ -14,7 +14,9 @@
 - кто берёт `sqlite3` и кто сам открывает базу; наследование не от типа данных
   и не от исключения;
 - образец значения любого допустимого типа провода — для кругового прохода
-  через кодек.
+  через кодек;
+- потолки «только вниз»: разбор дерева продукта один раз на прогон, места
+  «файл:строка что», сверка счёта с потолком и перечня — с закрытым списком.
 """
 from __future__ import annotations
 
@@ -23,6 +25,7 @@ import builtins
 import dataclasses
 import enum
 import functools
+import re
 import sys
 import types as _types
 import typing
@@ -897,3 +900,128 @@ def inherit_problems(path: Path, src: str | None = None, *, root: Path = ROOT) -
 def inherit_bases(hits: list[str]) -> frozenset[str]:
     """Предки из попаданий `inherit_problems` — то, что перечисляет строка наследия."""
     return frozenset(h.split("(", 1)[1].split(") — ", 1)[0] for h in hits)
+
+
+# ── потолки «только вниз» ───────────────────────────────────────────────────
+# Сторожа обходов границ считают места в дереве продукта и сверяют счёт с потолком
+# (или перечень — с закрытым списком в tests/fixtures/). Обе стороны закрыты: мест
+# стало больше — новое нарушение; меньше — потолок опускается тем же коммитом,
+# иначе запас молча съест следующая порция.
+
+CYRILLIC = re.compile("[А-Яа-яЁё]")
+
+
+class Place(NamedTuple):
+    file: str                 # путь от корня репозитория
+    line: int
+    what: str
+
+    def __str__(self) -> str:
+        return f"{self.file}:{self.line} {self.what}"
+
+
+@functools.lru_cache(maxsize=1)
+def product_trees() -> dict[str, ast.Module]:
+    """Разобранные файлы `awgbot/**` — один раз на процесс прогона: «путь от корня → дерево»."""
+    return {p.relative_to(ROOT).as_posix(): ast.parse(p.read_text(encoding="utf-8"))
+            for p in sorted(PKG.rglob("*.py"))}
+
+
+def planted(**files: str) -> dict[str, ast.Module]:
+    """Подложенные тексты вместо дерева продукта: имя аргумента — путь, где `__` стоит
+    на месте `/` (`awgbot__agent__x__a="…"` → `awgbot/agent/x/a.py`)."""
+    return {name.replace("__", "/") + ".py": ast.parse(src) for name, src in files.items()}
+
+
+def group_of(rel: str, depth: int = 3) -> str:
+    """Подпакет файла глубиной `depth` (`awgbot/agent/reserve`); файл прямо в пакете —
+    `…/(корень)`."""
+    bits = rel.split("/")
+    return "/".join(bits[:depth]) if len(bits) > depth else "/".join(bits[:depth - 1]) + "/(корень)"
+
+
+def module_level(body: list[ast.stmt]) -> typing.Iterator[ast.stmt]:
+    """Операторы уровня модуля: тело файла и ветки `if`/`try`/`with` в нём — без тел
+    функций и классов."""
+    for st in body:
+        yield st
+        if isinstance(st, ast.If):
+            yield from module_level(st.body)
+            yield from module_level(st.orelse)
+        elif isinstance(st, (ast.Try, ast.TryStar)):
+            for part in (st.body, *(h.body for h in st.handlers), st.orelse, st.finalbody):
+                yield from module_level(part)
+        elif isinstance(st, ast.With):
+            yield from module_level(st.body)
+
+
+def last_name(node: ast.expr) -> str:
+    """Последнее имя цепочки: `db` у `db` и у `self.p.db`; у прочего — пустая строка."""
+    return node.id if isinstance(node, ast.Name) else node.attr if isinstance(node, ast.Attribute) else ""
+
+
+def tree_imports(rel: str, tree: ast.AST, known: typing.Collection[str]) -> list[Imp]:
+    """Импорты уже разобранного файла `rel` — как `imports`, но без цепочек атрибутов и
+    без диска: модуль ли `X.a` из `from X import a`, решает набор путей `known`
+    (ключи `product_trees()` или подложенных деревьев)."""
+    pkg = ".".join(rel.split("/")[:-1])
+
+    def is_module(name: str) -> bool:
+        base = name.replace(".", "/")
+        return f"{base}.py" in known or f"{base}/__init__.py" in known
+
+    out: list[Imp] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            out += [Imp(node.lineno, a.name) for a in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            head = _relative(pkg, node.level, node.module) if node.level else (node.module or "")
+            out += [Imp(node.lineno, f"{head}.{a.name}" if a.name != "*" and is_module(f"{head}.{a.name}") else head)
+                    for a in node.names]
+        elif isinstance(node, ast.Call):
+            name = _dynamic(node, pkg)
+            if name is not None:
+                out.append(Imp(node.lineno, name))
+    return out
+
+
+def _by_file(places: list[Place]) -> str:
+    files: dict[str, list[int]] = {}
+    for p in places:
+        files.setdefault(p.file, []).append(p.line)
+    return "\n".join(f"    {f}: строки {', '.join(map(str, sorted(ls)))}" for f, ls in sorted(files.items()))
+
+
+def ceiling_problems(places: list[Place], ceilings: typing.Mapping[str, int], depth: int = 3) -> tuple[str, str]:
+    """(что выросло, что можно опустить) — счёт мест по подпакетам против потолков.
+    Подпакета нет среди потолков — его потолок ноль. Пустая строка — нечего сказать."""
+    by: dict[str, list[Place]] = {}
+    for p in places:
+        by.setdefault(group_of(p.file, depth), []).append(p)
+    grown = [f"  {g}: стало {len(v)} при потолке {ceilings.get(g, 0)} — новое место среди этих:\n{_by_file(v)}"
+             for g, v in sorted(by.items()) if len(v) > ceilings.get(g, 0)]
+    slack = [f"  {g}: стало меньше — опусти потолок до {len(by.get(g, ()))} (записано {c})"
+             for g, c in sorted(ceilings.items()) if len(by.get(g, ())) < c]
+    return "\n".join(grown), "\n".join(slack)
+
+
+def total_problems(places: list[Place], ceiling: int) -> tuple[str, str]:
+    """То же одним числом на всё."""
+    n = len(places)
+    grown = f"  стало {n} при потолке {ceiling} — новое место среди этих:\n{_by_file(places)}" if n > ceiling else ""
+    return grown, (f"  стало меньше — опусти потолок до {n} (записано {ceiling})" if n < ceiling else "")
+
+
+def closed_list_problems(found: typing.Iterable[str], path: Path, ceiling: int) -> tuple[str, str]:
+    """(что выросло, что можно снять) — найденное против закрытого перечня `path` и его
+    потолка: новой строки в коде нет в перечне или перечень длиннее потолка — выросло;
+    строка перечня больше не находится или потолок выше перечня — снять и опустить."""
+    listed = data_lines(path)
+    got, name = set(found), path.relative_to(ROOT).as_posix()
+    grown = [f"  нет в перечне {name}: {x}" for x in sorted(got - set(listed))]
+    if len(listed) > ceiling or len(set(listed)) != len(listed):
+        grown.append(f"  перечень {name} — {len(listed)} строк при потолке {ceiling}: он только убывает и без повторов")
+    gone = [f"  больше не находится — сними строку из {name}: {x}" for x in sorted(set(listed) - got)]
+    if len(listed) < ceiling:
+        gone.append(f"  строк в {name} стало меньше — опусти потолок до {len(listed)} (записано {ceiling})")
+    return "\n".join(grown), "\n".join(gone)

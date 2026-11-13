@@ -1,0 +1,273 @@
+"""Сторожа-потолки: текст вместо кода — решений по фразе отказа и фраз через договор не прибавляется.
+
+Отказ между частями — код (`busy`, `timeout`, причина из реестра слов), а фразу для человека
+собирает тот, кто показывает. Три счёта:
+
+- решение по тексту отказа или вывода в `awgbot/agent/**` и `awgbot/infra/**` — закрытый
+  перечень `tests/fixtures/arch_down_text_decisions.txt`. Эвристика (по AST):
+  (а) литерал с кириллицей в проверке `"…" in X` / `not in`, `X.startswith("…")` /
+  `.endswith`, в образце `re.compile/search/match/fullmatch/findall/finditer/sub/split` —
+  над любым значением: русская фраза в условии — всегда чья-то фраза для человека;
+  (б) литерал без кириллицы в `"…" in X` и `X.startswith/endswith("…")`, когда `X` похоже на
+  текст отказа или вывода: имя `out`, `msg`, `text` или имя с `err` (и атрибут с таким
+  именем), `str(e)` над именем исключения (`e`, `exc`, `ex`, `error`, имя с `err`), `.args`;
+  обёртки `.lower()/.upper()/.strip()/.casefold()` и подписка `X[…]` снимаются.
+  Ложные срабатывания (б) — `msg` и `out` бывают словарём провода, `text` — вводом человека
+  или датой — стоят в том же перечне с пояснением после `  # `; в потолок идут только строки
+  без пояснения. Вне сторожа: регулярное выражение без кириллицы (разбор файлов конфигурации
+  по `text`), сравнение `==` с целой фразой, поиск по значению с другим именем;
+- текст через договор: `detail=str(…)`, `"detail": str(…)`, `via=str(…)`, `"via": str(…)` в
+  `awgbot/agent/**` — текст исключения уезжает полем ответа, и вызывающий показывает или
+  разбирает его как есть;
+- кириллица в `raise` и `return` модулей агента (вне вызовов журнала `log.*`; f-строка — один
+  литерал) — фраза для человека рождается в агенте, а не у того, кто показывает. По подпакетам.
+
+Цена ошибки: вычитка меняет слово во фразе — и условие, искавшее это слово, молча перестаёт
+срабатывать: повтор занятой обвязки не назначается, отказ приглашения показывается общей
+ошибкой; ни один сторож границ этого не видит. Всё только убывает.
+"""
+from __future__ import annotations
+
+import ast
+from typing import Mapping
+
+import pytest
+
+from tests.archkit import (CYRILLIC, ROOT, Place, ceiling_problems, data_lines, last_name, planted, product_trees,
+                           total_problems)
+
+pytestmark = pytest.mark.unit
+
+AGENT = "awgbot/agent/"
+SCOPE = (AGENT, "awgbot/infra/")
+DECISIONS_LIST = ROOT / "tests" / "fixtures" / "arch_down_text_decisions.txt"
+NOTE = "  # "
+
+DECISIONS_CEILING = 14                                  # строк перечня без пояснения — только вниз
+EXCUSED_CEILING = 10                                    # строк с пояснением (ложные срабатывания) — только вниз
+DETAIL_TEXTS = 32                                       # `detail=str(…)` и `via=str(…)` в агенте — только вниз
+# литералов с кириллицей в `raise` и `return`, по подпакетам агента — только вниз
+CYRILLIC_RESULTS = {"awgbot/agent/(корень)": 4, "awgbot/agent/backups": 21, "awgbot/agent/blocks": 1,
+                    "awgbot/agent/channels": 11, "awgbot/agent/configs": 2, "awgbot/agent/devices": 4,
+                    "awgbot/agent/gw": 74, "awgbot/agent/identity": 3, "awgbot/agent/kernel": 60,
+                    "awgbot/agent/migration": 13, "awgbot/agent/reserve": 362, "awgbot/agent/routing": 22,
+                    "awgbot/agent/slots": 54, "awgbot/agent/subscription": 4, "awgbot/agent/traffic": 2,
+                    "awgbot/agent/updates": 30, "awgbot/agent/users": 3}
+
+_TEXT_NAMES = frozenset({"out", "msg", "text"})
+_EXC_NAMES = frozenset({"e", "exc", "ex", "error"})
+_UNWRAP = frozenset({"lower", "upper", "strip", "casefold"})
+_ENDS = frozenset({"startswith", "endswith"})
+_RE = frozenset({"compile", "search", "match", "fullmatch", "findall", "finditer", "sub", "split"})
+_LOGS = frozenset({"log", "logger", "logging", "_log"})
+
+
+def _text(node: ast.expr | None) -> str | None:
+    return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
+
+
+def _texts(node: ast.expr) -> list[str] | None:
+    """Литерал или кортеж литералов (как у `startswith`); иное — None."""
+    one = _text(node)
+    if one is not None:
+        return [one]
+    if isinstance(node, ast.Tuple) and node.elts:
+        many = [_text(e) for e in node.elts]
+        return None if None in many else [s for s in many if s is not None]
+    return None
+
+
+def looks_like_refusal_text(node: ast.expr) -> bool:
+    """Значение похоже на текст отказа или вывода — эвристика (б) из шапки."""
+    while True:
+        if isinstance(node, ast.Subscript):
+            node = node.value
+        elif (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in _UNWRAP):
+            node = node.func.value
+        else:
+            break
+    if isinstance(node, ast.Call):
+        arg = node.args[0] if node.args else None
+        return (isinstance(node.func, ast.Name) and node.func.id == "str" and isinstance(arg, ast.Name)
+                and (arg.id in _EXC_NAMES or "err" in arg.id.lower()))
+    if isinstance(node, ast.Attribute) and node.attr == "args":
+        return True                                          # e.args — текст исключения
+    name = last_name(node)
+    return bool(name) and (name in _TEXT_NAMES or "err" in name.lower())
+
+
+def text_decisions(trees: Mapping[str, ast.Module]) -> list[Place]:
+    """Проверки по тексту отказа или вывода в агенте и `infra`; «что» места — само выражение."""
+    out = []
+    for rel, tree in trees.items():
+        if not rel.startswith(SCOPE):
+            continue
+        for node in ast.walk(tree):
+            hit = False
+            if isinstance(node, ast.Compare) and len(node.ops) == 1 and isinstance(node.ops[0], (ast.In, ast.NotIn)):
+                lit = _text(node.left)
+                hit = lit is not None and (bool(CYRILLIC.search(lit)) or looks_like_refusal_text(node.comparators[0]))
+            elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.args:
+                lits = _texts(node.args[0])
+                if node.func.attr in _ENDS and lits is not None:
+                    hit = any(CYRILLIC.search(s) for s in lits) or looks_like_refusal_text(node.func.value)
+                elif node.func.attr in _RE and last_name(node.func.value) == "re" and lits is not None:
+                    hit = any(CYRILLIC.search(s) for s in lits)
+            if hit:
+                out.append(Place(rel, node.lineno, ast.unparse(node)))
+    return out
+
+
+def decision_lines(places: list[Place]) -> set[str]:
+    return {f"{p.file} :: {p.what}" for p in places}
+
+
+def decision_problems(found: set[str], listed: list[str]) -> tuple[list[str], list[str]]:
+    """(нет в перечне, больше не находится) — строка перечня сверяется без пояснения."""
+    entries = [ln.split(NOTE, 1)[0].rstrip() for ln in listed]
+    return sorted(found - set(entries)), sorted(set(entries) - found)
+
+
+def _is_str_call(node: ast.expr | None) -> bool:
+    return isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "str"
+
+
+def detail_texts(trees: Mapping[str, ast.Module]) -> list[Place]:
+    """`detail=str(…)` / `via=str(…)` именованным аргументом и ключом словаря в модулях агента."""
+    out = []
+    for rel, tree in trees.items():
+        if not rel.startswith(AGENT):
+            continue
+        for node in ast.walk(tree):
+            if isinstance(node, ast.keyword) and node.arg in ("detail", "via") and _is_str_call(node.value):
+                out.append(Place(rel, node.value.lineno, f"{node.arg}=str(…)"))
+            elif isinstance(node, ast.Dict):
+                out += [Place(rel, v.lineno, f'"{_text(k)}": str(…)') for k, v in zip(node.keys, node.values)
+                        if _text(k) in ("detail", "via") and _is_str_call(v)]
+    return out
+
+
+def _is_log(node: ast.AST) -> bool:
+    return (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+            and isinstance(node.func.value, ast.Name) and node.func.value.id in _LOGS)
+
+
+def _cyrillic_literals(node: ast.AST) -> int:
+    """Литералов с кириллицей в поддереве без вызовов журнала; f-строка — один литерал."""
+    n, stack = 0, [node]
+    while stack:
+        cur = stack.pop()
+        if _is_log(cur):
+            continue
+        if isinstance(cur, ast.JoinedStr):
+            n += any(CYRILLIC.search(_text(v) or "") for v in cur.values)
+            stack += [v.value for v in cur.values if isinstance(v, ast.FormattedValue)]
+            continue
+        n += bool(CYRILLIC.search(_text(cur) or "")) if isinstance(cur, ast.expr) else 0
+        stack += list(ast.iter_child_nodes(cur))
+    return n
+
+
+def cyrillic_results(trees: Mapping[str, ast.Module]) -> list[Place]:
+    """По месту на каждый литерал с кириллицей в `raise` и `return` модулей агента."""
+    out = []
+    for rel, tree in trees.items():
+        if not rel.startswith(AGENT):
+            continue
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.Raise, ast.Return)):
+                kind = "raise" if isinstance(node, ast.Raise) else "return"
+                out += [Place(rel, node.lineno, kind)] * _cyrillic_literals(node)
+    return out
+
+
+# ── потолки ─────────────────────────────────────────────────────────────────
+
+def test_decisions_by_the_text_of_a_refusal_are_a_closed_list():
+    listed = data_lines(DECISIONS_LIST)
+    new, gone = decision_problems(decision_lines(text_decisions(product_trees())), listed)
+    assert not new, ("условие по тексту отказа или вывода — решай по коду отказа, а не по фразе; ложное срабатывание "
+                     f"впиши в tests/fixtures/{DECISIONS_LIST.name} с пояснением после «  # »:\n  " + "\n  ".join(new))
+    assert not gone, f"больше не находится — сними строки из tests/fixtures/{DECISIONS_LIST.name}:\n  " + "\n  ".join(gone)
+    assert len(listed) == len(set(listed)), "строки перечня — без повторов"
+    real = [ln for ln in listed if NOTE not in ln]
+    assert len(real) <= DECISIONS_CEILING, f"решений по тексту в перечне {len(real)} при потолке {DECISIONS_CEILING}"
+    assert len(real) == DECISIONS_CEILING, f"решений по тексту стало меньше — опусти потолок до {len(real)}"
+    excused = len(listed) - len(real)
+    assert excused <= EXCUSED_CEILING, f"ложных срабатываний в перечне {excused} при потолке {EXCUSED_CEILING}"
+    assert excused == EXCUSED_CEILING, f"ложных срабатываний стало меньше — опусти потолок до {excused}"
+
+
+def test_exception_texts_sent_through_a_contract_only_go_down():
+    grown, slack = total_problems(detail_texts(product_trees()), DETAIL_TEXTS)
+    assert not grown, ("текст исключения уезжает полем ответа — отдай код причины, слова соберёт тот, "
+                       "кто показывает:\n" + grown)
+    assert not slack, slack
+
+
+def test_cyrillic_in_raise_and_return_of_agent_modules_only_goes_down():
+    grown, slack = ceiling_problems(cyrillic_results(product_trees()), CYRILLIC_RESULTS)
+    assert not grown, ("фраза для человека в `raise`/`return` модуля агента — отказ называют кодом причины, "
+                       "слова — у того, кто показывает:\n" + grown)
+    assert not slack, slack
+
+
+# ── сторож видит подложенное ────────────────────────────────────────────────
+
+def test_the_guard_sees_planted_decisions_by_text():
+    trees = planted(
+        awgbot__agent__x__a="import re\n_LATE = re.compile('не отработал за (\\\\d+) с')\n"
+                            "def f(out, e, line, self):\n"
+                            "    if 'служба хоста занята' in out or 'занята' in str(e):\n        return 1\n"
+                            "    if line.startswith('ОШИБКА') or line.endswith(('нет', 'no')):\n        return 2\n"
+                            "    if 'same' not in out.lower() or '(timeout' in self.last_error:\n        return 3\n"
+                            "    if 'no such' in str(e) or 'x' in e.args[0] or str(err).startswith('E'):\n        return 4\n"
+                            "    return re.search('отказ', line)\n",
+        awgbot__infra__b="def g(msg):\n    return 'cfg' in msg\n",
+        awgbot__domain__c="def g(out):\n    return 'занята' in out\n")
+    assert sorted((p.file.rpartition("/")[2], p.line, p.what) for p in text_decisions(trees)) == sorted([
+        ("a.py", 2, "re.compile('не отработал за (\\\\d+) с')"),
+        ("a.py", 4, "'служба хоста занята' in out"), ("a.py", 4, "'занята' in str(e)"),
+        ("a.py", 6, "line.startswith('ОШИБКА')"), ("a.py", 6, "line.endswith(('нет', 'no'))"),
+        ("a.py", 8, "'same' not in out.lower()"), ("a.py", 8, "'(timeout' in self.last_error"),
+        ("a.py", 10, "'no such' in str(e)"), ("a.py", 10, "'x' in e.args[0]"), ("a.py", 10, "str(err).startswith('E')"),
+        ("a.py", 12, "re.search('отказ', line)"),
+        ("b.py", 2, "'cfg' in msg")])
+
+
+def test_checks_of_ordinary_values_are_not_decisions_by_text():
+    trees = planted(awgbot__agent__x__a="import re\n"
+                                        "def f(name, row, out, kinds, n):\n"
+                                        "    if 'gw' in name or name.startswith('gw_') or 'k' in row:\n        return 1\n"
+                                        "    if out == 'готово' or name in ('да', 'нет') or '.' in str(n):\n        return 2\n"
+                                        "    return re.search('^Address = (.+)$', out), kinds.search('x'), name in out\n"
+                                        "def g(args):\n    return args[1].startswith('--conf-file=')\n")
+    assert text_decisions(trees) == []
+
+
+def test_a_listed_line_is_matched_without_its_note():
+    found = {"awgbot/agent/x/a.py :: 'cfg' in msg", "awgbot/agent/x/a.py :: 'занята' in out"}
+    listed = ["awgbot/agent/x/a.py :: 'cfg' in msg  # msg — словарь сообщения канала", "awgbot/agent/x/b.py :: 'x' in out"]
+    assert decision_problems(found, listed) == (["awgbot/agent/x/a.py :: 'занята' in out"],
+                                                ["awgbot/agent/x/b.py :: 'x' in out"])
+
+
+def test_the_guard_sees_planted_texts_sent_through_a_contract():
+    trees = planted(awgbot__agent__x__a="def f(e, port):\n    raise ApiError('failed', why='x', detail=str(e))\n"
+                                        "def g(e):\n    return {'ok': False, 'detail': str(e), 'via': str(e.port)}\n"
+                                        "def h(e):\n    return failed(via=str(e)), failed(detail=CODE), {'detail': e.code}\n",
+                    awgbot__bot__b="def f(e):\n    return dict(detail=str(e))\n")
+    assert sorted((p.line, p.what) for p in detail_texts(trees)) == [
+        (2, "detail=str(…)"), (4, '"detail": str(…)'), (4, '"via": str(…)'), (6, "via=str(…)")]
+
+
+def test_the_guard_counts_planted_cyrillic_in_raise_and_return():
+    trees = planted(awgbot__agent__x__a='def f(n):\n    """Докстринг по-русски — не в счёт."""\n'
+                                        "    log.warning('журнал: %s', n)\n"
+                                        "    if n:\n        raise ValueError(f'слот {n} занят: {why(\"нет места\")}')\n"
+                                        "    if n > 1:\n        return False, 'шлюз не отвечает'\n"
+                                        "    if n > 2:\n        return log.info('журнал') or 'ok'\n"
+                                        "    note = 'просто строка'\n"
+                                        "    raise ApiError('failed', why='busy')\n",
+                    awgbot__infra__b="def f():\n    return 'не агент'\n")
+    assert sorted((p.line, p.what) for p in cyrillic_results(trees)) == [(5, "raise"), (5, "raise"), (7, "return")]
