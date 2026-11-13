@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 from awgbot.util import timeutil
-from awgbot.agent.subscription.model import DEBT, FOREVER, KIND, UNLIMITED
+from awgbot.agent.subscription.model import DEBT, FOREVER, KIND, OPEN_PAUSE, UNLIMITED
 from awgbot.domain.services.types import DaysExtension, ExtendResult, Notification, ServiceError
 from awgbot.domain.services.subscription.notes import credit_of, end_of
 from awgbot.proto.errors import ApiError
@@ -39,7 +39,7 @@ class PeriodMixin:
         except ApiError as e:
             if e.name == "failed" and _why(e) == KIND:
                 raise ServiceError(f"Неизвестный период: {period_kind}") from None
-            if e.name == "failed" and _why(e) == UNLIMITED:
+            if e.name == "failed" and _why(e) in (UNLIMITED, OPEN_PAUSE):
                 raise ServiceError(_UNLIMITED) from None
             if e.name == "failed" and _why(e) in (FOREVER, DEBT):
                 # экран такого срока не рисует — нажать его можно только с прежнего экрана

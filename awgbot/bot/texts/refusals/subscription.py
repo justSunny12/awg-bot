@@ -19,6 +19,7 @@ WORDS: Final[Mapping[tuple[str, str], Union[str, Callable[[Mapping[str, object]]
     ("subscription.extend", "kind"): lambda d: unknown_period(d.get("kind", "")),
     ("subscription.extend", "no_profile"): "Пользователь не найден",
     ("subscription.extend", "unlimited"): EXTEND_FOREVER_TOAST,
+    ("subscription.extend", "open_pause"): EXTEND_FOREVER_TOAST,    # прежние слова: на открытой приостановке конца нет
     ("subscription.extend", "forever"): Toast.stale,
     ("subscription.extend", "debt"): Toast.stale,
     ("subscription.dates_put", "no_profile"): "Профиль не найден",

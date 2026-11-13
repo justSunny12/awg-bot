@@ -113,7 +113,7 @@ EXPECT: dict[str, tuple[frozenset[str], str | None]] = {
     "subscription.expiring": (ADMIN, None),              # перечень для панели
     "subscription.days_plan": (ADMIN, None),
     "subscription.credit_for": (NOBODY, None),
-    "subscription.extend_kinds": (HOLDER_TOO, "self"),   # те же, кому виден срок
+    "subscription.extend_kinds": (ADMIN, None),          # перечень сроков — экрану продления администратора
     "subscription.start": (ADMIN, None),
     "subscription.extend": (ADMIN, None),
     "subscription.dates_put": (ADMIN, None),
@@ -387,7 +387,7 @@ def test_the_user_is_refused_any_foreign_target_alike_with_a_missing_one(stand, 
     assert len(seen) == 1, f"{name}: чужое и несуществующее различимы по отказу: {seen}"
 
 
-@pytest.mark.parametrize("name", ["subscription.get", "subscription.extend_kinds", "subscription.pause_available",
+@pytest.mark.parametrize("name", ["subscription.get", "subscription.pause_available",
                                   "subscription.warned", "traffic.month", "traffic.of_devices"])
 def test_terms_and_traffic_of_a_profile_are_read_by_its_owner_only(stand, name):
     user = stand.people.actors["user"]
@@ -407,7 +407,7 @@ def test_terms_and_traffic_of_the_whole_server_are_for_the_administrator(stand):
             assert by_role(stand, name, stand.people.actors[kind]) is None, (name, kind)
 
 
-@pytest.mark.parametrize("name", ["users.get", "subscription.get", "subscription.extend_kinds", "traffic.month"])
+@pytest.mark.parametrize("name", ["users.get", "subscription.get", "traffic.month"])
 def test_the_holder_reads_his_own_holder_profile_and_no_other(stand, name):
     """Держатель видит свой профиль-держатель — без него экран держателя пуст. Профиль владельца
     переданного ему устройства, профиль пользователя и чужой — нет, тем же словом, что несуществующий."""

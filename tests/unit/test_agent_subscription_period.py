@@ -133,8 +133,8 @@ def test_extend_of_an_expired_profile_takes_off_only_expiry(stand):
     assert [t for t in got.tell if t.to == "holder"] == [Tell(to="holder", what="access_back", profile=1, device=10)]
 
 
-@pytest.mark.parametrize("mode", ["user", "admin_fixed", "admin_open"])
-def test_extend_closes_a_running_pause_of_any_kind_first(stand, mode):
+@pytest.mark.parametrize("mode", ["user", "admin_fixed"])
+def test_extend_closes_a_running_pause_with_a_term_first(stand, mode):
     stand.profile(1, "a", kind="year", days=20, balance=10, devices=(10,), held={10: 70})
     if mode == "user":
         stand.sub.pause(1, 4)
@@ -149,6 +149,20 @@ def test_extend_closes_a_running_pause_of_any_kind_first(stand, mode):
     assert stand.count("client_pause_histories", 1) >= 1
     assert Tell(to="holder", what="pause_ended", profile=1, device=10) in got.tell
     assert stand.sub.get(1).pause is None and got.end is not None
+
+
+def test_extend_under_an_open_admin_pause_is_refused_and_the_pause_stays(stand):
+    """Приостановку без срока ставит администратор и он же её снимает: продление её не закрывает."""
+    stand.profile(1, "a", kind="year", days=20, balance=10, devices=(10,), held={10: 70})
+    stand.sub.pause_admin(1, 0)
+    stand.profile_reasons[1] = {"paused"}
+    stand.device_reasons[10] = {"paused"}
+    stand.tick(2 * DAY)
+    with pytest.raises(ApiError) as e:
+        stand.sub.extend(1, "year", True)
+    assert _why(e) == ("failed", "open_pause")
+    assert stand.profile_reasons[1] == {"paused"} and stand.device_reasons[10] == {"paused"}
+    assert stand.sub.get(1).pause is not None
 
 
 def test_extend_runs_the_month_in_the_display_zone(tmp_path):

@@ -20,13 +20,13 @@ from datetime import timedelta
 
 import pytest
 
-from awgbot.agent.subscription.model import DEBT, FOREVER, KIND, KIND_MIN_DAYS, NO_PROFILE, UNLIMITED
+from awgbot.agent.subscription.model import DEBT, FOREVER, KIND, KIND_MIN_DAYS, NO_PROFILE, OPEN_PAUSE, UNLIMITED
 from awgbot.proto.errors import ApiError
 from tests.substand import CONF, DAY, Stand
 
 pytestmark = pytest.mark.unit
 
-RULE = (UNLIMITED, FOREVER, DEBT)
+RULE = (UNLIMITED, OPEN_PAUSE, FOREVER, DEBT)
 
 
 @pytest.fixture
@@ -142,20 +142,23 @@ def test_a_refusal_does_not_take_the_profile_out_of_its_pause(stand, mode, kind,
         stand.sub.pause_admin(1, 4 if mode == "admin_fixed" else 0)
         stand.profile_reasons[1] = {"paused"}
     before = _snapshot(stand)
-    assert _refused(stand, 1, kind)["why"] == why
+    # открытая приостановка администратора отказывает раньше прочего: её сначала снимают
+    assert _refused(stand, 1, kind)["why"] == (OPEN_PAUSE if mode == "admin_open" else why)
     assert _snapshot(stand) == before
     assert stand.sub.get(1).pause is not None
 
 
-def test_an_open_admin_pause_is_not_a_subscription_without_a_term(stand):
-    # конец на время открытой приостановки пуст, настоящий сохранён: продление даётся
+def test_an_open_admin_pause_is_not_extended_and_says_its_own_reason(stand):
+    # конец на время открытой приостановки пуст, настоящий сохранён: это не «без срока», но и
+    # продления нет — приостановку, поставленную без срока, сначала снимает администратор
     stand.profile(1, "a", kind="month", days=20)
     stand.sub.pause_admin(1, 0)
     assert stand.sub.get(1).end is None
-    assert stand.sub.extend_kinds(1) == ["day", "week", "month", "year"]
+    assert stand.sub.extend_kinds(1) == []
     stand.tick(DAY)
-    got = stand.sub.extend(1, "month", False)
-    assert got.end is not None and stand.sub.get(1).pause is None
+    before = _snapshot(stand)
+    assert _refused(stand, 1, "month") == {"why": OPEN_PAUSE}
+    assert _snapshot(stand) == before and stand.sub.get(1).pause is not None
 
 
 def test_an_open_admin_pause_of_an_unlimited_subscription_stays_unlimited(stand):

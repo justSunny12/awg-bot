@@ -14,7 +14,8 @@ from typing import TYPE_CHECKING
 
 from awgbot.agent.access.model import ProfileId
 from awgbot.agent.subscription import _credit
-from awgbot.agent.subscription.model import (DEBT, FOREVER, KIND, KIND_MIN_DAYS, NO_OFFER, NO_PROFILE, UNLIMITED,
+from awgbot.agent.subscription.model import (DEBT, FOREVER, KIND, KIND_MIN_DAYS, NO_OFFER, NO_PROFILE, OPEN_PAUSE,
+                                             UNLIMITED,
                                              DatesSet, DaysAdded, DaysPlan, Extended, Kind, Status, Tell)
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Moment
@@ -104,12 +105,12 @@ def kinds_for(conf: "Conf", st: "State") -> list[str]:
     """Какие виды периода продление даёт этой подписке сейчас — в порядке настроек.
 
     Подписке без срока — никакие: срок ей задаёт правка дат. Открытая приостановка
-    администратора — не «без срока»: конец на её время пуст, настоящий сохранён
-    (подписка, бессрочная и до приостановки, бессрочной остаётся). Вид `never`
+    администратора — не «без срока» (конец на её время пуст, настоящий сохранён), но и ей
+    никакие: приостановку, поставленную без срока, сначала снимает администратор. Вид `never`
     продлением не дают никому: бессрочной подписку делает правка дат. Долг отсрочки
     вычитается из нового периода, поэтому вид годится, только если его наименьшая
     длина больше долга в полных днях, — иначе новый период ушёл бы в минус."""
-    if not st.effective_end:
+    if not st.effective_end or st.open_admin:
         return []
     debt = debt_days(st)
     return [k for k in conf.kinds if k != "never" and KIND_MIN_DAYS.get(k, 0) > debt]
@@ -134,6 +135,8 @@ def extend(s: "Subscription", profile: ProfileId, kind: Kind, keep_remainder: bo
     # тоже: отказ ничего не трогает. Причина отказа называет, что именно не так.
     if not st.effective_end:
         raise failed(UNLIMITED)
+    if st.open_admin:
+        raise failed(OPEN_PAUSE)
     if kind == "never":
         raise failed(FOREVER)
     if kind not in kinds_for(conf, st):
