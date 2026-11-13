@@ -2,11 +2,11 @@
 перенос и удаление у администратора; удаление, своя блокировка, постановка и снятие паузы у
 пользователя — без базы агента и службы хоста.
 
-- место под новое устройство: всё занято — действие `users.limit_put(профиль, занято + 1)` от нажавшего
-  и одно слово владельцу (аккаунт — из «кому слово» по профилю); место есть — ни действия, ни слова;
-  профилю администратора — без слова;
-- новое устройство: действие агента, владельцу — слово с рядом выдачи; имя длиннее договора —
-  переспрос без действия; мест уже нет — строка гонки;
+- место под новое устройство: всё занято — действие `users.limit_put(профиль, занято + 1, notify, plain)`
+  от нажавшего (слово владельцу без кнопки подписки говорит агент, бот не пишет никому); место есть —
+  ни действия, ни слова;
+- новое устройство: действие агента `devices.add(…, notify=True)` — владельцу с рядом выдачи говорит
+  агент, бот не пишет никому; имя длиннее договора — переспрос без действия; мест уже нет — строка гонки;
 - перенос: есть место — `devices.move(…, notify=True)` (сторонам говорит агент, бот не пишет никому);
   мест нет — вопрос о месте без действия; отказ — всплывашкой словами реестра;
 - удаление: `devices.remove(…, notify=True)`; устройства уже нет — как удалённое; отказ — всплывашкой;
@@ -78,7 +78,8 @@ def admin_fake():
     agent.answer("access.whoami", Who(actor=ADMIN_ACTOR, participant=ADMIN, roles=["admin"], profile=OWN,
                                       holder=None, held=[], name="Admin"))
     phone = agent.samples["devices.get"]
-    agent.answer("devices.add", lambda profile, name: replace(phone, id=DEVICE + 1, profile=profile, name=name))
+    agent.answer("devices.add", lambda profile, name, notify=False: replace(phone, id=DEVICE + 1, profile=profile,
+                                                                           name=name))
     return agent
 
 
@@ -87,14 +88,13 @@ def admin(admin_fake, tmp_path):
     return _world(admin_fake, tmp_path, ADMIN_TG, "admin", devacts.router, devcards.router)
 
 
-async def test_a_seat_is_added_only_when_all_are_taken_and_the_owner_is_told_once(admin_fake, admin):
+async def test_a_seat_is_added_only_when_all_are_taken_and_the_agent_tells_the_owner(admin_fake, admin):
     admin_fake.answer("devices.count", 3)                          # профиль: 3 из 3
     await admin.press(ClientCB(action="add_device_slot", client_id=PROFILE))
-    assert _acts(admin_fake) == [("users.limit_put", ADMIN_ACTOR, {"profile": PROFILE, "device_limit": 4})]
-    [note] = _sent_to(admin, USER_TG)
-    assert note.body == texts.limit_changed_notice(3, 4)
-    assert [s.args for s in admin_fake.calls if s.op == "users.recipients"] == [
-        {"profiles": [PROFILE], "owners_only": True}]
+    assert _acts(admin_fake) == [("users.limit_put", ADMIN_ACTOR, {"profile": PROFILE, "device_limit": 4,
+                                                                   "notify": True, "plain": True})]
+    assert not _sent_to(admin, USER_TG), "бот пишет владельцу сам"
+    assert not [s for s in admin_fake.calls if s.op == "users.recipients"]
 
 
 async def test_a_free_seat_asks_the_name_without_an_action_or_a_word(admin_fake, admin):
@@ -113,14 +113,12 @@ async def test_the_admins_own_profile_gets_the_seat_without_a_word(admin_fake, a
     assert not [c for c in admin.calls if c.head.startswith("+ send") and "чат tg" in c.head]
 
 
-async def test_a_new_device_is_an_agent_action_and_the_owner_gets_the_issue_row(admin_fake, admin):
+async def test_a_new_device_is_an_agent_action_that_tells_the_owner(admin_fake, admin):
     await admin.press(ClientCB(action="add_device_slot", client_id=PROFILE))
     await admin.say("Планшет")
-    assert _acts(admin_fake) == [("devices.add", ADMIN_ACTOR, {"profile": PROFILE, "name": "Планшет"})]
-    [note] = _sent_to(admin, USER_TG)
-    assert note.body == texts.reassign_recipient_notice("Планшет", 1, 3)
-    buttons = [b.callback_data for row in note.markup.inline_keyboard for b in row]
-    assert any(str(DEVICE + 1) in (b or "") for b in buttons), buttons
+    assert _acts(admin_fake) == [("devices.add", ADMIN_ACTOR, {"profile": PROFILE, "name": "Планшет",
+                                                               "notify": True})]
+    assert not _sent_to(admin, USER_TG), "бот пишет владельцу сам"
 
 
 async def test_a_name_longer_than_the_contract_is_asked_again_without_an_action(admin_fake, admin):

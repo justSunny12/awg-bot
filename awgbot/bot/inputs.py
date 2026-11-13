@@ -13,11 +13,22 @@ from __future__ import annotations
 
 import re
 
+from awgbot.agent.devices import model as devices_model
+from awgbot.agent.users import model as users_model
+from awgbot.proto.types import Max
+
 _UINT = re.compile(r"[0-9]{1,9}")
 
+
+def ceiling(tp: object) -> int:
+    """Предел сверху из типа договора агента (`Annotated[…, Max(n)]`): длина строки, число записей.
+    Бот сверяет ввод до вызова по самому договору — число не повторяется здесь вторым местом."""
+    return min(m.n for m in getattr(tp, "__metadata__", ()) if isinstance(m, Max))
+
+
 TRAFFIC_GB_MAX = 1_000_000      # лимит трафика, ГБ: больше — опечатка, не намерение
-DEVICE_NAME_MAX = 64            # имя устройства: предел договора агента (devices.model.Name)
-PROFILE_NAME_MAX = 64           # имя профиля: предел договора агента (users.model.Name)
+DEVICE_NAME_MAX = ceiling(devices_model.Name)     # имя устройства
+PROFILE_NAME_MAX = ceiling(users_model.Name)      # имя профиля
 DAYS_MAX = 3650                 # дни паузы и продления: десять лет
 PORT_MAX = 65535
 

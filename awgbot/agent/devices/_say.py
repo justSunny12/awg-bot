@@ -1,4 +1,5 @@
-"""_say.py — кому и о чём говорит модуль устройств: снятое устройство — второй его стороне
+"""_say.py — кому и о чём говорит модуль устройств: новое устройство, которое администратор
+завёл профилю, — его владельцу; снятое устройство — второй его стороне
 (держателю — кто снял: администратор или владелец; владельцу — что снял держатель),
 переведённое — получателю, прежнему владельцу и прежнему держателю. Событиями в очередь,
 после действия.
@@ -75,6 +76,18 @@ class Say:
                         to=[gone])
         else:
             events.emit(ev.evt_device_removed, "by_admin", {"device": scene.device}, to=[gone])
+
+    def added(self, profile: ProfileId, device: dict[str, object], used: int, limit: int) -> None:
+        """Владельцу — «администратор добавил в твой профиль устройство» с местами после добавления
+        (`used` — занято, `limit` — предел). Профиль администратора своё устройство видит на экране."""
+        events, people = self._events, self._people
+        if events is None or people is None or people.admin(profile):
+            return
+        to = people.to(profile, "user")
+        if to is not None:
+            events.emit(ev.evt_device_added, "by_admin",
+                        {"profile": people.ref(profile), "device": device, "used": int(used), "limit": int(limit)},
+                        to=[to])
 
     def moved(self, device: dict[str, object], moved: Moved, holder: ProfileId | None) -> None:
         """Получателю — «добавлено» (с местом — «и место под него»), прежнему владельцу —

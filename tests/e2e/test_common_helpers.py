@@ -45,7 +45,8 @@ async def test_send_device_config_qr(services, fake_bot, make_active_client):
     dc = services.add_device(client.id, "d")
     dev = services.db.get_device(dc.device_id)
     nav = FakeMessage(chat_id=7302, user_id=7302, bot=fake_bot)
-    await cm.send_device_config(nav, services, dev, "qr")
+    cfg = services.agent.configs.of_device(dc.device_id)       # конфиг читает экран у агента сам
+    await cm.send_device_config(nav, services, dev, "qr", config={"vpn": cfg.vpn, "conf": cfg.conf})
     assert any(s[0] == "animation" for s in nav.sent)
 
 

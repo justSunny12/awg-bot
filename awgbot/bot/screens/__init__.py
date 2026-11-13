@@ -209,6 +209,14 @@ async def _render(kind: str, ref: int, services, role: str, client, chat_id: int
         return None
     if role == "invited":
         from awgbot.bot.handlers import friend as fh
+        from awgbot.bot.screens import bridge
+        agent, who = bridge.get("agent"), bridge.get("who")
+        if kind in ("main", "devices", "dev") and agent is not None and who is not None:
+            # экраны гостя над агентом; вне события (обработчик позван напрямую) — прежняя сборка ниже
+            from awgbot.bot.screens import held as hs
+            if kind == "main":
+                return await hs.main_parts(agent, who, bridge.get("event_from_user"))
+            return await (hs.list_screen(agent, who, chat_id) if kind == "devices" else hs.card_screen(agent, who, ref))
         if kind == "main":
             return await fh.guest_main_payload(services, client)
         if kind == "devices":

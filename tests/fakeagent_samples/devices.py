@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from awgbot.agent.devices import model as m
+from awgbot.agent.devices.held.model import Donor
 from awgbot.agent.identity.model import BindingRef
 from awgbot.proto.types import Page, WgKey
 from tests.fakeagent import MOMENT, blank, fill
@@ -19,6 +20,7 @@ SAMPLES = {
     "add": PHONE,
     "claimed": None,
     "count": 1,
+    "donor": Donor(profile=PROFILE, name="Vera", blocked=[], status="active", end=None, pause=None),
     "get": PHONE,
     "handover": ISSUED,
     "handover_regenerate": ISSUED,

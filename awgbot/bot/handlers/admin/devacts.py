@@ -2,10 +2,9 @@
 и место под него, перенос в другой профиль, удаление.
 
 Чтения — пачками экранов (bot/screens/admdevices), действия — операциями агента под ключом нажатия.
-Перенос и удаление говорят сторонам сами (агент, событиями после действия): получателю, прежнему
-владельцу и прежнему держателю — о переносе, держателю — об удалении. Новое устройство профилю и
-место под него владельцу бот пока пишет сам: у первого под словом — ряд выдачи с кнопками устройства,
-у второго — одна «Скрыть»; события каталога таких клавиатур не дают.
+Сторонам говорит агент (событиями после действия): владельцу — о месте под новое устройство (то же
+слово, что о смене числа мест, но с одной «Скрыть») и о самом устройстве (с рядом выдачи), получателю,
+прежнему владельцу и прежнему держателю — о переносе, держателю — об удалении.
 
 Отказ действия со словами — словами реестра отказов (bot/texts/refusals); без слов — наверх, как
 прежде. Экраны, которые ещё строит прежний слой (главная, карточка профиля, «без профиля»), — мостом
@@ -26,7 +25,6 @@ from awgbot.bot.handlers import devsteps
 from awgbot.bot.handlers.admin.devcards import card_screen
 from awgbot.bot.handlers.common import ask_here, call, cleanup_content, edit, edit_nav, reask, send_menu
 from awgbot.bot.inputs import DEVICE_NAME_MAX
-from awgbot.bot.notifier import notify_one
 from awgbot.bot.screens import admdevices as adm
 from awgbot.bot.screens import bridge
 from awgbot.bot.states import AdminAddDevice
@@ -55,14 +53,11 @@ async def admin_add_device_slot(cb: CallbackQuery, callback_data: ClientCB, agen
     used, limit, prof = found
     if limit != 0 and used >= limit:
         try:
-            await agent.users.limit_put(prof.id, used + 1)
+            # владельцу — «изменено число мест» без кнопки подписки (профилю администратора агент не говорит)
+            await agent.users.limit_put(prof.id, used + 1, notify=True, plain=True)
         except ApiError as e:
             if not adm.no_profile(e):                 # профиля нет — записывать некуда, как прежде
                 raise
-        if not prof.admin:                            # себе администратор добавляет иначе
-            tg = await adm.account(agent, prof.id)
-            if tg:
-                await notify_one(cb.bot, tg, texts.limit_changed_notice(limit, used + 1))
         limit = used + 1
     client = adm.owner_of(prof)
     await state.set_state(AdminAddDevice.name)
@@ -89,7 +84,8 @@ async def admin_add_device_name(message: Message, agent, store, state: FSMContex
         return
     prof = found[2]
     try:
-        created = await agent.devices.add(prof.id, name)
+        # владельцу — «администратор добавил устройство» с рядом выдачи (профилю администратора агент не говорит)
+        await agent.devices.add(prof.id, name, notify=True)
     except ApiError as e:
         if e.name == "failed" and e.data.get("why") == NO_SEAT:
             await bridge.back_to_context(message, store, data, ROLE, note=texts.LIMIT_REACHED_RACE)
@@ -98,14 +94,6 @@ async def admin_add_device_name(message: Message, agent, store, state: FSMContex
             raise
         await bridge.back_to_context(message, store, data, ROLE, note=error_line(e))
         return
-    # пользователю — уведомление с рядом выдачи; себе администратор добавляет иначе
-    if not prof.admin:
-        used, now, sides = await agent.batch(agent.devices.count.call(prof.id), agent.users.get.call(prof.id),
-                                             agent.devices.parties.call(created.id))
-        tg = adm.owner_of(now, sides.owner).tg_id
-        if tg:
-            await notify_one(message.bot, tg, texts.reassign_recipient_notice(name, int(used), int(now.device_limit)),
-                             reply_markup=kb.added_by_admin(created.id))
     await bridge.back_to_context(message, store, data, ROLE,
                                  note=texts.device_created_admin(name, adm.owner_of(prof), await _bot(message)))
 

@@ -87,8 +87,8 @@ async def test_typed_device_limit_rejects_garbage_and_applies_the_number(service
 async def test_add_device_to_a_profile_creates_it_and_notifies_the_owner_once(
         services, fake_bot, make_active_client):
     """«➕ Устройство» в карточке профиля: одно имя → устройство в БД,
-    владельцу — ровно одно уведомление. Экраны и текст уведомления — снимок
-    adm.cl.add_device.done."""
+    владельцу — ровно одно уведомление (событием модуля: сообщение приходит с тактом интерфейса).
+    Экраны и текст уведомления — снимок adm.cl.add_device.done."""
     client = make_active_client(tg_id=6307, name="Клиент-6307", device_limit=3)
     st = FakeState()
     cb, nav = _acb(fake_bot)
@@ -96,6 +96,7 @@ async def test_add_device_to_a_profile_creates_it_and_notifies_the_owner_once(
     msg = _amsg(fake_bot, "Планшет")
     await _thin(services)(ah.admin_add_device_name, msg, state=st)
     assert [d.name for d in services.db.list_devices(client.id)] == ["Планшет"]
+    await eventkit.deliver(services, fake_bot)
     owner_notes = [r for r in fake_bot.records if r[0] == "send_message" and r[1] == 6307]
     assert len(owner_notes) == 1, owner_notes
 
@@ -117,7 +118,7 @@ async def test_add_device_to_a_full_profile_opens_no_name_input_and_keeps_the_li
 async def test_add_slot_raises_the_limit_notifies_the_owner_once_and_asks_the_name(
         services, fake_bot, make_active_client):
     """«➕ Слот и добавить»: лимит = занято + 1, владельцу ровно одно
-    сообщение (текст — снимок adm.cl.add_device.slot), дальше ввод имени и
+    сообщение (событием модуля; текст — снимок adm.cl.add_device.slot), дальше ввод имени и
     устройство создаётся. Без уведомления пользователь увидит чужой слот молча; без
     ввода имени кнопка ничего не добавляет."""
     client = make_active_client("Коля", tg_id=6309, device_limit=1)
@@ -127,6 +128,7 @@ async def test_add_slot_raises_the_limit_notifies_the_owner_once_and_asks_the_na
     await _thin(services)(admin_devices.admin_add_device_slot, cb, ClientCB(action="add_device_slot", client_id=client.id),
                           state=st)
     assert services.db.get_client(client.id).device_limit == 2
+    await eventkit.deliver(services, fake_bot)
     notes = [r[2] for r in fake_bot.records if r[0] == "send_message" and r[1] == 6309]
     assert len(notes) == 1, notes
     assert await st.get_state() == "AdminAddDevice:name"
@@ -146,6 +148,7 @@ async def test_add_slot_pressed_twice_raises_the_limit_only_once(
         await _thin(services)(admin_devices.admin_add_device_slot, cb,
                               ClientCB(action="add_device_slot", client_id=client.id), state=FakeState())
     assert services.db.get_client(client.id).device_limit == 2, "двойное нажатие дало два слота"
+    await eventkit.deliver(services, fake_bot)
     notes = [r for r in fake_bot.records if r[0] == "send_message" and r[1] == 6310]
     assert len(notes) == 1, notes
 

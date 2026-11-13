@@ -10,6 +10,8 @@ import pytest
 from awgbot.bot.handlers import friend as fh
 from awgbot.bot.callbacks import BlockCB, DelDeviceCB, FriendCB
 from awgbot.agent.blocks import DeviceBlock
+from tests import eventkit
+from tests.botagent import Thin
 from tests.conftest import FakeCallback, FakeMessage, FakeState
 
 pytestmark = pytest.mark.e2e
@@ -35,7 +37,7 @@ async def test_guest_issue_message_becomes_the_guest_menu(services, fake_bot, ma
     a, guest = _lend(services, owner, 98104, "A")
     _, guest = _lend(services, owner, 98104, "B")
     cb, nav = _cb(fake_bot, 98104)
-    await fh.friend_gen(cb, FriendCB(action="gen_link", device_id=a.device_id), guest, services)
+    await Thin(services, 98104, guest, "invited")(fh.friend_gen, cb, FriendCB(action="gen_link", device_id=a.device_id))
     assert services.db.get_nav_message_id(98104) is not None
 
 
@@ -44,34 +46,35 @@ async def test_guest_block_needs_confirmation(services, fake_bot, make_active_cl
     owner = make_active_client(tg_id=8105)
     dc, guest = _lend(services, owner, 98105, "Тел")
     cb, nav = _cb(fake_bot, 98105)
-    await fh.friend_block_ask(cb, BlockCB(target="dev", action="menu_block", ref=dc.device_id),
-                              guest, services)
+    await Thin(services, 98105, guest, "invited")(fh.friend_block_ask, cb,
+                                                    BlockCB(target="dev", action="menu_block", ref=dc.device_id))
     assert not int(services.db.get_device(dc.device_id).block_reason) & int(DeviceBlock.USER)
     cb, nav = _cb(fake_bot, 98105)
-    await fh.friend_block_do(cb, BlockCB(target="dev", action="block", ref=dc.device_id, kind="user"),
-                             guest, services)
+    await Thin(services, 98105, guest, "invited")(fh.friend_block_do, cb,
+                                                    BlockCB(target="dev", action="block", ref=dc.device_id, kind="user"))
     assert int(services.db.get_device(dc.device_id).block_reason) & int(DeviceBlock.USER)
 
 
 async def test_guest_delete_notifies_owner_and_empty_guest_keeps_profile(services, fake_bot,
                                                                           make_active_client):
-    """Удаление гостем — владельцу уведомление с новым счётом; последнее
-    удалённое не уносит профиль гостя: по новому коду друга он вернётся
+    """Удаление гостем — владельцу уведомление с новым счётом (событием модуля: сообщение приходит с
+    тактом интерфейса); последнее удалённое не уносит профиль гостя: по новому коду друга он вернётся
     в тот же профиль."""
     owner = make_active_client(tg_id=8106, name="Вася", device_limit=3)
     a, guest = _lend(services, owner, 98106, "A")
     b, guest = _lend(services, owner, 98106, "B")
     cb, nav = _cb(fake_bot, 98106)
     fake_bot.records.clear()
-    await fh.friend_delete_confirm(cb, DelDeviceCB(device_id=a.device_id, stage="confirm"),
-                                   guest, services)
+    await Thin(services, 98106, guest, "invited")(fh.friend_delete_confirm, cb,
+                                                    DelDeviceCB(device_id=a.device_id, stage="confirm"))
+    await eventkit.deliver(services, fake_bot)
     owner_msgs = [r[2] for r in fake_bot.records if r[0] == "send_message" and r[1] == 8106]
     assert owner_msgs == ['🗑 Профиль <a href="tg://user?id=98106">Артём</a> удалил у себя устройство «A», '
                           'которое ты ему передал.\nМесто освободилось: можно добавить ещё 2']
     # последнее — профиль остаётся
     cb, nav = _cb(fake_bot, 98106)
-    await fh.friend_delete_confirm(cb, DelDeviceCB(device_id=b.device_id, stage="confirm"),
-                                   guest, services)
+    await Thin(services, 98106, guest, "invited")(fh.friend_delete_confirm, cb,
+                                                    DelDeviceCB(device_id=b.device_id, stage="confirm"))
     assert services.db.get_client_by_tg(98106) is not None
 
 
@@ -119,5 +122,5 @@ async def test_start_and_code_reset_the_dialog_of_a_guest(services, fake_bot, ma
     await st.set_state("Routing:domain")
     await st.update_data(ctx_kind="sites", ctx_ref=1)
     msg = FakeMessage(text="/start", chat_id=98150, user_id=98150, bot=fake_bot)
-    await fh.friend_start(msg, guest, services, st)
+    await Thin(services, 98150, guest, "invited")(fh.friend_start, msg, state=st)
     assert await st.get_state() is None and await st.get_data() == {}

@@ -71,17 +71,6 @@ async def own_profile(agent: Any, who: Who) -> int | None:
     return None if found is None else int(found.id)
 
 
-async def account(agent: Any, profile: int) -> int | None:
-    """Аккаунт Telegram владельца профиля, где устройства, по которому его назвать, нет (место под
-    новое): первая привязка Telegram участника-владельца, как у стороны устройства; профиль без
-    участника (приглашение не предъявлено) — `None`."""
-    for found in await agent.users.recipients([int(profile)], True):
-        if int(profile) in found.owns:
-            chat = next((b for b in found.bindings if b.provider == _CHAT), None)
-            return idwire.account(chat.subject) if chat is not None else None
-    return None
-
-
 async def seats(agent: Any, profile: int) -> tuple[int, int, Profile] | None:
     """(занято, предел, профиль) одной пачкой; профиля нет — `None`."""
     try:
@@ -237,5 +226,5 @@ async def side(agent: Any, device: int) -> Side | None:
     return Side(dv.view(found, None, parties), owner_of(prof, parties.owner), int(used))
 
 
-__all__ = ["AdminCard", "Owner", "PAGE", "Side", "account", "back_target", "card", "card_parts", "no_profile", "own_parts",
+__all__ = ["AdminCard", "Owner", "PAGE", "Side", "back_target", "card", "card_parts", "no_profile", "own_parts",
            "own_profile", "own_screen", "owner_of", "profile_parts", "seats", "side", "targets"]

@@ -76,6 +76,10 @@ def _validate_server_value(key: str, raw: str) -> tuple[bool, str]:
     if not raw:
         return False, "пусто — значение обязательно"
     if key == "app.network.server_host":
+        from awgbot.agent.settings.model import Text
+        from awgbot.bot.inputs import ceiling
+        if len(raw) > ceiling(Text):
+            return False, "нужен IP или доменное имя"     # длиннее значения настройки договор не примет
         try:
             ipaddress.ip_address(raw)
             return True, ""

@@ -97,7 +97,8 @@ def start(s: "Subscription", profile: ProfileId, kind: Kind) -> Extended:
 def extend(s: "Subscription", profile: ProfileId, kind: Kind, keep_remainder: bool) -> Extended:
     conf = s.conf()
     if kind not in conf.kinds:
-        raise failed(KIND)
+        # слова отказа называют вид периода — как у создания профиля
+        raise ApiError("failed", {"why": KIND, "kind": str(kind)})
     st = s.store.state(profile)
     if st is None or s.ports.profiles.facts(profile) is None:
         raise failed(NO_PROFILE)

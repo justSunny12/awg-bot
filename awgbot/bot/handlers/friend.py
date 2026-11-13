@@ -7,9 +7,10 @@ handlers/friend.py — роутер роли invited: ГОСТЬ.
 удаление), помощь с теми же гайдами, что у пользователя. Ничего структурного
 (добавить, передать, переименовать) гость не может: имя и слот — у владельца.
 
-В контексте middleware кладёт client = гостевой профиль; устройства — те,
-что он держит (list_held_devices). Ownership каждого действия проверяется
-по держателю: чужой device_id из старого сообщения — «не найдено».
+Экраны и действия — над клиентом агента (handlers/holder.py, bot/screens/held.py); здесь —
+роутер с обработчиками в прежнем порядке, ссылки и коды в /start (ссылки на экраны и списки идут
+общими входами прежнего слоя) и прежние сборки главной, списка и карточки — реестру экранов вне
+события (обработчик позван напрямую, клиента агента в данных нет).
 """
 from __future__ import annotations
 
@@ -19,15 +20,13 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 
 from awgbot.bot import keyboards as kb
-from awgbot.bot import ui
 from awgbot.bot import texts
 from awgbot.bot.callbacks import BlockCB, DelDeviceCB, FriendCB
 from awgbot.bot.filters import RoleFilter
-from awgbot.bot.handlers.common import (call, drop_message, edit, edit_nav, send_device_config,
-                                        purge_menus, send_menu, cleanup_content, show_screen)
-from awgbot.domain.services import ServiceError
-from awgbot.infra.awg import AwgError
-from awgbot.bot.handlers import devcore
+from awgbot.bot.handlers.common import call, edit, show_screen
+from awgbot.bot.handlers.holder import (friend_block_ask, friend_block_do, friend_connect_menu, friend_delete_ask,
+                                        friend_delete_confirm, friend_gen, friend_list, friend_open, friend_refresh,
+                                        friend_start, friend_unblock, show_main)
 
 router = Router(name="friend")
 router.message.filter(RoleFilter("invited"))
@@ -62,12 +61,6 @@ async def guest_main_payload(services, client):
                                 has_devices=bool(devs)))
 
 
-async def show_guest_main(target: Message, services, client) -> None:
-    """Главный экран гостя новым сообщением (через send_menu — прежнее гаснет)."""
-    await cleanup_content(target.bot, services, target.chat.id)
-    await send_menu(target, services, *await guest_main_payload(services, client))
-
-
 async def devices_payload(services, client, chat_id: int = 0):
     devs = await _held(services, client)
     from awgbot.bot import paging
@@ -82,7 +75,7 @@ async def card_payload(services, dev):
 
 
 @router.message(CommandStart(deep_link=True))
-async def friend_start_with_code(message: Message, command: CommandObject, client, services, agent, store,
+async def friend_start_with_code(message: Message, command: CommandObject, client, services, agent, who, store,
                                  state: FSMContext):
     """/start {payload} у гостя: ссылка на экран (РФ-доступ, устройство), ещё
     одно устройство от того же владельца или переход во владельцы."""
@@ -96,7 +89,7 @@ async def friend_start_with_code(message: Message, command: CommandObject, clien
     link = links.parse_client(bare)
     if link is not None:
         if not await show_screen(message, services, "invited", client, *link, new=new):
-            await show_guest_main(message, services, client)
+            await show_main(message, agent, who, store)
         return
     await take_code_as_member(message, agent, store, payload)     # код — по исходному параметру
 
@@ -112,137 +105,18 @@ async def friend_code(message: Message, command: CommandObject, agent, store, st
     await take_code_as_member(message, agent, store, code)
 
 
-@router.message(CommandStart())
-async def friend_start(message: Message, client, services, state: FSMContext):
-    await state.clear()
-    await purge_menus(message.bot, services, message.chat.id)   # /start = заново
-    await show_guest_main(message, services, client)
-
-
-@router.callback_query(FriendCB.filter(F.action == "refresh"))
-async def friend_refresh(cb: CallbackQuery, client, services, state: FSMContext):
-    """Главный экран на месте: «В меню» из завершителя и из списка."""
-    await state.clear()
-    await cleanup_content(cb.bot, services, cb.message.chat.id, keep=cb.message.message_id)
-    await edit_nav(cb, services, *await guest_main_payload(services, client))
-    await cb.answer()
-
-
-@router.callback_query(FriendCB.filter(F.action == "list"))
-async def friend_list(cb: CallbackQuery, client, services):
-    await edit(cb, *await devices_payload(services, client, cb.message.chat.id))
-    await cb.answer()
-
-
-@router.callback_query(FriendCB.filter(F.action == "open"))
-async def friend_open(cb: CallbackQuery, callback_data: FriendCB, client, services):
-    dev = await _held(services, client, callback_data.device_id)
-    if dev is None:
-        await cb.answer(ui.Toast.no_device, show_alert=True)
-        return
-    await edit(cb, *await card_payload(services, dev))
-    await cb.answer()
-
-
-@router.callback_query(FriendCB.filter(F.action == "connect_menu"))
-async def friend_connect_menu(cb: CallbackQuery, callback_data: FriendCB, client, services):
-    """Кнопка старого образца — карточка с рядом выдачи."""
-    await friend_open(cb, callback_data, client, services)
-
-
-@router.callback_query(FriendCB.filter(F.action.in_(kb.GEN_ACTIONS)))
-async def friend_gen(cb: CallbackQuery, callback_data: FriendCB, client, services):
-    """Ссылка/QR/файл. device_id=0 — с главного экрана: одно устройство —
-    сразу выдача, несколько — выбор."""
-    devs = await _held(services, client)
-    if not callback_data.device_id:
-        if not devs:
-            await cb.answer(texts.GUEST_NO_DEVICES_TOAST, show_alert=True)
-            return
-        if len(devs) > 1:
-            from awgbot.bot import paging
-            await edit(cb, kb.PICK_DEVICE_PROMPT[callback_data.action],
-                       kb.guest_pick_device(devs, callback_data.action,
-                                            page=paging.page_of(cb.message.chat.id, "gpick")))
-            await cb.answer()
-            return
-        dev = devs[0]
-    else:
-        dev = next((d for d in devs if d.id == callback_data.device_id), None)
-        if dev is None:
-            await cb.answer(ui.Toast.no_device, show_alert=True)
-            return
-    kind = kb.gen_kind(callback_data.action)
-    await drop_message(cb, services)
-    try:
-        await send_device_config(cb.message, services, dev, kind, finisher=kb.friend_finisher())
-    except (ServiceError, AwgError) as e:              # AwgError — сбой сервера AWG, не отказ по условию
-        await cb.message.answer(texts.issue_failed(e))
-        await show_guest_main(cb.message, services, client)
-    await cb.answer()
-
-
-# ── блокировка своим битом (с подтверждением) ────────────────────────────────
-
-@router.callback_query(BlockCB.filter(F.action == "menu_block"))
-async def friend_block_ask(cb: CallbackQuery, callback_data: BlockCB, client, services):
-    dev = await _held(services, client, callback_data.ref) if callback_data.target == "dev" else None
-    if dev is None:
-        await cb.answer(ui.Toast.no_device, show_alert=True)
-        return
-    await edit(cb, texts.block_device_ask(dev.name, owner=texts.owner_link(dev)),
-               kb.block_device_confirm(dev.id, guest=True))
-    await cb.answer()
-
-
-@router.callback_query(BlockCB.filter(F.action == "block"))
-async def friend_block_do(cb: CallbackQuery, callback_data: BlockCB, client, services):
-    dev = await _held(services, client, callback_data.ref) if callback_data.target == "dev" else None
-    if dev is None:
-        await cb.answer(ui.Toast.no_device, show_alert=True)
-        return
-    await devcore.block_device(cb, services, dev, lambda d: card_payload(services, d))
-
-
-@router.callback_query(BlockCB.filter(F.action == "menu_unblock"))
-async def friend_unblock(cb: CallbackQuery, callback_data: BlockCB, client, services):
-    dev = await _held(services, client, callback_data.ref) if callback_data.target == "dev" else None
-    if dev is None:
-        await cb.answer(ui.Toast.no_device, show_alert=True)
-        return
-    await devcore.unblock_device(cb, services, dev, lambda d: card_payload(services, d))
-
-
-# ── удаление переданного устройства держателем ──────────────────────────────
-
-@router.callback_query(DelDeviceCB.filter(F.stage == "ask"))
-async def friend_delete_ask(cb: CallbackQuery, callback_data: DelDeviceCB, client, services):
-    devs = await _held(services, client)
-    dev = next((d for d in devs if d.id == callback_data.device_id), None)
-    if dev is None:
-        await cb.answer(ui.Toast.no_device, show_alert=True)
-        return
-    # единственное — предупреждение: новое гостю только по новому приглашению
-    await edit(cb, texts.device_delete_ask(dev, held=True, only=len(devs) == 1),
-               kb.confirm_delete_device(dev.id, guest=True))
-    await cb.answer()
-
-
-@router.callback_query(DelDeviceCB.filter(F.stage == "confirm"))
-async def friend_delete_confirm(cb: CallbackQuery, callback_data: DelDeviceCB, client, services):
-    dev = await _held(services, client, callback_data.device_id)
-    if dev is None:
-        await cb.answer(ui.Toast.no_device, show_alert=True)
-        return
-    if not await devcore.delete_by_holder(cb, services, dev):
-        return
-    from awgbot.bot import screens
-    # итог первой строкой: «📱 Устройства», как у пользователя; удалили последнее — главная
-    if await _held(services, client):
-        text, markup = await devices_payload(services, client, cb.message.chat.id)
-    else:
-        text, markup = await guest_main_payload(services, client)
-    await edit(cb, screens.with_note(text, texts.device_removed(dev.name)), markup)
+# экраны и действия над агентом — в прежнем порядке регистрации (handlers/holder.py)
+router.message.register(friend_start, CommandStart())
+router.callback_query.register(friend_refresh, FriendCB.filter(F.action == "refresh"))
+router.callback_query.register(friend_list, FriendCB.filter(F.action == "list"))
+router.callback_query.register(friend_open, FriendCB.filter(F.action == "open"))
+router.callback_query.register(friend_connect_menu, FriendCB.filter(F.action == "connect_menu"))
+router.callback_query.register(friend_gen, FriendCB.filter(F.action.in_(kb.GEN_ACTIONS)))
+router.callback_query.register(friend_block_ask, BlockCB.filter(F.action == "menu_block"))
+router.callback_query.register(friend_block_do, BlockCB.filter(F.action == "block"))
+router.callback_query.register(friend_unblock, BlockCB.filter(F.action == "menu_unblock"))
+router.callback_query.register(friend_delete_ask, DelDeviceCB.filter(F.stage == "ask"))
+router.callback_query.register(friend_delete_confirm, DelDeviceCB.filter(F.stage == "confirm"))
 
 
 # ── помощь: те же гайды, что у пользователя (handlers/guide.py) ──────────────
@@ -254,5 +128,7 @@ async def friend_help(cb: CallbackQuery):
     await cb.answer()
 
 
-__all__ = ["router", "show_guest_main", "guest_main_payload", "devices_payload", "card_payload",
-           "held_one"]
+__all__ = ["router", "guest_main_payload", "devices_payload", "card_payload", "held_one", "friend_start_with_code",
+           "friend_code", "friend_help", "friend_start", "friend_refresh", "friend_list", "friend_open",
+           "friend_connect_menu", "friend_gen", "friend_block_ask", "friend_block_do", "friend_unblock",
+           "friend_delete_ask", "friend_delete_confirm"]

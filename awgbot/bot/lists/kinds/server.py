@@ -13,9 +13,16 @@ ADMIN = ("admin",)
 
 
 async def fwunres(services, ref: int, key: str, chat_id: int) -> View | None:
+    """Имена списка входа, которые не резолвятся, — весь список. Читает модуль фильтра агента
+    (`firewall.state`, тот же ответ, что у раздела); вне события (вид позван напрямую) и у сборки без
+    фильтра входа — прежнее чтение."""
+    from awgbot.bot.screens import firewall as fws
     from awgbot.bot.texts.fmt import _e
-    st = await call(services.firewall_screen)
-    names = list(st.get("unresolved") or [])
+    agent = fws.agent_of_event()
+    if agent is not None:
+        names = [str(n) for n in (await agent.firewall.state()).unresolved]
+    else:
+        names = list((await call(services.firewall_screen)).get("unresolved") or [])
     return View(title=tl.FWUNRES_TITLE, rows=[f"<code>{_e(n)}</code>" for n in names],
                 count=str(len(names)) if names else "", empty=tl.UNRES_EMPTY, back=ui.back(SetCB(sec="fw")))
 

@@ -253,18 +253,20 @@ class Users:
             self._store.name_put(profile, name)
             return self._profile(self._must(profile), self._admin_id())
 
-    def limit_put(self, profile: ProfileId, device_limit: DeviceLimit, notify: bool = False) -> Profile:
+    def limit_put(self, profile: ProfileId, device_limit: DeviceLimit, notify: bool = False,
+                  plain: bool = False) -> Profile:
         with self._store.tx(immediate=True):
             before = self._must(profile)
             self._store.limit_put(profile, device_limit)
             after = self._profile(self._must(profile), self._admin_id())
         if notify and int(before["device_limit"]) != int(device_limit):
-            self._limit_said(profile, str(before["name"]), int(before["device_limit"]), int(device_limit))
+            self._limit_said(profile, str(before["name"]), int(before["device_limit"]), int(device_limit), plain)
         return after
 
-    def _limit_said(self, profile: ProfileId, name: str, before: int, after: int) -> None:
+    def _limit_said(self, profile: ProfileId, name: str, before: int, after: int, plain: bool) -> None:
         """«Изменено число мест» владельцу — после записи; профиль администратора правку видит
-        на экране, у кого аккаунта в чате нет — тому и прежде не писали."""
+        на экране, у кого аккаунта в чате нет — тому и прежде не писали. `plain` — без кнопки
+        «💳 Подписка»: место добавлено под новое устройство, а не правкой условий."""
         people, events = self._people, self._events
         if people is None or events is None or people.admin(profile):
             return
@@ -272,7 +274,8 @@ class Users:
         if to is None:
             return
         events.emit(ev.evt_profile_terms_changed, "device_limit",
-                    {"profile": {"id": int(profile), "name": name}, "before": before, "after": after}, to=[to])
+                    {"profile": {"id": int(profile), "name": name}, "before": before, "after": after}, to=[to],
+                    actions=[] if plain else None)
 
     def remove(self, profile: ProfileId) -> Removed:
         with self._store.snapshot():

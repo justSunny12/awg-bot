@@ -60,6 +60,7 @@ from awgbot.agent.slots.wire import Wire as SlotsWire
 from awgbot.agent.sshaccess import ops as sshaccess_ops
 from awgbot.agent.subscription import ops as subscription_ops
 from awgbot.agent.subscription.model import Kind as PeriodKind
+from awgbot.agent.subscription.model import Sub
 from awgbot.agent.traffic import ops as traffic_ops
 from awgbot.agent.updates import ops as updates_ops
 from awgbot.agent.updates.copyrel import ops as copyrel_ops
@@ -362,7 +363,7 @@ class Agent:
                                     actor=actor, events=self.events, people=people)
         self.devices: Final = Devices(kernel, clock=clock, identity=self.identity, users=self.users,
                                       blocks=self.blocks, ports=devices, actor=actor, events=self.events,
-                                      people=people, who=who or self.access.whoami)
+                                      people=people, who=who or self.access.whoami, subscription=self._sub_of)
         self.configs: Final = configs_ops.Configs(devices=self.devices, params=params, site=site,
                                                   admin_dns=admin_dns, lan=lan, admin_profile=admin_profile,
                                                   guest=guest)
@@ -438,6 +439,13 @@ class Agent:
         if step is None:                    # набор получает шаг сервера только вместе с его портами
             raise RuntimeError("updates_server is not assembled")
         return step
+
+    def _sub_of(self, profile: ProfileId) -> Sub:
+        """Подписка профиля для модуля устройств — модулем подписок: он собирается позже."""
+        found = self.subscription
+        if found is None:
+            raise RuntimeError("модуля подписок в сборке нет — подписку владельца не прочитать")
+        return found.get(profile)
 
     def _complete_profile(self, claimed: Claimed) -> Callable[[], None] | None:
         # держатель становится владельцем: переданные ему устройства переезжают в его профиль, и

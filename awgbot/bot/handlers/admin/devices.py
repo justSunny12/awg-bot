@@ -1,8 +1,8 @@
 """
 handlers/admin/devices.py — устройства глазами администратора, что ещё строит прежний слой:
-старая «Выдать конфиг» (карточка профиля — прежним слоем), прежние сборки «📱 Мои устройства» и
-карточки устройства (реестр экранов вне события, ручные блокировки) и приёмник ввода лимита
-«✏️ Другое» прежнего слоя (его зовёт приёмник правки профиля).
+прежние сборки «📱 Мои устройства» и карточки устройства (реестр экранов вне события, ручные
+блокировки). Старая «Выдать конфиг» — здесь же, на прежнем месте регистрации, но ведёт на карточку
+профиля над клиентом агента.
 
 Новое устройство профилю и место под него, перенос в другой профиль и удаление — над клиентом
 агента в handlers/admin/devacts.py, экраны и прочие действия — в handlers/admin/devcards.py (их
@@ -15,12 +15,11 @@ from awgbot.bot import keyboards as kb
 from awgbot.bot import texts
 from aiogram import F, Router
 from aiogram.fsm.context import FSMContext
-from aiogram.types import CallbackQuery, Message
+from aiogram.types import CallbackQuery
 
 from awgbot.bot.callbacks import ClientCB, Menu
-from awgbot.bot.handlers.common import call, back_to_context, reask
+from awgbot.bot.handlers.common import call
 from awgbot.bot.handlers.admin.panel import _bot
-from awgbot.bot.handlers import devcore
 
 router = Router(name="admin.devices")
 
@@ -43,7 +42,7 @@ async def my_devices_parts(services, chat_id: int = 0):
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Карточка устройства: прежняя сборка; старая «Выдать конфиг»
+# Карточка устройства: прежняя сборка; старая «Выдать конфиг» — карточка профиля над агентом
 # ─────────────────────────────────────────────────────────────────────────────
 
 async def _back_target(services, dev) -> str:
@@ -81,27 +80,7 @@ async def device_card_parts(services, dev, chat_id: int | None = None):
 
 
 @router.callback_query(ClientCB.filter(F.action == "gen_for"))
-async def admin_gen_for(cb: CallbackQuery, callback_data: ClientCB, services, state: FSMContext):
-    """Кнопка старого образца «Выдать конфиг» — карточка профиля."""
-    from awgbot.bot.handlers.admin.clients import client_open
-    await client_open(cb, callback_data, services, state)
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Лимит устройства: приёмник ввода прежнего слоя
-# ─────────────────────────────────────────────────────────────────────────────
-
-async def apply_device_limit_typed(message: Message, services, state: FSMContext, data: dict,
-                                   gb_value: int) -> None:
-    """Ввод «✏️ Другое» для лимита устройства (общий приёмник — в admin/clients/edit.py)."""
-    dev = await call(services.db.get_device, data.get("dev_ref"))
-    if dev is None:
-        await state.clear()
-        await back_to_context(message, services, {}, "admin")
-        return
-    note, ok = await devcore.apply_device_limit(services, dev, gb_value)
-    if not ok:
-        await reask(message, services, state, note)
-        return
-    await state.clear()
-    await back_to_context(message, services, data, "admin", note=note)
+async def admin_gen_for(cb: CallbackQuery, callback_data: ClientCB, agent, state: FSMContext):
+    """Кнопка старого образца «Выдать конфиг» — карточка профиля (над клиентом агента)."""
+    from awgbot.bot.handlers.admin.clients import profile_open
+    await profile_open(cb, callback_data, agent, state)

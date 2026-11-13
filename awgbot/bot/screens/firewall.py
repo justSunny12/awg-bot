@@ -16,18 +16,20 @@
 
 Адрес в список («➕ Адрес») добавляет модуль фильтра (`allow_add`): он же разбирает каждую запись и
 отказывает на первой негодной, перевыставляет таблицу и даёт слово шлюзам. Бот только делит ввод на
-записи и сверяет то, чего договор не несёт: пустой ввод (слова прежние) и запись длиннее предела
-договора — её разбирает сам тем же разбором, что модуль, чтобы назвать её прежними словами.
+записи и сверяет то, чего договор не несёт: пустой ввод (слова прежние), записей больше, чем договор
+берёт за раз (переспрос «пришли частями»), и запись длиннее предела договора — её разбирает сам тем
+же разбором, что модуль, чтобы назвать её прежними словами.
 """
 from __future__ import annotations
 
 import logging
 from typing import Any, Final
 
-from awgbot.agent.firewall.model import Added, FwState
+from awgbot.agent.firewall.model import Added, Entries, Entry, FwState
 from awgbot.agent.sshaccess.model import PortFact, SshdOwner
 from awgbot.bot import keyboards as kb
 from awgbot.bot import paging, texts
+from awgbot.bot.inputs import ceiling
 from awgbot.bot.screens import bridge
 from awgbot.bot.texts.refusals import firewall as words
 from awgbot.common.nets import classify
@@ -37,8 +39,14 @@ log = logging.getLogger("awgbot.bot.screens.firewall")
 
 MODULES: Final = frozenset({"firewall", "sshaccess"})   # без них (гостевой экземпляр) раздела нет
 SCREEN: Final = "fw"                                     # имя списка адресов у листания
-ENTRY_MAX: Final = 253                                   # запись списка входа — предел договора (`Entry`)
+ENTRY_MAX: Final = ceiling(Entry)                        # запись списка входа — предел договора
+ENTRIES_MAX: Final = ceiling(Entries)                    # записей за один ввод — предел договора
 EMPTY: Final = "пусто: жду адрес, подсеть или имя"
+
+
+def too_many(limit: int) -> str:
+    """Записей в одном вводе больше, чем договор берёт за раз."""
+    return f"за один раз — не больше {limit} записей: пришли список частями"
 
 
 async def bot_name(bot: Any) -> str:
@@ -119,6 +127,8 @@ def input_problem(entries: list[str]) -> str | None:
     """Что с вводом не так до обращения к агенту (простой текст) или `None` (см. шапку)."""
     if not entries:
         return EMPTY
+    if len(entries) > ENTRIES_MAX:
+        return too_many(ENTRIES_MAX)
     if any(len(e) > ENTRY_MAX for e in entries):
         # длиннее предела договора — разбор здесь, по порядку ввода: первая негодная — прежними словами
         for e in entries:
@@ -140,5 +150,5 @@ async def allow_add(agent: Any, entries: list[str]) -> list[str]:
     return list(got.entries)
 
 
-__all__ = ["EMPTY", "ENTRY_MAX", "MODULES", "agent_of_event", "allow_add", "bot_name", "compose", "entries_of",
-           "input_problem", "parts", "screen", "view"]
+__all__ = ["EMPTY", "ENTRIES_MAX", "ENTRY_MAX", "MODULES", "agent_of_event", "allow_add", "bot_name", "compose",
+           "entries_of", "input_problem", "parts", "screen", "too_many", "view"]

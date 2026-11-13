@@ -16,17 +16,22 @@ from __future__ import annotations
 from aiogram.fsm.context import FSMContext
 from aiogram.types import Message
 
+from awgbot.agent.notify.mail.model import Host, Password
 from awgbot.bot import store
 from awgbot.bot import texts
 from awgbot.bot.handlers.common import call, ask_next
-from awgbot.bot.inputs import PORT_MAX, parse_uint
+from awgbot.bot.inputs import PORT_MAX, ceiling, parse_uint
 from awgbot.bot.states import EmailSetup
 from awgbot.infra import mail
+
+# пределы договора модуля почты: длиннее агент ящик не примет — переспрос словами шага, а не отказ
+HOST_MAX = ceiling(Host)
+PASSWORD_MAX = ceiling(Password)
 
 
 def _host_ok(v: str) -> bool:
     v = v.strip()
-    return bool(v) and " " not in v and "." in v
+    return bool(v) and " " not in v and "." in v and len(v) <= HOST_MAX
 
 
 def _host_port(v: str) -> tuple[str, int] | None:
@@ -158,6 +163,10 @@ def register(router, *, cancel_kb, done) -> dict:
             pass
         if not pw:
             await ask_next(message, services, state, "⚠️ Пароль пустой. Пришли пароль ещё раз", cancel_kb())
+            return
+        if len(pw) > PASSWORD_MAX:
+            await ask_next(message, services, state,
+                           f"⚠️ Пароль длиннее {PASSWORD_MAX} знаков. Пришли пароль ещё раз", cancel_kb())
             return
         await _finish(message, state, services, pw)
 

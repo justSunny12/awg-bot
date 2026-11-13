@@ -260,13 +260,15 @@ def _owner_blocked(services, cid):
 
 
 def _guest_gen_fails(services, mp):
-    """Гость с одним устройством; выдача отказала (ServiceError — как в бою, когда устройство удалили в другом окне)."""
-    from awgbot.domain.services import ServiceError
+    """Гость с одним устройством; выдача отказала (модуль конфигов: устройства нет — как в бою,
+    когда устройство удалили в другом окне)."""
+    from awgbot.agent.configs.model import NO_DEVICE
+    from awgbot.proto.errors import ApiError
 
-    def boom(device_id, **kw):
-        raise ServiceError("Устройство не найдено")
+    def boom(device):
+        raise ApiError("failed", {"why": NO_DEVICE})
     who = G1(services)
-    mp.setattr(services, "generate_config", boom)
+    mp.setattr(services.agent.configs, "of_device", boom)
     return who
 
 

@@ -96,11 +96,13 @@ class Api(Protocol):
         """Переименовать профиль. Нет его — `failed{why: no_profile}`."""
 
     @act
-    def limit_put(self, profile: ProfileId, device_limit: DeviceLimit, notify: bool = False) -> Profile:
+    def limit_put(self, profile: ProfileId, device_limit: DeviceLimit, notify: bool = False,
+                  plain: bool = False) -> Profile:
         """Число мест под устройства; меньше занятого — можно: лишние
         устройства остаются, новые не добавить. `notify` — сказать владельцу о
         смене числа (событием, если число изменилось, у профиля есть аккаунт
-        в чате и это не профиль администратора)."""
+        в чате и это не профиль администратора). `plain` — то же слово без кнопки
+        «💳 Подписка» (место добавлено под новое устройство, а не правкой условий)."""
 
     @act
     def remove(self, profile: ProfileId) -> Removed:

@@ -36,7 +36,7 @@ from awgbot.bot.handlers.admin.panel import (
     admin_start, admin_document, admin_expiring, admin_traffic_profiles, admin_online,
     unassigned_list, admin_main_menu, refresh_status, parse_link)
 from awgbot.bot.handlers.admin.clients import (
-    clients_list, client_open, client_edit, add_client_start, add_client_name, add_client_limit,
+    clients_list, profile_open, client_edit, add_client_start, add_client_name, add_client_limit,
     add_client_traffic, add_client_period, add_client_devs_preset, add_client_traffic_preset,
     edit_name_start, edit_name_apply, edit_limit_start, edit_limit_preset, edit_limit_apply,
     edit_client_traffic_start, edit_traffic_preset, edit_traffic_apply, regen_invite,
@@ -80,7 +80,7 @@ __all__ = [
     "router", "_panel_parts", "restore_panel_after_restart", "parse_link",
     "admin_start", "admin_document", "admin_expiring", "admin_traffic_profiles", "admin_online",
     "unassigned_list", "admin_main_menu", "refresh_status",
-    "clients_list", "client_open", "client_edit", "add_client_start", "add_client_name",
+    "clients_list", "profile_open", "client_edit", "add_client_start", "add_client_name",
     "add_client_limit", "add_client_traffic", "add_client_period", "add_client_devs_preset",
     "add_client_traffic_preset", "edit_name_start", "edit_name_apply", "edit_limit_start",
     "edit_limit_preset", "edit_limit_apply", "edit_client_traffic_start", "edit_traffic_preset",

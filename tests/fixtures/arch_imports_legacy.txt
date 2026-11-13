@@ -13,11 +13,7 @@ awgbot.bot.handlers.admin.panel -> awgbot.util.listlink
 awgbot.bot.handlers.admin.panel -> awgbot.util.timeutil
 awgbot.bot.handlers.client.main -> awgbot.util.listlink
 awgbot.bot.handlers.common -> awgbot.util.qrgen
-awgbot.bot.handlers.devcore -> awgbot.agent.blocks
-awgbot.bot.handlers.devcore -> awgbot.domain.services
 awgbot.bot.handlers.fleet -> awgbot.runtime.linkserver.upd
-awgbot.bot.handlers.friend -> awgbot.domain.services
-awgbot.bot.handlers.friend -> awgbot.infra.awg
 awgbot.bot.handlers.gateway.access -> awgbot.domain.services
 awgbot.bot.handlers.gateway.access -> awgbot.runtime.linkclient
 awgbot.bot.handlers.gateway.ask -> awgbot.runtime.linkclient

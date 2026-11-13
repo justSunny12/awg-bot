@@ -72,7 +72,7 @@ class Api(Protocol):
         «снята администратором»). Периодный трафик обнуляется (модуль трафика),
         месячный — нет. Истёкшей подписке снимается причина `expiry`. `owner=False`
         — владельцу о продлении не говорить (держателям — как всегда). Вида нет в
-        настройках — `failed{why: kind}`."""
+        настройках — `failed{why: kind, kind}`."""
 
     @act
     def dates_put(self, profile: ProfileId, start: Moment, end: Moment | None, owner: bool = True,

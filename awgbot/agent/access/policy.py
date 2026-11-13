@@ -114,6 +114,8 @@ POLICY: Final[Mapping[str, Rule]] = {
     "devices.handover_regenerate": Rule(roles=USERS, owning="owned", arg="device", target="device"),
     # кто владелец и держатель — назвать их человеку: тем, кто устройство видит
     "devices.parties": Rule(roles=HANDS, owning="device", arg="device"),
+    # закрыт ли профиль владельца и работает ли его подписка — главная держателя
+    "devices.donor": Rule(roles=HANDS, owning="device", arg="device"),
     "devices.mask_put": _OWN,
     "devices.lost": _OWN,
     "devices.quarantine": _OWN,

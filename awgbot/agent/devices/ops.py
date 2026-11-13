@@ -27,6 +27,7 @@ from typing import Callable, Final
 from awgbot.agent.access.model import DeviceId, ProfileId, Who
 from awgbot.agent.blocks.model import Reasons, mask_of, reasons_of
 from awgbot.agent.devices import _handover, _rekey, _say
+from awgbot.agent.devices.held.model import Donor
 from awgbot.agent.devices._ports import (Blocks, Gateways, Host, Migration, Mutations, Pool, Ports, Refused, Routing,
                                          Rows, Taken, Users)
 from awgbot.agent.devices.model import (ADDRESS_BUSY, CORE, GATEWAY, NO_DEVICE, NO_SEAT, RESTART_PENDING, Device,
@@ -39,6 +40,7 @@ from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.actor import call_actor
 from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.kernel.events import Emitter
+from awgbot.agent.subscription.model import Sub
 from awgbot.agent.users.api import People
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Addr4, IfName, Moment, Page, WgKey
@@ -63,13 +65,15 @@ def failed(why: str, **data: object) -> ApiError:
 class Devices:
     def __init__(self, kernel: Kernel, *, clock: Clock, identity: identity_api.Api, users: Users, blocks: Blocks,
                  ports: Ports, actor: Callable[[], str | None] = call_actor, events: Emitter | None = None,
-                 people: People | None = None, who: Callable[[], Who] | None = None) -> None:
+                 people: People | None = None, who: Callable[[], Who] | None = None,
+                 subscription: Callable[[ProfileId], Sub] | None = None) -> None:
         """`identity` — коды передачи и участники; `users` — профили; `blocks` —
         причины блокировки нового и переведённого устройства; `ports` — служба хоста и соседи,
         которые ещё не переехали (их описание — у классов портов). `events` и `people` —
         куда и кому говорить; сборка без них людям не говорит. `who` — кто действует в этом
         вызове (модуль прав): по нему решается, кто снял устройство; не назван — как
-        администратор."""
+        администратор. `subscription` — подписка профиля (модуль подписок): по ней держателю
+        видно, работает ли подписка владельца (`donor`)."""
         self._store: Final = Store(kernel)
         self._clock: Final = clock
         self._identity: Final = identity
@@ -78,6 +82,7 @@ class Devices:
         self._p: Final = ports
         self._actor: Final = actor
         self._who: Final = who
+        self._subscription: Final = subscription
         self._say: Final = _say.Say(events, people)
 
     # ── строки — в типы договора ─────────────────────────────────────────────
@@ -159,6 +164,18 @@ class Devices:
             return Parties(device=int(row["id"]), owner=self._party(int(row["client_id"])),
                            holder=None if holder is None else self._party(int(holder)))
 
+    def donor(self, device: DeviceId) -> Donor:
+        row = self._store.get(device)
+        if row is None:
+            raise failed(NO_DEVICE)
+        sub_of = self._subscription
+        if sub_of is None:
+            raise RuntimeError("модуля подписок в сборке нет — подписку владельца не прочитать")
+        owner = self._users.get(int(row["client_id"]))
+        sub = sub_of(owner.id)
+        return Donor(profile=owner.id, name=owner.name, blocked=list(owner.blocked), status=sub.status, end=sub.end,
+                     pause=sub.pause.mode if sub.pause is not None else None)
+
     def _party(self, profile: ProfileId) -> Party:
         """Сторона — профилем и привязками его участника; участника нет (приглашение не
         предъявлено, служебный профиль) или его уже не найти — без привязок."""
@@ -202,7 +219,7 @@ class Devices:
                 return Addr4(candidate)
         raise RuntimeError("Пул IP исчерпан")
 
-    def add(self, profile: ProfileId, name: Name) -> Device:
+    def add(self, profile: ProfileId, name: Name, notify: bool = False) -> Device:
         prof = self._users.get(profile)                  # профиля нет — его отказ `no_profile`
         if self._p.migration.restart_pending():
             # до перезапуска настройки — от погашенного интерфейса: устройство
@@ -266,7 +283,19 @@ class Devices:
         if prof.admin:
             # устройство администратора: SSH к хосту и записи резолвера — сразу (см. порт)
             self._p.admin_added()
-        return self.get(shown)
+        got = self.get(shown)
+        if notify and not prof.service and self._by_admin():
+            # предел — прочитанный до добавления: отказ чтения после него обернулся бы отказом сделанного
+            self._say.added(profile, {"id": int(got.id), "name": str(got.name)}, self.seats(profile),
+                            int(prof.device_limit))
+        return got
+
+    def _by_admin(self) -> bool:
+        """Действует администратор (или свой процесс, или сборка без модуля прав) — как у снятия:
+        слово владельцу «администратор добавил» говорит только он."""
+        if self._who is None or self._actor() is None:
+            return True
+        return "admin" in self._who().roles
 
     def remove(self, device: DeviceId, notify: bool = False) -> Removed:
         row = self._store.get(device) if notify else None

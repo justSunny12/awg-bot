@@ -3,19 +3,14 @@
 
 Обработчики списка и карточки — над агентом (cards.py). Здесь остаются сборки прежнего слоя для реестра
 экранов вне события (обработчик позван напрямую, восстановление после перезапуска — клиента агента в
-данных нет) и `client_open` — карточка для кнопки старого образца «Выдать конфиг»
-(handlers/admin/devices.py, прежний слой): сам он больше не регистрируется."""
+данных нет)."""
 from __future__ import annotations
 
 from awgbot.common import config
 from awgbot.bot import keyboards as kb
-from awgbot.bot import ui
 from awgbot.bot import texts
 from aiogram import Router
-from aiogram.fsm.context import FSMContext
-from aiogram.types import CallbackQuery
-from awgbot.bot.callbacks import ClientCB
-from awgbot.bot.handlers.common import call, edit
+from awgbot.bot.handlers.common import call
 from awgbot.bot.handlers.admin.panel import _bot
 
 
@@ -52,25 +47,3 @@ async def client_edit_parts(services, client_id: int):
     if client is None:
         return None
     return texts.client_edit_text(client), kb.client_edit_kb(client_id)
-
-
-async def _show_client_card(cb: CallbackQuery, services, client_id: int, *, answer: bool = True):
-    parts = await client_card_parts(services, client_id)
-    if parts is None:
-        client = await call(services.db.get_client, client_id)
-        if client is not None and client.tg_id == config.ADMIN_ID:
-            from awgbot.bot.handlers.admin import panel      # профиль админа — главная
-            await edit(cb, *await panel._panel_parts(services))
-            if answer:
-                await cb.answer()
-            return
-        await cb.answer(ui.Toast.no_profile, show_alert=True)   # единственный ответ: иначе alert теряется
-        return
-    await edit(cb, *parts)
-    if answer:                                 # answer=False — вызывающий ответит своей всплывашкой
-        await cb.answer()
-
-
-async def client_open(cb: CallbackQuery, callback_data: ClientCB, services, state: FSMContext):
-    await state.clear()
-    await _show_client_card(cb, services, callback_data.client_id)

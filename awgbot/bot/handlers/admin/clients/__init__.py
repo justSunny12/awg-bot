@@ -17,7 +17,7 @@ renew — продление и снятие паузы (запись). Роут
 """
 from __future__ import annotations
 
-from .card import router, clients_screen, client_card_parts, client_edit_parts, _show_client_card, client_open
+from .card import router, clients_screen, client_card_parts, client_edit_parts
 from .cards import clients_list, profile_open
 from .views import (
     client_edit, edit_name_start, edit_limit_start, edit_client_traffic_start, edit_period_start,
@@ -37,7 +37,7 @@ from .extend import extend_screen
 from .renew import extend_period_chosen, _do_extend, admin_resume_pause_yes
 
 __all__ = ["router", "clients_screen", "clients_list", "client_card_parts", "client_edit_parts",
-    "_show_client_card", "client_open", "profile_open", "client_edit", "add_client_start", "add_client_name",
+    "profile_open", "client_edit", "add_client_start", "add_client_name",
     "add_client_devs_preset", "_devs_chosen", "add_client_limit", "add_client_traffic_preset",
     "_traffic_chosen", "add_client_traffic", "add_client_period", "_invite_menu",
     "_client_or_alert", "edit_name_start", "edit_name_apply", "edit_limit_start",

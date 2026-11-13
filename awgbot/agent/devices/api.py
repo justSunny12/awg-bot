@@ -20,6 +20,7 @@ from typing import Protocol
 
 from awgbot.agent.access.model import DeviceId, ProfileId
 from awgbot.agent.blocks.model import Reasons
+from awgbot.agent.devices.held.model import Donor
 from awgbot.agent.devices.model import Device, Devices, Moved, Name, Owners, Parties, Removed, Secret, Wires
 from awgbot.agent.identity.model import Claimed, Issued
 from awgbot.proto.ops import act, read
@@ -58,6 +59,12 @@ class Api(Protocol):
         привязки участника. Устройства нет — `failed{why: no_device}`."""
 
     @read
+    def donor(self, device: DeviceId) -> Donor:
+        """Владелец устройства глазами держателя: закрыт ли его профиль и почему, статус подписки,
+        конец периода и вид идущей приостановки — ровно то, что держатель видит на главной.
+        Устройства нет — `failed{why: no_device}`."""
+
+    @read
     def wire(self) -> Wires:
         """Все устройства, какими их знает ядро, двойники тоже, — для сверки пиров."""
 
@@ -67,7 +74,7 @@ class Api(Protocol):
 
     # ── действия ─────────────────────────────────────────────────────────────
     @act
-    def add(self, profile: ProfileId, name: Name) -> Device:
+    def add(self, profile: ProfileId, name: Name, notify: bool = False) -> Device:
         """Завести устройство: ключи, свободный адрес, запись, пир.
 
         Нет профиля — `failed{why: no_profile}`; мест нет — `failed{why:
@@ -75,7 +82,11 @@ class Api(Protocol):
         ждёт перезапуска — `failed{why: restart_pending}`; ядро не приняло пир —
         запись убрана, `failed{why: core}`. Новое устройство получает причины
         блокировки профиля и доступ через шлюзы, если он профилю разрешён. В
-        окне переезда заводится парой; ответ — то, конфиг которого выдают."""
+        окне переезда заводится парой; ответ — то, конфиг которого выдают.
+        `notify` — когда заводит администратор (по актору вызова; вызов без актора —
+        как администратор), сказать владельцу профиля «администратор добавил устройство»
+        с местами после добавления (событием; профилю администратора и служебному — нет,
+        владельцу без аккаунта в чате — тоже)."""
 
     @act
     def remove(self, device: DeviceId, notify: bool = False) -> Removed:

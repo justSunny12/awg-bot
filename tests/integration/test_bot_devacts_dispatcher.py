@@ -83,13 +83,30 @@ async def test_the_admin_removes_over_the_agent_and_the_holder_hears_by_an_event
     assert (e.variant, e.role) == ("by_admin", "holder")
 
 
-async def test_the_seat_for_a_new_device_is_an_agent_action_and_the_owner_is_told_once(services, world):
+async def test_the_seat_for_a_new_device_is_an_agent_action_and_the_owner_hears_by_an_event(services, world):
     _owner, target, _laptop = world
     chat = Chat(dispatcher_of("client", services), ADMIN)
     await chat.press(ClientCB(action="add_device_slot", client_id=target.id))
     assert services.db.get_client(target.id).device_limit == 2
     assert _journal(services) == [(f"telegram:{ADMIN}", "users.limit_put", f"profile:{target.id}", "ok")]
-    assert len(_sent_to(chat, TARGET)) == 1
+    [e] = eventkit.queued(services, ev.evt_profile_terms_changed)
+    assert (e.variant, e.role, e.fields["before"], e.fields["after"], tuple(e.actions)) == (
+        "device_limit", "user", 1, 2, ())          # место под новое устройство — без кнопки подписки
+    assert not _sent_to(chat, TARGET), "бот пишет владельцу сам"
+
+
+async def test_a_new_device_from_the_admin_is_an_agent_action_and_the_owner_hears_by_an_event(
+        services, fake_awg, world):
+    owner, _target, _laptop = world                     # 1 из 3: место есть
+    chat = Chat(dispatcher_of("client", services), ADMIN)
+    await chat.press(ClientCB(action="add_device", client_id=owner.id))
+    await chat.say("DUMMY-tab")
+    [dev] = [d for d in services.db.list_devices(owner.id) if d.name == "DUMMY-tab"]
+    assert _journal(services) == [(f"telegram:{ADMIN}", "devices.add", f"profile:{owner.id}", "ok")]
+    [e] = eventkit.queued(services, ev.evt_device_added)
+    assert (e.variant, e.role, e.fields["device"], e.fields["used"], e.fields["limit"], tuple(e.actions)) == (
+        "by_admin", "user", {"id": dev.id, "name": "DUMMY-tab"}, 2, 3, ("open:device",))
+    assert not _sent_to(chat, OWNER), "бот пишет владельцу сам"
 
 
 async def test_the_holder_removes_the_held_device_and_the_owner_hears_by_an_event(services, fake_awg, world):

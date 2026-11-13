@@ -55,10 +55,17 @@ def _update(fields: Mapping[str, object]):
     return kb.update_notify("v" + version if isinstance(version, str) and version else "")
 
 
+def _device(fields: Mapping[str, object]):
+    """Новое устройство: ряд выдачи («🔗 Ссылка», «🔳 QR», «📄 Файл») с номером устройства из события,
+    «❓ Как подключить», «Скрыть»."""
+    return kb.added_by_admin(_ref(fields, "device"))
+
+
 # действие каталога → своя клавиатура, собранная из полей события (вместо «Скрыть» и кнопки действия)
 BUILT_ACTIONS: Final[Mapping[str, object]] = {
     "do:grace": _grace,
     "do:update": _update,
+    "open:device": _device,
 }
 
 
