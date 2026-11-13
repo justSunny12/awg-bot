@@ -15,7 +15,6 @@ from awgbot.agent.gw.lan.keys import (_LAN_CHANNEL_AT_KEY, _LAN_CHANNEL_CONFIRME
 from awgbot.agent.kernel.transit import Notification
 from awgbot.common import gwlink
 from awgbot.proto import events as ev
-from awgbot.render.gateway import own as _own_words
 
 if TYPE_CHECKING:
     from awgbot.agent.gw.lan.ops import Lan
@@ -128,10 +127,11 @@ def apply_lan_feeds(n: "Lan", digest: str, packed_b64: str) -> dict[str, Any]:
 
 
 def lan_lists_update(n: "Lan") -> list[Notification]:
-    """Задача планировщика: обновить списки; два провала подряд — замечание.
-    Пока фиды привозит канал — не ходит никуда: локальный адрес за фидами на
-    GitHub и в Google не ходит, это и есть смысл этапа 3. Канал замолчал —
-    задача сама вернётся к скачиванию."""
+    """Задача планировщика: обновить списки; два провала подряд — замечание
+    (событием очереди). Пока фиды привозит канал — не ходит никуда: локальный
+    адрес за фидами на GitHub и в Google не ходит, это и есть смысл этапа 3.
+    Канал замолчал — задача сама вернётся к скачиванию. Ответ — прежней формы,
+    пустой перечень: сказано событием."""
     h = n.p.hooks
     if not n.p.guard.lan_mode():
         return []
@@ -145,6 +145,5 @@ def lan_lists_update(n: "Lan") -> list[Notification]:
         return []
     log.warning("gateway: списки локальной сети не обновились: %s", tail)
     if fails == 2:
-        return [Notification(n.p.conf().admin_id, _own_words.transit_lists_failed(tail),
-                             critical=False, kind=ev.evt_gateway_transit_lists_failed)]
+        n.events.emit(ev.evt_gateway_transit_lists_failed, "", {"reason": str(tail or "")})
     return []

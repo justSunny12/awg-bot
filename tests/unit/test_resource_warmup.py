@@ -71,18 +71,30 @@ def test_the_snapshot_for_the_panel_and_the_channel_keeps_its_keys(monkeypatch):
 
 # ── шлюз ────────────────────────────────────────────────────────────────────
 
+class _Db(dict):
+    """Ключи состояния словарём: серии, которые монитор выпускает событиями, считает сам модуль."""
+
+    def get_state(self, key):
+        return self.get(key)
+
+    def set_state(self, key, value):
+        self[key] = value
+
+
 def _gw_tick(warmup: bool | None) -> list[str]:
-    """Ключи стриков одного такта шлюза; прогрев — отметка снимка этого такта."""
+    """Ключи стриков одного такта шлюза (серия линка — прежним шагом, прочие — по счётчику
+    в состоянии); прогрев — отметка снимка этого такта."""
     keys: list[str] = []
+    db = _Db()
     stub = types.SimpleNamespace(
-        link_ok=lambda st: True, _rf_note=lambda text: text,
+        link_ok=lambda st: True, _rf_note=lambda text: text, db=db,
         _streak_alert=lambda key, bad, streak, on, off, loud=True, critical=True: keys.append(key) or [])
     if warmup is not None:
         stub.__dict__["_cpu_warmup"] = warmup
-    st = GwStatus(link_up=True, handshake_age=1.0, cpu=99.0, ram=99.0, disk=99.0)
+    st = GwStatus(link_up=True, handshake_age=1.0, cpu=99.0, ram=99.0, disk=99.0, temp=50.0)
     MonitorMixin._tick_alerts(stub, st, 5)
     assert "_cpu_warmup" not in stub.__dict__, "отметка прогрева пережила свой такт"
-    return keys
+    return keys + [k.removeprefix("gwst_hi_") for k in db if k.startswith("gwst_hi_")]
 
 
 def test_the_gateway_warmup_tick_counts_no_host_resource():

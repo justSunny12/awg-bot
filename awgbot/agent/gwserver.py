@@ -84,8 +84,8 @@ class GwAgent:
         self.upd: Final = None if upd is None else upd_ops.Upd(clock=clock, ports=upd)
         self.report: Final = None if report is None else report_ops.Report(clock=clock, ports=report)
         self.host: Final = None if host is None else host_ops.Host(clock=clock, ports=host)
-        self.mon: Final = None if mon is None else mon_ops.Mon(clock=clock, ports=mon)
-        self.lan: Final = None if lan is None else lan_ops.Lan(clock=clock, ports=lan)
+        self.mon: Final = None if mon is None else mon_ops.Mon(clock=clock, ports=mon, events=self.events)
+        self.lan: Final = None if lan is None else lan_ops.Lan(clock=clock, ports=lan, events=self.events)
         self.own: Final = None if own is None else own_ops.Own(clock=clock, ports=own)
         self.svc: Final = None if svc is None else svc_ops.Svc(clock=clock, ports=svc)
         self.updates_self: Final = (None if updates_self is None else

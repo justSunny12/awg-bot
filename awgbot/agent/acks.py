@@ -58,7 +58,19 @@ def server(agent: "Agent") -> dict[str, AfterAck]:
 
 def gateway(agent: "GwAgent") -> dict[str, AfterAck]:
     """Действия сборки шлюза."""
-    return {}
+    table: dict[str, AfterAck] = {}
+    mon = agent.mon
+    if mon is not None:
+        # серии монитора: «взведено» — по доставке тревоги, снято — по доставке отбоя; серию
+        # называет событие (у шлюза без бота оба исполняются при выпуске — подтверждать некому)
+        def streak_armed(ev: Event) -> None:
+            mon.streak_told(ev.kind, ev.variant, True)
+
+        def streak_disarmed(ev: Event) -> None:
+            mon.streak_told(ev.kind, ev.variant, False)
+        table["gw.streak_armed"] = streak_armed
+        table["gw.streak_disarmed"] = streak_disarmed
+    return table
 
 
 def wire(events: Events, table: Mapping[str, AfterAck]) -> None:

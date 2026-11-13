@@ -22,7 +22,12 @@ class Alerts(Protocol):
     def streak(self, keys: tuple[str, str, str], bad: bool | None, streak: int, on_text: str, off_text: str, *,
                loud: bool, critical: bool, kind_on: str, kind_off: str, variant: str) -> list[Notification]:
         """Гистерезис по стрикам — общий с сервером: тревога после N плохих
-        замеров подряд, отбой после N хороших, «взведён» — по факту доставки."""
+        замеров подряд, отбой после N хороших, «взведён» — по факту доставки.
+        Прежним уведомлением — только серия линка (см. `_alerts.tick_alerts`)."""
+
+    def advance(self, hi: int, lo: int, bad: bool, armed: bool, streak: int) -> tuple[int, int, str | None]:
+        """Правило серий, общее с сервером: следующие счётчики плохих и хороших замеров и слово,
+        которое пора сказать, — `high`, `recovered` или `None`. Ключей состояния не трогает."""
 
 
 class Probe(Protocol):

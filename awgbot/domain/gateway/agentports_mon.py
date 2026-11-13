@@ -3,7 +3,8 @@ agentports_mon.py — порты монитора шлюза (`agent/gw/mon`) н
 
 Общие (шаги через объект сервисов, база, память, фасады хоста) — из
 `agentports_host.py`. Здесь — тревоги с гистерезисом (`domain/alerts` над
-базой сервисов), улики выхода наружу (`domain/evidence`), сборка снимка для
+базой сервисов — серия линка; правило серий без уведомления — для серий, которые
+монитор выпускает событиями), улики выхода наружу (`domain/evidence`), сборка снимка для
 канала (`domain/gwsnapshot`: она читает хост, и её подменяют тесты),
 месячный накопитель, имя бота шлюза (его ставит на объект сервисов вход
 процесса — читается при каждом обращении) и сторона резерва: её миксина у
@@ -22,6 +23,13 @@ class Alerts:
         from awgbot.domain import alerts
         return alerts.streak_alert(self._s.db, keys, bad, streak, on_text, off_text, loud=loud, critical=critical,
                                    kind_on=kind_on, kind_off=kind_off, variant=variant)
+
+    def advance(self, hi, lo, bad, armed, streak):
+        """То же правило серий, что у `streak` и у тревог ресурсов сервера, — без уведомления:
+        серии, которые монитор выпускает событиями очереди, ключи держит сам."""
+        from awgbot.agent.health import _streak
+        counts, word = _streak.advance(_streak.Counts(hi=hi, lo=lo), bad, armed, streak)
+        return counts.hi, counts.lo, word
 
 
 class Evidence:

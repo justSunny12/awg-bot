@@ -1,5 +1,6 @@
 """Планировщик шлюза с доставкой без бота (runtime/scheduler/gateway.py, prevdata.py,
-runtime/guestlink.py): названа доставка — все задания шлюза отдают уведомления ей,
+runtime/guestlink.py): названа доставка — все задания шлюза, которые ещё отдают
+уведомления (замечание о списках — событием очереди), отдают их ей,
 такт монитора зовёт повтор неушедшего, снимков списков сообщений нет; не названа —
 прежняя доставка ботом и прежний набор заданий. Пакет планировщика при импорте
 бота не тянет: доставка ботом берётся при первом обращении.
@@ -75,13 +76,15 @@ async def test_every_job_delivers_through_the_named_delivery_and_the_monitor_res
         ticks.append(("quorum", bot, send))
     monkeypatch.setattr(guestlink, "tick", tick)
     monkeypatch.setattr(guestlink, "quorum_tick", quorum_tick)
-    jobs = _jobs(_svc(), None, send=box.send, resend=box.resend)
+    lists: list = []
+    jobs = _jobs(_svc(lan_lists_update=lambda: lists.append(1) or []), None, send=box.send, resend=box.resend)
     assert not [j for j in jobs if j.startswith("listsnap")], "снимки списков сообщений без бота"
     await jobs["gw_monitor"]()
     assert box.got == [["DUMMY-monitor"]] and box.resent == 1, "такт монитора не повторил неушедшее"
     await jobs["gw_lan_lists"]()
     await jobs["prev_data_sweep"]()
-    assert box.got[1:] == [["DUMMY-lists"], ["DUMMY-prev"]]
+    # замечание о списках — событием очереди: заданию списков доставлять нечего
+    assert lists == [1] and box.got[1:] == [["DUMMY-prev"]]
     await jobs["gw_reserve_tick"]()
     await jobs["gw_quorum_tick"]()
     assert ticks == [("tick", None, box.send), ("quorum", None, box.send)]

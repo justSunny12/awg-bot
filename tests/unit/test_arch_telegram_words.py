@@ -77,7 +77,7 @@ TG_ID_CEILINGS = {
     "reserve": 48, "routing": 1, "users": 14,
 }
 ADMIN_ID_CEILINGS = {
-    "backups": 13, "gw": 11, "kernel": 12, "reserve": 53, "routing": 1, "slots": 4,
+    "backups": 13, "gw": 9, "kernel": 12, "reserve": 53, "routing": 1, "slots": 4,
 }
 
 KINDS = {

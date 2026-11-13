@@ -5,7 +5,9 @@
 
 Что стережём: место выпуска и прежняя функция текста по прежнему пути на значениях
 образца каталога дают ровно то, что шаблон тройки на тех же полях (чат бота сервера —
-меткой, адрес — по прежнему правилу ссылок на чат бота).
+меткой, адрес — по прежнему правилу ссылок на чат бота). Места, которые выпускают событие
+(серии монитора, кроме линка, политика Telegram, списки), — шаблон на полях выпущенного
+события даёт те же слова, что место говорило до событий.
 Цена ошибки: после переключения мест выпуска на события администратор шлюза получает
 другие слова, чем сегодня, — а вычитка видела прежние.
 """
@@ -20,6 +22,7 @@ from awgbot.agent.gw.channel import rekey as chan_rekey
 from awgbot.agent.gw.cfg import _rksearch
 from awgbot.agent.gw.lan import _feeds
 from awgbot.agent.gw.mon import _alerts
+from awgbot.agent.gw.mon.streaks import SERIES_OF, STREAK_EVENTS
 from awgbot.bot.texts.gateway import ask
 from awgbot.domain.notices import fleet as nf
 from awgbot.domain.notices import reserve_gw
@@ -27,8 +30,10 @@ from awgbot.proto import events as ev
 from awgbot.proto import events_load
 from awgbot.render import events as rev
 from awgbot.render import words
+from awgbot.render import health
 from awgbot.render.gateway import own
 from awgbot.util import timeutil
+from tests import eventkit
 
 pytestmark = pytest.mark.unit
 
@@ -52,48 +57,71 @@ class _Check(SimpleNamespace):
     pass
 
 
-def _tick(monkeypatch, *, rf: bool, checks: list, lan: dict | None, load: dict | None = None) -> dict:
-    """Тексты тревоги и отбоя каждой серии, которые место выпуска отдаёт стрику."""
+class _Db(dict):
+    def get_state(self, key):
+        return self.get(key)
+
+    def set_state(self, key, value):
+        self[key] = value
+
+
+def _tick(monkeypatch, tmp_path, *, rf: bool, checks: list, lan: dict | None, load: dict | None = None,
+          **extra) -> dict:
+    """Тревога и отбой каждой серии: у серии линка — текст, который место отдаёт стрику; у серий
+    событиями — текст шаблона на полях события, которое место выпустило в очередь (серия
+    назначает тревогу на одном такте, отбой — на другом)."""
     said: dict = {}
     settings = SimpleNamespace(get_int=lambda key, default=0: default, get_bool=lambda key, default=False: default)
     hooks = SimpleNamespace(link_ok=lambda st: False, _rf_note=lambda tail: tail if rf else "",
                             _streak_alert=lambda key, bad, streak, on, off, **kw: said.update({key: (on, off)}) or [])
-    m = SimpleNamespace(p=SimpleNamespace(hooks=hooks, settings=settings, mem={}))
+    word: list[str] = []
+    alerts = SimpleNamespace(advance=lambda hi, lo, bad, armed, streak: (hi, lo, word[0]))
+    queue = eventkit.queue_at(tmp_path / "ev.db")
+    m = SimpleNamespace(p=SimpleNamespace(hooks=hooks, settings=settings, mem={}, db=_Db(), alerts=alerts),
+                        events=queue)
     load = load or {}
     st = SimpleNamespace(checks=checks, egress_ok=False, lan=lan, kernels_missing=[], throttled=None, temp=None,
                          cpu=load.get("cpu"), ram=load.get("ram"), disk=load.get("disk"))
+    for k, v in extra.items():
+        setattr(st, k, v)
     monkeypatch.setattr(socket, "gethostname", lambda: HOST)
-    _alerts.tick_alerts(m, st, 5)
-    return said
+    for i, w in enumerate(("high", "recovered")):
+        word[:] = [w]
+        _alerts.tick_alerts(m, st, 5)
+        for e in eventkit.take(queue):
+            key = SERIES_OF[(e.kind, e.variant)]
+            assert e.kind == STREAK_EVENTS[key][i], f"{w}: серия {key} выпустила {e.name}"
+            pair = said.setdefault(key, ["", ""])
+            pair[i] = _marked(e.kind, e.variant, dict(e.fields))
+    return {k: tuple(v) for k, v in said.items()}
 
 
 @pytest.mark.parametrize("rf", [True, False])
-def test_link_and_uplink_alerts_are_the_words_of_the_monitor(monkeypatch, rf):
-    said = _tick(monkeypatch, rf=rf, checks=[], lan=None)
+def test_link_and_uplink_alerts_are_the_words_of_the_monitor(monkeypatch, tmp_path, rf):
+    said = _tick(monkeypatch, tmp_path, rf=rf, checks=[], lan=None)
     fields = {"rf_down": True} if rf else {}
     assert said["link"] == (_marked(ev.evt_gateway_link_down, fields=fields), _marked(ev.evt_gateway_link_up))
-    assert said["egress"] == (_marked(ev.evt_gateway_uplink_down, fields=fields),
-                              _marked(ev.evt_gateway_uplink_up, fields={"host": HOST}))
+    # слова места выпуска до событий: строка тревоги с хвостом от доклада, отбой с именем хоста
+    assert said["egress"] == (own.UPLINK_DOWN + (own.UPLINK_DOWN_RF if rf else ""), own.uplink_up(HOST))
 
 
 @pytest.mark.parametrize("subnet", ["", "192.0.2.0/24", "<x>"])
-def test_plumbing_and_transit_alerts_are_the_words_of_the_monitor(monkeypatch, subnet):
+def test_plumbing_and_transit_alerts_are_the_words_of_the_monitor(monkeypatch, tmp_path, subnet):
     broken = [_Check(name=f"c{i}<", ok=False, detail=f"d{i} & e", group="", off=False) for i in range(4)]
     lan_broken = [_Check(name="dns", ok=False, detail="<down>", group="lan", off=False)]
-    said = _tick(monkeypatch, rf=False, checks=broken + lan_broken, lan={"subnet": subnet})
+    said = _tick(monkeypatch, tmp_path, rf=False, checks=broken + lan_broken, lan={"subnet": subnet})
     shown = [f"{c.name} — {c.detail}" for c in broken + lan_broken][:3]
-    assert said["plumbing"] == (_marked(ev.evt_gateway_plumbing_broken, fields={"checks": shown}),
-                                _marked(ev.evt_gateway_plumbing_restored))
-    restored = {"host": HOST} | ({"subnet": subnet} if subnet else {})
-    assert said["lan"] == (_marked(ev.evt_gateway_transit_broken, fields={"checks": ["dns — <down>"]}),
-                           _marked(ev.evt_gateway_transit_restored, fields=restored))
+    assert said["plumbing"] == (own.plumbing_broken(shown), own.PLUMBING_BACK)
+    assert said["lan"] == (own.transit_broken(["dns — <down>"]), own.transit_restored(HOST, subnet))
 
 
+@pytest.mark.parametrize("value", [92.0, 92.5, 93.5, 79.6])
 @pytest.mark.parametrize("resource", ["cpu", "ram", "disk"])
-def test_gateway_load_is_its_own_event_with_the_gateway_words(monkeypatch, resource):
-    said = _tick(monkeypatch, rf=False, checks=[], lan=None, load={resource: 92.0})
-    assert said[resource] == (_marked(ev.evt_health_gateway_load_high, resource, {"value": 92}),
-                              _marked(ev.evt_health_gateway_load_recovered, resource, {}))
+def test_gateway_load_is_its_own_event_with_the_gateway_words(monkeypatch, tmp_path, resource, value):
+    said = _tick(monkeypatch, tmp_path, rf=False, checks=[], lan=None, load={resource: value})
+    label = health.LABELS[resource][0]
+    assert said[resource] == (health.gateway_resource_high(label, value, "%"),
+                              health.gateway_resource_recovered(label))
     high = events_load.catalog()[ev.evt_health_gateway_load_high].resolved(resource)
     back = events_load.catalog()[ev.evt_health_gateway_load_recovered].resolved(resource)
     assert (high.after_ack, back.after_ack) == ("gw.streak_armed", "gw.streak_disarmed")
@@ -101,17 +129,40 @@ def test_gateway_load_is_its_own_event_with_the_gateway_words(monkeypatch, resou
     assert high.thread.key({}, resource) == back.thread.key({}, resource) == f"health_gateway_load:{resource}"
 
 
-def test_tg_route_and_lists_are_the_words_of_their_places(monkeypatch):
+@pytest.mark.parametrize("temp", [80.0, 80.5, 81.5, 90.49])
+def test_kernels_power_and_heat_are_the_words_of_the_monitor(monkeypatch, tmp_path, temp):
+    kernels = ["6.1.0-<a>", "6.1.1", "6.1.2", "6.1.3", "6.1.4"]
+    flags = ["under-voltage", "throttled <now>"]
+    said = _tick(monkeypatch, tmp_path, rf=False, checks=[], lan=None, kernels_missing=kernels,
+                 throttled={"now": flags}, temp=temp)
+    assert said["kernels"] == (health.kernels_missing(kernels), health.KERNELS_BACK)
+    assert said["power"] == (health.power_low(flags), health.POWER_BACK)
+    assert said["temp"] == (health.overheat(temp), health.TEMP_BACK)
+
+
+def test_every_series_of_the_table_is_issued_by_the_monitor(monkeypatch, tmp_path):
+    """Таблица серий и места выпуска не расходятся: каждая серия, кроме линка (прежний путь),
+    выпускает ровно события своей строки."""
+    said = _tick(monkeypatch, tmp_path, rf=True, checks=[_Check(name="c", ok=False, detail="d", group="", off=False),
+                                                          _Check(name="l", ok=False, detail="d", group="lan", off=False)],
+                 lan={"subnet": "192.0.2.0/24"}, load={"cpu": 90.0, "ram": 90.0, "disk": 90.0},
+                 kernels_missing=["k"], throttled={"now": ["f"]}, temp=80.0)
+    assert set(said) == set(STREAK_EVENTS) and all(all(pair) for pair in said.values())
+
+
+def test_tg_route_and_lists_are_the_words_of_their_places(monkeypatch, tmp_path):
     f = _sample(ev.evt_gateway_tg_route_healed)
     assert _marked(ev.evt_gateway_tg_route_healed) == own.tg_route_healed(f["rules"])
-    for tail in ("", "a <b> & c"):
+    for i, tail in enumerate(("", "a <b> & c")):
         db = SimpleNamespace(get_state=lambda key: "2")
-        n = SimpleNamespace(p=SimpleNamespace(
+        queue = eventkit.queue_at(tmp_path / f"ev{i}.db")
+        n = SimpleNamespace(events=queue, p=SimpleNamespace(
             guard=SimpleNamespace(lan_mode=lambda: True), db=db, conf=lambda: SimpleNamespace(admin_id=1),
             hooks=SimpleNamespace(lan_feeds_from_channel_fresh=lambda: False, lan_lists_now=lambda: (False, tail))))
-        (note,) = _feeds.lan_lists_update(n)
-        assert note.kind == ev.evt_gateway_transit_lists_failed
-        assert note.text == _marked(ev.evt_gateway_transit_lists_failed, fields={"reason": tail})
+        assert _feeds.lan_lists_update(n) == []
+        (got,) = eventkit.take(queue)
+        assert got.kind == ev.evt_gateway_transit_lists_failed
+        assert _marked(got.kind, fields=dict(got.fields)) == own.transit_lists_failed(tail)
 
 
 # ── бот шлюза и ключи линка ──────────────────────────────────────────────────

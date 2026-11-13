@@ -29,7 +29,7 @@ pytestmark = pytest.mark.unit
 # отдельным уведомлением сводки С9 (evt_reserveJournal_tail_replaced, c9; текст — у render/reserve). И ещё:
 # просьба сменить запись «вручную» после возврата без резерва — отдельным уведомлением со звуком, а не
 # строкой итога (evt_reserveSwitch_dns_record_manual_needed, forced; решение о склейках уведомлений).
-CEILING = 37
+CEILING = 35
 
 
 def calls(src: str) -> int:

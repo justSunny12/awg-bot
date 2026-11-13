@@ -6,6 +6,8 @@
 сервисов стенда; файлы — временный каталог. Шаги (`Hooks`) — объект сервисов
 стенда: по умолчанию каждый шаг зовёт модуль, как переходник прежнего слоя;
 тест подменяет шаг полем объекта, как тесты прежнего слоя подменяют метод.
+События монитора и списков — в настоящую строгую очередь стенда (`events`) с
+действиями после доставки сборки шлюза.
 """
 from __future__ import annotations
 
@@ -29,7 +31,9 @@ from awgbot.agent.gw.own.ops import Ports as OwnPorts
 from awgbot.agent.gw.svc.ops import Ports as SvcPorts
 from awgbot.agent.gw.svc.ops import Svc
 from awgbot.agent.kernel.clock import STORE_TZ, Clock
+from awgbot.agent import acks
 from awgbot.domain.gateway import agentports_host as legacy
+from tests import eventkit
 
 T0 = datetime(2026, 11, 12, 12, 0, 0, tzinfo=STORE_TZ)
 ADMIN = 4242
@@ -301,13 +305,15 @@ class Stand:
         self.host = Host(clock=clock, ports=HostPorts(hooks=s, db=self.db, mem=mem, guard=self.guard,
                                                       facts=self.facts, files=files, keys=_Keys(self), kinds=kinds,
                                                       conf=conf))
+        self.events = eventkit.queue_at(root / "ev.db")
         self.mon = Mon(clock=clock, ports=MonPorts(hooks=s, db=self.db, mem=mem, guard=self.guard, facts=self.facts,
                                                    kinds=kinds, settings=self.settings, times=self.times,
                                                    alerts=_Alerts(self), evidence=_Evidence(), snap=_Snap(),
                                                    month=_Month(), adapter=_Adapter(), reserve=_NoReserve(),
-                                                   conf=conf))
+                                                   conf=conf), events=self.events)
         self.lan = Lan(clock=clock, ports=LanPorts(hooks=s, db=self.db, mem=mem, guard=self.guard, files=files,
-                                                   kinds=kinds, times=self.times, conf=conf))
+                                                   kinds=kinds, times=self.times, conf=conf), events=self.events)
+        acks.wire(self.events, acks.gateway(self))       # стенд вместо сборки шлюза: монитор у него свой
         self.own = Own(clock=clock, ports=OwnPorts(hooks=s, db=self.db, mem=mem, guard=self.guard, files=files,
                                                    kinds=kinds, times=self.times, run=_Run(s),
                                                    plural=lambda n, one, few, many: one))
@@ -329,7 +335,8 @@ class _Keys:
 
 
 class _Alerts:
-    """Тревога — сразу на первом плохом замере, отбой — на первом хорошем (порог стрика стенда — 1)."""
+    """Серия прежним уведомлением (линк) — только запись вызова; серии событиями — настоящим
+    правилом серий (тем же, что у переходника прежнего слоя)."""
 
     def __init__(self, st: Stand) -> None:
         self._st = st
@@ -338,6 +345,10 @@ class _Alerts:
                loud: bool, critical: bool, kind_on: str, kind_off: str, variant: str) -> list[Any]:
         self._st.alerts.append((keys[0], bad, kind_on, variant))
         return []
+
+    def advance(self, hi: int, lo: int, bad: bool, armed: bool, streak: int) -> tuple[int, int, str | None]:
+        from awgbot.domain.gateway.agentports_mon import Alerts
+        return Alerts(None).advance(hi, lo, bad, armed, streak)
 
 
 class _Probe:

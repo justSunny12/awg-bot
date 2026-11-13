@@ -1,8 +1,8 @@
 """ops.py — VPN-транзит шлюза: обвязка локальной сети, свои домены, фиды по каналу.
 
 Тела — функциями по частям (`_status`, `_feeds`); здесь — исполнитель с
-прежними именами для прежнего слоя (ответы — прежние, уведомления —
-`Notification` прежними словами).
+прежними именами для прежнего слоя (ответы — прежние; замечание о списках —
+событием очереди `events`).
 """
 from __future__ import annotations
 
@@ -11,15 +11,19 @@ from typing import Any, Final
 from awgbot.agent.gw.lan import _feeds, _status
 from awgbot.agent.gw.lan._ports import Check, Ports, Rec
 from awgbot.agent.kernel.clock import Clock
+from awgbot.agent.kernel.events import Emitter, LogEmitter
 from awgbot.agent.kernel.transit import Notification
 
 __all__ = ["Lan", "Ports"]
 
 
 class Lan:
-    def __init__(self, *, clock: Clock, ports: Ports) -> None:
+    def __init__(self, *, clock: Clock, ports: Ports, events: Emitter | None = None) -> None:
+        """`events` — очередь событий сборки; у объекта прежнего слоя без агента её нет —
+        выпуск строкой журнала."""
         self.clock: Final = clock
         self.p: Final = ports
+        self.events: Final[Emitter] = events if events is not None else LogEmitter()
 
     # ── локальная сеть без VPN ──────────────────────────────────────────────
     def upstream_verdict(self) -> bool | None:

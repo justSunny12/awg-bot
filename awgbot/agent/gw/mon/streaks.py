@@ -1,7 +1,10 @@
 """streaks.py — серии монитора шлюза: какие события несёт тревога и отбой каждой серии.
 
-Открытая таблица: по ней монитор называет события, а почта шлюза без бота узнаёт
-тревоги, которые монитор пересобирает сам каждый такт.
+Открытая таблица: монитор выпускает эти события (имя — литералом на месте выпуска,
+таблица с ним сверена тестом), отметка «взведено» по доставке находит по событию
+свою серию, а почта шлюза без бота узнаёт тревоги, которые монитор пересобирает
+сам каждый такт. Нагрузка шлюза — свои события, а не тревоги ресурсов сервера:
+слова другие, и у сервера свои действия после доставки.
 """
 from __future__ import annotations
 
@@ -19,7 +22,11 @@ STREAK_EVENTS: Final[dict[str, tuple[str, str, str]]] = {
     "kernels": (ev.evt_health_kernel_module_missing, ev.evt_health_kernel_module_restored, ""),
     "power": (ev.evt_health_power_low, ev.evt_health_power_restored, ""),
     "temp": (ev.evt_health_overheat, ev.evt_health_overheat_cleared, ""),
-    "cpu": (ev.evt_health_resource_high, ev.evt_health_resource_recovered, "cpu"),
-    "ram": (ev.evt_health_resource_high, ev.evt_health_resource_recovered, "ram"),
-    "disk": (ev.evt_health_resource_high, ev.evt_health_resource_recovered, "disk"),
+    "cpu": (ev.evt_health_gateway_load_high, ev.evt_health_gateway_load_recovered, "cpu"),
+    "ram": (ev.evt_health_gateway_load_high, ev.evt_health_gateway_load_recovered, "ram"),
+    "disk": (ev.evt_health_gateway_load_high, ev.evt_health_gateway_load_recovered, "disk"),
 }
+
+# (событие, вариант) тревоги или отбоя → ключ серии: действие после доставки ставит её «взведено»
+SERIES_OF: Final[dict[tuple[str, str], str]] = {
+    pair: key for key, (on, off, variant) in STREAK_EVENTS.items() for pair in ((on, variant), (off, variant))}

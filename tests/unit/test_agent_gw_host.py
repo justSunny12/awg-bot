@@ -24,7 +24,7 @@ from awgbot.common.gwchan import gwchecks as gc
 from awgbot.common.gwchan.gwchecks import WRITE_ERROR
 from awgbot.proto import events as ev
 from tests import eventkit
-from tests.gwhoststand import ADMIN, T0, GuardError, Stand
+from tests.gwhoststand import T0, GuardError, Stand
 
 pytestmark = pytest.mark.unit
 
@@ -167,19 +167,17 @@ def test_the_warmup_reading_goes_to_the_services_and_spares_the_resources_once(s
     st.facts.cpu = (99.0, True)
     snap = st.mon.status()
     assert snap.cpu == 99.0 and st.services.__dict__["_cpu_warmup"] is True
-    st.alerts.clear()
     st.mon.tick_alerts(snap, 5)
-    assert not {"gwst_hi_cpu", "gwst_hi_ram", "gwst_hi_disk"} & {a[0] for a in st.alerts}
+    assert not {"gwst_hi_cpu", "gwst_hi_ram", "gwst_hi_disk"} & set(st.db.state)
     assert "_cpu_warmup" not in st.services.__dict__
-    st.alerts.clear()
     st.mon.tick_alerts(snap, 5)
-    assert ("gwst_hi_cpu", True, ev.evt_health_resource_high, "cpu") in st.alerts
+    assert st.db.state["gwst_hi_cpu"] == "1", "после прогрева замер CPU не пошёл в счёт"
 
 
 def test_a_healed_uplink_policy_is_told_once_by_its_event(st):
     st.services.uplink_policy_heal = lambda: ["правило по метке"]
-    notes = st.mon.monitor_tick()
-    assert eventkit.events(notes) == [(ev.evt_gateway_tg_route_healed, "", ADMIN)]
+    assert st.mon.monitor_tick() == []
+    assert eventkit.taken(st) == [(ev.evt_gateway_tg_route_healed, "", "admin", 0)]
     assert "keep_fw_finish" in st.calls
 
 
@@ -227,9 +225,10 @@ def test_fresh_feeds_are_applied_once_and_the_same_again_only_confirm(st):
 def test_the_second_failed_list_update_is_told_by_its_event(st):
     st.guard.answers["lan_mode"] = True
     st.guard.answers["run_lan_lists"] = (False, "нет сети")
+    assert st.lan.lan_lists_update() == [] and eventkit.said(st) == []
     assert st.lan.lan_lists_update() == []
-    assert eventkit.events(st.lan.lan_lists_update()) == [(ev.evt_gateway_transit_lists_failed, "", ADMIN)]
-    assert st.lan.lan_lists_update() == [], "замечание — один раз на два провала подряд"
+    assert eventkit.taken(st) == [(ev.evt_gateway_transit_lists_failed, "", "admin", 0)]
+    assert st.lan.lan_lists_update() == [] and eventkit.said(st) == [], "замечание — один раз на два провала подряд"
 
 
 def test_a_live_channel_with_its_feeds_keeps_the_own_download_quiet(st):

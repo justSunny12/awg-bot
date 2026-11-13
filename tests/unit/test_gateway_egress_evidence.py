@@ -203,26 +203,29 @@ def test_egress_alert_fires_on_a_failed_probe_and_is_cleared_by_return_traffic(a
     Отбой обязан приходить и по улике — если обратный трафик пошёл, канал жив,
     и висящий алерт «шлюз не выходит наружу» врёт человеку про сломанный
     РФ-доступ, которого нет."""
+    svc = agent.svc
     agent.probe_ms = None
-    assert not _texts(agent.svc.monitor_tick(), ev.evt_gateway_uplink_down)
-    notes = eventkit.of(agent.svc.monitor_tick(), ev.evt_gateway_uplink_down)
-    assert len(notes) == 1 and notes[0].force_sound, "алерт шлюза обязан быть громким"
-    notes[0].on_sent()                            # рассылка доложила о доставке
-    assert not _texts(agent.svc.monitor_tick(), ev.evt_gateway_uplink_down), "алерт повторился"
+    svc.monitor_tick()
+    assert not eventkit.queued(svc, ev.evt_gateway_uplink_down)
+    svc.monitor_tick()
+    alarms = eventkit.queued(svc, ev.evt_gateway_uplink_down)
+    assert len(alarms) == 1 and alarms[0].urgency == "critical", "алерт шлюза обязан быть громким"
+    eventkit.ack(svc, alarms[0])                  # интерфейс доложил о доставке
+    svc.monitor_tick()
+    assert not eventkit.queued(svc, ev.evt_gateway_uplink_down), "алерт повторился"
 
     agent.forbidden = True                        # дальше живёт только улика
     agent.tx += _Agent.STEP
-    assert not _texts(agent.svc.monitor_tick(), ev.evt_gateway_uplink_up), "отбой раньше стрика"
+    svc.monitor_tick()
+    assert not eventkit.queued(svc, ev.evt_gateway_uplink_up), "отбой раньше стрика"
     agent.tx += _Agent.STEP
-    off = eventkit.of(agent.svc.monitor_tick(), ev.evt_gateway_uplink_up)
+    svc.monitor_tick()
+    off = eventkit.queued(svc, ev.evt_gateway_uplink_up)
     assert len(off) == 1, "улика не погасила алерт: человек остался с ложной тревогой"
-    off[0].on_sent()
+    eventkit.ack(svc, off[0])
     agent.tx += _Agent.STEP
-    assert not _texts(agent.svc.monitor_tick(), ev.evt_gateway_uplink_up), "отбой повторился"
-
-
-def _texts(notes, kind: str) -> list[str]:
-    return [n.text for n in eventkit.of(notes, kind)]
+    svc.monitor_tick()
+    assert not eventkit.queued(svc, ev.evt_gateway_uplink_up), "отбой повторился"
 
 
 # ── байты канала линка — не улика ────────────────────────────────────────────
@@ -313,13 +316,11 @@ def test_the_egress_alert_mentions_rf_access_only_when_this_gateway_carries_it_a
     _tell_role(agent.svc, role, standby)
     agent.probe_ms = None
     agent.svc.monitor_tick()
-    notes = [n.text for n in eventkit.of(agent.svc.monitor_tick(), ev.evt_gateway_uplink_down)]
-    assert len(notes) == 1, f"алерт о выходе наружу не пришёл: {notes}"
-    assert notes[0].startswith("⚠️ Шлюз не выходит наружу: канал не отвечает"), notes[0]
-    assert ("РФ-доступ" in notes[0]) is rf, (
-        f"роль {role!r}, резерв {standby!r}: хвост про РФ-доступ {'потерян' if rf else 'лишний'} — {notes[0]!r}")
-    if rf:
-        assert notes[0].endswith(". РФ-доступ через шлюз не работает"), notes[0]
+    agent.svc.monitor_tick()
+    alarms = eventkit.queued(agent.svc, ev.evt_gateway_uplink_down)
+    assert len(alarms) == 1, f"алерт о выходе наружу не пришёл: {eventkit.said_names(agent.svc)}"
+    assert bool(alarms[0].fields.get("rf_down")) is rf, (
+        f"роль {role!r}, резерв {standby!r}: хвост про РФ-доступ {'потерян' if rf else 'лишний'} — {alarms[0].fields}")
 
 
 @pytest.mark.parametrize("role, standby, rf", _RF_CASES)

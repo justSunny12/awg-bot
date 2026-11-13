@@ -1,9 +1,10 @@
 """ops.py — монитор шлюза: тревоги с гистерезисом, тик, сводка, снимок для панели и канала, выход наружу.
 
 Тела — функциями по частям (`_alerts`, `_status`, `_snapshot`, `_egress`);
-здесь — исполнитель с прежними именами для прежнего слоя (ответы — прежние,
-уведомления — `Notification` прежними словами) и операция договора `health`
-в его типах.
+здесь — исполнитель с прежними именами для прежнего слоя (ответы — прежние;
+тревоги серий и разовые слова тика — событиями очереди `events`, серия линка и
+порт sshd — `Notification` прежними словами) и операция договора `health` в его
+типах.
 
 Агент на шлюзе — наблюдаемость линка, обвязки и железа, тревоги с
 гистерезисом. Каждая проба возвращает данные, а не бросает: отказ службы
@@ -18,6 +19,7 @@ from awgbot.agent.gw.mon import _alerts, _egress, _snapshot, _status
 from awgbot.agent.gw.mon._ports import Ports, Rec, Status
 from awgbot.agent.gw.model import Check, Health
 from awgbot.agent.kernel.clock import Clock
+from awgbot.agent.kernel.events import Emitter, LogEmitter
 from awgbot.agent.kernel.transit import Notification
 from awgbot.proto.types import Moment
 
@@ -25,14 +27,21 @@ __all__ = ["Mon", "Ports"]
 
 
 class Mon:
-    def __init__(self, *, clock: Clock, ports: Ports) -> None:
+    def __init__(self, *, clock: Clock, ports: Ports, events: Emitter | None = None) -> None:
+        """`events` — очередь событий сборки; у объекта прежнего слоя без агента её нет —
+        выпуск строкой журнала."""
         self.clock: Final = clock
         self.p: Final = ports
+        self.events: Final[Emitter] = events if events is not None else LogEmitter()
 
     # ── тревоги и тик ───────────────────────────────────────────────────────
     def streak_alert(self, key: str, bad: bool | None, streak: int, on_text: str, off_text: str,
                      loud: bool = True, critical: bool = True) -> list[Notification]:
         return _alerts.streak_alert(self, key, bad, streak, on_text, off_text, loud, critical)
+
+    def streak_told(self, kind: str, variant: str, armed: bool) -> None:
+        """Действие после доставки тревоги или отбоя серии: «взведено» / «снято»."""
+        _alerts.streak_told(self, kind, variant, armed)
 
     def monitor_tick(self) -> list[Notification]:
         return _alerts.monitor_tick(self)

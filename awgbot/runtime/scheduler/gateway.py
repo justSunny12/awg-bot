@@ -40,6 +40,8 @@ def setup_gateway_scheduler(services, bot, *, send=None, resend=None):
 
     async def job_gw_monitor():
         try:
+            # тревоги серий и разовые слова тика — события очереди (их доставляет интерфейс
+            # сборки); прежним путём — только то, что такт ещё отдаёт уведомлением
             notes = await asyncio.to_thread(services.monitor_tick)
             await deliver(notes)
         except Exception as e:                           # noqa: BLE001
@@ -79,10 +81,10 @@ def setup_gateway_scheduler(services, bot, *, send=None, resend=None):
     # Списки локальной сети без VPN: фиды через
     # аплинк, раз в 6 ч с джиттером (строго периодический запрос — маячок),
     # первый раз через 3 мин после старта. Без LAN_MODE в юните — холостая.
+    # Замечание о двух провалах подряд — событием очереди: доставлять заданию нечего.
     async def job_gw_lan_lists():
         try:
-            notes = await asyncio.to_thread(services.lan_lists_update)
-            await deliver(notes)
+            await asyncio.to_thread(services.lan_lists_update)
         except Exception as e:                           # noqa: BLE001
             log.warning("gw_lan_lists: %s", e)
 

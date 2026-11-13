@@ -192,10 +192,12 @@ def test_without_vpn_transit_the_panel_has_no_transit_lists_or_smb_lines():
 def test_lists_job_warns_after_two_failures_only(svc, monkeypatch):
     monkeypatch.setattr(gwguard, "lan_mode", lambda: True)
     monkeypatch.setattr(gwguard, "run_lan_lists", lambda timeout=600: (False, "фид не скачался"))
+    assert svc.lan_lists_update() == [] and eventkit.said(svc) == []
     assert svc.lan_lists_update() == []
-    notes = svc.lan_lists_update()
-    assert eventkit.names(notes) == [ev.evt_gateway_transit_lists_failed] and not notes[0].critical
-    assert svc.lan_lists_update() == [], "третий провал — молчим, не спамим"
+    (got,) = eventkit.take(svc)
+    assert (got.name, got.urgency, got.fields) == (ev.evt_gateway_transit_lists_failed, "normal",
+                                                   {"reason": "фид не скачался"})
+    assert svc.lan_lists_update() == [] and eventkit.said(svc) == [], "третий провал — молчим, не спамим"
     monkeypatch.setattr(gwguard, "run_lan_lists", lambda timeout=600: (True, ""))
     assert svc.lan_lists_now() == (True, "") and svc.db.get_state(svc._LAN_FAILS_KEY) == "0", \
         "ручной успех сбрасывает счётчик провалов"

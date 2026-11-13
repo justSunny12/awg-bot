@@ -12,6 +12,7 @@ from awgbot.domain import gateway as gw
 from awgbot.domain.gateway import GatewayServices, GwStatus, GwCheck
 from awgbot.infra.db import Database
 from awgbot.proto import events as ev
+from awgbot.proto import events_load
 from tests import eventkit
 
 
@@ -409,9 +410,11 @@ def test_tick_heals_uplink_policy_and_reports_once(svc, monkeypatch):
     monkeypatch.setattr(svc, "status", lambda: _quiet_status())
     fixes = iter([["правило по метке", "маршрут в аплинк"], []])
     monkeypatch.setattr(svc, "uplink_policy_heal", lambda: next(fixes))
-    notes = svc.monitor_tick()
-    assert eventkit.names(notes) == [ev.evt_gateway_tg_route_healed] and not notes[0].critical
     assert svc.monitor_tick() == []
+    (got,) = eventkit.take(svc)
+    assert got.name == ev.evt_gateway_tg_route_healed and got.urgency == "normal"
+    assert got.fields == {"rules": ["правило по метке", "маршрут в аплинк"]}
+    assert svc.monitor_tick() == [] and eventkit.said(svc) == []
 
 
 def test_plumbing_reports_uplink_policy(svc, monkeypatch, core_inproc):
@@ -572,10 +575,10 @@ def test_egress_alert_has_its_own_short_streak(svc, monkeypatch):
     # при вердикте по обратному трафику мс может не быть вовсе.
     monkeypatch.setattr(svc, "status",
                         lambda: _quiet_status(egress_ok=False, egress_ms=None, egress_src="проба"))
-    first = svc.monitor_tick()
-    assert not eventkit.of(first, ev.evt_gateway_uplink_down)
-    second = svc.monitor_tick()
-    assert eventkit.of(second, ev.evt_gateway_uplink_down)
+    svc.monitor_tick()
+    assert not eventkit.queued(svc, ev.evt_gateway_uplink_down)
+    svc.monitor_tick()
+    assert eventkit.queued(svc, ev.evt_gateway_uplink_down)
 
 
 def test_peer_nets_check_exists_only_when_the_bundle_brought_subnets(svc, monkeypatch):
@@ -598,12 +601,12 @@ def test_lan_checks_alert_separately_and_quietly(svc, monkeypatch):
     lan = [GwCheck("трафик с роутера", False, "пакетов нет", group="lan")]
     monkeypatch.setattr(svc, "status", lambda: _quiet_status(checks=[GwCheck("MASQUERADE", True)] + lan))
     monkeypatch.setattr(svc, "uplink_policy_heal", lambda: [])
-    notes = []
     for _ in range(5):
-        notes += svc.monitor_tick()
-    assert eventkit.names(notes) == [ev.evt_gateway_transit_broken] and not notes[0].critical
-    assert "трафик с роутера" in notes[0].text, "в тревоге нет имени проверки"
-    assert not eventkit.of(notes, ev.evt_gateway_plumbing_broken)
+        assert svc.monitor_tick() == []
+    assert eventkit.said_names(svc) == [ev.evt_gateway_transit_broken]
+    (got,) = eventkit.queued(svc)
+    assert events_load.catalog()[got.kind].resolved().mail_now is False, "тревога локальной сети — с письмом сразу"
+    assert got.fields == {"checks": ["трафик с роутера — пакетов нет"]}, "в тревоге нет имени проверки"
 
 
 # ── политика FORWARD: наши ACCEPT поверх чужого DROP ─────────────────────────
