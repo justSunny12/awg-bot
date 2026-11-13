@@ -20,7 +20,7 @@ import logging
 
 from aiogram.types import ErrorEvent
 
-from awgbot.util.textfmt.atoms import toast_cap
+from awgbot.render.textfmt.atoms import toast_cap
 
 log = logging.getLogger("awgbot.bot.errors")
 
@@ -49,7 +49,7 @@ def error_text(e: BaseException) -> str:
         return INTERNAL
     text = str(e).strip() or INTERNAL
     if getattr(e, "html", False):
-        from awgbot.util.textfmt.atoms import _TAG
+        from awgbot.render.textfmt.atoms import _TAG
         text = html.unescape(_TAG.sub("", text))
     return text
 
