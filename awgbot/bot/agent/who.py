@@ -8,12 +8,20 @@
 Вид собирается у своего профиля, а у держателя (у кого лишь переданные
 устройства) — у его профиля-держателя: его агент держателю читать даёт.
 Отказ одного из чтений пачки — вида нет, отказ не скрывается: строка в журнал.
+
+Ответ бот помнит (`cache`): без памяти охрана входа ходила бы к агенту на КАЖДОЕ
+событие (у пользователя — «кто я» и пачка чтений своего профиля, у постороннего —
+«кто я»). Память с коротким сроком закрывает это; что ответ устарел, боту говорит агент —
+точкой «состав доступа изменился», на которую память подписывает сборка диспетчера
+(`follow`). Любая запись в базу агента сбрасывает память целиком: людей единицы, и
+«сбросить всё» дешевле, чем помнить, кто от чего зависит.
 """
 from __future__ import annotations
 
 import logging
+import time
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Callable, Final, Protocol
 
 from awgbot.agent.access.model import Who
 from awgbot.bot.screens.profile import ProfileView, view
@@ -27,6 +35,65 @@ class Seen:
     """Что бот узнал о человеке на входе: ответ «кто я» и вид своего профиля (`None` — нет)."""
     who: Who
     profile: ProfileView | None = None
+
+
+TTL_SECONDS: Final = 15.0
+_TELEGRAM: Final = "telegram:"
+
+
+class Cache:
+    """Память «кто это»: аккаунт Telegram → (роль, профиль прежнего вида, что бот узнал на входе).
+    Ключи меньше нуля — не аккаунты: производные охраны входа с тем же сроком и сбросом
+    (аккаунты администратора второго сервера, признак «он же администратор этого»).
+
+    Читает и пишет её цикл бота, сбрасывает — подписчик точки агента из чужого потока (коммит
+    базы — в рабочем потоке, тела резерва — в потоке канала пары): каждая правка — одно
+    действие над словарём, замка и ожиданий нет. Запись, положенная в миг сброса, проживёт
+    не дольше срока — как и прежде."""
+
+    def __init__(self) -> None:
+        self._records: dict[int, tuple[float, str, object, object]] = {}
+
+    def get(self, uid: int) -> tuple[str, object, object] | None:
+        hit = self._records.get(uid)
+        if hit is None or hit[0] < time.monotonic():
+            return None
+        return hit[1], hit[2], hit[3]
+
+    def put(self, uid: int, role: str, client: object, seen: object = None) -> None:
+        self._records[uid] = (time.monotonic() + TTL_SECONDS, role, client, seen)
+
+    def drop(self, uid: int) -> None:
+        """Забыть одну запись: роль аккаунта сменилась его же действием (предъявил код) — следующее
+        его событие не должно ждать срока записи, даже если сброс по записи в базу до бота не дошёл."""
+        self._records.pop(int(uid), None)
+
+    def changed(self, actor: str | None = None) -> None:
+        """Подписчик точки агента «состав доступа изменился». Актор не назван — забыть всё;
+        назван аккаунт Telegram — забыть его запись; иной актор (терминал, ключ API) аккаунтом
+        здесь не числится, а что от него зависит, память не знает — забыть всё."""
+        if actor is not None and actor.startswith(_TELEGRAM) and actor[len(_TELEGRAM):].isdigit():
+            self.drop(int(actor[len(_TELEGRAM):]))
+            return
+        self._records.clear()
+
+
+# Память процесса бота: одна на процесс, как и охрана входа его диспетчера. Обработчик, после
+# действия которого роль аккаунта сменилась, и фильтр экрана роли берут её отсюда же.
+cache: Final = Cache()
+
+
+class Changes(Protocol):
+    """Откуда бот узнаёт, что ответ «кто я» устарел (точка агента в процессе; с разделением
+    процессов — подписка на служебное событие провода)."""
+
+    def subscribe(self, fn: Callable[[Any], None]) -> None: ...
+
+
+def follow(changes: Changes) -> None:
+    """Подписать память «кто это» на смену состава доступа у агента — единственная привязка,
+    которую делает сборка диспетчера; повторная — та же подписка."""
+    changes.subscribe(cache.changed)
 
 
 async def whoami(agent: Any) -> Who:
@@ -52,4 +119,4 @@ async def own_profile(agent: Any, who: Who) -> ProfileView | None:
     return view(profile, sub, usage)
 
 
-__all__ = ["Seen", "own_profile", "whoami"]
+__all__ = ["Cache", "Seen", "TTL_SECONDS", "cache", "follow", "own_profile", "whoami"]

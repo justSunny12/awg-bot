@@ -12,14 +12,15 @@ from __future__ import annotations
 import html
 import logging
 
-from awgbot.agent import access_cache
+from awgbot.agent.access import api as access_api
+from awgbot.domain import accessmemo
 from awgbot.domain.notices import adminaccess as texts
 from awgbot.domain.services.types import Notification
 from awgbot.proto import events as ev
 
 log = logging.getLogger("awgbot.services")
 
-_ACCOUNTS_SLOT = -3                      # ключ кэша ролей: не tg_id, отрицательный не встречается
+_accounts = accessmemo.Memo()            # аккаунты администратора: короткий срок, сброс — с любой записью в базу
 # причина отказа кода: решения базы пишет второй сервер — код жив, его можно предъявить после возврата
 FOLLOWING = "following"
 
@@ -33,14 +34,14 @@ class AdminAccountsMixin:
     участник с привязками, которые шлюз принял от сервера, а не одна основная."""
 
     def admin_accounts(self) -> frozenset[int]:
-        """Аккаунты Telegram администратора (все его привязки) — с коротким кэшем, который
+        """Аккаунты Telegram администратора (все его привязки) — с короткой памятью, которую
         сбрасывает любая запись в базу; администратора нет — пусто."""
-        hit = access_cache.get(_ACCOUNTS_SLOT)
-        if hit is not None:
-            return hit[1]
+        hit = _accounts.get()
+        if hit is not accessmemo.MISS:
+            return hit
         admin = self.agent.identity.admin()
         got = frozenset(_telegram(admin.bindings)) if admin is not None else frozenset()
-        access_cache.put(_ACCOUNTS_SLOT, "admin_accounts", got)
+        _accounts.put(got)
         return got
 
 
@@ -99,7 +100,7 @@ class AdminAccessMixin(AdminAccountsMixin):
         """Код администратора от аккаунта `tg_id` принят (`got` — ответ идентичности, `before` — аккаунты
         администратора до него): ответ приславшему и уведомления остальным, как у `admin_code_claim`.
         Файл окружения за новой основной привязкой сводит сам агент после записи кода."""
-        access_cache.invalidate_all()
+        access_api.changes().changed()
         dropped = [x for x in _telegram(got.dropped) if x != int(tg_id)]
         if not dropped and int(tg_id) in before:
             # аккаунт и так администратор, привязки не изменились («добавить» от своего аккаунта, «заменить»

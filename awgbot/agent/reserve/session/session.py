@@ -18,6 +18,7 @@ import re
 import time
 
 from awgbot.common import config, settings
+from awgbot.agent.access import api as access_api
 from awgbot.agent.kernel.transit import Notification
 from awgbot.common import pairproto
 
@@ -36,7 +37,6 @@ compat: Any = None                                  # awgbot.domain.services.res
 rn: Any = None                                      # awgbot.domain.notices.reserve
 rsvjrn: Any = None                                  # awgbot.util.rsvjrn
 timeutil: Any = None                                # awgbot.util.timeutil
-access_cache: Any = None                            # awgbot.agent.access_cache — в момент вызова
 rsvzone: Any = None                                 # awgbot.infra.rsvzone — в момент вызова
 hostfiles: Any = None                               # awgbot.infra.hostfiles — в момент вызова
 wgconf: Any = None                                  # awgbot.util.wgconf — в момент вызова
@@ -313,7 +313,7 @@ def reserve_st_in(self, body: dict) -> list[Notification]:
             self.rsv_update("rsv_peer_admin", admin_id=new_admin, opened=False, bound_at=timeutil.now_iso(),
                             admin=None, print="")
             try:
-                access_cache.invalidate_all()
+                access_api.changes().changed()
             except Exception:                         # noqa: BLE001
                 pass
         if fields or admin_changed:

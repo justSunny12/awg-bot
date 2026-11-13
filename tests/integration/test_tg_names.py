@@ -71,8 +71,8 @@ async def test_middleware_stamps_account_name_on_every_role(services, make_activ
     fresh = services.db.get_client(c.id)
     assert fresh.tg_name == "U" and fresh.tg_name_at and fresh.tg_username == ""
     assert texts.client_link(fresh) == '<a href="tg://user?id=3120">U</a>'
-    from awgbot.agent import access_cache
-    access_cache.invalidate_all()                       # иначе — кэш ролей, БД не читается
+    from tests.botagent import forget_access
+    forget_access()                       # иначе — кэш ролей, БД не читается
     await _run(mw, uid=3120, text="ещё", username="serg")
     fresh = services.db.get_client(c.id)
     assert fresh.tg_username == "serg"

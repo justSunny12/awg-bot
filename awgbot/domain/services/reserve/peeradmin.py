@@ -16,9 +16,6 @@ _wire.inject(_m, {
     'compat': ('awgbot.domain.services.reserve', 'compat'),
     'timeutil': ('awgbot.util', 'timeutil'),
 })
-_wire.late(_m, {
-    'access_cache': ('awgbot.agent', 'access_cache'),
-})
 _m.ReservePeerAdminMixin = _wire.mixin('ReservePeerAdminMixin', _m, '',
     methods=(
         'reserve_peer_admin_id', 'reserve_peer_admin_ids', 'reserve_is_peer_admin', 'reserve_self_peer_admin',

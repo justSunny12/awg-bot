@@ -20,11 +20,11 @@ import dataclasses
 import pytest
 from aiogram.types import Chat, Message, User
 
-from awgbot.agent import access_cache, serve
+from awgbot.agent import serve
 from awgbot.bot.agent import AgentClient, scope
 from awgbot.bot.screens.profile import ProfileView, view
 from awgbot.proto.errors import ApiError
-from tests.botagent import access_of
+from tests.botagent import access_of, forget_access
 
 pytestmark = pytest.mark.integration
 
@@ -34,9 +34,9 @@ STRANGER = 6199
 
 @pytest.fixture(autouse=True)
 def _fresh_cache():
-    access_cache.invalidate_all()
+    forget_access()
     yield
-    access_cache.invalidate_all()
+    forget_access()
 
 
 def _bot(services) -> AgentClient:
@@ -178,7 +178,7 @@ def test_the_view_says_what_the_old_profile_says(services, make_active_client, s
 async def test_the_middleware_hands_the_view_of_the_own_profile(services, make_active_client):
     c = make_active_client(tg_id=USER)
     services.enter_admin_pause(c.id, 0)
-    access_cache.invalidate_all()
+    forget_access()
     seen = await _say(services, access_of(services), USER)
     assert seen["role"] == "client" and seen["profile"] is not None
     assert [n for n in _FIELDS if getattr(seen["profile"], n) != getattr(seen["client"], n)] == []

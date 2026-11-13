@@ -79,11 +79,18 @@ def access_for(role: str, agent, services) -> AccessMiddleware:
     администратора по окружению установки и аккаунты администратора второго сервера (по строке пары).
     Ограждение кворумом — у бота сервера и гостевого экземпляра, пульт и код администратора — только у
     бота сервера."""
+    from awgbot.agent.access import api as access_api
+    from awgbot.bot import store
+    from awgbot.bot.agent import who
     from awgbot.common import config
     db = services.db
+    # память «кто это» сбрасывает агент: пока он в одном процессе с ботом — обратным вызовом его точки
+    who.follow(access_api.changes())
+    # срок «👤 Меню пользователя» — отметка хранилища бота при базе (базы с файлом нет — нет и сессий)
+    peer_menu = store.of(services).peer_menu_active if getattr(db, "path", None) else None
     return AccessMiddleware(agent, client_of=db.get_client, install_admin=lambda: config.ADMIN_ID,
                             peer_admin_id=getattr(db, "reserve_peer_admin_id", None),
-                            peer_admin_ids=getattr(db, "reserve_peer_admin_ids", None),
+                            peer_admin_ids=getattr(db, "reserve_peer_admin_ids", None), peer_menu=peer_menu,
                             fence=role in ("client", "guest"), pult=role == "client", admin_code=role == "client")
 
 

@@ -81,8 +81,8 @@ WORD_CEILINGS = {
 # reserve 98 → 99 (и admin_id 101 → 102): просьба сменить запись «вручную» после возврата без резерва —
 # отдельным уведомлением администратору со звуком (evt_reserveSwitch_dns_record_manual_needed, forced).
 TG_ID_CEILINGS = {
-    "access_cache.py": 1, "backups": 1, "devices": 6, "kernel": 9, "migration": 1, "models.py": 1,
-    "reserve": 15, "routing": 1, "users": 14,
+    "backups": 1, "devices": 6, "kernel": 9, "migration": 1, "models.py": 1, "reserve": 15, "routing": 1,
+    "users": 14,
 }
 ADMIN_ID_CEILINGS = {
     "backups": 13, "gw": 7, "kernel": 12, "reserve": 29, "routing": 1, "slots": 4,

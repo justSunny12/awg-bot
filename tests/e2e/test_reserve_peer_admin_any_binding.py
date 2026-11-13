@@ -13,7 +13,7 @@ from __future__ import annotations
 import pytest
 from aiogram.types import Chat, Message, User
 
-from awgbot.agent import access_cache
+from tests.botagent import forget_access
 from tests.botagent import access_of
 from awgbot.util import pairproto
 from tests.integration import _reserve_common as rc
@@ -38,9 +38,9 @@ async def _role(services, uid: int):
 
 @pytest.fixture(autouse=True)
 def _fresh_cache():
-    access_cache.invalidate_all()
+    forget_access()
     yield
-    access_cache.invalidate_all()
+    forget_access()
 
 
 def _st(services, **over) -> None:

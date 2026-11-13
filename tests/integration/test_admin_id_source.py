@@ -26,7 +26,7 @@ import stat
 
 import pytest
 
-from awgbot.agent import access_cache
+from awgbot.agent.access import api as access_api
 from awgbot.agent.identity.model import BindingRef
 from awgbot.common import config
 from awgbot.domain import adminid
@@ -48,7 +48,7 @@ def world(services, monkeypatch, tmp_path):
     os.chmod(env, 0o600)
     monkeypatch.setattr(config, "ENV_PATH", env)
     monkeypatch.setattr(config, "_admin_source", None)
-    access_cache.invalidate_all()
+    access_api.changes().changed()
     adminid.start(services)
     yield services, env
     adminid.stop()
@@ -94,7 +94,7 @@ def test_without_a_source_the_number_is_the_one_of_the_environment(monkeypatch):
 def test_the_source_answers_only_over_a_built_agent(services, monkeypatch):
     monkeypatch.delitem(vars(config), "ADMIN_ID", raising=False)
     monkeypatch.setattr(config, "_ENV_ADMIN_ID", OLD)
-    access_cache.invalidate_all()
+    access_api.changes().changed()
     fresh = type(services)(services.db)                          # агент ещё не собран
     assert adminid.source(fresh)() == 0, "поставщик полез собирать агента"
     assert "agent" not in fresh.__dict__

@@ -6,7 +6,6 @@ awgbot.bot.errors -> awgbot.domain.services
 awgbot.bot.errors -> awgbot.infra.awg
 awgbot.bot.errors -> awgbot.infra.mail
 awgbot.bot.errors -> awgbot.infra.routing
-awgbot.bot.filters -> awgbot.agent.access_cache
 awgbot.bot.handlers.admin.clients.extend -> awgbot.domain.services
 awgbot.bot.handlers.admin.panel -> awgbot.domain.services
 awgbot.bot.handlers.admin.panel -> awgbot.util.listlink
@@ -21,7 +20,6 @@ awgbot.bot.handlers.gateway.panel -> awgbot.runtime.linkclient
 awgbot.bot.handlers.guide -> awgbot.domain.services
 awgbot.bot.handlers.guide -> awgbot.infra.awg
 awgbot.bot.handlers.mailwizard -> awgbot.infra.mail
-awgbot.bot.handlers.peeradmin -> awgbot.agent.access_cache
 awgbot.bot.handlers.peercode -> awgbot.runtime.rsvactions
 awgbot.bot.handlers.reply_commands -> awgbot.domain.services.types
 awgbot.bot.handlers.restore -> awgbot.domain.backup.inspect
@@ -47,7 +45,6 @@ awgbot.bot.keyboards.client -> awgbot.agent.blocks
 awgbot.bot.keyboards.common -> awgbot.agent.blocks
 awgbot.bot.keyboards.settings -> awgbot.domain.services.traffic.bonus
 awgbot.bot.lists.kinds.slots -> awgbot.domain.services
-awgbot.bot.middleware -> awgbot.agent.access_cache
 awgbot.bot.middleware -> awgbot.agent.enums
 awgbot.bot.notifier -> awgbot.util.timeutil
 awgbot.bot.sections.backup -> awgbot.domain.notices.backup

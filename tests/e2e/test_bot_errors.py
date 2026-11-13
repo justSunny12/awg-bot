@@ -21,7 +21,7 @@ from aiogram.filters import Command
 
 from awgbot.bot import errors, ui
 from tests.botagent import dispatcher_of
-from awgbot.agent import access_cache
+from tests.botagent import forget_access
 from awgbot.common import config
 from awgbot.domain.services import ServiceError
 from awgbot.domain.services.types import ServiceErrorHtml
@@ -63,7 +63,7 @@ def test_html_refusal_is_kept_in_a_line_and_stripped_in_a_toast():
 
 @pytest.fixture()
 def dp(services):
-    access_cache.invalidate_all()
+    forget_access()
     d = dispatcher_of("client", services)
 
     async def boom_cb(cb):
@@ -80,7 +80,7 @@ def dp(services):
     d.callback_query.register(refuse_cb, F.data == "refuse")
     d.message.register(boom_msg, Command("boom"))
     yield d
-    access_cache.invalidate_all()
+    forget_access()
 
 
 async def _run(dp, services, steps):

@@ -19,8 +19,8 @@ import inspect
 import pytest
 from aiogram.types import Chat, Message, User
 
-from tests.botagent import Thin, access_of
-from awgbot.agent import access_cache
+from awgbot.bot import store
+from tests.botagent import Thin, access_of, forget_access
 from awgbot.common import config
 from tests.conftest import FakeCallback, FakeMessage
 from tests.integration import _reserve_common as rc
@@ -46,9 +46,9 @@ async def _role(services, uid: int, text: str = "привет"):
 
 @pytest.fixture(autouse=True)
 def _fresh_cache():
-    access_cache.invalidate_all()
+    forget_access()
     yield
-    access_cache.invalidate_all()
+    forget_access()
 
 
 # ── шаг middleware ───────────────────────────────────────────────────────────
@@ -84,12 +84,12 @@ async def test_the_user_menu_session_lets_the_peer_admin_in_as_a_client(services
     роли пропущен — он пользователь этого сервера; закрыта — снова роль."""
     make_active_client(name="Совпал", tg_id=PEER_ADMIN)
     rc.pair_row(services)
-    access_cache.peer_client_on(PEER_ADMIN)
+    store.of(services).peer_menu_on(PEER_ADMIN)
     try:
         assert await _role(services, PEER_ADMIN) == "client"
     finally:
-        access_cache.peer_client_off(PEER_ADMIN)
-    access_cache.invalidate_all()
+        store.of(services).peer_menu_off(PEER_ADMIN)
+    forget_access()
     assert await _role(services, PEER_ADMIN) == "peer_admin"
 
 
@@ -97,12 +97,12 @@ async def test_the_user_menu_session_without_a_profile_is_a_stranger(services, r
     """Сессия открыта, а профиля пользователя здесь нет — посторонний (роль не
     возвращается сама собой, экраны пользователя не рисуются)."""
     rc.pair_row(services)
-    access_cache.peer_client_on(PEER_ADMIN)
+    store.of(services).peer_menu_on(PEER_ADMIN)
     try:
         assert await _role(services, PEER_ADMIN) is None
         assert await _role(services, PEER_ADMIN, "/start") == "activation"
     finally:
-        access_cache.peer_client_off(PEER_ADMIN)
+        store.of(services).peer_menu_off(PEER_ADMIN)
 
 
 async def test_a_new_admin_id_moves_the_role_at_once(services, rsv):

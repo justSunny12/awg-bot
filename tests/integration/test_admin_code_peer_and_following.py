@@ -19,9 +19,9 @@ import html
 import pytest
 from aiogram.types import User
 
-from awgbot.agent import access_cache
 from awgbot.agent.identity.model import ADMIN_MISS_MAX
 from awgbot.agent.identity.store import MISSES
+from tests.botagent import forget_access
 from awgbot.agent.reserve.move.away import AWAY_REFUSED
 from awgbot.bot.handlers import admincode
 from awgbot.common import config
@@ -44,7 +44,7 @@ def world(services, monkeypatch, tmp_path):
     env = tmp_path / "env"
     env.write_text("BOT_TOKEN=DUMMY\n", encoding="utf-8")
     monkeypatch.setattr(config, "ENV_PATH", env)
-    access_cache.invalidate_all()
+    forget_access()
     _ = services.agent
     config.admin_source_set(adminid.source(services))
     yield services

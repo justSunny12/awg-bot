@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+from awgbot.agent.access import api as access_api
 from awgbot.agent.kernel import state as _state
 from .opener import TAIL_OPEN_KEY
 
@@ -148,12 +149,11 @@ class JrnTailMixin:
         """Хвост второй стороны — поверх моей базы (держатель): rsvjrn.rebase обычным
         соединением — перенесённое захватывается событиями моей эпохи; `now` — момент переноса
         по часам зовущего (момент перенесённого решения не позже него)."""
-        from awgbot.agent import access_cache
         from . import rebase
         conn = self._connection()
         if conn.in_transaction:
             conn.commit()
         res = rebase.rebase(conn, events, before_commit=before_commit, sender=sender, now=now)
         self._hot_state_drop()                          # коммит мимо _tx: перенесённое пишет и состояние переезда
-        access_cache.invalidate_all()
+        access_api.changes().changed()                    # перенесённое пишет и привязки, и роли
         return res

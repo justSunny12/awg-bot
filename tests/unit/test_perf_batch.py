@@ -4,8 +4,13 @@ from __future__ import annotations
 
 import asyncio
 
-from awgbot.agent import access_cache
+from awgbot.bot.agent import who
+from tests import botagent
+from tests.botagent import forget_access
 from tests.conftest import FakeMessage
+
+
+followed_cache = botagent.followed_cache
 
 
 # ── nav_touch: одна транзакция вместо трёх хопов ─────────────────────────────
@@ -30,27 +35,27 @@ def test_nav_touch_history_is_capped(services):
 
 # ── кэш «кто это» в middleware: TTL + сброс любой записью ───────────────────
 
-def test_access_cache_hit_then_invalidated_by_db_commit(services):
-    access_cache.invalidate_all()
-    access_cache.put(42, "client", "obj")
-    assert access_cache.get(42) == ("client", "obj", None)
+def test_who_cache_hit_then_dropped_by_db_commit(services, followed_cache):
+    cache = followed_cache
+    cache.put(42, "client", "obj")
+    assert cache.get(42) == ("client", "obj", None)
     services.db.set_state("perf_probe", "1")          # любая транзакция сбрасывает кэш
-    assert access_cache.get(42) is None
+    assert cache.get(42) is None
 
 
-def test_access_cache_expires(monkeypatch):
-    access_cache.invalidate_all()
+def test_who_cache_expires(monkeypatch):
+    cache = who.Cache()
     t = [1000.0]
-    monkeypatch.setattr(access_cache.time, "monotonic", lambda: t[0])
-    access_cache.put(1, "invited", "c", "d")
-    assert access_cache.get(1) == ("invited", "c", "d")
-    t[0] += access_cache.TTL_SECONDS + 1
-    assert access_cache.get(1) is None
+    monkeypatch.setattr(who.time, "monotonic", lambda: t[0])
+    cache.put(1, "invited", "c", "d")
+    assert cache.get(1) == ("invited", "c", "d")
+    t[0] += who.TTL_SECONDS + 1
+    assert cache.get(1) is None
 
 
 async def test_middleware_uses_cache_for_client(services, monkeypatch):
     from tests.botagent import access_of
-    access_cache.invalidate_all()
+    forget_access()
     created = services.create_client("Кэш", 3, "month")
     services.activate_client(created.invite_code, 555)
     c = services.db.get_client(created.client_id)
@@ -78,7 +83,7 @@ async def test_middleware_negative_cache_for_strangers(services, monkeypatch):
     """Посторонний: второе сообщение подряд — без единого запроса в БД, а
     /start по-прежнему проходит к активации."""
     from tests.botagent import access_of
-    access_cache.invalidate_all()
+    forget_access()
     calls = []
     orig = services.agent.access.whoami
     monkeypatch.setattr(services.agent.access, "whoami", lambda: (calls.append("whoami"), orig())[1])

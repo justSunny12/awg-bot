@@ -19,7 +19,6 @@ _wire.inject(_m, {
     'timeutil': ('awgbot.util', 'timeutil'),
 })
 _wire.late(_m, {
-    'access_cache': ('awgbot.agent', 'access_cache'),
     'rsvzone': ('awgbot.infra', 'rsvzone'),
     'hostfiles': ('awgbot.infra', 'hostfiles'),
     'wgconf': ('awgbot.util', 'wgconf'),

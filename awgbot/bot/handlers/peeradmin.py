@@ -4,8 +4,8 @@
 кода, — в peercode.py (его роутер стоит перед этим). Роутер — только под RoleFilter("peer_admin").
 
 /start, любой текст и «🔄 Обновить» — над клиентом агента (peerscreen, регистрация — импортом ниже, на
-прежнем месте). «👤 Меню пользователя» остаётся здесь: профиль прежнего вида, запись охраны входа о
-сессии пользователя и главная пользователя у реестра экранов — прежним путём.
+прежнем месте). «👤 Меню пользователя» остаётся здесь: профиль прежнего вида, отметка хранилища бота о
+сессии пользователя (её читает охрана входа) и главная пользователя у реестра экранов — прежним путём.
 """
 from __future__ import annotations
 
@@ -30,18 +30,18 @@ async def _screen(services, role: str = "peer_admin"):
 async def as_client(cb: CallbackQuery, services, **_):
     """«👤 Меню пользователя»: он ещё и пользователь этого сервера — на время сессии
     middleware ведёт его как пользователя; экран роли вернётся сам через полчаса."""
-    from awgbot.bot import screens
+    from awgbot.bot import screens, store
     from awgbot.bot.handlers.common import send_menu
-    from awgbot.agent import access_cache
     uid = int(cb.from_user.id)
     client = await call(services.reserve_peer_admin_client)
     if client is None or int(getattr(client, "tg_id", 0) or 0) != uid:
         await cb.answer("Ты не пользователь этого сервера", show_alert=True)
         return
-    access_cache.peer_client_on(uid)
+    marks = store.of(services)                            # срок сессии — отметка хранилища бота
+    marks.peer_menu_on(uid)
     parts = await screens.render("main", services=services, role="client", client=client, chat_id=cb.message.chat.id)
     await cb.answer()
     if parts is None:
-        access_cache.peer_client_off(uid)
+        marks.peer_menu_off(uid)
         return
     await send_menu(cb.message, services, parts[0], parts[1])

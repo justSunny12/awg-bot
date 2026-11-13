@@ -8,13 +8,17 @@
 
 Кто чем владеет, модуль сам не знает: профили и устройства — у своих модулей,
 их ответы приходят портами от сборки (`Owners`).
+
+Ответ `whoami` клиент помнит короткое время. Что он устарел, клиенту говорит
+точка `changes()` (`Changes`): пишущий зовёт её, помнящего подписывает сборка.
 """
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Mapping, Protocol
+from typing import TYPE_CHECKING, Callable, Mapping, Protocol
 
 from awgbot.agent.access.model import DeviceId, ProfileId, Who
 from awgbot.proto.ops import read
+from awgbot.proto.types import Actor
 
 if TYPE_CHECKING:
     from awgbot.proto.dispatch import Op, Session       # диспетчер тянет транспорт — договору нужны только имена типов
@@ -41,6 +45,32 @@ class Api(Protocol):
         """Кто действует в этом вызове: участник актора, его роли, свой профиль,
         переданные ему устройства. Актор без участника — посторонний: ответ без
         ролей и профиля, не отказ (клиент покажет ему, как предъявить код)."""
+
+
+class Changes(Protocol):
+    """Точка «состав доступа изменился»: ответ `whoami`, который клиент помнит, устарел.
+
+    Говорит ей тот, кто записал (`changed`); подписывает на неё помнящего сборка
+    процесса (`subscribe`). Пишущие зовут её из любого потока и не ждут: подписчик
+    исполняется в потоке сказавшего, его отказ запись не роняет."""
+
+    def changed(self, actor: Actor | None = None) -> None:
+        """Доступ актора `actor` изменился; `None` — изменилось то, от чего зависит ответ
+        любому (запись в базу без названного актора)."""
+
+    def subscribe(self, fn: Callable[[Actor | None], None]) -> None:
+        """`fn(actor)` — на каждое `changed`; повторная подписка той же функции — одна."""
+
+    def unsubscribe(self, fn: Callable[[Actor | None], None]) -> None:
+        """Снять подписку; не подписана — ничего."""
+
+
+def changes() -> Changes:
+    """Точка процесса: пишущие (модули агента и прежний слой над той же базой) говорят ей, сборка
+    процесса подписывает на неё память «кто это» клиента. С разделением процессов её исполнение
+    выпустит служебное событие провода — имя и вызовы пишущих останутся теми же."""
+    from awgbot.agent.access import _changes          # исполнение — не часть договора: при импорте его не тянем
+    return _changes.POINT
 
 
 class Guard(Protocol):

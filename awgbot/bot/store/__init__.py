@@ -4,6 +4,9 @@
 при возврате и в резервную копию они едут своей частью рядом с базой (common/uihand), в
 журнал пары — нет.
 
+Срок «👤 Меню пользователя» администратора второго сервера (peermenu) — тоже здесь, но только
+памятью объекта хранилища: в файл он не пишется и перезапуск бота не переживает.
+
 Файл — рядом с базой агента: у базы `bot.db` — `ui.db` в том же каталоге, у базы с
 другим именем `<имя>.ui.db` (две базы в одном каталоге — два хранилища). Файл
 переноса из прежней базы (TRANSFER_TAG, bot/store/transfer) — рядом же; его забирает
@@ -25,7 +28,7 @@ from typing import Any
 
 from awgbot.common import uiport
 
-from . import intake, listsnap, marks, nav, transfer
+from . import intake, listsnap, marks, nav, peermenu, transfer
 from ._db import COUNTERS, DATA, CommitHook, Files
 from .listsnap import msgs as _msgs
 from .listsnap import snaps as _snaps
@@ -49,6 +52,7 @@ class Store:
         take = self._take if (transfer_path or intake_path) else None
         self.files = Files(self.path, take) if busy_ms is None else Files(self.path, take, busy_ms=busy_ms)
         self.files.on_commit(lambda kind: uiport.committed(self.path, kind))   # подписчики базы при файле
+        self._peer_menu = peermenu.PeerMenu()            # память процесса, не файл (store/peermenu)
 
     def _take(self, c) -> None:
         """При открытии: файл переноса из прежней базы, затем файл приёма от другого хранилища
@@ -107,6 +111,19 @@ class Store:
     def restart_wait_take(self) -> tuple[int, int] | None:
         got = marks.take(self.files, "restart_wait")
         return None if got is None else (got[0], got[1])
+
+    # ── срок «👤 Меню пользователя» (store/peermenu) ─────────────────────────
+
+    def peer_menu_on(self, uid: int) -> None:
+        """Администратор второго сервера `uid` открыл меню пользователя: полчаса он здесь — пользователь."""
+        self._peer_menu.on(uid)
+
+    def peer_menu_off(self, uid: int) -> None:
+        self._peer_menu.off(uid)
+
+    def peer_menu_active(self, uid: int) -> bool:
+        """Сессия меню пользователя у `uid` ещё идёт; истёкшая снимается этим же чтением."""
+        return self._peer_menu.active(uid)
 
     # ── снимки списков ───────────────────────────────────────────────────────
 

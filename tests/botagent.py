@@ -13,6 +13,8 @@ from __future__ import annotations
 import threading
 from typing import Any, Callable, Mapping, Sequence
 
+import pytest
+
 from awgbot.bot.agent import AgentClient
 from awgbot.bot.agent.client import ADAPTER
 from awgbot.proto.hello import Welcome
@@ -77,6 +79,34 @@ def access_of(services, role: str = "client"):
     сборка, что в `make_dispatcher`: тестам, которые зовут охрану напрямую, без диспетчера."""
     from awgbot.bot.routers import access_for
     return access_for(role, client_of(services, guest=role == "guest"), services)
+
+
+def forget_access() -> None:
+    """Чистое начало тесту: забыть всё, что процесс помнит о том, кто есть кто. Память «кто это» бота —
+    сама (тест мог не собирать охрану входа, а с ней и подписку на точку агента); короткую память
+    прежнего слоя об администраторе сбрасывает точка агента «состав доступа изменился»."""
+    from awgbot.agent.access import api as access_api
+    from awgbot.bot.agent import who
+    who.cache.changed()
+    access_api.changes().changed()
+
+
+@pytest.fixture()
+def followed_cache():
+    """Память «кто это» бота — пустая и подписанная на точку агента той же привязкой, что делает
+    сборка диспетчера: тестам, которые смотрят, что запись агента её сбросила, не собирая диспетчер.
+    Подписка, которой до теста не было, после него снимается: следующий тест процесса не получает её
+    даром (модуль теста берёт фикстуру именем: `followed_cache = botagent.followed_cache`)."""
+    from awgbot.agent.access import api as access_api
+    from awgbot.bot.agent import who
+    point = access_api.changes()
+    had = who.cache.changed in point._listeners
+    forget_access()
+    who.follow(point)
+    yield who.cache
+    if not had:
+        point.unsubscribe(who.cache.changed)
+    forget_access()
 
 
 class Thin:

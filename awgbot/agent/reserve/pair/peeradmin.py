@@ -29,6 +29,7 @@ import hashlib
 import json
 import logging
 
+from awgbot.agent.access import api as access_api
 from awgbot.agent.identity.model import BOUND_ELSEWHERE, BindingRef
 from awgbot.common import config, idwire, settings
 from awgbot.proto import events as ev
@@ -40,7 +41,6 @@ log = logging.getLogger("awgbot.services")
 # Соседи прежнего слоя: имена ставит сборка прежнего пути при импорте — модуль их не импортирует.
 compat: Any = None                                  # awgbot.domain.services.reserve.compat
 timeutil: Any = None                                # awgbot.util.timeutil
-access_cache: Any = None                            # awgbot.agent.access_cache — в момент вызова
 ReservePeerAdminMixin: Any = None                   # прежний класс-примесь: собирает прежний путь
 
 
@@ -348,7 +348,7 @@ def _peer_admin_take(self, descriptor: list, name: str) -> list:
             say()
     if rec.get("print") != cur.get("print"):              # роль применена: привязки сменились
         try:
-            access_cache.invalidate_all()
+            access_api.changes().changed()
         except Exception:                                 # noqa: BLE001
             pass
     return []

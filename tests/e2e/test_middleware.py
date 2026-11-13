@@ -108,15 +108,15 @@ async def test_group_and_channel_events_are_dropped(services):
 # tg_id получают экраны пользователя; посторонний колбэк получает ответ (бот
 # подтверждает своё существование) или стоит запросов в БД на каждый апдейт.
 
-from awgbot.agent import access_cache                              # noqa: E402
+from tests.botagent import forget_access                              # noqa: E402
 from tests.conftest import FakeCallback                           # noqa: E402
 
 
 @pytest.fixture(autouse=True)
 def _fresh_cache():
-    access_cache.invalidate_all()
+    forget_access()
     yield
-    access_cache.invalidate_all()
+    forget_access()
 
 
 def _set_row(db, cid, **cols):

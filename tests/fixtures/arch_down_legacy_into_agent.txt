@@ -1,5 +1,5 @@
 # Импорты из awgbot/infra/**, awgbot/util/**, awgbot/runtime/** внутренностей агента мимо
-# договора модуля (`api`/`model`); ядро агента и плоские файлы models/enums/access_cache не
+# договора модуля (`api`/`model`); ядро агента и плоские файлы models/enums не
 # считаются: «файл → что». Сторож — tests/unit/test_arch_down_assembly.py. Перечень только
 # убывает: импорт снят — строка снимается, потолок в тесте опускается.
 awgbot/infra/db/clients.py → awgbot.agent.users.store

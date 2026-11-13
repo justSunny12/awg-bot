@@ -22,19 +22,20 @@ import logging
 
 import pytest
 
-from awgbot.agent import access_cache
 from awgbot.common import idwire
 from awgbot.domain.services.reserve.pairing import PairPeerOld
 from awgbot.domain.services.types import ServiceError
 from awgbot.proto import events as ev
 from awgbot.util import joinsas, pairproto
 from tests import eventkit
+from tests import botagent
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
 from tests.integration._reserve_common import ADMIN, ADDR_B, PEER_ADMIN, Inviter
 
 pytestmark = pytest.mark.integration
 rsv = rc.rsv
+followed_cache = botagent.followed_cache
 OLD_CAPS = [c for c in rc.compat.CAPS if c != "id1"]
 
 
@@ -173,11 +174,12 @@ def test_after_pairing_the_role_is_the_descriptor_and_the_same_st_changes_nothin
     assert _st(services, admin=rc.PEER_DESC) == [] and _subjects(services) == [str(PEER_ADMIN)]
 
 
-def test_the_bindings_follow_the_descriptor_and_each_change_is_told_once(services, paired):
-    access_cache.put(777, "client", None)
+def test_the_bindings_follow_the_descriptor_and_each_change_is_told_once(services, paired, followed_cache):
+    seen = followed_cache
+    seen.put(777, "client", None)
     notes = _st(services, admin=rc.desc(PEER_ADMIN, 7201))                         # добавлен второй — тот же человек
     assert _subjects(services) == [str(PEER_ADMIN), "7201"]
-    assert access_cache.get(777) is None, "кэш доступа не сброшен"
+    assert seen.get(777) is None, "кэш доступа не сброшен"
     assert not _of(notes, ev.evt_reservePair_admin_changed)
     assert not _of(_st(services, admin=rc.desc(PEER_ADMIN, 7201)), ev.evt_reservePair_admin_changed)
     notes = _st(services, admin=rc.desc(7202, 7201))                                # основная другая — сменился

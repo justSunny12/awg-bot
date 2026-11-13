@@ -11,7 +11,7 @@ from __future__ import annotations
 import pytest
 from aiogram.types import Message, User
 
-from awgbot.agent import access_cache
+from tests.botagent import forget_access
 from awgbot.agent.identity.model import BindingRef
 from awgbot.common import config
 from awgbot.runtime import linkclient
@@ -36,9 +36,9 @@ def gw(tmp_path):
     # описатель с сервера принят: основной аккаунт и второй, терминал — за администратором
     svc.agent.identity.admin_put([_tg(int(config.ADMIN_ID)), _tg(SECOND),
                                   BindingRef(provider="cli", subject="root", label="", handle="")])
-    access_cache.invalidate_all()
+    forget_access()
     yield svc
-    access_cache.invalidate_all()
+    forget_access()
     d.close()
 
 
@@ -70,7 +70,7 @@ async def test_every_admin_account_the_gateway_took_is_the_admin_in_its_bot(gw):
 
 async def test_an_account_the_server_took_away_is_no_admin_of_the_gateway_bot(gw):
     gw.agent.identity.admin_put([_tg(int(config.ADMIN_ID))])
-    access_cache.invalidate_all()
+    forget_access()
     assert await _role(_middleware(gw), SECOND) is None
 
 

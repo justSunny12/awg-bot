@@ -12,7 +12,6 @@ from awgbot.agent.reserve.pair import unpair as _m
 from awgbot.domain.services.reserve import _wire
 
 _wire.late(_m, {
-    'access_cache': ('awgbot.agent', 'access_cache'),
     'rsvzone': ('awgbot.infra', 'rsvzone'),
 })
 _m.ReserveUnpairMixin = _wire.mixin('ReserveUnpairMixin', _m, '',

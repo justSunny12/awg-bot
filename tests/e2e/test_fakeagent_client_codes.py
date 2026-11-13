@@ -230,8 +230,8 @@ def turning(fake):
 
 
 async def test_the_next_event_after_a_claim_sees_the_new_role_at_once(turning, tmp_path):
-    from awgbot.agent import access_cache
-    access_cache.invalidate_all()
+    from tests.botagent import forget_access
+    forget_access()
     chat = _guarded(turning, tmp_path)
     await chat.say("/start")
     assert _sent(chat)[-1] == texts.COLD_START_GREETING
@@ -243,8 +243,8 @@ async def test_the_next_event_after_a_claim_sees_the_new_role_at_once(turning, t
 async def test_without_forgetting_the_old_role_would_stay(turning, tmp_path, monkeypatch):
     """Обратная проверка: если запись охраны не забыть, следующее событие ещё в прежней роли — тест выше
     ловит именно забывание, а не сброс по записи в базу."""
-    from awgbot.agent import access_cache
-    access_cache.invalidate_all()
+    from tests.botagent import forget_access
+    forget_access()
     monkeypatch.setattr(middleware, "forget", lambda uid: None)
     chat = _guarded(turning, tmp_path)
     await chat.say("/start")

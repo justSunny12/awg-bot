@@ -19,11 +19,12 @@ import pytest
 from aiogram import F, Router
 from aiogram.types import Chat, Message, User
 
-from awgbot.agent import access_cache
 from awgbot.agent.access.model import Who
 from awgbot.agent.models import Client
+from awgbot.bot.agent import who as whomod
 from awgbot.bot.middleware import AccessMiddleware
 from awgbot.bot.screens.profile import ProfileView
+from awgbot.bot.store.peermenu import PeerMenu
 from awgbot.common import codeform
 from awgbot.proto.dispatch import current_call
 from tests import botkit
@@ -76,9 +77,9 @@ def _client(pid: int, tg: int, *, kind: str = "owner", state: str = "active", se
 
 @pytest.fixture(autouse=True)
 def _fresh_cache():
-    access_cache.invalidate_all()
+    whomod.cache.changed()
     yield
-    access_cache.invalidate_all()
+    whomod.cache.changed()
 
 
 class World:
@@ -90,9 +91,11 @@ class World:
                         SERVICE_PROFILE: _client(SERVICE_PROFILE, SERVICE_TG, service=1), 1: _client(1, ADMIN_TG)}
         self.looked: list[int] = []
         self.peers = frozenset(peers)
+        self.menu = PeerMenu()                             # срок «👤 Меню пользователя» — как у хранилища бота
         self.mw = AccessMiddleware(self.fake.client(), client_of=self._client_of, install_admin=lambda: INSTALL,
                                    peer_admin_id=lambda: min(self.peers) if self.peers else 0,
-                                   peer_admin_ids=lambda: self.peers, fence=fence, pult=pult, admin_code=admin_code)
+                                   peer_admin_ids=lambda: self.peers, peer_menu=self.menu.active,
+                                   fence=fence, pult=pult, admin_code=admin_code)
 
     def _client_of(self, pid: int):
         self.looked.append(pid)
@@ -276,11 +279,56 @@ async def test_the_second_event_in_the_term_goes_without_the_agent(uid):
     assert len(world.fake.calls) == calls and world.looked == looked, "второе событие пошло к агенту или в базу"
 
 
+_VIEW = ["users.get", "subscription.get", "traffic.month"]          # пачка чтений вида своего профиля
+_GATES = ["reserve.fenced", "reserve.pult"]                          # ограждение и пульт — на каждое событие не администратора
+
+
+@pytest.mark.parametrize("uid, first, again", [
+    (ADMIN_TG, ["access.whoami"], []),
+    (INSTALL, ["access.whoami"], []),
+    (USER_TG, ["access.whoami", *_VIEW], []),
+    (HOLDER_TG, ["access.whoami", *_VIEW], []),
+    (STRANGER, ["access.whoami"], []),
+    (PEER, ["access.whoami"], ["access.whoami"]),                    # роль второго сервера в память не кладётся
+])
+async def test_the_agent_calls_of_an_event_are_counted(uid, first, again):
+    """Сколько раз событие человека ходит к агенту: первое — «кто я» (и вид профиля пользователю),
+    следующее в сроке — ни разу, после сброса памяти — снова как первое."""
+    world = World(fence=False, pult=False)
+    ops = lambda: [c.op for c in world.fake.calls]                   # noqa: E731
+    await world.say(uid, "/start")
+    assert ops() == first
+    world.fake.calls.clear()
+    await world.say(uid, "/start")
+    await world.say(uid, "/start")
+    assert ops() == again * 2
+    world.fake.calls.clear()
+    whomod.cache.changed()
+    await world.say(uid, "/start")
+    assert ops() == first
+
+
+@pytest.mark.parametrize("uid, first, again", [
+    (ADMIN_TG, ["access.whoami"], []),
+    (USER_TG, ["access.whoami", *_GATES, *_VIEW], _GATES),
+    (STRANGER, ["access.whoami", *_GATES], _GATES),
+    (PEER, ["access.whoami"], ["access.whoami"]),
+])
+async def test_the_agent_calls_of_an_event_under_the_gates_are_counted(uid, first, again):
+    world = World()
+    ops = lambda: [c.op for c in world.fake.calls]                   # noqa: E731
+    await world.say(uid, "/start")
+    assert ops() == first
+    world.fake.calls.clear()
+    await world.say(uid, "/start")
+    assert ops() == again
+
+
 async def test_a_dropped_cache_asks_the_agent_again():
     world = World(fence=False, pult=False)
     await world.say(USER_TG)
     assert world.whoamis() == 1
-    access_cache.invalidate_all()                        # запись в базу агента (коммит) сбрасывает кэш
+    whomod.cache.changed()                               # запись в базу агента (коммит) сбрасывает кэш
     await world.say(USER_TG)
     assert world.whoamis() == 2
 
@@ -288,9 +336,9 @@ async def test_a_dropped_cache_asks_the_agent_again():
 async def test_the_cache_keeps_the_term(monkeypatch):
     world = World(fence=False, pult=False)
     t = [1000.0]
-    monkeypatch.setattr(access_cache.time, "monotonic", lambda: t[0])
+    monkeypatch.setattr(whomod.time, "monotonic", lambda: t[0])
     await world.say(USER_TG)
-    t[0] += access_cache.TTL_SECONDS - 1
+    t[0] += whomod.TTL_SECONDS - 1
     await world.say(USER_TG)
     assert world.whoamis() == 1
     t[0] += 2
@@ -304,13 +352,12 @@ async def test_the_peer_admin_role_follows_the_user_menu_switch_without_waiting_
     PEOPLE[PEER]["profile"] = 11
     try:
         assert await _role(world, PEER) == "peer_admin"
-        access_cache.peer_client_on(PEER)
+        world.menu.on(PEER)
         assert await _role(world, PEER) == "client", "переключение в меню пользователя ждало конца кэша"
-        access_cache.peer_client_off(PEER)
+        world.menu.off(PEER)
         assert await _role(world, PEER) == "peer_admin"
     finally:
         PEOPLE[PEER].pop("profile", None)
-        access_cache.peer_client_off(PEER)
 
 
 # ── имя аккаунта ─────────────────────────────────────────────────────────────

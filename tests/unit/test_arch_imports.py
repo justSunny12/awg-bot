@@ -82,7 +82,7 @@ pytestmark = pytest.mark.unit
 LEGACY = ROOT / "tests" / "fixtures" / "arch_imports_legacy.txt"
 # Строк в списке наследия ровно столько. Число только уменьшается: переехал импорт —
 # убери строку и уменьши потолок на столько же.
-CEILING = 110
+CEILING = 107
 # Снимок списка на начало ветки: список — всегда его подмножество; сам снимок закреплён.
 LEGACY_START = ROOT / "tests" / "fixtures" / "arch_imports_legacy_start.txt"
 LEGACY_START_PIN = ("dbcb7e77fb2cd2a6586eeb59515f11f15d8550f52c7f3d9048c783625cce9eb9", 264)

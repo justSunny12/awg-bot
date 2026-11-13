@@ -21,6 +21,10 @@ middleware.py — охрана на входе. Бот реагирует тол
 может не быть) и аккаунты администратора второго сервера (`peer_admin_id`,
 `peer_admin_ids` — роль считается, только пока строка пары есть: гостевому
 экземпляру участник с этой ролью приезжает без пары).
+
+Что охрана узнала, бот помнит короткий срок (`bot/agent/who.py`, `cache`); сбрасывает
+память агент — точкой «состав доступа изменился». Срок «👤 Меню пользователя»
+администратора второго сервера — отметка хранилища бота (`peer_menu`).
 """
 
 from __future__ import annotations
@@ -31,10 +35,9 @@ from typing import Any, Awaitable, Callable
 from aiogram import BaseMiddleware
 from aiogram.types import Message, TelegramObject, User
 
-from awgbot.agent import access_cache
 from awgbot.agent.enums import ActivationStatus
 from awgbot.bot.agent import ids
-from awgbot.bot.agent.who import Seen, own_profile, whoami
+from awgbot.bot.agent.who import Seen, cache, own_profile, whoami
 from awgbot.common import codeform
 from awgbot.proto.errors import ApiError
 
@@ -48,7 +51,7 @@ _PEER_SELF_SLOT = -5         # ключ кэша признака «админи
 def forget(uid: int) -> None:
     """Забыть, кто такой аккаунт `uid`: он только что сменил роль сам (предъявил код), и следующее
     его событие спросит агента заново, а не возьмёт прежнюю роль из записи охраны."""
-    access_cache.drop(int(uid))
+    cache.drop(int(uid))
 
 
 def _reading(uid: int):
@@ -62,12 +65,14 @@ class AccessMiddleware(BaseMiddleware):
     def __init__(self, agent, *, client_of: Callable[[int], Any], install_admin: Callable[[], int] | None = None,
                  peer_admin_id: Callable[[], int] | None = None,
                  peer_admin_ids: Callable[[], frozenset[int]] | None = None,
+                 peer_menu: Callable[[int], bool] | None = None,
                  fence: bool = False, pult: bool = False, admin_code: bool = False):
         self.agent = agent                                 # клиент агента сборки
         self._client_of = client_of                        # профиль прежнего вида по номеру (нет — None)
         self._install_admin = install_admin                # аккаунт администратора по окружению установки
         self._peer_admin_id = peer_admin_id                # основная привязка администратора второго сервера
         self._peer_admin_id_set = peer_admin_ids           # все его привязки
+        self._peer_menu = peer_menu                        # идёт ли у аккаунта «👤 Меню пользователя» (хранилище бота)
         self._fence = fence                                # кворум: «лишён кворума» — Т-К9 не админу
         self._pult = pult                                  # пульт у основы: «бот на техработах» не админу
         self._admin_code = admin_code                      # текст по форме кода администратора — к активации
@@ -140,20 +145,20 @@ class AccessMiddleware(BaseMiddleware):
         """ADMIN_ID второго сервера пары (0 — пары нет) — основная его привязка; читается с
         коротким кэшем, как остальные роли, чтобы не ходить в БД на каждый апдейт (тот же
         слот читает фильтр экрана роли)."""
-        hit = access_cache.get(_PEER_ADMIN_SLOT)
+        hit = cache.get(_PEER_ADMIN_SLOT)
         if hit is not None:
             return int(hit[1] or 0)
         try:
             pid = int(self._peer_admin_id()) if self._peer_admin_id is not None else 0
         except Exception:                                 # noqa: BLE001 — таблицы нет (агент)
             pid = 0
-        access_cache.put(_PEER_ADMIN_SLOT, "peer_admin", pid)
+        cache.put(_PEER_ADMIN_SLOT, "peer_admin", pid)
         return pid
 
     def _peer_admins(self) -> frozenset[int]:
         """Все аккаунты администратора второго сервера пары: роль узнаётся по любой его
         привязке Telegram, не только по основной (пусто — пары нет); кэш — как у основной."""
-        hit = access_cache.get(_PEER_ADMINS_SLOT)
+        hit = cache.get(_PEER_ADMINS_SLOT)
         if hit is not None:
             return hit[1] if isinstance(hit[1], frozenset) else frozenset()
         if not self._peer_admin():
@@ -164,7 +169,7 @@ class AccessMiddleware(BaseMiddleware):
                     if self._peer_admin_id_set is not None else frozenset()
             except Exception:                             # noqa: BLE001 — таблицы нет (агент)
                 ids_ = frozenset()
-        access_cache.put(_PEER_ADMINS_SLOT, "peer_admin", ids_)
+        cache.put(_PEER_ADMINS_SLOT, "peer_admin", ids_)
         return ids_
 
     def _installed_admin(self, uid: int) -> bool:
@@ -187,7 +192,7 @@ class AccessMiddleware(BaseMiddleware):
 
         # Кэш «кто это»: TTL короткий, любая запись в БД сбрасывает его.
         # Без кэша каждый апдейт стоил обхода агента.
-        hit = access_cache.get(uid)
+        hit = cache.get(uid)
         if hit is not None and not isinstance(hit[2], Seen):
             hit = None                                    # запись не охраны входа — как промах
         if hit is not None:
@@ -208,14 +213,14 @@ class AccessMiddleware(BaseMiddleware):
             data["profile"] = None
             if hit is None:
                 await self._touch_tg_name(self._by_account(who, uid), user)
-                access_cache.put(uid, "admin", None, Seen(who))
+                cache.put(uid, "admin", None, Seen(who))
             return await handler(event, data)
 
         # 1б) Админ второго сервера (резерв): его экран в этом боте — только
         #     чтение сведений о паре и ввод аварийного кода. Проверка — до
         #     разбора пользователей: тот же аккаунт пользователем быть не может
         #     (ему отвечает роль); без пары шага нет
-        if uid in self._peer_admins() and not access_cache.peer_client_active(uid):
+        if uid in self._peer_admins() and not (self._peer_menu is not None and self._peer_menu(uid)):
             data["role"] = "peer_admin"
             data["client"] = None
             data["who"] = who
@@ -249,7 +254,7 @@ class AccessMiddleware(BaseMiddleware):
             role = "invited" if client.is_guest else "client"
             with _reading(uid):                           # у держателя — вид его профиля-держателя
                 profile = await own_profile(self.agent, who)
-            access_cache.put(uid, role, client, Seen(who, profile))
+            cache.put(uid, role, client, Seen(who, profile))
             data["role"] = role
             data["client"] = client
             data["who"] = who
@@ -257,7 +262,7 @@ class AccessMiddleware(BaseMiddleware):
             return await handler(event, data)
 
         if not cached_stranger:
-            access_cache.put(uid, "stranger", None, Seen(who))     # активация запишет в БД и сбросит
+            cache.put(uid, "stranger", None, Seen(who))     # активация запишет в БД и сбросит
 
         # 5) Незнакомец: пропускаем только команды активации — /start (холодный
         #    вход или deep-link с кодом) и /code {код}. Любой другой текст —

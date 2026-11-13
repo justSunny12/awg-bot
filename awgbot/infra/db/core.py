@@ -12,7 +12,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator, Optional
 
-from awgbot.agent import access_cache as _access_cache
+from awgbot.agent.access import api as _access
 from awgbot.agent.kernel import db as _kernel
 from awgbot.agent.kernel import state as _state
 from awgbot.common import config
@@ -32,7 +32,8 @@ MIGRATION_RUNNING = "running"
 class DatabaseCore:
     """Соединение и транзакции — основание, на котором стоят миксины Database.
     Сами они — у ядра агента; здесь прежние имена и то, чего ядру знать нельзя:
-    триггеры журнала на соединение и кэши, которые сбрасывает коммит."""
+    триггеры журнала на соединение и то, что сбрасывает коммит (горячие ключи; память
+    «кто это» у клиента — через точку модуля прав)."""
 
     def __init__(self, path: str | Path):
         self.path = str(path)
@@ -41,9 +42,9 @@ class DatabaseCore:
         # пишет в них его же хранилищем, а не своим SQL (один писатель формы строк).
         from awgbot.agent.identity.store import Store as _IdentityStore
         self._ident = _IdentityStore(self._kernel)
-        # подписчики коммита — в прежнем порядке действий: горячие ключи, кэш доступа, крючок пакета
+        # подписчики коммита — в прежнем порядке действий: горячие ключи, память «кто это», крючок пакета
         self._kernel.on_commit(lambda _kind: self._hot_state_drop())
-        self._kernel.on_commit(lambda _kind: _access_cache.invalidate_all())   # любая запись → middleware перечитает
+        self._kernel.on_commit(lambda _kind: _access.changes().changed())   # любая запись → охрана входа спросит заново
         self._kernel.on_commit(self._commit_relay)
         # следы интерфейса — в хранилище бота рядом с базой: их коммит для этих подписчиков — коммит базы
         from awgbot.infra.db.nav import bind as _bind_ui
@@ -53,7 +54,7 @@ class DatabaseCore:
 
     def _ui_committed(self, kind: str) -> None:
         """Коммит хранилища бота при этой базе: те же подписчики и в том же порядке, что у коммита базы."""
-        for fn in (lambda: self._hot_state_drop(), _access_cache.invalidate_all, lambda: self._commit_relay(kind)):
+        for fn in (lambda: self._hot_state_drop(), _access.changes().changed, lambda: self._commit_relay(kind)):
             try:
                 fn()
             except Exception:                           # noqa: BLE001 — подписчик не роняет запись (как у ядра)

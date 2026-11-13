@@ -16,7 +16,7 @@ from __future__ import annotations
 import pytest
 from aiogram.types import Chat, Message, User
 
-from awgbot.agent import access_cache
+from tests.botagent import forget_access
 from awgbot.bot.filters import PeerAdminFilter
 from tests.botagent import Thin, access_of, client_of
 from awgbot.util import pairproto
@@ -33,9 +33,9 @@ SECOND = 7902
 
 @pytest.fixture(autouse=True)
 def _fresh_cache():
-    access_cache.invalidate_all()
+    forget_access()
     yield
-    access_cache.invalidate_all()
+    forget_access()
 
 
 def _st(services, **over) -> None:

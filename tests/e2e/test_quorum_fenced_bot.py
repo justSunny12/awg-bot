@@ -31,7 +31,7 @@ from awgbot.bot.callbacks import (AdminSelfCB, BlockCB, ClientCB, DelDeviceCB, G
 from awgbot.bot.handlers import fenced
 from tests.botagent import access_of, dispatcher_of
 from awgbot.bot.texts.reserve import quorum as qt
-from awgbot.agent import access_cache
+from tests.botagent import forget_access
 from awgbot.common import config
 from tests.integration import _reserve_common as rc
 from tests.screens import base, harness
@@ -47,10 +47,10 @@ def _fence(services, on: bool = True) -> None:
 
 @pytest.fixture()
 def world(services, make_active_client):
-    access_cache.invalidate_all()
+    forget_access()
     make_active_client(name="Вера", tg_id=USER)
     yield services
-    access_cache.invalidate_all()
+    forget_access()
 
 
 async def _press(services, uid: int, cb, *, role: str = "client") -> list:
@@ -259,7 +259,7 @@ async def test_a_document_from_the_fenced_admin_is_answered_with_t_k10(world):
 
 async def test_the_peer_admin_is_not_fenced(world):
     rc.pair_row(world)
-    access_cache.invalidate_all()
+    forget_access()
     _fence(world)
     mw = access_of(world)
     seen = {}

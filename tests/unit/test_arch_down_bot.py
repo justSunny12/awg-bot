@@ -45,7 +45,7 @@ THIN_SENDS = 6                                          # прямых отпр�
 THIN_SETTINGS = 6                                       # импортов и чтений настроек в тонких файлах — только вниз
 BRIDGE_SERVICES = 6                                     # `bridge.get("services")` во всём боте — только вниз
 BRIDGES_CEILING = 221                                   # пар «тонкий → мост» — только вниз
-INTERNALS_CEILING = 18                                  # импортов агента мимо договора — только вниз
+INTERNALS_CEILING = 15                                  # импортов агента мимо договора — только вниз
 
 
 def _thin() -> frozenset[str]:

@@ -5,13 +5,14 @@ unpair.py — часть пакета reserve (см. __init__): удаление
 пары и всё состояние резерва по реестру владения (`state.unpair_keys`: записи
 `rsv_*`, отметка слитого поколения пакета, ключи хвоста, «переподключи VPN»;
 переживает только перечень `state.UNPAIR_KEEPS`) — прочь, память кворума — прочь
-(`reserve_quorum_drop`), роль админа второго сервера снята (кэш доступа
-сброшен), файервол перерисован, второй стороне — `gone` по каналу (если жив) и
-уведомление. Пока мои пользователи у резерва (`away`) или его у меня
-(`serving`) — отказ: сначала возврат.
+(`reserve_quorum_drop`), роль админа второго сервера снята (точке модуля прав
+сказано: состав доступа изменился), файервол перерисован, второй стороне —
+`gone` по каналу (если жив) и уведомление. Пока мои пользователи у резерва
+(`away`) или его у меня (`serving`) — отказ: сначала возврат.
 """
 from __future__ import annotations
 
+from awgbot.agent.access import api as access_api
 from awgbot.agent.kernel.transit import ServiceError
 
 from awgbot.agent.reserve.pair.state import _LOCK
@@ -21,7 +22,6 @@ from typing import Any
 log = logging.getLogger("awgbot.services")
 
 # Соседи прежнего слоя: имена ставит сборка прежнего пути при импорте — модуль их не импортирует.
-access_cache: Any = None                            # awgbot.agent.access_cache — в момент вызова
 rsvzone: Any = None                                 # awgbot.infra.rsvzone — в момент вызова
 ReserveUnpairMixin: Any = None                      # прежний класс-примесь: собирает прежний путь
 
@@ -108,8 +108,8 @@ def reserve_unpair(self, why: str = "user") -> dict:
             self.reserve_tg_pool_pair_gone()              # застой анонсов прошлой пары — не новой
         self.reserve_epoch_sync()                         # пары нет — держатель здесь
         try:
-            access_cache.invalidate_all()
-        except Exception:                             # noqa: BLE001 — слой бота не загружен (CLI)
+            access_api.changes().changed()
+        except Exception:                             # noqa: BLE001 — сброс памяти «кто это» снятие пары не роняет
             pass
     try:
         self._gw_firewall_refresh()

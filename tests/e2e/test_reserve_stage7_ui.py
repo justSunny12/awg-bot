@@ -20,11 +20,12 @@ from __future__ import annotations
 import pytest
 
 from awgbot.bot.callbacks import PeerCB, RsvCB
-from awgbot.agent import access_cache
+from awgbot.bot import store
+from awgbot.bot.store import peermenu
 from awgbot.common import config
 from awgbot.domain.services.reserve import tgpool
 from awgbot.util import timeutil
-from tests.botagent import Thin
+from tests.botagent import Thin, forget_access
 from tests.conftest import FakeCallback, FakeMessage
 from tests.e2e.test_reserve_move_ui import _card, _edits, _labels, _live_text, ui
 from tests.integration import _reserve_common as rc
@@ -40,12 +41,11 @@ __all__ = ["ui"]
 
 @pytest.fixture(autouse=True)
 def _no_peer_client_mark():
-    """Отметка «он сейчас пользователь» — модульная: у каждого теста своя."""
-    access_cache._peer_client.clear()
-    access_cache.invalidate_all()
+    """Отметка «он сейчас пользователь» — у хранилища бота при базе теста: у каждого теста своя;
+    память «кто это» — одна на процесс."""
+    forget_access()
     yield
-    access_cache._peer_client.clear()
-    access_cache.invalidate_all()
+    forget_access()
 
 
 def _plain(text: str) -> str:
@@ -218,22 +218,23 @@ async def test_the_client_menu_makes_him_a_client_for_half_an_hour(services, rsv
     await peeradmin.as_client(cb, services)
     assert not [a for a in cb.answers if a[1]], f"отказ пользователю: {cb.answers}"
     assert fake_bot.records or nav.sent, "меню пользователя не показано"
-    access_cache.invalidate_all()
+    forget_access()
     assert await _role(services, PEER_ADMIN) == "client", "middleware не ведёт его как пользователя"
     # полчаса прошли — снова роль
     import time
-    access_cache._peer_client[PEER_ADMIN] = time.monotonic() - 1
-    access_cache.invalidate_all()
+    store.of(services)._peer_menu._until[PEER_ADMIN] = time.monotonic() - 1
+    forget_access()
     assert await _role(services, PEER_ADMIN) == "peer_admin", "экран роли не вернулся после срока отметки"
 
 
 def test_the_client_mark_lasts_thirty_minutes():
     import time
-    access_cache.peer_client_on(PEER_ADMIN)
-    left = access_cache._peer_client[PEER_ADMIN] - time.monotonic()
+    menu = peermenu.PeerMenu()
+    menu.on(PEER_ADMIN)
+    left = menu._until[PEER_ADMIN] - time.monotonic()
     assert 29 * 60 < left <= 30 * 60, left
-    access_cache.peer_client_off(PEER_ADMIN)
-    assert access_cache.peer_client_active(PEER_ADMIN) is False
+    menu.off(PEER_ADMIN)
+    assert menu.active(PEER_ADMIN) is False
 
 
 async def test_the_client_menu_for_a_non_client_is_an_alert_and_no_mark(services, rsv, fake_bot):
@@ -243,14 +244,14 @@ async def test_the_client_menu_for_a_non_client_is_an_alert_and_no_mark(services
     cb = FakeCallback(message=nav, user_id=PEER_ADMIN, bot=fake_bot)
     await peeradmin.as_client(cb, services)
     assert cb.answers and cb.answers[-1][1] is True and "не пользователь" in cb.answers[-1][0]
-    assert not access_cache.peer_client_active(PEER_ADMIN)
+    assert not store.of(services).peer_menu_active(PEER_ADMIN)
     assert await _role(services, PEER_ADMIN) == "peer_admin"
 
 
 async def test_a_stranger_with_the_mark_is_still_a_stranger(services, rsv):
     """Отметка пользователя касается только шага роли: чужой аккаунт она пользователем не делает."""
     rc.pair_row(services)
-    access_cache.peer_client_on(PEER_ADMIN + 1)
+    store.of(services).peer_menu_on(PEER_ADMIN + 1)
     assert await _role(services, PEER_ADMIN + 1) is None
 
 

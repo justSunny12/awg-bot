@@ -21,8 +21,8 @@ from __future__ import annotations
 import pytest
 from aiogram.types import Message, User
 
-from awgbot.agent import access_cache
 from awgbot.agent.identity.model import ADMIN_MISS_MAX
+from tests.botagent import forget_access
 from awgbot.bot.handlers import admincode
 from tests.botagent import Thin, access_of
 from awgbot.common import config
@@ -46,7 +46,7 @@ def world(services, monkeypatch, tmp_path):
     env = tmp_path / "env"
     env.write_text("BOT_TOKEN=DUMMY\n", encoding="utf-8")
     monkeypatch.setattr(config, "ENV_PATH", env)
-    access_cache.invalidate_all()
+    forget_access()
     _ = services.agent
     config.admin_source_set(adminid.source(services))
     yield services, env
@@ -281,7 +281,7 @@ async def test_the_second_account_is_an_admin_for_the_guest_instance_and_the_gat
         async def handler(event, data, _seen=seen):
             _seen.update(data)
             return "HANDLED"
-        access_cache.invalidate_all()
+        forget_access()
         user = User.model_construct(id=SECOND, is_bot=False, first_name="U", username="")
         await mw(handler, _msg("привет"), {"event_from_user": user})
         assert (seen.get("role") == "admin") is want, f"{role}: второй аккаунт администратора"

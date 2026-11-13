@@ -19,7 +19,7 @@ import pytest
 from aiogram import F
 from aiogram.filters import Command
 
-from awgbot.agent import access_cache
+from tests.botagent import forget_access
 from awgbot.bot.agent import AgentDown
 from awgbot.bot.agent.refusal import tag
 from awgbot.bot.callbacks import RetryCB
@@ -41,7 +41,7 @@ def _silent() -> AgentDown:
 
 @pytest.fixture()
 def dp(services):
-    access_cache.invalidate_all()
+    forget_access()
     d = dispatcher_of("client", services)
 
     async def down_cb(cb):
@@ -69,7 +69,7 @@ def dp(services):
     d.message.register(down_msg, Command("down"))
     d.message.register(core_msg, Command("core"))
     yield d
-    access_cache.invalidate_all()
+    forget_access()
 
 
 async def _run(dp, services, steps, uid=ADMIN):
@@ -95,7 +95,7 @@ async def test_the_administrator_gets_a_stub_with_retry_and_the_live_menu_stays(
 async def test_a_user_gets_one_line_without_buttons(dp, services):
     from tests.screens.base import owner
     uid, _name = owner(services)
-    access_cache.invalidate_all()
+    forget_access()
     rec = await _run(dp, services, [("text", "/down")], uid=uid)
     [sent] = _sends(rec.calls)
     assert sent.body == common.AGENT_DOWN_USER and sent.markup is None

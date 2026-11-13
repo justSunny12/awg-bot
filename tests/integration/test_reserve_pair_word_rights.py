@@ -19,7 +19,7 @@ from __future__ import annotations
 import pytest
 from aiogram.types import Message, User
 
-from awgbot.agent import access_cache
+from tests.botagent import forget_access
 from tests.botagent import access_of
 from awgbot.util import pairproto
 from tests.integration import _reserve_common as rc
@@ -36,14 +36,14 @@ USER, USER_EXTRA = 7401, 7402
 def paired(services, rsv):
     rc.pair_as_inviter(services, rsv)
     rc.own_admin(services)
-    access_cache.invalidate_all()
+    forget_access()
     return rsv
 
 
 def _st(services, *subjects: int) -> None:
     body = pairproto.check(pairproto.PAIR_PROTO, "st", rm.peer_st(admin=rc.desc(*subjects)), pairproto.INVITER)
     services.reserve_st_in(body)
-    access_cache.invalidate_all()
+    forget_access()
 
 
 async def _role(services, uid: int) -> str | None:

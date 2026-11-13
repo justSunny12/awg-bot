@@ -27,7 +27,7 @@ import pytest
 from awgbot.bot.callbacks import Menu, RsvCB, SetCB
 from tests.botagent import dispatcher_of
 from awgbot.bot.texts.reserve import pult as pt
-from awgbot.agent import access_cache
+from tests.botagent import forget_access
 from awgbot.common import config
 from awgbot.domain.services.reserve import guest as guest_svc
 from awgbot.runtime import pairlink
@@ -60,10 +60,10 @@ def _pult(services, on: bool = True) -> None:
 
 @pytest.fixture()
 def world(services, make_active_client):
-    access_cache.invalidate_all()
+    forget_access()
     make_active_client(name="Вера", tg_id=USER)
     yield services
-    access_cache.invalidate_all()
+    forget_access()
 
 
 async def _press(services, uid: int, cb, *, role: str = "client") -> list:

@@ -54,9 +54,8 @@ from aiogram.types import (CallbackQuery, Chat, InlineKeyboardMarkup, Message, R
 
 from awgbot.bot import paging
 from awgbot.bot.handlers import common
-from awgbot.agent import access_cache
 from awgbot.common import config, settings
-from tests.botagent import dispatcher_of
+from tests.botagent import dispatcher_of, forget_access
 from tests.conftest import _REPO_CONF
 from tests.screens import base
 
@@ -482,7 +481,7 @@ def _reset_module_state(mp) -> None:
     from awgbot.runtime import linkclient
     paging._pages.clear()
     common._card_origin.clear()
-    access_cache.invalidate_all()
+    forget_access()
     broadcast._last_broadcast_at.clear()
     broadcast._bc_locks.clear()
     broadcast._bc_render_tasks.clear()
@@ -549,7 +548,7 @@ async def take(shot: base.Shot, tmp: pathlib.Path, fakes=()) -> Record:
             from awgbot.agent.identity.model import PREFIX
             mp.setattr(idcodes, "new_code", lambda purpose: PREFIX[purpose] + services._gen_code_body())
             uid, name = run_builder(shot, services, mp)
-            access_cache.invalidate_all()
+            forget_access()
             # шаги канала пары — действиям резерва у агента, в цикле снимка (как ставит старт процесса)
             from awgbot.runtime import pairlink
             pairlink.attach_steps(services)

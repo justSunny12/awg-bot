@@ -14,12 +14,12 @@ from __future__ import annotations
 
 import pytest
 
-from awgbot.agent import access_cache
 from awgbot.common import config
 from awgbot.common.compat import COMPAT_FLOOR
 from awgbot.domain.services.reserve import compat
 from awgbot.domain.services.types import ServiceError
 from awgbot.util import pairproto
+from tests import botagent
 
 from awgbot.proto import events as ev
 from tests import eventkit
@@ -28,6 +28,7 @@ from tests.integration._reserve_common import ADMIN, PEER_ADMIN
 
 pytestmark = pytest.mark.integration
 rsv = rc.rsv
+followed_cache = botagent.followed_cache
 
 
 def _st(**over) -> dict:
@@ -58,13 +59,14 @@ def test_my_st_passes_the_dictionary_and_says_who_my_admin_is(services, paired):
     assert body["admin_id"] == ADMIN and body["ready"] is True and body["name"] == "Alpha"
 
 
-def test_a_changed_admin_id_rebinds_the_role_and_notifies_once(services, paired):
-    access_cache.put(777, "client", None)
+def test_a_changed_admin_id_rebinds_the_role_and_notifies_once(services, paired, followed_cache):
+    seen = followed_cache
+    seen.put(777, "client", None)
     services.reserve_st_in(_st(admin_id=555))
     assert services.reserve_peer_admin_id() == 555
     assert services.reserve_is_peer_admin(555) and not services.reserve_is_peer_admin(PEER_ADMIN), \
         "прежний аккаунт сохранил роль"
-    assert access_cache.get(777) is None, "кэш доступа не сброшен — прежний аккаунт ещё 15 с с ролью"
+    assert seen.get(777) is None, "кэш доступа не сброшен — прежний аккаунт ещё 15 с с ролью"
     changed = _told(services, ev.evt_reservePair_admin_changed)
     assert len(changed) == 1 and changed[0].role == "admin" and changed[0].fields == {"peer": "Beta"}, changed
     services.reserve_st_in(_st(admin_id=555))
@@ -239,14 +241,15 @@ def test_unpair_is_refused_while_clients_are_moved(services, paired, direction, 
     assert services.reserve_paired() and "--rollback" not in paired.modes
 
 
-def test_unpair_drops_the_link_the_row_the_keys_and_the_role(services, paired):
-    access_cache.put(PEER_ADMIN, "stranger", None)
+def test_unpair_drops_the_link_the_row_the_keys_and_the_role(services, paired, followed_cache):
+    seen = followed_cache
+    seen.put(PEER_ADMIN, "stranger", None)
     services.reserve_unpair()
     assert not services.reserve_paired() and paired.modes[-1] == "--rollback" and not paired.conf.exists()
     assert all(services.rsv_get(k) == {} for k in ("rsv_keys", "rsv_peer_state", "rsv_peer_admin", "rsv_out")), \
         "ключи резерва пережили удаление пары"
     assert not services.reserve_is_peer_admin(PEER_ADMIN), "роль админа второго сервера пережила пару"
-    assert access_cache.get(PEER_ADMIN) is None
+    assert seen.get(PEER_ADMIN) is None
     assert services.reserve_code() == "" and services.reserve_link_role() == ""
     assert paired.fw[-1] is False, "файервол не перерисован после удаления"
 

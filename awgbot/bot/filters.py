@@ -29,13 +29,13 @@ class PeerAdminFilter(BaseFilter):
             # чтением модуля резерва, признаком с тем же коротким кэшем и сбросом, что у слотов middleware:
             # чтения на каждое сообщение администратора ни к чему
             try:
-                from awgbot.agent import access_cache
+                from awgbot.bot.agent.who import cache
                 from awgbot.bot.middleware import _PEER_SELF_SLOT
-                hit = access_cache.get(_PEER_SELF_SLOT)
+                hit = cache.get(_PEER_SELF_SLOT)
                 if hit is not None:
                     return bool(hit[1])
                 same = bool(await agent.reserve.self_admin())
-                access_cache.put(_PEER_SELF_SLOT, "admin", same)
+                cache.put(_PEER_SELF_SLOT, "admin", same)
                 return same
             except Exception:                                 # noqa: BLE001
                 return False

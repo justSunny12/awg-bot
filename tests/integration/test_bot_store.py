@@ -26,9 +26,10 @@ from awgbot.bot.store import listsnap
 from awgbot.common import config
 from awgbot.infra.db import Database
 from awgbot.util import timeutil
-from tests import statesql, uikit
+from tests import botagent, statesql, uikit
 
 pytestmark = pytest.mark.integration
+followed_cache = botagent.followed_cache
 
 ROOT = Path(__file__).resolve().parents[2]
 SAMPLE = ROOT / "tests" / "fixtures" / "ui-4.2.sample.json"
@@ -196,15 +197,15 @@ def test_a_failing_subscriber_does_not_break_the_write(tmp_path):
     assert st.get_nav_message_id(1) == 10
 
 
-def test_a_store_commit_reaches_the_subscribers_of_its_base(db, clock):
+def test_a_store_commit_reaches_the_subscribers_of_its_base(db, clock, followed_cache):
     """Пока следы лежали в базе, их запись была её коммитом: крючок пакета резерва видел
     её с видом транзакции, кэш «кто это» сбрасывался. Так и осталось."""
-    from awgbot.agent import access_cache
     seen: list[str] = []
     db.set_commit_hook(seen.append)
-    access_cache.put(4242, "admin", None)
+    known = followed_cache
+    known.put(4242, "admin", None)
     uikit.of(db).set_nav_message_id(CHAT, 5)
-    assert seen == [store.DATA] and access_cache.get(4242) is None
+    assert seen == [store.DATA] and known.get(4242) is None
     uikit.of(db).list_snap_keep(CHAT, "admin", "t", ["a"])
     assert seen[-1] == store.COUNTERS
 

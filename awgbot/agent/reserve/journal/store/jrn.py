@@ -9,6 +9,7 @@ from __future__ import annotations
 import contextlib
 from typing import Any
 
+from awgbot.agent.access import api as access_api
 from awgbot.agent.kernel import state as _state
 
 from . import moments
@@ -382,13 +383,12 @@ class JrnMixin:
         `sender` — отправитель событий гость (да/нет): события второй стороны
         проходят приём (util/rsvjrn/admit)."""
         from . import apply as _apply
-        from awgbot.agent import access_cache
         conn = self._connection()
         if conn.in_transaction:
             conn.commit()
         res = _apply.apply(conn, events, sender=sender)
         self._hot_state_drop()                          # коммит мимо _tx: события пишут и состояние переезда
-        access_cache.invalidate_all()
+        access_api.changes().changed()                    # события пишут и привязки, и роли
         return res
 
     def jrn_counts_apply(self, batch) -> bool | None:

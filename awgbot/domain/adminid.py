@@ -27,13 +27,14 @@ import re
 import threading
 from typing import Callable
 
-from awgbot.agent import access_cache
+from awgbot.agent.access import api as access_api
 from awgbot.common import config
+from awgbot.domain import accessmemo
 
 log = logging.getLogger("awgbot.services")
 
 MIRRORED_KEY = "admin_env_mirrored"        # номер в окружении при последнем сведении с идентичностью
-_SLOT = -2                                 # ключ кэша ролей: не tg_id, отрицательный не встречается
+_primary = accessmemo.Memo()               # номер основной привязки: короткий срок, сброс — с любой записью в базу
 _LINE = re.compile(r"^[ \t]*ADMIN_ID[ \t]*=.*$", re.M)
 _busy = threading.local()
 _write_failed = 0                          # номер, запись которого в файл окружения уже отказала (строка журнала — одна)
@@ -51,13 +52,13 @@ def primary(services) -> int:
 
 
 def source(services) -> Callable[[], int]:
-    """Поставщик для `config.admin_source_set`: номер из идентичности с коротким кэшем
-    (любая запись в базу его сбрасывает). Агент ещё не собран или идёт сборка — 0:
+    """Поставщик для `config.admin_source_set`: номер из идентичности с короткой памятью
+    (любая запись в базу её сбрасывает). Агент ещё не собран или идёт сборка — 0:
     `config` отдаст значение окружения, как без поставщика."""
     def admin_tg() -> int:
-        hit = access_cache.get(_SLOT)
-        if hit is not None:
-            return int(hit[1] or 0)
+        hit = _primary.get()
+        if hit is not accessmemo.MISS:
+            return int(hit or 0)
         if "agent" not in services.__dict__ or getattr(_busy, "on", False):
             return 0
         _busy.on = True
@@ -65,7 +66,7 @@ def source(services) -> Callable[[], int]:
             got = primary(services)
         finally:
             _busy.on = False
-        access_cache.put(_SLOT, "admin_id", got)
+        _primary.put(got)
         return got
     return admin_tg
 
@@ -119,7 +120,7 @@ def mirror(services) -> bool:
 
 def due(services) -> bool:
     """Такту: идентичность и окружение разошлись (смена основной привязки на ходу) — пора сводить."""
-    want = source(services)()                            # тем же кэшем, что у поставщика: без расхождения — без запросов
+    want = source(services)()                            # той же памятью, что у поставщика: без расхождения — без запросов
     return bool(want) and want != config.admin_env()
 
 
@@ -190,4 +191,4 @@ def start_gateway(services) -> None:
 def stop() -> None:
     """Остановка службы (и конец теста): поставщика нет — снова значение окружения."""
     config.admin_source_set(None)
-    access_cache.invalidate_all()
+    access_api.changes().changed()                         # и своя память номера, и память «кто это» у клиента
