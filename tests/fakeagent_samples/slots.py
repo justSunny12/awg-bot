@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from awgbot.agent.slots import model as m
 from awgbot.agent.slots.acts import model as acts
+from awgbot.agent.slots.views import model as views
 from awgbot.proto.types import IfName, Moment, Net4, Port
 from tests.fakeagent import fill
 from tests.fakeagent_samples import DEVICE, SLOT
@@ -33,6 +34,7 @@ SAMPLES = {
     "lan_nets": fill(acts.LanPut),
     "list": [SLOT_ROW],
     "old_uplink": [],
+    "overview": views.Overview(rows=[ROW], joins=[]),
     "peer_nets": fill(m.PeerNets, state="few"),
     "peers": fill(m.Peers, off="few"),
     "prefer": None,

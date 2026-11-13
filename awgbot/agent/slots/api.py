@@ -17,6 +17,7 @@ from awgbot.agent.slots.acts.model import BotMe, BotPut, BotState, LanPut, LanTe
 from awgbot.agent.slots.model import (BotChoice, BotToken, Card, ChannelState, Drift, JoinCommand, JoinId, JoinKind,
                                       JoinVerdict, Label, NamedSlots, OldUplinks, PeerNets, Peers, Rekey, Slot, SlotId,
                                       Slots, SmbTunnel)
+from awgbot.agent.slots.views.model import Overview
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Addr4
 
@@ -44,6 +45,11 @@ class Api(Protocol):
         ответ шлюза на новый отпечаток, причину несобранного раздела), — запись в
         читающей транзакции пачки недопустима. Замера пинга нет (он — в памяти, `ping`
         строки). Нет слота — `failed{why: no_slot}`."""
+
+    @read
+    def overview(self) -> Overview:
+        """Экран «🛰 Шлюзы»: строки всех слотов — те же, что в карточке слота, — и новые слоты в
+        сопряжении (строки слота у них ещё нет). Ничего не досчитывает и не пишет: идёт в пачку."""
 
     @read
     def resolver(self, slot: SlotId) -> Addr4 | None:

@@ -120,26 +120,16 @@ async def _screen(sec: str, services, key: str = "", *, bot=None, chat_id: int =
     return await sections.screen("root", MAIN, services)
 
 
-async def _slot_rows(services) -> tuple[list, list]:
-    """Строки слотов и новые слоты в сопряжении — прежним слоем: договор слотов их боту одним
-    чтением без карточки слота ещё не отдаёт."""
-    states = await call(services.gateway_states)
-    joins = await call(services.gwjoin_new_cards) if hasattr(services, "gwjoin_new_cards") else []
-    return states, joins
-
-
 async def gateways_screen(services, chat_id: int = 0):
     """Экран «🛰 Шлюзы» с главной: не развёрнуто / спит до перезапуска /
     выключено / слоты со строками состояния. В событии — чтениями агента
-    (bot/screens/gateways), строки слотов — прежним слоем; вне события — прежней
-    сборкой ниже."""
+    (bot/screens/gateways); вне события — прежней сборкой ниже."""
     from awgbot.bot.sections import conf
     viewer = chat_id or config.ADMIN_ID                   # чей номер страницы слотов: смотрящего, иначе основной
     agent = conf.client_of(services)
     if agent is not None:
         from awgbot.bot.screens import gateways as gws
-        return await gws.screen(agent, lambda: _slot_rows(services), chat_id=viewer,
-                                bot_username=getattr(services, "bot_username", "") or "")
+        return await gws.screen(agent, chat_id=viewer, bot_username=getattr(services, "bot_username", "") or "")
     if not config.ROUTING_ENABLED and not await call(services.routing_provisioned):
         return texts.ROUTING_PROVISION_INTRO, kb.gateways_kb((), provisioned=False)
     if not config.ROUTING_ENABLED:

@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, Mapping, Sequence
 from awgbot.agent.slots.model import (BotIdentity, Card, CfgCard, CfgFailed, ChannelCard, JoinCard, KeepCard,
                                       LanIssue, LanSpace, ListsAck, Named, OwnCard, PeerNetsAck, Ping, RekeyCard, Row,
                                       SlotDevice, SmbCard, Twin)
+from awgbot.agent.slots.views.model import JoinNew
 
 if TYPE_CHECKING:
     from awgbot.agent.slots.link.ops import Link
@@ -61,6 +62,18 @@ def _join(card: object) -> JoinCard | None:
     if not isinstance(card, Mapping) or card.get("state") not in _JOIN_STATES:
         return None
     return JoinCard(state=card["state"], until=text(card.get("until"), 40))
+
+
+def joins(cards: Sequence[Any]) -> list[JoinNew]:
+    """Новые слоты в сопряжении из записей модуля сопряжения (`new_cards`): запись без живого
+    сопряжения туда не попадает, но и чужое состояние здесь — не строка экрана."""
+    out = []
+    for c in cards:
+        if not isinstance(c, Mapping) or c.get("state") not in _JOIN_STATES:
+            continue
+        out.append(JoinNew(slot=int(c["slot"]), name=text(c.get("name"), 256), join=text(c.get("id"), 16),
+                           state=c["state"], until=text(c.get("until"), 40)))
+    return out
 
 
 def _device(dev: Any) -> SlotDevice | None:

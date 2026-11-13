@@ -9,13 +9,22 @@ from __future__ import annotations
 
 from awgbot.bot import ui
 from awgbot.domain.notices.backup import chat_ref, gw_ref
-from awgbot.domain.notices.fleet import JOURNAL, server_silent
+from awgbot.domain.notices.fleet import JOURNAL, reason_words, server_silent
 
 from .fmt import _e
 from .updates import _seen_date, _ver, changelog_details, update_skipped_lines
 
 UPDATE_RUNNING_TOAST = "Обновление уже идёт"
 UPDATE_LINKS_BUSY_TOAST = "Идёт смена ключей линка или подключение шлюза — применить обновление можно после завершения"
+REASON_MAX = 300                     # причину хода прежний слой хранил и показывал не длиннее
+
+
+def reason(r) -> str:
+    """Слова причины неудачи шлюза в наборе по коду из ответа агента (`Reason`): те же, что прежний
+    слой строил к хранимой причине, — в одну строку и не длиннее REASON_MAX. Отказ ступени сервера
+    приходит здесь кодом без данных: его слова не собрать, но у шлюза такой причины не бывает."""
+    text = reason_words(r.why, r.detail, r.minutes, r.peer)
+    return " ".join(text.split())[:REASON_MAX]
 
 
 def _name(g: dict, user: str) -> str:

@@ -259,6 +259,7 @@ POLICY: Final[Mapping[str, Rule]] = {
     "slots.smb_tunnel_put": Rule(roles=ADMINS),
     # чтения экранов слотов — администратору, как прежние экраны шлюзов
     "slots.card": Rule(roles=ADMINS),
+    "slots.overview": Rule(roles=ADMINS),
     "slots.resolver": Rule(roles=ADMINS),
     "slots.peers": Rule(roles=ADMINS),
     "slots.peer_nets": Rule(roles=ADMINS),

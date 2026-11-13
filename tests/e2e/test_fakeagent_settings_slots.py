@@ -1,8 +1,8 @@
 """Карточка слота и её действия на подставном агенте: роутер настроек, макет Bot API, хранилище бота
-во временном каталоге; прежний слой — только то, что идёт мостом (замер пинга и строка набора).
+во временном каталоге; прежний слой — только имя бота для ссылок.
 
-- карточка — одно чтение агента `slots.card` (в пачку оно не идёт), экран — тот же текст, что из
-  её вида; слота нет — всплывашка «такого шлюза нет», экрана нет;
+- карточка — чтение агента `slots.card` (в пачку оно не идёт) и строка набора `updates.fleet_card`,
+  экран — тот же текст, что из её вида; слота нет — всплывашка «такого шлюза нет», экрана нет;
 - пинг при открытии меряется мостом, только когда замера нет в памяти и недавний не отказал;
 - «⭐ По умолчанию» — действие агента `slots.prefer` от нажавшего под ключом события, один раз; на
   месте — «✏️ Изменить»;
@@ -68,7 +68,7 @@ class Counting:
 
 
 class Former:
-    """Прежний слой моста: имя бота для ссылок; строки набора у сборки нет."""
+    """Прежний слой моста: имя бота для ссылок."""
 
     bot_username = "test_bot"
 
@@ -92,6 +92,7 @@ def fake():
     agent.answer("access.whoami", Who(actor=ACTOR, participant=1, roles=["admin"], profile=None, holder=None,
                                       held=[], name="Admin"))
     agent.answer("slots.card", _card(agent, ping=sm.Ping(ms=43, at="2026-01-01T00:00:00+00:00")))
+    agent.answer("updates.fleet_card", None)         # шлюза в наборе нет — строки набора в карточке нет
     return agent
 
 
@@ -130,7 +131,7 @@ def _card_text(card: sm.Card, ping_ms: int | None = None) -> str:
 async def test_the_card_is_one_agent_read_and_its_screen(world, fake):
     chat, counting, _former = world
     await chat.press(CARD_BTN)
-    assert counting.trips == ["slots.card"]
+    assert counting.trips == ["slots.card", "updates.fleet_card"]
     assert _bodies(chat)[-1] == _card_text(fake.samples["slots.card"])
     assert _pings(fake) == [], "пинг в памяти есть — замер не нужен"
 
@@ -193,7 +194,7 @@ async def test_turning_smb_off_asks_first(world, fake):
 async def test_link_keys_with_one_gateway_open_its_dialog(world, fake):
     chat, counting, _former = world
     await chat.press(SetCB(sec="lk", act="do", key="pick").pack())
-    assert counting.trips == ["slots.rekey_slots", "slots.card"]
+    assert counting.trips == ["slots.rekey_slots", "slots.card", "updates.fleet_card"]
     st = sc.card_state(fake.samples["slots.card"], bot="test_bot")
     assert _bodies(chat)[-1] == texts.gateway_keys_ask(st, False)
     want = kb.gateway_keys_confirm(1)

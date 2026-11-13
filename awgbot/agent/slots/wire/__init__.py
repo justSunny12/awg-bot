@@ -7,8 +7,8 @@
 На провод идут только операции с телом (`Served`): отзыва смены ключей у модуля ещё нет — его
 вызов отвечает «нет такой операции», как любой другой незнакомой.
 
-Чтения экранов слотов (карточка, расхождение, связь подсетей, слоты для «🔧 Сервис», шлюзы на
-прежнем аплинке, «SMB в туннеле») собирают виды договора из того же состояния, что строила
+Чтения экранов слотов (карточка, строки «🛰 Шлюзы», расхождение, связь подсетей, слоты для «🔧 Сервис»,
+шлюзы на прежнем аплинке, «SMB в туннеле») собирают виды договора из того же состояния, что строила
 прежняя сборка экранов: экран показывает те же значения.
 """
 from __future__ import annotations
@@ -31,6 +31,7 @@ from awgbot.agent.slots.peers.ops import Peers as GwPeers
 from awgbot.agent.slots.rekey.ops import Rekey as RekeyOps
 from awgbot.agent.slots.smb._smb import blocker
 from awgbot.agent.slots.token.ops import Token
+from awgbot.agent.slots.views.model import Overview
 from awgbot.agent.slots.wire import _card
 from awgbot.common.gwchan import gwsnapshot, id1
 from awgbot.proto.errors import ApiError
@@ -49,6 +50,7 @@ class Served:
     get = api.Api.get
     channel = api.Api.channel
     card = api.Api.card
+    overview = api.Api.overview
     resolver = api.Api.resolver
     peers = api.Api.peers
     peer_nets = api.Api.peer_nets
@@ -130,6 +132,12 @@ class Wire:
         snap, caps = self._snap_caps(int(slot))
         no_bot = bool(gwsnapshot.without_bot(self._token.off(int(slot)), caps, snap))
         return _card.card(self._link, st, no_bot=no_bot, unread=_card.attn(snap))
+
+    def overview(self) -> Overview:
+        # строки — те же записи `gateway_states`, из которых строит строки карточка; сопряжение
+        # новых слотов — записи заявок: экран «🛰 Шлюзы» показывает то же, что прежняя сборка
+        return Overview(rows=[_card.row(self._link, st) for st in self._link.gateway_states()],
+                        joins=_card.joins(self._join.new_cards()))
 
     def resolver(self, slot: SlotId) -> Addr4 | None:
         addr = self._peers.resolver_addr(self._row(slot))

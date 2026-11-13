@@ -16,23 +16,15 @@ from awgbot.agent.updates.fleet._common import rec_reason
 from awgbot.agent.updates.model import AWAY, FETCH_FAILED, GENERATION, GUEST, HOSTING, WAITING, ArchiveWhy, Reason
 from awgbot.domain.notices import fleet as notes_
 
-NEEDS_GW = "серверу AWG нужны агенты шлюзов новее, чем в выпуске"
-REVERT_NO_ANSWER = "шлюз на связи, но не ответил на откат за 30 минут"
-NO_PREV = "прежней версии сервера AWG нет — откатывать некуда"
+NEEDS_GW = notes_.NEEDS_GW
+REVERT_NO_ANSWER = notes_.GW_REVERT_NO_ANSWER
+NO_PREV = notes_.NO_PREV
 
 WAIT_RELEASES = "выпуски ещё не перечитаны после перезапуска"
 WAIT_RECONNECT = "шлюзы прежнего процесса ещё переподключаются"
 
-_FIXED = {
-    "gw_no_answer": notes_.GW_NO_ANSWER,
-    "gw_revert_no_answer": REVERT_NO_ANSWER,
-    "server_step_late": notes_.SERVER_STEP_LATE,
-    "server_step_not_applied": notes_.SERVER_STEP_NOT_APPLIED,
-    "needs_gw": NEEDS_GW,
-    "server_not_back": notes_.SERVER_NOT_BACK,
-    "server_no_prev": NO_PREV,
-}
-_HELD = {"server_held_away": notes_.SERVER_HELD_AWAY, "server_held_guest": notes_.SERVER_HELD_GUEST}
+_FIXED = notes_.REASON_FIXED
+_HELD = notes_.REASON_HELD
 _GUARD_MINUTES = range(2, 61)          # окно сторожа обновления — как в договоре
 _STORED_MAX = 300                      # прежний ход хранил слова причины не длиннее
 _ARCHIVE = frozenset(get_args(ArchiveWhy))
@@ -79,15 +71,11 @@ def _apply_words(code: str, data: dict) -> str:
 class Words:
     def reason(self, reason: Reason) -> str:
         """Слова причины по коду; у отказа ступени сервера — по коду без данных."""
-        if reason.why in _FIXED:
-            return _FIXED[reason.why]
-        if reason.why == "server_silent":
-            return notes_.server_silent(reason.minutes)
-        if reason.why in _HELD:
-            return _HELD[reason.why].format(name=reason.peer)
         if reason.why == "server_apply_failed":
             return _apply_words(reason.detail, {})
-        return reason.detail                              # слова шлюза — как есть
+        # прочие коды — общими словами (их же берёт бот к причинам из ответов агента); слова
+        # шлюза — как есть
+        return notes_.reason_words(reason.why, reason.detail, reason.minutes, reason.peer)
 
     def stored(self, value: Any) -> str:
         """Слова хранимой причины: код с данными — словами; строка прежнего вида —

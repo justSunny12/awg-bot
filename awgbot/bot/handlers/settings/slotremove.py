@@ -4,7 +4,7 @@
 Вопрос читает карточку слота (slotcards.state_of), снятие — операция агента `slots.remove` под
 ключом нажатия: она перекладывает трафик на живой слот, снимает линк и токен бота и отвечает, несёт
 ли теперь трафик другой слот и какая строка токена осталась в файле окружения. Отказ перекладки
-трафика — словами реестра отказов на экране «🛰 Шлюзы» (его рисует прежний слой — slotbridge).
+трафика — словами реестра отказов на экране «🛰 Шлюзы» (чтениями агента — slotcards.list_screen).
 
 Регистрируется импортом из slots.py рядом с карточкой: фильтры с соседними не пересекаются.
 """
@@ -21,10 +21,9 @@ from awgbot.bot.screens import with_note
 from awgbot.bot.screens import slots as sc
 from awgbot.proto.errors import ApiError
 
-from . import slotbridge
 from ._router import router
 from .gwmark import _slot_of
-from .slotcards import _state
+from .slotcards import _state, list_screen
 
 
 async def _remove_ask(cb: CallbackQuery, agent, slot: int) -> None:
@@ -83,14 +82,14 @@ async def gw_slot_remove_yes(cb: CallbackQuery, callback_data: GwSlotCB, agent):
         else:
             # перекладка трафика на другой слот отказала — слот на месте: причина и экран
             # слотов, а не упавший обработчик без ответа
-            text, markup = await slotbridge.gateways_screen()
+            text, markup = await list_screen(agent, cb.message.chat.id)
             await edit(cb, with_note(text, error_line(e)), markup)
             return
     if got is None or got.device is None:
         await edit(cb, "Шлюз и так не назначен", kb.settings_back("rt"))
         return
     card_from_main(cb.message.chat.id, False)
-    text, markup = await slotbridge.gateways_screen()
+    text, markup = await list_screen(agent, cb.message.chat.id)
     dev = sc.DeviceView(id=int(got.device), name=got.name, traffic_rx_month=0, traffic_tx_month=0)
     note = texts.gateway_removed(dev, True if got.active else None)
     if got.token_var:

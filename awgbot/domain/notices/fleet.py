@@ -85,10 +85,40 @@ SERVER_NOT_BACK = "прежняя версия сервера AWG не верн�
 SERVER_HELD_GUEST = "здесь сейчас пользователи и бот «{name}» — откат сервера AWG после их возврата к нему"
 SERVER_HELD_AWAY = "пользователи этого сервера сейчас у резерва «{name}» — откат сервера AWG после их возврата"
 GW_NO_ANSWER = "шлюз на связи, но не ответил за 30 минут"
+GW_REVERT_NO_ANSWER = "шлюз на связи, но не ответил на откат за 30 минут"
+NEEDS_GW = "серверу AWG нужны агенты шлюзов новее, чем в выпуске"
+NO_PREV = "прежней версии сервера AWG нет — откатывать некуда"
 # Ступень сервера не запустилась — по коду отказа применения: что именно сказали сеть,
 # GitHub или исключение, пишет строка журнала шага
 SERVER_APPLY_FETCH_FAILED = "архив выпуска не скачался или sha256 не совпал"
 SERVER_APPLY_INTERNAL = "сбой запуска обновления — подробности в журнале"
+
+
+# Причины неудачи шага или отката набора по коду (`Reason` модуля набора): слова без данных.
+# Отказ ступени сервера (`server_apply_failed`) сюда не входит — его слова строятся по коду
+# отказа применения и его данным (domain/fleet/words.py).
+REASON_FIXED = {
+    "gw_no_answer": GW_NO_ANSWER,
+    "gw_revert_no_answer": GW_REVERT_NO_ANSWER,
+    "server_step_late": SERVER_STEP_LATE,
+    "server_step_not_applied": SERVER_STEP_NOT_APPLIED,
+    "needs_gw": NEEDS_GW,
+    "server_not_back": SERVER_NOT_BACK,
+    "server_no_prev": NO_PREV,
+}
+REASON_HELD = {"server_held_away": SERVER_HELD_AWAY, "server_held_guest": SERVER_HELD_GUEST}
+
+
+def reason_words(why: str, detail: str = "", minutes: int | None = None, peer: str = "") -> str:
+    """Слова причины по коду и её полям: окно сторожа, имя второго сервера; слова шлюза
+    (`gateway`) и неизвестный код — сам `detail`."""
+    if why in REASON_FIXED:
+        return REASON_FIXED[why]
+    if why == "server_silent":
+        return server_silent(minutes)
+    if why in REASON_HELD:
+        return REASON_HELD[why].format(name=peer)
+    return detail
 
 
 # ── агент шлюза ──────────────────────────────────────────────────────────────
