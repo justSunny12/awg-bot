@@ -165,3 +165,18 @@ def test_drift_lines_of_the_channel_are_the_ones_of_the_template_words():
     rows = [("LAN_MODE", "Режим", "1", ""), ("LAN_SUBNETS", "Подсети <x>", "192.0.2.0/24", "")]
     for flag in (True, False):
         assert gwchannel.drift_lines(rows, html=flag) == dw.drift_lines(rows, flag)
+
+
+def test_what_waits_on_a_gateway_without_its_own_channel_names_the_command_of_the_gateway():
+    """Новые слова сервера о слоте шлюза без бота: что ждёт решения на шлюзе и сколько там
+    непрочитанного — с командой, которой это смотрят на шлюзе, без точки в конце."""
+    link = "<a>G</a>"
+    for section in sw.AWAITED:
+        got = sw.answer_awaited(link, section)
+        assert got.startswith(f"⏳ {link}: ") and got.endswith(sw.ASK_ON_GW) and not got.endswith(".")
+    assert sw.answer_awaited(link, "uplink", "ab<12").endswith("· отпечаток <code>ab&lt;12</code>")
+    forms = {n: sw.notices_unread(link, n) for n in (1, 2, 5, 21, 111)}
+    assert "1 уведомление ждёт прочтения" in forms[1] and "2 уведомления ждут прочтения" in forms[2]
+    assert "5 уведомлений ждут прочтения" in forms[5] and "21 уведомление ждёт прочтения" in forms[21]
+    assert "111 уведомлений ждут прочтения" in forms[111]
+    assert all(v.endswith(sw.PENDING_ON_GW) for v in forms.values())

@@ -16,7 +16,8 @@ from typing import Any, Final
 
 from awgbot.proto import events as ev
 from awgbot.render import moment as _moment
-from awgbot.render.events import Shown, ref, template
+from awgbot.render.events import Shown, TemplateFn, ref, template
+from awgbot.render.units import plural_ru
 from awgbot.render.words import entity, esc_blank as esc, esc_q, gw_ref, now, text, ver
 
 # повторы догона: через сколько — словами (в тексте)
@@ -161,6 +162,34 @@ def join_revert_failed(name: str, err: str) -> str:
             "через минуту")
 
 
+# ── шлюз без своего канала: что ждёт человека на шлюзе ───────────────────────
+
+ASK_ON_GW: Final = "<code>sudo awg-bot ask</code>"
+PENDING_ON_GW: Final = "<code>sudo awg-bot events --pending</code>"
+
+# раздел документа → что ждёт на шлюзе (после «имя шлюза: »)
+AWAITED: Final = {
+    "uplink": f"конфиг аплинка ждёт подтверждения на шлюзе: {ASK_ON_GW}",
+    "mail": f"почта ждёт решения на шлюзе: там свой ящик — {ASK_ON_GW}",
+    "admin": f"новые аккаунты администратора ждут решения на шлюзе: {ASK_ON_GW}",
+    "link": f"ключи линка ждут подтверждения на шлюзе: {ASK_ON_GW}",
+    "keep": f"настройки шлюза из резервной копии ждут решения на шлюзе: {ASK_ON_GW}",
+}
+
+
+def answer_awaited(link: str, section: str, fp: str = "") -> str:
+    """Раздел документа ждёт решения человека на шлюзе без бота; `fp` — отпечаток, как в карточке."""
+    tail = f" · отпечаток <code>{esc_q(fp)}</code>" if fp else ""
+    return f"⏳ {link}: {AWAITED[section]}{tail}"
+
+
+def notices_unread(link: str, count: int) -> str:
+    """На шлюзе без своего канала лежат непрочитанные уведомления."""
+    n = int(count)
+    return (f"📬 {link}: на шлюзе {n} {plural_ru(n, 'уведомление ждёт', 'уведомления ждут', 'уведомлений ждут')} "
+            f"прочтения: {PENDING_ON_GW}")
+
+
 # ── шаблоны ──────────────────────────────────────────────────────────────────
 
 def _link(s: Shown) -> str:
@@ -298,3 +327,19 @@ def _join_stale(s: Shown) -> str:
 @template(ev.evt_gateway_join_failed, variants=["revert_failed"])
 def _join_revert_failed(s: Shown) -> str:
     return join_revert_failed(_join_name(s), text(s, "reason"))
+
+
+def _awaited(section: str) -> TemplateFn:
+    def shown(s: Shown) -> str:
+        return answer_awaited(_link(s), section, text(s, "fp"))
+    return shown
+
+
+for _section in AWAITED:
+    template(ev.evt_gateway_answer_awaited, variants=[_section])(_awaited(_section))
+
+
+@template(ev.evt_gateway_notices_unread)
+def _notices_unread(s: Shown) -> str:
+    count = s.get("count")
+    return notices_unread(_link(s), int(count) if isinstance(count, int) else 0)

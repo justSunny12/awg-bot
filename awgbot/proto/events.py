@@ -89,6 +89,8 @@ evt_gateway_caught_up: Final = "evt_gateway_caught_up"
 evt_gateway_cfg_applied: Final = "evt_gateway_cfg_applied"
 evt_gateway_cfg_rejected: Final = "evt_gateway_cfg_rejected"
 evt_gateway_config_drift: Final = "evt_gateway_config_drift"
+evt_gateway_answer_awaited: Final = "evt_gateway_answer_awaited"
+evt_gateway_notices_unread: Final = "evt_gateway_notices_unread"
 evt_gateway_config_drift_cleared: Final = "evt_gateway_config_drift_cleared"
 evt_gateway_followed: Final = "evt_gateway_followed"
 evt_gateway_installed: Final = "evt_gateway_installed"
@@ -314,6 +316,8 @@ CATALOG: Final[Mapping[str, tuple[str, ...]]] = {
     evt_gateway_cfg_applied: (),
     evt_gateway_cfg_rejected: (),
     evt_gateway_config_drift: (),
+    evt_gateway_answer_awaited: ("uplink", "mail", "admin", "link", "keep"),
+    evt_gateway_notices_unread: (),
     evt_gateway_config_drift_cleared: (),
     evt_gateway_followed: ("up", "down"),
     evt_gateway_installed: (),

@@ -488,6 +488,28 @@ admin_alien_names = []
 admin_gone = []
 admin_gone_names = []
 
+# сервер о слоте шлюза без своего канала: раздел документа ждёт решения человека на шлюзе, на шлюзе лежат
+# непрочитанные уведомления. У шлюза с ботом это говорит сам шлюз в своём чате
+[evt_gateway_answer_awaited]
+side = "server"
+variants = ["uplink", "mail", "admin", "link", "keep"]
+audience = ["admin"]
+ttl = "none"
+thread = "gateway_answer:{slot}:{variant}"   # ответ по разделу (или снятие слота) снимает ждущее
+[evt_gateway_answer_awaited.fields]
+slot = "slot"
+fp = "str?"                             # отпечаток аплинка или ключей, как в карточке слота
+
+[evt_gateway_notices_unread]
+side = "server"
+audience = ["admin"]
+urgency = "silent"
+ttl = "none"
+thread = "gateway_unread:{slot}"        # счётчик вернулся к нулю (или слот снят) — ждущее снимается
+[evt_gateway_notices_unread.fields]
+slot = "slot"
+count = "int"
+
 [evt_gateway_config_drift_cleared]
 side = "server"
 audience = ["admin"]
