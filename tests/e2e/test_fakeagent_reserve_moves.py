@@ -255,7 +255,7 @@ GUEST = mm.GuestCard(name="Beta", since="2026-11-13T03:12:00+05:00", own_name="A
 
 async def test_the_guest_return_dialog_and_its_refusals(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "GUEST", True)
-    fake = FakeAgent()
+    fake = FakeAgent("guest")                              # гостевой экземпляр — по возможности в привете агента
     fake.answer("reserve.guest_card", GUEST)
     chat = _admin(fake, tmp_path)
     await chat.press(RsvCB(action="back").pack())
@@ -270,7 +270,7 @@ async def test_the_guest_return_dialog_and_its_refusals(tmp_path, monkeypatch):
 
 async def test_the_guest_return_request_redraws_the_guest_card(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "GUEST", True)
-    fake = FakeAgent()
+    fake = FakeAgent("guest")                              # гостевой экземпляр — по возможности в привете агента
     fake.answer("reserve.guest_card", GUEST)
     chat = _admin(fake, tmp_path)
     await chat.press(RsvCB(action="back_yes").pack())

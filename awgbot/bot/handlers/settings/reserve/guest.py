@@ -17,7 +17,6 @@ from awgbot.bot.keyboards import reserve as rkb
 from awgbot.bot.screens import reserve as rs, rsvmove as rm
 from awgbot.bot.texts.refusals.reserve import GUEST_NO_LINK
 from awgbot.bot.texts.reserve import guest as gt, section as st_t
-from awgbot.common import config
 from awgbot.proto.errors import ApiError
 
 from .._router import router
@@ -39,7 +38,7 @@ async def back_ask(cb: CallbackQuery, agent, **_):
     """«↩️ Вернуть пользователей»: в госте — диалог Т-Р11; у основы
     (возврат по кнопке, Т-РУ6б) — ветка move.py. Один обработчик на оба: aiogram
     останавливается на первом совпавшем, и второй был бы недостижим."""
-    if not config.GUEST:
+    if "guest" not in agent.caps:                    # по привету агента
         from . import move
         await move.back_ask(cb, agent)
         return
@@ -54,7 +53,7 @@ async def back_ask(cb: CallbackQuery, agent, **_):
 
 @router.callback_query(RsvCB.filter(F.action == "back_yes"))
 async def back_go(cb: CallbackQuery, agent, **_):
-    if not config.GUEST:
+    if "guest" not in agent.caps:                    # по привету агента
         from . import move
         await move.back_go(cb, agent)
         return
@@ -116,7 +115,7 @@ async def rearm_go(cb: CallbackQuery, agent, **_):
 
 @router.callback_query(RsvCB.filter(F.action == "refresh"))
 async def refresh(cb: CallbackQuery, agent, **_):
-    if not config.GUEST:
+    if "guest" not in agent.caps:                    # по привету агента
         await cb.answer()
         return
     await edit(cb, *await guest_screen(agent))
