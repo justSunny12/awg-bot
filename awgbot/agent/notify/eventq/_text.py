@@ -3,8 +3,8 @@
 
 Простая форма — терминалу (`recent`, `pending`) и письму по событию (почтальон очереди): шаблон
 события без разметки. Шаблона нет или событие не сошлось с каталогом — запасная строка с именем
-события; шаблон отказал — та же запасная строка и строка журнала: слова не теряют ни строку, ни
-письмо.
+события; шаблон отказал или шаблоны не загрузились — та же запасная строка и строка журнала: слова
+не теряют ни строку, ни письмо.
 """
 from __future__ import annotations
 
@@ -54,7 +54,11 @@ def _name(kind: str, variant: str) -> str:
 def plain(row: Row, tz: tzinfo) -> str:
     """Простая форма события строки очереди."""
     name = _name(row.kind, row.variant)
-    tpl = None if row.flaw else render.find(row.kind, row.variant, row.to.role)
+    try:
+        tpl = None if row.flaw else render.find(row.kind, row.variant, row.to.role)
+    except Exception as e:                            # noqa: BLE001 — шаблоны не загрузились: строка не теряется
+        log.error("шаблоны событий не загружены (%s): %s — запасная строка", name, e)
+        tpl = None
     if tpl is None:
         return render.plain(render.fallback(name))[:TEXT_MAX]
     try:

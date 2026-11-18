@@ -118,3 +118,20 @@ def test_get_shows_a_refused_value_as_written_with_the_mark(tmp_path):
     assert (mon.kind, mon.text, mon.refused) == ("int", "5000", True), "непринятое не видно на экране настроек"
     assert (step.text, step.refused) == ("30", False)
 
+
+
+@pytest.mark.parametrize("decl, held, value", [
+    (_make.FLAG, "yes", True),                     # тумблер словом, вписанный руками
+    (_make.FLAG, "off", False),
+    (_make.STEP, "45", 45),                        # число словом
+    (_make.STEP, 45.0, 45),                        # целое число с точкой
+])
+def test_a_hand_written_value_is_taken_with_the_old_tolerance_of_its_kind(tmp_path, decl, held, value):
+    st = _make.stand(tmp_path, values={decl: held})
+    assert st.files.get(decl) == value, "значение, которое прежние выпуски принимали, не подействовало"
+    assert st.events.of(REFUSED) == []
+
+
+def test_an_empty_value_in_the_file_works_as_if_the_key_were_absent(tmp_path):
+    st = _make.stand(tmp_path, values={MON: None})
+    assert st.files.get(MON) == MON.default and st.events.of(REFUSED) == []

@@ -116,6 +116,14 @@ def test_a_row_past_its_term_is_not_given_even_if_not_taken_off_yet(st):
     assert st.api.ack("telegram", [seq]) == 0, "подтверждено то, чей срок вышел"
 
 
+def test_a_network_failure_of_a_row_past_its_term_mails_nothing(st):
+    """Срочное с письмом «сразу» и сроком в сутки: сбой канала по вышедшей строке письма не зовёт."""
+    seq, = st.emit("evt_reserveSwitch_rf_transit_lost", "", {"peer": "Beta", "reason": "timeout"})
+    st.clock.shift(days=2)
+    assert st.api.ack("telegram", [seq], "failed_network") == 0
+    assert st.letters.sent == []
+
+
 # ── нить и повтор тревоги ────────────────────────────────────────────────────
 
 def test_a_repeated_alarm_replaces_the_waiting_one(st):
@@ -211,7 +219,8 @@ def test_an_urgent_event_unconfirmed_for_15_minutes_goes_by_mail_once(st):
     st.escalate()
     assert len(st.letters.sent) == 1, "срочное без подтверждения не ушло письмом (или ушло дважды)"
     text, queued_at, nobot = st.letters.sent[0]
-    assert queued_at and nobot is False, "письмо по сроку без момента события или с «нет бота» у сервера"
+    assert nobot is False, "письмо по сроку у сервера — с «нет бота»"
+    assert queued_at == "", "момент события — только в письме шлюза без бота, ждавшем выхода наружу (как в 4.2)"
 
 
 def test_a_confirmed_urgent_event_does_not_go_by_mail(st):
@@ -247,9 +256,45 @@ def test_a_letter_that_did_not_go_is_retried_by_the_next_tick(st):
     assert len(st.letters.sent) == 2, "ушедшее письмо повторено"
 
 
-def test_the_letter_carries_the_words_of_the_event_not_its_record_name(st):
+class _Template:
+    """Шаблон события на месте шаблонов `render.events`: слова — у области слов; модуль обязан отдать письму
+    простую форму шаблона тройки события (а не имя записи каталога)."""
+
+    def __init__(self, asked: list) -> None:
+        self.asked = asked
+
+    def plain(self, fields, tz) -> str:
+        self.asked.append(dict(fields))
+        return "DUMMY-простая-форма"
+
+
+def test_the_letter_carries_the_words_of_the_event_not_its_record_name(st, monkeypatch):
+    from awgbot.render import events as render
+    asked: list = []
+    triples: list = []
+
+    def find(kind, variant, role):
+        triples.append((kind, variant, role))
+        return _Template(asked)
+
+    monkeypatch.setattr(render, "find", find)
     st.emit(ALARM)
     st.clock.shift(minutes=16)
     st.escalate()
     text = st.letters.sent[0][0]
-    assert text.strip() and ALARM not in text, "письмо несёт имя записи каталога вместо простой формы события"
+    assert text == "DUMMY-простая-форма", "письмо несёт не простую форму шаблона события"
+    assert ALARM not in text and triples == [(ALARM, "", "admin")], "шаблон взят не по тройке события"
+
+
+def test_a_failure_of_the_templates_does_not_lose_the_letter(st, monkeypatch):
+    """Шаблоны не загрузились — письмо уходит запасной строкой, а не теряется (и такт ядра не падает)."""
+    from awgbot.render import events as render
+
+    def broken(kind, variant, role):
+        raise RuntimeError("DUMMY: templates broken")
+
+    monkeypatch.setattr(render, "find", broken)
+    st.emit(ALARM)
+    st.clock.shift(minutes=16)
+    st.escalate()
+    assert len(st.letters.sent) == 1 and st.letters.sent[0][0].strip(), "срочное без шаблонов не ушло письмом"

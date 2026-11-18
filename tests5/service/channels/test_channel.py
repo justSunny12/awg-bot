@@ -36,14 +36,12 @@ def test_without_a_bot_check_is_unknown_and_not_a_refusal(tmp_path):
     assert st.api.check().owner == "unknown", "без бота канал назван чьим-то (или отказ)"
 
 
-def test_without_a_bot_hand_fails_with_no_adapter(tmp_path):
+def test_without_a_bot_hand_answers_the_failed_state_with_no_adapter(tmp_path):
+    """Передача без бота — ответ `Handed` в состоянии `failed/no_adapter`, а не отказ операции: автомат права
+    отвечать читает исход передачи одним видом."""
     st = _make.stand_tg(tmp_path, pair=_make.pair())
-    try:
-        got = st.api.hand(1)
-    except ApiError as e:
-        assert (e.name, e.data.get("why")) == ("failed", "no_adapter")
-    else:
-        assert (got.state, got.why) == ("failed", "no_adapter"), "передача без бота названа удачной"
+    got = st.api.hand(1)
+    assert (got.state, got.why) == ("failed", "no_adapter"), "передача без бота названа удачной"
 
 
 def test_without_a_bot_ui_export_fails_with_no_adapter(tmp_path):

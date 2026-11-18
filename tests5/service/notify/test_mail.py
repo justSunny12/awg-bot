@@ -146,6 +146,27 @@ def test_an_attachment_outside_the_backups_is_refused(st, net, tmp_path):
     assert net.sent() == []
 
 
+def test_an_attachment_from_the_backups_goes_with_its_name_and_content(tmp_path, net):
+    copies = tmp_path / "backups"
+    copies.mkdir()
+    copy = copies / "awg-DUMMY.tar.gz"
+    copy.write_bytes(b"DUMMY-copy")
+    st = _make.mail_stand(tmp_path, net=net, copies=copies)
+    st.api.put(draft())
+    assert st.api.send("copy", "DUMMY", "DUMMY", [str(copy)]) is True
+    (sent,) = net.sent()
+    assert sent["files"] == (("awg-DUMMY.tar.gz", b"DUMMY-copy"),), "резервная копия ушла не тем вложением"
+
+
+def test_without_the_backups_folder_named_no_file_is_attached(tmp_path, net):
+    stray = tmp_path / "awg-DUMMY.tar.gz"
+    stray.write_bytes(b"DUMMY")
+    st = _make.mail_stand(tmp_path, net=net)
+    st.api.put(draft())
+    err = _refusal(st.api.send, "copy", "DUMMY", "DUMMY", [str(stray)])
+    assert (err.name, err.data.get("why")) == ("failed", "no_file") and net.sent() == []
+
+
 def test_unread_letters_are_taken_once(st, net):
     st.api.put(draft())
     net.letters = [("CODE-DUMMY1", "a@example.org"), ("CODE-DUMMY2", "b@example.org")]
@@ -167,8 +188,17 @@ def test_reply_goes_to_the_sender_of_the_taken_letter(st, net):
     net.letters = [("CODE-DUMMY1", "a@example.org")]
     (letter,) = st.api.unread_take()
     assert st.api.reply(letter, "resumed", "DUMMY", "DUMMY") is True
-    (call,) = [c.args for c in net.calls if c.op == "reply"]
+    (call,) = net.sent()
     assert call["to"] == "a@example.org", "ответ ушёл не отправителю письма"
+
+
+def test_reply_to_a_letter_not_of_the_last_take_is_not_sent(st, net):
+    """Ответ — только отправителю письма из последней выдачи: адрес из чужого письма ответом не станет."""
+    from awgbot.agent.notify.mail.model import Letter
+    st.api.put(draft())
+    assert st.api.reply(Letter(n=1, subject="CODE-DUMMY1", sender="x@example.org"), "resumed", "DUMMY", "DUMMY") \
+        is False
+    assert net.sent() == []
 
 
 # ── настройка «аварии на e-mail» ─────────────────────────────────────────────
@@ -194,40 +224,71 @@ def test_fallback_on_needs_both_the_setting_and_the_box(tmp_path, net):
 
 # ── письмо по событию: порты Mailer и Egress ─────────────────────────────────
 
-def test_a_letter_by_event_carries_the_words_given_by_the_queue(st, net):
+@pytest.fixture
+def on(tmp_path, net, egress):
+    """Установка с интерфейсом, аварии на e-mail включены: письмо по событию пробуется."""
+    return _make.mail_stand(tmp_path, net=net, egress=egress, settings={mail_model.FALLBACK.key: True})
+
+
+def test_with_the_mail_fallback_off_a_letter_by_event_does_not_go(st, net, egress):
     st.api.put(draft())
-    mailer = _make.mailer_of(st.api)
+    assert _make.mailer_of(st).alert("DUMMY", "", False) is False, "письмо по событию при выключенных авариях"
+    assert net.calls == [] and egress.asked == 0
+
+
+def test_a_gateway_without_a_bot_mails_without_the_toggle(st, net):
+    """У шлюза без бота письмо — основной канал: переключатель «аварии на e-mail» не спрашивается."""
+    st.api.put(draft())
+    assert _make.mailer_of(st).alert("DUMMY", "", True) is True
+    (sent,) = net.sent()
+    assert sent["subject"] == st.words.alert_subject(True)
+
+
+def test_a_gateway_without_a_bot_and_without_a_box_says_so_once_per_event(st, net, caplog):
+    """«Ящик не настроен» — строкой журнала раз на событие, а не на каждую попытку почтальона."""
+    import logging
+    caplog.set_level(logging.WARNING, logger="awgbot.agent.mail")
+    mailer = _make.mailer_of(st)
+    for _ in range(3):
+        assert mailer.alert("DUMMY", "2026-01-15T12:00:00+03:00", True) is False
+    assert len([r for r in caplog.records if r.name == "awgbot.agent.mail"]) == 1
+    assert net.calls == []
+
+
+def test_a_letter_by_event_carries_the_words_given_by_the_queue(on, net):
+    on.api.put(draft())
+    mailer = _make.mailer_of(on)
     assert mailer.alert("DUMMY-событие", "", False) is True
     (sent,) = net.sent()
     assert "DUMMY-событие" in sent["body"], "письмо по событию не несёт слов события"
     assert sent["subject"].strip()
 
 
-def test_the_subject_of_a_gateway_without_a_bot_is_its_own(st, net):
-    st.api.put(draft())
-    mailer = _make.mailer_of(st.api)
+def test_the_subject_of_a_gateway_without_a_bot_is_its_own(on, net):
+    on.api.put(draft())
+    mailer = _make.mailer_of(on)
     mailer.alert("DUMMY", "", False)
     mailer.alert("DUMMY", "", True)
     with_bot, without_bot = (s["subject"] for s in net.sent())
     assert with_bot != without_bot, "тема письма шлюза без бота та же, что у установки с ботом"
 
 
-def test_without_a_way_out_the_letter_is_not_tried(st, net, egress):
-    st.api.put(draft())
+def test_without_a_way_out_the_letter_is_not_tried(on, net, egress):
+    on.api.put(draft())
     egress.is_ready = False
-    assert _make.mailer_of(st.api).alert("DUMMY", "", False) is False
+    assert _make.mailer_of(on).alert("DUMMY", "", False) is False
     assert egress.asked >= 1 and net.calls == [], "письмо пробовали без выхода наружу"
 
 
-def test_a_letter_that_did_not_go_answers_no_so_the_queue_retries(st, net):
-    st.api.put(draft())
+def test_a_letter_that_did_not_go_answers_no_so_the_queue_retries(on, net):
+    on.api.put(draft())
     net.fail = _make.NetFail("unreachable", "DUMMY")
-    assert _make.mailer_of(st.api).alert("DUMMY", "", False) is False, \
+    assert _make.mailer_of(on).alert("DUMMY", "", False) is False, \
         "неушедшее письмо отвечено «ушло» — очередь не повторит"
 
 
-def test_a_letter_by_event_without_a_box_does_not_go(st, net):
-    assert _make.mailer_of(st.api).alert("DUMMY", "", False) is False
+def test_a_letter_by_event_without_a_box_does_not_go(on, net):
+    assert _make.mailer_of(on).alert("DUMMY", "", False) is False
     assert net.calls == []
 
 
@@ -235,12 +296,41 @@ def test_the_server_way_out_is_always_open():
     assert _make.mail_always().ready() is True
 
 
-def test_a_letter_late_by_its_term_says_when_the_event_was(st, net):
-    st.api.put(draft())
-    _make.mailer_of(st.api).alert("DUMMY", "2026-01-15T12:00:00+03:00", False)
-    _make.mailer_of(st.api).alert("DUMMY", "", False)
+def test_a_letter_late_by_its_term_says_when_the_event_was(on, net):
+    on.api.put(draft())
+    _make.mailer_of(on).alert("DUMMY", "2026-01-15T12:00:00+03:00", False)
+    _make.mailer_of(on).alert("DUMMY", "", False)
     late, now = net.sent()
     assert late["body"] != now["body"], "письмо по сроку не говорит, когда было событие"
+    assert "2026-01-15T12:00:00+03:00" in late["body"], "поставщику слов не передан момент события"
+
+
+# ── замечание при запуске: автопроверка ящика ────────────────────────────────
+
+def test_a_box_that_does_not_let_in_is_a_start_remark_when_the_resume_by_mail_is_on(st, net):
+    st.api.put(draft())
+    net.fail = _make.NetFail("login", f"535 auth failed for {LOGIN} with {PASSWORD}")
+    (remark,) = st.remarks()
+    assert (remark.code, remark.data.get("check")) == ("mail_resume_broken", "login"), \
+        "ящик для писем с кодом не впускает, а замечания при запуске нет"
+    assert "535" in str(remark.data.get("said"))
+    _no_password(remark)
+    assert st.api.last_check().state == "fail", "итог автопроверки не запомнен"
+
+
+def test_a_box_that_lets_in_gives_no_remark(st, net):
+    st.api.put(draft())
+    assert st.remarks() == ()
+    assert net.ops() == ["check"] and st.api.last_check().state == "ok"
+
+
+@pytest.mark.parametrize("box, resume", [(False, True), (True, False)])
+def test_without_a_box_or_with_the_resume_by_mail_off_the_box_is_not_checked_at_start(tmp_path, net, box, resume):
+    st = _make.mail_stand(tmp_path, net=net, settings={mail_model.RESUME_ON.key: resume})
+    if box:
+        st.api.put(draft())
+    net.fail = _make.NetFail("unreachable", "DUMMY")
+    assert st.remarks() == () and net.calls == [], "ящик проверен на старте, хотя выход письмом не нужен"
 
 
 # ── правила договора ─────────────────────────────────────────────────────────

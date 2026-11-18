@@ -2,10 +2,13 @@
 
 Токен бота установки — один путь и один писатель: `adapter_put`. Файл части бота пишет служба хоста
 и перезапускает её (агент не перезапускается); бот на новом токене называет себя у Telegram и,
-подключившись к агенту, — агенту (`adapter_up` → `Ui.identity`): это и есть сверка токена, другой
-нет. Назвал себя — новый токен остаётся (`adapter_settle(accepted)`); не назвал за срок — прежний
-токен на место (прежнего не было — адаптер выключен). Бот установки уже на связи — токен сначала
-показывается ему (`Ui.getme`): Telegram его не принял — отказ сразу, файл не тронут.
+подключившись к агенту, — агенту (провод агента зовёт `adapter_up` после привета бота → `Ui.identity`):
+это и есть сверка токена, другой нет. Назвал себя — новый токен остаётся (`adapter_settle(accepted)`);
+сказал, что Telegram токен не принял, — отказ `refused`; сказал, что Telegram не ответил, или не назвал
+себя за срок — отказ `unreachable` (токен не проверен); в обоих отказах прежний токен на место (прежнего
+не было — адаптер выключен). Срок меряется монотонными часами сборки от передачи токена службе хоста.
+Бот установки уже на связи — токен сначала показывается ему (`Ui.getme`): Telegram его не принял —
+отказ сразу, файл не тронут.
 
 Адаптера может не быть (шлюз «без бота», сервер «настроить позже») — законное состояние, а не отказ.
 """
@@ -70,6 +73,8 @@ class Adapters:
         if info.ok and info.bot_id is not None:
             self._store.put(BOT, {"on": True, "number": int(info.bot_id), "handle": info.username[:64],
                                   "name": info.name[:128]})
+        else:
+            log.info("адаптер Telegram: бот не назвал себя (%s) — прежняя запись", info.why or "unreachable")
         with self._cond:
             self._gen += 1
             self._named = info
@@ -98,16 +103,18 @@ class Adapters:
             self._shown(token)
             with self._cond:
                 start = self._gen
+            deadline = self._mono() + self._wait_s
             try:
                 self._host.adapter_put(token)
             except Refused as e:
                 if e.code == "invalid":
                     raise _token("shape") from None
                 raise e.error from None
-            accepted = self._named_since(start)
+            named = self._named_since(start, deadline, _bot_of(token))
+            accepted = named is not None and named.ok and bool(named.bot_id)
             self._settle(accepted)
             if not accepted:
-                raise _token("unreachable")
+                raise _token("refused" if named is not None and named.why == "refused" else "unreachable")
             return self.adapter()
 
     def _shown(self, token: str) -> None:
@@ -121,16 +128,21 @@ class Adapters:
                 raise _token("shape" if e.data.get("check") == "shape" else "refused") from None
             # бота нет или Telegram не ответил — итог скажет бот на новом токене
 
-    def _named_since(self, start: int) -> bool:
-        """Ждать, что бот на новом токене назовёт себя (`adapter_up` с прошедшим `getMe`)."""
-        deadline = self._mono() + self._wait_s
+    def _named_since(self, start: int, deadline: float, bot: int) -> AdapterInfo | None:
+        """Ждать, что бот на новом токене ответит, кто он (`adapter_up` после `start`), — до `deadline`
+        монотонных часов. Ответ бота — итог (назвал себя или сказал, почему нет); `None` — не ответил
+        за срок. Назвался другой бот (номер не тот, что в токене: прежний бот ещё на связи, пока
+        служба хоста его перезапускает) — это ответ не о новом токене: ждать дальше."""
         with self._cond:
             while True:
-                if self._gen > start and self._named is not None and self._named.ok and self._named.bot_id:
-                    return True
+                named = self._named
+                if self._gen > start and named is not None:
+                    if not named.ok or named.bot_id == bot:
+                        return named
+                    start = self._gen
                 left = deadline - self._mono()
                 if left <= 0:
-                    return False
+                    return None
                 self._cond.wait(left)
 
     def _settle(self, accepted: bool) -> None:
@@ -150,6 +162,11 @@ class Adapters:
             raise e.error from None
         self._store.put(BOT, {"on": False})
         return was
+
+
+def _bot_of(token: str) -> int:
+    """Номер бота токена — его часть до двоеточия (форма уже проверена)."""
+    return _int(token.partition(":")[0])
 
 
 def _int(value: object) -> int:

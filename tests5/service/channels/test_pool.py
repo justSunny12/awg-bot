@@ -67,8 +67,9 @@ def test_without_a_pair_the_announces_are_never_fetched(tmp_path):
 
 def test_a_due_tick_asks_every_listed_asn_once_and_says_nothing_when_all_is_well(st, ripe):
     _due_tick(st)
-    assert sorted(a for a, _ in ripe.asked) == [AS_A, AS_B], "не каждая AS спрошена ровно раз"
-    assert all(str(asn) in url for asn, url in ripe.asked), "номер AS не подставлен в адрес источника"
+    assert sorted(a for a, _ in ripe.asked) == sorted([AS_A, AS_B]), "не каждая AS спрошена ровно раз"
+    assert {url for _, url in ripe.asked} == {telegram_model.POOL_URL.default}, \
+        "сети модуля отдан не адрес источника из настройки (подстановку номера AS делает она)"
     assert st.events.of("evt_channel_pool_core_lost") == [] and st.events.of("evt_channel_pool_stale") == []
     assert st.api.pool().fetched_at is not None
 
@@ -178,3 +179,58 @@ def test_the_pool_ticks_belong_to_the_server_only(tmp_path):
     assert not {"channels.telegram.pool", "channels.telegram.learn"} & set(st.sched.jobs), \
         "такты анонсов и выучивания идут не на сервере"
 
+
+
+# ── устаревшие анонсы и отбой ────────────────────────────────────────────────
+
+def _down_ticks(st, n: int) -> None:
+    for _ in range(n):
+        st.clock.shift(hours=40)
+        st.tick("channels.telegram.pool")
+
+
+def test_announces_not_refreshed_for_longer_than_the_stale_days_are_told_once_and_then_cleared(st, ripe):
+    """Источник лежит дольше `tg_pool_stale_days` — администратору один раз; источник ожил — отбой один раз."""
+    _due_tick(st)
+    fetched = st.api.pool().fetched_at
+    ripe.down = True
+    _down_ticks(st, 1)                                         # 40 ч — ещё не «давно»
+    assert st.events.of("evt_channel_pool_stale") == [] and st.api.pool().stale is False
+    _down_ticks(st, 2)                                         # 80 и 120 ч — дольше трёх суток
+    (stale,) = st.events.of("evt_channel_pool_stale")
+    assert stale.fields.get("since") == fetched, "устаревшие анонсы не названы (или без момента обновления)"
+    assert st.api.pool().stale is True and st.api.pool().error == "fetch"
+    ripe.down = False
+    _down_ticks(st, 2)
+    assert len(st.events.of("evt_channel_pool_ok")) == 1, "отбой устаревания не сказан (или сказан дважды)"
+    assert len(st.events.of("evt_channel_pool_stale")) == 1
+    assert st.api.pool().stale is False and st.api.pool().error == ""
+
+
+def test_without_any_good_refresh_the_staleness_counts_from_the_first_failure(tmp_path):
+    """Свежая пара, источник недоступен с начала: «давно» — от первой неудачи, событие — без момента обновления."""
+    ripe = _make.FakeRipe()
+    ripe.down = True
+    st = _make.stand_tg(tmp_path, pair=_make.pair(serving=True), net=ripe,
+                        settings={telegram_model.POOL_ASNS.key: [AS_A]})
+    _due_tick(st)
+    assert st.api.pool().stale is False, "свежая пара с первой неудачей показана «давно не обновлялось»"
+    _down_ticks(st, 2)
+    (stale,) = st.events.of("evt_channel_pool_stale")
+    assert "since" not in stale.fields and st.api.pool().fetched_at is None
+
+
+def test_without_a_pair_the_first_failure_mark_is_dropped(tmp_path):
+    """Пара распалась — отметка первой неудачи снимается: у новой пары застой не начнётся с неудач прежней."""
+    ripe = _make.FakeRipe()
+    ripe.down = True
+    p = _make.pair(serving=True)
+    st = _make.stand_tg(tmp_path, pair=p, net=ripe, settings={telegram_model.POOL_ASNS.key: [AS_A]})
+    _due_tick(st)
+    _down_ticks(st, 1)
+    p.reset("paired").answer("paired", False)
+    st.clock.shift(hours=40)
+    st.tick("channels.telegram.pool")
+    p.reset("paired").answer("paired", True)
+    _down_ticks(st, 1)
+    assert st.events.of("evt_channel_pool_stale") == [], "застой новой пары начался с неудач прежней"

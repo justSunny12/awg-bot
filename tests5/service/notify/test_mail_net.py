@@ -1,0 +1,168 @@
+"""Сеть ящика (`notify/mail/_net.py`): шифрование по порту, коды причин отказа, непрочитанное и в папках «спам».
+
+Цена ошибки: ящик с SMTP на порту 465 (так его дают многие провайдеры) не работает вовсе — сервер ждёт
+TLS-рукопожатия, проверка и письма висят до срока; IMAP на порту 143 не работает; неверный пароль назван
+«сервер недоступен», и человек ищет не то; письмо с кодом, попавшее под спам-фильтр, не находится.
+
+Подставная сеть — классы соединений IPv4 `common/net4` (их и только их зовёт закрытая часть модуля): тест
+видит, какое соединение открыто, с шифрованием ли сразу и был ли STARTTLS.
+"""
+from __future__ import annotations
+
+import imaplib
+import ssl
+from email.message import EmailMessage
+from typing import Any
+
+import pytest
+
+from awgbot.agent.notify.mail import _net
+from awgbot.agent.notify.mail.model import Draft
+from awgbot.common import net4
+
+
+class _Conn:
+    """Соединение почты без сети: журнал — (класс, порт, шифрование сразу) и шаги."""
+
+    log: list[tuple[Any, ...]] = []
+    fail_login: BaseException | None = None
+    folders: dict[str, list[tuple[str, str]]] = {}
+
+    def __init__(self, host: str, port: int, **kw: Any) -> None:
+        self.log.append((type(self).__name__, port, "context" in kw or "ssl_context" in kw))
+        self.selected = ""
+        self.seen: list[bytes] = []
+
+    def starttls(self, **kw: Any) -> None:
+        self.log.append(("starttls",))
+
+    def login(self, *a: Any) -> None:
+        self.log.append(("login",))
+        if self.fail_login is not None:
+            raise self.fail_login
+
+    def send_message(self, msg: EmailMessage) -> None:
+        self.log.append(("send", msg["To"], msg["Subject"]))
+
+    def logout(self) -> None:
+        pass
+
+    def shutdown(self) -> None:
+        pass
+
+    def close(self) -> None:
+        pass
+
+    def __enter__(self) -> "_Conn":
+        return self
+
+    def __exit__(self, *a: Any) -> bool:
+        return False
+
+    # IMAP: папки, поиск непрочитанного, заголовки, отметка прочитанного
+    def select(self, folder: str) -> tuple[str, list[bytes]]:
+        if folder not in self.folders:
+            raise imaplib.IMAP4.error(f"no folder {folder}")
+        self.selected = folder
+        return "OK", [b"1"]
+
+    def search(self, charset: Any, what: str) -> tuple[str, list[bytes]]:
+        n = len(self.folders[self.selected])
+        return "OK", [b" ".join(str(i).encode() for i in range(1, n + 1))]
+
+    def fetch(self, num: bytes, what: str) -> tuple[str, list[Any]]:
+        subject, sender = self.folders[self.selected][int(num) - 1]
+        head = f"Subject: {subject}\r\nFrom: Someone <{sender}>\r\n\r\n".encode()
+        return "OK", [(b"1 (BODY[HEADER] {%d}" % len(head), head)]
+
+    def store(self, num: bytes, op: str, flag: str) -> tuple[str, list[bytes]]:
+        self.log.append(("seen", self.selected, int(num)))
+        return "OK", []
+
+
+class SMTP4(_Conn):
+    pass
+
+
+class SMTP_SSL4(_Conn):
+    pass
+
+
+class IMAP44(_Conn):
+    pass
+
+
+class IMAP4_SSL4(_Conn):
+    pass
+
+
+@pytest.fixture
+def log(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Any, ...]]:
+    _Conn.log = []
+    _Conn.fail_login = None
+    _Conn.folders = {}
+    for cls in (SMTP4, SMTP_SSL4, IMAP44, IMAP4_SSL4):
+        monkeypatch.setattr(net4, cls.__name__, cls)
+    return _Conn.log
+
+
+def box(smtp_port: int = 587, imap_port: int = 993) -> Draft:
+    return Draft(login="box@example.org", password="DUMMY-pass-1234", imap_host="imap.example.org",  # type: ignore[arg-type]
+                 imap_port=imap_port, smtp_host="smtp.example.org", smtp_port=smtp_port)  # type: ignore[arg-type]
+
+
+def _send(b: Draft) -> None:
+    _net.Smtp().send(b, "to@example.org", "DUMMY", "DUMMY", [])
+
+
+def test_smtp_465_is_tls_at_once(log):
+    _send(box(smtp_port=465))
+    assert log[:2] == [("SMTP_SSL4", 465, True), ("login",)], "SMTP 465 пошёл STARTTLS-ом: сервер ждёт TLS сразу"
+
+
+@pytest.mark.parametrize("port", [587, 25, 2525])
+def test_other_smtp_ports_are_starttls(log, port):
+    _send(box(smtp_port=port))
+    assert log[:3] == [("SMTP4", port, False), ("starttls",), ("login",)], "SMTP не на 465 — без STARTTLS"
+    assert log[3] == ("send", "to@example.org", "DUMMY")
+
+
+def test_imap_143_is_starttls_and_993_is_tls_at_once(log):
+    _net.Smtp().check(box(imap_port=143))
+    assert log[:3] == [("IMAP44", 143, False), ("starttls",), ("login",)], "IMAP 143 без STARTTLS"
+    log.clear()
+    _net.Smtp().check(box(imap_port=993))
+    assert log[:2] == [("IMAP4_SSL4", 993, True), ("login",)], "IMAP 993 не TLS сразу"
+
+
+def test_the_check_logs_in_by_imap_and_then_by_smtp_and_sends_nothing(log):
+    _net.Smtp().check(box())
+    assert [x[0] for x in log] == ["IMAP4_SSL4", "login", "SMTP4", "starttls", "login"]
+
+
+@pytest.mark.parametrize("error, why", [
+    (imaplib.IMAP4.error("AUTHENTICATIONFAILED"), "login"),
+    (ssl.SSLError("handshake failed"), "tls"),
+    (ConnectionRefusedError("refused"), "unreachable"),
+    (ValueError("strange answer"), "refused"),
+])
+def test_a_refusal_of_the_server_is_named_by_its_cause(log, error, why):
+    _Conn.fail_login = error
+    with pytest.raises(_net.NetError) as e:
+        _net.Smtp().check(box())
+    assert e.value.why == why, "причина отказа ящика названа не та"
+    assert e.value.said, "ответ сервера потерян"
+
+
+def test_unread_letters_are_looked_for_in_the_spam_folders_too_and_marked_seen(log):
+    _Conn.folders = {"INBOX": [("CODE-DUMMY1", "a@example.org")], "Spam": [("CODE-DUMMY2", "b@example.org")]}
+    got = _net.Smtp().unread(box(), 10)
+    assert got == [("CODE-DUMMY1", "a@example.org"), ("CODE-DUMMY2", "b@example.org")], \
+        "письмо с кодом в папке «спам» не найдено"
+    assert ("seen", "INBOX", 1) in log and ("seen", "Spam", 1) in log, "прочитанное не помечено прочитанным"
+
+
+def test_unread_letters_stop_at_the_limit(log):
+    _Conn.folders = {"INBOX": [("CODE-DUMMY1", "a@example.org"), ("CODE-DUMMY2", "b@example.org")],
+                     "Junk": [("CODE-DUMMY3", "c@example.org")]}
+    assert _net.Smtp().unread(box(), 1) == [("CODE-DUMMY1", "a@example.org")]

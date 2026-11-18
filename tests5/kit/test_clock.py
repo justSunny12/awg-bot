@@ -46,3 +46,13 @@ def test_a_naive_start_is_refused():
     with pytest.raises(ValueError):
         FakeClock(datetime(2026, 1, 15, 12, 0))
     assert FakeClock().now().tzinfo == STORE_TZ
+
+
+def test_the_monotonic_clock_follows_the_shifts_and_nothing_else():
+    """Монотонные часы стенда идут только по `shift`: срок ожидания модуля (не дольше N секунд) наступает по
+    слову теста, а не через N настоящих секунд."""
+    c = FakeClock()
+    first = c.monotonic()
+    assert c.monotonic() == first, "монотонные часы пошли без слова теста"
+    c.shift(seconds=61)
+    assert c.monotonic() - first == 61.0, "сдвиг не виден монотонным часам"

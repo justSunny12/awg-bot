@@ -27,12 +27,14 @@ def test_a_participant_without_bindings_has_no_chat():
 
 
 def test_the_fake_net_records_and_fails_on_word():
+    from awgbot.agent.notify.mail._net import NetError
     net = _make.FakeNet()
-    net.send("DRAFT", "", "s", "b", ["f"])
+    net.send("DRAFT", "", "s", "b", [("f", b"DUMMY")])
     net.fail = _make.NetFail("login", "DUMMY")
-    with pytest.raises(OSError):
-        net.login("DRAFT")
-    assert net.ops() == ["send", "login"] and net.sent()[0]["files"] == ("f",)
+    with pytest.raises(NetError) as e:
+        net.check("DRAFT")
+    assert (e.value.why, e.value.said) == ("login", "DUMMY")
+    assert net.ops() == ["send", "check"] and net.sent()[0]["files"] == (("f", b"DUMMY"),)
     net.fail = None
     net.letters = [("a", "x@example.org"), ("b", "y@example.org")]
     assert net.unread("DRAFT", 1) == [("a", "x@example.org")]
@@ -45,3 +47,19 @@ def test_the_ports_answer_by_the_word_of_the_test():
     assert (p.own(), p.absent(), d.adapter()) == (False, True, None)
     assert (mail.alert("t", "", True), out.ready()) == (False, False)
     assert mail.sent == [("t", "", True)] and out.asked == 1
+
+
+def test_the_fake_net_and_words_keep_to_the_protocols_of_the_module():
+    """Подставные сеть и слова — по протоколам `_net.Net` и `_words.Words`: иначе модуль позвал бы то, чего у
+    настоящих нет, а тест остался бы зелёным."""
+    import inspect
+
+    from awgbot.agent.notify.mail import _net, _words
+    for fake_cls, proto in ((_make.FakeNet, _net.Net), (_make.FakeWords, _words.Words)):
+        for name, fn in vars(proto).items():
+            if name.startswith("_") or not callable(fn):
+                continue
+            mine = getattr(fake_cls, name, None)
+            assert mine is not None, f"{fake_cls.__name__}: нет {name}"
+            assert list(inspect.signature(mine).parameters) == list(inspect.signature(fn).parameters), \
+                f"{fake_cls.__name__}.{name}: подпись не по протоколу"

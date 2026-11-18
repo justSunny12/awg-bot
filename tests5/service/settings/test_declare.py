@@ -200,3 +200,17 @@ def test_the_foreign_read_guard_sees_a_foreign_constant_and_lets_the_own_one_pas
         "from . import model\n"
         "def own(self):\n    return self._base.conf.get(model.ONLINE_AFTER)\n", encoding="utf-8")
     assert _violations(agent) == ["agent/traffic/ops.py:6"], "сторож чтения чужой настройки слеп или ложно строг"
+
+
+def test_the_notification_toggles_lie_in_the_agents_notifications_file():
+    """Тумблеры уведомлений объявляет и читает агент: строка раскладки ведёт в его файл, а не в файл показа
+    бота (иначе правка руками и запись с экрана легли бы в разные файлы)."""
+    from awgbot.agent.kernel.conf import place
+    from awgbot.agent.notify.mail import model as mail_model
+    from awgbot.agent.traffic import model as traffic_model
+    from awgbot.common import conflayout
+
+    for decl in (mail_model.FALLBACK, traffic_model.TELL_OVER, traffic_model.TELL_BONUS):
+        assert conflayout.locate(decl.key) == ("agent/notifications.yaml", decl.key), \
+            f"{decl.key}: строка раскладки ведёт не в файл, где ключ объявлен"
+        assert place(decl) == (decl.file, decl.key)

@@ -161,6 +161,26 @@ def parse(decl: Setting[object], text: str) -> object:
     return text
 
 
+def shaped(decl: Setting[object], text: str) -> None:
+    """Слово записи разбирается видом объявления (без пределов, ряда и формы): тумблер, число,
+    перечень, раздел; слово и `custom` — любое. Не разбирается — `Bad(FORMAT)`."""
+    kind = decl.limits.kind
+    if kind == "bool":
+        parse_bool(text)
+    elif kind == "int":
+        try:
+            int(text)
+        except ValueError:
+            raise Bad(FORMAT) from None
+    elif kind in ("list", "map"):
+        try:
+            got = json.loads(text)
+        except ValueError:
+            raise Bad(FORMAT) from None
+        if not isinstance(got, list if kind == "list" else dict):
+            raise Bad(FORMAT)
+
+
 def toggle_over(found: bool, held: object) -> bool:
     """Поверх `held` можно записать тумблер: ключа нет, значение пустое, тумблер или слово
     тумблера, вписанное руками."""
@@ -264,5 +284,5 @@ def value_of(key: str, found: bool, held: object, *, refused: bool = False) -> V
     return Value(key=Key(key), kind=kind, text=text, refused=refused)
 
 
-__all__ = ["Bad", "flaw_of", "from_file", "invalid_key", "key_ok", "parse", "parse_bool", "toggle", "toggle_over",
-           "value_of", "word_of"]
+__all__ = ["Bad", "flaw_of", "from_file", "invalid_key", "key_ok", "parse", "parse_bool", "shaped", "toggle",
+           "toggle_over", "value_of", "word_of"]

@@ -59,7 +59,8 @@ def test_after_the_write_the_owner_reacts_and_the_interfaces_get_a_signal(st):
     (MON, "часто", "format"),
     (_make.MODE, "warp", "choice"),
     (_make.LABEL, "длинное-имя", "long"),
-    (_make.PEER, "10.8.1.300", "ip_typo"),
+    (_make.TARGET, "10.8.1.300", "ip_typo"),
+    (_make.PEER, "10.8.1.300", "address"),
     (_make.TARGET, "не адрес!", "host"),
     (mail_model.RESUME_ADDRESS, "not-a-mail", "address"),
 ])
@@ -107,12 +108,22 @@ def test_a_secret_key_is_not_written_through_the_settings(st):
     assert (err.name, err.data.get("why")) == ("invalid", "key"), "секрет записан операцией настроек"
 
 
-def test_a_key_without_screen_takes_only_a_toggle_over_a_toggle_or_nothing(st):
+def test_a_key_without_screen_takes_only_a_toggle_over_a_toggle_or_nothing(tmp_path):
+    st = _make.stand(tmp_path, values={_make.COUNT: 3})
+    st.act_as(ADMIN)
     assert st.api.set(_make.FLAG.key, "true").text == "true", "тумблер поверх пустого места не записан"
     assert st.api.set(_make.FLAG.key, "false").text == "false", "тумблер поверх тумблера не записан"
-    err = _refusal(st, _make.COUNT.key, "5")
+    err = _refusal(st, _make.COUNT.key, "true")
     assert (err.name, err.data.get("why")) == ("invalid", "not_toggle"), \
-        "ключ без screen записан с экрана не тумблером"
+        "старая кнопка-тумблер переписала число под ключом без screen"
+    assert st.files.get(_make.COUNT) == 3
+
+
+def test_a_key_without_screen_takes_no_word_but_a_toggle(st):
+    """Ключ без `screen` с экрана пишется только тумблером: слово не того вида — отказ вида (как в 4.2)."""
+    err = _refusal(st, _make.COUNT.key, "5")
+    assert (err.name, err.data.get("why")) == ("invalid", "format"), "ключ без screen записан с экрана не тумблером"
+    assert "count" not in _make.path_of(st.root, _make.COUNT).read_text(encoding="utf-8")
 
 
 def test_the_owner_check_refusal_reaches_the_caller_as_the_owner_named_it(tmp_path):
@@ -134,6 +145,24 @@ def test_the_owner_check_gives_the_value_for_the_file(tmp_path):
     assert st.files.get(_make.MODE) == "slow", "в силу вошло не то, что отдала проверка владельца"
     assert st.owners.calls_of("checked") == [{"key": _make.MODE.key, "text": "Slow"}], \
         "проверка владельца не позвана тем словом, что ввёл человек"
+
+
+def test_the_value_of_the_owner_check_still_keeps_to_the_declaration(tmp_path):
+    """Значение проверки владельца вне ряда объявления не пишется: следующая сверка файла его бы не приняла."""
+    st = _make.stand(tmp_path, checks={_make.MODE.key: lambda text: text.upper()})
+    st.act_as(ADMIN)
+    err = _refusal(st, _make.MODE.key, "slow")
+    assert (err.name, err.data.get("why")) == ("invalid", "choice")
+    assert st.files.get(_make.MODE) == "fast" and st.changed == []
+
+
+def test_a_word_not_of_the_kind_does_not_reach_the_owner_check(tmp_path):
+    """Тумблер с проверкой владельца: слово не «true»/«false» — отказ вида, владелец его не разбирает."""
+    st = _make.stand(tmp_path, checks={mail_model.FALLBACK.key: lambda text: text == "true"})
+    st.act_as(ADMIN)
+    err = _refusal(st, mail_model.FALLBACK.key, "maybe")
+    assert (err.name, err.data.get("why")) == ("invalid", "format"), "слово не тумблером записано как «выключено»"
+    assert st.owners.calls_of("checked") == []
 
 
 def test_a_write_clears_the_refused_mark_of_a_hand_edit(tmp_path):

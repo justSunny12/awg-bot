@@ -39,7 +39,9 @@ def test_a_failure_in_the_middle_returns_the_written_ones_to_the_previous_values
     st = _make.stand(tmp_path, values={START: 22, END: 8})
     got = st.api.kept_put([Kept(START.key, "21"), Kept(END.key, "99")])
     assert got.failed == END.key, "не назван ключ, на котором приём копии отказал"
+    assert got.written == (), "после отката названы записанными ключи, которые возвращены к прежним значениям"
     assert (st.files.get(START), st.files.get(END)) == (22, 8), "копия применилась наполовину"
+    assert st.changed == [], "владельцам названо изменение, которое откачено"
     assert st.api.get([START.key])[0].text == "22", "в файле осталось значение из отвергнутой копии"
 
 

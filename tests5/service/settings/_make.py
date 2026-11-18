@@ -5,12 +5,14 @@
 `roles.server`: «то же ядро настроек, что `base.conf`»). Поэтому стенд здесь свой, а не `tests5.kit.stand`
 (у того `base.conf` — словарь объявлений одного модуля).
 
-Догадки (на стыке правится только этот файл):
-- `settings.build.build(base, *, declared, owners, table)` — как в наброске `roles.server` (§1.4);
+Сборка — по докстроке `settings/build.py`:
+- `settings.build.build(base, *, declared, owners, table, root, changed)`; `root` — каталог частей (его
+  каталоги с файлами раскладки наблюдает шаг `settings.watch`), `changed` — повод планировщику о
+  принятых изменившихся ключах (здесь — `ManualSched.setting_changed` стенда);
 - `declared` — таблица объявлений роли кортежем `Setting` (то, что отдаёт `settings.model.collect`);
 - вход процесса зовёт `Files.declare(declared)` до сборки (`_make.conf` тестов ядра делает так же);
 - `settings.serves.Owners.of(built)` — исполнение порта `Owners` над `Built.setting_checks/_reacts`;
-- шаги старта модуля называются `settings.load` и `settings.watch` (§3.11).
+- шаги старта модуля называются `settings.load` и `settings.watch`.
 """
 from __future__ import annotations
 
@@ -140,6 +142,7 @@ class SettingsStand:
     clock: FakeClock
     sched: ManualSched
     changed: list[str] = field(default_factory=list)
+    planned: list[str] = field(default_factory=list)          # ключи, названные планировщику (`changed`)
     heard: threading.Condition = field(default_factory=threading.Condition)
     _actor: list[str | None] = field(default_factory=lambda: [None])
 
@@ -225,9 +228,16 @@ def stand(tmp_path: Path, *, values: Mapping[Setting[Any], object] | None = None
     base = Base(role=role, kernel=kernel, clock=clock.clock, events=events, conf=files,   # type: ignore[arg-type]
                 timer=sched.timer(), actor=lambda: actor[0], strict=True)
     place_: Bind[Any] = bound(owners, "settings.owners")
-    built = settings_build.build(base, declared=table, owners=place_, table=files)
+    planned: list[str] = []
+
+    def changed(keys: Sequence[str]) -> None:
+        planned.extend(keys)
+        sched.setting_changed(keys)
+
+    built = settings_build.build(base, declared=table, owners=place_, table=files, root=root, changed=changed)
     assert isinstance(built, Built) and built.name == "settings", "сборка settings отдала не свой Built"
-    st = SettingsStand(built, base, kernel, files, root, events, owners, clock, sched, _actor=actor)
+    st = SettingsStand(built, base, kernel, files, root, events, owners, clock, sched, planned=planned,
+                       _actor=actor)
     ref.append(st)
     _heard_events(st)
     if load:

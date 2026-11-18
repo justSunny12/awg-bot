@@ -5,17 +5,17 @@
 подписчикам. Поэтому стенд очереди здесь свой (`tests5.kit.stand` кладёт в `Base.events` журнал
 `EventLog`, чтений очереди у него нет).
 
-Догадки (на стыке правится только этот файл):
-- `notify.eventq.build.build(base, *, queue, mailer, presence, dialog, identity)` — набросок `roles.server`
-  (`service.md` §1.4) называет `mailer`, `presence`, `dialog`, `identity`; откуда модуль берёт очередь
-  процесса, договор не говорит (`Base` её чтений не несёт) — догадка: аргумент `queue`;
-- почтальона и простую форму события для письма очереди называет модуль (`Queue.mail_by(…, text=…)`)
-  своим шагом старта `notify.eventq.channel` вместе с положением интерфейса (`own_channel_by`); повод
-  ожидания «коммит `identity`» (`Queue.wake_on(("identity",))`) называет вход процесса — здесь `entry()`;
+Сборка — по докстрокам `build.py` модулей:
+- `notify.eventq.build.build(base, *, queue, mailer, presence, dialog, identity)`; `queue` — очередь процесса
+  (`kernel.events.Queue`: `Base` её чтений не несёт); почтальона (`Queue.mail_by(…, text=…)`), положение
+  интерфейса (`own_channel_by`) и повод ожидания «коммит `identity`» (`Queue.wake_on`) называет очереди сам
+  модуль шагом старта `notify.eventq.channel`;
 - исполнения портов: `notify.eventq.serves.Always()` (сервер: свой канал есть всегда),
-  `notify.eventq.serves.NoMail()`, `notify.mail.serves.Mailer(mail_api)`, `notify.mail.serves.Always()`;
-- `notify.mail.build.build(base, *, net, egress)`; сеть почты — `FakeNet` ниже (форма закрытой части
-  `_net.py` договором не названа: догадка по смыслу — вход, отправка, чтение непрочитанного, ответ).
+  `notify.eventq.serves.NoMail()`, `notify.mail.serves.Mailer(mail_api, egress, words)`,
+  `notify.mail.serves.Always()`;
+- `notify.mail.build.build(base, *, net, egress, words, copies)`: сеть почты — по протоколу `notify/mail/_net.Net`
+  (`FakeNet` ниже: вход, отправка, чтение непрочитанного; отказ — `_net.NetError`), слова писем — поставщик по
+  протоколу `notify/mail/_words.Words` (`FakeWords` ниже), `copies` — каталог резервных копий (вложения).
 """
 from __future__ import annotations
 
@@ -164,11 +164,6 @@ class QueueStand:
         return [e.seq for e in self.api.waiting(channel, **kw)]
 
 
-def entry(queue: Queue) -> None:
-    """Что очереди называет вход процесса (`agent/main.py`): повод ожидания — коммит `identity`."""
-    queue.wake_on(("identity",))
-
-
 def queue_stand(tmp_path: Path, *, role: str = "server", presence: Presence | None = None,
                 dialog: Dialog | None = None, letters: Letters | None = None, people: People | None = None,
                 start: bool = True, clock: FakeClock | None = None) -> QueueStand:
@@ -176,7 +171,6 @@ def queue_stand(tmp_path: Path, *, role: str = "server", presence: Presence | No
     clock = clock or FakeClock()
     kernel = kernel_db(Path(tmp_path) / "agent.db", (module_def("notify.eventq"),))
     queue = Queue(kernel, clock=clock.clock, strict=True, owner="notify.eventq")
-    entry(queue)
     from awgbot.agent.notify.eventq import model as eventq_model
     conf = DictConf(tuple(eventq_model.SETTINGS))
     sched = ManualSched("notify.eventq", role=role, order=SERVER_ORDER)
@@ -211,26 +205,21 @@ class NetCall:
     args: Mapping[str, Any]
 
 
-class NetFail(OSError):
-    """Отказ сети почты так, как его подняла бы закрытая часть `_net.py`: код причины (`CheckWhy`) и ответ сервера."""
-
-    def __init__(self, why: str, said: str) -> None:
-        super().__init__(said)
-        self.why = why
-        self.said = said
+def NetFail(why: Any, said: str) -> Exception:
+    """Отказ сети почты так, как его поднимает `notify/mail/_net.py`: код причины (`CheckWhy`) и ответ сервера."""
+    from awgbot.agent.notify.mail._net import NetError
+    return NetError(why, said)
 
 
 class FakeNet:
-    """Сеть почты модуля (`notify/mail/_net.py`) без сети: записывает вызовы; `fail` — отказ следующих
-    вызовов (`NetFail`), `letters` — непрочитанные письма ящика.
-
-    Догадка о форме (договор её не называет): `login(draft)` — вход по IMAP и SMTP; `send(draft, to,
-    subject, body, files)`; `unread(draft, limit)` → `[(тема, отправитель)]`, помечает прочитанными;
-    `reply(draft, to, subject, body)`."""
+    """Сеть почты модуля по протоколу `notify/mail/_net.Net` без сети: записывает вызовы; `fail` — отказ
+    следующих вызовов (`NetError`), `letters` — непрочитанные письма ящика (тема, отправитель).
+    `check(box)` — вход по IMAP и SMTP; `send(box, to, subject, body, files)` — `files` — (имя, содержимое);
+    `unread(box, limit)` — непрочитанные, каждое помечено прочитанным."""
 
     def __init__(self) -> None:
         self.calls: list[NetCall] = []
-        self.fail: NetFail | None = None
+        self.fail: BaseException | None = None
         self.letters: list[tuple[str, str]] = []
 
     def _do(self, op: str, **args: Any) -> None:
@@ -238,25 +227,36 @@ class FakeNet:
         if self.fail is not None:
             raise self.fail
 
-    def login(self, draft: Any) -> None:
-        self._do("login", draft=draft)
+    def check(self, box: Any) -> None:
+        self._do("check", box=box)
 
-    def send(self, draft: Any, to: str, subject: str, body: str, files: Sequence[str]) -> None:
-        self._do("send", draft=draft, to=to, subject=subject, body=body, files=tuple(files))
+    def send(self, box: Any, to: str, subject: str, body: str, files: Sequence[tuple[str, bytes]]) -> None:
+        self._do("send", box=box, to=to, subject=subject, body=body, files=tuple(files))
 
-    def unread(self, draft: Any, limit: int) -> list[tuple[str, str]]:
-        self._do("unread", draft=draft, limit=limit)
+    def unread(self, box: Any, limit: int) -> list[tuple[str, str]]:
+        self._do("unread", box=box, limit=limit)
         got, self.letters = self.letters[:limit], self.letters[limit:]
         return got
-
-    def reply(self, draft: Any, to: str, subject: str, body: str) -> None:
-        self._do("reply", draft=draft, to=to, subject=subject, body=body)
 
     def ops(self) -> list[str]:
         return [c.op for c in self.calls]
 
     def sent(self) -> list[Mapping[str, Any]]:
         return [c.args for c in self.calls if c.op == "send"]
+
+
+class FakeWords:
+    """Поставщик слов писем по протоколу `notify/mail/_words.Words`: слова — метки того, что модуль ему
+    передал (слов у агента нет — тест проверяет, что модуль передал поставщику и что ушло письмом)."""
+
+    def probe_letter(self) -> tuple[str, str]:
+        return "DUMMY-probe-subject", "DUMMY-probe-body"
+
+    def alert_subject(self, nobot: bool) -> str:
+        return "DUMMY-subject-nobot" if nobot else "DUMMY-subject"
+
+    def alert_body(self, text: str, queued_at: str) -> str:
+        return f"{text}\n[queued_at={queued_at}]"
 
 
 class Egress:
@@ -272,17 +272,24 @@ class Egress:
 
 
 def mail_stand(tmp_path: Path, *, net: FakeNet | None = None, egress: Egress | None = None, role: str = "server",
-               settings: dict[str, object] | None = None) -> Any:
+               settings: dict[str, object] | None = None, copies: Path | None = None) -> Any:
+    """Модуль `notify.mail` его сборкой; `st.egress_place` и `st.words` — то, что сборка отдаёт и почтальону
+    очереди (`mailer_of`)."""
     from awgbot.agent.notify.mail import build as mail_build
     from tests5.kit import stand
-    return stand(mail_build.build, "notify.mail", tmp_path, role=role, settings=settings,   # type: ignore[arg-type]
-                 net=net or FakeNet(), egress=bound(egress or Egress(), "notify.mail.egress"))
+    place: Bind[Any] = bound(egress or Egress(), "notify.mail.egress")
+    words = FakeWords()
+    st = stand(mail_build.build, "notify.mail", tmp_path, role=role, settings=settings,   # type: ignore[arg-type]
+               net=net or FakeNet(), egress=place, words=words, copies=copies)
+    st.egress_place = place                               # type: ignore[attr-defined]
+    st.words = words                                      # type: ignore[attr-defined]
+    return st
 
 
-def mailer_of(mail: Any) -> eventq_api.Mailer:
-    """Исполнение порта `notify.eventq.Mailer` модулем почты (`mail/serves.py::Mailer`)."""
+def mailer_of(st: Any) -> eventq_api.Mailer:
+    """Исполнение порта `notify.eventq.Mailer` модулем почты (`mail/serves.py::Mailer`) — как его ставит сборка."""
     from awgbot.agent.notify.mail import serves as mail_serves
-    made: eventq_api.Mailer = mail_serves.Mailer(mail)
+    made: eventq_api.Mailer = mail_serves.Mailer(st.api, st.egress_place, st.words)
     return made
 
 
@@ -304,6 +311,6 @@ def eventq_nomail() -> eventq_api.Mailer:
     return made
 
 
-__all__ = ["ADAPTER", "BOT", "CLI", "CHANNEL_STEP", "Dialog", "Egress", "FakeNet", "Letters", "NUMBER", "NetFail",
-           "OTHER_ADAPTER", "People", "Presence", "QueueStand", "binding", "channel_step", "entry",
+__all__ = ["ADAPTER", "BOT", "CLI", "CHANNEL_STEP", "Dialog", "Egress", "FakeNet", "FakeWords", "Letters", "NUMBER",
+           "NetFail", "OTHER_ADAPTER", "People", "Presence", "QueueStand", "binding", "channel_step",
            "eventq_always", "eventq_nomail", "mail_always", "mail_stand", "mailer_of", "participant", "queue_stand"]

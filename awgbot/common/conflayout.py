@@ -11,8 +11,10 @@ conflayout.py — раскладка настроек по каталогам ч
 
 Внутри файла части ключ лежит под тем же путём, что в прежнем файле: раздел `app.yaml`
 переезжает разделом (`routing.enabled` — в `agent/routing.yaml` тоже `routing.enabled`),
-файл бизнес-правил — файлом, а файлы показа — разделами одного `bot/display.yaml`; тихие часы — разделом
-`agent/notifications.yaml`: их объявляет агент (ключи едут в копию настроек шлюза), исполняет бот.
+файл бизнес-правил — файлом, а файлы показа — разделами одного `bot/display.yaml`; тихие часы и
+тумблеры уведомлений (аварии на e-mail, события пользователей администратору) — разделами
+`agent/notifications.yaml`: их объявляет и читает агент (решает, выпускать ли событие и слать ли
+письмо; тихие часы едут в копию настроек шлюза), тихие часы исполняет бот.
 Раздел маршрутизации делится по ключам: РФ-доступ и списки — `agent/routing.yaml`,
 пробы шлюзов, переключение, линки, локальные сети и SMB в туннеле — `agent/gateways.yaml`.
 Пути хоста (`awg.conf_dir`, `routing.dnsmasq_*`, `gateway.conf_dir`, `gateway.unit`) пока
@@ -83,8 +85,9 @@ ROWS: Final[tuple[Row, ...]] = (
     ("email", "", "agent/mail.yaml", ""),
     # тихие часы — у агента: объявляет `notify.eventq`, звук сообщения выбирает бот по его чтению
     ("quiet_hours", "", "agent/notifications.yaml", "quiet_hours"),
+    # тумблеры уведомлений — у агента: их объявляют и читают модули агента (`notify.mail`, `traffic`, …)
+    ("notifications", "", "agent/notifications.yaml", "notifications"),
     # показ — один файл бота, по разделу на прежний файл
-    ("notifications", "", _DISPLAY, "notifications"),
     ("bot_identity", "", _DISPLAY, "bot_identity"),
 )
 

@@ -10,14 +10,12 @@
 from __future__ import annotations
 
 import logging
-import os
 
 import pytest
 
 from awgbot.agent.access.model import TERMINAL, rule_of
 from awgbot.agent.channels.telegram import api as telegram_api
 from awgbot.agent.channels.telegram.model import Adapter, AdapterInfo, BotIdentity
-from awgbot.core.unit.model import AdapterPut
 from awgbot.proto.errors import ApiError
 from tests5.kit import fake
 
@@ -27,8 +25,9 @@ from ._make import BOT_ID, OLD_TOKEN, TOKEN
 OLD_ID = 987654321
 
 
-def info(bot_id: int, ok: bool = True) -> AdapterInfo:
-    return AdapterInfo(provider="telegram", bot_id=bot_id, username=f"dummy{bot_id}_bot", name="DUMMY", ok=ok)
+def info(bot_id: int, ok: bool = True, why: str = "") -> AdapterInfo:
+    return AdapterInfo(provider="telegram", bot_id=bot_id, username=f"dummy{bot_id}_bot", name="DUMMY", ok=ok,
+                       why=why)                           # type: ignore[arg-type]
 
 
 def bot(*identities: AdapterInfo) -> object:
@@ -43,36 +42,7 @@ def bot(*identities: AdapterInfo) -> object:
 
 @pytest.fixture
 def host():
-    from tests5.kit import FakeHost
-    h = FakeHost()
-    secrets: list[bytes] = []
-
-    kept: list[bool] = []                                 # есть ли принятый прежний файл
-
-    def put(adapter: str, secret: int) -> AdapterPut:
-        if _seekable(secret):
-            os.lseek(secret, 0, os.SEEK_SET)
-        secrets.append(os.read(secret, 4096))
-        return AdapterPut(prev=bool(kept))
-
-    def settle(adapter: str, accepted: bool) -> str:
-        if accepted:
-            kept.append(True)
-            return "kept"
-        return "restored" if kept else "off"
-
-    h.answer_with("unit.adapter_put", put)
-    h.answer_with("unit.adapter_settle", settle)
-    h.secrets = secrets                                  # type: ignore[attr-defined]
-    return h
-
-
-def _seekable(fd: int) -> bool:
-    try:
-        os.lseek(fd, 0, os.SEEK_CUR)
-        return True
-    except OSError:
-        return False
+    return _make.bot_host()
 
 
 def _refusal(fn, *args) -> ApiError:
@@ -109,7 +79,7 @@ def test_an_accepted_token_switches_the_adapter_on_and_names_the_bot(tmp_path, h
 
 
 def test_a_token_telegram_refused_puts_the_previous_one_back(tmp_path, host):
-    st = _make.stand_tg(tmp_path, host=host, ui=bot(info(OLD_ID), info(BOT_ID, ok=False)))
+    st = _make.stand_tg(tmp_path, host=host, ui=bot(info(OLD_ID), info(BOT_ID, ok=False, why="refused")))
     st.api.adapter_put(OLD_TOKEN)
     err = _refusal(st.api.adapter_put, TOKEN)
     assert (err.name, err.data.get("why"), err.data.get("check")) == ("failed", "token", "refused")
@@ -136,6 +106,66 @@ def test_a_token_not_checked_because_telegram_did_not_answer_is_unreachable(tmp_
         "непроверенный токен назван неверным — человек выбросит рабочий токен"
     assert host.calls_of("unit.adapter_settle")[-1]["accepted"] is False
     assert st.api.adapter().on is False, "непроверенный токен включил адаптер"
+
+
+def test_a_bot_that_says_telegram_did_not_answer_leaves_the_token_unchecked(tmp_path, host):
+    st = _make.stand_tg(tmp_path, host=host, ui=bot(info(BOT_ID, ok=False, why="unreachable")))
+    err = _refusal(st.api.adapter_put, TOKEN)
+    assert (err.data.get("why"), err.data.get("check")) == ("token", "unreachable"), \
+        "Telegram не ответил, а установщик скажет «токен неверный»"
+    assert host.calls_of("unit.adapter_settle")[-1]["accepted"] is False
+
+
+def _first_install(tmp_path, host, answer: AdapterInfo):
+    """Первая установка: бота на связи нет; служба хоста ставит токен и поднимает бота — он подключается
+    (провод ставит его на место порта) и отвечает, кто он."""
+    st = _make.stand_tg(tmp_path, host=host)
+    newbot = bot(answer)
+    host.restarted.insert(0, lambda: st.ui_place.plug(newbot))
+    return st
+
+
+def test_at_the_first_install_a_token_telegram_refused_is_told_apart_from_an_unchecked_one(tmp_path, host):
+    """Неверный токен — установщик просит другой; Telegram не ответил — «повторить / прервать / настроить
+    позже»: различие приходит от бота и при первой установке, когда спросить токен заранее некого."""
+    st = _first_install(tmp_path, host, info(BOT_ID, ok=False, why="refused"))
+    err = _refusal(st.api.adapter_put, TOKEN)
+    assert (err.data.get("why"), err.data.get("check")) == ("token", "refused"), \
+        "неверный токен при первой установке не отличён от «Telegram не ответил»"
+    assert host.calls_of("unit.adapter_settle") == [{"adapter": "telegram", "accepted": False}]
+    assert st.api.adapter().on is False
+
+
+def test_at_the_first_install_an_unanswered_telegram_is_unreachable(tmp_path):
+    st = _first_install(tmp_path, h := _make.bot_host(), info(BOT_ID, ok=False, why="unreachable"))
+    err = _refusal(st.api.adapter_put, TOKEN)
+    assert err.data.get("check") == "unreachable"
+    assert h.calls_of("unit.adapter_settle")[-1]["accepted"] is False
+
+
+def test_at_the_first_install_an_accepted_token_switches_the_adapter_on(tmp_path, host):
+    st = _first_install(tmp_path, host, info(BOT_ID))
+    got = st.api.adapter_put(TOKEN)
+    assert (got.on, got.number) == (True, BOT_ID)
+
+
+def test_the_previous_bot_naming_itself_is_not_the_answer_about_the_new_token(tmp_path, host):
+    """Пока служба хоста перезапускает бота, прежний ещё может назваться: его ответ — не о новом токене, и
+    срок ждёт ответа нового (здесь не дождался — токен не проверен)."""
+    clock: list = []
+
+    def old_bot() -> AdapterInfo:
+        clock[0].shift(minutes=5)
+        return info(OLD_ID)
+
+    ui = fake(telegram_api.Ui)
+    ui.answer_with("identity", old_bot)
+    ui.answer("getme", None)
+    st = _make.stand_tg(tmp_path, host=host, ui=ui)
+    clock.append(st.clock)
+    err = _refusal(st.api.adapter_put, TOKEN)
+    assert err.data.get("check") == "unreachable", "смена токена принята по ответу прежнего бота"
+    assert host.calls_of("unit.adapter_settle")[-1]["accepted"] is False
 
 
 def test_a_token_not_of_the_shape_touches_nothing(tmp_path, host):

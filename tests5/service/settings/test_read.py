@@ -98,17 +98,19 @@ def test_without_the_key_the_zone_is_the_host_one(tmp_path):
     assert z.source == "host" and z.name == z.host and z.bad == ""
 
 
-@pytest.mark.parametrize("tz", ["Asia/Yekaterinburg", "UTC+5"])
+@pytest.mark.parametrize("tz", ["Asia/Yekaterinburg", "Etc/GMT-5"])
 def test_a_written_zone_is_in_force(tmp_path, tz):
     st = _make.stand(tmp_path, values={TZ: tz})
     z = st.api.zone()
     assert (z.name, z.source) == (tz, "conf"), "пояс из настроек не действует"
 
 
-def test_a_zone_that_does_not_parse_falls_back_to_the_host_and_says_what_is_written(tmp_path):
-    st = _make.stand(tmp_path, values={TZ: "Mars/Olympus"})
+@pytest.mark.parametrize("tz", ["Mars/Olympus", "UTC+5"])
+def test_a_zone_that_does_not_parse_falls_back_to_the_host_and_says_what_is_written(tmp_path, tz):
+    """Ключ `timezone` — имя базы поясов; «UTC+5» — подпись смещения на экране, а не имя (как в 4.2)."""
+    st = _make.stand(tmp_path, values={TZ: tz})
     z = st.api.zone()
-    assert (z.source, z.bad) == ("conf_bad", "Mars/Olympus"), "неразобранный пояс не назван"
+    assert (z.source, z.bad) == ("conf_bad", tz), "неразобранный пояс не назван"
     assert z.name == z.host, "при неразобранном поясе действует не пояс хоста"
 
 

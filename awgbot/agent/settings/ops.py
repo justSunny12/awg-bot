@@ -126,16 +126,25 @@ class Settings:
         return _parse.value_of(key, True, stored)
 
     def _checked(self, decl: Setting[object], text: str, contents: Mapping[str, Mapping[str, object]]) -> object:
-        """Слово записи → значение для файла: по объявлению, затем проверкой владельца."""
+        """Слово записи → значение для файла. У ключа со своей проверкой значение для файла даёт
+        проверка владельца — словом, которое ввёл человек (как «never» у расписания обновлений:
+        слово владельца, а не ряд объявления); слово до неё проходит вид объявления (тумблер —
+        «true»/«false», число — числом: проверка владельца не обязана разбирать вид), а её
+        значение — пределы объявления, иначе следующая сверка файла его бы не приняла. Без
+        проверки владельца — по объявлению. Ключ без `screen` — только тумблер поверх тумблера или
+        пустого места, проверка владельца — за ним."""
         try:
-            if decl.screen:
-                stored = _parse.parse(decl, text)
-            else:
-                stored = _parse.toggle(decl.key, text, *self._held(contents, decl.key))
+            if not decl.screen:
+                stored: object = _parse.toggle(decl.key, text, *self._held(contents, decl.key))
+                checked = self._owners().checked(decl.key, text)
+                return stored if checked is None else checked
+            _parse.shaped(decl, text)
+            checked = self._owners().checked(decl.key, text)
+            if checked is None:
+                return _parse.parse(decl, text)
+            return _parse.from_file(decl, checked)
         except _parse.Bad as bad:
             raise _invalid(bad) from None
-        checked = self._owners().checked(decl.key, _parse.word_of(stored) if decl.screen else text)
-        return stored if checked is None else checked
 
     def _write(self, decl: Setting[object], stored: object) -> None:
         name = place(decl)[0]

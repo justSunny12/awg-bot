@@ -85,3 +85,33 @@ def test_an_edit_without_flaws_says_nothing_to_the_administrator(tmp_path):
     _make.write(st.root, {MON: 6})
     assert st.wait_changed(MON.key)
     assert st.events.of(REFUSED) == [], "правка без замечаний выпустила событие"
+
+
+def test_a_key_taken_out_of_the_file_by_hand_goes_back_to_its_default(tmp_path):
+    """Ключ, убранный из файла, работает на умолчании объявления (как в 4.2, где чтение без ключа давало умолчание)."""
+    st = _make.stand(tmp_path, values={_make.STEP: 30, _make.MODE: "slow"})
+    st.watch()
+    _make.write(st.root, {_make.STEP: 30})
+    assert st.wait_changed(_make.MODE.key), "ключ, убранный из файла, не вернулся к умолчанию"
+    assert st.files.get(_make.MODE) == _make.MODE.default
+    assert st.events.of(REFUSED) == []
+
+
+def test_the_scheduler_hears_of_an_accepted_hand_edit(tmp_path):
+    """Расписание перевешивается после правки руками: повод планировщику — принятые изменившиеся ключи."""
+    st = _make.stand(tmp_path, values={MON: 5, _make.STEP: 30})
+    st.watch()
+    _make.write(st.root, {MON: 9, _make.STEP: 30})
+    assert st.wait_changed(MON.key)
+    assert MON.key in st.planned and _make.STEP.key not in st.planned, "планировщик не узнал о правке руками"
+
+
+def test_a_fixed_hand_edit_takes_back_what_was_said_about_the_refused_value(tmp_path):
+    """Сверка без замечаний после сверки с замечаниями снимает ждущее событие о непринятом (нить)."""
+    st = _make.stand(tmp_path, values={MON: 5000})
+    assert st.events.of(REFUSED), "непринятое при старте не названо"
+    st.watch()
+    _make.write(st.root, {MON: 6})
+    assert st.wait_changed(MON.key)
+    assert [t for t, _ in st.events.withdrawn] == ["settings_refused"], "сказанное о непринятом не снято"
+    assert st.api.get([MON.key])[0].refused is False

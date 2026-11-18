@@ -165,14 +165,27 @@ class HookInfo:
     error_at: Moment | None = None
 
 
+# почему бот не назвал себя (`AdapterInfo.why`): refused — Telegram ответил на `getMe` и токен не принял (токен
+# отозван или неверен: 401, 404); unreachable — Telegram не ответил (сеть, срок запроса, ответ 5xx)
+AdapterWhy = Literal["", "refused", "unreachable"]
+
+
 @dataclass(frozen=True)
 class AdapterInfo:
-    """Кто бот в своём канале: поставщик, бот и прошёл ли `getMe` текущего токена."""
+    """Кто бот в своём канале: поставщик, бот и прошёл ли `getMe` текущего токена.
+
+    Что обязан сказать бот (ответ `Ui.identity`): `getMe` текущего токена прошёл — `ok` истина,
+    `bot_id`, `username`, `name` — как назвал Telegram, `why` пусто; не прошёл — `ok` ложь и `why`:
+    `refused`, если Telegram ответил и токен не принял, `unreachable`, если Telegram не ответил. По
+    `why` смена токена (`adapter_put`) отличает неверный токен (`failed{why: token, check: refused}` —
+    установщик просит другой) от непроверенного (`check: unreachable` — «повторить / прервать /
+    настроить позже»); `ok` ложь без причины считается непроверенным."""
     provider: Literal["telegram"]
     bot_id: Annotated[int, Min(1)] | None
     username: Annotated[str, Max(64)]
     name: Annotated[str, Max(128)]
     ok: bool
+    why: AdapterWhy = ""
 
 
 # ── часть интерфейса, ждущая бота ────────────────────────────────────────────
