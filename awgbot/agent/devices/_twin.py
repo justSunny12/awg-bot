@@ -65,7 +65,7 @@ def twin_drop(core: Core, device: DeviceId) -> bool:
     with core.store.tx(immediate=True):
         if core.store.get(int(twin["id"])) is None:
             return True
-        core.leaving(int(twin["id"]))
+        core.leaving(int(twin["id"]), archive=True)
         core.identity.code_drop("holder", int(twin["id"]))
         core.store.archive(twin, core.clock.moment(), MIGRATION)
         core.store.delete(int(twin["id"]))
@@ -81,7 +81,7 @@ def twin_keep(core: Core, device: DeviceId) -> bool:
     with core.store.tx(immediate=True):
         if core.store.get(int(origin["id"])) is None:
             return True
-        core.leaving(int(origin["id"]))
+        core.leaving(int(origin["id"]), archive=True)
         core.identity.code_retarget("holder", int(origin["id"]), int(twin["id"]))
         core.store.archive(origin, core.clock.moment(), MIGRATION)
         core.store.delete(int(origin["id"]))

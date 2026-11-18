@@ -130,9 +130,9 @@ class Core:
         for one in self.lifecycle.get():
             one.device_born(device, profile)
 
-    def leaving(self, device: DeviceId) -> None:
+    def leaving(self, device: DeviceId, *, archive: bool) -> None:
         for one in self.lifecycle.get():
-            one.device_leaving(device)
+            one.device_leaving(device, archive)
 
 
 __all__ = ["Core", "View", "failed"]

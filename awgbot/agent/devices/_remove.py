@@ -79,7 +79,7 @@ def drop(core: Core, row: Row, *, archive: str | None, inside: Callable[[], None
         if not rows:
             return _removed(row)
         for rec in rows:
-            core.leaving(int(rec["id"]))
+            core.leaving(int(rec["id"]), archive=archive is not None)
         if archive is not None:
             _friend(core, rows, archive)
             core.store.archive(rows[0], core.clock.moment(), archive)

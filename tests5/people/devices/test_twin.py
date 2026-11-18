@@ -55,7 +55,7 @@ def test_remove_by_either_record_takes_both_peers_and_tells_lifecycle_for_both(w
     w.devices.remove(twin)
     assert w.wires.peers[MAIN] == {} and w.wires.peers[NEXT] == {}, "второй пир пары остался"
     leaving = {a for n, a in w.life.of("device_leaving") if n == "blocks.Lifecycle"}
-    assert leaving == {(d,), (twin,)}, "строки соседей убраны не у каждой записи пары"
+    assert leaving == {(d, True), (twin, True)}, "строки соседей убраны не у каждой записи пары"
     assert w.devices.pair(d) == [] and w.devices.of_profile(p) == []
 
 
@@ -88,7 +88,7 @@ def test_twin_drop_takes_only_the_twin(w):
     d, twin = _original(w, w.dev(w.user(700)))
     assert w.devices.twin_drop(d) is True
     assert [x.id for x in w.devices.pair(d)] == [d] and w.wires.peers[NEXT] == {}
-    assert [a for n, a in w.life.of("device_leaving") if n == "blocks.Lifecycle"] == [(twin,)]
+    assert [a for n, a in w.life.of("device_leaving") if n == "blocks.Lifecycle"] == [(twin, True)]
     assert w.devices.twin_drop(d) is False, "повтор отмены что-то снял"
 
 
@@ -99,7 +99,7 @@ def test_twin_keep_leaves_the_twin_as_the_only_record(w):
     left = w.devices.pair(twin)
     assert [x.id for x in left] == [twin] and (left[0].twin_of, left[0].pair) == (None, None)
     assert w.wires.peers[MAIN] == {} and len(w.wires.peers[NEXT]) == 1
-    assert [a for n, a in w.life.of("device_leaving") if n == "blocks.Lifecycle"] == [(d,)]
+    assert [a for n, a in w.life.of("device_leaving") if n == "blocks.Lifecycle"] == [(d, True)]
     assert w.devices.twin_keep(twin) is False
 
 

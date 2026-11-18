@@ -58,7 +58,7 @@ def test_removing_it_takes_the_peer_out_of_the_config(w):
     d = _found(w)
     w.devices.remove(d)
     assert PUB not in w.wires.peers[MAIN], "чужой пир остался в конфиге после удаления"
-    assert [a for _, a in w.life.of("device_leaving")] == [(d,)] * 4
+    assert [a for _, a in w.life.of("device_leaving")] == [(d, True)] * 4
     assert w.devices.unassigned_count() == 0
 
 

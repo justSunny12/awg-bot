@@ -75,8 +75,10 @@ class Lifecycle(Protocol):
     def device_moved(self, device: DeviceId, donor: ProfileId, why: Moving) -> None:
         """Владелец записи сменился (`donor` — прежний): свои строки — по новому владельцу."""
 
-    def device_leaving(self, device: DeviceId) -> None:
-        """Запись снимается (пир уже снят): свои строки по ней — в архив и прочь."""
+    def device_leaving(self, device: DeviceId, archive: bool) -> None:
+        """Запись снимается (пир уже снят): свои строки по ней — в архив и прочь. `archive=False` —
+        устройства не было (пир не встал, откат составного действия — `discard`): строки прочь без
+        архива."""
 
 
 class Relocation(Protocol):

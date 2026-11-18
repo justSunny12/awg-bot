@@ -87,7 +87,7 @@ def _unborn(core: Core, device: DeviceId, bootstrap: bool) -> None:
         with core.store.tx(immediate=True):
             if core.store.get(device) is None:
                 return
-            core.leaving(device)
+            core.leaving(device, archive=False)
             core.store.delete(device)
             if bootstrap:
                 core.store.bootstrap_drop()

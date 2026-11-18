@@ -91,7 +91,7 @@ def _methods(proto: type) -> dict[str, list[str]]:
 def test_the_lifecycle_port_has_born_moved_and_leaving():
     assert _methods(devices_api.Lifecycle) == {"device_born": ["device", "profile"],
                                                "device_moved": ["device", "donor", "why"],
-                                               "device_leaving": ["device"]}
+                                               "device_leaving": ["device", "archive"]}
     assert set(devices_model.Moving.__args__) == {"moved", "rehomed"}   # type: ignore[attr-defined]
 
 

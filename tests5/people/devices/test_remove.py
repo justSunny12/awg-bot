@@ -26,7 +26,7 @@ def test_remove_drops_the_peer_tells_every_lifecycle_and_takes_the_record(w):
     removed = w.devices.remove(d)
     assert (removed.device, removed.name, removed.profile, removed.holder) == (d, "Phone", p, None)
     assert w.wires.peers[MAIN] == {}, "пир снятого устройства остался в конфиге"
-    assert w.life.of("device_leaving") == [(n, (d,)) for n in LAYERS], "не все соседи убрали строки устройства"
+    assert w.life.of("device_leaving") == [(n, (d, True)) for n in LAYERS], "не все соседи убрали строки устройства"
     with pytest.raises(ApiError) as e:
         w.devices.get(d)
     assert why(e) == ("failed", "no_device")
@@ -176,7 +176,8 @@ def test_discard_takes_the_device_without_history_or_words(w):
     w.events("devices").clear()
     assert w.devices.discard(d) is True
     assert w.devices.of_profile(p) == [] and w.wires.peers[MAIN] == {}
-    assert [n for n, _ in w.life.of("device_leaving")] == list(LAYERS), "строки соседей остались после отката"
+    assert w.life.of("device_leaving") == [(n, (d, False)) for n in LAYERS], \
+        "строки соседей остались после отката или соседям велено писать архив небывшего устройства"
     assert not [n for n in w.devices.names(["192.0.2.2"]) if n.archived], "откат оставил снимок в истории"
     assert w.events("devices").emitted == []
 

@@ -55,8 +55,8 @@ def test_the_window_state_and_its_twin_call():
 def test_the_lifecycle_journal_keeps_order_across_fakes():
     j, fakes = lifecycle_journal()
     fakes[2].device_born(5, 1)
-    fakes[0].device_leaving(5)
+    fakes[0].device_leaving(5, True)
     fakes[1].device_moved(5, 1, "moved")
-    assert j.calls == [("routing.Lifecycle", "device_born", (5, 1)), ("blocks.Lifecycle", "device_leaving", (5,)),
+    assert j.calls == [("routing.Lifecycle", "device_born", (5, 1)), ("blocks.Lifecycle", "device_leaving", (5, True)),
                        ("traffic.Lifecycle", "device_moved", (5, 1, "moved"))]
-    assert j.of("device_leaving") == [("blocks.Lifecycle", (5,))]
+    assert j.of("device_leaving") == [("blocks.Lifecycle", (5, True))]

@@ -38,8 +38,8 @@ class Lifecycle:
     def device_moved(self, device: DeviceId, donor: ProfileId, why: Moving) -> None:
         _life.moved(self._core, device, donor, why)
 
-    def device_leaving(self, device: DeviceId) -> None:
-        _life.leaving(self._core, device)
+    def device_leaving(self, device: DeviceId, archive: bool) -> None:
+        _life.leaving(self._core, device, archive)
 
 
 class Dependents:

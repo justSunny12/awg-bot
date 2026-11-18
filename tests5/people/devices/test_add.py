@@ -138,6 +138,8 @@ def test_a_peer_the_host_refused_takes_the_record_away(w):
         w.devices.add(p, "Phone")
     assert e.value.refusal == err.refusal, "отказ службы хоста не отдан как есть"
     assert w.devices.of_profile(p) == [], "запись осталась без пира"
+    assert w.life.of("device_leaving") == [(n, (a[0], False)) for n, a in w.life.of("device_born")], \
+        "соседям небывшего устройства не сказано убрать строки без архива"
     w.wires.heal("put")
     assert w.devices.get(w.dev(p)).address == "192.0.2.2", "адрес неудачной записи не освободился"
 

@@ -63,12 +63,13 @@ def moved(core: Core, device: DeviceId, donor: ProfileId, why: Moving) -> None:
         core.record(rec, wanted, drop)
 
 
-def leaving(core: Core, device: DeviceId) -> None:
-    """Запись снимается (пир уже снят): причины — в историю и прочь; адрес открывается после коммита."""
+def leaving(core: Core, device: DeviceId, archive: bool) -> None:
+    """Запись снимается (пир уже снят): причины — в историю и прочь; адрес открывается после коммита.
+    `archive=False` — устройства не было: причины прочь без строки истории."""
     mask = core.store.device(device)
     pair = core.pair(device)
     with core.store.tx():
-        if mask:
+        if mask and archive:
             owner = pair[0].profile if pair else None
             core.store.device_archive(device, owner, mask, core.clock.moment(), DELETED)
         core.store.device_drop(device)
