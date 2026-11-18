@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+import base64
 import dataclasses
 
 import pytest
@@ -41,13 +42,13 @@ def test_link_with_two_peers_is_refused():
 def test_link_address_outside_the_link_net_is_refused():
     with pytest.raises(check.CfgRefused) as e:
         cc.check_link(_link(LINK.replace("10.99.0.2/30", "10.99.0.6/30")), M.ENV, link_cidr=CIDR)
-    assert e.value.code in ("link_not_in_cidr", "link_address")
+    assert e.value.code == "link_not_in_cidr"
 
 
 def test_link_address_changed_against_the_standing_one_is_refused():
     with pytest.raises(check.CfgRefused) as e:
         cc.check_link(_link(), M.ENV, link_cidr=CIDR, address="10.99.0.1/30")
-    assert e.value.code in ("link_address_changed", "link_address")
+    assert e.value.code == "link_address_changed"
 
 
 def test_link_keys_fixed_outside_a_rekey():
@@ -81,20 +82,29 @@ def test_link_key_outside_the_allow_list_is_refused():
 def test_uplink_needs_table_off_and_keys_of_the_form():
     conf = ("[Interface]\nPrivateKey = " + V.LINK_PRIV + "\nAddress = 10.8.0.9/32\nTable = off\n\n[Peer]\nPublicKey = "
             + PEER_PUB + "\nAllowedIPs = 0.0.0.0/0\nEndpoint = 203.0.113.7:51820\n")
-    up = doc.UplinkConf(conf=conf, pubkey=PEER_PUB, prev_pubkey="")
+    up = doc.UplinkConf(conf=conf, pubkey=keys.pubkey_of(V.LINK_PRIV), prev_pubkey="")
     assert cc.check_uplink(up).get("Interface", "Table").lower() == "off"
     with pytest.raises(check.CfgRefused):
         cc.check_uplink(dataclasses.replace(up, conf=conf.replace("Table = off\n", "")))
     with pytest.raises(check.CfgRefused):
         cc.check_uplink(dataclasses.replace(up, pubkey="not-a-key"))
+    with pytest.raises(check.CfgRefused) as e:
+        cc.check_uplink(dataclasses.replace(up, pubkey=PEER_PUB))
+    assert e.value.code == "uplink_key", "конфиг другого устройства принят аплинком шлюза"
 
 
 def test_rekey_needs_the_same_address_and_matching_keys():
-    new_priv = M.WG_PUB                                    # любой base64 от 32 байт годится закрытым ключом
-    new = LINK.replace(V.LINK_PRIV, new_priv)
+    new_priv = base64.b64encode(b"\x04" * 32).decode()   # любой base64 от 32 байт годится закрытым ключом
+    new_peer = base64.b64encode(b"\x03" * 32).decode()
+    new = LINK.replace(V.LINK_PRIV, new_priv).replace(PEER_PUB, new_peer)
     assert cc.check_link_rekey(new, LINK).get("Interface", "PrivateKey") == new_priv
     with pytest.raises(check.CfgRefused):
         cc.check_link_rekey(new.replace("10.99.0.2/30", "10.99.0.6/30"), LINK)
+    # смена ключей меняет оба ключа: тот же свой или тот же ключ сервера — менять нечего
+    for same in (LINK.replace(V.LINK_PRIV, new_priv), LINK.replace(PEER_PUB, new_peer)):
+        with pytest.raises(check.CfgRefused) as e:
+            cc.check_link_rekey(same, LINK)
+        assert e.value.code == "rekey_conf"
 
 
 def test_quorum_section():

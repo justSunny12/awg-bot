@@ -1,10 +1,14 @@
 """Сборка машин кворума для тестов: линия «a», лидер «a», кандидат «b», голосующие — «b» и шлюзы a1…a(v−1).
 
 Договор (`agent/quorum/api.py`) называет конструкторы `leader`, `candidate`, `voter`; состав машине даёт
-`set_members`. Сюда собрано то, что тестам нужно сверх договора: стартовые состояния (лидер, уже снявший
-стартовое ограждение; голосующий, уже видящий лидера) — вызовами договора, без полей тела.
+`set_members`; разброс повтора опроса кандидату — функцией `spread(нижняя, верхняя)` (здесь — свой
+`random.Random` с семенем: прогон повторяем). Сюда собрано то, что тестам нужно сверх договора: стартовые
+состояния (лидер, уже снявший стартовое ограждение; голосующий, уже видящий лидера) — вызовами договора, без полей
+тела.
 """
 from __future__ import annotations
+
+import random
 
 from awgbot.agent.quorum import api
 from awgbot.agent.quorum.model import Timing
@@ -39,8 +43,8 @@ def leading(v: int) -> api.Leader:
     return ld
 
 
-def candidate(v: int) -> api.Candidate:
-    c = api.candidate("a", v, "b", T)
+def candidate(v: int, spread: api.Spread | None = None) -> api.Candidate:
+    c = api.candidate("a", v, "b", T, spread or random.Random(v).uniform)
     c.set_members(voters(v), v)
     return c
 

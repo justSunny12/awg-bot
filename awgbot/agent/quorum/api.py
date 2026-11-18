@@ -2,17 +2,22 @@
 
 Операций диспетчера нет (модуль проводу и политике не виден — пометок `@read`/`@act`/`@rule` нет). Машина — объект
 с памятью окна (на диск не пишется: окно начинается заново с процессом); время — монотонные секунды аргументом
-`now`. Исходы, которые обязаны пережить перезапуск (решение «забираю», ограждение, принятая эпоха, «ничья сказана»),
+`now`; источник случайности (разброс повтора опроса кандидата) — тоже аргументом: модуль ни часов, ни случайности
+не читает. Исходы, которые обязаны пережить перезапуск (решение «забираю», ограждение, принятая эпоха, «ничья сказана»),
 хранит потребитель (поля автоматов `quorum_lead`, `quorum_cand` резерва; хранилище стороны шлюза). Голосующего
 исполняют оба потребителя одной реализацией — `voter()`.
 """
 from __future__ import annotations
 
-from typing import Iterable, Protocol
+from typing import Callable, Iterable, Protocol
 
 from awgbot.agent.quorum.model import CandidateStep, LeaderStep, ProbeVerdict, Tally, Timing, VoterStep
 from awgbot.agent.wire.quorum.nodes import Node, Side
 from awgbot.agent.wire.quorum.probe import Probe, ProbeInfo, Reply, Role, View
+
+
+# разброс: (нижняя, верхняя) → число из [нижняя, верхняя] равномерно; вызывающий даёт `random.uniform`, тест — своё
+Spread = Callable[[float, float], float]
 
 
 class Leader(Protocol):
@@ -40,7 +45,8 @@ class Leader(Protocol):
         есть, лишения кворума нет — до первого большинства «да»."""
 
     def away(self, q2: bool) -> None:
-        """Отъезд: ответчик на своём сервере считает «да» для возврата «сразу» — роль `follow`, эпоха пробы не сверяется."""
+        """Отъезд: ответчик на своём сервере считает «да» для возврата «сразу» — роль `follow`, эпоха пробы не сверяется
+        (ни в счёте, ни в исходе пробы: `adopt` в отъезде нет)."""
 
     def role(self) -> Role: ...
 
@@ -152,9 +158,11 @@ def leader(l: Side, v: int, epoch: int, candidate: Node, timing: Timing) -> Lead
     return LeaderMachine(l, v, epoch, candidate, timing)
 
 
-def candidate(l: Side, v: int, me: Node, timing: Timing) -> Candidate:
+def candidate(l: Side, v: int, me: Node, timing: Timing, spread: Spread) -> Candidate:
+    """`spread` — разброс повтора опроса `qask`: следующий опрос — через `ask_repeat_s · spread(0,6; 1,4)` (± 40 %:
+    строго периодический запрос выглядит маячком)."""
     from awgbot.agent.quorum._candidate import CandidateMachine
-    return CandidateMachine(l, v, me, timing)
+    return CandidateMachine(l, v, me, timing, spread)
 
 
 def voter(l: Side, me: Node, timing: Timing) -> Voter:
@@ -162,4 +170,4 @@ def voter(l: Side, me: Node, timing: Timing) -> Voter:
     return VoterMachine(l, me, timing)
 
 
-__all__ = ["Candidate", "Leader", "Voter", "candidate", "leader", "voter"]
+__all__ = ["Candidate", "Leader", "Spread", "Voter", "candidate", "leader", "voter"]

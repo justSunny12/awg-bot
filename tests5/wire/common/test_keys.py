@@ -55,7 +55,7 @@ def test_different_domains_give_different_keys_of_one_secret():
     }
     assert len(set(got.values())) == len(got), f"два канала с одним ключом: {got}"
     # подпись `GW1` не совпадает с подписью конверта тем же ключом линка (свой домен)
-    tok = sign.sign(V.LINK_PRIV, V.UPLINK_PUB, "h")
+    tok = sign.sign(V.LINK_PRIV, V.UPLINK_PUB, "h", now=V.NOW)
     mac = tok.rsplit(".", 1)[1]
     payload = envelope.unb64u(tok[len(sign.PREFIX):].rsplit(".", 1)[0])
     import hashlib

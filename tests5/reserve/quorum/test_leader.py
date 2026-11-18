@@ -77,7 +77,7 @@ def test_case_three_falls_back_to_t_down_when_the_candidate_stops_seeing():
 
 def test_only_my_epoch_counts_and_a_greater_one_is_adopt():
     ld = M.leading(2)
-    assert M.probe(ld, "b", "see", T0, e=EPOCH - 1) in ("count", "ignore")
+    assert M.probe(ld, "b", "see", T0, e=EPOCH - 1) == "count", "проба старой эпохи — в счёт (её «да» не засчитается)"
     assert M.probe(ld, "a1", "see", T0) == "count"
     assert _yes(ld, T0) == ("a1",), "проба со старой эпохой засчитана"
     assert M.probe(ld, "b", "see", T0 + 1, e=EPOCH + 1) == "adopt"
@@ -263,7 +263,7 @@ def test_away_is_role_follow_and_does_not_compare_the_epoch():
     ld = M.leading(2)
     ld.away(True)
     assert ld.role() == "follow"
-    assert M.probe(ld, "a1", "see", T0, e=EPOCH + 5) != "adopt", "в отъезде эпоха пробы сверяется"
+    assert M.probe(ld, "a1", "see", T0, e=EPOCH + 5) == "count", "в отъезде эпоха пробы сверяется"
     ld.away(False)
     assert ld.role() in ("lead", "fenced")
 

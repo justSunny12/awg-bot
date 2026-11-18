@@ -38,6 +38,8 @@ def test_pack_keeps_only_fields():
 def test_null_means_the_field_is_gone():
     got = snapshot.sanitize({"lan_addr": None, "egress_ok": None})
     assert got == {"lan_addr": None, "egress_ok": None}
+    every = snapshot.sanitize({k: None for k in snapshot.FIELDS})
+    assert every == {k: None for k in snapshot.FIELDS}, "null поля превратился в значение"
 
 
 @pytest.mark.parametrize("ep,kept", [("203.0.113.7", True), ("198.51.100.1", True), ("203.0.113.7:51820", False),
@@ -83,8 +85,9 @@ def test_quo_view_word_comes_from_the_quorum_words():
     raw = {"quo": {"w": "see", "since": M.MOMENT, "g": 2, "e": 4, "q": 1, "qf": "", "pg": ""}}
     s = snapshot.of(snapshot.sanitize(raw))
     assert s.quo is not None and s.quo.w in qw.VIEWS
-    bad = snapshot.sanitize({"quo": {"w": "zz", "since": M.MOMENT, "g": 2, "e": 4, "q": 1}})
-    assert snapshot.of(bad).quo is None or snapshot.of(bad).quo.w in qw.VIEWS, "слово взгляда вне перечня принято"
+    bad = snapshot.of(snapshot.sanitize({"quo": {"w": "zz", "since": M.MOMENT, "g": 2, "e": 4, "q": 1}})).quo
+    assert bad is not None and bad.w == "", "слово взгляда вне перечня принято (вне перечня — пусто: взгляда нет)"
+    assert (bad.g, bad.e, bad.q) == (2, 4, 1), "негодное слово взгляда утащило соседние поля"
 
 
 # ── части передачи копии ─────────────────────────────────────────────────────
@@ -101,8 +104,7 @@ def test_split_and_assemble():
     blob = _blob(relay.PART * 2 + 100)
     parts = relay.split(blob, "awg-backup.tar.gz")
     assert len(parts) == 3
-    assert {p["n"] for p in parts} == {3} and [p["i"] for p in parts] == list(range(len(parts))) or \
-        [p["i"] for p in parts] == list(range(1, len(parts) + 1))
+    assert {p["n"] for p in parts} == {3} and [p["i"] for p in parts] == [0, 1, 2], "части нумеруются с нуля"
     assert all(p["sha"] == hashlib.sha256(blob).hexdigest() and p["size"] == len(blob) for p in parts)
     assert len({p["id"] for p in parts}) == 1 and len(parts[0]["id"]) == 12
     a = relay.Assembly(parts[0])
@@ -230,7 +232,8 @@ def test_clean_name_and_host():
     assert services.clean_name("  My   NAS  ") == "My NAS"
     assert len(services.clean_name("x" * 100)) <= 63
     assert services.clean_host("NASPi5.local") == "naspi5"
-    assert services.clean_host("") == "" and services.clean_host("bad host!") == ""
+    assert services.clean_host("") == "" and services.clean_host("!!!") == "" and services.clean_host("-.local") == ""
+    assert services.clean_host("bad host!") == "badhost", "знаки вне набора выбрасываются, как в имени"
 
 
 def test_clean_takes_only_whole_records_from_allowed_nets():

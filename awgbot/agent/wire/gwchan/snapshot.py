@@ -70,8 +70,8 @@ class RsvSnap:
 
 @dataclass(frozen=True)
 class QuoSnap:
-    """Кворум глазами шлюза: слово взгляда (`agent/wire/quorum`), с какого момента, поколение состава, эпоха,
-    поколение ключа, отпечаток многочлена и отданной точки (пусто — нет)."""
+    """Кворум глазами шлюза: слово взгляда (`agent/wire/quorum`; пусто — взгляда нет или слово вне перечня), с
+    какого момента, поколение состава, эпоха, поколение ключа, отпечаток многочлена и отданной точки (пусто — нет)."""
     w: Annotated[str, Max(8)]
     since: Annotated[str, Max(40)]
     g: int
@@ -105,9 +105,12 @@ class Snapshot:
 
 def sanitize(raw: Json) -> dict[str, Json]:
     """Принятое тело (`snap` или поля `delta`) → только поля `FIELDS`, строки с потолками, перечни значений;
-    `srv_ep` — только одноадресный IPv4 (иное — поле отброшено, как без него); `null` — «поле исчезло»."""
+    `srv_ep` — только одноадресный IPv4 (иное — поле отброшено, как без него); `null` у любого поля — «поле
+    исчезло» и остаётся `null`. Слово взгляда `quo.w` вне перечня `agent/wire/quorum` — пусто (взгляда нет)."""
     src = raw if isinstance(raw, dict) else {}
-    out: dict[str, Json] = {}
+    # null — «поле исчезло» (дельта): так и едет дальше, приведение формы его не трогает
+    out: dict[str, Json] = {k: None for k in FIELDS if k in src and src[k] is None}
+    src = {k: v for k, v in src.items() if v is not None}
     bundle = src.get("bundle")
     if isinstance(bundle, dict):
         out["bundle"] = {k: _str(bundle.get(k, "")) for k in BUNDLE_FIELDS}
@@ -121,19 +124,15 @@ def sanitize(raw: Json) -> dict[str, Json]:
     ad = src.get("adapters")
     if isinstance(ad, list):
         out["adapters"] = _adapters(ad)
-    elif "adapters" in src and ad is None:
-        out["adapters"] = None
     if "attn" in src:
-        # число без содержания: целое в пределе — как есть, исчезло (дельта) — null, прочее отброшено
+        # число без содержания: целое в пределе — как есть, прочее отброшено
         n2 = src["attn"]
-        if n2 is None or (isinstance(n2, int) and not isinstance(n2, bool) and 0 <= n2 <= ATTN_MAX):
+        if isinstance(n2, int) and not isinstance(n2, bool) and 0 <= n2 <= ATTN_MAX:
             out["attn"] = n2
     if "srv_ep" in src:
-        # адрес идёт в `Endpoint` документа слота: только одноадресный IPv4; исчез (дельта) — null, прочее — как без поля
+        # адрес идёт в `Endpoint` документа слота: только одноадресный IPv4, прочее — как без поля
         ep = src["srv_ep"]
-        if ep is None:
-            out["srv_ep"] = None
-        elif _unicast(ep):
+        if _unicast(ep):
             out["srv_ep"] = _unicast(ep)
     if "egress_ok" in src:
         val = src["egress_ok"]
@@ -147,8 +146,6 @@ def sanitize(raw: Json) -> dict[str, Json]:
         missing = pn.get("missing")
         out["peer_nets"] = {"ok": bool(pn.get("ok")),
                             "missing": [_str(x)[:64] for x in missing[:LIST_MAX]] if isinstance(missing, list) else []}
-    elif "peer_nets" in src and pn is None:
-        out["peer_nets"] = None
     if "rev" in src:
         rev = _int(src["rev"])
         if rev is not None:
@@ -159,16 +156,12 @@ def sanitize(raw: Json) -> dict[str, Json]:
         # сравнивать; раздела, которого шлюз не назвал, — нет ключа
         out["cfg"] = {"gen": _int(cfg.get("gen") or 0) or 0,
                       **{s: clean_hex(cfg.get(s), 16) for s in CFG_PRINTS if s in cfg}}
-    elif "cfg" in src and cfg is None:
-        out["cfg"] = None
     rsv = src.get("rsv")
     if isinstance(rsv, dict):
         seen = _str(rsv.get("seen", ""))
         out["rsv"] = {"seen": seen if seen in RSV_SEEN else "", "since": _str(rsv.get("since", ""))[:40],
                       "gen": _digits(rsv.get("gen")), "open": bool(rsv.get("open")),
                       "state": _str(rsv.get("state", ""))[:16], "primary": _str(rsv.get("primary", ""))[:16]}
-    elif "rsv" in src and rsv is None:
-        out["rsv"] = None
     quo = src.get("quo")
     if isinstance(quo, dict):
         w = _str(quo.get("w", ""))
@@ -179,8 +172,6 @@ def sanitize(raw: Json) -> dict[str, Json]:
             if p:
                 q[key] = p
         out["quo"] = q
-    elif "quo" in src and quo is None:
-        out["quo"] = None
     return out
 
 

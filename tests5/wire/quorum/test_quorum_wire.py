@@ -51,6 +51,13 @@ def test_probe_info_rides_as_an_object():
     assert "i" not in qw.encode(qw.QView(l="a", g=1, w="see", since=PM.AT, e=1))
 
 
+def test_qview_target_travels_as_the_target_field():
+    """Чей ответчик (`QView.t`) едет полем `target`: имя `t` занято видом слова конверта."""
+    body = qw.encode(qw.QView(l="a", g=1, w="see", since=PM.AT, e=1, t="r"))
+    assert body["target"] == "r" and "t" not in body
+    assert qw.decode("qview", {**body, "t": "qview", "seq": 3}).t == "r", "вид конверта затёр поле цели"
+
+
 def test_threshold_of_the_polynomial_is_thr_not_t():
     body = qw.encode(Q_SAMPLES["qkeys"])
     assert "thr" in body and "t" not in body
@@ -90,7 +97,7 @@ def test_extra_field_is_extra(kind):
 
 @pytest.mark.parametrize("kind,field,value,code", [
     ("qview", "w", "maybe", "value"), ("qview", "l", "c", "value"), ("qview", "e", -1, "value"),
-    ("qview", "g", 2 ** 31, "value"), ("qview", "since", "x" * 33, "long"), ("qview", "t", "z", "value"),
+    ("qview", "g", 2 ** 31, "value"), ("qview", "since", "x" * 33, "long"), ("qview", "target", "z", "value"),
     ("qpause", "dur", 86_401, "value"), ("qpause", "dur", -1, "value"), ("qshare", "x", 0, "value"),
     ("qshare", "x", 256, "value"), ("qkeys", "cbox", "a" * 257, "long"), ("qstate", "holder", "them", "value"),
     ("qstate", "r", "leader", "value"), ("qview", "e", "4", "type"), ("qmem", "members", "a,b", "type")])

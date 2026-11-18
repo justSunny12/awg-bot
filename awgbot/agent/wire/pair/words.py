@@ -174,8 +174,8 @@ class ZoneAsk:
 
 @dataclass(frozen=True)
 class AwgParam:
-    """Параметр протокола AWG (`Jc`, `S1`, `H1`…) стороны зоны."""
-    key: Annotated[str, Max(8)]
+    """Параметр протокола AWG (`Jc`, `S1`, `H1`… до `ContentPaddingAddition`) стороны зоны или интерфейса."""
+    key: Annotated[str, Max(24)]
     value: Annotated[str, Max(64)]
 
 

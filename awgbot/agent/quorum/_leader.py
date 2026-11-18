@@ -68,7 +68,8 @@ class LeaderMachine:
         if p.l != self.l or p.n not in self.voters:
             return "ignore"
         self.seen[p.n] = _Seen(p.w, int(p.e), int(p.g), now)
-        return "adopt" if int(p.e) > int(self.epoch) else "count"
+        # в отъезде эпоху линии держит гость: эпоха пробы больше моей — не повод её принимать
+        return "adopt" if not self.q2 and int(p.e) > int(self.epoch) else "count"
 
     def reply_for(self, p: Probe, now: float, info: ProbeInfo | None = None) -> Reply:
         return Reply(self.l, self.gen.g, int(self.epoch), self.role(), p.s, len(self._yes(now)), self.v,

@@ -39,5 +39,6 @@ def feeds_hash(domains: str, nets: str) -> str:
 
 
 def clean_hex(value: object, limit: int = 64) -> str:
-    """Отпечаток из чужого слова — только знаки hex, не длиннее `limit`."""
+    """Отпечаток из чужого слова — только знаки hex строчными (заглавные и прочее выброшены), не длиннее `limit`;
+    не строка — её запись строкой (число 5 → «5»), `None` — пусто."""
     return "".join(c for c in str(value or "") if c in "0123456789abcdef")[:limit]

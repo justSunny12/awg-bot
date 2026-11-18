@@ -87,7 +87,7 @@ def test_pack_then_unpack_returns_the_body_with_kind_seq_and_time(pad):
     line = env.pack(KEY, "cfg", body, seq=9, pad=pad, now=V.NOW, nonce=V.GW_NONCE)
     assert line.endswith(b"\n") and line.count(b"\n") == 1, "слово — одна строка с переводом строки"
     if pad:
-        assert len(line.rstrip(b"\n")) % pad == 0, f"длина строки не кратна {pad}"
+        assert len(line) % pad == 0, f"длина строки с переводом строки не кратна {pad} (как эталон 4.2.0)"
     got = env.unpack(KEY, line, nonce=V.GW_NONCE, last_seq=8)
     assert {k: got[k] for k in body} == body
     assert (got["t"], got["seq"], got["ts"]) == ("cfg", 9, V.NOW)
@@ -118,7 +118,7 @@ def test_a_changed_byte_of_the_body_is_a_signature_refusal():
     line = V.PACK_HELLO
     with pytest.raises(env.EnvelopeError) as e:
         env.unpack(KEY, _flip(line, len(env.PREFIX) + 10))
-    assert e.value.code in ("signature", "damaged"), e.value.code
+    assert e.value.code == "signature", e.value.code
 
 
 def test_a_changed_byte_of_the_mac_is_a_signature_refusal():
@@ -164,11 +164,15 @@ def test_a_truncated_line_is_refused():
         assert e.value.code in ("damaged", "signature", "not_message"), (cut, e.value.code)
 
 
-@pytest.mark.parametrize("line", ["", "hello", "GL2:abc.def", "GL1:", "GL1:abc", "GL1:!!!.###"])
-def test_garbage_is_not_a_message(line):
+@pytest.mark.parametrize("line,code", [("", "not_message"), ("hello", "not_message"), ("GL2:abc.def", "not_message"),
+                                       ("GL1:", "not_message"), ("GL1:abc", "not_message"), ("GL1:!!!.###", "damaged"),
+                                       ("GL1:abcde.AAAA", "damaged")])
+def test_garbage_is_not_a_message(line, code):
+    """Без префикса и точки — не слово; знаки вне base64url или длина, которой у base64 не бывает, — порча, а не
+    подпись."""
     with pytest.raises(env.EnvelopeError) as e:
         env.unpack(KEY, line)
-    assert e.value.code in ("not_message", "damaged"), e.value.code
+    assert e.value.code == code, e.value.code
 
 
 def test_a_line_longer_than_the_limit_is_too_long():
@@ -216,9 +220,18 @@ def test_b64u_round_trip_without_padding(data):
     assert env.unb64u(text) == data
 
 
-def test_unb64u_refuses_garbage():
+@pytest.mark.parametrize("bad", ["@@@", "ab+c", "ab/c", "ab=c", "abcde", "ab c"])
+def test_unb64u_refuses_garbage(bad):
     with pytest.raises(ValueError):
-        env.unb64u("@@@")
+        env.unb64u(bad)
+
+
+def test_pack_takes_the_time_from_the_caller():
+    """Часов конверт не читает: `ts` — `now` отправителя целым, `now` обязателен."""
+    import inspect
+    assert inspect.signature(env.pack).parameters["now"].default is inspect.Parameter.empty
+    line = env.pack(KEY, "cfg", {}, seq=1, now=12345.9)
+    assert env.unpack(KEY, line)["ts"] == 12345
 
 
 def test_split_cuts_into_parts_of_at_most_size_and_joins_back():

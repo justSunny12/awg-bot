@@ -11,6 +11,8 @@
 меняется между линиями: вид первого слова стороны, выпуск и линию совместимости — шлюз `hello` (`agent`, `line`),
 сервер `role` или `join_eph` (`server`, `line`), отказ `need_release` (`need`, `line`); нонс стороны — полем
 `nonce`, как у всех первых слов конверта (`wire/envelope.py`). Их читает `first` ДО разбора остального тела.
+Отказ сопряжения `join_refused` — тоже постоянная часть стороны сервера, но без выпуска и линии: вид и код причины
+`why`; его читает шлюз любой линии (заявку закрыли — шлюзу надо это узнать, а не молча закрыть сессию).
 Своя линия и свой выпуск — `awgbot/proto/release.py` (`LINE`, `VERSION`); сравнивает транспорт стороны.
 - Форма 5.x, линия своя — обычный разбор (`parse`).
 - Форма 5.x, линия другая — сторона другой линии: сервер отвечает шлюзу одним словом `need_release` и
@@ -214,19 +216,30 @@ class WordError(ValueError):
 
 @dataclass(frozen=True)
 class First:
-    """Постоянная часть первого слова стороны формы 5.x: вид, выпуск и линия совместимости стороны."""
+    """Постоянная часть первого слова стороны формы 5.x: вид, выпуск и линия совместимости стороны; у отказа
+    сопряжения `join_refused` выпуска и линии нет (пусто) — есть код причины `why`."""
     kind: Kind
     version: str
     line: str
+    why: str = ""
 
 
 def first(sender: Side, raw: Mapping[str, Json]) -> First | None:
     """Первое слово стороны (после `envelope.unpack`) — только постоянная часть, ДО разбора остального тела:
     шлюз — `hello` (`agent`, `line`), сервер — `role`, `join_eph` (`server`, `line`) и `need_release` (`need`,
-    `line`); выпуск и линия — по форме `ver`. `None` — чужая форма: подпись сошлась, а постоянной части нет (вид
-    не из первых слов этой стороны, нет выпуска или линии, они не по форме); такое слово дальше не разбирается
-    и не отвечается. Сравнивает линии зовущий (транспорт канала стороны, своя линия — `proto/release.LINE`)."""
+    `line`); выпуск и линия — по форме `ver`. Сервер в сессии сопряжения может ответить и `join_refused`: его
+    постоянная часть — вид и код причины `why` (`[a-z_]{1,32}`; код вне `JOIN_WHY` — от более новой линии, его
+    показывают общими словами), выпуска и линии в нём не требуется — отказ доходит до шлюза любой линии
+    (`First(kind="join_refused", version="", line="", why=…)`). `None` — чужая форма: подпись сошлась, а постоянной
+    части нет (вид не из первых слов этой стороны, нет выпуска или линии, они не по форме); такое слово дальше не
+    разбирается и не отвечается. Сравнивает линии зовущий (транспорт канала стороны, своя линия —
+    `proto/release.LINE`)."""
     kind = raw.get("t")
+    if sender == "server" and kind == "join_refused":
+        why = raw.get("why")
+        if not isinstance(why, str) or _WHY.fullmatch(why) is None:
+            return None
+        return First(kind="join_refused", version="", line="", why=why)
     field_name = _FIRST[sender].get(kind) if isinstance(kind, str) else None
     if field_name is None:
         return None
@@ -312,7 +325,8 @@ def _star(form: str, kind: Kind, rest: Mapping[str, Json]) -> dict[str, Json]:
 
 _ENVELOPE: Final = frozenset({"t", "seq", "ts", "_"})
 _VER: Final = re.compile(r"[0-9]{1,4}(\.[0-9]{1,4}){2,3}")
-# первое слово стороны: вид → поле выпуска (линия — поле `line`)
+_WHY: Final = re.compile(r"[a-z_]{1,32}")
+# первое слово стороны: вид → поле выпуска (линия — поле `line`); `join_refused` — особо (без выпуска и линии)
 _FIRST: Final[Mapping[Side, Mapping[str, str]]] = {
     "gateway": {"hello": "agent"},
     "server": {"role": "server", "join_eph": "server", "need_release": "need"}}

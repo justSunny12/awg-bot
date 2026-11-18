@@ -54,6 +54,9 @@ class VpnPart:
     tz: Annotated[str, Max(64)]
 
 
+# ipv6 — адрес зоны (`admin`, `dns`, `upstreams`) не IPv4: зона резерва IPv4-only; адрес интерфейса, пира или зонда
+# не по форме (в том числе IPv6) либо пир вне подсети интерфейса — addr; ключ — key; порт — port; обфускация — obf;
+# пиров или зондов больше предела — peers; прочая форма — shape
 VpnFault = Literal["no_ifaces", "shape", "key", "addr", "port", "obf", "ipv6", "peers"]
 
 

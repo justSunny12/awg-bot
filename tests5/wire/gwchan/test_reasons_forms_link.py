@@ -149,11 +149,11 @@ def test_feeds_hash_separates_domains_and_nets():
     assert len(link.feeds_hash("", "")) == 64
 
 
-@pytest.mark.parametrize("raw,want", [("abc123", "abc123"), ("ABC", "ABC"), ("ab-cd", "abcd"), (5, ""), (None, ""),
-                                      ("f" * 100, "f" * 64)])
+@pytest.mark.parametrize("raw,want", [("abc123", "abc123"), ("ABC", ""), ("aBc", "ac"), ("ab-cd", "abcd"), (5, "5"),
+                                      (None, ""), ("f" * 100, "f" * 64)])
 def test_clean_hex(raw, want):
-    got = link.clean_hex(raw)
-    assert got.lower() == want.lower()
+    """Только знаки hex строчными (заглавные выброшены), не строка — её запись строкой, `None` — пусто."""
+    assert link.clean_hex(raw) == want
 
 
 def test_clean_hex_limit():

@@ -113,7 +113,7 @@ def test_a_42_claim_with_caps_still_verifies():
 
 
 def test_sign_then_verify_and_the_key_is_the_42_key():
-    tok = sign.sign(V.LINK_PRIV, V.UPLINK_PUB, "gw-host")
+    tok = sign.sign(V.LINK_PRIV, V.UPLINK_PUB, "gw-host", now=V.NOW)
     assert tok.startswith(sign.PREFIX)
     body, mac = tok[len(sign.PREFIX):].rsplit(".", 1)
     payload = envelope.unb64u(body)
@@ -121,24 +121,28 @@ def test_sign_then_verify_and_the_key_is_the_42_key():
         "подпись GW1 не ключом 4.2.0"
     data = json.loads(payload)
     assert data["act"] == "claim" and "caps" not in data, "в теле перечень возможностей"
+    assert data["ts"] == V.NOW, "время токена — не `now` вызывающего"
     claim = sign.verify(V.LINK_PRIV, "text before " + tok + " after", data["ts"])
     assert claim.pub == V.UPLINK_PUB and claim.host == "gw-host" and len(claim.nonce) == 16
 
 
 def test_two_signs_have_different_nonces():
-    a = sign.verify(V.LINK_PRIV, sign.sign(V.LINK_PRIV, V.UPLINK_PUB), _ts_now())
-    b = sign.verify(V.LINK_PRIV, sign.sign(V.LINK_PRIV, V.UPLINK_PUB), _ts_now())
+    a = sign.verify(V.LINK_PRIV, sign.sign(V.LINK_PRIV, V.UPLINK_PUB, now=V.NOW), V.NOW)
+    b = sign.verify(V.LINK_PRIV, sign.sign(V.LINK_PRIV, V.UPLINK_PUB, now=V.NOW), V.NOW)
     assert a.nonce != b.nonce
 
 
-def _ts_now() -> float:
-    import time
-    return time.time()
+def test_sign_takes_the_time_from_the_caller():
+    """Часов провод не читает: время токена — `now` вызывающего, обязательный аргумент."""
+    import inspect
+    assert inspect.signature(sign.sign).parameters["now"].default is inspect.Parameter.empty
+    tok = sign.sign(V.LINK_PRIV, V.UPLINK_PUB, now=V.NOW + 0.9)
+    assert sign.verify(V.LINK_PRIV, tok, V.NOW).ts == V.NOW
 
 
 def test_host_is_limited():
-    tok = sign.sign(V.LINK_PRIV, V.UPLINK_PUB, "h" * 200)
-    assert len(sign.verify(V.LINK_PRIV, tok, _ts_now()).host) <= sign.HOST_MAX
+    tok = sign.sign(V.LINK_PRIV, V.UPLINK_PUB, "h" * 200, now=V.NOW)
+    assert len(sign.verify(V.LINK_PRIV, tok, V.NOW).host) <= sign.HOST_MAX
 
 
 @pytest.mark.parametrize("dt,ok", [(0, True), (sign.MAX_AGE_SECONDS, True), (sign.MAX_AGE_SECONDS + 1, False),

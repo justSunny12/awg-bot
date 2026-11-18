@@ -13,7 +13,6 @@ import hmac
 import json
 import os
 import re
-import time
 from dataclasses import dataclass
 from typing import Final, Literal
 
@@ -46,9 +45,10 @@ class Claim:
     host: str
 
 
-def sign(link_privkey_b64: str, pub: str, host: str = "") -> str:
-    """Токен пометки на стороне шлюза (`act` — всегда `claim`)."""
-    body = {"act": "claim", "pub": pub, "ts": int(time.time()), "nonce": os.urandom(8).hex(), "host": host[:HOST_MAX]}
+def sign(link_privkey_b64: str, pub: str, host: str = "", *, now: float) -> str:
+    """Токен пометки на стороне шлюза (`act` — всегда `claim`); `now` — время шлюза в секундах unix (часы читает
+    вызывающий), в теле — целым."""
+    body = {"act": "claim", "pub": pub, "ts": int(now), "nonce": os.urandom(8).hex(), "host": host[:HOST_MAX]}
     payload = json.dumps(body, separators=(",", ":"), ensure_ascii=False).encode()
     mac = hmac.new(_key(link_privkey_b64), payload, hashlib.sha256).digest()[:20]
     return PREFIX + b64u(payload) + "." + b64u(mac)

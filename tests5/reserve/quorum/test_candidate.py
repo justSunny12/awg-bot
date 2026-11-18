@@ -76,6 +76,25 @@ def test_v3_own_and_one_gateway_ask_the_other_and_repeat_with_jitter():
     assert [t for t, _ in _of(ev, qm.Take)] == [T0 + T.up_s], "третий голос сдвинул момент решения"
 
 
+@pytest.mark.parametrize("pick,factor", [(lambda lo, hi: lo, 0.6), (lambda lo, hi: hi, 1.4),
+                                         (lambda lo, hi: (lo + hi) / 2, 1.0)])
+def test_the_ask_repeat_comes_from_the_spread_function_of_the_caller(pick, factor):
+    """Случайность — у вызывающего: машина спрашивает разброс в пределах ± 40 % и повторяет опрос через
+    `ask_repeat_s` на названный множитель."""
+    asked: list[tuple[float, float]] = []
+
+    def spread(lo, hi):
+        asked.append((lo, hi))
+        return pick(lo, hi)
+    c = M.candidate(3, spread)
+    c.set_own("uns", T0)
+    c.view_in("a1", "uns", T0)
+    ev = M.run(c, T0, T0 + 60, 0.5)
+    asks = [t for t, _ in _of(ev, qm.Ask)]
+    assert asks[:2] == [T0, T0 + T.ask_repeat_s * factor], asks
+    assert asked and all(lo == pytest.approx(0.6) and hi == pytest.approx(1.4) for lo, hi in asked)
+
+
 def test_v3_own_unseen_without_gateway_no_does_nothing():
     c = M.candidate(3)
     c.set_own("uns", T0)

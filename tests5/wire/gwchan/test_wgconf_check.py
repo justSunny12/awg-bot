@@ -52,7 +52,9 @@ def test_parse_refusals_by_code(text, why):
 
 
 def test_norm_and_split_list():
-    assert wgconf.norm(" 10.0.0.1/32 ,10.8.0.0/24 ") == wgconf.norm("10.0.0.1/32, 10.8.0.0/24")
+    """`norm` — пробелы по краям срезаны, внутри схлопнуты, запятые не трогаются; элементы списка — `split_list`."""
+    assert wgconf.norm("  10.0.0.1/32 ,   10.8.0.0/24 ") == "10.0.0.1/32 , 10.8.0.0/24"
+    assert wgconf.norm(None) == "" and wgconf.norm("\tA\n") == "A"
     assert wgconf.split_list("10.0.0.1/32, 10.8.0.0/24 ,") == ["10.0.0.1/32", "10.8.0.0/24"]
 
 
@@ -118,7 +120,7 @@ def test_check_env_accepts_the_sample_and_needs_every_key():
     ("LAN_MODE", "2", "lan_mode"), ("RESOLVER", "resolver.example.org", "resolver"),
     ("LAN_SUBNETS", "999.0.0.0/24", "lan_subnets"), ("PEER_LAN_NETS", "8.8.8.0/24", "peer_net_public"),
     ("PEER_LAN_NETS", "192.168.60.5/32", "peer_net_host"),
-    ("PEER_LAN_NETS", "192.168.60.0/24,192.168.60.128/25", "peer_net_overlap"),
+    ("PEER_LAN_NETS", "192.168.60.0/24 192.168.60.128/25", "peer_net_overlap"),
     ("LINK_CHANNEL_PORT", "0", "port"), ("LINK_CHANNEL_PORT", "65536", "port")])
 def test_check_env_refusals_by_code(key, value, code):
     with pytest.raises(check.CfgRefused) as e:

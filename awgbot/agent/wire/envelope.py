@@ -9,7 +9,8 @@
 
 Повтор отсекают нонсы сессии и `seq`, часы в проверку не входят: `hello` подписан без нонса, каждое
 следующее слово — нонсом ПОЛУЧАТЕЛЯ. Добивка — поле «_» из пробелов внутри подписанного тела: длина
-строки доводится до кратности (`PAD_SNAP`, `PAD_DELTA`). Шифрование даёт линк, здесь его нет.
+строки вместе с переводом строки доводится до кратности (`PAD_SNAP`, `PAD_DELTA`). Шифрование даёт линк, здесь
+его нет. Часов конверт не читает: `ts` — момент, который назвал отправитель (`pack(now=…)`).
 
 Решений здесь нет: что слать, кому и когда — модули каналов. Перечень видов и полей — словари каналов
 (`wire/gwchan/kinds.py`, словари `wire/pair`); конверт тело не читает, кроме `t`, `seq`, `ts`, «_».
@@ -21,8 +22,8 @@ import hashlib
 import hmac
 import json
 import secrets
+import re
 import socket
-import time
 from typing import Final, Literal, Mapping
 
 from awgbot.agent.wire import keys
@@ -91,17 +92,21 @@ def b64u(data: bytes) -> str:
 
 
 def unb64u(text: str) -> bytes:
-    """Обратное `b64u`; не по форме — `ValueError`."""
+    """Обратное `b64u`; не по форме (знак вне алфавита base64url, длина, которой у base64 не бывает) —
+    `ValueError`."""
+    if not isinstance(text, str) or _B64U.fullmatch(text) is None or len(text) % 4 == 1:
+        raise ValueError("b64u")
     return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
 
 
-def pack(key: bytes, kind: str, body: Mapping[str, Json] | None = None, *, seq: int = 0, pad: int = 0,
-         now: float | None = None, nonce: bytes = b"") -> bytes:
-    """Одно слово строкой с переводом строки: тело + `t`, `seq`, `ts`; добивка до кратности `pad` (0 — без
-    добивки) — полем «_» внутри подписанного тела; подпись HMAC-SHA256 над `nonce + тело`, первые
+def pack(key: bytes, kind: str, body: Mapping[str, Json] | None = None, *, now: float, seq: int = 0, pad: int = 0,
+         nonce: bytes = b"") -> bytes:
+    """Одно слово строкой с переводом строки: тело + `t`, `seq`, `ts` (`now` — время отправителя в секундах unix,
+    его часы читает вызывающий; на провод — целым); добивка до кратности `pad` длины строки вместе с переводом
+    строки (0 — без добивки) — полем «_» внутри подписанного тела; подпись HMAC-SHA256 над `nonce + тело`, первые
     `MAC_BYTES`. `nonce` — нонс ПОЛУЧАТЕЛЯ; пусто — только у первого слова стороны."""
     payload: dict[str, Json] = dict(body or {})
-    payload.update(t=kind, seq=int(seq), ts=int(time.time() if now is None else now))
+    payload.update(t=kind, seq=int(seq), ts=int(now))
 
     def _encode(filler: int) -> tuple[bytes, int]:
         p = {**payload, "_": " " * filler} if filler else payload
@@ -198,3 +203,6 @@ def _b64len(n: int) -> int:
 
 def _reject_constant(name: str) -> object:
     raise ValueError(name)
+
+
+_B64U: Final = re.compile(r"[A-Za-z0-9_-]*")

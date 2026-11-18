@@ -191,8 +191,14 @@ def test_join_refused_why_closed_list():
 
 
 def test_role_lan_virtual_only_inside_the_tunnel_space():
+    """Форма `nets_space`: подсети только внутри `SPACE_RANGES`; список с негодной записью — пустой список (адреса
+    только для показа: слово `role` не рвёт сессию), не список — не по форме."""
     body = kinds.build("role", M.body("role"))
     body["lan_virtual"] = ["192.168.0.0/24"]
+    assert kinds.parse("server", _raw("role", body)).body["lan_virtual"] == []
+    body["lan_virtual"] = ["10.200.3.0/24", "10.200.3.0/24", "172.16.4.0/22"]
+    assert kinds.parse("server", _raw("role", body)).body["lan_virtual"] == ["10.200.3.0/24", "172.16.4.0/22"]
+    body["lan_virtual"] = "10.200.3.0/24"
     with pytest.raises(kinds.WordError) as e:
         kinds.parse("server", _raw("role", body))
     assert e.value.why == "form" and e.value.field == "lan_virtual"
@@ -257,6 +263,24 @@ def test_first_without_the_constant_part_is_foreign(change):
 def test_first_of_a_kind_that_is_not_a_first_word_of_that_side_is_foreign(sender, kind):
     body = {"agent": "5.0.0", "server": "5.0.0", "need": "5.0.0", "line": "5.0.0", "nonce": V.NONCE_B64}
     assert kinds.first(sender, _raw(kind, body)) is None
+
+
+@pytest.mark.parametrize("why", [*kinds.JOIN_WHY, "line", "older", "zz_future"])
+def test_a_gateway_of_another_line_reads_the_join_refusal(why):
+    """Отказ сопряжения доходит до шлюза любой линии: постоянная часть `join_refused` — вид и код причины, без
+    выпуска и линии; код, которого этот выпуск не знает (более новая линия), тоже отдаётся."""
+    body = {"why": why, "nonce": V.NONCE_B64, "zz_new": {"x": 1}}
+    assert kinds.first("server", _raw("join_refused", body)) == kinds.First("join_refused", "", "", why=why)
+
+
+@pytest.mark.parametrize("why", [None, "", 5, "Code", "x" * 33, "a b"])
+def test_a_join_refusal_without_a_reason_code_is_foreign(why):
+    body = {} if why is None else {"why": why}
+    assert kinds.first("server", _raw("join_refused", body)) is None
+
+
+def test_a_join_refusal_from_the_gateway_side_is_foreign():
+    assert kinds.first("gateway", _raw("join_refused", {"why": "code"})) is None
 
 
 def test_first_of_a_server_word_without_line_is_foreign():

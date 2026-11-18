@@ -212,11 +212,14 @@ def ack_parse(body: Mapping[str, Json]) -> Ack:
 
 # ── форма разделов: только известные ключи, строки с потолком (значения проверяет check) ──
 def section_form(name: str, raw: Json) -> Json:
-    """Раздел с провода — к известным ключам и потолкам (форма `sec_<раздел>` словаря); `None` — раздел не
-    словарь там, где нужен словарь. Разделы `admin` и `bot` — как пришли: их разбор строгий, его делает
-    проверка (`check.check_admin`, `check.check_bot`)."""
-    if name in ("admin", "bot"):
-        return raw
+    """Раздел с провода — к известным ключам и потолкам (форма `sec_<раздел>` словаря); `None` — раздел не по
+    форме: не словарь там, где нужен словарь (`admin` — не список). Записи разделов `admin` (список) и `bot`
+    (словарь) — как пришли: их разбор строгий, его делает проверка (`check.check_admin`, `check.check_bot`) —
+    мусор внутри даёт отказ документа, а не «администратора нет»."""
+    if name == "admin":
+        return raw if isinstance(raw, list) else None
+    if name == "bot":
+        return raw if isinstance(raw, dict) else None
     if not isinstance(raw, dict):
         return None
     if name == "server":
@@ -246,9 +249,9 @@ def section_form(name: str, raw: Json) -> Json:
         members = raw.get("members") if isinstance(raw.get("members"), list) else []
         assert isinstance(probes, dict) and isinstance(point, dict) and isinstance(timing, dict)
         assert isinstance(members, list)
+        # состав не обрезается: усечённый ансамбль дал бы другой порог — лишние узлы отвергает `check_quorum`
         nodes: list[Json] = []
         nodes.extend(norm(m)[:4] for m in members if isinstance(m, str))
-        del nodes[QUORUM_MEMBERS_MAX:]
         return {"l": norm(raw.get("l"))[:1], "g": _int(raw.get("g")), "members": nodes,
                 "t": _int(raw.get("t")), "port": _int(raw.get("port")), "e": _int(raw.get("e")),
                 "probes": {k: _s(probes.get(k), CONF_MAX) for k in ("h", "r") if probes.get(k)},

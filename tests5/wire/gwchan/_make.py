@@ -1,5 +1,5 @@
-"""Догадки тестов канала шлюза о том, чего договор не называет: образцы значений форм, у которых договор даёт
-только имя (`upd_id`, `rekey_id`, `run`), форма полей-перечней своих списков, способ собрать строки `Conf`.
+"""Образцы значений форм канала шлюза (формы — по докстроке `forms.FORM_NAMES`: `upd_id` — 8 hex, `rekey_id` —
+12 hex, `run` — строка до 32 знаков), форма полей-перечней своих списков, способ собрать строки `Conf`.
 
 Составные значения собираются функциями договора (`doc.build`, `snapshot.pack`, `keep.block`,
 `services.pack`, `relay.split`, `reasons.pack_reason`, слова кворума `encode`), а не литералами: на стыке
@@ -23,12 +23,17 @@ HEX64 = "ab" * 32
 B64KEY = envelope.b64u(b"\x01" * 32)
 WG_PUB = base64.b64encode(b"\x02" * 32).decode()
 CONF = "[Interface]\nAddress = 10.99.0.2/30\n\n[Peer]\nPublicKey = " + WG_PUB + "\n"
+# конфиг зонда кворума: адрес и единственный /32 `AllowedIPs` — из блока зондов (линия «a»: ответчик .1, зонд слота 3 —
+# .4 + 3), `Endpoint` есть, `Table` нет
+PROBE_CONF = ("[Interface]\nPrivateKey = " + WG_PUB + "\nAddress = 169.254.88.7/32\n\n[Peer]\nPublicKey = " + WG_PUB
+              + "\nAllowedIPs = 169.254.88.1/32\nEndpoint = 203.0.113.9:51820\n")
 RSV_CONF = ("[Interface]\nPrivateKey = " + WG_PUB + "\nAddress = 10.99.2.2/30\nTable = off\n\n[Peer]\nPublicKey = "
             + WG_PUB + "\nAllowedIPs = 10.99.2.1/32\nEndpoint = 203.0.113.9:51820\n")
-# догадки: форма идентификаторов набора, смены ключей и запуска шлюза — короткий hex
-UPD_ID = "0011223344556677"
-REKEY_ID = "8899aabbccddeeff"
-RUN = "fedcba9876543210"
+# формы идентификаторов — по `forms.FORM_NAMES`: набор обновлений — 8 hex, смена ключей — 12 hex, запуск шлюза —
+# печатная строка до 32 знаков
+UPD_ID = "00112233"
+REKEY_ID = "8899aabbccdd"
+RUN = "fedcba987654"
 
 ENV = {"CLIENT_SUBNET": "10.8.0.0/24", "ADMIN_IPS": "10.8.0.2", "LAN_MODE": "1", "LAN_SUBNETS": "192.168.50.0/24",
        "RESOLVER": "10.8.0.1", "PEER_LAN_NETS": "192.168.60.0/24", "LINK_CHANNEL_PORT": "8787"}
@@ -51,7 +56,7 @@ def full_doc() -> doc.Doc:
                                    record="vpn.example.org", peer_host="203.0.113.9", chan=8788, tg=True,
                                    peer_name="Alpha", link=doc.LinkConf(conf=RSV_CONF)),
         quorum=doc.QuorumSection(l="a", g=2, members=("a", "b", "a3"), t=2, port=8789, e=4,
-                                 probes={"h": CONF, "r": CONF},
+                                 probes={"h": PROBE_CONF, "r": PROBE_CONF},
                                  point=doc.QuorumPoint(x=3, y=HEX64[:32], q_gen=1, qf=HEX16),
                                  timing={"probe_seconds": 15}))
 
@@ -80,7 +85,7 @@ def rst_part() -> dict[str, Any]:
 
 
 def gw1() -> str:
-    return sign.sign(V.LINK_PRIV, WG_PUB, "gw-host")
+    return sign.sign(V.LINK_PRIV, WG_PUB, "gw-host", now=V.NOW)
 
 
 def sealed() -> str:

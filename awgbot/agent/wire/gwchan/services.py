@@ -44,7 +44,8 @@ def clean_name(raw: str) -> str:
 
 
 def clean_host(raw: str) -> str:
-    """Метка хоста в домене обзора: «NASPi5.local» → «naspi5»; не годится — пусто."""
+    """Метка хоста в домене обзора: «NASPi5.local» → «naspi5»; первая метка имени, знаки вне `[a-z0-9-]`
+    выброшены («bad host!» → «badhost»), дефисы по краям срезаны; ничего годного не осталось — пусто."""
     s = str(raw).strip().lower()
     if s.endswith("."):
         s = s[:-1]

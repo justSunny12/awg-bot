@@ -34,7 +34,8 @@ class Invite:
     awg_gen: int
 
 
-# not_token — не приглашение; sum — сумма не сошлась (повреждено); form — поля не по форме
+# not_token — не приглашение (другой префикс); sum — кадр повреждён: сумма не сошлась, base64 или длина кадра не
+# те (`token.unwrap` — `damaged`); form — другая версия формата кадра или кадр цел, а поля внутри не по форме
 InviteFault = Literal["not_token", "sum", "form"]
 
 

@@ -15,7 +15,7 @@ from typing import Callable, Final, Literal, Mapping, Sequence, cast
 
 from awgbot.agent.wire.gwchan.check import (HOST_RE, CfgRefused, check_admin, check_bot, check_env, check_mail,
                                             check_server, norm, port)
-from awgbot.agent.wire.gwchan.doc import (Doc, EnvPut, LinkConf, QuorumPoint, QuorumSection,
+from awgbot.agent.wire.gwchan.doc import (QUORUM_MEMBERS_MAX, Doc, EnvPut, LinkConf, QuorumPoint, QuorumSection,
                                           ReserveSection, UplinkConf, section_form)
 from awgbot.agent.wire.gwchan.doc import parse as parse_doc
 from awgbot.agent.wire.gwchan.kinds import Json
@@ -35,7 +35,8 @@ def check_link(conf: LinkConf, env: EnvPut, *, link_cidr: str, address: str = ""
     """Конфиг линка: белый список вида `link`, ровно один `[Peer]`, только штамп в комментариях, `Address` —
     тот же адрес в той же /30 (`address` — стоящий; пусто — при сопряжении), ключи, PSK и обфускация — те же,
     что стоят (`fixed`; меняются только сменой ключей), `Endpoint` — допустимый хост, keepalive — число или
-    диапазон, `AllowedIPs` — правилом стороны."""
+    диапазон, `AllowedIPs` — правилом стороны. Коды отказа: адрес не разобрался — `link_address`; не адрес хоста
+    в `link_cidr` — `link_not_in_cidr`; не тот, что стоит, — `link_address_changed`; ключи — `link_keys_fixed`."""
     parsed = _conf("link", conf.conf, "link")
     if parsed.comments:
         raise CfgRefused("link", "conf_keys")                # в конфиге линка из канала допустим только штамп
@@ -75,7 +76,9 @@ def check_link(conf: LinkConf, env: EnvPut, *, link_cidr: str, address: str = ""
 
 
 def check_uplink(up: UplinkConf) -> Parsed:
-    """Конфиг аплинка: белый список вида `uplink`, `Table = off`, ключи признания — base64 от 32 байт."""
+    """Конфиг аплинка: белый список вида `uplink`, `Table = off`, ключи признания — base64 от 32 байт, и `pubkey`
+    — открытый ключ закрытого ключа этого конфига (обвязка признаёт аплинк по ключу: конфиг другого устройства
+    шлюзом не станет)."""
     parsed = _conf("uplink", up.conf, "uplink")
     if norm(parsed.get("Interface", "Table")) != "off":           # ровно как сверяет скрипт обвязки
         raise CfgRefused("uplink", "uplink_conf", {"key": "Table"})
@@ -90,8 +93,10 @@ def check_uplink(up: UplinkConf) -> Parsed:
 
 
 def check_link_rekey(conf_text: str, standing_text: str) -> Parsed:
-    """Конфиг линка при смене ключей: белый список, только штамп, `Address` тот же, что стоит; новые ключи
-    сходятся (открытый ключ выводится из закрытого — `wire.keys.pubkey_of`)."""
+    """Конфиг линка при смене ключей: белый список, только штамп, `Address` тот же, что стоит; свой закрытый ключ
+    разбирается (открытый выводится из него — `wire.keys.pubkey_of`), ключ сервера — base64 от 32 байт; оба —
+    другие, чем в стоящем (тот же ключ — менять нечего). Новый открытый ключ сервера сверить не с чем: его
+    подтверждает только поднявшийся на новых ключах линк."""
     parsed = _conf("link", conf_text, "link", code="rekey_conf")
     if parsed.comments:
         raise CfgRefused("link", "rekey_conf", {"key": "comment"})
@@ -134,14 +139,17 @@ def check_reserve(raw: object) -> ReserveSection:
 
 
 def check_quorum(raw: object) -> QuorumSection:
-    """Раздел `quorum`: линия a|b, поколение и порог, состав узлами (≤ 64), порт ответчика, точка ключа
-    кворума (2…254, 16 байт hex)."""
+    """Раздел `quorum`: линия a|b, поколение и порог, состав узлами (не пуст, не больше `QUORUM_MEMBERS_MAX` —
+    больше отвергается, а не обрезается), порт ответчика, конфиги зондов (`h` —
+    обязателен, `r` — по желанию: белый список `rsvlink` без `Table`, `Endpoint` есть, адрес и единственный /32
+    `AllowedIPs` — из блока зондов `wire/quorum/addrs`), точка ключа кворума (x 2…254, y — 16 байт hex, поколение
+    > 0, отпечаток многочлена — 16 hex; без `y` — точки нет: нули)."""
     sec = raw if isinstance(raw, QuorumSection) else _quorum_of(raw)
     l = norm(sec.l)
     if l not in ("a", "b"):
         raise CfgRefused("quorum", "section_form", {"key": "l"})
     members = tuple(str(m) for m in sec.members)
-    if not members or any(_MEMBER.fullmatch(m) is None for m in members):
+    if not members or len(members) > QUORUM_MEMBERS_MAX or any(_MEMBER.fullmatch(m) is None for m in members):
         raise CfgRefused("quorum", "section_form", {"key": "members"})
     probes: dict[Literal["h", "r"], str] = {}
     for key, text in sec.probes.items():

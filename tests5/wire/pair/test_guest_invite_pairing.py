@@ -136,6 +136,15 @@ def test_invite_refusals_by_code():
     short = tw.wrap(inv.PREFIX, bytes([1, 5, 0]))
     with pytest.raises(inv.InviteError) as e:
         inv.decode(short)
+    assert e.value.code == "sum", "кадр короче своего — повреждён, как сумма"
+    body = tw.unwrap(inv.PREFIX, text, min_body=1)
+    bad_host = tw.wrap(inv.PREFIX, body[:21] + bytes([200]) + body[22:])   # длина хоста за концом тела
+    with pytest.raises(inv.InviteError) as e:
+        inv.decode(bad_host)
+    assert e.value.code == "form", "кадр цел, поля не по форме"
+    newer = tw.wrap(inv.PREFIX, bytes([tw.FORMAT + 1]) + body[1:])
+    with pytest.raises(inv.InviteError) as e:
+        inv.decode(newer)
     assert e.value.code == "form"
 
 
@@ -187,7 +196,10 @@ def test_pair_admin_box_is_strict():
 # ── часть vpn пакета ─────────────────────────────────────────────────────────
 
 PEER = pkg.VpnPeer(pub=KEY, psk=None, ip="10.8.0.5")
-IFACE = pkg.VpnIface(name="awg0", addr="10.8.0.1/24", port=51820, priv=KEY, obf=OBF11[:3], peers=(PEER,), mtu=1380,
+# параметры протокола интерфейса — именами конфига (`Jc`, `S1`, `H1`…)
+IFACE_OBF = (w.AwgParam("Jc", "4"), w.AwgParam("Jmin", "40"), w.AwgParam("H1", "100-200"),
+             w.AwgParam("ContentPaddingAddition", "0"))
+IFACE = pkg.VpnIface(name="awg0", addr="10.8.0.1/24", port=51820, priv=KEY, obf=IFACE_OBF, peers=(PEER,), mtu=1380,
                      probe_resp="169.254.88.1/26", probes=(pkg.VpnPeer(pub=KEY, psk=KEY, ip="169.254.88.10"),))
 PART = pkg.VpnPart(ifaces=(IFACE,), admin=("10.8.0.2",), dns=("10.8.0.1",), upstreams=("192.0.2.53",),
                    tz="Europe/Moscow")
@@ -214,8 +226,15 @@ def test_vpn_part_has_no_text_config():
 
 @pytest.mark.parametrize("mutate,code", [
     (lambda p: dataclasses.replace(p, ifaces=()), "no_ifaces"),
-    (lambda p: dataclasses.replace(p, ifaces=(dataclasses.replace(IFACE, addr="fd00::1/64"),)), "ipv6"),
-    (lambda p: dataclasses.replace(p, ifaces=(dataclasses.replace(IFACE, peers=(dataclasses.replace(PEER, ip="2001:db8::5"),)),)), "ipv6"),
+    (lambda p: dataclasses.replace(p, ifaces=(dataclasses.replace(IFACE, addr="fd00::1/64"),)), "addr"),
+    (lambda p: dataclasses.replace(p, ifaces=(dataclasses.replace(
+        IFACE, peers=(dataclasses.replace(PEER, ip="2001:db8::5"),)),)), "addr"),
+    (lambda p: dataclasses.replace(p, ifaces=(dataclasses.replace(
+        IFACE, peers=(dataclasses.replace(PEER, ip="10.9.0.5"),)),)), "addr"),
+    (lambda p: dataclasses.replace(p, dns=("2001:db8::53",)), "ipv6"),
+    (lambda p: dataclasses.replace(p, admin=("fd00::2",)), "ipv6"),
+    (lambda p: dataclasses.replace(p, ifaces=(dataclasses.replace(IFACE, obf=(w.AwgParam("PostUp", "1"),)),)), "obf"),
+    (lambda p: dataclasses.replace(p, ifaces=(dataclasses.replace(IFACE, obf=(w.AwgParam("Jc", "4; rm"),)),)), "obf"),
     (lambda p: dataclasses.replace(p, ifaces=(dataclasses.replace(IFACE, priv="short"),)), "key"),
     (lambda p: dataclasses.replace(p, ifaces=(dataclasses.replace(IFACE, port=0),)), "port")])
 def test_vpn_part_refusals_by_code(mutate, code):

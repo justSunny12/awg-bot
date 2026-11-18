@@ -14,9 +14,8 @@ min(начало + T_up_rf, tb + T_up). Любое «вижу» или молч�
 """
 from __future__ import annotations
 
-import random
 from dataclasses import dataclass, field
-from typing import Iterable
+from typing import Callable, Final, Iterable
 
 from awgbot.agent.quorum.model import Ask, CandidateStep, Rel, Tally, Take, Tie, Timing, majority
 from awgbot.agent.wire.quorum.nodes import Node, Side
@@ -34,14 +33,13 @@ class _Vote:
     info: ProbeInfo = field(default_factory=ProbeInfo)
 
 
-def _jitter(base: float, frac: float = 0.4) -> float:
-    """base ± 40 % равномерно: повтор опроса не по расписанию (строго периодический запрос выглядит маячком)."""
-    return float(base) * random.uniform(1.0 - frac, 1.0 + frac)
+_SPREAD: Final = 0.4                               # ± 40 %: повтор опроса не по расписанию (маячок)
 
 
 class CandidateMachine:
-    def __init__(self, l: Side, v: int, me: Node, timing: Timing) -> None:
+    def __init__(self, l: Side, v: int, me: Node, timing: Timing, spread: Callable[[float, float], float]) -> None:
         self.l, self.v, self.me, self.timing = l, int(v), me, timing
+        self.spread = spread                          # источник случайности — у вызывающего
         self.voters: tuple[Node, ...] = ()            # все голосующие, кроме меня, — шлюзы линии
         self.own: View = "new"
         self.votes: dict[Node, _Vote] = {}
@@ -115,7 +113,7 @@ class CandidateMachine:
             pending = tuple(n for n in self.voters if n not in no)
             if pending and (self.asked_at is None or now >= self.ask_next):
                 self.asked_at = now
-                self.ask_next = now + _jitter(self.timing.ask_repeat_s)
+                self.ask_next = now + float(self.timing.ask_repeat_s) * self.spread(1.0 - _SPREAD, 1.0 + _SPREAD)
                 self.asked.update(pending)
                 out.append(Ask(nodes=pending))
         if self.is_tie():

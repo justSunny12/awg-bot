@@ -92,12 +92,19 @@ def test_off_reasons_without_members_is_no_gateways():
 
 
 def test_off_reasons_names_every_problem():
-    fault = qm.TimingFault(rule="up", key="reserve.quorum.up_seconds", have=50, need=80)
+    fault = qm.TimingFault(rule="up", key="up_seconds", have=50, need=80)
     got = qm.off_reasons(_m("a", 1, ["a", "b", "a1"]), acked=False, timing=fault, overlaps=("10.0.0.0/8",),
                          big_slots=(60,), keys_ok=False, line_differs=True)
-    assert set(got) == {qm.Off("not_acked"), qm.Off("keys"), qm.Off("timing", rule="up"),
-                        qm.Off("overlap", net="10.0.0.0/8"), qm.Off("slot", slot=60), qm.Off("release")}, got
-    assert len(got) == 6
+    assert got == (qm.Off("not_acked"), qm.Off("keys"), qm.Off("timing", rule="up"),
+                   qm.Off("overlap", net="10.0.0.0/8"), qm.Off("slot", slot=60), qm.Off("release")), got
+
+
+def test_off_reasons_order_is_the_42_order_with_release_last():
+    got = qm.off_reasons(None, acked=False, overlaps=("10.0.0.0/8", "172.16.0.0/12"), big_slots=(60, 61),
+                         line_differs=True)
+    assert got == (qm.Off("no_gateways"), qm.Off("not_acked"), qm.Off("overlap", net="10.0.0.0/8"),
+                   qm.Off("overlap", net="172.16.0.0/12"), qm.Off("slot", slot=60), qm.Off("slot", slot=61),
+                   qm.Off("release")), got
 
 
 def test_line_differs_alone_turns_the_quorum_off_with_release():
@@ -119,7 +126,7 @@ def test_off_wire_and_parse(off, wire):
 
 
 @pytest.mark.parametrize("word", ["", "zz", "timing:", "timing:zz", "slot:x", "overlap:garbage", "release:1",
-                                  "peer_old"])
+                                  "peer_old", "overlap:", "overlap:10.0.0.1/8", "overlap:fd00::/8", "keys:1"])
 def test_off_parse_of_garbage_is_none(word):
     assert qm.Off.parse(word) is None
 
@@ -154,9 +161,21 @@ def test_boundaries_that_still_hold(change):
 
 
 def test_fault_names_the_setting_key_and_the_need():
+    """`key` — имя цифры формы провода (`TimingDigits`), оно же последняя часть ключа настройки."""
     f = dataclasses.replace(qm.Timing(), up_s=50).fault()
     assert f is not None and f.rule == "up" and f.have == 50 and f.need == 80
-    assert f.key in {s.key for s in qm.SETTINGS}
+    assert f.key == "up_seconds"
+    assert any(s.key.endswith("." + f.key) for s in qm.SETTINGS)
+
+
+@pytest.mark.parametrize("change", [dict(up_s=79), dict(yes_window_s=35), dict(rf_block_s=100), dict(no_s=29),
+                                    dict(tie_s=100), dict(probe_s=4), dict(grace_s=23), dict(pledge_s=59),
+                                    dict(unfence_s=4), dict(ask_repeat_s=4), dict(pause_s=4), dict(tie_clear_s=4)])
+def test_every_fault_key_is_a_digit_name(change):
+    f = dataclasses.replace(qm.Timing(), **change).fault()
+    digits = {fl.name for fl in dataclasses.fields(TimingDigits)}
+    assert f is not None and f.key in digits, f
+    assert dataclasses.replace(qm.Timing(), port=0).fault().key == "port"
 
 
 TD = TimingDigits(probe_seconds=20, no_seconds=50, yes_window_seconds=50, down_seconds=25, up_seconds=120,

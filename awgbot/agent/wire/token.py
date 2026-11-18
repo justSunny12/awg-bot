@@ -2,7 +2,8 @@
 `wire/gwchan/jointoken.py`) и приглашение в пару серверов (`AWGP1.…`, `wire/pair`, область резерва).
 
 Кадр: `<ПРЕФИКС><base64url без «=»>` от тела и контрольной суммы BLAKE2b (4 байта) тела; первый байт тела
-— версия формата. Общие куски тела — выпуск X.Y.Z.P (4 байта, P = 0 — без хотфикса), хост длиной и не
+— версия формата; base64 кадра — от 40 до 400 знаков (короче или длиннее — не токен: `unwrap` — `damaged`,
+`find` такого не находит). Общие куски тела — выпуск X.Y.Z.P (4 байта, P = 0 — без хотфикса), хост длиной и не
 длиннее 63 байт `[A-Za-z0-9.-]`, базовая обфускация линка Jc, Jmin, Jmax, S1–S4 (по байту), H1–H4
 (границы, uint32 big-endian). Поля и порядок — в модулях видов; здесь — кадр и общие куски. Двоичная
 запись не меняется с 4.2.0: установщик на bash (`install/awg-bot-install.sh`, `join_parse`) читает токен по
@@ -26,6 +27,7 @@ OBF_LEN: Final = 3 + 4 + 32             # Jc, Jmin, Jmax; S1–S4; H1–H4
 HOST_MAX: Final = 63
 _HOST_RE: Final = re.compile(r"[A-Za-z0-9.-]{1,63}\Z")
 _B64: Final = re.compile(r"[A-Za-z0-9_-]{40,400}")
+_VERSION: Final = re.compile(r"[0-9]{1,3}(\.[0-9]{1,3}){2,3}")
 
 # not_ours — не тот префикс (это не токен этого вида); damaged — порча (сумма, длина, поля);
 # newer — другая версия формата; version — выпуск не по форме X.Y.Z[.P]; host — хост не по форме;
@@ -52,12 +54,12 @@ class Obf:
 
 
 def version_bytes(version: str) -> bytes:
-    """Выпуск «X.Y.Z» или «X.Y.Z.P» — 4 байтами; не по форме — `TokenError("version")`."""
-    try:
-        parts = [int(x) for x in str(version).lstrip("v").split(".")]
-    except ValueError:
-        parts = []
-    if not 3 <= len(parts) <= 4 or any(not 0 <= p <= 255 for p in parts):
+    """Выпуск «X.Y.Z» или «X.Y.Z.P» (числа 0…255, только цифры и точки: без «v», пробелов и знаков) — 4 байтами;
+    не по форме — `TokenError("version")`."""
+    if not isinstance(version, str) or _VERSION.fullmatch(version) is None:
+        raise TokenError("version")
+    parts = [int(x) for x in version.split(".")]
+    if any(p > 255 for p in parts):
         raise TokenError("version")
     parts += [0] * (4 - len(parts))
     return bytes(parts)

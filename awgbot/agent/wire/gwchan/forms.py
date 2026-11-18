@@ -43,14 +43,24 @@ class FormError(ValueError):
 # Имена форм словаря. Простые: int, bool, ver (X.Y.Z[.P]), moment (ISO 8601 до секунд со смещением), nonce
 # (base64url 16 байт), b64key (base64url 32 байт), hex16, hex16_or_empty, hex64, hex64_or_empty, str16, str32,
 # label (≤ LABEL_MAX, печатные), host63, join_id (16 hex), slot (1…64), tag (vX.Y.Z[.P]), tag_or_empty,
-# digest_or_empty (sha256 hex или пусто), upd_id, rekey_id, run, key_fp, conf_text (≤ CONF_MAX), zblob
-# (base64 zlib), sealed (hex ящика `wire/sas.seal`), gw1_token (`sign.PREFIX`…),
-# nets_space (подсети внутри SPACE_RANGES, ≤ LIST_MAX), sections, section_prints, adapters (`check.check_adapters`).
-# Перечни: ask_what, keep_why, rekey_auto, rekey_ack, rekey_keys, join_why, upd_why, upd_state (`kinds`).
+# digest_or_empty (sha256 hex или пусто), upd_id (8 hex строчными — номер набора обновлений), rekey_id (12 hex
+# строчными — номер смены ключей линка), run (строка — запуск шлюза, от которого правки своих списков: непечатные
+# знаки выброшены, длиннее 32 — обрезается), key_fp («xxxx xxxx» hex или пусто), conf_text (≤ CONF_MAX), zblob
+# (base64 стандартным алфавитом, не длиннее `envelope.MAX_LINE`; содержимое — zlib от JSON `{domains, nets}` —
+# разбирает получатель), sealed (hex
+# строчными чётной длины, 1 знак … 32 КБ: ящик `wire/sas.seal`), gw1_token (`GW1:<base64url>.<base64url>`
+# не длиннее 4096: токен `sign.sign`), nets_space (список подсетей IPv4 /16…/30 целиком внутри SPACE_RANGES,
+# ≤ LIST_MAX, повторы схлопнуты; не список — не по форме; список с негодной записью — пустой список: адреса
+# сети слота в туннеле только для показа), sections, section_prints, adapters (`check.check_adapters`).
+# Перечни: ask_what, keep_why, rekey_auto, rekey_ack, rekey_keys, join_why, upd_why (`kinds`); upd_state —
+# `[a-z_]{1,32}` (перечень даёт отправитель, `kinds.UPD_STATE`; незнакомое проходит — его пропускает набор).
 # Составные: snapshot, snapshot_delta, sec_* (разделы документа), section_reasons и reason_<семейство>
-# (`reasons.py`), keep_items, keep_traffic, own_events, own_items, own_upto, own_rejects, svc_items, part,
-# quorum. Переходная (закрытая строка `u42` словаря, снимается вместе с ней): u42 — объект JSON не длиннее
-# `U42_MAX` знаков в записи, поля как есть (форму полей проверяет исполнитель семейства — переходный пакет).
+# (`reasons.py`), keep_items (объект; ключи не по форме внутри отброшены — `keep.clean`), keep_traffic,
+# own_events, own_items (список пар; негодные пары отброшены — `ownlists.clean`), own_upto, own_rejects,
+# svc_items, part, quorum. Составная форма над списком или объектом: значение другого типа — не по форме, а
+# негодные записи внутри — отброшены. Переходная (закрытая строка `u42` словаря, снимается вместе с ней): u42 —
+# объект JSON не длиннее `U42_MAX` знаков в записи, поля как есть (форму полей проверяет исполнитель семейства —
+# переходный пакет).
 FORM_NAMES: Final = (
     "int", "bool", "ver", "moment", "nonce", "b64key", "hex16", "hex16_or_empty", "hex64", "hex64_or_empty", "str16",
     "str32", "label", "host63", "join_id", "slot", "tag", "tag_or_empty", "digest_or_empty", "upd_id", "rekey_id",
@@ -190,6 +200,8 @@ def _table() -> dict[str, Take]:
         return snapshot.sanitize({k: x for k, x in v.items() if k not in _ENVELOPE})
 
     def keep_items(v: Json) -> Json:
+        if not isinstance(v, dict):
+            raise FormError("keep_items")
         c = keep.clean(v)
         return {"conf": dict(c.conf), "fw": dict(c.fw), "mail": dict(c.mail) if c.mail is not None else None}
 
@@ -216,6 +228,8 @@ def _table() -> dict[str, Take]:
         return out
 
     def own_items(v: Json) -> Json:
+        if not isinstance(v, list):
+            raise FormError("own_items")
         return [[d, k] for d, k in sorted(ownlists.clean(v).items())]
 
     def own_upto(v: Json) -> Json:

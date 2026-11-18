@@ -138,6 +138,24 @@ def test_an_unread_counter_is_not_silence():
     assert "down" not in [a for _, a in acts], f"непрочитанный счётчик принят за тишину: {acts}"
 
 
+def test_unread_ticks_finish_the_probes_already_started_but_do_not_give_down():
+    """Подозрение началось по тишине, потом счётчик не читается: пробы (слова по каналу) досылаются, «недоступна»
+    по непрочитанным тактам не наступает; прочитанный счётчик без роста продолжает с того же места."""
+    lv = _alive()
+    assert _step(lv, T0 + 40, 100) == "ping"
+    acts = _run(lv, T0 + 200, lambda t: None, start=T0 + 45)
+    assert [a for _, a in acts] == ["ping", "ping"], acts
+    assert lv.state == "suspect"
+    assert _step(lv, T0 + 205, 100) == "down", "прочитанный счётчик без роста после трёх проб без ответа"
+
+
+def test_an_unread_counter_does_not_lose_the_word_after_down():
+    lv = _alive()
+    _run(lv, T0 + 60, lambda t: 100, start=T0 + 5)
+    lvm.word(lv, T0 + 61)
+    assert _step(lv, T0 + 65, None) == "up", "слово после «недоступна» потерялось на непрочитанном такте"
+
+
 def _keepalives(seed, hours, lost=frozenset()):
     rnd = random.Random(seed)
     t, n, out = T0, 0, []

@@ -19,7 +19,7 @@ from awgbot.agent.wire.quorum.nodes import Node, is_server
 from awgbot.agent.wire.quorum.probe import View
 from awgbot.agent.wire.quorum.timing import TimingDigits
 from awgbot.agent.wire.quorum.words import DEFAULT_PORT
-from awgbot.proto.types import IfAddr4, Net4
+from awgbot.proto.types import SHAPES, IfAddr4, Net4
 
 # ── цифры времени ────────────────────────────────────────────────────────────
 TimingRule = Literal[
@@ -38,7 +38,9 @@ TimingRule = Literal[
 
 @dataclass(frozen=True)
 class TimingFault:
-    """Связка цифр нарушена: правило, ключ настройки, что есть и что нужно (целые секунды)."""
+    """Связка цифр нарушена: правило, ключ, что есть и что нужно (целые секунды). `key` — имя цифры формы провода
+    (`TimingDigits`: `up_seconds`, `rf_block_minutes`…; оно же последняя часть ключа настройки `reserve.…`), у порта
+    ответчика — `port`."""
     rule: TimingRule
     key: str
     have: int
@@ -182,6 +184,8 @@ class Off:
 
     @classmethod
     def parse(cls, word: str) -> "Off | None":
+        """Обратное `wire()`; код вне перечня или аргумент не по форме (правило вне `TimingRule`, сеть не IPv4 CIDR,
+        слот не число, лишний аргумент) — `None`."""
         code, _, arg = str(word or "").partition(":")
         if code not in get_args(OffCode):
             return None
@@ -189,7 +193,7 @@ class Off:
         if code == "timing":
             return cls(off_code, rule=cast(TimingRule, arg)) if arg in get_args(TimingRule) else None
         if code == "overlap":
-            return cls(off_code, net=Net4(arg)) if arg else None
+            return cls(off_code, net=Net4(arg)) if SHAPES[Net4](arg) else None
         if code == "slot":
             return cls(off_code, slot=int(arg)) if arg.isdigit() else None
         return cls(off_code) if not arg else None
@@ -198,8 +202,11 @@ class Off:
 def off_reasons(m: Members | None, *, acked: bool, timing: TimingFault | None = None,
                 overlaps: tuple[Net4, ...] = (), big_slots: tuple[int, ...] = (), keys_ok: bool = True,
                 line_differs: bool = False) -> tuple[Off, ...]:
-    """Пусто — включён. `line_differs` — сессия пары закрыта словом `need_release` (`SessionView.line_peer`): причина
-    `release`; лидер не огораживается, кандидат не решает, окна кода по голосам нет."""
+    """Пусто — включён. Порядок причин (как в 4.2.0): `no_gateways` (состава нет — `m is None`; состав из двух
+    серверов без шлюзов — не причина, а v < 2 без решений), `not_acked`, `keys`, `timing`, `overlap` по сетям,
+    `slot` по слотам, `release` последней. `line_differs` — сессия пары закрыта словом `need_release`
+    (`SessionView.line_peer`): причина `release`; лидер не огораживается, кандидат не решает, окна кода по голосам
+    нет."""
     out: list[Off] = []
     if m is None:
         out.append(Off("no_gateways"))
@@ -217,7 +224,9 @@ def off_reasons(m: Members | None, *, acked: bool, timing: TimingFault | None = 
 
 
 # ── решения машин ────────────────────────────────────────────────────────────
-ProbeVerdict = Literal["count", "adopt", "ignore"]   # в счёт / эпоха пробы больше моей / чужая линия или узел
+# в счёт (и проба с эпохой меньше моей: её «да» не засчитается, но взгляд узла запомнен) / эпоха пробы больше моей
+# (в отъезде — нет: эпоха не сверяется) / чужая линия или узел вне состава
+ProbeVerdict = Literal["count", "adopt", "ignore"]
 LeaderStep = Literal["hold", "fence", "unfence"]
 
 
