@@ -1,63 +1,60 @@
-"""steps.py — шаги одной операции зондов: запуск программ, вывод, итог и общий срок.
+"""steps.py — шаги одной операции зондов: запуск программ, вывод, исход и общий срок.
 
 Операция зондов — последовательность программ, у каждой из которых своя судьба:
-отказ одной — повод остановиться, другой — нет, а вывод одних идёт в итог, других —
-отбрасывается (вопрос «стоит ли интерфейс» ничего не печатает в итог). Здесь это
-названо у каждого шага: `out`/`err` — оставить ли его вывод, код программы — у
-вызывающего. Итог операции — код (0 или 1), строки вывода и строки ошибок отдельно:
-вызывающий склеивает их так, как склеивал вывод прежнего скрипта (сначала весь вывод,
-потом все ошибки).
+отказ одной — повод остановиться, другой — нет, а вывод одних идёт в текст исхода, других —
+отбрасывается (вопрос «стоит ли интерфейс» ничего не печатает). Здесь это названо у каждого
+шага: `out`/`err` — оставить ли его вывод, код программы — у вызывающего. Исход операции —
+`Ran`: дошла до конца — `ok` с вариантом, остановилась отказом — `refused` с кодом шага
+(`die`), срок вышел — `timeout`; текст — сначала весь вывод, потом все ошибки.
 
 Срок — один на операцию (класс операции в договоре), не на программу: каждая следующая
-получает остаток. Не уложилась — `Late`, операция обрывается там, где была (как
-прежде скрипт, снятый по сроку вместе с потомками).
+получает остаток. Срок операции идёт в масштабе сроков процесса, как и сроки программ у
+хоста. Не уложилась — операция обрывается там, где была.
 
 Программы на хосте нет — код 127 и строка «не найдено», как у оболочки: операция идёт
-дальше и решает по коду, как решала бы по коду оболочки.
+дальше и решает по коду.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Callable, Final, NoReturn, Sequence
+from typing import Callable, Final, NoReturn, Sequence, TypeVar
 
+from awgbot.core.model import Ran, Why
+from awgbot.core.os import scriptout
 from awgbot.core.os.host import Done, Host
 from awgbot.proto.errors import ApiError
+
+H = TypeVar("H")
 
 # коды программ — как их видит оболочка: снятая сигналом — 128 + номер сигнала
 _CODES: Final = frozenset(range(-128, 256))
 
 
 class Died(Exception):
-    """Операция остановилась отказом (строка «ОШИБКА: …» уже в ошибках)."""
+    """Операция остановилась отказом шага (код — у шагов)."""
 
 
 class Late(Exception):
     """Срок операции вышел."""
 
 
-@dataclass(frozen=True)
-class Result:
-    """Итог операции: код, вывод и ошибки — каждое целиком, в порядке появления."""
-    code: int
-    out: str
-    err: str
-
-
 class Steps:
-    """Шаги одной операции над хостом: `ns` — пространство зондов (для `nsx`)."""
+    """Шаги одной операции над хостом: `ns` — пространство зондов (для `nsx`); `budget` —
+    срок операции в секундах договора, `scale` — множитель сроков процесса."""
 
-    def __init__(self, host: Host, ns: str, budget: float, clock: Callable[[], float]) -> None:
+    def __init__(self, host: Host, ns: str, budget: float, clock: Callable[[], float], scale: float = 1.0) -> None:
         self._host: Final = host
         self.ns: Final = ns
         self._budget: Final = budget
+        self._scale: Final = scale
         self._clock: Final = clock
         self._t0: Final = clock()
         self._out: list[str] = []
         self._err: list[str] = []
+        self.why: Why = "unknown"
 
     def run(self, argv: Sequence[str], *, stdin: bytes | None = None, out: bool = True, err: bool = True) -> Done:
-        """Программа с остатком срока; её код — в ответе, вывод — в итог, если назван."""
-        left = self._budget - (self._clock() - self._t0)
+        """Программа с остатком срока; её код — в ответе, вывод — в текст исхода, если назван."""
+        left = self._budget - (self._clock() - self._t0) / self._scale
         if left <= 0:
             raise Late()
         try:
@@ -83,19 +80,25 @@ class Steps:
     def say(self, line: str) -> None:
         self._out.append(line + "\n")
 
-    def die(self, why: str) -> NoReturn:
-        self._err.append(f"ОШИБКА: {why}\n")
+    def die(self, why: Why, words: str) -> NoReturn:
+        """Отказ шага с кодом причины — та же форма строки, что у скриптов поставки."""
+        self.why = why
+        self._err.append(f"ОШИБКА[{why}]: {words}\n")
         raise Died()
 
-    def result(self, code: int) -> Result:
-        return Result(code, "".join(self._out), "".join(self._err))
+    def text(self) -> str:
+        return "".join(self._out) + "".join(self._err)
 
 
-def perform(steps: Steps, body: Callable[[Steps], None]) -> Result:
-    """Тело операции над шагами: дошло до конца — код 0, остановилось отказом — 1;
-    `Late` уходит вызывающему."""
+def perform(steps: Steps, body: Callable[[Steps], H]) -> Ran[H]:
+    """Тело операции над шагами исходом: вариант удачи — что вернуло тело. Файл службы хоста
+    не записался или не убрался — отказ шага `write`."""
     try:
-        body(steps)
+        how = body(steps)
     except Died:
-        return steps.result(1)
-    return steps.result(0)
+        return scriptout.refused(steps.why, text=steps.text())
+    except Late:
+        return scriptout.timed_out(steps.text())
+    except OSError:
+        return scriptout.refused("write", text=steps.text())
+    return scriptout.ok(how, text=steps.text())

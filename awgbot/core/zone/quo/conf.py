@@ -2,8 +2,8 @@
 
 Конфиг зонда — [Interface] (Address, PrivateKey, обфускация Jc…H4, I1) и один [Peer]
 (PublicKey, PresharedKey, AllowedIPs — /32 ответчика, Endpoint — IP сервера:порт);
-PersistentKeepalive не нужен — сессию держат пробы. Текст собирает core
-(`render_probe`), и проверка здесь — второй рубеж: что бы ни пришло, root не исполнит
+PersistentKeepalive не нужен — сессию держат пробы. Текст собирает служба хоста
+(`confs.render_probe`), и проверка здесь — второй рубеж: что бы ни пришло, root не исполнит
 хук и зонд не будет маршрутизировать больше ответчика.
 
 Строки читаются так, как их читают awg-quick и `awg setconf`: ведущие пробелы оба
@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import re
 from typing import Final
+
+from awgbot.core.zone._res import QUO_PREFIX
 
 _SP: Final = "[ \t\n\v\f\r]"
 _NAME_DROP: Final = re.compile(r"[^A-Za-z0-9_]")
@@ -26,7 +28,7 @@ _ENDPOINT: Final = re.compile(rf"{_SP}*Endpoint")
 _HOOKS: Final = re.compile(rf"{_SP}*(PostUp|PostDown|PreUp|PreDown|SaveConfig|DNS|Table)", re.I | re.A)
 # awg setconf не знает Address/MTU/DNS/Table: строки с ними снимаются перед ним
 _QUICK: Final = re.compile(rf"{_SP}*(Address|MTU|DNS|Table){_SP}*=")
-PREFIX: Final = "awgq"                                # имена зондов: их узнают снятие, стирание и поиск аплинка
+PREFIX: Final = QUO_PREFIX                            # имена зондов: их узнают снятие, стирание и поиск аплинка
 
 
 def iface_name(raw: str) -> str:

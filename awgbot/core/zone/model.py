@@ -43,25 +43,32 @@ Size = Annotated[int, Min(0), Max(SIZE_MAX)]
 def store_mb(db_bytes: int) -> int:
     """Размер хранилища гостя (tmpfs) по базе, с которой он стартует: до трёх копий базы
     сразу, в пределах `STORE_FLOOR_MB`…`STORE_CEIL_MB`."""
-    raise NotImplementedError
+    # база, подменённая снимком, остаётся рядом, и временная копия для снимка; 16 МБ — WAL, списки, конфиги
+    return min(STORE_CEIL_MB, max(STORE_FLOOR_MB, 16 + 3 * -(-max(0, int(db_bytes)) // (1 << 20))))
 
 
 def guest_need_mb(db_bytes: int) -> int:
     """Вес гостя в работе: процесс и копия базы в памяти, плюс хранилище. Столько памяти
     нужно серверу, чтобы принять пользователей второй стороны."""
-    raise NotImplementedError
+    # страницы tmpfs числятся в памяти записавшего и без свопа не вытесняются: хранилище — целиком
+    return GUEST_PROC_MB + -(-max(0, int(db_bytes)) // (1 << 20)) + store_mb(db_bytes)
 
 
 def guest_memory_mb(db_bytes: int) -> int:
     """Потолок памяти гостя (MemoryMax юнита): `guest_need_mb` с запасом на всплеск, не
     ниже `GUEST_MEM_FLOOR_MB`. Верх по памяти хоста ставит служба хоста при записи юнита."""
-    raise NotImplementedError
+    # четверть сверху — на всплеск: MemoryHigh скрипт зоны ставит в 4/5 потолка, не ниже веса
+    return max(GUEST_MEM_FLOOR_MB, -(-guest_need_mb(db_bytes) * 5 // 4))
 
 
 def open_memory_mb(pkg_bytes: int, db_bytes: int = 0, rep_bytes: int = 0) -> int:
     """Потолок памяти процесса открытия по размерам пакета, базы и снимка, не ниже
     `OPEN_MEM_FLOOR_MB`."""
-    raise NotImplementedError
+    # в памяти разом — до четырёх копий сжатого (файл пакета и снимка, срез шифротекста, расшифровка) и база
+    # в хранилище с журналом поверх неё; 128 МБ — интерпретатор с библиотеками и прочее
+    def mb(n: int) -> int:
+        return -(-max(0, int(n)) // (1 << 20))
+    return max(OPEN_MEM_FLOOR_MB, 128 + 4 * (mb(pkg_bytes) + mb(rep_bytes)) + 2 * mb(db_bytes))
 
 
 # ── входы и итоги ─────────────────────────────────────────────────────────────

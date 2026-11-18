@@ -16,10 +16,11 @@ import re
 from typing import Final
 
 from awgbot.core.os.host import Host
+from awgbot.core.zone._res import QUO_TABLE
 from awgbot.core.zone.quo import conf
 from awgbot.core.zone.quo.steps import Steps
 
-NAME: Final = "awg_quo"
+NAME: Final = QUO_TABLE
 # в текст таблицы — только адрес/длина: конфиги лежат в каталоге данных
 _ADDR: Final = re.compile(r"[0-9]+(\.[0-9]+)+(/[0-9]+)?")
 _PORT: Final = re.compile(r"[0-9]+")
@@ -83,4 +84,4 @@ def write(steps: Steps, host: Host, folder: str, port: int) -> None:
     """Таблица в пространство зондов; nft отверг — отказ операции."""
     text = render(responders(host, folder), ports(host, folder, port))
     if steps.nsx("nft", "-f", "-", stdin=text.encode("utf-8")).code != 0:
-        steps.die(f"nft отверг таблицу {steps.ns}")
+        steps.die("nft_rejected", f"nft отверг таблицу {steps.ns}")
