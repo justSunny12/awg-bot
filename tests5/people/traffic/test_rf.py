@@ -1,0 +1,82 @@
+"""Учёт трафика через шлюзы: таблица учёта службы хоста, дельта по поколению, отказ чтения — не «нет».
+
+Цена ошибки: таблица, пересозданная с нуля, даёт отрицательный или двойной прирост; отказ чтения таблицы,
+принятый за «счётчиков нет», обнуляет базы и ставит таблицу вслепую поверх живой; строки трафика через
+шлюзы показываются, когда доступ выключен, или прячутся, хотя в месяце такой трафик был.
+"""
+from __future__ import annotations
+
+import pytest
+
+from awgbot.agent.traffic.model import delta
+from awgbot.core.fw.model import AcctImage
+
+
+@pytest.mark.parametrize("prev_gen, gen, prev, cur, want", [
+    ("g1", "g1", 100, 160, 60),                          # то же поколение — разница
+    ("g1", "g1", 160, 100, 0),                           # то же поколение, показание меньше — не меньше нуля
+    ("g1", "g2", 500, 70, 70),                           # таблица пересоздана — всё текущее
+    ("g1", "g1", None, 70, 70),                          # прежнего показания нет — всё текущее
+    ("", "g1", None, 0, 0),
+])
+def test_the_delta_rule(prev_gen, gen, prev, cur, want):
+    assert delta(prev_gen, gen, prev, cur) == want
+
+
+def _image(handle: int, counters: dict[str, int], addrs: dict[str, str]) -> AcctImage:
+    return AcctImage(handle=handle, rules=4, counters=counters, up={a: f"{n}_up" for a, n in addrs.items()},
+                     dn={a: f"{n}_dn" for a, n in addrs.items()})
+
+
+def test_without_links_there_is_no_accounting_and_nothing_to_show(w):
+    p = w.user(700)
+    w.dev(p)
+    w.poll()
+    shown = w.traffic.rf_shown()
+    assert (shown.enabled, shown.visible, shown.fault) == (False, False, None)
+    assert w.traffic.rf_by_profile() == []
+
+
+def test_with_links_the_composition_is_put_after_the_poll(w):
+    w.links.links = ["awglink"]
+    p = w.user(700)
+    d = w.dev(p)
+    w.poll()
+    puts = w.acct.calls_of("fw.acct_put")
+    assert puts, "состав учёта не поставлен"
+    last = puts[-1]
+    assert tuple(last["links"]) == ("awglink",)
+    addr = str(w.devices.get(d).address)
+    assert (d, addr) in {(x.id, str(x.addr)) for x in last["devices"]}, "устройство не в составе учёта"
+
+
+def test_an_unread_table_is_a_fault_not_zero_and_is_not_set_blindly(w):
+    w.links.links = ["awglink"]
+    p = w.user(700)
+    w.dev(p)
+    w.acct.reset("fw.acct_get").refuse("fw.acct_get", "failed", why="exit", detail="DUMMY")
+    puts = len(w.acct.calls_of("fw.acct_put"))
+    w.poll()                                              # такт не срывается
+    fault = w.traffic.rf_shown().fault
+    assert fault is not None and fault.code == "read", "отказ чтения таблицы не назван"
+    assert len(w.acct.calls_of("fw.acct_put")) == puts, "таблица поставлена вслепую после отказа чтения"
+
+
+def test_rf_counters_go_into_the_device_month_by_generation(w):
+    w.links.links = ["awglink"]
+    p = w.user(700)
+    d = w.dev(p)
+    addr = str(w.devices.get(d).address)
+    name = f"d{d}"
+    w.acct.reset("fw.acct_get").answer("fw.acct_get", _image(1, {f"{name}_up": 100, f"{name}_dn": 50}, {addr: name}))
+    w.poll()
+    w.acct.reset("fw.acct_get").answer("fw.acct_get", _image(1, {f"{name}_up": 150, f"{name}_dn": 70}, {addr: name}))
+    w.poll()
+    rf = w.traffic.of_device(d).rf_month
+    assert (rf.rx, rf.tx) == (150, 70)
+    w.acct.reset("fw.acct_get").answer("fw.acct_get", _image(2, {f"{name}_up": 30, f"{name}_dn": 0}, {addr: name}))
+    w.poll()
+    rf = w.traffic.of_device(d).rf_month
+    assert (rf.rx, rf.tx) == (180, 70), "пересозданная таблица посчитана разницей с прежним поколением"
+    assert [x.profile for x in w.traffic.rf_by_profile()] == [p]
+    assert w.traffic.rf_shown().visible is True
