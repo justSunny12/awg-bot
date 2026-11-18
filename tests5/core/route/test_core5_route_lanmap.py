@@ -48,12 +48,16 @@ def test_the_same_map_touches_nothing(core_system, core_as, k):
     assert k.changes() == before
 
 
-def test_a_lost_map_is_placed_again_by_the_same_image(core_system, core_as, k):
+def test_a_lost_map_comes_back_by_the_tick_and_the_same_image_touches_nothing(core_system, core_as, core_tick, k):
+    """Тот же образ — хост не трогается (ответ «образ не менялся»); снятую таблицу возвращает такт."""
     _put(core_as)
     k.drop_table(LANMAP)
     assert core_as("agent").call("route.lanmap_present") is False
-    _put(core_as)
-    assert core_as("agent").call("route.lanmap_present") is True, "тот же образ не вернул снятую таблицу"
+    before = k.changes()
+    assert _put(core_as) is False
+    assert k.changes() == before
+    core_tick()
+    assert core_as("agent").call("route.lanmap_present") is True, "такт не вернул снятую таблицу"
 
 
 def test_no_entries_take_the_table_off(core_system, core_as, k):

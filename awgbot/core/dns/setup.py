@@ -95,6 +95,8 @@ class Setup:
         return Started(self._jobs.start(JOB_USERS, work))
 
     def path(self, script: str) -> str:
-        if self._scripts is None:
+        # каталог проверяется до задания: внутри него отказ запуска стал бы исходом задания, а
+        # «каталога скриптов нет» — отказ операции (исполнитель не запускался)
+        if self._scripts is None or not self._host.exists(self._scripts.rstrip("/")):
             raise ApiError("unavailable", {"why": "scripts"})
         return self._scripts + script

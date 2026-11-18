@@ -13,8 +13,8 @@
 наученного.
 
 В сборке гостевой зоны (`base.zone`: `dns_reload="watch"`, скриптов нет) списки ждут
-отметку перезапуска резолвера зоны в каталоге её состояния; операции вне перечня
-`core/guest.py` там не исполняются.
+отметку перезапуска резолвера зоны в каталоге её состояния (`paths.dns_applied`, без него —
+`ValueError` сборки); операции вне перечня `core/guest.py` там не исполняются.
 """
 from __future__ import annotations
 
@@ -29,8 +29,12 @@ from awgbot.core.route.zonelists import ZoneApply
 
 def build(base: Base) -> Built:
     p = base.paths
-    zone = ZoneApply(base.host, conf=p.dnsmasq_conf, applied=ZONE_APPLIED, scale=base.scale) \
-        if p.dns_reload == "watch" else None
+    zone = None
+    if p.dns_reload == "watch":
+        if p.dns_applied is None:
+            raise ValueError("списки зоны применяются наблюдением за файлом — нужен каталог отметки (dns_applied)")
+        zone = ZoneApply(base.host, conf=p.dnsmasq_conf, applied=f"{p.dns_applied.rstrip('/')}/{ZONE_APPLIED}",
+                         scale=base.scale)
     lists = Lists(base.host, base.desired, conf=p.dnsmasq_conf, unit=p.dnsmasq_unit, reload=p.dns_reload, zone=zone)
     # у зоны каталог состояния — сам каталог образов: снимку там не место, он держится в памяти процесса
     learned = None if p.state is None or base.zone else f"{str(p.state).rstrip('/')}/{LEARNED}"

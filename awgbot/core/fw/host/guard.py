@@ -82,7 +82,7 @@ def image_of(spec: HostSpec) -> tuple[str, dict[str, Any]]:
     except SpecError as e:
         log.warning("файервол хоста: %s", e)
         raise invalid(f"spec.{e.field}", e.why) from None
-    return text, {"text": text, "admin4": sorted(spec.tunnel_admin4), "spec": encode(HostSpec, spec)}
+    return text, {"text": text, "tunnel_admin4": sorted(spec.tunnel_admin4), "spec": encode(HostSpec, spec)}
 
 
 class Guard:
@@ -183,7 +183,12 @@ class Guard:
                              nat=self._k.nat(doc), try_left=left, try_over=over)
 
     def accepted(self) -> HostSpec | None:
-        held = self._desired.get(RESOURCE)
+        try:
+            held = self._desired.get(RESOURCE, strict=True)
+        except (OSError, ValueError, KeyError, TypeError, RecursionError):
+            # образ есть, а не прочитан: «принятой нет» здесь было бы неправдой — по нему решают,
+            # стоит ли правило входа из туннеля и ставить ли таблицу как впервые
+            raise ApiError("failed", {"why": "read", "path": self._image_path}) from None
         if held is None:
             return None
         got = held.body.get("spec") if isinstance(held.body, dict) else None
@@ -360,5 +365,5 @@ def _text(body: object) -> str:
 
 
 def _admin(body: object) -> list[str]:
-    got = body.get("admin4") if isinstance(body, dict) else None
+    got = body.get("tunnel_admin4") if isinstance(body, dict) else None
     return [str(a) for a in got] if isinstance(got, list) else []

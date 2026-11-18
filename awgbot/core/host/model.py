@@ -107,10 +107,11 @@ class CpuTicks:
 
 @dataclass(frozen=True)
 class DiskUse:
-    """Файловая система: точка монтирования, всего и занято (как у df: блоки минус свободные)."""
+    """Файловая система: точка монтирования, всего и занято (как у df: блоки минус свободные), доступно."""
     mount: HostPath
     total: Bytes
     used: Bytes
+    avail: Bytes                                   # доступно без резерва суперпользователя (как «свободно» у df)
 
 
 @dataclass(frozen=True)

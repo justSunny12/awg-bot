@@ -90,7 +90,8 @@ def test_dropping_a_slot_removes_its_rule_and_clears_its_table(core_system, core
 
 
 def test_dropping_a_slot_that_was_not_in_the_image_still_cleans_the_kernel(core_system, core_as, ip):
-    ip.rule(priority=150, src="all", fwmark=hex(1 << 4), table=str(T + 4))
+    # правило слота — по биту слота с маской этого бита (правило без маски — чужое, его не трогают)
+    ip.rule(priority=150, src="all", fwmark=hex(1 << 4), fwmask=hex(1 << 4), table=str(T + 4))
     ip.route("default", "awggw1", table=str(T + 4))
     got = core_as("agent").call("route.slot_drop", table=T, slot=4)
     assert got.changed is False, got

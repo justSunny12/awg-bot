@@ -83,6 +83,10 @@ class LazyCore:
     def handle_batch(self, *args: Any, **kwargs: Any) -> Any:
         return self.dispatcher.handle_batch(*args, **kwargs)
 
+    def tick(self) -> None:
+        """Такт сверки службы хоста — как у процесса раз в минуту (`assembly.tick`)."""
+        assembly.tick(self.core)
+
     def close(self) -> None:
         if self._core is not None:
             assembly.close(self._core)
@@ -96,6 +100,13 @@ def core_built(core_env: dict[str, str]) -> Iterator[LazyCore]:
         yield lazy
     finally:
         lazy.close()
+
+
+@pytest.fixture()
+def core_tick(core_built: LazyCore) -> Callable[[], None]:
+    """Такт сверки той же службы хоста, что у `core_as`: `core_tick()` — один круг `check` всех
+    модулей, как раз в минуту у процесса."""
+    return core_built.tick
 
 
 @pytest.fixture()
@@ -127,5 +138,5 @@ def core_guest(core_system: FakeSystem, core_zone: FakeZoneRunner) -> Any:
     return assembly.guest_host(core_system, core_zone)
 
 
-__all__ = ["LazyCore", "FAST", "core_system", "core_env", "core_gateway", "core_fast", "core_built", "core_dispatcher",
-           "core_as", "core_zone", "core_guest"]
+__all__ = ["LazyCore", "FAST", "core_system", "core_env", "core_gateway", "core_fast", "core_built", "core_tick",
+           "core_dispatcher", "core_as", "core_zone", "core_guest"]

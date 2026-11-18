@@ -23,8 +23,10 @@ from awgbot.common import timeouts
 from awgbot.core.desired import Desired, Image
 from awgbot.core.fw._res import DROP, FAMILY
 from awgbot.core.fw.model import DropImage
-from awgbot.core.fw.nftjson import ABSENT, output_failed
+from awgbot.core.fw.nftjson import output_failed
 from awgbot.core.os.host import Host
+from awgbot.core.os.nftread import listed
+from awgbot.proto.errors import invalid
 from awgbot.proto.types import Addr4, Applied
 
 log = logging.getLogger("awgbot.core")
@@ -65,7 +67,12 @@ class Drop:
 
     # ── команды ──────────────────────────────────────────────────────────────
     def put(self, addrs: tuple[Addr4, ...], gen: int) -> Applied:
-        body = canonical(addrs)
+        # по сокету форму адреса проверяет провод; сборка для зоны зовёт тело мимо провода, и
+        # ответ у неё должен быть тот же — `invalid`, а не сбой исполнителя
+        try:
+            body = canonical(addrs)
+        except ValueError:
+            raise invalid("addrs", "shape") from None
         return self._desired.put(RESOURCE, body, gen, lambda _held: self._apply(body))
 
     def get(self) -> DropImage:
@@ -75,8 +82,8 @@ class Drop:
         return DropImage(held.gen, tuple(Addr4(a) for a in _addrs(held)))
 
     def live(self) -> tuple[Addr4, ...]:
-        done = self._host.run(["nft", "-j", "list", "set", FAMILY, DROP, SET], timeout=READ_S, ok=(0, ABSENT))
-        if done.code != 0:
+        done = listed(self._host, ["-j", "list", "set", FAMILY, DROP, SET], timeout=READ_S)
+        if done is None:
             return ()                            # таблицы нет — в ядре не заблокирован никто
         try:
             found = [item["set"].get("elem", []) for item in json.loads(done.out)["nftables"] if "set" in item]

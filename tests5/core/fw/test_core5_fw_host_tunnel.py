@@ -62,7 +62,8 @@ def test_the_rule_comes_first_in_input_after_established_connections(core_system
     table = _put(core_as, nft, FORMS[form])
     chain = input_chain(table)
     rules = table["chains"][chain]["rules"]
-    pos = {name: next((i for i, r in enumerate(rules) if f"@{name}" in r), None)
+    # правила к sshd (порт таблицы); `@tunnel_nets4` стоит и в правилах DNS из туннеля — они не к sshd
+    pos = {name: next((i for i, r in enumerate(rules) if f"@{name}" in r and "2222" in r), None)
            for name in ("tunnel_admin4", "tunnel_ssh4", "tunnel_nets4")}
     est = next((i for i, r in enumerate(rules) if "ct state" in r and "established" in r and "accept" in r), None)
     assert None not in pos.values() and est is not None, rules

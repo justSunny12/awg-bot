@@ -19,7 +19,10 @@
   программы `awg-quick` в зоне нет;
 - резолвер зоны после `route.domains_put` перезапускает не служба хоста, а юнит
   наблюдения за файлом списков (`dns_reload="watch"`): запись ждёт отметку применённого
-  в каталоге состояния зоны, не дождалась за срок — тот же отказ `failed{why: restart}`.
+  в каталоге состояния зоны (`dns_applied`), не дождалась за срок — тот же отказ
+  `failed{why: restart}`;
+- сроки — в том же множителе, что у службы хоста сервера (`scale`): гость собирается с
+  множителем своего процесса.
 """
 from __future__ import annotations
 
@@ -74,12 +77,17 @@ class GuestHost:
     host: host_api.Api
 
 
-def build(runner: ZoneRunner, *, conf_dir: str, state: Path | None, dnsmasq_conf: str,
-          dns_reload: DnsReload = "watch") -> GuestHost:
+def build(runner: ZoneRunner, *, conf_dir: str, state: Path | None, dnsmasq_conf: str, dns_applied: str,
+          dns_reload: DnsReload = "watch", scale: float = 1.0) -> GuestHost:
     """Собрать службу хоста для зоны над исполнителем `runner`: `conf_dir` — каталог
     конфигов клонов в хранилище гостя; `state` — каталог принятых образов (`None` — в
-    памяти процесса); `dnsmasq_conf` — файл списков резолвера зоны; `dns_reload` — как
-    применяются списки. Зовёт только сборка гостевого экземпляра (`agent/main.py`)."""
+    памяти процесса); `dnsmasq_conf` — файл списков резолвера зоны; `dns_applied` — каталог
+    состояния зоны, куда юнит перезапуска резолвера кладёт отметку применённых списков (гостю
+    — только на чтение); `dns_reload` — как применяются списки; `scale` — множитель сроков
+    процесса (0 < `scale` ≤ 1; меньше 1 — стенды и тесты). Зовёт только сборка гостевого
+    экземпляра (`agent/main.py`)."""
+    if not 0 < scale <= 1:
+        raise ValueError("множитель сроков — больше 0 и не больше 1")
     # сборка модулей живёт в `core/server.py`, а её общий слой (`core/os/base.py`) берёт отсюда
     # `DnsReload` и `ZoneRunner`: импорт при вызове, чтобы договор грузился без тел модулей
     from awgbot.core import server
@@ -92,8 +100,8 @@ def build(runner: ZoneRunner, *, conf_dir: str, state: Path | None, dnsmasq_conf
     desired = Desired(state)                     # каталог образов — сам `state`, как назван выше
     desired.open()
     paths = Paths(state=state, scripts=None, awg_dir=conf_dir, dnsmasq_conf=dnsmasq_conf, dns_reload=dns_reload,
-                  agent_data=str(state) if state is not None else "/")
-    built = server.zone(Base(ZoneHost(runner), Jobs.none(), desired, ApplyLock(), paths, zone=True))
+                  dns_applied=dns_applied, agent_data=str(state) if state is not None else "/")
+    built = server.zone(Base(ZoneHost(runner), Jobs.none(), desired, ApplyLock(), paths, zone=True, scale=scale))
     return GuestHost(iface=cast(iface_api.Api, _Only(built["iface"].impl, built["iface"].api, "iface")),
                      fw=cast(fw_api.Api, _Only(built["fw"].impl, built["fw"].api, "fw")),
                      route=cast(route_api.Api, _Only(built["route"].impl, built["route"].api, "route")),

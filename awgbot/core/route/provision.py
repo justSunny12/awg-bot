@@ -51,7 +51,9 @@ class Provision:
         self._scripts: Final = scripts
 
     def start(self) -> Started:
-        if self._scripts is None:
+        # каталог проверяется до задания: внутри него отказ запуска стал бы исходом шага, а
+        # «каталога скриптов нет» — отказ операции (развёртывание не начиналось)
+        if self._scripts is None or not self._host.exists(self._scripts.rstrip("/")):
             raise ApiError("unavailable", {"why": "scripts"})
         folder = self._scripts
         return Started(self._jobs.start(JOB, lambda: self._work(folder)))

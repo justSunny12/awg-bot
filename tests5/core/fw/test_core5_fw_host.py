@@ -319,8 +319,9 @@ def test_the_relay_rule_and_its_packets(core_system, core_as, nft):
     agent = core_as("agent")
     assert agent.call("fw.host_relay") == Relay(False, 0), "таблицы нет — правила нет"
     agent.call("fw.host_put", spec=spec)
-    chain = next(n for n, c in nft.table(GUARD)["chains"].items() if any("dnat" in r for r in c["rules"]))
-    nft.set_rule_counter(GUARD, chain, "dnat", 42)
+    # правило пересылки — с действием `dnat … to`; `ct status dnat` пересылки — не оно
+    chain = next(n for n, c in nft.table(GUARD)["chains"].items() if any("dnat ip to" in r for r in c["rules"]))
+    nft.set_rule_counter(GUARD, chain, "dnat ip to", 42)
     assert agent.call("fw.host_relay") == Relay(True, 42)
     agent.call("fw.host_put", spec=SPEC)
     assert agent.call("fw.host_relay").present is False, "пересылки нет в спецификации, а правило стоит"
@@ -373,7 +374,7 @@ def test_render_is_the_table_put_would_place_and_touches_nothing(core_system, co
 
 def test_render_of_a_text_above_the_limit_is_limit_text(core_system, core_as, nft):
     many4 = tuple(f"10.{i // 256}.{i % 256}.1/32" for i in range(4096))
-    many6 = tuple(f"2001:db8:{i:x}::/48" for i in range(4096))
+    many6 = tuple(f"2001:db8:{i + 1:x}::/48" for i in range(4096))     # запись канонична: «2001:db8:0::» — не по форме
     nets = tuple(f"10.{100 + i // 256}.{i % 256}.0/24" for i in range(4096))
     notes = tuple(HostNote(f"n{i}.example.org", tuple(f"10.{200 + i // 64}.{i % 64}.{j}/32" for j in range(64)))
                   for i in range(256))

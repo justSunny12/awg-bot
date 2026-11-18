@@ -144,3 +144,10 @@ def _refused(fn, **kwargs):
     with pytest.raises(ApiError) as e:
         fn(**kwargs)
     return e.value
+
+
+@pytest.mark.parametrize("scale", [0, -0.5, 1.5])
+def test_a_time_scale_outside_zero_to_one_does_not_build(core_system, core_zone, scale):
+    """Множитель сроков гостя — тот же, что у службы хоста сервера: больше нуля и не больше одного."""
+    with pytest.raises(ValueError):
+        assembly.guest_host(core_system, core_zone, scale=scale)

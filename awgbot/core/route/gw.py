@@ -17,7 +17,7 @@ import logging
 from typing import Any, Final
 
 from awgbot.common import timeouts
-from awgbot.core.os.host import Host
+from awgbot.core.os.host import Host, exit_failed
 from awgbot.core.route.model import DEFAULT_DEVS, LINK_ROUTES, DefaultRoute, GwPolicy, Net6
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import SHAPES, Addr4, IfName, Net4
@@ -29,6 +29,7 @@ PUT_S: Final = timeouts.LOCAL_APPLY / 6                # два `ip` на выз
 OUT_MAX: Final = 1 << 20
 MULTICAST6: Final = ipaddress.IPv6Network("ff00::/8")
 NO_DEV: Final = (0, 1, 2)                              # интерфейса нет: `ip` отвечает кодом, а не маршрутами
+_NO_DEVICE: Final = ("Cannot find device", "does not exist")   # слова `ip` об отсутствующем интерфейсе (`LANG=C`)
 
 
 def _via_of(hop: dict[str, Any]) -> str | None:
@@ -105,7 +106,9 @@ class GwRoute:
         """Префиксы сегмента: маршруты IPv6 интерфейса без следующего узла, кроме маршрута по
         умолчанию и мультикаста; только с длиной префикса, в записи без битов хоста."""
         out: list[Net6] = []
-        for r in self._json(["-6", "route", "show", "dev", dev], READ_S, ok=NO_DEV):
+        # интерфейса нет — `ip` отвечает кодом 1 и словами о нём; иной отказ (нет прав, RTNETLINK) —
+        # «не прочитать», а не «префиксов нет»: по пустому ответу агент снял бы `lan6`
+        for r in self._json(["-6", "route", "show", "dev", dev], READ_S, ok=(0, 1), absent=_NO_DEVICE):
             if not isinstance(r, dict) or r.get("gateway") or r.get("via") or r.get("nexthops"):
                 continue
             net = _net6(r.get("dst"))
@@ -137,9 +140,14 @@ class GwRoute:
         log.info("политика шлюза: поставлено — %s", what)
         return True
 
-    def _json(self, argv: list[str], timeout: float, *, ok: tuple[int, ...] = (0,)) -> list[Any]:
+    def _json(self, argv: list[str], timeout: float, *, ok: tuple[int, ...] = (0,),
+              absent: tuple[str, ...] = ()) -> list[Any]:
+        """`ip -j <argv>`: записи ответа. Код из `ok`, не 0, — пусто; `absent` названы — пусто
+        только при этих словах ответа, иначе отказ `failed{why: exit}`."""
         done = self._host.run(["ip", "-j", *argv], timeout=timeout, ok=ok)
         if done.code != 0:
+            if absent and not any(word in done.err for word in absent):
+                raise exit_failed("ip", done)
             return []
         if len(done.out) > OUT_MAX:
             raise ApiError("failed", {"why": "output", "program": "ip"})

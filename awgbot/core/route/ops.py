@@ -25,6 +25,7 @@ from awgbot.core.desired import Desired
 from awgbot.core.job.model import JobId, Started
 from awgbot.core.os.gate import Gate
 from awgbot.core.os.host import Host
+from awgbot.core.os.nftread import listed
 from awgbot.core.route import table
 from awgbot.core.route._res import FAMILY, TABLE
 from awgbot.core.route.gw import GwRoute
@@ -271,9 +272,9 @@ class Route:
 
     # ── хост ─────────────────────────────────────────────────────────────────
     def _view(self) -> View | None:
-        done = self._host.run(["nft", "-j", "list", "table", FAMILY, TABLE], timeout=READ_S, ok=(0, 1))
-        if done.code != 0:
-            return None
+        done = listed(self._host, ["-j", "list", "table", FAMILY, TABLE], timeout=READ_S)
+        if done is None:
+            return None                          # таблицы нет; иной отказ nft — «не прочитать», не «нет»
         try:
             return table.parse(done.out)
         except ValueError:

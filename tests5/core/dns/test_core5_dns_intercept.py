@@ -49,9 +49,12 @@ def test_apply_runs_the_generator_and_answers_its_outcome(core_system, core_as, 
     _deployed(core_system)
     core_system.program(INTERCEPT_SCRIPT, out="── Перехват DNS пользователей и отказ DoT (таблица nftables)\n",
                         install=False)
-    ran = core_as("agent").call("dns.intercept_apply")
+    agent = core_as("agent")
+    agent.call("dns.intercept_present")         # служба хоста поднята: шаг старта сам ставит недостающую таблицу
+    before = len(core_system.calls(INTERCEPT_SCRIPT))
+    ran = agent.call("dns.intercept_apply")
     outcome.assert_ran(ran, "ok", how="done")
-    assert len(core_system.calls(INTERCEPT_SCRIPT)) == 1
+    assert len(core_system.calls(INTERCEPT_SCRIPT)) == before + 1
 
 
 @pytest.mark.parametrize("why, code", [("nft_rejected", 1), ("locked", 1), ("arg_shape", 2)])
@@ -75,3 +78,18 @@ def test_without_the_scripts_directory_it_is_unavailable(core_system, core_as, n
 
 def test_apply_is_not_the_terminal_s(core_system, core_as, nft):
     outcome.assert_refusal(core_as("cli").refused("dns.intercept_apply"), "denied", "class")
+
+
+def test_the_tick_puts_the_table_back_where_the_binding_is_pinned_and_leaves_it_when_it_stands(core_system, core_as,
+                                                                                                core_tick, nft):
+    """Таблица перехвата в ядре между загрузками не живёт: такт ставит её генератором, когда
+    обвязка закреплена, а таблицы нет; стоит — генератор не запускается."""
+    _deployed(core_system)
+    core_system.program(INTERCEPT_SCRIPT, out="готово\n", install=False)
+    core_as("agent").call("dns.intercept_present")
+    before = len(core_system.calls(INTERCEPT_SCRIPT))
+    core_tick()
+    assert len(core_system.calls(INTERCEPT_SCRIPT)) == before + 1, "такт не поставил недостающую таблицу"
+    nft.load(TABLE)
+    core_tick()
+    assert len(core_system.calls(INTERCEPT_SCRIPT)) == before + 1, "генератор запущен при стоящей таблице"

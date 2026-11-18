@@ -27,7 +27,7 @@ def render(spec: HostSpec) -> str:
         "# awg-bot: единственная точка файервола хоста (таблица awg_bot_guard).",
         "# Файл генерирует бот — правки руками перезапишутся. Управление:",
         "#   awg-bot firewall status | setup | allow <ip> | deny <ip> | apply | off",
-        "# Вайтлист и порты — conf/app.yaml (firewall.*), устройства админа — из БД.",
+        "# Вайтлист и порты — настройки файервола бота, устройства администратора — из БД.",
     ]
     nat_chain: list[str] = []
     if spec.nat and spec.tunnel_nets4:
@@ -82,7 +82,7 @@ def render(spec: HostSpec) -> str:
                   *_quarantine_input(spec), *_pair_input(spec), *_probe_input(spec), *_guest_input(spec),
                   "    }"]
         out = head + [
-            "# Форма NAT-only: firewall.enabled=false, фильтра входа снаружи нет: выход пользователей в интернет (NAT),"
+            "# Форма NAT-only: фильтр входа выключен, вход снаружи не фильтруется: выход пользователей в интернет (NAT),"
             " SSH из туннеля — только устройствам администратора и туннельным адресам списка входа.",
             f"table {TABLE}",
             f"delete table {TABLE}",

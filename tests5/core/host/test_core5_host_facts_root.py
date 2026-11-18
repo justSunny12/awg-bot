@@ -131,8 +131,26 @@ def test_disks_are_filesystems_with_data_once_per_device_root_first(core_system,
                        "tmpfs /run tmpfs rw 0 0\n")
     got = core_as("agent").call("host.metrics")
     assert [d.mount for d in got.disks] == ["/", "/srv/data"], got.disks
-    assert got.root is not None and got.root.mount == "/" and got.root.total >= got.root.used, got.root
+    assert got.root is not None and got.root.mount == "/" and got.root.total >= got.root.used + got.root.avail, got.root
     assert got.data is not None and got.data.mount == "/", "каталог данных агента — на файловой системе корня"
+
+
+def test_used_and_available_do_not_add_up_to_the_total_under_a_root_reserve(core_system, core_as, monkeypatch):
+    """Свободное место — как у df: доступное без резерва суперпользователя. Отданное «всего
+    минус занято» показало бы человеку место, которого процессы агента и бота не получат."""
+    _proc(core_system, "/dev/sda1 / ext4 rw 0 0\n")
+    real = os.statvfs
+    root = str(core_system.root)
+
+    def statvfs(path):
+        if not os.fspath(path).startswith(root):
+            return real(path)
+        # 1000 блоков по 4096: свободно 300, из них 50 — резерв суперпользователя
+        return os.statvfs_result((4096, 4096, 1000, 300, 250, 100, 50, 50, 0, 255))
+    monkeypatch.setattr(os, "statvfs", statvfs)
+    use = core_as("agent").call("host.metrics").root
+    assert use is not None and (use.total, use.used, use.avail) == (1000 * 4096, 700 * 4096, 250 * 4096), use
+    assert use.used + use.avail < use.total
 
 
 def test_busy_cpu_time_is_everything_but_idle_and_iowait(core_system, core_as):

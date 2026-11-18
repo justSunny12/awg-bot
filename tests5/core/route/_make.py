@@ -4,13 +4,18 @@
 называет — и тесты берут отсюда:
 - таблицу транзита: тесты её не называют, а находят в ядре по набору (`transit`);
 - конфиг резолвера со списками доменов: тесты его не называют, а находят как новый или
-  изменённый файл под `/etc` (`changed_files`); перезапуск резолвера — `systemctl restart`
+  изменённый файл под `/etc` (`changed_files`; каталог `/etc/dnsmasq.d` у хоста с резолвером
+  есть — его ставит пакет); перезапуск резолвера — `systemctl restart`
   с `dnsmasq` в аргументах, проверка — `dnsmasq --test`;
 - шаги развёртывания (`STEP_PROGRAMS`): вопрос о юните резолвера — `systemctl
   list-unit-files dnsmasq.service`, пакет — `apt-get install … dnsmasq`, обвязка хоста —
   `routing-host-setup.sh --apply`, закрепление — `routing-host-setup.sh --install-unit`, линк
   — `routing-link-setup.sh --apply`;
-- пинг — программа `ping`, вывод как у iputils (`time=… ms`).
+- пинг — программа `ping`, вывод как у iputils (`time=… ms`);
+- отметка применённых списков резолвера гостевой зоны — файл `ZONE_MARK` в каталоге отметки
+  (имя — по скрипту зоны `reserve-zone-setup.sh`);
+- «обвязка транзита закреплена на хосте» — юнит `PINNED` в каталоге systemd (по нему такт
+  возвращает файл списков резолвера, правленный руками).
 Перезапуск службы хоста — новая сборка над тем же окружением (`LazyCore`).
 """
 from __future__ import annotations
@@ -29,6 +34,8 @@ LINKS = ("awggw1", "awggw2", "awgpair", "awglink")
 HOST_SCRIPT = "routing-host-setup.sh"
 LINK_SCRIPT = "routing-link-setup.sh"
 STEP_PROGRAMS = {"unit": "systemctl", "apt": "apt-get", "host": HOST_SCRIPT, "pin": HOST_SCRIPT, "link": LINK_SCRIPT}
+ZONE_MARK = "dnsmasq-rf.applied"
+PINNED = "/etc/systemd/system/awg-bot-routing.service"
 DNSMASQ_NFTSET = ("Dnsmasq version 2.90  Copyright (c) 2000-2024 Simon Kelley\n"
                   "Compile time options: IPv6 GNU-getopt DBus no-UBus i18n IDN2 DHCP DHCPv6 no-Lua TFTP "
                   "conntrack ipset nftset auth cryptohash DNSSEC loop-detect inotify dumpfile\n")
@@ -41,6 +48,7 @@ def host(system: Any, *, links: tuple[str, ...] = LINKS) -> tuple[Nft, Ip]:
     ip = Ip(system, links=links)
     system.program("systemctl", out="")
     system.program("dnsmasq", out="dnsmasq: syntax check OK.\n")
+    system.dir("/etc/dnsmasq.d")                # каталог конфигов резолвера ставит его пакет
     return nft, ip
 
 
@@ -74,5 +82,5 @@ def changed_files(before: dict[str, bytes], after: dict[str, bytes]) -> dict[str
     return out
 
 
-__all__ = ["LANMAP", "T", "MARK", "LINKS", "HOST_SCRIPT", "LINK_SCRIPT", "STEP_PROGRAMS", "DNSMASQ_NFTSET", "host",
-           "transit", "restarted", "finish", "changed_files"]
+__all__ = ["LANMAP", "T", "MARK", "LINKS", "HOST_SCRIPT", "LINK_SCRIPT", "STEP_PROGRAMS", "ZONE_MARK", "PINNED",
+           "DNSMASQ_NFTSET", "host", "transit", "restarted", "finish", "changed_files"]

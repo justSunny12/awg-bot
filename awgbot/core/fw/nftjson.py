@@ -2,12 +2,11 @@
 from __future__ import annotations
 
 import json
-from typing import Any, Final, Sequence
+from typing import Any, Sequence
 
 from awgbot.core.os.host import Host
+from awgbot.core.os.nftread import ABSENT, listed
 from awgbot.proto.errors import ApiError
-
-ABSENT: Final = 1                       # код nft «таблицы, набора или цепочки нет» (и любой его отказ по существу)
 
 
 def output_failed() -> ApiError:
@@ -16,10 +15,10 @@ def output_failed() -> ApiError:
 
 
 def listing(host: Host, args: Sequence[str], timeout: float) -> list[Any] | None:
-    """`nft -j <args>`: объекты ответа списком; код 1 — таблицы, набора или цепочки нет (`None`).
+    """`nft -j <args>`: объекты ответа списком; таблицы, набора или цепочки нет — `None`.
     Ответ не JSON — `failed{why: output}`; прочие отказы программы — общей формой хоста."""
-    done = host.run(["nft", "-j", *args], timeout=timeout, ok=(0, ABSENT))
-    if done.code != 0:
+    done = listed(host, ["-j", *args], timeout=timeout)
+    if done is None:
         return None
     try:
         doc = json.loads(done.out or "{}")

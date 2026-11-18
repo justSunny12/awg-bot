@@ -32,6 +32,7 @@ from awgbot.core.model import Ran
 from awgbot.core.os import gate
 from awgbot.core.os.gate import Gate
 from awgbot.core.os.host import Host
+from awgbot.core.os.nftread import listed
 from awgbot.proto.types import Addr4, Net4
 from awgbot.proto.errors import ApiError
 
@@ -55,7 +56,7 @@ class Dns:
 
     # ── перехват DNS пользователей ───────────────────────────────────────────
     def intercept_present(self) -> bool:
-        return self._host.run(["nft", "list", "table", FAMILY, DNS_TABLE], timeout=READ_S, ok=(0, 1)).code == 0
+        return listed(self._host, ["list", "table", FAMILY, DNS_TABLE], timeout=READ_S) is not None
 
     def intercept_apply(self) -> Ran[AdminHow]:
         with self._lock:

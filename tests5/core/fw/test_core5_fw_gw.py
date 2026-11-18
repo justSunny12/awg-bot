@@ -215,7 +215,7 @@ def test_a_stuck_iptables_is_a_refusal_not_no_accepts(core_system, core_as, core
     ("ssh_allow4", ("203.0.113.7", "198.51.100.0/24")),
     ("ssh_allow6", ("2001:db8::1", "2001:db8:5::/48")),
     ("lan6", ("fe80::/10", "fc00::/7", "2001:db8:68::/64")),
-    ("lan4", ("192.168.68.0/24",)),
+    ("lan4", ("192.168.68.0/24", "192.168.1.0/24")),     # в таблице уже 192.168.68.0/24: состав — другой
     ("server4", ("198.51.100.20",)),
     ("tunnel_ssh4", ("10.9.1.7", "10.9.1.16/28")),
 ])
@@ -224,6 +224,12 @@ def test_a_set_takes_its_whole_composition_in_one_transaction(core_system, core_
     assert core_as("agent").call("fw.gw_set_put", name=name, elems=elems) is True
     assert gw.changes() == before + 1, "состав ушёл в ядро не одной транзакцией"
     assert _elems(gw, name) == sorted(str(ipaddress.ip_network(e, strict=False)) for e in elems)
+
+
+def test_the_service_adds_nothing_to_a_composition(core_system, core_as, gw):
+    """Состав `lan6` целиком даёт вызывающий: локальные диапазоны служба хоста сама не дописывает."""
+    assert core_as("agent").call("fw.gw_set_put", name="lan6", elems=("2001:db8:68::/64",)) is True
+    assert _elems(gw, "lan6") == ["2001:db8:68::/64"]
 
 
 def test_the_same_composition_in_another_spelling_touches_nothing(core_system, core_as, gw):

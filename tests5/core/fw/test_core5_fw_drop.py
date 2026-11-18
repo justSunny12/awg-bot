@@ -134,8 +134,9 @@ def test_live_without_the_table_is_empty(core_system, core_as, nft):
     assert agent.call("fw.drop_live") == ()
 
 
-@pytest.mark.parametrize("answer", [dict(out="not json\n"), dict(code=2, err="Error: Operation not permitted\n")],
-                         ids=["garbage", "refused"])
+@pytest.mark.parametrize("answer", [dict(out="not json\n"), dict(code=2, err="Error: Operation not permitted\n"),
+                                    dict(code=1, err="Error: Could not process rule: Operation not permitted\n")],
+                         ids=["garbage", "refused", "refused-code-1"])
 def test_live_that_cannot_be_read_is_failed_not_empty(core_system, core_as, answer):
     """«Не прочитать» — не «блокировок нет»: агент иначе ставил бы список заново, не видя отказа."""
     core_system.program("systemctl", out="")

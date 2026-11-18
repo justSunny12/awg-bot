@@ -32,6 +32,9 @@ class _Steps:
     def settle(self) -> None:
         self._step("settle")
 
+    def check(self) -> None:
+        self._step("check")
+
     def _step(self, name: str) -> None:
         self.done.append(name)
         if name == self.fail:
@@ -50,6 +53,28 @@ def test_a_failed_restore_is_a_log_line_and_settle_still_runs(caplog):
         assembly.start(core)
     assert core.done == ["restore", "settle"]
     assert any("restore" in r.getMessage() for r in caplog.records), caplog.text
+
+
+def test_a_tick_runs_check_and_a_failed_one_is_a_log_line(caplog):
+    core = _Steps(fail="check")
+    with caplog.at_level(logging.ERROR, logger="awgbot.core"):
+        assembly.tick(core)
+        assembly.tick(core)
+    assert core.done == ["check", "check"], "такт не исполнен или отказ первого остановил второй"
+    assert any("такт" in r.getMessage() for r in caplog.records), caplog.text
+
+
+def test_the_tick_fixture_runs_the_check_of_the_same_service(core_system, core_as, core_tick):
+    """Такт той же сборки, что у `core_as`: после принятого списка блокировок такт сверяет его
+    с ядром — читает набор программой `nft`; вызов операции сам такта не делает."""
+    core_system.program("nft", out="")
+    core_as("agent").call("fw.drop_put", addrs=("198.51.100.7",), gen=1)
+
+    def reads() -> int:
+        return sum(1 for c in core_system.calls("nft") if "list" in c.args)
+    before = reads()
+    core_tick()
+    assert reads() > before, "такт не сверил принятые блокировки с ядром"
 
 
 def test_the_lazy_core_starts_the_service_when_it_is_built(core_system, core_env):

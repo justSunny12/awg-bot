@@ -149,7 +149,10 @@ class Meter:
             return None
         if sp is None or sp.blocks <= 0:
             return None
-        return DiskUse(mount[:PATH], Bytes(sp.blocks * sp.frsize), Bytes((sp.blocks - sp.free) * sp.frsize))
+        # доступное — то, что видит непривилегированный процесс: резерв суперпользователя (обычно 5 %)
+        # в него не входит, поэтому занятое и доступное в сумме дают меньше «всего»
+        return DiskUse(mount[:PATH], Bytes(sp.blocks * sp.frsize), Bytes((sp.blocks - sp.free) * sp.frsize),
+                       Bytes(max(0, sp.avail) * sp.frsize))
 
     def _disks(self, mounts: list[tuple[str, str, str]]) -> tuple[DiskUse, ...]:
         seen: set[str] = set()

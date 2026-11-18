@@ -22,7 +22,7 @@ NetAny = Annotated[str, Max(49)]         # сеть или адрес (IPv4; д�
 PortOrNone = Annotated[int, Min(0), Max(65535)]   # порт; 0 — нет
 Phase = Literal["", "idle", "taking", "serving", "relay"]   # состояние гостевой зоны резерва
 # наборы таблицы хоста, которые читаются по имени
-HostSet = Literal["ssh_allow4", "ssh_allow6", "tunnel_nets4", "admin4", "link_peers4", "tg_pool4", "tg_seen4", "tg_out4"]
+HostSet = Literal["ssh_allow4", "ssh_allow6", "tunnel_nets4", "tunnel_admin4", "link_peers4", "tg_pool4", "tg_seen4", "tg_out4"]
 Nets = Annotated[tuple[NetAny, ...], Max(HOST_NETS)]
 Addrs = Annotated[tuple[Addr4, ...], Max(HOST_NETS)]
 Ifs = Annotated[tuple[IfName, ...], Max(HOST_IFS)]

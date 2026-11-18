@@ -101,9 +101,11 @@ class Desired:
         found = (p.name[:-5] for p in self._root.glob("*.json"))
         return tuple(sorted(name for name in found if _NAME.fullmatch(name) is not None))
 
-    def get(self, resource: str) -> Image | None:
+    def get(self, resource: str, *, strict: bool = False) -> Image | None:
         """Принятый образ ресурса; нет файла или он не читается — образа нет
-        (следующая команда с полным образом применит его заново)."""
+        (следующая команда с полным образом применит его заново). `strict` — для чтения,
+        которое отдаёт образ наружу: файл есть, а не читается — исключение чтения наружу
+        (`OSError`, `ValueError` и подобные), «не прочитать» — не «нет»."""
         path = self._path(resource)
         if path is None:
             with self._guard:
@@ -121,6 +123,8 @@ class Desired:
         except FileNotFoundError:
             return None
         except (OSError, ValueError, KeyError, TypeError, RecursionError) as e:
+            if strict:
+                raise
             log.error("принятый образ %s не читается (%s): считается отсутствующим", resource, type(e).__name__)
             return None
 

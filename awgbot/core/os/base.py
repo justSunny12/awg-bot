@@ -44,6 +44,9 @@ class Paths:
     dnsmasq_conf: str = "/etc/dnsmasq.d/awgbot-routing.conf"   # файл списков доменов резолвера пользователей
     dnsmasq_unit: str = "dnsmasq"                     # служба резолвера пользователей
     dns_reload: DnsReload = "unit"                    # списки резолвера: юнитом systemd / наблюдением за файлом (зона)
+    # каталог, куда юнит перезапуска резолвера зоны кладёт отметку применённых списков (`dns_reload="watch"`);
+    # у службы хоста сервера отметки нет
+    dns_applied: str | None = None
     awg_bot: str = AWG_BOT                            # установщик поставки (помощник хоста)
     open_dir: str = "/run/awg-core/rsvopen"           # вход процесса открытия резерва: каталог рядом с сокетом, в памяти
     agent_conf: str = "/etc/awg-bot/agent"            # настройки части агента

@@ -9,7 +9,9 @@
 - резолвер администратора: каталог `ADMIN_DIR`, конфиг `ADMIN_CONF` (`listen-address=…`,
   `server=…`), служба `ADMIN_UNIT`, скрипт `awg-admin-dns-setup.sh`; файл записей —
   тесты его не называют, а находят как новый или изменённый файл под `ADMIN_DIR` и `/etc`;
-- вопросы своему резолверу — программа `dig`, обзор mDNS — `avahi-browse` (вывод `-p`).
+- вопросы своему резолверу — программа `dig`, обзор mDNS — `avahi-browse` (вывод `-p` без
+  поиска по базе имён, `-k`, как в 4.2: тип сервиса в строке — как объявлен, `_smb._tcp`;
+  `SMB_TYPE`).
 """
 from __future__ import annotations
 
@@ -26,6 +28,7 @@ ADMIN_UNIT = "awgbot-admin-dns"
 ADMIN_SCRIPT = "awg-admin-dns-setup.sh"
 DIG = "dig"
 AVAHI = "avahi-browse"
+SMB_TYPE = "_smb._tcp"                         # тип сервиса в строке обзора (`-k`: без перевода словами базы)
 
 
 def service(system: Any, state: str | None) -> None:
@@ -41,4 +44,4 @@ def service(system: Any, state: str | None) -> None:
 
 
 __all__ = ["INTERCEPT", "INTERCEPT_SCRIPT", "DEPLOYED_UNIT", "USERS_CONF", "USERS_SCRIPT", "ADMIN_DIR", "ADMIN_CONF",
-           "ADMIN_UNIT", "ADMIN_SCRIPT", "DIG", "AVAHI", "service"]
+           "ADMIN_UNIT", "ADMIN_SCRIPT", "DIG", "AVAHI", "SMB_TYPE", "service"]

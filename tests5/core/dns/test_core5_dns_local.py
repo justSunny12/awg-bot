@@ -15,15 +15,15 @@ import pytest
 from awgbot.core.dns import model as M
 from awgbot.core.dns.model import MDNS_FOUND, MdnsFound, Upstream
 
-from tests5.core.dns._make import AVAHI, DIG
+from tests5.core.dns._make import AVAHI, DIG, SMB_TYPE
 from tests5.kit.core import outcome
 
 STATS = '"10.9.1.1#53 1234 5"\n"192.0.2.53#53 7 7"\n'
-SMB = ("+;br0;IPv4;NASPi5;Microsoft Windows Network;local\n"
-       "=;br0;IPv4;NASPi5;Microsoft Windows Network;local;naspi5.local;192.168.68.10;445;\n"
-       "=;br0;IPv6;NASPi5;Microsoft Windows Network;local;naspi5.local;fe80::1;445;\n"
-       "=;br0;IPv4;NASPi5;Microsoft Windows Network;local;naspi5.local;192.168.68.10;445;\n"
-       "=;br0;IPv4;Backup;Microsoft Windows Network;local;backup.local;192.168.68.20;445;\n")
+SMB = (f"+;br0;IPv4;NASPi5;{SMB_TYPE};local\n"
+       f"=;br0;IPv4;NASPi5;{SMB_TYPE};local;naspi5.local;192.168.68.10;445;\n"
+       f"=;br0;IPv6;NASPi5;{SMB_TYPE};local;naspi5.local;fe80::1;445;\n"
+       f"=;br0;IPv4;NASPi5;{SMB_TYPE};local;naspi5.local;192.168.68.10;445;\n"
+       f"=;br0;IPv4;Backup;{SMB_TYPE};local;backup.local;192.168.68.20;445;\n")
 
 
 # ── query_local ──────────────────────────────────────────────────────────────
@@ -96,7 +96,7 @@ def test_browse_gives_ipv4_records_without_repeats(core_system, core_as):
 
 
 def test_browse_answers_at_most_its_limit_in_the_program_s_order(core_system, core_as):
-    lines = "".join(f"=;br0;IPv4;S{i};Microsoft Windows Network;local;s{i}.local;10.0.{i // 256}.{i % 256};445;\n"
+    lines = "".join(f"=;br0;IPv4;S{i};{SMB_TYPE};local;s{i}.local;10.0.{i // 256}.{i % 256};445;\n"
                     for i in range(MDNS_FOUND + 10))
     core_system.program(AVAHI, out=lines)
     got = core_as("agent").call("dns.mdns_browse", service="_smb._tcp")

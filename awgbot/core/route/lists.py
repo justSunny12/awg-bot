@@ -35,7 +35,7 @@ from awgbot.common import timeouts
 from awgbot.core.desired import Desired
 from awgbot.core.guest import DnsReload
 from awgbot.core.os.gate import Gate
-from awgbot.core.os.host import Done, Host, read_failed, tail
+from awgbot.core.os.host import Done, Host, read_failed, tail, write_failed
 from awgbot.core.route import table
 from awgbot.core.route._res import CONF_DIR, FAMILY, PINNED, TABLE
 from awgbot.core.route.model import DOMAINS, DomainList
@@ -77,9 +77,10 @@ def set_ref(name: str) -> str:
 
 
 def body_of(lists: Sequence[DomainList]) -> list[list[object]]:
-    """Образ списков: `[[набор, [домены по алфавиту без повторов]], …]` в порядке
-    команды. Имя набора или домен не по форме, набор назван дважды — `invalid`;
-    доменов больше предела — `limit`."""
+    """Образ списков: `[[набор, [домены по алфавиту без повторов]], …]` по имени набора —
+    те же списки в другом порядке команды — тот же образ (резолвер не трогается). Имя
+    набора или домен не по форме, набор назван дважды — `invalid`; доменов больше предела
+    — `limit`."""
     seen: set[str] = set()
     out: list[list[object]] = []
     total = 0
@@ -94,7 +95,7 @@ def body_of(lists: Sequence[DomainList]) -> list[list[object]]:
         out.append([item.name, domains])
     if total > DOMAINS:
         raise ApiError("limit", {"why": "domains", "max": DOMAINS})
-    return out
+    return sorted(out, key=lambda item: str(item[0]))
 
 
 def render(body: Sequence[Sequence[object]]) -> str:
@@ -190,7 +191,10 @@ class Lists:
         old = self._read()
         if old == text:
             return                                   # рестарт без смены содержимого только уронил бы кэш имён
-        self._host.write(self._conf, text.encode("utf-8"), mode=0o644)
+        try:
+            self._host.write(self._conf, text.encode("utf-8"), mode=0o644)
+        except OSError as e:
+            raise write_failed(self._conf, e) from None
         try:
             in_dir = os.path.dirname(self._conf) == CONF_DIR
             # файл в каталоге резолвера проверяется вместе с каталогом: голая проверка каталог не читает
