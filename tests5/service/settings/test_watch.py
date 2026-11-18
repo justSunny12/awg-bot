@@ -115,3 +115,30 @@ def test_a_fixed_hand_edit_takes_back_what_was_said_about_the_refused_value(tmp_
     assert st.wait_changed(MON.key)
     assert [t for t, _ in st.events.withdrawn] == ["settings_refused"], "сказанное о непринятом не снято"
     assert st.api.get([MON.key])[0].refused is False
+
+
+def test_reading_a_settings_file_is_not_an_edit():
+    """Наблюдатель ядра системы сообщает и об открытии файла на чтение, и о закрытии без записи. Сверка сама
+    читает файлы настроек: приняв чтение за правку, она запускала бы себя снова и снова — разбор всех файлов
+    раз в секунду без конца и повтор слова о непринятом значении администратору. Событий чтения на этой
+    машине наблюдатель может не давать вовсе, поэтому получателю они подаются прямо."""
+    from watchdog import events as wd
+
+    from awgbot.agent.settings import _watch
+
+    class Seen:
+        def __init__(self) -> None:
+            self.paths: list[str] = []
+
+        def poke(self, path: str) -> None:
+            self.paths.append(path)
+
+    seen = Seen()
+    handler = _watch._Handler(seen)   # type: ignore[arg-type]
+    for event in (wd.FileOpenedEvent("/x/a.yaml"), wd.FileClosedNoWriteEvent("/x/a.yaml")):
+        handler.dispatch(event)
+    assert seen.paths == [], "чтение файла настроек принято за правку"
+    for event in (wd.FileModifiedEvent("/x/a.yaml"), wd.FileClosedEvent("/x/a.yaml"), wd.FileCreatedEvent("/x/a.yaml"),
+                  wd.FileDeletedEvent("/x/a.yaml"), wd.FileMovedEvent("/x/b.tmp", "/x/a.yaml")):
+        handler.dispatch(event)
+    assert seen.paths.count("/x/a.yaml") == 5, "правка файла настроек не дошла до сверки"

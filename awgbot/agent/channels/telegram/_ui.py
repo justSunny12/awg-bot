@@ -97,6 +97,13 @@ class Parts:
         print = Print(hashlib.sha256(data).hexdigest()[:PRINT_LEN])
         got = UiPart(scope=scope, print=print)
         if self._import(data, scope):
+            # бот взял часть сразу: прежние ждущие части того же вида сняты — иначе после перезапуска бот
+            # накатил бы более старую поверх этой
+            old = [p for p in self._parts() if p.scope == scope]
+            if old:
+                self._keep([p for p in self._parts() if p.scope != scope])
+                for p in old:
+                    self._unlink(p.print)
             return got
         if self._root is None:
             raise ApiError("failed", {"why": NO_PART})

@@ -80,6 +80,10 @@ class Watch:
                 self._timer = None
 
 
+# виды событий наблюдателя, которые значат правку файла (имена — как их называет библиотека наблюдателя)
+_CHANGES: Final = frozenset({"modified", "created", "moved", "deleted", "attrib", "closed"})
+
+
 class _Handler:
     """Получатель событий наблюдателя: исполнитель зовёт `dispatch(event)` у любого объекта
     (композиция вместо наследника класса библиотеки)."""
@@ -89,6 +93,10 @@ class _Handler:
 
     def dispatch(self, event: Any) -> None:
         if getattr(event, "is_directory", False):
+            return
+        if getattr(event, "event_type", "") not in _CHANGES:
+            # открытие и закрытие без записи — чтение, а не правка: сверка сама читает файлы, и событие чтения
+            # запускало бы следующую сверку без конца
             return
         for path in (getattr(event, "src_path", ""), getattr(event, "dest_path", "")):
             self._watch.poke(path.decode() if isinstance(path, bytes) else str(path or ""))

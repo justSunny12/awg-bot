@@ -79,6 +79,22 @@ def test_with_a_bot_a_ui_part_is_handed_to_it_at_once(tmp_path):
     assert [c["scope"] for c in ui.calls_of("ui_import")] == ["menus"], "часть не отдана боту на связи"
 
 
+def test_a_part_the_bot_took_at_once_drops_the_older_waiting_one_of_its_scope(tmp_path):
+    """Бот не взял первую часть (отказал), она ждёт; вторую того же вида взял сразу — первая больше не ждёт:
+    иначе после перезапуска бот накатил бы более старое состояние интерфейса поверх нового."""
+    ui = fake(telegram_api.Ui)
+    ui.raises("ui_import", ApiError("unavailable", {"why": "DUMMY"}))
+    st = _make.stand_tg(tmp_path, ui=ui)
+    first = st.api.ui_put("all", _part(tmp_path, b"DUMMY-first"))
+    assert st.api.ui_pending() == first
+    ui.reset("ui_import").answer("ui_import", UiLoaded(menus=0, marks=0, snaps=1, why=""))
+    st.api.ui_put("all", _part(tmp_path, b"DUMMY-second-part"))
+    assert st.api.ui_pending() is None, "прежняя часть осталась ждать после принятой ботом новой"
+    with pytest.raises(ApiError) as e:
+        st.api.ui_take(first.print)
+    assert e.value.data.get("why") == "no_part"
+
+
 def test_without_a_bot_the_ticks_are_not_failures(tmp_path):
     st = _make.stand_tg(tmp_path)
     for name in st.sched.jobs:
