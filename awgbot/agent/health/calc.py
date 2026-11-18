@@ -21,7 +21,8 @@ def load(value: float | None) -> Load | None:
     if value is None:
         return None
     shown: Percent = min(100, max(0, int(f"{value:.0f}")))
-    return Load(shown=shown, centi=min(10_000, max(0, int(value * 100))))
+    # процент уже округлён до десятых: `int(79.6 * 100)` в двоичной дроби — 7959, отсюда round
+    return Load(shown=shown, centi=min(10_000, max(0, int(round(value * 100)))))
 
 
 def cpu(before: CpuTicks, after: CpuTicks) -> Load | None:

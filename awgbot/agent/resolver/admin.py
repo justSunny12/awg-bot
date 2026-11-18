@@ -82,8 +82,8 @@ class AdminDns:
         return True
 
     def records_put(self, records: list[Record], nets: list[Net4], digest: Digest) -> bool:
-        if self._installed() is False:
-            raise ApiError("failed", {"why": NOT_INSTALLED})
+        # резолвера нет — это скажет сама служба хоста (`unavailable{why: admin_dns}`): лишнее чтение
+        # состояния перед записью ничего не добавляет
         services = [SmbService(name=r.name, host=r.host, addr=r.addr, port=r.port) for r in records]
         try:
             return self._host.records_put(services, [str(n) for n in nets], str(digest))

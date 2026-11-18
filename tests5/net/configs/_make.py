@@ -25,7 +25,7 @@ from awgbot.agent.devices.model import Secret
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.peers.model import Iface, Opt, Params
 from awgbot.agent.resolver import api as resolver_api
-from awgbot.agent.resolver.model import Admin
+from awgbot.agent.resolver.model import Admin, Dns
 from awgbot.agent.users import api as users_api
 from awgbot.agent.users.model import Profile
 from tests5.kit import FakeClock, Stand, bound, fake, stand
@@ -45,8 +45,9 @@ OPTS = (Opt("Jc", "4"), Opt("Jmin", "10"), Opt("Jmax", "50"), Opt("H1", "11"), O
 
 def secret(device: int = 5, *, address: str = "10.8.1.5", iface: str = MAIN, profile: int = 2,
            gateway: bool = False, keyed: bool = True) -> Secret:
+    # общий ключ записи устройства нарочно не тот, что у интерфейса: в конфиг идёт ключ интерфейса пира
     return Secret(device=device, private_key=key(0xC0 + device) if keyed else None, public_key=key(0x40 + device),
-                  preshared_key=PSK, address=address, iface=iface, profile=profile, gateway=gateway)
+                  preshared_key=key(0x99), address=address, iface=iface, profile=profile, gateway=gateway)
 
 
 def a_profile(pid: int = 2, *, admin: bool = False) -> Profile:
@@ -70,7 +71,7 @@ class Ports:
                                      Iface(name=MOVING, role="moving", subnet="10.8.2.0/24", port=51821,
                                            declared=None)])
         self.resolver = fake(resolver_api.Api)
-        self.resolver.answer_with("dns_for", lambda iface: ("1.1.1.1", "1.0.0.1"))
+        self.resolver.answer_with("dns_for", lambda iface: Dns(dns1="1.1.1.1", dns2="1.0.0.1"))
         self.resolver.answer("admin", Admin(addr=ADMIN_DNS, installed=True, serving=True))
         self.lan = fake(configs_api.Lan)
         self.lan.answer("nets", ["10.88.0.0/16"])
@@ -92,6 +93,7 @@ def configs_stand(tmp_path: str | Path, *, ports: Ports | None = None, settings:
         ports.users.reset("get").answer_with(
             "get", lambda profile: a_profile(profile, admin=profile == admin_profile))
     conf = {"app.network.server_host": HOST, **(settings or {})}
+    Path(tmp_path).mkdir(parents=True, exist_ok=True)          # стенды одного теста — в своих подкаталогах
     st = stand(configs_build.build, "configs", tmp_path, role=role, settings=conf, clock=clock,  # type: ignore[arg-type]
                devices=ports.devices, users=ports.users, peers=ports.peers, resolver=ports.resolver,
                lan=bound(ports.lan, "configs.lan"), generation=bound(ports.generation, "configs.generation"))

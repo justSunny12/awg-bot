@@ -35,14 +35,23 @@ def _stand(tmp_path, readings, *, streak=1, role="server", **settings):
 
 
 def test_the_first_reading_of_the_process_is_a_warmup_and_moves_no_series(tmp_path):
-    """Первый замер процесса серий не двигает: загрузку процессора не с чем сравнить."""
-    st = _stand(tmp_path, _make.loads(95))
+    """Первый замер процесса серий не двигает: загрузку процессора не с чем сравнить (первый такт — два чтения
+    с окном)."""
+    st = _stand(tmp_path, _make.loads(95, 95))
     st.tick(TICK)
     assert st.events.kinds() == [], "тревога с первого замера процесса"
 
 
+def test_without_processor_ticks_the_first_tick_is_no_warmup(tmp_path):
+    """Прогрев — такт, давший загрузку процессора: без тиков процессора серии памяти и диска идут с первого такта,
+    иначе на хосте без тиков они не пошли бы никогда."""
+    st = _stand(tmp_path, [_make.metrics(cpu=None, ram=(10_000, 500), data=(1000, 10))])
+    st.tick(TICK)
+    assert st.events.kinds() == [(HIGH, "ram")], "без процессора первый такт посчитан прогревом"
+
+
 def test_a_streak_of_high_readings_raises_one_alarm_per_resource(tmp_path):
-    st = _stand(tmp_path, _make.loads(*[95] * 3), streak=2)
+    st = _stand(tmp_path, _make.loads(*[95] * 4), streak=2)           # первый такт — два чтения
     _ticks(st, 2)
     assert st.events.kinds() == [], "тревога раньше длины серии"
     st.tick(TICK)

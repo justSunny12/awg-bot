@@ -16,6 +16,7 @@ from awgbot.core.iface.model import Defined, Peer
 from awgbot.core.job.model import Job, Started
 from awgbot.core.model import Ran
 from awgbot.proto.errors import ApiError
+from tests5.kit import refused
 
 from . import _make
 from ._make import MAIN, MOVING, Dev
@@ -83,10 +84,9 @@ def test_a_refused_define_job_is_failed_script_with_its_words(tmp_path):
 def test_a_busy_define_is_the_host_refusal_as_it_is(tmp_path):
     st, ports = _two(tmp_path)
     ports.scene.host.refuse("iface.define", "busy", why="job")
-    with pytest.raises(ApiError) as e:
-        st.api.iface_define(MOVING, "10.8.2", None)
-    assert e.value.name == "unavailable"
-    assert (e.value.data.get("via"), e.value.data.get("code"), e.value.data.get("why")) == ("core", "busy", "job")
+    e = refused(st.api.iface_define, MOVING, "10.8.2", None)
+    assert e.name == "unavailable"
+    assert (e.data.get("via"), e.data.get("code"), e.data.get("why")) == ("core", "busy", "job")
 
 
 def test_promote_writes_its_own_settings_with_the_port_from_the_conf(tmp_path):
@@ -113,9 +113,8 @@ def test_promote_with_the_port_unread_writes_nothing(tmp_path):
     st.api.iface_define(MOVING, "10.8.2", 51821)
     ports.scene.refuse("iface.params", "failed", "read")
     ports.scene.refuse("iface.heads", "failed", "read")
-    with pytest.raises(ApiError) as e:
-        st.api.iface_promote(MOVING)
-    assert e.value.name == "unavailable" and e.value.data.get("via") == "core"
+    e = refused(st.api.iface_promote, MOVING)
+    assert e.name == "unavailable" and e.data.get("via") == "core"
     assert (st.conf.get(peers_model.AWG_INTERFACE), st.conf.get(peers_model.SERVER_PORT)) == ("awg0", 0), \
         "финал переезда записал ключи без прочитанного порта"
 
@@ -224,15 +223,13 @@ def test_ifaces_names_the_declared_port_beside_the_conf_one(tmp_path):
 def test_heads_refused_is_a_refusal_not_a_short_list(tmp_path):
     st, ports = _make.peers_stand(tmp_path)
     ports.scene.refuse("iface.heads", "failed", "read")
-    with pytest.raises(ApiError) as e:
-        st.api.heads()
-    assert e.value.name == "unavailable" and (e.value.data.get("code"), e.value.data.get("why")) == ("failed", "read")
+    e = refused(st.api.heads)
+    assert e.name == "unavailable" and (e.data.get("code"), e.data.get("why")) == ("failed", "read")
 
 
 def test_show_of_an_interface_not_in_the_kernel_is_a_refusal_not_no_peers(tmp_path):
     st, _ = _make.peers_stand(tmp_path, _make.main_box(up=False))
-    with pytest.raises(ApiError):
-        st.api.show(MAIN)
+    refused(st.api.show, MAIN)
 
 
 def test_link_allowed_put_without_a_peer_is_failed_no_peer(tmp_path):

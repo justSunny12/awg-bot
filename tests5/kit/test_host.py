@@ -14,7 +14,8 @@ from awgbot.core.host import api as host_api
 from awgbot.core.job import api as job_api
 from awgbot.core.job.model import Job
 from awgbot.core.model import Ran
-from tests5.kit import FakeHost, Unprogrammed
+from awgbot.proto.errors import ApiError
+from tests5.kit import FakeHost, Unprogrammed, refused
 
 JOB = "DUMMY0123456789a"
 
@@ -88,3 +89,35 @@ def test_the_long_read_connection_is_told_apart():
     host.waiting("job", job_api.Api).wait(JOB, 10)
     host.of("job", job_api.Api).wait(JOB, 10)
     assert host.long_reads == ["job.wait"], "длинное чтение не отличено от обычного вызова"
+
+
+def test_reset_forgets_the_outcomes_of_one_operation_and_keeps_the_journal():
+    """Сценарий «служба хоста ответила, затем отказала»: без `reset` новый исход встал бы в очередь за прежним."""
+    host = FakeHost()
+    host.answer("host.sshd_listening", (22,))
+    side = host.of("host", host_api.Api)
+    assert side.sshd_listening() == (22,)
+    host.reset("host.sshd_listening").refuse("host.sshd_listening", "failed", why="exit")
+    with pytest.raises(HostRefused):
+        side.sshd_listening()
+    host.reset("host.sshd_listening")
+    with pytest.raises(Unprogrammed):
+        side.sshd_listening()
+    assert host.ops() == ["host.sshd_listening"] * 3, "журнал вызовов забыт вместе с исходами"
+    with pytest.raises(AttributeError):
+        host.reset("host.reboot")
+
+
+def test_refused_is_the_refusal_the_client_gets():
+    """Тело отпустило отказ службы хоста — клиент получает его формой хука диспетчера, а не исключение стороны
+    хоста; отказ тела — как есть; операция, которая не отказала, — провал теста, а не «пустой отказ»."""
+    host = FakeHost().refuse("host.port_busy", "failed", why="exit", detail="DUMMY")
+    err = refused(host.of("host", host_api.Api).port_busy, 22)
+    assert (err.name, err.data) == ("unavailable", {"via": "core", "op": "host.port_busy", "code": "failed",
+                                                    "why": "exit", "detail": "DUMMY"})
+
+    def own() -> None:
+        raise ApiError("failed", {"why": "DUMMY"})
+    assert refused(own).data == {"why": "DUMMY"}
+    with pytest.raises(AssertionError, match="не отказала"):
+        refused(lambda: None)

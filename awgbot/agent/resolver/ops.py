@@ -11,7 +11,7 @@ from typing import Final
 
 from awgbot.agent.resolver import _common
 from awgbot.agent.resolver.admin import AdminDns
-from awgbot.agent.resolver.model import Admin, Decision, Digest, Records, Users
+from awgbot.agent.resolver.model import Admin, Decision, Digest, Dns, Records, Users
 from awgbot.agent.resolver.users import UsersDns
 from awgbot.proto.types import Addr4, IfName, Net4
 
@@ -33,7 +33,7 @@ class Resolver:
     def users(self) -> Users:
         return self._users.users()
 
-    def dns_for(self, iface: IfName) -> tuple[Addr4, Addr4]:
+    def dns_for(self, iface: IfName) -> Dns:
         return self._users.dns_for(iface)
 
     def offer_due(self) -> bool:

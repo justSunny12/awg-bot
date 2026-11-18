@@ -10,6 +10,7 @@ from __future__ import annotations
 import pytest
 
 from awgbot.agent.resolver import model as resolver_model
+from awgbot.agent.resolver.model import Dns
 from awgbot.core.model import Ran
 from awgbot.proto.errors import ApiError
 from tests5.kit import FakeHost
@@ -76,14 +77,24 @@ def test_twins_get_the_own_resolver_when_already_private_or_decided(tmp_path):
 
 def test_dns_for_the_main_interface_are_the_given_addresses(tmp_path):
     st = _make.resolver_stand(tmp_path, moving=True)
-    assert st.api.dns_for(MAIN) == ("1.1.1.1", "1.0.0.1")
-    assert st.api.dns_for(MOVING) == ("1.1.1.1", "1.0.0.1"), "двойникам без своего резолвера — не выдаваемые"
+    assert st.api.dns_for(MAIN) == Dns(dns1="1.1.1.1", dns2="1.0.0.1")
+    assert st.api.dns_for(MOVING) == Dns(dns1="1.1.1.1", dns2="1.0.0.1"), \
+        "двойникам без своего резолвера — не выдаваемые"
 
 
 def test_dns_for_twins_is_their_resolver_in_both_fields_once_assigned(tmp_path):
     st = _make.resolver_stand(tmp_path, moving=True, settings=_make.private(**{"app.awg.migration_dns": TWIN}))
-    assert st.api.dns_for(MOVING) == (TWIN, TWIN), "двойнику — не резолвер новой подсети в оба поля"
-    assert st.api.dns_for(MAIN) == (OWN, OWN)
+    assert st.api.dns_for(MOVING) == Dns(dns1=TWIN, dns2=TWIN), "двойнику — не резолвер новой подсети в оба поля"
+    assert st.api.dns_for(MAIN) == Dns(dns1=OWN, dns2=OWN)
+
+
+def test_an_empty_second_address_is_none_and_the_mode_is_public(tmp_path):
+    """Второй адрес может остаться пустым (запись первого не прошла, а второго до правки не было): ответ провода
+    называет это `None`, а не пустым адресом; резолвер с одним своим адресом — не «свой» (пустое поле не на хосте)."""
+    st = _make.resolver_stand(tmp_path, settings={"app.client_config.dns1": OWN, "app.client_config.dns2": ""})
+    assert st.api.dns_for(MAIN) == Dns(dns1=OWN, dns2=None)
+    assert resolver_model.DNS2.limits.form == "ip_or_empty"
+    assert st.built.setting_checks["app.client_config.dns2"]("") == "", "пустой второй адрес отвергнут проверкой"
 
 
 # ── окно переезда ────────────────────────────────────────────────────────────

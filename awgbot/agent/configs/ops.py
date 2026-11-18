@@ -79,10 +79,11 @@ class Configs:
         return dns, [str(n) for n in self._lan.get().nets()]
 
     def _site(self, iface: IfName) -> Site:
-        dns1, dns2 = self._resolver.dns_for(iface)
+        dns = self._resolver.dns_for(iface)
         protocol = self._generation.get().protocol_id(iface) or str(self._conf.get(PROTOCOL_ID))
         return Site(host=str(self._conf.get(SERVER_HOST) or ""), server_name=str(self._conf.get(SERVER_NAME) or ""),
-                    dns1=str(dns1), dns2=str(dns2), mtu=str(self._conf.get(MTU)),
+                    # пустой второй адрес — пустым полем, как печатал выпуск 4.2 («DNS = a, »)
+                    dns1=str(dns.dns1), dns2=str(dns.dns2 or ""), mtu=str(self._conf.get(MTU)),
                     keepalive=str(self._conf.get(KEEPALIVE)), allowed_ips=str(self._conf.get(ALLOWED_IPS)),
                     protocol_id=protocol)
 

@@ -16,7 +16,7 @@ from .clock import T0, FakeClock
 from .conf import DictConf
 from .db import kernel_db, module_def
 from .events import Catalog, Emitted, EventLog, Signalled, owner_of
-from .host import FakeHost
+from .host import FakeHost, refused
 from .neighbour import Fake, fake
 from .sched import ManualSched
 from .script import Call, Unprogrammed
@@ -24,4 +24,4 @@ from .stand import Stand, bound, plugged, stand, unbound
 
 __all__ = ["Call", "Catalog", "DictConf", "Emitted", "EventLog", "Fake", "FakeClock", "FakeHost", "ManualSched",
            "Signalled", "Stand", "T0", "Unprogrammed", "bound", "fake", "kernel_db", "module_def", "owner_of",
-           "plugged", "stand", "unbound"]
+           "plugged", "refused", "stand", "unbound"]

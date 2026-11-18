@@ -15,9 +15,8 @@ from awgbot.core.host.model import AwgModule as HostAwgModule
 from awgbot.core.host.model import Boot as HostBoot
 from awgbot.core.host.model import DiskUse, Kernels
 from awgbot.proto.errors import ApiError
-from tests5.kit import FakeHost
+from tests5.kit import FakeHost, refused
 from tests5.kit.clock import T0
-from tests5.net._host import reset
 
 from . import _make
 
@@ -25,9 +24,9 @@ AT = T0.isoformat(timespec="seconds")
 REBOOTED = "evt_health_host_rebooted"
 
 
-def _unavailable(e: pytest.ExceptionInfo[ApiError], op: str) -> None:
-    assert e.value.name == "unavailable", "отказ службы хоста не общей формы"
-    assert (e.value.data.get("via"), e.value.data.get("op")) == ("core", op), "отказ не называет операцию хоста"
+def _unavailable(e: ApiError, op: str) -> None:
+    assert e.name == "unavailable", "отказ службы хоста не общей формы"
+    assert (e.data.get("via"), e.data.get("op")) == ("core", op), "отказ не называет операцию хоста"
 
 
 # ── загрузка ─────────────────────────────────────────────────────────────────
@@ -43,10 +42,9 @@ def test_boot_is_read_once_per_process(tmp_path):
 def test_an_unread_boot_is_the_host_refusal_as_it_is(tmp_path):
     host = FakeHost().refuse("host.boot", "failed", why="read")
     st = _make.health_stand(tmp_path, host=host)
-    with pytest.raises(ApiError) as e:
-        st.api.boot()
+    e = refused(st.api.boot)
     _unavailable(e, "host.boot")
-    assert e.value.data.get("why") == "read"
+    assert e.data.get("why") == "read"
 
 
 def _boot_step(st):
@@ -78,7 +76,7 @@ def test_a_new_boot_is_a_reboot_told_once_with_the_role_variant(tmp_path):
     host.answer("host.metrics", _make.metrics())
     st = _make.health_stand(tmp_path, host=host)
     _boot_step(st)
-    reset(host, "host.boot")
+    host.reset("host.boot")
     host.answer("host.boot", HostBoot(id="DUMMY-boot-2", at=AT))
     again = _make.rebuild(st)
     for step in again.starts:
@@ -95,7 +93,7 @@ def test_on_the_gateway_the_reboot_is_its_variant(tmp_path):
     host.answer("host.metrics", _make.metrics())
     st = _make.health_stand(tmp_path, host=host, role="gateway")
     _boot_step(st)
-    reset(host, "host.boot")
+    host.reset("host.boot")
     host.answer("host.boot", HostBoot(id="DUMMY-boot-2", at=AT))
     for step in _make.rebuild(st).starts:
         step.run()
@@ -143,11 +141,9 @@ def test_a_refused_measure_is_the_common_form_and_the_last_reading_stays(tmp_pat
     host.answer("host.metrics", _make.metrics(cpu=(100, 1000)))
     st = _make.health_stand(tmp_path, host=host)
     first = st.api.measure()
-    reset(host, "host.metrics")
+    host.reset("host.metrics")
     host.refuse("host.metrics", "failed", why="read")
-    with pytest.raises(ApiError) as e:
-        st.api.measure()
-    _unavailable(e, "host.metrics")
+    _unavailable(refused(st.api.measure), "host.metrics")
     assert st.api.resources() == first, "отказ замера стёр прежний замер"
 
 
@@ -188,9 +184,9 @@ def test_no_awg_module_is_two_empty_strings(tmp_path):
 
 # ── железо шлюза ─────────────────────────────────────────────────────────────
 
-def _hw_host(*, smart="OK", throttled=0x50005, kernels=None):
+def _hw_host(*, smart="OK", throttled=0x50005, kernels=None, root_dev="/dev/sda"):
     host = FakeHost()
-    host.answer("host.metrics", _make.metrics(temp_mc=61_500, board=True, root_dev="/dev/mmcblk0"))
+    host.answer("host.metrics", _make.metrics(temp_mc=61_500, board=True, root_dev=root_dev))
     host.answer("host.throttled", throttled)
     host.answer("host.smart", smart)
     host.answer("host.kernels", kernels or _make.kernels(3, ()))
@@ -204,7 +200,14 @@ def test_hardware_names_temperature_power_smart_and_kernels(tmp_path):
     hw = st.api.hardware()
     assert (hw.temp_mc, hw.throttled, hw.smart, hw.board) == (61_500, 0x50005, "fail", True)
     assert (hw.kernels_total, hw.kernels_missing, hw.missing_names) == (4, 2, names), "ядра без модуля названы не те"
-    assert host.calls_of("host.smart") == [{"dev": "/dev/mmcblk0"}], "SMART спрошен не у корневого носителя"
+    assert host.calls_of("host.smart") == [{"dev": "/dev/sda"}], "SMART спрошен не у корневого носителя"
+
+
+def test_a_memory_card_is_not_asked_for_smart(tmp_path):
+    """Карта памяти SMART не отдаёт: спрашивать её незачем, а «не смотрели» — не «здоров»."""
+    host = _hw_host(root_dev="/dev/mmcblk0")
+    hw = _make.health_stand(tmp_path, host=host, role="gateway").api.hardware()
+    assert hw.smart is None and host.calls_of("host.smart") == [], "SMART спрошен у карты памяти"
 
 
 def test_hardware_names_at_most_sixteen_kernels_and_counts_all(tmp_path):
@@ -217,9 +220,9 @@ def test_hardware_names_at_most_sixteen_kernels_and_counts_all(tmp_path):
 
 def test_one_unread_part_of_the_hardware_is_none_in_its_field_only(tmp_path):
     host = _hw_host()
-    reset(host, "host.kernels")
+    host.reset("host.kernels")
     host.refuse("host.kernels", "failed", why="read")
-    reset(host, "host.smart")
+    host.reset("host.smart")
     host.answer("host.smart", None)
     hw = _make.health_stand(tmp_path, host=host, role="gateway").api.hardware()
     assert (hw.kernels_total, hw.kernels_missing, hw.missing_names) == (None, None, ()), \

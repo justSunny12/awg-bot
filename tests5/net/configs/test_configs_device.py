@@ -13,7 +13,7 @@ import json
 import pytest
 
 from awgbot.agent.configs import model as configs_model
-from awgbot.agent.resolver.model import Admin
+from awgbot.agent.resolver.model import Admin, Dns
 from awgbot.proto.errors import ApiError
 
 from . import _make
@@ -47,6 +47,19 @@ def test_the_config_carries_the_device_keys_and_the_interface_of_its_peer(tmp_pa
     assert _make.lines(c, "Jc") == ["4"] and _make.lines(c, "I1") == ["<r 2>"]
 
 
+def test_an_empty_second_dns_is_an_empty_field_as_before(tmp_path):
+    """Второй адрес DNS пуст — строка `DNS` и поле `dns2` ссылки остаются с пустым вторым полем, как выдавал
+    выпуск 4.2: формы конфига на руках у людей это не меняет."""
+    ports = _make.Ports().device(_make.secret())
+    ports.resolver.reset("dns_for").answer_with("dns_for", lambda iface: Dns(dns1="1.1.1.1", dns2=None))
+    st, _ = _make.configs_stand(tmp_path, ports=ports)
+    got = st.api.of_device(5)
+    assert [ln for ln in got.conf.splitlines() if ln.startswith("DNS")] == ["DNS = 1.1.1.1, "]
+    doc, _, inner = _make.embedded(got.vpn)
+    assert (doc["dns1"], doc["dns2"]) == ("1.1.1.1", ""), "ссылка назвала пустой второй адрес иначе"
+    assert [ln for ln in inner.splitlines() if ln.startswith("DNS")] == ["DNS = 1.1.1.1, "]
+
+
 def test_the_link_carries_the_same_device_for_the_application(tmp_path):
     s = _make.secret()
     st, _ = _issue(tmp_path, s)
@@ -76,7 +89,7 @@ def test_options_follow_the_fixed_order(tmp_path):
 def test_the_twin_gets_its_own_interface_port_key_dns_and_protocol(tmp_path):
     ports = _make.Ports().device(_make.secret(address="10.8.2.5", iface=MOVING))
     ports.generation.reset("protocol_id").answer("protocol_id", "amnezia-awg3")
-    ports.resolver.reset("dns_for").answer_with("dns_for", lambda iface: ("10.8.2.1", "10.8.2.1"))
+    ports.resolver.reset("dns_for").answer_with("dns_for", lambda iface: Dns(dns1="10.8.2.1", dns2="10.8.2.1"))
     st, ports = _make.configs_stand(tmp_path, ports=ports)
     got = st.api.of_device(5)
     assert _make.lines(got.conf, "Endpoint") == [f"{HOST}:51821"] and _make.lines(got.conf, "PublicKey") == [MOVING_PUB]
@@ -151,8 +164,12 @@ def test_an_empty_space_gives_the_admin_device_no_extra_nets(tmp_path):
 def test_the_admin_gateway_device_gets_what_everyone_gets(tmp_path):
     ports = _make.Ports().device(_make.secret(gateway=True))
     st, _ = _make.configs_stand(tmp_path, ports=ports, admin_profile=2, settings=SPLIT)
-    c = st.api.of_gateway(5).conf
-    assert _make.lines(c, "DNS") == ["1.1.1.1, 1.0.0.1"], "устройству шлюза — резолвер администратора"
+    got = st.api.of_gateway(5)
+    c = got.conf
+    # конфиг слота — в форме аплинка шлюза (докстрока `build.py`): без строки DNS и с `Table = off`
+    assert _make.lines(c, "DNS") == [] and _make.lines(c, "Table") == ["off"], "конфиг слота не в форме аплинка"
+    _, _, inner = _make.embedded(got.vpn)
+    assert _make.lines(inner, "DNS") == ["1.1.1.1, 1.0.0.1"], "устройству шлюза — резолвер администратора"
     assert _make.lines(c, "AllowedIPs") == ["10.8.1.0/24, 192.168.1.0/24"]
 
 

@@ -8,11 +8,9 @@
 """
 from __future__ import annotations
 
-import pytest
-
 from awgbot.agent.access.model import ADMINS, HANDS, ON_HOST
 from awgbot.agent.peers import api as peers_api
-from awgbot.proto.errors import ApiError
+from tests5.kit import refused
 from tests5.net._rules import Want, problems
 
 from . import _make
@@ -115,9 +113,8 @@ def test_restart_restarts_the_main_interface(tmp_path):
 def test_a_refused_restart_is_the_common_form(tmp_path):
     st, ports = _make.peers_stand(tmp_path)
     ports.scene.host.refuse("iface.restart", "failed", why="exit", detail="DUMMY")
-    with pytest.raises(ApiError) as e:
-        st.api.restart()
-    assert e.value.name == "unavailable" and e.value.data.get("op") == "iface.restart"
+    e = refused(st.api.restart)
+    assert e.name == "unavailable" and e.data.get("op") == "iface.restart"
 
 
 # ── замечания при запуске ────────────────────────────────────────────────────

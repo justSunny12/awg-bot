@@ -1,4 +1,4 @@
-"""Самопроверка обвязки тестов области «сеть сервера»: сверка правил, смена исхода службы хоста, замеры `loads`,
+"""Самопроверка обвязки тестов области «сеть сервера»: сверка правил, замеры `loads`,
 подставная служба хоста интерфейсов `Scene`, разбор ссылки `vpn://`.
 
 Цена ошибки: обвязка, которая сама врёт, делает зелёными тесты модулей при сломанном теле — сверка правил не
@@ -17,10 +17,8 @@ import pytest
 from awgbot.agent.access.model import ADMINS, USERS, internal, rule
 from awgbot.core.iface import api as iface_api
 from awgbot.core.iface.model import Peer
-from awgbot.core.host.model import Boot
 from awgbot.proto.ops import act, read
-from tests5.kit import FakeHost, Unprogrammed
-from tests5.net._host import reset
+from tests5.kit import FakeHost
 from tests5.net._rules import Want, problems
 from tests5.net.configs import _make as configs_make
 from tests5.net.health import _make as health_make
@@ -44,16 +42,6 @@ def test_rules_check_sees_a_wider_role_a_kind_and_a_missing_operation():
     assert problems("toy", _Toy, {"wide": Want("read", USERS)}), "лишняя операция договора не видна"
     assert problems("toy", _Toy, {"wide": Want("read", USERS, secret=True), "inner": Want("act")}), \
         "секрет ответа не сверен"
-
-
-def test_reset_forgets_the_outcomes_of_one_host_operation():
-    host = FakeHost().answer("host.boot", Boot(id="DUMMY-1", at="2026-01-15T12:00:00+03:00"))
-    reset(host, "host.boot")
-    from awgbot.core.host import api as host_api
-    with pytest.raises(Unprogrammed):
-        host.of("host", host_api.Api).boot()
-    with pytest.raises(AttributeError):
-        reset(host, "host.nothing")
 
 
 def test_loads_are_exact_hundredths():

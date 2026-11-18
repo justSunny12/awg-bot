@@ -26,7 +26,7 @@ from awgbot.agent.peers import api as peers_api
 from awgbot.agent.resolver import _common
 from awgbot.agent.resolver._host import Host
 from awgbot.agent.resolver._net import Net
-from awgbot.agent.resolver.model import DNS1, DNS2, MOVING_DNS, Decision, Hint, Mode, Users
+from awgbot.agent.resolver.model import DNS1, DNS2, MOVING_DNS, Decision, Dns, Hint, Mode, Users
 from awgbot.agent.resolver.store import Store
 from awgbot.proto import events as ev
 from awgbot.proto.errors import invalid
@@ -78,14 +78,15 @@ class UsersDns:
         return Users(dns1=dns1, dns2=dns2, own=self.own(), mode=self.mode(dns1, dns2), decision=self._decision(),
                      installed=installed, listen=listen, active=active)
 
-    def dns_for(self, iface: IfName) -> tuple[Addr4, Addr4]:
+    def dns_for(self, iface: IfName) -> Dns:
         # у двойников окна свой резолвер на новом интерфейсе: старый адрес умрёт вместе со старым
         # интерфейсом, а конфиг двойника переживёт финал; оба поля на один адрес — публичный вторым
         # номером вернул бы утечку DoH
         moving = str(self._conf.get(MOVING_DNS) or "").strip()
         if moving and any(i.name == iface and i.role == "moving" for i in self._peers.ifaces()):
-            return Addr4(moving), Addr4(moving)
-        return self.dns()
+            return Dns(dns1=Addr4(moving), dns2=Addr4(moving))
+        dns1, dns2 = self.dns()
+        return Dns(dns1=dns1, dns2=dns2 or None)
 
     def offer_due(self) -> bool:
         # любое записанное решение гасит предложение

@@ -8,7 +8,8 @@
 |---|---|
 | `stand(build, имя, tmp_path, **аргументы build)` | модуль над временной базой схемой ядра, стоящими часами, событиями по каталогу (строгий режим), настройками из словаря, ручным планировщиком |
 | `fake(Протокол)` | сосед по договору: `answer`, `answer_with`, `refuse`, `raises`; незаданный вызов — `Unprogrammed`; журнал `calls`, `calls_of(op)`, `ops()` |
-| `FakeHost()` | на месте клиента службы хоста: `of(модуль, Api)` сверяется с `awgbot.core.<модуль>.api`; `answer("iface.heads", …)`, `refuse("host.port_busy", "failed", why=…)` → `HostRefused` |
+| `FakeHost()` | на месте клиента службы хоста: `of(модуль, Api)` сверяется с `awgbot.core.<модуль>.api`; `answer("iface.heads", …)`, `refuse("host.port_busy", "failed", why=…)` → `HostRefused`; `reset("host.boot")` — забыть заданные исходы операции |
+| `refused(st.api.op, …)` | отказ операции глазами клиента: `ApiError` тела как есть, отпущенный телом `HostRefused` — формой хука диспетчера (`kernel.host.api_error`: `unavailable{via: core, op, code, why, detail}`) |
 | `bound(impl)`, `plugged(absent, impl)`, `unbound()` | места портов `Bind`/`Plug` |
 | `FakeClock` | `st.clock.shift(minutes=31)`; назад — отказ; `monotonic` — монотонные часы над тем же «сейчас» (параметр `monotonic` сборки) |
 | `EventLog` | `st.events.kinds()`, `of(kind)`, `signals()`; не по каталогу — `EmitError` на месте выпуска |

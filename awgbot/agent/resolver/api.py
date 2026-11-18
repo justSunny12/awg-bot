@@ -1,9 +1,11 @@
 """api.py — договор модуля resolver: резолверы пользователей и администратора.
 
 Тревога — по факту, не по одной пробе: первый такт молчания только запоминается, второй подряд — тревога;
-восстановление — одно слово. В режиме `public` резолвер пользователей людям не нужен: такт его не проверяет.
-Резолвер администратора проверяется, пока поставлен. Проба — запрос `UDP :53` из процесса агента (без службы
-хоста): `PROBE_S` × `PROBE_TRIES`.
+восстановление — одно слово. «Одна тревога» — отметка модуля: у резолвера пользователей она ставится выпуском тревоги
+(и снимается выпуском восстановления), у резолвера администратора — доставкой (действия «после доставки»); пока
+отметка стоит, молчание следующих тактов нового слова не даёт. В режиме `public` резолвер пользователей людям не
+нужен: такт его не проверяет. Резолвер администратора проверяется, пока поставлен. Проба — запрос `UDP :53` из
+процесса агента (без службы хоста): `PROBE_S` × `PROBE_TRIES`.
 
 Действия над резолверами хоста — заданиями службы хоста (`dns.users_*`, итог — `job.wait`) либо исполнителем
 (`dns.admin_ensure`, `dns.intercept_apply` → `Ran`); исполнитель отказал — `failed{why: script, end, ran_why,
@@ -20,7 +22,7 @@ from __future__ import annotations
 from typing import Final, Protocol
 
 from awgbot.agent.access.model import ADMINS, CHAT, internal, rule
-from awgbot.agent.resolver.model import Admin, Decision, Digest, Records, Users
+from awgbot.agent.resolver.model import Admin, Decision, Digest, Dns, Records, Users
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Addr4, IfName, Net4
 
@@ -35,9 +37,10 @@ class Api(Protocol):
 
     @read
     @internal
-    def dns_for(self, iface: IfName) -> tuple[Addr4, Addr4]:
+    def dns_for(self, iface: IfName) -> Dns:
         """Адреса DNS для конфига устройства на этом интерфейсе: у интерфейса окна переезда, когда двойникам
-        назначен свой резолвер, — он в оба поля; иначе — выдаваемые адреса. Мгновенная."""
+        назначен свой резолвер, — он в оба поля; иначе — выдаваемые адреса (пустой второй — `dns2 = None`).
+        Мгновенная."""
 
     @read
     @rule(ADMINS)
@@ -99,7 +102,9 @@ class Api(Protocol):
     @internal
     def intercept_refresh(self) -> bool:
         """Таблицу перехвата DNS пользователей — заново, по нынешним адресам (`dns.intercept_apply`). `False` —
-        обвязка маршрутизации не развёрнута (перехвата там нет; `dns.intercept_present`)."""
+        обвязка маршрутизации не развёрнута: служба хоста отвечает `unavailable{why: not_deployed}` и таблицу не
+        ставит (перехвата там нет). Наличие таблицы в ядре (`dns.intercept_present`) повода не отменяет: таблицы
+        может не быть как раз потому, что её пора поставить заново."""
 
 
 _ALL: Final = frozenset({"users", "dns_for", "offer_due", "decision_put", "for_moving", "moving_start",

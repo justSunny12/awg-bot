@@ -106,15 +106,17 @@ def test_records_refusals_are_the_modules_codes(tmp_path, code, why, want):
 
 
 def test_intercept_where_routing_is_not_deployed_is_a_quiet_false(tmp_path):
-    host = FakeHost().answer("dns.intercept_present", False)
+    """Где обвязка маршрутизации не развёрнута, служба хоста таблицу не ставит и говорит об этом отказом
+    `not_deployed` — модулю это тихое «перехвата нет», а не отказ."""
+    host = FakeHost().refuse("dns.intercept_apply", "unavailable", why="not_deployed")
     st = _make.resolver_stand(tmp_path, host=host)
     assert st.api.intercept_refresh() is False
-    assert host.calls_of("dns.intercept_apply") == [], "перехват ставится без обвязки маршрутизации"
+    assert len(host.calls_of("dns.intercept_apply")) == 1
 
 
 def test_intercept_is_put_again_where_routing_is_deployed(tmp_path):
-    host = FakeHost().answer("dns.intercept_present", True)
-    host.answer("dns.intercept_apply", Ran(end="ok", how="done"))
+    """Повод поставить таблицу заново — смена адреса резолвера: таблица называет его прямо."""
+    host = FakeHost().answer("dns.intercept_apply", Ran(end="ok", how="done"))
     assert _make.resolver_stand(tmp_path, host=host).api.intercept_refresh() is True
     assert len(host.calls_of("dns.intercept_apply")) == 1
 

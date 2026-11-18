@@ -34,6 +34,15 @@ class Users:
 
 
 @dataclass(frozen=True)
+class Dns:
+    """Адреса DNS конфига устройства на интерфейсе (`dns_for`): строка `DNS` — оба поля через запятую. `dns2` —
+    `None`, когда второй адрес в настройке пуст (так он остаётся, если запись первого не прошла, а второго до
+    правки не было)."""
+    dns1: Addr4
+    dns2: Addr4 | None
+
+
+@dataclass(frozen=True)
 class Admin:
     """Резолвер администратора: адрес в туннеле; поставлен ли; отвечает ли (`None` — не узнать). В конфиг
     устройства адрес идёт только при `installed and serving`."""
@@ -79,7 +88,7 @@ SCRIPT: Final = "script"                                 # исполнител�
 # `Built.setting_checks` модуля; адрес двойников окна переезда пишет сам модуль (`moving_start`, `Conf.put`)
 _NET: Final = "agent/network.yaml"
 DNS1: Final = Setting("app.client_config.dns1", "1.1.1.1", Limits("str", form="ip"), _NET, screen=True)
-DNS2: Final = Setting("app.client_config.dns2", "1.0.0.1", Limits("str", form="ip"), _NET, screen=True)
+DNS2: Final = Setting("app.client_config.dns2", "1.0.0.1", Limits("str", form="ip_or_empty"), _NET, screen=True)
 ADMIN_DNS: Final = Setting("app.client_config.admin_dns", ADMIN_DEFAULT, Limits("str", form="ip"), _NET)
 MOVING_DNS: Final = Setting("app.awg.migration_dns", "", Limits("str", form="ip_or_empty"), _NET)
 SETTINGS: Final = (DNS1, DNS2, ADMIN_DNS, MOVING_DNS)

@@ -23,7 +23,8 @@ from __future__ import annotations
 import importlib
 from typing import Any, Callable, Mapping, TypeVar
 
-from awgbot.agent.kernel.host import HostCode, HostRefusal, HostRefused
+from awgbot.agent.kernel.host import HostCode, HostRefusal, HostRefused, api_error
+from awgbot.proto.errors import ApiError
 
 from .neighbour import bind_args, check_wire, methods_of
 from .script import Call, Outcome, Script
@@ -126,6 +127,13 @@ class FakeHost:
         self._script.add(op, Outcome(error=HostRefused(refusal)))
         return self
 
+    def reset(self, op: str) -> "FakeHost":
+        """Забыть заданные исходы операции (журнал вызовов остаётся): сценарии «служба хоста ответила,
+        затем отказала» и «после перезапуска ответ другой» иначе встают в очередь за прежним исходом."""
+        self._fn(op)
+        self._script.reset(op)
+        return self
+
     # ── журнал ───────────────────────────────────────────────────────────────
     @property
     def calls(self) -> list[Call]:
@@ -139,4 +147,18 @@ class FakeHost:
         return self._script.of(op)
 
 
-__all__ = ["FakeHost", "core_api"]
+def refused(fn: Callable[..., Any], *args: Any, **kwargs: Any) -> ApiError:
+    """Отказ операции модуля так, как его получит клиент. Тест зовёт исполнитель модуля мимо диспетчера, а отказ
+    службы хоста, который тело отпустило (`HostRefused`), клиенту отдаёт хук диспетчера агента формой
+    `kernel.host.api_error` — `unavailable{via: core, …}`; `ApiError` тела — как есть. Операция не отказала —
+    `AssertionError`."""
+    try:
+        fn(*args, **kwargs)
+    except ApiError as e:
+        return e
+    except HostRefused as e:
+        return api_error(e.refusal)
+    raise AssertionError(f"{getattr(fn, '__name__', fn)}: операция не отказала")
+
+
+__all__ = ["FakeHost", "core_api", "refused"]

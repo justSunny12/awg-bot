@@ -12,6 +12,7 @@
 """
 from __future__ import annotations
 
+import logging
 import threading
 from typing import Callable, Final
 
@@ -23,10 +24,13 @@ from awgbot.agent.health.store import Store
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.conf import Conf
 from awgbot.agent.kernel.events import Emitter
+from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.kernel.wiring import Role
 from awgbot.core.host.model import CpuTicks, Metrics
 from awgbot.proto import events as ev
 from awgbot.proto.types import Moment
+
+log = logging.getLogger("awgbot.agent.health")
 
 RESOURCES: Final[tuple[Resource, ...]] = ("cpu", "ram", "disk")
 WINDOW_S: Final = 0.25                       # окно замера процессора без базы прошлого такта
@@ -67,13 +71,18 @@ class Meter:
     def tick(self) -> Moment | None:
         with self._lock:
             base = self._base
-        if base is None:
-            m, cpu = self._window()
-            warm = cpu is not None               # замера нет — нечего и прогревать
-        else:
-            m = self._host.metrics()
-            cpu = calc.cpu(base, m.cpu) if m.cpu is not None else None
-            warm = False
+        try:
+            if base is None:
+                m, cpu = self._window()
+                warm = cpu is not None           # замера нет — нечего и прогревать
+            else:
+                m = self._host.metrics()
+                cpu = calc.cpu(base, m.cpu) if m.cpu is not None else None
+                warm = False
+        except HostRefused as e:
+            # служба хоста не ответила — замера нет: прежний остаётся, серии стоят, такт не сбой
+            log.info("ресурсы хоста не сняты: %s", e)
+            return None
         if m.cpu is not None:
             with self._lock:
                 self._base = m.cpu

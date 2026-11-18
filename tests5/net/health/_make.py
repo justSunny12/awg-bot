@@ -6,7 +6,8 @@
 доставки `health.resource_armed` / `health.resource_disarmed` (`Ack.eager`), замечание `disk_low`.
 
 Догадки (на стыке правится только этот файл):
-- `health.build.build(base, *, host)` — вид строки `roles.server` области «сервис» (`service.md` §1.4);
+- `health.build.build(base, *, host, sleep)` (докстрока `build.py`): `sleep` — пауза окна замера процессора;
+  стенд даёт свою, которая только записывает просьбу (`st.slept`), — настоящих ожиданий в тестах нет;
 - сторона хоста — `health._host.core.Core(host_client)`;
 - «перезапуск процесса» — повторная сборка над той же базой (новый исполнитель, то же ядро);
 - действие после доставки получает строку очереди (`kernel.events.Row`) выпущенного события: вариант —
@@ -33,9 +34,11 @@ def health_stand(tmp_path: str | Path, *, host: FakeHost | None = None, role: st
     from awgbot.agent.health import build as health_build
     from awgbot.agent.health._host import core as health_host
     host = host or FakeHost()
+    slept: list[float] = []
     st = stand(health_build.build, "health", tmp_path, role=role, settings=settings,   # type: ignore[arg-type]
-               clock=clock, host=health_host.Core(host))
+               clock=clock, host=health_host.Core(host), sleep=slept.append)
     st.fakehost = host                                         # type: ignore[attr-defined]
+    st.slept = slept                                           # type: ignore[attr-defined]
     return st
 
 
@@ -43,7 +46,8 @@ def rebuild(st: Stand) -> Any:
     """Перезапуск процесса глазами модуля: новая сборка над той же базой, тем же часам и той же службе хоста."""
     from awgbot.agent.health import build as health_build
     from awgbot.agent.health._host import core as health_host
-    made = health_build.build(st.base, host=health_host.Core(st.fakehost))          # type: ignore[attr-defined]
+    made = health_build.build(st.base, host=health_host.Core(st.fakehost),          # type: ignore[attr-defined]
+                              sleep=st.slept.append)                                 # type: ignore[attr-defined]
     return made[0] if isinstance(made, tuple) else made
 
 

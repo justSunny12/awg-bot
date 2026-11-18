@@ -1,12 +1,12 @@
 """Как тесты поднимают модуль `peers` — все догадки о том, чего договор не называет, в одном месте.
 
 Что взято из договора: `peers/build.py::build(base, …) -> Built[Api]`; нужды — `devices.Api` (`wire`, `secret`,
-`quarantine`), `health.Api` (`boot`); порты у себя — `Following` (резерв), `Window` (переезд); служба хоста —
+`quarantine`); порты у себя — `Following` (резерв), `Window` (переезд); служба хоста —
 операции `iface.*`, `unit.iface_state`, `job.wait` (§2.8); долгая задача `peers.watch`, такт `peers.alive`, шаг
 старта `peers.sweep`; интерфейс окна — строка `peer_iface`, основной — настройкой `app.awg.interface`.
 
 Догадки (на стыке правится только этот файл):
-- `peers.build.build(base, *, host, devices, health, following, window)`; места портов — `Bind`;
+- `peers.build.build(base, *, host, devices, following, window)` (докстрока `build.py`); места портов — `Bind`;
 - сторона хоста — `peers._host.core.Core(host_client)`;
 - сверка узнаёт файл интерфейса через `iface.conf_peers` / `iface.allowed`, модель — через `iface.addrs`,
   `iface.params`, общий ключ — `iface.psk`, ядро — `iface.show` / `iface.names`; подставная служба хоста
@@ -28,7 +28,6 @@ from typing import Any, Callable
 
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.devices.model import Secret, Wire
-from awgbot.agent.health import api as health_api
 from awgbot.agent.kernel.host import HostRefusal, HostRefused
 from awgbot.agent.peers import api as peers_api
 from awgbot.core.iface.model import ConfChange, ConfHead, ConfPeer, Handshake, Opt, Params, Peer, PeerState
@@ -221,9 +220,6 @@ class Ports:
         self.devices.answer_with("secret", self._secret)
         self.next_quarantine = 900
         self.devices.answer_with("quarantine", self._quarantine)
-        self.health = fake(health_api.Api)
-        from awgbot.agent.health.model import Boot
-        self.health.answer("boot", Boot(id="DUMMY-boot-1", at="2026-01-15T12:00:00+03:00"))
         self.following = fake(peers_api.Following)
         self.following.answer("following", False)
         self.window = fake(peers_api.Window)
@@ -263,7 +259,7 @@ def placed(box: Box, *devs: Dev) -> Box:
 
 def _deps(ports: Ports) -> dict[str, Any]:
     from awgbot.agent.peers._host import core as peers_host
-    return {"host": peers_host.Core(ports.scene.host), "devices": ports.devices, "health": ports.health,
+    return {"host": peers_host.Core(ports.scene.host), "devices": ports.devices,
             "following": bound(ports.following, "peers.following"), "window": bound(ports.window, "peers.window")}
 
 

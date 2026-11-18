@@ -6,9 +6,8 @@
 
 Догадки (на стыке правится только этот файл):
 - `resolver.build.build(base, *, host, peers, net)`; сторона хоста — `resolver._host.core.Core(host_client)`;
-- проба наружу — «сеть наружу» модуля (`net`, как у `notify.mail` и `updates` по `agent/roles.py`), форма
-  договором не названа: здесь — `net.query(addr, timeout) -> bool` (ответил ли резолвер на `addr:53` за
-  `timeout` секунд одной попыткой); попытки до `PROBE_TRIES` ведёт тело;
+- проба наружу — порт сети модуля `resolver._net.Net` (аргумент сборки `net`): `answers(addr) -> bool` — ответил
+  ли резолвер на `addr:53`; срок и попытки (`PROBE_S` × `PROBE_TRIES`) — внутри исполнения порта (`_net.Udp53`);
 - гостевой экземпляр — стенд роли `guest` над той же стороной хоста.
 """
 from __future__ import annotations
@@ -29,18 +28,18 @@ JOB = "fedcba9876543210"
 
 
 class FakeDns:
-    """Сеть наружу пробы: `up` — адреса, которые отвечают; `asked` — вопросы по порядку."""
+    """Сеть пробы по протоколу `resolver._net.Net`: `up` — адреса, которые отвечают; `asked` — вопросы по порядку."""
 
     def __init__(self, *up: str) -> None:
         self.up = set(up)
-        self.asked: list[tuple[str, float]] = []
+        self.asked: list[str] = []
 
-    def query(self, addr: str, timeout: float) -> bool:
-        self.asked.append((addr, timeout))
+    def answers(self, addr: str) -> bool:
+        self.asked.append(addr)
         return addr in self.up
 
     def addrs(self) -> list[str]:
-        return [a for a, _ in self.asked]
+        return list(self.asked)
 
 
 def ifaces(*, moving: bool = False) -> list[Iface]:
@@ -81,6 +80,7 @@ def resolver_stand(tmp_path: str | Path, *, host: FakeHost | None = None, net: F
         host.answer("dns.users_state", users_dns())
         host.answer("dns.admin_state", admin_dns(installed=False, upstream=None, active=None))
     net = net or FakeDns()
+    Path(tmp_path).mkdir(parents=True, exist_ok=True)          # стенды одного теста — в своих подкаталогах
     peers = fake(peers_api.Api)
     peers.answer("ifaces", ifaces(moving=moving))
     st = stand(resolver_build.build, "resolver", tmp_path, role=role, settings=settings,   # type: ignore[arg-type]
