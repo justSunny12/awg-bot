@@ -1,0 +1,100 @@
+"""Диспетчер службы хоста: класс клиента решает до исполнителя.
+
+Каждая операция договора, вызванная классом, которому она не открыта, — отказ
+`denied{why: class}`, и на хосте ничего не происходит: ни программы, ни записи. Классы вне
+перечня службы хоста (`guest`, `bot`) не получают ничего. Открытое классу — доходит до
+исполнителя.
+
+Цена ошибки: служба хоста — единственная часть с правами root. Операция, дошедшая до
+исполнителя от чужого класса, — команда root от процесса открытия или из терминала мимо
+агента; от гостевого экземпляра — чужие данные над хостом.
+"""
+from __future__ import annotations
+
+import os
+
+import pytest
+
+from tests5.kit.core import contract, outcome
+from tests5.kit.core.client import CoreCaller
+
+CLOSED = [(op, cls) for op in contract.all_ops() for cls in contract.closed_to(op)]
+
+
+def _fd_factory(opened):
+    def fd():
+        opened.append(contract.scratch_fd())
+        return opened[-1]
+    return fd
+
+
+def _untouched(system):
+    """Снимок того, что тело вправе было бы тронуть: журнал программ и файлы корня."""
+    return len(system.calls()), system.tree("/")
+
+
+@pytest.mark.parametrize("op, cls", CLOSED, ids=[f"{op}-{cls}" for op, cls in CLOSED])
+def test_an_operation_closed_to_the_class_is_denied_and_touches_nothing(core_system, core_as, op, cls):
+    opened: list[int] = []
+    try:
+        args = contract.sample_args(op, fd=_fd_factory(opened))
+        caller = core_as(cls)
+        caller.hello()
+        before = _untouched(core_system)
+        err = caller.refused(op, **args)
+    finally:
+        for fd in opened:
+            os.close(fd)
+    outcome.assert_refusal(err, "denied", "class")
+    assert _untouched(core_system) == before, f"{op} от класса {cls} тронул хост"
+
+
+@pytest.mark.parametrize("op", sorted(op for op in contract.all_ops(("unit", "job")) if "cli" in contract.clients(op)))
+def test_reads_open_to_the_terminal_reach_the_executor(core_system, core_as, op):
+    """Терминал при остановленном агенте узнаёт состояние юнитов и идущие задания."""
+    core_system.program("systemctl", out="ActiveState=inactive\nUnitFileState=enabled\nResult=success\n")
+    got = core_as("cli").call(op, **contract.sample_args(op))
+    outcome.check_answer(op, got)
+
+
+def test_the_opening_process_reaches_job_wait(core_as):
+    """Процессу открытия `job.wait` открыт: незнакомый номер — отказ разбора номера, а не класса."""
+    err = core_as("open").refused("job.wait", id="0" * 16, seconds=0)
+    outcome.assert_refusal(err, "invalid", "unknown")
+
+
+@pytest.mark.parametrize("cls", ["guest", "bot", "root"])
+def test_a_class_outside_the_host_service_gets_nothing(core_system, core_dispatcher, cls):
+    """Класса `guest` у службы хоста больше нет, бот к ней не подключается: ни одна операция
+    не исполняется."""
+    before = _untouched(core_system)
+    caller = CoreCaller(core_dispatcher, cls, greet=False)
+    for op in ("host.boot", "unit.state", "job.running"):
+        with pytest.raises(Exception) as e:
+            caller.call(op, **contract.sample_args(op))
+        assert getattr(e.value, "name", None) in ("denied", "unknown_op"), e.value
+    assert _untouched(core_system) == before
+
+
+@pytest.mark.parametrize("cls", contract.CLASSES)
+def test_a_class_greets_only_as_its_own_part(core_dispatcher, cls):
+    for part in contract.CLASSES:
+        caller = CoreCaller(core_dispatcher, cls, part=part, greet=False)
+        if part == cls:
+            caller.hello()
+            continue
+        with pytest.raises(Exception) as e:
+            caller.hello()
+        assert getattr(e.value, "name", None) == "denied", f"класс {cls} назвался частью {part}: {e.value!r}"
+
+
+@pytest.mark.parametrize("actor", ["telegram:123", "cli:root", "system:core"])
+def test_an_actor_in_a_host_service_call_is_denied(core_system, core_as, actor):
+    """Акторов служба хоста не принимает: кто стоит за командой, знает агент."""
+    caller = core_as("agent")
+    caller.hello()
+    before = _untouched(core_system)
+    with pytest.raises(Exception) as e:
+        caller.call("unit.state", name="awg-agent.service", actor=actor)
+    assert getattr(e.value, "name", None) == "denied", e.value
+    assert _untouched(core_system) == before

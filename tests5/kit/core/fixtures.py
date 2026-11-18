@@ -1,0 +1,109 @@
+"""Фикстуры обвязки тестов службы хоста. Имена — с приставкой `core_` (общая обвязка
+`tests5/kit` у тестов агента своя). Подключаются в `conftest.py` каталога тестов:
+
+    from tests5.kit.core.fixtures import core_system, core_dispatcher, core_as   # noqa: F401
+    __all__ = ["core_system", "core_dispatcher", "core_as"]
+"""
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any, Callable, Iterator
+
+import pytest
+
+from tests5.kit.core import assembly
+from tests5.kit.core.client import CoreCaller
+from tests5.kit.core.system import FakeSystem
+from tests5.kit.core.zone import FakeZoneRunner
+
+
+@pytest.fixture()
+def core_system(tmp_path: Path) -> FakeSystem:
+    """Подставная система: корень хоста, программы, журнал."""
+    return FakeSystem(tmp_path / "core5")
+
+
+@pytest.fixture()
+def core_env(core_system: FakeSystem, monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
+    """Окружение службы хоста — и в окружении процесса теста (сборка вправе читать его)."""
+    env = core_system.env()
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    return env
+
+
+class LazyCore:
+    """Служба хоста, собранная при первом обращении: тест настраивает систему (файлы,
+    программы, каталог скриптов) до сборки — как хост, на котором служба хоста стартует."""
+
+    def __init__(self, env: dict[str, str]) -> None:
+        self.env = env
+        self._core: Any = None
+
+    @property
+    def built(self) -> bool:
+        return self._core is not None
+
+    @property
+    def core(self) -> Any:
+        if self._core is None:
+            self._core = assembly.assemble(self.env)
+        return self._core
+
+    @property
+    def dispatcher(self) -> Any:
+        return assembly.dispatcher_of(self.core)
+
+    # вход диспетчера, который зовёт клиент в процессе (`InProc`)
+    def handle(self, *args: Any, **kwargs: Any) -> Any:
+        return self.dispatcher.handle(*args, **kwargs)
+
+    def handle_batch(self, *args: Any, **kwargs: Any) -> Any:
+        return self.dispatcher.handle_batch(*args, **kwargs)
+
+    def close(self) -> None:
+        if self._core is not None:
+            assembly.close(self._core)
+
+
+@pytest.fixture()
+def core_built(core_env: dict[str, str]) -> Iterator[LazyCore]:
+    """Служба хоста над подставной системой; собирается при первом вызове операции."""
+    lazy = LazyCore(core_env)
+    try:
+        yield lazy
+    finally:
+        lazy.close()
+
+
+@pytest.fixture()
+def core_dispatcher(core_built: LazyCore) -> Any:
+    """Диспетчер службы хоста (ленивый: сборка — при первом кадре)."""
+    return core_built
+
+
+@pytest.fixture()
+def core_as(core_dispatcher: Any) -> Callable[[str], CoreCaller]:
+    """Клиент класса: `core_as("agent").call("host.boot")`. Один клиент на класс."""
+    made: dict[str, CoreCaller] = {}
+
+    def caller(cls: str) -> CoreCaller:
+        if cls not in made:
+            made[cls] = CoreCaller(core_dispatcher, cls)
+        return made[cls]
+    return caller
+
+
+@pytest.fixture()
+def core_zone(core_system: FakeSystem) -> FakeZoneRunner:
+    return FakeZoneRunner(core_system)
+
+
+@pytest.fixture()
+def core_guest(core_system: FakeSystem, core_zone: FakeZoneRunner) -> Any:
+    """Служба хоста гостя (`core/guest.py::build`) над подставным исполнителем зоны."""
+    return assembly.guest_host(core_system, core_zone)
+
+
+__all__ = ["LazyCore", "core_system", "core_env", "core_built", "core_dispatcher", "core_as", "core_zone",
+           "core_guest"]
