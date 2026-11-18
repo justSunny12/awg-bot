@@ -1,0 +1,142 @@
+"""active.py — слоты выбора и слот, несущий трафик: состав, переключение рукой и автоматом, уход слота.
+
+Слоты выбора — пригодные слоты шлюзов (`Slot.usable`: шлюз своей линии выпуска) в порядке `slots.list()`
+(предпочтительный первым, затем номер) и последними — запасные (порт `Spare`: шлюзы второго сервера, слот
+гостевой зоны), только когда слоты шлюзов есть: запасной — последний кандидат, не липкий. Слот чужой линии
+в выбор не входит.
+
+Переключение — одна правка образа политики (маршрут таблицы доступа — в линк слота), маркировка не
+снимается ни на такт; под замком переключения, общим с тактом: кто активный, маршрут и запись активного —
+одной парой. Рукой — интервал автомата не трогается (он защищает от автомата, не от человека);
+переключили рукой на лежащий — удержание: автомат его не перекладывает обратно, пока он не оживёт.
+"""
+from __future__ import annotations
+
+import logging
+from typing import Final
+
+from awgbot.agent.kernel.host import HostRefused
+from awgbot.agent.routing._core import Core
+from awgbot.agent.routing.live import window
+from awgbot.agent.routing.live.window import Cand
+from awgbot.agent.routing.model import BUSY, UP_STREAK
+from awgbot.agent.routing.store import ACTIVE, HOLD, SWITCHED
+from awgbot.agent.slots.model import Slot
+from awgbot.core.route.model import PolicyResult
+from awgbot.proto.errors import ApiError
+
+log = logging.getLogger("awgbot.agent.routing")
+
+SWITCH_WAIT_S: Final = 2.0                # сколько рука ждёт замок переключения, занятый автоматом
+PEER_SLOT: Final = 29                     # запасной слот «шлюзы второго сервера»: возврат с него объявляет резерв
+
+
+def label(slot: Slot) -> str:
+    """Имя слота полю события: «имя (подпись)», как его показывают экраны."""
+    return f"{slot.name} ({slot.label})" if slot.label else str(slot.name)
+
+
+def ref(cand: Cand) -> dict[str, object]:
+    return {"id": int(cand.slot), "name": cand.name}
+
+
+def slot_ref(slot: Slot) -> dict[str, object]:
+    return {"id": int(slot.id), "name": label(slot)}
+
+
+def cand_of(slot: Slot) -> Cand:
+    return Cand(slot=int(slot.id), link=str(slot.link), spare=False, preferred=bool(slot.preferred),
+                replacing=bool(slot.replacing), via=None, name=label(slot))
+
+
+def cands(c: Core, rows: list[Slot] | None = None) -> list[Cand]:
+    rows = c.slots.list() if rows is None else rows
+    out = [cand_of(s) for s in rows if s.usable]
+    if out:
+        out += [Cand(slot=int(r.slot), link=str(r.link), spare=True, preferred=False, replacing=False,
+                     via=None if r.via is None else str(r.via), name="") for r in c.spare.get().slots()]
+    return out
+
+
+def active(c: Core, found: list[Cand]) -> Cand | None:
+    """Слот, несущий трафик: из состояния; ключа нет или слот не из выбора — первый по порядку."""
+    if not found:
+        return None
+    raw = c.store.get(ACTIVE)
+    return next((g for g in found if str(g.slot) == raw), found[0])
+
+
+def missed(what: str, got: PolicyResult) -> None:
+    """Часть образа политики не встала (образ принят; служба хоста доставит своим тактом) — строка журнала."""
+    for m in got.missed:
+        log.warning("routing: %s: часть %s%s не встала (%s) %s", what, m.part, "" if m.slot is None else f" {m.slot}",
+                    m.why, m.text)
+
+
+def forget(c: Core, slot: int) -> None:
+    """Память зондов слота — и запасная, и несущего: после смены роли кэш вердикта и база счётчиков сняты
+    для прежней."""
+    c.mem.standby_next.pop(slot, None)
+    c.mem.standby_last.pop(slot, None)
+    c.mem.evidence.pop(slot, None)
+
+
+def switch_now(c: Core, cand: Cand, found: list[Cand], *, manual: bool) -> None:
+    cur = active(c, found)
+    if cur is not None and cur.slot == cand.slot:
+        return
+    missed("переключение", c.host.active_put(c.table(), cand.link))
+    # «лежащий» — недоступен по окну и не набрал серии хороших (ожил — уже живой, хоть окно и помнит провал)
+    dead = window.unavailable(c, cand) and c.store.slot(cand.slot).up < UP_STREAK
+    window.reset(c, cand.slot)
+    forget(c, cand.slot)
+    if cur is not None:
+        forget(c, cur.slot)
+    with c.store.tx():
+        c.store.put(ACTIVE, str(cand.slot))
+        if manual:
+            c.store.put(HOLD, str(cand.slot) if dead else "")
+        else:
+            c.store.put(SWITCHED, c.clock.moment())
+    log.info("routing: %s переключение на слот %s (%s)", "ручное" if manual else "автоматическое", cand.slot,
+             cand.link)
+
+
+def switch(c: Core, cand: Cand, found: list[Cand], *, manual: bool, wait: bool = False) -> None:
+    """Под замком переключения; `wait` — ждать сколько надо (уход слота: отменять из-за такта нельзя), иначе —
+    `SWITCH_WAIT_S`, дальше `failed{why: busy}`."""
+    if not c.switch.acquire(timeout=-1 if wait else SWITCH_WAIT_S):
+        raise ApiError("failed", {"why": BUSY})
+    try:
+        switch_now(c, cand, found, manual=manual)
+    finally:
+        c.switch.release()
+
+
+def release(c: Core, slot: int) -> None:
+    """Слот уходит: трафик — на другой живой (нет живого — на первый оставшийся; никого — маркировка гаснет),
+    затем его окно, серии, удержание и таблица — прочь. Перекладка не удалась — отказ, слот как был."""
+    found = cands(c)
+    others = [g for g in found if g.slot != slot]
+    cur = active(c, found)
+    if cur is not None and cur.slot == slot:
+        if others:
+            target = next((g for g in others if not window.unavailable(c, g)), others[0])
+            switch(c, target, found, manual=True, wait=True)
+        else:
+            with c.mutation:
+                c.host.hooks_put(())
+            c.store.put(ACTIVE, "")
+    if c.store.get(HOLD) == str(slot):
+        c.store.put(HOLD, "")
+    forget(c, slot)
+    window.reset(c, slot)
+    c.store.slot_drop(slot)
+    try:
+        missed("снятие слота", c.host.slot_drop(c.table(), slot))
+    except HostRefused as e:
+        log.warning("routing: таблица слота %s не снята (снимет служба хоста по образу): %s", slot, e)
+
+
+__all__ = ["PEER_SLOT", "SWITCH_WAIT_S", "active", "cand_of", "cands", "forget", "label", "missed", "ref",
+           "release", "slot_ref", "switch", "switch_now"]

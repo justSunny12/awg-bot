@@ -1,0 +1,140 @@
+"""build.py — сборка модуля routing (сервер и гостевой экземпляр; шлюз модуль не собирает).
+
+    routing_spare: Bind[routing_api.Spare] = Bind("routing.spare")
+    routing_nat: Bind[routing_api.Nat] = Bind("routing.nat")
+    routing = routing_build.build(base, host=routing_core.Core(host), users=users.api, devices=devices.api,
+                                  slots=slots.api, resolver=resolver.api, peers=peers.api, configs=configs.api,
+                                  health=health.api, mail=mail.api, spare=routing_spare, nat=routing_nat,
+                                  net=routing_net.Web())
+    …
+    slots_traffic.put(routing_serves.Traffic(routing.api))            # порт `slots.Traffic`
+    slots_policy.put(routing_serves.Policy(routing.api))              # порт `slots.Policy`
+    traffic_links.put(routing_serves.Links(routing.api))              # порт `traffic.Links`
+    # перечни `devices.Lifecycle`, `users.Dependents` — routing_serves.Lifecycle, routing_serves.Dependents
+    routing_nat.put(firewall_serves.Nat(firewall.api))                # гость — routing_serves.ZoneNat()
+    routing_spare.put(reserve_serves.Spare(reserve.api))              # роль без пары — routing_serves.NoSpare()
+
+Аргументы (договор сборки сверх общего вида):
+- `host` — сторона хоста (`_host.core.Core` над клиентом службы хоста: `route.*` и ожидание задания
+  развёртывания; у `Core` есть `monotonic`; тестам — по протоколу `_host.Host`);
+- `users` — профиль администратора (`admin`), профили (`list`, `get`), кому сказать (`person`);
+- `devices` — все записи (`all`: владелец, держатель, слот шлюза, пара, видимость, адрес), пара записи (`pair`;
+  зовётся и в транзакции рождения двойника из исполнения `Lifecycle`);
+- `slots` — слоты (`list`: линк, предпочтительный, замена, пригодность, VPN-транзит), линк обвязки
+  (`base_link`), рукопожатие и счётчики линка слота (`link_state`), фиды (`feeds`, `feeds_put`);
+- `resolver` — адреса своего резолвера пользователей (`users().listen`) — досеву;
+- `peers` — подсети пользователей и интерфейсы (`ifaces`), рукопожатие линков запасных слотов (`link_live`);
+- `configs`, `mail` — адрес сервера и почтовые хосты в запретном списке (`server_host`, `box`);
+- `health` — номер загрузки хоста (`boot`) — холодному старту;
+- `spare`, `nat` — места своих портов: берутся в такте и операциях, не при сборке;
+- `net` — порт сети (`_net.Web()`; тестам — по протоколу `_net.Net`): `fetch(url) -> (тело | None, текст
+  ошибки, код HTTP; 0 — ответа не было)`, `ask(server, domain, timeout) -> bool` (A-запрос досева: в ответе
+  есть адреса);
+- `monotonic` — монотонные часы (окно досева, сроки зондов запасных, улики); `spread` — разброс сроков
+  (`common.backoff.jitter`; тестам — свой).
+
+Модуль объявляет ядру такты (в этом порядке): `routing.liveness` (`Every(app.routing.probe_seconds)`,
+пересчёт при её правке; сдвиг до 9 с, сеть), `routing.lists` (`Every(900)`, сдвиг до 180 с, сеть; поход —
+по сроку `routing_lists_next`, а при пустом кэше — сразу), `routing.feeds` (период `monitor`, сеть, сдвиг до
+60 с; будится коммитом `slots`), `routing.sync` (период `monitor`; будится коммитами `users`, `devices`,
+`slots`); шаг старта `routing.cold_start`; замечания (`remarks.RANKS`); логическое имя `routing.apply_told`;
+реакцию на правку `app.routing.enabled` руками (сверка). Таблицы — `store/schema.py` (база роли несёт
+`clients`, `devices`: внешние ключи); ключи — `st_routing`.
+
+Слова: ручное переключение (`switch`) выпускает `evt_regionalRouting_gateway_switched` с `reason: manual`;
+уход слота и холодный старт трафик перекладывают молча (коды `released`, `cold_start` не выпускаются).
+"""
+from __future__ import annotations
+
+import logging
+import time
+from typing import Callable, Final
+
+from awgbot.agent.configs import api as configs_api
+from awgbot.agent.devices import api as devices_api
+from awgbot.agent.health import api as health_api
+from awgbot.agent.kernel.host import HostRefused
+from awgbot.agent.kernel.sched import Every, Job, Period, When
+from awgbot.agent.kernel.wiring import Base, Bind, Built, Remark, Start
+from awgbot.agent.notify.mail import api as mail_api
+from awgbot.agent.peers import api as peers_api
+from awgbot.agent.resolver import api as resolver_api
+from awgbot.agent.routing import feeds, lists, remarks as rt_remarks, sync
+from awgbot.agent.routing._core import Core
+from awgbot.agent.routing._host import Host
+from awgbot.agent.routing._net import Net
+from awgbot.agent.routing.api import Api, Nat, Spare
+from awgbot.agent.routing.events import ONCE
+from awgbot.agent.routing.live import coldstart
+from awgbot.agent.routing.live import tick as live_tick
+from awgbot.agent.routing.model import ENABLED, PROBE_SECONDS
+from awgbot.agent.routing.ops import Routing
+from awgbot.agent.routing.store import MODULE, Store
+from awgbot.agent.slots import api as slots_api
+from awgbot.agent.users import api as users_api
+from awgbot.common.backoff import jitter
+from awgbot.proto.errors import ApiError
+from awgbot.proto.types import Moment
+
+log = logging.getLogger("awgbot.agent.routing")
+
+NAME: Final = MODULE
+LIVENESS_JOB: Final = "routing.liveness"
+LISTS_JOB: Final = "routing.lists"
+FEEDS_JOB: Final = "routing.feeds"
+SYNC_JOB: Final = "routing.sync"
+LIVENESS_JITTER_S: Final = 9             # 30 % наименьшего периода замера (30 с)
+LISTS_EVERY_S: Final = 900
+LISTS_JITTER_S: Final = 180              # 20 %
+FEEDS_JITTER_S: Final = 60
+
+
+def build(base: Base, *, host: Host, users: users_api.Api, devices: devices_api.Api, slots: slots_api.Api,
+          resolver: resolver_api.Api, peers: peers_api.Ifaces, configs: configs_api.Api, health: health_api.Api,
+          mail: mail_api.Api, spare: Bind[Spare], nat: Bind[Nat], net: Net,
+          monotonic: Callable[[], float] = time.monotonic,
+          spread: Callable[[float], float] = jitter) -> Built[Api]:
+    core = Core(conf=base.conf, store=Store(base.kernel, strict=base.strict), host=host, clock=base.clock,
+                events=base.events, timer=base.timer, role=base.role, users=users, devices=devices, slots=slots,
+                resolver=resolver, peers=peers, configs=configs, health=health, mail=mail, spare=spare, nat=nat,
+                net=net, monotonic=monotonic, spread=spread)
+    ops = Routing(core)
+
+    def guarded(what: str, fn: Callable[[], object]) -> Callable[[], Moment | None]:
+        def run() -> Moment | None:
+            try:
+                fn()
+            except (HostRefused, ApiError) as e:
+                log.warning("routing: %s: %s", what, e)
+            return None
+        return run
+
+    def liveness() -> Moment | None:
+        return live_tick.tick(core)
+
+    def every() -> When:
+        return Every(int(base.conf.get(PROBE_SECONDS)))
+
+    def react() -> None:
+        try:
+            sync.reconcile(core)
+        except (HostRefused, ApiError) as e:
+            log.warning("routing: сверка после правки выключателя: %s", e)
+
+    def remarks() -> tuple[Remark, ...]:
+        return rt_remarks.remarks(core)
+
+    return Built[Api](NAME, Api, ops,
+                      jobs=(Job(LIVENESS_JOB, every, liveness, network=True, jitter=LIVENESS_JITTER_S,
+                                rethink=(PROBE_SECONDS,)),
+                            Job(LISTS_JOB, Every(LISTS_EVERY_S), guarded("общие списки", lambda: lists.tick(core)),
+                                network=True, jitter=LISTS_JITTER_S),
+                            Job(FEEDS_JOB, Period("monitor"), guarded("фиды", lambda: feeds.tick(core)),
+                                network=True, jitter=FEEDS_JITTER_S, wake=("slots",)),
+                            Job(SYNC_JOB, Period("monitor"), guarded("сверка", lambda: sync.tick(core)),
+                                wake=("users", "devices", "slots"))),
+                      starts=(Start("routing.cold_start", lambda: coldstart.start(core)),),
+                      remarks=remarks, once=ONCE, setting_reacts={ENABLED.key: react})
+
+
+__all__ = ["FEEDS_JOB", "LISTS_JOB", "LIVENESS_JOB", "NAME", "SYNC_JOB", "build"]

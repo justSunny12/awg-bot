@@ -1,0 +1,62 @@
+"""remarks.py — замечания при запуске модуля firewall.
+
+- `filter_off` — фильтр входа выключен: вход снаружи не ограничен (из туннеля — по постоянному правилу).
+  Других замечаний модуля тогда нет;
+- `open_unresolved` — вход снаружи открыт всем: имена списка не разрешаются; `open_empty` — открыт всем:
+  адресов в списке нет;
+- `unresolved` — имена списка не разрешаются (данные: `names` — через запятую);
+- `no_listen_port` — в таблице нет порта ни одного интерфейса AWG;
+- `rival_ufw`, `rival_firewalld` — на хосте второй владелец правил.
+
+Таблица не собралась (факт не узнать) — замечаний о списке и портах нет: без факта их не пишут. Места
+строк — по порядку замечаний сервера выпуска 4.2.
+"""
+from __future__ import annotations
+
+import logging
+from typing import Final
+
+from awgbot.agent.firewall._core import Core
+from awgbot.agent.firewall.api import FactsUnknown
+from awgbot.agent.kernel.host import HostRefused
+from awgbot.agent.kernel.wiring import Remark
+
+log = logging.getLogger("awgbot.agent.firewall")
+
+RANKS: Final = {"filter_off": 20, "open_unresolved": 30, "open_empty": 40, "unresolved": 50, "no_listen_port": 60,
+                "rival_ufw": 70, "rival_firewalld": 80}
+
+
+def _r(code: str, **data: int | str) -> Remark:
+    return Remark(code, RANKS[code], data)
+
+
+def remarks(c: Core) -> tuple[Remark, ...]:
+    if not c.enabled():
+        return (_r("filter_off"),)
+    out: list[Remark] = []
+    try:
+        spec = c.spec()
+        host, a = spec.host, spec.allowed
+        if host.ssh_open and a.bad:
+            out.append(_r("open_unresolved"))
+        elif host.ssh_open:
+            out.append(_r("open_empty"))
+        if a.bad:
+            out.append(_r("unresolved", names=", ".join(a.bad)))
+        if not host.udp_ports:
+            out.append(_r("no_listen_port"))
+    except (HostRefused, FactsUnknown) as e:
+        log.warning("замечания при запуске: таблица файервола не собрана: %s", e)
+    try:
+        rivals = c.host.rivals()
+        if rivals.ufw:
+            out.append(_r("rival_ufw"))
+        if rivals.firewalld:
+            out.append(_r("rival_firewalld"))
+    except HostRefused as e:
+        log.warning("замечания при запуске: вторые владельцы правил не узнаны: %s", e)
+    return tuple(out)
+
+
+__all__ = ["RANKS", "remarks"]
