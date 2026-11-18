@@ -1,0 +1,120 @@
+"""Самопроверка подставного соседа по протоколу договора.
+
+Цена ошибки: подставной сосед, который молча отвечает `None` на незаданный вызов, принимает вызов не
+по подписи или отдаёт ответ, которого настоящий сосед по договору не отдал бы, делает тест модуля
+зелёным на коде, который упадёт при стыковке.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Annotated, Protocol
+
+import pytest
+
+from awgbot.proto.errors import ApiError
+from awgbot.proto.ops import act, read
+from awgbot.proto.types import Max, Min, Port
+from tests5.kit import Unprogrammed, fake
+
+
+@dataclass(frozen=True)
+class Peer:
+    name: Annotated[str, Max(16)]
+    port: Port
+
+
+class Api(Protocol):
+    @read
+    def peer(self, n: Annotated[int, Min(1)], full: bool = False) -> Peer:
+        """Пир по номеру."""
+
+    @act
+    def drop(self, n: Annotated[int, Min(1)]) -> int:
+        """Убрать пира; ответ — сколько убрано."""
+
+
+class Hold(Protocol):
+    def held(self, what: str) -> bool:
+        """Порт: удержано ли."""
+
+
+def test_an_unprogrammed_call_fails_the_test_by_the_name_of_the_operation():
+    """Незаданный исход — провал с именем операции, а не тихий `None`."""
+    api = fake(Api)
+    with pytest.raises(Unprogrammed, match=r"peer\(n=3, full=False\)"):
+        api.peer(3)
+    assert api.calls_of("peer") == [{"n": 3, "full": False}], "неудавшийся вызов не записан"
+
+
+def test_answers_go_in_order_and_the_last_one_stays():
+    api = fake(Api)
+    api.answer("drop", 1).answer("drop", 0)
+    assert [api.drop(5), api.drop(5), api.drop(6)] == [1, 0, 0], "порядок исходов не соблюдён"
+    assert api.ops() == ["drop", "drop", "drop"]
+
+
+def test_a_call_is_recorded_with_named_arguments_and_signature_defaults():
+    """Тест сверяет аргументы по именам — неважно, позиционно их передал модуль или нет."""
+    api = fake(Api)
+    api.answer("peer", Peer("a", Port(51820)))
+    api.peer(1)
+    api.peer(n=2, full=True)
+    assert api.calls_of("peer") == [{"n": 1, "full": False}, {"n": 2, "full": True}]
+
+
+def test_a_call_not_by_the_signature_is_refused_before_the_answer():
+    api = fake(Api)
+    api.answer("drop", 1)
+    with pytest.raises(AssertionError, match="не по подписи"):
+        api.drop(1, 2)
+    with pytest.raises(AssertionError, match="не по подписи"):
+        api.drop(m=1)
+    assert api.calls_of("drop") == [], "вызов не по подписи записан как состоявшийся"
+
+
+def test_arguments_of_a_contract_operation_pass_the_wire_codec():
+    """Значение вне пределов договора модуль соседу не передаст — и подставной сосед не примет."""
+    api = fake(Api)
+    api.answer("drop", 1)
+    with pytest.raises(AssertionError, match="аргументы не по договору"):
+        api.drop(0)
+
+
+def test_an_answer_out_of_the_contract_is_refused_when_the_test_writes_it():
+    """Ответ, которого сосед по договору не отдал бы (порт вне пределов), — ошибка теста."""
+    api = fake(Api)
+    with pytest.raises(AssertionError, match="ответ не по договору"):
+        api.answer("peer", Peer("a", Port(0)))
+    with pytest.raises(AssertionError, match="ответ не по договору"):
+        api.answer("drop", "one")
+
+
+def test_a_refusal_is_an_api_error_with_its_data():
+    api = fake(Api)
+    api.refuse("drop", "failed", {"why": "busy"})
+    with pytest.raises(ApiError) as e:
+        api.drop(1)
+    assert (e.value.name, e.value.data) == ("failed", {"why": "busy"})
+
+
+def test_an_answer_by_function_gets_the_named_arguments():
+    api = fake(Api)
+    api.answer_with("drop", lambda n: n * 10)
+    assert api.drop(4) == 40
+
+
+def test_a_port_method_is_not_a_wire_operation_and_may_raise_its_own_error():
+    """У порта нет кодека провода: ответ любой формы, исключение — то, что называет его договор."""
+    hold = fake(Hold)
+    hold.answer("held", True).raises("held", KeyError("DUMMY"))
+    assert hold.held("x") is True
+    with pytest.raises(KeyError):
+        hold.held("x")
+
+
+def test_a_name_out_of_the_protocol_is_not_there():
+    api = fake(Api)
+    with pytest.raises(AttributeError):
+        api.peers(1)
+    with pytest.raises(AttributeError):
+        api.answer("peers", 1)

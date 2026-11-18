@@ -1,0 +1,49 @@
+# Обвязка тестов модулей агента
+
+Тест модуля поднимает модуль его сборкой (`agent/<модуль>/build.py` → `Built`) и проверяет то, что видно
+по договору: ответ операции, отказ и его код и данные, выпущенные события и сигналы, вызовы соседей и
+службы хоста. Внутренние таблицы, ключи и закрытые файлы модуля тест не трогает.
+
+| часть | что даёт |
+|---|---|
+| `stand(build, имя, tmp_path, **аргументы build)` | модуль над временной базой схемой ядра, стоящими часами, событиями по каталогу (строгий режим), настройками из словаря, ручным планировщиком |
+| `fake(Протокол)` | сосед по договору: `answer`, `answer_with`, `refuse`, `raises`; незаданный вызов — `Unprogrammed`; журнал `calls`, `calls_of(op)`, `ops()` |
+| `FakeHost()` | на месте клиента службы хоста: `of(модуль, Api)` сверяется с `awgbot.core.<модуль>.api`; `answer("iface.heads", …)`, `refuse("host.port_busy", "failed", why=…)` → `HostRefused` |
+| `bound(impl)`, `plugged(absent, impl)`, `unbound()` | места портов `Bind`/`Plug` |
+| `FakeClock` | `st.clock.shift(minutes=31)`; назад — отказ |
+| `EventLog` | `st.events.kinds()`, `of(kind)`, `signals()`; не по каталогу — `EmitError` на месте выпуска |
+| `ManualSched` | `st.tick("модуль.такт")`, `st.commit_of("сосед")` → `st.sched.woken()`, `run_woken()`; просьбы модуля — `requests` |
+| `DictConf` | `settings={ключ: значение}` — только объявленные ключи модуля; `st.conf.change(ключ, v)` — правка мимо модуля |
+
+Исходы одной операции соседа или службы хоста берутся по порядку, последний остаётся на следующие вызовы.
+
+## Пример
+
+```python
+from tests5.kit import FakeHost, bound, fake, stand
+from awgbot.agent.updates import build as updates_build
+from awgbot.agent.updates import api as updates_api
+from awgbot.agent.updates._host import core as updates_core
+from awgbot.agent.slots import api as slots_api
+from awgbot.core.model import Ran
+
+
+def test_a_found_release_is_told_once(tmp_path):
+    """Цена ошибки: администратор получает «вышел выпуск» на каждом такте проверки."""
+    host = FakeHost()
+    host.answer("update.state", …)                          # ответы службы хоста по сценарию
+    slots = fake(slots_api.Api)
+    slots.answer("fleet", ())
+    st = stand(updates_build.build, "updates", tmp_path,
+               host=updates_core.Core(host), slots=slots,
+               hold=bound(fake(updates_api.Hold)), restarts=bound(fake(updates_api.Restarts)),
+               settings={"app.updates.poll_hour": 4})
+    st.tick("updates.check")
+    st.tick("updates.check")
+    assert st.events.kinds() == [("evt_softwareUpdate_available", "")], "о выпуске сказано не один раз"
+    assert host.ops() == ["update.state", "update.state"]
+```
+
+Правила: текст для человека тест не цитирует (слова — у бота, у агента проверяются коды); заглушки
+ключей и секретов — словом `DUMMY` или сборкой в коде; адреса — из 192.0.2.0/24, 198.51.100.0/24,
+203.0.113.0/24; время — только через `st.clock`, ожидания — событиями, а не паузами.

@@ -1,0 +1,201 @@
+"""Каталог событий и сигналов (`proto/events.toml`) и его загрузчик (`proto/events_load.py`).
+
+Загрузчик принимает собранный каталог поставки и отвергает запись не по шапке каталога — с именем
+записи в отказе. Цена ошибки: запись, которую загрузчик пропустил, ломается уже у человека —
+кнопка, нить или срок не те, событие уходит не тем людям, «один раз» держит не тот модуль; запись,
+которую он отверг зря, роняет старт агента целиком.
+"""
+from __future__ import annotations
+
+import tomllib
+
+import pytest
+
+from awgbot.agent import roles
+from awgbot.proto import events, events_load, events_types
+
+SHIPPED = tomllib.loads(events_load.PATH.read_text(encoding="utf-8"))
+EVENTS = [n for n in SHIPPED if n.startswith("evt_")]
+SIGNALS = [n for n in SHIPPED if n.startswith("sig_")]
+
+BASE = '''
+[evt_health_probe_failed]
+owner = "agent.health"
+audience = ["admin"]
+ttl = "24h"
+thread = "probe:{n}"
+{extra}
+[evt_health_probe_failed.fields]
+n = "int"
+reason = "reason_code"
+os = "os_text?"
+{fields}
+'''
+
+
+def record(extra: str = "", fields: str = "") -> str:
+    return BASE.replace("{extra}", extra).replace("{fields}", fields)
+
+
+# ── каталог поставки ─────────────────────────────────────────────────────────
+
+def test_the_shipped_catalog_loads_with_every_record():
+    """Каталог поставки — тот, с которым стартует агент: отказ загрузки — роль не стартует."""
+    loaded = events_load.load()
+    assert set(loaded) == set(SHIPPED), "загрузчик потерял или выдумал записи каталога"
+
+
+def test_there_are_only_events_and_signals():
+    """Два класса записей и ничего третьего (шапка каталога)."""
+    assert set(SHIPPED) == set(EVENTS) | set(SIGNALS), "в каталоге запись не evt_ и не sig_"
+    assert EVENTS and SIGNALS
+
+
+def test_events_go_by_area_and_name_and_signals_after_them():
+    """Порядок записей — шапка: события по областям `AREAS`, внутри — по имени; сигналы — после."""
+    names = list(SHIPPED)
+    assert names.index(SIGNALS[0]) > names.index(EVENTS[-1]), "сигнал среди событий"
+
+    def area(name: str) -> str:
+        return name.split("_")[1]
+
+    keys = [(events.AREAS.index(area(n)), n) for n in EVENTS]
+    assert keys == sorted(keys), "события не в порядке областей и имён"
+
+
+def test_every_owner_is_a_module_of_a_role_the_kernel_or_the_upgrade_package():
+    """Владелец записи выпускает её; владелец, которого нет в ролях, — запись без места выпуска."""
+    modules = set(roles.SERVER_ORDER) | set(roles.GATEWAY_ORDER) | {"kernel"}
+    wrong = {n: r.get("owner") for n, r in SHIPPED.items()
+             if not (r.get("owner") == roles.UPGRADE42
+                     or (isinstance(r.get("owner"), str) and r["owner"].startswith("agent.")
+                         and r["owner"].removeprefix("agent.") in modules))}
+    assert wrong == {}, "владельцы записей не модули ролей"
+
+
+def test_the_kernel_owns_exactly_its_two_places_of_emission():
+    """Вне модулей выпускают только сбор замечаний при запуске и журнал действий ядра."""
+    kernel = sorted(n for n, r in SHIPPED.items() if r.get("owner") == "agent.kernel")
+    assert kernel == ["evt_health_startup_remarks", "evt_service_action_log_trimmed"]
+    assert SHIPPED["evt_health_startup_remarks"]["fields"] == {"remarks": "list<remark>"}
+
+
+def test_every_event_names_its_audience_and_every_field_kind_is_known():
+    no_audience = [n for n in EVENTS if not SHIPPED[n].get("audience")]
+    assert no_audience == [], "событие без адресатов"
+    unknown = [(n, f, k) for n in SHIPPED for f, k in SHIPPED[n].get("fields", {}).items()
+               if not events_types.known_type(k)]
+    assert unknown == [], "вид поля вне перечня видов"
+
+
+def test_a_signal_carries_only_owner_and_fields():
+    extra = {n: sorted(set(SHIPPED[n]) - {"owner", "fields"}) for n in SIGNALS}
+    assert {n: v for n, v in extra.items() if v} == {}, "у сигнала поля события"
+
+
+def test_the_settings_signal_and_refusal_are_the_settings_modules():
+    assert SHIPPED["sig_settings_changed"] == {"owner": "agent.settings", "fields": {"keys": "list<str>"}}
+    refused = SHIPPED["evt_service_settings_refused"]
+    assert refused["owner"] == "agent.settings" and set(refused["variants"]) == {"start", "edit"}
+
+
+@pytest.mark.parametrize("name", EVENTS[:40] + SIGNALS)
+def test_shipped_names_and_variants_are_known_to_the_constants(name):
+    """`events.problem` знает каждую пару каталога, `events.name` пишет её через точку."""
+    variants = SHIPPED[name].get("variants") or [""]
+    for v in variants:
+        assert events.problem(name, v) is None, f"{name}.{v} не из каталога для events.problem"
+        assert events.name(name, v) == (f"{name}.{v}" if v else name)
+    assert events.problem(name, "no_such_variant") == "variant"
+    assert events.problem(name + "_x") == "kind"
+
+
+def test_every_sample_fits_its_kind():
+    """Образец вида проходит проверку вида — на образцах держится сторож шаблонов показа."""
+    for kind, value in events_types.SAMPLES.items():
+        assert events_types.fits(kind, value) is True, f"образец вида {kind} не проходит fits"
+        assert events_types.fits(f"list<{kind}>", [value, value]) is True
+
+
+@pytest.mark.parametrize("kind, value", [
+    ("int", True), ("int", "3"), ("str", 3), ("bool", 1), ("bytes_count", -1), ("duration", -5),
+    ("moment", "2026-01-15 12:00"), ("moment", "2026-01-15T12:00:00"), ("address", "10.0.0.300"),
+    ("net", "192.0.2.1/24"), ("reason_code", "Bad Code"), ("os_text", "line\nnext"), ("os_text", "x" * 501),
+    ("version", "v5"), ("actor", "root"), ("profile", {"id": 0, "name": "x"}), ("profile", {"id": 3}),
+    ("slot", {"id": 1, "name": "x", "extra": 1}), ("setting_flaw", {"file": "a", "key": "b", "why": "range"}),
+    ("list<int>", [1, "2"]), ("list<int>", 1),
+])
+def test_a_value_not_of_its_kind_does_not_fit(kind, value):
+    assert events_types.fits(kind, value) is False, f"{value!r} принят видом {kind}"
+
+
+def test_an_optional_part_of_a_record_may_be_absent():
+    assert events_types.fits("gw_doc_note", {"code": "reserve_link_failed"}) is True
+    assert events_types.fits("binding", {"provider": "telegram", "subject": "1", "name": "x"}) is True
+
+
+# ── загрузчик: запись по шапке ───────────────────────────────────────────────
+
+def test_a_record_by_the_header_is_accepted():
+    loaded = events_load.parse(record())
+    assert list(loaded) == ["evt_health_probe_failed"]
+
+
+@pytest.mark.parametrize("text", [
+    record('live = "probe:{n}"\nlive_end = true'),
+    record('after_ack = "health.probe_told"\nafter_fail = "health.probe_told"'),
+    record('once = "health.probe_said"'),
+    record('variants = ["a", "b"]\n[evt_health_probe_failed.variant.b]\nurgency = "silent"\nlive_end = false'),
+    record('actions = ["open:menu", "do:repair"]\ndedup = "{n}:{reason}"\nescalate = "mail:15m"\nmail_now = true'),
+    record('mail_always = true\ndigest = "health"\nclears = false\nurgency = "critical"'),
+    record('', 'at = "moment"').replace('ttl = "24h"', 'ttl = "until:at"'),
+    '[sig_health_changed]\nowner = "agent.health"\n[sig_health_changed.fields]\nby = "actor"\nkeys = "list<str>"\n',
+    '[evt_gateway_probe_failed]\nowner = "agent.slots"\nside = "server"\naudience = ["admin"]\n',
+])
+def test_records_using_the_fields_of_the_header_are_accepted(text):
+    assert events_load.parse(text), "запись по шапке отвергнута"
+
+
+@pytest.mark.parametrize("text, what", [
+    (record('colour = "red"'), "неизвестное поле записи"),
+    (record('stage = 0'), "поля stage нет в 5.x"),
+    (record('renamed_from = ["evt_health_old"]'), "прежних имён в каталоге 5.x нет"),
+    (record().replace('audience = ["admin"]', 'audience = ["root"]'), "роль адресата не из перечня"),
+    (record().replace('audience = ["admin"]\n', ''), "событие без audience"),
+    (record().replace('owner = "agent.health"\n', ''), "событие без owner"),
+    (record().replace('n = "int"', 'n = "integer"'), "вид поля не из перечня"),
+    (record().replace('n = "int"', 'n = "list<list<int>>"'), "вложенный перечень"),
+    (record().replace('n = "int"', 'n = "actor"'), "вид actor — только в сигналах"),
+    (record().replace('probe:{n}', 'probe:{m}'), "подстановка не из полей"),
+    (record().replace('probe:{n}', 'probe:{os}'), "os_text в шаблоне ключа"),
+    (record('dedup = "{note}"', 'note = "setting_flaw"'), "составной вид в шаблоне ключа"),
+    (record().replace('reason = "reason_code"', 'reason = "str"'), "поле-причина не reason_code"),
+    (record('', 'cause_why = "str"'), "поле *_why не reason_code"),
+    (record('live_end = true'), "live_end без live"),
+    (record('after_ack = "peers.told"'), "after_ack модуля не из owner"),
+    (record('after_fail = "peers.told"'), "after_fail модуля не из owner"),
+    (record('once = "peers.said"'), "once модуля не из owner"),
+    (record('once = "state:probe_said"'), "once в прежней форме state:<ключ>"),
+    (record().replace('ttl = "24h"', 'ttl = "soon"'), "срок не по форме"),
+    (record().replace('ttl = "24h"', 'ttl = "until:n"'), "срок по полю не вида moment"),
+    (record('urgency = "loud"'), "срочность не из перечня"),
+    (record('actions = ["go:menu"]'), "кнопка не open/do"),
+    (record('escalate = "sms:15m"'), "эскалация не письмом"),
+    (record('variants = ["a"]\n[evt_health_probe_failed.variant.b]\nurgency = "silent"'), "вариант не из перечня"),
+    (record('variants = ["a"]\n[evt_health_probe_failed.variant.a]\nthread = "x"'), "поле варианта не из перечня"),
+    (record('side = "server"'), "side вне области gateway"),
+    (record().replace("evt_health_probe_failed", "evt_gateway_probe_failed"), "область gateway без side"),
+    (record().replace("evt_health_probe_failed", "evt_Health_probe_failed"), "имя не по форме"),
+    ('[sig_health_changed]\nowner = "agent.health"\naudience = ["admin"]\n', "сигнал с полями события"),
+    ('[sig_health_changed]\nowner = "agent.health"\nttl = "24h"\n', "сигнал со сроком"),
+    ('[sig_health_changed]\n[sig_health_changed.fields]\nkeys = "list<str>"\n', "сигнал без owner"),
+    ('[sig_Health]\nowner = "agent.health"\n', "имя сигнала не по форме"),
+    ('[ping_health_x]\nowner = "agent.health"\n', "запись не evt_ и не sig_"),
+    ("[evt_health_probe_failed\nowner =", "TOML не разбирается"),
+])
+def test_a_record_out_of_the_header_is_refused_with_its_name(text, what):
+    with pytest.raises(events_load.EventsError) as e:
+        events_load.parse(text)
+    name = text.split("]", 1)[0].lstrip("\n[").split(".", 1)[0]
+    if "TOML" not in what:
+        assert name in str(e.value), f"отказ ({what}) не называет запись: {e.value}"

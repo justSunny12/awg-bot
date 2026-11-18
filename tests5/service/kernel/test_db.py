@@ -1,0 +1,254 @@
+"""Соединение и транзакции ядра (`kernel/db.py`): вложенность, замок, вид, владелец, сторож записи.
+
+Цена ошибки: вложенная транзакция, закоммиченная отдельно, оставляет половину действия после отказа
+второй половины; поток, «застрявший внутри» после отказа замка, больше ничего не коммитит; коммит
+счётчиков будит такты, ждущие данных (вечная работа по каждому замеру трафика); такт верхнего не
+узнаёт, что нижний записал; запись при следовании за вторым сервером проходит мимо сторожа или
+сторож превращает в «удержано» обычное нарушение уникальности.
+"""
+from __future__ import annotations
+
+import os
+import sqlite3
+import stat
+import threading
+
+import pytest
+
+from awgbot.agent.kernel import errors
+from awgbot.agent.kernel.db import COUNTERS, DATA, GUARD_TOKEN, Commit, Kernel
+
+
+@pytest.fixture
+def path(tmp_path):
+    p = tmp_path / "a.db"
+    con = sqlite3.connect(p)
+    con.execute("CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT UNIQUE)")
+    con.commit()
+    con.close()
+    return p
+
+
+@pytest.fixture
+def k(path):
+    kernel = Kernel(path, busy_timeout_ms=50)
+    yield kernel
+    kernel.close()
+
+
+def rows(path) -> list[str]:
+    con = sqlite3.connect(path)
+    try:
+        return [r[0] for r in con.execute("SELECT v FROM t ORDER BY id")]
+    finally:
+        con.close()
+
+
+def heard(k: Kernel) -> list[Commit]:
+    got: list[Commit] = []
+    k.on_commit(got.append)
+    return got
+
+
+def put(k: Kernel, v: str) -> None:
+    k.conn().execute("INSERT INTO t (v) VALUES (?)", (v,))
+
+
+# ── вложенность ──────────────────────────────────────────────────────────────
+
+def test_nested_levels_are_one_commit_made_by_the_outer_one(k, path):
+    got = heard(k)
+    with k.tx():
+        put(k, "a")
+        with k.tx():
+            put(k, "b")
+        assert rows(path) == [], "внутренний уровень закоммитил сам"
+    assert rows(path) == ["a", "b"] and len(got) == 1 and k.commits == 1
+
+
+def test_an_empty_transaction_neither_commits_nor_calls_subscribers(k):
+    got = heard(k)
+    with k.tx():
+        pass
+    assert got == [] and k.commits == 0
+
+
+def test_a_failure_rolls_back_every_level(k, path):
+    with pytest.raises(ValueError):
+        with k.tx():
+            put(k, "a")
+            with k.tx():
+                put(k, "b")
+                raise ValueError("DUMMY")
+    assert rows(path) == []
+
+
+def test_after_a_refused_lock_the_thread_commits_as_before(k, path):
+    """`BEGIN IMMEDIATE` при чужом замке — отказ, но поток не остаётся «внутри»: следующая транзакция
+    коммитит, как прежде."""
+    holder = sqlite3.connect(path, isolation_level=None)
+    holder.execute("BEGIN IMMEDIATE")
+    with pytest.raises(sqlite3.OperationalError):
+        with k.tx(immediate=True):
+            put(k, "lost")
+    holder.execute("ROLLBACK")
+    holder.close()
+    with k.tx():
+        put(k, "after")
+    assert rows(path) == ["after"], "после отказа замка поток не коммитит"
+
+
+# ── вид и владелец ───────────────────────────────────────────────────────────
+
+def test_the_kind_is_counters_only_when_noted_after_the_writes(k):
+    got = heard(k)
+    with k.tx():
+        put(k, "a")
+        k.note(COUNTERS)
+    with k.tx():
+        k.note(COUNTERS)
+        put(k, "b")
+    with k.tx():
+        put(k, "c")
+        with k.tx():
+            put(k, "d")
+            k.note(COUNTERS)
+    assert [c.kind for c in got] == [COUNTERS, DATA, DATA], "вид транзакции посчитан не так"
+
+
+def test_the_commit_names_the_modules_whose_frames_wrote(k):
+    got = heard(k)
+    with k.tx(owner="slots"):
+        put(k, "a")
+        with k.tx(owner="devices"):
+            put(k, "b")
+        with k.tx(owner="traffic"):
+            k.conn().execute("SELECT 1").fetchall()
+    with k.tx():
+        put(k, "c")
+    assert got[0].owners == frozenset({"slots", "devices"}), "владельцы транзакции не те"
+    assert got[1].owners == frozenset(), "транзакция без имени владельца назвала кого-то"
+
+
+def test_a_failing_subscriber_does_not_fail_the_write_or_the_others(k, path):
+    later: list[Commit] = []
+
+    def bad(c: Commit) -> None:
+        raise RuntimeError("DUMMY")
+
+    k.on_commit(bad)
+    k.on_commit(later.append)
+    with k.tx(owner="slots"):
+        put(k, "a")
+    assert rows(path) == ["a"] and len(later) == 1
+
+
+# ── после коммита ────────────────────────────────────────────────────────────
+
+def test_after_commit_runs_after_the_commit_and_never_after_a_rollback(k, path):
+    seen: list[list[str]] = []
+    with k.tx():
+        put(k, "a")
+        k.after_commit(lambda: seen.append(rows(path)))
+        assert seen == []
+    assert seen == [["a"]], "действие после коммита не увидело закоммиченного"
+    with pytest.raises(ValueError):
+        with k.tx():
+            put(k, "b")
+            k.after_commit(lambda: seen.append(["rolled"]))
+            raise ValueError("DUMMY")
+    assert seen == [["a"]], "действие откатившейся транзакции исполнено"
+    k.after_commit(lambda: seen.append(["now"]))
+    assert seen[-1] == ["now"], "вне транзакции действие не исполнено сразу"
+
+
+def test_a_failing_after_commit_does_not_cancel_the_commit(k, path):
+    def bad() -> None:
+        raise RuntimeError("DUMMY")
+
+    with k.tx():
+        put(k, "a")
+        k.after_commit(bad)
+    assert rows(path) == ["a"]
+
+
+# ── снимок ───────────────────────────────────────────────────────────────────
+
+def test_a_write_under_a_snapshot_is_an_error_and_never_commits(k, path):
+    with pytest.raises(errors.SnapshotWriteError):
+        with k.snapshot():
+            with k.snapshot():
+                put(k, "a")
+    assert rows(path) == []
+
+
+def test_the_reader_sees_the_base_as_it_was_on_entry_while_another_thread_writes(k, path):
+    with k.tx():
+        put(k, "a")
+    def write_elsewhere() -> None:
+        with k.tx():
+            put(k, "b")
+        k.close()
+
+    with k.snapshot():
+        first = [r[0] for r in k.conn().execute("SELECT v FROM t")]
+        writer = threading.Thread(target=write_elsewhere)
+        writer.start()
+        writer.join(timeout=10)
+        assert not writer.is_alive(), "запись другого потока ждала конца снимка"
+        again = [r[0] for r in k.conn().execute("SELECT v FROM t")]
+    assert first == again == ["a"], "снимок увидел запись, сделанную после входа"
+    assert rows(path) == ["a", "b"]
+
+
+# ── сторож записи ────────────────────────────────────────────────────────────
+
+def guard(con: sqlite3.Connection) -> bool:
+    con.execute(f"CREATE TEMP TRIGGER IF NOT EXISTS t_held BEFORE INSERT ON t BEGIN "
+                f"SELECT RAISE(ABORT, '{GUARD_TOKEN}'); END")
+    return True
+
+
+def test_a_write_refused_by_the_guard_is_write_held_and_the_outer_rolls_back(k, path):
+    with k.tx():
+        put(k, "before")
+    k.on_connect(guard)
+    with pytest.raises(errors.WriteHeld):
+        with k.tx(owner="slots"):
+            k.conn().execute("UPDATE t SET v = 'changed'")
+            with k.tx():
+                put(k, "held")
+    assert rows(path) == ["before"], "внешняя транзакция не откатилась"
+
+
+def test_other_integrity_errors_stay_what_they_are(k):
+    with k.tx():
+        put(k, "a")
+    with pytest.raises(sqlite3.IntegrityError) as e:
+        with k.tx():
+            put(k, "a")
+    assert not isinstance(e.value, errors.WriteHeld)
+
+    def other_raise(con: sqlite3.Connection) -> bool:
+        con.execute("CREATE TEMP TRIGGER IF NOT EXISTS t_other BEFORE INSERT ON t BEGIN "
+                    "SELECT RAISE(ABORT, 'awg:write_held_not'); END")
+        return True
+
+    k.on_connect(other_raise)
+    with pytest.raises(sqlite3.IntegrityError) as e2:
+        with k.tx():
+            put(k, "b")
+    assert type(e2.value) is sqlite3.IntegrityError, "текст, лишь начинающийся с токена, сочтён удержанием"
+
+
+# ── снимок в файл ────────────────────────────────────────────────────────────
+
+def test_a_copy_is_a_consistent_file_readable_only_by_the_owner(k, path, tmp_path):
+    with k.tx():
+        put(k, "a")
+    target = tmp_path / "copy.db"
+    k.copy_to(target)
+    assert stat.S_IMODE(os.stat(target).st_mode) == 0o600, "снимок базы читается не только владельцем"
+    assert rows(target) == ["a"]
+    with pytest.raises(FileExistsError):
+        k.copy_to(target)

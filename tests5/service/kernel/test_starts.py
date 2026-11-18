@@ -1,0 +1,77 @@
+"""Обход шагов старта и сбор замечаний при запуске (`kernel/starts.py`).
+
+Цена ошибки: шаг, которому нужен сокет агента, идёт до его подъёма (клиент не дождётся привета) или
+сверка ограждения резерва — после открытия диспетчера (окно «старт — первый такт»); упавший
+нефатальный шаг останавливает старт; замечания приходят администратору россыпью, не в порядке
+выпуска 4.2, или приходит пустое сообщение, когда замечать нечего.
+"""
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from awgbot.agent.kernel import starts
+from awgbot.agent.kernel.wiring import Built, Remark, Start
+from tests5.kit import EventLog
+
+trace: list[str] = []
+
+
+def step(name: str, *, after_listen: bool = False, fatal: bool = False, fails: bool = False) -> Start:
+    def run() -> None:
+        trace.append(name)
+        if fails:
+            raise RuntimeError("DUMMY")
+    return Start(name, run, fatal=fatal, after_listen=after_listen)
+
+
+def mod(name: str, *steps: Start, remarks: tuple[Remark, ...] | None = None) -> Built[object]:
+    return Built(name=name, contract=object, api=object(), starts=steps,
+                 remarks=(lambda: remarks) if remarks is not None else None)
+
+
+@pytest.fixture(autouse=True)
+def _clean():
+    trace.clear()
+
+
+def test_steps_go_by_layers_and_declaration_within_their_group():
+    modules = [mod("settings", step("settings.load"), step("settings.watch", after_listen=True)),
+               mod("notify.eventq", step("notify.eventq.channel")),
+               mod("updates", step("updates.hello", after_listen=True), step("updates.marks"))]
+    starts.run(modules, after_listen=False)
+    assert trace == ["settings.load", "notify.eventq.channel", "updates.marks"]
+    starts.run(modules, after_listen=True)
+    assert trace[3:] == ["settings.watch", "updates.hello"], "шаги после подъёма сокета не в порядке слоёв"
+
+
+def test_a_failed_step_is_logged_and_the_next_one_runs():
+    modules = [mod("a", step("a.one", fails=True), step("a.two")), mod("b", step("b.one"))]
+    starts.run(modules, after_listen=False)
+    assert trace == ["a.one", "a.two", "b.one"], "нефатальный отказ остановил старт"
+
+
+def test_a_fatal_step_stops_the_process():
+    modules = [mod("a", step("a.one", fatal=True, fails=True), step("a.two"))]
+    with pytest.raises(BaseException):                 # отказ поднимается до входа процесса (или выход)
+        starts.run(modules, after_listen=False)
+    assert trace == ["a.one"], "после фатального отказа шаги продолжились"
+
+
+def test_remarks_of_all_modules_go_as_one_event_ordered_by_rank():
+    log = EventLog("kernel")
+    modules = [mod("health", remarks=(Remark("disk_low", 40, {"free_mb": 512}),)),
+               mod("settings"),
+               mod("updates", remarks=(Remark("update_pending", 10), Remark("rollback_kept", 70)))]
+    assert starts.remarks(modules, log) == 3
+    assert log.kinds() == [("evt_health_startup_remarks", "")], "замечания не одним событием"
+    lines = log.emitted[0].fields["remarks"]
+    assert [(r["code"], r["rank"]) for r in lines] == [("update_pending", 10), ("disk_low", 40), ("rollback_kept", 70)]
+    assert json.loads(lines[1]["data"]) == {"free_mb": 512}, "данные к словам замечания потеряны"
+
+
+def test_no_remarks_no_event():
+    log = EventLog("kernel")
+    assert starts.remarks([mod("health", remarks=()), mod("settings")], log) == 0
+    assert log.emitted == [], "пустое сообщение о замечаниях"

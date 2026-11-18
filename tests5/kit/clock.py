@@ -1,0 +1,50 @@
+"""Подставные часы: время идёт только по слову теста.
+
+`FakeClock().clock` — часы ядра (`kernel.clock.Clock`) над стоящим «сейчас»; `shift(minutes=5)`
+двигает его вперёд. Назад время не идёт: тест, который «отматывает» часы, проверяет то, чего у
+хоста не бывает (сдвиг назад — отказ теста, а не тихая подмена).
+"""
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+
+from awgbot.agent.kernel.clock import STORE_TZ, Clock, PeriodAdd
+
+# начало времени тестов: середина дня, не на границе суток и месяца
+T0 = datetime(2026, 1, 15, 12, 0, 0, tzinfo=STORE_TZ)
+
+
+class FakeClock:
+    """Стоящие часы. `clock` — то, что получает модуль в `Base.clock`."""
+
+    def __init__(self, start: datetime = T0, *, add_period: PeriodAdd | None = None) -> None:
+        if start.tzinfo is None:
+            raise ValueError("момент часов — с поясом")
+        self._now = start
+        self.clock = Clock(now=self.now, add_period=add_period)
+
+    def now(self) -> datetime:
+        return self._now
+
+    def shift(self, **delta: float) -> datetime:
+        """Сдвинуть «сейчас» вперёд (`timedelta(**delta)`); ответ — новое «сейчас»."""
+        step = timedelta(**delta)
+        if step < timedelta(0):
+            raise ValueError("часы назад не идут")
+        self._now = self._now + step
+        return self._now
+
+    def set(self, at: datetime) -> None:
+        """Поставить «сейчас» на момент не раньше нынешнего."""
+        if at.tzinfo is None:
+            raise ValueError("момент часов — с поясом")
+        if at < self._now:
+            raise ValueError("часы назад не идут")
+        self._now = at
+
+    def moment(self) -> str:
+        """«Сейчас» строкой хранения."""
+        return self.clock.moment()
+
+
+__all__ = ["FakeClock", "T0"]
