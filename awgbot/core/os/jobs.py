@@ -1,11 +1,18 @@
-"""jobs.py — реестр заданий core (общий слой: его держат модули, которым положены задания).
+"""jobs.py — реестр заданий службы хоста (общий слой: его держат модули, которым положены задания).
 
-Задание — работа одного вида (`kind`) в своём потоке вне долей исполнителя:
-второе того же вида, пока идёт первое, — `busy{why: job}` (скрипт зоны и apt
-не терпят параллельных прогонов); задания разных видов идут рядом. Итог — как у скрипта:
-удалось ли, строка-итог, хвост вывода; хранится `KEEP_S`, затем номер
-забывается. Исключение в работе — итог «не удалось» со словами, а не падение
-потока. Номера — случайные: клиент не угадает чужой итог.
+Задание — работа одного вида (`JobKind`) в своём потоке вне долей исполнителя: второе
+того же вида, пока идёт первое, — `busy{why: job, kind}` (скрипт зоны и apt не терпят
+параллельных прогонов); задания разных видов идут рядом. Итог — исход `Ran[JobHow]` и
+данные исхода для чтения владельца вида (`*_result`); хранится `KEEP_S`, затем номер
+забывается. Номера — случайные: клиент не угадает чужой итог.
+
+Работа сама называет свой исход. Отказ шага службы хоста, который работа не разобрала
+(`ApiError` программы), становится исходом по тому же правилу, что у скрипта: снята по
+сроку — `timeout`; программы нет — `tool_missing`; не запустилась — `spawn`; иное —
+`unknown` с текстом отказа. Сбой кода — `unknown` и трасса в журнале: поток не падает.
+
+Сборка без заданий (служба хоста гостевой зоны) держит реестр `Jobs.none()`: начать
+задание нельзя — `unavailable{why: jobs}`.
 """
 from __future__ import annotations
 
@@ -14,101 +21,131 @@ import secrets
 import threading
 import time
 from dataclasses import dataclass
-from typing import Callable, Collection, Final
+from typing import Any, Callable, Final, Generic, TypeVar
 
-from awgbot.core.job.model import JOB_ID, KIND, OUT_MAX, WAIT_MAX, Job, JobId
-from awgbot.core.link.model import Script
+from awgbot.core.job.model import JOB_ID, KEEP_S, WAIT_MAX, Job, JobHow, JobId, JobKind
+from awgbot.core.model import Ran, Why
+from awgbot.core.os.host import tail
 from awgbot.proto.errors import ApiError, invalid
 
 log = logging.getLogger("awgbot.core")
 
-KEEP_S: Final = 3600.0                   # итог хранится час
+D = TypeVar("D")
 MAX_KEPT: Final = 64                     # итогов в памяти; старше — забываются раньше срока
+
+
+@dataclass(frozen=True)
+class Outcome(Generic[D]):
+    """Итог работы задания: исход и данные исхода, которых нет в `Ran` (их отдаёт чтение
+    владельца вида — `iface.define_result`, `host.port_put_result` и подобные)."""
+    ran: Ran[JobHow]
+    data: D | None = None
 
 
 @dataclass
 class _Entry:
     id: str
-    kind: str
+    kind: JobKind
     started: float
     done: bool = False
-    ok: bool = False
-    how: str = ""
-    out: str = ""
+    outcome: Outcome[Any] | None = None
     finished: float = 0.0
 
     def view(self) -> Job:
-        return Job(JobId(self.id), self.kind[:KIND], self.done, self.ok, self.how[:64], self.out[-OUT_MAX:])
+        return Job(JobId(self.id), self.kind, self.outcome.ran if self.done and self.outcome is not None else None)
 
 
 class Jobs:
-    def __init__(self, *, clock: Callable[[], float] = time.monotonic) -> None:
-        self._clock: Final = clock
+    def __init__(self, *, clock: Callable[[], float] = time.monotonic, enabled: bool = True) -> None:
+        self.clock: Final = clock
+        self._enabled: Final = enabled
         self._lock: Final = threading.Lock()
         self._cond: Final = threading.Condition(self._lock)
         self._jobs: dict[str, _Entry] = {}
 
-    # ── для модулей core ─────────────────────────────────────────────────────
-    def start(self, kind: str, run: Callable[[], Script]) -> JobId:
-        """Начать работу `run` заданием вида `kind`; идёт такое же — `busy`."""
+    @classmethod
+    def none(cls) -> "Jobs":
+        """Реестр сборки без заданий: `start` — `unavailable{why: jobs}`."""
+        return cls(enabled=False)
+
+    # ── для модулей службы хоста ─────────────────────────────────────────────
+    def start(self, kind: JobKind, run: Callable[[], Outcome[Any]]) -> JobId:
+        """Начать работу `run` заданием вида `kind`; идёт такое же — `busy{why: job, kind}`."""
+        if not self._enabled:
+            raise ApiError("unavailable", {"why": "jobs"})
         with self._lock:
             self._sweep()
             if any(e.kind == kind and not e.done for e in self._jobs.values()):
-                raise ApiError("busy", {"why": "job", "kind": kind[:KIND]})
-            entry = _Entry(secrets.token_hex(JOB_ID // 2), kind, self._clock())
+                raise ApiError("busy", {"why": "job", "kind": kind})
+            entry = _Entry(secrets.token_hex(JOB_ID // 2), kind, self.clock())
             self._jobs[entry.id] = entry
         threading.Thread(target=self._work, args=(entry, run), name=f"core-job-{kind}", daemon=True).start()
         log.info("задание %s (%s) начато", entry.id, kind)
         return JobId(entry.id)
 
-    def _work(self, entry: _Entry, run: Callable[[], Script]) -> None:
+    def result(self, id: str, kind: JobKind) -> Outcome[Any]:
+        """Законченное задание вида `kind`: исход и данные. Нет такого, оно чужого вида или
+        ещё идёт — `invalid{path: job, why: unknown}`: номера чужих заданий так не перебрать."""
+        with self._lock:
+            self._sweep()
+            entry = self._jobs.get(id)
+            if entry is None or entry.kind != kind or not entry.done or entry.outcome is None:
+                raise invalid("job", "unknown")
+            return entry.outcome
+
+    def _work(self, entry: _Entry, run: Callable[[], Outcome[Any]]) -> None:
         try:
             got = run()
-            ok, how, out = bool(got.ok), str(got.how), str(got.out)
         except ApiError as e:
-            ok, how, out = False, e.name, str(e.data.get("tail") or e.data.get("why") or "")
-        except Exception as e:                       # noqa: BLE001 — итог словами, поток не падает
+            got = Outcome(_fault(e))
+        except Exception as e:                       # noqa: BLE001 — итог кодом, поток не падает
             log.exception("задание %s (%s): сбой", entry.id, entry.kind)
-            ok, how, out = False, "error", str(e)[:200]
+            got = Outcome(Ran("refused", why="unknown", text=tail(type(e).__name__)))
         with self._cond:
-            entry.done, entry.ok, entry.how, entry.out, entry.finished = True, ok, how, out, self._clock()
+            entry.done, entry.outcome, entry.finished = True, got, self.clock()
             self._cond.notify_all()
-        log.info("задание %s (%s) %s: %s", entry.id, entry.kind, "удалось" if ok else "не удалось", how or out[-120:])
+        ran = got.ran
+        log.info("задание %s (%s): %s %s", entry.id, entry.kind, ran.end, ran.how or ran.why or "")
 
     # ── чтения (их отдаёт модуль job) ────────────────────────────────────────
     def wait(self, id: str, seconds: int) -> Job:
-        deadline = self._clock() + min(float(seconds), float(WAIT_MAX))
+        deadline = self.clock() + min(float(seconds), float(WAIT_MAX))
         with self._cond:
-            self._sweep()                                # итог старше часа — забыт и здесь, а не только при новом задании
+            self._sweep()                                # итог старше срока — забыт и здесь, а не только при новом задании
             entry = self._jobs.get(id)
             if entry is None:
                 raise invalid("id", "unknown")
             while not entry.done:
-                left = deadline - self._clock()
+                left = deadline - self.clock()
                 if left <= 0:
                     break
                 self._cond.wait(left)
             return entry.view()
-
-    def output(self, id: str, kinds: Collection[str]) -> tuple[bool, str]:
-        """Законченное задание одного из видов `kinds`: удалось ли и вывод целиком
-        (итог `wait` несёт только хвост). Нет такого, оно чужого вида или ещё
-        идёт — `invalid{id: unknown}`: номера чужих заданий так не перебрать."""
-        with self._lock:
-            self._sweep()
-            entry = self._jobs.get(id)
-            if entry is None or entry.kind not in kinds or not entry.done:
-                raise invalid("id", "unknown")
-            return entry.ok, entry.out
 
     def running(self) -> tuple[Job, ...]:
         with self._lock:
             return tuple(e.view() for e in self._jobs.values() if not e.done)
 
     def _sweep(self) -> None:
-        now = self._clock()
+        now = self.clock()
         for key in [k for k, e in self._jobs.items() if e.done and now - e.finished > KEEP_S]:
             del self._jobs[key]
         done = sorted((e for e in self._jobs.values() if e.done), key=lambda e: e.finished)
         for e in done[:max(0, len(done) - MAX_KEPT)]:
             del self._jobs[e.id]
+
+
+def _fault(e: ApiError) -> Ran[JobHow]:
+    """Отказ шага службы хоста, который работа не разобрала сама, — исходом задания."""
+    why = e.data.get("why")
+    detail = str(e.data.get("detail") or "")
+    if e.name == "failed" and why == "timeout":
+        return Ran("timeout", text=tail(detail))
+    code: Why = ("tool_missing" if e.name == "unavailable" and why == "program"
+                 else "spawn" if e.name == "failed" and why == "spawn" else "unknown")
+    if code == "unknown":
+        log.warning("задание: отказ шага %s %s без кода исхода", e.name, why or "")
+    return Ran("refused", why=code, text=tail(" ".join(x for x in (e.name, str(why or ""), detail) if x)))
+
+
+__all__ = ["MAX_KEPT", "Outcome", "Jobs"]

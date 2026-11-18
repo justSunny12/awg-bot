@@ -1,0 +1,288 @@
+"""fileops.py — файлы хоста: запись подменой, копия из дескриптора соседа, закладка в
+чужой каталог и переименование там, замеры файловой системы.
+
+Одни и те же для службы хоста сервера и для сборки службы хоста гостевой зоны: файлы
+пишет процесс от своего имени, программ здесь нет.
+
+Файлы пишутся подменой: временный рядом, запись на диск, переименование — наполовину
+записанного файла не бывает.
+
+Двоичное от соседа приходит дескриптором (`take`): копия ложится новым файлом (занятое
+имя и ссылка на его месте — отказ), только из обычного файла и не длиннее названного
+предела.
+
+В каталог, где пишет чужой владелец (хранилище и диск гостевого экземпляра, каталог части
+бота), файл кладётся только закладкой (`place`): путь не разбирается по имени, ссылка на
+любом звене — отказ, владелец и права — у файла с первого байта; переименование там
+(`rename_in`) — по тому же правилу.
+"""
+from __future__ import annotations
+
+import errno
+import os
+import secrets
+import stat
+from dataclasses import dataclass
+from typing import Callable, Final
+
+from awgbot.proto.errors import ApiError, invalid
+
+READ_MAX: Final = 1 << 20               # байт файла хоста, читаемого целиком
+COPY_CHUNK: Final = 1 << 20             # байт за одно чтение дескриптора
+
+
+@dataclass(frozen=True)
+class Space:
+    """Файловая система под путём (как у `statvfs`): блоки, свободные, доступные не-root,
+    размер блока; `dev` — номер устройства самого пути (`st_dev`)."""
+    blocks: int
+    free: int
+    avail: int
+    frsize: int
+    dev: int
+
+
+def absolute(path: str) -> None:
+    """Путь файла хоста: полный, без «..» и повторов — иначе ошибка вызывающего кода."""
+    if (not path.startswith("/") or path.startswith("//")        # «//» в начале normpath оставляет как есть
+            or os.path.normpath(path) != path or "\0" in path):
+        raise ValueError(f"путь {path!r}: нужен полный путь без «..» и повторов")
+
+
+def read(path: str, limit: int = READ_MAX) -> bytes:
+    absolute(path)
+    with open(path, "rb") as src:
+        data = src.read(limit + 1)
+    if len(data) > limit:
+        raise ApiError("limit", {"why": "file", "max": limit})
+    return data
+
+
+def read_in(folder: str, name: str, limit: int = READ_MAX) -> bytes:
+    """Файл `name` из каталога `folder`, где пишет чужой владелец: каталог открыт как у
+    `place`, сам файл — без следования ссылке и только обычный (ссылка — `OSError` ELOOP,
+    не обычный файл — `OSError` EINVAL): root не прочтёт цель, подложенную ссылкой. Нет
+    файла — `FileNotFoundError`; длиннее `limit` — отказ `limit`."""
+    _one(name)
+    dfd = open_dir_nofollow(folder)
+    try:
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=dfd)
+    finally:
+        os.close(dfd)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError(errno.EINVAL, "не обычный файл")
+        buf = bytearray()
+        copy_fd(fd, buf.extend, limit)
+        return bytes(buf)
+    finally:
+        os.close(fd)
+
+
+def write(path: str, data: bytes, mode: int = 0o600) -> None:
+    absolute(path)
+    folder, base = os.path.split(path)
+    staged = os.path.join(folder, f".{base}.{os.getpid()}.tmp")
+    try:
+        fd = os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode)
+    except FileExistsError:
+        # остаток процесса с тем же номером, убитого посреди записи (после перезагрузки номера
+        # служб повторяются): свой же недописанный файл — убрать и начать заново. Своим он
+        # считается, только если это обычный файл того же владельца; ссылка или чужой файл на
+        # этом месте — отказ, как и прежде: root не убирает и не пишет то, что подложили
+        left = os.lstat(staged)
+        if not stat.S_ISREG(left.st_mode) or left.st_uid != os.geteuid():
+            raise
+        os.unlink(staged)
+        fd = os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode)
+    try:
+        with os.fdopen(fd, "wb") as out:
+            os.fchmod(out.fileno(), mode)                    # права — названные, umask не вмешивается
+            out.write(data)
+            out.flush()
+            os.fsync(out.fileno())
+        os.replace(staged, path)
+    except BaseException:
+        try:
+            os.unlink(staged)
+        except OSError:
+            pass
+        raise
+    sync_dir(folder)
+
+
+def sync_dir(folder: str) -> None:
+    fd = os.open(folder, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def mkdir(path: str, mode: int = 0o755) -> None:
+    absolute(path)
+    try:
+        os.mkdir(path, mode)
+    except FileExistsError:
+        if not os.path.isdir(path) or os.path.islink(path):
+            raise                                    # на месте каталога — файл или ссылка: писать туда нельзя
+        return
+    # права — названные, umask не вмешивается; дескриптором созданного каталога: если его успели
+    # подменить ссылкой, отказ, а не права цели ссылки
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        os.fchmod(fd, mode)
+    finally:
+        os.close(fd)
+
+
+def space(path: str) -> Space | None:
+    """Файловая система под путём; путь не открывается — `None`."""
+    absolute(path)
+    try:
+        st = os.statvfs(path)
+        dev = os.stat(path).st_dev
+    except OSError:
+        return None
+    return Space(st.f_blocks, st.f_bfree, st.f_bavail, st.f_frsize, dev)
+
+
+def take(fd: int, path: str, limit: int, mode: int = 0o600) -> int:
+    absolute(path)
+    regular_size(fd, limit)
+    # новый файл и только новый: имя в общем каталоге (/tmp) могли занять ссылкой
+    out = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode)
+    try:
+        try:
+            os.fchmod(out, mode)                             # права — названные, umask не вмешивается
+            done = copy_fd(fd, lambda chunk: _write_all(out, chunk), limit)
+            os.fsync(out)
+        finally:
+            os.close(out)
+    except BaseException:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+        raise
+    return done
+
+
+def place(folder: str, name: str, source: bytes | int, *, mode: int, owner: tuple[int, int] | None,
+          limit: int = READ_MAX) -> int:
+    # Каталог чужого владельца может подменить любое звено под собой ссылкой — в любой
+    # момент, и после проверки тоже. Поэтому путь не разбирается по имени ни разу: каталог
+    # открывается от корня по звену без следования ссылкам, всё дальше — относительно его
+    # дескриптора. Временный файл — новый (занятое имя или ссылка на нём — отказ), владелец и
+    # права — дескриптором до данных; на место — переименованием в том же каталоге: ссылку на
+    # месте `name` оно заменяет, а не проходит
+    _one(name)
+    if isinstance(source, (bytes, bytearray)) and len(source) > limit:
+        raise ApiError("limit", {"why": "file", "max": limit})
+    if not isinstance(source, (bytes, bytearray)):
+        regular_size(source, limit)
+    dfd = open_dir_nofollow(folder)
+    try:
+        tmp = f".{name}.{os.getpid()}.{secrets.token_hex(4)}.tmp"
+        out = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=dfd)
+        try:
+            try:
+                if owner is not None:
+                    os.fchown(out, owner[0], owner[1])
+                os.fchmod(out, mode)                         # права — названные, umask не вмешивается
+                if isinstance(source, (bytes, bytearray)):
+                    _write_all(out, bytes(source))
+                    done = len(source)
+                else:
+                    done = copy_fd(source, lambda chunk: _write_all(out, chunk), limit)
+                os.fsync(out)
+            finally:
+                os.close(out)
+            os.rename(tmp, name, src_dir_fd=dfd, dst_dir_fd=dfd)
+        except BaseException:
+            try:
+                os.unlink(tmp, dir_fd=dfd)
+            except OSError:
+                pass
+            raise
+        os.fsync(dfd)
+    finally:
+        os.close(dfd)
+    return done
+
+
+def rename_in(folder: str, name: str, to: str) -> bool:
+    """`name` → `to` в каталоге `folder`, открытом как у `place`; ссылка на месте имени
+    переезжает как есть, её цель не открывается. `name` нет — `False`. Звено-ссылка на пути
+    к каталогу — `OSError` (ELOOP или ENOTDIR), каталога нет — `FileNotFoundError`."""
+    _one(name)
+    _one(to)
+    dfd = open_dir_nofollow(folder)
+    try:
+        try:
+            os.rename(name, to, src_dir_fd=dfd, dst_dir_fd=dfd)
+        except FileNotFoundError:
+            return False
+        os.fsync(dfd)
+    finally:
+        os.close(dfd)
+    return True
+
+
+def open_dir_nofollow(folder: str) -> int:
+    """Дескриптор каталога `folder`, открытого от корня по звену без следования
+    ссылкам: звено-ссылка — `OSError` (ELOOP или ENOTDIR). Закрывает вызывающий."""
+    absolute(folder)
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+    fd = os.open("/", os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    try:
+        for part in folder.strip("/").split("/"):
+            if part:
+                nxt = os.open(part, flags, dir_fd=fd)
+                os.close(fd)
+                fd = nxt
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
+def regular_size(fd: int, limit: int) -> int:
+    """Размер файла за дескриптором соседа. Дескриптор не открыт — `invalid{why: absent}`;
+    не обычный файл (канал, сокет, устройство — чтение могло бы не кончиться) —
+    `invalid{why: shape}`; больше `limit` — отказ `limit` до первого чтения."""
+    try:
+        st = os.fstat(fd)
+    except OSError:
+        raise invalid("$", "absent") from None
+    if not stat.S_ISREG(st.st_mode):
+        raise invalid("$", "shape")
+    if st.st_size > limit:
+        raise ApiError("limit", {"why": "file", "max": limit})
+    return st.st_size
+
+
+def copy_fd(fd: int, put: Callable[[bytes], None], limit: int) -> int:
+    """Дескриптор с начала до конца — кусками в `put`; ответ — число байт. Читается
+    по смещению (`pread`): позиция у дескриптора общая с соседом, и на неё не
+    полагаемся. Файл вырос за `limit`, пока читался, — отказ `limit`."""
+    done = 0
+    while True:
+        chunk = os.pread(fd, COPY_CHUNK, done)
+        if not chunk:
+            return done
+        done += len(chunk)
+        if done > limit:
+            raise ApiError("limit", {"why": "file", "max": limit})
+        put(chunk)
+
+
+def _write_all(fd: int, data: bytes) -> None:
+    view = memoryview(data)
+    while view:
+        view = view[os.write(fd, view):]
+
+
+def _one(name: str) -> None:
+    if not name or "/" in name or name in (".", "..") or "\0" in name:
+        raise ValueError(f"имя файла {name!r}: одно звено пути")

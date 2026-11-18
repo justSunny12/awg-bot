@@ -1,43 +1,51 @@
-"""facts.py — факты о самом хосте и уборка прежних сборок модуля ядра.
+"""facts.py — факты о самом хосте, которые спрашивают программу с правами или каталоги ядра, и
+уборка прежних сборок модуля ядра.
 
-Три вопроса, на которые отвечает только программа с правами: вердикт SMART
-диска (`smartctl`), слово питания платы (`vcgencmd`), версия модуля ядра AWG
-(`modinfo`). Ответ — по тому, что программа сказала: её отказ, срок и вывод
-не по форме — отказ вызова, а не «пусто»; вызывающий обязан отличать «не
-узнать» от «всё в порядке». «Нечем посмотреть» (программы нет на хосте) у
-SMART и питания — ответ `None`: это свойство хоста, а не сбой.
+Вердикт SMART диска (`smartctl`), слово питания платы (файл прошивки, без него —
+`vcgencmd`), версия модуля ядра AWG (`modinfo`), покрытие установленных ядер модулем
+(`/lib/modules`), другие хозяева правил файервола (настройка ufw, служба firewalld). Ответ —
+по тому, что программа сказала: её отказ, срок и вывод не по форме — отказ вызова, а не
+«пусто»; вызывающий обязан отличать «не узнать» от «всё в порядке». «Нечем посмотреть»
+(программы нет на хосте) у SMART и питания — ответ `None`: это свойство хоста, а не сбой.
 
-Уборка сборок — скриптом поставки `awg-kernel-install.sh prune`: манифест
-берётся из того же каталога поставки, что и скрипт, — путь к нему вызывающий
-не называет.
+Уборка сборок — скриптом поставки `awg-kernel-install.sh prune`: манифест берётся из того же
+каталога поставки, что и скрипт, — путь к нему вызывающий не называет. Исход — строкой итога
+скрипта `prune: pruned | nothing`, причины — кодами строк `ОШИБКА[…]`.
 """
 from __future__ import annotations
 
+import os
 import re
-from typing import Final
+from typing import Callable, Final
 
 from awgbot.common import timeouts
-from awgbot.core.host.model import MODVER, AwgModule, Script, Smart
-from awgbot.core.os.host import Host, scrub
+from awgbot.core.host._res import FIREWALLD_UNIT, MANIFEST, MODULES, PRUNE_SCRIPT, THROTTLED, UFW_CONF
+from awgbot.core.host.model import KERNEL, KERNELS, MODVER, AwgModule, Kernels, PruneHow, Rivals, Smart
+from awgbot.core.model import Ran
+from awgbot.core.os import scriptout
+from awgbot.core.os.host import Host
 from awgbot.proto.errors import ApiError, invalid
 
 READ_S: Final = timeouts.LOCAL_READ - 1.0            # программа чтения — в классе «чтение»
 SMART_S: Final = 15.0                                # `smartctl -H`: чтение класса «применение», срок прежний
 MODINFO_S: Final = 10.0                              # `modinfo`: чтение класса «применение», срок прежний
-PRUNE_S: Final = timeouts.LOCAL_SCRIPT - 10.0        # скрипт уборки: внутри класса «скрипт» (прежде 120 — сам класс)
+PRUNE_S: Final = timeouts.LOCAL_SCRIPT - 10.0        # скрипт уборки: внутри класса «скрипт»
 MODULE: Final = "amneziawg"
-PRUNE_SCRIPT: Final = "awg-kernel-install.sh"
-MANIFEST: Final = "awg.lock"                         # манифест версии AWG — в каталоге поставки, рядом со скриптом
-OUT_MAX: Final = 4000                                # знаков хвоста вывода скрипта в ответе
-HOW_MAX: Final = 64
+PRUNE_HOWS: Final[tuple[PruneHow, ...]] = ("pruned", "nothing")
+# где лежит модуль в дереве ядра: DKMS — updates/dkms, пакетная сборка — kernel/net, прочие — extra.
+# Без обхода дерева модулей: рекурсия шла по тысячам файлов на каждое ядро
+MODULE_DIRS: Final = ("updates/dkms", "kernel/net", "extra")
+_ALIVE: Final = frozenset({"active", "reloading"})
 
 # блочное устройство: под /dev одно-два звена из знаков имени (`sda`, `nvme0n1`, `mapper/vg-root`), каждое
 # с буквы или цифры — аргумент программы, а не ключ и не путь наверх
 _DEV: Final = re.compile(r"/dev/[A-Za-z0-9][A-Za-z0-9_.+\-]{0,31}(?:/[A-Za-z0-9][A-Za-z0-9_.+\-]{0,24})?")
 _THROTTLED: Final = re.compile(r"throttled=(?:0x)?([0-9A-Fa-f]{1,8})")
+_HEX: Final = re.compile(r"(?:0x)?([0-9A-Fa-f]{1,8})")
 _VERSION: Final = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+~:\-]*")
 _SRCVERSION: Final = re.compile(r"[0-9A-Fa-f]+")
-_COLOR: Final = re.compile(r"\x1b\[[0-9;]*m")        # скрипт красит свои метки: в ответе краске не место
+_KVER: Final = re.compile(r"^(\d+)\.(\d+)\.(\d+)(.*)$")
+_UFW_ENABLED: Final = re.compile(r"""^[ \t]*ENABLED[ \t]*=[ \t]*["']?([A-Za-z]+)""", re.M)
 
 
 def smart_of(code: int) -> Smart | None:
@@ -73,17 +81,20 @@ def module_of(out: str) -> AwgModule | None:
     return AwgModule(version, src)
 
 
-def _plain(text: str) -> str:
-    """Вывод скрипта для ответа: без ключей и без краски."""
-    return _COLOR.sub("", scrub(text)).strip()
+def ufw_of(text: str) -> bool:
+    """Включён ли ufw по его настройке: действует последнее присваивание `ENABLED` (файл читает sh)."""
+    found = _UFW_ENABLED.findall(text)
+    return bool(found) and found[-1].lower() == "yes"
 
 
 class Facts:
-    def __init__(self, host: Host, *, scripts: str | None = None) -> None:
+    def __init__(self, host: Host, *, scripts: str | None = None,
+                 release: Callable[[], str] = lambda: os.uname().release) -> None:
         """`scripts` — каталог скриптов поставки (с косой чертой); нет — уборка
-        сборок отказывает `unavailable`."""
+        сборок отказывает `unavailable{why: scripts}`. `release` — запущенное ядро."""
         self._host: Final = host
         self._scripts: Final = scripts
+        self._release: Final = release
 
     def smart(self, dev: str) -> Smart | None:
         if type(dev) is not str or _DEV.fullmatch(dev) is None:
@@ -97,6 +108,14 @@ class Facts:
         return smart_of(done.code)
 
     def throttled(self) -> int | None:
+        """Файл прошивки (Pi 4/5 отдаёт hex с «0x» или без) — без запуска программы на каждый такт;
+        нет его или он не по форме — `vcgencmd`."""
+        try:
+            m = _HEX.fullmatch(self._host.read(THROTTLED, limit=64).decode("ascii", "replace").strip())
+        except (OSError, ApiError):
+            m = None
+        if m is not None:
+            return int(m.group(1), 16)
         try:
             done = self._host.run(["vcgencmd", "get_throttled"], timeout=READ_S)
         except ApiError as e:
@@ -105,7 +124,7 @@ class Facts:
             raise
         word = throttled_of(done.out)
         if word is None:
-            raise ApiError("failed", {"cmd": "vcgencmd", "why": "output"})
+            raise ApiError("failed", {"why": "output", "program": "vcgencmd"})
         return word
 
     def awg_module(self) -> AwgModule:
@@ -114,10 +133,37 @@ class Facts:
             return AwgModule("", "")                          # модуля для запущенного ядра на диске нет
         got = module_of(done.out)
         if got is None:
-            raise ApiError("failed", {"cmd": "modinfo", "why": "output"})
+            raise ApiError("failed", {"why": "output", "program": "modinfo"})
         return got
 
-    def awg_prune(self) -> Script:
+    def kernels(self) -> Kernels:
+        """Ядра без модуля amneziawg среди ТЕХ, в которые эта машина может загрузиться: того же
+        варианта, что запущенное (суффикс после версии — Raspberry Pi OS кладёт в один пакет
+        ядра всех плат: -v8, -2712, -v7l, и чужие здесь не загрузятся никогда), и не старше
+        запущенного (назад не откатываемся). Смысл — НОВОЕ ядро из apt до перезагрузки: dkms
+        молча пропускает ядро без заголовков, и загрузка в него оставила бы хост без AWG."""
+        m = _KVER.match(self._release())
+        run_ver = tuple(int(x) for x in m.groups()[:3]) if m else None
+        run_flavor = m.group(4) if m else ""
+        missing: list[str] = []
+        considered = 0
+        for name in self._host.names(MODULES):
+            kdir = f"{MODULES}/{name}"
+            if not self._host.names(kdir):
+                continue                                      # не каталог ядра
+            km = _KVER.match(name)
+            if run_ver is not None:
+                if not km or km.group(4) != run_flavor:
+                    continue                                  # ядро другой платы или варианта
+                if tuple(int(x) for x in km.groups()[:3]) < run_ver:
+                    continue                                  # старее запущенного — назад не идём
+            considered += 1
+            if not any(n.startswith(MODULE + ".ko") for sub in MODULE_DIRS for n in self._host.names(f"{kdir}/{sub}")):
+                missing.append(name)
+        names = tuple(n for n in sorted(missing) if len(n) <= KERNEL)[:KERNELS]
+        return Kernels(considered, len(missing), names)
+
+    def awg_prune(self) -> Ran[PruneHow]:
         if self._scripts is None:
             raise ApiError("unavailable", {"why": "scripts"})
         try:
@@ -125,9 +171,25 @@ class Facts:
                                   env={"AWG_LOCK": self._scripts + MANIFEST}, ok=range(256))
         except ApiError as e:
             if e.name == "failed" and e.data.get("why") == "timeout":
-                return Script(False, "timeout", f"скрипт уборки сборок не отработал за {int(PRUNE_S)} с")
+                return scriptout.timed_out(str(e.data.get("detail") or ""))
             raise
-        said, noise = _plain(done.out), _plain(done.err)
-        # итог скрипт печатает в stdout последней строкой; в stderr — трассировка команд и предупреждения
-        how = next((ln.strip()[:HOW_MAX] for ln in reversed(said.splitlines()) if ln.strip()), "") if done.code == 0 else ""
-        return Script(done.code == 0, how, (said + "\n" + noise).strip()[-OUT_MAX:])
+        return scriptout.ran(done, label="prune", hows=PRUNE_HOWS, where=PRUNE_SCRIPT)
+
+    def rivals(self) -> Rivals:
+        """ufw — по его настройке (`ENABLED=yes`: её пишут `ufw enable`/`ufw disable`, и по ней он
+        грузит правила при старте системы), без запуска программы; файла нет — ufw не
+        установлен. firewalld — активна ли служба. Не прочиталось — `None`: не узнать."""
+        try:
+            ufw: bool | None = ufw_of(self._host.read(UFW_CONF).decode("utf-8", "replace"))
+        except FileNotFoundError:
+            ufw = False
+        except (OSError, ApiError):
+            ufw = None
+        try:
+            done = self._host.run(["systemctl", "show", FIREWALLD_UNIT, "--property=ActiveState"],
+                                  timeout=READ_S, ok=range(256))
+            state = dict(ln.split("=", 1) for ln in done.out.splitlines() if "=" in ln).get("ActiveState")
+            firewalld: bool | None = None if done.code != 0 or state is None else state in _ALIVE
+        except ApiError:
+            firewalld = None
+        return Rivals(ufw, firewalld)

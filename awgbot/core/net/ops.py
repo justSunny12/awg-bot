@@ -4,7 +4,7 @@
 сокет (`None` — в пространстве самой службы хоста, оно же хоста), какого вида,
 что из адреса, порта и интерфейса вызывающий обязан назвать, а чего называть
 не вправе. Имена пространств служба хоста знает сама (их же поднимают скрипты
-зоны и зондов её модуля zone) — от вызывающего их нет.
+зоны и зондов модуля zone; задаёт окружение юнита, `Paths`) — от вызывающего их нет.
 
 Интерфейс для привязки — только интерфейс AWG, поднятый в ядре (`awg show
 interfaces`): привязать сокет агента к внешнему интерфейсу хоста этой
@@ -86,11 +86,11 @@ class Net:
                 raise ApiError("unavailable", {"why": "netns"}) from None
             if e.why == "no_ns":
                 raise ApiError("failed", {"why": "no_ns"}) from None
-            raise ApiError("failed", {"why": "ns", "os": errno_word(e)}) from None
+            raise ApiError("failed", {"why": "ns", "detail": errno_word(e)}) from None
         except _DeviceError as e:
-            raise ApiError("failed", {"why": "device", "os": errno_word(e.cause)}) from None
+            raise ApiError("failed", {"why": "device", "detail": errno_word(e.cause)}) from None
         except OSError as e:
-            raise ApiError("failed", {"why": "bind", "os": errno_word(e)}) from None
+            raise ApiError("failed", {"why": "bind", "detail": errno_word(e)}) from None
         return Fd(sock.detach())
 
     def _awg_ifaces(self) -> frozenset[str]:

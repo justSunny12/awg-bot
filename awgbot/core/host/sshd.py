@@ -9,9 +9,10 @@
 Итог в обоих случаях проверяется по факту: `sshd -T` называет ровно новый
 порт, а после перезапуска на нём есть слушающий сокет.
 
-Смена — задание: любой провал после первой записи возвращает файлы байт в
-байт (нового файла — убирает), а если перезапуск уже шёл — перезапускает
-обратно. Причина отказа — текст для человека в итоге задания.
+Смена — задание `sshdport`: любой провал после первой записи возвращает файлы байт в
+байт (нового файла — убирает), а если перезапуск уже шёл — перезапускает обратно. Исход —
+код причины (`sshd_*`), данные причины — `PortPut` (чтение `port_put_result`), текст
+программ — `Ran.text`.
 """
 from __future__ import annotations
 
@@ -24,20 +25,18 @@ from dataclasses import dataclass, field
 from typing import Callable, Final
 
 from awgbot.common import timeouts
-from awgbot.core.host.model import DETAIL, OUR_HEAD, PATH, PROC, Script, SshdOwner, Started
-from awgbot.core.os.host import Done, Host
-from awgbot.core.os.jobs import Jobs
+from awgbot.core.host._res import (OMV_CONFIG, SERVICE_UNITS, SOCKET_DROPIN, SOCKET_UNIT, SSHD_CONFIG,
+                                   SSHD_DROPIN_DIR)
+from awgbot.core.host.model import DETAIL, FILES, PATH, PORTS, PROC, PortHolder, PortPut, SshdOwner, SshdProgram
+from awgbot.core.job.model import JobId, Started
+from awgbot.core.model import Ran, Why
+from awgbot.core.os.host import Done, Host, errno_word, tail
+from awgbot.core.os.jobs import Jobs, Outcome
 from awgbot.proto.errors import ApiError, invalid
 from awgbot.proto.types import Port
 
 log = logging.getLogger("awgbot.core")
 
-SSHD_CONFIG: Final = "/etc/ssh/sshd_config"
-SSHD_DROPIN_DIR: Final = "/etc/ssh/sshd_config.d"
-SOCKET_UNIT: Final = "ssh.socket"
-SOCKET_DROPIN: Final = "/etc/systemd/system/ssh.socket.d/awg-bot.conf"
-OMV_CONFIG: Final = "/etc/openmediavault/config.xml"
-OMV_WHERE: Final = "OMV: Службы → SSH → «Порт», затем «Применить»"
 JOB_PORT: Final = "sshdport"
 READ_S: Final = timeouts.LOCAL_READ - 1.0            # программа чтения — в классе «чтение»
 SLOW_S: Final = 20.0                                 # `sshd -T` и база OMV: чтения класса «применение», срок прежний
@@ -47,7 +46,10 @@ RESTART_S: Final = 60.0                              # остановка и п�
 LISTEN_WAIT_S: Final = 5.0                           # сколько ждём слушателя после перезапуска
 LISTEN_STEP_S: Final = 0.5
 NEW_MODE: Final = 0o644                              # права нового файла; прежний сохраняет свои
-OUT_MAX: Final = 4000                                # знаков причины и строк журнала в итоге задания
+# шапка, которую служба хоста пишет в главный файл sshd один раз: порт правят в боте
+OUR_HEAD: Final = ("# Port managed by awg-bot (Telegram bot: «🛡 SSH-доступ» → «🅿️ Порт»).\n"
+                   "# Change the SSH port in the bot, not here: it keeps the host firewall on this port.\n"
+                   "# Other settings in this file are not touched by awg-bot.\n")
 
 _PORT_RE: Final = re.compile(r"^(\s*)Port\s+\S+", re.IGNORECASE)
 # ListenAddress с портом: «адрес:порт» (IPv4, имя) или «[IPv6]:порт»; IPv6 без
@@ -63,14 +65,14 @@ _HEAD_LINES: Final = 5
 
 # ── разбор вывода и текст конфига ────────────────────────────────────────────
 
-def busy_of(out: str) -> str:
-    """Имя процесса из `users:(("nginx",pid=…))` первой строки `ss`; сокет есть,
-    а имени не видно (сокет ядра) — «?»; строк нет — пусто."""
+def busy_of(out: str) -> PortHolder | None:
+    """Кто держит порт по первой строке `ss`: имя из `users:(("nginx",pid=…))`; сокет
+    есть, а имени не видно (сокет ядра) — `PortHolder(None)`; строк нет — `None`."""
     lines = out.strip().splitlines()
     if not lines:
-        return ""
+        return None
     m = _PROC_RE.search(lines[0])
-    return m.group(1) if m else "?"
+    return PortHolder(m.group(1)[:PROC] if m else None)
 
 
 def effective_of(out: str) -> list[int]:
@@ -137,21 +139,26 @@ def rewrite_port(text: str, port: int, primary: bool) -> str:
 
 
 class _Stop(Exception):
-    """Смена порта остановлена: слово итога и причина для человека."""
+    """Смена порта остановлена: код причины, текст для `Ran.text` и данные причины."""
 
-    def __init__(self, how: str, text: str) -> None:
+    def __init__(self, why: Why, text: str, *, path: str | None = None, ports: tuple[int, ...] = (),
+                 program: str | None = None) -> None:
         super().__init__(text)
-        self.how: Final = how
+        self.why: Final = why
+        self.path: Final = path
+        self.ports: Final = ports
+        self.program: Final = program
 
 
 @dataclass
 class _Undo:
     """Что вернуть при провале: файлы (прежние байты и права; `None` — файла не
     было), перечитку юнитов (drop-in сокета уже лёг) и команды перезапуска,
-    которые успели пойти."""
+    которые успели пойти; какие файлы уже переписаны (для итога)."""
     files: dict[str, tuple[bytes | None, int]] = field(default_factory=dict)
     reload: bool = False
     after: list[list[str]] = field(default_factory=list)
+    written: list[str] = field(default_factory=list)
 
 
 class Sshd:
@@ -163,22 +170,26 @@ class Sshd:
         self._sleep: Final = sleep
 
     # ── чтения ───────────────────────────────────────────────────────────────
-    def port_busy(self, port: int) -> str:
+    def port_busy(self, port: int) -> PortHolder | None:
         done = self._host.run(["ss", "-Hlntup", f"sport = :{_port(port)}"], timeout=READ_S)
-        return busy_of(done.out)[:PROC]
+        return busy_of(done.out)
 
     def effective(self, timeout: float = SLOW_S) -> tuple[Port, ...]:
-        return tuple(Port(p) for p in effective_of(self._host.run(["sshd", "-T"], timeout=timeout).out))
+        """Не узнать — отказ программы (`unavailable{why: program}`, `failed{why: spawn |
+        timeout | exit}` с `program`), а не пусто."""
+        ports = effective_of(self._host.run(["sshd", "-T"], timeout=timeout).out)
+        return tuple(Port(p) for p in ports[:PORTS])
 
     def listening(self) -> tuple[Port, ...]:
         """Конфиг может быть не применён (OMV записал, sshd не перезапущен; правили
         руками) — фильтр должен совпадать с тем, куда придёт пакет, поэтому
-        первичен факт. Отказ любой из программ — отказ вызова, не «пусто»."""
+        первичен факт. Отказ любой из программ — отказ вызова, не «пусто»: пустой
+        ответ значит только «sshd не запущен»."""
         ports = listening_of(self._host.run(["ss", "-Hltnp"], timeout=LISTEN_S).out, self._is_sshd)
         if not ports and self._host.run(["systemctl", "is-enabled", "--quiet", SOCKET_UNIT],
                                         timeout=LISTEN_S, ok=range(256)).code == 0:
             return self.effective(LISTEN_S)
-        return tuple(Port(p) for p in ports)
+        return tuple(Port(p) for p in ports[:PORTS])
 
     def owner(self) -> SshdOwner:
         """OMV — есть его база и (шапка файла говорит «openmediavault» или база
@@ -193,7 +204,7 @@ class Sshd:
             if _OMV_HEAD_RE.search("\n".join(main)) or isinstance(conf, dict):
                 port = str(conf.get("port")) if isinstance(conf, dict) else ""
                 known = port.isdigit() and 1 <= int(port) <= 65535
-                return SshdOwner("omv", OMV_WHERE, Port(int(port)) if known else None,
+                return SshdOwner("omv", Port(int(port)) if known else None,
                                  (main or [""])[0].strip("# ").strip()[:DETAIL], (SSHD_CONFIG,))
         for path, head in heads.items():
             if "cloud-init" in path:
@@ -202,8 +213,8 @@ class Sshd:
                 if _OUR_HEAD_RE.search(ln):
                     continue                              # наша метка — владелец бот
                 if ln.lstrip().startswith("#") and _GEN_HEAD_RE.search(ln):
-                    return SshdOwner("generator", "", None, ln.strip("# ").strip()[:DETAIL], (path[:PATH],))
-        return SshdOwner("", "", None, "", ())
+                    return SshdOwner("generator", None, ln.strip("# ").strip()[:DETAIL], (path[:PATH],))
+        return SshdOwner("", None, "", ())
 
     def omv_firewall_rules(self) -> int:
         """Правила OMV (Сеть → Файервол) живут в ip filter рядом с нашей таблицей,
@@ -216,22 +227,28 @@ class Sshd:
         port = _port(port)
         return Started(self._jobs.start(JOB_PORT, lambda: self.move(port)))
 
-    def move(self, port: int) -> Script:
+    def result(self, job: JobId) -> PortPut:
+        got = self._jobs.result(job, JOB_PORT).data
+        return got if isinstance(got, PortPut) else PortPut((), None, (), None)
+
+    def move(self, port: int) -> Outcome[PortPut]:
         """Работа задания: конфиги → `sshd -T` называет только новый порт →
         перезапуск → сокет слушает. Любой провал — как было."""
         undo = _Undo()
         try:
-            lines = self._move(port, undo)
+            self._move(port, undo)
         except _Stop as e:
             self._back(undo)
-            return Script(False, e.how, str(e)[:OUT_MAX])
+            log.info("sshd: порт %d не встал (%s)", port, e.why)
+            return Outcome(Ran("refused", why=e.why, text=tail(str(e))),
+                           PortPut((), _path(e.path), tuple(Port(p) for p in e.ports[:PORTS]), _program(e.program)))
         except BaseException:                             # любой отказ после правки файлов — файлы как были
             self._back(undo)
             raise
-        return Script(True, "", "\n".join(lines)[-OUT_MAX:])
+        log.info("sshd: порт %d; переписаны %s", port, ", ".join(undo.written) or "—")
+        return Outcome(Ran("ok", how="done"), PortPut(_paths(undo.written), None, (Port(port),), None))
 
-    def _move(self, port: int, undo: _Undo) -> list[str]:
-        lines: list[str] = []
+    def _move(self, port: int, undo: _Undo) -> None:
         # Сначала все файлы прочитаны и проверены, потом — запись: ListenAddress с
         # портом в drop-in'е находился, когда главный файл уже был переписан, и
         # отказ оставлял его таким без отката.
@@ -244,40 +261,38 @@ class Sshd:
                     continue
                 raw = None
             except OSError as e:
-                raise _Stop("read", f"{path}: {e}") from None
-            except ApiError:
-                raise _Stop("read", f"{path}: файл слишком велик — поправь руками") from None
+                raise _Stop("sshd_read", errno_word(e), path=path) from None
+            except ApiError:                              # длиннее предела чтения
+                raise _Stop("sshd_read", "", path=path) from None
             text = _decode(raw or b"")
             if any(_ADDR_PORT_RE.match(ln) for ln in text.splitlines()):
-                raise _Stop("listen", f"в {path} порт задан через ListenAddress — поправь руками")
+                raise _Stop("sshd_listen", "", path=path)
             new = rewrite_port(text, port, primary=(path == SSHD_CONFIG))
             if new != text:
                 plan.append((path, raw, new))
         for path, raw, new in plan:
             self._put(path, raw, new, undo)
-            lines.append(f"{path}: Port {port}")
         chk = self._prog(["sshd", "-t"])
         if chk.code != 0:
-            raise _Stop("check", "sshd -t: " + (chk.err.strip() or chk.out.strip()))
+            raise _Stop("sshd_check", chk.err.strip() or chk.out.strip())
         got = self._prog(["sshd", "-T"])
         if got.code != 0:
-            raise _Stop("effective", "sshd -T: " + (got.err.strip() or f"код {got.code}"))
+            raise _Stop("sshd_effective", got.err.strip(), program="sshd")
         eff = effective_of(got.out)
         if eff != [port]:
-            shown = (("порт " if len(eff) == 1 else "порты ") + ", ".join(map(str, eff))) if eff else "порт по умолчанию"
-            raise _Stop("effective", f"sshd применил бы {shown}, а не {port} — в конфиге есть "
-                                     "что-то, чего я не понял; поправь руками")
+            raise _Stop("sshd_effective", "", ports=tuple(eff))
 
         if self._prog(["systemctl", "is-enabled", "--quiet", SOCKET_UNIT]).code == 0:
             try:
                 prev: bytes | None = self._host.read(SOCKET_DROPIN)
             except FileNotFoundError:
                 prev = None
-            except (OSError, ApiError) as e:
-                raise _Stop("read", f"{SOCKET_DROPIN}: {e}") from None
+            except OSError as e:
+                raise _Stop("sshd_read", errno_word(e), path=SOCKET_DROPIN) from None
+            except ApiError:
+                raise _Stop("sshd_read", "", path=SOCKET_DROPIN) from None
             undo.reload = True
             self._put(SOCKET_DROPIN, prev, f"[Socket]\nListenStream=\nListenStream={port}\n", undo, folder=True)
-            lines.append(f"{SOCKET_UNIT}: ListenStream={port}")
             self._prog(["systemctl", "daemon-reload"])
             # иначе прежний sshd держит прежний порт
             cmds = [["systemctl", "stop", "ssh.service"], ["systemctl", "restart", SOCKET_UNIT]]
@@ -288,12 +303,10 @@ class Sshd:
             undo.after = [] if stop else [cmd]            # не удался — эта же команда уже с прежними файлами
             proc = self._prog(cmd, RESTART_S)
             if proc.code != 0 and not stop:
-                raise _Stop("restart", f"{' '.join(cmd)}: {proc.err.strip() or proc.code}")
+                raise _Stop("sshd_restart", proc.err.strip() or proc.out.strip(), program="systemctl")
         undo.after = cmds
         if not self._listens(port):
-            raise _Stop("silent", f"после перезапуска порт {port} никто не слушает — вернул как было")
-        lines.append(f"sshd слушает {port}")
-        return lines
+            raise _Stop("sshd_silent", "")
 
     def _put(self, path: str, prev: bytes | None, text: str, undo: _Undo, *, folder: bool = False) -> None:
         """Конфиг демона или drop-in сокета: подменой, права прежнего файла (нового —
@@ -305,7 +318,8 @@ class Sshd:
                 self._host.mkdir(os.path.dirname(path), mode=0o755)
             self._host.write(path, _encode(text), mode=undo.files[path][1])
         except OSError as e:
-            raise _Stop("write", f"{path}: {e}") from None
+            raise _Stop("sshd_write", errno_word(e), path=path) from None
+        undo.written.append(path)
 
     def _back(self, undo: _Undo) -> None:
         for path, (prev, mode) in undo.files.items():
@@ -321,6 +335,7 @@ class Sshd:
                 self._host.run(cmd, timeout=RESTART_S if cmd in undo.after else RUN_S, ok=range(256))
             except ApiError as e:
                 log.error("sshd: откат — %s не отработала: %s %s", " ".join(cmd), e.name, e.data.get("why") or "")
+        undo.written.clear()                              # откат вернул прежние файлы: переписанных нет
 
     def _listens(self, port: int) -> bool:
         end = self._clock() + LISTEN_WAIT_S
@@ -334,11 +349,11 @@ class Sshd:
 
     def _service_unit(self) -> str:
         """ssh.service (Debian/Ubuntu) или sshd.service (остальные)."""
-        for unit in ("ssh.service", "sshd.service"):
+        for unit in SERVICE_UNITS:
             proc = self._prog(["systemctl", "list-unit-files", "--no-legend", unit])
             if proc.code == 0 and unit in proc.out:
                 return unit
-        return "ssh.service"
+        return SERVICE_UNITS[0]
 
     # ── хост ─────────────────────────────────────────────────────────────────
     def _prog(self, argv: list[str], timeout: float = RUN_S) -> Done:
@@ -347,11 +362,12 @@ class Sshd:
         try:
             return self._host.run(argv, timeout=timeout, ok=range(256))
         except ApiError as e:
+            detail = str(e.data.get("detail") or "")
             if e.name == "failed" and e.data.get("why") == "timeout":
-                raise _Stop("timeout", f"{argv[0]}: не ответила за {int(timeout)} с") from None
+                raise _Stop("sshd_slow", detail, program=argv[0]) from None
             if e.name == "unavailable":
-                raise _Stop("program", f"{argv[0]}: программы нет на хосте") from None
-            raise _Stop("program", f"{argv[0]}: не запустилась ({e.data.get('os') or e.name})") from None
+                raise _Stop("tool_missing", "", program=argv[0]) from None
+            raise _Stop("sshd_program", detail, program=argv[0]) from None
 
     def _configs(self) -> list[str]:
         """Главный файл и drop-in'ы `*.conf` по именам — как их подключает `Include`
@@ -393,6 +409,20 @@ def _port(port: int) -> int:
     return port
 
 
+def _paths(paths: list[str]) -> tuple[str, ...]:
+    return tuple(p[:PATH] for p in paths[:FILES + 1])
+
+
+def _path(path: str | None) -> str | None:
+    return None if path is None else path[:PATH]
+
+
+def _program(name: str | None) -> SshdProgram | None:
+    """Программа причины — из перечня договора (`ss` перечнем не назван — `None`)."""
+    known: dict[str, SshdProgram] = {"sshd": "sshd", "systemctl": "systemctl", "omv-confdbadm": "omv-confdbadm"}
+    return known.get(name or "")
+
+
 def _decode(raw: bytes) -> str:
     """Текст конфига; байты не из UTF-8 переживают правку как были."""
     return raw.decode("utf-8", "surrogateescape")
@@ -400,3 +430,4 @@ def _decode(raw: bytes) -> str:
 
 def _encode(text: str) -> bytes:
     return text.encode("utf-8", "surrogateescape")
+

@@ -25,12 +25,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Final, Literal, Mapping, Protocol, Sequence
+from typing import Final, Literal, Mapping, NoReturn, Protocol, Sequence, cast
 
 from awgbot.core.fw import api as fw_api
 from awgbot.core.host import api as host_api
 from awgbot.core.iface import api as iface_api
 from awgbot.core.route import api as route_api
+from awgbot.proto.errors import ApiError
+from awgbot.proto.ops import ops_of
 
 # операции, которые сборка для зоны исполняет; прочие операции тех же `Api` — `denied{why: class}`
 GUEST_OPS: Final[Mapping[str, frozenset[str]]] = {
@@ -78,7 +80,42 @@ def build(runner: ZoneRunner, *, conf_dir: str, state: Path | None, dnsmasq_conf
     конфигов клонов в хранилище гостя; `state` — каталог принятых образов (`None` — в
     памяти процесса); `dnsmasq_conf` — файл списков резолвера зоны; `dns_reload` — как
     применяются списки. Зовёт только сборка гостевого экземпляра (`agent/main.py`)."""
-    raise NotImplementedError
+    # сборка модулей живёт в `core/server.py`, а её общий слой (`core/os/base.py`) берёт отсюда
+    # `DnsReload` и `ZoneRunner`: импорт при вызове, чтобы договор грузился без тел модулей
+    from awgbot.core import server
+    from awgbot.core.desired import Desired
+    from awgbot.core.os.applylock import ApplyLock
+    from awgbot.core.os.base import Base, Paths
+    from awgbot.core.os.jobs import Jobs
+    from awgbot.core.os.zonehost import ZoneHost
+
+    desired = Desired(state / "desired" if state is not None else None)
+    desired.open()
+    paths = Paths(state=state, scripts=None, awg_dir=conf_dir, dnsmasq_conf=dnsmasq_conf, dns_reload=dns_reload,
+                  agent_data=str(state) if state is not None else "/")
+    built = server.zone(Base(ZoneHost(runner), Jobs.none(), desired, ApplyLock(), paths, zone=True))
+    return GuestHost(iface=cast(iface_api.Api, _Only(built["iface"].impl, built["iface"].api, "iface")),
+                     fw=cast(fw_api.Api, _Only(built["fw"].impl, built["fw"].api, "fw")),
+                     route=cast(route_api.Api, _Only(built["route"].impl, built["route"].api, "route")),
+                     host=cast(host_api.Api, _Only(built["host"].impl, built["host"].api, "host")))
+
+
+class _Only:
+    """Исполнитель модуля в сборке зоны: операции из `GUEST_OPS` — как есть, прочие
+    операции договора — `denied{why: class}`, как у клиента, которому класс их не открыл."""
+
+    def __init__(self, impl: object, api: type, module: str) -> None:
+        self._impl = impl
+        self._closed = frozenset(ops_of(api, module)) - GUEST_OPS[module]
+
+    def __getattr__(self, name: str) -> object:
+        if name in self._closed:
+            return _denied
+        return getattr(self._impl, name)
+
+
+def _denied(*_args: object, **_kwargs: object) -> NoReturn:
+    raise ApiError("denied", {"why": "class"})
 
 
 __all__ = ["GUEST_OPS", "DnsReload", "RunDone", "ZoneRunner", "GuestHost", "build"]

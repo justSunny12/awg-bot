@@ -7,10 +7,12 @@
 Применение сорвалось — запись остаётся прежней: принятым считается только то,
 что встало на хост.
 
-Образы лежат файлами в каталоге core (на хосте — `/var/lib/awg-core/desired/`):
-по ним core после перезапуска поднимает ограждающие ресурсы, а такт сверяет
-хост с принятым. Образ — значение провода (то, что прошло кодек команды):
-объекты, списки, строки, числа; сравнение — по каноническому JSON.
+Образы лежат файлами в каталоге службы хоста (на хосте — `/var/lib/awg-core/desired/`):
+по ним служба хоста после перезапуска поднимает ограждающие ресурсы, а такт сверяет
+хост с принятым. Сборка гостевой зоны без каталога держит образы в памяти процесса
+(`Desired(None)`): правила те же, после перезапуска гостя образов нет — следующая
+команда с полным образом применит его заново. Образ — значение провода (то, что прошло
+кодек команды): объекты, списки, строки, числа; сравнение — по каноническому JSON.
 """
 from __future__ import annotations
 
@@ -51,14 +53,18 @@ def digest(body: Any) -> str:
 class Desired:
     """Хранилище принятых образов: файл на ресурс, запись — подменой файла."""
 
-    def __init__(self, root: Path) -> None:
+    def __init__(self, root: Path | None) -> None:
+        """`root` — каталог образов; `None` — образы в памяти процесса."""
         self._root: Final = root
-        self.root: Final = root                  # каталог образов; рядом с ним модули держат своё состояние
+        self.root: Final = root
         self._guard: Final = threading.Lock()
         self._locks: dict[str, Gate] = {}
+        self._memory: dict[str, tuple[int, Any]] = {}
 
     def open(self) -> None:
         """Каталог образов: свой, закрытый для остальных."""
+        if self._root is None:
+            return
         self._root.mkdir(mode=0o700, parents=True, exist_ok=True)
         os.chmod(self._root, 0o700)
         for left in self._root.glob(".*.tmp"):                   # недописанное прежним процессом
@@ -82,13 +88,16 @@ class Desired:
         with self._lock(resource).idle() as free:
             yield free
 
-    def _path(self, resource: str) -> Path:
+    def _path(self, resource: str) -> Path | None:
         if _NAME.fullmatch(resource) is None:
             raise ValueError(f"имя ресурса {resource!r} не по форме")
-        return self._root / f"{resource}.json"
+        return None if self._root is None else self._root / f"{resource}.json"
 
     def names(self) -> tuple[str, ...]:
         """Ресурсы, у которых есть принятый образ."""
+        if self._root is None:
+            with self._guard:
+                return tuple(sorted(self._memory))
         found = (p.name[:-5] for p in self._root.glob("*.json"))
         return tuple(sorted(name for name in found if _NAME.fullmatch(name) is not None))
 
@@ -96,6 +105,13 @@ class Desired:
         """Принятый образ ресурса; нет файла или он не читается — образа нет
         (следующая команда с полным образом применит его заново)."""
         path = self._path(resource)
+        if path is None:
+            with self._guard:
+                held = self._memory.get(resource)
+            if held is None:
+                return None
+            body = json.loads(json.dumps(held[1], ensure_ascii=False))   # своя копия, как при чтении файла
+            return Image(held[0], body, digest(body))
         try:
             raw = json.loads(path.read_bytes())
             gen, body = raw["gen"], raw["body"]
@@ -113,8 +129,10 @@ class Desired:
         только для нового образа и под замком ресурса — две команды одному
         ресурсу идут по очереди. Отказ `apply` (любое исключение) запись не
         меняет."""
-        if type(gen) is not int or not 0 <= gen <= INT_MAX:
-            raise ApiError("invalid", {"path": "$.gen", "why": "type", "want": "int"})
+        if type(gen) is not int:
+            raise ApiError("invalid", {"path": "$.gen", "why": "shape", "want": "int"})
+        if not 0 <= gen <= INT_MAX:
+            raise ApiError("invalid", {"path": "$.gen", "why": "range"})
         path = self._path(resource)
         mark = digest(body)
         with self._lock(resource):
@@ -124,16 +142,19 @@ class Desired:
                     raise ApiError("stale", {"gen": held.gen})
                 if mark == held.digest:
                     if gen > held.gen:
-                        self._write(path, body, gen)             # образ тот же — хост не трогаем, поколение запоминаем
+                        self._write(resource, path, body, gen)             # образ тот же — хост не трогаем, поколение запоминаем
                     return Applied(False, gen)
             apply(held)
-            self._write(path, body, gen)
+            self._write(resource, path, body, gen)
             return Applied(True, gen)
 
     def drop(self, resource: str) -> bool:
         """Ресурса больше нет (интерфейс удалён, зона отдана): образ снят."""
         path = self._path(resource)
         with self._lock(resource):
+            if path is None:
+                with self._guard:
+                    return self._memory.pop(resource, None) is not None
             try:
                 path.unlink()
             except FileNotFoundError:
@@ -141,7 +162,13 @@ class Desired:
             self._sync_dir()
             return True
 
-    def _write(self, path: Path, body: Any, gen: int) -> None:
+    def _write(self, resource: str, path: Path | None, body: Any, gen: int) -> None:
+        if path is None:
+            # копия через JSON: образ в памяти не делит списков и словарей с вызывающим
+            kept = json.loads(json.dumps(body, ensure_ascii=False, allow_nan=False))
+            with self._guard:
+                self._memory[resource] = (gen, kept)
+            return
         text = json.dumps({"gen": gen, "body": body}, ensure_ascii=False, sort_keys=True,
                           separators=(",", ":"), allow_nan=False).encode("utf-8")
         staged = path.with_name(f".{path.name}.{os.getpid()}.tmp")
@@ -162,6 +189,8 @@ class Desired:
         self._sync_dir()
 
     def _sync_dir(self) -> None:
+        if self._root is None:
+            return
         fd = os.open(self._root, os.O_RDONLY)
         try:
             os.fsync(fd)

@@ -2,7 +2,7 @@
 
 Замок xtables один на хост: его берёт любой запуск `iptables` (свой, чужого
 файервола, docker). `-w` — сколько программа ждёт замка сама; срок обязан быть
-меньше срока программы у core, иначе занятый замок приходил бы снятием по сроку
+меньше срока программы у службы хоста, иначе занятый замок приходил бы снятием по сроку
 (`failed{why: timeout}` с пустым хвостом) вместо слов программы. Занятый замок
 программа называет своим кодом и строкой про «xtables lock» — здесь это отказ
 `busy{why: xtables}`, какие бы коды вызывающий ни принимал: «не исполнено, замок
@@ -26,7 +26,7 @@ def run(host: Host, args: Sequence[str], *, timeout: float, ok: Collection[int] 
     try:
         done = host.run(["iptables", *WAIT, *args], timeout=timeout, ok=ok)
     except ApiError as e:
-        if e.name == "failed" and _LOCKED in str(e.data.get("tail") or ""):
+        if e.name == "failed" and _LOCKED in str(e.data.get("detail") or ""):
             raise ApiError("busy", {"why": "xtables"}) from None
         raise
     if done.code != 0 and _LOCKED in done.err:        # код принят вызывающим (`ok`), а замок был занят

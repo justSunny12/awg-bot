@@ -21,7 +21,7 @@ from __future__ import annotations
 import os
 import socket
 import threading
-from typing import Any, Callable, Final, TypeVar
+from typing import Any, Callable, Final, TypeVar, cast
 
 T = TypeVar("T")
 
@@ -94,7 +94,7 @@ def listen_in(path: str, make: Callable[[], T]) -> T:
     t.join()
     if "error" in result:
         raise result["error"]
-    return result["value"]  # type: ignore[no-any-return]
+    return cast(T, result["value"])
 
 
 def bind_device(sock: socket.socket, iface: str) -> None:

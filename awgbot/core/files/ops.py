@@ -1,13 +1,16 @@
-"""ops.py — исполнение команд модуля files на хосте.
+"""ops.py — исполнение операции модуля files: выгрузка файлов хоста с ключами одним архивом.
 
-Пути собирает core из своих каталогов и имени по форме интерфейса (с буквы или
-цифры, без косой черты): из `main`, `links`, `extra` выйти за каталог нельзя.
-Каталоги — root и только root: ни агент, ни другая часть туда не пишут, ссылку
-им не подложить, поэтому файл читается, как его читает awg-quick.
+Пути собирает служба хоста из своих каталогов и имени по форме интерфейса (с буквы или
+цифры, без косой черты): из `main`, `links`, `extra` выйти за каталог нельзя. Каталоги
+конфигов AWG и выданных сторон линков — root и только root: ни агент, ни другая часть туда
+не пишут, ссылку им не подложить, поэтому файл читается, как его читает awg-quick.
 
-Выгрузка — `tar` в безымянном файле: он есть, пока открыт дескриптор, на диске
-его не найти по имени, и закрывается он вместе с последним дескриптором (у
-core — после отправки, у агента — когда прочитал).
+Каталог части бота — её пользователя: его файлы root читает без следования ссылкам и
+только обычными файлами (`Host.read_in`).
+
+Выгрузка — `tar` в безымянном файле: он есть, пока открыт дескриптор, на диске его не найти
+по имени, и закрывается он вместе с последним дескриптором (у службы хоста — после
+отправки, у агента — когда прочитал).
 """
 from __future__ import annotations
 
@@ -17,74 +20,58 @@ import tarfile
 import tempfile
 from typing import Final
 
-from awgbot.core.files.model import SIDE_TEXT, ExportSet
-from awgbot.core.iface.model import ConfStage
-from awgbot.core.os.host import Host, errno_word
-from awgbot.proto.errors import ApiError, invalid
+from awgbot.core.files._res import BOT_FILES, SIDE_DIR
+from awgbot.core.files.model import ExportSet
+from awgbot.core.os.host import Host, read_failed
+from awgbot.proto.errors import invalid
 from awgbot.proto.types import Fd, IfName
-
-SIDE_DIR: Final = "/root"                # выданные шлюзовые стороны линков: `gw-<линк>.conf` (пишет скрипт линка)
 
 
 class Files:
-    def __init__(self, host: Host, awg_dir: str, side_dir: str = SIDE_DIR) -> None:
-        """`awg_dir` — каталог конфигов AWG (тот же, что у `iface`), `side_dir` — каталог
-        выданных шлюзовых сторон линков."""
+    def __init__(self, host: Host, *, awg_dir: str, bot_conf: str, side_dir: str = SIDE_DIR) -> None:
+        """`awg_dir` — каталог конфигов AWG (тот же, что у `iface`), `bot_conf` — каталог части
+        бота, `side_dir` — каталог выданных шлюзовых сторон линков."""
         self._host: Final = host
         self._awg: Final = awg_dir.rstrip("/")
+        self._bot: Final = bot_conf.rstrip("/")
         self._side: Final = side_dir.rstrip("/")
 
-    def side(self, link: IfName, stage: ConfStage) -> str:
-        if stage not in ("live", "next"):
-            raise invalid("stage", "unknown")
-        raw = self._need(self._side_path(link) + (".next" if stage == "next" else ""), "link")
-        text = raw.decode("utf-8", "surrogateescape")
-        if len(text) > SIDE_TEXT:
-            raise ApiError("limit", {"why": "text", "max": SIDE_TEXT})
-        return text
-
     def export(self, kind: ExportSet, main: IfName, links: tuple[IfName, ...], extra: IfName | None) -> Fd:
-        members: list[tuple[str, bytes]] = []
-        if kind == "backup":
-            self._maybe(members, f"awg/{main}.conf", self._conf(main))
-            for link in links:
-                self._maybe(members, f"root/gw-{link}.conf", self._side_path(link))
-                self._maybe(members, f"awg/{link}.conf", self._conf(link))
-            if extra is not None:
-                self._maybe(members, f"awg/{extra}.conf", self._conf(extra))
-        elif kind == "package":
-            if links:
-                raise invalid("links", "set")
-            members.append((f"awg/{main}.conf", self._need(self._conf(main), "main")))
-            if extra is not None:
-                self._maybe(members, f"awg/{extra}.conf", self._conf(extra))
-        elif kind == "pair":
-            if links or extra is not None:
-                raise invalid("links" if links else "extra", "set")
-            self._maybe(members, f"awg/{main}.conf", self._conf(main))
-        else:
+        if kind != "backup":                             # кодек пускает только перечень; второй рубеж
             raise invalid("kind", "unknown")
+        members: list[tuple[str, bytes]] = []
+        got = self._read(self._conf(main))
+        if got is None:
+            raise invalid("main", "unknown")
+        members.append((f"awg/{main}.conf", got))
+        for link in links:
+            self._maybe(members, f"root/gw-{link}.conf", f"{self._side}/gw-{link}.conf")
+            self._maybe(members, f"awg/{link}.conf", self._conf(link))
+        if extra is not None:
+            self._maybe(members, f"awg/{extra}.conf", self._conf(extra))
+        for name in BOT_FILES:
+            self._bot_file(members, name)
         return _tar_fd(members)
 
-    # ── хост ─────────────────────────────────────────────────────────────────
     def _conf(self, iface: str) -> str:
         return f"{self._awg}/{iface}.conf"
 
-    def _side_path(self, link: str) -> str:
-        return f"{self._side}/gw-{link}.conf"
-
-    def _need(self, path: str, what: str) -> bytes:
-        """Файл, без которого ответа нет: нет — `invalid{why: unknown}`."""
-        got = self._read(path)
-        if got is None:
-            raise invalid(what, "unknown")
-        return got
-
     def _maybe(self, members: list[tuple[str, bytes]], name: str, path: str) -> None:
-        """Файл, которого может не быть: нет — пропуск, есть и не прочитан — отказ."""
+        """Файл, которого может не быть: нет — пропуск, есть и не прочитан — отказ всей выгрузки."""
         got = self._read(path)
         if got is not None:
             members.append((name, got))
+
+    def _bot_file(self, members: list[tuple[str, bytes]], name: str) -> None:
+        """Файл каталога части бота: каталог — её пользователя, ссылку на месте файла мог
+        подложить он, поэтому root читает только обычный файл и не идёт по ссылке."""
+        path = f"{self._bot}/{name}"
+        try:
+            members.append((f"bot/{name}", self._host.read_in(self._bot, name)))
+        except FileNotFoundError:
+            return
+        except OSError as e:
+            raise read_failed(path, e) from None
 
     def _read(self, path: str) -> bytes | None:
         try:
@@ -92,8 +79,7 @@ class Files:
         except FileNotFoundError:
             return None
         except OSError as e:
-            # путь в отказ не идёт: соседу хватает слова errno, а каталог — константа core
-            raise ApiError("failed", {"why": "read", "os": errno_word(e)}) from None
+            raise read_failed(path, e) from None
 
 
 def _tar_fd(members: list[tuple[str, bytes]]) -> Fd:

@@ -3,14 +3,17 @@
 Первая строка — сам интерфейс, дальше по строке на пира, поля через табуляцию:
     полная:   ключ, общий ключ, откуда, разрешённые адреса, рукопожатие, принято, отправлено, поддержание
     краткая:  ключ, общий ключ, (none), разрешённые адреса, поддержание      — пир не подключался
-Общий ключ пира из вывода не берётся: наружу core его не отдаёт.
+Общий ключ пира из вывода не берётся: наружу служба хоста его не отдаёт.
 """
 from __future__ import annotations
 
 import ipaddress
+from typing import Final
 
 from awgbot.core.iface.model import PeerState
-from awgbot.proto.types import Net4, WgKey
+from awgbot.proto.types import Bytes, Net4, WgKey
+
+ENDPOINT: Final = 64                 # знаков адреса второй стороны в ответе (предел договора)
 
 
 def _nets(field: str) -> tuple[Net4, ...]:
@@ -40,11 +43,11 @@ def parse(text: str) -> tuple[PeerState, ...]:
         keep = f[7] if full and len(f) > 7 else (f[4] if not full and len(f) > 4 else "")
         peers.append(PeerState(
             pub=WgKey(f[0]),
-            endpoint=f[2] if f[2] and f[2] != "(none)" else None,
+            endpoint=f[2][:ENDPOINT] if f[2] and f[2] != "(none)" else None,
             allowed=_nets(f[3]),
             handshake=(int(f[4]) or None) if full else None,
-            rx=_count(f[5]) if full else 0,
-            tx=_count(f[6]) if full else 0,
+            rx=Bytes(_count(f[5]) if full else 0),
+            tx=Bytes(_count(f[6]) if full else 0),
             keepalive=_count(keep) or None,
         ))
     return tuple(peers)

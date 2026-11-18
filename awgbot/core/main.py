@@ -1,30 +1,37 @@
-"""main.py — процесс core: `python -m awgbot core`.
+"""main.py — процесс службы хоста: `python -m awgbot core` (юнит `awg-core.service`, root).
 
-Где что лежит, говорит юнит окружением — конфигурацию остальных частей core
-не читает:
-    AWG_CORE_SOCK       сокет команд                 /run/awg-core/core.sock
-    AWG_CORE_STATE      каталог состояния core       /var/lib/awg-core
-    AWG_CORE_SCRIPTS    каталог скриптов поставки    /opt/awg-bot/install/
-    AWG_CORE_AWG_DIR    каталог конфигов AWG         /etc/amnezia/amneziawg
-    AWG_CORE_DNSMASQ_CONF  файл списков доменов в конфиге резолвера  /etc/dnsmasq.d/awgbot-routing.conf
-    AWG_CORE_DNSMASQ_UNIT  служба резолвера пользователей            dnsmasq
-    AWG_CORE_AWG_BOT    установщик поставки          /usr/local/bin/awg-bot
-    AWG_CORE_AGENT_UID  пользователь агента          0 (пока прежний процесс работает от root)
-    AWG_CORE_SOCK_GID   группа файла сокета          группа процесса
+Где что лежит, говорит юнит окружением — конфигурацию других частей служба хоста не
+читает:
+    AWG_CORE_SOCK          сокет операций                         /run/awg-core/core.sock
+    AWG_CORE_STATE         каталог состояния службы хоста         /var/lib/awg-core
+    AWG_CORE_SCRIPTS       каталог скриптов поставки              /opt/awg-bot/install/
+    AWG_CORE_AWG_DIR       каталог конфигов AWG                   /etc/amnezia/amneziawg
+    AWG_CORE_DNSMASQ_CONF  файл списков доменов резолвера пользователей  /etc/dnsmasq.d/awgbot-routing.conf
+    AWG_CORE_DNSMASQ_UNIT  служба резолвера пользователей         dnsmasq
+    AWG_CORE_AWG_BOT       установщик поставки                    /usr/local/bin/awg-bot
+    AWG_CORE_AGENT_CONF    каталог настроек части агента          /etc/awg-bot/agent
+    AWG_CORE_AGENT_DATA    каталог данных части агента            /var/lib/awg-bot
+    AWG_CORE_BOT_CONF      каталог части бота                     /etc/awg-bot/bot
+    AWG_CORE_AGENT_UID     пользователь агента                    uid пользователя awg-agent
+    AWG_CORE_SOCK_GID      группа файла сокета (группа агента)    группа процесса
+    RSV_ZONE, QUO_NS       сетевые пространства зоны резерва и зондов кворума  awg-guest, awg-quo
+Пользователь агента — не root: root на сокете — терминал (класс `cli`). Пользователя агента
+на хосте нет и uid не назван — класса `agent` нет, служба хоста отвечает только терминалу.
 
-Порядок старта: отпечаток поставки (до всего — по нему сверяется привет),
-каталог принятого состояния, ограждающие ресурсы из него на хост, сокет, такт
-сверки. Остановка по SIGTERM и SIGINT: приём
-закрыт, начатые команды дожидаются своего срока.
+Порядок старта: отпечаток поставки (до всего — по нему сверяется привет), каталог
+принятого состояния, ограждающие ресурсы из него на хост, сокет, отложенные шаги модулей,
+такт сверки. Остановка по SIGTERM и SIGINT: приём закрыт, начатые операции дожидаются
+своего срока.
 
-Коды выхода: 0 — остановлен по сигналу; 1 — не поднялся (причина строкой в
-журнале); 2 — окружение задано неверно.
+Коды выхода: 0 — остановлен по сигналу; 1 — не поднялся (причина строкой в журнале);
+2 — окружение задано неверно.
 """
 from __future__ import annotations
 
 import asyncio
 import logging
 import os
+import pwd
 import re
 import signal
 import stat
@@ -34,77 +41,95 @@ from pathlib import Path
 from typing import Mapping
 
 from awgbot.common import log as reqlog
-from awgbot.core import server, tick
+from awgbot.core import dispatch, server, tick
 from awgbot.core.desired import Desired
+from awgbot.core.os.applylock import ApplyLock
+from awgbot.core.os.base import Base, Paths
 from awgbot.core.os.host import LinuxHost
-from awgbot.core.os.programs import AWG_BOT, LAN_HELPERS
+from awgbot.core.os.jobs import Jobs
+from awgbot.core.os.programs import LAN_HELPERS
 from awgbot.proto import hello
 from awgbot.proto.errors import ApiError
 from awgbot.proto.transport.local import UnixServer
 
 log = logging.getLogger("awgbot.core")
 _UNIT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.@-]{0,63}")       # имя службы systemd
+_NETNS = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")           # имя сетевого пространства
+AGENT_USER = "awg-agent"
 
 
 @dataclass(frozen=True)
 class Settings:
     sock: str
-    state: Path
-    scripts: str
-    awg_dir: str
-    dnsmasq_conf: str
-    dnsmasq_unit: str
-    agent_uid: int
+    agent_uid: int | None
     sock_gid: int | None
-    awg_bot: str = AWG_BOT
+    paths: Paths
 
 
 def settings(env: Mapping[str, str]) -> Settings:
     """Окружение юнита → настройки процесса; негодное значение — `ValueError`."""
+    d = Paths()
+
     def path(key: str, default: str) -> str:
         value = env.get(key, default)
         if not value.startswith("/") or os.path.normpath(value) != value.rstrip("/") or "\0" in value:
             raise ValueError(f"{key}: нужен полный путь, а не {value!r}")
         return value
 
-    def number(key: str, default: int | None) -> int | None:
+    def number(key: str) -> int | None:
         raw = env.get(key)
         if raw is None:
-            return default
+            return None
         if not (raw.isascii() and raw.isdigit()) or len(raw) > 10:
             raise ValueError(f"{key}: нужно число, а не {raw!r}")
         return int(raw)
 
-    def unit(key: str, default: str) -> str:
+    def name(key: str, default: str, form: re.Pattern[str], what: str) -> str:
         value = env.get(key, default)
-        if _UNIT_NAME.fullmatch(value) is None:
-            raise ValueError(f"{key}: нужно имя службы, а не {value!r}")
+        if form.fullmatch(value) is None:
+            raise ValueError(f"{key}: нужно имя {what}, а не {value!r}")
         return value
 
-    scripts = path("AWG_CORE_SCRIPTS", "/opt/awg-bot/install/")
-    uid = number("AWG_CORE_AGENT_UID", 0)
-    assert uid is not None
-    return Settings(sock=path("AWG_CORE_SOCK", "/run/awg-core/core.sock"),
-                    state=Path(path("AWG_CORE_STATE", "/var/lib/awg-core")),
-                    scripts=scripts if scripts.endswith("/") else scripts + "/",
-                    awg_dir=path("AWG_CORE_AWG_DIR", "/etc/amnezia/amneziawg"),
-                    dnsmasq_conf=path("AWG_CORE_DNSMASQ_CONF", "/etc/dnsmasq.d/awgbot-routing.conf"),
-                    dnsmasq_unit=unit("AWG_CORE_DNSMASQ_UNIT", "dnsmasq"),
-                    agent_uid=uid, sock_gid=number("AWG_CORE_SOCK_GID", None),
-                    awg_bot=path("AWG_CORE_AWG_BOT", AWG_BOT).rstrip("/"))
+    scripts = path("AWG_CORE_SCRIPTS", d.scripts or "/opt/awg-bot/install/")
+    uid = number("AWG_CORE_AGENT_UID")
+    if uid is None:
+        uid = _agent_uid()
+    if uid == 0:
+        raise ValueError("AWG_CORE_AGENT_UID: агент не работает от root — root на сокете службы хоста терминал")
+    paths = Paths(state=Path(path("AWG_CORE_STATE", str(d.state))),
+                  scripts=scripts if scripts.endswith("/") else scripts + "/",
+                  awg_dir=path("AWG_CORE_AWG_DIR", d.awg_dir),
+                  dnsmasq_conf=path("AWG_CORE_DNSMASQ_CONF", d.dnsmasq_conf),
+                  dnsmasq_unit=name("AWG_CORE_DNSMASQ_UNIT", d.dnsmasq_unit, _UNIT_NAME, "службы"),
+                  awg_bot=path("AWG_CORE_AWG_BOT", d.awg_bot).rstrip("/"),
+                  agent_conf=path("AWG_CORE_AGENT_CONF", d.agent_conf).rstrip("/"),
+                  agent_data=path("AWG_CORE_AGENT_DATA", d.agent_data).rstrip("/"),
+                  bot_conf=path("AWG_CORE_BOT_CONF", d.bot_conf).rstrip("/"),
+                  zone_ns=name("RSV_ZONE", d.zone_ns, _NETNS, "пространства"),
+                  quo_ns=name("QUO_NS", d.quo_ns, _NETNS, "пространства"))
+    sock = path("AWG_CORE_SOCK", "/run/awg-core/core.sock")
+    paths = replace(paths, open_dir=os.path.dirname(sock) + "/rsvopen")   # каталог сокета — в памяти (RuntimeDirectory)
+    return Settings(sock=sock, agent_uid=uid, sock_gid=number("AWG_CORE_SOCK_GID"), paths=paths)
+
+
+def _agent_uid() -> int | None:
+    try:
+        return pwd.getpwnam(AGENT_USER).pw_uid
+    except KeyError:
+        return None
 
 
 def trusted_dir(path: str) -> str:
-    """Каталог, содержимому которого core доверяет как своему (конфиги
+    """Каталог, содержимому которого служба хоста доверяет как своему (конфиги
     интерфейсов: их директивы исполняются при подъёме), обязан принадлежать
     самому процессу или root и не быть доступным на запись группе и остальным —
     как и все каталоги над ним. Иначе тот, кто может в него писать, получает
-    права core. Каталога ещё нет — проверять нечего: появится — проверит
+    права службы хоста. Каталога ещё нет — проверять нечего: появится — проверит
     следующий старт. Не так — `ValueError`.
 
     Проверяется каждое звено и названного пути, и настоящего: ссылку, лежащую в
     каталоге, куда пишет кто-то ещё, после проверки перенаправили бы. Отдаётся
-    настоящий путь — по нему core и работает, а не по ссылкам."""
+    настоящий путь — по нему служба хоста и работает, а не по ссылкам."""
     real = os.path.realpath(path)
     for start in dict.fromkeys((os.path.abspath(path), real)):
         _trusted_chain(start, leaf=start)
@@ -132,26 +157,33 @@ def _trusted_chain(path: str, *, leaf: str) -> None:
         here = parent
 
 
-async def serve(conf: Settings, stop: asyncio.Event) -> None:
-    """Поднять core и держать до `stop`."""
-    await asyncio.to_thread(hello.fingerprint)                   # до первого соединения и не в цикле событий
-    desired = Desired(conf.state / "desired")
+def base_of(paths: Paths) -> Base:
+    """Общее модулей службы хоста сервера: настоящий хост, реестр заданий, принятые образы в
+    каталоге состояния, замок обвязки шлюза."""
+    assert paths.state is not None
+    desired = Desired(paths.state / "desired")
     desired.open()
-    core = server.build(LinuxHost(scripts=(conf.scripts,), helpers=(*LAN_HELPERS, conf.awg_bot)), desired,
-                        awg_dir=conf.awg_dir, state=conf.state, awg_bot=conf.awg_bot,
-                        scripts=conf.scripts, dnsmasq_conf=conf.dnsmasq_conf, dnsmasq_unit=conf.dnsmasq_unit,
-                        open_dir=os.path.dirname(conf.sock) + "/rsvopen")   # каталог сокета — в памяти (RuntimeDirectory)
+    host = LinuxHost(scripts=(paths.scripts,) if paths.scripts else (), helpers=(*LAN_HELPERS, paths.awg_bot))
+    return Base(host, Jobs(), desired, ApplyLock(), paths)
+
+
+async def serve(conf: Settings, stop: asyncio.Event) -> None:
+    """Поднять службу хоста и держать до `stop`."""
+    await asyncio.to_thread(hello.fingerprint)                   # до первого соединения и не в цикле событий
+    core = server.build(await asyncio.to_thread(base_of, conf.paths))
     try:
-        await asyncio.to_thread(core.restore)                    # ограждающие ресурсы — до первой команды
+        await asyncio.to_thread(core.restore)                    # ограждающие ресурсы — до первой операции
     except ApiError as e:                                        # отказ хоста — строкой: трасса о нём ничего не скажет
         log.error("принятое состояние на хост не встало (%s %r) — вернёт такт", e.name, e.data)
-    except Exception:                                            # noqa: BLE001 — без них core всё равно нужен: такт вернёт
+    except Exception:                                            # noqa: BLE001 — служба хоста нужна и без них: такт вернёт
         log.exception("принятое состояние на хост не встало — вернёт такт")
+    if conf.agent_uid is None:
+        log.warning("пользователя агента %s нет: операции открыты только терминалу и процессу открытия", AGENT_USER)
     listener = UnixServer(conf.sock, core.dispatcher, part="core",
-                          classify=server.classify(conf.agent_uid), shares=server.SHARES,
+                          classify=dispatch.classify(conf.agent_uid), shares=dispatch.SHARES,
                           mode=0o660, group=conf.sock_gid)
     await listener.start()
-    log.info("core слушает %s", conf.sock)
+    log.info("служба хоста слушает %s", conf.sock)
     ticking = asyncio.ensure_future(_then_tick(core, stop))
     try:
         await stop.wait()
@@ -162,13 +194,12 @@ async def serve(conf: Settings, stop: asyncio.Event) -> None:
             await asyncio.to_thread(core.stop)                   # что модули сохраняют напоследок
         except Exception:                                        # noqa: BLE001 — остановку это не держит
             log.exception("сохранение при остановке не удалось")
-        log.info("core остановлен")
+        log.info("служба хоста остановлена")
 
 
-async def _then_tick(core: "server.Core", stop: asyncio.Event) -> None:
-    """Сначала — то, что отложено до открытия сокета (уборка прежней обвязки,
-    генераторы), затем такт сверки. Отказ отложенного такту не мешает: такт
-    повторит."""
+async def _then_tick(core: dispatch.Core, stop: asyncio.Event) -> None:
+    """Сначала — то, что отложено до открытия сокета (уборка, долгие шаги модулей), затем
+    такт сверки. Отказ отложенного такту не мешает: такт повторит."""
     try:
         await asyncio.to_thread(core.settle)
     except ApiError as e:
@@ -193,7 +224,7 @@ def main() -> int:
     logging.basicConfig(level=logging.INFO, handlers=[handler])
     try:
         conf = settings(os.environ)
-        conf = replace(conf, awg_dir=trusted_dir(conf.awg_dir))   # дальше — по настоящему пути, не по ссылкам
+        conf = replace(conf, paths=replace(conf.paths, awg_dir=trusted_dir(conf.paths.awg_dir)))   # дальше — по настоящему пути
     except ValueError as e:
         print(f"[awg-core] {e}", file=sys.stderr)
         return 2
