@@ -1,105 +1,47 @@
 """ops.py — исполнение договора модуля notify.mail: ящик установки.
 
-Ящик — логин и пароль (ключи состояния модуля) и серверы IMAP и SMTP (они в
-настройках установки: их читает и пишет сборка портом). Почтовый транспорт —
-вход, отправка, чтение непрочитанных — тоже порт сборки: модуль решает, что
-делать, а соединяется с почтовым сервером она.
+Ящик — логин и пароль (ключи состояния модуля) и серверы IMAP и SMTP (свои настройки модуля).
+Почтовый сервер — своя сеть модуля (`_net`): модуль решает, что делать, а соединяется она.
 
-Пароль идёт только внутрь: в записи и в проверке ящика до записи. Ни в один
-ответ, ни в отказ, ни в журнал он не попадает; ответ почтового сервера, если
-сервер вернул пароль в тексте ошибки, уходит дальше с вымаранным паролем.
+Пароль идёт только внутрь: в записи и в проверке ящика до записи, наружу — одной операцией
+`secret` модулям своего процесса. Ни в один ответ, ни в отказ, ни в журнал он не попадает; ответ
+почтового сервера, если сервер вернул пароль в тексте ошибки, уходит дальше с вымаранным паролем.
 
-Текстов писем у модуля нет: тему и тело даёт вызывающий, тестового письма —
-сборка портом `Letters`.
+Итог проверки ящика — не только кнопкой «Проверить» и автопроверкой: удачная отправка отмечает
+ящик рабочим, отказ тестового письма — тоже итог проверки (иначе под только что показанным отказом
+ящик значился бы «ещё не проверялся»).
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Callable, Final, Protocol, Sequence
+import os
+import threading
+from pathlib import Path
+from typing import Final, Sequence
 
 from awgbot.agent.kernel.clock import Clock
-from awgbot.agent.kernel.db import Kernel
-from awgbot.agent.notify.mail import _resume
-from awgbot.agent.notify.mail.api import Resumer
-from awgbot.agent.notify.mail.model import (NO_BOX, SEND, UNREACHABLE, Body, Box, Checked, CheckMark, Draft,
-                                            FilePath, ResumeReport, ResumeWhere, Subject)
+from awgbot.agent.kernel.conf import Conf
+from awgbot.agent.notify.mail._net import Net, NetError
+from awgbot.agent.notify.mail._words import Words
+from awgbot.agent.notify.mail.model import (FALLBACK, IMAP_HOST, IMAP_PORT, NO_BOX, NO_FILE, NO_MAILBOX, READ,
+                                            RESUME_ADDRESS, RESUME_ON, SEND, SMTP_HOST, SMTP_PORT, Body, Box,
+                                            CheckMark, Checked, Draft, FilePath, Letter, LetterKind, ResumeWhere,
+                                            Subject)
 from awgbot.agent.notify.mail.store import Store
 from awgbot.proto.errors import ApiError
-from awgbot.proto.types import Moment, Port
+from awgbot.proto.types import Moment, Port, SysText, sys_text
 
-# предел текста ответа сервера в ответе и отказе — `Detail` договора
-DETAIL_MAX: Final = 300
-# пароль короче — не вымарывается: однобуквенный «пароль» съел бы буквы из
-# любого ответа сервера, а угадывать его по ответу и так незачем
+# пароль короче — не вымарывается: однобуквенный «пароль» съел бы буквы из любого ответа сервера, а
+# угадывать его по ответу и так незачем
 HIDE_MIN: Final = 4
 HIDDEN: Final = "***"
+FILES_MAX: Final = 8
 
 
-@dataclass(frozen=True)
-class Conf:
-    """Настройки почты установки: серверы ящика, выход из приостановки письмом,
-    запасной канал критичных сообщений. Читаются при каждом обращении — правка
-    из чата действует без перезапуска."""
-    imap_host: str = ""
-    imap_port: int = 993
-    smtp_host: str = ""
-    smtp_port: int = 587
-    resume_on: bool = True                      # выход из приостановки письмом с кодом
-    resume_address: str = ""                    # куда слать код; пусто — на сам ящик
-    fallback_on: bool = False                   # критичное — письмом, когда Telegram недоступен
-
-
-class Settings(Protocol):
-    """Настройки почты — порт сборки (модулю настройки установки закрыты)."""
-
-    def conf(self) -> Conf: ...
-
-    def servers_put(self, imap_host: str, imap_port: int, smtp_host: str, smtp_port: int) -> None: ...
-
-    def servers_forget(self) -> None:
-        """Стереть серверы IMAP и SMTP; не записалось — не беда, без логина ящика нет."""
-
-    def resume_address_put(self, address: str) -> None: ...
-
-
-class Transport(Protocol):
-    """Почтовый сервер — порт сборки. Отказ сервера — значение, а не исключение:
-    модуль сам решает, отказ это или ответ."""
-
-    def check(self, box: Draft) -> Checked:
-        """Вход по IMAP, затем по SMTP, без отправки."""
-
-    def send(self, box: Draft, to: str, subject: str, body: str, files: Sequence[str]) -> str | None:
-        """Письмо с ящика `box`; `None` — ушло, иначе — что ответил сервер."""
-
-    def poll(self, box: Draft, on_code: Callable[[str], bool]) -> str | None:
-        """Обойти непрочитанные письма ящика: тема каждого — в `on_code`, письмо —
-        прочитанным; принятому коду (`True`) — ответ отправителю. `None` — ящик
-        прочитан, иначе — почему нет."""
-
-
-class Letters(Protocol):
-    """Тексты писем модуля — порт сборки."""
-
-    def probe(self) -> tuple[str, str]:
-        """Тема и тело тестового письма."""
-
-
-@dataclass(frozen=True)
-class Ports:
-    """Что модулю отдаёт сборка. `resumer` — модуль подписок; у роли без
-    подписок его нет, и такт писем с кодом ящик не читает."""
-    transport: Transport
-    settings: Settings
-    letters: Letters
-    resumer: Resumer | None = None
-
-
-def _hide(text: str, password: str) -> str:
-    """Ответ сервера без пароля и не длиннее предела договора."""
+def hide(text: str, password: str) -> SysText:
+    """Ответ сервера без пароля, одной строкой и не длиннее поля."""
     if len(password) >= HIDE_MIN:
         text = text.replace(password, HIDDEN)
-    return text[:DETAIL_MAX]
+    return SysText(sys_text(text))
 
 
 def _no_box() -> ApiError:
@@ -107,33 +49,39 @@ def _no_box() -> ApiError:
 
 
 class Mail:
-    def __init__(self, kernel: Kernel, *, clock: Clock, ports: Ports) -> None:
-        self._store: Final = Store(kernel)
+    def __init__(self, *, store: Store, conf: Conf, clock: Clock, net: Net, words: Words, copies: Path | None) -> None:
+        self._store: Final = store
+        self._conf: Final = conf
         self._clock: Final = clock
-        self._transport: Final = ports.transport
-        self._settings: Final = ports.settings
-        self._letters: Final = ports.letters
-        self._resumer: Final = ports.resumer
+        self._net: Final = net
+        self._words: Final = words
+        self._copies: Final = copies
+        self._lock: Final = threading.Lock()
+        self._last: tuple[Letter, ...] = ()           # последняя выдача `unread_take`: на неё отвечает `reply`
 
     # ── ящик ─────────────────────────────────────────────────────────────────
+
     def box(self) -> Box | None:
-        found = self.draft()
+        found = self.secret()
         if found is None:
             return None
         return Box(login=found.login, imap_host=found.imap_host, imap_port=found.imap_port,
                    smtp_host=found.smtp_host, smtp_port=found.smtp_port)
 
     def put(self, draft: Draft) -> Box:
-        # порядок прежний: учётная запись, серверы, адрес для кода, сброс отметки
-        # проверки — записанный ящик ещё не проверялся
+        # порядок прежний: учётная запись, серверы, адрес для кода, сброс отметки проверки —
+        # записанный ящик ещё не проверялся
         login = draft.login.strip()
         with self._store.tx():
             self._store.creds_put(login, draft.password)
         box = Box(login=login, imap_host=draft.imap_host.strip(), imap_port=Port(int(draft.imap_port)),
                   smtp_host=draft.smtp_host.strip(), smtp_port=Port(int(draft.smtp_port)))
-        self._settings.servers_put(box.imap_host, box.imap_port, box.smtp_host, box.smtp_port)
-        if not self._settings.conf().resume_address.strip():
-            self._settings.resume_address_put(login)
+        self._conf.put(IMAP_HOST, box.imap_host)
+        self._conf.put(IMAP_PORT, int(box.imap_port))
+        self._conf.put(SMTP_HOST, box.smtp_host)
+        self._conf.put(SMTP_PORT, int(box.smtp_port))
+        if not self._conf.get(RESUME_ADDRESS).strip():
+            self._conf.put(RESUME_ADDRESS, login)
         with self._store.tx():
             self._store.check_drop()
         return box
@@ -142,96 +90,143 @@ class Mail:
         with self._store.tx(immediate=True):
             was = bool(self._store.login() or self._store.password())
             self._store.forget()
-        self._settings.servers_forget()
+        for decl in (IMAP_HOST, SMTP_HOST):
+            try:
+                self._conf.put(decl, "")
+            except OSError:
+                pass                                     # не записалось — не беда: без логина ящика нет
         return was
 
     def check(self, draft: Draft | None = None) -> Checked:
-        box = draft if draft is not None else self.draft()
+        box = draft if draft is not None else self.secret()
         if box is None:
             raise _no_box()
-        got = self._transport.check(box)
-        detail = "" if got.ok else _hide(got.detail, box.password)
-        out = Checked(ok=got.ok, why="" if got.ok else (got.why or UNREACHABLE), detail=detail)
+        try:
+            self._net.check(box)
+            out = Checked(ok=True, why="", said=SysText(""))
+        except NetError as e:
+            out = Checked(ok=False, why=e.why, said=hide(e.said, box.password))
         if draft is None:
-            self.mark(out.ok, out.detail)
+            self._mark(out.ok, out.said)
         return out
 
     def last_check(self) -> CheckMark:
         with self._store.snapshot():
-            state, at, detail = self._store.check()
+            state, at, said = self._store.check()
         if state == "ok":
-            return CheckMark(state="ok", at=Moment(at) if at else None, detail="")
+            return CheckMark(state="ok", at=Moment(at) if at else None, said=SysText(""))
         if state == "fail":
-            return CheckMark(state="fail", at=Moment(at) if at else None, detail=detail[:DETAIL_MAX])
-        return CheckMark(state="none", at=None, detail="")
+            return CheckMark(state="fail", at=Moment(at) if at else None, said=SysText(sys_text(said)))
+        return CheckMark(state="none", at=None, said=SysText(""))
 
     def send_test(self) -> bool:
-        box = self.draft()
+        box = self.secret()
         if box is None:
             raise _no_box()
-        subject, body = self._letters.probe()
-        # отказ тестового письма — тоже итог проверки: иначе под только что
-        # показанным отказом ящик значился бы «ещё не проверялся»
-        self.deliver(box, box.login, subject, body, [], remember_fail=True)
+        subject, body = self._words.probe_letter()
+        self._deliver(box, box.login, subject, body, (), remember_fail=True)
         return True
 
     def resume_where(self) -> ResumeWhere:
-        conf = self._settings.conf()
-        enabled = self.draft(conf) is not None and conf.resume_on
+        enabled = self.secret() is not None and bool(self._conf.get(RESUME_ON))
         with self._store.snapshot():
             login = self._store.login()
-        return ResumeWhere(enabled=enabled, address=conf.resume_address.strip() or login)
+        address = str(self._conf.get(RESUME_ADDRESS) or "").strip() or login
+        return ResumeWhere(enabled=enabled, address=address[:254])
 
-    # ── для модулей агента ───────────────────────────────────────────────────
-    def fallback_on(self) -> bool:
-        conf = self._settings.conf()
-        return conf.fallback_on and self.draft(conf) is not None
+    # ── модулям своего процесса ──────────────────────────────────────────────
 
-    def send(self, subject: Subject, body: Body, files: list[FilePath]) -> bool:
-        box = self.draft()
-        if box is None:
-            raise _no_box()
-        self.deliver(box, box.login, subject, body, files)
-        return True
-
-    def resume_tick(self) -> ResumeReport:
-        conf = self._settings.conf()
-        box = self.draft(conf)
-        report, why = _resume.tick(box, conf.resume_on, self._resumer, self._transport)
-        if why is not None and box is not None:
-            raise ApiError("failed", {"why": UNREACHABLE, "detail": _hide(why, box.password)})
-        return report
-
-    # ── прежнему слою в процессе (в договор не входит, на провод не идёт) ─────
-    def draft(self, conf: Conf | None = None) -> Draft | None:
+    def secret(self) -> Draft | None:
         """Ящик с паролем; не настроен или настроен не до конца — `None`."""
-        conf = conf if conf is not None else self._settings.conf()
         with self._store.snapshot():
             login, password = self._store.login(), self._store.password()
-        if not (login and password and conf.imap_host and conf.smtp_host):
+        imap_host, smtp_host = str(self._conf.get(IMAP_HOST) or ""), str(self._conf.get(SMTP_HOST) or "")
+        if not (login and password and imap_host and smtp_host):
             return None
-        return Draft(login=login, password=password, imap_host=conf.imap_host, imap_port=Port(conf.imap_port),
-                     smtp_host=conf.smtp_host, smtp_port=Port(conf.smtp_port))
+        return Draft(login=login, password=password, imap_host=imap_host, imap_port=Port(int(self._conf.get(IMAP_PORT))),
+                     smtp_host=smtp_host, smtp_port=Port(int(self._conf.get(SMTP_PORT))))
 
-    def login(self) -> str:
-        """Логин ящика, даже настроенного не до конца."""
-        with self._store.snapshot():
-            return self._store.login()
+    def fallback_on(self) -> bool:
+        return bool(self._conf.get(FALLBACK)) and self.secret() is not None
 
-    def deliver(self, box: Draft, to: str, subject: str, body: str, files: Sequence[str], *,
-                remember_fail: bool = False) -> None:
-        """Письмо с ящика `box`: ушло — ящик отмечен рабочим; нет — `failed{why:
-        send}` с ответом сервера (`remember_fail` — и отметка неудачи)."""
-        why = self._transport.send(box, to, subject, body, files)
-        if why is not None:
-            detail = _hide(why, box.password)
+    def send(self, kind: LetterKind, subject: Subject, body: Body, files: list[FilePath], to: str = "") -> bool:
+        box = self.secret()
+        if box is None:
+            raise _no_box()
+        attached = self._attachments(files)
+        self._deliver(box, to.strip() or box.login, subject, body, attached)
+        return True
+
+    def unread_take(self, limit: int = 50) -> list[Letter]:
+        box = self.secret()
+        if box is None:
+            return []
+        try:
+            got = self._net.unread(box, max(1, min(int(limit), 50)))
+        except NetError as e:
+            raise ApiError("failed", {"why": READ, "check": e.why, "detail": hide(e.said, box.password)}) from None
+        letters = tuple(Letter(n=i, subject=subject, sender=sender) for i, (subject, sender) in enumerate(got, 1))
+        with self._lock:
+            self._last = letters
+        return list(letters)
+
+    def reply(self, letter: Letter, kind: LetterKind, subject: Subject, body: Body) -> bool:
+        with self._lock:
+            known = letter in self._last
+        if not known or not letter.sender:
+            return False                                 # ответ — только отправителю последней выдачи
+        box = self.secret()
+        if box is None:
+            raise _no_box()
+        self._deliver(box, letter.sender, subject, body, ())
+        return True
+
+    # ── проверка владельца ключа ─────────────────────────────────────────────
+
+    def _fallback_check(self, text: str) -> object:
+        """`notifications.email_fallback`: аварии на e-mail без подключённого ящика не включаются —
+        письму некуда уйти, а человек думал бы, что подстрахован."""
+        on = text.strip().lower() == "true"
+        if on and self.secret() is None:
+            raise ApiError("failed", {"why": NO_MAILBOX})
+        return on
+
+    # ── отправка ─────────────────────────────────────────────────────────────
+
+    def _attachments(self, files: Sequence[str]) -> tuple[tuple[str, bytes], ...]:
+        """Вложения — файлы каталога резервных копий по полному пути (ссылки — по их цели)."""
+        out: list[tuple[str, bytes]] = []
+        root = self._copies.resolve() if self._copies is not None else None
+        for name in files[:FILES_MAX]:
+            path = Path(name)
+            try:
+                real = path.resolve(strict=True)
+            except OSError:
+                raise ApiError("failed", {"why": NO_FILE}) from None
+            if root is None or not path.is_absolute() or root not in real.parents or not real.is_file():
+                raise ApiError("failed", {"why": NO_FILE})
+            try:
+                out.append((os.path.basename(name), real.read_bytes()))
+            except OSError:
+                raise ApiError("failed", {"why": NO_FILE}) from None
+        return tuple(out)
+
+    def _deliver(self, box: Draft, to: str, subject: str, body: str, files: Sequence[tuple[str, bytes]], *,
+                 remember_fail: bool = False) -> None:
+        """Письмо с ящика: ушло — ящик отмечен рабочим; нет — `failed{why: send, check, detail}`
+        (`remember_fail` — и отметка неудачи)."""
+        try:
+            self._net.send(box, to, subject, body, files)
+        except NetError as e:
+            said = hide(e.said, box.password)
             if remember_fail:
-                self.mark(False, detail)
-            raise ApiError("failed", {"why": SEND, "detail": detail})
-        self.mark(True)
+                self._mark(False, said)
+            raise ApiError("failed", {"why": SEND, "check": e.why, "detail": said}) from None
+        self._mark(True)
 
-    def mark(self, ok: bool, detail: str = "") -> None:
-        """Отметить итог проверки ящика: письмо ушло — он рабочий, не только по
-        кнопке «Проверить» и автопроверке."""
+    def _mark(self, ok: bool, said: str = "") -> None:
         with self._store.tx():
-            self._store.check_put(ok, self._clock.moment(), detail)
+            self._store.check_put(ok, self._clock.moment(), said)
+
+
+__all__ = ["Mail", "hide"]

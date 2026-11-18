@@ -1,146 +1,230 @@
-"""ops.py — исполнение договора модуля settings.
+"""ops.py — исполнение договора модуля settings: настройки установки.
 
-Файлы настроек — порт `Conf` (сборка отдаёт `files.Files`: те же файлы и тот же
-кэш, что у всех мест установки). Разбор добавки при исчерпании — у модуля
-трафика (`Bonuses`): правило записи одно на установку. Модуля трафика в сборке
-нет (шлюз) — добавку здесь не записать.
+Таблица объявлений роли — из `SETTINGS` модулей (`model.collect`); файлы и принятые значения —
+настройки процесса ядра (`_files.Files`). Чтение отдаёт значение ключа словом и видом — как оно
+лежит в файле, без умолчаний: умолчание у каждого места показа своё (его называет `rules`).
+Запись проверяет слово по объявлению и проверкой владельца ключа и пишет его тем же писателем, что
+запись владельца: комментарии и порядок файла целы, замена атомарна; записанное — сразу принятое.
 
-Аварии на e-mail без подключённого ящика не включаются: письму некуда уйти, а
-человек думал бы, что подстрахован. Подключён ли ящик, знает модуль почты своей
-сборки — порт `mailbox`; сборка его не назвала — проверки нет.
-
-Реакции модулей на свой ключ (`reactions`: ключ → что сделать) зовутся после
-записи этого ключа операцией модуля: прежде их делал экран, записавший
-настройку, — сразу, не дожидаясь такта. Запись при этом уже сделана: отказ
-реакции её не отменяет (строка журнала, досведёт такт модуля).
+После записи — реакция владельца (`Owners.changed`): прежде её делал экран, записавший настройку,
+— сразу, не дожидаясь такта. Запись при этом уже сделана: отказ реакции её не отменяет (строка
+журнала, досведёт такт модуля). Сигнал интерфейсам и повод планировщику идут от самой записи
+(слушатель своей записи, `build.py`).
 """
 from __future__ import annotations
 
 import json
 import logging
-from typing import Callable, Final, Mapping, Protocol
+import threading
+from datetime import datetime, timedelta, timezone, tzinfo
+from typing import Callable, Final, Mapping
 
-from awgbot.agent.settings import _ranges
-from awgbot.agent.settings.files import Unwritable
-from awgbot.agent.settings.model import FORMAT, KEY, NO_MAILBOX, UNWRITABLE, Key, Kind, Text, Value
-from awgbot.agent.traffic.model import Bonus, BonusText
+from awgbot.agent.kernel.conf import Conf, place
+from awgbot.agent.settings import _parse
+from awgbot.agent.settings._files import Files, unwritable_line
+from awgbot.agent.settings._sweep import Sweeper
+from awgbot.agent.settings.api import Owners
+from awgbot.agent.settings.model import (TIMEZONE, UNWRITABLE, Kept, KeptPut, Key, RuleInfo, Setting, Text, TzName,
+                                         Value, Zone, ZoneSource)
+from awgbot.common import clock as zones
 from awgbot.proto.errors import ApiError
 
+log = logging.getLogger("awgbot.agent.settings")
 
-class Conf(Protocol):
-    """Файлы настроек установки."""
-
-    def read(self, key: str) -> tuple[bool, object]:
-        """(есть ли ключ в файле, значение)."""
-
-    def write(self, key: str, value: object) -> None:
-        """Записать значение; файл не разбирается — `files.Unwritable`."""
+CHOICES_MAX: Final = 32
+DEFAULT_MAX: Final = 16_384
+ZONE_MAX: Final = 64
 
 
-# тумблер «аварии на e-mail»: включить его можно только при подключённом ящике
-MAIL_FALLBACK: Final = "notifications.email_fallback"
-
-log = logging.getLogger("awgbot.agent")
-
-
-class Bonuses(Protocol):
-    """Разбор записи добавки при исчерпании — модуль трафика (`traffic.bonus_parse`)."""
-
-    def bonus_parse(self, text: BonusText) -> Bonus: ...
-
-
-def value_of(key: str, found: bool, held: object) -> Value:
-    """Значение файла словом договора (`Value`)."""
-    kind: Kind
-    if not found:
-        kind, text = "absent", ""
-    elif held is None:
-        kind, text = "null", ""
-    elif isinstance(held, bool):
-        kind, text = "bool", "true" if held else "false"
-    elif isinstance(held, int):
-        kind, text = "int", str(held)
-    elif isinstance(held, float):
-        kind, text = "float", repr(held)
-    elif isinstance(held, str):
-        kind, text = "str", held
-    elif isinstance(held, (list, tuple, dict)):
-        kind, text = "json", json.dumps(held, ensure_ascii=False, default=str)
-    else:                                   # дата и прочее, что YAML разобрал сам, — словом
-        kind, text = "str", str(held)
-    return Value(key=Key(key), kind=kind, text=text)
-
-
-def _stored(bonus: Bonus) -> object:
-    """Добавка — в файл в прежней форме: число для «ГБ» и «выключено», слово для процентов."""
-    if bonus.kind == "off":
-        return 0
-    if bonus.kind == "gb":
-        return bonus.gb
-    if bonus.kind == "pct":
-        return f"{bonus.pct}%"
-    return f"{bonus.pct}% {bonus.cap}"
-
-
-def _invalid(bad: _ranges.Bad) -> ApiError:
+def _invalid(bad: _parse.Bad) -> ApiError:
     return ApiError("invalid", {"why": bad.why, **bad.data})
+
+
+def offset_label(tz: tzinfo, at: datetime | None = None) -> str:
+    """«UTC+5», «UTC+5:30», «UTC-3», «UTC» — смещение пояса без имени сейчас."""
+    moment = at or datetime.now(timezone.utc)
+    off = moment.astimezone(tz).utcoffset() or timedelta(0)
+    minutes = int(off.total_seconds() // 60)
+    if not minutes:
+        return "UTC"
+    sign = "+" if minutes > 0 else "-"
+    hours, rest = divmod(abs(minutes), 60)
+    return f"UTC{sign}{hours}" + (f":{rest:02d}" if rest else "")
 
 
 class Settings:
     """Настройки установки (см. шапку)."""
 
-    def __init__(self, *, conf: Conf, bonus: Bonuses | None = None,
-                 mailbox: Callable[[], bool] | None = None,
-                 reactions: Mapping[str, Callable[[], None]] | None = None) -> None:
-        """`mailbox` — подключён ли ящик почты сейчас (модуль почты сборки); `reactions` —
-        реакции модулей сборки на запись своего ключа (см. шапку)."""
+    def __init__(self, *, conf: Conf, decls: Mapping[str, Setting[object]], files: Files, sweeper: Sweeper,
+                 owners: Callable[[], Owners]) -> None:
         self._conf: Final = conf
-        self._bonus: Final = bonus
-        self._mailbox: Final = mailbox
-        self._reactions: Final = dict(reactions or {})
+        self._decls: Final = decls
+        self._files: Final = files
+        self._sweeper: Final = sweeper
+        self._owners: Final = owners
+        self._zone_lock: Final = threading.Lock()
+        self._zone: tuple[str, Zone] | None = None
+
+    # ── чтение ───────────────────────────────────────────────────────────────
 
     def get(self, keys: list[Key]) -> list[Value]:
-        bad = [k for k in keys if not _ranges.key_ok(k)]
+        bad = [k for k in keys if not _parse.key_ok(k)]
         if bad:
-            raise ApiError("invalid", {"why": KEY, "key": bad[0]})
-        return [value_of(k, *self._conf.read(k)) for k in keys]
+            raise _invalid(_parse.invalid_key(bad[0]))
+        contents = self._files.files()
+        out: list[Value] = []
+        for key in keys:
+            decl = self._decls.get(key)
+            if decl is not None and decl.secret:
+                out.append(Value(key=key, kind="secret", text=""))
+                continue
+            found, held = self._held(contents, key)
+            out.append(_parse.value_of(key, found, held, refused=self._sweeper.refused(key)))
+        return out
+
+    def rules(self, keys: list[Key]) -> list[RuleInfo]:
+        return [self._rule(key) for key in keys]
+
+    def _rule(self, key: Key) -> RuleInfo:
+        decl = self._decls.get(key)
+        if decl is None:
+            return RuleInfo(key=key, kind="none", lo=None, hi=None, choices=(), form="", max=None, default="",
+                            scale=1, unit="", writable=False, restart=False)
+        lim = decl.limits
+        default = _parse.word_of(decl.default)
+        return RuleInfo(key=key, kind=lim.kind, lo=lim.lo, hi=lim.hi,
+                        choices=tuple(str(c)[:64] for c in lim.choices[:CHOICES_MAX]), form=lim.form, max=lim.max,
+                        default="" if decl.secret else default[:DEFAULT_MAX], scale=max(1, lim.scale),
+                        unit=lim.unit, writable=decl.screen and not decl.secret, restart=not decl.hot)
+
+    def zone(self) -> Zone:
+        """Пояс считается один раз на значение ключа (ключ — `hot=False`): смена пояса хоста, как и
+        прежде, действует после перезапуска; планировщик и письма спрашивают пояс часто."""
+        value = str(self._conf.get(TIMEZONE) or "")
+        with self._zone_lock:
+            if self._zone is not None and self._zone[0] == value:
+                return self._zone[1]
+            z = zones.resolve(value)
+            host_tz, _ = (z.tz, z.host_name) if z.source == "host" else zones.host_zone()
+            host = TzName((z.host_name or offset_label(host_tz))[:ZONE_MAX])
+            name = TzName((z.name or offset_label(z.tz))[:ZONE_MAX])
+            got = Zone(name=name, source=_source(z.source), host=host, bad=z.bad_value[:ZONE_MAX])
+            self._zone = (value, got)
+            return got
+
+    # ── запись ───────────────────────────────────────────────────────────────
 
     def set(self, key: Key, value: Text) -> Value:
-        if not _ranges.key_ok(key):
-            raise ApiError("invalid", {"why": KEY, "key": key})
-        rule = _ranges.RULES.get(key)
-        stored: object
-        try:
-            if rule is None:
-                stored = _ranges.unlisted(key, value, *self._conf.read(key))
-            elif rule.kind == "bonus":
-                stored = self._bonus_of(key, value)
-            else:
-                stored = _ranges.parse(key, rule, value)
-        except _ranges.Bad as e:
-            raise _invalid(e) from None
-        if key == MAIL_FALLBACK and stored is True and self._mailbox is not None and not self._mailbox():
-            raise ApiError("failed", {"why": NO_MAILBOX})
-        try:
-            self._conf.write(key, stored)
-        except Unwritable as e:
-            raise ApiError("failed", {"why": UNWRITABLE, "detail": str(e)}) from None
+        if not _parse.key_ok(key):
+            raise _invalid(_parse.invalid_key(key))
+        decl = self._decls.get(key)
+        if decl is None or decl.secret:
+            raise _invalid(_parse.invalid_key(key))
+        stored = self._checked(decl, value, self._files.files())
+        self._write(decl, stored)
         self._react(key)
-        return value_of(key, *self._conf.read(key))
+        return _parse.value_of(key, True, stored)
+
+    def _checked(self, decl: Setting[object], text: str, contents: Mapping[str, Mapping[str, object]]) -> object:
+        """Слово записи → значение для файла: по объявлению, затем проверкой владельца."""
+        try:
+            if decl.screen:
+                stored = _parse.parse(decl, text)
+            else:
+                stored = _parse.toggle(decl.key, text, *self._held(contents, decl.key))
+        except _parse.Bad as bad:
+            raise _invalid(bad) from None
+        checked = self._owners().checked(decl.key, _parse.word_of(stored) if decl.screen else text)
+        return stored if checked is None else checked
+
+    def _write(self, decl: Setting[object], stored: object) -> None:
+        name = place(decl)[0]
+        try:
+            self._files.put(decl, stored)
+        except OSError as e:
+            raise ApiError("failed", {"why": UNWRITABLE, "file": name, "line": unwritable_line(e)}) from None
+        self._sweeper.written(decl.key, stored, name)
 
     def _react(self, key: str) -> None:
-        react = self._reactions.get(key)
-        if react is None:
-            return
         try:
-            react()
+            self._owners().changed(key)
         except Exception as e:                           # noqa: BLE001 — записанное не откатывается
             log.warning("реакция на запись %s: %s", key, e)
 
-    def _bonus_of(self, key: str, text: str) -> object:
-        if self._bonus is None:
-            raise _ranges.Bad(KEY, key=key)
+    # ── копия настроек шлюза ─────────────────────────────────────────────────
+
+    def kept(self) -> list[Kept]:
+        contents = self._files.files()
+        out: list[Kept] = []
+        for decl in self._decls.values():
+            if not decl.keep or decl.secret:
+                continue
+            found, held = self._held(contents, decl.key)
+            if found:
+                out.append(Kept(key=Key(decl.key), value=json.dumps(held, ensure_ascii=False, default=str)))
+        return out
+
+    def kept_put(self, items: list[Kept]) -> KeptPut:
+        contents = self._files.files()
+        done: list[tuple[Setting[object], bool, object]] = []
+        failed = ""
+        for item in items:
+            decl = self._decls.get(item.key)
+            stored = self._kept_value(decl, item.value)
+            if decl is None or stored is _BAD:
+                failed = item.key
+                break
+            found, held = self._held(contents, decl.key)
+            try:
+                self._write(decl, stored)
+            except ApiError:
+                failed = item.key
+                break
+            done.append((decl, found, held))
+        if failed:
+            self._undo(done)
+            return KeptPut(written=(), failed=failed[:128])
+        for decl, _, _ in done:
+            self._react(decl.key)
+        return KeptPut(written=tuple(Key(d.key) for d, _, _ in done))
+
+    def _kept_value(self, decl: Setting[object] | None, text: str) -> object:
+        if decl is None or not decl.keep or decl.secret:
+            return _BAD
         try:
-            return _stored(self._bonus.bonus_parse(BonusText(text)))
-        except ApiError:
-            raise _ranges.Bad(FORMAT) from None
+            held = json.loads(text)
+        except ValueError:
+            return _BAD
+        value, why = self._sweeper.accept_one(decl, held)
+        return _BAD if why is not None else value
+
+    def _undo(self, done: list[tuple[Setting[object], bool, object]]) -> None:
+        """Записанное до отказа — к прежним значениям; ключа прежде не было — умолчание."""
+        for decl, found, held in reversed(done):
+            try:
+                self._files.put(decl, held if found and held is not None else decl.default)
+            except OSError as e:
+                log.error("копия настроек: %s не возвращён к прежнему значению: %s", decl.key, e)
+        self._sweeper.sweep()
+
+    # ── файл ─────────────────────────────────────────────────────────────────
+
+    def _held(self, contents: Mapping[str, Mapping[str, object]], key: str) -> tuple[bool, object]:
+        """(есть ли ключ в файле, значение как лежит)."""
+        decl = self._decls.get(key)
+        names = [place(decl)[0]] if decl is not None else list(contents)
+        for name in names:
+            keys = contents.get(name, {})
+            if key in keys:
+                return True, keys[key]
+        return False, None
+
+
+_BAD: Final = object()
+
+
+def _source(source: str) -> ZoneSource:
+    return "conf" if source == "conf" else "conf_bad" if source == "conf_bad" else "host"
+
+
+__all__ = ["Settings", "offset_label"]

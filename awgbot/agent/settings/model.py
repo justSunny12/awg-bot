@@ -82,7 +82,15 @@ class Setting(Generic[T]):
 def collect(defs: Sequence[ModuleType]) -> tuple[Setting[object], ...]:
     """Таблица объявлений роли: `SETTINGS` модулей `defs` (модули `model` в порядке слоёв) и
     `KERNEL_SETTINGS`. Ключ дважды — `AssemblyError` сборки."""
-    ...
+    from awgbot.agent.kernel.wiring import AssemblyError       # договор ядро не грузит на импорте
+    out: list[Setting[object]] = []
+    seen: set[str] = set()
+    for decl in (*(d for m in defs for d in getattr(m, "SETTINGS", ())), *KERNEL_SETTINGS):
+        if decl.key in seen:
+            raise AssemblyError(f"настройка {decl.key} объявлена дважды")
+        seen.add(decl.key)
+        out.append(decl)
+    return tuple(out)
 
 
 # ── ответы операций ──────────────────────────────────────────────────────────

@@ -1,0 +1,56 @@
+"""build.py — сборка модуля settings.
+
+    owners: Bind[settings_api.Owners] = Bind("settings.owners")
+    settings = settings_build.build(base, declared=settings_model.collect(models), owners=owners,
+                                    table=files, root=paths.conf_root, changed=sched.setting_changed)
+    …                                                         # модули выше
+    owners.put(settings_serves.Owners.of(built))              # последней строкой функции роли
+
+Аргументы (договор сборки сверх общего вида):
+- `declared` — таблица объявлений роли (`model.collect`: `SETTINGS` модулей и `KERNEL_SETTINGS`);
+- `owners` — место порта `Owners`: берётся не раньше шагов старта (конструктор его не трогает);
+- `table` — настройки процесса ядра (`kernel.conf.Files`): тот же объект, что `base.conf` модулей,
+  с объявлениями роли (`Files.declare`). Модуль подписывается на его запись (`on_put`: сигнал
+  `sig_settings_changed` и повод `changed` на каждую запись — `settings.set`, копию настроек шлюза,
+  своя запись владельца) и называет ему пояс показа (`zone_by` → `settings.zone`). Вход процесса на
+  `on_put` сам планировщик не подписывает — о любом изменении ему говорит этот модуль;
+- `root` — каталог частей (`/etc/awg-bot`): его каталоги с файлами раскладки наблюдает шаг старта
+  `settings.watch`; не назван — наблюдателя нет (правка руками — при перезапуске);
+- `changed` — кому сказать о принятых изменившихся ключах (`Sched.setting_changed`: пересчёт
+  расписаний `rethink`, «разбудить такт» владельцев); не назван — никому.
+
+Шаги старта: `settings.load` (первая сверка, событие `evt_service_settings_refused` варианта
+`start`), `settings.watch` (наблюдатель; сверка после правки — вариант `edit`). Тактов нет.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Callable, Sequence
+
+from awgbot.agent.kernel.conf import place
+from awgbot.agent.kernel.wiring import Base, Bind, Built
+from awgbot.agent.settings._files import Files
+from awgbot.agent.settings._sweep import Sweeper
+from awgbot.agent.settings.api import Api, Owners
+from awgbot.agent.settings.model import Setting
+from awgbot.agent.settings.ops import Settings
+from awgbot.agent.settings.starts import Steps
+
+NAME = "settings"
+
+
+def build(base: Base, *, declared: Sequence[Setting[object]], owners: Bind[Owners], table: Files,
+          root: str | Path | None = None,
+          changed: Callable[[tuple[str, ...]], None] | None = None) -> Built[Api]:
+    decls = {d.key: d for d in declared}
+    sweeper = Sweeper(decls, table, owners.get)
+    ops = Settings(conf=base.conf, decls=decls, files=table, sweeper=sweeper, owners=owners.get)
+    dirs = sorted({(Path(root) / place(d)[0]).parent for d in declared if not d.secret}) if root is not None else []
+    steps = Steps(events=base.events, decls=decls, sweeper=sweeper, owners=owners.get, dirs=dirs,
+                  busy=table.self_writing.is_set, changed=changed)
+    table.on_put(steps.heard)
+    table.zone_by(lambda: ops.zone().name)
+    return Built[Api](NAME, Api, ops, starts=steps.starts())
+
+
+__all__ = ["NAME", "build"]

@@ -1,45 +1,50 @@
 """store.py — хранилище модуля notify.mail: учётная запись ящика и итог проверки.
 
-Всё лежит ключами состояния модуля (`st_mail`): логин, пароль и отметка
-последней проверки. Серверы ящика здесь не хранятся — это настройки
-установки, их читает и пишет сборка.
+Всё лежит ключами состояния модуля: логин, пароль и отметка последней проверки. Серверы ящика здесь
+не хранятся — это настройки модуля (`model.IMAP_HOST` …), их пишет и читает модуль через `Conf`.
 
-Отметка проверки — строка `ok|<момент>` или `fail|<момент>|<что ответил
-сервер>`, пустая — проверки не было. Вид строки прежний: её читают экраны и
-копия, а у второго сервера пары она своя (местный ключ).
+Отметка проверки — строка `ok|<момент>` или `fail|<момент>|<что ответил сервер>`, пустая — проверки
+не было. Вид строки прежний: её читают экраны и копия, а у второго сервера пары она своя (местный
+ключ).
 """
 from __future__ import annotations
 
-import sqlite3
 from typing import ContextManager, Final
 
-from awgbot.agent.kernel import state, storebase
 from awgbot.agent.kernel.db import Kernel
+from awgbot.agent.kernel.state import State
+from awgbot.proto import owners
 
+OWNER: Final = "agent.notify.mail"
+MODULE: Final = "notify.mail"
 LOGIN: Final = "email_login"
 PASSWORD: Final = "email_password"
 CHECK: Final = "email_check"
 
 
-class Store:
-    def __init__(self, kernel: Kernel) -> None:
-        self._db: Final = storebase.Store(kernel)
-        self._kernel: Final = kernel
+def table_of(owner: str) -> str:
+    """Таблица состояния владельца — по записи реестра владения (имя таблицы строкой — только у шва)."""
+    return next(r.name for r in owners.load().of_kind("state") if r.owner == owner)
 
-    def tx(self, *, immediate: bool = False) -> ContextManager[sqlite3.Cursor]:
-        return self._db.tx(immediate=immediate)
+
+class Store:
+    def __init__(self, kernel: Kernel, *, strict: bool = False) -> None:
+        self._kernel: Final = kernel
+        self._state: Final = State(kernel, table_of(OWNER), owner=MODULE, strict=strict)
+
+    def tx(self, *, immediate: bool = False) -> ContextManager[object]:
+        return self._kernel.tx(immediate=immediate, owner=MODULE)
 
     def snapshot(self) -> ContextManager[None]:
         """Пачка чтений одного ответа — состояние базы на вход."""
         return self._kernel.snapshot()
 
     def _get(self, key: str) -> str:
-        return state.get(self._db.conn(), key) or ""
+        return self._state.get(key) or ""
 
     def _put(self, key: str, value: str) -> None:
-        # то же значение не пишется вовсе: запись того же — всё равно событие
-        # журнала пары и страница на диск
-        state.put(self._db.conn(), key, value, skip_same=True)
+        # то же значение не пишется вовсе: запись того же — всё равно событие журнала пары и страница на диск
+        self._state.put(key, value, skip_same=True)
 
     # ── учётная запись ───────────────────────────────────────────────────────
 
@@ -54,8 +59,8 @@ class Store:
         self._put(PASSWORD, password)
 
     def forget(self) -> None:
-        """Учётная запись и отметка проверки — пустыми строками, как прежде:
-        ключ остаётся, у второго сервера пары пустое значение доезжает журналом."""
+        """Учётная запись и отметка проверки — пустыми строками, как прежде: ключ остаётся, у второго
+        сервера пары пустое значение доезжает журналом."""
         self._put(LOGIN, "")
         self._put(PASSWORD, "")
         self._put(CHECK, "")
@@ -69,8 +74,11 @@ class Store:
             return "", "", ""
         return parts[0], parts[1], (parts[2] if len(parts) > 2 else "")
 
-    def check_put(self, ok: bool, at: str, detail: str = "") -> None:
-        self._put(CHECK, f"ok|{at}" if ok else f"fail|{at}|{detail}")
+    def check_put(self, ok: bool, at: str, said: str = "") -> None:
+        self._put(CHECK, f"ok|{at}" if ok else f"fail|{at}|{said}")
 
     def check_drop(self) -> None:
         self._put(CHECK, "")
+
+
+__all__ = ["Store", "table_of"]

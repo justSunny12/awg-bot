@@ -1,122 +1,131 @@
-"""ops.py — исполнение договора модуля notify.eventq над очередью событий агента.
+"""ops.py — исполнение договора модуля notify.eventq над очередью событий ядра.
 
-Очередь (`agent/kernel/events`) — общая для всех подписчиков; модуль ничего в
-ней не хранит сам: читает её строки, рисует каждой простую форму шаблона и
-называет очереди исход показа в терминале. Подтверждение идёт тем же путём,
-что у других подписчиков: строка подтверждена подписчиком `cli`, в той же транзакции —
-действие «после доставки» события, строка журнала доставки — та же
-(`… → admin: доставлено (cli)`).
+Очередь (`agent/kernel/events`) — общая для всех подписчиков; модуль ничего в ней не хранит сам:
+отдаёт подписчику ждущие строки и сигналы, рисует строкам терминала простую форму шаблона и
+называет очереди исход доставки. Подтверждение терминала идёт тем же путём, что у других
+подписчиков: строка подтверждена подписчиком `cli`, в той же транзакции — действие «после
+доставки» события.
 
-Срок жизни ждущих событий снимает забор интерфейса; у шлюза без интерфейса забирать
-некому, поэтому строка, чей срок вышел, здесь считается снятой по сроку сразу:
-ждущей её не показать и не подтвердить.
+Чтения не пишут: строка, чей срок вышел, не отдаётся и не показывается ждущей, а снимает её такт
+ядра. Подписчик-интерфейс ждёт повода у очереди (`wait`): событие людям выпущено, назван сигнал,
+закоммичена транзакция `identity` (отметка «диалог открыт» могла открыть придержанную строку).
 """
 from __future__ import annotations
 
-import logging
-from datetime import tzinfo
-from typing import Final
+import time
+from typing import Callable, Final
 
 from awgbot.agent.kernel.clock import STORE_TZ, Clock
-from awgbot.agent.kernel.events import EXPIRED, NEW, Event, Events
-from awgbot.agent.notify.eventq.model import (PAGE, TEXT_MAX, Area, Count, Entry, Role, Seq, State, Urgency,
-                                              Waiting)
+from awgbot.agent.kernel.events import Events, Row
+from awgbot.agent.notify.eventq import _text
+from awgbot.agent.notify.eventq._held import Held
+from awgbot.agent.notify.eventq.model import (AREA, CHANNEL, PAGE, Area, Batch, Channel, Count, Entry, Event, Kind,
+                                              Outcome, Seq, State, To, Variant, Waiting)
 from awgbot.proto.errors import ApiError
 from awgbot.proto.events import AREAS
 from awgbot.proto.types import Moment
-from awgbot.render import events as render
 
-log = logging.getLogger("awgbot.agent.eventq")
-
-CHANNEL: Final = "cli"
 ADMIN: Final = "admin"
+CLI: Final = "cli"
+TELEGRAM: Final = "telegram"
+CLI_ACTOR: Final = "cli:"
 
 
 def _prefix(area: str) -> str:
     if area and area not in AREAS:
-        raise ApiError("failed", {"why": "area"})
+        raise ApiError("failed", {"why": AREA})
     return f"evt_{area}_" if area else ""
 
 
 class EventQ:
-    def __init__(self, events: Events, *, clock: Clock) -> None:
-        self._events: Final = events
+    def __init__(self, *, queue: Events, held: Held, clock: Clock, actor: Callable[[], str | None],
+                 monotonic: Callable[[], float] = time.monotonic) -> None:
+        self._queue: Final = queue
+        self._held: Final = held
         self._clock: Final = clock
+        self._actor: Final = actor
+        self._mono: Final = monotonic
 
-    # ── договор ──────────────────────────────────────────────────────────────
+    # ── подписчик-интерфейс ──────────────────────────────────────────────────
+
+    def wait(self, channel: Channel, timeout_s: int = 25, signal: int = 0,
+             kinds: list[Kind] | None = None) -> Batch:
+        self._chat(channel)
+        deadline = self._mono() + max(0, int(timeout_s))
+        while True:
+            batch = self._batch(channel, int(signal), tuple(kinds or ()))
+            left = deadline - self._mono()
+            if batch.events or batch.digests or batch.signals or left <= 0:
+                return batch
+            self._queue.wait(left)
+
+    def _batch(self, channel: Channel, signal: int, kinds: tuple[str, ...]) -> Batch:
+        rows, digests = self._queue.waiting(channel, limit=PAGE, kinds=kinds, digest=not kinds,
+                                            held=self._rule(channel))
+        signals = self._queue.signals(signal)[-_text.SIGNALS_MAX:]
+        return Batch(events=tuple(_text.event(r) for r in rows[:PAGE]),
+                     digests=tuple(_text.digest(d) for d in digests[:_text.DIGESTS_MAX]),
+                     signals=tuple(_text.signal(s.n, s.name, s.fields) for s in signals))
+
+    def waiting(self, channel: Channel) -> list[Event]:
+        self._chat(channel)
+        rows, _ = self._queue.waiting(channel, limit=0, digest=False, held=self._rule(channel))
+        return [_text.event(r) for r in rows]
+
+    def ack(self, channel: Channel, seqs: list[Seq], outcome: Outcome = "delivered") -> int:
+        actor = self._actor() or ""
+        if (channel == CLI) != actor.startswith(CLI_ACTOR) and actor:
+            raise ApiError("invalid", {"why": CHANNEL})
+        unique = list(dict.fromkeys(int(s) for s in seqs))
+        if channel != CLI:
+            return self._queue.settle(channel, unique, outcome)
+        if outcome != "delivered":
+            return 0                                    # терминал называет только «показано»
+        mine = {r.seq for r in self._queue.pending((ADMIN,))}
+        return self._queue.settle(CLI, [s for s in unique if s in mine], outcome)
+
+    def withdraw(self, thread: str, to: To) -> int:
+        return self._queue.emitter.withdraw(thread, to)
+
+    def _chat(self, channel: Channel) -> None:
+        if channel != TELEGRAM:
+            raise ApiError("invalid", {"why": CHANNEL})
+
+    def _rule(self, channel: Channel) -> Callable[[To], bool] | None:
+        return self._held.rule() if channel == TELEGRAM else None
+
+    # ── терминал ─────────────────────────────────────────────────────────────
 
     def recent(self, last: Count = 20, area: Area = "", before: int = 0) -> list[Entry]:
         _prefix(area)
-        now, tz = self._clock.moment(), self._tz()
-        return [self._entry(ev, now, tz) for ev in self._older(min(int(last), PAGE), area, int(before))]
+        now = self._clock.moment()
+        return [self._entry(r, now) for r in self._queue.recent(min(int(last), PAGE), area, int(before))]
 
     def pending(self, area: Area = "") -> Waiting:
         prefix = _prefix(area)
-        now, tz = self._clock.moment(), self._tz()
-        rows = [ev for ev in self._waiting(now) if ev.kind.startswith(prefix)]
-        return Waiting(items=tuple(self._entry(ev, now, tz) for ev in rows[:PAGE]), more=max(0, len(rows) - PAGE))
+        now = self._clock.moment()
+        rows = [r for r in self._queue.pending((ADMIN,)) if r.kind.startswith(prefix)]
+        return Waiting(items=tuple(self._entry(r, now) for r in rows[:PAGE]), more=max(0, len(rows) - PAGE))
 
-    def ack(self, seqs: list[Seq]) -> int:
-        waiting = {ev.seq for ev in self._waiting(self._clock.moment())}
-        done = 0
-        for seq in dict.fromkeys(int(s) for s in seqs):
-            if seq in waiting and self._events.ack(CHANNEL, seq):
-                done += 1
-        return done
+    # ── модулям своего процесса ──────────────────────────────────────────────
 
-    # ── выборки ──────────────────────────────────────────────────────────────
+    def waiting_count(self) -> int:
+        return self._queue.waiting_count(ADMIN)
 
-    def _waiting(self, now: str) -> list[Event]:
-        """Ждущие администратору, чей срок не вышел."""
-        return [ev for ev in self._events.pending((ADMIN,)) if not _lapsed(ev, now)]
+    # ── строка терминалу ─────────────────────────────────────────────────────
 
-    def _older(self, last: int, area: str, before: int) -> list[Event]:
-        """Последние `last` строк области с номером меньше `before` (0 — с конца)."""
-        return self._events.recent(last, area, before)
-
-    # ── строка наружу ────────────────────────────────────────────────────────
-
-    def _tz(self) -> tzinfo:
-        """Пояс показа — пояс «сейчас» часов сборки (как у сроков подписки)."""
-        return self._clock.now().tzinfo or STORE_TZ
-
-    def _entry(self, ev: Event, now: str, tz: tzinfo) -> Entry:
-        state: State = EXPIRED if _lapsed(ev, now) else _state(ev.state)
-        return Entry(seq=ev.seq, at=Moment(ev.at), name=ev.name, role=_role(ev.role), pid=max(0, ev.pid),
-                     urgency=_urgency(ev.urgency), state=state, by=ev.acked_by[:32], mailed=bool(ev.mailed),
-                     text=_text(ev, tz)[:TEXT_MAX])
+    def _entry(self, row: Row, now: str) -> Entry:
+        """Пояс показа терминала — пояс «сейчас» часов сборки (как у сроков подписки)."""
+        tz = self._clock.now().tzinfo or STORE_TZ
+        state: State = "expired" if _lapsed(row, now) else row.state
+        return Entry(seq=Seq(row.seq), at=Moment(row.at), kind=Kind(row.kind), variant=Variant(row.variant), to=row.to,
+                     urgency=row.urgency, state=state, by=row.acked_by[:32], mailed=bool(row.mailed),
+                     text=_text.plain(row, tz))
 
 
-def _lapsed(ev: Event, now: str) -> bool:
+def _lapsed(row: Row, now: str) -> bool:
     """Ждёт, а срок жизни вышел: моменты хранения одного пояса сравниваются строкой (как у очереди)."""
-    return ev.state == NEW and bool(ev.until) and ev.until <= now
+    return row.state == "new" and bool(row.until) and row.until <= now
 
 
-def _text(ev: Event, tz: tzinfo) -> str:
-    """Простая форма события; без шаблона или не по каталогу — запасная строка с именем."""
-    tpl = None if ev.flaw else render.find(ev.kind, ev.variant, ev.role)
-    if tpl is None:
-        return render.plain(render.fallback(ev.name))
-    try:
-        return tpl.plain(ev.fields, tz)
-    except Exception as e:                            # noqa: BLE001 — слова не теряют строку
-        log.error("шаблон события %s отказал: %s", ev.name, e)
-        return render.plain(render.fallback(ev.name))
-
-
-_ROLES: Final[dict[str, Role]] = {"admin": "admin", "peer_admin": "peer_admin", "user": "user", "holder": "holder"}
-_URGENCY: Final[dict[str, Urgency]] = {"critical": "critical", "normal": "normal", "silent": "silent"}
-_STATES: Final[dict[str, State]] = {"new": "new", "acked": "acked", "failed": "failed", "expired": "expired",
-                                    "replaced": "replaced"}
-
-
-def _role(value: str) -> Role:
-    return _ROLES[value]
-
-
-def _urgency(value: str) -> Urgency:
-    return _URGENCY.get(value, "normal")
-
-
-def _state(value: str) -> State:
-    return _STATES[value]
+__all__ = ["EventQ"]

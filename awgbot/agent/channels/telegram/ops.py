@@ -1,102 +1,129 @@
-"""ops.py — исполнение договора модуля channels.telegram на сервере пары.
+"""ops.py — исполнение договора модуля channels.telegram: механизмы канала Telegram установки.
 
-В Telegram модуль сам не ходит: всё, что требует токена бота, делает исполнитель
-(`TgExec`), а он живёт там, где бот и его опрос. Что модулю нужно от прежнего слоя,
-приходит портами (`Ports`): запомнить «отвечает этот сервер» — это слово читает весь
-переезд, и пишет его тот же писатель, что и прежде; сказать гостевому экземпляру,
-что принимать сообщения можно.
-
-Порядок взятия — тот же, что у управления опросом: вебхук снят → слово «отвечаю я»
-записано → опрос пошёл. Запись — в нити вызывающего, между двумя вызовами исполнителя:
-внутри исполнителя никто не ждёт пула нитей, который уже занят этим вызовом.
-
-Счёт попыток взять канал — здесь, по ключу (эпоха, вид шага): попытка другой эпохи
-того же шага начинает счёт заново, удачная его снимает; эпоха, которая не прочиталась
-(0), — не другая, счёт идёт дальше. Когда сказать человеку, решает
-вызывающий (`tell_at` — номер попытки); `stuck` выставляется ровно на ней, до её
-исхода, — человек узнаёт о затянувшемся отказе, даже если именно эта попытка прошла.
-Текст и адресат — тоже у вызывающего. Счёт живёт в памяти процесса.
+Тела — по смыслу: передача канала руками интерфейса (`_handover`), адаптер установки
+(`_adapter`), часть интерфейса, ждущая бота (`_ui`), сети Telegram (`_pool`, `_learn`). Здесь —
+договор целиком и желаемое Telegram: последнее названное лежит в состоянии модуля; изменилось —
+сигнал интерфейсам `sig_telegram_want_changed`, бот перечитывает `want()`. До первого `want_put` —
+`off`: бот без названного желаемого не опрашивает (два опроса одним токеном — чередующиеся 409).
+Слово интерфейса об опросе модуль не толкует и не хранит — передаёт паре.
 """
 from __future__ import annotations
 
-import threading
-from typing import Final, Protocol
+import logging
+from typing import Final
 
-from awgbot.agent.channels.telegram import right
-from awgbot.agent.channels.telegram.model import Epoch, Handed, PeerRef, Ready, Taken, TgExec, Verdict
+from awgbot.agent.channels.telegram._adapter import Adapters
+from awgbot.agent.channels.telegram._handover import Handover
+from awgbot.agent.channels.telegram._pool import Pools
+from awgbot.agent.channels.telegram._ui import Parts
+from awgbot.agent.channels.telegram.api import Pair
+from awgbot.agent.channels.telegram.model import (Adapter, BotIdentity, Epoch, Handed, Mode, Networks, PeerRef,
+                                                  PollWhy, PollWord, Pool, Print, Ready, Taken, Token, UiLoaded,
+                                                  UiPart, UiScope, Verdict, Want)
+from awgbot.agent.channels.telegram.store import WANT, Store
+from awgbot.agent.kernel.events import Emitter
+from awgbot.agent.kernel.sched import JobError, Timer
+from awgbot.agent.kernel.wiring import Bind
+from awgbot.proto.events import sig_telegram_want_changed
+from awgbot.proto.types import Fd, Net4
 
+log = logging.getLogger("awgbot.agent.telegram")
 
-class Ports(Protocol):
-    """Прежний слой для модуля канала."""
-
-    def mine(self) -> None:
-        """Запомнить слово «отвечает этот сервер»: вебхук снят, опрос здесь."""
-
-    def allow(self) -> None:
-        """Сказать гостевому экземпляру второй стороны, что принимать сообщения можно.
-        Не вышло — `OSError` с причиной: её называет вызывающий."""
+POOL_JOB: Final = "channels.telegram.pool"
+_MODES: Final[dict[str, Mode]] = {"poll": "poll", "webhook": "webhook", "off": "off"}
 
 
 class Telegram:
-    """Канал Telegram сервера пары: передать, забрать, чей он, подготовить вход."""
+    def __init__(self, *, handover: Handover, adapters: Adapters, parts: Parts, pools: Pools, store: Store,
+                 events: Emitter, pair: Bind[Pair], timer: Timer) -> None:
+        self._handover: Final = handover
+        self._adapters: Final = adapters
+        self._parts: Final = parts
+        self._pools: Final = pools
+        self._store: Final = store
+        self._events: Final = events
+        self._pair: Final = pair
+        self._timer: Final = timer
 
-    def __init__(self, *, ports: Ports, executor: TgExec | None = None) -> None:
-        self._ports: Final = ports
-        self._exec: Final = executor
-        self._tries: dict[tuple[int, str], int] = {}
-        self._lock: Final = threading.Lock()
-
-    def prepare(self, peer: PeerRef) -> Ready:
-        """Сказать гостю, что принимать можно; отказ порта — исключением наверх, как
-        прежде у этого шага. Порт и число адресов входа здесь не собираются: вход
-        открывает и считает приём своими шагами."""
-        self._ports.allow()
-        return Ready(state="ready")
-
-    def hand(self, epoch: Epoch) -> Handed:
-        """Опрос остановлен, последняя пачка подтверждена. Исполнителя нет или пачка не
-        подтвердилась — `failed`."""
-        if self._exec is None or not self._exec.poll_stop():
-            return Handed(state="failed", why="poll_stop")
-        return Handed(state="handed")
-
-    def take(self, epoch: Epoch, forced: bool, *, step: str = "", tell_at: int = 0) -> Taken:
-        """Снять вебхук без сброса очереди, запомнить «отвечаю я», пустить опрос. Telegram не
-        ответил — `retry` с номером попытки подряд по ключу (`epoch`, `step`); `stuck` —
-        на попытке `tell_at` (0 — не говорить). `forced` исход не меняет."""
-        with self._lock:
-            key = self._key(int(epoch), step)
-            for other in [k for k in self._tries if k[1] == step and k != key]:
-                del self._tries[other]                    # другая эпоха шага — попытки не подряд
-            tries = self._tries.get(key, 0) + 1
-            self._tries[key] = tries
-        stuck = bool(tell_at) and tries == tell_at
-        if self._exec is None or not self._exec.delete_webhook():
-            return Taken(state="retry", tries=tries, stuck=stuck)
-        with self._lock:
-            self._tries.pop(key, None)
-        self._ports.mine()
-        self._exec.poll_start()
-        return Taken(state="taken", tries=tries, stuck=stuck)
-
-    def _key(self, epoch: int, step: str) -> tuple[int, str]:
-        """Ключ счёта под замком. Эпоха 0 — не прочиталась (база занята, отказ чтения): это не
-        другая эпоха, а та же, что у счёта шага сейчас, — счёт не стирается. Настоящая эпоха
-        после такой попытки берёт её счёт себе."""
-        held = next((k for k in self._tries if k[1] == step), None)
-        if held is None:
-            return (epoch, step)
-        if epoch == 0:
-            return held
-        if held[0] == 0:
-            self._tries[(epoch, step)] = self._tries.pop(held)
-        return (epoch, step)
-
-    def tries(self, epoch: Epoch, step: str) -> int:
-        """Сколько попыток подряд под ключом сейчас (для журнала и проверок)."""
-        with self._lock:
-            return self._tries.get((int(epoch), step), 0)
+    # ── чей канал и его передача ─────────────────────────────────────────────
 
     def check(self) -> Verdict:
-        """Спросить Telegram, чей канал; исполнителя нет или он не ответил — `unknown`."""
-        return right.owner_of(None if self._exec is None else self._exec.webhook_info())
+        return self._handover.check()
+
+    def prepare(self, peer: PeerRef) -> Ready:
+        return self._handover.prepare(peer)
+
+    def hand(self, epoch: Epoch) -> Handed:
+        return self._handover.hand(epoch)
+
+    def take(self, epoch: Epoch, forced: bool, step: str = "", tell_at: int = 0) -> Taken:
+        return self._handover.take(epoch, forced, step, tell_at)
+
+    # ── желаемое Telegram ────────────────────────────────────────────────────
+
+    def want(self) -> Want:
+        got = self._store.get(WANT)
+        mode = _MODES.get(str(got.get("mode") or ""), "off")
+        pool = got.get("pool")
+        return Want(mode=mode, url=str(got.get("url") or "")[:256],
+                    pool=tuple(Net4(str(p)) for p in pool)[:320] if isinstance(pool, list) else ())
+
+    def want_put(self, want: Want) -> None:
+        if self._store.put(WANT, {"mode": want.mode, "url": want.url, "pool": list(want.pool)}):
+            log.info("желаемое Telegram: %s", want.mode)
+            self._events.signal(sig_telegram_want_changed)
+
+    def poll_said(self, word: PollWord, why: PollWhy = "", url: str = "") -> None:
+        self._pair.get().poll_said(word, why, url)
+
+    # ── адаптер ──────────────────────────────────────────────────────────────
+
+    def adapter_up(self) -> None:
+        self._adapters.adapter_up()
+
+    def adapter(self) -> Adapter:
+        return self._adapters.adapter()
+
+    def probe(self, token: Token) -> BotIdentity:
+        return self._adapters.probe(token)
+
+    def adapter_put(self, token: Token) -> Adapter:
+        return self._adapters.adapter_put(token)
+
+    def adapter_off(self) -> bool:
+        return self._adapters.adapter_off()
+
+    # ── часть интерфейса ─────────────────────────────────────────────────────
+
+    def ui_pending(self) -> UiPart | None:
+        return self._parts.pending()
+
+    def ui_take(self, print: Print) -> Fd:
+        return self._parts.take(print)
+
+    def ui_taken(self, print: Print, loaded: UiLoaded) -> None:
+        self._parts.taken(print, loaded)
+
+    def ui_put(self, scope: UiScope, part: Fd) -> UiPart:
+        return self._parts.put(scope, part)
+
+    def ui_export(self, scope: UiScope) -> Fd:
+        return self._parts.export(scope, self._adapters.adapter().on)
+
+    # ── сети Telegram ────────────────────────────────────────────────────────
+
+    def networks(self) -> Networks:
+        return self._pools.networks()
+
+    def pool(self) -> Pool:
+        return self._pools.pool()
+
+    def pool_refresh(self) -> None:
+        self._pools.refresh()
+        try:
+            self._timer.wake(POOL_JOB)
+        except JobError:
+            pass                                          # такта в роли нет: обновится при паре
+
+
+__all__ = ["POOL_JOB", "Telegram"]

@@ -1,0 +1,60 @@
+"""build.py — сборка модуля notify.eventq.
+
+    mailer: Bind[eventq_api.Mailer] = Bind("notify.eventq.mailer")
+    presence: Bind[eventq_api.Presence] = Bind("notify.eventq.presence")
+    dialog: Bind[eventq_api.Dialog] = Bind("notify.eventq.dialog")
+    eventq = eventq_build.build(base, queue=queue, mailer=mailer, presence=presence, dialog=dialog,
+                                identity=identity.api)
+    …
+    mailer.put(mail_serves.Mailer(mail.api, egress, words))     # сервер и шлюз
+    presence.put(eventq_serves.Always())                         # сервер; шлюз — gw/mon/serves.py::Presence
+    dialog.put(telegram_serves.Dialog(telegram.api))             # во всех ролях
+
+Аргументы (договор сборки сверх общего вида):
+- `queue` — очередь событий процесса (`kernel.events.Queue` — тот же объект, чей `emitter` лежит в
+  `base.events` модулей): модуль — её подписчики и терминал;
+- `mailer`, `presence`, `dialog` — места своих портов; берутся шагом старта и выдачей строк;
+- `identity` — договор `identity` (привязки адресата и их отметки для правила «диалог открыт»);
+- `monotonic` — часы срока ожидания `wait` (тестам — свои).
+
+Шаг старта `notify.eventq.channel` (до подъёма сокета): передаёт очереди положение интерфейса
+установки — `own_channel_by(presence.own, absent=presence.absent)`; почтальона — `mail_by(mailer,
+text=…)` с простой формой события в поясе показа (`base.conf.tz()`); повод ожидания — коммит
+`identity` (`wake_on`). Порт `mailer` не привязан — почтальона нет (письма не уходят). Тактов нет:
+срок жизни, письма по сроку и уборку ведут такты ядра.
+"""
+from __future__ import annotations
+
+import time
+from typing import Callable
+
+from awgbot.agent.identity import api as identity_api
+from awgbot.agent.kernel.events import Queue, Row
+from awgbot.agent.kernel.wiring import Base, Bind, Built, Start
+from awgbot.agent.notify.eventq import _text
+from awgbot.agent.notify.eventq._held import Held
+from awgbot.agent.notify.eventq.api import Api, Dialog, Mailer, Presence
+from awgbot.agent.notify.eventq.ops import EventQ
+
+NAME = "notify.eventq"
+IDENTITY = "identity"                 # чей коммит может открыть придержанную строку
+
+
+def build(base: Base, *, queue: Queue, mailer: Bind[Mailer], presence: Bind[Presence], dialog: Bind[Dialog],
+          identity: identity_api.Api, monotonic: Callable[[], float] = time.monotonic) -> Built[Api]:
+    ops = EventQ(queue=queue, held=Held(identity, dialog), clock=base.clock, actor=base.actor, monotonic=monotonic)
+
+    def text(row: Row) -> str:
+        return _text.plain(row, _text.zone(base.conf.tz()))
+
+    def channel() -> None:
+        place = presence.get()
+        queue.own_channel_by(place.own, absent=place.absent)
+        if mailer.bound:
+            queue.mail_by(mailer.get(), text=text)
+        queue.wake_on((IDENTITY,))
+
+    return Built[Api](NAME, Api, ops, starts=(Start("notify.eventq.channel", channel),))
+
+
+__all__ = ["NAME", "build"]
