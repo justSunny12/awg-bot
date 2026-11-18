@@ -6,32 +6,16 @@
 from __future__ import annotations
 
 import calendar
-import re
-from datetime import datetime, timedelta, timezone, tzinfo
-from typing import Final
+from datetime import datetime, timedelta
 
 from awgbot.agent.kernel.clock import STORE_TZ, Clock
 from awgbot.agent.kernel.conf import Conf
-from awgbot.common import clock as zones
+from awgbot.common.clock import show_zone
 from awgbot.proto.types import Moment
-
-_OFFSET: Final = re.compile(r"UTC([+-])(\d{1,2})(?::(\d{2}))?")
-
-
-def zone(name: str) -> tzinfo:
-    """Пояс показа по имени (IANA или «UTC+5»); не разобрать — пояс хранения."""
-    tz = zones.load(name)
-    if tz is not None:
-        return tz
-    found = _OFFSET.fullmatch(name.strip())
-    if found is not None:
-        sign = 1 if found.group(1) == "+" else -1
-        return timezone(sign * timedelta(hours=int(found.group(2)), minutes=int(found.group(3) or 0)))
-    return timezone.utc if name.strip() == "UTC" else STORE_TZ
 
 
 def local_now(clock: Clock, conf: Conf) -> datetime:
-    return clock.now().astimezone(zone(conf.tz()))
+    return clock.now().astimezone(show_zone(conf.tz(), STORE_TZ))
 
 
 def month_of(clock: Clock, conf: Conf) -> str:
@@ -70,4 +54,4 @@ def moment_of(clock: Clock, at: int) -> Moment:
     return clock.moment(datetime.fromtimestamp(int(at), STORE_TZ))
 
 
-__all__ = ["closed_month", "local_now", "moment_of", "month_end", "month_of", "planned_passed", "unix", "zone"]
+__all__ = ["closed_month", "local_now", "moment_of", "month_end", "month_of", "planned_passed", "unix"]

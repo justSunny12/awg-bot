@@ -196,6 +196,7 @@ def test_the_warning_comes_once_at_the_threshold(make):
 
 
 def test_a_quiet_tick_sets_the_reasons_without_words(w):
+    w.tick("traffic.month_catchup")                       # как на старте: месяц счётчиков зафиксирован
     p = w.user(700)
     d = w.dev(p)
     with w.as_(700):
@@ -204,6 +205,17 @@ def test_a_quiet_tick_sets_the_reasons_without_words(w):
     w.traffic.limits_tick(quiet=True)
     assert w.reasons(d) == ["traffic_device"]
     assert _ev(w, EXCEEDED) == []
+
+
+def test_a_quiet_tick_does_not_judge_counters_of_an_unmarked_month(w):
+    """Отметка месяца сброса не нынешний месяц — счётчики не этого месяца: судить по ним нечего."""
+    p = w.user(700)
+    d = w.dev(p)
+    with w.as_(700):
+        w.traffic.limit_device_put(d, GB)
+    w.use(d, 2 * GB)
+    w.traffic.limits_tick(quiet=True)
+    assert w.reasons(d) == []
 
 
 def test_after_a_quiet_tick_nothing_is_said_again(w):

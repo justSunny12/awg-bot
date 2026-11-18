@@ -22,6 +22,7 @@ zone.py — часовой пояс бота: из ключа timezone в app.ya
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone, tzinfo
 from typing import Mapping, Optional
@@ -50,6 +51,23 @@ def load(name: str) -> Optional[tzinfo]:
         return ZoneInfo(name)
     except (ZoneInfoNotFoundError, ValueError, OSError):
         return None
+
+
+_OFFSET = re.compile(r"UTC([+-])(\d{1,2})(?::(\d{2}))?")
+
+
+def show_zone(name: str, fallback: tzinfo) -> tzinfo:
+    """Пояс показа по имени из настроек установки (база поясов или «UTC±Ч[:ММ]», «UTC»); не разобрать
+    — `fallback`, который называет вызывающий (у агента — пояс хранения): нераспознанное имя — не
+    отказ, лежащий такт хуже сдвинутой на час границы суток."""
+    found = load(name)
+    if found is not None:
+        return found
+    offset = _OFFSET.fullmatch(name.strip())
+    if offset is not None:
+        sign = 1 if offset.group(1) == "+" else -1
+        return timezone(sign * timedelta(hours=int(offset.group(2)), minutes=int(offset.group(3) or 0)))
+    return timezone.utc if name.strip() == "UTC" else fallback
 
 
 def _name_from_path(path: str) -> str:

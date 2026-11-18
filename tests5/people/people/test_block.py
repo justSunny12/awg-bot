@@ -127,7 +127,43 @@ def test_unblock_tells_the_holder_by_the_pause_rule_and_the_owner_once(w):
         w.people.unblock(p, ["admin_notified"])
     hp = w.users.get(holder).participant
     told = [t for e in w.events("subscription").of("evt_subscription_resumed") for t in e.to]
-    assert To("holder", hp) in told and not [t for t in told if t.role == "user"], \
-        "о снятой приостановке владельцу сказала подписка (ему скажет снятие блокировки)"
-    owner = [e for e in w.events("blocks").of("evt_profile_unblocked") if To("user", w.participant_of(p)) in e.to]
-    assert len(owner) == 1
+    # приостановка снимается до причины: устройство в этот миг ещё закрыто ручной причиной — «доступ
+    # вернулся» держателю подписка не говорит (только открытому совсем), ему скажет снятие блокировки
+    assert told == [], "о снятой приостановке сказала подписка, хотя устройство ещё закрыто"
+    unblocked = [t for e in w.events("blocks").of("evt_profile_unblocked") for t in e.to]
+    assert unblocked.count(To("user", w.participant_of(p))) == 1
+    assert unblocked.count(To("holder", hp)) == 1, "держателю о снятой блокировке не сказано один раз"
+
+
+# ── откат посередине ─────────────────────────────────────────────────────────
+
+def test_a_failed_pause_rolls_the_block_back(w):
+    """Приостановка (второй шаг) отказала — ручная причина, поставленная первым шагом, не остаётся."""
+    p = _year(w)
+    d = w.dev(p)
+    w.events("blocks").clear()
+    w.ports["people.subscription"].broken.add("pause_admin")
+    with w.as_(1), pytest.raises(ApiError) as e:
+        w.people.block(p, "admin_notified", 0)
+    assert e.value.name == "unavailable"
+    assert w.profile_reasons(p) == [] and w.reasons(d) == [], "отказ посередине оставил причину"
+    assert w.subscription.get(p).pause is None
+    assert w.events("blocks").of(BLOCKED) == [], "о несостоявшейся блокировке сказано"
+
+
+def test_a_failed_unblock_step_rolls_the_resumed_pause_back(w):
+    """Снятие причины (второй шаг) отказало — снятая первым шагом приостановка администратора возвращается."""
+    p = _year(w)
+    d = w.dev(p)
+    with w.as_(1):
+        w.people.block(p, "admin_notified", 0)
+    before = w.subscription.get(p).pause
+    w.events("subscription").clear()
+    w.ports["people.blocks"].broken.add("profile_unblock")
+    with w.as_(1), pytest.raises(ApiError):
+        w.people.unblock(p, ["admin_notified"])
+    after = w.subscription.get(p).pause
+    assert after is not None and (after.mode, after.since) == (before.mode, before.since), \
+        "отказ посередине снял приостановку"
+    assert set(w.profile_reasons(p)) == {"admin_notified", "paused"} and "admin_notified" in w.reasons(d)
+    assert w.events("subscription").of("evt_subscription_resumed") == []

@@ -92,6 +92,7 @@ def test_the_moved_devices_follow_the_new_owner_terms(w):
 def test_the_upgrade_tells_the_admin_and_the_former_owner(w):
     owner, a, b, holder = _held_two(w)
     created = _create(w)
+    w.events("people").clear()                            # активация профиля владельца при заведении стенда
     with w.as_(800):
         w.identity.claim(created.invite.code, "", "")
     act = w.events("people").of(ACTIVATED)

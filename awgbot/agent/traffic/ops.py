@@ -85,9 +85,12 @@ class Traffic:
 
     def merge(self, source: DeviceId, target: DeviceId) -> None:
         with self._ctx.store.tx():
-            self._ctx.store.merge(source, target)
-            self._ctx.replica.get().merged(source, target)
-            self._ctx.store.counted()
+            self._merge(source, target)
+
+    def _merge(self, source: DeviceId, target: DeviceId) -> None:
+        self._ctx.store.merge(source, target)
+        self._ctx.replica.get().merged(source, target)
+        self._ctx.store.counted()
 
     def poll(self) -> Polled:
         return _poll.poll(self._ctx)
@@ -133,11 +136,28 @@ class Traffic:
             if journal:
                 ctx.replica.get().period_reset(profile)
 
+    def _device_born(self, device: DeviceId) -> None:
+        """Запись заведена. Двойник переезда (у записи есть пара) рождается с пределом устройства своей
+        первой записи: у пары предел один, и после финала, когда первая уйдёт, он остаётся за двойником.
+        Остальным записывать нечего — строки ленивые."""
+        ctx = self._ctx
+        pair = ctx.devices.pair(device)
+        if len(pair) < 2:
+            return
+        got = ctx.store.counters([pair[1].id]).get(int(pair[1].id))
+        if got is not None and got.limit:
+            ctx.store.limit_put(int(device), got.limit)
+
     def _device_leaving(self, device: DeviceId, archive: bool) -> None:
         """Запись снимается: предел (не нулевой) — в историю, строки счётчиков и баз — прочь. Без архива —
-        устройства не было."""
+        устройства не было. Уходит половина пары переезда (финал снимает первую запись, отмена —
+        двойника) — её расход сначала переносится второй записи: расход пары — один, и он не пропадает
+        с записью."""
         ctx = self._ctx
         if archive:
+            pair = ctx.devices.pair(device)
+            if len(pair) >= 2:
+                self._merge(device, pair[1].id)
             got = ctx.store.counters([device]).get(int(device))
             if got is not None and got.limit:
                 owner = ctx.devices.owners(device).owner

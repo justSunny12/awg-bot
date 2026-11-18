@@ -141,9 +141,10 @@ class Api(Protocol):
     @rule(USERS, owning="profile", arg="profile", via=CHAT, target="profile")
     def grace_take(self, profile: ProfileId) -> GraceTaken:
         """Отсрочка: владелец годовой подписки раз за период сдвигает конец на число дней из
-        настроек; долг вычтется из следующего периода. Не положена (`Sub.grace.offer_days == 0`) —
-        `failed{no_offer}`. Администратору — `evt_subscription_grace_taken` (если включено
-        `notifications.client_events.grace` и взял не он сам)."""
+        настроек; долг — все взятые дни, как бы ни прошёл остаток, — вычтется из следующего
+        периода. Не положена (`Sub.grace.offer_days == 0`) — `failed{no_offer}`. Администратору —
+        `evt_subscription_grace_taken` (если включено `notifications.client_events.grace` и взял не
+        он сам)."""
 
     @act
     @rule(USERS, owning="profile", arg="profile", via=CHAT, target="profile")
@@ -156,7 +157,8 @@ class Api(Protocol):
     @act
     @rule(USERS, owning="profile", arg="profile", via=CHAT, target="profile")
     def resume(self, profile: ProfileId, notify: bool = True) -> Resumed:
-        """Снять идущую приостановку: конец пересчитывается по фактической длительности,
+        """Снять идущую приостановку: конец пересчитывается по фактической длительности (дни по
+        факту — сутками от начала приостановки с округлением вверх, у взятых дней — не больше взятого),
         неиспользованные дни возвращаются на счёт (у приостановки владельца), `paused` снимается.
         Нет приостановки — `failed{not_paused}`. Владелец снимает только свою — иначе
         `denied{admin_pause}`; администратор и модули агента — любую. Держателям, чьё устройство
@@ -199,8 +201,10 @@ class Api(Protocol):
         """Такт писем с кодом выхода: пока есть приостановка с кодом (`code_live`) и выход письмом
         включён (`notify.mail.resume_where().enabled`) — `notify.mail.unread_take()` → тема
         письма — код → `resume_by_code` → принятому — `notify.mail.reply`. Ответ — сколько
-        приостановок снято. Период такта — `email.poll_interval_sec` (`model.MAIL_POLL_S`). Ходит в
-        сеть (почта — модуль `notify.mail`, он ниже)."""
+        приостановок снято; ящик не прочитан (отказ `notify.mail`) — 0 без отказа, приостановки
+        целы, письма ждут следующего такта; ответ на письмо не ушёл — приостановка всё равно снята.
+        Период такта — `email.poll_interval_sec` (`model.MAIL_POLL_S`). Ходит в сеть (почта — модуль
+        `notify.mail`, он ниже)."""
 
     @act
     @internal
@@ -214,7 +218,9 @@ class Api(Protocol):
     def expiry_tick(self, quiet: bool = False) -> builtins.list[ProfileId]:
         """Такт сроков: истёкшим — статус и `expiry` на профиль и устройства; подходящим к концу
         — предупреждение раз на порог (месячной — без дальних; пропущено несколько — говорится о
-        самом строгом). Ответ — истёкшие этим тактом. `quiet` — без слов (база из копии)."""
+        самом строгом). Поле `label` — подпись порога из настроек, только если такт пришёл ровно на
+        порог; порог проспан (осталось меньше) — пусто: слова по остатку `left` строит показ. Ответ
+        — истёкшие этим тактом. `quiet` — без слов (база из копии)."""
 
     @act
     @internal

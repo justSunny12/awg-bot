@@ -108,7 +108,8 @@ def field_problems(catalog: Catalog, name: str, variant: str, fields: Mapping[st
 
 @dataclass(frozen=True)
 class Emitted:
-    """Выпущенное событие, как его назвал модуль."""
+    """Выпущенное событие, как его назвал модуль; `to` — адресаты, как их поймёт очередь ядра (не
+    названы — администратор)."""
     kind: str
     variant: str
     fields: Mapping[str, object]
@@ -151,7 +152,8 @@ class EventLog:
         named = dict(fields or {})
         targets = tuple(to) if to is not None else (To("admin"),)
         self._check(self._event_problems(kind, variant, named, targets, actions), f"{kind}.{variant}")
-        item = Emitted(kind, variant, named, tuple(to or ()), quiet, tuple(actions) if actions is not None else None)
+        # адресаты — как их поймёт очередь ядра: не названы — администратор (договор `Emitter.emit`)
+        item = Emitted(kind, variant, named, targets, quiet, tuple(actions) if actions is not None else None)
         self._land(lambda: self.emitted.append(item))
         numbers = tuple(range(self._seq + 1, self._seq + 1 + len(targets)))
         self._seq += len(targets)

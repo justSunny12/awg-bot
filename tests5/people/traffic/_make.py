@@ -12,20 +12,22 @@
 сторона хоста — `fw.acct_get`, `fw.acct_put` (§6.8); такты `traffic.poll`, `traffic.month`,
 `traffic.month_catchup` (§6.9).
 
-Догадки (правятся здесь на стыке):
-- `traffic/build.py::build(base, *, access, identity, users, devices, peers, health, blocks, host, links,
-  replica)`; `links`, `replica` — `Bind`;
-- сторона хоста — `traffic/_host/core.py::Core(host_client)` (как у прочих модулей с `_host`);
-- `traffic/serves.py`: `Lifecycle(traffic_api)`, `Dependents(traffic_api)` — конструкторы берут исполнителя
-  `Api` модуля;
+Сборка — по докстроке `traffic/build.py`: `build(base, *, host, users, devices, peers, health, blocks,
+links, replica, monotonic)`; `links`, `replica` — `Bind`; сторона хоста — `traffic/_host/core.py::Core`
+над подставной службой хоста; монотонные часы справки `live` — `FakeClock.monotonic` (идут по `shift`).
+Исполнения портов нижних — `traffic/serves.py`: `Lifecycle(traffic_api)`, `Dependents(traffic_api)`.
+
+Свойства стенда:
 - счётчики пира ядра ложатся в поля `Flow` прямо: `Live.rx` (принято сервером) — `Flow.rx` («от
   устройства»), `Live.tx` — `Flow.tx`; расход для предела — их сумма;
 - календарный сдвиг периода (`Clock.add_period`) — сборки: день, неделя (7 суток), месяц и год —
   календарно в поясе показа (`Conf.tz()`); на стенде пояс показа — `ZONE` (UTC+5), не пояс хранения;
 - «перезагрузка хоста» — `health.boot()` отвечает новым номером загрузки; ядро после неё отдаёт
-  счётчики пиров с нуля (тест задаёт их сам).
+  счётчики пиров с нуля (тест задаёт их сам);
+- такты стенд сам не зовёт, в том числе те, что идут на старте (`at_start`): отметку месяца сброса
+  кладёт `w.tick("traffic.month_catchup")` или `month_reset`.
 
-Догадки модулей выше — в `tests5/people/subscription/_make.py` и `tests5/people/people/_make.py`.
+Сборки модулей выше — в `tests5/people/subscription/_make.py` и `tests5/people/people/_make.py`.
 """
 from __future__ import annotations
 
@@ -321,13 +323,13 @@ def _own(made: Any) -> Any:
 
 
 def build_traffic(stack: Area) -> Any:
-    """Догадка: подпись сборки `traffic`."""
+    """Сборка `traffic` по докстроке `traffic/build.py`; монотонные часы справки `live` — часы стенда."""
     from awgbot.agent.traffic import build as traffic_build
     from awgbot.agent.traffic._host import core as traffic_host
-    return traffic_build.build(stack.base("traffic"), access=stack.access, identity=stack.identity,
-                               users=stack.users, devices=stack.devices, peers=stack.wg.api,
-                               health=stack.health.api, blocks=stack.blocks, host=traffic_host.Core(stack.acct),
-                               links=stack.bind("traffic.links"), replica=stack.bind("traffic.replica"))
+    return traffic_build.build(stack.base("traffic"), host=traffic_host.Core(stack.acct), users=stack.users,
+                               devices=stack.devices, peers=stack.wg.api, health=stack.health.api,
+                               blocks=stack.blocks, links=stack.bind("traffic.links"),
+                               replica=stack.bind("traffic.replica"), monotonic=stack.clock.monotonic)
 
 
 def traffic_lifecycle(api: Any) -> Any:

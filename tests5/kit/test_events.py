@@ -65,6 +65,15 @@ def test_an_emission_by_the_catalog_is_collected_with_its_fields():
     assert ev.of("evt_health_link_down")[0].fields == {"n": 2, "addr": "192.0.2.10"}
 
 
+def test_unnamed_addressees_are_recorded_as_the_admin_and_an_empty_list_as_nobody():
+    ev = log()
+    ev.emit("evt_health_link_down", "plain", {"n": 1})
+    ev.emit("evt_health_link_down", "plain", {"n": 2}, to=[To("user", 7)])
+    assert ev.emit("evt_health_link_down", "plain", {"n": 3}, to=[]) == ()
+    assert [e.to for e in ev.of("evt_health_link_down")] == [(To("admin"),), (To("user", 7),), ()], \
+        "запись не несёт адресатов так, как их поймёт очередь ядра"
+
+
 @pytest.mark.parametrize("kind, variant, fields, why", [
     ("evt_health_link_dwn", "plain", {"n": 1}, "нет в каталоге"),
     ("evt_peers_alive", "", {}, "за 'agent.peers'"),

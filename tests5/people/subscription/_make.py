@@ -1,4 +1,4 @@
-"""Догадки о сборке модуля subscription и подставной почтовый ящик — в одном месте.
+"""Сборка модуля subscription на стенде, подставной почтовый ящик и слова письма — в одном месте.
 
 Стенд — `tests5/people/traffic/_make.py::Area(upto="subscription")`: под модулем настоящие `access`,
 `identity`, `users`, `devices`, `blocks`, `traffic` (продление сбрасывает счётчики периода
@@ -10,12 +10,12 @@
 `notify.mail.resume_where`, `unread_take`, `reply`, `access.whoami`, `identity.admin`; такты
 `subscription.expiry` и `subscription.mail_codes` (§7.9).
 
-Догадки (правятся здесь на стыке):
-- `subscription/build.py::build(base, *, access, identity, users, devices, blocks, traffic, mail)`;
-  `mail` — исполнитель договора `notify.mail` (на стенде — `fake(notify.mail Api)`);
-- `subscription/serves.py::Dependents(subscription_api)`;
-- дни приостановки и отсрочки — сутками от момента (24 ч), конец периода — календарным сдвигом сборки
-  (`traffic/_make.py::calendar`).
+Сборка — по докстроке `subscription/build.py`: `build(base, *, users, devices, blocks, traffic, mail,
+access, words)`; `mail` — исполнитель договора `notify.mail` (на стенде — `fake(notify.mail Api)`),
+`words` — поставщик слов письма по протоколу `subscription/_words.Words` (на стенде — заглушки);
+исполнение порта нижнего — `subscription/serves.py::Dependents(subscription_api)`. Дни приостановки и
+отсрочки — календарные сутки в поясе показа, конец периода — календарным сдвигом сборки
+(`traffic/_make.py::calendar`).
 """
 from __future__ import annotations
 
@@ -46,16 +46,27 @@ class Mail:
         self.letters.append(Letter(n=len(self.letters) + 1, subject=subject, sender="owner@example.org"))
 
 
+def words_of(stack: Any) -> Any:
+    """Поставщик слов ответа на письмо с принятым кодом — подставной по протоколу `_words.Words`
+    (слова — заглушки: агент их не сочиняет, только передаёт)."""
+    def made() -> Any:
+        from awgbot.agent.subscription._words import Words
+        return fake(Words, "subscription.Words").answer("resumed_letter", ("DUMMY subject", "DUMMY body"))
+    if "words" not in stack.ports:
+        stack.ports["words"] = made()
+    return stack.ports["words"]
+
+
 def mail_of(stack: Any) -> Mail:
     return stack.ports.setdefault("mail", Mail())
 
 
 def build_subscription(stack: Any) -> Any:
-    """Догадка: подпись сборки `subscription`."""
+    """Сборка `subscription` по докстроке `subscription/build.py`."""
     from awgbot.agent.subscription import build as sub_build
-    return sub_build.build(stack.base("subscription"), access=stack.access, identity=stack.identity,
-                           users=stack.users, devices=stack.devices, blocks=stack.blocks, traffic=stack.traffic,
-                           mail=mail_of(stack).api)
+    return sub_build.build(stack.base("subscription"), users=stack.users, devices=stack.devices,
+                           blocks=stack.blocks, traffic=stack.traffic, mail=mail_of(stack).api, access=stack.access,
+                           words=words_of(stack))
 
 
 def subscription_dependents(api: Any) -> Any:
@@ -64,7 +75,7 @@ def subscription_dependents(api: Any) -> Any:
     return sub_serves.Dependents(api)
 
 
-__all__ = ["Mail", "build_subscription", "mail_of", "subscription_dependents"]
+__all__ = ["Mail", "build_subscription", "mail_of", "subscription_dependents", "words_of"]
 
 
 # ── состояние операциями договоров ───────────────────────────────────────────

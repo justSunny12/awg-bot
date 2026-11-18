@@ -14,9 +14,10 @@ from awgbot.core.fw.model import AcctImage
 
 @pytest.mark.parametrize("prev_gen, gen, prev, cur, want", [
     ("g1", "g1", 100, 160, 60),                          # то же поколение — разница
-    ("g1", "g1", 160, 100, 0),                           # то же поколение, показание меньше — не меньше нуля
+    ("g1", "g1", 160, 100, 100),                         # то же поколение, показание упало (обнулён) — всё текущее
     ("g1", "g2", 500, 70, 70),                           # таблица пересоздана — всё текущее
     ("g1", "g1", None, 70, 70),                          # прежнего показания нет — всё текущее
+    ("", "g1", None, 70, 0),                             # первое чтение таблицы — только база
     ("", "g1", None, 0, 0),
 ])
 def test_the_delta_rule(prev_gen, gen, prev, cur, want):
@@ -70,13 +71,15 @@ def test_rf_counters_go_into_the_device_month_by_generation(w):
     name = f"d{d}"
     w.acct.reset("fw.acct_get").answer("fw.acct_get", _image(1, {f"{name}_up": 100, f"{name}_dn": 50}, {addr: name}))
     w.poll()
+    rf = w.traffic.of_device(d).rf_month
+    assert (rf.rx, rf.tx) == (0, 0), "первое чтение таблицы посчитано в месяц, а не положено базой"
     w.acct.reset("fw.acct_get").answer("fw.acct_get", _image(1, {f"{name}_up": 150, f"{name}_dn": 70}, {addr: name}))
     w.poll()
     rf = w.traffic.of_device(d).rf_month
-    assert (rf.rx, rf.tx) == (150, 70)
+    assert (rf.rx, rf.tx) == (50, 20), "счётчик ↑ устройства — не rx, ↓ — не tx"
     w.acct.reset("fw.acct_get").answer("fw.acct_get", _image(2, {f"{name}_up": 30, f"{name}_dn": 0}, {addr: name}))
     w.poll()
     rf = w.traffic.of_device(d).rf_month
-    assert (rf.rx, rf.tx) == (180, 70), "пересозданная таблица посчитана разницей с прежним поколением"
+    assert (rf.rx, rf.tx) == (80, 20), "пересозданная таблица посчитана разницей с прежним поколением"
     assert [x.profile for x in w.traffic.rf_by_profile()] == [p]
     assert w.traffic.rf_shown().visible is True

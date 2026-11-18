@@ -12,7 +12,7 @@
 | `refused(st.api.op, …)` | отказ операции глазами клиента: `ApiError` тела как есть, отпущенный телом `HostRefused` — формой хука диспетчера (`kernel.host.api_error`: `unavailable{via: core, op, code, why, detail}`) |
 | `bound(impl)`, `plugged(absent, impl)`, `unbound()` | места портов `Bind`/`Plug` |
 | `FakeClock` | `st.clock.shift(minutes=31)`; назад — отказ; `monotonic` — монотонные часы над тем же «сейчас» (параметр `monotonic` сборки) |
-| `EventLog` | `st.events.kinds()`, `of(kind)`, `signals()`; не по каталогу — `EmitError` на месте выпуска |
+| `EventLog` | `st.events.kinds()`, `of(kind)` (у записи `to` — адресаты, как их поймёт очередь: не названы — администратор), `signals()`; не по каталогу — `EmitError` на месте выпуска |
 | `ManualSched` | `st.tick("модуль.такт")`, `st.commit_of("сосед")` → `st.sched.woken()`, `run_woken()`; просьбы модуля — `requests` |
 | `DictConf` | `settings={ключ: значение}` — только объявленные ключи модуля; `st.conf.change(ключ, v)` — правка мимо модуля |
 

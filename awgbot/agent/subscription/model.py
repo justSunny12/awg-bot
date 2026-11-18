@@ -35,7 +35,8 @@ class Pause:
 @dataclass(frozen=True)
 class GraceState:
     used: bool                                           # отсрочку в этом периоде брали
-    debt_s: Annotated[int, Min(0)]                       # долг отсрочки, секунд: вычтется из следующего периода
+    debt_s: Annotated[int, Min(0)]                       # долг отсрочки, секунд (все взятые дни):
+                                                         # вычтется из следующего периода
     offer_days: Annotated[int, Min(0)]                   # на сколько дней её можно взять сейчас; 0 — не положена
 
 

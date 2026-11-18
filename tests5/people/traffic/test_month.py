@@ -89,8 +89,9 @@ def test_after_the_reset_the_exhaustion_is_told_again(w):
 
 def test_the_reset_tells_the_owner_and_the_holder(w):
     p = w.user(700)
-    d = w.dev(p)
+    own, d = w.dev(p, "Own"), w.dev(p)
     with w.as_(700):
+        w.traffic.limit_device_put(own, GB)
         w.traffic.limit_device_put(d, GB)
     w.hand(d, 700, 800)
     w.traffic.month_reset("2026-02")
@@ -98,6 +99,21 @@ def test_the_reset_tells_the_owner_and_the_holder(w):
     assert roles == {"user", "holder"}
     holder_part = w.users.get(w.devices.get(d).holder).participant
     assert To("holder", holder_part) in {t for e in w.events("traffic").of(RESET) for t in e.to}
+    to_owner = [e for e in w.events("traffic").of(RESET) if To("user", w.participant_of(p)) in e.to]
+    assert [x["id"] for e in to_owner for x in e.fields["devices"]] == [own], "владельцу названо переданное устройство"
+
+
+def test_the_owner_without_limits_of_his_own_hears_nothing(w):
+    """Владельцу — только если у профиля есть предел или свои (не переданные) устройства с пределом."""
+    p = w.user(700)
+    w.dev(p, "Free")
+    d = w.dev(p)
+    with w.as_(700):
+        w.traffic.limit_device_put(d, GB)
+    w.hand(d, 700, 800)
+    w.user(701, "NoLimits")
+    w.traffic.month_reset("2026-02")
+    assert {t.role for e in w.events("traffic").of(RESET) for t in e.to} == {"holder"}
 
 
 def test_the_reset_goes_to_the_pair_journal(w):

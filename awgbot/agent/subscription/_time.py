@@ -7,28 +7,14 @@
 from __future__ import annotations
 
 import math
-import re
-from datetime import datetime, timedelta, timezone, tzinfo
+from datetime import datetime, timedelta
 from typing import Final
 
 from awgbot.agent.kernel.clock import STORE_TZ, Clock
 from awgbot.agent.kernel.conf import Conf
-from awgbot.common import clock as zones
+from awgbot.common.clock import show_zone
 
 DAY_S: Final = 86400
-_OFFSET: Final = re.compile(r"UTC([+-])(\d{1,2})(?::(\d{2}))?")
-
-
-def zone(name: str) -> tzinfo:
-    """Пояс показа по имени (IANA или «UTC+5»); не разобрать — пояс хранения."""
-    tz = zones.load(name)
-    if tz is not None:
-        return tz
-    found = _OFFSET.fullmatch(name.strip())
-    if found is not None:
-        sign = 1 if found.group(1) == "+" else -1
-        return timezone(sign * timedelta(hours=int(found.group(2)), minutes=int(found.group(3) or 0)))
-    return timezone.utc if name.strip() == "UTC" else STORE_TZ
 
 
 class Time:
@@ -39,11 +25,11 @@ class Time:
         self._conf: Final = conf
 
     def now(self) -> datetime:
-        return self._clock.now().astimezone(zone(self._conf.tz()))
+        return self._clock.now().astimezone(show_zone(self._conf.tz(), STORE_TZ))
 
     def local(self, moment: str) -> datetime:
         """Момент хранения — в поясе показа."""
-        return self._clock.parse(moment).astimezone(zone(self._conf.tz()))
+        return self._clock.parse(moment).astimezone(show_zone(self._conf.tz(), STORE_TZ))
 
     def moment(self, at: datetime | None = None) -> str:
         return str(self._clock.moment(at))
@@ -65,4 +51,4 @@ def ceil_days(secs: float) -> int:
     return int(math.ceil(secs / float(DAY_S)))
 
 
-__all__ = ["DAY_S", "Time", "ceil_days", "seconds", "zone"]
+__all__ = ["DAY_S", "Time", "ceil_days", "seconds"]

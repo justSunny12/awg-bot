@@ -122,10 +122,35 @@ def test_live_counts_now_and_writes_no_counters(w):
 
 
 def test_live_tells_whether_reception_grows(w):
+    """Свежее чтение — не чаще раза в 30 с; «приём растёт» — против прошлой справки не старше 90 с."""
     p = w.user(700)
     d = w.dev(p)
     w.counters(d, 100, 0, _ago(w, 5))
     w.traffic.live()
     w.counters(d, 200, 0, _ago(w, 5))
+    w.clock.shift(seconds=30)
     assert w.traffic.live().flowing is True
+    w.clock.shift(seconds=30)
     assert w.traffic.live().flowing is False, "приём без роста назван растущим"
+
+
+def test_live_between_fresh_reads_answers_the_last_one(w):
+    p = w.user(700)
+    d = w.dev(p)
+    w.counters(d, 100, 0, _ago(w, 5))
+    assert w.traffic.live().online == 1
+    w.wg.gone(w.pub(d))
+    w.clock.shift(seconds=29)
+    assert w.traffic.live().online == 1, "справка прочитана заново раньше 30 с"
+    w.clock.shift(seconds=1)
+    assert w.traffic.live().online == 0
+
+
+def test_live_does_not_call_old_growth_flowing(w):
+    p = w.user(700)
+    d = w.dev(p)
+    w.counters(d, 100, 0, _ago(w, 5))
+    w.traffic.live()
+    w.counters(d, 200, 0, _ago(w, 5))
+    w.clock.shift(seconds=91)
+    assert w.traffic.live().flowing is False, "рост против справки старше 90 с назван растущим приёмом"

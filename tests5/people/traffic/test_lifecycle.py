@@ -118,6 +118,7 @@ def test_journal_deltas_do_not_echo_back_to_the_journal(w):
 
 
 def test_recheck_sets_the_reason_from_the_counters_without_words(w):
+    w.tick("traffic.month_catchup")                       # как на старте: месяц счётчиков зафиксирован
     p = w.user(700)
     d = w.dev(p)
     with w.as_(700):

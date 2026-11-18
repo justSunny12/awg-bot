@@ -32,6 +32,18 @@ def test_the_first_poll_lays_the_base_and_the_next_adds_the_difference(w):
     assert (u.period.rx, u.period.tx) == (600, 200), "прирост не лёг в период подписки"
 
 
+def test_a_peer_first_seen_with_counters_only_lays_its_base(w):
+    """Записи без базы первое показание — только база: что накопилось до опроса, в месяц не идёт."""
+    p = w.user(700)
+    d = w.dev(p)
+    w.counters(d, 500, 300)
+    w.poll()
+    assert w.month(d) == (0, 0), "первое показание пира без базы засчитано в месяц"
+    w.counters(d, 600, 350)
+    w.poll()
+    assert w.month(d) == (100, 50)
+
+
 def test_the_difference_adds_up_over_several_polls(w):
     p = w.user(700)
     d = w.dev(p)

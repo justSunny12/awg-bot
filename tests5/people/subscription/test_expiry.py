@@ -79,12 +79,23 @@ def test_the_new_device_of_an_expired_profile_is_closed(w):
 def test_a_threshold_warns_once(make):
     w = make(settings=STEPS)
     p = subscribed(w, 700, "month")
-    w.clock.set(_at(w.subscription.get(p).end) - timedelta(days=2, hours=12))
+    w.clock.set(_at(w.subscription.get(p).end) - timedelta(days=3))
     w.subscription.expiry_tick()
+    w.clock.shift(minutes=10)
     w.subscription.expiry_tick()
     got = w.events("subscription").of(SOON)
     assert [e.fields.get("label") for e in got if To("user", w.participant_of(p)) in e.to] == ["DUMMY-3d"]
     assert w.subscription.get(p).warned is True
+
+
+def test_an_overslept_threshold_carries_the_remainder_not_its_label(make):
+    """Такт пришёл позже порога: подпись порога соврала бы — слова по остатку `left` строит показ."""
+    w = make(settings=STEPS)
+    p = subscribed(w, 700, "month")
+    w.clock.set(_at(w.subscription.get(p).end) - timedelta(days=2, hours=12))
+    w.subscription.expiry_tick()
+    got = [e for e in w.events("subscription").of(SOON) if To("user", w.participant_of(p)) in e.to]
+    assert [(e.fields.get("label"), e.fields["left"]) for e in got] == [("", (2 * 24 + 12) * 3600)]
 
 
 def test_several_overslept_thresholds_tell_only_the_strictest(make):
@@ -94,8 +105,8 @@ def test_several_overslept_thresholds_tell_only_the_strictest(make):
     w.subscription.expiry_tick()
     w.subscription.expiry_tick()
     owner = To("user", w.participant_of(p))
-    labels = [e.fields.get("label") for e in w.events("subscription").of(SOON) if owner in e.to]
-    assert labels == ["DUMMY-1h"], "о пропущенных порогах сказано не одним, самым строгим"
+    told = [(e.fields.get("label"), e.fields["left"]) for e in w.events("subscription").of(SOON) if owner in e.to]
+    assert told == [("", 30 * 60)], "о пропущенных порогах сказано не одним, самым строгим"
 
 
 def test_thresholds_not_shorter_than_the_period_are_not_sent(make):

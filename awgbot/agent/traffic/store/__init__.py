@@ -189,10 +189,11 @@ class Store:
                     want)
 
     def merge(self, src: int, dst: int) -> None:
-        """Сложить счётчики `src` в `dst`: потребление окна переезда размазано по паре, и снятие
-        старой записи без сложения унесло бы половину месяца."""
+        """Перенести счётчики `src` в `dst` (сложением — у `dst` свой накопленный расход): потребление
+        окна переезда размазано по паре, и снятие записи без сложения унесло бы его часть. У `src` после
+        переноса — нули: второй перенос той же пары (явный вызов и снятие записи пары) не сложит дважды."""
         got = self.counters([src]).get(int(src))
-        if got is None:
+        if got is None or src == dst:
             return
         with self.tx():
             self._q(_ROW, (int(dst),))
@@ -201,6 +202,8 @@ class Store:
                     "traffic_tx_period = traffic_tx_period + ?, rf_rx_month = rf_rx_month + ?, "
                     "rf_tx_month = rf_tx_month + ? WHERE device_id = ?",
                     (got.rx_month, got.tx_month, got.rx_period, got.tx_period, got.rf_rx, got.rf_tx, int(dst)))
+            self._q("UPDATE device_traffic SET traffic_rx_month = 0, traffic_tx_month = 0, traffic_rx_period = 0, "
+                    "traffic_tx_period = 0, rf_rx_month = 0, rf_tx_month = 0 WHERE device_id = ?", (int(src),))
 
     # ── базы дельт ───────────────────────────────────────────────────────────
 

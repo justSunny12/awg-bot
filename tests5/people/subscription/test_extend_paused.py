@@ -8,10 +8,12 @@
 """
 from __future__ import annotations
 
+import math
 from datetime import datetime, timedelta
 
 import pytest
 
+from ..traffic._make import ZONE, calendar
 from ._make import expire, subscribed
 
 EXTENDED = "evt_subscription_extended"
@@ -62,17 +64,23 @@ def test_extend_keeps_the_pause_and_its_reason(w, mode):
 
 
 def test_extend_on_an_open_admin_pause_is_allowed_and_resume_adds_its_days(w):
-    """Раньше — `failed{open_pause}`: продление при открытой приостановке администратора разрешено."""
-    p = _paused(w, "admin_open")
+    """Раньше — `failed{open_pause}`: продление при открытой приостановке администратора разрешено.
+    У открытой приостановки `end_shown` — сохранённый (замороженный) конец; снятие прибавляет к нему
+    её дни по факту от начала приостановки (сутки, округление вверх)."""
+    p = _paused(w, "admin_open")                           # идёт 2 сут 3 ч — три дня по факту
+    extended_at = w.clock.now()
     with w.as_(1):
         got = w.subscription.extend(p, "month", False)
     s = w.subscription.get(p)
     assert s.end is None and got.end == s.end_shown, "у открытой приостановки конец записан или ответ не по карточке"
-    shown = _at(s.end_shown)
+    frozen, since = _at(s.end_shown), _at(s.pause.since)
+    assert frozen + timedelta(days=3) == calendar(ZONE)(extended_at, "month"), \
+        "конец «если снять сейчас» — не месяц от продления"
     w.clock.shift(days=4)
     with w.as_(1):
         w.subscription.resume(p)
-    assert _at(w.subscription.get(p).end) == shown + timedelta(days=4), \
+    days = math.ceil((w.clock.now() - since) / timedelta(days=1))
+    assert _at(w.subscription.get(p).end) == frozen + timedelta(days=days), \
         "время приостановки после продления не сдвинуло конец"
 
 
