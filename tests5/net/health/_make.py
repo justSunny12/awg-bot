@@ -53,10 +53,13 @@ def rebuild(st: Stand) -> Any:
 def metrics(*, cpu: tuple[int, int] | None = (100, 1000), ram: tuple[int, int] | None = (8 * GB, 6 * GB),
             data: tuple[int, int] | None = (100 * GB, 10 * GB), disks: tuple[DiskUse, ...] | None = None,
             uptime: int | None = 3600, root_dev: str | None = "/dev/mmcblk0", temp_mc: int | None = 48_000,
-            board: bool = False, at: str | None = None) -> Metrics:
+            board: bool = False, at: str | None = None, avail: int | None = None) -> Metrics:
     """Сырой замер хоста: `cpu` — (занято, всего) тиков с загрузки; `ram` — (всего, доступно); `data` —
-    (всего, занято) файловой системы каталога данных агента. `None` — поле не прочитано."""
-    root = DiskUse(mount="/", total=data[0], used=data[1]) if data is not None else None   # type: ignore[arg-type]
+    (всего, занято) файловой системы каталога данных агента; `avail` — доступно на ней без резерва
+    суперпользователя (не названо — всё незанятое). `None` — поле не прочитано."""
+    root = (DiskUse(mount="/", total=data[0], used=data[1],                              # type: ignore[arg-type]
+                    avail=data[0] - data[1] if avail is None else avail)                   # type: ignore[arg-type]
+            if data is not None else None)
     return Metrics(
         cpu=CpuTicks(busy=cpu[0], total=cpu[1]) if cpu is not None else None,
         ram_total=ram[0] if ram is not None else None,                                    # type: ignore[arg-type]

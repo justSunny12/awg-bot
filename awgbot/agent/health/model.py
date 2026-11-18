@@ -51,10 +51,12 @@ class Disk:
 @dataclass(frozen=True)
 class Resources:
     """Замер ресурсов хоста; `None` у поля — данных нет. Загрузка диска — по файловой системе каталога данных
-    агента. `at` — когда снят."""
+    агента; `disk_avail` — сколько на ней доступно без резерва суперпользователя («свободно» на экране). `at` —
+    когда снят."""
     cpu: Load | None
     ram: Load | None
     disk: Load | None
+    disk_avail: Bytes | None
     ram_total: Bytes | None
     ram_available: Bytes | None
     disks: list[Disk]

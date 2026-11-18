@@ -49,11 +49,13 @@ def disk(m: Metrics) -> Load | None:
 
 
 def free_mb(fs: DiskUse) -> int:
-    return max(0, int(fs.total) - int(fs.used)) // MB
+    """Доступно без резерва суперпользователя — столько достанется агенту."""
+    return max(0, int(fs.avail)) // MB
 
 
 def resources(m: Metrics, cpu_load: Load | None, at: Moment) -> Resources:
-    return Resources(cpu=cpu_load, ram=ram(m), disk=disk(m), ram_total=m.ram_total, ram_available=m.ram_available,
+    return Resources(cpu=cpu_load, ram=ram(m), disk=disk(m), disk_avail=None if m.data is None else m.data.avail,
+                     ram_total=m.ram_total, ram_available=m.ram_available,
                      disks=[Disk(mount=d.mount, total=d.total, used=d.used) for d in m.disks],
                      uptime=m.uptime, at=at)
 
@@ -66,7 +68,7 @@ def _load_out(v: Load | None) -> list[int] | None:
 
 def encode(r: Resources) -> str:
     return json.dumps({"cpu": _load_out(r.cpu), "ram": _load_out(r.ram), "disk": _load_out(r.disk),
-                       "ram_total": r.ram_total, "ram_available": r.ram_available,
+                       "disk_avail": r.disk_avail, "ram_total": r.ram_total, "ram_available": r.ram_available,
                        "disks": [[d.mount, int(d.total), int(d.used)] for d in r.disks],
                        "uptime": r.uptime, "at": r.at}, ensure_ascii=False, separators=(",", ":"))
 
@@ -101,7 +103,9 @@ def decode(raw: str | None) -> Resources | None:
             if total is not None and used is not None:
                 disks.append(Disk(mount=d[0], total=Bytes(total), used=Bytes(used)))
     ram_total, ram_available, uptime = _int(got.get("ram_total")), _int(got.get("ram_available")), _int(got.get("uptime"))
+    avail = _int(got.get("disk_avail"))
     return Resources(cpu=_load_in(got.get("cpu")), ram=_load_in(got.get("ram")), disk=_load_in(got.get("disk")),
+                     disk_avail=None if avail is None else Bytes(avail),
                      ram_total=None if ram_total is None else Bytes(ram_total),
                      ram_available=None if ram_available is None else Bytes(ram_available),
                      disks=disks, uptime=None if uptime is None else Seconds(uptime), at=Moment(got["at"]))

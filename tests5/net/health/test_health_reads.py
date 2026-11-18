@@ -110,15 +110,16 @@ def test_resources_are_none_until_measured(tmp_path):
 
 def test_measure_takes_two_readings_writes_and_resources_shows_it_without_the_host(tmp_path):
     host = FakeHost()
-    disks = (DiskUse(mount="/", total=1000, used=250), DiskUse(mount="/srv", total=4000, used=1000))
-    host.answer("host.metrics", _make.metrics(cpu=(0, 0), ram=(1000, 250), data=(1000, 250), disks=disks))
-    host.answer("host.metrics", _make.metrics(cpu=(500, 1000), ram=(1000, 250), data=(1000, 250), disks=disks))
+    disks = (DiskUse(mount="/", total=1000, used=250, avail=700), DiskUse(mount="/srv", total=4000, used=1000, avail=3000))
+    host.answer("host.metrics", _make.metrics(cpu=(0, 0), ram=(1000, 250), data=(1000, 250), avail=700, disks=disks))
+    host.answer("host.metrics", _make.metrics(cpu=(500, 1000), ram=(1000, 250), data=(1000, 250), avail=700, disks=disks))
     st = _make.health_stand(tmp_path, host=host)
     got = st.api.measure()
     assert host.ops() == ["host.metrics", "host.metrics"], "загрузка процессора не по двум чтениям"
     assert got.cpu is not None and got.cpu.shown == 50, "процессор не по разнице двух чтений"
     assert got.ram is not None and got.ram.shown == 75, "память — не доля занятого"
     assert got.disk is not None and got.disk.shown == 25, "диск — не по каталогу данных"
+    assert got.disk_avail == 700, "свободное место — не доступное без резерва суперпользователя"
     assert (got.ram_total, got.ram_available) == (1000, 250)
     assert got.disks == [Disk(mount="/", total=1000, used=250), Disk(mount="/srv", total=4000, used=1000)]
     assert st.api.resources() == got, "показ ресурсов — не последний замер"
@@ -249,6 +250,14 @@ def test_little_room_under_the_data_folder_is_a_remark(tmp_path):
     got = [r for r in st.remarks() if r.code == "disk_low"]
     assert len(got) == 1, "мало места под данными — без замечания"
     assert got[0].data.get("need_mb") == 200 and int(got[0].data.get("free_mb", 10**9)) < 200
+
+
+def test_the_room_is_what_is_available_without_the_superuser_reserve(tmp_path):
+    """Незанятого много, но почти всё — резерв суперпользователя: агенту достанется только доступное."""
+    host = FakeHost().answer("host.metrics", _make.metrics(data=(1000 * _make.MB, 500 * _make.MB), avail=50 * _make.MB))
+    st = _make.health_stand(tmp_path, host=host)
+    got = [r for r in st.remarks() if r.code == "disk_low"]
+    assert len(got) == 1 and got[0].data.get("free_mb") == 50, "место посчитано вместе с резервом суперпользователя"
 
 
 def test_enough_room_is_no_remark(tmp_path):
