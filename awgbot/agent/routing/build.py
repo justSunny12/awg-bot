@@ -15,15 +15,17 @@
     routing_spare.put(reserve_serves.Spare(reserve.api))              # роль без пары — routing_serves.NoSpare()
 
 Аргументы (договор сборки сверх общего вида):
-- `host` — сторона хоста (`_host.core.Core` над клиентом службы хоста: `route.*` и ожидание задания
-  развёртывания; у `Core` есть `monotonic`; тестам — по протоколу `_host.Host`);
+- `host` — сторона хоста (`_host.core.Core` над клиентом службы хоста: `route.*`, ожидание задания
+  развёртывания и чтение таблицы учёта `fw.acct_get` диагностике; у `Core` есть `monotonic`; тестам — по
+  протоколу `_host.Host`);
 - `users` — профиль администратора (`admin`), профили (`list`, `get`), кому сказать (`person`);
 - `devices` — все записи (`all`: владелец, держатель, слот шлюза, пара, видимость, адрес), пара записи (`pair`;
   зовётся и в транзакции рождения двойника из исполнения `Lifecycle`);
 - `slots` — слоты (`list`: линк, предпочтительный, замена, пригодность, VPN-транзит), линк обвязки
   (`base_link`), рукопожатие и счётчики линка слота (`link_state`), фиды (`feeds`, `feeds_put`);
 - `resolver` — адреса своего резолвера пользователей (`users().listen`) — досеву;
-- `peers` — подсети пользователей и интерфейсы (`ifaces`), рукопожатие линков запасных слотов (`link_live`);
+- `peers` — подсети пользователей и интерфейсы (`ifaces`), рукопожатие линков запасных слотов и линка обвязки
+  (`link_live`), адреса линка обвязки диагностике (`live_addrs`);
 - `configs`, `mail` — адрес сервера и почтовые хосты в запретном списке (`server_host`, `box`);
 - `health` — номер загрузки хоста (`boot`) — холодному старту;
 - `spare`, `nat` — места своих портов: берутся в такте и операциях, не при сборке;
@@ -31,18 +33,20 @@
   ошибки, код HTTP; 0 — ответа не было)`, `ask(server, domain, timeout) -> bool` (A-запрос досева: в ответе
   есть адреса);
 - `monotonic` — монотонные часы (окно досева, сроки зондов запасных, улики); `spread` — разброс сроков
-  (`common.backoff.jitter`; тестам — свой).
+  (`common.backoff.jitter`; тестам — свой); `sleep` — пауза диагностики между двумя чтениями учёта трафика
+  (`model.DOCTOR_PAUSE_S`; тестам — своя, без ожидания по часам).
 
 Модуль объявляет ядру такты (в этом порядке): `routing.liveness` (`Every(app.routing.probe_seconds)`,
-пересчёт при её правке; сдвиг до 9 с, сеть), `routing.lists` (`Every(900)`, сдвиг до 180 с, сеть; поход —
+пересчёт при её правке; сдвиг до 9 с, сеть; будится коммитом `slots` — «сделать предпочтительным» перекладывает
+этот такт), `routing.lists` (`Every(900)`, сдвиг до 180 с, сеть; поход —
 по сроку `routing_lists_next`, а при пустом кэше — сразу), `routing.feeds` (период `monitor`, сеть, сдвиг до
 60 с; будится коммитом `slots`), `routing.sync` (период `monitor`; будится коммитами `users`, `devices`,
 `slots`); шаг старта `routing.cold_start`; замечания (`remarks.RANKS`); логическое имя `routing.apply_told`;
 реакцию на правку `app.routing.enabled` руками (сверка). Таблицы — `store/schema.py` (база роли несёт
 `clients`, `devices`: внешние ключи); ключи — `st_routing`.
 
-Слова: ручное переключение (`switch`) выпускает `evt_regionalRouting_gateway_switched` с `reason: manual`;
-уход слота и холодный старт трафик перекладывают молча (коды `released`, `cold_start` не выпускаются).
+Слова: ручное переключение (`switch`), уход слота и холодный старт трафик перекладывают молча — коды
+`manual`, `released`, `cold_start` у `evt_regionalRouting_gateway_switched` не выпускаются.
 """
 from __future__ import annotations
 
@@ -93,11 +97,12 @@ def build(base: Base, *, host: Host, users: users_api.Api, devices: devices_api.
           resolver: resolver_api.Api, peers: peers_api.Ifaces, configs: configs_api.Api, health: health_api.Api,
           mail: mail_api.Api, spare: Bind[Spare], nat: Bind[Nat], net: Net,
           monotonic: Callable[[], float] = time.monotonic,
-          spread: Callable[[float], float] = jitter) -> Built[Api]:
+          spread: Callable[[float], float] = jitter,
+          sleep: Callable[[float], None] = time.sleep) -> Built[Api]:
     core = Core(conf=base.conf, store=Store(base.kernel, strict=base.strict), host=host, clock=base.clock,
                 events=base.events, timer=base.timer, role=base.role, users=users, devices=devices, slots=slots,
                 resolver=resolver, peers=peers, configs=configs, health=health, mail=mail, spare=spare, nat=nat,
-                net=net, monotonic=monotonic, spread=spread)
+                net=net, monotonic=monotonic, spread=spread, sleep=sleep)
     ops = Routing(core)
 
     def guarded(what: str, fn: Callable[[], object]) -> Callable[[], Moment | None]:
@@ -126,7 +131,7 @@ def build(base: Base, *, host: Host, users: users_api.Api, devices: devices_api.
 
     return Built[Api](NAME, Api, ops,
                       jobs=(Job(LIVENESS_JOB, every, liveness, network=True, jitter=LIVENESS_JITTER_S,
-                                rethink=(PROBE_SECONDS,)),
+                                rethink=(PROBE_SECONDS,), wake=("slots",)),
                             Job(LISTS_JOB, Every(LISTS_EVERY_S), guarded("общие списки", lambda: lists.tick(core)),
                                 network=True, jitter=LISTS_JITTER_S),
                             Job(FEEDS_JOB, Period("monitor"), guarded("фиды", lambda: feeds.tick(core)),

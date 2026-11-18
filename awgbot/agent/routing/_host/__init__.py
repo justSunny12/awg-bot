@@ -5,12 +5,14 @@
 одной операцией; правка, не меняющая образ, хост не трогает. Что из образа политики не встало (линк слота
 лежит), служба хоста доставляет своим тактом — ответ это называет (`PolicyResult.missed`). Отказ службы
 хоста — `kernel.host.HostRefused` как есть. Исполнение — `core.Core` над клиентом службы хоста (одно на
-все роли: гостевому экземпляру подменяется служба хоста зоны).
+все роли: гостевому экземпляру подменяется служба хоста зоны). Чтение таблицы учёта трафика через шлюзы
+(`fw.acct_get`) — только диагностике тракта: таблицу ведёт `traffic`, здесь она не пишется.
 """
 from __future__ import annotations
 
 from typing import Protocol, Sequence
 
+from awgbot.core.fw.model import AcctImage
 from awgbot.core.route.model import (DomainList, Facts, PolicyResult, PolicyState, Probe, ProbeTarget, Provisioned,
                                      Rule, State)
 
@@ -56,6 +58,11 @@ class Host(Protocol):
     def probe(self, targets: Sequence[ProbeTarget], timeout: int, mark: int) -> Probe: ...
 
     def facts(self, link: str | None, subnets: Sequence[str]) -> Facts: ...
+
+    def acct(self) -> AcctImage | None:
+        """Таблица учёта трафика через шлюзы со слов ядра (`fw.acct_get`) — только диагностике: ведёт её `traffic`;
+        таблицы нет — `None`."""
+        ...
 
     # ── развёртывание ────────────────────────────────────────────────────────
     def provision(self) -> Provisioned:

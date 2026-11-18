@@ -68,9 +68,9 @@ def test_a_trial_without_an_accepted_table_is_invalid_and_a_refusal_is_raised():
 def test_the_admin_set_is_read_from_what_stands():
     scene = Scene(FakeClock())
     fw = _fw(scene)
-    assert fw.host_set("admin4").present is False
+    assert fw.host_set("tunnel_admin4").present is False
     fw.host_put(HostSpec(ssh_port=22, tunnel_admin4=("10.8.1.2",)))
-    assert fw.host_set("admin4").elems == ("10.8.1.2",)
+    assert fw.host_set("tunnel_admin4").elems == ("10.8.1.2",)
 
 
 def test_the_helpers_compare_by_meaning():

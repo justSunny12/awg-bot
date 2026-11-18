@@ -15,7 +15,7 @@ from awgbot.agent.firewall.model import EntryShape
 from awgbot.proto.errors import ApiError
 from tests5.kit import refused
 
-from ._make import CHAT, TERMINAL, fw_stand, last_put, nets, off, on
+from ._make import CHAT, TERMINAL, fw_stand, last_put, nets, off, on, tick
 
 
 def _why(e: pytest.ExceptionInfo[ApiError]) -> tuple[str, object]:
@@ -105,7 +105,7 @@ def test_a_refused_placement_at_adding_keeps_the_entry_and_says_so(tmp_path):
     assert "198.51.100.7" in st.api.filter().allow, "добавление заперли отказом службы хоста"
 
 
-@pytest.mark.parametrize("entry", ["not an address", "198.51.100.0/40", "-bad-.example.org"])
+@pytest.mark.parametrize("entry", ["not an address", "198.51.100.0/40", "nodot", "2001:db8::1%eth0"])
 def test_an_entry_out_of_shape_writes_nothing_and_is_named(tmp_path, entry):
     st, w = fw_stand(tmp_path, settings=on("192.0.2.10"))
     st.act_as(CHAT)
@@ -118,7 +118,7 @@ def test_an_entry_out_of_shape_writes_nothing_and_is_named(tmp_path, entry):
 
 
 @pytest.mark.parametrize("entry", ["192.0.2.10", "198.51.100.0/24", "2001:db8::10", "2001:db8::/32",
-                                   "vpn.example.org"])
+                                   "vpn.example.org", "-bad-.example.org"])
 def test_the_list_takes_an_address_a_net_v6_and_a_host_name(tmp_path, entry):
     st, _ = fw_stand(tmp_path, settings=off())
     st.act_as(CHAT)
@@ -186,6 +186,24 @@ def test_a_refused_placement_of_the_table_port_takes_the_setting_back(tmp_path):
     e = refused(st.api.ssh_port_put, 2222)
     assert (e.name, e.data.get("via")) == ("unavailable", "core")
     assert st.api.filter().ssh_port == 22, "таблица не встала, а порт уже записан"
+
+
+@pytest.mark.parametrize("sshd", [[22], None])
+def test_a_return_to_the_port_of_sshd_keeps_the_setting_even_when_the_table_did_not_stand(tmp_path, sshd):
+    """Возврат после отказа sshd (порт 2222 стоит, sshd остался на 22): настройка обязана вернуться и при отказе
+    службы хоста — таблицу доведёт сверка. Порт sshd не узнать — его порт держит правило принятой таблицы."""
+    st, w = fw_stand(tmp_path, settings=on("192.0.2.10"), sshd=[22])
+    assert st.api.ssh_port_put(2222) == 22
+    assert set(last_put(w).tunnel_ssh_ports) == {22, 2222}
+    w.sshd_ports = sshd
+    w.scene.refuse("fw.host_put")
+    e = refused(st.api.ssh_port_put, 22)
+    assert (e.name, e.data.get("via")) == ("unavailable", "core")
+    assert st.api.filter().ssh_port == 22, "возврат порта после отказа sshd «не встал» в настройке"
+    w.scene.allow("fw.host_put")
+    w.sshd_ports = [22]
+    tick(st)
+    assert last_put(w).ssh_port == 22, "сверка не довела таблицу до порта sshd"
 
 
 def test_the_other_ports_go_to_the_table_by_the_same_call(tmp_path):

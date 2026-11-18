@@ -8,6 +8,7 @@ from typing import Final
 
 from awgbot.agent.access.model import DeviceId, ProfileId
 from awgbot.agent.kernel.clock import STORE_TZ
+from awgbot.agent.routing import doctor as doctor_mod
 from awgbot.agent.routing import engine, lists, sync
 from awgbot.agent.routing._core import Core
 from awgbot.agent.routing.access import grants, subject
@@ -16,11 +17,10 @@ from awgbot.agent.routing.live import active as act_mod
 from awgbot.agent.routing.live import probes, window
 from awgbot.agent.routing.live.window import Cand
 from awgbot.agent.routing.model import (ENABLED, LINE, NO_SLOT, PROBE_TRY_S, UP_STREAK, Active, Changed, DeviceSwitch,
-                                        Domain, DomainsAdded, Engine, Entry, Grant, Lists, Mark, Monitor, Probe,
-                                        SlotHealth, Standing, Subject, Switch, Verdict)
+                                        Doctor, Domain, DomainsAdded, Engine, Entry, Grant, Lists, Mark, Monitor,
+                                        Probe, SlotHealth, Standing, Subject, Switch, Verdict)
 from awgbot.agent.routing.store import ACTIVE, HOLD, SWITCHED
 from awgbot.agent.slots.model import Slot, SlotId, SlotRoute
-from awgbot.proto import events as ev
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import IfName, Moment, Seconds
 
@@ -99,6 +99,9 @@ class Routing:
     def monitor(self) -> Monitor:
         return engine.monitor(self._core)
 
+    def doctor(self) -> Doctor:
+        return doctor_mod.doctor(self._core)
+
     def provision(self) -> None:
         engine.provision(self._core)
 
@@ -125,11 +128,8 @@ class Routing:
         prev = act_mod.active(c, found)
         if prev is not None and prev.slot == cand.slot:
             return
+        # о своём действии администратору не говорится: события у ручного переключения нет
         act_mod.switch(c, cand, found, manual=True)
-        fields: dict[str, object] = {"to": act_mod.ref(cand), "reason": "manual"}
-        if prev is not None:
-            fields["from"] = act_mod.ref(prev)
-        c.events.emit(ev.evt_regionalRouting_gateway_switched, "", fields)
 
     def release(self, slot: SlotId) -> None:
         act_mod.release(self._core, int(slot))

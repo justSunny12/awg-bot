@@ -32,6 +32,20 @@ def _ticks(w: World, n: int, seconds: int = 301) -> None:
         w.clock.shift(seconds=seconds)
 
 
+def _went(w: World, url: str, page: tuple[int, str] | None = None) -> int:
+    """Источник отдал записи (есть с чем сравнивать — как в 4.2.0: ни разу не отдававший источник не судится),
+    потом лёг (`page is None`) или ответил `page`; поход сейчас — кнопкой. Ответ — попыток до беды."""
+    w.tick("routing.lists")
+    if page is None:
+        w.web.down.add(url)
+    else:
+        w.web.pages[url] = page
+    before = w.web.tries(url)
+    with w.as_(1):
+        w.rt.lists_refresh()
+    return before
+
+
 def test_the_lists_tick_is_a_network_tick_with_a_jitter(make):
     w = _lists(make)
     job = w.job("routing.lists")
@@ -65,9 +79,9 @@ def test_a_second_tick_inside_the_term_does_not_fetch(make):
 
 def test_a_source_down_is_retried_four_times_and_said_once(make):
     w = _lists(make)
-    w.web.down.add(LIST_B)
+    before = _went(w, LIST_B)
     _ticks(w, 6)
-    assert w.web.tries(LIST_B) == 4, "попыток не четыре"
+    assert w.web.tries(LIST_B) - before == 4, "попыток не четыре"
     failed = w.events("routing").of(FAILED)
     assert [(e.variant, e.fields["url"], e.fields.get("tries")) for e in failed] == [("down", LIST_B, 4)], \
         "о лежащем источнике сказано не один раз или до конца попыток"
@@ -75,15 +89,16 @@ def test_a_source_down_is_retried_four_times_and_said_once(make):
 
 def test_nothing_is_said_before_the_tries_run_out(make):
     w = _lists(make)
-    w.web.down.add(LIST_B)
+    _went(w, LIST_B)
     _ticks(w, 2)
     assert w.events("routing").of(FAILED) == [], "тревога после первой же неудачи"
 
 
-def test_the_cache_survives_a_source_that_went_down(make):
+def test_the_cache_survives_the_sources_that_went_down(make):
+    """Как в 4.2.0: не ответил никто — прежний общий список остаётся в силе (застывший лучше пустого)."""
     w = _lists(make)
     w.tick("routing.lists")
-    w.web.down.add(LIST_A)
+    w.web.down |= {LIST_A, LIST_B}
     with w.as_(1):
         w.rt.lists_refresh()
     _ticks(w, 6)
@@ -95,7 +110,7 @@ def test_the_cache_survives_a_source_that_went_down(make):
 @pytest.mark.parametrize(("page", "variant"), [((404, ""), "gone"), ((200, "\n# пусто\n"), "empty")])
 def test_a_gone_or_an_empty_source_is_its_own_word(make, page, variant):
     w = _lists(make)
-    w.web.pages[LIST_B] = page
+    _went(w, LIST_B, page)
     _ticks(w, 6)
     failed = w.events("routing").of(FAILED)
     assert [(e.variant, e.fields["url"]) for e in failed] == [(variant, LIST_B)]
@@ -104,13 +119,22 @@ def test_a_gone_or_an_empty_source_is_its_own_word(make, page, variant):
 
 def test_a_source_back_is_said_once_and_its_bad_clears(make):
     w = _lists(make)
-    w.web.down.add(LIST_B)
+    _went(w, LIST_B)
     _ticks(w, 6)
     w.web.down.discard(LIST_B)
     with w.as_(1):
         w.rt.lists_refresh()
     w.tick("routing.lists")
     assert [e.fields["url"] for e in w.events("routing").of(BACK)] == [LIST_B]
+    assert {s.url: s.bad for s in w.rt.lists().sources}[LIST_B] is None
+
+
+def test_a_source_that_never_gave_entries_is_not_judged(make):
+    """Как в 4.2.0: источнику, ни разу не отдававшему записей, сравнивать не с чем — ни доборов, ни тревоги."""
+    w = _lists(make)
+    w.web.down.add(LIST_B)
+    _ticks(w, 6)
+    assert w.web.tries(LIST_B) == 1 and w.events("routing").of(FAILED) == []
     assert {s.url: s.bad for s in w.rt.lists().sources}[LIST_B] is None
 
 

@@ -16,7 +16,7 @@ from awgbot.agent.slots.model import SlotRoute
 from awgbot.proto.errors import ApiError
 from tests5.kit import refused
 
-from ._make import ON, World, slot
+from ._make import ON, World, slot, two as _two, seen as _seen
 
 SWITCHED, DOWN = "evt_regionalRouting_gateway_switched", "evt_regionalRouting_unavailable"
 APPLY_FAILED, APPLY_BACK = "evt_regionalRouting_apply_failed", "evt_regionalRouting_apply_restored"
@@ -24,22 +24,6 @@ APPLY_FAILED, APPLY_BACK = "evt_regionalRouting_apply_failed", "evt_regionalRout
 
 def _why(e: pytest.ExceptionInfo[ApiError]) -> tuple[str, object]:
     return e.value.name, e.value.data.get("why")
-
-
-def _two(make, *, alive=(1, 2), **kw) -> World:
-    """Два пригодных слота, оба живы; трафик несёт первый (выбран холодным стартом, он предпочтительный)."""
-    w = make(settings=dict(ON), slots=[slot(1, preferred=True), slot(2)], **kw)
-    w.route.alive = set(alive)
-    w.admin(1)
-    w.run_start()
-    for _ in range(4):
-        w.tick("routing.liveness")
-        w.clock.shift(seconds=31)
-    return w
-
-
-def _seen(w: World, kind: str) -> list:
-    return w.events("routing").of(kind)
 
 
 def test_the_ticks_of_the_module(make):
@@ -84,7 +68,7 @@ def test_a_slot_of_another_line_is_not_measured_and_not_named(make):
     assert 1 << 3 not in marks, "слот чужой линии мерился"
     with pytest.raises(ApiError) as e:
         w.rt.slot(3)
-    assert _why(e) == ("failed", "line") and e.value.data.get("slot") in (3, None)
+    assert _why(e) == ("failed", "line") and e.value.data.get("slot") == 3
 
 
 def test_a_missing_slot_is_no_slot(make):
@@ -101,15 +85,14 @@ def test_the_active_slot_is_first_among_the_slots(make):
     assert all(h.stable for h in got), "три хороших замера подряд не сделали слот стабильным"
 
 
-def test_a_switch_by_hand_moves_the_traffic_and_is_said(make):
+def test_a_switch_by_hand_moves_the_traffic_and_is_not_said(make):
+    """Как в 4.2.0: о своём действии администратору не говорится (`manual` не выпускается)."""
     w = _two(make)
     w.events("routing").clear()
     with w.as_(1):
         w.rt.switch(2)
     assert w.rt.active().slot == 2 and w.route.route == "awg-gw2"
-    ev = _seen(w, SWITCHED)
-    assert len(ev) == 1 and (ev[0].fields["reason"], ev[0].fields["to"]["id"], ev[0].fields["from"]["id"]) == \
-        ("manual", 2, 1)
+    assert _seen(w, SWITCHED) == [], "о ручном переключении сказано администратору"
 
 
 def test_a_switch_to_the_carrying_slot_is_nothing(make):
@@ -139,7 +122,20 @@ def test_a_dead_carrying_slot_hands_the_traffic_to_a_live_one(make):
         w.clock.shift(seconds=31)
     assert w.rt.active().slot == 2, "автомат не переложил трафик с молчащего слота"
     ev = _seen(w, SWITCHED)
-    assert len(ev) == 1 and ev[0].fields["reason"] in ("down", "path")
+    assert [(e.fields["from"]["id"], e.fields["to"]["id"], e.fields["reason"]) for e in ev] == [(1, 2, "down")]
+
+
+def test_a_carrying_slot_whose_gateway_answers_without_a_way_out_is_path(make):
+    """Вердикт прежнего несущего: зонд наружу не прошёл, а рукопожатие линка свежее — `path` (шлюз отвечает,
+    за ним нет интернета), молчит и линк — `down`; зонд каждый такт — множитель простоя 0."""
+    w = _two(make, settings={**ON, "app.routing.probe_idle_multiplier": 0})
+    w.events("routing").clear()
+    w.route.alive, w.route.shaking = {2}, {1}
+    for _ in range(12):
+        w.tick("routing.liveness")
+        w.clock.shift(seconds=31)
+    ev = _seen(w, SWITCHED)
+    assert [(e.fields["from"]["id"], e.fields["to"]["id"], e.fields["reason"]) for e in ev] == [(1, 2, "path")]
 
 
 def test_a_carrying_slot_turned_foreign_hands_the_traffic_over_with_line(make):
@@ -223,14 +219,20 @@ def test_the_links_of_the_traffic_accounting(make):
 
 
 def test_enabled_put_off_dims_also_the_marked_traffic(make):
+    """Договор `enabled_put`: наборы и правила — этим же вызовом, выключение гасит и размеченный трафик;
+    рубильник маркировки включает такт живости по замеру (как в 4.2.0)."""
     w = _two(make)
     with w.as_(1):
         got = w.rt.enabled_put(False)
     assert got.enabled is False and got.why == "disabled"
-    assert w.route.hooks == (), "выключение не погасило уже размеченный трафик"
+    assert w.route.hooks == () and w.route.rules == (), "выключение не погасило уже размеченный трафик"
     with w.as_(1):
         w.rt.enabled_put(True)
-    assert w.route.hooks, "включение не поставило рубильник"
+    assert w.route.rules, "включение не поставило правила этим же вызовом"
+    for _ in range(3):
+        w.tick("routing.liveness")
+        w.clock.shift(seconds=31)
+    assert w.route.hooks, "после включения такт живости не поставил рубильник"
 
 
 def test_a_hand_edit_of_the_enabled_key_reacts(make):
@@ -272,7 +274,8 @@ def test_provision_waits_for_the_job_and_answers_none(make):
     w = make()
     with w.as_(1):
         assert w.rt.provision() is None
-    assert w.route.ops("route.provision") == ["route.provision"] and "job.wait" in w.route.ops()
+    assert [op for op in w.route.ops() if op in ("route.provision", "job.wait", "route.provision_result")] == \
+        ["route.provision", "job.wait", "route.provision_result"]
 
 
 def test_a_refused_provision_step_is_named(make):
@@ -372,12 +375,20 @@ def test_both_interfaces_of_the_moving_window_are_in_the_hooks(make):
     w.peers.reset("ifaces").answer("ifaces", [
         Iface(name="awg0", role="main", subnet="192.0.2.0/24", port=51820, declared=None),
         Iface(name="awg1", role="moving", subnet="198.51.100.0/24", port=51821, declared=None)])
-    w.tick("routing.sync")
+    w.tick("routing.liveness")
     assert set(w.route.hooks) == {"192.0.2.0/24", "198.51.100.0/24"}, "подсеть окна переезда мимо маркировки"
 
 
+def _fresh(make) -> World:
+    """Слот есть, самопроверка ещё не шла: положительный вердикт договор помнит, отрицательный — перепроверяет
+    по сроку, поэтому маскарад задаётся до первой проверки."""
+    w = make(settings=dict(ON), slots=[slot(1, preferred=True)])
+    w.route.alive = {1}
+    return w
+
+
 def test_a_missing_masquerade_is_a_selfcheck_layer_and_an_unknown_one_is_not(make):
-    w = _two(make)
+    w = _fresh(make)
     w.nat.reset("covers").answer("covers", False)
     got = w.rt.engine()
     assert (got.working, got.why, got.layer) == (False, "selfcheck", "no_nat"), "нет маскарада — не замечено"
@@ -385,51 +396,7 @@ def test_a_missing_masquerade_is_a_selfcheck_layer_and_an_unknown_one_is_not(mak
 
 
 def test_an_unknown_masquerade_is_not_called_missing(make):
-    w = _two(make)
+    w = _fresh(make)
     w.nat.reset("covers").answer("covers", None)
     got = w.rt.engine()
-    assert got.layer != "no_nat", "«не узнать» маскарад стало «маскарада нет»"
-
-
-def test_a_spare_slot_takes_part_in_the_choice(make):
-    from awgbot.agent.routing.model import SpareRoute
-    w = _two(make)
-    w.spare.reset("slots").answer("slots", [SpareRoute(slot=29, link="awg-pair", via=None)])
-    w.spare.reset("verdict").answer("verdict", "ok")
-    w.tick("routing.liveness")
-    spare = [h for h in w.rt.slots() if h.spare]
-    assert [h.slot for h in spare] == [29], "запасной слот не участвует в выборе"
-
-
-def test_a_carrying_slot_down_without_an_alternative_is_said_and_its_return_too(make):
-    w = _two(make, alive=(1, 2))
-    w.events("routing").clear()
-    w.route.alive = set()
-    for _ in range(12):
-        w.tick("routing.liveness")
-        w.clock.shift(seconds=31)
-    down = _seen(w, DOWN)
-    assert len(down) == 1 and down[0].variant in ("gateway_down", "no_path"), \
-        "о недоступном доступе через шлюзы сказано не один раз"
-    w.route.alive = {1, 2}
-    for _ in range(6):
-        w.tick("routing.liveness")
-        w.clock.shift(seconds=31)
-    assert [e.variant for e in _seen(w, "evt_regionalRouting_restored")] == ["gateway_up"]
-
-
-def test_a_silent_spare_is_said_once_and_its_return_once(make):
-    from awgbot.agent.routing.model import SpareRoute
-    w = _two(make)
-    w.spare.reset("slots").answer("slots", [SpareRoute(slot=29, link="awg-pair", via=None)])
-    w.spare.reset("verdict").answer("verdict", "down")
-    w.events("routing").clear()
-    for _ in range(14):
-        w.tick("routing.liveness")
-        w.clock.shift(seconds=301)
-    assert len(_seen(w, "evt_regionalRouting_standby_down")) == 1
-    w.spare.reset("verdict").answer("verdict", "ok")
-    for _ in range(6):
-        w.tick("routing.liveness")
-        w.clock.shift(seconds=301)
-    assert len(_seen(w, "evt_regionalRouting_standby_up")) == 1
+    assert (got.why, got.layer) == ("selfcheck", "unknown"), "«не узнать» маскарад стало «маскарада нет»"

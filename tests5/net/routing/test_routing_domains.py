@@ -81,10 +81,18 @@ def test_the_server_the_mail_and_the_denylist_are_reserved(make, entry):
 
 def test_a_name_longer_than_a_domain_is_refused(make):
     w, p = _allowed(make)
-    label = "a" * 64
+    name = ".".join(["a" * 60] * 4) + ".example.org"                 # метки годные, имя длиннее 253
     with w.as_(700):
-        got = w.rt.domains_add(p, [f"{label}.example.org"])
-    assert got.added == [] and got.refused[0].why in ("too_long", "format")
+        got = w.rt.domains_add(p, [name])
+    assert got.added == [] and [r.why for r in got.refused] == ["too_long"]
+
+
+def test_a_label_longer_than_63_is_chars(make):
+    """Как в 4.2.0: метка длиннее 63 знаков — «недопустимые символы» (`chars`), не длина имени."""
+    w, p = _allowed(make)
+    with w.as_(700):
+        got = w.rt.domains_add(p, ["a" * 64 + ".example.org"])
+    assert got.added == [] and [r.why for r in got.refused] == ["chars"]
 
 
 def test_over_the_limit_is_counted_not_written(make):

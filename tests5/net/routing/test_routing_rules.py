@@ -23,7 +23,7 @@ OWN_ACT = Want("act", HANDS, CHAT, owning="self", arg="profile")
 
 WANT = {
     "engine": ADMIN_READ, "active": ADMIN_READ, "slot": ADMIN_READ, "slots": ADMIN_READ, "monitor": ADMIN_READ,
-    "grants": ADMIN_READ, "subjects": ADMIN_READ, "lists": ADMIN_READ,
+    "grants": ADMIN_READ, "subjects": ADMIN_READ, "lists": ADMIN_READ, "doctor": ADMIN_READ,
     "provision": ADMIN_ACT, "enabled_put": ADMIN_ACT, "probe": ADMIN_ACT, "switch": ADMIN_ACT,
     "grants_put": ADMIN_ACT, "lists_refresh": ADMIN_ACT,
     "release": Want("act"), "slot_policy_put": Want("act"), "probe_via": Want("read"),
@@ -37,8 +37,8 @@ def test_every_operation_has_the_rule_named_by_the_contract():
     assert problems("routing", routing_api.Api, WANT) == []
 
 
-def test_there_are_twenty_five_operations():
-    assert len(WANT) == 25 and set(routing_api.SERVED["server"]) == set(WANT)
+def test_there_are_twenty_six_operations():
+    assert len(WANT) == 26 and set(routing_api.SERVED["server"]) == set(WANT)
 
 
 def test_the_server_and_the_guest_serve_everything_and_the_gateway_nothing():

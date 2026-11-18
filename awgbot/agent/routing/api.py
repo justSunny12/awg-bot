@@ -30,9 +30,9 @@ from __future__ import annotations
 from typing import Final, Protocol
 
 from awgbot.agent.access.model import ADMINS, CHAT, HANDS, DeviceId, ProfileId, internal, rule
-from awgbot.agent.routing.model import (Active, Changed, DeviceSwitch, Domain, DomainsAdded, Engine, Entry, Grant,
-                                        Lists, Mark, Monitor, NoBackupCode, PairHop, PeerName, Probe, SlotHealth,
-                                        SpareRoute, Subject, Switch, Verdict)
+from awgbot.agent.routing.model import (Active, Changed, DeviceSwitch, Doctor, Domain, DomainsAdded, Engine, Entry,
+                                        Grant, Lists, Mark, Monitor, NoBackupCode, PairHop, PeerName, Probe,
+                                        SlotHealth, SpareRoute, Subject, Switch, Verdict)
 from awgbot.agent.slots.model import SlotId, SlotRoute
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import IfName, Net4
@@ -58,8 +58,10 @@ class Spare(Protocol):
         недоступен» и замечанию при запуске; `None` — запасной есть или пары нет."""
 
     def pair(self) -> PairHop | None:
-        """Линк пары и адрес второй стороны в нём — учёту РФ-трафика через второй сервер (`traffic.Links`);
-        `None` — пары нет."""
+        """Пара даёт шлюзы этому серверу: линк пары и адрес второй стороны в нём — правилу линка пары
+        (`route.rfpeer_put`: трафик второго сервера через шлюзы этого) и учёту РФ-трафика через второй сервер
+        (`traffic.Links`). Согласие решает резерв: пары нет или шлюзы не даются — `None` (правило линка пары
+        снимается тем же ритмом)."""
 
 
 class Nat(Protocol):
@@ -101,6 +103,14 @@ class Api(Protocol):
     def monitor(self) -> Monitor:
         """Числа автомата — производные настроек."""
 
+    @read(time="apply")
+    @rule(ADMINS)
+    def doctor(self) -> Doctor:
+        """Послойная проверка тракта снизу вверх (`awg-bot routing doctor`, экран диагностики): линк обвязки,
+        обвязка хоста (самопроверка заново, без памяти), рукопожатие линка, маршрут, правило метки, подрезка MSS,
+        зонд наружу путём пользователей, рубильник, наборы, учёт трафика через шлюзы (два чтения с паузой). Только
+        читает — ничего не чинит. Состав и данные проверок — `model.CheckCode`; слова — у бота и терминала."""
+
     @act(time="script")
     @rule(ADMINS, via=CHAT)
     def provision(self) -> None:
@@ -124,8 +134,8 @@ class Api(Protocol):
     @rule(ADMINS, via=CHAT)
     def switch(self, slot: SlotId) -> None:
         """Переложить трафик на слот рукой. Слот уже несёт трафик — ничего. Нет слота — `failed{why: no_slot}`; шлюз
-        слота чужой линии — `failed{why: line}`; идёт автоматическое переключение — `failed{why: busy}`. Событие
-        `evt_regionalRouting_gateway_switched` (`reason: manual`)."""
+        слота чужой линии — `failed{why: line}`; идёт автоматическое переключение — `failed{why: busy}`. События нет:
+        о своём действии администратору не говорится (`SwitchWhy.manual` не выпускается)."""
 
     @act(time="script")
     @internal
@@ -224,9 +234,9 @@ class Api(Protocol):
         guest}`. Ходит наружу (`LISTS_FETCH_S` на источник, соединение 5 с)."""
 
 
-_ALL: Final = frozenset({"engine", "active", "slot", "slots", "monitor", "provision", "enabled_put", "probe", "switch",
-                         "release", "slot_policy_put", "probe_via", "grants", "grant", "grants_put", "subject",
-                         "subjects", "device", "subject_put", "domains", "domains_add", "domain_remove",
+_ALL: Final = frozenset({"engine", "active", "slot", "slots", "monitor", "doctor", "provision", "enabled_put", "probe",
+                         "switch", "release", "slot_policy_put", "probe_via", "grants", "grant", "grants_put",
+                         "subject", "subjects", "device", "subject_put", "domains", "domains_add", "domain_remove",
                          "domains_clear", "lists", "lists_refresh"})
 # у гостевого экземпляра модуль собирается над службой хоста зоны: развёртывание и общие списки — `failed{why: guest}`
 SERVED: Final = {"server": _ALL, "gateway": frozenset(), "guest": _ALL}

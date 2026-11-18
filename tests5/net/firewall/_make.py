@@ -158,8 +158,7 @@ class Scene:
         live = self.trial or self.accepted
         if live is None:
             return SetLive(present=False)
-        field = {"admin4": "tunnel_admin4", "ssh_allow4": "ssh_allow4", "ssh_allow6": "ssh_allow6",
-                 "tunnel_nets4": "tunnel_nets4"}.get(name)
+        field = name if name in ("tunnel_admin4", "ssh_allow4", "ssh_allow6", "tunnel_nets4") else None   # `HostSet`
         return SetLive(present=True, elems=tuple(getattr(live, field)) if field else ())
 
     # ── журнал ───────────────────────────────────────────────────────────────

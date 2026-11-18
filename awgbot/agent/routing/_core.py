@@ -14,13 +14,13 @@ from __future__ import annotations
 import threading
 import time
 from dataclasses import dataclass, field
-from typing import Any, Callable, Final, Sequence, cast
+from typing import Any, Callable, Sequence
 
 from awgbot.agent.configs import api as configs_api
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.health import api as health_api
 from awgbot.agent.kernel.clock import Clock
-from awgbot.agent.kernel.conf import Conf, Declared
+from awgbot.agent.kernel.conf import Conf
 from awgbot.agent.kernel.events import Emitter
 from awgbot.agent.kernel.sched import Timer
 from awgbot.agent.kernel.wiring import Bind, Role
@@ -77,6 +77,7 @@ class Core:
     net: Net
     monotonic: Callable[[], float] = time.monotonic
     spread: Callable[[float], float] = jitter
+    sleep: Callable[[float], None] = time.sleep
     mem: Memory = field(default_factory=Memory)
     mutation: Any = field(default_factory=threading.RLock)
     switch: Any = field(default_factory=threading.RLock)
@@ -134,9 +135,6 @@ class Core:
 
     def min_interval(self) -> int:
         return int(self.conf.get(MIN_INTERVAL))
-
-    def put_setting(self, decl: Declared[Any], value: object) -> None:
-        self.conf.put(cast("Declared[object]", decl), value)
 
     # ── время ────────────────────────────────────────────────────────────────
     def epoch(self) -> int:

@@ -102,7 +102,8 @@ class SshAccess:
                                   "detail": sys_text(ran.text) if ran.text else ""})
 
     def _back(self, old: Port) -> None:
-        """sshd порт не принял — таблица к прежнему порту; не встала — строка журнала (её доставит сверка)."""
+        """sshd порт не принял — порт таблицы к прежнему. Настройка возвращается всегда (sshd на нём:
+        `firewall.ssh_port_put`), таблица не встала — строка журнала, её доведёт сверка `firewall`."""
         try:
             self._fw.ssh_port_put(old)
         except (HostRefused, ApiError) as e:

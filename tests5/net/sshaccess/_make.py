@@ -44,6 +44,10 @@ class Scene:
         self.busy: dict[int, str | None] = {}   # порт → имя процесса, который его слушает
         self.busy_unknown = False               # `port_busy` отказывает
         self.job_end: tuple[str, str | None] = ("ok", None)   # исход задания `sshdport`: (end, why)
+        # `firewall.ssh_port_put` отказывает (таблица не встала): порты, на которых отказ; `kept` — порт таблицы
+        # при этом уже названный (настройка за sshd, как у `firewall`), иначе — прежний
+        self.put_refused: set[int] = set()
+        self.put_kept = False
         self.journal: list[tuple[str, dict[str, Any]]] = []
         h = self.host
         h.answer_with("host.sshd_listening", self._logged("host.sshd_listening", self._listening))
@@ -94,7 +98,12 @@ class Scene:
         return Filter(enabled=self.filter_on, allow=["192.0.2.10"], ssh_port=self.table, open_tcp=[], open_udp=[])
 
     def _port_put(self, port: int) -> int:
-        before, self.table = self.table, port
+        before = self.table
+        if port in self.put_refused:
+            if self.put_kept:
+                self.table = port
+            raise self.refusal("fw.host_put")
+        self.table = port
         return before
 
     def _wait(self, id: str, seconds: int) -> Job:

@@ -5,7 +5,8 @@
 облачный образ порт не трогает, а программа управления конфигами — может. Фильтр выключен — вход снаружи
 никакой порт не запирает, предупреждать не о чем. Раз на значение: отметка `ssh_port_drift_seen`
 ставится тем же шагом, что событие. sshd не запущен или порт не узнать — ничего не пишется и отметка
-не снимается: «не узнать» — не «расхождения нет».
+не снимается: «не узнать» — не «расхождения нет». Владельца конфига не узнать — не решается ничего: ни
+следования, ни предупреждения, отметки нет (решит следующий такт).
 """
 from __future__ import annotations
 
@@ -57,9 +58,11 @@ class Drift:
             try:
                 self._fw.ssh_port_put(Port(listening))
             except (HostRefused, ApiError) as e:
-                # таблица за sshd не встала: «последовал» говорить рано, повтор — следующим тактом
                 log.warning("sshd: таблица за портом %d не встала: %s", listening, e)
-                return None
+                if not self._followed(listening):
+                    return None                          # порт таблицы не сменился — повтор следующим тактом
+                # порт таблицы уже за sshd (таблицу доведёт сверка firewall): следующий такт расхождения не
+                # увидит, и слово, не сказанное сейчас, не сказалось бы вовсе
             with self._store.tx():
                 self._store.drift_seen_put(listening)
                 self._events.emit(ev.evt_firewall_ssh_port_followed, "server",
@@ -69,6 +72,13 @@ class Drift:
             self._store.drift_seen_put(listening)
             self._events.emit(ev.evt_firewall_ssh_port_locked, "", {"listening": listening, "conf": int(fact.table)})
         return None
+
+    def _followed(self, listening: int) -> bool:
+        try:
+            return int(self._fw.filter().ssh_port) == int(listening)
+        except (HostRefused, ApiError) as e:
+            log.warning("sshd: порт таблицы не прочитан: %s", e)
+            return False
 
 
 __all__ = ["Drift"]

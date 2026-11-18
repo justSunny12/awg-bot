@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import pytest
 
-from awgbot.agent.kernel.sched import OnDemand, Period
+from awgbot.agent.kernel.sched import Every, Period
 from awgbot.core.fw.model import HostNote, HostSpec
 
 from . import _make
@@ -154,13 +154,15 @@ def test_the_two_ticks_of_the_module(tmp_path):
     assert (sync.when() if callable(sync.when) else sync.when) == Period("monitor")
     assert set(sync.wake) == {"devices", "users", "peers", "resolver", "slots"}
     trial = jobs["firewall.trial"]
-    assert (trial.when() if callable(trial.when) else trial.when) == OnDemand()
+    # срок идущей пробы такт называет сам (ответ запуска, `Timer.after` при старте); страховка — каждые 10 с со
+    # сдвигом: проба, начатая до перезапуска процесса, закрывается и без будильника
+    assert (trial.when() if callable(trial.when) else trial.when) == Every(10) and trial.jitter > 0
 
 
 def test_the_same_facts_place_no_second_table(tmp_path):
     st, w = fw_stand(tmp_path, settings=off())
     assert st.api.sync() == "nat"
-    assert st.api.sync() in ("ok", "nat")
+    assert st.api.sync() == "ok", "совпавшая таблица при выключенном фильтре — не «ok» (как в 4.2.0)"
     assert w.scene.puts()[-1] == w.scene.accepted, "вторая сверка без изменений поставила другую таблицу"
 
 

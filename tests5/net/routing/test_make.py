@@ -53,13 +53,17 @@ def test_a_refused_operation_raises_and_is_logged():
 
 def test_the_web_fails_for_what_is_not_in_the_scenario():
     web = Web()
-    with pytest.raises(OSError):
-        web.fetch(LIST_A)
+    body, err, code = web.fetch(LIST_A)
+    assert (body, code) == (None, 0) and err, "источник вне сценария «ответил»"
     web.pages[LIST_A] = (200, "a.example.org\n")
-    assert web.fetch(LIST_A) == (200, "a.example.org\n") and web.tries(LIST_A) == 2
+    assert web.fetch(LIST_A) == ("a.example.org\n", "", 200) and web.tries(LIST_A) == 2
+    web.pages[LIST_A] = (404, "")
+    assert web.fetch(LIST_A)[::2] == (None, 404)
     web.down.add(LIST_A)
-    with pytest.raises(OSError):
-        web.fetch(LIST_A)
+    assert web.fetch(LIST_A)[::2] == (None, 0)
+    web.dns = {"a.example.org": ["203.0.113.5"]}
+    assert web.ask("192.0.2.1", "a.example.org", 10) is True and web.ask("192.0.2.1", "b.example.org", 10) is False
+    assert web.asked == [("192.0.2.1", "a.example.org"), ("192.0.2.1", "b.example.org")]
 
 
 def test_a_rule_on_a_missing_set_and_a_dropped_set_under_a_rule_are_invalid():

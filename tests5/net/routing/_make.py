@@ -14,12 +14,12 @@ feeds/feeds_put`, `resolver.users().listen`, `peers.ifaces/live_addrs`, `configs
 
 Догадки (на стыке правится только этот файл):
 - `routing/build.py::build(base, *, users, devices, health, slots, resolver, peers, configs, mail, host, spare, nat,
-  net)`; места портов `spare`, `nat` — `Bind`;
+  net, sleep)` (докстрока сборки); места портов `spare`, `nat` — `Bind`; `sleep` — пауза диагностики, у стенда — без
+  ожидания по часам (`World.naps`, `World.on_nap`);
 - сторона хоста — `routing._host.core.Core(host_client)`;
-- сеть наружу — порт сети модуля (аргумент сборки `net`), два метода: `fetch(url) -> tuple[int, str]` — код ответа
-  HTTP и текст (нет соединения или срок — `OSError`); `lookup(server, name) -> list[str]` — досев: адреса имени
-  у своего резолвера `server` (молчит — `OSError`). Сроки (`LISTS_FETCH_S`, 10 с на досев) — внутри исполнения
-  порта;
+- сеть наружу — порт сети модуля (аргумент сборки `net`, протокол `routing/_net.py::Net`): `fetch(url) -> (тело
+  | None, текст ошибки, код HTTP; 0 — ответа не было)`; `ask(server, domain, timeout) -> bool` — досев: A-запрос к
+  своему резолверу `server`, в ответе есть адреса; срок досева модуль отдаёт аргументом;
 - `routing/serves.py`: `Lifecycle(routing_api)`, `Dependents(routing_api)`, `Traffic(routing_api)`,
   `Policy(routing_api)`, `Links(routing_api)` — конструкторы берут исполнителя `Api` модуля;
 - метка зонда слота — бит `1 << slot` (как у службы хоста: `core.route.model`, шапка `Slot`), метка доступа —
@@ -27,6 +27,7 @@ feeds/feeds_put`, `resolver.users().listen`, `peers.ifaces/live_addrs`, `configs
 """
 from __future__ import annotations
 
+from datetime import timedelta
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
@@ -37,12 +38,13 @@ from awgbot.agent.kernel.host import HostRefusal, HostRefused
 from awgbot.agent.kernel.wiring import Built
 from awgbot.agent.notify.mail import api as mail_api
 from awgbot.agent.peers import api as peers_api
-from awgbot.agent.peers.model import Iface
+from awgbot.agent.peers.model import Iface, LinkLive
 from awgbot.agent.resolver import api as resolver_api
 from awgbot.agent.resolver.model import Users
 from awgbot.agent.routing import api as routing_api
 from awgbot.agent.slots import api as slots_api
 from awgbot.agent.slots.model import FeedsHeld, LinkState, Slot
+from awgbot.core.fw.model import AcctImage
 from awgbot.core.job.model import Job, Started
 from awgbot.core.model import Ran
 from awgbot.core.route.model import Facts, Members, PolicyResult, PolicyState, Probe, Provisioned, SetState, \
@@ -80,22 +82,28 @@ class RouteHost:
         self.route: str | None = None
         self.slot_routes: dict[int, str] = {}
         self.alive: set[int] = set()                    # слоты, через которые зонд проходит
+        self.shaking: set[int] = set()                  # слоты, чей линк жив (рукопожатие), а наружу не проходит
         self.active_slot: int | None = None             # куда ведёт маршрут таблицы доступа (метка доступа)
         self.links: dict[str, int] = {}                 # линк → слот (для метки доступа)
         self.fail: dict[str, HostRefusal] = {}
         self.provision_end: tuple[str, str | None, str | None] = ("ok", None, None)   # end, why, step
+        self.acct: AcctImage | None = None              # таблица учёта трафика через шлюзы (`fw.acct_get`)
+        self.rule = False                               # правило «метка → таблица» стоит (ставит `rule_put`)
+        self.clamps: set[str] = set()                   # линки с подрезкой MSS (ставит `clamp_add`)
+        self.dst_count: dict[str, int] = {}             # набор назначений → сколько адресов выучил резолвер
+        self.ms = 20                                    # задержка прошедшего зонда
         self.journal: list[tuple[str, dict[str, Any]]] = []
         for op, fn in {
             "route.dst_ensure": self._dst_ensure, "route.src_put": self._src_put, "route.set_del": self._set_del,
             "route.rules_put": self._rules_put, "route.hooks_put": self._hooks_put,
-            "route.clamp_add": lambda link: False, "route.domains_put": self._domains_put,
-            "route.rule_put": lambda table, mark: PolicyResult(changed=False, missed=()),
+            "route.clamp_add": self._clamp_add, "route.domains_put": self._domains_put,
+            "route.rule_put": self._rule_put,
             "route.active_put": self._active_put, "route.slot_put": self._slot_put,
             "route.slot_drop": self._slot_drop, "route.rfpeer_put": lambda table, peer4: PolicyResult(False, ()),
             "route.probe": self._probe, "route.facts": self._facts, "route.policy_state": self._policy,
             "route.state": self._state, "route.members": self._members,
             "route.provision": lambda: Started(job=JOB), "route.provision_result": self._provisioned,
-            "job.wait": self._wait,
+            "job.wait": self._wait, "fw.acct_get": lambda: self.acct,
         }.items():
             self.host.answer_with(op, self._logged(op, fn))
 
@@ -146,6 +154,15 @@ class RouteHost:
         self.hooks = tuple(subnets)
         return changed
 
+    def _clamp_add(self, link: str) -> bool:
+        had = link in self.clamps
+        self.clamps.add(link)
+        return not had
+
+    def _rule_put(self, table: int, mark: int) -> PolicyResult:
+        changed, self.rule = not self.rule, True
+        return PolicyResult(changed=changed, missed=())
+
     def _domains_put(self, lists: tuple[Any, ...]) -> bool:
         new = {d.name: tuple(d.domains) for d in lists}
         changed = new != self.domains
@@ -173,7 +190,7 @@ class RouteHost:
             ok = self.active_slot in self.alive
         else:
             ok = any(mark == 1 << s and s in self.alive for s in range(1, 31))
-        return Probe(ok=ok, ms=20 if ok else None)
+        return Probe(ok=ok, ms=self.ms if ok else None)
 
     def _facts(self, link: str | None, subnets: tuple[str, ...]) -> Facts:
         return Facts(ip=True, dnsmasq=True, dnsmasq_version="2.90", nftset=True, resolver_unit=True,
@@ -181,14 +198,14 @@ class RouteHost:
                      subnets=tuple(SubnetRoute(present=True, dev=MAIN, via=None, text="") for _ in subnets))
 
     def _policy(self) -> PolicyState:
-        return PolicyState(rule=True, route=self.route,
+        return PolicyState(rule=self.rule, route=self.route,
                            slots=tuple(SlotState(slot=s, rule=True, route=link) for s, link in self.slot_routes.items()),
                            rfpeer=None)
 
     def _state(self) -> State:
         sets = tuple(SetState(name=n, count=len(a), learned=False) for n, a in self.src.items()) + \
-            tuple(SetState(name=n, count=0, learned=True) for n in sorted(self.dst))
-        return State(table=True, sets=sets, rules=len(self.rules), hooks=self.hooks, clamps=())
+            tuple(SetState(name=n, count=self.dst_count.get(n, 0), learned=True) for n in sorted(self.dst))
+        return State(table=True, sets=sets, rules=len(self.rules), hooks=self.hooks, clamps=tuple(sorted(self.clamps)))
 
     def _members(self, names: tuple[str, ...]) -> tuple[Members, ...]:
         return tuple(Members(name=n, addrs=self.src[n]) for n in names if n in self.src)
@@ -211,8 +228,9 @@ class RouteHost:
 
 
 class Web:
-    """Сеть наружу за портом модуля: `pages` — адрес → (код HTTP, текст); нет адреса или он в `down` — нет
-    соединения (`OSError`); `dns` — имя → адреса у своего резолвера."""
+    """Сеть наружу за портом модуля (`routing/_net.py::Net`): `pages` — адрес → (код HTTP, текст); нет адреса или
+    он в `down` — ответа не было (код 0 и текст ошибки); код не 200 — тела нет; `dns` — имя → адреса у своего
+    резолвера (досев: в ответе есть адреса)."""
 
     def __init__(self) -> None:
         self.pages: dict[str, tuple[int, str]] = {}
@@ -220,16 +238,21 @@ class Web:
         self.fetched: list[str] = []
         self.dns: dict[str, list[str]] = {}
         self.asked: list[tuple[str, str]] = []
+        self.timeouts: list[float] = []
 
-    def fetch(self, url: str) -> tuple[int, str]:
+    def fetch(self, url: str) -> tuple[str | None, str, int]:
         self.fetched.append(url)
         if url in self.down or url not in self.pages:
-            raise OSError("DUMMY: connection refused")
-        return self.pages[url]
+            return None, "DUMMY: connection refused", 0
+        code, text = self.pages[url]
+        if code != 200:
+            return None, f"DUMMY: HTTP {code}", code
+        return text, "", code
 
-    def lookup(self, server: str, name: str) -> list[str]:
-        self.asked.append((server, name))
-        return list(self.dns.get(name, []))
+    def ask(self, server: str, domain: str, timeout: float) -> bool:
+        self.asked.append((server, domain))
+        self.timeouts.append(float(timeout))
+        return bool(self.dns.get(domain))
 
     def tries(self, url: str) -> int:
         return self.fetched.count(url)
@@ -294,6 +317,9 @@ class World(People):
         self.base_link = base_link
         self.boot_id = boot
         self.feeds_held = FeedsHeld(hash="", at=None, checked_at=None)
+        self.link_shake: int | None = 0
+        self.naps: list[float] = []
+        self.on_nap: Callable[[], None] | None = None
         self._neighbours()
         self._build_routing()
 
@@ -305,7 +331,7 @@ class World(People):
         self.slots.answer_with("list", lambda: list(self.slot_list))
         self.slots.answer_with("get", self._slot)
         self.slots.answer_with("base_link", lambda: self.base_link)
-        self.slots.answer_with("link_state", lambda slot: LinkState(handshake=None, rx=0, tx=0))
+        self.slots.answer_with("link_state", self._link_state)
         self.slots.answer_with("feeds", lambda: self.feeds_held)
         self.slots.answer("feeds_put", True)
         self.resolver = fake(resolver_api.Api)
@@ -314,6 +340,7 @@ class World(People):
         self.peers = fake(peers_api.Api)
         self.peers.answer("ifaces", [Iface(name=MAIN, role="main", subnet=SUBNET, port=51820, declared=None)])
         self.peers.answer("live_addrs", [])
+        self.peers.answer_with("link_live", self._link_live)
         self.configs = fake(configs_api.Api)
         self.configs.answer("server_host", "vpn.example.org")
         self.mail = fake(mail_api.Api)
@@ -326,6 +353,26 @@ class World(People):
         self.spare.answer("pair", None)
         self.nat = fake(routing_api.Nat)
         self.nat.answer("covers", True)
+
+    def _link_state(self, slot: int) -> LinkState:
+        """Линк слота, через который зонд проходит (или чей линк жив — `route.shaking`), — рукопожатие сейчас;
+        молчащий — рукопожатия нет (модуль судит свежестью рукопожатия между зондами)."""
+        alive = int(slot) in self.route.alive | self.route.shaking
+        return LinkState(handshake=self.clock.now().isoformat() if alive else None, rx=0, tx=0)
+
+    def _link_live(self, iface: str) -> LinkLive:
+        """Линк с одним пиром (линк обвязки, линки запасных): рукопожатие `link_shake` секунд назад (`None` — его
+        не было)."""
+        age = self.link_shake
+        at = None if age is None else (self.clock.now() - timedelta(seconds=age)).isoformat()
+        return LinkLive(handshake=at, rx=0, tx=0, endpoint=None)
+
+    def _nap(self, seconds: float) -> None:
+        """Пауза модуля (диагностика между чтениями учёта) — без ожидания по часам: часы стенда и `on_nap`."""
+        self.naps.append(float(seconds))
+        self.clock.shift(seconds=seconds)
+        if self.on_nap is not None:
+            self.on_nap()
 
     def _slot(self, slot: int) -> Slot:
         for s in self.slot_list:
@@ -342,7 +389,7 @@ class World(People):
                                    slots=self.slots, resolver=self.resolver, peers=self.peers, configs=self.configs,
                                    mail=self.mail, host=routing_host.Core(self.route.host),
                                    spare=self._place("routing.spare", self.spare),
-                                   nat=self._place("routing.nat", self.nat), net=self.web)
+                                   nat=self._place("routing.nat", self.nat), net=self.web, sleep=self._nap)
         own: Built[Any] = made[0] if isinstance(made, tuple) else made
         assert own.name == "routing", f"сборка отдала {own.name!r}"
         self._put("routing", own)
@@ -403,6 +450,22 @@ class World(People):
             return self.rt.grants_put(list(profiles), True)
 
 
+def two(make, *, alive=(1, 2), **kw) -> World:
+    """Два пригодных слота, оба живы; трафик несёт первый (выбран холодным стартом, он предпочтительный)."""
+    w = make(settings={**ON, **kw.pop("settings", {})}, slots=[slot(1, preferred=True), slot(2)], **kw)
+    w.route.alive = set(alive)
+    w.admin(1)
+    w.run_start()
+    for _ in range(4):
+        w.tick("routing.liveness")
+        w.clock.shift(seconds=31)
+    return w
+
+
+def seen(w: World, kind: str) -> list:
+    return w.events("routing").of(kind)
+
+
 def refusal(op: str, code: str = "failed", why: str = "exit") -> HostRefused:
     return HostRefused(HostRefusal(op=op, code=code, why=why, detail="DUMMY"))            # type: ignore[arg-type]
 
@@ -413,4 +476,5 @@ def ref(id_: Any, name: str) -> dict[str, object]:
 
 ON = {"app.routing.enabled": True}
 
-__all__ = ["FWMARK", "JOB", "LIST_A", "LIST_B", "ON", "RouteHost", "SUBNET", "Web", "World", "ref", "refusal", "slot"]
+__all__ = ["FWMARK", "JOB", "LIST_A", "LIST_B", "ON", "RouteHost", "SUBNET", "Web", "World", "ref", "refusal", "seen",
+           "slot", "two"]

@@ -204,6 +204,60 @@ class PairHop:
     peer4: Addr4
 
 
+# ── диагностика тракта (`doctor`) ────────────────────────────────────────────
+# Проверки снизу вверх — первая упавшая и есть место ремонта; ничего не чинит и не меняет, только читает. Ключи
+# данных: числа — `Check.nums`, имена и коды — `Check.names`.
+# link — линк обвязки известен процессу (`names.link`); нет — `warn` `asleep` (штатно, если доступ не нужен), и
+#   список на этом кончается;
+# selfcheck — обвязка хоста; не прошла — `fail` `selfcheck` (`names.layer` — `SelfcheckCode`, `names.net`), и
+#   список на этом кончается;
+# handshake — линк до шлюза: возраст рукопожатия (`nums.age`, с), адрес шлюза в линке (`names.peer`, не определён
+#   — ключа нет); пира или рукопожатия нет — `fail` `no_peer`; старше `DOCTOR_STALE_S` — `fail` `stale`;
+# table_route — маршрут таблицы доступа (`nums.table`, `names.link` — куда ведёт); нет — `fail` `missing`;
+# rule — правило «метка → таблица» (`nums.table`, `nums.mark`); нет — `fail` `missing`;
+# clamp — подрезка MSS на линке обвязки (`names.link`); нет — `fail` `missing`;
+# probe — проходимость наружу путём пользователей (`names.target`, `nums.ms` — задержка, если соединение было):
+#   медленнее `DOCTOR_SLOW_MS` — `warn` `slow`; маршрута или правила нет — `warn` `no_policy` (зонд шёл не тем
+#   путём, вердикт не про шлюз); шлюз отвечает, а наружу нет — `fail` `path` (`names.source` — адрес, с которого
+#   уходит зонд); шлюз молчит — `fail` `down`;
+# hook — рубильник маркировки; снят — `warn` `off` (так и выглядит деградация);
+# base_set — набор общего списка (`names.set`); нет — `warn` `missing`;
+# set — набор назначений, общий и личные (`names.set`, `nums.count`); пуст — `warn` `empty`;
+# acct — учёт трафика через шлюзы, два чтения с паузой `DOCTOR_PAUSE_S`: устройств (`nums.devices`), итог ↑ и ↓
+#   (`nums.up`, `nums.down`, байты), рост итога за паузу (`nums.grown`, байты; второе чтение не удалось — ключа
+#   нет), правил в цепочке (`nums.rules`) против ожидаемых без пары и при паре (`nums.want`, `nums.want_pair`);
+#   таблицы нет — `warn` `no_table`; правил не столько — `warn` `rules`.
+# Служба хоста не ответила — проверка `unknown` `core` (`names.op`, `names.code` — операция и код отказа), и
+# список на этом кончается: «не узнать» — не «сломано».
+CheckCode = Literal["link", "selfcheck", "handshake", "table_route", "rule", "clamp", "probe", "hook", "base_set",
+                    "set", "acct"]
+CheckOutcome = Literal["ok", "warn", "fail", "unknown"]
+CheckWhy = Literal["asleep", "selfcheck", "no_peer", "stale", "missing", "slow", "no_policy", "path", "down", "off",
+                   "empty", "no_table", "rules", "core"]
+CheckName = Annotated[str, Max(253)]
+DOCTOR_STALE_S: Final = 300              # рукопожатие старше — та сторона не отвечает (пересогласование — ~2 мин)
+DOCTOR_SLOW_MS: Final = 800              # задержка зонда больше — «медленно» (туннель шлюза в userspace?)
+DOCTOR_TARGET: Final = "77.88.8.8"       # цель зонда наружу
+DOCTOR_PORT: Final = 53
+DOCTOR_PAUSE_S: Final = 3                # пауза между чтениями учёта: растёт ли итог прямо сейчас
+
+
+@dataclass(frozen=True)
+class Check:
+    """Одна проверка тракта: код, исход, причина (`None` — `ok`), данные — ключи по коду (см. выше)."""
+    code: CheckCode
+    outcome: CheckOutcome
+    why: CheckWhy | None
+    nums: Annotated[dict[str, Count], Max(8)]
+    names: Annotated[dict[str, CheckName], Max(8)]
+
+
+@dataclass(frozen=True)
+class Doctor:
+    """Диагностика тракта: проверки снизу вверх, в порядке выполнения."""
+    checks: Annotated[list[Check], Max(64)]
+
+
 # ── замечания при запуске (`Built.remarks`, форма — `kernel.wiring.Remark`) ──
 # routing_down: обвязка не работает (данные: `layer`, `net`); active_down: слот, несущий трафик, не отвечает
 # (`slot`) — замером, не памятью прошлого процесса; standby_down: запасной не отвечает (`slot`); no_backup:

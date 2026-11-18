@@ -63,6 +63,29 @@ def test_a_foreign_owner_is_followed_by_the_table_and_said_once(tmp_path):
     assert "host.sshd_port_put" not in scene.ops(), "такт полез менять sshd"
 
 
+def test_a_follow_whose_table_did_not_stand_and_whose_port_stayed_is_retried_unsaid(tmp_path):
+    scene = Scene(table=22, listening=(2222,), owner="omv")
+    scene.put_refused = {2222}
+    st, _ = sshaccess_stand(tmp_path, scene)
+    st.tick("sshaccess.drift")
+    assert st.events.kinds() == [] and scene.table == 22
+    scene.put_refused = set()
+    st.tick("sshaccess.drift")
+    assert st.events.kinds() == [(FOLLOWED, "server")], "повтор следования не сказан"
+
+
+def test_a_follow_whose_port_moved_while_the_table_did_not_stand_is_said_once(tmp_path):
+    """Порт таблицы уже за sshd (таблицу доведёт сверка `firewall`): следующий такт расхождения не увидит — слово
+    говорится сейчас, один раз."""
+    scene = Scene(table=22, listening=(2222,), owner="omv")
+    scene.put_refused, scene.put_kept = {2222}, True
+    st, _ = sshaccess_stand(tmp_path, scene)
+    st.tick("sshaccess.drift")
+    st.tick("sshaccess.drift")
+    assert st.events.kinds() == [(FOLLOWED, "server")]
+    assert dict(st.events.of(FOLLOWED)[0].fields) == {"before": 22, "after": 2222, "owner": "omv"}
+
+
 def test_an_unknown_port_writes_nothing_and_keeps_the_mark(tmp_path):
     """Сказали о 2222, затем порт не узнан, затем снова 2222: второго предупреждения нет — отметка не снята."""
     st, scene = sshaccess_stand(tmp_path, Scene(table=22, listening=(2222,), owner=""))

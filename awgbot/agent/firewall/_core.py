@@ -1,14 +1,13 @@
 """_core.py — общее исполнителя модуля firewall: настройки, кто действует, сборка спецификации.
 
 Настройки фильтра — свои (`model.SETTINGS`): читаются при каждом обращении, пишутся записью владельца
-(`Conf.put`: своя реакция не зовётся, такты верхних будятся). Списки в файле — перечнями YAML; объявления
-со списком по умолчанию `()` типизированы пустым кортежем, поэтому чтение и запись идут здесь, одним
-приведением к перечню строк и портов.
+(`Conf.put`: своя реакция не зовётся, такты верхних будятся). Списки в файле — перечнями YAML: чтение и
+запись идут здесь, приведением к перечню строк и портов, и всегда своей константой объявления.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Callable, Final, Mapping, Sequence, cast
+from typing import Callable, Final, Mapping, Sequence
 
 from awgbot.agent.firewall._host import Host
 from awgbot.agent.firewall.spec.resolve import Remembered
@@ -19,7 +18,7 @@ from awgbot.agent.firewall.spec import build as spec_build
 from awgbot.agent.firewall.spec.facts import Gather
 from awgbot.agent.firewall.store import Store
 from awgbot.agent.kernel.clock import Clock
-from awgbot.agent.kernel.conf import Conf, Declared
+from awgbot.agent.kernel.conf import Conf
 from awgbot.agent.kernel.events import Emitter
 from awgbot.agent.kernel.host import HostRefused, api_error
 from awgbot.agent.kernel.wiring import Bind
@@ -74,20 +73,17 @@ class Core:
     def open_udp(self) -> list[object]:
         return list(self.conf.get(OPEN_UDP) or ())
 
-    def _put(self, decl: Declared[Any], value: object) -> None:
-        self.conf.put(cast("Declared[object]", decl), value)
-
     def put(self, *, allow: Sequence[str] | None = None, enabled: bool | None = None,
             open_tcp: Sequence[int] | None = None, open_udp: Sequence[int] | None = None,
             ssh_port: int | None = None) -> None:
         if allow is not None:
-            self._put(ALLOW, [str(x) for x in allow])
+            self.conf.put(ALLOW, [str(x) for x in allow])
         if enabled is not None:
             self.conf.put(ENABLED, bool(enabled))
         if open_tcp is not None:
-            self._put(OPEN_TCP, [int(p) for p in open_tcp])
+            self.conf.put(OPEN_TCP, [int(p) for p in open_tcp])
         if open_udp is not None:
-            self._put(OPEN_UDP, [int(p) for p in open_udp])
+            self.conf.put(OPEN_UDP, [int(p) for p in open_udp])
         if ssh_port is not None:
             self.conf.put(SSH_PORT, int(ssh_port))
 

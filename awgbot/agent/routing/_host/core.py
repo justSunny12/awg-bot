@@ -5,6 +5,8 @@ import time
 from typing import Callable, Final, Sequence
 
 from awgbot.agent.kernel.host import HostClient, wait
+from awgbot.core.fw import api as fw_api
+from awgbot.core.fw.model import AcctImage
 from awgbot.core.route import api as route_api
 from awgbot.core.route.model import (PROVISION_S, DomainList, Facts, PolicyResult, PolicyState, Probe, ProbeTarget,
                                      Provisioned, Rule, State)
@@ -15,6 +17,7 @@ class Core:
     def __init__(self, host: HostClient, *, monotonic: Callable[[], float] = time.monotonic) -> None:
         self._client: Final = host
         self._route: Final = host.of("route", route_api.Api)
+        self._fw: Final = host.of("fw", fw_api.Api)
         self._monotonic: Final = monotonic
 
     def dst_ensure(self, name: str) -> bool:
@@ -69,6 +72,9 @@ class Core:
 
     def facts(self, link: str | None, subnets: Sequence[str]) -> Facts:
         return self._route.facts(None if link is None else IfName(link), tuple(Net4(s) for s in subnets))
+
+    def acct(self) -> AcctImage | None:
+        return self._fw.acct_get()
 
     def provision(self) -> Provisioned:
         started = self._route.provision()

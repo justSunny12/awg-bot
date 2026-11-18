@@ -122,3 +122,16 @@ def test_a_changed_port_is_a_settled_port_for_the_next_read(tmp_path):
     st.api.port_change(2222)
     got = st.api.port()
     assert (got.table, got.sshd, got.listening, got.drift) == (2222, "listening", [2222], False)
+
+
+def test_a_return_of_the_table_port_that_did_not_stand_keeps_the_refusal_of_sshd(tmp_path):
+    """sshd порт не принял, а возврат таблицы отказал: ответ — по-прежнему отказ sshd; порт таблицы назад
+    (`firewall.ssh_port_put` возвращает настройку всегда — тест `firewall`), таблицу доведёт сверка."""
+    scene = Scene(table=22, listening=(22,))
+    scene.job_end = ("refused", "sshd_check")
+    scene.put_refused, scene.put_kept = {22}, True
+    st, _ = sshaccess_stand(tmp_path, scene)
+    with pytest.raises(ApiError) as e:
+        st.api.port_change(2222)
+    assert (_why(e), e.value.data.get("how")) == (("failed", "sshd"), "check")
+    assert scene.writes()[-1] == ("firewall.ssh_port_put", 22) and scene.table == 22

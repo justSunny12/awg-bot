@@ -94,7 +94,11 @@ class Firewall:
                         held=list(a.held), open_to_all=self._core.enabled() and not a.v4 and not a.v6)
 
     def rivals(self) -> Rivals:
-        got = self._core.host.rivals()
+        try:
+            got = self._core.host.rivals()
+        except HostRefused as e:
+            log.info("файервол: вторые владельцы правил не узнаны: %s", e)
+            return Rivals(ufw=None, firewalld=None)      # не узнать — не «их нет» и не отказ чтения
         return Rivals(ufw=got.ufw, firewalld=got.firewalld)
 
     # ── Inbound: действия ────────────────────────────────────────────────────
@@ -174,9 +178,25 @@ class Firewall:
         try:
             self._put()
         except BaseException:
-            c.put(ssh_port=int(old))
+            if not self._sshd_on(int(port)):
+                c.put(ssh_port=int(old))                 # шаг вперёд не встал — ничего не изменилось
             raise
         return old
+
+    def _sshd_on(self, port: int) -> bool:
+        """sshd на этом порту на самом деле: слушает его, а не узнать — его уже держит правило входа из туннеля
+        принятой таблицы (sshd слушал его при постановке). Тогда порт таблицы — его порт, и настройка остаётся им и
+        при отказе постановки: возврат после отказа sshd не может «не встать» (таблицу доведёт сверка)."""
+        c = self._core
+        try:
+            got = c.sshd.get().listening()
+            if got is not None:
+                return port in {int(p) for p in got}
+            accepted = c.host.accepted()
+        except (HostRefused, ApiError) as e:
+            log.info("файервол: порт sshd не узнан: %s", e)
+            return False
+        return accepted is not None and port in {int(p) for p in accepted.tunnel_ssh_ports}
 
     # ── Table: чтение ────────────────────────────────────────────────────────
     def table(self) -> HostTable:

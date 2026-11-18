@@ -55,7 +55,9 @@ def test_a_repeated_grant_changes_nothing_and_says_nothing(w):
     assert w.events("routing").kinds() == [], "повторная выдача сказана снова"
 
 
-def test_a_revoke_keeps_the_switches_and_a_new_grant_brings_them_back(w):
+def test_a_revoke_keeps_the_switches_and_a_new_grant_switches_every_device_on(w):
+    """Отзыв переключателей не трогает; выдача — и повторная — включает все устройства профиля (договор
+    `grants_put`, как в 4.2.0)."""
     w.admin(1)
     p = w.user(700)
     a, b = w.dev(p, "A", as_=700), w.dev(p, "B", as_=700)
@@ -69,7 +71,7 @@ def test_a_revoke_keeps_the_switches_and_a_new_grant_brings_them_back(w):
     assert (sw.on, sw.allowed) == (True, False), "отзыв тронул переключатель"
     with w.as_(1):
         w.rt.grants_put([p], True)
-    assert (w.rt.device(a).on, w.rt.device(b).on) == (True, False), "повторная выдача включила выключенное"
+    assert (w.rt.device(a).on, w.rt.device(b).on) == (True, True), "повторная выдача включила не все устройства"
 
 
 def test_a_new_device_of_an_allowed_owner_is_on_before_and_after_the_sync(w):

@@ -92,13 +92,23 @@ def test_unknown_rivals_are_not_no_rivals(tmp_path):
     assert st.api.rivals() == Rivals(None, None), "отказ службы хоста стал «соперников нет» (или отказом чтения)"
 
 
-def test_remarks_name_the_filter_off_and_both_rivals_in_rank_order(tmp_path):
+def test_remarks_with_the_filter_off_are_only_the_filter_off(tmp_path):
+    """Как в 4.2.0: фильтр выключен — одно замечание о нём, прочих замечаний модуля нет."""
     st, w = fw_stand(tmp_path, settings=off())
+    w.scene.rivals = HostRivals(True, True)
+    assert [r.code for r in st.remarks()] == ["filter_off"]
+
+
+def test_remarks_name_both_rivals_in_rank_order(tmp_path):
+    st, w = fw_stand(tmp_path, settings=on(), names=Names())
     w.scene.rivals = HostRivals(True, True)
     got = st.remarks()
     codes = [r.code for r in got]
-    assert codes == ["filter_off", "rival_ufw", "rival_firewalld"], f"замечания не те или не по порядку: {codes}"
+    assert codes == ["open_empty", "rival_ufw", "rival_firewalld"], f"замечания не те или не по порядку: {codes}"
     assert [r.rank for r in got] == sorted(r.rank for r in got)
+    ranks = {r.code: r.rank for r in got}
+    st2, _ = fw_stand(tmp_path / "off", settings=off())
+    assert st2.remarks()[0].rank < ranks["open_empty"], "«фильтр выключен» не первым среди замечаний модуля"
 
 
 def test_no_remark_for_a_filter_on_with_a_resolved_list(tmp_path):

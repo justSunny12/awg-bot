@@ -144,7 +144,8 @@ def test_a_refused_accept_at_confirm_keeps_the_trial_and_the_settings(tmp_path):
     with pytest.raises(ApiError) as e:
         st.api.confirm(trial.id)
     assert _why(e) == ("failed", "not_accepted")
-    assert e.value.data.get("op") == "fw.host_put", "отказ не несёт поля отказа службы хоста"
+    assert (e.value.data.get("op"), e.value.data.get("code"), e.value.data.get("host_why")) == \
+        ("fw.host_put", "failed", "exit"), "отказ не несёт поля отказа службы хоста (причина — `host_why`)"
     assert st.api.trial() is not None, "проба снята, хотя таблица не принята"
     assert st.api.filter().allow == list(WAS), "настройки не возвращены"
     w.scene.allow("fw.host_put")
@@ -228,8 +229,9 @@ def test_a_trial_cut_short_by_a_restart_of_the_host_service_is_closed_by_the_nex
     w.scene.cut_by_restart()
     tick(st, "firewall.trial")
     rolled = st.events.of(ROLLED)
-    assert [e.fields["trial"] for e in rolled] == [trial.id], "оборванная проба не закрыта ближайшим тактом"
-    assert st.api.trial() is None and st.api.last().id == trial.id
+    assert [(e.variant, e.fields["trial"]) for e in rolled] == [("cut", trial.id)], \
+        "оборванная проба не закрыта ближайшим тактом (или закрыта не как оборванная)"
+    assert st.api.trial() is None and st.api.last().id == trial.id and st.api.last().outcome == "cut"
 
 
 def test_the_trial_tick_without_a_trial_record_asks_the_host_service_nothing(tmp_path):
