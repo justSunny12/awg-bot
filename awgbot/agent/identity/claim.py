@@ -8,6 +8,11 @@
 Достройщик (`Completes`) работает в той же транзакции и к хосту не ходит: всё, что ему нужно
 свести вне базы, сводит такт его модуля после коммита.
 
+Принятый код ставит предъявившей привязке отметку «написал адаптеру», если вызов назвал адаптер:
+человек только что прислал код боту, и диалог с этим ботом открыт. Без отметки новая привязка
+считалась бы «боту не писал», и всё, что ему адресовано, ждало бы следующего его сообщения.
+Отметка — в той же транзакции: отказ достройщика снимает и её.
+
 Неверные коды администратора считаются (`misses`) своими транзакциями, до и после этой: отказ
 кода откатывает предъявление, а счёт остаётся. Отказ записи, пока решения базы пишет второй
 сервер пары (`WriteHeld` ядра), — не отказ кода и в счёт не идёт: код жив, и неверным его не
@@ -57,18 +62,18 @@ def telegram_subject(actor: str | None) -> str:
     return subject
 
 
-def claim(c: Claiming, actor: str | None, code: str, label: str, handle: str) -> Claimed:
+def claim(c: Claiming, actor: str | None, code: str, label: str, handle: str, adapter: str | None) -> Claimed:
     subject = telegram_subject(actor)
     purpose = purpose_of(code)
     if purpose is None:
         raise rows.failed(CODE_UNKNOWN)                   # не по форме — в базу с ним не ходим
     if purpose != "admin":
-        return _take(c, subject, code, purpose, label, handle)
+        return _take(c, subject, code, purpose, label, handle, adapter)
     # неверные коды администратора считаются на актора: за пределом отказ идёт до сверки кода
     who = TELEGRAM + subject
     misses.check(c.store, c.clock, who)
     try:
-        done = _take(c, subject, code, purpose, label, handle)
+        done = _take(c, subject, code, purpose, label, handle, adapter)
     except ApiError as e:
         if e.name == "failed":
             misses.note(c.store, c.clock, who)
@@ -77,8 +82,10 @@ def claim(c: Claiming, actor: str | None, code: str, label: str, handle: str) ->
     return done
 
 
-def _take(c: Claiming, subject: str, code: str, purpose: Purpose, label: str, handle: str) -> Claimed:
-    """Транзакция предъявления: от поиска кода до его гашения."""
+def _take(c: Claiming, subject: str, code: str, purpose: Purpose, label: str, handle: str,
+          adapter: str | None) -> Claimed:
+    """Транзакция предъявления: от поиска кода до его гашения. Отказ кода внутри неё (кроме
+    вышедшего срока) откатывает и гашение — код остаётся живым."""
     sha = digest(code)
     done: Claimed | None = None
     with c.store.tx(immediate=True):
@@ -91,6 +98,8 @@ def _take(c: Claiming, subject: str, code: str, purpose: Purpose, label: str, ha
                 done = _admin(c, subject, row, label, handle)
             else:
                 done = _target(c, subject, row, label, handle)
+            if adapter:
+                c.store.mark("telegram", subject, c.clock.moment(), adapter)
         c.store.claim_drop(sha)                            # срок вышел: гашение коммитится вместе с выходом
     if done is None:
         raise rows.failed(CODE_EXPIRED)

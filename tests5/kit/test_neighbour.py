@@ -15,6 +15,7 @@ from awgbot.proto.errors import ApiError
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Max, Min, Port
 from tests5.kit import Unprogrammed, fake
+from tests5.kit.neighbour import CallPort, fake_call
 
 
 @dataclass(frozen=True)
@@ -36,6 +37,16 @@ class Api(Protocol):
 class Hold(Protocol):
     def held(self, what: str) -> bool:
         """Порт: удержано ли."""
+
+
+class Finish(Protocol):
+    """Вызываемый порт: методов без «_» у него нет."""
+
+    def __call__(self, what: str, how: int = 0) -> None: ...
+
+
+class Plain(Protocol):
+    def other(self) -> None: ...
 
 
 def test_an_unprogrammed_call_fails_the_test_by_the_name_of_the_operation():
@@ -118,3 +129,74 @@ def test_a_name_out_of_the_protocol_is_not_there():
         api.peers(1)
     with pytest.raises(AttributeError):
         api.answer("peers", 1)
+
+
+# ── замена заданных исходов ──────────────────────────────────────────────────
+
+def test_an_outcome_added_later_waits_behind_the_given_ones_and_reset_replaces_them():
+    """Без `reset` новый ответ встал бы вторым: тест, сменивший ответ соседа, проверял бы прежний."""
+    api = fake(Api)
+    api.answer("drop", 1)
+    assert api.drop(1) == 1
+    api.answer("drop", 2)
+    assert api.drop(1) == 1, "добавленный исход взят раньше заданного"
+    api.reset("drop").answer("drop", 3)
+    assert api.drop(1) == 3, "после reset ответ прежний"
+    assert len(api.calls_of("drop")) == 3, "reset стёр журнал вызовов"
+    api.reset("drop")
+    with pytest.raises(Unprogrammed):
+        api.drop(1)
+
+
+def test_reset_of_a_name_out_of_the_protocol_is_not_there():
+    with pytest.raises(AttributeError):
+        fake(Api).reset("peers")
+
+
+# ── вызываемый порт ──────────────────────────────────────────────────────────
+
+def test_a_call_port_answers_in_order_and_keeps_the_last():
+    port = CallPort("p").answer(1).answer(2)
+    assert [port("a"), port("b"), port("c")] == [1, 2, 2]
+    assert port.calls == [("a",), ("b",), ("c",)]
+
+
+def test_a_call_port_without_an_outcome_fails_the_test():
+    with pytest.raises(Unprogrammed):
+        CallPort("p")(1)
+
+
+def test_a_call_port_refuses_raises_and_answers_with_a_function():
+    assert CallPort("p").answer_with(lambda x, y: x + y)(2, y=3) == 5
+    with pytest.raises(ApiError) as e:
+        CallPort("p").refuse("failed", {"why": "target_gone"})()
+    assert (e.value.name, e.value.data) == ("failed", {"why": "target_gone"})
+    with pytest.raises(KeyError):
+        CallPort("p").raises(KeyError("x"))()
+
+
+def test_reset_of_a_call_port_forgets_the_outcomes_and_keeps_the_calls():
+    port = CallPort("p").answer(1)
+    port(0)
+    port.reset().answer(9)
+    assert port(0) == 9 and len(port.calls) == 2
+    with pytest.raises(Unprogrammed):
+        port.reset()(0)
+
+
+def test_a_call_port_by_a_protocol_checks_the_signature_and_records_by_it():
+    """Порт с протоколом принимает вызов только по подписи `__call__` и пишет аргументы в её порядке."""
+    port = fake_call(Finish)
+    port.answer(None)
+    port("x")
+    port(how=2, what="y")
+    assert port.calls == [("x", 0), ("y", 2)]
+    with pytest.raises(AssertionError, match="не по подписи"):
+        port("x", 1, 2)
+    assert len(port.calls) == 2, "вызов не по подписи записан как состоявшийся"
+    assert "Finish" in repr(port)
+
+
+def test_a_protocol_without_call_is_not_a_call_port():
+    with pytest.raises(TypeError):
+        fake_call(Plain)

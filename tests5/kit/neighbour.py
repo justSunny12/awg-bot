@@ -12,7 +12,16 @@
     …
     assert peers.calls_of("define") == [{"iface": "awg0", …}]
 
-Исходы одной операции берутся по порядку, последний остаётся на следующие вызовы.
+Исходы одной операции берутся по порядку, последний остаётся на следующие вызовы; `reset(op)` —
+забыть заданные исходы и задать новые (сменить ответ посреди теста).
+
+Порт из одного `__call__` (достройщик, «есть ли профиль») методов без «_» не имеет — для него
+`fake_call(Протокол)`: тот же сценарий без имени операции, вызов сверяется с подписью `__call__`.
+
+    profiled = fake_call(identity_api.Profiled)
+    profiled.answer_with(lambda participant: participant == 7)
+    …
+    assert profiled.calls == [(7,)]
 """
 from __future__ import annotations
 
@@ -114,6 +123,12 @@ class Fake:
         self._script.add(op, Outcome(error=error))
         return self
 
+    def reset(self, op: str) -> "Fake":
+        """Забыть заданные исходы операции (журнал вызовов остаётся): дальше — только заданное после."""
+        self._method(op)
+        self._script.reset(op)
+        return self
+
     # ── журнал ───────────────────────────────────────────────────────────────
     @property
     def calls(self) -> list[Call]:
@@ -157,4 +172,69 @@ def fake(proto: type, name: str = "") -> Any:
     return Fake(proto, name)
 
 
-__all__ = ["Fake", "Unprogrammed", "bind_args", "check_wire", "fake", "is_op", "methods_of"]
+CALL = "__call__"
+
+
+class CallPort:
+    """Подставной вызываемый порт (протокол из одного `__call__`). Создаётся `fake_call(proto)`;
+    `CallPort(name)` без протокола подписи не сверяет. Сценарий — как у `Fake`, без имени операции:
+    `answer(v)`, `answer_with(fn)` (функция позиционных аргументов вызова), `refuse(name, data)`,
+    `raises(e)`, `reset()`; `calls` — аргументы вызовов по порядку."""
+
+    def __init__(self, name: str, proto: type | None = None) -> None:
+        self._name = name
+        self._fn: Callable[..., Any] | None = None
+        if proto is not None:
+            fn = proto.__dict__.get(CALL)
+            if not inspect.isfunction(fn):
+                raise TypeError(f"{proto.__qualname__}: в протоколе нет __call__")
+            self._fn = fn
+        self._script = Script(name)
+
+    def answer(self, value: Any = None) -> "CallPort":
+        self._script.add(CALL, Outcome(value=value))
+        return self
+
+    def answer_with(self, fn: Callable[..., Any]) -> "CallPort":
+        self._script.add(CALL, Outcome(fn=lambda args: fn(*args)))
+        return self
+
+    def refuse(self, name: str, data: Mapping[str, object] | None = None) -> "CallPort":
+        self._script.add(CALL, Outcome(error=ApiError(name, data)))
+        return self
+
+    def raises(self, error: BaseException) -> "CallPort":
+        self._script.add(CALL, Outcome(error=error))
+        return self
+
+    def reset(self) -> "CallPort":
+        """Забыть заданные исходы (журнал вызовов остаётся): дальше — только то, что задано после."""
+        self._script.reset(CALL)
+        return self
+
+    @property
+    def calls(self) -> list[tuple[Any, ...]]:
+        """Аргументы вызовов по порядку: по подписи протокола (с умолчаниями), без протокола —
+        позиционные, за ними именованные."""
+        return [c["args"] for c in self._script.of(CALL)]
+
+    def __call__(self, *args: Any, **kwargs: Any) -> Any:
+        if self._fn is not None:
+            got = tuple(bind_args(self._name, CALL, self._fn, args, kwargs).values())
+        else:
+            got = args + tuple(kwargs.values())
+        return self._script.take(CALL, {"args": got})
+
+    def __repr__(self) -> str:
+        return f"fake_call({self._name})"
+
+
+def fake_call(proto: type, name: str = "") -> Any:
+    """Подставной вызываемый порт по протоколу `proto` (одного `__call__`): вызов не по его подписи —
+    `AssertionError`, исход, которого тест не задал, — `Unprogrammed`."""
+    owner = proto.__module__.removeprefix("awgbot.").removesuffix(".api")
+    return CallPort(name or f"{owner}.{proto.__qualname__}", proto)
+
+
+__all__ = ["CallPort", "Fake", "Unprogrammed", "bind_args", "check_wire", "fake", "fake_call", "is_op",
+           "methods_of"]

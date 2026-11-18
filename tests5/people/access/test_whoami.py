@@ -77,11 +77,21 @@ def test_only_a_holder_is_invited_and_named_by_the_participant(tmp_path):
                                   state="invited")
 
 
-def test_the_holder_role_lasts_while_something_is_held(tmp_path):
-    st, _ = _stand(tmp_path, Seen(participant=6, roles=[], name=""), profile=(None, 60, ""), held={60: []})
+def test_the_holder_role_of_an_ordinary_profile_lasts_while_something_is_held(tmp_path):
+    st, _ = _stand(tmp_path, Seen(participant=5, roles=[], name=""), profile=(50, None, "Проба"), held={50: []})
+    st.act_as("telegram:500")
+    got = st.api.whoami()
+    assert "holder" not in got.roles and got.holder is None and got.held == [], \
+        "роль держателя у обычного профиля без переданных устройств"
+
+
+def test_a_profile_made_for_handed_devices_stays_the_holder_with_nothing_held(tmp_path):
+    """Профиль, заведённый под переданное, — держатель и тогда, когда переданное у него забрали: экран
+    держателя, а не «вы никто» (своего профиля у него нет)."""
+    st, _ = _stand(tmp_path, Seen(participant=6, roles=[], name="подпись"), profile=(None, 60, ""), held={60: []})
     st.act_as("telegram:600")
     got = st.api.whoami()
-    assert "holder" not in got.roles and got.held == [], "роль держателя без переданных устройств"
+    assert (got.roles, got.holder, got.held, got.state) == (["holder"], 60, [], "invited")
 
 
 def test_roles_go_from_wide_to_narrow(tmp_path):

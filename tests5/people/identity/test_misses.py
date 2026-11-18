@@ -76,7 +76,7 @@ def test_every_refusal_of_an_admin_code_counts(w, how):
         w.st.clock.shift(seconds=86400 + 1)
     if how == "admin_exists":
         w.appoint([tg(1)])
-    assert _try(w, code) == how
+    assert _try(w, code) == {"expired": "code_expired"}.get(how, how)
     _miss(w, ADMIN_MISS_MAX - 1)
     assert _try(w, WRONG[15]) == "too_many", f"отказ {how} не засчитан неверным кодом"
 

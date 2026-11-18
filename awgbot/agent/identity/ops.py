@@ -74,8 +74,8 @@ class Identity:
         return marks.label_refresh(self._store, self._clock, provider, subject, label, handle)
 
     # ── коды ─────────────────────────────────────────────────────────────────
-    def claim(self, code: Code, label: Label = "", handle: Handle = "") -> Claimed:
-        return claims.claim(self._claiming, self._actor(), code, label, handle)
+    def claim(self, code: Code, label: Label = "", handle: Handle = "", adapter: Adapter | None = None) -> Claimed:
+        return claims.claim(self._claiming, self._actor(), code, label, handle, adapter)
 
     def _new_code(self, purpose: Purpose) -> tuple[str, str]:
         """Код и его хэш; хэш живого кода не повторяется — совпал, выпускаем другой."""

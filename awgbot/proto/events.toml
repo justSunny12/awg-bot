@@ -2894,10 +2894,13 @@ ttl = "24h"
 removed = "int"
 since = "moment"
 
-# письмо о смене доступа — `mail_always` вариантов `added`, `replaced` (одно письмо на выпуск; ящика нет — письма нет)
+# письмо о смене доступа — `mail_always` вариантов `added`, `replaced` (одно письмо на выпуск; ящика нет — письма нет);
+# адресат — администратор целиком, предъявившего интерфейс пропускает по `account` (ему — ответ `identity.claim`);
+# код «первый» события не выпускает (писать ещё некому), снятым кодом «заменить» аккаунтам пишет интерфейс по
+# ответу `identity.claim` (`Claimed.dropped`) — адресовать их событием нечем
 [evt_service_admin_access_changed]
 owner = "agent.identity"
-variants = ["first", "added", "replaced", "dropped"]
+variants = ["added", "replaced"]
 audience = ["admin"]
 urgency = "critical"
 ttl = "none"

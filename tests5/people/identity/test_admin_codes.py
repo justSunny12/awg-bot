@@ -116,7 +116,7 @@ def test_the_first_code_with_nobody_makes_the_admin_with_the_terminal(w):
     assert set(subjects(admin)) == {("cli", "root"), ("telegram", "500")}
     assert admin.chat is not None and admin.chat.subject == "500", "основная привязка чата не та"
     assert {"actor": "telegram:500"} in w.ports.changed(), "смена доступа не сказана модулю прав"
-    assert {v for k, v in w.st.events.kinds() if k == EVT} <= {"first"}
+    assert w.st.events.of(EVT) == [], "код «первый» выпустил событие: писать ещё некому, предъявивший знает из ответа"
     with pytest.raises(ApiError) as e:
         w.claim(code, 501)
     assert why(e) == ("failed", "code_unknown"), "код администратора принят дважды"
@@ -132,6 +132,7 @@ def test_the_first_code_binds_the_account_to_the_installer_participant(w):
     admin = w.api.admin()
     assert admin.id == installer.id and set(subjects(admin)) == {("cli", "root"), ("telegram", "500")}
     assert admin.chat is not None and admin.chat.subject == "500"
+    assert w.st.events.of(EVT) == [], "код «первый» у участника установки выпустил событие"
 
 
 @pytest.mark.parametrize("installer", [False, True], ids=["nobody", "installer"])
@@ -173,7 +174,9 @@ def test_add_adds_the_account_and_tells_the_admin(w):
     assert [e.variant for e in events] == ["added"]
     account = events[0].fields["account"]
     assert (account["provider"], account["subject"]) == ("telegram", "500"), "событие не о предъявившем аккаунте"
-    assert all(t.role == "admin" for t in events[0].to)
+    assert (account["name"], account.get("handle")) == ("Проба", "proba"), "имя предъявившего не в событии"
+    assert [(t.role, t.participant) for t in events[0].to] == [("admin", admin)], \
+        "событие не администратору целиком (предъявившего бот пропускает по account)"
     assert {"actor": "telegram:500"} in w.ports.changed()
 
 
@@ -204,7 +207,10 @@ def test_replace_drops_the_other_telegram_accounts_and_keeps_the_terminal(w):
     assert set(subjects(admin)) == {("cli", "root"), ("telegram", "500")}, "«заменить» тронуло терминал"
     assert admin.chat.subject == "500"
     assert w.api.of_binding("telegram", "1") is None and w.api.of_binding("telegram", "2") is None
-    assert {e.variant for e in w.st.events.of(EVT)} == {"replaced", "dropped"}
+    events = w.st.events.of(EVT)
+    assert [e.variant for e in events] == ["replaced"], "снятым аккаунтам — событием, а адресовать их нечем"
+    assert [t.participant for t in events[0].to] == [installer] and all(t.role == "admin" for t in events[0].to)
+    assert events[0].fields["account"]["subject"] == "500"
     assert len(w.ports.peer.calls) > peer_calls, "после замены привязок слово пары не применено заново"
 
 
@@ -266,3 +272,42 @@ def test_an_account_of_the_peer_admin_with_a_profile_here_is_refused(w):
     with pytest.raises(ApiError) as e:
         w.claim(w.api.admin_code("add").code, 900)
     assert why(e) == ("failed", "bound_elsewhere") and e.value.data.get("participant") == pid
+
+
+# ── отказ кода администратора: код жив ───────────────────────────────────────
+
+def test_a_code_refused_as_bound_elsewhere_stays_alive(w):
+    """Аккаунт с чужим профилем код не берёт, а сам код не гаснет: его предъявит настоящий администратор."""
+    w.user(700)
+    code = w.api.admin_code("first").code
+    with pytest.raises(ApiError) as e:
+        w.claim(code, 700)
+    assert why(e) == ("failed", "bound_elsewhere")
+    assert w.claim(code, 500).change == "first", "код погас от отказа «аккаунт у другого»"
+
+
+def test_a_code_refused_as_admin_exists_stays_alive(w):
+    code = w.api.admin_code("first").code
+    w.appoint([tg(1)])
+    for _ in range(2):
+        with pytest.raises(ApiError) as e:
+            w.claim(code, 500)
+        assert why(e) == ("failed", "admin_exists"), "код «первый» погас от отказа «администратор есть»"
+
+
+def test_a_code_refused_as_full_or_no_admin_stays_alive_until_the_refusal_goes(w):
+    """Отказ откатывает предъявление целиком, гашение кода тоже: устранил причину — тот же код работает."""
+    w.appoint([tg(i) for i in range(1, TELEGRAM_MAX + 1)])
+    code = w.api.admin_code("add").code
+    with pytest.raises(ApiError) as e:
+        w.claim(code, 500)
+    assert why(e) == ("failed", "bindings_full")
+    w.api.admin_put([tg(1)])
+    assert w.claim(code, 500).change == "added", "код погас от отказа «привязок больше нельзя»"
+    code = w.api.admin_code("add").code
+    w.api.admin_put([])                                    # привязок чата нет — администратор не назначен
+    with pytest.raises(ApiError) as e:
+        w.claim(code, 600)
+    assert why(e) == ("failed", "no_admin")
+    w.api.admin_put([tg(1)])
+    assert w.claim(code, 600).change == "added", "код погас от отказа «администратора нет»"

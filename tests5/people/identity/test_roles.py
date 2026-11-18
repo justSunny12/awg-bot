@@ -70,6 +70,21 @@ def test_admin_put_makes_the_admin_with_the_named_bindings_and_tells_no_one(w):
     assert w.ports.changed(), "смена администратора не сказана модулю прав"
 
 
+def test_admin_put_on_a_fresh_install_gives_the_admin_the_terminal(w):
+    """Заведённый без кода администратор — тот же участник установки: терминал хоста его."""
+    made = w.api.admin_put([tg(1)])
+    assert set(subjects(made)) == {("cli", "root"), ("telegram", "1")}
+
+
+def test_admin_put_over_the_limit_of_telegram_accounts_changes_nothing(w):
+    admin = w.appoint([tg(1)])
+    before = w.api.admin()
+    with pytest.raises(ApiError) as e:
+        w.api.admin_put([tg(i) for i in range(1, TELEGRAM_MAX + 2)])
+    assert why(e) == ("failed", "bindings_full") and e.value.data.get("limit") == TELEGRAM_MAX
+    assert w.api.admin() == before and w.api.admin().id == admin
+
+
 def test_admin_put_again_drops_other_telegram_and_keeps_the_terminal(w):
     w.api.admin_ensure()
     first = w.api.admin_put([tg(1), tg(2)]).id

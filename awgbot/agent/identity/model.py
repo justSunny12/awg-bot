@@ -111,7 +111,7 @@ class Claimed:
 
 # причины `failed{why}`
 Failed = Literal["code_unknown", "code_expired", "target_gone", "bound_elsewhere", "has_access", "admin_exists",
-                 "no_admin", "bindings_full", "no_participant", "last_admin"]
+                 "no_admin", "bindings_full", "no_participant"]
 CODE_UNKNOWN: Final = "code_unknown"
 CODE_EXPIRED: Final = "code_expired"
 TARGET_GONE: Final = "target_gone"
@@ -121,7 +121,6 @@ ADMIN_EXISTS: Final = "admin_exists"
 NO_ADMIN: Final = "no_admin"
 BINDINGS_FULL: Final = "bindings_full"                   # данные — `Full`
 NO_PARTICIPANT: Final = "no_participant"
-LAST_ADMIN: Final = "last_admin"
 # причины `denied{why}`; `owner` — код модуля прав (`seen` чужой привязки от человека)
 Denied = Literal["not_telegram", "too_many"]
 NOT_TELEGRAM: Final = "not_telegram"

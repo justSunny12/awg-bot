@@ -231,8 +231,8 @@ def test_a_fenced_server_runs_actions_marked_fenced_and_every_read(world):
 
 
 @pytest.mark.parametrize("error", [RuntimeError("порт молчит"), TimeoutError(),
-                                   ApiError("unavailable", {"why": "timeout"})],
-                         ids=["runtime", "timeout", "unavailable"])
+                                   ApiError("unavailable", {"why": "timeout"}), ValueError("ответ не разобран")],
+                         ids=["runtime", "timeout", "unavailable", "any"])
 def test_an_unanswered_fence_leaves_the_action_undone(world, error):
     """«Не узнать ≠ нет»: не ответивший порт ограждения — не «ограждения нет»."""
     g, knob = world
@@ -244,6 +244,24 @@ def test_an_unanswered_fence_does_not_close_reads(world):
     g, knob = world
     knob.value = RuntimeError("порт молчит")
     check(g, "bot", "telegram:100", "admin_read")
+
+
+def test_an_unbound_fence_is_an_assembly_error_not_unavailable(tmp_path):
+    """Непоставленный порт ограждения — ошибка сборки: «не узнал» на каждом действии спрятало бы её."""
+    from awgbot.agent.access import build as access_build
+    from awgbot.agent.kernel.wiring import AssemblyError
+    from tests5.kit import bound, stand, unbound
+    ports = Ports()
+    ports.actors.answer("of_actor", ADMIN)
+    ports.actors.answer("unclaimed", False)
+    ports.owners.answer("profile_of", (None, None, ""))
+    ports.owners.answer("held", [])
+    st = stand(access_build.build, "access", tmp_path, rules=toy_rules(),
+               actors=bound(ports.actors, "access.actors"), owners=bound(ports.owners, "access.owners"),
+               fence=unbound("access.fence"))
+    with pytest.raises(AssemblyError):
+        check(guard(st), "cli", "cli:root", "term_act")
+    check(guard(st), "bot", "telegram:100", "admin_read")           # чтения порт ограждения не спрашивают
 
 
 def test_without_a_pair_there_is_no_fence(tmp_path):

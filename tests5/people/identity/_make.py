@@ -6,67 +6,26 @@ Bind[Completes]]` конструктора»), `Profiled`, `PeerNamed`; испо
 `identity/serves.py::Actors`; исполнения «соседа нет» — `identity/serves.py::NoCompletes`, `NoProfiles`, `NoPeer`.
 
 Догадки (правятся здесь на стыке):
-- имена аргументов `build`: `access`, `completes`, `profiled`, `peer`; места портов — `Bind`;
+- имена аргументов `build`: `access`, `completes`, `profiled`, `peer_named`; места портов — `Bind`;
 - `serves.Actors(identity_api)` — конструктор берёт исполнителя `Api` модуля; `NoCompletes()`, `NoProfiles()`,
   `NoPeer()` — без аргументов;
 - «перезапуск» — повторная сборка модуля над той же базой (новый исполнитель, то же ядро).
 
-Порты `Completes`, `Profiled`, `PeerNamed` — вызываемые протоколы (`__call__`): общий подставной сосед
-`tests5.kit.fake` их не берёт (методов без «_» у них нет), поэтому здесь — узкий `CallPort` с тем же
-приёмом сценария (`tests5.kit.script`): исходы по порядку, последний остаётся, незаданный — провал.
+Порты `Completes`, `Profiled`, `PeerNamed` — вызываемые протоколы (`__call__`): их подставляет
+`tests5.kit.neighbour.fake_call` (исходы по порядку, последний остаётся, незаданный — провал, `reset()`).
 """
 from __future__ import annotations
 
 import dataclasses
 from pathlib import Path
-from typing import Any, Callable, Mapping
+from typing import Any, Mapping
 
 from awgbot.agent.access import api as access_api
+from awgbot.agent.identity import api as identity_api
 from awgbot.agent.identity.model import BindingRef
 from awgbot.agent.kernel.wiring import Base, Built
-from awgbot.proto.errors import ApiError
 from tests5.kit import EventLog, Stand, bound, fake, stand
-from tests5.kit.script import Outcome, Script
-
-CALL = "__call__"
-
-
-class CallPort:
-    """Подставной вызываемый порт: `answer(v)`, `answer_with(fn)`, `refuse(name, data)`, `raises(e)`, `reset()`;
-    `calls` — аргументы вызовов по порядку."""
-
-    def __init__(self, name: str) -> None:
-        self._script = Script(name)
-
-    def reset(self) -> "CallPort":
-        """Забыть заданные исходы (журнал вызовов остаётся): дальше — только то, что задано после."""
-        self._script._plan.pop(CALL, None)
-        return self
-
-    def answer(self, value: Any = None) -> "CallPort":
-        self._script.add(CALL, Outcome(value=value))
-        return self
-
-    def answer_with(self, fn: Callable[..., Any]) -> "CallPort":
-        self._script.add(CALL, Outcome(fn=lambda args: fn(*args)))
-        return self
-
-    def refuse(self, name: str, data: Mapping[str, object] | None = None) -> "CallPort":
-        self._script.add(CALL, Outcome(error=ApiError(name, data)))
-        return self
-
-    def raises(self, error: BaseException) -> "CallPort":
-        self._script.add(CALL, Outcome(error=error))
-        return self
-
-    @property
-    def calls(self) -> list[tuple[Any, ...]]:
-        """Аргументы вызовов по порядку (именованные — следом за позиционными)."""
-        return [c["args"] for c in self._script.of(CALL)]
-
-    def __call__(self, *args: Any, **kwargs: Any) -> Any:
-        return self._script.take(CALL, {"args": args + tuple(kwargs.values())})
-
+from tests5.kit.neighbour import fake_call
 
 class Ports:
     """Подставные соседи и порты identity одного стенда."""
@@ -74,10 +33,10 @@ class Ports:
     def __init__(self) -> None:
         self.access = fake(access_api.Api)
         self.access.answer("changed", None)
-        self.profile = CallPort("identity.Completes[profile]")
-        self.holder = CallPort("identity.Completes[holder]")
-        self.profiled = CallPort("identity.Profiled")
-        self.peer = CallPort("identity.PeerNamed")
+        self.profile = fake_call(identity_api.Completes, "identity.Completes[profile]")
+        self.holder = fake_call(identity_api.Completes, "identity.Completes[holder]")
+        self.profiled = fake_call(identity_api.Profiled)
+        self.peer = fake_call(identity_api.PeerNamed)
         self.peer.answer([])                               # пары нет: пара никого не называет
 
     def changed(self) -> list[Mapping[str, Any]]:
@@ -92,12 +51,12 @@ def _deps(ports: Ports, role: str) -> dict[str, Any]:
                 "completes": {"profile": bound(identity_serves.NoCompletes(), "identity.completes.profile"),
                               "holder": bound(identity_serves.NoCompletes(), "identity.completes.holder")},
                 "profiled": bound(identity_serves.NoProfiles(), "identity.profiled"),
-                "peer": bound(identity_serves.NoPeer(), "identity.peer")}
+                "peer_named": bound(identity_serves.NoPeer(), "identity.peer_named")}
     return {"access": ports.access,
             "completes": {"profile": bound(ports.profile, "identity.completes.profile"),
                           "holder": bound(ports.holder, "identity.completes.holder")},
             "profiled": bound(ports.profiled, "identity.profiled"),
-            "peer": bound(ports.peer, "identity.peer")}
+            "peer_named": bound(ports.peer, "identity.peer_named")}
 
 
 def identity_stand(tmp_path: str | Path, *, ports: Ports | None = None, role: str = "server") -> tuple[Stand, Ports]:
@@ -148,4 +107,4 @@ def why(e: Any) -> tuple[str, object]:
     return e.value.name, e.value.data.get("why")
 
 
-__all__ = ["CallPort", "Ports", "identity_stand", "rebuild", "subjects", "tg", "why", "with_access"]
+__all__ = ["Ports", "identity_stand", "rebuild", "subjects", "tg", "why", "with_access"]

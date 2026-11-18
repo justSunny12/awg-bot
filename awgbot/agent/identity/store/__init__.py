@@ -128,6 +128,12 @@ class Store:
                       "WHERE provider = ? AND subject = ?", (label, handle, at, adapter, provider, subject))
         return cur.rowcount > 0
 
+    def mark(self, provider: str, subject: str, at: str, adapter: str) -> bool:
+        """Отметка «написал адаптеру» без имени: имя привязки остаётся, каким записано."""
+        cur = self._q("UPDATE identities SET seen_at = ?, seen_by = ? WHERE provider = ? AND subject = ?",
+                      (at, adapter, provider, subject))
+        return cur.rowcount > 0
+
     def stale(self, provider: str, before: str, limit: int) -> list[Row]:
         """Привязки поставщика, имя которых сверяли раньше `before` или никогда: никогда — первыми,
         затем по давности сверки."""
