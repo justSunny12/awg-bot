@@ -46,6 +46,10 @@ def conf_text(site: Site, private_key: str, address: str, params: Iface, include
     идёт в оба поля DNS и, при раздельном туннеле, в AllowedIPs; `extra_nets` — пространство адресов в
     туннеле, тоже в AllowedIPs при раздельном туннеле (`allowed_ips_for`).
 
+    Пустой второй адрес DNS: в отдельном .conf строка `DNS` несёт один адрес (висящая запятая — не адрес, и
+    не каждый клиент её глотает); во встроенном конфиге второе поле остаётся пустым, как его собирает
+    приложение из своего шаблона.
+
     `include_mtu` выбирает ВАРИАНТ, а не одну строку: True — отдельный .conf для файлового импорта,
     False — встроенный в vpn:// (точный эталон приложения). Отсюда два отличия, и оба следуют из
     варианта: строка MTU и обращение с пустыми параметрами протокола.
@@ -60,7 +64,7 @@ def conf_text(site: Site, private_key: str, address: str, params: Iface, include
     lines = [
         "[Interface]",
         f"Address = {address}/32",
-        f"DNS = {dns1}, {dns2}",
+        f"DNS = {dns1}" if include_mtu and not dns2 else f"DNS = {dns1}, {dns2}",
         f"PrivateKey = {private_key}",
     ]
     if include_mtu:

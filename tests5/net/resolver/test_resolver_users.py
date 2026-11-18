@@ -93,6 +93,8 @@ def test_an_empty_second_address_is_none_and_the_mode_is_public(tmp_path):
     называет это `None`, а не пустым адресом; резолвер с одним своим адресом — не «свой» (пустое поле не на хосте)."""
     st = _make.resolver_stand(tmp_path, settings={"app.client_config.dns1": OWN, "app.client_config.dns2": ""})
     assert st.api.dns_for(MAIN) == Dns(dns1=OWN, dns2=None)
+    got = st.api.users()
+    assert (got.dns1, got.dns2, got.mode) == (OWN, None, "public"), "чтение назвало пустой второй адрес иначе"
     assert resolver_model.DNS2.limits.form == "ip_or_empty"
     assert st.built.setting_checks["app.client_config.dns2"]("") == "", "пустой второй адрес отвергнут проверкой"
 

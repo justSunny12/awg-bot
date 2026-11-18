@@ -47,14 +47,14 @@ def test_the_config_carries_the_device_keys_and_the_interface_of_its_peer(tmp_pa
     assert _make.lines(c, "Jc") == ["4"] and _make.lines(c, "I1") == ["<r 2>"]
 
 
-def test_an_empty_second_dns_is_an_empty_field_as_before(tmp_path):
-    """Второй адрес DNS пуст — строка `DNS` и поле `dns2` ссылки остаются с пустым вторым полем, как выдавал
-    выпуск 4.2: формы конфига на руках у людей это не меняет."""
+def test_an_empty_second_dns_is_one_address_in_the_file_and_an_empty_field_in_the_link(tmp_path):
+    """Второй адрес DNS пуст — в отдельном файле строка `DNS` несёт один адрес, без висящей запятой; поле `dns2`
+    ссылки и строка встроенного конфига остаются с пустым вторым полем, как их собирает приложение."""
     ports = _make.Ports().device(_make.secret())
     ports.resolver.reset("dns_for").answer_with("dns_for", lambda iface: Dns(dns1="1.1.1.1", dns2=None))
     st, _ = _make.configs_stand(tmp_path, ports=ports)
     got = st.api.of_device(5)
-    assert [ln for ln in got.conf.splitlines() if ln.startswith("DNS")] == ["DNS = 1.1.1.1, "]
+    assert [ln for ln in got.conf.splitlines() if ln.startswith("DNS")] == ["DNS = 1.1.1.1"]
     doc, _, inner = _make.embedded(got.vpn)
     assert (doc["dns1"], doc["dns2"]) == ("1.1.1.1", ""), "ссылка назвала пустой второй адрес иначе"
     assert [ln for ln in inner.splitlines() if ln.startswith("DNS")] == ["DNS = 1.1.1.1, "]

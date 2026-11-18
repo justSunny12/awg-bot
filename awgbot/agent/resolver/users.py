@@ -75,7 +75,7 @@ class UsersDns:
             installed, listen, active = bool(got.installed), [Addr4(a) for a in got.listen], got.active
         except HostRefused as e:
             log.info("резолвер пользователей: состояние не прочитано: %s", e)
-        return Users(dns1=dns1, dns2=dns2, own=self.own(), mode=self.mode(dns1, dns2), decision=self._decision(),
+        return Users(dns1=dns1, dns2=dns2 or None, own=self.own(), mode=self.mode(dns1, dns2), decision=self._decision(),
                      installed=installed, listen=listen, active=active)
 
     def dns_for(self, iface: IfName) -> Dns:
