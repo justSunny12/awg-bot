@@ -177,6 +177,50 @@ def test_a_failing_after_commit_does_not_cancel_the_commit(k, path):
     assert rows(path) == ["a"]
 
 
+def test_a_write_made_by_an_after_commit_action_is_its_own_committed_transaction(k, path):
+    """Действие после коммита пишет своей транзакцией (отметка «письмо ушло»): запись должна закоммититься и
+    отпустить замок — иначе она висит незакоммиченной на соединении потока и запирает всех остальных."""
+    def mark() -> None:
+        with k.tx(immediate=True):
+            put(k, "mark")
+
+    with k.tx():
+        put(k, "a")
+        k.after_commit(mark)
+    assert rows(path) == ["a", "mark"], "запись действия после коммита не видна другому соединению"
+    assert k.conn().in_transaction is False, "поток остался с открытой транзакцией"
+    other = sqlite3.connect(path, timeout=0.05)
+    try:
+        other.execute("INSERT INTO t (v) VALUES ('other')")      # замок записи свободен
+        other.commit()
+    finally:
+        other.close()
+    with k.snapshot():
+        assert k.conn().execute("SELECT count(*) FROM t").fetchone()[0] == 3
+
+
+def test_an_action_after_a_nested_level_waits_for_the_outer_commit(k, path):
+    seen: list[list[str]] = []
+    with k.tx():
+        with k.tx():
+            put(k, "a")
+            k.after_commit(lambda: seen.append(rows(path)))
+        assert seen == [], "действие исполнено до коммита внешнего уровня"
+    assert seen == [["a"]]
+
+
+def test_a_write_statement_that_changed_no_row_is_no_commit_and_wakes_nobody(k):
+    """Оператор записи, не нашедший строк, открывает транзакцию, но ничего не меняет: подписчики коммита
+    (такты с побудкой, кэши) о нём знать не должны — иначе ежеминутная уборка будит все такты."""
+    got = heard(k)
+    before = k.commits
+    with k.tx(owner="m"):
+        k.conn().execute("UPDATE t SET v = 'x' WHERE id = -1")
+        k.conn().execute("DELETE FROM t WHERE id = -1")
+    assert k.commits == before and got == [], "пустая запись дошла до подписчиков коммита"
+    assert k.conn().in_transaction is False, "транзакция пустой записи осталась открытой"
+
+
 # ── снимок ───────────────────────────────────────────────────────────────────
 
 def test_a_write_under_a_snapshot_is_an_error_and_never_commits(k, path):

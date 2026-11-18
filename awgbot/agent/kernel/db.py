@@ -291,7 +291,7 @@ class Kernel:
         if snap is not None and immediate:
             raise SnapshotWriteError("замок записи под чтением-снимком")
         self._txl.depth = depth + 1
-        quiet = -1                                     # total_changes на BEGIN IMMEDIATE
+        after: list[Callable[[], None]] = []
         if depth == 0:
             self._txl.conn = conn
             self._begin_marks(conn)
@@ -305,7 +305,6 @@ class Kernel:
                     self._txl.depth = depth
                     self._txl.conn = None
                     raise
-                quiet = conn.total_changes
         framed = bool(owner) and self._txl.owner_depth == 0
         if owner:
             self._txl.owner_depth += 1
@@ -328,10 +327,11 @@ class Kernel:
             if depth == 0:
                 if conn.total_changes - self._txl.start > self._txl.owned:
                     self._txl.stray = True             # писали и вне рамок владельцев — запись ничья
-                if conn.in_transaction and conn.total_changes == quiet:
-                    conn.commit()                      # замок взят, писать не пришлось — только отпустить
-                # Коммитим только если что-то писали: пустая транзакция (такт без
-                # изменений) не должна стоить ни fsync, ни сброса кэшей подписчиков.
+                if conn.in_transaction and conn.total_changes == self._txl.start:
+                    # Ни одна строка не изменилась: замок взят, а писать не пришлось, либо оператор записи
+                    # не нашёл строк (он тоже открывает транзакцию) — только отпустить. Такт без изменений
+                    # не стоит ни коммита для подписчиков, ни сброса их кэшей, ни побудки чужих тактов.
+                    conn.commit()
                 elif conn.in_transaction:
                     try:
                         conn.commit()
@@ -341,8 +341,6 @@ class Kernel:
                         raise
                     self._committed(conn)
                 after, self._txl.after = self._txl.after, []
-                for fn in after:
-                    self._after_one(fn)
         except BaseException:
             if depth == 0:
                 self._txl.after = []
@@ -356,6 +354,11 @@ class Kernel:
             cur.close()
             if depth == 0:
                 self._leave(conn)
+        # Действия после коммита — когда поток уже ВНЕ транзакции: их собственная `tx()` — настоящая
+        # (с замком и коммитом), а не «вложенная» в закрытую, чья запись осталась бы незакоммиченной и
+        # держала бы замок записи. Сюда доходит только успешный выход внешнего уровня.
+        for fn in after:
+            self._after_one(fn)
 
     # ── чтение-снимок ────────────────────────────────────────────────────────
 
