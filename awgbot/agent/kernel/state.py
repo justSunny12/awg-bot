@@ -51,7 +51,8 @@ class UnownedKeyError(KernelError):
 
 
 class ForeignKeyError(KernelError):
-    """Ключ состояния не этой таблицы: модуль обратился к чужому состоянию. `key`, `table`."""
+    """Ключ состояния не этой таблицы: модуль обратился к чужому состоянию. `key` — ключ (у начала
+    ключей — с `*`), `table` — таблица того `State`, у которого его спросили."""
 
     why = "state_foreign"
 
@@ -97,9 +98,9 @@ class State:
         try:
             other = reg.find_state(key)
         except owners.OwnersError:                     # записан у нескольких чужих таблиц
-            raise ForeignKeyError(key, "") from None
+            raise ForeignKeyError(key, self._table) from None
         if other is not None:
-            raise ForeignKeyError(key, other.table)
+            raise ForeignKeyError(key, self._table)
         if self._strict:
             raise UnownedKeyError(key)
         if key not in self._warned and len(self._warned) < _WARNED_MAX:
@@ -115,7 +116,7 @@ class State:
             return self._table
         foreign = [k.table for k in reg.state if k.table and k.table != self._table and may_start(k.form, prefix)]
         if foreign:
-            raise ForeignKeyError(prefix + "*", foreign[0])
+            raise ForeignKeyError(prefix + "*", self._table)
         if self._strict:
             raise UnownedKeyError(prefix + "*")
         return FALLBACK

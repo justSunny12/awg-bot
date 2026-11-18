@@ -10,8 +10,10 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Final, Mapping
 
-# часть инструмента `tools/` (`[tool.*].part`): части поставки и терминал
-PARTS: Final = ("core", "agent", "bot", "cli")
+# часть инструмента `tools/` (`[tool.*].part`): часть поставки, к договорам которой он ходит
+PARTS: Final = ("agent", "core", "bot")
+# владелец юнита системы, которым продукт не владеет (читает или перезапускает): только у `unit`
+EXTERNAL: Final = "external"
 # вид ресурса → допустимые поля записи
 KINDS: Final[dict[str, frozenset[str]]] = {
     "db": frozenset({"owner", "reads", "jrn", "backup", "replica", "rows", "id", "refs", "unique", "quiet", "hidden",
@@ -48,8 +50,8 @@ PREFIX_FIELDS: Final[dict[str, tuple[str, ...]]] = {"backup": ("current", "out")
 NO_CLASSES: Final = frozenset({"server", "link"})
 # владелец и читатель: модуль с частью впереди, скрипты поставки, инструмент, переходный пакет,
 # ресурс системы (его пишет не поставка: sshd, nftables, dnsmasq)
-_MODULE: Final = re.compile(r"(core|agent|bot)(\.[a-z][a-z0-9_]*){0,4}|installer|upgrade42|external"
-                            r"|tool\.[a-z][a-z0-9_]*")
+_MODULE: Final = re.compile(r"agent(\.[a-z][a-z0-9_]*){1,4}|core(\.[a-z][a-z0-9_]*){0,4}|bot|installer|upgrade42"
+                            r"|external|tool\.[a-z][a-z0-9_]*")
 _CLASS: Final = re.compile(r"[a-z][a-z0-9_]{0,15}")
 _OP: Final = re.compile(r"[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*){1,3}")
 _ST_TABLE: Final = re.compile(r"st_[a-z][a-z0-9_]*")
@@ -211,5 +213,5 @@ def db_facts(where: str, body: Mapping[str, Any]) -> DbFacts:
         not_refs=names(body.get("not_refs", []), f"{where}.not_refs", _COLUMN))
 
 
-__all__ = ["DbFacts", "JRN", "KINDS", "NO_CLASSES", "OwnersError", "PARTS", "PREFIX_FIELDS", "Prefix", "RULES", "Record",
-           "Ref", "STATE_FIELDS", "StateKey", "db_facts", "names"]
+__all__ = ["DbFacts", "EXTERNAL", "JRN", "KINDS", "NO_CLASSES", "OwnersError", "PARTS", "PREFIX_FIELDS", "Prefix",
+           "RULES", "Record", "Ref", "STATE_FIELDS", "StateKey", "db_facts", "names"]

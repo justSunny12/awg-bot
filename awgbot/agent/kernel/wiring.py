@@ -168,7 +168,8 @@ class ModuleDef:
     модуля (`roles.defs`). `name` — имя на проводе; остальное — импортированные модули Python
     пакета (механики загрузки кода нет): `model` (его `SETTINGS`), `api` (класс `Api` с пометками
     `@rule`/`@internal`, `SERVED` — операции, которые исполняет каждая роль), `schema`
-    (`store/schema.py`: `TABLES`, `HISTORIES`), `events` (`events.py`: `EMITS`, `ACKS`, `ONCE`).
+    (`store/schema.py`: `TABLES`, `HISTORIES`; у модуля, чьё хранилище — один файл `store.py` без
+    подпакета, — сам `store.py`, если в нём есть `TABLES`), `events` (`events.py`: `EMITS`, `ACKS`, `ONCE`).
     У модуля без таблиц или без событий — `None`. Общий договор сервера, который на шлюзе
     исполняет модуль шлюза (`peers`, `sshaccess`, `firewall`), объявлен своими `model`/`api`; его
     таблицы и события — у исполнителя."""

@@ -21,7 +21,7 @@ from .db import COUNTERS, Commit
 from .errors import WriteHeld
 from .sched import (GRACE_DAILY_S, GRACE_EVERY_S, MIN_WAKE_GAP_S, MONITOR_ID, MONITOR_JITTER, TASK_PAUSE_S,
                     TASK_STOP_S, _NAME, Daily, Engine, Every, Job, JobError, Monthly, OnDemand, OnStart, Period, Task,
-                    Timer, Weekly, When, _when_problem, module_of, problem)
+                    Timer, Weekly, When, _when_problem, module_of, problem, wake_problem)
 
 log = logging.getLogger("awgbot.kernel.sched")
 
@@ -34,20 +34,33 @@ class _Slot:
         self.lock: Final = threading.Lock()
         self.running = False
         self.again = False
-        self.started = 0.0                       # момент последнего запуска (монотонный)
+        self.started = float("-inf")             # момент последнего запуска (монотонный); не было — давно
 
 
 class Scheduler:
-    """Планировщик процесса агента над исполнителем расписания `engine` (APScheduler, его создаёт и
-    передаёт вход процесса). `grace_every`, `grace_cron`, `monitor` — объявления настроек
-    планировщика (`settings` объявляет их за ядро: `app.misfire_grace.interval_seconds`,
-    `app.misfire_grace.cron_seconds`, `app.scheduler.monitor_minutes`); не названы — умолчания
-    констант."""
+    """Планировщик процесса агента — исполнение `sched.Sched`; один на процесс, его создаёт вход
+    процесса (`agent/main.py`) и отдаёт модулям `timer()` (поле `Base.timer`).
+
+    Что обещано создающему:
+    - `engine` — исполнитель расписания (APScheduler): его создаёт и передаёт вход процесса, ядро
+      его не импортирует; `conf` — настройки процесса (чтение объявлений ниже);
+    - `grace_every`, `grace_cron`, `monitor` — объявления настроек планировщика (их объявляет
+      `settings` за ядро: `app.misfire_grace.interval_seconds`, `app.misfire_grace.cron_seconds`,
+      `app.scheduler.monitor_minutes`): допуск опоздания периодического и суточного такта (у такта
+      `late="run"` допуска нет) и период `monitor`. Читаются при постановке расписания; не названы
+      или не читаются — умолчания `GRACE_EVERY_S`, `GRACE_DAILY_S` и 3 минуты;
+    - `role` — роль процесса: такт и задача с `roles`, где её нет, не регистрируются (пусто — все);
+    - `monotonic` — часы сроков запусков вне расписания (тестам — свои; по ним же схлопываются
+      поводы «разбудить такт»).
+
+    Порядок вызовов входа процесса: `layers`, `key_owners` — до `add_all`; `writes_by` — до
+    `start`; подписка `committed` на коммиты ядра и `setting_changed` на правки настроек — после
+    `add_all`."""
 
     def __init__(self, engine: Engine, conf: Conf, *, grace_every: Declared[int] | None = None,
                  grace_cron: Declared[int] | None = None, monitor: Declared[int] | None = None,
-                 role: str = "") -> None:
-        """`role` — роль процесса: такт и задача с `roles` без неё не регистрируются (пусто — все)."""
+                 role: str = "", monotonic: Callable[[], float] = time.monotonic) -> None:
+        self._mono: Final = monotonic
         self._engine: Final = engine
         self._conf: Final = conf
         self._decl: Final = (grace_every, grace_cron, monitor)
@@ -68,13 +81,17 @@ class Scheduler:
     # ── регистрация ──────────────────────────────────────────────────────────
 
     def layers(self, modules: Sequence[str]) -> None:
-        """Модули роли в порядке слоёв: по нему сверяется `wake` (имя — ниже модуля такта) и идут
-        такты периода `monitor`. Зовёт вход процесса до `add_all`."""
+        """Модули роли в порядке слоёв (`roles.ORDER[role]`): по нему сверяется `wake` при
+        регистрации (имя — ниже модуля такта, иначе `AssemblyError`) и идут такты периода
+        `monitor` (по слоям своих модулей). Зовёт вход процесса до `add_all`; не позван — `wake`
+        сверяется только на свой модуль, а такты `monitor` идут в порядке регистрации."""
         self._order = tuple(modules)
 
     def key_owners(self, owners: Mapping[str, str]) -> None:
-        """Ключ объявленной настройки → модуль-владелец: правка ключа будит такты, назвавшие
-        владельца в `wake`."""
+        """Ключ объявленной настройки → модуль-владелец (по `SETTINGS` модулей роли; ключи ядра —
+        модуль `settings`). Правка ключа (`setting_changed`) будит такты, назвавшие владельца в
+        `wake`, как коммит владельца; ключ без владельца в перечне никого не будит. Зовёт вход
+        процесса до `add_all`; повторный вызов заменяет перечень."""
         self._key_owner = dict(owners)
 
     def add_all(self, jobs: Sequence[Job]) -> None:
@@ -87,15 +104,12 @@ class Scheduler:
         why = problem(job)
         when = self._when(job)
         why = why or _when_problem(job, when)
-        if why is None and self._order:
-            module = module_of(job.name)
-            if module != "kernel" and module in self._order:
-                rank = self._order.index(module)
-                above = [w for w in job.wake if w in self._order and self._order.index(w) >= rank]
-                if above:
-                    why = f"wake называет модуль не ниже: {above[0]}"
         if why is not None:
             raise JobError(f"такт {job.name!r}: {why}")
+        wrong = wake_problem(job, self._order)
+        if wrong is not None:
+            from .wiring import AssemblyError             # wiring импортирует sched: ленивый импорт
+            raise AssemblyError(f"такт {job.name!r}: {wrong}")
         with self._lock:
             if job.name in self._slots:
                 raise JobError(f"такт {job.name!r}: имя уже занято")
@@ -201,7 +215,7 @@ class Scheduler:
         try:
             while True:
                 slot.again = False
-                slot.started = time.monotonic()
+                slot.started = self._mono()
                 self._once(slot.job)
                 with slot.lock:
                     if not slot.again:
@@ -237,7 +251,7 @@ class Scheduler:
     # ── вне расписания ───────────────────────────────────────────────────────
 
     def _defer(self, name: str, seconds: float, jitter: int = 0, *, replace: bool = True) -> None:
-        due = time.monotonic() + seconds + (random.uniform(0, jitter) if jitter > 0 else 0.0)
+        due = self._mono() + seconds + (random.uniform(0, jitter) if jitter > 0 else 0.0)
         with self._cond:
             have = self._due.get(name)
             self._due[name] = due if replace or have is None else min(have, due)
@@ -245,7 +259,7 @@ class Scheduler:
 
     def _check_name(self, name: str) -> None:
         with self._lock:
-            known = name in self._slots or not self._slots
+            known = name in self._slots
         if not known:
             raise JobError(f"такт {name!r}: такого нет")
 
@@ -283,14 +297,14 @@ class Scheduler:
 
     def _poke(self, slot: _Slot) -> None:
         """Разбудить такт: не чаще раза в `MIN_WAKE_GAP_S`; поводы за это время схлопываются."""
-        gap = max(0.0, slot.started + MIN_WAKE_GAP_S - time.monotonic())
+        gap = max(0.0, slot.started + MIN_WAKE_GAP_S - self._mono())
         self._defer(slot.job.name, gap, slot.job.jitter if slot.job.network else 0, replace=False)
 
     def _loop(self) -> None:
         """Поток планировщика: исполняет запуски вне расписания, каждый — своим потоком."""
         while not self._stop.is_set():
             with self._cond:
-                now = time.monotonic()
+                now = self._mono()
                 ready = [n for n, at in self._due.items() if at <= now]
                 for n in ready:
                     del self._due[n]
@@ -360,6 +374,13 @@ class Scheduler:
     def names(self) -> tuple[str, ...]:
         with self._lock:
             return tuple(self._slots)
+
+    def due(self) -> dict[str, float]:
+        """Запуски вне расписания, которые ждут своего срока: такт → секунд до запуска (0 — уже
+        пора, ждёт потока планировщика)."""
+        now = self._mono()
+        with self._cond:
+            return {name: max(0.0, at - now) for name, at in self._due.items()}
 
     def failures(self) -> dict[str, int]:
         """Сколько раз упал каждый такт с начала процесса."""

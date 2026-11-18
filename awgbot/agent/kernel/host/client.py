@@ -94,11 +94,13 @@ class HostClient:
         self._lock: Final = threading.Lock()
         self._stubs: dict[tuple[str, bool], object] = {}
 
-    def _stub(self, module: str, api: type[T], waiting: bool) -> T:
+    def _stub(self, module: str, api: Callable[..., T], waiting: bool) -> T:
         with self._lock:
             got = self._stubs.get((module, waiting))
             if got is None:
-                got = self._stubs[(module, waiting)] = _Refusing(self._make(module, api, waiting), module)
+                # `api` — класс-протокол договора (см. `of`): заглушке провода он и нужен классом
+                contract = cast("type[Any]", api)
+                got = self._stubs[(module, waiting)] = _Refusing(self._make(module, contract, waiting), module)
         return cast(T, got)
 
     @classmethod
@@ -134,12 +136,15 @@ class HostClient:
             return getattr(guest, module) if module in GUEST_MODULES else _Absent(module)
         return cls(make, lambda: None)
 
-    def of(self, module: str, api: type[T]) -> T:
+    def of(self, module: str, api: Callable[..., T]) -> T:
         """Договор модуля службы хоста (`awgbot.core.<модуль>.api.Api`): заглушка по сокету
-        либо исполнитель сборки зоны. Отказ любого вызова — `HostRefused`."""
+        либо исполнитель сборки зоны. Отказ любого вызова — `HostRefused`. `api` — класс-протокол
+        договора как есть (`client.of("iface", iface_api.Api)`): ответ — объект этого протокола.
+        Параметр назван вызываемым, а не `type[T]`: протокол — не конкретный класс, и проверка
+        типов отвергла бы такой вызов на каждой стороне хоста; создавать его клиент не станет."""
         return self._stub(module, api, False)
 
-    def waiting(self, module: str, api: type[T]) -> T:
+    def waiting(self, module: str, api: Callable[..., T]) -> T:
         """То же по отдельному соединению длинного чтения (у процесса — один такой вызов за раз:
         его держит долгая задача стороны хоста `peers`)."""
         return self._stub(module, api, True)

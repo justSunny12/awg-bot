@@ -24,6 +24,7 @@ from typing import Final, Mapping
 from awgbot.proto.types import OS_TEXT_MAX, SHAPES, Actor, Addr4, Moment, Net4
 
 _REASON: Final = re.compile(r"[a-z0-9_]+")
+_OP_NAME: Final = re.compile(r"[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+")
 _VERSION: Final = re.compile(r"[0-9]+(\.[0-9]+){1,3}")
 _BREAKS: Final = re.compile(r"[\r\n\x00-\x1f\x7f]")
 
@@ -35,13 +36,16 @@ _BREAKS: Final = re.compile(r"[\r\n\x00-\x1f\x7f]")
 #   duration         секунды
 #   address          IPv4-адрес
 #   net              IPv4-сеть в записи CIDR
+#   address_or_net   IPv4-адрес либо IPv4-сеть в записи CIDR (строка входа списка: одно или другое)
 #   reason_code      код причины: `[a-z0-9_]+`, перечень — в договоре модуля-владельца
+#   op_name          имя операции провода «<модуль>.<операция>» (на какой операции встало действие): код,
+#                    а не слова; точка в нём есть, поэтому не `reason_code`
 #   os_text          текст ошибки системы (см. шапку)
 #   version          версия «5.0.0» или «5.0.0.1»
 #   server           имя второго сервера пары
 #   actor            актор провода (`proto.types.Actor`) — только в сигналах
-SCALARS: Final = ("int", "str", "bool", "bytes_count", "moment", "duration", "address", "net", "reason_code",
-                  "os_text", "version", "server", "actor")
+SCALARS: Final = ("int", "str", "bool", "bytes_count", "moment", "duration", "address", "net", "address_or_net",
+                  "reason_code", "op_name", "os_text", "version", "server", "actor")
 
 # ── ссылки на сущности: номер и имя на момент события ────────────────────────
 REFS: Final = ("participant", "profile", "device", "slot")
@@ -101,7 +105,9 @@ SAMPLES: Final[Mapping[str, object]] = {
     "duration": 5400,
     "address": "192.0.2.10",
     "net": "192.0.2.0/24",
+    "address_or_net": "198.51.100.0/24",
     "reason_code": "unknown",
+    "op_name": "route.domains_put",
     "os_text": "connect: Connection refused",
     "version": "5.0.0",
     "server": "Сервер 2",
@@ -120,7 +126,7 @@ SAMPLES: Final[Mapping[str, object]] = {
     "tail_row": {"kind": "column", "won": "holder", "table": "devices", "col": "name", "tail": "Ноутбук",
                  "kept": "Планшет", "profile": {"id": 12, "name": "Проба"}, "device": {"id": 40, "name": "Ноутбук"}},
     "lost_row": {"kind": "conflict", "table": "devices", "id": 40, "name": "Ноутбук", "col": "address",
-                 "value": "10.8.0.7", "owner": "Проба"},
+                 "value": "198.51.100.7", "owner": "Проба"},
     "u42_member": {"slot": {"id": 1, "name": "Север"}, "fwd": "waiting", "transit": True},
     "u42_bare": {"slot": {"id": 3, "name": "Запад"}, "why": "offline"},
 }
@@ -166,7 +172,8 @@ def sample_of(kind: str) -> object:
 def fits(kind: str, value: object) -> bool:
     """Значение по виду: скаляр — своей проверкой (`os_text` — строка без переводов строк не
     длиннее `proto.types.OS_TEXT_MAX`; `reason_code` — `[a-z0-9_]+`; `address` — IPv4-адрес;
-    `net` — IPv4-сеть; `actor` — актор провода), ссылка — `{id: int ≥ 1, name: str}`,
+    `net` — IPv4-сеть; `address_or_net` — одно из двух; `op_name` — «модуль.операция»; `actor` —
+    актор провода), ссылка — `{id: int ≥ 1, name: str}`,
     составной — все обязательные части по своим видам и ни одной лишней, перечень — каждый
     элемент."""
     kind = base_of(kind)
@@ -192,12 +199,16 @@ def fits(kind: str, value: object) -> bool:
         return SHAPES[Addr4](value)
     if kind == "net":
         return SHAPES[Net4](value)
+    if kind == "address_or_net":
+        return SHAPES[Addr4](value) or SHAPES[Net4](value)
     if kind == "actor":
         return SHAPES[Actor](value)
     if not isinstance(value, str):
         return False
     if kind == "reason_code":
         return _REASON.fullmatch(value) is not None
+    if kind == "op_name":
+        return _OP_NAME.fullmatch(value) is not None
     if kind == "os_text":
         return len(value) <= OS_TEXT_MAX and _BREAKS.search(value) is None
     if kind == "version":

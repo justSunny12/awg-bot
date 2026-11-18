@@ -41,8 +41,10 @@ def record(extra: str = "", fields: str = "") -> str:
 
 def test_the_shipped_catalog_loads_with_every_record():
     """Каталог поставки — тот, с которым стартует агент: отказ загрузки — роль не стартует."""
-    loaded = events_load.load()
-    assert set(loaded) == set(SHIPPED), "загрузчик потерял или выдумал записи каталога"
+    loaded = events_load.load_all()
+    assert set(loaded.events) == set(EVENTS) and set(loaded.signals) == set(SIGNALS), \
+        "загрузчик потерял или выдумал записи каталога"
+    assert dict(events_load.load()) == dict(loaded.events), "события каталога не те, что в каталоге целиком"
 
 
 def test_there_are_only_events_and_signals():
@@ -99,7 +101,7 @@ def test_the_settings_signal_and_refusal_are_the_settings_modules():
     assert refused["owner"] == "agent.settings" and set(refused["variants"]) == {"start", "edit"}
 
 
-@pytest.mark.parametrize("name", EVENTS[:40] + SIGNALS)
+@pytest.mark.parametrize("name", EVENTS[:40])
 def test_shipped_names_and_variants_are_known_to_the_constants(name):
     """`events.problem` знает каждую пару каталога, `events.name` пишет её через точку."""
     variants = SHIPPED[name].get("variants") or [""]
@@ -108,6 +110,13 @@ def test_shipped_names_and_variants_are_known_to_the_constants(name):
         assert events.name(name, v) == (f"{name}.{v}" if v else name)
     assert events.problem(name, "no_such_variant") == "variant"
     assert events.problem(name + "_x") == "kind"
+
+
+@pytest.mark.parametrize("name", SIGNALS)
+def test_a_shipped_signal_is_a_constant_and_not_a_pair_of_an_event(name):
+    """Имя сигнала — константа того же написания; парой события (`events.problem`) сигнал не назвать."""
+    assert getattr(events, name) == name
+    assert events.problem(name) == "kind"
 
 
 def test_every_sample_fits_its_kind():
@@ -120,13 +129,32 @@ def test_every_sample_fits_its_kind():
 @pytest.mark.parametrize("kind, value", [
     ("int", True), ("int", "3"), ("str", 3), ("bool", 1), ("bytes_count", -1), ("duration", -5),
     ("moment", "2026-01-15 12:00"), ("moment", "2026-01-15T12:00:00"), ("address", "10.0.0.300"),
-    ("net", "192.0.2.1/24"), ("reason_code", "Bad Code"), ("os_text", "line\nnext"), ("os_text", "x" * 501),
+    ("net", "192.0.2.1/24"), ("address_or_net", "192.0.2.1/24"), ("address_or_net", "gw.example.org"),
+    ("op_name", "route"), ("op_name", "Route.put"), ("reason_code", "route.domains_put"), ("reason_code", "Bad Code"),
+    ("os_text", "line\nnext"), ("os_text", "x" * 501),
     ("version", "v5"), ("actor", "root"), ("profile", {"id": 0, "name": "x"}), ("profile", {"id": 3}),
     ("slot", {"id": 1, "name": "x", "extra": 1}), ("setting_flaw", {"file": "a", "key": "b", "why": "range"}),
     ("list<int>", [1, "2"]), ("list<int>", 1),
 ])
 def test_a_value_not_of_its_kind_does_not_fit(kind, value):
     assert events_types.fits(kind, value) is False, f"{value!r} принят видом {kind}"
+
+
+@pytest.mark.parametrize("kind, value", [
+    ("address_or_net", "192.0.2.10"), ("address_or_net", "198.51.100.0/24"), ("op_name", "route.domains_put"),
+    ("op_name", "gw.mon.push"),
+])
+def test_an_address_or_a_net_and_an_operation_name_fit_their_kinds(kind, value):
+    assert events_types.fits(kind, value) is True
+
+
+def test_the_shipped_records_named_in_the_header_use_these_kinds():
+    """Вход списка файервола — адрес или сеть; операция, на которой встала сверка, — имя с точкой."""
+    for name in ("evt_firewall_applied_unconfirmed", "evt_firewall_change_confirmed"):
+        assert SHIPPED[name]["fields"]["allow"] == "list<address_or_net>"
+        assert events_types.fits("list<address_or_net>", SHIPPED[name]["sample"]["allow"])
+    assert SHIPPED["evt_regionalRouting_apply_failed"]["fields"]["op"] == "op_name"
+    assert events_load.sample_problems(events_load.load()) == (), "образец каталога не своего вида"
 
 
 def test_an_optional_part_of_a_record_may_be_absent():
@@ -149,11 +177,13 @@ def test_a_record_by_the_header_is_accepted():
     record('actions = ["open:menu", "do:repair"]\ndedup = "{n}:{reason}"\nescalate = "mail:15m"\nmail_now = true'),
     record('mail_always = true\ndigest = "health"\nclears = false\nurgency = "critical"'),
     record('', 'at = "moment"').replace('ttl = "24h"', 'ttl = "until:at"'),
+    record('', 'why = "list<reason_code>"'),
     '[sig_health_changed]\nowner = "agent.health"\n[sig_health_changed.fields]\nby = "actor"\nkeys = "list<str>"\n',
     '[evt_gateway_probe_failed]\nowner = "agent.slots"\nside = "server"\naudience = ["admin"]\n',
 ])
 def test_records_using_the_fields_of_the_header_are_accepted(text):
-    assert events_load.parse(text), "запись по шапке отвергнута"
+    got = events_load.parse_all(text)
+    assert got.events or got.signals, "запись по шапке отвергнута"
 
 
 @pytest.mark.parametrize("text, what", [
@@ -171,6 +201,7 @@ def test_records_using_the_fields_of_the_header_are_accepted(text):
     (record('dedup = "{note}"', 'note = "setting_flaw"'), "составной вид в шаблоне ключа"),
     (record().replace('reason = "reason_code"', 'reason = "str"'), "поле-причина не reason_code"),
     (record('', 'cause_why = "str"'), "поле *_why не reason_code"),
+    (record('', 'why = "list<str>"'), "поле-причина перечнем не кодов"),
     (record('live_end = true'), "live_end без live"),
     (record('after_ack = "peers.told"'), "after_ack модуля не из owner"),
     (record('after_fail = "peers.told"'), "after_fail модуля не из owner"),

@@ -25,9 +25,9 @@ import tomllib
 from pathlib import Path
 from typing import Final, Mapping
 
-from awgbot.proto.owners_records import (_CLASS, _COLUMN, _FORM, _MODULE, _OP, _PREFIX, _ROW_VALUE, _ST_TABLE, JRN,
-                                         KINDS, NO_CLASSES, PARTS, PREFIX_FIELDS, RULES, STATE_FIELDS, DbFacts,
-                                         OwnersError, Prefix, Record, Ref, StateKey, db_facts, names)
+from awgbot.proto.owners_records import (_CLASS, _COLUMN, _FORM, _MODULE, _OP, _PREFIX, _ROW_VALUE, _ST_TABLE,
+                                         EXTERNAL, JRN, KINDS, NO_CLASSES, PARTS, PREFIX_FIELDS, RULES, STATE_FIELDS,
+                                         DbFacts, OwnersError, Prefix, Record, Ref, StateKey, db_facts, names)
 
 PATH: Final[Path] = Path(__file__).with_name("owners.toml")
 
@@ -54,6 +54,10 @@ def _record(kind: str, name: str, body: object) -> Record:
     if owner in reads:
         raise OwnersError(f"{where}.reads: владелец читает и так")
     writes = names(body.get("writes", []), f"{where}.writes", _MODULE)
+    if owner == EXTERNAL and kind != "unit":
+        raise OwnersError(f"{where}: владелец {EXTERNAL} — только у юнита системы")
+    if EXTERNAL in reads or EXTERNAL in writes:
+        raise OwnersError(f"{where}: {EXTERNAL} — владелец юнита системы, а не читатель или писатель")
     clients = frozenset(names(body.get("clients", []), f"{where}.clients", _CLASS))
     if clients & NO_CLASSES:
         raise OwnersError(f"{where}.clients: класса {sorted(clients & NO_CLASSES)[0]!r} не бывает")

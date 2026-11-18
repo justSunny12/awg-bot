@@ -1,40 +1,46 @@
-"""Конструкторы объектов ядра, которые договор называет только протоколом.
+"""Исполнения объектов ядра, которые модулям видны только протоколом, — в одном месте для тестов ядра.
 
-Договор ядра описывает очередь событий (`events.Events`), планировщик (`sched.Sched`) и настройки
-процесса (`conf.Conf` + `conf.Table`) протоколами; конструкторы называет только вход процесса
-(`agent/main.py`): `Events(kernel, clock=clock, strict=False)`, `Sched(engine(conf), conf)`,
-`Conf(paths.conf_root)`. Тесты ядра создают их здесь — в одном месте, по форме входа процесса;
-чего форма входа не называет (каталог очереди в тесте, порядок слоёв планировщику, объявления
-настройкам), передаётся ключевым аргументом с тем же смыслом, что у прежнего ядра.
+Очередь событий (`events.Events`), планировщик (`sched.Sched`) и настройки процесса (`conf.Conf` +
+`conf.Table`) модулям даны протоколами; создаёт их вход процесса классами ядра: `events.Queue`,
+`sched.Scheduler`, `conf.Files`. Что вход процесса называет им сверх конструктора (порядок слоёв
+и владельцев ключей планировщику, объявления настройкам), здесь передаётся теми же вызовами.
 """
 from __future__ import annotations
 
+import time
 from pathlib import Path
-from typing import Any, Callable, Sequence
+from typing import Any, Callable, Mapping, Sequence
 
-from awgbot.agent.kernel import conf as kconf
-from awgbot.agent.kernel import events as kevents
-from awgbot.agent.kernel import sched as ksched
 from awgbot.agent.kernel.clock import Clock
+from awgbot.agent.kernel.conf import Declared, Files
 from awgbot.agent.kernel.db import Kernel
+from awgbot.agent.kernel.events import Queue
+from awgbot.agent.kernel.sched import Engine, Scheduler
+from awgbot.proto.events_load import Catalog
 
 
-def queue(kernel: Kernel, clock: Clock, *, strict: bool = True, catalog: Any = None) -> Any:
-    """Очередь событий процесса над ядром; `catalog` — разобранный каталог (`events_load.parse`) теста."""
-    make: Callable[..., Any] = kevents.Events                       # type: ignore[assignment]
-    return make(kernel, clock=clock, strict=strict, catalog=catalog)
+def queue(kernel: Kernel, clock: Clock, *, strict: bool = True, catalog: Catalog | None = None,
+          owner: str = "") -> Queue:
+    """Очередь событий процесса над ядром; `catalog` — разобранный каталог теста (`events_load.parse_all`)."""
+    return Queue(kernel, clock=clock, strict=strict, catalog=catalog, owner=owner)
 
 
-def sched(engine: Any, conf: Any, *, order: Sequence[str]) -> Any:
-    """Планировщик над исполнителем расписания; `order` — порядок слоёв роли (для правила `wake`)."""
-    make: Callable[..., Any] = ksched.Sched                          # type: ignore[assignment]
-    return make(engine, conf, order=tuple(order))
+def sched(engine: Engine, conf: Any, *, order: Sequence[str], key_owners: Mapping[str, str] | None = None,
+          role: str = "", monotonic: Callable[[], float] = time.monotonic) -> Scheduler:
+    """Планировщик над исполнителем расписания; `order` — порядок слоёв роли (для правила `wake`),
+    `key_owners` — ключ настройки → модуль-владелец (правка ключа будит такты владельца)."""
+    s = Scheduler(engine, conf, role=role, monotonic=monotonic)
+    s.layers(order)
+    if key_owners:
+        s.key_owners(key_owners)
+    return s
 
 
-def conf(root: Path, declared: Sequence[Any]) -> Any:
+def conf(root: Path, declared: Sequence[Declared[object]]) -> Files:
     """Настройки процесса (`Conf` и `Table` — один объект) над каталогом части с объявлениями роли."""
-    make: Callable[..., Any] = kconf.Conf                            # type: ignore[assignment]
-    return make(root, declared)
+    files = Files(root)
+    files.declare(declared)
+    return files
 
 
 __all__ = ["conf", "queue", "sched"]

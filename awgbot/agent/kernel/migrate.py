@@ -233,8 +233,9 @@ def _one(kernel: Kernel, step: Step, schema: tuple[str, ...]) -> None:
 def run(kernel: Kernel, steps: Sequence[Step] = STEPS, *, schema: Sequence[str] = ()) -> int:
     """Довести базу до `latest()` (виды баз — шапка файла); ответ — сколько шагов исполнено. Отказ —
     `errors.MigrateError` и её наследники: база осталась как была, процесс не стартует. Пустая база —
-    ноль шагов: её схему создаёт `schema.create`. `schema` — операторы свежей схемы шагу, который
-    перестраивает таблицы (`Ctx.schema`)."""
+    ноль шагов, схему `run` не создаёт: её создаёт вызывающий (`schema.create(con, schema.collect(defs))`
+    в своей транзакции `Kernel.tx(immediate=True)`) — до или после `run`, номер схемы ставит `create`.
+    `schema` — операторы свежей схемы шагу, который перестраивает таблицы (`Ctx.schema`)."""
     con = kernel.conn()
     behind = _behind(con, steps)
     if not behind:

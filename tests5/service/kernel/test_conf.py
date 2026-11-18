@@ -101,3 +101,41 @@ def test_a_write_into_a_file_broken_by_hand_is_refused_and_leaves_the_file(root)
         c.put(STEP, 90)
     assert (root / "agent" / "health.yaml").read_text(encoding="utf-8") == broken, "файл человека переписан"
     assert c.get(STEP) == 60
+
+
+# ── что настройкам называет вход процесса и модуль settings ──────────────────
+
+def test_the_zone_is_asked_of_the_settings_module_at_every_read(root):
+    c = conf(root)
+    assert c.tz() == ""
+    zone = ["Europe/Moscow"]
+    c.zone_by(lambda: zone[0])
+    assert c.tz() == "Europe/Moscow"
+    zone[0] = "UTC+5"
+    assert c.tz() == "UTC+5", "пояс запомнен, а не спрошен"
+
+
+def test_listeners_of_the_owners_write_hear_its_key_and_a_failing_one_does_not_undo_it(root):
+    c = conf(root)
+    heard: list[str] = []
+
+    def bad(key: str) -> None:
+        raise RuntimeError("DUMMY")
+
+    c.on_put(bad)
+    c.on_put(heard.append)
+    c.put(STEP, 90)
+    assert heard == ["app.health.step"] and c.get(STEP) == 90, "отказ слушателя отменил запись или следующего"
+    c.accept({"app.health.step": 15})
+    assert heard == ["app.health.step"], "принятие значений названо слушателям своей записи"
+
+
+def test_quiet_hours_lie_in_the_agents_notifications_file():
+    """Тихие часы объявляет агент: файл — каталога агента, раздел — тот же, что был в файле показа."""
+    from awgbot.agent.kernel.conf import place
+    from awgbot.agent.notify.eventq.model import QUIET_END, QUIET_ON, QUIET_START
+    from awgbot.common import conflayout
+
+    for decl in (QUIET_ON, QUIET_START, QUIET_END):
+        assert place(decl) == ("agent/notifications.yaml", decl.key), f"{decl.key}: не там, где его объявили"
+        assert conflayout.locate(decl.key)[0] == decl.file

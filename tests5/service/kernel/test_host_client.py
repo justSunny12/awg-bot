@@ -77,9 +77,11 @@ def test_a_job_past_its_term_is_a_timeout_refusal_not_an_outcome():
     """Срок вышел — исход неизвестен (`timeout`), а не «не сделано»."""
     host = FakeHost()
     host.answer("job.wait", running())
+    ticks = iter(range(0, 10_000, 20))                          # каждое чтение часов — на 20 с позже
     with pytest.raises(HostRefused) as e:
-        wait(host, Started(JOB), 1)                             # type: ignore[arg-type]
+        wait(host, Started(JOB), 1, monotonic=lambda: float(next(ticks)))   # type: ignore[arg-type]
     assert e.value.refusal.code == "timeout" and e.value.refusal.op == "job.wait"
+    assert len(host.calls_of("job.wait")) < 10, "срок вышел, а опрос шёл дальше"
 
 
 def test_a_refusal_of_the_wait_is_passed_as_is():

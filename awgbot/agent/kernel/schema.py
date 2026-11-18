@@ -196,9 +196,10 @@ def create(con: sqlite3.Connection, tables: Sequence[Table]) -> None:
 
 
 def ensure(con: sqlite3.Connection, tables: Sequence[Table]) -> tuple[str, ...]:
-    """Чего нет — досоздать; ответ — имена досозданных. Транзакция — у вызывающего. По одному
-    оператору и по имени, а не `IF NOT EXISTS` в тексте: текст DDL остаётся тем, что попадёт в
-    `sqlite_master` и в снимок схемы, без служебных слов."""
+    """Чего нет — досоздать; ответ — имена досозданных таблиц и индексов по порядку операторов
+    (таблица, снятая вместе со своими индексами, досоздаётся с ними). Транзакция — у вызывающего.
+    По одному оператору и по имени, а не `IF NOT EXISTS` в тексте: текст DDL остаётся тем, что
+    попадёт в `sqlite_master` и в снимок схемы, без служебных слов."""
     have = {str(r[0]) for r in con.execute("SELECT name FROM sqlite_master WHERE type IN ('table', 'index')")}
     made: list[str] = []
     for table in tables:
@@ -238,9 +239,13 @@ def purge_histories(kernel: Kernel, tables: Sequence[History], years: int, *, cl
         total = 0
         while True:
             with kernel.tx() as cur:
-                cur.execute(f"DELETE FROM {one.table} WHERE rowid IN (SELECT rowid FROM {one.table} "
-                            f"WHERE {one.at} < ? LIMIT ?)", (cutoff, size))
-                n = int(cur.rowcount)
+                n = 0
+                # сначала чтение: оператор записи открыл бы транзакцию и коммит, даже не найдя строк, —
+                # и каждую ночь будил бы такты, ждущие записи «неизвестно кого»
+                if cur.execute(f"SELECT 1 FROM {one.table} WHERE {one.at} < ? LIMIT 1", (cutoff,)).fetchone():
+                    cur.execute(f"DELETE FROM {one.table} WHERE rowid IN (SELECT rowid FROM {one.table} "
+                                f"WHERE {one.at} < ? LIMIT ?)", (cutoff, size))
+                    n = int(cur.rowcount)
             total += n
             if n < size:
                 break

@@ -11,7 +11,8 @@ conflayout.py — раскладка настроек по каталогам ч
 
 Внутри файла части ключ лежит под тем же путём, что в прежнем файле: раздел `app.yaml`
 переезжает разделом (`routing.enabled` — в `agent/routing.yaml` тоже `routing.enabled`),
-файл бизнес-правил — файлом, а три файла показа — разделами одного `bot/display.yaml`.
+файл бизнес-правил — файлом, а файлы показа — разделами одного `bot/display.yaml`; тихие часы — разделом
+`agent/notifications.yaml`: их объявляет агент (ключи едут в копию настроек шлюза), исполняет бот.
 Раздел маршрутизации делится по ключам: РФ-доступ и списки — `agent/routing.yaml`,
 пробы шлюзов, переключение, линки, локальные сети и SMB в туннеле — `agent/gateways.yaml`.
 Пути хоста (`awg.conf_dir`, `routing.dnsmasq_*`, `gateway.conf_dir`, `gateway.unit`) пока
@@ -80,8 +81,9 @@ ROWS: Final[tuple[Row, ...]] = (
     ("updates", "", "agent/updates.yaml", ""),
     ("resource_alerts", "", "agent/resource_alerts.yaml", ""),
     ("email", "", "agent/mail.yaml", ""),
+    # тихие часы — у агента: объявляет `notify.eventq`, звук сообщения выбирает бот по его чтению
+    ("quiet_hours", "", "agent/notifications.yaml", "quiet_hours"),
     # показ — один файл бота, по разделу на прежний файл
-    ("quiet_hours", "", _DISPLAY, "quiet_hours"),
     ("notifications", "", _DISPLAY, "notifications"),
     ("bot_identity", "", _DISPLAY, "bot_identity"),
 )

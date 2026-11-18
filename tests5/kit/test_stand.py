@@ -74,7 +74,7 @@ def build(base, *, names: Names, hold):
         return None
 
     return Built(name="health", contract=Api, api=Ops(),
-                 jobs=(Job("health.sweep", OnDemand(), sweep, wake=("devices",)),),
+                 jobs=(Job("health.sweep", OnDemand(), sweep, wake=("identity",)),),     # identity ниже health
                  starts=(Start("health.hello", lambda: trace.append("hello"), after_listen=True),
                          Start("health.load", lambda: trace.append("load")))), trace
 
@@ -111,9 +111,9 @@ def test_start_steps_go_before_listen_then_after(tmp_path):
 
 def test_a_commit_of_the_neighbour_below_wakes_the_job_and_the_tick_runs_it(tmp_path):
     st, trace, _ = up(tmp_path)
-    st.commit_of("peers")
+    st.commit_of("settings")
     assert st.sched.woken() == ()
-    st.commit_of("devices")
+    st.commit_of("identity")
     assert st.sched.run_woken() == ("health.sweep",)
     assert trace == ["sweep:None"], "такт исполнен не от себя"
 

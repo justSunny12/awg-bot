@@ -33,7 +33,7 @@ from datetime import datetime, time, timedelta
 from typing import Callable, Final, Mapping, Sequence
 
 from awgbot.proto import events_load
-from awgbot.proto.events_load import Record, Resolved
+from awgbot.proto.events_load import Catalog, Record, Resolved, Signal as SignalRecord
 
 from ..clock import STORE_TZ, Clock
 from ..db import Commit, Kernel
@@ -64,12 +64,22 @@ Digest = tuple[To, Mapping[str, int], tuple[int, ...], int]
 
 
 class Queue:
-    """Очередь событий процесса агента. `owner` — имя модуля, под которым идут записи очереди;
-    `text` почтальона — простая форма события для письма (её даёт модуль подписчиков; без неё —
-    имя события)."""
+    """Очередь событий процесса агента — исполнение `events.Events`; один объект на процесс, его
+    создаёт вход процесса (`agent/main.py`) и отдаёт модулям `emitter`, модулю `notify.eventq` —
+    целиком.
+
+    Что обещано создающему:
+    - `clock` — часы ядра (не названы — настоящие); `strict` — режим прогона тестов (`Base.strict`):
+      событие и сигнал не по каталогу — `EmitError` на месте выпуска;
+    - `catalog` — разобранный каталог (`events_load.parse_all`): по нему сверяются события и сигналы;
+      не назван — каталог поставки. Тесты подставляют свой;
+    - `owner` — имя модуля, под которым очередь пишет свои строки (`Kernel.tx(owner=…)`): коммит
+      строки очереди будит такты, назвавшие этот модуль в `wake` (такт шлюза, пересылающий события
+      письмом, будится записью очереди). Вход процесса называет модуль подписчиков
+      (`notify.eventq`); пусто — строки очереди пишутся без владельца транзакции."""
 
     def __init__(self, kernel: Kernel, *, clock: Clock | None = None, strict: bool = False,
-                 catalog: Mapping[str, Record] | None = None, owner: str = "") -> None:
+                 catalog: Catalog | None = None, owner: str = "") -> None:
         self._kernel: Final = kernel
         self._outbox: Final = Outbox(kernel, owner)
         self._clock: Final = clock if clock is not None else Clock()
@@ -103,6 +113,10 @@ class Queue:
         self._acks[name] = ack
 
     def mail_by(self, mailer: Mailer, *, text: Callable[[Row], str] | None = None) -> None:
+        """Почтальон очереди (`Mailer.alert`): зовёт вход процесса один раз, до старта тактов. Ему
+        уходят письма по сроку эскалации, «сразу» и «всегда». `text(row)` — простая форма события
+        для письма: слов у ядра нет, их даёт модуль подписчиков; не названа — имя события с
+        вариантом. Без почтальона письма не уходят, отметка письма не ставится."""
         self._mailer = mailer
         if text is not None:
             self._text = text
@@ -113,7 +127,9 @@ class Queue:
 
     def wake_on(self, owners: Sequence[str]) -> None:
         """Коммит транзакции этих модулей — повод ожидания (`wait`): отметка «диалог открыт» могла
-        открыть придержанную строку. Имена называет сборка — ядро имён модулей не знает."""
+        открыть придержанную строку. Имена называет вход процесса (`identity`) до старта
+        слушателя — ядро имён модулей не знает; повторный вызов заменяет перечень. Коммит без
+        владельца (оператор всей базы) поводом не считается."""
         self._wake_on = frozenset(owners)
 
     def _committed(self, commit: Commit) -> None:
@@ -121,7 +137,10 @@ class Queue:
             self._ring.poke()
 
     def _records(self) -> Mapping[str, Record]:
-        return self._catalog if self._catalog is not None else events_load.catalog()
+        return self._catalog.events if self._catalog is not None else events_load.catalog()
+
+    def _signals(self) -> Mapping[str, SignalRecord]:
+        return self._catalog.signals if self._catalog is not None else events_load.signals()
 
     # ── выпуск ───────────────────────────────────────────────────────────────
 
@@ -133,7 +152,7 @@ class Queue:
 
     def signal(self, name: str, fields: Mapping[str, object] | None = None) -> None:
         data = dict(fields or {})
-        record = events_load.signals().get(name)
+        record = self._signals().get(name)
         problem = "name" if record is None else events_load.field_problem(record.fields, data)
         if problem:
             if self._strict:
@@ -254,6 +273,10 @@ class Queue:
     def waiting(self, channel: Channel, *, limit: int = PAGE, kinds: Sequence[str] = (),
                 digest: bool = True, held: Callable[[To], bool] | None = None,
                 ) -> tuple[tuple[Row, ...], tuple[Digest, ...]]:
+        if self._absent():
+            # интерфейса нет — ждущей очереди нет: строка с письмом «сразу», чьё письмо ещё не ушло,
+            # ждёт только такта писем, подписчику её не отдают
+            return (), ()
         now = self._clock.now()
         rows = [self._mark(r) for r in self._outbox.waiting(str(self._clock.moment(now)), kinds=kinds)]
         if held is not None:

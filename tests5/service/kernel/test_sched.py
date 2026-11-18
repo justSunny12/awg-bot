@@ -17,10 +17,11 @@ import pytest
 
 from awgbot.agent.kernel.db import Commit
 from awgbot.agent.kernel.errors import WriteHeld
-from awgbot.agent.kernel.sched import Every, Job, JobError, OnDemand
+from awgbot.agent.kernel.sched import (MIN_WAKE_GAP_S, Daily, Every, Job, JobError, OnDemand, Period, Scheduler,
+                                       own_jobs)
 from awgbot.agent.kernel.wiring import AssemblyError
 from awgbot.agent.roles import SERVER_ORDER
-from awgbot.agent.settings.model import KERNEL_SETTINGS
+from awgbot.agent.settings.model import GRACE_CRON_S, GRACE_INTERVAL_S, KERNEL_SETTINGS, MONITOR_MINUTES
 from awgbot.proto.errors import ApiError
 from tests5.kit import DictConf
 
@@ -54,7 +55,8 @@ class Writes:
 
 def make(*jobs: Job, writes: Writes | None = None):
     engine = Engine()
-    s = _make.sched(engine, DictConf(KERNEL_SETTINGS), order=SERVER_ORDER)
+    s = _make.sched(engine, DictConf(KERNEL_SETTINGS), order=SERVER_ORDER,
+                    key_owners={d.key: "settings" for d in KERNEL_SETTINGS})      # ключи ядра объявляет `settings`
     s.writes_by(writes or Writes())
     s.add_all(jobs)
     return s, engine
@@ -177,3 +179,117 @@ def test_a_change_of_a_module_setting_wakes_like_its_commit():
         assert woke.wait(timeout=10), "правка настройки нижнего не разбудила такт"
     finally:
         s.stop()
+
+
+# ── Timer: один на процесс ───────────────────────────────────────────────────
+
+def test_the_timer_refuses_only_a_job_that_is_not_registered():
+    s, _ = make(Job("traffic.poll", OnDemand(), lambda: None), Job("devices.sweep", OnDemand(), lambda: None))
+    timer = s.timer()
+    timer.wake("devices.sweep")                    # такт другого модуля: один Timer на процесс модуля не знает
+    timer.after("traffic.poll", 30)
+    timer.cancel("traffic.poll")
+    for ask in (lambda: timer.wake("traffic.nosuch"), lambda: timer.after("traffic.nosuch", 1),
+                lambda: timer.cancel("traffic.nosuch")):
+        with pytest.raises(JobError):
+            ask()
+
+
+# ── «разбудить такт»: поводы схлопываются ───────────────────────────────────
+
+class Mono:
+    """Монотонные часы теста."""
+
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def test_reasons_to_wake_within_the_gap_fold_into_one_run_after_it():
+    mono = Mono()
+    s = _make.sched(Engine(), DictConf(KERNEL_SETTINGS), order=SERVER_ORDER, monotonic=mono)
+    s.writes_by(Writes())
+    s.add_all([Job("traffic.sync", OnDemand(), lambda: None, wake=("devices",))])
+    commit = Commit("data", frozenset({"devices"}))
+    s.run_now("traffic.sync")                      # такт только что шёл
+    mono.now += 0.5
+    s.committed(commit)
+    s.committed(commit)
+    assert s.due() == {"traffic.sync": MIN_WAKE_GAP_S - 0.5}, "повод вскоре после запуска — не по истечении промежутка"
+    mono.now += 1.0
+    s.committed(commit)
+    assert s.due() == {"traffic.sync": MIN_WAKE_GAP_S - 1.5}, "новый повод отодвинул или удвоил ждущий запуск"
+
+
+def test_a_job_that_has_not_run_for_long_is_woken_at_once_and_once():
+    s = _make.sched(Engine(), DictConf(KERNEL_SETTINGS), order=SERVER_ORDER, monotonic=Mono())
+    s.add_all([Job("traffic.sync", OnDemand(), lambda: None, wake=("devices",))])
+    for _ in range(3):
+        s.committed(Commit("data", frozenset({"devices"})))
+    assert s.due() == {"traffic.sync": 0.0}, "такт, не шедший с начала процесса, ждёт промежутка или разбужен трижды"
+
+
+def test_counters_wake_only_jobs_that_asked_for_them_and_a_commit_without_owner_wakes_all():
+    s, _ = make(Job("traffic.sync", OnDemand(), lambda: None, wake=("devices",)),
+                Job("traffic.count", OnDemand(), lambda: None, wake=("devices",), wake_counters=True),
+                Job("traffic.idle", OnDemand(), lambda: None))
+    s.committed(Commit("counters", frozenset({"devices"})))
+    assert set(s.due()) == {"traffic.count"}
+    s.committed(Commit("data", frozenset()))
+    assert set(s.due()) == {"traffic.count", "traffic.sync"}, "запись неизвестно кого разбудила не всех с wake"
+
+
+def test_a_setting_of_another_module_does_not_wake():
+    s, _ = make(Job("traffic.sync", OnDemand(), lambda: None, wake=("devices",)))
+    s.setting_changed(["app.scheduler.monitor_minutes"])          # ключ `settings`, а такт ждёт `devices`
+    s.setting_changed(["nosuch.key"])                              # ключ без владельца
+    assert s.due() == {}
+
+
+# ── что планировщику называет вход процесса ──────────────────────────────────
+
+def test_jobs_of_the_monitor_period_go_in_layer_order_one_after_another():
+    ran: list[str] = []
+    jobs = [Job(f"{m}.watch", Period("monitor"), lambda m=m: ran.append(m)) for m in ("routing", "health", "peers")]
+    _, engine = make(*jobs)
+    monitor = [(fn, kw) for fn, trigger, kw in engine.added if kw.get("id") == "kernel.monitor"]
+    assert monitor and monitor[-1][1]["seconds"] == 180 and monitor[-1][1]["jitter"] >= 1, \
+        "период monitor не 3 мин со сдвигом"
+    monitor[-1][0]()
+    assert ran == ["health", "peers", "routing"], "такты периода не в порядке слоёв"
+
+
+def test_the_allowed_lateness_comes_from_the_settings_and_a_must_run_job_has_none():
+    conf = DictConf(KERNEL_SETTINGS, {"app.misfire_grace.interval_seconds": 30, "app.misfire_grace.cron_seconds": 900})
+    engine = Engine()
+    s = Scheduler(engine, conf, grace_every=GRACE_INTERVAL_S, grace_cron=GRACE_CRON_S, monitor=MONITOR_MINUTES)
+    s.add_all([Job("traffic.poll", Every(60), lambda: None), Job("backups.monthly", Daily(3), lambda: None),
+               Job("backups.copy", Daily(4), lambda: None, late="run")])
+    grace = {kw["id"]: kw["misfire_grace_time"] for _, _, kw in engine.added}
+    assert grace == {"traffic.poll": 30, "backups.monthly": 900, "backups.copy": None}
+
+
+def test_a_job_of_another_role_is_not_registered():
+    engine = Engine()
+    s = Scheduler(engine, DictConf(KERNEL_SETTINGS), role="gateway")
+    s.add_all([Job("traffic.poll", Every(60), lambda: None, roles=frozenset({"server"})),
+               Job("health.probe", Every(60), lambda: None)])
+    assert s.names == ("health.probe",)
+
+
+@pytest.mark.parametrize("histories, have", [(None, False), (lambda: 0, True)])
+def test_the_kernel_history_purge_is_there_only_when_the_entry_names_it(histories, have):
+    class Purge:
+        def purge(self, *a, **kw) -> int:
+            return 0
+
+        def escalate(self) -> int:
+            return 0
+
+    names = [j.name for j in own_jobs(Purge(), Purge(), Purge(), days=lambda: 30, histories=histories)]
+    assert ("kernel.history_purge" in names) is have
+    assert {"kernel.actions_purge", "kernel.idem_purge", "kernel.events_escalate", "kernel.events_purge"} <= set(names)
+    s, _ = make(*own_jobs(Purge(), Purge(), Purge(), days=lambda: 30, histories=histories))
+    assert set(s.names) == set(names), "свои такты ядра не проходят регистрацию"

@@ -149,8 +149,10 @@ class Task:
 
 
 class Timer(Protocol):
-    """Что модуль просит у планировщика о своих тактах (имя — только своего модуля, иначе
-    `JobError`)."""
+    """Что модуль просит у планировщика о своих тактах. Объект один на процесс (поле
+    `Base.timer` у всех модулей одно): чей модуль зовёт, он не знает и сверяет только, что такт с
+    таким именем зарегистрирован (`add_all`); нет такого — `JobError`. Что модуль называет только
+    свои такты, держит сторож архитектуры, а не планировщик."""
 
     def wake(self, name: str) -> None:
         """Исполнить такт сейчас, вне расписания; уже идёт — после него ещё один раз."""
@@ -164,8 +166,10 @@ class Timer(Protocol):
 
 
 class JobError(Exception):
-    """Такт не по договору — отказ регистрации (имя не «модуль.такт», сетевой без сдвига,
-    `wake` не ниже, имя чужого модуля в `Timer`). `why = "job"`."""
+    """Такт не по договору — отказ регистрации (имя не «модуль.такт», сетевой без сдвига, сдвиг
+    не меньше периода, расписание не по форме, имя занято) и просьба `Timer` о такте, которого
+    нет среди зарегистрированных. `wake`, называющий модуль не ниже, — отказ сборки
+    (`wiring.AssemblyError`), а не такта. `why = "job"`."""
 
     why = "job"
 
@@ -237,9 +241,22 @@ def problem(job: Job) -> str | None:
         return "сдвиг — не отрицательный"
     if job.network and job.jitter < 1:
         return "сетевой такт без случайного сдвига — строго периодический запрос выглядит маячком"
-    if module_of(job.name) in job.wake:
-        return "свой коммит такт не будит"
     return None
+
+
+def wake_problem(job: Job, order: Sequence[str]) -> str | None:
+    """Чем `wake` такта не по договору при порядке слоёв роли `order`; `None` — по договору. Свой
+    модуль — всегда отказ (свой коммит такт не будит); имя модуля, стоящего в роли не ниже модуля
+    такта, — отказ; модуля в роли нет — имя пропускается. Отказ — отказ сборки
+    (`wiring.AssemblyError`)."""
+    module = module_of(job.name)
+    if module in job.wake:
+        return f"свой коммит такт не будит: {module}"
+    if module == "kernel" or module not in order:
+        return None
+    rank = list(order).index(module)
+    above = [w for w in job.wake if w in order and list(order).index(w) >= rank]
+    return f"wake называет модуль не ниже: {above[0]}" if above else None
 
 
 def _when_problem(job: Job, when: When) -> str | None:
@@ -286,8 +303,10 @@ def own_jobs(actions: _Purge, idem: _IdemPurge, events: _Queue | None = None, *,
     историй модулей; с очередью событий — письма по сроку и её уборка. Уборки — отдельными тактами:
     сбой уборки одной таблицы не оставляет без уборки остальные. `days` — срок журнала действий из
     настроек, читается при каждом запуске. `histories` — уборка историй (её собирает вход процесса над
-    `schema.histories` и сроком `app.history.retention_years`). Такт писем только будит очередь: сроки,
-    отметку «письмо ушло» и повтор неушедшего письма решает она."""
+    `schema.purge_histories`, `schema.histories` и сроком `app.history.retention_years`): названа — есть
+    такт `kernel.history_purge`, нет — такта нет. Такт писем только будит очередь: сроки, отметку
+    «письмо ушло» и повтор неушедшего письма решает она. Зовёт вход процесса один раз; ответ — в
+    `add_all` вместе с тактами модулей."""
     def actions_purge() -> None:
         actions.purge(days(), batch=batch)
 
@@ -376,4 +395,5 @@ from .schedrun import Scheduler  # noqa: E402
 
 __all__ = ["Acts", "Daily", "Engine", "Every", "GRACE_DAILY_S", "GRACE_EVERY_S", "Job", "JobError",
            "MIN_WAKE_GAP_S", "Monthly", "OnDemand", "OnStart", "Period", "Sched", "Scheduler", "SkipLog",
-           "TASK_PAUSE_S", "TASK_STOP_S", "Task", "Timer", "Weekly", "When", "module_of", "own_jobs", "problem"]
+           "TASK_PAUSE_S", "TASK_STOP_S", "Task", "Timer", "Weekly", "When", "module_of", "own_jobs", "problem",
+           "wake_problem"]

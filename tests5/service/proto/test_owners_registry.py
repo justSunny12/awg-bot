@@ -17,8 +17,9 @@ from awgbot.proto import owners
 SHIPPED = tomllib.loads(owners.PATH.read_text(encoding="utf-8"))
 KINDS = ("db", "state", "stateprefix", "conf", "file", "sock", "unit", "nft", "iface", "netns", "user", "op",
          "tool", "retired")
-# владелец и элементы reads/writes — шапка реестра («модуль с частью впереди»; часть целиком — `core`, `bot`)
-OWNER_FORM = re.compile(r"(agent|core)(\.[a-z][a-z0-9_]*)+|core|bot|installer|tool\.[a-z][a-z0-9_]*|upgrade42")
+# владелец и элементы reads/writes — шапка реестра («модуль с частью впереди»; часть целиком — `core`, `bot`;
+# `external` — владелец юнита системы)
+OWNER_FORM = re.compile(r"(agent|core)(\.[a-z][a-z0-9_]*)+|core|bot|installer|tool\.[a-z][a-z0-9_]*|upgrade42|external")
 
 
 def test_the_shipped_registry_loads():
@@ -42,6 +43,9 @@ def test_every_owner_and_reader_is_of_a_form_of_the_header():
                     for who in [r.get("owner", "")] + list(r.get("reads", [])) + list(r.get("writes", []))
                     if who and not OWNER_FORM.fullmatch(who)})
     assert wrong == [], "владелец или читатель не по форме шапки"
+    foreign = sorted((kind, name) for kind, recs in SHIPPED.items() for name, r in recs.items()
+                     if isinstance(r, dict) and r.get("owner") == "external" and kind != "unit")
+    assert foreign == [], "владелец external не у юнита системы"
 
 
 def test_the_kernel_keeps_only_its_line_mark_and_the_boot_mark_is_healths():
@@ -67,6 +71,14 @@ reads = ["agent.peers", "bot"]
 jrn = "местное"
 backup = "out"
 replica = { pkg = "out", merge = "cur" }
+refs = { target_id = [{ table = "widgets", when = { purpose = "copy" } },
+                      { table = "gadgets", when = { purpose = "part" } }] }
+
+[db.gadgets]
+owner = "agent.health"
+jrn = "местное"
+backup = "out"
+replica = { pkg = "out", merge = "cur" }
 
 [state.st_health]
 owner = "agent.health"
@@ -74,7 +86,7 @@ keys = ["probe_at", "probe_N", "probe_seen_*"]
 replica = { probe_at = "in" }
 secret = ["probe_at"]
 
-[stateprefix."probe_"]
+[stateprefix."probe_seen_"]
 replica = "never"
 
 [conf."agent/health.yaml"]
@@ -95,6 +107,10 @@ reads = ["agent.health"]
 [unit."awg-probe.service"]
 owner = "upgrade42"
 reads = ["tool.probe"]
+
+[unit."dnsmasq.service"]
+owner = "external"
+reads = ["core.lan"]
 '''
 
 
@@ -118,9 +134,15 @@ def test_retired_keys_are_accepted_without_a_writer():
     (GOOD.replace('[state.st_health]', '[state.health]'), "таблица состояния не st_<модуль>"),
     (GOOD.replace('replica = "never"', 'replica = "always"'), "правило семейства не из перечня"),
     (GOOD.replace('part = "agent"', 'part = "agentx"'), "часть инструмента не из частей"),
+    (GOOD.replace('part = "agent"', 'part = "cli"'), "класс клиента — не часть поставки"),
+    (GOOD.replace('owner = "agent.settings"', 'owner = "external"'), "external не у юнита"),
+    (GOOD.replace('reads = ["core.lan"]', 'reads = ["external"]'), "external — не читатель"),
+    (GOOD.replace('{ table = "gadgets", when = { purpose = "part" } }', '"gadgets"'), "в перечне — не условная ссылка"),
+    (GOOD.replace('[stateprefix."probe_seen_"]', '[stateprefix."probe_"]'), "ключ в реплике у семейства «никогда»"),
     (GOOD.replace('clients = ["agent", "cli"]', 'clients = ["server"]'), "server — не класс клиента"),
     (GOOD.replace('[conf."agent/health.yaml"]', '[conf.""]'), "пустое имя ресурса"),
     (GOOD.replace('[db.widgets]\n', '[db.widgets]\nkeys = ["x"]\n'), "поле другого вида"),
+    (GOOD.replace('table = "gadgets"', 'table = "nosuch"'), "ссылка на таблицу вне реестра"),
     ("[db.widgets\nowner =", "не TOML"),
 ])
 def test_a_record_out_of_the_header_is_refused(text, what):

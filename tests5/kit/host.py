@@ -80,19 +80,19 @@ class FakeHost:
         self.closed = False
 
     # ── поверхность HostClient ───────────────────────────────────────────────
-    def of(self, module: str, api: type[T]) -> T:
+    def of(self, module: str, api: Callable[..., T]) -> T:
         want = core_api(module)
         if api is not want:
             raise AssertionError(f"of({module!r}, …): договор не того модуля службы хоста — "
-                                 f"{api.__module__}.{api.__qualname__}")
-        side: Any = _Side(self, module, api, waiting=False)
+                                 f"{getattr(api, '__module__', '?')}.{getattr(api, '__qualname__', api)}")
+        side: Any = _Side(self, module, want, waiting=False)
         return side                                # type: ignore[no-any-return]
 
-    def waiting(self, module: str, api: type[T]) -> T:
+    def waiting(self, module: str, api: Callable[..., T]) -> T:
         want = core_api(module)
         if api is not want:
             raise AssertionError(f"waiting({module!r}, …): договор не того модуля службы хоста")
-        side: Any = _Side(self, module, api, waiting=True)
+        side: Any = _Side(self, module, want, waiting=True)
         return side                                # type: ignore[no-any-return]
 
     def close(self) -> None:

@@ -103,7 +103,7 @@ class World:
     def __init__(self, tmp_path, *, strict: bool = True) -> None:
         self.kernel = kernel_db(tmp_path / "a.db")
         self.clock = FakeClock()
-        self.q = _make.queue(self.kernel, self.clock.clock, strict=strict, catalog=events_load.parse(CATALOG))
+        self.q = _make.queue(self.kernel, self.clock.clock, strict=strict, catalog=events_load.parse_all(CATALOG))
         self.ev = self.q.emitter
         self.letters: list[str] = []
 
@@ -387,3 +387,63 @@ def test_the_waiting_count_skips_the_lapsed_and_the_other_roles(w):
     assert w.q.waiting_count() == 2
     w.clock.shift(hours=2, minutes=1)
     assert w.q.waiting_count() == 1, "вышедшее по сроку или чужой роли — в счёте"
+
+
+# ── что очереди называет вход процесса ───────────────────────────────────────
+
+def _write_as(kernel, owner: str) -> None:
+    with kernel.tx(owner=owner):
+        kernel.conn().execute("INSERT INTO action_log (at, actor, op, target, outcome, req) "
+                              "VALUES ('', 'cli:root', 'x.y', '', 'ok', '')")
+
+
+def test_rows_of_the_queue_are_committed_under_the_owner_it_was_given(tmp_path):
+    """Строки очереди пишутся под модулем, названным при создании: такт, ждущий записей очереди, будится."""
+    kernel = kernel_db(tmp_path / "a.db")
+    try:
+        heard: list[frozenset[str]] = []
+        kernel.on_commit(lambda c: heard.append(c.owners))
+        q = _make.queue(kernel, FakeClock().clock, catalog=events_load.parse_all(CATALOG), owner="notify.eventq")
+        q.emitter.emit("evt_health_note", "", {"n": 1})
+        assert heard == [frozenset({"notify.eventq"})], "коммит строки очереди не назвал её владельца"
+    finally:
+        kernel.close()
+
+
+def test_a_commit_of_a_named_module_is_a_reason_for_the_wait_and_others_are_not(w):
+    w.q.wake_on(["identity"])
+    w.q.wait(0)                                    # отсчёт поводов этого потока — с этого места
+    _write_as(w.kernel, "devices")
+    _write_as(w.kernel, "")
+    assert w.q.wait(0) is False, "коммит чужого модуля или без владельца разбудил ожидание"
+    _write_as(w.kernel, "identity")
+    assert w.q.wait(0) is True, "коммит модуля, названного входом процесса, — не повод"
+
+
+def test_the_letter_is_written_by_the_text_given_with_the_mailer(w):
+    texts: list[str] = []
+
+    class Mailer:
+        def alert(self, text: str, queued_at: str, nobot: bool) -> bool:
+            texts.append(text)
+            return True
+
+    w.q.mail_by(Mailer(), text=lambda row: f"слово:{row.kind}")
+    w.q.own_channel_by(lambda: False, absent=lambda: True)
+    w.ev.emit("evt_health_alarm", "", {"n": 1})
+    assert texts == ["слово:evt_health_alarm"], "письмо написано не словами, данными входом процесса"
+
+
+def test_without_a_mailer_no_letter_goes_and_no_mark_is_put(w):
+    alarm, = w.ev.emit("evt_health_alarm", "", {"n": 1})
+    w.clock.shift(minutes=20)
+    assert w.q.escalate() == 0
+    row, = w.q.pending()
+    assert row.seq == alarm and not row.mailed, "отметка письма без почтальона"
+
+
+def test_signals_are_checked_by_the_catalog_the_queue_was_given(w):
+    w.ev.signal("sig_health_changed", {"keys": ["a"]})
+    with pytest.raises(EmitError):
+        w.ev.signal("sig_settings_changed", {"keys": ["a"]})       # есть в поставке, нет в каталоге очереди
+    assert [s.name for s in w.q.signals(0)] == ["sig_health_changed"]

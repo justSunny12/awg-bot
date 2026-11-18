@@ -82,6 +82,54 @@ def test_ensure_adds_only_what_is_missing(tmp_path):
     schema.create(con, tables)
     con.execute("DROP TABLE participants")
     con.commit()
-    assert schema.ensure(con, tables) == ("participants",)
+    assert schema.ensure(con, tables) == ("participants", "participants_name"), \
+        "снятая таблица не досоздана со своим индексом"
     assert schema.ensure(con, tables) == (), "повторная досборка что-то пересоздала"
     con.close()
+
+
+# ── уборка историй ───────────────────────────────────────────────────────────
+
+@pytest.fixture
+def hist(tmp_path):
+    from awgbot.agent.kernel.db import Kernel
+    from tests5.kit import FakeClock
+
+    con = sqlite3.connect(tmp_path / "h.db")
+    con.execute("CREATE TABLE toy_histories (id INTEGER PRIMARY KEY, archived_at TEXT)")
+    clock = FakeClock()
+    for at in ("2024-12-01T00:00:00+03:00", "2025-01-15T11:59:59+03:00", "2025-01-15T12:00:01+03:00",
+               "2026-01-01T00:00:00+03:00"):
+        con.execute("INSERT INTO toy_histories (archived_at) VALUES (?)", (at,))
+    con.commit()
+    con.close()
+    kernel = Kernel(tmp_path / "h.db")
+    yield kernel, clock
+    kernel.close()
+
+
+def left(kernel) -> list[str]:
+    return [r[0] for r in kernel.conn().execute("SELECT archived_at FROM toy_histories ORDER BY id")]
+
+
+def test_history_rows_older_than_the_term_go_in_batches_and_the_rest_stays(hist):
+    kernel, clock = hist
+    got = schema.purge_histories(kernel, [History("toy_histories", "archived_at")], 1, clock=clock.clock, batch=1)
+    assert got == {"toy_histories": 2}
+    assert left(kernel) == ["2025-01-15T12:00:01+03:00", "2026-01-01T00:00:00+03:00"], "срок посчитан не по календарю"
+
+
+def test_a_term_under_a_year_purges_nothing_and_nothing_to_purge_commits_nothing(hist):
+    kernel, clock = hist
+    heard: list[object] = []
+    kernel.on_commit(heard.append)
+    assert schema.purge_histories(kernel, [History("toy_histories", "archived_at")], 0, clock=clock.clock) == {}
+    assert len(left(kernel)) == 4, "срок меньше года стёр историю"
+    schema.purge_histories(kernel, [History("toy_histories", "archived_at")], 5, clock=clock.clock)
+    assert heard == [], "уборка, которой нечего убрать, закоммитила пустое и разбудила такты"
+
+
+def test_a_history_name_out_of_form_is_refused(hist):
+    kernel, clock = hist
+    with pytest.raises(ValueError):
+        schema.purge_histories(kernel, [History("toy; DROP", "archived_at")], 1, clock=clock.clock)

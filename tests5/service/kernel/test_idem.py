@@ -1,0 +1,123 @@
+"""Исходы действий под ключом идемпотентности в базе (`kernel/idem.py`).
+
+Цена ошибки: повторное нажатие после перезапуска агента исполняет действие второй раз (второе
+устройство, второе списание); действие, прерванное перезапуском посреди хода, повторяется вслепую;
+другой запрос под тем же ключом получает чужой исход; хранилище растёт без предела по воле клиента
+или вытесняет то, что сейчас исполняется.
+"""
+from __future__ import annotations
+
+import pytest
+
+from awgbot.agent.kernel.db import COUNTERS
+from awgbot.agent.kernel.idem import INTERRUPTED, DbIdem
+from awgbot.proto.errors import ApiError
+from awgbot.proto.idem import Outcome
+from tests5.kit import kernel_db
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = 1_800_000_000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+@pytest.fixture
+def k(tmp_path):
+    kernel = kernel_db(tmp_path / "a.db")
+    yield kernel
+    kernel.close()
+
+
+def test_a_finished_outcome_is_given_to_the_repeat_instead_of_running_again(k):
+    store = DbIdem(k)
+    assert store.begin("telegram", "K1", "p") is None
+    store.finish("telegram", "K1", Outcome(result={"id": 3}))
+    assert store.begin("telegram", "K1", "p") == Outcome(result={"id": 3})
+    store.finish("telegram", "K2", Outcome())                       # не занятый ключ исход не пишет
+    assert store.begin("telegram", "K2", "p") is None
+
+
+def test_the_outcome_survives_a_restart_of_the_process(k):
+    before = DbIdem(k)
+    before.begin("cli", "K1", "p")
+    before.finish("cli", "K1", Outcome(error=("conflict", {"why": "name"})))
+    assert DbIdem(k).begin("cli", "K1", "p") == Outcome(error=("conflict", {"why": "name"}))
+
+
+def test_a_run_left_by_the_previous_process_is_interrupted_not_repeated(k):
+    DbIdem(k).begin("cli", "K1", "p")                               # процесс умер посреди действия
+    after = DbIdem(k)
+    want = Outcome(error=("failed", {"why": INTERRUPTED}))
+    assert after.begin("cli", "K1", "p") == want
+    assert after.begin("cli", "K1", "p") == want, "прерванное после первого повтора исполнено вслепую"
+
+
+def test_an_own_run_in_progress_is_busy_and_another_request_under_the_key_is_a_conflict(k):
+    store = DbIdem(k)
+    store.begin("cli", "K1", "p")
+    with pytest.raises(ApiError) as e:
+        store.begin("cli", "K1", "p")
+    assert e.value.name == "busy"
+    with pytest.raises(ApiError) as e:
+        store.begin("cli", "K1", "другой запрос")
+    assert e.value.name == "conflict"
+
+
+def test_keys_of_different_scopes_do_not_meet(k):
+    store = DbIdem(k)
+    store.begin("telegram", "K1", "p")
+    store.finish("telegram", "K1", Outcome(result=1))
+    assert store.begin("cli", "K1", "p") is None
+
+
+def test_drop_frees_only_an_own_running_key(k):
+    store = DbIdem(k)
+    store.begin("cli", "K1", "p")
+    store.drop("cli", "K1")
+    assert store.begin("cli", "K1", "p") is None, "ключ несостоявшегося действия не освобождён"
+    store.finish("cli", "K1", Outcome(result=1))
+    store.drop("cli", "K1")
+    assert store.begin("cli", "K1", "p") == Outcome(result=1), "завершённый исход стёрт"
+
+
+def test_an_expired_key_is_forgotten_and_purged_but_an_own_run_stays(k):
+    clock = Clock()
+    store = DbIdem(k, clock=clock, ttl=60)
+    store.begin("cli", "DONE", "p")
+    store.finish("cli", "DONE", Outcome(result=1))
+    store.begin("cli", "RUN", "p")
+    clock.now += 61
+    assert store.purge(batch=1) == 1, "истёкший не убран или убрана своя исполняющаяся"
+    assert store.begin("cli", "DONE", "p") is None, "истёкший ключ всё ещё держит исход"
+    with pytest.raises(ApiError):
+        store.begin("cli", "RUN", "p")                              # своя исполняющаяся не истекает
+
+
+def test_a_full_scope_evicts_the_oldest_finished_and_never_a_running_one(k):
+    clock = Clock()
+    store = DbIdem(k, clock=clock, limit=4, check_every=1)
+    for n in range(4):
+        clock.now += 1
+        store.begin("cli", f"D{n}", "p")
+        store.finish("cli", f"D{n}", Outcome(result=n))
+    clock.now += 1
+    assert store.begin("cli", "NEW", "p") is None
+    assert store.begin("cli", "D0", "p") is None, "старейший завершённый не вытеснен"
+    full = DbIdem(k, clock=clock, limit=2, check_every=1)
+    full.begin("telegram", "R1", "p")
+    full.begin("telegram", "R2", "p")
+    with pytest.raises(ApiError) as e:
+        full.begin("telegram", "R3", "p")
+    assert (e.value.name, e.value.data.get("why")) == ("busy", "in_flight"), "исполняющиеся вытеснены"
+
+
+def test_writes_of_the_store_are_counters_not_data(k):
+    kinds: list[str] = []
+    k.on_commit(lambda c: kinds.append(c.kind))
+    store = DbIdem(k)
+    store.begin("cli", "K1", "p")
+    store.finish("cli", "K1", Outcome(result=1))
+    assert kinds and set(kinds) == {COUNTERS}, "служебная запись будит ждущих данных"

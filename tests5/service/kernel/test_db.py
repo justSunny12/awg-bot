@@ -109,11 +109,16 @@ def test_the_kind_is_counters_only_when_noted_after_the_writes(k):
         k.note(COUNTERS)
         put(k, "b")
     with k.tx():
-        put(k, "c")
         with k.tx():
-            put(k, "d")
+            put(k, "c")
             k.note(COUNTERS)
-    assert [c.kind for c in got] == [COUNTERS, DATA, DATA], "вид транзакции посчитан не так"
+        put(k, "d")                                # вложенный уровень отметил, внешний писал после
+    with k.tx():
+        put(k, "e")
+        with k.tx():
+            put(k, "f")
+            k.note(COUNTERS)                       # после отметки ничего не писали — счётчики
+    assert [c.kind for c in got] == [COUNTERS, DATA, DATA, COUNTERS], "вид транзакции посчитан не так"
 
 
 def test_the_commit_names_the_modules_whose_frames_wrote(k):

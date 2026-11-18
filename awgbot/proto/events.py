@@ -557,8 +557,9 @@ CATALOG: Final[Mapping[str, tuple[str, ...]]] = {
 
 
 def problem(kind: str, variant: str = "") -> str | None:
-    """Чем пара не из каталога: `kind` — имени нет, `variant` — у имени нет такого
-    варианта; `None` — пара из каталога."""
+    """Чем пара не из каталога: `kind` — имени события нет, `variant` — у имени нет такого
+    варианта; `None` — пара из каталога. Сигнал (`sig_*`) парой события не называется — для
+    него `kind`: его имя — константа этого файла, проверка выпуска — у очереди событий."""
     variants = CATALOG.get(kind)
     if variants is None:
         return "kind"
