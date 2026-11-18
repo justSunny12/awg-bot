@@ -1,0 +1,141 @@
+"""`iface.conf_wait`: длинное чтение «жди правки конфига» — `ConfChange{rev, foreign, known}`.
+
+`foreign` — конфиг мог измениться не операцией службы хоста; `known` — служба хоста знает свои
+записи с отметки `seen` (она выдала её в этой жизни процесса). Своя запись и пересборка —
+`foreign=False`; правка мимо службы хоста при известной отметке — `foreign` и `known`;
+`seen=None` и отметка до перезапуска — `foreign` без `known`.
+
+Цена ошибки: своя запись, принятая за ручную правку, — администратор получает «конфиг правили
+руками» после каждого нового устройства; ручная правка, не замеченная, — стёртый руками пир
+устройства не возвращается и пользователь без VPN; отметка до перезапуска, принятая за
+известную, — сверка после перезапуска службы хоста не проходит ни разу.
+"""
+from __future__ import annotations
+
+import time
+
+from awgbot.core.iface.model import WATCH_MAX
+
+from tests5.core.iface import _make as mk
+from tests5.kit.core import outcome
+
+CONF = f"{mk.AWG_DIR}/awg0.conf"
+
+
+def _server(core_system):
+    return mk.server(core_system, peers=[(mk.key(1), mk.PSK, "192.0.2.2/32")])
+
+
+def _first(agent):
+    got = agent.call("iface.conf_wait", iface="awg0", seen=None, seconds=1)
+    assert (got.foreign, got.known) == (True, False), f"«ещё не видел» — сверка один раз без правки: {got}"
+    return got.rev
+
+
+def test_first_look_answers_at_once_with_foreign_but_not_known(core_system, core_as):
+    _server(core_system)
+    started = time.monotonic()
+    _first(core_as("agent"))
+    assert time.monotonic() - started < WATCH_MAX - 2, "seen=None ждёт правки, а должен ответить сразу"
+
+
+def test_an_own_write_is_known_and_not_foreign(core_system, core_as):
+    _server(core_system)
+    agent = core_as("agent")
+    rev = _first(agent)
+    agent.call("iface.peer_put", iface="awg0", peer=mk.peer(2, "192.0.2.3/32"))
+    got = agent.call("iface.conf_wait", iface="awg0", seen=rev, seconds=WATCH_MAX)
+    assert got.rev != rev and (got.foreign, got.known) == (False, True), got
+
+
+def test_a_hand_edit_is_foreign_and_known(core_system, core_as):
+    _server(core_system)
+    agent = core_as("agent")
+    rev = _first(agent)
+    core_system.file(CONF, mk.conf(core_system) + "\n# правка человека\n", 0o600)
+    got = agent.call("iface.conf_wait", iface="awg0", seen=rev, seconds=WATCH_MAX)
+    assert got.rev != rev and (got.foreign, got.known) == (True, True), got
+
+
+def test_a_hand_edit_of_one_key_value_is_seen_too(core_system, core_as):
+    _server(core_system)
+    agent = core_as("agent")
+    rev = _first(agent)
+    core_system.file(CONF, mk.conf(core_system).replace(mk.PSK, mk.priv(0x23)), 0o600)
+    got = agent.call("iface.conf_wait", iface="awg0", seen=rev, seconds=WATCH_MAX)
+    assert got.rev != rev and got.foreign, "отметка не по файлу целиком: правка ключа не видна"
+
+
+def test_without_an_edit_the_wait_ends_by_its_term_with_the_same_mark(core_system, core_as):
+    """Единственный тест, ждущий срок целиком: `seconds` — не меньше секунды по договору."""
+    _server(core_system)
+    agent = core_as("agent")
+    rev = _first(agent)
+    started = time.monotonic()
+    got = agent.call("iface.conf_wait", iface="awg0", seen=rev, seconds=1)
+    assert time.monotonic() - started >= 0.9, "срок ожидания не выдержан"
+    assert got.rev == rev and not got.foreign, got
+
+
+def test_an_edit_during_the_wait_wakes_it_before_the_term(core_system, core_as):
+    """Ожидание будит событие каталога (и страховочная сверка), а не конец срока."""
+    import threading
+    _server(core_system)
+    agent = core_as("agent")
+    rev = _first(agent)
+    box = {}
+
+    def wait():
+        box["got"] = agent.call("iface.conf_wait", iface="awg0", seen=rev, seconds=WATCH_MAX)
+        box["at"] = time.monotonic()
+    t = threading.Thread(target=wait)
+    t.start()
+    edited_at = time.monotonic()
+    core_system.file(CONF, mk.conf(core_system) + "\n# правка во время ожидания\n", 0o600)
+    t.join(WATCH_MAX + 30)
+    got = box["got"]
+    assert got.rev != rev and (got.foreign, got.known) == (True, True), got
+    assert box["at"] - edited_at < WATCH_MAX - 1, "правка не разбудила ожидание — ответ пришёл по сроку"
+
+
+def test_a_file_erased_by_hand_with_a_model_is_a_foreign_edit(core_system, core_as):
+    _server(core_system)
+    agent = core_as("agent")
+    rev = _first(agent)
+    core_system.remove(CONF)
+    got = agent.call("iface.conf_wait", iface="awg0", seen=rev, seconds=WATCH_MAX)
+    assert got.rev != rev and got.foreign, got
+
+
+def test_an_interface_with_neither_config_nor_model_is_invalid_unknown(core_system, core_as):
+    mk.Kernel(core_system)
+    err = core_as("agent").refused("iface.conf_wait", iface="awg0", seen=None, seconds=1)
+    outcome.assert_refusal(err, "invalid", "unknown")
+
+
+def test_a_rebuild_before_restart_is_an_own_write(core_system, core_as):
+    """Пересборка — своя запись: перезапуск интерфейса поверх ручной правки не даёт второго
+    «правили руками»."""
+    _server(core_system)
+    agent = core_as("agent")
+    rev = _first(agent)
+    core_system.file(CONF, mk.conf(core_system) + "\n# правка\n", 0o600)
+    got = agent.call("iface.conf_wait", iface="awg0", seen=rev, seconds=WATCH_MAX)
+    agent.call("iface.restart", iface="awg0")
+    again = agent.call("iface.conf_wait", iface="awg0", seen=got.rev, seconds=WATCH_MAX)
+    assert again.rev != got.rev and (again.foreign, again.known) == (False, True), again
+
+
+def test_a_mark_from_before_a_service_restart_is_foreign_but_not_known(core_system, core_env):
+    _server(core_system)
+    first, agent = mk.start(core_env)
+    try:
+        rev = _first(agent)
+    finally:
+        first.close()
+    second, agent2 = mk.start(core_env)
+    try:
+        got = agent2.call("iface.conf_wait", iface="awg0", seen=rev, seconds=1)
+        assert (got.foreign, got.known) == (True, False), f"своих записей до перезапуска служба хоста не знает: {got}"
+    finally:
+        second.close()
