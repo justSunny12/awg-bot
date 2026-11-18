@@ -6,11 +6,14 @@
 Здесь — основание такого класса: держит ядро и отдаёт транзакцию и
 соединение. Логики в нём нет и появляться не должно: запросы — у модуля.
 
+Транзакции хранилища идут под именем его модуля (`module`): ядро отдаёт имя подписчикам
+коммита (`Commit.owners`), и такты верхних модулей, назвавшие этот модуль в `wake`, будятся.
+
 Хранилище модуля берёт основание композицией, не наследованием:
 
     class Store:
         def __init__(self, kernel: Kernel) -> None:
-            self._db = storebase.Store(kernel)
+            self._db = storebase.Store(kernel, module="slots")
 
         def get(self, id: int) -> Row | None:
             return self._db.conn().execute("SELECT … FROM своя_таблица WHERE id = ?", (id,)).fetchone()
@@ -26,13 +29,15 @@ from .db import Kernel
 class Store:
     """Ядро глазами хранилища: транзакция и соединение потока."""
 
-    def __init__(self, kernel: Kernel) -> None:
+    def __init__(self, kernel: Kernel, *, module: str = "") -> None:
+        """`module` — имя модуля на проводе («slots», «notify.mail»); пусто — оператор всей базы."""
         self._kernel: Final = kernel
+        self._module: Final = module
 
     def tx(self, *, immediate: bool = False) -> ContextManager[sqlite3.Cursor]:
-        """Транзакция ядра (вложенная — часть внешней); `immediate` — замок
+        """Транзакция ядра под именем модуля (вложенная — часть внешней); `immediate` — замок
         записи с первой строки, для «прочитал — решил — записал»."""
-        return self._kernel.tx(immediate=immediate)
+        return self._kernel.tx(immediate=immediate, owner=self._module)
 
     def conn(self) -> sqlite3.Connection:
         """Соединение потока: внутри транзакции — её соединение."""

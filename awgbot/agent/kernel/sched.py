@@ -31,7 +31,11 @@
 """
 from __future__ import annotations
 
+import inspect
+import logging
+import re
 import threading
+import time
 from dataclasses import dataclass
 from typing import Any, Callable, Final, Literal, Protocol, Sequence
 
@@ -204,6 +208,172 @@ class Sched(Protocol):
 # до 3 600 с), `kernel.events_escalate` (60 с + до 10 с; письма по сроку, снятие вышедших по сроку строк),
 # `kernel.events_purge` (суточный). Их настройки объявляет `settings` (ядро договоров не импортирует).
 
+
+# ── исполнение ───────────────────────────────────────────────────────────────
+
+log = logging.getLogger("awgbot.kernel.sched")
+
+_NAME: Final = re.compile(r"[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+")
+MONITOR_JITTER: Final = 0.2                 # сдвиг периода `monitor` — доля периода
+CLEANUP_HOUR: Final = 3                     # уборки ядра — ночью
+CLEANUP_JITTER_S: Final = 3600              # и не в одну и ту же минуту каждую ночь
+ESCALATE_EVERY_S: Final = 60                # как часто будить очередь событий ради писем по сроку
+ESCALATE_JITTER_S: Final = 10               # такты установок — не в одну секунду
+MONITOR_ID: Final = "kernel.monitor"        # одно задание исполнителя на все такты периода `monitor`
+
+
+def module_of(name: str) -> str:
+    """Модуль такта: имя без последнего сегмента («gw.mon.push» → «gw.mon»)."""
+    return name.rpartition(".")[0]
+
+
+def problem(job: Job) -> str | None:
+    """Чем такт не по договору; `None` — по договору (расписание-функцию проверяет регистрация)."""
+    if _NAME.fullmatch(job.name) is None:
+        return "имя — «модуль.такт» строчной латиницей"
+    if not callable(job.run) or inspect.iscoroutinefunction(job.run) or inspect.isgeneratorfunction(job.run):
+        return "такт — обычная функция: планировщик исполняет её в потоке"
+    if job.jitter < 0:
+        return "сдвиг — не отрицательный"
+    if job.network and job.jitter < 1:
+        return "сетевой такт без случайного сдвига — строго периодический запрос выглядит маячком"
+    if module_of(job.name) in job.wake:
+        return "свой коммит такт не будит"
+    return None
+
+
+def _when_problem(job: Job, when: When) -> str | None:
+    if isinstance(when, Every):
+        if when.seconds < 1:
+            return "период — не меньше секунды"
+        if job.jitter >= when.seconds:
+            return "сдвиг не меньше периода — запуски наезжали бы друг на друга"
+    elif isinstance(when, (Daily, Weekly, Monthly)):
+        if not (0 <= when.hour <= 23 and 0 <= when.minute <= 59):
+            return "время суток — час 0…23 и минута 0…59"
+        if isinstance(when, Weekly) and not 0 <= when.weekday <= 6:
+            return "день недели — 0…6"
+        if isinstance(when, Monthly) and not 1 <= when.day <= 28:
+            return "день месяца — 1…28"
+    elif isinstance(when, OnStart):
+        if when.delay < 0:
+            return "задержка — не отрицательная"
+    elif not isinstance(when, (OnDemand, Period)):
+        return "расписание — Every, Daily, Weekly, Monthly, OnStart, OnDemand или Period"
+    return None
+
+
+# ── свои такты ядра ──────────────────────────────────────────────────────────
+
+class _Queue(Protocol):
+    def escalate(self) -> int: ...
+
+    def purge(self) -> int: ...
+
+
+class _Purge(Protocol):
+    def purge(self, days: int, *, batch: int = ...) -> object: ...
+
+
+class _IdemPurge(Protocol):
+    def purge(self, *, batch: int = ...) -> int: ...
+
+
+def own_jobs(actions: _Purge, idem: _IdemPurge, events: _Queue | None = None, *,
+             days: Callable[[], int], histories: Callable[[], int] | None = None,
+             batch: int = 500, hour: int = CLEANUP_HOUR) -> tuple[Job, ...]:
+    """Свои такты ядра: ночная уборка журнала действий, исходов действий и (при `histories`) таблиц
+    историй модулей; с очередью событий — письма по сроку и её уборка. Уборки — отдельными тактами:
+    сбой уборки одной таблицы не оставляет без уборки остальные. `days` — срок журнала действий из
+    настроек, читается при каждом запуске. `histories` — уборка историй (её собирает вход процесса над
+    `schema.histories` и сроком `app.history.retention_years`). Такт писем только будит очередь: сроки,
+    отметку «письмо ушло» и повтор неушедшего письма решает она."""
+    def actions_purge() -> None:
+        actions.purge(days(), batch=batch)
+
+    def idem_purge() -> None:
+        idem.purge(batch=batch)
+
+    jobs = [Job("kernel.actions_purge", Daily(hour), _none(actions_purge), jitter=CLEANUP_JITTER_S),
+            Job("kernel.idem_purge", Daily(hour), _none(idem_purge), jitter=CLEANUP_JITTER_S)]
+    if histories is not None:
+        purge_histories = histories
+        jobs.append(Job("kernel.history_purge", Daily(hour), _none(lambda: purge_histories()),
+                        jitter=CLEANUP_JITTER_S))
+    if events is not None:
+        queue = events
+
+        def events_escalate() -> None:
+            sent = queue.escalate()
+            if sent:
+                log.info("такт kernel.events_escalate: писем по неподтверждённым событиям — %d", sent)
+
+        jobs += [Job("kernel.events_escalate", Every(ESCALATE_EVERY_S), _none(events_escalate),
+                     jitter=ESCALATE_JITTER_S),
+                 Job("kernel.events_purge", Daily(hour), _none(lambda: queue.purge()), jitter=CLEANUP_JITTER_S)]
+    return tuple(jobs)
+
+
+def _none(fn: Callable[[], object]) -> Callable[[], Moment | None]:
+    def run() -> Moment | None:
+        fn()
+        return None
+    return run
+
+
+# ── пропуск запуска исполнителем ─────────────────────────────────────────────
+
+# дословно строка APScheduler 3.x (BaseScheduler._process_jobs); сверяет тест
+SKIP_FMT: Final = 'Execution of job "%s" skipped: maximum number of running instances reached (%d)'
+SKIP_EVERY_S: Final = 60.0
+
+
+class SkipLog:
+    """Журнал исполнителя расписания: пропуск запуска, пока прошлый ещё идёт, — строкой не чаще раза
+    в минуту на задание с числом пропусков, а не строкой на каждый пропуск (задание с тактом в 3 с,
+    застрявшее на медленном DNS, иначе давало строку каждые 3 с). Прочие строки — журналу `base` как
+    есть. Вход процесса отдаёт его исполнителю журналом и слушателем «запуск принят» (`submitted`)."""
+
+    def __init__(self, base: logging.Logger, *, every: float = SKIP_EVERY_S,
+                 clock: Callable[[], float] = time.monotonic) -> None:
+        self._base, self._every, self._clock = base, float(every), clock
+        self._seen: dict[str, list[Any]] = {}        # задание → [имя, момент последней строки, пропусков после неё]
+
+    def warning(self, msg: object, *args: Any, **kwargs: Any) -> None:
+        if msg == SKIP_FMT and args:
+            self._skip(args[0])
+            return
+        self._base.warning(msg, *args, **kwargs)
+
+    def _skip(self, job: Any) -> None:
+        key = str(getattr(job, "id", "") or job)
+        now = self._clock()
+        seen = self._seen.get(key)
+        if seen is None:
+            name = str(getattr(job, "name", "") or key)
+            self._seen[key] = [name, now, 0]
+            log.warning("задание %s пропущено: прошлый запуск ещё идёт", name)
+            return
+        seen[2] += 1
+        if now - seen[1] >= self._every:
+            log.warning("задание %s: прошлый запуск ещё идёт — пропусков за %d с: %d", seen[0], int(now - seen[1]),
+                        seen[2])
+            seen[1], seen[2] = now, 0
+
+    def submitted(self, event: Any) -> None:
+        """Слушатель «запуск принят исполнителем»: пропуски этого задания кончились."""
+        seen = self._seen.pop(str(getattr(event, "job_id", "") or ""), None)
+        if seen and seen[2]:
+            log.warning("задание %s: прошлый запуск закончился — пропусков за %d с: %d",
+                        seen[0], int(self._clock() - seen[1]), seen[2])
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._base, name)
+
+
+# исполнение `Sched` — после форм выше: оно берёт их отсюда
+from .schedrun import Scheduler  # noqa: E402
+
 __all__ = ["Acts", "Daily", "Engine", "Every", "GRACE_DAILY_S", "GRACE_EVERY_S", "Job", "JobError",
-           "MIN_WAKE_GAP_S", "Monthly", "OnDemand", "OnStart", "Period", "Sched", "TASK_PAUSE_S", "TASK_STOP_S",
-           "Task", "Timer", "Weekly", "When"]
+           "MIN_WAKE_GAP_S", "Monthly", "OnDemand", "OnStart", "Period", "Sched", "Scheduler", "SkipLog",
+           "TASK_PAUSE_S", "TASK_STOP_S", "Task", "Timer", "Weekly", "When", "module_of", "own_jobs", "problem"]

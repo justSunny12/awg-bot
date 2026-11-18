@@ -180,4 +180,7 @@ class Events(Protocol):
     def purge(self) -> int: ...
 
 
-__all__ = ["Ack", "EmitError", "Emitter", "Events", "Mailer", "PAGE", "Row", "SIGNALS_KEPT", "Signal"]
+# исполнение `Events` — после форм выше: тела пакета берут их отсюда
+from .queue import Queue  # noqa: E402
+
+__all__ = ["Ack", "EmitError", "Emitter", "Events", "Mailer", "PAGE", "Queue", "Row", "SIGNALS_KEPT", "Signal"]

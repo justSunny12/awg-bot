@@ -11,7 +11,12 @@
 """
 from __future__ import annotations
 
-from typing import Annotated, Final, Protocol
+import os
+import re
+import tempfile
+import threading
+from pathlib import Path
+from typing import Annotated, Final, Protocol, Sequence
 
 from awgbot.proto.types import Max, Min
 
@@ -36,4 +41,102 @@ class SecretFile(Protocol):
         ...
 
 
-__all__ = ["Name", "PATH_IN_PART", "Secret", "SecretFile"]
+# ── исполнение ───────────────────────────────────────────────────────────────
+
+_NAME: Final = re.compile(r"[A-Z][A-Z0-9_]{0,63}")
+_VALUE: Final = re.compile(r"[!-~]{1,512}")           # печатные знаки ASCII без пробела …
+_BARRED: Final = frozenset("\"'=")                    # … и без кавычек и `=`
+_LOCKS: dict[str, threading.Lock] = {}
+_LOCKS_GUARD: Final = threading.Lock()
+
+
+def _lock(path: Path) -> threading.Lock:
+    """Один замок на файл в процессе: у файла бывает несколько владельцев записей."""
+    with _LOCKS_GUARD:
+        return _LOCKS.setdefault(str(path), threading.Lock())
+
+
+def valid(value: str) -> bool:
+    """Значение по форме файла секретов."""
+    return _VALUE.fullmatch(value) is not None and not (_BARRED & set(value))
+
+
+class EnvFile:
+    """`SecretFile` одного владельца над файлом `path` (`<каталог агента>/secrets.env`): строки
+    `ИМЯ=значение`; чужие строки, пустые и комментарии запись не трогает. `names` — имена записей из
+    объявлений владельца; запись не из них — `KeyError` (имя в тексте — не секрет)."""
+
+    def __init__(self, path: str | Path, names: Sequence[str]) -> None:
+        bad = [n for n in names if _NAME.fullmatch(n) is None]
+        if bad:
+            raise ValueError(f"имя записи секрета не по форме: {bad[0]}")
+        self._path: Final = Path(path)
+        self._names: Final = frozenset(names)
+
+    def _check(self, name: str) -> None:
+        if name not in self._names:
+            raise KeyError(f"запись {name} — не этого владельца")
+
+    def _lines(self) -> list[str]:
+        try:
+            return self._path.read_text(encoding="utf-8").splitlines()
+        except FileNotFoundError:
+            return []
+
+    def get(self, name: Name) -> Secret | None:
+        self._check(name)
+        for line in self._lines():
+            key, sep, value = line.partition("=")
+            if sep and key.strip() == name:
+                return value.strip() or None
+        return None
+
+    def put(self, name: Name, value: Secret) -> None:
+        self._check(name)
+        if not valid(value):
+            raise ValueError(f"значение записи {name} не по форме: одна строка печатных знаков без кавычек и «=»")
+        with _lock(self._path):
+            lines = self._lines()
+            out = [ln for ln in lines if ln.partition("=")[0].strip() != name or not ln.partition("=")[1]]
+            out.append(f"{name}={value}")
+            self._store(out)
+
+    def drop(self, name: Name) -> bool:
+        self._check(name)
+        with _lock(self._path):
+            lines = self._lines()
+            out = [ln for ln in lines if ln.partition("=")[0].strip() != name or not ln.partition("=")[1]]
+            if len(out) == len(lines):
+                return False
+            self._store(out)
+            return True
+
+    def _store(self, lines: Sequence[str]) -> None:
+        """Атомарно: свой временный файл рядом (0600 с первого байта), fsync, подмена, fsync каталога."""
+        fd, tmp = tempfile.mkstemp(prefix=f".{self._path.name}.", suffix=".tmp", dir=str(self._path.parent))
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write("".join(f"{ln}\n" for ln in lines))
+                f.flush()
+                os.fsync(f.fileno())
+            os.chmod(tmp, 0o600)
+            os.replace(tmp, self._path)
+        except BaseException:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
+        try:
+            dirfd = os.open(str(self._path.parent), os.O_RDONLY)
+        except OSError:
+            return
+        try:
+            os.fsync(dirfd)
+        except OSError:
+            pass
+        finally:
+            os.close(dirfd)
+
+
+__all__ = ["EnvFile", "Name", "PATH_IN_PART", "Secret", "SecretFile", "valid"]

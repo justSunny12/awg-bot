@@ -18,7 +18,14 @@
 """
 from __future__ import annotations
 
+import re
 from typing import Final, Mapping
+
+from awgbot.proto.types import OS_TEXT_MAX, SHAPES, Actor, Addr4, Moment, Net4
+
+_REASON: Final = re.compile(r"[a-z0-9_]+")
+_VERSION: Final = re.compile(r"[0-9]+(\.[0-9]+){1,3}")
+_BREAKS: Final = re.compile(r"[\r\n\x00-\x1f\x7f]")
 
 # ── скаляры ──────────────────────────────────────────────────────────────────
 #   int, str, bool   как есть (`str` — имя, которое дал человек, либо значение настройки; не причина и
@@ -162,4 +169,53 @@ def fits(kind: str, value: object) -> bool:
     `net` — IPv4-сеть; `actor` — актор провода), ссылка — `{id: int ≥ 1, name: str}`,
     составной — все обязательные части по своим видам и ни одной лишней, перечень — каждый
     элемент."""
-    ...
+    kind = base_of(kind)
+    item = item_of(kind)
+    if item is not None:
+        return isinstance(value, (list, tuple)) and all(fits(item, v) for v in value)
+    if kind in REFS:
+        return (isinstance(value, Mapping) and set(value) == {"id", "name"}
+                and isinstance(value["id"], int) and not isinstance(value["id"], bool) and value["id"] >= 1
+                and isinstance(value["name"], str))
+    record = RECORDS.get(kind)
+    if record is not None:
+        return _record_fits(record, value)
+    if kind == "bool":
+        return isinstance(value, bool)
+    if kind in ("int", "bytes_count", "duration"):
+        if not isinstance(value, int) or isinstance(value, bool):
+            return False
+        return kind == "int" or value >= 0
+    if kind == "moment":
+        return SHAPES[Moment](value)
+    if kind == "address":
+        return SHAPES[Addr4](value)
+    if kind == "net":
+        return SHAPES[Net4](value)
+    if kind == "actor":
+        return SHAPES[Actor](value)
+    if not isinstance(value, str):
+        return False
+    if kind == "reason_code":
+        return _REASON.fullmatch(value) is not None
+    if kind == "os_text":
+        return len(value) <= OS_TEXT_MAX and _BREAKS.search(value) is None
+    if kind == "version":
+        return _VERSION.fullmatch(value) is not None
+    if kind == "server":
+        return bool(value)
+    return kind == "str"
+
+
+def _record_fits(parts: Mapping[str, str], value: object) -> bool:
+    """Составное значение: словарь из частей записи — обязательные все, лишних нет."""
+    if not isinstance(value, Mapping) or any(not isinstance(k, str) or k not in parts for k in value):
+        return False
+    for name, kind in parts.items():
+        if name not in value:
+            if optional(kind):
+                continue
+            return False
+        if not fits(kind, value[name]):
+            return False
+    return True

@@ -22,7 +22,15 @@
 """
 from __future__ import annotations
 
-from typing import Mapping, Protocol, TypeVar
+import logging
+import os
+import tempfile
+import threading
+from pathlib import Path
+from typing import Callable, Final, Mapping, Protocol, Sequence, TypeVar, cast
+
+from awgbot.common import conflayout
+from awgbot.proto.types import sys_text
 
 T = TypeVar("T", covariant=True)
 V = TypeVar("V")
@@ -98,4 +106,230 @@ class Table(Protocol):
         `values`, держит прежнее принятое (не было — умолчание)."""
 
 
-__all__ = ["Conf", "Declared", "DeclaredLimits", "Table"]
+# ── исполнение: файлы каталога части ─────────────────────────────────────────
+
+log = logging.getLogger("awgbot.kernel.conf")
+
+_MISS: Final = object()
+
+
+def place(decl: Declared[object]) -> tuple[str, str]:
+    """Файл части и путь в нём для объявления: файл — объявления; путь — по строке раскладки
+    `common/conflayout`, если она ведёт в тот же файл (исключения раскладки), иначе путь ключа без
+    основы."""
+    try:
+        name, inner = conflayout.locate(decl.key)
+    except KeyError:
+        return decl.file, decl.key.partition(".")[2]
+    return (name, inner) if name == decl.file else (decl.file, decl.key.partition(".")[2])
+
+
+def _walk(obj: object, path: str) -> object:
+    for seg in path.split(".") if path else ():
+        if not isinstance(obj, dict) or seg not in obj:
+            return _MISS
+        obj = obj[seg]
+    return obj
+
+
+class Files:
+    """Исполнение `Conf` и `Table` над каталогом частей `root` (`/etc/awg-bot`: `agent/…`, `bot/…`).
+    Один объект на процесс: модули получают его как `Conf`, модуль `settings` — ещё и как `Table`.
+    Объявления роли ему называет вход процесса (`declare`), пояс показа — модуль `settings`
+    (`zone_by`), слушателей своей записи — `on_put` (планировщик будит такты, `settings` называет
+    сигнал интерфейсам)."""
+
+    def __init__(self, root: str | Path) -> None:
+        self._root: Final = Path(root)
+        self._lock: Final = threading.RLock()
+        self._decls: dict[str, Declared[object]] = {}
+        self._accepted: dict[str, object] = {}
+        self._frozen: dict[str, object] = {}       # `hot = False`: принятое первым — до перезапуска
+        self._broken: dict[str, str] = {}
+        self._zone: Callable[[], str] = lambda: ""
+        self._puts: list[Callable[[str], None]] = []
+        self.self_writing: Final = threading.Event()   # своя запись идёт — наблюдатель каталога её пропускает
+
+    # ── сборка ───────────────────────────────────────────────────────────────
+
+    def declare(self, decls: Sequence[Declared[object]]) -> None:
+        """Объявления роли (`settings.model.collect`): по ним — раскладка файлов и умолчания."""
+        with self._lock:
+            self._decls = {d.key: d for d in decls}
+
+    def zone_by(self, zone: Callable[[], str]) -> None:
+        self._zone = zone
+
+    def on_put(self, fn: Callable[[str], None]) -> None:
+        """`fn(ключ)` — после своей записи владельца (`put`); отказ слушателя запись не отменяет."""
+        self._puts.append(fn)
+
+    # ── Conf ─────────────────────────────────────────────────────────────────
+
+    def get(self, decl: Declared[V]) -> V:
+        if decl.secret:
+            raise KeyError(f"{decl.key}: секрет через настройки не читается")
+        with self._lock:
+            source = self._accepted if decl.hot else self._frozen
+            value = source.get(decl.key, _MISS)
+        return decl.default if value is _MISS else cast(V, value)
+
+    def put(self, decl: Declared[V], value: V) -> None:
+        if decl.secret:
+            raise KeyError(f"{decl.key}: секрет через настройки не пишется")
+        name, inner = place(decl)
+        self._write(name, inner, value)
+        with self._lock:
+            self._accepted[decl.key] = value
+            self._frozen.setdefault(decl.key, value)
+        for fn in tuple(self._puts):
+            try:
+                fn(decl.key)
+            except Exception:                            # noqa: BLE001 — слушатель запись не отменяет
+                log.exception("слушатель записи настройки %s", decl.key)
+
+    def tz(self) -> str:
+        return self._zone()
+
+    def _write(self, name: str, inner: str, value: object) -> None:
+        """Записать значение под путём в файле части: комментарии и порядок целы (ruamel), атомарно.
+        Файл не разбирается — `OSError` с местом; прежнее содержимое цело."""
+        from ruamel.yaml import YAML                     # ленивый импорт: на старте не нужен
+        path = self._root / name
+        ruamel = YAML()
+        ruamel.preserve_quotes = True
+        with self._lock:
+            try:
+                doc = (ruamel.load(path.read_text(encoding="utf-8")) if path.exists() else None) or {}
+            except Exception as e:                       # noqa: BLE001 — иерархия ошибок ruamel
+                mark = getattr(e, "problem_mark", None)
+                line = int(getattr(mark, "line", -1)) + 1
+                raise OSError(f"{name}: файл не разбирается на запись (строка {line})") from e
+            cur = doc
+            *head, last = inner.split(".")
+            for seg in head:
+                if seg not in cur or not isinstance(cur[seg], dict):
+                    cur[seg] = {}
+                cur = cur[seg]
+            cur[last] = value
+            fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}.")
+            self.self_writing.set()
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as f:
+                    ruamel.dump(doc, f)
+                if path.exists():
+                    os.chmod(tmp, path.stat().st_mode & 0o777)
+                os.replace(tmp, path)
+            except BaseException:
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
+                raise
+            finally:
+                self.self_writing.clear()
+
+    # ── Table ────────────────────────────────────────────────────────────────
+
+    def _layout(self) -> tuple[str, ...]:
+        with self._lock:
+            names = [place(d)[0] for d in self._decls.values() if not d.secret]
+        return tuple(dict.fromkeys(names))
+
+    def files(self) -> Mapping[str, Mapping[str, object]]:
+        out: dict[str, Mapping[str, object]] = {}
+        broken: dict[str, str] = {}
+        for name in self._layout():
+            path = self._root / name
+            if not path.exists():
+                out[name] = {}
+                continue
+            try:
+                content = _load(path.read_text(encoding="utf-8"))
+            except Exception as e:                       # noqa: BLE001 — файл, правленный руками, бывает любым
+                broken[name] = sys_text(e)
+                continue
+            if not isinstance(content, dict):
+                broken[name] = "не словарь"
+                continue
+            out[name] = self._keys_of(name, content)
+        with self._lock:
+            self._broken = broken
+        return out
+
+    def _keys_of(self, name: str, content: dict[str, object]) -> dict[str, object]:
+        """Содержимое файла части → «основа.путь» → значение. Объявленный ключ — целиком (раздел или
+        перечень под ним — значение); прочее — до листьев (незнакомые ключи называет `settings`)."""
+        with self._lock:
+            mine = {d.key: d for d in self._decls.values() if place(d)[0] == name and not d.secret}
+        out: dict[str, object] = {}
+        taken: set[str] = set()
+        for key, decl in mine.items():
+            inner = place(decl)[1]
+            value = _walk(content, inner)
+            taken.add(inner)
+            if value is not _MISS:
+                out[key] = value
+        stems = sorted({key.partition(".")[0] for key in mine} | set(conflayout.stems_of(name)))
+        for inner, value in _leaves(content, ""):
+            if any(inner == t or inner.startswith(t + ".") for t in taken):
+                continue
+            found = next((k for k in (_key_of(stem, name, inner) for stem in stems) if k is not None), None)
+            if found is None:
+                # путь вне строк раскладки: ключ под единственной основой файла, иначе — путём как есть
+                found = f"{stems[0]}.{inner}" if len(stems) == 1 else inner
+            out.setdefault(found, value)
+        return out
+
+    def broken(self) -> Mapping[str, str]:
+        with self._lock:
+            return dict(self._broken)
+
+    def accept(self, values: Mapping[str, object]) -> None:
+        with self._lock:
+            for key, value in values.items():
+                self._accepted[key] = value
+                self._frozen.setdefault(key, value)
+
+
+def _load(text: str) -> object:
+    """Разобрать YAML файла части безопасным загрузчиком; пустой файл — пустой словарь."""
+    from ruamel.yaml import YAML                         # ленивый импорт: на старте нужен один раз
+    got = YAML(typ="safe", pure=True).load(text)
+    return {} if got is None else _plain(got)
+
+
+def _plain(obj: object) -> object:
+    """Значение без типов загрузчика: словари, перечни, скаляры."""
+    if isinstance(obj, dict):
+        return {str(k): _plain(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_plain(v) for v in obj]
+    return obj
+
+
+def _leaves(obj: object, prefix: str) -> list[tuple[str, object]]:
+    if isinstance(obj, dict) and obj:
+        out: list[tuple[str, object]] = []
+        for k, v in obj.items():
+            out += _leaves(v, f"{prefix}.{k}" if prefix else str(k))
+        return out
+    return [(prefix, obj)] if prefix else []
+
+
+def _key_of(stem: str, name: str, inner: str) -> str | None:
+    """Ключ «основа.путь» для пути в файле части по строкам раскладки основы; у основы без строк —
+    путь под основой. Путь вне строк этой основы — `None`."""
+    rows = [r for r in conflayout.ROWS if r[0] == stem]
+    if not rows:
+        return f"{stem}.{inner}"
+    for _, r_path, r_file, r_key in rows:
+        if r_file != name:
+            continue
+        if not r_key or inner == r_key or inner.startswith(r_key + "."):
+            rest = inner[len(r_key):].lstrip(".") if r_key else inner
+            return ".".join(p for p in (stem, r_path, rest) if p)
+    return None
+
+
+__all__ = ["Conf", "Declared", "DeclaredLimits", "Files", "Table", "place"]

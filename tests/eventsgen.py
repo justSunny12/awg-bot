@@ -11,7 +11,10 @@
 
 Генератор каталог не проверяет — это делает загрузчик (`events_load.py`) и
 сторожа: здесь только то, без чего модуль не собрать (таблица записи, имя —
-идентификатор Python, область из перечня, варианты — строки). Загрузчик сам
+идентификатор Python, область события из перечня, варианты — строки). Сигналы
+(`sig_*`) — константами после событий, тем же порядком областей (область
+сигнала вне перечня — в конце, по имени); вариантов у них нет, в `CATALOG` они
+не входят. Загрузчик сам
 берёт перечень областей из `events.py`, поэтому генератор от загрузчика не
 зависит: иначе новую область нельзя было бы завести — загрузчик отказал бы
 записи раньше, чем генератор впишет её область.
@@ -53,6 +56,7 @@ AREAS = (
     "channel",
     "health",
     "service",
+    "upgrade42",
 )
 
 WIDTH = 80                       # ширина строки-раздела «# ── область ───…»
@@ -69,6 +73,11 @@ HEAD = '''"""events.py — имена событий: что случилось,
 
 Файл — вывод генератора из каталога `events.toml` (`python -m tests.eventsgen`):
 имя и варианты заводятся записью каталога, руками модуль не правят.
+
+Договорная часть файла — перечень областей `AREAS` (первый сегмент имени после
+`evt_`; в этом порядке идут области каталога) и подписи `problem`, `name`. Константы
+имён (`evt_*`, `sig_*`) и таблица `CATALOG` «имя → варианты» — вывод генератора
+из записей каталога, в договор отдельно не выписываются: их держит каталог.
 """
 from __future__ import annotations
 
@@ -92,6 +101,9 @@ def problem(kind: str, variant: str = "") -> str | None:
 def name(kind: str, variant: str = "") -> str:
     """Запись пары для журнала и тестов: `kind` или `kind.variant`."""
     return f"{kind}.{variant}" if variant else kind
+
+
+__all__ = ["AREAS", "CATALOG", "name", "problem"]
 '''
 
 
@@ -100,7 +112,7 @@ class GenError(ValueError):
 
 
 def records(text: str) -> list[tuple[str, tuple[str, ...]]]:
-    """(имя, варианты) по порядку файла."""
+    """(имя, варианты) по порядку файла: события и сигналы."""
     try:
         raw = tomllib.loads(text)
     except tomllib.TOMLDecodeError as e:
@@ -109,9 +121,9 @@ def records(text: str) -> list[tuple[str, tuple[str, ...]]]:
     for kind, body in raw.items():
         if not isinstance(body, dict):
             raise GenError(f"{kind}: запись — не таблица")
-        if not kind.startswith("evt_") or not kind.isidentifier() or len(kind.split("_")) < 3:
+        if not kind.startswith(("evt_", "sig_")) or not kind.isidentifier() or len(kind.split("_")) < 3:
             raise GenError(f"{kind}: имя не годится в константу")
-        if kind.split("_")[1] not in AREAS:
+        if kind.startswith("evt_") and kind.split("_")[1] not in AREAS:
             raise GenError(f"{kind}: области {kind.split('_')[1]!r} нет в перечне генератора")
         variants = body.get("variants", [])
         if not isinstance(variants, list) or not all(isinstance(v, str) for v in variants):
@@ -134,12 +146,19 @@ def _variants(variants: tuple[str, ...]) -> str:
 
 
 def render(text: str) -> str:
-    """Текст `events.py` по тексту каталога. Константы и перечень — разделами
-    областей в порядке перечня областей, внутри раздела — в порядке файла."""
+    """Текст `events.py` по тексту каталога. Константы событий — разделами областей в
+    порядке перечня областей, внутри раздела — в порядке файла; затем сигналы тем же
+    порядком; затем перечень «имя события → варианты»."""
     by_area: dict[str, list[tuple[str, tuple[str, ...]]]] = {area: [] for area in AREAS}
+    sig_area: dict[str, list[str]] = {}
     for kind, variants in records(text):
+        if kind.startswith("sig_"):
+            sig_area.setdefault(kind.split("_")[1], []).append(kind)
+            continue
         by_area[kind.split("_")[1]].append((kind, variants))
-    lines = ["# области — первый сегмент имени после `evt_`", "AREAS: Final[tuple[str, ...]] = ("]
+    lines = ["# области — первый сегмент имени после `evt_`; `upgrade42` — события переходного пакета 5.0.0",
+             "# (владелец записей — часть `upgrade42`; следующий выпуск снимает область вместе с пакетом)",
+             "AREAS: Final[tuple[str, ...]] = ("]
     lines += [f'    "{area}",' for area in AREAS]
     lines.append(")")
     ordered: list[tuple[str, tuple[str, ...]]] = []
@@ -149,7 +168,11 @@ def render(text: str) -> str:
         lines += ["", _rule(area)]
         lines += [f'{kind}: Final = "{kind}"' for kind, _ in by_area[area]]
         ordered += by_area[area]
-    lines += ["", "# имя → его варианты (пусто — вариантов нет)",
+    sig_order = [a for a in AREAS if a in sig_area] + sorted(a for a in sig_area if a not in AREAS)
+    for area in sig_order:
+        lines += ["", _rule(f"сигналы: {area}")]
+        lines += [f'{name}: Final = "{name}"' for name in sig_area[area]]
+    lines += ["", "# имя события → его варианты (пусто — вариантов нет); сигналов здесь нет",
               "CATALOG: Final[Mapping[str, tuple[str, ...]]] = {"]
     lines += [f"    {kind}: {_variants(variants)}," for kind, variants in ordered]
     lines.append("}")

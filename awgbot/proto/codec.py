@@ -8,6 +8,14 @@ Python в JSON-совместимое, `dec` — обратно. Обе стор
 то есть на старте и в стороже, а не в бою.
 
 `MethodCodec` — то же для метода `Api`: аргументы по именам и ответ.
+
+Инвариант значения (`types.Checked`): у замороженного dataclass с методом
+`wire_problem` кодек зовёт его после сборки значения с провода и перед отправкой;
+непустой ответ — `invalid{why: shape}` с путём (на стороне исполнителя ответ не
+по сигнатуре диспетчер отдаёт клиенту `internal`). Секрет (`WgPriv`, пометка
+`Hidden()`) кодек передаёт как обычное значение — помечает только, в каких
+аргументах и в ответе он есть (`MethodCodec.secret_params`, `secret_result`):
+хранилищу исходов и журналу.
 """
 from __future__ import annotations
 
@@ -19,7 +27,7 @@ import typing
 from typing import Annotated, Any, Callable, Final, Literal, Union, get_args, get_origin
 
 from awgbot.proto.errors import ApiError, clip, invalid
-from awgbot.proto.types import INT_MAX, INT_MIN, SHAPES, STR_MAX, Fd, Max, Min
+from awgbot.proto.types import INT_MAX, INT_MIN, SECRETS, SHAPES, STR_MAX, Fd, Hidden, Max, Min
 
 Enc = Callable[[Any, str], Any]
 Dec = Callable[[Any, str], Any]
@@ -217,10 +225,18 @@ def _dataclass(cls: type, binding: dict[Any, Any], seen: tuple[Any, ...]) -> Cod
         has_default = f.default is not _MISSING or f.default_factory is not _MISSING
         fields.append((f.name, item, has_default, f))
     names = frozenset(name for name, _, _, _ in fields)
+    checked = callable(getattr(cls, "wire_problem", None))
+
+    def check(v: Any, path: str) -> None:
+        if checked:
+            problem = v.wire_problem()
+            if problem:
+                raise invalid(path, "shape", clip(problem))
 
     def enc(v: Any, path: str) -> Any:
         if type(v) is not cls:
             raise invalid(path, "type", cls.__name__)
+        check(v, path)
         return {name: item.enc(getattr(v, name), f"{path}.{name}") for name, item, _, _ in fields}
 
     def dec(v: Any, path: str) -> Any:
@@ -236,9 +252,11 @@ def _dataclass(cls: type, binding: dict[Any, Any], seen: tuple[Any, ...]) -> Cod
             elif not has_default:
                 raise invalid(f"{path}.{name}", "missing_field")
         try:
-            return cls(**kwargs)
+            out = cls(**kwargs)
         except (ValueError, TypeError):                          # проверка в __post_init__ модели
             raise invalid(path, "model", cls.__name__) from None
+        check(out, path)
+        return out
     return Codec(enc, dec)
 
 
@@ -265,10 +283,12 @@ def _build(tp: Any, binding: dict[Any, Any], seen: tuple[Any, ...]) -> Codec:
                 hi = m.n if hi is None else min(hi, m.n)
             elif isinstance(m, Min):
                 lo = m.n if lo is None else max(lo, m.n)
-            else:
+            elif not isinstance(m, Hidden):                      # секрет на провод идёт как есть (шапка)
                 raise SchemaError(f"Annotated: неизвестная пометка {m!r}")
         # строка со своим пределом сверху — решение автора договора: предел по умолчанию к ней не относится
         base = _string(capped=False) if base_tp is str and hi is not None else _build(base_tp, binding, seen)
+        if lo is None and hi is None:
+            return base
         base_origin = get_origin(base_tp)
         sized = base_tp in (int, str) or base_origin in (tuple, list, dict) or base_tp in SHAPES
         if not sized:
@@ -336,6 +356,29 @@ def codec_of(tp: Any) -> Codec:
     return built
 
 
+def secret_in(tp: Any, seen: tuple[Any, ...] = ()) -> bool:
+    """Тип несёт секрет: `WgPriv` или пометку `Hidden()` — сам, элементом набора, полем записи."""
+    try:
+        if tp in SECRETS:
+            return True
+    except TypeError:                                  # нехешируемая аннотация — секретом быть не может
+        pass
+    origin = get_origin(tp)
+    if origin is Annotated:
+        base_tp, *meta = get_args(tp)
+        return any(isinstance(m, Hidden) for m in meta) or secret_in(base_tp, seen)
+    if origin in (Union, _types.UnionType, tuple, list, dict):
+        return any(secret_in(a, seen) for a in get_args(tp) if a is not Ellipsis)
+    target = origin if origin is not None else tp
+    if isinstance(target, type) and dataclasses.is_dataclass(target) and tp not in seen:
+        try:
+            hints = typing.get_type_hints(target, include_extras=True)
+        except NameError:
+            return False
+        return any(secret_in(h, seen + (tp,)) for h in hints.values())
+    return False
+
+
 def encode(tp: Any, value: Any, path: str = "$") -> Any:
     return codec_of(tp).enc(value, path)
 
@@ -371,6 +414,7 @@ class MethodCodec:
             raise SchemaError(f"{label}: аннотация не разрешается ({e})") from None
         params: list[_Param] = []
         fd_params: list[str] = []
+        secret: list[str] = []
         for name, p in inspect.signature(fn).parameters.items():
             if name == "self":
                 continue
@@ -389,6 +433,8 @@ class MethodCodec:
             except SchemaError as e:
                 raise SchemaError(f"{label}({name}): {e}") from None
             params.append(_Param(name, item, p.default is p.empty))
+            if secret_in(hints[name]):
+                secret.append(name)
         if "return" not in hints:
             raise SchemaError(f"{label}: нет аннотации ответа")
         self.fd_result: Final[bool] = hints["return"] is Fd
@@ -398,6 +444,9 @@ class MethodCodec:
             raise SchemaError(f"{label} → ответ: {e}") from None
         # аргументы-дескрипторы: по проводу — номер среди приложенных, в порядке объявления
         self.fd_params: Final[tuple[str, ...]] = tuple(fd_params)
+        # аргументы и ответ с секретом (`WgPriv`, `Hidden()`): в журнал и в хранилище исходов не идут
+        self.secret_params: Final[tuple[str, ...]] = tuple(secret)
+        self.secret_result: Final[bool] = not self.fd_result and secret_in(hints["return"])
         self.label: Final[str] = label
         self.params: Final[tuple[_Param, ...]] = tuple(params)
         self._names: Final[frozenset[str]] = frozenset(p.name for p in params)

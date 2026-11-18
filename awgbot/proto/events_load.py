@@ -1,64 +1,33 @@
-"""events_load.py — загрузчик каталога событий (`events.toml`).
+"""events_load.py — загрузчик каталога событий и сигналов (`events.toml`).
 
-Каталог — данные: у каждого имени события записано, кому его можно сказать,
-насколько оно срочно, сколько живёт, что замещает, что ограничивает повтор и
-из каких полей состоит. Решения эти не принимаются в месте выпуска: модуль
-называет событие и поля, остальное читается отсюда.
+Каталог — данные: у каждого имени события записано, кто его выпускает, кому его можно
+сказать, насколько оно срочно, сколько живёт, что замещает, что ограничивает повтор, какое
+обновляемое сообщение правит и из каких полей состоит. Решения эти не принимаются в месте
+выпуска: модуль называет событие и поля, остальное читается отсюда. Сигнал (`sig_*`) — служебная
+запись клиентам интерфейса: у него только владелец и поля.
 
-Формат проверяется при загрузке целиком, как у реестра владения: неизвестное
-поле записи, роль, тип поля, подстановка не из полей — `EventsError` с местом
-(имя записи и поле). Имена и перечни вариантов здесь те же, что в `events.py`:
-тот файл — производное от каталога для импортёров, которым нужны только
-константы; этот модуль читает файл и при импорте `events.py` не нужен.
-
-Запись (все поля, кроме отмеченных, необязательны):
-
-    [evt_gateway_restore_failed]
-    side      = "server"            # только у области gateway и там обязательно
-    variants  = ["not_release", "github_down"]
-    audience  = ["admin"]           # роли адресатов; место выпуска может сузить, не расширить
-    urgency   = "normal"            # critical | normal | silent
-    ttl       = "24h"               # "<N>m|h|d" | "until:<поле moment>" | "day" | "none"; пусто — по срочности
-                                    # (поле срока необязательное и его нет — сутки)
-    thread    = "gateway_restore:{slot}"   # нить замещения: шаблон ключа из полей
-    clears    = false               # событие — отбой своей нити
-    dedup     = "{slot}:{version}"  # «один раз на расхождение»: шаблон ключа из полей
-    once      = "state:<ключ>"      # «сказано» держит ключ состояния владельца
-    escalate  = "mail:15m"          # письмом, если никто не подтвердил за срок
-    mail_now  = false               # письмом сразу при сетевом отказе канала
-    actions   = ["open:slot"]       # смысловые кнопки
-    after_ack = "fleet.rolled_told" # действие агента после доставки
-    after_fail = "fleet.rolled_told" # действие агента, когда адресату не доставить (канал отказал не по сети)
-    digest    = "gateway"           # группа сводки после простоя; пусто — область
-    stage     = 0                   # выпуск появится на этапе N; 0 — выпускается
-    renamed_from = []               # прежние имена события
-
-    [evt_gateway_restore_failed.fields]            # закрытая схема: имя = тип; "тип?" — поле необязательное
-    slot = "slot"
-
-    [evt_gateway_restore_failed.variant.github_down]   # уточнения варианта
-    urgency = "silent"              # audience, urgency, ttl, escalate, mail_now, actions
-    fields  = { host = "str" }      # поля сверх общих
-
-    [evt_gateway_restore_failed.sample]             # образец сверх умолчаний типов
-    gateway = "Шлюз"
-
-Запись без `audience` — неполная: имя заведено, решения ещё не записаны.
-Выпускать такое событие нельзя (`Resolved.audience` пуст).
+Формат записи — шапка самого `events.toml`; проверяется при загрузке целиком, как у реестра
+владения: неизвестное поле записи, роль, вид поля, подстановка шаблона не из полей, поле-причина
+не кодом, текст системы или составной вид в шаблоне ключа, `live_end` без `live`, действие
+«после доставки» или «уже сказано» не модуля-владельца, сигнал с полями события, событие без
+владельца или без адресатов — `EventsError` с местом (имя записи и поле). Имена и перечни
+вариантов здесь те же, что в `events.py`: тот файл — производное от каталога для импортёров,
+которым нужны только константы; этот модуль читает файл сам и берёт из `events.py` только
+перечень областей.
 """
 from __future__ import annotations
 
 import functools
-import json
 import re
 import tomllib
-from dataclasses import dataclass, field
 from datetime import timedelta
 from pathlib import Path
-from typing import Any, Final, Literal, Mapping
+from typing import Any, Final, Mapping
 
 from awgbot.proto.events import AREAS
-from awgbot.proto.events_types import fits, item_of, known_type, optional, sample_of
+from awgbot.proto.events_records import (VARIANT_HOLE, Catalog, EventsError, Record, Resolved, Signal, Template, Ttl,
+                                         check_fields, field_problem, module_of)
+from awgbot.proto.events_types import SIGNAL_ONLY, UNKEYED, base_of, fits, item_of, known_type, optional
 
 PATH: Final[Path] = Path(__file__).with_name("events.toml")
 
@@ -67,133 +36,32 @@ ROLES: Final = ("admin", "peer_admin", "user", "holder")
 URGENCY: Final = ("critical", "normal", "silent")
 SIDES: Final = ("server", "gateway")
 SIDED_AREA: Final = "gateway"
-# глаголы смысловых кнопок
-VERBS: Final = ("open", "do")
+VERBS: Final = ("open", "do")                         # глаголы смысловых кнопок
+UPGRADE42: Final = "upgrade42"                        # владелец-часть событий переходного пакета 5.0.0
 
 RECORD_FIELDS: Final = frozenset({
-    "side", "variants", "audience", "urgency", "ttl", "thread", "clears", "dedup", "once", "escalate", "mail_now",
-    "actions", "after_ack", "after_fail", "digest", "stage", "renamed_from", "fields", "variant", "sample"})
-VARIANT_FIELDS: Final = frozenset({"audience", "urgency", "ttl", "escalate", "mail_now", "actions", "fields"})
+    "owner", "side", "variants", "audience", "urgency", "ttl", "thread", "clears", "dedup", "once", "escalate",
+    "mail_now", "mail_always", "live", "live_end", "actions", "after_ack", "after_fail", "digest", "fields",
+    "variant", "sample"})
+VARIANT_FIELDS: Final = frozenset({"audience", "urgency", "ttl", "escalate", "mail_now", "mail_always", "actions",
+                                   "live_end", "fields"})
+SIGNAL_FIELDS: Final = frozenset({"owner", "fields"})
 
 # срок жизни, если в записи пусто
 DEFAULT_TTL: Final[Mapping[str, str]] = {"critical": "24h", "normal": "6h", "silent": "day"}
 
-_KIND: Final = re.compile(r"evt_[a-z][A-Za-z]*(_[a-z0-9]+)+")
+_KIND: Final = re.compile(r"evt_[a-z][A-Za-z0-9]*(_[a-z0-9]+)+")
+_SIGNAL: Final = re.compile(r"sig_[a-z]+(_[a-z0-9]+)+")
+_OWNER: Final = re.compile(r"agent(\.[a-z][a-z0-9_]*){1,4}|" + UPGRADE42)
 _VARIANT: Final = re.compile(r"[a-z0-9_]+")
 _FIELD: Final = re.compile(r"[a-z][a-z0-9_]*")
+_REASON_FIELD: Final = re.compile(r"reason|error|why|cause|[a-z0-9_]+_why|[a-z0-9_]+_reason")
 _SPAN: Final = re.compile(r"([1-9][0-9]*)([mhd])")
-_HOLE: Final = re.compile(r"\{([^{}]*)\}")
+_HOLE_RE: Final = re.compile(r"\{([^{}]*)\}")
 _ACTION: Final = re.compile(r"([a-z]+):([a-z][a-z0-9_]*)")
-_AFTER: Final = re.compile(r"[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+")
-_DIGEST: Final = re.compile(r"[a-z][A-Za-z]*")
-_ONCE: Final = re.compile(r"state:([a-z][a-zA-Z0-9_]*)")
+_NAMED: Final = re.compile(r"[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+")      # «<модуль>.<имя>»
+_DIGEST: Final = re.compile(r"[a-z][A-Za-z0-9]*")
 _UNITS: Final[Mapping[str, str]] = {"m": "minutes", "h": "hours", "d": "days"}
-VARIANT_HOLE: Final = "variant"                       # подстановка шаблона ключа: вариант события
-
-
-class EventsError(ValueError):
-    """Запись каталога не по формату; в тексте — имя записи и поле."""
-
-
-# ── разобранные части записи ─────────────────────────────────────────────────
-
-@dataclass(frozen=True)
-class Ttl:
-    """Срок жизни: `span` — длительность от выпуска, `until` — до момента из поля
-    `field`, `day` — до конца суток выпуска, `none` — не протухает."""
-
-    kind: Literal["span", "until", "day", "none"]
-    span: timedelta = timedelta(0)
-    field: str = ""
-
-
-@dataclass(frozen=True)
-class Template:
-    """Шаблон ключа (`thread`, `dedup`): текст с подстановками `{поле}`."""
-
-    text: str
-    holes: tuple[str, ...]
-
-    @property
-    def family(self) -> str:
-        """Имя нити — текст до первого двоеточия: по нему находят события одной нити."""
-        return self.text.split(":", 1)[0]
-
-    def key(self, fields: Mapping[str, object], variant: str = "") -> str:
-        """Ключ по полям события. У поля-ссылки в ключ идёт номер; необязательного поля в
-        событии нет — на его месте пусто (нить: событие без устройства и событие об устройстве —
-        разные ключи одного семейства)."""
-        def put(found: re.Match[str]) -> str:
-            name = found.group(1)
-            if name == VARIANT_HOLE:
-                return variant
-            value = fields.get(name)
-            if value is None:
-                return ""
-            return str(value["id"]) if isinstance(value, Mapping) else str(value)
-        return _HOLE.sub(put, self.text)
-
-
-@dataclass(frozen=True)
-class Resolved:
-    """Запись события в одном варианте: общие решения с уточнениями варианта."""
-
-    kind: str
-    variant: str
-    area: str
-    side: str                                         # server | gateway; у прочих областей пусто
-    audience: tuple[str, ...]                         # пусто — запись неполная, выпускать нельзя
-    urgency: str
-    ttl: Ttl
-    thread: Template | None
-    clears: bool
-    dedup: Template | None
-    once: str                                         # ключ состояния владельца; пусто — нет
-    escalate: timedelta | None
-    mail_now: bool
-    actions: tuple[str, ...]
-    after_ack: str
-    after_fail: str                                   # действие агента, когда адресату не доставить; пусто — нет
-    digest: str
-    stage: int
-    fields: Mapping[str, str]
-
-    @property
-    def name(self) -> str:
-        return f"{self.kind}.{self.variant}" if self.variant else self.kind
-
-
-@dataclass(frozen=True)
-class Record:
-    """Запись каталога: имя, варианты и решения по каждому."""
-
-    kind: str
-    variants: tuple[str, ...]
-    complete: bool                                    # адресаты записаны
-    renamed_from: tuple[str, ...]
-    _resolved: Mapping[str, Resolved] = field(repr=False)
-    _sample: Mapping[str, object] = field(repr=False)
-
-    @property
-    def area(self) -> str:
-        return self._resolved[""].area
-
-    @property
-    def side(self) -> str:
-        return self._resolved[""].side
-
-    def resolved(self, variant: str = "") -> Resolved:
-        """Решения варианта. У события с вариантами пустой вариант — общая часть
-        записи (выпускать его нельзя — это проверяет выпуск, а не каталог)."""
-        try:
-            return self._resolved[variant]
-        except KeyError:
-            raise EventsError(f"{self.kind}: варианта {variant!r} нет в перечне") from None
-
-    def sample(self, variant: str = "") -> dict[str, object]:
-        """Образец полей варианта: умолчание по типу, поверх — образец записи."""
-        fields = self.resolved(variant).fields
-        return {name: self._sample[name] if name in self._sample else sample_of(kind) for name, kind in fields.items()}
 
 
 # ── разбор ───────────────────────────────────────────────────────────────────
@@ -218,7 +86,7 @@ def _ttl(kind: str, text: str, urgency: str, fields: Mapping[str, str], where: s
     if text.startswith("until:"):
         name = text[len("until:"):]
         if fields.get(name) not in ("moment", "moment?"):       # необязательного нет — срок по умолчанию
-            raise _bad(kind, where, f"срок до поля {name!r}, а поля типа moment с таким именем нет")
+            raise _bad(kind, where, f"срок до поля {name!r}, а поля вида moment с таким именем нет")
         return Ttl("until", field=name)
     span = _span(text)
     if span is None:
@@ -228,12 +96,12 @@ def _ttl(kind: str, text: str, urgency: str, fields: Mapping[str, str], where: s
 
 def _template(kind: str, text: str, fields: Mapping[str, str], where: str, *,
               may_miss: bool = False) -> Template | None:
-    """`may_miss` — подстановкой может быть необязательное поле (нить); у склейки (`dedup`) — нет:
-    ключ «один раз» из поля, которого может не быть, склеил бы разное."""
+    """`may_miss` — подстановкой может быть необязательное поле (нить, обновляемое сообщение); у
+    склейки (`dedup`) — нет: ключ «один раз» из поля, которого может не быть, склеил бы разное."""
     if not text:
         return None
-    holes = tuple(_HOLE.findall(text))
-    if "{" in _HOLE.sub("", text) or "}" in _HOLE.sub("", text):
+    holes = tuple(_HOLE_RE.findall(text))
+    if "{" in _HOLE_RE.sub("", text) or "}" in _HOLE_RE.sub("", text):
         raise _bad(kind, where, f"шаблон {text!r} не по форме")
     for name in holes:
         if name == VARIANT_HOLE:
@@ -242,6 +110,8 @@ def _template(kind: str, text: str, fields: Mapping[str, str], where: str, *,
             raise _bad(kind, where, f"подстановки {name!r} нет среди полей")
         if item_of(fields[name]) is not None or (optional(fields[name]) and not may_miss):
             raise _bad(kind, where, f"подстановка {name!r} — список или необязательное поле, в ключ не идёт")
+        if base_of(fields[name]) in UNKEYED:
+            raise _bad(kind, where, f"подстановка {name!r} вида {base_of(fields[name])} в ключ не идёт")
     return Template(text, holes)
 
 
@@ -260,15 +130,21 @@ def _typed(kind: str, raw: Mapping[str, Any], name: str, want: type, default: An
     return value
 
 
-def _fields(kind: str, raw: object, where: str) -> dict[str, str]:
+def _fields(kind: str, raw: object, where: str, *, signal: bool = False) -> dict[str, str]:
     if not isinstance(raw, Mapping):
-        raise _bad(kind, where, "нужна таблица «имя = тип»")
+        raise _bad(kind, where, "нужна таблица «имя = вид»")
     out: dict[str, str] = {}
     for name, typ in raw.items():
         if _FIELD.fullmatch(str(name)) is None or name == VARIANT_HOLE:
             raise _bad(kind, where, f"имя поля {name!r} не по форме")
         if not isinstance(typ, str) or not known_type(typ):
-            raise _bad(kind, f"{where}.{name}", f"типа {typ!r} нет в перечне")
+            raise _bad(kind, f"{where}.{name}", f"вида {typ!r} нет в перечне")
+        element = item_of(typ) or base_of(typ)
+        if element in SIGNAL_ONLY and not signal:
+            raise _bad(kind, f"{where}.{name}", f"вид {element} — только у сигналов")
+        # поле-причина — только кодом (перечнем кодов — тоже кодом); текст системы — рядом, видом os_text
+        if _REASON_FIELD.fullmatch(str(name)) is not None and element != "reason_code":
+            raise _bad(kind, f"{where}.{name}", "поле-причина — только reason_code")
         out[str(name)] = typ
     return out
 
@@ -307,6 +183,27 @@ def _actions(kind: str, raw: object, where: str) -> tuple[str, ...]:
     return actions
 
 
+def _owner(kind: str, raw: Mapping[str, Any]) -> str:
+    owner = raw.get("owner")
+    if owner is None:
+        raise _bad(kind, "owner", "у записи нет владельца")
+    if not isinstance(owner, str) or _OWNER.fullmatch(owner) is None:
+        raise _bad(kind, "owner", f"владелец {owner!r} — «agent.<модуль>» или «{UPGRADE42}»")
+    return owner
+
+
+def _named(kind: str, raw: Mapping[str, Any], name: str, owner: str) -> str:
+    """Имя «<модуль>.<имя>» из перечня модуля-владельца (`after_ack`, `after_fail`, `once`)."""
+    value = str(_typed(kind, raw, name, str, "", ""))
+    if not value:
+        return ""
+    if _NAMED.fullmatch(value) is None:
+        raise _bad(kind, name, f"имя {value!r} не по форме «<модуль>.<имя>»")
+    if value.rpartition(".")[0] != module_of(owner):
+        raise _bad(kind, name, f"имя {value!r} — не модуля-владельца {owner}")
+    return value
+
+
 def _record(kind: str, raw: Mapping[str, Any]) -> Record:
     if _KIND.fullmatch(kind) is None or len(kind) > KIND_MAX:
         raise EventsError(f"{kind}: имя не по форме или длиннее {KIND_MAX} знаков")
@@ -316,6 +213,7 @@ def _record(kind: str, raw: Mapping[str, Any]) -> Record:
     unknown = set(raw) - RECORD_FIELDS
     if unknown:
         raise _bad(kind, sorted(unknown)[0], "неизвестное поле записи")
+    owner = _owner(kind, raw)
 
     side = raw.get("side", "")
     if (area == SIDED_AREA) != bool(side) or (side and side not in SIDES):
@@ -323,83 +221,48 @@ def _record(kind: str, raw: Mapping[str, Any]) -> Record:
 
     variants = _strings(kind, raw.get("variants", []), "variants")
     for variant in variants:
-        if _VARIANT.fullmatch(variant) is None or variant == "":
+        if _VARIANT.fullmatch(variant) is None:
             raise _bad(kind, "variants", f"вариант {variant!r} не по форме")
 
     fields = _fields(kind, raw.get("fields", {}), "fields")
-    complete = "audience" in raw
-    audience = _audience(kind, raw["audience"], "audience") if complete else ()
+    if "audience" not in raw:
+        raise _bad(kind, "audience", "у события нет адресатов")
+    audience = _audience(kind, raw["audience"], "audience")
     urgency = _urgency(kind, raw.get("urgency", "normal"), "urgency")
     clears = _typed(kind, raw, "clears", bool, False, "")
     mail_now = _typed(kind, raw, "mail_now", bool, False, "")
-    stage = _typed(kind, raw, "stage", int, 0, "")
-    if stage < 0:
-        raise _bad(kind, "stage", "этап не может быть отрицательным")
-    once = _typed(kind, raw, "once", str, "", "")
-    found = _ONCE.fullmatch(once) if once else None
-    if once and found is None:
-        raise _bad(kind, "once", f"отметка {once!r} не по форме state:<ключ>")
-    after_ack = _typed(kind, raw, "after_ack", str, "", "")
-    if after_ack and _AFTER.fullmatch(after_ack) is None:
-        raise _bad(kind, "after_ack", f"имя действия {after_ack!r} не по форме")
-    after_fail = _typed(kind, raw, "after_fail", str, "", "")
-    if after_fail and _AFTER.fullmatch(after_fail) is None:
-        raise _bad(kind, "after_fail", f"имя действия {after_fail!r} не по форме")
+    mail_always = _typed(kind, raw, "mail_always", bool, False, "")
+    live_end = _typed(kind, raw, "live_end", bool, False, "")
+    once = _named(kind, raw, "once", owner)
+    after_ack = _named(kind, raw, "after_ack", owner)
+    after_fail = _named(kind, raw, "after_fail", owner)
     digest = _typed(kind, raw, "digest", str, "", "") or area
     if _DIGEST.fullmatch(digest) is None:
         raise _bad(kind, "digest", f"группа сводки {digest!r} не по форме")
-    renamed = _strings(kind, raw.get("renamed_from", []), "renamed_from")
-    for former in renamed:
-        if _KIND.fullmatch(former) is None:
-            raise _bad(kind, "renamed_from", f"прежнее имя {former!r} не по форме")
 
     thread_text = _typed(kind, raw, "thread", str, "", "")
     dedup_text = _typed(kind, raw, "dedup", str, "", "")
+    live_text = _typed(kind, raw, "live", str, "", "")
     if clears and not thread_text:
         raise _bad(kind, "clears", "отбой без нити")
+    if live_end and not live_text:
+        raise _bad(kind, "live_end", "закрытие обновляемого сообщения без live")
     base = Resolved(
-        kind=kind, variant="", area=area, side=str(side), audience=audience, urgency=urgency,
+        kind=kind, variant="", area=area, owner=owner, side=str(side), audience=audience, urgency=urgency,
         ttl=_ttl(kind, _typed(kind, raw, "ttl", str, "", ""), urgency, fields, "ttl"),
         thread=_template(kind, thread_text, fields, "thread", may_miss=True), clears=clears,
-        dedup=_template(kind, dedup_text, fields, "dedup"), once=found.group(1) if found else "",
-        escalate=_escalate(kind, raw.get("escalate", ""), "escalate"), mail_now=mail_now,
+        dedup=_template(kind, dedup_text, fields, "dedup"), once=once,
+        escalate=_escalate(kind, raw.get("escalate", ""), "escalate"), mail_now=mail_now, mail_always=mail_always,
+        live=_template(kind, live_text, fields, "live", may_miss=True), live_end=live_end,
         actions=_actions(kind, raw.get("actions", []), "actions"), after_ack=after_ack,
-        after_fail=after_fail, digest=digest, stage=stage, fields=fields)
+        after_fail=after_fail, digest=digest, fields=fields)
 
     overrides = raw.get("variant", {})
     if not isinstance(overrides, Mapping):
         raise _bad(kind, "variant", "нужна таблица уточнений по вариантам")
     resolved: dict[str, Resolved] = {"": base}
     for variant in variants:
-        over = overrides.get(variant, {})
-        where = f"variant.{variant}"
-        if not isinstance(over, Mapping):
-            raise _bad(kind, where, "нужна таблица")
-        extra = set(over) - VARIANT_FIELDS
-        if extra:
-            raise _bad(kind, f"{where}.{sorted(extra)[0]}", "это поле у варианта не уточняется")
-        own = dict(fields)
-        for name, typ in _fields(kind, over.get("fields", {}), f"{where}.fields").items():
-            if name in own and own[name] != typ:
-                raise _bad(kind, f"{where}.fields.{name}", "поле уже есть в общей схеме с другим типом")
-            own[name] = typ
-        v_urgency = _urgency(kind, over["urgency"], f"{where}.urgency") if "urgency" in over else urgency
-        if "ttl" in over:
-            ttl = _ttl(kind, _typed(kind, over, "ttl", str, "", f"{where}."), v_urgency, own, f"{where}.ttl")
-        elif raw.get("ttl", ""):
-            ttl = base.ttl
-        else:
-            ttl = _ttl(kind, "", v_urgency, own, f"{where}.ttl")
-        resolved[variant] = Resolved(
-            kind=kind, variant=variant, area=area, side=str(side),
-            audience=_audience(kind, over["audience"], f"{where}.audience") if "audience" in over else audience,
-            urgency=v_urgency, ttl=ttl,
-            thread=_template(kind, thread_text, own, "thread", may_miss=True), clears=clears,
-            dedup=_template(kind, dedup_text, own, "dedup"), once=base.once,
-            escalate=_escalate(kind, over["escalate"], f"{where}.escalate") if "escalate" in over else base.escalate,
-            mail_now=_typed(kind, over, "mail_now", bool, mail_now, f"{where}."),
-            actions=_actions(kind, over["actions"], f"{where}.actions") if "actions" in over else base.actions,
-            after_ack=after_ack, after_fail=after_fail, digest=digest, stage=stage, fields=own)
+        resolved[variant] = _variant(kind, raw, base, variant, overrides.get(variant, {}), live_text)
     stray = set(overrides) - set(variants)
     if stray:
         raise _bad(kind, f"variant.{sorted(stray)[0]}", "уточнение варианта, которого нет в перечне")
@@ -407,70 +270,121 @@ def _record(kind: str, raw: Mapping[str, Any]) -> Record:
     sample = raw.get("sample", {})
     if not isinstance(sample, Mapping):
         raise _bad(kind, "sample", "нужна таблица «поле = значение»")
-    every = {name: typ for one in resolved.values() for name, typ in one.fields.items()}
-    for name, value in sample.items():
+    every = {name for one in resolved.values() for name in one.fields}
+    for name in sample:
         if name not in every:
             raise _bad(kind, f"sample.{name}", "такого поля в схеме нет")
-        if not fits(every[name], value):
-            raise _bad(kind, f"sample.{name}", f"значение не типа {every[name]}")
-    return Record(kind=kind, variants=variants, complete=complete, renamed_from=renamed,
-                  _resolved=resolved, _sample=dict(sample))
+    return Record(kind=kind, owner=owner, variants=variants, _resolved=resolved, _sample=dict(sample))
 
 
-def parse(text: str) -> dict[str, Record]:
-    """Каталог из текста файла. Порядок записей — порядок файла."""
+def _variant(kind: str, raw: Mapping[str, Any], base: Resolved, variant: str, over: object,
+             live_text: str) -> Resolved:
+    where = f"variant.{variant}"
+    if not isinstance(over, Mapping):
+        raise _bad(kind, where, "нужна таблица")
+    extra = set(over) - VARIANT_FIELDS
+    if extra:
+        raise _bad(kind, f"{where}.{sorted(extra)[0]}", "это поле у варианта не уточняется")
+    own = dict(base.fields)
+    for name, typ in _fields(kind, over.get("fields", {}), f"{where}.fields").items():
+        if name in own and own[name] != typ:
+            raise _bad(kind, f"{where}.fields.{name}", "поле уже есть в общей схеме с другим видом")
+        own[name] = typ
+    urgency = _urgency(kind, over["urgency"], f"{where}.urgency") if "urgency" in over else base.urgency
+    if "ttl" in over:
+        ttl = _ttl(kind, _typed(kind, over, "ttl", str, "", f"{where}."), urgency, own, f"{where}.ttl")
+    elif raw.get("ttl", ""):
+        ttl = base.ttl
+    else:
+        ttl = _ttl(kind, "", urgency, own, f"{where}.ttl")
+    live_end = _typed(kind, over, "live_end", bool, base.live_end, f"{where}.")
+    if live_end and not live_text:
+        raise _bad(kind, f"{where}.live_end", "закрытие обновляемого сообщения без live")
+    return Resolved(
+        kind=kind, variant=variant, area=base.area, owner=base.owner, side=base.side,
+        audience=_audience(kind, over["audience"], f"{where}.audience") if "audience" in over else base.audience,
+        urgency=urgency, ttl=ttl,
+        thread=_template(kind, base.thread.text if base.thread else "", own, "thread", may_miss=True),
+        clears=base.clears, dedup=_template(kind, base.dedup.text if base.dedup else "", own, "dedup"),
+        once=base.once,
+        escalate=_escalate(kind, over["escalate"], f"{where}.escalate") if "escalate" in over else base.escalate,
+        mail_now=_typed(kind, over, "mail_now", bool, base.mail_now, f"{where}."),
+        mail_always=_typed(kind, over, "mail_always", bool, base.mail_always, f"{where}."),
+        live=_template(kind, live_text, own, "live", may_miss=True), live_end=live_end,
+        actions=_actions(kind, over["actions"], f"{where}.actions") if "actions" in over else base.actions,
+        after_ack=base.after_ack, after_fail=base.after_fail, digest=base.digest, fields=own)
+
+
+def _signal(name: str, raw: Mapping[str, Any]) -> Signal:
+    if _SIGNAL.fullmatch(name) is None or len(name) > KIND_MAX:
+        raise EventsError(f"{name}: имя сигнала не по форме или длиннее {KIND_MAX} знаков")
+    extra = set(raw) - SIGNAL_FIELDS
+    if extra:
+        raise _bad(name, sorted(extra)[0], "у сигнала только owner и fields")
+    return Signal(name, _owner(name, raw), _fields(name, raw.get("fields", {}), "fields", signal=True))
+
+
+def sample_problems(events: Mapping[str, Record]) -> tuple[str, ...]:
+    """Образцы записей, чьё значение не своего вида, — «имя.поле: вид». Образец служит сторожу
+    шаблонов показа (подставляется в шаблон), а не выпуску: каталог с таким образцом загружается,
+    отказывает сторож."""
+    out: list[str] = []
+    for kind, record in events.items():
+        every = {name: typ for v in ("", *record.variants) for name, typ in record.resolved(v).fields.items()}
+        for name, value in record.own_sample.items():
+            if name in every and not fits(every[name], value):
+                out.append(f"{kind}.{name}: {every[name]}")
+    return tuple(out)
+
+
+def parse_all(text: str) -> Catalog:
+    """Каталог из текста файла: события и сигналы. Порядок записей — порядок файла."""
     try:
         raw = tomllib.loads(text)
     except tomllib.TOMLDecodeError as e:
         raise EventsError(f"каталог событий не разобран: {e}") from None
-    out: dict[str, Record] = {}
+    events: dict[str, Record] = {}
+    signals: dict[str, Signal] = {}
     for kind, body in raw.items():
         if not isinstance(body, Mapping):
             raise EventsError(f"{kind}: запись — не таблица")
-        out[kind] = _record(kind, body)
-    former: dict[str, str] = {}
-    for kind, record in out.items():
-        for name in record.renamed_from:
-            if name in out:
-                raise EventsError(f"{kind}: renamed_from: имя {name!r} всё ещё записано в каталоге")
-            if name in former:
-                raise EventsError(f"{kind}: renamed_from: имя {name!r} уже названо прежним у {former[name]}")
-            former[name] = kind
-    return out
+        if kind.startswith("sig_"):
+            signals[kind] = _signal(kind, body)
+        else:
+            events[kind] = _record(kind, body)
+    return Catalog(events, signals)
+
+
+def parse(text: str) -> dict[str, Record]:
+    """События каталога из текста файла (сигналы проверяются, но не отдаются)."""
+    return dict(parse_all(text).events)
 
 
 @functools.lru_cache(maxsize=4)
-def _load(path: str) -> Mapping[str, Record]:
-    return parse(Path(path).read_text(encoding="utf-8"))
+def _load(path: str) -> Catalog:
+    return parse_all(Path(path).read_text(encoding="utf-8"))
 
 
-def load(path: Path | str = PATH) -> Mapping[str, Record]:
-    """Каталог из файла; читается один раз на процесс."""
+def load_all(path: Path | str = PATH) -> Catalog:
+    """Каталог из файла целиком; читается один раз на процесс."""
     return _load(str(path))
 
 
+def load(path: Path | str = PATH) -> Mapping[str, Record]:
+    """События каталога из файла."""
+    return _load(str(path)).events
+
+
 def catalog() -> Mapping[str, Record]:
-    """Каталог поставки."""
+    """События каталога поставки."""
     return load(PATH)
 
 
-# ── проверка события ─────────────────────────────────────────────────────────
+def signals() -> Mapping[str, Signal]:
+    """Сигналы каталога поставки."""
+    return _load(str(PATH)).signals
 
-def check_fields(resolved: Resolved, fields: Mapping[str, object]) -> str | None:
-    """Чем поля события не по схеме варианта; `None` — по схеме. Слово называет
-    поле: значения в него не попадают (в журнал оно идёт как есть)."""
-    for name in fields:
-        if name not in resolved.fields:
-            return f"лишнее поле {name}"
-    for name, kind in resolved.fields.items():
-        if name not in fields:
-            if optional(kind):
-                continue
-            return f"нет поля {name}"
-        if not fits(kind, fields[name]):
-            return f"поле {name} не типа {kind}"
-    try:
-        json.dumps(fields, ensure_ascii=False, allow_nan=False)
-    except (TypeError, ValueError):
-        return "поля не сериализуются"
-    return None
+
+__all__ = ["Catalog", "EventsError", "PATH", "Record", "Resolved", "Signal", "Template", "Ttl", "VARIANT_HOLE",
+           "catalog", "check_fields", "field_problem", "load", "load_all", "module_of", "parse", "parse_all",
+           "sample_problems", "signals"]

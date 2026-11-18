@@ -12,15 +12,19 @@
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
-from typing import Annotated, Literal
+from typing import Annotated, Final, Literal, cast, get_args
 
-from awgbot.proto.errors import ApiError, RemoteError
-from awgbot.proto.types import Max, SysText
+from awgbot.proto.errors import ApiError, RemoteError, clip
+from awgbot.proto.types import Max, SysText, sys_text
 
 # Вид отказа службы хоста — имя отказа провода. `limit` — ответ или вход больше предела договора
 # («уменьши запрос»); `stale` — поколение не новее принятого («перечитай и повтори»).
 HostCode = Literal["unavailable", "busy", "invalid", "failed", "timeout", "denied", "limit", "stale"]
+_CODES: Final = frozenset(get_args(HostCode))
+_ERRNO: Final = re.compile(r"E[A-Z0-9]{2,15}")
+_LATER: Final = frozenset({"absent", "connect", "unsent"})       # `unavailable`, повтор которого имеет смысл
 
 
 @dataclass(frozen=True)
@@ -46,25 +50,47 @@ class HostRefused(Exception):
 
     refusal: HostRefusal
 
-    def __init__(self, refusal: HostRefusal) -> None: ...
+    def __init__(self, refusal: HostRefusal) -> None:
+        # текст — строка журнала: операция, вид и причина кодами; текст системы — отдельным полем
+        super().__init__(f"{refusal.op}: {refusal.code}" + (f" ({refusal.why})" if refusal.why else ""))
+        self.refusal = refusal
+
+
+def os_word(e: ApiError) -> str:
+    """Слово errno из данных отказа службы хоста (`ENOSPC`) или пусто."""
+    word = e.data.get("os")
+    return word if isinstance(word, str) and _ERRNO.fullmatch(word) else ""
 
 
 def refusal(op: str, e: RemoteError) -> HostRefusal:
     """Перевод отказа провода службы хоста один в один: `code` — имя отказа, `why`, `detail` и
-    `path` — из данных отказа (прочие данные не вливаются)."""
-    ...
+    `path` — из данных отказа (прочие данные не вливаются). Имя отказа вне видов службы хоста
+    (`internal`, `version`, `frame`, …) — `unavailable` с этим именем в `why`: служба хоста операцию
+    не исполнила, а что с ней, агенту не узнать."""
+    why = e.data.get("why")
+    code = e.name if e.name in _CODES else "unavailable"
+    reason = (str(why) if isinstance(why, str) else "") if e.name in _CODES else e.name
+    detail = " ".join(w for w in (os_word(e), e.data.get("detail")) if isinstance(w, str) and w)
+    path = e.data.get("path")
+    return HostRefusal(op=clip(op), code=cast(HostCode, code), why=clip(reason),
+                       detail=sys_text(detail) if detail else "",
+                       path=str(path)[:4096] if isinstance(path, str) and code == "failed" else "")
 
 
 def api_error(refusal: HostRefusal) -> ApiError:
     """Отказ операции модуля агента: `unavailable{via: "core", op, code, why, detail}` (и `path`,
     когда служба хоста его назвала)."""
-    ...
+    data: dict[str, object] = {"via": "core", "op": refusal.op, "code": refusal.code, "why": refusal.why,
+                               "detail": refusal.detail}
+    if refusal.path:
+        data["path"] = refusal.path
+    return ApiError("unavailable", data)
 
 
 def later(refusal: HostRefusal) -> bool:
     """Отказ временный — повтор имеет смысл: `busy` либо `unavailable{why: absent | connect |
     unsent}` (одно правило на все модули)."""
-    ...
+    return refusal.code == "busy" or (refusal.code == "unavailable" and refusal.why in _LATER)
 
 
-__all__ = ["HostCode", "HostRefusal", "HostRefused", "api_error", "later", "refusal"]
+__all__ = ["HostCode", "HostRefusal", "HostRefused", "api_error", "later", "os_word", "refusal"]
