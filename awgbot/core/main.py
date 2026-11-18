@@ -15,8 +15,17 @@
     AWG_CORE_AGENT_UID     пользователь агента                    uid пользователя awg-agent
     AWG_CORE_SOCK_GID      группа файла сокета (группа агента)    группа процесса
     RSV_ZONE, QUO_NS       сетевые пространства зоны резерва и зондов кворума  awg-guest, awg-quo
+    AWG_CORE_ROOT          корень хоста (стенды и тесты)          /
+    AWG_CORE_TIME_SCALE    множитель сроков (стенды и тесты)      1
 Пользователь агента — не root: root на сокете — терминал (класс `cli`). Пользователя агента
 на хосте нет и uid не назван — класса `agent` нет, служба хоста отвечает только терминалу.
+
+`AWG_CORE_ROOT` и `AWG_CORE_TIME_SCALE` — для стендов и тестов, юнит установки их не
+задаёт. Корень хоста — каталог, под которым служба хоста видит хост: файлы, `/proc`, `/sys`,
+`/etc`, `/lib/modules` и системные каталоги программ (программа ищется только в них, под
+корнем, а не по `PATH`); все пути окружения выше — пути хоста под этим корнем. Множитель
+сроков (от 0.01 до 1) укорачивает сроки программ и ожидания модулей: стенд проверяет срок,
+не прождав его целиком. Оба читаются один раз — здесь.
 
 Порядок старта: отпечаток поставки (до всего — по нему сверяется привет), каталог
 принятого состояния, ограждающие ресурсы из него на хост, сокет, отложенные шаги модулей,
@@ -29,7 +38,9 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import logging
+import math
 import os
 import pwd
 import re
@@ -43,8 +54,9 @@ from typing import Mapping
 from awgbot.common import log as reqlog
 from awgbot.core import dispatch, server, tick
 from awgbot.core.desired import Desired
-from awgbot.core.os.applylock import ApplyLock
+from awgbot.core.os import applylock
 from awgbot.core.os.base import Base, Paths
+from awgbot.core.os.fileops import under
 from awgbot.core.os.host import LinuxHost
 from awgbot.core.os.jobs import Jobs
 from awgbot.core.os.programs import LAN_HELPERS
@@ -56,6 +68,7 @@ log = logging.getLogger("awgbot.core")
 _UNIT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.@-]{0,63}")       # имя службы systemd
 _NETNS = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")           # имя сетевого пространства
 AGENT_USER = "awg-agent"
+SCALE_MIN = 0.01                                                  # множитель сроков: не меньше, иначе сроки — доли мс
 
 
 @dataclass(frozen=True)
@@ -64,6 +77,14 @@ class Settings:
     agent_uid: int | None
     sock_gid: int | None
     paths: Paths
+    root: str = "/"
+    scale: float = 1.0
+
+
+def _full(key: str, value: str) -> str:
+    if not value.startswith("/") or os.path.normpath(value) != value.rstrip("/") or "\0" in value:
+        raise ValueError(f"{key}: нужен полный путь, а не {value!r}")
+    return value
 
 
 def settings(env: Mapping[str, str]) -> Settings:
@@ -71,10 +92,7 @@ def settings(env: Mapping[str, str]) -> Settings:
     d = Paths()
 
     def path(key: str, default: str) -> str:
-        value = env.get(key, default)
-        if not value.startswith("/") or os.path.normpath(value) != value.rstrip("/") or "\0" in value:
-            raise ValueError(f"{key}: нужен полный путь, а не {value!r}")
-        return value
+        return _full(key, env.get(key, default))
 
     def number(key: str) -> int | None:
         raw = env.get(key)
@@ -90,6 +108,7 @@ def settings(env: Mapping[str, str]) -> Settings:
             raise ValueError(f"{key}: нужно имя {what}, а не {value!r}")
         return value
 
+    root = _root(env.get("AWG_CORE_ROOT", "/"))
     scripts = path("AWG_CORE_SCRIPTS", d.scripts or "/opt/awg-bot/install/")
     uid = number("AWG_CORE_AGENT_UID")
     if uid is None:
@@ -109,7 +128,31 @@ def settings(env: Mapping[str, str]) -> Settings:
                   quo_ns=name("QUO_NS", d.quo_ns, _NETNS, "пространства"))
     sock = path("AWG_CORE_SOCK", "/run/awg-core/core.sock")
     paths = replace(paths, open_dir=os.path.dirname(sock) + "/rsvopen")   # каталог сокета — в памяти (RuntimeDirectory)
-    return Settings(sock=sock, agent_uid=uid, sock_gid=number("AWG_CORE_SOCK_GID"), paths=paths)
+    return Settings(sock=sock, agent_uid=uid, sock_gid=number("AWG_CORE_SOCK_GID"), paths=paths, root=root,
+                    scale=_scale(env.get("AWG_CORE_TIME_SCALE")))
+
+
+def _root(value: str) -> str:
+    """Корень хоста: `/` либо полный путь существующего каталога (без косой черты на конце)."""
+    if value == "/":
+        return value
+    _full("AWG_CORE_ROOT", value)
+    root = value.rstrip("/")
+    if not os.path.isdir(root):
+        raise ValueError(f"AWG_CORE_ROOT: каталога {root!r} нет")
+    return root
+
+
+def _scale(raw: str | None) -> float:
+    if raw is None:
+        return 1.0
+    try:
+        value = float(raw)
+    except ValueError:
+        value = math.nan
+    if not SCALE_MIN <= value <= 1:                              # NaN сюда тоже не проходит
+        raise ValueError(f"AWG_CORE_TIME_SCALE: нужно число от {SCALE_MIN} до 1, а не {raw!r}")
+    return value
 
 
 def _agent_uid() -> int | None:
@@ -119,7 +162,14 @@ def _agent_uid() -> int | None:
         return None
 
 
-def trusted_dir(path: str) -> str:
+def configured(env: Mapping[str, str]) -> Settings:
+    """Настройки процесса по окружению и проверенный каталог конфигов AWG (`trusted_dir`):
+    дальше служба хоста работает по его настоящему пути. Негодное — `ValueError`."""
+    conf = settings(env)
+    return replace(conf, paths=replace(conf.paths, awg_dir=trusted_dir(conf.paths.awg_dir, root=conf.root)))
+
+
+def trusted_dir(path: str, *, root: str = "/") -> str:
     """Каталог, содержимому которого служба хоста доверяет как своему (конфиги
     интерфейсов: их директивы исполняются при подъёме), обязан принадлежать
     самому процессу или root и не быть доступным на запись группе и остальным —
@@ -129,11 +179,18 @@ def trusted_dir(path: str) -> str:
 
     Проверяется каждое звено и названного пути, и настоящего: ссылку, лежащую в
     каталоге, куда пишет кто-то ещё, после проверки перенаправили бы. Отдаётся
-    настоящий путь — по нему служба хоста и работает, а не по ссылкам."""
-    real = os.path.realpath(path)
-    for start in dict.fromkeys((os.path.abspath(path), real)):
+    настоящий путь — по нему служба хоста и работает, а не по ссылкам; при корне хоста
+    `root` — путь хоста под ним (ссылка, уводящая за корень, — `ValueError`)."""
+    named = under(root, os.path.normpath(path))
+    real = os.path.realpath(named)
+    for start in dict.fromkeys((os.path.abspath(named), real)):
         _trusted_chain(start, leaf=start)
-    return real
+    if root == "/":
+        return real
+    top = os.path.realpath(root)
+    if real != top and not real.startswith(top + "/"):
+        raise ValueError(f"каталог {path}: ведёт за корень хоста")
+    return real[len(top):] or "/"
 
 
 def _trusted_chain(path: str, *, leaf: str) -> None:
@@ -157,20 +214,35 @@ def _trusted_chain(path: str, *, leaf: str) -> None:
         here = parent
 
 
-def base_of(paths: Paths) -> Base:
-    """Общее модулей службы хоста сервера: настоящий хост, реестр заданий, принятые образы в
+def base_of(conf: Settings) -> Base:
+    """Общее модулей службы хоста сервера: хост под корнем, реестр заданий, принятые образы в
     каталоге состояния, замок обвязки шлюза."""
+    paths = conf.paths
     assert paths.state is not None
-    desired = Desired(paths.state / "desired")
+    desired = Desired(Path(under(conf.root, str(paths.state))) / "desired")
     desired.open()
-    host = LinuxHost(scripts=(paths.scripts,) if paths.scripts else (), helpers=(*LAN_HELPERS, paths.awg_bot))
-    return Base(host, Jobs(), desired, ApplyLock(), paths)
+    host = LinuxHost(root=conf.root, scale=conf.scale, scripts=(paths.scripts,) if paths.scripts else (),
+                     helpers=(*LAN_HELPERS, paths.awg_bot))
+    return Base(host, Jobs(), desired, applylock.ApplyLock(under(conf.root, applylock.PATH)), paths,
+                scale=conf.scale)
+
+
+def core_of(conf: Settings) -> dispatch.Core:
+    """Служба хоста по настройкам процесса: все модули над общим, без сокета."""
+    return server.build(base_of(conf))
+
+
+def assemble(env: Mapping[str, str]) -> dispatch.Core:
+    """Служба хоста по окружению — та же сборка, что у процесса, только без сокета, шагов
+    старта и такта: вход стендов и тестов (диспетчер — `Core.dispatcher`). Негодное
+    окружение — `ValueError`."""
+    return core_of(configured(env))
 
 
 async def serve(conf: Settings, stop: asyncio.Event) -> None:
     """Поднять службу хоста и держать до `stop`."""
     await asyncio.to_thread(hello.fingerprint)                   # до первого соединения и не в цикле событий
-    core = server.build(await asyncio.to_thread(base_of, conf.paths))
+    core = await asyncio.to_thread(core_of, conf)
     try:
         await asyncio.to_thread(core.restore)                    # ограждающие ресурсы — до первой операции
     except ApiError as e:                                        # отказ хоста — строкой: трасса о нём ничего не скажет
@@ -179,8 +251,9 @@ async def serve(conf: Settings, stop: asyncio.Event) -> None:
         log.exception("принятое состояние на хост не встало — вернёт такт")
     if conf.agent_uid is None:
         log.warning("пользователя агента %s нет: операции открыты только терминалу и процессу открытия", AGENT_USER)
-    listener = UnixServer(conf.sock, core.dispatcher, part="core",
-                          classify=dispatch.classify(conf.agent_uid), shares=dispatch.SHARES,
+    unit = functools.partial(dispatch.unit_of, root=conf.root)
+    listener = UnixServer(under(conf.root, conf.sock), core.dispatcher, part="core",
+                          classify=dispatch.classify(conf.agent_uid, unit=unit), shares=dispatch.SHARES,
                           mode=0o660, group=conf.sock_gid)
     await listener.start()
     log.info("служба хоста слушает %s", conf.sock)
@@ -223,8 +296,7 @@ def main() -> int:
     handler.setFormatter(logging.Formatter("%(levelname)s %(name)s: %(message)s%(req)s"))
     logging.basicConfig(level=logging.INFO, handlers=[handler])
     try:
-        conf = settings(os.environ)
-        conf = replace(conf, paths=replace(conf.paths, awg_dir=trusted_dir(conf.paths.awg_dir)))   # дальше — по настоящему пути
+        conf = configured(os.environ)
     except ValueError as e:
         print(f"[awg-core] {e}", file=sys.stderr)
         return 2

@@ -65,10 +65,14 @@ def test_what_is_not_there_is_none_in_its_field_and_not_a_refusal(core_system, c
     assert got.soc_temp_mc is None and got.board is False, "без датчика и без слова платы — None и False"
 
 
-def test_metrics_with_nothing_readable_are_failed_read(core_system, core_as):
+def test_metrics_with_only_the_root_filesystem_readable_are_an_answer_not_a_refusal(core_system, core_as):
+    """`/proc` не читается, а файловая система корня меряется — прочиталось хоть что-то: ответ
+    с `None` в полях `/proc`, не отказ (отказ — когда не прочиталось ничего, и корень тоже)."""
     for path in ("/proc/stat", "/proc/meminfo", "/proc/uptime", "/proc/mounts"):
         core_system.unreadable(path)
-    outcome.assert_refusal(core_as("agent").refused("host.metrics"), "failed", "read")
+    got = core_as("agent").call("host.metrics")
+    assert (got.cpu, got.ram_total, got.ram_available, got.uptime) == (None, None, None, None), got
+    assert got.root is not None and got.root.mount == "/", got
 
 
 # ── fw_rivals ────────────────────────────────────────────────────────────────
@@ -98,12 +102,7 @@ def test_the_smart_verdict_comes_from_the_bits_of_the_exit_code(core_system, cor
 def test_a_device_that_cannot_be_opened_is_never_a_failing_disk_by_its_word(core_system, core_as):
     """Ошибка открытия устройства пишет «failed» — это не вердикт «диск умирает»."""
     core_system.program("smartctl", out="Smartctl open device: /dev/sda failed: No such device\n", code=2)
-    try:
-        got = core_as("agent").call("host.smart", dev="/dev/sda")
-    except Exception as e:                       # отказ — тоже не вердикт
-        outcome.check_refusal(e)
-    else:
-        assert got != "FAIL", got
+    assert core_as("agent").call("host.smart", dev="/dev/sda") is None
 
 
 def test_without_smartctl_there_is_no_verdict_not_ok(core_system, core_as):

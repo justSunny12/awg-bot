@@ -58,13 +58,22 @@ def read(path: str, limit: int = READ_MAX) -> bytes:
     return data
 
 
-def read_in(folder: str, name: str, limit: int = READ_MAX) -> bytes:
+def under(root: str, path: str) -> str:
+    """Настоящий путь файла хоста `path` при корне хоста `root` (`/` — сам хост; иной —
+    подставной корень стенда или теста): путь проверяется как у `absolute`."""
+    absolute(path)
+    if root == "/":
+        return path
+    return root if path == "/" else root + path
+
+
+def read_in(folder: str, name: str, limit: int = READ_MAX, *, root: str = "/") -> bytes:
     """Файл `name` из каталога `folder`, где пишет чужой владелец: каталог открыт как у
     `place`, сам файл — без следования ссылке и только обычный (ссылка — `OSError` ELOOP,
     не обычный файл — `OSError` EINVAL): root не прочтёт цель, подложенную ссылкой. Нет
     файла — `FileNotFoundError`; длиннее `limit` — отказ `limit`."""
     _one(name)
-    dfd = open_dir_nofollow(folder)
+    dfd = open_dir_nofollow(folder, root=root)
     try:
         fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=dfd)
     finally:
@@ -169,7 +178,7 @@ def take(fd: int, path: str, limit: int, mode: int = 0o600) -> int:
 
 
 def place(folder: str, name: str, source: bytes | int, *, mode: int, owner: tuple[int, int] | None,
-          limit: int = READ_MAX) -> int:
+          limit: int = READ_MAX, root: str = "/") -> int:
     # Каталог чужого владельца может подменить любое звено под собой ссылкой — в любой
     # момент, и после проверки тоже. Поэтому путь не разбирается по имени ни разу: каталог
     # открывается от корня по звену без следования ссылкам, всё дальше — относительно его
@@ -181,7 +190,7 @@ def place(folder: str, name: str, source: bytes | int, *, mode: int, owner: tupl
         raise ApiError("limit", {"why": "file", "max": limit})
     if not isinstance(source, (bytes, bytearray)):
         regular_size(source, limit)
-    dfd = open_dir_nofollow(folder)
+    dfd = open_dir_nofollow(folder, root=root)
     try:
         tmp = f".{name}.{os.getpid()}.{secrets.token_hex(4)}.tmp"
         out = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=dfd)
@@ -211,13 +220,13 @@ def place(folder: str, name: str, source: bytes | int, *, mode: int, owner: tupl
     return done
 
 
-def rename_in(folder: str, name: str, to: str) -> bool:
+def rename_in(folder: str, name: str, to: str, *, root: str = "/") -> bool:
     """`name` → `to` в каталоге `folder`, открытом как у `place`; ссылка на месте имени
     переезжает как есть, её цель не открывается. `name` нет — `False`. Звено-ссылка на пути
     к каталогу — `OSError` (ELOOP или ENOTDIR), каталога нет — `FileNotFoundError`."""
     _one(name)
     _one(to)
-    dfd = open_dir_nofollow(folder)
+    dfd = open_dir_nofollow(folder, root=root)
     try:
         try:
             os.rename(name, to, src_dir_fd=dfd, dst_dir_fd=dfd)
@@ -229,12 +238,14 @@ def rename_in(folder: str, name: str, to: str) -> bool:
     return True
 
 
-def open_dir_nofollow(folder: str) -> int:
-    """Дескриптор каталога `folder`, открытого от корня по звену без следования
-    ссылкам: звено-ссылка — `OSError` (ELOOP или ENOTDIR). Закрывает вызывающий."""
+def open_dir_nofollow(folder: str, *, root: str = "/") -> int:
+    """Дескриптор каталога `folder`, открытого от корня хоста `root` по звену без
+    следования ссылкам: звено-ссылка — `OSError` (ELOOP или ENOTDIR). Путь до самого
+    корня хоста не разбирается: он задан процессу, а не тем, кто пишет в каталог.
+    Закрывает вызывающий."""
     absolute(folder)
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
-    fd = os.open("/", os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
     try:
         for part in folder.strip("/").split("/"):
             if part:
@@ -250,13 +261,13 @@ def open_dir_nofollow(folder: str) -> int:
 def regular_size(fd: int, limit: int) -> int:
     """Размер файла за дескриптором соседа. Дескриптор не открыт — `invalid{why: absent}`;
     не обычный файл (канал, сокет, устройство — чтение могло бы не кончиться) —
-    `invalid{why: shape}`; больше `limit` — отказ `limit` до первого чтения."""
+    `invalid{why: fd_kind}`; больше `limit` — отказ `limit` до первого чтения."""
     try:
         st = os.fstat(fd)
     except OSError:
         raise invalid("$", "absent") from None
     if not stat.S_ISREG(st.st_mode):
-        raise invalid("$", "shape")
+        raise invalid("$", "fd_kind")
     if st.st_size > limit:
         raise ApiError("limit", {"why": "file", "max": limit})
     return st.st_size

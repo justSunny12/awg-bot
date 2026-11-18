@@ -19,10 +19,11 @@ from awgbot.proto.types import Port
 
 
 class HostOps:
-    def __init__(self, host: Host, jobs: Jobs, *, scripts: str | None, data_dir: str) -> None:
+    def __init__(self, host: Host, jobs: Jobs, *, scripts: str | None, data_dir: str, scale: float = 1.0) -> None:
         """`scripts` — каталог скриптов поставки (с косой чертой): из него уборка сборок модуля
-        ядра; `data_dir` — каталог данных агента (его файловая система — в замерах)."""
-        self._sshd: Final = Sshd(host, jobs)
+        ядра; `data_dir` — каталог данных агента (его файловая система — в замерах); `scale` —
+        множитель сроков процесса (ожидания вне программ)."""
+        self._sshd: Final = Sshd(host, jobs, scale=scale)
         self._facts: Final = Facts(host, scripts=scripts)
         self._meter: Final = Meter(host, data_dir=data_dir)
         self._gen: Final = AwgGenFile(host)

@@ -111,8 +111,9 @@ class FakeSystem:
             "AWG_CORE_BOT_CONF": BOT_CONF,
             "AWG_CORE_AGENT_CONF": AGENT_CONF,
             "AWG_CORE_AGENT_DATA": AGENT_DATA,
-            "AWG_CORE_SOCK": str(self.root / "run/awg-core/core.sock"),
-            "AWG_CORE_AGENT_UID": str(os.getuid()),
+            "AWG_CORE_SOCK": "/run/awg-core/core.sock",
+            # агент не бывает root: прогон от root берёт для агента чужой номер
+            "AWG_CORE_AGENT_UID": str(os.getuid() or 65534),
         }
 
     # ── пути ─────────────────────────────────────────────────────────────────

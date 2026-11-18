@@ -15,6 +15,7 @@ import pytest
 from awgbot.proto.types import SYS_TEXT_MAX
 
 from tests5.kit.core import contract, outcome
+from tests5.kit.core.system import alive
 
 KERNEL = "awg-kernel-install.sh"
 STATE = "/etc/awg-bot/awg.state"
@@ -32,6 +33,29 @@ def test_prune_runs_the_delivery_script_and_answers_a_variant_of_its_list(core_s
     outcome.assert_ran(ran, "ok")
     assert ran.how in ("pruned", "nothing"), ran
     assert len(core_system.calls(KERNEL)) == 1
+
+
+@pytest.mark.parametrize("word", ["pruned", "nothing"])
+def test_the_variant_is_the_word_of_the_summary_line_and_the_manifest_lies_next_to_the_script(core_system, core_as,
+                                                                                              word):
+    _script(core_system, out=f"убираю прежние сборки\nprune: {word}\n")
+    outcome.assert_ran(core_as("agent").call("host.awg_prune"), "ok", how=word)
+    [call] = core_system.calls(KERNEL)
+    assert call.args == ("prune",) and call.env.get("AWG_LOCK") == "/opt/awg-bot/install/awg.lock", call
+
+
+def test_a_successful_run_without_its_summary_line_is_unknown_not_a_guessed_variant(core_system, core_as):
+    _script(core_system, out="готово\n")
+    outcome.assert_ran(core_as("agent").call("host.awg_prune"), "refused", why="unknown")
+
+
+def test_a_script_that_outlives_its_term_is_a_timeout_outcome_and_is_killed(core_system, core_as, core_fast):
+    """Скрипт снят по сроку — исход `timeout` (что успел, осталось), а не отказ вызова; сам скрипт
+    и после SIGTERM, который он не слушает, — добит."""
+    _script(core_system, out="prune: pruned\n", hang=True, ignore_term=True)
+    outcome.assert_ran(core_as("agent").call("host.awg_prune"), "timeout")
+    [call] = core_system.calls(KERNEL)
+    assert not alive(call.pid), "скрипт, не уложившийся в срок, остался жить"
 
 
 @pytest.mark.parametrize("why", ["no_manifest", "awg_untagged", "awg_tag_mismatch", "awg_old_loaded"])

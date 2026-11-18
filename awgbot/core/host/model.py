@@ -46,7 +46,7 @@ class SshdOwner:
     files: Annotated[tuple[HostPath, ...], Max(FILES)]
 
 
-SshdProgram = Literal["sshd", "systemctl", "omv-confdbadm"]
+SshdProgram = Literal["sshd", "systemctl", "omv-confdbadm", "ss"]
 
 
 @dataclass(frozen=True)

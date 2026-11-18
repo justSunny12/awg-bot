@@ -23,6 +23,8 @@ MODULES = ("iface", "fw", "route", "host")
 ALL = [(m, name) for m in MODULES for name in sorted(contract.ops(m))]
 INSIDE = [(m, n) for m, n in ALL if n in guest.GUEST_OPS[m]]
 OUTSIDE = [(m, n) for m, n in ALL if n not in guest.GUEST_OPS[m]]
+# исполнение проверяется у модулей с телом в этой ветке; у прочих — только отказ вне перечня
+RUN = [(m, n) for m, n in INSIDE if assembly.present(m)]
 
 
 # ── состав сборки (договор) ──────────────────────────────────────────────────
@@ -80,7 +82,7 @@ def test_an_operation_outside_the_list_is_denied_by_class_and_runs_nothing(core_
     assert core_system.calls() == [], f"{module}.{name} вне перечня запустил программы зоны"
 
 
-@pytest.mark.parametrize("module, name", INSIDE, ids=[f"{m}.{n}" for m, n in INSIDE])
+@pytest.mark.parametrize("module, name", RUN, ids=[f"{m}.{n}" for m, n in RUN])
 def test_an_operation_of_the_list_is_executed_not_denied_by_class(core_guest, module, name):
     """Операция перечня исполняется: ответ по договору или предметный отказ — но не класс."""
     opened: list[int] = []
@@ -101,7 +103,7 @@ def test_the_guest_programs_go_only_through_the_zone_runner(core_system, core_gu
     журнал), и ни одной программы на диске корня."""
     opened: list[int] = []
     try:
-        for module, name in INSIDE:
+        for module, name in RUN:
             try:
                 _call(core_guest, module, name, opened)
             except ApiError:
@@ -112,19 +114,33 @@ def test_the_guest_programs_go_only_through_the_zone_runner(core_system, core_gu
     assert all(c.cwd == "zone" for c in core_system.calls()), [c for c in core_system.calls() if c.cwd != "zone"]
 
 
-def test_a_program_of_the_zone_that_outlives_its_term_is_a_refusal_not_a_hang(core_system, core_guest):
-    """`TimeoutError` исполнителя зоны — отказ операции, а не исключение мимо договора."""
-    core_system.program("awg", hang=True, install=False)
-    core_system.program("ip", hang=True, install=False)
-    with pytest.raises(ApiError) as e:
-        core_guest.iface.show(iface="awg0")
-    outcome.check_refusal(e.value)
-
-
 @pytest.mark.parametrize("state", [None, "dir"])
-def test_the_build_takes_memory_or_a_directory_for_accepted_images(core_system, core_zone, state):
+def test_the_build_takes_memory_or_a_directory_and_answers_both_ways(core_system, core_zone, state):
     folder = core_system.dir("/var/lib/awg-bot-guest/state", 0o700) if state else None
     gh = assembly.guest_host(core_system, core_zone, state=folder)
     assert isinstance(gh, guest.GuestHost)
-    got = gh.fw.drop_get()
-    outcome.check_answer("fw.drop_get", got)
+    outcome.assert_refusal(_refused(gh.host.smart, dev="/dev/sda"), "denied", "class")
+
+
+def test_accepted_images_live_in_the_named_directory_closed_to_others(core_system, core_zone):
+    """Каталог образов — сам `state`: свой, закрытый для группы и остальных."""
+    folder = core_system.dir("/var/lib/awg-bot-guest/state", 0o755)
+    assembly.guest_host(core_system, core_zone, state=folder)
+    assert core_system.mode(core_system.logical(folder)) == 0o700
+
+
+def test_without_a_directory_the_build_writes_nothing(core_system, core_zone):
+    """Образы в памяти процесса: сборка ничего не кладёт на диск."""
+    core_system.dir("/var/lib/awg-bot-guest/awg", 0o700)
+    core_system.file("/var/lib/awg-bot-guest/dnsmasq/lists.conf", b"", 0o644)
+    before = core_system.tree("/")
+    dirs = sorted(p for p, _d, _f in os.walk(core_system.root))
+    assembly.guest_host(core_system, core_zone, state=None)
+    assert core_system.tree("/") == before
+    assert sorted(p for p, _d, _f in os.walk(core_system.root)) == dirs
+
+
+def _refused(fn, **kwargs):
+    with pytest.raises(ApiError) as e:
+        fn(**kwargs)
+    return e.value

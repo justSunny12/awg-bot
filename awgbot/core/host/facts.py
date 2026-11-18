@@ -14,16 +14,15 @@
 """
 from __future__ import annotations
 
-import os
 import re
-from typing import Callable, Final
+from typing import Final
 
 from awgbot.common import timeouts
-from awgbot.core.host._res import FIREWALLD_UNIT, MANIFEST, MODULES, PRUNE_SCRIPT, THROTTLED, UFW_CONF
+from awgbot.core.host._res import FIREWALLD_UNIT, MANIFEST, MODULES, OSRELEASE, PRUNE_SCRIPT, THROTTLED, UFW_CONF
 from awgbot.core.host.model import KERNEL, KERNELS, MODVER, AwgModule, Kernels, PruneHow, Rivals, Smart
 from awgbot.core.model import Ran
 from awgbot.core.os import scriptout
-from awgbot.core.os.host import Host
+from awgbot.core.os.host import Host, read_failed
 from awgbot.proto.errors import ApiError, invalid
 
 READ_S: Final = timeouts.LOCAL_READ - 1.0            # программа чтения — в классе «чтение»
@@ -88,13 +87,11 @@ def ufw_of(text: str) -> bool:
 
 
 class Facts:
-    def __init__(self, host: Host, *, scripts: str | None = None,
-                 release: Callable[[], str] = lambda: os.uname().release) -> None:
+    def __init__(self, host: Host, *, scripts: str | None = None) -> None:
         """`scripts` — каталог скриптов поставки (с косой чертой); нет — уборка
-        сборок отказывает `unavailable{why: scripts}`. `release` — запущенное ядро."""
+        сборок отказывает `unavailable{why: scripts}`."""
         self._host: Final = host
         self._scripts: Final = scripts
-        self._release: Final = release
 
     def smart(self, dev: str) -> Smart | None:
         if type(dev) is not str or _DEV.fullmatch(dev) is None:
@@ -141,16 +138,21 @@ class Facts:
         варианта, что запущенное (суффикс после версии — Raspberry Pi OS кладёт в один пакет
         ядра всех плат: -v8, -2712, -v7l, и чужие здесь не загрузятся никогда), и не старше
         запущенного (назад не откатываемся). Смысл — НОВОЕ ядро из apt до перезагрузки: dkms
-        молча пропускает ядро без заголовков, и загрузка в него оставила бы хост без AWG."""
+        молча пропускает ядро без заголовков, и загрузка в него оставила бы хост без AWG.
+        Запущенное ядро — из `/proc` (не прочитано — `failed{why: read, path}`), ядро на диске —
+        каталог `/lib/modules/<имя>` (и пустой: модуля в нём нет)."""
+        found = self._host.names(MODULES)
+        if not found:
+            return Kernels(0, 0, ())                          # ядер на диске нет — запущенное не нужно
         m = _KVER.match(self._release())
         run_ver = tuple(int(x) for x in m.groups()[:3]) if m else None
         run_flavor = m.group(4) if m else ""
         missing: list[str] = []
         considered = 0
-        for name in self._host.names(MODULES):
+        for name in found:
             kdir = f"{MODULES}/{name}"
-            if not self._host.names(kdir):
-                continue                                      # не каталог ядра
+            if self._host.regular(kdir):
+                continue                                      # файл, а не каталог ядра
             km = _KVER.match(name)
             if run_ver is not None:
                 if not km or km.group(4) != run_flavor:
@@ -162,6 +164,14 @@ class Facts:
                 missing.append(name)
         names = tuple(n for n in sorted(missing) if len(n) <= KERNEL)[:KERNELS]
         return Kernels(considered, len(missing), names)
+
+    def _release(self) -> str:
+        try:
+            return self._host.read(OSRELEASE, limit=256).decode("ascii", "replace").strip()
+        except OSError as e:
+            raise read_failed(OSRELEASE, e) from None
+        except ApiError:                                     # длиннее предела: не имя ядра
+            raise ApiError("failed", {"why": "read", "path": OSRELEASE}) from None
 
     def awg_prune(self) -> Ran[PruneHow]:
         if self._scripts is None:

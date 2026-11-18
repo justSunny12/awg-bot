@@ -9,4 +9,4 @@ from awgbot.core.os.base import Base, Built
 
 def build(base: Base) -> Built:
     return Built("host", api.Api, HostOps(base.host, base.jobs, scripts=base.paths.scripts,
-                                          data_dir=base.paths.agent_data))
+                                          data_dir=base.paths.agent_data, scale=base.scale))

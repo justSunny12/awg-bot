@@ -173,7 +173,8 @@ class SshdWorld:
         if main is not None:
             system.file(SSHD_MAIN, main)
         system.dir(SSHD_DROPINS)
-        self.state = {"state": str(system.state), "root": str(system.root)}
+        system.dir("/etc/systemd/system")             # есть на любом хосте с systemd: drop-in сокета ложится в него
+        self.state ={"state": str(system.state), "root": str(system.root)}
         world = {"listening": [], "socket": socket, "check_ok": check_ok, "silent": silent,
                  "effective": list(effective) if effective is not None else None, "fail_restart": 0,
                  "units": list(units), "busy": {}, "restarts": []}

@@ -101,7 +101,12 @@ class CoreCaller:
             return keep
         for fd in out_fds:
             _close(fd)
-        value = mc.decode_result(result)
+        try:
+            value = mc.decode_result(result)
+        except ApiError as e:
+            # ответ, который кодек не принял (тип, предел, инвариант `wire_problem`), — провал теста,
+            # а не отказ службы хоста: `refused` иначе принял бы его за предметный отказ
+            raise AssertionError(f"{op}: ответ не по договору — {e.name} {e.data}") from None
         outcome.check_answer(op, value)
         return value
 

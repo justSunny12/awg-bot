@@ -91,10 +91,12 @@ def test_a_port_set_through_listen_address_is_refused_before_any_write(core_syst
 
 
 @pytest.mark.parametrize("setup, why", [("silent", "sshd_silent"), ("fail_restart", "sshd_restart")])
-def test_a_failure_after_the_restart_rolls_the_files_back_and_restarts_again(core_system, core_as, setup, why):
+def test_a_failure_after_the_restart_rolls_the_files_back_and_restarts_again(core_system, core_as, core_env, setup,
+                                                                             why):
     world = _world(core_system)
     before = world.configs()
     if setup == "silent":
+        core_env["AWG_CORE_TIME_SCALE"] = "0.1"          # слушателя ждут полсекунды, а не пять
         world.set(silent=True)
     else:
         world.set(fail_restart=1)

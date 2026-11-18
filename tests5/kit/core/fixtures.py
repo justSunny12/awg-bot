@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Callable, Iterator
+from typing import Any, Callable, Final, Iterator
 
 import pytest
 
@@ -30,6 +30,18 @@ def core_env(core_system: FakeSystem, monkeypatch: pytest.MonkeyPatch) -> dict[s
     for key, value in env.items():
         monkeypatch.setenv(key, value)
     return env
+
+
+FAST: Final = 0.05          # множитель сроков для тестов срока: 120 с скрипта — 6 с, 3 с до SIGKILL — 0,15 с
+
+
+@pytest.fixture()
+def core_fast(core_env: dict[str, str]) -> float:
+    """Сроки службы хоста в масштабе `FAST` (`AWG_CORE_TIME_SCALE`): тест срока не ждёт его
+    целиком. Только тестам, где программа не отвечает или ждут слушателя: короткие сроки
+    остальным программам — лишняя гонка с запуском подставной программы."""
+    core_env["AWG_CORE_TIME_SCALE"] = str(FAST)
+    return FAST
 
 
 class LazyCore:
@@ -105,5 +117,5 @@ def core_guest(core_system: FakeSystem, core_zone: FakeZoneRunner) -> Any:
     return assembly.guest_host(core_system, core_zone)
 
 
-__all__ = ["LazyCore", "core_system", "core_env", "core_built", "core_dispatcher", "core_as", "core_zone",
-           "core_guest"]
+__all__ = ["LazyCore", "FAST", "core_system", "core_env", "core_fast", "core_built", "core_dispatcher", "core_as",
+           "core_zone", "core_guest"]

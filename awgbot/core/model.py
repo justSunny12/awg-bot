@@ -161,11 +161,14 @@ InvalidWhy = Literal[
     "shape", "unknown", "twice", "duplicate", "empty", "enum", "extra", "missing", "required", "range",
     "absent", "in_use", "ips", "link", "mismatch", "name", "names", "set", "domain", "whitelist",
     "no_accepted", "no_exec", "privileged", "readonly",
+    "fd_kind",        # дескриптор не обычного файла (канал, сокет, устройство: чтение могло бы не кончиться)
 ]
 # denied — класс клиента или состояние не дают права
 DeniedWhy = Literal[
     "class",                              # операция или значение аргумента закрыты классу клиента
                                           # (в сборке для зоны — операции нет в её перечне)
+    "actor",                              # в запросе назван актор: служба хоста акторов не принимает
+    "part",                               # привет назвал часть, которой классу клиента называться нельзя
     "not_waiting", "not_running",         # досылка конверта процессу открытия резерва
     "copy",                               # файл восстановления из резервной копии не тот (`update.restore`)
     "installing",                       # идёт установка, фиксация, откат или восстановление

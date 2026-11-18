@@ -26,6 +26,7 @@ SOC_TEMP: Final = "/sys/class/thermal/thermal_zone0/temp"
 THROTTLED: Final = "/sys/devices/platform/soc/soc:firmware/get_throttled"
 DEV_BLOCK: Final = "/sys/dev/block"                          # номер устройства корня → имя (`/dev/root`)
 MODULES: Final = "/lib/modules"
+OSRELEASE: Final = "/proc/sys/kernel/osrelease"              # запущенное ядро (то же, что `uname -r`)
 
 # поколение AmneziaWG хоста (пишут установщик и финал переезда профилей)
 AWG_STATE: Final = "/etc/awg-bot/awg.state"

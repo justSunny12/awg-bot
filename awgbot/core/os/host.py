@@ -6,13 +6,16 @@
   `ip netns exec` запустит в пространстве, — тоже из перечня;
 - окружение — своё: системный `PATH` и локаль `C` (вывод разбирается одинаково
   на любом хосте); что нужно программе сверх этого, называет вызывающий;
-- срок называется при каждом запуске, умолчания нет; не уложилась — программа
-  и её потомки сняты;
+- программа ищется только в системных каталогах корня хоста (`root`: на хосте — `/`, у
+  стенда и теста — подставной корень), скрипт — путём хоста под тем же корнем;
+- срок называется при каждом запуске, умолчания нет (множитель сроков процесса его
+  только укорачивает); не уложилась — программа и её потомки сняты;
 - ввод — только названный: без него программа читает пустоту, терминал и
   дескрипторы службы хоста к ней не попадают.
 
 Отказы запуска — одной формой на всю службу хоста (`core/model.py`): программы на хосте
-нет — `unavailable{why: program, program}`; не запустилась — `failed{why: spawn, program,
+нет — `unavailable{why: program, program}` (каталога скриптов поставки нет —
+`unavailable{why: scripts}`); не запустилась — `failed{why: spawn, program,
 detail}`; не уложилась в срок — `failed{why: timeout, program, detail}`; код не из
 принимаемых — `failed{why: exit, program, code, detail}`. `detail` — хвост вывода без
 ключей одной строкой (`tail`) либо слово errno: текст ОС несёт пути, а путям в отказе
@@ -154,12 +157,19 @@ def exit_failed(program: str, done: Done) -> ApiError:
 class LinuxHost:
     """Настоящий хост."""
 
-    def __init__(self, *, scripts: Sequence[str] = (), programs: Collection[str] = PROGRAMS,
-                 helpers: Collection[str] = ()) -> None:
-        """`scripts` — каталоги скриптов поставки (полные пути с косой чертой на
-        конце): скрипт запускается только из них. `helpers` — помощники вне этих
-        каталогов, каждый полным путём: запускается ровно названный файл, соседи
-        по его каталогу — нет."""
+    def __init__(self, *, root: str = "/", scale: float = 1.0, scripts: Sequence[str] = (),
+                 programs: Collection[str] = PROGRAMS, helpers: Collection[str] = ()) -> None:
+        """`root` — корень хоста: под ним файлы, `/proc`, `/sys` и системные каталоги
+        программ (`/` — сам хост; иной — подставной корень стенда или теста). Пути у
+        методов — пути хоста, на диске они лежат под `root`. `scale` — множитель сроков
+        программ (меньше 1 — только стенды и тесты). `scripts` — каталоги скриптов поставки
+        (полные пути с косой чертой на конце): скрипт запускается только из них.
+        `helpers` — помощники вне этих каталогов, каждый полным путём: запускается ровно
+        названный файл, соседи по его каталогу — нет."""
+        if root != "/" and (not root.startswith("/") or os.path.normpath(root) != root or "\0" in root):
+            raise ValueError(f"корень хоста {root!r}: нужен полный путь")
+        if not 0 < scale <= 1:
+            raise ValueError("множитель сроков — больше 0 и не больше 1")
         for folder in scripts:
             if not (folder.startswith("/") and folder.endswith("/")):
                 raise ValueError(f"каталог скриптов {folder!r}: нужен полный путь с косой чертой на конце")
@@ -167,28 +177,45 @@ class LinuxHost:
             if type(path) is not str or path.endswith("/"):
                 raise ValueError(f"помощник {path!r}: нужен полный путь файла")
             absolute(path)
+        self._root: Final = root
+        self._scale: Final = scale
         self._scripts: Final = tuple(scripts)
         self._programs: Final = frozenset(programs)
         self._helpers: Final = frozenset(helpers)
+        # системные каталоги программ — под корнем хоста; `PATH` процесса на поиск не влияет
+        self._path_env: Final = PATH_ENV if root == "/" else ":".join(root + d for d in PATH_ENV.split(":"))
+
+    def _real(self, path: str) -> str:
+        return fileops.under(self._root, path)
+
+    def _scripts_here(self, script: str) -> bool:
+        """Каталог скриптов поставки, из которого назван скрипт, есть на хосте."""
+        return any(os.path.isdir(self._real(folder.rstrip("/"))) for folder in self._scripts
+                   if script.startswith(folder))
 
     def run(self, argv: Sequence[str], *, timeout: float, stdin: bytes | None = None,
             env: Mapping[str, str] | None = None, ok: Collection[int] = (0,)) -> Done:
         name = clip(program_of(argv, self._programs, self._scripts, self._helpers))
         if not timeout > 0:
             raise ValueError("срок запуска — положительное число секунд")
-        full_env = {**checked_env(env), "PATH": PATH_ENV, "LANG": "C", "LC_ALL": "C"}
+        full_env = {**checked_env(env), "PATH": self._path_env, "LANG": "C", "LC_ALL": "C"}
+        # скрипт назван путём хоста — запускается файл под корнем; программа ищется по `PATH` своего окружения
+        executable = self._real(argv[0]) if "/" in argv[0] else None
         try:
-            proc = subprocess.Popen(list(argv), stdin=subprocess.PIPE if stdin is not None else subprocess.DEVNULL,
+            proc = subprocess.Popen(list(argv), executable=executable,
+                                    stdin=subprocess.PIPE if stdin is not None else subprocess.DEVNULL,
                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=full_env, cwd="/",
                                     close_fds=True, start_new_session=True)
         except FileNotFoundError:
+            if executable is not None and argv[0] not in self._helpers and not self._scripts_here(argv[0]):
+                raise ApiError("unavailable", {"why": "scripts"}) from None
             raise ApiError("unavailable", {"why": "program", "program": name}) from None
         except OSError as e:
             raise ApiError("failed", {"why": "spawn", "program": name, "detail": errno_word(e)}) from None
         try:
-            out, err = proc.communicate(stdin, timeout=timeout)
+            out, err = proc.communicate(stdin, timeout=timeout * self._scale)
         except subprocess.TimeoutExpired:
-            out, err = _stop_group(proc)
+            out, err = _stop_group(proc, TERM_GRACE_S * self._scale)
             raise ApiError("failed", {"why": "timeout", "program": name,
                                       "detail": tail(_text(err) or _text(out))}) from None
         except BaseException:
@@ -201,92 +228,82 @@ class LinuxHost:
         return done
 
     def read(self, path: str, *, limit: int = READ_MAX) -> bytes:
-        return fileops.read(path, limit)
+        return fileops.read(self._real(path), limit)
 
     def read_in(self, folder: str, name: str, *, limit: int = READ_MAX) -> bytes:
-        return fileops.read_in(folder, name, limit)
+        return fileops.read_in(folder, name, limit, root=self._root)
 
     def write(self, path: str, data: bytes, *, mode: int = 0o600) -> None:
-        fileops.write(path, data, mode)
+        fileops.write(self._real(path), data, mode)
 
     def remove(self, path: str) -> bool:
-        absolute(path)
         try:
-            os.unlink(path)
+            os.unlink(self._real(path))
         except FileNotFoundError:
             return False
         return True
 
     def exists(self, path: str) -> bool:
-        absolute(path)
-        return os.path.lexists(path)
+        return os.path.lexists(self._real(path))
 
     def regular(self, path: str) -> bool:
-        absolute(path)
         try:
-            return stat.S_ISREG(os.lstat(path).st_mode)
+            return stat.S_ISREG(os.lstat(self._real(path)).st_mode)
         except OSError:
             return False
 
     def names(self, path: str) -> tuple[str, ...]:
-        absolute(path)
         try:
-            return tuple(sorted(os.listdir(path)))
+            return tuple(sorted(os.listdir(self._real(path))))
         except (FileNotFoundError, NotADirectoryError):
             return ()
 
     def mkdir(self, path: str, *, mode: int = 0o755) -> None:
-        fileops.mkdir(path, mode)
+        fileops.mkdir(self._real(path), mode)
 
     def chmod(self, path: str, mode: int) -> None:
-        absolute(path)
-        os.chmod(path, mode)
+        os.chmod(self._real(path), mode)
 
     def rmdir(self, path: str) -> bool:
-        absolute(path)
         try:
-            os.rmdir(path)
+            os.rmdir(self._real(path))
         except FileNotFoundError:
             return False
         return True
 
     def mode(self, path: str) -> int | None:
-        absolute(path)
         try:
-            return stat.S_IMODE(os.stat(path).st_mode)
+            return stat.S_IMODE(os.stat(self._real(path)).st_mode)
         except FileNotFoundError:
             return None
 
     def link(self, path: str) -> str | None:
-        absolute(path)
         try:
-            return os.readlink(path)
+            return os.readlink(self._real(path))
         except OSError:
             return None
 
     def owner(self, path: str) -> int | None:
-        absolute(path)
         try:
-            return os.stat(path).st_uid
+            return os.stat(self._real(path)).st_uid
         except OSError:
             return None
 
     def space(self, path: str) -> Space | None:
-        return fileops.space(path)
+        return fileops.space(self._real(path))
 
     def take(self, fd: int, path: str, *, limit: int, mode: int = 0o600) -> int:
-        return fileops.take(fd, path, limit, mode)
+        return fileops.take(fd, self._real(path), limit, mode)
 
     def open(self, path: str) -> IO[bytes]:
-        absolute(path)
-        return open(path, "rb")
+        return open(self._real(path), "rb")
 
     def place(self, folder: str, name: str, source: bytes | int, *, mode: int, owner: tuple[int, int] | None,
               limit: int = READ_MAX) -> int:
-        return fileops.place(folder, name, source, mode=mode, owner=owner, limit=limit)
+        return fileops.place(folder, name, source, mode=mode, owner=owner, limit=limit, root=self._root)
 
     def rename(self, folder: str, name: str, to: str) -> bool:
-        return fileops.rename_in(folder, name, to)
+        return fileops.rename_in(folder, name, to, root=self._root)
 
 
 # ── запуск ───────────────────────────────────────────────────────────────────
@@ -295,15 +312,16 @@ def _text(raw: bytes | None) -> str:
     return (raw or b"").decode("utf-8", "replace")
 
 
-def _stop_group(proc: "subprocess.Popen[bytes]") -> tuple[bytes, bytes]:
+def _stop_group(proc: "subprocess.Popen[bytes]", grace: float) -> tuple[bytes, bytes]:
     """Снять программу по сроку: сначала SIGTERM всей группе (скрипт успевает
-    выйти сам и вернуть то, что держит ловушкой), через `TERM_GRACE_S` — SIGKILL."""
+    выйти сам и вернуть то, что держит ловушкой), через `grace` (`TERM_GRACE_S` в
+    масштабе сроков) — SIGKILL."""
     try:
         os.killpg(proc.pid, signal.SIGTERM)
     except (ProcessLookupError, PermissionError):
         pass
     try:
-        return proc.communicate(timeout=TERM_GRACE_S)
+        return proc.communicate(timeout=grace)
     except subprocess.TimeoutExpired:
         _kill_group(proc)
         return proc.communicate()

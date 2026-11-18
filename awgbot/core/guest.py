@@ -89,7 +89,7 @@ def build(runner: ZoneRunner, *, conf_dir: str, state: Path | None, dnsmasq_conf
     from awgbot.core.os.jobs import Jobs
     from awgbot.core.os.zonehost import ZoneHost
 
-    desired = Desired(state / "desired" if state is not None else None)
+    desired = Desired(state)                     # каталог образов — сам `state`, как назван выше
     desired.open()
     paths = Paths(state=state, scripts=None, awg_dir=conf_dir, dnsmasq_conf=dnsmasq_conf, dns_reload=dns_reload,
                   agent_data=str(state) if state is not None else "/")

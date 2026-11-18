@@ -15,23 +15,34 @@
 | `contract.py` | модули и операции договора, классы клиентов по реестру `[op.*]`, вид и класс времени, образцы аргументов по сигнатуре |
 | `outcome.py` | сверка ответа с типами договора, исхода `Ran[H]` и отказов с перечнями `core/model.py` |
 | `client.py` | `CoreCaller(dispatcher, cls)`: `call`, `refused`, `raw`; вызов, не вернувшийся за потолок класса времени, — провал `Hung` |
-| `assembly.py` | единственная точка стыковки с телом: `ENTRY` (сборка службы хоста по окружению), сборка гостя `guest_host` |
+| `assembly.py` | единственная точка стыковки с телом: `ENTRY` (`awgbot.core.main:assemble` — сборка службы хоста по окружению), сборка гостя `guest_host`; заместители `build.py` модулей без тела (`PRESENT`, `ABSENT`, `present`) |
 | `zone.py` | `FakeZoneRunner` — исполнитель программ зоны для `core/guest.py::build` |
-| `fixtures.py` | фикстуры `core_system`, `core_env`, `core_built`, `core_dispatcher`, `core_as`, `core_zone`, `core_guest` |
+| `fixtures.py` | фикстуры `core_system`, `core_env`, `core_fast`, `core_built`, `core_dispatcher`, `core_as`, `core_zone`, `core_guest` |
 
 Подключение в `conftest.py` каталога тестов:
 
 ```python
-from tests5.kit.core.fixtures import core_as, core_built, core_dispatcher, core_env, core_guest, core_system, core_zone
+from tests5.kit.core.fixtures import (core_as, core_built, core_dispatcher, core_env, core_fast, core_guest,
+                                      core_system, core_zone)
 
-__all__ = ["core_system", "core_env", "core_built", "core_dispatcher", "core_as", "core_zone", "core_guest"]
+__all__ = ["core_system", "core_env", "core_fast", "core_built", "core_dispatcher", "core_as", "core_zone",
+           "core_guest"]
 ```
 
 ## Как служба хоста видит подставную систему
 
 - Корень хоста — переменная `AWG_CORE_ROOT`; каталоги службы хоста (`AWG_CORE_STATE`,
-  `AWG_CORE_AWG_DIR`, `AWG_CORE_SCRIPTS`, `AWG_CORE_BOT_CONF`, …) — логическими путями внутри
-  корня. Пути `/proc`, `/sys`, `/etc`, `/lib/modules` служба хоста читает внутри корня.
+  `AWG_CORE_AWG_DIR`, `AWG_CORE_SCRIPTS`, `AWG_CORE_BOT_CONF`, `AWG_CORE_SOCK`, …) — путями хоста
+  внутри корня. Пути `/proc`, `/sys`, `/etc`, `/lib/modules` служба хоста читает внутри корня;
+  в данных отказов (`path`) — путь хоста, а не каталога теста. Настоящий sshd — по ссылке
+  `/proc/<pid>/exe` и действующему uid строки `Uid:` в `/proc/<pid>/status` (`models.process`).
+  Сетевые пространства (`/run/netns`) — ядра, под корень не уводятся.
+- Сроки: `core_fast` ставит множитель `AWG_CORE_TIME_SCALE` = `FAST` (0,05) до сборки — тест
+  срока не ждёт его целиком. Только там, где программа не отвечает или ждут слушателя: остальным
+  программам короткий срок — гонка с запуском подставной программы.
+- Модули без тела в этой ветке (нет `build.py`) обвязка подменяет заместителем: операции видны
+  диспетчеру и проверяются на класс клиента, а вызов, дошедший до исполнителя, — сбой
+  (`AbsentModule`; через диспетчер — `internal`). Тест исполнения берёт модули из `PRESENT`.
 - Программы ищутся в каталогах программ корня (`usr/sbin`, `usr/bin`, `sbin`, `bin`), а не по
   `PATH` процесса; скрипты поставки — в каталоге скриптов корня.
 - Служба хоста собирается при первом вызове (`LazyCore`): тест сначала описывает хост, потом

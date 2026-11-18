@@ -57,6 +57,21 @@ def test_a_probe_without_its_space_is_a_named_failure_not_a_socket(core_as):
     outcome.check_refusal(err)
 
 
-def test_an_interface_that_is_not_a_live_awg_one_is_failed_no_iface(core_as):
+def test_an_interface_that_is_not_a_live_awg_one_is_failed_no_iface(core_system, core_as):
+    core_system.program("awg", out="awg0\nawglink0\n", args=["show", "interfaces"])
     err = core_as("agent").refused("net.socket", purpose="uplink_dns", iface="eth0")
     outcome.assert_refusal(err, "failed", "no_iface")
+
+
+@pytest.mark.parametrize("how", ["missing", "exit"])
+def test_interfaces_that_cannot_be_asked_are_a_refusal_of_the_program_not_no_iface(core_system, core_as, how):
+    """«Не узнать» живые интерфейсы — не «интерфейса нет»: отказ программы с её кодом."""
+    if how == "missing":
+        core_system.uninstall("awg")
+    else:
+        core_system.program("awg", code=1, err="Unable to access interface\n", args=["show", "interfaces"])
+    err = core_as("agent").refused("net.socket", purpose="uplink_dns", iface="awg0")
+    if how == "missing":
+        outcome.assert_refusal(err, "unavailable", "program", program="awg")
+    else:
+        outcome.assert_refusal(err, "failed", "exit", program="awg", code=1)

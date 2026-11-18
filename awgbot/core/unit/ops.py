@@ -86,21 +86,20 @@ class Units:
                          cast(UnitResult, result if result in _RESULT else ""))
 
     def _restart(self, unit: str) -> None:
-        if unit in NO_WAIT:
-            done = self._host.run(["systemctl", "--no-block", "restart", unit], timeout=QUEUE_S, ok=range(256))
-            if done.code != 0:
-                raise _restart_failed(done)
-            log.info("юнит %s: перезапуск поставлен в очередь", unit)
-            return
+        queued = unit in NO_WAIT
+        argv, limit = ((["systemctl", "--no-block", "restart", unit], QUEUE_S) if queued
+                       else (["systemctl", "restart", unit], RESTART_S))
         try:
-            done = self._host.run(["systemctl", "restart", unit], timeout=RESTART_S, ok=range(256))
+            done = self._host.run(argv, timeout=limit, ok=range(256))
         except ApiError as e:
             if e.name == "failed" and e.data.get("why") == "timeout":
                 # юнит ещё работает, а не отказал: вызывающий обязан ждать, а не откатывать поверх
-                raise ApiError("timeout", {"seconds": int(RESTART_S)}) from None
+                raise ApiError("timeout", {"seconds": int(limit)}) from None
             raise
         if done.code != 0:
             raise _restart_failed(done)
+        if queued:
+            log.info("юнит %s: перезапуск поставлен в очередь", unit)
 
 
 def _restart_failed(done: Done) -> ApiError:

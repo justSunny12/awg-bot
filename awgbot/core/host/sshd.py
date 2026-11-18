@@ -61,6 +61,7 @@ _OMV_HEAD_RE: Final = re.compile(r"openmediavault", re.IGNORECASE)
 _GEN_HEAD_RE: Final = re.compile(r"auto-?generated|managed by|do not edit", re.IGNORECASE)
 _OUR_HEAD_RE: Final = re.compile(r"awg-bot", re.IGNORECASE)
 _HEAD_LINES: Final = 5
+_STATUS_MAX: Final = 1 << 16                         # `/proc/<pid>/status` — пара килобайт
 
 
 # ── разбор вывода и текст конфига ────────────────────────────────────────────
@@ -162,10 +163,14 @@ class _Undo:
 
 
 class Sshd:
-    def __init__(self, host: Host, jobs: Jobs, *, clock: Callable[[], float] = time.monotonic,
+    def __init__(self, host: Host, jobs: Jobs, *, scale: float = 1.0, clock: Callable[[], float] = time.monotonic,
                  sleep: Callable[[float], None] = time.sleep) -> None:
+        """`scale` — множитель сроков процесса: ожидание слушателя после перезапуска (сроки
+        программ умножает сам хост)."""
         self._host: Final = host
         self._jobs: Final = jobs
+        self._wait_s: Final = LISTEN_WAIT_S * scale
+        self._step_s: Final = LISTEN_STEP_S * scale
         self._clock: Final = clock
         self._sleep: Final = sleep
 
@@ -338,14 +343,14 @@ class Sshd:
         undo.written.clear()                              # откат вернул прежние файлы: переписанных нет
 
     def _listens(self, port: int) -> bool:
-        end = self._clock() + LISTEN_WAIT_S
+        end = self._clock() + self._wait_s
         while True:
             proc = self._prog(["ss", "-Hltn", f"sport = :{port}"])
             if proc.code == 0 and proc.out.strip():
                 return True
             if self._clock() >= end:
                 return False
-            self._sleep(LISTEN_STEP_S)
+            self._sleep(self._step_s)
 
     def _service_unit(self) -> str:
         """ssh.service (Debian/Ubuntu) или sshd.service (остальные)."""
@@ -398,9 +403,24 @@ class Sshd:
 
     def _is_sshd(self, pid: int) -> bool:
         """Сокет принадлежит sshd, а не процессу с таким же именем: имя (comm)
-        выставляет кто угодно, а /proc/<pid>/exe и владелец uid 0 — нет."""
-        exe, uid = self._host.link(f"/proc/{pid}/exe"), self._host.owner(f"/proc/{pid}")
-        return exe is not None and os.path.basename(exe.split(" (deleted)")[0]) == "sshd" and uid == 0
+        выставляет кто угодно, а бинарь (`/proc/<pid>/exe`) и действующий uid 0 (строка
+        `Uid:` в `/proc/<pid>/status`) — нет."""
+        exe = self._host.link(f"/proc/{pid}/exe")
+        return exe is not None and os.path.basename(exe.split(" (deleted)")[0]) == "sshd" and self._uid(pid) == 0
+
+    def _uid(self, pid: int) -> int | None:
+        """Действующий uid процесса — второе число строки `Uid:` (реальный, действующий,
+        сохранённый, файловый); не прочитать — `None`."""
+        try:
+            text = self._host.read(f"/proc/{pid}/status", limit=_STATUS_MAX).decode("ascii", "replace")
+        except (OSError, ApiError):
+            return None
+        for line in text.splitlines():
+            key, _, rest = line.partition(":")
+            if key == "Uid":
+                ids = rest.split()
+                return int(ids[1]) if len(ids) >= 2 and ids[1].isdigit() else None
+        return None
 
 
 def _port(port: int) -> int:
@@ -418,8 +438,9 @@ def _path(path: str | None) -> str | None:
 
 
 def _program(name: str | None) -> SshdProgram | None:
-    """Программа причины — из перечня договора (`ss` перечнем не назван — `None`)."""
-    known: dict[str, SshdProgram] = {"sshd": "sshd", "systemctl": "systemctl", "omv-confdbadm": "omv-confdbadm"}
+    """Программа причины — из перечня договора."""
+    known: dict[str, SshdProgram] = {"sshd": "sshd", "systemctl": "systemctl", "omv-confdbadm": "omv-confdbadm",
+                                     "ss": "ss"}
     return known.get(name or "")
 
 

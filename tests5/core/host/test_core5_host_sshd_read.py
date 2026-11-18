@@ -41,7 +41,7 @@ def test_sshd_on_its_own_port_is_busy_too(core_system, core_as):
 def test_port_busy_that_cannot_ask_is_a_refusal_not_a_free_port(core_system, core_as):
     core_system.program("ss", code=1, err="Cannot open netlink socket: Permission denied\n")
     err = core_as("agent").refused("host.port_busy", port=8080)
-    assert err.name in ("failed", "unavailable"), err
+    outcome.assert_refusal(err, "failed", "exit", program="ss", code=1)
 
 
 # ── sshd_listening: три исхода ───────────────────────────────────────────────
@@ -103,7 +103,7 @@ def test_a_refusal_on_the_socket_activation_path_is_a_refusal_not_no_ports(core_
     outcome.assert_refusal(err, "failed", "exit", program="sshd", code=255)
 
 
-def test_a_program_that_never_answers_is_failed_timeout_and_is_killed(core_system, core_as):
+def test_a_program_that_never_answers_is_failed_timeout_and_is_killed(core_system, core_as, core_fast):
     """Срок вышел — отказ по сроку, программа добита, вызов вернулся (а не завис)."""
     SshdWorld(core_system)
     core_system.program("ss", hang=True, ignore_term=True)

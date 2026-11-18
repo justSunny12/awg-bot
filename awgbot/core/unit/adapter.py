@@ -57,10 +57,14 @@ def bot_ids() -> tuple[int, int] | None:
 
 def read_token(fd: int) -> str:
     """Токен из дескриптора соседа: обычный файл не длиннее `SECRET_MAX`, ASCII, без
-    пробельных по краям — по форме `TOKEN`; иное — `invalid{path: secret, why: shape}`."""
-    regular_size(fd, SECRET_MAX)
+    пробельных по краям — по форме `TOKEN`; иное — `invalid{path: secret, why: shape}`:
+    у токена один отказ формы, будь то вид дескриптора, длина или знаки."""
     buf = bytearray()
-    copy_fd(fd, buf.extend, SECRET_MAX)
+    try:
+        regular_size(fd, SECRET_MAX)
+        copy_fd(fd, buf.extend, SECRET_MAX)
+    except ApiError:
+        raise invalid("secret", "shape") from None
     try:
         text = bytes(buf).decode("ascii").strip()
     except UnicodeDecodeError:

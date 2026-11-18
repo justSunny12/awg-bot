@@ -86,6 +86,7 @@ def test_a_class_greets_only_as_its_own_part(core_dispatcher, cls):
         with pytest.raises(Exception) as e:
             caller.hello()
         assert getattr(e.value, "name", None) == "denied", f"класс {cls} назвался частью {part}: {e.value!r}"
+        outcome.assert_refusal(e.value, "denied", "part")
 
 
 @pytest.mark.parametrize("actor", ["telegram:123", "cli:root", "system:core"])
@@ -97,4 +98,20 @@ def test_an_actor_in_a_host_service_call_is_denied(core_system, core_as, actor):
     with pytest.raises(Exception) as e:
         caller.call("unit.state", name="awg-agent.service", actor=actor)
     assert getattr(e.value, "name", None) == "denied", e.value
+    outcome.assert_refusal(e.value, "denied", "actor")
     assert _untouched(core_system) == before
+
+
+@pytest.mark.parametrize("cls", ["open", "cli"])
+def test_a_descriptor_sent_with_a_closed_operation_reaches_nothing_and_is_closed(core_system, core_as, cls):
+    """Операцию видит каждый класс, а пускает — её класс: дескриптор, присланный к закрытой
+    классу операции, до исполнителя не доходит."""
+    caller = core_as(cls)
+    caller.hello()
+    fd = contract.scratch_fd(b"123456789:DUMMY_DUMMY_DUMMY_DUMMY_AAAA\n")
+    try:
+        err = caller.refused("unit.adapter_put", adapter="telegram", secret=fd)
+    finally:
+        os.close(fd)
+    outcome.assert_refusal(err, "denied", "class")
+    assert core_system.calls() == [] and not core_system.exists("/etc/awg-bot/bot/bot.env")

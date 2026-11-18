@@ -69,7 +69,7 @@ class AwgGenFile:
     def put(self, applied: int, target: int | None) -> bool:
         try:
             raw: bytes | None = self._host.read(self._path)
-        except FileNotFoundError:
+        except (FileNotFoundError, NotADirectoryError):      # звено пути — не каталог: файла нет и быть не может
             raw = None
         except OSError as e:
             raise read_failed(self._path, e) from None
@@ -94,7 +94,7 @@ class AwgGenFile:
     def _read(self) -> dict[str, str] | None:
         try:
             return parse(self._host.read(self._path).decode("utf-8", "replace"))
-        except FileNotFoundError:
+        except (FileNotFoundError, NotADirectoryError):
             return None
         except OSError as e:
             raise read_failed(self._path, e) from None
