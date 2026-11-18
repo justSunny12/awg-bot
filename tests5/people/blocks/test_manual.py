@@ -12,7 +12,7 @@ import pytest
 from awgbot.proto.errors import ApiError
 from awgbot.proto.eventq import To
 
-from ..users._make import why
+from ..users._make import ref, why
 
 BLOCKED, UNBLOCKED = "evt_profile_blocked", "evt_profile_unblocked"
 
@@ -31,7 +31,7 @@ def test_the_owner_closes_his_device_with_user_and_the_holder_hears(w):
     assert w.closed() == {w.addr(d)}
     got = w.events("blocks").of(BLOCKED)
     assert [(e.variant, e.to) for e in got] == [("device_by_owner", (To("holder", w.participant_of(holder)),))]
-    assert (got[0].fields.get("profile"), got[0].fields.get("device")) == (p, d)
+    assert (got[0].fields.get("profile"), got[0].fields.get("device")) == (ref(p, "Ann"), ref(d, "Phone"))
 
 
 def test_the_owner_closing_a_device_nobody_holds_hears_nothing(w):
@@ -81,7 +81,7 @@ def test_the_holder_closing_tells_the_owner(w):
         w.blocks.device_block(d, "user")
     got = w.events("blocks").of(BLOCKED)
     assert [(e.variant, e.to) for e in got] == [("device_by_holder", (To("user", w.participant_of(p)),))]
-    assert got[0].fields.get("holder") == holder
+    assert got[0].fields.get("holder") == ref(holder, "")
 
 
 def test_the_admin_on_his_own_device_acts_as_the_owner(w):
@@ -183,6 +183,28 @@ def test_profile_block_closes_the_profile_and_every_device_and_tells_owner_and_h
                   ("device_by_admin", (To("holder", w.participant_of(holder)),))}
 
 
+def test_the_holders_of_a_closed_profile_hear_by_admin_even_without_an_actor(w):
+    """Профиль закрывает только администратор: держателю — «администратором» и у вызова без актора."""
+    p = w.user(700)
+    d = w.dev(p)
+    w.hand(d, 700, 800)
+    w.blocks.profile_block(p, "admin_notified")
+    held = [e for e in w.events("blocks").of(BLOCKED) if e.variant == "device_by_admin"]
+    assert [(e.fields.get("device"), e.fields.get("by_admin")) for e in held] == [(ref(d, "Phone"), True)]
+
+
+def test_a_device_block_without_an_actor_tells_both_sides_not_by_admin(w):
+    """Вызов без актора — свой процесс: действует как администратор, но «администратором» не говорится."""
+    p = w.user(700)
+    d = w.dev(p)
+    holder = w.hand(d, 700, 800)
+    w.blocks.device_block(d, "admin_notified")
+    got = w.events("blocks").of(BLOCKED)
+    assert {(e.variant, e.fields.get("by_admin"), e.to) for e in got} == {
+        ("device_by_admin", False, (To("user", w.participant_of(p)),)),
+        ("device_by_admin", False, (To("holder", w.participant_of(holder)),))}
+
+
 def test_a_silent_profile_block_says_nothing(w):
     p = w.user(700)
     w.dev(p)
@@ -228,3 +250,14 @@ def test_profile_unblock_of_a_visible_reason_tells_owner_and_free_holders(w):
         "держателю сказано «открыто», а его устройство закрыто пределом"
     assert w.closed() == {w.addr(b)}
     _ = a
+
+
+def test_profile_unblock_tells_the_owner_nothing_while_another_reason_stands(w):
+    """Владельцу «открыто» — только когда на профиле не осталось ни одной причины."""
+    p = w.user(700)
+    w.dev(p)
+    w.blocks.profile_block(p, "admin_notified")
+    w.blocks.profile_put(p, "paused", True)
+    w.events("blocks").clear()
+    w.blocks.profile_unblock(p, ["admin_notified"])
+    assert w.events("blocks").of(UNBLOCKED) == [], "владельцу сказано «открыто», а профиль приостановлен"

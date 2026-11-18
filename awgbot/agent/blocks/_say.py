@@ -89,9 +89,9 @@ class Say:
             else:
                 self.events.emit(UNBLOCKED, "device_by_holder" if by == "holder" else "device", fields, to=[to])
 
-    def profile_blocked(self, owner: Person, lent: list[Lent], *, by_admin: bool, skip: frozenset[int]) -> None:
+    def profile_blocked(self, owner: Person, lent: list[Lent], *, skip: frozenset[int]) -> None:
         """Профиль закрыт администратором с уведомлением: владельцу — о профиле, держателям — о
-        переданных им устройствах."""
+        переданных им устройствах (`by_admin` — всегда: профиль закрывает только администратор)."""
         profile = ref(owner.profile, owner.name)
         to = self._to(owner, "user", skip)
         if to is not None:
@@ -100,7 +100,7 @@ class Say:
             gone = self._to(one.holder, "holder", skip)
             if gone is not None:
                 self.events.emit(BLOCKED, "device_by_admin",
-                                 {"profile": profile, "device": one.device, "by_admin": by_admin}, to=[gone])
+                                 {"profile": profile, "device": one.device, "by_admin": True}, to=[gone])
 
     def profile_unblocked(self, owner: Person, told_owner: bool, lent: list[Lent], *, skip: frozenset[int]) -> None:
         """Снята видимая ручная причина: владельцу — если у профиля причин не осталось вовсе

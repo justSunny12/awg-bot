@@ -11,7 +11,7 @@ import pytest
 from awgbot.proto.errors import ApiError
 from awgbot.proto.eventq import To
 
-from ..users._make import key, why
+from ..users._make import key, ref, why
 
 
 def test_the_claimer_becomes_the_holder_named_as_he_called_himself(w):
@@ -36,7 +36,7 @@ def test_the_owner_hears_that_the_device_was_taken(w):
     d = w.dev(p)
     claimed = w.hand(d, 700, 800)
     got = w.events("devices").of("evt_device_handed_over")
-    assert [dict(e.fields) for e in got] == [{"device": d, "holder": claimed.participant}]
+    assert [dict(e.fields) for e in got] == [{"device": ref(d, "Phone"), "holder": ref(claimed.participant, "")}]
     assert got[0].to == (To("user", w.participant_of(p)),)
     assert w.signals(), "держатель получил устройство, а «кто я» не устарел"
 

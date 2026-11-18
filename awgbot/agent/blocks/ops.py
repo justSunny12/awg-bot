@@ -174,7 +174,8 @@ class Blocks:
             for d in core.devices.of_profile(profile):
                 core.device_put(d.id, reason, True)
             if reason not in HIDDEN:
-                core.say.profile_blocked(owner, lent, by_admin=core.actor() is not None, skip=self._skip(who))
+                # профиль закрывает только администратор: держателям — «администратором» и у вызова без актора
+                core.say.profile_blocked(owner, lent, skip=self._skip(who))
             after = core.store.profile(profile)
             return Blocked(reasons=reasons_of(after), changed=after != was)
 

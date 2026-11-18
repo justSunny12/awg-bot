@@ -110,7 +110,7 @@ def test_a_failed_move_gives_the_old_keys_back(w):
     with pytest.raises(ApiError):
         w.devices.move(d, c)                              # нет места — перевод не удался
     assert _pub(w, d) == old, "перевод не удался, а ключи сменились"
-    assert w.wires.peers[MAIN].get(old) == "192.0.2.2", "в конфиге не прежний пир устройства"
+    assert w.wires.peers[MAIN].get(old) == str(w.devices.get(d).address), "в конфиге не прежний пир устройства"
     assert w.devices.get(d).holder is not None, "держатель снят непереведённого устройства"
 
 

@@ -12,7 +12,11 @@
 `get`; `access.changed`), шаг старта `users.admin_profile` (`people.md` §3.9), исполнение порта
 `identity.Profiled` — `users/serves.py::Profiled`.
 
-Догадки (правятся здесь на стыке):
+По докстрокам `build.py` модулей: стенд, как настоящая сборка, после постановки портов исполняет шаги
+старта модулей стека (обход ядра `kernel.starts.run`, порядок слоёв): служебный профиль заводит шаг
+`users.service_profile`.
+
+Догадки (сверены с `build.py` на стыке):
 - `users/build.py::build(base, *, access, identity, dependents) -> Built[Api]`; `dependents` — `Bind`;
 - `users/serves.py::Profiled(users_api)` — конструктор берёт исполнителя `Api` модуля;
 - достройщик кода приглашения (`people/serves.py::Invites`, верхний модуль) на стенде заменён
@@ -47,6 +51,12 @@ def key(byte: int) -> str:
 
 
 PSK = key(0xAB)
+
+
+def ref(id_: Any, name: str) -> dict[str, object]:
+    """Поле-ссылка события по каталогу (`proto/events_types.py`, виды `profile`, `device`, `participant`):
+    номер и имя на момент события."""
+    return {"id": int(id_), "name": name}
 
 
 def why(e: Any) -> tuple[str, object]:
@@ -190,6 +200,10 @@ class People:
             from tests5.people.blocks import _make as blocks_make
             self._put("blocks", _own(blocks_make.build_blocks(self)))
         self._seal()
+        # Как настоящая сборка: после того как порты поставлены, шаги старта всех модулей стека — обходом
+        # ядра в порядке слоёв (служебный профиль заводит шаг `users.service_profile`).
+        from awgbot.agent.kernel import starts as kernel_starts
+        kernel_starts.run([self.layers[m].built for m in self.names], after_listen=False)
 
     def _seal(self) -> None:
         from awgbot.agent.access import serves as access_serves
@@ -315,4 +329,4 @@ def refused(fn: Callable[[], Any]) -> tuple[str, object]:
 _ = (access_api, identity_api)
 
 __all__ = ["InvitesStandIn", "Journal", "PSK", "People", "ProfilesOnly", "build_users", "dependents_journal", "key",
-           "refused", "users_profiled", "why"]
+           "ref", "refused", "users_profiled", "why"]

@@ -17,7 +17,7 @@ from awgbot.proto.errors import ApiError
 from awgbot.proto.eventq import To
 from tests5.kit.neighbour import fake_call
 
-from ..users._make import why
+from ..users._make import ref, why
 from ._make import MAIN
 
 
@@ -196,10 +196,10 @@ def test_the_admin_adds_a_device_with_a_seat_and_the_owner_hears_both(w):
         d = w.devices.add(p, "Second", add_slot=True)
     assert w.users.get(p).device_limit == 2, "место не добавлено под устройство"
     assert [dict(e.fields) for e in w.events("users").of("evt_profile_terms_changed")] == \
-        [{"profile": p, "before": 1, "after": 2}]
+        [{"profile": ref(p, "Ann"), "before": 1, "after": 2}]
     added = w.events("devices").of("evt_device_added")
     assert [(e.variant, dict(e.fields)) for e in added] == \
-        [("by_admin", {"profile": p, "device": d.id, "used": 2, "limit": 2})]
+        [("by_admin", {"profile": ref(p, "Ann"), "device": ref(d.id, "Second"), "used": 2, "limit": 2})]
     assert added[0].to == (To("user", w.participant_of(p)),)
 
 

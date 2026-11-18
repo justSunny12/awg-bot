@@ -14,7 +14,7 @@ from awgbot.agent.kernel.host import HostRefused
 from awgbot.proto.errors import ApiError
 from awgbot.proto.eventq import To
 
-from ..users._make import why
+from ..users._make import ref, why
 from ._make import MAIN
 
 LAYERS = ("blocks.Lifecycle", "traffic.Lifecycle", "routing.Lifecycle", "slots.Lifecycle")
@@ -109,7 +109,7 @@ def test_the_holder_removing_tells_the_owner_with_his_seats(w):
         w.devices.remove(d)
     got = w.events("devices").of("evt_device_removed")
     assert [(e.variant, dict(e.fields)) for e in got] == \
-        [("by_holder", {"device": d, "holder": holder, "used": 0, "limit": 3})]
+        [("by_holder", {"device": ref(d, "Phone"), "holder": ref(holder, ""), "used": 0, "limit": 3})]
     assert got[0].to == (To("user", w.participant_of(p)),)
 
 
@@ -122,7 +122,8 @@ def test_the_owner_removing_tells_the_holder(w):
     with w.as_(700):
         w.devices.remove(d)
     got = w.events("devices").of("evt_device_removed")
-    assert [(e.variant, dict(e.fields)) for e in got] == [("by_owner", {"device": d, "owner": p})]
+    assert [(e.variant, dict(e.fields)) for e in got] == \
+        [("by_owner", {"device": ref(d, "Phone"), "owner": ref(p, "Ann")})]
     assert got[0].to == (To("holder", w.participant_of(holder)),)
 
 

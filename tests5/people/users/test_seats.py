@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from awgbot.proto.eventq import To
 
+from ._make import ref
+
 EVT = "evt_profile_terms_changed"
 
 
@@ -17,7 +19,8 @@ def test_limit_put_tells_the_owner_the_before_and_after(w):
     w.events("users").clear()
     assert w.users.limit_put(p, 5).device_limit == 5
     got = w.events("users").of(EVT)
-    assert [(e.variant, dict(e.fields)) for e in got] == [("device_limit", {"profile": p, "before": 2, "after": 5})]
+    assert [(e.variant, dict(e.fields)) for e in got] == \
+        [("device_limit", {"profile": ref(p, "Ann"), "before": 2, "after": 5})]
     assert got[0].to == (To("user", w.participant_of(p)),), "слово о местах ушло не владельцу"
     assert got[0].actions != (), "у правки администратором пропала кнопка подписки"
 
@@ -56,7 +59,7 @@ def test_limit_raise_lifts_a_smaller_limit_and_tells_without_the_subscription_bu
     assert w.users.limit_raise(p, 3, notify=True) == 3
     assert w.users.get(p).device_limit == 3
     got = w.events("users").of(EVT)
-    assert [dict(e.fields) for e in got] == [{"profile": p, "before": 2, "after": 3}]
+    assert [dict(e.fields) for e in got] == [{"profile": ref(p, "Ann"), "before": 2, "after": 3}]
     assert got[0].actions == (), "место под устройство зовёт в «💳 Подписку»"
 
 

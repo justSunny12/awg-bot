@@ -64,15 +64,13 @@ class Drops:
         self.addrs = tuple(addrs)
 
     def refuse(self, op: str, code: str = "unavailable") -> None:
-        """Операция отказывает, пока не `heal()`. У `FakeHost` обвязки нет `reset` — забываем исходы её
-        сценарием (пробел обвязки, в отчёт)."""
-        self.host._script.reset(op)
-        self.host.refuse(op, code, why="connect")   # type: ignore[arg-type]
+        """Операция отказывает, пока не `heal()`."""
+        self.host.reset(op).refuse(op, code, why="connect")   # type: ignore[arg-type]
 
     def heal(self) -> None:
         h = self.host
         for op in ("fw.drop_get", "fw.drop_live", "fw.drop_put"):
-            h._script.reset(op)
+            h.reset(op)
         h.answer_with("fw.drop_get", lambda: DropImage(gen=self.gen, addrs=self.addrs))
         h.answer_with("fw.drop_live", lambda: self.live if self.live is not None else self.addrs)
         h.answer_with("fw.drop_put", self._put)

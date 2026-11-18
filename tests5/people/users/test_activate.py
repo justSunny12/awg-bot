@@ -48,12 +48,17 @@ def test_activate_of_a_gone_service_or_active_profile_is_target_gone(w, target):
 
 
 def test_a_holder_profile_does_not_stop_the_participant_from_activating(w):
-    part = _bare(w)
+    """Держатель — не «свой профиль»: отказа `has_access` нет; профиль-держатель снимает сценарий до
+    активации (`remove` с `upgraded` — участник остаётся и активирует наследника)."""
+    first = w.user(700)                                   # участник не администратор: его профиль снят,
+    part = w.participant_of(first)                        # сам он остался (`upgraded`)
+    w.users.remove(first, "upgraded")
     holder = w.users.holder_ensure(part, "").id
     p = w.users.create("Ann", 0).profile.id
+    assert w.users.remove(holder, "upgraded", p) is True
     assert w.users.activate(p, part).participant == part
     owned = w.users.of_participant(part)
-    assert owned.own == p and owned.guest == holder
+    assert (owned.own, owned.guest) == (p, None)
 
 
 def test_holder_ensure_makes_one_active_holder_and_repeats_it(w):

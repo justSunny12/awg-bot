@@ -15,13 +15,20 @@ def _window(w):
     w.window.open()
 
 
+def _original(w, d):
+    """Исходная запись пары и двойник: `add` в окне отвечает записью, чей конфиг выдают, — двойником."""
+    first, twin = sorted(w.devices.pair(d), key=lambda x: x.twin_of is not None)
+    return first.id, twin.id
+
+
 def test_in_the_window_a_new_device_is_born_in_pair(w):
     _window(w)
     p = w.user(700)
     d = w.dev(p)
     pair = w.devices.pair(d)
     assert len(pair) == 2 and pair[0].id == d
-    first, twin = pair
+    twin, first = pair
+    assert twin.twin_of is not None, "в окне переезда человеку выдан конфиг старой записи, а не новой"
     assert (first.pair, twin.pair, twin.twin_of) == (twin.id, first.id, first.id)
     assert (first.iface, twin.iface) == (MAIN, NEXT)
     assert twin.address.startswith("198.51.100.") and twin.address != "198.51.100.1"
@@ -78,8 +85,7 @@ def test_gateway_put_marks_both_records(w):
 
 def test_twin_drop_takes_only_the_twin(w):
     _window(w)
-    d = w.dev(w.user(700))
-    twin = w.devices.pair(d)[1].id
+    d, twin = _original(w, w.dev(w.user(700)))
     assert w.devices.twin_drop(d) is True
     assert [x.id for x in w.devices.pair(d)] == [d] and w.wires.peers[NEXT] == {}
     assert [a for n, a in w.life.of("device_leaving") if n == "blocks.Lifecycle"] == [(twin,)]
@@ -88,8 +94,7 @@ def test_twin_drop_takes_only_the_twin(w):
 
 def test_twin_keep_leaves_the_twin_as_the_only_record(w):
     _window(w)
-    d = w.dev(w.user(700))
-    twin = w.devices.pair(d)[1].id
+    d, twin = _original(w, w.dev(w.user(700)))
     assert w.devices.twin_keep(d) is True
     left = w.devices.pair(twin)
     assert [x.id for x in left] == [twin] and (left[0].twin_of, left[0].pair) == (None, None)
