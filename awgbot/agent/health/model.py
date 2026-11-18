@@ -1,95 +1,128 @@
-"""model.py — типы договора модуля health: здоровье хоста.
+"""model.py — типы договора модуля health: факты о хосте как о машине (роли сервера и шлюза).
 
-Живость службы AWG, простой, перезапуск хоста и загрузка ресурсов. Тревога о
-ресурсе — по сериям замеров: столько-то превышений подряд — тревога, столько
-же замеров нормы подряд — отбой. Замер без данных серий не двигает.
+Загрузка хоста — один факт на всех: модули сверяют «моё состояние в ядре обнулилось» по `Boot.id` в своём такте.
+Ресурсы (процессор, память, диск) и их тревоги — здесь на обеих ролях; температура платы,
+питание, SMART и покрытие ядер модулем AWG — факты здесь, серии и тревоги по ним — у монитора шлюза (`gw.mon`).
+Живость службы AWG — у `peers`. Замеры даёт служба хоста (`host.metrics()`); агент файлов ядра не читает.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Annotated, Literal
+from typing import Annotated, Final, Literal
 
-from awgbot.proto.types import Max, Min, Moment
+from awgbot.agent.settings.model import Limits, Setting
+from awgbot.proto.types import Bytes, Max, Min, Moment, Seconds
 
+BootId = Annotated[str, Min(1), Max(64)]                 # идентификатор загрузки ядра: меняется ровно при перезагрузке
 Percent = Annotated[int, Min(0), Max(100)]
 Centi = Annotated[int, Min(0), Max(10_000)]              # сотые доли процента
+Mount = Annotated[str, Max(256)]                         # точка монтирования, как её назвать человеку
+ModVer = Annotated[str, Max(64)]
+KernelName = Annotated[str, Max(64)]                     # версия ядра, как её называет каталог модулей (`uname -r`)
+KERNEL_NAMES: Final = 16                                 # имён ядер без модуля AWG в ответе (как у `core.host.Kernels`)
 Resource = Literal["cpu", "ram", "disk"]
+Word = Literal["high", "recovered"]                      # что пора сказать о ресурсе
+Smart = Literal["ok", "fail"]                            # вердикт SMART корневого носителя
+
+
+@dataclass(frozen=True)
+class Boot:
+    """Загрузка хоста: идентификатор и момент загрузки системы."""
+    id: BootId
+    at: Moment
 
 
 @dataclass(frozen=True)
 class Load:
-    """Загрузка ресурса. `shown` — целым процентом, как её пишут человеку;
-    `centi` — в сотых долях процента, лишнее отброшено: с порогом сравнивается
-    она, а не округлённое число (79,6 % при пороге 80 — норма, хотя пишется «80»)."""
+    """Загрузка ресурса: `shown` — целым процентом, как её пишут человеку; `centi` — в сотых долях, лишнее
+    отброшено: с порогом сравнивается она (79,6 % при пороге 80 — норма)."""
     shown: Percent
     centi: Centi
 
 
 @dataclass(frozen=True)
-class Metrics:
-    """Замер ресурсов хоста; `None` — данных нет."""
+class Disk:
+    """Носитель с данными: точка монтирования, всего и занято (как у df)."""
+    mount: Mount
+    total: Bytes
+    used: Bytes
+
+
+@dataclass(frozen=True)
+class Resources:
+    """Замер ресурсов хоста; `None` у поля — данных нет. Загрузка диска — по файловой системе каталога данных
+    агента. `at` — когда снят."""
     cpu: Load | None
     ram: Load | None
     disk: Load | None
-
-
-@dataclass(frozen=True)
-class HostStatus:
-    """Здоровье хоста из последнего такта: `ok` — служба AWG отвечает; `at` —
-    когда это проверяли (`None` — момент проверки не хранится); `started_at` — метка старта службы; `metrics` —
-    последний замер ресурсов и когда он снят."""
-    ok: bool
-    at: Moment | None
-    started_at: Moment | None
-    metrics: Metrics
-    metrics_at: Moment | None
-
-
-Deci = Annotated[int, Min(0)]                            # десятые доли гигабайта: так замер их и округляет
-Megs = Annotated[int, Min(0)]
-
-
-@dataclass(frozen=True)
-class Disk:
-    """Носитель из замера: занято и всего."""
-    used: Deci
-    total: Deci
-
-
-@dataclass(frozen=True)
-class Shown:
-    """Здоровье хоста, как его показывает шапка главной: `ok` — живость для показа
-    (отметка показа, без неё — монитора; `None` — ещё не мерили); `started_at` —
-    метка старта службы; последний замер ресурсов, память в мегабайтах, носители и
-    когда замер снят. Замера нет — ресурсы `None`, носителей нет."""
-    ok: bool | None
-    started_at: Moment | None
-    metrics: Metrics
-    ram_used_mb: Megs | None
-    ram_total_mb: Megs | None
+    ram_total: Bytes | None
+    ram_available: Bytes | None
     disks: list[Disk]
-    metrics_at: Moment | None
-
-
-HealthWhat = Literal["service_down", "service_up", "service_stayed_down"]
-
-
-@dataclass(frozen=True)
-class HealthNote:
-    """Что сказать администратору о службе: упала, поднялась, не поднимается
-    дольше порога (`minutes` — порог из настроек)."""
-    what: HealthWhat
-    minutes: Annotated[int, Min(0)] = 0
-
-
-ResourceWhat = Literal["high", "recovered"]
+    uptime: Seconds | None
+    at: Moment
 
 
 @dataclass(frozen=True)
-class ResourceNote:
-    """Что сказать о ресурсе: держится выше порога или вернулся в норму."""
-    what: ResourceWhat
-    resource: Resource
-    value: Percent
-    threshold: Percent
-    streak: int                                          # длина серии из настроек, как записана
+class AwgModule:
+    """Модуль ядра amneziawg, каким его видит запущенное ядро: обе строки пусты — модуля нет. Сборки различает
+    `srcversion`."""
+    version: ModVer
+    srcversion: ModVer
+
+
+@dataclass(frozen=True)
+class Hardware:
+    """Железо хоста сейчас (одноплатный компьютер шлюза): температура платы в тысячных градуса, слово питания
+    (`throttled`, битовая маска прошивки), SMART корневого носителя, ядра без модуля AWG — числом и поимённо
+    (`missing_names`: первые `KERNEL_NAMES` по порядку каталога; монитор шлюза называет их в событии). `None` — не
+    узнать или датчика нет; ядра не узнать — `kernels_*` `None`, `missing_names` пусто; `board` — хост —
+    одноплатный компьютер со словом питания."""
+    temp_mc: int | None
+    throttled: Annotated[int, Min(0)] | None
+    smart: Smart | None
+    kernels_total: Annotated[int, Min(0)] | None
+    kernels_missing: Annotated[int, Min(0)] | None
+    missing_names: Annotated[tuple[KernelName, ...], Max(KERNEL_NAMES)]
+    board: bool
+
+
+@dataclass(frozen=True)
+class Streak:
+    """Серии замеров подряд: превышений и нормы. Правило одно для ресурсов хоста и для серий монитора шлюза."""
+    hi: int = 0
+    lo: int = 0
+
+    def step(self, bad: bool | None, armed: bool, need: int) -> tuple["Streak", Word | None]:
+        """Следующие серии и слово: `high` — серия превышений дошла до `need`, а тревога не взведена;
+        `recovered` — серия нормы дошла до `need` при взведённой. `bad is None` — замера нет: всё как было.
+        Счётчики — с потолком `need`."""
+        if bad is None:
+            return self, None
+        if bad:
+            now = Streak(hi=min(self.hi + 1, need), lo=0)
+            return now, ("high" if now.hi >= need and not armed else None)
+        now = Streak(hi=0, lo=min(self.lo + 1, need))
+        return now, ("recovered" if now.lo >= need and armed else None)
+
+
+# ── замечания при запуске (`Built.remarks`, форма — `kernel.wiring.Remark`) ──
+# disk_low: мало места под каталогом данных; данные `free_mb`, `need_mb`
+RemarkCode = Literal["disk_low"]
+DISK_LOW_MB: Final = 200                                 # порог замечания о месте под каталогом данных
+
+# ── причины отказов `unavailable{via: core, op, code, why, detail}` — общей формы (`kernel.host.HostRefusal`) ──
+# своих кодов отказа у модуля нет: «не прочитана загрузка» — отказ `host.boot` как есть
+
+# ── настройки ────────────────────────────────────────────────────────────────
+# `keep` — перечень копии настроек шлюза
+_RES: Final = "agent/resource_alerts.yaml"
+_MON: Final = "agent/monitoring.yaml"
+ALERTS_ON: Final = Setting("resource_alerts.enabled", True, Limits("bool"), _RES, screen=True, keep=True)
+THRESHOLD_CPU: Final = Setting("resource_alerts.thresholds_percent.cpu", 80, Limits("int", 1, 100, unit="pct"), _RES,
+                               screen=True, keep=True)
+THRESHOLD_RAM: Final = Setting("resource_alerts.thresholds_percent.ram", 80, Limits("int", 1, 100, unit="pct"), _RES,
+                               screen=True, keep=True)
+THRESHOLD_DISK: Final = Setting("resource_alerts.thresholds_percent.disk", 80, Limits("int", 1, 100, unit="pct"), _RES,
+                                screen=True, keep=True)
+ALERT_STREAK: Final = Setting("app.monitoring.alert_streak", 5, Limits("int", 1, 100), _MON, screen=True, keep=True)
+SETTINGS: Final = (ALERTS_ON, THRESHOLD_CPU, THRESHOLD_RAM, THRESHOLD_DISK, ALERT_STREAK)

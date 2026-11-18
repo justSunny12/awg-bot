@@ -1,23 +1,26 @@
 """model.py — типы договора модуля notify.mail.
 
-Ящик установки — один: с него уходят письма (резервные копии, аварийные
-коды, критичные сообщения, когда Telegram недоступен), в него приходят
-письма с кодом выхода из приостановки. Пароль ящика в ответах не идёт никогда.
+Ящик установки — один: с него уходят письма (резервные копии, аварийные коды, события, которым
+положено письмо), в него приходят письма с кодом выхода из приостановки. Пароль ящика идёт
+наружу одной операцией — `secret`, и только модулям своего процесса; на входе он помечен
+секретом (`Hidden`): в журнал действий, данные отказа и хранилище идемпотентности не идёт.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Annotated, Final, Literal, Mapping
 
-from awgbot.proto.types import Max, Min, Moment, Port
+from awgbot.agent.settings.model import Limits, Setting
+from awgbot.proto.types import Hidden, Max, Min, Moment, Port, SysText
 
 Address = Annotated[str, Min(3), Max(254)]
 Host = Annotated[str, Min(1), Max(253)]
-Password = Annotated[str, Min(1), Max(256)]
+Password = Annotated[str, Min(1), Max(256), Hidden()]
 Subject = Annotated[str, Min(1), Max(200)]
 Body = Annotated[str, Max(100_000)]
 FilePath = Annotated[str, Min(1), Max(4096)]
-Detail = Annotated[str, Max(300)]
+# `said` в типах ниже — ответ почтового сервера как есть (`SysText`), пароль вымаран (не короче 4 знаков);
+# режет место записи функцией `proto.types.sys_text`
 
 
 @dataclass(frozen=True)
@@ -32,7 +35,7 @@ class Box:
 
 @dataclass(frozen=True)
 class Draft:
-    """Ящик с паролем — только на вход: записать или проверить до записи."""
+    """Ящик с паролем — на вход (записать, проверить до записи) и ответом `secret`."""
     login: Address
     password: Password
     imap_host: Host
@@ -42,40 +45,47 @@ class Draft:
 
 
 CheckState = Literal["ok", "fail", "none"]
+# почему вход не удался: login — сервер не принял имя или пароль; unreachable — до сервера не дойти;
+# tls — защищённое соединение не установилось; refused — сервер отказал иначе (см. `said`)
+CheckWhy = Literal["", "login", "unreachable", "tls", "refused"]
 
 
 @dataclass(frozen=True)
 class Checked:
-    """Итог входа по IMAP и SMTP. `why` — кодовое слово причины (пусто — вход
-    удался), `detail` — что ответил сервер, без пароля."""
+    """Итог входа по IMAP и SMTP: `why` — код причины (пусто — вход удался), `said` — что
+    ответил сервер."""
     ok: bool
-    why: Annotated[str, Max(32)]
-    detail: Detail
+    why: CheckWhy
+    said: SysText
 
 
 @dataclass(frozen=True)
 class CheckMark:
-    """Последняя проверка ящика: кнопкой, автопроверкой или удачной отправкой."""
+    """Последняя проверка ящика: кнопкой, автопроверкой на старте или удачной отправкой. Ключ
+    `email_check` хранит состояние, момент и ответ сервера — кода причины в нём нет (`store.py:63-70`)."""
     state: CheckState
     at: Moment | None
-    detail: Detail
+    said: SysText
 
 
 @dataclass(frozen=True)
 class ResumeWhere:
-    """Куда владельцу слать код выхода из приостановки: `enabled` — ящик
-    настроен и выход письмом включён; `address` — адрес для писем (свой адрес из
-    настроек, иначе сам ящик)."""
+    """Выход из приостановки письмом: `enabled` — ящик настроен и выход включён; `address` —
+    куда слать код (свой адрес из настроек, иначе сам ящик; пусто — ящика нет)."""
     enabled: bool
     address: Annotated[str, Max(254)]
 
 
 @dataclass(frozen=True)
-class ResumeReport:
-    """Такт писем с кодом: сколько писем прочитано и чьи приостановки сняты
-    (ответы модуля подписок — что о них сказать)."""
-    read: Annotated[int, Min(0)]
-    resumed: Annotated[int, Min(0)]
+class Letter:
+    """Непрочитанное письмо ящика: номер в этой выдаче, тема (раскодированная, обрезанная) и
+    отправитель."""
+    n: Annotated[int, Min(1)]
+    subject: Annotated[str, Max(200)]
+    sender: Annotated[str, Max(254)]
+
+
+LetterKind = Literal["probe", "alert", "copy", "code", "resumed"]     # какое письмо — для отметок и журнала
 
 
 # известные провайдеры: домен адреса → (imap, порт, smtp, порт); остальным серверы вводятся руками
@@ -85,8 +95,26 @@ PROVIDERS: Final[Mapping[str, tuple[str, int, str, int]]] = {
     "yandex.ru": ("imap.yandex.ru", 993, "smtp.yandex.ru", 587),
 }
 
-# причины отказов `failed{why}`
-NO_BOX: Final = "no_box"                                 # ящик не настроен
-LOGIN: Final = "login"                                   # сервер не принял имя или пароль
-UNREACHABLE: Final = "unreachable"                       # до сервера не дойти
-SEND: Final = "send"                                     # письмо не ушло (`data.detail` — ответ сервера)
+# причины отказа `failed{why}`
+NO_BOX: Final = "no_box"                       # ящик не настроен
+SEND: Final = "send"                           # письмо не ушло (`check` — `CheckWhy`, `detail` — ответ сервера)
+READ: Final = "read"                           # ящик не прочитан (`check`, `detail`)
+NO_MAILBOX: Final = "no_mailbox"               # аварии на e-mail включают без подключённого ящика (проверка ключа)
+NO_FILE: Final = "no_file"                     # вложения нет или оно не в каталоге резервных копий
+
+# ── настройки ────────────────────────────────────────────────────────────────
+# серверы ящика — ключи файла почты; умолчания портов — как у `PROVIDERS`; период опроса
+# ящика ради кодов выхода из приостановки (`email.poll_interval_sec`) объявляет `subscription` — такт его
+_MAIL: Final = "agent/mail.yaml"
+IMAP_HOST: Final = Setting("email.imap_host", "", Limits("str", max=253), _MAIL)
+IMAP_PORT: Final = Setting("email.imap_port", 993, Limits("int", 1, 65535), _MAIL)
+SMTP_HOST: Final = Setting("email.smtp_host", "", Limits("str", max=253), _MAIL)
+SMTP_PORT: Final = Setting("email.smtp_port", 587, Limits("int", 1, 65535), _MAIL)
+RESUME_ON: Final = Setting("email.resume_enabled", True, Limits("bool"), _MAIL, screen=True)
+RESUME_ADDRESS: Final = Setting("email.resume_address", "", Limits("str", form="mail_or_empty", max=254), _MAIL,
+                                screen=True)
+# ключ читает агент (решение «письмом ли»): файл — каталога агента, строка исключения раскладки
+# `common/conflayout`; своя проверка владельца — без ящика не включается
+FALLBACK: Final = Setting("notifications.email_fallback", False, Limits("bool"), "agent/notifications.yaml",
+                          screen=True, keep=True)
+SETTINGS: Final = (IMAP_HOST, IMAP_PORT, SMTP_HOST, SMTP_PORT, RESUME_ON, RESUME_ADDRESS, FALLBACK)

@@ -1,171 +1,866 @@
-# Реестр владения: у каждого ресурса один владелец — модуль, который его пишет.
-# Читают сторожа (литерал имени ресурса встречается только у владельца и у
-# названных в `reads`), core (какому классу клиента какая команда разрешена),
-# диспетчер агента (классы клиентов операции) и операторы всей базы: журнал
-# данных резерва, реплика пакета и слияние копий берут перечни таблиц и ключей
-# состояния отсюда.
+# Реестр владения — шапка: формат записи. Записи идут группами по областям модулей-владельцев: люди, сервис, сеть,
+# слоты, шлюз, резерв, служба хоста, бот, переходный пакет; внутри группы — в порядке записей. Записи переходного
+# пакета 5.0.0 (`awgbot/upgrade42/`: файлы и юниты пакета, его ключи и файлы в каталоге данных агента) — последней
+# группой; следующий выпуск снимает их вместе с пакетом.
 #
-# Запись — таблица `[вид."имя"]`. Виды:
-#   db     таблица базы            owner, reads, jrn, backup, replica, rows
-#   file   файл на хосте           owner, reads
-#   unit   юнит systemd            owner, reads
-#   nft    таблица nftables        owner, reads
-#   netns  сетевое пространство    owner, reads
-#   iface  сетевой интерфейс       owner, reads, grant.<класс> = [команды core]
-#   conf   файл конфигурации части owner, reads
-#   sock   локальный сокет         owner, reads
-#   user   пользователь системы    owner, reads
-#   job    такт планировщика       owner
-#   op     операция API            owner, clients = [классы клиентов]
-#   tool   инструмент tools/       part
-#   state  ключи состояния         owner, keys, jrn, backup, replica
+# У каждого ресурса один владелец — модуль, который его пишет. Читают: сторожа (литерал имени ресурса
+# встречается только у владельца и у названных в `reads`/`writes`), служба хоста (какому классу клиента
+# какая операция открыта), диспетчер агента и операторы всей базы — журнал данных резерва, реплика пакета,
+# слияние копий, шаг схемы, сбор схемы ядра (`kernel/schema.collect`): перечни таблиц, ключей, ссылок и
+# правил колонок они берут ОТСЮДА, рукописных перечней у них нет. Раскладку 4.2.x реестр не описывает: её знает
+# программа переноса (`awgbot/upgrade42/`).
 #
-# `owner` и элементы `reads` — имя модуля с частью впереди: `core.fw.host`,
-# `agent.reserve`, `bot`. В имени ресурса `*` заменяет любой хвост
-# (`"awg-guest:*"`).
+# Запись — таблица `[вид."имя"]`. Виды и их поля:
+#   db         таблица базы            owner, reads, jrn, backup, replica, rows, id, refs, unique, quiet,
+#                                      hidden, sole_child, trim, tail, counter, history
+#   state      ключи состояния         owner, keys, jrn, backup, replica, secret
+#   stateprefix семейство ключей       replica, backup
+#   conf       файл каталога части     owner, reads
+#   file       файл на хосте           owner, reads, writes
+#   sock       локальный сокет         owner, reads
+#   unit       юнит systemd            owner, reads
+#   nft        таблица nftables        owner, reads
+#   iface      сетевой интерфейс       owner, reads
+#   netns      сетевое пространство    owner, reads
+#   user       пользователь системы    owner, reads
+#   op         операция               owner, clients = [классы клиентов]
+#   tool       инструмент `tools/`     part, reads
+#   retired.state  ключи без писателя: сняты выпуском 5.x и лежат только в базах прежних выпусков 5.x до шага
+#              схемы, который их уберёт (в 5.0.0 таких нет: данные 4.2.x переносит программа переноса, базы 4.2.x
+#              ядро не открывает; ключи 4.2.x знает только программа переноса)
 #
-# Поля таблиц базы:
-#   jrn      класс данных для журнала резерва: строкой на всю таблицу или
-#            таблицей «колонка = класс» с умолчанием "*". Классы: решение,
-#            маска, секрет, счётчик, история, хост, местное.
-#   backup   "in" — таблица входит в резервную копию; "out" — в копии её строк
-#            нет (о живом процессе).
-#   replica  pkg — едет ли в реплику пакета: "in", "out" (строки стираются),
-#            "keys" (по ключам — см. вид state); merge — что берёт слияние при
-#            возврате с резерва: "rows" (по колонкам, правила в
-#            domain/backup/merge/policy), "cur" (целиком основы), "rep"
-#            (целиком реплики), "append" (строки реплики дописываются),
-#            "keys" (по ключам).
-#   rows     какие строки таблицы общие для пары: «колонка = [значения]». Строку
-#            с другим значением журнал не захватывает и следующему не запрещает,
-#            в реплику она не едет, слияние её не трогает — она этого хоста.
-#            Не записано — общие все строки.
+# `owner` и элементы `reads`/`writes` — модуль с частью впереди: `agent.backups`, `core.fw`, `bot`,
+# `installer` (скрипты поставки), `tool.<имя>`, `upgrade42` (переходный пакет 5.0.0 — часть целиком, без модуля).
+# В имени ресурса `*` заменяет любой хвост.
 #
-# Вид state — таблицы состояния «ключ → строка» владельцев: имя записи —
-# таблица базы, `keys` — формы её ключей. Отдельной записи `db` у такой таблицы
-# нет: класс журнала, копия и реплика у неё — по ключам. `N` в форме — номер (слота, чата), `*` в
-# конце — любой хвост. Поля — строкой на все ключи записи или таблицей
-# «ключ = значение» с умолчанием "*"; не записано — первое значение:
-#   jrn      "местное" | "решение" | "хост"
-#   backup   что делает восстановление копии: "line" (на той же линии базы —
-#            текущий, на другой — из копии), "copy" (из копии и на той же
-#            линии), "reset" (сбрасывается), "current" (текущий на любой
-#            линии), "phrase" (фраза копий: заданная сейчас остаётся), "out"
-#            (в копию не идёт: снимок базы для копии ключ вырезает; в
-#            восстановлении — как "line": в копии его просто нет)
-#   replica  "out" | "in" — едет ли ключ в реплику пакета
+# ── таблица базы `[db.<таблица>]` ───────────────────────────────────────────
+#   jrn        класс данных для журнала резерва: строкой на всю таблицу или таблицей «колонка = класс» с
+#              умолчанием "*". Классы: решение, маска, секрет, счётчик, история, хост, местное.
+#   backup     "in" — строки входят в резервную копию; "out" — в копии строк нет (о живом процессе).
+#   replica    pkg — едет ли в реплику пакета: "in", "out" (строки стираются), "keys" (по ключам);
+#              merge — что берёт слияние при возврате с резерва: "rows" (по колонкам), "cur" (целиком основы),
+#              "rep" (целиком реплики), "append" (строки реплики дописываются), "keys" (по ключам).
+#   rows       какие строки общие для пары: «колонка = [значения]»; не записано — общие все строки.
+#   id         своя колонка номера строки и порядок переноса: `{ column = "id", order = 20 }` — родитель
+#              переносится раньше ребёнка (меньший `order`); без `id` у таблицы своего номера нет.
+#   refs       колонки-ссылки: «колонка = таблица-родитель» либо
+#              `{ table = "clients", when = { purpose = "profile" } }` — ссылка по условию другой колонки.
+#              Каждая колонка, чьё имя оканчивается на `_id`, названа здесь либо в `[db.*].not_refs`.
+#   unique     наборы колонок, за которые спорят строки сторон: `[["profile_id", "name"]]`; последняя колонка
+#              набора называет спор в отчёте.
+#   quiet      служебные колонки: расхождение по ним — не спор (`["updated_at"]`).
+#   hidden     колонки, чьи значения не идут в отчёт спорного (ключи, адреса устройств).
+#   sole_child таблица-ребёнок, ради строки которой перенос хвоста заводит её родителя: `"devices"`.
+#   trim       колонки данных хоста, которые второй стороне не едут, и значение в реплике: `{ col = "" }`.
+#   tail       `false` — таблица в хвост старой эпохи не идёт (по умолчанию `true`).
+#   counter    у таблицы класса «счётчик» — модуль, исполняющий порт дельт журнала (`"agent.traffic"`);
+#              сторож: таблица класса «счётчик» без `counter` и `counter` без привязанного порта — провал.
+#   history    таблица истории: `{ at = "archived_at" }` — колонка момента; её чистит суточный такт ядра
+#              `kernel.history_purge` по настройкам `app.history.*` (класс журнала таких таблиц — «история»).
+#   not_refs   колонки `*_id`, которые ссылками не являются (номер у поставщика, внешний номер).
 #
-# `[stateprefix."начало"]` — правило на всё семейство ключей с таким началом,
-# включая ещё не заведённые: `replica = "never"` (ключ с таким началом в
-# реплике — ошибка сборки пакета), `backup = "current"` или `backup = "out"`
-# (семейство в копию не идёт).
-# `[retired.state]` — ключи без писателя: лежат только в базах прежних версий.
+# ── таблица состояния `[state.st_<модуль>]` ─────────────────────────────────
+# Имя записи — таблица базы «ключ → строка» модуля-владельца (шов `kernel.state.State`), `keys` — формы её
+# ключей (`N` — номер слота или чата, `*` в конце — любой хвост). Отдельной записи `db` у такой таблицы нет.
+# Поля — строкой на все ключи записи или таблицей «ключ = значение» с умолчанием "*":
+#   jrn        "местное" | "решение" | "хост"
+#   backup     что делает восстановление копии: "line" (на той же линии базы — текущий, на другой — из копии),
+#              "copy" (из копии и на той же линии), "reset" (сбрасывается), "current" (текущий на любой линии),
+#              "phrase" (фраза копий: заданная сейчас остаётся), "out" (в копию не идёт).
+#   replica    "out" | "in" — едет ли ключ в реплику пакета; вид транзакции записи ключа шов ставит по нему:
+#              "in" — данные, прочие — счётчики.
+#   secret     ключи-секреты: `["email_password"]` — значение не идёт в журнал действий, данные отказа,
+#              отчёты слияния и строки журнала процесса; в копии — шифрованным, как всё.
 #
-# ПОРЯДОК записей state и ключей в них значим: перечни, которые из него
-# выводятся (ключи реплики, ключи-решения, списки слияния копий), идут в
-# порядке записи — сторож сверяет их с эталоном.
+# `[stateprefix."начало"]` — правило на всё семейство ключей с таким началом: `replica = "never"` (ключ в
+# реплике — ошибка сборки пакета), `backup = "current"` или `backup = "out"`.
 #
-# Ресурс без записи у переехавшего модуля — провал сторожа. Таблицы базы и
-# ключи состояния записаны все: владелец — модуль, к которому они переедут.
+# ── ресурсы хоста ───────────────────────────────────────────────────────────
+# Ресурс хоста (`file`, `sock`, `unit`, `nft`, `iface`, `netns`, `user`) объявляет модуль-владелец службы
+# хоста в своём закрытом `core/<модуль>/_res.py`; запись реестра сторож сверяет с ним. Литерал пути, имени
+# таблицы nft или юнита вправе держать: владелец (в `_res.py`), скрипты поставки, модули из `reads`/`writes`.
+# Файлы каталога данных агента, которые пишет установщик (метки обновления, маркеры восстановления), —
+# записи `file` с владельцем `agent.<модуль>` и `writes = ["installer"]`: это договор «установщик ↔ агент».
+#
+# ── операция `[op."<модуль>.<операция>"]` ───────────────────────────────────
+# Только операции службы хоста и особые классы слушателя агента: `clients` — классы клиентов, кроме
+# `agent` (`["agent", "cli"]` — чтение открыто терминалу при неотвечающем агенте; `["open"]` — процессу
+# открытия резерва). Правила операций агента — пометки `@rule` в договорах модулей, не здесь.
+#
+# ПОРЯДОК записей state и ключей в них значим: перечни, которые из него выводятся (ключи реплики, ключи-
+# решения, списки слияния копий), идут в порядке записи — сторож сверяет их с эталоном.
+#
+# Сторожа реестра: ресурс без записи у модуля — провал; запись без ресурса — провал; таблица без класса
+# журнала у колонки — провал (`unclassified`); колонка-ссылка вне `refs` и `not_refs` — провал;
+# ключ состояния без формы в `keys` своей таблицы — провал (строгий режим шва).
 
-# ── таблицы базы ────────────────────────────────────────────────────────────
+# ── идентичность ────────────────────────────────────────────────────────────
 
-# Чтения чужих таблиц в хранилищах (`reads` у таблиц ниже) — выборки прежнего слоя базы одной
-# строкой, тем же текстом: профиль со сроком, квотой и аккаунтом Telegram (users), запись
-# устройства со счётчиками, слотом, кодом передачи, держателем и владельцем, списки субъекта
-# маршрутизации (devices), слот устройства (slots), администратор второго сервера (reserve.pair).
+# участник, ради единственной привязки которого перенос хвоста его заводит: не встала привязка — не встаёт и он
+[db.participants]
+owner = "agent.identity"
+jrn = "решение"
+backup = "in"
+replica = { pkg = "in", merge = "rows" }
+id = { column = "id", order = 10 }
+sole_child = "identities"
+
+# роль администратора второго сервера меняет пара — у следующего её пишет держатель (операцией `identity.peer_admin_put`)
+[db.participant_roles]
+owner = "agent.identity"
+jrn = "решение"
+backup = "in"
+replica = { pkg = "in", merge = "rows" }
+refs = { participant_id = "participants" }
+
+# гостю едут только привязки Telegram: `cli:root` на втором сервере — его root, а не администратор этого. Имя у
+# поставщика и отметки «написал» пишет тот, кто видел человека последним — не спор
+[db.identities]
+owner = "agent.identity"
+jrn = "решение"
+backup = "in"
+replica = { pkg = "in", merge = "rows" }
+rows = { provider = ["telegram"] }
+id = { column = "id", order = 40 }
+refs = { participant_id = "participants" }
+unique = [["provider", "subject"]]
+quiet = ["label", "handle", "seen_at", "seen_by"]
+
+# приглашение, выпущенное или принятое у гостя, обязано дойти до основы; код администратора живёт десять минут и
+# только на своём сервере. Цель кода — профиль или устройство, смотря по назначению
+[db.claims]
+owner = "agent.identity"
+jrn = "решение"
+backup = "in"
+replica = { pkg = "in", merge = "rows" }
+rows = { purpose = ["profile", "holder"] }
+refs = { target_id = [{ table = "clients", when = { purpose = "profile" } },
+                      { table = "devices", when = { purpose = "holder" } }] }
+unique = [["purpose", "target_id"]]
+hidden = ["code_sha256"]
+
+# ── профили ─────────────────────────────────────────────────────────────────
+
+# причины блокировки — в `block_profile`, разрешение VPN-транзита — в таблицах `routing`
 [db.clients]
 owner = "agent.users"
-reads = ["agent.devices"]
-jrn = { block_reason = "маска", "*" = "решение" }
-backup = "in"
-replica = { pkg = "in", merge = "rows" }
-
-[db.client_subscription]
-owner = "agent.subscription"
-reads = ["agent.users"]
 jrn = "решение"
 backup = "in"
 replica = { pkg = "in", merge = "rows" }
+id = { column = "id", order = 20 }
+refs = { participant_id = "participants" }
+unique = [["participant_id"]]
 
-[db.client_quota]
-owner = "agent.traffic"
-reads = ["agent.users"]
-jrn = "решение"
+[db.clients_histories]
+owner = "agent.users"
+jrn = "история"
 backup = "in"
-replica = { pkg = "in", merge = "rows" }
+replica = { pkg = "out", merge = "append" }
+history = { at = "archived_at" }
+refs = { client_id = "clients" }        # номер снятого профиля: внешнего ключа нет, строка истории переживает родителя
 
-[db.client_grace]
-owner = "agent.subscription"
-reads = ["agent.users"]
-jrn = "решение"
-backup = "in"
-replica = { pkg = "in", merge = "rows" }
+# ── устройства ──────────────────────────────────────────────────────────────
 
-[db.client_pause]
-owner = "agent.subscription"
-reads = ["agent.users"]
-jrn = "решение"
-backup = "in"
-replica = { pkg = "in", merge = "rows" }
-
-# закрытый ключ устройства от основы к резерву не едет: в реплике он пуст
+# закрытый ключ устройства от основы к резерву не едет: в реплике он пуст. `is_gateway` — действующий
+# признак слота (пишет `devices.gateway_put`); внешние ключи `client_id`, `holder_client_id` — без каскада: связанное
+# убирают исполнения `users.Dependents`, `devices.Lifecycle` (удаление проходит всегда)
 [db.devices]
 owner = "agent.devices"
-reads = ["agent.users", "agent.slots"]
-jrn = { block_reason = "маска", private_key = "секрет", "*" = "решение" }
+jrn = { private_key = "секрет", "*" = "решение" }
 backup = "in"
 replica = { pkg = "in", merge = "rows" }
+id = { column = "id", order = 30 }
+refs = { client_id = "clients", holder_client_id = "clients", twin_of = "devices" }
+unique = [["address"], ["public_key"]]
+hidden = ["private_key", "preshared_key"]
+trim = { private_key = "" }
 
+[db.device_friend_histories]
+owner = "agent.devices"
+jrn = "история"
+backup = "in"
+replica = { pkg = "out", merge = "append" }
+history = { at = "archived_at" }
+refs = { device_id = "devices", client_id = "clients" }
+
+# снимки причин и предела на момент снятия — истории `blocks`
+# (`device_block_histories`), `traffic` (`device_quota_histories`)
+[db.devices_histories]
+owner = "agent.devices"
+jrn = "история"
+backup = "in"
+replica = { pkg = "out", merge = "append" }
+history = { at = "archived_at" }
+refs = { device_id = "devices", client_id = "clients" }
+
+# ── причины блокировки ──────────────────────────────────────────────────────
+
+# причины профиля и устройства; строка есть с первой причины и остаётся с нулём; ключ строки — решение, побитно
+# сливается только `reasons`
+[db.block_profile]
+owner = "agent.blocks"
+jrn = { reasons = "маска", "*" = "решение" }
+backup = "in"
+replica = { pkg = "in", merge = "rows" }
+refs = { profile_id = "clients" }
+
+[db.block_device]
+owner = "agent.blocks"
+jrn = { reasons = "маска", "*" = "решение" }
+backup = "in"
+replica = { pkg = "in", merge = "rows" }
+refs = { device_id = "devices" }
+
+[db.client_block_histories]
+owner = "agent.blocks"
+jrn = "история"
+backup = "in"
+replica = { pkg = "out", merge = "append" }
+history = { at = "archived_at" }
+refs = { client_id = "clients" }
+
+# причины устройства на момент снятия записи
+[db.device_block_histories]
+owner = "agent.blocks"
+jrn = "история"
+backup = "in"
+replica = { pkg = "out", merge = "append" }
+history = { at = "archived_at" }
+refs = { device_id = "devices", client_id = "clients" }
+
+# ── трафик ──────────────────────────────────────────────────────────────────
+
+# строка ленивая (нет строки — нули и предела нет). Внешний ключ на `devices(id)` — `ON DELETE CASCADE`:
+# предел (решение) архивирует и снимает исполнение `devices.Lifecycle` до записи устройства, а строку, которую завёл
+# опрос (счётчик, журналом не захватывается), убирает каскад — у второго сервера пары и при отмене журнала (правки
+# бывшей основы)
 [db.device_traffic]
 owner = "agent.traffic"
-reads = ["agent.devices"]
-jrn = { traffic_limit = "решение", missing_count = "местное", "*" = "счётчик" }
+jrn = { traffic_limit = "решение", "*" = "счётчик" }
 backup = "in"
 replica = { pkg = "in", merge = "rows" }
+refs = { device_id = "devices" }
+counter = "agent.traffic"
 
-[db.client_routing_domains]
-owner = "agent.routing"
+# строка ленивая
+[db.client_quota]
+owner = "agent.traffic"
 jrn = "решение"
 backup = "in"
 replica = { pkg = "in", merge = "rows" }
+refs = { client_id = "clients" }
+quiet = ["traffic_notified", "bonus_granted_month"]
 
-[db.migration_cohort]
-owner = "agent.migration"
-jrn = "решение"
-backup = "in"
-replica = { pkg = "in", merge = "rows" }
-
+# база дельты опроса; колонка `public_key` — с какого ключа пира снята база (ключ другой — база нулевая).
+# Местная: внешний ключ на `devices(id)` — `ON DELETE CASCADE` (журнал пары её не возит)
 [db.traffic_samples]
 owner = "agent.traffic"
 jrn = "местное"
 backup = "in"
 replica = { pkg = "in", merge = "cur" }
+refs = { device_id = "devices" }
 
+# местная, как `traffic_samples`: внешний ключ на `devices(id)` — `ON DELETE CASCADE`
 [db.rf_samples]
 owner = "agent.traffic"
 jrn = "местное"
 backup = "in"
 replica = { pkg = "in", merge = "cur" }
+refs = { device_id = "devices" }
 
-# меню чатов базы 4.2: строки выписывает в файл переноса хранилища бота и удаляет шаг
-# схемы 2 (agent/kernel/steps/s002) — таблица остаётся в схеме пустой, писателя у неё нет;
-# меню чатов живёт в хранилище бота (файл ui.db ниже), гостю, основе при возврате и в копию
-# едет своей частью (common/uihand). Поля — прежние: пустая таблица по ним ничего не везёт
-[db.ui_state]
-owner = "bot"
+[db.client_quota_histories]
+owner = "agent.traffic"
+jrn = "история"
+backup = "in"
+replica = { pkg = "out", merge = "append" }
+history = { at = "archived_at" }
+refs = { client_id = "clients" }
+
+[db.device_quota_histories]
+owner = "agent.traffic"
+jrn = "история"
+backup = "in"
+replica = { pkg = "out", merge = "append" }
+history = { at = "archived_at" }
+refs = { device_id = "devices", client_id = "clients" }
+
+[db.traffic_monthly]
+owner = "agent.traffic"
+jrn = "история"
+backup = "in"
+replica = { pkg = "out", merge = "append" }
+history = { at = "archived_at" }
+refs = { device_id = "devices", client_id = "clients" }
+
+[db.server_traffic_monthly]
+owner = "agent.traffic"
+jrn = "история"
+backup = "in"
+replica = { pkg = "out", merge = "append" }
+history = { at = "archived_at" }
+
+# ── подписка ────────────────────────────────────────────────────────────────
+
+# строка срока ленивая (нет строки — без срока)
+[db.client_subscription]
+owner = "agent.subscription"
+jrn = "решение"
+backup = "in"
+replica = { pkg = "in", merge = "rows" }
+refs = { client_id = "clients" }
+quiet = ["notified_thresholds"]
+
+[db.client_grace]
+owner = "agent.subscription"
+jrn = "решение"
+backup = "in"
+replica = { pkg = "in", merge = "rows" }
+refs = { client_id = "clients" }
+quiet = ["grace_pending_cut"]
+
+# код выхода письмом в отчёт не идёт
+[db.client_pause]
+owner = "agent.subscription"
+jrn = "решение"
+backup = "in"
+replica = { pkg = "in", merge = "rows" }
+refs = { client_id = "clients" }
+hidden = ["resume_code"]
+
+[db.client_pause_histories]
+owner = "agent.subscription"
+jrn = "история"
+backup = "in"
+replica = { pkg = "out", merge = "append" }
+history = { at = "archived_at" }
+refs = { client_id = "clients" }
+
+[db.client_grace_histories]
+owner = "agent.subscription"
+jrn = "история"
+backup = "in"
+replica = { pkg = "out", merge = "append" }
+history = { at = "archived_at" }
+refs = { client_id = "clients" }
+
+[db.client_subscription_histories]
+owner = "agent.subscription"
+jrn = "история"
+backup = "in"
+replica = { pkg = "out", merge = "append" }
+history = { at = "archived_at" }
+refs = { client_id = "clients" }
+
+# ── таблицы состояния ───────────────────────────────────────────────────────
+
+# счёт неверных кодов администратора — этого сервера и этих десяти минут: второму серверу не едет, а восстановление
+# копии его не трогает — копией счёт не обнулить и чужой не принести
+[state.st_identity]
+owner = "agent.identity"
+keys = ["admin_code_misses"]
+backup = "current"
+
+# первое устройство администратора выдано: номер устройства, `0` — выдано, номер не
+# известен; ключ этого хоста
+[state.st_devices]
+owner = "agent.devices"
+keys = ["admin_bootstrap_device"]
+
+[stateprefix."admin_bootstrap_device"]
+replica = "never"
+
+# номер загрузки хоста при последней сверке блокировок ядра (`health.boot().id`) — факт этого хоста
+[state.st_blocks]
+owner = "agent.blocks"
+keys = ["blocks_boot"]
+jrn = "хост"
+backup = "reset"
+
+# учёт трафика и онлайна пишет опрос трафика; `online_polled_at` — опорный момент «на связи»; `rf_acct_error` —
+# код и обрезанный текст службы хоста (`RfFault`), не фраза
+[state.st_traffic]
+owner = "agent.traffic"
+keys = ["rf_acct_gen", "rf_acct_error", "rf_month_rx", "rf_month_tx", "rf_total_sample",
+        "online_count", "online_polled_at", "last_monthly_reset", "traffic_boot_id"]
+
+# отметка начисления дней объявления (профили, дни, момент, план)
+[state.st_subscription]
+owner = "agent.subscription"
+keys = ["days_grant"]
+jrn = "местное"
+backup = "reset"
+
+# ── таблицы базы ────────────────────────────────────────────────────────────
+
+# когорта переезда: старые устройства, замороженные при включении; удалённое устройство выпадает каскадом
+# внешнего ключа: удаление устройства проходит всегда; журнал резерва переносит выпадение как следствие строки `devices`
+[db.migration_cohort]
+owner = "agent.migration"
+jrn = "решение"
+backup = "in"
+replica = { pkg = "in", merge = "rows" }
+refs = { device_id = "devices" }
+
+# журнал действий — о своём хосте: у гостя он свой
+[db.action_log]
+owner = "agent.kernel"
 jrn = "местное"
 backup = "in"
-replica = { pkg = "in", merge = "rep" }
+replica = { pkg = "out", merge = "cur" }
 
-# локальные сети и подписи шлюзов основы в реплике обрезаны (util/dbnames.HOST_TRIMMED)
+# исходы действий живут сутки и нужны только процессу, который их записал
+[db.kernel_idem]
+owner = "agent.kernel"
+jrn = "местное"
+backup = "out"
+replica = { pkg = "out", merge = "cur" }
+
+# очередь событий — о своём хосте и для своих интерфейсов: ни в копию, ни второму серверу. Есть колонки
+# `live` (ключ обновляемого сообщения) и `live_end`; сигналы в таблицу не ложатся
+[db.ev_outbox]
+owner = "agent.kernel"
+jrn = "местное"
+backup = "out"
+replica = { pkg = "out", merge = "cur" }
+
+# ── таблицы состояния ───────────────────────────────────────────────────────
+
+# `db_line` — линия базы (копии). Ключ ветки сборки `host_boot_id` — у `health` (`st_health`, часть «сеть»)
+[state.st_kernel]
+owner = "agent.kernel"
+keys = ["db_line"]
+
+# итог проверки ящика пишут отправка и проверка на старте — на каждом хосте свои: у следующего он остаётся своим
+[state.st_mail]
+owner = "agent.notify.mail"
+keys = ["email_check", "email_login", "email_password"]
+jrn = { email_check = "местное", "*" = "решение" }
+backup = { email_check = "reset", "*" = "copy" }
+replica = "in"
+secret = ["email_password"]
+
+# кто бот установки и включён ли адаптер (адаптера может не быть — шлюз «без бота», сервер «настроить позже»);
+# выученные адреса Telegram; последнее названное желаемое Telegram; ждущая часть интерфейса (вид и отпечаток; сама
+# часть — файлом `ui-wait/`)
+[state.st_channel_telegram]
+owner = "agent.channels.telegram"
+keys = ["bot_identity", "tg_pool", "tg_want", "tg_ui"]
+backup = { bot_identity = "current", "*" = "out" }
+
+# `backup_prints` — отпечатки того, что лежит в последней полной копии (по слоту: ключи линка, устройство, токен,
+# момент настроек; порт канала; адрес сервера; пара) — о живом сервере, в копию не идёт; `merge_episode` — последний
+# слитый эпизод возврата (пишет `merge_return`; ключ ветки сборки `st_reserve.rsv_merged_gen` в 5.0.0 не живёт)
+[state.st_backups]
+owner = "agent.backups"
+keys = ["restore_wait", "backup_event_due", "backup_event_file", "backup_passphrase", "backup_key",
+        "last_backup", "backup_nokey_noticed", "backup_prints", "merge_episode"]
+backup = { restore_wait = "current", backup_event_due = "current", backup_passphrase = "phrase", backup_key = "phrase", backup_prints = "out", merge_episode = "out" }
+secret = ["backup_passphrase", "backup_key"]
+
+# gwupd_N снимается со слотом — сверкой ключей набора со `slots.list()` в такте `updates.fleet`;
+# `update_installed_digest` читает только владелец (метка копии берёт `updates.installed()`); отметок сообщений
+# (`update_report_msgs`, `restart_wait`) у агента нет — их держит бот
+[state.st_updates]
+owner = "agent.updates"
+keys = ["update_available_tag", "update_checked_at", "update_installed_digest", "update_installed_digest_prev",
+        "update_meta", "update_notified_tag", "update_pending", "update_releases", "updates_muted", "fleet_target",
+        "fleet_release", "gwupd_N"]
+backup = { updates_muted = "current", fleet_target = "current", fleet_release = "current" }
+
+# окно переезда профилей; окно устройствам — портом `devices.Relocation` (чтения `reads` у записи больше нет)
+[state.st_migration]
+owner = "agent.migration"
+keys = ["migration_state", "migration_ready_announced", "awg_promoted_iface", "awg_restart_needed",
+        "migration_restart_at"]
+jrn = { migration_state = "решение", migration_ready_announced = "решение" }
+replica = { migration_state = "in", migration_ready_announced = "in" }
+
+# ── файлы каталога данных агента ────────────────────────────────────────────
+
+# метки установщика: договор «установщик ↔ агент» файлами
+[file."/var/lib/awg-bot/installed-digest"]
+owner = "agent.updates"
+writes = ["installer"]
+
+[file."/var/lib/awg-bot/update-guard"]
+owner = "agent.updates"
+writes = ["installer"]
+
+[file."/var/lib/awg-bot/update-ok"]
+owner = "agent.updates"
+writes = ["installer"]
+
+[file."/var/lib/awg-bot/update-running"]
+owner = "agent.updates"
+writes = ["installer"]
+
+[file."/var/lib/awg-bot/update-rolled-back"]
+owner = "agent.updates"
+writes = ["installer"]
+
+[file."/var/lib/awg-bot/update-first-failed"]
+owner = "agent.updates"
+writes = ["installer"]
+
+[file."/var/lib/awg-bot/update-aborted"]
+owner = "agent.updates"
+writes = ["installer"]
+
+# каталог копий: копии, отложенная копия, подготовленное; читают установщик (`awg-bot restore`) и служба хоста
+# (`update.restore` проверяет путь)
+[file."/var/lib/awg-bot/backups/*"]
+owner = "agent.backups"
+reads = ["installer", "core.update"]
+
+# маркеры итога восстановления: пишет сценарий восстановления вне процесса агента, читает шаг старта копий
+[file."/var/lib/awg-bot/restore-done"]
+owner = "agent.backups"
+writes = ["installer"]
+
+[file."/var/lib/awg-bot/restore-failed"]
+owner = "agent.backups"
+writes = ["installer"]
+
+# ждущая часть интерфейса (пакет резерва, возврат пользователей, восстановленная копия — её файл `state/ui.json`):
+# пишет и отдаёт боту модуль канала операцией `ui_take` — бот файлов агента не читает, агент части не разбирает
+[file."/var/lib/awg-bot/ui-wait/*"]
+owner = "agent.channels.telegram"
+
+# ── файлы каталога частей ───────────────────────────────────────────────────
+
+# секреты агента (токены ботов слотов `GW_BOT_TOKEN_<N>`): читает и пишет только ядро
+# (`kernel/secretfile.py`); имена записей — объявления владельцев секретов
+[conf."agent/secrets.env"]
+owner = "agent.kernel"
+reads = ["agent.slots"]
+
+# файлы настроек агента: владелец каждого ключа — модуль, объявивший его в `SETTINGS`; файл целиком — модуль
+# настроек (наблюдатель, запись с сохранением комментариев)
+[conf."agent/*.yaml"]
+owner = "agent.settings"
+
+
+# ── таблицы базы ────────────────────────────────────────────────────────────
+
+# интерфейс окна переезда (основной — настройкой `app.awg.interface`): факт этого хоста
+[db.peer_iface]
+owner = "agent.peers"
+jrn = "хост"
+backup = "in"
+replica = { pkg = "out", merge = "cur" }
+
+# разрешение администратора профилю; строку уходящего профиля переносит наследнику
+# либо убирает исполнение `users.Dependents.profile_leaving` (так же — `routing_domain`)
+[db.routing_grant]
+owner = "agent.routing"
+jrn = "решение"
+backup = "in"
+replica = { pkg = "in", merge = "rows" }
+refs = { profile_id = "clients" }
+quiet = ["granted_at"]
+
+# переключатель устройства; строку нового устройства заводит сверка такта, строку
+# уходящего убирает исполнение `devices.Lifecycle.device_leaving`
+[db.routing_device]
+owner = "agent.routing"
+jrn = "решение"
+backup = "in"
+replica = { pkg = "in", merge = "rows" }
+refs = { device_id = "devices" }
+sole_child = "devices"
+
+# личный список адресов профиля
+[db.routing_domain]
+owner = "agent.routing"
+jrn = "решение"
+backup = "in"
+replica = { pkg = "in", merge = "rows" }
+refs = { profile_id = "clients" }
+unique = [["profile_id", "domain"]]
+quiet = ["added_at"]
+
+# живость слота, переживающая перезапуск; запасные слоты (29, 30) строки в
+# `gateways` не имеют — номер не ссылка
+[db.routing_slot]
+owner = "agent.routing"
+jrn = "хост"
+backup = "out"
+replica = { pkg = "out", merge = "cur" }
+not_refs = ["slot_id"]
+
+# источник общих списков
+[db.routing_source]
+owner = "agent.routing"
+jrn = "хост"
+backup = "out"
+replica = { pkg = "out", merge = "cur" }
+
+# ── таблицы состояния ───────────────────────────────────────────────────────
+
+# загрузка, о которой уже сказано, и замер ресурсов; на шлюзе — серии ресурсов того же вида
+[state.st_health]
+owner = "agent.health"
+keys = ["host_boot_id", "host_metrics", "res_hi_*", "res_lo_*", "res_alert_*"]
+backup = { host_boot_id = "current" }
+
+# живость службы AWG; `alive_at` — момент последнего замера
+[state.st_peers]
+owner = "agent.peers"
+keys = ["last_server_ok", "alive_at", "service_down_since", "service_alert_sent"]
+
+[state.st_resolver]
+owner = "agent.resolver"
+keys = ["private_dns_decision", "resolver_alerted", "resolver_failed_once", "admin_dns_alert", "admin_dns_failed_once"]
+jrn = { private_dns_decision = "решение" }
+backup = { private_dns_decision = "copy" }
+replica = { private_dns_decision = "in" }
+
+# выбор слота шлюзов меняет живость шлюзов самого хоста: в реплику он едет, но у следующего остаётся своим
+[state.st_routing]
+owner = "agent.routing"
+keys = [
+    "routing_active_gateway", "routing_manual_hold", "routing_switched_at",
+    "routing_link_ok", "routing_link_up_streak", "routing_link_announced",
+    "routing_lists_next", "routing_lists_updated_at", "routing_host_boot_id",
+    "rt_infra_bad", "rt_infra_announced",
+    "gwlink_lan_feeds_at", "gwlink_lan_feeds_miss",
+]
+backup = { routing_host_boot_id = "current" }
+replica = { routing_active_gateway = "in", routing_manual_hold = "in" }
+
+[state.st_sshaccess]
+owner = "agent.sshaccess"
+keys = ["ssh_port_drift_seen"]
+
+# проба входа — этого сервера и этой минуты: из копии на другом сервере её закрыл бы первый же такт, сказав
+# администратору итог проверки, которой здесь не было
+[state.st_firewall]
+owner = "agent.firewall"
+keys = ["fw_trial", "fw_trial_last", "ssh_open_unresolved_seen"]
+backup = { fw_trial = "current", fw_trial_last = "current" }
+
+# ── семейства ключей ────────────────────────────────────────────────────────
+[stateprefix."host_boot_id"]
+replica = "never"
+
+
+# ── таблица базы ────────────────────────────────────────────────────────────
+
+# признак «устройство — шлюз» пишут слоты операцией `devices.gateway_put`; ссылка `device_id` без каскада — строку
+# слота по уходящему устройству убирают сами слоты в той же транзакции (исполнение порта `devices.Lifecycle.device_leaving`,
+# `slots/serves.py`), ссылка остаётся сторожем порядка; подсети, подписи и VPN-транзит в реплике обрезаны (`trim`)
 [db.gateways]
 owner = "agent.slots"
-reads = ["agent.devices"]
 jrn = "хост"
 backup = "in"
 replica = { pkg = "in", merge = "cur" }
+refs = { device_id = "devices" }
+trim = { lan_subnets = "", label = "", lan_mode = 0 }
 
+# ── ключи состояния ─────────────────────────────────────────────────────────
+
+# слоты шлюзов на сервере: ключ слота несёт его номер (N)
+[state.st_slots]
+owner = "agent.slots"
+keys = [
+    "gw_removed", "gw_chport_cur", "gw_chport_prev", "gw_claim_nonces", "gw_i1_none_told",
+    "gwcfg_gen_N", "gwcfg_hash_N", "gwcfg_ack_N", "gwcfg_link_err_N",
+    "gwcfg_uplink_err_N", "gwcfg_env_err_N", "gwcfg_uplink_declined_told_N", "gwcfg_token_failed_told_N",
+    "gwcfg_wait_told_N", "gwlink_unread_told_N", "gwlink_srv_ep_N",
+    "gwlink_session_N", "gwlink_seen_N", "gwlink_snap_N", "gwlink_snap_rev_N", "gwlink_snap_at_N",
+    "gwlink_snap_ts_N", "gwlink_error_N", "gwlink_line_N", "gwlink_lists_N", "gwlink_svc_N",
+    "gwlink_peer_svc_N", "gwlink_own_upto_N", "gwlink_own_ack_N", "gwlink_own_rej_N",
+    "gwlink_rekey_N", "gwlink_rekey_cancel_N", "gwlink_i1_N",
+    "gw_drift_notified_N", "gw_bot_me_N", "gw_token_push_N", "gw_bot_off_N", "gw_link_port_hand_N", "gw_join_N", "gwkeep_N",
+    # память пинга линка — слотов (замер — их операция)
+    "routing_gw_ping_N",
+    "gwlink_own_lists", "gwlink_lan_feeds_checked",
+    "lanmap_text", "lanmap_error",
+    "smb_tunnel_applied",
+]
+backup = { gw_removed = "current", gwlink_own_lists = "copy" }
+
+# ── семейства ключей ────────────────────────────────────────────────────────
+# (`gw_`, `gwcfg_`, `gwlink_` — общие ключам слотов на сервере и состоянию шлюза `st_gw`: одно правило на семейство)
+[stateprefix."gw_"]
+replica = "never"
+
+[stateprefix."gwcfg_"]
+replica = "never"
+
+[stateprefix."gwlink_"]
+replica = "never"
+
+# заявки сопряжения всех номеров слотов: линк на ключах токена стоит на этом хосте, запись о нём — тоже
+[stateprefix."gw_join_"]
+backup = "current"
+
+# шлюз слота на другой линии выпусков («голая карточка», `{version, line, need, gateway, since, told}`; `line` пусто —
+# приветствие чужой формы; `told` — вход давал событие `evt_gateway_line_other`): пишет слушатель, каждому слоту
+# кладёт программа переноса (`told = false`); правду скажет первое приветствие — восстановление копии значение не
+# трогает
+[stateprefix."gwlink_line_"]
+backup = "current"
+
+# адрес, по которому шлюз слота дошёл до этого сервера, — адрес этого хоста: в копию не идёт
+[stateprefix."gwlink_srv_ep_"]
+backup = "out"
+
+# ── файлы каталога данных агента ────────────────────────────────────────────
+
+# фиды локальной сети для шлюзов: кладёт `slots.feeds_put` (качает такт `routing.feeds`); в копию не идёт — после
+# восстановления первый поход маршрутизации за фидами идёт сразу (`slots.feeds().hash` пуст)
+[file."/var/lib/awg-bot/lan-feeds.json"]
+owner = "agent.slots"
+
+# ── gw.host ─────────────────────────────────────────────────────────────────
+# seen — факты последнего такта (линк, аплинк, юнит, момент «линк лежит с»); month, month_got — счёт месяца линка;
+# issued_at — метка выпуска применённого; uplink_txn — журнал транзакции аплинка (прежние ключи признания, «откат
+# отложен»); link_prev — прежний конфиг линка на время транзакции; uplink_pin — адрес аплинка, приколотый записью DNS
+[state.st_gw_host]
+owner = "agent.gw.host"
+keys = ["seen", "month", "month_got", "issued_at", "uplink_txn", "link_prev", "uplink_pin"]
+jrn = "местное"
+backup = "out"
+replica = "out"
+secret = ["uplink_txn", "link_prev"]
+
+# ── gw.channel ──────────────────────────────────────────────────────────────
+# server — что сервер сказал о себе (`Server`); queue — слова, которые обязаны дойти (`cfg_ack`, `upd_ack`);
+# retry — поломки доставок и моменты просьб о повторе
+[state.st_gw_channel]
+owner = "agent.gw.channel"
+keys = ["server", "queue", "retry"]
+jrn = "местное"
+backup = "out"
+replica = "out"
+
+# ── gw.sshaccess ────────────────────────────────────────────────────────────
+[state.st_gw_sshaccess]
+owner = "agent.gw.sshaccess"
+keys = ["port_seen"]
+jrn = "местное"
+backup = "out"
+replica = "out"
+
+# ── gw.lan ──────────────────────────────────────────────────────────────────
+[state.st_gw_lan]
+owner = "agent.gw.lan"
+keys = ["seen", "counters", "lists_fails", "feeds"]
+jrn = "местное"
+backup = "out"
+replica = "out"
+
+# ── gw.own ──────────────────────────────────────────────────────────────────
+[state.st_gw_own]
+owner = "agent.gw.own"
+keys = ["base", "pending", "files_print", "error", "rejected", "deferred", "seen"]
+jrn = "местное"
+backup = "out"
+replica = "out"
+
+# ── gw.svc ──────────────────────────────────────────────────────────────────
+[state.st_gw_svc]
+owner = "agent.gw.svc"
+keys = ["local", "peer", "error", "pending", "seen"]
+jrn = "местное"
+backup = "out"
+replica = "out"
+
+# ── gw.reserve ──────────────────────────────────────────────────────────────
+# section — раздел `reserve` как применён (с конфигом линка к резерву); progress — свои отметки хода; tgvia — обход
+# Telegram; quorum — раздел `quorum` как применён (конфиги зондов, точка и прежняя точка); votes — что голосующий
+# держит между перезапусками (взгляды, обязательства «нет», эпохи, отданная точка)
+[state.st_gw_reserve]
+owner = "agent.gw.reserve"
+keys = ["section", "progress", "tgvia", "quorum", "votes"]
+jrn = "местное"
+backup = "out"
+replica = "out"
+secret = ["section", "quorum", "votes"]
+
+# ── gw.rekey ────────────────────────────────────────────────────────────────
+[state.st_gw_rekey]
+owner = "agent.gw.rekey"
+keys = ["state", "next", "prev"]
+jrn = "местное"
+backup = "out"
+replica = "out"
+secret = ["next", "prev"]
+
+# ── gw.join ─────────────────────────────────────────────────────────────────
+# join — запись сопряжения (id, слот, выпуск, срок, порт канала, фаза, закрытый эфемерный ключ, отметка `doc`)
+[state.st_gw_join]
+owner = "agent.gw.join"
+keys = ["join", "first_start", "installed_sent"]
+jrn = "местное"
+backup = "out"
+replica = "out"
+secret = ["join"]
+
+# ── gw.cfg ──────────────────────────────────────────────────────────────────
+# doc — последний применённый документ; declined — памятки «оставить своё»; pending — присланное значение
+# висящего вопроса (с отложенным конфигом аплинка); wait — что ждёт человека; token_note — отметка «бот сменился,
+# новый бот ещё не сказал»
+[state.st_gw_cfg]
+owner = "agent.gw.cfg"
+keys = ["doc", "declined", "pending", "wait", "token_note"]
+jrn = "местное"
+backup = "out"
+replica = "out"
+secret = ["pending"]
+
+# ── gw.keep ─────────────────────────────────────────────────────────────────
+[state.st_gw_keep]
+owner = "agent.gw.keep"
+keys = ["base", "synced", "acked", "ask", "answered", "sent", "fw_pending"]
+jrn = "местное"
+backup = "out"
+replica = "out"
+secret = ["base", "ask"]
+
+# ── gw.upd ──────────────────────────────────────────────────────────────────
+[state.st_gw_upd]
+owner = "agent.gw.upd"
+keys = ["cmd"]
+jrn = "местное"
+backup = "out"
+replica = "out"
+
+# ── gw.mon ──────────────────────────────────────────────────────────────────
+# health, hardware — факты последнего такта; series:<серия> — счётчики серии и «взведено»
+[state.st_gw_mon]
+owner = "agent.gw.mon"
+keys = ["health", "hardware", "series:*"]
+jrn = "местное"
+backup = "out"
+replica = "out"
+
+# ── таблицы базы ────────────────────────────────────────────────────────────
+
+# автоматы резерва: строка на автомат, очередь действий после фиксации, журнал переходов (2 000 строк по кругу) —
+# о живом процессе: в копию и реплику не идут; восстановленная база стартует автоматами с начала (строка пары цела —
+# сессия встаёт заново)
+[db.rsv_machine]
+owner = "agent.reserve.fsm"
+reads = ["tool.rsvbusy"]
+jrn = "местное"
+backup = "out"
+replica = { pkg = "out", merge = "cur" }
+
+[db.rsv_effect]
+owner = "agent.reserve.fsm"
+jrn = "местное"
+backup = "out"
+replica = { pkg = "out", merge = "cur" }
+
+[db.rsv_trace]
+owner = "agent.reserve.fsm"
+jrn = "местное"
+backup = "out"
+replica = { pkg = "out", merge = "cur" }
+
+# строка пары (ключи линка пары, имя и адрес второго сервера, роль в паре)
 [db.reserve_peer]
 owner = "agent.reserve.pair"
 jrn = "местное"
@@ -178,8 +873,7 @@ jrn = "местное"
 backup = "in"
 replica = { pkg = "in", merge = "cur" }
 
-# эпоха и журнал данных — о живом процессе: в копию не идут, восстановленная база
-# стартует держателем, сверка с резервом даст снимок со сбросом
+# эпоха и журнал данных — о живом процессе: в копию не идут, восстановленная база стартует держателем
 [db.jrn_meta]
 owner = "agent.reserve.journal"
 jrn = "местное"
@@ -194,6 +888,7 @@ replica = { pkg = "out", merge = "cur" }
 
 [db.jrn_tail]
 owner = "agent.reserve.journal"
+reads = ["tool.rsvbusy"]
 jrn = "местное"
 backup = "out"
 replica = { pkg = "out", merge = "cur" }
@@ -210,449 +905,342 @@ jrn = "местное"
 backup = "out"
 replica = { pkg = "out", merge = "cur" }
 
-# моменты подтверждённых решений держателя — для переноса хвоста второй стороны; второй
-# стороне не едут никогда
+# моменты подтверждённых решений держателя — для переноса хвоста второй стороны; второй стороне не едут никогда
 [db.jrn_moments]
 owner = "agent.reserve.journal"
 jrn = "местное"
 backup = "out"
 replica = { pkg = "out", merge = "cur" }
 
-# истории: в реплику не едут, с резерва возвращаются дописками
+# ── состояние ───────────────────────────────────────────────────────────────
 
-[db.client_pause_histories]
-owner = "agent.subscription"
-jrn = "история"
-backup = "in"
-replica = { pkg = "out", merge = "append" }
-
-[db.client_grace_histories]
-owner = "agent.subscription"
-jrn = "история"
-backup = "in"
-replica = { pkg = "out", merge = "append" }
-
-[db.client_subscription_histories]
-owner = "agent.subscription"
-jrn = "история"
-backup = "in"
-replica = { pkg = "out", merge = "append" }
-
-[db.client_quota_histories]
-owner = "agent.traffic"
-jrn = "история"
-backup = "in"
-replica = { pkg = "out", merge = "append" }
-
-[db.device_friend_histories]
-owner = "agent.devices"
-jrn = "история"
-backup = "in"
-replica = { pkg = "out", merge = "append" }
-
-[db.client_block_histories]
-owner = "agent.blocks"
-jrn = "история"
-backup = "in"
-replica = { pkg = "out", merge = "append" }
-
-[db.clients_histories]
-owner = "agent.users"
-jrn = "история"
-backup = "in"
-replica = { pkg = "out", merge = "append" }
-
-[db.devices_histories]
-owner = "agent.devices"
-jrn = "история"
-backup = "in"
-replica = { pkg = "out", merge = "append" }
-
-[db.device_quota_histories]
-owner = "agent.traffic"
-jrn = "история"
-backup = "in"
-replica = { pkg = "out", merge = "append" }
-
-[db.traffic_monthly]
-owner = "agent.traffic"
-jrn = "история"
-backup = "in"
-replica = { pkg = "out", merge = "append" }
-
-[db.server_traffic_monthly]
-owner = "agent.traffic"
-jrn = "история"
-backup = "in"
-replica = { pkg = "out", merge = "append" }
-
-# ── службы ядра ─────────────────────────────────────────────────────────────
-
-# журнал действий — о своём хосте: у гостя он свой
-[db.action_log]
-owner = "agent.kernel"
-jrn = "местное"
-backup = "in"
-replica = { pkg = "out", merge = "cur" }
-
-# исходы действий живут сутки и нужны только процессу, который их записал
-[db.kernel_idem]
-owner = "agent.kernel"
-jrn = "местное"
-backup = "out"
-replica = { pkg = "out", merge = "cur" }
-
-# очередь событий — о своём хосте и для своих интерфейсов: ни в копию, ни второму серверу
-[db.ev_outbox]
-owner = "agent.kernel"
-jrn = "местное"
-backup = "out"
-replica = { pkg = "out", merge = "cur" }
-
-# ── идентичность ────────────────────────────────────────────────────────────
-
-[db.participants]
-owner = "agent.identity"
-jrn = "решение"
-backup = "in"
-replica = { pkg = "in", merge = "rows" }
-
-# роль администратора второго сервера меняет пара — у следующего её пишет держатель
-[db.participant_roles]
-owner = "agent.identity"
-reads = ["agent.reserve.pair"]
-jrn = "решение"
-backup = "in"
-replica = { pkg = "in", merge = "rows" }
-
-# гостю едут только привязки Telegram: `cli:root` на втором сервере — его root, а не
-# администратор этого, ключи API основы у гостя не действуют
-[db.identities]
-owner = "agent.identity"
-reads = ["agent.users", "agent.devices", "agent.reserve.pair"]
-jrn = "решение"
-backup = "in"
-replica = { pkg = "in", merge = "rows" }
-rows = { provider = ["telegram"] }
-
-[db.api_keys]
-owner = "agent.identity"
-jrn = "местное"
-backup = "in"
-replica = { pkg = "out", merge = "cur" }
-
-# приглашение, выпущенное или принятое у гостя, обязано дойти до основы; код
-# администратора живёт десять минут и только на своём сервере
-[db.claims]
-owner = "agent.identity"
-reads = ["agent.users", "agent.devices"]
-jrn = "решение"
-backup = "in"
-replica = { pkg = "in", merge = "rows" }
-rows = { purpose = ["profile", "holder"] }
-
-# ── ключи состояния ─────────────────────────────────────────────────────────
-
-# слоты шлюзов на сервере: ключ слота несёт его номер
-[state.st_slots]
-owner = "agent.slots"
-keys = [
-    "gw_removed", "gw_chport_cur", "gw_chport_prev", "gw_claim_nonces", "gw_i1_none_told",
-    "gwcfg_gen_N", "gwcfg_hash_N", "gwcfg_ack_N", "gwcfg_backup_q_nudged_N", "gwcfg_link_err_N",
-    "gwcfg_uplink_err_N", "gwcfg_env_err_N", "gwcfg_uplink_declined_told_N", "gwcfg_token_failed_told_N",
-    "gwcfg_wait_told_N", "gwlink_unread_told_N", "gwlink_srv_ep_N",
-    "gwlink_session_N", "gwlink_seen_N", "gwlink_snap_N", "gwlink_snap_rev_N", "gwlink_snap_at_N",
-    "gwlink_snap_ts_N", "gwlink_error_N", "gwlink_caps_N", "gwlink_lists_N", "gwlink_svc_N",
-    "gwlink_peer_svc_N", "gwlink_own_upto_N", "gwlink_own_ack_N", "gwlink_own_rej_N", "gwlink_own_cap_N",
-    "gwlink_rekey_N", "gwlink_rekey_cancel_N", "gwlink_i1_N",
-    "gw_drift_notified_N", "gw_bot_me_N", "gw_token_push_N", "gw_bot_off_N", "gw_link_port_hand_N", "gw_join_N", "gwkeep_N",
-    # живость слота: начало имени — маршрутизации, но ключи снимаются со слотом
-    "routing_gw_ping_N", "routing_gw_N_up_streak", "routing_gw_N_announced", "routing_gw_N_down_since",
-    "gwlink_own_lists", "gwlink_lan_feeds_at", "gwlink_lan_feeds_checked", "gwlink_lan_feeds_miss",
-    "lanmap_text", "lanmap_error",
-    # записи локальных служб и резолвер администратора — модуль слотов
-    "smb_tunnel_applied", "admin_dns_alert", "admin_dns_failed_once",
-]
-backup = { gw_removed = "current", gwlink_own_lists = "copy" }
-
-# состояние самого шлюза (роль gateway)
-[state.st_gw]
-owner = "agent.gw"
-keys = [
-    "agent_first_start_at", "cfg_token_note", "gw_first_panel_sent", "gw_bundle_issued_at",
-    "gw_keep_acked", "gw_keep_answered", "gw_keep_ask", "gw_keep_base", "gw_keep_fw_pending", "gw_keep_msg",
-    "gw_keep_synced", "gw_keep_traffic", "gw_keep_traffic_got",
-    "gw_own_base", "gw_own_defer", "gw_own_err", "gw_own_fp", "gw_own_nudge", "gw_own_pending", "gw_own_rej",
-    "gw_peer_svc", "gw_peer_svc_err", "gw_peer_svc_nudge", "gw_peer_svc_pending", "gw_svc_local",
-    "gw_lan_counters", "gw_lan_lists_fails", "gw_status", "gw_traffic", "gw_server_name", "gw_ssh_port_seen",
-    "gw_upd", "gw_upd_ack",
-    "gwcfg_gen", "gwcfg_hash", "gwcfg_ack_pending", "gwcfg_keep", "gwcfg_pending", "gwcfg_wait",
-    "gwlink_role", "gwlink_standby", "gwlink_slot_name", "gwlink_server_bot", "gwlink_server_caps",
-    "gwlink_server_version", "gwlink_lan_virtual", "gwlink_lists_at", "gwlink_lists_confirmed",
-    "gwlink_lists_hash", "gwlink_installed_sent",
-    "gwst_hi_*", "gwst_lo_*", "gwst_armed_*",
-    # отметки серий 4.2.0 приведены первым тактом монитора (тревога обвязки из-за выхода наружу)
-    "gw_mon_adopted",
-    # очередь неушедших писем шлюза без бота — доставка этого хоста, серверу не едет
-    "gw_mail_queue",
-    # отметка «администратор активирован в боте шлюза» (бот — аккаунты): доставка этого хоста
-    "gw_admin_active",
-]
-
-# счёт неверных кодов администратора — этого сервера и этих десяти минут: второму серверу не едет,
-# а восстановление копии его не трогает — копией счёт не обнулить и чужой не принести
-[state.st_identity]
-owner = "agent.identity"
-keys = ["admin_code_misses"]
-backup = "current"
-
-[state.st_channel_telegram]
-owner = "agent.channels.telegram"
-keys = ["bot_identity"]
-backup = "current"
-
-[state.st_backups]
-owner = "agent.backups"
-keys = ["restore_wait", "backup_event_due", "backup_event_file", "backup_passphrase", "backup_key",
-        "last_backup", "backup_nokey_noticed"]
-backup = { restore_wait = "current", backup_event_due = "current", backup_passphrase = "phrase", backup_key = "phrase" }
-
-# gwupd_N снимается с устройством слота — уборка через модуль обновлений
-# update_installed_digest, кроме владельца, читает метка резервной копии (domain/backup/meta.py,
-# installed_digest): её зовут и команды терминала без сборки агента; пишет только своя установка
-[state.st_updates]
-owner = "agent.updates"
-keys = ["update_available_tag", "update_checked_at", "update_installed_digest", "update_installed_digest_prev",
-        "update_meta", "update_notified_tag", "update_pending", "update_releases", "update_report_msgs", "restart_wait",
-        "updates_muted", "fleet_target", "fleet_release", "gwupd_N"]
-backup = { updates_muted = "current", fleet_target = "current", fleet_release = "current" }
-
-[state.st_kernel]
-owner = "agent.kernel"
-keys = ["db_line", "host_boot_id"]
-backup = { host_boot_id = "current" }
-
-# service_* пишет мониторинг, а не ядро
-[state.st_health]
-owner = "agent.health"
-keys = ["service_started_at", "service_down_since", "service_alert_sent", "last_server_ok", "server_ok_view",
-        "host_metrics", "res_hi_*", "res_lo_*", "res_alert_*"]
-backup = { service_started_at = "current" }
-
-# итог проверки ящика пишут запасной канал критичных уведомлений и предстартовая
-# проверка — на каждом хосте свои: у следующего он остаётся своим
-[state.st_mail]
-owner = "agent.notify.mail"
-keys = ["email_check", "email_login", "email_password"]
-jrn = { email_check = "местное", "*" = "решение" }
-backup = { email_check = "reset", "*" = "copy" }
-replica = "in"
-
-[state.st_resolver]
-owner = "agent.resolver"
-keys = ["private_dns_decision", "resolver_alerted", "resolver_failed_once"]
-jrn = { private_dns_decision = "решение" }
-backup = { private_dns_decision = "copy" }
-replica = { private_dns_decision = "in" }
-
-# выбор слота шлюзов меняет живость шлюзов самого хоста: в реплику он едет,
-# но у следующего остаётся своим — не решение
-[state.st_routing]
-owner = "agent.routing"
-keys = [
-    "routing_active_gateway", "routing_manual_hold", "routing_switched_at",
-    "routing_link_ok", "routing_link_up_streak", "routing_link_announced",
-    "routing_lists_next", "routing_lists_updated_at", "routing_host_boot_id",
-    "rt_infra_bad", "rt_infra_announced",
-    # по источнику списка: хвост — отпечаток его адреса
-    "rt_src_n:*", "rt_src_bad2:*", "rt_src_err:*", "rt_src_fails:*", "rt_src_said:*",
-]
-backup = { routing_host_boot_id = "current" }
-replica = { routing_active_gateway = "in", routing_manual_hold = "in" }
-
-# move_notified — «переподключи VPN» уже ушло (один раз на переезд): единственный
-# ключ резерва, который едет гостю.
-# Не в копии (backup = "out"): пакет второй стороны (rsv_pkg_in: доля, поколение,
-# отпечаток) и стороны линков её шлюзов (rsv_guest_links: ключи, PSK) — копия о своих
-# данных, половинная запись выглядела бы для основы как «всё доставлено»; хвосты журнала
-# данных (rsv_jrn_*) — о живом процессе; кворум (rsv_quorum, rsv_probes, rsv_qkeys,
-# rsv_qlog) — закрытые ключи зондов и точки второй стороны, восстановленный сервер
-# собирает их заново; РФ-доступ через шлюзы второго сервера (rsv_rfpeer) — о живой паре
-# Отметку слитого эпизода (rsv_merged_gen) пишет тело слияния возврата (agent.backups,
-# merge_return) той же транзакцией, что слияние, — ключом и значением, которые называет
-# резерв; сбрасывает её резерв в конце возврата.
+# Настройка линии и отметки тел — не эпизод (эпизоды — строки автоматов). По подпакетам: pair — rsv_keys (ключи
+# переезда M, K, код, доли); quorum — rsv_qkeys, rsv_quorum, rsv_probes; package — rsv_pkg_due, rsv_pkg_sent,
+# rsv_pkg_in; zone — rsv_guest_links, rsv_gw_links; record — rsv_dns (провайдер и исход последней пробы); journal —
+# rsv_jrn_out, rsv_jrn_in, rsv_tail_keys, rsv_tail_done; move — rsv_traffic, move_notified; rfpeer — rsv_rfpeer.
+# move_notified — «переподключи VPN» уже ушло (один раз на переезд): единственный ключ, который едет гостю.
+# Не в копии: пакет второй стороны и стороны линков её шлюзов (о её данных), хвосты журнала (о живом процессе),
+# кворум (закрытые ключи зондов и точки второй стороны — восстановленный сервер собирает их заново), РФ-доступ.
 [state.st_reserve]
 owner = "agent.reserve"
 keys = [
     "move_notified",
-    "rsv_invite", "rsv_peer_state", "rsv_out", "rsv_in", "rsv_poll", "rsv_keys", "rsv_view",
-    "rsv_pkg_due", "rsv_pkg_sent", "rsv_pkg_in", "rsv_peer_admin", "rsv_guest_links",
-    "rsv_gw_links", "rsv_traffic", "rsv_dns", "rsv_record_watch", "rsv_follow", "rsv_jrn_out", "rsv_jrn_in",
-    "rsv_tail", "rsv_tail_done", "rsv_tail_moved", "rsv_c9", "rsv_gj_moved",
-    "rsv_quorum", "rsv_probes", "rsv_qkeys", "rsv_qlog", "rsv_rfpeer",
-    "rsv_tail_keys", "rsv_merged_gen",
+    "rsv_keys", "rsv_pkg_due", "rsv_pkg_sent", "rsv_pkg_in", "rsv_guest_links", "rsv_gw_links", "rsv_traffic",
+    "rsv_dns", "rsv_jrn_out", "rsv_jrn_in", "rsv_tail_done", "rsv_tail_keys",
+    "rsv_quorum", "rsv_probes", "rsv_qkeys", "rsv_rfpeer",
 ]
 jrn = { move_notified = "решение" }
 replica = { move_notified = "in" }
+secret = ["rsv_keys", "rsv_qkeys", "rsv_guest_links", "rsv_dns"]
 
 [state.st_reserve.backup]
 rsv_pkg_in = "out"
 rsv_guest_links = "out"
 rsv_jrn_out = "out"
 rsv_jrn_in = "out"
-# хвост журнала и его перенос описывают строки jrn_tail и события jrn_events, которых в копии нет: отметка
-# хвоста, отметка своего переноса (после восстановления дала бы устаревшую сводку) и закрытые ключи
-# устройств откаченных вставок хвоста (их строк в базе нет — вернулись бы событиями держателя)
-rsv_tail = "out"
-rsv_tail_moved = "out"
 rsv_tail_keys = "out"
 rsv_quorum = "out"
 rsv_probes = "out"
 rsv_qkeys = "out"
-rsv_qlog = "out"
 rsv_rfpeer = "out"
-
-# окно переезда профилей: двойники ждут рукопожатия и на клоне. Читают устройства: видимость пары
-# «устройство — двойник» решается прямо в запросе списка устройств, на каждом его чтении (ключ держит в
-# памяти слой базы) — вызов договора переезда на каждый список был бы дороже самого списка
-[state.st_migration]
-owner = "agent.migration"
-reads = ["agent.devices"]
-keys = ["migration_state", "migration_ready_announced", "awg_promoted_iface", "awg_restart_needed"]
-jrn = { migration_state = "решение", migration_ready_announced = "решение" }
-replica = { migration_state = "in", migration_ready_announced = "in" }
-
-# учёт трафика и онлайна пишет опрос трафика
-[state.st_traffic]
-owner = "agent.traffic"
-keys = ["rf_acct_gen", "rf_acct_error", "rf_month_rx", "rf_month_tx", "rf_total_sample",
-        "online_count", "online_polled_at", "last_monthly_reset", "traffic_boot_id"]
-
-[state.st_users]
-owner = "agent.users"
-keys = ["admin_bootstrap_device", "admin_env_mirrored"]
-
-[state.st_sshaccess]
-owner = "agent.sshaccess"
-keys = ["ssh_port_drift_seen", "ssh_open_unresolved_seen"]
-
-[state.st_firewall]
-owner = "agent.firewall"
-keys = ["legacy_ssh_gate_removed", "fw_trial", "fw_trial_last"]
-# проба входа — этого сервера и этой минуты: из копии на другом сервере её закрыл бы первый же такт,
-# сказав администратору итог проверки, которой здесь не было
-backup = { fw_trial = "current", fw_trial_last = "current" }
-
-# следы интерфейса базы 4.2 (история меню, снимки списков и записи сообщений): шаг схемы 1
-# кладёт их сюда, шаг 2 выписывает в файл переноса хранилища бота и удаляет — писателя в базе
-# агента у них нет, запись здесь нужна шагам и базам прежнего выпуска
-[state.st_ui]
-owner = "bot"
-keys = ["list_snap:*", "nav_history:*", "broadcast_extended"]
-
-# ── семейства ключей ────────────────────────────────────────────────────────
-
-[stateprefix."backup_"]
-replica = "never"
-
-[stateprefix."gw_"]
-replica = "never"
-
-[stateprefix."gwcfg_"]
-replica = "never"
-
-[stateprefix."gwlink_"]
-replica = "never"
-
-[stateprefix."gwupd"]
-replica = "never"
-
-# состояние обновлений — версия ЭТОГО сервера, не того, с которого копия
-[stateprefix."update_"]
-replica = "never"
-backup = "current"
-
-[stateprefix."updates_"]
-replica = "never"
-
-[stateprefix."fleet_"]
-replica = "never"
 
 [stateprefix."rsv_"]
 replica = "never"
 
-[stateprefix."restore_"]
-replica = "never"
+# ── файлы каталога данных агента ────────────────────────────────────────────
 
-[stateprefix."host_boot_id"]
-replica = "never"
+# пакет второй стороны (шифротекст под её ключом) и сегменты её журнала — читает процесс открытия (песочница службы
+# хоста отдаёт их ему только на чтение, `core/zone/opener.py`)
+[file."/var/lib/awg-bot/reserve/guest.pkg"]
+owner = "agent.reserve.package"
+reads = ["core.zone"]
 
-[stateprefix."admin_bootstrap_device"]
-replica = "never"
+[file."/var/lib/awg-bot/reserve/jrn/*"]
+owner = "agent.reserve.journal"
+reads = ["core.zone"]
 
-# каким был номер администратора в файле окружения, когда служба последний раз сводила его с
-# идентичностью. В реплику не идёт (файл — этого хоста). При восстановлении копии — из копии, вместе
-# с идентичностью, с которой её сводили: копия другой установки несёт отметку ЕЁ окружения, она не
-# совпадёт с окружением этого хоста — и на старте администратора назовёт окружение, а не копия
-[stateprefix."admin_env_mirrored"]
-replica = "never"
+# ── особые классы слушателя агента ──────────────────────────────────────────
+[op."reserve.open_step"]
+owner = "agent.reserve"
+clients = ["open"]
 
-# снимки списков событий (экран «весь список») — следы интерфейса, а не данные: в копию не идут
-[stateprefix."list_snap:"]
-backup = "out"
+# ── инструменты ─────────────────────────────────────────────────────────────
 
-# заявки сопряжения всех номеров слотов: линк на ключах токена стоит на этом
-# хосте, запись о нём — тоже этого хоста
-[stateprefix."gw_join_"]
-backup = "current"
+# сторож обновления, восстановления и отката внутри 5.x при неотвечающем агенте: строки автоматов и хвост журнала
+# только на чтение, тот же разбор, что `reserve.away_guard` (функция `reserve/move/away.py`); правила кода 3 и
+# `AWG_RESERVE_IGNORE_WAIT` — у установщика
+[tool.rsvbusy]
+part = "agent"
+reads = ["agent.reserve.fsm", "agent.reserve.journal"]
 
-# адрес, по которому шлюз слота дошёл до этого сервера, — адрес этого хоста: в копию не идёт
-# (поднятая на другом сервере, она подставила бы его шлюзам чужой адрес)
-[stateprefix."gwlink_srv_ep_"]
-backup = "out"
+[sock."/run/awg-core/core.sock"]
+owner = "core"
+reads = ["agent.kernel"]
 
-# ── юниты systemd ───────────────────────────────────────────────────────────
+# ── каталоги и файлы службы хоста ───────────────────────────────────────────
 
-# временный юнит восстановления из резервной копии: ставит служба хоста (операция update.restore),
-# агент называет только файлы — сам юнит из процесса приложения не запускается
-[unit."awg-bot-restore-*"]
-owner = "core.update"
-
-# временный юнит процесса открытия резерва: ставит, читает и останавливает служба хоста (операции
-# zone.open_*), агент называет только вход; по имени юнита служба хоста даёт процессу класс `open`
-[unit."awg-bot-rsvopen*"]
-owner = "core.zone"
-
-# ── файлы на хосте ──────────────────────────────────────────────────────────
+# принятые образы (`fw.drop`, `fw.host`, `route.*`), модели интерфейсов сервера (`iface.*`, с
+# закрытым ключом интерфейса и общими ключами пиров — 0600, каталог 0700; файл конфига — их
+# производное), отметка пробы входа, журнал транзакции аплинка шлюза, отметка второй строки
+# процесса открытия. Восстановление копии и возврат по снимку, кладущие конфиг интерфейса сервера
+# мимо службы хоста, снимают модель этого интерфейса при остановленной службе хоста
+[file."/var/lib/awg-core/*"]
+owner = "core"
 
 # вход процесса открытия резерва и его вторая строка (секреты): каталог службы хоста в памяти,
 # файлы 0600 — процесс читает и удаляет; там же временные файлы сертификата вебхука гостя
 [file."/run/awg-core/rsvopen/*"]
 owner = "core.zone"
 
-# хранилище бота рядом с базой (bot/store): живое меню чатов, служебные сообщения, история
-# меню, снимки списков, записи сообщений; у гостевого экземпляра — то же имя рядом с базой зоны
-[file."/var/lib/awg-bot/ui.db"]
-owner = "bot"
+# конфиги интерфейсов AWG, их отложенные копии, общий ключ сервера
+[file."/etc/amnezia/amneziawg/*"]
+owner = "core.iface"
+reads = ["core.link", "core.files", "core.zone"]
 
-# файл переноса следов интерфейса базы 4.2: пишет шаг схемы 2 до удаления строк из базы,
-# хранилище бота забирает при первом открытии и удаляет
-[file."/var/lib/awg-bot/ui-4.2.json"]
-owner = "agent.kernel"
-reads = ["bot"]
+# выданные шлюзовые стороны линков слотов (пишет скрипт линка)
+[file."/root/gw-*"]
+owner = "core.link"
+reads = ["core.files"]
 
-# файл приёма хранилища бота (common/uihand): следы интерфейса от другого хранилища — меню чатов
-# гостя основе при возврате (резерв), следы копии другой линии (восстановление раскладывает его
-# рядом с базой); у гостя его кладут процесс открытия и старт со снимком. Хранилище забирает его
-# ближайшим открытием и удаляет
-[file."/var/lib/awg-bot/ui-in.json"]
-owner = "bot"
-reads = ["agent.reserve", "agent.backups"]
+# файл загрузки таблицы файервола хоста и общий конфиг nftables, куда он подключается
+[file."/etc/nftables.d/awg-bot-guard.nft"]
+owner = "core.fw"
 
-# ── сетевые пространства ────────────────────────────────────────────────────
+[file."/etc/nftables.conf"]
+owner = "core.fw"
 
-# пространства зондов кворума и гостевой зоны резерва: поднимают и снимают скрипты модуля zone; сокеты
-# в них процессу агента открывает служба хоста (net.socket) — сам процесс в чужое пространство не входит
+# конфиг списков доменов в резолвере пользователей
+[file."/etc/dnsmasq.d/awgbot-routing.conf"]
+owner = "core.route"
+
+# конфиг резолвера пользователей и каталог экземпляра резолвера администратора
+[file."/etc/dnsmasq.d/awgbot-resolver.conf"]
+owner = "core.dns"
+
+[file."/etc/awgbot-admin-dns/*"]
+owner = "core.dns"
+
+# свои списки и записи сервисов соседних сетей в резолвере шлюза (пишут помощники локальной сети)
+[file."/etc/dnsmasq.d/awg-gw-*"]
+owner = "core.lan"
+
+# каталог обвязки шлюза: итог скрипта обвязки, конфиги линка и аплинка, линк к резерву, метка
+# выпуска
+[file."/etc/awg-gw/*"]
+owner = "core.link"
+
+# локальные настройки файервола шлюза (читают юнит и скрипт обвязки)
+[file."/etc/awg-gw/firewall.env"]
+owner = "core.fw"
+
+# итог помощника списков, фиды, свои файлы помощников
+[file."/var/lib/awg-gw/*"]
+owner = "core.lan"
+
+[file."/var/lib/awg-gw/rsv.status"]
+owner = "core.link"
+
+[file."/var/lib/awg-gw/quorum/*"]
+owner = "core.zone"
+
+# замок обвязки шлюза: тот же flock берёт скрипт обвязки
+[file."/run/awg-gw-apply.lock"]
+owner = "core.os"
+
+# три помощника локальной сети (кладёт скрипт обвязки)
+[file."/usr/local/sbin/awg-lan-*"]
+owner = "core.lan"
+
+# установщик поставки: служба хоста запускает его команды временными юнитами
+[file."/usr/local/bin/awg-bot"]
+owner = "installer"
+reads = ["core.update", "core.zone"]
+
+# поколение AmneziaWG хоста: пишут установщик (`awg-kernel-install.sh`) и финал переезда
+# профилей (`host.awg_gen_put`), читает агент операцией `host.awg_gen`
+[file."/etc/awg-bot/awg.state"]
+owner = "core.host"
+reads = ["installer"]
+
+# чтения ядра для замеров и факта загрузки (`host.metrics`, `host.boot`, `host.kernels`,
+# `host.throttled`): агент этих файлов не читает
+[file."/proc/sys/kernel/random/boot_id"]
+owner = "core.host"
+
+[file."/proc/stat"]
+owner = "core.host"
+
+[file."/proc/meminfo"]
+owner = "core.host"
+
+[file."/proc/mounts"]
+owner = "core.host"
+
+[file."/proc/uptime"]
+owner = "core.host"
+
+[file."/proc/device-tree/model"]
+owner = "core.host"
+
+[file."/sys/class/thermal/thermal_zone0/temp"]
+owner = "core.host"
+
+[file."/sys/devices/platform/soc/soc:firmware/get_throttled"]
+owner = "core.host"
+
+[file."/lib/modules/*"]
+owner = "core.host"
+
+# состояние зоны (итог скрипта зоны, stderr процесса открытия), хранилище и диск гостя
+[file."/run/awg-bot/rsv/*"]
+owner = "core.zone"
+
+[file."/run/awg-bot-guest/*"]
+owner = "core.zone"
+reads = ["agent.reserve.guest"]
+
+[file."/var/lib/awg-bot-guest/*"]
+owner = "core.zone"
+reads = ["agent.reserve.guest"]
+
+# ── таблицы nftables ────────────────────────────────────────────────────────
+[nft."inet awg_bot_guard"]
+owner = "core.fw"
+
+[nft."inet awg_bot_drop"]
+owner = "core.fw"
+
+[nft."inet awg_bot_acct"]
+owner = "core.fw"
+
+[nft."inet awg_bot_route"]
+owner = "core.route"
+
+[nft."inet awg_lan_map"]
+owner = "core.route"
+
+# перехват DNS пользователей и отказ DoT (ставит скрипт обвязки хоста по слову `dns.intercept_apply`)
+[nft."inet awg_bot_dns"]
+owner = "core.dns"
+
+# таблицы шлюза — рендерит скрипт обвязки (`link`), читает `fw`
+[nft."inet awg_gw_guard"]
+owner = "core.link"
+reads = ["core.fw"]
+
+[nft."inet awg_lan"]
+owner = "core.link"
+reads = ["core.fw"]
+
+[nft."inet awg_gw_join"]
+owner = "core.link"
+
+[nft."inet awg_rsv_guard"]
+owner = "core.link"
+
+[nft."inet awg_guest"]
+owner = "core.zone"
+
+[nft."inet awg_quo"]
+owner = "core.zone"
+
+# ── юниты systemd ───────────────────────────────────────────────────────────
+
+# временный юнит восстановления из резервной копии: ставит служба хоста (операция update.restore),
+# агент называет только файлы
+[unit."awg-bot-restore-*"]
+owner = "core.update"
+
+# временный юнит процесса открытия резерва: ставит, читает и останавливает служба хоста (операции
+# zone.open_*), агент называет только вход; по имени юнита служба хоста и слушатель агента дают
+# процессу класс `open`
+[unit."awg-bot-rsvopen*"]
+owner = "core.zone"
+
+# юниты трёх частей — ставит установщик; служба хоста отвечает о состоянии агента и бота и
+# перезапускает их по слову агента (unit.state, unit.restart)
+[unit."awg-core.service"]
+owner = "installer"
+
+[unit."awg-agent.service"]
+owner = "installer"
+reads = ["core.unit"]
+
+[unit."awg-bot.service"]
+owner = "installer"
+reads = ["core.unit", "core.link"]
+
+[unit."awg-quick@*"]
+owner = "core.iface"
+reads = ["core.unit"]
+
+[unit."awg-link@*"]
+owner = "core.link"
+reads = ["core.unit"]
+
+[unit."awg-pair.service"]
+owner = "core.link"
+reads = ["core.unit"]
+
+[unit."awg-link-gw.service"]
+owner = "core.link"
+reads = ["core.unit"]
+
+[unit."awg-rsv-gw.service"]
+owner = "core.link"
+reads = ["core.unit"]
+
+[unit."awg-bot-routing.service"]
+owner = "core.route"
+reads = ["core.unit", "core.dns"]
+
+[unit."awgbot-admin-dns.service"]
+owner = "core.dns"
+reads = ["core.unit"]
+
+# юниты гостевого экземпляра, его резолвера и наблюдения за списками резолвера зоны
+[unit."awg-bot-guest*"]
+owner = "core.zone"
+
+# чужие службы: служба хоста только отвечает о состоянии (sshd — перезапуск при смене порта)
+[unit."dnsmasq.service"]
+owner = "external"
+reads = ["core.unit", "core.route", "core.dns"]
+
+[unit."nftables.service"]
+owner = "external"
+reads = ["core.unit", "core.fw"]
+
+[unit."firewalld.service"]
+owner = "external"
+reads = ["core.unit", "core.host"]
+
+[unit."avahi-daemon.service"]
+owner = "external"
+reads = ["core.unit"]
+
+[unit."ssh*"]
+owner = "external"
+reads = ["core.host"]
+
+# ── сетевые интерфейсы и пространства ───────────────────────────────────────
+[iface."awg*"]
+owner = "core.iface"
+
+[iface."awglink*"]
+owner = "core.link"
+
+[iface."awgpair"]
+owner = "core.link"
+
+[iface."awgrsv"]
+owner = "core.link"
+
+[iface."awgq*"]
+owner = "core.zone"
+
+# пространства зондов кворума и гостевой зоны резерва: поднимают и снимают скрипты модуля zone;
+# сокеты в них процессу агента открывает служба хоста (net.socket)
 [netns."awg-quo"]
 owner = "core.zone"
 reads = ["core.net"]
@@ -663,35 +1251,217 @@ reads = ["core.net"]
 
 # ── файлы конфигурации частей ───────────────────────────────────────────────
 
-# токен адаптера Telegram (`BOT_TOKEN`) в каталоге части бота: пишет, откладывает до итога и убирает
-# служба хоста по слову агента (unit.adapter_put, adapter_settle, adapter_off), читает systemd при
-# старте юнита части бота; агент токен отдаёт дескриптором и у себя не держит
+# токен адаптера Telegram в каталоге части бота: пишет, откладывает до итога и убирает только
+# служба хоста по слову агента (unit.adapter_*) — и в шаге установщика «бот и первое устройство»:
+# он зовёт ту же операцию агента, сам файл не пишет; разовое исключение — программа
+# переноса 4.2.x → 5.0.0 при переезде, до старта частей (upgrade42, move/secrets.py);
+# файла нет — адаптера нет
+# («настроить позже»); читает systemd при старте юнита части бота; в резервную копию его кладёт
+# служба хоста (`files.export`), агент токен у себя не держит
 [conf."bot/bot.env"]
 owner = "core.unit"
-reads = ["bot"]
+reads = ["bot", "core.files"]
 
 # ── пользователи системы ────────────────────────────────────────────────────
 
-# пользователь и группа гостевого экземпляра (без своего каталога и входа): заводит скрипт зоны,
-# снимают удаление и снос установщиком; его каталоги (хранилище, диск) служба хоста пишет только
-# закладкой, сокет локального канала открыт его группе
+# пользователь и группа гостевого экземпляра: заводит скрипт зоны, снимают удаление и снос
+# установщиком; его каталоги служба хоста пишет только закладкой
 [user."awg-guest"]
 owner = "core.zone"
 
-# ── снятые ключи состояния ──────────────────────────────────────────────────
+# ── операции с классами сверх `agent` ───────────────────────────────────────
+# Без записи операция открыта только классу `agent`. Класс `open` — процесс открытия резерва,
+# класс `cli` — root из терминала и скрипты установщика: чтения состояния хоста (аварийный путь
+# при остановленном агенте, занятость установки, готовность таблиц службы хоста) и действия
+# снятия резервной зоны и её прямого открытия.
+[op."job.wait"]
+owner = "core.job"
+clients = ["agent", "open"]
 
-# routing_host_boot_at код ещё читает (один раз, при переходе на отпечаток
-# загрузки) и восстановление держит текущим — до снятия этого чтения
-[retired.state]
-keys = [
-    "routing_host_boot_at",
-    "admin_reissue_announced", "container_started_at", "pause_balance_migrated",
-    "gw_bundle_deps_N", "gw_bundle_deps_notified_N", "gw_bundle_issued_at_N",
-    "gw_bundle_ssh_allow_N", "gw_bundle_ssh_allow_notified_N",
-    "gwlink_svc_at_N", "gwlink_ack_N", "gwlink_applied_N", "gwlink_bundle_msg_N",
-    "lan_peers_announced", "lan_space_announced",
-    "rf_acct_since", "routing_link_down_streak", "rt_link_avail", "rt_src_bad:*",
-    "update_wait", "update_waiting",
-    "gw_mark_status", "gwlink_applied_pending",
-]
-backup = { routing_host_boot_at = "current" }
+[op."job.running"]
+owner = "core.job"
+clients = ["agent", "cli"]
+
+[op."zone.store_mount"]
+owner = "core.zone"
+clients = ["agent", "open"]
+
+[op."zone.take"]
+owner = "core.zone"
+clients = ["agent", "open"]
+
+[op."zone.webhook_cert"]
+owner = "core.zone"
+clients = ["agent", "open"]
+
+# процессу открытия — только `name = "tg_take"` (права класса на значение аргумента)
+[op."zone.guest_put"]
+owner = "core.zone"
+clients = ["agent", "open"]
+
+[op."zone.plan"]
+owner = "core.zone"
+clients = ["agent", "cli"]
+
+[op."zone.state"]
+owner = "core.zone"
+clients = ["agent", "cli"]
+
+[op."zone.live"]
+owner = "core.zone"
+clients = ["agent", "cli"]
+
+[op."zone.teardown"]
+owner = "core.zone"
+clients = ["agent", "cli"]
+
+[op."zone.wipe"]
+owner = "core.zone"
+clients = ["agent", "cli"]
+
+# прямая форма `awg-bot reserve open --direct` при неподнявшемся агенте: юнит
+# процесса открытия ставит служба хоста тем же образом, что по слову агента
+[op."zone.open_start"]
+owner = "core.zone"
+clients = ["agent", "cli"]
+
+[op."zone.open_state"]
+owner = "core.zone"
+clients = ["agent", "cli"]
+
+[op."zone.open_stop"]
+owner = "core.zone"
+clients = ["agent", "cli"]
+
+[op."link.pair_state"]
+owner = "core.link"
+clients = ["agent", "cli"]
+
+[op."fw.host_state"]
+owner = "core.fw"
+clients = ["agent", "cli"]
+
+[op."fw.host_set"]
+owner = "core.fw"
+clients = ["agent", "cli"]
+
+[op."fw.host_counters"]
+owner = "core.fw"
+clients = ["agent", "cli"]
+
+# готовность постоянного правила входа из туннеля для шага S8 переходного пакета: прежние ворота SSH
+# снимаются, только когда принятая спецификация есть и несёт правило (`host_accepted()` не `None`, `tunnel_nets4` не пуст)
+[op."fw.host_accepted"]
+owner = "core.fw"
+clients = ["agent", "cli"]
+
+[op."fw.drop_get"]
+owner = "core.fw"
+clients = ["agent", "cli"]
+
+[op."fw.drop_live"]
+owner = "core.fw"
+clients = ["agent", "cli"]
+
+[op."route.state"]
+owner = "core.route"
+clients = ["agent", "cli"]
+
+[op."dns.intercept_present"]
+owner = "core.dns"
+clients = ["agent", "cli"]
+
+[op."fw.gw_table"]
+owner = "core.fw"
+clients = ["agent", "cli"]
+
+[op."fw.gw_forward"]
+owner = "core.fw"
+clients = ["agent", "cli"]
+
+[op."fw.gw_local"]
+owner = "core.fw"
+clients = ["agent", "cli"]
+
+[op."unit.state"]
+owner = "core.unit"
+clients = ["agent", "cli"]
+
+[op."unit.iface_state"]
+owner = "core.unit"
+clients = ["agent", "cli"]
+
+# занятость установки: команды `awg-bot`, идущие к агенту, сверяются с ней до вызова
+# (`agentcli.ensure`) — и при остановленном агенте
+[op."update.state"]
+owner = "core.update"
+clients = ["agent", "cli"]
+
+# ── инструменты класса `cli` ────────────────────────────────────────────────
+
+# снятие зоны перед возвратом на прежний выпуск 5.x со снимком данных (`awg-bot rollback`, сторож
+# обновления, откат набора, ловушка второй половины — install/lib/prevzone.sh): zone.teardown, zone.wipe
+[tool.rsvzonedrop]
+part = "cli"
+
+# хранилище бота (`bot/store`): живое меню чатов, служебные сообщения, история меню, снимки списков и записи их
+# сообщений, отметки сообщений (`live:*`, `report:*`, `restart`, `secret:*`), кому бот уже отвечал, аккаунты
+# администратора, последнее желаемое Telegram и пояс показа. Пишет и читает только процесс бота (пользователь
+# `awg-bot`, каталог 0700); у гостевого экземпляра — свой бот и свой файл под хранилищем зоны (`core.zone`,
+# `/var/lib/awg-bot-guest/*`). В резервную копию — не файлом базы, а частью `state/ui.json` (`Ui.ui_export("all")`)
+[file."/var/lib/awg-bot-ui/ui.db"]
+owner = "bot"
+
+# настройки части бота (`bot/display.py`): имя и описания профиля бота в Telegram; правят руками; в копию кладёт
+# служба хоста вместе с каталогом части бота
+[conf."bot/display.yaml"]
+owner = "bot"
+reads = ["core.files"]
+
+# ── файлы каталога данных агента ────────────────────────────────────────────
+
+# журнал хода сервера: первую запись кладёт перенос (`python -m awgbot.upgrade42 move`, root), дальше пишет такт
+# хода в процессе агента; читают сторож хода и `awg-bot rollback` (часть установщика, root)
+[file."/var/lib/awg-bot/upgrade42/hod.json"]
+owner = "upgrade42"
+reads = ["installer"]
+
+# журнал шлюза 5.0.0 со снимком: состояние, аренда, срок снимка; читает сторож шлюза
+[file."/var/lib/awg-bot/upgrade42/gw.json"]
+owner = "upgrade42"
+reads = ["installer"]
+
+# ответы сторожа (проверка снимка, суточная проверка, стирание, отказ возврата) и просьба ручного возврата
+# `awg-bot rollback`; root, группа агента, 0640
+[file."/var/lib/awg-bot/upgrade42/ask.json"]
+owner = "installer"
+reads = ["upgrade42"]
+
+# ── каталог части установщика пакета ────────────────────────────────────────
+
+# снимок данных v4.2.x (`snapshot/`), копия части установщика и слова (`run/`), выход переноса (`stage/`),
+# 5.0.0 на время возврата (`was/`), метки `post`, `back.state`, `lease.floor`, `invite.json`, отчёты; root, 0700 /
+# 0600. Перенос (root) пишет `stage/` и `move-report.txt`
+[file."/var/lib/awg-u42/*"]
+owner = "installer"
+reads = ["upgrade42"]
+writes = ["upgrade42"]
+
+# копия формата 4.2.x на сервере (сборщиком 4.2.0) — после записи принадлежит администратору: продукт её не
+# читает, не стирает и в копии 5.0.0 не кладёт
+[file."/var/backups/awg-bot-4.2-*"]
+owner = "installer"
+
+# ── файл каталога части агента ──────────────────────────────────────────────
+
+# незнакомые ключи настроек 4.2.x — один раз пишет перенос; модуль `settings` файлов вне раскладки не читает
+[conf."agent/unknown-4.2.yaml"]
+owner = "upgrade42"
+
+# ── юниты ───────────────────────────────────────────────────────────────────
+
+# сторож хода и аренды (`awg-u42.service`), разбор при загрузке раньше частей (`awg-u42-boot.service`), стирание
+# по сроку (`awg-u42-erase.timer` + `.service`); ставит вторая половина на S3/G3, снимает R12, срок, `uninstall`,
+# первая половина следующего выпуска
+[unit."awg-u42*"]
+owner = "installer"

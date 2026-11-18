@@ -1,41 +1,108 @@
-"""model.py — типы договора модуля notify.eventq: события очереди глазами терминала.
+"""model.py — типы договора модуля notify.eventq: события очереди глазами подписчика.
 
-Строка очереди наружу идёт без полей события: слова о нём — только простая
-форма его шаблона (поля бывают именами, адресами и номерами, и что из них
-показать человеку, решает шаблон). Событие без шаблона или не по каталогу —
-запасной строкой с именем.
+Адресат, исходы доставки, состояния строки, подписчики — общие слова `proto/eventq.py` (их же
+берёт ядро очереди); здесь — строка очереди, сводка и пачка подписчику, строка для терминала, и
+тихие часы уведомлений (ключи объявляет агент, чтобы они ехали в копию настроек шлюза; читает их
+бот — `settings.get`).
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Annotated, Final, Literal
 
+from awgbot.agent.settings.model import Limits, Setting
+from awgbot.proto.eventq import Channel, Outcome, Role, State, To, Urgency
 from awgbot.proto.types import Max, Min, Moment
 
-PAGE: Final = 50                                  # строк за вызов: текст события — до 4096 знаков, строка провода — до 1 МБ
-TEXT_MAX: Final = 4096                            # предел сообщения интерфейса: длиннее шаблоны не пишут
+PAGE: Final = 50                                  # строк за вызов
+TEXT_MAX: Final = 4096
 
 Seq = Annotated[int, Min(1)]
-Name = Annotated[str, Min(1), Max(128)]
+Kind = Annotated[str, Min(5), Max(48)]            # имя записи каталога (`evt_…` или `sig_…`)
+Variant = Annotated[str, Max(48)]
 Area = Annotated[str, Max(32)]
 Count = Annotated[int, Min(1), Max(PAGE)]
-Role = Literal["admin", "peer_admin", "user", "holder"]
-Urgency = Literal["critical", "normal", "silent"]
-# снято по сроку — и строка, чей срок вышел, а очередь её ещё не сняла (её снимает забор интерфейса)
-State = Literal["new", "acked", "failed", "expired", "replaced"]
 Text = Annotated[str, Max(TEXT_MAX)]
+# поля события: JSON-объект по схеме каталога (виды — `proto/events_types.py`); разбирает шаблон по виду
+FieldsJson = Annotated[str, Max(64_000)]
+# чем событие не сошлось с каталогом: kind — имени нет; variant — варианта нет; to — роль вне audience;
+# actions — кнопка вне допустимых; fields — поле не по схеме; показывать запасным шаблоном («stage» снят
+# вместе с полем каталога `stage`)
+FlawCode = Literal["", "kind", "variant", "to", "actions", "fields"]
+
+
+@dataclass(frozen=True)
+class Event:
+    """Строка очереди подписчику-интерфейсу. `eid` — номер события (одно событие двум
+    адресатам — две строки с общим `eid`); `fields` — поля события JSON-объектом; `thread` — ключ
+    нити (пусто — нет); `until` — срок жизни; `mailed` — момент письма по этому событию;
+    `by_mail` — событие вправе уйти письмом (каталог: эскалация, `mail_now` или `mail_always`, и
+    адресат — администратор); `flaw` — чем событие не сошлось с каталогом (показывать запасным
+    шаблоном); `actions` — кнопки события из допустимых по каталогу; `live` — ключ обновляемого
+    сообщения (пусто — событие шлётся новым сообщением): номер сообщения по ключу держит интерфейс;
+    `live_end` — событие закрывает обновляемое сообщение."""
+    seq: Seq
+    eid: Seq
+    at: Moment
+    kind: Kind
+    variant: Variant
+    to: To
+    urgency: Urgency
+    fields: FieldsJson
+    thread: Annotated[str, Max(128)] = ""
+    until: Moment | None = None
+    mailed: Moment | None = None
+    by_mail: bool = False
+    flaw: FlawCode = ""
+    actions: Annotated[tuple[Annotated[str, Max(32)], ...], Max(8)] = ()
+    live: Annotated[str, Max(128)] = ""
+    live_end: bool = False
+
+
+@dataclass(frozen=True)
+class Signal:
+    """Служебный сигнал клиенту интерфейса (запись каталога `sig_<область>_<что>`): без слов,
+    без адресата, без подтверждения. `n` — номер от старта процесса агента: подписчик помнит
+    последний и называет его в `wait`; номер меньше запомненного — агент перезапускался,
+    считать, что изменилось всё."""
+    n: Annotated[int, Min(1)]
+    name: Kind
+    fields: FieldsJson
+
+
+@dataclass(frozen=True)
+class Group:
+    name: Annotated[str, Max(32)]                 # группа сводки каталога (`digest`)
+    count: Annotated[int, Min(1)]
+
+
+@dataclass(frozen=True)
+class Digest:
+    """Сводка после простоя одному адресату: сколько событий в каждой группе; `seqs` —
+    строки, которым сводка даёт общий исход; `mailed` — сколько из них уже ушло письмом."""
+    to: To
+    groups: Annotated[tuple[Group, ...], Max(32)]
+    seqs: Annotated[tuple[Seq, ...], Max(5000)]
+    mailed: Annotated[int, Min(0)] = 0
+
+
+@dataclass(frozen=True)
+class Batch:
+    """Ответ `wait`: ждущие события по одному, сводки и сигналы."""
+    events: Annotated[tuple[Event, ...], Max(PAGE)]
+    digests: Annotated[tuple[Digest, ...], Max(64)] = ()
+    signals: Annotated[tuple[Signal, ...], Max(256)] = ()
 
 
 @dataclass(frozen=True)
 class Entry:
-    """Строка очереди: событие одному адресату. `by` — подписчик, подтвердивший доставку
-    (имя подписчика, у терминала — `cli`) или назвавший адресата недоставимым; пусто — никто. `mailed` — по
-    событию ушло письмо. `text` — простая форма шаблона."""
+    """Строка очереди для терминала: без полей, словами — простая форма шаблона (`render.events`).
+    `by` — подписчик, подтвердивший доставку или назвавший адресата недоставимым; пусто — никто."""
     seq: Seq
     at: Moment
-    name: Name
-    role: Role
-    pid: Annotated[int, Min(0)]
+    kind: Kind
+    variant: Variant
+    to: To
     urgency: Urgency
     state: State
     by: Annotated[str, Max(32)]
@@ -45,6 +112,26 @@ class Entry:
 
 @dataclass(frozen=True)
 class Waiting:
-    """Ждущие события администратора по порядку выпуска: первые `PAGE` и сколько ещё за ними."""
+    """Ждущие события администратора: первые `PAGE` и сколько ещё за ними."""
     items: Annotated[tuple[Entry, ...], Max(PAGE)]
     more: Annotated[int, Min(0)]
+
+
+# причины отказов
+AREA: Final = "area"                              # `failed{why}`: такой области в каталоге нет
+CHANNEL: Final = "channel"                        # `invalid{why}`: подписчик не того входа (бот назвал `cli` и наоборот)
+
+# ── настройки: тихие часы уведомлений ────────────────────────────────────────
+# Умолчания: тихие часы выключены, 20…7.
+# Объявляет агент: ключи едут в копию настроек шлюза (`keep`), а
+# `settings.kept()` видит только объявления агента. Файл — каталога агента, строки исключения раскладки
+# `common/conflayout` (как `notifications.email_fallback`); исполнение — у бота (звук сообщения).
+_NOTIF: Final = "agent/notifications.yaml"
+QUIET_ON: Final = Setting("quiet_hours.quiet_hours_enabled", False, Limits("bool"), _NOTIF, screen=True, keep=True)
+QUIET_START: Final = Setting("quiet_hours.quiet_hours_start", 20, Limits("int", 0, 23), _NOTIF, screen=True, keep=True)
+QUIET_END: Final = Setting("quiet_hours.quiet_hours_end", 7, Limits("int", 0, 23), _NOTIF, screen=True, keep=True)
+SETTINGS: Final = (QUIET_ON, QUIET_START, QUIET_END)
+
+__all__ = ["AREA", "Area", "Batch", "CHANNEL", "Channel", "Count", "Digest", "Entry", "Event", "FieldsJson",
+           "FlawCode", "Group", "Kind", "Outcome", "PAGE", "QUIET_END", "QUIET_ON", "QUIET_START", "Role", "SETTINGS",
+           "Seq", "Signal", "State", "TEXT_MAX", "Text", "To", "Urgency", "Variant", "Waiting"]

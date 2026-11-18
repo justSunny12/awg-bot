@@ -1,136 +1,232 @@
 """api.py — договор модуля routing: доступ через шлюзы на сервере.
 
-Три слоя: администратор включает доступ целиком и разрешает его профилям;
-владелец или держатель включает его на устройствах; профиль ведёт свой список
-адресов сверх общих списков. Трафик несёт один слот; автомат перекладывает его
-на живой слот по замерам, человек — операцией `switch`.
+Три слоя: администратор включает доступ целиком и разрешает его профилям; владелец или держатель включает его на
+устройствах; профиль ведёт свой список адресов сверх общих. Субъект маршрутизации — держатель устройства, а нет его
+— владелец; разрешение — всегда владельца устройства. Профилю администратора разрешено без выдачи. Устройства в слотах
+шлюзов в доступе не участвуют. Новое устройство разрешённого владельца — включено: строку `routing_device` заводит
+сверка такта, а чтение без строки отдаёт то же значение, что записала бы сверка («владельцу разрешено сейчас»).
+
+Трафик несёт один слот, и только пригодный — шлюз своей линии выпуска (`slots`): слот чужой линии в выбор не входит
+(не мерится, трафик не несёт, в `slots()` не назван); несущий трафик слот, ставший чужой линии, отдаёт трафик
+ближайшим тактом `routing.liveness` (переложить на живой пригодный — `reason: line`, такого нет — погасить: трафик
+пользователей идёт с адреса сервера, событие `evt_regionalRouting_unavailable · line`). Автомат перекладывает трафик на живой слот по окну замеров (зонды — вне замка и транзакции;
+рука переключила во время замера — автомат этим тактом не переключает), человек — операцией `switch` (интервал
+автомата на руку не действует). Запасные слоты (шлюзы второго сервера, слот гостевой зоны) участвуют в выборе
+наравне со слотами шлюзов через порт `Spare` и уступают стабильно живому слоту шлюза.
+
+Отказ службы хоста — общей формы `unavailable{via: core, op, code, why, detail}`; «не узнать» отрицательным фактом не
+становится.
+
+Модуль объявляет ядру (`routing/build.py` → `Built`): такты `routing.liveness`, `routing.sync`, `routing.lists` (поход
+за общими списками — по сроку `routing_lists_next`, а при пустом кэше — сразу: кэш списков — память процесса, и первый
+такт после старта качает списки, не дожидаясь срока), `routing.feeds`; шаг старта `routing.cold_start`; замечания
+(`RemarkCode`); логические имена `routing.apply_told`; реакцию на `app.routing.enabled`. Исполняет порты нижних (`routing/serves.py`): `slots.Traffic` (`active`,
+`release`), `slots.Policy` (`put`), `users.Dependents` (`profile_leaving`: личный список и разрешение — наследнику
+либо прочь), `devices.Lifecycle` (`device_leaving`: строка переключателя прочь), `traffic.Links`. Строки модуля по
+уходящему профилю и устройству убираются в транзакции снятия — удаление не отказывает из-за данных модуля.
 """
 from __future__ import annotations
 
-from typing import Protocol
+from typing import Final, Protocol
 
-from awgbot.agent.access.model import DeviceId, ProfileId
-from awgbot.agent.routing.model import (AdminShown, Counts, DeviceSwitch, Domain, Domains, DomainsAdded,
-                                       Grantable, Panel, Params, Probe, RoutingState, Shown, Tell)
-from awgbot.agent.slots.model import SlotId
+from awgbot.agent.access.model import ADMINS, CHAT, HANDS, DeviceId, ProfileId, internal, rule
+from awgbot.agent.routing.model import (Active, Changed, DeviceSwitch, Domain, DomainsAdded, Engine, Entry, Grant,
+                                        Lists, Mark, Monitor, NoBackupCode, PairHop, PeerName, Probe, SlotHealth,
+                                        SpareRoute, Subject, Switch, Verdict)
+from awgbot.agent.slots.model import SlotId, SlotRoute
 from awgbot.proto.ops import act, read
+from awgbot.proto.types import IfName, Net4
+
+
+class Spare(Protocol):
+    """Порт у routing; привязка — `reserve` (`rfpeer`, `zone/rfzone`). Запасной РФ-доступ: шлюзы второго сервера
+    (слот 29, линк пары) и слот гостевой зоны (30). Вердикт запасного нужен в том же такте, что и решение о
+    переключении, — событием не снять. Роль без пары — исполнение «запасных нет» (`routing/serves.py::NoSpare`)."""
+
+    def slots(self) -> list[SpareRoute]:
+        """Запасные слоты, которые сейчас участвуют в выборе активного (резерв согласен их дать)."""
+
+    def verdict(self, slot: SlotId, active: bool) -> Verdict:
+        """Замер запасного слота — своим путём резерва (`routing.probe_via` не чаще своего срока, между замерами —
+        последний вердикт)."""
+
+    def yields(self, active: SlotId | None, stable: list[SlotId]) -> bool:
+        """Запасной слот, несущий трафик, уступает: есть стабильно живой слот шлюза."""
+
+    def absent(self) -> tuple[NoBackupCode, PeerName] | None:
+        """Почему запасного доступа через второй сервер нет, и имя второго сервера — событию «доступ через шлюзы
+        недоступен» и замечанию при запуске; `None` — запасной есть или пары нет."""
+
+    def pair(self) -> PairHop | None:
+        """Линк пары и адрес второй стороны в нём — учёту РФ-трафика через второй сервер (`traffic.Links`);
+        `None` — пары нет."""
+
+
+class Nat(Protocol):
+    """Порт у routing; привязка — `firewall` (маскарад подсетей пользователей держит его таблица). Нужен слою
+    самопроверки обвязки в том же вызове. У гостевого экземпляра NAT держит хост резерва — исполнение
+    `routing/serves.py::ZoneNat` («покрыто»)."""
+
+    def covers(self, subnet: Net4) -> bool | None:
+        """Маскарад подсети стоит в принятой таблице; `None` — не узнать."""
 
 
 class Api(Protocol):
-    # ── состояние и переключение ──────────────────────────────────────────
+    # ── доступ целиком ───────────────────────────────────────────────────────
     @read
-    def state(self) -> RoutingState:
-        """Включён ли доступ, работает ли, какой слот несёт трафик. Живость слотов —
-        из замеров такта, без обращений к хосту; «работает ли» — самопроверка обвязки
-        из кэша: первый вызов, вызов после обновления списков и перепроверка
-        отрицательного вердикта по истечении срока идут к хосту."""
+    @rule(ADMINS)
+    def engine(self) -> Engine:
+        """Развёрнут ли, спит ли до перезапуска, включён ли, работает ли. Самопроверка обвязки — из памяти: к службе
+        хоста идут первый вызов, вызов после обновления списков и перепроверка отрицательного вердикта по сроку (60 →
+        300 с)."""
+
+    @read
+    @rule(ADMINS)
+    def active(self) -> Active:
+        """Какой слот несёт трафик. Мгновенная."""
+
+    @read
+    @rule(ADMINS)
+    def slot(self, slot: SlotId) -> SlotHealth:
+        """Живость слота по замерам такта, без обращений к хосту. Нет слота — `failed{why: no_slot}`; шлюз слота
+        чужой линии — `failed{why: line}`."""
+
+    @read
+    @rule(ADMINS)
+    def slots(self) -> list[SlotHealth]:
+        """Живость всех слотов выбора (пригодные слоты шлюзов и запасные), активный первым."""
+
+    @read
+    @rule(ADMINS)
+    def monitor(self) -> Monitor:
+        """Числа автомата — производные настроек."""
 
     @act(time="script")
-    def provision(self) -> str:
-        """Развернуть обвязку доступа через шлюзы на сервере и поднять линк.
-        Ответ — хвост вывода скрипта. Отказ — `failed{why: script}`; гостевой
-        экземпляр — `failed{why: guest}`."""
+    @rule(ADMINS, via=CHAT)
+    def provision(self) -> None:
+        """Развернуть обвязку доступа через шлюзы (`route.provision` → `job.wait` до 2 400 с →
+        `route.provision_result`). Шаг отказал — `failed{why: script, step, end, ran_why, detail}`; идёт такое же
+        развёртывание — `unavailable{via: core, code: busy, why: job}`; гостевой экземпляр — `failed{why: guest}`."""
 
     @act
+    @rule(ADMINS, via=CHAT)
+    def enabled_put(self, on: bool) -> Engine:
+        """Включить или выключить доступ целиком: своя настройка `app.routing.enabled`; наборы и правила ставятся
+        или снимаются этим же вызовом (выключение гасит и уже размеченный трафик)."""
+
+    @act
+    @rule(ADMINS, via=CHAT)
     def probe(self) -> Probe | None:
-        """Замерить слот, несущий трафик, сейчас — тем путём, которым ходят пользователи (две
-        попытки по 4 с ко всем целям разом: замер укладывается в 10 с). Слотов нет или обвязка не
-        работает — `None`: замерять нечего."""
+        """Замерить слот, несущий трафик, сейчас — тем путём, которым ходят пользователи (две попытки по
+        `PROBE_TRY_S`). Замерять нечего — `None`."""
 
     @act(time="script")
+    @rule(ADMINS, via=CHAT)
     def switch(self, slot: SlotId) -> None:
-        """Переложить трафик на слот рукой. Интервал автомата не трогается: он
-        защищает от автомата, не от человека. Слот уже несёт трафик — ничего
-        не меняется. Слота нет — `failed{why: no_slot}`; идёт автоматическое
-        переключение — `failed{why: busy}`; обвязка отказала — `failed{why: script}`."""
+        """Переложить трафик на слот рукой. Слот уже несёт трафик — ничего. Нет слота — `failed{why: no_slot}`; шлюз
+        слота чужой линии — `failed{why: line}`; идёт автоматическое переключение — `failed{why: busy}`. Событие
+        `evt_regionalRouting_gateway_switched` (`reason: manual`)."""
 
-    # ── разрешение и устройства ───────────────────────────────────────────
+    @act(time="script")
+    @internal
+    def release(self, slot: SlotId) -> None:
+        """Слот уходит (снятие слота, замена его устройства): трафик с него — на другой живой, а нет такого —
+        погасить; окно, серии, удержание и таблица слота — стереть. Перекладка не удалась — отказ службы хоста,
+        слот остаётся как был. Зовёт порт `slots.Traffic.release`."""
+
     @act
-    def profiles_put(self, profiles: list[ProfileId], allowed: bool, notify: bool = False) -> list[Tell]:
-        """Разрешение администратора профилям. Выдача включает доступ на всех
-        устройствах профиля сразу, переданных тоже; отзыв гасит действие, не
-        трогая переключателей устройств. Ответ — кому сказать. `notify` —
-        сказать самой: владельцу и держателям его переданных устройств уходят
-        события выдачи и отзыва (профилю, у которого флаг уже такой, — нет)."""
+    @internal
+    def slot_policy_put(self, route: SlotRoute) -> None:
+        """Таблица и правило слота (путь зонда через его линк; `route.slot_put`). Идемпотентно. Часть политики не
+        встала — строка журнала, повтор — тактом. Зовёт порт `slots.Policy.put`."""
+
+    @read(time="apply")
+    @internal
+    def probe_via(self, link: IfName, mark: Mark | None, standby: bool) -> Verdict:
+        """Замер через таблицу запасного слота тем же зондом, что у слотов шлюзов: `mark` — метка его таблицы
+        (`None` — метка доступа: путь трафика пользователей); `standby` — короткий срок замера запасного. Зовёт
+        резерв, исполняя порт `Spare.verdict`."""
+
+    # ── разрешение и устройства ──────────────────────────────────────────────
+    @read
+    @rule(ADMINS)
+    def grants(self) -> list[Grant]:
+        """Разрешения всех профилей (кроме служебного), в порядке профилей."""
 
     @read
-    def counts(self, profile: ProfileId) -> Counts:
-        """Сколько устройств субъекта с включённым доступом и сколько всего."""
+    @rule(HANDS, owning="self", arg="profile")
+    def grant(self, profile: ProfileId) -> Grant:
+        """Разрешение одного профиля."""
 
     @act
-    def device_put(self, device: DeviceId, on: bool) -> None:
-        """Переключатель одного устройства; в окне переезда — вместе с
-        двойником. При включении: владельцу не разрешено —
-        `failed{why: not_allowed}`; устройство в слоте шлюза —
-        `failed{why: gateway}`. Выключение не отказывает."""
-
-    @act
-    def devices_put(self, changes: list[DeviceSwitch]) -> int:
-        """Несколько переключателей одной сверкой наборов. Ответ — сколько
-        устройств изменилось. Каждое устройство проверяется, как в `device_put`;
-        пачка проверяется целиком до записи — после отказа не изменено ни одно."""
+    @rule(ADMINS, via=CHAT)
+    def grants_put(self, profiles: list[ProfileId], allowed: bool) -> Changed:
+        """Разрешение администратора профилям. Выдача включает доступ на всех устройствах профиля сразу, переданных
+        тоже; отзыв гасит действие, не трогая переключателей. Тем, у кого разрешение сменилось, — события
+        `evt_regionalRouting_access_granted` / `_revoked` (владельцу и держателям его переданных устройств)."""
 
     @read
-    def health(self, profile: ProfileId) -> bool | None:
-        """Что показать владельцу профиля: `None` — ничего (доступ ему не
-        разрешён); `True` — работает; `False` — сейчас не работает."""
+    @rule(HANDS, owning="self", arg="profile")
+    def subject(self, profile: ProfileId) -> Subject:
+        """Доступ глазами профиля: виден ли, переключатели, переданные, счёт. Без обращений к хосту."""
+
+    @read
+    @rule(ADMINS)
+    def subjects(self) -> list[Subject]:
+        """То же по всем субъектам с разрешённым доступом — перечням администратора."""
+
+    @read
+    @rule(HANDS, owning="device", arg="device")
+    def device(self, device: DeviceId) -> Switch:
+        """Переключатель одного устройства — карточке устройства. Нет устройства — `failed{why: no_device}`."""
 
     @act
+    @rule(HANDS, owning="self", arg="profile", target="profile", via=CHAT)
     def subject_put(self, profile: ProfileId, changes: list[DeviceSwitch]) -> int:
-        """Переключатели устройств субъекта `profile` одной сверкой наборов: его свои непереданные
-        и удерживаемые. Устройство другого субъекта — `denied{why: owner}`, до записи; несуществующее
-        пропускается. Остальное — как `devices_put`: каждое проверяется, пачка — целиком до записи.
-        Ответ — сколько устройств изменилось."""
+        """Переключатели устройств субъекта одной сверкой наборов; в окне переезда — вместе с двойником. Пачка
+        проверяется целиком до записи: устройство другого субъекта — `denied{why: owner}`; включение при
+        неразрешённом владельце — `failed{why: not_allowed, device}`; устройство в слоте шлюза — `failed{why:
+        gateway, device}`; несуществующее пропускается. Ответ — сколько изменилось."""
 
-    # ── что показывают экраны ─────────────────────────────────────────────
+    # ── личный список адресов ────────────────────────────────────────────────
     @read
-    def shown(self, profile: ProfileId) -> Shown:
-        """Доступ глазами экранов профиля: виден ли, сколько устройств включено и всего, строка
-        «работает» по последнему замеру монитора — без обращений к сети."""
-
-    @read
-    def panel(self, profile: ProfileId) -> Panel:
-        """Раздел доступа профиля одним чтением: переключатели субъекта, переданные другим, счёт,
-        личный список и живость канала по последнему замеру."""
-
-    @read
-    def grantable(self) -> list[Grantable]:
-        """Профили, которым администратор может разрешить доступ, в порядке списка профилей:
-        служебного и профиля администратора нет."""
-
-    @read
-    def admin_shown(self) -> AdminShown:
-        """Доступ на главной администратора — по его профилю: виден ли, строка «работает» и
-        сводка слотов из замеров такта, без обращений к сети."""
-
-    @read
-    def params(self) -> Params:
-        """«⚙️ Параметры»: проверка живости и общие списки — из настроек и кэша."""
-
-    # ── личный список адресов ─────────────────────────────────────────────
-    @read
-    def domains(self, profile: ProfileId) -> Domains:
+    @rule(HANDS, owning="self", arg="profile")
+    def domains(self, profile: ProfileId) -> list[Domain]:
         """Личный список профиля, в порядке добавления."""
 
     @act
-    def domains_add(self, profile: ProfileId, entries: list[str]) -> DomainsAdded:
-        """Добавить адреса пачкой — как ввёл человек: в одной записи адресов может
-        быть несколько, через пробел, запятую или точку с запятой; пустая запись
-        пропускается. Годные адреса записываются, остальные возвращаются с
-        причиной (`entry` — сам адрес, не запись целиком)."""
+    @rule(HANDS, owning="self", arg="profile", target="profile", via=CHAT)
+    def domains_add(self, profile: ProfileId, entries: list[Entry]) -> DomainsAdded:
+        """Добавить адреса пачкой — как ввёл человек (в записи их может быть несколько). Профилю доступ не разрешён —
+        `failed{why: not_allowed}`. Запрещённые домены (`app.routing.denylist`, адреса сервера и почты) — отказ
+        записью. Досев направляет новые адреса сразу (≤ 10 с на всё: запрос к своему резолверу)."""
 
     @act
+    @rule(HANDS, owning="self", arg="profile", target="profile", via=CHAT)
     def domain_remove(self, profile: ProfileId, domain: Domain) -> bool:
-        """`False` — такого адреса в списке не было."""
+        """`False` — такого адреса не было. Не разрешён — `failed{why: not_allowed}`."""
 
     @act
+    @rule(HANDS, owning="self", arg="profile", target="profile", via=CHAT)
     def domains_clear(self, profile: ProfileId) -> int:
-        """Очистить список. Ответ — сколько адресов убрано."""
+        """Очистить список; ответ — сколько убрано. Не разрешён — `failed{why: not_allowed}`."""
 
-    # ── такты агента ──────────────────────────────────────────────────────
+    # ── общие списки ─────────────────────────────────────────────────────────
+    @read
+    @rule(ADMINS)
+    def lists(self) -> Lists:
+        """Общие списки: сколько записей, когда обновлялись, источники и их беды. Из состояния и кэша."""
+
     @act(time="script")
-    def lists_refresh(self, force: bool = False) -> int:
-        """Обновить общие списки адресов из источников — как это делает такт:
-        в свой срок; между сроками при непустом кэше ничего не скачивается.
-        `force` — сейчас, без срока (и при выключенном доступе). Ответ — сколько
-        записей в списках. Гостевой экземпляр — `failed{why: guest}`."""
+    @rule(ADMINS, via=CHAT)
+    def lists_refresh(self) -> Lists:
+        """Обновить общие списки сейчас, без срока (и при выключенном доступе). Гостевой экземпляр — `failed{why:
+        guest}`. Ходит наружу (`LISTS_FETCH_S` на источник, соединение 5 с)."""
+
+
+_ALL: Final = frozenset({"engine", "active", "slot", "slots", "monitor", "provision", "enabled_put", "probe", "switch",
+                         "release", "slot_policy_put", "probe_via", "grants", "grant", "grants_put", "subject",
+                         "subjects", "device", "subject_put", "domains", "domains_add", "domain_remove",
+                         "domains_clear", "lists", "lists_refresh"})
+# у гостевого экземпляра модуль собирается над службой хоста зоны: развёртывание и общие списки — `failed{why: guest}`
+SERVED: Final = {"server": _ALL, "gateway": frozenset(), "guest": _ALL}

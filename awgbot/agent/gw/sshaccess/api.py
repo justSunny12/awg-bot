@@ -1,0 +1,56 @@
+"""api.py — свой договор gw.sshaccess: только то, чего нет в общих `sshaccess.api.Api` и `firewall.api.Inbound`.
+
+Модуль — sshd шлюза и вход на него: порт как факт, таблица обвязки на этом порту, фильтр снаружи (IPv4 и IPv6) и
+его адреса, туннельные адреса своего списка (к sshd из туннеля при любом положении фильтра — слияние с устройствами
+администратора), адреса администратора сверх присланных; файл `firewall.env` (служба
+хоста: `fw.gw_local`, `fw.gw_local_put`) и наборы с динамикой (`fw.gw_set_put`: `ssh_allow4`, `ssh_allow6`,
+`tunnel_ssh4`, `server4`, `lan4`, `lan6`) — его. Рестарт юнита — через `gw.host.reassert`.
+
+На проводе три договора: `gw.sshaccess` (этот), `sshaccess` и `firewall` (половина `Inbound`) — `gw/sshaccess/
+build.py` отдаёт кортеж из трёх собранных (`roles.GATEWAY_ORDER` называет `sshaccess` и `firewall` сразу после
+`gw.sshaccess`). Своего такта нет: `follow` — шаг такта монитора до сбора проверок (иначе снимок назвал бы «таблица не
+на порту» то, что ещё не пробовали). Выпускает `evt_gateway_ssh_port_followed` (варианты `followed`,
+`reassert_failed`; раз на значение — `gw.sshaccess.port_told`).
+"""
+from __future__ import annotations
+
+from typing import Final, Protocol
+
+from awgbot.agent.access.model import ADMINS, ON_HOST, internal, rule
+from awgbot.agent.gw.host.model import Table
+from awgbot.agent.gw.mon.model import Check
+from awgbot.agent.gw.sshaccess.model import Always, Followed, Saved
+from awgbot.proto.ops import act, read
+
+
+class Api(Protocol):
+    @read(time="script")
+    @rule(ADMINS, via=ON_HOST)
+    def always(self) -> Always:
+        """Откуда SSH открыт всегда. Служба хоста не ответила — отказ общей формы. Хост."""
+
+    @read(time="script")
+    @internal
+    def saved(self) -> Saved:
+        """Свои настройки для копии на сервере (зовёт `gw.keep`). Хост."""
+
+    @act(time="script")
+    @internal
+    def saved_put(self, saved: Saved) -> bool:
+        """Записать настройки из копии (проверка всех значений — до первой записи); перевыставление обвязки — за
+        вызывающим. Ответ — менялось ли. Отказ: `invalid{field}`. Зовёт `gw.keep`. Хост."""
+
+    @act(time="script")
+    @internal
+    def follow(self, table: Table | None) -> tuple[Followed | None, tuple[Check, ...]]:
+        """Шаг такта монитора: sshd слушает не тот порт, что в файле, — записать, перевыставить таблицу сразу
+        (`gw.host.reassert("ssh_port")`), событие один раз на значение; наборы с динамикой — к желаемому: адреса
+        имён (`ssh_allow4`, `ssh_allow6`), туннельные адреса списка (`tunnel_ssh4`), сервер (`server4`), локальная
+        сеть (`lan4` — `route.link_routes`, `lan6` — `route.link_routes6` и `fe80::/10`, `fc00::/7`; не определилась —
+        набор не трогается); наборов в обвязке нет (прежний вид) — `gw.host.reassert("ssh_filter")`. Порт sshd не удалось узнать — ничего не пишется и не перевыставляется, ответ
+        `(None, …)` с проверкой `ssh_port` `ok=None` (`unread`); sshd не запущен — проверка `ssh_port` выключена
+        (`off`, `sshd_down`). Ответ — что последовало и проверки группы `ssh`. Хост."""
+
+
+_ALL: Final = frozenset({"always", "saved", "saved_put", "follow"})
+SERVED: Final = {"gateway": _ALL}

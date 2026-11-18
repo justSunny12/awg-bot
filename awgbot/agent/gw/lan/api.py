@@ -1,0 +1,47 @@
+"""api.py — договор gw.lan.
+
+Модуль объявляет ядру (`gw/lan/build.py` → `Built`): такт `gw.lan.lists` (раз в `LISTS_EVERY_S`, сдвиг 40 %, первый
+— через 2–5 мин; ходит в сеть). Пока фиды возит канал (сессия жива, фиды приходили не раньше `FEEDS_FRESH_S`), такт
+никуда не ходит. Часть канала (`gw/lan/serves.py::Part`): слова `lists`, `lists_part`, `lists_ok`, ответ
+`lists_ack` (причина — `wire.gwchan.reasons.ListsWhy`), поле `hello.lists_hash`; фиды кладёт служба хоста
+(`lan.feed_put`) после сверки отпечатка (`wire.gwchan.link.feeds_hash`) и потолков размера. Выпускает
+`evt_gateway_transit_lists_failed`.
+"""
+from __future__ import annotations
+
+from typing import Final, Protocol
+
+from awgbot.agent.access.model import ADMINS, ON_HOST, internal, rule
+from awgbot.agent.gw.host.model import Probe
+from awgbot.agent.gw.lan.model import Lists, Router, Transit
+from awgbot.agent.gw.mon.model import Check
+from awgbot.proto.ops import act, read
+
+
+class Api(Protocol):
+    @read
+    @rule(ADMINS, via=ON_HOST)
+    def state(self) -> Transit | None:
+        """VPN-транзит по последнему такту; выключен (в юните нет режима) — `None`. Мгновенная."""
+
+    @read(time="script")
+    @rule(ADMINS, via=ON_HOST)
+    def router(self) -> Router:
+        """Подсеть и адрес шлюза для рецепта роутера — их знает только шлюз. Хост."""
+
+    @act(time="script")
+    @rule(ADMINS, via=ON_HOST)
+    def lists_refresh(self) -> Lists:
+        """Обновить списки сейчас (кнопка; тело такта то же). Счёт провалов подряд ведётся здесь: ручной успех его
+        сбрасывает; `FAILS_TO_TELL` провалов подряд — `evt_gateway_transit_lists_failed`. Долгая (до 600 с)."""
+
+    @act(time="script")
+    @internal
+    def observe(self, probe: Probe) -> tuple[Transit | None, tuple[Check, ...]]:
+        """Шаг такта монитора: снять состояние и проверки группы `lan` (скрипт списков, транзит, резолвер, апстрим
+        по статистике резолвера без запроса наружу, таблица, списки, трафик и DNS с роутера), запомнить. Счётчики —
+        разностью с прошлым тактом. Хост."""
+
+
+_ALL: Final = frozenset({"state", "router", "lists_refresh", "observe"})
+SERVED: Final = {"gateway": _ALL}

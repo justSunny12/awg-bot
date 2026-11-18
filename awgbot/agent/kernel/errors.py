@@ -1,4 +1,8 @@
-"""errors.py — отказы ядра: у каждого кодовое слово причины (`why`) для журнала и сторожей."""
+"""errors.py — отказы ядра: у каждого кодовое слово причины (`why`) для журнала и сторожей.
+
+Текст исключения — строка журнала процесса (и терминала при отказе старта), не слова для
+чата: в данные отказа операции и в события он не идёт. Перенос без правки, кроме `WriteHeld` и
+`SchemaForeignError` (базы прежней линии ядро не открывает)."""
 from __future__ import annotations
 
 
@@ -12,6 +16,16 @@ class SnapshotWriteError(RuntimeError):
     """Запись под чтением-снимком — ошибка программиста: снимок обещает
     читателю неизменную базу, а запись под ним либо тихо ушла бы в коммит, либо
     пропала бы вместе со снимком."""
+
+
+class WriteHeld(KernelError):
+    """Запись отвергнута сторожем записи базы: решения этой базы сейчас пишет не этот процесс
+    (временный триггер владельца сторожа ответил `RAISE(ABORT, db.GUARD_TOKEN)`). Внешняя
+    транзакция откатана. Данных не несёт: кто пишет и что ответить клиенту, знает владелец
+    положения сервера (порт `wiring.Writes`). Тело модуля его не ловит — отказ клиенту отдаёт хук
+    диспетчера `refuse`; такт, в котором он поднялся, считается пропущенным, а не упавшим."""
+
+    why = "write_held"
 
 
 class MigrateError(KernelError):
@@ -60,6 +74,18 @@ class SchemaRevError(MigrateError):
         self.want = want
 
 
+class SchemaForeignError(MigrateError):
+    """Номера схемы нет, а таблицы и главная таблица есть: база прежней линии (до 5.0.0). Ядро
+    её не открывает и не переделывает — данные 4.2.x переносит программа переноса, строя новую
+    базу рядом."""
+
+    why = "schema_foreign"
+
+    def __init__(self) -> None:
+        super().__init__("база не схемы 5.x — открыть её может только программа переноса 4.2.x → 5.0.0; "
+                         "либо восстанови резервную копию 5.x")
+
+
 class SchemaPartialError(MigrateError):
     """Таблицы есть, а главной нет: первый старт оборвался посреди создания схемы."""
 
@@ -72,7 +98,7 @@ class SchemaPartialError(MigrateError):
 
 
 class StepTableError(MigrateError):
-    """Таблица шагов кода не по форме: номера не подряд от единицы."""
+    """Таблица шагов кода не по форме: номера не подряд от `migrate.BASE + 1`."""
 
     why = "step_table"
 
@@ -86,18 +112,6 @@ class StepFailedError(MigrateError):
         super().__init__(f"шаг схемы {number} ({title}) не прошёл: {cause}")
         self.number = number
         self.cause = cause
-
-
-class StepUnownedError(MigrateError):
-    """В базе ключи состояния, которых нет в реестре владения: раскладывать их некуда."""
-
-    why = "state_unowned"
-
-    def __init__(self, number: int, title: str, keys: tuple[str, ...]) -> None:
-        shown = ", ".join(keys[:20]) + (f" и ещё {len(keys) - 20}" if len(keys) > 20 else "")
-        super().__init__(f"шаг схемы {number} ({title}) не прошёл: ключи состояния без владельца — {shown}")
-        self.number = number
-        self.keys = keys
 
 
 class StepUnbalancedError(MigrateError):

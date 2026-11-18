@@ -1,22 +1,27 @@
-"""model.py — типы договора модуля channels.telegram (роль сервера).
+"""model.py — типы договора модуля channels.telegram.
 
-У бота одного сервера в Telegram в каждый момент один получатель сообщений: либо
-сам сервер (опрос), либо вторая сторона пары (приём сообщений на её адресе), пока
-она несёт его пользователей. Переезд и возврат передают канал вместе с
-пользователями. Договор говорит об этом словами «чей канал», «подготовить»,
-«передать», «забрать» — как именно это делается в Telegram, знает только модуль
-и исполнитель у бота.
+У бота установки в Telegram в каждый момент один получатель сообщений: сама установка (опрос)
+либо вторая сторона пары (приём на её адресе). Договор говорит словами «чей канал»,
+«подготовить», «передать», «забрать»; как это делается в Telegram, знают модуль и интерфейс.
+Кому канал положен сейчас, решает пара (автомат права отвечать `right` у `reserve`) — не этот
+модуль: он исполняет механизмы и пересказывает слова интерфейса.
+
+Типы обратного направления (агент зовёт бота: `HookInfo`, `AdapterInfo`, `BotIdentity`,
+`UiLoaded`, `UiScope`, `Token`) объявлены здесь, а не в `bot/api.py`: агент части бота не
+импортирует, бот договор модуля — вправе.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Annotated, Final, Literal, Protocol
+from typing import Annotated, Final, Literal
 
-from awgbot.proto.types import Max, Min, Moment, Port
+from awgbot.agent.settings.model import Limits, Setting
+from awgbot.proto.types import Hidden, Max, Min, Moment, Net4, Port, SysText
 
 PeerName = Annotated[str, Max(64)]
 Epoch = Annotated[int, Min(0)]                           # эпоха решений пары, под которой идёт передача
-Detail = Annotated[str, Max(200)]
+TakeStep = Annotated[str, Max(16)]                       # шаг пары, который забирает канал: счёт попыток — по шагу
+Print = Annotated[str, Min(8), Max(64)]                  # отпечаток ждущей части интерфейса
 
 
 @dataclass(frozen=True)
@@ -25,109 +30,194 @@ class PeerRef:
     name: PeerName
 
 
-# ── подготовить ──────────────────────────────────────────────────────────────
-# ready — вторая сторона может принимать сообщения; wait — адреса Telegram ещё не собраны (повторить);
-# failed — вход для сообщений не открыт (`why`); `wait` и `failed`, `port` и `sources` — в этом выпуске не возвращаются
+# ── чей канал по словам Telegram ─────────────────────────────────────────────
+# mine — отвечает эта установка; peer — сообщения идут второй стороне; none — получателя нет;
+# unknown — интерфейс или Telegram не ответили
+Owner = Literal["mine", "peer", "none", "unknown"]
+
+
+@dataclass(frozen=True)
+class Verdict:
+    """Чей канал по словам Telegram сейчас. `pending` — сообщений в очереди (`None` —
+    неизвестно); `error`, `error_at` — последняя ошибка доставки, названная Telegram."""
+    owner: Owner
+    pending: Annotated[int, Min(0)] | None = None
+    error: SysText = ""
+    error_at: Moment | None = None
+
+
+# ── передача ─────────────────────────────────────────────────────────────────
+# ready — вторая сторона может принимать; wait — адреса Telegram ещё не собраны (повторить); failed — вход
+# не открыт (`why`: pool — нет адресов Telegram, firewall — вход не открылся, peer — вторая сторона не ответила)
 ReadyState = Literal["ready", "wait", "failed"]
-ReadyWhy = Literal["pool", "firewall", "peer"]           # нет адресов Telegram / вход не открылся / вторая сторона не ответила
+ReadyWhy = Literal["pool", "firewall", "peer"]
 
 
 @dataclass(frozen=True)
 class Ready:
-    """Вход для сообщений Telegram у второй стороны: `port` — на каком порту она
-    их примет, `sources` — со скольких адресов Telegram вход открыт."""
     state: ReadyState
     port: Port | None = None
     sources: Annotated[int, Min(0)] = 0
     why: ReadyWhy | None = None
 
 
-# ── передать ─────────────────────────────────────────────────────────────────
-# handed — этот сервер перестал отвечать, последняя принятая пачка подтверждена; idle — он и не отвечал;
-# failed — исполнитель не подтвердил (`why`); `idle` — в этом выпуске не возвращается
+# handed — установка перестала отвечать, последняя пачка подтверждена; idle — и не отвечала; failed —
+# `why`: no_adapter — интерфейс не подключён или не ответил, poll_stop — опрос не остановился
 HandedState = Literal["handed", "idle", "failed"]
+HandedWhy = Literal["", "no_adapter", "poll_stop"]
 
 
 @dataclass(frozen=True)
 class Handed:
     state: HandedState
-    why: Detail = ""
+    why: HandedWhy = ""
 
 
-# ── забрать ──────────────────────────────────────────────────────────────────
-# taken — канал снова у этого сервера, очередь сообщений цела; retry — Telegram или исполнитель не
-# ответили, повторить (`tries` — попыток подряд, `stuck` — их столько, что пора сказать человеку);
-# refused — вторая сторона законно держит канал и передача не принудительная; `refused` — в этом выпуске не возвращается
+# taken — канал снова у этой установки, очередь цела; retry — Telegram или интерфейс не ответили;
+# refused — вторая сторона законно держит канал и передача не принудительная
 TakenState = Literal["taken", "retry", "refused"]
 
 
 @dataclass(frozen=True)
 class Taken:
+    """`tries` — попыток подряд под ключом (эпоха, шаг); `stuck` — это попытка, на которой пора
+    сказать человеку (`tell_at` вызова)."""
     state: TakenState
     tries: Annotated[int, Min(0)] = 0
     stuck: bool = False
-    why: Detail = ""
 
 
-# ── проверить ────────────────────────────────────────────────────────────────
-# mine — отвечает этот сервер; peer — сообщения идут второй стороне; none — получателя нет;
-# unknown — исполнитель или Telegram не ответили; `none` — в этом выпуске не возвращается
-Owner = Literal["mine", "peer", "none", "unknown"]
+# ── слово интерфейса об опросе (модуль его не толкует — передаёт паре) ────────
+PollWord = Literal["mine", "away"]
+# webhook — опрос отказал из-за чужого адреса приёма; webhook_info — ответ на вопрос перед опросом
+PollWhy = Literal["", "webhook", "webhook_info"]
+
+
+# ── сети Telegram ────────────────────────────────────────────────────────────
+@dataclass(frozen=True)
+class Networks:
+    """Адреса, с которых Telegram доставляет сообщения: `core` — документированные диапазоны
+    Bot API (`DEFAULT_TG_POOL`), `learned` — выученные по анонсам и стуку в порт приёма. `out`
+    — куда интерфейс ходит сам (Bot API, `TG_OUT4`)."""
+    core: Annotated[tuple[Net4, ...], Max(64)]
+    learned: Annotated[tuple[Net4, ...], Max(256)]
+    out: Annotated[tuple[Net4, ...], Max(64)]
+
+
+PoolError = Literal["", "fetch", "parse", "empty"]
 
 
 @dataclass(frozen=True)
-class Verdict:
-    """Чей канал. `pending` — сообщений в очереди Telegram (`None` — неизвестно);
-    `error` — последняя ошибка доставки, названная Telegram, и её момент."""
-    owner: Owner
-    pending: Annotated[int, Min(0)] | None = None
-    error: Detail = ""
-    error_at: Moment | None = None
+class Pool:
+    """Состояние выученного: когда анонсы обновлялись, сколько выучено, код последней неудачи
+    (пусто — нет), устарели ли анонсы, какая часть ядра больше не анонсируется."""
+    fetched_at: Moment | None
+    learned: Annotated[int, Min(0)]
+    error: PoolError
+    stale: bool
+    core_lost: Annotated[tuple[Net4, ...], Max(64)]
 
 
-# ── исполнитель ──────────────────────────────────────────────────────────────
+# ── адаптер и интерфейс ──────────────────────────────────────────────────────
+@dataclass(frozen=True)
+class BotIdentity:
+    """Кто бот в Telegram: номер, короткое имя и имя профиля — как назвал Telegram."""
+    id: Annotated[int, Min(1)]
+    username: Annotated[str, Max(64)]
+    name: Annotated[str, Max(128)]
+
+
+# токен бота — секрет на входе: в журнал действий, данные отказа и хранилище идемпотентности не идёт
+Token = Annotated[str, Min(20), Max(128), Hidden()]
+
+
+@dataclass(frozen=True)
+class Adapter:
+    """Адаптер Telegram установки: `on` — включён (у шлюза «без бота» — нет); `number`,
+    `handle`, `name` — бот, как назвал себя после `getMe` (0 и пусто — ещё не называл)."""
+    on: bool
+    number: Annotated[int, Min(0)] = 0
+    handle: Annotated[str, Max(64)] = ""
+    name: Annotated[str, Max(128)] = ""
+
+
+Mode = Literal["poll", "webhook", "off"]
+
+
+@dataclass(frozen=True)
+class Want:
+    """Желаемое Telegram: `poll` — опрашивать; `webhook` — принимать на адресе `url`
+    (гостевой экземпляр), `pool` — с каких адресов Telegram ждать сообщения; `off` — не
+    принимать (канал у второй стороны). Интерфейс читает на старте (после приёма ждущей части
+    интерфейса) и по сигналу `sig_telegram_want_changed`; без ответа не опрашивает."""
+    mode: Mode
+    url: Annotated[str, Max(256)] = ""
+    pool: Annotated[tuple[Net4, ...], Max(320)] = ()
+
 
 @dataclass(frozen=True)
 class HookInfo:
-    """Что Telegram говорит о получателе сообщений бота: адрес приёма (пусто —
-    получателя-адреса нет), очередь, последняя ошибка доставки."""
+    """Что Telegram говорит о получателе сообщений бота (ответ интерфейса): адрес приёма
+    (пусто — нет), очередь, последняя ошибка доставки."""
     url: Annotated[str, Max(256)]
     pending: Annotated[int, Min(0)]
-    error: Detail = ""
+    error: SysText = ""
     error_at: Moment | None = None
 
 
-class TgExec(Protocol):
-    """Исполнитель канала: тот, у кого токен бота. Модуль зовёт его портом и сам в
-    Telegram не ходит. Не ответил — `None` или `False`: модуль говорит `unknown`
-    или `retry`, но не выдумывает исход."""
-
-    def webhook_info(self) -> HookInfo | None:
-        """Получатель сообщений бота по словам Telegram; не ответил — `None`."""
-
-    def delete_webhook(self) -> bool:
-        """Снять адрес приёма, не сбрасывая очередь сообщений."""
-
-    def set_webhook(self, port: Port, cert: Annotated[str, Max(16 * 1024)]) -> bool:
-        """Поставить адрес приёма на свой порт со своим сертификатом.
-        В этом выпуске не зовётся."""
-
-    def poll_start(self) -> bool:
-        """Начать опрос: этот сервер отвечает сам."""
-
-    def poll_stop(self) -> bool:
-        """Остановить опрос; последняя принятая пачка подтверждается."""
-
-    def release(self) -> bool:
-        """Перестать отвечать совсем: опрос остановлен и не начнётся сам.
-        В этом выпуске не зовётся."""
+@dataclass(frozen=True)
+class AdapterInfo:
+    """Кто бот в своём канале: поставщик, бот и прошёл ли `getMe` текущего токена."""
+    provider: Literal["telegram"]
+    bot_id: Annotated[int, Min(1)] | None
+    username: Annotated[str, Max(64)]
+    name: Annotated[str, Max(128)]
+    ok: bool
 
 
-# Причины отказа `failed` (`data.why`)
-NO_PAIR: Final = "no_pair"                               # пары нет: передавать канал некому
-STALE_EPOCH: Final = "stale_epoch"                       # передача названа эпохой, которая уже не действует
+# ── часть интерфейса, ждущая бота ────────────────────────────────────────────
+# menus — живые меню чатов (пакет резерва, возврат пользователей); all — следы интерфейса для резервной
+# копии (в копии — файлом `state/ui.json`). Содержимое части — формат бота (`awg-bot-ui/2`): агент его не
+# читает и не разбирает, только держит дескриптором, кладёт в копию и отдаёт обратно
+UiScope = Literal["menus", "all"]
 
-__all__ = [
-    "Detail", "Epoch", "Handed", "HandedState", "HookInfo", "NO_PAIR", "Owner", "PeerName", "PeerRef", "Ready",
-    "ReadyState", "ReadyWhy", "STALE_EPOCH", "Taken", "TakenState", "TgExec", "Verdict",
-]
+
+@dataclass(frozen=True)
+class UiPart:
+    """Часть интерфейса ждёт бота: что это за часть и её отпечаток (им бот подтверждает приём)."""
+    scope: UiScope
+    print: Print
+
+
+@dataclass(frozen=True)
+class UiLoaded:
+    """Принятая часть интерфейса: сколько легло; `why` — код отказа (часть не того вида)."""
+    menus: Annotated[int, Min(0)]
+    marks: Annotated[int, Min(0)]
+    snaps: Annotated[int, Min(0)]
+    why: Literal["", "format", "scope"]
+
+
+# ── причины отказов ──────────────────────────────────────────────────────────
+NO_PAIR: Final = "no_pair"                               # `failed`: пары нет — передавать канал некому
+STALE_EPOCH: Final = "stale_epoch"                       # `failed`: передача названа эпохой, которая уже не действует
+NO_ADAPTER: Final = "no_adapter"                         # `failed`: интерфейс не подключён или не ответил
+NO_PART: Final = "no_part"                               # `failed`: ждущей части интерфейса с таким отпечатком нет
+TOKEN: Final = "token"                                   # `failed`: токен не принят (`check`: shape | refused | unreachable)
+# shape — не по форме токена; refused — Telegram токен не принял; unreachable — Telegram с хоста не ответил или бот на
+# новом токене не назвал себя за срок (токен не проверен: прежний на место)
+TokenCheck = Literal["shape", "refused", "unreachable"]
+
+# ── настройки (ключи остаются под основой `reserve`: файлы установок не переименовываются) ──
+# пределы в таблице допустимого не
+# названы (с экрана не пишутся) — только вид и нижняя граница, как `max(1, …)` тела
+_RSV: Final = "agent/reserve.yaml"
+POOL_ASNS: Final = Setting("reserve.tg_pool_asns", (62041, 62014, 59930, 44907, 211157), Limits("list"), _RSV)
+POOL_URL: Final = Setting("reserve.tg_pool_url",
+                          "https://stat.ripe.net/data/announced-prefixes/data.json?resource=AS{asn}",
+                          Limits("str", max=512), _RSV)
+POOL_HOURS: Final = Setting("reserve.tg_pool_hours", 24, Limits("int", 1, unit="h"), _RSV)
+POOL_MAX: Final = Setting("reserve.tg_pool_max", 256, Limits("int", 1), _RSV)
+POOL_LEARN_SYN: Final = Setting("reserve.tg_pool_learn_syn", 3, Limits("int", 1), _RSV)
+POOL_STALE_DAYS: Final = Setting("reserve.tg_pool_stale_days", 3, Limits("int", 1, unit="d"), _RSV)
+SETTINGS: Final = (POOL_ASNS, POOL_URL, POOL_HOURS, POOL_MAX, POOL_LEARN_SYN, POOL_STALE_DAYS)

@@ -1,42 +1,59 @@
-"""api.py — договор модуля sshaccess: порт входа на сервере.
+"""api.py — договор модуля sshaccess: порт входа на хосте.
 
-Порт живёт в двух местах — в настройках (его держит фильтр) и в sshd; меняются
-оба. Порядок: сначала настройка — таблица открывает новый порт, затем sshd;
-sshd не принял — настройка возвращается. Конфигом sshd владеет другая
-программа — менять отсюда нельзя: она вернёт порт при первой своей генерации.
+Порядок смены порта: сначала таблица открывает новый порт (`firewall.ssh_port_put`), затем sshd (`host.sshd_port_put`
+→ `job.wait` до 400 с → `host.port_put_result`); sshd не принял — таблица возвращается. Срока отката нет намеренно.
+Конфигом sshd владеет другая программа — менять отсюда нельзя: она вернёт порт при первой своей генерации; владельца
+не узнать — не менять.
+
+О sshd известно одно из трёх (`PortFact.sshd`): слушает — порты узнаны; не запущен; узнать не удалось — с отказом
+службы хоста. «Не удалось узнать» не становится ни «не запущен», ни «расхождения нет»: пока порт не узнан, таблица
+за sshd не следует, порт не меняется, отметки не снимаются. Этот же договор исполняет шлюз (`gw.sshaccess`).
+
+Модуль объявляет ядру (`sshaccess/build.py` → `Built`): такт `sshaccess.drift` (период `monitor`): фильтр выключен —
+предупреждать не о чем; sshd слушает не на порту таблицы: у конфига есть владелец — таблица следует за sshd
+(`firewall.ssh_port_put`), нет — предупреждение; раз на значение (`sshaccess.drift_told`); sshd не запущен или порт
+не узнать — ничего не пишется, отметка не снимается. Исполняет порт `firewall.Sshd` (`sshaccess/serves.py`, над
+`host.sshd_listening`): порты, которые слушает sshd, — постоянному правилу входа из туннеля (оно стоит и при
+выключенном фильтре, поэтому порт sshd вне порта таблицы из туннеля всем не открыт); не узнать — `None`. Гостевой
+экземпляр модуль не собирает.
 """
 from __future__ import annotations
 
-from typing import Protocol
+from typing import Final, Protocol
 
-from awgbot.agent.sshaccess.model import PortFact, SshdOwner, SshNote
+from awgbot.agent.access.model import ADMINS, ON_HOST, rule
+from awgbot.agent.sshaccess.model import Busy, PortFact, SshdOwner
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Port
 
 
 class Api(Protocol):
     @read
+    @rule(ADMINS)
     def port(self) -> PortFact:
-        """Порт в настройках и порт, на котором слушает sshd."""
+        """Порт в таблице и что известно о sshd (`host.sshd_listening`): слушает — порты; пустой ответ — не
+        запущен; отказ или молчание службы хоста — `sshd = "unknown"` с отказом в `why` (не отказ операции:
+        порт таблицы известен всегда)."""
 
-    @read
+    @read(time="apply")
+    @rule(ADMINS)
     def owner(self) -> SshdOwner:
-        """Кто владеет конфигом sshd. Служба хоста не ответила — `unavailable`:
-        «не узнать» — не «владельца нет»."""
+        """Кто владеет конфигом sshd (`host.sshd_owner`). Служба хоста не ответила — отказ общей формы: «не узнать» —
+        не «владельца нет»."""
 
     @read
-    def port_busy(self, port: Port) -> str:
-        """Кто слушает порт: имя процесса («?» — сокет есть, имя не видно);
-        пусто — свободен. Свой нынешний порт — тоже занят."""
+    @rule(ADMINS)
+    def port_busy(self, port: Port) -> Busy | None:
+        """Кто слушает порт (`host.port_busy`); `None` — свободен. Свой нынешний порт — тоже занят."""
 
-    @act
+    @act(time="script")
+    @rule(ADMINS, via=ON_HOST)
     def port_change(self, port: Port) -> Port:
-        """Перевести sshd и фильтр на порт; ответ — прежний порт. Отказы:
-        `failed{why: foreign_owner}`, `failed{why: same}`, `failed{why: busy}`,
-        `failed{why: sshd}`."""
+        """Перевести таблицу и sshd на порт; ответ — прежний порт. Отказы: `failed{why: foreign_owner}`,
+        `failed{why: same}`, `failed{why: busy}`, `failed{why: sshd}` (таблица возвращена), отказ службы хоста
+        (владельца не узнать — не менять). Сторона шлюза сверх того: sshd не запущен — `failed{why: sshd_down}`;
+        слушающий порт не узнать — отказ службы хоста общей формы. Отказ до смены — ничего не записано."""
 
-    @act
-    def tick(self) -> list[SshNote]:
-        """Такт: расхождение порта (у конфига есть владелец — настройка следует
-        за ним; нет — предупреждение) и «вход открыт всем». Каждое — раз на
-        значение; расхождения нет — отметка снимается."""
+
+_ALL: Final = frozenset({"port", "owner", "port_busy", "port_change"})
+SERVED: Final = {"server": _ALL, "gateway": _ALL, "guest": frozenset()}

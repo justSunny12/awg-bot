@@ -1,17 +1,31 @@
-"""api.py — договор модуля fw: команды core о файерволе хоста."""
+"""api.py — договор модуля fw: таблицы nft сервера и чтения таблиц шлюза.
+
+Что должно стоять в таблице хоста, решает агент (`agent/firewall`: одна спецификация
+`HostSpec`); служба хоста рендерит только известные ей формы правил, проверяет их и
+ставит. Таблицы шлюза рендерит скрипт обвязки (`link`); здесь — их чтения, набор с
+динамикой и локальные настройки файервола шлюза.
+
+Вход по SSH из туннеля — постоянное правило таблицы хоста в обеих её формах (с фильтром и
+«только NAT»), форма — `HostSpec`: из подсетей туннеля к портам правила пускаются только
+устройства администратора и туннельные адреса списка входа, прочее из туннеля к этим
+портам — отказ; фильтр входа и его список это множество только расширяют.
+
+Классы: все операции — `agent`; чтения состояния при остановленном агенте — ещё и `cli`:
+`host_state`, `host_set`, `host_counters`, `host_accepted` (готовность правила входа из
+туннеля для шага S8 переходного пакета), `drop_get`, `drop_live`, `gw_table`, `gw_forward`,
+`gw_local`. В сборке
+службы хоста для зоны (`core/guest.py`) — `drop_put`, `drop_get`, `drop_live`, `acct_get`,
+`acct_put` над таблицами зоны; прочие там отвечают `denied{why: class}`.
+"""
 from __future__ import annotations
 
 from typing import Annotated, Protocol
 
-from awgbot.core.fw.model import (GW_ELEMS, GW_ENV_LINES, TRY_MAX, TRY_MIN, AcctDevices, AcctImage, AcctLinks, AcctSubnets,
-                                  Counted, DropImage, EnvLine, Forward, GwElem, GwLanTable, GwTable, HostPut, HostSpec,
-                                  HostState, Relay, SetLive)
+from awgbot.core.fw.model import (DROP_MAX, GW_ELEMS, SET_ELEMS, TABLE_TEXT, TRY_MAX, TRY_MIN, AcctDevices, AcctImage,
+                                  AcctLinks, AcctSubnets, Counted, DropImage, Forward, GwDynSet, GwLanTable, GwLocal,
+                                  GwTable, HostPut, HostSet, HostSpec, HostState, NetAny, Relay, SetLive)
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Addr4, Applied, Max, Min
-
-SetName = Annotated[str, Max(31)]        # имя набора таблицы хоста — из закрытого перечня core
-
-DROP_MAX = 4096                          # адресов в списке блокировок
 
 
 class Api(Protocol):
@@ -23,11 +37,13 @@ class Api(Protocol):
 
     @read
     def drop_get(self) -> DropImage:
-        """Принятый список и его поколение."""
+        """Принятый список и его поколение (принятого ещё нет — поколение 0). Классы
+        `agent`, `cli`."""
 
     @read
     def drop_live(self) -> tuple[Addr4, ...]:
-        """Что стоит в ядре сейчас (расхождение с принятым core чинит сам, тактом)."""
+        """Что стоит в ядре сейчас (расхождение с принятым служба хоста чинит сама, тактом).
+        Классы `agent`, `cli`."""
 
     @act
     def host_put(self, spec: HostSpec) -> HostPut:
@@ -39,12 +55,13 @@ class Api(Protocol):
         Другая — проверяется, записывается в файл загрузки и ставится в ядро;
         шла проба — она снята, ответ это говорит. Каждая постановка закрепляет
         загрузку при старте системы. Ядро не приняло — прежний файл возвращён,
-        `failed`."""
+        `failed`. Правило входа из туннеля стоит в обеих формах (`HostSpec`); запись
+        `tunnel_ssh4` не IPv4 или не целиком внутри `tunnel_nets4` — `invalid`."""
 
     @act
     def host_try(self, spec: HostSpec, seconds: Annotated[int, Min(TRY_MIN), Max(TRY_MAX)]) -> None:
-        """Пробная таблица: только в ядро и только на срок — по сроку core сам
-        возвращает принятую. Файл загрузки не трогается. Проба уже идёт —
+        """Пробная таблица (с тем же правилом входа из туннеля, что у `host_put`): только в
+        ядро и только на срок — по сроку служба хоста сама возвращает принятую. Файл загрузки не трогается. Проба уже идёт —
         таблица меняется, срок остаётся прежним: продлить пробу нельзя. Срок
         прежней вышел (или её оборвал перезапуск), а принятая не вернулась, —
         сначала ставится принятая, не встала — `failed`; новая проба — всегда
@@ -63,12 +80,26 @@ class Api(Protocol):
         принятую (`try_over`)."""
 
     @read
-    def host_set(self, name: SetName) -> SetLive:
-        """Состав набора таблицы в ядре."""
+    def host_set(self, name: HostSet) -> SetLive:
+        """Состав набора таблицы в ядре; таблицы или набора нет — `present=False`."""
 
     @read
-    def host_counters(self, name: SetName) -> Annotated[tuple[Counted, ...], Max(65536)]:
+    def host_counters(self, name: HostSet) -> Annotated[tuple[Counted, ...], Max(SET_ELEMS)]:
         """Элементы динамического набора со счётчиками пакетов."""
+
+    @read
+    def host_accepted(self) -> HostSpec | None:
+        """Принятая спецификация таблицы хоста, как её поставил последний `host_put` (в
+        том числе имена списка входа и адреса, в которые они разрешались, — `ssh_notes`;
+        правило входа из туннеля — `tunnel_admin4`, `tunnel_ssh4`, `tunnel_ssh_ports`).
+        Принятой ещё нет — `None`; образ есть, а не прочитан — `failed{why: read}`. Классы
+        `agent`, `cli`."""
+
+    @read
+    def host_render(self, spec: HostSpec) -> Annotated[str, Max(TABLE_TEXT)]:
+        """Текст таблицы, которую служба хоста поставила бы по `spec` (с правилом входа из
+        туннеля в обеих формах), — для показа человеку (предпросмотр). Хост не трогается. Спецификация не по форме — `invalid`;
+        текст длиннее предела — `limit{why: text}`."""
 
     @read
     def host_relay(self) -> Relay:
@@ -86,17 +117,18 @@ class Api(Protocol):
     def acct_put(self, links: AcctLinks, subnets: AcctSubnets, pair_peer4: Addr4 | None, devices: AcctDevices) -> bool:
         """Состав учёта: линки шлюзов, подсети пользователей, адрес второго
         сервера в линке пары (нет пары — `None`), устройства со своими
-        счётчиками. Текст таблицы рендерит core: правила — при смене состава,
+        счётчиками. Текст таблицы рендерит служба хоста: правила — при смене состава,
         счётчики и карты — по разнице с ядром; показания не сбрасываются.
         `false` — писать было нечего (и когда линков нет: учёта нет, ядро не
         трогается). Проверка `nft -c` отвергла текст — `failed{why: check}`,
-        таблица прежняя."""
+        таблица прежняя (`detail` — вывод nft)."""
 
     # ── сторона шлюза ────────────────────────────────────────────────────────
     @read
     def gw_table(self) -> GwTable:
         """Таблица защиты шлюза `inet awg_gw_guard` со слов ядра (ставит генератор
-        обвязки): наборы с составом, цепочки, маскарад, порты SSH в правилах."""
+        обвязки; правила входа на sshd — шапка раздела шлюза `model.py`): наборы с составом,
+        цепочки, маскарад, порты SSH в правилах."""
 
     @read
     def gw_lan_table(self) -> GwLanTable:
@@ -105,30 +137,25 @@ class Api(Protocol):
 
     @read(time="apply")              # две программы по сроку чтения: в класс «чтение» не укладываются
     def gw_forward(self) -> Forward:
-        """Чужая цепочка `ip filter FORWARD`: политика и наши разрешения в ней."""
+        """Чужая цепочка `ip filter FORWARD`: политика и наши разрешения в ней —
+        направлением и интерфейсом."""
 
     @act
-    def gw_set_put(self, name: SetName, elems: Annotated[tuple[GwElem, ...], Max(GW_ELEMS)]) -> bool:
-        """Набор с динамикой таблицы защиты (`ssh_allow4`, `server4`, `lan4`) — состав
-        целиком, одной транзакцией; пересечения схлопнуты, имена пропущены. Тот
-        же состав — ядро не трогается. Иной набор — `invalid`; таблицы или
-        набора нет — `invalid{why: absent}`."""
+    def gw_set_put(self, name: GwDynSet, elems: Annotated[tuple[NetAny, ...], Max(GW_ELEMS)]) -> bool:
+        """Набор с динамикой таблицы защиты — состав целиком, одной транзакцией (схлопывает
+        пересечения вызывающий). Тот же состав — ядро не трогается. Элемент не сеть или адрес
+        семейства набора (`*4` — IPv4, `*6` — IPv6) или запись `tunnel_ssh4` не целиком внутри
+        `tunnel_nets4` таблицы — `invalid`; таблицы или набора нет (обвязка прежнего вида) —
+        `invalid{why: absent}`."""
 
     @read
-    def gw_env(self) -> Annotated[tuple[EnvLine, ...], Max(64)]:
-        """Строки `/etc/awg-gw/firewall.env` как записаны."""
+    def gw_local(self) -> GwLocal:
+        """Локальные настройки файервола шлюза как записаны. Файла нет — всё не задано;
+        не прочитан или строка не по форме ключа — `failed{why: read}`."""
 
     @act
-    def gw_env_put(self, lines: Annotated[tuple[EnvLine, ...], Max(GW_ENV_LINES)]) -> bool:
-        """Обновить ключи `firewall.env` (закрытый перечень, значения по форме
-        ключа — файл исполняется sh), остальное сохранить; тот же текст — файл
-        не трогается."""
+    def gw_local_put(self, patch: GwLocal) -> bool:
+        """Записать названные поля, остальное сохранить; то же содержимое — файл не
+        трогается (`false`). Значение не по форме поля — `invalid` (файл исполняется sh);
+        не записан — `failed{why: write}`."""
 
-    # ── прежняя обвязка ──────────────────────────────────────────────────────
-    @act
-    def legacy_gate_drop(self) -> bool:
-        """Снять прежние ворота SSH в ядре: переходы из INPUT и FORWARD в цепочку
-        iptables `AWGBOT_SSH`, её содержимое и саму цепочку. Идемпотентно;
-        `true` — что-то снято. Замок xtables занят — `busy` (это не «цепочки
-        нет»); нет `iptables` — `unavailable`. Строки `PostUp` стража в
-        конфигах интерфейсов — отдельно, `iface.postup_drop`."""

@@ -2,11 +2,24 @@
 
 В сигнатурах `Api` и в моделях допустимы: `int`, `str`, `bool`, `None`;
 `Literal[…]`, `StrEnum`; `tuple[T, ...]`, `list[T]`, `dict[str, T]`;
-`T | None`; замороженный dataclass из допустимых; псевдонимы ниже (форма
-проверяется кодеком); пределы — `Annotated[T, Max(n)]`, `Annotated[T, Min(n)]`.
+`T | None`; замороженный dataclass из допустимых, в том числе обобщённый
+(`Page[T]`, `Ran[H]` — кодек подставляет аргумент типа в поля); псевдонимы ниже
+(форма проверяется кодеком); пределы — `Annotated[T, Max(n)]`, `Annotated[T, Min(n)]`.
 `float`, `datetime`, `bytes`, `Any`, `object` запрещены: деньги и байты —
 целые, моменты — строкой, двоичное — дескриптором (`Fd`: по проводу идёт его
 номер среди приложенных к сообщению, сам дескриптор — рядом, `SCM_RIGHTS`).
+
+Инварианты значения. Замороженный dataclass вправе объявить метод
+`wire_problem(self) -> str | None` (протокол `Checked`): кодек зовёт его после
+сборки значения на входе и перед отправкой на выходе. Непустой ответ — имя
+нарушенного правила: на входе — отказ `invalid{why: shape, path}`, на выходе —
+`internal` (договор нарушил исполнитель). Так держатся инварианты исхода
+исполнения `Ran[H]` (`core/model.py`): `ok` — назван `how` и нет `why`,
+`refused` — назван `why` и нет `how`, `timeout` — нет ни того, ни другого.
+
+Секреты. Значение типа `WgPriv` и значение с пометой `Hidden()` не идут в журнал
+действий, в данные отказа и в хранилище идемпотентности; ответ-секрет помечает
+операция (`@read(secret=True)`, `@act(secret=True)` — `proto/ops.py`).
 """
 from __future__ import annotations
 
@@ -16,22 +29,25 @@ import ipaddress
 import re
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Callable, Final, Generic, NewType, TypeVar
+from typing import Annotated, Callable, Final, Generic, NewType, Protocol, TypeVar
 
 Moment = NewType("Moment", str)      # ISO 8601 до секунд со смещением, одна форма: «2026-11-05T14:05:00+03:00»
 Bytes = NewType("Bytes", int)        # число байт, ≥ 0
+Seconds = NewType("Seconds", int)    # длительность в секундах, ≥ 0
 Addr4 = NewType("Addr4", str)        # IPv4-адрес
 Net4 = NewType("Net4", str)          # IPv4-сеть в записи CIDR, без битов хоста
 IfAddr4 = NewType("IfAddr4", str)    # IPv4-адрес интерфейса с длиной префикса: «169.254.88.1/26» (биты хоста — можно)
 Port = NewType("Port", int)          # 1…65535
-WgKey = NewType("WgKey", str)        # ключ WireGuard: base64 от 32 байт
+WgKey = NewType("WgKey", str)        # открытый ключ WireGuard: base64 от 32 байт
+WgPriv = NewType("WgPriv", str)      # закрытый или общий (PSK) ключ WireGuard: форма та же, значение — секрет
 IfName = NewType("IfName", str)      # имя сетевого интерфейса
-Actor = NewType("Actor", str)        # кто действует: telegram:<id>, cli:root, apikey:<id>, guest:<сторона>, system:<модуль>
+Actor = NewType("Actor", str)        # кто действует: «<поставщик>:<субъект>» — telegram:<id>, cli:root,
+                                     # adapter:<имя>, open:<сторона>, guest:<сторона>, system:<модуль>
 Fd = NewType("Fd", int)              # открытый файловый дескриптор: только аргументом метода или ответом целиком
 
 _IFNAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.\-]{0,14}")       # с буквы или цифры: имя уходит аргументом команды
-_ACTOR = re.compile(r"telegram:[1-9][0-9]{0,18}|cli:root|apikey:[a-z0-9]{1,32}|guest:[a-z0-9][a-z0-9_-]{0,31}"
-                    r"|system:[a-z][a-z0-9_.]{0,63}")
+_ACTOR = re.compile(r"telegram:[1-9][0-9]{0,18}|cli:root|adapter:[a-z][a-z0-9_]{0,31}"
+                    r"|open:[a-z0-9][a-z0-9_-]{0,31}|guest:[a-z0-9][a-z0-9_-]{0,31}|system:[a-z][a-z0-9_.]{0,63}")
 
 
 def _moment(v: object) -> bool:
@@ -101,14 +117,19 @@ def _int(v: object) -> bool:
 SHAPES: Final[dict[object, Callable[[object], bool]]] = {
     Moment: _moment,
     Bytes: lambda v: _int(v) and v >= 0,                                  # type: ignore[operator]
+    Seconds: lambda v: _int(v) and v >= 0,                                # type: ignore[operator]
     Addr4: _addr4,
     Net4: _net4,
     IfAddr4: _ifaddr4,
     Port: lambda v: _int(v) and 1 <= v <= 65535,                          # type: ignore[operator]
     WgKey: _wgkey,
+    WgPriv: _wgkey,
     IfName: lambda v: isinstance(v, str) and _IFNAME.fullmatch(v) is not None,
     Actor: lambda v: isinstance(v, str) and _actor(v),
 }
+
+# псевдонимы, чьё значение — секрет (см. шапку)
+SECRETS: Final[frozenset[object]] = frozenset({WgPriv})
 
 
 @dataclass(frozen=True)
@@ -124,6 +145,38 @@ class Min:
 
 
 @dataclass(frozen=True)
+class Hidden:
+    """Помета секрета в `Annotated`: значение не идёт в журнал действий, данные отказа и
+    хранилище идемпотентности (токен бота, пароль ящика на входе)."""
+
+
+# ── текст ошибки системы ─────────────────────────────────────────────────────
+# Слово errno, хвост вывода программы, ответ внешнего сервера — как есть. Отдельный тип поля
+# отказа и события: вызывающий вправе только показать его (отдельной обрезанной строкой) или
+# положить в журнал; решений по нему не принимают, в ключах нити и «один раз» он не участвует.
+SYS_TEXT_MAX: Final = 1000              # в ответе и отказе операции
+OS_TEXT_MAX: Final = 500                # в поле события (вид `os_text` каталога)
+SysText = Annotated[str, Max(SYS_TEXT_MAX)]
+
+_BREAKS: Final = re.compile(r"[\r\n\t\x00-\x1f\x7f]+")
+
+
+def sys_text(raw: object, limit: int = SYS_TEXT_MAX) -> str:
+    """Привести текст системы к виду поля: одна строка (переводы строк и управляющие знаки —
+    пробелом), без пробелов по краям, не длиннее `limit` знаков (обрезанное кончается «…»).
+    Единственное место обрезки: его зовёт тот, кто кладёт текст в отказ (`limit` по умолчанию)
+    или в событие (`OS_TEXT_MAX`)."""
+    text = _BREAKS.sub(" ", str(raw)).strip()
+    return text if len(text) <= limit else text[: max(0, limit - 1)] + "…"
+
+
+class Checked(Protocol):
+    """Значение со своими инвариантами: см. шапку."""
+
+    def wire_problem(self) -> str | None: ...
+
+
+@dataclass(frozen=True)
 class Applied:
     """Ответ команды, несущей полный образ ресурса: изменился ли хост и какое
     поколение образа теперь принято."""
@@ -136,6 +189,8 @@ T = TypeVar("T")
 
 @dataclass(frozen=True)
 class Page(Generic[T]):
-    """Страница списка: элементы и курсор следующей (нет — список кончился)."""
+    """Страница списка: элементы и курсор следующей (нет — список кончился). Курсор
+    непрозрачен: его смысл знает владелец списка, клиент только передаёт его обратно
+    аргументом следующего вызова."""
     items: tuple[T, ...]
     next: int | None = None

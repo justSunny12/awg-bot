@@ -1,150 +1,199 @@
-"""model.py — ответы действий раздела «🛟 Резерв»: тумблеры готовности и «Шлюзы для резерва», рычаг
-возврата, аварийный код (показ, смена, письмо), «🌐 DNS-запись», приглашение и принятие, код
-сопряжения, удаление пары.
-
-Значения — как их отдают тела резерва: причины, которые тела говорят словами (занятость переезда,
-пакеты гостевой зоны, итог проверки записи), идут словами; отказ тела словами — `failed{why: said}`
-(простой текст) или `failed{why: said_html}` (размечено HTML) со словами в `data.detail`. Слова
-рисует бот: эти — как есть.
-"""
+"""model.py — ответы действий раздела «🛟 Резерв» и операций терминала. Отказы — `failed{why: <код>, …данные}`;
+слова — у бота."""
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Annotated, Final, Literal
 
-from awgbot.agent.reserve.views.model import Host, Iso, Name, Why, Word
-from awgbot.proto.types import Max
+from awgbot.agent.reserve.model import Busy, Count, Host, OpenFail, PeerName, Version
+from awgbot.agent.reserve.res.model import DnsFault, Invite, Move
+from awgbot.proto.types import Max, Port, SysText
 
-# Причины отказа `failed` (`data.why`); пары нет — `NO_PAIR` модели модуля
-SAID: Final = "said"                                     # тело отказало словами — `data.detail`, простой текст
-SAID_HTML: Final = "said_html"                           # то же, слова размечены HTML
-UNWRITABLE: Final = "unwritable"                         # файл настроек не разбирается на запись — `data.detail`
-NO_CODE: Final = "no_code"                               # аварийного кода нет: пара не подключена
-MAIL: Final = "mail"                                     # письмо не ушло — `data.detail`
-GONE: Final = "gone"                                     # приглашения нет
-FOREIGN: Final = "foreign"                               # кнопка прежнего приглашения: идёт другое
+Text = Annotated[str, Max(4096)]           # строка из чата: код сопряжения, токен провайдера, строка приглашения
+Code = Annotated[str, Max(64)]             # аварийный код, как его показывают
 
-# строка из чата как её прислал человек: код сопряжения, токен провайдера записи, строка приглашения
-Text = Annotated[str, Max(4096)]
-Code = Annotated[str, Max(64)]                           # аварийный код, как его показывают человеку
-MsgRef = Annotated[list[int], Max(2)]                    # [чат, сообщение]; пусто — сообщения нет
+# коды `failed{why}` действий раздела (сверх `reserve.model`)
+UNWRITABLE: Final = "unwritable"           # файл настроек не разбирается на запись: {"detail": SysText}
+NO_CODE: Final = "no_code"
+MAIL: Final = "mail"                       # письмо не ушло: {"fault": <код почты>, "detail": SysText}
+GONE: Final = "gone"
+FOREIGN: Final = "foreign"
+TOKEN_FORM: Final = "token_form"           # токен провайдера не по форме
+# Telegram этого сервера не настроен (адаптера `channels.telegram` нет или у администратора нет привязки Telegram):
+# резерву нужен бот на обоих серверах — сопряжение не начинается (`invite_issue`, `accept_check`, `accept_go`)
+NO_TELEGRAM: Final = "no_telegram"
+LINK: Final = "link"                       # линк пары не поднялся: {"step": LinkStep, "code": <код службы хоста>}
+# отказ службы хоста — общей формы `unavailable{via: "core", op, code, why, detail}` (`kernel.host.HostRefusal`)
 
-
-@dataclass(frozen=True)
-class Toggles:
-    """Тумблеры карточки и что о них нужно спросить до действия: есть ли пара и имя второго сервера,
-    «Готов быть резервом», «Шлюзы для резерва», рычаг возврата «сразу»; мой РФ-доступ идёт через его
-    шлюзы, его — через мои (с какого момента; `None` — не идёт); задан ли провайдер DNS-записи; почему
-    пару удалить нельзя (пусто — можно)."""
-    paired: bool
-    peer: Name
-    ready: bool
-    rf_mine: bool
-    ret_immediate: bool
-    rf_use: bool
-    rf_peer_use: Iso | None
-    dns_set: bool
-    unpair_why: Why
+LinkStep = Literal["stage", "join", "peer", "endpoint"]
+ZoneTool = Literal["dnsmasq", "conntrack"]
 
 
 @dataclass(frozen=True)
 class ReadyPut:
-    """Готовность записана: что из пакетов гостевой зоны ставится в фоне (пусто — всё на месте или
-    готовность выключена) и что сейчас идёт (переезд или возврат; пусто — ничего)."""
-    tools: Why
-    busy: Why
+    """Готовность записана: какие пакеты гостевой зоны ставятся в фоне и что сейчас идёт."""
+    tools: tuple[ZoneTool, ...]
+    busy: Busy | None
+
+
+# почему код новый: renewed — «🔄 Сменить код»; gateway_removed, gateway_replaced — состав шлюзов сменился;
+# restored — сервер восстановлен из копии (ключи пары заново); пусто — показ прежнего
+NewCodeWhy = Literal["", "renewed", "gateway_removed", "gateway_replaced", "restored"]
 
 
 @dataclass(frozen=True)
 class CodeShown:
-    """Аварийный код для показа администратору, подключён ли ящик почты (кнопка письма) и почему код
-    новый (пусто — показ прежнего)."""
     code: Code
-    email: bool
-    why: Why
+    mail: bool
+    why: NewCodeWhy
 
 
 @dataclass(frozen=True)
 class CodeMailed:
-    """Аварийный код ушёл письмом: сам код (сообщение с ним дописывается адресом) и адрес ящика."""
     code: Code
-    addr: Host
+    addr: Annotated[str, Max(254)]
 
 
 @dataclass(frozen=True)
 class DnsCheck:
-    """Итог «🧪 Проверить»: прошла ли проверка и её слова — как их говорит тело."""
+    """Итог «🧪 Проверить»: прошла ли; не прошла — где (провайдер или авторитетный сервер) и почему."""
     ok: bool
-    text: Why
-
-
-@dataclass(frozen=True)
-class InviteMsg:
-    """Приглашение для его живого сообщения: номер, состояние, срок, адреса подключений, число сессий,
-    прежний выпуск и имя сервера, который пытался подключиться, и само сообщение."""
-    id: Word
-    state: Word
-    expires: Iso
-    endpoints: list[Host]
-    sessions: int
-    old_peer_version: Word
-    old_peer_name: Name
-    msg: MsgRef
+    at: Literal["", "provider", "authoritative"]
+    fault: DnsFault | None
+    detail: SysText
 
 
 @dataclass(frozen=True)
 class Invited:
-    """Приглашение выпущено: оно, строка приглашения (несёт закрытый ключ линка — показывается один
-    раз) и сообщение прежнего приглашения (пусто — его не было)."""
-    invite: InviteMsg
+    """Приглашение выпущено: оно, строка приглашения (несёт закрытый ключ линка — показывается один раз) и номер
+    прежнего приглашения (пусто — не было): его сообщение бот снимает сам."""
+    invite: Invite
     token: Text
-    stale: MsgRef
+    stale: Annotated[str, Max(16)]
 
 
-# format — не похоже на код; wait — резерв не подключился; gone — приглашения нет; expired — срок вышел;
-# wrong — не совпал (попытки остались); refused — не совпал трижды, приглашение закрыто; ok — верный
 PairCodeResult = Literal["format", "wait", "gone", "expired", "wrong", "refused", "ok"]
 
 
 @dataclass(frozen=True)
 class PairCode:
-    """Код сопряжения принят к сверке: итог, сколько попыток осталось и приглашение (`None` — без него:
-    код не похож на код)."""
     result: PairCodeResult
-    left: int
-    invite: InviteMsg | None
+    left: Count
+    invite: Invite | None
 
 
-PairRole = Literal["inviter", "acceptor"]
-
-
-@dataclass(frozen=True)
-class Cancelled:
-    """Приглашение или подключение отменено: чьё (пригласившего или принявшего) и его сообщение."""
-    role: PairRole
-    invite: InviteMsg
+# предупреждение перед подключением: no_gateway — у этого сервера нет
+# шлюза со своим агентом (его пользователи к пригласившему не переедут, пока шлюз не подключён)
+AcceptWarn = Literal["no_gateway"]
+# not_token — не приглашение; damaged — повреждено; newer_form — приглашение формы новее (обнови бот); expired —
+# срок вышел (`expires` данными); paired — резерв уже есть (`peer`); own — приглашение этого же сервера; release —
+# линии разные: нужен выпуск `need`; not_ready — готовность выключена; awg_gen — разные поколения AmneziaWG (`mine`,
+# `theirs`); no_telegram — Telegram этого сервера не настроен (`NO_TELEGRAM`)
+AcceptRefusal = Literal["not_token", "damaged", "newer_form", "expired", "paired", "own", "release", "not_ready",
+                        "awg_gen", "no_telegram"]
 
 
 @dataclass(frozen=True)
 class AcceptInfo:
-    """Строка приглашения разобрана: адрес и порт линка пригласившего, его выпуск, предупреждения,
-    спросить ли о его более новом выпуске, есть ли у этого сервера шлюз с агентом новой линии."""
+    """Приглашение проверено: адрес и порт пригласившего, его выпуск, предупреждения; `ask_version` — выпуск
+    пригласившего (X.Y.Z) новее своего: диалог предлагает сначала обновиться; есть ли у этого сервера шлюз."""
     host: Host
-    port: int
-    version: Word
-    warn: list[Why]
+    port: Port
+    version: Version
+    warn: tuple[AcceptWarn, ...]
     ask_version: bool
     has_gateway: bool
 
 
+EnterResult = Literal["pending", "opened", "closed", "garbled", "limit", "busy", "wrong", "open_failed", "no_box"]
+
+
 @dataclass(frozen=True)
-class Accepting:
-    """Подключение к пригласившему начато: его адрес."""
-    host: Host
+class CodeEntered:
+    """Аварийный код принят к открытию: итог, сколько попыток осталось; `fail` — код срыва процесса открытия."""
+    result: EnterResult
+    left: Count
+    fail: OpenFail | None = None
+    detail: SysText = ""
 
 
-__all__ = [
-    "AcceptInfo", "Accepting", "Cancelled", "Code", "CodeMailed", "CodeShown", "DnsCheck", "FOREIGN", "GONE",
-    "InviteMsg", "Invited", "MAIL", "MsgRef", "NO_CODE", "PairCode", "PairCodeResult", "PairRole", "ReadyPut",
-    "SAID", "SAID_HTML", "Text", "Toggles", "UNWRITABLE",
-]
+@dataclass(frozen=True)
+class MoveRun:
+    """Ход начат: его эпизод (события хода несут `live = move:<id>`) и первое состояние."""
+    id: Annotated[str, Max(16)]
+    state: Move
+
+
+@dataclass(frozen=True)
+class Rearmed:
+    superseded: Count                      # правок гостя заменено более поздними решениями второго сервера
+    peer: PeerName
+
+
+@dataclass(frozen=True)
+class Delivery:
+    """Что сервис доставки сообщений бота говорит о получателе: стоит ли адрес приёма, очередь, момент последней
+    ошибки (секунды эпохи; 0 — нет)."""
+    addressed: bool
+    pending: Count
+    error_at: Count = 0
+
+
+OpenStepKind = Literal["eph", "journal", "key", "parts", "store", "clone_up", "record_try", "record_wait",
+                       "record_set", "record_fact", "done", "fail"]
+
+
+@dataclass(frozen=True)
+class OpenStep:
+    """Шаг процесса открытия. Поля — у своих
+    шагов: `eph` — разовый ключ и поколение пакета; `key` — чем снят ключ пакета; `clone_up` — интерфейсы; `record_*` —
+    имя и адрес записи; `done` — пропущена ли запись; `fail` — код срыва, «до ключа основы» (ключ основы мне не стал
+    известен), сменена ли запись этим процессом."""
+    kind: OpenStepKind
+    pkg_gen: int = 0
+    eph: Annotated[str, Max(64)] = ""
+    by: Literal["", "m", "k_sealed", "k_given"] = ""
+    ifaces: tuple[Annotated[str, Max(15)], ...] = ()
+    record: Host = ""
+    target: Annotated[str, Max(64)] = ""
+    record_skipped: bool = False
+    fail: OpenFail | None = None
+    pre_m: bool = False
+    record_changed: bool = False
+    detail: SysText = ""
+
+
+@dataclass(frozen=True)
+class PeerAddr:
+    """Адрес второго сервера на линке пары: в конфиге, в ядре, было ли рукопожатие (секунд назад; `None` — нет)."""
+    conf: Annotated[str, Max(64)]
+    kernel: Annotated[str, Max(64)]
+    handshake_age: Count | None
+    up: bool
+
+
+@dataclass(frozen=True)
+class MachineRow:
+    """Строка автомата для терминала (`awg-bot reserve state`): имя автомата, состояние, шаг, эпизод, срок. Имена —
+    внутренние: показ в терминале и журналах, не в чате."""
+    machine: Annotated[str, Max(16)]
+    state: Annotated[str, Max(24)]
+    step: Annotated[str, Max(24)]
+    episode: Annotated[str, Max(16)]
+    due: Annotated[str, Max(32)]
+
+
+@dataclass(frozen=True)
+class TraceRow:
+    at: Annotated[str, Max(32)]
+    machine: Annotated[str, Max(16)]
+    src: Annotated[str, Max(48)]
+    event: Annotated[str, Max(48)]
+    dst: Annotated[str, Max(48)]
+    rev: Count
+
+
+__all__ = ["AcceptInfo", "AcceptRefusal", "AcceptWarn", "Code", "CodeEntered", "CodeMailed", "CodeShown",
+           "Delivery", "DnsCheck", "EnterResult", "FOREIGN", "GONE", "Invited", "LINK", "LinkStep", "MAIL",
+           "MachineRow", "MoveRun", "NO_CODE", "NO_TELEGRAM", "NewCodeWhy", "OpenStep", "OpenStepKind", "PairCode", "PairCodeResult",
+           "PeerAddr", "ReadyPut", "Rearmed", "TOKEN_FORM", "Text", "TraceRow", "UNWRITABLE", "ZoneTool"]

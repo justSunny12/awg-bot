@@ -2,32 +2,35 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Annotated
+from typing import Annotated, Final, Literal
 
-from awgbot.proto.types import Addr4, IfName, Max, Min, Net4, Port
+from awgbot.core.model import Ran
+from awgbot.proto.types import Addr4, IfName, Max, Min, Net4, Port, SysText
 
-SETS = 4096                              # наборов в таблице транзита
-MEMBERS = 1024                           # адресов в наборе устройств
-RULES = 2048                             # правил маркировки
-SUBNETS = 8                              # подсетей пользователей (в переезд их две)
-DOMAINS = 32768                          # доменов во всех списках резолвера одной командой
-LISTS = 2048                             # списков доменов (общий и личные)
-SetName = Annotated[str, Max(31)]        # имя набора; форму проверяет core
-Domain = Annotated[str, Max(253)]        # домен списка; форму проверяет core
+SETS: Final = 4096                              # наборов в таблице транзита
+MEMBERS: Final = 1024                           # адресов в наборе устройств
+RULES: Final = 2048                             # правил маркировки
+SUBNETS: Final = 8                              # подсетей пользователей (в переезд их две)
+DOMAINS: Final = 32768                          # доменов во всех списках резолвера одной командой
+LISTS: Final = 2048                             # списков доменов (общий и личные)
+SetName = Annotated[str, Max(31)]        # имя набора; форму проверяет служба хоста
+Domain = Annotated[str, Max(253)]        # домен списка; форму проверяет служба хоста
 Mark = Annotated[int, Min(1), Max(0x7FFFFFFF)]
 TABLE_MIN, TABLE_MAX = 1, 0xFFFF         # номер таблицы маршрутизации фичи (таблицы слотов — следом за ней)
 SLOT_MIN, SLOT_MAX = 1, 30               # слот шлюза: его таблица — `table + slot`, метка — бит `1 << slot`
 Slot = Annotated[int, Min(SLOT_MIN), Max(SLOT_MAX)]
 Table = Annotated[int, Min(TABLE_MIN), Max(TABLE_MAX - SLOT_MAX)]
-FAILED_LINE = 200                        # знаков в строке о неудавшейся части политики
-LAN_SLOT_MAX = 15                        # слотов с подсетями в туннеле: по /16 на слот, шестнадцатая — служебная
-LAN_ENTRIES = 256                        # подсетей в таблице адресов в туннеле
-PROBE_TARGETS = 8                        # целей зонда наружу за один вызов
-PROBE_TIMEOUT_MAX = 10                   # с на одну попытку зонда
-PING_COUNT_MAX = 5
-FACT_LINE = 120                          # знаков в строке факта (версия резолвера, маршрут словами)
-LINK_ROUTES = 64                         # подсетей маршрутов scope link одного интерфейса
-DEFAULT_DEVS = 16                        # устройств маршрутов по умолчанию в одном ответе
+MISS_TEXT: Final = 200                   # знаков текста системы о части политики, которая не встала
+PROVISION_S: Final = 2400                # с — срок задания развёртывания `routeprov` (юнит резолвера и четыре шага)
+LAN_SLOT_MAX: Final = 15                        # слотов с подсетями в туннеле: по /16 на слот, шестнадцатая — служебная
+LAN_ENTRIES: Final = 256                        # подсетей в таблице адресов в туннеле
+PROBE_TARGETS: Final = 8                        # целей зонда наружу за один вызов
+PROBE_TIMEOUT_MAX: Final = 10                   # с на одну попытку зонда
+PING_COUNT_MAX: Final = 5
+FACT_LINE: Final = 120                          # знаков в строке факта (версия резолвера, маршрут словами)
+LINK_ROUTES: Final = 64                         # подсетей маршрутов scope link одного интерфейса
+Net6 = Annotated[str, Max(43)]                  # IPv6-сеть в записи CIDR, без битов хоста
+DEFAULT_DEVS: Final = 16                        # устройств маршрутов по умолчанию в одном ответе
 
 
 @dataclass(frozen=True)
@@ -98,7 +101,7 @@ class SubnetRoute:
     present: bool
     dev: IfName | None
     via: Addr4 | None
-    text: Annotated[str, Max(FACT_LINE)]           # строка маршрута словами — для человека в отказе
+    text: Annotated[SysText, Max(FACT_LINE)]       # строка маршрута, как её напечатала программа
 
 
 @dataclass(frozen=True)
@@ -132,12 +135,24 @@ class GwPolicy:
     route: bool
 
 
+PolicyPart = Literal["rule", "route", "slot_rule", "slot_route", "rfpeer"]
+PolicyMissWhy = Literal["no_link", "failed"]     # no_link — линка нет: маршрут в него не ставится
+
+
+@dataclass(frozen=True)
+class PolicyMiss:
+    """Часть образа политики, которая на хост не встала (образ принят и так; такт повторит)."""
+    part: PolicyPart
+    slot: Slot | None                              # у частей слота
+    why: PolicyMissWhy
+    text: Annotated[SysText, Max(MISS_TEXT)] = ""  # что ответила программа
+
+
 @dataclass(frozen=True)
 class PolicyResult:
-    """Итог правки политики: изменился ли образ и какие его части на хост не
-    встали (линка нет — маршрут в него не ставится; такт повторит)."""
+    """Итог правки политики: изменился ли образ и какие его части на хост не встали."""
     changed: bool
-    failed: Annotated[tuple[Annotated[str, Max(FAILED_LINE)], ...], Max(SLOT_MAX + 3)]
+    missed: Annotated[tuple[PolicyMiss, ...], Max(SLOT_MAX * 2 + 3)]
 
 
 @dataclass(frozen=True)
@@ -165,3 +180,14 @@ class State:
     rules: int                                     # правил маркировки в ядре
     hooks: tuple[Net4, ...]                        # подсети, чей трафик заходит в маркировку: пусто — выключена
     clamps: tuple[IfName, ...]                     # линки, на которых подрезается MSS
+
+
+ProvStep = Literal["unit", "apt", "host", "pin", "link"]   # шаги развёртывания по порядку
+
+
+@dataclass(frozen=True)
+class Provisioned:
+    """Исход развёртывания: на каком шаге остановилось (нет — прошли все) и исход этого
+    шага (прошли все — исход последнего)."""
+    step: ProvStep | None
+    ran: Ran[Literal["done"]]

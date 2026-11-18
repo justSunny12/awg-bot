@@ -1,56 +1,69 @@
-"""model.py — типы договора модуля sshaccess (роль сервера)."""
+"""model.py — типы договора модуля sshaccess: порт входа (sshd хоста). Один договор на сервер и шлюз:
+шлюз исполняет его стороной `gw.sshaccess` с одним кодом отказа сверх общих (`SSHD_DOWN`) и своим правилом
+такта расхождения.
+
+Порт живёт в двух местах — в таблице файервола (настройка `firewall`) и в sshd; меняются оба. Списком входа и
+таблицей занимается `firewall`.
+"""
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Annotated, Final, Literal
 
+from awgbot.agent.kernel.host import HostRefusal
 from awgbot.proto.types import Max, Port
 
-OwnerKind = Literal["", "omv", "generator"]              # кто владеет конфигом sshd: никто / OMV / иная программа
+OwnerKind = Literal["none", "omv", "generator"]          # кто владеет конфигом sshd: никто (правит агент) / OMV / иная
+ProcName = Annotated[str, Max(64)]
+HostPath = Annotated[str, Max(256)]
+# чем кончилось задание смены порта sshd, когда sshd порт не принял (`core.model.Why` задания `sshdport`): прочитать
+# конфиг / узнать слушателя / записать / проверить конфиг / узнать применённый порт / перезапустить / не слушает /
+# не уложился в срок / программа не запустилась
+PutHow = Literal["read", "listen", "write", "check", "effective", "restart", "silent", "slow", "program"]
+# что известно о sshd: слушает (порты узнаны) / не запущен (служба хоста ответила: слушающих сокетов sshd нет) /
+# узнать не удалось (служба хоста отказала или не ответила) — три разных исхода, «не узнать» не значит «не запущен»
+SshdSeen = Literal["listening", "stopped", "unknown"]
 
 
 @dataclass(frozen=True)
 class PortFact:
-    """Порт входа: `conf` — в настройках (его держит фильтр); `listening` — на
-    каком слушает sshd (`None` — не запущен); `drift` — они разошлись; `known`
-    — порты прочитаны (нет — служба хоста не ответила: это не «sshd не запущен»)."""
-    conf: Port
-    listening: Port | None
-    ports: list[Port]
+    """Порт входа. `table` — который держит таблица. `sshd` — что известно о sshd: `listening` — слушает на портах
+    `listening` (непусто); `stopped` — не запущен (`listening` пусто); `unknown` — узнать не удалось: `why` — отказ
+    службы хоста (вид, код причины, текст системы), `listening` пусто. `drift` — sshd слушает, но не на `table`
+    (при `stopped` и `unknown` — всегда `False`). Пока порт не узнан, ничего не пишется и не перевыставляется."""
+    table: Port
+    sshd: SshdSeen
+    listening: list[Port]
+    why: HostRefusal | None
     drift: bool
-    known: bool
 
 
 @dataclass(frozen=True)
 class SshdOwner:
-    """Кто владеет конфигом sshd. `where` — где человеку менять порт; `port` —
-    порт по мнению владельца (`None` — не узнать); `detail` — найденная строка."""
+    """Кто владеет конфигом sshd; `port` — порт по мнению владельца (`None` — не узнать); `files` — файлы, по
+    которым владелец узнан. Где человеку менять порт, называет бот по `kind`."""
     kind: OwnerKind
-    where: Annotated[str, Max(200)]
     port: Port | None
-    detail: Annotated[str, Max(300)]
-    files: list[Annotated[str, Max(4096)]]
-
-
-What = Literal[
-    "port_followed",         # порт сменил владелец конфига — фильтр переведён на новый порт
-    "port_locked",           # sshd слушает другой порт, владельца нет — вход закрыт
-    "open_to_all",           # имена списка входа не резолвятся, адресов нет — вход открыт всем
-]
+    files: list[HostPath]
 
 
 @dataclass(frozen=True)
-class SshNote:
-    """Что сказать администратору по такту."""
-    what: What
-    conf: Port | None = None
-    listening: Port | None = None
-    owner: OwnerKind = ""
-    names: tuple[Annotated[str, Max(253)], ...] = ()
+class Busy:
+    """Кто слушает порт: `by` — имя процесса (`None` — сокет есть, имя не видно)."""
+    port: Port
+    by: ProcName | None
 
 
-# причины отказов `failed{why}`
-FOREIGN_OWNER: Final = "foreign_owner"                   # конфигом sshd владеет другая программа (`data`: kind, where, listening)
+PORT_CHANGE_S: Final = 400                               # с — потолок задания смены порта sshd (`core.host.PORT_PUT_S`)
+
+# ── причины отказов `failed{why}` ───────────────────────────────────────────
+FOREIGN_OWNER: Final = "foreign_owner"                   # конфигом владеет другая программа (`data.kind`; `data.listening`
+                                                         # — первый слушающий порт, не узнан — `null`)
 SAME: Final = "same"                                     # этот порт уже выбран (`data.port`)
-BUSY: Final = "busy"                                     # порт занят (`data.by` — кем, `data.port`)
-SSHD: Final = "sshd"                                     # sshd новый порт не принял: настройка возвращена
+BUSY: Final = "busy"                                     # порт занят (`data.port`, `data.by`)
+SSHD: Final = "sshd"                                     # sshd порт не принял, таблица возвращена (`data.how` — PutHow,
+                                                         # `data.path`, `data.detail` — SysText)
+SSHD_DOWN: Final = "sshd_down"                           # sshd не запущен — менять порт нечему (сторона шлюза)
+# отказ службы хоста — общей формы `unavailable{via: core, op, code, why, detail}`; владельца не узнать, слушающий
+# порт не узнать (сторона шлюза) — оно же: порт не меняется, ничего не записано
+# настроек у модуля нет: порт в таблице — настройка `firewall` (`app.network.ssh_port`)

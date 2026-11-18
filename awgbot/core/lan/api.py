@@ -1,66 +1,90 @@
-"""api.py — договор модуля lan: помощники локальной сети шлюза под core.
+"""api.py — договор модуля lan: помощники локальной сети шлюза под службой хоста.
 
-Помощников три, их кладёт скрипт обвязки шлюза: `awg-lan-lists.sh` (фиды
-списков VPN-транзита), `awg-lan-domain.sh` (свои списки доменов),
-`awg-lan-services.sh` (записи сервисов соседних сетей для резолвера). Пути —
-константы core; файлы, которые помощник читает (полный список, домены для
-набора, записи), core пишет сам из текста вызова — агент путей не называет.
-Каталог фидов кладёт агент: фиды в строку провода не помещаются.
+Правки идут дольше класса «скрипт» (ожидание общего замка списков, перезапуск
+резолвера, вопрос резолверу по каждому домену) — это задания (`Started`); исход —
+`job.wait` (`Ran`), данные исхода — чтениями этого модуля. Помощника нет на диске —
+`unavailable{why: script}` до задания; идёт задание того же вида — `busy{why: job}`.
+Файлы, которые помощник читает (полный список, домены для набора, записи сервисов),
+служба хоста пишет сама из данных вызова — агент путей не называет. Канон своих
+списков и что считать доменом — у агента (`agent/gw/own`); состав записей соседей —
+`agent/gw/svc`.
 
-Правки идут дольше класса «скрипт» (ожидание общего замка списков, рестарт
-резолвера, dig по каждому домену) — это задания (`Started`, итог —
-`job.wait`): правка и полный список — одного вида, разом не идут. Помощника
-нет на диске — `unavailable{why: script}` до задания; идёт задание того же
-вида — `busy{why: job}`.
+Классы: все операции — `agent`.
 """
 from __future__ import annotations
 
 from typing import Annotated, Protocol
 
 from awgbot.core.job.model import JobId, Started
-from awgbot.core.lan.model import DOMAINS, SVC_TEXT, SYNC_TEXT, Domain, DomainCmd, Output
+from awgbot.core.lan.model import (DOMAINS, Domain, DomainCmd, DomainEdit, FeedName, ListsState, OwnLists, OwnPrint,
+                                   ServiceNets, Services)
 from awgbot.proto.ops import act, read
-from awgbot.proto.types import Max, Min
+from awgbot.proto.types import Fd, Max, Min
 
 
 class Api(Protocol):
+    @read
+    def lists_state(self) -> ListsState:
+        """Списки со слов хоста: итог последнего прогона помощника списков и размер своих
+        списков. Итога ещё не было — `updated_at=None`, счётчики 0; файл итога есть, а не
+        прочитан — `failed{why: read}`."""
+
     @act
     def lists_refresh(self, from_feed: bool) -> Started:
-        """Обновить списки VPN-транзита (`awg-lan-lists.sh`) — заданием `lanlists`
-        (до 600 с). `from_feed` — фиды не качать, а взять готовыми из каталога
-        фидов шлюза (их привёз канал линка и положил агент)."""
+        """Обновить списки VPN-транзита — заданием `lanlists` (до `LISTS_S`). `from_feed` —
+        фиды не качать, а взять готовыми из каталога фидов шлюза (их привёз канал линка:
+        `feed_put`). Исход — `Ran[ListsHow]`; отказ исполнителя — код первой отказавшей
+        части по порядку вывода (`lists_busy`, `untouched`, `feed_*`, `nets_*`,
+        `write_reverted`, `dnsmasq_test`, `dnsmasq_down`, `nft_rejected`, `state_write`);
+        что встало, а что нет, — `lists_state`."""
 
     @act
-    def domain_edit(self, cmd: DomainCmd, domains: Annotated[tuple[Domain, ...], Min(1), Max(DOMAINS)],
-                    html: bool) -> Started:
-        """Правка своих списков (`awg-lan-domain.sh add|ru|del <домен…>`) — заданием
-        `landomain` (до 150 с). `html` — домены в строках итога моноширинным
-        (`AWG_HTML=1`: вывод уходит в чат). Домен не по форме — `invalid`."""
+    def feed_put(self, name: FeedName, data: Fd) -> None:
+        """Положить фид `name` в каталог фидов шлюза — содержимое дескриптором (обычный
+        файл, с начала); ложится закладкой. Больше `FEED_MAX` — `limit{why: file}`; не
+        записан — `failed{why: write}`."""
+
+    @act
+    def domain_edit(self, cmd: DomainCmd, domains: Annotated[tuple[Domain, ...], Min(1), Max(DOMAINS)]) -> Started:
+        """Правка своих списков — заданием `landomain` (до `DOMAIN_S`); исход —
+        `Ran[DomainHow]` (`same` — списки не изменились), построчный итог —
+        `domain_result`. Отказы исполнителя: `lists_busy` (обновление списков ещё идёт),
+        `untouched` (рабочий шаг не прошёл — списки не тронуты), `write_reverted`,
+        `dnsmasq_test`, `dnsmasq_down` (списки возвращены). Предупреждение `fill_skipped` —
+        списки применены, набор сразу не наполнен. Домен не по форме — `invalid`."""
 
     @read(time="apply")
-    def domain_list(self) -> Output:
-        """Свои списки строками «vpn <домен>» / «ru <домен>» (`list`), целиком;
-        длиннее предела — `limit` (обрезанный список читался бы как удаление)."""
+    def domain_result(self, job: JobId) -> DomainEdit:
+        """Итог законченного задания правки или полного списка. Задания нет, оно чужое или
+        ещё идёт — `invalid{why: unknown, path: job}`."""
+
+    @read
+    def domain_print(self) -> OwnPrint:
+        """Отпечаток обоих файлов своих списков — сверка «на хосте то же, что в каноне» без
+        чтения списков целиком. Файлов нет — отпечаток пустых списков."""
+
+    @read(time="apply")
+    def domain_list(self) -> OwnLists:
+        """Свои списки целиком; длиннее предела — `limit{why: domains}` (обрезанный список
+        читался бы как удаление)."""
 
     @act
-    def domain_sync(self, text: Annotated[str, Max(SYNC_TEXT)]) -> Started:
-        """Полный список своих доменов (`sync`) — заданием `landomain` (до 150 с):
-        `text` — строки «vpn <домен>» / «ru <домен>», core кладёт их файлом и
-        зовёт помощник с его путём. Строка не по форме — `invalid`."""
+    def domain_sync(self, vpn: Annotated[tuple[Domain, ...], Max(DOMAINS)],
+                    ru: Annotated[tuple[Domain, ...], Max(DOMAINS)]) -> Started:
+        """Полный список своих доменов — заданием `landomain` (до `DOMAIN_S`); исход и
+        отказы — как у `domain_edit`, плюс `sync_shape`. В сумме больше `DOMAINS` —
+        `limit{why: domains}`; домен в обоих списках — `invalid{why: duplicate}`."""
 
     @act
     def domain_fill(self, domains: Annotated[tuple[Domain, ...], Min(1), Max(DOMAINS)]) -> Started:
-        """Адреса доменов «в туннель» — в набор (`fill`) — заданием `lanfill`
-        (dig по каждому, до 1800 с): домены core кладёт файлом сам."""
+        """Адреса доменов «в туннель» — в набор — заданием `lanfill` (вопрос резолверу по
+        каждому, до `FILL_S`); исход — `Ran[ListsHow]`, отказ исполнителя `untouched`."""
 
     @act
-    def services_put(self, text: Annotated[str, Max(SVC_TEXT)]) -> Started:
-        """Записи сервисов соседних сетей (`awg-lan-services.sh`) — заданием
-        `lansvc` (до 150 с): `text` — файл записей (каждая строка — по белому
-        списку шаблонов, иначе `invalid`), core кладёт его и зовёт помощник с
-        путём; пусто — помощник без аргумента (файл записей снимается)."""
-
-    @read(time="apply")
-    def output(self, id: JobId) -> Output:
-        """Вывод законченного задания модуля целиком (итог `job.wait` несёт только
-        хвост). Задания нет, оно чужое или ещё идёт — `invalid{id: unknown}`."""
+    def services_put(self, services: Services, nets: ServiceNets) -> Started:
+        """Записи сервисов соседних сетей — заданием `lansvc` (до `DOMAIN_S`): файл записей
+        собирает служба хоста (тот же рендер, что у резолвера администратора); пусто —
+        записи снимаются. Запись не по форме (`dns.model.shaped`) или две на один адрес и
+        порт — `invalid`. Исход — `Ran[DomainHow]`; отказы исполнителя: `lists_busy`,
+        `untouched`, `svc_empty`, `svc_whitelist`, `write_reverted`, `dnsmasq_test`,
+        `dnsmasq_down`."""

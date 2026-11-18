@@ -1,40 +1,85 @@
-"""model.py — типы договора модуля resolver.
+"""model.py — типы договора модуля resolver: свои резолверы хоста — пользователей и администратора.
 
-Свой резолвер пользователей: DNS в выдаваемых конфигах указывает на адрес этого
-хоста в подсети пользователей. Режим `private` — оба адреса DNS свои; `public`
-— хотя бы один публичный, на свой можно перейти. Адрес резолвера привязан к
-подсети, поэтому переход идёт вместе с переездом на новый интерфейс.
+Резолвер пользователей: какие адреса DNS выдаются в конфигах, свой ли это резолвер, решение администратора о
+переходе на свой, шаги окна переезда, проба и тревога. Резолвер администратора: адрес в туннеле, постановка, записи
+сервисов локальных сетей шлюзов (какие — решает `slots`), проба и тревога, перехват DNS пользователей.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Annotated, Literal
+from typing import Annotated, Final, Literal
 
-from awgbot.proto.types import Addr4, Max
+from awgbot.agent.settings.model import Limits, Setting
+from awgbot.proto.types import Addr4, Max, Port
 
-Mode = Literal["private", "public"]
-Decision = Literal["", "pending", "dismissed"]           # решение администратора: нет / перейти / не предлагать
-Prefix = Annotated[str, Max(15)]                         # подсеть пользователей префиксом: «10.8.1»
-DnsField = Annotated[str, Max(64)]
+Mode = Literal["private", "public"]                      # оба выдаваемых адреса свои / хотя бы один публичный
+Decision = Literal["none", "pending", "dismissed"]       # решение администратора: нет / перейти / не предлагать
+Hint = Literal["unit_inactive", "no_answer"]             # почему свой резолвер молчит
+Digest = Annotated[str, Max(16)]                         # отпечаток записей резолвера администратора
 
 
 @dataclass(frozen=True)
-class ResolverInfo:
-    dns1: DnsField
-    dns2: DnsField
-    target: Annotated[str, Max(15)]                      # адрес своего резолвера для нынешней подсети
+class Users:
+    """Резолвер пользователей. `dns1`, `dns2` — что выдаётся в конфигах основного интерфейса; `own` — адрес
+    своего резолвера для его подсети; `installed` — поставлен; `listen` — адреса, которые он слушает; `active` —
+    юнит работает. `None` у поля — не узнать (служба хоста не ответила)."""
+    dns1: Addr4
+    dns2: Addr4
+    own: Addr4
     mode: Mode
     decision: Decision
-    installed: bool                                      # резолвер на хосте поставлен
-
-
-What = Literal["down", "restored"]
-Hint = Literal["", "unit_inactive", "no_answer"]         # почему молчит: юнит не активен / жив, но не отвечает
+    installed: bool | None
+    listen: list[Addr4] | None
+    active: bool | None
 
 
 @dataclass(frozen=True)
-class ResolverNote:
-    """Что сказать администратору по такту: резолвер замолчал или снова отвечает."""
-    what: What
-    addrs: list[Addr4]
-    hint: Hint
+class Admin:
+    """Резолвер администратора: адрес в туннеле; поставлен ли; отвечает ли (`None` — не узнать). В конфиг
+    устройства адрес идёт только при `installed and serving`."""
+    addr: Addr4
+    installed: bool | None
+    serving: bool | None
+
+
+@dataclass(frozen=True)
+class Record:
+    """Сервис локальной сети шлюза для устройств администратора: имя сервиса, метка хоста, адрес и порт."""
+    name: Annotated[str, Max(63)]
+    host: Annotated[str, Max(63)]
+    addr: Addr4
+    port: Port
+
+
+Records = Annotated[list[Record], Max(64)]
+
+ADMIN_DEFAULT: Final = "10.255.53.53"                    # адрес резолвера администратора по умолчанию
+# адрес перехвата DNS (dummy-интерфейс, куда перехват DNS ведёт :53 пользователей, у которых в конфиге чужой
+# резолвер) — зеркало умолчания `DNS_ADDR` скрипта поставки `install/routing-host-setup.sh` (расхождение ловит тест);
+# служебный адрес пространства адресов в туннеле (`slots`)
+INTERCEPT_ADDR: Final = "10.255.53.1"
+PROBE_S: Final = 2                                       # с на попытку пробы `UDP :53`
+PROBE_TRIES: Final = 3
+MOVING_S: Final = 240                                    # с — потолок шагов резолвера в окне переезда
+
+# ── замечания при запуске (`Built.remarks`, форма — `kernel.wiring.Remark`) ──
+# users_silent: свой резолвер пользователей не отвечает (данные: `addrs` через запятую, `hint` — `Hint`)
+RemarkCode = Literal["users_silent"]
+
+# ── причины отказов `failed{why}` ───────────────────────────────────────────
+NOT_INSTALLED: Final = "not_installed"                   # резолвера администратора на хосте нет
+RECORD: Final = "record"                                 # запись не по форме или два сервиса на один адрес и порт
+NO_ROUTING: Final = "no_routing"                         # обвязка маршрутизации не развёрнута: перехвата там нет
+GUEST: Final = "guest"                                   # гостевой экземпляр резолверами хоста не управляет
+SCRIPT: Final = "script"                                 # исполнитель отказал: `data.end`, `data.ran_why`, `data.detail`
+# отказ службы хоста — общей формы `unavailable{via: core, op, code, why, detail}`
+
+# ── настройки ────────────────────────────────────────────────────────────────
+# проверки `dns_first`, `dns_second` —
+# `Built.setting_checks` модуля; адрес двойников окна переезда пишет сам модуль (`moving_start`, `Conf.put`)
+_NET: Final = "agent/network.yaml"
+DNS1: Final = Setting("app.client_config.dns1", "1.1.1.1", Limits("str", form="ip"), _NET, screen=True)
+DNS2: Final = Setting("app.client_config.dns2", "1.0.0.1", Limits("str", form="ip"), _NET, screen=True)
+ADMIN_DNS: Final = Setting("app.client_config.admin_dns", ADMIN_DEFAULT, Limits("str", form="ip"), _NET)
+MOVING_DNS: Final = Setting("app.awg.migration_dns", "", Limits("str", form="ip_or_empty"), _NET)
+SETTINGS: Final = (DNS1, DNS2, ADMIN_DNS, MOVING_DNS)

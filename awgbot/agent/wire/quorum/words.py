@@ -1,0 +1,218 @@
+"""words.py — слова кворума `q*`: тела типами, одни на все три канала.
+
+Канал называет, какие виды он возит и кто вправе их слать (`wire/pair/words.KINDS`, `wire/pair/guest.KINDS`,
+`wire/gwchan/kinds.py` — поле `quorum` словаря шлюза берёт форму отсюда). Поле со значением `None` на провод не
+кладётся; принятое слово без необязательного поля — `None`. Лишнее поле принятого слова — отказ разбора
+(`QuorumWireError`): форма одна, стороны одной линии.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Annotated, Callable, ClassVar, Final, Literal, Mapping
+
+from awgbot.agent.wire.quorum.nodes import Node, Side
+from awgbot.agent.wire.quorum.probe import ProbeInfo, Role, View
+from awgbot.proto.types import Addr4, Max, Min, WgKey, WgPriv
+
+# ── взгляды, роли, стороны (View, Role — `probe.py`; Side, Node — `nodes.py`) ──
+Holder = Literal["self", "peer"]         # держатель эпохи линии со слов отправителя: он сам / вторая сторона
+JrnRole = Literal["holder", "follower"]  # роль журнала отправителя (`qstate.r`)
+Target = Literal["h", "r"]               # чей ответчик смотрит голосующий: свой сервер линии / его клон у второй стороны
+
+DEFAULT_PORT: Final = 8789               # порт ответчика пробы внутри туннеля
+VIEWS: Final[tuple[View, ...]] = ("see", "sus", "uns", "new", "held")
+ROLES: Final[tuple[Role, ...]] = ("lead", "fenced", "follow")
+
+Gen = Annotated[int, Min(0), Max(2 ** 31 - 1)]
+Epoch = Annotated[int, Min(0), Max(2 ** 31 - 1)]
+At = Annotated[str, Max(32)]             # момент отправителя ISO 8601 (часы сторон могут расходиться — см. `dur`)
+Hex64 = Annotated[str, Max(64)]
+Box = Annotated[str, Max(256)]           # конверт под ключом линии (шифротекст в hex)
+Print = Annotated[str, Max(16)]          # отпечаток ключа (`mf`, `qf`)
+
+FaultCode = Literal["missing", "type", "long", "value", "extra"]
+
+
+class QuorumWireError(ValueError):
+    """Тело слова не по форме. `code` — что не так, `kind` и `field` — где. Текста нет."""
+
+    def __init__(self, code: FaultCode, kind: str, field: str = "") -> None: ...
+
+
+# ── пара серверов: состав, конфиг зонда, ключи ───────────────────────────────
+@dataclass(frozen=True)
+class QMem:
+    """Состав линии `l` поколения `g` — второму серверу (он голосует о моём сервере и кладёт состав в раздел
+    `quorum` документов своих шлюзов-кандидатов)."""
+    KIND: ClassVar = "qmem"
+    l: Side
+    g: Gen
+    members: Annotated[tuple[Node, ...], Max(64)]
+
+
+@dataclass(frozen=True)
+class QMemOk:
+    KIND: ClassVar = "qmem_ok"
+    l: Side
+    g: Gen
+
+
+@dataclass(frozen=True)
+class AwgOpt:
+    """Параметр протокола AWG (`Jc`, `H1`…) как в конфиге интерфейса."""
+    key: Annotated[str, Max(32)]
+    value: Annotated[str, Max(256)]
+
+
+@dataclass(frozen=True)
+class ProbeParams:
+    """Зонд к ответчику — параметрами: свой адрес, закрытый ключ, параметры
+    протокола интерфейса пользователей, открытый ключ и общий ключ пира, адрес ответчика, `хост:порт`."""
+    addr: Addr4
+    priv: WgPriv
+    opts: Annotated[tuple[AwgOpt, ...], Max(32)]
+    peer_pub: WgKey
+    psk: WgPriv | None
+    allowed: Addr4
+    endpoint: Annotated[str, Max(64)]
+
+
+@dataclass(frozen=True)
+class QProbe:
+    """Зонд второго сервера к моему ответчику: сервер линии собирает его сам и отдаёт по каналу пары (внутри
+    туннеля линка пары)."""
+    KIND: ClassVar = "qprobe"
+    l: Side
+    g: Gen
+    probe: ProbeParams
+
+
+@dataclass(frozen=True)
+class QKeys:
+    """Ящики ключей переезда второму серверу: точка кода (`x`, `cy`, `cbox`) и, пока кворум линии решает,
+    точка многочлена (`q_gen`, `thr`, `y`, `qbox`); `mf`, `qf` — отпечатки ключа пакета и ключа кворума.
+    Порог многочлена — `thr` (имя `t` занято конвертом)."""
+    KIND: ClassVar = "qkeys"
+    l: Side
+    m_gen: Gen
+    x: Annotated[int, Min(1), Max(255)]
+    c_gen: Gen
+    cy: Hex64
+    cbox: Box
+    mf: Print
+    q_gen: Gen | None = None
+    thr: Annotated[int, Min(1), Max(255)] | None = None
+    y: Hex64 | None = None
+    qbox: Box | None = None
+    qf: Print | None = None
+
+
+@dataclass(frozen=True)
+class QKeysOk:
+    KIND: ClassVar = "qkeys_ok"
+    l: Side
+    m_gen: Gen
+    c_gen: Gen
+    mf: Print
+    q_gen: Gen | None = None
+    qf: Print | None = None
+
+
+# ── взгляды и решения: пара серверов и гостевой канал ────────────────────────
+@dataclass(frozen=True)
+class QView:
+    """Взгляд узла на лидера линии: с какого момента, известная эпоха, справка ответчика (`i`), чей ответчик (`t`)."""
+    KIND: ClassVar = "qview"
+    l: Side
+    g: Gen
+    w: View
+    since: At
+    e: Epoch
+    t: Target = "h"
+    i: ProbeInfo | None = None
+
+
+@dataclass(frozen=True)
+class QState:
+    """Эпоха линии, кто её держит и роль журнала отправителя."""
+    KIND: ClassVar = "qstate"
+    l: Side
+    e: Epoch
+    holder: Holder
+    r: JrnRole
+
+
+@dataclass(frozen=True)
+class QPause:
+    """Плановая пауза лидера: молчание до `until` (секунд — `dur`: часы сторон могут расходиться) — не отказ."""
+    KIND: ClassVar = "qpause"
+    l: Side
+    until: At
+    dur: Annotated[int, Min(0), Max(86_400)]
+
+
+# ── шлюзы: опрос кандидата, решение, точки ───────────────────────────────────
+@dataclass(frozen=True)
+class QAsk:
+    """Кандидат — голосующему: «как ты видишь лидера линии `l`?» (ответ — `qview`)."""
+    KIND: ClassVar = "qask"
+    l: Side
+    g: Gen
+
+
+@dataclass(frozen=True)
+class QTake:
+    """Решение «забираю» под эпохой `e`: голосующий поднимает известную эпоху не фактом (откат — `qrel`)."""
+    KIND: ClassVar = "qtake"
+    l: Side
+    e: Epoch
+
+
+@dataclass(frozen=True)
+class QRel:
+    """Решения нет или оно не прошло: обязательство «нет» и поднятая эпоха — назад."""
+    KIND: ClassVar = "qrel"
+    l: Side
+    e: Epoch
+
+
+@dataclass(frozen=True)
+class QNeed:
+    """Кандидат просит точку ключа кворума поколения `q_gen` (с какого момента лидера не видят)."""
+    KIND: ClassVar = "qneed"
+    l: Side
+    q_gen: Gen
+    since: At
+    qf: Print
+
+
+@dataclass(frozen=True)
+class QShare:
+    """Точка ключа кворума от шлюза."""
+    KIND: ClassVar = "qshare"
+    l: Side
+    q_gen: Gen
+    x: Annotated[int, Min(1), Max(255)]
+    y: Hex64
+    qf: Print
+
+
+QWord = QMem | QMemOk | QProbe | QKeys | QKeysOk | QView | QState | QPause | QAsk | QTake | QRel | QNeed | QShare
+# имя на проводе → тип: 13 видов
+QKINDS: Final[Mapping[str, type]] = {"qmem": QMem, "qmem_ok": QMemOk, "qprobe": QProbe, "qkeys": QKeys,
+                                    "qkeys_ok": QKeysOk, "qview": QView, "qstate": QState, "qpause": QPause,
+                                    "qask": QAsk, "qtake": QTake, "qrel": QRel, "qneed": QNeed, "qshare": QShare}
+
+
+def encode(word: QWord) -> dict[str, object]:
+    """Тело для конверта: поля `None` опущены, `ProbeInfo` — объектом `{hs, flow, at}`."""
+
+
+def decode(kind: str, body: Mapping[str, object]) -> QWord:
+    """Тело принятого слова — типом. Незнакомый вид — `KeyError` (вызывающий канал решает, пропуск это или
+    разрыв); не по форме — `QuorumWireError`."""
+
+
+def pause_seconds(dur: int, until: str, now: datetime, parse: Callable[[str], datetime]) -> float:
+    """Срок паузы: `dur`; `dur = 0` — по `until` своими часами; не разобралось — 0."""

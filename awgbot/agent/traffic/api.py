@@ -1,119 +1,226 @@
-"""api.py — договор модуля traffic: счётчики, пределы, добавка, месячный сброс.
+"""api.py — договор модуля traffic.
 
-Счётчики ядра читает такт опроса; пределы сверяет такт пределов: исчерпан
-предел устройства — причина `traffic_device` на нём, предел профиля —
-`traffic_profile` на профиле и всех его устройствах (модуль блокировок).
-Устройства и профиль администратора по трафику не закрываются — ему только
-говорится. Первого числа месячные счётчики, добавка и отметки уведомлений
-обнуляются, причины по трафику снимаются.
+Счётчики ядра читает такт опроса; пределы сверяет такт пределов: исчерпан предел устройства —
+причина `traffic_device` на нём, предел профиля — `traffic_profile` на профиле и всех его
+устройствах (модуль блокировок). Устройства и профиль администратора по трафику не закрываются —
+ему только говорится. В начале месяца счётчики, добавка и отметки сказанного обнуляются, причины
+по трафику снимаются. Строки счётчиков и квоты ленивые: нет строки — нули и предела нет. «На
+связи» — одно правило и один опорный момент (`model.py`, шапка).
 
-О словах такта модуль говорит сам — событиями после записи; ответ такта несёт тот же
-перечень «кому и о чём».
+Нижним модулям модуль отвечает исполнением их портов (`traffic/serves.py`): `devices.Lifecycle`
+(`device_leaving` — предел устройства в историю, строки счётчиков и баз опроса прочь; у таблиц баз
+опроса и у строки счётчиков — каскад внешнего ключа: журнал пары их не возит (строку счётчиков
+заводит и опрос, не только решение о пределе), у второго сервера и при отмене журнала они уходят с
+записью;
+`device_born`, `device_moved` строк не заводят: строки ленивые) и `users.Dependents`
+(`profile_leaving` — квота профиля в историю и прочь). Ролям без пары серверов —
+`traffic/serves.py::NoReplica`.
 """
 from __future__ import annotations
 
-from typing import Protocol
+from typing import Final, Protocol, Sequence
 
-from awgbot.agent.access.model import DeviceId, ProfileId
-from awgbot.agent.traffic.model import (Bonus, BonusText, DeviceUsage, LimitSet, LimitsReport, Online, PollReport,
-                                        ProfileMonth, ResetReport, RfOf, RfShown, Total, Usage, Ym)
+from awgbot.agent.access.model import ADMINS, CHAT, HANDS, USERS, DeviceId, DeviceSet, ProfileId, internal, rule
+from awgbot.agent.traffic.model import (Bonus, BonusText, Delta, Deltas, DeltasApplied, DeviceUsage, Handshake,
+                                        LimitSet, Live, Online, Polled, ProfileMonth, RfOf, RfShown, Total, Usage, Ym)
+from awgbot.agent.users.model import ProfileSet
 from awgbot.proto.ops import act, read
-from awgbot.proto.types import Bytes
+from awgbot.proto.types import Addr4, Bytes, IfName, Net4
+
+
+class Links(Protocol):
+    """Состав учёта трафика через шлюзы — порт к маршрутизации (и через неё — к слотам и резерву);
+    исполнение — `routing/serves.py::Links`. Нужен в теле опроса: состав и запись счётчиков — одна
+    транзакция."""
+
+    def rf_links(self) -> list[IfName]:
+        """Линки, трафик через которые — трафик через шлюзы; пусто — учёта нет."""
+
+    def pair_peer4(self) -> Addr4 | None:
+        """Адрес второго сервера в линке пары; `None` — пары нет."""
+
+    def rf_on(self) -> bool:
+        """Доступ через шлюзы развёрнут и включён (условие показа строк трафика через шлюзы;
+        самопроверка обвязки в него не входит)."""
+
+    def subnets(self) -> list[Net4]:
+        """Подсети пользователей, чей трафик через шлюзы считается, — составу таблицы учёта."""
+
+
+class Replica(Protocol):
+    """Журнал данных пары — порт к резерву (исполнение — `reserve/serves.py`
+    журнала): что счётчики изменились. Зовётся в транзакции записи счётчиков; смысл счёта остаётся
+    здесь — журнал возит, не зная колонок. Обратно журнал зовёт `deltas_apply`, `month_replay`,
+    `period_replay`, `merge`, `recheck`."""
+
+    def noted(self, rows: Sequence[Delta]) -> None:
+        """Дельты опроса."""
+
+    def month_reset(self, month: Ym) -> None:
+        """Месячный сброс `month` записан."""
+
+    def period_reset(self, profile: ProfileId) -> None:
+        """Счётчики периода профиля обнулены."""
+
+    def merged(self, source: DeviceId, target: DeviceId) -> None:
+        """Счётчики записи `source` слиты в `target`."""
 
 
 class Api(Protocol):
     # ── чтение ───────────────────────────────────────────────────────────────
     @read
+    @rule(HANDS, owning="self", arg="profile")
     def month(self, profile: ProfileId) -> Usage:
-        """Трафик профиля; нет его — `failed{why: no_profile}`."""
+        """Трафик профиля; нет его — `failed{no_profile}`. Мгновенная."""
 
     @read
+    @rule(HANDS, owning="device", arg="device")
     def of_device(self, device: DeviceId) -> DeviceUsage:
-        """Трафик устройства; нет его — `failed{why: no_device}`. В окне переезда
-        на новый интерфейс — сумма по устройству и его двойнику. `online` — на связи ли
-        оно: рукопожатие не старше порога по часам на момент чтения (у пары — самое
-        свежее из двух); экраны берут ответ, порога не знают."""
+        """Трафик устройства (с пределом профиля-владельца — держателю тоже); нет его —
+        `failed{no_device}`."""
 
     @read
-    def owner_limit(self, device: DeviceId) -> Bytes:
-        """Предел за месяц профиля-владельца устройства (0 — нет): «в пределах лимита профиля»
-        на карточке устройства — и у держателя, которому профиль владельца не виден. Нет
-        устройства — `failed{why: no_device}`."""
-
-    @read
+    @rule(USERS, owning="profile", arg="profile")
     def of_devices(self, profile: ProfileId) -> list[DeviceUsage]:
-        """Трафик каждого устройства владельца — по записи на устройство."""
+        """Трафик каждого устройства владельца — по записи на устройство, в порядке `devices.of_profile`."""
 
     @read
+    @rule(USERS, owning="profile", arg="holder")
+    def of_held(self, holder: ProfileId) -> list[DeviceUsage]:
+        """Трафик устройств, переданных профилю."""
+
+    @read
+    @rule(ADMINS)
+    def of_gateways(self) -> list[DeviceUsage]:
+        """Трафик устройств, стоящих в слотах шлюзов, — экрану «🛰 Шлюзы»."""
+
+    @read
+    @rule(ADMINS)
     def month_total(self) -> Total:
-        """Месяц по всему серверу."""
+        """Месяц по всему серверу с трафиком через шлюзы вне профилей."""
 
     @read
+    @rule(ADMINS)
     def months(self) -> list[ProfileMonth]:
-        """Месяц каждого профиля-владельца (служебный и держатели не в счёт) — в
-        порядке списка администратора: его профиль первым, остальные по имени."""
+        """Месяц каждого профиля-владельца (служебный и держатели не в счёт) — по убыванию
+        расхода, при равенстве — в порядке списка администратора."""
 
     @read
+    @rule(ADMINS)
     def online(self) -> list[Online]:
-        """Записи устройств на связи: рукопожатие не старше порога на момент
-        последнего опроса. Опрос старше порога — на «сейчас»: опросчик встал, и
-        честнее показать всех вне связи, чем гасить их по одному с каждой минутой.
-        `online` записи — тем же порогом по часам на момент чтения, как у устройства."""
+        """Записи на связи на опорный момент (момент последнего опроса; опрос старше порога —
+        «сейчас»): тот же момент, что у значка `DeviceUsage.online` и счётчика главной."""
 
     @read
+    @internal
+    def handshakes(self, devices: DeviceSet) -> list[Handshake]:
+        """Отметки связи записей — переезду (первое рукопожатие двойника) и кворуму резерва."""
+
+    @read(time="apply")
+    @internal
+    def live(self) -> Live:
+        """Справка «на связи» по свежему опросу интерфейсов (`peers.show`) тем же правилом и
+        порогом, что у `online`, на «сейчас»; счётчиков не пишет. Ходит к службе хоста."""
+
+    @read
+    @rule(ADMINS)
     def rf_by_profile(self) -> list[RfOf]:
-        """Трафик через шлюзы за месяц по профилям — только тем, у кого он был."""
+        """Трафик через шлюзы за месяц по профилям — только у кого он был."""
 
     @read
+    @rule(ADMINS)
     def rf_shown(self) -> RfShown:
-        """Показывать ли трафик через шлюзы и идёт ли его учёт."""
+        """Показывать ли трафик через шлюзы и почему учёт не идёт."""
 
     @read
+    @rule(ADMINS)
     def bonus(self) -> Bonus:
         """Добавка из настроек; испорченная запись — умолчание."""
 
     @read
+    @rule(ADMINS)
     def bonus_parse(self, text: BonusText) -> Bonus:
-        """Разобрать ввод добавки: «50» — ГБ, «10%» — процент, «10% 50» —
-        процент не больше 50 ГБ, «0» — выключить. Не разобрано — `failed{why: bonus}`."""
+        """Разобрать ввод добавки: «50», «10%», «10% 50», «0»; не разобрано — `failed{bonus}`."""
 
-    # ── администратор ────────────────────────────────────────────────────────
+    # ── пределы ──────────────────────────────────────────────────────────────
     @act
+    @rule(USERS, owning="owned", arg="device", via=CHAT, target="device")
     def limit_device_put(self, device: DeviceId, limit: Bytes) -> LimitSet:
-        """Предел устройства (у пары переезда — на обеих записях). Расход ниже
-        нового предела или предел снят — причина `traffic_device` снимается;
-        причина профиля на устройстве не трогается. Отметки уведомлений об этом
-        устройстве сбрасываются: исчерпает снова — скажут снова. Предел выше
-        предела профиля-владельца — `failed{why: over_profile, limit}` (`limit` —
-        предел профиля); 0 (без предела) — можно всегда."""
+        """Предел устройства (у пары — на обеих записях). Расход ниже нового предела или предел
+        снят — причина `traffic_device` снимается; причина профиля не трогается. Отметки
+        сказанного об этом устройстве сбрасываются. Выше предела профиля-владельца —
+        `failed{over_profile}` с `Over`; 0 — можно всегда. Прежний предел — в историю."""
 
     @act
-    def limit_profile_put(self, profile: ProfileId, limit: Bytes, notify: bool = False) -> LimitSet:
-        """Предел профиля. Расход ниже предела с добавкой или предел снят —
-        причина `traffic_profile` снимается с профиля и устройств; собственный
-        предел устройства не трогается. Профилю администратора —
-        `failed{why: admin_profile}`. `notify` — сказать владельцу о смене предела
-        (событием, если предел изменился и у профиля есть аккаунт в чате)."""
+    @rule(ADMINS, arg="profile", via=CHAT, target="profile")
+    def limit_profile_put(self, profile: ProfileId, limit: Bytes, notify: bool = True) -> LimitSet:
+        """Предел профиля. Расход ниже предела с добавкой или предел снят — `traffic_profile`
+        снимается с профиля и устройств. Профилю администратора — `failed{admin_profile}`.
+        Предел изменился и `notify` — владельцу `evt_traffic_limit_changed`."""
 
     # ── для модулей агента ───────────────────────────────────────────────────
     @act
+    @internal
     def period_reset(self, profile: ProfileId) -> None:
-        """Обнулить счётчики периода устройств профиля — начался новый период
-        подписки. Месячные не трогаются."""
+        """Обнулить счётчики периода устройств профиля (новый период подписки) — в транзакции
+        вызывающего. Месячные не трогаются."""
 
     @act
-    def poll(self) -> PollReport:
-        """Такт опроса: счётчики всех интерфейсов — в месяц и период (откат
-        счётчика ядра — всё текущее значение идёт в прирост), отметки связи,
-        трафик через шлюзы. Одной транзакцией; второй вызов ждёт конца первого."""
+    @internal
+    def merge(self, source: DeviceId, target: DeviceId) -> None:
+        """Счётчики записи `source` — в запись `target` (двойник стал единственной записью)."""
 
     @act
-    def limits_tick(self) -> LimitsReport:
-        """Такт пределов после опроса: исчерпания, предупреждения на пороге,
-        добавка — каждое по разу в месяц."""
+    @internal
+    def poll(self) -> Polled:
+        """Такт опроса: пиры всех интерфейсов устройств (`peers.ifaces`, `peers.show`; интерфейс,
+        который не прочитался, пропущен — его пиры ждут следующего такта) — в месяц и период (откат
+        счётчика, перезагрузка хоста по `health.boot()`, смена ключа пира — всё текущее значение
+        идёт в прирост), отметки связи, трафик через шлюзы, опорный момент «на связи». Одной
+        транзакцией; второй вызов ждёт конца первого. Ходит к службе хоста."""
 
     @act
-    def month_reset(self, month: Ym) -> ResetReport | None:
-        """Начало месяца `month`: архив закрытого месяца, обнуление месячных
-        счётчиков, добавки и отметок, снятие причин по трафику. Месяц уже
-        сброшен — `None`: второго сброса и рассылки нет."""
+    @internal
+    def limits_tick(self, quiet: bool = False) -> None:
+        """Такт пределов после опроса: исчерпания, предупреждения на пороге, добавка — каждое по
+        разу в месяц; события — `evt_traffic_*`. `quiet` — только пересчёт причин, без слов и без
+        отметок сказанного (база собрана из копии или слиянием: о том уже говорили)."""
+
+    @act
+    @internal
+    def month_reset(self, month: Ym, force: bool = False) -> bool:
+        """Начало месяца `month`: архив закрытого, обнуление месячных счётчиков, добавки и
+        отметок, снятие причин по трафику; `evt_traffic_month_reset`. Месяц уже сброшен (отметка
+        `last_monthly_reset` не старше `month`) — `False`. `force` — без сверки с отметкой
+        (возврат пользователей без слияния)."""
+
+    @act
+    @internal
+    def recheck(self, profiles: ProfileSet) -> None:
+        """Сверить причины по трафику у профилей с их счётчиками и пределами — без слов и отметок
+        сказанного (после слияния копий и переноса хвоста журнала пары)."""
+
+    @act
+    @internal
+    def deltas_apply(self, batch: Deltas) -> DeltasApplied:
+        """Приложить приросты, пришедшие журналом пары (следование): месяц, период, отметка связи
+        — как их записал бы свой опрос. В транзакции вызывающего."""
+
+    @act
+    @internal
+    def month_replay(self, month: Ym) -> None:
+        """Месячный сброс, пришедший журналом пары: как `month_reset`, без слов."""
+
+    @act
+    @internal
+    def period_replay(self, profile: ProfileId) -> None:
+        """Сброс счётчиков периода, пришедший журналом пары."""
+
+
+_ALL: Final = frozenset({"month", "of_device", "of_devices", "of_held", "of_gateways", "month_total", "months", "online",
+                         "handshakes", "live", "rf_by_profile", "rf_shown", "bonus", "bonus_parse", "limit_device_put",
+                         "limit_profile_put", "period_reset", "merge", "poll", "limits_tick", "month_reset", "recheck",
+                         "deltas_apply", "month_replay", "period_replay"})
+SERVED: Final = {"server": _ALL, "gateway": frozenset(), "guest": _ALL}
+
+__all__ = ["Api", "Links", "Replica", "SERVED"]

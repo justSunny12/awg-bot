@@ -1,34 +1,32 @@
-"""model.py — типы договора модуля iface."""
+"""model.py — типы договора модуля iface: интерфейсы AWG хоста."""
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Annotated, Literal
+from typing import Annotated, Final, Literal
 
-from awgbot.proto.types import IfAddr4, IfName, Max, Net4, Port, WgKey
+from awgbot.core.job.model import Started
+from awgbot.proto.types import Addr4, Bytes, IfAddr4, IfName, Max, Min, Net4, Port, WgKey, WgPriv
 
-PEER_NETS = 16                           # разрешённых адресов у одного пира
-OPT_VALUE = 8192                         # знаков в значении параметра протокола (`I1` — длинная строка байтов)
-LINE_VALUE = 1024                        # знаков в значении строки `Address` или `AllowedIPs`, отдаваемой как записана
-ALLOWED_LIVE = 16                        # сетей в `AllowedIPs` пира, которые ставятся в ядро одной командой
-LINKS = 256                              # интерфейсов хоста с адресами IPv4, отдаваемых за один вопрос
-ENDPOINT = 64                            # знаков в адресе второй стороны «хост:порт»
-Endpoint = Annotated[str, Max(ENDPOINT)] # адрес второй стороны пира: `адрес:порт`, `[адрес6]:порт`; форму проверяет core
-# Чьи строки `PostUp` core снимает из конфига интерфейса: закрытый перечень прежней обвязки. Слово
-# от соседа меткой не становится — иначе той же командой снимались бы строки awg-quick самого сервера.
-POSTUP_MARKERS = frozenset({"AWGBOT_SSH"})        # страж прежних ворот SSH (цепочка iptables с этим именем)
-PostUpMarker = Annotated[str, Max(32)]
-SubnetPrefix = Annotated[str, Max(11)]   # первые три октета подсети интерфейса, `10.8.2`; форму проверяет core
-# Открытое конфигов — без ключей. Пределы — с запасом над живыми хостами (интерфейс сервера, второй под
-# переезд, линки слотов, линк пары и к резерву); больше — отказ `limit`, а не обрезка: обрезанный перечень
-# собрал бы таблицу файервола без портов отрезанных интерфейсов
-CONFS = 32                               # конфигов в каталоге AWG, отдаваемых одним вопросом
-OPEN_TEXT = 1 << 19                      # знаков открытого текста одного конфига (сервер с тысячами пиров — сотни КБ)
+PEER_NETS: Final = 16                    # разрешённых адресов у одного пира
+OPT_VALUE: Final = 8192                  # знаков в значении параметра протокола (`I1` — длинная строка байтов)
+LINE_VALUE: Final = 1024                 # знаков в значении строки `Address` или `AllowedIPs`, отдаваемой как записана
+ALLOWED_LIVE: Final = 16                 # сетей в `AllowedIPs` пира, которые ставятся в ядро одной командой
+LINKS: Final = 256                       # интерфейсов хоста с адресами IPv4, отдаваемых за один вопрос
+ENDPOINT: Final = 64                     # знаков в адресе второй стороны «хост:порт»
+OPTS: Final = 16                         # параметров протокола в образе интерфейса
+IMAGE_PEERS: Final = 4096                # пиров в образе интерфейса (как предел клона зоны)
+# Пределы — с запасом над живыми хостами (интерфейс сервера, второй под переезд, линки слотов,
+# линк пары и к резерву); больше — отказ `limit`, а не обрезка: обрезанный перечень собрал бы
+# таблицу файервола без портов отрезанных интерфейсов
+CONFS: Final = 32                        # конфигов в каталоге AWG, отдаваемых одним вопросом
+WATCH_MAX: Final = 10                    # с — дольше длинное чтение правки конфига не ждёт
+QUIET_S: Final = 1                       # с тишины после последней записи: правка идёт не одним write
+DEFINE_S: Final = 180                    # с — срок задания `ifdefine`
+Endpoint = Annotated[str, Max(ENDPOINT)] # адрес второй стороны пира: `адрес:порт`, `[адрес6]:порт`; форму проверяет служба хоста
+SubnetPrefix = Annotated[str, Max(11)]   # первые три октета подсети интерфейса, `10.8.2`; форму проверяет служба хоста
 ConfStage = Literal["live", "next"]      # конфиг интерфейса или его новые ключи до смены (`<имя>.conf.next`)
-PSK_TEXT = 256                           # знаков в файле общего ключа сервера (ключ — 44)
-# штамп линка на ключах токена подключения шлюза (до кода подтверждения): его пишет в первые строки
-# конфига скрипт линка (`routing-link-setup.sh --join-stage`), смена ключей после кода — без него
-JOIN_STAMP = "# awg-bot: сопряжение "
-JOIN_STAMP_LINES = 5                     # в стольких первых строках конфига ищется штамп
+ConfRev = Annotated[str, Min(1), Max(64)]   # отметка состояния конфига: непрозрачна, сравнивается на равенство
+Mtu = Annotated[int, Min(576), Max(9000)]
 
 
 @dataclass(frozen=True)
@@ -63,8 +61,8 @@ class PeerState:
     endpoint: Annotated[str, Max(64)] | None      # откуда пришёл последний пакет: «адрес:порт»; не подключался — нет
     allowed: tuple[Net4, ...]                      # разрешённые адреса пира
     handshake: int | None                          # время последнего рукопожатия, секунды эпохи; не было — нет
-    rx: int                                        # байт принято от пира
-    tx: int                                        # байт отправлено пиру
+    rx: Bytes                                      # байт принято от пира
+    tx: Bytes                                      # байт отправлено пиру
     keepalive: int | None                          # период поддержания связи, с; выключен — нет
 
 
@@ -72,7 +70,7 @@ class PeerState:
 class Peer:
     """Пир, которого кладут в конфиг интерфейса."""
     pub: WgKey
-    psk: WgKey | None                              # общий ключ пира; нет — без него
+    psk: WgPriv | None                             # общий ключ пира; нет — без него
     ips: Annotated[tuple[Net4, ...], Max(PEER_NETS)]
 
 
@@ -94,7 +92,51 @@ class Opt:
 @dataclass(frozen=True)
 class Params:
     """Что нужно конфигам устройств от интерфейса. Открытый ключ выведен из
-    закрытого; закрытый core наружу не отдаёт."""
+    закрытого; закрытый служба хоста наружу не отдаёт."""
     pub: WgKey
     port: Port | None                              # порт приёма; в конфиге не задан — нет
     opts: tuple[Opt, ...]                          # параметры протокола, заданные в конфиге (пустое значение — тоже)
+
+
+@dataclass(frozen=True)
+class ConfChange:
+    """Состояние конфига интерфейса для слежения за правкой мимо службы хоста."""
+    rev: ConfRev
+    foreign: bool                                  # с отметки `seen` конфиг мог измениться мимо службы хоста
+    known: bool                                    # служба хоста знает свои записи с `seen`: `foreign` — ручная правка
+
+
+@dataclass(frozen=True)
+class Defined:
+    """Итог задания `define`: создан ли конфиг (нет — он уже был и не тронут) и порт приёма."""
+    created: bool
+    port: Port
+
+
+@dataclass(frozen=True)
+class IfacePeer:
+    """Пир интерфейса целиком, с общим ключом — для образа интерфейса."""
+    pub: WgKey
+    psk: WgPriv | None
+    ip: Addr4                                      # ровно один адрес (/32)
+
+
+@dataclass(frozen=True)
+class IfaceImage:
+    """Интерфейс сервера параметрами, с ключами: то, из чего второй сервер поднимает клон
+    (`zone.Clone` — те же поля). Секрет."""
+    name: IfName
+    addr: IfAddr4
+    port: Port
+    priv: WgPriv
+    mtu: Mtu | None
+    opts: Annotated[tuple[Opt, ...], Max(OPTS)]
+    peers: Annotated[tuple[IfacePeer, ...], Max(IMAGE_PEERS)]
+
+
+DefineHow = Literal["created", "exists"]
+
+__all__ = ["PEER_NETS", "OPT_VALUE", "LINE_VALUE", "ALLOWED_LIVE", "LINKS", "ENDPOINT", "OPTS", "IMAGE_PEERS", "CONFS",
+           "WATCH_MAX", "QUIET_S", "DEFINE_S", "Endpoint", "SubnetPrefix", "ConfStage", "ConfRev",
+           "Mtu", "ConfHead", "Handshake", "LinkAddrs", "PeerState", "Peer", "ConfPeer", "Opt", "Params",
+           "ConfChange", "Defined", "IfacePeer", "IfaceImage", "DefineHow", "Started"]

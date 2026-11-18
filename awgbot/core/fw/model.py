@@ -1,21 +1,28 @@
-"""model.py — типы договора модуля fw."""
+"""model.py — типы договора модуля fw: таблицы nft сервера (защита хоста с пробой,
+блокировки адресов, учёт РФ-трафика), чтения таблиц шлюза и набор с динамикой,
+локальные настройки файервола шлюза."""
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Annotated, Literal
+from typing import Annotated, Final, Literal
 
 from awgbot.proto.types import Addr4, IfName, Max, Min, Net4, Port
 
-HOST_NETS = 4096                         # сетей или адресов в одном наборе таблицы хоста
-HOST_IFS = 64                            # интерфейсов в одном перечне
-HOST_PORTS = 64                          # портов в одном перечне
-HOST_NOTES = 256                         # имён вайтлиста со своими адресами
-TRY_MIN = 30                             # с — короче пробу не успеть проверить
-TRY_MAX = 900                            # с — дольше проба уже не проба (столько даёт установщик)
+HOST_NETS: Final = 4096                        # сетей или адресов в одном наборе таблицы хоста
+HOST_IFS: Final = 64                      # интерфейсов в одном перечне
+HOST_PORTS: Final = 64                      # портов в одном перечне
+HOST_NOTES: Final = 256                      # имён вайтлиста со своими адресами
+TRY_MIN: Final = 30                      # с — короче пробу не успеть проверить
+TRY_MAX: Final = 900                      # с — дольше проба уже не проба (столько даёт установщик)
 
-NetAny = Annotated[str, Max(49)]         # сеть или адрес (IPv4, для вайтлиста — и IPv6) записью CIDR; форму и вид проверяет core
+DROP_MAX: Final = 4096                   # адресов в списке блокировок
+TABLE_TEXT: Final = 1 << 18              # знаков текста таблицы хоста в `host_render`
+SET_ELEMS: Final = 65536                 # элементов набора в ответе чтения
+NetAny = Annotated[str, Max(49)]         # сеть или адрес (IPv4; для списков входа сервера и шлюза — и IPv6) записью CIDR; форму и вид проверяет служба хоста
 PortOrNone = Annotated[int, Min(0), Max(65535)]   # порт; 0 — нет
 Phase = Literal["", "idle", "taking", "serving", "relay"]   # состояние гостевой зоны резерва
+# наборы таблицы хоста, которые читаются по имени
+HostSet = Literal["ssh_allow4", "ssh_allow6", "tunnel_nets4", "admin4", "link_peers4", "tg_pool4", "tg_seen4", "tg_out4"]
 Nets = Annotated[tuple[NetAny, ...], Max(HOST_NETS)]
 Addrs = Annotated[tuple[Addr4, ...], Max(HOST_NETS)]
 Ifs = Annotated[tuple[IfName, ...], Max(HOST_IFS)]
@@ -50,7 +57,16 @@ class Quarantine:
 class HostSpec:
     """Таблица файервола хоста `inet awg_bot_guard` — что в ней должно стоять.
     Только сетевые понятия: порты, адреса, подсети, интерфейсы. Кто эти адреса
-    и почему — знает тот, кто спецификацию собрал."""
+    и почему — знает тот, кто спецификацию собрал.
+
+    Вход по SSH из туннеля — постоянное правило в обеих формах таблицы (`filter` и
+    «только NAT»): в цепочке `input` до прочих правил к sshd стоят
+    `ct state established,related accept`, затем на портах `tunnel_ssh_ports` (пусто —
+    `ssh_port`) `ip saddr @tunnel_admin4 accept`, `ip saddr @tunnel_ssh4 accept`,
+    `ip saddr @tunnel_nets4 drop`. Форма «только NAT» несёт цепочку `input` с политикой
+    `accept` всегда (и наборы `tunnel_admin4`, `tunnel_ssh4`); прочих портов хоста правило
+    не трогает. Подсетей туннеля нет — правила нет. Список снаружи (`ssh_allow4/6`,
+    `ssh_open`) — только в форме `filter` и только на `ssh_port`, после правила."""
     ssh_port: Port
     ssh_allow4: Nets = ()                              # вайтлист входа снаружи, IPv4
     ssh_allow6: Nets = ()                              # и IPv6
@@ -58,6 +74,8 @@ class HostSpec:
     ssh_notes: Annotated[tuple[HostNote, ...], Max(HOST_NOTES)] = ()
     tunnel_nets4: Nets = ()                            # подсети туннеля
     tunnel_admin4: Addrs = ()                          # устройства с полным доступом из туннеля
+    tunnel_ssh4: Nets = ()                             # туннельные адреса списка входа: к sshd из туннеля (внутри tunnel_nets4)
+    tunnel_ssh_ports: Ports = ()                       # порты правила входа из туннеля: порт таблицы и порты sshd; пусто — ssh_port
     tunnel_ifs: Ifs = ()                               # интерфейсы AWG сервера
     udp_ports: Ports = ()                              # порты интерфейсов AWG
     open_tcp: Ports = ()                               # прочие открытые порты хоста
@@ -65,7 +83,7 @@ class HostSpec:
     own_forward: bool = True                           # своя цепочка пересылки (policy drop)
     nat: bool = True                                   # маскарад подсетей туннеля наружу
     nat_exclude_ifs: Ifs = ()                          # куда не маскарадить
-    filter: bool = True                                # False — форма только с NAT (фильтр выключен)
+    filter: bool = True                                # False — форма только с NAT (фильтр выключен; правило входа из туннеля — и в ней)
     peer_link_ifs: Ifs = ()                            # линки, между которыми открыт транзит
     peer_link_block: Ifs = ()                          # форма только с NAT: линки, между которыми транзит закрыт
     link_peers4: Addrs = ()                            # адреса шлюзов в линках
@@ -109,14 +127,14 @@ class HostSpec:
 
 @dataclass(frozen=True)
 class HostState:
-    """Файервол хоста со слов ядра и core."""
+    """Файервол хоста со слов ядра и службы хоста."""
     table: bool                                        # таблица стоит в ядре
     accepted: bool                                     # принятая спецификация есть
     in_file: bool                                      # файл загрузки совпадает с принятой
     nat: bool                                          # в таблице есть маскарад
     try_left: int                                      # секунд до конца пробы; 0 — пробы нет
-    # проба кончилась (срок вышел или её оборвал перезапуск core), а принятая в ядро ещё не вернулась —
-    # в ядре пробная таблица; возврат повторяет такт core, снять сейчас — `host_try_end`
+    # проба кончилась (срок вышел или её оборвал перезапуск службы хоста), а принятая в ядро ещё не вернулась —
+    # в ядре пробная таблица; возврат повторяет такт службы хоста, снять сейчас — `host_try_end`
     try_over: bool = False
 
 
@@ -131,7 +149,7 @@ class HostPut:
 class SetLive:
     """Набор таблицы хоста со слов ядра."""
     present: bool                                      # таблица и набор стоят
-    elems: Annotated[tuple[NetAny, ...], Max(65536)] = ()
+    elems: Annotated[tuple[NetAny, ...], Max(SET_ELEMS)] = ()
 
 
 @dataclass(frozen=True)
@@ -149,24 +167,37 @@ class Relay:
 
 
 # ── сторона шлюза ────────────────────────────────────────────────────────────
+# Таблицу защиты шлюза `inet awg_gw_guard` рендерит скрипт обвязки (`link`, `routing-gw-setup.sh`); служба хоста
+# её читает и держит наборы с динамикой. Вход на sshd шлюза:
+#   из туннеля (`tunnel_nets4`: подсеть пользователей сервера и /30 линка) — цепочка `tunnel_in` при любом положении
+#     фильтра: `admin4` (устройства администратора — присланные документом и `ADMIN_IPS_EXTRA`) на все порты, сервер
+#     по линку и `tunnel_ssh4` (туннельные адреса своего списка входа) — на порт sshd, прочее из туннеля — drop;
+#   снаружи при включённом фильтре — цепочка `ssh_in` на порт sshd для IPv4 и IPv6: `lan4`, `lan6`, `peer_nets4`,
+#     `server4`, `ssh_allow4`, `ssh_allow6`, прочее — drop; при выключенном фильтре вход снаружи открыт (политика
+#     `accept`). `lan6` — префиксы IPv6 сегмента внешнего интерфейса (маршруты без `via`, кроме маршрута по
+#     умолчанию и `ff00::/8`) и локальные диапазоны `fe80::/10`, `fc00::/7` всегда; `tunnel_ssh4` — записи IPv4
+#     списка входа и адреса его имён, лежащие целиком внутри `tunnel_nets4`.
 
-GW_SETS = 64                             # наборов в таблице защиты шлюза
-GW_ELEMS = 4096                          # элементов набора с динамикой
-GW_ENV_LINES = 8                         # строк `firewall.env` одной правкой
-GwElem = Annotated[str, Max(253)]        # элемент набора: адрес, сеть, имя интерфейса, порт — как печатает nft
+GW_SETS: Final = 64                      # наборов в таблице защиты шлюза
+GW_ELEMS: Final = 4096                   # элементов набора с динамикой
+GwElem = Annotated[str, Max(253)]        # элемент набора в ядре: адрес, сеть, имя интерфейса, порт — как печатает nft
+# наборы таблицы защиты шлюза с динамикой: `*4` — IPv4, `*6` — IPv6
+GwDynSet = Literal["ssh_allow4", "ssh_allow6", "tunnel_ssh4", "server4", "lan4", "lan6"]
+GwChain = Annotated[str, Max(31)]
+ForwardPolicy = Literal["ACCEPT", "DROP"]
 
 
 @dataclass(frozen=True)
 class GwSet:
     """Набор таблицы защиты шлюза со слов ядра."""
     name: Annotated[str, Max(31)]
-    elems: Annotated[tuple[GwElem, ...], Max(65536)]
+    elems: Annotated[tuple[GwElem, ...], Max(SET_ELEMS)]
 
 
 @dataclass(frozen=True)
 class GwPort:
     """Правило про SSH в цепочке: какой tcp dport оно держит."""
-    chain: Annotated[str, Max(31)]
+    chain: GwChain
     port: int
 
 
@@ -175,7 +206,7 @@ class GwTable:
     """Таблица защиты шлюза `inet awg_gw_guard`."""
     present: bool
     sets: Annotated[tuple[GwSet, ...], Max(GW_SETS)]
-    chains: Annotated[tuple[Annotated[str, Max(31)], ...], Max(GW_SETS)]
+    chains: Annotated[tuple[GwChain, ...], Max(GW_SETS)]
     masq_ifaces: Annotated[tuple[IfName, ...], Max(64)]        # в какие интерфейсы стоит маскарад
     router_masq: Annotated[tuple[Addr4, ...], Max(64)]          # к каким адресам маскарад соседей
     ssh_ports: Annotated[tuple[GwPort, ...], Max(16)]
@@ -192,38 +223,49 @@ class GwLanTable:
     """Таблица локальной сети шлюза `inet awg_lan` (терсно: без элементов наборов)."""
     present: bool
     sets: Annotated[tuple[GwCount, ...], Max(GW_SETS)]
-    chains: Annotated[tuple[Annotated[str, Max(31)], ...], Max(GW_SETS)]
+    chains: Annotated[tuple[GwChain, ...], Max(GW_SETS)]
     lan_pkts: int                                      # «из локальной сети наружу»
     dns_pkts: int                                      # «DNS с роутера»
 
 
 @dataclass(frozen=True)
-class Forward:
-    """Чужая цепочка `ip filter FORWARD`: её политика (None — цепочки нет) и
-    наши разрешения в ней («i:awg0», «o:eth0» — прежняя обвязка iptables)."""
-    policy: Annotated[str, Max(16)] | None
-    accepts: Annotated[tuple[Annotated[str, Max(24)], ...], Max(64)]
+class ForwardAccept:
+    """Наше разрешение в чужой цепочке FORWARD (прежняя обвязка iptables): направление и интерфейс."""
+    dir: Literal["in", "out"]
+    iface: IfName
 
 
 @dataclass(frozen=True)
-class EnvLine:
-    """Строка `firewall.env`: ключ из закрытого перечня и значение по его форме."""
-    key: Annotated[str, Max(32)]
-    value: Annotated[str, Max(4096)]
+class Forward:
+    """Чужая цепочка `ip filter FORWARD`: её политика (`None` — цепочки нет) и наши разрешения в ней."""
+    policy: ForwardPolicy | None
+    accepts: Annotated[tuple[ForwardAccept, ...], Max(64)]
+
+
+@dataclass(frozen=True)
+class GwLocal:
+    """Локальные настройки файервола шлюза (`firewall.env`: его читают юнит и скрипт
+    обвязки). У правки (`gw_local_put`) `None` — не трогать; в ответе чтения `None` — ключа
+    в файле нет."""
+    admin_ips_extra: Annotated[tuple[NetAny, ...], Max(256)] | None = None   # доверенные из туннеля сверх присланных
+    ssh_port: Port | None = None                   # порт, который слушает sshd (факт)
+    ssh_filter: bool | None = None                 # фильтр входа SSH снаружи включён
+    ssh_allow: Annotated[tuple[Annotated[str, Max(253)], ...], Max(256)] | None = None   # адреса и сети IPv4/IPv6, имена списка входа
+    ssh_allow_resolved: Annotated[tuple[NetAny, ...], Max(4096)] | None = None        # во что разрешились имена (IPv4 и IPv6)
 
 
 # ── учёт РФ-трафика ──────────────────────────────────────────────────────────
 
-ACCT_UP = "rf_up"                        # итог: из подсетей пользователей в линки шлюзов
-ACCT_DN = "rf_dn"                        #   и обратно
-ACCT_RFP_UP = "rfp_up"                   # РФ-доступ через второй сервер: с линка пары в линки слотов
-ACCT_RFP_DN = "rfp_dn"                   #   и обратно
-ACCT_RULES = 4                           # правил в цепочке: по паре на направление
-ACCT_PAIR_RULES = 2                      #   и ещё два транзитных при паре серверов
-ACCT_SUBNETS = 16                        # подсетей пользователей (основная и подсеть переезда — с запасом)
-ACCT_DEVICES = 4096                      # устройств со своими счётчиками
-ACCT_NAMES = 4 * ACCT_DEVICES            # счётчиков и элементов карты в ответе: с запасом на ушедших и чужие
-ACCT_NAME = 64                           # знаков в имени счётчика; длиннее — не наш, в ответ не идёт
+ACCT_UP: Final = "rf_up"                      # итог: из подсетей пользователей в линки шлюзов
+ACCT_DN: Final = "rf_dn"                      #   и обратно
+ACCT_RFP_UP: Final = "rfp_up"                   # РФ-доступ через второй сервер: с линка пары в линки слотов
+ACCT_RFP_DN: Final = "rfp_dn"                   #   и обратно
+ACCT_RULES: Final = 4                    # правил в цепочке: по паре на направление
+ACCT_PAIR_RULES: Final = 2                    #   и ещё два транзитных при паре серверов
+ACCT_SUBNETS: Final = 16                    # подсетей пользователей (основная и подсеть переезда — с запасом)
+ACCT_DEVICES: Final = 4096                    # устройств со своими счётчиками
+ACCT_NAMES: Final = 4 * ACCT_DEVICES            # счётчиков и элементов карты в ответе: с запасом на ушедших и чужие
+ACCT_NAME: Final = 64                    # знаков в имени счётчика; длиннее — не наш, в ответ не идёт
 AcctName = Annotated[str, Max(ACCT_NAME)]
 
 
@@ -250,3 +292,11 @@ class AcctImage:
 AcctLinks = Annotated[tuple[IfName, ...], Max(HOST_IFS)]
 AcctSubnets = Annotated[tuple[Net4, ...], Max(ACCT_SUBNETS)]
 AcctDevices = Annotated[tuple[AcctDevice, ...], Max(ACCT_DEVICES)]
+
+__all__ = ["HOST_NETS", "HOST_IFS", "HOST_PORTS", "HOST_NOTES", "TRY_MIN", "TRY_MAX", "DROP_MAX", "TABLE_TEXT",
+           "SET_ELEMS", "NetAny", "PortOrNone", "Phase", "HostSet", "Nets", "Addrs", "Ifs", "Ports", "DropImage",
+           "HostNote", "Quarantine", "HostSpec", "HostState", "HostPut", "SetLive", "Counted", "Relay", "GW_SETS",
+           "GW_ELEMS", "GwElem", "GwDynSet", "GwChain", "ForwardPolicy", "GwSet", "GwPort", "GwTable", "GwCount",
+           "GwLanTable", "ForwardAccept", "Forward", "GwLocal", "ACCT_UP", "ACCT_DN", "ACCT_RFP_UP", "ACCT_RFP_DN",
+           "ACCT_RULES", "ACCT_PAIR_RULES", "ACCT_SUBNETS", "ACCT_DEVICES", "ACCT_NAMES", "ACCT_NAME", "AcctName",
+           "AcctDevice", "AcctImage", "AcctLinks", "AcctSubnets", "AcctDevices"]

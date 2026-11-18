@@ -1,141 +1,159 @@
 """api.py — договор модуля users: профили.
 
-Приглашение профиля — код модуля идентичности: этот модуль решает, что код
-профилю положен, и просит его выпустить; предъявляет код человек у
-идентичности (`identity.claim`), а та зовёт достройщика этого модуля
-(`claimed`) — профиль получает участника и становится активным.
-
-Срок подписки и предел трафика нового профиля создание задаёт их модулями — той
-же транзакцией, что и сам профиль: заведённый профиль без срока или предела, о
-которых просил администратор, не остаётся.
+Приглашение профиля — код модуля идентичности: этот модуль решает, что код профилю положен, и
+просит его выпустить. Срок, предел трафика, устройства, причины блокировки и доступ через шлюзы —
+у своих модулей; у кого есть строки по профилю, тот узнаёт о его уходе портом `Dependents` в
+транзакции снятия. Модулям выше — `person` (кому сказать о профиле и как его назвать).
 """
 from __future__ import annotations
 
-from typing import Protocol
+import builtins  # в классе `Api` имя `list` занято операцией: встроенный тип — `builtins.list`
+from typing import Final, Protocol
 
-from awgbot.agent.access.model import DeviceId, ProfileId
-from awgbot.agent.blocks.model import Reasons
-from awgbot.agent.devices.model import Device
-from awgbot.agent.identity.model import Claimed, Issued, ParticipantId
-from awgbot.agent.subscription.model import Kind
-from awgbot.agent.users.model import Created, DeviceLimit, Name, Owned, Profile, ProfileSet, Recipients, Removed
-from awgbot.proto.eventq import To
+from awgbot.agent.access.model import ADMINS, CHAT, HANDS, ParticipantId, ProfileId, internal, rule
+from awgbot.agent.identity.model import Issued
+from awgbot.agent.users.model import (Created, DeviceLimit, Leaving, Name, Order, Owned, PageLimit, Person, Profile,
+                                      ProfileSet, Recipients, Title)
 from awgbot.proto.ops import act, read
-from awgbot.proto.types import Bytes, Page
+from awgbot.proto.types import Page
 
 
-class People(Protocol):
-    """Кому из людей сказать и как их назвать — порт, его отдаёт сборка модулям, которые
-    говорят людям сами (профили, подписки, блокировки, трафик, устройства). Адресат события —
-    участник профиля; у кого аккаунта в чате нет, тому и прежде не писали — адресата нет."""
+class Dependents(Protocol):
+    """Строки других модулей по профилю — порт: так удаление профиля стирает всё связанное с ним,
+    как прежний каскад базы. Место порта — перечень исполнений (`Bind[tuple[Dependents, ...]]`
+    конструктора), в порядке слоёв: `devices/serves.py`, `blocks/serves.py`, `traffic/serves.py`,
+    `subscription/serves.py`, `routing/serves.py`; модуль, у которого появятся строки по профилю,
+    встаёт в перечень своим исполнением. Зовётся в транзакции `remove`, до удаления строки
+    профиля. Исполнение не отказывает из-за того, что у него есть данные по профилю: оно их
+    убирает (с архивом, где он положен); его сбой откатывает снятие целиком."""
 
-    def ref(self, profile: ProfileId) -> dict[str, object]:
-        """Поле-ссылка события на профиль — номер и имя сейчас; профиля нет — имя пусто."""
-
-    def to(self, profile: ProfileId, role: str) -> To | None:
-        """Участник профиля адресатом в роли `role` (`user`, `holder`), если у него есть
-        аккаунт в чате; иначе `None`."""
-
-    def label(self, profile: ProfileId) -> str:
-        """Подпись основного аккаунта в чате участника профиля; нет её — пусто."""
-
-    def admin(self, profile: ProfileId) -> bool:
-        """Профиль администратора установки: о правке своих условий он узнаёт с экрана."""
-
-    def device(self, device: DeviceId) -> Device | None:
-        """Устройство; нет его — `None`."""
+    def profile_leaving(self, profile: ProfileId, why: Leaving, heir: ProfileId | None) -> None:
+        """Профиль уходит: свои строки по нему — в архив и прочь. `heir` — профиль-наследник
+        (держатель стал владельцем): что наследуется (личный список адресов) — переносится ему."""
 
 
 class Api(Protocol):
     # ── чтение ───────────────────────────────────────────────────────────────
     @read
+    @rule(HANDS, owning="self", arg="profile")
     def get(self, profile: ProfileId) -> Profile:
-        """Профиль по номеру; нет — `failed{why: no_profile}`."""
+        """Профиль по номеру; нет — `failed{no_profile}`. Держателю — свой профиль-держатель
+        (профиль владельца переданного устройства он не читает: имя владельца — `devices.held`,
+        `devices.parties`). Мгновенная."""
 
     @read
-    def list(self, after: int = 0, limit: int = 50) -> Page[Profile]:
-        """Профили по возрастанию номера, начиная за `after`: обычные и
-        держатели; служебного в перечне нет."""
+    @rule(ADMINS)
+    def list(self, order: Order = "name", after: int = 0, limit: PageLimit = 50) -> Page[Profile]:
+        """Профили — обычные и держатели, служебного нет. `after` — `next` прошлой страницы
+        (клиенту — непрозрачный курсор)."""
 
     @read
-    def recipients(self, profiles: ProfileSet, owners_only: bool = False) -> Recipients:
-        """Кому слово по набору профилей (объявление администратора): участники-владельцы
-        этих профилей и, кроме `owners_only`, участники-держатели их устройств — каждый один
-        раз, по возрастанию номера, с привязками. Служебного профиля и профиля без участника
-        (приглашение не предъявлено) в ответе нет; несуществующий номер пропускается."""
+    @rule(ADMINS)
+    def recipients(self, profiles: ProfileSet) -> Recipients:
+        """Участники набора профилей с привязками — каждый один раз, по возрастанию номера.
+        Служебный профиль, профиль без участника и несуществующий номер пропускаются. Профили
+        набора — и обычные (владельцы), и держатели: кто из них кто, знает вызывающий
+        (`people.recipients` собирает владельцев и держателей их устройств)."""
 
     @read
+    @rule(ADMINS)
     def admin(self) -> Profile | None:
         """Профиль администратора; `None` — ещё не заведён."""
 
     @read
+    @internal
     def of_participant(self, participant: ParticipantId) -> Owned:
-        """Что принадлежит участнику — для проверки прав и `whoami`."""
+        """Профиль участника — проверке прав (`devices/serves.py::Owners`) и «есть ли профиль»
+        идентичности (`users/serves.py::Profiled`)."""
 
     @read
+    @rule(ADMINS)
     def service(self) -> ProfileId:
-        """Служебный профиль (он есть всегда)."""
+        """Служебный профиль (есть всегда)."""
 
-    # ── действия администратора ──────────────────────────────────────────────
-    @act
-    def create(self, name: Name, device_limit: DeviceLimit, kind: Kind | None = None,
-               traffic_limit: Bytes = Bytes(0)) -> Created:
-        """Завести профиль, ждущий приглашения, и выпустить ему код. `kind` — первый
-        период подписки (модуль подписок: от «сейчас», счёт приостановки по первой
-        оплате); не назван — срок, с каким профиль заводится. `traffic_limit` — предел
-        трафика за месяц (модуль трафика; 0 — без предела). Всё — одной транзакцией:
-        вида периода нет в настройках — `failed{why: kind, kind}`, профиля нет."""
+    @read
+    @internal
+    def person(self, profile: ProfileId) -> Person:
+        """Кому сказать о профиле и как его назвать; профиля нет — `Person` без участника и имени
+        (не отказ: о снятом профиле говорят тем, кто остался)."""
 
+    @read
+    @internal
+    def owners(self) -> builtins.list[Profile]:
+        """Профили-владельцы без служебного в порядке `name` — тактам и чтениям соседей."""
+
+    # ── администратор ────────────────────────────────────────────────────────
     @act
+    @rule(ADMINS, arg="profile", via=CHAT, target="profile")
     def invite(self, profile: ProfileId) -> Issued:
-        """Выпустить приглашение заново (ссылка потеряна): прежний код гаснет.
-        Приглашение уже предъявлено — `failed{why: active}`."""
+        """Приглашение заново: прежний код гаснет. Уже предъявлено — `failed{active}`."""
 
     @act
+    @rule(ADMINS, arg="profile", via=CHAT, target="profile")
     def name_put(self, profile: ProfileId, name: Name) -> Profile:
-        """Переименовать профиль. Нет его — `failed{why: no_profile}`."""
+        """Переименовать; нет профиля — `failed{no_profile}`."""
 
     @act
-    def limit_put(self, profile: ProfileId, device_limit: DeviceLimit, notify: bool = False,
-                  plain: bool = False) -> Profile:
-        """Число мест под устройства; меньше занятого — можно: лишние
-        устройства остаются, новые не добавить. `notify` — сказать владельцу о
-        смене числа (событием, если число изменилось, у профиля есть аккаунт
-        в чате и это не профиль администратора). `plain` — то же слово без кнопки
-        «💳 Подписка» (место добавлено под новое устройство, а не правкой условий)."""
-
-    @act
-    def remove(self, profile: ProfileId) -> Removed:
-        """Удалить профиль вместе с устройствами. Пир устройства не снялся в
-        ядре — устройство и профиль остаются: доступ работал бы, а записи, по
-        которой его найти, не стало бы. Удалён — его участник без ролей
-        убирается у идентичности, живое приглашение гаснет. Держателю каждого
-        снятого устройства — событие «администратор удалил устройство» (и при
-        частичном отказе: снятое снято). Служебный профиль и профиль
-        администратора — `failed{why: service}`."""
+    @rule(ADMINS, arg="profile", via=CHAT, target="profile")
+    def limit_put(self, profile: ProfileId, device_limit: DeviceLimit, notify: bool = True) -> Profile:
+        """Число мест; меньше занятого — можно: лишние устройства остаются, новые не добавить.
+        Число изменилось и `notify` — владельцу `evt_profile_terms_changed.device_limit`
+        (не профилю администратора; недостижимому — некому)."""
 
     # ── для модулей агента ───────────────────────────────────────────────────
     @act
+    @internal
+    def create(self, name: Name, device_limit: DeviceLimit) -> Created:
+        """Профиль, ждущий приглашения, и его код. Только строка профиля: срок и предел задаёт
+        сценарий (`people.create`) в той же транзакции."""
+
+    @act
+    @internal
+    def limit_raise(self, profile: ProfileId, device_limit: DeviceLimit, notify: bool) -> DeviceLimit:
+        """Место под уже заведённое устройство: предел профиля — `device_limit` (занятое вместе с
+        новым), если он больше нынешнего; «без предела» не трогается. Ответ — предел после.
+        `notify` — владельцу то же событие числа мест без кнопки «💳 Подписка» (`actions=[]`):
+        место добавлено под устройство, а не правкой условий."""
+
+    @act
+    @internal
+    def activate(self, profile: ProfileId, participant: ParticipantId) -> Profile:
+        """Профиль получает участника и становится активным (достройка приглашения — в
+        транзакции `identity.claim`, зовёт `people/serves.py::Invites`). У участника уже есть
+        обычный профиль — `failed{has_access}`; профиля нет, он служебный или уже активен —
+        `failed{target_gone}`. Профиль-держатель участника этой операции не мешает: его снимает
+        сценарий до активации. `access.changed()`."""
+
+    @act
+    @internal
+    def remove(self, profile: ProfileId, why: Leaving = "deleted", heir: ProfileId | None = None) -> bool:
+        """Снять пустой профиль одной транзакцией: `Dependents.profile_leaving` всем привязанным,
+        снимок в историю, строка профиля, код приглашения (`identity.code_drop`); участник без
+        ролей убирается (`identity.participant_drop`), кроме `why == "upgraded"` — он активирует
+        наследника. Служебный и профиль администратора — `failed{service}`. Есть устройства —
+        `failed{not_empty}` (`users` устройств не читает: проверка — внешним ключом
+        `devices.client_id` без каскада, отказ базы переводится в код). `False` — профиля уже нет.
+        `access.changed()`."""
+
+    @act
+    @internal
     def admin_ensure(self) -> Profile:
-        """Профиль администратора есть: без срока и без предела мест, активный,
-        у участника с ролью `admin`. Зовётся на старте; повтор ничего не меняет."""
+        """Профиль администратора есть: без предела мест, активный, у участника с ролью `admin`,
+        имя пустое (слово «Администратор» подставляет показ). Зовут `people.admin_bootstrap` и шаг
+        старта `users.admin_profile`; повтор ничего не меняет. Нет такого участника —
+        `failed{no_admin}`. Заведён — `access.changed()`."""
 
     @act
-    def holder_ensure(self, participant: ParticipantId, name: Name) -> Profile:
-        """Профиль-держатель участника: есть — он, нет — заводится с этим
-        именем. У участника свой профиль — он и держит (заводить нечего)."""
+    @internal
+    def holder_ensure(self, participant: ParticipantId, name: Title) -> Profile:
+        """Профиль участника, которым он держит переданные устройства: есть (обычный или
+        держатель) — он; нет — заводится держатель с этим именем (пусто — назовёт показ),
+        активный. `access.changed()`."""
 
-    @act
-    def mask_put(self, profile: ProfileId, add: Reasons, drop: Reasons) -> Reasons:
-        """Изменить маску причин профиля одной записью — только модулю
-        блокировок. Ответ — причины после записи; профиля нет — пусто."""
 
-    @act
-    def claimed(self, claimed: Claimed) -> None:
-        """Достройщик кода `profile` — в транзакции `identity.claim`: профиль
-        `claimed.target` получает участника и становится активным. У участника
-        уже есть свой профиль — `failed{why: has_access}`; профиля нет —
-        `failed{why: target_gone}`. Участник держал чужие устройства
-        (профиль-держатель): все они переходят в новый профиль насовсем, сколько
-        бы мест в нём ни было, причины прежнего владельца с них снимаются и
-        ложатся причины нового, профиль-держатель закрывается."""
+_ALL: Final = frozenset({"get", "list", "recipients", "admin", "of_participant", "service", "person", "owners",
+                         "invite", "name_put", "limit_put", "create", "limit_raise", "activate", "remove",
+                         "admin_ensure", "holder_ensure"})
+SERVED: Final = {"server": _ALL, "gateway": frozenset(), "guest": _ALL}
+
+__all__ = ["Api", "Dependents", "SERVED"]

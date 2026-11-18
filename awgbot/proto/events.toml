@@ -1,9 +1,80 @@
-# events.toml — каталог событий: что случилось и что о событии решено заранее.
-# Формат записи и проверка — awgbot/proto/events_load.py.
-
-# ── subscription ────────────────────────────────────────────────────────────────
+# Каталог событий и сигналов агента — шапка: формат записи. События идут в порядке областей каталога
+# (`proto/events.py::AREAS`), внутри области — по имени; сигналы — после событий тем же порядком (область сигнала вне
+# `AREAS` — в конце, по имени). События переходного пакета 5.0.0 — область `upgrade42` (`owner = "upgrade42"`;
+# следующий выпуск снимает их вместе с пакетом).
+#
+# В каталоге два класса записей и ничего третьего:
+#
+#   evt_<область>_<что>   событие — слова для людей: у него есть адресаты, срочность, срок, шаблон в `render`;
+#                         ложится строкой очереди `ev_outbox` на адресата, доставляется подписчиком-интерфейсом.
+#   sig_<область>_<что>   сигнал — служебная запись клиентам интерфейса: без слов, без адресатов-людей, без письма,
+#                         сводки и подтверждения; в `ev_outbox` не ложится, уходит подписчикам после коммита
+#                         транзакции, в которой назван, тем же ответом `notify.eventq.wait`. Внутри агента сигналов
+#                         нет: модуль узнаёт о записи нижнего тем, что его такт разбужен (`Job.wake`).
+#
+# Слов каналов (шлюза, пары) и внутренних сообщений модулям в каталоге нет.
+#
+# ── запись события ──────────────────────────────────────────────────────────
+#
+#   [evt_softwareUpdate_fleet_progress]
+#   owner     = "agent.updates"     # ОБЯЗАТЕЛЬНО: модуль, который выпускает («agent.<модуль>» либо «upgrade42» —
+#                                   # переходный пакет 5.0.0); сторож сверяет с `events.EMITS` выпускающего
+#   side      = "server"            # только у области gateway и там обязательно: server | gateway
+#   variants  = ["started", "done"] # закрытый перечень вариантов; нет поля — вариант один, пустой
+#   audience  = ["admin"]           # роли адресатов: admin | peer_admin | user | holder; место выпуска сузит, не расширит
+#   urgency   = "normal"            # critical | normal | silent
+#   ttl       = "24h"               # "<N>m|h|d" | "until:<поле moment>" | "day" | "none"; пусто — по срочности
+#   thread    = "fleet:{run}"       # нить замещения: шаблон ключа из полей; ключ считает очередь (не место выпуска)
+#   clears    = false               # событие — отбой своей нити
+#   dedup     = "{slot}:{version}"  # «один раз на расхождение»: шаблон ключа из полей
+#   once      = "updates.notified"  # «уже сказано» держит владелец: логическое имя «<модуль>.<имя>» из `ONCE` модуля
+#   escalate  = "mail:15m"          # письмо администратору, если никто не подтвердил за срок
+#   mail_now  = false               # письмо сразу при сетевом отказе канала
+#   mail_always = false             # письмо администратору уходит при выпуске всегда, не дожидаясь исхода доставки
+#   live      = "fleet:{run}"       # событие правит обновляемое сообщение с этим ключом вместо нового сообщения;
+#                                   # номер сообщения по ключу держит интерфейс (отметка `live:<ключ>` его хранилища)
+#   live_end  = false               # событие закрывает обновляемое сообщение своего ключа (обычно — у варианта)
+#   actions   = ["open:slot"]       # смысловые кнопки: "<open|do>:<имя>"
+#   after_ack = "updates.rolled_told"   # действие владельца после доставки: «<модуль>.<действие>» из `ACKS` модуля
+#   after_fail = "updates.rolled_told"  # действие владельца, когда адресату не доставить (канал отказал не по сети)
+#   digest    = "gateway"           # группа сводки после простоя; пусто — область
+#
+#   [evt_softwareUpdate_fleet_progress.fields]      # закрытая схема: имя = вид; "вид?" — поле необязательное
+#   run    = "str"
+#   tag    = "version"
+#   reason = "reason_code?"         # поле-причина (`reason`, `error`, `why`, `cause`, `*_why`, `*_reason`) — ТОЛЬКО код
+#   os     = "os_text?"             # текст системы — рядом, отдельным полем
+#   slot   = "slot?"
+#
+#   [evt_softwareUpdate_fleet_progress.variant.done]   # уточнения варианта: audience, urgency, ttl, escalate,
+#   urgency  = "normal"                                 # mail_now, mail_always, actions, live_end, fields (сверх общих)
+#   live_end = true
+#
+#   [evt_softwareUpdate_fleet_progress.sample]      # образец сверх умолчаний видов — для сторожа шаблонов
+#   run = "a1b2c3d4"
+#
+# Виды полей — `proto/events_types.py`: скаляры (`int`, `str`, `bool`, `bytes_count`, `moment`, `duration`, `address`,
+# `net`, `reason_code`, `os_text`, `version`, `server`), ссылки (`participant`, `profile`, `device`, `slot`), составные
+# (`remark`, `binding` и виды отдельных записей), перечень `list<вид>`. Поля вида `os_text` и составные в шаблонах ключей
+# (`thread`, `dedup`, `live`) не участвуют. Запись без `audience` — отказ загрузки (поля `stage` нет: имя либо
+# выпускается, либо снято).
+#
+# ── запись сигнала ──────────────────────────────────────────────────────────
+#
+#   [sig_settings_changed]
+#   owner = "agent.settings"
+#   [sig_settings_changed.fields]
+#   keys = "list<str>"
+#
+# У сигнала допустимы только `owner` и `.fields` (в полях сверх видов событий — `actor`). Имя — `sig_[a-z]+(_[a-z0-9]+)+`.
+#
+# ── сторожа формата (загрузчик `proto/events_load.py`) ──────────────────────
+#   неизвестное поле записи, роль, вид поля, подстановка шаблона не из полей — отказ с именем записи и поля;
+#   поле-причина не `reason_code`; `os_text` в шаблоне ключа; `live_end` без `live`; `after_*`/`once` с модулем не
+#   из `owner`; сигнал с полями события; событие без `owner` — отказ загрузки.
 
 [evt_subscription_expired]
+owner = "agent.subscription"
 audience = ["user", "holder", "admin"]
 ttl = "none"
 thread = "subscription:{profile}:{device}"   # держателю — нить на устройство: два его устройства одного профиля — два сообщения
@@ -12,7 +83,10 @@ actions = ["open:subscription", "do:extend"]
 profile = "profile"
 device = "device?"
 
+# `label` — подпись достигнутого порога, какой её записал человек в настройке `subscription.notify_thresholds_minutes`
+# (значение настройки); порог проспан или подписи нет — пусто: слова по `left` строит показ
 [evt_subscription_expires_soon]
+owner = "agent.subscription"
 variants = ["plain", "grace_offer"]
 audience = ["user", "admin"]
 ttl = "24h"
@@ -29,6 +103,7 @@ fields = { grace_days = "int" }
 label = "3 дня"
 
 [evt_subscription_extended]
+owner = "agent.subscription"
 variants = ["dated", "forever"]
 audience = ["user", "holder"]
 ttl = "24h"
@@ -39,8 +114,8 @@ profile = "profile"
 device = "device?"
 at = "moment"
 end = "moment?"
-credit_kind = "str?"
-credit_reason = "reason_code?"
+credit_kind = "reason_code?"            # subscription.model.Kind
+credit_reason = "reason_code?"          # subscription.model.CreditReason
 credit_before = "int?"
 credit_after = "int?"
 credit_cap = "int?"
@@ -53,7 +128,9 @@ credit_after = 2
 credit_cap = 24
 credit_full = 2
 
+# выпускает `subscription.grace_take`
 [evt_subscription_grace_taken]
+owner = "agent.subscription"
 audience = ["admin"]
 ttl = "24h"
 [evt_subscription_grace_taken.fields]
@@ -61,6 +138,7 @@ profile = "profile"
 days = "int"
 
 [evt_subscription_paused]
+owner = "agent.subscription"
 audience = ["holder"]
 ttl = "none"
 thread = "subscription_pause:{profile}:{device}"
@@ -68,7 +146,19 @@ thread = "subscription_pause:{profile}:{device}"
 profile = "profile"
 device = "device?"
 
+# выпускает `subscription.dates_put`
+[evt_subscription_period_changed]
+owner = "agent.subscription"
+audience = ["user"]
+ttl = "24h"
+actions = ["open:subscription"]
+[evt_subscription_period_changed.fields]
+profile = "profile"
+end = "moment?"
+at = "moment"
+
 [evt_subscription_resumed]
+owner = "agent.subscription"
 variants = ["auto", "email_code", "by_admin", "by_owner"]
 audience = ["user", "holder"]
 ttl = "24h"
@@ -84,9 +174,8 @@ end = "moment?"
 [evt_subscription_resumed.variant.by_owner]
 audience = ["holder"]                   # владелец снял приостановку сам: ему — итог на экране, держателям — событие
 
-# ── traffic ─────────────────────────────────────────────────────────────────────
-
 [evt_traffic_bonus_granted]
+owner = "agent.traffic"
 audience = ["user", "admin"]
 ttl = "until:until"
 [evt_traffic_bonus_granted.fields]
@@ -95,7 +184,7 @@ amount = "bytes_count"
 limit = "bytes_count"
 until = "moment"
 at = "moment"
-bonus_kind = "reason_code"
+bonus_kind = "reason_code"              # traffic.model.BonusKind
 bonus_pct = "int?"
 bonus_cap = "int?"
 [evt_traffic_bonus_granted.sample]
@@ -104,7 +193,19 @@ bonus_kind = "pct"
 bonus_pct = 10
 bonus_cap = 50
 
+# выпускает `traffic.limit_profile_put`
+[evt_traffic_limit_changed]
+owner = "agent.traffic"
+audience = ["user"]
+ttl = "24h"
+actions = ["open:subscription"]
+[evt_traffic_limit_changed.fields]
+profile = "profile"
+before = "bytes_count"
+after = "bytes_count"
+
 [evt_traffic_month_reset]
+owner = "agent.traffic"
 audience = ["user", "holder"]
 ttl = "24h"
 [evt_traffic_month_reset.fields]
@@ -114,6 +215,7 @@ devices = "list<device>?"
 device_limits = "list<bytes_count>?"
 
 [evt_traffic_quota_exceeded]
+owner = "agent.traffic"
 variants = ["admin_device", "device", "handed_device", "admin_profile", "profile", "profile_no_bonus"]
 audience = ["user", "holder", "admin"]
 ttl = "until:until"
@@ -134,6 +236,7 @@ audience = ["user"]
 until = "2026-02-01T00:00:00+05:00"
 
 [evt_traffic_quota_warning]
+owner = "agent.traffic"
 variants = ["device", "profile"]
 audience = ["user", "holder"]
 ttl = "24h"
@@ -146,9 +249,8 @@ audience = ["user"]
 [evt_traffic_quota_warning.sample]
 percent = 80
 
-# ── profile ─────────────────────────────────────────────────────────────────────
-
 [evt_profile_blocked]
+owner = "agent.blocks"
 variants = ["device_by_admin", "device_by_owner", "device_by_holder", "profile_by_admin"]
 audience = ["user", "holder"]
 ttl = "none"
@@ -159,7 +261,9 @@ holder = "profile?"
 [evt_profile_blocked.variant.device_by_admin]
 fields = { by_admin = "bool" }
 
+# выпускает `people` (достройка приглашения)
 [evt_profile_guest_upgraded]
+owner = "agent.people"
 audience = ["user"]
 ttl = "24h"
 [evt_profile_guest_upgraded.fields]
@@ -169,18 +273,23 @@ moved = "list<device>"
 used = "int"
 limit = "int"
 
+# выпускает `people` (достройка приглашения); короткое имя предъявившего (`@handle`) шаблон берёт из привязки
 [evt_profile_invite_activated]
+owner = "agent.people"
 variants = ["plain", "guest_upgraded"]
 audience = ["admin"]
 ttl = "24h"
 [evt_profile_invite_activated.fields]
 profile = "profile"
-account = "participant"
+account = "binding"
 [evt_profile_invite_activated.variant.guest_upgraded]
 fields = { donor = "profile", moved = "list<device>", limit = "int" }
 
+# у записи один владелец (`users`) — вариант `device_limit`; предел трафика и период — `evt_traffic_limit_changed`,
+# `evt_subscription_period_changed`
 [evt_profile_terms_changed]
-variants = ["device_limit", "traffic_limit", "period"]
+owner = "agent.users"
+variants = ["device_limit"]
 audience = ["user"]
 ttl = "24h"
 actions = ["open:subscription"]
@@ -188,12 +297,9 @@ actions = ["open:subscription"]
 profile = "profile"
 [evt_profile_terms_changed.variant.device_limit]
 fields = { before = "int", after = "int" }
-[evt_profile_terms_changed.variant.traffic_limit]
-fields = { before = "bytes_count", after = "bytes_count" }
-[evt_profile_terms_changed.variant.period]
-fields = { end = "moment?", at = "moment" }
 
 [evt_profile_unblocked]
+owner = "agent.blocks"
 variants = ["device_by_holder", "device", "profile"]
 audience = ["user", "holder"]
 ttl = "24h"
@@ -202,9 +308,8 @@ profile = "profile"
 device = "device?"
 holder = "profile?"
 
-# ── device ──────────────────────────────────────────────────────────────────────
-
 [evt_device_added]
+owner = "agent.devices"
 variants = ["by_admin"]
 audience = ["user"]
 ttl = "24h"
@@ -215,14 +320,9 @@ device = "device"
 used = "int"
 limit = "int"
 
-[evt_device_admin_bootstrap]
-audience = ["admin"]
-urgency = "critical"
-ttl = "none"
-[evt_device_admin_bootstrap.fields]
-address = "address"
-
+# выпускает `devices/serves.py::Handovers` (достройка кода передачи)
 [evt_device_handed_over]
+owner = "agent.devices"
 audience = ["user"]
 ttl = "24h"
 [evt_device_handed_over.fields]
@@ -230,6 +330,7 @@ device = "device"
 holder = "participant"
 
 [evt_device_reassigned]
+owner = "agent.devices"
 variants = ["to", "to_with_slot", "from", "holder"]
 audience = ["user", "holder", "admin"]
 ttl = "24h"
@@ -249,6 +350,7 @@ audience = ["user", "admin"]
 audience = ["holder"]
 
 [evt_device_removed]
+owner = "agent.devices"
 variants = ["by_holder", "by_admin", "profile_deleted", "by_owner"]
 audience = ["user", "holder"]
 ttl = "24h"
@@ -265,17 +367,33 @@ audience = ["holder"]
 audience = ["holder"]
 fields = { owner = "profile" }
 
-# ── interface ───────────────────────────────────────────────────────────────────
-
-[evt_interface_config_changed_outside]
-variants = ["peer_gone"]
-audience = ["admin", "holder"]
+# ручная правка конфига интерфейса сервера (конфиг — производное). Одно событие на правку файла (на одну
+# сверку интерфейса), не на пир. `noted` — правка замечена, пиры устройств на месте: правка живёт в файле до ближайшей
+# пересборки и не сохранится; выпускает `peers.watch` (`foreign` и `known`) одной транзакцией со сверкой. `restored` —
+# сверка нашла стёртые пиры устройств и вернула их (файл пересобран из модели — правка снята целиком); выпускает любая
+# сверка, вернувшая пиры (в том числе шаг старта и сверка после перезапуска службы хоста). Нить одна: повторная правка
+# заменяет прежнее сообщение. `devices` — до 16 возвращённых, `count` — сколько всего
+[evt_interface_config_edited]
+owner = "agent.peers"
+variants = ["noted", "restored"]
+audience = ["admin"]
 ttl = "24h"
-[evt_interface_config_changed_outside.fields]
-device = "str"
-profile = "profile?"
+thread = "interface_config:{iface}"
+[evt_interface_config_edited.fields]
+iface = "str"                           # имя интерфейса — значение настройки `app.awg.interface` либо окна переезда
+[evt_interface_config_edited.variant.restored]
+fields = { devices = "list<device>", count = "int" }
+[evt_interface_config_edited.sample]
+iface = "awg0"
+devices = [{ id = 40, name = "Ноутбук" }]
+count = 1
 
+# `quarantined` — пир записан на профиль «Устройства без
+# пользователя» (карантин; из карточки — передать в профиль или удалить); `taken` — его адрес занят
+# устройством базы (`device`): в карантин не встаёт, снят из конфига и ядра
 [evt_interface_foreign_peer_found]
+owner = "agent.peers"
+variants = ["quarantined", "taken"]
 audience = ["admin"]
 urgency = "critical"
 ttl = "none"
@@ -283,19 +401,24 @@ escalate = "mail:15m"
 actions = ["open:unassigned"]
 [evt_interface_foreign_peer_found.fields]
 address = "address"
+[evt_interface_foreign_peer_found.variant.taken]
+fields = { device = "device" }
+actions = []
 
 [evt_interface_service_down]
+owner = "agent.peers"
 audience = ["admin"]
 ttl = "none"
 thread = "interface_service"
 
 [evt_interface_service_stayed_down]
+owner = "agent.peers"
 variants = ["loud", "calm"]             # звук поверх тихих часов — настройкой администратора (loud); слова одни
 audience = ["admin"]
 urgency = "critical"
 ttl = "none"
 thread = "interface_service"
-once = "state:service_alert_sent"
+once = "peers.down_told"
 escalate = "mail:15m"
 mail_now = true
 [evt_interface_service_stayed_down.fields]
@@ -306,97 +429,106 @@ urgency = "normal"
 minutes = 15
 
 [evt_interface_service_up]
+owner = "agent.peers"
 audience = ["admin"]
 ttl = "24h"
 thread = "interface_service"
 clears = true
 
-# ── firewall ────────────────────────────────────────────────────────────────────
-
+# `by_channel` — код (`firewall.model.Channel`: `terminal`, `chat`); `live` — ключ сообщения о начале (отметка бота
+# `live:trial:<номер>`); итог приходит новым сообщением, нить `firewall_trial` убирает начало
 [evt_firewall_applied_unconfirmed]
+owner = "agent.firewall"
 audience = ["admin"]
 urgency = "critical"
 ttl = "until:until"
 thread = "firewall_trial"
+live = "trial:{trial}"
 actions = ["do:confirm", "do:rollback"]
 [evt_firewall_applied_unconfirmed.fields]
-by_channel = "str?"
+trial = "int"
+by_channel = "reason_code?"
 by_user = "str?"
 until = "moment"
 seconds = "duration"
 allow = "list<address>"
 was = "list<address>?"
 [evt_firewall_applied_unconfirmed.sample]
-by_channel = "ssh"
+trial = 7
+by_channel = "terminal"
 by_user = "root"
 seconds = 180
 allow = ["192.0.2.10", "198.51.100.0/24"]
 was = ["192.0.2.10"]
 
+# итог выпускается в транзакции закрытия записи пробы, доставку ведёт очередь; `by_channel` — код
 [evt_firewall_change_confirmed]
+owner = "agent.firewall"
 audience = ["admin"]
 urgency = "critical"
 ttl = "none"
 thread = "firewall_trial"
 clears = true
 dedup = "{trial}"                       # подтверждение одной проверки входа — одно событие
-after_ack = "firewall.trial_told"
-after_fail = "firewall.trial_told"
 [evt_firewall_change_confirmed.fields]
 trial = "int"
-by_channel = "str?"
+by_channel = "reason_code?"
 by_user = "str?"
 allow = "list<address>"
 was = "list<address>?"
 [evt_firewall_change_confirmed.sample]
-by_channel = "bot"
+trial = 7
+by_channel = "chat"
 by_user = "root"
 allow = ["192.0.2.10", "198.51.100.0/24"]
 was = ["192.0.2.10"]
 
 [evt_firewall_rolled_back]
+owner = "agent.firewall"
 variants = ["expired", "cut", "cancelled"]
 audience = ["admin"]
 urgency = "critical"
 ttl = "none"
 thread = "firewall_trial"
 clears = true
-dedup = "{trial}"                       # итог одной проверки входа — одно событие: такт его не повторяет
-after_ack = "firewall.trial_told"
-after_fail = "firewall.trial_told"      # адресату не доставить — итог тоже сказан: такт его больше не отдаёт
+dedup = "{trial}"                       # итог одной проверки входа — одно событие
 [evt_firewall_rolled_back.fields]
-trial = "int"                           # номер проверки входа: доставка отмечает сказанным её итог
-by = "str?"
+trial = "int"
 returned = "list<address>?"
-ended_by = "str?"
+ended_by = "reason_code?"               # firewall.model.Channel
 [evt_firewall_rolled_back.sample]
-ended_by = "bot"
+trial = 7
+ended_by = "chat"
 
 [evt_firewall_ssh_open_to_all]
+owner = "agent.firewall"
 audience = ["admin"]
 ttl = "none"
-once = "state:ssh_open_unresolved_seen"
+once = "firewall.open_told"
 [evt_firewall_ssh_open_to_all.fields]
 names = "list<str>"
 
+# только сервер: у шлюза своя запись `evt_gateway_ssh_port_followed`
 [evt_firewall_ssh_port_followed]
-variants = ["server", "gateway", "reassert_failed"]
+owner = "agent.sshaccess"
+variants = ["server"]
 audience = ["admin"]
 ttl = "24h"
-once = "state:ssh_port_drift_seen"
+once = "sshaccess.drift_told"
 [evt_firewall_ssh_port_followed.fields]
 before = "int"
 after = "int"
-owner = "reason_code?"
+owner = "reason_code?"                  # sshaccess.model.OwnerKind
 [evt_firewall_ssh_port_followed.sample]
 before = 22
 after = 2222
 owner = "omv"
 
 [evt_firewall_ssh_port_locked]
+owner = "agent.sshaccess"
 audience = ["admin"]
 ttl = "none"
-once = "state:ssh_port_drift_seen"
+once = "sshaccess.drift_told"
 escalate = "mail:15m"
 mail_now = true
 [evt_firewall_ssh_port_locked.fields]
@@ -406,15 +538,26 @@ conf = "int"
 listening = 2222
 conf = 22
 
-# ── gateway ─────────────────────────────────────────────────────────────────────
+[evt_gateway_answer_awaited]
+owner = "agent.slots"
+side = "server"
+variants = ["uplink", "mail", "admin", "link", "keep"]
+audience = ["admin"]
+ttl = "none"
+thread = "gateway_answer:{slot}:{variant}"
+[evt_gateway_answer_awaited.fields]
+slot = "slot"
+fp = "str?"                             # отпечаток ключей аплинка или линка для сверки глазами
 
 [evt_gateway_bot_token_switched]
+owner = "agent.gw.cfg"
 side = "gateway"
 audience = ["admin"]
 ttl = "none"
-after_ack = "gw.token_note_shown"
+after_ack = "gw.cfg.token_note_shown"
 
 [evt_gateway_catchup_failed]
+owner = "agent.updates"
 side = "server"
 variants = ["retry", "final"]
 audience = ["admin"]
@@ -426,12 +569,15 @@ actions = ["do:gateway_retry"]
 slot = "slot"
 label = "str?"
 version = "version"
-reason = "str"
+reason = "reason_code"                  # updates.model.FleetWhy
+code = "reason_code?"
+os = "os_text?"
 tries = "int"
 [evt_gateway_catchup_failed.sample]
 tries = 1
 
 [evt_gateway_caught_up]
+owner = "agent.updates"
 side = "server"
 audience = ["admin"]
 urgency = "silent"
@@ -444,76 +590,40 @@ label = "str?"
 version = "version"
 
 [evt_gateway_cfg_applied]
+owner = "agent.gw.cfg"
 side = "gateway"
 audience = ["admin"]
 ttl = "24h"
 [evt_gateway_cfg_applied.fields]
-sections = "list<str>"
-notes = "list<marked>"
+sections = "list<reason_code>"          # wire.gwchan.doc.SectionName
+notes = "list<gw_doc_note>"
 [evt_gateway_cfg_applied.sample]
 sections = ["server", "mail"]
 
 [evt_gateway_cfg_rejected]
+owner = "agent.gw.cfg"
 side = "gateway"
 audience = ["admin"]
 ttl = "24h"
 [evt_gateway_cfg_rejected.fields]
-reason = "str"
+reason = "reason_code"                  # wire.gwchan.reasons.CfgWhy
+section = "reason_code"                 # раздел документа (`SectionName`), «join», «adapters»
+key = "str?"                            # о чём код: ключ раздела, подсеть, адрес — данные проверки
 
+# элементы расхождения кодами и значениями, имена аккаунтов подставляет показ
 [evt_gateway_config_drift]
+owner = "agent.slots"
 side = "server"
 audience = ["admin"]
 ttl = "none"
 thread = "gateway_drift:{slot}"
 [evt_gateway_config_drift.fields]
 slot = "slot"
-changed = "list<str>"
-keys = "list<str>"
-server = "list<str>"
-gateway = "list<str>"
-reason = "str?"
+items = "list<drift_item>"
 cut = "bool?"
-admin_missing = "list<str>?"
-admin_missing_names = "list<str>?"
-admin_alien = "list<str>?"
-admin_alien_names = "list<str>?"
-admin_gone = "list<str>?"
-admin_gone_names = "list<str>?"
-[evt_gateway_config_drift.sample]
-changed = ["Подсети", "Устройства администратора"]
-keys = ["LAN_SUBNETS", "ADMIN_IPS"]
-server = ["192.0.2.0/24", ""]
-gateway = ["198.51.100.0/24", ""]
-admin_missing = ["203.0.113.5"]
-admin_missing_names = ["Ноутбук"]
-admin_alien = []
-admin_alien_names = []
-admin_gone = []
-admin_gone_names = []
-
-# сервер о слоте шлюза без своего канала: раздел документа ждёт решения человека на шлюзе, на шлюзе лежат
-# непрочитанные уведомления. У шлюза с ботом это говорит сам шлюз в своём чате
-[evt_gateway_answer_awaited]
-side = "server"
-variants = ["uplink", "mail", "admin", "link", "keep"]
-audience = ["admin"]
-ttl = "none"
-thread = "gateway_answer:{slot}:{variant}"   # ответ по разделу (или снятие слота) снимает ждущее
-[evt_gateway_answer_awaited.fields]
-slot = "slot"
-fp = "str?"                             # отпечаток аплинка или ключей, как в карточке слота
-
-[evt_gateway_notices_unread]
-side = "server"
-audience = ["admin"]
-urgency = "silent"
-ttl = "none"
-thread = "gateway_unread:{slot}"        # счётчик вернулся к нулю (или слот снят) — ждущее снимается
-[evt_gateway_notices_unread.fields]
-slot = "slot"
-count = "int"
 
 [evt_gateway_config_drift_cleared]
+owner = "agent.slots"
 side = "server"
 audience = ["admin"]
 ttl = "24h"
@@ -522,9 +632,12 @@ clears = true
 [evt_gateway_config_drift_cleared.fields]
 slot = "slot"
 
+# следования вниз нет: обновление только вперёд; сервер, вернувшийся на прежнюю версию откатом по снимку, шлюзы
+# за собой не ведёт
 [evt_gateway_followed]
+owner = "agent.updates"
 side = "server"
-variants = ["up", "down"]
+variants = ["up"]
 audience = ["admin"]
 urgency = "silent"
 ttl = "24h"
@@ -533,7 +646,9 @@ slot = "slot"
 label = "str?"
 version = "version"
 
+# выпускает тело `slots/join`
 [evt_gateway_installed]
+owner = "agent.slots"
 side = "server"
 audience = ["admin"]
 ttl = "none"
@@ -544,7 +659,9 @@ gateway_bot_name = "str?"
 [evt_gateway_installed.sample]
 gateway_bot = "gw_example_bot"
 
+# вариант `revert_failed` — отказ службы хоста общей формы: операция, код, код причины, текст системы
 [evt_gateway_join_failed]
+owner = "agent.slots"
 side = "server"
 variants = ["expired", "stuck", "stale", "revert_failed"]
 audience = ["admin"]
@@ -557,13 +674,82 @@ replace = "bool?"
 [evt_gateway_join_failed.variant.expired]
 fields = { until = "moment?" }
 [evt_gateway_join_failed.variant.revert_failed]
-fields = { reason = "str" }
+fields = { op = "reason_code", code = "reason_code", reason = "reason_code", os = "os_text?" }
 [evt_gateway_join_failed.sample]
 removed = false
 replace = false
 until = "2025-01-15T13:07:00+03:00"
 
+# ход подключения шлюза командой — правит обновляемое сообщение подключения (номер — отметка бота
+# `live:join:<слот>:<заявка>`). state — slots.model.JoinState;
+# close — slots.model.JoinClose; refused_release — в сессию сопряжения пришёл шлюз другой линии выпусков
+# (`version` — его выпуск, `need` — какой нужен; заявка ждёт до срока)
+[evt_gateway_join_progress]
+owner = "agent.slots"
+side = "server"
+variants = ["issued", "connected", "reconnected", "two_hosts", "wrong_code", "accepted", "linked", "done",
+            "refused_release", "closed"]
+audience = ["admin"]
+urgency = "silent"
+ttl = "none"
+live = "join:{slot}:{join}"
+[evt_gateway_join_progress.fields]
+slot = "slot"
+join = "str"
+state = "reason_code"
+left = "int?"
+close = "reason_code?"
+hosts = "list<join_host>?"
+version = "version?"
+need = "version?"
+[evt_gateway_join_progress.variant.done]
+live_end = true
+[evt_gateway_join_progress.variant.closed]
+live_end = true
+[evt_gateway_join_progress.sample]
+join = "0123456789abcdef"
+state = "waiting"
+left = 3
+
+# шлюз слота снова на линии сервера (первое приветствие его линии) — отбой записи `evt_gateway_line_other`;
+# только если вход в состояние давал её (состояние, положенное программой переноса, отбоя не даёт)
+[evt_gateway_line_back]
+owner = "agent.slots"
+side = "server"
+audience = ["admin"]
+urgency = "silent"
+ttl = "24h"
+thread = "gateway_line:{slot}"
+clears = true
+[evt_gateway_line_back.fields]
+slot = "slot"
+version = "version"
+[evt_gateway_line_back.sample]
+version = "6.0.0"
+
+# шлюз слота стал «голой карточкой» (`slots.model.OtherLine`): пришёл с выпуском формы 5.x другой линии
+# или с приветствием чужой формы (тогда `version` нет — выпуск в нём не назван). Вариант — кому обновляться:
+# `gateway` — шлюзу до `need` (выпуска этого сервера), `server` — у шлюза линия новее, серверу до `need`.
+# Выпускается на смену состояния слотами (вход, другой выпуск или другая форма шлюза — смену держит ключ
+# `gwlink_line_N`, поэтому повтора нет и без `dedup`), не на каждое переподключение; состояние, положенное программой переноса, события не даёт (о шлюзах в ходе обновления
+# говорит переходный пакет). Снимает запись `evt_gateway_line_back`
+[evt_gateway_line_other]
+owner = "agent.slots"
+side = "server"
+variants = ["gateway", "server"]
+audience = ["admin"]
+ttl = "none"
+thread = "gateway_line:{slot}"
+[evt_gateway_line_other.fields]
+slot = "slot"
+version = "version?"                    # выпуск шлюза по его приветствию формы 5.x
+need = "version"
+[evt_gateway_line_other.sample]
+version = "5.0.0"
+need = "6.0.0"
+
 [evt_gateway_link_down]
+owner = "agent.gw.mon"
 side = "gateway"
 variants = ["loud", "calm"]             # звук решает настройка шлюза «простой со звуком»: выключена — по тихим часам
 audience = ["admin"]
@@ -572,41 +758,55 @@ ttl = "none"
 thread = "gateway_link"
 escalate = "mail:15m"
 mail_now = true
-after_ack = "gw.streak_armed"
+after_ack = "gw.mon.streak_armed"
 [evt_gateway_link_down.fields]
 rf_down = "bool?"
 [evt_gateway_link_down.variant.calm]
 urgency = "normal"
 
 [evt_gateway_link_i1_missing]
+owner = "agent.slots"
 side = "server"
 audience = ["admin"]
 urgency = "silent"
 ttl = "none"
-once = "state:gw_i1_none_told"
+once = "slots.i1_none_told"
 
 [evt_gateway_link_keys_failed]
+owner = "agent.gw.rekey"
 side = "gateway"
 audience = ["admin"]
 ttl = "24h"
+live = "q:link"
+live_end = true
 
 [evt_gateway_link_keys_superseded]
+owner = "agent.gw.rekey"
 side = "gateway"
 audience = ["admin"]
 ttl = "24h"
+live = "q:link"
+live_end = true
 
 [evt_gateway_link_keys_switched]
+owner = "agent.gw.rekey"
 side = "gateway"
 audience = ["admin"]
 ttl = "24h"
+live = "q:link"
+live_end = true
 
 [evt_gateway_link_keys_withdrawn]
+owner = "agent.gw.rekey"
 side = "gateway"
 variants = ["cancelled", "expired"]
 audience = ["admin"]
 ttl = "24h"
+live = "q:link"
+live_end = true
 
 [evt_gateway_link_port_changed_outside]
+owner = "agent.slots"
 side = "server"
 audience = ["admin"]
 ttl = "none"
@@ -621,14 +821,29 @@ agreed = 51820
 iface = "awg-gw1"
 
 [evt_gateway_link_up]
+owner = "agent.gw.mon"
 side = "gateway"
 audience = ["admin"]
 ttl = "24h"
 thread = "gateway_link"
 clears = true
-after_ack = "gw.streak_disarmed"
+after_ack = "gw.mon.streak_disarmed"
+
+# выпускается только по полю `attn` снимка шлюза с ботом, администратор которого ещё не открыл
+# диалог с ботом (у шлюза без бота очереди «ждут прочтения» нет — поля он не шлёт, а пришедшее сервер не берёт)
+[evt_gateway_notices_unread]
+owner = "agent.slots"
+side = "server"
+audience = ["admin"]
+urgency = "silent"
+ttl = "none"
+thread = "gateway_unread:{slot}"
+[evt_gateway_notices_unread.fields]
+slot = "slot"
+count = "int"
 
 [evt_gateway_plumbing_broken]
+owner = "agent.gw.mon"
 side = "gateway"
 audience = ["admin"]
 urgency = "critical"
@@ -636,28 +851,50 @@ ttl = "none"
 thread = "gateway_plumbing"
 escalate = "mail:15m"
 mail_now = true
-after_ack = "gw.streak_armed"
+after_ack = "gw.mon.streak_armed"
 [evt_gateway_plumbing_broken.fields]
-checks = "list<str>"
+checks = "list<gw_check>"               # до трёх
 
 [evt_gateway_plumbing_restored]
+owner = "agent.gw.mon"
 side = "gateway"
 audience = ["admin"]
 ttl = "24h"
 thread = "gateway_plumbing"
 clears = true
-after_ack = "gw.streak_disarmed"
+after_ack = "gw.mon.streak_disarmed"
+
+# вопрос перестал висеть — бот сворачивает сообщение вопроса с пометкой, почему снят
+[evt_gateway_question_closed]
+owner = "agent.gw.ask"
+side = "gateway"
+audience = ["admin"]
+urgency = "silent"
+ttl = "24h"
+thread = "gateway_question:{section}"
+clears = true
+live = "q:{section}"
+live_end = true
+[evt_gateway_question_closed.fields]
+section = "reason_code"                 # gw.ask.model.Section
+how = "reason_code"                     # gw.ask.model.CloseHow
+[evt_gateway_question_closed.sample]
+section = "keep"
+how = "server"
 
 [evt_gateway_question_pending]
+owner = "agent.gw.ask"
 side = "gateway"
 audience = ["admin"]
 ttl = "none"
 thread = "gateway_question:{section}"
+live = "q:{section}"
 actions = ["do:answer"]
 [evt_gateway_question_pending.fields]
-section = "reason_code"
+section = "reason_code"                 # gw.ask.model.Section
 
 [evt_gateway_rekey_declined]
+owner = "agent.slots"
 side = "server"
 audience = ["admin"]
 ttl = "24h"
@@ -665,6 +902,7 @@ ttl = "24h"
 slot = "slot"
 
 [evt_gateway_rekey_done]
+owner = "agent.slots"
 side = "server"
 audience = ["admin"]
 ttl = "24h"
@@ -672,22 +910,28 @@ ttl = "24h"
 slot = "slot"
 
 [evt_gateway_rekey_expired]
+owner = "agent.slots"
 side = "server"
 audience = ["admin"]
 ttl = "24h"
 [evt_gateway_rekey_expired.fields]
 slot = "slot"
 
+# причина — код (`refused` — wire.gwchan.reasons.RekeyWhy
+# от шлюза; `not_raised`, `commit_failed`, `restart` — `Why` службы хоста) и текст системы
 [evt_gateway_rekey_failed]
+owner = "agent.slots"
 side = "server"
 variants = ["not_raised", "commit_failed", "timeout", "restart", "refused"]
 audience = ["admin"]
 ttl = "24h"
 [evt_gateway_rekey_failed.fields]
 slot = "slot"
-reason = "str?"
+reason = "reason_code?"
+os = "os_text?"
 
 [evt_gateway_reserve_move_failed]
+owner = "agent.gw.reserve"
 side = "gateway"
 audience = ["admin"]
 urgency = "critical"
@@ -696,9 +940,10 @@ escalate = "mail:15m"
 [evt_gateway_reserve_move_failed.fields]
 reserve = "server"
 since = "moment?"
-reason = "str"
+reason = "reason_code"                  # код срыва приёма у резерва — поле `why` слова `state` (`wire/pair/guest.py`)
 
 [evt_gateway_reverted]
+owner = "agent.gw.upd"
 side = "gateway"
 audience = ["admin"]
 urgency = "silent"
@@ -707,16 +952,35 @@ ttl = "24h"
 version = "version"
 prev = "version"
 [evt_gateway_reverted.sample]
-prev = "4.2.0"
+prev = "5.0.0"
+
+# своя запись шлюза (у сервера — `evt_firewall_ssh_port_followed`)
+[evt_gateway_ssh_port_followed]
+owner = "agent.gw.sshaccess"
+side = "gateway"
+variants = ["followed", "reassert_failed"]
+audience = ["admin"]
+ttl = "24h"
+once = "gw.sshaccess.port_told"
+[evt_gateway_ssh_port_followed.fields]
+before = "int"
+after = "int"
+owner = "reason_code?"                  # sshaccess.model.OwnerKind
+[evt_gateway_ssh_port_followed.sample]
+before = 22
+after = 2222
+owner = "omv"
 
 [evt_gateway_tg_route_healed]
+owner = "agent.gw.mon"
 side = "gateway"
 audience = ["admin"]
 ttl = "24h"
 [evt_gateway_tg_route_healed.fields]
-rules = "list<str>"
+rules = "list<reason_code>"             # gw.host.model.Healed.policy: rule | route
 
 [evt_gateway_tg_via_reserve]
+owner = "agent.gw.reserve"
 side = "gateway"
 audience = ["admin"]
 urgency = "silent"
@@ -729,46 +993,55 @@ since = "moment"
 [evt_gateway_tg_via_reserve.sample]
 server = "Сервер 1"
 
+# причина — код семейства `cfg` (`unknown` — код, которого сервер не знает) и
+# текст системы
 [evt_gateway_token_apply_failed]
+owner = "agent.slots"
 side = "server"
 audience = ["admin"]
 ttl = "none"
 [evt_gateway_token_apply_failed.fields]
 slot = "slot"
-reason = "str"
+reason = "reason_code"                  # wire.gwchan.reasons.CfgWhy
+os = "os_text?"
 
 [evt_gateway_transit_broken]
+owner = "agent.gw.mon"
 side = "gateway"
 audience = ["admin"]
 urgency = "critical"
 ttl = "none"
 thread = "gateway_transit"
 escalate = "mail:15m"
-after_ack = "gw.streak_armed"
+after_ack = "gw.mon.streak_armed"
 [evt_gateway_transit_broken.fields]
-checks = "list<str>"
+checks = "list<gw_check>"               # до трёх
+
+[evt_gateway_transit_lists_failed]
+owner = "agent.gw.lan"
+side = "gateway"
+audience = ["admin"]
+ttl = "24h"
+[evt_gateway_transit_lists_failed.fields]
+reason = "reason_code"                  # gw.lan.model.ListsWhy
+os = "os_text?"
 
 [evt_gateway_transit_restored]
+owner = "agent.gw.mon"
 side = "gateway"
 audience = ["admin"]
 ttl = "24h"
 thread = "gateway_transit"
 clears = true
-after_ack = "gw.streak_disarmed"
+after_ack = "gw.mon.streak_disarmed"
 [evt_gateway_transit_restored.fields]
-host = "str"
-subnet = "address?"
+host = "str"                            # имя машины шлюза
+subnet = "net?"
 [evt_gateway_transit_restored.sample]
 subnet = "192.0.2.0/24"
 
-[evt_gateway_transit_lists_failed]
-side = "gateway"
-audience = ["admin"]
-ttl = "24h"
-[evt_gateway_transit_lists_failed.fields]
-reason = "str"
-
 [evt_gateway_update_failed]
+owner = "agent.gw.upd"
 side = "gateway"
 variants = ["fleet", "retry", "final"]
 audience = ["admin"]
@@ -778,15 +1051,19 @@ thread = "gateway_update"
 [evt_gateway_update_failed.fields]
 version = "version"
 prev = "version?"
-reason = "str?"
-state = "reason_code"
+reason = "reason_code?"                 # wire.gwchan.reasons.UpdWhy
+need = "version?"                       # какой версии не хватает (`requires`)
+os = "os_text?"
+state = "reason_code"                   # gw.upd.model.State
 tries = "int?"
 [evt_gateway_update_failed.sample]
-prev = "4.2.0"
+prev = "5.0.0"
 state = "rolled_back"
 tries = 1
 
+# выпуск — шаг старта `updates.on_start` в сборке шлюза
 [evt_gateway_updated]
+owner = "agent.updates"
 side = "gateway"
 audience = ["admin"]
 urgency = "silent"
@@ -798,15 +1075,19 @@ after_ack = "updates.result_shown"
 version = "version"
 
 [evt_gateway_uplink_apply_failed]
+owner = "agent.gw.cfg"
 side = "gateway"
 variants = ["refused", "reverted", "revert_failed"]
 audience = ["admin"]
 ttl = "none"
 [evt_gateway_uplink_apply_failed.fields]
-reason = "str?"
-back_why = "str?"
+reason = "reason_code?"                 # код причины обвязки (`core.model.Why`, `Ran.why`)
+os = "os_text?"
+back_why = "reason_code?"               # почему не вернулся прежний (вариант `revert_failed`)
+back_os = "os_text?"
 
 [evt_gateway_uplink_declined]
+owner = "agent.slots"
 side = "server"
 audience = ["admin"]
 ttl = "24h"
@@ -814,6 +1095,7 @@ ttl = "24h"
 slot = "slot"
 
 [evt_gateway_uplink_down]
+owner = "agent.gw.mon"
 side = "gateway"
 audience = ["admin"]
 urgency = "critical"
@@ -821,40 +1103,45 @@ ttl = "none"
 thread = "gateway_uplink"
 escalate = "mail:15m"
 mail_now = true
-after_ack = "gw.streak_armed"
+after_ack = "gw.mon.streak_armed"
 [evt_gateway_uplink_down.fields]
 rf_down = "bool?"
 
 [evt_gateway_uplink_emergency_applied]
+owner = "agent.gw.cfg"
 side = "gateway"
 audience = ["admin"]
 ttl = "24h"
 [evt_gateway_uplink_emergency_applied.fields]
 same_device = "bool"
 
-[evt_gateway_uplink_up]
-side = "gateway"
-audience = ["admin"]
-ttl = "24h"
-thread = "gateway_uplink"
-clears = true
-after_ack = "gw.streak_disarmed"
-[evt_gateway_uplink_up.fields]
-host = "str"
-
 [evt_gateway_uplink_rollback_failed]
+owner = "agent.gw.cfg"
 side = "gateway"
 variants = ["interrupted", "deferred"]
 audience = ["admin"]
 ttl = "none"
 
 [evt_gateway_uplink_rolled_back]
+owner = "agent.gw.cfg"
 side = "gateway"
 variants = ["interrupted", "deferred"]
 audience = ["admin"]
 ttl = "24h"
 
+[evt_gateway_uplink_up]
+owner = "agent.gw.mon"
+side = "gateway"
+audience = ["admin"]
+ttl = "24h"
+thread = "gateway_uplink"
+clears = true
+after_ack = "gw.mon.streak_disarmed"
+[evt_gateway_uplink_up.fields]
+host = "str"                            # имя машины шлюза
+
 [evt_gateway_users_moved_to_reserve]
+owner = "agent.gw.reserve"
 side = "gateway"
 variants = ["dead", "seen"]
 audience = ["admin"]
@@ -867,7 +1154,7 @@ thread = "gateway_reserve_open:{move}"  # нить — переезд: закр�
 move = "int"                            # номер переезда, о котором заметка
 reserve = "server"
 since = "moment?"
-record = "str?"
+record = "str?"                         # имя записи DNS — значение раздела документа
 address = "address?"
 [evt_gateway_users_moved_to_reserve.sample]
 record = "vpn.example.org"
@@ -876,51 +1163,63 @@ urgency = "silent"
 escalate = ""
 mail_now = false
 
-# ── regionalRouting ─────────────────────────────────────────────────────────────
-
 [evt_regionalRouting_access_granted]
+owner = "agent.routing"
 audience = ["user", "holder"]
 ttl = "24h"
 [evt_regionalRouting_access_granted.fields]
 profile = "profile"
-owner_name = "str?"
+owner = "profile?"
 
 [evt_regionalRouting_access_revoked]
+owner = "agent.routing"
 audience = ["user", "holder"]
 ttl = "24h"
 [evt_regionalRouting_access_revoked.fields]
 profile = "profile"
-owner_name = "str?"
+owner = "profile?"
 
+# Причина — код: на
+# какой операции службы хоста сверка встала (`op`: «route.domains_put») и вид её отказа (`reason` — `HostCode`);
+# текст системы — рядом
 [evt_regionalRouting_apply_failed]
+owner = "agent.routing"
 audience = ["admin"]
 ttl = "none"
 thread = "routing_apply"
-once = "state:rt_infra_announced"
+once = "routing.apply_told"
 escalate = "mail:15m"
 mail_now = true
 [evt_regionalRouting_apply_failed.fields]
-reason = "str"
+op = "reason_code"
+reason = "reason_code"                  # kernel.host.HostCode
+os = "os_text?"
+[evt_regionalRouting_apply_failed.sample]
+op = "route.domains_put"
+reason = "failed"
 
 [evt_regionalRouting_apply_restored]
+owner = "agent.routing"
 audience = ["admin"]
 ttl = "24h"
 thread = "routing_apply"
 clears = true
-once = "state:rt_infra_announced"
+once = "routing.apply_told"
 
 [evt_regionalRouting_gateway_switched]
+owner = "agent.routing"
 audience = ["admin"]
 ttl = "24h"
 [evt_regionalRouting_gateway_switched.fields]
 from = "slot?"
 to = "slot"
-reason = "reason_code"
+reason = "reason_code"                  # routing.model.SwitchWhy
 [evt_regionalRouting_gateway_switched.sample]
 from = { id = 2, name = "Прежний" }
 reason = "path"
 
 [evt_regionalRouting_lists_source_restored]
+owner = "agent.routing"
 audience = ["admin"]
 ttl = "24h"
 thread = "routing_lists:{url}"
@@ -930,17 +1229,19 @@ url = "str"
 count = "int?"
 
 [evt_regionalRouting_lists_update_failed]
+owner = "agent.routing"
 variants = ["down", "gone", "empty"]
 audience = ["admin"]
 ttl = "none"
 thread = "routing_lists:{url}"
 [evt_regionalRouting_lists_update_failed.fields]
 url = "str"
-reason = "str?"
 tries = "int?"
 count = "int?"
+os = "os_text?"
 
 [evt_regionalRouting_restored]
+owner = "agent.routing"
 variants = ["gateway_up"]
 audience = ["admin"]
 ttl = "24h"
@@ -950,6 +1251,7 @@ clears = true
 slot = "slot"
 
 [evt_regionalRouting_standby_down]
+owner = "agent.routing"
 audience = ["admin"]
 ttl = "none"
 thread = "routing_gateway:{slot}"
@@ -961,6 +1263,7 @@ window = "duration"
 active = { id = 2, name = "Активный" }
 
 [evt_regionalRouting_standby_up]
+owner = "agent.routing"
 audience = ["admin"]
 ttl = "24h"
 thread = "routing_gateway:{slot}"
@@ -971,8 +1274,11 @@ active = "slot?"
 [evt_regionalRouting_standby_up.sample]
 active = { id = 2, name = "Активный" }
 
+# `backup_why` — почему запасного нет, кодом; вариант `line` — несущий трафик слот стал чужой линии выпуска, а живого пригодного нет: маркировка погашена,
+# российский трафик идёт с адреса сервера (`slot` — слот, нёсший трафик; `also` — прочие слоты чужой линии)
 [evt_regionalRouting_unavailable]
-variants = ["switch_refused", "no_path", "gateway_down"]
+owner = "agent.routing"
+variants = ["switch_refused", "no_path", "gateway_down", "line"]
 audience = ["admin"]
 ttl = "none"
 thread = "routing_gateway:{slot}"
@@ -981,66 +1287,70 @@ mail_now = true
 [evt_regionalRouting_unavailable.fields]
 slot = "slot"
 also = "list<slot>?"
-virtual = "bool?"
+spare = "bool?"
 peer = "server?"
-peer_why = "str?"
+backup_why = "reason_code?"             # routing.model.NoBackupCode
 [evt_regionalRouting_unavailable.variant.switch_refused]
 fields = { minutes = "int" }
 [evt_regionalRouting_unavailable.sample]
 also = [{ id = 2, name = "Резерв" }]
-virtual = false
-
-# ── dns ─────────────────────────────────────────────────────────────────────────
+spare = false
+backup_why = "down"
 
 [evt_dns_admin_resolver_down]
+owner = "agent.resolver"
 audience = ["admin"]
 ttl = "none"
 thread = "dns_admin_resolver"
-once = "state:admin_dns_alert"
+once = "resolver.admin_told"
 after_ack = "resolver.admin_alert_armed"
 [evt_dns_admin_resolver_down.fields]
 address = "address"
 
 [evt_dns_admin_resolver_restored]
+owner = "agent.resolver"
 audience = ["admin"]
 ttl = "24h"
 thread = "dns_admin_resolver"
 clears = true
-once = "state:admin_dns_alert"
+once = "resolver.admin_told"
 after_ack = "resolver.admin_alert_disarmed"
 
+# выпускает шаг старта `resolver.dropin` при `offer_due()`
 [evt_dns_private_offered]
+owner = "agent.resolver"
 audience = ["admin"]
 ttl = "none"
-once = "state:private_dns_decision"
+once = "resolver.decision"
 actions = ["do:private_dns"]
 [evt_dns_private_offered.fields]
 address = "address"
 
 [evt_dns_resolver_down]
+owner = "agent.resolver"
 variants = ["unit_inactive", "no_answer"]
 audience = ["admin"]
 urgency = "critical"
 ttl = "none"
 thread = "dns_resolver"
-once = "state:resolver_alerted"
+once = "resolver.users_told"
 escalate = "mail:15m"
 mail_now = true
 [evt_dns_resolver_down.fields]
 addresses = "list<address>"
 
 [evt_dns_resolver_restored]
+owner = "agent.resolver"
 audience = ["admin"]
 ttl = "24h"
 thread = "dns_resolver"
 clears = true
-once = "state:resolver_alerted"
+once = "resolver.users_told"
 [evt_dns_resolver_restored.fields]
 addresses = "list<address>"
 
-# ── softwareUpdate ──────────────────────────────────────────────────────────────
-
 [evt_softwareUpdate_applied]
+owner = "agent.updates"
 audience = ["admin"]
 ttl = "24h"
 actions = ["open:menu"]
@@ -1051,10 +1361,11 @@ body = "str?"
 repo = "str?"
 
 [evt_softwareUpdate_available]
+owner = "agent.updates"
 audience = ["admin"]
 ttl = "none"
 thread = "update_available"
-once = "state:update_notified_tag"
+once = "updates.notified"
 actions = ["do:update"]
 [evt_softwareUpdate_available.fields]
 version = "version"
@@ -1062,19 +1373,56 @@ installed = "version"
 body = "str?"
 repo = "str?"
 [evt_softwareUpdate_available.sample]
-installed = "4.2.0"
+installed = "5.0.0"
 repo = "example/awg-bot"
 
+# ход набора — обновляемое сообщение. Ход — без звука, итог — сообщением; причины — `updates.model.FleetWhy`
+[evt_softwareUpdate_fleet_progress]
+owner = "agent.updates"
+variants = ["started", "step", "rolling_back", "done", "rolled_back", "rollback_failed"]
+audience = ["admin"]
+urgency = "silent"
+ttl = "none"
+live = "fleet:{run}"
+[evt_softwareUpdate_fleet_progress.fields]
+run = "str"
+tag = "version"
+n = "int?"
+total = "int?"
+slot = "slot?"
+reason = "reason_code?"                 # updates.model.FleetWhy
+code = "reason_code?"                   # код второго уровня (`Reason.code`)
+os = "os_text?"
+[evt_softwareUpdate_fleet_progress.variant.done]
+urgency = "normal"
+live_end = true
+[evt_softwareUpdate_fleet_progress.variant.rolled_back]
+urgency = "normal"
+live_end = true
+[evt_softwareUpdate_fleet_progress.variant.rollback_failed]
+urgency = "normal"
+live_end = true
+[evt_softwareUpdate_fleet_progress.sample]
+run = "a1b2c3d4"
+tag = "5.0.1"
+n = 2
+total = 3
+
+# выпуск — шаг старта по метке установщика `update-aborted`
+# (служба поднялась после обрыва). Служба не поднялась — то же сообщение с `agent_down = true` говорит автономный
+# вход бота `python -m awgbot.bot.say` по зову установщика; причину установщик не называет — команда журнала в шаблоне
 [evt_softwareUpdate_install_aborted]
+owner = "agent.updates"
 variants = ["partial", "reverted", "reverted_with_data"]
 audience = ["admin"]
 urgency = "critical"
 ttl = "none"
 escalate = "mail:15m"
 [evt_softwareUpdate_install_aborted.fields]
-reason = "str?"
+agent_down = "bool?"                    # служба агента не поднялась — говорит `bot.say` по зову установщика
 
 [evt_softwareUpdate_not_applied]
+owner = "agent.updates"
 audience = ["admin"]
 ttl = "24h"
 actions = ["open:menu"]
@@ -1083,9 +1431,10 @@ after_ack = "updates.result_shown"
 version = "version"
 installed = "version"
 [evt_softwareUpdate_not_applied.sample]
-installed = "4.2.0"
+installed = "5.0.0"
 
 [evt_softwareUpdate_prev_data_dropped]
+owner = "agent.updates"
 audience = ["admin"]
 urgency = "silent"
 ttl = "24h"
@@ -1093,41 +1442,52 @@ ttl = "24h"
 version = "version?"
 
 [evt_softwareUpdate_rolled_back]
+owner = "agent.updates"
 audience = ["admin"]
 urgency = "silent"
 ttl = "none"
 dedup = "{mark}"                        # одна метка отката — одно событие: старт и такты его не повторяют
 after_ack = "updates.rolled_told"
-after_fail = "updates.rolled_told"          # адресату не доставить — метка снимается так же: повторять некому
+after_fail = "updates.rolled_told"      # адресату не доставить — метка снимается так же: повторять некому
 [evt_softwareUpdate_rolled_back.fields]
 version = "version"
 prev = "version"
 window = "duration"
-mark = "str"                            # момент метки отката: по нему доставка снимает ту же метку
+mark = "moment"                         # момент метки отката: по нему доставка снимает ту же метку
+agent_down = "bool?"                    # прежняя версия поднялась без службы агента — говорит `bot.say` по зову
+                                        # сторожа; метка помечается сказанной (`told`), шаг старта второй раз не говорит
 [evt_softwareUpdate_rolled_back.sample]
-prev = "4.2.0"
+prev = "5.0.0"
 
-# ── backup ──────────────────────────────────────────────────────────────────────
-
+# выпуск — такт
+# копии (месячная, по изменению); файлы бот берёт чтением `backups.open(name)`; доставку закрывает действие
 [evt_backup_done]
+owner = "agent.backups"
 audience = ["admin"]
 ttl = "24h"
+after_ack = "backups.delivered"
+after_fail = "backups.refused"
 [evt_backup_done.fields]
 at = "moment"
+names = "list<str>"                     # файлы копии в каталоге копий
+mailed = "bool"                         # копия ушла письмом (файлов в чат не нужно)
 gateways = "list<slot>"
 labels = "list<str>"
 offline = "list<slot>"
-offline_seen = "list<str>"
-offline_keep = "list<str>"
-why = "list<reason_code>"
+offline_seen = "list<moment>"
+offline_keep = "list<moment>"
+why = "list<reason_code>"               # backups.model.EventKind
 why_slots = "list<slot>"
 why_labels = "list<str>"
 [evt_backup_done.sample]
+names = ["awg-backup-2026-01-15.tar.gpg"]
+mailed = false
 offline_seen = ["2026-01-10T09:00:00+03:00"]
 offline_keep = ["2026-01-09T18:00:00+03:00"]
 why = ["rekey"]
 
 [evt_backup_gateway_back]
+owner = "agent.backups"
 audience = ["admin"]
 urgency = "silent"
 ttl = "24h"
@@ -1139,6 +1499,7 @@ removed = "bool?"
 removed = false
 
 [evt_backup_gateway_not_back]
+owner = "agent.backups"
 variants = ["empty_server", "same_link"]
 audience = ["admin"]
 urgency = "silent"
@@ -1155,23 +1516,27 @@ removed = false
 no_bot = false
 
 [evt_backup_gateway_settings_not_returned]
+owner = "agent.gw.keep"
 audience = ["admin"]
 urgency = "silent"
 ttl = "24h"
 [evt_backup_gateway_settings_not_returned.fields]
-reason = "str"
+reason = "reason_code"                  # gw.keep.model.NotReturned
+os = "os_text?"
 
 [evt_backup_gateway_settings_returned]
+owner = "agent.gw.keep"
 audience = ["admin"]
 urgency = "silent"
 ttl = "24h"
 [evt_backup_gateway_settings_returned.fields]
-groups = "list<str>"
+groups = "list<reason_code>"            # wire.gwchan.keep.KeepGroup
 at = "moment?"
 [evt_backup_gateway_settings_returned.sample]
 at = "2025-01-15T12:00:00+03:00"
 
 [evt_backup_missed]
+owner = "agent.backups"
 audience = ["admin"]
 ttl = "none"
 dedup = "{month}"
@@ -1181,67 +1546,77 @@ month = "str"
 has_gateways = "bool"
 
 [evt_backup_partial]
+owner = "agent.backups"
 audience = ["admin"]
 ttl = "none"
+after_ack = "backups.delivered"
+after_fail = "backups.refused"
 [evt_backup_partial.fields]
 at = "moment"
+names = "list<str>"
+mailed = "bool"
 gateways = "list<slot>"
 labels = "list<str>"
 offline = "list<slot>"
-offline_seen = "list<str>"
-offline_keep = "list<str>"
+offline_seen = "list<moment>"
+offline_keep = "list<moment>"
 why = "list<reason_code>"
 why_slots = "list<slot>"
 why_labels = "list<str>"
 [evt_backup_partial.sample]
+names = ["awg-backup-2026-01-15.tar.gpg"]
+mailed = false
 offline_seen = ["2026-01-10T09:00:00+03:00"]
 offline_keep = ["2026-01-09T18:00:00+03:00"]
 why = ["rekey"]
 
+# `host` — служба хоста не отдала файлы копии; конфиг, который не прочитан, копию отменяет
+# (`os` — файл и слово errno), а не выпадает из неё молча
 [evt_backup_refused]
+owner = "agent.backups"
 audience = ["admin"]
 ttl = "24h"
 [evt_backup_refused.fields]
-reason = "str"
+reason = "reason_code"                  # busy_join | busy_rekey | busy_pair | host | no_phrase
+os = "os_text?"
 
+# восстановление выпуск не меняет. Выпуск — шаг старта `backups.restore_done` по маркеру итога восстановления
 [evt_backup_restore_done]
+owner = "agent.backups"
 audience = ["admin"]
 ttl = "none"
 actions = ["open:lost_rows"]
 [evt_backup_restore_done.fields]
 at = "moment"
-version = "version?"
 gateways = "list<slot>"
 labels = "list<str>"
-cases = "list<reason_code>"
+cases = "list<reason_code>"             # backups.model.SlotCase
 lost_devices = "list<str>"
 lost_profiles = "list<profile>"
-lost_addresses = "list<str>"
+lost_addresses = "list<address>"
 [evt_backup_restore_done.sample]
 at = "2025-01-15T12:00:00+03:00"
 cases = ["restored"]
 lost_addresses = ["192.0.2.10"]
 
+# перехода на выпуск копии нет — вариант один
 [evt_backup_restore_failed]
-variants = ["version_switch", "plain"]
+owner = "agent.backups"
 audience = ["admin"]
 ttl = "none"
 [evt_backup_restore_failed.fields]
-reason = "str"
-[evt_backup_restore_failed.variant.version_switch]
-fields = { version = "version", prev = "version" }
-[evt_backup_restore_failed.sample]
-prev = "4.2.0"
-
-# ── migration ───────────────────────────────────────────────────────────────────
+reason = "reason_code"                  # backups.model.RestoreCode
+os = "os_text?"
 
 [evt_migration_device_moved]
+owner = "agent.migration"
 audience = ["user", "holder"]
 ttl = "24h"
 [evt_migration_device_moved.fields]
 device = "device"
 
 [evt_migration_needed]
+owner = "agent.migration"
 variants = ["interface_pending", "ready"]
 audience = ["admin"]
 ttl = "none"
@@ -1253,10 +1628,22 @@ applied = "int?"
 generation = 2
 applied = 1
 
+# второй интерфейс стал основным — после перезапуска службы, шагом старта `migration.after_restart`
+[evt_migration_promoted]
+owner = "agent.migration"
+audience = ["admin"]
+ttl = "24h"
+[evt_migration_promoted.fields]
+interface = "str"
+dns = "address?"
+[evt_migration_promoted.sample]
+interface = "awg1"
+
 [evt_migration_ready]
+owner = "agent.migration"
 audience = ["admin"]
 ttl = "none"
-once = "state:migration_ready_announced"
+once = "migration.ready"
 [evt_migration_ready.fields]
 profiles_done = "int"
 profiles_total = "int"
@@ -1268,42 +1655,68 @@ profiles_total = 14
 devices_done = 30
 devices_total = 33
 
-# ── reservePair ─────────────────────────────────────────────────────────────────
-
 [evt_reservePair_admin_changed]
+owner = "agent.reserve"
 audience = ["admin"]
 urgency = "silent"
 ttl = "none"
-once = "state:rsv_peer_admin"
+once = "reserve.peer_admin"
 [evt_reservePair_admin_changed.fields]
 peer = "server"
 
 [evt_reservePair_admin_clash]
+owner = "agent.reserve"
 audience = ["admin"]
 urgency = "silent"
 ttl = "none"
-once = "state:rsv_peer_admin"
+once = "reserve.peer_admin"
 [evt_reservePair_admin_clash.fields]
 peer = "server"
 
+# аварийный код сменился (смена шлюза, «🔄 Сменить код», восстановление): секрет в событие не кладётся — бот
+# зовёт `reserve.code_show`; вариант — `acts.model.NewCodeWhy`
+[evt_reservePair_code_changed]
+owner = "agent.reserve"
+variants = ["renewed", "gateway_removed", "gateway_replaced", "restored"]
+audience = ["admin"]
+urgency = "silent"
+ttl = "24h"
+thread = "pair_code"
+actions = ["do:code_show"]
+[evt_reservePair_code_changed.fields]
+peer = "server"
+
+# причина — код `res.model.DirWhy` и данные причины
 [evt_reservePair_direction_off]
+owner = "agent.reserve"
 audience = ["admin"]
 ttl = "none"
-thread = "pair_direction:{direction}"   # «туда» и «обратно» выключаются порознь и одним словом пары — нить на направление
-once = "state:rsv_view"
+thread = "pair_direction:{direction}"   # «туда» и «обратно» выключаются порознь — нить на направление
+once = "reserve.direction"
 [evt_reservePair_direction_off.fields]
 peer = "server"
-reason = "str"
-direction = "reason_code"               # out — мои пользователи к ней, in — её ко мне
+direction = "reason_code"               # out — мои пользователи к нему, in — его ко мне
+reason = "reason_code"                  # res.model.DirWhy
+side = "reason_code?"                   # me | peer
+version = "version?"
+other = "version?"
+need = "version?"
+zone = "reason_code?"                   # res.model.ZoneLack
+need_mb = "int?"
+free_mb = "int?"
+port = "int?"
 [evt_reservePair_direction_off.sample]
 direction = "out"
+reason = "release"
+need = "5.0.0"
 
 [evt_reservePair_direction_on]
+owner = "agent.reserve"
 audience = ["admin"]
 ttl = "24h"
 thread = "pair_direction:{direction}"
 clears = true
-once = "state:rsv_view"
+once = "reserve.direction"
 [evt_reservePair_direction_on.fields]
 peer = "server"
 direction = "reason_code"
@@ -1311,121 +1724,168 @@ direction = "reason_code"
 direction = "out"
 
 [evt_reservePair_gateway_link_down]
+owner = "agent.reserve"
 audience = ["admin"]
 ttl = "none"
 thread = "pair_gateway_link:{gateway}"
-once = "state:rsv_view"
+once = "reserve.gateway_link"
 [evt_reservePair_gateway_link_down.fields]
 gateway = "slot"
 peer = "server"
 since = "moment"
 
 [evt_reservePair_gateway_link_up]
+owner = "agent.reserve"
 audience = ["admin"]
 ttl = "24h"
 thread = "pair_gateway_link:{gateway}"
 clears = true
-once = "state:rsv_view"
+once = "reserve.gateway_link"
 [evt_reservePair_gateway_link_up.fields]
 gateway = "slot"
 peer = "server"
 
 [evt_reservePair_gateways_all_down]
+owner = "agent.reserve"
 audience = ["admin"]
 ttl = "24h"
-once = "state:rsv_view"
+once = "reserve.gateways_all"
 [evt_reservePair_gateways_all_down.fields]
 peer = "server"
 since = "moment"
 
+# ход сопряжения правит одно сообщение; refused_release — сервер
+# другой линии пытался подключиться (`version` — его выпуск, `need` — какой нужен)
+[evt_reservePair_invite_progress]
+owner = "agent.reserve"
+variants = ["waiting", "connected", "wrong", "expired", "refused", "refused_release"]
+audience = ["admin"]
+urgency = "silent"
+ttl = "1h"
+live = "invite:{invite}"
+[evt_reservePair_invite_progress.fields]
+invite = "str"                          # номер приглашения (16 hex) — ключ сообщения
+left = "int?"                           # попыток кода осталось (`wrong`)
+reason = "reason_code?"                 # wire.pair.words.PairRefusal (`refused`)
+peer = "server?"
+version = "version?"
+need = "version?"
+[evt_reservePair_invite_progress.variant.expired]
+live_end = true
+[evt_reservePair_invite_progress.variant.refused]
+live_end = true
+[evt_reservePair_invite_progress.sample]
+invite = "0123456789abcdef"
+
 [evt_reservePair_own_address_differs]
-variants = ["pair", "gateway"]          # кто видит этот сервер с другого адреса: второй сервер пары (`peer`) или шлюз (`gateway`)
+owner = "agent.reserve"
+variants = ["pair", "gateway"]          # кто видит сервер с другого адреса: второй сервер пары (`peer`) или шлюз (`gateway`)
 audience = ["admin"]
 urgency = "silent"
 ttl = "none"
-once = "state:rsv_view"                 # отметка одна на адрес: пара и шлюзы об одном адресе дважды не говорят
+once = "reserve.own_address"            # одна отметка на адрес: пара и шлюзы об одном адресе дважды не говорят
 [evt_reservePair_own_address_differs.fields]
 peer = "server?"
 gateway = "slot?"
-seen = "str"
-own = "str"
+seen = "address"
+own = "address"
 [evt_reservePair_own_address_differs.sample]
 seen = "203.0.113.7"
 own = "198.51.100.4"
 
 [evt_reservePair_paired]
+owner = "agent.reserve"
 audience = ["admin"]
 ttl = "none"
+live = "invite:{invite}"
+live_end = true
 [evt_reservePair_paired.fields]
 peer = "server"
+invite = "str"
 bot = "str?"
 [evt_reservePair_paired.sample]
+invite = "0123456789abcdef"
 bot = "beta_reserve_bot"
 
 [evt_reservePair_peer_address_changed]
+owner = "agent.reserve"
 audience = ["admin"]
 urgency = "silent"
 ttl = "24h"
-once = "state:rsv_peer_state"
+once = "reserve.peer"
 [evt_reservePair_peer_address_changed.fields]
 peer = "server"
-addr = "str"
+addr = "address"
 [evt_reservePair_peer_address_changed.sample]
 addr = "203.0.113.7"
 
 [evt_reservePair_peer_down]
+owner = "agent.reserve"
 audience = ["admin"]
 ttl = "none"
 thread = "pair_peer"
-once = "state:rsv_peer_state"
+once = "reserve.peer"
 [evt_reservePair_peer_down.fields]
 peer = "server"
 since = "moment"
 
 [evt_reservePair_peer_up]
+owner = "agent.reserve"
 audience = ["admin"]
 ttl = "24h"
 thread = "pair_peer"
 clears = true
-once = "state:rsv_peer_state"
+once = "reserve.peer"
 [evt_reservePair_peer_up.fields]
 peer = "server"
 
 [evt_reservePair_same_base]
+owner = "agent.reserve"
 audience = ["admin"]
 ttl = "none"
-once = "state:rsv_peer_state"
+once = "reserve.peer"
 [evt_reservePair_same_base.fields]
 peer = "server"
 
 [evt_reservePair_unconfirmed]
+owner = "agent.reserve"
 audience = ["admin"]
 ttl = "none"
+live = "invite:{invite}"
+live_end = true
 [evt_reservePair_unconfirmed.fields]
 peer = "server"
+invite = "str"
+[evt_reservePair_unconfirmed.sample]
+invite = "0123456789abcdef"
 
 [evt_reservePair_unpaired]
+owner = "agent.reserve"
 audience = ["admin"]
 ttl = "none"
 [evt_reservePair_unpaired.fields]
 peer = "server"
 
+# причина — код отказа исполнителя службы хоста (`core.model.Why` задания `apt`) и текст системы
 [evt_reservePair_zone_tools_failed]
+owner = "agent.reserve"
 audience = ["admin"]
 ttl = "24h"
-once = "state:rsv_view"
+once = "reserve.zone_tools"
 [evt_reservePair_zone_tools_failed.fields]
-reason = "str"
-
-# ── reserveSwitch ───────────────────────────────────────────────────────────────
+reason = "reason_code"
+os = "os_text?"
+[evt_reservePair_zone_tools_failed.sample]
+reason = "apt_failed"
 
 [evt_reserveSwitch_dns_record_anomaly]
+owner = "agent.reserve"
 variants = ["missing", "multiple", "foreign"]
 audience = ["admin"]
 urgency = "critical"
 ttl = "none"
 thread = "dns_record_watch"
-once = "state:rsv_record_watch"
+once = "reserve.record_watch"
 escalate = "mail:15m"
 [evt_reserveSwitch_dns_record_anomaly.fields]
 record = "str"
@@ -1438,6 +1898,7 @@ fields = { address = "address" }
 record = "vpn.example.org"
 
 [evt_reserveSwitch_dns_record_back]
+owner = "agent.reserve"
 audience = ["admin"]
 urgency = "critical"
 ttl = "24h"
@@ -1446,21 +1907,23 @@ escalate = "mail:15m"
 peer = "server"
 record = "str"
 address = "address"
-reason = "str"
+reason = "reason_code"                  # reserve.model.MoveFail — почему запись вернулась сюда
 [evt_reserveSwitch_dns_record_back.sample]
 record = "vpn.example.org"
+reason = "peer_alive"
 
 [evt_reserveSwitch_dns_record_change_failed]
+owner = "agent.reserve"
 variants = ["provider_refused", "own_address_unknown", "fact_timeout", "manual"]
 audience = ["admin"]
 urgency = "critical"
 ttl = "24h"
-once = "state:rsv_out"
+once = "reserve.out_episode"
 escalate = "mail:15m"
 [evt_reserveSwitch_dns_record_change_failed.fields]
 record = "str"
 [evt_reserveSwitch_dns_record_change_failed.variant.provider_refused]
-fields = { address = "address", reason = "str" }
+fields = { address = "address", reason = "reason_code", os = "os_text?" }
 [evt_reserveSwitch_dns_record_change_failed.variant.own_address_unknown]
 fields = { host = "str?" }
 [evt_reserveSwitch_dns_record_change_failed.variant.fact_timeout]
@@ -1470,14 +1933,16 @@ fields = { address = "address" }
 [evt_reserveSwitch_dns_record_change_failed.sample]
 record = "vpn.example.org"
 host = "vpn.example.org"
+reason = "refused"
 waited = 1800
 
 [evt_reserveSwitch_dns_record_confirmed]
+owner = "agent.reserve"
 audience = ["admin"]
 ttl = "24h"
 thread = "dns_record_fact"
 clears = true
-once = "state:rsv_in"
+once = "reserve.in_episode"
 [evt_reserveSwitch_dns_record_confirmed.fields]
 peer = "server"
 record = "str"
@@ -1486,11 +1951,12 @@ address = "address?"
 record = "vpn.example.org"
 
 [evt_reserveSwitch_dns_record_manual_needed]
+owner = "agent.reserve"
 variants = ["back", "move", "forced"]
 audience = ["admin"]
 urgency = "critical"
 ttl = "30m"
-once = "state:rsv_out"
+once = "reserve.out_episode"
 escalate = "mail:15m"
 [evt_reserveSwitch_dns_record_manual_needed.fields]
 record = "str"
@@ -1506,43 +1972,59 @@ record = "vpn.example.org"
 current = "203.0.113.7"
 
 [evt_reserveSwitch_dns_record_unconfirmed]
+owner = "agent.reserve"
 audience = ["admin"]
 ttl = "6h"
 thread = "dns_record_fact"
-once = "state:rsv_in"
+once = "reserve.in_episode"
 [evt_reserveSwitch_dns_record_unconfirmed.fields]
 peer = "server"
 record = "str"
 address = "address?"
 limit = "duration"
-reason = "str"
+reason = "reason_code?"                 # res.model.DnsFault последней пробы
+os = "os_text?"
 [evt_reserveSwitch_dns_record_unconfirmed.sample]
 record = "vpn.example.org"
+reason = "server_mismatch"
 
 [evt_reserveSwitch_dns_token_rotation_needed]
+owner = "agent.reserve"
 audience = ["admin"]
 ttl = "none"
 [evt_reserveSwitch_dns_token_rotation_needed.fields]
 peer = "server"
 
 [evt_reserveSwitch_forced_home]
+owner = "agent.reserve"
 variants = ["journal", "replica"]
 audience = ["admin"]
 ttl = "none"
+live = "move:{move}"
+live_end = true
 [evt_reserveSwitch_forced_home.fields]
 peer = "server"
+move = "str"
 record_here = "bool?"
+[evt_reserveSwitch_forced_home.sample]
+move = "0123456789abcdef"
 
 [evt_reserveSwitch_forced_without_merge]
+owner = "agent.reserve"
 audience = ["admin"]
 ttl = "none"
+live = "move:{move}"
+live_end = true
 [evt_reserveSwitch_forced_without_merge.fields]
 peer = "server"
-lost = "list<str>?"                     # строки потерь, как в итоге возврата: мои решения под гостем
+move = "str"
+lost = "list<lost_row>?"
 [evt_reserveSwitch_forced_without_merge.sample]
+move = "0123456789abcdef"
 lost = []
 
 [evt_reserveSwitch_guest_took_over]
+owner = "agent.reserve"
 variants = ["rf", "code", "dead"]
 audience = ["admin"]
 ttl = "none"
@@ -1554,6 +2036,7 @@ since = "moment?"
 me = "Сервер 1"
 
 [evt_reserveSwitch_hosting_ended]
+owner = "agent.reserve"
 audience = ["admin"]
 ttl = "24h"
 thread = "hosting"
@@ -1564,27 +2047,36 @@ up = "bytes_count"
 down = "bytes_count"
 
 [evt_reserveSwitch_hosting_failed]
+owner = "agent.reserve"
 variants = ["zone_gone", "blocked", "launch_failed", "aborted"]
 audience = ["admin"]
 ttl = "24h"
 [evt_reserveSwitch_hosting_failed.fields]
 peer = "server"
 [evt_reserveSwitch_hosting_failed.variant.blocked]
-fields = { reason = "str" }
+fields = { reason = "reason_code", dir = "reason_code?", need = "version?" }    # TakeBlock; к `direction` — DirWhy
 [evt_reserveSwitch_hosting_failed.variant.launch_failed]
-fields = { reason = "str" }
+fields = { reason = "reason_code", os = "os_text?" }                            # MoveFail (host_side, open_failed…)
 [evt_reserveSwitch_hosting_failed.variant.aborted]
-fields = { reason = "str" }
+fields = { reason = "reason_code", sub = "reason_code?", os = "os_text?" }       # MoveFail; sub — OpenFail
+[evt_reserveSwitch_hosting_failed.sample]
+reason = "busy"
 
 [evt_reserveSwitch_hosting_refused]
+owner = "agent.reserve"
 audience = ["admin"]
 urgency = "silent"
 # повтор тому же ключу не чаще раза в час держит место выпуска: «один раз» очереди гасил бы его, пока строка жива
 [evt_reserveSwitch_hosting_refused.fields]
 peer = "server"
-reason = "str"
+reason = "reason_code"                  # TakeBlock
+dir = "reason_code?"                    # к `direction` — DirWhy
+need = "version?"
+[evt_reserveSwitch_hosting_refused.sample]
+reason = "not_ready"
 
 [evt_reserveSwitch_hosting_started]
+owner = "agent.reserve"
 variants = ["button", "rf", "code", "dead"]
 audience = ["admin"]
 ttl = "none"
@@ -1594,32 +2086,69 @@ peer = "server"
 since = "moment"
 
 [evt_reserveSwitch_kept]
+owner = "agent.reserve"
 variants = ["relaunch", "record", "serve"]
 audience = ["admin"]
 urgency = "critical"
 ttl = "none"
 thread = "hosting_kept"
-once = "state:rsv_in"
+once = "reserve.in_episode"
 escalate = "mail:15m"
 [evt_reserveSwitch_kept.fields]
 peer = "server"
-reason = "str"
+reason = "reason_code"                  # MoveFail
+os = "os_text?"
+[evt_reserveSwitch_kept.sample]
+reason = "serve_refused"
 
 [evt_reserveSwitch_move_failed]
+owner = "agent.reserve"
 variants = ["released", "not_released"]
 audience = ["admin"]
 ttl = "24h"
+live = "move:{move}"
+live_end = true
 [evt_reserveSwitch_move_failed.fields]
 peer = "server"
-reason = "str"
+move = "str"
+reason = "reason_code"                  # MoveFail
+peer_reason = "reason_code?"            # к `peer_refused`, `clones_failed` — код второго сервера
+os = "os_text?"
+[evt_reserveSwitch_move_failed.sample]
+move = "0123456789abcdef"
+reason = "step_timeout"
+
+# ход переезда — одно обновляемое сообщение; вариант —
+# шаг `res.model.MoveStep`
+[evt_reserveSwitch_move_progress]
+owner = "agent.reserve"
+variants = ["data", "key", "raising", "record", "handing", "handed"]
+audience = ["admin"]
+urgency = "silent"
+ttl = "1h"
+live = "move:{move}"
+[evt_reserveSwitch_move_progress.fields]
+peer = "server"
+move = "str"
+record = "str"
+target = "address?"
+manual = "bool"
+pkg_at = "moment?"
+[evt_reserveSwitch_move_progress.sample]
+move = "0123456789abcdef"
+record = "vpn.example.org"
 
 [evt_reserveSwitch_moved]
+owner = "agent.reserve"
 variants = ["button", "rf", "code", "dead"]
 audience = ["admin"]
 ttl = "none"
 thread = "move"
+live = "move:{move}"
+live_end = true
 [evt_reserveSwitch_moved.fields]
 peer = "server"
+move = "str"
 since = "moment"
 [evt_reserveSwitch_moved.variant.rf]
 fields = { down_since = "moment?", address = "address?" }
@@ -1627,138 +2156,171 @@ fields = { down_since = "moment?", address = "address?" }
 fields = { down_since = "moment?" }
 [evt_reserveSwitch_moved.variant.dead]
 fields = { down_since = "moment?" }
+[evt_reserveSwitch_moved.sample]
+move = "0123456789abcdef"
 
 [evt_reserveSwitch_peer_kept]
-variants = ["relaunch", "record", "serve", "tg", "other"]
+owner = "agent.reserve"
+variants = ["relaunch", "record", "serve", "tg"]
 audience = ["admin"]
 urgency = "critical"
 ttl = "none"
 thread = "peer_kept"
-once = "state:rsv_peer_state"
+once = "reserve.peer"
 escalate = "mail:15m"
 [evt_reserveSwitch_peer_kept.fields]
 peer = "server"
-reason = "str"
+reason = "reason_code"                  # MoveFail второго сервера (`st.in_keep.why`)
+[evt_reserveSwitch_peer_kept.sample]
+reason = "record_timeout"
 
 [evt_reserveSwitch_primary_back]
+owner = "agent.reserve"
 variants = ["auto", "manual"]
 audience = ["admin"]
 ttl = "6h"
 
 [evt_reserveSwitch_return_failed]
+owner = "agent.reserve"
 variants = ["retry", "final"]
 audience = ["admin"]
 urgency = "critical"
 ttl = "24h"
-once = "state:rsv_out"
+once = "reserve.out_episode"
 escalate = "mail:15m"
+live = "move:{move}"
+live_end = true
 [evt_reserveSwitch_return_failed.fields]
 peer = "server"
-reason = "reason_code?"
-error = "str?"
+move = "str"
+reason = "reason_code"                  # MoveFail: merge_failed | peer_holds
+merge = "reason_code?"                  # MergeWhy
+os = "os_text?"
 [evt_reserveSwitch_return_failed.variant.final]
 urgency = "silent"
 escalate = ""
 [evt_reserveSwitch_return_failed.sample]
-reason = "unruled"
+move = "0123456789abcdef"
+reason = "merge_failed"
+merge = "unruled"
 
+# + `live_end`
 [evt_reserveSwitch_return_resumed]
+owner = "agent.reserve"
 variants = ["with_bot", "vpn_only"]
 audience = ["admin"]
 ttl = "24h"
+live = "move:{move}"
+live_end = true
 [evt_reserveSwitch_return_resumed.fields]
 peer = "server"
+move = "str"
+[evt_reserveSwitch_return_resumed.sample]
+move = "0123456789abcdef"
 
 [evt_reserveSwitch_returned]
+owner = "agent.reserve"
 audience = ["admin"]
 ttl = "none"
 thread = "move"
 clears = true
-once = "state:rsv_out"
+once = "reserve.out_episode"
+live = "move:{move}"
+live_end = true
 [evt_reserveSwitch_returned.fields]
 peer = "server"
+move = "str"
 profiles = "int"
 devices = "int"
 extensions = "int"
 blocks = "int"
 up = "bytes_count"
 down = "bytes_count"
-lost = "list<str>"
+lost = "list<lost_row>"
+[evt_reserveSwitch_returned.sample]
+move = "0123456789abcdef"
+lost = []
 
 [evt_reserveSwitch_rf_peer_done]
+owner = "agent.reserve"
 audience = ["admin"]
 urgency = "silent"
 thread = "rf_peer:{since}"              # нить — эпизод: «начал» следующего эпизода итог прежнего не вытесняет
 clears = true
-once = "state:rsv_rfpeer"
+once = "reserve.rfpeer"
 [evt_reserveSwitch_rf_peer_done.fields]
 peer = "server"
 up = "bytes_count"
 down = "bytes_count"
-since = "moment"                        # начало эпизода, который кончился
+since = "moment"
 
 [evt_reserveSwitch_rf_peer_in_use]
+owner = "agent.reserve"
 audience = ["admin"]
 urgency = "silent"
 thread = "rf_peer:{since}"
-once = "state:rsv_rfpeer"
+once = "reserve.rfpeer"
 [evt_reserveSwitch_rf_peer_in_use.fields]
 peer = "server"
 since = "moment"
 
 [evt_reserveSwitch_rf_transit_back]
+owner = "agent.reserve"
 audience = ["admin"]
 urgency = "silent"
 thread = "rf_transit"
 clears = true
-once = "state:rsv_rfpeer"
+once = "reserve.rfpeer"
 [evt_reserveSwitch_rf_transit_back.fields]
 peer = "server"
 gateway = "slot"
 label = "str?"
 
 [evt_reserveSwitch_rf_transit_lost]
+owner = "agent.reserve"
 audience = ["admin"]
 ttl = "24h"
-once = "state:rsv_rfpeer"
+once = "reserve.rfpeer"
 escalate = "mail:15m"
 mail_now = true
 [evt_reserveSwitch_rf_transit_lost.fields]
 peer = "server"
-reason = "reason_code"
+reason = "reason_code"                  # routing.model.NoBackupCode
 
 [evt_reserveSwitch_rf_transit_on]
+owner = "agent.reserve"
 audience = ["admin"]
 urgency = "silent"
 thread = "rf_transit"
-once = "state:rsv_rfpeer"
+once = "reserve.rfpeer"
 [evt_reserveSwitch_rf_transit_on.fields]
 peer = "server"
 since = "moment"
 until = "moment"
 
 [evt_reserveSwitch_user_moved]
+owner = "agent.reserve"
 variants = ["rf", "plain"]
 audience = ["user", "holder"]
 ttl = "1h"
-once = "state:move_notified"
+once = "reserve.move_notified"
 
 [evt_reserveSwitch_user_returned]
+owner = "agent.reserve"
 audience = ["user", "holder"]
 ttl = "until:until"
-once = "state:rsv_out"
+once = "reserve.out_episode"
 [evt_reserveSwitch_user_returned.fields]
-until = "moment?"                       # до какого момента работает пересылка; не названа — «пока работает» и срок сутки
+until = "moment?"                       # до какого момента работает пересылка; не названа — «пока работает», срок сутки
 returned_at = "moment"
 
-# ── reserveQuorum ───────────────────────────────────────────────────────────────
-
 [evt_reserveQuorum_code_needed]
+owner = "agent.reserve"
 variants = ["at_primary", "at_reserve", "at_reserve_same"]
 audience = ["admin", "peer_admin"]
 ttl = "none"
 thread = "quorum_code"
-once = "state:rsv_view"
+once = "reserve.code_window"
 actions = ["do:enter_code"]
 [evt_reserveQuorum_code_needed.fields]
 peer = "server"
@@ -1767,8 +2329,8 @@ since = "moment"
 no = "int"
 voters = "int"
 threshold = "int"
-reason = "reason_code"
-off = "reason_code?"
+reason = "reason_code"                  # res.model.CodeBy
+off = "reason_code?"                    # quorum.model.OffCode (кворум линии не включён)
 [evt_reserveQuorum_code_needed.variant.at_reserve]
 audience = ["admin"]
 fields = { peer_told = "bool", same_admin = "bool" }
@@ -1782,23 +2344,28 @@ audience = ["peer_admin", "admin"]
 urgency = "critical"
 [evt_reserveQuorum_code_needed.sample]
 me = "Сервер 1"
-reason = "short"
+reason = "quorum"
 same_admin = false
 
 [evt_reserveQuorum_code_open_failed]
+owner = "agent.reserve"
 audience = ["peer_admin", "admin"]
 ttl = "24h"
 [evt_reserveQuorum_code_open_failed.fields]
 peer = "server"
-reason = "str"
+reason = "reason_code"                  # reserve.model.OpenFail
+os = "os_text?"
+[evt_reserveQuorum_code_open_failed.sample]
+reason = "zone"
 
 [evt_reserveQuorum_code_window_closed]
+owner = "agent.reserve"
 variants = ["taken", "link", "seen", "quorum"]
 audience = ["peer_admin", "admin"]
 ttl = "24h"
 thread = "quorum_code"
 clears = true
-once = "state:rsv_view"
+once = "reserve.code_window"
 [evt_reserveQuorum_code_window_closed.fields]
 peer = "server"
 me = "server?"
@@ -1806,12 +2373,14 @@ me = "server?"
 me = "Сервер 1"
 
 [evt_reserveQuorum_code_wrong]
+owner = "agent.reserve"
 audience = ["peer_admin", "admin"]
 ttl = "24h"
 [evt_reserveQuorum_code_wrong.fields]
 left = "int"
 
 [evt_reserveQuorum_enabled]
+owner = "agent.reserve"
 audience = ["admin", "peer_admin"]
 urgency = "silent"
 ttl = "none"
@@ -1823,11 +2392,12 @@ gateways = "list<slot>"
 me = "Сервер 1"
 
 [evt_reserveQuorum_fenced]
+owner = "agent.reserve"
 audience = ["admin"]
 urgency = "silent"
 ttl = "none"
 thread = "quorum_fence"
-once = "state:rsv_qlog"
+once = "reserve.quorum_log"
 [evt_reserveQuorum_fenced.fields]
 server = "server"
 yes = "int"
@@ -1835,11 +2405,12 @@ voters = "int"
 since = "moment"
 
 [evt_reserveQuorum_take_blocked]
+owner = "agent.reserve"
 variants = ["manual_dns"]
 audience = ["admin"]
 urgency = "critical"
 ttl = "none"
-once = "state:rsv_view"
+once = "reserve.take_blocked"
 escalate = "mail:15m"
 [evt_reserveQuorum_take_blocked.fields]
 peer = "server"
@@ -1852,23 +2423,24 @@ linked = "bool"
 me = "Сервер 1"
 
 [evt_reserveQuorum_tie]
+owner = "agent.reserve"
 variants = ["candidate", "leader"]
 audience = ["admin", "peer_admin"]
 urgency = "critical"
 ttl = "none"
 thread = "quorum_tie"
-once = "state:rsv_qlog"
+once = "reserve.quorum_log"
 escalate = "mail:15m"
 actions = ["open:reserve", "do:enter_code", "do:move"]
 [evt_reserveQuorum_tie.fields]
 peer = "server"
 since = "moment"
-see = "list<str>"
-no = "list<str>"
+see = "list<str>"                       # узлы кворума («a», «b12»), которые видят
+no = "list<str>"                        # и которые не видят
 online = "int?"
 flow = "bool?"
 info_at = "moment?"
-info_by = "str?"
+info_by = "str?"                        # узел, чья справка
 [evt_reserveQuorum_tie.variant.candidate]
 fields = { peer_told = "bool" }
 [evt_reserveQuorum_tie.variant.leader]
@@ -1878,89 +2450,112 @@ fields = { me = "server" }
 me = "Сервер 1"
 
 [evt_reserveQuorum_tie_over]
+owner = "agent.reserve"
 variants = ["moved", "stayed", "fenced"]
 audience = ["admin", "peer_admin"]
 urgency = "critical"
 ttl = "24h"
 thread = "quorum_tie"
 clears = true
-once = "state:rsv_qlog"
+once = "reserve.quorum_log"
 [evt_reserveQuorum_tie_over.fields]
 server = "server"
 yes = "int"
 voters = "int"
-mine = "bool?"                      # сервер говорит о себе (ничья лидера): «переехали», а не «переехали сюда»
+mine = "bool?"                          # сервер говорит о себе (ничья лидера): «переехали», а не «переехали сюда»
 [evt_reserveQuorum_tie_over.sample]
 mine = false
 
 [evt_reserveQuorum_unfenced]
+owner = "agent.reserve"
 audience = ["admin"]
 urgency = "silent"
 ttl = "24h"
 thread = "quorum_fence"
 clears = true
-once = "state:rsv_qlog"
+once = "reserve.quorum_log"
 [evt_reserveQuorum_unfenced.fields]
 server = "server"
 yes = "int"
 voters = "int"
 
-# ── reserveJournal ──────────────────────────────────────────────────────────────
-
 [evt_reserveJournal_follow_ok]
+owner = "agent.reserve"
 audience = ["admin"]
 urgency = "silent"
 thread = "journal_follow"
 clears = true
-once = "state:rsv_follow"
+once = "reserve.follow"
 [evt_reserveJournal_follow_ok.fields]
 peer = "server"
 
 [evt_reserveJournal_follow_stalled]
+owner = "agent.reserve"
 audience = ["admin"]
 urgency = "silent"
 ttl = "none"
 thread = "journal_follow"
-once = "state:rsv_follow"
+once = "reserve.follow"
 [evt_reserveJournal_follow_stalled.fields]
 peer = "server"
 at = "moment?"
-reason = "reason_code"
+reason = "reason_code"                  # res.model.FollowWhy
 [evt_reserveJournal_follow_stalled.sample]
 reason = "lag"
 
 [evt_reserveJournal_keep_write_failed]
+owner = "agent.reserve"
 variants = ["no_space", "io"]
 audience = ["admin"]
 ttl = "24h"
 [evt_reserveJournal_keep_write_failed.fields]
 peer = "server"
-reason = "str"
+os = "os_text?"
 
 [evt_reserveJournal_open_gap]
+owner = "agent.reserve"
 audience = ["admin"]
 ttl = "none"
-once = "state:rsv_in"
+once = "reserve.in_episode"
 [evt_reserveJournal_open_gap.fields]
 peer = "server"
 gap = "int"
 lost = "int"
 
 [evt_reserveJournal_own_changes_lost]
+owner = "agent.reserve"
 audience = ["admin"]
 urgency = "silent"
 ttl = "none"
-once = "state:rsv_jrn_out"              # раз на расхождение: отметка — номер, до которого события есть у резерва
+once = "reserve.jrn_out"                # раз на расхождение: отметка — номер, до которого события есть у резерва
 [evt_reserveJournal_own_changes_lost.fields]
 peer = "server"
 lost = "int"
 
+# резерв был открыт аварийным кодом — решения бывшей основы не раньше этого момента (`since`) при
+# восстановлении связи отброшены целиком, действует записанное резервом. Выпускает сервер,
+# державший гостевой экземпляр, по `st.jrn.mine.dropped` второй стороны: один раз на эпоху гостя; получатели —
+# его администратор и администратор второго сервера (того, чьи решения отброшены). `peer` — имя бывшей основы
+[evt_reserveJournal_primary_dropped]
+owner = "agent.reserve"
+audience = ["admin", "peer_admin"]
+urgency = "silent"
+ttl = "none"
+once = "reserve.primary_dropped"
+[evt_reserveJournal_primary_dropped.fields]
+peer = "server"
+since = "moment"
+dropped = "int"
+[evt_reserveJournal_primary_dropped.sample]
+dropped = 3
+
 [evt_reserveJournal_tail_moved]
+owner = "agent.reserve"
 variants = ["crash", "c9", "self", "rearm", "open"]
 audience = ["admin"]
 urgency = "silent"
 ttl = "none"
-once = "state:rsv_tail_moved"
+once = "reserve.tail_moved"
 after_ack = "reserve.own_moved_done"
 [evt_reserveJournal_tail_moved.fields]
 peer = "server"
@@ -1969,12 +2564,14 @@ mid = "str?"                            # отметка переноса, ко�
 [evt_reserveJournal_tail_moved.variant.c9]
 fields = { unmoved = "int?" }
 
+# строки — составным видом `tail_row` (первые 10), весь список снимком кладёт бот по `total`
 [evt_reserveJournal_tail_replaced]
+owner = "agent.reserve"
 variants = ["crash", "c9", "self", "rearm", "open"]
 audience = ["admin"]
 urgency = "silent"
 ttl = "none"
-once = "state:rsv_tail_moved"
+once = "reserve.tail_moved"
 actions = ["open:tail_list"]
 after_ack = "reserve.own_moved_done"
 [evt_reserveJournal_tail_replaced.fields]
@@ -1982,58 +2579,65 @@ peer = "server"
 moved = "int"
 replaced = "int"
 total = "int"
-rows = "list<marked>"
-snap = "str?"                           # ключ снимка всего списка (место записало его в хранилище бота): хвост — ссылкой
-more = "int?"                           # сколько записей за показанными строками — подпись ссылки на снимок
-mid = "str?"                            # отметка своего переноса, которую снимает доставка; нет — снимать нечего
+rows = "list<tail_row>"
+more = "int?"                           # сколько записей за показанными строками
+mid = "str?"
 [evt_reserveJournal_tail_replaced.variant.c9]
 fields = { unmoved = "int?" }
+[evt_reserveJournal_tail_replaced.sample]
+rows = []
 
 [evt_reserveJournal_tail_self_failed]
+owner = "agent.reserve"
 audience = ["admin"]
 ttl = "24h"
 [evt_reserveJournal_tail_self_failed.fields]
 peer = "server"
-reason = "str"
+os = "os_text?"
 
 [evt_reserveJournal_wait_dropped]
+owner = "agent.reserve"
 audience = ["admin"]
 ttl = "24h"
 [evt_reserveJournal_wait_dropped.fields]
 peer = "server"
 
-# ── channel ─────────────────────────────────────────────────────────────────────
-
 [evt_channel_at_primary]
+owner = "agent.reserve"
 audience = ["admin"]
 urgency = "critical"
 ttl = "24h"
-once = "state:rsv_in"
+once = "reserve.in_episode"
 escalate = "mail:15m"
 [evt_channel_at_primary.fields]
 peer = "server"
 
 [evt_channel_foreign_owner]
+owner = "agent.reserve"
 audience = ["admin"]
 urgency = "critical"
 ttl = "none"
-once = "state:rsv_in"
+once = "reserve.in_episode"
 escalate = "mail:15m"
 [evt_channel_foreign_owner.fields]
 peer = "server"
 
 [evt_channel_guest_not_answering]
+owner = "agent.reserve"
 audience = ["admin"]
 urgency = "critical"
 ttl = "none"
 thread = "channel_guest"
-once = "state:rsv_in"
+once = "reserve.in_episode"
 escalate = "mail:15m"
 [evt_channel_guest_not_answering.fields]
 peer = "server"
-reason = "str"
+reason = "reason_code"                  # MoveFail (`Inbound.tg_wait`)
+[evt_channel_guest_not_answering.sample]
+reason = "replica_put"
 
 [evt_channel_guest_webhook_restored]
+owner = "agent.reserve"
 audience = ["admin"]
 ttl = "24h"
 thread = "channel_guest_webhook"
@@ -2042,39 +2646,44 @@ clears = true
 peer = "server"
 
 [evt_channel_guest_webhook_stalled]
+owner = "agent.reserve"
 audience = ["admin"]
 ttl = "none"
 thread = "channel_guest_webhook"
 [evt_channel_guest_webhook_stalled.fields]
 peer = "server"
 since = "moment"
-reason = "str"
+os = "os_text?"
 
 [evt_channel_handed]
+owner = "agent.reserve"
 audience = ["admin"]
 ttl = "24h"
 thread = "channel_pult"
 clears = true
-once = "state:rsv_out"
+once = "reserve.out_episode"
 [evt_channel_handed.fields]
 peer = "server"
 
 [evt_channel_pool_core_lost]
+owner = "agent.channels.telegram"
 audience = ["admin"]
 urgency = "silent"
 ttl = "24h"
 [evt_channel_pool_core_lost.fields]
-prefix = "str"
+prefix = "net"
 [evt_channel_pool_core_lost.sample]
 prefix = "203.0.113.0/24"
 
 [evt_channel_pool_ok]
+owner = "agent.channels.telegram"
 audience = ["admin"]
 urgency = "silent"
 thread = "channel_pool"
 clears = true
 
 [evt_channel_pool_stale]
+owner = "agent.channels.telegram"
 audience = ["admin"]
 urgency = "silent"
 ttl = "none"
@@ -2083,57 +2692,86 @@ thread = "channel_pool"
 since = "moment?"
 
 [evt_channel_reserve_hold_removed]
+owner = "agent.reserve"
 audience = ["admin"]
 ttl = "none"
 [evt_channel_reserve_hold_removed.fields]
 peer = "server"
 
 [evt_channel_take_stuck]
+owner = "agent.reserve"
 audience = ["admin"]
 urgency = "critical"
 ttl = "24h"
-once = "state:rsv_out"
+once = "reserve.out_episode"
 escalate = "mail:15m"
 [evt_channel_take_stuck.fields]
 peer = "server"
 
 [evt_channel_taken]
+owner = "agent.reserve"
 audience = ["admin"]
 urgency = "critical"
 ttl = "none"
 thread = "channel_pult"
-once = "state:rsv_out"
+once = "reserve.out_episode"
 escalate = "mail:15m"
 [evt_channel_taken.fields]
 peer = "server"
 after = "duration"
 
 [evt_channel_webhook_restored]
+owner = "agent.reserve"
 audience = ["admin"]
 urgency = "silent"
 thread = "channel_webhook"
 clears = true
-once = "state:rsv_in"
+once = "reserve.in_episode"
 [evt_channel_webhook_restored.fields]
 peer = "server"
 
 [evt_channel_webhook_stalled]
+owner = "agent.reserve"
 audience = ["admin"]
 urgency = "silent"
 ttl = "none"
 thread = "channel_webhook"
-once = "state:rsv_in"
+once = "reserve.in_episode"
 [evt_channel_webhook_stalled.fields]
 peer = "server"
 since = "moment"
-reason = "str"
+os = "os_text?"
 port = "int"
 [evt_channel_webhook_stalled.sample]
 port = 8443
 
-# ── health ──────────────────────────────────────────────────────────────────────
+# выпускает `health` в сборке шлюза: слова шлюза — без порога, действие «после доставки» — своё
+[evt_health_gateway_load_high]
+owner = "agent.health"
+variants = ["cpu", "ram", "disk"]
+audience = ["admin"]
+urgency = "critical"
+ttl = "none"
+thread = "health_gateway_load:{variant}"
+escalate = "mail:15m"
+mail_now = true
+after_ack = "health.resource_armed"
+[evt_health_gateway_load_high.fields]
+value = "int"
+[evt_health_gateway_load_high.sample]
+value = 92
+
+[evt_health_gateway_load_recovered]
+owner = "agent.health"
+variants = ["cpu", "ram", "disk"]
+audience = ["admin"]
+ttl = "24h"
+thread = "health_gateway_load:{variant}"
+clears = true
+after_ack = "health.resource_disarmed"
 
 [evt_health_host_rebooted]
+owner = "agent.health"
 variants = ["server", "gateway"]
 audience = ["admin"]
 ttl = "24h"
@@ -2141,61 +2779,71 @@ ttl = "24h"
 host = "str"
 
 [evt_health_kernel_module_missing]
+owner = "agent.gw.mon"
 audience = ["admin"]
 urgency = "critical"
 ttl = "none"
 thread = "health_kernels"
 escalate = "mail:15m"
-after_ack = "gw.streak_armed"
+after_ack = "gw.mon.streak_armed"
 [evt_health_kernel_module_missing.fields]
-kernels = "list<str>"
+kernels = "list<str>"                   # имена ядер без модуля — данные хоста
 
 [evt_health_kernel_module_restored]
+owner = "agent.gw.mon"
 audience = ["admin"]
 ttl = "24h"
 thread = "health_kernels"
 clears = true
-after_ack = "gw.streak_disarmed"
+after_ack = "gw.mon.streak_disarmed"
 
 [evt_health_overheat]
+owner = "agent.gw.mon"
 audience = ["admin"]
 urgency = "critical"
 ttl = "none"
 thread = "health_temp"
 escalate = "mail:15m"
 mail_now = true
-after_ack = "gw.streak_armed"
+after_ack = "gw.mon.streak_armed"
 [evt_health_overheat.fields]
 temperature = "int"
 [evt_health_overheat.sample]
 temperature = 82
 
 [evt_health_overheat_cleared]
+owner = "agent.gw.mon"
 audience = ["admin"]
 ttl = "24h"
 thread = "health_temp"
 clears = true
-after_ack = "gw.streak_disarmed"
+after_ack = "gw.mon.streak_disarmed"
 
 [evt_health_power_low]
+owner = "agent.gw.mon"
 audience = ["admin"]
 urgency = "critical"
 ttl = "none"
 thread = "health_power"
 escalate = "mail:15m"
 mail_now = true
-after_ack = "gw.streak_armed"
+after_ack = "gw.mon.streak_armed"
 [evt_health_power_low.fields]
-flags = "list<str>"
+flags = "list<reason_code>"             # gw.mon.model.ThrottleCode
 
 [evt_health_power_restored]
+owner = "agent.gw.mon"
 audience = ["admin"]
 ttl = "24h"
 thread = "health_power"
 clears = true
-after_ack = "gw.streak_disarmed"
+after_ack = "gw.mon.streak_disarmed"
 
+# Действия после доставки `health.resource_armed` / `_disarmed` — `Ack.eager` (`ACKS` модуля): у
+# установки без своего канала к администратору (шлюз без бота) — при выпуске, иначе тревога выпускалась бы каждым
+# тактом; повтор безвреден (отметка серии ставится и снимается)
 [evt_health_resource_high]
+owner = "agent.health"
 variants = ["cpu", "ram", "disk"]
 audience = ["admin"]
 urgency = "critical"
@@ -2214,6 +2862,7 @@ threshold = 80
 streak = 5
 
 [evt_health_resource_recovered]
+owner = "agent.health"
 variants = ["cpu", "ram", "disk"]
 audience = ["admin"]
 ttl = "24h"
@@ -2227,45 +2876,26 @@ threshold = "int"
 value = 41
 threshold = 80
 
-[evt_health_gateway_load_high]
-variants = ["cpu", "ram", "disk"]
-audience = ["admin"]
-urgency = "critical"
-ttl = "none"
-thread = "health_gateway_load:{variant}"
-escalate = "mail:15m"
-mail_now = true
-after_ack = "gw.streak_armed"
-[evt_health_gateway_load_high.fields]
-value = "int"
-[evt_health_gateway_load_high.sample]
-value = 92
-
-[evt_health_gateway_load_recovered]
-variants = ["cpu", "ram", "disk"]
-audience = ["admin"]
-ttl = "24h"
-thread = "health_gateway_load:{variant}"
-clears = true
-after_ack = "gw.streak_disarmed"
-
+# выпуск — сбор замечаний ядра `kernel/starts.remarks` (закрытое исключение сторожа), порядок строк — `rank`
 [evt_health_startup_remarks]
+owner = "agent.kernel"
 audience = ["admin"]
 ttl = "24h"
 [evt_health_startup_remarks.fields]
-remarks = "list<marked>"
-
-# ── service ─────────────────────────────────────────────────────────────────────
+remarks = "list<remark>"
 
 [evt_service_action_log_trimmed]
+owner = "agent.kernel"
 audience = ["admin"]
 urgency = "silent"
 ttl = "24h"
 [evt_service_action_log_trimmed.fields]
 removed = "int"
-since = "str"
+since = "moment"
 
+# письмо о смене доступа — `mail_always` вариантов `added`, `replaced` (одно письмо на выпуск; ящика нет — письма нет)
 [evt_service_admin_access_changed]
+owner = "agent.identity"
 variants = ["first", "added", "replaced", "dropped"]
 audience = ["admin"]
 urgency = "critical"
@@ -2273,11 +2903,221 @@ ttl = "none"
 escalate = "mail:15m"
 mail_now = true
 [evt_service_admin_access_changed.fields]
-account = "participant?"
-account_name = "str?"
-account_handle = "str?"
-account_tg = "int?"
-[evt_service_admin_access_changed.sample]
-account_name = "Проба"
-account_handle = "example_admin"
+account = "binding"                     # аккаунт, предъявивший код администратора
+[evt_service_admin_access_changed.variant.added]
+mail_always = true
+[evt_service_admin_access_changed.variant.replaced]
+mail_always = true
 
+# значение в файле настроек не принято (правка руками вне правил ключа, незнакомый ключ, файл не разобран) —
+# ключ работает на прежнем принятом значении процесса (`edit`), при старте — на умолчании объявления (`start`);
+# запуск не срывается, файл не переписывается. Выпуск — модуль `settings`: сверка при старте и
+# после подхваченной правки, одно событие на сверку со всеми строками; новое вытесняет ждущее (нить)
+[evt_service_settings_refused]
+owner = "agent.settings"
+variants = ["start", "edit"]
+audience = ["admin"]
+ttl = "none"
+thread = "settings_refused"
+[evt_service_settings_refused.fields]
+items = "list<setting_flaw>"
+[evt_service_settings_refused.sample]
+items = [{ file = "agent/updates.yaml", key = "updates.poll_hour", why = "range", value = "25" }]
+
+# возврат не начат (снимок испорчен, у шлюза снимка нет) или сервер не вернулся (5.0.0 поставлена обратно)
+[evt_upgrade42_back]
+owner = "upgrade42"
+variants = ["server_snap", "gw_snap", "gw_none", "server_failed"]
+audience = ["admin"]
+ttl = "none"
+[evt_upgrade42_back.fields]
+run = "str"
+tag = "version"
+from = "version"
+manual = "bool?"                         # просил `awg-bot rollback` (иначе — возврат после неудачи хода)
+slot = "slot?"                           # чей снимок (gw_snap, gw_none)
+part = "reason_code?"                    # upgrade42.model.SnapPart — что испорчено
+failed = "slot?"                         # отказавший шлюз хода (он остаётся на 4.2.x голой карточкой)
+step = "reason_code?"                    # server_failed: шаг возврата R3…R9
+os = "os_text?"
+[evt_upgrade42_back.sample]
+run = "a1b2c3d4"
+tag = "5.0.0"
+from = "4.2.0"
+part = "data"
+
+# суточная проверка: снимок данных сервера испорчен — вернуть всех на 4.2.x больше нельзя; один раз на часть
+[evt_upgrade42_broken]
+owner = "upgrade42"
+audience = ["admin"]
+ttl = "none"
+dedup = "{run}:{part}"
+[evt_upgrade42_broken.fields]
+run = "str"
+from = "version"
+part = "reason_code"                     # upgrade42.model.SnapPart
+[evt_upgrade42_broken.sample]
+run = "a1b2c3d4"
+from = "4.2.0"
+part = "data"
+
+# итог успеха — отдельным сообщением; голые шлюзы, незнакомые ключи настроек, сужение входа по SSH из туннеля —
+# строками итога (не отдельными сообщениями)
+[evt_upgrade42_done]
+owner = "upgrade42"
+audience = ["admin"]
+ttl = "none"
+[evt_upgrade42_done.fields]
+run = "str"
+tag = "version"
+from = "version"
+gateways = "list<slot>"                  # обновлённые участники
+bare = "list<u42_bare>"
+unknown = "int?"                         # незнакомых ключей настроек 4.2.x в `agent/unknown-4.2.yaml`
+ssh_narrowed = "bool?"                   # фильтр 4.2.x был выключен и прежних ворот SSH не было
+copy_at = "moment"                       # имя файла копии 4.2.x — по этому моменту (UTC)
+keep_until = "moment"                    # до какого момента `sudo awg-bot rollback`
+[evt_upgrade42_done.sample]
+run = "a1b2c3d4"
+tag = "5.0.0"
+from = "4.2.0"
+unknown = 1
+
+# срок возврата вышел — снимки данных стёрты; после доставки журнал хода прочь
+[evt_upgrade42_erased]
+owner = "upgrade42"
+audience = ["admin"]
+urgency = "silent"
+ttl = "7d"
+after_ack = "upgrade42.erased_told"
+after_fail = "upgrade42.erased_told"
+[evt_upgrade42_erased.fields]
+run = "str"
+from = "version"
+[evt_upgrade42_erased.sample]
+run = "a1b2c3d4"
+from = "4.2.0"
+
+# неудача хода: всегда ровно один шлюз (участники идут по одному, первая ошибка сворачивает ход)
+[evt_upgrade42_failed]
+owner = "upgrade42"
+audience = ["admin"]
+ttl = "none"
+[evt_upgrade42_failed.fields]
+run = "str"
+tag = "version"
+from = "version"
+slot = "slot"
+reason = "reason_code"                   # upgrade42.model.MemberWhy
+pre = "reason_code?"                     # upgrade42.model.PreWhy — уточнение `gw_pre`
+step = "reason_code?"                    # upgrade42.model.StepWhy — уточнение `gw_step`
+os = "os_text?"                          # ответ шлюза как есть
+[evt_upgrade42_failed.sample]
+run = "a1b2c3d4"
+tag = "5.0.0"
+from = "4.2.0"
+reason = "gw_digest"
+
+# одиночное обновление шлюза (кнопка карточки, команда на его хосте) и самовозврат без подтверждения
+[evt_upgrade42_gateway]
+owner = "upgrade42"
+variants = ["updated", "failed", "self_returned"]
+audience = ["admin"]
+urgency = "silent"
+ttl = "24h"
+dedup = "{slot}:{run}:{variant}"
+[evt_upgrade42_gateway.fields]
+slot = "slot"
+run = "str"
+tag = "version"
+from = "version"
+reason = "reason_code?"                  # failed: upgrade42.model.MemberWhy
+pre = "reason_code?"
+step = "reason_code?"
+os = "os_text?"
+[evt_upgrade42_gateway.sample]
+run = "c3d4e5f6"
+tag = "5.0.0"
+from = "4.2.0"
+
+# приглашение резерва, отменённое обновлением (S1a): один раз, при старте хода, до живого сообщения
+[evt_upgrade42_invite]
+owner = "upgrade42"
+variants = ["told", "silent", "acceptor"]
+audience = ["admin"]
+urgency = "silent"
+ttl = "7d"
+once = "upgrade42.invite_told"
+[evt_upgrade42_invite.fields]
+peer = "server"
+expires = "moment?"
+[evt_upgrade42_invite.sample]
+peer = "Запасной"
+
+# живое сообщение хода на сервере 5.0.0 (сообщение хода 4.2.0 замирает на шаге сервера); без звука
+[evt_upgrade42_progress]
+owner = "upgrade42"
+variants = ["running", "returning", "done"]
+audience = ["admin"]
+urgency = "silent"
+ttl = "none"
+live = "u42:{run}"
+[evt_upgrade42_progress.fields]
+run = "str"
+tag = "version"
+from = "version"
+server = "reason_code"                   # up | returning | returned (строка сервера)
+members = "list<u42_member>"
+bare = "list<u42_bare>"
+[evt_upgrade42_progress.variant.done]
+live_end = true
+[evt_upgrade42_progress.sample]
+run = "a1b2c3d4"
+tag = "5.0.0"
+from = "4.2.0"
+server = "up"
+
+# итог перед возвратом сервера: доставлен (или доставить нельзя) — сервер возвращается
+[evt_upgrade42_returning]
+owner = "upgrade42"
+audience = ["admin"]
+ttl = "none"
+after_ack = "upgrade42.back_told"
+after_fail = "upgrade42.back_told"
+[evt_upgrade42_returning.fields]
+run = "str"
+from = "version"
+returned = "list<slot>"
+unreturned = "list<slot>"                # не подтвердили возврат — вернутся сами, увидев сервер 4.2.x
+[evt_upgrade42_returning.sample]
+run = "a1b2c3d4"
+from = "4.2.0"
+
+# путь бота шлюза к Telegram сменился (обход через резерв включён или снят) — бот пересоздаёт сессию Bot API
+[sig_gateway_tg_path]
+owner = "agent.gw.reserve"
+[sig_gateway_tg_path.fields]
+via = "bool"
+
+# ответ `access.whoami`, который клиенты помнят, устарел (у `actor`; без поля — у любого); выпускает
+# `access.changed` в транзакции записавшего — привязки и роли, участник профиля, держатель устройства
+[sig_access_changed]
+owner = "agent.access"
+[sig_access_changed.fields]
+actor = "actor?"
+
+# сменился ответ `reserve.gate` — бот сбрасывает память входа
+[sig_reserve_gate_changed]
+owner = "agent.reserve"
+[sig_reserve_gate_changed.fields]
+
+# настройки установки изменились (запись операцией `settings.set`/`kept_put` или правка файла руками) —
+# интерфейс перечитывает пояс показа и настройки показа
+[sig_settings_changed]
+owner = "agent.settings"
+[sig_settings_changed.fields]
+keys = "list<str>"
+
+# желаемое Telegram изменилось — интерфейс перечитывает `channels.telegram.want()`
+[sig_telegram_want_changed]
+owner = "agent.channels.telegram"

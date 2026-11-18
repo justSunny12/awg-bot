@@ -1,0 +1,232 @@
+"""model.py — типы договора gw.host: обвязка шлюза (юнит, таблица `awg_gw_guard`, линк, аплинк, замок применения).
+
+Модуль цельный с закрытыми подпакетами: у линка, аплинка и таблицы один скрипт обвязки, один юнит и один замок
+применения (его же берут транзакции env+link и аплинка). «Ничего не тронуто»
+(юнит ещё запускается, идёт применение, обвязка у службы хоста занята) — отказ операции `busy{why}`;
+«исполнитель запускался» — значение исхода. Вывод скриптов агент не разбирает: коды
+приходят в `core.model.Ran` (`how`, `why`, `warns`), текст системы — полем `SysText`.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Annotated, Final, Literal
+
+from awgbot.agent.gw.mon.model import Check, Token
+from awgbot.agent.settings.model import Limits, Setting
+from awgbot.agent.wire.gwchan.doc import EnvKey
+from awgbot.proto.types import Addr4, Bytes, IfAddr4, IfName, Max, Moment, Net4, Port, Seconds, SysText, WgKey
+
+Handshake = Literal["fresh", "stale", "never", "absent", "unknown"]   # absent — интерфейса нет; unknown — хост не ответил
+
+
+@dataclass(frozen=True)
+class Link:
+    """Линк до сервера по последнему такту: поднят ли, жив ли (рукопожатие не старше `app.gateway.handshake_max_age`
+    — одно правило для монитора, поиска ключей и «несёт трафик»), рукопожатие, счётчики, свой адрес линка в ядре
+    (по нему канал находит адрес сервера в /30 — `wire.gwchan.link.link_hosts`), адрес второй стороны в ядре при
+    свежем рукопожатии (не старше `common.srvaddr.FRESH_S` — поле `srv_ep` снимка), счёт месяца."""
+    up: bool
+    alive: bool
+    handshake: Handshake
+    age: Seconds | None
+    rx: Bytes
+    tx: Bytes
+    addr: IfAddr4 | None
+    peer: Addr4 | None
+    month: Annotated[str, Max(7)]                # «ГГГГ-ММ» месяца счёта
+    month_rx: Bytes
+    month_tx: Bytes
+    at: Moment
+
+
+@dataclass(frozen=True)
+class LinkPeer:
+    """Пир линка в ядре сейчас: ключ, адрес и порт второй стороны (ядро не знает — `None`), момент последнего
+    рукопожатия (не было — `None`)."""
+    pub: WgKey
+    addr: Addr4 | None
+    port: Port | None
+    handshake: Moment | None
+
+
+@dataclass(frozen=True)
+class Uplink:
+    """Аплинк: интерфейс (нет — `None`), рукопожатие, хост Endpoint из конфига и адрес ли он, отпечаток ключа
+    устройства, стоят ли политика «Telegram → аплинк» и маскарад (`None` — не узнать)."""
+    iface: IfName | None
+    handshake: Handshake
+    age: Seconds | None
+    endpoint: Token
+    endpoint_is_ip: bool
+    device: Annotated[str, Max(8)]
+    rule: bool | None
+    route: bool | None
+
+
+Mark = Literal["unmarked", "confirmed", "foreign", "unconfirmed", "unknown"]   # помечен ли шлюз у сервера
+UnitState = Literal["active", "activating", "inactive", "failed", "unknown"]
+
+
+@dataclass(frozen=True)
+class Plumbing:
+    """Юнит обвязки и итог последнего прогона скрипта (`link.gw_state`): состояние юнита, включён ли автозапуск
+    (`None` — не узнать), пометка, адрес шлюза в локальной сети, роутер, итог записан прогоном нынешнего образца
+    (есть строка роутера), стоит ли юнит."""
+    unit: UnitState
+    enabled: bool | None
+    mark: Mark
+    lan_addr: Addr4 | None
+    router: Addr4 | None
+    current: bool
+    installed: bool
+
+
+@dataclass(frozen=True)
+class Env:
+    """Строки юнита обвязки, которые читают соседи (всё — по юниту, не по памяти агента)."""
+    client_subnet: Net4 | None
+    link_if: IfName | None
+    admin_ips: tuple[Addr4, ...]
+    lan_mode: bool
+    lan_subnets: tuple[Net4, ...]
+    peer_lan_nets: tuple[Net4, ...]
+    resolver: Addr4 | None
+    channel_port: Port | None
+
+
+@dataclass(frozen=True)
+class NamedSet:
+    name: Token
+    items: tuple[Token, ...]
+
+
+@dataclass(frozen=True)
+class Table:
+    """Таблица `awg_gw_guard` одним чтением (`fw.gw_table`): есть ли, цепочки, наборы, интерфейсы маскарада, адреса
+    маскарада к роутеру, порты SSH в правилах, стоит ли переход на `ssh_in`."""
+    present: bool
+    chains: tuple[Token, ...]
+    sets: tuple[NamedSet, ...]
+    masq_ifaces: tuple[IfName, ...]
+    router_masq: tuple[Addr4, ...]
+    ssh_ports: tuple[Port, ...]
+    ssh_filter: bool
+
+
+@dataclass(frozen=True)
+class Stale:
+    """Что такт увидел разошедшимся и что лечит `heal`."""
+    tg_missing: tuple[Net4, ...] = ()
+    client_masq: bool = False
+    router_masq: bool = False
+
+
+@dataclass(frozen=True)
+class Probe:
+    """Живой обход обвязки одного такта: линк, аплинк, таблица (нет или не прочиталась — `None`), юнит, проверки
+    обвязки и что разошлось. Таблицу такт отдаёт дальше (`gw.sshaccess`, `gw.lan`) — второго чтения нет."""
+    link: Link
+    uplink: Uplink
+    table: Table | None
+    plumbing: Plumbing
+    checks: tuple[Check, ...]
+    stale: Stale
+
+
+ReassertWhy = Literal["repair", "tg_ranges", "client_masq", "router_masq", "ssh_port", "ssh_filter", "keep_fw",
+                      "first_uplink", "own_lists", "peer_services"]
+ReassertState = Literal["done", "throttled", "timeout", "failed"]
+
+
+@dataclass(frozen=True)
+class Healed:
+    """Что вылечено: части политики аплинка и по каким поводам перевыставлена обвязка."""
+    policy: tuple[Literal["rule", "route"], ...] = ()
+    reasserted: tuple[ReassertWhy, ...] = ()
+
+
+@dataclass(frozen=True)
+class Reasserted:
+    """Исход перевыставления обвязки. `timeout` — юнит ещё работает (своё не откатывать); `throttled` — рано (чаще
+    раза в 10 минут поводом такта не перевыставляем), ничего не тронуто; `failed` — скрипт отказал (`why` — код
+    причины обвязки из `Ran.why`, `detail` — текст системы)."""
+    state: ReassertState
+    why: Annotated[str, Max(32)] = ""
+    detail: SysText = ""
+
+
+ApplyHow = Literal["unchanged", "syncconf", "restarted"]
+# внутренние коды применения; на провод (`cfg_ack.failed`) — кодами `wire.gwchan.reasons.CfgWhy`
+ApplyWhy = Literal["", "still_applying", "unit_write", "link_write", "link_refused", "no_handshake", "reassert"]
+
+
+@dataclass(frozen=True)
+class Applied:
+    """Итог транзакции env + link (и постановки конфига линка). `retry` — юнит ещё применяет (`still_applying`):
+    доработает сам, сервер пришлёт документ снова; `failed` — откат исполнен."""
+    state: Literal["ok", "retry", "failed"]
+    changed: tuple[EnvKey | Literal["link"], ...]
+    how: ApplyHow | None
+    why: ApplyWhy = ""
+    detail: SysText = ""
+
+
+UplinkState = Literal["applied", "refused", "reverted", "revert_failed", "revert_pending"]
+
+
+@dataclass(frozen=True)
+class UplinkPut:
+    """Итог транзакции аплинка: `refused` — скрипт не принял, ничего не тронуто; `reverted` — не поднялся, прежний на
+    месте; `revert_failed` — и прежний не вернулся (`back_why`, `back_detail`); `revert_pending` — откат отложен
+    (служба хоста занята), его доведёт `uplink_recover`. `why` — код причины обвязки из `Ran.why`."""
+    state: UplinkState
+    why: Annotated[str, Max(32)] = ""
+    detail: SysText = ""
+    back_why: Annotated[str, Max(32)] = ""
+    back_detail: SysText = ""
+
+
+@dataclass(frozen=True)
+class Recovered:
+    """Откат транзакции аплинка, прерванной перезапуском агента или отложенной: вернулся ли прежний."""
+    ok: bool
+    interrupted: bool
+    back_detail: SysText = ""
+
+
+FollowState = Literal["fresh", "same", "set", "skip"]
+SkipWhy = Literal["", "no_uplink", "ip", "name", "unresolved", "pinned", "not_expected", "set_failed"]
+
+
+@dataclass(frozen=True)
+class Followed:
+    state: FollowState
+    why: SkipWhy = ""
+
+
+# ── отказы ───────────────────────────────────────────────────────────────────
+# `busy{why}` — ничего не тронуто
+APPLYING: Final = "applying"                     # идёт применение (документ, транзакция аплинка, перевыставление)
+ACTIVATING: Final = "activating"                 # юнит обвязки ещё запускается
+# `failed{why}`
+NOT_INSTALLED: Final = "not_installed"           # обвязки на хосте нет (юнит не стоит)
+NO_PEER: Final = "no_peer"                       # пира линка в ядре нет или их не один
+
+# ── сроки ────────────────────────────────────────────────────────────────────
+REASSERT_GAP_S: Final = 600                      # перевыставление поводом такта — не чаще
+LINK_PROBE_S: Final = 90                         # проба рукопожатия после перезапуска линка
+UNIT_WAIT_S: Final = 300                         # долго идущий юнит обвязки — ждём
+UPLINK_PROBE_S: Final = 60                       # проба аплинка в транзакции
+UPLINK_STALE_S: Final = 180                      # рукопожатие аплинка старше — имя Endpoint разрешается заново
+INSTALL_WAIT_S: Final = 900                      # полная обвязка после сопряжения (задание `gwjoin`)
+
+# ── настройки ────────────────────────────────────────────────────────────────
+HANDSHAKE_MAX_AGE: Final = Setting("app.gateway.handshake_max_age", 300, Limits("int", 60, 86400, unit="s"),
+                                   "agent/gateways.yaml", screen=True, keep=True)
+SETTINGS: Final = (HANDSHAKE_MAX_AGE,)
+
+__all__ = ["ACTIVATING", "APPLYING", "Applied", "ApplyHow", "ApplyWhy", "Env", "FollowState", "Followed",
+           "HANDSHAKE_MAX_AGE", "Handshake", "Healed", "INSTALL_WAIT_S", "LINK_PROBE_S", "Link", "LinkPeer", "Mark",
+           "NOT_INSTALLED", "NO_PEER", "NamedSet", "Plumbing", "Probe", "REASSERT_GAP_S", "ReassertState",
+           "ReassertWhy", "Reasserted", "Recovered", "SETTINGS", "SkipWhy", "Stale", "Table", "UNIT_WAIT_S",
+           "UPLINK_PROBE_S", "UPLINK_STALE_S", "UnitState", "Uplink", "UplinkPut", "UplinkState"]

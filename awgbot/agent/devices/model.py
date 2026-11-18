@@ -1,78 +1,73 @@
-"""model.py — типы договора модуля devices.
+"""model.py — типы договора модуля devices: запись устройства, выдача адреса, передача, пара переезда.
 
-Устройство — пир ядра и запись о нём: чьё, как названо, какой у него адрес.
-Владелец — профиль, которому принадлежит место, подписка и трафик; держатель —
-профиль, которому устройство передано в управление (кодом передачи). В окне
-переезда на новый интерфейс у устройства есть двойник: вторая запись и второй
-пир; человеку показывается одна.
+Пир, которого сервер не заводил (карантин сверки пиров), лежит на служебном профиле («Устройства без
+пользователя») с признаком `foreign` и пустым именем; первое устройство администратора (выдаётся один
+раз — в терминале установщиком или в боте после кода администратора) — тоже с пустым именем. Слова по умолчанию («Неизвестный пир <адрес>», имя первого устройства) подставляет
+показ (`render`): русских имён в данных агента нет.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Annotated, Final
+from typing import Annotated, Final, Literal
 
 from awgbot.agent.access.model import DeviceId, ProfileId
-from awgbot.agent.blocks.model import Reason
-from awgbot.agent.identity.model import BindingRef, Issued
-from awgbot.proto.types import Addr4, IfName, Max, Min, Moment, WgKey
+from awgbot.agent.identity.model import BindingRef
+from awgbot.agent.settings.model import Limits, Setting
+from awgbot.agent.users.model import Title
+from awgbot.proto.types import Addr4, IfName, Max, Min, Moment, WgKey, WgPriv
 
-Name = Annotated[str, Min(1), Max(64)]
+Name = Annotated[str, Min(1), Max(64)]                   # имя, которое даёт человек (ввод)
+Addresses = Annotated[list[Addr4], Max(1024)]
+PageLimit = Annotated[int, Min(1), Max(200)]
 
 
 @dataclass(frozen=True)
 class Device:
     id: DeviceId
-    profile: ProfileId                                   # владелец
-    holder: ProfileId | None                             # держатель; `None` — своё у владельца
-    name: Name
+    profile: ProfileId                                   # владелец: его место, подписка, трафик
+    holder: ProfileId | None                             # кому передано в управление; `None` — у владельца
+    name: Title                                          # пусто — назовёт показ (карантин, первое устройство администратора)
     address: Addr4
     iface: IfName                                        # интерфейс, на котором стоит пир
     keyed: bool                                          # закрытый ключ у сервера есть: конфиг выдаётся
-    gateway: bool                                        # стоит в слоте шлюза
-    blocked: list[Reason]                                # причины блокировки, все
-    routing: bool                                        # доступ через шлюзы включён на устройстве
-    handover: bool                                       # выпущен код передачи и ещё не предъявлен
-    twin_of: DeviceId | None                             # двойник переезда — чей
+    gateway: bool                                        # стоит в слоте шлюза (вторая запись пары — тоже)
+    foreign: bool                                        # пир, которого сервер не заводил (карантин сверки)
+    handover: bool                                       # код передачи выпущен и не предъявлен
+    pair: DeviceId | None                                # вторая запись пары переезда; `None` — пары нет
+    twin_of: DeviceId | None                             # эта запись — двойник (новая запись пары): чей
+    visible: bool                                        # эта запись пары видна человеку (вне окна — всегда)
     created_at: Moment
 
 
 @dataclass(frozen=True)
 class Removed:
-    """Снятое устройство — то, что о нём ещё можно сказать людям."""
     device: DeviceId
-    name: Name
+    name: Title
     profile: ProfileId
     holder: ProfileId | None
 
 
 @dataclass(frozen=True)
 class Seat:
-    """Места профиля после операции: занято и предел (0 — без предела)."""
+    """Места профиля: занято (пара переезда — одно место; устройство в слоте — тоже место),
+    предел (0 — без предела), можно ли добавить ещё одно."""
     profile: ProfileId
     used: Annotated[int, Min(0)]
     limit: Annotated[int, Min(0)]
+    free: bool
 
 
 @dataclass(frozen=True)
 class Moved:
-    """Исход перевода устройства другому владельцу. `donor` — прежний владелец
-    (`None` — служебный профиль); `slot_added` — получателю добавлено место;
-    `rekeyed` — ключи перевыпущены (устройство было у держателя: прежний конфиг
-    больше не работает); `holder` — прежний держатель, если он был и не стал
-    владельцем."""
+    """Исход перевода. `donor` — места прежнего владельца (`None` — служебный профиль);
+    `rekeyed` — ключи перевыпущены (было у держателя); `holder` — прежний держатель, если он
+    был и не стал владельцем."""
     device: Device
     donor: Seat | None
     recipient: Seat
     slot_added: bool
     rekeyed: bool
     holder: ProfileId | None
-
-
-@dataclass(frozen=True)
-class Lent:
-    """Устройство, заведённое для передачи, и код, которым его примут."""
-    device: Device
-    issued: Issued
 
 
 @dataclass(frozen=True)
@@ -83,65 +78,132 @@ class Owners:
 
 @dataclass(frozen=True)
 class Party:
-    """Сторона устройства — как назвать её человеку: имя профиля и привязки его участника у
-    поставщиков, по порядку появления (у профиля без участника — пусто). Какую привязку
-    показать ссылкой, решает показывающая сторона."""
     profile: ProfileId
-    name: Annotated[str, Max(64)]
+    name: Title
     bindings: list[BindingRef]
 
 
 @dataclass(frozen=True)
 class Parties:
-    """Владелец и держатель устройства (`None` — устройство у владельца)."""
     device: DeviceId
     owner: Party
     holder: Party | None
 
 
 @dataclass(frozen=True)
+class Held:
+    """Переданное устройство и его владелец — главной держателя одним чтением."""
+    device: Device
+    owner: Party
+
+
+@dataclass(frozen=True)
+class Lent:
+    """Устройство профиля, переданное держателю, и сам держатель."""
+    device: Device
+    holder: Party
+
+
+@dataclass(frozen=True)
+class Target:
+    """Куда устройство можно перевести."""
+    profile: ProfileId
+    name: Title
+    free: bool                                           # место есть без добавления
+
+
+@dataclass(frozen=True)
 class Wire:
-    """Устройство, каким его знает ядро, — для сверки пиров."""
+    """Запись, какой её знает ядро, — сверке пиров и опросу трафика."""
     device: DeviceId
     profile: ProfileId
-    name: Name
+    holder: ProfileId | None
+    name: Title
     public_key: WgKey
     address: Addr4
     iface: IfName
-    blocked: bool
     gateway: bool
+    twin_of: DeviceId | None
 
 
 @dataclass(frozen=True)
 class Secret:
-    """Ключи устройства — для сборки конфига. `private_key` — `None`, если его
-    у сервера нет (пир заведён не сервером; гостевой экземпляр)."""
+    """Ключи записи — сборке конфига (ответ-секрет)."""
     device: DeviceId
-    private_key: WgKey | None
+    private_key: WgPriv | None
     public_key: WgKey
-    preshared_key: WgKey
+    preshared_key: WgPriv
     address: Addr4
     iface: IfName
     profile: ProfileId
     gateway: bool
 
 
-# причины отказов `failed{why}`
+@dataclass(frozen=True)
+class Named:
+    address: Addr4
+    name: Title
+    archived: bool                                       # имя из истории: записи уже нет
+
+
+@dataclass(frozen=True)
+class Lane:
+    """Интерфейс AWG глазами устройств: имя и первые три октета его подсети пользователей
+    («10.8.1»; форма — `peers.model.SubnetPrefix`)."""
+    name: IfName
+    prefix: Annotated[str, Max(11)]
+
+
+@dataclass(frozen=True)
+class Relocating:
+    """Окно переезда на новый интерфейс глазами устройств."""
+    open: bool                                           # новое устройство заводится парой
+    show_new: bool                                       # спискам жить новой записью пары
+    restart_pending: bool                                # переезд завершён и ждёт перезапуска
+
+
+Moving = Literal["moved", "rehomed"]                     # перевод администратором / держатель стал владельцем
+
+Failed = Literal["no_device", "no_profile", "no_seat", "gateway", "no_key", "held", "no_handover", "restart_pending",
+                 "address_busy", "pool_full", "holder", "own_device", "other_donor", "admin", "target_gone", "issued"]
 NO_DEVICE: Final = "no_device"
 NO_PROFILE: Final = "no_profile"
-NO_SEAT: Final = "no_seat"                               # у профиля нет свободного места
+NO_SEAT: Final = "no_seat"
 GATEWAY: Final = "gateway"                               # устройство стоит в слоте шлюза
-NO_KEY: Final = "no_key"                                 # закрытого ключа у сервера нет
-HELD: Final = "held"                                     # устройство уже передано держателю
-NO_HANDOVER: Final = "no_handover"                       # живого кода передачи нет: перевыпускать нечего
-RESTART_PENDING: Final = "restart_pending"               # переезд на новый интерфейс ждёт перезапуска
-CORE: Final = "core"                                     # ядро не приняло пир (`data.via` — что ответила служба хоста)
-ADDRESS_BUSY: Final = "address_busy"                     # адрес занят записью, которая ещё не убрана
-# достройщик кода передачи
-OWN_DEVICE: Final = "own_device"                         # код на устройство своего же профиля
-OTHER_DONOR: Final = "other_donor"                       # участник уже держит устройства другого владельца
-ADMIN: Final = "admin"                                   # администратору устройства не передают
+NO_KEY: Final = "no_key"
+HELD: Final = "held"
+NO_HANDOVER: Final = "no_handover"
+RESTART_PENDING: Final = "restart_pending"
+ADDRESS_BUSY: Final = "address_busy"
+POOL_FULL: Final = "pool_full"                           # свободных адресов нет
+HOLDER: Final = "holder"                                 # цель перевода — профиль-держатель
+OWN_DEVICE: Final = "own_device"
+OTHER_DONOR: Final = "other_donor"                       # данные — `Donor`
+ADMIN: Final = "admin"
+TARGET_GONE: Final = "target_gone"                       # код `identity` (достройка кода передачи: устройства нет)
+ISSUED: Final = "issued"                                 # первое устройство администратора уже выдано
+# место под устройство добавляет только администратор: владельцу — `denied{why: role}` (код модуля прав)
+# пир не встал или не снялся — отказ службы хоста общей формы `unavailable{via: "core", op, code, why, detail}`
+# (`kernel.host.HostRefusal`): его поднимает порт `Peering`, модуль откатывает своё и пропускает отказ как есть
 
-# перечни — именами: операция `list` договора заслоняет в теле его класса встроенный тип
-Devices = list[Device]
-Wires = list[Wire]
+
+@dataclass(frozen=True)
+class Donor:
+    """Данные отказа `other_donor`: чьи устройства участник уже держит."""
+    profile: ProfileId
+
+
+# ── настройки ────────────────────────────────────────────────────────────────
+# пул адресов основного интерфейса (читается один раз на процесс; с экрана не пишется).
+# Адреса выдаются не раньше `.2` (`.1` — у сервера): начало пула — `max(IP_HOST_START, 2)` при чтении; записанное
+# человеком в файле не правится, ключ пишет только человек
+_NET: Final = "agent/network.yaml"
+IP_HOST_START: Final = Setting("app.network.ip_host_start", 2, Limits("int", 1, 254), _NET, hot=False)
+IP_HOST_END: Final = Setting("app.network.ip_host_end", 254, Limits("int", 1, 254), _NET, hot=False)
+SETTINGS: Final = (IP_HOST_START, IP_HOST_END)
+
+__all__ = ["ADDRESS_BUSY", "ADMIN", "Addresses", "Device", "Donor", "Failed", "GATEWAY", "HELD", "HOLDER", "Held",
+           "IP_HOST_END", "IP_HOST_START", "ISSUED", "Lane", "Lent", "Moved", "Moving", "NO_DEVICE", "NO_HANDOVER", "NO_KEY",
+           "NO_PROFILE", "NO_SEAT", "Name", "Named", "OTHER_DONOR", "OWN_DEVICE", "Owners", "POOL_FULL", "PageLimit",
+           "Parties", "Party", "RESTART_PENDING", "Relocating", "Removed", "SETTINGS", "Seat", "Secret", "TARGET_GONE",
+           "Target", "Wire"]

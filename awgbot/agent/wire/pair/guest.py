@@ -1,0 +1,91 @@
+"""guest.py — гостевой канал (шлюз основы ↔ резерв) внутри постоянного линка шлюза к зоне резерва.
+
+Шлюз второго сервера называет в `hello` свой слот, выпуск и линию; другая линия (поля берёт `words.peek_line` до разбора)
+— `need_release` (`words.NeedRelease`) и закрытие сессии. Резерв говорит шлюзу, что с приёмом его пользователей (`state`), подсказывает адрес его сервера (`addr`:
+адрес — подсказка, доказательство — ключи линка шлюза; правила свежести — `awgbot/common/srvaddr.py`) и ведёт
+кворум линии основы, пока её пользователи у резерва (слова `q*` — `wire/quorum/words.py`). Подпись — ключом из PSK
+постоянного линка (`wire/keys.guest_key`). Разбор — как у канала пары: незнакомый вид, лишнее поле, не тот тип —
+`WireError`, сессия рвётся.
+
+Поля `qf`, `dur` и слово `addr` — части единственной формы.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Annotated, ClassVar, Final, Literal, Mapping
+
+from awgbot.agent.wire.pair.words import NeedRelease, Version
+from awgbot.agent.wire.quorum.words import QAsk, QNeed, QPause, QRel, QShare, QState, QTake, QView
+from awgbot.proto.types import Addr4, Max
+
+PROTO: Final = "rsv"
+GwSender = Literal["reserve", "gateway", "both"]
+InState = Literal["idle", "taking", "serving", "releasing", "relaying"]
+MoveKind = Literal["button", "dead", "rf", "code"]
+
+
+@dataclass(frozen=True)
+class GwHello:
+    KIND: ClassVar = "hello"
+    slot: int                             # слот шлюза у его сервера
+    nonce: Annotated[str, Max(32)]
+    version: Version
+    line: Version
+
+
+@dataclass(frozen=True)
+class GwState:
+    """Резерв — шлюзу: что с приёмом пользователей его сервера; `move` — номер переезда (растёт с каждым приёмом);
+    `reason` — вид переезда; `e` — эпоха линии у резерва; `why` — код срыва приёма (`reserve.model.MoveFail`) —
+    шлюзу, отдавшему точку, когда открытие не состоялось."""
+    KIND: ClassVar = "state"
+    state: InState
+    move: int
+    reason: MoveKind | None = None
+    e: int | None = None
+    why: Annotated[str, Max(32)] | None = None
+
+
+@dataclass(frozen=True)
+class GwPing:
+    KIND: ClassVar = "ping"
+    n: Annotated[str, Max(32)]
+
+
+@dataclass(frozen=True)
+class GwPong:
+    KIND: ClassVar = "pong"
+    n: Annotated[str, Max(32)]
+
+
+@dataclass(frozen=True)
+class GwAddr:
+    """Резерв — шлюзу: адрес сервера основы, с которого линк пары видит её сейчас (по смене, первым словом сессии,
+    повтором раз в 10 мин ± 40 %)."""
+    KIND: ClassVar = "addr"
+    ip: Addr4
+
+
+GwWord = (GwHello | NeedRelease | GwState | GwPing | GwPong | GwAddr | QView | QAsk | QTake | QRel | QNeed | QShare
+          | QPause | QState)
+# имя на проводе → тип: 14 видов
+KINDS: Final[Mapping[str, type]] = {"hello": GwHello, "need_release": NeedRelease, "state": GwState, "ping": GwPing,
+                                   "pong": GwPong, "addr": GwAddr, "qview": QView, "qask": QAsk, "qtake": QTake,
+                                   "qrel": QRel, "qneed": QNeed, "qshare": QShare, "qpause": QPause, "qstate": QState}
+# hello, qview, qshare — шлюз; need_release, state, addr, qask, qtake, qrel, qneed, qpause, qstate — резерв;
+# ping, pong — обе стороны
+SENDER: Final[Mapping[str, GwSender]] = {"hello": "gateway", "need_release": "reserve", "state": "reserve",
+                                         "ping": "both", "pong": "both", "addr": "reserve", "qview": "gateway",
+                                         "qask": "reserve", "qtake": "reserve", "qrel": "reserve", "qneed": "reserve",
+                                         "qshare": "gateway", "qpause": "reserve", "qstate": "reserve"}
+
+
+def encode(word: GwWord) -> tuple[str, dict[str, object]]: ...
+
+
+def decode(kind: str, body: Mapping[str, object], sender: Literal["reserve", "gateway"]) -> GwWord:
+    """Отказ — `words.WireError`."""
+
+
+__all__ = ["GwAddr", "GwHello", "GwPing", "GwPong", "GwSender", "GwState", "GwWord", "InState", "KINDS", "PROTO",
+           "SENDER", "decode", "encode"]

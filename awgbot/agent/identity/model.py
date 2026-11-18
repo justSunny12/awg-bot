@@ -1,61 +1,76 @@
-"""model.py — типы договора модуля identity и слова причин отказа.
+"""model.py — типы договора модуля identity: участники, привязки у поставщиков, коды.
 
-Участник — тот, кто действует: человек со своими привязками у поставщиков
-(`telegram:<id>`, `cli:root`, `apikey:<id>`). Профиль и устройства — не здесь:
-участник, у которого есть профиль, — пользователь, профиль вида «гость» —
-держатель переданного устройства; здесь хранятся только роли без профиля.
+Участник — человек; что он у поставщика, — привязка (поставщик, номер у поставщика). К Telegram не
+привязан ни участник, ни правило: иной способ входа — новый поставщик в `Provider` (и во входах
+`access.model.Via`), без новых полей и без заготовок под него.
+
+Форма кодов, которые человек предъявляет, — здесь: бот узнаёт код по форме, импортируя этот договор.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Annotated, Final, Literal, Mapping
+from typing import Annotated, Final, Literal
 
-from awgbot.common import codeform
-from awgbot.proto.types import Actor, Max, Min, Moment
+from awgbot.agent.access.model import ParticipantId, StoredRole
+from awgbot.proto.types import Max, Min, Moment
 
-Provider = Literal["telegram", "cli", "apikey"]
-Role = Literal["admin", "peer_admin"]
+Provider = Literal["telegram", "cli"]                    # `cli` — терминал хоста (`cli:root`)
+# поставщики, через которых участнику можно написать: «основная привязка чата» — первая по
+# времени появления среди них
+CHAT: Final[frozenset[Provider]] = frozenset({"telegram"})
+Role = StoredRole
 Purpose = Literal["profile", "holder", "admin"]          # что открывает код
 TargetPurpose = Literal["profile", "holder"]             # коды с целью: профиль, устройство
 AdminMode = Literal["first", "add", "replace"]
+# что принятый код администратора изменил: `same` — аккаунт уже был администратором, привязки те же
+AdminChange = Literal["first", "added", "replaced", "same"]
 
-ParticipantId = Annotated[int, Min(1)]
-TargetId = Annotated[int, Min(1)]                        # id профиля или устройства — по назначению кода
-Subject = Annotated[str, Min(1), Max(64)]                # кто это у поставщика: id Telegram, `root`, id ключа
-Label = Annotated[str, Max(128)]                         # имя у поставщика
+TargetId = Annotated[int, Min(1)]                        # номер профиля или устройства — по назначению кода
+Subject = Annotated[str, Min(1), Max(64)]                # кто это у поставщика
+Label = Annotated[str, Max(128)]                         # имя у поставщика; пусто — не назвал
 Handle = Annotated[str, Max(64)]                         # короткое имя у поставщика (без «@»)
-Code = Annotated[str, Min(8), Max(64)]                   # код, как его видит человек
-KeyId = Annotated[str, Min(8), Max(8)]                   # id ключа API: 8 знаков [a-z0-9]
-KeyText = Annotated[str, Min(16), Max(128)]              # ключ целиком: `awg_<id>_<секрет>`
+Code = Annotated[str, Min(8), Max(64)]
+Bindings = Annotated[list["BindingRef"], Max(8)]
+Adapter = Annotated[str, Min(1), Max(64)]                # кому аккаунт писал: `telegram:<номер бота>`
+StaleLimit = Annotated[int, Min(1), Max(500)]
 
-# форма кода (буква назначения и тело) — общая с ботом: он узнаёт код по форме, не спрашивая агента
-CODE_BODY: Final = codeform.CODE_BODY
-CODE_ALPHABET: Final = codeform.CODE_ALPHABET
-PREFIX: Final[Mapping[str, str]] = codeform.PREFIX
-ADMIN_CODE_S: Final = 600                                # код администратора живёт десять минут
-# неверных кодов администратора от одного актора за окно — не больше: дальше отказ без сверки кода
-ADMIN_MISS_MAX: Final = 5
-ADMIN_MISS_WINDOW_S: Final = 600
-KEY_PREFIX: Final = "awg"
-KEY_SECRET_BYTES: Final = 32
-TELEGRAM_MAX: Final = 4                                  # привязок Telegram у одного участника — не больше
+CODE_BODY: Final = 11                                    # знаков после буквы назначения — как у выданных ссылок
+CODE_ALPHABET: Final = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+PREFIX: Final[dict[Purpose, str]] = {"profile": "C", "holder": "F", "admin": "A"}
+
+
+def purpose_of(code: object) -> Purpose | None:
+    """Назначение кода по букве; `None` — текст не по форме кода (буква назначения, затем
+    `CODE_BODY` знаков `CODE_ALPHABET`)."""
+    ...
+
+
+def admin_shaped(text: object) -> bool:
+    """Текст сообщения — код администратора по форме (пробелы по краям не в счёт)."""
+    ...
+
+
+ADMIN_FIRST_CODE_S: Final = 86400                        # срок кода «первый»: выданный установщиком можно ввести в течение суток
+ADMIN_CODE_S: Final = 600                                # срок кодов «добавить» и «заменить»
+ADMIN_MISS_MAX: Final = 5                                # неверных кодов администратора на актора
+ADMIN_MISS_WINDOW_S: Final = 600                         # за это окно
+TELEGRAM_MAX: Final = 4                                  # привязок Telegram у одного участника
+SEEN_REFRESH_S: Final = 86400                            # отметка «написал» без перемен пишется не чаще раза в сутки
 
 
 @dataclass(frozen=True)
 class Binding:
-    """Привязка участника у поставщика. `label`, `handle` и `seen_at` — что
-    поставщик сказал об имени и когда это сверяли в последний раз."""
     provider: Provider
     subject: Subject
     label: Label
     handle: Handle
-    seen_at: Moment | None
+    seen_at: Moment | None                               # когда аккаунт писал в последний раз (и сверено имя)
+    seen_by: Adapter | None                              # какому адаптеру он писал; `None` — не писал ни одному
     created_at: Moment
 
 
 @dataclass(frozen=True)
 class BindingRef:
-    """Привязка, которую называет вызывающий: у кого и как он там зовётся."""
     provider: Provider
     subject: Subject
     label: Label
@@ -67,68 +82,61 @@ class Participant:
     id: ParticipantId
     name: Label                                          # подпись, если у профиля имени нет
     roles: list[Role]
-    bindings: list[Binding]                              # по порядку появления: первая Telegram — основная
+    bindings: list[Binding]                              # по порядку появления
+    chat: Binding | None                                 # основная привязка чата (`CHAT`); `None` — написать некуда
 
 
 @dataclass(frozen=True)
 class Issued:
-    """Выпущенный код — показывается один раз: в базе остаётся только его хэш.
-    `expires_at` — срок (`None` — до использования или перевыпуска)."""
+    """Выпущенный код — показывается один раз: в базе только хэш."""
     code: Code
     expires_at: Moment | None
 
 
 @dataclass(frozen=True)
 class Claimed:
-    """Что открыл предъявленный код. `participant` — участник предъявившего (после
-    кода он есть всегда), `fresh` — заведён этим вызовом. `target` — профиль
-    (`profile`) или устройство (`holder`); у `admin` — `None`. `dropped` —
-    привязки, снятые у администратора кодом «заменить» (им сообщают о смене
-    доступа); у остальных кодов пусто."""
+    """Что открыл предъявленный код. `target` — профиль (`profile`) или устройство (`holder`);
+    у `admin` — `None`. `change` — только у `admin`. `dropped` — привязки, снятые кодом «заменить»."""
     purpose: Purpose
     participant: ParticipantId
     fresh: bool
     target: TargetId | None
+    change: AdminChange | None
     dropped: list[Binding]
 
 
-@dataclass(frozen=True)
-class Key:
-    """Ключ API без секрета: чей, когда выпущен, когда им пользовались, отозван ли."""
-    id: KeyId
-    participant: ParticipantId
-    created_at: Moment
-    last_used_at: Moment | None
-    revoked_at: Moment | None
-
-
-@dataclass(frozen=True)
-class KeyIssued:
-    """Выпущенный ключ — показывается один раз: в базе остаётся хэш секрета."""
-    id: KeyId
-    key: KeyText
-
-
-@dataclass(frozen=True)
-class KeyOwner:
-    """Чей ключ предъявлен: актор сессии и его участник."""
-    actor: Actor
-    participant: ParticipantId
-
-
-# причины отказов (`failed{why}` — предметная причина, `denied{why}` — нельзя этому актору)
-CODE_UNKNOWN: Final = "code_unknown"                     # такого кода нет: не выпускался, уже использован, перевыпущен
+# причины `failed{why}`
+Failed = Literal["code_unknown", "code_expired", "target_gone", "bound_elsewhere", "has_access", "admin_exists",
+                 "no_admin", "bindings_full", "no_participant", "last_admin"]
+CODE_UNKNOWN: Final = "code_unknown"
 CODE_EXPIRED: Final = "code_expired"
-TARGET_GONE: Final = "target_gone"                       # профиля или устройства, которому выпущен код, больше нет
-BOUND_ELSEWHERE: Final = "bound_elsewhere"               # аккаунт уже привязан к другому участнику (`data.participant`)
-HAS_ACCESS: Final = "has_access"                         # у предъявившего уже есть свой профиль
-ADMIN_EXISTS: Final = "admin_exists"                     # «первый» код, а администратор назначен
-NO_ADMIN: Final = "no_admin"                             # «добавить»/«заменить», а администратора нет
-BINDINGS_FULL: Final = "bindings_full"                   # привязок Telegram у участника уже `TELEGRAM_MAX`
-NOT_TELEGRAM: Final = "not_telegram"                     # код предъявляют только из Telegram
-TOO_MANY: Final = "too_many"                             # неверных кодов администратора от актора — предел за окно
-KEY_UNKNOWN: Final = "key_unknown"                       # ключа нет, он отозван или секрет не тот — одним словом
+TARGET_GONE: Final = "target_gone"
+BOUND_ELSEWHERE: Final = "bound_elsewhere"               # данные — `Bound`
+HAS_ACCESS: Final = "has_access"
+ADMIN_EXISTS: Final = "admin_exists"
+NO_ADMIN: Final = "no_admin"
+BINDINGS_FULL: Final = "bindings_full"                   # данные — `Full`
 NO_PARTICIPANT: Final = "no_participant"
-LAST_ADMIN: Final = "last_admin"                         # роль администратора не снимается с единственного
-# решения этой базы сейчас пишет второй сервер пары (`data.peer` — его имя): ничего не записано, код жив
-AWAY: Final = "reserve_away"
+LAST_ADMIN: Final = "last_admin"
+# причины `denied{why}`; `owner` — код модуля прав (`seen` чужой привязки от человека)
+Denied = Literal["not_telegram", "too_many"]
+NOT_TELEGRAM: Final = "not_telegram"
+TOO_MANY: Final = "too_many"
+
+
+@dataclass(frozen=True)
+class Bound:
+    """Данные отказа `bound_elsewhere`: у кого привязка."""
+    participant: ParticipantId
+
+
+@dataclass(frozen=True)
+class Full:
+    """Данные отказа `bindings_full`: предел привязок."""
+    limit: Annotated[int, Min(1)]
+
+
+__all__ = ["ADMIN_CODE_S", "ADMIN_FIRST_CODE_S", "ADMIN_MISS_MAX", "ADMIN_MISS_WINDOW_S", "Adapter", "AdminChange", "AdminMode", "Binding",
+           "BindingRef", "Bindings", "Bound", "CHAT", "CODE_ALPHABET", "CODE_BODY", "Claimed", "Code", "Denied", "Failed",
+           "Full", "Handle", "Issued", "Label", "PREFIX", "Participant", "Provider", "Purpose", "Role", "SEEN_REFRESH_S",
+           "StaleLimit", "Subject", "TELEGRAM_MAX", "TargetId", "TargetPurpose", "admin_shaped", "purpose_of"]

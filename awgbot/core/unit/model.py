@@ -1,17 +1,23 @@
-"""model.py — типы договора модуля unit."""
+"""model.py — типы договора модуля unit: юниты systemd из закрытого перечня и адаптер части бота."""
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Annotated, Literal
+from typing import Final, Literal
 
-from awgbot.proto.types import Max
-
-UNIT_LINES = 16                          # строк окружения юнита одной правкой
-GW_UNIT = "awg-link-gw.service"          # юнит обвязки шлюза: единственный, чьи строки правятся
-UnitName = Annotated[str, Max(64)]       # имя юнита — из реестра core
-EnvKey = Annotated[str, Max(48)]
-EnvValue = Annotated[str, Max(1024)]
-SECRET_MAX = 256                         # байт токена адаптера в дескрипторе (у Telegram — около 46)
+SECRET_MAX: Final = 256                  # байт токена адаптера в дескрипторе (у Telegram — около 46)
+# Юниты, о которых служба хоста отвечает (`state`); юнит подъёма интерфейса AWG
+# (`awg-quick@<интерфейс>`) — `iface_state`. Юниты частей — агент и бот; юнит самой службы хоста здесь не
+# назван: о себе она не отвечает.
+UnitName = Literal["awg-agent.service", "awg-bot.service", "awg-link-gw.service", "awg-bot-routing.service",
+                   "awgbot-admin-dns.service", "awg-pair.service", "awg-rsv-gw.service", "nftables.service",
+                   "dnsmasq.service", "avahi-daemon.service", "firewalld.service"]
+# юниты частей: только их перезапускают по слову агента (`restart`)
+Restartable = Literal["awg-agent.service", "awg-bot.service"]
+ActiveState = Literal["", "active", "reloading", "inactive", "failed", "activating", "deactivating", "maintenance"]
+FileState = Literal["", "enabled", "enabled-runtime", "linked", "linked-runtime", "alias", "masked",
+                    "masked-runtime", "static", "indirect", "disabled", "generated", "transient", "bad", "not-found"]
+UnitResult = Literal["", "success", "protocol", "timeout", "exit-code", "signal", "core-dump", "watchdog",
+                     "start-limit-hit", "resources", "oom-kill"]   # итог последнего прогона юнита
 Adapter = Literal["telegram"]            # адаптер части бота: сегодня один — Telegram
 # итог включения адаптера: `kept` — новый файл принят, прежний убран; `restored` — прежний файл
 # вернулся, юнит перезапущен; `off` — прежнего не было: адаптер выключен; `idle` — итога никто не
@@ -21,33 +27,20 @@ Settle = Literal["kept", "restored", "off", "idle"]
 
 @dataclass(frozen=True)
 class UnitState:
-    """Состояние юнита со слов systemd: `ActiveState`, `UnitFileState`, `Result`;
-    systemd не ответил — пусто."""
-    active: Annotated[str, Max(32)]
-    file_state: Annotated[str, Max(32)]
-    result: Annotated[str, Max(32)]
-
-
-@dataclass(frozen=True)
-class UnitEnvLine:
-    """Строка `Environment="KEY=value"` юнита: `present=False` — строки нет
-    (в ответе — не было; в правке — снять)."""
-    key: EnvKey
-    value: EnvValue
-    present: bool = True
-
-
-@dataclass(frozen=True)
-class UnitEnvPut:
-    """Итог правки строк: менялся ли текст юнита и прежние строки названных
-    ключей — для отката той же правкой."""
-    changed: bool
-    prev: Annotated[tuple[UnitEnvLine, ...], Max(UNIT_LINES)]
+    """Состояние юнита со слов systemd: `ActiveState`, `UnitFileState`, `Result`; systemd не
+    ответил — поля пусты."""
+    active: ActiveState
+    file_state: FileState
+    result: UnitResult
 
 
 @dataclass(frozen=True)
 class AdapterPut:
-    """Итог записи файла адаптера: `prev` — прежний файл отложен до итога и вернётся
-    по отказу (`adapter_settle(…, accepted=False)`); `False` — прежнего не было, и отказ
+    """Итог записи файла адаптера: `prev` — прежний файл отложен до итога и вернётся по
+    отказу (`adapter_settle(…, accepted=False)`); `False` — прежнего не было, и отказ
     выключит адаптер."""
     prev: bool
+
+
+__all__ = ["SECRET_MAX", "UnitName", "Restartable", "ActiveState", "FileState", "UnitResult", "Adapter",
+           "Settle", "UnitState", "AdapterPut"]

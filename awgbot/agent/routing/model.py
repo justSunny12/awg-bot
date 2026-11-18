@@ -1,8 +1,10 @@
-"""model.py — типы договора модуля routing (роль сервера).
+"""model.py — типы договора модуля routing: доступ через шлюзы на сервере (VPN-транзит российского трафика).
 
-Доступ через шлюзы: трафик устройств к адресам из списков уходит не напрямую,
-а через шлюз. Включён ли он вообще, какой слот несёт трафик, кому разрешён и
-на каких устройствах включён, личные списки адресов профилей.
+В выбор слота, несущего трафик, входят только пригодные слоты — шлюз своей линии выпуска (признак слота у `slots`);
+слот чужой линии («голая карточка») не мерится, трафик не несёт и в живости не числится, а его линк и выход наружу
+держат `slots`, `peers` и `firewall` как у любого слота. Слоты как линки, канал и «предпочтительный» — у `slots`; адреса локальных сетей в туннеле — у `slots`; РФ-доступ
+через второй сервер и запасной слот зоны — у `reserve` (порт `Spare`); учёт РФ-трафика — у `traffic` (порт
+`traffic.Links` исполняет этот модуль); имена слотов и профилей для человека — у бота.
 """
 from __future__ import annotations
 
@@ -10,79 +12,96 @@ from dataclasses import dataclass
 from typing import Annotated, Final, Literal
 
 from awgbot.agent.access.model import DeviceId, ProfileId
+from awgbot.agent.settings.model import Limits, Setting
 from awgbot.agent.slots.model import SlotId
-from awgbot.proto.types import Max, Min, Moment
+from awgbot.proto.types import Addr4, IfName, Max, Min, Moment, Net4, Seconds
 
 Domain = Annotated[str, Min(1), Max(253)]
-Domains = list[Domain]
+Entry = Annotated[str, Min(1), Max(253)]                 # запись личного списка, как ввёл человек (до разбора)
+SourceUrl = Annotated[str, Min(1), Max(2048)]
+Count = Annotated[int, Min(0)]
+Mark = Annotated[int, Min(1), Max(0x7FFFFFFF)]           # метка пакетов (таблица запасного слота)
+PeerName = Annotated[str, Max(64)]                       # имя второго сервера пары; пусто — пары нет
 
-Standing = Literal["alive", "dead", "unknown"]           # живость запасного слота по последним замерам
+Verdict = Literal["ok", "path", "down"]                  # замер слота: проходит / шлюз отвечает, наружу нет / молчит
+Standing = Literal["alive", "unavailable", "dead", "unknown"]
+# почему доступ не работает: обвязка не развёрнута / выключен администратором / слотов нет / самопроверка обвязки
+# не прошла (`Engine.layer`) / гостевой экземпляр (обвязкой хоста не управляет)
+WhyOff = Literal["not_provisioned", "disabled", "no_slots", "selfcheck", "guest"]
+# слой самопроверки обвязки, на котором она встала:
+# no_ip — нет `ip`; no_table — таблица транзита nftables недоступна (виртуализация уровня ОС); no_dnsmasq — резолвер
+# не установлен; no_nftset — резолвер без наборов nftables; no_link — интерфейса линка нет; subnets — служба хоста
+# ответила не о тех подсетях; no_route — нет маршрута до подсети пользователей (`Engine.net`); route_astray —
+# маршрут подсети ведёт мимо её интерфейса (`Engine.net`); no_nat — нет маскарада подсети (`Engine.net`);
+# no_resolver_unit — нет юнита резолвера; unknown — проверка не удалась (не узнать — не «сломано»)
+SelfcheckCode = Literal["no_ip", "no_table", "no_dnsmasq", "no_nftset", "no_link", "subnets", "no_route",
+                        "route_astray", "no_nat", "no_resolver_unit", "unknown"]
+# почему трафик переложен: рукой / слот молчит / шлюз отвечает, а наружу нет / вернулся предпочтительный / выбор
+# после перезагрузки / слот снят / шлюз слота перешёл на другую линию выпуска («требует обновления»)
+SwitchWhy = Literal["manual", "down", "path", "preferred", "cold_start", "released", "line"]
+SourceBad = Literal["down", "gone", "empty"]
+DomainWhy = Literal["format", "ip", "duplicate", "reserved", "too_long", "empty", "idna", "chars", "zone"]
+# почему запасного доступа через второй сервер нет (порт `Spare.absent`, исполняет резерв)
+NoBackupCode = Literal["off", "no_gw", "rt_off", "down", "peer", "wait"]
 
 
 @dataclass(frozen=True)
-class Standby:
-    slot: SlotId
-    standing: Standing
-
-
-@dataclass(frozen=True)
-class RoutingState:
-    """`provisioned` — обвязка на сервере развёрнута; `enabled` — включён
-    администратором; `working` — есть чем маршрутизировать (`why` — причина,
-    когда нет); `active` — слот, несущий трафик (`None` — слотов нет);
-    `virtual` — трафик несут шлюзы второго сервера; `switched_at` — когда
-    трафик переложен в последний раз; `standby` — остальные слоты."""
+class Engine:
+    """Доступ целиком. `provisioned` — обвязка развёрнута; `awake` — линк обвязки известен процессу (читается на
+    старте: после развёртывания функция спит до перезапуска); `enabled` — включён администратором; `working` —
+    работает (`why` — код, когда нет; `layer`, `net` — слой самопроверки и подсеть, когда `why = selfcheck`);
+    `passing` — трафик проходит по последнему замеру такта."""
     provisioned: bool
+    awake: bool
     enabled: bool
     working: bool
-    why: Annotated[str, Max(200)]
-    active: SlotId | None
-    virtual: bool
+    why: WhyOff | None
+    layer: SelfcheckCode | None
+    net: Net4 | None
+    passing: bool
+
+
+@dataclass(frozen=True)
+class Active:
+    """Слот, несущий трафик (`None` — никто); `spare` — трафик несёт запасной слот (у такого слота строки в
+    `slots` нет); `switched_at` — когда переложен в последний раз; `hold` — слот, на который переключили рукой при
+    отказе (автомат его не трогает)."""
+    slot: SlotId | None
+    spare: bool
     switched_at: Moment | None
-    standby: list[Standby]
-
-
-# Причина отказа адреса. Формат разобран до той же точности, что слова человеку: пусто после
-# очистки (`empty`), имя не переводится в ASCII (`idna`), не «имя.зона» (`format`), недопустимые
-# символы в метке (`chars`), зона — число (`zone`).
-DomainWhy = Literal["format", "ip", "duplicate", "reserved", "too_long", "empty", "idna", "chars", "zone"]
+    hold: SlotId | None
 
 
 @dataclass(frozen=True)
-class DomainRefused:
-    entry: Annotated[str, Max(253)]
-    why: DomainWhy
+class SlotHealth:
+    """Живость слота выбора по замерам такта: `bad_for` — сколько длится недоступность (0 — доступен) и с какого
+    момента (`down_since`); `up_streak` — хороших замеров подряд; `stable` — набрал серию «стабильно жив»."""
+    slot: SlotId
+    spare: bool
+    standing: Standing
+    verdict: Verdict | None
+    bad_for: Seconds
+    down_since: Moment | None
+    up_streak: Count
+    stable: bool
 
 
 @dataclass(frozen=True)
-class DomainsAdded:
-    """Разбор пачки адресов: `added` — что взято; `refused` — что нет и почему;
-    `over_limit` — сколько не влезло в потолок списка (`limit`); из взятого
-    `routed_now` направлено сразу, `routed_later` — при первом запросе устройства."""
-    added: Domains
-    refused: list[DomainRefused]
-    over_limit: Annotated[int, Min(0)]
-    limit: Annotated[int, Min(0)]
-    routed_now: Annotated[int, Min(0)]
-    routed_later: Annotated[int, Min(0)]
+class Probe:
+    """Замер слота, несущего трафик, сейчас: вердикт и задержка (`None` — соединения не было)."""
+    verdict: Verdict
+    slot: SlotId | None
+    spare: bool
+    ms: Count | None
 
 
 @dataclass(frozen=True)
-class Tell:
-    """Кому сказать о разрешении: владельцу профиля и держателям его переданных
-    устройств. `devices` — сколько устройств адресата это затронуло."""
-    to: ProfileId
-    what: Literal["granted", "revoked"]
+class Grant:
+    """Разрешение профилю: `allowed` — выдано администратором; `implied` — разрешено без выдачи (профиль
+    администратора)."""
     profile: ProfileId
-    devices: Annotated[int, Min(0)]
-
-
-@dataclass(frozen=True)
-class Counts:
-    """Устройства субъекта с разрешённым доступом: свои непереданные и
-    удерживаемые. Доступ у профиля включён ⇔ включён хоть на одном."""
-    on: Annotated[int, Min(0)]
-    total: Annotated[int, Min(0)]
+    allowed: bool
+    implied: bool
 
 
 @dataclass(frozen=True)
@@ -91,135 +110,148 @@ class DeviceSwitch:
     on: bool
 
 
-Label = Annotated[str, Max(64)]                          # имя устройства или профиля, как его видит человек
-
-
-@dataclass(frozen=True)
-class Shown:
-    """Что о доступе видят экраны профиля: `visible` — профилю разрешён и функция работает
-    (пункт и кнопка есть); `on`/`total` — устройств субъекта с включённым доступом и всего, как
-    `Counts`; `ok` — строка «работает / сейчас не работает» по последнему замеру монитора
-    (`None` — строки нет: доступ профилю не виден)."""
-    visible: bool
-    on: Annotated[int, Min(0)]
-    total: Annotated[int, Min(0)]
-    ok: bool | None
-
-
 @dataclass(frozen=True)
 class Switch:
-    """Переключатель устройства субъекта на экране: свои непереданные, затем удерживаемые.
-    `keyed` — ключ у сервера есть (устройство заводил бот); `owner` — владелец (у удерживаемого —
-    чьё оно), `held` — устройство передано субъекту."""
+    """Переключатель устройства: `owner` — владелец (его разрешение решает), `held` — устройство передано
+    держателю; `allowed` — владельцу разрешено сейчас; `gateway` — устройство в слоте шлюза (в доступе не
+    участвует)."""
     device: DeviceId
-    name: Label
     on: bool
-    keyed: bool
     owner: ProfileId
     held: bool
+    allowed: bool
+    gateway: bool
 
 
 @dataclass(frozen=True)
-class Lent:
-    """Своё устройство профиля, переданное другому: доступом на нём управляет держатель."""
-    device: DeviceId
-    name: Label
-    holder: ProfileId
-
-
-@dataclass(frozen=True)
-class Panel:
-    """Раздел доступа профиля одним чтением: виден ли он (`Shown.visible`), переключатели
-    субъекта, переданные другим, счёт устройств, личный список и живость канала по последнему
-    замеру монитора (`link_ok`)."""
+class Subject:
+    """Доступ глазами профиля: `visible` — разрешён и доступ работает; переключатели субъекта (свои
+    непереданные, затем удерживаемые); `lent` — свои устройства, переданные другим (ими управляет держатель);
+    `on`/`total` — по видимым записям."""
+    profile: ProfileId
     visible: bool
     devices: list[Switch]
-    lent: list[Lent]
-    on: Annotated[int, Min(0)]
-    total: Annotated[int, Min(0)]
-    domains: Domains
-    link_ok: bool
+    lent: list[DeviceId]
+    on: Count
+    total: Count
 
 
 @dataclass(frozen=True)
-class Grantable:
-    """Профиль, которому администратор может разрешить доступ (служебного и своего нет):
-    `allowed` — разрешение уже выдано."""
-    profile: ProfileId
-    name: Label
-    allowed: bool
+class Changed:
+    """Итог выдачи или отзыва: профили, у которых разрешение сменилось."""
+    profiles: list[ProfileId]
 
 
 @dataclass(frozen=True)
-class StandbyLine:
-    """Запасной слот в строке шапки администратора: имя для человека, слот, живость."""
-    name: Annotated[str, Max(200)]
+class DomainRefused:
+    entry: Entry
+    why: DomainWhy
+
+
+@dataclass(frozen=True)
+class DomainsAdded:
+    """Итог добавления: добавлено, отказано (с кодом), сверх потолка; `routed_now` — уже направлено досевом,
+    `routed_later` — направится при первом запросе."""
+    added: list[Domain]
+    refused: list[DomainRefused]
+    over_limit: Count
+    limit: Count
+    routed_now: Count
+    routed_later: Count
+
+
+@dataclass(frozen=True)
+class Source:
+    """Источник общих списков: сколько записей дал в последний раз; `bad` — подтверждённая беда (`None` — в
+    порядке)."""
+    url: SourceUrl
+    count: Count
+    bad: SourceBad | None
+
+
+@dataclass(frozen=True)
+class Lists:
+    count: Count
+    updated_at: Moment | None
+    sources: list[Source]
+
+
+@dataclass(frozen=True)
+class Monitor:
+    """Числа автомата для экрана: период замера, окно замеров и сколько неудач в нём делают слот недоступным,
+    автопереключение и его наименьший интервал, период замера запасного (0 — не мерить)."""
+    probe: Seconds
+    window: Count
+    need: Count
+    auto: bool
+    min_interval: Seconds
+    standby_probe: Seconds
+
+
+@dataclass(frozen=True)
+class SpareRoute:
+    """Запасной слот выбора (порт `Spare`): номер (вне номеров слотов шлюзов), линк и шлюз маршрута его таблицы
+    (`via` — у линка не «точка-точка»: veth гостевой зоны; `None` — линк «точка-точка»)."""
     slot: SlotId
-    state: Standing
+    link: IfName
+    via: Addr4 | None
 
 
 @dataclass(frozen=True)
-class AdminLine:
-    """Строка доступа в шапке администратора: проходит ли трафик (`ok`), кто его несёт (имя для
-    человека и слот; `active_slot` 0 — никто), несут ли шлюзы второго сервера, запасные слоты."""
-    ok: bool
-    active: Annotated[str, Max(200)]
-    active_slot: Annotated[int, Min(0)]
-    active_virtual: bool
-    standby: list[StandbyLine]
+class PairHop:
+    """Линк пары серверов и адрес второй стороны в нём — учёту РФ-трафика через второй сервер."""
+    link: IfName
+    peer4: Addr4
 
 
-@dataclass(frozen=True)
-class AdminShown:
-    """Доступ на главной администратора: виден ли ему (`visible`), строка «работает» (`ok`,
-    `None` — нет) и сводка слотов (`line`, `None` — строки слотов нет: их нет или доступ не
-    виден)."""
-    visible: bool
-    ok: bool | None
-    line: AdminLine | None
+# ── замечания при запуске (`Built.remarks`, форма — `kernel.wiring.Remark`) ──
+# routing_down: обвязка не работает (данные: `layer`, `net`); active_down: слот, несущий трафик, не отвечает
+# (`slot`) — замером, не памятью прошлого процесса; standby_down: запасной не отвечает (`slot`); no_backup:
+# запасного РФ-доступа нет (`code` — NoBackupCode)
+RemarkCode = Literal["routing_down", "active_down", "standby_down", "no_backup"]
 
+# ── причины отказов `failed{why}` ───────────────────────────────────────────
+NO_SLOT: Final = "no_slot"
+NO_DEVICE: Final = "no_device"
+BUSY: Final = "busy"                                     # идёт автоматическое переключение — повторить через секунды
+NOT_ALLOWED: Final = "not_allowed"                       # владельцу устройства (профилю списка) доступ не разрешён
+GATEWAY: Final = "gateway"                               # устройству в слоте шлюза доступ не включается
+LINE: Final = "line"                                     # шлюз слота другой линии выпуска — в выбор не входит (`data.slot`)
+SCRIPT: Final = "script"                                 # развёртывание отказало: `data.step` — `core.route.model.ProvStep`,
+                                                         # `data.end`, `data.ran_why`, `data.detail` (SysText)
+GUEST: Final = "guest"                                   # гостевой экземпляр обвязкой и списками хоста не управляет
+# отказ службы хоста — общей формы `unavailable{via: core, op, code, why, detail}`
 
-@dataclass(frozen=True)
-class Params:
-    """«⚙️ Параметры» доступа: такт зонда (с), окно замеров и сколько в нём неудач делают слот
-    недоступным, порог доступности (%), окно в минутах, зонд запасного (мин, 0 — каждый такт),
-    автопереключение и его наименьший интервал (мин); общие списки — сколько записей, когда
-    обновлялись (unix, `None` — ещё ни разу) и сколько секунд назад, период обновления (ч),
-    сколько источников."""
-    probe_seconds: Annotated[int, Min(0)]
-    window: Annotated[int, Min(0)]
-    need: Annotated[int, Min(0)]
-    availability: Annotated[int, Min(0)]
-    window_minutes: Annotated[int, Min(0)]
-    standby_minutes: Annotated[int, Min(0)]
-    failover: bool
-    interval_minutes: Annotated[int, Min(0)]
-    lists_count: Annotated[int, Min(0)]
-    lists_updated_at: int | None
-    lists_age_seconds: int | None
-    lists_every_hours: Annotated[int, Min(0)]
-    lists_sources: Annotated[int, Min(0)]
+UP_STREAK: Final = 3                                     # хороших замеров подряд: «стабильно жив»
+PROBE_TRY_S: Final = 4                                   # с на попытку замера (две попытки укладываются в 10 с)
+LISTS_FETCH_S: Final = 10                                # с на запрос к источнику; соединение — 5 с
 
-
-Verdict = Literal["ok", "path", "down"]
-
-
-@dataclass(frozen=True)
-class Probe:
-    """Замер слота, несущего трафик, — сейчас и тем путём, которым ходят пользователи: трафик
-    наружу проходит (`ok`), шлюз отвечает, а наружу через него не пройти (`path`), не отвечает
-    (`down`). Слот (0 — трафик никто не несёт), его имя для человека (пусто — не узнать) и несут ли
-    трафик шлюзы второго сервера (`virtual`: карточки у такого слота нет)."""
-    verdict: Verdict
-    slot: Annotated[int, Min(0)]
-    name: Annotated[str, Max(256)]
-    virtual: bool
-
-
-# причины отказов `failed{why}`
-NO_SLOT: Final = "no_slot"                               # такого слота нет
-BUSY: Final = "busy"                                     # идёт автоматическое переключение — повторить через несколько секунд
-NOT_ALLOWED: Final = "not_allowed"                       # владельцу устройства доступ не разрешён
-GATEWAY: Final = "gateway"                               # устройство в слоте шлюза: ему доступ через шлюзы не включается
-SCRIPT: Final = "script"                                 # скрипт обвязки отказал (`data.detail` — его ответ)
-GUEST: Final = "guest"                                   # гостевой экземпляр: обвязкой и списками хоста сервера не управляет
+# ── настройки ────────────────────────────────────────────────────────────────
+# Линк обвязки (`app.routing.gw_interface`) объявляет `slots`. Реакция на `enabled` — `Built.setting_reacts`
+_RT: Final = "agent/routing.yaml"
+_GW: Final = "agent/gateways.yaml"
+_HOME_LISTS: Final = ("https://raw.githubusercontent.com/itdoginfo/allow-domains/main/Russia/outside-dnsmasq-ipset.lst",
+                      "https://raw.githubusercontent.com/UnRKN/ru-blocklist/main/ru-blocklist.txt")
+ENABLED: Final = Setting("app.routing.enabled", False, Limits("bool"), _RT, screen=True)
+CLIENT_SUBNET: Final = Setting("app.routing.client_subnet", "", Limits("str", form="net4"), _RT, hot=False)
+TABLE: Final = Setting("app.routing.table", 100, Limits("int", 1, 0xFFFF - 30), _RT, hot=False)
+FWMARK: Final = Setting("app.routing.fwmark", 1, Limits("int", 1, 0x7FFFFFFF), _RT, hot=False)
+LISTS_URLS: Final = Setting("app.routing.lists_home_urls", _HOME_LISTS, Limits("list"), _RT, hot=False)
+LISTS_HOURS: Final = Setting("app.routing.lists_refresh_hours", 6, Limits("int", choices=(3, 6, 12, 24), unit="h"), _RT,
+                             screen=True)
+DOMAINS_MAX: Final = Setting("app.routing.user_domains_max", 100, Limits("int", 0, 10_000), _RT)
+DENYLIST: Final = Setting("app.routing.denylist", (), Limits("list"), _RT)
+PROBE_TARGETS: Final = Setting("app.routing.probe_targets", ("77.88.8.8", "8.8.8.8"), Limits("list"), _GW)
+PROBE_PORT: Final = Setting("app.routing.probe_port", 53, Limits("int", 1, 65535), _GW)
+PROBE_SECONDS: Final = Setting("app.routing.probe_seconds", 30, Limits("int", choices=(30, 45, 60), unit="s"), _GW,
+                               screen=True)
+PROBE_IDLE: Final = Setting("app.routing.probe_idle_multiplier", 10, Limits("int", 0, 100), _GW)
+FAILOVER: Final = Setting("app.routing.failover.enabled", True, Limits("bool"), _GW, screen=True)
+WINDOW: Final = Setting("app.routing.failover.window_samples", 10, Limits("int", choices=(5, 10, 20)), _GW, screen=True)
+MIN_AVAIL: Final = Setting("app.routing.failover.min_availability", 50, Limits("int", choices=(25, 50, 75), unit="pct"),
+                           _GW, screen=True)
+MIN_INTERVAL: Final = Setting("app.routing.failover.min_interval_minutes", 10, Limits("int", 1, 1440, unit="min"), _GW)
+STANDBY_PROBE: Final = Setting("app.routing.failover.standby_probe_minutes", 5, Limits("int", 0, 1440, unit="min"),
+                               _GW)
+SETTINGS: Final = (ENABLED, CLIENT_SUBNET, TABLE, FWMARK, LISTS_URLS, LISTS_HOURS, DOMAINS_MAX, DENYLIST, PROBE_TARGETS,
+                   PROBE_PORT, PROBE_SECONDS, PROBE_IDLE, FAILOVER, WINDOW, MIN_AVAIL, MIN_INTERVAL, STANDBY_PROBE)

@@ -2,7 +2,10 @@
 
 Договор модуля (`api.py`) помечает каждый метод `@read` или `@act` — отсюда
 диспетчер берёт вид операции и её потолок времени, а заглушка клиента —
-потолок вызова по умолчанию. Модуль лёгкий: договору нужен только он и типы,
+потолок вызова по умолчанию. Классы времени — `common/timeouts.CLASS_MS`:
+`read`, `apply`, `script` и `wait` (длинное чтение, 30 с). Правило операции
+(кому и через кого она открыта) — пометка `@rule` / `@internal` договора
+`access` под пометкой вида: `proto` о правах не знает. Модуль лёгкий: договору нужен только он и типы,
 ни транспорта, ни диспетчера за ним не тянется.
 """
 from __future__ import annotations
@@ -38,10 +41,15 @@ def _mark(kind: str, default_time: str, fn: F | None, time_class: str | None, se
 @overload
 def read(fn: F) -> F: ...
 @overload
-def read(*, time: str = ...) -> Callable[[F], F]: ...
-def read(fn: F | None = None, *, time: str | None = None) -> Any:      # noqa: E302
-    """Операция-чтение: состояния не меняет. `@read` или `@read(time="apply")`."""
-    return _mark("read", "read", fn, time)
+def read(*, time: str = ..., secret: bool = ...) -> Callable[[F], F]: ...
+def read(fn: F | None = None, *, time: str | None = None, secret: bool = False) -> Any:      # noqa: E302
+    """Операция-чтение: состояния не меняет. `@read`, `@read(time="apply")` или
+    `@read(time="wait")` — длинное чтение: исполнитель вправе ждать повода до потолка класса
+    «ожидание» (`common/timeouts.CLASS_MS["wait"]` — 30 с), поток занят до ответа.
+    `secret=True` — ответ несёт секрет (ящик с паролем, команда подключения с токеном): в журнал
+    и в данные отказа он не идёт; на провод такая операция отдаётся только при правиле,
+    которое это разрешает (у `@internal` — никому)."""
+    return _mark("read", "read", fn, time, secret)
 
 
 @overload
@@ -57,7 +65,7 @@ def act(fn: F | None = None, *, time: str | None = None, secret: bool = False) -
 
 
 def secret_of(fn: Callable[..., Any]) -> bool:
-    """Ответ операции — секрет, показываемый один раз."""
+    """Ответ операции — секрет: у действия — показываемый один раз, у чтения — не для журнала."""
     return bool(getattr(fn, _SECRET_ATTR, False))
 
 

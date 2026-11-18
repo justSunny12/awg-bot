@@ -1,0 +1,56 @@
+"""model.py — типы договора gw.lan: VPN-транзит локальной сети шлюза (без своих доменов — `gw.own`, без SMB —
+`gw.svc`)."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Annotated, Final, Literal
+
+from awgbot.proto.types import Addr4, IfName, Min, Moment, Net4, SysText
+
+Count = Annotated[int, Min(0)]
+
+
+@dataclass(frozen=True)
+class Transit:
+    """VPN-транзит по последнему такту: интерфейс и адрес в локальной сети, подсеть, резолвер, аплинк, списки
+    (доменов, подсетей, когда обновлены — позднее из итога помощника и подтверждения сервера), пакеты с роутера."""
+    iface: IfName | None
+    addr: Addr4 | None
+    subnet: Net4 | None
+    resolver: Addr4 | None
+    uplink: IfName | None
+    domains: Count
+    nets: Count
+    updated_at: Moment | None
+    lan_pkts: Count
+    at: Moment
+
+
+@dataclass(frozen=True)
+class Router:
+    """Для рецепта роутера: подсеть локальной сети и адрес шлюза в ней (не узнать — `None`)."""
+    net: Net4 | None
+    addr: Addr4 | None
+
+
+# channel — фиды возит канал, своя задача никуда не ходила; busy — задание списков уже идёт; no_helper — помощника
+# списков нет; failed — помощник отказал (`detail`)
+ListsWhy = Literal["", "channel", "busy", "no_helper", "failed"]
+
+
+@dataclass(frozen=True)
+class Lists:
+    """Итог обновления списков."""
+    ok: bool
+    why: ListsWhy = ""
+    detail: SysText = ""
+
+
+LISTS_EVERY_S: Final = 6 * 3600                  # своя задача списков; сдвиг 40 %, первый — через 2–5 мин
+FEEDS_FRESH_S: Final = 12 * 3600                 # фиды приходили каналом не раньше — своя задача молчит
+FAILS_TO_TELL: Final = 2                         # провалов подряд — событие
+ROUTER_SILENT_S: Final = 24 * 3600               # счётчики с роутера не растут дольше — проверка красная
+SETTINGS: Final = ()
+
+__all__ = ["Count", "FAILS_TO_TELL", "FEEDS_FRESH_S", "LISTS_EVERY_S", "Lists", "ListsWhy", "ROUTER_SILENT_S",
+           "Router", "SETTINGS", "Transit"]

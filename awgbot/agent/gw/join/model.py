@@ -1,0 +1,40 @@
+"""model.py — типы договора gw.join: подключение шлюза командой (`awg-bot join <токен>`) и отметки установки.
+
+Сопряжение — только между сторонами одной линии выпусков: сервер другой линии отвечает отказом «нужен выпуск X»
+(`why = version`, `need`).
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Annotated, Final, Literal
+
+from awgbot.proto.types import Hidden, Max, Min, Moment, SysText
+
+Phase = Literal["pairing", "accepted", "linked", "refused", "done"]
+Code = Annotated[str, Max(16)]                   # код подтверждения для экрана терминала
+# почему сопряжение не идёт: токен просрочен / сервер отказал (`refused_why` — его код `kinds.JOIN_WHY`) / другая
+# линия выпусков (`need` — какой выпуск нужен) / линк на ключах токена не поднялся / полная обвязка не встала
+JoinWhy = Literal["", "expired", "refused", "version", "link", "plumbing"]
+Token = Annotated[str, Min(16), Max(2048), Hidden()]       # команда подключения целиком — секрет
+
+
+@dataclass(frozen=True)
+class Progress:
+    """Ход сопряжения для терминала: фаза, код (пока ждём ввода в боте сервера), осталось попыток, срок токена,
+    причина кодом и её данные (`refused_why` — код сервера, `need` — нужный выпуск), текст системы."""
+    phase: Phase
+    code: Code
+    tries_left: Annotated[int, Min(0)] | None
+    until: Moment | None
+    why: JoinWhy = ""
+    refused_why: Annotated[str, Max(16)] = ""
+    need: Annotated[str, Max(24)] = ""
+    detail: SysText = ""
+
+
+# отказы `begin`: invalid{why: token, check} — токен не наш / повреждён / новее (`wire.token.TokenError`);
+# failed{why: expired | version | link, need, detail}
+INSTALLED_WINDOW_S: Final = 3600                 # «установлен» серверу — только в первый час после первого запуска
+SETTINGS: Final = ()
+
+__all__ = ["Code", "INSTALLED_WINDOW_S", "JoinWhy", "Phase", "Progress", "SETTINGS", "Token"]
