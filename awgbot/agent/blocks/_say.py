@@ -1,108 +1,118 @@
-"""_say.py — кому и о чём говорит модуль блокировок: слова ручной блокировки и её снятия
-(`Tell`) — событиями в очередь, после действия.
+"""_say.py — кому и о чём говорит модуль blocks: ручная блокировка и её снятие — второй стороне
+устройства (владельцу, держателю) и владельцу и держателям закрытого профиля. Событиями в транзакции
+действия: откат — ни слова.
 
-Имена в полях — какими они были до действия (их читает сцена до записи): так их брал и
-прежний текст. Адресат — участник профиля-адресата в роли владельца или держателя; у кого
-аккаунта в чате нет, тому и прежде не писали. Нажавшему о его же действии не говорят —
-это решает модуль, вычёркивая его из `tell`.
+Имена в полях — какими они были до действия. Адресат — участник профиля в роли владельца (`user`) или
+держателя (`holder`), если у него есть привязка чата: у кого её нет, тому и прежде не писали. Тому, кто
+действует, о его же действии не говорят: итог он видит сам. Держателя в поле зовут подписью его
+привязки чата, а нет её — именем профиля.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Final
+from typing import Final, Literal
 
-from awgbot.agent.access.model import DeviceId, ProfileId
-from awgbot.agent.blocks.model import Tell
+from awgbot.agent.access.model import ProfileId
 from awgbot.agent.kernel.events import Emitter
-from awgbot.agent.users.api import People
-from awgbot.proto import events as ev
-from awgbot.proto.eventq import To
+from awgbot.agent.users import api as users_api
+from awgbot.agent.users.model import Person
+from awgbot.proto.eventq import Role, To
+
+BLOCKED: Final = "evt_profile_blocked"
+UNBLOCKED: Final = "evt_profile_unblocked"
+
+By = Literal["admin", "owner", "holder"]                 # кто закрыл или открыл
+Ref = dict[str, object]
+
+
+def ref(id_: int, name: str) -> Ref:
+    return {"id": int(id_), "name": str(name)}
 
 
 @dataclass(frozen=True)
-class Seen:
-    """Устройство до действия: ссылка на него и на его стороны."""
-    device: dict[str, object]
-    owner: dict[str, object]
-    holder: dict[str, object]
-    holder_id: ProfileId | None
+class Scene:
+    """Устройство до действия: оно само и его стороны."""
+    device: Ref
+    owner: Person
+    holder: Person | None
 
 
+@dataclass(frozen=True)
+class Lent:
+    """Переданное устройство закрываемого профиля и его держатель."""
+    device: Ref
+    holder: Person
+
+
+@dataclass(frozen=True)
 class Say:
-    """Сцена и слова модуля блокировок; сборка без очереди и людей не говорит."""
+    events: Emitter
+    users: users_api.Api
 
-    def __init__(self, events: Emitter | None, people: People | None) -> None:
-        self._events: Final = events
-        self._people: Final = people
+    def person(self, profile: ProfileId) -> Person:
+        return self.users.person(profile)
 
-    def seen(self, device: DeviceId) -> Seen | None:
-        people = self._people
-        if self._events is None or people is None:
+    @staticmethod
+    def _to(person: Person | None, role: Role, skip: frozenset[int]) -> To | None:
+        if person is None or person.profile in skip or not person.reachable or person.participant is None:
             return None
-        dev = people.device(device)
-        if dev is None:
-            return None
-        owner = people.ref(dev.profile)
-        holder: dict[str, object] = {"id": int(dev.holder or 0), "name": ""}
-        if dev.holder is not None:
-            # держателя зовут именем его аккаунта в чате, а нет его — именем профиля
-            holder["name"] = people.label(dev.holder) or str(people.ref(dev.holder)["name"])
-        return Seen(device={"id": int(dev.id), "name": str(dev.name)}, owner=owner, holder=holder,
-                    holder_id=dev.holder)
+        return To(role=role, participant=int(person.participant))
 
-    def _to(self, t: Tell) -> To | None:
-        assert self._people is not None
-        return self._people.to(t.to, "holder" if t.side == "holder" else "user")
+    @staticmethod
+    def side(person: Person) -> Ref:
+        return ref(person.profile, person.label or person.name)
 
-    def device(self, tells: list[Tell], seen: Seen | None, *, blocked: bool, by_admin: bool) -> None:
-        """Слова об устройстве. `by_admin` — «администратором» говорится, только когда
-        нажал человек (у действия есть актор), и не на своём устройстве."""
-        events = self._events
-        if events is None or seen is None:
-            return
-        for t in tells:
-            to = self._to(t)
-            if to is None:
-                continue
-            fields: dict[str, object] = {"profile": seen.owner, "device": seen.device}
-            if t.by == "holder" and t.side == "owner":
-                fields["holder"] = seen.holder           # владельцу — кто из держателей
-            if blocked and t.by == "admin":
-                events.emit(ev.evt_profile_blocked, "device_by_admin", {**fields, "by_admin": by_admin}, to=[to])
-            elif blocked and t.by == "owner":
-                events.emit(ev.evt_profile_blocked, "device_by_owner", fields, to=[to])
+    def _sides(self, scene: Scene, skip: frozenset[int]) -> list[tuple[To, bool]]:
+        """(адресат, сторона — владелец) обеих сторон устройства, кроме действующего."""
+        out: list[tuple[To, bool]] = []
+        owner = self._to(scene.owner, "user", skip)
+        if owner is not None:
+            out.append((owner, True))
+        holder = self._to(scene.holder, "holder", skip)
+        if holder is not None:
+            out.append((holder, False))
+        return out
+
+    def device(self, scene: Scene, by: By, *, blocked: bool, by_admin: bool, skip: frozenset[int]) -> None:
+        """Слова об устройстве. `by_admin` — «администратором» говорится, только когда нажал человек
+        (у действия есть актор)."""
+        for to, owner_side in self._sides(scene, skip):
+            fields: dict[str, object] = {"profile": ref(scene.owner.profile, scene.owner.name),
+                                         "device": scene.device}
+            if by == "holder" and owner_side and scene.holder is not None:
+                fields["holder"] = self.side(scene.holder)       # владельцу — кто из держателей
+            if blocked and by == "admin":
+                self.events.emit(BLOCKED, "device_by_admin", {**fields, "by_admin": by_admin}, to=[to])
             elif blocked:
-                events.emit(ev.evt_profile_blocked, "device_by_holder", fields, to=[to])
-            elif t.by == "holder":
-                events.emit(ev.evt_profile_unblocked, "device_by_holder", fields, to=[to])
+                self.events.emit(BLOCKED, "device_by_owner" if by == "owner" else "device_by_holder", fields,
+                                 to=[to])
             else:
-                events.emit(ev.evt_profile_unblocked, "device", fields, to=[to])
+                self.events.emit(UNBLOCKED, "device_by_holder" if by == "holder" else "device", fields, to=[to])
 
-    def lent(self, profile: ProfileId, devices: list[DeviceId]) -> tuple[dict[str, object], dict[int, Seen]]:
-        """Профиль и его переданные устройства до действия."""
-        people = self._people
-        if self._events is None or people is None:
-            return {}, {}
-        seen = {int(d): s for d in devices if (s := self.seen(d)) is not None and s.holder_id is not None}
-        return people.ref(profile), seen
+    def profile_blocked(self, owner: Person, lent: list[Lent], *, by_admin: bool, skip: frozenset[int]) -> None:
+        """Профиль закрыт администратором с уведомлением: владельцу — о профиле, держателям — о
+        переданных им устройствах."""
+        profile = ref(owner.profile, owner.name)
+        to = self._to(owner, "user", skip)
+        if to is not None:
+            self.events.emit(BLOCKED, "profile_by_admin", {"profile": profile}, to=[to])
+        for one in lent:
+            gone = self._to(one.holder, "holder", skip)
+            if gone is not None:
+                self.events.emit(BLOCKED, "device_by_admin",
+                                 {"profile": profile, "device": one.device, "by_admin": by_admin}, to=[gone])
 
-    def profile(self, tells: list[Tell], profile: dict[str, object], lent: dict[int, Seen], *,
-                blocked: bool) -> None:
-        """Слова о профиле: владельцу и держателям его устройств."""
-        events = self._events
-        if events is None or not profile:
-            return
-        for t in tells:
-            fields: dict[str, object] = {"profile": profile}
-            if t.side != "owner":
-                dev = lent.get(int(t.device or 0))
-                if dev is None or dev.holder_id != t.to:
-                    continue
-                fields["device"] = dev.device
-            to = self._to(t)
-            if to is None:
-                continue
-            if blocked:
-                events.emit(ev.evt_profile_blocked, "profile_by_admin", fields, to=[to])
-            else:
-                events.emit(ev.evt_profile_unblocked, "profile", fields, to=[to])
+    def profile_unblocked(self, owner: Person, told_owner: bool, lent: list[Lent], *, skip: frozenset[int]) -> None:
+        """Снята видимая ручная причина: владельцу — если у профиля причин не осталось вовсе
+        (`told_owner`), держателям — у чьих устройств их не осталось (`lent`)."""
+        profile = ref(owner.profile, owner.name)
+        to = self._to(owner, "user", skip) if told_owner else None
+        if to is not None:
+            self.events.emit(UNBLOCKED, "profile", {"profile": profile}, to=[to])
+        for one in lent:
+            gone = self._to(one.holder, "holder", skip)
+            if gone is not None:
+                self.events.emit(UNBLOCKED, "device", {"profile": profile, "device": one.device}, to=[gone])
+
+
+__all__ = ["BLOCKED", "By", "Lent", "Ref", "Say", "Scene", "UNBLOCKED", "ref"]

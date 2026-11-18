@@ -1,149 +1,69 @@
-"""ops.py — исполнение договора модуля users: профили.
+"""ops.py — исполнение договора модуля users: строка профиля.
 
-Каждое действие — транзакция с замком записи с первой строки: решение («профиль
-ждёт приглашения», «у участника своего профиля нет») принимается по
-прочитанному и сразу записывается. Чтения одного ответа — под снимком.
+Каждое действие — транзакция с замком записи с первой строки: решение («профиль ждёт приглашения»,
+«у участника своего профиля нет») принимается по прочитанному и сразу записывается. Чтения одного
+ответа — под снимком.
 
-Что модулю нужно от соседей, приходит портами от сборки:
-- `Devices` — устройства профиля и переданные ему (модуль устройств);
-- `Blocks` — причины блокировки устройства, переехавшего к другому владельцу;
-- `Profiles` — строки, которые заводятся и уходят вместе со строкой профиля, но
-  принадлежат не этому модулю (подписка, квота, список адресов, история):
-  завести их, перенести и снять — дело их владельцев;
-- `People` — кому из людей сказать о правке его условий (событием в очередь `events`);
-- `Terms` — срок подписки и предел трафика нового профиля (модули подписок и трафика).
-
-Удаление профиля и снятие устройств — не одна транзакция: устройства снимаются
-в ядре (служба хоста), а замок записи на всё время обращений к ней держал бы
-базу. Пока хоть одно устройство осталось, профиль не удаляется.
+Профиль уходит одной транзакцией: сначала свои строки по нему убирают соседи (порт `Dependents`, в
+порядке слоёв), затем снимок в историю и сама строка. Устройства профиля снимает сценарий заранее
+(пиры в ядре транзакцией не откатываются); устройство, оставшееся у профиля, держит строку внешним
+ключом — отказ базы переводится в `failed{not_empty}`, и всё снятое соседями возвращается откатом.
 """
 from __future__ import annotations
 
+import builtins  # в классе имя `list` занято операцией: встроенный тип — `builtins.list`
 import logging
-from typing import Callable, Final, Protocol, Sequence
+import sqlite3
+from typing import Final
 
-from awgbot.agent.access.model import DeviceId, ProfileId
-from awgbot.agent.blocks.model import BITS, Reason, Reasons, mask_of, reasons_of
-from awgbot.agent.devices.model import Removed as DeviceRemoved
+from awgbot.agent.access.model import ParticipantId, ProfileId
 from awgbot.agent.identity import api as identity_api
-from awgbot.agent.identity.model import NO_ADMIN, TARGET_GONE, BindingRef, Claimed, Issued, ParticipantId
+from awgbot.agent.identity.model import BindingRef, Issued, Participant
 from awgbot.agent.kernel.clock import Clock
-from awgbot.agent.kernel.actor import call_actor
-from awgbot.agent.kernel.db import Kernel
-from awgbot.agent.kernel.events import Emitter
-from awgbot.agent.subscription.model import KIND
-from awgbot.agent.subscription.model import Kind as PeriodKind
-from awgbot.agent.users.api import People
-from awgbot.agent.users.model import (ACTIVE, HAS_ACCESS, NO_PROFILE, SERVICE, Created, DeviceLimit, Kind, Name,
-                                      Owned, Profile, ProfileSet, Recipient, Recipients, Removed, State)
+from awgbot.agent.kernel.wiring import Bind
+from awgbot.agent.users._say import Say
+from awgbot.agent.users.api import Dependents
+from awgbot.agent.users.model import (ACTIVE, HAS_ACCESS, NO_ADMIN, NO_PROFILE, NOT_EMPTY, SERVICE, TARGET_GONE,
+                                      Created, DeviceLimit, Kind, Leaving, Name, Order, Owned, PageLimit, Person,
+                                      Profile, ProfileSet, Recipient, Recipients, State, Title)
 from awgbot.agent.users.store import Row, Store
-from awgbot.proto import events as ev
 from awgbot.proto.errors import ApiError
-from awgbot.proto.types import Bytes, Moment, Page
+from awgbot.proto.types import Moment, Page
 
-# строки журнала — под прежним именем: переезд кода в модуль журнал службы не меняет
-log = logging.getLogger("awgbot.services")
+log = logging.getLogger("awgbot.agent")
 
-# имя профиля администратора, который заводится на старте: его видят в списках и карточках
-ADMIN_NAME: Final = "Администратор"
-DELETED: Final = "deleted"                               # причина архива: профиль удалён
-UPGRADED: Final = "upgraded"                             # причина архива: держатель стал владельцем
-_ALL: Final = sum(BITS.values())
+_FK: Final = "SQLITE_CONSTRAINT_FOREIGNKEY"
 
 
-
-
-
-
-def _failed(why: str) -> ApiError:
+def failed(why: str) -> ApiError:
     return ApiError("failed", {"why": why})
 
 
-class Devices(Protocol):
-    """Устройства — порт к модулю устройств, отдаёт сборка."""
-
-    def of_profile(self, profile: ProfileId) -> list[DeviceId]:
-        """Устройства владельца, по одному на устройство (в окне переезда — без двойников)."""
-
-    def held(self, holder: ProfileId) -> list[DeviceId]:
-        """Устройства, переданные профилю-держателю."""
-
-    def remove(self, device: DeviceId) -> DeviceRemoved:
-        """Снять устройство (пир, запись); не снялось — `ApiError`."""
-
-    def rehome(self, device: DeviceId, profile: ProfileId) -> None:
-        """Устройство (и его пара) — владельцу `profile`, без держателя."""
-
-
-class Blocks(Protocol):
-    """Причины блокировки — порт к модулю блокировок."""
-
-    def device_follow(self, device: DeviceId) -> list[Reason]:
-        """Следствия подписки на перешедшем устройстве — по его новому владельцу."""
-
-
-class Profiles(Protocol):
-    """Строки других модулей, которые живут и уходят вместе со строкой профиля, —
-    порт от сборки."""
-
-    def new(self, name: str, device_limit: int) -> ProfileId:
-        """Профиль, ждущий приглашения, и его подписка и квота с прежними умолчаниями."""
-
-    def guest_new(self, name: str) -> ProfileId:
-        """Профиль-держатель: активный, без своей подписки и предела мест."""
-
-    def drop(self, profile: ProfileId, reason: str) -> None:
-        """Удалить профиль с архивом в историю (`reason` — причина архива); его
-        участника не трогать — им распоряжается этот модуль."""
-
-    def routing_move(self, source: ProfileId, target: ProfileId) -> None:
-        """Личный список адресов профиля `source` — профилю `target`."""
-
-
-class Terms(Protocol):
-    """Срок и предел нового профиля — порт к модулям подписок и трафика, отдаёт сборка.
-    Зовётся в транзакции создания: отказ отменяет и профиль."""
-
-    def start(self, profile: ProfileId, kind: PeriodKind) -> None:
-        """Первый период подписки от «сейчас»; вида нет в настройках — `failed{why: kind}`."""
-
-    def limit(self, profile: ProfileId, limit: Bytes) -> None:
-        """Предел трафика профиля за месяц."""
-
-
-def _bindings(identity: identity_api.Api, participant: int) -> list[BindingRef]:
-    """Привязки участника по порядку появления; участника уже не найти — без привязок."""
+def _participant(identity: identity_api.Api, pid: int | None) -> Participant | None:
+    """Участник профиля; номера нет или участника уже не найти — `None`."""
+    if pid is None:
+        return None
     try:
-        found = identity.get(participant).bindings
-    except ApiError:
-        return []
-    return [BindingRef(provider=b.provider, subject=b.subject, label=b.label, handle=b.handle) for b in found]
+        return identity.get(pid)
+    except ApiError as e:
+        if e.name != "failed":
+            raise
+        return None
 
 
 class Users:
-    def __init__(self, kernel: Kernel, *, clock: Clock, identity: identity_api.Api, devices: Devices,
-                 blocks: Blocks, profiles: Profiles, actor: Callable[[], str | None] = call_actor,
-                 events: Emitter | None = None, people: People | None = None,
-                 terms: Terms | None = None) -> None:
-        """`identity` — участники и коды; `devices`, `blocks`, `profiles` — порты
-        соседей (их описание — у классов портов выше). `events` и `people` — куда
-        и кому говорить о правке условий; сборка без них людям не говорит. `terms` —
-        срок и предел нового профиля; без него создание их не задаёт."""
-        self._store: Final = Store(kernel)
+    def __init__(self, store: Store, *, clock: Clock, identity: identity_api.Api, say: Say,
+                 dependents: Bind[tuple[Dependents, ...]]) -> None:
+        self._store: Final = store
         self._clock: Final = clock
         self._identity: Final = identity
-        self._devices: Final = devices
-        self._blocks: Final = blocks
-        self._profiles: Final = profiles
-        self._actor: Final = actor
-        self._events: Final = events
-        self._people: Final = people
-        self._terms: Final = terms
+        self._say: Final = say
+        self._dependents: Final = dependents
 
     # ── строки — в типы договора ─────────────────────────────────────────────
     def _admin_id(self) -> int | None:
         admin = self._identity.admin()
-        return None if admin is None else admin.id
+        return None if admin is None else int(admin.id)
 
     @staticmethod
     def _profile(row: Row, admin: int | None) -> Profile:
@@ -153,47 +73,61 @@ class Users:
         return Profile(id=int(row["id"]), name=str(row["name"]), kind=kind, service=bool(row["is_service"]),
                        admin=participant is not None and participant == admin, state=state,
                        participant=participant, device_limit=int(row["device_limit"]),
-                       blocked=reasons_of(int(row["block_reason"])), routing=bool(row["routing_allowed"]),
                        created_at=Moment(str(row["created_at"])))
 
     def _must(self, profile: int) -> Row:
         row = self._store.get(profile)
         if row is None:
-            raise _failed(NO_PROFILE)
+            raise failed(NO_PROFILE)
         return row
+
+    def _person(self, row: Row | None, profile: int, admin: int | None) -> Person:
+        if row is None:
+            return Person(profile=profile, name="", participant=None, label="", reachable=False, admin=False,
+                          service=False)
+        pid = None if row["participant_id"] is None else int(row["participant_id"])
+        found = _participant(self._identity, pid)
+        chat = None if found is None else found.chat
+        return Person(profile=int(row["id"]), name=str(row["name"]), participant=pid,
+                      label="" if chat is None else str(chat.label), reachable=chat is not None,
+                      admin=pid is not None and pid == admin, service=bool(row["is_service"]))
 
     # ── чтение ───────────────────────────────────────────────────────────────
     def get(self, profile: ProfileId) -> Profile:
         with self._store.snapshot():
-            row = self._must(profile)
-            return self._profile(row, self._admin_id())
+            return self._profile(self._must(profile), self._admin_id())
 
-    def list(self, after: int = 0, limit: int = 50) -> Page[Profile]:
-        size = max(0, limit)
+    def list(self, order: Order = "name", after: int = 0, limit: PageLimit = 50) -> Page[Profile]:
+        # курсор: у `name` — сколько профилей уже отдано, у `created` — номер последнего отданного
+        size = max(1, int(limit))
+        start = max(0, int(after))
         with self._store.snapshot():
-            rows = self._store.page(after, size + 1)
             admin = self._admin_id()
-        items = tuple(self._profile(r, admin) for r in rows[:size])
-        return Page(items=items, next=items[-1].id if len(rows) > size and items else None)
+            if order == "created":
+                rows = self._store.page_by_id(start, size + 1)
+            else:
+                rows = self._store.page_by_name(admin, start, size + 1)
+            items = tuple(self._profile(r, admin) for r in rows[:size])
+        more = len(rows) > size and bool(items)
+        if not more:
+            return Page(items=items, next=None)
+        return Page(items=items, next=items[-1].id if order == "created" else start + len(items))
 
-    def recipients(self, profiles: ProfileSet, owners_only: bool = False) -> Recipients:
+    def recipients(self, profiles: ProfileSet) -> Recipients:
         ids = sorted({int(p) for p in profiles})
-        if not ids:
-            return []
-        owns: dict[int, set[int]] = {}
-        holds: set[int] = set()
+        owns: dict[int, builtins.list[int]] = {}
         with self._store.snapshot():
-            for row in self._store.audience(ids, owners_only):
-                participant = int(row["participant"])
-                owns.setdefault(participant, set())
-                if row["profile"] is None:
-                    holds.add(participant)
-                else:
-                    owns[participant].add(int(row["profile"]))
+            for row in self._store.many(ids):
+                if row["is_service"] or row["participant_id"] is None:
+                    continue
+                owns.setdefault(int(row["participant_id"]), []).append(int(row["id"]))
             out: Recipients = []
-            for participant in sorted(owns):
-                out.append(Recipient(participant=participant, owns=sorted(owns[participant]),
-                                     holds=participant in holds, bindings=_bindings(self._identity, participant)))
+            for pid in sorted(owns):
+                found = _participant(self._identity, pid)
+                bindings = [] if found is None else [
+                    BindingRef(provider=b.provider, subject=b.subject, label=b.label, handle=b.handle)
+                    for b in found.bindings]
+                out.append(Recipient(participant=pid, profiles=sorted(owns[pid]), bindings=bindings))
         return out
 
     def admin(self) -> Profile | None:
@@ -205,170 +139,134 @@ class Users:
     def of_participant(self, participant: ParticipantId) -> Owned:
         with self._store.snapshot():
             row = self._store.of_participant(participant)
-            if row is None:
-                return Owned(own=None, holder=None, name="")
-            pid, name = int(row["id"]), str(row["name"])
-            if row["kind"] == "guest":
-                return Owned(own=None, holder=pid, name=name)
-            return Owned(own=pid, holder=pid if self._devices.held(pid) else None, name=name)
+        if row is None:
+            return Owned(own=None, guest=None, name="")
+        pid, name = int(row["id"]), str(row["name"])
+        if row["kind"] == "guest":
+            return Owned(own=None, guest=pid, name=name)
+        return Owned(own=pid, guest=None, name=name)
 
     def service(self) -> ProfileId:
-        found = self._store.service()
+        with self._store.snapshot():
+            found = self._store.service()
         if found is None:
-            raise RuntimeError("служебного профиля нет — схема базы не готова")
+            raise RuntimeError("служебного профиля нет — шаг старта users.service_profile не исполнен")
         return found
 
-    # ── действия администратора ──────────────────────────────────────────────
-    def create(self, name: Name, device_limit: DeviceLimit, kind: PeriodKind | None = None,
-               traffic_limit: Bytes = Bytes(0)) -> Created:
-        terms = self._terms
-        if (kind is not None or traffic_limit) and terms is None:
-            raise RuntimeError("срок и предел нового профиля задаются портом сборки — его нет")
-        with self._store.tx(immediate=True):
-            profile = self._profiles.new(name, device_limit)
-            invite = self._identity.code_issue("profile", profile)
-            # срок и предел — той же транзакцией: отказ модуля подписок (вида периода нет) отменяет и профиль
-            if terms is not None and kind is not None:
-                try:
-                    terms.start(profile, kind)
-                except ApiError as e:
-                    if e.name != "failed" or e.data.get("why") != KIND:
-                        raise
-                    # слова отказа называют вид периода — его знает только этот вызов
-                    raise ApiError("failed", {"why": KIND, "kind": str(kind)}) from None
-            if terms is not None and traffic_limit:
-                terms.limit(profile, traffic_limit)
-            row = self._must(profile)
-        return Created(profile=self._profile(row, None), invite=invite)
+    def person(self, profile: ProfileId) -> Person:
+        with self._store.snapshot():
+            return self._person(self._store.get(profile), int(profile), self._admin_id())
 
+    def owners(self) -> builtins.list[Profile]:
+        with self._store.snapshot():
+            admin = self._admin_id()
+            return [self._profile(r, admin) for r in self._store.owners(admin)]
+
+    # ── администратор ────────────────────────────────────────────────────────
     def invite(self, profile: ProfileId) -> Issued:
         with self._store.tx(immediate=True):
             if self._must(profile)["activation_status"] != "pending":
-                raise _failed(ACTIVE)
+                raise failed(ACTIVE)
             return self._identity.code_issue("profile", profile)
 
     def name_put(self, profile: ProfileId, name: Name) -> Profile:
         with self._store.tx(immediate=True):
             self._must(profile)
-            self._store.name_put(profile, name)
+            self._store.name_put(profile, str(name))
             return self._profile(self._must(profile), self._admin_id())
 
-    def limit_put(self, profile: ProfileId, device_limit: DeviceLimit, notify: bool = False,
-                  plain: bool = False) -> Profile:
+    def limit_put(self, profile: ProfileId, device_limit: DeviceLimit, notify: bool = True) -> Profile:
         with self._store.tx(immediate=True):
             before = self._must(profile)
-            self._store.limit_put(profile, device_limit)
-            after = self._profile(self._must(profile), self._admin_id())
-        if notify and int(before["device_limit"]) != int(device_limit):
-            self._limit_said(profile, str(before["name"]), int(before["device_limit"]), int(device_limit), plain)
-        return after
-
-    def _limit_said(self, profile: ProfileId, name: str, before: int, after: int, plain: bool) -> None:
-        """«Изменено число мест» владельцу — после записи; профиль администратора правку видит
-        на экране, у кого аккаунта в чате нет — тому и прежде не писали. `plain` — без кнопки
-        «💳 Подписка»: место добавлено под новое устройство, а не правкой условий."""
-        people, events = self._people, self._events
-        if people is None or events is None or people.admin(profile):
-            return
-        to = people.to(profile, "user")
-        if to is None:
-            return
-        events.emit(ev.evt_profile_terms_changed, "device_limit",
-                    {"profile": {"id": int(profile), "name": name}, "before": before, "after": after}, to=[to],
-                    actions=[] if plain else None)
-
-    def remove(self, profile: ProfileId) -> Removed:
-        with self._store.snapshot():
-            row = self._must(profile)
+            self._store.limit_put(profile, int(device_limit))
             admin = self._admin_id()
-        if row["is_service"] or (admin is not None and row["participant_id"] == admin):
-            raise _failed(SERVICE)
-        kept: list[DeviceId] = []
-        gone: list[DeviceRemoved] = []
-        for device in self._devices.of_profile(profile):
-            try:
-                gone.append(self._devices.remove(device))
-            except ApiError:
-                kept.append(device)                      # пир остался в ядре — запись о нём нужна
-        # снятые сняты в любом случае: их держатели узнают сразу, иначе при частичном отказе
-        # VPN у них просто гаснет без объяснений
-        self._gone_said(gone)
-        if kept:
-            return Removed(done=False, kept=kept, gone=gone)
-        with self._store.tx(immediate=True):
-            now = self._store.get(profile)
-            if now is not None:
-                participant = now["participant_id"]
-                self._profiles.drop(profile, DELETED)
-                self._identity.code_drop("profile", profile)
-                if participant is not None:
-                    self._identity.participant_drop(int(participant))
-        return Removed(done=True, kept=[], gone=gone)
-
-    def _gone_said(self, gone: Sequence[DeviceRemoved]) -> None:
-        """Держателю каждого снятого устройства — «администратор удалил устройство»; у кого
-        аккаунта в чате нет, тому и прежде не писали."""
-        people, events = self._people, self._events
-        if people is None or events is None:
-            return
-        for removed in gone:
-            if removed.holder is None:
-                continue
-            to = people.to(removed.holder, "holder")
-            if to is not None:
-                events.emit(ev.evt_device_removed, "profile_deleted",
-                            {"device": {"id": int(removed.device), "name": str(removed.name)}}, to=[to])
+            after = self._profile(self._must(profile), admin)
+            if notify and int(before["device_limit"]) != int(device_limit):
+                self._say.limit(self._person(before, int(profile), admin), str(before["name"]),
+                                int(before["device_limit"]), int(device_limit), plain=False)
+            return after
 
     # ── для модулей агента ───────────────────────────────────────────────────
+    def create(self, name: Name, device_limit: DeviceLimit) -> Created:
+        with self._store.tx(immediate=True):
+            profile = self._store.insert(str(name), int(device_limit), self._clock.moment())
+            invite = self._identity.code_issue("profile", profile)
+            return Created(profile=self._profile(self._must(profile), self._admin_id()), invite=invite)
+
+    def limit_raise(self, profile: ProfileId, device_limit: DeviceLimit, notify: bool) -> DeviceLimit:
+        with self._store.tx(immediate=True):
+            row = self._must(profile)
+            before = int(row["device_limit"])
+            # «без предела» не превращается в предел: место под устройство его не трогает
+            if before == 0 or int(device_limit) <= before:
+                return before
+            self._store.limit_put(profile, int(device_limit))
+            if notify:
+                self._say.limit(self._person(row, int(profile), self._admin_id()), str(row["name"]), before,
+                                int(device_limit), plain=True)
+            return int(device_limit)
+
+    def activate(self, profile: ProfileId, participant: ParticipantId) -> Profile:
+        with self._store.tx(immediate=True):
+            mine = self._store.of_participant(participant)
+            if mine is not None and mine["kind"] != "guest":
+                raise failed(HAS_ACCESS)
+            row = self._store.get(profile)
+            if row is None or row["is_service"] or row["activation_status"] != "pending":
+                raise failed(TARGET_GONE)                # приглашение у профиля, который его уже не ждёт
+            self._store.activate(profile, participant)
+            self._say.changed()
+            return self._profile(self._must(profile), self._admin_id())
+
+    def remove(self, profile: ProfileId, why: Leaving = "deleted", heir: ProfileId | None = None) -> bool:
+        with self._store.tx(immediate=True):
+            row = self._store.get(profile)
+            if row is None:
+                return False
+            admin = self._admin_id()
+            pid = None if row["participant_id"] is None else int(row["participant_id"])
+            if row["is_service"] or (pid is not None and pid == admin):
+                raise failed(SERVICE)
+            for one in self._dependents.get():
+                one.profile_leaving(profile, why, heir)
+            found = _participant(self._identity, pid)
+            chat = None if found is None else found.chat
+            who = None if chat is None else f"{chat.provider}:{chat.subject}"
+            self._store.history_put(row, who, self._clock.moment(), why)
+            try:
+                self._store.delete(profile)
+            except sqlite3.IntegrityError as e:
+                if getattr(e, "sqlite_errorname", "") != _FK:
+                    raise
+                raise failed(NOT_EMPTY) from None        # у профиля остались устройства
+            self._identity.code_drop("profile", profile)
+            if pid is not None and why != "upgraded":
+                self._identity.participant_drop(pid)     # с ролью участник остаётся — решает идентичность
+            self._say.changed()
+            return True
+
     def admin_ensure(self) -> Profile:
         with self._store.tx(immediate=True):
             admin = self._admin_id()
             if admin is None:
-                raise _failed(NO_ADMIN)
+                raise failed(NO_ADMIN)
             row = self._store.of_participant(admin)
             if row is None:
-                profile = self._profiles.new(ADMIN_NAME, 0)
-                self._store.activate(profile, admin)
+                profile = self._store.insert("", 0, self._clock.moment(), state="active", participant=admin)
                 row = self._must(profile)
+                self._say.changed()
                 log.info("профиль администратора %d заведён участнику %d", profile, admin)
             return self._profile(row, admin)
 
-    def holder_ensure(self, participant: ParticipantId, name: Name) -> Profile:
+    def holder_ensure(self, participant: ParticipantId, name: Title) -> Profile:
         with self._store.tx(immediate=True):
             row = self._store.of_participant(participant)
             if row is None:
-                profile = self._profiles.guest_new(name)
-                self._store.participant_put(profile, participant)
+                profile = self._store.insert(str(name), 0, self._clock.moment(), kind="guest", state="active",
+                                             participant=participant)
                 row = self._must(profile)
+                self._say.changed()
             return self._profile(row, self._admin_id())
 
-    def mask_put(self, profile: ProfileId, add: Reasons, drop: Reasons) -> Reasons:
-        after = self._store.mask(profile, mask_of(add), _ALL & ~mask_of(drop))
-        return [] if after is None else reasons_of(after)
 
-    def claimed(self, claimed: Claimed) -> None:
-        target = claimed.target
-        if claimed.purpose != "profile" or target is None:
-            raise _failed(TARGET_GONE)
-        with self._store.tx(immediate=True):
-            mine = self._store.of_participant(claimed.participant)
-            if mine is not None and mine["kind"] != "guest":
-                raise _failed(HAS_ACCESS)
-            row = self._store.get(target)
-            if row is None or row["is_service"] or row["activation_status"] != "pending":
-                raise _failed(TARGET_GONE)               # приглашение у профиля, который его уже не ждёт
-            if mine is not None:
-                self._upgrade(int(mine["id"]), target)
-            self._store.activate(target, claimed.participant)
-
-    def _upgrade(self, holder: int, target: int) -> None:
-        """Держатель становится владельцем: все переданные ему устройства — его,
-        сколько бы мест ни было («3 из 2» честно), места прежнему владельцу
-        возвращаются, распоряжаться ими он больше не может; пиры в ядре те же.
-        Профиль-держатель закрывается, его участник остаётся — он и активирует
-        профиль-цель."""
-        for device in self._devices.held(holder):
-            self._devices.rehome(device, target)
-            self._blocks.device_follow(device)
-        self._profiles.routing_move(holder, target)
-        self._profiles.drop(holder, UPGRADED)
+__all__ = ["Users", "failed"]
