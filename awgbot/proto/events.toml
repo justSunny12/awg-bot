@@ -55,7 +55,7 @@
 #   run = "a1b2c3d4"
 #
 # Виды полей — `proto/events_types.py`: скаляры (`int`, `str`, `bool`, `bytes_count`, `moment`, `duration`, `address`,
-# `net`, `address_or_net`, `reason_code`, `op_name`, `os_text`, `version`, `server`), ссылки (`participant`, `profile`,
+# `net`, `allow_entry`, `reason_code`, `op_name`, `os_text`, `version`, `server`), ссылки (`participant`, `profile`,
 # `device`, `slot`), составные (`remark`, `binding` и виды отдельных записей), перечень `list<вид>`. Поля вида `os_text`
 # и составные в шаблонах ключей (`thread`, `dedup`, `live`) не участвуют. Запись без `audience` — отказ загрузки (поля
 # `stage` нет: имя либо выпускается, либо снято).
@@ -452,8 +452,8 @@ by_channel = "reason_code?"
 by_user = "str?"
 until = "moment"
 seconds = "duration"
-allow = "list<address_or_net>"
-was = "list<address_or_net>?"
+allow = "list<allow_entry>"
+was = "list<allow_entry>?"
 [evt_firewall_applied_unconfirmed.sample]
 trial = 7
 by_channel = "terminal"
@@ -475,8 +475,8 @@ dedup = "{trial}"                       # подтверждение одной 
 trial = "int"
 by_channel = "reason_code?"
 by_user = "str?"
-allow = "list<address_or_net>"
-was = "list<address_or_net>?"
+allow = "list<allow_entry>"
+was = "list<allow_entry>?"
 [evt_firewall_change_confirmed.sample]
 trial = 7
 by_channel = "chat"
@@ -495,7 +495,7 @@ clears = true
 dedup = "{trial}"                       # итог одной проверки входа — одно событие
 [evt_firewall_rolled_back.fields]
 trial = "int"
-returned = "list<address>?"
+returned = "list<allow_entry>?"
 ended_by = "reason_code?"               # firewall.model.Channel
 [evt_firewall_rolled_back.sample]
 trial = 7

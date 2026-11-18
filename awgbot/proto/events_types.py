@@ -18,6 +18,7 @@
 """
 from __future__ import annotations
 
+import ipaddress
 import re
 from typing import Final, Mapping
 
@@ -36,7 +37,8 @@ _BREAKS: Final = re.compile(r"[\r\n\x00-\x1f\x7f]")
 #   duration         секунды
 #   address          IPv4-адрес
 #   net              IPv4-сеть в записи CIDR
-#   address_or_net   IPv4-адрес либо IPv4-сеть в записи CIDR (строка входа списка: одно или другое)
+#   allow_entry      запись списка доступа файервола, как её принимает список: адрес или сеть в записи CIDR
+#                    (IPv4 либо IPv6) либо имя хоста
 #   reason_code      код причины: `[a-z0-9_]+`, перечень — в договоре модуля-владельца
 #   op_name          имя операции провода «<модуль>.<операция>» (на какой операции встало действие): код,
 #                    а не слова; точка в нём есть, поэтому не `reason_code`
@@ -44,7 +46,7 @@ _BREAKS: Final = re.compile(r"[\r\n\x00-\x1f\x7f]")
 #   version          версия «5.0.0» или «5.0.0.1»
 #   server           имя второго сервера пары
 #   actor            актор провода (`proto.types.Actor`) — только в сигналах
-SCALARS: Final = ("int", "str", "bool", "bytes_count", "moment", "duration", "address", "net", "address_or_net",
+SCALARS: Final = ("int", "str", "bool", "bytes_count", "moment", "duration", "address", "net", "allow_entry",
                   "reason_code", "op_name", "os_text", "version", "server", "actor")
 
 # ── ссылки на сущности: номер и имя на момент события ────────────────────────
@@ -105,7 +107,7 @@ SAMPLES: Final[Mapping[str, object]] = {
     "duration": 5400,
     "address": "192.0.2.10",
     "net": "192.0.2.0/24",
-    "address_or_net": "198.51.100.0/24",
+    "allow_entry": "198.51.100.0/24",
     "reason_code": "unknown",
     "op_name": "route.domains_put",
     "os_text": "connect: Connection refused",
@@ -169,10 +171,29 @@ def sample_of(kind: str) -> object:
     return SAMPLES[base_of(kind)]
 
 
+_HOST_NAME: Final = re.compile(r"(?=.{1,253}$)[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+                               r"(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\.?")
+
+
+def _allow_entry(value: object) -> bool:
+    if not isinstance(value, str) or not value or value != value.strip():
+        return False
+    try:
+        ipaddress.ip_network(value, strict=True)
+        return True
+    except ValueError:
+        pass
+    if "/" in value or ":" in value:
+        return False                                     # сеть с битами хоста или адрес не по форме — не имя
+    if value.replace(".", "").isdigit():
+        return False                                     # «10.0.0.300» — не адрес и не имя
+    return _HOST_NAME.fullmatch(value) is not None
+
+
 def fits(kind: str, value: object) -> bool:
     """Значение по виду: скаляр — своей проверкой (`os_text` — строка без переводов строк не
     длиннее `proto.types.OS_TEXT_MAX`; `reason_code` — `[a-z0-9_]+`; `address` — IPv4-адрес;
-    `net` — IPv4-сеть; `address_or_net` — одно из двух; `op_name` — «модуль.операция»; `actor` —
+    `net` — IPv4-сеть; `allow_entry` — адрес или сеть любого из двух семейств либо имя хоста; `op_name` — «модуль.операция»; `actor` —
     актор провода), ссылка — `{id: int ≥ 1, name: str}`,
     составной — все обязательные части по своим видам и ни одной лишней, перечень — каждый
     элемент."""
@@ -199,8 +220,8 @@ def fits(kind: str, value: object) -> bool:
         return SHAPES[Addr4](value)
     if kind == "net":
         return SHAPES[Net4](value)
-    if kind == "address_or_net":
-        return SHAPES[Addr4](value) or SHAPES[Net4](value)
+    if kind == "allow_entry":
+        return _allow_entry(value)
     if kind == "actor":
         return SHAPES[Actor](value)
     if not isinstance(value, str):
