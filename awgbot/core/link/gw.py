@@ -1,179 +1,158 @@
-"""gw.py — сторона шлюза: скрипт обвязки `routing-gw-setup.sh` под core.
+"""gw.py — сторона шлюза: скрипт обвязки `routing-gw-setup.sh` под службой хоста.
 
-Три дела агента, которые прежде звали скрипт сами: конфиг линка
-(`--link-apply`), транзакция аплинка (`--uplink`, затем `--uplink-commit` или
-`--uplink-revert` под одним замком) и сопряжение (`--join`, затем `--apply`).
-Конфиг приходит параметрами — строками по белому списку `gw-wg-allow.list`
-(`common/wgconf`): core собирает текст сам, кладёт во временный файл своего
-каталога состояния (0600) и отдаёт скрипту путём; текст с канала до core не
-доходит. Окружение скрипта — из строк юнита обвязки, которые core читает сам
-(скрипт обычно получает его от юнита; к этому моменту строки уже переписаны
-под документ, и проверки скрипта сверяют ровно то, с чем стартует обвязка),
-сверх них — что назвал агент (`extra`: при сопряжении юнита ещё нет).
-Итог прогона — удался ли, строка-итог (`link: …`, `uplink: …`) и хвост
-вывода для человека; отказ скрипта — не отказ операции, а `ok=False` с
-причиной: решает агент.
+Дела агента: конфиг линка (`--link-apply`), транзакция аплинка (`--uplink`, затем
+`--uplink-commit` или `--uplink-revert` под одним замком), сопряжение (`--join`, затем полная
+обвязка `--apply` заданием) и полная обвязка заново (перезапуск юнита обвязки). Конфиг
+приходит строками по белому списку (`allow.py`): служба хоста собирает текст сама, кладёт во
+временный файл своего каталога состояния (0600) и отдаёт скрипту путём; текст с канала до неё
+не доходит. Окружение скрипта — из строк юнита обвязки, которые служба хоста читает сама
+(скрипт обычно получает его от юнита; к этому моменту строки уже переписаны под документ, и
+проверки скрипта сверяют ровно то, с чем стартует обвязка), сверх них — что назвал агент
+(`extra`: при сопряжении юнита ещё нет).
+
+Замок обвязки (`os/applylock.py`) — тот же flock, что берёт скрипт на свой прогон: служба
+хоста держит его сама и зовёт скрипт с `AWG_GW_LOCK_HELD=1`. Ожидание замка и скрипт делят
+бюджет операции — скрипт сам замка не ждёт, и служба хоста не снимает его посреди ожидания
+чужого прогона.
 """
 from __future__ import annotations
 
+import ipaddress
 import itertools
 import logging
 import os
-import re
 import threading
 import time
-from pathlib import Path
-from typing import Callable, Final, Mapping
+from typing import Callable, Final, Mapping, cast
 
-from awgbot.common import timeouts, wgconf
-from awgbot.core.os.applylock import ApplyLock
-from awgbot.core.link.model import HOW_TIMEOUT, OUT_MAX, Conf, EnvLine, Script, Transfer
-from awgbot.core.os.host import Host, scrub
-from awgbot.core.os.jobs import Jobs
+from awgbot.common import timeouts
 from awgbot.core.job.model import Started
-from awgbot.core.unit import api as unit_api
-from awgbot.core.unit.model import GW_UNIT, UnitEnvLine
+from awgbot.core.link import _script as S
+from awgbot.core.link import allow
+from awgbot.core.link._res import CONF_IN, GW_ETC, GW_SCRIPT, GW_STATUS, GW_UNIT, LINK_IF
+from awgbot.core.link.gw_env import PATH as UNIT_PATH
+from awgbot.core.link.gw_env import GwEnvFile, env_for_script
+from awgbot.core.link.model import (JOIN_FINISH_S, UPLINK_WAIT_MAX, Conf, GwApplyHow, GwEnv, GwEnvKey, GwJoinHow,
+                                    GwLinkHow, GwUplinkBeginHow, GwUplinkEndHow, UplinkKeys)
+from awgbot.core.model import Ran, Why
+from awgbot.core.os import scriptout
+from awgbot.core.os.applylock import ApplyLock
+from awgbot.core.os.host import Done, Host, tail
+from awgbot.core.os.jobs import Jobs, Outcome
 from awgbot.proto.errors import ApiError, invalid
+from awgbot.proto.types import Net4, Port
 
 log = logging.getLogger("awgbot.core")
 
-SCRIPT: Final = "routing-gw-setup.sh"
-RSV_SCRIPT: Final = "reserve-gw-setup.sh"
-RSV_IF: Final = "awgrsv"
-GW_ETC: Final = "/etc/awg-gw"
-READ_S: Final = timeouts.LOCAL_READ - 1.0
-RSV_S: Final = timeouts.LOCAL_SCRIPT * 3 / 4       # линк к резерву: до 90 с (прежде 120 — класс операции 120)
-_RSV_SOURCES: Final = re.compile(r"[0-9./,]{0,1024}")
-UNIT_KEYS: Final = ("CLIENT_SUBNET", "LINK_IF", "ADMIN_IPS", "LAN_MODE", "LAN_SUBNETS", "RESOLVER", "PEER_LAN_NETS",
-                    "LINK_CHANNEL_PORT", "GATEWAY_PUBKEY", "GATEWAY_PREV_PUBKEY", "TG_MARK", "UPLINK_TABLE")
-EXTRA_KEYS: Final = frozenset({*UNIT_KEYS, "IFACE_NETS", "HOST_CONF_DIR", "JOIN_FINISH", "LINK_CHECK_KIND"})
-_ENV_VALUE: Final = re.compile(r"[A-Za-z0-9 ._:/+=,-]{0,1024}")     # значения — в окружение скрипта: без кавычек и переводов строк
-LINK_S: Final = timeouts.LOCAL_SCRIPT * 3 / 4         # --link-apply: syncconf или down/up — до 90 с
-UPLINK_S: Final = timeouts.LOCAL_SCRIPT * 3 / 4       # --uplink*: stop/start юнита аплинка
+LINK_S: Final = timeouts.LOCAL_SCRIPT * 3 / 4          # --link-apply: syncconf или down/up — до 90 с
+UPLINK_S: Final = timeouts.LOCAL_SCRIPT * 3 / 4        # --uplink*: stop/start юнита аплинка
 JOIN_S: Final = timeouts.LOCAL_SCRIPT * 3 / 4
-RECOVER_WAIT_S: Final = 5.0                           # конец транзакции без её начала ждёт замок не дольше
-BEGIN_S: Final = timeouts.LOCAL_SCRIPT - 5.0          # бюджет операции со скриптом целиком: замок, юнит, скрипт
-WAIT_MAX: Final = 20.0                                # замка ждут не дольше (кнопка «Применить» ждёт столько же)
-LOCK_WAIT_S: Final = 45.0                             # конфиг линка и сопряжение ждут замок обвязки столько: скрипту
-                                                      # остаётся не меньше 70 с бюджета; не дождались — `busy`
-JOIN_FINISH_S: Final = 900.0                          # полный прогон после сопряжения — с apt, минуты: задание core
-JOIN_LOCK_WAIT_S: Final = 300.0                       # задание ждёт замок, как прежде ждал сам скрипт
-SCRIPT_MIN_S: Final = 10.0                            # меньше этого скрипту не оставляем — отказ без запуска
-HOW_RE: Final = re.compile(r"^(link|uplink): (.+)$", re.M)
-_STAMP: Final = re.compile(r"[0-9]{1,32}")           # штамп — номер контракта линка (`wgconf.STAMP_RE`)
+RESTART_S: Final = timeouts.LOCAL_SCRIPT * 3 / 4       # перезапуск юнита обвязки — до 90 с, меньше класса операции
+RECOVER_WAIT_S: Final = 5.0                            # конец транзакции без её начала ждёт замок не дольше
+BEGIN_S: Final = timeouts.LOCAL_SCRIPT - 5.0           # бюджет операции со скриптом целиком: замок, юнит, скрипт
+LOCK_WAIT_S: Final = 45.0                              # конфиг линка и сопряжение ждут замок обвязки столько: скрипту
+                                                       # остаётся не меньше 70 с бюджета; не дождались — `busy`
+JOIN_LOCK_WAIT_S: Final = 300.0                        # задание ждёт замок, как прежде ждал сам скрипт
+SCRIPT_MIN_S: Final = 10.0                             # меньше этого скрипту не оставляем — отказ без запуска
+_LINK_HOWS: Final[tuple[GwLinkHow, ...]] = ("unchanged", "syncconf", "restarted")
+_BEGIN_HOWS: Final[tuple[GwUplinkBeginHow, ...]] = ("unchanged", "installed")
+_END_HOWS: Final[tuple[GwUplinkEndHow, ...]] = ("committed", "reverted", "unchanged")
+_JOIN_HOWS: Final[Mapping[str, GwJoinHow]] = {"linked": "linked"}
 
 
 def render(conf: Conf) -> str:
-    """Текст конфига по строкам параметров; ключ вне белого списка, две секции
-    одного вида без номера, не те секции — `invalid`. Штамп — только номер:
-    он ложится в текст первой строкой как есть, и перевод строки в нём дал бы
-    конфигу лишнюю строку мимо белого списка."""
-    if conf.stamp and _STAMP.fullmatch(conf.stamp) is None:
-        raise invalid("conf.stamp", "shape")
-    out = wgconf.Conf()
-    by_index: dict[tuple[str, int], list[tuple[str, str]]] = {}
-    order: list[tuple[str, int]] = []
-    for line in conf.lines:
-        key = (line.section, int(line.index))
-        if key not in by_index:
-            by_index[key] = []
-            order.append(key)
-        by_index[key].append((line.key, line.value))
-    for section, _i in order:
-        out.sections.append((section, by_index[(section, _i)]))
-    out.stamp = conf.stamp
+    """Текст конфига по строкам; не по белому списку — `invalid{why: whitelist}` (место — в журнал)."""
     try:
-        if any(section not in wgconf.SECTIONS for section, _i in order):
-            raise wgconf.WgConfError("секция не из конфига интерфейса")
-        wgconf.check_keys(out, conf.kind)
-        return wgconf.render(out, conf.kind, stamp=conf.stamp)
-    except wgconf.WgConfError as e:
-        log.info("конфиг %s не по белому списку: %s", conf.kind, e)   # причина — в журнал: в отказе только слово
+        allow.check(conf)
+    except ValueError as e:
+        log.info("конфиг %s не по белому списку: %s", conf.kind, e)
         raise invalid("conf", "whitelist") from None
+    return allow.render(conf)
 
 
 class GwLink:
-    def __init__(self, host: Host, units: unit_api.Api, lock: ApplyLock, *, scripts: str | None, state: Path,
-                 link_if: str = "awglink", conf_dir: str = "/etc/amnezia/amneziawg", jobs: Jobs | None = None) -> None:
-        """`scripts` — каталог скрипта обвязки (с косой чертой на конце); нет —
-        операции отказывают `unavailable`. `state` — каталог для временных файлов
-        конфигов. `link_if`/`conf_dir` — умолчания окружения скрипта."""
+    def __init__(self, host: Host, env: GwEnvFile, lock: ApplyLock, jobs: Jobs, *, scripts: str | None, state: str,
+                 conf_dir: str, clock: Callable[[], float] = time.monotonic, scale: float = 1.0) -> None:
+        """`scripts` — каталог скрипта обвязки (с косой чертой на конце); нет — операции
+        отказывают `unavailable`. `state` — каталог состояния службы хоста: временные файлы
+        конфигов — в его `link/`. `scale` — множитель своих ожиданий (замок, бюджет)."""
         self._host: Final = host
-        self._units: Final = units
+        self._env: Final = env
         self._lock: Final = lock
-        self._scripts: Final = scripts
-        self._tmp: Final = state / "link"
-        self._link_if: Final = link_if
-        self._conf_dir: Final = conf_dir
         self._jobs: Final = jobs
+        self._scripts: Final = scripts
+        self._tmp: Final = f"{state.rstrip('/')}/link"
+        self._conf_dir: Final = conf_dir.rstrip("/")
+        self._clock: Final = clock
+        self._scale: Final = scale
         # Состояние транзакции аплинка — явное, под `_guard`: «нет», «начало идёт» (замок берётся,
-        # юнит и скрипт `--uplink` в работе), «начата» (замок у core до итога), «итог идёт».
+        # юнит и скрипт `--uplink` в работе), «начата» (замок у службы хоста до итога), «итог идёт».
         # Итог при идущем начале — `busy{why: ours}`: перезапустившийся агент не запустит откат
         # параллельно с `--uplink`; «начата» при отпущенном по сроку замке — прежняя, не наша.
         self._guard: Final = threading.Lock()
         self._phase = "none"
         self._seq: Final = itertools.count(1)
 
-    # ── команды ──────────────────────────────────────────────────────────────
-    def link_apply(self, conf: Conf, iface_nets: tuple[str, ...], extra: tuple[EnvLine, ...]) -> Script:
-        env = self._env()
-        env["IFACE_NETS"] = " ".join(iface_nets)
-        env.update(_extra(extra))
+    # ── линк ────────────────────────────────────────────────────────────────
+    def link_apply(self, conf: Conf, iface_nets: tuple[Net4, ...], extra: GwEnv | None) -> Ran[GwLinkHow]:
         text = render(conf)
-        return self._locked(lambda left: self._with_text("link", text, ["--link-apply"], env, min(LINK_S, left)))
+        env = self._script_env(extra)
+        env["IFACE_NETS"] = " ".join(str(n) for n in iface_nets)
+        if not self._host.exists(UNIT_PATH) and _token_only(conf):
+            env["LINK_CHECK_KIND"] = "join"               # шлюз в сопряжении возвращается на конфиг по токену
+        done = self._locked(lambda left: self._with_text("link", text, ["--link-apply"], env, min(LINK_S, left)))
+        return S.outcome(done, "link", _LINK_HOWS, where=GW_SCRIPT)
 
-    def uplink_begin(self, conf: Conf, uplink_if: str, keys: tuple[UnitEnvLine, ...], wait: int) -> Script:
+    # ── транзакция аплинка ──────────────────────────────────────────────────
+    def uplink_begin(self, conf: Conf, uplink_if: str, keys: UplinkKeys, wait: int) -> Ran[GwUplinkBeginHow]:
         """Начало укладывается в класс операции целиком: ожидание замка (не дольше
-        `WAIT_MAX`), правка строк юнита и скрипт делят один бюджет `BEGIN_S` —
-        иначе ответ не успел бы уйти, агент счёл бы начало отказом по сроку, а
-        core довёл бы его до конца: новый аплинк стоял бы без итога транзакции.
-        Отказ после взятого замка (кроме «срок вышел до скрипта») — исход для
-        агента неизвестный: ключи могли лечь в юнит, скрипт — начать; замок
-        отпущен, откат по журналу агента идёт под коротким."""
+        `UPLINK_WAIT_MAX`), правка строк юнита и скрипт делят один бюджет `BEGIN_S` — иначе
+        ответ не успел бы уйти, агент счёл бы начало отказом по сроку, а служба хоста довела бы
+        его до конца: новый аплинк стоял бы без итога транзакции. Отказ после взятого замка —
+        исход для агента неизвестный: ключи могли лечь в юнит, скрипт — начать; замок отпущен,
+        откат по журналу агента идёт под коротким."""
         if self._scripts is None:
             raise ApiError("unavailable", {"why": "scripts"})   # до замка и до ключей в юните
         text = render(conf)                           # форма — до замка: отказ формы ничего не трогает
-        deadline = time.monotonic() + BEGIN_S
+        deadline = self._clock() + BEGIN_S * self._scale
         with self._guard:
             if self._phase in ("beginning", "ending") or (self._phase == "begun" and self._lock.held):
                 raise ApiError("busy", {"why": "ours"})
             self._phase = "beginning"
         try:
-            self._lock.hold(min(float(wait), WAIT_MAX))
+            self._lock.hold(min(float(wait), float(UPLINK_WAIT_MAX)) * self._scale)
         except BaseException:
             self._set_phase("none")
             raise
         try:
-            if keys:
-                self._units.env_put(GW_UNIT, keys)    # под замком: прогон юнита не перепишет их старыми
-            env = self._env()
+            self._keys_put(keys)                      # под замком: прогон юнита не перепишет их старыми
+            env = self._script_env(None)
             env["UPLINK_IF"] = uplink_if
-            env["AWG_GW_LOCK_HELD"] = "1"
-            left = deadline - time.monotonic()
-            if left < SCRIPT_MIN_S:
+            left = deadline - self._clock()
+            if left < SCRIPT_MIN_S * self._scale:
                 # скрипт не запускался: замок отпускаем здесь, откат строк юнита агент сделает под коротким
                 self._lock.release()
                 self._set_phase("none")
-                return Script(False, "", "начало транзакции аплинка: срок вышел до запуска скрипта")
-            got = self._with_text("uplink", text, ["--uplink"], env, min(UPLINK_S, left))
+                return scriptout.timed_out()
+            done = self._with_text("uplink", text, ["--uplink"], env, min(UPLINK_S, left / self._scale))
             self._set_phase("begun")
-            return got
+            return S.outcome(done, "uplink", _BEGIN_HOWS, where=GW_SCRIPT)
         except BaseException:
             self._lock.release()
             self._set_phase("none")
             raise
 
-    def uplink_end(self, uplink_if: str, commit: bool, restore: tuple[UnitEnvLine, ...] = ()) -> Script:
-        """Конец транзакции. `restore` — прежние строки юнита: при откате они
-        возвращаются здесь же, под тем же замком, что и прежний конфиг, — иначе
-        ждущий прогон юнита успел бы поднять обвязку с новыми ключами поверх
-        старого конфига. Начатой транзакции нет (агент или core перезапускались
-        посреди неё) — шаг идёт под коротким замком: откат по журналу агента
-        возвращает прежнее и без начала. Начало ещё идёт — `busy{why: ours}`."""
-        env = self._env()
+    def uplink_end(self, uplink_if: str, commit: bool, restore: UplinkKeys | None) -> Ran[GwUplinkEndHow]:
+        """Конец транзакции. `restore` — прежние ключи признания: при откате они возвращаются
+        здесь же, под тем же замком, что и прежний конфиг, — иначе ждущий прогон юнита успел бы
+        поднять обвязку с новыми ключами поверх старого конфига. Начатой транзакции нет (агент
+        или служба хоста перезапускались посреди неё) — шаг идёт под коротким замком: откат по
+        журналу агента возвращает прежнее и без начала. Начало ещё идёт — `busy{why: ours}`."""
+        env = self._script_env(None)
         env["UPLINK_IF"] = uplink_if
         env["AWG_GW_LOCK_HELD"] = "1"
         args = ["--uplink-commit" if commit else "--uplink-revert"]
+        back = None if commit else restore
         with self._guard:
             if self._phase in ("beginning", "ending"):
                 raise ApiError("busy", {"why": "ours"})
@@ -182,207 +161,171 @@ class GwLink:
         try:
             if ours:
                 try:
-                    return self._end(args, env, () if commit else restore)
+                    return self._end(args, env, back)
                 finally:
                     self._lock.release()
-            with self._lock.brief(RECOVER_WAIT_S):
-                return self._end(args, env, () if commit else restore)
+            with self._lock.brief(RECOVER_WAIT_S * self._scale):
+                return self._end(args, env, back)
         finally:
             self._set_phase("none")
 
-    def _end(self, args: list[str], env: Mapping[str, str], restore: tuple[UnitEnvLine, ...]) -> Script:
-        got = self._run(args, env, UPLINK_S)
-        if not restore:
+    def _end(self, args: list[str], env: Mapping[str, str], restore: UplinkKeys | None) -> Ran[GwUplinkEndHow]:
+        got = S.outcome(self._run(args, env, UPLINK_S), "uplink", _END_HOWS, where=GW_SCRIPT)
+        if restore is None:
             return got
         try:
-            self._units.env_put(GW_UNIT, restore)     # вложенный brief этого потока замок второй раз не берёт
+            self._keys_put(restore)                   # вложенный brief этого потока замок второй раз не берёт
         except ApiError as e:
             log.warning("строки юнита обвязки после отката аплинка не возвращены: %s", e.name)
-            out = (got.out + f"\nОШИБКА: строки юнита обвязки не возвращены ({e.name})")[-OUT_MAX:]
-            return Script(False, got.how, out)
+            return scriptout.refused("unit_restore", text=got.text) if got.end == "ok" else got
         return got
+
+    def _keys_put(self, keys: UplinkKeys) -> None:
+        """Ключи признания — в юнит (`None` — строку снять). Юнита ещё нет и ставить нечего — ничего."""
+        if keys.pub is None and keys.prev_pub is None and not self._host.exists(UNIT_PATH):
+            return
+        drop: list[GwEnvKey] = []
+        if keys.pub is None:
+            drop.append("gateway_pubkey")
+        if keys.prev_pub is None:
+            drop.append("gateway_prev_pubkey")
+        self._env.put(GwEnv(gateway_pubkey=keys.pub, gateway_prev_pubkey=keys.prev_pub), tuple(drop))
 
     def _set_phase(self, phase: str) -> None:
         with self._guard:
             self._phase = phase
 
-    def join(self, conf: Conf, channel_port: int | None) -> Script:
-        env = self._join_env(channel_port)
+    # ── сопряжение и полная обвязка ─────────────────────────────────────────
+    def join(self, conf: Conf, channel_port: Port | None) -> Ran[GwJoinHow]:
         text = render(conf)
-        return self._locked(lambda left: self._with_text("link", text, ["--join"], env, min(JOIN_S, left)))
+        env = self._join_env(channel_port)
+        done = self._locked(lambda left: self._with_text("link", text, ["--join"], env, min(JOIN_S, left)))
+        return S.outcome(done, "join", _JOIN_HOWS, where=GW_SCRIPT)
 
-    def join_finish(self, channel_port: int | None, extra: tuple[EnvLine, ...]) -> Started:
-        """Полный прогон обвязки после сопряжения — заданием: на свежем хосте он
-        ставит пакеты и идёт минуты (прежде агент давал ему 900 с), в класс
-        операции не укладывается. Итог — чтением `job.wait`."""
+    def join_finish(self, channel_port: Port | None, extra: GwEnv) -> Started:
+        """Полный прогон обвязки после сопряжения — заданием: на свежем хосте он ставит пакеты
+        и идёт минуты, в класс операции не укладывается. Итог — чтением `job.wait`."""
         if self._scripts is None:
             raise ApiError("unavailable", {"why": "scripts"})
-        if self._jobs is None:
-            raise ApiError("unavailable", {"why": "jobs"})
         env = self._join_env(channel_port)
-        env.update(_extra(extra))
+        env.update(env_for_script(extra))
         env["JOIN_FINISH"] = "1"                      # карантин снимает только этот прогон
         env["AWG_GW_LOCK_HELD"] = "1"
-        args = ["--apply", f"{self._conf_dir}/{self._link_if}.conf"]
+        args = ["--apply", f"{self._conf_dir}/{env.get('LINK_IF') or LINK_IF}.conf"]
 
-        def work() -> Script:
-            with self._lock.brief(JOIN_LOCK_WAIT_S):
-                return self._run(args, env, JOIN_FINISH_S)
-
+        def work() -> Outcome[None]:
+            with self._lock.brief(JOIN_LOCK_WAIT_S * self._scale):
+                how: GwApplyHow = "done"
+                return Outcome(S.plain(self._run(args, env, float(JOIN_FINISH_S - JOIN_LOCK_WAIT_S)), how,
+                                       where=GW_SCRIPT))
         return Started(self._jobs.start("gwjoin", work))
 
-    def _locked(self, run: "Callable[[float], Script]") -> Script:
-        """Прогон скрипта под замком обвязки в руках core: ожидание замка и скрипт
-        делят бюджет операции (`BEGIN_S`) — скрипт сам замка не ждёт
-        (`AWG_GW_LOCK_HELD=1`), и core не снимает его посреди ожидания чужого
-        прогона; не дождались замка — `busy`."""
-        if self._scripts is None:
-            raise ApiError("unavailable", {"why": "scripts"})
-        deadline = time.monotonic() + BEGIN_S
-        with self._lock.brief(LOCK_WAIT_S):
-            left = deadline - time.monotonic()
-            if left < SCRIPT_MIN_S:
-                raise ApiError("busy", {"why": "script", "seconds": int(LOCK_WAIT_S)})
-            return run(left)
+    def reassert(self) -> Ran[GwApplyHow]:
+        """Перезапуск юнита обвязки: он зовёт скрипт с окружением своих строк. Срок вышел, а юнит
+        ещё работает — отказ `timeout`: откатывать поверх нельзя."""
+        try:
+            done = self._host.run(["systemctl", "restart", GW_UNIT], timeout=RESTART_S, ok=range(256))
+        except ApiError as e:
+            if e.name == "failed" and e.data.get("why") == "timeout":
+                raise ApiError("timeout", {"program": "systemctl", "seconds": int(RESTART_S)}) from None
+            raise
+        how: GwApplyHow = "done"
+        if done.code == 0:
+            return scriptout.ok(how, text=done.out)
+        return scriptout.refused(self._lan_fail(), text=tail(done.err or done.out))
 
+    def _lan_fail(self) -> Why:
+        """Причина отказа юнита обвязки — код локальной сети из файла итога; нет его — `unknown`
+        (строк скрипта юнит не отдаёт)."""
+        try:
+            text = self._host.read(GW_STATUS).decode("utf-8", "replace")
+        except OSError:
+            return "unknown"
+        for line in text.splitlines():
+            if line.startswith("LAN_ERROR="):
+                code = line[10:].strip()
+                return cast(Why, code) if code in scriptout.WHYS else "unknown"
+        return "unknown"
+
+    # ── уборка ──────────────────────────────────────────────────────────────
     def sweep(self) -> None:
-        """Старт core: временные файлы конфигов прежнего процесса (обрыв посреди
-        прогона — в них закрытые ключи) — прочь."""
-        self._sweep_dir(str(self._tmp), lambda name: name.endswith(".conf"))
-        # копии конфигов, которые скрипты обвязки берут из аргумента (`.conf-in.*`, с ключами), остаются
-        # после снятого по сроку прогона; чужой прогон (юнит) сейчас идёт — не трогаем его копию
+        """Старт службы хоста: временные файлы конфигов прежнего процесса (обрыв посреди
+        прогона — в них закрытые ключи) — прочь; копии конфигов, которые скрипт обвязки берёт
+        из аргумента (`.conf-in.*`, с ключами), остаются после снятого по сроку прогона —
+        прочь, если чужой прогон (юнит) сейчас не идёт."""
+        self._sweep_dir(self._tmp, lambda name: name.endswith(".conf"))
         try:
             with self._lock.brief(0):
-                self._sweep_dir(GW_ETC, lambda name: name.startswith(".conf-in."))
+                self._sweep_dir(GW_ETC, lambda name: name.startswith(CONF_IN))
         except ApiError:
             pass
 
     def _sweep_dir(self, folder: str, match: Callable[[str], bool]) -> None:
+        for name in self._host.names(folder):
+            if match(name):
+                try:
+                    self._host.remove(f"{folder}/{name}")
+                except OSError:
+                    pass
+
+    # ── окружение, файлы, прогон ────────────────────────────────────────────
+    def _script_env(self, extra: GwEnv | None) -> dict[str, str]:
         try:
-            names = self._host.names(folder)
-        except (ApiError, OSError):
-            return
-        for name in names:
-            if not match(name):
-                continue
-            try:
-                self._host.remove(f"{folder}/{name}")
-            except (ApiError, OSError):
-                pass
-
-    # ── линк к резерву ───────────────────────────────────────────────────────
-    def rsv_up(self, conf: Conf, admin_ips: tuple[str, ...]) -> Script:
-        if conf.kind != "rsvlink":
-            raise invalid("conf.kind", "shape")
-        env = {"ADMIN_IPS": ",".join(admin_ips)}
-        with self._conf_file("rsvlink", conf) as path:
-            return self._run_script(RSV_SCRIPT, ["--up", path], env, RSV_S)
-
-    def rsv(self, mode: str, arg: str) -> Script:
-        args: list[str]
-        if mode == "open":
-            if not arg or _RSV_SOURCES.fullmatch(arg) is None:
-                raise invalid("arg", "shape")
-            args = ["--open", arg]
-        elif mode == "tg":
-            if arg not in ("on", "off"):
-                raise invalid("arg", "shape")
-            args = ["--tg", arg]
-        else:
-            if arg:
-                raise invalid("arg", "shape")
-            args = [f"--{mode}"]
-        return self._run_script(RSV_SCRIPT, args, {}, RSV_S)
-
-    def rsv_transfer(self) -> Transfer:
-        done = self._host.run(["awg", "show", RSV_IF, "transfer"], timeout=READ_S, ok=range(256))
-        if done.code != 0:
-            return Transfer(False, 0, 0)
-        rx = tx = 0
-        for line in done.out.splitlines():
-            parts = line.split()
-            if len(parts) >= 3 and parts[1].isdigit() and parts[2].isdigit():
-                rx += int(parts[1])
-                tx += int(parts[2])
-        return Transfer(True, rx, tx)
-
-    # ── окружение и файлы ────────────────────────────────────────────────────
-    def _env(self) -> dict[str, str]:
-        env: dict[str, str] = {}
-        try:
-            lines = {ln.key: ln.value for ln in self._units.env(GW_UNIT)}
+            unit = self._env.get()
         except ApiError:
-            lines = {}
-        for key in UNIT_KEYS:
-            val = lines.get(key, "")
-            if val:
-                env[key] = val
-        env["LINK_IF"] = env.get("LINK_IF") or self._link_if
-        env.setdefault("HOST_CONF_DIR", self._conf_dir)
+            unit = GwEnv()
+        env = env_for_script(unit)
+        env.setdefault("LINK_IF", LINK_IF)
+        env["HOST_CONF_DIR"] = self._conf_dir
+        if extra is not None:
+            env.update(env_for_script(extra))
         return env
 
-    def _join_env(self, channel_port: int | None) -> dict[str, str]:
-        env = {"LINK_IF": self._link_if, "HOST_CONF_DIR": self._conf_dir}
+    def _join_env(self, channel_port: Port | None) -> dict[str, str]:
+        env = {"LINK_IF": LINK_IF, "HOST_CONF_DIR": self._conf_dir}
         if channel_port:
             env["LINK_CHANNEL_PORT"] = str(int(channel_port))
         return env
 
-    def _conf_file(self, kind: str, conf: Conf) -> "_Tmp":
-        return self._text_file(kind, render(conf))
-
-    def _text_file(self, kind: str, text: str) -> "_Tmp":
-        """Имя — на вызов (исполнитель многопоточный: два вызова одного вида не
-        подменят и не удалят файл друг друга)."""
-        self._host.mkdir(str(self._tmp), mode=0o700)
-        path = f"{self._tmp}/{kind}-{os.getpid()}-{next(self._seq)}.conf"
-        self._host.write(path, text.encode("utf-8"), mode=0o600)
-        return _Tmp(self._host, path)
-
-    def _with_text(self, kind: str, text: str, mode: list[str], env: Mapping[str, str], timeout: float) -> Script:
-        with self._text_file(kind, text) as path:
-            return self._run([*mode, path], {**env, "AWG_GW_LOCK_HELD": "1"}, timeout)
-
-    def _run(self, args: list[str], env: Mapping[str, str], timeout: float) -> Script:
-        return self._run_script(SCRIPT, args, env, timeout)
-
-    def _run_script(self, script: str, args: list[str], env: Mapping[str, str], timeout: float) -> Script:
+    def _locked(self, run: Callable[[float], Done | None]) -> Done | None:
+        """Прогон под замком обвязки в руках службы хоста; не дождались замка — `busy`."""
         if self._scripts is None:
             raise ApiError("unavailable", {"why": "scripts"})
+        deadline = self._clock() + BEGIN_S * self._scale
+        with self._lock.brief(LOCK_WAIT_S * self._scale):
+            left = deadline - self._clock()
+            if left < SCRIPT_MIN_S * self._scale:
+                raise ApiError("busy", {"why": "script", "seconds": int(LOCK_WAIT_S)})
+            return run(left / self._scale)
+
+    def _with_text(self, kind: str, text: str, mode: list[str], env: Mapping[str, str], timeout: float) -> Done | None:
+        """Конфиг — во временный файл (имя на вызов: два вызова одного вида не подменят и не
+        удалят файл друг друга), путь — скрипту."""
+        self._host.mkdir(self._tmp, mode=0o700)
+        path = f"{self._tmp}/{kind}-{os.getpid()}-{next(self._seq)}.conf"
+        self._host.write(path, text.encode("utf-8"), mode=0o600)
         try:
-            done = self._host.run([self._scripts + script, *args], timeout=timeout, env=env, ok=range(256))
-        except ApiError as e:
-            if e.name == "failed" and e.data.get("why") == "timeout":
-                return Script(False, HOW_TIMEOUT, f"скрипт {script} не отработал за {int(timeout)} с")
-            raise
-        # вывод уходит агенту и в его журнал: `awg` при ошибке формата печатает строку конфига как есть
-        out = scrub((done.out + done.err).strip())
-        m = None
-        for m in HOW_RE.finditer(out):
-            pass
-        how = m.group(2).strip()[:64] if m else ""
-        return Script(done.code == 0, how, out[-OUT_MAX:])
+            return self._run([*mode, path], {**env, "AWG_GW_LOCK_HELD": "1"}, timeout)
+        finally:
+            try:
+                self._host.remove(path)
+            except OSError:
+                pass
+
+    def _run(self, args: list[str], env: Mapping[str, str], timeout: float) -> Done | None:
+        return S.run(self._host, self._scripts, GW_SCRIPT, args, env, timeout=timeout)
 
 
-class _Tmp:
-    def __init__(self, host: Host, path: str) -> None:
-        self._host, self.path = host, path
-
-    def __enter__(self) -> str:
-        return self.path
-
-    def __exit__(self, *exc: object) -> None:
-        try:
-            self._host.remove(self.path)
-        except (ApiError, OSError):
-            pass
+def _token_only(conf: Conf) -> bool:
+    """Конфиг по токену подключения: `AllowedIPs` пира — только /30 самого линка."""
+    addr = next((ln.value for ln in conf.lines if ln.section == "Interface" and ln.key == "Address"), "")
+    allowed = next((ln.value for ln in conf.lines if ln.section == "Peer" and ln.key == "AllowedIPs"), "")
+    try:
+        link = str(ipaddress.ip_interface(addr.split(",")[0].strip()).network)
+    except ValueError:
+        return False
+    entries = [e.strip() for e in allowed.split(",") if e.strip()]
+    return bool(entries) and all(e == link for e in entries)
 
 
-def _extra(lines: tuple[EnvLine, ...]) -> dict[str, str]:
-    out: dict[str, str] = {}
-    for ln in lines:
-        if ln.key not in EXTRA_KEYS:
-            raise invalid(f"extra.{ln.key[:16]}", "unknown")
-        if _ENV_VALUE.fullmatch(ln.value) is None:
-            raise invalid(f"extra.{ln.key}", "shape")
-        out[ln.key] = ln.value
-    return out
+__all__ = ["render", "GwLink"]

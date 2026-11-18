@@ -1,9 +1,9 @@
 """conf.py — текст конфига интерфейса AWG: разбор и сборка, без хоста.
 
 Конфиг делится на заголовок (`[Interface]` как есть, вместе с комментариями и
-закомментированными параметрами) и блоки `[Peer]`. Правка пиров заголовок не
-трогает, блоки чужих пиров переносит строка в строку; между блоками — одна
-пустая строка, в конце файла — один перевод строки.
+закомментированными параметрами) и блоки `[Peer]`. Правка конфига, который служба хоста
+ведёт файлом (линки, клоны зоны), заголовок не трогает, блоки чужих пиров переносит строка
+в строку; между блоками — одна пустая строка, в конце файла — один перевод строки.
 """
 from __future__ import annotations
 
@@ -12,9 +12,8 @@ import re
 from dataclasses import dataclass
 from typing import Final, Sequence
 
-from awgbot.core.iface.model import LINE_VALUE, ConfPeer, Peer
-from awgbot.core.os.host import scrub as host_scrub
-from awgbot.proto.types import Net4, WgKey
+from awgbot.core.iface.model import LINE_VALUE, ConfHead, ConfPeer, Peer
+from awgbot.proto.types import IfName, Net4, WgKey
 
 # Параметры протокола, которые нужны конфигам устройств. Читаются все известные
 # приложению: прочитанное пустым в конфиг устройства не попадает, а непрочитанный
@@ -27,9 +26,14 @@ OBF_KEYS: Final = (
     "KeepaliveTimeout", "MaxHandshakeAttempts",
     "RandomTrailers", "DisableCookies",
 )
+JOIN_STAMP: Final = "# awg-bot: сопряжение "     # штамп сопряжения стороны сервера (кладёт скрипт линка слота)
+JOIN_STAMP_LINES: Final = 5                     # в стольких первых строках конфига ищется штамп
 _KEY: Final = re.compile(r"[A-Za-z0-9+/]{43}=")
 _ADDRESS: Final = re.compile(r"^[ \t]*Address[ \t]*=[ \t]*(.*)$", re.MULTILINE)
 _ADDRESS_LINE: Final = re.compile(r"^[ \t]*Address[ \t]*=[ \t]*(.*)$")
+_LISTEN: Final = re.compile(r"(?m)^\s*ListenPort\s*=\s*(\d+)")
+_DIGITS: Final = 18                      # знаков числа порта: длиннее — не порт и не целое провода
+_TABLE_OFF: Final = re.compile(r"(?m)^\s*Table\s*=\s*off\b")
 
 
 @dataclass
@@ -88,6 +92,15 @@ def block_of(peer: Peer) -> Block:
     return Block(peer.pub, lines)
 
 
+def block_value(block: Block, key: str) -> str | None:
+    """Значение первой строки `key = …` блока пира; нет — `None`."""
+    for line in block.lines:
+        name, sep, value = line.partition("=")
+        if sep and name.strip() == key:
+            return value.strip()
+    return None
+
+
 def peers_of(blocks: Sequence[Block]) -> tuple[ConfPeer, ...]:
     """Пиры конфига: открытый ключ и разрешённые адреса IPv4. Блок без годного
     ключа пропускается, негодная или не IPv4 запись адреса — тоже."""
@@ -123,11 +136,11 @@ def allowed_lines(blocks: Sequence[Block]) -> tuple[str, ...]:
     return tuple(out)
 
 
-def addr_nets(text: str) -> tuple[ipaddress.IPv4Network, ...]:
-    """Сети IPv4 адресов интерфейса — по строкам `Address` конфига (негодное и
-    не IPv4 пропущено)."""
+def nets_of(lines: Sequence[str]) -> tuple[ipaddress.IPv4Network, ...]:
+    """Сети IPv4 адресов интерфейса — по значениям строк `Address` (в каждой — через
+    запятую; негодное и не IPv4 пропущено)."""
     out: list[ipaddress.IPv4Network] = []
-    for value in addr_lines(text):
+    for value in lines:
         for item in value.split("#", 1)[0].split(","):
             try:
                 out.append(ipaddress.IPv4Interface(item.strip()).network)
@@ -142,6 +155,11 @@ def addr_lines(text: str) -> tuple[str, ...]:
     return tuple(m.group(1).strip()[:LINE_VALUE] for m in _ADDRESS.finditer(text))
 
 
+def same_addr(value: str, cidr: str) -> bool:
+    """Строка `Address` со значением `value` — это адрес `cidr` (комментарий после `#` не в счёт)."""
+    return value.split("#", 1)[0].strip() == cidr
+
+
 def with_addr(text: str, cidr: str) -> tuple[str, bool]:
     """Конфиг со строкой `Address = cidr` сразу после первой строки `Address`
     (уже есть — как был). (текст, добавлено ли)."""
@@ -153,7 +171,7 @@ def with_addr(text: str, cidr: str) -> tuple[str, bool]:
             continue
         if first is None:
             first = i
-        if found.group(1).split("#", 1)[0].strip() == cidr:
+        if same_addr(found.group(1), cidr):
             return text, False
     if first is None:
         return text, False
@@ -167,19 +185,29 @@ def without_addr(text: str, cidr: str) -> tuple[str, bool]:
     dropped = False
     for line in text.split("\n"):
         found = _ADDRESS_LINE.match(line)
-        if found is not None and found.group(1).split("#", 1)[0].strip() == cidr:
+        if found is not None and same_addr(found.group(1), cidr):
             dropped = True
             continue
         kept.append(line)
     return "\n".join(kept), dropped
 
 
-def without_postup(text: str, marker: str) -> tuple[str, bool]:
-    """Конфиг без строк `PostUp`, в которых стоит `marker`; остальное — байт в
-    байт (и концы строк). (текст, убрано ли)."""
-    lines = text.splitlines(keepends=True)
-    kept = [line for line in lines if not (line.lstrip().startswith("PostUp") and marker in line)]
-    return "".join(kept), len(kept) != len(lines)
+def head_of(name: IfName, text: str) -> ConfHead:
+    """Открытое конфига без ключей: порт приёма (первая строка `ListenPort`, число как
+    записано — диапазон проверяет тот, кто его ставит), `Table = off`, штамп
+    сопряжения в первых строках, значения строк `Address`. Факты разбираются теми же
+    выражениями, какими их прежде читал сборщик таблицы файервола хоста прямо из файла."""
+    listen = _LISTEN.search(text)
+    digits = listen.group(1) if listen else ""
+    head = text.splitlines()[:JOIN_STAMP_LINES]
+    return ConfHead(name=name, port=int(digits) if 0 < len(digits) <= _DIGITS else None,
+                    table_off=table_off(text), joining=any(line.startswith(JOIN_STAMP) for line in head),
+                    addrs=addr_lines(text))
+
+
+def table_off(text: str) -> bool:
+    """`Table = off`: так выглядит линк и аплинк шлюза — таблицу интерфейса сервера ведёт awg-quick."""
+    return _TABLE_OFF.search(text) is not None
 
 
 def _net4(text: str) -> Net4 | None:
@@ -192,6 +220,3 @@ def _net4(text: str) -> Net4 | None:
 def is_key(text: str) -> bool:
     """Похоже ли на ключ WireGuard: base64 от 32 байт."""
     return _KEY.fullmatch(text) is not None
-
-
-scrub = host_scrub      # вывод программы без ключей — общий для модулей core (`core/os/host.py`)

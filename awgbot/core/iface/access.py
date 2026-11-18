@@ -1,0 +1,194 @@
+"""access.py — конфиги интерфейсов и модели интерфейсов сервера глазами операций модуля.
+
+Конфиг интерфейса — файл `<каталог AWG>/<интерфейс>.conf`. Его закрытый ключ за пределы
+службы хоста не выходит: наружу — открытый, выведенный из него; программам он идёт вводом,
+а не файлом и не аргументом; вывод программы в отказе — без ключей.
+
+Два вида интерфейсов. Интерфейс сервера (имя не линка, конфиг без `Table = off`, сборка не
+для зоны) ведётся моделью (`store.py`): операции читают и правят модель, файл собирается из
+неё целиком. Прочие (линки, клоны зоны; в сборке для зоны моделей нет вовсе) — файлом, как
+прежде: правка пиров переписывает файл, строки вне правки живут. `Table = off` отличает
+линк и аплинк шлюза: таблицу интерфейса сервера ведёт awg-quick, а пиры аплинка (адрес
+второй стороны, весь интернет в `AllowedIPs`) модели сервера не по правилу.
+"""
+from __future__ import annotations
+
+import logging
+import threading
+import time
+from typing import Callable, Final
+
+from awgbot.common import timeouts
+from awgbot.core.iface import conf, store
+from awgbot.core.iface._res import LINK_NAME
+from awgbot.core.iface.revs import Revs
+from awgbot.core.iface.strip import strip_quick
+from awgbot.core.os.gate import Gate
+from awgbot.core.os.host import Done, Host, read_failed, tail, write_failed
+from awgbot.proto.errors import ApiError, invalid
+
+log = logging.getLogger("awgbot.core")
+
+# программе — меньше, чем классу операции: отказ программы должен успеть уйти ответом
+READ_S: Final = timeouts.LOCAL_READ - 1.0
+# правка пира в худшем случае — два запуска `syncconf`: приведение ядра и то же при откате; вместе они
+# обязаны быть заметно короче класса «применение», иначе отказ не успеет уйти ответом
+SYNC_S: Final = timeouts.LOCAL_APPLY / 5
+LOCK_WAIT_S: Final = 15.0                # правка пира ждёт замок интерфейса столько: ей самой — до 25 с (с откатом)
+_ANY: Final = frozenset(range(256))      # код возврата разбираем сами: вывод программы — с ключом
+
+
+class Confs:
+    def __init__(self, host: Host, awg_dir: str, models: store.Store | None, *,
+                 clock: Callable[[], float] = time.monotonic, scale: float = 1.0) -> None:
+        """`models` — модели интерфейсов сервера; `None` — сборка для зоны: всё файлом."""
+        self.host: Final = host
+        self.dir: Final = awg_dir.rstrip("/")
+        self.models: Final = models
+        self.revs: Final = Revs(self.raw, self.dir, clock=clock, scale=scale)
+        self._locks: dict[str, Gate] = {}
+        self._guard: Final = threading.Lock()
+        self._accept: Final = threading.Lock()   # приём модели из файла — один за раз: два приёма не перепишут друг друга
+
+    # ── файл ────────────────────────────────────────────────────────────────
+    def path(self, iface: str) -> str:
+        return f"{self.dir}/{iface}.conf"
+
+    def raw(self, iface: str) -> bytes | None:
+        """Конфиг байтами; нет — `None`; не прочитан — `failed{why: read, path}`."""
+        path = self.path(iface)
+        try:
+            return self.host.read(path)
+        except (FileNotFoundError, IsADirectoryError):
+            return None
+        except OSError as e:
+            raise read_failed(path, e) from None
+
+    def text(self, iface: str, stage: str = "") -> str:
+        """Конфиг текстом (`stage` — суффикс рядом: `.next`); нет — `invalid{why: unknown}`."""
+        path = self.path(iface) + stage
+        try:
+            return self.host.read(path).decode("utf-8", "surrogateescape")
+        except (FileNotFoundError, IsADirectoryError):
+            raise invalid("iface", "unknown") from None
+        except OSError as e:
+            raise read_failed(path, e) from None
+
+    def write(self, iface: str, old: bytes | None, new: str) -> None:
+        """Своя запись конфига: прежний текст — рядом (`.bak`), новый — подменой; для
+        `conf_wait` — своя."""
+        path = self.path(iface)
+        with self.revs.own(iface):
+            try:
+                if old is not None:
+                    self.host.write(path + ".bak", old, mode=0o600)
+                self.host.write(path, new.encode("utf-8", "surrogateescape"), mode=0o600)
+            except OSError as e:
+                raise write_failed(path, e) from None
+
+    def put_back(self, iface: str, old: bytes | None) -> None:
+        """Прежний файл — на место (откат своей записи); его не было — убрать новый."""
+        with self.revs.own(iface):
+            try:
+                if old is None:
+                    self.host.remove(self.path(iface))
+                else:
+                    self.host.write(self.path(iface), old, mode=0o600)
+            except OSError as e:
+                log.error("интерфейс %s: прежний конфиг не вернулся (%s)", iface, e.strerror)
+
+    # ── модель ──────────────────────────────────────────────────────────────
+    def modelled(self, iface: str) -> bool:
+        """Имя, которое может вести модель: сборка не для зоны и не имя линка."""
+        return self.models is not None and LINK_NAME.fullmatch(iface) is None
+
+    def model(self, iface: str) -> store.Model | None:
+        """Модель интерфейса сервера; не интерфейс сервера (линк, `Table = off`, зона) или ни
+        модели, ни конфига — `None`. Модели нет, а конфиг есть — принимается из файла; не
+        принять — `failed{why: read, path}` (файл не трогается, приём — на следующей операции)."""
+        if self.models is None or not self.modelled(iface):
+            return None
+        got = self.models.load(iface)
+        if got is not None:
+            return got
+        with self._accept:
+            got = self.models.load(iface)
+            if got is not None:
+                return got
+            raw = self.raw(iface)
+            if raw is None:
+                return None
+            text = raw.decode("utf-8", "surrogateescape")
+            if conf.table_off(text):
+                return None
+            got, rejected = store.of_text(text)
+            if got is None:
+                raise read_failed(self.path(iface), OSError(22, "conf"))
+            if rejected:
+                log.warning("интерфейс %s: пиров не по правилу при приёме модели из файла — %d, в модель не взяты",
+                            iface, rejected)
+            self.models.save(iface, got)
+            log.info("интерфейс %s: модель принята из конфига (пиров %d)", iface, len(got.peers))
+            return got
+
+    def known(self, iface: str) -> bool:
+        """Интерфейс есть: конфиг на диске или модель интерфейса сервера."""
+        if self.host.exists(self.path(iface)):
+            return True
+        return self.models is not None and self.modelled(iface) and self.models.load(iface) is not None
+
+    def lock(self, iface: str) -> Gate:
+        """Замок интерфейса. Заводится только для интерфейса, который есть (конфиг или модель):
+        иначе команды с выдуманными именами копили бы замки без предела."""
+        with self._guard:
+            held = self._locks.get(iface)
+            if held is None:
+                if not self.known(iface):
+                    raise invalid("iface", "unknown")
+                held = self._locks[iface] = Gate("iface", LOCK_WAIT_S)
+            return held
+
+    # ── ядро ────────────────────────────────────────────────────────────────
+    def sync(self, iface: str) -> None:
+        """Ядро — к конфигу, без перезапуска интерфейса. Срезанный конфиг (с закрытым
+        ключом) идёт программе вводом, диска не касается."""
+        bare = strip_quick(self.text(iface))
+        self.secret(["awg", "syncconf", iface, "/dev/stdin"], SYNC_S, bare.encode("utf-8", "surrogateescape"))
+
+    def kernel_peers(self, iface: str) -> frozenset[str] | None:
+        """Ключи пиров интерфейса в ядре; интерфейс не поднят — `None`."""
+        done = self.host.run(["awg", "show", iface, "peers"], timeout=READ_S, ok=_ANY)
+        return None if done.code != 0 else frozenset(done.out.split())
+
+    def settle(self, iface: str, pub: str, *, want: bool) -> None:
+        """Путь «без изменений»: файл уже такой, но прошлую правку мог оборвать
+        перезапуск службы хоста между записью файла и `syncconf` — тогда пир в ядре
+        остался (отозванное устройство с доступом) или не появился, а повтор
+        ответил бы «не было» / «уже есть». Ядро расходится с файлом по этому
+        пиру — привести (отказ — отказ операции: повтор обязан сойтись)."""
+        have = self.kernel_peers(iface)
+        if have is None:
+            return                                           # интерфейс не поднят: сверять не с чем
+        if (pub in have) != want:
+            log.warning("интерфейс %s: пир в ядре расходится с конфигом (оборванная правка) — привожу", iface)
+            self.sync(iface)
+
+    def secret(self, argv: list[str], timeout: float, stdin: bytes | None = None) -> Done:
+        """Запуск программы, которая работает с ключами: в отказ идёт только её
+        вывод ошибок, и тот — без ключей (строку, которую программа не разобрала и
+        напечатала, она могла взять из конфига). Ключи вычищаются из вывода целиком,
+        до обрезки хвоста."""
+        try:
+            done = self.host.run(argv, timeout=timeout, stdin=stdin, ok=_ANY)
+        except ApiError as e:
+            if e.data.get("why") != "timeout":
+                raise
+            # хвост собрал сам хост (программа не уложилась в срок): в нём может быть её обычный вывод, и
+            # обрезан он где придётся — хоть посреди ключа, а кусок ключа уже не узнать. Отказ — без хвоста
+            raise ApiError(e.name, {k: v for k, v in e.data.items() if k != "detail"}) from None
+        if done.code != 0:
+            raise ApiError("failed", {"why": "exit", "program": argv[0], "code": done.code, "detail": tail(done.err)})
+        return done
+
+
+__all__ = ["READ_S", "SYNC_S", "LOCK_WAIT_S", "Confs"]

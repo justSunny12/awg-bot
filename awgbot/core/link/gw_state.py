@@ -1,0 +1,134 @@
+"""gw_state.py — обвязка шлюза со слов хоста: файл итога скрипта, стоящие конфиги, метка выпуска.
+
+Файл итога (`gateway.status`) скрипт обвязки пишет при каждом применении строками
+`КЛЮЧ=значение`: что он решил о помеченном устройстве, аплинк, линк, локальная сеть, порт и
+фильтр sshd, роутер. Причина, по которой не встала локальная сеть, — кодом (`LAN_ERROR`);
+фраза прежнего образца скрипта кода не несёт — поле пусто, строка в журнал.
+
+Метка выпуска (`issued_at`) — секунды эпохи строкой: её же сверяет скрипт обвязки при
+применении файла конфигурации; наружу — моментом.
+"""
+from __future__ import annotations
+
+import logging
+from datetime import datetime
+from typing import Final, cast, get_args
+
+from awgbot.core.link import allow
+from awgbot.core.link._res import GW_STATUS, ISSUED, LINK_IF, RSV_CONF, UPLINK_IF
+from awgbot.core.link.gw_env import PATH as UNIT_PATH
+from awgbot.core.link.gw_env import GwEnvFile
+from awgbot.core.link.model import Conf, ConfKind, GwMark, GwState, GwUplinkState, LanFail
+from awgbot.core.os.host import Host, read_failed, write_failed
+from awgbot.proto.errors import invalid
+from awgbot.proto.types import SHAPES, Addr4, IfName, Moment, Port, WgKey
+
+log = logging.getLogger("awgbot.core")
+
+MARKS: Final = frozenset(get_args(GwMark))
+UPLINKS: Final = frozenset(get_args(GwUplinkState))
+LAN_FAILS: Final = frozenset(get_args(LanFail))
+
+
+def status_of(text: str, installed: bool) -> GwState:
+    got: dict[str, str] = {}
+    for line in text.splitlines():
+        key, sep, value = line.partition("=")
+        if sep:
+            got[key.strip()] = value.strip()
+    mark = got.get("GW_STATUS", "")
+    uplink = got.get("UPLINK", "")
+    lan_fail = got.get("LAN_ERROR", "")
+    if lan_fail and lan_fail not in LAN_FAILS:
+        log.warning("итог обвязки: причина локальной сети без кода из перечня")
+        lan_fail = ""
+    pub, up_if, lan_if = got.get("GATEWAY_PUBKEY", ""), got.get("UPLINK_IF", ""), got.get("LAN_IF", "")
+    lan_addr, router = got.get("LAN_ADDR", ""), got.get("ROUTER", "")
+    port = got.get("SSH_PORT", "")
+    allowed = got.get("SSH_ALLOW_COUNT", "")
+    return GwState(
+        installed=installed, applied=True, current="ROUTER" in got,
+        mark=cast(GwMark, mark if mark in MARKS else "unmarked"),
+        gateway_pubkey=WgKey(pub) if SHAPES[WgKey](pub) else None,
+        uplink=cast(GwUplinkState, uplink if uplink in UPLINKS else ""),
+        uplink_if=IfName(up_if) if SHAPES[IfName](up_if) else None,
+        link_up=got.get("LINK") == "up", lan_mode=got.get("LAN") == "1",
+        lan_if=IfName(lan_if) if SHAPES[IfName](lan_if) else None,
+        lan_addr=Addr4(lan_addr) if SHAPES[Addr4](lan_addr) else None,
+        lan_fail=cast(LanFail, lan_fail),
+        ssh_port=Port(int(port)) if port.isascii() and port.isdigit() and 0 < int(port) < 65536 else None,
+        ssh_filter=got.get("SSH_FILTER") == "1",
+        ssh_allow_count=int(allowed) if allowed.isascii() and allowed.isdigit() else 0,
+        router=Addr4(router) if SHAPES[Addr4](router) else None)
+
+
+class GwStateFiles:
+    def __init__(self, host: Host, env: GwEnvFile, *, conf_dir: str) -> None:
+        self._host: Final = host
+        self._env: Final = env
+        self._conf_dir: Final = conf_dir.rstrip("/")
+
+    def state(self) -> GwState:
+        installed = self._host.exists(UNIT_PATH)
+        try:
+            text = self._host.read(GW_STATUS).decode("utf-8", "replace")
+        except FileNotFoundError:
+            return GwState(installed, False, False, "unmarked", None, "", None, False, False, None, None, "", None,
+                           False, 0, None)
+        except OSError as e:
+            raise read_failed(GW_STATUS, e) from None
+        return status_of(text, installed)
+
+    def conf_path(self, kind: ConfKind) -> str:
+        if kind == "rsvlink":
+            return RSV_CONF
+        if kind == "link":
+            return f"{self._conf_dir}/{self._env.get().link_if or LINK_IF}.conf"
+        uplink = self.state().uplink_if if self._host.exists(GW_STATUS) else None
+        return f"{self._conf_dir}/{uplink or UPLINK_IF}.conf"
+
+    def link_get(self, kind: ConfKind) -> Conf | None:
+        if kind not in ("link", "uplink", "rsvlink"):
+            raise invalid("kind", "enum")
+        path = self.conf_path(kind)
+        try:
+            text = self._host.read(path).decode("utf-8", "replace")
+        except FileNotFoundError:
+            return None
+        except OSError as e:
+            raise read_failed(path, e) from None
+        try:
+            return allow.lines_of(text, kind)
+        except ValueError as e:
+            log.info("конфиг %s не по белому списку: %s", kind, e)   # причина — в журнал: в отказе только место
+            raise read_failed(path, OSError(22, "whitelist")) from None
+
+    def issued(self) -> Moment | None:
+        try:
+            raw = self._host.read(ISSUED).decode("ascii", "replace").strip()
+        except FileNotFoundError:
+            return None
+        except OSError as e:
+            raise read_failed(ISSUED, e) from None
+        if not (raw.isascii() and raw.isdigit()) or len(raw) > 12:
+            return None
+        return Moment(datetime.fromtimestamp(int(raw)).astimezone().isoformat(timespec="seconds"))
+
+    def issued_put(self, at: Moment) -> bool:
+        ts = int(datetime.fromisoformat(at).timestamp())
+        try:
+            have = self._host.read(ISSUED).decode("ascii", "replace").strip()
+        except FileNotFoundError:
+            have = ""
+        except OSError as e:
+            raise read_failed(ISSUED, e) from None
+        if have == str(ts):
+            return False
+        try:
+            self._host.write(ISSUED, f"{ts}\n".encode(), mode=0o600)
+        except OSError as e:
+            raise write_failed(ISSUED, e) from None
+        return True
+
+
+__all__ = ["status_of", "GwStateFiles"]
