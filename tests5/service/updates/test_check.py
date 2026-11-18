@@ -1,0 +1,260 @@
+"""Проверка выпусков на GitHub: такты, цель кнопки, «доступна» один раз на версию, адрес архива.
+
+Цена ошибки: администратор получает «вышел выпуск» на каждом такте или не получает вовсе; кнопка ведёт на черновик,
+предрелиз, выпуск другой линии или выпуск старше установленного (понижение); обязательная ступень пропущена и
+установщик отвергает прыжок; запрос к GitHub висит минуту (умолчание библиотеки) и такт стоит; проверка по
+расписанию идёт строго в одну минуту и выглядит маячком; GitHub не ответил — прежняя цель стёрта, и кнопка
+«⬆️ Обновить» пропала; команда для голой карточки шлюза собрана по чужому адресу архива.
+"""
+from __future__ import annotations
+
+import pytest
+
+from awgbot.agent.kernel.sched import Daily, Every, Monthly, OnStart, Weekly
+from awgbot.proto.errors import ApiError
+
+from ._make import ASSET, LINE, NEWER, NEWEST, OLDER, OTHER_LINE, REPO, VERSION, bare
+
+
+def _own(u, *versions: str, **kw) -> None:
+    """Список выпусков: свой установленный и `versions` своей линии."""
+    u.p.gh.add(VERSION)
+    for v in versions:
+        u.p.gh.add(v, **kw)
+
+
+# ── цель и «доступна» ────────────────────────────────────────────────────────
+
+def test_a_found_release_is_told_once_per_version(u):
+    _own(u, NEWER)
+    u.st.tick("updates.check")
+    u.st.tick("updates.check")
+    told = u.st.events.of("evt_softwareUpdate_available")
+    assert [(e.fields["version"], e.fields["installed"]) for e in told] == [(NEWER, VERSION)], \
+        "о выпуске сказано не один раз (или не сказано)"
+    assert bare(u.api.available()) == NEWER
+
+
+def test_a_newer_version_is_told_again_once(u):
+    _own(u, NEWER)
+    u.st.tick("updates.check")
+    u.p.gh.add(NEWEST)
+    u.st.tick("updates.check")
+    assert [e.fields["version"] for e in u.st.events.of("evt_softwareUpdate_available")] == [NEWER, NEWEST]
+
+
+def test_muted_updates_are_not_told_but_checked(u):
+    _own(u, NEWER)
+    u.api.mute(True)
+    u.st.tick("updates.check")
+    assert u.st.events.of("evt_softwareUpdate_available") == [], "заглушённое — сказано"
+    assert u.p.gh.asked, "проверка по расписанию при заглушённых уведомлениях не пошла"
+    assert u.api.state().muted is True and bare(u.api.state().target) == NEWER
+
+
+def test_drafts_and_prereleases_are_never_targets(u):
+    _own(u)
+    u.p.gh.add(NEWER, draft=True)
+    u.p.gh.add(NEWEST, prerelease=True)
+    got = u.api.check()
+    assert got.target is None and not got.failed, "черновик или предрелиз стал целью кнопки"
+    assert u.st.events.of("evt_softwareUpdate_available") == []
+
+
+def test_a_release_of_another_line_is_not_a_target(u):
+    _own(u)
+    u.p.gh.add(OTHER_LINE, line=OTHER_LINE)
+    got = u.api.check()
+    assert got.target is None, "выпуск другой линии стал целью кнопки"
+    assert u.api.gate("v" + OTHER_LINE).why == "line"
+
+
+def test_an_older_release_is_not_picked_and_the_gate_says_older(u):
+    _own(u)
+    u.p.gh.add(OLDER)
+    assert u.api.check().target is None, "выпуск старше установленного стал целью кнопки"
+    g = u.api.gate("v" + OLDER)
+    assert (g.why, bare(g.need)) == ("older", VERSION)
+
+
+def test_the_same_version_is_not_a_downgrade(u):
+    _own(u)
+    g = u.api.gate("v" + VERSION)
+    assert g is None or g.why != "older", "та же версия названа понижением"
+
+
+def test_a_required_step_is_not_jumped_over(u):
+    """Выпуск ставится только с минимума: от установленного — ступенью через обязательный промежуточный."""
+    _own(u)
+    u.p.gh.add(NEWER, requires=VERSION)
+    u.p.gh.add(NEWEST, requires=NEWER)
+    u.api.check()
+    assert bare(u.api.pick().tag) == NEWER, "обязательная ступень пропущена"
+    g = u.api.gate("v" + NEWEST)
+    assert (g.why, bare(g.need)) == ("requires", NEWER)
+
+
+def test_the_gate_compares_no_version_of_the_other_role(u):
+    """Внутри линии роли совместимы: выпуск, чей шлюзовой минимум выше любых шлюзов, всё равно годится серверу."""
+    _own(u)
+    u.p.gh.add(NEWER, gw_requires=NEWEST)
+    u.api.check()
+    assert u.api.gate("v" + NEWER) is None
+
+
+@pytest.mark.parametrize("meta, why", [(False, "no_meta"), (b"{broken", "meta_bad")])
+def test_a_release_without_readable_description_is_skipped(u, meta, why):
+    _own(u)
+    u.p.gh.add(NEWER, meta=meta)
+    assert u.api.check().target is None
+    assert [(bare(s.tag), s.why) for s in u.api.state().skipped] == [(NEWER, why)]
+
+
+def test_a_release_without_a_line_is_broken_metadata(u):
+    """Выпуск 5.x без `compat_floor` не рассматривается — как битые метаданные."""
+    _own(u)
+    u.p.gh.add(NEWER, line=None)
+    assert u.api.check().target is None
+    assert [(bare(s.tag), s.why) for s in u.api.state().skipped] == [(NEWER, "meta_bad")]
+
+
+def test_a_failed_check_keeps_the_previous_target(u):
+    _own(u, NEWER)
+    first = u.api.check()
+    u.p.gh.down = True
+    again = u.api.check()
+    assert again.failed is True, "отказ GitHub не назван в ответе"
+    assert u.api.state().target == first.target.tag, "GitHub не ответил — прежняя цель стёрта"
+
+
+def test_a_failed_check_is_not_a_refusal(u):
+    u.p.gh.down = True
+    assert u.api.check().failed is True
+
+
+def test_every_request_to_github_has_a_deadline_of_at_most_ten_seconds(u):
+    _own(u, NEWER)
+    u.api.check()
+    assert u.p.gh.asked, "проверка не пошла в сеть"
+    assert all(a.timeout is not None and 0 < a.timeout <= 10 for a in u.p.gh.asked), \
+        f"запрос без срока или дольше 10 с: {[a.timeout for a in u.p.gh.asked]}"
+
+
+def test_the_list_is_asked_of_the_configured_repository(make):
+    u = make(settings={"updates.repo": "example/fork"})
+    u.p.gh.repo = "example/fork"
+    _own(u, NEWER)
+    u.api.check()
+    assert all("/repos/example/fork/" in a.url or "/example/fork/" in a.url for a in u.p.gh.asked)
+
+
+def test_reads_after_the_check_go_without_network(u):
+    _own(u, NEWER)
+    u.api.check()
+    n = len(u.p.gh.asked)
+    u.api.state(), u.api.available(), u.api.releases(), u.api.pick(), u.api.plan()
+    assert len(u.p.gh.asked) == n, "чтение без сети ходило на GitHub"
+
+
+def test_releases_are_none_before_the_first_check_and_ascending_after(u):
+    assert u.api.releases() is None
+    _own(u, NEWEST, NEWER)
+    u.api.check()
+    tags = [bare(r.tag) for r in u.api.releases()]
+    assert tags == sorted(tags, key=lambda t: tuple(int(x) for x in t.split("."))), "список не по возрастанию"
+
+
+def test_the_check_moment_is_kept(u):
+    assert u.api.state().checked is None
+    _own(u, NEWER)
+    u.api.check()
+    assert u.api.state().checked is not None
+
+
+# ── такты ────────────────────────────────────────────────────────────────────
+
+def test_the_scheduled_check_is_a_network_tick_with_a_jitter_of_half_an_hour(u):
+    job = u.st.sched.jobs["updates.check"]
+    assert job.network and job.jitter == 1800, "проверка по расписанию без сдвига — маячок"
+    assert {d.key for d in job.rethink} == {"updates.poll_schedule", "updates.poll_hour", "updates.poll_minute"}
+
+
+@pytest.mark.parametrize("schedule, want", [("day", Daily(7, 30)), ("week", Weekly(0, 7, 30)),
+                                            ("month", Monthly(1, 7, 30))])
+def test_the_check_schedule_follows_the_settings(make, schedule, want):
+    u = make(settings={"updates.poll_schedule": schedule, "updates.poll_hour": 7, "updates.poll_minute": 30})
+    assert u.st.sched.when("updates.check") == want
+
+
+def test_never_in_the_schedule_file_reads_as_a_month(u):
+    check = u.st.built.setting_checks["updates.poll_schedule"]
+    assert check("never") == "month"
+
+
+def test_the_start_check_goes_once_after_start_with_its_jitter(u):
+    job = u.st.sched.jobs["updates.check_start"]
+    assert isinstance(job.when, OnStart) or isinstance(u.st.sched.when("updates.check_start"), OnStart)
+    assert job.network and job.jitter == 30
+
+
+def test_the_start_check_does_not_go_soon_after_a_check(u):
+    _own(u, NEWER)
+    u.api.check()
+    n = len(u.p.gh.asked)
+    u.st.clock.shift(hours=1)
+    u.st.tick("updates.check_start")
+    assert len(u.p.gh.asked) == n, "стартовая проверка пошла раньше интервала расписания"
+
+
+def test_the_start_check_goes_after_the_interval(u):
+    _own(u, NEWER)
+    u.api.check()
+    n = len(u.p.gh.asked)
+    u.st.clock.shift(days=1, minutes=1)
+    u.st.tick("updates.check_start")
+    assert len(u.p.gh.asked) > n
+
+
+def test_a_muted_install_makes_no_start_check(u):
+    _own(u, NEWER)
+    u.api.mute(True)
+    u.st.tick("updates.check_start")
+    assert u.p.gh.asked == [], "стартовая проверка при заглушённых уведомлениях"
+
+
+def test_the_fleet_tick_is_woken_by_slots_and_runs_on_the_server_only(u, make):
+    job = u.st.sched.jobs["updates.fleet"]
+    assert job.wake == ("slots",) and job.jitter == 10 and job.acts == "host"
+    assert u.st.sched.when("updates.fleet") == Every(30)
+    gw = make(role="gateway")
+    assert "updates.fleet" not in gw.st.sched.jobs, "такт набора в сборке шлюза"
+
+
+def test_the_prev_sweep_is_daily_at_five_fifteen_with_jitter(u):
+    job = u.st.sched.jobs["updates.prev_sweep"]
+    assert u.st.sched.when("updates.prev_sweep") == Daily(5, 15) and job.jitter == 1800
+
+
+# ── адрес архива ─────────────────────────────────────────────────────────────
+
+def test_the_asset_url_is_built_from_the_settings_without_network(u):
+    want = f"https://github.com/{REPO}/releases/download/v{NEWER}/{ASSET}"
+    assert u.api.asset_url("v" + NEWER) == want
+    assert u.api.asset_url(NEWER) == want, "«X.Y.Z» и «vX.Y.Z» — разные адреса"
+    assert u.p.gh.asked == []
+
+
+def test_the_asset_url_has_four_digit_hotfix_tags(u):
+    assert u.api.asset_url(NEWER + ".1").endswith(f"/v{NEWER}.1/{ASSET}")
+
+
+def test_the_asset_url_follows_the_repository_and_asset_name(make):
+    u = make(settings={"updates.repo": "example/fork", "updates.asset_name": "pack.tgz"})
+    assert u.api.asset_url(LINE) == f"https://github.com/example/fork/releases/download/v{LINE}/pack.tgz"
+
+
+@pytest.mark.parametrize("tag", ["", "latest", "v5", "5.0.0-rc1", "v5.0.0/../x"])
+def test_a_tag_not_by_form_is_invalid(u, tag):
+    with pytest.raises(ApiError) as e:
+        u.api.asset_url(tag)
+    assert e.value.name == "invalid"
