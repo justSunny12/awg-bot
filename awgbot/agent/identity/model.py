@@ -42,12 +42,16 @@ PREFIX: Final[dict[Purpose, str]] = {"profile": "C", "holder": "F", "admin": "A"
 def purpose_of(code: object) -> Purpose | None:
     """Назначение кода по букве; `None` — текст не по форме кода (буква назначения, затем
     `CODE_BODY` знаков `CODE_ALPHABET`)."""
-    ...
+    if not isinstance(code, str) or len(code) != 1 + CODE_BODY:
+        return None
+    if not frozenset(CODE_ALPHABET).issuperset(code[1:]):
+        return None
+    return next((purpose for purpose, letter in PREFIX.items() if letter == code[0]), None)
 
 
 def admin_shaped(text: object) -> bool:
     """Текст сообщения — код администратора по форме (пробелы по краям не в счёт)."""
-    ...
+    return purpose_of(str(text or "").strip()) == "admin"
 
 
 ADMIN_FIRST_CODE_S: Final = 86400                        # срок кода «первый»: выданный установщиком можно ввести в течение суток

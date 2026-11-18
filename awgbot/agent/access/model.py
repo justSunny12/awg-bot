@@ -13,6 +13,7 @@
 """
 from __future__ import annotations
 
+import inspect
 from dataclasses import dataclass
 from typing import Annotated, Callable, Final, Literal, Mapping, TypeVar
 
@@ -152,7 +153,24 @@ def table(apis: Mapping[str, type]) -> Mapping[str, Rule]:
 def _check(module: str, name: str, fn: object, found: Rule, kind: str) -> None:
     """Условия `RuleWrong` (перечень — в докстроке исключения); первое нарушенное — текстом
     исключения с именем «<модуль>.<операция>». Тело — у исполнителя."""
-    ...
+    op = f"{module}.{name}"
+    wire = bool(found.roles) or found.anyone
+    params = inspect.signature(fn).parameters if callable(fn) else {}
+    if found.arg and (found.arg == "self" or found.arg not in params):
+        raise RuleWrong(f"{op}: arg={found.arg!r} — не аргумент операции")
+    if (found.owning != "none" or found.target) and not found.arg:
+        raise RuleWrong(f"{op}: owning или target без arg")
+    if found.fenced and kind != "act":
+        raise RuleWrong(f"{op}: fenced у чтения")
+    if found.anyone and found.roles:
+        raise RuleWrong(f"{op}: anyone вместе с roles")
+    if not wire and (found.via or found.unclaimed or found.fenced or found.owning != "none" or found.target):
+        raise RuleWrong(f"{op}: у @internal названы вход, unclaimed, fenced или цель")
+    if wire and kind == "act" and not found.via:
+        raise RuleWrong(f"{op}: у действия с провода пустой via")
+    # пустой вход у чтения — «через любого», терминал в том числе
+    if found.unclaimed and found.via and "cli" not in found.via:
+        raise RuleWrong(f"{op}: unclaimed без cli во входе")
 
 
 @dataclass(frozen=True)
