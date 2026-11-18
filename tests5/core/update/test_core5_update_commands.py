@@ -1,0 +1,252 @@
+"""Служебные команды установщика: `alive`, `commit`, `revert` — временным юнитом без ожидания;
+`revert_ready`, `prev_sweep` — обычным запуском с ожиданием итога; `restore` — восстановление
+из резервной копии временным юнитом на установленном коде.
+
+Цена ошибки: фиксация или откат обычным запуском — установщик останавливает агента и службу
+хоста посреди собственного вызова и обрывает сам себя; «не узнать, есть ли на что откатиться»
+принято за «нет» — администратору не предлагают откат, когда он возможен, а за «да» — откат
+останавливает сервис и не находит прежней версии; строка уборки не по форме принята за
+«снимка нет» — ложное «`awg-bot rollback` больше недоступен»; восстановление файла мимо
+каталога копий — агент без прав root читает руками root что угодно; восстановление посреди
+установки — два сценария над одним каталогом кода.
+"""
+from __future__ import annotations
+
+import os
+import threading
+from datetime import datetime
+
+import pytest
+
+from awgbot.core.update.model import PrevData
+
+from tests5.core.update import _make as mk
+from tests5.kit.core import outcome
+from tests5.kit.core.system import alive
+
+
+@pytest.fixture()
+def host(core_system, core_env):
+    mk.installer(core_system)
+    mk.delivery(core_system, core_env)
+    return core_system
+
+
+# ── alive, commit, revert ────────────────────────────────────────────────────
+WORDS = {"alive": ("__update_guard", "--alive"), "commit": ("__update_commit",), "revert": ("__update_revert",)}
+
+
+@pytest.mark.parametrize("op", sorted(WORDS))
+def test_the_set_commands_go_as_transient_units_without_waiting(host, core_as, op):
+    """Установщик останавливает агента и службу хоста — поэтому вне них, и итога никто не ждёт."""
+    host.program("awg-bot", hang=True, install=False)        # дошёл бы до установщика напрямую — вызов завис бы
+    assert core_as("agent").call(f"update.{op}") is None
+    [unit] = mk.spawns(host)
+    assert mk.command(host, unit) == WORDS[op], unit.argv
+    assert host.calls("awg-bot") == [], "служебная команда запущена напрямую, а не временным юнитом"
+
+
+@pytest.mark.parametrize("op", sorted(WORDS))
+@pytest.mark.parametrize("how", ["refused", "absent", "no_installer"])
+def test_a_set_command_whose_unit_did_not_start_is_failed(host, core_as, op, how):
+    if how == "refused":
+        host.program(mk.SPAWN, err="Failed to start transient service unit\n", code=1)
+    elif how == "absent":
+        host.uninstall(mk.SPAWN)
+    else:
+        mk.no_installer(host)
+    outcome.assert_refusal(core_as("agent").refused(f"update.{op}"), "failed")
+    if how == "no_installer":
+        assert host.calls(mk.SPAWN) == []
+
+
+# ── revert_ready ─────────────────────────────────────────────────────────────
+@pytest.mark.parametrize("code, want", [(0, True), (2, False)])
+def test_revert_ready_answers_by_the_code_of_the_installer_check(host, core_as, code, want):
+    """Проверка ничего не останавливает — обычный запуск с ожиданием кода, не юнит."""
+    host.program("awg-bot", code=code, install=False)
+    assert core_as("agent").call("update.revert_ready") is want
+    [run] = host.calls("awg-bot")
+    assert run.args == ("__update_revert", "--check"), run.argv
+    assert mk.spawns(host) == [], "проверка отката ушла временным юнитом — её итог некому прочесть"
+
+
+@pytest.mark.parametrize("code", [1, 3, 127])
+def test_revert_ready_that_cannot_tell_refuses_instead_of_answering_no(host, core_as, code):
+    host.program("awg-bot", err="DUMMY: нужен root\n", code=code, install=False)
+    outcome.assert_refusal(core_as("agent").refused("update.revert_ready"), "failed")
+
+
+def test_revert_ready_without_the_installer_is_a_refusal(host, core_as):
+    mk.no_installer(host)
+    outcome.assert_refusal(core_as("agent").refused("update.revert_ready"), "failed")
+
+
+def test_a_silent_revert_check_is_killed_and_refused(host, core_fast, core_as):
+    host.program("awg-bot", hang=True, install=False)
+    err = core_as("agent").refused("update.revert_ready")
+    outcome.assert_refusal(err, "failed")
+    [run] = host.calls("awg-bot")
+    assert not alive(run.pid), "проверка отката, снятая по сроку, осталась жить"
+
+
+def test_a_silent_check_that_ignores_term_is_killed_anyway(host, core_fast, core_as):
+    host.program("awg-bot", hang=True, ignore_term=True, install=False)
+    outcome.assert_refusal(core_as("agent").refused("update.revert_ready"), "failed")
+    [run] = host.calls("awg-bot")
+    assert not alive(run.pid), "программа, глухая к SIGTERM, не добита"
+
+
+# ── prev_sweep ───────────────────────────────────────────────────────────────
+OLD = mk.older()
+EPOCH = 1794000000
+
+
+def _moment(value):
+    return None if value is None else int(datetime.fromisoformat(value).timestamp())
+
+
+@pytest.mark.parametrize("line, state, version, until", [
+    ("none", "none", "", None),
+    ("busy", "busy", "", None),
+    (f"pending {OLD}", "pending", OLD, None),
+    (f"kept {OLD} {EPOCH}", "kept", OLD, EPOCH),
+    (f"kept {OLD}.3 {EPOCH}", "kept", f"{OLD}.3", EPOCH),
+    (f"dropped {OLD}", "dropped", OLD, None),
+    ("dropped ?", "dropped", "", None),
+    ("pending ?", "pending", "", None),
+    (f"kept ? {EPOCH}", "kept", "", EPOCH),
+])
+def test_every_line_of_the_sweep_becomes_the_model(host, core_as, line, state, version, until):
+    """Обычный запуск с ожиданием итога: одна строка — одно состояние; срок — только у `kept`."""
+    host.program("awg-bot", out=line + "\n", install=False)
+    got = core_as("agent").call("update.prev_sweep")
+    assert isinstance(got, PrevData) and (got.state, got.version, _moment(got.until)) == (state, version, until), got
+    [run] = host.calls("awg-bot")
+    assert run.args == ("__prev_data_sweep",) and mk.spawns(host) == [], run.argv
+
+
+@pytest.mark.parametrize("out", [
+    "", "\n", "ok", "none 4.2.0", "busy 1", "pending", "dropped", "kept", f"kept {OLD}", f"kept {OLD} скоро",
+    f"kept {OLD} -5", f"dropped {OLD} {EPOCH}", f"pending {OLD} x", "none\nnone", f"dropped {OLD}\nkept {OLD} 1",
+    f"Dropped {OLD}", f"dropped  {OLD}", "DUMMY: нужен root",
+])
+def test_a_sweep_line_out_of_shape_is_failed_output_not_an_answer(host, core_as, out):
+    host.program("awg-bot", out=out, install=False)
+    outcome.assert_refusal(core_as("agent").refused("update.prev_sweep"), "failed", "output")
+
+
+@pytest.mark.parametrize("code, out", [(1, ""), (2, f"dropped {OLD}\n"), (127, "")],
+                         ids=["code-1", "code-2-with-a-line", "code-127"])
+def test_a_failing_sweep_is_a_refusal_even_with_a_line(host, core_as, code, out):
+    host.program("awg-bot", out=out, err="DUMMY\n", code=code, install=False)
+    outcome.assert_refusal(core_as("agent").refused("update.prev_sweep"), "failed")
+
+
+def test_a_sweep_without_the_installer_starts_nothing(host, core_as):
+    mk.no_installer(host)
+    outcome.assert_refusal(core_as("agent").refused("update.prev_sweep"), "failed")
+    assert host.calls() == []
+
+
+def test_a_silent_sweep_is_killed_and_refused(host, core_fast, core_as):
+    host.program("awg-bot", hang=True, install=False)
+    outcome.assert_refusal(core_as("agent").refused("update.prev_sweep"), "failed")
+    assert not alive(host.calls("awg-bot")[0].pid)
+
+
+# ── restore ──────────────────────────────────────────────────────────────────
+def test_restore_starts_the_installed_script_with_the_copy_as_a_transient_unit(host, core_as):
+    """Агент называет файл копии; программу и аргументы составляет служба хоста."""
+    copy = mk.backup(host)
+    assert core_as("agent").call("update.restore", copy=copy) is None
+    [unit] = mk.spawns(host)
+    words = mk.command(host, unit)
+    assert words[:2] == ("restore", "--yes") and [host.logical(w) for w in words[2:]] == [copy], words
+    assert host.calls("awg-bot") == [], "восстановление пошло обычным запуском и ждёт сам себя"
+
+
+def _bad_copy(system, kind):
+    good = mk.backup(system)
+    if kind == "outside":
+        system.file("/tmp/awg-bot-backup-DUMMY.tar.gz", b"DUMMY\n", 0o600)
+        return "/tmp/awg-bot-backup-DUMMY.tar.gz"
+    if kind == "subdir":
+        system.file(f"{mk.BACKUPS}/sub/x.tar.gz", b"DUMMY\n", 0o600)
+        return f"{mk.BACKUPS}/sub/x.tar.gz"
+    if kind == "dotdot":
+        system.file("/etc/shadow", b"DUMMY\n", 0o600)
+        return f"{mk.BACKUPS}/../../../../etc/shadow"
+    if kind == "link":
+        system.file("/etc/shadow", b"DUMMY\n", 0o600)
+        system.link(f"{mk.BACKUPS}/link.tar.gz", "/etc/shadow")
+        return f"{mk.BACKUPS}/link.tar.gz"
+    if kind == "directory":
+        system.dir(f"{mk.BACKUPS}/folder.tar.gz")
+        return f"{mk.BACKUPS}/folder.tar.gz"
+    if kind == "missing":
+        return f"{mk.BACKUPS}/absent.tar.gz"
+    if kind == "relative":
+        return os.path.basename(good)
+    if kind == "the_directory":
+        return mk.BACKUPS
+    raise AssertionError(kind)
+
+
+@pytest.mark.parametrize("kind", ["outside", "subdir", "dotdot", "link", "directory", "missing", "relative",
+                                  "the_directory"])
+def test_a_file_not_right_in_the_backup_directory_is_denied_copy_before_anything(host, core_as, kind):
+    copy = _bad_copy(host, kind)
+    outcome.assert_refusal(core_as("agent").refused("update.restore", copy=copy), "denied", "copy")
+    assert host.calls() == [], "отвергнутый путь дошёл до программы"
+
+
+def test_restore_while_an_installer_holds_the_lock_is_denied_installing(host, core_as):
+    mk.live_installer(host)
+    copy = mk.backup(host)
+    outcome.assert_refusal(core_as("agent").refused("update.restore", copy=copy), "denied", "installing")
+    assert mk.spawns(host) == []
+
+
+def test_restore_while_an_archive_is_being_handed_over_is_denied_installing(host, core_as):
+    """Своя проверка архива держит замок так же, как живой установщик."""
+    import tempfile
+    host.program(mk.SPAWN, gate="spawn")
+    data = mk.archive()
+    f = tempfile.TemporaryFile()
+    f.write(data)
+    f.flush()
+    fd = os.dup(f.fileno())
+    f.close()
+    os.lseek(fd, 0, os.SEEK_SET)
+    t = threading.Thread(target=lambda: core_as("agent").call("update.apply", archive=fd, sig=mk.sign(data), hold="",
+                                                               sha256=mk.sha(data)), daemon=True)
+    t.start()
+    try:
+        host.wait_started(mk.SPAWN)
+        outcome.assert_refusal(core_as("agent").refused("update.restore", copy=mk.backup(host)), "denied",
+                               "installing")
+    finally:
+        host.open_gate("spawn")
+        t.join(30)
+        os.close(fd)
+    assert len(mk.spawns(host)) == 1, "восстановление ушло юнитом посреди установки"
+
+
+def test_a_dead_mark_does_not_hold_the_restore(host, core_as):
+    host.file(mk.MARK, f"{mk.dead_pid()}\n")
+    assert core_as("agent").call("update.restore", copy=mk.backup(host)) is None
+    assert len(mk.spawns(host)) == 1
+
+
+@pytest.mark.parametrize("how", ["refused", "absent", "no_installer"])
+def test_a_restore_unit_that_was_not_set_is_failed_and_frees_the_lock(host, core_as, how):
+    if how == "refused":
+        host.program(mk.SPAWN, err="Failed to start transient service unit\n", code=1)
+    elif how == "absent":
+        host.uninstall(mk.SPAWN)
+    else:
+        mk.no_installer(host)
+    copy = mk.backup(host)
+    outcome.assert_refusal(core_as("agent").refused("update.restore", copy=copy), "failed")
+    assert core_as("agent").call("update.state").busy is False, "отказ запуска не отпустил замок установки"
