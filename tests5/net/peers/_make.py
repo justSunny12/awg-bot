@@ -2,7 +2,7 @@
 
 Что взято из договора: `peers/build.py::build(base, …) -> Built[Api]`; нужды — `devices.Api` (`wire`, `secret`,
 `quarantine`); порты у себя — `Following` (резерв), `Window` (переезд); служба хоста —
-операции `iface.*`, `unit.iface_state`, `job.wait` (§2.8); долгая задача `peers.watch`, такт `peers.alive`, шаг
+операции `iface.*`, `unit.iface_state`, `job.wait`; долгая задача `peers.watch`, такт `peers.alive`, шаг
 старта `peers.sweep`; интерфейс окна — строка `peer_iface`, основной — настройкой `app.awg.interface`.
 
 Догадки (на стыке правится только этот файл):

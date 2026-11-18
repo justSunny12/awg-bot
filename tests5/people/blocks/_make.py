@@ -2,9 +2,9 @@
 
 Что взято из договора: `blocks/api.py` — порт `Following` (что решает второй сервер пары; ролям без пары —
 `blocks/serves.py::NotFollowing`), исполнения портов нижних `devices.Lifecycle` и `users.Dependents` —
-`blocks/serves.py`; нужды от нижних — `users`, `devices`, `health.boot`, `access.whoami` (`people.md` §5.5);
+`blocks/serves.py`; нужды от нижних — `users`, `devices`, `health.boot`, `access.whoami`;
 сторона хоста — `fw.drop_get`, `fw.drop_put(addrs, gen)` (поколение не новее принятого — `stale`: перечитать и
-повторить следующим), `fw.drop_live` (`people.md` §5.8); такт `blocks.sync` периода `monitor`.
+повторить следующим), `fw.drop_live`; такт `blocks.sync` периода `monitor`.
 
 Догадки (правятся здесь на стыке):
 - `blocks/build.py::build(base, *, access, users, devices, health, host, following)`; `following` — `Bind`;

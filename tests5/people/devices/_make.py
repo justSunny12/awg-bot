@@ -2,7 +2,7 @@
 
 Что взято из договора: `devices/api.py` — порты `Peering` (пир на хосте), `Lifecycle` (перечень исполнений
 `Bind[tuple[Lifecycle, ...]]` в порядке слоёв), `Relocation` (окно переезда), `Reserved` (адреса, которым
-доверяют шлюзы); нужды от нижних — `users`, `identity`, `access` (`people.md` §4.5); исполнения портов нижних
+доверяют шлюзы); нужды от нижних — `users`, `identity`, `access`; исполнения портов нижних
 у себя (`devices/serves.py`): `access.Owners` — `Owners(devices_api)` (так в шапке `access/build.py`),
 `identity.Completes` назначения `holder` — `Handovers`, `users.Dependents` — снятие держателя; ролям без
 слотов и переезда — `NoReserved`, `NoRelocation`.

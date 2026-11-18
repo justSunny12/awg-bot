@@ -1,8 +1,7 @@
 """Как тесты поднимают модуль `health` — все догадки о том, чего договор не называет, в одном месте.
 
-Что взято из договора: `health/build.py::build(base, …) -> Built[Api]`; соседей-модулей у `health` нет (§1.5:
-«нужд нет»); служба хоста — операции `host.boot`, `host.metrics`, `host.awg_module`, `host.throttled`,
-`host.smart`, `host.kernels` (§1.8); такт `health.measure`, шаг старта `health.boot_seen`, действия после
+Что взято из договора: `health/build.py::build(base, …) -> Built[Api]`; соседей-модулей у `health` нет; служба хоста — операции `host.boot`, `host.metrics`, `host.awg_module`, `host.throttled`,
+`host.smart`, `host.kernels`; такт `health.measure`, шаг старта `health.boot_seen`, действия после
 доставки `health.resource_armed` / `health.resource_disarmed` (`Ack.eager`), замечание `disk_low`.
 
 Догадки (на стыке правится только этот файл):

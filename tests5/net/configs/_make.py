@@ -1,7 +1,7 @@
 """Как тесты поднимают модуль `configs` — все догадки о том, чего договор не называет, в одном месте.
 
 Что взято из договора: `configs/build.py::build(base, …) -> Built[Api]`; нужды — `devices.secret`,
-`users.get`, `peers.params`, `peers.ifaces`, `resolver.dns_for`, `resolver.admin` (§4.5); порты у себя — `Lan`
+`users.get`, `peers.params`, `peers.ifaces`, `resolver.dns_for`, `resolver.admin`; порты у себя — `Lan`
 (слоты), `Generation` (переезд); своей стороны хоста, тактов и событий нет.
 
 Догадки (на стыке правится только этот файл):

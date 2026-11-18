@@ -9,7 +9,7 @@
 
 Что взято из договора: `users/api.py` (порт `Dependents` — перечень исполнений `Bind[tuple[Dependents, ...]]`
 в порядке слоёв), нужды `users` от нижних (`identity.code_issue`, `code_drop`, `participant_drop`, `admin`,
-`get`; `access.changed`), шаг старта `users.admin_profile` (`people.md` §3.9), исполнение порта
+`get`; `access.changed`), шаг старта `users.admin_profile`, исполнение порта
 `identity.Profiled` — `users/serves.py::Profiled`.
 
 По докстрокам `build.py` модулей: стенд, как настоящая сборка, после постановки портов исполняет шаги
