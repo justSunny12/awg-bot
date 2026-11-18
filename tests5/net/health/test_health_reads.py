@@ -126,6 +126,22 @@ def test_measure_takes_two_readings_writes_and_resources_shows_it_without_the_ho
     assert host.ops() == ["host.metrics", "host.metrics"], "показ ресурсов ходил к службе хоста"
 
 
+def test_measure_after_a_tick_is_one_reading_against_the_base_of_the_tick(tmp_path):
+    """После такта замер по кнопке — одно чтение: загрузка процессора за время с прошлого такта, а не за
+    четверть секунды обработки самого запроса; база такта при этом не сдвигается."""
+    host = FakeHost()
+    for m in _make.loads(10, 10, 60, 30):
+        host.answer("host.metrics", m)
+    st = _make.health_stand(tmp_path, host=host)
+    st.tick("health.measure")                             # первый такт процесса: два чтения
+    before = len(host.ops())
+    got = st.api.measure()
+    assert len(host.ops()) == before + 1, "замер по кнопке после такта — не одно чтение"
+    assert got.cpu is not None and got.cpu.shown == 60, "загрузка процессора — не разница с чтением такта"
+    st.tick("health.measure")
+    assert st.api.resources().cpu.shown == 45, "замер по кнопке сдвинул базу такта"
+
+
 def test_measure_moves_no_series(tmp_path):
     host = FakeHost()
     for m in _make.loads(*[99] * 8):
@@ -250,6 +266,14 @@ def test_little_room_under_the_data_folder_is_a_remark(tmp_path):
     got = [r for r in st.remarks() if r.code == "disk_low"]
     assert len(got) == 1, "мало места под данными — без замечания"
     assert got[0].data.get("need_mb") == 200 and int(got[0].data.get("free_mb", 10**9)) < 200
+
+
+@pytest.mark.parametrize("role", ["gateway", "guest"])
+def test_little_room_is_a_remark_of_the_server_only(tmp_path, role):
+    host = FakeHost().answer("host.metrics", _make.metrics(data=(1000 * _make.MB, 950 * _make.MB)))
+    st = _make.health_stand(tmp_path, host=host, role=role)
+    assert [r for r in st.remarks() if r.code == "disk_low"] == [], "замечание о месте — не у сервера"
+    assert host.ops() == [], "место под данными проверялось не у сервера"
 
 
 def test_the_room_is_what_is_available_without_the_superuser_reserve(tmp_path):

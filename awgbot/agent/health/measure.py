@@ -61,8 +61,16 @@ class Meter:
         return second, cpu
 
     def measure(self) -> Resources:
-        """Замер по кнопке: два чтения с окном, запись; серий не двигает и базы такта не трогает."""
-        m, cpu = self._window()
+        """Замер по кнопке: загрузка процессора — разницей с базой прошлого такта (одно чтение; окно в четверть
+        секунды мерило бы обработку самого запроса), без базы — два чтения с окном; запись; серий не двигает и
+        базы такта не трогает."""
+        with self._lock:
+            base = self._base
+        if base is None:
+            m, cpu = self._window()
+        else:
+            m = self._host.metrics()
+            cpu = calc.cpu(base, m.cpu) if m.cpu is not None else None
         got = calc.resources(m, cpu, self._clock.moment())
         with self._store.tx():
             self._store.metrics_put(calc.encode(got))
