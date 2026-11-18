@@ -27,20 +27,24 @@ from awgbot.core.os.jobs import Jobs
 from awgbot.proto.errors import ApiError, invalid
 from awgbot.proto.types import SHAPES, Addr4, IfAddr4, IfName, Net4, Port, WgKey, WgPriv
 
-# адрес второй стороны пира: IPv4 или имя с портом, IPv6 в скобках с портом
-_ENDPOINT: Final = re.compile(r"(?:[A-Za-z0-9][A-Za-z0-9.-]{0,62}|\[[0-9A-Fa-f:.]{2,45}\]):[1-9][0-9]{0,4}")
+# адрес второй стороны пира: адрес IPv4 с портом или IPv6 в скобках с портом. Имя здесь не годится:
+# ядро разрешило бы его само один раз — а операция для того и есть, чтобы ставить новый адрес за именем
+_ENDPOINT: Final = re.compile(r"(?:(?P<v4>[0-9.]{7,15})|\[(?P<v6>[0-9A-Fa-f:.]{2,45})\]):(?P<port>[1-9][0-9]{0,4})")
 _ANY: Final = frozenset(range(256))
 _EINVAL: Final = OSError(22, "shape")
 
 
 class Iface:
     def __init__(self, host: Host, awg_dir: str, *, models: store.Store | None, jobs: Jobs, scripts: str | None,
-                 clock: Callable[[], float] = time.monotonic, scale: float = 1.0) -> None:
-        """`models` — модели интерфейсов сервера (`None` — сборка для зоны); `jobs` и `scripts`
-        (каталог скриптов поставки) нужны одной операции — `define`."""
-        self._c: Final = Confs(host, awg_dir, models, clock=clock, scale=scale)
+                 watch_dir: str | None = None, clock: Callable[[], float] = time.monotonic,
+                 scale: float = 1.0) -> None:
+        """`models` — модели интерфейсов сервера (`None` — шлюз или сборка для зоны); `jobs` и
+        `scripts` (каталог скриптов поставки) нужны одной операции — `define`; `watch_dir` —
+        настоящий путь каталога конфигов для наблюдения; `scale` — множитель своих ожиданий."""
+        self._c: Final = Confs(host, awg_dir, models, watch_dir=watch_dir, clock=clock, scale=scale)
         self._edit: Final = Edit(self._c)
-        self._life: Final = life.Life(host, awg_dir, jobs=jobs, scripts=scripts, accept=self._edit.adopt)
+        self._life: Final = life.Life(host, awg_dir, jobs=jobs, scripts=scripts, accept=self._edit.adopt,
+                                      scale=scale)
 
     # ── ядро ────────────────────────────────────────────────────────────────
     def names(self) -> tuple[IfName, ...]:
@@ -195,7 +199,7 @@ class Iface:
         self._c.secret(["awg", "set", iface, "peer", pub, "allowed-ips", ",".join(allowed)], READ_S)   # пусто — снять все
 
     def peer_endpoint_live(self, iface: IfName, pub: WgKey, endpoint: str) -> None:
-        if _ENDPOINT.fullmatch(endpoint) is None or int(endpoint.rsplit(":", 1)[1]) > 65535:
+        if not _endpoint_ok(endpoint):
             raise invalid("endpoint", "shape")
         if not self._c.host.exists(self._c.path(iface)):
             raise invalid("iface", "unknown")
@@ -218,6 +222,20 @@ class Iface:
     # ── шаг старта ──────────────────────────────────────────────────────────
     def start(self) -> None:
         self._edit.start()
+
+
+def _endpoint_ok(text: str) -> bool:
+    found = _ENDPOINT.fullmatch(text)
+    if found is None or int(found["port"]) > 65535:
+        return False
+    try:
+        if found["v4"] is not None:
+            ipaddress.IPv4Address(found["v4"])
+        else:
+            ipaddress.IPv6Address(found["v6"])
+    except ValueError:
+        return False
+    return True
 
 
 def _links(text: str) -> tuple[LinkAddrs, ...]:

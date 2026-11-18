@@ -30,7 +30,7 @@ TABLE = {"domain_edit": ("act", "apply"), "domain_fill": ("act", "apply"), "doma
 
 
 @pytest.fixture()
-def helpers(core_system):
+def helpers(core_system, core_gateway):
     mk.install(core_system)
     return core_system
 
@@ -188,18 +188,18 @@ def test_a_feed_from_a_pipe_is_invalid_fd_kind(helpers, core_as):
 
 
 # ── свои списки ──────────────────────────────────────────────────────────────
-EDIT_OUT = ("example.org: добавлен\nexample.net: уже в списке\nnot_a_domain: не похоже на домен, пропущен\n"
+EDIT_OUT = ("example.org: добавлен\nexample.net: уже в списке\nnotadomain: не похоже на домен, пропущен\n"
             "свои списки: 2 в туннель, 1 напрямую\n  example.org → 2 адрес(а) в наборе lan_vpn4\n")
 
 
 def test_domain_edit_is_a_job_and_its_result_names_each_domain(helpers, core_as):
     mk.answer(helpers, mk.DOMAIN, out=EDIT_OUT)
     agent = core_as("agent")
-    job = agent.call("lan.domain_edit", cmd="add", domains=("example.org", "example.net", "not_a_domain")).job
+    job = agent.call("lan.domain_edit", cmd="add", domains=("example.org", "example.net", "notadomain")).job
     outcome.assert_ran(mk.wait_job(agent, job, "landomain", DOMAIN_S), "ok", how="done")
     res = agent.call("lan.domain_result", job=job)
     assert {(i.domain, i.outcome) for i in res.items} == {("example.org", "added"), ("example.net", "present"),
-                                                          ("not_a_domain", "not_domain")}, res
+                                                          ("notadomain", "not_domain")}, res
     assert (res.vpn, res.ru, res.changed) == (2, 1, True), res
     assert [(f.domain, f.set, f.addrs) for f in res.filled] == [("example.org", "vpn", 2)], res
 

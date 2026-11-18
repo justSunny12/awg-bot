@@ -74,7 +74,7 @@ def test_without_an_edit_the_wait_ends_by_its_term_with_the_same_mark(core_syste
     started = time.monotonic()
     got = agent.call("iface.conf_wait", iface="awg0", seen=rev, seconds=1)
     assert time.monotonic() - started >= 0.9, "срок ожидания не выдержан"
-    assert got.rev == rev and not got.foreign, got
+    assert got.rev == rev and (got.foreign, got.known) == (False, True), got
 
 
 def test_an_edit_during_the_wait_wakes_it_before_the_term(core_system, core_as):

@@ -3,8 +3,8 @@
 `build(base)` собирает исполнитель над `base.host`: скрипты — из `base.paths.scripts` (нет —
 их операции `unavailable{why: scripts}`), конфиги AWG — `base.paths.awg_dir`, временные файлы
 конфигов для скриптов — в `link/` каталога состояния `base.paths.state`; замок обвязки шлюза —
-`base.lock`, задание полной обвязки — `base.jobs`; свои ожидания (замок обвязки, бюджет
-начала транзакции аплинка) умножаются на `base.scale`. Шаг `settle` (после открытия сокета) —
+`base.lock`, задание полной обвязки — `base.jobs`; свои ожидания (замки прогонов линков,
+замок обвязки, бюджет начала транзакции аплинка) умножаются на `base.scale`. Шаг `settle` (после открытия сокета) —
 уборка временных конфигов прежнего процесса.
 """
 from __future__ import annotations
@@ -27,9 +27,9 @@ STATE: Final = "/var/lib/awg-core"       # каталог состояния, к
 def build(base: Base) -> Built:
     paths = base.paths
     state = str(paths.state) if paths.state is not None else STATE
-    env = GwEnvFile(base.host, base.lock)
-    impl = Link(Slot(base.host, scripts=paths.scripts, conf_dir=paths.awg_dir),
-                Pair(base.host, scripts=paths.scripts, conf_dir=paths.awg_dir),
+    env = GwEnvFile(base.host, base.lock, scale=base.scale)
+    impl = Link(Slot(base.host, scripts=paths.scripts, conf_dir=paths.awg_dir, scale=base.scale),
+                Pair(base.host, scripts=paths.scripts, conf_dir=paths.awg_dir, scale=base.scale),
                 GwLink(base.host, env, base.lock, base.jobs, scripts=paths.scripts, state=state,
                        conf_dir=paths.awg_dir, scale=base.scale),
                 env, GwStateFiles(base.host, env, conf_dir=paths.awg_dir),

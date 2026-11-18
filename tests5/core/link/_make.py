@@ -8,7 +8,7 @@
 `Ran`, отказ операции и то, что ключи ушли окружением, а не аргументами.
 
 Догадки (сверить на стыке):
-- имена скриптов поставки — по их нынешним файлам (`core.md` §14): линк слота —
+- имена скриптов поставки — по их нынешним файлам в `install/`: линк слота —
   `routing-link-setup.sh`, линк пары — `reserve-pair-setup.sh`, обвязка шлюза —
   `routing-gw-setup.sh`, линк шлюза к резерву — `reserve-gw-setup.sh`; белый список
   `gw-wg-allow.list` лежит в каталоге скриптов (кладётся копией файла поставки);
@@ -21,10 +21,16 @@
   `Environment=КЛЮЧ=значение` (ключи — `GwEnvKey` заглавными), итог обвязки
   `/etc/awg-gw/gateway.status` строками `КЛЮЧ=значение`, метка выпуска `/etc/awg-gw/issued_at`;
 - конфиги линка пары — `<каталог AWG>/<iface>.conf`, новые ключи — `<iface>.conf.next`; штамп
-  приглашения — первая строка `# awg-bot: сопряжение <id>`;
+  приглашения — первая строка `# awg-bot: пара <id>` (так его пишет скрипт пары; штамп
+  `# awg-bot: сопряжение <id>` — у линка слота);
 - шлюзовая сторона линка слота — `/root/gw-<iface>.conf` (новые ключи — `….conf.next`);
 - замок прогона и замок обвязки: ожидание 5 с идёт в масштабе `AWG_CORE_TIME_SCALE`;
-- интерфейс линка шлюза к резерву — `awgrsv0` (счётчики — со слов `awg` подставного ядра `iface`);
+- интерфейс линка шлюза к резерву — `awgrsv` (как у скрипта линка; счётчики — со слов `awg`
+  подставного ядра `iface`), файл состояния — `/var/lib/awg-gw/rsv.status` строками `open=`,
+  `src=`, `admins=`, `tg=`, конфиг — `/etc/awg-gw/awgrsv.conf`;
+- стоящие конфиги шлюза: линк — `<каталог AWG>/<LINK_IF юнита или awglink>.conf`, аплинк —
+  `<каталог AWG>/<UPLINK_IF итога обвязки или awg0>.conf`;
+- `gw_reassert` берёт причину отказа из `LAN_ERROR` файла итога обвязки;
   линк слота — имя `awglink<N>`; `slot_ping` зовёт `ping` с адресом второй стороны и читает
   строки `time=<мс> ms`;
 - `gw_reassert` перезапускает юнит обвязки `systemctl restart …`; значения, которые служба хоста
@@ -51,7 +57,10 @@ UNIT = "/etc/systemd/system/awg-link-gw.service"
 GW_STATUS = "/etc/awg-gw/gateway.status"
 ISSUED = "/etc/awg-gw/issued_at"
 JOIN = "0123456789abcdef"
-STAMP_LINE = f"# awg-bot: сопряжение {JOIN}\n"
+STAMP_LINE = f"# awg-bot: пара {JOIN}\n"
+RSV_IF = "awgrsv"
+RSV_CONF = "/etc/awg-gw/awgrsv.conf"
+RSV_STATE = "/var/lib/awg-gw/rsv.status"
 
 
 def keys(n: int) -> str:

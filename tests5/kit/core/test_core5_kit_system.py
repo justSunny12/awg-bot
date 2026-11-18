@@ -208,7 +208,9 @@ def test_the_environment_names_the_root_and_logical_paths_and_leaves_path_alone(
     процесса не трогается: программы служба хоста ищет в каталогах корня, а не по `PATH`."""
     env = core_system.env()
     assert env["AWG_CORE_ROOT"] == str(core_system.root)
-    logical = {k: v for k, v in env.items() if k not in ("AWG_CORE_ROOT", "AWG_CORE_SOCK", "AWG_CORE_AGENT_UID")}
+    assert env["AWG_CORE_ROLE"] == "server" and core_system.env(role="gateway")["AWG_CORE_ROLE"] == "gateway"
+    logical = {k: v for k, v in env.items()
+               if k not in ("AWG_CORE_ROOT", "AWG_CORE_ROLE", "AWG_CORE_SOCK", "AWG_CORE_AGENT_UID")}
     assert all(v.startswith("/") and not v.startswith(str(core_system.base)) for v in logical.values()), logical
     assert "PATH" not in env and env["AWG_CORE_AGENT_UID"] == str(os.getuid())
     assert core_system.path(env["AWG_CORE_SCRIPTS"].rstrip("/")).is_dir()

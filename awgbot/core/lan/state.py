@@ -39,12 +39,17 @@ class LanState:
                 got[key.strip()] = value.strip()
         at = got.get("updated_at", "")
         source = got.get("source")
-        vpn, ru = (self._count(name) for name in OWN_FILES)
+        vpn, ru = self.own_counts()
         return ListsState(updated_at=Moment(at) if SHAPES[Moment](at) else None,
                           domains=_int(got.get("domains")), nets=_int(got.get("nets")),
                           ok=text is not None and got.get("rc") == "0",
                           source="channel" if source == "channel" else "net" if source == "net" else None,
                           own_vpn=vpn, own_ru=ru, own_sync=self._sync())
+
+    def own_counts(self) -> tuple[int, int]:
+        """Записей в своих списках «в туннель» и «напрямую» — по файлам резолвера."""
+        vpn, ru = (self._count(name) for name in OWN_FILES)
+        return vpn, ru
 
     def _count(self, name: str) -> int:
         try:

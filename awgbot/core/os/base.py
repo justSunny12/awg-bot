@@ -7,8 +7,8 @@ Built`: исполнитель своего договора (`api.Api`) над 
 сборки гостевой зоны (`core/guest.py`), различие — в `Base`.
 
 Общее у модулей (`Base`): хост (`os/host.py` — программы и файлы; в зоне — исполнитель
-зоны), реестр заданий, хранилище принятых образов, замок обвязки шлюза и пути, которые
-задаёт окружение юнита (`Paths`). Свои ресурсы хоста (имена файлов, таблиц, юнитов) модуль
+зоны), реестр заданий, хранилище принятых образов, замок обвязки шлюза, роль хоста и пути,
+которые задаёт окружение юнита (`Paths`). Свои ресурсы хоста (имена файлов, таблиц, юнитов) модуль
 называет сам — в своём закрытом `_res.py`; сюда попадает только то, что различается между
 установками и сборками.
 """
@@ -16,16 +16,22 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Final, Literal
 
 from awgbot.core.desired import Desired
 from awgbot.core.guest import DnsReload
 from awgbot.core.os.applylock import ApplyLock
+from awgbot.core.os.fileops import under
 from awgbot.core.os.host import Host
 from awgbot.core.os.jobs import Jobs
 from awgbot.core.os.programs import AWG_BOT
 
 Step = Callable[[], None]
+# Роль хоста — настройка установки (`AWG_CORE_ROLE`): сервер AWG или шлюз. По одному каталогу
+# конфигов роль не узнать — у шлюза в нём лежит аплинк, и его имя ничем не отличается от
+# имени интерфейса сервера; модуль, чьё поведение зависит от роли, берёт её отсюда
+Role = Literal["server", "gateway"]
+ROLES: Final[tuple[Role, ...]] = ("server", "gateway")
 
 
 @dataclass(frozen=True)
@@ -53,8 +59,11 @@ class Base:
     """Общее, над чем собираются модули. `zone` — сборка для гостевой зоны: сокета, заданий и
     юнитов нет, моделей интерфейсов сервера нет (модуль отвечает по своей докстроке договора).
     `scale` — множитель сроков процесса (`AWG_CORE_TIME_SCALE`): сроки программ хост
-    умножает сам, а свои ожидания вне программ (слушатель после перезапуска и подобные)
-    модуль умножает на него."""
+    умножает сам, а свои ожидания вне программ (слушатель после перезапуска, замки и
+    подобные) модуль умножает на него. `role` — роль хоста (`AWG_CORE_ROLE`); сборка для
+    зоны идёт в процессе гостевого экземпляра на сервере. `root` — корень хоста
+    (`AWG_CORE_ROOT`): пути хоста лежат под ним; настоящий путь (`real`) нужен только тому,
+    что идёт к ядру мимо хоста, — наблюдению за каталогом."""
     host: Host
     jobs: Jobs
     desired: Desired
@@ -62,6 +71,12 @@ class Base:
     paths: Paths
     zone: bool = False
     scale: float = 1.0
+    role: Role = "server"
+    root: str = "/"
+
+    def real(self, path: str) -> str:
+        """Настоящий путь пути хоста `path` — под корнем хоста."""
+        return under(self.root, path)
 
 
 @dataclass(frozen=True)
@@ -82,4 +97,4 @@ class Built:
     stop: Step | None = None
 
 
-__all__ = ["Step", "Paths", "Base", "Built"]
+__all__ = ["Step", "Role", "ROLES", "Paths", "Base", "Built"]

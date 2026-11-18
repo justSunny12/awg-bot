@@ -15,10 +15,15 @@
     AWG_CORE_AGENT_UID     пользователь агента                    uid пользователя awg-agent
     AWG_CORE_SOCK_GID      группа файла сокета (группа агента)    группа процесса
     RSV_ZONE, QUO_NS       сетевые пространства зоны резерва и зондов кворума  awg-guest, awg-quo
+    AWG_CORE_ROLE          роль хоста: server | gateway           (обязательна)
     AWG_CORE_ROOT          корень хоста (стенды и тесты)          /
     AWG_CORE_TIME_SCALE    множитель сроков (стенды и тесты)      1
 Пользователь агента — не root: root на сокете — терминал (класс `cli`). Пользователя агента
 на хосте нет и uid не назван — класса `agent` нет, служба хоста отвечает только терминалу.
+Роль хоста умолчания не имеет: служба хоста сервера ведёт конфиг интерфейса сервера своей
+моделью и пересобирает его, а у шлюза в том же каталоге — аплинк, который так пересобирать
+нельзя; роль, угаданная неверно, переписала бы конфиг шлюза, поэтому без неё служба хоста
+не поднимается (код 2).
 
 `AWG_CORE_ROOT` и `AWG_CORE_TIME_SCALE` — для стендов и тестов, юнит установки их не
 задаёт. Корень хоста — каталог, под которым служба хоста видит хост: файлы, `/proc`, `/sys`,
@@ -55,7 +60,7 @@ from awgbot.common import log as reqlog
 from awgbot.core import dispatch, server, tick
 from awgbot.core.desired import Desired
 from awgbot.core.os import applylock
-from awgbot.core.os.base import Base, Paths
+from awgbot.core.os.base import ROLES, Base, Paths, Role
 from awgbot.core.os.fileops import under
 from awgbot.core.os.host import LinuxHost
 from awgbot.core.os.jobs import Jobs
@@ -77,6 +82,7 @@ class Settings:
     agent_uid: int | None
     sock_gid: int | None
     paths: Paths
+    role: Role
     root: str = "/"
     scale: float = 1.0
 
@@ -128,8 +134,15 @@ def settings(env: Mapping[str, str]) -> Settings:
                   quo_ns=name("QUO_NS", d.quo_ns, _NETNS, "пространства"))
     sock = path("AWG_CORE_SOCK", "/run/awg-core/core.sock")
     paths = replace(paths, open_dir=os.path.dirname(sock) + "/rsvopen")   # каталог сокета — в памяти (RuntimeDirectory)
-    return Settings(sock=sock, agent_uid=uid, sock_gid=number("AWG_CORE_SOCK_GID"), paths=paths, root=root,
-                    scale=_scale(env.get("AWG_CORE_TIME_SCALE")))
+    return Settings(sock=sock, agent_uid=uid, sock_gid=number("AWG_CORE_SOCK_GID"), paths=paths,
+                    role=_role(env.get("AWG_CORE_ROLE")), root=root, scale=_scale(env.get("AWG_CORE_TIME_SCALE")))
+
+
+def _role(raw: str | None) -> Role:
+    for role in ROLES:
+        if raw == role:
+            return role
+    raise ValueError(f"AWG_CORE_ROLE: нужна роль хоста ({' или '.join(ROLES)}), а не {raw!r}")
 
 
 def _root(value: str) -> str:
@@ -224,7 +237,7 @@ def base_of(conf: Settings) -> Base:
     host = LinuxHost(root=conf.root, scale=conf.scale, scripts=(paths.scripts,) if paths.scripts else (),
                      helpers=(*LAN_HELPERS, paths.awg_bot))
     return Base(host, Jobs(), desired, applylock.ApplyLock(under(conf.root, applylock.PATH)), paths,
-                scale=conf.scale)
+                scale=conf.scale, role=conf.role, root=conf.root)
 
 
 def core_of(conf: Settings) -> dispatch.Core:

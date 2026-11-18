@@ -38,12 +38,14 @@ _REKEY_HOWS: Final[tuple[SlotRekeyHow, ...]] = ("staged", "committed", "reverted
 
 
 class Slot:
-    def __init__(self, host: Host, *, scripts: str | None, conf_dir: str) -> None:
+    def __init__(self, host: Host, *, scripts: str | None, conf_dir: str, scale: float = 1.0) -> None:
         """`scripts` — каталог скриптов поставки (с косой чертой на конце); нет —
-        `unavailable`. `conf_dir` — каталог конфигов AWG: скрипту — `CONF_DIR`."""
+        `unavailable`. `conf_dir` — каталог конфигов AWG: скрипту — `CONF_DIR`. `scale` —
+        множитель ожидания замка линка."""
         self._host: Final = host
         self._scripts: Final = scripts
         self._conf_dir: Final = conf_dir.rstrip("/")
+        self._wait: Final = S.LOCK_WAIT_S * scale
         self._gates: dict[str, Gate] = {}
         self._guard: Final = threading.Lock()
 
@@ -110,7 +112,7 @@ class Slot:
     def _gate(self, link: str) -> Gate:
         with self._guard:
             key = link if link in self._gates or len(self._gates) < GATES_MAX else ""
-            return self._gates.setdefault(key, Gate("link.slot", S.LOCK_WAIT_S))
+            return self._gates.setdefault(key, Gate("link.slot", self._wait))
 
     # ── чтения ──────────────────────────────────────────────────────────────
     def side(self, iface: str, stage: ConfStage) -> Conf:

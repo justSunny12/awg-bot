@@ -77,16 +77,18 @@ def server_name(iface: str) -> None:
 
 class Life:
     def __init__(self, host: Host, awg_dir: str, *, jobs: Jobs, scripts: str | None,
-                 accept: Callable[[str, bool], None]) -> None:
+                 accept: Callable[[str, bool], None], scale: float = 1.0) -> None:
         """`scripts` — каталог скриптов поставки (с косой чертой на конце; нет — `define`
         отказывает `unavailable{why: scripts}`), `jobs` — реестр заданий; `accept(iface, write)` —
         модель интерфейса сервера из конфига скрипта (её ещё нет — из файла) и, если `write`,
-        файл из модели: конфиг, который уже был, задание не трогает."""
+        файл из модели: конфиг, который уже был, задание не трогает. `scale` — множитель
+        ожидания замка интерфейса."""
         self._host: Final = host
         self._dir: Final = awg_dir.rstrip("/")
         self._jobs: Final = jobs
         self._scripts: Final = scripts
         self._accept: Final = accept
+        self._scale: Final = scale
 
     def define(self, iface: str, subnet_prefix: str, listen_port: int | None) -> Started:
         if self._scripts is None:
@@ -130,7 +132,7 @@ class Life:
     def retire(self, iface: str, gate: Gate) -> bool:
         """`gate` — замок интерфейса (его заводят только при конфиге на диске)."""
         unit = UNIT.format(iface)
-        with gate.within(RETIRE_WAIT_S):
+        with gate.within(RETIRE_WAIT_S * self._scale):
             path = f"{self._dir}/{iface}.conf"
             if not self._host.exists(path):
                 raise invalid("iface", "unknown")

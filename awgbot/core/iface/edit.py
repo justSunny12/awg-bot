@@ -3,8 +3,8 @@
 У интерфейса сервера каждая запись — модель, затем файл целиком из неё (`store.render`);
 ядро приводится к файлу без перезапуска интерфейса — живые соединения не рвутся. Ядро не
 приняло — прежние модель и файл на месте и в ядре, отказ. Файл, разошедшийся с моделью
-(дописали руками), пересобирается той же записью. Прочие интерфейсы (линки, клоны зоны)
-правятся файлом, как прежде: новый текст — подменой, прежний — рядом.
+(дописали руками), пересобирается той же записью. Прочие интерфейсы (линки, аплинк шлюза,
+клоны зоны) правятся файлом, как прежде: новый текст — подменой, прежний — рядом.
 
 Перед перезапуском и на своём старте служба хоста пересобирает файл интерфейса сервера из
 модели; на старте, до пересборки, пиры файла, которых нет в модели (дописаны, пока служба
@@ -81,40 +81,43 @@ class Edit:
             return True
 
     def rebuild(self, iface: str, back: tuple[Peer, ...]) -> bool:
+        """Вернуть стёртые пиры `back`; ответ — вернулся ли хоть один (его не было в модели, в
+        файле или в ядре). Файл интерфейса сервера после вызова — целиком из модели, и когда
+        возвращать было нечего: строки, дописанные руками, уходят той же записью."""
         with self._c.lock(iface):
             model = self._c.model(iface)
             if model is not None:
                 ips = [store.peer_ip(model.nets(), tuple(p.ips)) for p in back]
                 if any(ip is None for ip in ips):
                     raise invalid("back", "ips")             # ничего не меняется
-                added = tuple(store.ModelPeer(p.pub, p.psk, str(ip)) for p, ip in zip(back, ips)
-                              if not model.has(p.pub))
-                new = model.with_peers((*model.peers, *_unique(added)))
+                added = _unique(tuple(store.ModelPeer(p.pub, p.psk, str(ip)) for p, ip in zip(back, ips)
+                                      if not model.has(p.pub)))
+                new = model.with_peers((*model.peers, *added))
                 raw = self._c.raw(iface)
-                want = store.render(new)
-                rewritten = raw is None or raw.decode("utf-8", "surrogateescape") != want
-                if new != model or rewritten:
-                    self._swap(iface, model, new)
-                elif self._missing(iface, back):
+                text = raw.decode("utf-8", "surrogateescape") if raw is not None else None
+                in_file = {b.pub for b in conf.split(text)[1]} if text is not None else set()
+                live = self._c.kernel_peers(iface)
+                gone = _gone(back, live)
+                returned = bool(added) or any(p.pub not in in_file for p in back) or gone
+                if new != model or text != store.render(new):
+                    self._swap(iface, model, new)            # модель, файл одной записью, ядро — к файлу
+                elif gone:
                     self._c.sync(iface)
-                return rewritten
+                return returned
             text = self._c.text(iface)
             nets = conf.nets_of(conf.addr_lines(text))
             if any(store.peer_ip(nets, tuple(p.ips)) is None for p in back):
                 raise invalid("back", "ips")
             header, blocks = conf.split(text)
             have = {b.pub for b in blocks}
-            extra = [conf.block_of(p) for p in back if p.pub not in have]
+            extra = [conf.block_of(p) for p in _unique_peers(back) if p.pub not in have]
             if extra:
                 self._swap_file(iface, text, conf.build(header, [*blocks, *extra]))
                 return True
-            if self._missing(iface, back):
+            if _gone(back, self._c.kernel_peers(iface)):
                 self._c.sync(iface)
+                return True
             return False
-
-    def _missing(self, iface: str, back: tuple[Peer, ...]) -> bool:
-        have = self._c.kernel_peers(iface)
-        return have is not None and any(p.pub not in have for p in back)
 
     # ── второй адрес ────────────────────────────────────────────────────────
     def addr_put(self, iface: str, cidr: IfAddr4) -> bool:
@@ -166,7 +169,7 @@ class Edit:
 
     # ── перезапуск и старт ──────────────────────────────────────────────────
     def restart(self, iface: str) -> None:
-        with self._c.lock(iface).within(RESTART_WAIT_S):
+        with self._c.lock(iface).within(RESTART_WAIT_S * self._c.scale):
             model = self._c.model(iface)
             if model is not None:
                 self._write_model(iface, model, model)        # строки, дописанные руками, при подъёме не исполняются
@@ -299,6 +302,21 @@ def _alien_count(raw: bytes, model: store.Model) -> int:
     """Пиров файла вне модели — всех, и по правилу, и не по нему."""
     _header, blocks = conf.split(raw.decode("utf-8", "surrogateescape"))
     return sum(1 for b in blocks if b.pub is None or not model.has(b.pub))
+
+
+def _gone(back: tuple[Peer, ...], live: frozenset[str] | None) -> bool:
+    """Пира `back` нет в ядре (интерфейс поднят: опущенный сверять не с чем)."""
+    return live is not None and any(p.pub not in live for p in back)
+
+
+def _unique_peers(peers: tuple[Peer, ...]) -> tuple[Peer, ...]:
+    seen: set[str] = set()
+    out: list[Peer] = []
+    for p in peers:
+        if p.pub not in seen:
+            seen.add(p.pub)
+            out.append(p)
+    return tuple(out)
 
 
 def _unique(peers: tuple[store.ModelPeer, ...]) -> tuple[store.ModelPeer, ...]:

@@ -37,13 +37,14 @@ _ANY: Final = range(256)
 
 
 class Pair:
-    def __init__(self, host: Host, *, scripts: str | None, conf_dir: str) -> None:
+    def __init__(self, host: Host, *, scripts: str | None, conf_dir: str, scale: float = 1.0) -> None:
         """`scripts` — каталог скриптов поставки (с косой чертой на конце); нет —
-        `unavailable`. `conf_dir` — каталог конфигов AWG: скрипту — `CONF_DIR`."""
+        `unavailable`. `conf_dir` — каталог конфигов AWG: скрипту — `CONF_DIR`. `scale` —
+        множитель ожидания замка прогона."""
         self._host: Final = host
         self._scripts: Final = scripts
         self._conf_dir: Final = conf_dir.rstrip("/")
-        self._gate: Final = Gate("link.pair", S.LOCK_WAIT_S)     # два прогона скрипта линка пары разом не идут
+        self._gate: Final = Gate("link.pair", S.LOCK_WAIT_S * scale)   # два прогона скрипта линка пары разом не идут
 
     # ── шаги ────────────────────────────────────────────────────────────────
     def stage(self, link: PairLink) -> PairStaged:

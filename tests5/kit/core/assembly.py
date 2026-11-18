@@ -5,8 +5,9 @@
 `ENTRY`: функция `(env: Mapping[str, str]) -> Core` с полем `dispatcher`
 (`proto.dispatch.Dispatcher`), та же сборка, что у процесса `awg-core` по его окружению, но
 без сокета. Корень хоста и программы она берёт из окружения (`FakeSystem.env()`:
-`AWG_CORE_ROOT` — корень, остальные пути — внутри него). Сменится вход — правится только
-`ENTRY`.
+`AWG_CORE_ROOT` — корень, `AWG_CORE_ROLE` — роль хоста, остальные пути — внутри корня).
+Сменится вход — правится только `ENTRY`. Шаги жизни старта (`restore`, `settle`) сборка
+по окружению не исполняет — их, как процесс, исполняет `start`.
 
 Модули службы хоста пишутся порциями: у модуля без тела ещё нет `build.py`. Сборка их
 не переживёт, поэтому обвязка ставит на место недостающего `build.py` заместителя: модуль
@@ -21,6 +22,7 @@ from __future__ import annotations
 
 import functools
 import importlib
+import logging
 import sys
 import types
 from pathlib import Path
@@ -36,6 +38,7 @@ from tests5.kit.core.system import FakeSystem
 from tests5.kit.core.zone import FakeZoneRunner
 
 ENTRY: Final = "awgbot.core.main:assemble"
+log = logging.getLogger("awgbot.core")
 
 
 class AbsentModule(AssertionError):
@@ -95,6 +98,20 @@ def assemble(env: Mapping[str, str]) -> Any:
     return build(env)
 
 
+def start(core: Any) -> None:
+    """Шаги жизни процесса при старте — как у `awg-core`: принятое состояние на хост
+    (`restore`, до первой операции), затем отложенное до открытия сокета (`settle`). Отказ
+    шага, как у процесса, — строка журнала: служба хоста поднимается и без него."""
+    for name in ("restore", "settle"):
+        step = getattr(core, name, None)
+        if not callable(step):
+            continue
+        try:
+            step()
+        except Exception:                        # noqa: BLE001 — как у процесса: отказ шага старт не держит
+            log.exception("шаг старта %s службы хоста не прошёл", name)
+
+
 def dispatcher_of(core: Any) -> Dispatcher:
     found = getattr(core, "dispatcher", None)
     assert found is not None, f"у собранной службы хоста нет диспетчера: {core!r}"
@@ -118,5 +135,5 @@ def guest_host(system: FakeSystem, runner: FakeZoneRunner, *, state: Path | None
                             dns_reload=dns_reload)
 
 
-__all__ = ["ENTRY", "AbsentModule", "PRESENT", "ABSENT", "present", "assemble", "dispatcher_of", "close",
+__all__ = ["ENTRY", "AbsentModule", "PRESENT", "ABSENT", "present", "assemble", "start", "dispatcher_of", "close",
            "guest_host"]

@@ -36,6 +36,13 @@ FAST: Final = 0.05          # множитель сроков для тесто�
 
 
 @pytest.fixture()
+def core_gateway(core_env: dict[str, str]) -> dict[str, str]:
+    """Служба хоста шлюза (`AWG_CORE_ROLE=gateway`); без этой фикстуры — сервера."""
+    core_env["AWG_CORE_ROLE"] = "gateway"
+    return core_env
+
+
+@pytest.fixture()
 def core_fast(core_env: dict[str, str]) -> float:
     """Сроки службы хоста в масштабе `FAST` (`AWG_CORE_TIME_SCALE`): тест срока не ждёт его
     целиком. Только тестам, где программа не отвечает или ждут слушателя: короткие сроки
@@ -46,7 +53,8 @@ def core_fast(core_env: dict[str, str]) -> float:
 
 class LazyCore:
     """Служба хоста, собранная при первом обращении: тест настраивает систему (файлы,
-    программы, каталог скриптов) до сборки — как хост, на котором служба хоста стартует."""
+    программы, каталог скриптов) до сборки — как хост, на котором служба хоста стартует.
+    Сборка исполняет шаги старта, как процесс: `restore`, затем `settle`."""
 
     def __init__(self, env: dict[str, str]) -> None:
         self.env = env
@@ -59,7 +67,9 @@ class LazyCore:
     @property
     def core(self) -> Any:
         if self._core is None:
-            self._core = assembly.assemble(self.env)
+            core = assembly.assemble(self.env)
+            assembly.start(core)
+            self._core = core
         return self._core
 
     @property
@@ -117,5 +127,5 @@ def core_guest(core_system: FakeSystem, core_zone: FakeZoneRunner) -> Any:
     return assembly.guest_host(core_system, core_zone)
 
 
-__all__ = ["LazyCore", "FAST", "core_system", "core_env", "core_fast", "core_built", "core_dispatcher", "core_as",
-           "core_zone", "core_guest"]
+__all__ = ["LazyCore", "FAST", "core_system", "core_env", "core_gateway", "core_fast", "core_built", "core_dispatcher",
+           "core_as", "core_zone", "core_guest"]

@@ -51,6 +51,7 @@ def test_define_creates_the_interface_and_takes_its_model_from_the_new_config(co
 def test_define_over_an_existing_config_is_exists_and_leaves_it(core_system, core_as):
     mk.server(core_system)
     core_system.file(f"{mk.AWG_DIR}/awg1.conf", mk.conf_text(addrs=("10.8.2.1/24",), port=42000), 0o600)
+    core_as("agent").call("iface.heads")                 # старт службы хоста: файл пересобран из модели
     before = core_system.read(f"{mk.AWG_DIR}/awg1.conf")
     mk.install_server_init(core_system)
     agent, job = _define(core_as)
@@ -159,11 +160,24 @@ def test_an_interface_that_was_not_up_is_false_and_still_off_autostart(core_syst
 
 
 def test_the_steps_are_independent_and_the_first_failure_is_reported(core_system, core_as):
+    """Интерфейс не опустился ни юнитом, ни по конфигу — отказ называет спуск, а снятие с
+    автозагрузки всё равно сделано."""
     k = _second(core_system)
     k.fail("systemctl-stop")
+    k.fail("quick-down")
     err = core_as("agent").refused("iface.retire", iface="awg1")
-    assert err.name == "failed", err
-    assert k.units()["awg-quick@awg1.service"]["enabled"] is False, "отказ остановки бросил снятие с автозагрузки"
+    outcome.assert_refusal(err, "failed", "down", program="awg-quick")
+    assert k.units()["awg-quick@awg1.service"]["enabled"] is False, "отказ спуска бросил снятие с автозагрузки"
+
+
+def test_a_unit_that_does_not_stop_is_taken_down_by_its_config_and_is_not_a_refusal(core_system, core_as):
+    """Юнит не остановился, а интерфейс ещё в ядре — его снимает `awg-quick down` по конфигу;
+    интерфейс опущен, отказа нет."""
+    k = _second(core_system)
+    k.fail("systemctl-stop")
+    assert core_as("agent").call("iface.retire", iface="awg1") is True
+    assert "awg1" not in k.get()["ifaces"] and ["down", "awg1"] in k.quick()
+    assert k.units()["awg-quick@awg1.service"]["enabled"] is False
 
 
 @pytest.mark.parametrize("iface", ["awg5", "awglink1", "awgpair0", "awgrsv0"])

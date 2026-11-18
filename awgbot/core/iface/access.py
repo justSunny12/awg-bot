@@ -4,12 +4,10 @@
 службы хоста не выходит: наружу — открытый, выведенный из него; программам он идёт вводом,
 а не файлом и не аргументом; вывод программы в отказе — без ключей.
 
-Два вида интерфейсов. Интерфейс сервера (имя не линка, конфиг без `Table = off`, сборка не
-для зоны) ведётся моделью (`store.py`): операции читают и правят модель, файл собирается из
-неё целиком. Прочие (линки, клоны зоны; в сборке для зоны моделей нет вовсе) — файлом, как
-прежде: правка пиров переписывает файл, строки вне правки живут. `Table = off` отличает
-линк и аплинк шлюза: таблицу интерфейса сервера ведёт awg-quick, а пиры аплинка (адрес
-второй стороны, весь интернет в `AllowedIPs`) модели сервера не по правилу.
+Два вида интерфейсов. Интерфейс сервера (служба хоста сервера, имя не линка) ведётся
+моделью (`store.py`): операции читают и правят модель, файл собирается из неё целиком.
+Прочие — линки, аплинк шлюза (у службы хоста шлюза моделей нет вовсе), клоны зоны — файлом,
+как прежде: правка пиров переписывает файл, строки вне правки живут.
 """
 from __future__ import annotations
 
@@ -19,7 +17,7 @@ import time
 from typing import Callable, Final
 
 from awgbot.common import timeouts
-from awgbot.core.iface import conf, store
+from awgbot.core.iface import store
 from awgbot.core.iface._res import LINK_NAME
 from awgbot.core.iface.revs import Revs
 from awgbot.core.iface.strip import strip_quick
@@ -34,18 +32,22 @@ READ_S: Final = timeouts.LOCAL_READ - 1.0
 # правка пира в худшем случае — два запуска `syncconf`: приведение ядра и то же при откате; вместе они
 # обязаны быть заметно короче класса «применение», иначе отказ не успеет уйти ответом
 SYNC_S: Final = timeouts.LOCAL_APPLY / 5
-LOCK_WAIT_S: Final = 15.0                # правка пира ждёт замок интерфейса столько: ей самой — до 25 с (с откатом)
+LOCK_WAIT_S: Final = 15.0                # правка пира ждёт замок интерфейса столько (в масштабе сроков): ей самой —
+                                         # до 25 с (с откатом)
 _ANY: Final = frozenset(range(256))      # код возврата разбираем сами: вывод программы — с ключом
 
 
 class Confs:
-    def __init__(self, host: Host, awg_dir: str, models: store.Store | None, *,
+    def __init__(self, host: Host, awg_dir: str, models: store.Store | None, *, watch_dir: str | None = None,
                  clock: Callable[[], float] = time.monotonic, scale: float = 1.0) -> None:
-        """`models` — модели интерфейсов сервера; `None` — сборка для зоны: всё файлом."""
+        """`models` — модели интерфейсов сервера; `None` — шлюз или сборка для зоны: всё файлом.
+        `watch_dir` — настоящий путь каталога конфигов для наблюдения (под корнем хоста; не
+        назван — путь хоста). `scale` — множитель своих ожиданий."""
         self.host: Final = host
         self.dir: Final = awg_dir.rstrip("/")
         self.models: Final = models
-        self.revs: Final = Revs(self.raw, self.dir, clock=clock, scale=scale)
+        self.scale: Final = scale
+        self.revs: Final = Revs(self.raw, (watch_dir or self.dir).rstrip("/") or "/", clock=clock, scale=scale)
         self._locks: dict[str, Gate] = {}
         self._guard: Final = threading.Lock()
         self._accept: Final = threading.Lock()   # приём модели из файла — один за раз: два приёма не перепишут друг друга
@@ -99,13 +101,13 @@ class Confs:
 
     # ── модель ──────────────────────────────────────────────────────────────
     def modelled(self, iface: str) -> bool:
-        """Имя, которое может вести модель: сборка не для зоны и не имя линка."""
+        """Имя, которое ведёт модель: служба хоста сервера (не шлюз, не сборка для зоны) и не имя линка."""
         return self.models is not None and LINK_NAME.fullmatch(iface) is None
 
     def model(self, iface: str) -> store.Model | None:
-        """Модель интерфейса сервера; не интерфейс сервера (линк, `Table = off`, зона) или ни
-        модели, ни конфига — `None`. Модели нет, а конфиг есть — принимается из файла; не
-        принять — `failed{why: read, path}` (файл не трогается, приём — на следующей операции)."""
+        """Модель интерфейса сервера; не интерфейс сервера (линк, шлюз, зона) или ни модели,
+        ни конфига — `None`. Модели нет, а конфиг есть — принимается из файла; не принять —
+        `failed{why: read, path}` (файл не трогается, приём — на следующей операции)."""
         if self.models is None or not self.modelled(iface):
             return None
         got = self.models.load(iface)
@@ -118,10 +120,7 @@ class Confs:
             raw = self.raw(iface)
             if raw is None:
                 return None
-            text = raw.decode("utf-8", "surrogateescape")
-            if conf.table_off(text):
-                return None
-            got, rejected = store.of_text(text)
+            got, rejected = store.of_text(raw.decode("utf-8", "surrogateescape"))
             if got is None:
                 raise read_failed(self.path(iface), OSError(22, "conf"))
             if rejected:
@@ -145,7 +144,7 @@ class Confs:
             if held is None:
                 if not self.known(iface):
                     raise invalid("iface", "unknown")
-                held = self._locks[iface] = Gate("iface", LOCK_WAIT_S)
+                held = self._locks[iface] = Gate("iface", LOCK_WAIT_S * self.scale)
             return held
 
     # ── ядро ────────────────────────────────────────────────────────────────

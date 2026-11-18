@@ -32,8 +32,8 @@ from awgbot.core.link import allow
 from awgbot.core.link._res import CONF_IN, GW_ETC, GW_SCRIPT, GW_STATUS, GW_UNIT, LINK_IF
 from awgbot.core.link.gw_env import PATH as UNIT_PATH
 from awgbot.core.link.gw_env import GwEnvFile, env_for_script
-from awgbot.core.link.model import (JOIN_FINISH_S, UPLINK_WAIT_MAX, Conf, GwApplyHow, GwEnv, GwEnvKey, GwJoinHow,
-                                    GwLinkHow, GwUplinkBeginHow, GwUplinkEndHow, UplinkKeys)
+from awgbot.core.link.model import (JOIN_FINISH_S, UPLINK_WAIT_MAX, Conf, ConfKind, GwApplyHow, GwEnv, GwEnvKey,
+                                    GwJoinHow, GwLinkHow, GwUplinkBeginHow, GwUplinkEndHow, UplinkKeys)
 from awgbot.core.model import Ran, Why
 from awgbot.core.os import scriptout
 from awgbot.core.os.applylock import ApplyLock
@@ -60,8 +60,12 @@ _END_HOWS: Final[tuple[GwUplinkEndHow, ...]] = ("committed", "reverted", "unchan
 _JOIN_HOWS: Final[Mapping[str, GwJoinHow]] = {"linked": "linked"}
 
 
-def render(conf: Conf) -> str:
-    """Текст конфига по строкам; не по белому списку — `invalid{why: whitelist}` (место — в журнал)."""
+def render(conf: Conf, kind: ConfKind) -> str:
+    """Текст конфига по строкам. Вид не тот, что у шага (`kind`), — `invalid{why: shape}`: белый
+    список берётся по виду, и конфиг аплинка с `Table = off`, поданный линком, прошёл бы его;
+    не по белому списку — `invalid{why: whitelist}` (место — в журнал)."""
+    if conf.kind != kind:
+        raise invalid("conf.kind", "shape")
     try:
         allow.check(conf)
     except ValueError as e:
@@ -95,7 +99,7 @@ class GwLink:
 
     # ── линк ────────────────────────────────────────────────────────────────
     def link_apply(self, conf: Conf, iface_nets: tuple[Net4, ...], extra: GwEnv | None) -> Ran[GwLinkHow]:
-        text = render(conf)
+        text = render(conf, "link")
         env = self._script_env(extra)
         env["IFACE_NETS"] = " ".join(str(n) for n in iface_nets)
         if not self._host.exists(UNIT_PATH) and _token_only(conf):
@@ -113,7 +117,7 @@ class GwLink:
         откат по журналу агента идёт под коротким."""
         if self._scripts is None:
             raise ApiError("unavailable", {"why": "scripts"})   # до замка и до ключей в юните
-        text = render(conf)                           # форма — до замка: отказ формы ничего не трогает
+        text = render(conf, "uplink")                 # форма — до замка: отказ формы ничего не трогает
         deadline = self._clock() + BEGIN_S * self._scale
         with self._guard:
             if self._phase in ("beginning", "ending") or (self._phase == "begun" and self._lock.held):
@@ -197,7 +201,7 @@ class GwLink:
 
     # ── сопряжение и полная обвязка ─────────────────────────────────────────
     def join(self, conf: Conf, channel_port: Port | None) -> Ran[GwJoinHow]:
-        text = render(conf)
+        text = render(conf, "link")
         env = self._join_env(channel_port)
         done = self._locked(lambda left: self._with_text("link", text, ["--join"], env, min(JOIN_S, left)))
         return S.outcome(done, "join", _JOIN_HOWS, where=GW_SCRIPT)
@@ -255,13 +259,23 @@ class GwLink:
         прочь, если чужой прогон (юнит) сейчас не идёт."""
         self._sweep_dir(self._tmp, lambda name: name.endswith(".conf"))
         try:
+            left = any(name.startswith(CONF_IN) for name in self._host.names(GW_ETC))
+        except (ApiError, OSError):
+            return
+        if not left:
+            return                                     # убирать нечего: замок обвязки не берётся (у сервера его нет)
+        try:
             with self._lock.brief(0):
                 self._sweep_dir(GW_ETC, lambda name: name.startswith(CONF_IN))
         except ApiError:
             pass
 
     def _sweep_dir(self, folder: str, match: Callable[[str], bool]) -> None:
-        for name in self._host.names(folder):
+        try:
+            names = self._host.names(folder)
+        except (ApiError, OSError):
+            return                                     # каталог не прочитан: уборка — не повод не подняться
+        for name in names:
             if match(name):
                 try:
                     self._host.remove(f"{folder}/{name}")

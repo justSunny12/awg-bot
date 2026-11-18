@@ -15,7 +15,7 @@ from datetime import datetime
 from typing import Final, cast, get_args
 
 from awgbot.core.link import allow
-from awgbot.core.link._res import GW_STATUS, ISSUED, LINK_IF, RSV_CONF, UPLINK_IF
+from awgbot.core.link._res import GW_ETC, GW_STATUS, ISSUED, LINK_IF, RSV_CONF, UPLINK_IF
 from awgbot.core.link.gw_env import PATH as UNIT_PATH
 from awgbot.core.link.gw_env import GwEnvFile
 from awgbot.core.link.model import Conf, ConfKind, GwMark, GwState, GwUplinkState, LanFail
@@ -125,6 +125,7 @@ class GwStateFiles:
         if have == str(ts):
             return False
         try:
+            self._host.mkdir(GW_ETC, mode=0o755)        # каталог обвязки кладёт её скрипт — с теми же правами
             self._host.write(ISSUED, f"{ts}\n".encode(), mode=0o600)
         except OSError as e:
             raise write_failed(ISSUED, e) from None

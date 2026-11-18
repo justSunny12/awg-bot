@@ -79,11 +79,17 @@ def test_a_peer_del_of_an_absent_peer_still_takes_a_hand_written_peer_out_of_the
 
 
 def test_the_file_is_replaced_whole_and_no_half_written_file_is_left(core_system, core_as):
+    """Рядом остаётся только прежний текст (`.bak`) — след прошлой записи, а не недописанный файл."""
     _start(core_system)
+    agent = core_as("agent")
+    agent.call("iface.params", iface="awg0")
     before = set(os.listdir(core_system.path(mk.AWG_DIR)))
-    ino = os.stat(core_system.path(CONF)).st_ino
-    core_as("agent").call("iface.peer_put", iface="awg0", peer=mk.peer(2, "192.0.2.3/32"))
-    assert set(os.listdir(core_system.path(mk.AWG_DIR))) == before, "рядом с конфигом остался временный файл"
+    ino, text = os.stat(core_system.path(CONF)).st_ino, core_system.read(CONF)
+    agent.call("iface.peer_put", iface="awg0", peer=mk.peer(2, "192.0.2.3/32"))
+    left = set(os.listdir(core_system.path(mk.AWG_DIR))) - {"awg0.conf.bak"}
+    assert left == before - {"awg0.conf.bak"}, "рядом с конфигом остался временный файл"
+    assert core_system.read(CONF + ".bak") == text, "рядом лежит не прежний текст конфига"
+    assert core_system.mode(CONF + ".bak") & 0o077 == 0, "прежний текст с закрытым ключом открыт группе или всем"
     assert os.stat(core_system.path(CONF)).st_ino != ino, "файл переписан на месте, а не подменой"
     assert core_system.mode(CONF) & 0o077 == 0, "конфиг с закрытым ключом открыт группе или всем"
 

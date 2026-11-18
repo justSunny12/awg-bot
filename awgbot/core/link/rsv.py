@@ -74,9 +74,7 @@ class Rsv:
 
     # ── шаги ────────────────────────────────────────────────────────────────
     def up(self, conf: Conf, admin_ips: tuple[Addr4, ...]) -> Ran[RsvUpHow]:
-        if conf.kind != "rsvlink":
-            raise invalid("conf.kind", "shape")
-        text = render(conf)
+        text = render(conf, "rsvlink")
         env = {"ADMIN_IPS": ",".join(str(a) for a in admin_ips)}
         if self._scripts is None:
             raise ApiError("unavailable", {"why": "scripts"})

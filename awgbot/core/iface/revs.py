@@ -2,10 +2,11 @@
 
 Отметка — отпечаток файла конфига целиком, с ключами (правка одного ключа руками тоже
 видна); файла нет — своя отметка «нет файла». Служба хоста помнит в памяти процесса ход
-отметок каждого интерфейса: какие она видела и какие дали её собственные записи. По нему
-`foreign` (между отметкой вызывающего и нынешней была запись не её) и `known` (отметку
-вызывающего она выдала в этой жизни процесса). После перезапуска хода нет — вызывающий
-сверяется один раз, без события.
+отметок каждого интерфейса: какие она видела, какие дали её собственные записи и какие она
+выдала ответом. По нему `foreign` (между отметкой вызывающего и нынешней была запись не её)
+и `known` (отметку вызывающего она выдала в этой жизни процесса: та же отметка, впервые
+увиденная после перезапуска, — не выданная, хотя файл с тех пор не менялся). После
+перезапуска хода нет — вызывающий сверяется один раз, без события.
 
 Своя запись помечается до записи файла (`own`): ожидающий, увидевший новую отметку в это
 время, ждёт конца записи и не принимает её за чужую. Ожидание правки — событие каталога
@@ -35,9 +36,19 @@ def rev_of(raw: bytes | None) -> ConfRev:
     return ConfRev(ABSENT if raw is None else hashlib.sha256(raw).hexdigest())
 
 
+class _Mark:
+    """Отметка в ходе: своя ли запись её дала и выдана ли она ответом."""
+    __slots__ = ("rev", "ours", "issued")
+
+    def __init__(self, rev: str, ours: bool) -> None:
+        self.rev = rev
+        self.ours = ours
+        self.issued = False
+
+
 class _Track:
     def __init__(self) -> None:
-        self.log: deque[tuple[str, bool]] = deque(maxlen=HISTORY)   # (отметка, своя ли запись) по порядку
+        self.log: deque[_Mark] = deque(maxlen=HISTORY)              # по порядку
         self.writing = 0
 
 
@@ -67,8 +78,8 @@ class Revs:
             with self._cond:
                 track.writing -= 1
                 rev = self._rev(iface)
-                if not track.log or track.log[-1][0] != rev:
-                    track.log.append((rev, True))
+                if not track.log or track.log[-1].rev != rev:
+                    track.log.append(_Mark(rev, True))
                 self._cond.notify_all()
 
     # ── длинное чтение ──────────────────────────────────────────────────────
@@ -105,7 +116,7 @@ class Revs:
             track = self._track(iface)
             self._cond.wait_for(lambda: track.writing == 0, timeout=OWN_WAIT_S * self._scale)
             if track.writing:
-                return track.log[-1][0] if track.log else self._rev(iface)
+                return track.log[-1].rev if track.log else self._rev(iface)
             rev = self._rev(iface)
             self._observe(iface, track, rev)
             return rev
@@ -113,19 +124,23 @@ class Revs:
     def _answer(self, iface: str, seen: str | None, now: str) -> ConfChange:
         with self._cond:
             track = self._track(iface)
-            at = _last(track, seen) if seen is not None else None
+            at = _issued(track, seen) if seen is not None else None
             if at is None:
-                return ConfChange(ConfRev(now), foreign=True, known=False)
-            foreign = any(not ours for _rev, ours in list(track.log)[at + 1:])
-            return ConfChange(ConfRev(now), foreign=foreign, known=True)
+                got = ConfChange(ConfRev(now), foreign=True, known=False)
+            else:
+                got = ConfChange(ConfRev(now), foreign=any(not m.ours for m in list(track.log)[at + 1:]), known=True)
+            self._observe(iface, track, now)
+            track.log[-1].issued = True                       # её вызывающий принесёт следующим `seen`
+            return got
 
     def _known(self, iface: str, seen: str) -> bool:
         with self._cond:
-            return _last(self._track(iface), seen) is not None
+            return _issued(self._track(iface), seen) is not None
 
     def _observe(self, iface: str, track: _Track, rev: str) -> None:
-        if not track.log or track.log[-1][0] != rev:
-            track.log.append((rev, False if track.log else True))
+        # первая отметка хода — точка отсчёта, а не чужая запись: до неё служба хоста ничего не видела
+        if not track.log or track.log[-1].rev != rev:
+            track.log.append(_Mark(rev, not track.log))
 
     def _rev(self, iface: str) -> str:
         return rev_of(self._read(iface))
@@ -137,9 +152,10 @@ class Revs:
         return track
 
 
-def _last(track: _Track, rev: str) -> int | None:
+def _issued(track: _Track, rev: str) -> int | None:
+    """Место последней выданной ответом отметки `rev` в ходе; не выдавалась (или забыта) — `None`."""
     for i in range(len(track.log) - 1, -1, -1):
-        if track.log[i][0] == rev:
+        if track.log[i].rev == rev and track.log[i].issued:
             return i
     return None
 

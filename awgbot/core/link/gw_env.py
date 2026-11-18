@@ -27,7 +27,8 @@ log = logging.getLogger("awgbot.core")
 
 PATH: Final = f"{UNIT_DIR}/{GW_UNIT}"
 RELOAD_S: Final = 30.0
-LOCK_WAIT_S: Final = 5.0                 # правка строк ждёт замок обвязки не дольше: занято — `busy{why: script}`
+LOCK_WAIT_S: Final = 5.0                 # правка строк ждёт замок обвязки не дольше (в масштабе сроков): занято —
+                                         # `busy{why: script}`
 READ_MAX: Final = 256 << 10
 KEYS: Final[dict[str, str]] = {f.name: f.name.upper() for f in fields(GwEnv)}   # поле → строка юнита
 _LINE: Final = re.compile(r'^Environment="?([A-Z][A-Z0-9_]*)=([^"\n]*)"?$', re.M)
@@ -104,9 +105,11 @@ def rewrite(text: str, put: dict[str, str | None]) -> str:
 
 
 class GwEnvFile:
-    def __init__(self, host: Host, lock: ApplyLock) -> None:
+    def __init__(self, host: Host, lock: ApplyLock, *, scale: float = 1.0) -> None:
+        """`lock` — замок обвязки шлюза; `scale` — множитель ожидания замка."""
         self._host: Final = host
         self._lock: Final = lock
+        self._wait: Final = LOCK_WAIT_S * scale
 
     def read(self) -> str | None:
         """Текст юнита; нет — `None`; не прочитан — `failed{why: read, path}`."""
@@ -126,7 +129,7 @@ class GwEnvFile:
         for name in drop:
             if name in named:
                 raise invalid(f"drop.{name}", "twice")
-        with self._lock.brief(LOCK_WAIT_S):
+        with self._lock.brief(self._wait):
             return self._put(named, drop)
 
     def _put(self, named: dict[str, object], drop: tuple[GwEnvKey, ...]) -> GwEnvPut:

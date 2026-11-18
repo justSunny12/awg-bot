@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import os
 import threading
+from datetime import datetime
 
 import pytest
 
@@ -26,7 +27,7 @@ from tests5.kit.core.system import alive
 
 
 @pytest.fixture()
-def scripts(core_system):
+def scripts(core_system, core_gateway):
     mk.install(core_system)
     core_system.install("systemctl")
     return core_system
@@ -111,10 +112,12 @@ def test_gw_env_put_while_a_setup_run_holds_the_lock_is_busy_script(scripts, cor
 
 # ── gw_issued ────────────────────────────────────────────────────────────────
 def test_issued_is_none_until_written_and_then_the_written_moment(scripts, core_as):
+    """Момент тот же; смещение в ответе — пояс хоста (время — время хоста)."""
     agent = core_as("agent")
     assert agent.call("link.gw_issued") is None
     assert agent.call("link.gw_issued_put", at="2026-11-19T12:00:00+00:00") is True
-    assert agent.call("link.gw_issued") == "2026-11-19T12:00:00+00:00"
+    got = agent.call("link.gw_issued")
+    assert datetime.fromisoformat(got) == datetime.fromisoformat("2026-11-19T12:00:00+00:00"), got
 
 
 def test_issued_put_of_the_same_moment_leaves_the_file(scripts, core_as):
@@ -179,6 +182,7 @@ def test_link_apply_refusals_are_its_codes_and_leave_no_key_file(scripts, core_a
 @pytest.mark.parametrize("extra", [[("Interface", 0, "PostUp", "touch /x")], [("Interface", 0, "DNS", "192.0.2.53")],
                                    [("Interface", 0, "Table", "off")]])
 def test_a_line_outside_the_allow_list_is_invalid_before_any_file_or_run(scripts, core_as, extra):
+    core_as("agent").call("link.gw_state")              # старт службы хоста: её шаги старта — до снимка
     before = scripts.tree("/")
     err = core_as("agent").refused("link.gw_link_apply", conf=mk.conf(extra=extra), iface_nets=())
     assert err.name == "invalid", err
@@ -217,6 +221,7 @@ def test_begin_writes_the_keys_into_the_unit_installs_and_end_commits(scripts, c
 
 
 def test_end_releases_the_lock_in_any_outcome(scripts, core_as):
+    scripts.file(mk.UNIT, mk.unit_text(UNIT_ENV))
     agent = core_as("agent")
     mk.answer(scripts, mk.GW, out="uplink: installed\n")
     agent.call("link.gw_uplink_begin", conf=mk.conf("uplink"), uplink_if="awg0", keys=KEYS, wait=5)
@@ -247,6 +252,7 @@ def test_an_end_without_a_begin_runs_under_a_brief_lock(scripts, core_as):
 
 
 def test_an_end_while_the_begin_still_runs_is_busy_ours_and_runs_nothing(scripts, core_as, core_dispatcher):
+    scripts.file(mk.UNIT, mk.unit_text(UNIT_ENV))
     mk.answer(scripts, mk.GW, out="uplink: installed\n", gate="begin")
     agent = core_as("agent")
     box = {}
@@ -285,6 +291,7 @@ def test_a_begin_while_a_foreign_run_holds_the_lock_is_busy_script_and_leaves_th
 @pytest.mark.parametrize("why", ["conf_rejected", "uplink_no_table_off", "uplink_backup", "uplink_write",
                                  "uplink_down_reverted", "uplink_prev_lost"])
 def test_begin_refusals_are_their_codes(scripts, core_as, why):
+    scripts.file(mk.UNIT, mk.unit_text(UNIT_ENV))
     mk.answer(scripts, mk.GW, err=f"ОШИБКА[{why}]: слова\n", code=1)
     outcome.assert_ran(core_as("agent").call("link.gw_uplink_begin", conf=mk.conf("uplink"), uplink_if="awg0",
                                              keys=KEYS, wait=5), "refused", why=why)

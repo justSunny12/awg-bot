@@ -83,7 +83,7 @@ class Lan:
         if not names:
             raise invalid("domains", "empty")
         self._present(LAN_DOMAIN)
-        return Started(self._jobs.start(JOB_DOMAIN, lambda: self._edit([LAN_DOMAIN, cmd, *names], None)))
+        return Started(self._jobs.start(JOB_DOMAIN, lambda: self._edit([LAN_DOMAIN, cmd, *names], None, edit=True)))
 
     def domain_sync(self, vpn: tuple[str, ...], ru: tuple[str, ...]) -> Started:
         vpn_names, ru_names = _domains("vpn", vpn), _domains("ru", ru)
@@ -125,14 +125,14 @@ class Lan:
                                                  where="awg-lan-domain.sh")))
         return Started(self._jobs.start(JOB_FILL, work))
 
-    def _edit(self, argv: list[str], file: tuple[str, str] | None) -> Outcome[DomainEdit]:
+    def _edit(self, argv: list[str], file: tuple[str, str] | None, *, edit: bool = False) -> Outcome[DomainEdit]:
         if file is not None:
             failed = self._input(*file)
             if failed is not None:
                 return Outcome(_job(failed))
         done = self._run(argv, {}, DOMAIN_S)
-        ran = result.domain_ran(done, "domain", where="awg-lan-domain.sh")
-        return Outcome(_job(ran), result.edit_of(done, ran))
+        ran = result.domain_ran(done, result.SAME_LISTS, where="awg-lan-domain.sh", edit=edit)
+        return Outcome(_job(ran), result.edit_of(done, ran, self._state.own_counts()))
 
     # ── записи сервисов соседних сетей ──────────────────────────────────────
     def services_put(self, services: Services, nets: ServiceNets) -> Started:
@@ -161,7 +161,8 @@ class Lan:
             failed = self._input(*file)
             if failed is not None:
                 return Outcome(_job(failed))
-        return Outcome(_job(result.domain_ran(self._run(argv, {}, DOMAIN_S), "svc", where="awg-lan-services.sh")))
+        return Outcome(_job(result.domain_ran(self._run(argv, {}, DOMAIN_S), result.SAME_SERVICES,
+                                              where="awg-lan-services.sh")))
 
     # ── хост ────────────────────────────────────────────────────────────────
     def _present(self, path: str) -> None:

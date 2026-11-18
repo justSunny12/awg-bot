@@ -9,28 +9,30 @@
 
 | файл | что даёт |
 |---|---|
-| `system.py` | `FakeSystem`: корень хоста (`file`, `dir`, `link`, `unreadable`, `remove`, `read`, `tree`, `logical`), программы (`program`, `answers`, `install`, `uninstall`, `unstartable`, `script`), журнал (`calls`, `finished`, `wait_started`), ворота (`open_gate`), окружение сборки (`env`); `alive(pid)` |
+| `system.py` | `FakeSystem`: корень хоста (`file`, `dir`, `link`, `unreadable`, `remove`, `read`, `tree`, `logical`), программы (`program`, `answers`, `install`, `uninstall`, `unstartable`, `script`, `program_at` — по любому пути корня), журнал (`calls`, `finished`, `wait_started`), ворота (`open_gate`), окружение сборки (`env`, роль хоста — `role`); `alive(pid)` |
 | `rules.py`, `fakeprog.py` | правила ответов и тело подставной программы (вывод, код, задержка, ворота, «не отвечает», «не умирает от SIGTERM», обработчик) |
 | `models.py` | программы с поведением: `ss` по таблице сокетов, процессы в `/proc`, картина sshd `SshdWorld` (`ss`, `sshd`, `systemctl` над конфигами корня) |
 | `contract.py` | модули и операции договора, классы клиентов по реестру `[op.*]`, вид и класс времени, образцы аргументов по сигнатуре |
 | `outcome.py` | сверка ответа с типами договора, исхода `Ran[H]` и отказов с перечнями `core/model.py` |
 | `client.py` | `CoreCaller(dispatcher, cls)`: `call`, `refused`, `raw`; вызов, не вернувшийся за потолок класса времени, — провал `Hung` |
-| `assembly.py` | единственная точка стыковки с телом: `ENTRY` (`awgbot.core.main:assemble` — сборка службы хоста по окружению), сборка гостя `guest_host`; заместители `build.py` модулей без тела (`PRESENT`, `ABSENT`, `present`) |
+| `assembly.py` | единственная точка стыковки с телом: `ENTRY` (`awgbot.core.main:assemble` — сборка службы хоста по окружению), шаги старта процесса `start` (`restore`, `settle`), сборка гостя `guest_host`; заместители `build.py` модулей без тела (`PRESENT`, `ABSENT`, `present`) |
 | `zone.py` | `FakeZoneRunner` — исполнитель программ зоны для `core/guest.py::build` |
-| `fixtures.py` | фикстуры `core_system`, `core_env`, `core_fast`, `core_built`, `core_dispatcher`, `core_as`, `core_zone`, `core_guest` |
+| `fixtures.py` | фикстуры `core_system`, `core_env`, `core_gateway`, `core_fast`, `core_built`, `core_dispatcher`, `core_as`, `core_zone`, `core_guest` |
 
 Подключение в `conftest.py` каталога тестов:
 
 ```python
-from tests5.kit.core.fixtures import (core_as, core_built, core_dispatcher, core_env, core_fast, core_guest,
-                                      core_system, core_zone)
+from tests5.kit.core.fixtures import (core_as, core_built, core_dispatcher, core_env, core_fast, core_gateway,
+                                      core_guest, core_system, core_zone)
 
-__all__ = ["core_system", "core_env", "core_fast", "core_built", "core_dispatcher", "core_as", "core_zone",
-           "core_guest"]
+__all__ = ["core_system", "core_env", "core_gateway", "core_fast", "core_built", "core_dispatcher", "core_as",
+           "core_zone", "core_guest"]
 ```
 
 ## Как служба хоста видит подставную систему
 
+- Роль хоста — переменная `AWG_CORE_ROLE` (умолчания у службы хоста нет): `env()` называет
+  `server`, фикстура `core_gateway` — `gateway` (до сборки).
 - Корень хоста — переменная `AWG_CORE_ROOT`; каталоги службы хоста (`AWG_CORE_STATE`,
   `AWG_CORE_AWG_DIR`, `AWG_CORE_SCRIPTS`, `AWG_CORE_BOT_CONF`, `AWG_CORE_SOCK`, …) — путями хоста
   внутри корня. Пути `/proc`, `/sys`, `/etc`, `/lib/modules` служба хоста читает внутри корня;
@@ -46,7 +48,10 @@ __all__ = ["core_system", "core_env", "core_fast", "core_built", "core_dispatche
 - Программы ищутся в каталогах программ корня (`usr/sbin`, `usr/bin`, `sbin`, `bin`), а не по
   `PATH` процесса; скрипты поставки — в каталоге скриптов корня.
 - Служба хоста собирается при первом вызове (`LazyCore`): тест сначала описывает хост, потом
-  зовёт операцию.
+  зовёт операцию. Сборка исполняет шаги старта, как процесс: `restore` (до первой операции),
+  затем `settle`; отказ шага — строка журнала.
+- Помощник, которого служба хоста зовёт полным путём вне каталогов программ, кладётся
+  `program_at(путь)`; отвечает по правилам `program(имя файла, …, install=False)`.
 
 ## Пример
 

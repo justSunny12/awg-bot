@@ -15,7 +15,7 @@ import pytest
 
 from tests5.kit.core import models, outcome
 from tests5.kit.core.models import SshdWorld
-from tests5.kit.core.system import alive
+from tests5.kit.core.system import PROGRAM_DIRS, alive
 
 
 # ── port_busy ────────────────────────────────────────────────────────────────
@@ -104,13 +104,20 @@ def test_a_refusal_on_the_socket_activation_path_is_a_refusal_not_no_ports(core_
 
 
 def test_a_program_that_never_answers_is_failed_timeout_and_is_killed(core_system, core_as, core_fast):
-    """Срок вышел — отказ по сроку, программа добита, вызов вернулся (а не завис)."""
+    """Срок вышел — отказ по сроку, программа добита, вызов вернулся (а не завис).
+
+    Программа здесь — сценарий оболочки, а не подставная программа на Python: срок в масштабе
+    тестов короче запуска интерпретатора под нагрузкой, и программа, снятая до своей строки
+    журнала, не дала бы проверить, добита ли она. Оболочка пишет свой номер первой же строкой
+    и не реагирует на SIGTERM — снять её может только SIGKILL службы хоста."""
     SshdWorld(core_system)
-    core_system.program("ss", hang=True, ignore_term=True)
+    started = core_system.base / "ss.pid"
+    for sub in PROGRAM_DIRS:
+        core_system.file(f"/{sub}/ss", f"#!/bin/sh\ntrap '' TERM\necho $$ > {started}\nexec /bin/sleep 300\n", 0o755)
     err = core_as("agent").refused("host.sshd_listening")
     outcome.assert_refusal(err, "failed", "timeout", program="ss")
-    [call] = core_system.calls("ss")
-    assert not alive(call.pid), "программа, не ответившая в срок, осталась жить"
+    assert started.exists(), "программа не запускалась"
+    assert not alive(int(started.read_text().strip())), "программа, не ответившая в срок, осталась жить"
 
 
 # ── sshd_effective ───────────────────────────────────────────────────────────

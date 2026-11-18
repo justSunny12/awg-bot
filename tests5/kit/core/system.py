@@ -100,11 +100,13 @@ class FakeSystem:
         (self.state / rules.GATES).mkdir(parents=True, exist_ok=True)
 
     # ── окружение службы хоста ───────────────────────────────────────────────
-    def env(self) -> dict[str, str]:
+    def env(self, *, role: str = "server") -> dict[str, str]:
         """Окружение, с которым собирается служба хоста над этой системой. Пути `AWG_CORE_*` —
-        логические: служба хоста ищет их внутри `AWG_CORE_ROOT`."""
+        логические: служба хоста ищет их внутри `AWG_CORE_ROOT`. Роль хоста называется явно
+        (умолчания у службы хоста нет): `server` или `gateway`."""
         return {
             "AWG_CORE_ROOT": str(self.root),
+            "AWG_CORE_ROLE": role,
             "AWG_CORE_STATE": CORE_STATE,
             "AWG_CORE_AWG_DIR": AWG_DIR,
             "AWG_CORE_SCRIPTS": SCRIPTS + "/",
@@ -216,6 +218,14 @@ class FakeSystem:
             real.unlink()
         real.write_text(text, encoding="utf-8")
         os.chmod(real, 0o755 if executable else 0o644)
+
+    def program_at(self, logical: str, name: str | None = None, *, executable: bool = True) -> Path:
+        """Подставная программа по пути хоста `logical` вне каталогов программ (помощник, которого
+        служба хоста зовёт полным путём): отвечает по правилам программы `name` (умолчание — имя
+        файла)."""
+        real = self.path(logical)
+        self._write_program(real, name or real.name, executable=executable)
+        return real
 
     def install(self, name: str) -> None:
         """Программа `name` есть на хосте (во всех каталогах программ); без правил отвечает

@@ -19,7 +19,7 @@ from tests5.kit.core import outcome
 
 
 @pytest.fixture()
-def scripts(core_system):
+def scripts(core_system, core_gateway):
     mk.install(core_system)
     return core_system
 
@@ -124,20 +124,44 @@ def test_rsv_state_without_the_link_is_all_no_and_runs_no_script(scripts, core_a
     assert scripts.calls(mk.RSV) == []
 
 
-def test_transfer_is_the_sum_over_the_peers(core_system, core_as):
+def test_rsv_state_reads_the_state_file_the_config_and_the_kernel(scripts, core_as):
+    kernel.Kernel(scripts).up(mk.RSV_IF)
+    scripts.file(mk.RSV_CONF, "[Interface]\nAddress = 198.51.100.9/30\n", 0o600)
+    scripts.file(mk.RSV_STATE, "open=1\nsrc=192.0.2.0/24,198.51.100.7,not-a-net\nadmins=192.0.2.10\ntg=1\n")
+    got = core_as("agent").call("link.gw_rsv_state")
+    assert (got.conf, got.up, got.open, got.sources, got.tg) == \
+        (True, True, True, ("192.0.2.0/24", "198.51.100.7/32"), True), got
+    assert scripts.calls(mk.RSV) == []
+
+
+def test_rsv_state_of_a_closed_link_without_the_bot_exit(scripts, core_as):
+    kernel.Kernel(scripts)
+    scripts.file(mk.RSV_CONF, "[Interface]\nAddress = 198.51.100.9/30\n", 0o600)
+    scripts.file(mk.RSV_STATE, "open=0\nsrc=\nadmins=\ntg=0\n")
+    got = core_as("agent").call("link.gw_rsv_state")
+    assert (got.conf, got.up, got.open, got.sources, got.tg) == (True, False, False, (), False), got
+
+
+def test_rsv_state_of_an_unreadable_state_file_is_failed_read(scripts, core_as):
+    kernel.Kernel(scripts)
+    scripts.unreadable(mk.RSV_STATE)
+    outcome.assert_refusal(core_as("agent").refused("link.gw_rsv_state"), "failed", "read")
+
+
+def test_transfer_is_the_sum_over_the_peers(core_system, core_gateway, core_as):
     k = kernel.Kernel(core_system)
-    k.up("awgrsv0", peers={kernel.key(1): {"rx": 100, "tx": 10}, kernel.key(2): {"rx": 5, "tx": 1}})
+    k.up(mk.RSV_IF, peers={kernel.key(1): {"rx": 100, "tx": 10}, kernel.key(2): {"rx": 5, "tx": 1}})
     got = core_as("agent").call("link.gw_rsv_transfer")
     assert (got.present, got.rx, got.tx) == (True, 105, 11), got
 
 
-def test_transfer_without_the_link_is_not_present(core_system, core_as):
+def test_transfer_without_the_link_is_not_present(core_system, core_gateway, core_as):
     kernel.Kernel(core_system)
     got = core_as("agent").call("link.gw_rsv_transfer")
     assert (got.present, got.rx, got.tx) == (False, 0, 0), got
 
 
-def test_transfer_of_a_link_without_traffic_is_present_and_zero(core_system, core_as):
-    kernel.Kernel(core_system).up("awgrsv0", peers={kernel.key(1): {}})
+def test_transfer_of_a_link_without_traffic_is_present_and_zero(core_system, core_gateway, core_as):
+    kernel.Kernel(core_system).up(mk.RSV_IF, peers={kernel.key(1): {}})
     got = core_as("agent").call("link.gw_rsv_transfer")
     assert (got.present, got.rx, got.tx) == (True, 0, 0), got
