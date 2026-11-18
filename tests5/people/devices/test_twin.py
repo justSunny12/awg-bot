@@ -1,0 +1,117 @@
+"""Пара переезда: две записи одного устройства; всё, что меняет устройство, — с обеими.
+
+Цена ошибки: удаление в окне переезда оставляет второй пир (устройство «удалено», а связь есть) или
+блокировку старого адреса, которая достаётся следующему устройству; переименование меняет только одну
+запись — после переезда у устройства прежнее имя; обе записи получают одни ключи; отмена или финал
+переезда оставляют строки соседей осиротевшими.
+"""
+from __future__ import annotations
+
+from ._make import MAIN, NEXT
+
+
+def _window(w):
+    w.wires.window()
+    w.window.open()
+
+
+def test_in_the_window_a_new_device_is_born_in_pair(w):
+    _window(w)
+    p = w.user(700)
+    d = w.dev(p)
+    pair = w.devices.pair(d)
+    assert len(pair) == 2 and pair[0].id == d
+    first, twin = pair
+    assert (first.pair, twin.pair, twin.twin_of) == (twin.id, first.id, first.id)
+    assert (first.iface, twin.iface) == (MAIN, NEXT)
+    assert twin.address.startswith("198.51.100.") and twin.address != "198.51.100.1"
+    assert (twin.profile, twin.name) == (p, first.name)
+    assert w.devices.secret(first.id).public_key != w.devices.secret(twin.id).public_key, "у записей пары одни ключи"
+    assert len(w.wires.peers[MAIN]) == 1 and len(w.wires.peers[NEXT]) == 1
+
+
+def test_the_pair_takes_one_seat_and_one_line(w):
+    _window(w)
+    p = w.user(700, limit=1)
+    w.dev(p)
+    assert w.devices.seats(p).used == 1
+    assert len(w.devices.list(p).items) == 1, "пара видна человеку двумя записями"
+    assert len(w.devices.of_profile(p)) == 1
+    assert len(w.devices.all()) == 2 and len(w.devices.wire()) == 2
+
+
+def test_remove_by_either_record_takes_both_peers_and_tells_lifecycle_for_both(w):
+    _window(w)
+    p = w.user(700)
+    d = w.dev(p)
+    twin = w.devices.pair(d)[1].id
+    w.devices.remove(twin)
+    assert w.wires.peers[MAIN] == {} and w.wires.peers[NEXT] == {}, "второй пир пары остался"
+    leaving = {a for n, a in w.life.of("device_leaving") if n == "blocks.Lifecycle"}
+    assert leaving == {(d,), (twin,)}, "строки соседей убраны не у каждой записи пары"
+    assert w.devices.pair(d) == [] and w.devices.of_profile(p) == []
+
+
+def test_rename_renames_both_records(w):
+    _window(w)
+    d = w.dev(w.user(700), "Old")
+    w.devices.rename(d, "New")
+    assert [x.name for x in w.devices.pair(d)] == ["New", "New"]
+
+
+def test_rekey_gives_each_record_its_own_new_keys(w):
+    _window(w)
+    d = w.dev(w.user(700))
+    twin = w.devices.pair(d)[1].id
+    before = {w.devices.secret(d).public_key, w.devices.secret(twin).public_key}
+    w.devices.rekey(d)
+    after = {w.devices.secret(d).public_key, w.devices.secret(twin).public_key}
+    assert len(after) == 2 and not before & after
+
+
+def test_gateway_put_marks_both_records(w):
+    _window(w)
+    d = w.dev(w.user(700))
+    w.devices.gateway_put(d, True)
+    assert [x.gateway for x in w.devices.pair(d)] == [True, True]
+
+
+def test_twin_drop_takes_only_the_twin(w):
+    _window(w)
+    d = w.dev(w.user(700))
+    twin = w.devices.pair(d)[1].id
+    assert w.devices.twin_drop(d) is True
+    assert [x.id for x in w.devices.pair(d)] == [d] and w.wires.peers[NEXT] == {}
+    assert [a for n, a in w.life.of("device_leaving") if n == "blocks.Lifecycle"] == [(twin,)]
+    assert w.devices.twin_drop(d) is False, "повтор отмены что-то снял"
+
+
+def test_twin_keep_leaves_the_twin_as_the_only_record(w):
+    _window(w)
+    d = w.dev(w.user(700))
+    twin = w.devices.pair(d)[1].id
+    assert w.devices.twin_keep(d) is True
+    left = w.devices.pair(twin)
+    assert [x.id for x in left] == [twin] and (left[0].twin_of, left[0].pair) == (None, None)
+    assert w.wires.peers[MAIN] == {} and len(w.wires.peers[NEXT]) == 1
+    assert [a for n, a in w.life.of("device_leaving") if n == "blocks.Lifecycle"] == [(d,)]
+    assert w.devices.twin_keep(twin) is False
+
+
+def test_twin_add_twice_gives_the_same_twin_and_is_born_for_the_neighbours(w):
+    w.wires.window()
+    d = w.dev(w.user(700))
+    t1 = w.devices.twin_add(d, NEXT)
+    assert w.devices.twin_add(d, NEXT) == t1
+    born = [a for n, a in w.life.of("device_born") if n == "blocks.Lifecycle"]
+    assert born == [(d, w.devices.get(d).profile), (t1, w.devices.get(d).profile)]
+
+
+def test_the_handover_code_stays_with_the_original_record(w):
+    w.wires.window()
+    p = w.user(700)
+    d = w.dev(p)
+    with w.as_(700):
+        w.devices.handover(d)
+    t = w.devices.twin_add(d, NEXT)
+    assert w.identity.code_live("holder", d) and not w.identity.code_live("holder", t)
