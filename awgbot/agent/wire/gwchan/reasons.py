@@ -75,11 +75,33 @@ class Reason:
 
 def pack_reason(family: ReasonFamily, r: Reason) -> dict[str, Json]:
     """`{"c": …}` и `k`, `n`, `d`, если не пусты; код вне перечня семейства — `ValueError` (ошибка отправителя)."""
-    ...
+    if r.c not in CODES[family]:
+        raise ValueError(r.c)
+    out: dict[str, Json] = {"c": r.c}
+    if r.k:
+        out["k"] = _line(r.k, K_MAX)
+    if r.n:
+        out["n"] = int(r.n)
+    if r.d:
+        out["d"] = _line(r.d, SYS_TEXT_MAX)
+    return out
 
 
 def parse_reason(family: ReasonFamily, raw: Json) -> Reason:
     """Принятая причина; код вне перечня семейства — `Reason("unknown", d=<что прислали, обрезано>)`. Не
     словарь — `Reason("unknown")`."""
-    ...
+    if not isinstance(raw, dict):
+        return Reason(UNKNOWN)
+    c, k, n, d = raw.get("c"), raw.get("k"), raw.get("n"), raw.get("d")
+    text = _line(d, SYS_TEXT_MAX) if isinstance(d, str) else ""
+    if not isinstance(c, str) or c not in CODES[family]:
+        sent = _line(c, SYS_TEXT_MAX) if isinstance(c, str) else ""
+        return Reason(UNKNOWN, d=_line(" ".join(x for x in (sent, text) if x), SYS_TEXT_MAX))
+    num = n if isinstance(n, int) and not isinstance(n, bool) and 0 <= n < 2 ** 31 else 0
+    return Reason(c, k=_line(k, K_MAX) if isinstance(k, str) else "", n=num, d=text)
+
+
+def _line(text: str, limit: int) -> str:
+    """Чужой текст — одной строкой без управляющих знаков, не длиннее `limit`."""
+    return " ".join("".join(ch if ch.isprintable() else " " for ch in text).split())[:limit]
 

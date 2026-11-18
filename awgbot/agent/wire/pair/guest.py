@@ -12,9 +12,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Annotated, ClassVar, Final, Literal, Mapping
+from typing import Annotated, ClassVar, Final, Literal, Mapping, cast
 
-from awgbot.agent.wire.pair.words import NeedRelease, Version
+from awgbot.agent.wire import _shape
+from awgbot.agent.wire.pair.words import NeedRelease, Version, WireError, WireFault
 from awgbot.agent.wire.quorum.words import QAsk, QNeed, QPause, QRel, QShare, QState, QTake, QView
 from awgbot.proto.types import Addr4, Max
 
@@ -80,11 +81,16 @@ SENDER: Final[Mapping[str, GwSender]] = {"hello": "gateway", "need_release": "re
                                          "qshare": "gateway", "qpause": "reserve", "qstate": "reserve"}
 
 
-def encode(word: GwWord) -> tuple[str, dict[str, object]]: ...
+def encode(word: GwWord) -> tuple[str, dict[str, object]]:
+    return str(getattr(word, "KIND")), cast("dict[str, object]", _shape.dump(word))
 
 
 def decode(kind: str, body: Mapping[str, object], sender: Literal["reserve", "gateway"]) -> GwWord:
     """Отказ — `words.WireError`."""
+    try:
+        return cast(GwWord, _shape.word(KINDS, SENDER, kind, body, sender))
+    except _shape.Bad as e:
+        raise WireError(cast(WireFault, e.code), kind, e.field) from None
 
 
 __all__ = ["GwAddr", "GwHello", "GwPing", "GwPong", "GwSender", "GwState", "GwWord", "InState", "KINDS", "PROTO",

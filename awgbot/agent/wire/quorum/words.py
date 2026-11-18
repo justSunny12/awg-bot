@@ -9,8 +9,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Annotated, Callable, ClassVar, Final, Literal, Mapping
+from typing import Annotated, Callable, ClassVar, Final, Literal, Mapping, cast
 
+from awgbot.agent.wire import _shape
 from awgbot.agent.wire.quorum.nodes import Node, Side
 from awgbot.agent.wire.quorum.probe import ProbeInfo, Role, View
 from awgbot.proto.types import Addr4, Max, Min, WgKey, WgPriv
@@ -37,7 +38,11 @@ FaultCode = Literal["missing", "type", "long", "value", "extra"]
 class QuorumWireError(ValueError):
     """Тело слова не по форме. `code` — что не так, `kind` и `field` — где. Текста нет."""
 
-    def __init__(self, code: FaultCode, kind: str, field: str = "") -> None: ...
+    def __init__(self, code: FaultCode, kind: str, field: str = "") -> None:
+        super().__init__(code, kind, field)
+        self.code: FaultCode = code
+        self.kind = kind
+        self.field = field
 
 
 # ── пара серверов: состав, конфиг зонда, ключи ───────────────────────────────
@@ -207,12 +212,24 @@ QKINDS: Final[Mapping[str, type]] = {"qmem": QMem, "qmem_ok": QMemOk, "qprobe": 
 
 def encode(word: QWord) -> dict[str, object]:
     """Тело для конверта: поля `None` опущены, `ProbeInfo` — объектом `{hs, flow, at}`."""
+    return cast("dict[str, object]", _shape.dump(word))
 
 
 def decode(kind: str, body: Mapping[str, object]) -> QWord:
     """Тело принятого слова — типом. Незнакомый вид — `KeyError` (вызывающий канал решает, пропуск это или
     разрыв); не по форме — `QuorumWireError`."""
+    cls = QKINDS[kind]
+    try:
+        return cast(QWord, _shape.build(cls, dict(body), "", skip=_shape.ENVELOPE))
+    except _shape.Bad as e:
+        raise QuorumWireError(cast(FaultCode, e.code), kind, e.field) from None
 
 
 def pause_seconds(dur: int, until: str, now: datetime, parse: Callable[[str], datetime]) -> float:
     """Срок паузы: `dur`; `dur = 0` — по `until` своими часами; не разобралось — 0."""
+    if dur > 0:
+        return float(dur)
+    try:
+        return max(0.0, (parse(until) - now).total_seconds())
+    except (ValueError, TypeError, OverflowError):
+        return 0.0

@@ -24,8 +24,9 @@
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
-from typing import Final, Literal, Mapping
+from typing import Final, Literal, Mapping, cast
 
 Json = None | bool | int | str | list["Json"] | dict[str, "Json"]
 Body = Mapping[str, Json]                        # тело слова по словарю
@@ -225,26 +226,96 @@ def first(sender: Side, raw: Mapping[str, Json]) -> First | None:
     `line`); выпуск и линия — по форме `ver`. `None` — чужая форма: подпись сошлась, а постоянной части нет (вид
     не из первых слов этой стороны, нет выпуска или линии, они не по форме); такое слово дальше не разбирается
     и не отвечается. Сравнивает линии зовущий (транспорт канала стороны, своя линия — `proto/release.LINE`)."""
-    ...
+    kind = raw.get("t")
+    field_name = _FIRST[sender].get(kind) if isinstance(kind, str) else None
+    if field_name is None:
+        return None
+    version, line = raw.get(field_name), raw.get("line")
+    if not isinstance(version, str) or not isinstance(line, str):
+        return None
+    if _VER.fullmatch(version) is None or _VER.fullmatch(line) is None:
+        return None
+    return First(kind=cast(Kind, kind), version=version, line=line)
 
 
 def build(kind: Kind, body: Mapping[str, Json]) -> dict[str, Json]:
     """Тело слова к отправке: поля по словарю, формы проверены. Поле не по форме — `WordError("form", …)`
     (ошибка отправителя)."""
-    ...
+    word = WORDS[kind]
+    out: dict[str, Json] = {}
+    for name, f in word.fields.items():
+        if name == "*":
+            rest = {k: v for k, v in body.items() if k not in word.fields}
+            out.update(_star(f.form, kind, rest))
+            continue
+        if name not in body:
+            if f.need:
+                raise WordError("missing", name)
+            continue
+        try:
+            out[name] = forms.take(f.form, body[name])
+        except forms.FormError:
+            raise WordError("form", name) from None
+    return out
 
 
 def parse(sender: Side, raw: Mapping[str, Json]) -> Message:
     """Принятое тело (после `envelope.unpack`; у первого слова — после сверки линий по `first`) — в слово: вид
     известен и шлёт его `sender`, обязательные поля на месте и по форме, необязательные не по форме
     отброшены, поля вне словаря отброшены. Отказ — `WordError`."""
-    ...
+    kind = raw.get("t")
+    if not isinstance(kind, str) or kind not in WORDS:
+        raise WordError("unknown_kind")
+    word = WORDS[cast(Kind, kind)]
+    if word.side != sender:
+        raise WordError("side")
+    out: dict[str, Json] = {}
+    for name, f in word.fields.items():
+        if name == "*":
+            rest = {k: v for k, v in raw.items() if k not in word.fields and k not in _ENVELOPE}
+            try:
+                out.update(_star(f.form, cast(Kind, kind), rest))
+            except WordError:
+                raise WordError("form", name) from None
+            continue
+        if name not in raw:
+            if f.need:
+                raise WordError("missing", name)
+            continue
+        try:
+            out[name] = forms.take(f.form, raw[name])
+        except forms.FormError:
+            if f.need:
+                raise WordError("form", name) from None
+    return Message(kind=cast(Kind, kind), body=out)
 
 
 def kinds(sender: Side) -> tuple[Kind, ...]:
     """Виды, которые шлёт сторона, — для эталона и для счёта незнакомых слов."""
-    ...
+    return tuple(k for k, w in WORDS.items() if w.side == sender)
 
 
 def family(kind: Kind) -> Family:
-    ...
+    return WORDS[kind].family
+
+
+def _star(form: str, kind: Kind, rest: Mapping[str, Json]) -> dict[str, Json]:
+    """Поле «*» — форма над всем телом, кроме названных полей; вид идёт в тело (его читают слова кворума)."""
+    try:
+        got = forms.take(form, {**rest, "t": kind})
+    except forms.FormError:
+        raise WordError("form", "*") from None
+    if not isinstance(got, dict):
+        raise WordError("form", "*")
+    return {k: v for k, v in got.items() if k not in _ENVELOPE}
+
+
+_ENVELOPE: Final = frozenset({"t", "seq", "ts", "_"})
+_VER: Final = re.compile(r"[0-9]{1,4}(\.[0-9]{1,4}){2,3}")
+# первое слово стороны: вид → поле выпуска (линия — поле `line`)
+_FIRST: Final[Mapping[Side, Mapping[str, str]]] = {
+    "gateway": {"hello": "agent"},
+    "server": {"role": "server", "join_eph": "server", "need_release": "need"}}
+
+
+from awgbot.agent.wire.gwchan import forms  # noqa: E402 — формы берут перечни значений этого словаря

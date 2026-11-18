@@ -147,13 +147,19 @@ class Voter(Protocol):
     def last(self) -> Reply | None: ...
 
 
-def leader(l: Side, v: int, epoch: int, candidate: Node, timing: Timing) -> Leader: ...
+def leader(l: Side, v: int, epoch: int, candidate: Node, timing: Timing) -> Leader:
+    from awgbot.agent.quorum._leader import LeaderMachine
+    return LeaderMachine(l, v, epoch, candidate, timing)
 
 
-def candidate(l: Side, v: int, me: Node, timing: Timing) -> Candidate: ...
+def candidate(l: Side, v: int, me: Node, timing: Timing) -> Candidate:
+    from awgbot.agent.quorum._candidate import CandidateMachine
+    return CandidateMachine(l, v, me, timing)
 
 
-def voter(l: Side, me: Node, timing: Timing) -> Voter: ...
+def voter(l: Side, me: Node, timing: Timing) -> Voter:
+    from awgbot.agent.quorum._voter import VoterMachine
+    return VoterMachine(l, me, timing)
 
 
 __all__ = ["Candidate", "Leader", "Voter", "candidate", "leader", "voter"]

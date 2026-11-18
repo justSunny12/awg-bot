@@ -8,13 +8,23 @@ JSON: `{"act": "claim", "pub": <ключ аплинка>, "ts": <unix>, "nonce":
 """
 from __future__ import annotations
 
+import hashlib
+import hmac
+import json
+import os
+import re
+import time
 from dataclasses import dataclass
 from typing import Final, Literal
+
+from awgbot.agent.wire.envelope import b64u, unb64u
+from awgbot.agent.wire.keys import derive_key
 
 PREFIX: Final = "GW1:"
 MAX_AGE_SECONDS: Final = 7 * 24 * 3600          # токен старше — просрочен
 FUTURE_SECONDS: Final = 3600                     # токен из будущего дальше часа — просрочен
 HOST_MAX: Final = 64
+_TOKEN_RE: Final = re.compile(r"GW1:([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)")
 
 # absent — в тексте нет токена; damaged — не разбирается; signature — подпись не сходится (не этот шлюз или
 # другой ключ линка); incomplete — нет `act=claim`, `pub` или `nonce`; stale — просрочен
@@ -38,9 +48,44 @@ class Claim:
 
 def sign(link_privkey_b64: str, pub: str, host: str = "") -> str:
     """Токен пометки на стороне шлюза (`act` — всегда `claim`)."""
-    ...
+    body = {"act": "claim", "pub": pub, "ts": int(time.time()), "nonce": os.urandom(8).hex(), "host": host[:HOST_MAX]}
+    payload = json.dumps(body, separators=(",", ":"), ensure_ascii=False).encode()
+    mac = hmac.new(_key(link_privkey_b64), payload, hashlib.sha256).digest()[:20]
+    return PREFIX + b64u(payload) + "." + b64u(mac)
 
 
 def verify(link_privkey_b64: str, token: str, now: float) -> Claim:
     """Разобрать и проверить токен; отказ — `SignError` с кодом."""
-    ...
+    m = _TOKEN_RE.search(token or "")
+    if not m:
+        raise SignError("absent")
+    try:
+        payload = unb64u(m.group(1))
+        mac = unb64u(m.group(2))
+    except (ValueError, TypeError) as e:
+        raise SignError("damaged") from e
+    want = hmac.new(_key(link_privkey_b64), payload, hashlib.sha256).digest()[:20]
+    if not hmac.compare_digest(mac, want):
+        raise SignError("signature")
+    try:
+        data = json.loads(payload.decode())
+    except (ValueError, UnicodeDecodeError) as e:
+        raise SignError("damaged") from e
+    if not isinstance(data, dict):
+        raise SignError("damaged")
+    pub, nonce = data.get("pub"), data.get("nonce")
+    if data.get("act") != "claim" or not pub or not nonce or not isinstance(pub, str) or not isinstance(nonce, str):
+        raise SignError("incomplete")
+    try:
+        ts = int(data.get("ts") or 0)
+    except (TypeError, ValueError, OverflowError) as e:
+        raise SignError("damaged") from e
+    if not now - MAX_AGE_SECONDS <= ts <= now + FUTURE_SECONDS:
+        raise SignError("stale")
+    host = data.get("host")
+    return Claim(pub=pub, ts=ts, nonce=nonce, host=host[:HOST_MAX] if isinstance(host, str) else "")
+
+
+def _key(link_privkey_b64: str) -> bytes:
+    """Свой домен поверх ключа линка: не ключ канала (`envelope.channel_key`)."""
+    return hashlib.sha256(b"awgbot-gwsign-v1" + derive_key(link_privkey_b64)).digest()

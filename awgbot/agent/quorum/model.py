@@ -11,11 +11,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Final, Literal, Sequence
+from typing import Final, Literal, Sequence, cast, get_args
 
 from awgbot.agent.settings.model import Limits, Setting
 from awgbot.agent.wire.quorum.members import MembersForm
-from awgbot.agent.wire.quorum.nodes import Node
+from awgbot.agent.wire.quorum.nodes import Node, is_server
 from awgbot.agent.wire.quorum.probe import View
 from awgbot.agent.wire.quorum.timing import TimingDigits
 from awgbot.agent.wire.quorum.words import DEFAULT_PORT
@@ -67,36 +67,65 @@ class Timing:
     port: int = DEFAULT_PORT
 
     @property
-    def fresh_s(self) -> int: ...           # ⌈1,4·P⌉
+    def fresh_s(self) -> int:               # ⌈1,4·P⌉
+        return (14 * self.probe_s + 9) // 10            # в целых: 1.4 * 15 в плавающей — 21.000…04
 
     @property
-    def start_quiet_s(self) -> int: ...     # max(pause_s, yes_window_s, down_s)
+    def start_quiet_s(self) -> int:         # max(pause_s, yes_window_s, down_s)
+        return max(self.pause_s, self.yes_window_s, self.down_s)
 
     @property
-    def down_rf_s(self) -> int: ...         # rf_block_s − (up_s − down_s)
+    def down_rf_s(self) -> int:             # rf_block_s − (up_s − down_s)
+        return self.rf_block_s - (self.up_s - self.down_s)
 
     def fault(self) -> TimingFault | None:
         """Связка цифр: `None` — сходятся. Главное свойство — «лидер останавливается раньше, чем кандидат начинает»:
         нарушено — кворум линии не включается."""
+        from awgbot.agent.quorum import _rules
+        return _rules.fault(self)
 
     @classmethod
     def of(cls, digits: TimingDigits | None, port: int = DEFAULT_PORT) -> "Timing":
         """Из формы провода (раздел `quorum` документа шлюза, `st.quo.tm`) или значений настроек; нет — умолчания;
         значение не целое — умолчание поля."""
+        d = cls(port=port if isinstance(port, int) and not isinstance(port, bool) else DEFAULT_PORT)
+        if digits is None:
+            return d
 
-    def digits(self) -> TimingDigits: ...
+        def num(v: object, default: int, mult: int = 1) -> int:
+            return v * mult if isinstance(v, int) and not isinstance(v, bool) else default
+
+        g = digits
+        return cls(probe_s=num(g.probe_seconds, d.probe_s), no_s=num(g.no_seconds, d.no_s),
+                   yes_window_s=num(g.yes_window_seconds, d.yes_window_s), down_s=num(g.down_seconds, d.down_s),
+                   up_s=num(g.up_seconds, d.up_s), rf_block_s=num(g.rf_block_minutes, d.rf_block_s, 60),
+                   unfence_s=num(g.unfence_seconds, d.unfence_s), ask_repeat_s=num(g.ask_repeat_seconds, d.ask_repeat_s),
+                   grace_s=num(g.grace_seconds, d.grace_s), pause_s=num(g.pause_seconds, d.pause_s),
+                   tie_clear_s=num(g.tie_clear_seconds, d.tie_clear_s), pledge_s=num(g.pledge_minutes, d.pledge_s, 60),
+                   tie_s=num(g.tie_minutes, d.tie_s, 60), port=d.port)
+
+    def digits(self) -> TimingDigits:
+        return TimingDigits(probe_seconds=self.probe_s, no_seconds=self.no_s, yes_window_seconds=self.yes_window_s,
+                            down_seconds=self.down_s, up_seconds=self.up_s, unfence_seconds=self.unfence_s,
+                            ask_repeat_seconds=self.ask_repeat_s, grace_seconds=self.grace_s,
+                            pause_seconds=self.pause_s, tie_clear_seconds=self.tie_clear_s,
+                            pledge_minutes=self.pledge_s // 60, tie_minutes=self.tie_s // 60,
+                            rf_block_minutes=self.rf_block_s // 60)
 
 
 # ── состав и счёт ────────────────────────────────────────────────────────────
 def threshold(v: int) -> int:
     """Строгое большинство от v."""
+    return int(v) // 2 + 1
 
 
 def majority(k: int, v: int) -> bool:
     """k строго больше половины v."""
+    return 2 * int(k) > int(v)
 
 
-def half_or_more(k: int, v: int) -> bool: ...
+def half_or_more(k: int, v: int) -> bool:
+    return 2 * int(k) >= int(v)
 
 
 @dataclass(frozen=True)
@@ -105,18 +134,25 @@ class Members:
     form: MembersForm
 
     @property
-    def gateways(self) -> tuple[Node, ...]: ...
+    def gateways(self) -> tuple[Node, ...]:
+        return tuple(m for m in self.form.members if not is_server(m))
 
     def voters(self, leader: Node) -> tuple[Node, ...]:
         """Ансамбль без лидера; лидер не в составе — `ValueError`."""
+        if leader not in self.form.members:
+            raise ValueError("leader")
+        return tuple(m for m in self.form.members if m != leader)
 
-    def v(self, leader: Node) -> int: ...
+    def v(self, leader: Node) -> int:
+        return len(self.voters(leader))
 
-    def t(self, leader: Node) -> int: ...
+    def t(self, leader: Node) -> int:
+        return threshold(self.v(leader))
 
     @property
     def enabled(self) -> bool:
         """Хотя бы один шлюз (v ≥ 2): без него зонд и счёт есть, решений нет."""
+        return bool(self.gateways)
 
 
 # no_gateways — шлюзов-голосующих нет; not_acked — второй сервер не подтвердил состав; keys — ключи переезда не
@@ -136,9 +172,27 @@ class Off:
 
     def wire(self) -> str:
         """`код` или `код:аргумент` — так причина едет в `st.quo.why`."""
+        if self.code == "timing" and self.rule is not None:
+            return f"timing:{self.rule}"
+        if self.code == "overlap" and self.net is not None:
+            return f"overlap:{self.net}"
+        if self.code == "slot" and self.slot is not None:
+            return f"slot:{int(self.slot)}"
+        return self.code
 
     @classmethod
-    def parse(cls, word: str) -> "Off | None": ...
+    def parse(cls, word: str) -> "Off | None":
+        code, _, arg = str(word or "").partition(":")
+        if code not in get_args(OffCode):
+            return None
+        off_code = cast(OffCode, code)
+        if code == "timing":
+            return cls(off_code, rule=cast(TimingRule, arg)) if arg in get_args(TimingRule) else None
+        if code == "overlap":
+            return cls(off_code, net=Net4(arg)) if arg else None
+        if code == "slot":
+            return cls(off_code, slot=int(arg)) if arg.isdigit() else None
+        return cls(off_code) if not arg else None
 
 
 def off_reasons(m: Members | None, *, acked: bool, timing: TimingFault | None = None,
@@ -146,6 +200,20 @@ def off_reasons(m: Members | None, *, acked: bool, timing: TimingFault | None = 
                 line_differs: bool = False) -> tuple[Off, ...]:
     """Пусто — включён. `line_differs` — сессия пары закрыта словом `need_release` (`SessionView.line_peer`): причина
     `release`; лидер не огораживается, кандидат не решает, окна кода по голосам нет."""
+    out: list[Off] = []
+    if m is None:
+        out.append(Off("no_gateways"))
+    if not acked:
+        out.append(Off("not_acked"))
+    if not keys_ok:
+        out.append(Off("keys"))
+    if timing is not None:
+        out.append(Off("timing", rule=timing.rule))
+    out.extend(Off("overlap", net=net) for net in overlaps)
+    out.extend(Off("slot", slot=int(slot)) for slot in big_slots)
+    if line_differs:
+        out.append(Off("release"))
+    return tuple(out)
 
 
 # ── решения машин ────────────────────────────────────────────────────────────
@@ -211,14 +279,21 @@ class Tally:
 def is_probe_peer(iface_addrs: Sequence[IfAddr4], allowed: Sequence[str]) -> bool:
     """Пир интерфейса — зонд кворума, а не устройство: разрешённые адреса в блоке зондов, и правило зондов на этом
     интерфейсе действует."""
+    from awgbot.agent.quorum import _rules
+    return _rules.probe_peer([str(a) for a in iface_addrs], [str(a) for a in allowed])
 
 
 def user_subnet(iface_addrs: Sequence[IfAddr4]) -> Net4 | None:
     """Подсеть пользователей интерфейса: первый адрес вне блока зондов; нет такого — `None`."""
+    from awgbot.agent.quorum import _rules
+    net = _rules.first_user_net([str(a) for a in iface_addrs])
+    return Net4(net) if net is not None else None
 
 
 def probe_rule_on(iface_addrs: Sequence[IfAddr4]) -> bool:
     """Правило зондов действует на интерфейсе: его подсети пользователей с блоком зондов не пересекаются."""
+    from awgbot.agent.quorum import _rules
+    return _rules.rule_on([str(a) for a in iface_addrs])
 
 
 # ── настройки (собирает `reserve.model.SETTINGS`) ────────────────────────────

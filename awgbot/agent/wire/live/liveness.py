@@ -11,6 +11,7 @@
 """
 from __future__ import annotations
 
+import secrets
 import threading
 from dataclasses import dataclass, field
 from typing import Final, Literal
@@ -40,22 +41,79 @@ class Liveness:
 
 def step(lv: Liveness, now: float, rx: int | None, *, suspect_s: int, probe_s: int) -> LiveStep:
     """Один такт. `rx = None` — счётчик не прочитан (не тишина и не жизнь)."""
+    with lv.lock:
+        return _step(lv, now, rx, suspect_s=suspect_s, probe_s=probe_s)
 
 
 def ping(lv: Liveness, now: float) -> str:
     """Новый нонс пробы (16 hex); вызывающий шлёт его словом `ping`."""
+    with lv.lock:
+        lv.pings += 1
+        lv.last_ping = now
+        lv.nonce = secrets.token_hex(8)
+        return lv.nonce
 
 
 def pong(lv: Liveness, now: float, nonce: str) -> bool:
     """Ответ на пробу: свой нонс — признак жизни (`True`); чужой — нет."""
+    with lv.lock:
+        if nonce and nonce == lv.nonce:
+            word(lv, now)
+            return True
+        return False
 
 
 def word(lv: Liveness, now: float) -> None:
     """Любое слово второй стороны — признак жизни."""
+    # после «недоступна» состояние здесь не меняется: «снова на связи» со всеми отметками отдаёт ближайший такт
+    with lv.lock:
+        lv.last_life = now
+        if lv.state == "down":
+            lv.pending_up = True
+        else:
+            lv.state, lv.pings = "ok", 0
 
 
 def alive(lv: Liveness, now: float) -> LiveStep:
     """Признак жизни: `up` — если линк был «недоступна»."""
+    with lv.lock:
+        lv.last_life = now
+        was = lv.state
+        lv.state, lv.pings = "ok", 0
+        return "up" if was == "down" else ""
+
+
+def _step(lv: Liveness, now: float, rx: int | None, *, suspect_s: int, probe_s: int) -> LiveStep:
+    # замок держит весь шаг: слово, пришедшее посреди «подозрение → недоступна», иначе затёрло бы состояние на «ok»
+    # после того, как шаг уже вернул «down», и «снова на связи» не наступило бы никогда
+    if lv.last_life == 0.0:
+        lv.last_life = now
+    if lv.pending_up:
+        lv.pending_up = False
+        if rx is not None:
+            lv.last_rx = rx
+        return alive(lv, now)
+    if rx is not None and rx != lv.last_rx:
+        if lv.last_rx >= 0 and rx > lv.last_rx or lv.last_rx < 0:
+            lv.last_rx = rx
+            return alive(lv, now)
+        lv.last_rx = rx                                # счётчик обнулился (переподнятие) — не жизнь, но и не тишина
+    silence = now - lv.last_life
+    if lv.state == "ok":
+        if silence >= suspect_s:
+            lv.state, lv.since, lv.pings, lv.last_ping = "suspect", now, 0, 0.0
+            ping(lv, now)
+            return "ping"
+        return ""
+    if lv.state == "suspect":
+        if now - lv.since >= probe_s:
+            lv.state, lv.t0 = "down", now
+            return "down"
+        if lv.pings < PROBE_COUNT and now - lv.last_ping >= PROBE_EVERY:
+            ping(lv, now)
+            return "ping"
+        return ""
+    return ""                                          # down: ждём жизни
 
 
 __all__ = ["LiveStep", "Liveness", "PROBE_COUNT", "PROBE_EVERY", "State", "alive", "ping", "pong", "step", "word"]

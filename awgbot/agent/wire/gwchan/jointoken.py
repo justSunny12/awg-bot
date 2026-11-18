@@ -17,10 +17,13 @@
 """
 from __future__ import annotations
 
+import ipaddress
+import struct
 from dataclasses import dataclass
 from typing import Final
 
-from awgbot.agent.wire.token import Obf
+from awgbot.agent.wire import token as tw
+from awgbot.agent.wire.token import Obf, TokenError
 
 PREFIX: Final = "AWGJ1."
 MIN_BODY: Final = 2 + 4 + 8 + 4 + 1             # до хоста включая его длину
@@ -43,19 +46,58 @@ class JoinToken:
 
 def encode(tok: JoinToken) -> str:
     """Токен строкой; поле не по форме — `wire.token.TokenError` с кодом."""
-    ...
+    if not tw.host_ok(tok.host):
+        raise TokenError("host")
+    if len(tok.vps_pub) != 32 or len(tok.gw_priv) != 32:
+        raise TokenError("key")
+    try:
+        jid = bytes.fromhex(tok.join_id)
+        addr = ipaddress.IPv4Address(tok.gw_addr).packed
+    except ValueError as e:
+        raise TokenError("damaged") from e
+    if len(jid) != 8:
+        raise TokenError("damaged")
+    try:
+        body = (struct.pack(">BB", tw.FORMAT, int(tok.slot)) + tw.version_bytes(tok.version) + jid
+                + struct.pack(">I", int(tok.expires)) + tw.pack_host(tok.host)
+                + struct.pack(">HH", int(tok.link_port), int(tok.channel_port))
+                + addr + tok.vps_pub + tok.gw_priv + tw.pack_obf(tok.obf))
+    except struct.error as e:
+        raise TokenError("damaged") from e
+    return tw.wrap(PREFIX, body)
 
 
 def decode(text: str) -> JoinToken:
     """Строку — в токен; отказ — `wire.token.TokenError` (`not_ours`, `damaged`, `newer`)."""
-    ...
+    body = tw.unwrap(PREFIX, text, min_body=MIN_BODY)
+    try:
+        slot = body[1]
+        version = tw.version_str(body[2:6])
+        join_id = body[6:14].hex()
+        (expires,) = struct.unpack(">I", body[14:18])
+        host, p = tw.unpack_host(body, 18)
+        link_port, channel_port = struct.unpack(">HH", body[p:p + 4])
+        p += 4
+        gw_addr = str(ipaddress.IPv4Address(body[p:p + 4]))
+        p += 4
+        vps_pub, gw_priv = body[p:p + 32], body[p + 32:p + 64]
+        p += 64
+        obf, p = tw.unpack_obf(body, p)
+    except (IndexError, struct.error, UnicodeDecodeError, ValueError) as e:
+        if isinstance(e, TokenError):
+            raise
+        raise TokenError("damaged") from e
+    if p != len(body) or len(vps_pub) != 32 or len(gw_priv) != 32 or not tw.host_ok(host) or not slot:
+        raise TokenError("damaged")
+    return JoinToken(slot=slot, version=version, join_id=join_id, expires=expires, host=host, link_port=link_port,
+                     channel_port=channel_port, gw_addr=gw_addr, vps_pub=vps_pub, gw_priv=gw_priv, obf=obf)
 
 
 def find(text: str) -> str:
     """Первый токен в тексте (команда подключения целиком); нет — пусто."""
-    ...
+    return tw.find(PREFIX, text)
 
 
 def cidr(tok: JoinToken) -> str:
     """/30 линка по адресу шлюза в токене."""
-    ...
+    return str(ipaddress.ip_network(f"{tok.gw_addr}/30", strict=False))

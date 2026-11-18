@@ -16,7 +16,16 @@
 """
 from __future__ import annotations
 
+import base64
+import hashlib
+import hmac
+import json
+import secrets
+import socket
+import time
 from typing import Final, Literal, Mapping
+
+from awgbot.agent.wire import keys
 
 PREFIX: Final = "GL1:"
 PROTO: Final = 2                        # поле `proto` первого слова; номер конверта не менялся с 4.2.0
@@ -52,32 +61,38 @@ class EnvelopeError(ValueError):
 def channel_key(link_privkey_b64: str) -> bytes:
     """Ключ подписи канала из закрытого ключа линка (у обеих сторон он есть): `wire.keys.derive_key`
     с прежней строкой персонализации. Ключ не по форме — `ValueError`."""
-    ...
+    return hashlib.sha256(b"awgbot-gwlink-v1" + keys.derive_key(link_privkey_b64)).digest()
 
 
 def new_nonce() -> bytes:
     """Нонс сессии: `NONCE_BYTES` случайных байт."""
-    ...
+    return secrets.token_bytes(NONCE_BYTES)
 
 
 def nonce_b64(nonce: bytes) -> str:
     """Нонс полем слова: base64url без «=»."""
-    ...
+    return b64u(nonce)
 
 
 def nonce_from(text: object) -> bytes:
     """Нонс из поля слова; не по форме — `EnvelopeError("damaged")`."""
-    ...
+    try:
+        raw = unb64u(text if isinstance(text, str) else "")
+    except (ValueError, TypeError) as e:
+        raise EnvelopeError("damaged") from e
+    if len(raw) != NONCE_BYTES:
+        raise EnvelopeError("damaged")
+    return raw
 
 
 def b64u(data: bytes) -> str:
     """base64url без «=» (общий вид двоичного в полях всех трёх каналов и в токене `GW1`)."""
-    ...
+    return base64.urlsafe_b64encode(data).decode().rstrip("=")
 
 
 def unb64u(text: str) -> bytes:
     """Обратное `b64u`; не по форме — `ValueError`."""
-    ...
+    return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
 
 
 def pack(key: bytes, kind: str, body: Mapping[str, Json] | None = None, *, seq: int = 0, pad: int = 0,
@@ -85,24 +100,101 @@ def pack(key: bytes, kind: str, body: Mapping[str, Json] | None = None, *, seq: 
     """Одно слово строкой с переводом строки: тело + `t`, `seq`, `ts`; добивка до кратности `pad` (0 — без
     добивки) — полем «_» внутри подписанного тела; подпись HMAC-SHA256 над `nonce + тело`, первые
     `MAC_BYTES`. `nonce` — нонс ПОЛУЧАТЕЛЯ; пусто — только у первого слова стороны."""
-    ...
+    payload: dict[str, Json] = dict(body or {})
+    payload.update(t=kind, seq=int(seq), ts=int(time.time() if now is None else now))
+
+    def _encode(filler: int) -> tuple[bytes, int]:
+        p = {**payload, "_": " " * filler} if filler else payload
+        raw = json.dumps(p, separators=(",", ":"), ensure_ascii=False).encode()
+        return raw, len(PREFIX) + _b64len(len(raw)) + 1 + _b64len(MAC_BYTES) + 1
+
+    raw, total = _encode(0)
+    if pad > 1 and total % pad:
+        # байт добивки удлиняет base64 на один-два знака: в кратность попадаем коротким доводом от прикидки,
+        # стартуя чуть ниже нужного (минус запас на само поле «_» — иначе короткое слово добивалось бы до
+        # следующей кратности); обычно это два-три прохода
+        start = max(0, (-total % pad) * 3 // 4 - 12)
+        for filler in range(start, start + 4 * pad):
+            raw, total = _encode(filler)
+            if total % pad == 0:
+                break
+    mac = hmac.new(key, nonce + raw, hashlib.sha256).digest()[:MAC_BYTES]
+    return (PREFIX + b64u(raw) + "." + b64u(mac) + "\n").encode()
 
 
 def unpack(key: bytes, line: bytes | str, *, last_seq: int | None = None, nonce: bytes = b"") -> dict[str, Json]:
     """Разобрать и проверить строку: длина, вид, подпись своим нонсом (`nonce` — СВОЙ; пусто — только для
     первого слова второй стороны), `seq` больше `last_seq`. Ответ — тело с `t`, `seq`, `ts`, без «_».
     Отказ — `EnvelopeError` с кодом. Аргумента времени нет (окна по часам нет с proto 2)."""
-    ...
+    text = line.decode(errors="replace") if isinstance(line, bytes) else line
+    text = text.strip()
+    if len(text) > MAX_LINE:
+        raise EnvelopeError("too_long")
+    if not text.startswith(PREFIX) or "." not in text:
+        raise EnvelopeError("not_message")
+    head, _, tail = text[len(PREFIX):].partition(".")
+    try:
+        raw = unb64u(head)
+        mac = unb64u(tail)
+    except (ValueError, TypeError) as e:
+        raise EnvelopeError("damaged") from e
+    want = hmac.new(key, nonce + raw, hashlib.sha256).digest()[:MAC_BYTES]
+    if not hmac.compare_digest(mac, want):
+        raise EnvelopeError("signature")
+    try:
+        # Infinity/NaN — не JSON; число в тысячи цифр и вложенность — отказ разбора: приходит это только со
+        # стороны с ключом, но ронять сессию исключением незачем
+        data = json.loads(raw.decode(), parse_constant=_reject_constant)
+    except (ValueError, RecursionError, UnicodeDecodeError) as e:
+        raise EnvelopeError("damaged") from e
+    if not isinstance(data, dict) or not isinstance(data.get("t"), str):
+        raise EnvelopeError("no_kind")
+    try:
+        int(data.get("ts") or 0)
+        seq = int(data.get("seq") or 0)
+    except (TypeError, ValueError, OverflowError) as e:
+        raise EnvelopeError("damaged") from e
+    if last_seq is not None and seq <= last_seq:
+        raise EnvelopeError("replay")
+    data.pop("_", None)
+    return data
 
 
 def split(blob: str, size: int = CHUNK) -> list[str]:
     """Длинное поле тела — частями не длиннее `size` знаков, не больше `MAX_CHUNKS` (больше —
     `ValueError`): так режутся фиды для шлюза (`lists_part`)."""
-    ...
+    if size <= 0:
+        raise ValueError("size")
+    parts = [blob[i:i + size] for i in range(0, len(blob), size)] or [""]
+    if len(parts) > MAX_CHUNKS:
+        raise ValueError("too_many_chunks")
+    return parts
 
 
 def tcp_keepalive(sock: object, *, idle: int = KEEPALIVE_IDLE, interval: int = KEEPALIVE_INTERVAL,
                   count: int = KEEPALIVE_COUNT) -> bool:
     """Включить TCP keepalive на сокете сессии (поток ядра, не прикладной байт: в простое канал сам не
     шлёт ничего); `False` — не вышло (не Linux), сессия работает и так."""
-    ...
+    extra = getattr(sock, "get_extra_info", None)
+    raw = extra("socket") if extra is not None else sock
+    setsockopt = getattr(raw, "setsockopt", None)
+    if setsockopt is None:
+        return False
+    try:
+        setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+        for name, val in (("TCP_KEEPIDLE", idle), ("TCP_KEEPINTVL", interval), ("TCP_KEEPCNT", count)):
+            opt = getattr(socket, name, None)
+            if opt is not None:
+                setsockopt(socket.IPPROTO_TCP, opt, int(val))
+        return True
+    except OSError:
+        return False
+
+
+def _b64len(n: int) -> int:
+    """Длина base64url без «=» для `n` байт — счётом, а не кодированием: добивка подбирается в несколько проходов."""
+    return (n + 2) // 3 * 4 - (3 - n % 3) % 3 if n else 0
+
+
+def _reject_constant(name: str) -> object:
+    raise ValueError(name)

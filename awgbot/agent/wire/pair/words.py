@@ -19,8 +19,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Annotated, ClassVar, Final, Literal, Mapping
+from typing import Annotated, ClassVar, Final, Literal, Mapping, cast
 
+from awgbot.agent.wire import _shape, ident
+from awgbot.agent.wire.gwchan.link import link_hosts
 from awgbot.agent.wire.pair.jrn import Blob, JAck, JC9None, JCAck, JCnt, JEv, JNeed, JStale, JTail, JTailOk, JrnLine
 from awgbot.agent.wire.pair.st import St
 from awgbot.agent.wire.quorum.words import QKeys, QKeysOk, QMem, QMemOk, QPause, QProbe, QState, QView
@@ -54,7 +56,10 @@ WireFault = Literal["unknown", "side", "missing", "extra", "type", "long", "valu
 class WireError(Exception):
     """Слово не по форме — сессия рвётся. `code` — что не так, `kind` и `field` — где."""
 
-    def __init__(self, code: WireFault, kind: str, field: str = "") -> None: ...
+    def __init__(self, code: WireFault, kind: str, field: str = "") -> None:
+        super().__init__(code, kind, field)
+        self.code: WireFault = code
+        self.kind, self.field = kind, field
 
 
 # ── начало сессии ────────────────────────────────────────────────────────────
@@ -456,18 +461,33 @@ JRN: Final[frozenset[str]] = frozenset({"jev", "jcnt", "jack", "jneed", "jstale"
 
 def encode(word: Word) -> tuple[str, dict[str, object]]:
     """Вид и тело для конверта: поля `None` опущены, имена провода (`from`, `in`, `self`) подставлены."""
+    kind = str(getattr(word, "KIND"))
+    return kind, cast("dict[str, object]", _shape.dump(word, {"host": "self"} if kind == "st" else None))
 
 
 def decode(kind: str, body: Mapping[str, object], sender: Side) -> Word:
     """Тело принятого слова — типом. Отказ — `WireError`."""
+    try:                                        # собственный адрес в `st` на проводе — `self`
+        word = cast(Word, _shape.word(KINDS, SENDER, kind, body, sender, {"host": "self"} if kind == "st" else None))
+        if isinstance(word, St):
+            ident.check_descriptor([dict(x) for x in word.admin])   # описатель администратора — строго
+        return word
+    except _shape.Bad as e:
+        raise WireError(cast(WireFault, e.code), kind, e.field) from None
+    except ident.IdWireError:
+        raise WireError("value", kind, "admin") from None
 
 
 def pair_hosts(cidr: str) -> tuple[str, str]:
     """(адрес принявшего, адрес пригласившего) в /30 линка пары; не /30 IPv4 — два пустых."""
+    return link_hosts(cidr)                     # первый и второй хост /30 — так их раздаёт скрипт линка пары
 
 
 def chunks(blob_hex: str) -> list[str]:
     """Шифротекст частями по `MAX_BLOB`; больше `MAX_CHUNKS` частей — `WireError("long", …)`."""
+    if len(blob_hex) > MAX_BLOB * MAX_CHUNKS:
+        raise WireError("long", "pkg", "blob")
+    return [blob_hex[i:i + MAX_BLOB] for i in range(0, len(blob_hex), MAX_BLOB)] or [""]
 
 
 def peek_line(kind: str, body: Mapping[str, object]) -> tuple[Version, Version] | None:
@@ -475,3 +495,6 @@ def peek_line(kind: str, body: Mapping[str, object]) -> tuple[Version, Version] 
     (`guest.GwHello`) — без разбора остальных полей: постоянная часть провода всех линий 5.x. Сеанс зовёт её до
     `decode`: линия другая — `need_release`, своя — `decode` целиком. Вид не первого слова или поля `version`, `line`
     не по форме `Version` — `None` (сессия рвётся как от порчи)."""
+    version, line = body.get("version"), body.get("line")
+    ok = kind in ("hello", "pair_hello") and _shape.short(version, 24) and _shape.short(line, 24)
+    return (cast(Version, version), cast(Version, line)) if ok else None

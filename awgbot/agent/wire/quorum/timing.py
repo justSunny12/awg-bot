@@ -3,7 +3,7 @@
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from typing import Mapping
 
 
@@ -23,11 +23,22 @@ class TimingDigits:
     tie_minutes: int
     rf_block_minutes: int
 
-    def to_dict(self) -> dict[str, int]: ...
+    def to_dict(self) -> dict[str, int]:
+        return {f.name: int(getattr(self, f.name)) for f in fields(self)}
 
     @classmethod
     def from_dict(cls, d: Mapping[str, object]) -> "TimingDigits | None":
         """Нет ключа, лишний ключ или не целое — `None` (раздел без цифр)."""
+        names = tuple(f.name for f in fields(cls))
+        if set(d) != set(names):
+            return None
+        vals: dict[str, int] = {}
+        for name in names:
+            v = d[name]
+            if isinstance(v, bool) or not isinstance(v, int):
+                return None
+            vals[name] = v
+        return cls(**vals)
 
 
 __all__ = ["TimingDigits"]
