@@ -1,22 +1,28 @@
 """`iface`: конфиг интерфейса сервера — производное модели службы хоста.
 
 Любая запись (`peer_put`, `peer_del`, `rebuild`, `addr_put`, `addr_del`) пишет файл целиком из
-модели; строки вне модели и правленые руками значения после записи исчезают; `params`, `addrs`,
-`heads`, `image` отвечают из модели, `conf_peers` и `allowed` — из файла. Перед `restart` и на
-старте файл пересобирается; на старте пир файла, которого нет в модели, принимается в модель;
-пир не по правилу (`/32` из сетей интерфейса) — нет. Модели нет — она принимается из файла;
-без закрытого ключа или первой `Address` — `failed{read, path}`, файл не тронут.
+модели; строки вне модели после записи исчезают; секция `[Interface]` файла — истина: её
+значения, правленые мимо службы хоста, переносятся в модель (на старте и при чтении модели),
+файл ими не переписывается; `params`, `addrs`, `heads`, `image` отвечают из модели,
+`conf_peers` и `allowed` — из файла. Перед `restart` и на старте файл пересобирается; на старте
+пир файла, которого нет в модели, принимается в модель; пир не по правилу (`/32` из сетей
+интерфейса) — нет. Модели нет — она принимается из файла целиком, с пирами; без закрытого
+ключа или первой `Address` — `failed{read, path}`, файл не тронут.
 
 Цена ошибки: дописанный руками `PostUp` исполнился бы от root при перезапуске интерфейса;
-порт, правленый руками, ушёл бы в конфиги устройств до сверки — пользователи с новыми
-конфигами не подключились бы; пир, дописанный при остановленной службе хоста и выброшенный
-стартом, — устройство пользователя отрезано без следа, сверке нечего ставить в карантин;
-недописанный файл при сбое записи — интерфейс сервера не поднимется после перезагрузки.
+ключ и порт модели, вписанные поверх конфига, положенного восстановлением копии, — все
+пользователи со старым открытым ключом сервера теряют связь при первой же правке пира, а
+конфиги новых устройств несут ключ, которого нет у ядра; пир, дописанный при остановленной
+службе хоста и выброшенный стартом, — устройство пользователя отрезано без следа, сверке
+нечего ставить в карантин; недописанный файл при сбое записи — интерфейс сервера не
+поднимется после перезагрузки.
 """
 from __future__ import annotations
 
 import os
 import threading
+
+from awgbot.core.iface.model import WATCH_MAX
 
 from tests5.core.iface import _make as mk
 from tests5.kit.core import outcome
@@ -24,6 +30,7 @@ from tests5.kit.core import outcome
 CONF = f"{mk.AWG_DIR}/awg0.conf"
 P1 = (mk.key(1), mk.PSK, "192.0.2.2/32")
 P2 = (mk.key(2), None, "192.0.2.3/32")
+OTHER_PRIV = mk.priv(0x21)                 # ключ сервера из восстановленной копии
 
 
 def _start(core_system, peers=(P1,), text=None, extra_iface="", extra=""):
@@ -135,7 +142,8 @@ def test_two_parallel_puts_on_one_interface_lose_no_peer(core_system, core_as):
 
 
 # ── чтения: из модели и из файла ─────────────────────────────────────────────
-def test_reads_of_the_model_ignore_a_hand_edit_and_reads_of_the_file_see_it(core_system, core_as):
+def test_reads_of_the_model_follow_a_hand_edit_of_the_interface_section_and_reads_of_the_file_see_the_peer(
+        core_system, core_as):
     _start(core_system)
     agent = core_as("agent")
     assert agent.call("iface.params", iface="awg0").port == 40000
@@ -143,12 +151,12 @@ def test_reads_of_the_model_ignore_a_hand_edit_and_reads_of_the_file_see_it(core
     edited += f"\n[Peer]\nPublicKey = {mk.key(7)}\nAllowedIPs = 192.0.2.77/32\n"
     core_system.file(CONF, edited, 0o600)
 
-    assert agent.call("iface.params", iface="awg0").port == 40000, "params — из модели, не из правленого файла"
-    assert agent.call("iface.addrs", iface="awg0") == ("192.0.2.1/24",)
+    assert agent.call("iface.params", iface="awg0").port == 40999, "секция [Interface] файла — истина"
+    assert agent.call("iface.addrs", iface="awg0") == ("192.0.2.1/25",)
     [head] = [h for h in agent.call("iface.heads") if h.name == "awg0"]
-    assert (head.port, head.addrs, head.table_off, head.joining) == (40000, ("192.0.2.1/24",), False, False), head
+    assert (head.port, head.addrs, head.table_off, head.joining) == (40999, ("192.0.2.1/25",), False, False), head
     image = agent.call("iface.image", iface="awg0")
-    assert image.port == 40000 and mk.key(7) not in _pubs(image.peers)
+    assert image.port == 40999 and mk.key(7) not in _pubs(image.peers), "пиры ведёт модель, не ручная правка"
 
     assert _pubs(agent.call("iface.conf_peers", iface="awg0")) == sorted([mk.key(1), mk.key(7)]), \
         "conf_peers — из файла: ручная правка видна сверке"
@@ -332,3 +340,74 @@ def test_an_address_change_of_an_interface_without_config_is_invalid(core_system
         err = core_as("agent").refused(op, iface="awg0", cidr="198.51.100.1/26")
         assert err.name == "invalid", err
     assert core_system.calls("ip") == []
+
+
+# ── секция [Interface] файла — истина ───────────────────────────────────────
+def _put_past(core_system, k, *, peers=(P1,)):
+    """Конфиг положен мимо службы хоста (восстановление копии: другой ключ и порт) и поднят по нему."""
+    core_system.file(CONF, mk.conf_text(priv_key=OTHER_PRIV, port=41111, peers=peers), 0o600)
+    k.up("awg0", priv_key=OTHER_PRIV, port=41111,
+         peers={pub: {"allowed": [ips], "psk": psk} for pub, psk, ips in peers})
+
+
+def _holds_the_file_key(core_system, k, agent):
+    text = mk.conf(core_system)
+    assert (mk.values(text, "PrivateKey"), mk.values(text, "ListenPort")) == ([OTHER_PRIV], ["41111"]), \
+        "файл переписан ключом и портом модели"
+    live = k.get()["ifaces"]["awg0"]
+    assert (live["priv"], live["port"]) == (OTHER_PRIV, 41111), "ядро получило ключ или порт модели"
+    got = agent.call("iface.params", iface="awg0")
+    assert (got.pub, got.port) == (mk.pub_of(OTHER_PRIV), 41111), "params отдаёт ключ модели, а не файла"
+    assert agent.call("iface.image", iface="awg0").priv == OTHER_PRIV
+
+
+def test_a_config_put_past_the_service_with_its_model_keeps_its_key_and_port_after_the_start(core_system,
+                                                                                              core_env):
+    k = _start(core_system)
+    first, _agent = mk.start(core_env)                  # модель с ключом установки
+    first.close()
+    _put_past(core_system, k)
+    new, agent = mk.start(core_env)
+    try:
+        _holds_the_file_key(core_system, k, agent)
+        assert agent.call("iface.peer_put", iface="awg0", peer=mk.peer(2, "192.0.2.3/32")) is True
+        _holds_the_file_key(core_system, k, agent)
+        assert set(k.peers("awg0")) == {mk.key(1), mk.key(2)}
+    finally:
+        new.close()
+
+
+def test_a_config_put_past_the_running_service_moves_its_section_into_the_model(core_system, core_as):
+    k = _start(core_system)
+    agent = core_as("agent")
+    rev = agent.call("iface.conf_wait", iface="awg0", seen=None, seconds=1).rev
+    _put_past(core_system, k)
+    change = agent.call("iface.conf_wait", iface="awg0", seen=rev, seconds=WATCH_MAX)
+    assert change.rev != rev and (change.foreign, change.known) == (True, True), \
+        f"правка мимо службы хоста не видна агенту отметкой чужой правки: {change}"
+    _holds_the_file_key(core_system, k, agent)
+    assert agent.call("iface.peer_put", iface="awg0", peer=mk.peer(2, "192.0.2.3/32")) is True
+    _holds_the_file_key(core_system, k, agent)
+
+
+def test_without_a_model_a_put_config_becomes_the_model_whole_with_its_peers(core_system, core_env):
+    """Модель снята (восстановление копии, возврат по снимку): пиры, заведённые после копии, не
+    возвращаются, пиры положенного файла не пропадают."""
+    k = _start(core_system, peers=(P1, P2))
+    first, agent = mk.start(core_env)
+    agent.call("iface.peer_put", iface="awg0", peer=mk.peer(3, "192.0.2.4/32"))
+    first.close()
+    p5 = (mk.key(5), None, "192.0.2.6/32")
+    _put_past(core_system, k, peers=(P2, p5))
+    mk.drop_models(core_system)
+    new, agent = mk.start(core_env)
+    try:
+        img = agent.call("iface.image", iface="awg0")
+        assert (img.priv, img.port, _pubs(img.peers)) == (OTHER_PRIV, 41111, sorted([mk.key(2), mk.key(5)])), img
+        assert agent.call("iface.peer_put", iface="awg0", peer=mk.peer(6, "192.0.2.7/32")) is True
+        text = mk.conf(core_system)
+        assert mk.key(1) not in text and mk.key(3) not in text, "пир прежней модели вернулся в файл"
+        assert set(k.peers("awg0")) == {mk.key(2), mk.key(5), mk.key(6)}
+        _holds_the_file_key(core_system, k, agent)
+    finally:
+        new.close()

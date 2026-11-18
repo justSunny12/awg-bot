@@ -5,7 +5,9 @@
 пользователей>`) — конфиг экземпляра, юнит, запуск; скрипт идемпотентен и
 трогает демон только при изменении конфига или юнита. Свой замок он ждёт до
 минуты, поэтому срок программы — почти весь класс «скрипт», а замок службы хоста перед
-ним ждут секунды: второй вызов получает «занято», а не отказ по сроку.
+ним ждут секунды: второй вызов получает «занято», а не отказ по сроку. Замок службы хоста —
+общий с постановкой записей экземпляра (`records.py`): скрипт проверяет конфиг вместе с
+каталогом записей и перезапускает экземпляр, и чужой ход посреди этого видеть не должен.
 
 Резолвер пользователей (`awg-resolver-setup.sh <режим> [адрес]`) идёт до
 четырёх минут (пакет, рестарт, проверка ответа на адресе) — это задание
@@ -57,17 +59,19 @@ def run_script(host: Host, argv: Sequence[str], how: H, *, env: Mapping[str, str
 
 
 class Setup:
-    def __init__(self, host: Host, jobs: Jobs, scripts: str | None) -> None:
+    def __init__(self, host: Host, jobs: Jobs, scripts: str | None, *, admin_lock: Gate, scale: float = 1.0) -> None:
         """`scripts` — каталог скриптов поставки (с косой чертой на конце); нет —
-        операции отказывают `unavailable{why: scripts}`."""
+        операции отказывают `unavailable{why: scripts}`. `admin_lock` — замок резолвера
+        администратора, общий с постановкой его записей; `scale` — множитель ожидания замка."""
         self._host: Final = host
         self._jobs: Final = jobs
         self._scripts: Final = scripts
-        self._admin: Final = Gate("dns.admin", ADMIN_WAIT_S)
+        self._admin: Final = admin_lock
+        self._admin_wait: Final = ADMIN_WAIT_S * scale
 
     def admin_ensure(self, upstream: Addr4, addr: Addr4) -> Ran[AdminHow]:
         script = self.path(ADMIN_SCRIPT)
-        with self._admin:
+        with self._admin.within(self._admin_wait):
             return run_script(self._host, [script, "install", str(upstream)], "done",
                               env={"ADMIN_ADDR": str(addr), "ADMIN_DIR": ADMIN_DIR}, timeout=ADMIN_S)
 

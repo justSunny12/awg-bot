@@ -13,7 +13,10 @@
 Замок обвязки (`os/applylock.py`) — тот же flock, что берёт скрипт на свой прогон: служба
 хоста держит его сама и зовёт скрипт с `AWG_GW_LOCK_HELD=1`. Ожидание замка и скрипт делят
 бюджет операции — скрипт сам замка не ждёт, и служба хоста не снимает его посреди ожидания
-чужого прогона.
+чужого прогона. Под замком транзакции аплинка идут только её шаги (и короткая правка строк
+юнита); прочие прогоны скрипта — конфиг линка, сопряжение, полная обвязка после него — берут
+свой flock и при идущей транзакции ждут её итога, как прежде ждал сам скрипт: иначе линк
+переподнялся бы посреди пробы аплинка.
 """
 from __future__ import annotations
 
@@ -218,7 +221,7 @@ class GwLink:
         args = ["--apply", f"{self._conf_dir}/{env.get('LINK_IF') or LINK_IF}.conf"]
 
         def work() -> Outcome[None]:
-            with self._lock.brief(JOIN_LOCK_WAIT_S * self._scale):
+            with self._lock.alone(JOIN_LOCK_WAIT_S * self._scale):     # идёт транзакция аплинка — ждём итога
                 how: GwApplyHow = "done"
                 return Outcome(S.plain(self._run(args, env, float(JOIN_FINISH_S - JOIN_LOCK_WAIT_S)), how,
                                        where=GW_SCRIPT))
@@ -302,11 +305,12 @@ class GwLink:
         return env
 
     def _locked(self, run: Callable[[float], Done | None]) -> Done | None:
-        """Прогон под замком обвязки в руках службы хоста; не дождались замка — `busy`."""
+        """Прогон под своим замком обвязки (не под замком транзакции аплинка: идёт она — ждём её
+        итога); не дождались замка — `busy{why: script}`."""
         if self._scripts is None:
             raise ApiError("unavailable", {"why": "scripts"})
         deadline = self._clock() + BEGIN_S * self._scale
-        with self._lock.brief(LOCK_WAIT_S * self._scale):
+        with self._lock.alone(LOCK_WAIT_S * self._scale):
             left = deadline - self._clock()
             if left < SCRIPT_MIN_S * self._scale:
                 raise ApiError("busy", {"why": "script", "seconds": int(LOCK_WAIT_S)})

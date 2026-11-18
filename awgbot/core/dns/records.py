@@ -5,10 +5,16 @@
 зонам которых устройство ищет домены обзора (`b._dns-sd._udp.<зона>`); служба хоста
 проверяет их форму, собирает текст здесь же, пишет файл в каталог записей
 экземпляра, проверяет конфиг экземпляра резолвером (`dnsmasq --test`) и
-перезапускает его — один рестарт на все записи. Не принят или не поднялся —
-прежний файл возвращён (и ещё один рестарт на нём), `failed`. Те же записи — файл
-не трогается: рестарт уронил бы кэш имён. Записей нет — файл снимается. Домен
-обзора `awg.internal` зарезервирован ICANN и апстримом не уходит.
+перезапускает его — один рестарт на все записи; перед рестартом юниты перечитываются, а
+юнит экземпляра включается (выключенный руками после записи снова стартует с системой).
+Не принят или не поднялся — прежний файл возвращён (и ещё один рестарт на нём), `failed`.
+Те же записи — файл не трогается: рестарт уронил бы кэш имён. Записей нет — файл
+снимается. Домен обзора `awg.internal` зарезервирован ICANN и апстримом не уходит.
+
+Замок постановки — один на резолвер администратора: его же берёт установка экземпляра
+(`dns.admin_ensure`, `setup.py`). Скрипт установки проверяет конфиг экземпляра вместе с
+каталогом записей и перезапускает экземпляр; постановка записей посреди его хода увидела бы
+половину чужой правки (или её откат), и два рестарта пошли бы вперемешку.
 
 Постановка ведёт отметку хода (`dns-records.pending` в каталоге состояния службы
 хоста): ставится до записи файла, снимается после рестарта. Файл уже такой, а
@@ -39,9 +45,13 @@ log = logging.getLogger("awgbot.core")
 RESOURCE: Final = "dns.records"
 OWNER: Final = "# awg-bot (сервер AWG): SMB локальных сетей шлюзов для устройств админа."
 READ_MAX: Final = 1 << 20
-# самый длинный путь — проверка, рестарт, is-active, возврат прежнего, рестарт, is-active — строго меньше класса
-TEST_S: Final = timeouts.LOCAL_SCRIPT / 5           # проверка конфига резолвером
-RESTART_S: Final = timeouts.LOCAL_SCRIPT / 5        # рестарт экземпляра
+# самый длинный путь — ожидание замка, проверка, перечитка юнитов, включение, рестарт, is-active, возврат
+# прежнего и снова то же — строго меньше класса «скрипт»: 20 + 20 + 2 × (5 + 5 + 18 + 5) = 106 с
+WAIT_S: Final = 20.0                                # постановка ждёт замок резолвера администратора столько
+TEST_S: Final = timeouts.LOCAL_SCRIPT / 6           # проверка конфига резолвером
+RESTART_S: Final = 18.0                             # рестарт экземпляра
+RELOAD_S: Final = 5.0                               # `daemon-reload`
+ENABLE_S: Final = 5.0                               # `enable` — без перезапуска
 ACTIVE_S: Final = 5.0                               # `is-active` — мгновенный вопрос
 
 _D: Final = BROWSE_DOMAIN.replace(".", r"\.")
@@ -137,23 +147,24 @@ def render(body: Any) -> str:
 
 
 class Records:
-    def __init__(self, host: Host, desired: Desired, *, mark: str | None, conf: str = ADMIN_CONF,
-                 records: str = RECORDS, unit: str = ADMIN_UNIT) -> None:
-        """`mark` — путь хоста отметки хода постановки (`None` — без отметки)."""
+    def __init__(self, host: Host, desired: Desired, *, mark: str | None, lock: Gate, scale: float = 1.0,
+                 conf: str = ADMIN_CONF, records: str = RECORDS, unit: str = ADMIN_UNIT) -> None:
+        """`mark` — путь хоста отметки хода постановки (`None` — без отметки); `lock` — замок
+        резолвера администратора, общий с его установкой; `scale` — множитель ожидания замка."""
         self._host: Final = host
         self._desired: Final = desired
         self._conf: Final = conf
         self._records: Final = records
         self._unit: Final = unit
         self._mark: Final = mark
-        # постановка — до 82 с (проверка, рестарт и рестарт при откате): ожиданию остаётся 30 с класса «скрипт»
-        self._lock: Final = Gate("records", 30.0)
+        self._lock: Final = lock
+        self._wait: Final = WAIT_S * scale
 
     # ── команда ──────────────────────────────────────────────────────────────
     def put(self, services: tuple[SmbService, ...], nets: tuple[Net4, ...], digest: str) -> bool:
         body = body_of(services, nets, digest)
         text = render(body)
-        with self._lock:
+        with self._lock.within(self._wait):
             if not self._host.exists(self._conf):
                 raise ApiError("unavailable", {"why": "admin_dns"})
             held = self._desired.get(RESOURCE)
@@ -251,6 +262,10 @@ class Records:
             self._host.remove(self._mark)
 
     def _restart(self) -> None:
+        # юниты перечитываются, экземпляр включается: его юнит могли переписать или выключить руками;
+        # отказ этих двух шагов рестарт не держит — решает, поднялся ли экземпляр
+        self._host.run(["systemctl", "daemon-reload"], timeout=RELOAD_S, ok=range(256))
+        self._host.run(["systemctl", "enable", self._unit], timeout=ENABLE_S, ok=range(256))
         done = self._host.run(["systemctl", "restart", self._unit], timeout=RESTART_S, ok=range(256))
         if done.code != 0:
             raise _failed("restart", "systemctl", done)

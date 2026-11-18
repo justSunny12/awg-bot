@@ -8,8 +8,10 @@
 
 Модель лежит файлом на интерфейс в каталоге состояния службы хоста (`<state>/iface/`,
 каталог 0700, файл 0600: в нём те же секреты, что в самом конфиге). Нет модели, а конфиг
-есть — она принимается из файла (`of_text`): первая установка, восстановление копии и
-возврат по снимку кладут конфиг мимо службы хоста и снимают модель. Пир не по правилу
+есть — она принимается из файла (`of_text`) целиком, с пирами: первая установка,
+восстановление копии и возврат по снимку кладут конфиг мимо службы хоста и снимают модель.
+Модель есть — секция `[Interface]` файла всё равно истина: разошедшиеся с ней значения
+секции переносятся в модель (`with_head`), пиры модель ведёт сама. Пир не по правилу
 (ключ не по форме, не ровно один `/32` из сетей адресов интерфейса) в модель не идёт.
 """
 from __future__ import annotations
@@ -118,6 +120,23 @@ def of_text(text: str) -> tuple[Model | None, int]:
     return Model(priv, addrs, port, mtu, tuple(opts), tuple(peers)), rejected
 
 
+def same_head(a: Model, b: Model) -> bool:
+    """Секции `[Interface]` двух моделей совпадают (пиры не в счёт)."""
+    return (a.priv, a.addrs, a.port, a.mtu, a.opts) == (b.priv, b.addrs, b.port, b.mtu, b.opts)
+
+
+def with_head(model: Model, head: Model) -> Model:
+    """Модель с секцией `[Interface]` из `head` и своими пирами."""
+    return replace(model, priv=head.priv, addrs=head.addrs, port=head.port, mtu=head.mtu, opts=head.opts)
+
+
+def head_diff(a: Model, b: Model) -> tuple[str, ...]:
+    """Имена разошедшихся значений секции — для журнала, без самих значений (в них ключ)."""
+    names = (("PrivateKey", a.priv != b.priv), ("Address", a.addrs != b.addrs), ("ListenPort", a.port != b.port),
+             ("MTU", a.mtu != b.mtu), ("параметры протокола", a.opts != b.opts))
+    return tuple(name for name, differs in names if differs)
+
+
 def _first_ok(value: str) -> bool:
     try:
         ipaddress.IPv4Interface(value.split("#", 1)[0].split(",")[0].strip())
@@ -206,4 +225,5 @@ def _decode(d: dict[str, Any]) -> Model:
     return Model(str(d["priv"]), addrs, port, mtu, opts, peers)
 
 
-__all__ = ["FORMAT", "Opt", "ModelPeer", "Model", "peer_ip", "of_text", "render", "Store"]
+__all__ = ["FORMAT", "Opt", "ModelPeer", "Model", "peer_ip", "of_text", "same_head", "with_head", "head_diff",
+           "render", "Store"]

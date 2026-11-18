@@ -133,3 +133,46 @@ def test_a_failed_enable_of_the_boot_load_is_not_a_refusal_of_the_put(core_syste
     assert _allow4(nft) == ["203.0.113.7/32"]
     assert _make.load_file(core_system, _make.placed(nft)[-1]) is not None
     assert any("enable" in c.args for c in core_system.calls("systemctl")), "включить загрузку не пытались"
+
+
+def _enables(system):
+    return [c.args for c in system.calls("systemctl") if "enable" in c.args]
+
+
+def test_the_tick_putting_back_a_lost_table_does_not_enable_the_boot_load_again(core_system, core_as, core_tick,
+                                                                                accepted):
+    """Закрепление загрузки — на команде постановки и при первой; возврат принятой сверкой при
+    стоящем файле загрузки службу nftables не включает (как прежде: возврат её не трогал)."""
+    before = len(_enables(core_system))
+    assert before >= 1, "первая постановка не закрепила загрузку"
+    accepted.reboot()
+    core_tick()
+    assert _allow4(accepted) == ["203.0.113.7/32"], "такт не вернул принятую"
+    assert len(_enables(core_system)) == before, "возврат принятой тактом включал службу nftables"
+
+
+def test_the_start_putting_back_a_lost_table_does_not_enable_the_boot_load_again(core_system, core_env, nft):
+    first, agent = _make.restarted(core_env)
+    try:
+        agent.call("fw.host_put", spec=SPEC)
+    finally:
+        first.close()
+    before = len(_enables(core_system))
+    nft.reboot()
+    again, agent = _make.restarted(core_env)
+    try:
+        assert agent.call("fw.host_state").table is True, "старт не вернул принятую"
+        assert len(_enables(core_system)) == before, "возврат принятой на старте включал службу nftables"
+    finally:
+        again.close()
+
+
+def test_the_tick_putting_back_a_table_whose_load_file_is_gone_pins_the_boot_load(core_system, core_as, core_tick,
+                                                                                   accepted):
+    """Файла загрузки не было — возврат принятой и есть первая постановка: загрузка закрепляется."""
+    before = len(_enables(core_system))
+    core_system.remove(_make.load_file(core_system, _make.placed(accepted)[-1]))
+    accepted.reboot()
+    core_tick()
+    assert _allow4(accepted) == ["203.0.113.7/32"], "такт не вернул принятую"
+    assert len(_enables(core_system)) == before + 1, "первая постановка тактом не закрепила загрузку"

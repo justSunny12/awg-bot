@@ -19,6 +19,7 @@ import pytest
 
 from awgbot.core.job.model import WAIT_MAX
 from awgbot.core.link.model import JOIN_FINISH_S, GwEnv, UplinkKeys
+from awgbot.core.os.applylock import ApplyLock
 
 from tests5.core.link import _make as mk
 from tests5.kit.core import outcome
@@ -303,6 +304,82 @@ def test_a_begin_with_a_bad_conf_is_invalid_before_the_lock(scripts, core_as):
                                    uplink_if="awg0", keys=KEYS, wait=5)
     assert err.name == "invalid", err
     assert scripts.calls(mk.GW) == []
+
+
+# ── прогоны скрипта при идущей транзакции аплинка ───────────────────────────
+def _begun(scripts, agent):
+    """Транзакция аплинка начата: замок обвязки у службы хоста до её итога."""
+    scripts.file(mk.UNIT, mk.unit_text(UNIT_ENV))
+    mk.answer(scripts, mk.GW, out="uplink: installed\n", has=["--uplink"])
+    mk.answer(scripts, mk.GW, out="uplink: committed\n", has=["--uplink-commit"])
+    mk.answer(scripts, mk.GW, out="link: syncconf\n", has=["--link-apply"])
+    mk.answer(scripts, mk.GW, out="join: linked\n", has=["--join"])
+    mk.answer(scripts, mk.GW, out="готово\n", has=["--apply"])
+    outcome.assert_ran(agent.call("link.gw_uplink_begin", conf=mk.conf("uplink"), uplink_if="awg0", keys=KEYS,
+                                  wait=5), "ok", how="installed")
+
+
+def _modes(scripts):
+    return [next((a for a in c.args if a.startswith("--")), "") for c in scripts.calls(mk.GW)]
+
+
+@pytest.mark.parametrize("op, kw", [
+    ("link.gw_link_apply", {"conf": mk.conf(), "iface_nets": ()}),
+    ("link.gw_join", {"conf": mk.conf(), "channel_port": None}),
+], ids=["link_apply", "join"])
+def test_a_script_run_during_the_transaction_past_the_lock_wait_is_busy_and_runs_nothing(scripts, core_as,
+                                                                                         core_fast, op, kw):
+    agent = core_as("agent")
+    _begun(scripts, agent)
+    outcome.assert_refusal(agent.refused(op, **kw), "busy", "script")
+    assert _modes(scripts) == ["--uplink"], "прогон пошёл под замком транзакции аплинка"
+    outcome.assert_ran(agent.call("link.gw_uplink_end", uplink_if="awg0", commit=True), "ok", how="committed")
+
+
+@pytest.mark.parametrize("run", ["link_apply", "join_finish"])
+def test_a_script_run_during_the_transaction_waits_for_its_end_and_runs_after_it(scripts, core_as, core_dispatcher,
+                                                                                  monkeypatch, run):
+    agent = core_as("agent")
+    _begun(scripts, agent)
+    waiting = threading.Event()
+    take = ApplyLock._take
+
+    def spy(self, *args, **kwargs):                   # прогон дошёл до flock: ждёт итога транзакции
+        waiting.set()
+        return take(self, *args, **kwargs)
+    monkeypatch.setattr(ApplyLock, "_take", spy)
+    other = CoreCaller(core_dispatcher, "agent")
+    box = {}
+
+    def work():
+        if run == "link_apply":
+            box["ran"] = other.call("link.gw_link_apply", conf=mk.conf(), iface_nets=("192.0.2.0/24",))
+        else:
+            box["job"] = other.call("link.gw_join_finish", channel_port=None, extra=GwEnv()).job
+    t = threading.Thread(target=work)
+    t.start()
+    try:
+        assert waiting.wait(30), "прогон не ждёт замок обвязки — пошёл под замком транзакции"
+        assert _modes(scripts) == ["--uplink"], "прогон пошёл до итога транзакции"
+        outcome.assert_ran(agent.call("link.gw_uplink_end", uplink_if="awg0", commit=True), "ok", how="committed")
+    finally:
+        t.join(60)
+    if run == "link_apply":
+        outcome.assert_ran(box["ran"], "ok", how="syncconf")
+    else:
+        outcome.assert_ran(_finish(agent, box["job"]), "ok", how="done")
+    assert _modes(scripts) == ["--uplink", "--uplink-commit", "--link-apply" if run == "link_apply" else "--apply"]
+    assert scripts.calls(mk.GW)[-1].env.get("AWG_GW_LOCK_HELD") == "1", "свой замок прогона скрипту не назван"
+
+
+def test_the_steps_of_the_transaction_and_a_unit_edit_go_under_its_lock(scripts, core_as):
+    agent = core_as("agent")
+    _begun(scripts, agent)
+    got = agent.call("link.gw_env_put", patch=GwEnv(link_if="awglink2"))
+    assert got.changed is True, "правка юнита между шагами транзакции не прошла под её замком"
+    outcome.assert_ran(agent.call("link.gw_uplink_end", uplink_if="awg0", commit=True), "ok", how="committed")
+    [begin, end] = scripts.calls(mk.GW)
+    assert begin.env.get("AWG_GW_LOCK_HELD") == "1" and end.env.get("AWG_GW_LOCK_HELD") == "1"
 
 
 # ── сопряжение и полная обвязка ──────────────────────────────────────────────

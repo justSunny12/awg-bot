@@ -5,17 +5,23 @@
 Цена ошибки: запись не по форме в файле резолвера — строка dnsmasq от root из присланного
 каналом; два сервиса на один адрес и порт — клиент администратора открывает не ту шару;
 непринятый файл, оставшийся на месте, — резолвер администратора не поднимается, и устройства
-администратора теряют DNS целиком; те же записи с перезапуском на каждом такте — разрывы DNS.
+администратора теряют DNS целиком; те же записи с перезапуском на каждом такте — разрывы DNS;
+юнит экземпляра, выключенный руками и не включённый записью, — после перезагрузки резолвера
+администратора нет; постановка записей посреди установки экземпляра — проверка конфига видит
+половину чужого хода, рестарты идут вперемешку.
 """
 from __future__ import annotations
+
+import threading
 
 import pytest
 
 from awgbot.core.dns.model import SmbService
 
-from tests5.core.dns._make import ADMIN_CONF, ADMIN_UNIT
+from tests5.core.dns._make import ADMIN_CONF, ADMIN_SCRIPT, ADMIN_UNIT
 from tests5.core.route._make import changed_files
 from tests5.kit.core import outcome
+from tests5.kit.core.client import CoreCaller
 
 NAS = SmbService("NASPi5", "naspi5", "10.240.1.10", 445)
 BACKUP = SmbService("Backup", "backup", "10.241.68.20", 445)
@@ -99,3 +105,68 @@ def test_without_the_admin_resolver_instance_it_is_unavailable(core_system, core
     core_system.program("systemctl", out="")
     outcome.assert_refusal(core_as("agent").refused("dns.records_put", services=(NAS,), nets=NETS, digest=DG),
                            "unavailable", "admin_dns")
+
+
+def test_the_records_reload_the_units_and_enable_the_instance_before_its_restart(core_system, core_as, admin):
+    """Юнит экземпляра могли выключить руками: запись включает его снова (без перезапуска
+    `enable`), юниты перечитываются — затем рестарт."""
+    _put(core_as)
+    steps = [c.args for c in core_system.calls("systemctl")]
+    restart = next(i for i, a in enumerate(steps) if "restart" in a)
+    before = steps[:restart]
+    assert any("daemon-reload" in a for a in before), steps
+    assert any("enable" in a and any(ADMIN_UNIT in x for x in a) and "--now" not in a for a in before), steps
+
+
+def _ensure_gated(core_system, core_as):
+    core_system.script(ADMIN_SCRIPT)
+    core_system.program(ADMIN_SCRIPT, gate="install", out="ok\n", install=False)
+    box = {}
+    agent = core_as("agent")
+
+    def run():
+        box["ran"] = agent.call("dns.admin_ensure", upstream="10.8.1.1", addr="10.255.53.53")
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    core_system.wait_started(ADMIN_SCRIPT)
+    return t, box
+
+
+def test_records_while_the_instance_is_being_set_up_are_busy_and_touch_nothing(core_system, core_as,
+                                                                               core_dispatcher, core_fast, admin):
+    files = core_system.tree("/etc")
+    t, box = _ensure_gated(core_system, core_as)
+    try:
+        err = CoreCaller(core_dispatcher, "agent").refused("dns.records_put", services=(NAS,), nets=NETS, digest=DG)
+        outcome.assert_refusal(err, "busy", "lock")
+        assert core_system.tree("/etc") == files and _restarts(core_system) == []
+        assert not any("--test" in c.args for c in core_system.calls("dnsmasq")), "конфиг проверен посреди установки"
+    finally:
+        core_system.open_gate("install")
+        t.join(30)
+    outcome.assert_ran(box["ran"], "ok")
+
+
+def test_a_set_up_of_the_instance_while_records_are_put_is_busy_and_runs_no_script(core_system, core_as,
+                                                                                   core_dispatcher, core_fast,
+                                                                                   admin):
+    core_system.script(ADMIN_SCRIPT)
+    core_system.program(ADMIN_SCRIPT, out="ok\n", install=False)
+    core_system.program("dnsmasq", out="dnsmasq: syntax check OK.\n", gate="test", has=["--test"])
+    agent = core_as("agent")
+    box = {}
+
+    def put():
+        box["put"] = agent.call("dns.records_put", services=(NAS,), nets=NETS, digest=DG)
+    t = threading.Thread(target=put, daemon=True)
+    t.start()
+    core_system.wait_started("dnsmasq")
+    try:
+        err = CoreCaller(core_dispatcher, "agent").refused("dns.admin_ensure", upstream="10.8.1.1",
+                                                           addr="10.255.53.53")
+        outcome.assert_refusal(err, "busy", "lock")
+        assert core_system.calls(ADMIN_SCRIPT) == [], "установка экземпляра пошла посреди постановки записей"
+    finally:
+        core_system.open_gate("test")
+        t.join(30)
+    assert box["put"] is True

@@ -10,7 +10,9 @@
 
 Чем сборка отличается от службы хоста сервера:
 - сокета, классов клиентов и заданий нет: операции зовутся в процессе, ответ — то же
-  значение или тот же `ApiError`, что по сокету;
+  значение или тот же `ApiError`, что по сокету; аргументы проверяются по типам договора
+  тем же кодеком, что у провода, до исполнителя: не по форме — тот же `invalid` (`path`,
+  `why`), что ответил бы провод, и тело его не видит;
 - операция вне перечня `GUEST_OPS` и модули вне сборки (`link`, `zone`, `dns`, `lan`,
   `unit`, `net`, `job`, `update`, `files`) — `denied{why: class}`;
 - принятые образы (`fw.drop`, `route.*`) держатся в памяти процесса гостя (`state=None`)
@@ -26,14 +28,16 @@
 """
 from __future__ import annotations
 
+import inspect
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Final, Literal, Mapping, NoReturn, Protocol, Sequence, cast
+from typing import Any, Callable, Final, Literal, Mapping, NoReturn, Protocol, Sequence, cast
 
 from awgbot.core.fw import api as fw_api
 from awgbot.core.host import api as host_api
 from awgbot.core.iface import api as iface_api
 from awgbot.core.route import api as route_api
+from awgbot.proto.codec import MethodCodec
 from awgbot.proto.errors import ApiError
 from awgbot.proto.ops import ops_of
 
@@ -109,17 +113,44 @@ def build(runner: ZoneRunner, *, conf_dir: str, state: Path | None, dnsmasq_conf
 
 
 class _Only:
-    """Исполнитель модуля в сборке зоны: операции из `GUEST_OPS` — как есть, прочие
-    операции договора — `denied{why: class}`, как у клиента, которому класс их не открыл."""
+    """Исполнитель модуля в сборке зоны: операции из `GUEST_OPS` — с проверкой аргументов по
+    сигнатуре договора, как у провода, прочие операции договора — `denied{why: class}`, как у
+    клиента, которому класс их не открыл."""
 
     def __init__(self, impl: object, api: type, module: str) -> None:
         self._impl = impl
-        self._closed = frozenset(ops_of(api, module)) - GUEST_OPS[module]
+        ops = ops_of(api, module)
+        self._closed = frozenset(ops) - GUEST_OPS[module]
+        self._open = {name: _Checked(impl, name, ops[name], module) for name in GUEST_OPS[module]}
 
     def __getattr__(self, name: str) -> object:
         if name in self._closed:
             return _denied
-        return getattr(self._impl, name)
+        found = self._open.get(name)
+        return found if found is not None else getattr(self._impl, name)
+
+
+class _Checked:
+    """Операция гостя: аргументы — по типам договора (кодек провода, сторона клиента), затем
+    исполнитель с теми же значениями. Провод отверг бы аргумент не по форме ещё у клиента;
+    в процессе гостя провода нет, и без этой проверки значение дошло бы до тела."""
+
+    def __init__(self, impl: object, name: str, fn: Callable[..., Any], module: str) -> None:
+        self._impl = impl
+        self._name = name
+        self._codec = MethodCodec(fn, owner=module)
+        self._names = tuple(p for p in inspect.signature(fn).parameters if p != "self")
+
+    def __call__(self, *args: object, **kwargs: object) -> Any:
+        if len(args) > len(self._names):
+            raise TypeError(f"{self._codec.label}: лишние аргументы")
+        named = dict(zip(self._names, args))
+        if named.keys() & kwargs.keys():
+            raise TypeError(f"{self._codec.label}: аргумент назван дважды")
+        named.update(kwargs)
+        self._codec.encode_params(named)          # не по форме — `invalid{path, why}`, как у провода
+        run: Callable[..., Any] = getattr(self._impl, self._name)
+        return run(**named)
 
 
 def _denied(*_args: object, **_kwargs: object) -> NoReturn:

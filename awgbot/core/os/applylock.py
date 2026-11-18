@@ -8,13 +8,24 @@
 говорил скрипту `AWG_GW_LOCK_HELD=1`; скрипт исполняет служба хоста — значит и замок
 у него: `hold()` берёт его на транзакцию, `release()` отпускает; обрыв агента
 посреди транзакции не оставляет замок навсегда — предельный срок удержания
-(`HOLD_MAX_S`) отпускает его с записью в журнал. Короткая правка юнита
-(`with lock.brief(wait)`) берёт замок на себя, если он не в руках идущей
-транзакции этой же службы хоста; идёт своя транзакция — действие идёт под её замком.
-`release()` при идущих таких действиях их не ждёт (итог транзакции обязан
+(`HOLD_MAX_S`) отпускает его с записью в журнал.
+
+Три вида удержания:
+- транзакция (`hold`/`release`) — замок на все её шаги;
+- короткая правка строк юнита (`with lock.brief(wait)`) — берёт замок на себя, а идёт
+  своя транзакция (или начинается и успела взять его, пока правка ждала) — правка идёт
+  под её замком: ключи признания в юнит кладёт сама транзакция, и правка юнита агентом
+  между её шагами — та же правка того же файла;
+- прогон скрипта обвязки вне транзакции (`with lock.alone(wait)`: конфиг линка,
+  сопряжение, полная обвязка после него) — только свой flock: идущая транзакция его
+  держит, и прогон ждёт её конца, как прежде ждал сам скрипт (`flock -w`). Под замком
+  транзакции такой прогон не идёт: он переподнял бы линк посреди пробы аплинка.
+
+`release()` при идущих коротких правках их не ждёт (итог транзакции обязан
 уложиться в срок операции) и flock под ними не снимает: замок переходит к
-ним, файл закрывает последнее. Файл замка — 0600: скрипт обвязки берёт тот же
-flock от root, чужому пользователю хоста он не открыт.
+ним, файл закрывает последняя. Ожидание flock транзакцией внутренний замок объекта
+не держит: короткая правка соседнего потока ждёт не дольше своего срока. Файл замка —
+0600: скрипт обвязки берёт тот же flock от root, чужому пользователю хоста он не открыт.
 """
 from __future__ import annotations
 
@@ -37,6 +48,7 @@ PATH: Final = "/run/awg-gw-apply.lock"
 # проба рукопожатия у агента; итог — скрипт до `UPLINK_S` (90 с) и строки юнита. Это минуты, предел —
 # с кратным запасом: он для агента, оборвавшегося посреди транзакции, а не для медленной транзакции
 HOLD_MAX_S: Final = 900.0
+POLL_S: Final = 1.0                        # шаг повторной попытки flock, пока его держит другой
 
 
 class ApplyLock:
@@ -47,6 +59,7 @@ class ApplyLock:
         self._idle: Final = threading.Condition(self._guard)
         self._borrowed = 0                         # коротких действий под замком идущей транзакции
         self._leaving = False                      # транзакция кончилась, замок доживает у коротких действий
+        self._taking = False                       # транзакция ждёт flock (внутренний замок при этом свободен)
         self._local: Final = threading.local()     # вложенный brief того же потока замок второй раз не берёт
         self._fd: int | None = None
         self._since = 0.0
@@ -59,19 +72,30 @@ class ApplyLock:
 
     def hold(self, wait: float) -> None:
         """Взять замок на транзакцию; не дождались за `wait` с — `busy`;
-        транзакция уже идёт — `busy{why: ours}`. Замок прежней транзакции
+        транзакция уже идёт или начинается — `busy{why: ours}`. Замок прежней транзакции
         доживает у коротких действий — ждём их в счёт того же `wait`."""
         deadline = self._clock() + max(0.0, wait)
         with self._guard:
-            if self._fd is not None and not self._leaving:
+            if (self._fd is not None and not self._leaving) or self._taking:
                 raise ApiError("busy", {"why": "ours"})
-            if not self._idle.wait_for(lambda: self._fd is None, timeout=max(0.0, wait)):
+            if not self._idle.wait_for(lambda: self._fd is None, timeout=max(0.0, wait)) or self._taking:
                 raise ApiError("busy", {"why": "ours"})
-            self._fd = self._take(max(0.0, deadline - self._clock()))
+            self._taking = True
+        try:
+            fd = self._take(max(0.0, deadline - self._clock()))   # flock ждём без внутреннего замка
+        except BaseException:
+            with self._guard:
+                self._taking = False
+                self._idle.notify_all()
+            raise
+        with self._guard:
+            self._taking = False
+            self._fd = fd
             self._since = self._clock()
             self._timer = threading.Timer(HOLD_MAX_S, self._expire)
             self._timer.daemon = True
             self._timer.start()
+            self._idle.notify_all()
 
     def release(self) -> bool:
         """Отпустить замок транзакции; не держали — False. Под замком ещё идут
@@ -83,6 +107,7 @@ class ApplyLock:
                 self._leaving = True
                 return True
             self._drop()
+            self._idle.notify_all()
             return True
 
     @contextmanager
@@ -93,33 +118,55 @@ class ApplyLock:
             yield
             return
         with self._guard:
-            ours = self._fd is not None
-            if ours:
-                self._borrowed += 1
+            ours = self._borrow()
         self._local.depth = 1
         try:
-            yield from self._brief(ours, wait)
-        finally:
-            self._local.depth = 0
-
-    def _brief(self, ours: bool, wait: float) -> Iterator[None]:
-        if ours:                                   # не под _guard: hold/release соседних вызовов не ждут действие
+            if ours:
+                yield from self._under_txn()
+                return
+            fd = self._take(wait, borrow=True)
+            if fd is None:                         # пока ждали, замок взяла своя транзакция — под ней
+                yield from self._under_txn()
+                return
             try:
                 yield
             finally:
-                with self._guard:
-                    self._borrowed -= 1
-                    if self._leaving and self._borrowed == 0:
-                        self._drop()               # транзакция кончилась раньше: замок доживал у нас
-                    self._idle.notify_all()
-            return
+                os.close(fd)
+        finally:
+            self._local.depth = 0
+
+    @contextmanager
+    def alone(self, wait: float) -> Iterator[None]:
+        """Замок на прогон скрипта обвязки вне транзакции: только свой flock. Идёт
+        транзакция — ждём её конца в счёт `wait`; не дождались — `busy{why: script}`."""
         fd = self._take(wait)
+        if fd is None:                             # без `borrow` не бывает
+            raise ApiError("busy", {"why": "script", "seconds": int(wait)})
         try:
             yield
         finally:
             os.close(fd)
 
-    def _take(self, wait: float) -> int:
+    def _borrow(self) -> bool:
+        """Под `_guard`: замок у идущей транзакции — действие идёт под ним (счёт коротких)."""
+        if self._fd is None:
+            return False
+        self._borrowed += 1
+        return True
+
+    def _under_txn(self) -> Iterator[None]:
+        try:                                       # не под _guard: hold/release соседних вызовов не ждут действие
+            yield
+        finally:
+            with self._guard:
+                self._borrowed -= 1
+                if self._leaving and self._borrowed == 0:
+                    self._drop()                   # транзакция кончилась раньше: замок доживал у нас
+                self._idle.notify_all()
+
+    def _take(self, wait: float, *, borrow: bool = False) -> int | None:
+        """Свой flock за `wait` с; не дождались — `busy{why: script}`. `borrow` — пока ждём,
+        замок взяла своя транзакция: действие пойдёт под ней (`None`, счёт коротких уже учтён)."""
         try:
             fd = os.open(self._path, os.O_WRONLY | os.O_CREAT, 0o600)
         except OSError as e:
@@ -134,10 +181,15 @@ class ApplyLock:
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 return fd
             except BlockingIOError:
+                if borrow:
+                    with self._guard:
+                        if self._borrow():
+                            os.close(fd)
+                            return None
                 if self._clock() >= deadline:
                     os.close(fd)
                     raise ApiError("busy", {"why": "script", "seconds": int(wait)}) from None
-                time.sleep(min(1.0, max(0.05, deadline - self._clock())))
+                time.sleep(min(POLL_S, max(0.05, deadline - self._clock())))
 
     def _drop(self) -> None:
         if self._timer is not None:

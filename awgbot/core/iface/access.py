@@ -8,6 +8,17 @@
 моделью (`store.py`): операции читают и правят модель, файл собирается из неё целиком.
 Прочие — линки, аплинк шлюза (у службы хоста шлюза моделей нет вовсе), клоны зоны — файлом,
 как прежде: правка пиров переписывает файл, строки вне правки живут.
+
+Секция `[Interface]` файла интерфейса сервера — истина, модель ведёт перечень пиров: файл
+кладут мимо службы хоста (восстановление копии, возврат по снимку данных, перенос на новый
+хост — со старым ключом и портом), и ключ модели, вписанный поверх при первой же записи,
+отрезал бы всех пользователей. Поэтому каждое чтение модели сверяет с ней секцию файла
+(закрытый ключ, строки `Address`, порт, MTU, параметры протокола): разошлась — значения
+файла переносятся в модель, файл не переписывается. Перенос — под замком интерфейса:
+своя запись (модель, затем файл) посреди него выглядела бы такой же разницей. Замок занят
+чужой правкой — чтение отвечает моделью как есть, перенос сделает следующее. Секция без
+ключа или первой `Address` по форме в модель не переносится (модель держит последнюю
+годную; файл пересоберёт ближайшая запись).
 """
 from __future__ import annotations
 
@@ -107,12 +118,14 @@ class Confs:
     def model(self, iface: str) -> store.Model | None:
         """Модель интерфейса сервера; не интерфейс сервера (линк, шлюз, зона) или ни модели,
         ни конфига — `None`. Модели нет, а конфиг есть — принимается из файла; не принять —
-        `failed{why: read, path}` (файл не трогается, приём — на следующей операции)."""
+        `failed{why: read, path}` (файл не трогается, приём — на следующей операции). Модель
+        есть, а секция `[Interface]` файла с ней разошлась — значения секции переносятся в
+        модель (шапка)."""
         if self.models is None or not self.modelled(iface):
             return None
         got = self.models.load(iface)
         if got is not None:
-            return got
+            return self._follow(iface, got)
         with self._accept:
             got = self.models.load(iface)
             if got is not None:
@@ -130,6 +143,33 @@ class Confs:
             log.info("интерфейс %s: модель принята из конфига (пиров %d)", iface, len(got.peers))
             return got
 
+    def _follow(self, iface: str, model: store.Model) -> store.Model:
+        """Секция `[Interface]` файла — в модель, если разошлась с ней (шапка)."""
+        assert self.models is not None
+        found = self._head_of_file(iface)
+        if found is None or store.same_head(found, model):
+            return model
+        with self.lock(iface).idle() as free:
+            if not free:
+                return model                          # идёт правка интерфейса: перенос — на следующем чтении
+            model = self.models.load(iface) or model
+            found = self._head_of_file(iface)
+            if found is None or store.same_head(found, model):
+                return model
+            moved = store.with_head(model, found)
+            self.models.save(iface, moved)
+            log.warning("интерфейс %s: секция [Interface] конфига правлена мимо службы хоста — модель приняла "
+                        "её значения (%s)", iface, ", ".join(store.head_diff(model, found)))
+            return moved
+
+    def _head_of_file(self, iface: str) -> store.Model | None:
+        """Секция `[Interface]` файла как модель (пиры не в счёт); файла нет или секция не
+        годится в модель — `None`."""
+        raw = self.raw(iface)
+        if raw is None:
+            return None
+        return store.of_text(raw.decode("utf-8", "surrogateescape"))[0]
+
     def known(self, iface: str) -> bool:
         """Интерфейс есть: конфиг на диске или модель интерфейса сервера."""
         if self.host.exists(self.path(iface)):
@@ -144,7 +184,9 @@ class Confs:
             if held is None:
                 if not self.known(iface):
                     raise invalid("iface", "unknown")
-                held = self._locks[iface] = Gate("iface", LOCK_WAIT_S * self.scale)
+                # повторный вход того же потока: правка, держащая замок, читает модель, а чтение
+                # модели само берёт замок на перенос секции файла
+                held = self._locks[iface] = Gate("iface", LOCK_WAIT_S * self.scale, again=True)
             return held
 
     # ── ядро ────────────────────────────────────────────────────────────────

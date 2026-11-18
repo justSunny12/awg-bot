@@ -183,7 +183,9 @@ class Api(Protocol):
         собирает служба хоста, скрипт сверяет его вторым рубежом и ставит: без изменений,
         без перезапуска (`syncconf`) или перезапуском. `extra` — параметры обвязки сверх
         юнита (при сопряжении юнита ещё нет). Отказы исполнителя: `conf_rejected`,
-        `syncconf`, `link_down`. Замок обвязки занят — `busy{why: script}`."""
+        `syncconf`, `link_down`. Идёт транзакция аплинка — прогон ждёт её итога и идёт после
+        него; замок обвязки (транзакцией или чужим прогоном) занят дольше срока ожидания —
+        `busy{why: script}`."""
 
     @act(time="script")
     def gw_uplink_begin(self, conf: Conf, uplink_if: IfName, keys: UplinkKeys,
@@ -207,13 +209,16 @@ class Api(Protocol):
     @act(time="script")
     def gw_join(self, conf: Conf, channel_port: Port | None) -> Ran[GwJoinHow]:
         """Линк по токену подключения с карантином. Отказы исполнителя: `conf_rejected`,
-        `tool_missing`, `quarantine_rejected`, `link_down`."""
+        `tool_missing`, `quarantine_rejected`, `link_down`. Замок обвязки — как у
+        `gw_link_apply`: идущая транзакция аплинка — ждёт её итога; не дождались —
+        `busy{why: script}`."""
 
     @act
     def gw_join_finish(self, channel_port: Port | None, extra: GwEnv) -> Started:
         """Полная обвязка после сопряжения — заданием `gwjoin` (на свежем хосте ставит
         пакеты; до `JOIN_FINISH_S`): исход — `job.wait`, `Ran[GwApplyHow]`, отказы
-        исполнителя — как у `gw_reassert`. Идёт такое же — `busy{why: job}`."""
+        исполнителя — как у `gw_reassert`. Идёт такое же — `busy{why: job}`. Идущую
+        транзакцию аплинка задание ждёт до её итога."""
 
     @act(time="script")
     def gw_reassert(self) -> Ran[GwApplyHow]:

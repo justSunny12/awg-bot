@@ -151,3 +151,28 @@ def test_a_time_scale_outside_zero_to_one_does_not_build(core_system, core_zone,
     """Множитель сроков гостя — тот же, что у службы хоста сервера: больше нуля и не больше одного."""
     with pytest.raises(ValueError):
         assembly.guest_host(core_system, core_zone, scale=scale)
+
+
+# ── аргументы не по форме ────────────────────────────────────────────────────
+@pytest.mark.parametrize("module, name, kwargs, path", [
+    ("iface", "params", {"iface": "../awg0"}, "$.iface"),
+    ("iface", "peer_put", {"iface": "awg0", "peer": "not-a-peer"}, "$.peer"),
+    ("route", "ping", {"addr": "198.51.100.300", "count": 1, "timeout": 1}, "$.addr"),
+    ("route", "ping", {"addr": "198.51.100.1", "count": 99, "timeout": 1}, "$.count"),
+    ("fw", "drop_put", {"addrs": ("198.51.100.1/24",), "gen": 1}, "$.addrs[0]"),
+], ids=["iface-name", "iface-peer-type", "route-addr", "route-count-limit", "fw-addr"])
+def test_an_argument_out_of_shape_is_invalid_like_the_wire_and_reaches_no_body(core_system, core_guest, module,
+                                                                               name, kwargs, path):
+    """Провода у гостя нет: аргумент не по типам договора отвечает тем же `invalid`, что ответил
+    бы провод, — до тела и до программ зоны."""
+    with pytest.raises(ApiError) as e:
+        getattr(getattr(core_guest, module), name)(**kwargs)
+    assert e.value.name == "invalid" and e.value.data.get("path") == path, e.value
+    assert e.value.data.get("why") in ("shape", "type", "above_max"), e.value
+    assert core_system.calls() == [], f"{module}.{name} с аргументом не по форме запустил программы зоны"
+
+
+def test_a_positional_argument_is_checked_the_same(core_guest):
+    with pytest.raises(ApiError) as e:
+        core_guest.iface.params("../awg0")
+    outcome.assert_refusal(e.value, "invalid", "shape")

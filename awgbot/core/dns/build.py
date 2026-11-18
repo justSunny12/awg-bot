@@ -7,7 +7,8 @@
 постановки записей; `paths.dnsmasq_unit` — служба резолвера пользователей). Шаги жизни:
 `settle` — таблица перехвата, если ей положено стоять, а её нет (генератор идёт до
 минуты — после открытия сокета); `check` — то же тактом и возврат файла записей.
-В сборку гостевой зоны модуль не входит.
+Установка резолвера администратора и постановка его записей идут под одним замком;
+ожидание замка — в множителе сроков `base.scale`. В сборку гостевой зоны модуль не входит.
 """
 from __future__ import annotations
 
@@ -18,11 +19,14 @@ from awgbot.core.dns.records import Records
 from awgbot.core.dns.setup import Setup
 from awgbot.core.dns.state import Resolvers
 from awgbot.core.os.base import Base, Built
+from awgbot.core.os.gate import Gate
 
 
 def build(base: Base) -> Built:
     p = base.paths
     mark = None if p.state is None else f"{str(p.state).rstrip('/')}/{RECORDS_MARK}"
-    dns = Dns(base.host, setup=Setup(base.host, base.jobs, p.scripts), records=Records(base.host, base.desired, mark=mark),
+    admin = Gate("dns.admin")                    # ожидание называет каждый ход сам (`within`)
+    dns = Dns(base.host, setup=Setup(base.host, base.jobs, p.scripts, admin_lock=admin, scale=base.scale),
+              records=Records(base.host, base.desired, mark=mark, lock=admin, scale=base.scale),
               resolvers=Resolvers(base.host, users_unit=p.dnsmasq_unit))
     return Built("dns", api.Api, dns, settle=dns.settle, check=dns.check)
