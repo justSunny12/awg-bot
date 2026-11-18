@@ -1,23 +1,26 @@
-"""_rf.py — учёт трафика через шлюзы: дельты по счётчикам таблицы учёта в
-месяц устройства и в итог сервера, ошибка учёта.
+"""_rf.py — учёт трафика через шлюзы: дельты по счётчикам таблицы учёта в месяц устройства и в итог
+сервера, состав таблицы, отказ учёта.
 
-Показания таблицы только читаются, никогда не сбрасываются: дельты считаются
-по базам и поколению «номер загрузки:handle таблицы» — перезагрузка или
-`flush ruleset` обнуляют счётчики, и всё текущее значение идёт в дельту.
+Показания таблицы только читаются, никогда не сбрасываются: дельты считаются по базам и поколению
+«номер загрузки:handle таблицы» — перезагрузка или `flush ruleset` обнуляют счётчики, и всё текущее
+значение идёт в дельту (`model.delta`). Имена счётчиков устройства — `d<номер>_up`/`d<номер>_dn`;
+устройство без читаемого адреса в состав не идёт (элемент карты «пустота → счётчик» ядро отвергло бы,
+и учёт встал бы целиком).
 """
 from __future__ import annotations
 
+import ipaddress
 import logging
-from typing import TYPE_CHECKING, Final
+from typing import Final, Sequence
 
-from awgbot.agent.traffic.model import delta
+from awgbot.agent.devices.model import Wire
+from awgbot.agent.kernel.host import HostRefusal
+from awgbot.agent.traffic.model import RfFault, RfFaultCode, delta
 from awgbot.agent.traffic.store import Store
-from awgbot.core.fw.model import ACCT_DN, ACCT_UP
+from awgbot.core.fw.model import ACCT_DEVICES, ACCT_DN, ACCT_UP, AcctDevice, AcctImage
+from awgbot.proto.types import Addr4, Net4, sys_text
 
-if TYPE_CHECKING:
-    from awgbot.agent.traffic.ops import Ports, RfState
-
-# прежнее имя журнала: строки об учёте ищут по нему
+# прежнее имя журнала и прежние начала строк: строки об учёте ищут по ним
 log = logging.getLogger("awgbot.services")
 
 GEN: Final = "rf_acct_gen"
@@ -25,63 +28,129 @@ ERROR: Final = "rf_acct_error"
 MONTH_RX: Final = "rf_month_rx"
 MONTH_TX: Final = "rf_month_tx"
 TOTAL_SAMPLE: Final = "rf_total_sample"
+_CODES: Final[frozenset[RfFaultCode]] = frozenset({"read", "apply"})
+
+
+def names(device: int) -> tuple[str, str]:
+    """Имена счётчиков устройства в таблице учёта: (↑, ↓)."""
+    return f"d{int(device)}_up", f"d{int(device)}_dn"
 
 
 def month_total(store: Store) -> tuple[int, int]:
     """Итог сервера за месяц (↑, ↓) — из состояния."""
-    return int(store.state_get(MONTH_RX) or 0), int(store.state_get(MONTH_TX) or 0)
+    return _int(store.state(MONTH_RX)), _int(store.state(MONTH_TX))
 
 
-def error(store: Store) -> str:
-    return store.state_get(ERROR) or ""
+def _int(raw: str | None) -> int:
+    try:
+        return max(0, int(raw or 0))
+    except ValueError:
+        return 0
 
 
-def accumulate(store: Store, ports: "Ports", st: "RfState", at: str) -> None:
-    """Дельты счётчиков таблицы → месяц (в транзакции опроса)."""
-    gen = f"{ports.host.boot_id()}:{int(st.handle)}"
-    prev_gen = store.state_get(GEN) or ""
-    # итог сервера
-    cur_up = int(st.counters.get(ACCT_UP, 0))
-    cur_dn = int(st.counters.get(ACCT_DN, 0))
-    raw = (store.state_get(TOTAL_SAMPLE) or "").split()
+# ── отказ учёта ──────────────────────────────────────────────────────────────
+
+def fault_of(code: RfFaultCode, refusal: HostRefusal | None = None, detail: str = "") -> RfFault:
+    """Отказ учёта: код и обрезанный текст службы хоста (её код причины и текст системы)."""
+    said = " ".join(w for w in ((refusal.why, refusal.detail) if refusal is not None else (detail,)) if w)
+    return RfFault(code=code, detail=sys_text(said))
+
+
+def fault(store: Store) -> RfFault | None:
+    """Почему учёт не идёт — из состояния: «код текст»; пусто — идёт."""
+    raw = store.state(ERROR) or ""
+    code, _, detail = raw.partition(" ")
+    if code not in _CODES:
+        return None
+    return RfFault(code="read" if code == "read" else "apply", detail=sys_text(detail))
+
+
+def note(store: Store, got: RfFault | None) -> None:
+    """Отказ — в состояние для экрана; строка журнала — на смену состояния учёта."""
+    raw = "" if got is None else f"{got.code} {got.detail}".strip()
+    if not store.state_put(ERROR, raw):
+        return
+    if got is not None:
+        log.warning("учёт РФ-трафика: не идёт — %s", raw)
+    else:
+        log.info("учёт РФ-трафика: идёт")
+
+
+# ── дельты ───────────────────────────────────────────────────────────────────
+
+def accumulate(store: Store, image: AcctImage, boot: str, devices: Sequence[Wire],
+               at: str) -> dict[int, tuple[int, int]]:
+    """Дельты показаний таблицы → итог сервера и месяц устройств (в транзакции опроса). Ответ —
+    приросты устройств {номер: (↑, ↓)}."""
+    gen = f"{boot}:{int(image.handle)}"
+    prev_gen = store.state(GEN) or ""
+    cur_up, cur_dn = int(image.counters.get(ACCT_UP, 0)), int(image.counters.get(ACCT_DN, 0))
+    raw = (store.state(TOTAL_SAMPLE) or "").split()
     prev_up, prev_dn = ((int(raw[0]), int(raw[1])) if len(raw) == 2 and all(x.isdigit() for x in raw)
                         else (None, None))
-    d_up = delta(prev_gen, gen, prev_up, cur_up)
-    d_dn = delta(prev_gen, gen, prev_dn, cur_dn)
+    d_up, d_dn = delta(prev_gen, gen, prev_up, cur_up), delta(prev_gen, gen, prev_dn, cur_dn)
     if d_up or d_dn:
-        store.state_put(MONTH_RX, str(int(store.state_get(MONTH_RX) or 0) + d_up))
-        store.state_put(MONTH_TX, str(int(store.state_get(MONTH_TX) or 0) + d_dn))
+        rx, tx = month_total(store)
+        store.state_put(MONTH_RX, str(rx + d_up))
+        store.state_put(MONTH_TX, str(tx + d_dn))
     if (prev_up, prev_dn) != (cur_up, cur_dn):
         store.state_put(TOTAL_SAMPLE, f"{cur_up} {cur_dn}")
-    # устройства
     samples = store.rf_samples()
-    deltas: list[tuple[int, int, int]] = []
+    grown: dict[int, tuple[int, int]] = {}
     bases: list[tuple[int, int, int]] = []
-    for dev_id, _addr in ports.devices.rf_devices():
-        up_name, dn_name = ports.host.rf_names(dev_id)
-        if up_name not in st.counters and dn_name not in st.counters:
+    for w in devices:
+        up_name, dn_name = names(w.device)
+        if up_name not in image.counters and dn_name not in image.counters:
             continue                                     # счётчиков ещё нет — ждём постановки таблицы
-        cu, cd = int(st.counters.get(up_name, 0)), int(st.counters.get(dn_name, 0))
-        s = samples.get(dev_id)
+        cu, cd = int(image.counters.get(up_name, 0)), int(image.counters.get(dn_name, 0))
+        s = samples.get(int(w.device))
         pu, pd = (s[0], s[1]) if s else (None, None)
         du, dd = delta(prev_gen, gen, pu, cu), delta(prev_gen, gen, pd, cd)
         if du or dd:
-            deltas.append((dev_id, du, dd))
+            grown[int(w.device)] = (du, dd)
         if s is None or (pu, pd) != (cu, cd):
-            bases.append((dev_id, cu, cd))
-    store.rf_add(deltas)
+            bases.append((int(w.device), cu, cd))
+    store.rf_add([(d, du, dd) for d, (du, dd) in grown.items()])
     store.rf_samples_put(bases, at)
     if prev_gen != gen:
         store.state_put(GEN, gen)
+    return grown
 
 
-def note_error(store: Store, err: str) -> None:
-    """Одна строка журнала на смену состояния учёта, значение — в состояние для панели."""
-    err = " ".join((err or "").split())[:200]
-    if err == error(store):
-        return
-    store.state_put(ERROR, err)
-    if err:
-        log.warning("учёт РФ-трафика: не идёт — %s", err)
-    else:
-        log.info("учёт РФ-трафика: идёт")
+# ── состав ───────────────────────────────────────────────────────────────────
+
+def counted(wire: Sequence[Wire]) -> list[Wire]:
+    """Записи со своими счётчиками: все, кроме устройств в слотах шлюзов (их вторая запись пары
+    несёт тот же признак)."""
+    return [w for w in wire if not w.gateway]
+
+
+def members(wire: Sequence[Wire]) -> tuple[AcctDevice, ...]:
+    """Устройства состава с читаемым адресом. Больше предела таблицы — `ValueError`."""
+    out: list[AcctDevice] = []
+    for w in counted(wire):
+        try:
+            addr = str(ipaddress.IPv4Address(str(w.address).strip().split("/")[0]))
+        except ValueError:
+            continue
+        out.append(AcctDevice(int(w.device), Addr4(addr)))
+    if len(out) > ACCT_DEVICES:
+        raise ValueError(f"devices {len(out)} > {ACCT_DEVICES}")
+    return tuple(out)
+
+
+def subnets(raw: Sequence[Net4]) -> tuple[Net4, ...]:
+    """Подсети пользователей в каноне, без повторов, в прежнем порядке."""
+    out: list[Net4] = []
+    for n in raw:
+        try:
+            canon = Net4(str(ipaddress.IPv4Network(str(n).strip(), strict=False)))
+        except ValueError:
+            continue
+        if canon not in out:
+            out.append(canon)
+    return tuple(out)
+
+
+__all__ = ["ERROR", "GEN", "MONTH_RX", "MONTH_TX", "TOTAL_SAMPLE", "accumulate", "counted", "fault", "fault_of",
+           "members", "month_total", "names", "note", "subnets"]

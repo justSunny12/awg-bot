@@ -1,350 +1,169 @@
-"""ops.py — исполнение договора модуля traffic.
+"""ops.py — исполнитель договора модуля traffic.
 
-Модуль считает и решает; что ему нужно от хоста и соседей, приходит портами
-от сборки: пиры ядра и таблица учёта трафика через шлюзы (`Host`), устройства
-(`Devices`), окно переезда (`Migration`), линки шлюзов (`Links`), профили
-(`Profiles`), причины блокировки (`Blocks`), журнал пары (`Journal` хранилища),
-настройки (`Conf`). Соседи ещё не переехали — порт исполняет прежний слой;
-переедут — порт заменит их договор строкой сборки.
-
-Отказ хоста при чтении — не «нет»: дамп интерфейса не прочитан — его пиры
-ждут следующего такта; таблица учёта не прочитана — базы её дельт не трогаются.
-
-О словах такта пределов, месячного сброса и правки предела профиля модуль говорит
-людям сам (`_say`) — событиями после записи; кому из людей сказать, отвечает порт
-`People` сборки.
+Модуль считает и решает; закрытие доступа — у модуля блокировок (`blocks.device_put`, `profile_put`),
+состав линков учёта — порт `Links`, журнал пары — порт `Replica`. Отказ хоста при чтении — не «нет»:
+интерфейс не прочитан — его пиры ждут следующего такта; таблица учёта не прочитана — базы её дельт не
+трогаются. Публичных методов вне `Api` нет; исполнения портов нижних (`serves.py`) зовут закрытые
+`_device_leaving`, `_profile_leaving`.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
-from datetime import datetime
-from typing import Callable, Final, Mapping, Protocol
+from typing import Final
 
-from awgbot.agent.access.model import DeviceId, ProfileId
-from awgbot.agent.blocks.model import Reason
-from awgbot.agent.kernel.clock import STORE_TZ, Clock
-from awgbot.agent.kernel.db import Kernel
-from awgbot.agent.kernel.events import Emitter
-from awgbot.agent.traffic import _bonus, _limits, _poll, _reset, _rf, _say
-from awgbot.agent.traffic.model import (BONUS, NO_DEVICE, NO_PROFILE, Bonus, BonusText, DeviceUsage, Flow, LimitSet,
-                                        LimitsReport, Online, PollReport, ProfileMonth, ResetReport, RfOf, RfShown,
-                                        Total, Usage, Ym)
-from awgbot.agent.traffic.store import Counters, Journal, Store
-from awgbot.agent.users.api import People
+from awgbot.agent.access.model import DeviceId, DeviceSet, ProfileId
+from awgbot.agent.traffic import _bonus, _limits, _poll, _reset, _view
+from awgbot.agent.traffic._ctx import Ctx
+from awgbot.agent.traffic.model import (BONUS, BONUS_SETTING, Bonus, BonusText, Deltas, DeltasApplied, DeviceUsage,
+                                        Handshake, LimitSet, Live, Online, Polled, ProfileMonth, RfOf, RfShown, Total,
+                                        Usage, Ym)
+from awgbot.agent.users.model import Leaving, ProfileSet
 from awgbot.proto.errors import ApiError
-from awgbot.proto.types import Bytes, Moment
-
-
-# ── порты ────────────────────────────────────────────────────────────────────
-
-@dataclass(frozen=True)
-class Peer:
-    """Пир ядра одним дампом: счётчики туннеля, рукопожатие (unix), зонд ли он
-    кворума резерва (зонд — не устройство: в онлайн не идёт)."""
-    public_key: str
-    rx: int
-    tx: int
-    last_handshake: int | None
-    probe: bool
-
-
-class RfState(Protocol):
-    """Снимок таблицы учёта трафика через шлюзы: поколение таблицы и счётчики по именам."""
-
-    @property
-    def handle(self) -> int: ...
-
-    @property
-    def counters(self) -> Mapping[str, int]: ...
-
-
-class Host(Protocol):
-    def peers(self) -> list[Peer]:
-        """Пиры всех интерфейсов устройств; интерфейс, который не прочитался, пропущен."""
-
-    def rf_read(self) -> tuple[RfState | None, str]:
-        """(снимок, отказ). Снимка нет без отказа — таблицы в ядре нет."""
-
-    def rf_sync(self, state: RfState | None, links: list[str], devices: list[tuple[int, str]],
-                pair_peer4: str) -> str:
-        """Привести таблицу учёта к составу; ответ — отказ, пусто — поставлено."""
-
-    def rf_names(self, device: int) -> tuple[str, str]:
-        """Имена счётчиков устройства в таблице учёта: (↑, ↓)."""
-
-    def boot_id(self) -> str:
-        """Номер загрузки хоста: другой после перезагрузки; пусто — не прочитан."""
-
-
-@dataclass(frozen=True)
-class Dev:
-    """Устройство глазами трафика. `holder` — держатель, которому есть кому
-    сказать; `last_handshake` — unix."""
-    device: DeviceId
-    profile: ProfileId
-    public_key: str
-    twin_of: DeviceId | None
-    gateway: bool
-    holder: ProfileId | None
-    last_handshake: int | None
-
-
-class Devices(Protocol):
-    def all(self) -> list[Dev]:
-        """Все записи: двойники переезда и устройства в слотах шлюзов тоже."""
-
-    def of_profile(self, profile: ProfileId, all_rows: bool) -> list[Dev]:
-        """Устройства владельца в порядке его списка; `all_rows` — обе записи
-        пары переезда, иначе — та, что видна человеку."""
-
-    def pair(self, device: DeviceId) -> list[Dev]:
-        """Устройство и его двойник переезда — [само, второе]; нет его — пусто."""
-
-    def rf_devices(self) -> list[tuple[int, str]]:
-        """(номер, адрес) всех записей, кроме устройств в слотах шлюзов и их двойников."""
-
-    def handshakes_put(self, rows: list[tuple[int, int]]) -> None:
-        """Отметки связи [(устройство, unix)]."""
-
-
-class Migration(Protocol):
-    def running(self) -> bool:
-        """Идёт переезд на новый интерфейс."""
-
-    def first_handshake(self, device: DeviceId, value: int) -> bool:
-        """Записать первую отметку связи двойника; `True` — только тому, кто записал
-        (за ней следит и частый такт переезда — поздравить должен один)."""
-
-
-class Links(Protocol):
-    def rf_links(self) -> list[str]:
-        """Линки, трафик через которые — трафик через шлюзы; пусто — учёта нет."""
-
-    def pair_peer4(self) -> str:
-        """Адрес второго сервера в линке пары; пусто — пары нет."""
-
-    def rf_on(self) -> bool:
-        """Доступ через шлюзы развёрнут и включён."""
-
-
-@dataclass(frozen=True)
-class Prof:
-    profile: ProfileId
-    active: bool                                         # приглашение принято
-    admin: bool                                          # профиль администратора установки
-
-
-class Profiles(Protocol):
-    def get(self, profile: ProfileId) -> Prof | None: ...
-
-    def owners(self) -> list[Prof]:
-        """Профили-владельцы без служебного, в порядке списка администратора."""
-
-
-class Blocks(Protocol):
-    """Следствия трафика — у модуля блокировок (`blocks.api.device_put`, `profile_put`)."""
-
-    def device_put(self, device: DeviceId, reason: Reason, on: bool) -> bool: ...
-
-    def profile_put(self, profile: ProfileId, reason: Reason, on: bool) -> bool: ...
-
-
-@dataclass(frozen=True)
-class Conf:
-    """Настройки модуля на момент вызова."""
-    warn_percent: int                                    # порог предупреждения, % предела
-    bonus: object                                        # запись добавки как в настройке
-    tell_bonus: bool                                     # администратору — о выданной добавке
-    tell_over: bool                                      # администратору — об исчерпании предела профиля
-    online_seconds: int                                  # рукопожатие свежее — устройство на связи
-
-
-@dataclass(frozen=True)
-class Ports:
-    host: Host
-    devices: Devices
-    migration: Migration
-    links: Links
-    profiles: Profiles
-    blocks: Blocks
-    journal: Journal
-    conf: Callable[[], Conf]
-
-
-# ── исполнение ───────────────────────────────────────────────────────────────
-
-def failed(why: str) -> ApiError:
-    return ApiError("failed", {"why": why})
-
-
-def _flow(rx: int, tx: int) -> Flow:
-    return Flow(rx=Bytes(rx), tx=Bytes(tx))
+from awgbot.proto.types import Bytes
 
 
 class Traffic:
-    def __init__(self, kernel: Kernel, *, clock: Clock, ports: Ports, events: Emitter | None = None,
-                 people: People | None = None) -> None:
-        """`events` и `people` — куда и кому говорить; сборка без них людям не говорит."""
-        self._store: Final = Store(kernel, ports.journal)
-        self._clock: Final = clock
-        self._p: Final = ports
-        self._say: Final = _say.Say(self._store, events, people)
-        self._people: Final = people
+    def __init__(self, ctx: Ctx) -> None:
+        self._ctx: Final = ctx
+        self._live: Final = _poll.LiveMemo()
 
     # ── чтение ───────────────────────────────────────────────────────────────
     def month(self, profile: ProfileId) -> Usage:
-        with self._store.snapshot():
-            quota = self._store.quota(profile)
-            if self._p.profiles.get(profile) is None or quota is None:
-                raise failed(NO_PROFILE)
-            c = self._own_counters(profile)
-        return Usage(profile=profile, limit=Bytes(quota.limit), bonus=Bytes(quota.bonus), bonus_granted=quota.granted,
-                     month=_flow(sum(x.rx_month for x in c), sum(x.tx_month for x in c)),
-                     period=_flow(sum(x.rx_period for x in c), sum(x.tx_period for x in c)),
-                     rf_month=_flow(sum(x.rf_rx for x in c), sum(x.rf_tx for x in c)))
-
-    def _own_counters(self, profile: ProfileId) -> list[Counters]:
-        """Счётчики всех записей устройств профиля (обе записи пары переезда), кроме слотов шлюзов."""
-        return list(self._store.counters(d.device for d in self._p.devices.of_profile(profile, True)
-                                         if not d.gateway).values())
-
-    def months(self) -> list[ProfileMonth]:
-        out: list[ProfileMonth] = []
-        with self._store.snapshot():
-            # список владельцев — по имени; профиль администратора — первым (сортировка устойчива)
-            for p in sorted(self._p.profiles.owners(), key=lambda p: not p.admin):
-                c = self._own_counters(p.profile)
-                out.append(ProfileMonth(profile=p.profile,
-                                        month=_flow(sum(x.rx_month for x in c), sum(x.tx_month for x in c)),
-                                        rf_month=_flow(sum(x.rf_rx for x in c), sum(x.rf_tx for x in c))))
-        return out
-
-    def online(self) -> list[Online]:
-        limit = self._p.conf().online_seconds
-        with self._store.snapshot():
-            polled = self._store.state_get("online_polled_at") or ""
-            devs = self._p.devices.all()
-        now = self._clock.now().timestamp()
-        # «на связи» — на момент опроса, а не «сейчас»: рукопожатия в базе свежее опроса не бывают,
-        # и сравнение с часами гасило бы тех, кто был на связи в момент опроса, с каждой минутой
-        # после него — счётчик на главной и список по ссылке расходились бы
-        ref = int(polled) if polled.isdigit() and 0 <= now - int(polled) <= limit else now
-        return [Online(device=d.device, profile=d.profile, last_handshake=self._unix(d.last_handshake),
-                       online=_poll.on_air(d.last_handshake, now, limit))
-                for d in devs if d.last_handshake and _poll.on_air(d.last_handshake, ref, limit)]
+        return _view.month(self._ctx, profile)
 
     def of_device(self, device: DeviceId) -> DeviceUsage:
-        with self._store.snapshot():
-            pair = self._p.devices.pair(device)
-            if not pair:
-                raise failed(NO_DEVICE)
-            rows = self._store.counters(d.device for d in pair)
-        return self._usage(pair, rows, *self._air())
-
-    def owner_limit(self, device: DeviceId) -> Bytes:
-        with self._store.snapshot():
-            pair = self._p.devices.pair(device)
-            if not pair:
-                raise failed(NO_DEVICE)
-            quota = self._store.quota(pair[0].profile)
-        return Bytes(quota.limit if quota is not None else 0)
+        return _view.of_device(self._ctx, device)
 
     def of_devices(self, profile: ProfileId) -> list[DeviceUsage]:
-        with self._store.snapshot():
-            pairs = [self._p.devices.pair(d.device) for d in self._p.devices.of_profile(profile, False)]
-            rows = self._store.counters(d.device for pair in pairs for d in pair)
-        at, limit = self._air()
-        return [self._usage(pair, rows, at, limit) for pair in pairs if pair]
+        return _view.of_devices(self._ctx, profile)
 
-    def _air(self) -> tuple[float, int]:
-        """(момент, порог) для «на связи» у устройства: по часам на момент чтения — значок и
-        «в сети» на карточке говорят о «сейчас»; порог — настройка на момент вызова."""
-        return self._clock.now().timestamp(), self._p.conf().online_seconds
+    def of_held(self, holder: ProfileId) -> list[DeviceUsage]:
+        return _view.of_held(self._ctx, holder)
 
-    def _usage(self, pair: list[Dev], rows: dict[int, Counters], at: float, limit: int) -> DeviceUsage:
-        """Устройство суммой по паре переезда; предел — его (у пары он один); на связи —
-        по самому свежему рукопожатию пары."""
-        c = [rows[d.device] for d in pair if d.device in rows]
-        own = rows.get(pair[0].device)
-        seen = [d.last_handshake for d in pair if d.last_handshake]
-        return DeviceUsage(device=pair[0].device, limit=Bytes(own.limit if own else 0),
-                           month=_flow(sum(x.rx_month for x in c), sum(x.tx_month for x in c)),
-                           period=_flow(sum(x.rx_period for x in c), sum(x.tx_period for x in c)),
-                           rf_month=_flow(sum(x.rf_rx for x in c), sum(x.rf_tx for x in c)),
-                           last_handshake=self._unix(max(seen)) if seen else None,
-                           online=_poll.on_air(max(seen), at, limit) if seen else False)
-
-    def _unix(self, at: int) -> Moment:
-        return self._clock.moment(datetime.fromtimestamp(int(at), STORE_TZ))
+    def of_gateways(self) -> list[DeviceUsage]:
+        return _view.of_gateways(self._ctx)
 
     def month_total(self) -> Total:
-        with self._store.snapshot():
-            month, devices = self._store.month_sums(), self._store.rf_sums()
-            server = _rf.month_total(self._store)
-        return Total(month=_flow(*month), rf_devices=_flow(*devices), rf_server=_flow(*server))
+        return _view.month_total(self._ctx)
+
+    def months(self) -> list[ProfileMonth]:
+        return _view.months(self._ctx)
+
+    def online(self) -> list[Online]:
+        return _view.online(self._ctx)
+
+    def handshakes(self, devices: DeviceSet) -> list[Handshake]:
+        return _view.handshakes(self._ctx, devices)
+
+    def live(self) -> Live:
+        return self._live.get(self._ctx)
 
     def rf_by_profile(self) -> list[RfOf]:
-        with self._store.snapshot():
-            devs = [d for d in self._p.devices.all() if not d.gateway]
-            rows = self._store.counters(d.device for d in devs)
-        out: dict[int, list[int]] = {}
-        for d in devs:
-            c = rows.get(d.device)
-            if c is not None:
-                acc = out.setdefault(d.profile, [0, 0])
-                acc[0] += c.rf_rx
-                acc[1] += c.rf_tx
-        return [RfOf(profile=p, rf_month=_flow(rx, tx)) for p, (rx, tx) in sorted(out.items()) if rx or tx]
+        return _view.rf_by_profile(self._ctx)
 
     def rf_shown(self) -> RfShown:
-        rx, tx = _rf.month_total(self._store)
-        enabled = self._p.links.rf_on()
-        return RfShown(enabled=enabled, visible=rx + tx > 0 or enabled, error=_rf.error(self._store))
+        return _view.rf_shown(self._ctx)
 
     def bonus(self) -> Bonus:
-        return _bonus.current(self._p.conf().bonus)
+        return _bonus.current(self._ctx.conf.get(BONUS_SETTING))
 
     def bonus_parse(self, text: BonusText) -> Bonus:
         try:
             return _bonus.parse(text)
         except ValueError:
-            raise failed(BONUS) from None
+            raise ApiError("failed", {"why": BONUS}) from None
 
-    # ── администратор ────────────────────────────────────────────────────────
+    # ── пределы ──────────────────────────────────────────────────────────────
     def limit_device_put(self, device: DeviceId, limit: Bytes) -> LimitSet:
-        return _limits.device_put(self._store, self._p, self._clock, device, int(limit))
+        return _limits.device_put(self._ctx, device, int(limit))
 
-    def limit_profile_put(self, profile: ProfileId, limit: Bytes, notify: bool = False) -> LimitSet:
-        before = self._store.quota(profile) if notify else None
-        name = str(self._people.ref(profile)["name"]) if notify and self._people is not None else ""
-        got = _limits.profile_put(self._store, self._p, self._clock, profile, int(limit))
-        if before is not None and before.limit != int(limit):
-            self._say.terms(profile, name, before.limit, int(limit))
-        return got
+    def limit_profile_put(self, profile: ProfileId, limit: Bytes, notify: bool = True) -> LimitSet:
+        return _limits.profile_put(self._ctx, profile, int(limit), notify)
 
     # ── для модулей агента ───────────────────────────────────────────────────
     def period_reset(self, profile: ProfileId) -> None:
-        with self._store.tx():
-            self._store.period_zero(profile, [d.device for d in self._p.devices.of_profile(profile, True)])
+        self._period_zero(profile, journal=True)
 
-    def poll(self) -> PollReport:
-        return _poll.poll(self._store, self._p, self._clock)
+    def merge(self, source: DeviceId, target: DeviceId) -> None:
+        with self._ctx.store.tx():
+            self._ctx.store.merge(source, target)
+            self._ctx.replica.get().merged(source, target)
+            self._ctx.store.counted()
 
-    def limits_tick(self) -> LimitsReport:
-        got = _limits.tick(self._store, self._p, self._clock)
-        self._say.limits(got.tell, self._p.conf().bonus)
-        return got
+    def poll(self) -> Polled:
+        return _poll.poll(self._ctx)
 
-    def month_reset(self, month: Ym) -> ResetReport | None:
-        got = _reset.run(self._store, self._p, self._clock, month, force=False)
-        if got is not None:
-            self._say.reset(got.tell)
-        return got
+    def limits_tick(self, quiet: bool = False) -> None:
+        _limits.tick(self._ctx, quiet)
 
-    def month_reset_direct(self, month: Ym) -> ResetReport | None:
-        """Вне договора: прямой сброс прежнего слоя — без сверки с отметкой сброшенного
-        месяца (с провода его нет)."""
-        got = _reset.run(self._store, self._p, self._clock, month, force=True)
-        if got is not None:
-            self._say.reset(got.tell)
-        return got
+    def month_reset(self, month: Ym, force: bool = False) -> bool:
+        return _reset.run(self._ctx, month, force=force, quiet=False, journal=True)
+
+    def recheck(self, profiles: ProfileSet) -> None:
+        _limits.tick(self._ctx, True, profiles)
+
+    def deltas_apply(self, batch: Deltas) -> DeltasApplied:
+        """Приросты, пришедшие журналом, — как их записал бы свой опрос; записи, которой здесь уже нет, —
+        мимо."""
+        ctx = self._ctx
+        have = {int(w.device) for w in ctx.devices.wire()}
+        rows = [d for d in batch if int(d.device) in have]
+        if not rows:
+            return DeltasApplied(rows=0)
+        with ctx.store.tx():
+            ctx.store.add([(int(d.device), int(d.rx), int(d.tx)) for d in rows if d.rx or d.tx])
+            ctx.store.rf_add([(int(d.device), int(d.rf_rx), int(d.rf_tx)) for d in rows if d.rf_rx or d.rf_tx])
+            ctx.store.handshakes_put([(int(d.device), int(ctx.clock.parse(d.handshake).timestamp()))
+                                      for d in rows if d.handshake])
+            ctx.store.counted()
+        return DeltasApplied(rows=len(rows))
+
+    def month_replay(self, month: Ym) -> None:
+        _reset.run(self._ctx, month, force=False, quiet=True, journal=False)
+
+    def period_replay(self, profile: ProfileId) -> None:
+        self._period_zero(profile, journal=False)
+
+    # ── закрытое: исполнения портов нижних и такты ───────────────────────────
+    def _period_zero(self, profile: ProfileId, *, journal: bool) -> None:
+        ctx = self._ctx
+        ids = [i for d in ctx.devices.of_profile(profile)
+               for i in [int(d.id)] + ([int(d.pair)] if d.pair is not None else [])]
+        with ctx.store.tx():
+            ctx.store.period_zero(ids)
+            if journal:
+                ctx.replica.get().period_reset(profile)
+
+    def _device_leaving(self, device: DeviceId, archive: bool) -> None:
+        """Запись снимается: предел (не нулевой) — в историю, строки счётчиков и баз — прочь. Без архива —
+        устройства не было."""
+        ctx = self._ctx
+        if archive:
+            got = ctx.store.counters([device]).get(int(device))
+            if got is not None and got.limit:
+                owner = ctx.devices.owners(device).owner
+                ctx.store.device_quota_archive(int(device), None if owner is None else int(owner), got.limit,
+                                               "deleted", ctx.clock.moment())
+        ctx.store.device_drop(int(device))
+
+    def _profile_leaving(self, profile: ProfileId, why: Leaving) -> None:
+        """Профиль уходит: квота — в историю (причина закрытия — почему он уходит), строка прочь."""
+        ctx = self._ctx
+        if ctx.store.quota(profile) is None:
+            return
+        ctx.store.quota_archive(profile, why, ctx.clock.moment())
+        ctx.store.quota_drop(profile)
+
+    def _poll_tick(self) -> None:
+        """Такт опроса: опрос, затем пределы. Под следованием запись причин пределов ядро отвергнет —
+        такт «пропущен», счётчики к этому моменту уже записаны."""
+        _poll.poll(self._ctx)
+        _limits.tick(self._ctx, False)
+
+    def _month_tick(self) -> None:
+        _reset.job(self._ctx, catchup=False)
+
+    def _catchup_tick(self) -> None:
+        _reset.job(self._ctx, catchup=True)
+
+
+__all__ = ["Traffic"]

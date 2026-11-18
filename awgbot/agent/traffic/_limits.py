@@ -1,202 +1,269 @@
-"""_limits.py — пределы трафика: такт после опроса (исчерпания, предупреждения,
-добавка) и запись пределов администратором.
+"""_limits.py — пределы трафика: такт после опроса (исчерпания, предупреждения, добавка), сверка причин
+и запись пределов администратором.
 
-Всё — в календарном месяце (месячные счётчики обнуляет сброс первого числа),
-против суммы в обе стороны. Предел устройства и предел профиля независимы:
-у каждого своя причина блокировки (`traffic_device`, `traffic_profile`), и
-поднятие одного не открывает закрытое другим. В окне переезда расход
-устройства размазан по паре записей — судится сумма пары против предела пары,
-иначе человек получил бы двойной предел. Устройства в слотах шлюзов в пределах
-не участвуют ни сами, ни в сумме профиля.
+Всё — в календарном месяце (месячные счётчики обнуляет сброс), против суммы в обе стороны. Предел
+устройства и предел профиля независимы: у каждого своя причина блокировки (`traffic_device`,
+`traffic_profile`), и поднятие одного не открывает закрытое другим. В окне переезда расход устройства
+размазан по паре записей — судится сумма пары против предела пары, иначе человек получил бы двойной
+предел. Устройства в слотах шлюзов в пределах не участвуют ни сами, ни в сумме профиля.
 """
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import Iterable, Sequence
 
 from awgbot.agent.access.model import DeviceId, ProfileId
-from awgbot.agent.kernel.clock import Clock
-from awgbot.agent.traffic import _bonus
-from awgbot.agent.traffic.model import (ADMIN_PROFILE, NO_DEVICE, NO_PROFILE, OVER_PROFILE, LimitSet, LimitsReport, Side,
-                                        Tell, What)
-from awgbot.agent.traffic.store import Counters, Store
+from awgbot.agent.devices.model import Device
+from awgbot.agent.traffic import _bonus, _say, _time
+from awgbot.agent.traffic._ctx import Ctx
+from awgbot.agent.traffic.model import (ADMIN_PROFILE, NO_DEVICE, OVER_PROFILE, TELL_BONUS, TELL_OVER, WARN_PERCENT,
+                                        BONUS_SETTING, LimitSet)
+from awgbot.agent.traffic.store import NO_QUOTA, Counters
+from awgbot.agent.users.model import Profile
+from awgbot.proto import events as ev
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Bytes
 
-if TYPE_CHECKING:
-    from awgbot.agent.traffic.ops import Conf, Dev, Ports, Prof
+
+def _failed(why: str, **data: object) -> ApiError:
+    return ApiError("failed", {"why": why, **data})
 
 
-def _failed(why: str) -> ApiError:
-    return ApiError("failed", {"why": why})
+def records(devices: Iterable[Device]) -> list[int]:
+    """Номера записей устройств — обе записи пары переезда; устройства в слотах шлюзов не в счёт."""
+    out: list[int] = []
+    for d in devices:
+        if d.gateway:
+            continue
+        out.append(int(d.id))
+        if d.pair is not None:
+            out.append(int(d.pair))
+    return out
 
 
-def used(devs: "list[Dev]", rows: dict[int, Counters]) -> int:
-    """Расход месяца по записям — устройству с двойником или всем записям
-    профиля; устройства в слотах шлюзов не в счёт. Одна функция у такта и у
-    записи предела: разъедутся — причина снимется при исчерпании по паре или
-    не снимется при недобое."""
-    return sum(rows[d.device].used for d in devs if not d.gateway and d.device in rows)
+def used(ids: Iterable[int], rows: dict[int, Counters]) -> int:
+    """Расход месяца по записям. Одна функция у такта и у записи предела: разъедутся — причина
+    снимется при исчерпании по паре или не снимется при недобое."""
+    return sum(rows[i].used for i in ids if i in rows)
+
+
+def _limit_of(d: Device, rows: dict[int, Counters]) -> int:
+    """Предел устройства — у пары он один (пишется на обе записи)."""
+    for i in (int(d.id), int(d.pair) if d.pair is not None else None):
+        if i is not None and i in rows:
+            return rows[i].limit
+    return 0
 
 
 # ── такт ─────────────────────────────────────────────────────────────────────
 
-def tick(store: Store, ports: "Ports", clock: Clock) -> LimitsReport:
-    conf = ports.conf()
-    tell: list[Tell] = []
-    # замок записи с первого чтения: месячный сброс между чтением счётчиков и
-    # записью причины не оставит причину после себя
-    with store.tx(immediate=True):
-        for prof in ports.profiles.owners():
-            if prof.active:
-                _profile(store, ports, clock, conf, prof, tell)
-    return LimitsReport(tell=tell)
+def tick(ctx: Ctx, quiet: bool, profiles: Sequence[ProfileId] | None = None) -> None:
+    """Такт пределов по владельцам (`profiles` — только эти). `quiet` — только поставить причины по
+    счётчикам и пределам (с добавкой, какая есть), без слов, отметок сказанного и добавки: база
+    собрана из копии или слиянием — о том уже говорили. Профиль администратора не закрывается."""
+    want = None if profiles is None else {int(p) for p in profiles}
+    # замок записи с первого чтения: месячный сброс между чтением счётчиков и записью причины не
+    # оставит причину после себя
+    with ctx.store.tx(immediate=True):
+        if quiet and (ctx.store.state("last_monthly_reset") or "") != _time.month_of(ctx.clock, ctx.conf):
+            return                                       # счётчики не этого месяца: судить по ним нечего
+        for prof in ctx.users.owners():
+            if want is not None and int(prof.id) not in want:
+                continue
+            if prof.state != "active" or prof.service:
+                continue
+            if quiet:
+                _quiet(ctx, prof)
+            else:
+                _profile(ctx, prof)
 
 
-def _profile(store: Store, ports: "Ports", clock: Clock, conf: "Conf", prof: "Prof", tell: list[Tell]) -> None:
-    quota = store.quota(prof.profile)
-    if quota is None:
+def _quiet(ctx: Ctx, prof: Profile) -> None:
+    if prof.admin:
         return
+    pid = int(prof.id)
+    quota = ctx.store.quota(pid) or NO_QUOTA
+    devs = [d for d in ctx.devices.of_profile(pid) if not d.gateway]
+    rows = ctx.store.counters(records(devs))
+    for d in devs:
+        dlim = _limit_of(d, rows)
+        if dlim and used(records([d]), rows) >= dlim:
+            ctx.blocks.device_put(d.id, "traffic_device", True)
+    if quota.limit and used(records(devs), rows) >= quota.limit + quota.bonus:
+        ctx.blocks.profile_put(pid, "traffic_profile", True)
+        for d in devs:
+            ctx.blocks.device_put(d.id, "traffic_profile", True)
+
+
+def _profile(ctx: Ctx, prof: Profile) -> None:
+    store, users = ctx.store, ctx.users
+    pid = int(prof.id)
+    quota = store.quota(pid) or NO_QUOTA
     sent = quota.marks                                   # отметки — на вход профиля
-    devs = [d for d in ports.devices.of_profile(prof.profile, True) if not d.gateway]
-    rows = store.counters(d.device for d in devs)
-    by_id = {d.device: d for d in devs}
-    paired_old = {d.twin_of for d in devs if d.twin_of is not None}   # их расход — у двойника
-    pid = prof.profile
+    devs = [d for d in ctx.devices.of_profile(pid) if not d.gateway]
+    rows = store.counters(records(devs))
+    warn_pct = int(ctx.conf.get(WARN_PERCENT))
+    until, at = _time.month_end(ctx.clock, ctx.conf), ctx.clock.moment()
+    profile = _say.ref(users, pid)
+    spec = _bonus.current(ctx.conf.get(BONUS_SETTING))
 
-    def say(to: Side, what: What, device: DeviceId | None = None, *, percent: int | None = None,
-            amount: int | None = None, limit: int | None = None) -> None:
-        tell.append(Tell(to=to, what=what, profile=pid, device=device, percent=percent,
-                         amount=None if amount is None else Bytes(amount),
-                         limit=None if limit is None else Bytes(limit)))
+    def tell(kind: str, variant: str, who: str, device: Device | None = None, /, *, percent: int | None = None,
+             amount: int | None = None) -> None:
+        fields: dict[str, object] = {"profile": profile}
+        if device is not None:
+            fields["device"] = _say.device_ref(device)
+        if percent is not None:
+            fields["percent"] = percent
+        else:
+            fields["until"] = until
+            fields["at"] = at
+        if amount is not None:
+            fields["amount"] = amount
+            fields["limit"] = quota.limit
+            fields["bonus_kind"] = spec.kind
+            fields["bonus_pct"] = int(spec.pct)
+            fields["bonus_cap"] = int(spec.cap)
+        if who == "admin":
+            ctx.events.emit(kind, variant, fields)
+            return
+        to = _say.to(users, device.holder if who == "holder" and device is not None and device.holder is not None
+                     else pid, who)
+        if to is not None:
+            ctx.events.emit(kind, variant, fields, to=[to])
 
-    for dev in devs:
-        if dev.device in paired_old:
-            continue
-        dlim = rows[dev.device].limit if dev.device in rows else 0
+    for d in devs:
+        dlim = _limit_of(d, rows)
         if dlim == 0:
             continue
-        mate = by_id.get(dev.twin_of) if dev.twin_of else None
-        spent = used([dev] + ([mate] if mate is not None else []), rows)
-        over, warn = f"dev_over:{dev.device}", f"dev80:{dev.device}"
+        spent = used(records([d]), rows)
+        over, warn = f"dev_over:{d.id}", f"dev80:{d.id}"
         if spent >= dlim:
             if prof.admin:                               # устройства администратора не закрываются — только сказать
                 if over not in sent:
-                    say("admin", "admin_device_over", dev.device)
+                    tell(ev.evt_traffic_quota_exceeded, "admin_device", "admin", d)
                     store.marks_add(pid, over)
                 continue
-            ports.blocks.device_put(dev.device, "traffic_device", True)
+            ctx.blocks.device_put(d.id, "traffic_device", True)
             if over not in sent:
-                say("owner", "device_over", dev.device)
-                if dev.holder is not None:
-                    say("holder", "device_over", dev.device)
+                # переданное устройство — владельцу с пометкой о держателе (держателю есть кому написать)
+                handed = d.holder is not None and _say.to(users, d.holder, "holder") is not None
+                tell(ev.evt_traffic_quota_exceeded, "handed_device" if handed else "device", "user", d)
+                if d.holder is not None:
+                    tell(ev.evt_traffic_quota_exceeded, "device", "holder", d)
                 store.marks_add(pid, over)
-        elif spent >= dlim * conf.warn_percent // 100:
+        elif spent >= dlim * warn_pct // 100:
             if warn not in sent:
-                say("owner", "device_warn", dev.device, percent=conf.warn_percent)
-                if dev.holder is not None:
-                    say("holder", "device_warn", dev.device, percent=conf.warn_percent)
+                tell(ev.evt_traffic_quota_warning, "device", "user", d, percent=warn_pct)
+                if d.holder is not None:
+                    tell(ev.evt_traffic_quota_warning, "device", "holder", d, percent=warn_pct)
                 store.marks_add(pid, warn)
 
     climit = quota.limit
     if climit == 0:
         return
-    total = used(devs, rows)
+    total = used(records(devs), rows)
     effective = climit + quota.bonus
     if total >= effective:                               # исчерпан потолок — базовый или уже с добавкой
         if prof.admin:
             if "cli_over" not in sent:
-                say("admin", "admin_profile_over")
+                tell(ev.evt_traffic_quota_exceeded, "admin_profile", "admin")
                 store.marks_add(pid, "cli_over")
             return
-        spec = _bonus.current(conf.bonus)
-        # «cli_over» в этом месяце — профиль уже закрыт (добавка была выключена):
-        # включённая позже добавка его не открыла бы, а «добавлено» пообещало бы
-        # трафик закрытому
+        # «cli_over» в этом месяце — профиль уже закрыт (добавка была выключена): включённая позже
+        # добавка его не открыла бы, а «добавлено» пообещало бы трафик закрытому
         if not quota.granted and spec.kind != "off" and "cli_over" not in sent:
             given = _bonus.bytes_for(spec, climit)
-            store.quota_archive(pid, "bonus_granted", clock.moment())
+            store.quota_archive(pid, "bonus_granted", at)
             store.bonus_put(pid, quota.bonus + given, True)
-            say("owner", "bonus", amount=given)
-            if conf.tell_bonus:
-                say("admin", "bonus", amount=given, limit=climit)
+            tell(ev.evt_traffic_bonus_granted, "", "user", amount=given)
+            if ctx.conf.get(TELL_BONUS):
+                tell(ev.evt_traffic_bonus_granted, "", "admin", amount=given)
             store.marks_add(pid, "bonus")
-            # «израсходовано N%» — уже от нового потолка: следующий такт иначе
-            # прислал бы его сразу за добавкой
+            # «израсходовано N%» — уже от нового потолка: следующий такт иначе прислал бы его сразу за
+            # добавкой
             store.marks_add(pid, "cli80")
         elif "cli_over" not in sent:
-            # добавка уже выдана и тоже исчерпана (или выключена) — причина профиля
-            # на профиле и всех устройствах: поднятие предела устройства её не снимет
-            what: What = "profile_over" if quota.granted else "profile_limit_off"
-            ports.blocks.profile_put(pid, "traffic_profile", True)
-            for dev in devs:
-                ports.blocks.device_put(dev.device, "traffic_profile", True)
-                if dev.holder is not None:
-                    say("holder", what, dev.device)
-            say("owner", what)
-            if conf.tell_over:
-                say("admin", what)
+            # добавка уже выдана и тоже исчерпана (или выключена) — причина профиля на профиле и всех
+            # устройствах: поднятие предела устройства её не снимет
+            variant = "profile" if quota.granted else "profile_no_bonus"
+            ctx.blocks.profile_put(pid, "traffic_profile", True)
+            for d in devs:
+                ctx.blocks.device_put(d.id, "traffic_profile", True)
+                if d.holder is not None:
+                    tell(ev.evt_traffic_quota_exceeded, variant, "holder", d)
+            tell(ev.evt_traffic_quota_exceeded, variant, "user")
+            if ctx.conf.get(TELL_OVER):
+                tell(ev.evt_traffic_quota_exceeded, variant, "admin")
             store.marks_add(pid, "cli_over")
-    elif total >= effective * conf.warn_percent // 100:
+    elif total >= effective * warn_pct // 100:
         if "cli80" not in sent and not prof.admin:
-            say("owner", "profile_warn", percent=conf.warn_percent)
+            tell(ev.evt_traffic_quota_warning, "profile", "user", percent=warn_pct)
             store.marks_add(pid, "cli80")
 
 
 # ── пределы администратором ──────────────────────────────────────────────────
 
-def device_put(store: Store, ports: "Ports", clock: Clock, device: DeviceId, limit: int) -> LimitSet:
-    """Предел устройства — на обеих записях пары (такт судит сумму пары против
-    предела пары, разъехавшиеся пределы сделали бы это бессмысленным).
+def device_put(ctx: Ctx, device: DeviceId, limit: int) -> LimitSet:
+    """Предел устройства — на обеих записях пары (такт судит сумму пары против предела пары,
+    разъехавшиеся пределы сделали бы это бессмысленным).
 
-    Предел устройства не выше предела профиля-владельца, кто бы его ни ставил:
-    устройство не может обещать больше, чем даёт профиль. «Без предела» (0) у
-    устройства — всегда можно (его ограничивает предел профиля), как и любой
-    предел у профиля без предела. Предел профиля сверяется без добавки — им
-    его видит человек на экране."""
+    Предел устройства не выше предела профиля-владельца, кто бы его ни ставил: устройство не может
+    обещать больше, чем даёт профиль. «Без предела» (0) у устройства — всегда можно (его ограничивает
+    предел профиля), как и любой предел у профиля без предела. Предел профиля сверяется без добавки —
+    им его видит человек на экране."""
+    store = ctx.store
     with store.tx(immediate=True):
-        pair = ports.devices.pair(device)
+        pair = ctx.devices.pair(device)
         if not pair:
             raise _failed(NO_DEVICE)
-        dev = pair[0]
-        quota = store.quota(dev.profile)
-        ceiling = quota.limit if quota is not None else 0
+        owner = int(pair[0].profile)
+        ceiling = (store.quota(owner) or NO_QUOTA).limit
         if ceiling and limit > ceiling:
-            raise ApiError("failed", {"why": OVER_PROFILE, "limit": ceiling})
-        prev = store.counters([device]).get(device)
-        if prev is not None and prev.limit != limit:
-            store.device_quota_archive(device, dev.profile, "limit_changed", clock.moment())
-        for d in pair:
-            store.limit_put(d.device, limit)
-        spent = used(pair, store.counters(d.device for d in pair))
+            raise _failed(OVER_PROFILE, limit=ceiling)
+        ids = [int(d.id) for d in pair]
+        rows = store.counters(ids)
+        prev = rows.get(int(device))
+        before = prev.limit if prev is not None else 0
+        if before != limit:
+            store.device_quota_archive(int(device), owner, before, "limit_changed", ctx.clock.moment())
+        for i in ids:
+            store.limit_put(i, limit)
         opened = False
-        if limit == 0 or spent < limit:
-            opened = ports.blocks.device_put(device, "traffic_device", False)
-        # снятые отметки — уведомление придёт снова при новом исчерпании
-        store.marks_drop(dev.profile, f"dev_over:{device}")
-        store.marks_drop(dev.profile, f"dev80:{device}")
+        if limit == 0 or used(ids, rows) < limit:
+            opened = ctx.blocks.device_put(device, "traffic_device", False)
+        # снятые отметки — о новом исчерпании скажут снова
+        store.marks_drop(owner, f"dev_over:{device}")
+        store.marks_drop(owner, f"dev80:{device}")
     return LimitSet(limit=Bytes(limit), opened=opened)
 
 
-def profile_put(store: Store, ports: "Ports", clock: Clock, profile: ProfileId, limit: int) -> LimitSet:
-    """Предел профиля; причина профиля снимается с профиля и его устройств,
-    собственный предел устройства (`traffic_device`) не трогается."""
+def profile_put(ctx: Ctx, profile: ProfileId, limit: int, notify: bool) -> LimitSet:
+    """Предел профиля; причина профиля снимается с профиля и его устройств, собственный предел
+    устройства (`traffic_device`) не трогается."""
+    store = ctx.store
     with store.tx(immediate=True):
-        prof = ports.profiles.get(profile)
-        quota = store.quota(profile)
-        if prof is None or quota is None:
-            raise _failed(NO_PROFILE)
+        prof = ctx.users.get(profile)                    # нет профиля — его отказ `no_profile`
         if prof.admin:
             raise _failed(ADMIN_PROFILE)
+        quota = store.quota(profile) or NO_QUOTA
         if quota.limit != limit:
-            store.quota_archive(profile, "limit_changed", clock.moment())
+            store.quota_archive(profile, "limit_changed", ctx.clock.moment())
         store.quota_limit_put(profile, limit)
-        devs = ports.devices.of_profile(profile, True)     # обе записи пары — как у такта
-        total = used(devs, store.counters(d.device for d in devs))
+        ids = records(ctx.devices.of_profile(profile))
+        total = used(ids, store.counters(ids))
         opened = False
         if limit == 0 or total < limit + quota.bonus:
-            opened = ports.blocks.profile_put(profile, "traffic_profile", False)
-            for d in devs:
-                opened = ports.blocks.device_put(d.device, "traffic_profile", False) or opened
+            opened = ctx.blocks.profile_put(profile, "traffic_profile", False)
+            for d in ctx.devices.of_profile(profile):
+                opened = ctx.blocks.device_put(d.id, "traffic_profile", False) or opened
             store.marks_drop(profile, "cli_over")
             store.marks_drop(profile, "cli80")
+        if notify and quota.limit != limit:
+            to = _say.to(ctx.users, profile, "user")
+            if to is not None:
+                ctx.events.emit(ev.evt_traffic_limit_changed, "",
+                                {"profile": _say.ref(ctx.users, profile), "before": quota.limit, "after": limit},
+                                to=[to])
     return LimitSet(limit=Bytes(limit), opened=opened)
+
+
+__all__ = ["device_put", "profile_put", "records", "tick", "used"]

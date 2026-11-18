@@ -1,12 +1,8 @@
-"""store.py — хранилище модуля subscription: срок, отсрочка, приостановка и их истории.
+"""store — хранилище модуля subscription: срок, отсрочка, приостановка, их истории и отметка начисления
+дней объявления (`st_subscription`).
 
-Строка срока (`client_subscription`) есть у каждого профиля; строки отсрочки и
-приостановки ленивые: нет строки — отсрочку не брали, приостановки нет и счёт
-пуст. Строка приостановки живёт и вне приостановки — ради счёта дней и
-израсходованного за период; новый период её снимает целиком.
-
-Истории — аудит: эпизод уходит в историю перед тем, как его строка меняется
-или уходит; моменты закрытия ставит вызывающий (часы модуля).
+Истории — аудит: эпизод уходит в историю перед тем, как его строка меняется или уходит; моменты
+закрытия ставит вызывающий (часы модуля). Записи — в транзакции вызывающего (своя — если её нет).
 """
 from __future__ import annotations
 
@@ -16,6 +12,12 @@ from typing import ContextManager, Final, Mapping
 
 from awgbot.agent.kernel import storebase
 from awgbot.agent.kernel.db import Kernel
+from awgbot.agent.kernel.state import State as StateKeys
+from awgbot.proto import owners
+
+OWNER: Final = "agent.subscription"
+MODULE: Final = "subscription"
+DAYS_GRANT: Final = "days_grant"
 
 _STATE: Final = (
     "SELECT s.client_id, s.period_start, s.period_end, s.period_kind, s.status, s.notified_thresholds, "
@@ -27,11 +29,11 @@ _STATE: Final = (
 
 # столбцы срока, которые модуль правит на месте
 _SUB_COLUMNS: Final = frozenset({"period_start", "period_end", "period_kind", "status"})
-# таблицы модуля, чьи колонки прежний слой базы правит точечно; ленивые строки заводятся при первой записи
-_ROWS: Final = frozenset({"client_subscription", "client_grace", "client_pause"})
-_LAZY: Final = frozenset({"client_grace", "client_pause"})
-# истории модуля, которые чистит срок хранения
-_HISTORIES: Final = frozenset({"client_pause_histories", "client_grace_histories", "client_subscription_histories"})
+
+
+def table_of(owner: str) -> str:
+    """Таблица состояния владельца — по записи реестра владения (имя таблицы строкой — только у шва)."""
+    return next(r.name for r in owners.load().of_kind("state") if r.owner == owner)
 
 
 @dataclass(frozen=True)
@@ -70,22 +72,29 @@ class State:
 
 
 def _csv(text: object) -> frozenset[int]:
-    return frozenset(int(x) for x in str(text or "").split(",") if x.strip())
+    out: set[int] = set()
+    for x in str(text or "").split(","):
+        try:
+            out.add(int(x))
+        except ValueError:
+            continue
+    return frozenset(out)
 
 
 def _state(row: sqlite3.Row) -> State:
     return State(profile=int(row["client_id"]), start=row["period_start"], end=row["period_end"],
                  kind=row["period_kind"], status=str(row["status"]), notified=_csv(row["notified_thresholds"]),
                  grace_used=bool(row["grace_used"] or 0), grace_cut=int(row["grace_pending_cut"] or 0),
-                 pause_since=row["pause_active_since"], pause_reserved=int(row["pause_reserved_days"] or 0),
+                 pause_since=row["pause_active_since"] or None, pause_reserved=int(row["pause_reserved_days"] or 0),
                  pause_used=int(row["pause_used_days"] or 0), pause_balance=int(row["pause_balance_days"] or 0),
                  pause_mode=row["pause_mode"], pause_saved_end=row["pause_saved_end"])
 
 
 class Store:
-    def __init__(self, kernel: Kernel) -> None:
-        self._db: Final = storebase.Store(kernel)
+    def __init__(self, kernel: Kernel, *, strict: bool = False) -> None:
+        self._db: Final = storebase.Store(kernel, module=MODULE)
         self._kernel: Final = kernel
+        self._keys: Final = StateKeys(kernel, table_of(OWNER), owner=MODULE, strict=strict)
 
     def tx(self, *, immediate: bool = False) -> ContextManager[sqlite3.Cursor]:
         return self._db.tx(immediate=immediate)
@@ -96,10 +105,18 @@ class Store:
     def _q(self, sql: str, args: tuple[object, ...] = ()) -> sqlite3.Cursor:
         return self._db.conn().execute(sql, args)
 
+    # ── отметка начисления дней ──────────────────────────────────────────────
+
+    def grant(self) -> str:
+        return self._keys.get(DAYS_GRANT) or ""
+
+    def grant_put(self, value: str) -> None:
+        self._keys.put(DAYS_GRANT, value, skip_same=True)
+
     # ── чтение ───────────────────────────────────────────────────────────────
 
     def state(self, profile: int) -> State | None:
-        row = self._q(_STATE + " WHERE s.client_id = ?", (profile,)).fetchone()
+        row = self._q(_STATE + " WHERE s.client_id = ?", (int(profile),)).fetchone()
         return None if row is None else _state(row)
 
     def states(self) -> dict[int, State]:
@@ -107,16 +124,20 @@ class Store:
         return {int(r["client_id"]): _state(r) for r in self._q(_STATE)}
 
     def by_code(self, code: str) -> int | None:
-        """Профиль с идущей приостановкой и этим кодом выхода. Код вне
-        приостановки недействителен; сравнение точное, с учётом регистра."""
+        """Профиль с идущей приостановкой и этим кодом выхода. Код вне приостановки недействителен;
+        сравнение точное, с учётом регистра."""
         if not code:
             return None
         row = self._q("SELECT client_id FROM client_pause WHERE resume_code = ? "
-                      "AND pause_active_since IS NOT NULL LIMIT 1", (code,)).fetchone()
-        return None if row is None else int(row["client_id"])
+                      "AND pause_active_since IS NOT NULL AND pause_active_since != '' LIMIT 1", (code,)).fetchone()
+        return None if row is None else int(row[0])
+
+    def code_of(self, profile: int) -> str | None:
+        row = self._q("SELECT resume_code FROM client_pause WHERE client_id = ?", (int(profile),)).fetchone()
+        return None if row is None or not row[0] else str(row[0])
 
     def code_live(self) -> bool:
-        return self._q("SELECT 1 FROM client_pause WHERE pause_active_since IS NOT NULL "
+        return self._q("SELECT 1 FROM client_pause WHERE pause_active_since IS NOT NULL AND pause_active_since != '' "
                        "AND resume_code IS NOT NULL AND resume_code != '' LIMIT 1").fetchone() is not None
 
     # ── срок ─────────────────────────────────────────────────────────────────
@@ -127,7 +148,11 @@ class Store:
                 "notified_thresholds) VALUES (?, ?, ?, ?, 'active', '') ON CONFLICT(client_id) DO UPDATE SET "
                 "period_start = excluded.period_start, period_end = excluded.period_end, "
                 "period_kind = excluded.period_kind, status = 'active', notified_thresholds = ''",
-                (profile, start, end, kind))
+                (int(profile), start, end, kind))
+
+    def sub_row(self, profile: int) -> None:
+        """Строка срока есть (правка дат профиля, заведённого без срока)."""
+        self._q("INSERT OR IGNORE INTO client_subscription (client_id) VALUES (?)", (int(profile),))
 
     def sub_set(self, profile: int, fields: Mapping[str, object]) -> None:
         unknown = set(fields) - _SUB_COLUMNS
@@ -136,19 +161,19 @@ class Store:
         if not fields:
             return
         sets = ", ".join(f"{c} = ?" for c in fields)
-        self._q(f"UPDATE client_subscription SET {sets} WHERE client_id = ?", (*fields.values(), profile))
+        self._q(f"UPDATE client_subscription SET {sets} WHERE client_id = ?", (*fields.values(), int(profile)))
 
     def notified_put(self, profile: int, thresholds: frozenset[int]) -> None:
-        """Пороги, о которых сказано, — по возрастанию (так файл базы читается при разборе)."""
+        """Пороги, о которых сказано, — по возрастанию."""
         self._q("UPDATE client_subscription SET notified_thresholds = ? WHERE client_id = ?",
-                (",".join(str(x) for x in sorted(thresholds)), profile))
+                (",".join(str(x) for x in sorted(thresholds)), int(profile)))
 
     # ── отсрочка ─────────────────────────────────────────────────────────────
 
     def grace_put(self, profile: int, used: bool, cut: int) -> None:
         self._q("INSERT INTO client_grace (client_id, grace_used, grace_pending_cut) VALUES (?, ?, ?) "
                 "ON CONFLICT(client_id) DO UPDATE SET grace_used = excluded.grace_used, "
-                "grace_pending_cut = excluded.grace_pending_cut", (profile, int(used), int(cut)))
+                "grace_pending_cut = excluded.grace_pending_cut", (int(profile), int(used), int(cut)))
 
     # ── приостановка ─────────────────────────────────────────────────────────
 
@@ -161,92 +186,50 @@ class Store:
                 "pause_reserved_days = excluded.pause_reserved_days, pause_used_days = excluded.pause_used_days, "
                 "pause_balance_days = excluded.pause_balance_days, pause_mode = excluded.pause_mode, "
                 "pause_saved_end = excluded.pause_saved_end, resume_code = excluded.resume_code",
-                (profile, since, reserved, used, balance, mode, saved_end, code))
+                (int(profile), since, int(reserved), int(used), int(balance), mode, saved_end, code))
 
     def balance_put(self, profile: int, days: int) -> None:
         """Счёт дней — отдельно от эпизода: после нового периода строки нет, счёт кладётся заново."""
         self._q("INSERT INTO client_pause (client_id, pause_balance_days) VALUES (?, ?) "
                 "ON CONFLICT(client_id) DO UPDATE SET pause_balance_days = excluded.pause_balance_days",
-                (profile, max(0, int(days))))
+                (int(profile), max(0, int(days))))
 
     def saved_end_put(self, profile: int, end: str | None) -> None:
         """Сохранённый конец открытой приостановки администратора."""
-        self._q("INSERT OR IGNORE INTO client_pause (client_id) VALUES (?)", (profile,))
-        self._q("UPDATE client_pause SET pause_saved_end = ? WHERE client_id = ?", (end, profile))
+        self._q("INSERT OR IGNORE INTO client_pause (client_id) VALUES (?)", (int(profile),))
+        self._q("UPDATE client_pause SET pause_saved_end = ? WHERE client_id = ?", (end, int(profile)))
 
     # ── истории ──────────────────────────────────────────────────────────────
 
     def pause_snapshot(self, profile: int, reason: str, at: str) -> None:
-        """Эпизод приостановки — в историю; строка остаётся (израсходованное
-        за период живёт до нового периода). Приостановки нет — ничего."""
+        """Эпизод приостановки — в историю; строка остаётся (израсходованное за период живёт до нового
+        периода). Приостановки нет — ничего."""
         self._q("INSERT INTO client_pause_histories (client_id, pause_active_since, pause_reserved_days, "
                 "pause_used_days, pause_balance_days, pause_mode, pause_saved_end, archived_at, close_reason) "
                 "SELECT client_id, pause_active_since, pause_reserved_days, pause_used_days, pause_balance_days, "
                 "pause_mode, pause_saved_end, ?, ? FROM client_pause "
                 "WHERE client_id = ? AND pause_active_since IS NOT NULL AND pause_active_since != ''",
-                (at, reason, profile))
+                (at, reason, int(profile)))
 
     def pause_archive(self, profile: int, reason: str, at: str) -> None:
-        """Новый период: эпизод — в историю, строка уходит вместе с израсходованным."""
+        """Эпизод — в историю, строка уходит вместе с израсходованным (новый период, уход профиля)."""
         self.pause_snapshot(profile, reason, at)
-        self._q("DELETE FROM client_pause WHERE client_id = ?", (profile,))
+        self._q("DELETE FROM client_pause WHERE client_id = ?", (int(profile),))
 
     def grace_archive(self, profile: int, reason: str, at: str) -> None:
         self._q("INSERT INTO client_grace_histories (client_id, grace_used, grace_pending_cut, archived_at, "
                 "close_reason) SELECT client_id, grace_used, grace_pending_cut, ?, ? FROM client_grace "
-                "WHERE client_id = ?", (at, reason, profile))
-        self._q("DELETE FROM client_grace WHERE client_id = ?", (profile,))
+                "WHERE client_id = ?", (at, reason, int(profile)))
+        self._q("DELETE FROM client_grace WHERE client_id = ?", (int(profile),))
 
     def sub_archive(self, profile: int, reason: str, at: str) -> None:
         """Снимок закрываемого периода; строка срока остаётся и меняется на месте."""
         self._q("INSERT INTO client_subscription_histories (client_id, period_start, period_end, period_kind, "
                 "status, archived_at, close_reason) SELECT client_id, period_start, period_end, period_kind, "
-                "status, ?, ? FROM client_subscription WHERE client_id = ?", (at, reason, profile))
+                "status, ?, ? FROM client_subscription WHERE client_id = ?", (at, reason, int(profile)))
 
-    def history_purge(self, table: str, cutoff_iso: str, batch_size: int) -> int:
-        """Пачка записей истории старше `cutoff_iso` — прочь; ответ — сколько снято."""
-        if table not in _HISTORIES:
-            raise ValueError(f"история {table!r} — не этого модуля")
-        return int(self._q(f"DELETE FROM {table} WHERE rowid IN ("
-                           f"  SELECT rowid FROM {table} WHERE archived_at < ? LIMIT ?)",
-                           (cutoff_iso, batch_size)).rowcount)
+    def sub_drop(self, profile: int) -> None:
+        self._q("DELETE FROM client_subscription WHERE client_id = ?", (int(profile),))
 
-    # ── прежний слой базы ────────────────────────────────────────────────────
-    # Записи ниже зовутся в транзакции вызывающего (слой базы её открыл): своей у них нет.
 
-    def sub_new(self, profile: int, start: str | None, end: str | None, kind: str | None) -> None:
-        """Строка срока нового профиля."""
-        self._q(
-            "INSERT INTO client_subscription (client_id, period_start, period_end, "
-            "period_kind, status) VALUES (?, ?, ?, ?, 'active')",
-            (profile, start, end, kind))
-
-    def sub_empty(self, profile: int) -> None:
-        """Строка срока гостевого профиля — без периода."""
-        self._q("INSERT INTO client_subscription (client_id, status) VALUES (?, 'active')", (profile,))
-
-    def sub_service(self, profile: int) -> None:
-        """Строка срока служебного профиля — без периода."""
-        self._q(
-            "INSERT INTO client_subscription (client_id, period_start, "
-            "period_end, period_kind, status) VALUES (?, NULL, NULL, NULL, 'active')",
-            (profile,))
-
-    def notified_row(self, profile: int) -> sqlite3.Row | None:
-        """Строка с перечнем порогов, о которых сказано (как лежит в базе)."""
-        row: sqlite3.Row | None = self._q(
-            "SELECT notified_thresholds FROM client_subscription WHERE client_id = ?",
-            (profile,)).fetchone()
-        return row
-
-    def columns_put(self, table: str, profile: int, cols: Mapping[str, object]) -> None:
-        """Точечная правка колонок строки профиля в таблице модуля; ленивая строка
-        (отсрочка, приостановка) заводится, если её нет."""
-        if table not in _ROWS:
-            raise ValueError(f"таблица {table!r} — не этого модуля")
-        if table in _LAZY:
-            # гарантировать строку ленивой таблицы
-            self._q(f"INSERT OR IGNORE INTO {table} (client_id) VALUES (?)", (profile,))
-        assignments = ", ".join(f"{c} = ?" for c in cols)
-        values = list(cols.values()) + [profile]
-        self._db.conn().execute(f"UPDATE {table} SET {assignments} WHERE client_id = ?", values)
+__all__ = ["DAYS_GRANT", "MODULE", "OWNER", "State", "Store", "table_of"]

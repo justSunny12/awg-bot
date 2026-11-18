@@ -1,31 +1,28 @@
 """_credit.py — счёт дней приостановки: начисление при оплате периода.
 
-Годовая: дни года при создании на год и при каждом продлении на год (даже
-несвоевременном), копится до двух таких. Ежемесячная: дни месяца за каждый
-своевременно оплаченный месяц (создание и продление, пока подписка не истекла
-и без отсрочки в закрываемом периоде), копится до двенадцати таких. Смена вида:
-остаток переносится, выше потолка нового вида не начисляется, накопленное
-сверх него не сгорает. День и неделя счёт не пополняют, остаток живёт.
-Бессрочной останавливать нечего — счёт ноль.
+Годовая: дни года при создании на год и при каждом продлении на год (даже несвоевременном), копится до
+двух таких. Ежемесячная: дни месяца за каждый своевременно оплаченный месяц (создание и продление, пока
+подписка не истекла и без отсрочки в закрываемом периоде), копится до двенадцати таких. Смена вида:
+остаток переносится, выше потолка нового вида не начисляется, накопленное сверх него не сгорает. День и
+неделя счёт не пополняют, остаток живёт. Бессрочной останавливать нечего — счёт ноль.
 """
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
-from awgbot.agent.subscription.model import Credit, Kind
+from awgbot.agent.kernel.conf import Conf
+from awgbot.agent.subscription.model import PAUSE_MONTH, PAUSE_YEAR, Credit, Kind
 from awgbot.agent.subscription.store import State
 
-if TYPE_CHECKING:
-    from awgbot.agent.subscription.ops import Conf
 
-
-def credit(conf: "Conf", state: State | None, kind: Kind) -> Credit:
-    """Счёт после оплаты периода `kind`; `state` — срок до оплаты (`None` — профиля ещё нет)."""
-    bal = state.pause_balance if state is not None else 0
+def credit(conf: Conf, state: State | None, kind: Kind, balance: int | None = None) -> Credit:
+    """Счёт после оплаты периода `kind`; `state` — срок до оплаты (`None` — профиля или строки срока
+    ещё нет). `balance` — счёт до оплаты, если он не тот, что лежит (продление на приостановке
+    считает от счёта «как после снятия»)."""
+    bal = balance if balance is not None else (state.pause_balance if state is not None else 0)
+    year, month = int(conf.get(PAUSE_YEAR)), int(conf.get(PAUSE_MONTH))
     if kind == "year":
-        add, cap = conf.pause_year_days, 2 * conf.pause_year_days
+        add, cap = year, 2 * year
     elif kind == "month":
-        add, cap = conf.pause_month_days, 12 * conf.pause_month_days
+        add, cap = month, 12 * month
         if state is not None and state.status == "expired":
             return Credit(kind=kind, before=bal, after=bal, cap=cap, reason="expired")
         if state is not None and state.grace_used:
@@ -40,8 +37,11 @@ def credit(conf: "Conf", state: State | None, kind: Kind) -> Credit:
 
 
 def available(state: State | None) -> int:
-    """Сколько дней приостановки можно взять сейчас — весь счёт; ни остатком
-    подписки, ни «максимумом за раз» не ограничено. Без срока — 0."""
+    """Сколько дней приостановки можно взять сейчас — весь счёт; ни остатком подписки, ни «максимумом
+    за раз» не ограничено. Без срока — 0."""
     if state is None or not state.end:
         return 0
     return max(0, state.pause_balance)
+
+
+__all__ = ["available", "credit"]
