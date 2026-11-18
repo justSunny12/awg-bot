@@ -19,12 +19,12 @@ import sqlite3
 from typing import Final
 
 from awgbot.agent.access.model import ROLE, DeviceId, ProfileId
-from awgbot.agent.devices import _keys
 from awgbot.agent.devices._core import Core, failed
 from awgbot.agent.devices._remove import discard
 from awgbot.agent.devices._say import ref
 from awgbot.agent.devices.model import (ADDRESS_BUSY, IP_HOST_END, IP_HOST_START, ISSUED, NO_PROFILE, NO_SEAT,
                                         POOL_FULL, RESTART_PENDING, Device, Lane)
+from awgbot.agent.kernel import wgkeys
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Addr4, IfName, WgKey, WgPriv
 
@@ -59,7 +59,7 @@ def birth(core: Core, *, profile: ProfileId, name: str, lane: Lane, stored: str,
     peering = core.peering.get()
     with core.lock:
         address = free(core, lane)
-        private, public = _keys.keypair()
+        private, public = wgkeys.keypair()
         psk = peering.psk(lane.name)
         with core.store.tx(immediate=True):
             try:

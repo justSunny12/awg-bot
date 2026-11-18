@@ -40,7 +40,7 @@
 
 Исполнения `serves.py` (`Owners`, `Handovers`, `Dependents`) строятся только над `Api`, который
 отдала эта `build` (`AssemblyError` иначе). Тактов, шагов старта и своей стороны хоста у модуля нет:
-пир — портом `Peering`, пара ключей — модулем (`_keys.py`).
+пир — портом `Peering`, пара ключей — ядром агента (`kernel/wgkeys.py`).
 """
 from __future__ import annotations
 

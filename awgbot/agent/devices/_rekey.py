@@ -11,10 +11,10 @@ import logging
 from dataclasses import dataclass
 
 from awgbot.agent.access.model import DeviceId
-from awgbot.agent.devices import _keys
 from awgbot.agent.devices._core import Core, failed
 from awgbot.agent.devices.model import GATEWAY, NO_KEY, Device
 from awgbot.agent.devices.store import Row
+from awgbot.agent.kernel import wgkeys
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.proto.types import Addr4, IfName, WgKey, WgPriv
 
@@ -64,7 +64,7 @@ def rekey_pair(core: Core, row: Row) -> list[Keys]:
     backup = _snapshot(core, pair)
     done: list[int] = []
     for rec, old in zip(pair, backup):
-        private, public = _keys.keypair()
+        private, public = wgkeys.keypair()
         try:
             peering.drop(old.iface, old.public_key)
             peering.put(old.iface, public, old.preshared_key, old.address)
