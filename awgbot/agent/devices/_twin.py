@@ -60,13 +60,14 @@ def twin_drop(core: Core, device: DeviceId) -> bool:
     found = _split(core, device)
     if found is None:
         return False
-    _, twin = found
+    origin, twin = found
     _unpeer(core, twin)
     with core.store.tx(immediate=True):
         if core.store.get(int(twin["id"])) is None:
             return True
         core.leaving(int(twin["id"]), archive=True)
-        core.identity.code_drop("holder", int(twin["id"]))
+        # код передачи, выданный в окне, лежит на двойнике (человеку видна она): ссылка у человека не умирает
+        core.identity.code_retarget("holder", int(twin["id"]), int(origin["id"]))
         core.store.archive(twin, core.clock.moment(), MIGRATION)
         core.store.delete(int(twin["id"]))
     return True
@@ -82,11 +83,15 @@ def twin_keep(core: Core, device: DeviceId) -> bool:
         if core.store.get(int(origin["id"])) is None:
             return True
         core.leaving(int(origin["id"]), archive=True)
-        core.identity.code_retarget("holder", int(origin["id"]), int(twin["id"]))
+        if core.identity.code_live("holder", int(twin["id"])):
+            core.identity.code_drop("holder", int(origin["id"]))        # выданный в окне код новее
+        else:
+            core.identity.code_retarget("holder", int(origin["id"]), int(twin["id"]))
         core.store.archive(origin, core.clock.moment(), MIGRATION)
         core.store.delete(int(origin["id"]))
-        # двойник — единственная запись: интерфейс окна переезда становится основным
-        core.store.put(int(twin["id"]), {"twin_of": None, "iface": ""})
+        # двойник — единственная запись. Интерфейс остаётся названным: имя верно и до повышения интерфейса
+        # окна в основные, и после; пустое поле до повышения указало бы на прежний основной
+        core.store.put(int(twin["id"]), {"twin_of": None})
     return True
 
 

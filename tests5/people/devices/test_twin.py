@@ -103,6 +103,37 @@ def test_twin_keep_leaves_the_twin_as_the_only_record(w):
     assert w.devices.twin_keep(twin) is False
 
 
+def test_twin_keep_before_the_promotion_keeps_the_twin_on_the_window_interface(w):
+    """Финал пары раньше повышения интерфейса окна: запись остаётся на интерфейсе окна, а не «на основном»,
+    которым до повышения считается прежний."""
+    _window(w)
+    d, twin = _original(w, w.dev(w.user(700)))
+    assert w.devices.twin_keep(d) is True
+    assert w.devices.get(twin).iface == NEXT, "запись после финала пары указала на прежний основной интерфейс"
+    assert [x.iface for x in w.devices.wire() if x.device == twin] == [NEXT]
+
+
+def test_a_code_issued_in_the_window_outlives_the_cancel(w):
+    """Код передачи, выданный в окне переезда, лежит на двойнике; отмена переезда его не гасит — он переходит
+    к исходной записи."""
+    _window(w)
+    d, twin = _original(w, w.dev(w.user(700)))
+    with w.as_(700):
+        w.devices.handover(twin)
+    assert w.identity.code_live("holder", twin)
+    assert w.devices.twin_drop(d) is True
+    assert w.identity.code_live("holder", d), "отмена переезда погасила код передачи"
+
+
+def test_a_code_issued_in_the_window_stays_after_the_finish(w):
+    _window(w)
+    d, twin = _original(w, w.dev(w.user(700)))
+    with w.as_(700):
+        w.devices.handover(twin)
+    assert w.devices.twin_keep(d) is True
+    assert w.identity.code_live("holder", twin), "финал переезда погасил код передачи"
+
+
 def test_twin_add_twice_gives_the_same_twin_and_is_born_for_the_neighbours(w):
     w.wires.window()
     d = w.dev(w.user(700))
