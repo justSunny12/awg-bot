@@ -1,130 +1,88 @@
-"""store.py — хранилище модуля health: ключи состояния `st_health`.
+"""store.py — хранилище модуля health: ключи состояния `st_health` через шов ядра.
 
-Вид значений прежний — их читают экраны, копия и второй сервер пары:
-- живость службы AWG — «1» / «0»: отметка монитора (по ней виден скачок
-  «упала — поднялась») и отметка показа (её пишет и кнопка обновления, монитор
-  её не читает);
-- простой — момент его начала и «1», если за этот простой тревога уже ушла;
-  конец простоя — пустые строки, а не удаление: так было всегда;
-- метка старта службы — строкой, какой её дала служба хоста;
-- последний замер ресурсов — JSON прежнего вида с моментом замера `ts`;
-- серии тревог ресурса — числа строкой и «1» / «0» взведённой тревоги.
+- загрузка, о которой уже сказано, — идентификатор строкой;
+- последний замер ресурсов — JSON формы `calc.encode`;
+- серии тревог ресурса — числа строкой и «1» / «0» взведённой тревоги (вид прежний: так их кладёт и
+  перенос данных прежнего выпуска).
 
-Всё это — счётчики, а не данные пользователей: коммит с ними отмечается
-счётчиком (отметка «снимок устарел» у второго сервера пары на них не
-ставится), то же значение не пишется вовсе.
+Всё это — счётчики, а не данные пользователей: коммит с ними отмечается счётчиком, то же значение
+не пишется вовсе. Пишущий вызывает запись внутри своей транзакции (`tx`), читающий — под снимком.
 """
 from __future__ import annotations
 
-import sqlite3
 from typing import ContextManager, Final
 
 from awgbot.agent.health.model import Resource
-from awgbot.agent.kernel import state, storebase
 from awgbot.agent.kernel.db import COUNTERS, Kernel
+from awgbot.agent.kernel.state import State
+from awgbot.proto import owners
 
-SERVER_OK: Final = "last_server_ok"
-SHOWN_OK: Final = "server_ok_view"
-DOWN_SINCE: Final = "service_down_since"
-DOWN_TOLD: Final = "service_alert_sent"
-STARTED: Final = "service_started_at"
+OWNER: Final = "agent.health"
+MODULE: Final = "health"
+BOOT: Final = "host_boot_id"
 METRICS: Final = "host_metrics"
 
 
-def _flag(raw: str | None) -> bool | None:
-    return None if raw is None else raw == "1"
+def table_of(owner: str) -> str:
+    """Таблица состояния владельца — по записи реестра владения (имя таблицы строкой — только у шва)."""
+    return next(r.name for r in owners.load().of_kind("state") if r.owner == owner)
 
 
 class Store:
-    def __init__(self, kernel: Kernel) -> None:
-        self._db: Final = storebase.Store(kernel)
+    def __init__(self, kernel: Kernel, *, strict: bool = False) -> None:
         self._kernel: Final = kernel
+        self._state: Final = State(kernel, table_of(OWNER), owner=MODULE, strict=strict)
 
-    def tx(self, *, immediate: bool = False) -> ContextManager[sqlite3.Cursor]:
-        return self._db.tx(immediate=immediate)
+    def tx(self) -> ContextManager[object]:
+        return self._kernel.tx(owner=MODULE)
 
     def snapshot(self) -> ContextManager[None]:
-        """Пачка чтений одного ответа — состояние базы на вход."""
         return self._kernel.snapshot()
 
-    # Ключи названы прямо в обращениях к шву, а не параметром помощника: так их
-    # видит сторож реестра владения.
+    def _put(self, key: str, value: str, *, counters: bool = True) -> None:
+        # отметка счётчиков — после записи: всё записанное до неё в этой транзакции — счётчики
+        if self._state.put(key, value, skip_same=True) and counters:
+            self._kernel.note(COUNTERS)
 
-    def _con(self) -> sqlite3.Connection:
-        return self._db.conn()
+    # ── загрузка ─────────────────────────────────────────────────────────────
 
-    def _wrote(self, wrote: bool) -> None:
-        if wrote:
-            self._kernel.note(COUNTERS)                   # отметка — ПОСЛЕ записи
+    def boot(self) -> str:
+        return self._state.get(BOOT) or ""
 
-    # ── живость службы AWG ───────────────────────────────────────────────────
+    def boot_put(self, boot_id: str) -> None:
+        self._put(BOOT, boot_id)
 
-    def server_ok(self) -> bool | None:
-        """Отметка монитора; `None` — монитор ещё не мерил."""
-        return _flag(state.get(self._con(), SERVER_OK))
-
-    def server_ok_put(self, ok: bool) -> None:
-        self._wrote(state.put(self._con(), SERVER_OK, "1" if ok else "0", skip_same=True))
-
-    def shown_ok(self) -> bool | None:
-        """Что показывать: отметка показа, без неё — монитора; `None` — ни одной."""
-        raw = state.get(self._con(), SHOWN_OK)
-        return _flag(raw if raw is not None else state.get(self._con(), SERVER_OK))
-
-    def shown_ok_put(self, ok: bool) -> None:
-        self._wrote(state.put(self._con(), SHOWN_OK, "1" if ok else "0", skip_same=True))
-
-    # ── простой ──────────────────────────────────────────────────────────────
-
-    def down_since(self) -> str:
-        return state.get(self._con(), DOWN_SINCE) or ""
-
-    def down_since_put(self, moment: str) -> None:
-        self._wrote(state.put(self._con(), DOWN_SINCE, moment, skip_same=True))
-
-    def down_told(self) -> bool:
-        return state.get(self._con(), DOWN_TOLD) == "1"
-
-    def down_told_put(self) -> None:
-        self._wrote(state.put(self._con(), DOWN_TOLD, "1", skip_same=True))
-
-    def down_clear(self) -> None:
-        """Простой кончился: пустые значения там, где что-то было (ключа нет —
-        ничего не пишется, как прежде)."""
-        if state.get(self._con(), DOWN_SINCE):
-            self._wrote(state.put(self._con(), DOWN_SINCE, "", skip_same=True))
-        if state.get(self._con(), DOWN_TOLD):
-            self._wrote(state.put(self._con(), DOWN_TOLD, "", skip_same=True))
-
-    # ── метка старта ─────────────────────────────────────────────────────────
-
-    def started(self) -> str | None:
-        return state.get(self._con(), STARTED)
-
-    def started_put(self, mark: str) -> None:
-        self._wrote(state.put(self._con(), STARTED, mark, skip_same=True))
-
-    # ── замер ресурсов ───────────────────────────────────────────────────────
+    # ── замер ────────────────────────────────────────────────────────────────
 
     def metrics(self) -> str:
-        """JSON последнего замера; замера не было — пусто."""
-        return state.get(self._con(), METRICS) or ""
+        return self._state.get(METRICS) or ""
 
     def metrics_put(self, raw: str) -> None:
-        self._wrote(state.put(self._con(), METRICS, raw, skip_same=True))
+        self._put(METRICS, raw)
 
     # ── серии тревог ресурса ─────────────────────────────────────────────────
+    # Ключи названы прямо в обращениях к шву, а не параметром помощника: так их видит сторож реестра.
 
     def streak(self, resource: Resource) -> tuple[int, int, bool]:
         """(превышений подряд, нормы подряд, тревога взведена)."""
-        con = self._con()
-        return (int(state.get(con, f"res_hi_{resource}") or 0), int(state.get(con, f"res_lo_{resource}") or 0),
-                state.get(con, f"res_alert_{resource}") == "1")
+        return (_count(self._state.get(f"res_hi_{resource}")), _count(self._state.get(f"res_lo_{resource}")),
+                self._state.get(f"res_alert_{resource}") == "1")
 
     def streak_put(self, resource: Resource, hi: int, lo: int) -> None:
-        con = self._con()
-        self._wrote(state.put(con, f"res_hi_{resource}", str(hi), skip_same=True))
-        self._wrote(state.put(con, f"res_lo_{resource}", str(lo), skip_same=True))
+        self._put(f"res_hi_{resource}", str(hi))
+        self._put(f"res_lo_{resource}", str(lo))
 
     def armed_put(self, resource: Resource, armed: bool) -> None:
-        self._wrote(state.put(self._con(), f"res_alert_{resource}", "1" if armed else "0", skip_same=True))
+        """Отметка взведённой тревоги — в транзакции подтверждения доставки: вид той транзакции решает
+        очередь, отметку счётчика здесь не ставим."""
+        self._put(f"res_alert_{resource}", "1" if armed else "0", counters=False)
+
+
+def _count(raw: str | None) -> int:
+    try:
+        return max(0, int(raw or 0))
+    except ValueError:
+        return 0
+
+
+__all__ = ["Store", "table_of"]

@@ -1,60 +1,90 @@
-"""store.py — хранилище модуля resolver: решение администратора и счёт молчаний.
+"""store.py — хранилище модуля resolver: решение администратора и отметки молчания резолверов.
 
-Всё лежит ключами состояния модуля (`st_resolver`) через шов состояния ядра.
-Решение администратора — ключ-решение журнала пары: оно едет в копию и в
-реплику, и у следующего его пишет только держатель. Поэтому запись идёт
-только через шов, на соединении ядра: мимо него журнал пары запись не видит.
-
-Отметки такта (тревога сказана, прошлый такт резолвер молчал) — счётчики:
-пишутся «0»/«1», и транзакция с ними помечается счётной, чтобы запись такта
-не будила пакет переезда у второго сервера.
+Всё лежит ключами состояния `st_resolver` через шов ядра. Решение администратора (`none`, `pending`,
+`dismissed`) — ключ-решение: едет в копию и в реплику (вид транзакции ставит шов). Отметки такта
+(тревога сказана, прошлый такт резолвер молчал) — счётчики «0» / «1»; то же значение не пишется вовсе.
+Одиночная запись вне транзакции вызывающего открывает свою, только если значение меняется: такт,
+которому нечего записать, ничего не коммитит.
 """
 from __future__ import annotations
 
-import sqlite3
 from typing import ContextManager, Final
 
-from awgbot.agent.kernel import state, storebase
 from awgbot.agent.kernel.db import COUNTERS, Kernel
+from awgbot.agent.kernel.state import State
+from awgbot.agent.resolver.model import Decision
+from awgbot.proto import owners
 
-DECISION: Final = "private_dns_decision"     # "" | pending | dismissed
-ALERTED: Final = "resolver_alerted"          # "1" — об отказе доложено
-FAILED: Final = "resolver_failed_once"       # "1" — прошлый такт резолвер молчал, тревоги ещё не было
+OWNER: Final = "agent.resolver"
+MODULE: Final = "resolver"
+DECISION: Final = "private_dns_decision"
+ALERTED: Final = "resolver_alerted"              # о молчании резолвера пользователей сказано
+FAILED: Final = "resolver_failed_once"           # прошлый такт он молчал, тревоги ещё не было
+ADMIN_ALERT: Final = "admin_dns_alert"           # о молчании резолвера администратора сказано (по доставке)
+ADMIN_FAILED: Final = "admin_dns_failed_once"
+
+
+def table_of(owner: str) -> str:
+    """Таблица состояния владельца — по записи реестра владения (имя таблицы строкой — только у шва)."""
+    return next(r.name for r in owners.load().of_kind("state") if r.owner == owner)
 
 
 class Store:
-    def __init__(self, kernel: Kernel) -> None:
-        self._db: Final = storebase.Store(kernel)
+    def __init__(self, kernel: Kernel, *, strict: bool = False) -> None:
         self._kernel: Final = kernel
+        self._state: Final = State(kernel, table_of(OWNER), owner=MODULE, strict=strict)
 
-    def tx(self) -> ContextManager[sqlite3.Cursor]:
-        return self._db.tx()
+    def tx(self) -> ContextManager[object]:
+        return self._kernel.tx(owner=MODULE)
 
     def snapshot(self) -> ContextManager[None]:
-        """Пачка чтений одного ответа — состояние базы на вход."""
         return self._kernel.snapshot()
+
+    def _flag(self, key: str) -> bool:
+        return self._state.get(key) == "1"
+
+    def _flag_put(self, key: str, on: bool, *, counters: bool = True) -> None:
+        if self._state.put(key, "1" if on else "0", skip_same=True) and counters and self._kernel.conn().in_transaction:
+            self._kernel.note(COUNTERS)          # в чужой транзакции — после записи; своя отмечается швом
 
     # ── решение администратора ───────────────────────────────────────────────
 
-    def decision(self) -> str:
-        return state.get(self._db.conn(), DECISION) or ""
+    def decision(self) -> Decision:
+        """Значение не из перечня (копия чужой версии) за решение не считается."""
+        got = self._state.get(DECISION) or ""
+        if got == "pending":
+            return "pending"
+        return "dismissed" if got == "dismissed" else "none"
 
-    def decision_put(self, value: str) -> None:
-        # то же значение не пишется: запись того же — всё равно событие журнала пары
-        state.put(self._db.conn(), DECISION, value, skip_same=True)
+    def decision_put(self, value: Decision) -> None:
+        self._state.put(DECISION, value, skip_same=True)
 
     # ── отметки такта ────────────────────────────────────────────────────────
 
     def alerted(self) -> bool:
-        return state.get(self._db.conn(), ALERTED) == "1"
-
-    def failed(self) -> bool:
-        return state.get(self._db.conn(), FAILED) == "1"
+        return self._flag(ALERTED)
 
     def alerted_put(self, on: bool) -> None:
-        if state.put(self._db.conn(), ALERTED, "1" if on else "0", skip_same=True):
-            self._kernel.note(COUNTERS)          # отметка — ПОСЛЕ записи
+        self._flag_put(ALERTED, on)
+
+    def failed(self) -> bool:
+        return self._flag(FAILED)
 
     def failed_put(self, on: bool) -> None:
-        if state.put(self._db.conn(), FAILED, "1" if on else "0", skip_same=True):
-            self._kernel.note(COUNTERS)
+        self._flag_put(FAILED, on)
+
+    def admin_alert(self) -> bool:
+        return self._flag(ADMIN_ALERT)
+
+    def admin_alert_put(self, on: bool) -> None:
+        """В транзакции подтверждения доставки: её вид решает очередь."""
+        self._flag_put(ADMIN_ALERT, on, counters=False)
+
+    def admin_failed(self) -> bool:
+        return self._flag(ADMIN_FAILED)
+
+    def admin_failed_put(self, on: bool) -> None:
+        self._flag_put(ADMIN_FAILED, on)
+
+
+__all__ = ["Store", "table_of"]

@@ -1,0 +1,164 @@
+"""lanes.py — интерфейсы сервера и память их параметров.
+
+Основной интерфейс — настройка `app.awg.interface` (с финала переезда до перезапуска службы —
+строка `peer_iface` с ролью `main`), интерфейс окна переезда — строка с ролью `moving`.
+
+Параметры интерфейса (открытый ключ, порт, параметры протокола), общий ключ и строки `Address`
+помнятся на `MEMO_S` по интерфейсу: на время переезда интерфейсов два, и общая память отдала бы
+конфигам нового интерфейса старый порт, старый ключ сервера и старую обфускацию — превью выглядит
+нормально, а не подключается никто. Память сбрасывают правки интерфейса этим модулем (адреса,
+заведение, финал, снятие) и правка конфига руками.
+
+Подсеть пользователей интерфейса — первый адрес вне блока зондов кворума (`quorum.model.user_subnet`)
+по строкам `Address`; адресов не узнать — по настройке подсети (у окна — по префиксу его строки).
+"""
+from __future__ import annotations
+
+import ipaddress
+import logging
+import threading
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import Final, Sequence
+
+from awgbot.agent.kernel.clock import Clock
+from awgbot.agent.kernel.conf import Conf
+from awgbot.agent.kernel.host import HostRefused
+from awgbot.agent.peers._host import Host
+from awgbot.agent.peers.model import (AWG_INTERFACE, NO_IFACE, SERVER_PORT, SUBNET_CIDR, SUBNET_PREFIX, Iface,
+                                      IfaceRole, Opt, Params)
+from awgbot.agent.peers.store import Store
+from awgbot.agent.quorum import model as quorum_model
+from awgbot.core.iface.model import Params as HostParams
+from awgbot.proto.errors import ApiError
+from awgbot.proto.types import SHAPES, IfAddr4, IfName, Net4, Port, WgKey, WgPriv
+
+log = logging.getLogger("awgbot.agent.peers")
+
+MEMO_S: Final = 600
+
+
+@dataclass(frozen=True)
+class _Memo:
+    params: HostParams
+    psk: str
+    addrs: tuple[IfAddr4, ...]
+    at: datetime
+
+
+@dataclass(frozen=True)
+class Lane:
+    """Интерфейс сервера, как его знает модуль: имя, роль, префикс подсети из настроек или строки."""
+    name: IfName
+    role: IfaceRole
+    prefix: str
+
+
+def values(lines: Sequence[str]) -> list[str]:
+    """Значения через запятую из строк конфига, без комментария в конце строки."""
+    return [v.strip() for line in lines for v in str(line or "").split("#", 1)[0].split(",") if v.strip()]
+
+
+def if_addrs(lines: Sequence[str]) -> tuple[IfAddr4, ...]:
+    """Адреса интерфейса из строк `Address`; не по форме — пропущены."""
+    return tuple(IfAddr4(v) for v in values(lines) if SHAPES[IfAddr4](v))
+
+
+def no_iface(iface: str) -> ApiError:
+    return ApiError("failed", {"why": NO_IFACE, "iface": iface})
+
+
+class Lanes:
+    def __init__(self, *, store: Store, host: Host, conf: Conf, clock: Clock) -> None:
+        self._store: Final = store
+        self._host: Final = host
+        self._conf: Final = conf
+        self._clock: Final = clock
+        self._lock: Final = threading.Lock()
+        self._memo: dict[str, _Memo] = {}
+
+    # ── какие интерфейсы ─────────────────────────────────────────────────────
+
+    def lanes(self) -> list[Lane]:
+        """Основной первым, затем интерфейс окна, пока он заведён."""
+        with self._store.snapshot():
+            rows = self._store.rows()
+        main = next((r for r in rows if r.role == "main"), None)
+        first = (Lane(IfName(main.name), "main", main.prefix) if main is not None
+                 else Lane(IfName(str(self._conf.get(AWG_INTERFACE))), "main", str(self._conf.get(SUBNET_PREFIX))))
+        return [first] + [Lane(IfName(r.name), "moving", r.prefix) for r in rows
+                          if r.role == "moving" and r.name != first.name]
+
+    def main(self) -> Lane:
+        return self.lanes()[0]
+
+    def lane(self, iface: str) -> Lane:
+        """Интерфейс сервера по имени; не он — `failed{why: no_iface}`."""
+        found = next((x for x in self.lanes() if x.name == iface), None)
+        if found is None:
+            raise no_iface(iface)
+        return found
+
+    def declared(self) -> Port | None:
+        port = int(self._conf.get(SERVER_PORT) or 0)
+        return Port(port) if 0 < port <= 65535 else None
+
+    # ── память параметров ────────────────────────────────────────────────────
+
+    def forget(self, iface: str | None = None) -> None:
+        with self._lock:
+            if iface is None:
+                self._memo.clear()
+            else:
+                self._memo.pop(iface, None)
+
+    def _remembered(self, iface: str) -> _Memo:
+        now = self._clock.now()
+        with self._lock:
+            got = self._memo.get(iface)
+        if got is not None and timedelta(0) <= now - got.at < timedelta(seconds=MEMO_S):
+            return got
+        params = self._host.params(iface)
+        # общий ключ — один на сервер: пиры заводит сервер, и ключ у них один
+        psk = self._host.psk()
+        addrs = if_addrs(self._host.addrs(iface))
+        fresh = _Memo(params=params, psk=psk, addrs=addrs, at=now)
+        with self._lock:
+            self._memo[iface] = fresh
+        return fresh
+
+    def params(self, iface: str) -> Params:
+        self.lane(iface)
+        m = self._remembered(iface)
+        port = m.params.port or self.declared()
+        return Params(iface=IfName(iface), pub=WgKey(m.params.pub), psk=WgPriv(m.psk), port=port,
+                      opts=tuple(Opt(key=o.key, value=o.value) for o in m.params.opts))
+
+    # ── интерфейсы с подсетью и портом ───────────────────────────────────────
+
+    def _fallback_subnet(self, lane: Lane) -> Net4:
+        cidr = str(self._conf.get(SUBNET_CIDR) or "").strip() if lane.role == "main" else ""
+        if cidr and SHAPES[Net4](cidr):
+            return Net4(cidr)
+        try:
+            return Net4(str(ipaddress.IPv4Network(f"{lane.prefix}.0/24")))
+        except ValueError:
+            return Net4("0.0.0.0/32")
+
+    def iface(self, lane: Lane) -> Iface:
+        port: Port | None = None
+        subnet: Net4 | None = None
+        try:
+            m = self._remembered(lane.name)
+            port = m.params.port
+            subnet = quorum_model.user_subnet(m.addrs)
+        except HostRefused as e:
+            log.info("интерфейс %s: параметры не прочитаны: %s", lane.name, e)
+        return Iface(name=lane.name, role=lane.role, subnet=subnet or self._fallback_subnet(lane), port=port,
+                     declared=self.declared() if lane.role == "main" else None)
+
+    def ifaces(self) -> list[Iface]:
+        return [self.iface(x) for x in self.lanes()]
+
+
+__all__ = ["Lane", "Lanes", "MEMO_S", "if_addrs", "no_iface", "values"]
