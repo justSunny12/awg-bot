@@ -1,6 +1,6 @@
 """lanmap.py — таблица `inet awg_lan_map`: перевод адресов в туннеле локальных
-сетей шлюзов в настоящие и обратно (схема и формулы — util/lanspace у агента;
-core получает готовые записи и префиксы и рендерит таблицу сам).
+сетей шлюзов в настоящие и обратно (схема и формулы — у агента; служба хоста
+получает готовые записи и префиксы и рендерит таблицу сама).
 
 Из записей «слот, линк, настоящая подсеть, двойник» собирается одна таблица
 (имена цепочек — не ключевые слова nft: «mark», «dstnat», «srcnat» nft 1.0.x
@@ -31,7 +31,7 @@ core получает готовые записи и префиксы и рен�
 состоянию. Образ — в принятом состоянии (`route.lanmap`): записи, пространство,
 префиксы слотов; тот же образ — хост не трогается; пустой — таблица снимается.
 Файла в /etc/nftables.d нет: без политики слотов таблица после перезагрузки
-была бы половиной механизма — старт core ставит её вместе с политикой, такт
+была бы половиной механизма — старт службы хоста ставит её вместе с политикой, такт
 возвращает снесённую (ограждающий ресурс: без неё адреса в туннеле
 открываются в никуда).
 """
@@ -41,12 +41,13 @@ import ipaddress
 import logging
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Any, Callable, Final, Iterable, Iterator, Sequence
+from typing import Any, Final, Iterable, Iterator, Sequence
 
 from awgbot.common import timeouts
 from awgbot.core.desired import Desired
 from awgbot.core.os.gate import Gate
 from awgbot.core.os.host import Host
+from awgbot.core.route._res import FAMILY, LANMAP
 from awgbot.core.route.model import LAN_SLOT_MAX, LanEntry, LanPrefix
 from awgbot.proto.errors import ApiError, invalid
 from awgbot.proto.types import SHAPES, IfName, Net4
@@ -54,8 +55,8 @@ from awgbot.proto.types import SHAPES, IfName, Net4
 log = logging.getLogger("awgbot.core")
 
 RESOURCE: Final = "route.lanmap"
-TABLE_FAMILY: Final = "inet"
-TABLE_NAME: Final = "awg_lan_map"
+TABLE_FAMILY: Final = FAMILY
+TABLE_NAME: Final = LANMAP
 TABLE: Final = f"{TABLE_FAMILY} {TABLE_NAME}"
 APPLY_S: Final = timeouts.LOCAL_APPLY / 3
 READ_S: Final = timeouts.LOCAL_READ - 1.0
@@ -233,7 +234,7 @@ class Lanmap:
             held = self._desired.get(RESOURCE)
             if after == before:
                 if held is None and not after.entries and self._present():
-                    # образа ещё нет (переход на core, потерян каталог образов), а таблица в ядре стоит
+                    # образа ещё нет (потерян каталог образов), а таблица в ядре стоит
                     # от прежней жизни: записей нет — снять, и запомнить пустой образ
                     self._desired.put(RESOURCE, after.body(), 1, lambda _held: self._apply(after))
                     self._image = after
@@ -249,7 +250,7 @@ class Lanmap:
 
     # ── старт, такт ──────────────────────────────────────────────────────────
     def restore(self) -> None:
-        """Старт core: таблица образа — в ядро (файла загрузки у неё нет)."""
+        """Старт службы хоста: таблица образа — в ядро (файла загрузки у неё нет)."""
         self._return("при старте", wait=True)
 
     def check(self) -> None:
@@ -310,11 +311,3 @@ class Lanmap:
         done = self._host.run(["nft", "list", "tables"], timeout=READ_S)
         return f"table {TABLE}" in done.out.splitlines()
 
-
-def check_shapes(entries: Iterable[LanEntry], space: str, prefixes: dict[int, str],
-                 refuse: Callable[[str], Exception]) -> None:
-    """Для исполнителя вне core (гость): та же проверка формы, отказ — его исключением."""
-    try:
-        problem(tuple(entries), space, tuple(prefixes.items()))
-    except ValueError as e:
-        raise refuse(f"таблица адресов в туннеле: значение не по форме ({e})") from None

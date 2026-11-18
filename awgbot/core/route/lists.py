@@ -2,7 +2,7 @@
 
 Резолвер пользователей кладёт адреса ответов в наборы таблицы транзита по
 директивам своего конфига: домен и все его поддомены — в названные наборы.
-Этот файл core пишет сам, из структуры «набор → домены»: текст конфига ему
+Этот файл служба хоста пишет сама, из структуры «набор → домены»: текст конфига ей
 никто не передаёт. Резолвер работает от root и понимает директивы, которые
 читают и пишут файлы и уводят запросы на чужой сервер имён, — строка с
 переводом строки внутри домена стала бы одной из них. Поэтому домен и имя
@@ -20,6 +20,9 @@
 Такт возвращает файл, если его правили руками или сняли, — но только на
 хосте, где обвязка транзита закреплена своим юнитом (тот же признак, что у
 перехвата DNS): после её отката резолвера может не быть вовсе.
+
+В гостевой зоне (`reload="watch"`) резолвер перезапускает не служба хоста, а юнит
+наблюдения за файлом: запись ждёт факта перезапуска (`zonelists.py`).
 """
 from __future__ import annotations
 
@@ -30,20 +33,19 @@ from typing import Final, Sequence
 
 from awgbot.common import timeouts
 from awgbot.core.desired import Desired
+from awgbot.core.guest import DnsReload
 from awgbot.core.os.gate import Gate
-from awgbot.core.os.host import Host, tail
+from awgbot.core.os.host import Done, Host, read_failed, tail
 from awgbot.core.route import table
+from awgbot.core.route._res import CONF_DIR, FAMILY, PINNED, TABLE
 from awgbot.core.route.model import DOMAINS, DomainList
+from awgbot.core.route.zonelists import ZoneApply
 from awgbot.proto.errors import ApiError, invalid
 
 log = logging.getLogger("awgbot.core")
 
 RESOURCE: Final = "route.domains"
-CONF: Final = "/etc/dnsmasq.d/awgbot-routing.conf"      # умолчания: путь и юнит называет юнит core из настроек
-UNIT: Final = "dnsmasq"
-CONF_DIR: Final = "/etc/dnsmasq.d"                      # каталог, который резолвер читает целиком
 CONF_DIR_ARG: Final = "--conf-dir=" + CONF_DIR + ",.dpkg-dist,.dpkg-old,.dpkg-new"
-PINNED: Final = "/etc/systemd/system/awg-bot-routing.service"   # обвязка транзита закреплена на хосте
 READ_MAX: Final = 16 << 20
 TEST_S: Final = timeouts.LOCAL_SCRIPT / 4               # проверка конфига резолвером
 RESTART_S: Final = timeouts.LOCAL_SCRIPT / 4            # рестарт резолвера
@@ -71,7 +73,7 @@ def is_domain(text: str) -> bool:
 
 def set_ref(name: str) -> str:
     """Как набор таблицы транзита называется в директиве резолвера."""
-    return f"4#{table.FAMILY}#{table.TABLE}#{name}"
+    return f"4#{FAMILY}#{TABLE}#{name}"
 
 
 def body_of(lists: Sequence[DomainList]) -> list[list[object]]:
@@ -115,14 +117,20 @@ def render(body: Sequence[Sequence[object]]) -> str:
 
 
 class Lists:
-    def __init__(self, host: Host, desired: Desired, *, conf: str = CONF, unit: str = UNIT) -> None:
-        """`conf` — файл списков в конфиге резолвера, `unit` — его служба."""
+    def __init__(self, host: Host, desired: Desired, *, conf: str, unit: str, reload: DnsReload = "unit",
+                 zone: ZoneApply | None = None) -> None:
+        """`conf` — файл списков в конфиге резолвера, `unit` — его служба; `reload` — как
+        применяются списки: перезапуском юнита (хост) или наблюдением за файлом (`zone` — запись
+        с ожиданием факта перезапуска резолвера зоны)."""
         if _UNIT.fullmatch(unit) is None:
             raise ValueError("имя службы резолвера не по форме")
+        if reload == "watch" and zone is None:
+            raise ValueError("списки зоны применяются наблюдением за файлом — нужен его исполнитель")
         self._host: Final = host
         self._desired: Final = desired
         self._conf: Final = conf
         self._unit: Final = unit
+        self._zone: Final = zone if reload == "watch" else None
         # постановка — до 90 с (проверка, рестарт, рестарт при откате): ожиданию остаётся 20 с класса «скрипт»
         self._lock: Final = Gate("lists", 20.0)
 
@@ -172,10 +180,13 @@ class Lists:
             return self._host.read(self._conf, limit=READ_MAX).decode("utf-8", "replace")
         except FileNotFoundError:
             return None
-        except OSError:
-            raise ApiError("failed", {"why": "read"}) from None
+        except OSError as e:
+            raise read_failed(self._conf, e) from None
 
     def _apply(self, text: str) -> None:
+        if self._zone is not None:
+            self._zone.apply(text)
+            return
         old = self._read()
         if old == text:
             return                                   # рестарт без смены содержимого только уронил бы кэш имён
@@ -186,16 +197,14 @@ class Lists:
             done = self._host.run(["dnsmasq", "--test", CONF_DIR_ARG if in_dir else "--conf-file=" + self._conf],
                                   timeout=TEST_S, ok=range(256))
             if done.code != 0:
-                raise ApiError("failed", {"cmd": "dnsmasq", "why": "test", "code": done.code,
-                                          "tail": tail(done.err or done.out)})
+                raise _failed("test", "dnsmasq", done)
         except ApiError:
             self._back(old)                          # прежний файл: следующая команда попробует заново целиком
             raise
         try:
             done = self._host.run(["systemctl", "restart", self._unit], timeout=RESTART_S, ok=range(256))
             if done.code != 0:
-                raise ApiError("failed", {"cmd": "systemctl", "why": "restart", "code": done.code,
-                                          "tail": tail(done.err or done.out)})
+                raise _failed("restart", "systemctl", done)
         except ApiError:
             # резолвер с новым файлом не поднялся и сейчас, скорее всего, лежит: прежний файл —
             # и ещё один рестарт уже на нём (без этого DNS не было бы у всех до следующей команды)
@@ -214,3 +223,8 @@ class Lists:
                 self._host.write(self._conf, old.encode("utf-8"), mode=0o644)
         except (ApiError, OSError) as e:
             log.error("прежний конфиг списков резолвера не возвращён: %s", e)
+
+
+def _failed(why: str, program: str, done: Done) -> ApiError:
+    """Программа отказала: `failed{why, program, code, detail}` — `detail` хвостом её вывода."""
+    return ApiError("failed", {"why": why, "program": program, "code": done.code, "detail": tail(done.err or done.out)})

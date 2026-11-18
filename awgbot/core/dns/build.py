@@ -1,0 +1,28 @@
+"""build.py — сборка модуля dns: перехват DNS пользователей, резолверы пользователей и
+администратора, записи резолвера администратора, вопросы своему резолверу, обзор mDNS.
+
+Что сборка берёт из `Base`: хост, хранилище принятых образов (`dns.records`), реестр
+заданий (резолвер пользователей — заданием `usersdns`), пути (`paths.scripts` — скрипты
+резолверов и генератор обвязки; `paths.state` — каталог состояния: отметка хода
+постановки записей; `paths.dnsmasq_unit` — служба резолвера пользователей). Шаги жизни:
+`settle` — таблица перехвата, если ей положено стоять, а её нет (генератор идёт до
+минуты — после открытия сокета); `check` — то же тактом и возврат файла записей.
+В сборку гостевой зоны модуль не входит.
+"""
+from __future__ import annotations
+
+from awgbot.core.dns import api
+from awgbot.core.dns._res import RECORDS_MARK
+from awgbot.core.dns.ops import Dns
+from awgbot.core.dns.records import Records
+from awgbot.core.dns.setup import Setup
+from awgbot.core.dns.state import Resolvers
+from awgbot.core.os.base import Base, Built
+
+
+def build(base: Base) -> Built:
+    p = base.paths
+    mark = None if p.state is None else f"{str(p.state).rstrip('/')}/{RECORDS_MARK}"
+    dns = Dns(base.host, setup=Setup(base.host, base.jobs, p.scripts), records=Records(base.host, base.desired, mark=mark),
+              resolvers=Resolvers(base.host, users_unit=p.dnsmasq_unit))
+    return Built("dns", api.Api, dns, settle=dns.settle, check=dns.check)

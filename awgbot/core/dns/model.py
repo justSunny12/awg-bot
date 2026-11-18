@@ -7,6 +7,8 @@
 """
 from __future__ import annotations
 
+import ipaddress
+import re
 from dataclasses import dataclass
 from typing import Annotated, Final, Iterable, Literal
 
@@ -44,18 +46,34 @@ def shaped(name: str, host: str, addr: str, port: int) -> bool:
     """Запись сервиса по форме: имя без краевых и двойных пробелов (знаки `[A-Za-z0-9 _-]`,
     1–63), метка хоста строчная (знаки метки DNS), адрес IPv4, порт в диапазоне. Чистая
     функция договора."""
-    raise NotImplementedError
+    if not (isinstance(name, str) and re.fullmatch(r"[A-Za-z0-9 _-]{1,63}", name)
+            and name == name.strip() and "  " not in name):
+        return False
+    if not (isinstance(host, str) and re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", host)
+            and host == host.lower()):
+        return False
+    try:
+        ipaddress.IPv4Address(addr)
+    except (ValueError, TypeError):
+        return False
+    return isinstance(port, int) and not isinstance(port, bool) and 1 <= port <= 65535
 
 
 def reverse_zone(net: str) -> str:
     """Обратная зона подсети, по которой клиент ищет домены обзора (RFC 6763 §11): адрес
     сети, четыре октета наоборот — `192.168.68.0/24` → `0.68.168.192.in-addr.arpa`."""
-    raise NotImplementedError
+    n = ipaddress.IPv4Network(str(net).strip(), strict=False)
+    return ".".join(reversed(str(n.network_address).split("."))) + ".in-addr.arpa"
 
 
 def zones_of(nets: Iterable[str]) -> list[str]:
     """Обратные зоны подсетей без повторов, в порядке подсетей."""
-    raise NotImplementedError
+    out: list[str] = []
+    for n in nets:
+        z = reverse_zone(n)
+        if z not in out:
+            out.append(z)
+    return out
 
 
 @dataclass(frozen=True)

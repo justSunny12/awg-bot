@@ -2,58 +2,45 @@
 
 Таблицу защиты `inet awg_gw_guard` и таблицу локальной сети `inet awg_lan`
 ставит генератор обвязки шлюза (`routing-gw-setup.sh`, юнит `awg-link-gw`);
-core их не рендерит — читает (проверки, панель агента) и правит только наборы
-с динамикой (`ssh_allow4`, `server4` — резолв имён DynDNS; `lan4` — подсеть
-локального интерфейса), как у таблицы
-хоста набор устройств администратора: одной транзакцией `flush set` +
-`add element`, пересекающиеся и смежные подсети схлопнуты (nft отвергает
-пересечения в наборе с `flags interval`). Тот же состав — ядро не трогается.
+служба хоста их не рендерит — читает (проверки, панель агента) и правит только
+наборы с динамикой (`GwDynSet`: `ssh_allow4`, `ssh_allow6` — список входа и
+адреса его имён; `tunnel_ssh4` — туннельные адреса списка; `server4` — адрес
+сервера; `lan4`, `lan6` — сегмент локального интерфейса, DHCP и RA роутера
+могли его сменить), как у таблицы хоста набор устройств администратора: одной
+транзакцией `flush set` + `add element`. Пересечения схлопывает вызывающий
+(nft отвергает их в наборе с `flags interval`), имён в составе нет — только
+сети и адреса семейства набора. Тот же состав — ядро не трогается.
 Чужая цепочка `ip filter FORWARD` — факт для вывода «чужой файервол режет
 пересылку» и перечень наших разрешений в ней (прежняя обвязка iptables).
 """
 from __future__ import annotations
 
 import ipaddress
-import json
 import logging
 import re
-from typing import Any, Final
+from typing import Any, Final, get_args
 
 from awgbot.common import timeouts
-from awgbot.core.fw.model import Forward, GwCount, GwLanTable, GwPort, GwSet, GwTable
+from awgbot.core.fw._res import FAMILY, GW_GUARD, GW_LAN
+from awgbot.core.fw.model import (Forward, ForwardAccept, GwCount, GwDynSet, GwLanTable, GwPort, GwSet,
+                                  GwTable)
+from awgbot.core.fw.nftjson import elem_str, listing
+from awgbot.core.os import xtables
 from awgbot.core.os.host import Host, tail
 from awgbot.proto.errors import ApiError, invalid
 from awgbot.proto.types import SHAPES, Addr4, IfName
 
 log = logging.getLogger("awgbot.core")
 
-FAMILY: Final = "inet"
-TABLE: Final = "awg_gw_guard"
-LAN_TABLE: Final = "awg_lan"
-# наборы, которые правит агент между прогонами генератора: `ssh_allow4` и `server4` — резолв имён
-# DynDNS, `lan4` — подсеть локального интерфейса (DHCP роутера мог её сменить); остальные — генератора
-DYNAMIC_SETS: Final = frozenset({"ssh_allow4", "server4", "lan4"})
+TABLE: Final = GW_GUARD
+LAN_TABLE: Final = GW_LAN
+DYNAMIC_SETS: Final = frozenset(get_args(GwDynSet))
+TUNNEL_NETS: Final = "tunnel_nets4"             # подсети туннеля таблицы: `tunnel_ssh4` — только внутри них
+TUNNEL_SSH: Final = "tunnel_ssh4"
 READ_S: Final = timeouts.LOCAL_READ - 1.0
 APPLY_S: Final = timeouts.LOCAL_APPLY / 3
-_SET_NAME: Final = re.compile(r"[a-z][a-z0-9_]{0,30}")
 _ACCEPT: Final = re.compile(r'^-A FORWARD -(i|o) (\S+)(?: -m comment --comment "?awg-bot"?)? -j ACCEPT$')
-
-
-def elem_str(el: Any) -> str:
-    """Элемент набора из ответа nft → строка: адрес, «адрес/длина», имя, порт."""
-    if isinstance(el, str):
-        return el
-    if isinstance(el, int):
-        return str(el)
-    if isinstance(el, dict):
-        if isinstance(el.get("prefix"), dict):
-            return f"{el['prefix'].get('addr')}/{el['prefix'].get('len')}"
-        if "elem" in el:
-            inner = el["elem"]
-            return elem_str(inner.get("val") if isinstance(inner, dict) else inner)
-        if "val" in el:
-            return elem_str(el["val"])
-    return ""
+_ADDR_CHARS: Final = re.compile(r"[0-9A-Fa-f:./]+")   # ipaddress пускает scope id (%…) — в текст nft оно не идёт
 
 
 def norm_elem(e: str) -> str:
@@ -63,24 +50,6 @@ def norm_elem(e: str) -> str:
     except ValueError:
         return str(e)
     return str(net.network_address) if net.prefixlen == net.max_prefixlen else str(net)
-
-
-def collapse(entries: Any) -> list[str]:
-    """Схлопнуть пересекающиеся и смежные подсети (отдельно v4 и v6); не-адреса
-    (имена) пропускаются."""
-    v4: list[ipaddress.IPv4Network] = []
-    v6: list[ipaddress.IPv6Network] = []
-    for e in entries:
-        try:
-            net = ipaddress.ip_network(str(e), strict=False)
-        except ValueError:
-            continue
-        if isinstance(net, ipaddress.IPv4Network):
-            v4.append(net)
-        else:
-            v6.append(net)
-    out = [norm_elem(str(n)) for n in ipaddress.collapse_addresses(v4)]
-    return out + [norm_elem(str(n)) for n in ipaddress.collapse_addresses(v6)]
 
 
 def parse_table(doc: list[Any]) -> GwTable:
@@ -165,50 +134,48 @@ class GwTables:
 
     # ── чтения ───────────────────────────────────────────────────────────────
     def table(self) -> GwTable:
-        doc = self._list(["list", "table", FAMILY, TABLE])
+        doc = listing(self._host, ["list", "table", FAMILY, TABLE], READ_S)
         return GwTable(False, (), (), (), (), ()) if doc is None else parse_table(doc)
 
     def lan_table(self) -> GwLanTable:
-        doc = self._list(["-t", "list", "table", FAMILY, LAN_TABLE])
+        doc = listing(self._host, ["-t", "list", "table", FAMILY, LAN_TABLE], READ_S)
         return GwLanTable(False, (), (), 0, 0) if doc is None else parse_lan_table(doc)
 
     def forward(self) -> Forward:
         policy: str | None = None
-        doc = self._list(["list", "chain", "ip", "filter", "FORWARD"])
+        doc = listing(self._host, ["list", "chain", "ip", "filter", "FORWARD"], READ_S)
         for item in doc or []:
             if isinstance(item, dict) and isinstance(item.get("chain"), dict):
                 policy = str(item["chain"].get("policy") or "accept")
                 break
-        accepts: list[str] = []
+        accepts: set[tuple[str, str]] = set()
         try:
-            # `-w 2`: замок xtables ждём меньше срока программы — иначе «занят» приходил бы снятием по сроку
-            done = self._host.run(["iptables", "-w", "2", "-S", "FORWARD"], timeout=READ_S, ok=range(256))
+            # замок xtables занят — отказ `busy`: не прочиталось — не «наших разрешений нет»
+            done = xtables.run(self._host, ["-S", "FORWARD"], timeout=READ_S, ok=range(256))
             if done.code == 0:
                 for line in done.out.splitlines():
                     m = _ACCEPT.match(line.strip())
-                    if m:
-                        accepts.append(f"{m.group(1)}:{m.group(2)}")
-            elif "xtables lock" in done.err:
-                # не прочиталось — не «наших разрешений нет». Только по слову о замке: код 4 бывает и у
-                # отказа по существу (таблица не того вида) — тот остался бы «не проверено» навсегда
-                raise ApiError("busy", {"why": "xtables"})
+                    if m and SHAPES[IfName](m.group(2)):
+                        accepts.add(("in" if m.group(1) == "i" else "out", m.group(2)))
         except ApiError as e:
             if e.name != "unavailable":
                 raise                                     # срок, замок — «не узнать»: красной проверки по ним не будет
             # нет iptables — нет и прежних разрешений
-        return Forward(policy, tuple(sorted(set(accepts))))
+        return Forward("DROP" if policy == "drop" else "ACCEPT" if policy is not None else None,
+                       tuple(ForwardAccept("in" if d == "in" else "out", IfName(i)) for d, i in sorted(accepts)))
 
     # ── наборы с динамикой ───────────────────────────────────────────────────
     def set_put(self, name: str, elems: tuple[str, ...]) -> bool:
-        if _SET_NAME.fullmatch(name) is None:
-            raise invalid("name", "shape")
         if name not in DYNAMIC_SETS:
             raise invalid("name", "unknown")             # прочие наборы — генератора обвязки, агент их не правит
-        want = set(collapse(elems))                   # имена (не адреса) в набор не идут — их резолвит агент
+        version = 6 if name.endswith("6") else 4
+        want = {_member(e, version, f"elems.{i}") for i, e in enumerate(elems)}
         table = self.table()
         live = next((s for s in table.sets if s.name == name), None)
         if not table.present or live is None:
-            raise invalid("name", "absent")              # таблицы или набора нет (прежняя обвязка)
+            raise invalid("name", "absent")              # таблицы или набора нет (обвязка прежнего вида)
+        if name == TUNNEL_SSH:
+            inside(want, next((s.elems for s in table.sets if s.name == TUNNEL_NETS), ()), "elems")
         if {norm_elem(e) for e in live.elems} == want:
             return False
         text = f"flush set {FAMILY} {TABLE} {name}\n"
@@ -216,19 +183,37 @@ class GwTables:
             text += f"add element {FAMILY} {TABLE} {name} {{ {', '.join(sorted(want))} }}\n"
         done = self._host.run(["nft", "-f", "-"], timeout=APPLY_S, stdin=text.encode("ascii"), ok=range(256))
         if done.code != 0:
-            raise ApiError("failed", {"cmd": "nft", "why": "load", "code": done.code, "tail": tail(done.err or done.out)})
+            raise ApiError("failed", {"why": "load", "program": "nft", "code": done.code,
+                                      "detail": tail(done.err or done.out)})
         log.info("файервол шлюза: набор %s — %d элементов", name, len(want))
         return True
 
-    # ── хост ─────────────────────────────────────────────────────────────────
-    def _list(self, args: list[str]) -> list[Any] | None:
-        """Ответ `nft -j …` списком объектов; таблицы или цепочки нет (код 1) — None."""
-        done = self._host.run(["nft", "-j", *args], timeout=READ_S, ok=(0, 1))
-        if done.code != 0:
-            return None
-        try:
-            doc = json.loads(done.out or "{}")
-        except ValueError:
-            raise ApiError("failed", {"cmd": "nft", "why": "output"}) from None
-        items = doc.get("nftables") if isinstance(doc, dict) else None
-        return items if isinstance(items, list) else []
+
+def _member(text: str, version: int, path: str) -> str:
+    """Элемент набора: сеть или адрес нужного семейства, в виде, который печатает nft. Иное —
+    `invalid{why: shape}`: имя, адрес другого семейства, зона IPv6."""
+    try:
+        net = ipaddress.ip_network(str(text), strict=False)
+    except ValueError:
+        raise invalid(path, "shape") from None
+    if net.version != version or _ADDR_CHARS.fullmatch(str(text)) is None:
+        raise invalid(path, "shape")
+    return norm_elem(str(net))
+
+
+def inside(members: set[str] | tuple[str, ...], nets: tuple[str, ...], path: str) -> None:
+    """Каждый элемент — целиком внутри одной из сетей `nets` (IPv4); иначе `invalid{why: range}`:
+    туннельный адрес списка входа вне подсетей туннеля открыл бы sshd не туннелю."""
+    within = [n for n in (_net4(x) for x in nets) if n is not None]
+    for m in members:
+        net = _net4(m)
+        if net is None or not any(net.subnet_of(n) for n in within):
+            raise invalid(path, "range")
+
+
+def _net4(text: str) -> ipaddress.IPv4Network | None:
+    try:
+        net = ipaddress.ip_network(str(text), strict=False)
+    except ValueError:
+        return None
+    return net if isinstance(net, ipaddress.IPv4Network) else None

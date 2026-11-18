@@ -8,12 +8,12 @@ from __future__ import annotations
 
 from awgbot.core.fw.host.parts import (
     DEFAULT_TG_POOL, FAMILY, NAME, PRIVATE4, RFP_PRIVATE4, SET_ALLOW4, SET_ALLOW6, SET_LINK_PEERS, SET_TG_OUT,
-    SET_TG_POOL, SET_TG_SEEN, SET_TUNNEL_ADMIN, SET_TUNNEL_NETS, SETS, TABLE, TG_OUT4, check, ifs, note_lines,
-    ports, relay_to, set_block,
+    SET_TG_POOL, SET_TG_SEEN, SET_TUNNEL_ADMIN, SET_TUNNEL_NETS, SET_TUNNEL_SSH, SETS, TABLE, TG_OUT4, check, ifs,
+    note_lines, ports, relay_to, set_block, tunnel_ports,
 )
 from awgbot.core.fw.model import HostSpec
 
-__all__ = ["FAMILY", "NAME", "SETS", "SET_TUNNEL_ADMIN", "SET_TUNNEL_NETS", "TABLE", "render"]
+__all__ = ["FAMILY", "NAME", "SETS", "SET_TUNNEL_ADMIN", "SET_TUNNEL_NETS", "SET_TUNNEL_SSH", "TABLE", "render"]
 
 
 # ── таблица ──────────────────────────────────────────────────────────────────
@@ -70,22 +70,26 @@ def render(spec: HostSpec) -> str:
                      "        type filter hook forward priority filter; policy accept;",
                      *rules,
                      "    }"]
-        q_in = _quarantine_input(spec) + _pair_input(spec) + _probe_input(spec) + _guest_input(spec)
-        if q_in:
-            # карантин сопряжения и линк пары — и без фильтра: на сам сервер с них
-            # только канал своей паре (у стороны сервера AllowedIPs = 0.0.0.0/0)
-            block += ["", "    chain input {",
-                      "        type filter hook input priority filter; policy accept;",
-                      *_rfpeer_input(spec),
-                      "        ct state established,related accept",
-                      *q_in,
-                      "    }"]
+        # Цепочка input — всегда: вход по SSH из туннеля пускает только устройства администратора
+        # и туннельные адреса списка и без фильтра (прочие порты хоста правило не трогает);
+        # карантин сопряжения и линк пары — тоже без фильтра: на сам сервер с них только канал
+        # своей паре (у стороны сервера AllowedIPs = 0.0.0.0/0)
+        block += ["", "    chain input {",
+                  "        type filter hook input priority filter; policy accept;",
+                  *_rfpeer_input(spec),
+                  "        ct state established,related accept",
+                  *_tunnel_ssh(spec),
+                  *_quarantine_input(spec), *_pair_input(spec), *_probe_input(spec), *_guest_input(spec),
+                  "    }"]
         out = head + [
-            "# Форма NAT-only: firewall.enabled=false, фильтра нет, только выход пользователей в интернет (NAT).",
+            "# Форма NAT-only: firewall.enabled=false, фильтра входа снаружи нет: выход пользователей в интернет (NAT),"
+            " SSH из туннеля — только устройствам администратора и туннельным адресам списка входа.",
             f"table {TABLE}",
             f"delete table {TABLE}",
             f"table {TABLE} {{",
             set_block(SET_TUNNEL_NETS, "ipv4_addr", spec.tunnel_nets4, True),
+            set_block(SET_TUNNEL_ADMIN, "ipv4_addr", spec.tunnel_admin4, False),
+            set_block(SET_TUNNEL_SSH, "ipv4_addr", spec.tunnel_ssh4, True),
             *_guest_sets(spec),
         ] + nat_chain + block + ["}"]
         return "\n".join(out) + "\n"
@@ -97,6 +101,7 @@ def render(spec: HostSpec) -> str:
         set_block(SET_ALLOW6, "ipv6_addr", spec.ssh_allow6, True),
         set_block(SET_TUNNEL_NETS, "ipv4_addr", spec.tunnel_nets4, True),
         set_block(SET_TUNNEL_ADMIN, "ipv4_addr", spec.tunnel_admin4, False),
+        set_block(SET_TUNNEL_SSH, "ipv4_addr", spec.tunnel_ssh4, True),
         set_block(SET_LINK_PEERS, "ipv4_addr", spec.link_peers4, False),
         *_guest_sets(spec),
         "",
@@ -137,10 +142,7 @@ def render(spec: HostSpec) -> str:
     if spec.open_udp:
         out.append(f"        udp dport {ports(spec.open_udp)} accept")
     out.append("")
-    if spec.tunnel_nets4:
-        # вход на сервер из туннеля — только устройствам с полным доступом
-        out.append(f"        tcp dport {p} ip saddr @{SET_TUNNEL_ADMIN} accept")
-        out.append(f"        tcp dport {p} ip saddr @{SET_TUNNEL_NETS} drop")
+    out += _tunnel_ssh(spec)
     if spec.ssh_open:
         out.append(f"        tcp dport {p} accept")
     else:
@@ -191,6 +193,19 @@ def render(spec: HostSpec) -> str:
     out += nat_chain
     out.append("}")
     return "\n".join(out) + "\n"
+
+
+def _tunnel_ssh(spec: HostSpec) -> list[str]:
+    """Вход по SSH из туннеля — в обеих формах таблицы: к портам правила из подсетей туннеля
+    пускаются только устройства администратора и туннельные адреса списка входа, прочее из
+    туннеля — отказ. Фильтр входа и его список это множество только расширяют: список снаружи
+    стоит после. Подсетей туннеля нет — правила нет."""
+    if not spec.tunnel_nets4:
+        return []
+    p = ports(tunnel_ports(spec))
+    return [f"        tcp dport {p} ip saddr @{SET_TUNNEL_ADMIN} accept",
+            f"        tcp dport {p} ip saddr @{SET_TUNNEL_SSH} accept",
+            f"        tcp dport {p} ip saddr @{SET_TUNNEL_NETS} drop"]
 
 
 def _quarantine_input(spec: HostSpec) -> list[str]:

@@ -1,10 +1,13 @@
 """gw.py — маршруты шлюза: маршрут по умолчанию и политика «метка → аплинк».
 
 Политику шлюза ставит генератор обвязки (`routing-gw-setup.sh`): правило по
-метке без маски и маршрут по умолчанию своей таблицы в аплинк. Образа у core
-нет — иначе он снял бы правило генератора как чужое и поставил своё рядом;
-core отвечает, что стоит, и по просьбе агента ставит недостающее в той же
+метке без маски и маршрут по умолчанию своей таблицы в аплинк. Образа у службы
+хоста нет — иначе она сняла бы правило генератора как чужое и поставила своё рядом;
+служба хоста отвечает, что стоит, и по просьбе агента ставит недостающее в той же
 форме, что генератор (его проверка `ip rule list | grep` узнаёт только её).
+
+Здесь же — подсети и префиксы сегмента интерфейса со слов ядра: по ним агент шлюза
+держит наборы `lan4` и `lan6` фильтра входа (DHCP и RA роутера меняют их без нас).
 """
 from __future__ import annotations
 
@@ -15,7 +18,7 @@ from typing import Any, Final
 
 from awgbot.common import timeouts
 from awgbot.core.os.host import Host
-from awgbot.core.route.model import DEFAULT_DEVS, LINK_ROUTES, DefaultRoute, GwPolicy
+from awgbot.core.route.model import DEFAULT_DEVS, LINK_ROUTES, DefaultRoute, GwPolicy, Net6
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import SHAPES, Addr4, IfName, Net4
 
@@ -24,6 +27,8 @@ log = logging.getLogger("awgbot.core")
 READ_S: Final = timeouts.LOCAL_READ - 1.0
 PUT_S: Final = timeouts.LOCAL_APPLY / 6                # два `ip` на вызов — заметно короче класса «применение»
 OUT_MAX: Final = 1 << 20
+MULTICAST6: Final = ipaddress.IPv6Network("ff00::/8")
+NO_DEV: Final = (0, 1, 2)                              # интерфейса нет: `ip` отвечает кодом, а не маршрутами
 
 
 def _via_of(hop: dict[str, Any]) -> str | None:
@@ -90,10 +95,22 @@ class GwRoute:
 
     def link_routes(self, dev: IfName) -> tuple[Net4, ...]:
         out: list[Net4] = []
-        for r in self._json(["route", "show", "dev", dev, "scope", "link"], READ_S, ok=(0, 1, 2)):
+        for r in self._json(["route", "show", "dev", dev, "scope", "link"], READ_S, ok=NO_DEV):
             dst = r.get("dst") if isinstance(r, dict) else None
             if isinstance(dst, str) and "/" in dst and SHAPES[Net4](dst) and dst not in out:
                 out.append(Net4(dst))
+        return tuple(out[:LINK_ROUTES])
+
+    def link_routes6(self, dev: IfName) -> tuple[Net6, ...]:
+        """Префиксы сегмента: маршруты IPv6 интерфейса без следующего узла, кроме маршрута по
+        умолчанию и мультикаста; только с длиной префикса, в записи без битов хоста."""
+        out: list[Net6] = []
+        for r in self._json(["-6", "route", "show", "dev", dev], READ_S, ok=NO_DEV):
+            if not isinstance(r, dict) or r.get("gateway") or r.get("via") or r.get("nexthops"):
+                continue
+            net = _net6(r.get("dst"))
+            if net is not None and not net.subnet_of(MULTICAST6) and str(net) not in out:
+                out.append(Net6(str(net)))
         return tuple(out[:LINK_ROUTES])
 
     def gw_policy(self, table: int, mark: int, uplink: IfName) -> GwPolicy:
@@ -125,9 +142,21 @@ class GwRoute:
         if done.code != 0:
             return []
         if len(done.out) > OUT_MAX:
-            raise ApiError("failed", {"cmd": "ip", "why": "output"})
+            raise ApiError("failed", {"why": "output", "program": "ip"})
         try:
             got = json.loads(done.out or "[]")
         except ValueError:
-            raise ApiError("failed", {"cmd": "ip", "why": "output"}) from None
+            raise ApiError("failed", {"why": "output", "program": "ip"}) from None
         return got if isinstance(got, list) else []
+
+
+def _net6(dst: object) -> ipaddress.IPv6Network | None:
+    """Сеть IPv6 записи маршрута с длиной префикса (`dst`); иное (`default`, адрес без длины,
+    не IPv6, биты хоста) — `None`."""
+    if not isinstance(dst, str) or "/" not in dst or "%" in dst:
+        return None
+    try:
+        net = ipaddress.ip_network(dst, strict=True)
+    except ValueError:
+        return None
+    return net if isinstance(net, ipaddress.IPv6Network) else None

@@ -1,83 +1,100 @@
-"""setup.py — резолверы хоста скриптами поставки: администратора и пользователей.
+"""setup.py — резолверы хоста скриптами поставки: администратора, пользователей и таблица
+перехвата DNS пользователей.
 
 Резолвер администратора (`awg-admin-dns-setup.sh install <адрес резолвера
 пользователей>`) — конфиг экземпляра, юнит, запуск; скрипт идемпотентен и
 трогает демон только при изменении конфига или юнита. Свой замок он ждёт до
-минуты, поэтому срок программы — почти весь класс «скрипт», а замок core перед
+минуты, поэтому срок программы — почти весь класс «скрипт», а замок службы хоста перед
 ним ждут секунды: второй вызов получает «занято», а не отказ по сроку.
 
 Резолвер пользователей (`awg-resolver-setup.sh <режим> [адрес]`) идёт до
 четырёх минут (пакет, рестарт, проверка ответа на адресе) — это задание
-(`usersdns`): два прогона разом не идут, итог — чтением `job.wait`.
+(`usersdns`): два прогона разом не идут, исход — чтением `job.wait`.
 
-Пути (каталог экземпляра администратора, конфиг резолвера пользователей) —
-константы core: вызывающий называет только адреса. Окружение скриптов — хоста
-и названное здесь. Ключей в их выводе нет — он уходит как есть.
+Исход прогона — `Ran`: код 0 — `ok` с вариантом режима, иначе — `refused` с кодом
+причины строки скрипта `ОШИБКА[…]` (кода нет — `unknown`), снятие по сроку —
+`timeout`. Пути (каталог экземпляра администратора, конфиг резолвера
+пользователей) — константы службы хоста: вызывающий называет только адреса.
+Окружение скриптов — хоста и названное здесь.
 """
 from __future__ import annotations
 
-from typing import Final, Mapping
+from typing import Final, Mapping, Sequence, TypeVar
 
 from awgbot.common import timeouts
-from awgbot.core.dns.records import ADMIN_DIR
-from awgbot.core.job.model import Started
-from awgbot.core.link.model import OUT_MAX, Script
+from awgbot.core.dns._res import ADMIN_DIR, ADMIN_SCRIPT, USERS_CONF, USERS_SCRIPT
+from awgbot.core.dns.model import USERS_DNS_S, AdminHow, UsersHow
+from awgbot.core.job.model import JobHow, Started
+from awgbot.core.model import Ran
+from awgbot.core.os import scriptout
 from awgbot.core.os.gate import Gate
 from awgbot.core.os.host import Host
-from awgbot.core.os.jobs import Jobs
-from awgbot.proto.errors import ApiError, invalid
+from awgbot.core.os.jobs import Jobs, Outcome
+from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Addr4
 
-ADMIN_SCRIPT: Final = "awg-admin-dns-setup.sh"
-USERS_SCRIPT: Final = "awg-resolver-setup.sh"
-USERS_CONF: Final = "/etc/dnsmasq.d/awgbot-resolver.conf"   # как в awg-resolver-setup.sh
-ADMIN_S: Final = timeouts.LOCAL_SCRIPT - 10.0         # программе — меньше класса операции: итог успевает уйти ответом
-ADMIN_WAIT_S: Final = 5.0                             # замок core перед ней: вместе со сроком программы — в классе
-USERS_S: Final = 240.0                                # прежний срок агента
+H = TypeVar("H")
+
+ADMIN_S: Final = timeouts.LOCAL_SCRIPT - 10.0         # программе — меньше класса операции: исход успевает уйти ответом
+ADMIN_WAIT_S: Final = 5.0                             # замок службы хоста перед ней: вместе со сроком программы — в классе
 JOB_USERS: Final = "usersdns"
-MODES_ADDR: Final = frozenset({"add", "install", "remove"})   # режимы с адресом
-MODES: Final = frozenset({"dropin", *MODES_ADDR})
+
+
+def run_script(host: Host, argv: Sequence[str], how: H, *, env: Mapping[str, str], timeout: float) -> Ran[H]:
+    """Прогон скрипта поставки — исходом. Скрипта нет на хосте, не запустился — отказ хоста
+    как есть: исполнитель не запускался."""
+    where = argv[0].rsplit("/", 1)[-1]
+    try:
+        done = host.run(list(argv), timeout=timeout, env=env, ok=range(256))
+    except ApiError as e:
+        if e.name == "failed" and e.data.get("why") == "timeout":
+            return scriptout.timed_out(str(e.data.get("detail") or ""))
+        raise
+    text = "\n".join(x for x in (done.out.strip(), done.err.strip()) if x)
+    if done.code == 0:
+        return scriptout.ok(how, warns=scriptout.warns_of(text, where=where), text=text)
+    return scriptout.refused(scriptout.why_of(text, where=where), text=done.err.strip() or done.out)
 
 
 class Setup:
     def __init__(self, host: Host, jobs: Jobs, scripts: str | None) -> None:
         """`scripts` — каталог скриптов поставки (с косой чертой на конце); нет —
-        обе операции отказывают `unavailable`."""
+        операции отказывают `unavailable{why: scripts}`."""
         self._host: Final = host
         self._jobs: Final = jobs
         self._scripts: Final = scripts
         self._admin: Final = Gate("dns.admin", ADMIN_WAIT_S)
 
-    def admin_ensure(self, upstream: Addr4, addr: Addr4) -> Script:
-        script = self._path(ADMIN_SCRIPT)
+    def admin_ensure(self, upstream: Addr4, addr: Addr4) -> Ran[AdminHow]:
+        script = self.path(ADMIN_SCRIPT)
         with self._admin:
-            return self._run([script, "install", str(upstream)], {"ADMIN_ADDR": str(addr), "ADMIN_DIR": ADMIN_DIR}, ADMIN_S)
+            return run_script(self._host, [script, "install", str(upstream)], "done",
+                              env={"ADMIN_ADDR": str(addr), "ADMIN_DIR": ADMIN_DIR}, timeout=ADMIN_S)
 
-    def users_resolver(self, mode: str, addr: Addr4 | None) -> Started:
-        if mode not in MODES:
-            raise invalid("mode", "enum")
-        if mode in MODES_ADDR and addr is None:
-            raise invalid("addr", "required")
-        if mode not in MODES_ADDR and addr is not None:      # лишний аргумент скрипт принял бы молча — отказ здесь
-            raise invalid("addr", "extra")
-        argv = [self._path(USERS_SCRIPT), mode] + ([str(addr)] if addr is not None else [])
-        return Started(self._jobs.start(JOB_USERS, lambda: self._run(argv, {"RESOLVER_CONF": USERS_CONF}, USERS_S)))
+    def users_install(self, addr: Addr4) -> Started:
+        return self._users(["install", str(addr)], "installed")
 
-    def _path(self, script: str) -> str:
+    def users_add(self, addr: Addr4) -> Started:
+        return self._users(["add", str(addr)], "added")
+
+    def users_remove(self, addr: Addr4) -> Started:
+        return self._users(["remove", str(addr)], "removed")
+
+    def users_dropin(self) -> Started:
+        return self._users(["dropin"], "unit")
+
+    def _users(self, args: list[str], how: UsersHow) -> Started:
+        """Прогон скрипта резолвера пользователей с режимом и адресом `args` заданием
+        `usersdns`; исход удачи — `how`."""
+        argv = [self.path(USERS_SCRIPT), *args]
+        job_how: JobHow = how
+
+        def work() -> Outcome[None]:
+            return Outcome(run_script(self._host, argv, job_how, env={"RESOLVER_CONF": USERS_CONF},
+                                      timeout=float(USERS_DNS_S)))
+        return Started(self._jobs.start(JOB_USERS, work))
+
+    def path(self, script: str) -> str:
         if self._scripts is None:
             raise ApiError("unavailable", {"why": "scripts"})
         return self._scripts + script
-
-    def _run(self, argv: list[str], env: Mapping[str, str], timeout: float) -> Script:
-        """Итог скрипта: код 0 — удалось; иной — `rc N` и вывод (хвост — слова
-        скрипта человеку); не уложился в срок — `timeout`. Скрипта нет на хосте,
-        не запустился — отказ хоста как есть."""
-        name = argv[0].rsplit("/", 1)[-1]
-        try:
-            done = self._host.run(argv, timeout=timeout, env=env, ok=range(256))
-        except ApiError as e:
-            if e.name == "failed" and e.data.get("why") == "timeout":
-                return Script(False, "timeout", f"скрипт {name} не отработал за {int(timeout)} с")
-            raise
-        out = (done.out + done.err).strip()
-        return Script(done.code == 0, "" if done.code == 0 else f"rc {done.code}", out[-OUT_MAX:])

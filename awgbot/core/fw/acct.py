@@ -40,15 +40,15 @@ import json
 from typing import Any, Final, Sequence
 
 from awgbot.common import timeouts
-from awgbot.core.fw.gw.tables import elem_str
+from awgbot.core.fw._res import ACCT as TABLE_NAME
+from awgbot.core.fw._res import FAMILY
 from awgbot.core.fw.model import (ACCT_DN, ACCT_NAME, ACCT_NAMES, ACCT_PAIR_RULES, ACCT_RFP_DN, ACCT_RFP_UP, ACCT_RULES,
                                   ACCT_UP, AcctDevice, AcctImage)
+from awgbot.core.fw.nftjson import ABSENT, elem_str, listing, output_failed
 from awgbot.core.os.gate import Gate
-from awgbot.core.os.host import Host, tail
+from awgbot.core.os.host import Done, Host, tail
 from awgbot.proto.errors import ApiError
 
-FAMILY: Final = "inet"
-TABLE_NAME: Final = "awg_bot_acct"
 TABLE: Final = f"{FAMILY} {TABLE_NAME}"
 CHAIN: Final = "forward"
 SET_CLIENTS: Final = "clients4"
@@ -58,10 +58,11 @@ MAP_DN: Final = "rf_dev_dn"
 PAIR_IF: Final = "awgpair"
 # тот же список, что PRIVATE_NETS обвязки шлюза (install/routing-gw-setup.sh)
 PRIVATE_NETS: Final = ("10.0.0.0/8", "100.64.0.0/10", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16")
-READ_S: Final = timeouts.LOCAL_READ - 1.0       # программе — меньше класса операции: отказ успевает уйти ответом
+# программе — меньше класса операции: отказ успевает уйти ответом; таблицы нет — вторая программа
+# (перечень таблиц) в том же классе
+READ_S: Final = (timeouts.LOCAL_READ - 1.0) / 2
 # постановка: треть класса — ожидание замка, в остальное укладываются чтение, проверка и загрузка
 APPLY_S: Final = timeouts.LOCAL_APPLY / 4
-_ABSENT: Final = ("No such file or directory", "does not exist")      # слова nft о таблице, которой нет
 
 
 def is_device_counter(name: str) -> bool:
@@ -227,15 +228,15 @@ class Acct:
         «нет» агент счёл бы счётчики обнулёнными."""
         done = self._host.run(["nft", "-j", "list", "table", FAMILY, TABLE_NAME], timeout=READ_S, ok=range(256))
         if done.code != 0:
-            if any(word in done.err for word in _ABSENT):
+            if done.code == ABSENT and not self._listed():
                 return None
-            raise ApiError("failed", {"cmd": "nft", "why": "list", "code": done.code, "tail": tail(done.err or done.out)})
+            raise _failed("list", done)
         try:
             image = parse(json.loads(done.out or "{}"))
         except (ValueError, TypeError, AttributeError):
-            raise ApiError("failed", {"cmd": "nft", "why": "output"}) from None
+            raise output_failed() from None
         if image is None:                        # код 0, а таблицы в ответе нет — ответ не тот, а не «таблицы нет»
-            raise ApiError("failed", {"cmd": "nft", "why": "output"})
+            raise output_failed()
         if max(len(image.counters), len(image.up), len(image.dn)) > ACCT_NAMES:
             raise ApiError("limit", {"why": "counters", "max": ACCT_NAMES})
         return image
@@ -265,7 +266,25 @@ class Acct:
             return True
 
     # ── хост ─────────────────────────────────────────────────────────────────
+    def _listed(self) -> bool:
+        """Стоит ли таблица учёта в перечне таблиц ядра. nft отвечает одним кодом и на «таблицы
+        нет», и на отказ по существу: «нет» — только когда перечень прочитан и её в нём нет, иначе
+        по «нет» агент счёл бы счётчики обнулёнными. Перечень не прочитан — «есть»: чтение — отказ."""
+        try:
+            doc = listing(self._host, ["list", "tables"], READ_S)
+        except ApiError:
+            return True
+        if doc is None:
+            return True
+        return any(isinstance(x, dict) and isinstance(x.get("table"), dict) and x["table"].get("family") == FAMILY
+                   and x["table"].get("name") == TABLE_NAME for x in doc)
+
     def _nft(self, args: list[str], script: str, why: str) -> None:
         done = self._host.run(["nft", *args], timeout=APPLY_S, stdin=script.encode("ascii"), ok=range(256))
         if done.code != 0:
-            raise ApiError("failed", {"cmd": "nft", "why": why, "code": done.code, "tail": tail(done.err or done.out)})
+            raise _failed(why, done)
+
+
+def _failed(why: str, done: Done) -> ApiError:
+    """nft отказал: `failed{why, program, code, detail}` — `detail` хвостом его вывода."""
+    return ApiError("failed", {"why": why, "program": "nft", "code": done.code, "detail": tail(done.err or done.out)})

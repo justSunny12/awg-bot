@@ -29,8 +29,8 @@
 в нём нет ни в одной версии. Текст правил разные
 версии nft печатают по-разному, поэтому ядро с образом сверяется по строению
 (наборы, состав наборов устройств, число правил, переходы, подрезки), а не
-по тексту. Образ и его сборка — чистые: ими пользуется и core на хосте, и
-гостевой экземпляр в своём сетевом пространстве.
+по тексту. Образ и его сборка — чистые: одни и те же у службы хоста сервера и
+у сборки гостевой зоны.
 """
 from __future__ import annotations
 
@@ -40,8 +40,8 @@ import re
 from dataclasses import dataclass, field, replace
 from typing import Any, Collection, Final, Mapping, Sequence
 
-FAMILY: Final = "inet"
-TABLE: Final = "awg_bot_route"
+from awgbot.core.route._res import FAMILY, TABLE
+
 MARKING: Final = "rt_marking"
 PREROUTING: Final = "prerouting"
 FORWARD: Final = "forward"
@@ -169,7 +169,7 @@ def render(image: Image, have: Collection[str] = ()) -> str:
 
     Форма проверяется и здесь, у самого текста: имя набора или линка не по
     форме стало бы в нём командой, каким бы путём образ ни собрали (у гостя
-    образ строит не core, и кодека провода перед ним нет)."""
+    операции зовутся в процессе, и кодека провода перед ними нет)."""
     for name in (*image.dst, *image.src, *(n for pair in image.rules for n in pair)):
         if not is_name(name):
             raise ValueError("образ транзита не по форме: имена")
@@ -215,19 +215,6 @@ class View:
     hooks: tuple[str, ...]                         # подсети с переходом в маркировку
     clamps: tuple[str, ...]                        # линки с подрезкой MSS
     pairs: tuple[tuple[str, str], ...] = ()        # правила маркировки, которые удалось прочитать: (устройства, назначения)
-
-    def image(self, mark: int) -> "Image":
-        """Образ по тому, что стоит в ядре, — для того, кто своего образа не
-        хранит. Набор, стоящий в правиле источником, — набор устройств; прочие
-        считаются наборами назначений: их состав не трогается, а набор
-        устройств, не попавший ни в одно правило, станет таковым с первой же
-        записью его состава."""
-        pairs = tuple((s, d) for s, d in self.pairs if s in self.sets and d in self.sets)
-        owned = {s for s, _d in pairs}
-        return Image(mark=mark, dst=tuple(sorted(n for n in self.sets if n not in owned and is_name(n))),
-                     src={n: self.sets[n] for n in sorted(owned) if is_name(n)},
-                     rules=tuple(p for p in pairs if is_name(p[0]) and is_name(p[1])),
-                     hooks=self.hooks, clamps=tuple(c for c in self.clamps if is_link(c)))
 
     def differs(self, image: Image) -> bool:
         """Разошлось ли ядро с образом — по строению. Состав наборов

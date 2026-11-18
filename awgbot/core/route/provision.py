@@ -1,6 +1,6 @@
 """provision.py — развёртывание обвязки условной маршрутизации одним заданием.
 
-Шаги идут подряд, как прежде шли у агента, и каждый — со своим сроком:
+Шаги идут подряд, и каждый — со своим сроком:
 
     unit   есть ли у systemd юнит резолвера (`systemctl list-unit-files dnsmasq.service`)
     apt    юнита нет — пакет резолвера (`apt-get install`): пакет dnsmasq-base даёт
@@ -10,35 +10,36 @@
     link   линк до шлюза (`routing-link-setup.sh --apply`)
 
 Вместе это до сорока минут — в класс операции не укладывается: задание
-(`routeprov`), итог — чтением `job.wait`. Шаг отказал — следующие не идут:
-обвязка, развёрнутая наполовину, выглядит рабочей. Итог отказа называет шаг
-(`how`: «<шаг> rc N», «<шаг> timeout», «<шаг> <имя отказа хоста> <причина>») и
-несёт последние строки его вывода; итог успеха — вывод последнего шага.
+(`routeprov`), исход — чтением `job.wait`, шаг и его исход — `provision_result`.
+Шаг отказал — следующие не идут: обвязка, развёрнутая наполовину, выглядит
+рабочей. Исход шага — `Ran`: отказ скрипта — кодом его строки `ОШИБКА[…]`, отказ
+пакета — `pkg_install`, снятие по сроку — `timeout`; текст — хвост вывода шага без
+ключей (скрипт линка печатает строки конфига, когда программа их не приняла).
+Прошли все — исход последнего шага.
 
 Скрипты читают настройки установки сами; окружение — только хоста (свой
-`PATH`, локаль `C`): от запускающего им ничего не достаётся. Вывод чистится от
-ключей — скрипт линка печатает строки конфига, когда программа их не приняла.
+`PATH`, локаль `C`): от запускающего им ничего не достаётся.
 """
 from __future__ import annotations
 
-from typing import Final, Mapping, Sequence
+from typing import Final, Literal, Mapping, Sequence
 
-from awgbot.core.job.model import Started
-from awgbot.core.link.model import OUT_MAX, Script
-from awgbot.core.os.host import Done, Host, scrub
-from awgbot.core.os.jobs import Jobs
+from awgbot.core.job.model import JobHow, JobId, Started
+from awgbot.core.model import Ran, Why
+from awgbot.core.os import scriptout
+from awgbot.core.os.host import Done, Host
+from awgbot.core.os.jobs import Jobs, Outcome
+from awgbot.core.route._res import HOST_SCRIPT, LINK_SCRIPT, RESOLVER_PACKAGE, RESOLVER_UNIT
+from awgbot.core.route.model import ProvStep, Provisioned
 from awgbot.proto.errors import ApiError
 
 JOB: Final = "routeprov"
-HOST_SCRIPT: Final = "routing-host-setup.sh"
-LINK_SCRIPT: Final = "routing-link-setup.sh"
-RESOLVER_UNIT: Final = "dnsmasq.service"
-RESOLVER_PACKAGE: Final = "dnsmasq"
 UNIT_S: Final = 30.0                     # вопрос systemd о файле юнита
-STEP_S: Final = 600.0                    # пакет и каждый прогон скрипта — прежние сроки агента
-TOTAL_S: Final = UNIT_S + 4 * STEP_S     # все шаги подряд: столько (и запас) ждёт итога вызывающий
-TAIL_LINES: Final = 6                    # строк вывода отказавшего шага в итоге
+STEP_S: Final = 600.0                    # пакет и каждый прогон скрипта
+TOTAL_S: Final = UNIT_S + 4 * STEP_S     # все шаги подряд: столько ждёт итога вызывающий (`PROVISION_S` с запасом)
 APT_ENV: Final = {"DEBIAN_FRONTEND": "noninteractive"}   # без терминала вопрос пакета повесил бы шаг до срока
+
+Step = Ran[Literal["done"]]                # исход шага: `how` у удачи один — `done`
 
 
 class Provision:
@@ -55,40 +56,57 @@ class Provision:
         folder = self._scripts
         return Started(self._jobs.start(JOB, lambda: self._work(folder)))
 
-    def _work(self, folder: str) -> Script:
-        listed = self._step("unit", ["systemctl", "list-unit-files", RESOLVER_UNIT], UNIT_S)
-        if isinstance(listed, Script):
-            return listed
-        steps: list[tuple[str, list[str], Mapping[str, str]]] = []
+    def result(self, job: JobId) -> Provisioned:
+        done = self._jobs.result(job, JOB)
+        if isinstance(done.data, Provisioned):
+            return done.data
+        # работа не дошла до своего исхода (сбой кода): шаг не назван, исход — задания
+        ran = done.ran
+        return Provisioned(None, Ran(ran.end, how="done" if ran.end == "ok" else None, why=ran.why, text=ran.text))
+
+    def _work(self, folder: str) -> Outcome[Provisioned]:
+        listed = self._step(["systemctl", "list-unit-files", RESOLVER_UNIT], UNIT_S)
+        if isinstance(listed, Ran):
+            return _end("unit", listed)
+        steps: list[tuple[ProvStep, list[str], Mapping[str, str]]] = []
         # код 0 и имя в выводе — юнит есть; иной код — systemd такого не знает
         if listed.code != 0 or RESOLVER_UNIT not in listed.out:
             steps.append(("apt", ["apt-get", "install", "-y", "--no-install-recommends", RESOLVER_PACKAGE], APT_ENV))
         steps += [("host", [folder + HOST_SCRIPT, "--apply"], {}),
                   ("pin", [folder + HOST_SCRIPT, "--install-unit"], {}),
                   ("link", [folder + LINK_SCRIPT, "--apply"], {})]
-        out = ""
+        last: Step = scriptout.ok("done")
         for name, argv, env in steps:
-            done = self._step(name, argv, STEP_S, env)
-            if isinstance(done, Script):
-                return done
-            # чистка — до обрезки: кусок ключа на границе хвоста уже не узнать
-            out = scrub((done.out + done.err).strip())
+            done = self._step(argv, STEP_S, env)
+            if isinstance(done, Ran):
+                return _end(name, done)
+            text = (done.out + done.err).strip()
             if done.code != 0:
-                return Script(False, f"{name} rc {done.code}", _tail(out))
-        return Script(True, "", out[-OUT_MAX:])
+                why: Why = "pkg_install" if name == "apt" else scriptout.why_of(text, where=argv[0].rsplit("/", 1)[-1])
+                return _end(name, scriptout.refused(why, text=text))
+            last = scriptout.ok("done", warns=scriptout.warns_of(text, where=argv[0].rsplit("/", 1)[-1]), text=text)
+        return Outcome(_job(last), Provisioned(None, last))
 
-    def _step(self, name: str, argv: Sequence[str], timeout: float, env: Mapping[str, str] | None = None) -> Done | Script:
-        """Запуск шага: итог программы (код — любой, судит вызывающий) либо готовый
-        итог отказа — не уложилась в срок, нет на хосте, не запустилась."""
+    def _step(self, argv: Sequence[str], timeout: float, env: Mapping[str, str] | None = None) -> Done | Step:
+        """Запуск шага: итог программы (код — любой, судит вызывающий) либо готовый исход
+        отказа — не уложилась в срок, нет на хосте, не запустилась."""
         try:
             return self._host.run(list(argv), timeout=timeout, env=env or {}, ok=range(256))
         except ApiError as e:
-            if e.name == "failed" and e.data.get("why") == "timeout":
-                return Script(False, f"{name} timeout", _tail(scrub(str(e.data.get("tail") or ""))))
-            # слово errno, если хост его назвал: текст ОС несёт путь, а путям в итоге не место
-            word = str(e.data.get("os") or e.data.get("why") or "")
-            return Script(False, " ".join(w for w in (name, e.name, word) if w)[:64], "")
+            why = e.data.get("why")
+            detail = str(e.data.get("detail") or "")
+            if e.name == "failed" and why == "timeout":
+                return scriptout.timed_out(detail)
+            code: Why = ("tool_missing" if e.name == "unavailable" and why == "program"
+                         else "spawn" if e.name == "failed" and why == "spawn" else "unknown")
+            return scriptout.refused(code, text=detail)
 
 
-def _tail(text: str) -> str:
-    return "\n".join(text.strip().splitlines()[-TAIL_LINES:])[-OUT_MAX:]
+def _end(step: ProvStep, ran: Step) -> Outcome[Provisioned]:
+    """Остановилось на шаге `step` с исходом `ran`."""
+    return Outcome(_job(ran), Provisioned(step, ran))
+
+
+def _job(ran: Step) -> Ran[JobHow]:
+    """Исход задания — исход шага, на котором оно кончилось."""
+    return Ran(ran.end, how="done" if ran.end == "ok" else None, why=ran.why, warns=ran.warns, text=ran.text)
