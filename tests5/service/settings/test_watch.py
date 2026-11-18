@@ -1,0 +1,87 @@
+"""Правка файла руками на ходу (шаг `settings.watch`): подхват без перезапуска и прежнее значение при ошибке.
+
+Цена ошибки: администратор поправил файл, а агент работает по-старому до перезапуска; опечатка в
+правке посреди работы сбрасывает рабочую настройку на умолчание (монитор переходит на три минуты,
+расписание копий — на первое число); о непринятой правке никто не узнаёт; своя запись агента
+считается правкой руками и зовёт реакции дважды.
+
+Наблюдатель — свой поток: тесты ждут факта (реакции владельца или события) условной переменной со
+сроком, а не паузой.
+"""
+from __future__ import annotations
+
+from awgbot.agent.settings import model as settings_model
+
+from . import _make
+from ._make import CHANGED, REFUSED
+
+MON = settings_model.MONITOR_MINUTES
+
+
+def test_a_hand_edit_is_picked_up_without_restart_and_the_owner_reacts(tmp_path):
+    st = _make.stand(tmp_path, values={MON: 5, _make.STEP: 30})
+    st.watch()
+    _make.write(st.root, {MON: 9})
+    assert st.wait_changed(MON.key), "правка руками не подхвачена: реакции владельца нет"
+    assert st.files.get(MON) == 9, "подхваченная правка не действует"
+    assert st.api.get([MON.key])[0].text == "9"
+    assert CHANGED in st.events.signals(), "интерфейсы не узнали о правке руками"
+    assert any(MON.key in s.fields["keys"] for s in st.events.signalled if s.name == CHANGED)
+
+
+def test_a_hand_edit_out_of_the_rules_keeps_the_previous_accepted_value_and_is_named(tmp_path):
+    st = _make.stand(tmp_path, values={MON: 5})
+    st.watch()
+    _make.write(st.root, {MON: 5000})
+    assert st.wait_refused("edit"), "непринятая правка руками не названа администратору"
+    assert st.files.get(MON) == 5, "непринятая правка сбросила рабочее значение (не прежнее принятое)"
+    row, = [r for r in _make.items(st, "edit") if r["key"] == MON.key]
+    assert row["why"] == "range" and row["file"] == MON.file
+    assert MON.key not in st.changed, "реакция владельца на значение, которое не принято"
+    assert st.api.get([MON.key])[0].refused is True
+
+
+def test_a_file_broken_on_the_fly_keeps_the_previous_values_of_all_its_keys(tmp_path):
+    st = _make.stand(tmp_path, values={_make.STEP: 30, _make.MODE: "slow"})
+    st.watch()
+    _make.path_of(st.root, _make.STEP).write_text("health: [step: 30\n", encoding="utf-8")
+    assert st.wait_refused("edit"), "сломанный на ходу файл не назван"
+    assert (st.files.get(_make.STEP), st.files.get(_make.MODE)) == (30, "slow"), \
+        "ключи сломанного файла ушли с прежних принятых значений"
+    assert any(r["why"] == "file" and r["file"] == "agent/health.yaml" for r in _make.items(st, "edit"))
+
+
+def test_a_cold_setting_edited_by_hand_keeps_the_start_value_until_restart(tmp_path):
+    st = _make.stand(tmp_path, values={_make.COLD: 4, _make.STEP: 30})
+    st.watch()
+    _make.write(st.root, {_make.COLD: 6, _make.STEP: 40})
+    assert st.wait_changed(_make.STEP.key)
+    assert st.files.get(_make.COLD) == 4, "значение без hot сменилось без перезапуска"
+    assert st.api.get([_make.COLD.key])[0].text == "6", "экран не видит того, что записано в файле"
+
+
+def test_only_the_keys_that_changed_get_the_reaction(tmp_path):
+    st = _make.stand(tmp_path, values={_make.STEP: 30, _make.MODE: "slow"})
+    st.watch()
+    _make.write(st.root, {_make.STEP: 45, _make.MODE: "slow"})
+    assert st.wait_changed(_make.STEP.key)
+    assert _make.MODE.key not in st.changed, "реакция на ключ, значение которого не менялось"
+
+
+def test_the_module_own_write_is_not_taken_for_a_hand_edit(tmp_path):
+    """`settings.set` уже позвал реакцию; наблюдатель не должен позвать её второй раз своей записью."""
+    st = _make.stand(tmp_path, values={_make.STEP: 30})
+    st.watch()
+    st.act_as("telegram:100200300")
+    st.api.set(_make.STEP.key, "50")
+    _make.write(st.root, {_make.STEP: 50, _make.MODE: "slow"})          # следом — правка руками другого ключа
+    assert st.wait_changed(_make.MODE.key), "правка руками после своей записи не подхвачена"
+    assert st.changed.count(_make.STEP.key) == 1, "своя запись модуля засчитана правкой руками"
+
+
+def test_an_edit_without_flaws_says_nothing_to_the_administrator(tmp_path):
+    st = _make.stand(tmp_path, values={MON: 5})
+    st.watch()
+    _make.write(st.root, {MON: 6})
+    assert st.wait_changed(MON.key)
+    assert st.events.of(REFUSED) == [], "правка без замечаний выпустила событие"
