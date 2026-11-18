@@ -1,0 +1,186 @@
+"""Резолвер пользователей: что выдаётся, свой ли он, решение администратора, адреса двойников окна переезда.
+
+Цена ошибки: администратору предлагают перейти на свой резолвер, когда он уже на нём (или не предлагают
+никогда); двойники переезда получают DNS, который умрёт со старым интерфейсом; отказ поставить резолвер на
+адрес новой подсети не останавливает рождение двойников — и у них нет DNS; финал переезда оставляет
+пользователям старый адрес; «не узнать» поставлен ли резолвер становится «не поставлен».
+"""
+from __future__ import annotations
+
+import pytest
+
+from awgbot.agent.resolver import model as resolver_model
+from awgbot.core.model import Ran
+from awgbot.proto.errors import ApiError
+from tests5.kit import FakeHost
+
+from . import _make
+from ._make import MAIN, MOVING, OWN, TWIN
+
+
+def _why(e) -> tuple[str, object]:
+    return e.value.name, e.value.data.get("why")
+
+
+# ── что выдаётся ─────────────────────────────────────────────────────────────
+
+def test_users_says_what_is_given_the_own_address_mode_and_decision(tmp_path):
+    host = FakeHost().answer("dns.users_state", _make.users_dns(installed=True, listen=(OWN,), active=True))
+    got = _make.resolver_stand(tmp_path, host=host).api.users()
+    assert (got.dns1, got.dns2, got.own) == ("1.1.1.1", "1.0.0.1", OWN), "свой адрес — не первый адрес подсети"
+    assert (got.mode, got.decision) == ("public", "none")
+    assert (got.installed, got.listen, got.active) == (True, [OWN], True)
+
+
+def test_both_own_addresses_are_the_private_mode(tmp_path):
+    host = FakeHost().answer("dns.users_state", _make.users_dns())
+    got = _make.resolver_stand(tmp_path, host=host, settings=_make.private()).api.users()
+    assert got.mode == "private"
+
+
+def test_a_refused_users_state_is_not_known_not_absent(tmp_path):
+    host = FakeHost().refuse("dns.users_state", "failed", why="read")
+    got = _make.resolver_stand(tmp_path, host=host).api.users()
+    assert (got.installed, got.listen, got.active) == (None, None, None), "«не узнать» стало «не поставлен»"
+    assert got.dns1 == "1.1.1.1", "отказ службы хоста стёр выдаваемые адреса"
+
+
+# ── решение администратора ───────────────────────────────────────────────────
+
+def test_the_offer_is_due_only_for_a_public_address_without_a_decision(tmp_path):
+    st = _make.resolver_stand(tmp_path)
+    assert st.api.offer_due() is True
+    st.api.decision_put("dismissed")
+    assert st.api.offer_due() is False, "предложение после «не предлагать»"
+    assert _make.resolver_stand(tmp_path / "p", settings=_make.private()).api.offer_due() is False, \
+        "переход предложен, хотя адреса уже свои"
+
+
+def test_the_decision_is_read_back(tmp_path):
+    host = FakeHost().answer("dns.users_state", _make.users_dns())
+    st = _make.resolver_stand(tmp_path, host=host)
+    st.api.decision_put("pending")
+    assert st.api.users().decision == "pending"
+    assert st.fakehost.ops().count("dns.users_install") == 0, "запись решения поставила резолвер"
+
+
+def test_twins_get_the_own_resolver_when_already_private_or_decided(tmp_path):
+    assert _make.resolver_stand(tmp_path / "a").api.for_moving() is False
+    assert _make.resolver_stand(tmp_path / "b", settings=_make.private()).api.for_moving() is True
+    st = _make.resolver_stand(tmp_path / "c")
+    st.api.decision_put("pending")
+    assert st.api.for_moving() is True, "решение «перейти» не даёт двойникам свой резолвер"
+
+
+# ── адреса для конфигов ──────────────────────────────────────────────────────
+
+def test_dns_for_the_main_interface_are_the_given_addresses(tmp_path):
+    st = _make.resolver_stand(tmp_path, moving=True)
+    assert st.api.dns_for(MAIN) == ("1.1.1.1", "1.0.0.1")
+    assert st.api.dns_for(MOVING) == ("1.1.1.1", "1.0.0.1"), "двойникам без своего резолвера — не выдаваемые"
+
+
+def test_dns_for_twins_is_their_resolver_in_both_fields_once_assigned(tmp_path):
+    st = _make.resolver_stand(tmp_path, moving=True, settings=_make.private(**{"app.awg.migration_dns": TWIN}))
+    assert st.api.dns_for(MOVING) == (TWIN, TWIN), "двойнику — не резолвер новой подсети в оба поля"
+    assert st.api.dns_for(MAIN) == (OWN, OWN)
+
+
+# ── окно переезда ────────────────────────────────────────────────────────────
+
+def test_moving_start_listens_on_the_new_address_before_it_is_written_for_twins(tmp_path):
+    host = FakeHost().answer("dns.users_state", _make.users_dns())
+    _make.started(host, "dns.users_listen_add")
+    _make.job_done(host, "added")
+    st = _make.resolver_stand(tmp_path, host=host, moving=True, settings=_make.private())
+    assert st.api.moving_start(MOVING) == TWIN
+    assert host.calls_of("dns.users_listen_add") == [{"addr": TWIN}]
+    assert st.conf.get(resolver_model.MOVING_DNS) == TWIN, "адрес двойников не записан"
+
+
+def test_moving_start_installs_the_resolver_when_it_is_not_there(tmp_path):
+    host = FakeHost().answer("dns.users_state", _make.users_dns(installed=False, listen=()))
+    _make.started(host, "dns.users_install")
+    _make.job_done(host, "installed")
+    st = _make.resolver_stand(tmp_path, host=host, moving=True)
+    st.api.decision_put("pending")
+    assert st.api.moving_start(MOVING) == TWIN
+    assert host.calls_of("dns.users_install") == [{"addr": TWIN}]
+
+
+def test_moving_start_without_need_touches_neither_the_host_nor_the_settings(tmp_path):
+    st = _make.resolver_stand(tmp_path, moving=True)
+    assert st.api.moving_start(MOVING) is None
+    assert [op for op in st.fakehost.ops() if op not in ("dns.users_state", "dns.admin_state")] == [], \
+        "без нужды резолвер трогали"
+    assert st.conf.get(resolver_model.MOVING_DNS) == ""
+
+
+def test_a_refused_moving_start_stops_the_twins_and_writes_no_address(tmp_path):
+    host = FakeHost().answer("dns.users_state", _make.users_dns())
+    _make.started(host, "dns.users_listen_add")
+    _make.job_done(host, end="refused", why="dnsmasq_test")
+    st = _make.resolver_stand(tmp_path, host=host, moving=True, settings=_make.private())
+    with pytest.raises(ApiError) as e:
+        st.api.moving_start(MOVING)
+    assert _why(e) == ("failed", resolver_model.SCRIPT), "рождение двойников с мёртвым DNS не остановлено"
+    assert st.conf.get(resolver_model.MOVING_DNS) == "", "адрес мёртвого резолвера записан двойникам"
+
+
+def test_moving_promote_switches_both_fields_drops_the_old_address_wipes_the_decision_and_pulls_the_admin(tmp_path):
+    host = FakeHost().answer("dns.users_state", _make.users_dns(listen=(OWN, TWIN)))
+    host.answer("dns.admin_state", _make.admin_dns())
+    host.answer("dns.admin_ensure", Ran(end="ok", how="done"))
+    _make.started(host, "dns.users_listen_drop")
+    _make.job_done(host, "removed")
+    st = _make.resolver_stand(tmp_path, host=host, moving=True, settings={"app.awg.migration_dns": TWIN})
+    st.api.decision_put("pending")
+    assert st.api.moving_promote(MAIN) == TWIN
+    assert (st.conf.get(resolver_model.DNS1), st.conf.get(resolver_model.DNS2)) == (TWIN, TWIN), \
+        "пользователям остался старый адрес"
+    assert host.calls_of("dns.users_listen_drop") == [{"addr": OWN}], "адрес старой подсети не снят с резолвера"
+    assert st.api.offer_due() is False and st.api.for_moving() is True
+    assert host.calls_of("dns.admin_ensure"), "резолвер администратора не подтянут к новому адресу"
+
+
+def test_moving_promote_without_an_address_for_twins_does_nothing(tmp_path):
+    st = _make.resolver_stand(tmp_path, moving=True)
+    assert st.api.moving_promote(MAIN) is None
+    assert st.conf.get(resolver_model.DNS1) == "1.1.1.1"
+    assert [op for op in st.fakehost.ops() if op not in ("dns.users_state", "dns.admin_state")] == []
+
+
+def test_moving_cancel_drops_the_address_for_twins_and_keeps_the_decision(tmp_path):
+    host = FakeHost().answer("dns.users_state", _make.users_dns(listen=(OWN, TWIN)))
+    _make.started(host, "dns.users_listen_drop")
+    _make.job_done(host, "removed")
+    st = _make.resolver_stand(tmp_path, host=host, moving=True, settings={"app.awg.migration_dns": TWIN})
+    st.api.decision_put("pending")
+    st.api.moving_cancel()
+    assert host.calls_of("dns.users_listen_drop") == [{"addr": TWIN}]
+    assert st.conf.get(resolver_model.MOVING_DNS) == "", "адрес двойников остался после отмены"
+    assert st.api.users().decision == "pending", "отмена переезда стёрла решение"
+
+
+# ── гостевой экземпляр ───────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("op,args", [("moving_start", (MOVING,)), ("moving_promote", (MAIN,)), ("moving_cancel", ()),
+                                     ("admin_ensure", ()), ("intercept_refresh", ())])
+def test_on_the_guest_actions_are_failed_guest_before_the_host(tmp_path, op, args):
+    st = _make.resolver_stand(tmp_path, role="guest", moving=True, settings=_make.private())
+    with pytest.raises(ApiError) as e:
+        getattr(st.api, op)(*args)
+    assert _why(e) == ("failed", resolver_model.GUEST)
+    assert [op for op in st.fakehost.ops() if op not in ("dns.users_state", "dns.admin_state")] == [], \
+        "гость дошёл до резолверов хоста"
+
+
+def test_on_the_guest_reads_are_none_fields(tmp_path):
+    host = FakeHost()
+    for op in ("dns.users_state", "dns.admin_state"):            # у службы хоста зоны модуля dns нет
+        host.refuse(op, "denied", why="class")
+    st = _make.resolver_stand(tmp_path, role="guest", host=host)
+    got = st.api.users()
+    assert (got.installed, got.listen, got.active) == (None, None, None)
+    adm = st.api.admin()
+    assert (adm.installed, adm.serving) == (None, None)
