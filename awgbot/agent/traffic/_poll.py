@@ -113,7 +113,9 @@ def _locked(ctx: Ctx) -> Polled:
         ctx.store.state_put(POLLED_AT, str(int(at)))
         grown = _counters(ctx, peers, wire, boot, stamp)
         rf: dict[int, tuple[int, int]] = {}
-        if links and image is not None:
+        if links and image is not None and boot:
+            # загрузка хоста не прочитана — поколение таблицы не назвать: такт учёта через шлюзы пропускается
+            # целиком (базы и поколение не переписываются), иначе всё показание счётчиков легло бы в месяц
             rf = _rf.accumulate(ctx.store, image, boot, _rf.counted(wire), stamp)
         rows = _deltas(ctx, grown, rf)
         if rows:

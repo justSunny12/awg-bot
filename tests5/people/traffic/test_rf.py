@@ -8,8 +8,12 @@ from __future__ import annotations
 
 import pytest
 
+from awgbot.agent.health.model import Boot
+from awgbot.agent.kernel.host import HostRefusal, HostRefused
 from awgbot.agent.traffic.model import delta
 from awgbot.core.fw.model import AcctImage
+
+from ..blocks._make import BOOT_AT
 
 
 @pytest.mark.parametrize("prev_gen, gen, prev, cur, want", [
@@ -83,3 +87,26 @@ def test_rf_counters_go_into_the_device_month_by_generation(w):
     assert (rf.rx, rf.tx) == (80, 20), "пересозданная таблица посчитана разницей с прежним поколением"
     assert [x.profile for x in w.traffic.rf_by_profile()] == [p]
     assert w.traffic.rf_shown().visible is True
+
+
+def test_an_unread_boot_skips_the_accounting_tick_and_adds_nothing(w):
+    """Номер загрузки хоста не прочитан при живой таблице учёта: поколение таблицы не назвать — такт учёта
+    пропускается, показания в месяц не ложатся ни в этот такт, ни когда номер вернётся."""
+    w.links.links = ["awglink"]
+    d = w.dev(w.user(700))
+    addr = str(w.devices.get(d).address)
+    name = f"d{d}"
+    w.acct.reset("fw.acct_get").answer("fw.acct_get", _image(1, {f"{name}_up": 100, f"{name}_dn": 50}, {addr: name}))
+    w.poll()
+    w.acct.reset("fw.acct_get").answer("fw.acct_get", _image(1, {f"{name}_up": 150, f"{name}_dn": 70}, {addr: name}))
+    w.poll()
+    answer = w.health.api.reset("boot")
+    answer.raises("boot", HostRefused(HostRefusal(op="host.boot", code="failed", why="read", detail="DUMMY")))
+    w.acct.reset("fw.acct_get").answer("fw.acct_get", _image(1, {f"{name}_up": 190, f"{name}_dn": 75}, {addr: name}))
+    w.poll()
+    rf = w.traffic.of_device(d).rf_month
+    assert (rf.rx, rf.tx) == (50, 20), "при непрочитанной загрузке хоста в месяц легло всё показание счётчика"
+    w.health.api.reset("boot").answer_with("boot", lambda: Boot(id=f"boot-{w.health.n}", at=BOOT_AT))
+    w.poll()
+    rf = w.traffic.of_device(d).rf_month
+    assert (rf.rx, rf.tx) == (90, 25), "после возврата номера загрузки прирост посчитан не разницей с базой"
