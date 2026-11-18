@@ -205,6 +205,22 @@ def test_a_device_block_without_an_actor_tells_both_sides_not_by_admin(w):
         ("device_by_admin", False, (To("holder", w.participant_of(holder)),))}
 
 
+def test_a_device_unblock_without_an_actor_tells_both_sides_device(w):
+    """Снятие без актора — свой процесс: говорить некому «от себя», поэтому «доступ открыт» слышат обе стороны —
+    и владелец, и держатель, обычным вариантом `device`. Иначе одна из сторон остаётся с последним словом
+    «закрыто», хотя устройство уже открыто."""
+    p = w.user(700)
+    d = w.dev(p)
+    holder = w.hand(d, 700, 800)
+    w.blocks.device_block(d, "admin_notified")
+    w.events("blocks").clear()
+    got = w.blocks.device_unblock(d, ["admin_notified"])
+    assert got.reasons == [] and w.closed() == set()
+    assert sorted([(e.variant, e.to) for e in w.events("blocks").of(UNBLOCKED)], key=repr) == sorted([
+        ("device", (To("user", w.participant_of(p)),)),
+        ("device", (To("holder", w.participant_of(holder)),))], key=repr), "без актора «открыто» сказано не обеим сторонам"
+
+
 def test_a_silent_profile_block_says_nothing(w):
     p = w.user(700)
     w.dev(p)

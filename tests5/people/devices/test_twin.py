@@ -7,6 +7,8 @@
 """
 from __future__ import annotations
 
+import pytest
+
 from ._make import MAIN, NEXT
 
 
@@ -47,16 +49,21 @@ def test_the_pair_takes_one_seat_and_one_line(w):
     assert len(w.devices.all()) == 2 and len(w.devices.wire()) == 2
 
 
-def test_remove_by_either_record_takes_both_peers_and_tells_lifecycle_for_both(w):
+@pytest.mark.parametrize("by", ["original", "twin"])
+def test_remove_by_either_record_takes_both_peers_and_tells_lifecycle_for_both(w, by):
+    """Снятие любой записью пары — и исходной, и двойником (его конфиг у человека) — уводит оба пира с обоих
+    интерфейсов: иначе «удалённое» устройство продолжает подключаться по оставшемуся."""
     _window(w)
     p = w.user(700)
-    d = w.dev(p)
-    twin = w.devices.pair(d)[1].id
-    w.devices.remove(twin)
-    assert w.wires.peers[MAIN] == {} and w.wires.peers[NEXT] == {}, "второй пир пары остался"
-    leaving = {a for n, a in w.life.of("device_leaving") if n == "blocks.Lifecycle"}
-    assert leaving == {(d, True), (twin, True)}, "строки соседей убраны не у каждой записи пары"
-    assert w.devices.pair(d) == [] and w.devices.of_profile(p) == []
+    original, twin = _original(w, w.dev(p))
+    w.devices.remove({"original": original, "twin": twin}[by])
+    assert w.wires.peers[MAIN] == {}, "пир исходной записи остался на прежнем интерфейсе"
+    assert w.wires.peers[NEXT] == {}, "пир двойника остался на интерфейсе окна"
+    for name in ("blocks.Lifecycle", "traffic.Lifecycle", "routing.Lifecycle", "slots.Lifecycle"):
+        leaving = sorted(a for n, a in w.life.of("device_leaving") if n == name)
+        assert leaving == sorted([(original, True), (twin, True)]), \
+            f"{name}: строки соседей убраны не у каждой записи пары: {leaving}"
+    assert w.devices.pair(original) == [] and w.devices.pair(twin) == [] and w.devices.of_profile(p) == []
 
 
 def test_rename_renames_both_records(w):
@@ -69,10 +76,10 @@ def test_rename_renames_both_records(w):
 def test_rekey_gives_each_record_its_own_new_keys(w):
     _window(w)
     d = w.dev(w.user(700))
-    twin = w.devices.pair(d)[1].id
-    before = {w.devices.secret(d).public_key, w.devices.secret(twin).public_key}
+    other = w.devices.pair(d)[1].id                   # вторая запись пары (`add` в окне ответил двойником)
+    before = {w.devices.secret(d).public_key, w.devices.secret(other).public_key}
     w.devices.rekey(d)
-    after = {w.devices.secret(d).public_key, w.devices.secret(twin).public_key}
+    after = {w.devices.secret(d).public_key, w.devices.secret(other).public_key}
     assert len(after) == 2 and not before & after
 
 

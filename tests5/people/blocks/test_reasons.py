@@ -88,11 +88,11 @@ def test_both_records_of_the_pair_close_and_open_together(w):
     w.wires.window()
     w.window.open()
     d = w.dev(w.user(700))
-    first, twin = w.devices.pair(d)
+    given, original = w.devices.pair(d)               # `add` в окне отвечает двойником — записью, чей конфиг выдан
     w.blocks.device_put(d, "traffic_device", True)
-    assert w.closed() == {first.address, twin.address}
-    assert w.reasons(twin.id) == ["traffic_device"]
-    w.blocks.device_put(twin.id, "traffic_device", False)
+    assert w.closed() == {given.address, original.address}
+    assert w.reasons(original.id) == ["traffic_device"]
+    w.blocks.device_put(original.id, "traffic_device", False)
     assert w.closed() == set() and w.reasons(d) == []
 
 

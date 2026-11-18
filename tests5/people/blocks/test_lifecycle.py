@@ -146,10 +146,10 @@ def test_the_pair_follows_the_move_together(w):
     a, b = w.user(700, "A"), w.user(701, "B")
     w.blocks.profile_put(b, "expiry", True)
     d = w.dev(a)
-    first, twin = w.devices.pair(d)
+    given, original = w.devices.pair(d)               # `add` в окне отвечает двойником — записью, чей конфиг выдан
     w.devices.move(d, b)
-    assert w.reasons(first.id) == w.reasons(twin.id) == ["expiry"]
-    assert w.closed() == {first.address, twin.address}
+    assert w.reasons(given.id) == w.reasons(original.id) == ["expiry"]
+    assert w.closed() == {given.address, original.address}
 
 
 # ── снятие ───────────────────────────────────────────────────────────────────
@@ -173,9 +173,9 @@ def test_removing_a_closed_pair_opens_both_addresses(w):
     p = w.user(700)
     d = w.dev(p)
     w.blocks.device_put(d, "user", True)
-    first, twin = w.devices.pair(d)
-    assert w.closed() == {first.address, twin.address}
-    w.devices.remove(first.id)
+    given, original = w.devices.pair(d)               # снимаем двойником — записью, чей конфиг у человека
+    assert w.closed() == {given.address, original.address}
+    w.devices.remove(given.id)
     assert w.closed() == set()
 
 

@@ -14,6 +14,9 @@
   исполнения `users.Dependents`), конструкторы берут исполнителя `Api` модуля;
 - порт `Reserved` — вызываемый (`__call__`): на стенде — `fake_call`.
 
+Нужда `users` даётся модулю через `Breakable` (`tests5/people/people/_make.py`): настоящий модуль как есть, а
+тест может заставить один его шаг отказать (`w.ports["devices.users"].broken.add("limit_raise")`).
+
 `Wires` — подставной конфиг интерфейсов за портом `Peering`: что поставлено, то и «занято»; пир, которого
 сервер не заводил, тест кладёт `foreign(...)` (так его видит `Peering.occupied`).
 """
@@ -110,8 +113,10 @@ def ports(stack: Any) -> tuple[Wires, Window, Any]:
 def build_devices(stack: Any) -> Any:
     """Догадка: подпись сборки `devices`."""
     from awgbot.agent.devices import build as devices_build
+    from tests5.people.people._make import Breakable
     wires, window, reserved = ports(stack)
-    return devices_build.build(stack.base("devices"), access=stack.access, identity=stack.identity, users=stack.users,
+    users = stack.ports.setdefault("devices.users", Breakable(stack.users))
+    return devices_build.build(stack.base("devices"), access=stack.access, identity=stack.identity, users=users,
                                peering=_bound(stack, "devices.peering", wires.port),
                                lifecycle=stack.bind("devices.lifecycle"),
                                relocation=_bound(stack, "devices.relocation", window.port),

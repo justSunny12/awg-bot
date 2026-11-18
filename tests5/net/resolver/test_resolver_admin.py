@@ -15,7 +15,7 @@ from awgbot.agent.resolver import model as resolver_model
 from awgbot.agent.resolver.model import Record
 from awgbot.core.model import Ran
 from awgbot.proto.errors import ApiError
-from tests5.kit import FakeHost
+from tests5.kit import FakeHost, refused
 from tests5.net._rules import Want, problems
 
 from . import _make
@@ -112,6 +112,29 @@ def test_intercept_where_routing_is_not_deployed_is_a_quiet_false(tmp_path):
     st = _make.resolver_stand(tmp_path, host=host)
     assert st.api.intercept_refresh() is False
     assert len(host.calls_of("dns.intercept_apply")) == 1
+
+
+@pytest.mark.parametrize("code,why", [("unavailable", "scripts"), ("failed", "exit")])
+def test_intercept_refused_by_the_host_is_a_refusal_not_a_false(tmp_path, code, why):
+    """`False` — только «обвязка не развёрнута». Отказ службы хоста иного рода (генератора обвязки нет, исполнение
+    сорвалось) — отказ общей формы: вызывающий, получив `False`, решил бы, что перехвата там и не должно быть,
+    и DNS пользователей остался бы без перехвата молча («не узнать ≠ нет»)."""
+    host = FakeHost().refuse("dns.intercept_apply", code, why=why)
+    st = _make.resolver_stand(tmp_path, host=host)
+    e = refused(st.api.intercept_refresh)
+    assert (e.name, e.data.get("via"), e.data.get("op"), e.data.get("code"), e.data.get("why")) == \
+        ("unavailable", "core", "dns.intercept_apply", code, why), f"отказ службы хоста ушёл не общей формой: {e}"
+
+
+@pytest.mark.parametrize("ran_why", ["nft_rejected", "locked"])
+def test_intercept_the_executor_refused_is_failed_script_not_a_false(tmp_path, ran_why):
+    """Исполнитель обвязки отказал (таблица не поставлена; замок обвязки занят чужим прогоном) — отказ
+    `failed{why: script}` с причиной исполнителя, а не тихое «перехвата нет»."""
+    host = FakeHost().answer("dns.intercept_apply", Ran(end="refused", why=ran_why, text="DUMMY"))
+    st = _make.resolver_stand(tmp_path, host=host)
+    e = refused(st.api.intercept_refresh)
+    assert (e.name, e.data.get("why"), e.data.get("end"), e.data.get("ran_why")) == \
+        ("failed", resolver_model.SCRIPT, "refused", ran_why), f"неудача исполнителя названа не по договору: {e}"
 
 
 def test_intercept_is_put_again_where_routing_is_deployed(tmp_path):

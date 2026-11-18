@@ -18,7 +18,7 @@ from awgbot.proto.eventq import To
 from tests5.kit.neighbour import fake_call
 
 from ..users._make import ref, why
-from ._make import MAIN
+from ._make import MAIN, NEXT
 
 
 def test_the_first_device_gets_dot_two_with_a_peer_on_the_main_interface(w):
@@ -145,18 +145,46 @@ def test_a_peer_the_host_refused_takes_the_record_away(w):
 
 
 def test_the_record_comes_before_the_peer(w):
-    """Пир ставится после записи: в момент `put` устройство уже читается."""
+    """Пир ставится после записи, и запись к этому моменту закоммичена: в момент `put` устройство видит
+    чтение из другого потока (своё соединение, вне транзакции записи). Пир, поставленный изнутри
+    транзакции записи, на откате коммита остался бы на хосте без записи — адрес занят пиром-сиротой."""
     p = w.user(700)
     seen: list[int] = []
     put = w.wires._put
 
+    def outside() -> int:
+        got: list[int] = []
+        reader = threading.Thread(target=lambda: got.append(len(w.devices.wire())))
+        reader.start()
+        reader.join(timeout=30)
+        assert got, "чтение из другого потока не вернулось"
+        return got[0]
+
     def spy(iface, pub, psk, address):
-        seen.append(len(w.devices.wire()))
+        seen.append(outside())
         return put(iface, pub, psk, address)
 
     w.wires.port.reset("put").answer_with("put", spy)
     w.dev(p)
-    assert seen == [1], "пир поставлен раньше записи"
+    assert seen == [1], "пир поставлен раньше, чем запись устройства закоммичена"
+
+
+def test_the_record_commit_reaches_the_kernel_before_the_peer(w):
+    """То же глазами ядра: коммит транзакции записи (её владелец — `devices`) приходит подписчикам коммитов
+    раньше постановки пира."""
+    p = w.user(700)
+    order: list[str] = []
+    w.kernel.on_commit(lambda commit: order.append("commit:devices") if "devices" in commit.owners else None)
+    put = w.wires._put
+
+    def spy(iface, pub, psk, address):
+        order.append("put")
+        return put(iface, pub, psk, address)
+
+    w.wires.port.reset("put").answer_with("put", spy)
+    w.dev(p)
+    assert "put" in order and "commit:devices" in order[:order.index("put")], \
+        f"пир поставлен до коммита записи устройства: {order}"
 
 
 def test_two_adds_at_once_get_two_addresses(w):
@@ -220,3 +248,50 @@ def test_the_admin_adding_to_his_own_profile_tells_nobody(w):
     with w.as_(1):
         w.devices.add(adm, "Laptop")
     assert w.events("devices").of("evt_device_added") == []
+
+
+# ── составное действие: двойник и место ──────────────────────────────────────
+
+def test_a_twin_that_was_not_born_leaves_the_device_with_its_original_record(w):
+    """В окне переезда двойник не родился (переезд отказал): устройство всё равно заведено, ответ — исходная
+    запись на основном интерфейсе, отказа нет — двойника доберёт переезд. Отказ всего `add` оставил бы
+    человека без устройства из-за чужого шага."""
+    w.wires.window()
+    w.window.open()
+    p = w.user(700)
+    w.window.port.reset("twin").raises("twin", ApiError("failed", {"why": "DUMMY"}))
+    with w.as_(700):
+        d = w.devices.add(p, "Phone")
+    assert (d.iface, d.twin_of, d.address) == (MAIN, None, "192.0.2.2"), "ответ — не исходная запись"
+    assert [x.id for x in w.devices.pair(d.id)] == [d.id], "без двойника пара не из одной записи"
+    assert [x.id for x in w.devices.of_profile(p)] == [d.id], "устройство не заведено"
+    assert w.wires.peers[MAIN] == {w.devices.secret(d.id).public_key: "192.0.2.2"}, "пир исходной записи не встал"
+    assert w.wires.peers[NEXT] == {}
+    assert len(w.window.port.calls_of("twin")) == 1, "двойника не просили у переезда"
+
+
+def test_a_seat_that_was_not_written_takes_the_new_device_away(w):
+    """Устройство с местом: место не записалось — новое устройство убирается целиком (ни записи, ни пира, строки
+    соседей — без архива), наверх — отказ шага места; ни слова о месте, ни слова об устройстве. Иначе у
+    профиля устройство сверх предела, а администратор видит отказ и заводит его ещё раз."""
+    w.admin(1)
+    p = w.user(700, limit=1)
+    first = w.dev(p)
+    first_pub = w.devices.secret(first).public_key
+    w.events("users").clear()
+    w.events("devices").clear()
+    born = len(w.life.of("device_born"))
+    w.ports["devices.users"].broken.add("limit_raise")
+    with w.as_(1), pytest.raises(ApiError) as e:
+        w.devices.add(p, "Second", add_slot=True)
+    assert why(e) == ("unavailable", "DUMMY"), "наверх ушёл не отказ шага места"
+    assert [x.id for x in w.devices.of_profile(p)] == [first], "устройство без места осталось"
+    assert w.wires.peers[MAIN] == {first_pub: "192.0.2.2"}, "пир устройства без места остался"
+    new = {a[0] for _, a in w.life.of("device_born")[born:]}
+    assert len(new) == 1, "новая запись не родилась у соседей или родилась не одна"
+    assert w.life.of("device_leaving") == [(n, (next(iter(new)), False)) for n in
+                                           ("blocks.Lifecycle", "traffic.Lifecycle", "routing.Lifecycle",
+                                            "slots.Lifecycle")], "строки соседей убраны не как у небывшего"
+    assert w.users.get(p).device_limit == 1
+    assert w.events("devices").of("evt_device_added") == [], "слово об устройстве, которого нет"
+    assert w.events("users").of("evt_profile_terms_changed") == [], "слово о месте, которое не записалось"
