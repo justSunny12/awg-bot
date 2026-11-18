@@ -8,6 +8,11 @@
 Транзакции — ядра: запись события ложится в транзакцию действия, которое его выпустило (откат
 действия — события нет). Чтения только читают: вышедшие по сроку строки отбрасывает читатель, снимает
 такт (`expire`).
+
+Отметка письма — в два шага в одном столбце `mailed`: занятие перед отправкой — меткой жизни процесса
+(`CLAIM` + метка), итог после отправки — моментом письма. Занятие читателям не видно (`Row.mailed`
+пуст): письмо ещё не ушло. Занятие, оставшееся от прежней жизни процесса, снимается
+(`unclaim_others`): письмо, которое могло не уйти, лучше повторить, чем потерять.
 """
 from __future__ import annotations
 
@@ -22,11 +27,13 @@ from .items import ACKED, EXPIRED, FAILED, NEW, REPLACED, State, To, Urgency, pi
 _COLS: Final = ("seq, eid, at, kind, variant, role, pid, urgency, fields, thread, until, state, acked_by, "
                 "mailed, flaw, actions, live, live_end")
 CRITICAL: Final = "critical"
+CLAIM: Final = "claim:"                  # начало отметки «письмо занято, ещё не ушло» — с меткой жизни процесса
 
 
 def _row(r: sqlite3.Row | tuple[object, ...]) -> Row:
     (seq, eid, at, kind, variant, role, pid, urgency, fields, thread, until, state, acked_by, mailed, flaw,
      actions, live, live_end) = r
+    mailed = "" if str(mailed).startswith(CLAIM) else mailed
     return Row(seq=int(str(seq)), eid=int(str(eid)), at=str(at), kind=str(kind), variant=str(variant),
                to=to_of(str(role), int(str(pid))), urgency=cast(Urgency, str(urgency)),
                fields=json.loads(str(fields)), thread=str(thread), until=str(until), state=cast(State, str(state)),
@@ -84,7 +91,8 @@ class Outbox:
     def supersede(self, thread: str, kind: str, variant: str, to: To) -> str:
         """Ждущие события нити с тем же именем и вариантом у адресата — вытеснены, и срочные тоже:
         новое говорит то же самое свежее. Ответ — отметка письма вытесненного (пусто — письма не
-        было): её получает новое событие, и второе письмо о том же не уходит."""
+        было): её получает новое событие, и второе письмо о том же не уходит. Занятие письма — не
+        отметка: письмо ещё не ушло и может не уйти, новое событие его не наследует."""
         with self._kernel.tx(owner=self._owner) as cur:
             rows = cur.execute("SELECT seq, mailed FROM ev_outbox WHERE state = ? AND thread = ? AND kind = ? "
                                "AND variant = ? AND role = ? AND pid = ? ORDER BY seq",
@@ -93,7 +101,7 @@ class Outbox:
                 return ""
             cur.execute("UPDATE ev_outbox SET state = ? WHERE state = ? AND thread = ? AND kind = ? AND variant = ? "
                         "AND role = ? AND pid = ?", (REPLACED, NEW, thread, kind, variant, to.role, pid_of(to)))
-            return next((str(r[1]) for r in reversed(rows) if r[1]), "")
+            return next((str(r[1]) for r in reversed(rows) if r[1] and not str(r[1]).startswith(CLAIM)), "")
 
     def withdraw(self, thread: str, to: To | None = None) -> int:
         """Ждущие события нити — сняты (вытеснены): говорить стало не о чем. `to` — только у этого
@@ -136,21 +144,35 @@ class Outbox:
                         (FAILED, channel, now, int(seq), NEW))
             return int(cur.rowcount) > 0
 
-    def mail_claim(self, seq: int, now: str) -> Row | None:
-        """Занять письмо по ждущему событию: отметка ставится до отправки, чтобы два такта не написали
-        дважды. Ответ — строка; `None` — не ждёт или письмо уже занято."""
+    def mail_claim(self, seq: int, claim: str) -> Row | None:
+        """Занять письмо по ждущему событию: занятие `claim` (`CLAIM` + метка жизни процесса) ставится
+        до отправки, чтобы два такта не написали дважды. Ответ — строка; `None` — не ждёт или письмо
+        уже занято либо ушло."""
         with self._kernel.tx(immediate=True, owner=self._owner) as cur:
             row = cur.execute(f"SELECT {_COLS} FROM ev_outbox WHERE seq = ? AND state = ? AND mailed = ''",
                               (int(seq), NEW)).fetchone()
             if row is None:
                 return None
-            cur.execute("UPDATE ev_outbox SET mailed = ? WHERE seq = ?", (now, int(seq)))
+            cur.execute("UPDATE ev_outbox SET mailed = ? WHERE seq = ?", (claim, int(seq)))
             return _row(row)
 
-    def mail_release(self, seq: int) -> None:
-        """Письмо не ушло: отметка прочь — попробует следующий повод."""
+    def mail_done(self, seq: int, claim: str, now: str) -> None:
+        """Письмо ушло: своё занятие — итоговой отметкой (моментом письма)."""
         with self._kernel.tx(owner=self._owner) as cur:
-            cur.execute("UPDATE ev_outbox SET mailed = '' WHERE seq = ?", (int(seq),))
+            cur.execute("UPDATE ev_outbox SET mailed = ? WHERE seq = ? AND mailed = ?", (now, int(seq), claim))
+
+    def mail_release(self, seq: int, claim: str) -> None:
+        """Письмо не ушло: своё занятие прочь — попробует следующий повод."""
+        with self._kernel.tx(owner=self._owner) as cur:
+            cur.execute("UPDATE ev_outbox SET mailed = '' WHERE seq = ? AND mailed = ?", (int(seq), claim))
+
+    def unclaim_others(self, claim: str) -> int:
+        """Занятия писем не этой жизни процесса — прочь (процесс остановился между занятием и итогом).
+        Ответ — сколько снято."""
+        with self._kernel.tx(owner=self._owner) as cur:
+            cur.execute("UPDATE ev_outbox SET mailed = '' WHERE substr(mailed, 1, ?) = ? AND mailed != ?",
+                        (len(CLAIM), CLAIM, claim))
+            return int(cur.rowcount)
 
     # ── чтение ───────────────────────────────────────────────────────────────
 
@@ -193,13 +215,19 @@ class Outbox:
 
     def purge(self, before: str, keep: int, batch: int) -> int:
         """Строки, которые уже не ждут: старше `before` — прочь; сверх `keep` последних — тоже.
-        Ждущие не трогаются: их снимает срок жизни или подтверждение."""
+        Ждущие не трогаются: их снимает срок жизни или подтверждение. Пачками по `batch`, каждая —
+        своей транзакцией (замок записи не держится на всю уборку), пока строки есть. Ответ — сколько
+        убрано."""
+        size = max(1, int(batch))
         gone = 0
-        with self._kernel.tx(owner=self._owner) as cur:
-            cur.execute("DELETE FROM ev_outbox WHERE seq IN (SELECT seq FROM ev_outbox WHERE state != ? AND at < ? "
-                        "LIMIT ?)", (NEW, before, int(batch)))
-            gone += int(cur.rowcount)
-            cur.execute("DELETE FROM ev_outbox WHERE seq IN (SELECT seq FROM ev_outbox WHERE state != ? "
-                        "ORDER BY seq DESC LIMIT ? OFFSET ?)", (NEW, int(batch), max(0, int(keep))))
-            gone += int(cur.rowcount)
-        return gone
+        while True:
+            with self._kernel.tx(owner=self._owner) as cur:
+                cur.execute("DELETE FROM ev_outbox WHERE seq IN (SELECT seq FROM ev_outbox WHERE state != ? "
+                            "AND at < ? LIMIT ?)", (NEW, before, size))
+                aged = int(cur.rowcount)
+                cur.execute("DELETE FROM ev_outbox WHERE seq IN (SELECT seq FROM ev_outbox WHERE state != ? "
+                            "ORDER BY seq DESC LIMIT ? OFFSET ?)", (NEW, size, max(0, int(keep))))
+                over = int(cur.rowcount)
+            gone += aged + over
+            if aged < size and over < size:
+                return gone

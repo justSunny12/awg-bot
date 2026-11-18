@@ -44,7 +44,7 @@ def build(base: Base, *, declared: Sequence[Setting[object]], owners: Bind[Owner
           changed: Callable[[tuple[str, ...]], None] | None = None) -> Built[Api]:
     decls = {d.key: d for d in declared}
     sweeper = Sweeper(decls, table, owners.get)
-    ops = Settings(conf=base.conf, decls=decls, files=table, sweeper=sweeper, owners=owners.get)
+    ops = Settings(conf=base.conf, decls=decls, files=table, sweeper=sweeper, owners=owners.get, clock=base.clock)
     dirs = sorted({(Path(root) / place(d)[0]).parent for d in declared if not d.secret}) if root is not None else []
     steps = Steps(events=base.events, decls=decls, sweeper=sweeper, owners=owners.get, dirs=dirs,
                   busy=table.self_writing.is_set, changed=changed)

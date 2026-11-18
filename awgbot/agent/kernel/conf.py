@@ -27,7 +27,7 @@ import os
 import tempfile
 import threading
 from pathlib import Path
-from typing import Callable, Final, Mapping, Protocol, Sequence, TypeVar, cast
+from typing import Any, Callable, Final, Mapping, Protocol, Sequence, TypeVar, cast
 
 from awgbot.common import conflayout
 from awgbot.proto.types import sys_text
@@ -138,7 +138,7 @@ class Files:
     `Conf`, модуль `settings` — ещё и как `Table`. Сверх протоколов (зовут до шагов старта):
     `declare` — объявления роли (вход процесса), `zone_by` — пояс показа (модуль `settings`),
     `on_put` — слушатели своей записи владельца (планировщик будит такты, `settings` называет
-    сигнал интерфейсам)."""
+    сигнал интерфейсам), `drop` — снять ключ из файла (модуль `settings`: откат копии настроек)."""
 
     def __init__(self, root: str | Path) -> None:
         self._root: Final = Path(root)
@@ -166,7 +166,7 @@ class Files:
         self._zone = zone
 
     def on_put(self, fn: Callable[[str], None]) -> None:
-        """`fn(ключ)` — после каждой своей записи владельца (`put`), в потоке записи, по порядку
+        """`fn(ключ)` — после каждой своей записи владельца (`put`, `drop`), в потоке записи, по порядку
         подписки; отказ слушателя — строка журнала, запись не отменяется. Правку руками и запись
         `settings.set` слушатели не получают — их сообщает модуль `settings`."""
         self._puts.append(fn)
@@ -189,41 +189,87 @@ class Files:
         with self._lock:
             self._accepted[decl.key] = value
             self._frozen.setdefault(decl.key, value)
-        for fn in tuple(self._puts):
-            try:
-                fn(decl.key)
-            except Exception:                            # noqa: BLE001 — слушатель запись не отменяет
-                log.exception("слушатель записи настройки %s", decl.key)
+        self._heard(decl.key)
+
+    def drop(self, decl: Declared[V]) -> bool:
+        """Снять ключ из его файла (атомарно, комментарии и порядок прочего целы; разделы, ставшие
+        пустыми, остаются): после снятия действует умолчание объявления. Ответ — был ли ключ в файле;
+        файла или ключа нет — ничего и `False`. Файл не разбирается — `OSError` с местом; прежнее
+        содержимое цело. Снятие — своя запись владельца: слушатели `on_put` получают ключ."""
+        if decl.secret:
+            raise KeyError(f"{decl.key}: секрет через настройки не снимается")
+        name, inner = place(decl)
+        *head, last = inner.split(".")
+
+        def cut(doc: Any) -> bool:
+            cur = doc
+            for seg in head:
+                cur = cur.get(seg) if isinstance(cur, dict) else None
+            if not isinstance(cur, dict) or last not in cur:
+                return False
+            del cur[last]
+            return True
+
+        if not self._rewrite(name, cut, create=False):
+            return False
+        with self._lock:
+            self._accepted.pop(decl.key, None)
+        self._heard(decl.key)
+        return True
 
     def tz(self) -> str:
         return self._zone()
 
+    def _heard(self, key: str) -> None:
+        for fn in tuple(self._puts):
+            try:
+                fn(key)
+            except Exception:                            # noqa: BLE001 — слушатель запись не отменяет
+                log.exception("слушатель записи настройки %s", key)
+
     def _write(self, name: str, inner: str, value: object) -> None:
         """Записать значение под путём в файле части: комментарии и порядок целы (ruamel), атомарно.
         Файл не разбирается — `OSError` с местом; прежнее содержимое цело."""
+        *head, last = inner.split(".")
+
+        def put(doc: Any) -> bool:
+            cur = doc
+            for seg in head:
+                if seg not in cur or not isinstance(cur[seg], dict):
+                    cur[seg] = {}
+                cur = cur[seg]
+            cur[last] = value
+            return True
+
+        self._rewrite(name, put, create=True)
+
+    def _rewrite(self, name: str, edit: Callable[[Any], bool], *, create: bool) -> bool:
+        """Правка файла части: разобрать (ruamel — комментарии и порядок целы), `edit(doc)` (ложь —
+        править нечего, файл не трогается), записать атомарно. Подмена — как у файла секретов: свой
+        временный файл рядом, fsync его до подмены и fsync каталога после — правка переживает потерю
+        питания целиком либо не случается. Файла нет и `create` ложно — ложь."""
         from ruamel.yaml import YAML                     # ленивый импорт: на старте не нужен
         path = self._root / name
         ruamel = YAML()
         ruamel.preserve_quotes = True
         with self._lock:
+            if not path.exists() and not create:
+                return False
             try:
                 doc = (ruamel.load(path.read_text(encoding="utf-8")) if path.exists() else None) or {}
             except Exception as e:                       # noqa: BLE001 — иерархия ошибок ruamel
                 mark = getattr(e, "problem_mark", None)
                 line = int(getattr(mark, "line", -1)) + 1
                 raise OSError(f"{name}: файл не разбирается на запись (строка {line})") from e
-            cur = doc
-            *head, last = inner.split(".")
-            for seg in head:
-                if seg not in cur or not isinstance(cur[seg], dict):
-                    cur[seg] = {}
-                cur = cur[seg]
-            cur[last] = value
+            if not edit(doc):
+                return False
             fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}.")
             self.self_writing.set()
             try:
                 with os.fdopen(fd, "w", encoding="utf-8") as f:
                     ruamel.dump(doc, f)
+                    f.flush()
+                    os.fsync(f.fileno())
                 if path.exists():
                     os.chmod(tmp, path.stat().st_mode & 0o777)
                 os.replace(tmp, path)
@@ -235,6 +281,8 @@ class Files:
                 raise
             finally:
                 self.self_writing.clear()
+            _sync_dir(path.parent)
+            return True
 
     # ── Table ────────────────────────────────────────────────────────────────
 
@@ -297,6 +345,20 @@ class Files:
             for key, value in values.items():
                 self._accepted[key] = value
                 self._frozen.setdefault(key, value)
+
+
+def _sync_dir(folder: Path) -> None:
+    """fsync каталога после подмены файла: запись о новом файле в каталоге — тоже на диск."""
+    try:
+        dirfd = os.open(str(folder), os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(dirfd)
+    except OSError:
+        pass
+    finally:
+        os.close(dirfd)
 
 
 def _load(text: str) -> object:

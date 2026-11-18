@@ -7,6 +7,8 @@
 """
 from __future__ import annotations
 
+import threading
+
 import pytest
 
 from awgbot.proto.errors import ApiError
@@ -61,18 +63,30 @@ def test_wait_with_nothing_to_give_answers_empty_without_waiting_when_told_zero(
     assert st.api.wait("telegram", timeout_s=0).events == ()
 
 
+class Watched(threading.Condition):
+    """Условная переменная повода, которая говорит, что ожидающий уже ждёт: выпуск после этого кончает
+    ожидание только побудкой, а не тем, что номер повода сменился до ожидания."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.waiting = threading.Event()
+
+    def wait(self, timeout: float | None = None) -> bool:
+        self.waiting.set()
+        return super().wait(timeout)
+
+
 def test_an_event_issued_while_waiting_ends_the_wait(st):
-    import threading
+    """Выпуск будит длинный опрос сразу, а не по его сроку (25 с; ответ требуется за секунды)."""
+    cond = Watched()
+    st.queue._ring._cond = cond
     got: list[object] = []
-    waiter = threading.Thread(target=lambda: got.append(st.api.wait("telegram", timeout_s=20)))
+    waiter = threading.Thread(target=lambda: got.append(st.api.wait("telegram", timeout_s=25)), daemon=True)
     waiter.start()
-    for _ in range(400):                                     # выпуск мог прийти раньше начала ожидания
-        if not waiter.is_alive():
-            break
-        st.emit(CALM)
-        waiter.join(timeout=0.05)
-    waiter.join(timeout=25)
-    assert got and _kinds(got[0]), "выпуск не разбудил ожидание подписчика"
+    assert cond.waiting.wait(timeout=10), "ожидание не началось"
+    st.emit(CALM)
+    waiter.join(timeout=5)
+    assert got and _kinds(got[0]), "выпуск не разбудил ожидание подписчика — оно ждёт срок"
 
 
 def test_kinds_narrow_the_answer_and_turn_the_digest_off(st):
@@ -210,6 +224,7 @@ def test_a_subscriber_naming_the_other_channel_is_refused(st):
 # ── письмо ───────────────────────────────────────────────────────────────────
 
 def test_an_urgent_event_unconfirmed_for_15_minutes_goes_by_mail_once(st):
+    at = st.clock.moment()
     st.emit(ALARM)
     st.clock.shift(minutes=14)
     st.escalate()
@@ -220,7 +235,7 @@ def test_an_urgent_event_unconfirmed_for_15_minutes_goes_by_mail_once(st):
     assert len(st.letters.sent) == 1, "срочное без подтверждения не ушло письмом (или ушло дважды)"
     text, queued_at, nobot = st.letters.sent[0]
     assert nobot is False, "письмо по сроку у сервера — с «нет бота»"
-    assert queued_at == "", "момент события — только в письме шлюза без бота, ждавшем выхода наружу (как в 4.2)"
+    assert queued_at == at, "письмо по сроку — без момента события (уходит не сразу)"
 
 
 def test_a_confirmed_urgent_event_does_not_go_by_mail(st):
@@ -298,3 +313,24 @@ def test_a_failure_of_the_templates_does_not_lose_the_letter(st, monkeypatch):
     st.clock.shift(minutes=16)
     st.escalate()
     assert len(st.letters.sent) == 1 and st.letters.sent[0][0].strip(), "срочное без шаблонов не ушло письмом"
+
+
+def test_an_event_issued_between_the_read_and_the_wait_ends_the_wait_at_once(st, monkeypatch):
+    """Длинный опрос: событие, выпущенное после чтения очереди и до ожидания, не ждёт конца опроса — номер
+    повода прочитан до чтения, и ожидание кончается сразу."""
+    import threading
+    signals = st.queue.signals
+    issued: list[int] = []
+
+    def reading(after: int):
+        got = signals(after)
+        if not issued:
+            issued.extend(st.emit(CALM))                     # между чтением очереди и ожиданием
+        return got
+
+    monkeypatch.setattr(st.queue, "signals", reading)
+    got: list[object] = []
+    waiter = threading.Thread(target=lambda: got.append(st.api.wait("telegram", timeout_s=20)), daemon=True)
+    waiter.start()
+    waiter.join(timeout=5)
+    assert got and [e.seq for e in got[0].events] == issued, "событие между чтением и ожиданием ждало конца опроса"

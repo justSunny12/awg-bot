@@ -53,11 +53,14 @@ class EventQ:
         self._chat(channel)
         deadline = self._mono() + max(0, int(timeout_s))
         while True:
+            # номер повода — до чтения: событие, выпущенное между чтением и ожиданием, сменит его, и
+            # ожидание кончится сразу, а не по сроку опроса
+            since = self._queue.mark()
             batch = self._batch(channel, int(signal), tuple(kinds or ()))
             left = deadline - self._mono()
             if batch.events or batch.digests or batch.signals or left <= 0:
                 return batch
-            self._queue.wait(left)
+            self._queue.wait(left, since=since)
 
     def _batch(self, channel: Channel, signal: int, kinds: tuple[str, ...]) -> Batch:
         rows, digests = self._queue.waiting(channel, limit=PAGE, kinds=kinds, digest=not kinds,

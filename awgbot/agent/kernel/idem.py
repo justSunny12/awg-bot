@@ -17,6 +17,9 @@
 же базе читал бы исполняющиеся записи первого как прерванные.
 
 Время — часы хоста, секунды эпохи: монотонные часы перезапуск не переживают.
+
+Записи хранилища — под именем владельца ядра (`db.KERNEL`): каждое действие пишет сюда дважды, и
+безымянная запись будила бы каждым действием все такты, ждущие записей модулей.
 """
 from __future__ import annotations
 
@@ -31,7 +34,7 @@ from typing import Callable, Final
 from awgbot.proto.errors import ApiError
 from awgbot.proto.idem import Outcome
 
-from .db import COUNTERS, Kernel
+from .db import COUNTERS, KERNEL, Kernel
 
 log = logging.getLogger("awgbot.kernel")
 
@@ -65,7 +68,7 @@ class DbIdem:
         now = int(self._clock())
         # Замок записи с первой строки: «прочитал — решил — занял» двух потоков с одним
         # ключом иначе занял бы ключ дважды.
-        with self._kernel.tx(immediate=True) as cur:
+        with self._kernel.tx(immediate=True, owner=KERNEL) as cur:
             row = cur.execute("SELECT print, state, boot, outcome, expires FROM kernel_idem "
                               "WHERE scope = ? AND key = ?", (scope, key)).fetchone()
             mine = row is not None and row["state"] == RUN and row["boot"] == self._boot
@@ -91,7 +94,7 @@ class DbIdem:
         return None
 
     def finish(self, scope: str, key: str, outcome: Outcome) -> None:
-        with self._kernel.tx() as cur:
+        with self._kernel.tx(owner=KERNEL) as cur:
             cur.execute("UPDATE kernel_idem SET state = ?, outcome = ? "
                         "WHERE scope = ? AND key = ? AND state = ? AND boot = ?",
                         (DONE, _dump(outcome), scope, key, RUN, self._boot))
@@ -100,7 +103,7 @@ class DbIdem:
     def drop(self, scope: str, key: str) -> None:
         """Действие не исполнено — ключ свободен. Снимается только своя
         исполняющаяся запись: завершённый исход отказ повтора не стирает."""
-        with self._kernel.tx() as cur:
+        with self._kernel.tx(owner=KERNEL) as cur:
             cur.execute("DELETE FROM kernel_idem WHERE scope = ? AND key = ? AND state = ? AND boot = ?",
                         (scope, key, RUN, self._boot))
             self._kernel.note(COUNTERS)
@@ -146,7 +149,7 @@ class DbIdem:
         size = max(1, int(batch))
         total = 0
         while True:
-            with self._kernel.tx() as cur:
+            with self._kernel.tx(owner=KERNEL) as cur:
                 due = "expires <= ? AND NOT (state = ? AND boot = ?)"
                 removed = 0
                 # сначала чтение: оператор записи открыл бы транзакцию и коммит, даже не найдя строк

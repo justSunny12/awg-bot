@@ -16,7 +16,8 @@
 
 Срок хранения — настройка в днях, её читает сборка и передаёт уборке; потолок
 числа строк — константа: журнал растёт от действий клиентов, и без потолка
-его размер решал бы клиент. Уборку зовёт такт ядра.
+его размер решал бы клиент. Уборку зовёт такт ядра. Строки и уборка пишутся под именем владельца ядра
+(`db.KERNEL`): запись журнала — не «писал неизвестно кто» и тактов модулей не будит.
 """
 from __future__ import annotations
 
@@ -28,7 +29,7 @@ from typing import TYPE_CHECKING, Any, Callable, Final, Mapping
 from awgbot.proto.errors import clip
 from awgbot.proto.idem import Outcome
 
-from .db import COUNTERS, Kernel
+from .db import COUNTERS, KERNEL, Kernel
 from .events import Emitter
 
 if TYPE_CHECKING:                       # диспетчер тянет транспорт — ядру нужен только тип вызова
@@ -97,7 +98,7 @@ class ActionLog:
         правило одно, каким бы путём строка ни пришла."""
         if not actor.startswith(LOGGED):
             return
-        with self._kernel.tx() as cur:
+        with self._kernel.tx(owner=KERNEL) as cur:
             cur.execute("INSERT INTO action_log (at, actor, op, target, outcome, req) VALUES (?, ?, ?, ?, ?, ?)",
                         (stamp(self._clock()), actor, op, target, outcome, req))
             # журнал — местная служебная запись: данные пользователей от неё не изменились
@@ -146,7 +147,7 @@ class ActionLog:
         total = 0
         while want is None or total < want:
             step = size if want is None else min(size, want - total)
-            with self._kernel.tx() as cur:
+            with self._kernel.tx(owner=KERNEL) as cur:
                 removed = 0
                 # сначала чтение: оператор записи открыл бы транзакцию и коммит, даже не найдя строк
                 if cur.execute(select, (*args, 1)).fetchone() is not None:

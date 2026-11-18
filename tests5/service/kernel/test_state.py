@@ -13,7 +13,7 @@ import pytest
 
 from awgbot.agent.kernel.db import COUNTERS, DATA, Commit
 from awgbot.agent.kernel.state import ForeignKeyError, State, UnownedKeyError
-from tests5.kit import kernel_db
+from tests5.kit import FakeClock, kernel_db
 
 
 @pytest.fixture
@@ -93,3 +93,18 @@ def test_inside_a_transaction_the_write_belongs_to_it(k):
             health(k).put("host_metrics", "x")
             raise ValueError("DUMMY")
     assert health(k).get("host_metrics") is None and got == [], "шов закоммитил сам внутри чужой транзакции"
+
+
+def test_the_time_of_a_write_is_by_the_clock_given_to_the_seam(k):
+    """Время записи ключа — по часам модуля (стоят у теста и стенда), а не по настоящим."""
+    clock = FakeClock()
+    st = State(k, "st_health", owner="health", strict=True, clock=clock.clock)
+
+    def at() -> str:
+        return str(k.conn().execute("SELECT updated_at FROM st_health WHERE key = 'host_metrics'").fetchone()[0])
+
+    st.put("host_metrics", "cpu=3")
+    assert at() == clock.moment(), "время записи — не по часам модуля"
+    clock.shift(minutes=5)
+    st.change("host_metrics", "cpu=4")
+    assert at() == clock.moment()

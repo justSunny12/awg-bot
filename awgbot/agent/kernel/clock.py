@@ -55,9 +55,10 @@ class Clock:
         return self.moment(self.now() + timedelta(seconds=seconds))
 
     def passed(self, moment: str) -> bool:
-        """Момент хранения уже наступил. Не разбирается — считается наступившим:
-        срок, который нельзя прочитать, не продлевает жизнь тому, что он ограничивал."""
+        """Момент хранения уже наступил. Не разбирается или не сравнивается с «сейчас» (момент
+        без пояса) — считается наступившим: срок, который нельзя прочитать, не продлевает жизнь
+        тому, что он ограничивал. Исключений не поднимает."""
         try:
             return datetime.fromisoformat(moment) <= self.now()
-        except ValueError:
+        except (TypeError, ValueError):
             return True

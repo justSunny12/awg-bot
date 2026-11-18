@@ -10,7 +10,9 @@
 владения: неизвестное поле записи, роль, вид поля, подстановка шаблона не из полей, поле-причина
 не кодом, текст системы или составной вид в шаблоне ключа, `live_end` без `live`, действие
 «после доставки» или «уже сказано» не модуля-владельца, сигнал с полями события, событие без
-владельца или без адресатов — `EventsError` с местом (имя записи и поле). Имена и перечни
+владельца или без адресатов, письмо «всегда» (`mail_always`) у записи или варианта, чьи адресаты —
+не только администратор (письмо уходит только администратору: прочим оно молча не ушло бы), —
+`EventsError` с местом (имя записи и поле). Имена и перечни
 вариантов здесь те же, что в `events.py`: тот файл — производное от каталога для импортёров,
 которым нужны только константы; этот модуль читает файл сам и берёт из `events.py` только
 перечень областей.
@@ -33,6 +35,7 @@ PATH: Final[Path] = Path(__file__).with_name("events.toml")
 
 KIND_MAX: Final = 48
 ROLES: Final = ("admin", "peer_admin", "user", "holder")
+ADMIN: Final = "admin"
 URGENCY: Final = ("critical", "normal", "silent")
 SIDES: Final = ("server", "gateway")
 SIDED_AREA: Final = "gateway"
@@ -266,6 +269,10 @@ def _record(kind: str, raw: Mapping[str, Any]) -> Record:
     stray = set(overrides) - set(variants)
     if stray:
         raise _bad(kind, f"variant.{sorted(stray)[0]}", "уточнение варианта, которого нет в перечне")
+    for variant, one in resolved.items():
+        if one.mail_always and set(one.audience) != {ADMIN}:
+            raise _bad(kind, f"variant.{variant}.mail_always" if variant else "mail_always",
+                       "письмо «всегда» уходит только администратору — адресаты не только admin")
 
     sample = raw.get("sample", {})
     if not isinstance(sample, Mapping):

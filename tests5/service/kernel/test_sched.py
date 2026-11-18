@@ -11,6 +11,8 @@
 from __future__ import annotations
 
 import threading
+from dataclasses import dataclass
+from datetime import timedelta
 from typing import Any
 
 import pytest
@@ -23,7 +25,7 @@ from awgbot.agent.kernel.wiring import AssemblyError
 from awgbot.agent.roles import SERVER_ORDER
 from awgbot.agent.settings.model import GRACE_CRON_S, GRACE_INTERVAL_S, KERNEL_SETTINGS, MONITOR_MINUTES
 from awgbot.proto.errors import ApiError
-from tests5.kit import DictConf
+from tests5.kit import DictConf, FakeClock
 
 from . import _make
 
@@ -293,3 +295,155 @@ def test_the_kernel_history_purge_is_there_only_when_the_entry_names_it(historie
     assert {"kernel.actions_purge", "kernel.idem_purge", "kernel.events_escalate", "kernel.events_purge"} <= set(names)
     s, _ = make(*own_jobs(Purge(), Purge(), Purge(), days=lambda: 30, histories=histories))
     assert set(s.names) == set(names), "свои такты ядра не проходят регистрацию"
+
+
+# ── момент, который вернул ход ───────────────────────────────────────────────
+
+def _moment_sched(run, clock: FakeClock, mono: Mono, *, wake: tuple[str, ...] = ()):
+    s = _make.sched(Engine(), DictConf(KERNEL_SETTINGS), order=SERVER_ORDER, monotonic=mono, clock=clock.clock)
+    s.writes_by(Writes())
+    s.add_all([Job("traffic.sync", OnDemand(), run, wake=wake)])
+    return s
+
+
+def test_the_returned_moment_is_counted_by_the_kernel_clock():
+    """Часы ядра отдал тест (стенд): срок считается по ним, а не по настоящим."""
+    clock, mono = FakeClock(), Mono()
+    s = _moment_sched(lambda: clock.clock.after(300), clock, mono)
+    s.run_now("traffic.sync")
+    assert s.due() == {"traffic.sync": 300.0}, "срок момента посчитан не по часам ядра"
+
+
+def test_a_reason_to_wake_during_the_run_is_not_pushed_back_by_the_returned_moment():
+    """Нижний модуль закоммитил во время хода (такт его данные уже прочёл): перемену такт видит через
+    промежуток, а не в момент, который вернул ход."""
+    clock, mono = FakeClock(), Mono()
+    s: Any = None
+
+    def run():
+        mono.now += 0.5
+        s.committed(Commit("data", frozenset({"devices"})))
+        return clock.clock.after(300)
+
+    s = _moment_sched(run, clock, mono, wake=("devices",))
+    s.run_now("traffic.sync")
+    assert s.due() == {"traffic.sync": MIN_WAKE_GAP_S - 0.5}, "возвращённый момент отодвинул повод от коммита"
+
+
+def test_a_moment_in_the_past_runs_no_sooner_than_the_gap_from_the_start_of_the_run():
+    """Ход, который не справился с прошедшим сроком, возвращает его снова: не чаще раза в промежуток."""
+    clock, mono = FakeClock(), Mono()
+    s = _moment_sched(lambda: clock.clock.moment(clock.now() - timedelta(minutes=1)), clock, mono)
+    s.run_now("traffic.sync")
+    assert s.due() == {"traffic.sync": float(MIN_WAKE_GAP_S)}, "прошедший момент — запуск без паузы"
+
+
+def test_a_moment_without_a_zone_is_a_failure_of_the_run_and_not_of_the_scheduler():
+    clock, mono = FakeClock(), Mono()
+    s = _moment_sched(lambda: "2026-01-15T12:00:00", clock, mono)
+    s.run_now("traffic.sync")                     # не поднимается наружу исполнителю
+    assert s.failures() == {"traffic.sync": 1} and s.due() == {}, "момент без пояса — не сбой хода"
+
+
+def test_a_moment_that_cannot_be_compared_has_passed_and_raises_nothing():
+    """Срок, который нельзя прочесть или сравнить с «сейчас», не продлевает жизнь тому, что ограничивал."""
+    clock = FakeClock().clock
+    assert clock.passed("2026-01-15T11:00:00") is True
+    assert clock.passed("DUMMY") is True
+    assert clock.passed(clock.after(60)) is False
+
+
+# ── долгие задачи ────────────────────────────────────────────────────────────
+
+def test_the_restart_pause_of_a_task_is_the_lowest_again_after_a_long_run(monkeypatch):
+    """Задача, которая раз в несколько дней штатно выходит, не перезапускается навсегда через минуту."""
+    from awgbot.agent.kernel import schedrun
+    from awgbot.agent.kernel.sched import TASK_PAUSE_S, Task
+
+    monkeypatch.setattr(schedrun.random, "uniform", lambda a, b: 1.0)
+    mono = Mono()
+    s = _make.sched(Engine(), DictConf(KERNEL_SETTINGS), order=SERVER_ORDER, monotonic=mono)
+    pauses: list[float] = []
+
+    class Stop(threading.Event):
+        def wait(self, timeout: float | None = None) -> bool:      # пауза — без настоящего ожидания
+            pauses.append(float(timeout or 0))
+            return self.is_set()
+
+    s._stop = Stop()
+    lengths = iter([0.0] * 7 + [TASK_PAUSE_S[1] + 1.0, 0.0])
+
+    def run(stop: threading.Event) -> None:
+        try:
+            mono.now += next(lengths)
+        except StopIteration:
+            stop.set()
+
+    task = Task("peers.watch", run)
+    s.tasks([task])
+    s._task(task)
+    assert pauses == [1, 2, 4, 8, 16, 32, 60, 1, 2], "пауза не вернулась к нижней после долгой работы"
+
+
+# ── расписание по настройке ──────────────────────────────────────────────────
+
+@dataclass(frozen=True)
+class _Key:
+    key: str
+
+
+PERIOD = _Key("app.traffic.period")
+
+
+class Removing(Engine):
+    def __init__(self) -> None:
+        super().__init__()
+        self.removed: list[str] = []
+
+    def remove_job(self, job_id: str) -> None:
+        self.removed.append(job_id)
+
+
+def _rethinking(when: dict[str, Any], *, jitter: int, network: bool = False):
+    engine = Removing()
+    s = _make.sched(engine, DictConf(KERNEL_SETTINGS), order=SERVER_ORDER)
+    s.add_all([Job("traffic.poll", lambda: when["now"], lambda: None, jitter=jitter, network=network,
+                   rethink=(PERIOD,))])
+    return s, engine
+
+
+def _last(engine: Engine, name: str) -> dict[str, Any]:
+    return [kw for _, _, kw in engine.added if kw.get("id") == name][-1]
+
+
+def test_a_new_period_keeps_the_jitter_within_it_at_its_share_of_the_period():
+    when: dict[str, Any] = {"now": Every(600)}
+    s, engine = _rethinking(when, jitter=180, network=True)
+    when["now"] = Every(60)
+    s.setting_changed([PERIOD.key])
+    got = _last(engine, "traffic.poll")
+    assert (got["seconds"], got["jitter"]) == (60, 18), "сдвиг не меньше нового периода"
+    when["now"] = Every(1200)
+    s.setting_changed([PERIOD.key])
+    got = _last(engine, "traffic.poll")
+    assert (got["seconds"], got["jitter"]) == (1200, 180), "сдвиг, который период вмещает, пересчитан"
+
+
+def test_a_schedule_out_of_the_contract_from_a_setting_leaves_the_previous_one():
+    when: dict[str, Any] = {"now": Every(600)}
+    s, engine = _rethinking(when, jitter=0)
+    before = len(engine.added)
+    when["now"] = Every(0)
+    s.setting_changed([PERIOD.key])
+    assert len(engine.added) == before and engine.removed == [], "расписание не по договору поставлено"
+
+
+def test_a_change_of_the_kind_of_schedule_takes_off_the_previous_job_of_the_engine():
+    when: dict[str, Any] = {"now": Every(600)}
+    s, engine = _rethinking(when, jitter=0)
+    when["now"] = OnDemand()
+    s.setting_changed([PERIOD.key])
+    assert engine.removed == ["traffic.poll"], "прежнее задание исполнителя осталось"
+    when["now"] = Daily(3)
+    s.setting_changed([PERIOD.key])
+    assert _last(engine, "traffic.poll")["hour"] == 3 and engine.removed == ["traffic.poll"]

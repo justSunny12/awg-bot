@@ -26,10 +26,12 @@ def queue(kernel: Kernel, clock: Clock, *, strict: bool = True, catalog: Catalog
 
 
 def sched(engine: Engine, conf: Any, *, order: Sequence[str], key_owners: Mapping[str, str] | None = None,
-          role: str = "", monotonic: Callable[[], float] = time.monotonic) -> Scheduler:
+          role: str = "", monotonic: Callable[[], float] = time.monotonic,
+          clock: Clock | None = None) -> Scheduler:
     """Планировщик над исполнителем расписания; `order` — порядок слоёв роли (для правила `wake`),
-    `key_owners` — ключ настройки → модуль-владелец (правка ключа будит такты владельца)."""
-    s = Scheduler(engine, conf, role=role, monotonic=monotonic)
+    `key_owners` — ключ настройки → модуль-владелец (правка ключа будит такты владельца), `clock` — часы
+    ядра (по ним момент, который вернул ход, переводится в срок)."""
+    s = Scheduler(engine, conf, role=role, monotonic=monotonic, clock=clock)
     s.layers(order)
     if key_owners:
         s.key_owners(key_owners)

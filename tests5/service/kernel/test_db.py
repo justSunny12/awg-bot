@@ -223,6 +223,29 @@ def test_a_write_statement_that_changed_no_row_is_no_commit_and_wakes_nobody(k):
 
 # ── снимок ───────────────────────────────────────────────────────────────────
 
+def test_an_action_named_under_a_snapshot_runs_when_it_ends_and_never_after_a_failure(k, path):
+    """Сигнал интерфейсам, названный в пачке чтений под снимком, уходит на выходе из снимка, а не теряется;
+    снимок внутри транзакции отдаёт действие её коммиту."""
+    ran: list[str] = []
+    with k.snapshot():
+        with k.snapshot():
+            k.after_commit(lambda: ran.append("inner"))
+        k.after_commit(lambda: ran.append("outer"))
+        assert ran == [], "действие под снимком исполнено до его конца"
+    assert ran == ["inner", "outer"], "действие, названное под снимком, потеряно"
+    assert k.conn().in_transaction is False
+    with pytest.raises(ValueError):
+        with k.snapshot():
+            k.after_commit(lambda: ran.append("failed"))
+            raise ValueError("DUMMY")
+    with k.tx():
+        with k.snapshot():
+            k.after_commit(lambda: ran.append("in_tx"))
+        assert ran == ["inner", "outer"], "действие снимка внутри транзакции исполнено до её коммита"
+        put(k, "a")
+    assert ran == ["inner", "outer", "in_tx"]
+
+
 def test_a_write_under_a_snapshot_is_an_error_and_never_commits(k, path):
     with pytest.raises(errors.SnapshotWriteError):
         with k.snapshot():

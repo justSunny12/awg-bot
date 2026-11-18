@@ -111,3 +111,53 @@ def test_a_hand_edit_drops_the_memory_of_the_parameters(tmp_path):
     st.api.params(MAIN)
     assert asked == 1, "параметры интерфейса перечитываются на каждый конфиг"
     assert len(ports.scene.calls("iface.params")) == before + 1, "после правки руками параметры — из памяти"
+
+
+def test_an_edit_of_the_second_interface_is_seen_while_the_first_one_is_still_waited_for(tmp_path):
+    """Переезд: интерфейсов два. Правка окна переезда замечается, пока длинное чтение основного ещё ждёт, а
+    не после его срока."""
+    import threading
+
+    from awgbot.core.iface.model import ConfChange
+    from awgbot.core.job.model import Job, Started
+    from awgbot.core.model import Ran
+    from awgbot.core.iface.model import Defined
+
+    from ._make import MOVING
+
+    st, ports = _make.peers_stand(tmp_path, _make.main_box(), _make.moving_box())
+    host = ports.scene.host
+    host.answer("iface.define", Started(job="DUMMY0123456789a"))
+    host.answer("job.wait", Job(id="DUMMY0123456789a", kind="ifdefine", ran=Ran(end="ok", how="created")))
+    host.answer("iface.define_result", Defined(created=True, port=51821))
+    st.api.iface_define(MOVING, "10.8.2", 51821)
+
+    stop, release, seen_moving = threading.Event(), threading.Event(), threading.Event()
+    moving = ["DUMMY-w1", "DUMMY-w2"]
+    first_main = threading.Event()
+
+    def answer(iface: str, seen: str | None, seconds: int) -> ConfChange:
+        if iface == MAIN:
+            first_main.set()
+            release.wait(timeout=30)
+            stop.set()
+            return ConfChange(rev=seen or "DUMMY-m0", foreign=False, known=True)
+        if moving:
+            rev = moving.pop(0)
+            return ConfChange(rev=rev, foreign=True, known=rev != "DUMMY-w1")
+        seen_moving.set()                          # ответы окна разобраны — третье чтение
+        release.wait(timeout=30)
+        return ConfChange(rev=seen or "DUMMY-w0", foreign=False, known=True)
+
+    ports.scene.waits = [answer] * 20
+    task = threading.Thread(target=lambda: _make.task(st.built).run(stop), daemon=True)
+    task.start()
+    try:
+        assert first_main.wait(timeout=10)
+        assert seen_moving.wait(timeout=10), "окно переезда не читается, пока ждёт основной"
+        assert _edited(st) == [(EDITED, "noted")] and st.events.of(EDITED)[0].fields == {"iface": MOVING}, \
+            "правка окна переезда не замечена, пока ждёт основной"
+    finally:
+        release.set()
+        task.join(timeout=10)
+    assert not task.is_alive(), "долгая задача не остановилась"

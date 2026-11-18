@@ -24,12 +24,11 @@ import logging
 import re
 import sqlite3
 from dataclasses import dataclass
-from datetime import datetime
 from typing import Final, Iterable, Sequence
 
 from awgbot.proto import owners
 
-from .clock import STORE_TZ
+from .clock import Clock
 from .db import COUNTERS, DATA, Kernel
 from .errors import KernelError
 
@@ -65,9 +64,12 @@ class ForeignKeyError(KernelError):
     table: str
 
 
+_CLOCK: Final = Clock()                 # функциям по соединению: часов им не дают, у них настоящие
+
+
 def _now() -> str:
     """Момент записи строкой базы: до секунд, в поясе хранения."""
-    return datetime.now(STORE_TZ).isoformat(timespec="seconds")
+    return str(_CLOCK.moment())
 
 
 class State:
@@ -77,15 +79,21 @@ class State:
     реестра), — «данные», прочие — «счётчики».
     Ключ-секрет записи реестра (`secret = [...]`) в строки журнала не попадает."""
 
-    def __init__(self, kernel: Kernel, table: str, *, owner: str, strict: bool = False) -> None:
-        """`table` — `st_<модуль>`; `owner` — имя модуля для `Commit.owners`."""
+    def __init__(self, kernel: Kernel, table: str, *, owner: str, strict: bool = False,
+                 clock: Clock | None = None) -> None:
+        """`table` — `st_<модуль>`; `owner` — имя модуля для `Commit.owners`; `clock` — часы модуля
+        (`Base.clock`): по ним `updated_at` (не названы — настоящие)."""
         if table not in table_names():
             raise KernelError(f"таблицы состояния {table!r} нет в реестре владения")
         self._kernel: Final = kernel
+        self._clock: Final = clock if clock is not None else _CLOCK
         self._table: Final = table
         self._owner: Final = owner
         self._strict: Final = strict
         self._warned: set[str] = set()
+
+    def _stamp(self) -> str:
+        return str(self._clock.moment())
 
     # ── ключ ─────────────────────────────────────────────────────────────────
 
@@ -168,19 +176,20 @@ class State:
                 return False
         self._exec(replica, f"INSERT INTO {table} (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) "
                             "DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
-                   (key, value, _now()))
+                   (key, value, self._stamp()))
         return True
 
     def add(self, key: str, value: str) -> None:
         """Записать новый ключ; занят — `sqlite3.IntegrityError` (жребий «кто первый»)."""
         table, replica = self._home(key)
-        self._exec(replica, f"INSERT INTO {table} (key, value, updated_at) VALUES (?, ?, ?)", (key, value, _now()))
+        self._exec(replica, f"INSERT INTO {table} (key, value, updated_at) VALUES (?, ?, ?)",
+                   (key, value, self._stamp()))
 
     def change(self, key: str, value: str) -> bool:
         """Переписать, только если ключ есть; ответ — был ли."""
         table, replica = self._home(key)
         return self._exec(replica, f"UPDATE {table} SET value = ?, updated_at = ? WHERE key = ?",
-                          (value, _now(), key)) > 0
+                          (value, self._stamp(), key)) > 0
 
     def delete(self, key: str) -> None:
         table, replica = self._home(key)

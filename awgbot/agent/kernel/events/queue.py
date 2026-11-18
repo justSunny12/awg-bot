@@ -19,15 +19,19 @@
 события одному адресату сводятся в одно, срочные идут по одному.
 
 Письмо. Событие с эскалацией, не подтверждённое за её срок, отдаётся почтальону (`escalate`); событие
-с письмом «всегда» — при выпуске; отметка письма ставится до отправки и снимается, если письмо не
-ушло. Установка без интерфейса (`absent`): события людям не ждут подписчика — запись с письмом
-«сразу» уходит письмом при выпуске (не ушло — следующим тактом писем), прочее — строкой журнала.
+с письмом «всегда» — при выпуске; письмо занимается до отправки меткой жизни процесса, итоговая
+отметка ставится после отправки, занятие снимается, если письмо не ушло; занятия прежней жизни
+процесса снимает первый такт писем (письмо могло не уйти — лучше одно повторное). Письмо по сроку
+несёт момент события, письмо «сразу» — нет (`LATE`). Установка без интерфейса (`absent`): события
+людям не ждут подписчика — запись с письмом «сразу» уходит письмом при выпуске (не ушло — следующим
+тактом писем), прочее — строкой журнала.
 """
 from __future__ import annotations
 
 import functools
 import json
 import logging
+import secrets
 from dataclasses import replace
 from datetime import datetime, time, timedelta
 from typing import Callable, Final, Mapping, Sequence
@@ -39,7 +43,7 @@ from ..clock import STORE_TZ, Clock
 from ..db import Commit, Kernel
 from . import PAGE, Ack, EmitError, Mailer, Row, Signal
 from .items import ADMIN, CRITICAL, FAILED_NETWORK, FAILED_OTHER, OUTCOMES, ROLE_WIDE, Channel, Outcome, To
-from .outbox import Outbox
+from .outbox import CLAIM, Outbox
 from .signals import Ring
 
 log = logging.getLogger("awgbot.kernel.events")
@@ -53,7 +57,10 @@ UNTIL_DEFAULT: Final = timedelta(hours=24)          # срок события «
 KEEP_DAYS: Final = 14                                # сколько помнятся события, которые уже не ждут
 KEEP_ROWS: Final = 5000
 PURGE_BATCH: Final = 500
-LATE: Final = timedelta(seconds=90)                  # письмо позже — с моментом самого события
+# Письмо «сразу» (`mail_now`, `mail_always`) уходит при выпуске или сбое канала — без момента события. У
+# установки без интерфейса оно, не ушедшее при выпуске, повторяется тактом писем: позже этого порога от
+# события оно уже не «сразу» и несёт момент события. Письмо по сроку эскалации — всегда с моментом.
+LATE: Final = timedelta(seconds=90)
 FLAW_KIND: Final = "kind"
 FLAW_VARIANT: Final = "variant"
 FLAW_TO: Final = "to"
@@ -92,6 +99,8 @@ class Queue:
         self._own: Callable[[], bool] = lambda: True
         self._absent: Callable[[], bool] = lambda: False
         self._wake_on: frozenset[str] = frozenset()
+        self._claim: Final = CLAIM + secrets.token_hex(8)     # занятие письма этой жизнью процесса
+        self._unclaimed = False                               # занятия прежней жизни ещё не сняты
         kernel.on_commit(self._committed)
 
     @property
@@ -187,7 +196,9 @@ class Queue:
         live = resolved.live.key(data, variant) if resolved.live is not None else ""
         urgency = "silent" if quiet and resolved.urgency != "silent" else resolved.urgency
         absent = self._absent()
-        with self._kernel.tx():
+        # своя транзакция — с замком записи с первой строки: «уже говорилось» и замещение нити двух потоков
+        # не читают одно и то же до записи друг друга; в транзакции модуля замок — его решение
+        with self._kernel.tx(immediate=True):
             if dedup:
                 rcpt = tuple(one for one in rcpt if not self._outbox.said(kind, dedup, one))
                 if not rcpt:
@@ -264,8 +275,11 @@ class Queue:
 
     # ── чтение подписчиком ───────────────────────────────────────────────────
 
-    def wait(self, seconds: float) -> bool:
-        return self._ring.wait(seconds)
+    def mark(self) -> int:
+        return self._ring.mark()
+
+    def wait(self, seconds: float, *, since: int) -> bool:
+        return self._ring.wait(seconds, since=since)
 
     def signals(self, after: int) -> tuple[Signal, ...]:
         return self._ring.after(after)
@@ -386,6 +400,11 @@ class Queue:
         подтверждения вышел (у установки без интерфейса — по записям с письмом «сразу», не ушедшим при
         выпуске). Ответ — сколько писем ушло."""
         now = self._clock.now()
+        if not self._unclaimed:
+            gone = self._outbox.unclaim_others(self._claim)
+            self._unclaimed = True
+            if gone:
+                log.warning("писем, занятых прежней жизнью процесса и не отмеченных ушедшими, — %d: повтор", gone)
         self._outbox.expire(str(self._clock.moment(now)))
         absent = self._absent()
         sent = 0
@@ -397,29 +416,33 @@ class Queue:
                 due = resolved.mail_now
             else:
                 due = resolved.escalate is not None and now - self._clock.parse(row.at) >= resolved.escalate
-            if due and self._mail(row.seq):
+            if due and self._mail(row.seq, escalated=not absent):
                 sent += 1
         return sent
 
     def _mail_after(self, seq: int) -> None:
         self._mail(seq)
 
-    def _mail(self, seq: int) -> bool:
+    def _mail(self, seq: int, *, escalated: bool = False) -> bool:
+        """Письмо по ждущему событию; `escalated` — по сроку эскалации: событие не подтверждено за срок,
+        письмо уходит не сразу и несёт момент события (см. `LATE`)."""
         if self._mailer is None:
             return False
-        row = self._outbox.mail_claim(seq, str(self._clock.moment()))
+        row = self._outbox.mail_claim(seq, self._claim)
         if row is None:
             return False
         nobot = self._absent()
         try:
-            queued = row.at if nobot and self._clock.now() - self._clock.parse(row.at) > LATE else ""
+            late = nobot and self._clock.now() - self._clock.parse(row.at) > LATE
+            queued = row.at if escalated or late else ""
             ok = bool(self._mailer.alert(self._text(row), queued, nobot))
         except Exception as e:                            # noqa: BLE001 — почта не роняет доставку
             log.warning("письмо по событию %s не ушло: %s", _name(row.kind, row.variant), e)
             ok = False
         if not ok:
-            self._outbox.mail_release(seq)
+            self._outbox.mail_release(seq, self._claim)
             return False
+        self._outbox.mail_done(seq, self._claim, str(self._clock.moment()))
         log.info("%s → %s: письмом", _name(row.kind, row.variant), row.to.role)
         return True
 

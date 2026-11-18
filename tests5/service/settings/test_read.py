@@ -119,3 +119,25 @@ def test_the_process_zone_of_letters_and_schedules_is_the_zone_of_the_settings(t
     st = _make.stand(tmp_path, values={TZ: "Asia/Yekaterinburg"})
     assert st.files.tz() == st.api.zone().name == "Asia/Yekaterinburg", \
         "планировщик и письма живут в другом поясе, чем экраны"
+
+
+def test_a_zone_without_a_name_is_labelled_by_its_offset_at_the_moment_of_the_build_clock(tmp_path, monkeypatch):
+    """Подпись пояса без имени — смещение «сейчас» по часам сборки, а не по настоящим: летом и зимой разное."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from awgbot.agent.settings.ops import offset_label
+    from awgbot.common import clock as zones
+
+    berlin = ZoneInfo("Europe/Berlin")
+    monkeypatch.setattr(zones, "host_zone", lambda **kw: (berlin, ""))
+    labels: dict[str, str] = {}
+    for season, days in (("winter", 0), ("summer", 181)):
+        (tmp_path / season).mkdir()
+        st = _make.stand(tmp_path / season, load=False)
+        st.clock.shift(days=days)
+        labels[season] = st.api.zone().name
+    winter, summer = datetime(2026, 1, 15, 12, tzinfo=berlin), datetime(2026, 7, 15, 12, tzinfo=berlin)
+    assert labels == {"winter": offset_label(berlin, winter), "summer": offset_label(berlin, summer)}, \
+        "подпись пояса взята не по часам сборки"
+    assert labels["winter"] != labels["summer"]

@@ -62,3 +62,14 @@ def test_the_owner_check_applies_to_the_copy_too(tmp_path):
     got = st.api.kept_put([Kept(mail_model.FALLBACK.key, "true")])
     assert got.failed == mail_model.FALLBACK.key and st.files.get(mail_model.FALLBACK) is False, \
         "копия включила аварии на e-mail без ящика"
+
+
+def test_a_failure_in_the_middle_takes_off_again_a_key_that_was_not_in_the_file(tmp_path):
+    """Ключа прежде в файле не было — после отката его снова нет, а не умолчание: записанное умолчание
+    `kept()` повезло бы серверу как заданное, и смена умолчания в новом выпуске до шлюза не дошла бы."""
+    st = _make.stand(tmp_path, values={END: 8})
+    got = st.api.kept_put([Kept(START.key, "21"), Kept(END.key, "99")])
+    assert got.failed == END.key
+    assert START.key not in {k.key for k in st.api.kept()}, "откат оставил в файле ключ, которого там не было"
+    assert all(START.key not in keys for keys in st.files.files().values())
+    assert st.files.get(START) == START.default and st.files.get(END) == 8

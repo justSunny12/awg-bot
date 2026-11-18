@@ -16,9 +16,10 @@ from __future__ import annotations
 import json
 import logging
 import threading
-from datetime import datetime, timedelta, timezone, tzinfo
+from datetime import datetime, timedelta, tzinfo
 from typing import Callable, Final, Mapping
 
+from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.conf import Conf, place
 from awgbot.agent.settings import _parse
 from awgbot.agent.settings._files import Files, unwritable_line
@@ -40,10 +41,10 @@ def _invalid(bad: _parse.Bad) -> ApiError:
     return ApiError("invalid", {"why": bad.why, **bad.data})
 
 
-def offset_label(tz: tzinfo, at: datetime | None = None) -> str:
-    """«UTC+5», «UTC+5:30», «UTC-3», «UTC» — смещение пояса без имени сейчас."""
-    moment = at or datetime.now(timezone.utc)
-    off = moment.astimezone(tz).utcoffset() or timedelta(0)
+def offset_label(tz: tzinfo, at: datetime) -> str:
+    """«UTC+5», «UTC+5:30», «UTC-3», «UTC» — смещение пояса без имени в момент `at` («сейчас» часов
+    сборки)."""
+    off = at.astimezone(tz).utcoffset() or timedelta(0)
     minutes = int(off.total_seconds() // 60)
     if not minutes:
         return "UTC"
@@ -56,8 +57,9 @@ class Settings:
     """Настройки установки (см. шапку)."""
 
     def __init__(self, *, conf: Conf, decls: Mapping[str, Setting[object]], files: Files, sweeper: Sweeper,
-                 owners: Callable[[], Owners]) -> None:
+                 owners: Callable[[], Owners], clock: Clock) -> None:
         self._conf: Final = conf
+        self._clock: Final = clock
         self._decls: Final = decls
         self._files: Final = files
         self._sweeper: Final = sweeper
@@ -106,8 +108,9 @@ class Settings:
                 return self._zone[1]
             z = zones.resolve(value)
             host_tz, _ = (z.tz, z.host_name) if z.source == "host" else zones.host_zone()
-            host = TzName((z.host_name or offset_label(host_tz))[:ZONE_MAX])
-            name = TzName((z.name or offset_label(z.tz))[:ZONE_MAX])
+            now = self._clock.now()
+            host = TzName((z.host_name or offset_label(host_tz, now))[:ZONE_MAX])
+            name = TzName((z.name or offset_label(z.tz, now))[:ZONE_MAX])
             got = Zone(name=name, source=_source(z.source), host=host, bad=z.bad_value[:ZONE_MAX])
             self._zone = (value, got)
             return got
@@ -208,10 +211,15 @@ class Settings:
         return _BAD if why is not None else value
 
     def _undo(self, done: list[tuple[Setting[object], bool, object]]) -> None:
-        """Записанное до отказа — к прежним значениям; ключа прежде не было — умолчание."""
+        """Записанное до отказа — к прежним значениям; ключа прежде в файле не было — снимается (не
+        умолчанием: записанное умолчание `kept()` повезло бы серверу как заданное значение, и смена
+        умолчания в следующем выпуске до шлюза не дошла бы)."""
         for decl, found, held in reversed(done):
             try:
-                self._files.put(decl, held if found and held is not None else decl.default)
+                if found:
+                    self._files.put(decl, held if held is not None else decl.default)
+                else:
+                    self._files.drop(decl)
             except OSError as e:
                 log.error("копия настроек: %s не возвращён к прежнему значению: %s", decl.key, e)
         self._sweeper.sweep()

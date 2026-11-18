@@ -5,10 +5,11 @@
 процесса; после перезапуска агента подписчик видит номера сигналов с начала и считает, что изменилось
 всё (так же, как после потери соединения).
 
-Повод ожидания — счётчик под условной переменной: события выпущены и закоммичены, назван сигнал,
-закоммичена транзакция, которая могла открыть придержанные строки. Подписчик ждёт «повода с прошлого
-своего ожидания»: поток помнит, до какого счёта он уже дождался, и повод, случившийся между его
-чтением очереди и следующим ожиданием, не теряется.
+Повод ожидания — номер под условной переменной: события выпущены и закоммичены, назван сигнал,
+закоммичена транзакция, которая могла открыть придержанные строки. Подписчик читает номер повода
+(`mark`) ДО чтения очереди и ждёт, пока номер не сменится (`wait`): повод, случившийся между чтением
+очереди и ожиданием, уже сменил номер — ожидание кончается сразу. Номер у подписчика свой, а не у
+потока: вызовы подписчика идут разными потоками пула.
 """
 from __future__ import annotations
 
@@ -27,7 +28,6 @@ class Ring:
         self._ring: deque[Signal] = deque(maxlen=max(1, int(kept)))
         self._n = 0
         self._gen = 0
-        self._seen: Final = threading.local()      # до какого счёта поводов дождался этот поток
 
     def put(self, name: str, fields: Mapping[str, object]) -> Signal:
         """Сигнал в кольцо и повод ожидающим."""
@@ -50,16 +50,18 @@ class Ring:
         with self._cond:
             return tuple(s for s in self._ring if s.n > n)
 
-    def wait(self, seconds: float) -> bool:
-        """Ждать повода не дольше `seconds`; `True` — повод был (в том числе уже случившийся после
-        прошлого ожидания этого потока)."""
+    def mark(self) -> int:
+        """Номер повода сейчас."""
         with self._cond:
-            seen = getattr(self._seen, "gen", None)
-            start = self._gen if seen is None else seen
-            if self._gen == start and seconds > 0:
-                self._cond.wait_for(lambda: self._gen != start, timeout=seconds)
-            self._seen.gen = self._gen
-            return self._gen != start
+            return self._gen
+
+    def wait(self, seconds: float, *, since: int) -> bool:
+        """Ждать не дольше `seconds`, пока номер повода не сменится с `since`; `True` — сменился (в
+        том числе до вызова)."""
+        with self._cond:
+            if self._gen == since and seconds > 0:
+                self._cond.wait_for(lambda: self._gen != since, timeout=seconds)
+            return self._gen != since
 
 
 __all__ = ["Ring"]

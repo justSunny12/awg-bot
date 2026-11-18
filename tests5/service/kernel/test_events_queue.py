@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import threading
+
 import pytest
 
 from awgbot.agent.kernel.events import Ack, EmitError
@@ -90,6 +91,21 @@ owner = "agent.health"
 audience = ["user", "admin"]
 ttl = "none"
 
+[evt_health_access]
+owner = "agent.health"
+audience = ["admin"]
+urgency = "critical"
+ttl = "none"
+mail_always = true
+
+[evt_health_once]
+owner = "agent.health"
+audience = ["admin"]
+ttl = "none"
+dedup = "once:{n}"
+[evt_health_once.fields]
+n = "int"
+
 [sig_health_changed]
 owner = "agent.health"
 [sig_health_changed.fields]
@@ -101,7 +117,8 @@ TG = "telegram"
 
 class World:
     def __init__(self, tmp_path, *, strict: bool = True) -> None:
-        self.kernel = kernel_db(tmp_path / "a.db")
+        self.path = tmp_path / "a.db"
+        self.kernel = kernel_db(self.path)
         self.clock = FakeClock()
         self.q = _make.queue(self.kernel, self.clock.clock, strict=strict, catalog=events_load.parse_all(CATALOG))
         self.ev = self.q.emitter
@@ -366,18 +383,32 @@ def test_a_signal_goes_after_the_commit_and_not_after_a_rollback(w):
         w.ev.signal("sig_health_nosuch", {})
 
 
+class Watched(threading.Condition):
+    """Условная переменная повода, которая говорит, что ожидающий уже ждёт: выпуск после этого кончает
+    ожидание только побудкой, а не тем, что номер повода сменился до ожидания."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.waiting = threading.Event()
+
+    def wait(self, timeout: float | None = None) -> bool:
+        self.waiting.set()
+        return super().wait(timeout)
+
+
 def test_the_wait_ends_on_a_committed_event(w):
-    """Подписчик ждёт повода условной переменной: выпуск в другом потоке будит его, а не срок."""
+    """Подписчик ждёт повода условной переменной: выпуск в другом потоке будит его сразу, а не срок
+    (срок — десять минут, ответ требуется за секунды)."""
+    cond = Watched()
+    w.q._ring._cond = cond
     got: list[bool] = []
-    waiter = threading.Thread(target=lambda: got.append(w.q.wait(10)))
+    since = w.q.mark()
+    waiter = threading.Thread(target=lambda: got.append(w.q.wait(600, since=since)), daemon=True)
     waiter.start()
-    for n in range(200):                          # выпуск мог прийти раньше, чем ожидание началось
-        if not waiter.is_alive():
-            break
-        w.ev.emit("evt_health_note", "", {"n": n})
-        waiter.join(timeout=0.05)
-    waiter.join(timeout=10)
-    assert got == [True], "выпуск не разбудил ожидание"
+    assert cond.waiting.wait(timeout=10), "ожидание не началось"
+    w.ev.emit("evt_health_note", "", {"n": 1})
+    waiter.join(timeout=5)
+    assert got == [True], "выпуск не разбудил ожидание — оно ждёт срок"
 
 
 def test_the_waiting_count_skips_the_lapsed_and_the_other_roles(w):
@@ -412,12 +443,12 @@ def test_rows_of_the_queue_are_committed_under_the_owner_it_was_given(tmp_path):
 
 def test_a_commit_of_a_named_module_is_a_reason_for_the_wait_and_others_are_not(w):
     w.q.wake_on(["identity"])
-    w.q.wait(0)                                    # отсчёт поводов этого потока — с этого места
+    since = w.q.mark()                             # отсчёт поводов — с этого места
     _write_as(w.kernel, "devices")
     _write_as(w.kernel, "")
-    assert w.q.wait(0) is False, "коммит чужого модуля или без владельца разбудил ожидание"
+    assert w.q.wait(0, since=since) is False, "коммит чужого модуля или без владельца разбудил ожидание"
     _write_as(w.kernel, "identity")
-    assert w.q.wait(0) is True, "коммит модуля, названного входом процесса, — не повод"
+    assert w.q.wait(0, since=since) is True, "коммит модуля, названного входом процесса, — не повод"
 
 
 def test_the_letter_is_written_by_the_text_given_with_the_mailer(w):

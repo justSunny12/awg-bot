@@ -121,3 +121,32 @@ def test_writes_of_the_store_are_counters_not_data(k):
     store.begin("cli", "K1", "p")
     store.finish("cli", "K1", Outcome(result=1))
     assert kinds and set(kinds) == {COUNTERS}, "служебная запись будит ждущих данных"
+
+
+def test_writes_of_the_store_are_named_by_the_kernel_and_wake_no_job_of_a_module(k):
+    """Каждое действие пишет сюда дважды: безымянная запись — «писал неизвестно кто» — будила бы каждым
+    действием все такты, ждущие записей модулей."""
+    from awgbot.agent.kernel.db import KERNEL
+    from awgbot.agent.kernel.sched import Job, OnDemand
+    from awgbot.agent.roles import SERVER_ORDER
+    from awgbot.agent.settings.model import KERNEL_SETTINGS
+    from tests5.kit import DictConf
+
+    from . import _make
+
+    class Engine:
+        def add_job(self, func, trigger, **kw):
+            return object()
+
+    sched = _make.sched(Engine(), DictConf(KERNEL_SETTINGS), order=SERVER_ORDER)
+    sched.add_all([Job("traffic.count", OnDemand(), lambda: None, wake=("devices",), wake_counters=True)])
+    owners: list[frozenset[str]] = []
+    k.on_commit(lambda c: owners.append(c.owners))
+    k.on_commit(sched.committed)
+    store = DbIdem(k)
+    store.begin("cli", "K1", "p")
+    store.finish("cli", "K1", Outcome(result=1))
+    store.begin("cli", "K2", "p")
+    store.drop("cli", "K2")
+    assert owners and set(owners) == {frozenset({KERNEL})}, "запись исходов действий — без имени владельца"
+    assert sched.due() == {}, "запись исходов действий разбудила такт модуля"

@@ -91,3 +91,30 @@ def test_the_cap_trims_the_oldest_and_says_so_once(k, monkeypatch):
     assert log.purge(30).trimmed == 0 and len(events.of("evt_service_action_log_trimmed")) == 1
     clock.shift(days=31)
     assert log.purge(30).expired == 9 and rows(k) == [], "строки старше срока не убраны"
+
+
+def test_lines_and_their_purge_are_named_by_the_kernel_and_wake_no_job_of_a_module(k):
+    from awgbot.agent.kernel.db import KERNEL
+    from awgbot.agent.kernel.sched import Job, OnDemand
+    from awgbot.agent.roles import SERVER_ORDER
+    from awgbot.agent.settings.model import KERNEL_SETTINGS
+    from tests5.kit import DictConf
+
+    from . import _make
+
+    class Engine:
+        def add_job(self, func, trigger, **kw):
+            return object()
+
+    sched = _make.sched(Engine(), DictConf(KERNEL_SETTINGS), order=SERVER_ORDER)
+    sched.add_all([Job("traffic.count", OnDemand(), lambda: None, wake=("devices",), wake_counters=True)])
+    owners: list[frozenset[str]] = []
+    k.on_commit(lambda c: owners.append(c.owners))
+    k.on_commit(sched.committed)
+    clock = FakeClock()
+    log = ActionLog(k, clock=clock.now)
+    log.write("cli:root", "a.b")
+    clock.shift(days=40)
+    assert log.purge(30).expired == 1
+    assert owners and set(owners) == {frozenset({KERNEL})}, "строка журнала действий — без имени владельца"
+    assert sched.due() == {}, "строка журнала действий разбудила такт модуля"

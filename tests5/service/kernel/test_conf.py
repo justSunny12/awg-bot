@@ -139,3 +139,52 @@ def test_quiet_hours_lie_in_the_agents_notifications_file():
     for decl in (QUIET_ON, QUIET_START, QUIET_END):
         assert place(decl) == ("agent/notifications.yaml", decl.key), f"{decl.key}: не там, где его объявили"
         assert conflayout.locate(decl.key)[0] == decl.file
+
+
+def test_drop_takes_the_key_out_of_its_file_keeps_the_rest_and_the_default_is_in_force(root):
+    c = conf(root)
+    heard: list[str] = []
+    c.on_put(heard.append)
+    c.put(NAME, "x")
+    assert c.drop(NAME) is True and c.get(NAME) == "", "после снятия действует не умолчание"
+    lying = c.files()["agent/health.yaml"]
+    assert "app.health.label" not in lying and lying["app.health.step"] == 30, "снят не тот ключ"
+    text = (root / "agent" / "health.yaml").read_text(encoding="utf-8")
+    assert "# шаг замера" in text and "# секунд" in text, "снятие потеряло комментарии человека"
+    assert heard == ["app.health.label", "app.health.label"], "снятие не названо слушателям своей записи"
+    assert c.drop(NAME) is False and c.drop(HOUR) is False, "снят ключ, которого в файле нет"
+    assert heard == ["app.health.label", "app.health.label"]
+
+
+def test_drop_from_a_file_broken_by_hand_is_refused_and_leaves_the_file(root):
+    broken = "health: [step: 30\n"
+    (root / "agent" / "health.yaml").write_text(broken, encoding="utf-8")
+    with pytest.raises(OSError):
+        conf(root).drop(STEP)
+    assert (root / "agent" / "health.yaml").read_text(encoding="utf-8") == broken
+
+
+def test_the_write_reaches_the_disk_before_and_after_the_swap(root, monkeypatch):
+    """Подмена файла настроек — как у файла секретов: fsync нового файла до подмены, fsync каталога после;
+    иначе потеря питания на шлюзе оставляет пустой файл на месте настроек."""
+    import os
+    import stat
+
+    from awgbot.agent.kernel import conf as conf_mod
+    path = root / "agent" / "health.yaml"
+    order: list[str] = []
+    real_fsync, real_replace = os.fsync, os.replace
+
+    def fsync(fd: int) -> None:
+        order.append("dir" if stat.S_ISDIR(os.fstat(fd).st_mode) else "file")
+        real_fsync(fd)
+
+    def replace(src, dst) -> None:
+        order.append("replace")
+        real_replace(src, dst)
+
+    monkeypatch.setattr(conf_mod.os, "fsync", fsync)
+    monkeypatch.setattr(conf_mod.os, "replace", replace)
+    conf(root).put(STEP, 90)
+    assert order == ["file", "replace", "dir"], "файл не на диске до подмены или каталог — после"
+    assert path.read_text(encoding="utf-8").count("90") == 1

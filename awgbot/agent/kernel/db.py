@@ -53,6 +53,10 @@ TxKind = Literal["counters", "data"]
 
 BUSY_TIMEOUT_MS: Final = 5000                  # ждать замок до 5 с, а не падать на locked
 
+# Имя владельца служебных записей самого ядра (исходы действий, журнал действий): их коммит назван, а не
+# «писал неизвестно кто», и такты, ждущие записей модулей (`wake`), не будит — ядро в `wake` не называют.
+KERNEL: Final = "kernel"
+
 # Точное сообщение, которым временный триггер сторожа записи отвергает запись:
 # RAISE(ABORT, 'awg:write_held'). Идентификатор, не слова.
 GUARD_TOKEN: Final = "awg:write_held"
@@ -223,8 +227,9 @@ class Kernel:
 
     def after_commit(self, fn: Callable[[], None]) -> None:
         """Исполнить `fn` после коммита текущей внешней транзакции потока, в том же потоке; вне
-        транзакции — сразу; откат — не исполнять. Отказ `fn` — строка журнала, коммит не
-        отменяется (так доступ адреса в ядре меняется после записи причин блокировки)."""
+        транзакции — сразу; откат — не исполнять. Внутри чтения-снимка (вне транзакции записи) — при
+        выходе из снимка без ошибки. Отказ `fn` — строка журнала, коммит не отменяется (так доступ
+        адреса в ядре меняется после записи причин блокировки)."""
         if getattr(self._txl, "depth", 0) == 0:
             self._after_one(fn)
             return
@@ -409,6 +414,7 @@ class Kernel:
         mark = conn.total_changes
         self._txl.snap = mark
         failed = False
+        after: list[Callable[[], None]] = []
         try:
             yield
         except BaseException:
@@ -418,6 +424,8 @@ class Kernel:
             wrote = conn.total_changes != mark
             self._txl.snap = None
             self._txl.depth = depth
+            if depth == 0:
+                after, self._txl.after = self._txl.after, []
             try:
                 if not saved:
                     if conn.in_transaction:
@@ -434,6 +442,11 @@ class Kernel:
                     self._leave(conn)
             if wrote and not failed:
                 raise SnapshotWriteError("запись под чтением-снимком")
+        # Снимок записи не коммитит, но действие, названное под ним (сигнал интерфейсам из пачки чтений),
+        # — не запись: оно исполняется на выходе, когда поток уже вне снимка, а не теряется со списком.
+        # Снимок внутри транзакции копит действия в её список — их исполнит её коммит.
+        for fn in after:
+            self._after_one(fn)
 
     # ── снимок в файл ────────────────────────────────────────────────────────
 
@@ -464,5 +477,5 @@ class Kernel:
             raise
 
 
-__all__ = ["BUSY_TIMEOUT_MS", "COUNTERS", "Commit", "CommitHook", "ConnectHook", "DATA", "GUARD_TOKEN", "Kernel",
-           "TxKind"]
+__all__ = ["BUSY_TIMEOUT_MS", "COUNTERS", "Commit", "CommitHook", "ConnectHook", "DATA", "GUARD_TOKEN", "KERNEL",
+           "Kernel", "TxKind"]

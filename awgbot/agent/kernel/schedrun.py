@@ -13,9 +13,11 @@ import logging
 import random
 import threading
 import time
-from datetime import datetime, timezone
+from dataclasses import replace
+from datetime import datetime
 from typing import Any, Callable, Final, Mapping, Sequence
 
+from .clock import Clock
 from .conf import Conf, Declared
 from .db import COUNTERS, Commit
 from .errors import WriteHeld
@@ -26,15 +28,21 @@ from .sched import (GRACE_DAILY_S, GRACE_EVERY_S, MIN_WAKE_GAP_S, MONITOR_ID, MO
 log = logging.getLogger("awgbot.kernel.sched")
 
 
+_ENGINE_KINDS: Final = (Every, Daily, Weekly, Monthly)     # расписания, которые стоят заданием исполнителя
+
+
 class _Slot:
     """Такт в планировщике: один запуск за раз, разбуженный во время хода — ещё раз после него."""
 
-    def __init__(self, job: Job) -> None:
+    def __init__(self, job: Job, when: When) -> None:
         self.job: Final = job
         self.lock: Final = threading.Lock()
         self.running = False
         self.again = False
         self.started = float("-inf")             # момент последнего запуска (монотонный); не было — давно
+        self.when: When = when                   # расписание, которое сейчас стоит
+        # период при регистрации: пересчёт по настройке держит сдвиг той же доли периода
+        self.every: Final = when.seconds if isinstance(when, Every) else 0
 
 
 class Scheduler:
@@ -51,7 +59,9 @@ class Scheduler:
       или не читаются — умолчания `GRACE_EVERY_S`, `GRACE_DAILY_S` и 3 минуты;
     - `role` — роль процесса: такт и задача с `roles`, где её нет, не регистрируются (пусто — все);
     - `monotonic` — часы сроков запусков вне расписания (тестам — свои; по ним же схлопываются
-      поводы «разбудить такт»).
+      поводы «разбудить такт»);
+    - `clock` — часы ядра: по ним момент, который вернул ход такта, переводится в срок (не названы —
+      настоящие).
 
     Порядок вызовов входа процесса: `layers`, `key_owners` — до `add_all`; `writes_by` — до
     `start`; подписка `committed` на коммиты ядра и `setting_changed` на правки настроек — после
@@ -59,8 +69,10 @@ class Scheduler:
 
     def __init__(self, engine: Engine, conf: Conf, *, grace_every: Declared[int] | None = None,
                  grace_cron: Declared[int] | None = None, monitor: Declared[int] | None = None,
-                 role: str = "", monotonic: Callable[[], float] = time.monotonic) -> None:
+                 role: str = "", monotonic: Callable[[], float] = time.monotonic,
+                 clock: Clock | None = None) -> None:
         self._mono: Final = monotonic
+        self._clock: Final = clock if clock is not None else Clock()
         self._engine: Final = engine
         self._conf: Final = conf
         self._decl: Final = (grace_every, grace_cron, monitor)
@@ -113,7 +125,7 @@ class Scheduler:
         with self._lock:
             if job.name in self._slots:
                 raise JobError(f"такт {job.name!r}: имя уже занято")
-            self._slots[job.name] = _Slot(job)
+            self._slots[job.name] = _Slot(job, when)
         self._schedule(job, when)
 
     def _when(self, job: Job) -> When:
@@ -216,7 +228,7 @@ class Scheduler:
             while True:
                 slot.again = False
                 slot.started = self._mono()
-                self._once(slot.job)
+                self._once(slot)
                 with slot.lock:
                     if not slot.again:
                         slot.running = False
@@ -226,11 +238,13 @@ class Scheduler:
                 slot.running = False
             raise
 
-    def _once(self, job: Job) -> None:
+    def _once(self, slot: _Slot) -> None:
+        job = slot.job
         if not self._allowed(job):
             return
         try:
             nxt = job.run()
+            delay = self._delay(job, nxt)
         except WriteHeld:
             log.info("такт %s пропущен: запись удержана", job.name)
             return
@@ -239,14 +253,25 @@ class Scheduler:
                 self._failed[job.name] = self._failed.get(job.name, 0) + 1
             log.exception("такт %s: сбой — следующий запуск по расписанию", job.name)
             return
-        if nxt:
-            try:
-                at = datetime.fromisoformat(str(nxt))
-                delay = (at - datetime.now(at.tzinfo or timezone.utc)).total_seconds()
-            except ValueError:
-                log.error("такт %s вернул не момент: %r", job.name, nxt)
-                return
-            self._defer(job.name, max(0.0, delay), job.jitter if job.network else 0)
+        if delay is None:
+            return
+        # Срок в прошлом (ход не справился с тем, что увидел) — не раньше промежутка от начала хода: иначе
+        # каждый ход возвращал бы тот же прошедший момент и такт шёл бы без паузы. Стоящий более ранний
+        # запуск (повод от коммита нижнего во время хода) момент не отодвигает — берётся меньший срок.
+        gap = slot.started + MIN_WAKE_GAP_S - self._mono()
+        self._defer(job.name, max(0.0, delay, gap), job.jitter if job.network else 0, replace=False)
+
+    def _delay(self, job: Job, nxt: object) -> float | None:
+        """Через сколько секунд по часам ядра наступит момент, который вернул ход (`None` — не вернул или
+        вернул не момент). Момент без пояса с «сейчас» не сравнить — `TypeError`: это сбой хода."""
+        if not nxt:
+            return None
+        try:
+            at = datetime.fromisoformat(str(nxt))
+        except ValueError:
+            log.error("такт %s вернул не момент: %r", job.name, nxt)
+            return None
+        return (at - self._clock.now()).total_seconds()
 
     # ── вне расписания ───────────────────────────────────────────────────────
 
@@ -286,14 +311,34 @@ class Scheduler:
             job = slot.job
             if job.rethink and changed & {d.key for d in job.rethink}:
                 try:
-                    self._schedule(job, self._when(job))
-                    log.info("расписание такта %s пересчитано по настройке", job.name)
+                    self._rethink(slot)
                 except Exception:                        # noqa: BLE001 — прежнее расписание остаётся
                     log.exception("такт %s: расписание по новой настройке не поставлено", job.name)
             if set(job.wake) & owners:
                 self._poke(slot)
         if self._decl[2] is not None and self._decl[2].key in changed:
             self._monitor_job()
+
+    def _rethink(self, slot: _Slot) -> None:
+        """Расписание по новой настройке — той же проверкой, что при регистрации; отказ — прежнее
+        остаётся. Сдвиг периодического такта, который новый период не вмещает, — та же доля нового
+        периода, что была у сдвига при регистрации. Вид сменился — прежнее задание исполнителя снято."""
+        job, when = slot.job, self._when(slot.job)
+        if isinstance(when, Every) and slot.every and job.jitter >= when.seconds:
+            share = job.jitter * when.seconds // slot.every
+            job = replace(job, jitter=max(1, share) if job.network else share)
+        why = _when_problem(job, when)
+        if why is not None:
+            log.error("такт %s: расписание по новой настройке не по договору (%s) — прежнее остаётся",
+                      job.name, why)
+            return
+        if isinstance(slot.when, _ENGINE_KINDS) and not isinstance(when, _ENGINE_KINDS):
+            drop = getattr(self._engine, "remove_job", None)
+            if callable(drop):
+                drop(job.name)
+        slot.when = when
+        self._schedule(job, when)
+        log.info("расписание такта %s пересчитано по настройке", job.name)
 
     def _poke(self, slot: _Slot) -> None:
         """Разбудить такт: не чаще раза в `MIN_WAKE_GAP_S`; поводы за это время схлопываются."""
@@ -321,16 +366,23 @@ class Scheduler:
     def _task(self, task: Task) -> None:
         pause = float(TASK_PAUSE_S[0])
         while not self._stop.is_set():
+            began = self._mono()
             try:
                 task.run(self._stop)
                 if self._stop.is_set():
                     return
+                pause = self._task_pause(pause, began)
                 log.warning("задача %s вышла — перезапуск через %.0f с", task.name, pause)
             except Exception:                            # noqa: BLE001 — задача перезапускается
+                pause = self._task_pause(pause, began)
                 log.exception("задача %s упала — перезапуск через %.0f с", task.name, pause)
             if self._stop.wait(pause * random.uniform(0.7, 1.3)):
                 return
             pause = min(float(TASK_PAUSE_S[1]), pause * 2)
+
+    def _task_pause(self, pause: float, began: float) -> float:
+        """Задача проработала дольше верхней паузы — её выход не звено череды сбоев: пауза снова с нижней."""
+        return float(TASK_PAUSE_S[0]) if self._mono() - began > TASK_PAUSE_S[1] else pause
 
     def start(self) -> None:
         if self._started:

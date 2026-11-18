@@ -233,3 +233,29 @@ def test_a_record_out_of_the_header_is_refused_with_its_name(text, what):
     name = text.split("]", 1)[0].lstrip("\n[").split(".", 1)[0]
     if "TOML" not in what:
         assert name in str(e.value), f"отказ ({what}) не называет запись: {e.value}"
+
+
+ALWAYS_HEAD = """
+[evt_health_probe_failed]
+owner = "agent.health"
+ttl = "24h"
+mail_always = true
+"""
+
+
+@pytest.mark.parametrize("tail", [
+    'audience = ["admin", "user"]\n',
+    'audience = ["admin"]\nvariants = ["a"]\n[evt_health_probe_failed.variant.a]\naudience = ["admin", "user"]\n',
+])
+def test_a_letter_always_to_anyone_but_the_administrator_is_refused(tail):
+    """Письмо «всегда» уходит только администратору: у записи с другими адресатами оно молча не ушло бы."""
+    with pytest.raises(events_load.EventsError, match="mail_always"):
+        events_load.parse_all(ALWAYS_HEAD + tail)
+
+
+def test_a_letter_always_to_the_administrator_loads_and_the_shipped_records_with_it_do_too():
+    events_load.parse_all(record("mail_always = true"))
+    shipped = events_load.load_all().events
+    always = [(n, v) for n, r in shipped.items() for v in ("", *r.variants) if r.resolved(v).mail_always]
+    assert always, "в каталоге поставки нет писем «всегда» — проверка ни о чём"
+    assert all(set(shipped[n].resolved(v).audience) == {"admin"} for n, v in always)
