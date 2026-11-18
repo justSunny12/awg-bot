@@ -72,6 +72,18 @@ def read_in(folder: str, name: str, limit: int = READ_MAX, *, root: str = "/") -
     `place`, сам файл — без следования ссылке и только обычный (ссылка — `OSError` ELOOP,
     не обычный файл — `OSError` EINVAL): root не прочтёт цель, подложенную ссылкой. Нет
     файла — `FileNotFoundError`; длиннее `limit` — отказ `limit`."""
+    fd = _open_in(folder, name, root)
+    try:
+        buf = bytearray()
+        copy_fd(fd, buf.extend, limit)
+        return bytes(buf)
+    finally:
+        os.close(fd)
+
+
+def _open_in(folder: str, name: str, root: str) -> int:
+    """Обычный файл `name` в каталоге чужого владельца — дескриптором на чтение, без
+    следования ссылкам на любом звене (как у `read_in`). Закрывает вызывающий."""
     _one(name)
     dfd = open_dir_nofollow(folder, root=root)
     try:
@@ -81,9 +93,31 @@ def read_in(folder: str, name: str, limit: int = READ_MAX, *, root: str = "/") -
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             raise OSError(errno.EINVAL, "не обычный файл")
-        buf = bytearray()
-        copy_fd(fd, buf.extend, limit)
-        return bytes(buf)
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
+def used_in(folder: str, name: str, *, ceil: int, root: str = "/") -> int:
+    """Место, которое занимает обычный файл `name` в каталоге чужого владельца: блоки на
+    диске, не больше длины и `ceil` — разреженный файл любой «длины» весит столько, сколько
+    в нём записано, а сам файл в память не читается. Путь — как у `read_in`; нет —
+    `FileNotFoundError`, ссылка или не обычный файл — `OSError`."""
+    fd = _open_in(folder, name, root)
+    try:
+        st = os.fstat(fd)
+    finally:
+        os.close(fd)
+    return max(0, min(st.st_size, st.st_blocks * 512, ceil))
+
+
+def head_in(folder: str, name: str, n: int, *, root: str = "/") -> bytes:
+    """Первые `n` байт обычного файла `name` в каталоге чужого владельца (короче — весь
+    файл); путь — как у `read_in`."""
+    fd = _open_in(folder, name, root)
+    try:
+        return os.pread(fd, max(0, n), 0)
     finally:
         os.close(fd)
 

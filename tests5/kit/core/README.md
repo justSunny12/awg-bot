@@ -17,16 +17,16 @@
 | `client.py` | `CoreCaller(dispatcher, cls)`: `call`, `refused`, `raw`; вызов, не вернувшийся за потолок класса времени, — провал `Hung` |
 | `assembly.py` | единственная точка стыковки с телом: `ENTRY` (`awgbot.core.main:assemble` — сборка службы хоста по окружению), шаги старта процесса `start` (`restore`, `settle`), такт сверки `tick` (`check`), сборка гостя `guest_host`; заместители `build.py` модулей без тела (`PRESENT`, `ABSENT`, `present`) |
 | `zone.py` | `FakeZoneRunner` — исполнитель программ зоны для `core/guest.py::build` |
-| `fixtures.py` | фикстуры `core_system`, `core_env`, `core_gateway`, `core_fast`, `core_built`, `core_tick`, `core_dispatcher`, `core_as`, `core_zone`, `core_guest` |
+| `fixtures.py` | фикстуры `core_system`, `core_env`, `core_gateway`, `core_fast`, `core_faster`, `core_built`, `core_tick`, `core_dispatcher`, `core_as`, `core_zone`, `core_guest` |
 
 Подключение в `conftest.py` каталога тестов:
 
 ```python
-from tests5.kit.core.fixtures import (core_as, core_built, core_dispatcher, core_env, core_fast, core_gateway,
-                                      core_guest, core_system, core_tick, core_zone)
+from tests5.kit.core.fixtures import (core_as, core_built, core_dispatcher, core_env, core_fast, core_faster,
+                                      core_gateway, core_guest, core_system, core_tick, core_zone)
 
-__all__ = ["core_system", "core_env", "core_gateway", "core_fast", "core_built", "core_tick", "core_dispatcher",
-           "core_as", "core_zone", "core_guest"]
+__all__ = ["core_system", "core_env", "core_gateway", "core_fast", "core_faster", "core_built", "core_tick",
+           "core_dispatcher", "core_as", "core_zone", "core_guest"]
 ```
 
 ## Как служба хоста видит подставную систему
@@ -41,7 +41,8 @@ __all__ = ["core_system", "core_env", "core_gateway", "core_fast", "core_built",
   Сетевые пространства (`/run/netns`) — ядра, под корень не уводятся.
 - Сроки: `core_fast` ставит множитель `AWG_CORE_TIME_SCALE` = `FAST` (0,05) до сборки — тест
   срока не ждёт его целиком. Только там, где программа не отвечает или ждут слушателя: остальным
-  программам короткий срок — гонка с запуском подставной программы.
+  программам короткий срок — гонка с запуском подставной программы. `core_faster` (0,02) — тесту,
+  где дольше всего ждут снятия программы, которая не отвечает (скрипт или задание на минуты).
 - Модули без тела в этой ветке (нет `build.py`) обвязка подменяет заместителем: операции видны
   диспетчеру и проверяются на класс клиента, а вызов, дошедший до исполнителя, — сбой
   (`AbsentModule`; через диспетчер — `internal`). Тест исполнения берёт модули из `PRESENT`.
@@ -55,6 +56,11 @@ __all__ = ["core_system", "core_env", "core_gateway", "core_fast", "core_built",
   процесса, — строка журнала. Минуты по часам тест не ждёт.
 - Помощник, которого служба хоста зовёт полным путём вне каталогов программ, кладётся
   `program_at(путь)`; отвечает по правилам `program(имя файла, …, install=False)`.
+- Исполняемая подставная программа на диске — ссылка на общий запускатель (`launcher`, один
+  на интерпретатор, во временном каталоге системы): новый исполняемый файл система в первый
+  запуск проверяет сама (на macOS — десятые доли секунды), а короткие сроки `core_fast` эту
+  проверку не ждут. Имя правил программы запускатель берёт по своему пути из каталога
+  состояния системы.
 
 ## Пример
 

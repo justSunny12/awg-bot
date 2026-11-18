@@ -23,7 +23,7 @@ from tests5.kit.core.system import alive, answer
 
 @pytest.fixture()
 def zone(core_system):
-    mk.install(core_system)
+    mk.raised(core_system)
     return core_system
 
 
@@ -89,6 +89,15 @@ def test_a_refused_take_is_the_code_of_its_script(zone, core_as, why):
     outcome.assert_ran(_finish(agent, job, "zone", TAKE_S), "refused", why=why)
 
 
+def test_a_take_before_the_guest_user_exists_is_no_user_and_lays_no_file(zone, core_as):
+    """Пользователя гостя заводит оболочка зоны; его нет — конфиги клонов окна переезда не
+    ложатся ничьими, скрипт подъёма не идёт."""
+    zone.file("/etc/passwd", "root:x:0:0:root:/root:/bin/bash\n")
+    agent, job = _take(core_as, extras=(mk.clone("awg1", mk.EXTRA_PRIV, port=51821),))
+    outcome.assert_ran(_finish(agent, job, "zone", TAKE_S), "refused", why="no_user")
+    assert mk.script_calls(zone) == [] and mk.files_with(zone, mk.EXTRA_PRIV) == []
+
+
 @pytest.mark.parametrize("warn", ["netmap_rejected", "netmap_partial", "pool_unparsed", "extra_shape",
                                   "extra_no_conf", "extra_conf_shape", "extra_down", "probe_addr", "dns_down",
                                   "dns_watch", "dns_lists_rejected", "guest_env"])
@@ -129,7 +138,7 @@ def test_a_second_take_while_the_first_runs_is_busy_job(zone, core_as):
     assert len(mk.script_calls(zone)) == 1
 
 
-def test_a_hanging_take_is_a_timeout_and_the_script_is_killed(zone, core_fast, core_as):
+def test_a_hanging_take_is_a_timeout_and_the_script_is_killed(zone, core_faster, core_as):
     mk.answer(zone, hang=True)
     agent, job = _take(core_as)
     outcome.assert_ran(_finish(agent, job, "zone", TAKE_S), "timeout")
@@ -173,7 +182,7 @@ def test_teardown_and_wipe_wait_for_a_running_take_then_run(zone, core_as, op):
 
 
 @pytest.mark.parametrize("op", ["teardown", "wipe"])
-def test_teardown_that_did_not_outwait_the_take_is_busy_and_runs_nothing(zone, core_fast, core_as, op):
+def test_teardown_that_did_not_outwait_the_take_is_busy_and_runs_nothing(zone, core_faster, core_as, op):
     mk.answer(zone, out="take: ok\n", gate="take")
     _take(core_as)
     zone.wait_started(mk.SCRIPT)
@@ -211,7 +220,7 @@ def test_install_tools_is_an_apt_job(zone, core_as):
 
 
 def test_a_failed_install_is_pkg_install(zone, core_as):
-    zone.program("apt-get", err="E: Unable to locate package\n", code=100)
+    mk.apt(zone, "install", err="E: Unable to locate package\n", code=100)
     agent = core_as("agent")
     started = agent.call("zone.install_tools", names=("dnsmasq",))
     outcome.assert_ran(_finish(agent, started.job, "apt", TOOLS_S), "refused", why="pkg_install")
@@ -224,11 +233,11 @@ def test_without_apt_get_install_tools_is_unavailable_apt(zone, core_as):
 
 
 def test_a_second_install_while_the_first_runs_is_busy_job(zone, core_as):
-    zone.program("apt-get", gate="apt")
+    mk.apt(zone, "update", gate="apt")
     agent = core_as("agent")
     started = agent.call("zone.install_tools", names=("dnsmasq",))
     try:
-        zone.wait_started("apt-get")
+        zone.wait_started("apt-get", 2)
         outcome.assert_refusal(agent.refused("zone.install_tools", names=("conntrack",)), "busy", "job", kind="apt")
     finally:
         zone.open_gate("apt")

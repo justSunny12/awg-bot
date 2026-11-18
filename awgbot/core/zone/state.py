@@ -20,7 +20,7 @@ import os
 import re
 import struct
 import tempfile
-from typing import Any, Final, Mapping, Protocol, runtime_checkable
+from typing import Any, Final, Mapping
 
 from awgbot.core.fw.model import Phase
 from awgbot.core.os.host import Host, read_failed, tail
@@ -43,27 +43,13 @@ SNAP_HEAD: Final = 4 + 1 + 8
 _PHASES: Final[Mapping[str, Phase]] = {"idle": "idle", "taking": "taking", "serving": "serving", "relay": "relay"}
 _CAKES: Final[Mapping[str, Cake]] = {"absent": "absent", "kept": "kept", "on": "on", "off": "off"}
 _STORES: Final[Mapping[str, StoreKind]] = {"tmpfs-noswap": "tmpfs-noswap", "ramfs": "ramfs"}
-# причина маскарада вместо блоков: договор знает только отказ ядра; прочие причины скрипта (`pool`,
-# `bad_pool` — пул не разобран или не вмещает подсети) остаются в его строках «ВНИМАНИЕ» и журнале
-_NETMAP_WHY: Final[Mapping[str, NetmapWhy]] = {"kernel": "kernel"}
+# причина маскарада вместо блоков — слово скрипта в файле состояния; иное слово — без причины
+_NETMAP_WHY: Final[Mapping[str, NetmapWhy]] = {"kernel": "kernel", "pool": "pool", "bad_pool": "bad_pool"}
 _YES: Final = {"yes": True, "no": False}
 _PLAN_KEYS: Final = frozenset({"store", "cake", "netns", "awg", "webhook_port", "zone", "dnsmasq", "conntrack",
                                "python"})
 _RELAY: Final = re.compile(r"(?:[0-9]{1,3}\.){3}[0-9]{1,3}:[1-9][0-9]{0,4}")
 GUEST_READS: Final[dict[str, tuple[str, int]]] = {REP_FILE: (VAR_DIR, DB_SIZE_CEIL), WEBHOOK_FILE: (RUN_DIR, WEBHOOK_MAX)}
-
-
-@runtime_checkable
-class GuestFs(Protocol):
-    """Чтения каталога чужого владельца, которых у хоста нет в общем протоколе: занятое место
-    обычного файла и его начало — без следования ссылкам на любом звене."""
-
-    def used_in(self, folder: str, name: str, *, ceil: int) -> int:
-        """Занятое место (`st_blocks`, не больше длины и `ceil`); нет — `FileNotFoundError`,
-        ссылка или не обычный файл — `OSError`."""
-
-    def head_in(self, folder: str, name: str, n: int) -> bytes:
-        """Первые `n` байт; нет — `FileNotFoundError`, ссылка или не обычный файл — `OSError`."""
 
 
 def _net(v: str) -> Net4 | None:
@@ -132,13 +118,11 @@ def snapshot_db_size(head: bytes) -> int:
 
 
 class Reads:
-    def __init__(self, host: Host, script: ZoneScript, *, zone: str, fs: GuestFs | None) -> None:
-        """`zone` — имя пространства зоны; `fs` — чтения каталогов гостя занятым местом (нет —
-        размеры гостя не узнать)."""
+    def __init__(self, host: Host, script: ZoneScript, *, zone: str) -> None:
+        """`zone` — имя пространства зоны."""
         self._host: Final = host
         self._script: Final = script
         self._zone: Final = zone
-        self._fs: Final = fs
         self._state: Final = f"{STATE_DIR}/{STATE_FILE}"
 
     # ── что хост даёт зоне ───────────────────────────────────────────────────
@@ -223,9 +207,8 @@ class Reads:
         rep = self._used(VAR_DIR, REP_FILE)
         rep_db = 0
         if rep:
-            fs = self._need_fs(VAR_DIR, REP_FILE)
             try:
-                rep_db = snapshot_db_size(fs.head_in(VAR_DIR, REP_FILE, SNAP_HEAD))
+                rep_db = snapshot_db_size(self._host.head_in(VAR_DIR, REP_FILE, SNAP_HEAD))
             except FileNotFoundError:
                 rep = 0
             except OSError as e:
@@ -234,18 +217,12 @@ class Reads:
         return GuestSizes(Bytes(db), Bytes(rep if rep_db else 0), Bytes(rep_db))
 
     def _used(self, folder: str, name: str) -> int:
-        fs = self._need_fs(folder, name)
         try:
-            return fs.used_in(folder, name, ceil=DB_SIZE_CEIL)
+            return self._host.used_in(folder, name, ceil=DB_SIZE_CEIL)
         except FileNotFoundError:
             return 0
         except OSError as e:
             raise read_failed(f"{folder}/{name}", e) from None
-
-    def _need_fs(self, folder: str, name: str) -> GuestFs:
-        if self._fs is None:
-            raise read_failed(f"{folder}/{name}", OSError(errno.ENOTSUP, os.strerror(errno.ENOTSUP)))
-        return self._fs
 
     def guest_get(self, name: GuestRead) -> Fd:
         spec = GUEST_READS.get(name)

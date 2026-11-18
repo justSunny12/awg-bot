@@ -24,9 +24,10 @@ LINE = '{"sealed": "DUMMY-sealed-line-fedcba9876543210"}'
 
 @pytest.fixture()
 def opener(core_system):
-    mk.install(core_system)
+    mk.raised(core_system)
+    mk.store_fresh(core_system)
     core_system.install("systemd-run")
-    core_system._write_program(core_system.path("/usr/local/bin/awg-bot"), "awg-bot")   # узко: вне каталогов программ
+    core_system.program_at("/usr/local/bin/awg-bot", "awg-bot")
     return core_system
 
 

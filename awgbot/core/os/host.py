@@ -65,6 +65,11 @@ class Host(Protocol):
     def read_in(self, folder: str, name: str, *, limit: int = READ_MAX) -> bytes:
         """Файл `name` из каталога, где пишет чужой владелец: путь — как у `place`, файл — без
         следования ссылке и только обычный (иначе `OSError`); нет — `FileNotFoundError`."""
+    def used_in(self, folder: str, name: str, *, ceil: int) -> int:
+        """Место, которое занимает обычный файл `name` из каталога чужого владельца (блоки,
+        не больше длины и `ceil`), без чтения файла; путь — как у `read_in`."""
+    def head_in(self, folder: str, name: str, n: int) -> bytes:
+        """Первые `n` байт обычного файла `name` из каталога чужого владельца; путь — как у `read_in`."""
     def write(self, path: str, data: bytes, *, mode: int = 0o600) -> None:
         """Записать файл подменой, с правами `mode`."""
     def remove(self, path: str) -> bool:
@@ -232,6 +237,12 @@ class LinuxHost:
 
     def read_in(self, folder: str, name: str, *, limit: int = READ_MAX) -> bytes:
         return fileops.read_in(folder, name, limit, root=self._root)
+
+    def used_in(self, folder: str, name: str, *, ceil: int) -> int:
+        return fileops.used_in(folder, name, ceil=ceil, root=self._root)
+
+    def head_in(self, folder: str, name: str, n: int) -> bytes:
+        return fileops.head_in(folder, name, n, root=self._root)
 
     def write(self, path: str, data: bytes, *, mode: int = 0o600) -> None:
         fileops.write(self._real(path), data, mode)

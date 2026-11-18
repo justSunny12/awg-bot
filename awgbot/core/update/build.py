@@ -4,14 +4,16 @@
 Что сборка берёт из `Base`: хост (архив — в его `/tmp`, программы `systemd-run` и установщик
 поставки), пути — `paths.awg_bot` (установщик поставки, полный путь), `paths.agent_data`
 (каталог данных агента: его каталог резервных копий `backups/` и отметка установщика
-`update-running`), `paths.keys_dir` (ключи подписи выпусков; `None` — ключи установленной
-поставки, `core/keys/`). Сверх `Base`: установленная версия — выпуск самой поставки
+`update-running`), `paths.keys_dir` (ключи подписи выпусков, путь хоста — его задаёт только
+стенд с подставным корнем; `None` — ключи установленной поставки, `core/keys/`). Сверх `Base`: установленная версия — выпуск самой поставки
 (`proto/release.py::VERSION`): с ней сверяется версия принятого архива (понижения нет).
 Реестр заданий, хранилище образов, замок обвязки и множитель сроков модулю не нужны: свои
 ожидания у него только в сроках программ (их множит хост). Шагов жизни нет.
 В сборку гостевой зоны модуль не входит.
 """
 from __future__ import annotations
+
+from pathlib import Path
 
 from awgbot.core import verify
 from awgbot.core.os.base import Base, Built
@@ -22,6 +24,6 @@ from awgbot.proto.release import VERSION
 
 def build(base: Base) -> Built:
     p = base.paths
-    keys = p.keys_dir if p.keys_dir is not None else verify.KEYS_DIR
+    keys = Path(base.real(str(p.keys_dir))) if p.keys_dir is not None else verify.KEYS_DIR
     return Built("update", api.Api, Update(base.host, awg_bot=p.awg_bot, agent_data=p.agent_data, installed=VERSION,
                                            keys_dir=keys))

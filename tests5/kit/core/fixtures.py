@@ -51,6 +51,20 @@ def core_fast(core_env: dict[str, str]) -> float:
     return FAST
 
 
+FASTER: Final = 0.02        # для тестов, где ждут снятия программы, которая не отвечает: 120 с скрипта — 2,4 с
+
+
+@pytest.fixture()
+def core_faster(core_env: dict[str, str]) -> float:
+    """Сроки службы хоста в масштабе `FASTER`: тесту срока, где дольше всего ждут снятия
+    программы, которая не отвечает (скрипт, задание). Прочим программам на том же пути срок
+    короче десятой доли секунды — подставная программа укладывается в него, пока запуск идёт
+    через общий запускатель (`system.launcher`), но не с запасом: только там, где без
+    этого тест ждал бы секунды."""
+    core_env["AWG_CORE_TIME_SCALE"] = str(FASTER)
+    return FASTER
+
+
 class LazyCore:
     """Служба хоста, собранная при первом обращении: тест настраивает систему (файлы,
     программы, каталог скриптов) до сборки — как хост, на котором служба хоста стартует.
@@ -138,5 +152,6 @@ def core_guest(core_system: FakeSystem, core_zone: FakeZoneRunner) -> Any:
     return assembly.guest_host(core_system, core_zone)
 
 
-__all__ = ["LazyCore", "FAST", "core_system", "core_env", "core_gateway", "core_fast", "core_built", "core_tick",
+__all__ = ["LazyCore", "FAST", "FASTER", "core_system", "core_env", "core_gateway", "core_fast", "core_faster",
+           "core_built", "core_tick",
            "core_dispatcher", "core_as", "core_zone", "core_guest"]

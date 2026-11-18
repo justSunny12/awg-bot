@@ -62,7 +62,9 @@ STOP_S: Final = 30.0                          # остановка по прос
 CERT_S: Final = 60.0                          # openssl
 PEM_MAX: Final = 64 * 1024
 _ACTIVE: Final = frozenset({"active", "activating", "deactivating", "reloading"})
-_HOST_NAME: Final = re.compile(r"[A-Za-z0-9.-]{1,253}")   # та же форма, что у собственного адреса резерва
+# имя DNS: метки до 63 знаков из латиницы, цифр и дефиса, не с дефиса по краям; всё имя — до 253 знаков
+_HOST_NAME: Final = re.compile(r"(?=.{1,253}\Z)(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)*"
+                               r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", re.ASCII)
 _LINE_NAME: Final = re.compile(r"in-[0-9a-f]{16}\.line")  # имя файла второй строки — как его даёт запуск
 _SHOW: Final = ("LoadState", "ActiveState", "SubState", "Result", "ExecMainStatus")
 _RESULTS: Final[Mapping[str, UnitResult]] = {r: r for r in ("success", "protocol", "timeout", "exit-code", "signal",

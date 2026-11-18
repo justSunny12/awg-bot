@@ -92,15 +92,24 @@ def test_an_interface_that_did_not_come_up_leaves_no_key_behind(quo, core_as):
 @pytest.mark.parametrize("endpoint", ["203.0.113.5", "203.0.113.5:0", "203.0.113.5:443\nPostUp = id",
                                       "203.0.113.5:443 x", "-vps.example.org:443", ""])
 def test_an_endpoint_out_of_shape_never_reaches_a_file(quo, core_as, endpoint):
-    """Endpoint ложится строкой в конфиг: перевод строки дал бы директиву от root."""
-    try:
-        got = _up(core_as, endpoint=endpoint)
-    except Exception as e:                          # noqa: BLE001
-        assert getattr(e, "name", None) == "invalid", e
-    else:
-        outcome.assert_ran(got, "refused", why="conf_rejected")
+    """Endpoint ложится строкой в конфиг: перевод строки дал бы директиву от root. Не по
+    форме — отказ операции `invalid`: ничего не тронуто, ни одна программа не запущена."""
+    err = core_as("agent").refused("zone.quo_up", env=mk.QUO, name="awgqah", probe=mk.probe(endpoint=endpoint),
+                                   port=None)
+    assert err.name == "invalid", err
     assert mk.files_with(quo, mk.PROBE_PRIV) == []
-    assert not any("PostUp" in " ".join(c.argv) for c in quo.calls())
+    assert quo.calls() == []
+
+
+@pytest.mark.parametrize("opt", [("Jc", "4; PostUp = id"), ("H1", "x"), ("I1", "<zz 1>\nPostUp = id"),
+                                 ("PostUp", "id")])
+def test_a_parameter_out_of_shape_is_invalid_and_touches_nothing(quo, core_as, opt):
+    from awgbot.core.iface.model import Opt
+    err = core_as("agent").refused("zone.quo_up", env=mk.QUO, name="awgqah", probe=mk.probe(opts=(Opt(*opt),)),
+                                   port=None)
+    assert err.name == "invalid", err
+    assert mk.files_with(quo, mk.PROBE_PRIV) == []
+    assert quo.calls() == []
 
 
 def test_down_takes_the_probe_with_its_config(quo, core_as):

@@ -87,6 +87,29 @@ def test_a_program_lies_in_every_program_directory_and_uninstall_takes_it_from_a
     assert not any(core_system.exists(f"/{d}/smartctl") for d in PROGRAM_DIRS)
 
 
+def test_a_program_is_a_link_to_the_shared_launcher_and_answers_by_the_rules_of_its_name(core_system):
+    """Исполняемая программа — ссылка на общий запускатель: новый исполняемый файл система
+    проверяет в первый запуск сама, и короткий срок службы хоста не ждал бы этой проверки."""
+    from tests5.kit.core.system import launcher
+    core_system.program("smartctl", out="ok\n")
+    assert os.readlink(core_system.path("/usr/sbin/smartctl")) == str(launcher())
+    assert _run(core_system, "smartctl", "-a").stdout == b"ok\n"
+    real = core_system.program_at("/opt/helper-DUMMY", "awg-bot")
+    core_system.program("awg-bot", out="installer\n", install=False)
+    done = subprocess.run([str(real), "update"], env=CLEAN_ENV, capture_output=True, stdin=subprocess.DEVNULL)
+    assert done.stdout == b"installer\n", done
+    assert [c.args for c in core_system.calls("awg-bot")] == [("update",)], "имя правил — по пути программы"
+
+
+def test_two_systems_keep_their_programs_apart(tmp_path):
+    """Запускатель общий, а журнал и правила — у системы, в чьём корне лежит ссылка."""
+    one, two = FakeSystem(tmp_path / "one"), FakeSystem(tmp_path / "two")
+    one.program("ss", out="one\n")
+    two.program("ss", out="two\n")
+    assert (_run(one, "ss").stdout, _run(two, "ss").stdout) == (b"one\n", b"two\n")
+    assert len(one.calls("ss")) == 1 and len(two.calls("ss")) == 1
+
+
 def test_an_unstartable_program_exists_but_exec_refuses_it(core_system):
     core_system.unstartable("vcgencmd")
     assert core_system.exists("/usr/bin/vcgencmd")

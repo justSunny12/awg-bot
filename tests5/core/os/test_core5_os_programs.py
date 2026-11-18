@@ -28,12 +28,11 @@ def test_the_program_gets_a_clean_environment_without_the_host_service_variables
     assert call.env.get("LANG") != "ru_RU.UTF-8", "локаль процесса ушла программе — разбор вывода зависит от неё"
 
 
-def test_the_program_is_not_searched_in_the_path_of_the_process(core_system, core_as, monkeypatch, tmp_path):
+def test_the_program_is_not_searched_in_the_path_of_the_process(core_system, core_as, monkeypatch):
     """Программы нет в каталогах хоста — её нет, даже если она есть в `PATH` процесса."""
     SshdWorld(core_system)
     core_system.uninstall("ss")
-    impostor = tmp_path / "impostor-bin"
-    core_system._write_program(impostor / "ss", "ss")
+    impostor = core_system.program_at("/opt/impostor-bin/ss").parent
     monkeypatch.setenv("PATH", f"{impostor}{os.pathsep}{os.environ.get('PATH', '')}")
     err = core_as("agent").refused("host.sshd_listening")
     outcome.assert_refusal(err, "unavailable", "program", program="ss")

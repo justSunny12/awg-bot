@@ -87,7 +87,7 @@ def test_a_warning_code_off_the_list_does_not_break_the_outcome(zone, core_as):
 
 
 @pytest.mark.parametrize("op", SCRIPT_TIMED)
-def test_a_script_that_hangs_is_a_timeout_and_is_killed(zone, core_fast, core_as, op):
+def test_a_script_that_hangs_is_a_timeout_and_is_killed(zone, core_faster, core_as, op):
     mk.answer(zone, hang=True)
     got = core_as("agent").call(f"zone.{op}", **ARGS[op])
     outcome.assert_ran(got, "timeout")
@@ -95,7 +95,7 @@ def test_a_script_that_hangs_is_a_timeout_and_is_killed(zone, core_fast, core_as
     assert not alive(call.pid), "скрипт зоны, снятый по сроку, остался жить"
 
 
-def test_a_script_deaf_to_term_is_killed_too(zone, core_fast, core_as):
+def test_a_script_deaf_to_term_is_killed_too(zone, core_faster, core_as):
     mk.answer(zone, hang=True, ignore_term=True)
     outcome.assert_ran(core_as("agent").call("zone.wipe", **ARGS["wipe"]), "timeout")
     assert not alive(mk.script_calls(zone)[0].pid)

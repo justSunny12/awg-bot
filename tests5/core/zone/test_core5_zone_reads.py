@@ -40,6 +40,15 @@ def test_the_state_written_by_the_script_is_read_by_type(zone, core_as):
     assert zone.calls() == []
 
 
+@pytest.mark.parametrize("said, want", [("kernel", "kernel"), ("pool", "pool"), ("bad_pool", "bad_pool"),
+                                        ("", ""), ("DUMMY", "")])
+def test_why_the_clones_go_masqueraded_is_the_word_of_the_script(zone, core_as, said, want):
+    """Маскарад вместо блоков: ядро отвергло блоки, пул не разобран, пул не вмещает подсети —
+    три разные причины для журнала агента; слово вне перечня — без причины."""
+    mk.state_file(zone, phase="taking", netmap="", netmap_why=said)
+    assert core_as("agent").call("zone.state").netmap_why == want
+
+
 @pytest.mark.parametrize("kind", ["unreadable", "garbage", "not_an_object"])
 def test_a_state_file_that_cannot_be_read_is_failed_read_not_no_zone(zone, core_as, kind):
     if kind == "unreadable":
@@ -83,8 +92,8 @@ def test_a_name_that_does_not_live_in_the_zone_is_invalid_before_any_program(zon
 
 def test_a_slot_link_whose_program_fails_is_failed_without_keys(zone, core_as):
     zone.program("awg", err="Unable to access interface: No such device\n", code=1)
-    zone.install("ip")
-    err = core_as("agent").refused("zone.iface_show", iface="awglink1")
+    mk.netns_ip(zone)
+    err = core_as("agent").refused("zone.iface_show", iface=mk.SLOT_LINK)
     outcome.assert_refusal(err, "failed")
     assert mk.PEER_PSK not in repr(err.data)
 
@@ -97,10 +106,32 @@ def test_sizes_of_a_guest_without_files_are_zeros(zone, core_as):
 def test_the_size_of_the_snapshot_is_the_place_it_takes_not_its_length(zone, core_as):
     """Разреженный снимок длиной в гигабайт места почти не занимает: потолок памяти и размер
     хранилища считаются по занятому, а не по заявленному."""
-    real = zone.file(f"{mk.GUEST_DISK}/rep.bin", b"DUMMY", 0o600)
+    real = zone.file(f"{mk.GUEST_DISK}/rep.bin", mk.snapshot_head(64 << 20), 0o600)
     os.truncate(real, 1 << 30)
     got = core_as("agent").call("zone.guest_sizes")
     assert 0 < got.rep < 1 << 30, got
+    assert got.rep_db == 64 << 20, got
+
+
+def test_a_file_that_is_not_a_snapshot_counts_for_nothing(zone, core_as):
+    """Файл снимка не того формата процесс открытия не прочтёт: ни места, ни базы — как 4.2."""
+    zone.file(f"{mk.GUEST_DISK}/rep.bin", b"DUMMY" * 1000, 0o600)
+    assert core_as("agent").call("zone.guest_sizes") == GuestSizes(0, 0, 0)
+
+
+def test_the_size_of_the_guest_base_is_the_place_it_takes(zone, core_as):
+    real = zone.file(f"{mk.GUEST_STORE}/data/bot.db", b"DUMMY" * 2000, 0o600)
+    os.truncate(real, 1 << 30)
+    got = core_as("agent").call("zone.guest_sizes")
+    assert 0 < got.db < 1 << 30 and got.rep == 0 and got.rep_db == 0, got
+
+
+def test_sizes_are_never_taken_through_a_link_the_guest_put(zone, core_as):
+    zone.file("/etc/victim.db", b"DUMMY" * 2000, 0o600)
+    zone.dir(f"{mk.GUEST_STORE}/data")
+    zone.link(f"{mk.GUEST_STORE}/data/bot.db", "/etc/victim.db")
+    outcome.assert_refusal(core_as("agent").refused("zone.guest_sizes"), "failed", "read",
+                           path=f"{mk.GUEST_STORE}/data/bot.db")
 
 
 def test_guest_get_of_a_snapshot_over_the_ceiling_is_limit_file(zone, core_as):
@@ -149,17 +180,33 @@ def test_a_guest_file_lands_whole_with_its_mode(zone, core_as, name, mode):
         assert path.startswith(mk.GUEST_STORE + "/"), path
 
 
-def test_a_guest_file_is_never_written_through_a_link(zone, core_as):
+def test_a_link_in_place_of_a_guest_file_is_replaced_never_followed(zone, core_as):
+    """Ссылку, которую гость положил на место файла, закладка заменяет файлом, а не проходит."""
     mk.guest_user(zone)
     zone.file("/etc/victim", b"DUMMY\n", 0o644)
     zone.link(f"{mk.GUEST_STORE}/tg_pool.json", "/etc/victim")
     fd = contract.scratch_fd(b"DUMMY pool\n")
     try:
-        err = core_as("agent").refused("zone.guest_put", name="tg_pool.json", data=fd)
+        assert core_as("agent").call("zone.guest_put", name="tg_pool.json", data=fd) is None
     finally:
         os.close(fd)
-    outcome.assert_refusal(err, "failed", "write")
     assert zone.read("/etc/victim") == b"DUMMY\n", "файл гостя лёг по ссылке поверх чужого"
+    assert not zone.path(f"{mk.GUEST_STORE}/tg_pool.json").is_symlink()
+    assert zone.read(f"{mk.GUEST_STORE}/tg_pool.json") == b"DUMMY pool\n"
+
+
+def test_a_guest_file_is_never_written_through_a_link_on_its_path(zone, core_as):
+    mk.guest_user(zone)
+    zone.dir("/etc/victim-dir")
+    zone.remove(mk.GUEST_DISK)
+    zone.link(mk.GUEST_DISK, "/etc/victim-dir")
+    fd = contract.scratch_fd(b"DUMMY snapshot\n")
+    try:
+        err = core_as("agent").refused("zone.guest_put", name="rep.bin", data=fd)
+    finally:
+        os.close(fd)
+    outcome.assert_refusal(err, "failed", "write", path=f"{mk.GUEST_DISK}/rep.bin")
+    assert zone.tree("/etc/victim-dir") == {}, "файл гостя лёг по ссылке в чужой каталог"
 
 
 def test_without_the_guest_user_nothing_is_put(zone, core_as):
@@ -190,10 +237,10 @@ def test_a_guest_file_over_its_limit_is_limit_file(zone, core_as):
 # ── link_put, link_del ───────────────────────────────────────────────────────
 def test_link_put_lays_the_side_privately_and_twice_is_false(zone, core_as):
     agent = core_as("agent")
-    assert agent.call("zone.link_put", iface="awglink1", conf=mk.slot_conf()) is True
+    assert agent.call("zone.link_put", iface=mk.SLOT_LINK, conf=mk.slot_conf()) is True
     [path] = mk.files_with(zone, mk.LINK_PRIV)
     assert zone.mode(path) == 0o600, oct(zone.mode(path))
-    assert agent.call("zone.link_put", iface="awglink1", conf=mk.slot_conf()) is False, "тот же конфиг — не правка"
+    assert agent.call("zone.link_put", iface=mk.SLOT_LINK, conf=mk.slot_conf()) is False, "тот же конфиг — не правка"
     mk.no_secret_in_args(zone)
 
 
@@ -206,9 +253,9 @@ def test_a_side_of_another_form_is_invalid(zone, core_as, iface):
 
 def test_link_del_takes_the_config_away_too(zone, core_as):
     agent = core_as("agent")
-    agent.call("zone.link_put", iface="awglink1", conf=mk.slot_conf())
-    zone.program("ip", err="Device \"awglink1\" does not exist.\n", code=1)
-    assert agent.call("zone.link_del", iface="awglink1") is True
+    agent.call("zone.link_put", iface=mk.SLOT_LINK, conf=mk.slot_conf())
+    zone.program("ip", err=f"Device \"{mk.SLOT_LINK}\" does not exist.\n", code=1)
+    assert agent.call("zone.link_del", iface=mk.SLOT_LINK) is True
     assert mk.files_with(zone, mk.LINK_PRIV) == [], "конфиг стороны линка остался в зоне"
 
 

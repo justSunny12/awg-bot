@@ -12,9 +12,9 @@
 from __future__ import annotations
 
 import logging
-import pwd
 from typing import Callable, Final
 
+from awgbot.core.os import users
 from awgbot.core.os.host import Host, tail, write_failed
 from awgbot.core.zone._res import GUEST_UNIT, GUEST_USER, RUN_DIR, VAR_DIR
 from awgbot.core.zone.model import DB_SIZE_CEIL, GuestFile
@@ -36,13 +36,13 @@ GUEST_FILES: Final[dict[str, tuple[str, int, int]]] = {
 }
 
 
-def guest_ids() -> tuple[int, int]:
-    """uid и gid пользователя гостевого экземпляра; его нет — `failed{why: user}`."""
-    try:
-        got = pwd.getpwnam(GUEST_USER)
-    except KeyError:
-        raise ApiError("failed", {"why": "user"}) from None
-    return got.pw_uid, got.pw_gid
+def guest_ids(root: str = "/") -> tuple[int, int]:
+    """uid и gid пользователя гостевого экземпляра на хосте с корнем `root`; его нет —
+    `failed{why: user}`."""
+    got = users.ids(GUEST_USER, root=root)
+    if got is None:
+        raise ApiError("failed", {"why": "user"})
+    return got
 
 
 class GuestUnit:

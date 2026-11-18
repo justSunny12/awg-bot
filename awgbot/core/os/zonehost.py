@@ -62,6 +62,12 @@ class ZoneHost:
     def read_in(self, folder: str, name: str, *, limit: int = READ_MAX) -> bytes:
         return self._files.read_in(folder, name, limit=limit)
 
+    def used_in(self, folder: str, name: str, *, ceil: int) -> int:
+        return self._files.used_in(folder, name, ceil=ceil)
+
+    def head_in(self, folder: str, name: str, n: int) -> bytes:
+        return self._files.head_in(folder, name, n)
+
     def write(self, path: str, data: bytes, *, mode: int = 0o600) -> None:
         self._files.write(path, data, mode=mode)
 

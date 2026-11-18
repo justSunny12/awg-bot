@@ -17,10 +17,11 @@
   процесса открытия (пакет и журнал второй стороны — на чтение, секреты агента и каталог бота
   — закрыты).
 
-Сверх `Base`: размеры гостя (`zone.guest_sizes`) — занятым местом файлов в каталогах гостя без
-следования ссылкам; эти чтения хост даёт, если исполняет протокол `state.GuestFs` (`used_in`,
-`head_in`), иначе `guest_sizes` отвечает `failed{why: read}`. Пользователь гостевого
-экземпляра ищется по имени при каждом вызове (его заводит скрипт зоны). Шагов жизни нет:
+Размеры гостя (`zone.guest_sizes`) — занятым местом файлов в каталогах гостя без следования
+ссылкам (`Host.used_in`, `head_in`). Пользователь гостевого экземпляра ищется по имени при
+каждом вызове (его заводит скрипт зоны) в учётных записях хоста под его корнем (`Base.root`,
+`core/os/users.py`): на хосте — системной базой пользователей, у стенда с подставным
+корнем — строкой его `/etc/passwd`. Шагов жизни нет:
 зона живёт в ядре и systemd, её состояние пишет скрипт. В сборку гостевой зоны модуль не
 входит (гостевой экземпляр операций зоны не исполняет).
 """
@@ -35,7 +36,7 @@ from awgbot.core.zone.opener import Opener
 from awgbot.core.zone.ops import Zone
 from awgbot.core.zone.quo.probe import Probes
 from awgbot.core.zone.script import ZoneScript
-from awgbot.core.zone.state import GuestFs, Reads
+from awgbot.core.zone.state import Reads
 
 
 def build(base: Base) -> Built:
@@ -43,8 +44,8 @@ def build(base: Base) -> Built:
     state = str(p.state if p.state is not None else Paths.state).rstrip("/")
     links = f"{state}/{LINKS}"
     script = ZoneScript(base.host, scripts=p.scripts, zone=p.zone_ns, links=links)
-    reads = Reads(base.host, script, zone=p.zone_ns, fs=base.host if isinstance(base.host, GuestFs) else None)
-    guest = GuestUnit(base.host, ids=lambda: guest_ids())          # имя модуля — в момент вызова
+    reads = Reads(base.host, script, zone=p.zone_ns)
+    guest = GuestUnit(base.host, ids=lambda: guest_ids(base.root))
     zone = Zone(base.host, base.jobs, script=script, reads=reads,
                 links=Links(base.host, zone=p.zone_ns, links=links, clones=reads.clones), guest=guest,
                 opener=Opener(base.host, scripts=p.scripts, awg_bot=p.awg_bot, open_dir=p.open_dir,

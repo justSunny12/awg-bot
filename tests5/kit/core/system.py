@@ -17,14 +17,24 @@
 
 Ответ программы задаётся правилом (`rules.py`): вывод, код, задержка, ворота, «не отвечает».
 Журнал вызова пишется до ответа: `wait_started` ждёт факта запуска, а не времени.
+
+Исполняемая программа на диске корня — ссылка на один общий запускатель (`launcher`): он по
+своему пути находит каталог состояния системы и имя правил программы. Новый исполняемый
+файл система в первый запуск проверяет сама (на macOS — десятые доли секунды), и короткий
+срок службы хоста под `core_fast` проигрывал бы эту гонку; запуск через ссылку на уже
+запускавшийся файл её не ждёт. Неисполняемая программа (`unstartable`) — свой файл.
 """
 from __future__ import annotations
 
 import base64
+import hashlib
+import json
 import os
 import shutil
 import stat
+import subprocess
 import sys
+import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -43,6 +53,46 @@ AWG_DIR = "/etc/amnezia/amneziawg"
 SKELETON = ("proc", "sys", "etc", "run", "var/lib", "root", "lib/modules", "dev", "tmp", SCRIPTS.lstrip("/"),
             AWG_DIR.lstrip("/"), CORE_STATE.lstrip("/"), BOT_CONF.lstrip("/"))
 WAIT_S = 30.0                                                # потолок ожидания факта — дольше тест падает
+NAMES = "fakeprog-names.json"                                # в каталоге состояния: путь программы → имя правил
+WARM_ENV = "AWG_FAKEPROG_WARM"                               # запускатель с ней только прогревается и выходит
+_LAUNCHER = f"""#!{sys.executable} -I
+import json, os, sys
+if os.environ.get({WARM_ENV!r}):
+    sys.exit(0)
+here = os.path.abspath(sys.argv[0])
+up = os.path.dirname(here)
+while True:
+    names = os.path.join(up, "prog", {NAMES!r})
+    root = os.path.join(up, "root")
+    if os.path.isfile(names) and here.startswith(root + os.sep):
+        break
+    if os.path.dirname(up) == up:
+        sys.exit("подставная программа вне подставного корня: " + here)
+    up = os.path.dirname(up)
+with open(names, encoding="utf-8") as f:
+    name = json.load(f).get(here[len(root):], os.path.basename(here))
+sys.path.insert(0, {str(KIT)!r})
+import fakeprog
+fakeprog.main([here, os.path.join(up, "prog"), name, *sys.argv[1:]])
+"""
+_launcher_path: Path | None = None
+
+
+def launcher() -> Path:
+    """Общий исполняемый файл подставных программ — один на интерпретатор и обвязку (во
+    временном каталоге системы), прогретый первым запуском."""
+    global _launcher_path
+    if _launcher_path is None:
+        tag = hashlib.sha256(_LAUNCHER.encode("utf-8")).hexdigest()[:16]
+        path = Path(tempfile.gettempdir()) / f"awg-core5-fakeprog-{tag}"
+        if not path.exists():
+            tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+            tmp.write_text(_LAUNCHER, encoding="utf-8")
+            os.chmod(tmp, 0o755)
+            os.replace(tmp, path)
+        subprocess.run([str(path)], env={**os.environ, WARM_ENV: "1"}, check=True, capture_output=True)
+        _launcher_path = path
+    return _launcher_path
 
 
 @dataclass(frozen=True)
@@ -208,6 +258,15 @@ class FakeSystem:
     # ── программы ────────────────────────────────────────────────────────────
     def _write_program(self, real: Path, name: str, *, executable: bool = True) -> None:
         real.parent.mkdir(parents=True, exist_ok=True)
+        if real.is_symlink() or real.exists():
+            real.unlink()
+        if executable:
+            names_file = self.state / NAMES
+            names = json.loads(names_file.read_text(encoding="utf-8")) if names_file.exists() else {}
+            names[self.logical(real)] = name
+            names_file.write_text(json.dumps(names), encoding="utf-8")
+            os.symlink(launcher(), real)
+            return
         text = (f"#!{sys.executable} -I\n"
                 "import sys\n"
                 f"sys.argv[1:1] = [{str(self.state)!r}, {name!r}]\n"

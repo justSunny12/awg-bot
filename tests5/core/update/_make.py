@@ -13,10 +13,10 @@
   его месте; временный юнит — запуск `systemd-run`, в чьих аргументах есть путь установщика,
   за ним — слова команды (`update <архив>`, `__update_commit`, …); шаг набора `hold` доходит
   до установщика строкой в аргументах `systemd-run` (окружение юнита — его флагами);
-- ключи подписи поставки служба хоста берёт из каталога, названного переменной окружения
-  `KEYS_ENV` (путь хоста под корнем); у сборки по окружению такого способа в договоре нет —
-  это вопрос в отчёт: ключи установленной поставки (`awgbot/core/keys/*.pub`) — настоящие, а
-  подписывать тесты вправе только тестовым семенем;
+- ключи подписи стенда служба хоста берёт из каталога, названного переменной окружения
+  `KEYS_ENV` (путь хоста под подставным корнем; при корне `/` такая настройка — отказ старта);
+  не назван — ключи установленной поставки (`awgbot/core/keys/*.pub`, настоящие), а подписывать
+  тесты вправе только тестовым семенем;
 - установленный выпуск — `awgbot.proto.release.VERSION` (выпуск кода, на котором работает
   служба хоста);
 - архив выпуска — tar.gz с `awgbot/__version__.py` (форма `core/verify.py`); подпись —
@@ -49,7 +49,7 @@ from tests5.kit.core.system import AGENT_DATA, FakeSystem
 
 INSTALLER = "/usr/local/bin/awg-bot"
 SPAWN = "systemd-run"
-KEYS_ENV = "AWG_CORE_KEYS"                     # догадка: каталог ключей подписи поставки (путь хоста)
+KEYS_ENV = "AWG_CORE_KEYS"                     # каталог ключей подписи стенда (путь хоста под корнем)
 KEYS_DIR = "/opt/awg-bot/awgbot/core/keys"     # где тест кладёт ключи «поставки» под корнем
 MARK = f"{AGENT_DATA}/update-running"
 BACKUPS = f"{AGENT_DATA}/backups"
@@ -162,7 +162,7 @@ def delivery(system: FakeSystem, env: dict[str, str], roles: tuple[str, ...] = (
 
 def installer(system: FakeSystem) -> None:
     """Установщик на хосте (подставная программа на его пути) и `systemd-run`."""
-    system._write_program(system.path(INSTALLER), "awg-bot")   # узко: программа вне каталогов программ
+    system.program_at(INSTALLER, "awg-bot")
     system.install(SPAWN)
 
 

@@ -500,9 +500,12 @@ writes = ["installer"]
 owner = "agent.updates"
 writes = ["installer"]
 
+# номер процесса, держащего замок установки: пишет установщик, служба хоста пробует его сама (`update.state`,
+# занятость у `update.apply` и `update.restore`)
 [file."/var/lib/awg-bot/update-running"]
 owner = "agent.updates"
 writes = ["installer"]
+reads = ["core.update"]
 
 [file."/var/lib/awg-bot/update-rolled-back"]
 owner = "agent.updates"
@@ -1159,6 +1162,18 @@ owner = "core.zone"
 # временный юнит восстановления из резервной копии: ставит служба хоста (операция update.restore),
 # агент называет только файлы
 [unit."awg-bot-restore-*"]
+owner = "core.update"
+
+# временные юниты команд установщика: установка выпуска (`update.apply`), фиксация по отметке жизни и фиксация
+# набора (`update.alive`, `update.commit`), откат набора (`update.revert`) — ставит служба хоста, работу ведёт
+# установщик уже вне её группы процессов
+[unit."awg-bot-selfupdate-*"]
+owner = "core.update"
+
+[unit."awg-bot-update-commit-*"]
+owner = "core.update"
+
+[unit."awg-bot-update-revert-*"]
 owner = "core.update"
 
 # временный юнит процесса открытия резерва: ставит, читает и останавливает служба хоста (операции
