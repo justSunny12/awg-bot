@@ -41,7 +41,8 @@ def pending(ctx: Ctx) -> list[Question]:
         groups, source = (), ""
     return [Question(section=back.section_of(asked.get("why")), server_print=str(asked.get("hash") or "")[:16],
                      what=KeepQ(other=asked.get("other") is True, source=source[:64],
-                                at=_moment(ctx, asked.get("at")), groups=groups))]
+                                at=_moment(ctx, asked.get("at")), groups=groups,
+                                backup_at=_moment(ctx, asked.get("from"))))]
 
 
 def _items(asked: Mapping[str, object]) -> Json:
@@ -67,8 +68,10 @@ def answer(ctx: Ctx, section: Section, server_print: str, accept: bool) -> Answe
         ctx.store.synced_put()
         ctx.store.ask_put(None)
         ctx.ask.closed(section, "answered")
-    # свой блок уходит, если сервер в этой сессии уже ответил на привет; вопрос висел — ответа ещё не было, и блок
-    # уйдёт ответом на следующий привет: на прежний отпечаток сервер спросит, и агент ответит своим без вопроса
+    # свой блок — сразу, если сервер в этой сессии уже ответил на привет (вопрос повесил его же `keep_back`); иначе —
+    # ответом на следующий привет: на прежний отпечаток сервер спросит, и агент ответит своим без вопроса
+    if ctx.answered:
+        ctx.ready = True
     send.push(ctx, force=True)
     return Answered(section=section, accepted=accept)
 

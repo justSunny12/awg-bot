@@ -182,6 +182,42 @@ def test_keeping_own_settings_sends_them_and_is_not_asked_again(rig):
     assert rig.scene.asked() == ["keep_dev"], "ответ «оставить своё» забыт"
 
 
+def test_the_question_names_the_backup_the_server_was_restored_from(rig):
+    """Вопрос после восстановления сервера называет, от какой копии блок (поле `from`), и сервер-источник."""
+    rig.scene.conf = dict(OWN_CONF)
+    rig.open()
+    rig.back(items(SRV_CONF), why="restore", frm="2025-12-30T04:00:00+03:00")
+    [q] = rig.asker().pending()
+    assert q.what.backup_at is not None and q.what.backup_at.startswith("2025-12-30"), q.what
+    assert q.what.source == "srv-one" and q.what.at is not None, q.what
+
+
+def test_an_answer_in_the_session_that_asked_sends_the_own_block_at_once(rig):
+    """Сервер в этой сессии уже ответил на привет (его `keep_back` и повесил вопрос) — итог ответа уходит сразу, не
+    дожидаясь такта."""
+    rig.scene.conf = dict(OWN_CONF)
+    rig.open()
+    it = items(SRV_CONF)
+    rig.back(it, why="device")
+    rig.answer("keep_dev", keep.print_(it), False)
+    assert rig.scene.blocks() and dict(keep.clean(rig.scene.blocks()[-1]["items"]).conf) == OWN_CONF
+
+
+def test_an_answer_before_the_server_replies_in_a_new_session_waits_for_its_reply(rig):
+    """Вопрос остался с прошлой сессии, а в новой сервер ещё не ответил на привет — своё не уходит до его ответа."""
+    rig.scene.conf = dict(OWN_CONF)
+    rig.open()
+    it = items(SRV_CONF)
+    rig.back(it, why="device")
+    rig.close()
+    rig.open()
+    rig.answer("keep_dev", keep.print_(it), False)
+    rig.tick()
+    assert rig.scene.blocks() == [], "своё ушло до ответа сервера на привет"
+    rig.ok("")
+    assert rig.scene.blocks(), "после ответа сервера своё не ушло"
+
+
 def test_an_answer_to_another_block_is_stale(rig):
     rig.scene.conf = dict(OWN_CONF)
     rig.open()

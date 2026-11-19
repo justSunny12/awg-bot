@@ -31,7 +31,8 @@ _APPLY_WHY: Final[Mapping[str, CfgWhy]] = {
 
 @dataclass
 class Outcome:
-    """Итог документа по разделам; `changed` — сменившиеся разделы (заголовок итога), `notes` — пояснения;
+    """Итог документа по разделам; `changed` — что сменилось (заголовок итога: разделы, а вместо `env` — строки юнита
+    строчными именами ключей), `notes` — пояснения;
     `switched` — бот сменён или выключен (итог документа слал бы ещё прежний бот); `token_note` — новый бот
     скажет о себе событием; `bot_memo` — памятка раздела `bot` после применения (`bot_set` — её переписать);
     `finished` — документ довёл сопряжение."""
@@ -41,7 +42,7 @@ class Outcome:
     wait: dict[SectionName, Print] = field(default_factory=dict)
     declined: dict[SectionName, Print] = field(default_factory=dict)
     failed: dict[SectionName | Literal["*"], Reason] = field(default_factory=dict)
-    changed: list[SectionName] = field(default_factory=list)
+    changed: list[str] = field(default_factory=list)
     notes: list[Note] = field(default_factory=list)
     retry: bool = False
     switched: bool = False
@@ -55,6 +56,11 @@ class Outcome:
             self.applied.append(section)
         if changed and section not in self.changed:
             self.changed.append(section)
+
+    def mark(self, what: str) -> None:
+        """Сменилось то, что не раздел целиком (строка юнита обвязки)."""
+        if what not in self.changed:
+            self.changed.append(what)
 
     def note(self, code: DocNote, detail: str = "") -> None:
         self.notes.append(Note(code=code, detail=sys_text(detail)))

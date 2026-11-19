@@ -138,14 +138,30 @@ def test_after_a_temporary_refusal_the_same_document_is_applied_again(rig):
     assert ack is not None and not ack.retry and "link" in ack.applied, ack
 
 
-def test_a_deferred_revert_of_a_silent_uplink_is_a_temporary_refusal_too(rig):
-    """Первый аплинк молча, откат службой хоста отложен (`revert_pending`) — ответ с `retry`, без события."""
+@pytest.mark.parametrize("put,code", [
+    (UplinkPut(state="revert_pending", back_detail="DUMMY"), "uplink_revert_pending"),
+    (UplinkPut(state="refused", why="DUMMY"), "uplink_refused"),
+    (UplinkPut(state="reverted"), "uplink_reverted"),
+    (UplinkPut(state="revert_failed", back_why="DUMMY"), "uplink_revert_failed"),
+    (ApiError("busy", {"why": "applying"}), "uplink_busy"),
+])
+def test_a_silent_uplink_that_did_not_stand_waits_as_a_question_with_its_outcome(rig, put, code):
+    """Первый аплинк шлюза, подключённого командой, не встал (в том числе откат отложен или обвязка занята) — не
+    «отвергнуто»: раздел ждёт как вопрос, серверу `wait` без `retry`, исход — своим пояснением итога (прежний на
+    месте, не вернулся, откат отложен — человеку это разные вещи)."""
     s = rig.scene
     s.up, s.fresh = None, True
-    s.up_put = UplinkPut(state="revert_pending")
+    if isinstance(put, ApiError):
+        s.fail["gwhost.uplink_put"] = put
+    else:
+        s.up_put = put
     ack = rig.send(document(uplink=STANDING_UPLINK))
-    assert ack is not None and ack.retry is True and "uplink" not in ack.applied, ack
-    assert rig.events.kinds() == []
+    assert ack is not None and not ack.retry and "uplink" not in ack.applied and "uplink" not in ack.failed, ack
+    assert ack.wait == {"uplink": prints.uplink_print(STANDING_UPLINK)}, ack
+    assert s.asked() == ["uplink"], s.asked()
+    [ev] = rig.events.of(APPLIED)
+    assert note_codes(ev.fields) == [code], ev.fields
+    assert [k for k, _ in rig.events.kinds()] == [APPLIED], "исход документа — событием аварийного правила"
 
 
 @pytest.mark.parametrize("why,code", [("unit_write", "unit"), ("reassert", "unit"), ("link_write", "write"),
@@ -169,12 +185,18 @@ def test_the_answer_goes_through_the_channel_queue_with_the_generation_and_print
 
 
 def test_the_same_document_twice_is_applied_once(rig):
+    """Повтор доставки (сессия умерла до ответа) — нечего менять. Сравнение со стоящим у транзакции env + link и у
+    приёма разделов резерва — дело `gw.host` и `gw.reserve` (их зовут на каждом документе, они отвечают «без
+    изменений»); сам модуль второй раз ничего не ставит и ни о чём не говорит."""
     d = document(link=doc.LinkConf(conf=link_conf("vpn2.example.org:51821")), mail=mail())
-    rig.send(d)
+    first = rig.send(d)
+    compared = {"gwhost.apply", "reserve.section_put", "reserve.quorum_put"}
     writes, told = list(rig.scene.writes()), list(rig.events.kinds())
-    rig.send(d)
-    assert rig.scene.writes() == writes, f"тот же документ применён второй раз: {rig.scene.writes()[len(writes):]}"
+    again = rig.send(d)
+    extra = [w for w in rig.scene.writes()[len(writes):] if w not in compared]
+    assert extra == [], f"тот же документ применён второй раз: {extra}"
     assert rig.events.kinds() == told, "о том же документе сказано второй раз"
+    assert first is not None and again is not None and again.applied == first.applied, (first, again)
 
 
 def test_the_part_has_no_hello_fields_and_parses_the_cfg_word(rig):
@@ -190,6 +212,44 @@ def test_applied_sections_are_told_once_with_their_names(rig):
     [ev] = rig.events.of(APPLIED)
     assert {"server", "mail"} <= set(ev.fields["sections"]), ev.fields
     assert "mail_ok" in note_codes(ev.fields), ev.fields
+
+
+def test_the_applied_unit_lines_are_named_one_by_one_not_as_one_word(rig):
+    """Человек видит, какие настройки обвязки сменились (адреса администратора, порт канала…), а не одно слово
+    «окружение»: в итоге — строки юнита строчными именами ключей, по порядку документа, рядом с разделами."""
+    new_env = {**ENV, "ADMIN_IPS": "10.8.0.2 10.8.0.7", "LINK_CHANNEL_PORT": "8790"}
+    rig.scene.applied = Applied(state="ok", changed=("LINK_CHANNEL_PORT", "ADMIN_IPS", "link"), how="restarted")
+    rig.send(document(env=new_env, server=doc.ServerSec(name="srv-one"),
+                      link=doc.LinkConf(conf=link_conf("vpn2.example.org:51821"))))
+    [ev] = rig.events.of(APPLIED)
+    assert list(ev.fields["sections"]) == ["server", "admin_ips", "link_channel_port", "link"], ev.fields
+
+
+def test_a_transaction_refused_for_now_names_only_env_and_a_failed_one_names_env_and_link(rig):
+    """Ключ отказа транзакции: временный — только `env` (остального в ответе нет); по существу — `env` и `link`."""
+    new = doc.LinkConf(conf=link_conf("vpn2.example.org:51821"))
+    rig.scene.applied = Applied(state="retry", changed=(), how=None, why="still_applying")
+    later = rig.send(document(link=new, mail=mail()))
+    assert later is not None and set(later.failed) == {"env"} and later.applied == () and later.retry, later
+    rig.scene.applied = Applied(state="failed", changed=("link",), how=None, why="link_refused", detail="DUMMY")
+    failed = rig.send(document(gen=8, link=new))
+    assert failed is not None and set(failed.failed) == {"env", "link"} and not failed.retry, failed
+    [ev] = rig.events.of(APPLIED)
+    assert note_codes(ev.fields) == ["env_failed"] and list(ev.fields["sections"]) == [], ev.fields
+
+
+@pytest.mark.parametrize("before,section,note,code", [
+    ("", True, "up", "quorum_up"),
+    ("x", False, "removed", "quorum_removed"),
+])
+def test_quorum_switched_on_or_off_is_a_note_of_the_document(rig, before, section, note, code):
+    """«Кворум включён» и «кворум снят» — отдельными пояснениями итога (человек видел их и раньше)."""
+    if before:
+        rig.scene.rsv_prints = ("", prints.quorum_print(quorum_sec()))
+    rig.scene.put_quo = Put(changed=True, note=note)            # type: ignore[arg-type]
+    rig.send(document(quorum=quorum_sec()) if section else document())
+    [ev] = rig.events.of(APPLIED)
+    assert code in note_codes(ev.fields) and "quorum" in ev.fields["sections"], ev.fields
 
 
 # ── памятка документа ────────────────────────────────────────────────────────

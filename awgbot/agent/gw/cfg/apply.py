@@ -80,7 +80,8 @@ def run(ctx: Ctx, body: Body) -> Outcome:
         sections.bot(ctx, out, got.bot, joining)          # аплинк уже стоит — бот назовёт себя
     sections.reserve(ctx, out, got.reserve)
     sections.quorum(ctx, out, got.quorum)
-    if "env" in out.applied and "link" in out.applied:
+    if "env" in out.applied:
+        # документ применён на постоянных ключах (env есть в каждом, конфиг линка едет, только если расходится)
         out.finished = _doc_applied(ctx)
     _commit(ctx, out, name, got)
     return out

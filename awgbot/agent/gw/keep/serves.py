@@ -45,7 +45,7 @@ class Part:
         return MODULE
 
     def hello(self) -> Mapping[HelloPart, Json]:
-        self._ctx.ready = False                           # новая сессия: своё — только после ответа сервера
+        self._ctx.answered = self._ctx.ready = False      # новая сессия: своё — только после ответа сервера
         return block.hello(self._ctx)
 
     def words(self) -> Mapping[Kind, channel_api.Handler]:
@@ -58,7 +58,7 @@ class Part:
         return None
 
     def closed(self) -> None:
-        self._ctx.ready = False
+        self._ctx.answered = self._ctx.ready = False
 
     def port(self) -> Port | None:
         return None
@@ -76,7 +76,7 @@ class Part:
         ctx = self._ctx
         try:
             dropped = back.ask_drop(ctx, "server")
-            first, ctx.ready = not ctx.ready, True
+            first, ctx.ready, ctx.answered = not ctx.ready, True, True
             if ok:
                 send.acked(ctx, digest)
                 if first or dropped:
@@ -88,6 +88,7 @@ class Part:
 
     def _back(self, body: Body) -> None:
         ctx = self._ctx
+        ctx.answered = True
         try:
             act = back.back_in(ctx, body)
             if act != "send":

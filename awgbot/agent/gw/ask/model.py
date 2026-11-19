@@ -54,11 +54,13 @@ class MailQ:
 @dataclass(frozen=True)
 class KeepQ:
     """Копия настроек: с другого ли устройства, имя сервера-источника (данные, не слова), когда снята, какие
-    группы отличаются."""
+    группы отличаются; `backup_at` — от какой резервной копии сервера блок (поле `from` слова `keep_back`: сервер
+    восстановлен из копии от этого момента; не назван или не разобран — `None`)."""
     other: bool
     source: Annotated[str, Max(64)]
     at: Moment | None
     groups: tuple[KeepGroup, ...]
+    backup_at: Moment | None = None
 
 
 @dataclass(frozen=True)

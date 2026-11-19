@@ -159,6 +159,31 @@ def test_a_touched_install_is_new_but_not_fresh(rig):
     assert h.get("keep_new") is True and h.get("keep_fresh") is False, h
 
 
+def test_an_updated_agent_without_the_first_start_mark_is_not_new(tmp_path):
+    """Отметки первого запуска нет (агент обновлён, а не поставлен) — установка не «новая»: иначе первый запуск после
+    обновления сошёл бы за установку, и сервер молча вернул бы на шлюз свою копию."""
+    from ._make import Rig
+    r = Rig(tmp_path / "upd", first_start=None)
+    h = dict(r.part().hello())
+    assert h.get("keep_new") is False and h.get("keep_fresh") is False, h
+
+
+def test_the_base_of_a_clean_install_is_a_start_step_after_the_first_start_mark(rig):
+    from awgbot.agent.roles import GATEWAY_ORDER
+    assert rig.st.start() == ("gw.keep.base",)
+    order = list(GATEWAY_ORDER)
+    assert order.index("gw.join") < order.index("gw.keep"), "мерило пишется раньше отметки первого запуска"
+
+
+def test_an_edit_woken_before_the_first_session_does_not_pass_for_a_clean_install(rig):
+    """Мерило чистоты пишется при старте, сразу за отметкой первого запуска: правка, разбудившая такт до первой
+    сессии, уже не «как поставлено»."""
+    rig.scene.conf = {"app.gateway.temp_alert_c": 61}
+    rig.st.tick(JOB)
+    h = dict(rig.part().hello())
+    assert h.get("keep_new") is True and h.get("keep_fresh") is False, h
+
+
 def test_after_the_first_confirmed_block_the_install_is_not_new(rig):
     rig.scene.conf = dict(OWN_CONF)
     sent = rig.synced()

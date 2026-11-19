@@ -16,8 +16,8 @@ from awgbot.agent.notify.mail.model import Checked
 from awgbot.agent.wire.gwchan import doc, prints
 from awgbot.proto.errors import ApiError
 
-from ._make import (ADMIN, ADMIN2, APPLIED, MAIL_PASSWORD, MOVED_UPLINK, STANDING_UPLINK, Rig, document, draft_of,
-                    mail, uplink)
+from ._make import (ADMIN, ADMIN2, APPLIED, MAIL_PASSWORD, MOVED_UPLINK, STANDING_UPLINK, UP_FAILED, Rig, document,
+                    draft_of, mail, uplink)
 
 
 def _why(e: pytest.ExceptionInfo[ApiError]) -> tuple[str, object]:
@@ -247,15 +247,18 @@ def test_only_new_recognition_keys_are_put_silently(rig):
     assert ack is not None and "uplink" in ack.applied, ack
 
 
-def test_temporarily_refused_recognition_keys_wait_like_a_question(rig):
-    """Временный отказ молчаливого раздела (обвязка занята) — раздел ждёт: не применён и не отвергнут."""
+def test_busy_recognition_keys_ask_the_server_to_repeat(rig):
+    """Обвязка занята, пока пишутся только ключи признания: раздел не «отвергнут» и вопроса нет, а ответ с `retry` —
+    сервер повторит тот же документ, а не будет ждать нового расхождения снимка."""
     rig.scene.keys_put = UplinkPut(state="applied")
     rig.scene.fail["gwhost.uplink_keys_put"] = ApiError("busy", {"why": "applying"})
     new = uplink(prev=uplink(twin=True).pubkey)
     ack = rig.send(document(uplink=new))
     assert ack is not None, "ответа нет"
-    assert "uplink" not in ack.applied and "uplink" not in ack.failed, ack
-    assert ack.wait == {"uplink": prints.uplink_print(new)}, ack
+    assert ack.retry is True and ack.failed.get("uplink") is not None and ack.failed["uplink"].c == "busy", ack
+    assert "uplink" not in ack.applied and ack.wait == {}, ack
+    assert rig.scene.asked() == [], "занятая обвязка превратилась в вопрос человеку"
+    assert rig.events.kinds() == [], f"временный отказ рассказан человеку: {rig.events.kinds()}"
 
 
 def test_a_new_uplink_waits_for_the_human_and_touches_nothing(rig):
@@ -286,6 +289,29 @@ def test_an_accepted_uplink_that_did_not_stand_fails_the_answer_with_its_code(ri
     with pytest.raises(ApiError) as e:
         rig.answer("uplink", prints.uplink_print(MOVED_UPLINK), True)
     assert _why(e) == ("failed", why)
+
+
+def test_a_failed_apply_of_the_human_closes_the_question_tells_the_server_and_emits_nothing(rig):
+    """«Применить» не встало по существу: вопрос отслужил (прежний на месте или новый не поднялся), серверу — отказ по
+    разделу на документ, который спросил; человеку итог — отказом операции, без события аварийного правила."""
+    rig.send(document(gen=5, uplink=MOVED_UPLINK))
+    rig.scene.up_put = UplinkPut(state="reverted", why="DUMMY")
+    with pytest.raises(ApiError):
+        rig.answer("uplink", prints.uplink_print(MOVED_UPLINK), True)
+    assert ("uplink", "answered") in rig.scene.closed() and _pending(rig) == []
+    ack = rig.scene.acks()[-1]
+    assert ack.gen == 5 and ack.failed.get("uplink") is not None and ack.failed["uplink"].c == "uplink_down", ack
+    assert rig.events.of(UP_FAILED) == [], rig.events.kinds()
+
+
+def test_without_any_uplink_a_gateway_not_joined_by_command_is_asked(rig):
+    """Заглушки у аплинка нет: аплинка нет, а шлюз не подключали командой, — вопрос, а не «молча»."""
+    s = rig.scene
+    s.up, s.fresh = None, False
+    ack = rig.send(document(uplink=MOVED_UPLINK))
+    assert s.calls("gwhost.uplink_put") == [], "аплинк поставлен без человека"
+    assert ack is not None and ack.wait == {"uplink": prints.uplink_print(MOVED_UPLINK)}, ack
+    assert s.asked() == ["uplink"]
 
 
 def test_a_busy_plumbing_leaves_the_uplink_question_and_answers_busy(rig):

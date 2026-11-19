@@ -30,17 +30,23 @@
 `fw_pending`), часы (момент блока `at`, срок счёта линка), выпуск событий `events.EMITS`.
 
 Модуль объявляет ядру такт `gw.keep.sync` (`OnDemand`, `wake=("health", "notify.mail", "gw.host", "gw.sshaccess",
-"gw.cfg")`; тело — `tick`). `tick` зовёт и такт монитора после своей транзакции, и реакция `gw.mon` на свои ключи с
-`keep`. Порты нижних исполняет `serves.py` (`Part`, `Asker`) — только над `Api` этой сборки.
+"gw.cfg")`; тело — `tick`) и шаг старта `gw.keep.base` (до открытия диспетчера; в порядке слоёв — за шагом
+`gw.join.first_start`): отметка первого запуска есть, мерила нет — записать мерило по стоящему блоку (так человек,
+правивший что-то до первой сессии, отличим от чистой установки). `tick` зовёт и такт монитора после своей транзакции,
+и реакция `gw.mon` на свои ключи с `keep`. Порты нижних исполняет `serves.py` (`Part`, `Asker`) — только над `Api`
+этой сборки.
 
 Что модуль делает (договор для тестов):
 - привет (`Part.hello`): `keep_hash` — отпечаток блока (`wire.gwchan.keep.print_`), `keep_new` — отметка первого
-  запуска есть и блок ни разу не уходил и не применялся, `keep_fresh` — к тому же блок тот, что при первой установке
-  (мерило `base` пишется при первом привете или такте после отметки первого запуска); в сопряжении (фаза `pairing`,
-  `accepted`, `linked`) и когда блок не собрался — полей нет; каждый привет сбрасывает «сервер ответил»;
+  запуска есть и блок ни разу не уходил и не применялся (агент обновлён, а не поставлен, — отметки нет: не новый),
+  `keep_fresh` — к тому же блок тот, что при первом запуске (мерило `base` — шагом старта; отметка первого запуска
+  появилась позже, в конце сопряжения, — первым приветом или тактом); в сопряжении (фаза `pairing`, `accepted`,
+  `linked`) и когда блок не собрался — полей нет; каждый привет сбрасывает «сервер ответил»;
 - своё (`keep`) — только после ответа сервера в этой сессии (`keep_ok`, `keep_none`, `keep_back` с исходом
   «своё») и не пока висит вопрос: разошлось с подтверждённым (`acked`) или вырос счёт линка и прошёл срок
-  (`TRAFFIC_EVERY_S` × разброс; новый месяц — сразу); `keep_none` и итог `keep_back` — сразу;
+  (`TRAFFIC_EVERY_S` × разброс; новый месяц — сразу); `keep_none` и итог `keep_back` — сразу; ответ человека на
+  вопрос — сразу, если сервер в этой сессии уже ответил на привет (в том числе `keep_back`, повесившим вопрос), иначе —
+  после ответа в следующей;
 - `keep_ok` и `keep_none` снимают висящий вопрос (`closed(how=server)`); `keep_ok` пишет подтверждённый отпечаток;
 - `keep_back`: счёт линка того же устройства (`same`, `device`) — `month_merge`; блок совпал со своим — своё;
   тот же блок этой машины на чистой установке — применяется молча, итог `evt_backup_gateway_settings_returned
@@ -54,6 +60,7 @@
 """
 from __future__ import annotations
 
+import logging
 import random
 from typing import Callable, Final
 
@@ -62,20 +69,27 @@ from awgbot.agent.gw.cfg import api as cfg_api
 from awgbot.agent.gw.channel import api as channel_api
 from awgbot.agent.gw.host import api as host_api
 from awgbot.agent.gw.join import api as join_api
+from awgbot.agent.gw.keep import block
 from awgbot.agent.gw.keep import events as keep_events
 from awgbot.agent.gw.keep.api import Api
 from awgbot.agent.gw.keep.ctx import Ctx
 from awgbot.agent.gw.keep.ops import Keep
 from awgbot.agent.gw.keep.store import MODULE, Store
 from awgbot.agent.gw.sshaccess import api as ssh_api
+from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.kernel.sched import Job, OnDemand
-from awgbot.agent.kernel.wiring import Base, Built
+from awgbot.agent.kernel.wiring import Base, Built, Start
 from awgbot.agent.notify.mail import api as mail_api
 from awgbot.agent.settings import api as settings_api
+from awgbot.agent.wire.gwchan import keep
+from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Moment
+
+log = logging.getLogger("awgbot.agent.gw.keep")
 
 NAME: Final = MODULE
 SYNC_JOB: Final = "gw.keep.sync"
+BASE_START: Final = "gw.keep.base"
 WAKE: Final = ("health", "notify.mail", "gw.host", "gw.sshaccess", "gw.cfg")
 
 
@@ -91,7 +105,14 @@ def build(base: Base, *, host: host_api.Api, kept: settings_api.Api, ssh: ssh_ap
         ops.tick()
         return None
 
-    return Built[Api](NAME, Api, ops, jobs=(Job(SYNC_JOB, OnDemand(), sync, wake=WAKE),), once=keep_events.ONCE)
+    def base_note() -> None:
+        try:
+            block.note_base(ctx, keep.print_(block.collect(ctx)))
+        except (HostRefused, ApiError) as e:            # не собрался — мерило запишет первый привет или такт
+            log.info("шлюз: мерило копии настроек при старте не записано: %s", e)
+
+    return Built[Api](NAME, Api, ops, jobs=(Job(SYNC_JOB, OnDemand(), sync, wake=WAKE),),
+                      starts=(Start(BASE_START, base_note),), once=keep_events.ONCE)
 
 
 __all__ = ["NAME", "SYNC_JOB", "WAKE", "build"]

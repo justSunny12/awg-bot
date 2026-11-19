@@ -15,11 +15,11 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import Final, Literal
+from typing import Final, Literal, Mapping
 
 from awgbot.agent.gw.cfg import decide, reply, standing
 from awgbot.agent.gw.cfg.ctx import Ctx
-from awgbot.agent.gw.cfg.model import EMERGENCY_GAP_S, UPLINK_DEAD_S
+from awgbot.agent.gw.cfg.model import EMERGENCY_GAP_S, UPLINK_DEAD_S, DocNote
 from awgbot.agent.gw.cfg.reply import Outcome
 from awgbot.agent.gw.host.model import Recovered, UplinkPut
 from awgbot.agent.kernel.host import HostRefused
@@ -138,22 +138,22 @@ def _keys(ctx: Ctx, out: Outcome, want: UplinkConf) -> None:
 
 def _put(ctx: Ctx, out: Outcome, have: UplinkConf | None, want: UplinkConf, how: UplinkVerdict, mine: Print,
          server: Print) -> None:
+    """Молча (первый аплинк, аварийно). Не встал — ни по какой причине не «отвергнуто»: обвязка занята, пир ещё не
+    поднят, DNS, откат отложен — раздел ждёт как вопрос (заданный заново), исход — пояснением итога; аварийную
+    попытку повторит такт. Пауза аварийных попыток отсчитывается, только если транзакция шла."""
     same = same_device(have, want)
     try:
         put = ctx.host.uplink_put(want, fresh=how == "fresh")
-    except (HostRefused, ApiError) as e:
-        # обвязка занята или служба хоста не ответила — транзакция не начиналась: сервер повторит документ
-        log.info("шлюз: конфиг аплинка с сервера не поставлен — повтор документом: %s", e)
-        out.failed["uplink"] = reply.reason("busy")
-        out.retry = True
+    except ApiError as e:
+        log.info("шлюз: конфиг аплинка с сервера не поставлен — ждёт как вопрос: %s", e)
+        _wait(ctx, out, want, mine, server, "uplink_busy" if e.name == "busy" else "uplink_refused")
+        return
+    except HostRefused as e:
+        log.info("шлюз: конфиг аплинка с сервера не поставлен — ждёт как вопрос: %s", e)
+        _wait(ctx, out, want, mine, server, "uplink_refused", e.refusal.detail)
         return
     if how == "emergency":
         ctx.memory.emergency_at = ctx.monotonic()
-    if put.state == "revert_pending":
-        # откат отложен (его доведёт такт) — временный отказ: сервер повторит, вопрос не вешается
-        out.failed["uplink"] = reply.reason("busy", k=put.why)
-        out.retry = True
-        return
     if put.state == "applied":
         decide.release(ctx, "uplink", "server")
         out.ok("uplink", changed=how == "fresh")
@@ -162,9 +162,18 @@ def _put(ctx: Ctx, out: Outcome, have: UplinkConf | None, want: UplinkConf, how:
         else:
             _first_uplink(ctx)
         return
-    # не «отвергнуто»: временная причина (пир ещё не поднят, DNS) — раздел ждёт как вопрос, такт повторит
-    # аварийную попытку
-    out.note("uplink_failed", put.detail or put.back_detail)
+    _wait(ctx, out, want, mine, server, _NOT_UP[put.state],
+          put.detail if put.state in ("refused", "reverted") else put.back_detail or put.detail)
+
+
+_NOT_UP: Final[Mapping[str, DocNote]] = {"refused": "uplink_refused", "reverted": "uplink_reverted",
+                                         "revert_failed": "uplink_revert_failed",
+                                         "revert_pending": "uplink_revert_pending"}
+
+
+def _wait(ctx: Ctx, out: Outcome, want: UplinkConf, mine: Print, server: Print, code: DocNote,
+          detail: str = "") -> None:
+    out.note(code, detail)
     decide.hold(ctx, "uplink", decide.uplink_value(want), mine, server, out.gen, out.digest, force=True)
     out.wait["uplink"] = server
 

@@ -12,7 +12,7 @@ from awgbot.agent.channels.telegram.model import Adapter
 from awgbot.agent.wire.gwchan import doc, prints
 from awgbot.proto.errors import ApiError
 
-from ._make import APPLIED, NEW_BOT, OLD_BOT, SWITCHED, TOKEN, TOKEN2, document
+from ._make import APPLIED, NEW_BOT, OLD_BOT, SWITCHED, THIRD_BOT, TOKEN, TOKEN2, document, note_codes
 
 
 def _bot(token: str = TOKEN) -> doc.BotSec:
@@ -66,6 +66,37 @@ def test_a_token_telegram_refuses_fails_the_section_and_keeps_the_running_bot(ri
     assert rig.scene.calls("telegram.adapter_put") == [], "мёртвый токен поставлен поверх живого"
     assert ack is not None and ack.failed.get("bot") is not None and ack.failed["bot"].c == code, ack
     assert rig.scene.adapter.number == OLD_BOT
+
+
+def test_a_refused_token_is_told_by_the_running_bot_and_an_unreachable_one_is_only_repeated(rig):
+    """Токен не принят — итог документа с пояснением `bot_failed` (бот на прежнем токене жив и скажет); Telegram не
+    ответил — ни слова человеку, только повтор сервером."""
+    rig.scene.fail["telegram.probe"] = ApiError("failed", {"why": "token", "check": "refused"})
+    rig.send(document(bot=_bot()))
+    [ev] = rig.events.of(APPLIED)
+    assert note_codes(ev.fields) == ["bot_failed"], ev.fields
+    del rig.scene.fail["telegram.probe"]
+    rig.scene.fail["telegram.adapter_put"] = ApiError("failed", {"why": "token", "check": "unreachable"})
+    rig.send(document(gen=8, bot=_bot()))
+    assert len(rig.events.of(APPLIED)) == 1, rig.events.kinds()
+
+
+def test_a_token_whose_probe_names_another_bot_is_not_put(rig):
+    """Токен живой, но проба называет не тот номер, что в самом токене, — токен не принят, бот не тронут."""
+    rig.scene.probe_id = THIRD_BOT
+    ack = rig.send(document(bot=_bot()))
+    assert rig.scene.calls("telegram.adapter_put") == [], "токен поставлен, хотя проба назвала другого бота"
+    assert ack is not None and ack.failed.get("bot") is not None and ack.failed["bot"].c == "bot_refused", ack
+    assert not ack.retry and rig.events.of(SWITCHED) == []
+
+
+def test_a_token_of_a_wrong_shape_at_the_probe_is_refused_like_any_bad_token(rig):
+    """Проба отвергла токен по форме (`check: shape`) — тот же код, что и «Telegram не принял», без повтора: токен
+    сменит только новый документ."""
+    rig.scene.fail["telegram.probe"] = ApiError("failed", {"why": "token", "check": "shape"})
+    ack = rig.send(document(bot=_bot()))
+    assert rig.scene.calls("telegram.adapter_put") == []
+    assert ack is not None and ack.failed["bot"].c == "bot_refused" and not ack.retry, ack
 
 
 def test_without_a_bot_to_probe_the_token_is_put_unprobed(rig):

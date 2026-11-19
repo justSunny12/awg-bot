@@ -10,34 +10,36 @@
   `gw.host` (`reassert("keep_fw")`, `link`, `month_merge`), `gw.join.first_start`, `gw.ask`, `gw.channel`;
 - события `evt_backup_gateway_settings_returned{groups, at}`, `evt_backup_gateway_settings_not_returned{reason, os}`.
 
-Догадки (сборки `gw/keep/build.py` ещё нет — правится здесь):
-1. `build(base, *, settings, sshaccess, mail, cfg, gwhost, join, ask, channel[, spread]) -> Built[Api]`; соседу
-   `gw.sshaccess` стенд даёт и имя `gwssh`, разброс срока счёта линка — `spread(нижняя, верхняя)` (середина); сборке
-   отдаются только аргументы её подписи.
+Сборка — по докстроке `gw/keep/build.py` (договор сборки):
+1. `build(base, *, host, kept, ssh, mail, cfg, join, ask, channel[, jitter]) -> Built[Api]` (`kept` — `settings.Api`,
+   сосед SSH-доступа — `gw.sshaccess.Api`); стенд — `stand(..., neighbours=…)`; разброс срока счёта линка —
+   `jitter(0,6, 1,4)` (стенду — середина).
 2. Порты — `gw/keep/serves.py::Part(api)` и `serves.Asker(api)` над исполнителем модуля; обработчику слова отдаётся
-   тело, как его разобрал словарь стороны шлюза (`kinds.parse("server", …)`); «сессия» — `Part.opened(server)` …
-   `Part.closed()`; «сервер ответил на hello» — первое из `keep_ok`, `keep_none`, `keep_back` в этой сессии.
-3. Блок серверу — `channel.send("keep", тело)` либо `channel.queue("keep", тело)`: стенд принимает оба пути.
-4. «Чистая установка» на шлюзе: блок ни разу не уходил (`keep_new`) и человек не правил ни одного ключа
-   (`keep_fresh`): `settings.kept()` пуст (ключей в файлах нет), `gw.sshaccess.saved()` — без адресов и с выключенным
-   фильтром, ящика нет.
+   тело, как его разобрал словарь стороны шлюза (`kinds.parse("server", …)`); сессия — как её ведёт канал: поля
+   `Part.hello()`, `Part.opened(server)` … `Part.closed()`; «сервер ответил на hello» — первое из `keep_ok`,
+   `keep_none`, `keep_back` в этой сессии.
+3. Блок серверу — `channel.send("keep", тело)` (стенд принимает и `queue`).
+4. «Чистая установка», как в выпуске 4.2: отметка первого запуска есть (`gw.join.first_start`), блок ни разу не уходил
+   и не применялся (`keep_new`), и блок тот, что был при первом запуске (`keep_fresh`: мерило пишет шаг старта
+   `gw.keep.base` сразу за отметкой первого запуска; запасной путь — первый привет или такт). Стенд поднимает модуль
+   с отметкой первого запуска (`Rig(first_start=None)` — агент обновлён, а не поставлен) и исполняет шаги старта при
+   каждой сборке: правка человека в тесте идёт после старта.
 5. Значение настройки в `settings.Kept` — JSON-слово (`json.dumps`); в блоке — значение (`json.loads`).
-6. Правила SSH-доступа и ящик в блоке — форма `keep.Items.fw`/`.mail`; как `Saved` ложится в строки `fw`, решает
-   тело: тесты сверяют «туда и обратно» (блок, ушедший от `Saved` S, вернувшись, даёт `saved_put(S)`), а не строки.
-7. Перезапуск агента — новая сборка над той же базой (`Rig.restart`).
-8. Модуль собирается мимо `stand(...)` обвязки (`Rig._build`): слово `settings` у `stand` занято значениями
-   настроек, а сосед модуля по договору — `settings.Api`; сборка повторяет `stand` (схема ядра, строгий журнал,
-   ручной планировщик с порядком роли, сверка аргументов с подписью).
+6. Правила SSH-доступа и ящик в блоке — форма `keep.Items.fw`/`.mail`; тесты сверяют «туда и обратно» (блок, ушедший
+   от `Saved` S, вернувшись, даёт `saved_put(S)`), а не строки.
+7. Перезапуск агента — новая сборка над той же базой (`Rig.restart`), шаги старта — снова.
+8. Имя сервера-источника в вопросе — `gw.cfg.document().server_name`; фаза сопряжения — `gw.join.phase()` (в
+   сопряжении полей привета нет).
 """
 from __future__ import annotations
 
-import inspect
 import json
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
 from awgbot.agent.gw.ask import api as ask_api
 from awgbot.agent.gw.cfg import api as cfg_api
+from awgbot.agent.gw.cfg.model import Document
 from awgbot.agent.gw.channel import api as channel_api
 from awgbot.agent.gw.channel.model import Server, State
 from awgbot.agent.gw.host import api as gwhost_api
@@ -52,9 +54,9 @@ from awgbot.agent.notify.mail.model import Box, Draft
 from awgbot.agent.settings import api as settings_api
 from awgbot.agent.settings.model import Kept, KeptPut
 from awgbot.agent.wire.gwchan import keep, kinds
-from tests5.kit import FakeClock, Stand, fake
+from tests5.kit import FakeClock, Stand, fake, stand
 from tests5.kit.conf import DictConf
-from tests5.kit.db import kernel_db, module_def
+from tests5.kit.db import module_def
 from tests5.kit.events import EventLog
 from tests5.kit.sched import ManualSched
 from tests5.kit.stand import _order
@@ -68,6 +70,7 @@ WAKERS = ("health", "notify.mail", "gw.host", "gw.sshaccess", "gw.cfg")
 MAIL_PASSWORD = "DUMMY-keep-mail-secret-41"
 MAIL_PRINT = "0123456789abcdef"                  # памятка «оставить своё» почты
 AT = "2026-01-10T03:00:00+03:00"
+FIRST_START = "2026-01-09T12:00:00+03:00"
 MONTH = "2026-01"
 
 DEFAULT_SAVED = Saved(admin_extra=(), filter=False, allow=())
@@ -96,10 +99,10 @@ def items(conf: Mapping[str, object] | None = None, fw: Mapping[str, str] | None
 
 
 def back_body(it: keep.Items, *, why: str, traffic: keep.Traffic | None = None, at: str = AT,
-              other: bool | None = None) -> Mapping[str, Any]:
-    """Тело `keep_back`, как его разобрал словарь стороны шлюза."""
+              other: bool | None = None, frm: str = "") -> Mapping[str, Any]:
+    """Тело `keep_back`, как его разобрал словарь стороны шлюза; `frm` — поле `from` (не названо — как `at`)."""
     blk = keep.block(it, at=at, traffic=traffic)
-    raw: dict[str, Any] = {"t": "keep_back", "hash": blk["hash"], "at": at, "from": at, "items": blk["items"],
+    raw: dict[str, Any] = {"t": "keep_back", "hash": blk["hash"], "at": at, "from": frm or at, "items": blk["items"],
                            "why": why}
     if traffic is not None:
         raw["traffic"] = blk["traffic"]
@@ -123,8 +126,10 @@ class Scene:
         self.memo: dict[str, str] = {}
         self.month, self.rx, self.tx = MONTH, 1_000, 2_000
         self.reasserted: Reasserted = Reasserted(state="done")
-        self.first_start: str | None = None
+        self.first_start: str | None = FIRST_START      # отметка первого запуска (установщик); `None` — её нет
         self.kept_fail = ""                      # ключ, на котором `kept_put` откажет (записанное — назад)
+        self.phase: str | None = None             # фаза сопряжения (`gw.join.phase`); `None` — не в сопряжении
+        self.server_name = "srv-one"
         self.build_fakes()
 
     def _on(self, f: Any, who: str, op: str, fn: Callable[..., Any]) -> None:
@@ -154,12 +159,15 @@ class Scene:
         c = self.cfg = fake(cfg_api.Api)
         self._on(c, "cfg", "declined", lambda section: self.memo.get(section, ""))
         self._on(c, "cfg", "declined_put", self._declined_put)
+        c.answer_with("document", lambda: Document(gen=3, digest="0123456789abcdef", server_name=self.server_name,
+                                                   sections=(), at=None))
         h = self.gwhost = fake(gwhost_api.Api)
         h.answer_with("link", self._link)
         self._on(h, "gwhost", "month_merge", self._month_merge)
         self._on(h, "gwhost", "reassert", lambda why, throttled=False: self.reasserted)
         j = self.join = fake(join_api.Api)
         j.answer_with("first_start", lambda: self.first_start)
+        j.answer_with("phase", lambda: self.phase)
         a = self.ask = fake(ask_api.Api)
         self._on(a, "ask", "asked", lambda section: None)
         self._on(a, "ask", "closed", lambda section, how: None)
@@ -229,40 +237,34 @@ def _spread(lo: float, hi: float) -> float:
 class Rig:
     """Модуль `gw.keep` своей сборкой над `Scene`; часть канала и порт вопросов — его `serves`."""
 
-    def __init__(self, tmp_path: str | Path, *, clock: FakeClock | None = None) -> None:
+    def __init__(self, tmp_path: str | Path, *, clock: FakeClock | None = None,
+                 first_start: str | None = FIRST_START) -> None:
+        """`first_start` — отметка первого запуска к моменту старта агента (установщик); `None` — её нет (агент
+        обновлён, а не поставлен)."""
         self.tmp = Path(tmp_path)
         self.tmp.mkdir(parents=True, exist_ok=True)
         self.clock = clock or FakeClock()
         self.scene = Scene(self.clock)
+        self.scene.first_start = first_start
         self.st: Stand = self._build(fresh=True)
+        self.st.start()                                  # процесс поднят: шаги старта модуля
 
-    def _deps(self, build: Callable[..., Any]) -> dict[str, Any]:
+    def _deps(self) -> dict[str, Any]:
         s = self.scene
-        every = dict(settings=s.settings, sshaccess=s.gwssh, gwssh=s.gwssh, mail=s.mail, cfg=s.cfg, gwhost=s.gwhost,
-                     join=s.join, ask=s.ask, channel=s.channel, spread=_spread, monotonic=self.clock.monotonic)
-        params = inspect.signature(build).parameters
-        if any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()):
-            every.pop("gwssh")
-            return every
-        return {k: v for k, v in every.items() if k in params}
+        return {"host": s.gwhost, "kept": s.settings, "ssh": s.gwssh, "mail": s.mail, "cfg": s.cfg, "join": s.join,
+                "ask": s.ask, "channel": s.channel, "jitter": _spread}
 
     def _build(self, *, fresh: bool) -> Stand:
-        """Сборка мимо `stand(...)`: у `stand` своё слово `settings` (значения настроек), а сосед модуля тоже
-        `settings` (`settings.Api`) — их не развести; остальное — как у `stand` (схема ядра, строгий журнал событий,
-        ручной планировщик, сверка аргументов с подписью сборки)."""
+        """Свежая сборка — `stand(...)` (соседи словарём `neighbours`); перезапуск — та же сборка над той же базой
+        (схема уже стоит), память процесса заново."""
         from awgbot.agent.gw.keep import build as keep_build
-        deps = self._deps(keep_build.build)
-        try:
-            inspect.signature(keep_build.build).bind(object(), **deps)
-        except TypeError as e:
-            raise AssertionError(f"{MODULE}: аргументы стенда не по подписи build — {e}") from None
+        deps = self._deps()
+        if fresh:
+            return stand(keep_build.build, MODULE, self.tmp, role="gateway", clock=self.clock, neighbours=deps)
         definition = module_def(MODULE)
         conf = DictConf(tuple(getattr(definition.model, "SETTINGS", ())), {})
-        if fresh:
-            kernel = kernel_db(self.tmp / "agent.db", (definition,))
-        else:
-            kernel = Kernel(self.tmp / "agent.db")
-            kernel.rehook()
+        kernel = Kernel(self.tmp / "agent.db")
+        kernel.rehook()
         events = EventLog(MODULE, kernel=kernel, strict=True)
         sched = ManualSched(MODULE, role="gateway", order=_order("gateway"))
         actor: list[str | None] = [None]
@@ -279,6 +281,7 @@ class Rig:
 
     def restart(self) -> "Rig":
         self.st = self._build(fresh=False)
+        self.st.start()
         return self
 
     @property
@@ -299,7 +302,10 @@ class Rig:
 
     # ── сессия канала ────────────────────────────────────────────────────────
     def open(self) -> None:
-        self.part().opened(server())
+        """Новая сессия, как её ведёт канал: поля `hello` частей, затем первое подписанное слово сервера."""
+        p = self.part()
+        p.hello()
+        p.opened(server())
 
     def close(self) -> None:
         self.part().closed()
@@ -315,8 +321,9 @@ class Rig:
     def none(self) -> None:
         self.word("keep_none", {})
 
-    def back(self, it: keep.Items, *, why: str, traffic: keep.Traffic | None = None, at: str = AT) -> None:
-        self.part().words()["keep_back"](back_body(it, why=why, traffic=traffic, at=at))
+    def back(self, it: keep.Items, *, why: str, traffic: keep.Traffic | None = None, at: str = AT,
+             frm: str = "") -> None:
+        self.part().words()["keep_back"](back_body(it, why=why, traffic=traffic, at=at, frm=frm))
 
     def session(self, reply: str = "ok", hash_: str = "") -> None:
         """Новая сессия и ответ сервера на `hello`: `ok` с отпечатком либо `none`."""
@@ -348,6 +355,6 @@ class Rig:
         return [(q.section, q.server_print) for q in self.asker().pending()]
 
 
-__all__ = ["AT", "DEFAULT_SAVED", "JOB", "MAIL_PASSWORD", "MAIL_PRINT", "MONTH", "NOT_RETURNED", "OWN_CONF",
+__all__ = ["AT", "DEFAULT_SAVED", "FIRST_START", "JOB", "MAIL_PASSWORD", "MAIL_PRINT", "MONTH", "NOT_RETURNED", "OWN_CONF",
            "OWN_SAVED", "RETURNED", "Rig", "SRV_CONF", "Scene", "WAKERS", "back_body", "draft", "items", "mail_items",
            "server"]

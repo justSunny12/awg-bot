@@ -14,8 +14,8 @@ from awgbot.agent.gw.host.model import Recovered, UplinkPut
 from awgbot.agent.wire.gwchan import prints
 from awgbot.proto.errors import ApiError
 
-from ._make import (DEAD, EMERGENCY, MOVED_UPLINK, ROLLBACK_FAILED, ROLLED_BACK, UNKNOWN, Rig, document, refusal,
-                    uplink, uplink_fact)
+from ._make import (DEAD, EMERGENCY, MOVED_UPLINK, ROLLBACK_FAILED, ROLLED_BACK, UNKNOWN, Rig, document, note_codes,
+                    refusal, uplink, uplink_fact)
 
 
 # ── прерванная транзакция аплинка ────────────────────────────────────────────
@@ -168,6 +168,29 @@ def test_without_a_question_a_dead_uplink_changes_nothing(rig):
     rig.tick()
     rig.tick(seconds=UPLINK_DEAD_S * 2)
     assert rig.scene.writes() == [] and rig.events.kinds() == []
+
+
+def test_the_dead_window_runs_on_ticks_before_any_question_and_a_late_document_is_put_at_once(rig):
+    """Окно «аплинк мёртв» отсчитывают такты и без вопроса: финал переезда уронил аплинк, документ приехал через
+    десять минут наблюдаемой тишины — конфиг этого шлюза ставится сразу, без вопроса, с пояснением итога."""
+    rig.scene.up_fact = DEAD
+    rig.tick()
+    rig.tick(seconds=UPLINK_DEAD_S)
+    ack = rig.send(document(gen=4, uplink=MOVED_UPLINK))
+    assert len(rig.scene.calls("gwhost.uplink_put")) == 1, "мёртвый десять минут аплинк — вопрос вместо постановки"
+    assert rig.scene.asked() == [] and ack is not None and "uplink" in ack.applied, ack
+    [ev] = rig.events.of("evt_gateway_cfg_applied")
+    assert note_codes(ev.fields) == ["uplink_emergency_same"], ev.fields
+
+
+def test_a_document_inside_the_dead_window_asks_and_the_tick_finishes_it(rig):
+    """Окно ещё не набежало, когда приехал документ, — вопрос; такт по истечении окна ставит аварийно."""
+    rig.scene.up_fact = DEAD
+    rig.tick()
+    _asked(rig)
+    rig.tick(seconds=UPLINK_DEAD_S)
+    assert len(rig.scene.calls("gwhost.uplink_put")) == 1
+    assert rig.events.of(EMERGENCY)
 
 
 def test_a_question_kept_over_a_restart_is_still_finished_by_the_emergency_rule(rig):

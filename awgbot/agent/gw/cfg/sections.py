@@ -18,8 +18,8 @@ from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.notify.mail.model import Draft
 from awgbot.agent.wire import ident
 from awgbot.agent.wire.gwchan import prints
-from awgbot.agent.wire.gwchan.doc import (BotSec, EnvPut, LinkConf, MailSec, QuorumSection, ReserveSection,
-                                          SectionName)
+from awgbot.agent.wire.gwchan.doc import (ENV_KEYS, BotSec, EnvPut, LinkConf, MailSec, QuorumSection,
+                                          ReserveSection, SectionName)
 from awgbot.agent.gw.reserve.model import Put
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Port
@@ -29,7 +29,8 @@ log = logging.getLogger("awgbot.agent.gw.cfg")
 _RESERVE_NOTE: Final[Mapping[str, DocNote]] = {
     "up": "reserve_up", "reup": "reserve_reup", "removed": "reserve_removed", "link_failed": "reserve_link_failed",
     "probes_failed": "quorum_failed"}
-_QUORUM_NOTE: Final[Mapping[str, DocNote]] = {"link_failed": "quorum_failed", "probes_failed": "quorum_failed"}
+_QUORUM_NOTE: Final[Mapping[str, DocNote]] = {"up": "quorum_up", "removed": "quorum_removed",
+                                              "link_failed": "quorum_failed", "probes_failed": "quorum_failed"}
 
 
 # ── имя сервера ──────────────────────────────────────────────────────────────
@@ -67,7 +68,10 @@ def env_link(ctx: Ctx, out: Outcome, env: EnvPut, link: LinkConf | None) -> bool
         out.retry = True
         return False
     if got.state == "ok":
-        out.ok("env", changed=any(k != "link" for k in got.changed))
+        out.ok("env")
+        for key in ENV_KEYS:                             # человеку — какие строки юнита сменились, а не «env»
+            if key in got.changed:
+                out.mark(key.lower())
         if link is not None:
             out.ok("link", changed="link" in got.changed)
         return True
@@ -157,7 +161,15 @@ def bot(ctx: Ctx, out: Outcome, sec: BotSec, joining: bool) -> None:
     """Раздел `bot`: «без бота» — адаптер выключается; с токеном — тот же бот (отпечаток совпал) ничего не меняет,
     иначе проба токена и `adapter_put` (агент не перезапускается). Новый бот говорит о себе событием, кроме шлюза в
     сопряжении (новому шлюзу «бот на новом токене» ни к чему) и токена, о котором не известно, что он другой (бот
-    включили мимо документа, номер тот же)."""
+    включили мимо документа, номер тот же). Токен не встал по существу — пояснение итога `bot_failed`: бот на прежнем
+    токене может быть жив и скажет об этом; Telegram не ответил — только повтор сервером."""
+    _bot(ctx, out, sec, joining)
+    why = out.failed.get("bot")
+    if why is not None and why.c != "bot_unreachable":
+        out.note("bot_failed", why.d)
+
+
+def _bot(ctx: Ctx, out: Outcome, sec: BotSec, joining: bool) -> None:
     try:
         before = ctx.telegram.adapter()
     except (ApiError, HostRefused) as e:

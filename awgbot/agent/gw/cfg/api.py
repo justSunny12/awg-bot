@@ -11,11 +11,23 @@ Telegram у администратора ещё нет); принятый отв
 `failed{bound_elsewhere}`, вопрос остаётся. Пока вопрос висит, раздел уходит серверу в `cfg_ack.wait` (по нему сервер
 показывает «ждёт решения на шлюзе»).
 
+Временные отказы. Транзакция env + link не встала по временной причине (юнит ещё применяет, обвязка занята, служба
+хоста не ответила) — в ответе только этот отказ (`failed{env: busy | host}`) и `retry`, без события и без остальных
+разделов; отказ по существу — `failed` по `env` и по `link` (если прислан) без `retry`. Ключи признания аплинка при
+занятой обвязке — `failed{uplink: busy}` с `retry`, вопроса нет. Аплинк, который документ ставит молча (первый
+аплинк шлюза, подключённого командой, или аварийно), не встал — в том числе обвязка занята или откат отложен, —
+раздел ждёт как вопрос: пояснение итога (`uplink_busy`, `uplink_refused`, `uplink_reverted`, `uplink_revert_failed`,
+`uplink_revert_pending`), вопрос задаётся заново, серверу — `wait`. «Применить» человека не встало по существу —
+вопрос снят, серверу — `failed`, итог — отказом операции (события нет); обвязка занята — вопрос остаётся,
+`busy{why: applying}`.
+
 Модуль объявляет ядру (`gw/cfg/build.py` → `Built`): действие после доставки `gw.cfg.token_note_shown` (событие
 `evt_gateway_bot_token_switched` показано новым ботом: отметка прочь и `gw.ask.announce(again=True)`). Выпускает
 `evt_gateway_cfg_applied`, `evt_gateway_cfg_rejected`, `evt_gateway_bot_token_switched`,
 `evt_gateway_uplink_apply_failed`, `evt_gateway_uplink_emergency_applied`, `evt_gateway_uplink_rolled_back`,
-`evt_gateway_uplink_rollback_failed`.
+`evt_gateway_uplink_rollback_failed`. В `evt_gateway_cfg_applied.sections` — сменившиеся разделы по порядку документа,
+а вместо раздела `env` — сменившиеся строки юнита обвязки строчными именами ключей (`client_subnet`, `admin_ips`,
+`lan_mode`, `lan_subnets`, `resolver`, `peer_lan_nets`, `link_channel_port`).
 """
 from __future__ import annotations
 
@@ -37,7 +49,8 @@ class Api(Protocol):
     @read(time="script")
     @internal
     def prints(self) -> CfgPrints:
-        """Поле `cfg` снимка: поколение и отпечатки разделов по стоящему, только из локального. Зовёт `gw.mon`. Хост."""
+        """Поле `cfg` снимка: поколение и отпечатки разделов по стоящему, только из локального. Раздел, который не
+        прочитался (служба хоста не ответила), не называется — «не знаю», а не «нет». Зовёт `gw.mon`. Хост."""
 
     @read
     @internal
@@ -56,7 +69,9 @@ class Api(Protocol):
         """После такта монитора: вопросы, потерявшие смысл после ручной правки, — снять; прерванную транзакцию
         аплинка — назад (`gw.host.uplink_recover`); вопрос об аплинке висит, а аплинк мёртв `UPLINK_DEAD_S` и
         присланный конфиг сервер назвал конфигом этого шлюза — применить аварийно (не чаще `EMERGENCY_GAP_S`), ответ
-        серверу — в очередь. Итоги — событиями. Хост."""
+        серверу — в очередь. Окно «аплинк мёртв» (по `gw.host.uplink()` последнего такта) отсчитывается на каждом
+        такте, и пока вопроса нет: документ, пришедший после `UPLINK_DEAD_S` наблюдаемой тишины, ставит конфиг этого
+        шлюза аварийно сразу. Обвязка занята — молча, попытка — следующим тактом. Итоги — событиями. Хост."""
 
 
 _ALL: Final = frozenset({"document", "prints", "declined", "declined_put", "tick"})
