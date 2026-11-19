@@ -48,6 +48,9 @@ class Traffic:
     def release(self, slot: SlotId) -> None:
         self._api.release(slot)
 
+    def mark(self) -> int:
+        return _core(self._api).fwmark()
+
 
 class Policy:
     def __init__(self, routing: Api) -> None:

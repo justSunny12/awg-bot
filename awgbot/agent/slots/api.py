@@ -51,11 +51,15 @@ from awgbot.proto.types import Addr4, IfName, Max, Moment, Net4, WgKey
 class Traffic(Protocol):
     """Маршрутизация (`routing/serves.py`). `active` — какой слот сейчас несёт трафик (слово `role`);
     `release` — слот уходит (снятие, замена устройства): увести с него трафик и стереть своё; не увела —
-    отказ (`ApiError`), слот остаётся. Порт, а не `wake`: итог нужен до снятия линка."""
+    отказ (`ApiError`), слот остаётся. Порт, а не `wake`: итог нужен до снятия линка. `mark` — метка, которой
+    размечается трафик условной маршрутизации (`app.routing.fwmark`): слоты сверяют, что она не задевает биты
+    меток слотов (`1 << номер`), — иначе пакет к адресу в туннеле ушёл бы не в тот линк."""
 
     def active(self) -> SlotId | None: ...
 
     def release(self, slot: SlotId) -> None: ...
+
+    def mark(self) -> int: ...
 
 
 class Policy(Protocol):

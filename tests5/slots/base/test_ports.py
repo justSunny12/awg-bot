@@ -27,7 +27,7 @@ def _methods(proto: type) -> dict[str, list[str]]:
 
 
 @pytest.mark.parametrize("proto, want", [
-    (slots_api.Traffic, {"active": [], "release": ["slot"]}),
+    (slots_api.Traffic, {"active": [], "release": ["slot"], "mark": []}),
     (slots_api.Policy, {"put": ["route"]}),
     (slots_api.Filter, {"refresh": [], "enabled": []}),
     (slots_api.Releases, {"running": [], "in_flight": [], "for_join": []}),

@@ -125,7 +125,7 @@ def test_the_join_steps_are_the_variants_of_the_join_progress_event():
     ("DriftKind", {"env", "contract", "admin_missing", "admin_alien", "admin_gone"}),
     ("PeersOff", {"", "off", "transit", "few", "line"}),
     ("SmbBlock", {"", "resolver", "admin_dns", "filter"}),
-    ("SpaceProblem", {"format", "users", "links", "service"}),
+    ("SpaceProblem", {"format", "users", "links", "service", "mark"}),
 ])
 def test_closed_lists(alias, values):
     assert _values(getattr(m, alias)) == values, f"перечень {alias} изменился без решения"

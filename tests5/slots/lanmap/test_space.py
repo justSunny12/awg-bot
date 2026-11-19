@@ -95,6 +95,24 @@ def test_the_admin_resolver_inside_the_space_outside_its_service_16_turns_everyt
     assert w.slots.lan_twins() == []
 
 
+@pytest.mark.parametrize("mark", [1 << 4, (1 << 4) | 1, 1 << 29, 1 << 30])
+def test_a_routing_mark_over_a_slot_mark_turns_everything_off(w, mark):
+    """Как в 4.2.0: метка условной маршрутизации задевает бит метки слота (здесь — слота 4) или виртуального слота
+    (29, 30) — пакет к адресу в туннеле ушёл бы не в тот линк: адреса в туннеле выключены целиком, с причиной."""
+    w.up.set("traffic.mark", mark)
+    w.usable_slot(4, lan=["192.168.1.0/24"])
+    assert w.slots.lan_space() is None
+    assert w.slots.lan(4).space.problem == "mark"
+    assert w.slots.lan_twins() == []
+
+
+def test_a_routing_mark_off_the_slot_marks_is_fine(w):
+    """Бит слота, которого нет, свободен: метка 1 << 5 при слоте 4 адресам не мешает (проверка — по живым слотам)."""
+    w.up.set("traffic.mark", 1 << 5)
+    w.usable_slot(4, lan=["192.168.1.0/24"])
+    assert w.slots.lan_space() == SPACE and w.slots.lan(4).space.problem is None
+
+
 def test_the_admin_resolver_in_the_service_16_is_fine(w):
     w.low.admin_resolver = Admin(addr=Addr4("10.255.53.53"), installed=True, serving=True)
     w.usable_slot(1, lan=["192.168.1.0/24"])

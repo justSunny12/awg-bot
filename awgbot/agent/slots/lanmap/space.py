@@ -30,7 +30,8 @@ PRIVATE: Final = tuple(ipaddress.IPv4Network(n) for n in ("10.0.0.0/8", "172.16.
 SPACE_RANGES: Final = tuple(ipaddress.IPv4Network(n) for n in ("10.0.0.0/8", "172.16.0.0/12"))
 
 Net = ipaddress.IPv4Network
-Problem = Literal["format", "users", "links", "service"]
+Problem = Literal["format", "users", "links", "service", "mark"]
+VIRTUAL_SLOTS: Final = (29, 30)          # метки зондов пары серверов и запасной зоны — те же биты `1 << номер`
 
 
 def parse_space(raw: object) -> tuple[Net, bool]:
@@ -131,12 +132,24 @@ def problem(space: Net, fine: bool, users: Iterable[str], links: Iterable[str],
     return None
 
 
+def mark_clash(mark: int, slots: Iterable[int]) -> bool:
+    """Метка условной маршрутизации задевает бит метки слота (`1 << номер`; у слотов сверх таблицы адресов метки
+    нет) или виртуального слота: пакет к адресу в туннеле ушёл бы не в тот линк."""
+    bits = 0
+    for n in slots:
+        if 1 <= int(n) <= MAX_SLOTS:
+            bits |= 1 << int(n)
+    for n in VIRTUAL_SLOTS:
+        bits |= 1 << n
+    return bool(int(mark) & bits)
+
+
 def private(net: Net) -> bool:
     """В одном из трёх частных диапазонов (не `is_private`: тот считает частными и служебные 198.18/15,
     192.0.2/24 — публичным адресам в локальной сети не место, и документ шлюза их не примет)."""
     return any(net.subnet_of(p) for p in PRIVATE)
 
 
-__all__ = ["DEFAULT_SPACE", "MAX_SLOTS", "PRIVATE", "Problem", "SLOT_PREFIXLEN", "SPACE_RANGES", "in_space",
-           "net_of", "parse_space", "private", "problem", "service_net", "slot_prefix", "too_wide", "twin_clash",
-           "twin_net"]
+__all__ = ["DEFAULT_SPACE", "MAX_SLOTS", "PRIVATE", "Problem", "SLOT_PREFIXLEN", "SPACE_RANGES", "VIRTUAL_SLOTS",
+           "in_space", "mark_clash", "net_of", "parse_space", "private", "problem", "service_net", "slot_prefix",
+           "too_wide", "twin_clash", "twin_net"]

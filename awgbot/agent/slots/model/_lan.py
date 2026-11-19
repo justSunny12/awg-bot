@@ -32,7 +32,8 @@ class LanIssue:
     blocks_link: bool
 
 
-SpaceProblem = Literal["format", "users", "links", "service"]   # форма / подсеть пользователей / линки / служебные адреса
+# форма / подсеть пользователей / линки / служебные адреса / метка маршрутизации задевает биты меток слотов
+SpaceProblem = Literal["format", "users", "links", "service", "mark"]
 
 
 @dataclass(frozen=True)

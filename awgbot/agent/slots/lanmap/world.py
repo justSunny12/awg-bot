@@ -54,6 +54,15 @@ def _service_addrs(ctx: Ctx) -> list[str]:
     return out
 
 
+def _mark_clash(ctx: Ctx, slots: list[int]) -> bool:
+    """Метка условной маршрутизации задевает биты меток слотов; метку не узнать — проверка мимо."""
+    try:
+        return sp.mark_clash(ctx.traffic.get().mark(), slots)
+    except (ApiError, HostRefused) as e:
+        log.warning("slots: метка маршрутизации не прочитана: %s", e)
+        return False
+
+
 def world(ctx: Ctx) -> World:
     with ctx.store.snapshot():
         rows = tuple(ctx.store.rows.all())
@@ -64,6 +73,8 @@ def world(ctx: Ctx) -> World:
     space, fine = sp.parse_space(ctx.conf.get(LAN_SPACE))
     links = [str(c) for c in ctx.conf.get(LINK_CIDRS)] + [r.link_cidr for r in rows]
     problem = sp.problem(space, fine, users_nets(ctx), links, _service_addrs(ctx))
+    if problem is None and _mark_clash(ctx, [r.id for r in rows]):
+        problem = "mark"
     return World(rows=rows, space=space, problem=problem, transit=transit, bare=bare)
 
 
