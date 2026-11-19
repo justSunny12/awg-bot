@@ -1,0 +1,129 @@
+"""Обход прямого канала к Telegram через резерв: включается, когда аплинк молчит дольше `TG_STALE_S`, а линк к
+резерву свежий и раздел разрешает (`tg`); выключается двумя удачными пробами аплинка подряд или с уходом раздела;
+смена пути — сигналом `sig_gateway_tg_path{via}` (сессию Bot API пересоздаёт бот), уведомление — раз на эпизод.
+
+Цена ошибки: обход, не включившийся при мёртвом аплинке, — бот шлюза немой ровно тогда, когда он нужен; обход,
+не выключившийся, — Telegram навсегда через резерв; без сигнала бот держит сокеты старого пути и молчит.
+"""
+from __future__ import annotations
+
+from awgbot.agent.gw.reserve import model as m
+
+from . import _make as M
+
+VIA = "evt_gateway_tg_via_reserve"
+
+
+def _dead_uplink(rig, *, age: int = m.TG_STALE_S + 120, **kw) -> None:
+    rig.gw.reset("uplink").answer("uplink", M.uplink_fact(age=age, **kw))
+
+
+def _run(rig, seconds: int, step: int = m.TG_CHECK_S) -> None:
+    for _ in range(seconds // step):
+        rig.tick(step)
+
+
+def _tg_calls(rig) -> list[bool]:
+    return [a["on"] for a in rig.host.calls_of("link.gw_rsv_tg")]
+
+
+def _via(rig) -> list[object]:
+    return [s.fields["via"] for s in rig.events.signalled if s.name == "sig_gateway_tg_path"]
+
+
+def test_a_dead_uplink_with_a_live_reserve_link_switches_the_bypass_on(rig):
+    rig.put()
+    rig.tick()
+    _dead_uplink(rig)
+    _run(rig, 60)
+    via = rig.api.tgvia()
+    assert via.on is True and via.since is not None
+    assert _tg_calls(rig)[-1] is True, "метка сокетов Bot API — через линк к резерву"
+    assert _via(rig) == [True], "смена пути — одним сигналом боту"
+    told = rig.events.of(VIA)
+    assert len(told) == 1 and told[0].fields["server"] == M.NAME and told[0].fields["reserve"] == M.PEER
+
+
+def test_the_bypass_notice_and_signal_go_once_per_episode(rig):
+    rig.put()
+    rig.tick()
+    _dead_uplink(rig)
+    _run(rig, 600)
+    assert len(rig.events.of(VIA)) == 1 and _via(rig) == [True]
+
+
+def test_without_the_flag_of_the_section_there_is_no_bypass(rig):
+    rig.put(M.section(tg=False))
+    rig.tick()
+    _dead_uplink(rig)
+    _run(rig, 120)
+    assert rig.api.tgvia().on is False and True not in _tg_calls(rig) and rig.events.of(VIA) == []
+
+
+def test_a_live_uplink_keeps_the_direct_path(rig):
+    rig.put()
+    _run(rig, 300)
+    assert rig.api.tgvia().on is False and _via(rig) == []
+
+
+def test_a_dead_reserve_link_gives_no_bypass(rig):
+    rig.put()
+    rig.tick()
+    rig.scene.alive = False
+    _dead_uplink(rig)
+    _run(rig, 300)
+    assert rig.api.tgvia().on is False, "обход через молчащий резерв — бот немой и так"
+
+
+def test_two_good_uplink_probes_in_a_row_switch_the_bypass_off(rig):
+    rig.put()
+    rig.tick()
+    _dead_uplink(rig)
+    _run(rig, 60)
+    assert rig.api.tgvia().on is True
+    rig.net.uplink_answers = [True, True]
+    _run(rig, 300)
+    assert rig.api.tgvia().on is False
+    assert _tg_calls(rig)[-1] is False and _via(rig) == [True, False]
+
+
+def test_a_missed_probe_between_two_good_ones_keeps_the_bypass(rig):
+    rig.put()
+    rig.tick()
+    _dead_uplink(rig)
+    _run(rig, 60)
+    rig.net.uplink_answers = [True, False, True]
+    _run(rig, 200, step=5)
+    assert rig.api.tgvia().on is True, "две удачные пробы — подряд, пропуск сбивает счёт"
+
+
+def test_the_section_removed_switches_the_bypass_off_at_once(rig):
+    rig.put()
+    rig.tick()
+    _dead_uplink(rig)
+    _run(rig, 60)
+    rig.api.section_put(None)
+    assert _via(rig)[-1] is False, "раздел снят — путь бота обратно, сигналом"
+
+
+def test_the_uplink_endpoint_written_as_an_address_is_shown(rig):
+    rig.put()
+    rig.tick()
+    _dead_uplink(rig, endpoint="192.0.2.50", is_ip=True)
+    _run(rig, 60)
+    assert rig.api.tgvia().uplink_ip == "192.0.2.50"
+
+
+def test_the_bypass_marks_survive_a_new_document_and_a_restart(rig):
+    rig.put()
+    rig.tick()
+    _dead_uplink(rig)
+    _run(rig, 60)
+    since = rig.api.tgvia().since
+    rig.put(M.section(name="Alpha2"))
+    assert rig.api.tgvia().on is True and rig.api.tgvia().since == since
+    rig.restart()
+    assert rig.api.tgvia().on is True and rig.api.tgvia().since == since
+    _dead_uplink(rig)
+    _run(rig, 60)
+    assert rig.events.of(VIA) == [], "тот же эпизод после перезапуска сказан снова"
