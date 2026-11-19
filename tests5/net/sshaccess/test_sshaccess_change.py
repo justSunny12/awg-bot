@@ -135,3 +135,49 @@ def test_a_return_of_the_table_port_that_did_not_stand_keeps_the_refusal_of_sshd
         st.api.port_change(2222)
     assert (_why(e), e.value.data.get("how")) == (("failed", "sshd"), "check")
     assert scene.writes()[-1] == ("firewall.ssh_port_put", 22) and scene.table == 22
+
+
+def _wait_lost(scene: Scene, moved: bool):
+    """Ответ о задании смены порта не дошёл (служба хоста перезапущена посреди): sshd перейти успел или нет."""
+    def lost(id: str, seconds: int):
+        if moved:
+            scene.listening = (scene.journal_port(),)
+        raise scene.refusal("job.wait", "timeout")
+    scene.host.reset("job.wait").answer_with("job.wait", scene._logged("job.wait", lost))
+
+
+def test_a_lost_answer_with_sshd_already_on_the_new_port_keeps_the_table_there(tmp_path):
+    """Исход задания не известен, а sshd слушает новый порт — возврат таблицы закрыл бы вход снаружи: таблица
+    остаётся, смена состоялась."""
+    scene = Scene(table=22, listening=(22,))
+    st, _ = sshaccess_stand(tmp_path, scene)
+    _wait_lost(scene, moved=True)
+    assert st.api.port_change(2222) == 22
+    assert scene.writes() == [("firewall.ssh_port_put", 2222), ("host.sshd_port_put", 2222)]
+    assert scene.table == 2222
+
+
+@pytest.mark.parametrize("listening", [(22,), None], ids=["old", "unknown"])
+def test_a_lost_answer_with_sshd_not_on_the_new_port_returns_the_table(tmp_path, listening):
+    """sshd на прежнем порту либо узнать не удалось (служба хоста лежит — скорее всего ничего не менялось):
+    таблица к прежнему порту, отказ — как есть."""
+    scene = Scene(table=22, listening=(22,))
+    st, _ = sshaccess_stand(tmp_path, scene)
+    _wait_lost(scene, moved=False)
+    if listening is None:
+        scene.host.reset("host.sshd_listening").answer_with(
+            "host.sshd_listening", scene._logged("host.sshd_listening", _refuse_after(scene, 0)))
+    e = refused(st.api.port_change, 2222)
+    assert e.name == "unavailable"
+    assert scene.writes()[-1] == ("firewall.ssh_port_put", 22) and scene.table == 22
+
+
+def _refuse_after(scene: Scene, calls: int):
+    seen = [0]
+
+    def run():
+        seen[0] += 1
+        if seen[0] > calls:
+            raise scene.refusal("host.sshd_listening", "timeout")
+        return tuple(scene.listening or ())
+    return run

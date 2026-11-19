@@ -224,3 +224,14 @@ def test_a_hand_edit_of_the_list_places_the_table_by_the_reaction(tmp_path):
     st.conf.change("app.firewall.ssh_allow", ["192.0.2.10", "198.51.100.7"])
     react()
     assert nets(last_put(w).ssh_allow4) == nets(["192.0.2.10", "198.51.100.7"])
+
+
+def test_a_removal_with_the_filter_off_is_not_refused_by_the_table(tmp_path):
+    """Как в 4.2.0: при выключенном фильтре удаление записи из чата от службы хоста не зависит — запись убрана,
+    отказа нет (повтор ответил бы «такой нет»); таблицу доведёт сверка."""
+    st, w = fw_stand(tmp_path, settings=off("192.0.2.10", "198.51.100.7"))
+    w.scene.refuse("fw.host_put")
+    st.act_as(CHAT)
+    got = st.api.allow_remove(["198.51.100.7"])
+    assert got.allow == ["192.0.2.10"] and got.trial is None
+    assert st.api.filter().allow == ["192.0.2.10"]

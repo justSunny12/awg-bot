@@ -91,6 +91,12 @@ class SshAccess:
         try:
             ran, result = self._host.port_put(int(port))
         except HostRefused:
+            # исход задания не известен (оборван провод, служба хоста перезапущена посреди): sshd мог уже перейти —
+            # тогда возврат таблицы закрыл бы вход снаружи. Спросить, где он слушает; не узнать или не на новом —
+            # таблица к прежнему порту (расхождение, если оно есть, назовёт такт)
+            if self._moved(int(port)):
+                log.warning("sshd: ответа о смене порта нет, но sshd слушает %s — таблица остаётся на нём", int(port))
+                return old
             self._back(old)
             raise
         if ran.end == "ok":
@@ -100,6 +106,12 @@ class SshAccess:
         raise ApiError("failed", {"why": SSHD, "how": how,
                                   "path": None if result is None or result.path is None else str(result.path),
                                   "detail": sys_text(ran.text) if ran.text else ""})
+
+    def _moved(self, port: int) -> bool:
+        try:
+            return port in {int(p) for p in self._host.listening()}
+        except HostRefused:
+            return False
 
     def _back(self, old: Port) -> None:
         """sshd порт не принял — порт таблицы к прежнему. Настройка возвращается всегда (sshd на нём:

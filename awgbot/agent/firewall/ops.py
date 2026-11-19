@@ -163,7 +163,15 @@ class Firewall:
             trial = self._start(rest, term, by)
             return Removed(allow=rest, trial=trial)
         c.put(allow=rest)
-        self._put()
+        if on:
+            self._put()
+        else:
+            # фильтр выключен: таблица несёт только записи из туннеля; не встала — доставит сверка, отказа человеку
+            # нет (запись из настроек уже убрана, повтор ответил бы «такой нет»)
+            try:
+                self._put()
+            except (HostRefused, ApiError) as e:
+                log.warning("файервол: таблица по новому списку не поставлена (доставит сверка): %s", e)
         self._touch(moved=False)
         return Removed(allow=rest, trial=None)
 
