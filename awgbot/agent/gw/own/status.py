@@ -1,0 +1,117 @@
+"""status.py — свои списки в мониторе: состояние синхронизации и проверка группы `own` (видна в мониторе,
+уведомлений не шлёт).
+
+Порядок решений: помощник старого образца → поломка применения → правки ждут без связи → правки без ответа
+сервера дольше `STALE_SERVER_S` → правки ждут ответа → сервер не принял домены → сверено (или первый канон ещё не
+пришёл).
+"""
+from __future__ import annotations
+
+import logging
+from datetime import timedelta
+from typing import Final, get_args
+
+from awgbot.agent.gw.channel.model import Broken
+from awgbot.agent.gw.mon.model import Check, Note
+from awgbot.agent.gw.own import edits
+from awgbot.agent.gw.own.ctx import Ctx
+from awgbot.agent.gw.own.model import Own, Rejected, Sync
+from awgbot.agent.gw.own.store import BASE, ERROR, REJECTED, SEEN
+from awgbot.agent.kernel.host import HostRefused
+from awgbot.agent.wire.gwchan.ownlists import RejectWhy
+from awgbot.proto.errors import ApiError
+from awgbot.proto.types import sys_text
+
+log = logging.getLogger("awgbot.agent.gw.own")
+
+STALE_SERVER_S: Final = 600                      # правки без ответа сервера дольше — «обнови бот сервера»
+_BROKEN: Final[dict[str, Broken]] = {b: b for b in get_args(Broken)}
+_REJ: Final[dict[str, RejectWhy]] = {w: w for w in get_args(RejectWhy)}
+_SYNC: Final[dict[str, Sync]] = {w: w for w in get_args(Sync)}
+OFF: Final = Own(vpn=0, ru=0, active=False, sync="off", pending=0, broken="", detail="", rejected=())
+
+
+def _rejected(raw: list[object]) -> tuple[Rejected, ...]:
+    out: list[Rejected] = []
+    for r in raw:
+        if isinstance(r, list) and len(r) >= 2:
+            out.append(Rejected(domain=str(r[0])[:253], why=_REJ.get(str(r[1]), "unknown")))
+    return tuple(out)
+
+
+def own_rec(o: Own) -> dict[str, object]:
+    return {"vpn": o.vpn, "ru": o.ru, "active": o.active, "sync": o.sync, "pending": o.pending, "broken": o.broken,
+            "detail": o.detail, "rejected": [[r.domain, r.why] for r in o.rejected]}
+
+
+def own_of(raw: dict[str, object]) -> Own:
+    """Свои списки по последней сверке из записи `seen`; записи нет — синхронизация выключена."""
+    if not raw:
+        return OFF
+    sync = _SYNC.get(str(raw.get("sync") or ""), "off")
+    rej = raw.get("rejected")
+    return Own(vpn=_n(raw.get("vpn")), ru=_n(raw.get("ru")), active=raw.get("active") is True, sync=sync,
+               pending=_n(raw.get("pending")), broken=_BROKEN.get(str(raw.get("broken") or ""), ""),
+               detail=sys_text(str(raw.get("detail") or "")), rejected=_rejected(rej if isinstance(rej, list) else []))
+
+
+def _n(v: object) -> int:
+    return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else 0
+
+
+def status(ctx: Ctx) -> tuple[Own, tuple[Check, ...]]:
+    on = edits.lan_on(ctx)
+    if on is None:
+        return own_of(ctx.store.obj(SEEN)), (Check("own_lists", None, "own", note=Note("unread")),)
+    if not on:
+        return OFF, ()
+    try:
+        counts = ctx.host.counts()
+        vpn, ru, has_sync = int(counts.own_vpn), int(counts.own_ru), bool(counts.own_sync)
+    except HostRefused as e:
+        log.warning("свои списки: счётчики не прочитаны: %s", e)
+        vpn = ru = 0
+        has_sync = True                            # не узнать — не «старого образца»
+    p = edits.pending(ctx)
+    n = len(edits.events_of(p))
+    err = ctx.store.obj(ERROR)
+    rej = _rejected(ctx.store.arr(REJECTED))
+    synced = bool(ctx.store.obj(BASE))
+    try:
+        online = bool(ctx.channel.state().online)
+    except ApiError:
+        online = False
+    waited = timedelta(0)
+    sent_at = p.get("sent_at")
+    if isinstance(sent_at, str) and sent_at:
+        try:
+            waited = ctx.clock.now() - ctx.clock.parse(sent_at)
+        except ValueError:
+            waited = timedelta(0)
+    broken: Broken = _BROKEN.get(str(err.get("broken") or ""), "")
+    detail = sys_text(str(err.get("detail") or ""))
+    sync: Sync
+    if not has_sync:
+        sync, check = "old_script", Check("own_lists", None, "own", note=Note("old_script"))
+    elif err:
+        sync, check = "failed", Check("own_lists", False, "own",
+                                      note=Note("failed", names=(broken,) if broken else ()))
+    elif n and not online:
+        sync, check = "no_link", Check("own_lists", None, "own", note=Note("no_link", number=n))
+    elif n and waited > timedelta(seconds=STALE_SERVER_S):
+        sync, check = "stale_server", Check("own_lists", None, "own",
+                                            note=Note("stale_server", number=int(waited.total_seconds() // 60)))
+    elif n:
+        sync, check = "pending", Check("own_lists", None, "own", note=Note("pending", number=n))
+    elif rej:
+        sync, check = "rejected", Check("own_lists", None, "own",
+                                        note=Note("rejected", number=len(rej), names=(rej[0].domain[:64], rej[0].why)))
+    elif synced:
+        sync, check = "synced", Check("own_lists", True, "own", note=Note("synced"))
+    else:
+        sync, check = "first", Check("own_lists", True, "own", note=Note("first"))
+    own = Own(vpn=vpn, ru=ru, active=True, sync=sync, pending=n, broken=broken, detail=detail, rejected=rej)
+    return own, (check,)
+
+
+__all__ = ["OFF", "STALE_SERVER_S", "own_of", "own_rec", "status"]

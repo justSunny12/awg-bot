@@ -1,45 +1,62 @@
-"""ops.py — сервисы соседних сетей на шлюзе: обзор mDNS своей сети и записи SMB соседей.
+"""ops.py — исполнение договора gw.svc: SMB в туннеле по последнему такту, обзор своей сети, шаг такта монитора.
 
-Тела — функциями (`_peers`); здесь — исполнитель с прежними именами для
-прежнего слоя (ответы — прежние словари). Повтор после поломки и отложенное
-до перезапуска обвязки — общие со своими списками (`agent/gw/own/_nudge.py`).
+Шаг такта при открытой сессии: отложенные записи соседей (помощник появился) — применить и ответить серверу тем же
+отпечатком; поломку на шлюзе починили и канал говорит, что пора (`gw.channel.retry_due`), — свой список серверу
+заново: по нему сервер повторит записи соседей, если прошлый ответ был отказом.
 """
 from __future__ import annotations
 
-from typing import Any, Final
+import logging
+from typing import Final
 
-from awgbot.agent.gw.svc import _peers
-from awgbot.agent.gw.svc._ports import Check, Ports, Rec
-from awgbot.agent.kernel.clock import Clock
+from awgbot.agent.gw.mon.model import Check
+from awgbot.agent.gw.svc import peers, scan, status
+from awgbot.agent.gw.svc.ctx import Ctx
+from awgbot.agent.gw.svc.model import Smb
+from awgbot.agent.gw.svc.store import SEEN
+from awgbot.proto.errors import ApiError
 
-__all__ = ["Ports", "Svc"]
+log = logging.getLogger("awgbot.agent.gw.svc")
 
 
-class Svc:
-    def __init__(self, *, clock: Clock, ports: Ports) -> None:
-        self.clock: Final = clock
-        self.p: Final = ports
+class Services:
+    def __init__(self, ctx: Ctx) -> None:
+        self._ctx: Final = ctx
 
-    def services_active(self) -> bool:
-        return _peers.services_active(self)
+    def state(self) -> Smb | None:
+        return status.smb_of(self._ctx.store.obj(SEEN))
 
-    def services_local(self) -> list[Rec]:
-        return _peers.services_local(self)
+    def scan(self) -> bool:
+        changed = scan.scan(self._ctx)
+        if changed and self._online():
+            scan.push(self._ctx)
+        return changed
 
-    def services_scan(self) -> bool:
-        return _peers.services_scan(self)
+    def observe(self) -> tuple[Smb | None, tuple[Check, ...]]:
+        c = self._ctx
+        if self._online():
+            got = peers.retry(c)
+            if got is not None:
+                peers.answer(c, got)
+            else:
+                try:
+                    due = c.channel.retry_due("peer_svc")
+                except ApiError:
+                    due = False
+                if due:
+                    scan.push(c)
+        smb, checks = status.status(c)
+        if smb is not None:
+            with c.store.tx():
+                c.store.put(SEEN, status.smb_rec(smb))
+        return smb, checks
 
-    def services_peer(self) -> Rec:
-        return _peers.services_peer(self)
+    def _online(self) -> bool:
+        try:
+            return bool(self._ctx.channel.state().online)
+        except ApiError as e:
+            log.warning("шлюз: состояние канала не прочитано: %s", e)
+            return False
 
-    def services_applied_hash(self) -> str:
-        return _peers.services_applied_hash(self)
 
-    def apply_peer_services(self, digest: str, items: Any) -> Rec:
-        return _peers.apply_peer_services(self, digest, items)
-
-    def services_retry(self) -> Rec | None:
-        return _peers.services_retry(self)
-
-    def services_status(self) -> tuple[Rec, list[Check]]:
-        return _peers.services_status(self)
+__all__ = ["Services"]

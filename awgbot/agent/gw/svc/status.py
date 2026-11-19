@@ -1,0 +1,88 @@
+"""status.py — SMB в туннеле в мониторе: состояние и проверки группы `svc` (видны в мониторе, уведомлений не шлют —
+соседи, которых нет, не авария).
+
+Сначала демон: без него обвязка программу обзора не ставит, и совет про восстановление на шлюзе без NAS был бы
+пустым — avahi не запущен: функция выключена, строки в «🩺 Здоровье» нет (`off`). Демон есть, а программы обзора нет —
+сама не появится: проверка красная (в счёт проблем; группа мягкая — уведомлений нет).
+"""
+from __future__ import annotations
+
+from typing import Final, get_args
+
+from awgbot.agent.gw.channel.model import Broken
+from awgbot.agent.gw.mon.model import Check, CheckCode, Note
+from awgbot.agent.gw.svc.ctx import Ctx, rows
+from awgbot.agent.gw.svc.model import Smb
+from awgbot.agent.gw.svc.store import ERROR, LOCAL, PEER, SEEN
+from awgbot.agent.kernel.host import HostRefused
+from awgbot.proto.errors import ApiError
+from awgbot.proto.types import sys_text
+
+_BROKEN: Final[dict[str, Broken]] = {b: b for b in get_args(Broken)}
+AVAHI: Final = "avahi-daemon"
+BROWSE: Final = "avahi-browse"
+
+
+def _check(code: CheckCode, ok: bool | None, note: Note | None = None, *, off: bool = False) -> Check:
+    return Check(code, ok, "svc", off=off, note=note)
+
+
+def smb_rec(s: Smb) -> dict[str, object]:
+    return {"active": s.active, "own": list(s.own), "peer": list(s.peer), "ever": s.ever, "broken": s.broken,
+            "detail": s.detail}
+
+
+def smb_of(raw: dict[str, object]) -> Smb | None:
+    """SMB в туннеле по последнему такту; такта ещё не было — `None`."""
+    if not raw:
+        return None
+    own, peer = raw.get("own"), raw.get("peer")
+    return Smb(active=raw.get("active") is True,
+               own=tuple(str(x)[:63] for x in own) if isinstance(own, list) else (),
+               peer=tuple(str(x)[:63] for x in peer) if isinstance(peer, list) else (),
+               ever=raw.get("ever") is True, broken=_BROKEN.get(str(raw.get("broken") or ""), ""),
+               detail=sys_text(str(raw.get("detail") or "")))
+
+
+def status(ctx: Ctx) -> tuple[Smb | None, tuple[Check, ...]]:
+    try:
+        env = ctx.gwhost.env()
+    except (HostRefused, ApiError):
+        return smb_of(ctx.store.obj(SEEN)), (_check("smb_own", None, Note("unread")),)
+    active = bool(env.lan_subnets)
+    peer = ctx.store.obj(PEER)
+    items = rows(peer.get("items"))
+    err = ctx.store.obj(ERROR)
+    own = rows(ctx.store.arr(LOCAL))
+    smb = Smb(active=active, own=tuple(str(r.get("n") or "")[:63] for r in own),
+              peer=tuple(str(r.get("n") or "")[:63] for r in items),
+              ever=bool(peer) or not env.peer_lan_nets,   # подсетей соседей нет — ждать от сервера нечего
+              broken=_BROKEN.get(str(err.get("broken") or ""), ""), detail=sys_text(str(err.get("detail") or "")))
+    if not active:
+        return smb, ()
+    checks: list[Check] = []
+    try:
+        avahi = ctx.host.avahi().active
+        demon: bool | None = None if avahi == "" else avahi == "active"
+    except HostRefused:
+        demon = None
+    try:
+        ready: bool | None = ctx.host.browse_ready()
+    except HostRefused:
+        ready = None
+    if demon is False:
+        checks.append(_check("smb_own", None, Note("off", names=(AVAHI,)), off=True))
+    elif ready is False:
+        checks.append(_check("smb_own", False, Note("missing", names=(BROWSE,))))
+    elif ready is None:
+        checks.append(_check("smb_own", None, Note("unread")))
+    else:
+        checks.append(_check("smb_own", True, Note("count", number=len(own))))
+    if err:
+        checks.append(_check("smb_peers", False, Note("failed", names=(smb.broken,) if smb.broken else ())))
+    elif items:
+        checks.append(_check("smb_peers", True, Note("count", number=len(items))))
+    return smb, tuple(checks)
+
+
+__all__ = ["smb_of", "smb_rec", "status"]
