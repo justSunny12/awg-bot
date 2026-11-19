@@ -74,6 +74,14 @@ def test_secret_columns_are_emptied_and_trimmed_columns_get_the_registry_value(r
         "данные хоста не обрезаны значением реестра"
 
 
+def test_a_secret_column_without_a_registry_value_is_null_or_empty_when_it_must_not_be_null(seeded, tmp_path):
+    seeded.write("INSERT INTO toy_key(name, token, code) VALUES ('box', 'DUMMY-token', 'DUMMY-code')")
+    raw, _ = seeded.package.replica()
+    conn = M.replica_db(tmp_path, raw, "key.db")
+    assert rows(conn, "SELECT name, token, code FROM toy_key") == [("box", None, "")], \
+        "секрет без значения реестра не обнулён (NULL, у колонки NOT NULL — пустая строка)"
+
+
 def test_rows_outside_the_shared_ones_are_dropped(rep):
     assert rows(rep, "SELECT provider, subject FROM toy_rows") == [("telegram", "s1")], "в реплике строки не из `rows`"
 

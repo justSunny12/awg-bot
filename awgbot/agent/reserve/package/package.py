@@ -1,5 +1,5 @@
 """package.py — исполнитель `Package`: основа (сборка и отправка — `sender`, `make`) и сторона приёма (`receiver`)
-одним объектом; слова второй стороны — по виду, чтения — из состояния подпакета."""
+одним объектом; слова второй стороны — по виду, чтения — из состояния подпакета и каталога данных (`disk`)."""
 from __future__ import annotations
 
 from typing import Final
@@ -8,6 +8,7 @@ from awgbot.agent.kernel.state import State
 from awgbot.agent.reserve.fsm.table import Event
 from awgbot.agent.reserve.journal.store.model import SnapMarks
 from awgbot.agent.reserve.package import records
+from awgbot.agent.reserve.package.disk import Bases
 from awgbot.agent.reserve.package.make import Maker
 from awgbot.agent.reserve.package.model import PkgBuild, PkgBuilt, PkgIn, PkgSent, PkgTrouble
 from awgbot.agent.reserve.package.receiver import Receiver
@@ -18,15 +19,22 @@ from awgbot.proto.types import Moment
 
 
 class Package:
-    def __init__(self, *, sender: Sender, receiver: Receiver, maker: Maker, state: State) -> None:
+    def __init__(self, *, sender: Sender, receiver: Receiver, maker: Maker, state: State, bases: Bases) -> None:
         self._out: Final = sender
         self._in: Final = receiver
         self._maker: Final = maker
         self._state: Final = state
+        self._bases: Final = bases
 
     # ── основа ───────────────────────────────────────────────────────────────
     def mark(self) -> None:
         self._out.mark()
+
+    def snap_need(self, reset: bool) -> None:
+        self._out.snap_need(reset)
+
+    def in_flight(self) -> int | None:
+        return self._out.in_flight()
 
     def due(self) -> bool:
         return self._out.due()
@@ -65,8 +73,11 @@ class Package:
     def trouble(self) -> PkgTrouble | None:
         return self._out.trouble()
 
-    def replica(self, *, marks: bool = False) -> tuple[bytes, SnapMarks | None]:
-        return self._maker.replica(marks=marks)
+    def replica(self, *, marks: bool = False, base: int = 0) -> tuple[bytes, SnapMarks | None]:
+        return self._maker.replica(marks=marks, base=base, reset=self._out.reset_asked())
+
+    def base(self, gen: int) -> str | None:
+        return self._bases.get(gen)
 
     def in_drop(self) -> None:
         self._in.drop()

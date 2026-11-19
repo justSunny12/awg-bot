@@ -8,7 +8,10 @@
 Отвергнутый (`pkg_bad`, обрыв сессии на отправке) — повтор с отступом от `BATCH_S` удвоением до `RETRY_MAX_S`;
 отступ снимают подтверждение, новая сессия и `st` второй стороны, где её зона больше не занята. `st` второй стороны,
 называющее не подтверждённый пакет (или никакой), — отметка заново, один раз на `st`. Подтверждение снимает отметку
-правки, если правка была до сборки; поздняя правка уходит следующим пакетом.
+правки, если правка была до сборки; поздняя правка уходит следующим пакетом; любое `pkg_ok` снимает отправку в пути и
+отступ (ответ пришёл), подтверждением считается только своё. Просьба журнала о снимке со сбросом держится до
+подтверждения снимка, собранного после неё. Подтверждение пакета без журнала оставляет снимки слияния его поколения и
+прежнего подтверждённого, снимка журнала — ни одного.
 """
 from __future__ import annotations
 
@@ -18,7 +21,7 @@ import threading
 from typing import Final, Mapping
 
 from awgbot.agent.kernel.clock import Clock
-from awgbot.agent.kernel.conf import Files
+from awgbot.agent.kernel.conf import Conf
 from awgbot.agent.kernel.db import DATA, KERNEL, Commit, Kernel
 from awgbot.agent.kernel.state import State
 from awgbot.agent.reserve.fsm.engine import Engine
@@ -29,6 +32,7 @@ from awgbot.agent.reserve.journal.store.api import JournalStore
 from awgbot.agent.reserve.model import PKG_MIN
 from awgbot.agent.reserve.package import records
 from awgbot.agent.reserve.package.api import Session
+from awgbot.agent.reserve.package.disk import Bases
 from awgbot.agent.reserve.package.make import Maker
 from awgbot.agent.reserve.package.model import (BATCH_S, DONE, PKG_BAD, PKG_OK, RETRY_MAX_S, SENDING_STALE_S,
                                                 TIMER_JITTER, PkgAck, PkgBadBody, PkgBuild, PkgBuilt, PkgFailed,
@@ -56,7 +60,7 @@ def _fault_of(peer: str) -> PkgFault:
 
 class Sender:
     def __init__(self, *, maker: Maker, kernel: Kernel, engine: Engine, session: Session, journal: JournalStore,
-                 conf: Files, state: State, clock: Clock, mono: Mono, rnd: Rnd) -> None:
+                 conf: Conf, state: State, clock: Clock, mono: Mono, rnd: Rnd, bases: Bases) -> None:
         self._maker: Final = maker
         self._kernel: Final = kernel
         self._engine: Final = engine
@@ -67,10 +71,10 @@ class Sender:
         self._clock: Final = clock
         self._mono: Final = mono
         self._rnd: Final = rnd
+        self._bases: Final = bases
         self._lock: Final = threading.RLock()
         self._due_at: float | None = None             # последняя правка вне журнала
         self._built_mono: float | None = None         # когда собран пакет в пути: правки после — не в нём
-        self._timer_at: float | None = None           # плановый срок
         self._force_next = False                      # `due` сказал «по отметке правки»: собрать и без смены
         self._sending: tuple[int, float] | None = None
         self._blob: bytes | None = None
@@ -80,13 +84,36 @@ class Sender:
         self._bad_why: RecvFault | None = None
         self._bad_since: Moment | None = None
         self._trouble: PkgTrouble | None = None
-        self._capture = False                         # захват журнала: правку базы везёт журнал, не пакет
+        self._reset_at: float | None = None           # журнал просил снимок со сбросом
         self._st_at: str | None = None                # `st` второй стороны, по которому уже решали
-        self._session_since: str | None = None
+        self._session_since: str | None = None        # начало сессии, которую уже видели (до первой — нет)
+        # захват журнала: правку базы везёт журнал, не пакет (заново — каждым `due`)
+        self._capture = maker.capture()
+        # плановый срок взводится сборкой: первый плановый пакет — через срок от старта процесса
+        self._timer_at = mono() + self._timer_delay()
 
     # ── отметки ──────────────────────────────────────────────────────────────
     def mark(self) -> None:
         self._due_at = self._mono()
+
+    def snap_need(self, reset: bool) -> None:
+        now = self._mono()
+        self._due_at = now
+        if reset:
+            self._reset_at = now
+
+    def reset_asked(self) -> bool:
+        return self._reset_at is not None
+
+    def in_flight(self) -> int | None:
+        """Снимок журнала собирается или собран и ждёт ответа; без замка подпакета: журнал не ждёт сборки."""
+        building = self._maker.snapping
+        if building is not None:
+            return building
+        sending, built = self._sending, self._built
+        if sending is None or built is None or built.jrn is None or built.gen != sending[0]:
+            return None
+        return built.gen if self._mono() - sending[1] <= SENDING_STALE_S else None
 
     def committed(self, commit: Commit) -> None:
         """Подписчик коммита ядра: коммит данных без захвата журнала — отметка правки. Счётчики, откат и записи
@@ -97,14 +124,13 @@ class Sender:
             return
         self._due_at = self._mono()
 
+    def _timer_delay(self) -> float:
+        return jitter(max(1, int(self._conf.get(PKG_MIN))) * 60, TIMER_JITTER, self._rnd)
+
     def _timer_due(self) -> bool:
         now = self._mono()
-        delay = jitter(max(1, int(self._conf.get(PKG_MIN))) * 60, TIMER_JITTER, self._rnd)
-        if self._timer_at is None:
-            self._timer_at = now + delay
-            return False
         if now >= self._timer_at:
-            self._timer_at = now + delay
+            self._timer_at = now + self._timer_delay()
             return True
         return False
 
@@ -125,8 +151,9 @@ class Sender:
         """Реакции на новую сессию и новое `st` второй стороны — один раз на каждое."""
         since = str(sv.since or "")
         if since != self._session_since:
+            if self._session_since is not None:
+                self._retry_clear()                       # отступ отвергнутого — от прежней сессии
             self._session_since = since
-            self._retry_clear()                           # отступ отвергнутого — от прежней сессии
         at = str(sv.peer_st_at or "")
         peer = sv.peer_st
         if peer is None or at == self._st_at:
@@ -175,7 +202,7 @@ class Sender:
             force, self._force_next = force or self._force_next, False
             started = self._mono()
             try:
-                got = self._maker.make(force=force)
+                got = self._maker.make(force=force, reset=self._reset_at is not None)
             except PkgFailed as e:
                 self._fail(e.fault, e.detail)
                 raise
@@ -238,6 +265,7 @@ class Sender:
             snap_next = sent.snap_next
             if pend.marks is not None:
                 snap_next = str(self._clock.after(int(jitter(SNAP_DAY_S, TIMER_JITTER, self._rnd))))
+            prev = sent.ok.gen if sent.ok is not None else 0
             done = Sent(ok=dataclasses.replace(pend, at=str(self._clock.moment())), pending=None, snap_next=snap_next,
                         acts=sent.acts)
             with self._kernel.tx(immediate=True, owner=OWNER) as cur:
@@ -245,8 +273,14 @@ class Sender:
                 if pend.marks is not None:
                     self._engine.send("jrn_meta", Event("word:pkg_ok", SnapAck(marks=pend.marks)), cur=cur)
                 self._engine.send("out", Event(PKG_OK, PkgAck(gen=pend.gen, fp=pend.fp)), cur=cur)
-            if self._due_at is not None and self._built_mono is not None and self._due_at <= self._built_mono:
+            built = self._built_mono
+            if self._due_at is not None and built is not None and self._due_at <= built:
                 self._due_at = None                       # правка после сборки — в следующий пакет
+            if pend.marks is not None and pend.marks.reset and self._reset_at is not None and built is not None \
+                    and self._reset_at <= built:
+                self._reset_at = None                     # сброс уехал снимком, собранным после просьбы
+            # снимки слияния: без журнала — подтверждённого и прежнего поколения, при журнале не нужны
+            self._bases.keep(() if pend.marks is not None else {pend.gen, prev} - {0})
             log.info("резерв: пакет %d подтверждён", pend.gen)
 
     def bad_in(self, word: PkgBad) -> None:

@@ -176,3 +176,21 @@ def test_a_rejection_tells_the_out_machine_with_the_peer_code(a):
     trouble = a.package.trouble()
     assert trouble is not None and trouble.peer == "busy" and trouble.since is not None, \
         "экран не знает, почему второй сервер не принял пакет"
+
+
+def test_parts_that_do_not_make_bytes_are_parts(b):
+    """Части сложились, но текст не hex: «части не сложились» — `parts`, а не порча отпечатка."""
+    for i, blob in enumerate(("0g", "ab")):
+        b.package.word_in(Pkg(gen=3, fp="ab" * 32, i=i, n=2, blob=blob, mf=MF1, db_size=10))
+    assert b.answers() == [PkgBad(gen=3, code="parts")], "несложившиеся части не названы кодом parts"
+    assert b.package.received() is None
+
+
+def test_the_print_of_m_is_taken_in_any_case_and_anything_else_is_empty(a, b):
+    ship(a)
+    M.deliver(a, b, [replace(w, mf=MF1.upper()) for w in a.pkg_words()])
+    assert b.package.received().mf == MF1, "отпечаток `M` в верхнем регистре не принят"
+    a.package.mark()
+    ship(a)
+    M.deliver(a, b, [replace(w, mf="DUMMY-not-a-hex") for w in a.pkg_words()])
+    assert b.package.received().mf == "", "не отпечаток записан отпечатком `M`"

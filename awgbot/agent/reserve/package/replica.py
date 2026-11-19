@@ -12,8 +12,8 @@
 (`assert_clean`) — тот же цикл по готовым байтам: не так — `PkgFailed("parts")` (сборка не проходит молча).
 
 Отметки журнала (`marks`) читаются из той же копии до очистки: линия базы, эпоха, последний номер события и строки
-счётчиков (события и строки по эти номера в снимке учтены), месяц последнего сброса, метка «журнал гостя уже
-перенесён» строки автомата журнала.
+счётчиков (`JournalStore.copy_marks`: события и строки по эти номера в снимке учтены), месяц последнего сброса, метка
+«журнал гостя уже перенесён» строки автомата журнала.
 """
 from __future__ import annotations
 
@@ -27,10 +27,7 @@ from typing import Final, Mapping
 from awgbot.agent.kernel import schema as kschema
 from awgbot.agent.kernel import state as kstate
 from awgbot.agent.kernel.db import Kernel
-from awgbot.agent.reserve.fsm.table import Row
 from awgbot.agent.reserve.journal.store.api import JournalStore
-from awgbot.agent.reserve.journal.store.model import JrnMeta
-from awgbot.agent.reserve.journal.store.schema import COUNTS, EVENTS
 from awgbot.agent.reserve.package.model import PkgFailed
 from awgbot.agent.wire.pair.st import StMark
 from awgbot.proto.owners import Record, Registry
@@ -73,6 +70,13 @@ def _classes(rec: Record) -> tuple[str, dict[str, str]]:
     return str(jrn), {}
 
 
+def _marks(line: str, month: str, e: int, i: int, cs: int, data: object) -> CopyMarks:
+    """Отметки копии с меткой «журнал гостя уже перенесён» (`gj_moved` строки автомата журнала; нет — 0)."""
+    moved = getattr(data, "gj_moved", None)
+    return CopyMarks(line=line, e=e, i=i, cs=cs, month=month, moved_e=moved.e if isinstance(moved, StMark) else 0,
+                     moved_upto=moved.upto if isinstance(moved, StMark) else 0)
+
+
 def _replica(rec: Record) -> str:
     rep = rec.data.get("replica")
     return str(rep.get("pkg", "")) if isinstance(rep, Mapping) else str(rep or "")
@@ -113,9 +117,16 @@ class Replica:
                 got: CopyMarks | None = None
                 with copy.tx() as cur:
                     if marks:
+                        # отметки — до очистки: таблицы журнала и строка его автомата в копии ещё есть
+                        line = str(kstate.get(cur, kschema.DB_LINE) or "")
+                        month = str(kstate.get(cur, MONTH_KEY) or "")
                         meta = self._journal.meta(cur)
-                        row = None if meta.absent else self._journal.load(cur, "jrn_meta")
-                        got = self._marks(cur, meta, row)
+                        if meta.absent:
+                            got = CopyMarks(line=line, e=0, i=0, cs=0, month=month)
+                        else:
+                            row = self._journal.load(cur, "jrn_meta")
+                            i, cs = self._journal.copy_marks(cur)
+                            got = _marks(line, month, int(meta.epoch), i, cs, row.data if row is not None else None)
                     self._strip(cur)
                 con.execute("VACUUM")
             except PkgFailed:
@@ -127,19 +138,6 @@ class Replica:
             return path.read_bytes(), got
         finally:
             shutil.rmtree(folder, ignore_errors=True)
-
-    @staticmethod
-    def _marks(con: Con, meta: JrnMeta, row: Row | None) -> CopyMarks:
-        if meta.absent:
-            return CopyMarks(line=str(kstate.get(con, kschema.DB_LINE) or ""), e=0, i=0, cs=0,
-                             month=str(kstate.get(con, MONTH_KEY) or ""))
-        moved = getattr(row.data, "gj_moved", None) if row is not None else None
-        seq = {str(r[0]): int(r[1]) for r in con.execute(
-            "SELECT name, seq FROM sqlite_sequence WHERE name IN (?, ?)", (EVENTS, COUNTS))}
-        return CopyMarks(line=str(kstate.get(con, kschema.DB_LINE) or ""), e=int(meta.epoch), i=seq.get(EVENTS, 0),
-                         cs=seq.get(COUNTS, 0), month=str(kstate.get(con, MONTH_KEY) or ""),
-                         moved_e=moved.e if isinstance(moved, StMark) else 0,
-                         moved_upto=moved.upto if isinstance(moved, StMark) else 0)
 
     def _strip(self, con: Con) -> None:
         for table in _tables(con):

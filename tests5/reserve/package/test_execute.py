@@ -64,8 +64,19 @@ def test_a_repeat_of_the_same_key_after_a_restart_gives_the_same_outcome(a):
 
 def test_a_new_key_with_force_builds_a_new_generation_even_when_nothing_changed(a):
     one = gone(a, a.package.execute(PkgBuild(episode=EPISODE), KEY1))
+    a.package.word_in(PkgOk(gen=one.gen, fp=one.fp))
     two = gone(a, a.package.execute(PkgBuild(episode=EPISODE, force=True), KEY2))
     assert two.gen > one.gen and two.unchanged is False, "без журнала `force` не собрал свежий пакет"
+
+
+def test_with_a_package_in_flight_the_action_names_it_and_builds_nothing(a):
+    """Шаг `pkg` ждёт ответа на пакет в пути, а не собирает второй: два пакета подряд — поколение, которого ждёт шаг,
+    не совпало бы с подтверждённым."""
+    one = gone(a, a.package.execute(PkgBuild(episode=EPISODE), KEY1))
+    said = len(a.said)
+    two = gone(a, a.package.execute(PkgBuild(episode=EPISODE, force=True), KEY2))
+    assert (two.gen, two.fp, two.unchanged) == (one.gen, one.fp, False), "при пакете в пути собран новый"
+    assert len(a.said) == said, "при пакете в пути что-то ушло второй стороне"
 
 
 def test_with_the_journal_and_nothing_changed_outside_the_base_the_confirmed_one_stays(aj):
@@ -82,7 +93,7 @@ def test_with_the_journal_and_nothing_changed_outside_the_base_the_confirmed_one
 def test_without_a_session_the_outcome_is_a_local_failure_and_a_repeat_keeps_it(a):
     a.up = False
     first = a.package.execute(PkgBuild(episode=EPISODE), KEY1)
-    bad(first)
+    assert bad(first).fault == "other", "пакет не ушёл без сессии, а код не `other`"
     assert a.pkg_words() == []
     a.up = True
     assert a.package.execute(PkgBuild(episode=EPISODE), KEY1) == first, "повтор ключа дал другой исход"
@@ -91,7 +102,8 @@ def test_without_a_session_the_outcome_is_a_local_failure_and_a_repeat_keeps_it(
 
 def test_without_keys_the_outcome_is_a_local_failure(tmp_path):
     rig = M.make(tmp_path, keys=False)
-    bad(rig.package.execute(PkgBuild(episode=EPISODE), KEY1))
+    assert bad(rig.package.execute(PkgBuild(episode=EPISODE), KEY1)).fault == "seal", \
+        "ключей пары нет, а код не `seal`"
     assert rig.pkg_words() == []
 
 

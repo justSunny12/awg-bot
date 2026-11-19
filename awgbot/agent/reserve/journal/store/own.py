@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+import sqlite3
 from typing import Final, get_args
 
 from awgbot.agent.reserve.journal.store import moments
@@ -40,6 +41,16 @@ class OwnPart:
     def first_i(self) -> Num:
         got = self._ctx.kernel.conn().execute(f"SELECT MIN(i) FROM {EVENTS}").fetchone()
         return int(got[0]) if got is not None and got[0] is not None else 0
+
+    @staticmethod
+    def copy_marks(cur: sqlite3.Cursor) -> tuple[Num, Num]:
+        # номера выданные, а не наибольшие в таблицах: подтверждённые события и строки уже удалены
+        if cur.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sqlite_sequence'").fetchone() \
+                is None:
+            return 0, 0
+        seq = {str(r[0]): int(r[1]) for r in cur.execute(
+            "SELECT name, seq FROM sqlite_sequence WHERE name IN (?, ?)", (EVENTS, COUNTS))}
+        return seq.get(EVENTS, 0), seq.get(COUNTS, 0)
 
     def bump(self, upto: Num) -> None:
         with self._ctx.tx() as cur:

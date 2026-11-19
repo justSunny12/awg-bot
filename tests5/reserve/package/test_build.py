@@ -10,15 +10,19 @@
 """
 from __future__ import annotations
 
+import json
 import os
+from dataclasses import replace
 
 import pytest
 
+from awgbot.agent.reserve.package import ports
 from awgbot.agent.reserve.package.model import MAX_SIZE, PkgBuilt, PkgFailed
 from awgbot.agent.wire.pair.pkg import vpn_decode
 from awgbot.agent.wire.pair.words import CHUNK_BYTES
+from tests5.kit import fake
 from tests5.reserve.package import _make as M
-from tests5.reserve.package._make import DNS, DNS_TOKEN, K1, M1, MF1, SECRET_COL, UI1, UI2
+from tests5.reserve.package._make import BOT_TOKEN, DNS, DNS_TOKEN, K1, M1, MF1, SECRET_COL, UI1, UI2
 
 
 def shipped(rig: M.Rig) -> tuple[PkgBuilt, bytes]:
@@ -182,3 +186,88 @@ def test_with_the_journal_it_is_on_disk_before_anything_read_leaves(aj):
     first = order.index("journal.durable")
     assert first < order.index("session.say:pkg"), "часть пакета ушла раньше, чем журнал лёг на диск"
     assert first < order.index("telegram.ui_export:menus"), "часть `ui` собрана раньше `durable()`"
+
+
+# ── поля зоны, списки, токен бота ────────────────────────────────────────────
+
+def test_the_zone_resolvers_are_the_users_one_the_twins_one_and_the_admin_one(a):
+    a.moving = "198.51.100.129"
+    a.upstreams = ["203.0.113.53", "203.0.113.54"]
+    _built, blob = shipped(a)
+    vpn = vpn_decode(M.seal().open_parts(blob, K1)["vpn"])
+    assert list(vpn.dns) == ["198.51.100.1", "198.51.100.129", str(M.RESOLVER.addr)], \
+        "DNS зоны — не адрес интерфейса, резолвер двойников и резолвер администратора"
+    assert list(vpn.upstreams) == a.upstreams, "вышестоящие DNS резолвера не доехали до зоны"
+
+
+def test_without_twins_and_without_an_admin_resolver_the_zone_has_only_the_users_one(a):
+    a.resolver.reset("admin").answer("admin", replace(M.RESOLVER, installed=False))
+    _built, blob = shipped(a)
+    assert list(vpn_decode(M.seal().open_parts(blob, K1)["vpn"]).dns) == ["198.51.100.1"]
+
+
+def test_the_lists_cache_rides_the_package(a):
+    a.lists = {"ru": ["198.51.100.0/24", "203.0.113.0/24"], "user": ["example.org"]}
+    _built, blob = shipped(a)
+    assert M.seal().open_parts(blob, K1)["lists"] == a.lists
+
+
+def test_the_bot_token_rides_only_under_k_and_without_a_bot_there_is_none(a):
+    _built, blob = shipped(a)
+    assert BOT_TOKEN in json.dumps(M.seal().open_parts(blob, K1)["conf.bot"]), "токен бота не доехал до гостя"
+    assert BOT_TOKEN.encode() not in blob, "токен бота лежит в пакете открытым"
+    a.bot_token = None
+    _built, blob = shipped(a)
+    assert BOT_TOKEN not in json.dumps(M.seal().open_parts(blob, K1)["conf.bot"]), "бота нет, а токен в пакете"
+
+
+@pytest.mark.parametrize("who, op", [("routing", "lists_export"), ("resolver", "upstreams"),
+                                     ("token", "bot_token"), ("devices", "admin_addresses")])
+def test_a_neighbour_that_cannot_tell_its_part_fails_the_build_with_parts(a, who, op):
+    getattr(a, who).reset(op).refuse(op, "unavailable", {"via": "core", "op": "DUMMY", "code": "failed",
+                                                         "why": "DUMMY"})
+    with pytest.raises(PkgFailed) as e:
+        a.package.build(force=True)
+    assert e.value.fault == "parts", f"отказ соседа `{who}.{op}` назван {e.value.fault}"
+    a.package.send()
+    assert a.pkg_words() == [], "пакет без части ушёл второй стороне"
+
+
+# ── части настроек по белому списку ──────────────────────────────────────────
+
+SETTINGS = {
+    "agent/subscription.yaml": {"subscription.price": 100, "subscription.cert": "/etc/DUMMY.pem"},
+    "agent/network.yaml": {"app.network.server_host": "vpn.example.org", "app.network.subnet_prefix": "198.51.100",
+                           "app.network.conf_dir": "/etc/DUMMY", "app.client_config.dns1": "198.51.100.1"},
+    "agent/reserve.yaml": {"reserve.quorum": {"probe_seconds": 20, "port": 7777}, "reserve.pkg_minutes": 30},
+}
+
+
+def with_settings(rig: M.Rig, broken: dict[str, str]) -> dict[str, object]:
+    rig.settings = fake(ports.ConfFiles)
+    rig.settings.answer("files", SETTINGS)
+    rig.settings.answer("broken", broken)
+    rig.rebuild()
+    _built, blob = shipped(rig)
+    return dict(M.seal().open_parts(blob, K1))
+
+
+def test_settings_ride_by_the_whitelist_without_paths_and_host_sections(a):
+    parts = with_settings(a, {})
+    agent = parts["conf.agent"]
+    assert agent["agent/subscription.yaml"] == {"price": 100}, "файл бизнес-правил не доехал или доехал с путём"
+    assert agent["agent/network.yaml"] == {"client_config": {"dns1": "198.51.100.1"}}, \
+        "в настройках гостя раздел хоста или путь"
+    guest = parts["app_guest"]
+    assert guest["agent/network.yaml"] == {"network": {"server_host": "vpn.example.org",
+                                                       "subnet_prefix": "198.51.100"}}, \
+        "ключи хоста, без которых гость не соберёт конфиги, не доехали (или с путём)"
+    quorum = guest["agent/reserve.yaml"]["quorum"]
+    assert (quorum["probe_seconds"], quorum["port"]) == (20, 7777), "цифры кворума основы не доехали до гостя"
+
+
+def test_a_broken_host_settings_file_sends_no_host_keys_at_all(a):
+    """Файл с ключами хоста не разобрался — гость берёт умолчания, а не половину ключей основы."""
+    parts = with_settings(a, {"agent/network.yaml": "DUMMY"})
+    assert parts["app_guest"] == {}, "файл ключей хоста не разобрался, а ключи хоста и цифры кворума в пакете"
+    assert "agent/network.yaml" not in parts["conf.agent"]

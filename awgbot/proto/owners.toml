@@ -989,6 +989,12 @@ reads = ["core.zone"]
 owner = "agent.reserve.journal"
 reads = ["core.zone"]
 
+# снимки слияния возврата (реплика, с которой стартует гость основы при переезде без журнала; 0600) — в копию и
+# реплику не идут: копия, восстановленная без них, сливает возврат без удалений; путь слиянию даёт `Package.base`
+[file."/var/lib/awg-bot/reserve/out/base-*.db"]
+owner = "agent.reserve.package"
+reads = ["agent.backups"]
+
 # ── особые классы слушателя агента ──────────────────────────────────────────
 [op."reserve.open_step"]
 owner = "agent.reserve"

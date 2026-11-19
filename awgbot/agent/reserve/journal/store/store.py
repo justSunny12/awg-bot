@@ -102,6 +102,9 @@ class Store:
     def first_i(self) -> Num:
         return self.own_part.first_i()
 
+    def copy_marks(self, cur: sqlite3.Cursor) -> tuple[Num, Num]:
+        return self.own_part.copy_marks(cur)
+
     def bump(self, upto: Num) -> None:
         self.own_part.bump(upto)
 

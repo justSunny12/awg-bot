@@ -5,16 +5,15 @@
 отпечатком слова (ключей не нужно), пакет — в `reserve/guest.pkg` атомарно (временный файл рядом, fsync, подмена,
 fsync каталога; права 0600, каталог 0700): это опора приёма после смерти основы, её читает процесс открытия.
 Отметка (поколение, отпечаток, размер, момент, поколение и отпечаток `M`, конверт DNS, размер её базы) — в
-состоянии; пакет нового поколения ключей заменяет прежний. При журнале учтённое снимком снимается из хранилища её
-журнала (новая линия или сброс — хранилище заново), подпакету журнала — событие `word:pkg`. Пока у меня её гость —
-`pkg_bad{busy}`: новый пакет сбил бы поколение возврата.
+состоянии; пакет нового поколения ключей заменяет прежний. Хранилище её журнала подпакет не чистит: журналу —
+событие `word:pkg` (`KeepSnap`: учтённое снимком; новая линия, первый снимок или её сброс — `reset`; пакет без журнала
+после снимка — пустая линия и `reset`). Пока у меня её гость — `pkg_bad{busy}`: новый пакет сбил бы поколение
+возврата. Снятие пакета (`drop`: удаление пары, конец приёма) — и хранилище её журнала.
 """
 from __future__ import annotations
 
 import logging
-import os
 import re
-import tempfile
 import threading
 from pathlib import Path
 from typing import Final
@@ -27,6 +26,7 @@ from awgbot.agent.reserve.fsm.views import InView, SessionView
 from awgbot.agent.reserve.journal.model import KeepSnap
 from awgbot.agent.reserve.journal.store.api import JournalStore
 from awgbot.agent.reserve.package import records
+from awgbot.agent.reserve.package.disk import write_atomic
 from awgbot.agent.reserve.package.api import Session
 from awgbot.agent.reserve.package.model import MAX_DB, MAX_SIZE, RECORD, PkgFailed, PkgIn, RecvFault
 from awgbot.agent.reserve.package.records import InRec
@@ -45,28 +45,10 @@ _RECV: Final[dict[str, RecvFault]] = {"parts": "parts", "size": "size", "print":
                                       "store": "store", "seal": "format", "other": "other"}
 
 
-def write_atomic(path: Path, data: bytes) -> None:
-    """Файл целиком или прежний: временный рядом (0600), fsync, подмена, fsync каталога."""
-    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}.")
-    try:
-        with os.fdopen(fd, "wb") as f:
-            f.write(data)
-            f.flush()
-            os.fsync(f.fileno())
-        os.chmod(tmp, 0o600)
-        os.replace(tmp, path)
-    except BaseException:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
-    dfd = os.open(str(path.parent), os.O_RDONLY)
-    try:
-        os.fsync(dfd)
-    finally:
-        os.close(dfd)
+def _mprint(v: str) -> str:
+    """Отпечаток `M` из слова: 16 знаков hex (регистр не важен) — он, иначе пусто (сверка ящиков — по номеру)."""
+    s = str(v or "").lower()
+    return s if _MF.fullmatch(s) else ""
 
 
 class Receiver:
@@ -125,7 +107,7 @@ class Receiver:
         try:
             write_atomic(self._path, blob)               # пакет — опора переезда после смерти основы: на диск
             records.save_in(self._state, InRec(gen=gen, fp=fp, size=len(blob), at=str(at), m_gen=m_gen,
-                                               mf=w.mf if _MF.fullmatch(w.mf) else "", has_dns=has_dns,
+                                               mf=_mprint(w.mf), has_dns=has_dns,
                                                db_size=w.db_size if 0 <= w.db_size <= MAX_DB else 0, jrn=w.jrn))
             self._keep(w, prev, at)
         except OSError as e:
@@ -135,20 +117,18 @@ class Receiver:
         return None
 
     def _keep(self, w: Pkg, prev: InRec | None, at: Moment) -> None:
-        """Хранилище журнала второй стороны по отметкам снимка: учтённое — прочь; без журнала — хранилище прочь."""
-        seg = self._journal.segments()
+        """Хранилищу журнала второй стороны — событие журналу: учтённое снимком и сброс; основа ушла без журнала —
+        хранилище не нужно. Чистит хранилище журнал (там же и его отметка принятого)."""
         jrn = w.jrn
         if jrn is None:
-            if prev is not None and prev.jrn is not None:
-                seg.wipe()                                # основа ушла без журнала — журнал не нужен
-            return
-        if prev is None or prev.jrn is None or prev.jrn.line != jrn.line or jrn.reset:
-            seg.wipe()
-        seg.drop_events_upto(jrn.i)
-        seg.drop_counts_upto("a", jrn.cb)
+            if prev is None or prev.jrn is None:
+                return                                    # журнала не было и нет
+            keep = KeepSnap(line="", e=0, snap_i=0, cb=0, at=at, reset=True)
+        else:
+            fresh = prev is None or prev.jrn is None or prev.jrn.line != jrn.line or jrn.reset
+            keep = KeepSnap(line=jrn.line, e=jrn.e, snap_i=jrn.i, cb=jrn.cb, at=at, reset=fresh)
         try:
-            self._engine.send("jrn_meta", Event("word:pkg", KeepSnap(line=jrn.line, e=jrn.e, snap_i=jrn.i, cb=jrn.cb,
-                                                                     at=at)))
+            self._engine.send("jrn_meta", Event("word:pkg", keep))
         except Exception as e:                            # noqa: BLE001 — пакет на диске: ответ второй стороне важнее
             log.warning("резерв: снимок принят, журналу не сказано: %s", type(e).__name__)
 
@@ -187,4 +167,4 @@ class Receiver:
                 log.info("резерв: журнал второй стороны не снят: %s", type(e).__name__)
 
 
-__all__ = ["FILE", "FOLDER", "NOT_HOSTING", "Receiver", "write_atomic"]
+__all__ = ["FILE", "FOLDER", "NOT_HOSTING", "Receiver"]

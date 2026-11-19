@@ -9,12 +9,14 @@
 """
 from __future__ import annotations
 
+import os
+
 import pytest
 
 from awgbot.agent.reserve.package.model import STEP, PkgFailed
 from awgbot.agent.wire.pair.pkg import VpnIface, VpnPart, VpnPeer, vpn_encode
 from tests5.reserve.package import _make as M
-from tests5.reserve.package._make import ALIEN, DNS, K1, K2, M1, M2
+from tests5.reserve.package._make import ALIEN, ALIEN_M, DNS, K1, K2, M1, M2
 
 DB = b"SQLite format 3\x00" + b"\x01" * 4000
 
@@ -97,6 +99,31 @@ def test_the_size_does_not_tell_how_big_the_content_is(seal):
     assert len(small) < 2 * STEP + 1024
 
 
+@pytest.mark.parametrize("n", [0, 1, 1000, 70_000, 200_000])
+def test_the_whole_record_is_a_multiple_of_the_step_and_at_least_one_step(seal, n):
+    """Длина записи вместе с открытым отпечатком — ступенями, самая малая — одна ступень."""
+    blob = sealed(seal, db=os.urandom(n))
+    assert len(blob) % STEP == 0, f"содержимое {n} байт дало длину не ступенью: {len(blob)}"
+    assert len(blob) >= STEP
+    if n <= 1000:
+        assert len(blob) == STEP, "малое содержимое заняло больше одной ступени"
+
+
+def test_a_binary_part_above_the_ceiling_is_size(seal, monkeypatch):
+    """Предел `MAX_DB` распаковки: двоичная часть больше — `size`, без распаковки целиком (здесь предел понижен,
+    чтобы не собирать гигабайты)."""
+    blob = sealed(seal)
+    monkeypatch.setattr("awgbot.agent.reserve.package.seal.MAX_DB", len(DB) - 1)
+    no_secret(e := fails(seal.open_blob, blob, K1))
+    assert e.fault == "size", f"часть больше предела названа {e.fault}"
+    snap = seal.snapshot_seal(K1, {"at": "2026-01-15T12:00:00+03:00"}, DB)
+    assert fails(seal.snapshot_open, K1, snap).fault == "size", "снимок базы больше предела назван не `size`"
+
+
+def test_a_missing_binary_part_is_parts(seal):
+    assert fails(seal.open_blob, sealed(seal), K1, "ui").fault == "parts"
+
+
 def test_json_parts_travel_compressed(seal):
     """Список на 2 МБ одинаковых строк ложится в пакет в разы меньше."""
     blob = sealed(seal, lists={"ru": ["198.51.100.0/24"] * 120_000})
@@ -106,7 +133,7 @@ def test_json_parts_travel_compressed(seal):
 
 # ── чужой ключ, прежнее поколение, порча ─────────────────────────────────────
 
-@pytest.mark.parametrize("other", [ALIEN, M2], ids=["alien", "next_generation"])
+@pytest.mark.parametrize("other", [ALIEN_M, M2], ids=["alien", "next_generation"])
 def test_another_m_opens_neither_the_key_nor_the_dns_envelope(seal, other):
     blob = sealed(seal)
     no_secret(e := fails(seal.open_k, blob, other))
