@@ -22,6 +22,11 @@ TOKEN_FORM: Final = "token_form"           # токен провайдера н�
 # Telegram этого сервера не настроен (адаптера `channels.telegram` нет или у администратора нет привязки Telegram):
 # резерву нужен бот на обоих серверах — сопряжение не начинается (`invite_issue`, `accept_check`, `accept_go`)
 NO_TELEGRAM: Final = "no_telegram"
+# «📤 Пригласить» без условий, которые у приглашения были всегда: готовность быть резервом не включена
+# (`reserve.ready`) — пара не нужна; собственный адрес сервера не задан (`network.server_host` / `network.self_host`)
+# — второму серверу некуда подключаться
+NOT_READY: Final = "not_ready"
+NO_HOST: Final = "no_host"
 LINK: Final = "link"                       # линк пары не поднялся: {"step": LinkStep, "code": <код службы хоста>}
 # отказ службы хоста — общей формы `unavailable{via: "core", op, code, why, detail}` (`kernel.host.HostRefusal`)
 
@@ -195,5 +200,5 @@ class TraceRow:
 
 __all__ = ["AcceptInfo", "AcceptRefusal", "AcceptWarn", "Code", "CodeEntered", "CodeMailed", "CodeShown",
            "Delivery", "DnsCheck", "EnterResult", "FOREIGN", "GONE", "Invited", "LINK", "LinkStep", "MAIL",
-           "MachineRow", "MoveRun", "NO_CODE", "NO_TELEGRAM", "NewCodeWhy", "OpenStep", "OpenStepKind", "PairCode", "PairCodeResult",
+           "MachineRow", "MoveRun", "NO_CODE", "NO_HOST", "NO_TELEGRAM", "NOT_READY", "NewCodeWhy", "OpenStep", "OpenStepKind", "PairCode", "PairCodeResult",
            "PeerAddr", "ReadyPut", "Rearmed", "TOKEN_FORM", "Text", "TraceRow", "UNWRITABLE", "ZoneTool"]
