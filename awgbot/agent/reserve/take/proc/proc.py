@@ -2,10 +2,12 @@
 «ставить вебхук».
 
 Порядок шагов: [`eph`] → `key` → `parts` → [`journal`] → `store` → `clone_up` → [`record_try` → [`record_wait`] →
-`record_set` → `record_fact`] → `done`; отказ — `fail{code, pre_m, record_changed}` и код выхода 1. Хранилище
-монтируется под базу до записи в него и растёт под базу после журнала при подъёме клона. Номер администратора — по
-базе гостя после журнала: привязки Telegram нет — отказ до подъёма зоны. Аварийный путь (`M` собран здесь) записи
-без провайдера не пропускает — проверка после подъёма клона, как и прежде: зона уже стоит, агент её снимет.
+`record_set` → `record_fact`] → `done`; отказ — `fail{code, pre_m, record_changed}` и код выхода 1. Пакет — того
+поколения, что видел агент, иначе отказ до ключа. Хранилище монтируется под базу до записи в него и растёт под базу
+после журнала при подъёме клона; итог сборки по журналу (разрыв, хвосты) — полями шагов `clone_up` и `done`. Номер
+администратора — по базе гостя после журнала: привязки Telegram нет — отказ до подъёма зоны. Аварийный путь (`M`
+собран здесь) записи без провайдера не пропускает — проверка после подъёма клона, как и прежде: зона уже стоит, агент
+её снимет.
 
 Секреты (`M`, `K`, код, точки, ящики, конверт, токены, части пакета) не выходят ни в шаги, ни в текст отказа:
 непредвиденный сбой — `other` с именем типа исключения, без его текста.
@@ -14,28 +16,27 @@ from __future__ import annotations
 
 import json
 import secrets
+from dataclasses import replace
 from typing import Callable, Final, Mapping
 
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.reserve.acts.model import OpenStep
-from awgbot.agent.reserve.journal.store.api import Opener
-from awgbot.agent.reserve.journal.store.model import OpenerFailed, SnapMarks
+from awgbot.agent.reserve.guest import layout
+from awgbot.agent.reserve.journal.store.model import Opened, OpenerFailed, SnapMarks
 from awgbot.agent.reserve.model import OpenFail
 from awgbot.agent.reserve.package.api import Seal
 from awgbot.agent.reserve.package.model import MAX_SIZE, PkgFailed
 from awgbot.agent.reserve.pair.keys.api import Boxes
 from awgbot.agent.reserve.record.model import DnsConf
-from awgbot.agent.reserve.take.proc import files, keys, paths, record, store
-from awgbot.agent.reserve.take.proc.api import Intake, ProcDns, ProcHost, ProcRefused, Steps
+from awgbot.agent.reserve.take.proc import files, keys, record, store
+from awgbot.agent.reserve.take.proc.api import GuestDb, Intake, ProcDns, ProcHost, ProcRefused, Steps
 from awgbot.agent.reserve.take.proc.fail import Fail
-from awgbot.agent.reserve.take.proc.model import Exit, OpenData, TakeSpec
-from awgbot.agent.reserve.take.proc.paths import ProcPaths
+from awgbot.agent.reserve.take.proc.model import Exit, OpenData, ProcPaths, TakeSpec
 from awgbot.agent.wire.pair.pkg import PARTS, PARTS_OPTIONAL, VpnPart, VpnPartError, vpn_decode
 from awgbot.core.zone.model import DB_SIZE_CEIL, guest_memory_mb, store_mb
 from awgbot.proto.types import Moment, Port
 
-AdminRead = Callable[[str], int | None]     # файл базы гостя → номер привязки Telegram администратора; нет — None
 BINARY: Final = frozenset({"db", "ui"})     # двоичные части пакета: не словари частей
 M_PATHS: Final = frozenset({"shares", "code", "none", "many"})   # пути, где ключ основы собирается здесь
 
@@ -61,20 +62,19 @@ class _Run:
 
 class Proc:
     def __init__(self, *, intake: Intake, steps: Steps, host: ProcHost, dns: ProcDns, boxes: Boxes, seal: Seal,
-                 opener: Opener, clock: Clock, mono: Callable[[], float], sleep: Callable[[float], None],
-                 paths: ProcPaths, admin: AdminRead) -> None:
+                 guest: GuestDb, clock: Clock, mono: Callable[[], float], sleep: Callable[[float], None],
+                 paths: ProcPaths) -> None:
         self._intake: Final = intake
         self._steps: Final = steps
         self._host: Final = host
         self._dns: Final = dns
         self._boxes: Final = boxes
         self._seal: Final = seal
-        self._opener: Final = opener
+        self._guest: Final = guest
         self._clock: Final = clock
         self._mono: Final = mono
         self._sleep: Final = sleep
         self._paths: Final = paths
-        self._admin: Final = admin
 
     def run(self, data: OpenData) -> Exit:
         started = self._clock.moment()                    # момент старта: у открытия по коду — граница `cut`
@@ -103,12 +103,14 @@ class Proc:
             gen = self._seal.header(blob)[0]
         except PkgFailed as e:
             raise Fail("pkg_form", e.fault) from None
+        if gen != data.pkg_gen:
+            raise Fail("pkg_form", "gen")                 # пакет сменился после решения агента: открывать не тот
         got = keys.take(data, blob, gen, st, intake=self._intake, steps=self._steps, boxes=self._boxes,
                         seal=self._seal)
         k, dns, by = got.k, got.dns, got.by
         del got
         self._steps.step(OpenStep(kind="key", pkg_gen=gen, by=by))
-        parts, vpn = self._parts(blob, k)
+        parts, vpn = self._parts(blob, k, by)
         self._steps.step(OpenStep(kind="parts", pkg_gen=gen, ifaces=tuple(str(i.name) for i in vpn.ifaces)))
         marks = _marks(parts.get("jrn"))
         db, db_at, ui = (None, "", None) if marks is not None else self._snapshot(k, gen)
@@ -120,50 +122,54 @@ class Proc:
             raise Fail("replica")
         token = store.token_of(parts)
         self._mount(data, len(db))
-        self._write(paths.DB, db)
+        self._write(layout.DB, db)
         del db
         for name, body in {**store.conf_files(parts, vpn, p.store), **store.list_files(parts.get("lists"))}.items():
             self._write(name, body)
         if ui is not None:
-            self._write(paths.UI, ui)
-        self._write(paths.K, k.hex().encode())
-        self._write(paths.PKG_META, store.meta_file(gen=gen, opened_at=str(started), db_at=db_at, ttl=data.ttl))
+            self._write(layout.UI, ui)
+        self._write(layout.K, k.hex().encode())
+        self._write(layout.PKG_META, store.meta_file(gen=gen, opened_at=str(started), db_at=db_at, ttl=data.ttl))
         self._webhook(data)
-        self._write(paths.TG_POOL, json.dumps({"pool": [str(n) for n in data.tg_pool]}).encode(), mode=0o644)
-        for mark in paths.STALE_MARKS:
+        self._write(layout.TG_POOL, json.dumps({"pool": [str(n) for n in data.tg_pool]}).encode(), mode=0o644)
+        for mark in layout.STALE_MARKS:
             try:
                 files.drop(p.store, mark)
             except OSError:
                 raise Fail("store") from None
-        db_file = f"{p.store}/{paths.DB}"
+        db_file = f"{p.store}/{layout.DB}"
+        opened: Opened | None = None
         if marks is not None:
             try:
-                self._opener.build(db_file, k, marks, p.keep_jrn, p.guest_jrn, button=data.await_k,
-                                   cut=started if data.kind == "code" else None)
+                opened = self._guest.opener(db_file, p.guest_jrn).build(
+                    db_file, k, marks, p.keep_jrn, p.guest_jrn, button=data.await_k,
+                    cut=started if data.kind == "code" else None)
             except OpenerFailed as e:
                 raise Fail("journal", e.why) from None
             self._steps.step(OpenStep(kind="journal", pkg_gen=gen))
         del k
         try:
-            admin = self._admin(db_file)
+            admin = self._guest.admin(db_file)
         except Exception as e:                            # noqa: BLE001 — база не прочиталась: администратора не узнать
             raise Fail("no_admin", type(e).__name__) from None
         if admin is None:
             raise Fail("no_admin")
-        self._write(paths.ENV, store.env_file(token))
+        self._write(layout.ENV, store.env_file(token))
         del token
         self._steps.step(OpenStep(kind="store", pkg_gen=gen))
         self._take(data, parts, vpn)
-        self._steps.step(OpenStep(kind="clone_up", pkg_gen=gen, ifaces=tuple(str(i.name) for i in vpn.ifaces)))
+        self._steps.step(_jinfo(OpenStep(kind="clone_up", pkg_gen=gen, ifaces=tuple(str(i.name) for i in vpn.ifaces)),
+                                opened))
         del parts
-        self._finish(data, st, dns)
+        self._finish(data, st, dns, opened)
 
     # ── шаги ─────────────────────────────────────────────────────────────────
-    def _parts(self, blob: bytes, k: bytes) -> tuple[Mapping[str, object], VpnPart]:
+    def _parts(self, blob: bytes, k: bytes, by: keys.By) -> tuple[Mapping[str, object], VpnPart]:
         try:
             parts = self._seal.open_parts(blob, k)
         except PkgFailed as e:
-            raise Fail("pkg_form", e.fault) from None
+            # `K` из входа или конверта, не снявший части, — не тот ключ; `K` из-под `M` снят этим же пакетом — порча
+            raise Fail("wrong_key" if by != "m" and e.fault == "seal" else "pkg_form", e.fault) from None
         try:
             vpn = vpn_decode(parts.get("vpn"))
         except VpnPartError as e:
@@ -228,11 +234,11 @@ class Proc:
             raise Fail("zone", _host_why(e)) from None
         hook = {"port": int(data.webhook_port or 0), "path": secrets.token_urlsafe(24),
                 "secret": secrets.token_urlsafe(32), "key": cert.key, "cert": cert.cert, "host": data.self_host}
-        self._write(paths.WEBHOOK, json.dumps(hook).encode())
+        self._write(layout.WEBHOOK, json.dumps(hook).encode())
 
     def _take(self, data: OpenData, parts: Mapping[str, object], vpn: VpnPart) -> None:
         try:
-            size = files.read_size(f"{self._paths.store}/{paths.DB}")
+            size = files.read_size(f"{self._paths.store}/{layout.DB}")
         except OSError:
             size = 0
         first, extra = vpn.ifaces[0], vpn.ifaces[1:]
@@ -246,19 +252,19 @@ class Proc:
         except (HostRefused, ProcRefused) as e:
             raise Fail("zone", _host_why(e)) from None
 
-    def _finish(self, data: OpenData, st: _Run, conf: DnsConf | None) -> None:
+    def _finish(self, data: OpenData, st: _Run, conf: DnsConf | None, opened: Opened | None) -> None:
         target = data.target
         if st.path in ("shares", "code") and data.set_record and target and (conf is None or conf.provider == "manual"):
             raise Fail("dns_manual")                      # аварийный путь: запись меняю я — без провайдера нельзя
         if not (data.set_record and target and conf is not None):
             if data.tg_take:
                 self._tg_take()
-            self._steps.step(OpenStep(kind="done", record_skipped=True))
+            self._steps.step(_jinfo(OpenStep(kind="done", record_skipped=True), opened))
             return
         record.change(conf, target, st, dns=self._dns, steps=self._steps, mono=self._mono, sleep=self._sleep)
         del conf
         self._tg_take()
-        self._steps.step(OpenStep(kind="done"))
+        self._steps.step(_jinfo(OpenStep(kind="done"), opened))
 
     def _tg_take(self) -> None:
         try:
@@ -279,6 +285,14 @@ def _marks(raw: object) -> SnapMarks | None:
         raise Fail("pkg_part", "jrn") from None
 
 
+def _jinfo(step: OpenStep, opened: Opened | None) -> OpenStep:
+    """Итог сборки по журналу — полями шагов `clone_up` и `done` (разрыв не молча); база не по журналу — нули."""
+    if opened is None:
+        return step
+    return replace(step, jgap=opened.gap_n, jlost=opened.lost, jtail=opened.guest_tail, jbtail=opened.base_tail,
+                   jggap=opened.guest_gap_n)
+
+
 def _host_why(e: Exception) -> str:
     if isinstance(e, HostRefused):
         r = e.refusal
@@ -288,4 +302,4 @@ def _host_why(e: Exception) -> str:
     return type(e).__name__
 
 
-__all__ = ["AdminRead", "Proc"]
+__all__ = ["Proc"]

@@ -23,7 +23,7 @@ def test_a_refused_store_mount_stops_before_the_clone_and_the_record(tmp_path: P
     rig.host.reset("store_mount").raises("store_mount", _refused("zone.store_mount", why="dir"))
     assert rig.run(code_data()) == 1
     fail = rig.fail()
-    assert fail.fail in ("store", "zone"), f"хранилище не смонтировано: {fail!r}"
+    assert fail.fail == "store", f"хранилище не смонтировано: {fail!r}"
     assert fail.record_changed is False
     assert "take" not in rig.host_ops() and rig.dns.calls_of("put") == [], f"дальше тронуто: {rig.order()}"
 
@@ -50,6 +50,7 @@ def test_a_refused_webhook_certificate_stops_before_the_clone(tmp_path: Path) ->
     rig.host.reset("webhook_cert").raises("webhook_cert", _refused("zone.webhook_cert", why="write"))
     assert rig.run(code_data()) == 1
     fail = rig.fail()
+    assert fail.fail == "zone", f"сертификат вебхука не сделан: {fail!r}"
     assert fail.record_changed is False
     assert "take" not in rig.host_ops() and rig.dns.calls_of("put") == [], f"дальше тронуто: {rig.order()}"
 

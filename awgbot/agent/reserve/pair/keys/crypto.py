@@ -149,6 +149,34 @@ def by_shares(points: list[tuple[int, bytes]], qbox: bytes, t: int | None = None
     проверкой открытием ящика (MAC); не открылся — следующее сочетание: одна битая точка среди лишних не срывает
     открытие (держателей немного — сочетаний мало). Точки не той длины, с повтором `x`, их меньше двух или меньше
     порога — `CodeForm`; ящик не открылся — `ValueError`."""
+    return _found(*_checked(points, t), qbox)[0]
+
+
+def odd_shares(points: list[tuple[int, bytes]], qbox: bytes, t: int | None = None) -> tuple[int, ...]:
+    """`x` точек, не сошедшихся с многочленом, которым открылся ящик кворума (сборка по t точкам из лишних): ключ
+    собран без них. Каждая лишняя точка проверяется с t − 1 точками найденного многочлена — дают ли они тот же `Mq`.
+    Порог не известен или точек ровно t — сверять не с чем, пусто. Отказы — как у `by_shares`."""
+    pts, need = _checked(points, t)
+    _m, used = _found(pts, need, qbox)
+    del _m
+    if len(used) == len(pts):
+        return ()
+    mq = shamir.recover(used)
+    base = used[1:]
+    odd: list[int] = []
+    for p in pts:
+        if p in used:
+            continue
+        try:
+            fits = shamir.recover(base + [p]) == mq
+        except ValueError:
+            fits = False
+        if not fits:
+            odd.append(p[0])
+    return tuple(odd)
+
+
+def _checked(points: list[tuple[int, bytes]], t: int | None) -> tuple[list[tuple[int, bytes]], int]:
     pts = [(int(x), bytes(y)) for x, y in points]
     if len(pts) < 2 or any(len(y) != M_LEN for _, y in pts) or len({x for x, _ in pts}) != len(pts):
         raise CodeForm("точки не по форме")
@@ -157,11 +185,16 @@ def by_shares(points: list[tuple[int, bytes]], qbox: bytes, t: int | None = None
     need = int(t or 0)
     if need and len(pts) < need:
         raise CodeForm("точек меньше порога")
+    return pts, need
+
+
+def _found(pts: list[tuple[int, bytes]], need: int, qbox: bytes) -> tuple[bytes, list[tuple[int, bytes]]]:
+    """(`M`, точки многочлена, которым открылся ящик); не открылся ни одним сочетанием — `ValueError`."""
     if need < 2 or len(pts) == need:
-        return open_m(qbox_key(shamir.recover(pts)), qbox)
+        return open_m(qbox_key(shamir.recover(pts)), qbox), pts
     for combo in itertools.combinations(pts, need):
         try:
-            return open_m(qbox_key(shamir.recover(list(combo))), qbox)
+            return open_m(qbox_key(shamir.recover(list(combo))), qbox), list(combo)
         except ValueError:
             continue
     raise ValueError("ящик не открылся ни одним сочетанием точек")
@@ -231,4 +264,4 @@ def code_ok(text: str) -> bool:
 
 __all__ = ["ALPHABET", "BOX_LEN", "CodeForm", "NONCE_LEN", "Rand", "box_key", "by_code", "by_shares", "cbox_key",
            "code_decode", "code_encode", "code_of", "code_ok", "m_print", "new_line", "new_poly", "normalize",
-           "open_m", "q_print", "qbox_key", "seal", "seal_m", "unseal"]
+           "odd_shares", "open_m", "q_print", "qbox_key", "seal", "seal_m", "unseal"]

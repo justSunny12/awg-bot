@@ -16,8 +16,8 @@ from typing import Any, Mapping
 
 from ruamel.yaml import YAML
 
+from awgbot.agent.reserve.guest import layout
 from awgbot.agent.reserve.package import confparts, conftable
-from awgbot.agent.reserve.take.proc import paths
 from awgbot.agent.reserve.take.proc.fail import Fail
 from awgbot.agent.reserve.take.proc.model import TOKEN_MAX
 from awgbot.agent.wire.pair.pkg import VpnIface, VpnPart
@@ -94,7 +94,7 @@ def _app(agent_app: Mapping[str, Any], guest_app: Mapping[str, Any], vpn: VpnPar
     app["role"] = "client"
     awg = app.get("awg")
     awg = awg if isinstance(awg, dict) else {}
-    awg.update({"interface": str(vpn.ifaces[0].name), "conf_dir": f"{store}/{paths.CLONES}"})
+    awg.update({"interface": str(vpn.ifaces[0].name), "conf_dir": f"{store}/{layout.CLONES}"})
     for x in vpn.ifaces[1:2]:
         # второй интерфейс основы (окно переезда профилей) — интерфейсом переезда гостя: он ведёт устройства на обоих
         prefix = ".".join(str(ipaddress.IPv4Interface(str(x.addr)).ip).split(".")[:3])
@@ -102,7 +102,7 @@ def _app(agent_app: Mapping[str, Any], guest_app: Mapping[str, Any], vpn: VpnPar
     app["awg"] = awg
     routing = app.get("routing")
     routing = routing if isinstance(routing, dict) else {}
-    routing.update({"dnsmasq_conf": f"{store}/{paths.DNSMASQ_RF}", "dnsmasq_service": paths.DNSMASQ_UNIT})
+    routing.update({"dnsmasq_conf": f"{store}/{layout.DNSMASQ_RF}", "dnsmasq_service": layout.DNSMASQ_UNIT})
     app["routing"] = routing
     if vpn.tz:
         app["timezone"] = vpn.tz
@@ -121,7 +121,7 @@ def list_files(lists: object) -> dict[str, bytes]:
     """Кэш списков РФ-доступа гостю (источники списков ему недоступны): {файл: строки}; вид не по форме — мимо."""
     out: dict[str, bytes] = {}
     for kind, lines in (lists.items() if isinstance(lists, dict) else ()):
-        name = paths.list_name(kind) if isinstance(kind, str) else None
+        name = layout.list_name(kind) if isinstance(kind, str) else None
         if name is not None and isinstance(lines, list):
             out[name] = ("\n".join(str(x) for x in lines) + "\n").encode()
     return out

@@ -14,6 +14,7 @@ import random
 from typing import Callable, Protocol
 
 from awgbot.agent.reserve.acts.model import OpenStep
+from awgbot.agent.reserve.record.dnsapi.common import scrub
 from awgbot.agent.reserve.record.model import DnsApiError, DnsConf
 from awgbot.agent.reserve.take.proc.api import ProcDns, Steps
 from awgbot.agent.reserve.take.proc.fail import Fail
@@ -39,8 +40,9 @@ def change(conf: DnsConf, target: Addr4, mark: Changed, *, dns: ProcDns, steps: 
     except DnsApiError as e:
         if e.fault == "not_supported":
             raise Fail("dns_manual") from None
-        if e.known:
-            raise Fail("dns_provider", f"{e.fault}: {e.detail}" if e.detail else e.fault) from None
+        if e.known:                                       # текст провайдера — без токена и логина настройки
+            detail = scrub(e.detail, conf)
+            raise Fail("dns_provider", f"{e.fault}: {detail}" if detail else e.fault) from None
         unknown = e.fault
     except Exception as e:                                # noqa: BLE001 — ответ не дошёл или не разобран: исход не известен
         unknown = type(e).__name__

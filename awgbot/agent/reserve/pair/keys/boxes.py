@@ -30,6 +30,14 @@ class Boxes:
         except ValueError:
             raise KeysError("seal") from None
 
+    def odd_shares(self, points: tuple[tuple[int, bytes], ...], box: bytes, t: int | None = None) -> tuple[int, ...]:
+        try:
+            return crypto.odd_shares(list(points), box, t)
+        except crypto.CodeForm:
+            raise KeysError("form") from None
+        except ValueError:
+            raise KeysError("seal") from None
+
     def m_print(self, m: bytes) -> MPrint:
         try:
             return crypto.m_print(m)

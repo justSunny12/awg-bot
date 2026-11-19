@@ -7,24 +7,20 @@
 (`guest/inside/api.py`); исполнитель действия `GuestSay` движка — «исход `effect:guest_<op>` (тело — ответ метода);
 гость не ответил — исхода нет» (`fsm/table.py`), у `tg` тело — `right.model.GuestTold`.
 
-Сборки подпакета договор не называет. Всё, что тестам нужно сверх этого, — здесь, в одном месте (правится на
-стыке):
+Сборка — по шапке `api.py` (ниже то, чем стенд её поднимает):
 
-1. `build.py` подпакета даёт два конца канала поверх шва транспорта:
-   - `build.host_end(conn, side)` — конец бота резерва: слова гостя исполняет `side: HostSide`; ответ — объект с
-     полем `peer: GuestSide` (что сказать гостю) и методом `pump() -> int` (исполнить всё, что пришло; ответ — сколько
-     слов исполнено);
-   - `build.guest_end(conn, side)` — конец гостя: слова бота резерва исполняет `side: GuestSide`; `peer: HostSide`,
-     `pump()` — так же.
-   `pump` стоит на месте долгой задачи слушателя (`reserve.guest_ctl_server`) и клиента (`GuestInside.run`): тест сам
-   решает, когда принятые строки исполняются, — без потоков и без ожиданий.
-2. Шов транспорта (на месте локального сокета `guest/_host`) — `MemConn`: пара очередей в памяти; одно сообщение —
-   одна строка байтов, как её отдал кодек канала. `send(line)` — закрыт этот конец или вторая сторона —
-   `BrokenPipeError`; «застрял» (срок записи истёк) — `TimeoutError`, как у сокета со сроком; `recv()` — следующая
-   строка, `None` — пока нечего, `b""` — вторая сторона закрыла; `close()`.
-3. Исполнитель действий `GuestSay` движка — `build.say_executor(guest)`, где `guest: GuestSide` (тот же объект, что
-   `peer` конца бота резерва); ответ — вызываемое `(GuestSay, ключ) -> Event | None` по форме
-   `Engine.executor(kind, run)`.
+1. `build.host_end(conn, side)` — конец бота резерва: слова гостя исполняет `side: HostSide`; `peer: GuestSide` —
+   что сказать гостю; `build.guest_end(conn, side)` — конец гостя: `side: GuestSide`, `peer: HostSide`. `pump()`
+   исполняет всё, что уже пришло, и возвращается — тест сам решает, когда принятые строки исполняются, без потоков
+   и без ожиданий; `closed` — канал закрыт.
+2. Шов транспорта (на месте локального сокета `guest/_host`) — `MemConn` вида `session.api.Conn`: пара очередей в
+   памяти, одно сообщение — одна строка байтов. `send(line)` — закрыт этот конец или вторая сторона —
+   `BrokenPipeError`; «застрял» (срок записи истёк) — `TimeoutError`, как у сокета со сроком; `recv(timeout)` —
+   следующая строка, слов пока нет — `TimeoutError`, вторая сторона закрыла — `None`, строка длиннее `limit`
+   (по умолчанию `model.LINE_MAX`) — `ValueError`; `close()`.
+3. Исполнитель действий `GuestSay` движка — `build.say_executor(end)`, где `end` — конец бота резерва (исполнитель
+   зовёт операции его прокси `end.peer`); ответ — вызываемое `(GuestSay, ключ) -> Event | None` по форме
+   `Engine.executor(kind, run)`. Подставную сторону гостя без канала даёт `over(side)`.
 4. Форма строки канала открыта настолько, что имя операции в ней читается байтами (`forge` подменяет его в
    перехваченной строке, чтобы получить «незнакомую операцию» и «операцию другой стороны» без знания кодека).
 """
@@ -35,7 +31,7 @@ import dataclasses
 from typing import Any, Callable
 
 from awgbot.agent.reserve.guest.ctl.api import GuestSide, HostSide
-from awgbot.agent.reserve.guest.ctl.model import GuestJrn, HostedState, PrimaryState
+from awgbot.agent.reserve.guest.ctl.model import LINE_MAX, GuestJrn, HostedState, PrimaryState
 from awgbot.agent.wire.pair.jrn import JAck, JCAck, JCnt, JEv, JNeed, JStale, JTail, JTailOk
 from awgbot.agent.wire.pair.words import Released
 from awgbot.agent.wire.quorum.timing import TimingDigits
@@ -82,6 +78,7 @@ class MemConn:
         self.stall = False
         self.peer: MemConn | None = None
         self.sent: list[bytes] = []
+        self.limit = LINE_MAX
 
     def send(self, line: bytes) -> None:
         if self.closed or (self.peer is not None and self.peer.closed):
@@ -93,11 +90,18 @@ class MemConn:
         self.sent.append(data)
         self.wire.append(data)
 
-    def recv(self) -> bytes | None:
+    def recv(self, timeout: float) -> bytes | None:
+        del timeout                                       # в памяти ждать нечего: пусто — сразу «слов пока нет»
         if self.inbox:
-            return self.inbox.popleft()
+            line = self.inbox.popleft()
+            if len(line) > self.limit:
+                raise ValueError("строка длиннее предела транспорта")
+            return line
         if self.closed or (self.peer is not None and self.peer.closed):
-            return b""
+            return None
+        raise TimeoutError("слов пока нет")
+
+    def peer_addr(self) -> Addr4 | None:
         return None
 
     def close(self) -> None:
@@ -196,9 +200,19 @@ def guest_end(conn: MemConn, side: Any) -> Any:
     return build.guest_end(conn, side)
 
 
-def say_executor(guest: Any) -> Callable[[Any, str], Any]:
+def say_executor(end: Any) -> Callable[[Any, str], Any]:
     from awgbot.agent.reserve.guest.ctl import build
-    return build.say_executor(guest)
+    return build.say_executor(end)
+
+
+@dataclasses.dataclass
+class Over:
+    """Конец бота резерва без канала: прокси гостя — подставная сторона (исполнитель `GuestSay` зовёт `end.peer`)."""
+    peer: Any
+
+
+def over(side: Any) -> Over:
+    return Over(peer=side)
 
 
 def link() -> Link:
@@ -209,8 +223,9 @@ def link() -> Link:
 
 
 def pump_quiet(pump: Callable[[], int]) -> BaseException | None:
-    """Исполнить принятое там, где пришло слово не по форме: допустимый исход — ничего не исполнено либо обрыв
-    сессии (`ConnectionError`); любое другое исключение, вылетевшее из канала наружу, — провал теста."""
+    """Исполнить принятое там, где пришло слово не по форме: допустимый исход — ничего не исполнено (сессия цела —
+    это сверяют сами тесты); любое исключение, вылетевшее из канала наружу, — провал теста, `ConnectionError`
+    отдаётся для сверки."""
     try:
         pump()
     except ConnectionError as e:
@@ -233,5 +248,5 @@ def norm(args: dict[str, Any]) -> dict[str, Any]:
 
 __all__ = ["A1", "A2", "BLOB", "HOSTED", "JRN_CUT", "JRN_PLAIN", "Link", "M1", "M2", "MemConn", "PRIMARY", "Rec",
            "SECRET_MARK", "TIMING", "W_JACK", "W_JCACK", "W_JCNT", "W_JEV", "W_JNEED", "W_JSTALE", "W_JTAIL",
-           "W_JTAIL_OK", "W_RELEASED", "conn_pair", "forge", "guest_end", "host_end", "link", "norm", "pump_quiet",
-           "say_executor"]
+           "W_JTAIL_OK", "W_RELEASED", "Over", "conn_pair", "forge", "guest_end", "host_end", "link", "norm", "over",
+           "pump_quiet", "say_executor"]

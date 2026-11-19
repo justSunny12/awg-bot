@@ -7,7 +7,7 @@ from pathlib import Path
 from ._make import (K, MARKS, SEALED, TARGET, VPN, before, button_data, code_data, given_data, make, parts,
                     shares_data, step_of)
 
-ORDER_FULL = ["key", "journal", "parts", "store", "clone_up", "record_try", "record_set", "record_fact", "done"]
+ORDER_FULL = ["key", "parts", "journal", "store", "clone_up", "record_try", "record_set", "record_fact", "done"]
 
 
 def _subsequence(seq: list[str], want: list[str]) -> bool:
@@ -55,9 +55,11 @@ def test_the_direct_form_from_the_terminal_puts_the_cut_too(tmp_path: Path) -> N
     """Цена ошибки: прямое открытие из терминала (агента нет, шаги не доходят) теряет границу — поднявшийся агент
     принимает эпизод без правила `cut`."""
     rig = make(tmp_path)
-    rig.steps.reset("step").raises("step", ConnectionError("агент не отвечает"))
+    # агент молчит: исполнение `Steps` повторяет и идёт дальше без него, процессу ничего не бросает (шапка `api.py`);
+    # момента старта у агента процесс не спрашивает
+    rig.steps.reset("step").answer("step", None)
     start = rig.clock.moment()
-    code = rig.run(code_data())
+    code = rig.run(code_data(), started=False)
     assert rig.opener.calls_of("build"), "без агента база гостя не собиралась"
     assert rig.opener.calls_of("build")[0]["cut"] == start, "без агента граница cut не легла"
     assert code == 0, "без агента процесс не дошёл до конца (итог агент узнаёт по коду юнита)"

@@ -20,10 +20,11 @@ from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.reserve import api as reserve_api
 from awgbot.agent.reserve.acts.model import OpenStep
 from awgbot.agent.reserve.fsm import codec
+from awgbot.agent.reserve.guest import layout
 from awgbot.agent.reserve.record import dnsapi
 from awgbot.agent.reserve.record.api import Http
 from awgbot.agent.reserve.record.model import AUTH_FAULT, DnsConf, DnsProbed
-from awgbot.agent.reserve.take.proc import files, paths
+from awgbot.agent.reserve.take.proc import files
 from awgbot.agent.reserve.take.proc.fail import Fail
 from awgbot.agent.reserve.take.proc.model import STEP_BUDGET_S, STEP_RETRY_S, OpenData, Started
 from awgbot.common.dnsauth import DnsFault, Names
@@ -70,7 +71,7 @@ class FileIntake:
         """Ручной запуск: смонтированное хранилище, в котором есть что-то кроме пустых каталогов свежего
         монтирования, — отказ до любой записи (его оставил прежний гость, и ссылки в нём процесс прошёл бы)."""
         try:
-            if os.path.ismount(self._store) and not files.fresh(self._store, paths.FRESH):
+            if os.path.ismount(self._store) and not files.fresh(self._store, layout.FRESH):
                 raise Fail("store")
         except OSError:
             raise Fail("store") from None

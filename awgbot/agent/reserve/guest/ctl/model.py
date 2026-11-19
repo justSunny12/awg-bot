@@ -3,9 +3,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Annotated, Literal
+from typing import Annotated, Final, Literal
 
 from awgbot.proto.types import Max, Moment
+
+# потолок строки локального канала (байт): реплика гостя едет одним словом `replica(blob)` шестнадцатеричной
+# строкой и бывает десятки мегабайт — предел канала пары (`envelope.MAX_LINE`, 256 КБ) её не пропустил бы; строка
+# длиннее — сессия закрывается (гость переподключится)
+LINE_MAX: Final = 64 * 1024 * 1024 + 1024
 
 
 @dataclass(frozen=True)
@@ -49,4 +54,4 @@ class HostedState:
 
 WebhookState = Literal["stalled", "foreign", "ours"]
 
-__all__ = ["GuestJrn", "HostedState", "PrimaryState", "WebhookState"]
+__all__ = ["GuestJrn", "HostedState", "LINE_MAX", "PrimaryState", "WebhookState"]

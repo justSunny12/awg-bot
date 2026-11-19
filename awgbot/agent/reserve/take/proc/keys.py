@@ -2,10 +2,13 @@
 аварийного кода (`M` → `K` под ним и конверт DNS-записи).
 
 `M` живёт только в этой функции: им снимается `K` и конверт настройки записи, дальше он не нужен. Отказы — `Fail`
-кодом; что ключ основы уже стал известен (`m_known`), отмечает вызывающему объект хода.
+кодом; что ключ основы уже стал известен (`m_known`), отмечает вызывающему объект хода. Точки, собранные с лишними,
+но не сошедшиеся с найденным многочленом, — строкой stderr с номерами (ключ собран без них): у администратора
+шлюза с битой точкой иначе не было бы следа.
 """
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
@@ -15,7 +18,7 @@ from awgbot.agent.reserve.acts.model import OpenStep
 from awgbot.agent.reserve.package.api import Seal
 from awgbot.agent.reserve.package.model import PkgFailed
 from awgbot.agent.reserve.pair.keys.api import Boxes
-from awgbot.agent.reserve.pair.keys.model import K_LEN, KeysError
+from awgbot.agent.reserve.pair.keys.model import GATEWAY_X0, K_LEN, RESERVE_X, KeysError
 from awgbot.agent.reserve.record.model import DnsConf
 from awgbot.agent.reserve.take.model import CodeSecret, SharesSecret
 from awgbot.agent.reserve.take.proc.api import Intake, Steps
@@ -124,9 +127,18 @@ def _by_shares(secret: SharesSecret, boxes: Boxes) -> bytes:
     except ValueError:
         raise Fail("shares_mismatch") from None
     try:
-        return boxes.by_shares(tuple(points), box, secret.t)
+        m = boxes.by_shares(tuple(points), box, secret.t)
     except KeysError as e:
         raise Fail("shares_few" if e.fault == "form" else "shares_mismatch") from None
+    try:
+        odd = boxes.odd_shares(tuple(points), box, secret.t)
+    except KeysError:
+        odd = ()                                          # ключ собран — сверка лишних точек ему не помеха
+    for x in odd:
+        who = "второго сервера" if x == RESERVE_X else f"шлюза {x - GATEWAY_X0}"
+        print(f"точка {who} не сходится с многочленом ключа кворума — ключ собран без неё", file=sys.stderr,
+              flush=True)
+    return m
 
 
 def _by_code(secret: CodeSecret, boxes: Boxes) -> bytes:

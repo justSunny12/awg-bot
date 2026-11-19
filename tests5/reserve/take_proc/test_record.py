@@ -30,15 +30,17 @@ def test_a_manual_record_on_the_emergency_path_is_dns_manual(tmp_path: Path, dat
     _no_mark(rig)
 
 
-@pytest.mark.parametrize("fault", ["refused", "token", "no_zone", "not_supported"])
-def test_an_explicit_provider_refusal_fails_at_once_without_waiting(tmp_path: Path, fault: str) -> None:
+@pytest.mark.parametrize(("fault", "code"), [("refused", "dns_provider"), ("token", "dns_provider"),
+                                           ("no_zone", "dns_provider"), ("not_supported", "dns_manual")])
+def test_an_explicit_provider_refusal_fails_at_once_without_waiting(tmp_path: Path, fault: str, code: str) -> None:
     """Цена ошибки: явный отказ провайдера ждёт факта до срока — открытие висит до 30 минут, хотя исход известен;
-    либо срыв без кода `dns_provider` — администратор не знает, что менять токен."""
+    либо срыв без кода `dns_provider` — администратор не знает, что менять токен; ответ «вручную» выдаётся за ошибку
+    провайдера — администратор ищет беду в токене, когда автоматическая смена невозможна."""
     rig = make(tmp_path)
     rig.dns.reset("put").raises("put", DnsApiError(fault, "DUMMY provider said no"))  # type: ignore[arg-type]
     assert rig.run(code_data()) == 1
     fail = rig.fail()
-    assert fail.fail == "dns_provider" and fail.record_changed is False, f"явный отказ провайдера: {fail!r}"
+    assert fail.fail == code and fail.record_changed is False, f"явный отказ провайдера: {fail!r}"
     assert rig.dns.calls_of("probe") == [], "явный отказ ждал факта записи"
     assert rig.slept == [], f"явный отказ ждал: {rig.slept}"
     _no_mark(rig)

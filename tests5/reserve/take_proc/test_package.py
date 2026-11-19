@@ -8,7 +8,7 @@ import pytest
 
 from awgbot.agent.reserve.package.model import PkgFailed
 
-from ._make import GEN, code_data, guest_db, make, parts
+from ._make import GEN, code_data, make, parts
 
 
 def _no_zone(rig) -> None:
@@ -23,6 +23,7 @@ def test_a_missing_package_is_pkg_missing(tmp_path: Path) -> None:
     rig = make(tmp_path, pkg=None)
     assert rig.run(code_data()) == 1
     assert rig.fail().fail == "pkg_missing", f"нет пакета: {rig.fail()!r}"
+    assert rig.fail().pre_m is True, "отказ до ключа основы на пути кода без pre_m"
     _no_zone(rig)
 
 
@@ -77,7 +78,7 @@ def test_an_empty_replica_is_replica(tmp_path: Path) -> None:
 def test_without_an_administrator_with_telegram_the_zone_is_not_raised(tmp_path: Path) -> None:
     """Цена ошибки: гость поднимается без администратора с привязкой Telegram — пользователи на резерве, а управлять
     ботом основы некому; отказ должен прийти до подъёма зоны."""
-    rig = make(tmp_path, db=guest_db(tmp_path / "noadm", admin=False))
+    rig = make(tmp_path, admin=None)
     assert rig.run(code_data()) == 1
     fail = rig.fail()
     assert fail.fail == "no_admin", f"нет администратора: {fail!r}"

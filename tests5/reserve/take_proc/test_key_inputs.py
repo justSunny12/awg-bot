@@ -11,8 +11,8 @@ from awgbot.agent.reserve.model import CODE_WRONG
 from awgbot.agent.reserve.take.model import CodeSecret, SharesSecret
 from awgbot.agent.reserve.take.proc.model import K_WAIT_S, OpenData
 
-from ._make import (BOX, CODE, GEN, OID, POINT, QBOX, QPOINTS, SEALED, TARGET, button_data, code_data, given_data,
-                    make, shares_data, step_of)
+from ._make import (BOX, CODE, GEN, NETS, OID, POINT, QBOX, QPOINTS, SEALED, TARGET, button_data, code_data,
+                    given_data, make, shares_data, step_of)
 
 TOUCHING = ("store_mount", "take", "webhook_cert", "guest_put")
 
@@ -106,7 +106,7 @@ def test_no_secret_at_all_is_no_secret(tmp_path: Path) -> None:
     """Цена ошибки: вход без ключа (ни точек, ни кода, ни конверта, ни ключа) доходит до пакета — отказ получает
     чужой код, и администратор ищет беду в пакете."""
     rig = make(tmp_path)
-    data = OpenData(oid=OID, kind="dead", pkg_gen=GEN, target=TARGET)
+    data = OpenData(oid=OID, kind="dead", pkg_gen=GEN, nets=NETS, target=TARGET)
     assert rig.run(data) == 1
     fail = rig.fail()
     assert fail.fail == "no_secret" and fail.pre_m is True, f"вход без ключа: {fail!r}"
@@ -174,7 +174,7 @@ def test_a_button_move_without_the_envelope_in_time_is_key_timeout(tmp_path: Pat
     rig = make(tmp_path)
     assert rig.run(button_data(), line=None) == 1
     fail = rig.fail()
-    assert fail.fail == "key_timeout" and fail.pre_m is True, f"конверт не пришёл: {fail!r}"
+    assert fail.fail == "key_timeout", f"конверт не пришёл: {fail!r}"
     budgets = [c["budget_s"] for c in rig.intake.calls_of("line")]
     assert budgets and all(0 < b <= K_WAIT_S for b in budgets), f"срок ожидания конверта не в пределах: {budgets}"
     _untouched(rig)

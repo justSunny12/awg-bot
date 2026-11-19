@@ -6,8 +6,9 @@
 
 Чего конец не исполняет — строка журнала без содержимого слова, сессия цела: не слово (`forms.Garbled`), операция не
 из протокола своей стороны (в том числе операция другой стороны), аргументы не по подписи, слово журнала не из
-перечня своей стороны. Сбой исполнителя стороны — строка журнала; закрывает сессию только конец бота резерва
-(`close_on_fault`): гость переподключится и скажет `hello` заново.
+перечня своей стороны. Строка длиннее `model.LINE_MAX` (транспорт отдал `ValueError` или саму строку) и сбой
+исполнителя стороны — строка журнала и сессия закрыта на любом конце (так было и в прежнем выпуске: обработчик
+упал — сессия закрыта, гость переподключается и говорит `hello` заново, состояние идёт с начала).
 """
 from __future__ import annotations
 
@@ -16,6 +17,7 @@ import threading
 from typing import Final, Generic, Mapping, TypeVar
 
 from awgbot.agent.reserve.guest.ctl import forms
+from awgbot.agent.reserve.guest.ctl.model import LINE_MAX
 from awgbot.agent.reserve.session.api import Conn
 
 log = logging.getLogger("awgbot.agent.reserve.guest.ctl")
@@ -65,7 +67,7 @@ class End(Generic[P]):
     выходе)."""
 
     def __init__(self, *, wire: Wire, conn: Conn, peer: P, side: object, ops: Mapping[str, forms.Op],
-                 other: frozenset[str], jrn: frozenset[str], close_on_fault: bool, who: str) -> None:
+                 other: frozenset[str], jrn: frozenset[str], who: str) -> None:
         self.peer: P = peer
         self._wire: Final = wire
         self._conn: Final = conn
@@ -73,16 +75,11 @@ class End(Generic[P]):
         self._ops: Final = ops
         self._other: Final = other
         self._jrn: Final = jrn
-        self._close_on_fault: Final = close_on_fault
         self._who: Final = who
 
     @property
     def closed(self) -> bool:
         return self._wire.closed
-
-    def say(self, op: str, args: Mapping[str, object]) -> None:
-        """Слово второй стороне как есть (форму сверяет вызывающий); нет связи — `ConnectionError`."""
-        self._wire.say(op, args)
 
     def close(self) -> None:
         self._wire.close()
@@ -117,6 +114,10 @@ class End(Generic[P]):
             log.info("%s: вторая сторона закрыла канал", self._who)
             self._wire.close()
             return False
+        if len(line) > LINE_MAX:
+            log.warning("%s: строка длиннее предела — сессия закрыта", self._who)
+            self._wire.close()
+            return False
         self._handle(line)
         return True
 
@@ -145,11 +146,8 @@ class End(Generic[P]):
         try:
             getattr(self._side, op)(**args)
         except Exception as e:                            # noqa: BLE001 — исполнитель стороны: причина в журнал
-            if self._close_on_fault:
-                log.warning("%s: исполнитель «%s» упал (%s) — сессия закрыта", self._who, op, type(e).__name__)
-                self._wire.close()
-            else:
-                log.warning("%s: исполнитель «%s» упал (%s)", self._who, op, type(e).__name__)
+            log.warning("%s: исполнитель «%s» упал (%s) — сессия закрыта", self._who, op, type(e).__name__)
+            self._wire.close()
 
 
 __all__ = ["End", "POLL_S", "Wire"]

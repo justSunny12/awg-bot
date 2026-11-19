@@ -25,6 +25,7 @@ STEP_BUDGET_S: Final = 10                # затем процесс идёт д
 TOKEN_MAX: Final = 128                   # токен бота основы из части `conf.bot`: одна строка без пробелов
 
 OpenKind = Literal["button", "dead", "rf", "code"]
+ProcPath = Annotated[str, Max(4096)]     # путь файла или каталога хоста
 
 
 @dataclass(frozen=True)
@@ -76,6 +77,21 @@ class TakeSpec:
     store_mb: Annotated[int, Min(0), Max(STORE_MB_MAX)] = 0
 
 
+@dataclass(frozen=True)
+class ProcPaths:
+    """Файлы, с которыми процесс открытия работает сам (пути хоста по реестру владения называет вход программы; в
+    тестах — под временным корнем): `pkg` — принятый пакет второй стороны (каталог данных агента, только чтение);
+    `keep_jrn` — каталог журнала второй стороны у этого сервера (только чтение); `store` — корень хранилища гостя, в
+    который процесс пишет (имена внутри — `guest.layout`); `rep` — снимок базы гостя на его диске (каталог пишет
+    гость: читается как данные, без следования ссылкам); `guest_jrn` — каталог журнала данных гостя на его диске
+    (чужой каталог: только чтение сборщиком базы гостя)."""
+    pkg: ProcPath
+    keep_jrn: ProcPath
+    store: ProcPath
+    rep: ProcPath
+    guest_jrn: ProcPath
+
+
 # итог процесса: код выхода юнита (0 — `done`, 1 — `fail`); stderr — хвостом в файл состояния зоны у службы хоста
 Exit = Literal[0, 1]
 
@@ -89,5 +105,5 @@ class Started:
     at: Moment
 
 
-__all__ = ["Exit", "FACT_POLL_S", "K_WAIT_S", "OpenData", "OpenKind", "STEP_BUDGET_S", "STEP_RETRY_S", "Started",
-           "TARGET_WAIT_S", "TOKEN_MAX", "TakeSpec"]
+__all__ = ["Exit", "FACT_POLL_S", "K_WAIT_S", "OpenData", "OpenKind", "ProcPath", "ProcPaths", "STEP_BUDGET_S",
+           "STEP_RETRY_S", "Started", "TARGET_WAIT_S", "TOKEN_MAX", "TakeSpec"]
