@@ -1,0 +1,81 @@
+"""jobs.py — такты модуля gw.mon: такт монитора (`gw.mon.tick`) и снимок серверу (`gw.mon.push`).
+
+Такт монитора — верх области: одной транзакцией замер всех модулей шлюза и серии тревог (`collect.take`); после
+неё — самолечение обвязки по тому, что такт увидел разошедшимся (`gw.host.heal`), затем шаги нижних, которым
+нужен свежий замер: документ (`gw.cfg.tick`) и копия настроек (`gw.keep.tick`) — в этом порядке (верхний зовёт
+нижних). Политика «Telegram → аплинк», пропавшая и перевыставленная, — одно событие на факт (обычно её снимает
+перезапуск systemd-networkd), а не серия. Такт ходит в сеть (проба выхода наружу) — со сдвигом: строго
+периодический запрос выглядит маячком.
+
+Снимок серверу будят коммиты нижних (открытие сессии канала и просьба сервера о снимке — коммит `gw.channel`;
+выученный адрес сервера — `gw.reserve`; ответ на вопрос, правка списков, показ ждущих событий — коммиты их модулей;
+транзакция такта монитора — коммиты всех модулей, писавших в ней) и «🚑 Восстановить» (своим `Timer.wake`).
+"""
+from __future__ import annotations
+
+import logging
+from typing import Final
+
+from awgbot.agent.gw.mon import collect, snapshot
+from awgbot.agent.gw.mon.ctx import Ctx
+from awgbot.agent.gw.mon.model import MONITOR_MINUTES
+from awgbot.agent.gw.mon.ops import PUSH_JOB
+from awgbot.agent.kernel.host import HostRefused
+from awgbot.agent.kernel.sched import Every, Job, OnDemand, When
+from awgbot.proto.errors import ApiError
+from awgbot.proto.events import evt_gateway_tg_route_healed
+from awgbot.proto.types import Moment
+
+log = logging.getLogger("awgbot.agent.gw.mon")
+
+TICK_JOB: Final = "gw.mon.tick"
+JITTER_SHARE: Final = 0.4                        # сдвиг такта монитора — доля периода
+PUSH_WAKE: Final = ("gw.host", "gw.sshaccess", "gw.lan", "gw.own", "gw.svc", "gw.reserve", "gw.cfg", "gw.keep",
+                    "gw.upd", "gw.channel", "gw.ask", "notify.eventq", "identity", "channels.telegram")
+
+
+def after(ctx: Ctx, taken: collect.Taken) -> None:
+    """Шаги после транзакции такта: каждый сам по себе — отказ одного не отменяет следующих."""
+    near = ctx.near
+    try:
+        healed = near.gwhost.heal(taken.stale)
+    except (HostRefused, ApiError) as e:
+        log.warning("шлюз: самолечение обвязки не прошло: %s", e)
+    else:
+        if healed.policy:
+            ctx.events.emit(evt_gateway_tg_route_healed, "", {"rules": list(healed.policy)})
+    for name, step in (("документ", near.cfg.tick), ("копия настроек", near.keep.tick)):
+        try:
+            step()
+        except (HostRefused, ApiError) as e:
+            log.warning("шлюз: шаг «%s» после такта монитора не прошёл: %s", name, e)
+
+
+def keep_tick(ctx: Ctx) -> None:
+    """Реакция на свои ключи копии настроек: блок серверу сразу (монитор выше `gw.keep` — разбудить его такт не
+    может, зовёт сам)."""
+    try:
+        ctx.near.keep.tick()
+    except (HostRefused, ApiError) as e:
+        log.warning("шлюз: копия настроек после правки монитора не ушла: %s", e)
+
+
+def jobs(ctx: Ctx) -> tuple[Job, Job]:
+    def tick() -> Moment | None:
+        after(ctx, collect.take(ctx, alerts=True))
+        return None
+
+    def push() -> Moment | None:
+        snapshot.push(ctx)
+        return None
+
+    def when() -> When:
+        return Every(int(ctx.conf.get(MONITOR_MINUTES)) * 60)
+
+    period = int(ctx.conf.get(MONITOR_MINUTES)) * 60
+    return (Job(TICK_JOB, when, tick, network=True, jitter=max(1, int(period * JITTER_SHARE)),
+                rethink=(MONITOR_MINUTES,), at_start=True, acts="host"),
+            Job(PUSH_JOB, OnDemand(), push, wake=PUSH_WAKE))
+
+
+__all__ = ["JITTER_SHARE", "PUSH_WAKE", "TICK_JOB", "after", "jobs", "keep_tick"]
