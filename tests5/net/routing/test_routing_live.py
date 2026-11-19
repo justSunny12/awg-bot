@@ -188,6 +188,24 @@ def test_release_of_the_last_slot_dims_the_marking(make):
     assert w.rt.active().slot is None and w.route.hooks == ()
 
 
+def test_release_of_the_last_slot_turns_the_feature_off(make):
+    """Как в 4.2.0: снят последний шлюз — функция выключена; назначенный позже шлюз не понесёт трафик, пока
+    администратор не включит её сам. Уход не последнего слота настройку не трогает."""
+    w = make(settings=dict(ON), slots=[slot(1, preferred=True)])
+    w.route.alive = {1}
+    w.admin(1)
+    w.run_start()
+    w.tick("routing.liveness")
+    w.rt.release(1)                                     # строка слота ещё есть: слоты зовут до её снятия
+    assert w.rt.engine().enabled is False, "последний шлюз снят, а функция осталась включённой"
+
+
+def test_release_of_one_of_two_slots_keeps_the_feature_on(make):
+    w = _two(make)
+    w.rt.release(1)
+    assert w.rt.engine().enabled is True
+
+
 def test_a_refused_release_leaves_the_slot_as_it_was(make):
     w = _two(make)
     w.route.refuse("route.active_put")

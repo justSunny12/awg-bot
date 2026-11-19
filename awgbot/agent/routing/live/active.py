@@ -19,7 +19,7 @@ from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.routing._core import Core
 from awgbot.agent.routing.live import window
 from awgbot.agent.routing.live.window import Cand
-from awgbot.agent.routing.model import BUSY, UP_STREAK
+from awgbot.agent.routing.model import BUSY, ENABLED, UP_STREAK
 from awgbot.agent.routing.store import ACTIVE, HOLD, SWITCHED
 from awgbot.agent.slots.model import Slot
 from awgbot.core.route.model import PolicyResult
@@ -115,7 +115,9 @@ def switch(c: Core, cand: Cand, found: list[Cand], *, manual: bool, wait: bool =
 
 def release(c: Core, slot: int) -> None:
     """Слот уходит: трафик — на другой живой (нет живого — на первый оставшийся; никого — маркировка гаснет),
-    затем его окно, серии, удержание и таблица — прочь. Перекладка не удалась — отказ, слот как был."""
+    затем его окно, серии, удержание и таблица — прочь. Перекладка не удалась — отказ, слот как был. Ушёл
+    последний слот — функция выключается: новый шлюз не понесёт трафик, пока администратор не включит её сам."""
+    last = not [s for s in c.slots.list() if int(s.id) != int(slot)]
     found = cands(c)
     others = [g for g in found if g.slot != slot]
     cur = active(c, found)
@@ -136,6 +138,11 @@ def release(c: Core, slot: int) -> None:
         missed("снятие слота", c.host.slot_drop(c.table(), slot))
     except HostRefused as e:
         log.warning("routing: таблица слота %s не снята (снимет служба хоста по образу): %s", slot, e)
+    if last and c.on():
+        try:
+            c.conf.put(ENABLED, False)
+        except (ApiError, OSError) as e:
+            log.warning("routing: ушёл последний слот, а функция не выключена: %s", e)
 
 
 __all__ = ["PEER_SLOT", "SWITCH_WAIT_S", "active", "cand_of", "cands", "forget", "label", "missed", "ref",
