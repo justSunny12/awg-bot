@@ -107,7 +107,8 @@ def apply(ctx: Ctx, items: Items) -> tuple[KeepGroup, ...]:
     except (HostRefused, ApiError) as e:
         _undo(ctx, saved_was if fw_changed else None, None, False)
         raise NotApplied("mail", _detail(e)) from None
-    conf = [Kept(key=k, value=json.dumps(v, ensure_ascii=False)) for k, v in items.conf.items() if now.conf.get(k) != v]
+    standing = now.conf                                   # ключи нынешнего блока (словарь блока, не настройки модуля)
+    conf = [Kept(key=k, value=json.dumps(v, ensure_ascii=False)) for k, v in items.conf.items() if standing.get(k) != v]
     failed = ""
     if conf:
         try:

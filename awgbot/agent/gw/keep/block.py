@@ -75,7 +75,8 @@ def group_of(key: str) -> KeepGroup:
 def differs(a: Items, b: Items) -> tuple[KeepGroup, ...]:
     """Группы, в которых `b` изменил бы `a` (ключи, которых в `b` нет, не в счёт — их применение не трогает), — в
     порядке `GROUPS`."""
-    hit: set[KeepGroup] = {group_of(k) for k, v in b.conf.items() if a.conf.get(k) != v}
+    mine = a.conf                                         # ключи блока настроек (словарь блока, не настройки модуля)
+    hit: set[KeepGroup] = {group_of(k) for k, v in b.conf.items() if mine.get(k) != v}
     hit |= {group_of("fw:" + k) for k, v in b.fw.items() if a.fw.get(k) != v}
     if b.mail is not None and dict(a.mail or {}) != dict(b.mail):
         hit.add("mail")
