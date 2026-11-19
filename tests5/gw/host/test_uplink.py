@@ -139,7 +139,9 @@ def test_a_recover_while_the_host_is_still_busy_keeps_the_journal(tmp_path):
     _back_to_old(scene)
 
 
-def test_an_interrupted_transaction_is_rolled_back_by_its_journal_at_start(tmp_path):
+def test_an_interrupted_transaction_is_rolled_back_by_its_journal_before_the_next_one(tmp_path):
+    """Шагов старта у модуля нет: прерванную откатывает такт `gw.cfg` (`uplink_recover`) либо — первым шагом —
+    следующая транзакция под теми же замками, до своего начала."""
     scene = Scene(uplink_after="none")
     scene.kill_after("link.gw_uplink_begin")
     st, _ = host_stand(tmp_path, scene)
@@ -149,10 +151,15 @@ def test_an_interrupted_transaction_is_rolled_back_by_its_journal_at_start(tmp_p
     scene.revive()
     st2 = restart(st, scene)
     st2.start()
-    end = scene.calls("link.gw_uplink_end")
-    assert end and end[-1]["commit"] is False and end[-1]["restore"] == UplinkKeys(pub=UPLINK_PUB, prev_pub=None), \
-        "старт не откатил прерванную транзакцию по журналу"
-    _back_to_old(scene)
+    assert "link.gw_uplink_end" not in scene.ops(), "у модуля появился шаг старта"
+    scene.uplink_after = "fresh"
+    assert st2.api.uplink_put(uplink_conf()).state == "applied"
+    w = scene.writes()
+    first_end, second_begin = w.index("link.gw_uplink_end"), len(w) - 1 - w[::-1].index("link.gw_uplink_begin")
+    assert first_end < second_begin, f"новая транзакция началась до отката прерванной: {w}"
+    back = scene.calls("link.gw_uplink_end")[0]
+    assert back["commit"] is False and back["restore"] == UplinkKeys(pub=UPLINK_PUB, prev_pub=None), \
+        "прерванная не откатана по журналу прежними ключами признания"
 
 
 def test_the_recover_names_an_interrupted_transaction(tmp_path):
@@ -201,3 +208,48 @@ def test_uplink_outcomes_never_carry_the_device_key(tmp_path):
     got = st.api.uplink_put(uplink_conf())
     assert all(s not in repr(got) for s in SECRETS)
     assert st.events.kinds() == []
+
+
+# ── первый аплинк, отказы по существу ────────────────────────────────────────
+def test_a_first_uplink_without_an_interface_goes_under_the_default_name(tmp_path):
+    """Шлюз, подключённый командой: аплинка ещё нет — имя по умолчанию скрипта обвязки."""
+    scene = Scene()
+    scene.uplink = None
+    st, _ = host_stand(tmp_path, scene)
+    st.api.uplink_put(uplink_conf(), fresh=True)
+    assert scene.calls("link.gw_uplink_begin")[0]["uplink_if"] == "awg0"
+
+
+def test_without_an_interface_and_not_first_the_uplink_is_refused_untouched(tmp_path):
+    scene = Scene()
+    scene.uplink = None
+    st, _ = host_stand(tmp_path, scene)
+    got = st.api.uplink_put(uplink_conf())
+    assert (got.state, got.why) == ("refused", "uplink_unnamed")
+    assert scene.writes() == []
+
+
+def test_recognition_keys_refused_in_substance_are_refused_with_the_host_code(tmp_path):
+    scene = Scene()
+    scene.fail("link.gw_env_put", refusal("link.gw_env_put", "failed", "write"))
+    st, _ = host_stand(tmp_path, scene)
+    got = st.api.uplink_keys_put(uplink_conf(text=UPLINK_TEXT))
+    assert (got.state, got.why) == ("refused", "write")
+    assert scene.env.gateway_pubkey == UPLINK_PUB
+
+
+def test_recognition_keys_with_the_host_out_of_reach_are_busy(tmp_path):
+    scene = Scene()
+    scene.fail("link.gw_env_put", refusal("link.gw_env_put", "unavailable", "connect"))
+    st, _ = host_stand(tmp_path, scene)
+    _busy(refused(st.api.uplink_keys_put, uplink_conf(text=UPLINK_TEXT)))
+
+
+def test_a_revert_refused_for_its_form_is_failed_and_leaves_no_journal(tmp_path):
+    """Отказ формы повтором не лечится: журнал не копится вечно."""
+    scene = Scene(uplink_after="none")
+    scene.uplink_age(600)
+    scene.ends.append(refusal("link.gw_uplink_end", "invalid", "shape", ""))
+    st, _ = host_stand(tmp_path, scene)
+    assert st.api.uplink_put(uplink_conf()).state == "revert_failed"
+    assert st.api.uplink_recover() is None

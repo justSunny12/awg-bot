@@ -1,8 +1,9 @@
 """switch.py — постановка конфига линка как есть, линк сопряжения с карантином, полная обвязка после сопряжения.
 
-Конфиг линка смены ключей (переход, возврат прежних) ставится как пришёл, под замком применения: юнит обвязки и
-транзакции документа идут тем же скриптом. Шлюз в сопряжении (юнита обвязки ещё нет): подсеть пользователей и
-соседи для проверки скрипта — из самого конфига (`envmap.join_env`).
+Конфиг линка смены ключей (переход, возврат прежних) ставится как пришёл, под замком применения без ожидания: юнит
+обвязки и транзакции документа идут тем же скриптом, и посреди применения линк оказался бы на смеси двух
+конфигов — занято, `busy{applying}`, смена ключей повторит шаг. Шлюз в сопряжении (юнита обвязки ещё нет): подсеть
+пользователей и соседи для проверки скрипта — из самого конфига (`envmap.join_env`).
 """
 from __future__ import annotations
 
@@ -37,15 +38,18 @@ class Switch:
         except wgconf.WgConfError as e:
             return Applied("failed", (), None, "link_write", sys_text(f"{e.why} {e.where}"))
         extra = envmap.join_env(conf.conf) if joining else None
-        with self._rs.lock:
-            try:
-                ran = self._host.gw_link_apply(lines, self._envlink.iface_nets(), extra)
-            except HostRefused as e:
-                if e.refusal.code == "busy":
-                    raise lk.busy(APPLYING) from None
-                if later(e.refusal):
-                    raise
-                return Applied("failed", (), None, "link_refused", why_of(e.refusal))
+        if not self._rs.lock.acquire(blocking=False):
+            raise lk.busy(APPLYING)                     # идёт применение — ничего не тронуто
+        try:
+            ran = self._host.gw_link_apply(lines, self._envlink.iface_nets(), extra)
+        except HostRefused as e:
+            if e.refusal.code == "busy":
+                raise lk.busy(APPLYING) from None
+            if later(e.refusal):
+                raise
+            return Applied("failed", (), None, "link_refused", why_of(e.refusal))
+        finally:
+            self._rs.lock.release()
         if ran.end != "ok" or ran.how is None:
             log.warning("gateway: конфиг линка не встал: %s %s", ran.why, ran.text[-200:])
             return Applied("failed", (), None, "link_refused", ran_text(ran))

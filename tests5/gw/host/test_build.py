@@ -37,7 +37,7 @@ def test_the_follow_tick_is_every_minute_with_a_24_second_jitter_and_not_at_star
     job = jobs["gw.host.follow"]
     assert st.sched.when("gw.host.follow") == Every(60)
     assert job.network is True and job.jitter == 24, "сетевой такт без сдвига 24 с"
-    assert job.at_start is False, "первый перерезолв — не на старте (60–120 с после)"
+    assert job.at_start is False, "первый перерезолв — не на старте (через период со сдвигом)"
 
 
 def test_building_and_starting_emit_nothing(tmp_path):

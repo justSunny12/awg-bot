@@ -132,6 +132,7 @@ class GwLink:
             self._set_phase("none")
             raise
         try:
+            self._drop_stale_before(uplink_if)
             self._keys_put(keys)                      # под замком: прогон юнита не перепишет их старыми
             env = self._script_env(None)
             env["UPLINK_IF"] = uplink_if
@@ -148,6 +149,25 @@ class GwLink:
             self._lock.release()
             self._set_phase("none")
             raise
+
+    def _drop_stale_before(self, uplink_if: str) -> None:
+        """Копия прежнего конфига аплинка (`<аплинк>.conf.before`) от прежней транзакции — её итог её не убрал
+        (`--uplink-commit` не дошёл, `--uplink-revert` не вернул) — прочь до ключей и скрипта. Иначе отказ
+        `--uplink` до его собственной уборки копии (проверка конфига не прошла) или обрыв между началом и
+        скриптом ведут агента к откату, и `--uplink-revert` ставит эту давнюю копию поверх стоящего конфига.
+        Своя копия транзакции появляется только после скрипта этого начала; журнал агента к началу уже
+        разобран (откат прерванной идёт до новой транзакции под теми же замками). Стоящего конфига нет —
+        копия единственная, не трогаем."""
+        conf = f"{self._conf_dir}/{uplink_if}.conf"
+        before = f"{conf}.before"
+        try:
+            if not (self._host.exists(before) and self._host.exists(conf)):
+                return
+            self._host.remove(before)
+        except OSError as e:
+            log.warning("копия прежнего аплинка %s не убрана перед транзакцией: %s", before, e)
+            return
+        log.warning("копия прежнего аплинка %s от прежней транзакции убрана перед новой", before)
 
     def uplink_end(self, uplink_if: str, commit: bool, restore: UplinkKeys | None) -> Ran[GwUplinkEndHow]:
         """Конец транзакции. `restore` — прежние ключи признания: при откате они возвращаются

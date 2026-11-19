@@ -10,8 +10,8 @@ from datetime import datetime
 from typing import Final
 
 from awgbot.agent.gw.host._host import Host
-from awgbot.agent.gw.host.model import (UPLINK_STALE_S, Handshake, Link, Mark, NamedSet, Plumbing, Table, UnitState,
-                                        Uplink)
+from awgbot.agent.gw.host.model import (UPLINK_STALE_S, Handshake, Link, Mark, NamedSet, Plumbing, SshPort, Table,
+                                        UnitState, Uplink)
 from awgbot.agent.kernel.clock import STORE_TZ, Clock
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.common import nets, srvaddr
@@ -95,8 +95,9 @@ def table(host: Host) -> tuple[Table | None, bool]:
 
 def table_of(t: GwTable) -> Table:
     chains = tuple(token(c) for c in t.chains)
-    ports = tuple(Port(int(p.port)) for p in t.ssh_ports if 0 < int(p.port) < 65536)
-    jump = "ssh_in" in chains and any(str(p.chain) == "input" for p in t.ssh_ports)
+    # цепочка правила — часть факта: вход из туннеля (`tunnel_in`) и переход снаружи (`input`) — разные правила
+    ports = tuple(SshPort(token(p.chain), Port(int(p.port))) for p in t.ssh_ports if 0 < int(p.port) < 65536)
+    jump = "ssh_in" in chains and any(p.chain == "input" for p in ports)
     return Table(present=True, chains=chains,
                  sets=tuple(NamedSet(token(s.name), tuple(token(e) for e in s.elems)) for s in t.sets),
                  masq_ifaces=tuple(t.masq_ifaces), router_masq=tuple(t.router_masq), ssh_ports=ports,

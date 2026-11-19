@@ -11,8 +11,8 @@ from __future__ import annotations
 from awgbot.agent.gw.host.model import ACTIVATING, LINK_PROBE_S
 from tests5.kit import refused
 
-from ._make import (ADMIN, LINK_KA, LINK_MOVED, LINK_TEXT, SECRETS, Scene, env_put, host_stand, link_conf, ran,
-                    refusal)
+from ._make import (ADMIN, ENV, LAN, LINK_KA, LINK_MOVED, LINK_TEXT, SECRETS, Scene, env_put, host_stand, link_conf,
+                    ran, refusal)
 
 NEW_ADMIN = "198.51.100.70"
 
@@ -185,3 +185,62 @@ def test_failures_carry_codes_and_never_the_link_keys(tmp_path):
     got = st.api.apply(env_put(), link_conf(LINK_KA))
     assert all(s not in repr(got) for s in SECRETS), "ключ линка в исходе транзакции"
     assert st.events.kinds() == []
+
+
+# ── строки юнита не прочитались ──────────────────────────────────────────────
+def test_a_silent_host_on_the_unit_lines_is_a_refusal_and_nothing_is_written(tmp_path):
+    scene = Scene()
+    scene.fail("link.gw_env", refusal("link.gw_env", "unavailable", "connect"))
+    st, _ = host_stand(tmp_path, scene)
+    e = refused(st.api.apply, env_put(ADMIN_IPS=NEW_ADMIN), None)
+    assert (e.name, e.data.get("via"), e.data.get("op")) == ("unavailable", "core", "link.gw_env")
+    assert scene.writes() == []
+
+
+def test_unreadable_unit_lines_are_all_rewritten(tmp_path):
+    """Юнит не прочитан по существу — сравнивать не с чем: пишутся все ключи (иначе повреждённый юнит не починить)."""
+    scene = Scene()
+    scene.fail("link.gw_env", refusal("link.gw_env", "failed", "read"))
+    st, _ = host_stand(tmp_path, scene)
+    got = st.api.apply(env_put(), None)
+    assert got.state == "ok" and set(got.changed) == set(ENV)
+    [put] = scene.calls("link.gw_env_put")
+    written = {k for k, v in vars(put["patch"]).items() if v is not None}
+    assert written >= {"client_subnet", "admin_ips", "lan_mode", "lan_subnets", "resolver", "peer_lan_nets",
+                       "link_channel_port"}, written
+
+
+# ── обвязка занята посреди транзакции ────────────────────────────────────────
+def test_a_busy_plumbing_after_the_unit_was_written_is_retry_with_the_unit_lines_back(tmp_path):
+    scene = Scene()
+    scene.link_runs.append(refusal("link.gw_link_apply", "busy", "script", ""))
+    st, _ = host_stand(tmp_path, scene)
+    got = st.api.apply(env_put(ADMIN_IPS=NEW_ADMIN), link_conf(LINK_KA))
+    assert (got.state, got.why) == ("retry", "busy")
+    assert scene.env.admin_ips == (ADMIN,), "строки юнита не возвращены"
+    assert scene.link_text == LINK_TEXT
+
+
+def test_a_busy_plumbing_on_the_link_alone_is_busy_and_nothing_is_touched(tmp_path):
+    scene = Scene()
+    scene.link_runs.append(refusal("link.gw_link_apply", "busy", "script", ""))
+    st, _ = host_stand(tmp_path, scene)
+    e = refused(st.api.apply, env_put(), link_conf(LINK_KA))
+    assert e.name == "busy"
+    assert "link.gw_env_put" not in scene.ops() and "link.gw_reassert" not in scene.ops()
+
+
+def test_the_link_rule_gets_the_subnets_of_the_default_route_interface(tmp_path):
+    """`AllowedIPs` линка не вправе пересекаться с подсетями интерфейса маршрута по умолчанию — тот же список уходит
+    второму рубежу проверки (скрипту)."""
+    st, scene = host_stand(tmp_path)
+    st.api.apply(env_put(), link_conf(LINK_KA))
+    assert scene.calls("link.gw_link_apply")[0]["iface_nets"] == (LAN,)
+
+
+def test_a_reassert_cut_by_its_term_while_the_unit_comes_up_is_done(tmp_path):
+    scene = Scene()
+    scene.reasserts.append(ran("timeout", text="DUMMY"))
+    scene.on("link.gw_reassert", lambda **_: scene.unit_seq.extend(["activating"]))
+    st, _ = host_stand(tmp_path, scene)
+    assert st.api.apply(env_put(ADMIN_IPS=NEW_ADMIN), None).state == "ok"

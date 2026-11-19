@@ -20,3 +20,4 @@ ACCT: Final = "awg_bot_acct"                             # учёт РФ-тра�
 GW_GUARD: Final = "awg_gw_guard"
 GW_LAN: Final = "awg_lan"
 GW_LOCAL: Final = "/etc/awg-gw/firewall.env"             # локальные настройки файервола шлюза
+IP_FORWARD: Final = "/proc/sys/net/ipv4/ip_forward"      # пересылка IPv4 в ядре: без неё транзита пользователей нет

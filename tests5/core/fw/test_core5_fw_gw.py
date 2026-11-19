@@ -210,6 +210,19 @@ def test_a_stuck_iptables_is_a_refusal_not_no_accepts(core_system, core_as, core
     assert err.name == "failed" and err.data.get("why") == "timeout", err
 
 
+@pytest.mark.parametrize("text, want", [("1\n", True), ("0\n", False), (None, None), ("x\n", None)],
+                         ids=["on", "off", "no-file", "garbage"])
+def test_the_kernel_forwarding_switch_is_read_with_the_chain(core_system, core_as, nft, text, want):
+    """Пересылка IPv4 выключена — транзита пользователей нет при любой цепочке; файл не прочитан — «не узнать»,
+    а не «выключена» (иначе ложная красная проверка на шлюзе)."""
+    _forward_chain(nft, "accept")
+    core_system.program("iptables", out="-P FORWARD ACCEPT\n")
+    if text is not None:
+        core_system.file("/proc/sys/net/ipv4/ip_forward", text)
+    got = core_as("agent").call("fw.gw_forward")
+    assert got.ip_forward is want and got.policy == "ACCEPT", got
+
+
 # ── gw_set_put ───────────────────────────────────────────────────────────────
 @pytest.mark.parametrize("name, elems", [
     ("ssh_allow4", ("203.0.113.7", "198.51.100.0/24")),

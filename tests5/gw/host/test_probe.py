@@ -1,8 +1,9 @@
 """Живой обход обвязки (`probe`): линк, аплинк, таблица, юнит, проверки группы обвязки и что разошлось.
 
-Цена ошибки: отказ службы хоста под нагрузкой показан красной проверкой — «обвязка неисправна» и перевыставление по
-ложному поводу; чужая политика DROP без прочитанных разрешений названа «транзит закрыт» — тревога на ровном месте;
-маскарад к роутеру сочтён разошедшимся без транзита — юнит перезапускается каждые 10 минут; молчание systemd
+Цена ошибки: выключенная пересылка ядра не названа — у всех нет транзита при зелёной обвязке; цепочка порта SSH
+потеряна — SSH-доступ шлюза путает вход из туннеля со входом снаружи; отказ службы хоста под нагрузкой показан красной
+проверкой — «обвязка неисправна» и перевыставление по ложному поводу; чужая политика DROP без прочитанных разрешений
+названа «транзит закрыт» — тревога на ровном месте; маскарад к роутеру сочтён разошедшимся без транзита — юнит перезапускается каждые 10 минут; молчание systemd
 закешировано как «автозапуск выключен» — тревога висит до перезапуска агента.
 """
 from __future__ import annotations
@@ -36,7 +37,9 @@ def test_a_live_link_is_read_from_the_kernel(tmp_path):
     assert (p.link.up, p.link.alive, p.link.handshake) == (True, True, "fresh")
     assert (p.link.rx, p.link.tx, p.link.addr, p.link.peer) == (scene.link_rx, scene.link_tx, LINK_ADDR, SRV_IP)
     assert _ok(p, "link") is True
-    assert all(c.group == "" for c in p.checks), "проверка обвязки вне группы обвязки"
+    # маскарад к роутеру — соседи (группа `svc`), не авария обвязки; остальные — группа обвязки
+    assert all(c.group == ("svc" if c.code == "router_masq" else "") for c in p.checks), \
+        "проверка обвязки вне группы обвязки"
     assert scene.writes() == [], f"живой обход что-то записал: {scene.writes()}"
 
 
@@ -61,7 +64,9 @@ def test_a_link_without_any_handshake_is_never_and_not_alive(tmp_path):
 def test_an_unread_link_is_unknown_and_its_check_is_not_red(tmp_path):
     """Ядро не ответило — «не узнать», а не «линк мёртв»: иначе разовый сбой под нагрузкой — тревога и серия."""
     scene = Scene()
-    scene.fail("iface.show", times=5).fail("iface.handshake", times=5)
+    # молчание службы хоста — `unavailable`; `failed` у `iface.show` по договору ядра — «интерфейса в ядре нет»
+    scene.fail("iface.show", refusal("iface.show", "unavailable", "connect"), times=5)
+    scene.fail("iface.handshake", refusal("iface.handshake", "unavailable", "connect"), times=5)
     st, _ = host_stand(tmp_path, scene)
     p = st.api.probe()
     assert p.link.handshake == "unknown"
@@ -233,3 +238,63 @@ def test_an_unconfirmed_gateway_is_not_flagged_for_the_router(tmp_path, mark):
     assert p.stale.router_masq is False
     c = _check(p, "router_masq")
     assert c is None or c.ok is None
+
+
+# ── пересылка ядра ───────────────────────────────────────────────────────────
+@pytest.mark.parametrize(("ip_forward", "want", "note"), [(True, True, None), (False, False, "off"),
+                                                          (None, None, "unread")], ids=["on", "off", "unread"])
+def test_the_kernel_forwarding_switch_is_its_own_check(tmp_path, ip_forward, want, note):
+    """Пересылка IPv4 выключена — транзита пользователей нет при любой таблице; не прочитана — «не узнать»."""
+    scene = Scene(forward=Forward(policy=None, accepts=(), ip_forward=ip_forward))
+    st, _ = host_stand(tmp_path, scene)
+    c = _check(st.api.probe(), "ip_forward")
+    assert c is not None and c.ok is want and c.group == ""
+    assert (c.note.code if c.note else None) == note
+
+
+def test_a_refused_forwarding_read_is_unknown_not_off(tmp_path):
+    scene = Scene()
+    scene.fail("fw.gw_forward", times=5)
+    st, _ = host_stand(tmp_path, scene)
+    p = st.api.probe()
+    assert _ok(p, "ip_forward") is None and _ok(p, "forward_policy") is None
+    assert scene.ops().count("fw.gw_forward") == 1, "пересылка прочитана дважды за один обход"
+
+
+# ── порты SSH в таблице ──────────────────────────────────────────────────────
+@pytest.mark.parametrize(("chains", "ports", "flt"), [
+    (("ssh_in",), (("input", 2222), ("tunnel_in", 22)), True),
+    ((), (("input", 2222), ("tunnel_in", 22)), False),
+    (("ssh_in",), (("tunnel_in", 22),), False),
+], ids=["filter", "no-ssh_in-chain", "tunnel-only"])
+def test_ssh_ports_keep_their_chain_and_the_filter_follows_from_it(tmp_path, chains, ports, flt):
+    """Сосед (SSH-доступ шлюза) отличает вход из туннеля от входа снаружи только по цепочке правила."""
+    from awgbot.agent.gw.host.model import SshPort
+    from awgbot.core.fw.model import GwPort
+    scene = Scene()
+    scene.table = replace(scene.table, chains=scene.table.chains + chains,
+                          ssh_ports=tuple(GwPort(chain=c, port=n) for c, n in ports))
+    st, _ = host_stand(tmp_path, scene)
+    tab = st.api.probe().table
+    assert tab is not None and tab.ssh_ports == tuple(SshPort(c, n) for c, n in ports)
+    assert tab.ssh_filter is flt
+
+
+# ── маскарад к роутеру: условие проверки ─────────────────────────────────────
+def test_without_peer_subnets_there_is_no_router_masquerade_check(tmp_path):
+    """Проверка — только при VPN-транзите и подсетях других шлюзов вместе (как прежде): без соседей правила к роутеру
+    нет по замыслу, и перевыставление каждые 10 минут было бы лечением несуществующего."""
+    scene = Scene(route=DefaultRoute(present=True, dev="end0", via="192.0.2.254"))  # type: ignore[arg-type]
+    scene.env = replace(scene.env, peer_lan_nets=None)
+    st, _ = host_stand(tmp_path, scene)
+    p = st.api.probe()
+    assert _check(p, "router_masq") is None and p.stale.router_masq is False
+
+
+def test_a_refused_unit_read_after_a_good_answer_keeps_the_last_autostart(tmp_path):
+    scene = Scene()
+    st, _ = host_stand(tmp_path, scene)
+    assert st.api.probe().plumbing.enabled is True
+    scene.fail("unit.state", times=5)
+    p = st.api.probe()
+    assert p.plumbing.enabled is True and p.plumbing.unit == "unknown", "отказ хоста стёр прочитанный автозапуск"

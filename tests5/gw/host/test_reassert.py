@@ -160,3 +160,27 @@ def test_a_router_masquerade_fixed_meanwhile_or_unknown_is_not_reasserted(tmp_pa
     st, _ = host_stand(tmp_path, scene)
     assert st.api.heal(Stale(router_masq=True)).reasserted == ()
     assert "link.gw_reassert" not in scene.ops()
+
+
+def test_a_unit_still_running_by_the_script_outcome_is_timeout_not_failure(tmp_path):
+    """Исполнитель снял прогон по сроку (`Ran.end = timeout`) — тоже «юнит ещё работает», а не отказ."""
+    scene = Scene()
+    scene.reasserts.append(ran("timeout", text="DUMMY"))
+    st, _ = host_stand(tmp_path, scene)
+    assert st.api.reassert("repair").state == "timeout"
+
+
+def test_an_unknown_uplink_policy_is_not_healed(tmp_path):
+    """Политика не прочиталась — «не узнать», а не «пропала»: перевыставлять нечего."""
+    st, scene = host_stand(tmp_path)
+    st.api.observed(make_probe(st.clock, rule=None, route=None))
+    assert st.api.heal(Stale()).policy == ()
+    assert "route.gw_policy_put" not in scene.ops()
+
+
+def test_a_router_masquerade_is_closed_by_the_run_of_the_same_heal(tmp_path):
+    """Прогон по диапазонам Telegram заново берёт и адрес роутера: второго прогона и перепроверки нет."""
+    st, scene = host_stand(tmp_path, _router_scene(None))
+    got = st.api.heal(Stale(tg_missing=TG, router_masq=True))
+    assert got.reasserted == ("tg_ranges", "router_masq")
+    assert scene.ops().count("link.gw_reassert") == 1 and "fw.gw_table" not in scene.ops()

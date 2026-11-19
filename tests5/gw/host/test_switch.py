@@ -11,11 +11,12 @@ import pytest
 
 from awgbot.agent.gw.host.model import APPLYING, INSTALL_WAIT_S, NO_PEER
 from awgbot.agent.wire.gwchan import wgconf
+from awgbot.agent.kernel.host.job import SLACK_S
 from awgbot.core.job.model import WAIT_MAX
 from tests5.kit import refused
 
-from ._make import (CHANNEL_PORT, CLIENT, JOB, LINK_IF, LINK_KA, LINK_TEXT, MOVED_IP, SRV_PUB, Scene, during, env_put,
-                    host_stand, link_conf, ran, refusal)
+from ._make import (CHANNEL_PORT, CLIENT, JOB, LINK_IF, LINK_KA, LINK_NET, LINK_TEXT, MOVED_IP, PEER_LAN, SRV_PUB,
+                    Scene, during, env_put, host_stand, link_conf, ran, refusal)
 
 
 def _busy(e):
@@ -37,6 +38,25 @@ def test_a_switch_while_joining_takes_the_environment_from_the_conf_itself(tmp_p
     st.api.link_switch(link_conf(LINK_KA), joining=True)
     extra = scene.calls("link.gw_link_apply")[0]["extra"]
     assert extra is not None, "при сопряжении окружение проверки не передано"
+    assert (extra.client_subnet, extra.peer_lan_nets) == (CLIENT, None)
+
+
+def test_while_joining_the_rest_of_the_allowed_ips_are_the_peer_subnets(tmp_path):
+    """`AllowedIPs` собрал сервер: подсеть пользователей первой, затем /30 линка и подсети соседей."""
+    st, scene = host_stand(tmp_path)
+    text = LINK_KA.replace(f"AllowedIPs = {CLIENT}, {LINK_NET}", f"AllowedIPs = {CLIENT}, {LINK_NET}, {PEER_LAN}")
+    st.api.link_switch(link_conf(text), joining=True)
+    extra = scene.calls("link.gw_link_apply")[0]["extra"]
+    assert (extra.client_subnet, extra.peer_lan_nets) == (CLIENT, (PEER_LAN,))
+
+
+def test_a_token_conf_while_joining_carries_no_environment(tmp_path):
+    """Конфиг по токену — только /30 линка: вид проверки «сопряжение» служба хоста узнаёт по самому конфигу."""
+    st, scene = host_stand(tmp_path)
+    st.api.link_switch(link_conf(LINK_KA.replace(f"AllowedIPs = {CLIENT}, {LINK_NET}", f"AllowedIPs = {LINK_NET}")),
+                       joining=True)
+    extra = scene.calls("link.gw_link_apply")[0]["extra"]
+    assert extra is None or (extra.client_subnet, extra.peer_lan_nets) == (None, None)
 
 
 def test_a_switch_refused_by_the_script_is_failed_and_the_link_stays(tmp_path):
@@ -112,7 +132,19 @@ def test_a_job_that_never_ends_is_given_up_after_its_ceiling(tmp_path):
     got = st.api.install(CHANNEL_PORT, env_put())
     assert got.state != "ok"
     waited = scene.epoch() - start
-    assert INSTALL_WAIT_S <= waited <= INSTALL_WAIT_S + WAIT_MAX, f"ждали {waited} с"
+    # общее ожидание задания ядра (`kernel.host.wait`) добавляет к сроку договора свой запас `SLACK_S`
+    assert INSTALL_WAIT_S <= waited <= INSTALL_WAIT_S + SLACK_S + WAIT_MAX, f"ждали {waited} с"
+
+
+def test_an_install_given_up_waiting_is_retry_and_a_repeat_while_the_job_runs_is_busy(tmp_path):
+    """Не дождались — задание идёт дальше само; повтор, пока оно идёт, второе не запускает."""
+    scene = Scene(job_polls=10_000)
+    st, _ = host_stand(tmp_path, scene)
+    got = st.api.install(CHANNEL_PORT, env_put())
+    assert (got.state, got.why) == ("retry", "still_applying")
+    assert scene.job_running, "задание снято вместе с ожиданием"
+    _busy(refused(st.api.install, CHANNEL_PORT, env_put()))
+    assert len(scene.calls("link.gw_join_finish")) == 2 and scene.job_running
 
 
 # ── link_peer_put ────────────────────────────────────────────────────────────

@@ -237,9 +237,12 @@ class ForwardAccept:
 
 @dataclass(frozen=True)
 class Forward:
-    """Чужая цепочка `ip filter FORWARD`: её политика (`None` — цепочки нет) и наши разрешения в ней."""
+    """Пересылка пакетов шлюза: чужая цепочка `ip filter FORWARD` — её политика (`None` — цепочки нет) и наши
+    разрешения в ней; включена ли пересылка IPv4 в ядре (`ip_forward`; `None` — не прочитано: «не узнать» — не
+    «выключена»)."""
     policy: ForwardPolicy | None
     accepts: Annotated[tuple[ForwardAccept, ...], Max(64)]
+    ip_forward: bool | None = None
 
 
 @dataclass(frozen=True)

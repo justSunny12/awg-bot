@@ -33,8 +33,36 @@ def test_the_same_address_is_left_alone(tmp_path):
     st, scene = host_stand(tmp_path, _stale())
     assert _state(st.api.uplink_follow()) == ("same", "")
     assert scene.dns.lookups == [NAME] and scene.peer_sets == []
-    sock = scene.calls("net.socket")
-    assert sock and sock[0]["purpose"] == "uplink_dns" and sock[0]["iface"] == UPLINK_IF
+    assert "net.socket" not in scene.ops(), "имя Endpoint разрешает системный резолвер, своего сокета нет"
+
+
+class _Net:
+    """Сеть общего помощника имён (`common.dnsauth.Net`): системный резолвер знает новый адрес, запросов UDP нет."""
+
+    def __init__(self) -> None:
+        self.asked: list[str] = []
+
+    def ask(self, server: str, packet: bytes, timeout: float) -> bytes:
+        raise OSError("нет сети")
+
+    def lookup(self, name: str, timeout: float) -> list[str]:
+        self.asked.append(name)
+        return [MOVED_IP] if name == NAME else []
+
+    def resolvers(self) -> list[str]:
+        return []
+
+
+def test_the_role_names_helper_fits_the_net_seam_of_the_build(tmp_path):
+    """В роли сеть имён — `common.dnsauth.Names()`: тот же шов, что у стенда (резолв и запись у авторитетного)."""
+    from awgbot.common import dnsauth
+    scene = _stale()
+    net = _Net()
+    scene.dns = dnsauth.Names(net)            # type: ignore[assignment]
+    st, _ = host_stand(tmp_path, scene)
+    assert _state(st.api.uplink_follow()) == ("set", "")
+    assert net.asked == [NAME] and scene.peer_sets == [(UPLINK_IF, UPLINK_SRV, f"{MOVED_IP}:51820")]
+    assert _state(st.api.uplink_follow(NAME, MOVED_IP)) == ("skip", "unresolved"), "запись не прочитана — не «нет»"
 
 
 def test_a_moved_name_sets_the_new_endpoint_in_the_kernel_and_leaves_the_conf(tmp_path):

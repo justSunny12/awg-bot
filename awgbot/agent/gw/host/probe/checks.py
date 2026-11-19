@@ -5,10 +5,10 @@
 аплинка, маскарад пользователей, маскарад к роутеру, диапазоны Telegram), при расхождении — `heal`: жёлтая,
 «🚑 Восстановить» по ней человек нажал бы зря.
 
-Пояснения (`Note`): `absent` — таблицы нет; `subnet_missing` (`names` — подсеть пользователей) /
-`subnet_unknown`; `missing` (`names` — чего нет: цепочки; у политики аплинка — части `rule`, `route`, затем
-аплинк; у маскарада аплинка — аплинк); `foreign_drop` (`names` — политика); `disabled` (`names` — юнит);
-`no_uplink`; `other_iface` (`names` — интерфейс маршрута по умолчанию); у линка — `handshake` (`number` —
+Пояснения (`Note`): `off` — пересылка ядра выключена; `absent` — таблицы нет; `subnet_missing` (`names` — подсеть
+пользователей) / `subnet_unknown`; `missing` (`names` — чего нет: цепочки; у политики аплинка — части `rule`,
+`route`, затем аплинк; у маскарада аплинка — аплинк); `foreign_drop` (`names` — политика); `disabled` (`names` —
+юнит); `no_uplink`; `other_iface` (`names` — интерфейс маршрута по умолчанию); у линка — `handshake` (`number` —
 возраст рукопожатия, с), `down`, `never`.
 """
 from __future__ import annotations
@@ -33,6 +33,14 @@ def guard(tab: Table | None, unread: bool) -> Check | None:
     if tab is None:
         return Check("guard", False, note=Note("absent"))
     return None
+
+
+def ip_forward(fwd: Forward | None) -> Check:
+    """Пересылка IPv4 в ядре: выключена — транзита пользователей нет при любой таблице. Не прочиталась (служба
+    хоста не ответила или файл ядра не прочитан) — «не узнать», а не «выключена»."""
+    if fwd is None or fwd.ip_forward is None:
+        return Check("ip_forward", None, note=Note("unread"))
+    return Check("ip_forward", fwd.ip_forward, note=None if fwd.ip_forward else Note("off"))
 
 
 def isolation(tab: Table, env: GwEnv | None) -> Check:
@@ -115,5 +123,5 @@ def link_check(link: Link) -> Check:
     return Check("link", True, note=Note("handshake", number=int(link.age)))
 
 
-__all__ = ["UNIT_NAME", "autostart", "chains", "client_masq", "forward_policy", "guard", "isolation", "link_check",
-           "uplink_checks"]
+__all__ = ["UNIT_NAME", "autostart", "chains", "client_masq", "forward_policy", "guard", "ip_forward", "isolation",
+           "link_check", "uplink_checks"]

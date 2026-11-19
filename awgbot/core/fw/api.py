@@ -138,7 +138,8 @@ class Api(Protocol):
     @read(time="apply")              # две программы по сроку чтения: в класс «чтение» не укладываются
     def gw_forward(self) -> Forward:
         """Чужая цепочка `ip filter FORWARD`: политика и наши разрешения в ней —
-        направлением и интерфейсом."""
+        направлением и интерфейсом; там же — включена ли пересылка IPv4 в ядре
+        (`/proc/sys/net/ipv4/ip_forward`: не прочитался или не «0»/«1» — `None`)."""
 
     @act
     def gw_set_put(self, name: GwDynSet, elems: Annotated[tuple[NetAny, ...], Max(GW_ELEMS)]) -> bool:

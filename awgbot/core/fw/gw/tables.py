@@ -11,7 +11,8 @@
 (nft отвергает их в наборе с `flags interval`), имён в составе нет — только
 сети и адреса семейства набора. Тот же состав — ядро не трогается.
 Чужая цепочка `ip filter FORWARD` — факт для вывода «чужой файервол режет
-пересылку» и перечень наших разрешений в ней (прежняя обвязка iptables).
+пересылку» и перечень наших разрешений в ней (прежняя обвязка iptables); там же —
+включена ли пересылка IPv4 в ядре (`ip_forward`).
 """
 from __future__ import annotations
 
@@ -21,7 +22,7 @@ import re
 from typing import Any, Final, get_args
 
 from awgbot.common import timeouts
-from awgbot.core.fw._res import FAMILY, GW_GUARD, GW_LAN
+from awgbot.core.fw._res import FAMILY, GW_GUARD, GW_LAN, IP_FORWARD
 from awgbot.core.fw.model import (Forward, ForwardAccept, GwCount, GwDynSet, GwLanTable, GwPort, GwSet,
                                   GwTable)
 from awgbot.core.fw.nftjson import elem_str, listing
@@ -162,7 +163,17 @@ class GwTables:
                 raise                                     # срок, замок — «не узнать»: красной проверки по ним не будет
             # нет iptables — нет и прежних разрешений
         return Forward("DROP" if policy == "drop" else "ACCEPT" if policy is not None else None,
-                       tuple(ForwardAccept("in" if d == "in" else "out", IfName(i)) for d, i in sorted(accepts)))
+                       tuple(ForwardAccept("in" if d == "in" else "out", IfName(i)) for d, i in sorted(accepts)),
+                       self.ip_forward())
+
+    def ip_forward(self) -> bool | None:
+        """Пересылка IPv4 в ядре: «1» — включена, «0» — выключена; файл не прочитан или иное — `None`
+        (вывод «транзита нет» по непрочитанному был бы ложной тревогой)."""
+        try:
+            word = self._host.read(IP_FORWARD, limit=64).decode("ascii", "replace").strip()
+        except (OSError, ApiError):
+            return None
+        return True if word == "1" else False if word == "0" else None
 
     # ── наборы с динамикой ───────────────────────────────────────────────────
     def set_put(self, name: str, elems: tuple[str, ...]) -> bool:

@@ -101,15 +101,24 @@ class NamedSet:
 
 
 @dataclass(frozen=True)
+class SshPort:
+    """Порт SSH в правиле таблицы и цепочка правила: `tunnel_in` — вход из туннеля (сервер по линку), `input` —
+    переход снаружи на `ssh_in`."""
+    chain: Token
+    port: Port
+
+
+@dataclass(frozen=True)
 class Table:
     """Таблица `awg_gw_guard` одним чтением (`fw.gw_table`): есть ли, цепочки, наборы, интерфейсы маскарада, адреса
-    маскарада к роутеру, порты SSH в правилах, стоит ли переход на `ssh_in`."""
+    маскарада к роутеру, порты SSH в правилах по цепочкам, стоит ли переход на `ssh_in` (цепочка `ssh_in` есть и
+    правило порта в `input`)."""
     present: bool
     chains: tuple[Token, ...]
     sets: tuple[NamedSet, ...]
     masq_ifaces: tuple[IfName, ...]
     router_masq: tuple[Addr4, ...]
-    ssh_ports: tuple[Port, ...]
+    ssh_ports: tuple[SshPort, ...]
     ssh_filter: bool
 
 
@@ -157,13 +166,16 @@ class Reasserted:
 
 ApplyHow = Literal["unchanged", "syncconf", "restarted"]
 # внутренние коды применения; на провод (`cfg_ack.failed`) — кодами `wire.gwchan.reasons.CfgWhy`
-ApplyWhy = Literal["", "still_applying", "unit_write", "link_write", "link_refused", "no_handshake", "reassert"]
+# `busy` — обвязка у службы хоста занята уже после записи строк юнита: строки возвращены, с `retry`
+ApplyWhy = Literal["", "still_applying", "unit_write", "link_write", "link_refused", "no_handshake", "reassert",
+                   "busy"]
 
 
 @dataclass(frozen=True)
 class Applied:
     """Итог транзакции env + link (и постановки конфига линка). `retry` — юнит ещё применяет (`still_applying`):
-    доработает сам, сервер пришлёт документ снова; `failed` — откат исполнен."""
+    доработает сам, сервер пришлёт документ снова; либо обвязка у службы хоста оказалась занята уже после записи
+    строк юнита (`busy`): строки возвращены, сервер пришлёт документ снова; `failed` — откат исполнен."""
     state: Literal["ok", "retry", "failed"]
     changed: tuple[EnvKey | Literal["link"], ...]
     how: ApplyHow | None
@@ -178,7 +190,8 @@ UplinkState = Literal["applied", "refused", "reverted", "revert_failed", "revert
 class UplinkPut:
     """Итог транзакции аплинка: `refused` — скрипт не принял, ничего не тронуто; `reverted` — не поднялся, прежний на
     месте; `revert_failed` — и прежний не вернулся (`back_why`, `back_detail`); `revert_pending` — откат отложен
-    (служба хоста занята), его доведёт `uplink_recover`. `why` — код причины обвязки из `Ran.why`."""
+    (службой хоста не исполнен: занята, недоступна, срок вышел), его доведёт `uplink_recover`. `why` — код причины
+    обвязки из `Ran.why`."""
     state: UplinkState
     why: Annotated[str, Max(32)] = ""
     detail: SysText = ""
@@ -228,5 +241,5 @@ SETTINGS: Final = (HANDSHAKE_MAX_AGE,)
 __all__ = ["ACTIVATING", "APPLYING", "Applied", "ApplyHow", "ApplyWhy", "Env", "FollowState", "Followed",
            "HANDSHAKE_MAX_AGE", "Handshake", "Healed", "INSTALL_WAIT_S", "LINK_PROBE_S", "Link", "LinkPeer", "Mark",
            "NOT_INSTALLED", "NO_PEER", "NamedSet", "Plumbing", "Probe", "REASSERT_GAP_S", "ReassertState",
-           "ReassertWhy", "Reasserted", "Recovered", "SETTINGS", "SkipWhy", "Stale", "Table", "UNIT_WAIT_S",
+           "ReassertWhy", "Reasserted", "Recovered", "SETTINGS", "SkipWhy", "SshPort", "Stale", "Table", "UNIT_WAIT_S",
            "UPLINK_PROBE_S", "UPLINK_STALE_S", "UnitState", "Uplink", "UplinkPut", "UplinkState"]

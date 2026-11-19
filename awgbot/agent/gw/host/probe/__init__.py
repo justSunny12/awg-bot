@@ -1,8 +1,8 @@
 """probe — живой обход обвязки шлюза и самолечение после такта.
 
-Обход читает хост по одному разу на факт (юнит, итог прогона, строки юнита, таблица, цепочка FORWARD, маршрут по
-умолчанию, линк, аплинк) и ничего не сохраняет: факты такта запоминает `observed` по просьбе монитора. Таблицу
-обход отдаёт в `Probe` дальше (SSH-доступ, VPN-транзит) — второго чтения нет.
+Обход читает хост по одному разу на факт (юнит, итог прогона, строки юнита, таблица, пересылка — ядро и цепочка
+FORWARD одним ответом, маршрут по умолчанию, линк, аплинк) и ничего не сохраняет: факты такта запоминает `observed`
+по просьбе монитора. Таблицу обход отдаёт в `Probe` дальше (SSH-доступ, VPN-транзит) — второго чтения нет.
 
 Автозапуск юнита помнится процессом: служба хоста не ответила — прежний ответ (отказ в память не кладётся),
 без прежнего — «не узнать».
@@ -79,12 +79,13 @@ class Prober:
         route = self._route()
         link = reads.link(host, link_if, self._clock, self.max_age(), self._month.current())
         up = reads.uplink(host, reads.uplink_if(host, st, link_if), self._clock)
-        out: list[Check] = []
+        fwd = self._forward()                       # одно чтение: пересылка ядра и чужая цепочка FORWARD
+        out: list[Check] = [checks.ip_forward(fwd)]
         g = checks.guard(tab, unread)
         if g is not None:
             out.append(g)
         if tab is not None:
-            out += [checks.isolation(tab, env), checks.chains(tab), checks.forward_policy(self._forward(), link_if)]
+            out += [checks.isolation(tab, env), checks.chains(tab), checks.forward_policy(fwd, link_if)]
         out.append(checks.autostart(self._enabled))
         out += checks.uplink_checks(up, tab)
         client, client_stale = checks.client_masq(tab, route, up, link_if)
@@ -106,23 +107,41 @@ class Prober:
 
     # ── самолечение ─────────────────────────────────────────────────────────
     def heal(self, stale: Stale) -> Healed:
-        """Политика аплинка — каждый такт (служба хоста ставит только недостающее); остальное — перевыставлением
-        не чаще `REASSERT_GAP_S`, общим окном: вылеченное одним поводом второй уже не перевыставит."""
+        """Политика аплинка — каждый такт, но только недостающие части по факту такта; остальное —
+        перевыставлением не чаще `REASSERT_GAP_S`, общим окном. Один прогон обвязки закрывает все поводы такта:
+        повод после прогона этого же вызова не перевыставляет второй раз, а называется в ответе вместе с первым
+        (скрипт заново берёт и диапазоны, и интерфейс маршрута, и адрес роутера)."""
         done: list[ReassertWhy] = []
         if stale.tg_missing and self._throttled("tg_ranges"):
             done.append("tg_ranges")
         policy = self._policy()
-        if stale.client_masq and self._throttled("client_masq"):
+        if stale.client_masq and (done or self._throttled("client_masq")):
             done.append("client_masq")
-        # перепроверка — чтения nft и ip: только когда перевыставление вообще не под троттлингом
-        if stale.router_masq and self._rs.due() and self._router_stale_now() and self._throttled("router_masq"):
-            done.append("router_masq")
+        if stale.router_masq:
+            if done:
+                done.append("router_masq")
+            # перепроверка — чтения nft и ip: только когда перевыставление вообще не под троттлингом
+            elif self._rs.due() and self._router_stale_now() and self._throttled("router_masq"):
+                done.append("router_masq")
         return Healed(policy=policy, reasserted=tuple(done))
 
     def _policy(self) -> tuple[Literal["rule", "route"], ...]:
+        """Недостающие части политики «Telegram → аплинк» — по факту такта (без такта — живым чтением): обе на
+        месте — ничего не пишется; не узнать — не лечим (отказ чтения — не «пропала»)."""
         seen = self._store.seen()
-        iface = str(seen.uplink.iface) if seen is not None and seen.uplink.iface else self.uplink_if()
-        if not iface:
+        if seen is not None and seen.uplink.iface:
+            iface = str(seen.uplink.iface)
+            rule, route = seen.uplink.rule, seen.uplink.route
+        else:
+            iface = self.uplink_if()
+            if not iface:
+                return ()
+            try:
+                now = self._host.gw_policy(reads.UPLINK_TABLE, reads.TG_MARK, iface)
+            except HostRefused:
+                return ()
+            rule, route = bool(now.rule), bool(now.route)
+        if rule is None or route is None or (rule and route):
             return ()
         try:
             got = self._host.gw_policy_put(reads.UPLINK_TABLE, reads.TG_MARK, iface)

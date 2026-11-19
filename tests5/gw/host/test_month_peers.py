@@ -12,7 +12,7 @@ from datetime import datetime
 
 from tests5.kit import refused
 
-from ._make import LINK_IF, Scene, host_stand, make_probe, peers_of, restart
+from ._make import LINK_IF, Scene, host_stand, make_probe, peers_of, refusal, restart
 
 
 def _obs(st, **kw):
@@ -36,6 +36,17 @@ def test_a_counter_reset_adds_the_new_value_instead_of_going_negative(tmp_path):
     a = _obs(st, rx=150, tx=260)
     b = _obs(st, rx=30, tx=40)                              # линк перезапущен: счётчики ядра с нуля
     assert (b.month_rx - a.month_rx, b.month_tx - a.month_tx) == (30, 40)
+
+
+def test_unread_counters_are_not_counted_as_zeros(tmp_path):
+    """Ядро не ответило — счётчики не прочитаны, а не нули: иначе следующий замер досчитал бы их дважды."""
+    from dataclasses import replace
+    st, _ = host_stand(tmp_path)
+    a = _obs(st, rx=100, tx=200)
+    p = make_probe(st.clock)
+    st.api.observed(replace(p, link=replace(p.link, handshake="unknown", up=False, alive=False)))
+    b = _obs(st, rx=150, tx=260)
+    assert (b.month_rx - a.month_rx, b.month_tx - a.month_tx) == (50, 60), "непрочитанный замер вошёл в счёт"
 
 
 def test_a_new_month_starts_the_count_over(tmp_path):
@@ -114,7 +125,8 @@ def test_a_silent_host_on_refresh_is_not_a_dead_awg_and_writes_nothing(tmp_path)
     _obs(st, up=True)
     before = peers.alive()
     st.clock.shift(minutes=1)
-    scene.fail("iface.show", times=5)
+    # молчание — `unavailable`; `failed` у `iface.show` по договору ядра — «интерфейса нет», то есть «лежит»
+    scene.fail("iface.show", refusal("iface.show", "unavailable", "connect"), times=5)
     assert peers.alive_refresh() == before, "молчание службы хоста — «AWG лежит»"
     assert peers.alive() == before, "замер записан при молчащей службе хоста"
 

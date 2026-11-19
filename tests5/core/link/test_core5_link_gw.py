@@ -306,6 +306,30 @@ def test_a_begin_with_a_bad_conf_is_invalid_before_the_lock(scripts, core_as):
     assert scripts.calls(mk.GW) == []
 
 
+def test_a_copy_left_by_an_earlier_transaction_is_gone_after_the_next_begin(scripts, core_as):
+    """Копия прежнего аплинка, которую итог прежней транзакции не убрал: начало новой убирает её (скрипт
+    подставной и файлов не трогает) — иначе отказ проверки конфига и откат агента поставили бы давнюю копию
+    поверх стоящего конфига."""
+    from tests5.kit.core.system import AWG_DIR
+    scripts.file(mk.UNIT, mk.unit_text(UNIT_ENV))
+    scripts.file(f"{AWG_DIR}/awg0.conf", "[Interface]\n# стоящий\n")
+    scripts.file(f"{AWG_DIR}/awg0.conf.before", "[Interface]\n# давний\n")
+    mk.answer(scripts, mk.GW, err="ОШИБКА[conf_rejected]: слова\n", code=1)
+    outcome.assert_ran(core_as("agent").call("link.gw_uplink_begin", conf=mk.conf("uplink"), uplink_if="awg0",
+                                             keys=KEYS, wait=5), "refused", why="conf_rejected")
+    assert not scripts.exists(f"{AWG_DIR}/awg0.conf.before"), "давняя копия пережила начало новой транзакции"
+    assert scripts.read(f"{AWG_DIR}/awg0.conf") == "[Interface]\n# стоящий\n".encode()
+
+
+def test_without_a_standing_uplink_its_only_copy_is_left(scripts, core_as):
+    from tests5.kit.core.system import AWG_DIR
+    scripts.file(mk.UNIT, mk.unit_text(UNIT_ENV))
+    scripts.file(f"{AWG_DIR}/awg0.conf.before", "[Interface]\n# единственная\n")
+    mk.answer(scripts, mk.GW, out="uplink: installed\n")
+    core_as("agent").call("link.gw_uplink_begin", conf=mk.conf("uplink"), uplink_if="awg0", keys=KEYS, wait=5)
+    assert scripts.exists(f"{AWG_DIR}/awg0.conf.before"), "единственная копия аплинка убрана"
+
+
 # ── прогоны скрипта при идущей транзакции аплинка ───────────────────────────
 def _begun(scripts, agent):
     """Транзакция аплинка начата: замок обвязки у службы хоста до её итога."""
