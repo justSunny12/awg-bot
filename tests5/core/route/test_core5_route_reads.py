@@ -150,6 +150,35 @@ def test_a_probe_to_a_closed_port_does_not_pass(core_system, core_as, ip):
     assert got == Probe(False, None), got
 
 
+def test_a_probe_to_a_name_the_resolver_never_answers_ends_within_its_term(core_system, core_as, ip, monkeypatch):
+    """Резолвер системы своего срока не знает: зонд с именем цели ждёт разрешения не дольше
+    срока попытки (≤ 10 с), а не до ответа сервера имён."""
+    import threading
+    stuck = threading.Event()
+    asked = threading.Event()
+
+    def never(*_args, **_kwargs):
+        asked.set()
+        stuck.wait(60)
+        raise socket.gaierror("DUMMY: сервер имён не ответил")
+
+    monkeypatch.setattr(socket, "getaddrinfo", never)
+    got: list[object] = []
+    caller = core_as("agent")
+    caller.hello()
+    t = threading.Thread(target=lambda: got.append(caller.call(
+        "route.probe", targets=(ProbeTarget("probe.example.org", 443),), timeout=1, mark=MARK)), daemon=True)
+    try:
+        t.start()
+        assert asked.wait(10), "имя цели не разрешалось"
+        t.join(5)
+        assert not t.is_alive(), "зонд ждёт резолвер сверх своего срока"
+    finally:
+        stuck.set()
+        t.join(10)
+    assert got == [Probe(False, None)], got
+
+
 def test_facts_name_the_binding_as_the_host_sees_it(core_system, core_as, ip):
     core_system.program("dnsmasq", out=DNSMASQ_NFTSET, has=["--version"])
     core_system.program("systemctl", out="UNIT FILE STATE PRESET\ndnsmasq.service enabled enabled\n\n"

@@ -12,10 +12,12 @@
   линков слотов, в `zone/quorum` — конфиги зондов роли сервера (у роли шлюза — свой каталог);
   `None` — каталог состояния установки по умолчанию;
 - `paths.open_dir` — вход процесса открытия (каталог в памяти рядом с сокетом);
+- `paths.run_dir` — каталог времени работы службы хоста: в его `zone` — состояние зоны (файл
+  итога скрипта зоны и stderr процесса открытия; root, 0700);
 - `paths.awg_bot` — установщик поставки (команда процесса открытия);
-- `paths.agent_data`, `paths.agent_conf`, `paths.bot_conf` — каталоги частей для песочницы
-  процесса открытия (пакет и журнал второй стороны — на чтение, секреты агента и каталог бота
-  — закрыты).
+- `paths.agent_data`, `paths.agent_conf`, `paths.bot_conf`, `paths.core_conf` — каталоги для
+  песочницы процесса открытия (пакет и журнал второй стороны — на чтение, секреты агента,
+  каталог бота и файл адаптера бота в настройках службы хоста — закрыты).
 
 Размеры гостя (`zone.guest_sizes`) — занятым местом файлов в каталогах гостя без следования
 ссылкам (`Host.used_in`, `head_in`). Пользователь гостевого экземпляра ищется по имени при
@@ -29,7 +31,7 @@ from __future__ import annotations
 
 from awgbot.core.os.base import Base, Built, Paths
 from awgbot.core.zone import api
-from awgbot.core.zone._res import LINKS, QUO_GATEWAY, QUO_SERVER
+from awgbot.core.zone._res import LINKS, QUO_GATEWAY, QUO_SERVER, STATE_DIR
 from awgbot.core.zone.guestunit import GuestUnit, guest_ids
 from awgbot.core.zone.links import Links
 from awgbot.core.zone.opener import Opener
@@ -43,13 +45,15 @@ def build(base: Base) -> Built:
     p = base.paths
     state = str(p.state if p.state is not None else Paths.state).rstrip("/")
     links = f"{state}/{LINKS}"
-    script = ZoneScript(base.host, scripts=p.scripts, zone=p.zone_ns, links=links)
-    reads = Reads(base.host, script, zone=p.zone_ns)
+    zone_state = f"{p.run_dir.rstrip('/')}/{STATE_DIR}"
+    script = ZoneScript(base.host, scripts=p.scripts, zone=p.zone_ns, links=links, state=zone_state)
+    reads = Reads(base.host, script, zone=p.zone_ns, state_dir=zone_state, spool=base.real(state))
     guest = GuestUnit(base.host, ids=lambda: guest_ids(base.root))
     zone = Zone(base.host, base.jobs, script=script, reads=reads,
                 links=Links(base.host, zone=p.zone_ns, links=links, clones=reads.clones), guest=guest,
                 opener=Opener(base.host, scripts=p.scripts, awg_bot=p.awg_bot, open_dir=p.open_dir,
-                              agent_data=p.agent_data, agent_conf=p.agent_conf, bot_conf=p.bot_conf, ids=guest.ids),
+                              state_dir=zone_state, agent_data=p.agent_data, agent_conf=p.agent_conf,
+                              bot_conf=p.bot_conf, core_conf=p.core_conf, ids=guest.ids),
                 probes=Probes(base.host, p.quo_ns, scale=base.scale),
                 quo_dirs={"server": f"{state}/zone/{QUO_SERVER}", "gateway": QUO_GATEWAY}, scale=base.scale)
     return Built("zone", api.Api, zone)

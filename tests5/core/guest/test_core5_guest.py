@@ -23,8 +23,7 @@ MODULES = ("iface", "fw", "route", "host")
 ALL = [(m, name) for m in MODULES for name in sorted(contract.ops(m))]
 INSIDE = [(m, n) for m, n in ALL if n in guest.GUEST_OPS[m]]
 OUTSIDE = [(m, n) for m, n in ALL if n not in guest.GUEST_OPS[m]]
-# исполнение проверяется у модулей с телом в этой ветке; у прочих — только отказ вне перечня
-RUN = [(m, n) for m, n in INSIDE if assembly.present(m)]
+RUN = INSIDE
 
 
 # ── состав сборки (договор) ──────────────────────────────────────────────────

@@ -16,11 +16,12 @@ import pytest
 from awgbot.core.unit.model import SECRET_MAX
 
 from tests5.kit.core import contract, outcome
-from tests5.kit.core.system import BOT_CONF
+
+CORE_CONF = "/etc/awg-bot/core"                 # каталог настроек службы хоста: файл адаптера части бота
 
 TOKEN = "123456789:DUMMY_DUMMY_DUMMY_DUMMY_AAAA"
 TOKEN2 = "987654321:DUMMY_DUMMY_DUMMY_DUMMY_BBBB"
-ENV = f"{BOT_CONF}/bot.env"
+ENV = f"{CORE_CONF}/bot.env"
 
 
 def _put(caller, token=TOKEN, raw=None):
@@ -64,10 +65,10 @@ def test_a_token_off_the_form_is_refused_and_touches_nothing(core_system, core_a
     core_system.install("systemctl")
     caller = core_as("agent")
     caller.hello()
-    before = (len(core_system.calls()), core_system.tree(BOT_CONF))
+    before = (len(core_system.calls()), core_system.tree(CORE_CONF))
     err = _put_refused(caller, raw)
     outcome.assert_refusal(err, "invalid", "shape", path="secret")
-    assert (len(core_system.calls()), core_system.tree(BOT_CONF)) == before
+    assert (len(core_system.calls()), core_system.tree(CORE_CONF)) == before
     _no_token(err, raw.decode("utf-8", "replace").strip())
 
 
@@ -129,9 +130,9 @@ def test_a_verdict_nobody_waits_for_is_idle_and_touches_nothing(core_system, cor
     agent = core_as("agent")
     _put(agent, TOKEN)
     agent.call("unit.adapter_settle", adapter="telegram", accepted=True)
-    before = (len(core_system.calls()), core_system.tree(BOT_CONF))
+    before = (len(core_system.calls()), core_system.tree(CORE_CONF))
     assert agent.call("unit.adapter_settle", adapter="telegram", accepted=False) == "idle"
-    assert (len(core_system.calls()), core_system.tree(BOT_CONF)) == before, "повтор итога тронул адаптер"
+    assert (len(core_system.calls()), core_system.tree(CORE_CONF)) == before, "повтор итога тронул адаптер"
 
 
 @pytest.mark.parametrize("verb", ["enable", "restart"])
@@ -155,8 +156,7 @@ def test_a_link_in_place_of_the_directory_is_failed_write_and_nothing_is_written
     core_system.install("systemctl")
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
-    core_system.remove(BOT_CONF)
-    core_system.link(BOT_CONF, str(elsewhere))
+    core_system.link(CORE_CONF, str(elsewhere))
     fd = contract.scratch_fd((TOKEN + "\n").encode())
     try:
         err = core_as("agent").refused("unit.adapter_put", adapter="telegram", secret=fd)
@@ -173,7 +173,7 @@ def test_a_previous_that_is_not_a_regular_file_fails_the_verdict_and_touches_not
     _put(agent, TOKEN)
     agent.call("unit.adapter_settle", adapter="telegram", accepted=True)
     _put(agent, TOKEN2)
-    aside = [p for p in core_system.tree(BOT_CONF) if p != ENV and not p.endswith("display.yaml")]
+    aside = [p for p in core_system.tree(CORE_CONF) if p != ENV and not p.endswith("display.yaml")]
     assert aside, "прежний файл не отложен рядом"
     for p in aside:
         core_system.remove(p)
@@ -217,3 +217,13 @@ def test_an_adapter_off_the_list_is_refused_by_the_wire(core_as):
     with pytest.raises(Exception) as e:
         core_as("agent").raw("unit.adapter_off", {"adapter": "slack"})
     assert getattr(e.value, "name", None) == "invalid", e.value
+
+
+def test_the_adapter_file_lies_in_a_root_only_directory_not_in_the_bot_directory(core_system, core_as):
+    """Файл окружения юнита части бота systemd читает от root со следованием ссылкам: в каталоге
+    бота его пользователь поставил бы на место файла ссылку на секреты агента. Файл — в каталоге
+    настроек службы хоста (0700)."""
+    core_system.install("systemctl")
+    _put(core_as("agent"))
+    assert core_system.mode(CORE_CONF) == 0o700 and core_system.mode(ENV) == 0o600
+    assert not core_system.exists("/etc/awg-bot/bot/bot.env"), "файл адаптера лёг в каталог части бота"

@@ -1,7 +1,8 @@
 """_res.py — каталоги, файлы, юниты, пользователь и таблицы, которые называет модуль zone
 (владельцы — `proto/owners.toml`). Имена пространств зоны и зондов задаёт окружение службы
-хоста (`Paths.zone_ns`, `Paths.quo_ns`); каталоги частей и свой каталог состояния — тоже
-(`Paths.agent_data`, `Paths.agent_conf`, `Paths.bot_conf`, `Paths.open_dir`, `Paths.state`)."""
+хоста (`Paths.zone_ns`, `Paths.quo_ns`); каталоги частей и свои каталоги — тоже
+(`Paths.agent_data`, `Paths.agent_conf`, `Paths.bot_conf`, `Paths.core_conf`, `Paths.open_dir`,
+`Paths.run_dir`, `Paths.state`)."""
 from __future__ import annotations
 
 from typing import Final
@@ -11,7 +12,9 @@ GUEST_USER: Final = "awg-guest"                   # пользователь г�
 GUEST_UNIT: Final = "awg-bot-guest.service"
 RUN_DIR: Final = "/run/awg-bot-guest"             # хранилище гостя в памяти
 VAR_DIR: Final = "/var/lib/awg-bot-guest"         # диск гостя: снимок реплики и журнал данных под его ключом
-STATE_DIR: Final = "/run/awg-bot/rsv"             # состояние зоны: его пишет скрипт зоны, гость сюда не пишет
+# состояние зоны (файл итога скрипта зоны, stderr процесса открытия) — каталог службы хоста в её каталоге
+# времени работы (`Paths.run_dir`, root, 0700): ни агент, ни гость туда не пишут и ссылку не подложат
+STATE_DIR: Final = "zone"
 STATE_FILE: Final = "state.json"
 NETNS_DIR: Final = "/run/netns"                   # файлы именованных пространств (`ip netns add`)
 TG_VETH: Final = "awggx-n"                        # veth выхода агентов шлюзов в Telegram — сторона зоны
@@ -34,7 +37,7 @@ AGENT_SECRETS: Final = "secrets.env"              # файл секретов а
 RESERVE_PKG: Final = "reserve/guest.pkg"          # пакет второй стороны в каталоге данных агента — процессу на чтение
 RESERVE_JRN: Final = "reserve/jrn"                # её журнал там же — на чтение
 
-# зонды кворума: каталог конфигов роли сервера — в каталоге данных агента, шлюза — свой
+# зонды кворума: каталог конфигов роли сервера — в каталоге состояния службы хоста (`Paths.state`), шлюза — свой
 QUO_SERVER: Final = "quorum"
 QUO_GATEWAY: Final = "/var/lib/awg-gw/quorum"
 QUO_TABLE: Final = "awg_quo"

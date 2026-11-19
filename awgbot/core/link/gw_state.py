@@ -15,16 +15,17 @@ from datetime import datetime
 from typing import Final, cast, get_args
 
 from awgbot.core.link import allow
-from awgbot.core.link._res import GW_ETC, GW_STATUS, ISSUED, LINK_IF, RSV_CONF, UPLINK_IF
+from awgbot.core.link._res import GW_ETC, GW_STATUS, ISSUED, LINK_IF, RSV_CONF, RSV_IF, UPLINK_IF
 from awgbot.core.link.gw_env import PATH as UNIT_PATH
 from awgbot.core.link.gw_env import GwEnvFile
 from awgbot.core.link.model import Conf, ConfKind, GwMark, GwState, GwUplinkState, LanFail
 from awgbot.core.os.host import Host, read_failed, write_failed
-from awgbot.proto.errors import invalid
+from awgbot.proto.errors import ApiError, invalid
 from awgbot.proto.types import SHAPES, Addr4, IfName, Moment, Port, WgKey
 
 log = logging.getLogger("awgbot.core")
 
+GUESS_S: Final = 1.0                     # `awg show …` для догадки об аплинке: несколько вызовов в классе «чтение»
 MARKS: Final = frozenset(get_args(GwMark))
 UPLINKS: Final = frozenset(get_args(GwUplinkState))
 LAN_FAILS: Final = frozenset(get_args(LanFail))
@@ -85,7 +86,37 @@ class GwStateFiles:
         if kind == "link":
             return f"{self._conf_dir}/{self._env.get().link_if or LINK_IF}.conf"
         uplink = self.state().uplink_if if self._host.exists(GW_STATUS) else None
-        return f"{self._conf_dir}/{uplink or UPLINK_IF}.conf"
+        return f"{self._conf_dir}/{uplink or self._uplink_guess() or UPLINK_IF}.conf"
+
+    def _uplink_guess(self) -> str | None:
+        """Аплинк, когда итог обвязки его не назвал (файла итога ещё нет, в нём нет `UPLINK_IF`):
+        интерфейс AWG, чей Endpoint — тот же хост, что у линка (тот же сервер), иначе
+        единственный интерфейс, кроме линка и линка к резерву. Не узнать — `None` (умолчание).
+        Знаний агента не нужно — только ядро."""
+        link = self._env.get().link_if or LINK_IF
+        names = [n for n in self._awg(["show", "interfaces"]).split()
+                 if SHAPES[IfName](n) and n not in (link, RSV_IF)]
+        if len(names) < 2:                       # единственный — он и есть (с тем же Endpoint или без)
+            return names[0] if names else None
+        link_host = self._endpoint_host(link)
+        same = [n for n in names if link_host and self._endpoint_host(n) == link_host]
+        return same[0] if len(same) == 1 else None
+
+    def _endpoint_host(self, iface: str) -> str:
+        """Хост Endpoint первого пира интерфейса (`awg show <if> endpoints`); нет — пусто."""
+        for line in self._awg(["show", iface, "endpoints"]).splitlines():
+            parts = line.split()
+            if len(parts) >= 2 and parts[1] != "(none)":
+                return parts[1].rsplit(":", 1)[0].strip("[]")
+        return ""
+
+    def _awg(self, args: list[str]) -> str:
+        """Вывод `awg` при коде 0; программы нет, отказ, срок — пусто: догадка об аплинке, а не факт."""
+        try:
+            done = self._host.run(["awg", *args], timeout=GUESS_S, ok=range(256))
+        except ApiError:
+            return ""
+        return done.out if done.code == 0 else ""
 
     def link_get(self, kind: ConfKind) -> Conf | None:
         if kind not in ("link", "uplink", "rsvlink"):

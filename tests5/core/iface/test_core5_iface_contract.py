@@ -14,7 +14,7 @@ import pytest
 
 from awgbot.core import guest
 
-from tests5.kit.core import assembly, contract, outcome
+from tests5.kit.core import contract, outcome
 
 OPS = sorted(contract.ops("iface"))
 
@@ -88,6 +88,3 @@ def test_the_guest_build_runs_the_peer_and_address_operations_and_rebuild():
                                         "live_addrs", "peer_put", "peer_del", "rebuild", "peer_allowed_live",
                                         "addr_put", "addr_del", "conf_wait"}
 
-
-def test_the_module_body_is_either_present_or_stood_in():
-    assert assembly.present("iface") or "iface" in assembly.ABSENT

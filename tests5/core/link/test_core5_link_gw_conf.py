@@ -64,6 +64,43 @@ def test_the_uplink_config_comes_without_the_policy_lines_the_script_adds(script
     assert not any(ln.key in ("PostUp", "PostDown") for ln in got.lines), got
 
 
+def _kernel_interfaces(system, endpoints):
+    """`awg` ядра шлюза: интерфейсы и хост Endpoint первого пира каждого."""
+    system.program("awg", out=" ".join(endpoints) + "\n", args=["show", "interfaces"])
+    for name, endpoint in endpoints.items():
+        system.program("awg", out=f"{mk.PEER_PUB}\t{endpoint}\n", args=["show", name, "endpoints"])
+
+
+def test_without_the_uplink_in_the_status_it_is_the_interface_to_the_same_server_as_the_link(scripts, core_as):
+    """Итог обвязки аплинк не назвал (обвязка прежнего образца, файл ещё не дописан): аплинк —
+    интерфейс, чей Endpoint — тот же сервер, что у линка, а не конфиг по умолчанию."""
+    scripts.file(mk.GW_STATUS, mk.gw_status(GW_STATUS="confirmed", ROUTER="192.0.2.254"))
+    scripts.file(f"{mk.AWG_DIR}/awg7.conf", UPLINK_TEXT, 0o600)
+    scripts.file(f"{mk.AWG_DIR}/awg0.conf", LINK_TEXT.replace("198.51.100.2/30", "198.51.100.10/30"), 0o600)
+    _kernel_interfaces(scripts, {"awglink": "203.0.113.1:51001", "wgother": "198.51.100.77:51820",
+                                 "awg7": "203.0.113.1:51820"})
+    got = core_as("agent").call("link.gw_link_get", kind="uplink")
+    assert got is not None and _lines(got)[("Interface", "Address")] == "198.51.100.6/30", got
+
+
+def test_without_a_status_file_the_only_other_interface_is_the_uplink(scripts, core_as):
+    """Файла итога ещё нет: единственный интерфейс AWG, кроме линка и линка к резерву, — аплинк."""
+    scripts.file(f"{mk.AWG_DIR}/awg3.conf", UPLINK_TEXT, 0o600)
+    _kernel_interfaces(scripts, {"awglink": "203.0.113.1:51001", "awgrsv": "198.51.100.1:51820",
+                                 "awg3": "203.0.113.9:51820"})
+    got = core_as("agent").call("link.gw_link_get", kind="uplink")
+    assert got is not None and _lines(got)[("Interface", "Table")] == "off", got
+
+
+def test_when_the_kernel_does_not_say_the_uplink_config_is_the_default_one(scripts, core_as):
+    """Ядро не ответило (или кандидатов несколько с разными серверами) — конфиг по умолчанию,
+    как и прежде."""
+    scripts.file(f"{mk.AWG_DIR}/awg0.conf", UPLINK_TEXT, 0o600)
+    scripts.program("awg", code=1, err="DUMMY: Unable to access interface\n")
+    got = core_as("agent").call("link.gw_link_get", kind="uplink")
+    assert got is not None and _lines(got)[("Interface", "Address")] == "198.51.100.6/30", got
+
+
 def test_a_standing_config_with_a_line_outside_the_allow_list_is_failed_read(scripts, core_as):
     scripts.file(f"{mk.AWG_DIR}/awglink.conf", LINK_TEXT.replace("[Peer]", "DNS = 192.0.2.53\n\n[Peer]"), 0o600)
     err = core_as("agent").refused("link.gw_link_get", kind="link")

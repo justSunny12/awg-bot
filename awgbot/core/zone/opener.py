@@ -16,8 +16,10 @@
 - юнит — без `--collect` и с `--remain-after-exit`: завершившийся процесс (и с кодом 0)
   остаётся в systemd до следующего запуска — код завершения читается его свойствами и
   после перезапуска агента; перед запуском прежний юнит останавливается и сбрасывается;
-- stderr — в файл состояния зоны (0600, с начала каждого запуска; его открывает systemd),
-  stdout — в никуда; ход открытия процесс сообщает агенту сам, не файлом.
+- stderr — в файл каталога состояния зоны (каталог службы хоста, 0700; файл 0600, с начала
+  каждого запуска; его открывает systemd), stdout — в никуда; хвост служба хоста читает без
+  следования ссылкам и только обычным файлом; ход открытия процесс сообщает агенту сам, не
+  файлом.
 
 Сертификат вебхука гостя делает служба хоста (`openssl` — только здесь): во временные файлы
 своего каталога в памяти, затем в хранилище гостя — закладкой, владелец — пользователь
@@ -28,7 +30,8 @@
 Прежний процесс открытия к этому моменту уже остановлен.
 
 Песочница юнита: кроме файловой — без systemd хоста (тот же перечень, что у юнитов гостя),
-без каталога части бота (токен) и файла секретов агента, без своих пространств имён, без
+без каталога части бота, файла адаптера бота (токен — в настройках службы хоста) и файла
+секретов агента, без своих пространств имён, без
 правки параметров и модулей ядра; из привилегий — только чтение и запись файлов не своего
 владельца.
 """
@@ -36,7 +39,6 @@ from __future__ import annotations
 
 import ipaddress
 import logging
-import os
 import posixpath
 import re
 import secrets
@@ -46,7 +48,7 @@ from typing import Callable, Final, Mapping
 from awgbot.core.os.host import Host, errno_word, read_failed, scrub, tail, write_failed
 from awgbot.core.unit.model import UnitResult
 from awgbot.core.zone._res import (AGENT_SECRETS, OPEN_ERR, OPEN_SERVICE, OPEN_UNIT, OPEN_WAIT_NOTE, RESERVE_JRN,
-                                   RESERVE_PKG, RUN_DIR, STATE_DIR, VAR_DIR, WEBHOOK_CRT, WEBHOOK_KEY)
+                                   RESERVE_PKG, RUN_DIR, VAR_DIR, WEBHOOK_CRT, WEBHOOK_KEY)
 from awgbot.core.zone.model import TAIL_MAX, OpenState, WebhookCert, open_memory_mb
 from awgbot.proto.errors import ApiError, invalid
 
@@ -82,14 +84,14 @@ NO_SYSTEMD: Final = ("-/run/systemd/private", "-/run/systemd/io.systemd.Manager"
 OPEN_CAPS: Final = ("CAP_DAC_OVERRIDE", "CAP_DAC_READ_SEARCH")
 
 
-def sandbox_props(*, base: str, agent_data: str, agent_conf: str, bot_conf: str, open_dir: str,
+def sandbox_props(*, base: str, agent_data: str, agent_conf: str, bot_conf: str, core_conf: str, open_dir: str,
                   memory_mb: int) -> list[str]:
     """Свойства песочницы юнита процесса открытия — одним списком (`-p …`), чтобы
     стенд запускал его ровно так же. Каталоги из ReadWritePaths создаются до
     запуска и помечены «-»: несуществующий путь без «-» роняет юнит (код 226)."""
     pkg = f"{agent_data}/{RESERVE_PKG}"
     jrn = f"{agent_data}/{RESERVE_JRN}"
-    hidden = (f"-{bot_conf}", f"-{agent_conf}/{AGENT_SECRETS}", *NO_SYSTEMD)
+    hidden = (f"-{bot_conf}", f"-{core_conf}", f"-{agent_conf}/{AGENT_SECRETS}", *NO_SYSTEMD)
     return ["-p", f"MemoryMax={int(memory_mb)}M", "-p", "MemorySwapMax=0", "-p", "LimitCORE=0", "-p", "Nice=5",
             "-p", "PrivateTmp=yes", "-p", "ProtectHome=yes", "-p", "ProtectSystem=strict",
             "-p", "NoNewPrivileges=yes", "-p", "ProtectControlGroups=yes",
@@ -128,14 +130,16 @@ def err_tail(text: str) -> str:
 
 
 class Opener:
-    def __init__(self, host: Host, *, scripts: str | None, awg_bot: str, open_dir: str, agent_data: str,
-                 agent_conf: str, bot_conf: str, ids: Callable[[], tuple[int, int]]) -> None:
+    def __init__(self, host: Host, *, scripts: str | None, awg_bot: str, open_dir: str, state_dir: str,
+                 agent_data: str, agent_conf: str, bot_conf: str, core_conf: str,
+                 ids: Callable[[], tuple[int, int]]) -> None:
         """`scripts` — каталог скриптов поставки (его родитель — каталог установки,
         рабочий каталог процесса); `awg_bot` — установщик поставки, через который
         идёт команда `reserve open`; `open_dir` — каталог службы хоста в памяти для входа
         (его родитель — каталог времени работы службы хоста: там же запись пути второй
-        строки); каталоги частей агента и бота — для песочницы; `ids` — uid и gid
-        пользователя гостевого экземпляра."""
+        строки); `state_dir` — каталог состояния зоны (службы хоста: туда ложится stderr
+        процесса); каталоги частей агента и бота и настроек службы хоста — для песочницы;
+        `ids` — uid и gid пользователя гостевого экземпляра."""
         self._host: Final = host
         self._ids: Final = ids
         self._scripts: Final = scripts
@@ -144,6 +148,8 @@ class Opener:
         self._data: Final = agent_data.rstrip("/")
         self._conf: Final = agent_conf.rstrip("/")
         self._bot: Final = bot_conf.rstrip("/")
+        self._core_conf: Final = core_conf.rstrip("/")
+        self._state: Final = state_dir.rstrip("/")
         self._lock: Final = threading.Lock()
         self._line: str | None = None             # куда ляжет вторая строка, пока процесс её ждёт
         # запись пути второй строки — рядом с каталогом входа, но не в нём: процессу открытия каталог
@@ -171,9 +177,9 @@ class Opener:
             self._unnote()
             self._clear()
             before()
-            for folder in (VAR_DIR, STATE_DIR, self._open):
+            for folder in (VAR_DIR, self._state, self._open):
                 self._dirs(folder)
-            err = f"{STATE_DIR}/{OPEN_ERR}"
+            err = f"{self._state}/{OPEN_ERR}"
             try:
                 self._host.write(err, b"", mode=0o600)           # хвост прошлого открытия — не причина этого
                 stderr = f"StandardError=append:{err}"
@@ -186,7 +192,7 @@ class Opener:
             line = f"{self._open}/in-{tag}.line" if await_k else None
             self._write(entry, data.encode("utf-8"))
             props = sandbox_props(base=base, agent_data=self._data, agent_conf=self._conf, bot_conf=self._bot,
-                                  open_dir=self._open, memory_mb=memory)
+                                  core_conf=self._core_conf, open_dir=self._open, memory_mb=memory)
             env = (("AWG_BOT_CONF_DIR", self._conf), ("AWG_BOT_DATA_DIR", self._data), ("AWG_BOT_ENV", "/dev/null"))
             argv = ["systemd-run", "--quiet", "--remain-after-exit", f"--unit={OPEN_UNIT}", *props,
                     "-p", "StandardOutput=null", "-p", stderr, *(f"--setenv={k}={v}" for k, v in env),
@@ -233,6 +239,8 @@ class Opener:
 
     # ── сертификат вебхука гостя ─────────────────────────────────────────────
     def webhook_cert(self, host: str) -> WebhookCert:
+        if "%" in host:                                  # адрес с областью (`fe80::1%…`) — не адрес сертификата
+            raise invalid("host", "shape")
         try:
             ipaddress.ip_address(host)
             san = f"IP:{host}"
@@ -288,11 +296,8 @@ class Opener:
 
     def _tail(self) -> str:
         try:
-            with self._host.open(f"{STATE_DIR}/{OPEN_ERR}") as f:
-                f.seek(0, os.SEEK_END)
-                f.seek(max(0, f.tell() - TAIL_READ))
-                raw = f.read(TAIL_READ)
-        except (OSError, ApiError):
+            raw = self._host.tail_in(self._state, OPEN_ERR, TAIL_READ)
+        except (OSError, ApiError, ValueError):
             return ""
         return err_tail(raw.decode("utf-8", "replace"))
 

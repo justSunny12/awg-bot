@@ -22,6 +22,7 @@ import errno
 import os
 import secrets
 import stat
+import tempfile
 from dataclasses import dataclass
 from typing import Callable, Final
 
@@ -77,6 +78,26 @@ def read_in(folder: str, name: str, limit: int = READ_MAX, *, root: str = "/") -
         buf = bytearray()
         copy_fd(fd, buf.extend, limit)
         return bytes(buf)
+    finally:
+        os.close(fd)
+
+
+def open_in(folder: str, name: str, *, root: str = "/") -> int:
+    """Обычный файл `name` в каталоге чужого владельца — дескриптором на чтение, без
+    следования ссылкам на любом звене (как у `read_in`): то, что root прочтёт дальше, — тот
+    самый файл, который проверен, а не то, что подложили на его имя после проверки.
+    Открывается неблокирующим (канал на месте файла не держит поток). Закрывает вызывающий."""
+    return _open_in(folder, name, root)
+
+
+def tail_in(folder: str, name: str, n: int, *, root: str = "/") -> bytes:
+    """Последние `n` байт обычного файла `name` в каталоге чужого владельца (короче — весь
+    файл); путь — как у `read_in`."""
+    fd = _open_in(folder, name, root)
+    try:
+        size = os.fstat(fd).st_size
+        n = max(0, n)
+        return os.pread(fd, n, max(0, size - n))
     finally:
         os.close(fd)
 
@@ -270,6 +291,29 @@ def rename_in(folder: str, name: str, to: str, *, root: str = "/") -> bool:
     finally:
         os.close(dfd)
     return True
+
+
+def unlink_in(folder: str, name: str, *, root: str = "/") -> bool:
+    """Убрать `name` из каталога `folder`, открытого как у `place`: ссылка на месте имени
+    убирается сама, её цель не трогается. `name` нет — `False`."""
+    _one(name)
+    dfd = open_dir_nofollow(folder, root=root)
+    try:
+        try:
+            os.unlink(name, dir_fd=dfd)
+        except FileNotFoundError:
+            return False
+    finally:
+        os.close(dfd)
+    return True
+
+
+def mkdtemp(folder: str, prefix: str) -> str:
+    """Новый каталог `0700` со случайным именем внутри `folder` (настоящий путь): имя в общем
+    каталоге (`/tmp`) не угадать заранее, а занять его ссылкой нельзя — каталог создаётся
+    новым. Ответ — настоящий путь."""
+    absolute(folder)
+    return tempfile.mkdtemp(prefix=prefix, dir=folder)
 
 
 def open_dir_nofollow(folder: str, *, root: str = "/") -> int:

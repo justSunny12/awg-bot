@@ -157,6 +157,41 @@ def test_the_tail_is_short(opener, core_as):
     assert len(got.tail) <= 200 and "\n" not in got.tail, got
 
 
+def test_the_opening_process_does_not_see_the_token_of_the_bot_part(opener, core_as):
+    """Токен адаптера части бота лежит в настройках службы хоста — песочница процесса открытия
+    закрывает и их, как каталог части бота."""
+    _start(core_as)
+    [unit] = _units(opener)
+    hidden = " ".join(a for a in unit.args if a.startswith("InaccessiblePaths="))
+    assert "/etc/awg-bot/core" in hidden and "/etc/awg-bot/bot" in hidden, unit.args
+
+
+def test_the_tail_comes_from_the_stderr_file_in_the_state_of_the_host_service(opener, core_as):
+    mk.units(opener, open_={"run": "exited", "result": "exit-code", "status": 1})
+    opener.file(mk.OPEN_ERR, "первая\nвторая\nоткрытие: DUMMY отказ\n", 0o600)
+    got = core_as("agent").call("zone.open_state")
+    assert "DUMMY отказ" in got.tail, got
+
+
+def test_a_stderr_file_that_is_a_link_gives_no_tail(opener, core_as, tmp_path):
+    """Ссылку на месте файла stderr служба хоста не проходит: хвост чужого файла агенту не уходит."""
+    mk.units(opener, open_={"run": "exited", "result": "exit-code", "status": 1})
+    other = tmp_path / "root-only"
+    other.write_text("DUMMY root secret line\n")
+    opener.link(mk.OPEN_ERR, str(other))
+    got = core_as("agent").call("zone.open_state")
+    assert "DUMMY" not in got.tail, got
+
+
+def test_the_state_of_the_zone_is_a_private_directory_of_the_host_service(opener, core_as):
+    """Состояние зоны и stderr процесса открытия — в каталоге службы хоста (0700), а не в
+    каталоге, куда пишет кто-то ещё: туда systemd от root дописывает stderr."""
+    _start(core_as)
+    assert opener.mode(mk.STATE_DIR) == 0o700
+    [unit] = _units(opener)
+    assert any(opener.logical(a.rsplit(":", 1)[-1]) == mk.OPEN_ERR for a in unit.args), unit.args
+
+
 # ── open_stop ────────────────────────────────────────────────────────────────
 def test_stop_without_a_unit_is_not_a_refusal(opener, core_as):
     assert core_as("cli").call("zone.open_stop") is None
@@ -170,7 +205,8 @@ def test_stop_sweeps_the_unread_input(opener, core_as):
 
 
 # ── webhook_cert ─────────────────────────────────────────────────────────────
-@pytest.mark.parametrize("host", ["-rf", "a b", "x;reboot", "a" * 64 + ".example.org", "203.0.113.1\n"])
+@pytest.mark.parametrize("host", ["-rf", "a b", "x;reboot", "a" * 64 + ".example.org", "203.0.113.1\n",
+                                  "fe80::1%eth0", "fe80::1%a,DNS:evil.example.org"])
 def test_a_host_out_of_shape_is_invalid_before_openssl(opener, core_as, host):
     err = core_as("open").refused("zone.webhook_cert", host=host)
     assert err.name == "invalid", err

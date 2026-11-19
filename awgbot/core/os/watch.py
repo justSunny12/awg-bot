@@ -19,6 +19,7 @@ import os
 import select
 import struct
 import sys
+import threading
 import time
 from typing import Callable, Collection, Final
 
@@ -43,6 +44,21 @@ def _libc() -> ctypes.CDLL | None:
         return None
 
 
+# каталоги, о наблюдении за которыми без inotify журнал уже сказал: длинное чтение агент зовёт
+# циклом (раз в полминуты на интерфейс), и строка на каждое ожидание — сотни строк в час об одном
+_missed: set[str] = set()
+_missed_lock = threading.Lock()
+
+
+def _first_miss(folder: str) -> bool:
+    """Наблюдение за `folder` идёт без inotify впервые за жизнь процесса."""
+    with _missed_lock:
+        if folder in _missed:
+            return False
+        _missed.add(folder)
+        return True
+
+
 class Watch:
     """Наблюдение за каталогом `folder` (только за именами `names`, если названы)."""
 
@@ -63,7 +79,7 @@ class Watch:
                 self._fd = fd
             elif fd >= 0:
                 os.close(fd)
-            if self._fd is None:
+            if self._fd is None and _first_miss(self._folder):
                 log.warning("наблюдение за %s без inotify (%s): сверка отметок", self._folder,
                             os.strerror(ctypes.get_errno()))
         self._stamps = self._scan()

@@ -68,6 +68,18 @@ class ZoneHost:
     def head_in(self, folder: str, name: str, n: int) -> bytes:
         return self._files.head_in(folder, name, n)
 
+    def tail_in(self, folder: str, name: str, n: int) -> bytes:
+        return self._files.tail_in(folder, name, n)
+
+    def open_in(self, folder: str, name: str) -> int:
+        return self._files.open_in(folder, name)
+
+    def unlink_in(self, folder: str, name: str) -> bool:
+        return self._files.unlink_in(folder, name)
+
+    def mkdtemp(self, folder: str, prefix: str) -> str:
+        return self._files.mkdtemp(folder, prefix)
+
     def write(self, path: str, data: bytes, *, mode: int = 0o600) -> None:
         self._files.write(path, data, mode=mode)
 

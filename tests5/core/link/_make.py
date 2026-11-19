@@ -29,7 +29,9 @@
   подставного ядра `iface`), файл состояния — `/var/lib/awg-gw/rsv.status` строками `open=`,
   `src=`, `admins=`, `tg=`, конфиг — `/etc/awg-gw/awgrsv.conf`;
 - стоящие конфиги шлюза: линк — `<каталог AWG>/<LINK_IF юнита или awglink>.conf`, аплинк —
-  `<каталог AWG>/<UPLINK_IF итога обвязки или awg0>.conf`;
+  `<каталог AWG>/<UPLINK_IF итога обвязки>.conf`; итог его не назвал — интерфейс ядра с тем же
+  хостом Endpoint, что у линка (`awg show <if> endpoints`), иначе единственный, кроме линка и
+  `awgrsv` (`awg show interfaces`); не узнать — `awg0`;
 - `gw_reassert` берёт причину отказа из `LAN_ERROR` файла итога обвязки;
   линк слота — имя `awglink<N>`; `slot_ping` зовёт `ping` с адресом второй стороны и читает
   строки `time=<мс> ms`;

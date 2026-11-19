@@ -1,12 +1,13 @@
 """ops.py — исполнение операций модуля update.
 
-Архив агента кладётся в свой файл в `/tmp` (0600, новое случайное имя):
-установщик читает его уже после того, как агент и служба хоста остановлены, и сам
-убирает по окончании (`AWG_UPDATE_CLEANUP` — только из `/tmp`). До запуска
-установщика файл проверен здесь; не принят или юнит не запустился — удалён.
-Принятая подпись ложится рядом файлом `<архив>.sig` (0600) и живёт с архивом:
-установщик сохраняет пару для набора шлюза, а без файла подписи набор повёз бы
-шлюзу архив, который тот с ключами подписи не поставит.
+Архив агента кладётся в свой файл (0600, новое случайное имя) в своём каталоге под `/tmp`
+(0700, случайное имя, создан новым): имена внутри не видны и не заняты заранее никем, кроме
+root. Установщик читает архив уже после того, как агент и служба хоста остановлены, и сам
+убирает его по окончании (`AWG_UPDATE_CLEANUP` — путь архива в этом каталоге, только из
+`/tmp`; каталог — вместе с ним). До запуска установщика файл проверен здесь; не принят или
+юнит не запустился — каталог убран целиком. Принятая подпись ложится рядом новым файлом
+`<архив>.sig` (0600) и живёт с архивом: установщик сохраняет пару для набора шлюза, а без
+файла подписи набор повёз бы шлюзу архив, который тот с ключами подписи не поставит.
 
 Обновление идёт только вперёд: версия принятого архива (из проверенной подписи, без
 ключей — из архива) сверяется с установленной по всем цифрам номера, как у установщика
@@ -21,14 +22,23 @@
 ничего не останавливают и идут обычным запуском с ожиданием итога.
 
 Восстановление из резервной копии (`awg-bot restore`) идёт тем же временным
-юнитом, на установленном коде. Файл ему называет агент, а читает его root-скрипт —
-поэтому принимается только файл прямо в каталоге резервных копий приложения, обычный
-и не по ссылке, а сам каталог — не ссылка. Выпуск копии здесь не сверяется: копию
-со старшего выпуска отвергает сценарий восстановления до остановки служб.
+юнитом, на установленном коде. Файл называет агент, а каталог копий — его: проверка имени
+там ничего не гарантирует (между ней и чтением root-скриптом каталог подменят ссылкой).
+Поэтому принимается только файл прямо в каталоге резервных копий приложения, и служба хоста
+сама открывает его без следования ссылкам, обычным файлом, и копирует в свой файл (0600) в
+своём каталоге под `/tmp` (0700) — сценарию восстановления уходит путь её копии
+(`AWG_RESTORE_CLEANUP` — он же: копию с каталогом убирает установщик по окончании; юнит не
+запустился — служба хоста). Копию из чата (`restore-pending.tgz.enc`) сценарий узнаёт по
+имени и берёт план из вопроса рядом с ней — план копируется рядом тем же правилом, а
+подлинники обоих служба хоста убирает из каталога копий, когда юнит поставлен (прежде их
+убирал сценарий по окончании). Выпуск копии здесь не сверяется: копию со старшего выпуска
+отвергает сценарий восстановления до остановки служб.
 
 Занятость установки: замок установки держит живой процесс (pid в отметке установщика) либо
 архив как раз проверяется здесь и уходит юниту. Отметку пишет установщик; служба хоста
-только читает её и пробует pid сама — агент чужих процессов не пробует.
+только читает её и пробует pid сама — агент чужих процессов не пробует. Отметка лежит в
+каталоге данных агента: читается без следования ссылкам, неблокирующим открытием и только
+обычным файлом (канал на её месте не держит поток).
 """
 from __future__ import annotations
 
@@ -43,9 +53,10 @@ from typing import Final, Mapping
 
 from awgbot.core import verify
 from awgbot.core.os.host import Host, errno_word, read_failed, tail
-from awgbot.core.update._res import (ARCHIVE_PREFIX, BACKUPS, RUNNING, SIG_SUFFIX, TMP_DIR, UNIT_APPLY, UNIT_COMMIT,
-                                     UNIT_RESTORE, UNIT_REVERT)
-from awgbot.core.update.model import ARCHIVE_MAX, Accepted, PrevData, PrevState, UpdateState, Version
+from awgbot.core.update._res import (ARCHIVE_PREFIX, BACKUPS, PENDING, PENDING_PLAN, RESTORE_PREFIX, RUNNING,
+                                     SIG_SUFFIX, TMP_DIR, UNIT_APPLY, UNIT_COMMIT, UNIT_RESTORE, UNIT_REVERT,
+                                     WORK_PREFIX)
+from awgbot.core.update.model import ARCHIVE_MAX, SIG_MAX, Accepted, PrevData, PrevState, UpdateState, Version
 from awgbot.proto.errors import ApiError, invalid
 from awgbot.proto.transport.fds import close_all
 from awgbot.proto.types import Fd, Moment
@@ -56,6 +67,8 @@ SPAWN_S: Final = 20.0                    # запуск временного ю�
 CHECK_S: Final = 30.0                    # `__update_revert --check`
 SWEEP_S: Final = 30.0                    # `__prev_data_sweep`: снимок и прежнее окружение убираются на месте
 RUNNING_MAX: Final = 64                  # байт отметки установщика: pid и время
+COPY_MAX: Final = 4 << 30                # байт файла восстановления: копия несёт базу агента
+PLAN_MAX: Final = 1 << 20                # байт плана из вопроса рядом с копией из чата
 _HOLD: Final = re.compile(r"[0-9A-Za-z]{0,16}")
 _SHA: Final = re.compile(r"[0-9a-f]{64}")
 _VERSION: Final = re.compile(r"[0-9]{1,6}(?:\.[0-9]{1,6}){2,3}")    # номер версии без «v»: 4.2.0, 4.9.0.12
@@ -120,7 +133,8 @@ class Update:
         self._keys: Final = keys_dir
         self._installed: Final = installed
         self._tmp: Final = tmp_dir.rstrip("/") or "/"
-        self._backups: Final = f"{agent_data.rstrip('/')}/{BACKUPS}"
+        self._data: Final = agent_data.rstrip("/")
+        self._backups: Final = f"{self._data}/{BACKUPS}"
         self._running: Final = f"{agent_data.rstrip('/')}/{RUNNING}"
         self._busy: Final = threading.Lock()        # архив проверяется и уходит юниту
 
@@ -144,11 +158,19 @@ class Update:
 
     def _apply(self, archive: int, sig: str, hold: str, sha256: str) -> Accepted:
         self._present()
-        path = f"{self._tmp}/{ARCHIVE_PREFIX}{secrets.token_hex(8)}.tgz"
+        try:
+            work = self._host.mkdtemp(self._tmp, WORK_PREFIX)
+        except OSError as e:
+            raise ApiError("failed", {"why": "store", "detail": errno_word(e)}) from None
+        path = f"{work}/{ARCHIVE_PREFIX}{secrets.token_hex(8)}.tgz"
         try:
             self._host.take(archive, path, limit=ARCHIVE_MAX, mode=0o600)
         except OSError as e:
+            self._drop(work)
             raise ApiError("failed", {"why": "store", "detail": errno_word(e)}) from None
+        except BaseException:
+            self._drop(work)
+            raise
         try:
             got, role = self._checked(path, sig, sha256)
             if older(got.version, self._installed):
@@ -165,7 +187,7 @@ class Update:
                 env["AWG_BOT_SIGNED"] = role
             unit = self._detach(UNIT_APPLY, [self._bin, "update", path], env)
         except BaseException:
-            self._drop(path)
+            self._drop(work)
             raise
         log.info("обновление: v%s (sha256 %s…, %s) — установщик запущен юнитом %s", got.version, got.sha256[:12],
                  f"подпись ключом {role}" if role else "без подписи", unit)
@@ -202,23 +224,24 @@ class Update:
         return Accepted(Version(version), have, False), ""
 
     def _keep_sig(self, path: str, sig: str, version: str) -> None:
-        """Принятая подпись — файлом рядом с архивом. Не легла — обновление идёт:
-        пара сохранится без подписи, набор шлюза соберётся из кода."""
+        """Принятая подпись — новым файлом рядом с архивом (каталог свой, имя в нём занять
+        некому). Не легла — обновление идёт: пара сохранится без подписи, набор шлюза
+        соберётся из кода."""
+        folder, name = posixpath.split(path + SIG_SUFFIX)
         try:
-            self._host.write(path + SIG_SUFFIX, sig.encode("utf-8"), mode=0o600)
+            self._host.place(folder, name, sig.encode("utf-8"), mode=0o600, owner=None, limit=SIG_MAX)
         except (ApiError, OSError) as e:
             log.warning("обновление: подпись v%s рядом с архивом не легла (%s) — пара для набора шлюза будет "
                         "без подписи", version, _word(e))
 
-    def _drop(self, path: str) -> None:
+    def _drop(self, work: str) -> None:
+        """Свой каталог под `/tmp` — целиком: архив и подпись либо копия восстановления."""
         try:
-            self._host.remove(path)
+            for name in self._host.names(work):
+                self._host.remove(f"{work}/{name}")
+            self._host.rmdir(work)
         except (ApiError, OSError) as e:
-            log.warning("обновление: архив в %s не убран (%s)", self._tmp, _word(e))
-        try:
-            self._host.remove(path + SIG_SUFFIX)
-        except (ApiError, OSError) as e:
-            log.warning("обновление: подпись в %s не убрана (%s)", self._tmp, _word(e))
+            log.warning("обновление: временные файлы в %s не убраны (%s)", self._tmp, _word(e))
 
     # ── занятость установки ──────────────────────────────────────────────────
     def state(self) -> UpdateState:
@@ -232,7 +255,7 @@ class Update:
         форме — свободен; есть, а не прочитана — `failed{why: read}`: «не узнать» — не
         «свободно»."""
         try:
-            raw = self._host.read(self._running, limit=RUNNING_MAX)
+            raw = self._host.read_in(self._data, RUNNING, limit=RUNNING_MAX)
         except FileNotFoundError:
             return False
         except OSError as e:
@@ -293,26 +316,90 @@ class Update:
 
     # ── восстановление из резервной копии ────────────────────────────────────
     def restore(self, copy: str) -> None:
-        self._backup_file(copy)
-        self._present()
-        if not self._busy.acquire(blocking=False):       # архив установки как раз проверяется и уходит юниту
-            raise _restore_denied("installing")
+        name = self._backup_name(copy)
+        opened = self._open_copy(name)
         try:
-            if self._install_running():
+            self._present()
+            if not self._busy.acquire(blocking=False):   # архив установки как раз проверяется и уходит юниту
                 raise _restore_denied("installing")
-            unit = self._detach(UNIT_RESTORE, [self._bin, "restore", "--yes", copy], {})
+            try:
+                if self._install_running():
+                    raise _restore_denied("installing")
+                work = self._stage(opened)
+                staged = f"{work}/{name}"
+                try:
+                    unit = self._detach(UNIT_RESTORE, [self._bin, "restore", "--yes", staged],
+                                        {"AWG_RESTORE_CLEANUP": staged})
+                except BaseException:
+                    self._drop(work)
+                    raise
+            finally:
+                self._busy.release()
         finally:
-            self._busy.release()
-        log.info("восстановление: копия %s — `awg-bot restore` запущен юнитом %s", posixpath.basename(copy), unit)
+            close_all(tuple(fd for _, fd, _ in opened))
+        if name == PENDING:
+            self._unpend()
+        log.info("восстановление: копия %s — `awg-bot restore` запущен юнитом %s", name, unit)
 
-    def _backup_file(self, path: str) -> None:
-        """Файл, который прочтёт root-скрипт восстановления: прямо в каталоге
-        копий (без подкаталогов и обхода), обычный, не ссылка; каталог копий —
-        не ссылка. Иначе — `denied{why: copy}`."""
+    def _backup_name(self, path: str) -> str:
+        """Имя файла восстановления: прямо в каталоге копий (без подкаталогов и обхода), по
+        форме имени. Иначе — `denied{why: copy}`."""
         if (not path or posixpath.normpath(path) != path or posixpath.dirname(path) != self._backups
-                or _NAME.fullmatch(posixpath.basename(path)) is None
-                or self._host.link(self._backups) is not None or not self._host.regular(path)):
+                or _NAME.fullmatch(posixpath.basename(path)) is None):
             raise _restore_denied("copy")
+        return posixpath.basename(path)
+
+    def _open_copy(self, name: str) -> list[tuple[str, int, int]]:
+        """Файл восстановления (и план рядом с копией из чата) — открытыми дескрипторами:
+        `(имя, дескриптор, предел)`; закрывает вызывающий. Файл открывается в каталоге копий
+        без следования ссылкам на любом звене и только обычным: нет его, ссылка, канал, не
+        файл, ссылка на месте каталога копий — `denied{why: copy}`. Плана рядом нет — копия
+        идёт без него (сценарий сверяет план, только если он есть)."""
+        wanted = [(name, COPY_MAX, True)] + ([(PENDING_PLAN, PLAN_MAX, False)] if name == PENDING else [])
+        opened: list[tuple[str, int, int]] = []
+        try:
+            for member, limit, required in wanted:
+                try:
+                    opened.append((member, self._host.open_in(self._backups, member), limit))
+                except FileNotFoundError:
+                    if required:
+                        raise _restore_denied("copy") from None
+                except OSError:
+                    raise _restore_denied("copy") from None
+        except BaseException:
+            close_all(tuple(fd for _, fd, _ in opened))
+            raise
+        return opened
+
+    def _stage(self, opened: list[tuple[str, int, int]]) -> str:
+        """Открытое `_open_copy` — копиями (0600) в свой каталог под `/tmp`; ответ — путь
+        каталога. Копия не легла (место, предел) — `failed{why: store}`, своего каталога не
+        остаётся."""
+        try:
+            work = self._host.mkdtemp(self._tmp, RESTORE_PREFIX)
+        except OSError as e:
+            raise ApiError("failed", {"why": "store", "detail": errno_word(e)}) from None
+        try:
+            for member, fd, limit in opened:
+                self._host.take(fd, f"{work}/{member}", limit=limit, mode=0o600)
+        except OSError as e:
+            self._drop(work)
+            raise ApiError("failed", {"why": "store", "detail": errno_word(e)}) from None
+        except ApiError as e:
+            self._drop(work)
+            if e.name == "limit":
+                raise ApiError("failed", {"why": "store", "detail": "EFBIG"}) from None
+            raise
+        return work
+
+    def _unpend(self) -> None:
+        """Подлинники копии из чата и плана — прочь из каталога копий: сценарий восстановления
+        уберёт свои копии, а прежде убирал эти (ссылка на их месте убирается сама)."""
+        for member in (PENDING, PENDING_PLAN):
+            try:
+                self._host.unlink_in(self._backups, member)
+            except (ApiError, OSError) as e:
+                log.warning("восстановление: %s в каталоге копий не убран (%s)", member, _word(e))
 
     # ── общее ────────────────────────────────────────────────────────────────
     def _present(self) -> None:

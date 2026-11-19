@@ -15,10 +15,10 @@ import os
 import pytest
 
 from tests5.kit.core import contract
-from tests5.kit.core.system import BOT_CONF, alive
+from tests5.kit.core.system import alive
 
 TOKEN = "123456789:DUMMY_DUMMY_DUMMY_DUMMY_AAAA"
-ENV = f"{BOT_CONF}/bot.env"
+ENV = "/etc/awg-bot/core/bot.env"              # файл адаптера части бота — в каталоге настроек службы хоста
 
 
 def _killed(system):
@@ -62,3 +62,36 @@ def test_an_off_whose_stop_outlives_its_term_keeps_the_file(core_system, core_as
     assert err.name == "timeout", err
     assert core_system.exists(ENV), "файл адаптера убран, хотя юнит не остановился"
     _killed(core_system)
+
+
+def test_a_second_adapter_command_that_cannot_wait_out_the_first_is_busy(core_system, core_as, core_fast):
+    """Перезапуск юнита части бота держит замок адаптера долго; вторая команда ждёт его не дольше
+    своего срока и отвечает `busy{lock}`, ничего не тронув, — а не исполняется после того, как
+    клиент получил отказ срока и уже не знает исхода."""
+    import threading
+    core_system.install("systemctl")
+    core_system.program("systemctl", gate="restart", has=["restart", "awg-bot.service"])
+    agent = core_as("agent")
+    agent.hello()
+    fd = contract.scratch_fd((TOKEN + "\n").encode())
+    first = threading.Thread(target=lambda: _quiet(agent, fd), daemon=True)
+    try:
+        first.start()
+        core_system.wait_started("systemctl", 2)            # включение, затем перезапуск, который держит замок
+        stops = len([c for c in core_system.calls("systemctl") if "stop" in c.args])
+        err = core_as("agent").refused("unit.adapter_off", adapter="telegram")
+        assert (err.name, err.data.get("why")) == ("busy", "lock"), err
+        assert len([c for c in core_system.calls("systemctl") if "stop" in c.args]) == stops, \
+            "вторая команда тронула юнит, не дождавшись замка"
+        assert core_system.exists(ENV)
+    finally:
+        core_system.open_gate("restart")
+        first.join(30)
+        os.close(fd)
+
+
+def _quiet(agent, fd):
+    try:
+        agent.call("unit.adapter_put", adapter="telegram", secret=fd)
+    except Exception:                                       # noqa: BLE001 — исход первой команды тест не сверяет
+        pass

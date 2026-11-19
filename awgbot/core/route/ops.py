@@ -73,6 +73,7 @@ class Route:
         self._lock: Final = Gate("route")           # образ правится и ставится одним шагом
         self._image: Image | None = None            # принятый образ (читается с диска один раз)
         self._saved_at = 0.0
+        self._returned = False                      # снимок наученного вернулся в наборы в этой жизни процесса
 
     # ── команды ──────────────────────────────────────────────────────────────
     def dst_ensure(self, name: SetName) -> bool:
@@ -182,29 +183,24 @@ class Route:
     # ── старт, такт, остановка ───────────────────────────────────────────────
     def restore(self) -> None:
         """Старт службы хоста: принятая таблица — в ядро, наученные адреса — в наборы,
-        правила и маршруты политики — заново."""
+        правила и маршруты политики — заново, адреса в туннеле — заново. Отказ одной части
+        не отменяет остальные (политика встаёт и при отказе таблицы); первый поднимается,
+        когда отработали все."""
+        _each(self._restore_table, self._policy.restore, self._lanmap.restore)
+
+    def _restore_table(self) -> None:
         with self._lock:
             image = self._accepted()
             if image != Image():                    # транзита на этом хосте нет — таблицу не ставим
                 self._apply(image, self._view())
-                self._warm(image.dst)
-        self._policy.restore()
-        self._lanmap.restore()
+                self._returned = self._warm(image.dst)
 
     def check(self) -> None:
         """Такт: ядро разошлось с образом — вернуть; наученное — на диск; политика —
         недостающее поставить; таблицу адресов в туннеле и файл списков резолвера — вернуть,
         если их сняли или правили. Отказ одной части не отменяет остальные; первый
         поднимается, когда отработали все."""
-        first: Exception | None = None
-        for step in (self._check_table, self._policy.check, self._lanmap.check, self._lists.check):
-            try:
-                step()
-            except Exception as e:                   # noqa: BLE001 — следующая часть обязана получить свой ход
-                if first is None:
-                    first = e
-        if first is not None:
-            raise first
+        _each(self._check_table, self._policy.check, self._lanmap.check, self._lists.check)
 
     def _check_table(self) -> None:
         with self._lock.idle() as free:
@@ -219,7 +215,9 @@ class Route:
                 self._apply(image, view)
                 # набор назначений, которого в ядре не было (снесли таблицу или его одного), встал пустым —
                 # наученное в него из снимка
-                self._warm([n for n in image.dst if view is None or n not in view.sets])
+                lost = [n for n in image.dst if view is None or n not in view.sets]
+                if self._warm(lost) and set(lost) == set(image.dst):
+                    self._returned = True               # снимок целиком вернулся в наборы
                 return
             if self._clock() - self._saved_at >= LEARNED_EVERY_S:
                 self._save(image, view)
@@ -284,10 +282,11 @@ class Route:
         text = table.render(image, have=view.sets if view is not None else ())
         self._host.run(["nft", "-f", "-"], timeout=APPLY_S, stdin=text.encode("ascii"))
 
-    def _warm(self, names: Sequence[str], deadline: float | None = None) -> None:
-        """Вернуть в наборы назначений наученное из снимка. Не вышло — строка в журнал:
-        таблица на месте, наборы наполнит резолвер. `deadline` — срок команды (старт и
-        такт идут без него): постановке остаётся его остаток."""
+    def _warm(self, names: Sequence[str], deadline: float | None = None) -> bool:
+        """Вернуть в наборы назначений наученное из снимка; ответ — вернулось ли (вернуть
+        было нечего — тоже да). Не вышло — строка в журнал: таблица на месте, наборы
+        наполнит резолвер. `deadline` — срок команды (старт и такт идут без него):
+        постановке остаётся его остаток."""
         try:
             found = self._load()
             text = "".join(table.render_add(name, found[name][:LEARNED_MAX]) for name in names if found.get(name))
@@ -295,12 +294,21 @@ class Route:
                 timeout = APPLY_S if deadline is None else min(APPLY_S, deadline - self._clock())
                 if timeout < 1.0:
                     log.warning("наученные адреса транзита не возвращены: срок команды вышел — наборы научит резолвер")
-                    return
+                    return False
                 self._host.run(["nft", "-f", "-"], timeout=timeout, stdin=text.encode("ascii"))
                 log.info("наученные адреса транзита возвращены в наборы: %d",
                          sum(len(found[name]) for name in names if found.get(name)))
         except (ApiError, OSError, ValueError) as e:
             log.warning("наученные адреса транзита не возвращены: %s", e)
+            return False
+        return True
+
+    def _covered(self, image: Image, view: View) -> bool:
+        """Снимок уже весь в ядре: каждый адрес каждого набора назначений снимка стоит в своём
+        наборе ядра (устаревший или нечитаемый снимок — пустой, его покрывает что угодно)."""
+        found = self._load()
+        return all(set(addrs[:LEARNED_MAX]) <= set(view.sets.get(name, ()))
+                   for name, addrs in found.items() if name in image.dst)
 
     def _load(self) -> dict[str, list[str]]:
         """Снимок наученных адресов; нет, устарел или не читается — пусто."""
@@ -319,6 +327,17 @@ class Route:
             return {}
 
     def _save(self, image: Image, view: View) -> None:
+        """Состав наборов ядра — в снимок. Снимок заменяется составом ядра, только когда в
+        этой жизни процесса он вернулся в наборы целиком (старт или возврат всей таблицы) либо
+        ядро его уже покрывает: иначе после неудачного возврата на старте (срок `nft`, отказ)
+        первый же такт записал бы в снимок почти пустые наборы, и наученное до перезагрузки
+        пропало бы насовсем. Пока снимок не вернулся — он остаётся как есть (и истекает по
+        своему сроку)."""
+        if not self._returned:
+            if not self._covered(image, view):
+                self._saved_at = self._clock()      # снова сверить — в срок следующего снимка, не каждым тактом
+                return
+            self._returned = True
         sets = {name: list(view.sets.get(name, ()))[:LEARNED_MAX] for name in image.dst}
         total = sum(len(v) for v in sets.values())
         if total > LEARNED_TOTAL:                   # снимок обязан читаться обратно: урезаем самые большие наборы
@@ -339,3 +358,17 @@ class Route:
 def _named(name: str) -> None:
     if not table.is_name(name):
         raise invalid("name", "shape")
+
+
+def _each(*steps: Callable[[], None]) -> None:
+    """Все части по очереди: отказ одной не отменяет остальные; первый отказ поднимается,
+    когда отработали все."""
+    first: Exception | None = None
+    for step in steps:
+        try:
+            step()
+        except Exception as e:                       # noqa: BLE001 — следующая часть обязана получить свой ход
+            if first is None:
+                first = e
+    if first is not None:
+        raise first

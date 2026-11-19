@@ -4,4 +4,5 @@ from __future__ import annotations
 from typing import Final
 
 SIDE_DIR: Final = "/root"                # выданные шлюзовые стороны линков: `gw-<линк>.conf` (пишет скрипт линка)
-BOT_FILES: Final = ("bot.env", "display.yaml")   # файлы каталога части бота в копии: токен адаптера, показ
+ADAPTER_FILE: Final = "bot.env"          # токен адаптера части бота — в каталоге настроек службы хоста
+BOT_FILES: Final = ("display.yaml",)     # файлы каталога части бота в копии: настройки показа

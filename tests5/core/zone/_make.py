@@ -14,8 +14,9 @@
   (так его печатает скрипт поставки);
 - юнит гостя — `awg-bot-guest.service`, его живость — `systemctl is-active`/`show`; юнит
   процесса открытия — имя с `awg-bot-rsvopen`; ответы `systemctl` — `_progs.systemctl` по картине;
-- состояние зоны — `/run/awg-bot/rsv/state.json` (реестр: `/run/awg-bot/rsv/*`), JSON с ключами
-  `phase`, `iface`, `zone_cidr` (как их писал скрипт 4.2);
+- состояние зоны — `/run/awg-core/zone/state.json` (реестр: `/run/awg-core/zone/*`; каталог службы
+  хоста рядом с её сокетом), JSON с ключами `phase`, `iface`, `zone_cidr` (как их писал скрипт 4.2);
+  stderr процесса открытия — `rsvopen.err` там же;
 - файлы гостя: снимок `rep.bin` — на диске гостя `/var/lib/awg-bot-guest/rep.bin`, файл вебхука
   `webhook.json` и `tg_pool.json` — в хранилище `/run/awg-bot-guest/`;
 - пользователь гостевого экземпляра — `awg-guest` строкой `/etc/passwd` корня; в тестах его
@@ -51,7 +52,9 @@ SCRIPT = "reserve-zone-setup.sh"
 SLOT_LINK = "awglink"                  # сторона линка первого слота в зоне (дальше — `awglink2`…)
 GUEST_UNIT = "awg-bot-guest.service"
 OPEN_UNIT_PREFIX = "awg-bot-rsvopen"
-STATE = "/run/awg-bot/rsv/state.json"
+STATE_DIR = "/run/awg-core/zone"
+STATE = f"{STATE_DIR}/state.json"
+OPEN_ERR = f"{STATE_DIR}/rsvopen.err"
 GUEST_DISK = "/var/lib/awg-bot-guest"
 GUEST_STORE = "/run/awg-bot-guest"
 GUEST_USER = "awg-guest"

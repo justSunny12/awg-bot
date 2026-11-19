@@ -17,7 +17,8 @@
 нет — `unavailable{why: program, program}` (каталога скриптов поставки нет —
 `unavailable{why: scripts}`); не запустилась — `failed{why: spawn, program,
 detail}`; не уложилась в срок — `failed{why: timeout, program, detail}`; код не из
-принимаемых — `failed{why: exit, program, code, detail}`. `detail` — хвост вывода без
+принимаемых — `failed{why: exit, program, code, detail}`; вывод одного потока больше
+`OUT_MAX` — `failed{why: output, program, detail: EFBIG}`, программа снята сразу. `detail` — хвост вывода без
 ключей одной строкой (`tail`) либо слово errno: текст ОС несёт пути, а путям в отказе
 место только в `path`.
 
@@ -31,9 +32,12 @@ from __future__ import annotations
 import errno
 import os
 import re
+import select
+import selectors
 import signal
 import stat
 import subprocess
+import time
 from dataclasses import dataclass
 from typing import IO, Collection, Final, Mapping, Protocol, Sequence
 
@@ -44,6 +48,11 @@ from awgbot.proto.errors import ApiError, clip
 from awgbot.proto.types import SYS_TEXT_MAX, sys_text
 
 TERM_GRACE_S: Final = 3.0                # между SIGTERM и SIGKILL снятой по сроку программе
+# байт вывода программы в каждом потоке: с запасом над самым большим чтением (наборы транзита в
+# сотни тысяч адресов), а программа, которая пишет без конца, памяти службы хоста не съест
+OUT_MAX: Final = 64 << 20
+_PIPE_CHUNK: Final = select.PIPE_BUF     # ввод программе — кусками, которые пишутся не блокируясь
+_READ_CHUNK: Final = 64 * 1024
 
 
 @dataclass(frozen=True)
@@ -70,6 +79,16 @@ class Host(Protocol):
         не больше длины и `ceil`), без чтения файла; путь — как у `read_in`."""
     def head_in(self, folder: str, name: str, n: int) -> bytes:
         """Первые `n` байт обычного файла `name` из каталога чужого владельца; путь — как у `read_in`."""
+    def tail_in(self, folder: str, name: str, n: int) -> bytes:
+        """Последние `n` байт обычного файла `name` из каталога чужого владельца; путь — как у `read_in`."""
+    def open_in(self, folder: str, name: str) -> int:
+        """Обычный файл `name` из каталога чужого владельца — дескриптором на чтение (путь — как
+        у `read_in`; канал на месте файла не держит открытие); закрывает вызывающий."""
+    def unlink_in(self, folder: str, name: str) -> bool:
+        """Убрать `name` из каталога чужого владельца (путь — как у `place`): ссылка убирается
+        сама, её цель не трогается. `False` — его и не было."""
+    def mkdtemp(self, folder: str, prefix: str) -> str:
+        """Новый каталог `0700` со случайным именем в `folder`; ответ — его путь хоста."""
     def write(self, path: str, data: bytes, *, mode: int = 0o600) -> None:
         """Записать файл подменой, с правами `mode`."""
     def remove(self, path: str) -> bool:
@@ -217,17 +236,24 @@ class LinuxHost:
             raise ApiError("unavailable", {"why": "program", "program": name}) from None
         except OSError as e:
             raise ApiError("failed", {"why": "spawn", "program": name, "detail": errno_word(e)}) from None
+        got = _Output()
         try:
-            out, err = proc.communicate(stdin, timeout=timeout * self._scale)
+            _gather(proc, stdin, timeout * self._scale, got)
         except subprocess.TimeoutExpired:
-            out, err = _stop_group(proc, TERM_GRACE_S * self._scale)
+            _stop_group(proc, TERM_GRACE_S * self._scale, got)
             raise ApiError("failed", {"why": "timeout", "program": name,
-                                      "detail": tail(_text(err) or _text(out))}) from None
+                                      "detail": tail(_text(bytes(got.err)) or _text(bytes(got.out)))}) from None
+        except _TooMuch:
+            # программа, выдавшая больше предела, памяти службы хоста не получает: снята сразу,
+            # её вывод не разбирается
+            _kill_group(proc)
+            _reap(proc)
+            raise ApiError("failed", {"why": "output", "program": name, "detail": "EFBIG"}) from None
         except BaseException:
             _kill_group(proc)
-            proc.communicate()
+            _reap(proc)
             raise
-        done = Done(proc.returncode, _text(out), _text(err))
+        done = Done(proc.returncode, _text(bytes(got.out)), _text(bytes(got.err)))
         if done.code not in ok:
             raise exit_failed(name, done)
         return done
@@ -243,6 +269,19 @@ class LinuxHost:
 
     def head_in(self, folder: str, name: str, n: int) -> bytes:
         return fileops.head_in(folder, name, n, root=self._root)
+
+    def tail_in(self, folder: str, name: str, n: int) -> bytes:
+        return fileops.tail_in(folder, name, n, root=self._root)
+
+    def open_in(self, folder: str, name: str) -> int:
+        return fileops.open_in(folder, name, root=self._root)
+
+    def unlink_in(self, folder: str, name: str) -> bool:
+        return fileops.unlink_in(folder, name, root=self._root)
+
+    def mkdtemp(self, folder: str, prefix: str) -> str:
+        real = fileops.mkdtemp(self._real(folder), prefix)
+        return real if self._root == "/" else real[len(self._root):]
 
     def write(self, path: str, data: bytes, *, mode: int = 0o600) -> None:
         fileops.write(self._real(path), data, mode)
@@ -323,19 +362,97 @@ def _text(raw: bytes | None) -> str:
     return (raw or b"").decode("utf-8", "replace")
 
 
-def _stop_group(proc: "subprocess.Popen[bytes]", grace: float) -> tuple[bytes, bytes]:
+class _TooMuch(Exception):
+    """Вывод программы вырос за `OUT_MAX`."""
+
+
+class _Output:
+    """Вывод программы, прочитанный до сих пор (и после снятия по сроку — для хвоста отказа)."""
+
+    def __init__(self) -> None:
+        self.out = bytearray()
+        self.err = bytearray()
+
+
+def _gather(proc: "subprocess.Popen[bytes]", stdin: bytes | None, timeout: float, got: _Output) -> None:
+    """Как `communicate`, но вывод каждого потока — не больше `OUT_MAX` (больше — `_TooMuch`,
+    дочитывать не за чем): ввод пишется, вывод читается разом, пока программа не закроет оба
+    потока и не выйдет. Не уложилась в `timeout` — `subprocess.TimeoutExpired`; прочитанное
+    остаётся в `got`."""
+    deadline = time.monotonic() + timeout
+    pending = memoryview(stdin or b"")
+    bufs: dict[int, bytearray] = {}
+    with selectors.DefaultSelector() as sel:
+        if proc.stdin is not None:
+            if pending:
+                sel.register(proc.stdin, selectors.EVENT_WRITE)
+            else:
+                proc.stdin.close()
+        for stream, buf in ((proc.stdout, got.out), (proc.stderr, got.err)):
+            if stream is not None and not stream.closed:
+                sel.register(stream, selectors.EVENT_READ)
+                bufs[stream.fileno()] = buf
+        while sel.get_map():
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise subprocess.TimeoutExpired(proc.args, timeout)
+            for key, _ in sel.select(left):
+                if key.fileobj is proc.stdin:
+                    try:
+                        sent = os.write(key.fd, pending[:_PIPE_CHUNK])
+                    except BrokenPipeError:
+                        sent = len(pending)                  # программа ввода не читает — дописывать некому
+                    pending = pending[sent:]
+                    if not pending:
+                        sel.unregister(key.fileobj)
+                        _close(key.fileobj)
+                    continue
+                chunk = os.read(key.fd, _READ_CHUNK)
+                if not chunk:
+                    sel.unregister(key.fileobj)
+                    _close(key.fileobj)
+                    continue
+                buf = bufs[key.fd]
+                if len(buf) + len(chunk) > OUT_MAX:
+                    raise _TooMuch()
+                buf += chunk
+    try:
+        proc.wait(timeout=max(0.0, deadline - time.monotonic()))
+    except subprocess.TimeoutExpired:
+        raise subprocess.TimeoutExpired(proc.args, timeout) from None
+
+
+def _close(stream: object) -> None:
+    close = getattr(stream, "close", None)
+    if callable(close):
+        try:
+            close()
+        except OSError:
+            pass
+
+
+def _reap(proc: "subprocess.Popen[bytes]") -> None:
+    """Снятую программу — дождаться, не читая её вывод: свои концы потоков закрыты, и
+    потомок, унёсший их с собой, вывод службе хоста больше не доставит."""
+    for stream in (proc.stdin, proc.stdout, proc.stderr):
+        _close(stream)
+    proc.wait()
+
+
+def _stop_group(proc: "subprocess.Popen[bytes]", grace: float, got: _Output) -> None:
     """Снять программу по сроку: сначала SIGTERM всей группе (скрипт успевает
     выйти сам и вернуть то, что держит ловушкой), через `grace` (`TERM_GRACE_S` в
-    масштабе сроков) — SIGKILL."""
+    масштабе сроков) — SIGKILL. Вывод, который она успеет дать, — в `got`, в том же
+    пределе."""
     try:
         os.killpg(proc.pid, signal.SIGTERM)
     except (ProcessLookupError, PermissionError):
         pass
     try:
-        return proc.communicate(timeout=grace)
-    except subprocess.TimeoutExpired:
+        _gather(proc, None, grace, got)
+    except (subprocess.TimeoutExpired, _TooMuch):
         _kill_group(proc)
-        return proc.communicate()
+        _reap(proc)
 
 
 def _kill_group(proc: "subprocess.Popen[bytes]") -> None:

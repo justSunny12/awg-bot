@@ -19,7 +19,7 @@ from awgbot.core import main
 
 from tests5.core.update import _make as up
 from tests5.kit.core import assembly, outcome
-from tests5.kit.core.system import AWG_DIR
+from tests5.kit.core.system import AWG_DIR, CORE_STATE, SCRIPTS
 
 
 def _assemble(env):
@@ -106,6 +106,50 @@ def test_without_the_named_directory_the_keys_of_the_delivery_are_the_keys(core_
     up.installer(core_system)
     outcome.assert_refusal(_apply_signed(core_as, refused=True), "denied", "unknown_key")
     assert up.spawns(core_system) == []
+
+
+# ── настоящий корень под другим именем, доверенные каталоги ─────────────────
+def _alias_of_the_host_root(tmp_path):
+    alias = tmp_path / "host-root-alias"
+    os.symlink(os.sep, alias)
+    return str(alias)
+
+
+def test_a_root_that_is_the_host_root_under_another_name_takes_no_keys(core_env, tmp_path):
+    """Корень хоста узнаётся по устройству и узлу, а не строкой: ссылка на `/` (или его
+    привязка) — настоящий хост, и каталог ключей из окружения ему не положен."""
+    with pytest.raises(ValueError, match="AWG_CORE_KEYS"):
+        main.settings({**core_env, "AWG_CORE_ROOT": _alias_of_the_host_root(tmp_path), "AWG_CORE_KEYS": "/opt/keys"})
+
+
+def test_a_root_that_is_the_host_root_under_another_name_is_the_host_itself(core_env, tmp_path):
+    assert main.settings({**core_env, "AWG_CORE_ROOT": _alias_of_the_host_root(tmp_path)}).root == "/"
+
+
+@pytest.mark.parametrize("what", ["scripts", "state", "keys"])
+def test_a_trusted_directory_writable_by_others_refuses_the_start(core_system, core_env, what):
+    """Скрипты служба хоста запускает от root, из каталога состояния берёт модели с ключами, по
+    каталогу ключей стенда принимает выпуски: каталог, куда пишет кто-то ещё, — отказ старта, как
+    у каталога конфигов AWG."""
+    path = {"scripts": SCRIPTS, "state": CORE_STATE, "keys": up.KEYS_DIR}[what]
+    env = dict(core_env)
+    if what == "keys":
+        env[up.KEYS_ENV] = up.KEYS_DIR
+    core_system.dir(path, 0o777)
+    with pytest.raises(ValueError, match="запись"):
+        _assemble(env)
+
+
+@pytest.mark.parametrize("what", ["scripts", "state"])
+def test_a_link_out_of_the_root_for_a_trusted_directory_refuses_the_start(core_system, core_env, tmp_path, what):
+    path = {"scripts": SCRIPTS, "state": CORE_STATE}[what]
+    outside = tmp_path / "outside"
+    outside.mkdir(mode=0o700)
+    os.chmod(outside, 0o700)
+    core_system.remove(path)
+    core_system.link(path, str(outside))
+    with pytest.raises(ValueError, match="корень"):
+        _assemble(core_env)
 
 
 def _apply_signed(core_as, *, refused=False):

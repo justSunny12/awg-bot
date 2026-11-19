@@ -176,3 +176,14 @@ def test_a_ceiling_above_the_host_is_cut_to_the_host_less_its_keep(zone, core_as
     text = _mem_values(mk.script_calls(zone)[0])
     assert "4096" not in text, "потолок выше памяти хоста дошёл до юнита гостя"
     assert str(1024 - GUEST_HOST_KEEP_MB) in text, text
+
+
+def test_the_script_writes_the_state_of_the_zone_into_the_directory_of_the_host_service(zone, core_as):
+    """Итог скрипта (`state.json`) служба хоста читает от root — каталог ему дан её, а не
+    каталог, куда пишет агент или гость."""
+    mk.answer(zone, out=mk.OK_LINE["teardown"] + "\n")
+    core_as("agent").call("zone.teardown", **ARGS["teardown"])
+    [call] = mk.script_calls(zone)
+    values = set(call.env.values())
+    assert mk.STATE_DIR in values, call.env
+    assert not any(v.startswith("/run/awg-bot/") for v in values), call.env

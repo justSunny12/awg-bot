@@ -6,11 +6,17 @@
 состоянии, ни в журнале, ни в данных отказа — значение не по форме называется
 словом, без самого значения.
 
-Каталог части бота — её пользователя: root пишет туда только закладкой
-(`Host.place`), а прежний файл до итога откладывает рядом переименованием
-(`Host.rename`). Содержимое прежнего файла служба хоста не читает вовсе: ссылка,
-подложенная на его месте, переезжает ссылкой, и её цель root не открывает; вернуть
-на место отложенное можно только обычным файлом.
+Файл окружения юнита части бота читает systemd от root при каждом старте юнита — со
+следованием ссылкам. Поэтому он лежит не в каталоге части бота (там пользователь бота
+поставил бы на его место ссылку на секреты агента и перезапустил бы юнит падением), а в
+каталоге настроек службы хоста (`Paths.core_conf`, root, 0700); владелец файла — root.
+Пишется он и там закладкой (`Host.place`), а прежний файл до итога откладывается рядом
+переименованием (`Host.rename`). Содержимое прежнего файла служба хоста не читает вовсе;
+вернуть на место отложенное можно только обычным файлом.
+
+Правка файла и юнита идёт под замком со сроком ожидания (`Gate`): команда, не дождавшаяся
+замка в своём сроке, отвечает `busy{why: lock}`, а не исполняется после того, как клиент
+уже получил отказ срока.
 
 Итог ждёт агент: юнит части бота перезапускается тем же правилом, что
 `unit.restart`, а живость токена бот проверяет на старте и называет агенту. Пока итога нет, ожидание видно
@@ -21,14 +27,14 @@
 from __future__ import annotations
 
 import logging
-import pwd
 import re
-import threading
 from typing import Callable, Collection, Final, TypeVar
 
+from awgbot.core.os import gate
 from awgbot.core.os.fileops import copy_fd, regular_size
+from awgbot.core.os.gate import Gate
 from awgbot.core.os.host import Done, Host, exit_failed, write_failed
-from awgbot.core.unit._res import BOT_UNIT, BOT_USER, ENV_NAME
+from awgbot.core.unit._res import BOT_UNIT, ENV_NAME
 from awgbot.core.unit.model import SECRET_MAX, Adapter, AdapterPut, Settle
 from awgbot.proto.errors import ApiError, invalid
 from awgbot.proto.transport.fds import close_all
@@ -44,15 +50,6 @@ ADAPTER_UNITS: Final[dict[str, str]] = {"telegram": BOT_UNIT}   # адаптер
 # в строку файла окружения не попадёт ни перевод строки, ни кавычка, ни пробел
 TOKEN: Final = re.compile(r"[0-9]{5,}:[A-Za-z0-9_-]{20,}")
 SYSTEMCTL_S: Final = 20.0                 # включить или выключить юнит: только ссылки юнита, работы службы не ждёт
-
-
-def bot_ids() -> tuple[int, int] | None:
-    """uid и gid пользователя части бота; не заведён — `None` (файл остаётся за root)."""
-    try:
-        got = pwd.getpwnam(BOT_USER)
-    except KeyError:
-        return None
-    return got.pw_uid, got.pw_gid
 
 
 def read_token(fd: int) -> str:
@@ -76,20 +73,20 @@ def read_token(fd: int) -> str:
 
 class Adapters:
     def __init__(self, host: Host, *, restart: Callable[[str], None], no_wait: Collection[str],
-                 queue_s: float, wait_s: float, folder: str,
-                 ids: Callable[[], tuple[int, int] | None] | None = None) -> None:
+                 queue_s: float, wait_s: float, folder: str, scale: float = 1.0) -> None:
         """`restart` — перезапуск юнита по правилу `unit.restart`; `no_wait` — юниты, которые
         останавливаются без ожидания итога (тот же перечень, что у перезапуска), `queue_s` —
         срок постановки приказа в очередь, `wait_s` — срок остановки с ожиданием; `folder` —
-        каталог части бота; `ids` — владелец файла (по умолчанию — пользователь части бота)."""
+        каталог настроек службы хоста, где лежит файл адаптера; `scale` — множитель сроков
+        процесса (ожидание замка — в нём)."""
         self._host: Final = host
         self._restart: Final = restart
         self._no_wait: Final = frozenset(no_wait)
         self._queue_s: Final = queue_s
         self._wait_s: Final = wait_s
         self._dir: Final = folder.rstrip("/")
-        self._ids: Final = ids if ids is not None else (lambda: bot_ids())   # имя модуля — в момент вызова
-        self._lock: Final = threading.Lock()
+        # операции адаптера — класса «скрипт»: ожидание замка — треть класса, как у остальных модулей
+        self._lock: Final = Gate("unit.adapter", gate.SCRIPT * scale)
 
     def put(self, adapter: Adapter, secret: int) -> AdapterPut:
         try:                                             # дескриптор — свой экземпляр: закрыть при любом исходе
@@ -103,7 +100,7 @@ class Adapters:
             if not waiting:
                 prev = self._fs(self._aside)
             try:
-                self._fs(lambda: self._host.place(self._dir, ENV_NAME, body, mode=0o600, owner=self._ids(),
+                self._fs(lambda: self._host.place(self._dir, ENV_NAME, body, mode=0o600, owner=None,
                                                   limit=len(body)))
                 self._systemctl("enable", unit)
                 self._restart(unit)
@@ -136,8 +133,8 @@ class Adapters:
                 self._fs(self._drop_all)
                 log.info("адаптер %s: новый файл не принят, прежнего не было — адаптер выключен", adapter)
                 return "off"
-            # отложенное ставится на место юнита только обычным файлом (ссылку подложить мог
-            # пользователь части бота: её цель systemd прочёл бы от root)
+            # отложенное ставится на место юнита только обычным файлом: цель ссылки на его месте
+            # (отложенное прежних установок, правка руками) systemd прочёл бы от root
             if not self._host.regular(self._path(PREV)):
                 raise ApiError("failed", {"why": "prev"})
             self._fs(lambda: self._back(True))
@@ -167,7 +164,7 @@ class Adapters:
         """Прежний файл — в сторону до итога; не было — отметка об этом. Ответ — был ли прежний."""
         if self._host.rename(self._dir, ENV_NAME, PREV):
             return True
-        self._host.place(self._dir, NONE, b"", mode=0o600, owner=self._ids(), limit=0)
+        self._host.place(self._dir, NONE, b"", mode=0o600, owner=None, limit=0)
         return False
 
     def _back(self, prev: bool) -> None:
@@ -210,7 +207,7 @@ class Adapters:
         self._systemctl("disable", unit)
 
     def _fs(self, step: Callable[[], T]) -> T:
-        """Шаг с файлами каталога части бота: отказ ОС — `failed{why: write, path, detail}` с
+        """Шаг с файлами адаптера: отказ ОС — `failed{why: write, path, detail}` с
         путём файла адаптера и словом errno."""
         try:
             return step()

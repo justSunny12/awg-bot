@@ -6,7 +6,11 @@
 не пишут, ссылку им не подложить, поэтому файл читается, как его читает awg-quick.
 
 Каталог части бота — её пользователя: его файлы root читает без следования ссылкам и
-только обычными файлами (`Host.read_in`).
+только обычными файлами (`Host.read_in`). Негодный файл там (ссылка, канал, не обычный
+файл, больше предела) — дело рук её пользователя: он пропускается строкой журнала, а
+выгрузка остальных идёт — иначе часть бота одной ссылкой остановила бы все резервные копии
+сервера. Файл адаптера части бота (токен) лежит в каталоге настроек службы хоста (root) и
+читается по общему правилу: есть, а не прочитан — отказ всей выгрузки.
 
 Выгрузка — `tar` в безымянном файле: он есть, пока открыт дескриптор, на диске его не найти
 по имени, и закрывается он вместе с последним дескриптором (у службы хоста — после
@@ -14,26 +18,36 @@
 """
 from __future__ import annotations
 
+import errno
 import io
+import logging
 import os
 import tarfile
 import tempfile
 from typing import Final
 
-from awgbot.core.files._res import BOT_FILES, SIDE_DIR
+from awgbot.core.files._res import ADAPTER_FILE, BOT_FILES, SIDE_DIR
 from awgbot.core.files.model import ExportSet
-from awgbot.core.os.host import Host, read_failed
-from awgbot.proto.errors import invalid
+from awgbot.core.os.host import Host, errno_word, read_failed
+from awgbot.proto.errors import ApiError, invalid
 from awgbot.proto.types import Fd, IfName
+
+log = logging.getLogger("awgbot.core")
+
+# отказы чтения файла каталога части бота, которые означают «на месте файла не обычный файл»:
+# ссылка (ELOOP), канал, сокет, устройство, каталог (EINVAL), ссылка на звене пути (ENOTDIR)
+_UNFIT: Final = frozenset({errno.ELOOP, errno.EINVAL, errno.ENOTDIR})
 
 
 class Files:
-    def __init__(self, host: Host, *, awg_dir: str, bot_conf: str, side_dir: str = SIDE_DIR) -> None:
+    def __init__(self, host: Host, *, awg_dir: str, bot_conf: str, core_conf: str, side_dir: str = SIDE_DIR) -> None:
         """`awg_dir` — каталог конфигов AWG (тот же, что у `iface`), `bot_conf` — каталог части
-        бота, `side_dir` — каталог выданных шлюзовых сторон линков."""
+        бота, `core_conf` — каталог настроек службы хоста (файл адаптера части бота),
+        `side_dir` — каталог выданных шлюзовых сторон линков."""
         self._host: Final = host
         self._awg: Final = awg_dir.rstrip("/")
         self._bot: Final = bot_conf.rstrip("/")
+        self._core: Final = core_conf.rstrip("/")
         self._side: Final = side_dir.rstrip("/")
 
     def export(self, kind: ExportSet, main: IfName, links: tuple[IfName, ...], extra: IfName | None) -> Fd:
@@ -49,6 +63,7 @@ class Files:
             self._maybe(members, f"awg/{link}.conf", self._conf(link))
         if extra is not None:
             self._maybe(members, f"awg/{extra}.conf", self._conf(extra))
+        self._maybe(members, f"bot/{ADAPTER_FILE}", f"{self._core}/{ADAPTER_FILE}")
         for name in BOT_FILES:
             self._bot_file(members, name)
         return _tar_fd(members)
@@ -64,14 +79,22 @@ class Files:
 
     def _bot_file(self, members: list[tuple[str, bytes]], name: str) -> None:
         """Файл каталога части бота: каталог — её пользователя, ссылку на месте файла мог
-        подложить он, поэтому root читает только обычный файл и не идёт по ссылке."""
+        подложить он, поэтому root читает только обычный файл и не идёт по ссылке. Негодный
+        файл (не обычный, ссылка, больше предела) — пропуск строкой журнала; иной отказ
+        чтения — отказ всей выгрузки."""
         path = f"{self._bot}/{name}"
         try:
             members.append((f"bot/{name}", self._host.read_in(self._bot, name)))
         except FileNotFoundError:
             return
         except OSError as e:
-            raise read_failed(path, e) from None
+            if e.errno not in _UNFIT:
+                raise read_failed(path, e) from None
+            log.warning("выгрузка: %s пропущен (%s) — негодный файл в каталоге части бота", path, errno_word(e))
+        except ApiError as e:
+            if e.name != "limit":
+                raise
+            log.warning("выгрузка: %s пропущен (%s) — негодный файл в каталоге части бота", path, "EFBIG")
 
     def _read(self, path: str) -> bytes | None:
         try:

@@ -18,7 +18,7 @@ from typing import Callable, Collection, Final, Mapping, TypeVar
 from awgbot.core.model import Ran
 from awgbot.core.os import scriptout
 from awgbot.core.os.host import Done, Host, scrub
-from awgbot.core.zone._res import RUN_DIR, SCRIPT, STATE_DIR, VAR_DIR
+from awgbot.core.zone._res import RUN_DIR, SCRIPT, VAR_DIR
 from awgbot.core.zone.model import ZoneNets
 from awgbot.proto.errors import ApiError
 
@@ -28,21 +28,23 @@ H = TypeVar("H")
 
 
 class ZoneScript:
-    def __init__(self, host: Host, *, scripts: str | None, zone: str, links: str) -> None:
+    def __init__(self, host: Host, *, scripts: str | None, zone: str, links: str, state: str) -> None:
         """`scripts` — каталог скриптов поставки (с косой чертой); нет — режимы скрипта
         отказывают `unavailable{why: scripts}`. `zone` — имя пространства зоны; `links` —
-        каталог сторон постоянных линков шлюзов основы."""
+        каталог сторон постоянных линков шлюзов основы; `state` — каталог состояния зоны
+        (службы хоста: туда скрипт пишет файл итога)."""
         self._host: Final = host
         self._scripts: Final = scripts
         self._zone: Final = zone
         self._links: Final = links
+        self._state: Final = state
 
     def present(self) -> None:
         if self._scripts is None:
             raise ApiError("unavailable", {"why": "scripts"})
 
     def paths(self) -> dict[str, str]:
-        return {"RSV_ZONE": self._zone, "RSV_RUN": RUN_DIR, "RSV_VAR": VAR_DIR, "RSV_STATE_DIR": STATE_DIR,
+        return {"RSV_ZONE": self._zone, "RSV_RUN": RUN_DIR, "RSV_VAR": VAR_DIR, "RSV_STATE_DIR": self._state,
                 "RSV_LINKS_DIR": self._links}
 
     def env(self, nets: ZoneNets) -> dict[str, str]:

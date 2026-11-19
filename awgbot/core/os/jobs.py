@@ -79,7 +79,14 @@ class Jobs:
                 raise ApiError("busy", {"why": "job", "kind": kind})
             entry = _Entry(secrets.token_hex(JOB_ID // 2), kind, self.clock())
             self._jobs[entry.id] = entry
-        threading.Thread(target=self._work, args=(entry, run), name=f"core-job-{kind}", daemon=True).start()
+        try:
+            threading.Thread(target=self._work, args=(entry, run), name=f"core-job-{kind}", daemon=True).start()
+        except BaseException:
+            # поток не встал (потолок потоков процесса): задания нет, и вид не держится «занятым»
+            # до перезапуска службы хоста
+            with self._lock:
+                self._jobs.pop(entry.id, None)
+            raise
         log.info("задание %s (%s) начато", entry.id, kind)
         return JobId(entry.id)
 

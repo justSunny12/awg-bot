@@ -139,3 +139,40 @@ def test_a_mark_from_before_a_service_restart_is_foreign_but_not_known(core_syst
         assert (got.foreign, got.known) == (True, False), f"своих записей до перезапуска служба хоста не знает: {got}"
     finally:
         second.close()
+
+
+class _NoInotify:
+    """libc, в которой наблюдение ядром не ставится (лимит наблюдателей исчерпан)."""
+
+    def inotify_init1(self, flags):
+        return -1
+
+    def inotify_add_watch(self, fd, path, mask):
+        return -1
+
+
+def test_a_watch_without_inotify_is_reported_once_per_directory_not_per_wait(core_system, core_as, monkeypatch,
+                                                                              caplog):
+    """Длинное чтение агент зовёт циклом: строка «без inotify» на каждое ожидание — сотни строк в
+    час об одном и том же. Одна строка на каталог за жизнь процесса, ожидание — сверкой отметок."""
+    import logging
+
+    from awgbot.core.os import watch
+    monkeypatch.setattr(watch, "_libc", lambda: _NoInotify())
+    _server(core_system)
+    agent = core_as("agent")
+    with caplog.at_level(logging.WARNING, logger="awgbot.core"):
+        rev = _first(agent)
+        for _ in range(3):
+            got = agent.call("iface.conf_wait", iface="awg0", seen=rev, seconds=1)
+            assert got.rev == rev, got
+    lines = [r for r in caplog.records if "без inotify" in r.getMessage()]
+    assert len(lines) == 1, [r.getMessage() for r in lines]
+
+
+def test_the_quiet_after_a_foreign_edit_is_two_seconds():
+    """Правка конфига руками или скриптом идёт не одной записью (два `sed -i` подряд): ожидание
+    выжидает две секунды тишины после последней записи — как прежде, — и агент сверяет итог
+    один раз, а не промежуточный файл и затем вторую правку."""
+    from awgbot.core.iface.model import QUIET_S
+    assert QUIET_S == 2

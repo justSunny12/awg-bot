@@ -86,3 +86,31 @@ def test_numbers_of_a_previous_host_service_are_unknown(core_system, core_as, co
     finally:
         core_system.open_gate("hold")
         assembly.close(fresh)
+
+
+class _NoThread:
+    """Поток, который не встаёт (потолок потоков процесса)."""
+
+    def __init__(self, *args, **kwargs):
+        pass
+
+    def start(self):
+        raise RuntimeError("can't start new thread")
+
+
+def test_a_job_whose_thread_did_not_start_does_not_keep_its_kind_busy(core_system, core_as, monkeypatch):
+    """Поток задания не встал — задания нет: вид не остаётся «занятым» до перезапуска службы
+    хоста (иначе каждое следующее задание этого вида — `busy`)."""
+    import threading
+    import types
+
+    from awgbot.core.os import jobs as core_jobs
+    SshdWorld(core_system)
+    agent = core_as("agent")
+    assert agent.call("job.running") == ()
+    monkeypatch.setattr(core_jobs, "threading", types.SimpleNamespace(Thread=_NoThread))
+    with pytest.raises(Exception):
+        agent.call("host.sshd_port_put", port=2222)
+    monkeypatch.setattr(core_jobs, "threading", threading)
+    assert agent.call("job.running") == (), "задание, чей поток не встал, числится идущим"
+    assert agent.call("host.sshd_port_put", port=2222).job

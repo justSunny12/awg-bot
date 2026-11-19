@@ -13,7 +13,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Callable, Final, cast, get_args
+from typing import Final, cast, get_args
 
 from awgbot.common import timeouts
 from awgbot.core.os.host import Done, Host, exit_failed
@@ -38,14 +38,13 @@ _RESULT: Final = frozenset(get_args(UnitResult))
 
 
 class Units:
-    def __init__(self, host: Host, *, bot_conf: str,
-                 bot_ids: Callable[[], tuple[int, int] | None] | None = None) -> None:
-        """`bot_conf` — каталог части бота (файл адаптера), `bot_ids` — владелец файла адаптера
-        (по умолчанию — пользователь части бота)."""
+    def __init__(self, host: Host, *, core_conf: str, scale: float = 1.0) -> None:
+        """`core_conf` — каталог настроек службы хоста (файл адаптера части бота); `scale` —
+        множитель сроков процесса (ожидание замка адаптера)."""
         self._host: Final = host
         # юнит адаптера перезапускается и останавливается по тем же правилам, что `restart`
         self._adapters: Final = Adapters(host, restart=self._restart, no_wait=NO_WAIT, queue_s=QUEUE_S,
-                                         wait_s=RESTART_S, folder=bot_conf, ids=bot_ids)
+                                         wait_s=RESTART_S, folder=core_conf, scale=scale)
 
     def state(self, name: UnitName) -> UnitState:
         if name not in UNITS:                          # кодек пускает только перечень; второй рубеж

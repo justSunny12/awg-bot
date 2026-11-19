@@ -60,3 +60,32 @@ def test_the_cgroup_is_read_under_the_root_of_the_host(core_system):
 def test_the_agent_user_is_never_root():
     with pytest.raises(ValueError):
         dispatch.classify(0)
+
+
+@pytest.mark.parametrize("uid", [0, AGENT])
+def test_a_process_gone_before_its_group_was_read_gets_no_class(core_system, uid):
+    """Процесс назван ядром, а его группы уже нет (подключился, отдал сокет потомку и вышел):
+    юнит не узнать, и класс по одному uid не выдаётся — иначе root из чужого юнита стал бы
+    терминалом."""
+    core_system.dir("/proc/self")                              # хост с /proc: группу узнать есть где
+    assert dispatch.unit_of(PID, root=str(core_system.root)) == dispatch.UNREAD
+    assert _classify(core_system, Cred(uid=uid, gid=uid, pid=PID)) is None
+
+
+def test_a_group_that_does_not_read_gets_no_class(core_system):
+    core_system.dir("/proc/self")
+    core_system.unreadable(f"/proc/{PID}/cgroup")
+    assert _classify(core_system, Cred(uid=0, gid=0, pid=PID)) is None
+
+
+def test_a_group_without_a_unit_still_goes_by_the_uid(core_system):
+    """Группа прочитана, юнита в ней нет — это не «не узнать»: класс по uid, как и прежде."""
+    core_system.dir("/proc/self")
+    _cgroup(core_system, "")
+    assert _classify(core_system, Cred(uid=AGENT, gid=AGENT, pid=PID)) == "agent"
+
+
+def test_a_host_without_proc_classifies_by_the_uid(core_system):
+    """Узнать юнит негде (не Linux, стенд без /proc) — класс по uid."""
+    assert dispatch.unit_of(PID, root=str(core_system.root)) is None
+    assert _classify(core_system, Cred(uid=0, gid=0, pid=PID)) == "cli"

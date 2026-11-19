@@ -14,10 +14,12 @@
 """
 from __future__ import annotations
 
+import ipaddress
 import json
 import logging
 import re
 import socket
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, Final, Sequence
@@ -38,26 +40,57 @@ _PING_TIME: Final = re.compile(r"time=([\d.]+) ms")
 
 # ── зонд: общие функции ──────────────────────────────────────────────────────
 
+def resolve4(host: str, port: int, timeout: float) -> tuple[str, int] | None:
+    """Адрес цели в IPv4: адрес — как есть, имя — разрешением не дольше `timeout`. Резолвер
+    системы своего срока не знает (он может ждать недоступный сервер имён минуты), поэтому
+    разрешение идёт в своём потоке, а зонд его не ждёт сверх срока: не успело — `None`, поток
+    дорабатывает сам и ничего не держит."""
+    try:
+        ipaddress.IPv4Address(host)
+        return host, port
+    except ValueError:
+        pass
+    got: list[tuple[str, int]] = []
+    done = threading.Event()
+
+    def ask() -> None:
+        try:
+            infos = socket.getaddrinfo(host, port, socket.AF_INET, socket.SOCK_STREAM)
+            if infos:
+                addr = infos[0][4]
+                got.append((str(addr[0]), int(addr[1])))
+        except (OSError, UnicodeError):
+            pass
+        finally:
+            done.set()
+
+    threading.Thread(target=ask, name="core-probe-resolve", daemon=True).start()
+    if not done.wait(max(0.0, timeout)):
+        return None
+    return got[0] if got else None
+
+
 def tcp_probe(host: str, port: int, timeout: float, mark: int) -> int | None:
     """TCP-соединение с меткой; удалось — за сколько миллисекунд, нет — None.
-    Имя цели разрешается только в IPv4: туннели и маркировка — v4."""
+    Имя цели разрешается только в IPv4: туннели и маркировка — v4. `timeout` — общий срок
+    попытки: разрешение имени и соединение делят его (не больше `PROBE_TIMEOUT_MAX`)."""
     started = time.monotonic()
+    addr = resolve4(host, port, timeout)
+    if addr is None:
+        return None
+    left = timeout - (time.monotonic() - started)
+    if left <= 0:
+        return None
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:
-        infos = socket.getaddrinfo(host, port, socket.AF_INET, socket.SOCK_STREAM)
+        sock.setsockopt(socket.SOL_SOCKET, SO_MARK, int(mark))
+        sock.settimeout(left)
+        sock.connect(addr)
+        return int((time.monotonic() - started) * 1000)
     except OSError:
         return None
-    for family, kind, proto, _name, addr in infos[:1]:
-        sock = socket.socket(family, kind, proto)
-        try:
-            sock.setsockopt(socket.SOL_SOCKET, SO_MARK, int(mark))
-            sock.settimeout(timeout)
-            sock.connect(addr)
-            return int((time.monotonic() - started) * 1000)
-        except OSError:
-            return None
-        finally:
-            sock.close()
-    return None
+    finally:
+        sock.close()
 
 
 def probe_any(targets: Sequence[tuple[str, int]], timeout: float, mark: int) -> Probe:

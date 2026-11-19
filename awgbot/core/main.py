@@ -33,7 +33,8 @@
 в них, под корнем, а не по `PATH`); все пути окружения выше — пути хоста под этим корнем.
 Множитель сроков (от 0.01 до 1) укорачивает сроки программ и ожидания модулей: стенд
 проверяет срок, не прождав его целиком. Ключи подписи выпусков на настоящем хосте — только
-ключи самой поставки: каталог ключей, названный окружением при корне `/`, дал бы тому, кто
+ключи самой поставки: каталог ключей, названный окружением при корне `/` (и при корне, который
+есть `/` под другим именем), дал бы тому, кто
 пишет окружение юнита, ставить выпуски своей подписью, — такая настройка — отказ старта
 (код 2); при подставном корне каталог — путь хоста под ним (тестовые ключи стенда). Все три
 читаются один раз — здесь.
@@ -139,8 +140,8 @@ def settings(env: Mapping[str, str]) -> Settings:
                   zone_ns=name("RSV_ZONE", d.zone_ns, _NETNS, "пространства"),
                   quo_ns=name("QUO_NS", d.quo_ns, _NETNS, "пространства"))
     sock = path("AWG_CORE_SOCK", "/run/awg-core/core.sock")
-    paths = replace(paths, open_dir=os.path.dirname(sock) + "/rsvopen",   # каталог сокета — в памяти (RuntimeDirectory)
-                    keys_dir=_keys(env.get("AWG_CORE_KEYS"), root))
+    run = os.path.dirname(sock)                                  # каталог сокета — в памяти (RuntimeDirectory)
+    paths = replace(paths, run_dir=run, open_dir=run + "/rsvopen", keys_dir=_keys(env.get("AWG_CORE_KEYS"), root))
     return Settings(sock=sock, agent_uid=uid, sock_gid=number("AWG_CORE_SOCK_GID"), paths=paths,
                     role=_role(env.get("AWG_CORE_ROLE")), root=root, scale=_scale(env.get("AWG_CORE_TIME_SCALE")))
 
@@ -164,13 +165,19 @@ def _keys(raw: str | None, root: str) -> Path | None:
 
 
 def _root(value: str) -> str:
-    """Корень хоста: `/` либо полный путь существующего каталога (без косой черты на конце)."""
+    """Корень хоста: `/` либо полный путь существующего каталога (без косой черты на конце).
+    Каталог, который и есть `/` под другим именем (ссылка на него, его привязка), — это `/`:
+    сравнивается устройство и узел, а не строка, иначе настоящий хост прошёл бы за стенд и
+    принял бы настройки стенда (каталог ключей подписи)."""
     if value == "/":
         return value
     _full("AWG_CORE_ROOT", value)
     root = value.rstrip("/")
     if not os.path.isdir(root):
         raise ValueError(f"AWG_CORE_ROOT: каталога {root!r} нет")
+    here, top = os.stat(root), os.stat("/")
+    if (here.st_dev, here.st_ino) == (top.st_dev, top.st_ino):
+        return "/"
     return root
 
 
@@ -194,10 +201,18 @@ def _agent_uid() -> int | None:
 
 
 def configured(env: Mapping[str, str]) -> Settings:
-    """Настройки процесса по окружению и проверенный каталог конфигов AWG (`trusted_dir`):
-    дальше служба хоста работает по его настоящему пути. Негодное — `ValueError`."""
+    """Настройки процесса по окружению и проверенные каталоги, содержимому которых служба
+    хоста доверяет как своему (`trusted_dir`): конфиги AWG (их директивы исполняются при
+    подъёме), скрипты поставки (их она запускает от root), каталог состояния (принятые образы
+    и модели с ключами), каталог ключей подписи стенда. Дальше служба хоста работает по их
+    настоящим путям. Негодное — `ValueError`."""
     conf = settings(env)
-    return replace(conf, paths=replace(conf.paths, awg_dir=trusted_dir(conf.paths.awg_dir, root=conf.root)))
+    p, root = conf.paths, conf.root
+    scripts = trusted_dir(p.scripts, root=root).rstrip("/") + "/" if p.scripts is not None else None
+    state = Path(trusted_dir(str(p.state), root=root)) if p.state is not None else None
+    keys = Path(trusted_dir(str(p.keys_dir), root=root)) if p.keys_dir is not None else None
+    return replace(conf, paths=replace(p, awg_dir=trusted_dir(p.awg_dir, root=root), scripts=scripts, state=state,
+                                       keys_dir=keys))
 
 
 def trusted_dir(path: str, *, root: str = "/") -> str:

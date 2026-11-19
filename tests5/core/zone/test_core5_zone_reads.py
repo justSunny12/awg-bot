@@ -58,6 +58,15 @@ def test_a_state_file_that_cannot_be_read_is_failed_read_not_no_zone(zone, core_
     outcome.assert_refusal(core_as("agent").refused("zone.state"), "failed", "read")
 
 
+def test_a_state_file_that_is_a_link_is_not_followed(zone, core_as, tmp_path):
+    """Каталог состояния зоны — службы хоста; ссылку на месте файла она не проходит: «не
+    прочитано», а не чужой файл за состояние зоны."""
+    other = tmp_path / "elsewhere.json"
+    other.write_text('{"phase": "serving", "iface": "awg0"}')
+    zone.link(mk.STATE, str(other))
+    outcome.assert_refusal(core_as("agent").refused("zone.state"), "failed", "read")
+
+
 # ── live, plan ───────────────────────────────────────────────────────────────
 @pytest.mark.parametrize("cls", ["agent", "cli"])
 def test_live_answers_by_type_for_the_agent_and_the_terminal(zone, core_as, cls):
@@ -139,6 +148,28 @@ def test_guest_get_of_a_snapshot_over_the_ceiling_is_limit_file(zone, core_as):
     real = zone.file(f"{mk.GUEST_DISK}/rep.bin", b"DUMMY", 0o600)
     os.truncate(real, DB_SIZE_CEIL + 1)
     outcome.assert_refusal(core_as("agent").refused("zone.guest_get", name="rep.bin"), "limit", "file")
+
+
+def test_guest_get_of_a_sparse_snapshot_is_limit_file_without_reading_it(zone, core_as):
+    """Разреженный файл в гигабайт гость делает без единого записанного байта: служба хоста его
+    не копирует (ни в память, ни на диск), а отвечает пределом — сразу, не читая файл."""
+    real = zone.file(f"{mk.GUEST_DISK}/rep.bin", mk.snapshot_head(64 << 20), 0o600)
+    os.truncate(real, 1 << 30)
+    outcome.assert_refusal(core_as("agent").refused("zone.guest_get", name="rep.bin"), "limit", "file")
+
+
+def test_guest_get_of_a_written_snapshot_comes_whole(zone, core_as):
+    body = mk.snapshot_head(1 << 20) + os.urandom(3 << 20)
+    zone.file(f"{mk.GUEST_DISK}/rep.bin", body, 0o600)
+    fd = core_as("agent").call("zone.guest_get", name="rep.bin")
+    try:
+        os.lseek(fd, 0, os.SEEK_SET)
+        got = b""
+        while chunk := os.read(fd, 1 << 20):
+            got += chunk
+    finally:
+        os.close(fd)
+    assert got == body
 
 
 def test_guest_get_of_a_missing_file_is_invalid_unknown(zone, core_as):

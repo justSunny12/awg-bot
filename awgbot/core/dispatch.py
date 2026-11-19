@@ -25,8 +25,10 @@ actor}`): кто из людей стоит за командой, знает а
 """
 from __future__ import annotations
 
+import io
+import os
 from dataclasses import dataclass
-from typing import Any, Callable, Final, Mapping, Sequence, TextIO
+from typing import Any, Callable, Final, Mapping, Sequence
 
 from awgbot.common import callers
 from awgbot.core.os.base import Built, Step
@@ -114,14 +116,22 @@ def by_args(session: Session, actor: str | None, op: Op, args: Mapping[str, Any]
         raise ApiError("denied", {"why": "class"})
 
 
+UNREAD: Final = "?"                     # процесс назван, а его контрольная группа не прочитана
+
+
 def unit_of(pid: int, *, root: str = "/") -> str | None:
     """Юнит systemd процесса — по его контрольной группе (`callers.unit_of`) в `/proc` под
-    корнем хоста `root`. `None` — узнать негде (нет /proc: не Linux); пустая строка —
-    процесс есть, а юнита не видно."""
-    def opener(path: str, **kwargs: Any) -> TextIO:
-        found: TextIO = open(under(root, path), **kwargs)
-        return found
-    return callers.unit_of(pid, opener=opener)
+    корнем хоста `root`. `None` — узнать негде (под корнем нет `/proc/self`: не Linux);
+    `UNREAD` — группа не прочитана (процесс уже ушёл, отказ чтения); пустая строка — группа
+    прочитана, а юнита в ней не видно."""
+    try:
+        with open(under(root, f"/proc/{pid}/cgroup"), encoding="ascii", errors="replace") as src:
+            text = src.read()
+    except FileNotFoundError:
+        return None if not os.path.isdir(under(root, "/proc/self")) else UNREAD
+    except OSError:
+        return UNREAD
+    return callers.unit_of(pid, opener=lambda _path, **_kw: io.StringIO(text))
 
 
 def classify(agent_uid: int | None, *,
@@ -130,13 +140,19 @@ def classify(agent_uid: int | None, *,
     юнита (гостевой экземпляр) класс не выдаётся вовсе, процесс открытия резерва — `open`
     при любом uid, юнит, который называет класс другой части (бот), — тоже без класса.
     Дальше по uid: пользователь агента — `agent`, root — `cli`, прочие — без класса.
+    Процесс назван, а его юнит не узнать (`UNREAD`: ушёл до проверки) — без класса.
     `agent_uid` — `None`: пользователя агента на хосте нет, класса `agent` нет."""
     if agent_uid == 0:
         raise ValueError("пользователь агента не root: root на сокете службы хоста — терминал")
 
     def of(cred: Cred) -> str | None:
         if cred.pid:
-            by_unit = callers.unit_class(unit(cred.pid))
+            name = unit(cred.pid)
+            if name == UNREAD:
+                # процесс ушёл, передав сокет потомку, или группа не читается: юнит не узнать, а
+                # класс по одному uid выдал бы права root процессу из чужого юнита
+                return None
+            by_unit = callers.unit_class(name)
             if by_unit == callers.FOREIGN:
                 return None
             if by_unit:
@@ -168,4 +184,4 @@ def _each(*steps: Step | None) -> Step:
 
 
 __all__ = ["CLASSES", "PRIMARY", "PARTS", "SHARES", "CLASS_ARGS", "Core", "assemble", "by_class", "by_args",
-           "unit_of", "classify"]
+           "UNREAD", "unit_of", "classify"]

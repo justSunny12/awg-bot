@@ -156,13 +156,27 @@ def test_a_silent_sweep_is_killed_and_refused(host, core_fast, core_as):
 
 
 # ── restore ──────────────────────────────────────────────────────────────────
+def _staged(host, unit):
+    """Путь, который служба хоста отдала сценарию восстановления (последнее слово команды)."""
+    words = mk.command(host, unit)
+    assert words[:2] == ("restore", "--yes") and len(words) == 3, words
+    return host.logical(words[2])
+
+
 def test_restore_starts_the_installed_script_with_the_copy_as_a_transient_unit(host, core_as):
-    """Агент называет файл копии; программу и аргументы составляет служба хоста."""
+    """Агент называет файл копии; программу и аргументы составляет служба хоста, а сценарию
+    уходит её собственная копия файла: каталог копий — агента, и подменить его после вызова
+    значит подменить то, что прочтёт root."""
     copy = mk.backup(host)
     assert core_as("agent").call("update.restore", copy=copy) is None
     [unit] = mk.spawns(host)
-    words = mk.command(host, unit)
-    assert words[:2] == ("restore", "--yes") and [host.logical(w) for w in words[2:]] == [copy], words
+    staged = _staged(host, unit)
+    assert staged != copy and os.path.dirname(os.path.dirname(staged)) == "/tmp", staged
+    assert os.path.basename(staged) == os.path.basename(copy), "имя копии сменилось — сценарий узнаёт копию по имени"
+    assert host.read(staged) == host.read(copy) and host.mode(staged) == 0o600
+    assert host.mode(os.path.dirname(staged)) == 0o700
+    assert any("CLEANUP" in a and host.logical(a.split("=", 2)[-1]) == staged for a in unit.args), \
+        f"сценарию не названо, что убрать за собой: {unit.args}"
     assert host.calls("awg-bot") == [], "восстановление пошло обычным запуском и ждёт сам себя"
 
 
@@ -250,3 +264,99 @@ def test_a_restore_unit_that_was_not_set_is_failed_and_frees_the_lock(host, core
     copy = mk.backup(host)
     outcome.assert_refusal(core_as("agent").refused("update.restore", copy=copy), "failed")
     assert core_as("agent").call("update.state").busy is False, "отказ запуска не отпустил замок установки"
+
+
+def _tmp_dirs(host):
+    """Каталоги во временном каталоге хоста (свои каталоги службы хоста — там)."""
+    return sorted(p.name for p in host.path("/tmp").iterdir() if p.is_dir())
+
+
+@pytest.mark.parametrize("how", ["refused", "absent"])
+def test_a_restore_unit_that_was_not_set_leaves_no_copy_of_the_file(host, core_as, how):
+    if how == "refused":
+        host.program(mk.SPAWN, err="Failed to start transient service unit\n", code=1)
+    else:
+        host.uninstall(mk.SPAWN)
+    before = _tmp_dirs(host)
+    copy = mk.backup(host)
+    outcome.assert_refusal(core_as("agent").refused("update.restore", copy=copy), "failed")
+    assert _tmp_dirs(host) == before, "юнит не поставлен, а копия файла восстановления осталась"
+    assert mk.files_holding(host, host.read(copy)) == [copy]
+
+
+def test_the_backup_directory_swapped_for_a_link_after_the_call_does_not_reach_the_script(host, core_as, tmp_path):
+    """Сценарий читает копию службы хоста: подмена каталога копий ссылкой, когда юнит уже
+    поставлен, на прочитанное root не влияет."""
+    copy = mk.backup(host)
+    core_as("agent").call("update.restore", copy=copy)
+    data = host.read(copy)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / os.path.basename(copy)).write_bytes(b"DUMMY planted\n")
+    os.rename(host.path(mk.BACKUPS), tmp_path / "moved")
+    host.link(mk.BACKUPS, str(elsewhere))
+    [unit] = mk.spawns(host)
+    assert host.read(_staged(host, unit)) == data
+
+
+def test_a_backup_directory_that_is_a_link_is_denied_copy(host, core_as, tmp_path):
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / "awg-bot-backup-DUMMY.tar.gz").write_bytes(b"DUMMY\n")
+    host.remove(mk.BACKUPS)
+    host.link(mk.BACKUPS, str(elsewhere))
+    err = core_as("agent").refused("update.restore", copy=f"{mk.BACKUPS}/awg-bot-backup-DUMMY.tar.gz")
+    outcome.assert_refusal(err, "denied", "copy")
+    assert host.calls() == []
+
+
+@pytest.mark.parametrize("kind", ["fifo", "link_to_device"])
+def test_a_copy_that_is_a_pipe_or_a_link_is_denied_without_hanging(host, core_as, kind):
+    path = f"{mk.BACKUPS}/awg-bot-backup-PIPE.tar.gz"
+    host.dir(mk.BACKUPS)
+    if kind == "fifo":
+        os.mkfifo(host.path(path))
+    else:
+        host.link(path, "/dev/null")
+    outcome.assert_refusal(core_as("agent").refused("update.restore", copy=path), "denied", "copy")
+    assert host.calls() == []
+
+
+PENDING = "restore-pending.tgz.enc"
+PLAN = "restore-pending.plan.json"
+
+
+def test_a_copy_from_the_chat_goes_with_its_plan_and_both_leave_the_backup_directory(host, core_as):
+    """Копию из чата сценарий узнаёт по имени и сверяет план рядом с ней; прежде он и убирал оба
+    файла — теперь их подлинники убирает служба хоста, когда юнит поставлен."""
+    copy = mk.backup(host, PENDING)
+    host.file(f"{mk.BACKUPS}/{PLAN}", '{"plan": "DUMMY"}', 0o600)
+    data = host.read(copy)
+    core_as("agent").call("update.restore", copy=copy)
+    [unit] = mk.spawns(host)
+    staged = _staged(host, unit)
+    assert os.path.basename(staged) == PENDING and host.read(staged) == data
+    assert host.read(f"{os.path.dirname(staged)}/{PLAN}") == b'{"plan": "DUMMY"}', "план не лёг рядом с копией"
+    assert not host.exists(copy) and not host.exists(f"{mk.BACKUPS}/{PLAN}"), "подлинники остались в каталоге копий"
+
+
+def test_a_copy_from_the_chat_without_a_plan_goes_alone(host, core_as):
+    copy = mk.backup(host, PENDING)
+    core_as("agent").call("update.restore", copy=copy)
+    [unit] = mk.spawns(host)
+    assert os.listdir(host.path(os.path.dirname(_staged(host, unit)))) == [PENDING]
+
+
+def test_a_plan_that_is_a_link_denies_the_copy_from_the_chat(host, core_as):
+    copy = mk.backup(host, PENDING)
+    host.file("/etc/shadow", b"DUMMY\n", 0o600)
+    host.link(f"{mk.BACKUPS}/{PLAN}", "/etc/shadow")
+    outcome.assert_refusal(core_as("agent").refused("update.restore", copy=copy), "denied", "copy")
+    assert mk.spawns(host) == [] and host.exists(copy), "отвергнутая копия из чата убрана"
+
+
+def test_an_ordinary_copy_stays_in_the_backup_directory(host, core_as):
+    copy = mk.backup(host)
+    host.file(f"{mk.BACKUPS}/{PLAN}", "{}", 0o600)
+    core_as("agent").call("update.restore", copy=copy)
+    assert host.exists(copy) and host.exists(f"{mk.BACKUPS}/{PLAN}"), "убрано то, что сценарий и прежде не трогал"

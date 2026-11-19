@@ -9,17 +9,20 @@
 from __future__ import annotations
 
 import io
+import logging
 import os
 import tarfile
 
 import pytest
 
 from awgbot.core.files.model import LINKS
+from awgbot.core.os.fileops import READ_MAX
 
 from tests5.kit.core import outcome
 from tests5.kit.core.system import AWG_DIR, BOT_CONF
 
 KEYLINE = b"[Interface]\nPrivateKey = DUMMY\n"
+CORE_CONF = "/etc/awg-bot/core"                 # каталог настроек службы хоста: файл адаптера части бота
 
 
 def _host(system, *, links=("awglink1",), pair="awgpair", bot=True):
@@ -30,7 +33,7 @@ def _host(system, *, links=("awglink1",), pair="awgpair", bot=True):
     if pair:
         system.file(f"{AWG_DIR}/{pair}.conf", KEYLINE + b"# pair\n", 0o600)
     if bot:
-        system.file(f"{BOT_CONF}/bot.env", b"BOT_TOKEN=123456:DUMMY_DUMMY_DUMMY_DUMMY_xx\n", 0o600)
+        system.file(f"{CORE_CONF}/bot.env", b"BOT_TOKEN=123456:DUMMY_DUMMY_DUMMY_DUMMY_xx\n", 0o600)
         system.file(f"{BOT_CONF}/display.yaml", b"tz: UTC\n", 0o600)
 
 
@@ -81,8 +84,8 @@ def test_without_the_server_config_the_export_is_invalid(core_system, core_as):
     outcome.assert_refusal(err, "invalid", "unknown")
 
 
-@pytest.mark.parametrize("path", ["/root/gw-awglink1.conf", f"{AWG_DIR}/awgpair.conf", f"{BOT_CONF}/bot.env",
-                                  f"{AWG_DIR}/awg0.conf"])
+@pytest.mark.parametrize("path", ["/root/gw-awglink1.conf", f"{AWG_DIR}/awgpair.conf", f"{CORE_CONF}/bot.env",
+                                  f"{AWG_DIR}/awg0.conf", f"{BOT_CONF}/display.yaml"])
 def test_a_file_that_is_there_and_does_not_read_fails_the_whole_export_naming_it(core_system, core_as, path):
     _host(core_system)
     core_system.unreadable(path)
@@ -105,3 +108,44 @@ def test_a_name_off_the_interface_shape_never_becomes_a_path(core_as, main):
     with pytest.raises(Exception) as e:
         core_as("agent").raw("files.export", {"kind": "backup", "main": main, "links": [], "extra": None})
     assert getattr(e.value, "name", None) == "invalid", e.value
+
+
+# ── файлы части бота: токен — у службы хоста, негодное в каталоге бота — мимо ──
+def _unfit(system, kind, path, tmp_path):
+    system.remove(path)
+    if kind == "link":
+        secret = tmp_path / "agent-secrets.env"
+        secret.write_bytes(b"GW_BOT_TOKEN_1=DUMMY\n")
+        system.link(path, str(secret))
+    elif kind == "fifo":
+        os.mkfifo(system.path(path))
+    elif kind == "directory":
+        system.dir(path)
+    else:
+        system.file(path, b"x" * (READ_MAX + 1), 0o600)
+
+
+@pytest.mark.parametrize("kind", ["link", "fifo", "directory", "oversize"])
+def test_an_unfit_file_in_the_bot_directory_is_skipped_with_a_log_line_and_the_rest_is_exported(
+        core_system, core_as, caplog, tmp_path, kind):
+    """Ссылку, канал или раздутый файл в своём каталоге ставит пользователь части бота: выгрузка
+    без этого файла идёт, иначе одна ссылка останавливает все резервные копии сервера."""
+    _host(core_system)
+    _unfit(core_system, kind, f"{BOT_CONF}/display.yaml", tmp_path)
+    with caplog.at_level(logging.WARNING, logger="awgbot.core"):
+        fd = core_as("agent").call("files.export", kind="backup", main="awg0", links=("awglink1",), extra="awgpair")
+    got = _members(fd)
+    assert [n for n, _, _ in got] == ["awg/awg0.conf", "root/gw-awglink1.conf", "awg/awglink1.conf",
+                                      "awg/awgpair.conf", "bot/bot.env"], got
+    assert all(b"GW_BOT_TOKEN" not in (d or b"") for _, _, d in got), "в выгрузку ушла цель ссылки"
+    assert [r for r in caplog.records if f"{BOT_CONF}/display.yaml" in r.getMessage()], caplog.text
+
+
+def test_the_adapter_token_comes_from_the_host_service_settings_not_from_the_bot_directory(core_system, core_as):
+    """Файл окружения юнита части бота лежит у службы хоста; одноимённый файл в каталоге бота —
+    не токен адаптера."""
+    _host(core_system)
+    core_system.file(f"{BOT_CONF}/bot.env", b"BOT_TOKEN=999999:DUMMY_PLANTED_BY_THE_BOT_xx\n", 0o600)
+    fd = core_as("agent").call("files.export", kind="backup", main="awg0", links=(), extra=None)
+    env = dict((n, d) for n, _, d in _members(fd))["bot/bot.env"]
+    assert env == b"BOT_TOKEN=123456:DUMMY_DUMMY_DUMMY_DUMMY_xx\n", env

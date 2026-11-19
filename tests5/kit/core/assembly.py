@@ -10,29 +10,22 @@
 по окружению не исполняет — их, как процесс, исполняет `start`; такт сверки (`check`, у
 процесса — раз в минуту) — `tick`, по слову теста.
 
-Модули службы хоста пишутся порциями: у модуля без тела ещё нет `build.py`. Сборка их
-не переживёт, поэтому обвязка ставит на место недостающего `build.py` заместителя: модуль
-регистрируется своим договором (классы клиентов по реестру действуют как у настоящего), а
-вызов, дошедший до исполнителя, — сбой `internal` (у сборки гостя — `AbsentModule` прямо).
-Тест модуля без тела проверяет только класс клиента; исполнение — тесты модулей из
-`PRESENT`. Появится `build.py` — заместителя нет, правки обвязки не нужны.
+У каждого модуля договора есть сборка (`awgbot/core/<модуль>/build.py`): модуля без неё обвязка
+ничем не подменяет — его нет, и это ошибка сборки стенда (`AssemblyError` при загрузке
+обвязки), как у процесса — отказ старта. Иначе договорные тесты модуля, потерявшего сборку при
+делении, оставались бы зелёными, а исполнения в сборке не было бы вовсе.
 
 Сборка для зоны — договор `core/guest.py::build` над подставным исполнителем зоны.
 """
 from __future__ import annotations
 
-import functools
 import importlib
 import logging
-import sys
-import types
 from pathlib import Path
-from typing import Any, Callable, Final, Mapping
+from typing import Any, Collection, Final, Mapping
 
 from awgbot.core import guest as core_guest
-from awgbot.core.os.base import Base, Built
 from awgbot.proto.dispatch import Dispatcher
-from awgbot.proto.ops import ops_of
 
 from tests5.kit.core import contract
 from tests5.kit.core.system import FakeSystem
@@ -42,51 +35,29 @@ ENTRY: Final = "awgbot.core.main:assemble"
 log = logging.getLogger("awgbot.core")
 
 
-class AbsentModule(AssertionError):
-    """Вызов дошёл до исполнителя модуля, у которого ещё нет тела (`build.py`)."""
+class AssemblyError(AssertionError):
+    """У модуля договора службы хоста нет сборки (`build.py`): стенд не собирается."""
 
 
-def _stand_in(module: str) -> types.ModuleType:
-    """Заместитель `awgbot/core/<module>/build.py`: договор модуля без исполнения."""
-    api: type = importlib.import_module(f"awgbot.core.{module}.api").Api
-
-    def refusing(fn: Callable[..., Any]) -> Callable[..., Any]:
-        @functools.wraps(fn)
-        def run(*_args: Any, **_kwargs: Any) -> Any:
-            raise AbsentModule(f"{module}.{fn.__name__}: тела модуля {module} в этой ветке нет — тест основания "
-                               "проверяет у его операций только класс клиента")
-        return run
-
-    absent = type(f"Absent_{module}", (), {name: refusing(fn) for name, fn in ops_of(api, module).items()})
-    built = types.ModuleType(f"awgbot.core.{module}.build", f"заместитель build.py модуля {module} (обвязка тестов)")
-
-    def build(base: Base) -> Built:
-        return Built(module, api, absent())
-    setattr(built, "build", build)
-    return built
+def builds(modules: Collection[str]) -> dict[str, Any]:
+    """`build.py` каждого из `modules`; модуля без сборки — `AssemblyError` с именами всех
+    недостающих (сбой внутри самой сборки поднимается как есть)."""
+    found: dict[str, Any] = {}
+    missing: list[str] = []
+    for module in sorted(modules):
+        name = f"awgbot.core.{module}.build"
+        try:
+            found[module] = importlib.import_module(name)
+        except ModuleNotFoundError as e:
+            if e.name not in (name, f"awgbot.core.{module}"):       # пропал не модуль и не его сборка — сбой внутри
+                raise
+            missing.append(module)
+    if missing:
+        raise AssemblyError(f"у модулей службы хоста нет сборки (build.py): {missing} — стенд не собирается")
+    return found
 
 
-def _present(module: str) -> bool:
-    name = f"awgbot.core.{module}.build"
-    try:
-        importlib.import_module(name)
-    except ModuleNotFoundError as e:
-        if e.name != name:
-            raise
-        return False
-    return True
-
-
-PRESENT: Final = frozenset(m for m in contract.MODULES if _present(m))
-ABSENT: Final = frozenset(contract.MODULES) - PRESENT
-for _module in sorted(ABSENT):
-    sys.modules[f"awgbot.core.{_module}.build"] = _stand_in(_module)
-    setattr(importlib.import_module(f"awgbot.core.{_module}"), "build", sys.modules[f"awgbot.core.{_module}.build"])
-
-
-def present(op_or_module: str) -> bool:
-    """У модуля (или модуля операции `модуль.метод`) есть тело в этой ветке."""
-    return op_or_module.split(".", 1)[0] in PRESENT
+BUILDS: Final = builds(contract.MODULES)
 
 
 def assemble(env: Mapping[str, str]) -> Any:
@@ -164,5 +135,5 @@ def guest_host(system: FakeSystem, runner: FakeZoneRunner, *, state: Path | None
                             dns_applied=str(system.path(ZONE_APPLIED_DIR)), dns_reload=dns_reload, scale=scale)
 
 
-__all__ = ["ENTRY", "AbsentModule", "PRESENT", "ABSENT", "present", "assemble", "start", "tick", "dispatcher_of",
-           "close", "ZONE_LISTS", "ZONE_APPLIED_DIR", "guest_host"]
+__all__ = ["ENTRY", "AssemblyError", "builds", "BUILDS", "assemble", "start", "tick", "dispatcher_of", "close",
+           "ZONE_LISTS", "ZONE_APPLIED_DIR", "guest_host"]

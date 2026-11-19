@@ -338,3 +338,65 @@ def test_a_lock_mark_that_cannot_be_read_is_a_refusal_not_free(host, core_as):
     host.unreadable(mk.MARK)
     err = core_as("agent").refused("update.state")
     outcome.assert_refusal(err, "failed")
+
+
+@pytest.mark.parametrize("kind", ["fifo", "link", "link_to_device", "directory"])
+def test_a_mark_that_is_not_a_regular_file_is_failed_read_without_hanging(host, core_as, tmp_path, kind):
+    """Каталог данных — агента: канал на месте отметки не держит поток службы хоста (а с ним —
+    занятость обновлений и аварийный путь терминала), ссылка не ведёт root к чужому файлу."""
+    host.dir(os.path.dirname(mk.MARK))
+    if kind == "fifo":
+        os.mkfifo(host.path(mk.MARK))
+    elif kind == "link":
+        target = tmp_path / "pid"
+        target.write_text(f"{os.getpid()}\n")
+        host.link(mk.MARK, str(target))
+    elif kind == "link_to_device":
+        host.link(mk.MARK, "/dev/null")
+    else:
+        host.dir(mk.MARK)
+    got: list[object] = []
+    t = threading.Thread(target=lambda: got.append(core_as("cli").refused("update.state")), daemon=True)
+    t.start()
+    t.join(10)
+    assert not t.is_alive(), "чтение отметки повисло на том, что лежит на её месте"
+    outcome.assert_refusal(got[0], "failed", "read")
+
+
+def _archive_path(host) -> str:
+    [unit] = mk.spawns(host)
+    words = mk.command(host, unit)
+    return next(host.logical(w) for w in words[1:] if host.logical(w).startswith("/"))
+
+
+def test_the_archive_and_its_signature_lie_in_a_private_directory_of_their_own(host, core_as):
+    """Имена прямо в `/tmp` видны любому, а ждут их предсказуемо: занятое заранее имя подписи
+    молча оставляло набор шлюза без подписи. Свой каталог `0700` со случайным именем — только
+    архив и подпись, и установщику названо, что убрать."""
+    data = mk.archive()
+    sig = mk.sign(data)
+    _apply(core_as("agent"), data, sig)
+    path = _archive_path(host)
+    folder = os.path.dirname(path)
+    assert folder != "/tmp" and os.path.dirname(folder) == "/tmp", path
+    assert host.mode(folder) == 0o700 and host.mode(path) == 0o600 and host.mode(path + ".sig") == 0o600
+    assert sorted(os.listdir(host.path(folder))) == sorted([os.path.basename(path), os.path.basename(path) + ".sig"])
+    [unit] = mk.spawns(host)
+    assert any("CLEANUP" in a and host.logical(a.split("=", 2)[-1]) == path for a in unit.args), unit.args
+
+
+def _tmp_dirs(host):
+    return sorted(p.name for p in host.path("/tmp").iterdir() if p.is_dir())
+
+
+@pytest.mark.parametrize("how", ["denied", "spawn"])
+def test_a_refused_install_leaves_no_directory_of_its_own(host, core_as, how):
+    before = _tmp_dirs(host)
+    data = mk.archive()
+    if how == "spawn":
+        host.program(mk.SPAWN, err="Failed to start transient service unit\n", code=1)
+        sig = mk.sign(data)
+    else:
+        sig = mk.sign(data, mk.STRANGER_SEED)
+    _apply(core_as("agent"), data, sig, refused=True)
+    assert _tmp_dirs(host) == before, "после отказа остался каталог архива"
