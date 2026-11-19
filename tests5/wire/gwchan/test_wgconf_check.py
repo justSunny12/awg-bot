@@ -179,6 +179,25 @@ def test_check_mail():
         assert e.value.code == code, (k, e.value.code)
 
 
+@pytest.mark.parametrize(("field", "value", "code"), [
+    ("login", "box@example.org\r", "mail_login"), ("login", "box\x00@example.org", "mail_login"),
+    ("password", "DUMMY\rRCPT TO:<x@example.org>", "mail_password"), ("password", "DU\x00MMY", "mail_password"),
+    ("password", "DUMMY\n", "mail_password")])
+def test_a_control_character_in_the_mail_login_or_password_is_refused(field, value, code):
+    """Логин и пароль лягут строкой файла настроек шлюза и уйдут в диалог SMTP: управляющий знак — отказ раздела."""
+    good = {"login": "box@example.org", "password": "DUMMY", "imap_host": "imap.example.org", "imap_port": 993,
+            "smtp_host": "smtp.example.org", "smtp_port": 465}
+    with pytest.raises(check.CfgRefused) as e:
+        check.check_mail(dict(good, **{field: value}))
+    assert e.value.code == code
+
+
+def test_a_password_with_spaces_and_symbols_is_fine():
+    good = {"login": "box@example.org", "password": "p a s s ~!@#$%^&*()", "imap_host": "imap.example.org",
+            "imap_port": 993, "smtp_host": "smtp.example.org", "smtp_port": 465}
+    assert check.check_mail(good).password == "p a s s ~!@#$%^&*()"
+
+
 def test_check_adapters_strict_and_limited():
     assert check.check_adapters([]) == ()
     assert len(check.check_adapters(M.ADAPTERS)) == 1

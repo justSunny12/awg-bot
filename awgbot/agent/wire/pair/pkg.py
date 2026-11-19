@@ -93,8 +93,8 @@ def vpn_decode(raw: object) -> VpnPart:
                 raise VpnPartError("addr")
             if any(not is_probe(p.ip) for p in i.probes):
                 raise VpnPartError("addr")
-    if "\n" in part.tz:
-        raise VpnPartError("shape")
+    if any(ord(ch) < 33 or ord(ch) == 127 for ch in part.tz):
+        raise VpnPartError("shape")                       # имя зоны времени ляжет строкой настроек: без пробелов и управляющих
     return part
 
 

@@ -85,17 +85,23 @@ def check_env(raw: Json) -> EnvPut:
     return out
 
 
+def _ctl(text: str) -> bool:
+    """Управляющий знак в значении (перевод строки, возврат каретки, нулевой байт и прочие до пробела): такое
+    значение ляжет строкой файла настроек и уйдёт в диалог SMTP — отказ."""
+    return any(ord(ch) < 32 or ord(ch) == 127 for ch in text)
+
+
 def check_mail(raw: Json) -> MailSec:
     """Раздел `mail`: логин ≤ 254, пароль не пуст, хосты — имена, порты 1…65535."""
     if not isinstance(raw, dict):
         raise CfgRefused("mail", "not_dict")
     login = raw.get("login") if isinstance(raw.get("login"), str) else ""
     assert isinstance(login, str)
-    if not 1 <= len(login) <= 254 or "\n" in login:
+    if not 1 <= len(login) <= 254 or _ctl(login):
         raise CfgRefused("mail", "mail_login")
     password = raw.get("password") if isinstance(raw.get("password"), str) else ""
     assert isinstance(password, str)
-    if not password or "\n" in password or len(password) > 512:
+    if not password or _ctl(password) or len(password) > 512:
         raise CfgRefused("mail", "mail_password")
     hosts: dict[str, str] = {}
     for key in ("imap_host", "smtp_host"):

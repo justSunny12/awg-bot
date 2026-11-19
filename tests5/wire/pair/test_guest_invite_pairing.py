@@ -252,3 +252,11 @@ def test_vpn_part_not_of_shape():
     for raw in ("x", None, {}, {"ifaces": "x"}):
         with pytest.raises(pkg.VpnPartError):
             pkg.vpn_decode(raw)
+
+
+@pytest.mark.parametrize("tz", ["Europe/Moscow\r", "UTC\x00", "Europe/ Moscow", "\tUTC", "UTC\n"])
+def test_a_time_zone_with_a_control_or_a_space_is_refused(tz):
+    """Имя зоны времени ляжет строкой настроек гостевого экземпляра: управляющий знак или пробел — отказ формы."""
+    raw = pkg.vpn_encode(dataclasses.replace(PART, tz="UTC"))
+    with pytest.raises(pkg.VpnPartError):
+        pkg.vpn_decode({**raw, "tz": tz})
