@@ -49,6 +49,7 @@ from awgbot.agent.wire.gwchan import kinds
 from awgbot.agent.wire.gwchan.kinds import First, Json
 from awgbot.agent.wire.gwchan.link import link_hosts
 from awgbot.proto.release import LINE, VERSION
+from awgbot.proto.types import IfName
 
 log = logging.getLogger("awgbot.agent.slots")
 
@@ -362,8 +363,21 @@ class Server:
             self._join_first(Sess(slot=joined, conn=conn, key=key, via=via, kind="join", live=ctx.live,
                                   last_in=seq_of(got)), got, first)
         elif row is not None:
+            if self._barred(row):
+                # слот в сопряжении: ключ канала — из ключей токена, обычной сессии держателю токена нет
+                log.warning("slots: канал — слот %s в сопряжении прислал первое слово обычной сессии — закрываю",
+                            row.id)
+                conn.close()
+                return
             self._slot_first(Sess(slot=row.id, conn=conn, key=key, via=via, kind="slot", live=ctx.live,
                                   last_in=seq_of(got)), row, got, first)
+
+    def _barred(self, row: SlotRow) -> bool:
+        try:
+            return self._ctx.parts.join.pairing().barred(SlotId(row.id), IfName(row.link_if))
+        except Exception as e:                            # noqa: BLE001 — не узнать: обычной сессии нет
+            log.warning("slots: канал — слот %s: запрет обычной сессии не узнан (%s) — закрываю", row.id, e)
+            return True
 
     def _nonce(self, sess: Sess, raw: dict[str, Json]) -> bool:
         try:

@@ -59,9 +59,31 @@ class Pairing:
         self._mem: Final = mem
 
     def listen(self) -> list[tuple[SlotId, Net4]]:
+        """Заявки, в которых сессия сопряжения возможна, — и с вышедшим сроком: приветствию после срока отвечает
+        `opened` (`expired`), живая сессия после верного кода срок переживает; запись закрывает такт сроков."""
         c = self._ctx
         return [(SlotId(_rec.num(r, "slot")), Net4(str(r.get("cidr") or ""))) for r in _rec.all_recs(c)
-                if r.get("state") in _rec.PAIRING and not _rec.expired(c, r) and r.get("cidr")]
+                if r.get("state") in _rec.PAIRING and r.get("cidr")]
+
+    def barred(self, slot: SlotId, link_if: IfName) -> bool:
+        """Обычная сессия слота не открывается: слот в сопряжении (ключ канала — из ключей токена: его знает
+        держатель токена). Можно только после переключения стороны сервера на постоянные ключи — `hello` новым
+        ключом и есть фиксация. Записи нет — по штампу сопряжения в конфиге линка (запись снята сроком, а ключи
+        токена ещё стоят); штамп не узнать — запрещена (шлюз придёт снова)."""
+        c = self._ctx
+        rec = _rec.get(c, slot)
+        state = rec.get("state")
+        if state in _rec.OPEN_OR_CLOSING:
+            return True
+        if state == "accepted":
+            rk = rekey_rec.get(c, slot)
+            return not (rk.get("state") == "switched" and rk.get("committed"))
+        try:
+            head = next((h for h in c.peers.heads() if str(h.name) == str(link_if)), None)
+        except (HostRefused, ApiError) as e:
+            log.warning("slots: штамп сопряжения линка %s не прочитан — обычная сессия не открыта: %s", link_if, e)
+            return True
+        return head is not None and bool(head.joining)
 
     def key(self, slot: SlotId) -> bytes | None:
         """Ключ канала заявки — пока обычная сессия слота невозможна; иначе `None`."""

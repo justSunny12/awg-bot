@@ -28,7 +28,7 @@ from awgbot.agent.slots.model import (Bot, BotChoice, BotPut, BotToken, Candidat
                                       LinkFact, LinkState, OldUplink, OwnLists, PeerNets, Peers, Rekey, RekeyStarted,
                                       SlotId, Smb, SmbTunnel)
 from awgbot.agent.wire.gwchan.kinds import Json, Kind, Message
-from awgbot.proto.types import Addr4, Moment, Net4, WgKey
+from awgbot.proto.types import Addr4, IfName, Moment, Net4, WgKey
 
 Out = tuple[Kind, Mapping[str, Json]]          # слово той же сессии: вид и тело по словарю провода
 
@@ -236,7 +236,13 @@ class Pairing(Protocol):
     получает слова шлюза фазы сопряжения (`link_ack`); `link_done` канал гасит сам, прочее — разрыв."""
 
     def listen(self) -> list[tuple[SlotId, Net4]]:
-        """Открытые заявки и /30 их линков (сервер слушает свой адрес линка)."""
+        """Заявки, в которых сессия сопряжения возможна, и /30 их линков (сервер слушает свой адрес линка); срок
+        заявки здесь не сверяется — приветствию после срока отвечает `opened`."""
+        ...
+
+    def barred(self, slot: SlotId, link_if: IfName) -> bool:
+        """Обычная сессия слота запрещена: слот в сопряжении (заявка открыта или закрывается; код верный, а сторона
+        сервера ещё не на постоянных ключах; записи нет, а на линке штамп сопряжения). Не узнать — запрещена."""
         ...
 
     def key(self, slot: SlotId) -> bytes | None:
