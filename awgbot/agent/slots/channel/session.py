@@ -62,11 +62,15 @@ class Sess:
     # ── запись ───────────────────────────────────────────────────────────────
     def send(self, kind: Kind, body: Mapping[str, Json], now: float) -> bool:
         """Слово сервера по словарю (`kinds.build`; поле не по форме — `WordError`, ошибка отправителя). Первое
-        слово сессии с полем `nonce` несёт нонс сервера. `False` — сессия кончилась или запись не прошла (тогда
-        сессия закрыта)."""
+        слово сессии — только вид с полем `nonce` (`role`, `join_eph`, `join_refused`, `need_release`): оно несёт
+        нонс сервера; до него слова прочих видов не уходят (`False`, сессия цела) — отправитель, заставший сессию
+        между приветствием и первым ответом, не шлёт шлюзу слово без нонса. `False` — также когда сессия
+        кончилась или запись не прошла (тогда сессия закрыта)."""
         word = kinds.WORDS[kind]
         with self._wlock:
             if not self.alive:
+                return False
+            if not self._sn_sent and "nonce" not in word.fields:
                 return False
             out = dict(body)
             first = not self._sn_sent and "nonce" in word.fields

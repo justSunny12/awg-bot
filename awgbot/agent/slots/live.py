@@ -6,7 +6,9 @@
 сессия сопряжения и прочее, что видно только одной части, — память самой части.
 
 `lock` — замок переходов слота: снятие, переезд на другую запись, смена ключей, сопряжение одного слота не идут
-двумя потоками сразу (слушатель, такты и операции — разные потоки).
+двумя потоками сразу (слушатель, такты и операции — разные потоки). Счёт байт канала и отметки «сказано» — под
+своим малым замком: замок переходов держится через шаги службы хоста, а счёт идёт на каждом слове каждой сессии —
+под общим замком на время шага встали бы сессии всех слотов.
 """
 from __future__ import annotations
 
@@ -24,6 +26,7 @@ MSG_OVERHEAD: Final = 200
 @dataclass
 class Live:
     lock: threading.RLock = field(default_factory=threading.RLock)
+    _mem: threading.Lock = field(default_factory=threading.Lock)       # счётчики и отметки: без шагов под ним
     ping_failed: dict[int, float] = field(default_factory=dict)        # слот → когда пинг отказал (монотонные часы)
     channel_rx: dict[int, int] = field(default_factory=dict)           # слот → байт канала от шлюза с накладными
     channel_tx: dict[int, int] = field(default_factory=dict)           # слот → байт канала шлюзу с накладными
@@ -33,17 +36,17 @@ class Live:
     left: deque[int] = field(default_factory=lambda: deque(maxlen=LEFT_MAX))
 
     def channel_add(self, slot: int, rx: int = 0, tx: int = 0) -> None:
-        with self.lock:
+        with self._mem:
             self.channel_rx[int(slot)] = self.channel_rx.get(int(slot), 0) + max(0, int(rx)) + MSG_OVERHEAD
             self.channel_tx[int(slot)] = self.channel_tx.get(int(slot), 0) + max(0, int(tx)) + MSG_OVERHEAD
 
     def channel_bytes(self, slot: int) -> tuple[int, int]:
-        with self.lock:
+        with self._mem:
             return self.channel_rx.get(int(slot), 0), self.channel_tx.get(int(slot), 0)
 
     def tell_once(self, mark: str) -> bool:
         """Отметка «сказано»: `True` — впервые за процесс."""
-        with self.lock:
+        with self._mem:
             if mark in self.told:
                 return False
             self.told.add(mark)
@@ -51,7 +54,7 @@ class Live:
 
     def forget(self, slot: int) -> None:
         """Слот снят: его память прочь (отметки — те, что начинаются «<номер>:»)."""
-        with self.lock:
+        with self._mem:
             self.ping_failed.pop(int(slot), None)
             self.channel_rx.pop(int(slot), None)
             self.channel_tx.pop(int(slot), None)
