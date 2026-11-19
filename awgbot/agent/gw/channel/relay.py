@@ -1,82 +1,113 @@
-"""relay.py — бэкап сервера AWG из чата бота шлюза: части `rst_part` серверу
-по каналу и ожидание его ответа `rst_done`. На шлюзе ничего не хранится — блоб
-только в памяти на время передачи; обрыв сессии посреди передачи или до ответа —
-«связь оборвалась», человек присылает файл снова."""
+"""relay.py — резервная копия сервера AWG из чата бота шлюза: вид файла, части `rst_part`, ожидание `rst_done`.
+
+На шлюзе ничего не хранится: файл читается из дескриптора в память на время передачи и уходит вместе с вызовом.
+Передача одна за раз (вторая — `busy{why: relay}`, пока не кончится первая). Порядок проверок — как в 4.2.0: вид
+файла (копия шлюза прежних версий, файл конфигурации шлюза, чужой, крупнее предела) — раньше занятости; занятость —
+раньше «нет связи». Части уходят по порядку через очередь отправки сессии; сервер ответил раньше (отказ части) —
+дальше незачем. Ответ ждётся до `RELAY_WAIT_S`; сессия кончилась посреди передачи или до ответа, срок вышел —
+«связь оборвалась» (человек присылает файл снова).
+"""
 from __future__ import annotations
 
-import asyncio
-from typing import TYPE_CHECKING
+import logging
+import os
+from typing import Final, Mapping
 
-from awgbot.agent.gw.channel._ports import host
-from awgbot.agent.gw.channel._services import Rec
-from awgbot.agent.gw.channel.common import log
+from awgbot.agent.gw.channel import filekind
+from awgbot.agent.gw.channel._ctx import Ctx, Relayed
+from awgbot.agent.gw.channel.model import RELAY, RELAY_MAX, RELAY_WAIT_S, RelayWhy
+from awgbot.agent.wire.gwchan import reasons
+from awgbot.agent.wire.gwchan import relay as wire_relay
+from awgbot.agent.wire.gwchan.kinds import Json
+from awgbot.proto.errors import ApiError
+from awgbot.proto.types import Fd
 
-if TYPE_CHECKING:
-    from awgbot.agent.gw.channel._client import Client
-
-DONE_TIMEOUT = 180            # с: сервер расшифровывает и строит план — секунды, запас на большой бэкап
-OFFLINE, NO_CAP, BROKEN = "offline", "no_cap", "broken"
-BROKEN_AFTER = "broken_after"   # все части ушли, ответа нет: сервер мог успеть задать вопрос
+log = logging.getLogger("awgbot.agent.gw.channel")
 
 
-class RelayMixin:
-    _rst_waiting: dict[str, asyncio.Future[Rec | None]] | None = None
+def _failed(why: RelayWhy, **extra: object) -> ApiError:
+    return ApiError("failed", {"why": why, **extra})
 
-    def _rst_futures(self: Client) -> dict[str, asyncio.Future[Rec | None]]:
-        if self._rst_waiting is None:
-            self._rst_waiting = {}
-        return self._rst_waiting
 
-    async def send_backup(self: Client, blob: bytes, name: str) -> Rec:
-        """Передать бэкап серверу. {"ok", "why": offline|no_cap|broken|refused|"", "error"}."""
-        h = host()
-        relay = h.relay
-        if self._writer is None or self._pairing:
-            # сессия сопряжения сервер на связь ещё не пустил (наружу — только слова подключения):
-            # для передачи копии это то же, что связи нет, а не обрыв
-            return {"ok": False, "why": OFFLINE, "error": ""}
-        caps = await asyncio.to_thread(self.services.link_server_caps)
-        if relay.CAP not in caps:
-            return {"ok": False, "why": NO_CAP, "error": ""}
+class Relay:
+    def __init__(self, ctx: Ctx) -> None:
+        self._ctx: Final = ctx
+
+    def send(self, file: Fd, name: str) -> None:
+        data = self._read(file, name)
+        live = self._ctx.live
+        if not live.relay_busy.acquire(blocking=False):
+            raise ApiError("busy", {"why": RELAY})
         try:
-            parts = await asyncio.to_thread(relay.split, blob, name)   # base64 до 20 МБ — не в цикле событий
-        except relay.RelayError as e:
-            return {"ok": False, "why": "refused", "error": str(e)}
-        tid = parts[0]["id"]
-        fut: asyncio.Future[Rec | None] = asyncio.get_running_loop().create_future()
-        self._rst_futures()[tid] = fut
-        try:
-            sent = 0
-            for body in parts:
-                if fut.done():
-                    break                                 # сервер ответил раньше (отказ части) — дальше незачем
-                if not await self._send("rst_part", body, pad=h.gwlink.PAD_DELTA):
-                    return {"ok": False, "why": BROKEN, "error": ""}
-                sent += 1
-            sent_all = sent == len(parts)
-            res: Rec | None
-            try:
-                res = await asyncio.wait_for(asyncio.shield(fut), DONE_TIMEOUT)
-            except asyncio.TimeoutError:
-                res = None
+            self._send(data, name)
         finally:
-            self._rst_futures().pop(tid, None)
+            live.relay_busy.release()
+
+    def _read(self, file: Fd, name: str) -> bytes:
+        """Файл из дескриптора (он закрывается здесь); не резервная копия сервера — отказ с видом."""
+        named = filekind.by_name(name)
+        with os.fdopen(file, "rb") as f:
+            if named == "gw":
+                raise _failed("gw_backup")             # копия шлюза прежних версий: читать незачем
+            if filekind.bundle_by_name(name):
+                raise _failed("gw_bundle")
+            data = f.read(RELAY_MAX + 1)
+        if len(data) > RELAY_MAX:
+            raise _failed("big" if named else "foreign")
+        if filekind.bundle_by_content(data):
+            raise _failed("gw_bundle")                  # файл конфигурации шлюза под любым именем
+        kind = filekind.by_content(named, data)
+        if kind == "gw":
+            raise _failed("gw_backup")
+        if not kind:
+            raise _failed("foreign")
+        return data
+
+    def _send(self, data: bytes, name: str) -> None:
+        live = self._ctx.live
+        sess = live.sess
+        if sess is None or sess.joining:
+            # сессия сопряжения сервер на связь ещё не пустил: для передачи копии это то же, что связи нет
+            raise _failed("offline")
+        try:
+            bodies = wire_relay.split(data, name)
+        except wire_relay.RelayError as e:
+            raise _failed("empty" if e.why == "empty" else "big") from None
+        tid = str(bodies[0]["id"])
+        waiting = Relayed()
+        with live.lock:
+            live.relays[tid] = waiting
+        try:
+            if not sess.put_parts("rst_part", bodies, waiting.done):
+                raise _failed("cut")
+            self._ctx.wait(waiting.done, RELAY_WAIT_S)
+        finally:
+            with live.lock:
+                live.relays.pop(tid, None)
+        res = waiting.result
         if res is None:
-            # всё ушло, а ответа нет: вопрос мог успеть прийти в чат бота сервера
-            return {"ok": False, "why": BROKEN_AFTER if sent_all else BROKEN, "error": ""}
-        if res.get("ok"):
-            return {"ok": True, "why": "", "error": ""}
-        return {"ok": False, "why": "refused", "error": str(res.get("error") or "")[:400]}
+            log.info("канал линка: передача резервной копии серверу оборвалась")
+            raise _failed("cut")
+        if res.get("ok") is not True:
+            # причина сервера кодом семейства `rst`; не названа или вне перечня — `unknown`
+            raise _failed("refused", code=reasons.parse_reason("rst", res.get("why")).c)
 
-    def _rst_done(self: Client, msg: Rec) -> None:
-        fut = self._rst_futures().get(str(msg.get("id") or ""))
-        if fut is not None and not fut.done():
-            fut.set_result({"ok": bool(msg.get("ok")), "error": str(msg.get("error") or "")})
+    def answered(self, body: Mapping[str, Json]) -> None:
+        """Слово сервера `rst_done`: ответ передаче с этим `id` (чужой `id` — мимо)."""
+        live = self._ctx.live
+        with live.lock:
+            waiting = live.relays.get(str(body.get("id") or ""))
+        if waiting is not None and not waiting.done.is_set():
+            waiting.result = dict(body)
+            waiting.done.set()
 
-    def _rst_broken(self: Client) -> None:
+    def cut(self) -> None:
         """Сессия кончилась — ждать ответа не от кого."""
-        for fut in self._rst_futures().values():
-            if not fut.done():
-                fut.set_result(None)
-        if self._rst_waiting:
-            log.info("канал линка: передача бэкапа серверу оборвалась вместе с сессией")
+        live = self._ctx.live
+        with live.lock:
+            pending = [w for w in live.relays.values() if not w.done.is_set()]
+        for waiting in pending:
+            waiting.done.set()
+
+
+__all__ = ["Relay"]
