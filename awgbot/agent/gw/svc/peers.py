@@ -60,7 +60,7 @@ def _store(ctx: Ctx, digest: str, items: list[dict[str, object]], failure: Failu
             ctx.store.put(PEER, {"hash": digest, "items": list(items)})
             ctx.store.put(PENDING, None)
             ctx.store.put(ERROR, None)
-        else:
+        elif failure.why != "unread":                     # «не узнать» — не поломка: прежний итог остаётся, повтор
             ctx.store.put(ERROR, {"why": failure.why, "broken": failure.broken, "detail": failure.detail[:300]})
     broken: Broken = failure.broken if failure is not None and failure.why == "write" else ""
     try:
