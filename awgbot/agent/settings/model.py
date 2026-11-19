@@ -85,7 +85,11 @@ def collect(defs: Sequence[ModuleType]) -> tuple[Setting[object], ...]:
     from awgbot.agent.kernel.wiring import AssemblyError       # договор ядро не грузит на импорте
     out: list[Setting[object]] = []
     seen: set[str] = set()
-    for decl in (*(d for m in defs for d in getattr(m, "SETTINGS", ())), *KERNEL_SETTINGS):
+    given = [d for m in defs for d in getattr(m, "SETTINGS", ())]
+    # модуль `settings` объявляет настройки ядра своими (`SETTINGS = KERNEL_SETTINGS`): то же объявление второй
+    # раз — не повтор ключа; другое объявление под ключом ядра — повтор
+    kernel = [k for k in KERNEL_SETTINGS if not any(k is d for d in given)]
+    for decl in (*given, *kernel):
         if decl.key in seen:
             raise AssemblyError(f"настройка {decl.key} объявлена дважды")
         seen.add(decl.key)
