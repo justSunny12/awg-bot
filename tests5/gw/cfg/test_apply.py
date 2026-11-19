@@ -236,6 +236,20 @@ def test_a_transaction_refused_for_now_names_only_env_and_a_failed_one_names_env
     assert failed is not None and set(failed.failed) == {"env", "link"} and not failed.retry, failed
     [ev] = rig.events.of(APPLIED)
     assert note_codes(ev.fields) == ["env_failed"] and list(ev.fields["sections"]) == [], ev.fields
+    assert [n.get("names") for n in ev.fields["notes"]] == ["link"], \
+        "пояснение не называет, что именно сервер прислал и что не применилось (в 4.2.0 называло)"
+
+
+def test_a_failed_environment_names_the_settings_that_did_not_apply(rig):
+    """Как в 4.2.0: «прислал конфигурацию (такие-то настройки), но она не применилась» — пояснение несёт имена
+    строк обвязки строчными, по порядку договора, и текст системы."""
+    rig.scene.applied = Applied(state="failed", changed=("LINK_CHANNEL_PORT", "ADMIN_IPS"), how=None,
+                                why="nft_rejected", detail="DUMMY nft said no")
+    rig.send(document(env=dict(ENV, ADMIN_IPS="198.51.100.70", LINK_CHANNEL_PORT="8790")))
+    [ev] = rig.events.of(APPLIED)
+    [note] = ev.fields["notes"]
+    assert (note["code"], note["names"], note.get("os")) == ("env_failed", "admin_ips, link_channel_port",
+                                                            "DUMMY nft said no")
 
 
 @pytest.mark.parametrize("before,section,note,code", [

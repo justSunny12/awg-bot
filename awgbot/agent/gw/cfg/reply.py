@@ -62,8 +62,8 @@ class Outcome:
         if what not in self.changed:
             self.changed.append(what)
 
-    def note(self, code: DocNote, detail: str = "") -> None:
-        self.notes.append(Note(code=code, detail=sys_text(detail)))
+    def note(self, code: DocNote, detail: str = "", names: tuple[str, ...] = ()) -> None:
+        self.notes.append(Note(code=code, detail=sys_text(detail), names=tuple(names)))
 
     def ack(self) -> doc.Ack:
         return doc.Ack(gen=self.gen, hash=self.digest, applied=tuple(self.applied), wait=dict(self.wait),

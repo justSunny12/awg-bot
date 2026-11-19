@@ -142,7 +142,8 @@ def _commit(ctx: Ctx, out: Outcome, name: str | None, got: doc.Doc) -> None:
             ctx.store.token_note_put(True)
             ctx.events.emit(ev.evt_gateway_bot_token_switched)
         if (changed or out.notes) and not quiet:
-            notes: list[dict[str, str]] = [{"code": n.code, **({"os": n.detail} if n.detail else {})}
+            notes: list[dict[str, str]] = [{"code": n.code, **({"os": n.detail} if n.detail else {}),
+                                            **({"names": ", ".join(n.names)} if n.names else {})}
                                            for n in out.notes]
             ctx.events.emit(ev.evt_gateway_cfg_applied, "", {"sections": changed, "notes": notes})
 

@@ -596,7 +596,7 @@ side = "gateway"
 audience = ["admin"]
 ttl = "24h"
 [evt_gateway_cfg_applied.fields]
-sections = "list<reason_code>"          # wire.gwchan.doc.SectionName
+sections = "list<reason_code>"          # разделы (`wire.gwchan.doc.SectionName`); вместо `env` — сменившиеся настройки обвязки строчными (`admin_ips`, `lan_mode`…)
 notes = "list<gw_doc_note>"
 [evt_gateway_cfg_applied.sample]
 sections = ["server", "mail"]

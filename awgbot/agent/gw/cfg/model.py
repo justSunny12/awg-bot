@@ -33,9 +33,11 @@ DocNote = Literal["env_failed", "mail_ok", "mail_check_failed", "bot_failed", "u
 
 @dataclass(frozen=True)
 class Note:
-    """Пояснение итога документа: код и текст системы (пусто — нет)."""
+    """Пояснение итога документа: код, текст системы (пусто — нет) и о чём оно — имена строчными (`env_failed`:
+    строки настроек обвязки, которые прислал сервер и которые не применились)."""
     code: DocNote
     detail: SysText = ""
+    names: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

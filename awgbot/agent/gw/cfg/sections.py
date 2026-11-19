@@ -79,7 +79,8 @@ def env_link(ctx: Ctx, out: Outcome, env: EnvPut, link: LinkConf | None) -> bool
     out.failed["env"] = why
     if link is not None:
         out.failed["link"] = why
-    out.note("env_failed", got.detail)
+    # человеку — что именно сервер прислал и что не применилось (как прежде), а не «окружение»
+    out.note("env_failed", got.detail, tuple(str(k).lower() for k in (*ENV_KEYS, "link") if k in got.changed))
     return True
 
 

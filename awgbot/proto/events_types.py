@@ -72,8 +72,9 @@ RECORDS: Final[Mapping[str, Mapping[str, str]]] = {
     # пояснение проверки шлюза: код проверки (`gw.mon.model.CheckCode`), код пояснения (`NoteCode`), данные — имена
     # через запятую (цепочки, интерфейсы, подсети, адреса: данные хоста, не слова) и число
     "gw_check": {"code": "reason_code", "note": "reason_code?", "names": "str?", "number": "int?"},
-    # пояснение итога документа конфигурации (`gw.cfg.model.DocNote`) и текст системы
-    "gw_doc_note": {"code": "reason_code", "os": "os_text?"},
+    # пояснение итога документа конфигурации (`gw.cfg.model.DocNote`), текст системы и о чём пояснение — имена
+    # через запятую (строки настроек обвязки, которые не применились: данные, не слова)
+    "gw_doc_note": {"code": "reason_code", "os": "os_text?", "names": "str?"},
     # строка сводки переноса хвоста: kind — вид спорного (column | delete | unique | gone | failed); won — чьё значение
     # осталось (holder | tail); table — таблица записи (clients | devices | claims | …); col — спорная колонка;
     # secret — значение секретное (не показывается); tail, kept — значения хвоста и держателя, как в базе (данные
