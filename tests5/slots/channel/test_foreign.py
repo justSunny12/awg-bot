@@ -22,7 +22,7 @@ from awgbot.proto.release import LINE, VERSION
 from tests5.slots._make import moment
 from tests5.wire.gwchan import _make as words
 
-from ._make import WAIT_S, again, events, raw_word, until
+from ._make import WAIT_S, again, alive_word, events, fields, raw_word, until
 
 
 def _foreign(w, n=1):
@@ -101,7 +101,7 @@ def test_the_foreign_gateway_back_on_the_server_line_is_told_back(w):
     assert _foreign(w)
     w.session(1, again(w.gws[1], line=LINE, agent=VERSION))
     assert w.slots.get(1).usable is True
-    assert until(lambda: [e.fields["slot"] for e in events(w, "evt_gateway_line_back")] == [1])
+    assert until(lambda: [fields(e)["slot"] for e in events(w, "evt_gateway_line_back")] == [1])
 
 
 def test_a_5x_hello_of_another_line_after_the_foreign_form_is_a_change(w):
@@ -243,8 +243,7 @@ def test_u42_words_without_an_executor_are_skipped_like_unknown(w):
     w.listen()
     conn, _ = w.session(1)
     conn.send(gw.word("u42_state", words.body("u42_state")))
-    conn.send(gw.snap())
-    assert until(lambda: w.slots.snapshot(1) is not None), "слово u42 без исполнителя сорвало сессию"
+    assert alive_word(w, conn, gw), "слово u42 без исполнителя сорвало сессию"
     assert w.slots.channel_alive(1)
 
 

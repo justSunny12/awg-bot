@@ -1,0 +1,349 @@
+"""Стороны стенда слотов вокруг модуля: общий журнал портов и службы хоста (`Trail`), порты к верхним (`Upper`,
+`RiderStub`), нижние вне области людей (`Lower`) и подставная служба хоста (`Core`). Собирает их стенд
+(`_make.Slots`); имена переэкспортирует `_make.py`.
+
+Ответы нижних по умолчанию, которых требуют документ, сопряжение и смена ключей (`resolver.users`,
+`configs.of_gateway`, `peers.params`), ставит `Lower.defaults()` — и только тем операциям, чей исход тест (или
+стенд-наследник) ещё не задал (`Fake.programmed`): умолчание не встаёт в очередь перед ответом теста.
+"""
+from __future__ import annotations
+
+import ipaddress
+from datetime import datetime, timedelta
+from typing import Any, Callable, Mapping, Sequence
+
+from awgbot.agent.channels.telegram import api as telegram_api
+from awgbot.agent.channels.telegram.model import Adapter
+from awgbot.agent.configs import api as configs_api
+from awgbot.agent.configs.model import Config
+from awgbot.agent.health import api as health_api
+from awgbot.agent.health.model import Boot
+from awgbot.agent.kernel.host import HostRefusal, HostRefused
+from awgbot.agent.notify.mail import api as mail_api
+from awgbot.agent.peers import api as peers_api
+from awgbot.agent.peers.model import Head, Iface, Live, Opt, Params
+from awgbot.agent.resolver import api as resolver_api
+from awgbot.agent.resolver.model import Admin, Users
+from awgbot.agent.slots import api as slots_api
+from awgbot.agent.slots import model as m
+from awgbot.agent.wire import keys
+from awgbot.agent.wire.gwchan import kinds
+from awgbot.agent.wire.gwchan.snapshot import Snapshot
+from awgbot.core.link.model import Conf, SlotPing
+from awgbot.core.model import Ran
+from awgbot.core.update.model import UpdateState
+from awgbot.proto.release import VERSION
+from awgbot.proto.types import Addr4, Bytes, IfAddr4, IfName, Moment, Net4, Port, WgKey
+from tests5.kit import FakeHost, fake
+from tests5.kit.clock import T0
+
+from ._gw import OBF, SERVER_HOST, Gw, key, sides
+
+SERVER_NAME = "srv-one"
+OWN_RESOLVER = "10.8.0.1"
+
+
+def moment(at: Any) -> Moment:
+    return Moment(at.isoformat(timespec="seconds"))
+
+
+def uplink_text(device: Any) -> str:
+    """Конфиг устройства слота в форме аплинка (без `DNS`, `Table = off`) — так его отдаёт `configs.of_gateway`."""
+    priv = key(0x60 + int(device) % 0x40)
+    return ("[Interface]\nPrivateKey = " + priv + "\nAddress = 10.8.0.9/32\nTable = off\n"
+            "Jc = 4\nH1 = 1234\n\n[Peer]\nPublicKey = " + key(0x20) + "\nPresharedKey = " + key(0x21)
+            + "\nAllowedIPs = 0.0.0.0/0\nEndpoint = " + SERVER_HOST + ":51820\nPersistentKeepalive = 25\n")
+
+
+# ── общий журнал ─────────────────────────────────────────────────────────────
+
+class Trail:
+    """Вызовы портов верхних и службы хоста по порядку: `(кто, имя, аргументы)`; кто — `port` или `core`."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, str, dict[str, Any]]] = []
+
+    def add(self, who: str, name: str, args: Mapping[str, Any]) -> None:
+        self.calls.append((who, name, dict(args)))
+
+    def names(self, who: str | None = None) -> list[str]:
+        return [n for w, n, _ in self.calls if who is None or w == who]
+
+    def of(self, name: str) -> list[dict[str, Any]]:
+        return [a for _, n, a in self.calls if n == name]
+
+    def index(self, name: str) -> int:
+        """Номер первого вызова `name` в журнале; не было — `AssertionError`."""
+        for i, (_, n, _) in enumerate(self.calls):
+            if n == name:
+                return i
+        raise AssertionError(f"{name} не звался; журнал: {self.names()}")
+
+    def clear(self) -> None:
+        self.calls.clear()
+
+
+# ── порты к верхним ──────────────────────────────────────────────────────────
+
+class RiderStub:
+    """Исполнитель `slots.Rider` одного семейства: записывает вызовы, отвечает заданными словами."""
+
+    def __init__(self, family: str, trail: Trail) -> None:
+        self.family = family
+        self._trail = trail
+        self.replies: dict[str, list[tuple[str, dict[str, Any]]]] = {"opened": [], "word": []}
+
+    def opened(self, slot: int, version: str) -> list[tuple[str, dict[str, Any]]]:
+        self._trail.add("port", f"rider.{self.family}.opened", {"slot": slot, "version": version})
+        return list(self.replies["opened"])
+
+    def word(self, slot: int, msg: kinds.Message) -> list[tuple[str, dict[str, Any]]]:
+        self._trail.add("port", f"rider.{self.family}.word", {"slot": slot, "msg": msg})
+        return list(self.replies["word"])
+
+    def snapshot(self, slot: int, snap: Snapshot) -> None:
+        self._trail.add("port", f"rider.{self.family}.snapshot", {"slot": slot, "snap": snap})
+
+    def closed(self, slot: int) -> None:
+        self._trail.add("port", f"rider.{self.family}.closed", {"slot": slot})
+
+
+class Upper:
+    """Записывающие исполнения портов слотов к верхним (в сборке их ставят `routing`, `firewall`, `updates`,
+    `reserve`, `backups`; поставщики чужой формы — переходный пакет). Ответ метода — `values["порт.метод"]`
+    (функция — зовётся аргументами вызова); отказ — `errors["порт.метод"]`."""
+
+    def __init__(self, trail: Trail, *, foreign: bool = False) -> None:
+        self.trail = trail
+        self.values: dict[str, Any] = {
+            "traffic.active": None, "traffic.release": None, "policy.put": None, "filter.refresh": None,
+            "filter.enabled": True, "releases.running": False,
+            "releases.for_join": m.JoinRelease(version=VERSION, kit=False), "sections.of": {},
+            "foreign_hello.take": False, "foreign_update.can": True, "foreign_update.start": None}
+        self.errors: dict[str, BaseException] = {}
+        self.traffic = self._port(slots_api.Traffic, "traffic", ("active", "release"))
+        self.policy = self._port(slots_api.Policy, "policy", ("put",))
+        self.filter = self._port(slots_api.Filter, "filter", ("refresh", "enabled"))
+        self.releases = self._port(slots_api.Releases, "releases", ("running", "for_join"))
+        self.sections = self._port(slots_api.Sections, "sections", ("of",))
+        families = ("upd", "quorum", "restore") + (("u42",) if foreign else ())
+        self.riders = tuple(RiderStub(f, trail) for f in families)
+        self.foreign_hello = self._port(slots_api.ForeignHello, "foreign_hello", ("take",)) if foreign else None
+        self.foreign_update = (self._port(slots_api.ForeignUpdate, "foreign_update", ("can", "start"))
+                               if foreign else None)
+        self.sessions: list[Any] = []                  # соединения, отданные поставщику `ForeignHello.take`
+
+    def _port(self, proto: type, name: str, methods: Sequence[str]) -> Any:
+        f = fake(proto, name)
+        for meth in methods:
+            f.answer_with(meth, self._rec(f"{name}.{meth}"))
+        return f
+
+    def _rec(self, name: str) -> Callable[..., Any]:
+        def call(**args: Any) -> Any:
+            self.trail.add("port", name, args)
+            if name == "foreign_hello.take":
+                self.sessions.append(args.get("session"))
+            err = self.errors.get(name)
+            if err is not None:
+                raise err
+            value = self.values.get(name)
+            return value(**args) if callable(value) else value
+        return call
+
+    def set(self, name: str, value: Any) -> None:
+        self.values[name] = value
+        self.errors.pop(name, None)
+
+    def fail(self, name: str, error: BaseException) -> None:
+        self.errors[name] = error
+
+    def rider(self, family: str) -> RiderStub:
+        return next(r for r in self.riders if r.family == family)
+
+
+# ── нижние вне области людей ─────────────────────────────────────────────────
+
+class Lower:
+    """Подставные `peers`, `health`, `notify.mail`, `channels.telegram`, `resolver`, `configs` с ответами по
+    умолчанию из полей стенда (тест меняет поле — меняется ответ)."""
+
+    def __init__(self) -> None:
+        self.heads: list[Head] = []
+        self.live: dict[str, list[Live]] = {}
+        self.boot = Boot(id="boot-1", at=moment(T0))
+        self.own_host = SERVER_HOST
+        self.adapter = Adapter(on=True, number=1111111111, handle="srv_one_bot", name="Srv one")
+        self.admin_resolver = Admin(addr=Addr4("10.8.0.1"), installed=True, serving=True)
+        self.peers = fake(peers_api.Api, "peers.Api")
+        self.peers.answer_with("ifaces", lambda: [Iface(name=IfName("awg0"), role="main", subnet=Net4("10.8.0.0/24"),
+                                                        port=Port(51820), declared=None)])
+        self.peers.answer_with("heads", lambda: list(self.heads))
+        self.peers.answer_with("show", lambda iface: list(self.live.get(iface, [])))
+        self.peers.answer_with("live_addrs", lambda iface: [a for h in self.heads if h.name == iface for a in h.addrs])
+        self.health = fake(health_api.Api, "health.Api")
+        self.health.answer_with("boot", lambda: self.boot)
+        self.mail = fake(mail_api.Api, "notify.mail.Api")
+        self.mail.answer("secret", None)
+        self.telegram = fake(telegram_api.Api, "channels.telegram.Api")
+        self.telegram.answer_with("adapter", lambda: self.adapter)
+        self.resolver = fake(resolver_api.Api, "resolver.Api")
+        self.resolver.answer_with("admin", lambda: self.admin_resolver)
+        self.resolver.answer("admin_ensure", True)
+        self.resolver.answer("admin_records_put", True)
+        self.resolver.answer("intercept_refresh", True)
+        self.configs = fake(configs_api.Api, "configs.Api")
+        self.configs.answer_with("own_host", lambda: self.own_host)
+        self.configs.answer("server_name", SERVER_NAME)
+        self.configs.answer("keepalive", "25")
+
+    def defaults(self) -> None:
+        """Ответы по умолчанию документу, сопряжению и смене ключей — только незаданным операциям: свой резолвер
+        пользователей, конфиг устройства в форме аплинка, параметры интерфейса пользователей с обфускацией без I1."""
+        if not hasattr(self, "users_state"):             # тест меняет поле — меняется ответ
+            self.users_state = Users(dns1=Addr4(OWN_RESOLVER), dns2=None, own=Addr4(OWN_RESOLVER), mode="private",
+                                     decision="none", installed=True, listen=[Addr4(OWN_RESOLVER)], active=True)
+        if not self.resolver.programmed("users"):
+            self.resolver.answer_with("users", lambda: self.users_state)
+        if not self.configs.programmed("of_gateway"):
+            self.configs.answer_with("of_gateway", lambda device: Config(device=device, conf=uplink_text(device),
+                                                                        vpn="vpn://DUMMY"))
+        if not self.peers.programmed("params"):
+            self.peers.answer_with("params", lambda iface: Params(
+                iface=IfName(iface), pub=key(0x20), psk=key(0x21), port=Port(51820),
+                opts=tuple(Opt(key=k, value=v) for k, v in OBF)))
+
+    def head(self, link: str, port: int, cidr: str, *, joining: bool = False) -> None:
+        """Конфиг линка на хосте (так его видит `peers.heads`)."""
+        srv, _ = sides(cidr)
+        prefix = ipaddress.ip_network(cidr).prefixlen
+        self.heads = [h for h in self.heads if h.name != link]
+        self.heads.append(Head(name=IfName(link), port=Port(port), table_off=True, joining=joining,
+                               addrs=(IfAddr4(f"{srv}/{prefix}"),)))
+
+    def drop_head(self, link: str) -> None:
+        self.heads = [h for h in self.heads if h.name != link]
+
+
+# ── стенд ────────────────────────────────────────────────────────────────────
+
+class Core:
+    """Подставная служба хоста слотов: исходы по умолчанию — удача (шаги линка, пинг, установка не идёт, таблица
+    адресов в туннеле), шлюзовая сторона линка — от подставного шлюза слота; каждый вызов — в общий журнал.
+    `refuse`/`answer`/`heal` — сменить исход операции посреди теста."""
+
+    def __init__(self, trail: Trail, low: Lower, gws: Mapping[int, Gw], links: Mapping[int, tuple[str, int, str]]
+                 ) -> None:
+        self.trail, self.low, self.gws, self.links = trail, low, gws, links
+        self.host = FakeHost()
+        for op, fn in self.defaults().items():
+            self.host.answer_with(op, self._rec(op, fn))
+
+    def defaults(self) -> dict[str, Callable[..., Any]]:
+        join_how = {"stage": "staged", "revert": "reverted", "drop": "dropped"}
+        rekey_how = {"stage": "staged", "commit": "committed", "revert": "reverted", "drop": "dropped"}
+        return {
+            "link.slot_put": lambda **a: Ran(end="ok", how="done"),
+            "link.slot_join": lambda **a: Ran(end="ok", how=join_how[a["step"]]),
+            "link.slot_rekey": lambda **a: Ran(end="ok", how=rekey_how[a["step"]]),
+            "link.slot_reset": lambda **a: Ran(end="ok", how="done"),
+            "link.slot_rollback": self._rollback,
+            "link.slot_side": lambda **a: self._side(a["iface"]),
+            "link.slot_ping": lambda **a: SlotPing(ms=12),
+            "update.state": lambda **a: UpdateState(busy=False),
+            "route.lanmap_put": lambda **a: True,
+            "route.lanmap_present": lambda **a: True,
+        }
+
+    def _rollback(self, **args: Any) -> Ran[Any]:
+        """Линк снят: конфига на хосте больше нет (так его потом увидит `peers.heads`)."""
+        self.low.drop_head(str(args["link"].iface))
+        return Ran(end="ok", how="done")
+
+    def _side(self, iface: str) -> Conf:
+        for n, gw in self.gws.items():
+            link, port, cidr = self.links[n]
+            if link == iface:
+                return gw.side_conf(cidr, port)
+        raise HostRefused(HostRefusal(op="link.slot_side", code="invalid", why="unknown"))
+
+    def _rec(self, op: str, fn: Callable[..., Any]) -> Callable[..., Any]:
+        def call(**args: Any) -> Any:
+            self.trail.add("core", op, args)
+            return fn(**args)
+        return call
+
+    def refuse(self, op: str, code: Any = "failed", *, why: str = "exit", detail: str = "DUMMY") -> None:
+        """Дальше операция отказывает отказом службы хоста (вызов остаётся в журнале)."""
+        err = HostRefused(HostRefusal(op=op, code=code, why=why, detail=detail))
+
+        def refuse(**args: Any) -> Any:
+            raise err
+        self.host.reset(op).answer_with(op, self._rec(op, refuse))
+
+    def answer(self, op: str, value: Any) -> None:
+        """Дальше операция отвечает `value` (функция — аргументами вызова)."""
+        fn = value if callable(value) else (lambda **a: value)
+        self.host.reset(op).answer_with(op, self._rec(op, fn))
+
+    def heal(self, op: str) -> None:
+        self.host.reset(op).answer_with(op, self._rec(op, self.defaults()[op]))
+
+
+class LinkFacts:
+    """Живое линка и отказы `peers` — помощники стенда слотов (`Slots` берёт их наследованием): что ядро говорит о
+    линке слота (`w.live`), интерфейс не поднят (`w.down`), порт сменён руками (`w.hand_port`), конфиг линка без
+    строки слота (`w.orphan_head`), отказ и возврат чтения `peers` (`w.peers_fail`, `w.peers_heal`)."""
+    low: Lower
+    clock: Any
+    gws: Any
+    _links: dict[int, tuple[str, int, str]]
+
+    def _link_of(self, n: int) -> tuple[str, int, str]:
+        raise NotImplementedError
+
+    def gw_side(self, n: int) -> str:
+        raise NotImplementedError
+
+    def live(self, n: int, *, age: timedelta = timedelta(0), handshake: datetime | None = None,
+             endpoint: str | None = None, rx: int = 0, tx: int = 0) -> Live:
+        """Пир линка слота `n` со слов ядра (`peers.show`): ключ шлюзовой стороны, адрес шлюза в /30, рукопожатие
+        `age` назад (или в момент `handshake`), счётчики."""
+        gw = self.gws[n]
+        shake = handshake if handshake is not None else self.clock.now() - age
+        peer = Live(pub=WgKey(keys.pubkey_of(gw.priv)), endpoint=endpoint, allowed=(Net4(f"{self.gw_side(n)}/32"),),
+                    handshake=moment(shake), rx=Bytes(rx), tx=Bytes(tx))
+        self.low.live[self._links.get(n, self._link_of(n))[0]] = [peer]
+        return peer
+
+    def down(self, *links: str) -> None:
+        """Интерфейсы `links` в ядре не подняты: `peers.live_addrs` отвечает пусто (конфиги на месте)."""
+        gone = set(links)
+        self.low.peers.reset("live_addrs").answer_with(
+            "live_addrs", lambda iface: [] if iface in gone else
+            [a for h in self.low.heads if h.name == iface for a in h.addrs])
+
+    def peers_fail(self, op: str) -> None:
+        """`peers.<op>` дальше отказывает, как чтение при отказе службы хоста («не узнать»)."""
+        self.low.peers.reset(op).refuse(op, "unavailable", {"via": "core", "op": f"iface.{op}", "code": "failed",
+                                                            "why": "exit", "detail": "DUMMY"})
+
+    def peers_heal(self, op: str) -> None:
+        """Вернуть `peers.<op>` к ответам стенда."""
+        answers: dict[str, Callable[..., Any]] = {
+            "heads": lambda: list(self.low.heads),
+            "show": lambda iface: list(self.low.live.get(iface, [])),
+            "live_addrs": lambda iface: [a for h in self.low.heads if h.name == iface for a in h.addrs]}
+        self.low.peers.reset(op).answer_with(op, answers[op])
+
+    def hand_port(self, n: int, port: int) -> None:
+        """Порт живого конфига линка слота `n` сменили руками (так его видит `peers.heads`)."""
+        link, _, cidr = self._link_of(n)
+        self.low.head(link, port, cidr)
+
+    def orphan_head(self, n: int) -> None:
+        """Конфиг линка номера `n` на хосте без строки слота и без заявки (хвост)."""
+        self.low.head(*self._link_of(n))
+
+
+__all__ = ["Core", "LinkFacts", "Lower", "OWN_RESOLVER", "RiderStub", "SERVER_NAME", "Trail", "Upper", "uplink_text"]

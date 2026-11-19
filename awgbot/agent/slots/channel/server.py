@@ -3,19 +3,25 @@
 Слушатель живёт ТОЛЬКО на адресах линков — по слушателю на адрес линка слота и линка заявки сопряжения (у слота
 чужой линии — тоже: шлюз должен прийти снова после обновления) и на каждом открытом порту канала (нынешний и
 прежние, пока шлюзы не перешли — `CfgPart.channel_ports`). Публичный адрес сервера порт канала не показывает;
-соединение всегда открывает шлюз. Состав сверяется каждые `LISTEN_EVERY_S`; адрес не поднят (линк не встал) — не
-ошибка, строка журнала раз на причину, следующая сверка повторит.
+соединение всегда открывает шлюз. Состав сверяется на старте задачи и по слову части (`poke`: такт живости,
+снятие слота, линк заявки появился или ушёл) — как в 4.2.0, где слушатели перевешивались стартом, тактом живости и
+ходом сопряжения; адрес не поднят (линк не встал) — не ошибка, строка журнала раз на причину, следующая сверка
+повторит.
 
 Соединение: слот — пара «на какой адрес пришли» и «каким ключом сошлась подпись». Адреса сторон /30 называют слот
 (строка) и заявку сопряжения; ключи — ключ канала заявки (`Pairing.key`) и ключ канала слота из шлюзовой стороны
 его линка (`link.slot_side`, читается заново на каждое соединение: после замены устройства номер тот же, ключ
-новый). До первого слова шлюза сервер молчит; нет его за `FIRST_LINE_S` — соединение закрыто (живую сессию слота
-оно не трогает). Постоянная часть первого слова (`kinds.first`):
+новый). Слот узнаётся по паре адресов соединения (адрес сервера и адрес шлюза в /30 линка, как в 4.2.0): адрес
+сервера линка слота при чужом адресе шлюза — не сессия, отказ `wrong_slot`. До первого слова шлюза сервер молчит;
+нет его за `FIRST_LINE_S` по монотонным часам сборки — соединение закрыто, отказ `hello_timeout` (если живой сессии
+слота нет: живую сессию оно не трогает). Постоянная часть первого слова (`kinds.first`):
 - сошлось ключом заявки — сессия сопряжения (`join.py`); другая линия — `need_release`, чужая форма — молча;
   заявке — `Pairing.refused`;
 - сошлось ключом слота: чужая форма — состояние «чужая линия» (`line.py`), затем поставщик чужой формы, если он
   есть (`foreign.py`), иначе молча; форма 5.x другой линии — состояние и одно слово `need_release`; линия сервера —
   обычная сессия (`inbound.py`), в том числе `hello` с полями сопряжения после переключения на постоянные ключи.
+  Нонс шлюза сверяется раньше остального тела: `hello` формы 5.x без нонса или с нонсом не по форме — разрыв с
+  отказом `nonce` (это не чужая форма: постоянная часть на месте); прочее поле не по форме — `damaged`.
 
 Пределы: соединений одновременно — `CONN_MAX`, ещё не приславших первое слово — `PENDING_MAX`; новых соединений на
 адрес — не больше `RATE_BURST` за `RATE_WINDOW_S` (шлюз стучится в цикле); строка — не длиннее
@@ -46,8 +52,8 @@ from awgbot.proto.release import LINE, VERSION
 
 log = logging.getLogger("awgbot.agent.slots")
 
-LISTEN_EVERY_S: Final = 3               # с — сверка состава слушателей
 ACCEPT_S: Final = 1.0                   # с — шаг ожидания соединения (остановка видна не позже)
+STOP_STEP_S: Final = 0.1                # с — шаг ожидания потоков соединений на остановке
 FIRST_LINE_S: Final = envelope.FIRST_LINE_S
 CONN_MAX: Final = 64
 PENDING_MAX: Final = 16
@@ -75,17 +81,33 @@ class Server:
         self._said: dict[str, str] = {}
         self._joins: set[str] = set()                     # адреса линков заявок — последний удачный ответ
         self._stop = threading.Event()
+        self._wake = threading.Event()
 
     # ── долгая задача ────────────────────────────────────────────────────────
     def run(self, stop: threading.Event) -> None:
         self._stop = stop
+        done = threading.Event()
+        # слово «сверь состав» и остановка будят одно ожидание: задача не просыпается по часам
+        threading.Thread(target=self._relay_stop, args=(stop, done), name="slots-listen-stop", daemon=True).start()
         record.reset(self._ctx)
         try:
             while not stop.is_set():
+                self._wake.clear()
                 self._reconcile()
-                stop.wait(LISTEN_EVERY_S)
+                self._wake.wait()
         finally:
+            done.set()
             self._shutdown()
+
+    def _relay_stop(self, stop: threading.Event, done: threading.Event) -> None:
+        while not done.is_set():
+            if stop.wait(ACCEPT_S):
+                self._wake.set()
+                return
+
+    def poke(self) -> None:
+        """Сверить состав слушателей (задача сделает это сразу; задача не идёт — ничего)."""
+        self._wake.set()
 
     def listening(self) -> list[Key]:
         with self._lock:
@@ -220,17 +242,18 @@ class Server:
             conn.close()
         for sess in self._reg.all():
             sess.close()
-        deadline = self._ctx.monotonic() + STOP_WAIT_S
-        while True:
+        # потоки соединений — сроком ожидания самих потоков (шагами), а не часами модуля: подставные часы теста
+        # на остановке не идут
+        for _ in range(int(STOP_WAIT_S / STOP_STEP_S)):
             with self._lock:
                 left = [t for t in self._threads if t is not threading.current_thread()]
             if not left:
                 return
-            wait = deadline - self._ctx.monotonic()
-            if wait <= 0:
-                log.warning("slots: канал — %s потоков соединений не закончились к остановке", len(left))
-                return
-            left[0].join(min(wait, 0.5))
+            left[0].join(STOP_STEP_S)
+        with self._lock:
+            stuck = [t for t in self._threads if t is not threading.current_thread()]
+        if stuck:
+            log.warning("slots: канал — %s потоков соединений не закончились к остановке", len(stuck))
 
     # ── соединение до первого слова ──────────────────────────────────────────
     def _where(self, local: str, peer: str) -> tuple[SlotRow | None, SlotRow | None, int | None]:
@@ -272,6 +295,20 @@ class Server:
             log.warning("slots: ключ сессии сопряжения слота %s не прочитан: %s", slot, e)
             return None
 
+    def _first_line(self, conn: Conn) -> bytes | None:
+        """Первая строка соединения; `None` — за `FIRST_LINE_S` по монотонным часам сборки её нет (ожидание
+        транспорта может вернуться раньше срока — срок сверяется заново)."""
+        deadline = self._ctx.monotonic() + FIRST_LINE_S
+        while True:
+            if self._stop.is_set():
+                return b""                                # остановка — не «шлюз промолчал»
+            left = deadline - self._ctx.monotonic()
+            if left <= 0:
+                return None
+            got = conn.readline(LINE_LIMIT, left)
+            if got is not None:
+                return got
+
     def _first(self, conn: Conn, via: Key) -> None:
         ctx = self._ctx
         row, wrong, joined = self._where(conn.local, conn.peer)
@@ -283,7 +320,7 @@ class Server:
             return
         slot = row.id if row is not None else int(joined or 0)
         try:
-            raw_line = conn.readline(LINE_LIMIT, FIRST_LINE_S)
+            raw_line = self._first_line(conn)
         except TooLong:
             if row is not None:
                 record.fault(ctx, row.id, "too_long")
@@ -340,21 +377,22 @@ class Server:
         sess.close()
 
     def _hello(self, sess: Sess, raw: dict[str, Json]) -> kinds.Message | None:
-        """`hello` линии сервера целиком по словарю; не по форме — разрыв с кодом."""
+        """`hello` линии сервера: нонс шлюза (не по форме — разрыв `nonce`), затем тело целиком по словарю (не по
+        форме — разрыв `damaged`)."""
+        if not self._nonce(sess, raw):
+            log.warning("slots: канал — слот %s: приветствие без годного нонса", sess.slot)
+            if sess.kind == "slot":
+                record.fault(self._ctx, sess.slot, "nonce")
+            sess.close()
+            return None
         try:
-            hello = kinds.parse("gateway", raw)
+            return kinds.parse("gateway", raw)
         except kinds.WordError as e:
             log.warning("slots: канал — слот %s: приветствие не по форме (%s)", sess.slot, e.field or e.why)
             if sess.kind == "slot":
                 record.fault(self._ctx, sess.slot, "damaged")
             sess.close()
             return None
-        if not self._nonce(sess, raw):
-            if sess.kind == "slot":
-                record.fault(self._ctx, sess.slot, "nonce")
-            sess.close()
-            return None
-        return hello
 
     def _slot_first(self, sess: Sess, row: SlotRow, raw: dict[str, Json], first: First | None) -> None:
         ctx = self._ctx
@@ -421,5 +459,5 @@ class Server:
         join.run(ctx, self._reg, sess, hello, pairing)
 
 
-__all__ = ["ACCEPT_S", "CONN_MAX", "FIRST_LINE_S", "LISTEN_EVERY_S", "PENDING_MAX", "RATE_BURST", "RATE_WINDOW_S",
+__all__ = ["ACCEPT_S", "CONN_MAX", "FIRST_LINE_S", "PENDING_MAX", "RATE_BURST", "RATE_WINDOW_S", "STOP_STEP_S",
            "STOP_WAIT_S", "Server"]

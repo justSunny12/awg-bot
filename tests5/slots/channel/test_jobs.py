@@ -73,15 +73,25 @@ def test_the_ticks_acting_on_the_host_say_so(w):
 
 # ── долгая задача ────────────────────────────────────────────────────────────
 
-def test_the_listener_leaves_on_stop_in_time_and_frees_its_port(w):
+def test_the_listener_leaves_on_stop_in_time_and_closes_its_sessions(w):
     w.usable_slot(1)
     lst = w.listen()
     conn, _ = w.session(1)
     assert lst.halt(TASK_STOP_S), "слушатель не вышел по stop за срок остановки"
     assert lst.error is None, f"слушатель упал на остановке: {lst.error!r}"
-    assert not listening(w.server_addr(1), w.port), "после остановки порт канала всё ещё слушает"
+    assert not w.is_listening(1), "после остановки слушатель канала остался"
     assert conn.closed(), "сессия пережила остановку слушателя"
     assert until(lambda: [a["slot"] for a in w.trail.of("rider.upd.closed")] == [1])
+
+
+def test_the_listener_frees_its_port_on_stop(make):
+    """Настоящий сокет: после остановки порт канала свободен — новый процесс встанет на него."""
+    w = make(tcp=True)
+    w.usable_slot(1)
+    lst = w.listen()
+    assert lst.halt(TASK_STOP_S), "слушатель не вышел по stop за срок остановки"
+    assert lst.error is None, f"слушатель упал на остановке: {lst.error!r}"
+    assert not listening(w.server_addr(1), w.port), "после остановки порт канала всё ещё слушает"
 
 
 def test_the_listener_stands_up_again_after_a_restart(w):

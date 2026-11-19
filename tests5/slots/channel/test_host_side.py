@@ -6,6 +6,9 @@
 Цена ошибки: слушатель на всех адресах сервера открывает канал наружу; один непригодный адрес линка (линк ещё не
 поднят) оставляет без канала все шлюзы; шлюз с ключом соседнего слота получает сессию чужого слота и его
 документ; файервол не открывает порт канала или пускает транзит через слот, который шлюзом не работает.
+
+Тесты самого слушателя и его адресов идут на настоящих TCP-сокетах (`make(tcp=True)`), прочие — транспортом в
+памяти общего стенда.
 """
 from __future__ import annotations
 
@@ -15,12 +18,13 @@ from awgbot.agent.slots import model as m
 from awgbot.proto.errors import ApiError
 from tests5.slots._make import link_name
 
-from ._make import fault, listen_addrs, listening, need_loop, until
+from ._make import alive_word, fault, listen_addrs, listening, need_loop, until
 
 
 # ── слушатель ────────────────────────────────────────────────────────────────
 
-def test_the_listener_stands_on_the_link_address_and_the_channel_port(w):
+def test_the_listener_stands_on_the_link_address_and_the_channel_port(make):
+    w = make(tcp=True)
     w.usable_slot(1)
     w.listen()
     assert listening(w.server_addr(1), w.port)
@@ -29,8 +33,9 @@ def test_the_listener_stands_on_the_link_address_and_the_channel_port(w):
         assert bound == {w.server_addr(1)}, f"слушатель канала не только на адресе линка: {bound}"
 
 
-def test_the_listener_asks_the_host_service_for_nothing(w):
+def test_the_listener_asks_the_host_service_for_nothing(make):
     """Сокет слушателя на адресе своего линка процесс агента открывает сам (`core/net` такого назначения нет)."""
+    w = make(tcp=True)
     w.usable_slot(1)
     w.listen()
     w.session(1)
@@ -38,8 +43,9 @@ def test_the_listener_asks_the_host_service_for_nothing(w):
     assert asked == [], f"слушатель канала просил сокет у службы хоста: {asked}"
 
 
-def test_a_bare_card_slot_keeps_its_listener(w):
+def test_a_bare_card_slot_keeps_its_listener(make):
     """Шлюз чужой линии должен прийти снова после обновления: слушатель на его линке остаётся."""
+    w = make(tcp=True)
     w.transfer_slot(1)
     w.listen(1)
     assert listening(w.server_addr(1), w.port)
@@ -52,12 +58,12 @@ def test_a_link_address_that_is_not_up_does_not_take_the_other_slot_down(make):
     w.usable_slot(2)
     lst = w.listen(1)
     conn, _ = w.session(1)
-    conn.send(gw.snap())
-    assert until(lambda: w.slots.snapshot(1) is not None)
+    assert alive_word(w, conn, gw), "сессия слота 1 не принимает слов"
     assert lst.error is None and lst.thread.is_alive(), f"задача слушателя упала: {lst.error!r}"
 
 
-def test_two_slots_hold_their_sessions_at_once(w):
+def test_two_slots_hold_their_sessions_at_once(make):
+    w = make(tcp=True)
     need_loop("127.0.0.5")
     w.usable_slot(1)
     w.usable_slot(2)
@@ -71,8 +77,7 @@ def test_two_slots_hold_their_sessions_at_once(w):
 
 
 def test_the_key_of_another_slot_opens_no_session_at_this_address(w):
-    """Слот — пара «локальный адрес + ключ, которым сошлась подпись»: ключ слота 2 на адресе слота 1 — не сессия."""
-    need_loop("127.0.0.5")
+    """Шлюз слота 2 (его адрес и ключ) на адресе сервера слота 1 — не сессия: слот узнаётся по паре адресов."""
     w.usable_slot(1)
     w.usable_slot(2)
     w.listen()
@@ -83,18 +88,31 @@ def test_the_key_of_another_slot_opens_no_session_at_this_address(w):
     assert (w.slots.channel_alive(1), w.slots.channel_alive(2)) == (False, False)
 
 
-def test_a_slot_added_later_gets_its_listener(w):
-    need_loop("127.0.0.5")
+def test_a_slot_added_later_gets_its_listener(w, monkeypatch):
+    """Слушатели подхватывают новый слот тактом живости (как в 4.2.0): строку стенд кладёт, не будя слушатель."""
     w.usable_slot(1)
     w.listen(1)
+    monkeypatch.setattr(w, "_relisten", lambda: None)
     w.usable_slot(2)
+    assert not w.is_listening(2)
     w.tick("slots.liveness")
-    assert until(lambda: listening(w.server_addr(2), w.port)), "у нового слота не встал слушатель"
+    assert until(lambda: w.is_listening(2)), "у нового слота не встал слушатель"
     w.session(2)
 
 
+def test_a_slot_is_recognised_by_the_pair_of_addresses_not_by_one_of_them(w):
+    """Ключ слота верный, адрес сервера — его, а адрес шлюза чужой: не сессия, отказ `wrong_slot`, ни байта."""
+    w.usable_slot(1)
+    w.listen()
+    conn = w.connect(1, peer="127.0.0.9")
+    conn.hello()
+    assert conn.rest() == b"", "соединение с чужого адреса шлюза получило ответ"
+    assert until(lambda: fault(w, 1) == "wrong_slot"), fault(w, 1)
+    assert w.slots.channel_alive(1) is False
+    w.session(1)                                       # с адреса шлюза своего слота — сессия
+
+
 def test_removing_a_slot_closes_only_its_listener_and_session(w):
-    need_loop("127.0.0.5")
     gw1 = w.usable_slot(1)
     w.usable_slot(2)
     w.listen()
@@ -104,9 +122,8 @@ def test_removing_a_slot_closes_only_its_listener_and_session(w):
         w.slots.remove(2)
     w.tick("slots.liveness")
     assert second.closed(), "сессия снятого слота жива"
-    assert until(lambda: not listening(w.server_addr(2), w.port)), "слушатель снятого слота остался"
-    first.send(gw1.snap())
-    assert until(lambda: w.slots.snapshot(1) is not None), "снятие соседнего слота задело сессию"
+    assert until(lambda: not w.is_listening(2)), "слушатель снятого слота остался"
+    assert alive_word(w, first, gw1), "снятие соседнего слота задело сессию"
 
 
 # ── порт канала ──────────────────────────────────────────────────────────────

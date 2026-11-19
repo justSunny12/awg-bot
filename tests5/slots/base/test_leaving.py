@@ -1,6 +1,8 @@
-"""Уход записи устройства слота (порт `devices.Lifecycle.device_leaving`, `slots.md` II.6.1): строка и ключи слота
-— в той же транзакции записи устройства, без шагов службы хоста; линк и токен бота — тактом `slots.links` после
-коммита; номер с хвостом не выдаётся; двойник окна переезда — не устройство слота.
+"""Уход записи устройства слота (порт `devices.Lifecycle.device_leaving`, `slots.md` II.6.1; правило — шапка
+`slots/api.py`): запись — половина пары переезда, а вторая остаётся (`twin_keep` снимает исходную, `twin_drop` —
+двойника) — слот переходит на остающуюся запись; пары нет или уходят обе (откат устройства `devices.discard`) —
+строка и ключи слота уходят в той же транзакции записи устройства, без шагов службы хоста; линк и токен бота —
+тактом `slots.links` после коммита; номер с хвостом не выдаётся.
 
 Цена ошибки: запись устройства уходит, а строка слота остаётся ссылаться на неё (база отказывает или слот
 указывает в пустоту); новый шлюз под тем же номером получает токен бота и линк прежнего (как в 4.2.0); снятие
@@ -33,26 +35,34 @@ def _paired(w, n: int = 1, *, on_twin: bool = False):
     return d, twin
 
 
-def test_the_leaving_record_takes_the_slot_row_in_the_same_transaction(w):
+def test_both_records_leaving_take_the_slot_row_in_the_same_transaction(w):
     d, twin = _paired(w)
-    assert w.devices.twin_keep(d) is True
+    assert w.devices.discard(d) is True
     with pytest.raises(ApiError) as e:
         w.slots.get(1)
     assert why(e) == ("failed", m.NO_SLOT)
-    assert w.slots.list() == [] and w.slots.by_device(twin) is None
+    assert w.slots.list() == [] and w.slots.by_device(twin) is None and w.slots.by_device(d) is None
+
+
+def test_a_record_without_a_pair_leaving_takes_the_slot_row(w):
+    d = w.admin_device("Pi1")
+    w.usable_slot(1, d)
+    w.trail.clear()
+    assert w.devices.discard(d) is True
+    assert w.slots.list() == []
 
 
 def test_the_leaving_record_touches_neither_the_host_nor_the_traffic_port(w):
     """В транзакции записи устройства шагов службы хоста нет, а `Traffic.release` не зовётся: отказ ему
     некуда вернуть — запись уже уходит."""
     d, _ = _paired(w)
-    w.devices.twin_keep(d)
+    w.devices.discard(d)
     assert w.trail.names() == [], f"уход записи звал {w.trail.names()}"
 
 
 def test_the_leaving_record_emits_no_event(w):
     d, _ = _paired(w)
-    w.devices.twin_keep(d)
+    w.devices.discard(d)
     assert w.events("slots").kinds() == []
 
 
@@ -60,9 +70,25 @@ def test_the_other_slot_stays(w):
     d, _ = _paired(w, 1)
     other = w.admin_device("Pi2")
     w.usable_slot(2, other)
-    w.devices.twin_keep(d)
+    w.devices.discard(d)
     assert [s.id for s in w.slots.list()] == [2]
     assert w.slots.get(2).device == other
+
+
+def test_the_final_of_the_window_moves_the_slot_onto_the_twin(w):
+    """`twin_keep`: исходная запись уходит, двойник остаётся — шлюз тот же, слот переходит на двойника (иначе
+    двойник с признаком шлюза остался бы без слота и его нельзя было бы снять)."""
+    d, twin = _paired(w)
+    assert w.devices.twin_keep(d) is True
+    assert w.slots.get(1).device == twin and w.slots.by_device(twin) == 1
+    assert w.trail.names() == [] and w.events("slots").kinds() == []
+
+
+def test_cancelling_the_window_moves_a_slot_on_the_twin_back(w):
+    """Слот уже на двойнике, окно отменили (`twin_drop`): двойник уходит, слот — на остающуюся исходную запись."""
+    d, twin = _paired(w, on_twin=True)
+    assert w.devices.twin_drop(d) is True
+    assert w.slots.get(1).device == d and w.slots.by_device(d) == 1
 
 
 def test_a_slot_already_on_the_twin_stays_when_the_original_leaves(w):
@@ -112,7 +138,7 @@ def test_the_tail_of_a_second_slot_is_its_link_and_token_and_the_tick_takes_them
     w.usable_slot(1)
     d, _ = _paired(w, 2)
     w.token_put(2, TOKEN)
-    w.devices.twin_keep(d)
+    w.devices.discard(d)
     w.trail.clear()
     w.tick("slots.links")
     steps = [(n, a["link"].iface) for _, n, a in w.trail.calls
@@ -124,7 +150,7 @@ def test_the_tail_of_a_second_slot_is_its_link_and_token_and_the_tick_takes_them
 def test_the_tail_of_the_first_slot_keeps_the_base_link_on_new_keys(w):
     d, _ = _paired(w, 1)
     w.token_put(1, TOKEN)
-    w.devices.twin_keep(d)
+    w.devices.discard(d)
     w.trail.clear()
     w.tick("slots.links")
     steps = [(n, a["link"].iface) for _, n, a in w.trail.calls
@@ -136,7 +162,7 @@ def test_the_tail_of_the_first_slot_keeps_the_base_link_on_new_keys(w):
 def test_a_number_with_a_tail_is_not_given_until_the_tick_takes_it(w):
     w.usable_slot(1)
     d, _ = _paired(w, 2)
-    w.devices.twin_keep(d)
+    w.devices.discard(d)
     assert w.slots.join_peek() != 2, "номер с линком прежнего шлюза выдан новому"
     w.tick("slots.links")
     assert w.slots.join_peek() == 2, "хвост убран, а номер не освободился"
@@ -145,7 +171,7 @@ def test_a_number_with_a_tail_is_not_given_until_the_tick_takes_it(w):
 def test_the_tail_tick_twice_does_nothing_more(w):
     w.usable_slot(1)
     d, _ = _paired(w, 2)
-    w.devices.twin_keep(d)
+    w.devices.discard(d)
     w.tick("slots.links")
     w.trail.clear()
     w.tick("slots.links")

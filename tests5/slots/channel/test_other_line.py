@@ -16,7 +16,7 @@ from awgbot.agent.slots import model as m
 from awgbot.proto.release import LINE, VERSION
 from tests5.slots._make import moment
 
-from ._make import again, events, until
+from ._make import again, events, fields, until
 
 NEWER = ("6.0.0", "6.0.2")          # линия и выпуск шлюза новее сервера
 OLDER = ("4.8.0", "4.8.0")          # линия и выпуск шлюза старше линии сервера (форма 5.x)
@@ -58,7 +58,7 @@ def test_a_newer_gateway_waits_for_the_server(w):
     assert w.slots.channel(1).other == m.OtherLine(version="6.0.2", line="6.0.0", need="6.0.0", gateway=False,
                                                    since=moment(w.clock.now()), updatable=False)
     got = events(w, "evt_gateway_line_other")
-    assert [(e.variant, dict(e.fields)) for e in got] == [("server", {"slot": 1, "version": "6.0.2",
+    assert [(e.variant, fields(e)) for e in got] == [("server", {"slot": 1, "version": "6.0.2",
                                                                       "need": "6.0.0"})]
 
 
@@ -70,7 +70,7 @@ def test_an_older_gateway_is_the_one_to_update(w):
     other = w.slots.channel(1).other
     assert (other.version, other.line, other.need, other.gateway) == ("4.8.0", "4.8.0", VERSION, True)
     got = events(w, "evt_gateway_line_other")
-    assert [(e.variant, dict(e.fields)) for e in got] == [("gateway", {"slot": 1, "version": "4.8.0",
+    assert [(e.variant, fields(e)) for e in got] == [("gateway", {"slot": 1, "version": "4.8.0",
                                                                        "need": VERSION})]
 
 
@@ -106,7 +106,7 @@ def test_the_gateway_back_on_the_server_line_is_usable_and_told_once(w):
     assert until(lambda: events(w, "evt_gateway_line_back"))
     w.session(1, again(back))
     got = events(w, "evt_gateway_line_back")
-    assert [dict(e.fields) for e in got] == [{"slot": 1, "version": VERSION}], "отбой не один раз"
+    assert [fields(e) for e in got] == [{"slot": 1, "version": VERSION}], "отбой не один раз"
     assert w.trail.of("rider.upd.opened") == [{"slot": 1, "version": VERSION}] * 2
 
 

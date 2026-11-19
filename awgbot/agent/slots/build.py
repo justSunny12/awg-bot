@@ -43,13 +43,15 @@
 - `foreign_hello`, `foreign_update` — места портов поставщика чужой формы: один поставщик или ни одного — не
   поставлены (сборка без переходного пакета), и поведение постоянное: приветствие чужой формы — молча, у карточки
   нет «обновить» (`update_start` — `failed{no_update}`);
-- `monotonic` — монотонные часы (память пинга, сроки сессий); тестам — свои;
+- `monotonic` — монотонные часы (память пинга, срок первого слова соединения канала, пределы частоты
+  соединений); тестам — свои (`FakeClock.monotonic`);
 - `feeds_path` — файл фидов локальной сети (`/var/lib/awg-bot/lan-feeds.json`); не назван — фиды только в памяти;
 - `transport` — откуда слушатель канала берёт соединения (`channel.transport.Transport`); не назван — TCP на
   адресах линков (`channel.transport.Tcp`). Тест подаёт соединение своим транспортом: `listen(addr, port)` —
-  слушатель с `accept(timeout_s)`, соединение — `channel.transport.SockConn` над одной стороной
-  `socket.socketpair()`; задачу `slots.channel` (`Built.tasks`) тест запускает сам — `run(stop)` в своём потоке
-  (пример — докстрока `channel/__init__.py`).
+  слушатель с `accept(timeout_s)`, соединение — `channel.transport.Conn` (`local`, `peer`, `readline`, `write`,
+  `close`; срок `readline` транспорт вправе считать своими часами — тестовый транспорт в памяти считает его
+  по `monotonic` сборки); задачу `slots.channel` (`Built.tasks`) тест запускает сам — `run(stop)` в своём
+  потоке (пример — докстрока `channel/__init__.py`).
 Из `base`: ядро (таблица `store/schema.py`, состояние `st_slots`), часы, настройки `model.SETTINGS` (кроме
 токенов — они в `secrets`), выпуск событий `events.EMITS`, роль.
 
@@ -61,9 +63,9 @@
 
 Части модуля. Исполнитель договора — `ops.Slots`: операции основы — свои, прочие отданы части её протоколом
 (`_ports.py`). Часть — объект над общим контекстом (`_ctx.Ctx`), её ставит одна строка ниже (`parts.<часть> = …`);
-пока тела нет — исполнение `_pending.py` (каждый вызов — `NotImplementedError` с именем порции; объявления пусты).
-Автор порции пишет тело в своём подпакете, заменяет свою строку здесь вызовом своей сборки части (`<часть>(ctx)`)
-и убирает свой класс из `_pending.py`.
+пока тела нет — исполнение `_pending.py` (каждый вызов — `NotImplementedError` с именем вызова; объявления пусты).
+Тело части живёт в её подпакете; его сборка (`<часть>(ctx)`) встаёт на место строки с исполнением из
+`_pending.py`.
 
 | операции `Api` и шаги | часть | протокол (`_ports.py`) | подпакет |
 |---|---|---|---|
@@ -71,11 +73,11 @@
 | `links`, `link`, `link_state`, `ping`, `fw_links`; `drop`, `tidy` | `parts.link` | `LinkPart` | `link/**` |
 | `lan`, `lan_space`, `lan_twins`, `peers`, `peer_nets`, `lan_nets`, `lan_mode`; `ensure`, `tick` | `parts.lan` | `LanPart` | `lanmap/**` |
 | `cfg`, `drift`, `channel_ports`, `old_uplink`; `settle`, `deliver`, `deliver_tick`, `drift_tick`, `words`, `reacts` | `parts.cfg` | `CfgPart`, `Words` | `cfg/**` |
-| `smb`, `smb_tunnel`, `smb_tunnel_put`, `smb_sync`, `own_lists`, `keep`, `keep_block`, `keep_device_moved`, `feeds_put`, `feeds`; `srv_ep`, `removed`, `smb_tick`, `words` | `parts.gw` | `GwPart`, `Words` | `snapshot/`, `keep/`, `own/`, `svc/`, `smb/`, `feeds/`, `channel/srvep.py` |
+| `smb`, `smb_tunnel`, `smb_tunnel_put`, `smb_sync`, `own_lists`, `keep`, `keep_block`, `keep_device_moved`, `feeds_put`, `feeds`; `srv_ep`, `removed`, `smb_tick`, `deliver`, `words` | `parts.gw` | `GwPart`, `Words` | `snapshot/`, `keep/`, `own/`, `svc/`, `smb/`, `feeds/`, `channel/srvep.py` |
 | `joins`, `join`, `join_wait`, `join_command`, `join_peek`, `candidates`, `join_issue`, `join_code`, `join_cancel`; `forget`, `tick`, `pairing` | `parts.join` | `JoinPart`, `Pairing` | `join/**` |
 | `rekey_state`, `rekey_slots`, `rekey`, `rekey_cancel`; `abort`, `boot`, `tick`, `i1_tick`, `words` | `parts.rekey` | `RekeyPart`, `Words` | `rekey/**` |
 | `bot`, `token_slots`, `bot_put`, `bot_off`, `join_bot_put` | `parts.bot` | `BotPart` | `bot/**` |
-| `channels`, `channel`, `channel_alive`, `say`; `send`, `role`, `drop`, `jobs`, `tasks` | `parts.channel` | `ChannelPart` | `channel/**`, `jobs.py` |
+| `channels`, `channel`, `channel_alive`, `say`; `send`, `role`, `drop`, `relisten`, `session_key`, `jobs`, `tasks` | `parts.channel` | `ChannelPart` | `channel/**`, `jobs.py` |
 """
 from __future__ import annotations
 

@@ -120,7 +120,7 @@ class Slots:
         c.parts.cfg.deliver(slot)
         c.parts.channel.role(slot)
 
-    # ── линк (S2) ────────────────────────────────────────────────────────────
+    # ── линк ─────────────────────────────────────────────────────────────────
     def links(self) -> builtins.list[Link]:
         return self._ctx.parts.link.links()
 
@@ -136,7 +136,7 @@ class Slots:
     def fw_links(self) -> builtins.list[LinkFact]:
         return self._ctx.parts.link.fw_links()
 
-    # ── смена ключей линка (S7) ──────────────────────────────────────────────
+    # ── смена ключей линка ───────────────────────────────────────────────────
     def rekey_state(self, slot: SlotId) -> Rekey:
         return self._ctx.parts.rekey.rekey_state(slot)
 
@@ -149,7 +149,7 @@ class Slots:
     def rekey_cancel(self, slot: SlotId) -> None:
         self._ctx.parts.rekey.rekey_cancel(slot)
 
-    # ── канал конфигурации (S8) ──────────────────────────────────────────────
+    # ── канал конфигурации ───────────────────────────────────────────────────
     def channels(self) -> builtins.list[Channel]:
         return self._ctx.parts.channel.channels()
 
@@ -162,7 +162,7 @@ class Slots:
     def say(self, slot: SlotId, kind: Kind, body: Mapping[str, Json]) -> bool:
         return self._ctx.parts.channel.say(slot, kind, body)
 
-    # ── документ (S4) ────────────────────────────────────────────────────────
+    # ── документ ─────────────────────────────────────────────────────────────
     def cfg(self, slot: SlotId) -> Cfg:
         return self._ctx.parts.cfg.cfg(slot)
 
@@ -175,7 +175,7 @@ class Slots:
     def old_uplink(self) -> builtins.list[OldUplink]:
         return self._ctx.parts.cfg.old_uplink()
 
-    # ── локальные сети (S3) ──────────────────────────────────────────────────
+    # ── локальные сети ───────────────────────────────────────────────────────
     def lan(self, slot: SlotId) -> Lan:
         return self._ctx.parts.lan.lan(slot)
 
@@ -197,7 +197,7 @@ class Slots:
     def lan_mode(self, slot: SlotId, on: bool) -> None:
         self._ctx.parts.lan.lan_mode(slot, on)
 
-    # ── что шлюз сообщает и что ему раздают (S5) ─────────────────────────────
+    # ── что шлюз сообщает и что ему раздают ──────────────────────────────────
     def feeds_put(self, domains: FeedText, nets: Annotated[builtins.list[Net4], Max(FEED_NETS_MAX)],
                   checked_at: Moment | None) -> bool:
         return self._ctx.parts.gw.feeds_put(domains, nets, checked_at)
@@ -229,7 +229,7 @@ class Slots:
     def keep_device_moved(self, slot: SlotId, old_pub: WgKey, new_pub: WgKey) -> None:
         self._ctx.parts.gw.keep_device_moved(slot, old_pub, new_pub)
 
-    # ── сопряжение (S6) ──────────────────────────────────────────────────────
+    # ── сопряжение ───────────────────────────────────────────────────────────
     def joins(self) -> builtins.list[Join]:
         return self._ctx.parts.join.joins()
 
@@ -257,7 +257,7 @@ class Slots:
     def join_cancel(self, slot: SlotId, join: JoinId) -> JoinClosed | None:
         return self._ctx.parts.join.join_cancel(slot, join)
 
-    # ── бот шлюза (S7) ───────────────────────────────────────────────────────
+    # ── бот шлюза ────────────────────────────────────────────────────────────
     def join_bot_put(self, slot: SlotId, token: BotToken, me: BotIdentity | None = None) -> None:
         self._ctx.parts.bot.join_bot_put(slot, token, me)
 

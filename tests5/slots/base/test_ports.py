@@ -15,10 +15,10 @@ import pytest
 
 from awgbot.agent.slots import api as slots_api
 from awgbot.agent.slots.model import FeedsHeld
-from awgbot.proto.types import Addr4, Net4
 from tests5.kit import fake
 
 from .._make import slots_lan, slots_reserved
+from .._pipe import wait
 
 
 def _methods(proto: type) -> dict[str, list[str]]:
@@ -64,41 +64,59 @@ def test_the_sections_answer_a_body_and_its_print_by_section_name():
 
 
 # ── исполнения портов нижних (`slots/serves.py`) ─────────────────────────────
+# Исполнения строятся только над `Api` своей сборки (`serves.py`): тест берёт настоящую сборку стенда.
 
-def test_reserved_is_the_set_of_trusted_addresses():
-    """`devices.Reserved()` — ровно `slots.trusted_addresses()`, множеством."""
-    api = fake(slots_api.Api)
-    api.answer("trusted_addresses", [Addr4("192.0.2.5"), Addr4("192.0.2.7"), Addr4("192.0.2.5")])
-    assert slots_reserved(api)() == {"192.0.2.5", "192.0.2.7"}
-    assert api.ops() == ["trusted_addresses"]
-
-
-def test_reserved_is_empty_without_trusted_addresses():
-    api = fake(slots_api.Api)
-    api.answer("trusted_addresses", [])
-    assert slots_reserved(api)() == set()
+def test_the_lower_ports_are_built_only_over_the_slots_of_this_assembly():
+    """Над чужим объектом (подставным `Api`) исполнения не строятся: общее у них с исполнителем — его контекст."""
+    from awgbot.agent.kernel.wiring import AssemblyError
+    for make_port in (slots_reserved, slots_lan):
+        with pytest.raises(AssemblyError):
+            make_port(fake(slots_api.Api))
 
 
-def test_reserved_reads_anew_on_each_call():
-    """Адрес освобождается, когда шлюз перестал ему доверять: кэша у исполнения нет."""
-    api = fake(slots_api.Api)
-    api.answer("trusted_addresses", [Addr4("192.0.2.5")])
-    api.answer("trusted_addresses", [])
-    port = slots_reserved(api)
-    assert port() == {"192.0.2.5"} and port() == set()
+def test_reserved_is_empty_without_trusted_addresses(w):
+    """Ни одного снимка шлюза — доверенных адресов нет."""
+    w.usable_slot(1)
+    assert slots_reserved(w.slots)() == set()
 
 
-def test_the_lan_port_gives_the_tunnel_addresses_of_all_slots():
-    api = fake(slots_api.Api)
-    api.answer("lan_twins", [Net4("10.240.1.0/24"), Net4("10.240.2.0/24")])
-    assert list(slots_lan(api).nets()) == ["10.240.1.0/24", "10.240.2.0/24"]
-    assert api.ops() == ["lan_twins"]
+def test_reserved_is_the_set_of_trusted_addresses(w):
+    """`devices.Reserved()` — ровно `slots.trusted_addresses()`, множеством: адреса устройств администратора из
+    обвязки шлюза по его снимку (снимок принимает часть состояния шлюза)."""
+    gw = w.usable_slot(1)
+    conn, _ = w.session(1)
+    conn.send(gw.snap(bundle={"admin_ips": "192.0.2.7 192.0.2.5 192.0.2.5", "lan_subnets": "", "lan_mode": "0",
+                              "resolver": "", "peer_lan_nets": ""}))
+    assert wait(lambda: w.slots.snapshot(1) is not None), "снимок шлюза не принят"
+    port = slots_reserved(w.slots)
+    assert port() == {"192.0.2.5", "192.0.2.7"} == set(w.slots.trusted_addresses())
 
 
-def test_the_lan_port_is_empty_when_the_space_is_off():
-    api = fake(slots_api.Api)
-    api.answer("lan_twins", [])
-    assert list(slots_lan(api).nets()) == []
+def test_reserved_reads_anew_on_each_call(w):
+    """Адрес освобождается, когда шлюз перестал ему доверять: кэша у исполнения нет — новый снимок без адреса."""
+    gw = w.usable_slot(1)
+    conn, _ = w.session(1)
+    bundle = {"admin_ips": "192.0.2.5", "lan_subnets": "", "lan_mode": "0", "resolver": "", "peer_lan_nets": ""}
+    conn.send(gw.snap(bundle=bundle))
+    assert wait(lambda: w.slots.snapshot(1) is not None), "снимок шлюза не принят"
+    port = slots_reserved(w.slots)
+    assert port() == {"192.0.2.5"}
+    conn.send(gw.snap(rev=2, bundle={**bundle, "admin_ips": ""}))
+    assert wait(lambda: port() == set()), "адрес, которому шлюз больше не доверяет, всё ещё занят"
+
+
+def test_the_lan_port_gives_the_tunnel_addresses_of_all_slots(w):
+    """`configs.Lan.nets()` — ровно `slots.lan_twins()`: адреса в туннеле локальных сетей всех слотов."""
+    w.usable_slot(1, lan=["192.168.60.0/24"])
+    w.usable_slot(2, lan=["192.168.70.0/24"])
+    nets = list(slots_lan(w.slots).nets())
+    assert nets == list(w.slots.lan_twins()) and len(nets) == 2
+
+
+def test_the_lan_port_is_empty_when_the_space_is_off(make):
+    w = make(settings={"app.routing.lan_space": "8.0.0.0/12"})     # не частный диапазон — пространство негодно
+    w.usable_slot(1, lan=["192.168.60.0/24"])
+    assert list(slots_lan(w.slots).nets()) == []
 
 
 def test_feeds_held_form():

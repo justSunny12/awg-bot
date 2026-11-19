@@ -19,7 +19,7 @@ from awgbot.agent.slots import model as m
 from awgbot.proto.errors import ApiError
 from tests5.slots._make import moment, why
 
-from ._make import STALE, until
+from ._make import STALE, alive_word, until
 
 
 def _alive(w, n=1):
@@ -130,8 +130,7 @@ def test_the_liveness_tick_keeps_a_session_of_a_live_link(w):
     w.listen()
     conn, _ = w.session(1)
     w.tick("slots.liveness")
-    conn.send(gw.snap())
-    assert until(lambda: w.slots.snapshot(1) is not None), "такт живости снял сессию живого линка"
+    assert alive_word(w, conn, gw), "такт живости снял сессию живого линка"
     assert w.slots.channel_alive(1)
 
 

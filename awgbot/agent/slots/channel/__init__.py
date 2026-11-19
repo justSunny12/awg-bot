@@ -13,20 +13,19 @@
 
 **Как тест подаёт соединение слушателю.** Транспорт — аргумент сборки (`slots.build.build(…, transport=…)`, части —
 `Part(ctx, transport=…)`): объект с `listen(addr, port) -> Listener`, у `Listener` — `accept(timeout_s) -> Conn |
-None` и `close()`. Соединение — `transport.SockConn(sock, local=<адрес сервера в /30>, peer=<адрес шлюза>)` над
-одной стороной `socket.socketpair()`; вторая сторона — у теста: он пишет строки GL1 шлюза и читает ответы сервера
-(провод — `agent/wire`). Задачу слушателя тест запускает сам: `Built.tasks` — `Task("slots.channel", run)`,
-`run(stop)` в своём потоке; остановка — `stop.set()`. Пример:
+None` и `close()`. Соединение — `transport.Conn`: `local` (адрес сервера в /30), `peer` (адрес шлюза), `readline`,
+`write`, `close`; годится `transport.SockConn` над одной стороной `socket.socketpair()` либо соединение в памяти.
+Вторая сторона — у теста: он пишет строки GL1 шлюза и читает ответы сервера (провод — `agent/wire`). Задачу
+слушателя тест запускает сам: `Built.tasks` — `Task("slots.channel", run)`, `run(stop)` в своём потоке; остановка —
+`stop.set()`. Срок первого слова считается монотонными часами сборки (`monotonic`).
 
-    class Pipe:                                            # транспорт теста
-        def __init__(self): self.q, self.up = queue.Queue(), threading.Event()
-        def listen(self, addr, port): self.up.set(); return self
-        def accept(self, timeout_s): return self.q.get(timeout=timeout_s) if not self.q.empty() else None
-        def close(self): pass
-    a, b = socket.socketpair(); pipe.q.put(SockConn(a, local="10.99.99.1", peer="10.99.99.2"))  # b — шлюз
+Слушатель сверяет состав адресов на старте задачи, каждым тактом живости, при `drop` и по `relisten` (как в 4.2.0:
+старт, такт живости, ход сопряжения); адрес, на котором слушателя ещё нет, ждёт следующей сверки.
 
-Слушатель сверяет состав адресов на старте и каждые `server.LISTEN_EVERY_S`; соединение, пришедшее до того, как
-адрес попал в состав, всё равно будет принято следующей сверкой.
+Правила сессии, взятые из 4.2.0: слово чужой стороны (шлюз прислал вид сервера) и незнакомый вид — пропуск со
+строкой журнала раз на вид за сессию, сессия цела; предела частоты слов в сессии нет (сессию держит ключ канала,
+повтор отсекает `seq`); вытеснение второй сессией отказа не пишет (новая сессия при открытии и так снимает
+прежний отказ).
 """
 from __future__ import annotations
 
@@ -127,6 +126,10 @@ class Part:
     def drop(self, slot: SlotId) -> None:
         for sess in self._reg.of_slot(slot):
             sess.close()
+        self._server.poke()
+
+    def relisten(self) -> None:
+        self._server.poke()
 
     # ── объявления ядру ──────────────────────────────────────────────────────
     def jobs(self) -> tuple[Job, ...]:
@@ -137,17 +140,20 @@ class Part:
 
     # ── такт живости ─────────────────────────────────────────────────────────
     def liveness(self) -> Moment | None:
-        """Порядок прежнего такта: сессии → роли → сроки смены ключей → сроки заявок → I1 → каждый четвёртый такт
-        сверка доставки и «последний раз на связи». Сбой шага — строка журнала, следующие шаги идут."""
+        """Порядок прежнего такта: состав слушателей → сессии → роли → сроки смены ключей → сроки заявок → I1 →
+        каждый четвёртый такт сверка доставки (документ, затем фиды, службы соседей, свои списки) и «последний раз
+        на связи». Сбой шага — строка журнала, следующие шаги идут."""
         p = self._ctx.parts
         self._ticks += 1
+        self._server.poke()
         self._step("сессии", self._sweep)
         self._step("роли", lambda: self.role(None))
         self._step("сроки смены ключей", p.rekey.tick)
         self._step("сроки заявок", p.join.tick)
         self._step("I1", p.rekey.i1_tick)
         if self._ticks % DELIVER_EVERY == 0:
-            self._step("сверка доставки", lambda: p.cfg.deliver(None))
+            self._step("сверка доставки документа", lambda: p.cfg.deliver(None))
+            self._step("сверка доставок шлюзу", lambda: p.gw.deliver(None))
             self._step("время связи", self._seen)
         return None
 

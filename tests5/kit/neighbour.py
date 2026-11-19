@@ -197,6 +197,12 @@ class Fake:
         self._script.reset(op)
         return self
 
+    def programmed(self, op: str) -> bool:
+        """Задан ли исход операции: общий стенд ставит ответ по умолчанию, только если тест (или стенд-наследник)
+        его ещё не задал — иначе умолчание встало бы в очередь перед ответом теста."""
+        self._method(op)
+        return self._script.programmed(op)
+
     # ── журнал ───────────────────────────────────────────────────────────────
     @property
     def calls(self) -> list[Call]:

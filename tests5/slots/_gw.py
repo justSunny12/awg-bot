@@ -3,8 +3,9 @@
 
 Всё здесь — из договора провода (`slots.md` I.2, I.4, I.6): ключ канала — `envelope.channel_key` от закрытого
 ключа шлюзовой стороны линка; первое слово стороны подписано без нонса и несёт свой нонс; слова после первого
-слова второй стороны подписаны её нонсом; `seq` растёт. Догадка одна — транспорт (`Gw.transport`): как слушатель
-слотов получает соединение, договор не называет; его подключит автор тестов канала (S8) в `_make.py`.
+слова второй стороны подписаны её нонсом; `seq` растёт. Соединение со слушателем — `Gw.transport.connect()`
+(его ставит стенд, `_make.Slots`: транспорт канала в памяти, `_pipe.py`); новая сессия того же шлюза — `again`
+(новый счёт `seq`, тот же нонс шлюза) или `fresh` (свой нонс на сессию); слово мимо словаря — `raw_word`.
 """
 from __future__ import annotations
 
@@ -19,6 +20,9 @@ from awgbot.proto.release import LINE, VERSION
 from tests5.kit import FakeClock
 
 SERVER_HOST = "203.0.113.10"                        # собственный адрес сервера (`configs.own_host`)
+# обфускация линка (её везёт токен сопряжения и строка шлюзовой стороны линка)
+OBF = (("Jc", "4"), ("Jmin", "40"), ("Jmax", "70"), ("S1", "15"), ("S2", "25"), ("S3", "35"), ("S4", "45"),
+       ("H1", "100-200"), ("H2", "300-400"), ("H3", "500-600"), ("H4", "700-800"))
 
 
 def key(byte: int) -> str:
@@ -37,8 +41,8 @@ class Gw:
 
     Ключ канала — `envelope.channel_key` от закрытого ключа шлюзовой стороны линка (`priv`); первое слово шлюза
     подписано без нонса и несёт свой нонс, слова после первого слова сервера — нонсом сервера; ответы сервера
-    проверяются своим нонсом и растущим `seq`. Транспорт (сокет слушателя) — `transport`: его подключит автор
-    тестов канала (S8)."""
+    проверяются своим нонсом и растущим `seq`. Соединение со слушателем слотов — `transport.connect()` (ставит
+    стенд; у соединения `send(line)`, `recv(timeout_s)`, `read()`, `closed`, `close()`)."""
 
     def __init__(self, slot: int, clock: FakeClock, *, priv: str | None = None, agent: str = VERSION,
                  line: str = LINE, host: str = "gw-host") -> None:
@@ -58,13 +62,16 @@ class Gw:
 
     # ── что сервер читает о шлюзовой стороне ─────────────────────────────────
     def side_conf(self, cidr: str, port: int) -> Conf:
-        """Шлюзовая сторона линка (`link.slot_side`): закрытый ключ шлюза, адрес, ключ и адрес сервера."""
+        """Шлюзовая сторона линка (`link.slot_side`): закрытый ключ шлюза, адрес, обфускация, ключ и адрес сервера.
+        Ключи — только из белого списка вида `link` (`Table` в нём нет: такой строки служба хоста не отдаст).
+        Наследник со своей `side_conf` кладёт обфускацию сам (база её тогда не добавляет — без двойных строк)."""
         _, gw_addr = sides(cidr)
         prefix = ipaddress.ip_network(cidr).prefixlen
         srv, _ = sides(cidr)
+        obf = OBF if type(self).side_conf is Gw.side_conf else ()
         lines = (ConfLine(section="Interface", index=0, key="PrivateKey", value=self.priv),
                  ConfLine(section="Interface", index=0, key="Address", value=f"{gw_addr}/{prefix}"),
-                 ConfLine(section="Interface", index=0, key="Table", value="off"),
+                 *(ConfLine(section="Interface", index=0, key=k, value=v) for k, v in obf),
                  ConfLine(section="Peer", index=0, key="PublicKey", value=key(0x20)),
                  ConfLine(section="Peer", index=0, key="AllowedIPs", value=f"{srv}/32"),
                  ConfLine(section="Peer", index=0, key="Endpoint", value=f"{SERVER_HOST}:{port}"))
@@ -146,4 +153,30 @@ class Gw:
         return msg
 
 
-__all__ = ["Gw", "SERVER_HOST", "key", "sides"]
+def again(gw: Gw, **kw: Any) -> Gw:
+    """Тот же шлюз для новой сессии: тот же ключ и нонс шлюза, новый счёт `seq`, первое слово сервера ещё не
+    пришло; `priv`, `agent`, `line` — сменить."""
+    fresh_gw = type(gw)(gw.slot, gw.clock, priv=kw.pop("priv", gw.priv), agent=kw.pop("agent", gw.agent),
+                        line=kw.pop("line", gw.line), host=gw.host, **kw)
+    fresh_gw.transport = gw.transport
+    return fresh_gw
+
+
+def fresh(gw: Gw) -> Gw:
+    """Новая сессия того же шлюза на месте: свой нонс шлюза (прежний сервер вправе отсечь), `seq` с нуля."""
+    n = int(getattr(gw, "sessions", 0)) + 1
+    gw.sessions = n                                          # type: ignore[attr-defined]
+    gw.nonce = bytes([gw.slot, n % 256]) + b"\xf5" * (envelope.NONCE_BYTES - 2)    # не совпадает с нонсом `Gw`
+    gw.seq, gw.last_in, gw.first, gw.server_nonce = -1, None, None, b""
+    return gw
+
+
+def raw_word(gw: Gw, kind: str, body: Mapping[str, Any] | None = None, *, seq: int | None = None,
+             nonce: bytes | None = None, key: bytes | None = None) -> bytes:
+    """Слово шлюза мимо словаря (порча формы, чужой вид, повтор `seq`, чужой нонс) — подписано как есть."""
+    return envelope.pack(key or gw.key, kind, dict(body or {}), now=gw.clock.now().timestamp(),
+                         seq=gw._seq() if seq is None else seq,
+                         nonce=gw.server_nonce if nonce is None else nonce)
+
+
+__all__ = ["Gw", "OBF", "SERVER_HOST", "again", "fresh", "key", "raw_word", "sides"]

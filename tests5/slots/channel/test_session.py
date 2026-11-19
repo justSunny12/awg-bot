@@ -3,7 +3,8 @@
 закрывает сессию и что сессия переживает; вторая сессия слота вытесняет первую; верхние модули слышат открытие,
 слова своего семейства и закрытие (`Rider`).
 
-Соединение — настоящий TCP на петле (догадка транспорта — `_make.py`).
+Соединение — транспорт канала в памяти общего стенда (`tests5/slots/_pipe.py`); срок первого слова идёт по
+подставным часам стенда.
 
 Цена ошибки: сервер отвечает на строку, подписанную не тем ключом, — посторонний на линке узнаёт выпуск сервера и
 держит сессию; повтор записанной строки проходит в новой сессии — документ и смена ключей применяются второй раз;
@@ -25,7 +26,7 @@ from tests5.kit.clock import T0
 from tests5.slots._make import Gw, key
 from tests5.wire.gwchan import _make as words
 
-from ._make import FAULT_BAD_NONCE, again, fault, raw_word, until
+from ._make import FAULT_BAD_NONCE, alive_word, again, fault, raw_word, until
 
 
 def _snapped(w, n=1):
@@ -125,25 +126,23 @@ def test_a_rejected_newcomer_does_not_displace_the_live_session(w):
     intruder = w.connect(1, Gw(1, w.clock, priv=key(0x99)))
     intruder.hello()
     assert intruder.rest() == b""
-    live.send(gw.snap())
-    assert _snapped(w), "живую сессию сбил посторонний с чужим ключом"
+    assert alive_word(w, live, gw), "живую сессию сбил посторонний с чужим ключом"
     assert w.slots.channel_alive(1)
 
 
 def test_the_second_session_of_a_slot_displaces_the_first(w):
+    """Вытеснение отказа не пишет (как в 4.2.0): у слота живая сессия, «последний отказ» ей не про что."""
     gw = w.usable_slot(1)
     w.listen()
     first, _ = w.session(1)
     gw2 = again(gw)
     second, _ = w.session(1, gw2)
     assert first.closed(), "первая сессия слота осталась жить рядом со второй"
-    assert until(lambda: fault(w, 1) == "displaced"), fault(w, 1)
-    second.send(gw2.snap())
-    assert _snapped(w), "вторая сессия не принимает слов"
+    assert fault(w, 1) is None, fault(w, 1)
+    assert alive_word(w, second, gw2), "вторая сессия не принимает слов"
     opened = [a["slot"] for a in w.trail.of("rider.upd.opened")]
     assert opened == [1, 1], "верхние не услышали открытия второй сессии"
-    assert until(lambda: [a["slot"] for a in w.trail.of("rider.upd.closed")] == [1]), \
-        "верхние не услышали конца вытесненной сессии"
+    assert w.trail.of("rider.upd.closed") == [], "вытесненная сессия дала закрытие, хотя за ней сразу новая"
 
 
 # ── нонс и порядок ───────────────────────────────────────────────────────────
@@ -181,11 +180,11 @@ def test_a_replayed_seq_ends_the_session(w):
     gw = w.usable_slot(1)
     w.listen()
     conn, _ = w.session(1)
-    conn.send(gw.snap())
-    assert _snapped(w)
-    conn.send(raw_word(gw, "snap", words.body("snap"), seq=gw.seq))
+    assert alive_word(w, conn, gw)
+    conn.send(raw_word(gw, "upd_ack", words.body("upd_ack"), seq=gw.seq))
     assert conn.closed()
     assert until(lambda: fault(w, 1) == "replay"), fault(w, 1)
+    assert len(w.trail.of("rider.upd.word")) == 1, "повтор строки дошёл до верхнего модуля"
 
 
 def test_a_line_of_a_past_session_does_not_pass_in_the_next_one(w):
@@ -218,7 +217,9 @@ def test_the_gateway_clock_is_not_checked_and_its_skew_shows_from_two_minutes(w,
     gw = w.usable_slot(1)
     w.listen()
     off_gw = Gw(1, FakeClock(T0 + off), priv=gw.priv)
-    w.session(1, off_gw)
+    conn, _ = w.session(1, off_gw)
+    conn.send(off_gw.snap())                           # расхождение — `ts` снимка против момента приёма (как 4.2.0)
+    assert _snapped(w)
     skew = w.slots.channel(1).clock_skew
     if want is None:
         assert skew is None, f"расхождение меньше двух минут показано: {skew}"
@@ -252,9 +253,59 @@ def test_an_unknown_kind_is_skipped_and_the_session_lives(w):
     w.listen()
     conn, _ = w.session(1)
     conn.send(raw_word(gw, "zz_later", {"x": 1}))
-    conn.send(gw.snap())
-    assert _snapped(w), "сессия не пережила незнакомого вида"
+    assert alive_word(w, conn, gw), "сессия не пережила незнакомого вида"
     assert w.slots.channel_alive(1)
+
+
+def test_a_word_of_the_server_side_from_the_gateway_is_skipped_and_the_session_lives(w):
+    """Шлюз прислал вид, который шлёт только сервер (`role`): пропуск, как незнакомый вид (как в 4.2.0)."""
+    gw = w.usable_slot(1)
+    w.listen()
+    conn, role = w.session(1)
+    conn.send(raw_word(gw, "role", dict(role.body)))
+    assert alive_word(w, conn, gw), "слово чужой стороны сорвало сессию"
+    assert w.trail.of("rider.upd.word")[0]["msg"].kind == "upd_ack"
+
+
+def test_words_in_a_row_are_not_limited_by_rate(w):
+    """Предела частоты слов в сессии нет (как в 4.2.0): сессию держит ключ канала, повтор отсекает `seq`."""
+    gw = w.usable_slot(1)
+    w.listen()
+    conn, _ = w.session(1)
+    for _ in range(50):
+        conn.send(gw.word("upd_ack", words.body("upd_ack")))
+    assert until(lambda: len(w.trail.of("rider.upd.word")) == 50), len(w.trail.of("rider.upd.word"))
+    assert w.slots.channel_alive(1)
+
+
+# ── срок первого слова ───────────────────────────────────────────────────────
+
+def test_no_first_word_in_time_closes_the_connection_with_hello_timeout(w):
+    """Соединение без первого слова закрывается по сроку монотонных часов сборки; до срока — ждёт."""
+    from awgbot.agent.slots.channel.server import FIRST_LINE_S
+    w.usable_slot(1)
+    w.listen()
+    conn = w.connect(1)
+    assert until(conn.end.idle), "слушатель не принял соединение"
+    w.clock.shift(seconds=FIRST_LINE_S - 1)
+    assert not conn.end.closed, "соединение закрыто раньше срока первого слова"
+    w.clock.shift(seconds=2)
+    assert conn.rest() == b"", "соединению без первого слова что-то написано"
+    assert until(lambda: fault(w, 1) == "hello_timeout"), fault(w, 1)
+
+
+def test_a_silent_newcomer_leaves_the_live_session_and_its_fault_alone(w):
+    """Пустое соединение с адреса шлюза при живой сессии: по сроку закрыто, живая сессия цела, отказа нет."""
+    from awgbot.agent.slots.channel.server import FIRST_LINE_S
+    gw = w.usable_slot(1)
+    w.listen()
+    live, _ = w.session(1)
+    silent = w.connect(1)
+    assert until(silent.end.idle), "слушатель не принял соединение"
+    w.clock.shift(seconds=FIRST_LINE_S + 1)
+    assert silent.rest() == b""
+    assert fault(w, 1) is None, fault(w, 1)
+    assert alive_word(w, live, gw), "пустое соединение сбило живую сессию"
 
 
 def test_a_word_with_a_field_out_of_form_is_dropped_and_the_session_lives(w):

@@ -156,6 +156,18 @@ def test_reset_of_a_name_out_of_the_protocol_is_not_there():
         fake(Api).reset("peers")
 
 
+def test_programmed_says_whether_an_outcome_is_given():
+    """Стенд ставит умолчание только незаданной операции: иначе оно встало бы перед ответом теста."""
+    api = fake(Api)
+    assert api.programmed("drop") is False
+    api.answer("drop", 1)
+    assert api.programmed("drop") is True
+    api.reset("drop")
+    assert api.programmed("drop") is False
+    with pytest.raises(AttributeError):
+        api.programmed("peers")
+
+
 # ── вызываемый порт ──────────────────────────────────────────────────────────
 
 def test_a_call_port_answers_in_order_and_keeps_the_last():

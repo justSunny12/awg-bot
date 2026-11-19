@@ -1,67 +1,52 @@
 """Стенд порции «канал конфигурации со шлюзом» (`slots/channel/**`, `jobs.py`) поверх общего стенда области и все
 догадки порции — в одном месте.
 
-Главная догадка — транспорт: как тест подаёт соединение слушателю канала.
+Соединение со слушателем — общий способ стенда области: транспорт канала в памяти (`tests5/slots/_pipe.py`, шов
+`transport` сборки слотов). Настоящий TCP на петле — только тестам самого слушателя и его адресов (`make(tcp=True)`):
+сокет на адресе линка процесс агента открывает сам (`core/net/api.py` шапка, `slots.md` II.8), подставного сокета
+службы хоста у этого слушателя по договору нет.
 
 Что из договора:
 - слушатель канала — долгая задача модуля `slots.channel` (`slots.md` II.9; `kernel.sched.Task`: `run(stop)` в
-  своём потоке от старта до остановки, «задача — владелец своих сокетов»); она в `Built.tasks` сборки слотов;
-- слушающий сокет на адресе линка процесс агента открывает САМ, не через службу хоста: порт выше
-  `core.net.model.PORT_FLOOR`, пространство хоста (`core/net/api.py` шапка, `slots.md` II.8 последняя строка);
-  перечень назначений `core.net.model.Purpose` слушателя канала не называет — подставного сокета службы хоста у
-  этого слушателя по договору нет;
-- слушатель — только на адресах линков, по серверу на адрес; слот — пара «локальный адрес + ключ, которым сошлась
-  подпись» (II.11 п. 15); адрес — серверная сторона /30 линка слота (у стенда — строка слота и `peers.heads`/
-  `peers.live_addrs`, обе из одной подсети); порт — настройка `app.routing.link_channel_port` (`model.CHANNEL_PORT`).
+  своём потоке от старта до остановки); она в `Built.tasks` сборки слотов;
+- слушатель — только на адресах линков, по серверу на адрес; слот узнаётся по паре адресов соединения (адрес
+  сервера и адрес шлюза в /30 линка слота, как в 4.2.0) и по ключу, которым сошлась подпись (II.11 п. 15);
+  порт — настройка `app.routing.link_channel_port` (`model.CHANNEL_PORT`);
+- код отказа на `hello` формы 5.x без нонса или с нонсом не по форме — `nonce` (`model.Fault`).
 
 Догадки (правятся здесь на стыке):
-1. **Транспорт — настоящие TCP-сокеты на петле.** Подсети линков стенд берёт из 127.0.0.0/8: слот `n` —
-   `127.0.0.{4(n-1)}/30` (сервер — `.1`, `.5`, …; шлюз — `.2`, `.6`, …); так же их видят строка слота, настройка
-   `app.routing.link_cidrs`, `peers.heads` и `link.slot_side` подставного шлюза. Порт канала — свободный порт ядра на
-   момент сборки стенда (фиксированный номер ловил бы соседний прогон `-n 4`). Задачу `slots.channel` тест сам
-   запускает в потоке (`w.listen()`), шлюз подключается к адресу сервера линка своего слота (`w.connect(n)`) — сеть
-   обвязки (`tests5/conftest.py`) петлю пропускает. Слоты с номером ≥ 2 требуют адреса 127.0.0.5 и т. п.: на Linux
-   (стенд ВМ) вся 127.0.0.0/8 — петля, на macOS — только 127.0.0.1, там такие тесты пропускаются (`need_loop`).
-   Подменить подсеть одного слота адресом, которого на машине нет (192.0.2.0/30), — `cidrs={2: …}`.
-2. **Готовность слушателя** — факт «на адресе:порте стоит слушающий сокет»: на Linux — по `/proc/net/tcp`
-   (состояние LISTEN), иначе — пробой `bind` с `SO_REUSEADDR` (занято — слушает; на macOS привязанный и ещё не
-   слушающий сокет тоже «занято» — это мгновение между `bind` и `listen` слушателя). Пробного соединения нет: пустое
-   соединение до `hello` — сам по себе случай договора (отказ сессии), он не должен портить проверяемое.
-3. **Живость линка** — один пир ядра на интерфейсе линка (`peers.show`), ключ — открытый ключ шлюзовой стороны;
-   «свежее» рукопожатие — сейчас, «давнее» — час назад (порог договор не называет; крайние значения).
-4. Код отказа сессии на `hello` формы 5.x без нонса или с нонсом не по форме — `FAULT_BAD_NONCE` (`"nonce"`
-   перечня `ChannelFault`; договор называет код, но не случай).
-5. Такты, действующие над хостом (`link.slot_put`, `route.lanmap_put`), — `acts = "host"` (`HOST_ACTS`): правило
-   ядра (`kernel/sched.py` шапка), договор слотов значение `acts` не называет.
+1. Подсети линков стенда — из 127.0.0.0/8: слот `n` — `127.0.0.{4(n-1)}/30` (сервер — `.1`, `.5`, …; шлюз — `.2`,
+   `.6`, …); так их видят строка слота (настройка `app.routing.link_cidrs`), `peers.heads` и `link.slot_side`. У
+   транспорта в памяти адреса — только имена; у TCP шлюз подключается с адреса шлюзовой стороны своего слота
+   (привязка исходящего адреса): на macOS петля — только 127.0.0.1, такие тесты там пропускаются (`need_loop`), на
+   Linux (стенд ВМ) идут. Порт канала TCP — свободный порт ядра на момент сборки стенда.
+2. Готовность TCP-слушателя — факт «на адресе:порте стоит слушающий сокет»: на Linux — по `/proc/net/tcp`
+   (состояние LISTEN), иначе — пробой `bind` с `SO_REUSEADDR`. Пробного соединения нет.
+3. Живость линка — один пир ядра на интерфейсе линка (`w.live`), «давнее» рукопожатие — час назад.
+4. Такты, действующие над хостом, — `acts = "host"` (`HOST_ACTS`): правило ядра (`kernel/sched.py` шапка).
 """
 from __future__ import annotations
 
 import errno
 import socket
-import threading
 import time
 from datetime import timedelta
 from pathlib import Path
-from typing import Any, Callable, Mapping, TypeVar
-from unittest import mock
+from typing import Any, Mapping
 
 import pytest
 
-from awgbot.agent.kernel.sched import TASK_STOP_S
-from awgbot.agent.peers.model import Live
-from awgbot.agent.wire import envelope, keys
-from awgbot.agent.wire.gwchan import kinds
-from awgbot.proto.types import Bytes, Moment, Net4, WgKey
-from tests5.slots import _make as area
-from tests5.slots._make import Gw, Slots, moment, sides
-
-T = TypeVar("T")
+from tests5.slots import _pipe
+from tests5.slots._gw import Gw, again, raw_word
+from tests5.slots._make import Slots
+from tests5.slots._pipe import WAIT_S, GwConn
 
 TASK = "slots.channel"
 FAULT_BAD_NONCE = "nonce"
 HOST_ACTS = frozenset({"slots.links", "slots.lanmap"})
-WAIT_S = 10.0                       # потолок ожидания факта; тест кончается на факте, а не на сроке
 STALE = timedelta(hours=1)          # «давнее» рукопожатие линка
+Listener = _pipe.Runner
+until = _pipe.wait
 
 
 # ── адреса и порты петли ─────────────────────────────────────────────────────
@@ -107,7 +92,7 @@ def _proc_listening(addr: str, port: int) -> bool | None:
 
 
 def listening(addr: str, port: int) -> bool:
-    """На `addr:port` стоит слушающий сокет (догадка 2)."""
+    """На `addr:port` стоит слушающий TCP-сокет (догадка 2)."""
     seen = _proc_listening(addr, port)
     if seen is not None:
         return seen
@@ -136,32 +121,19 @@ def listen_addrs(port: int) -> set[str] | None:
     return out
 
 
-def until(cond: Callable[[], T], timeout: float = WAIT_S) -> T:
-    """Значение `cond()`, как только оно истинно (сервер разбирает слово в своём потоке); не дождались — последнее."""
-    end = time.monotonic() + timeout
-    value = cond()
-    while not value and time.monotonic() < end:
-        time.sleep(0.01)
-        value = cond()
-    return value
+# ── TCP-соединение подставного шлюза ─────────────────────────────────────────
 
+class TcpEnd:
+    """Байты TCP-соединения шлюза (тот же вид, что `_pipe.End`, кроме `read`); `source` — исходящий адрес."""
 
-# ── соединение подставного шлюза ─────────────────────────────────────────────
-
-class Conn:
-    """TCP-соединение подставного шлюза со слушателем слотов: строки GL1 собирает и проверяет `Gw` (настоящий
-    провод), здесь — только байты."""
-
-    def __init__(self, gw: Gw, addr: str, port: int) -> None:
-        self.gw = gw
-        self.sock = socket.create_connection((addr, port), timeout=WAIT_S)
+    def __init__(self, addr: str, port: int, source: str | None = None) -> None:
+        self.sock = socket.create_connection((addr, port), timeout=WAIT_S,
+                                             source_address=None if source is None else (source, 0))
         self.buf = b""
-        self.got: list[kinds.Message] = []        # все слова сервера, разобранные `Gw.take`, по порядку
-        self.received = 0                         # байт от сервера
-        self.sent = 0                             # байт серверу
+        self.sent = 0
+        self.received = 0
 
     def send(self, line: bytes) -> bool:
-        """`False` — сервер уже закрыл соединение."""
         try:
             self.sock.sendall(line)
         except OSError:
@@ -185,47 +157,12 @@ class Conn:
                 chunk = b""
             if not chunk:
                 rest, self.buf = self.buf, b""
+                self.received += len(rest)
                 return rest
-            self.received += len(chunk)
             self.buf += chunk
         head, _, self.buf = self.buf.partition(b"\n")
+        self.received += len(head) + 1
         return head + b"\n"
-
-    def take(self, kind: str | None = None, timeout: float = WAIT_S) -> kinds.Message:
-        """Следующее слово сервера (`kind` — первое слово этого вида; прочие — в `got`). Сервер закрыл — ошибка."""
-        end = time.monotonic() + timeout
-        while True:
-            raw = self.line(max(0.0, end - time.monotonic()))
-            if not raw:
-                raise AssertionError(f"сервер закрыл соединение, не прислав {kind or 'слова'}; было: "
-                                     f"{[m.kind for m in self.got]}")
-            msg = self.gw.take(raw)
-            self.got.append(msg)
-            if kind is None or msg.kind == kind:
-                return msg
-
-    def hello(self, line: bytes | None = None) -> None:
-        self.send(self.gw.hello() if line is None else line)
-
-    def open(self, **fields: Any) -> kinds.Message:
-        """Обычная сессия: `hello` своей линии и первое слово сервера (`role`)."""
-        self.send(self.gw.hello(**fields))
-        return self.take()
-
-    def rest(self, timeout: float = WAIT_S) -> bytes:
-        """Всё, что сервер прислал до закрытия соединения (не закрыл за срок — `AssertionError`)."""
-        out = b""
-        while True:
-            raw = self.line(timeout)
-            if not raw:
-                return out
-            out += raw
-
-    def closed(self, timeout: float = WAIT_S) -> bool:
-        """Сервер закрыл соединение (слова до закрытия разобраны в `got`)."""
-        for raw in self.rest(timeout).splitlines(keepends=True):
-            self.got.append(self.gw.take(raw))
-        return True
 
     def close(self) -> None:
         try:
@@ -234,132 +171,72 @@ class Conn:
             pass
 
 
-def again(gw: Gw, **kw: Any) -> Gw:
-    """Тот же шлюз для новой сессии (тот же ключ, новый счёт `seq` и нонсы)."""
-    fresh = Gw(gw.slot, gw.clock, priv=kw.pop("priv", gw.priv), agent=kw.pop("agent", gw.agent),
-               line=kw.pop("line", gw.line), host=gw.host)
-    return fresh
+class Conn(GwConn):
+    """TCP-соединение подставного шлюза со словами провода (тот же вид, что `_pipe.GwConn`)."""
 
-
-def raw_word(gw: Gw, kind: str, body: Mapping[str, Any] | None = None, *, seq: int | None = None,
-             nonce: bytes | None = None, key: bytes | None = None) -> bytes:
-    """Слово шлюза мимо словаря (порча формы, чужой вид, повтор `seq`, чужой нонс) — подписано как есть."""
-    return envelope.pack(key or gw.key, kind, dict(body or {}), now=gw.clock.now().timestamp(),
-                         seq=gw._seq() if seq is None else seq,
-                         nonce=gw.server_nonce if nonce is None else nonce)
-
-
-# ── слушатель ────────────────────────────────────────────────────────────────
-
-class Listener:
-    """Долгая задача `slots.channel`, запущенная тестом в своём потоке (как её запускает ядро)."""
-
-    def __init__(self, task: Any) -> None:
-        self.task = task
-        self.stop = threading.Event()
-        self.error: BaseException | None = None
-        self.thread = threading.Thread(target=self._body, name=task.name, daemon=True)
-        self.thread.start()
-
-    def _body(self) -> None:
-        try:
-            self.task.run(self.stop)
-        except BaseException as e:            # noqa: BLE001 — сбой задачи — провал теста на остановке
-            self.error = e
-
-    def halt(self, timeout: float = TASK_STOP_S) -> bool:
-        """Остановка процесса: `stop` и ожидание не дольше `TASK_STOP_S`; ответ — задача вышла."""
-        self.stop.set()
-        self.thread.join(timeout)
-        return not self.thread.is_alive()
+    def __init__(self, gw: Gw, addr: str, port: int, *, source: str | None = None) -> None:
+        super().__init__(gw, TcpEnd(addr, port, source))
 
 
 # ── стенд ────────────────────────────────────────────────────────────────────
 
 class Chan(Slots):
-    """Общий стенд слотов, у которого линки — на петле, а слушатель канала запускает тест.
-
-    `cidrs` — подсеть линка слота сверх правила `loop_cidr` (`{2: "192.0.2.0/30"}` — адреса нет на машине)."""
+    """Общий стенд слотов с линками на петле; `tcp=True` — слушатель на настоящих TCP-сокетах (тесты слушателя и
+    адресов), иначе — транспорт в памяти. `cidrs` — подсеть линка слота сверх правила `loop_cidr`
+    (`{2: "192.0.2.0/30"}` — адреса нет на машине)."""
 
     def __init__(self, tmp_path: str | Path, *, settings: dict[str, object] | None = None, foreign: bool = False,
-                 cidrs: Mapping[int, str] | None = None) -> None:
+                 cidrs: Mapping[int, str] | None = None, tcp: bool = False) -> None:
+        self.tcp = tcp
         self.cidrs = dict(cidrs or {})
-        self.port = free_port()
-        self.listeners: list[Listener] = []
-        self.conns: list[Conn] = []
-        base = {"app.routing.link_cidrs": [self.cidr(n) for n in range(1, 16)],
-                "app.routing.link_channel_port": self.port}
+        base: dict[str, object] = {"app.routing.link_cidrs": [self.cidr(n) for n in range(1, 16)]}
+        if tcp:
+            base["app.routing.link_channel_port"] = free_port()
         Path(tmp_path).mkdir(parents=True, exist_ok=True)
         super().__init__(tmp_path, settings={**base, **(settings or {})}, foreign=foreign)
+        if not tcp:
+            for n, cidr in self.cidrs.items():          # адрес, которого нет на машине, — не поднят и в памяти
+                if not loop_ok(cidr.split("/")[0]):
+                    self.pipe.down(self.srv_side_of(cidr))
 
-    # ── линки на петле ───────────────────────────────────────────────────────
+    @staticmethod
+    def srv_side_of(cidr: str) -> str:
+        from tests5.slots._gw import sides
+        return sides(cidr)[0]
+
     def cidr(self, n: int) -> str:
         return self.cidrs.get(n, loop_cidr(n))
 
-    def _link_of(self, n: int) -> tuple[str, int, str]:
-        name, port, _ = _area_link_of(n)
-        return name, port, self.cidr(n)
-
-    def _row(self, n: int, device: Any, **kw: Any) -> Gw:          # type: ignore[override]
-        with mock.patch.object(area, "link_of", self._link_of):
-            return super()._row(n, device, **kw)
+    def transport(self) -> Any:
+        return None if self.tcp else self.pipe
 
     def server_addr(self, n: int) -> str:
-        return sides(self.cidr(n))[0]
+        return self.srv_side(n)
 
     def gw_addr(self, n: int) -> str:
-        return sides(self.cidr(n))[1]
+        return self.gw_side(n)
 
-    def live(self, n: int, *, age: timedelta = timedelta(0), rx: int = 0, tx: int = 0) -> None:
-        """Пир линка слота `n` со слов ядра (догадка 3): рукопожатие `age` назад, счётчики."""
-        gw = self.gws[n]
-        link = area.link_name(n)
-        shake = Moment(moment(self.clock.now() - age))
-        self.low.live[link] = [Live(pub=WgKey(keys.pubkey_of(gw.priv)), endpoint=None,
-                                    allowed=(Net4(f"{self.gw_addr(n)}/32"),), handshake=shake,
-                                    rx=Bytes(rx), tx=Bytes(tx))]
+    def is_listening(self, n: int) -> bool:
+        addr = self.server_addr(n)
+        return listening(addr, self.port) if self.tcp else self.pipe.listening(addr, self.port)
 
-    # ── слушатель и соединения ───────────────────────────────────────────────
-    @property
-    def built(self) -> Any:
-        return self.layers["slots"].built
+    def _listening(self, addr: str, run: _pipe.Runner) -> bool:
+        if not self.tcp:
+            return super()._listening(addr, run)
+        return bool(until(lambda: listening(addr, self.port) or run.error is not None)) and run.error is None
 
-    def task(self) -> Any:
-        found = [t for t in self.built.tasks if t.name == TASK]
-        assert len(found) == 1, f"долгой задачи {TASK} нет в Built.tasks: {[t.name for t in self.built.tasks]}"
-        return found[0]
-
-    def listen(self, *slots: int) -> Listener:
-        """Запустить слушатель и дождаться сокетов на адресах линков `slots` (по умолчанию — всех слотов)."""
-        lst = Listener(self.task())
-        self.listeners.append(lst)
-        for n in slots or tuple(self.gws):
-            addr = self.server_addr(n)
-            assert until(lambda: listening(addr, self.port) or lst.error is not None), \
-                f"слушатель канала не встал на {addr}:{self.port}"
-            assert lst.error is None, f"задача {TASK} упала: {lst.error!r}"
-        return lst
-
-    def connect(self, n: int, gw: Gw | None = None, *, addr: str | None = None) -> Conn:
-        conn = Conn(gw or self.gws[n], addr or self.server_addr(n), self.port)
-        self.conns.append(conn)
+    def connect(self, n: int, gw: Gw | None = None, *, local: str | None = None, peer: str | None = None,
+                addr: str | None = None) -> GwConn:
+        """Соединение шлюза `gw` (по умолчанию — шлюза слота) с адреса шлюзовой стороны его слота на адрес сервера
+        линка слота `n`; TCP — с привязкой исходящего адреса (нет его на машине — пропуск теста)."""
+        if not self.tcp:
+            return super().connect(n, gw, local=local or addr, peer=peer)
+        gw = gw or self.gws[n]
+        source = peer or self.gw_addr(gw.slot)
+        need_loop(source)
+        conn = Conn(gw, local or addr or self.server_addr(n), self.port, source=source)
+        self.__dict__.setdefault("_conns", []).append(conn)
         return conn
-
-    def session(self, n: int, gw: Gw | None = None) -> tuple[Conn, kinds.Message]:
-        """Открытая сессия слота `n`: соединение и первое слово сервера; сервер успел пометить канал живым."""
-        conn = self.connect(n, gw)
-        first = conn.open()
-        assert until(lambda: self.slots.channel_alive(n)), "сессия открыта, а канал слота не живой"
-        return conn, first
-
-    def close(self) -> None:
-        for conn in self.conns:
-            conn.close()
-        for lst in self.listeners:
-            lst.halt()
-
-
-_area_link_of = area.link_of
 
 
 def fault(w: Chan, n: int) -> str | None:
@@ -372,6 +249,24 @@ def events(w: Chan, kind: str) -> list[Any]:
     return w.events("slots").of(kind)
 
 
-__all__ = ["Chan", "Conn", "FAULT_BAD_NONCE", "HOST_ACTS", "Listener", "STALE", "TASK", "WAIT_S", "again",
-           "events", "fault", "free_port", "listen_addrs", "listening", "loop_cidr", "loop_ok", "need_loop",
-           "raw_word", "until"]
+def fields(e: Any) -> dict[str, Any]:
+    """Поля события, ссылка на слот (запись `{id, name}` вида `slot` каталога) — номером."""
+    out = dict(e.fields)
+    if isinstance(out.get("slot"), dict):
+        out["slot"] = out["slot"]["id"]
+    return out
+
+
+def alive_word(w: Chan, conn: GwConn, gw: Gw) -> bool:
+    """Сессия принимает слова: слово семейства `upd` от шлюза дошло до верхнего модуля (`Rider.word`) — признак
+    живой сессии одного канала, без чужих частей модуля."""
+    from tests5.wire.gwchan import _make as words
+    before = len(w.trail.of("rider.upd.word"))
+    if not conn.send(gw.word("upd_ack", words.body("upd_ack"))):
+        return False
+    return bool(until(lambda: len(w.trail.of("rider.upd.word")) > before))
+
+
+__all__ = ["Chan", "Conn", "FAULT_BAD_NONCE", "HOST_ACTS", "Listener", "STALE", "TASK", "TcpEnd", "WAIT_S",
+           "again", "alive_word", "events", "fault", "fields", "free_port", "listen_addrs", "listening", "loop_cidr", "loop_ok",
+           "need_loop", "raw_word", "until"]

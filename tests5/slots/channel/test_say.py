@@ -76,6 +76,19 @@ def test_a_body_out_of_form_is_invalid(w):
     assert conn.take("upd").body["id"] == words.UPD_ID, "слово не по форме ушло шлюзу"
 
 
+def test_the_form_is_checked_before_the_session(w):
+    """Вид и тело сверяются раньше вопроса «на связи ли»: слово не по форме отказывает и без сессии."""
+    w.usable_slot(1)
+    body = words.body("upd")
+    body.pop("id")
+    with pytest.raises(ApiError) as e:
+        w.slots.say(1, "upd", body)
+    assert e.value.name == "invalid"
+    with pytest.raises(ApiError) as e:
+        w.slots.say(1, "role", {})
+    assert e.value.name == "invalid"
+
+
 def test_a_u42_word_is_carried_to_the_gateway(make):
     w = make(foreign=True)
     w.usable_slot(1)
