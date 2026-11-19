@@ -1,7 +1,8 @@
 """_label.py — метка копии (`state/backup-meta.json` внутри архива) и опись шлюзов в ней.
 
-Метка лежит ВНУТРИ архива: имя файла переименуют, а роль, момент, выпуск, линию базы и шаг схемы её
-базы восстановление читает отсюда. Опись шлюзов — что сервер знает о каждом слоте на момент копии, в
+Метка лежит ВНУТРИ архива: имя файла переименуют, а роль, момент, выпуск, линию базы, шаг схемы её
+базы и чей это сервер (номера Telegram администратора на момент копии — сверка «своя ли копия» из чата)
+восстановление читает отсюда. Опись шлюзов — что сервер знает о каждом слоте на момент копии, в
 том числе о шлюзе не на связи (`seen`, `keep_at` говорят, насколько свежо): по ней план восстановления
 сопоставляет копию с текущими слотами. Ключи линка — открытые ключи пиров из конфигов, которые легли в
 ту же копию (сторона сервера — пир шлюза, выданная шлюзовая сторона — пир сервера); ключи устройства
@@ -91,6 +92,22 @@ def gateways(ctx: Ctx, slots: Sequence[Slot], files: Mapping[str, bytes], devs: 
     return out
 
 
+def admins(ctx: Ctx) -> tuple[str, ...]:
+    """Чей это сервер: номера Telegram администратора (`identity.admin()`, привязки поставщика `telegram`);
+    администратора нет — пусто. В метке — при снятии; при осмотре — здешние, тем же чтением."""
+    admin = ctx.identity.admin()
+    return tuple(str(b.subject) for b in admin.bindings if b.provider == "telegram") if admin is not None else ()
+
+
+def label_admins(label: Mapping[str, Any]) -> tuple[str, ...] | None:
+    """Номера Telegram администратора из метки копии; нет поля или пусто — `None`: сверять не по чему."""
+    got = label.get("admins")
+    if not isinstance(got, list):
+        return None
+    out = tuple(str(x) for x in got if isinstance(x, (str, int)) and not isinstance(x, bool))
+    return out or None
+
+
 def build(ctx: Ctx, slots: Sequence[Slot], files: Mapping[str, bytes], raw_db: bytes | None, devs: Devices,
           line: str) -> Rec:
     """Метка копии. Шаг и редакция схемы, линия базы (`line`) — того снимка, что лёг в копию; снимка нет —
@@ -101,7 +118,7 @@ def build(ctx: Ctx, slots: Sequence[Slot], files: Mapping[str, bytes], raw_db: b
     inst = ctx.updates.installed()
     label: Rec = {"schema": SCHEMA, "role": ROLE, "created_at": ctx.clock.moment(), "hostname": socket.gethostname(),
                   "version": VERSION, "awg_gen": int(inst.generation), "digest": str(inst.digest),
-                  "db_line": line, "db_step": step, "db_rev": rev,
+                  "db_line": line, "db_step": step, "db_rev": rev, "admins": list(admins(ctx)),
                   "gateways": gateways(ctx, slots, files, devs)}
     if raw_db is None:
         label["partial"] = True
@@ -119,5 +136,5 @@ def read(plain: bytes) -> Rec | None:
     return meta if isinstance(meta, dict) else None
 
 
-__all__ = ["Devices", "NAME", "ROLE", "SCHEMA", "build", "gateways", "head", "link_pubs", "peer_pub",
-           "read"]
+__all__ = ["Devices", "NAME", "ROLE", "SCHEMA", "admins", "build", "gateways", "head", "label_admins", "link_pubs",
+           "peer_pub", "read"]

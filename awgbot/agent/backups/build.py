@@ -17,7 +17,8 @@
   `export`, `restore`);
 - `hold`, `pair` — места своих портов: берутся при вызове (осмотр, запуск, снятие копии, сверка отпечатков),
   конструктор их не трогает;
-- `identity` — `admin` (привязки Telegram администратора: «своя ли копия» из чата); `mail` — `box`, `send`;
+- `identity` — `admin` (привязки Telegram администратора: при снятии — в метку копии «чей это сервер», при
+  осмотре — здешние для сверки «своя ли копия» из чата); `mail` — `box`, `send`;
   `telegram` — `ui_export`, `ui_put`, `adapter`; `slots` — `list`, `get`, `link`, `bot`, `keep_block`,
   `channel`, `channel_ports`, `joins`, `rekey_state`; `peers` — `ifaces`; `updates` — `installed`, `install`;
   `blocks` — `merge`; `traffic`, `subscription` — `recheck`;

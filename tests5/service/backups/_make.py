@@ -8,15 +8,17 @@
 `backups.restore_done`; действия «после доставки» `backups.delivered`, `backups.refused`,
 `backups.missed_told`.
 
-Догадки (сверить с `build.py` на стыке — правится здесь):
-- `backups/build.py::build(base, *, host, hold, pair, identity, mail, telegram, slots, peers, updates, blocks,
-  traffic, subscription, configs)`: строка сборки роли называет всё, кроме `configs`; `configs` добавлен по
-  нужде «адрес сервера» (`configs.server_host()` — отпечаток копии по изменению);
-- сторона хоста — `backups/_host/core.py::Core(host_client)`;
-- каталог копий — `<каталог данных>/backups`, маркеры итога восстановления — `<каталог данных>/restore-done`,
-  `restore-failed`; каталог данных берётся из `awgbot.common.config` (`DATA_DIR`, `BACKUP_DIR`) — стенд
-  подменяет их временным каталогом теста (иначе копии легли бы в каталог данных дерева);
-- маркеры итога восстановления — JSON полей `RestoreReport` / `RestoreFailed` (`dataclasses.asdict`);
+Сборка — по докстроке `backups/build.py` (договор сборки): аргументы строки сборки роли и `configs`, `words`,
+`data`, `copies`, `conf_root`, `monotonic`:
+- сторона хоста — `backups/_host/core.py::Core(host_client)` над подставной службой хоста;
+- каталог данных агента и каталог копий — аргументами сборки (`data` — временный каталог теста, `copies` —
+  `backups/` в нём); каталог частей (`conf_root`) — пустой временный: файлов настроек агента в копии нет;
+- слова письма с копией — подставной поставщик по протоколу `backups/_words.py::Words`;
+- монотонные часы ограничителей копии через шлюз — часы стенда;
+- маркеры итога восстановления — `<каталог данных>/restore-done.json`, `restore-failed.json`: JSON полей
+  `RestoreReport` / `RestoreFailed` (`dataclasses.asdict`);
+- соседи отвечают на всё, что тело зовёт по их договорам (у слотов — ещё `get`, `link`, `bot`, `channel`,
+  `channel_ports`, `rekey_state`: отпечатки копии по изменению и подпись копии);
 - выпуск в метке копии — `proto.release.VERSION`; дерево ветки несёт внутреннюю отметку 4.9.0 (ниже своей
   линии 5.0.0), поэтому стенд ставит выпуск 5.0.0 — на месте имени в `awgbot.proto.release` и в уже
   загруженных модулях пакета `backups`, взявших его импортом (`release_as`);
@@ -38,6 +40,8 @@ from typing import Any, cast
 import pytest
 
 from awgbot.agent.backups import api as backups_api
+from awgbot.agent.backups import build as backups_build
+from awgbot.agent.backups import serves as backups_serves
 from awgbot.agent.backups.model import Held
 from awgbot.agent.blocks import api as blocks_api
 from awgbot.agent.channels.telegram import api as telegram_api
@@ -50,13 +54,14 @@ from awgbot.agent.notify.mail.model import Box
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.peers.model import Iface
 from awgbot.agent.slots import api as slots_api
+from awgbot.agent.slots.model import I1, Bot, Channel, ChannelPorts, KeepBlock, Link, Rekey, Slot
 from awgbot.agent.subscription import api as subscription_api
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.updates import api as updates_api
 from awgbot.agent.updates.model import Install, Installed
 from awgbot.proto.errors import ApiError
-from awgbot.proto.types import Fd, IfName, Moment, Net4
-from tests5.kit import FakeHost, Stand, T0, bound, fake, stand
+from awgbot.proto.types import Addr4, Fd, IfName, Moment, Net4
+from tests5.kit import FakeClock, FakeHost, Stand, T0, bound, fake, stand
 
 RELEASE = "5.0.0"                                 # выпуск стенда: своя линия
 PHRASE = "DUMMY-phrase-of-copies"                 # ключевая фраза-заглушка (не короче 8 знаков)
@@ -105,11 +110,30 @@ def export_tar() -> bytes:
     return out.getvalue()
 
 
+def plain_tar(files: dict[str, bytes]) -> bytes:
+    """Открытый архив `tar.gz` с этими файлами."""
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w:gz") as tar:
+        for name, body in files.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(body)
+            tar.addfile(info, io.BytesIO(body))
+    return out.getvalue()
+
+
+def sealed(inner: bytes, phrase: str) -> bytes:
+    """Байты, зашифрованные фразой в формате файла копии (`backups/_crypto.py`: его же разбирает сценарий
+    восстановления на любом хосте) — «расшифровывается, а что внутри — решает осмотр»."""
+    from awgbot.agent.backups import _crypto
+    return _crypto.encrypt(inner, phrase)
+
+
 # ── выпуск стенда ────────────────────────────────────────────────────────────
 
 def release_as(monkeypatch: pytest.MonkeyPatch, version: str) -> None:
     """Выпуск этой поставки — `version`: в `awgbot.proto.release` и в загруженных модулях пакета `backups`,
-    которые взяли `VERSION` импортом."""
+    которые взяли `VERSION` импортом. Модули тела загружены импортом этого файла — до первой подмены: модуль,
+    впервые загруженный посреди теста с подменённым выпуском, держал бы чужой выпуск во всех следующих."""
     import awgbot.proto.release as release
     old = release.VERSION
     monkeypatch.setattr(release, "VERSION", version)
@@ -121,15 +145,43 @@ def release_as(monkeypatch: pytest.MonkeyPatch, version: str) -> None:
                 monkeypatch.setattr(mod, attr, version)
 
 
-def data_root(monkeypatch: pytest.MonkeyPatch, root: Path) -> Path:
-    """Каталог данных агента — временный каталог теста."""
-    from awgbot.common import config
+def kernel_line(st: Stand, line: str) -> None:
+    """Линия базы (`db_line` таблицы ядра) — факт ядра о базе: та же линия у копии и сервера — «тот же сервер
+    или его продолжение». Стенд ставит её сам, как ядро при создании базы; у каждого сервера стенда — своя."""
+    from awgbot.agent.kernel import state
+    with st.kernel.tx(immediate=True, owner="kernel"):
+        state.put(st.kernel.conn(), "db_line", line)
+
+
+def data_root(root: Path) -> Path:
+    """Каталог данных агента — временный каталог теста (сборке он уходит аргументом `data`)."""
     root.mkdir(parents=True, exist_ok=True)
-    (root / "backups").mkdir(exist_ok=True)
-    monkeypatch.setenv("AWG_BOT_DATA_DIR", str(root))
-    monkeypatch.setattr(config, "DATA_DIR", root)
-    monkeypatch.setattr(config, "BACKUP_DIR", root / "backups")
     return root
+
+
+# ── слоты ────────────────────────────────────────────────────────────────────
+
+def slot(n: int, *, device: int | None = None, name: str = "", label: str = "") -> Slot:
+    """Строка слота `n`: устройство слота — `100 + n`, линк — `awglink<n>`."""
+    return Slot(id=n, device=device if device is not None else 100 + n, name=name or f"Gw{n}",  # type: ignore[arg-type]
+                label=label, link=IfName(f"awglink{n}"), preferred=n == 1, lan_mode=False, lan_subnets=[],
+                replacing=False, usable=True, created_at=at(T0))
+
+
+def channel(n: int, *, online: bool = False, seen_at: Moment | None = None, no_bot: bool = False) -> Channel:
+    return Channel(slot=n, online=online, link_fresh=None, since=None, seen_at=seen_at, ever=seen_at is not None,
+                   has_snap=False, snapshot_at=None, version=RELEASE, awg_generation=2, outdated=False, other=None,
+                   clock_skew=None, egress_ok=None, lan_addr=None, bot=None, no_bot=no_bot, bot_removable=False,
+                   attn=None, srv_ep=None, fault=None)
+
+
+def link(n: int, *, stage: str = "", key_print: str = "", busy: bool = False) -> Link:
+    """Линк слота; `stage`/`key_print` — смена ключей (`switched` с отпечатком — новая пара встала)."""
+    rekey = Rekey(stage=stage, since=None, print=key_print, auto="", busy=busy)  # type: ignore[arg-type]
+    return Link(slot=n, iface=IfName(f"awglink{n}"), port=7000 + n, cidr=Net4(f"198.51.100.{4 * n}/30"),
+                server_addr=Addr4(f"198.51.100.{4 * n + 1}"), gateway_addr=Addr4(f"198.51.100.{4 * n + 2}"),
+                ok=None, handshake_at=None, ext_ip=None, port_live=None, ping=None, ping_failed=False, rekey=rekey,
+                i1=I1(state="set", tries=0, next_at=None))
 
 
 # ── соседи ───────────────────────────────────────────────────────────────────
@@ -150,6 +202,7 @@ class World:
         self.mail_ok = True
         self.adapter_on = True
         self.ui_ok = True
+        self.ui_got: bytes | None = None
         self.slots: list[Any] = []
         self.joins: list[Any] = []
         self.server_host = "vpn.example.org"
@@ -157,6 +210,12 @@ class World:
         self.install_busy = False
         self.fleet_running = False
         self.closed: list[str] = []
+        self.generation = 2
+        self.chport: int | None = 7443
+        self.channels: dict[int, Channel] = {}
+        self.links: dict[int, Link] = {}
+        self.bots: dict[int, Bot] = {}
+        self.keeps: dict[int, KeepBlock] = {}
         self.held: Held | None = None
         self.pair_link: IfName | None = None
         self.invite_live = False
@@ -166,22 +225,31 @@ class World:
         self.identity.answer_with("admin", lambda: self.admin)
         self.mail = fake(mail_api.Api)
         self.mail.answer_with("box", lambda: self.box)
-        self.mail.answer_with("send", lambda **kw: self.mail_ok)
+        self.mail.answer_with("send", self._send)
         self.telegram = fake(telegram_api.Api)
         self.telegram.answer_with("adapter", lambda: Adapter(on=self.adapter_on, number=7000000001 if self.adapter_on
                                                              else 0))
         self.telegram.answer_with("ui_export", self._ui_export)
-        self.telegram.answer_with("ui_put", lambda scope, part: UiPart(scope=scope, print="DUMMYPRINT"))
+        self.telegram.answer_with("ui_put", self._ui_put)
         self.slots_api = fake(slots_api.Api)
         self.slots_api.answer_with("list", lambda: list(self.slots))
         self.slots_api.answer_with("joins", lambda: list(self.joins))
-        self.slots_api.answer_with("keep_block", lambda slot: None)
+        self.slots_api.answer_with("keep_block", lambda slot: self.keeps.get(self._slot(slot).id))
+        self.slots_api.answer_with("get", self._slot)
+        self.slots_api.answer_with("channel", lambda slot: self.channels.get(self._slot(slot).id) or channel(slot))
+        self.slots_api.answer_with("link", lambda slot: self.links.get(self._slot(slot).id) or link(slot))
+        self.slots_api.answer_with("rekey_state",
+                                   lambda slot: (self.links.get(self._slot(slot).id) or link(slot)).rekey)
+        self.slots_api.answer_with("bot", lambda slot: self.bots.get(slot) or Bot(slot=slot, token=False, off=False,
+                                                                                 identity=None))
+        self.slots_api.answer_with("channel_ports", lambda: ChannelPorts(port=self.chport, extra=[]))
         self.peers = fake(peers_api.Api)
         self.peers.answer_with("ifaces", lambda: [Iface(name=MAIN, role="main", subnet=Net4("192.0.2.0/24"),
                                                         port=None, declared=None)])
         self.updates = fake(updates_api.Api)
-        self.updates.answer_with("installed", lambda: Installed(version=self.installed, digest="",  # type: ignore[arg-type]
-                                                                release_build=True, generation=2))
+        self.updates.answer_with("installed", lambda: Installed(version=self.installed, digest="",
+                                                                release_build=True,
+                                                                generation=self.generation))
         self.updates.answer_with("install", lambda: Install(busy=self.install_busy, guard=False))
         self.updates.answer_with("running", lambda: self.fleet_running)
         self.blocks = fake(blocks_api.Api)
@@ -203,6 +271,25 @@ class World:
         self.host = FakeHost()
         self.host.answer_with("files.export", lambda **kw: fd_of(export_tar(), self.tmp / "export", "tar"))
         self.host.answer("update.restore", None)
+        from awgbot.agent.backups import _words
+        self.words = fake(_words.Words)
+        self.words.answer("copy_letter", ("DUMMY subject", "DUMMY body"))
+
+    def _slot(self, slot: int) -> Slot:
+        got = next((s for s in self.slots if s.id == slot), None)
+        if got is None:
+            raise ApiError("failed", {"why": "no_slot"})
+        return got
+
+    def _send(self, **kw: Any) -> bool:
+        if not self.mail_ok:
+            raise ApiError("failed", {"why": "send", "check": "unreachable", "detail": "DUMMY"})
+        return True
+
+    def _ui_put(self, scope: str, part: Fd) -> UiPart:
+        """Принявший закрывает дескриптор сам (договор `ui_put`)."""
+        self.ui_got = read_fd(part)
+        return UiPart(scope=scope, print="DUMMYPRINT")       # type: ignore[arg-type]
 
     def _ui_export(self, scope: str) -> Fd:
         if not self.ui_ok:
@@ -214,29 +301,38 @@ class World:
                        smtp_host="smtp.example.org", smtp_port=465)
 
 
+def rider(b: "Bk") -> Any:
+    """Исполнение порта слотов `Rider` семейства `restore` над исполнителем стенда."""
+    return backups_serves.Rider(b.api)
+
+
 def host_core(host: FakeHost) -> Any:
     """Догадка: сторона хоста модуля — `backups/_host/core.py::Core(host_client)`."""
     from awgbot.agent.backups._host import core as backups_host
     return backups_host.Core(host)
 
 
-def deps(w: World) -> dict[str, Any]:
-    """Аргументы сборки сверх `base` (догадка о подписи — в шапке)."""
+def deps(w: World, data: Path, clock: FakeClock) -> dict[str, Any]:
+    """Аргументы сборки сверх `base` — по докстроке `build.py`."""
+    conf_root = w.tmp / "etc"
+    conf_root.mkdir(parents=True, exist_ok=True)
     return dict(host=host_core(w.host), hold=bound(w.hold, "backups.hold"), pair=bound(w.pair, "backups.pair"),
                 identity=w.identity, mail=w.mail, telegram=w.telegram, slots=w.slots_api, peers=w.peers,
                 updates=w.updates, blocks=w.blocks, traffic=w.traffic, subscription=w.subscription,
-                configs=w.configs)
+                configs=w.configs, words=w.words, data=data, copies=data / "backups", conf_root=conf_root,
+                monotonic=clock.monotonic)
 
 
-def build_backups(w: World, tmp: Path, *, role: str = "server", settings: dict[str, object] | None = None,
-                  clock: Any = None, full_schema: bool = False) -> Stand:
-    from awgbot.agent.backups import build as backups_build
+def build_backups(w: World, tmp: Path, data: Path, *, role: str = "server",
+                  settings: dict[str, object] | None = None, clock: FakeClock | None = None,
+                  full_schema: bool = False) -> Stand:
     tmp.mkdir(parents=True, exist_ok=True)
+    clock = clock or FakeClock()
     if full_schema:
-        st = stand_full(backups_build.build, tmp, role=role, settings=settings, clock=clock, **deps(w))
+        st = stand_full(backups_build.build, tmp, role=role, settings=settings, clock=clock, **deps(w, data, clock))
     else:
-        st = stand(backups_build.build, "backups", tmp, role=role, settings=settings, clock=clock,  # type: ignore[arg-type]
-                   **deps(w))
+        st = stand(backups_build.build, "backups", tmp, role=role, settings=settings, clock=clock,
+                   **deps(w, data, clock))
     st.act_as(ADMIN)
     return st
 
@@ -255,7 +351,7 @@ def stand_full(build: Any, tmp: Path, *, role: str, settings: dict[str, object] 
     events = EventLog("backups", kernel=kernel, strict=True)
     sched = ManualSched("backups", role=role, order=SERVER_ORDER)
     actor: list[str | None] = [None]
-    base = Base(role=role, kernel=kernel, clock=clock.clock, events=events, conf=conf, timer=sched.timer(),  # type: ignore[arg-type]
+    base = Base(role=role, kernel=kernel, clock=clock.clock, events=events, conf=conf, timer=sched.timer(),
                 actor=lambda: actor[0], strict=True)
     made = build(base, **kw)
     own = made[0] if isinstance(made, tuple) else made
@@ -273,15 +369,15 @@ class Bk:
                  role: str = "server", release: str = RELEASE, clock: Any = None, full_schema: bool = False) -> None:
         self.tmp = tmp
         self.monkeypatch = monkeypatch
-        self.data = data_root(monkeypatch, tmp / "data")
+        self.data = data_root(tmp / "data")
         self.dir = self.data / "backups"
         self.w = World(tmp / "scratch")
         self.w.installed = release
         release_as(monkeypatch, release)
-        self.st = build_backups(self.w, tmp / "db", role=role, settings=settings, clock=clock,
+        self.st = build_backups(self.w, tmp / "db", self.data, role=role, settings=settings, clock=clock,
                                 full_schema=full_schema)
         self.db = tmp / "db" / "agent.db"
-        release_as(monkeypatch, release)           # модули пакета загружены сборкой: выпуск — и им
+        kernel_line(self.st, f"DUMMY-line-{tmp.name}")
 
     @property
     def api(self) -> Any:
@@ -313,19 +409,26 @@ class Bk:
         """Действие «после доставки» `name` над доставленным событием `kind`."""
         from awgbot.agent.kernel.events import Row
         from awgbot.proto.eventq import To
-        row = Row(seq=1, eid=1, at=at(T0), kind=kind, variant="", to=To("admin"), urgency="normal",  # type: ignore[arg-type]
+        row = Row(seq=1, eid=1, at=at(T0), kind=kind, variant="", to=To("admin"), urgency="normal",
                   fields=dict(fields))
         self.st.built.acks[name].run(row)
 
-    def marker(self, name: str, value: Any) -> Path:
-        """Маркер итога восстановления, как его пишет сценарий восстановления вне агента."""
-        path = self.data / name
-        path.write_text(json.dumps(dataclasses.asdict(value)))
+    def marker(self, name: str, value: Any, *, profile_ids: tuple[int, ...] = ()) -> Path:
+        """Маркер итога восстановления, как его пишет сценарий восстановления вне агента: JSON полей типа
+        договора; у записей `merge.lost` — ещё номер профиля `profile_id` (по порядку `profile_ids`)."""
+        doc = dataclasses.asdict(value)
+        lost = (doc.get("merge") or {}).get("lost") or []
+        for rec, pid in zip(lost, profile_ids):
+            rec["profile_id"] = pid
+        path = self.data / f"{name}.json"
+        path.write_text(json.dumps(doc))
         return path
 
 
-def why(e: ApiError) -> tuple[str, object]:
-    return e.name, e.data.get("why")
+def why(e: Any) -> tuple[str, object]:
+    """(имя отказа, `data.why`) — у `ApiError` или у пойманного `pytest.raises` (`ExceptionInfo`)."""
+    err: ApiError = getattr(e, "value", e)
+    return err.name, err.data.get("why")
 
 
 def held(why_: str, peer: str = "Beta", **kw: Any) -> Held:
@@ -333,5 +436,6 @@ def held(why_: str, peer: str = "Beta", **kw: Any) -> Held:
 
 
 __all__ = ["ADMIN", "ADMIN_TG", "BOT", "BOX", "Bk", "CONF_BYTES", "MAIN", "OTHER_PHRASE", "OTHER_TG", "PHRASE",
-           "RELEASE", "UI_BYTES", "World", "at", "build_backups", "data_root", "export_tar", "fd_of", "held",
-           "host_core", "participant", "read_fd", "release_as", "why"]
+           "RELEASE", "UI_BYTES", "World", "at", "build_backups", "channel", "data_root", "export_tar", "fd_of",
+           "held", "host_core", "kernel_line", "link", "participant", "plain_tar", "read_fd", "release_as", "rider",
+           "sealed", "slot", "why"]

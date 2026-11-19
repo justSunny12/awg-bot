@@ -21,8 +21,8 @@ from typing import Any, Final, Mapping, cast
 from awgbot.agent.backups import _accept, _archive, _crypto, _label, _restore, plan as _plan
 from awgbot.agent.backups._ctx import Ctx
 from awgbot.agent.backups._plantypes import Plan
-from awgbot.agent.backups.model import (DB_UNREADABLE, NO_PHRASE, NOT_BACKUP, OPEN, TOO_OLD, WRONG_PHRASE,
-                                        Inspection, PlanLine, RestorePlan, SlotCase, SlotPlan)
+from awgbot.agent.backups.model import (DB_UNREADABLE, NO_PHRASE, OPEN, TOO_OLD, WRONG_PHRASE, Inspection, PlanLine,
+                                        RestorePlan, SlotCase, SlotPlan)
 from awgbot.agent.backups.store import PHRASE
 from awgbot.agent.configs.model import SERVER_HOST
 from awgbot.agent.kernel.conf import place
@@ -33,23 +33,12 @@ from awgbot.proto.types import Fd
 
 log = logging.getLogger("awgbot.agent.backups")
 
-SUFFIXES: Final = (".tgz", ".tgz.enc", ".tar.gz", ".tar.gz.enc")
 FP_LEN: Final = 12
 
 
 def fingerprint(raw: bytes) -> str:
     """Отпечаток присланного файла — начало sha256: под ним копия отложена, его несёт кнопка вопроса."""
     return hashlib.sha256(raw).hexdigest()[:FP_LEN]
-
-
-def _recognized(name: str, blob: bytes) -> bool:
-    """Похоже на копию, хоть и не шифрованную: имя копии или метка в архиве."""
-    n = (name or "").lower()
-    if n.endswith(SUFFIXES) and n.startswith(("awg-bot-backup", "awg-bot-gw")):
-        return True
-    if blob[:2] == b"\x1f\x8b" or blob[257:262] == b"ustar":
-        return _label.read(blob) is not None
-    return False
 
 
 def member(plain: bytes, name: str) -> bytes | None:
@@ -90,11 +79,6 @@ def current_pubs(ctx: Ctx) -> dict[str, tuple[str, str]]:
     return {link: _label.link_pubs(files, link) for link in links}
 
 
-def _here_admins(ctx: Ctx) -> tuple[str, ...]:
-    admin = ctx.identity.admin()
-    return tuple(str(b.subject) for b in admin.bindings if b.provider == "telegram") if admin is not None else ()
-
-
 def contract_plan(p: Plan) -> RestorePlan:
     profiles, devices = (tuple(p.replaced) + (0, 0))[:2]
     slots = [SlotPlan(slot=s.slot, case=cast(SlotCase, s.case), name=s.name[:64], label=s.label[:32],
@@ -133,13 +117,15 @@ def inspect(ctx: Ctx, blob: Fd, filename: str) -> Inspection:
 
 
 def inspect_raw(ctx: Ctx, raw: bytes, filename: str) -> Inspection:
-    """Осмотр байтов копии (пару проверяет вызывающий); годится — отложена под отпечатком."""
-    if not raw.startswith(_crypto.MAGIC):
-        _restore.failed(OPEN if _recognized(filename, raw) else NOT_BACKUP)
+    """Осмотр байтов копии (пару проверяет вызывающий); годится — отложена под отпечатком.
+
+    «Не копия» — двумя кодами по тому, где файл споткнулся: `open` — файл не зашифрован как копия (нет
+    заголовка шифрованной копии или режим в нём не наш: открытый архив, мусор, пустой файл); `not_backup` —
+    расшифрован своей фразой, а внутри не копия сервера AWG (нет метки, база не 5.x)."""
     try:
         mode = _crypto.mode(raw)
     except _crypto.NotCopy:
-        _restore.failed(NOT_BACKUP)
+        _restore.failed(OPEN)
     if mode != "passphrase":
         _restore.failed(TOO_OLD, version="")             # случайным ключом шифровали только копии 4.x
     phrase = ctx.store.get(PHRASE)
@@ -153,8 +139,8 @@ def inspect_raw(ctx: Ctx, raw: bytes, filename: str) -> Inspection:
     db = member(plain, _archive.DB_NAME)
     verdict = _accept.decide(label, db_head=_label.head(db), installed=VERSION,
                              generation=lambda: int(ctx.updates.installed().generation), chat=True,
-                             copy_admins=lambda: _plan.copy_admins(db) if db is not None else None,
-                             here_admins=lambda: _here_admins(ctx))
+                             copy_admins=lambda: _label.label_admins(label) if label else None,
+                             here_admins=lambda: _label.admins(ctx))
     if not verdict.ok:
         log.info("копия отвергнута: %s", verdict.why)
         raise ApiError("failed", verdict.data())

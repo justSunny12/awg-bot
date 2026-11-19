@@ -12,7 +12,7 @@ import pytest
 
 from awgbot.proto.errors import ApiError
 
-from ._make import OTHER_TG, PHRASE, RELEASE, held, participant, why
+from ._make import OTHER_TG, PHRASE, RELEASE, export_tar, held, participant, plain_tar, sealed, why
 
 
 def copy_of(b) -> bytes:
@@ -34,7 +34,8 @@ def test_an_own_copy_is_accepted_with_a_plan_of_the_same_line(ready):
     assert len(got.fp) == 12 and all(c in "0123456789abcdef" for c in got.fp), "отпечаток — не 12 знаков hex"
     assert got.plan.line == "same", "своя копия — не «тот же сервер»"
     assert got.plan.version == RELEASE, "план не называет выпуск, на котором снята копия"
-    assert got.plan.empty is True and got.plan.slots == [], "у сервера без шлюзов план несёт слоты"
+    assert got.plan.slots == [], "у сервера без шлюзов план несёт слоты"
+    assert got.plan.empty is False, "своя копия той же линии — «пустой сервер»: шлюзы встали бы из копии"
     assert got.plan.replaced_profiles == got.plan.replaced_devices == 0
     assert ready.api.restore_ready(got.fp).file is True, "принятая копия не отложена под отпечатком"
 
@@ -82,14 +83,26 @@ def test_without_a_phrase_a_copy_is_not_opened(b, make):
     assert why(e) == ("failed", "no_phrase")
 
 
-@pytest.mark.parametrize("junk", [b"", b"DUMMY not a copy at all", bytes(range(256)) * 4])
-def test_what_is_not_a_copy_is_refused_and_nothing_is_deferred(ready, junk):
+@pytest.mark.parametrize("junk", [b"", b"DUMMY not a copy at all", bytes(range(256)) * 4, export_tar()],
+                         ids=["empty", "text", "bytes", "plain-tar"])
+def test_a_file_not_encrypted_as_a_copy_is_open_and_nothing_is_deferred(ready, junk):
+    """Не зашифрован как копия (открытый архив, мусор, пустой файл) — `open`."""
     before = ready.files()
     with pytest.raises(ApiError) as e:
-        ready.api.inspect(ready.blob(junk), "junk.bin")
-    assert e.value.name == "failed" and e.value.data["why"] in {"open", "not_backup"}, \
-        f"не копия — отказ {e.value.data!r}"
+        ready.api.inspect(ready.blob(junk), "awg-bot-backup-main-20260101_120000.tgz")
+    assert why(e) == ("failed", "open"), f"не зашифрованный файл — отказ {e.value.data!r}"
     assert ready.files() == before, "отвергнутый файл отложен на диске"
+
+
+@pytest.mark.parametrize("inner", [b"DUMMY decrypted but not an archive", plain_tar({"etc/x.conf": b"DUMMY"})],
+                         ids=["junk", "tar-without-label"])
+def test_a_decrypted_file_that_is_not_a_copy_is_not_backup(ready, inner):
+    """Расшифрован своей фразой, а внутри не копия сервера AWG — `not_backup`."""
+    before = ready.files()
+    with pytest.raises(ApiError) as e:
+        ready.api.inspect(ready.blob(sealed(inner, PHRASE)), "a")
+    assert why(e) == ("failed", "not_backup"), f"расшифрованный не-копия — отказ {e.value.data!r}"
+    assert ready.files() == before
 
 
 def test_a_copy_of_another_admin_from_the_chat_is_refused(ready):
@@ -145,6 +158,82 @@ def test_the_same_release_is_not_newer(make):
     a.phrase(PHRASE)
     data = copy_of(a)
     assert a.api.inspect(a.blob(data), "a").plan.version == "5.0.1"
+
+
+def test_a_copy_without_an_admin_is_own_for_anyone(ready):
+    """В копии администратора не было — сверять не по чему: копия своя."""
+    ready.w.admin = None
+    data = copy_of(ready)
+    ready.w.admin = participant(2, OTHER_TG)
+    assert ready.api.inspect(ready.blob(data), "a").fp
+
+
+def test_a_copy_of_another_server_onto_an_empty_one_is_clean(b, make):
+    b.phrase(PHRASE)
+    data = copy_of(b)
+    other = make("other")
+    other.phrase(PHRASE)
+    assert other.api.inspect(other.blob(data), "a").plan.line == "clean", \
+        "копия другого сервера на сервер без пользователей — не «чистый сервер»"
+
+
+def test_a_copy_of_another_awg_generation_is_refused(ready):
+    data = copy_of(ready)
+    ready.w.generation = 3
+    with pytest.raises(ApiError) as e:
+        ready.api.inspect(ready.blob(data), "a")
+    assert why(e) == ("failed", "copy_generation")
+    assert e.value.data.get("version") == RELEASE, "отказ правила приёма не называет выпуск копии"
+
+
+def _schema(b, *, step: int | None = None, rev: int | None = None) -> None:
+    """Номер схемы (`user_version`) и редакция последнего шага (`application_id`) в заголовке базы сервера —
+    как у базы, которую довёл другой код: снятая с неё копия несёт их в своей базе."""
+    import sqlite3
+    with sqlite3.connect(b.db) as con:
+        if step is not None:
+            con.execute(f"PRAGMA user_version = {int(step)}")
+        if rev is not None:
+            con.execute(f"PRAGMA application_id = {int(rev)}")
+
+
+def _code_base() -> tuple[int, int]:
+    from awgbot.agent.kernel import migrate
+    return migrate.latest(), (migrate.STEPS[-1].rev if migrate.STEPS else 0)
+
+
+def test_a_copy_with_a_newer_schema_than_the_code_is_refused(ready):
+    step, _ = _code_base()
+    _schema(ready, step=step + 1)
+    data = copy_of(ready)
+    with pytest.raises(ApiError) as e:
+        ready.api.inspect(ready.blob(data), "a")
+    assert why(e) == ("failed", "schema_newer")
+
+
+def test_a_copy_of_an_intermediate_build_is_refused(ready):
+    """Тот же номер схемы, другая редакция шага — копия промежуточной сборки: её база этой версии не подходит."""
+    step, rev = _code_base()
+    _schema(ready, step=step, rev=rev + 1)
+    data = copy_of(ready)
+    with pytest.raises(ApiError) as e:
+        ready.api.inspect(ready.blob(data), "a")
+    assert why(e) == ("failed", "build_copy")
+
+
+def test_a_copy_without_its_database_is_unreadable(ready, monkeypatch):
+    """Частичная копия (снимок базы не снялся) — восстанавливать нечего: база в копии не читается."""
+    def refuse(path):
+        raise OSError(28, "DUMMY: no space left on device")
+    monkeypatch.setattr(ready.st.kernel, "copy_to", refuse)
+    made = ready.api.make()
+    assert made.partial is True
+    before = ready.files()
+    with pytest.raises(ApiError) as e:
+        ready.api.inspect(ready.blob(ready.copy_bytes(made.names[0])), "a")
+    assert why(e) == ("failed", "db_unreadable")
+    assert e.value.data.get("version") == RELEASE
+    assert ready.files() == before, "копия без базы отложена"
 
 
 # ── пара мешает — до расшифровки ─────────────────────────────────────────────

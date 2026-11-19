@@ -1,8 +1,7 @@
 """plan.py — план восстановления: линия базы, сопоставление шлюзов копии с текущими, числа для вопроса.
 
 Один план на бота и на слияние после остановки службы: бот показывает его в вопросе, слияние исполняет
-тот же (сверяет `signature`). Читает обе базы только на чтение и ничего не пишет. Здесь же — кто
-администратор в базе копии (`copy_admins`): сверка «своя ли копия» из чата.
+тот же (сверяет `signature`). Читает обе базы только на чтение и ничего не пишет.
 
 Линия базы: та же — тот же сервер или его продолжение; другая — чистый сервер (профилей нет, кроме
 служебного и администратора), текущая база не читается или копия чужого сервера на сервер со своими
@@ -221,22 +220,4 @@ def plan(meta: Mapping[str, Any], copy_db: str, cur_db: str | None, *, pubs: Lin
     return p
 
 
-def copy_admins(raw: bytes) -> tuple[str, ...] | None:
-    """Привязки Telegram администратора (участника с ролью `admin`) в базе копии — базе в памяти из её
-    байтов, файл не пишется. База не читается — `None`: сверять не по чему."""
-    data = bytearray(raw)
-    if data[18:20] == b"\x02\x02":
-        data[18:20] = b"\x01\x01"                     # снимок в режиме WAL: база в памяти журнала WAL не держит
-    with contextlib.closing(sqlite3.connect(":memory:")) as con:
-        try:
-            con.deserialize(bytes(data))
-            rows = con.execute("SELECT i.subject FROM participant_roles r "
-                               "JOIN identities i ON i.participant_id = r.participant_id "
-                               "WHERE r.role = ? AND i.provider = 'telegram' ORDER BY i.id", (ADMIN_ROLE,)).fetchall()
-        except sqlite3.Error:
-            return None
-    return tuple(str(r[0]) for r in rows)
-
-
-__all__ = ["CLEAN", "FOREIGN", "LinkPubs", "SAME", "UNREADABLE", "copy_admins", "plan", "profiles_besides_admin",
-           "removed_journal"]
+__all__ = ["CLEAN", "FOREIGN", "LinkPubs", "SAME", "UNREADABLE", "plan", "profiles_besides_admin", "removed_journal"]

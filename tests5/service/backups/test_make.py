@@ -8,7 +8,6 @@
 from __future__ import annotations
 
 import io
-import os
 import tarfile
 
 import pytest
@@ -71,11 +70,13 @@ def test_release_as_patches_the_release_module(monkeypatch):
     assert release.VERSION == "5.0.7"
 
 
-def test_the_data_root_is_the_temporary_directory(tmp_path, monkeypatch):
-    from awgbot.common import config
-    root = _make.data_root(monkeypatch, tmp_path / "data")
-    assert config.DATA_DIR == root and config.BACKUP_DIR == root / "backups"
-    assert os.environ["AWG_BOT_DATA_DIR"] == str(root) and (root / "backups").is_dir()
+def test_the_copies_of_the_stand_lie_in_the_temporary_directory(tmp_path, monkeypatch):
+    """Каталог данных и каталог копий — аргументами сборки: копия ложится во временный каталог теста."""
+    b = _make.Bk(tmp_path, monkeypatch)
+    b.phrase(_make.PHRASE)
+    made = b.api.make()
+    assert b.dir == tmp_path / "data" / "backups"
+    assert all((b.dir / n).is_file() for n in made.names), "копия стенда легла не во временный каталог"
 
 
 def _host_api(module: str) -> type:

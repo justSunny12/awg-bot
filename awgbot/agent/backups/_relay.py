@@ -1,7 +1,9 @@
 """_relay.py — копия сервера, присланная в чат бота шлюза: части `rst_part` по каналу слота, сборка с
 контрольной суммой и пределом размера (`wire/gwchan/relay.py`), затем тот же осмотр, что у файла,
-присланного в чат бота сервера. Ответ шлюзу — `rst_done`: принят или отказ кодом. Обрыв сессии стирает
-собранное: в файле ключи — обрыв значит «пришли файл снова».
+присланного в чат бота сервера. Ответ шлюзу — `rst_done`: принят или отказ кодом. Принятая копия
+отложена на час, и администратору сервера уходит вопрос «восстановить или убрать» — событие
+`evt_backup_copy_relayed` (слот, отпечаток); при отказе осмотра и при идущем восстановлении вопроса нет,
+шлюзу — отказ. Обрыв сессии стирает собранное: в файле ключи — обрыв значит «пришли файл снова».
 
 Осмотр — расшифровка ключевой фразой (argon2, сотни мегабайт памяти): один на весь сервер за раз, по
 слоту — не чаще раза в `RATE_S`, после отказа — пауза `PAUSE_S`; файл короче настоящей копии отвергается
@@ -20,6 +22,7 @@ from awgbot.agent.wire.gwchan import relay
 from awgbot.agent.wire.gwchan.kinds import Json, Kind, Message
 from awgbot.agent.wire.gwchan.reasons import Reason, pack_reason
 from awgbot.proto.errors import ApiError
+from awgbot.proto.events import evt_backup_copy_relayed
 
 log = logging.getLogger("awgbot.agent.backups")
 
@@ -97,10 +100,10 @@ class Relay:
         if left:
             return _done(tid, "rate", n=left)
         with self._inspect:
-            why = ""
+            why, fp = "", ""
             try:
                 _inspect.held(self._ctx)
-                _inspect.inspect_raw(self._ctx, blob, name)
+                fp = _inspect.inspect_raw(self._ctx, blob, name).fp
             except ApiError as e:
                 why = str(e.data.get("why") or e.name)
             except Exception as e:                              # noqa: BLE001 — копия не разобрана
@@ -108,7 +111,20 @@ class Relay:
                 why = "unknown"
             self._mark(slot, refused=bool(why))
         log.info("канал линка: слот %s прислал копию сервера (%s байт) — %s", slot, len(blob), why or "отложена")
-        return _done(tid) if not why else _done(tid, "unreadable", k=why)
+        if why:
+            return _done(tid, "unreadable", k=why)
+        self._ask(slot, fp)
+        return _done(tid)
+
+    def _ask(self, slot: int, fp: str) -> None:
+        """Копия отложена — вопрос администратору сервера: восстановить или убрать (тот же, что у файла,
+        присланного в чат бота сервера; один на отложенную копию). Шлюз своё «принято» получает и тогда,
+        когда слот уже не узнать: подпись шлюза в вопросе — пустая."""
+        try:
+            name = str(self._ctx.slots.get(slot).name)
+        except ApiError:
+            name = ""
+        self._ctx.events.emit(evt_backup_copy_relayed, "", {"slot": {"id": int(slot), "name": name}, "fp": fp})
 
 
 __all__ = ["PAUSE_S", "RATE_S", "Relay"]

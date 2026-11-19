@@ -100,7 +100,8 @@ def test_an_unread_config_refuses_the_copy_and_names_the_file(ready):
     with pytest.raises(ApiError) as e:
         ready.api.make()
     assert e.value.name == "failed" and e.value.data["why"] == "host", "отказ выгрузки — не код host"
-    assert e.value.data["op"] == "files.export"
+    assert e.value.data["op"] == "files.export" and e.value.data["host_why"] == "read", \
+        "отказ не несёт причины службы хоста полем host_why"
     assert e.value.data["path"] == "/etc/amnezia/amneziawg/awg0.conf", "отказ не называет непрочитанный файл"
     assert ready.files() == before, "после отказа выгрузки на диске остался новый файл"
     assert ready.copy_bytes(first.names[0]), "прежняя копия пропала после отказа"
@@ -122,6 +123,31 @@ def test_after_the_host_heals_the_next_copy_is_made(ready):
     ready.w.host.reset("files.export").answer_with("files.export",
                                                    lambda **kw: fd_of(export_tar(), ready.tmp / "ex", "tar"))
     assert ready.api.make().names
+
+
+# ── снимок базы не снялся: частичная копия ───────────────────────────────────
+
+def _no_snapshot(b, monkeypatch) -> None:
+    """Снимок базы (`Kernel.copy_to` ядра) не снимается: копия без базы."""
+    def refuse(path):
+        raise OSError(28, "DUMMY: no space left on device")
+    monkeypatch.setattr(b.st.kernel, "copy_to", refuse)
+
+
+def test_without_a_database_snapshot_the_copy_is_partial(ready, monkeypatch):
+    _no_snapshot(ready, monkeypatch)
+    made = ready.api.make()
+    assert made.partial is True and made.names, "копия без базы не названа частичной"
+    assert ready.copy_bytes(made.names[0]), "частичная копия не легла в каталог"
+
+
+def test_partial_copies_do_not_push_out_the_last_full_one(ready, monkeypatch):
+    full = ready.api.make().names[0]
+    _no_snapshot(ready, monkeypatch)
+    for _ in range(6):
+        ready.st.clock.shift(hours=1)
+        ready.api.make()
+    assert ready.copy_bytes(full), "частичные копии вытеснили последнюю полную"
 
 
 # ── каталог: последние пять ──────────────────────────────────────────────────

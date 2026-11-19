@@ -172,6 +172,7 @@ evt_softwareUpdate_prev_data_dropped: Final = "evt_softwareUpdate_prev_data_drop
 evt_softwareUpdate_rolled_back: Final = "evt_softwareUpdate_rolled_back"
 
 # ── backup ────────────────────────────────────────────────────────────────────
+evt_backup_copy_relayed: Final = "evt_backup_copy_relayed"
 evt_backup_done: Final = "evt_backup_done"
 evt_backup_gateway_back: Final = "evt_backup_gateway_back"
 evt_backup_gateway_not_back: Final = "evt_backup_gateway_not_back"
@@ -433,6 +434,7 @@ CATALOG: Final[Mapping[str, tuple[str, ...]]] = {
     evt_softwareUpdate_not_applied: (),
     evt_softwareUpdate_prev_data_dropped: (),
     evt_softwareUpdate_rolled_back: (),
+    evt_backup_copy_relayed: (),
     evt_backup_done: (),
     evt_backup_gateway_back: (),
     evt_backup_gateway_not_back: ("empty_server", "same_link"),

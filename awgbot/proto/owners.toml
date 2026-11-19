@@ -528,12 +528,18 @@ owner = "agent.backups"
 reads = ["installer", "core.update"]
 writes = ["core.update"]
 
-# маркеры итога восстановления: пишет сценарий восстановления вне процесса агента, читает шаг старта копий
-[file."/var/lib/awg-bot/restore-done"]
+# маркеры итога восстановления (JSON полей `backups.model.RestoreReport` / `RestoreFailed`) и файл следов
+# интерфейса восстановленной копии (байты её `state/ui.json`): пишет сценарий восстановления вне процесса агента,
+# читает и убирает шаг старта копий
+[file."/var/lib/awg-bot/restore-done.json"]
 owner = "agent.backups"
 writes = ["installer"]
 
-[file."/var/lib/awg-bot/restore-failed"]
+[file."/var/lib/awg-bot/restore-failed.json"]
+owner = "agent.backups"
+writes = ["installer"]
+
+[file."/var/lib/awg-bot/restore-ui.json"]
 owner = "agent.backups"
 writes = ["installer"]
 

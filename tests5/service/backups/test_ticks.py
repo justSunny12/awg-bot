@@ -17,7 +17,7 @@ from awgbot.agent.kernel.sched import Every, Monthly, OnStart
 from awgbot.agent.slots.model import Join
 from tests5.kit import T0
 
-from ._make import PHRASE, at
+from ._make import PHRASE, RELEASE, at
 
 
 def asked_retry(b, job: str) -> int | None:
@@ -86,10 +86,29 @@ def test_the_wait_for_gateways_is_woken_by_counters_of_slots(b):
 
 # ── месячная копия ───────────────────────────────────────────────────────────
 
+def month_due(b) -> None:
+    """Месяц копий записан прошлым месяцем: первый запуск месячной только запоминает месяц, такт следующего
+    месяца — уже копия."""
+    b.st.tick("backups.monthly")
+    b.st.clock.shift(days=31)
+
+
+def test_the_first_monthly_run_only_records_the_month(b):
+    """Свежая установка: первый такт месячной копии ничего не снимает и ни о чём не говорит."""
+    b.phrase(PHRASE)
+    b.st.tick("backups.monthly")
+    assert done(b) == [] and b.events.kinds() == [], "первый запуск месячной копии снял копию или сказал о ней"
+    assert b.api.state().last_month == "2026-01", "первый запуск не запомнил месяц"
+    b.st.clock.shift(days=31)
+    b.st.tick("backups.monthly")
+    assert len(done(b)) == 1, "после первого запуска месячная копия так и не снимается"
+
+
 def test_without_a_phrase_the_month_is_missed_and_told_once(b):
+    month_due(b)
     b.st.tick("backups.monthly")
     missed = b.events.of("evt_backup_missed")
-    assert len(missed) == 1 and missed[0].fields == {"month": "2026-01", "has_gateways": False}
+    assert len(missed) == 1 and missed[0].fields == {"month": "2026-02", "has_gateways": False}
     b.ack("backups.missed_told", "evt_backup_missed", dict(missed[0].fields))
     b.st.clock.shift(hours=1)
     b.st.tick("backups.monthly")
@@ -98,28 +117,31 @@ def test_without_a_phrase_the_month_is_missed_and_told_once(b):
 
 
 def test_the_next_month_is_missed_again(b):
+    month_due(b)
     b.st.tick("backups.monthly")
     b.ack("backups.missed_told", "evt_backup_missed", dict(b.events.of("evt_backup_missed")[0].fields))
     b.st.clock.shift(days=31)
     b.st.tick("backups.monthly")
-    assert [e.fields["month"] for e in b.events.of("evt_backup_missed")] == ["2026-01", "2026-02"]
+    assert [e.fields["month"] for e in b.events.of("evt_backup_missed")] == ["2026-02", "2026-03"]
 
 
 def test_the_monthly_copy_is_made_and_told_with_its_files(b):
     b.phrase(PHRASE)
+    month_due(b)
     b.st.tick("backups.monthly")
     ev = done(b)
     assert len(ev) == 1, "месячная копия не сказана событием"
     f = ev[0].fields
-    assert f["at"] == at(T0) and f["mailed"] is False and f["why"] == []
+    assert f["at"] == at(b.st.clock.now()) and f["mailed"] is False and f["why"] == []
     assert f["names"] and all(b.copy_bytes(n) for n in f["names"]), "событие называет файлы, которых нет"
 
 
 def test_a_delivered_monthly_copy_closes_its_month(b):
     b.phrase(PHRASE)
+    month_due(b)
     b.st.tick("backups.monthly")
     b.api.delivered(done(b)[0].fields["at"])
-    assert b.api.state().last_month == "2026-01", "доставка не закрыла месяц"
+    assert b.api.state().last_month == "2026-02", "доставка не закрыла месяц"
     b.st.clock.shift(hours=2)
     b.st.tick("backups.monthly")
     assert len(done(b)) == 1, "закрытый месяц снят второй раз"
@@ -127,55 +149,102 @@ def test_a_delivered_monthly_copy_closes_its_month(b):
 
 def test_the_ack_of_the_event_closes_the_month_as_delivered_does(b):
     b.phrase(PHRASE)
+    month_due(b)
     b.st.tick("backups.monthly")
     b.ack("backups.delivered", "evt_backup_done", dict(done(b)[0].fields))
-    assert b.api.state().last_month == "2026-01"
+    assert b.api.state().last_month == "2026-02"
 
 
 def test_a_refused_delivery_also_closes_the_month(b):
     """Чат отверг файл насовсем — повтор того же файла впустую."""
     b.phrase(PHRASE)
+    month_due(b)
     b.st.tick("backups.monthly")
     b.ack("backups.refused", "evt_backup_done", dict(done(b)[0].fields))
-    assert b.api.state().last_month == "2026-01"
+    assert b.api.state().last_month == "2026-02"
+
+
+def test_a_refused_monthly_copy_closes_the_month_and_not_the_mark(b):
+    """Отказ чата закрывает месяц месячной копии, но не отметку «нужна копия»: изменение в чат не попало —
+    копию по нему снимет такт отметки."""
+    _primed(b)
+    month_due(b)
+    b.w.server_host = "vpn2.example.org"
+    b.st.tick("backups.event")
+    marked = b.api.state().event_at
+    assert marked is not None, "смена адреса сервера не отмечена (тест не про то)"
+    b.st.tick("backups.monthly")
+    b.ack("backups.refused", "evt_backup_done", dict(done(b)[-1].fields))
+    assert b.api.state().last_month == "2026-02", "отвергнутая месячная копия повторится каждый час"
+    assert b.api.state().event_at == marked, "отказ чата месячной копии снял отметку изменения"
+
+
+def test_a_delivered_monthly_copy_covers_an_earlier_mark(b):
+    """Доставленная месячная копия покрывает отметку, поставленную не позже её снятия."""
+    _primed(b)
+    month_due(b)
+    b.w.server_host = "vpn2.example.org"
+    b.st.tick("backups.event")
+    b.st.tick("backups.monthly")
+    b.api.delivered(done(b)[-1].fields["at"])
+    assert b.api.state().event_at is None, "доставленная месячная копия не покрыла отметку"
 
 
 def test_an_undelivered_monthly_copy_is_retried_in_an_hour(b):
     b.phrase(PHRASE)
+    month_due(b)
     b.st.tick("backups.monthly")
     assert asked_retry(b, "backups.monthly") == 3600, "недоставленная месячная копия не повторяется через час"
-    assert b.api.state().last_month == "", "месяц закрыт без доставки"
+    assert b.api.state().last_month == "2026-01", "месяц закрыт без доставки"
 
 
 def test_without_the_telegram_adapter_the_chat_copy_waits_without_retry(b):
     """Сервер без Telegram — законное состояние: копия снята и ждёт доставки по сроку события."""
     b.phrase(PHRASE)
     b.w.adapter_on = False
+    month_due(b)
     b.st.tick("backups.monthly")
     assert len(done(b)) == 1, "без адаптера месячная копия не снята"
     assert asked_retry(b, "backups.monthly") is None, "без адаптера копия повторяется каждый час"
 
 
-def test_a_mailed_monthly_copy_needs_no_delivery(make):
+def test_a_mailed_monthly_copy_needs_no_delivery_and_no_chat(make):
+    """Ушла письмом — доставлена: месяц закрыт, в чат о копии не идёт ничего (как в выпуске 4.2.0)."""
     b = make(settings={"app.scheduler.backup_channel": "email"})
     b.w.mailbox()
     b.phrase(PHRASE)
+    month_due(b)
     b.st.tick("backups.monthly")
-    assert done(b)[0].fields["mailed"] is True
-    assert b.api.state().last_month == "2026-01", "ушедшая письмом копия ждёт доставки в чат"
+    assert len(b.w.mail.calls_of("send")) == 1, "месячная копия не ушла письмом"
+    assert done(b) == [] and b.events.of("evt_backup_partial") == [], "ушедшая письмом копия сказана в чат"
+    assert b.api.state().last_month == "2026-02", "ушедшая письмом копия ждёт доставки в чат"
+    assert asked_retry(b, "backups.monthly") is None, "ушедшая письмом копия повторяется"
+
+
+def test_a_failed_letter_of_the_monthly_copy_goes_to_the_chat(make):
+    b = make(settings={"app.scheduler.backup_channel": "email"})
+    b.w.mailbox()
+    b.w.mail_ok = False
+    b.phrase(PHRASE)
+    month_due(b)
+    b.st.tick("backups.monthly")
+    ev = done(b)
+    assert len(ev) == 1 and ev[0].fields["mailed"] is False, "не ушедшая письмом копия не ждёт чата"
+    assert b.api.state().last_month == "2026-01"
 
 
 def _join() -> Join:
-    return Join(id="0123456789abcdef", kind="new", stage="connected", expires_at=at(T0 + timedelta(hours=1)),
-                left=3)
+    return Join(slot=1, id="0123456789abcdef", kind="new", state="connected", name="Gw1", row=False,
+                version=RELEASE, kit=False, expires_at=at(T0 + timedelta(hours=1)), hosts=[], left=3, no_bot=False)
 
 
 def test_during_a_gateway_join_the_monthly_copy_waits_minutes(b):
     """Подключение шлюза — на диске промежуточные ключи: копия ждёт 300 с ± 40 %."""
     b.phrase(PHRASE)
+    month_due(b)
     b.w.joins = [_join()]
     b.st.tick("backups.monthly")
-    assert done(b) == [], "копия снята посреди подключения шлюза"
+    assert done(b) == [] and b.events.kinds() == [], "копия снята или отказ сказан посреди подключения шлюза"
     retry = asked_retry(b, "backups.monthly")
     assert retry is not None and 180 <= retry <= 420, f"повтор после подключения — через {retry} с"
     assert b.api.state().busy is not None and b.api.state().busy.kind == "join"
@@ -183,13 +252,46 @@ def test_during_a_gateway_join_the_monthly_copy_waits_minutes(b):
 
 def test_during_a_pair_invitation_the_monthly_copy_waits(b):
     b.phrase(PHRASE)
+    month_due(b)
     b.w.invite_live = True
     b.st.tick("backups.monthly")
-    assert done(b) == [], "копия снята при живом приглашении пары"
+    assert done(b) == [] and b.events.kinds() == [], "копия снята или отказ сказан при живом приглашении пары"
+    retry = asked_retry(b, "backups.monthly")
+    assert retry is not None and 180 <= retry <= 420, f"повтор после приглашения — через {retry} с"
+
+
+def test_during_a_rekey_the_monthly_copy_waits(b):
+    """Смена ключей линка — на диске промежуточные ключи, шлюз может быть уже на новых: копия ждёт молча."""
+    from ._make import link, slot
+    b.phrase(PHRASE)
+    month_due(b)
+    b.w.slots = [slot(1)]
+    b.w.links[1] = link(1, stage="going", busy=True)
+    b.st.tick("backups.monthly")
+    assert done(b) == [] and b.events.kinds() == [], "копия снята посреди смены ключей"
+    busy = b.api.state().busy
+    assert busy is not None and (busy.kind, busy.slot) == ("rekey", 1)
+
+
+def test_a_monthly_copy_without_its_database_is_told_as_partial(b, monkeypatch):
+    """Снимок базы не снялся — копия частичная и сказана своим событием, не «копия снята»."""
+    b.phrase(PHRASE)
+    month_due(b)
+
+    def refuse(path):
+        raise OSError(28, "DUMMY: no space left on device")
+    monkeypatch.setattr(b.st.kernel, "copy_to", refuse)
+    b.st.tick("backups.monthly")
+    partial = b.events.of("evt_backup_partial")
+    assert len(partial) == 1 and done(b) == [], "копия без базы сказана как полная"
+    assert partial[0].fields["names"] and all(b.copy_bytes(n) for n in partial[0].fields["names"])
+    b.ack("backups.delivered", "evt_backup_partial", dict(partial[0].fields))
+    assert b.api.state().last_month == "2026-02", "доставка частичной месячной копии не закрыла месяц"
 
 
 def test_an_unread_config_on_the_tick_is_told_as_a_host_refusal(b):
     b.phrase(PHRASE)
+    month_due(b)
     b.w.host.reset("files.export").refuse("files.export", "failed", why="read", path="/etc/x.conf",
                                           detail="EACCES")
     b.st.tick("backups.monthly")
@@ -226,8 +328,20 @@ def test_the_first_comparison_only_records_and_needs_no_copy(b):
 
 
 def _primed(b) -> None:
+    """Полная копия снята: модуль знает, что в последней копии, — дальше изменение против неё."""
+    b.phrase(PHRASE)
+    b.api.make()
+    b.st.tick("backups.event")
+
+
+def test_without_a_copy_a_change_needs_no_copy(b):
+    """Пока полной копии не было, «что в последней копии» не известно: изменение отметки не ставит."""
     b.phrase(PHRASE)
     b.st.tick("backups.event")
+    b.w.server_host = "vpn2.example.org"
+    b.st.clock.shift(minutes=1)
+    b.st.tick("backups.event")
+    assert b.api.state().event_at is None, "изменение до первой копии поставило «нужна копия»"
 
 
 def test_a_new_server_address_needs_a_copy_after_ten_quiet_minutes(b):
