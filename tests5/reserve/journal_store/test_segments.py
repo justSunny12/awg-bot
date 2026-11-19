@@ -10,10 +10,11 @@
 from __future__ import annotations
 
 import os
+import stat
 
 import pytest
 
-from awgbot.agent.reserve.journal.store.model import SEG_MAX, CntBatch, CntRow, JrnEvent
+from awgbot.agent.reserve.journal.store.model import SEG_MAX, CntBatch, CntRow, JrnEvent, RecordBroken
 
 K = b"\xab" * 32
 LINE = "0a1b2c3d4e5f6a7b"
@@ -261,3 +262,55 @@ def test_writing_into_the_foreign_directory_is_refused(main, guest, gjrn, rec, c
     with pytest.raises(OSError):
         calls[write]()
     assert sorted(os.listdir(guest.keep_dir)) == before, "отказанная запись изменила чужой каталог"
+
+
+# ── свойства прежних выпусков: повтор номера, одна эпоха на дописку, права, правило эпох ──
+
+def test_a_repeated_number_is_read_once_and_the_first_record_stays(main, rec, crec):
+    """Повтор дописки (пропало питание после записи, до подтверждения) — номер читается один раз."""
+    seg = main.store.segments()
+    first = rec(2)
+    seg.append_events([rec(1), first])
+    seg.append_events([rec(2, pad=10), rec(3)])
+    got = seg.events()
+    assert nums(main, got) == [1, 2, 3], nums(main, got)
+    assert got[1] == first, "повтор номера подменил первую запись"
+    seg.append_counts("a", [crec(1), crec(1)])
+    assert nums(main, seg.counts("a")) == [1]
+
+
+def test_events_of_two_epochs_in_one_append_are_refused_and_nothing_is_written(main, rec):
+    seg = main.store.segments()
+    with pytest.raises(RecordBroken) as e:
+        seg.append_events([rec(1, 7), rec(2, 8)])
+    assert e.value.why == "form", e.value.why
+    assert seg.events() == [] and ev_files(main.keep_dir) == [], "отвергнутая дописка что-то записала"
+
+
+def test_the_record_files_and_their_directory_are_private(main, rec, crec, tmp_path):
+    """Шифротекст под `K` второй стороны — только владельцу: файлы 0600, заведённый каталог 0700."""
+    where = tmp_path / "fresh" / "jrn"
+    seg = main.store.segments(str(where))
+    seg.append_events([rec(1)])
+    seg.append_counts("a", [crec(1)])
+    seg.put_epoch(8, 2, [rec(2, 8)])
+    seg.drop_events_upto(1)
+    for name in os.listdir(where):
+        mode = stat.S_IMODE((where / name).stat().st_mode)
+        assert mode == 0o600, f"{name}: права {oct(mode)}"
+    assert stat.S_IMODE(where.stat().st_mode) == 0o700
+
+
+def test_the_primarys_journal_at_the_reserve_is_read_without_the_epoch_rule(main, rec):
+    """Хранилище основы у второй стороны: запись меньшей эпохи под тем же номером читается первой."""
+    seg = main.store.segments()
+    seg.append_events([rec(i, 2) for i in range(1, 8)])
+    seg.append_events([rec(i, 3) for i in range(5, 9)])
+    assert heads(main, seg.events()) == [(2, n) for n in range(1, 8)] + [(3, 8)]
+    assert heads(main, seg.events(after=1, epoch=2)) == [(2, n) for n in range(2, 8)]
+
+
+def test_the_guests_own_journal_in_its_keep_dir_is_read_with_the_epoch_rule(guest, gjrn, rec):
+    gjrn.append_events([rec(i, 2) for i in range(1, 8)])
+    gjrn.append_events([rec(i, 3) for i in range(5, 9)])
+    assert heads(guest, gjrn.events()) == [(2, n) for n in range(1, 5)] + [(3, n) for n in range(5, 9)]

@@ -84,8 +84,17 @@ def test_load_of_another_machine_key_is_none(main):
         assert main.store.load(cur, "quorum_lead") is None
 
 
+def test_load_before_the_first_save_is_none(main):
+    """Строки автомата ещё нет (движок заводит начальную своим `save`), даже если строка эпохи уже есть."""
+    holding(main)
+    with main.tx() as cur:
+        assert main.store.load(cur, "jrn_meta") is None
+
+
 def test_load_gives_the_role_and_epoch_as_written(main):
-    """Движок видит состояние автомата журнала ровно как роль журнала в строке эпохи."""
+    """Движок видит состояние автомата журнала ровно как роль журнала в строке эпохи — и после смены роли."""
+    with main.tx() as cur:
+        main.store.save(cur, _row())
     following(main)
     m = main.meta()
     with main.tx() as cur:

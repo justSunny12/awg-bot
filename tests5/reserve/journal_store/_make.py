@@ -1,20 +1,18 @@
 """Стенд хранилища журнала данных резерва (`journal/store`): сборка над временной базой ядра, игрушечный реестр.
 
-Всё, чего договор (`journal/store/api.py`, `model.py`) не называет, а тестам нужно, собрано здесь — на стыке правится
-одно место. Догадки:
+Всё, что тестам нужно сверх договора (`journal/store/api.py`, `model.py`), — по докстроке `journal/store/build.py` и
+собрано здесь, в одном месте:
 
-1. Сборка — `awgbot.agent.reserve.journal.store.build.build(kernel, registry, counters, keep_dir, *, guest)`, ответ
-   исполняет `JournalStore`; импорт — лениво, в `make` (тела может ещё не быть, а тесты обязаны собираться).
-2. Таблицы журнала (`jrn_*`) создаёт схема, а не сборка: перечень `TABLES` (описания `kernel.schema.Table`) ищется в
-   `awgbot.agent.reserve.journal.store.schema`, затем в `awgbot.agent.reserve.store.schema`; из найденного берутся
-   таблицы `jrn_*`. Нигде не найдено — считаем, что таблицы заводит сама сборка. База без таблиц журнала
-   (`make(..., journal=False)`) — для признака `absent`.
+1. Сборка — `journal.store.build.build(kernel, registry, counters, keep_dir, *, guest)`, ответ исполняет
+   `JournalStore`; импорт — в `make`.
+2. Таблицы журнала (`jrn_*`) — `journal.store.schema.TABLES`, их заводит схема ядра (`kernel.schema.ensure`), а не
+   сборка; база без них (`make(..., journal=False)`) — признак `absent`.
 3. Реестр — аргумент сборки: игрушечный. Записи `jrn_*` и `[state.st_reserve]` берутся из настоящего реестра как есть,
    к ним — по одной таблице на класс данных (`toy_*`) и таблица состояния `st_toy`; таблицы создаются здесь по их
-   описанию ниже (у модулей-владельцев настоящих таблиц схем ещё нет). Владелец игрушечных — `agent.toy`.
-4. Свежая база — держатель своей эпохи (`holder = self`, роль `holder`); захват по умолчанию может быть выключен —
-   `holding` включает его `capture_put(True)` и, если база не держатель, берёт эпоху `pass_(holder="self",
-   role="holder")`.
+   описанию ниже. Владелец игрушечных — `agent.toy`.
+4. Свежая база (строки эпохи нет) — эпоха 0, держатель здесь, роль `holder`, захват выключен; `holding` включает
+   захват `capture_put(True)` (строка эпохи заводится им же) и, если база не держатель, берёт эпоху
+   `pass_(holder="self", role="holder")`.
 5. «Следующий» — `following`: захват включён, `pass_(holder="peer", role="following")` в транзакции ядра.
 6. Каталог сегментов — временный каталог, заведённый заранее; после сборки — `kernel.rehook()` (триггеры соединения
    ставит обращение `on_connect`, ответившее «рано», если схема легла позже).
@@ -22,14 +20,15 @@
 """
 from __future__ import annotations
 
-import importlib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Sequence
 
+from awgbot.agent.kernel import schema as kschema
 from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.reserve.journal.store.api import Counters, JournalStore
 from awgbot.agent.reserve.journal.store.model import JrnEvent, JrnMeta
+from awgbot.agent.reserve.journal.store.schema import TABLES
 from awgbot.proto import owners
 from tests5.kit import fake, kernel_db
 
@@ -116,8 +115,6 @@ TOY_DDL: tuple[str, ...] = (
     "CREATE TABLE st_toy (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL)",
 )
 
-SCHEMA_MODULES = ("awgbot.agent.reserve.journal.store.schema", "awgbot.agent.reserve.store.schema")
-
 
 def registry() -> owners.Registry:
     """Игрушечный реестр: записи журнала и состояния резерва из настоящего, таблицы `toy_*` и `st_toy`."""
@@ -127,22 +124,6 @@ def registry() -> owners.Registry:
                  if (r.kind == "db" and r.name in JRN_TABLES) or (r.kind == "state" and r.name == "st_reserve"))
     state = tuple(k for k in real.state if k.table == "st_reserve") + toy.state
     return owners.Registry(mine + toy.records, state, real.prefixes)
-
-
-def journal_statements() -> tuple[str, ...]:
-    """Операторы создания таблиц `jrn_*` из схемы (догадка 2); не нашлось — пусто."""
-    for name in SCHEMA_MODULES:
-        try:
-            mod = importlib.import_module(name)
-        except ModuleNotFoundError:
-            continue
-        out: list[str] = []
-        for table in tuple(getattr(mod, "TABLES", ())):
-            if str(getattr(table, "name", "")).startswith("jrn_"):
-                out += list(table.statements)
-        if out:
-            return tuple(out)
-    return ()
 
 
 @dataclass
@@ -176,12 +157,14 @@ class Jst:
 
 def make(tmp_path: Path, name: str = "main", *, guest: bool = False, journal: bool = True) -> Jst:
     """Хранилище над новой базой `<name>.db`, каталог сегментов `<name>-jrn/`."""
-    from awgbot.agent.reserve.journal.store import build as store_build   # тела может ещё не быть
+    from awgbot.agent.reserve.journal.store import build as store_build
 
     kernel = kernel_db(tmp_path / f"{name}.db")
     with kernel.tx(immediate=True) as cur:
-        for statement in TOY_DDL + (journal_statements() if journal else ()):
+        for statement in TOY_DDL:
             cur.execute(statement)
+        if journal:
+            kschema.ensure(kernel.conn(), TABLES)
     keep = tmp_path / f"{name}-jrn"
     keep.mkdir()
     counters = fake(Counters, "traffic")
@@ -191,7 +174,7 @@ def make(tmp_path: Path, name: str = "main", *, guest: bool = False, journal: bo
 
 
 def holding(j: Jst) -> Jst:
-    """База — держатель эпохи с включённым захватом (догадка 4)."""
+    """База — держатель эпохи с включённым захватом (п. 4)."""
     j.store.capture_put(True)
     m = j.meta()
     if m.holder != "self" or m.role != "holder":
@@ -203,7 +186,7 @@ def holding(j: Jst) -> Jst:
 
 
 def following(j: Jst, *, fork: int | None = None, keep_own: bool = False) -> Jst:
-    """База — следующий за держателем второй стороны (догадка 5)."""
+    """База — следующий за держателем второй стороны (п. 5)."""
     holding(j)
     with j.tx() as cur:
         j.store.pass_(cur, holder="peer", role="following", why="test", fork=fork, keep_own=keep_own)
@@ -217,5 +200,4 @@ def sync_level(kernel: Kernel) -> int:
     return int(kernel.conn().execute("PRAGMA synchronous").fetchone()[0])
 
 
-__all__ = ["JRN_TABLES", "Jst", "TOY_DDL", "TOY_REGISTRY", "following", "holding", "journal_statements", "make",
-           "registry", "sync_level"]
+__all__ = ["JRN_TABLES", "Jst", "TOY_DDL", "TOY_REGISTRY", "following", "holding", "make", "registry", "sync_level"]

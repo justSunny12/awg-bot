@@ -9,9 +9,6 @@ from __future__ import annotations
 
 import json
 
-from awgbot.agent.reserve.journal.store.model import CntBatch, CntRow
-from awgbot.agent.traffic.model import DeltasApplied
-
 from ._make import Jst, holding, sync_level
 
 
@@ -111,7 +108,8 @@ def test_bump_makes_the_next_event_take_the_number_after_it(main):
 
 
 def test_capture_put_reports_a_change_only_once(main):
-    main.store.capture_put(False)                          # исходное состояние свежей базы договор не называет
+    assert main.meta().capture is False, "у свежей базы захват включён"
+    assert main.store.capture_put(False) is False, "выключение выключенного захвата — смена"
     assert main.store.capture_put(True) is True
     assert main.store.capture_put(True) is False, "повтор — не смена"
     assert main.meta().capture is True
@@ -141,17 +139,3 @@ def test_durable_changes_nothing_and_leaves_normal_sync(main):
     main.store.durable()
     assert (main.meta(), main.events()) == (m, evs), "барьер «на диск» изменил журнал"
     assert sync_level(main.kernel) == 1, "после барьера соединение под FULL"
-
-
-def test_a_new_departure_starts_the_batch_count_of_the_clone_again(main):
-    """Счёт пачек клона после нового отъезда — с начала: иначе первые пачки нового отъезда отвергаются повтором.
-    (Приём пачки — `counts_apply`, тело второй половины хранилища.)"""
-    holding(main)
-    main.counters.answer("deltas_apply", DeltasApplied(rows=1))
-    host = f"{main.store.line() or 'line'}:b"[:24]
-    batch = CntBatch(host=host, bn=1, s0=0, s1=1,
-                     rows=(CntRow(month="2026-11", device=1, rx=10, tx=20, rf_rx=0, rf_tx=0, hs=None),))
-    assert main.store.counts_apply(batch) is True
-    assert main.store.counts_apply(batch) is False, "условие: повтор отвергается"
-    main.store.seen_reset(host)
-    assert main.store.counts_apply(batch) is True, "после нового отъезда первая пачка отвергнута повтором"

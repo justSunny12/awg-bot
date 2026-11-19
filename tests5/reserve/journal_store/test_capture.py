@@ -16,6 +16,7 @@ import json
 
 import pytest
 
+from awgbot.agent.kernel import state as kstate
 from awgbot.agent.kernel.errors import WriteHeld
 
 from ._make import following, holding
@@ -56,7 +57,9 @@ def test_a_decision_state_key_is_captured_and_a_local_one_is_not(main):
     main.write("INSERT INTO st_toy (key, value, updated_at) VALUES ('toy_mark', '1', '')")
     assert main.events(start) == (), "местный ключ состояния стал событием"
     main.write("INSERT INTO st_toy (key, value, updated_at) VALUES ('toy_choice', '1', '')")
-    assert _tables(main.events(start)) == ["st_toy"]
+    (ev,) = main.events(start)
+    assert ev.t == kstate.WIRE, "событие ключа состояния несёт имя таблицы базы, а не имя состояния на проводе"
+    assert json.loads(ev.k) == {"key": "toy_choice"}, ev
 
 
 @pytest.mark.parametrize("sql", [

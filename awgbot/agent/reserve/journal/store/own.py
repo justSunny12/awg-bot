@@ -67,9 +67,12 @@ class OwnPart:
 
     def capture_put(self, on: bool) -> bool:
         got = self._ctx.kernel.conn().execute(f"SELECT capture FROM {META} WHERE id = 1").fetchone()
-        if got is not None and bool(got[0]) == bool(on):
+        if bool(got[0] if got is not None else 0) == bool(on):
             return False                                  # сначала чтение: пустая запись будила бы чужие такты
         with self._ctx.tx() as cur:
+            # свежая база (строки эпохи ещё нет): захват включается сразу, строка — со значениями по умолчанию,
+            # как до первой смены роли
+            cur.execute(f"INSERT OR IGNORE INTO {META} (id) VALUES (1)")
             cur.execute(f"UPDATE {META} SET capture = ? WHERE id = 1 AND capture <> ?", (int(on), int(on)))
             changed = cur.rowcount > 0
             if changed and not on:                        # накопленное больше не понадобится

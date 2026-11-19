@@ -70,7 +70,7 @@ def test_a_cut_record_is_refused(rec):
     raw = rec.seal_event(K, LINE, ev())
     with pytest.raises(RecordBroken) as e:
         rec.open_event(K, raw[:-5], LINE)
-    assert e.value.why in ("cut", "form"), e.value.why
+    assert e.value.why == "cut", e.value.why
 
 
 def test_garbage_is_not_a_record(rec):
@@ -123,7 +123,19 @@ def test_split_gives_back_the_records_one_by_one(rec):
     assert rec.split(b"") == []
 
 
-def test_split_refuses_a_cut_tail(rec):
+@pytest.mark.parametrize("where", ["body", "head"])
+def test_split_refuses_a_cut_tail_as_cut(rec, where):
+    """Оборвано посреди шифротекста или посреди заголовка последней записи — `cut`, а не «не запись»."""
     parts = [rec.seal_event(K, LINE, ev(i)) for i in (1, 2)]
-    with pytest.raises(RecordBroken):
-        rec.split(b"".join(parts)[:-3])
+    blob = b"".join(parts)
+    cut = blob[:len(parts[0]) + 10] if where == "head" else blob[:-3]
+    with pytest.raises(RecordBroken) as e:
+        rec.split(cut)
+    assert e.value.why == "cut", e.value.why
+
+
+def test_split_refuses_garbage_after_the_records_as_form(rec):
+    parts = [rec.seal_event(K, LINE, ev(1))]
+    with pytest.raises(RecordBroken) as e:
+        rec.split(parts[0] + b"\x00" * 64)
+    assert e.value.why == "form", e.value.why

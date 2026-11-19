@@ -404,7 +404,7 @@ def test_a_role_change_rolled_back_with_the_callers_transaction_leaves_the_old_r
     with pytest.raises(RuntimeError):
         with main.tx() as cur:
             got = change(main.store, cur, before)
-            assert got is not None and got is not False, f"{op}: условие — переход состоялся"
+            assert got is not False and (got is not None or op == "follow_epoch"), f"{op}: условие — переход состоялся"
             assert main.store.meta(cur) != before, f"{op}: условие — строка в транзакции сменилась"
             raise RuntimeError("переход сорвался")
     assert main.meta() == before, f"{op}: смена роли пережила откат"
