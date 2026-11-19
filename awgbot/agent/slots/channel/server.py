@@ -435,18 +435,22 @@ class Server:
         if first is None:
             if ctx.live.tell_once(f"{slot}:join_foreign"):
                 log.info("slots: сопряжение слота %s — приветствие чужой формы, закрываю молча", slot)
-            sess.close()
-            pairing.refused(slot, None, VERSION)
+            try:
+                pairing.refused(slot, None, VERSION)      # отказ записан раньше, чем шлюз увидит закрытие
+            finally:
+                sess.close()
             return
         if first.line != LINE:
             need, _gateway = line.need_of(first)
-            if self._nonce(sess, raw):
-                self._need_release(sess)
-            sess.close()
             if ctx.live.tell_once(f"{slot}:join_line:{first.version}:{first.line}"):
                 log.info("slots: сопряжение слота %s — шлюз на другой линии (выпуск %s, линия %s), ответ «нужен "
                          "выпуск %s»", slot, first.version, first.line, VERSION)
-            pairing.refused(slot, first.version, need)
+            try:
+                pairing.refused(slot, first.version, need)
+                if self._nonce(sess, raw):
+                    sess.send("need_release", {"need": VERSION, "line": LINE}, ctx.clock.now().timestamp())
+            finally:
+                sess.close()
             return
         hello = self._hello(sess, raw)
         if hello is None:
