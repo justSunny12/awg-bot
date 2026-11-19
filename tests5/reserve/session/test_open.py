@@ -160,6 +160,20 @@ def test_a_new_session_of_the_same_peer_opens_after_the_old_one_broke(inviter):
     assert inviter.session.alive() is True
 
 
+def test_a_session_that_replaces_a_live_one_restarts_the_since_moment(inviter):
+    """Сессия, открытая поверх живой (вторая сторона переподключилась раньше, чем прежняя закрыта), — новая сессия:
+    момент «открыта с» двигается. Цена ошибки: соседи, узнающие новую сессию по этому моменту (пакет снимает по ней
+    отступ повтора), её не заметят."""
+    from awgbot.agent.reserve.fsm.table import Event
+    from awgbot.agent.reserve.session.model import Opened
+    inviter.engine.send("session", Event("word:session_opened", Opened(version=VERSION, line=LINE)))
+    first = inviter.view().since
+    assert inviter.view().up is True and first is not None
+    inviter.clock.shift(seconds=90)
+    inviter.engine.send("session", Event("word:session_opened", Opened(version=VERSION, line=LINE)))
+    assert inviter.view().up is True and inviter.view().since != first, "открытие поверх живой сессии не двинуло момент"
+
+
 # ── клиент (принявший) ───────────────────────────────────────────────────────
 def test_the_acceptor_dials_the_inviter_link_address_within_the_connect_term(acceptor):
     """Цена ошибки: клиент стучится не туда или ждёт соединения минутами — пара не встаёт."""

@@ -76,7 +76,8 @@ def _opened(row: Row, ev: Event, f: object) -> Next:
     fx, d = _fx(f), _data(row)
     body = ev.body
     assert isinstance(body, Opened)
-    new = replace(d, peer_version=body.version, peer_line=body.line, line_peer="", closed_release=None)
+    new = replace(d, peer_version=body.version, peer_line=body.line, opened=fx.now, line_peer="",
+                  closed_release=None)
     return Next(row=_to(row, "up", new), sends=_send(fx, "pair", "session:opened"))
 
 
@@ -220,7 +221,9 @@ TABLE: Final[Sequence[Transition[object]]] = (
 def view(row: Row) -> SessionView:
     d = _data(row)
     up = row.state == "up"
-    return SessionView(up=up, since=row.entered if up else None, down_since=d.down_since, peer_st=d.peer_st,
+    # момент открытия — из данных, а не момент входа в состояние: сессия, сменившая живую, состояния не меняет
+    return SessionView(up=up, since=(d.opened or row.entered) if up else None, down_since=d.down_since,
+                       peer_st=d.peer_st,
                        peer_st_at=d.peer_st_at, peer_version=d.peer_version, line_peer=d.line_peer)
 
 
