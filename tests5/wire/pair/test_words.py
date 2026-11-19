@@ -220,7 +220,7 @@ def test_wire_error_has_no_text():
 def test_reasons_are_codes():
     assert set(typing.get_args(w.PairRefusal)) == {"expired", "own", "not_ready", "awg_gen", "same_base", "form",
                                                    "busy"}
-    assert set(typing.get_args(w.PkgFault)) == {"parts", "size", "print", "format", "store", "other"}
+    assert set(typing.get_args(w.PkgFault)) == {"parts", "size", "print", "format", "store", "busy", "other"}
     assert set(typing.get_args(w.AskNoCode)) == {"quorum", "busy"}
     assert "reason" not in {f.name for f in dataclasses.fields(w.Down)}, "down.reason текстом"
     assert {f.name for f in dataclasses.fields(w.Down)} >= {"code", "sub", "detail", "rec"}
@@ -326,3 +326,9 @@ def test_an_integer_beyond_64_bits_is_refused():
         with pytest.raises(w.WireError) as e:
             w.decode("pair_wrong", {**body, "left": huge}, _sender_side("pair_wrong"))
         assert e.value.code == "value" and e.value.field == "left"
+
+
+def test_the_spare_route_reasons_keep_the_one_about_the_peer_using_my_gateways():
+    """Причина «сама ходит через шлюзы второй стороны» была в 4.2.0 и видна человеку — в перечне провода она есть."""
+    from awgbot.agent.wire.pair import st
+    assert set(typing.get_args(st.RfWhy)) == {"off", "no_gw", "rt_off", "down", "peer"}

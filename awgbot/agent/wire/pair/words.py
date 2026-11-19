@@ -253,7 +253,8 @@ class PkgOk:
     fp: Hex64
 
 
-PkgFault = Literal["parts", "size", "print", "format", "store", "other"]
+# почему пакет не принят; `busy` — зона принявшего занята чужими пользователями (пакет придёт снова, когда освободится)
+PkgFault = Literal["parts", "size", "print", "format", "store", "busy", "other"]
 
 
 @dataclass(frozen=True)

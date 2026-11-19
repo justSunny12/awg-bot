@@ -26,7 +26,8 @@ KeepKind = Literal["record", "serve", "relaunch", "tg"]
 # нет dnsmasq; нет Python для состояния зоны; нет свободного порта вебхука (443, 80, 88, 8443); памяти мало
 # (`zone_need`, `zone_free`, МБ)
 ZoneWhy = Literal["plan", "dnsmasq", "python", "webhook_port", "memory"]
-RfWhy = Literal["off", "no_gw", "rt_off", "down"]
+# почему запасной путь не предлагается; `peer` — сторона сама ходит через шлюзы второй (петли не будет)
+RfWhy = Literal["off", "no_gw", "rt_off", "down", "peer"]
 
 
 @dataclass(frozen=True)
