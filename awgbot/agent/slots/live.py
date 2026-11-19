@@ -1,0 +1,58 @@
+"""live.py — память процесса модуля slots: то, что живёт до перезапуска и в базу не идёт.
+
+Один объект на модуль (его держит общий контекст частей, `_ctx.Ctx.live`). Поля, которые читает одна часть, а
+пишет другая, — здесь, чтобы частям не знать друг друга: счёт байт канала (пишет канал, вычитает линк в
+`link_state`), отказ пинга (линк), отметки «уже сказано в журнале» (кто угодно — именем). Сессии слушателя, живая
+сессия сопряжения и прочее, что видно только одной части, — память самой части.
+
+`lock` — замок переходов слота: снятие, переезд на другую запись, смена ключей, сопряжение одного слота не идут
+двумя потоками сразу (слушатель, такты и операции — разные потоки).
+"""
+from __future__ import annotations
+
+import threading
+from collections import deque
+from dataclasses import dataclass, field
+from typing import Final
+
+LEFT_MAX: Final = 64                     # записей устройств, ушедших недавно (номера записей не повторяются)
+
+
+@dataclass
+class Live:
+    lock: threading.RLock = field(default_factory=threading.RLock)
+    ping_failed: dict[int, float] = field(default_factory=dict)        # слот → когда пинг отказал (монотонные часы)
+    channel_rx: dict[int, int] = field(default_factory=dict)           # слот → байт канала от шлюза с накладными
+    channel_tx: dict[int, int] = field(default_factory=dict)           # слот → байт канала шлюзу с накладными
+    told: set[str] = field(default_factory=set)                        # «уже сказано в журнале»: имя отметки
+    # записи устройств, по которым уже прошёл уход (`devices.Lifecycle.device_leaving`): снятие устройства уводит
+    # обе записи пары в одной транзакции — слот, переведённый на вторую, не должен вернуться на первую
+    left: deque[int] = field(default_factory=lambda: deque(maxlen=LEFT_MAX))
+
+    def channel_add(self, slot: int, rx: int = 0, tx: int = 0) -> None:
+        with self.lock:
+            self.channel_rx[int(slot)] = self.channel_rx.get(int(slot), 0) + max(0, int(rx))
+            self.channel_tx[int(slot)] = self.channel_tx.get(int(slot), 0) + max(0, int(tx))
+
+    def channel_bytes(self, slot: int) -> tuple[int, int]:
+        with self.lock:
+            return self.channel_rx.get(int(slot), 0), self.channel_tx.get(int(slot), 0)
+
+    def tell_once(self, mark: str) -> bool:
+        """Отметка «сказано»: `True` — впервые за процесс."""
+        with self.lock:
+            if mark in self.told:
+                return False
+            self.told.add(mark)
+            return True
+
+    def forget(self, slot: int) -> None:
+        """Слот снят: его память прочь (отметки — те, что начинаются «<номер>:»)."""
+        with self.lock:
+            self.ping_failed.pop(int(slot), None)
+            self.channel_rx.pop(int(slot), None)
+            self.channel_tx.pop(int(slot), None)
+            self.told = {m for m in self.told if not m.startswith(f"{int(slot)}:")}
+
+
+__all__ = ["LEFT_MAX", "Live"]

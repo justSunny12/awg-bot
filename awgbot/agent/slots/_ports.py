@@ -1,0 +1,318 @@
+"""_ports.py — что основа модуля slots зовёт у своих частей (подпакетов).
+
+Исполнитель договора (`ops.Slots`) — один на модуль: операции основы он исполняет сам, остальные отдаёт части,
+которой они принадлежат, вызовом её протокола ниже — с теми же аргументами и тем же ответом, что у операции
+договора (`api.Api`: докстроки, отказы, классы времени — там). Сверх операций договора у части — шаги, которые
+зовут основа и другие части (снятие слота, пересчёт документа, доставка, такты). Часть получает общий контекст
+(`_ctx.Ctx`) и зовёт соседние части только через `ctx.parts.<часть>` по этим же протоколам.
+
+Канал (`ChannelPart`) — хаб слов шлюза: слова сессии он раздаёт частям, которые их назвали (`Words.kinds`), и
+верхним модулям (`api.Rider`); сессии сопряжения — части сопряжения (`Pairing`). Ответ части на слово — слова той же
+сессии по порядку (`Out`), прочее она шлёт сама `ctx.parts.channel.send`.
+
+Объявления ядру: такты и долгие задачи всего модуля — у канала (`ChannelPart.jobs`, `tasks`; файл `jobs.py`
+канала), шаги старта — у основы (`starts.py`), реакции на правку своих настроек — у документа
+(`CfgPart.reacts`).
+"""
+from __future__ import annotations
+
+from typing import Callable, Mapping, Protocol, Sequence
+
+from awgbot.agent.access.model import DeviceId
+from awgbot.agent.channels.telegram.model import BotIdentity
+from awgbot.agent.kernel.sched import Job, Task
+from awgbot.agent.slots.model import (Bot, BotChoice, BotPut, BotToken, Candidate, Cfg, Channel, ChannelPorts, Code,
+                                      Drift, FeedsHeld, FeedText, Issued, Join, JoinClosed, JoinId, JoinKind,
+                                      JoinVerdict, JoinWait, Keep, KeepBlock, Lan, LanPut, LanText, Link, LinkFact,
+                                      LinkState, OldUplink, OwnLists, PeerNets, Peers, Rekey, RekeyStarted, SlotId,
+                                      Smb, SmbTunnel)
+from awgbot.agent.wire.gwchan.kinds import Json, Kind, Message
+from awgbot.proto.types import Addr4, Moment, Net4, WgKey
+
+Out = tuple[Kind, Mapping[str, Json]]          # слово той же сессии: вид и тело по словарю провода
+
+
+class Words(Protocol):
+    """Часть, чьи слова возит канал слота (документ, состояние шлюза, смена ключей). Зовётся только для пригодного
+    слота в обычной сессии; ответные слова уходят той же сессии сразу и по порядку."""
+
+    def kinds(self) -> frozenset[str]:
+        """Виды слов шлюза, которые разбирает часть (постоянный перечень)."""
+        ...
+
+    def opened(self, slot: SlotId, hello: Message) -> Sequence[Out]:
+        """Сессия открыта (после записи сессии): что шлюзу сразу."""
+        ...
+
+    def word(self, slot: SlotId, msg: Message) -> Sequence[Out]: ...
+
+    def closed(self, slot: SlotId) -> None: ...
+
+
+class LinkPart(Protocol):
+    """S2 `link/**`: линк слота — согласованное и живое, пинг, факты файерволу, шаги линка."""
+
+    def links(self) -> list[Link]: ...
+
+    def link(self, slot: SlotId) -> Link: ...
+
+    def link_state(self, slot: SlotId) -> LinkState: ...
+
+    def ping(self, slot: SlotId) -> int | None: ...
+
+    def fw_links(self) -> list[LinkFact]: ...
+
+    def drop(self, slot: SlotId, link_if: str, link_port: int, link_cidr: str, first: bool) -> None:
+        """Линк уходящего слота (снятие, хвост ухода записи устройства): `first` — линк обвязки (`base_link`):
+        остаётся на новых ключах (`link.slot_reset`), прочие снимаются (`link.slot_rollback`). Отказ службы хоста
+        или исполнителя — `HostRefused` (`_host.ran_refused`)."""
+        ...
+
+    def tidy(self) -> None:
+        """Ход такта `slots.links` по линкам: принять линк с конфигом без поднятого интерфейса, переезд юнита
+        первого линка, сверка порта живого конфига с согласованным. Отказы гасит сам строкой журнала."""
+        ...
+
+
+class LanPart(Protocol):
+    """S3 `lanmap/**`: локальные сети слотов, адреса в туннеле, связь подсетей, VPN-транзит."""
+
+    def lan(self, slot: SlotId) -> Lan: ...
+
+    def lan_space(self) -> Net4 | None: ...
+
+    def lan_twins(self) -> list[Net4]: ...
+
+    def peers(self, slot: SlotId) -> Peers: ...
+
+    def peer_nets(self) -> PeerNets: ...
+
+    def lan_nets(self, slot: SlotId, text: LanText) -> LanPut: ...
+
+    def lan_mode(self, slot: SlotId, on: bool) -> None: ...
+
+    def ensure(self) -> None:
+        """Состав слотов сменился (снят, заведён, сменил подсети): таблица адресов в туннеле по образу и таблицы
+        слотов (порт `Policy.put`) — сейчас. Отказ службы хоста — `HostRefused`."""
+        ...
+
+    def tick(self) -> None:
+        """Ход такта `slots.lanmap` (сверка таблицы и таблиц слотов; после перезагрузки хоста — заново)."""
+        ...
+
+
+class CfgPart(Protocol):
+    """S4 `cfg/**`: документ конфигурации слота, ответ шлюза, порт канала, расхождение, ожидания на шлюзе."""
+
+    def cfg(self, slot: SlotId) -> Cfg: ...
+
+    def drift(self, slot: SlotId) -> Drift: ...
+
+    def channel_ports(self) -> ChannelPorts: ...
+
+    def old_uplink(self) -> list[OldUplink]: ...
+
+    def settle(self, slot: SlotId | None) -> None:
+        """Пересчитать состояние документа слота (`None` — всех пригодных): поколение, отпечаток, причины «не
+        собрано». Зовут действия, изменившие вход документа, и такт; чтения его не зовут."""
+        ...
+
+    def deliver(self, slot: SlotId | None) -> None:
+        """Доставить документ шлюзам на связи (по расхождению отпечатков снимка с желаемым) — сейчас."""
+        ...
+
+    def deliver_tick(self) -> Moment | None:
+        """Ход такта `slots.deliver`: пересчёт и полная сверка доставки, снятие подстановок адреса сервера,
+        доказанных при прежнем собственном адресе. Ответ — когда разбудить ещё раз."""
+        ...
+
+    def drift_tick(self) -> None:
+        """Ход такта `slots.drift`: событие один раз на расхождение, снятие — при возврате."""
+        ...
+
+    def words(self) -> Words: ...
+
+    def reacts(self) -> Mapping[str, Callable[[], None]]:
+        """Реакции на правку своих ключей настроек (`Built.setting_reacts`; смена порта канала)."""
+        ...
+
+
+class GwPart(Protocol):
+    """S5 `snapshot/`, `keep/`, `own/`, `svc/`, `smb/`, `feeds/`, `channel/srvep.py`: что шлюз сообщает и что ему
+    раздают — снимок, копия настроек, свои списки, службы, «SMB в туннеле», фиды, подстановка адреса сервера."""
+
+    def smb(self, slot: SlotId) -> Smb: ...
+
+    def smb_tunnel(self) -> SmbTunnel: ...
+
+    def smb_tunnel_put(self, on: bool) -> bool: ...
+
+    def smb_sync(self) -> bool: ...
+
+    def own_lists(self, slot: SlotId) -> OwnLists: ...
+
+    def keep(self, slot: SlotId) -> Keep: ...
+
+    def keep_block(self, slot: SlotId) -> KeepBlock | None: ...
+
+    def keep_device_moved(self, slot: SlotId, old_pub: WgKey, new_pub: WgKey) -> None: ...
+
+    def feeds_put(self, domains: FeedText, nets: list[Net4], checked_at: Moment | None) -> bool: ...
+
+    def feeds(self) -> FeedsHeld: ...
+
+    def srv_ep(self, slot: SlotId) -> Addr4 | None:
+        """Адрес, по которому шлюз слота доказанно достучался до сервера (подстановка действует)."""
+        ...
+
+    def removed(self, slot: SlotId, last: bool) -> None:
+        """Слот снят (после коммита): его службы — из записей резолвера администратора; снят последний —
+        «SMB в туннеле» выключается молча. Отказы гасит сам."""
+        ...
+
+    def smb_tick(self) -> None:
+        """Ход такта `slots.smb`."""
+        ...
+
+    def words(self) -> Words: ...
+
+
+class Pairing(Protocol):
+    """Сессии сопряжения для канала (S6 → S8): на каких линках заявок слушать, ключ канала заявки, слова сессии.
+    Слова заявке после действия человека (код принят, отказ) часть сопряжения шлёт `ctx.parts.channel.send` —
+    канал ведёт их в живую сессию сопряжения слота."""
+
+    def listen(self) -> list[tuple[SlotId, Net4]]:
+        """Открытые заявки и /30 их линков (сервер слушает свой адрес линка)."""
+        ...
+
+    def key(self, slot: SlotId) -> bytes | None:
+        """Ключ канала сессии сопряжения заявки слота (из ключей токена); заявки нет — `None`."""
+        ...
+
+    def opened(self, slot: SlotId, hello: Message, peer: Addr4) -> Sequence[Out]:
+        """Первое слово шлюза формы 5.x линии сервера с полями сопряжения; `peer` — адрес шлюза."""
+        ...
+
+    def word(self, slot: SlotId, msg: Message) -> Sequence[Out]: ...
+
+    def closed(self, slot: SlotId) -> None: ...
+
+    def refused(self, slot: SlotId, version: str | None, need: str) -> None:
+        """В сессию сопряжения пришёл шлюз другой линии (`version`) или чужой формы (`None`): вариант
+        `refused_release` события хода подключения (у чужой формы — раз на заявку); заявка ждёт до срока."""
+        ...
+
+
+class JoinPart(Protocol):
+    """S6 `join/**`: подключение шлюза командой, замена устройства, карантин до кода."""
+
+    def joins(self) -> list[Join]: ...
+
+    def join(self, slot: SlotId) -> Join | None: ...
+
+    def join_wait(self, slot: SlotId, join: JoinId) -> JoinWait: ...
+
+    def join_command(self, slot: SlotId, join: JoinId) -> str | None: ...
+
+    def join_peek(self) -> SlotId: ...
+
+    def candidates(self) -> list[Candidate]: ...
+
+    def join_issue(self, kind: JoinKind, slot: SlotId | None, device: DeviceId | None, bot: BotChoice) -> Issued: ...
+
+    def join_code(self, slot: SlotId, join: JoinId, code: Code) -> JoinVerdict: ...
+
+    def join_cancel(self, slot: SlotId, join: JoinId) -> JoinClosed | None: ...
+
+    def forget(self, slot: SlotId) -> None:
+        """Слот снят: живая сессия сопряжения слота — прочь (запись заявки снимает основа ключами слота)."""
+        ...
+
+    def tick(self) -> None:
+        """Шаг такта `slots.liveness`: сроки заявок, повтор возврата линка."""
+        ...
+
+    def pairing(self) -> Pairing: ...
+
+
+class RekeyPart(Protocol):
+    """S7 `rekey/**`: смена ключей линка каналом, I1 шлюзовой стороне."""
+
+    def rekey_state(self, slot: SlotId) -> Rekey: ...
+
+    def rekey_slots(self) -> list[SlotId]: ...
+
+    def rekey(self, slot: SlotId) -> RekeyStarted: ...
+
+    def rekey_cancel(self, slot: SlotId) -> None: ...
+
+    def abort(self, slot: SlotId) -> None:
+        """Слот уходит: новые и отложенные ключи смены — прочь (до шага линка снятия). Отказ — `HostRefused`."""
+        ...
+
+    def boot(self) -> None:
+        """Шаг старта: зафиксировать незавершённую смену ключей."""
+        ...
+
+    def tick(self) -> None:
+        """Шаг такта `slots.liveness`: сроки смены ключей."""
+        ...
+
+    def i1_tick(self) -> None:
+        """Шаг такта `slots.liveness`: довоз I1 по плану (ждёт, пока идёт установка)."""
+        ...
+
+    def words(self) -> Words: ...
+
+
+class BotPart(Protocol):
+    """S7 `bot/**`: бот шлюза — токен, «без бота», кто он."""
+
+    def bot(self, slot: SlotId) -> Bot: ...
+
+    def token_slots(self) -> list[SlotId]: ...
+
+    def bot_put(self, slot: SlotId, token: BotToken, me: BotIdentity | None) -> BotPut: ...
+
+    def bot_off(self, slot: SlotId) -> bool: ...
+
+    def join_bot_put(self, slot: SlotId, token: BotToken, me: BotIdentity | None) -> None: ...
+
+
+class ChannelPart(Protocol):
+    """S8 `channel/**`, `jobs.py`: слушатель канала, сессии, первое слово (линия, чужая форма), слова верхних."""
+
+    def channels(self) -> list[Channel]: ...
+
+    def channel(self, slot: SlotId) -> Channel: ...
+
+    def channel_alive(self, slot: SlotId) -> bool: ...
+
+    def say(self, slot: SlotId, kind: Kind, body: Mapping[str, Json]) -> bool: ...
+
+    def send(self, slot: SlotId, kind: Kind, body: Mapping[str, Json]) -> bool:
+        """Слово сервера живой сессии слота (обычной или сопряжения); `False` — сессии нет или запись не прошла.
+        Частям модуля: любое слово сервера по словарю."""
+        ...
+
+    def role(self, slot: SlotId | None) -> None:
+        """Слово `role` живым сессиям (`None` — всем) — если его тело сменилось."""
+        ...
+
+    def drop(self, slot: SlotId) -> None:
+        """Слот снят или сменил устройство: сессии слота закрыть (и взятую поставщиком чужой формы)."""
+        ...
+
+    def jobs(self) -> tuple[Job, ...]:
+        """Такты модуля (`slots.liveness`, `slots.deliver`, `slots.drift`, `slots.lanmap`, `slots.links`,
+        `slots.smb`) — ходами частей и основы (`_tails.sweep`)."""
+        ...
+
+    def tasks(self) -> tuple[Task, ...]:
+        """Долгая задача `slots.channel`."""
+        ...
+
+
+__all__ = ["BotPart", "CfgPart", "ChannelPart", "GwPart", "JoinPart", "LanPart", "LinkPart", "Out", "Pairing",
+           "RekeyPart", "Words"]
