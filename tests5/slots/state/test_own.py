@@ -20,8 +20,12 @@ RUN, RUN2 = "run-a", "run-b"
 
 
 def _gw(w, n=1, lan=LAN, lan_mode=True):
+    """Шлюз на связи, открытие сессии доведено до конца (точка сверки): канон, ушедший при открытии, уже в `got`.
+    Без неё правка соседа могла прийти посреди открытия — канон тогда доезжает сверкой доставок, а не сразу."""
     w.usable_slot(n, lan=lan, lan_mode=lan_mode)
-    return Sess(w, n)
+    s = Sess(w, n)
+    s.settle()
+    return s
 
 
 def _edit(s, run, events):

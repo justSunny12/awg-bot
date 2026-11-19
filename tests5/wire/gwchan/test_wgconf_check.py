@@ -219,3 +219,13 @@ def test_check_join_box_strict():
             check.check_join_box({kk: v for kk, v in box.items() if kk != k})
     with pytest.raises(check.CfgRefused):
         check.check_join_box(dict(box, slot=0))
+
+
+def test_a_password_changed_only_by_spaces_changes_the_mail_print():
+    """Пароль в отпечаток раздела идёт как есть: «a b» и «a  b» — разные пароли, шлюз обязан получить новый."""
+    from awgbot.agent.wire.gwchan import prints
+    base = {"login": "box@example.org", "imap_host": "imap.example.org", "imap_port": 993,
+            "smtp_host": "smtp.example.org", "smtp_port": 465}
+    one = prints.mail_print(check.check_mail(dict(base, password="a b")))
+    two = prints.mail_print(check.check_mail(dict(base, password="a  b")))
+    assert one != two

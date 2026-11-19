@@ -43,12 +43,13 @@ def env_print(env: EnvPut) -> Print:
 
 
 def mail_text(mail: MailSec | None) -> str:
-    """Ящик и серверы по `doc.MAIL_KEYS`; неполный ящик — заглушка, текст пуст."""
+    """Ящик и серверы по `doc.MAIL_KEYS`; неполный ящик — заглушка, текст пуст. Пароль — как есть, без
+    нормализации пробелов: пароль, сменённый только пробелами, — другой пароль, и отпечаток обязан смениться."""
     if mail is None:
         return ""
     if not (norm(mail.login) and mail.password and norm(mail.imap_host) and norm(mail.smtp_host)):
         return ""
-    return "".join(f"{k}={norm(getattr(mail, k))}\n" for k in MAIL_KEYS)
+    return "".join(f"{k}={mail.password if k == 'password' else norm(getattr(mail, k))}\n" for k in MAIL_KEYS)
 
 
 def mail_print(mail: MailSec | None) -> Print:
