@@ -32,14 +32,17 @@ def test_the_first_tick_takes_the_base_by_a_probe(tmp_path):
 def test_return_traffic_proves_the_path_and_costs_no_probe(tmp_path):
     st, scene = mon_stand(tmp_path)
     tick(st, scene)
+    probed = _state(st).egress_ms
     before = scene.net.rounds()
     scene.tx += STEP
     tick(st, scene)
     got = _state(st)
     assert scene.net.rounds() == before, "проба пошла там, где путь доказан трафиком"
-    assert (got.egress_ok, got.egress_by, got.egress_ms) == (True, "traffic", None)
+    assert (got.egress_ok, got.egress_by) == (True, "traffic")
+    assert got.egress_ms == probed, "мс последней пробы потеряны или выдуманы"
     line = check(got.checks, "egress")
     assert line.ok is True and line.note is not None and line.note.code == "by_traffic"
+    assert line.note.number is None, "у улики трафика нет миллисекунд"
 
 
 def test_return_traffic_outweighs_a_failed_probe(tmp_path):

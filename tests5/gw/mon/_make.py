@@ -6,29 +6,32 @@
   нижние модули области и `notify.eventq`, `identity`, `channels.telegram`); действия после доставки
   `gw.mon.streak_armed` / `gw.mon.streak_disarmed` (`Ack.eager`); реакции настроек `monitor_minutes`,
   `link_alert_loud`, `temp_alert_c` → `gw.keep.tick()`;
-- соседи — по их `api.py`: `gw.host` (`probe`, `observed`, `heal`, `reassert`, `link`, `uplink`, `plumbing`, `env`),
+- соседи — по их `api.py`: `gw.host` (`probe`, `observed`, `heal`, `reassert`, `link`, `uplink`, `plumbing`, `env`,
+  `link_conf` — штамп контракта линка в стоящем конфиге),
   `gw.channel` (`snapshot_put`, `state`, `server`, `traffic`), `gw.sshaccess.follow(table)`, `gw.lan.observe(probe)`,
   `gw.own.observe()`, `gw.svc.observe()` / `scan()`, `gw.reserve.observe()` / `snapshot()`, `gw.cfg.tick()` /
-  `prints()`, `gw.keep.tick()`, `health` (`hardware`, `awg_module`, `alert_streak`), `updates.installed()`,
+  `prints()`, `gw.keep.tick()`, `health` (`hardware`, `awg_module`, `alert_streak`, `boot`), `updates.installed()`,
   `identity.admin()`, `notify.eventq.waiting_count()`, `channels.telegram.adapter()`; сторона хоста —
   `host.awg_gen` (`module_built` — тег модуля);
 - порты, которые модуль исполняет: `notify.eventq.Presence` (`own`, `absent`) и `notify.mail.Egress` (`ready`).
 
-Догадки (на стыке правится только этот файл):
+Сборка — по докстроке `gw/mon/build.py` (на стыке правится только этот файл):
 - `gw.mon.build.build(base, **соседи)`: имена аргументов — `gwhost`, `channel`, `sshaccess`, `lan`, `own`, `svc`,
-  `reserve`, `cfg`, `keep`, `upd`, `ask`, `health`, `updates`, `identity`, `eventq`, `telegram` (договоры соседей),
-  `host` (сторона хоста `gw.mon._host.core.Core(client)`), `net` (шов пробы выхода наружу), `monotonic` (монотонные
-  часы), `spread` (разброс сроков `random.uniform(a, b)`, как у `gw.reserve`). Стенд передаёт только те из них, что
-  названы в подписи `build` (лишние соседи не мешают; недостающий обязательный — отказ сборки на стыке);
-- шов пробы выхода наружу (`Net`): соединение TCP к цели — `connect(host, port, timeout_s)` (те же методы под именами
-  `tcp`, `probe` и вызов самого объекта); удача — число миллисекунд, неудача — `OSError`; монитор не открывает
-  сокетов сам (сеть в `tests5` закрыта — попытка соединения валит тест);
-- исполнения портов строятся над исполнителем `Api` сборки: `gw/mon/serves.py::Presence(api)`, `::Egress(api)`
-  (как `serves.Part(api)` у `gw.reserve`);
-- признак «улика выхода» — счётчики линка из обхода такта (`Probe.link.rx/tx`; ответы пользователям — `tx`, спрос —
-  `rx`), собственные байты канала — `gw.channel.traffic()`;
-- `gw.channel.snapshot_put` подставной обвязкой мимо кодека (`_Channel`): кодек провода тип `Snapshot` не строит
-  (поле `bundle` — `Mapping`), а операция `@internal`; сверяются подпись и тип аргумента;
+  `reserve`, `cfg`, `keep`, `health`, `updates`, `identity`, `eventq`, `telegram` (договоры соседей), `host` (сторона
+  хоста `gw.mon._host.core.Core(client)`), `dial` (шов пробы выхода наружу), `monotonic` (монотонные часы),
+  `hostname` (имя машины), `spread` (сдвиг срока зонда в простое, вид `common.backoff.jitter`). Стенд передаёт только
+  те из них, что названы в подписи `build` (лишние соседи не мешают; недостающий обязательный — отказ сборки);
+- шов пробы выхода наружу (`Net`): соединение TCP к цели — вызов `dial(host, port, timeout_s)`; удача — возврат,
+  неудача — `OSError`; миллисекунды пробы монитор меряет своими монотонными часами (стенд их не двигает — 0 мс);
+  монитор не открывает сокетов сам (сеть в `tests5` закрыта — попытка соединения валит тест). К нескольким целям
+  монитор ходит разом (потоками) и берёт первый ответ — `rounds()` считает пробы, а не соединения, и стенд после
+  такта дожидается потоков пробы (`settle`): иначе запоздавшее соединение попало бы в счёт следующего такта;
+- исполнения портов строятся над исполнителем `Api` сборки: `gw/mon/serves.py::Presence(api)`, `::Egress(api)`;
+- признак «улика выхода» — счётчики линка из `gw.host.observed(probe)` (`Link.rx/tx`; ответы пользователям — `tx`,
+  спрос — `rx`), собственные байты канала — `gw.channel.traffic()`;
+- `gw.channel.snapshot_put` — подставным соседом `fake(gw.channel.Api)` (снимок сверяется видом значения);
+- статика железа (ядра без модуля, SMART, модуль AWG) — из кэша процесса 45 минут по монотонным часам: такт через
+  `STATIC_MIN` минут видит новую статику, «Статус» (`refresh`) — сразу;
 - слово питания `health.Hardware.throttled` — биты прошивки платы: 0–3 «сейчас» (`under_voltage`, `freq_capped`,
   `throttled`, `soft_temp_limit` — порядок перечня `ThrottleCode`), 16–19 — то же «с загрузки»; серия питания
   плохая, когда есть недонапряжение сейчас (поле события `flags` — коды «сейчас»);
@@ -44,6 +47,7 @@ from __future__ import annotations
 
 import importlib
 import inspect
+import threading
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
@@ -66,7 +70,7 @@ from awgbot.agent.gw.sshaccess import api as gwssh_api
 from awgbot.agent.gw.svc import api as svc_api
 from awgbot.agent.gw.upd import api as upd_api
 from awgbot.agent.health import api as health_api
-from awgbot.agent.health.model import AwgModule
+from awgbot.agent.health.model import AwgModule, Boot
 from awgbot.agent.health.model import Hardware as HwRaw
 from awgbot.agent.identity import api as identity_api
 from awgbot.agent.identity.model import Binding, Participant
@@ -75,6 +79,8 @@ from awgbot.agent.kernel.host import HostRefusal, HostRefused
 from awgbot.agent.notify.eventq import api as eventq_api
 from awgbot.agent.updates import api as updates_api
 from awgbot.agent.updates.model import Installed
+from awgbot.agent.wire.gwchan.doc import LinkConf
+from awgbot.agent.wire.gwchan.wgconf import STAMP_LINE
 from awgbot.agent.wire.gwchan.snapshot import CfgPrints, QuoSnap, RsvSnap, Snapshot
 from awgbot.core.host.model import AwgGen
 from awgbot.proto.eventq import To
@@ -88,6 +94,7 @@ PUSH = "gw.mon.push"
 ARMED = "gw.mon.streak_armed"
 DISARMED = "gw.mon.streak_disarmed"
 PERIOD_MIN = 3                                   # умолчание `app.gateway.monitor_minutes`
+STATIC_MIN = 46                                  # шаг такта, при котором статика железа (ядра, SMART, модуль) перечитана
 
 LINK_PEER = "203.0.113.10"                       # адрес сервера в ядре при свежем рукопожатии
 LINK_ADDR = "10.99.0.2/30"
@@ -97,6 +104,9 @@ BOT = 7000001                                    # номер бота шлюз�
 OTHER_BOT = 7000002
 STEP = 1 << 20                                   # «трафик пошёл»: заведомо больше порога улики
 MODULE_TAG = "awg-1.0.0-DUMMY"
+HOSTNAME = "gw-DUMMY"
+BOOT_ID = "0f0e0d0c-DUMMY"
+CONTRACT = "2"                                   # штамп договора линка в стоящем конфиге
 
 # соседи, которых монитор зовёт в такте, и типы, что они отдают
 WAKE = frozenset({"gw.host", "gw.sshaccess", "gw.lan", "gw.own", "gw.svc", "gw.reserve", "gw.cfg", "gw.keep",
@@ -118,39 +128,50 @@ def in_tx(st: Stand) -> bool:
 
 
 class Net:
-    """Шов пробы выхода наружу: ответ по цели — миллисекунды или отказ соединения. Журнал — `calls`."""
+    """Шов пробы выхода наружу (`dial`): по цели — соединилось или отказ соединения. Журнал — `calls`."""
 
     def __init__(self) -> None:
         self.ok = True
-        self.ms = 42.0
-        self.answers: dict[str, float | None] = {}               # по цели; цели нет в словаре — по `ok`
+        self.answers: dict[str, object] = {}                     # по цели (истина — ответила); нет в словаре — `ok`
         self.calls: list[tuple[str, int, float]] = []
+        self._lock = threading.Lock()
 
-    def connect(self, host: str, port: int, timeout_s: float) -> float:
-        self.calls.append((host, int(port), float(timeout_s)))
-        answer = self.answers.get(host, self.ms if self.ok else None)
-        if answer is None:
+    def __call__(self, host: str, port: int, timeout_s: float) -> None:
+        with self._lock:
+            self.calls.append((host, int(port), float(timeout_s)))
+        if not bool(self.answers.get(host, self.ok)):
             raise OSError(110, "DUMMY connect timed out")
-        return answer
-
-    tcp = connect
-    probe = connect
-    __call__ = connect
 
     def rounds(self) -> int:
-        return len(self.calls)
+        """Сколько было проб: проба ходит к каждой цели не больше раза, повтор цели — уже следующая проба."""
+        n, seen = 0, set()
+        with self._lock:
+            calls = list(self.calls)
+        for host, _, _ in calls:
+            if not seen or host in seen:
+                n, seen = n + 1, set()
+            seen.add(host)
+        return n
+
+
+def settle() -> None:
+    """Дождаться потоков пробы выхода наружу: монитор берёт первый ответ и не ждёт остальных целей."""
+    for t in threading.enumerate():
+        if t is not threading.current_thread() and t.name.startswith("ThreadPoolExecutor"):
+            t.join(timeout=10)
 
 
 class Spread:
-    """Разброс сроков `random.uniform(a, b)`: тест выбирает долю отрезка (`factor`)."""
+    """Сдвиг срока зонда в простое (вид `common.backoff.jitter`: срок ± 40 %): тест выбирает долю отрезка
+    (`factor`: 0 — нижний край, 1 — верхний)."""
 
     def __init__(self, factor: float = 0.5) -> None:
         self.factor = factor
-        self.calls: list[tuple[float, float]] = []
+        self.calls: list[float] = []
 
-    def __call__(self, a: float, b: float) -> float:
-        self.calls.append((a, b))
-        return a + (b - a) * self.factor
+    def __call__(self, base: float) -> float:
+        self.calls.append(base)
+        return base * (0.6 + 0.8 * self.factor)
 
 
 class Scene:
@@ -176,6 +197,8 @@ class Scene:
         self.mark = "confirmed"
         self.lan_addr: str | None = LAN_ADDR
         self.healed = Healed()
+        self.link_conf: LinkConf | None = LinkConf(
+            conf=STAMP_LINE.format(CONTRACT) + "[Interface]\n")                  # type: ignore[arg-type]
         self.reasserted = Reasserted(state="done")
         # соседи области
         self.ssh_checks: tuple[Check, ...] = (chk("ssh_port", True, "ssh"),)
@@ -192,6 +215,7 @@ class Scene:
         self.online = True
         self.ch_rx = 0
         self.ch_tx = 0
+        self.put_answer = True                       # ответ `gw.channel.snapshot_put`: ушло ли что-то
         # железо
         self.temp_mc: int | None = 50_000
         self.throttled: int | None = 0
@@ -272,12 +296,13 @@ class Scene:
         self._on("gw.host", g, "link", self.link)
         self._on("gw.host", g, "uplink", self.uplink)
         self._on("gw.host", g, "plumbing", self.plumbing)
+        self._on("gw.host", g, "link_conf", lambda: self.link_conf)
         self._on("gw.host", g, "env", lambda: Env(client_subnet="10.8.0.0/24", link_if="awg-gw",       # type: ignore[arg-type]
                                                   admin_ips=("10.8.0.2",), lan_mode=True,            # type: ignore[arg-type]
                                                   lan_subnets=("192.168.50.0/24",), peer_lan_nets=(),  # type: ignore[arg-type]
                                                   resolver="10.8.0.1", channel_port=8787))          # type: ignore[arg-type]
-        c = self.channel_fake = fake(channel_api.Api)
-        self.channel = _Channel(self, c)
+        c = self.channel = fake(channel_api.Api)
+        self._on("gw.channel", c, "snapshot_put", lambda snapshot: self.put_answer)
         self._on("gw.channel", c, "state", lambda: State(online=self.online, since=None, joining=False, need=None,
                                                          need_here=False))
         self._on("gw.channel", c, "server", lambda: Server(role=self.role, carries=self.role == "active",  # type: ignore[arg-type]
@@ -315,6 +340,8 @@ class Scene:
         self._on("health", h, "hardware", self.hw)
         self._on("health", h, "awg_module", lambda: self.awg)
         self._on("health", h, "alert_streak", lambda: self.streak)
+        self._on("health", h, "boot",
+                 lambda: Boot(id=BOOT_ID, at=T0.isoformat(timespec="seconds")))   # type: ignore[arg-type]
         u = self.updates = fake(updates_api.Api)
         self._on("updates", u, "installed", lambda: Installed(version="4.9.0", digest="", release_build=False,  # type: ignore[arg-type]
                                                               generation=1))                              # type: ignore[arg-type]
@@ -342,29 +369,6 @@ class Scene:
         self.net.calls.clear()
 
 
-class _Channel:
-    """`gw.channel` для монитора: всё — подставным `fake(gw.channel.Api)`, кроме `snapshot_put`.
-
-    Кодек провода не строит тип `Snapshot` (поле `bundle` — `Mapping[str, …]`: «по проводу не передаётся»), поэтому
-    `fake` отвергает любой вызов `snapshot_put`; операция `@internal` и идёт в своём процессе. Здесь вызов сверяется
-    с подписью договора и типом аргумента, пишется в журнал обстановки; ответ — `put_answer`."""
-
-    def __init__(self, scene: Scene, inner: Any) -> None:
-        self._scene = scene
-        self._inner = inner
-        self.put_answer = True
-
-    def snapshot_put(self, *args: Any, **kwargs: Any) -> bool:
-        named = inspect.signature(channel_api.Api.snapshot_put).bind(None, *args, **kwargs).arguments
-        snap = named["snapshot"]
-        assert isinstance(snap, Snapshot), f"gw.channel.snapshot_put: не Snapshot — {type(snap).__name__}"
-        self._scene.journal.append(("gw.channel", "snapshot_put", {"snapshot": snap}))
-        return self.put_answer
-
-    def __getattr__(self, op: str) -> Any:
-        return getattr(self._inner, op)
-
-
 def _deps(scene: Scene, clock: FakeClock, params: Mapping[str, inspect.Parameter]) -> dict[str, Any]:
     known: dict[str, Callable[[], Any]] = {
         "gwhost": lambda: scene.gwhost, "channel": lambda: scene.channel, "sshaccess": lambda: scene.sshaccess,
@@ -372,8 +376,8 @@ def _deps(scene: Scene, clock: FakeClock, params: Mapping[str, inspect.Parameter
         "reserve": lambda: scene.reserve, "cfg": lambda: scene.cfg, "keep": lambda: scene.keep,
         "upd": lambda: scene.upd, "ask": lambda: scene.ask, "health": lambda: scene.health,
         "updates": lambda: scene.updates, "identity": lambda: scene.identity, "eventq": lambda: scene.eventq,
-        "telegram": lambda: scene.telegram, "net": lambda: scene.net, "monotonic": lambda: clock.monotonic,
-        "spread": lambda: scene.spread,
+        "telegram": lambda: scene.telegram, "dial": lambda: scene.net, "monotonic": lambda: clock.monotonic,
+        "hostname": lambda: (lambda: HOSTNAME), "spread": lambda: scene.spread,
         "host": lambda: importlib.import_module("awgbot.agent.gw.mon._host.core").Core(scene.host),
     }
     return {name: make() for name, make in known.items() if name in params}
@@ -408,9 +412,12 @@ def restart(st: Stand, scene: Scene) -> Stand:
 
 
 def tick(st: Stand, scene: Scene, minutes: float = PERIOD_MIN) -> Any:
-    """Такт монитора через период: часы вперёд, затем такт."""
+    """Такт монитора через период: часы вперёд, затем такт (и потоки его пробы выхода наружу — до конца)."""
     scene.clock.shift(minutes=minutes)
-    return st.tick(TICK)
+    try:
+        return st.tick(TICK)
+    finally:
+        settle()
 
 
 def ticks(st: Stand, scene: Scene, n: int, minutes: float = PERIOD_MIN) -> None:
@@ -462,6 +469,7 @@ def codes(checks: tuple[Check, ...]) -> list[str]:
     return [c.code for c in checks]
 
 
-__all__ = ["ADMIN_TG", "ARMED", "BOT", "DISARMED", "LAN_ADDR", "LINK_PEER", "MODULE", "MODULE_TAG", "Net", "OTHER_BOT",
-           "PERIOD_MIN", "PUSH", "STEP", "Scene", "Spread", "TICK", "WAKE", "ack", "check", "chk", "codes",
-           "egress_port", "in_tx", "job", "mon_stand", "presence", "refusal", "restart", "row", "tick", "ticks", "warm"]
+__all__ = ["ADMIN_TG", "ARMED", "BOOT_ID", "BOT", "CONTRACT", "DISARMED", "HOSTNAME", "LAN_ADDR", "LINK_PEER", "MODULE",
+           "MODULE_TAG", "Net", "OTHER_BOT", "PERIOD_MIN", "PUSH", "STATIC_MIN", "STEP", "Scene", "Spread", "TICK", "WAKE", "ack",
+           "check", "chk", "codes", "egress_port", "in_tx", "job", "mon_stand", "presence", "refusal", "restart", "row",
+           "settle", "tick", "ticks", "warm"]

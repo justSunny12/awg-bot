@@ -2,7 +2,8 @@
 
 Цена ошибки: «не проверено» тихих групп (свои списки ждут синхронизации, SMB не опрошен, порт sshd не узнан) рисует
 на панели красное и число проблем, которых нет; проверка, которая перевыставится сама через минуту, будит человека;
-первый замер счётчиков локальной сети — «авария» на каждом старте агента.
+первый замер счётчиков локальной сети — «авария» на каждом старте агента; обвязка, которую проверить нечем, без
+числа проблем — панель зелёная, когда смотреть надо.
 """
 from __future__ import annotations
 
@@ -49,6 +50,20 @@ def test_not_checked_waiting_for_the_first_tick_is_not_a_problem(tmp_path):
 def test_not_checked_with_the_heal_mark_is_not_a_problem(tmp_path):
     assert _problems(tmp_path, checks=(chk("router_masq", None, heal=True),),
                      ssh_checks=(chk("ssh_filter", None, "ssh", heal=True),)) == 0
+
+
+@pytest.mark.parametrize("field, check", [("checks", chk("chains", None, note=Note("unread"))),
+                                          ("lan_checks", chk("resolver", None, "lan")),
+                                          ("rsv_checks", chk("rsv_link", None, "rsv"))])
+def test_not_checked_outside_the_quiet_groups_is_a_problem(tmp_path, field, check):
+    """Обвязку, транзит или резерв проверить нечем — человеку есть что делать: это проблема на панели (тревоги нет —
+    её дают только непрошедшие)."""
+    assert _problems(tmp_path, **{field: (check,)}) == 1
+
+
+def test_a_switched_off_function_is_not_a_problem_even_failed(tmp_path):
+    """Выключенная функция строкой на экран не идёт и в счёт не входит, каким бы ни было её `ok`."""
+    assert _problems(tmp_path, checks=(chk("ip_forward", False, off=True), chk("peer_nets", None, off=True))) == 0
 
 
 def test_soft_groups_still_count_their_failed_checks(tmp_path):

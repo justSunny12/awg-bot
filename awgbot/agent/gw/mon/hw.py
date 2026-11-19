@@ -1,10 +1,14 @@
 """hw.py — железо платы для показа и для серий монитора: температура, слово питания, SMART, ядра без модуля AWG,
 модуль AWG.
 
-Факты железа — `health.hardware()` (один ответ на замер). Модуль AWG меняется руками и редко: строка модуля
-(`health.awg_module()`) и тег сборки (`host.awg_gen().module_built`) берутся из кэша процесса до `STATIC_TTL_S`;
-«обновить сейчас» кэш сбрасывает. Служба хоста не ответила (перезапуск при обновлении, занята) — это «не узнать», а
-не «модуля нет»: такой ответ в кэш не кладётся, иначе пустая строка прожила бы в панели до конца срока кэша.
+Факты железа — `health.hardware()`. Статика — модуль AWG, ядра без модуля и SMART — меняется руками и редко: строка
+модуля (`health.awg_module()`) и тег сборки (`host.awg_gen().module_built`), ядра и SMART берутся из кэша процесса до
+`STATIC_TTL_S`; «обновить сейчас» кэш сбрасывает. Температура и слово питания — каждым замером: на них серии перегрева
+и питания. Отдельного чтения температуры и питания без SMART и обхода ядер у `health` нет, поэтому `health.hardware()`
+зовётся каждым замером, а ядра и SMART из его ответа в пределах срока не берутся — ядро без модуля и SMART
+показываются и двигают серию так же, как прежде: не чаще раза за срок кэша. Служба хоста не ответила (перезапуск при
+обновлении, занята) — это «не узнать», а не «модуля нет», «ядер нет»: такой ответ в кэш не кладётся, иначе пустая
+строка прожила бы в панели до конца срока кэша.
 
 Слово питания (биты прошивки платы): нижние — «прямо сейчас», верхние — «случалось с загрузки». Тревогу питания
 двигают только недонапряжение, ограничение частоты и троттлинг сейчас (`POWER_BITS`); мягкий предел температуры
@@ -15,7 +19,7 @@ from __future__ import annotations
 import logging
 import threading
 from dataclasses import dataclass
-from typing import Callable, Final
+from typing import Callable, Final, Literal
 
 from awgbot.agent.gw.mon._host import Host
 from awgbot.agent.gw.mon.model import Check, Hardware, Module, Note, ThrottleCode, Token
@@ -27,7 +31,7 @@ from awgbot.proto.types import Moment
 
 log = logging.getLogger("awgbot.agent.gw.mon")
 
-STATIC_TTL_S: Final = 45 * 60                    # модуль AWG — из кэша не дольше
+STATIC_TTL_S: Final = 45 * 60                    # модуль AWG, ядра, SMART — из кэша не дольше
 NOW_BITS: Final[tuple[tuple[int, ThrottleCode], ...]] = (
     (0, "under_voltage"), (1, "freq_capped"), (2, "throttled"), (3, "soft_temp_limit"))
 EVER_BITS: Final[tuple[tuple[int, ThrottleCode], ...]] = (
@@ -51,8 +55,20 @@ class Read:
     kernels_missing: int | None
 
 
+@dataclass(frozen=True)
+class Board:
+    """Статика из ответа `health.hardware()`: SMART и ядра без модуля."""
+    smart: Literal["ok", "fail"] | None
+    kernels_total: int | None
+    kernels_missing: int | None
+    missing_names: tuple[Token, ...]
+
+
+_UNREAD: Final = Board(smart=None, kernels_total=None, kernels_missing=None, missing_names=())
+
+
 class Static:
-    """Кэш модуля AWG процесса."""
+    """Кэш статики процесса: модуль AWG, ядра без модуля и SMART."""
 
     def __init__(self, *, host: Host, health: health_api.Api, monotonic: Callable[[], float]) -> None:
         self._host: Final = host
@@ -60,10 +76,28 @@ class Static:
         self._monotonic: Final = monotonic
         self._lock: Final = threading.Lock()
         self._cached: tuple[float, Module] | None = None
+        self._board: tuple[float, Board] | None = None
 
     def drop(self) -> None:
         with self._lock:
             self._cached = None
+            self._board = None
+
+    def board(self, h: HostHardware | None) -> Board:
+        """Статика этого замера: из кэша в пределах срока, иначе из свежего ответа `h` (ядра не прочитаны — в кэш
+        не идёт)."""
+        now = self._monotonic()
+        with self._lock:
+            got = self._board
+            if got is not None and now - got[0] < STATIC_TTL_S:
+                return got[1]
+            if h is None:
+                return _UNREAD
+            fresh = Board(smart=h.smart, kernels_total=h.kernels_total, kernels_missing=h.kernels_missing,
+                          missing_names=tuple(str(n)[:64] for n in h.missing_names)[:16])
+            if h.kernels_total is not None and h.kernels_missing is not None:
+                self._board = (now, fresh)
+            return fresh
 
     def module(self) -> Module:
         with self._lock:
@@ -83,22 +117,20 @@ class Static:
 
 
 def read(health: health_api.Api, static: Static, *, hostname: str, at: Moment) -> Read:
-    """Железо сейчас; `health` не ответил вовсе — все величины «не узнать»."""
+    """Железо этого замера; `health` не ответил вовсе — температура и питание «не узнать», статика — из кэша в
+    пределах срока, иначе тоже «не узнать»."""
     try:
         h: HostHardware | None = health.hardware()
     except (HostRefused, ApiError) as e:
         log.warning("шлюз: железо не прочитано: %s", e)
         h = None
     module = static.module()
-    if h is None:
-        return Read(shown=Hardware(hostname=hostname[:64], temp_mc=None, throttled_now=(), throttled_ever=(),
-                                   smart=None, kernels_total=None, kernels_missing=(), module=module, at=at),
-                    throttled=None, kernels_missing=None)
-    names: tuple[Token, ...] = tuple(str(n)[:64] for n in h.missing_names)[:16]
-    shown = Hardware(hostname=hostname[:64], temp_mc=h.temp_mc, throttled_now=throttle_codes(h.throttled, NOW_BITS),
-                     throttled_ever=throttle_codes(h.throttled, EVER_BITS), smart=h.smart,
-                     kernels_total=h.kernels_total, kernels_missing=names, module=module, at=at)
-    return Read(shown=shown, throttled=h.throttled, kernels_missing=h.kernels_missing)
+    board = static.board(h)
+    temp, word = (None, None) if h is None else (h.temp_mc, h.throttled)
+    shown = Hardware(hostname=hostname[:64], temp_mc=temp, throttled_now=throttle_codes(word, NOW_BITS),
+                     throttled_ever=throttle_codes(word, EVER_BITS), smart=board.smart,
+                     kernels_total=board.kernels_total, kernels_missing=board.missing_names, module=module, at=at)
+    return Read(shown=shown, throttled=word, kernels_missing=board.kernels_missing)
 
 
 def module_check(r: Read) -> Check:
@@ -118,5 +150,5 @@ def power_now(r: Read) -> tuple[ThrottleCode, ...] | None:
     return tuple(c for c in throttle_codes(r.throttled, NOW_BITS) if c in POWER_BITS)
 
 
-__all__ = ["EVER_BITS", "NOW_BITS", "POWER_BITS", "Read", "STATIC_TTL_S", "Static", "module_check", "power_now",
-           "read", "throttle_codes"]
+__all__ = ["Board", "EVER_BITS", "NOW_BITS", "POWER_BITS", "Read", "STATIC_TTL_S", "Static", "module_check",
+           "power_now", "read", "throttle_codes"]

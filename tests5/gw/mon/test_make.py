@@ -73,18 +73,20 @@ def test_channel_traffic_and_hardware_follow_the_scene():
 
 def test_the_net_answers_by_target_and_fails_with_oserror():
     net = Net()
-    assert net.connect("192.0.2.1", 53, 3) == 42.0
+    net("192.0.2.1", 53, 3)
     net.ok = False
     with pytest.raises(OSError):
-        net.tcp("192.0.2.1", 53, 3)
-    net.answers["198.51.100.1"] = 7.0
-    assert net("198.51.100.1", 53, 3) == 7.0
-    assert net.rounds() == 3 and net.calls[0] == ("192.0.2.1", 53, 3.0)
+        net("192.0.2.1", 53, 3)
+    net.answers["198.51.100.1"] = True
+    net("198.51.100.1", 53, 3)
+    assert net.calls[0] == ("192.0.2.1", 53, 3.0)
+    assert net.rounds() == 2, "повтор цели — следующая проба, другая цель — та же проба"
 
 
-def test_the_spread_takes_its_share_of_the_segment():
+def test_the_spread_takes_its_share_of_the_jitter_segment():
     s = Spread(0.25)
-    assert s(0.0, 4.0) == 1.0 and s.calls == [(0.0, 4.0)]
+    assert s(100.0) == 80.0 and s.calls == [100.0]
+    assert Spread(0.0)(100.0) == 60.0 and Spread(1.0)(100.0) == 140.0
 
 
 def test_snapshots_read_what_was_put():

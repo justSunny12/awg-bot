@@ -99,8 +99,8 @@ Series = Literal["link", "egress", "plumbing", "lan", "kernels", "power", "temp"
 @dataclass(frozen=True)
 class Health:
     """Проверки шлюза: все строки монитора, выход наружу, сколько проблем (правило «что считается проблемой» —
-    здесь, не у бота: `ok is False` без `heal`, либо `ok is None` вне `QUIET_UNKNOWN` и без `first_tick`), когда
-    снято и свежо ли (`fresh` — не старше двух тактов)."""
+    здесь, не у бота: проверка с `off` или `heal` не считается вовсе; из прочих — `ok is False`, либо `ok is None`
+    вне `QUIET_UNKNOWN` и без `first_tick`), когда снято и свежо ли (`fresh` — не старше двух тактов)."""
     fresh: bool
     checks: tuple[Check, ...]
     egress_ok: bool | None

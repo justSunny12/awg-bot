@@ -29,11 +29,12 @@ DEFAULT_TARGETS: Final = ("77.88.8.8", "8.8.8.8")
 
 
 class Egress:
-    def __init__(self, *, conf: Conf, dial: Dial, monotonic: Callable[[], float]) -> None:
+    def __init__(self, *, conf: Conf, dial: Dial, monotonic: Callable[[], float],
+                 spread: Callable[[float], float] = jitter) -> None:
         self._conf: Final = conf
         self._dial: Final = dial
         self._monotonic: Final = monotonic
-        self._evidence: Final = EvidenceProbe[Measured](jitter, threshold=EGRESS_RETURN_BYTES)
+        self._evidence: Final = EvidenceProbe[Measured](spread, threshold=EGRESS_RETURN_BYTES)
         self._lock: Final = threading.Lock()
 
     def _targets(self) -> tuple[list[str], int]:

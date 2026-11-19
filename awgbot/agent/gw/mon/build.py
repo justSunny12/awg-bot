@@ -18,13 +18,15 @@
   `link`), `channel` (`traffic`, `server`, `snapshot_put`), `sshaccess` (`follow`), `lan` (`observe`), `own`
   (`observe`), `svc` (`observe`, `scan`), `reserve` (`observe`, `snapshot`), `cfg` (`prints`, `tick`), `keep`
   (`tick`), `health` (`hardware`, `awg_module`, `alert_streak`, `boot`), `updates` (`installed`), `eventq`
-  (`waiting_count`), `telegram` (`adapter`), `identity` (`admin`);
+  (`waiting_count`), `telegram` (`adapter`), `identity` (`admin`); `gwhost.link_conf` (секретное чтение ради штампа
+  контракта линка) снимок зовёт только при смене раздела `link` в `cfg.prints()` или `gwhost.plumbing()`;
 - `dial` — сеть наружу пробы выхода: TCP-соединение `(адрес, порт, срок в секундах)`, не вышло — `OSError`; срок —
   `model.EGRESS_PROBE_S`; к нескольким целям — разом (потоками), ответ — первая удачная; по умолчанию —
   `socket.create_connection` через маршрут по умолчанию (канал шлюза, не туннель), соединение сразу закрывается;
 - `monotonic` — монотонные часы: мс пробы, срок следующего зонда в простое (улики, `wire/live/evidence`), срок кэша
-  модуля AWG (`hw.STATIC_TTL_S`); тестам — `FakeClock.monotonic`;
-- `hostname` — имя машины (железо, поле `host` отбоев выхода наружу и VPN-транзита).
+  статики железа — модуль AWG, ядра, SMART (`hw.STATIC_TTL_S`); тестам — `FakeClock.monotonic`;
+- `hostname` — имя машины (железо, поле `host` отбоев выхода наружу и VPN-транзита);
+- `spread` — сдвиг срока зонда выхода наружу в простое (`common.backoff.jitter`: срок ± 40 %); тестам — свой.
 
 Время моментов (замер, железо, возраст замера для `state` и вердикта выхода наружу в снимке) — часы ядра `base.clock`.
 Настройки — `model.SETTINGS` (`base.conf`); длина серий обвязки, VPN-транзита, ядер и температуры —
@@ -35,7 +37,7 @@
   `JITTER_SHARE` периода на момент сборки (не меньше 1 с), первый — сразу на старте (`at_start`), сетевой
   (`network=True`), действует над хостом (`acts="host"`). Одной транзакцией базы: `gw.host.probe()` →
   `gw.host.observed(probe)` → `gw.sshaccess.follow(probe.table)` → `gw.lan.observe(probe)` → `gw.svc.observe()` →
-  `gw.own.observe()` → `gw.reserve.observe()` → `health.hardware()` (и модуль AWG из кэша) → проба выхода наружу
+  `gw.own.observe()` → `gw.reserve.observe()` → `health.hardware()` (статика — из кэша) → проба выхода наружу
   (улики по счётчикам линка из `observed` за вычетом `gw.channel.traffic()`) → запись `health`, `hardware` → серии
   тревог (события — в той же транзакции). После транзакции — `gw.host.heal(probe.stale)` (политика аплинка
   перевыставлена — `evt_gateway_tg_route_healed`), затем `gw.cfg.tick()`, затем `gw.keep.tick()`; отказ одного шага —
@@ -48,7 +50,7 @@
 Шагов старта, долгих задач и замечаний нет.
 
 Ключи состояния — `st_gw_mon` (`health`, `hardware`, `series:<серия>`). Память процесса — улики выхода наружу, кэш
-модуля AWG, последние удачно прочитанные поля снимка, замок замера (такт и `refresh` — по одному).
+статики железа, последние удачно прочитанные поля снимка, замок замера (такт и `refresh` — по одному).
 """
 from __future__ import annotations
 
@@ -81,6 +83,7 @@ from awgbot.agent.identity import api as identity_api
 from awgbot.agent.kernel.wiring import Base, Built
 from awgbot.agent.notify.eventq import api as eventq_api
 from awgbot.agent.updates import api as updates_api
+from awgbot.common.backoff import jitter
 
 NAME = MODULE
 
@@ -94,13 +97,14 @@ def build(base: Base, *, host: Host, gwhost: gwhost_api.Api, channel: channel_ap
           reserve: reserve_api.Api, cfg: cfg_api.Api, keep: keep_api.Api, health: health_api.Api,
           updates: updates_api.Api, eventq: eventq_api.Api, telegram: telegram_api.Api, identity: identity_api.Api,
           dial: Dial = _dial, monotonic: Callable[[], float] = time.monotonic,
-          hostname: Callable[[], str] = socket.gethostname) -> Built[Api]:
+          hostname: Callable[[], str] = socket.gethostname,
+          spread: Callable[[float], float] = jitter) -> Built[Api]:
     store = Store(base.kernel, clock=base.clock, strict=base.strict)
     near = Near(gwhost=gwhost, channel=channel, sshaccess=sshaccess, lan=lan, own=own, svc=svc, reserve=reserve,
                 cfg=cfg, keep=keep, health=health, updates=updates, eventq=eventq, telegram=telegram,
                 identity=identity)
     ctx = Ctx(near=near, host=host, store=store, conf=base.conf, clock=base.clock, events=base.events,
-              timer=base.timer, egress=Egress(conf=base.conf, dial=dial, monotonic=monotonic),
+              timer=base.timer, egress=Egress(conf=base.conf, dial=dial, monotonic=monotonic, spread=spread),
               static=Static(host=host, health=health, monotonic=monotonic), hostname=hostname)
 
     def react() -> None:

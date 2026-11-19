@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import threading
 
+from awgbot.agent.gw.channel.model import MSG_OVERHEAD
 from awgbot.agent.wire.gwchan import snapshot
 
 from ._make import snap, wait
@@ -159,6 +160,27 @@ def test_the_channel_counts_its_own_bytes(ch):
     after = ch.api.traffic()
     assert after.tx > before.tx and after.rx > before.rx, (before, after)
     assert after.tx >= srv.peer.up and after.rx >= srv.peer.down, (after, srv.peer.up, srv.peer.down)
+
+
+def test_each_word_adds_the_link_overhead_to_both_counters(ch):
+    """Слово канала стоит на линке больше своей строки (заголовки, конверт AWG, встречный ACK): каждое слово в любую
+    сторону прибавляет накладные к обоим счётчикам — иначе ответы канала сошли бы у монитора за трафик пользователей."""
+    srv = ch.open()
+    ch.api.snapshot_put(snap())
+    srv.take("snap")
+    srv.say("ask", {"what": "snap"})
+    srv.take("snap")
+    ch.mark()
+
+    def settled() -> bool:
+        t = ch.api.traffic()
+        return t.tx - srv.peer.up == t.rx - srv.peer.down
+
+    assert wait(settled), (ch.api.traffic(), srv.peer.up, srv.peer.down)
+    t = ch.api.traffic()
+    extra = t.tx - srv.peer.up
+    words = extra // MSG_OVERHEAD
+    assert extra == words * MSG_OVERHEAD and words >= 5, (extra, t, srv.peer.up, srv.peer.down)
 
 
 def test_before_any_session_the_traffic_is_zero(ch):

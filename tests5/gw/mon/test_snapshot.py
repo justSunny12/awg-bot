@@ -14,9 +14,11 @@ import dataclasses
 import pytest
 
 from awgbot.agent.wire.gwchan import snapshot as wsnap
-from awgbot.agent.wire.gwchan.snapshot import Adapter, QuoSnap, RsvSnap, Snapshot
+from awgbot.agent.wire.gwchan.doc import LinkConf
+from awgbot.agent.wire.gwchan.snapshot import Adapter, CfgPrints, QuoSnap, RsvSnap, Snapshot
+from awgbot.agent.wire.gwchan.wgconf import STAMP_LINE
 
-from ._make import BOT, LAN_ADDR, LINK_PEER, OTHER_BOT, PUSH, WAKE, mon_stand, tick
+from ._make import BOT, CONTRACT, LAN_ADDR, LINK_PEER, OTHER_BOT, PUSH, WAKE, mon_stand, refusal, tick
 
 RSV = RsvSnap(seen="ok", since="2026-01-15T11:00:00+03:00", gen=4, open=False, state="idle", primary="")
 QUO = QuoSnap(w="see", since="2026-01-15T11:00:00+03:00", g=2, e=7, q=1, qf="0123456789abcdef", pg="")
@@ -169,6 +171,38 @@ def test_the_attn_follows_a_new_bot_without_a_restart(tmp_path):
     assert _push(st, scene).attn is None
     scene.seen_by = f"telegram:{OTHER_BOT}"               # бот сменился: отметка прежнего бота диалога не доказывает
     assert _push(st, scene).attn == scene.waiting
+
+
+# ── штамп контракта линка ────────────────────────────────────────────────────
+
+def test_the_link_contract_is_read_from_the_secret_conf_only_when_the_link_section_changes(tmp_path):
+    """Снимок будится каждым коммитом нижних: секретный конфиг линка ради штампа — только при смене раздела `link`."""
+    st, scene = mon_stand(tmp_path)
+    tick(st, scene)
+    assert _push(st, scene).link_contract == CONTRACT
+    for _ in range(3):
+        assert _push(st, scene).link_contract == CONTRACT
+    assert len(scene.gwhost.calls_of("link_conf")) == 1, "конфиг линка перечитан без смены раздела"
+    scene.link_conf = LinkConf(conf=STAMP_LINE.format("3") + "[Interface]\n")         # type: ignore[arg-type]
+    scene.prints = CfgPrints(gen=4, prints={"env": "0123456789abcdef", "link": "fedcba9876543210"})
+    assert _push(st, scene).link_contract == "3", "смена раздела `link` не перечитала штамп"
+    assert len(scene.gwhost.calls_of("link_conf")) == 2
+
+
+def test_a_refused_link_conf_keeps_the_last_contract(tmp_path):
+    st, scene = mon_stand(tmp_path)
+    tick(st, scene)
+    assert _push(st, scene).link_contract == CONTRACT
+    scene.gwhost.reset("link_conf").raises("link_conf", refusal("link.gw_link_get"))
+    scene.prints = CfgPrints(gen=4, prints={"link": "fedcba9876543210"})
+    assert _push(st, scene).link_contract == CONTRACT, "отказ службы хоста стёр штамп на сервере"
+
+
+def test_no_link_conf_is_an_empty_contract(tmp_path):
+    st, scene = mon_stand(tmp_path)
+    scene.link_conf = None
+    tick(st, scene)
+    assert _push(st, scene).link_contract == ""
 
 
 # ── «разбудить такт снимка» ─────────────────────────────────────────────────

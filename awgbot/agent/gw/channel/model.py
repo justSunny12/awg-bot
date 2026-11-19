@@ -47,9 +47,15 @@ class Server:
 
 @dataclass(frozen=True)
 class Traffic:
-    """Байты самого канала поверх счётчиков линка: монитор вычитает их из улик выхода наружу."""
+    """Байты самого канала поверх счётчиков линка: монитор вычитает их из улик выхода наружу. С накладными: каждое
+    слово канала в любую сторону прибавляет `MSG_OVERHEAD` к обоим счётчикам."""
     rx: Bytes
     tx: Bytes
+
+
+# накладные на слово канала поверх строки — заголовки TCP/IP, конверт AWG, встречный ACK, с запасом: без них ответы
+# канала серверу и его фиды набегали бы на линке сверх своих строк и сходили бы за трафик пользователей
+MSG_OVERHEAD: Final = 200
 
 
 # отказы `backup_relay`: failed{why}. offline — сессии нет; cut — связь оборвалась посреди передачи (ушло не всё);
@@ -73,6 +79,6 @@ SESSION_PAUSES_S: Final = (5, 15, 45, 135, 300)  # паузы переподкл
 LINK_GONE_S: Final = 600                         # конфиг линка пропал дольше — клиент гасится, пока конфиг не вернётся
 SETTINGS: Final = ()
 
-__all__ = ["Broken", "Delivery", "LINK_GONE_S", "QUEUE_PER_KIND", "RELAY", "RELAY_MAX", "RELAY_WAIT_S",
-           "RETRY_AFTER_S", "RelayWhy", "Role", "SESSION_PAUSES_S", "SETTINGS", "Server", "State", "Traffic",
+__all__ = ["Broken", "Delivery", "LINK_GONE_S", "MSG_OVERHEAD", "QUEUE_PER_KIND", "RELAY", "RELAY_MAX",
+           "RELAY_WAIT_S", "RETRY_AFTER_S", "RelayWhy", "Role", "SESSION_PAUSES_S", "SETTINGS", "Server", "State", "Traffic",
            "Version"]

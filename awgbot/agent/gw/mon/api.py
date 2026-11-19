@@ -34,14 +34,14 @@
 
 Серии и события: `link` (`evt_gateway_link_down` вариант `loud`/`calm` по `app.gateway.link_alert_loud`, хвост
 `rf_down` — шлюз активный и сервер не сказал о другом шлюзе; `evt_gateway_link_up`), `egress`
-(`evt_gateway_uplink_down` / `_up`), `plumbing` (`evt_gateway_plumbing_broken` / `_restored`, до трёх проверок, без
-мягких групп и без выхода наружу), `lan` (`evt_gateway_transit_broken` / `_restored`), `kernels`
-(`evt_health_kernel_module_missing` / `_restored`), `power` (`evt_health_power_low` / `_restored`), `temp`
-(`evt_health_overheat` / `_cleared`); разовое — `evt_gateway_tg_route_healed`. Правило серии — `health.model.Streak`;
-длина серии `plumbing`, `lan`, `kernels`, `temp` — `health.alert_streak()` (внутреннее чтение настройки
-`app.monitoring.alert_streak`). Первый замер процесса в счёт не идёт; замера нет — счётчики стоят. У шлюза без бота
-письмом уходят только записи с письмом «сразу» (`mail_now`): `link`, `egress`, `plumbing`, `power`, `temp`; прочие —
-строкой журнала.
+(`evt_gateway_uplink_down` с тем же хвостом `rf_down` / `_up`), `plumbing` (`evt_gateway_plumbing_broken` /
+`_restored`, до трёх проверок, без мягких групп и без выхода наружу), `lan` (`evt_gateway_transit_broken` /
+`_restored`), `kernels` (`evt_health_kernel_module_missing` / `_restored`), `power` (`evt_health_power_low` /
+`_restored`), `temp` (`evt_health_overheat` / `_cleared`); разовое — `evt_gateway_tg_route_healed`. Правило серии —
+`health.model.Streak`; длина серии `plumbing`, `lan`, `kernels`, `temp` — `health.alert_streak()` (внутреннее чтение
+настройки `app.monitoring.alert_streak`). Первый замер процесса идёт в счёт (счётчики серий лежат в базе и
+переживают перезапуск); замера нет — счётчики стоят. У шлюза без бота письмом уходят только записи с письмом «сразу»
+(`mail_now`): `link`, `egress`, `plumbing`, `power`, `temp`; прочие — строкой журнала.
 """
 from __future__ import annotations
 

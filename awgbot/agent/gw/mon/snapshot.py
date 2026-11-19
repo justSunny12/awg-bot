@@ -12,6 +12,10 @@
 `gw.cfg.prints()`; подсети соседей и выход наружу — проверки последнего замера; загрузка хоста — `health.boot()`
 (сервер отличает «агент перезапустился» от «шлюз перезагрузился»); резерв и кворум — `gw.reserve.snapshot()`.
 
+Штамп контракта линка лежит в секретном конфиге линка, а снимок будится часто (каждый коммит нижних): конфиг
+перечитывается только при смене того, что меняется вместе с ним, — отпечатка раздела `link` документа и его поколения
+(`gw.cfg.prints()`) и состояния обвязки (`gw.host.plumbing()`); иначе — штамп из памяти процесса.
+
 Чтение, которому не ответила служба хоста, — поле прежнее, удачно прочитанное этим процессом (до первого удачного —
 поля нет): «не узнать» не превращается на сервере в «поле исчезло». Резерв и кворум не прочитались — полей нет, как
 прежде. Число ждущих событий (`attn`) — только у шлюза с ботом, чей администратор ещё не открыл диалог; отказ его
@@ -21,8 +25,9 @@
 from __future__ import annotations
 
 import logging
-from typing import Final
+from typing import Final, Hashable
 
+from awgbot.agent.gw.host.model import Plumbing
 from awgbot.agent.gw.mon import presence
 from awgbot.agent.gw.mon.ctx import Ctx
 from awgbot.agent.gw.mon.model import Health
@@ -51,20 +56,26 @@ def _bundle(ctx: Ctx) -> None:
     mem.lan_mode = env.lan_mode
 
 
-def _contract(ctx: Ctx) -> None:
+def _contract(ctx: Ctx, plumbing: Plumbing) -> None:
+    mem = ctx.mem
+    cfg = mem.cfg
+    key: Hashable = (plumbing, None if cfg is None else (cfg.gen, cfg.prints.get("link")))
+    if mem.contract is not None and mem.contract_key == key:
+        return
     try:
         conf = ctx.near.gwhost.link_conf()
     except (HostRefused, ApiError) as e:
         log.warning("шлюз: конфиг линка для снимка не прочитан: %s", e)
         return
     if conf is None:
-        ctx.mem.contract = ""
-        return
-    try:
-        ctx.mem.contract = wgconf.parse(conf.conf).stamp
-    except wgconf.WgConfError:
-        # конфиг старого образца или нечитаем — это тоже ответ: штампа нет
-        ctx.mem.contract = ""
+        mem.contract = ""
+    else:
+        try:
+            mem.contract = wgconf.parse(conf.conf).stamp
+        except wgconf.WgConfError:
+            # конфиг старого образца или нечитаем — это тоже ответ: штампа нет
+            mem.contract = ""
+    mem.contract_key = key
 
 
 def _cfg(ctx: Ctx) -> None:
@@ -117,10 +128,10 @@ def _reserve(ctx: Ctx) -> tuple[RsvSnap | None, QuoSnap | None]:
 def build(ctx: Ctx) -> Snapshot:
     near, mem = ctx.near, ctx.mem
     _bundle(ctx)
-    _contract(ctx)
     _cfg(ctx)
     _boot(ctx)
     plumbing = near.gwhost.plumbing()
+    _contract(ctx, plumbing)
     link = near.gwhost.link()
     installed = near.updates.installed()
     adapter = near.telegram.adapter()

@@ -12,7 +12,7 @@ import pytest
 from awgbot.agent.gw.host.model import Healed, Stale
 from awgbot.agent.gw.mon.model import Health, Hardware, Note
 
-from ._make import MODULE_TAG, PERIOD_MIN, chk, codes, in_tx, mon_stand, refusal, tick, warm
+from ._make import MODULE_TAG, PERIOD_MIN, STATIC_MIN, chk, codes, in_tx, mon_stand, refusal, tick, warm
 
 OBSERVES = ("gw.lan.observe", "gw.svc.observe", "gw.own.observe", "gw.reserve.observe")
 
@@ -251,6 +251,23 @@ def test_hardware_is_the_last_tick_with_power_bits_kernels_and_the_built_module(
                                                                          MODULE_TAG)
     assert hw.at == scene.clock.moment()
     assert "health.hardware" not in scene.ops(), "чтение железа пошло к хосту, а не к последнему такту"
+
+
+def test_kernels_and_smart_are_static_for_45_minutes_while_temperature_and_power_follow_every_tick(tmp_path):
+    """Статика (ядра без модуля, SMART, модуль) меняется руками и редко — перечитывается не чаще раза в 45 минут;
+    температура и питание — каждым тактом: на них серии перегрева и питания."""
+    st, scene = mon_stand(tmp_path)
+    tick(st, scene)
+    scene.missing, scene.kernels_total, scene.smart = ("6.12.1-DUMMY",), 3, "fail"
+    scene.temp_mc, scene.throttled = 71_000, 0x1
+    tick(st, scene)
+    hw = st.api.hardware()
+    assert (hw.temp_mc, hw.throttled_now) == (71_000, ("under_voltage",)), "температура и питание — не этого такта"
+    assert (hw.smart, hw.kernels_total, hw.kernels_missing) == ("ok", 2, ()), "статика перечитана раньше срока"
+    tick(st, scene, STATIC_MIN)
+    hw = st.api.hardware()
+    assert (hw.smart, hw.kernels_total, hw.kernels_missing) == ("fail", 3, ("6.12.1-DUMMY",)), \
+        "статика не перечитана по сроку"
 
 
 def test_hardware_values_not_read_are_none(tmp_path):

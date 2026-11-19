@@ -2,12 +2,14 @@
 
 Тревога серии выпускается, когда серия плохих замеров дошла до своей длины, и повторяется каждым тактом, пока её
 доставка не «взвела» серию (`gw.mon.streak_armed`); отбой — серией нормы при взведённой, до доставки отбоя
-(`gw.mon.streak_disarmed`). Первый замер процесса в счёт не идёт; замера нет — счётчики стоят.
+(`gw.mon.streak_disarmed`). Первый замер процесса идёт в счёт, счётчики лежат в базе и переживают перезапуск; замера
+нет — счётчики стоят.
 
 Цена ошибки: «взведено» до доставки — тревога, не дошедшая при лежащей сети, не повторится, а первым словом придёт
 отбой; без «взведено» по доставке — тревога каждые три минуты; два сообщения об одной беде (выход наружу в перечне
 обвязки); мягкая группа — «обвязка неисправна» с громким звуком из-за свежих списков; «не проверено» — авария
-среди ночи; после перезапуска агента серия считается с прошлого процесса — ложная тревога на старте.
+среди ночи; первый замер вне счёта или серия заново после перезапуска агента — о лежащем линке или выходе наружу
+узнают на такт позже, а при перезапусках по кругу — никогда.
 """
 from __future__ import annotations
 
@@ -17,9 +19,11 @@ import pytest
 
 from awgbot.agent.gw.mon.model import Note
 
-from ._make import ARMED, DISARMED, ack, chk, mon_stand, restart, tick, ticks, warm
+from ._make import ARMED, DISARMED, PERIOD_MIN, STATIC_MIN, ack, chk, mon_stand, restart, tick, ticks, warm
 
 SET = {"app.gateway.egress_idle_multiplier": 0}                # выход наружу — пробой каждого такта
+# ядра без модуля — статика: монитор перечитывает её не чаще раза в 45 минут, такты этой серии — реже срока кэша
+EVERY = {"kernels": STATIC_MIN}
 
 
 def _bad_link(s): s.link_state = "dead"
@@ -50,34 +54,45 @@ SERIES: dict[str, tuple[Callable, Callable, str, str, str]] = {
 }
 
 
+# что законно сопровождает серию: ядро без модуля — ещё и непрошедшая строка «модуль» обвязки (своя серия, её тест ниже)
+ALONGSIDE: dict[str, frozenset[str]] = {
+    "kernels": frozenset({"evt_gateway_plumbing_broken", "evt_gateway_plumbing_restored"}),
+}
+
+
+def _kinds(st, series: str) -> list[tuple[str, str]]:
+    return [(k, v) for k, v in st.events.kinds() if k not in ALONGSIDE.get(series, frozenset())]
+
+
 @pytest.mark.parametrize("series", list(SERIES))
 def test_one_alarm_per_trouble_and_one_recovery_each_armed_by_its_delivery(tmp_path, series):
     bad, good, alarm, variant, clear = SERIES[series]
+    m = EVERY.get(series, PERIOD_MIN)
     st, scene = mon_stand(tmp_path, settings=SET)
     warm(st, scene)
     bad(scene)
-    tick(st, scene)
-    assert st.events.kinds() == [], f"{series}: тревога раньше серии"
-    tick(st, scene)
-    assert st.events.kinds() == [(alarm, variant)], f"{series}: на длине серии — {st.events.kinds()}"
-    tick(st, scene)
-    assert st.events.kinds() == [(alarm, variant)] * 2, f"{series}: не доставленная тревога не повторилась"
+    tick(st, scene, m)
+    assert _kinds(st, series) == [], f"{series}: тревога раньше серии"
+    tick(st, scene, m)
+    assert _kinds(st, series) == [(alarm, variant)], f"{series}: на длине серии — {st.events.kinds()}"
+    tick(st, scene, m)
+    assert _kinds(st, series) == [(alarm, variant)] * 2, f"{series}: не доставленная тревога не повторилась"
     fields = dict(st.events.of(alarm)[-1].fields)
     ack(st, ARMED, alarm, variant, fields)
     st.events.clear()
-    ticks(st, scene, 2)
-    assert st.events.kinds() == [], f"{series}: взведённая доставкой тревога повторилась"
+    ticks(st, scene, 2, m)
+    assert _kinds(st, series) == [], f"{series}: взведённая доставкой тревога повторилась"
     good(scene)
-    tick(st, scene)
-    assert st.events.kinds() == [], f"{series}: отбой раньше серии нормы"
-    tick(st, scene)
-    assert [k for k, _ in st.events.kinds()] == [clear], f"{series}: отбой — {st.events.kinds()}"
-    tick(st, scene)
-    assert [k for k, _ in st.events.kinds()] == [clear] * 2, f"{series}: не доставленный отбой не повторился"
+    tick(st, scene, m)
+    assert _kinds(st, series) == [], f"{series}: отбой раньше серии нормы"
+    tick(st, scene, m)
+    assert [k for k, _ in _kinds(st, series)] == [clear], f"{series}: отбой — {st.events.kinds()}"
+    tick(st, scene, m)
+    assert [k for k, _ in _kinds(st, series)] == [clear] * 2, f"{series}: не доставленный отбой не повторился"
     ack(st, DISARMED, clear, "", dict(st.events.of(clear)[-1].fields))
     st.events.clear()
-    ticks(st, scene, 2)
-    assert st.events.kinds() == [], f"{series}: отбой повторился после доставки"
+    ticks(st, scene, 2, m)
+    assert _kinds(st, series) == [], f"{series}: отбой повторился после доставки"
 
 
 def test_a_norm_without_an_alarm_says_nothing(tmp_path):
@@ -93,7 +108,7 @@ def test_one_good_measurement_breaks_the_bad_streak(tmp_path, series):
     warm(st, scene)
     for step in (bad, good, bad, good, bad):
         step(scene)
-        tick(st, scene)
+        tick(st, scene, EVERY.get(series, PERIOD_MIN))
     assert st.events.kinds() == [], f"{series}: серия не сброшена хорошим замером"
 
 
@@ -105,26 +120,46 @@ def test_the_series_actions_are_declared_and_eager(tmp_path):
         assert st.built.acks[name].eager is True, f"{name} ждёт доставки и у шлюза без своего канала"
 
 
-def test_the_first_measurement_of_the_process_does_not_count(tmp_path):
+def test_the_first_measurement_of_the_process_counts(tmp_path):
+    """Тревога выхода наружу приходит на втором такте процесса, а не на третьем."""
+    st, scene = mon_stand(tmp_path, settings=SET)
+    _bad_egress(scene)
+    tick(st, scene)
+    assert st.events.kinds() == [], "тревога раньше серии"
+    tick(st, scene)
+    assert st.events.kinds() == [("evt_gateway_uplink_down", "")], "первый замер процесса не засчитан в серию"
+
+
+def test_a_short_streak_alarms_on_the_very_first_measurement(tmp_path):
     st, scene = mon_stand(tmp_path)
     scene.streak = 1
     _bad_plumbing(scene)
     tick(st, scene)
-    assert st.events.kinds() == [], "первый замер процесса засчитан в серию"
-    tick(st, scene)
-    assert [k for k, _ in st.events.kinds()] == ["evt_gateway_plumbing_broken"]
+    assert [k for k, _ in st.events.kinds()] == ["evt_gateway_plumbing_broken"], "первый замер процесса не засчитан"
 
 
-def test_after_a_restart_the_first_measurement_again_does_not_count(tmp_path):
+def test_after_a_restart_the_series_goes_on_from_the_stored_count(tmp_path):
+    """Счётчики лежат в базе: длящаяся беда, начатая до перезапуска, дотягивает серию первым замером нового процесса."""
     st, scene = mon_stand(tmp_path)
-    scene.streak = 1
     warm(st, scene)
-    st2 = restart(st, scene)
     _bad_plumbing(scene)
-    tick(st2, scene)
-    assert st2.events.kinds() == [], "первый замер нового процесса засчитан"
-    tick(st2, scene)
-    assert [k for k, _ in st2.events.kinds()] == ["evt_gateway_plumbing_broken"]
+    tick(st, scene)                                            # 1 из 2
+    assert st.events.kinds() == []
+    st2 = restart(st, scene)
+    tick(st2, scene)                                           # 2 из 2 — первый замер нового процесса
+    assert [k for k, _ in st2.events.kinds()] == ["evt_gateway_plumbing_broken"], \
+        "первый замер нового процесса не продолжил серию"
+
+
+def test_a_missing_module_is_also_a_plumbing_line(tmp_path):
+    """Ядро без модуля — своя серия и непрошедшая строка «модуль» среди проверок обвязки (как прежде)."""
+    st, scene = mon_stand(tmp_path)
+    warm(st, scene)
+    _bad_kernels(scene)
+    ticks(st, scene, 2, STATIC_MIN)
+    assert {k for k, _ in st.events.kinds()} == {"evt_health_kernel_module_missing", "evt_gateway_plumbing_broken"}
+    (plumbing,) = st.events.of("evt_gateway_plumbing_broken")
+    assert [c["code"] for c in plumbing.fields["checks"]] == ["module"]
 
 
 def test_an_armed_series_survives_a_restart(tmp_path):
@@ -229,17 +264,18 @@ def _restore(s) -> None:
 @pytest.mark.parametrize("series", list(NONE))
 def test_a_tick_without_a_measurement_neither_counts_nor_breaks_the_series(tmp_path, series):
     bad, good, alarm, variant, _ = SERIES[series]
+    m = EVERY.get(series, PERIOD_MIN)
     st, scene = mon_stand(tmp_path, settings=SET)
     warm(st, scene)
     bad(scene)
-    tick(st, scene)                                           # 1
+    tick(st, scene, m)                                        # 1
     good(scene)
     NONE[series](scene)
-    tick(st, scene)                                           # замера нет
+    tick(st, scene, m)                                        # замера нет
     assert st.events.kinds() == [], f"{series}: «не узнать» засчитано бедой"
     _restore(scene)
     bad(scene)
-    tick(st, scene)                                           # 2
+    tick(st, scene, m)                                        # 2
     assert st.events.kinds() == [(alarm, variant)], f"{series}: такт без замера сбросил серию"
 
 
@@ -373,7 +409,7 @@ def test_the_kernels_alarm_names_the_kernels_without_the_module(tmp_path):
     warm(st, scene)
     scene.missing = ("6.12.1-DUMMY", "6.12.2-DUMMY")
     scene.kernels_total = 3
-    ticks(st, scene, 2)
+    ticks(st, scene, 2, STATIC_MIN)
     (alarm,) = st.events.of("evt_health_kernel_module_missing")
     assert alarm.fields == {"kernels": ["6.12.1-DUMMY", "6.12.2-DUMMY"]}
 

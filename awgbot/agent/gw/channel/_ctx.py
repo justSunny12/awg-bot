@@ -1,9 +1,10 @@
 """_ctx.py — общий контекст частей модуля gw.channel: соседи, швы сборки и память процесса.
 
 Память процесса (`Live`) — то, что живёт до конца процесса и в базу не идёт: открытая сессия, с какого момента,
-линия второй стороны (`need`), отправленный снимок и его номер, последний снимок от монитора, счёт собственных байт,
-ожидания ответа на переданную копию, побудка цикла подключения, «линк был жив на прошлом такте», с какого момента
-нет конфига линка и погашен ли клиент, остановлены ли подключения (`hold`), моменты просьб о повторе доставок.
+линия второй стороны (`need`), отправленный снимок и его номер, последний снимок от монитора, счёт собственных байт
+(с накладными на слово), ожидания ответа на переданную копию, побудка цикла подключения, «линк был жив на прошлом
+такте», с какого момента нет конфига линка и погашен ли клиент, остановлены ли подключения (`hold`), моменты просьб
+о повторе доставок.
 """
 from __future__ import annotations
 
@@ -12,7 +13,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Callable
 
 from awgbot.agent.gw.channel.api import ForeignServer, Part
-from awgbot.agent.gw.channel.model import Delivery
+from awgbot.agent.gw.channel.model import MSG_OVERHEAD, Delivery
 from awgbot.agent.gw.channel.store import Store
 from awgbot.agent.gw.channel.transport import Transport
 from awgbot.agent.gw.host import api as host_api
@@ -63,9 +64,10 @@ class Live:
     told: set[str] = field(default_factory=set)
 
     def account(self, rx: int = 0, tx: int = 0) -> None:
+        """Одно слово канала (строка в одну сторону) — с накладными к обоим счётчикам."""
         with self.lock:
-            self.rx += rx
-            self.tx += tx
+            self.rx += max(0, rx) + MSG_OVERHEAD
+            self.tx += max(0, tx) + MSG_OVERHEAD
 
     def idle(self) -> bool:
         """Попыток подключения нет: клиент погашен или подключения остановлены."""
