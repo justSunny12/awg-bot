@@ -25,12 +25,13 @@ def test_the_filter_is_read_from_the_file(tmp_path):
     assert fw(st).enabled() is True
 
 
-def test_enable_with_an_empty_list_is_refused_and_touches_nothing(tmp_path):
+def test_enable_with_an_empty_list_goes_since_the_lan_is_always_open(tmp_path):
+    """На шлюзе локальная сеть, сервер и подсети других шлюзов открыты всегда — пустой список не запирает вход,
+    отказа «нет адресов» нет (в отличие от сервера)."""
     st, scene, _ = gw_ssh_stand(tmp_path, Scene(file={"ssh_port": 22, "ssh_filter": False}))
-    with pytest.raises(ApiError) as e:
-        fw(st).enable()
-    assert _why(e) == ("failed", "no_address")
-    assert scene.local_puts() == [] and scene.reasserted() == []
+    fw(st).enable()
+    assert scene.file.get("ssh_filter") is True
+    assert "ssh_filter" in scene.reasserted()
 
 
 def test_enable_writes_the_file_then_reasserts_the_filter(tmp_path):
@@ -87,6 +88,38 @@ def test_disable_turns_the_filter_off_without_a_trial(tmp_path):
     assert "ssh_filter" in scene.reasserted()
 
 
+def test_a_real_refusal_of_the_reassert_on_enable_is_the_host_form(tmp_path):
+    scene = Scene(file={"ssh_port": 22, "ssh_filter": False, "ssh_allow": ("192.0.2.10",)})
+    scene.reasserts = [Reasserted(state="failed", why="nft", detail="DUMMY")]
+    st, scene, _ = gw_ssh_stand(tmp_path, scene)
+    with pytest.raises(ApiError) as e:
+        fw(st).enable()
+    assert e.value.name == "unavailable"
+    assert (e.value.data.get("via"), e.value.data.get("op"), e.value.data.get("code")) == \
+        ("core", "link.gw_reassert", "failed")
+
+
+def test_disable_refused_by_the_plumbing_puts_the_filter_back_and_refuses(tmp_path):
+    """Как в 4.2.0 на шлюзе: таблица фильтрует по-прежнему — файл назад, иначе тумблер показал бы «выключен»."""
+    scene = Scene(file={"ssh_port": 22, "ssh_filter": True, "ssh_allow": ("192.0.2.10",)})
+    scene.reasserts = [Reasserted(state="failed", why="nft", detail="DUMMY")]
+    st, scene, _ = gw_ssh_stand(tmp_path, scene)
+    with pytest.raises(ApiError) as e:
+        fw(st).disable("someone")
+    assert e.value.name == "unavailable" and e.value.data.get("op") == "link.gw_reassert"
+    assert scene.file.get("ssh_filter") is True, "обвязка фильтр не сняла, а файл говорит «выключен»"
+
+
+def test_disable_out_of_time_keeps_the_file_and_says_off(tmp_path):
+    scene = Scene(file={"ssh_port": 22, "ssh_filter": True, "ssh_allow": ("192.0.2.10",)})
+    scene.reasserts = [Reasserted(state="timeout")]
+    st, scene, _ = gw_ssh_stand(tmp_path, scene)
+    with pytest.raises(ApiError) as e:
+        fw(st).disable("someone")
+    assert _why(e) == ("failed", "timeout") and e.value.data.get("on") is False
+    assert scene.file.get("ssh_filter") is False, "файл откатили, хотя обвязка ещё дорабатывает"
+
+
 def test_overlapping_entries_collapse_into_the_covering_net_within_a_family(tmp_path):
     st, scene, _ = gw_ssh_stand(tmp_path, Scene(file={"ssh_port": 22}))
     added = fw(st).allow_add(["192.0.2.0/24", "192.0.2.5", "2001:db8::/32", "2001:db8:1::/48"])
@@ -123,13 +156,13 @@ def test_remove_of_an_absent_entry_is_refused(tmp_path):
     assert _why(e) == ("failed", "absent")
 
 
-def test_the_last_address_under_the_filter_cannot_go(tmp_path):
+def test_the_last_address_under_the_filter_can_go_since_the_lan_is_always_open(tmp_path):
+    """Отказа «последний адрес» на шлюзе нет: вход из локальной сети и с сервера остаётся при пустом списке."""
     st, scene, _ = gw_ssh_stand(tmp_path, Scene(file={"ssh_port": 22, "ssh_filter": True,
                                                       "ssh_allow": ("192.0.2.10",)}))
-    with pytest.raises(ApiError) as e:
-        fw(st).allow_remove(["192.0.2.10"])
-    assert _why(e) == ("failed", "last_address")
-    assert tuple(scene.file.get("ssh_allow") or ()) == ("192.0.2.10",)
+    removed = fw(st).allow_remove(["192.0.2.10"])
+    assert removed.allow == [] and removed.trial is None
+    assert tuple(scene.file.get("ssh_allow") or ()) == ()
 
 
 def test_a_remove_from_the_terminal_has_no_trial_on_the_gateway(tmp_path):

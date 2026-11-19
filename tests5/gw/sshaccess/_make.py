@@ -11,17 +11,18 @@
 - своего такта нет: `follow(table)` — шаг такта монитора; событие `evt_gateway_ssh_port_followed` (раз на значение,
   логическое имя `gw.sshaccess.port_told`).
 
-Догадки (на стыке правится только этот файл):
-- `gw/sshaccess/build.py::build(base, *, host, gw_host, names[, monotonic]) -> (Built, Built, Built)`; `gw_host` —
-  договор `gw.host.api.Api`; `monotonic` передаётся, только если подпись его называет;
-- сторона хоста — `gw.sshaccess._host.core.Core(host_client)` (нет такого — `gw.sshaccess._host.Core`);
-- разрешение имён списка входа — порт сети модуля (аргумент `names`) той же формы, что у `firewall` сервера:
-  `resolve(name) -> list[str]` (адреса IPv4 и IPv6 без длины; имени нет — пусто; DNS молчит — `OSError`);
-- подсети туннеля шлюза (`tunnel_nets4`) — `Env.client_subnet` и /30 линка (адрес линка `gw.host.link().addr`, он же
-  `Address` в `gw.host.link_conf()`); сервер (`server4`) — хост `Endpoint` конфига линка (он же `Link.peer`);
-- интерфейс локальной сети для `route.link_routes`/`link_routes6` модуль выбирает сам — подставная служба хоста
-  отвечает одним и тем же при любом имени (а `route.default_route`, `default_devs`, `iface.addrs_all` отвечены
-  согласованно на случай, если модуль ищет интерфейс через них);
+Сборка — по докстроке `gw/sshaccess/build.py`:
+- `build(base, *, host, gwhost, names, monotonic) -> (Built, Built, Built)`; `gwhost` — договор `gw.host.api.Api`;
+  монотонные часы стенда идут и в сборку, и в сторону хоста (срок ожидания задания смены порта);
+- сторона хоста — `gw.sshaccess._host.core.Core(host_client, monotonic=…)`;
+- разрешение имён списка входа — порт `names.Names`: `resolve(name) -> list[str]` (адреса IPv4 и IPv6 без длины;
+  имени нет — пусто; DNS молчит — `OSError`);
+- подсети туннеля шлюза (`tunnel_nets4`) — `Env.client_subnet` и /30 линка (`gw.host.link().addr`); сервер
+  (`server4`) — адрес второй стороны линка в ядре (`gw.host.link_peer()`), запас — хост `Endpoint` конфига линка;
+- интерфейс локальной сети для `route.link_routes`/`link_routes6` — интерфейс маршрута по умолчанию
+  (`route.default_route`); подставная служба хоста отвечает одним и тем же при любом имени;
+- таблица обвязки (`table()`) — как её снял такт монитора: у обвязки нового образца все шесть наборов с динамикой;
+  порты SSH таблицы задаёт одна функция `ports_of()` (форма `Table.ssh_ports` — её единственное место);
 - канал действия — по актору вызова (`telegram:<номер>` — чат бота шлюза, `cli:<пользователь>` — терминал шлюза).
 
 `Scene` — хост шлюза глазами модуля: файл `firewall.env` (поля `core.fw.model.GwLocal`), наборы с динамикой, sshd
@@ -31,13 +32,12 @@
 from __future__ import annotations
 
 import importlib
-import inspect
 from dataclasses import fields as dc_fields
 from pathlib import Path
 from typing import Any, Callable
 
 from awgbot.agent.gw.host import api as gw_host_api
-from awgbot.agent.gw.host.model import Env, Link, NamedSet, Plumbing, Reasserted, Table, Uplink
+from awgbot.agent.gw.host.model import Env, Link, LinkPeer, NamedSet, Plumbing, Reasserted, Table, Uplink
 from awgbot.agent.kernel.host import HostRefusal, HostRefused
 from awgbot.agent.wire.gwchan.doc import LinkConf
 from awgbot.core.fw.model import GwLocal
@@ -147,6 +147,7 @@ class Scene:
                                            addr=LINK_ADDR, peer=SERVER, month="2026-01", month_rx=0,      # type: ignore[arg-type]
                                            month_tx=0, at="2026-01-15T12:00:00+03:00"))                  # type: ignore[arg-type]
         g.answer_with("link_conf", lambda: LinkConf(conf=link_conf_text()))
+        g.answer_with("link_peer", lambda: LinkPeer(pub=WG_PUB, addr=SERVER, port=51820, handshake=None))  # type: ignore[arg-type]
         g.answer_with("uplink", lambda: Uplink(iface=None, handshake="absent", age=None, endpoint="",
                                                endpoint_is_ip=False, device="", rule=None, route=None))
 
@@ -256,19 +257,23 @@ class Scene:
         return out
 
 
+DYN_SETS = ("ssh_allow4", "ssh_allow6", "tunnel_ssh4", "server4", "lan4", "lan6")
+
+
+def ports_of(ports: tuple[int, ...]) -> Any:
+    """Порты SSH в правилах таблицы — в форме `gw.host.model.Table.ssh_ports` (единственное место этой формы)."""
+    return ports
+
+
 def table(*, ports: tuple[int, ...] = (22,), ssh_filter: bool = False, chains: tuple[str, ...] = ("input", "tunnel_in"),
-          present: bool = True) -> Table:
-    """Таблица обвязки, как её снял такт монитора (`gw.host.model.Table`)."""
-    return Table(present=present, chains=chains, sets=(NamedSet(name="ssh_allow4", items=()),),
-                 masq_ifaces=(), router_masq=(), ssh_ports=ports, ssh_filter=ssh_filter)   # type: ignore[arg-type]
+          present: bool = True, sets: tuple[str, ...] = DYN_SETS) -> Table:
+    """Таблица обвязки, как её снял такт монитора (`gw.host.model.Table`); наборы с динамикой — пустыми."""
+    return Table(present=present, chains=chains, sets=tuple(NamedSet(name=s, items=()) for s in sets),  # type: ignore[arg-type]
+                 masq_ifaces=(), router_masq=(), ssh_ports=ports_of(ports), ssh_filter=ssh_filter)
 
 
-def _host_side(pkg: str, client: FakeHost) -> Any:
-    try:
-        mod = importlib.import_module(pkg + "._host.core")
-    except ModuleNotFoundError:
-        mod = importlib.import_module(pkg + "._host")
-    return mod.Core(client)
+def _host_side(pkg: str, client: FakeHost, clock: FakeClock) -> Any:
+    return importlib.import_module(pkg + "._host.core").Core(client, monotonic=clock.monotonic)
 
 
 def gw_ssh_stand(tmp_path: str | Path, scene: Scene | None = None, *, names: Names | None = None,
@@ -279,11 +284,9 @@ def gw_ssh_stand(tmp_path: str | Path, scene: Scene | None = None, *, names: Nam
     names = names or Names()
     clock = clock or FakeClock()
     Path(tmp_path).mkdir(parents=True, exist_ok=True)
-    deps: dict[str, Any] = {"host": _host_side("awgbot.agent.gw.sshaccess", scene.host), "gw_host": scene.gw_host,
-                            "names": names}
-    if "monotonic" in inspect.signature(gw_ssh_build.build).parameters:
-        deps["monotonic"] = clock.monotonic
-    st = stand(gw_ssh_build.build, "gw.sshaccess", tmp_path, role="gateway", clock=clock, **deps)
+    st = stand(gw_ssh_build.build, "gw.sshaccess", tmp_path, role="gateway", clock=clock,
+               host=_host_side("awgbot.agent.gw.sshaccess", scene.host, clock), gwhost=scene.gw_host, names=names,
+               monotonic=clock.monotonic)
     return st, scene, names
 
 

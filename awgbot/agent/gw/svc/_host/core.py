@@ -6,7 +6,7 @@ from typing import Callable, Final, Sequence
 
 from awgbot.agent.kernel.host import HostClient, wait
 from awgbot.core.dns import api as dns_api
-from awgbot.core.dns.model import MdnsFound, SmbService
+from awgbot.core.dns.model import MdnsFound, Qtype, SmbService
 from awgbot.core.job.model import JobHow
 from awgbot.core.lan import api as lan_api
 from awgbot.core.lan.model import DOMAIN_S
@@ -37,6 +37,9 @@ class Core:
         started = self._lan.services_put(tuple(services), tuple(Net4(n) for n in nets))
         job = wait(self._client, started, DOMAIN_S, monotonic=self._monotonic)
         return job.ran if job.ran is not None else Ran[JobHow](end="timeout")
+
+    def query(self, name: str, qtype: Qtype) -> Sequence[str]:
+        return tuple(str(x) for x in self._dns.query_local(name, qtype, "IN"))
 
     def avahi(self) -> UnitState:
         return self._unit.state(AVAHI_UNIT)

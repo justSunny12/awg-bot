@@ -6,10 +6,12 @@
 """
 from __future__ import annotations
 
+import pytest
+
 from awgbot.agent.wire.gwchan import reasons
 from awgbot.core.dns.model import SmbService
 
-from ._make import PEER_NET, Scene, handler, peer_svc, record, svc_stand
+from ._make import LAN4, Scene, handler, peer_svc, record, svc_stand
 
 
 def _why(ack) -> str:
@@ -22,7 +24,7 @@ def test_records_inside_the_peer_subnets_are_put_and_acked(tmp_path):
     body = peer_svc(inside)
     handler(part, "peer_svc")(body)
     want = SmbService(name="Media", host="media", addr="192.168.60.10", port=445)    # type: ignore[arg-type]
-    assert scene.puts() == [((want,), (PEER_NET,))]
+    assert scene.puts() == [((want,), (LAN4,))], "записи легли не с зонами обзора своей сети"
     ack = scene.said("peer_svc_ack")[-1]
     assert (ack["hash"], ack["ok"], ack["n"]) == (body["hash"], True, 1)
 
@@ -56,7 +58,10 @@ def test_records_wait_for_a_missing_helper_and_land_when_it_appears(tmp_path):
     scene.refuse("lan.services_put", "unavailable", "script")
     st, scene, part = svc_stand(tmp_path, scene)
     handler(part, "peer_svc")(peer_svc(record("192.168.60.10")))
-    assert scene.said("peer_svc_ack")[-1]["ok"] is False
+    ack = scene.said("peer_svc_ack")[-1]
+    assert ack["ok"] is False
+    why = reasons.parse_reason("svc", ack.get("why"))
+    assert (why.c, why.k) == ("host", "no_helper"), "помощника нет — не тем кодом"
     scene.allow("lan.services_put")
     puts = len(scene.puts())
     st.api.observe()
@@ -66,8 +71,9 @@ def test_records_wait_for_a_missing_helper_and_land_when_it_appears(tmp_path):
 
 
 def test_a_write_failure_says_write_and_marks_the_delivery_broken(tmp_path):
+    """Поломка записи на шлюзе — входной файл помощнику не лёг (4.2.0: «ошибка записи файла»)."""
     scene = Scene()
-    scene.svc_end = ("refused", "write_reverted")
+    scene.svc_end = ("refused", "input_write")
     st, scene, part = svc_stand(tmp_path, scene)
     handler(part, "peer_svc")(peer_svc(record("192.168.60.10")))
     ack = scene.said("peer_svc_ack")[-1]
@@ -94,7 +100,7 @@ def test_an_applied_delivery_clears_the_mark(tmp_path):
 def test_svc_checks_never_notify(tmp_path):
     scene = Scene()
     scene.refuse("dns.mdns_browse")
-    scene.svc_end = ("refused", "write_reverted")
+    scene.svc_end = ("refused", "input_write")
     st, scene, part = svc_stand(tmp_path, scene)
     st.api.scan()
     handler(part, "peer_svc")(peer_svc(record("192.168.60.10")))
@@ -107,3 +113,41 @@ def test_svc_checks_never_notify(tmp_path):
 def test_the_part_names_itself_and_its_word(tmp_path):
     _, _, part = svc_stand(tmp_path)
     assert part.name() == "gw.svc" and "peer_svc" in part.words()
+
+
+def test_a_helper_refusal_by_content_is_not_marked_for_a_retry(tmp_path):
+    """Помощник отказал и вернул файл (4.2.0: текст скрипта, не «ошибка записи») — повтором не лечится."""
+    scene = Scene()
+    scene.svc_end = ("refused", "write_reverted")
+    st, scene, part = svc_stand(tmp_path, scene)
+    handler(part, "peer_svc")(peer_svc(record("192.168.60.10")))
+    assert scene.said("peer_svc_ack")[-1]["ok"] is False
+    assert all(n == "" for n in scene.notes())
+
+
+def test_when_the_channel_says_it_is_time_the_gateway_sends_its_own_list_again(tmp_path):
+    """Просьба прислать записи снова — свой список `svc` заново: по нему сервер повторит записи соседей."""
+    scene = Scene()
+    scene.svc_end = ("refused", "input_write")
+    st, scene, part = svc_stand(tmp_path, scene)
+    handler(part, "peer_svc")(peer_svc(record("192.168.60.10")))
+    st.api.observe()
+    assert scene.said("svc") == [], "просьба ушла раньше, чем канал сказал «пора»"
+    scene.channel.reset("retry_due").answer_with("retry_due", lambda delivery: delivery == "peer_svc")
+    st.api.observe()
+    assert len(scene.said("svc")) == 1, "шлюз не попросил записи снова своим списком"
+
+
+@pytest.mark.parametrize(("served", "ok", "note"), [(True, True, "count"), (False, False, "missing"),
+                                                    (None, None, "unread")])
+def test_the_peer_records_check_asks_the_resolver_itself(tmp_path, served, ok, note):
+    """Как в 4.2.0: применённые записи соседей проверяются живым вопросом своему резолверу; не ответил — «не
+    проверено», а не «работает» по счёту применённых."""
+    st, scene, part = svc_stand(tmp_path)
+    handler(part, "peer_svc")(peer_svc(record("192.168.60.10")))
+    scene.peers_served = served
+    _, checks = st.api.observe()
+    (c,) = [c for c in checks if c.code == "smb_peers"]
+    assert (c.ok, c.note.code if c.note else None) == (ok, note)
+    asked = [a for op, a in scene.journal if op == "dns.query_local"]
+    assert asked and asked[-1]["name"] == "_smb._tcp.awg.internal" and asked[-1]["qtype"] == "PTR"

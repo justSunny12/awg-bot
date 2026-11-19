@@ -43,6 +43,8 @@ def desired(ctx: Ctx, local: GwLocal) -> dict[GwDynSet, list[str]]:
     if server is not None:
         out["server4"] = nets.collapse(server)
     try:
+        # интерфейс локальной сети — интерфейс маршрута по умолчанию, читаемый своей стороной хоста напрямую:
+        # `gw.host.Plumbing` его не называет
         dev = ctx.host.default_dev()
     except HostRefused as e:
         log.warning("шлюз: маршрут по умолчанию не прочитан: %s", e)

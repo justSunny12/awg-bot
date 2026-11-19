@@ -9,6 +9,12 @@ sshd слушает не тот порт, что в `firewall.env`, — порт
 
 Порт sshd не удалось узнать — ничего не пишется и не перевыставляется (ни файл, ни отметка, ни наборы), события
 нет, проверка `ssh_port` — `ok=None` с пояснением `unread`; «не узнать» — не «sshd не запущен».
+
+Проверки судят по таблице, которую снял такт монитора (второго чтения нет). Если шаг сам перевыставил обвязку и
+скрипт доработал, снимок старше таблицы: о порту и фильтре он уже ничего не говорит — проверка `ok=None` с
+пометкой «перевыставится сама» (`heal`), а не «не на порту» по снимку до перевыставления; правду покажет следующий
+такт. Перевыставление не прошло — таблица прежняя, и снимок судит как обычно. Наборы после любой попытки
+перевыставления сверяются без снимка (скрипт мог их переписать).
 """
 from __future__ import annotations
 
@@ -45,26 +51,29 @@ def follow(ctx: Ctx, table: Table | None) -> tuple[Followed | None, tuple[Check,
         if not ctx.gwhost.plumbing().installed:
             return None, _checks(local, table, port)
         followed: Followed | None = None
+        tried: bool | None = None                  # перевыставлял ли шаг обвязку: None — нет, иначе — удалось ли
         if port is not None:
             cur = local.ssh_port
             if cur is None or int(cur) != port:
-                followed, table = _move(ctx, cur, port, table)
+                followed, tried = _move(ctx, cur, port)
                 local = ctx.host.local()
-            elif table is not None and _held(table) is not None and not _on(table, port) \
+            elif table is not None and table_ports(table) and not _on(table, port) \
                     and ctx.monotonic() - ctx.last_reassert >= RETRY_S:
-                _retry(ctx, table, port)
-                table = None                       # таблица переставлена — снимок устарел
-        sets.sync(ctx, local, table)
-        return followed, _checks(local, table, port)
+                tried = _retry(ctx, table, port)
+        sets.sync(ctx, local, table if tried is None else None)
+        return followed, _checks(local, table, port, reasserted=tried is True)
 
 
-def _move(ctx: Ctx, cur: Port | None, port: int, table: Table | None) -> tuple[Followed | None, Table | None]:
+def _move(ctx: Ctx, cur: Port | None, port: int) -> tuple[Followed | None, bool | None]:
+    """Записать порт sshd и перевыставить обвязку. Ответ — что последовало и исход перевыставления (`None` — не
+    перевыставляли: файл не записан либо первый такт на порту 22)."""
     try:
         ctx.host.local_put(GwLocal(ssh_port=Port(port)))
     except HostRefused as e:
         log.warning("шлюз: порт sshd в firewall.env не записан: %s", e)
-        return None, table
+        return None, None
     ok = True
+    tried: bool | None = None
     if cur is not None or port != FIRST_PORT:
         try:
             got = ctx.reassert("ssh_port")
@@ -75,13 +84,13 @@ def _move(ctx: Ctx, cur: Port | None, port: int, table: Table | None) -> tuple[F
             ctx.last_reassert = ctx.monotonic()
             ok = False
             log.warning("шлюз: перевыставление после смены порта sshd: %s", e)
-        table = None
+        tried = ok
     if cur is None:
         with ctx.store.tx():
             ctx.store.port_seen_put(port)
-        return None, table
+        return None, tried
     if ctx.store.port_seen() == str(port):
-        return None, table
+        return None, tried
     ctx.owner_forget()                             # порт сменил, возможно, новый владелец
     owner = _owner(ctx)
     before = int(cur)
@@ -91,7 +100,7 @@ def _move(ctx: Ctx, cur: Port | None, port: int, table: Table | None) -> tuple[F
     with ctx.store.tx():
         ctx.store.port_seen_put(port)
         ctx.events.emit(ev.evt_gateway_ssh_port_followed, "followed" if ok else "reassert_failed", fields)
-    return Followed(before=Port(before), after=Port(port), ok=ok, owner=owner or "none"), table
+    return Followed(before=Port(before), after=Port(port), ok=ok, owner=owner), tried
 
 
 def _owner(ctx: Ctx) -> OwnerKind | None:
@@ -102,44 +111,62 @@ def _owner(ctx: Ctx) -> OwnerKind | None:
         return None
 
 
-def _retry(ctx: Ctx, table: Table, port: int) -> None:
+def _retry(ctx: Ctx, table: Table, port: int) -> bool:
+    """Таблица не на порту sshd при верном файле — перевыставить ещё раз. Ответ — удалось ли."""
     try:
         got = ctx.reassert("ssh_port")
         log.warning("шлюз: таблица держит порт %s, sshd на %s — перевыставление: %s", _held(table), port, got.state)
+        return got.state == "done"
     except (HostRefused, ApiError) as e:
         ctx.last_reassert = ctx.monotonic()
         log.warning("шлюз: таблица держит порт %s, sshd на %s — перевыставление не прошло: %s", _held(table), port, e)
+        return False
+
+
+def table_ports(table: Table) -> tuple[int, ...]:
+    """Порты SSH в правилах таблицы обвязки — единственное место, которое знает форму `Table.ssh_ports`."""
+    return tuple(int(p) for p in table.ssh_ports)
 
 
 def _held(table: Table) -> int | None:
-    return int(table.ssh_ports[0]) if table.ssh_ports else None
+    ports = table_ports(table)
+    return ports[0] if ports else None
 
 
 def _on(table: Table, port: int) -> bool:
     """Правила про SSH в таблице держат порт sshd."""
-    return bool(table.ssh_ports) and all(int(p) == port for p in table.ssh_ports)
+    ports = table_ports(table)
+    return bool(ports) and all(p == port for p in ports)
 
 
-def _checks(local: GwLocal, table: Table | None, port: int | None) -> tuple[Check, ...]:
+def _checks(local: GwLocal, table: Table | None, port: int | None, *,
+            reasserted: bool = False) -> tuple[Check, ...]:
     """Таблица держит порт sshd; фильтр снаружи (если включён) стоит. sshd не запущен (в OMV — штатно) — строка
-    панели это показывает, в «🩺 Здоровье» строка не идёт и не считается (`off`)."""
+    панели это показывает, в «🩺 Здоровье» строка не идёт и не считается (`off`). Шаг сам перевыставил обвязку —
+    снимок старше таблицы: проверки «перевыставится сама», без суждения по снимку."""
     out: list[Check] = []
     if port is None:
         out.append(Check("ssh_port", None, "ssh", off=True, note=Note("sshd_down")))
     elif table is not None and table.present:
-        ok = _on(table, port)
-        out.append(Check("ssh_port", ok, "ssh", note=None if ok else Note("not_on_port", number=port)))
-    return tuple(out) + _filter_check(local, table, port)
+        if reasserted:
+            out.append(Check("ssh_port", None, "ssh", heal=True))
+        else:
+            ok = _on(table, port)
+            out.append(Check("ssh_port", ok, "ssh", note=None if ok else Note("not_on_port", number=port)))
+    return tuple(out) + _filter_check(local, table, port, reasserted=reasserted)
 
 
-def _filter_check(local: GwLocal, table: Table | None, port: int | None) -> tuple[Check, ...]:
+def _filter_check(local: GwLocal, table: Table | None, port: int | None, *,
+                  reasserted: bool = False) -> tuple[Check, ...]:
     """Фильтр включён — переход на `ssh_in` стоит и держит порт sshd (не узнан или не запущен — порт таблицы)."""
     if not local.ssh_filter or table is None or not table.present:
         return ()
+    if reasserted:
+        return (Check("ssh_filter", None, "ssh", heal=True),)
     if "ssh_in" not in table.chains:
         return (Check("ssh_filter", False, "ssh", note=Note("no_filter_chain")),)
     ok = table.ssh_filter and (port is None or _on(table, port))
     return (Check("ssh_filter", ok, "ssh", note=None if ok else Note("missing", names=("ssh_in",))),)
 
 
-__all__ = ["RETRY_S", "follow"]
+__all__ = ["RETRY_S", "follow", "table_ports"]

@@ -1,8 +1,9 @@
 """ops.py — исполнение договора gw.svc: SMB в туннеле по последнему такту, обзор своей сети, шаг такта монитора.
 
 Шаг такта при открытой сессии: отложенные записи соседей (помощник появился) — применить и ответить серверу тем же
-отпечатком; поломку на шлюзе починили и канал говорит, что пора (`gw.channel.retry_due`), — свой список серверу
-заново: по нему сервер повторит записи соседей, если прошлый ответ был отказом.
+отпечатком; поломку на шлюзе починили и канал говорит, что пора (`gw.channel.retry_due("peer_svc")`), — просьба
+прислать записи снова: свой список серверу заново словом `svc`, по нему сервер повторит записи соседей, если прошлый
+ответ был отказом. Состояние (`state`) — по последнему такту: обзора (`scan`) или монитора (`observe`).
 """
 from __future__ import annotations
 
@@ -14,6 +15,7 @@ from awgbot.agent.gw.svc import peers, scan, status
 from awgbot.agent.gw.svc.ctx import Ctx
 from awgbot.agent.gw.svc.model import Smb
 from awgbot.agent.gw.svc.store import SEEN
+from awgbot.agent.kernel.host import HostRefused
 from awgbot.proto.errors import ApiError
 
 log = logging.getLogger("awgbot.agent.gw.svc")
@@ -27,9 +29,14 @@ class Services:
         return status.smb_of(self._ctx.store.obj(SEEN))
 
     def scan(self) -> bool:
-        changed = scan.scan(self._ctx)
+        c = self._ctx
+        changed = scan.scan(c)
         if changed and self._online():
-            scan.push(self._ctx)
+            scan.push(c)
+        try:
+            status.remember(c, status.smb_now(c, c.gwhost.env()))   # состояние — по последнему такту обзора
+        except (HostRefused, ApiError) as e:
+            log.warning("шлюз: строки юнита обвязки не прочитаны — состояние SMB прежнее: %s", e)
         return changed
 
     def observe(self) -> tuple[Smb | None, tuple[Check, ...]]:
@@ -47,8 +54,7 @@ class Services:
                     scan.push(c)
         smb, checks = status.status(c)
         if smb is not None:
-            with c.store.tx():
-                c.store.put(SEEN, status.smb_rec(smb))
+            status.remember(c, smb)
         return smb, checks
 
     def _online(self) -> bool:

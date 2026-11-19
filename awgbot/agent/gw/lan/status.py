@@ -136,6 +136,8 @@ def observe(ctx: Ctx, probe: Probe) -> tuple[Transit | None, tuple[Check, ...]]:
                 ctx.store.seen_put(None)
         return None, ()
     try:
+        # итог обвязки читается своей стороной хоста напрямую: `gw.host.Plumbing` не называет ни интерфейс локальной
+        # сети, ни причину, по которой раздел VPN-транзита не применился
         gw: GwState | None = ctx.host.plumbing()
     except HostRefused as e:
         log.warning("шлюз: итог обвязки не прочитан: %s", e)

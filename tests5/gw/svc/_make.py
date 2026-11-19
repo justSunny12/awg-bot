@@ -11,14 +11,15 @@
 - нужды: `gw.host.env()`, `reassert("peer_services", throttled)`; `gw.channel`; сторона хоста — `dns.mdns_ready`,
   `dns.mdns_browse`, `lan.services_put` (+ `job.wait`), `unit.state` (avahi).
 
-Догадки (на стыке правится только этот файл):
-- `gw/svc/build.py::build(base, *, host, gw_host, channel) -> Built`;
-- сторона хоста — `gw.svc._host.core.Core(host_client)` (нет такого — `gw.svc._host.Core`);
+Сборка — по докстроке `gw/svc/build.py`:
+- `build(base, *, host, gwhost, channel) -> Built`;
+- сторона хоста — `gw.svc._host.core.Core(host_client, monotonic=…)` (монотонные часы стенда — срок ожидания
+  задания); отдаёт ли свой резолвер записи соседей — `dns.query_local` (`peers_served`: да, нет, `None` — отказ);
 - часть канала — `gw/svc/serves.py::Part(svc_api)`; слово разбирается в обработчике сразу; обработчику отдаётся
   тело, как его разобрал словарь;
 - слова серверу — `channel.send` либо `channel.queue` (тест принимает оба пути);
-- `nets` в `lan.services_put` — подсети соседей (`Env.peer_lan_nets`); запись соседа → `SmbService(name=n, host=h,
-  addr=a, port=p)`;
+- `nets` в `lan.services_put` — свои подсети (`Env.lan_subnets`: зоны обзора DNS-SD для устройств своей сети, как
+  в 4.2.0); запись соседа → `SmbService(name=n, host=h, addr=a, port=p)`;
 - `Smb.own` — имена своих серверов (имя инстанса mDNS).
 """
 from __future__ import annotations
@@ -62,6 +63,7 @@ class Scene:
         self.found: tuple[MdnsFound, ...] = ()
         self.ready = True
         self.svc_end: tuple[str, str | None] = ("ok", None)
+        self.peers_served: bool | None = True              # отдаёт ли свой резолвер записи соседей; None — отказ
         self.fail: dict[str, HostRefused] = {}
         self.journal: list[tuple[str, dict[str, Any]]] = []
         h = self.host
@@ -71,6 +73,7 @@ class Scene:
             "lan.services_put": lambda services, nets: Started(job=JOB),            # type: ignore[arg-type]
             "job.wait": self._wait,
             "unit.state": lambda name: UnitState(active="active", file_state="enabled", result="success"),
+            "dns.query_local": self._query,
         }.items():
             h.answer_with(op, self._logged(op, fn))
         self.gw_host = fake(gw_host_api.Api)
@@ -109,6 +112,11 @@ class Scene:
     def allow(self, op: str) -> None:
         self.fail.pop(op, None)
 
+    def _query(self, name: str, qtype: str, qclass: str) -> tuple[str, ...]:
+        if self.peers_served is None:
+            raise refusal("dns.query_local", "failed", "timeout")
+        return ("Media._smb._tcp.awg.internal.",) if self.peers_served else ()
+
     def _wait(self, id: str, seconds: int) -> Job:
         end, why = self.svc_end
         ran = Ran(end=end, how="done" if end == "ok" else None, why=why,               # type: ignore[arg-type]
@@ -146,12 +154,8 @@ def record(addr: str, name: str = "Media", host: str = "media", port: int = 445)
     return services.Service(t=SMB, n=name, h=host, p=port, a=addr)
 
 
-def _host_side(pkg: str, client: FakeHost) -> Any:
-    try:
-        mod = importlib.import_module(pkg + "._host.core")
-    except ModuleNotFoundError:
-        mod = importlib.import_module(pkg + "._host")
-    return mod.Core(client)
+def _host_side(pkg: str, client: FakeHost, clock: FakeClock) -> Any:
+    return importlib.import_module(pkg + "._host.core").Core(client, monotonic=clock.monotonic)
 
 
 def svc_stand(tmp_path: str | Path, scene: Scene | None = None, *,
@@ -160,9 +164,10 @@ def svc_stand(tmp_path: str | Path, scene: Scene | None = None, *,
     from awgbot.agent.gw.svc import build as svc_build
     from awgbot.agent.gw.svc import serves as svc_serves
     scene = scene or Scene()
+    clock = clock or FakeClock()
     Path(tmp_path).mkdir(parents=True, exist_ok=True)
     st = stand(svc_build.build, "gw.svc", tmp_path, role="gateway", clock=clock,
-               host=_host_side("awgbot.agent.gw.svc", scene.host), gw_host=scene.gw_host, channel=scene.channel)
+               host=_host_side("awgbot.agent.gw.svc", scene.host, clock), gwhost=scene.gw_host, channel=scene.channel)
     return st, scene, svc_serves.Part(st.api)
 
 

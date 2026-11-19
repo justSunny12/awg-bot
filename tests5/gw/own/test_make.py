@@ -8,7 +8,7 @@ from __future__ import annotations
 from awgbot.core.job import api as job_api
 from awgbot.core.lan import api as lan_api
 
-from ._make import EMPTY_PRINT, JOB_EDIT, Scene, own_set, print_of
+from ._make import ABSENT_PRINT, EMPTY_PRINT, JOB_EDIT, Scene, own_set, print_of
 
 
 def test_an_edit_job_reports_outcomes_and_moves_the_print():
@@ -22,11 +22,11 @@ def test_an_edit_job_reports_outcomes_and_moves_the_print():
     assert before == print_of(("a.example.org",), ()) and lan.domain_print() != before
 
 
-def test_missing_files_read_as_empty_lists_with_the_empty_print():
+def test_missing_files_read_as_empty_lists_with_the_absent_print():
     scene = Scene(vpn=("a.example.org",))
     scene.files = False
     lan = scene.host.of("lan", lan_api.Api)
-    assert lan.domain_print() == EMPTY_PRINT
+    assert lan.domain_print() == ABSENT_PRINT != EMPTY_PRINT
     assert (lan.domain_list().vpn, lan.domain_list().ru) == ((), ())
 
 

@@ -63,11 +63,12 @@ class Saved:
 
 @dataclass(frozen=True)
 class Followed:
-    """Таблица обвязки последовала за портом sshd: был, стал, удалось ли, кто владеет конфигом sshd."""
+    """Таблица обвязки последовала за портом sshd: был, стал, удалось ли, кто владеет конфигом sshd (`None` — не
+    узнать: служба хоста не ответила; это не «никто» — `none`)."""
     before: Port
     after: Port
     ok: bool
-    owner: OwnerKind
+    owner: OwnerKind | None
 
 
 RESOLVE_S: Final = 5                             # разрешение имени списка входа — не дольше (адреса IPv4 и IPv6)

@@ -16,7 +16,7 @@ from awgbot.agent.wire.gwchan.link import feeds_hash
 from awgbot.core.lan.model import FEED_MAX
 from tests5.kit import FakeClock
 
-from ._make import DOMAINS, NETS, Scene, handler, lan_stand, lists_word, server_word
+from ._make import DOMAINS, NETS, Scene, handler, lan_stand, lists_word, server_word, zblob
 
 
 def _why(ack: dict) -> str:
@@ -80,7 +80,9 @@ def test_transit_off_takes_no_feeds_and_says_off(tmp_path):
     assert ack["ok"] is False and _why(dict(ack)) == "off"
 
 
-def test_a_feed_that_could_not_be_written_says_write_and_marks_the_delivery_broken(tmp_path):
+def test_a_feed_that_could_not_be_written_says_write_and_the_own_task_takes_over(tmp_path):
+    """Не легли фиды — сервер получает `write`, а такт не считает их привезёнными и качает сам (как в 4.2.0: просить
+    сервер повторить фиды шлюзу нечем)."""
     clock = FakeClock()
     scene = Scene(clock)
     scene.refuse("lan.feed_put", "failed", "write")
@@ -88,16 +90,72 @@ def test_a_feed_that_could_not_be_written_says_write_and_marks_the_delivery_brok
     handler(part, "lists")(lists_word())
     (ack,) = scene.said("lists_ack")
     assert ack["ok"] is False and _why(dict(ack)) == "write"
-    notes = [c.args for c in scene.channel.calls if c.op == "retry_note"]
-    assert notes and notes[-1]["delivery"] == "lists" and notes[-1]["broken"] != "", \
-        "поломка доставки на шлюзе не отмечена — сервер не попросят повторить"
+    assert part.hello().get("lists_hash") == "", "неприменённые фиды названы применёнными"
+    st.tick("gw.lan.lists")
+    assert scene.lists_runs == [False], "фиды не легли — а такт молчит, будто их возит канал"
 
 
-def test_an_applied_delivery_clears_the_broken_mark(tmp_path):
-    st, scene, part = lan_stand(tmp_path)
+def test_an_applied_delivery_after_a_broken_one_silences_the_own_task(tmp_path):
+    clock = FakeClock()
+    scene = Scene(clock)
+    scene.refuse("lan.feed_put", "failed", "write")
+    st, scene, part = lan_stand(tmp_path, scene)
     handler(part, "lists")(lists_word())
-    notes = [c.args for c in scene.channel.calls if c.op == "retry_note" and c.args["delivery"] == "lists"]
-    assert notes and notes[-1]["broken"] == "", "применённая доставка не сняла отметку поломки"
+    scene.allow("lan.feed_put")
+    handler(part, "lists")(lists_word())
+    assert [a["ok"] for a in scene.said("lists_ack")] == [False, True]
+    runs = len(scene.lists_runs)
+    st.tick("gw.lan.lists")
+    assert scene.lists_runs[runs:] == [], "фиды легли со второй доставки — а такт всё равно пошёл наружу"
+
+
+def test_feeds_in_parts_are_one_packed_blob_cut_in_order(tmp_path):
+    """`lists_part`: `z` частей — куски одной сжатой строки по порядку; целое ложится, когда пришли все, в любом
+    порядке прихода."""
+    st, scene, part = lan_stand(tmp_path)
+    z = zblob()
+    cut = [z[: len(z) // 2], z[len(z) // 2:]]
+    digest = feeds_hash(DOMAINS, NETS)
+    on = handler(part, "lists_part")
+    on(server_word("lists_part", {"hash": digest, "i": 1, "n": 2, "z": cut[1]}))
+    assert scene.feeds == {} and scene.said("lists_ack") == [], "половина фидов легла"
+    on(server_word("lists_part", {"hash": digest, "i": 0, "n": 2, "z": cut[0]}))
+    assert scene.feeds == {"domains.lst": DOMAINS.encode(), "nets.lst": NETS.encode()}
+    (ack,) = scene.said("lists_ack")
+    assert (ack["hash"], ack["ok"]) == (digest, True)
+
+
+def test_parts_of_another_fingerprint_restart_the_assembly(tmp_path):
+    st, scene, part = lan_stand(tmp_path)
+    z = zblob()
+    digest = feeds_hash(DOMAINS, NETS)
+    on = handler(part, "lists_part")
+    on(server_word("lists_part", {"hash": "ab" * 32, "i": 0, "n": 2, "z": z[: len(z) // 2]}))
+    on(server_word("lists_part", {"hash": digest, "i": 1, "n": 2, "z": z[len(z) // 2:]}))
+    assert scene.feeds == {}, "части разных фидов склеены в одно"
+    on(server_word("lists_part", {"hash": digest, "i": 0, "n": 2, "z": z[: len(z) // 2]}))
+    assert scene.feeds == {"domains.lst": DOMAINS.encode(), "nets.lst": NETS.encode()}
+
+
+def test_a_packed_feed_over_the_ceiling_is_refused_before_unpacking(tmp_path, monkeypatch):
+    """Потолок до распаковки — длина сжатой строки (тот же предел, что после): сверх него не распаковывается."""
+    from awgbot.agent.gw.lan import feeds as lan_feeds
+    monkeypatch.setattr(lan_feeds, "FEED_MAX", 64)
+    st, scene, part = lan_stand(tmp_path)
+    z = base64.b64encode(zlib.compress(json.dumps({"domains": DOMAINS * 20, "nets": NETS}).encode())).decode()
+    assert len(z) > 64
+    handler(part, "lists")(server_word("lists", {"hash": feeds_hash(DOMAINS * 20, NETS), "z": z}))
+    assert scene.feeds == {}
+    (ack,) = scene.said("lists_ack")
+    assert ack["ok"] is False and _why(dict(ack)) == "damaged"
+
+
+def test_lists_ok_alone_is_not_an_applied_feed(tmp_path):
+    """`lists_ok` — подтверждение того, что уже применено; без применённых фидов оно не заставляет такт молчать."""
+    st, scene, part = lan_stand(tmp_path)
+    handler(part, "lists_ok")(server_word("lists_ok", {"hash": feeds_hash(DOMAINS, NETS)}))
+    st.tick("gw.lan.lists")
+    assert scene.lists_runs == [False], "одно подтверждение без фидов заглушило свою задачу"
 
 
 def test_the_part_names_itself_and_its_words(tmp_path):

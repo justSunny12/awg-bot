@@ -33,6 +33,8 @@ def test_the_own_task_runs_the_helper_when_the_channel_is_down(tmp_path):
 
 
 def test_the_own_task_keeps_silent_while_the_channel_carries_fresh_feeds(tmp_path):
+    """Живая сессия с однажды применёнными фидами — такт молчит, сколько бы сервер ни молчал: неизменные фиды он не
+    шлёт, и «давно не приходили» не повод идти наружу с локального адреса (4.2.0)."""
     clock = FakeClock()
     st, scene, part = lan_stand(tmp_path, Scene(clock, online=True))
     handler(part, "lists")(lists_word())
@@ -41,25 +43,41 @@ def test_the_own_task_keeps_silent_while_the_channel_carries_fresh_feeds(tmp_pat
     assert scene.lists_runs == runs, "фиды возит канал — а своя задача всё равно пошла наружу"
     clock.shift(seconds=FEEDS_FRESH_S + 60)
     st.tick("gw.lan.lists")
-    assert scene.lists_runs[len(runs):] == [False], "фиды устарели — своя задача так и молчит"
+    assert scene.lists_runs == runs, "сессия жива — а такт пошёл наружу, потому что сервер давно молчит"
 
 
-def test_the_own_task_goes_when_the_session_is_gone_even_with_fresh_feeds(tmp_path):
+def test_the_own_task_goes_when_the_session_is_gone_and_the_reserve_is_over(tmp_path):
+    """Сессии нет — такт молчит ещё `FEEDS_FRESH_S` от последнего контакта канала (закрытие сессии), дальше качает
+    сам: короткий обрыв не отправляет локальный адрес наружу (4.2.0)."""
     clock = FakeClock()
     st, scene, part = lan_stand(tmp_path, Scene(clock, online=True))
     handler(part, "lists")(lists_word())
     runs = len(scene.lists_runs)
+    clock.shift(hours=2)
     scene.online = False
+    part.closed()
+    clock.shift(seconds=FEEDS_FRESH_S - 60)
     st.tick("gw.lan.lists")
-    assert scene.lists_runs[runs:] == [False], "сессии нет — а своя задача молчит"
+    assert scene.lists_runs[runs:] == [], "запас после закрытия сессии не выдержан"
+    clock.shift(seconds=120)
+    st.tick("gw.lan.lists")
+    assert scene.lists_runs[runs:] == [False], "сессии нет и запас вышел — а своя задача молчит"
 
 
-def test_the_button_while_the_channel_carries_goes_nowhere(tmp_path):
+def test_the_button_while_the_channel_carries_still_goes(tmp_path):
+    """Кнопка качает всегда (4.2.0): «возит канал» относится только к своей задаче по расписанию."""
     clock = FakeClock()
     st, scene, part = lan_stand(tmp_path, Scene(clock, online=True))
     handler(part, "lists")(lists_word())
     got = st.api.lists_refresh()
-    assert got.why == "channel" and False not in scene.lists_runs, "кнопка при живом канале пошла наружу"
+    assert (got.ok, got.why) == (True, "") and scene.lists_runs[-1] is False, "кнопка при живом канале не пошла"
+
+
+def test_the_first_lists_run_is_asked_of_the_scheduler_two_to_five_minutes_after_start(tmp_path):
+    st, _, _ = lan_stand(tmp_path)
+    (start,) = [s for s in st.built.starts if s.name == "gw.lan.first"]
+    start.run()
+    assert st.sched.requests == [("after", "gw.lan.lists", 120, 180)], "первый поход за списками — не через 2–5 мин"
 
 
 def test_a_successful_refresh(tmp_path):

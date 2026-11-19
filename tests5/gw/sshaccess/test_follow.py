@@ -60,8 +60,9 @@ def test_the_owner_of_the_config_is_named_by_code(tmp_path, seen, code):
 def test_an_unknown_owner_is_not_told_as_nobody(tmp_path):
     """Владельца не узнали — это не «никто»: уведомление не называет «правит агент», когда OMV мог вернуть порт."""
     st, _, _ = gw_ssh_stand(tmp_path, Scene(file={"ssh_port": 22}, listening=(2222,), owner=None))
-    st.api.follow(table(ports=(22,)))
+    followed, _ = st.api.follow(table(ports=(22,)))
     assert dict(st.events.of(EVT)[0].fields).get("owner") is None, "неизвестный владелец сказан как «никто»"
+    assert followed is not None and followed.owner is None, "в ответе шага неизвестный владелец стал «никто»"
 
 
 def test_several_ports_keep_the_one_in_the_file(tmp_path):
@@ -93,6 +94,7 @@ def test_a_port_that_could_not_be_read_writes_and_reasserts_nothing(tmp_path):
     assert (c.ok, c.off, c.group) == (None, False, "ssh"), "«не узнать» стало «не запущен» или «работает»"
     assert c.note is not None and c.note.code == "unread"
     assert scene.file == {"ssh_port": 22}
+    assert scene.ops("fw.gw_set_put") == [], "наборы переписаны при неузнанном порте sshd"
 
 
 def test_a_stopped_sshd_is_switched_off_and_writes_nothing(tmp_path):
@@ -148,3 +150,36 @@ def test_a_filter_without_its_chain_is_not_green(tmp_path):
     _, checks = st.api.follow(table(ports=(22,), ssh_filter=False, chains=("input", "tunnel_in")))
     c = check(checks, "ssh_filter")
     assert c.ok is not True and c.group == "ssh", "фильтр включён, цепочки ssh_in нет — а проверка зелёная"
+
+
+def test_a_retry_that_did_not_take_leaves_the_port_check_red(tmp_path):
+    """Повтор перевыставления не прошёл — таблица прежняя, снимок такта судит как обычно: «не на порту sshd»."""
+    scene = Scene(file={"ssh_port": 2222}, listening=(2222,))
+    scene.reasserts = [Reasserted(state="failed", why="nft", detail="DUMMY")]
+    st, scene, _ = gw_ssh_stand(tmp_path, scene)
+    _, checks = st.api.follow(table(ports=(22,)))
+    assert scene.reasserted() == ["ssh_port"]
+    c = check(checks, "ssh_port")
+    assert c.ok is False and c.note is not None and (c.note.code, c.note.number) == ("not_on_port", 2222)
+
+
+def test_a_retry_is_not_repeated_before_its_time(tmp_path):
+    scene = Scene(file={"ssh_port": 2222}, listening=(2222,))
+    scene.reasserts = [Reasserted(state="failed", why="nft", detail="DUMMY")]
+    st, scene, _ = gw_ssh_stand(tmp_path, scene)
+    st.api.follow(table(ports=(22,)))
+    st.clock.shift(minutes=9)
+    st.api.follow(table(ports=(22,)))
+    assert scene.reasserted() == ["ssh_port"], "перевыставление повторено раньше срока"
+    st.clock.shift(minutes=1)
+    st.api.follow(table(ports=(22,)))
+    assert scene.reasserted() == ["ssh_port", "ssh_port"], "повтор не пришёл в свой срок"
+
+
+def test_a_done_reassert_is_not_judged_by_the_older_snapshot(tmp_path):
+    """Шаг перевыставил обвязку, скрипт доработал — снимок такта старше таблицы: «перевыставится сама», а не
+    «не на порту» по таблице до перевыставления."""
+    st, scene, _ = gw_ssh_stand(tmp_path, Scene(file={"ssh_port": 22}, listening=(2222,), owner="omv"))
+    _, checks = st.api.follow(table(ports=(22,)))
+    c = check(checks, "ssh_port")
+    assert (c.ok, c.heal) == (None, True)

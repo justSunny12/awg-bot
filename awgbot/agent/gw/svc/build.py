@@ -5,22 +5,23 @@
 
 Аргументы (договор сборки сверх общего вида):
 - `host` — сторона хоста (`_host.core.Core` над клиентом службы хоста: `dns.mdns_ready`, `dns.mdns_browse("_smb._tcp")`,
-  `lan.services_put(services, nets)` с ожиданием задания до `core.lan.model.DOMAIN_S`, `unit.state("avahi-daemon.service")`;
+  `lan.services_put(services, nets)` с ожиданием задания до `core.lan.model.DOMAIN_S` (`nets` — свои подсети
+  `lan_subnets`: зоны обзора DNS-SD для устройств своей сети), `dns.query_local("_smb._tcp.<домен обзора>", "PTR",
+  "IN")`, `unit.state("avahi-daemon.service")`;
   у `Core` есть `monotonic` — часы срока ожидания задания; тестам — по протоколу `_host.Host`);
 - `gwhost` — договор `gw.host`: `env()` (свои подсети `lan_subnets` — функция работает, только когда они названы;
   подсети соседей `peer_lan_nets` — чистка записей соседей; `lan_mode`), `reassert("peer_services",
   throttled=True)` — помощника записей нет;
 - `channel` — договор `gw.channel`: `state().online`, `send` (`svc`, `peer_svc_ack`), `retry_note("peer_svc", broken)`
-  после каждого применения записей (поломка записи на шлюзе — её код; прочее и успех — пусто), `retry_due("peer_svc")`
-  на такте.
+  после каждого применения записей (поломка записи входного файла помощнику — её код; прочее и успех — пусто),
+  `retry_due("peer_svc")` на такте; просьба прислать записи снова — свой список `svc` заново.
 
 Модуль объявляет ядру такт `gw.svc.scan` (`Every(SCAN_EVERY_S)`, сдвиг 40 % периода: обзор не покидает сегмент сети,
 но с тактом монитора совпадать не должен); первый — через 2–5 мин после старта: шаг старта `gw.svc.first` просит его у
 планировщика (`Timer.after(…, FIRST_S, jitter=FIRST_JITTER_S)`). Ключи состояния — `st_gw_svc` (`local`, `peer`,
 `error`, `pending`, `seen`). Память процесса — промахи обзора по серверу (гистерезис исчезновения). Порт
 `gw.channel.Part` исполняет `serves.Part` — строится только над `Api` этой сборки. Проверка «резолвер отдаёт записи
-соседей» живым вопросом резолверу не делается (вопросы своему резолверу у шлюза — у `gw.lan`): записи применены
-помощником с проверкой резолвера — проверка зелёная с их числом.
+соседей» — живой вопрос своему резолверу (`dns.query_local`): не ответил — «не проверено».
 """
 from __future__ import annotations
 

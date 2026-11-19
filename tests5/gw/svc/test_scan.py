@@ -98,3 +98,10 @@ def test_a_list_found_offline_goes_on_connect(tmp_path):
     scene.online = True
     part.opened(server_now())
     assert scene.said("svc") and _names(scene.said("svc")[-1]) == ["NAS"], "свой список не ушёл при подключении"
+
+
+def test_the_first_scan_is_asked_of_the_scheduler_two_to_five_minutes_after_start(tmp_path):
+    st, _, _ = svc_stand(tmp_path)
+    (start,) = [s for s in st.built.starts if s.name == "gw.svc.first"]
+    start.run()
+    assert st.sched.requests == [("after", "gw.svc.scan", 120, 180)], "первый обзор — не через 2–5 мин"

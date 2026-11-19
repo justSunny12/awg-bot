@@ -3,18 +3,22 @@
 
 Сначала демон: без него обвязка программу обзора не ставит, и совет про восстановление на шлюзе без NAS был бы
 пустым — avahi не запущен: функция выключена, строки в «🩺 Здоровье» нет (`off`). Демон есть, а программы обзора нет —
-сама не появится: проверка красная (в счёт проблем; группа мягкая — уведомлений нет).
+сама не появится: проверка красная (в счёт проблем; группа мягкая — уведомлений нет). Записи соседей применены —
+свой резолвер спрашивается живьём, отдаёт ли он их (PTR обзора `_smb._tcp.<домен обзора>`, запрос наружу не уходит):
+отдаёт — зелёная с их числом, не отдаёт — красная, не ответил — «не проверено» («не узнать ≠ нет»).
 """
 from __future__ import annotations
 
 from typing import Final, get_args
 
 from awgbot.agent.gw.channel.model import Broken
+from awgbot.agent.gw.host.model import Env
 from awgbot.agent.gw.mon.model import Check, CheckCode, Note
 from awgbot.agent.gw.svc.ctx import Ctx, rows
 from awgbot.agent.gw.svc.model import Smb
 from awgbot.agent.gw.svc.store import ERROR, LOCAL, PEER, SEEN
 from awgbot.agent.kernel.host import HostRefused
+from awgbot.core.dns.model import BROWSE_DOMAIN, SERVICE_TYPES
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import sys_text
 
@@ -44,22 +48,41 @@ def smb_of(raw: dict[str, object]) -> Smb | None:
                detail=sys_text(str(raw.get("detail") or "")))
 
 
+def smb_now(ctx: Ctx, env: Env) -> Smb:
+    """SMB в туннеле по своим записям и строкам юнита (без обращений к хосту)."""
+    peer = ctx.store.obj(PEER)
+    items = rows(peer.get("items"))
+    err = ctx.store.obj(ERROR)
+    own = rows(ctx.store.arr(LOCAL))
+    return Smb(active=bool(env.lan_subnets), own=tuple(str(r.get("n") or "")[:63] for r in own),
+               peer=tuple(str(r.get("n") or "")[:63] for r in items),
+               ever=bool(peer) or not env.peer_lan_nets,   # подсетей соседей нет — ждать от сервера нечего
+               broken=_BROKEN.get(str(err.get("broken") or ""), ""), detail=sys_text(str(err.get("detail") or "")))
+
+
+def remember(ctx: Ctx, smb: Smb) -> None:
+    with ctx.store.tx():
+        ctx.store.put(SEEN, smb_rec(smb))
+
+
+def _peers_served(ctx: Ctx) -> bool | None:
+    """Отдаёт ли свой резолвер записи соседей; не ответил — `None`."""
+    try:
+        return bool(ctx.host.query(f"{SERVICE_TYPES[0]}.{BROWSE_DOMAIN}", "PTR"))
+    except HostRefused:
+        return None
+
+
 def status(ctx: Ctx) -> tuple[Smb | None, tuple[Check, ...]]:
     try:
         env = ctx.gwhost.env()
     except (HostRefused, ApiError):
         return smb_of(ctx.store.obj(SEEN)), (_check("smb_own", None, Note("unread")),)
-    active = bool(env.lan_subnets)
-    peer = ctx.store.obj(PEER)
-    items = rows(peer.get("items"))
-    err = ctx.store.obj(ERROR)
-    own = rows(ctx.store.arr(LOCAL))
-    smb = Smb(active=active, own=tuple(str(r.get("n") or "")[:63] for r in own),
-              peer=tuple(str(r.get("n") or "")[:63] for r in items),
-              ever=bool(peer) or not env.peer_lan_nets,   # подсетей соседей нет — ждать от сервера нечего
-              broken=_BROKEN.get(str(err.get("broken") or ""), ""), detail=sys_text(str(err.get("detail") or "")))
-    if not active:
+    smb = smb_now(ctx, env)
+    if not smb.active:
         return smb, ()
+    items = rows(ctx.store.obj(PEER).get("items"))
+    err = ctx.store.obj(ERROR)
     checks: list[Check] = []
     try:
         avahi = ctx.host.avahi().active
@@ -77,12 +100,15 @@ def status(ctx: Ctx) -> tuple[Smb | None, tuple[Check, ...]]:
     elif ready is None:
         checks.append(_check("smb_own", None, Note("unread")))
     else:
-        checks.append(_check("smb_own", True, Note("count", number=len(own))))
+        checks.append(_check("smb_own", True, Note("count", number=len(smb.own))))
     if err:
         checks.append(_check("smb_peers", False, Note("failed", names=(smb.broken,) if smb.broken else ())))
     elif items:
-        checks.append(_check("smb_peers", True, Note("count", number=len(items))))
+        served = _peers_served(ctx)
+        note = (Note("count", number=len(items)) if served else
+                Note("missing", number=len(items)) if served is False else Note("unread"))
+        checks.append(_check("smb_peers", served, note))
     return smb, tuple(checks)
 
 
-__all__ = ["smb_of", "smb_rec", "status"]
+__all__ = ["remember", "smb_now", "smb_of", "smb_rec", "status"]

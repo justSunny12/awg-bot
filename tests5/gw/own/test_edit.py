@@ -11,7 +11,7 @@ import pytest
 from awgbot.proto.errors import ApiError
 from tests5.kit import refused
 
-from ._make import Scene, handler, own_set, own_stand, server_now
+from ._make import Scene, handler, own_set, own_stand, server_now, synced
 
 
 def _outcomes(edited) -> dict[str, str]:
@@ -19,7 +19,8 @@ def _outcomes(edited) -> dict[str, str]:
 
 
 def test_an_edit_gives_an_outcome_per_domain_and_goes_to_the_server_at_once(tmp_path):
-    st, scene, _ = own_stand(tmp_path)
+    st, scene, part = own_stand(tmp_path)
+    synced(st, scene, part, {})
     edited = st.api.edit("add", ("a.example.org",))
     assert _outcomes(edited) == {"a.example.org": "added"}
     assert [c["cmd"] for c in scene.calls("lan.domain_edit")] == ["add"]
@@ -29,15 +30,19 @@ def test_an_edit_gives_an_outcome_per_domain_and_goes_to_the_server_at_once(tmp_
 
 @pytest.mark.parametrize(("cmd", "kind"), [("ru", "ru"), ("del", "del")])
 def test_the_kind_of_the_edit_follows_the_command(tmp_path, cmd, kind):
-    st, scene, _ = own_stand(tmp_path, Scene(vpn=("a.example.org",)))
+    st, scene, part = own_stand(tmp_path, Scene(vpn=("a.example.org",)))
+    synced(st, scene, part, {"a.example.org": "vpn"})
+    before = len(scene.events())
     st.api.edit(cmd, ("a.example.org",))
-    assert [(d, k) for _, _, d, k in scene.events()] == [("a.example.org", kind)]
+    assert [(d, k) for _, _, d, k in scene.events()[before:]] == [("a.example.org", kind)]
 
 
-@pytest.mark.parametrize("bad", ["https://a.example.org", "a.example.org/path", "http://a.example.org/x?y=1",
-                                 "bad domain!", "-a.example.org"])
-def test_a_domain_with_a_scheme_or_path_is_sifted_out_by_code_and_the_rest_applies(tmp_path, bad):
-    st, scene, _ = own_stand(tmp_path)
+@pytest.mark.parametrize("bad", ["bad domain!", "-a.example.org", "10.0.0.1", "a..example.org", "localhost"])
+def test_a_non_domain_is_sifted_out_by_code_and_the_rest_applies(tmp_path, bad):
+    """Что после чистки ввода не домен по правилу провода (адрес IPv4 тоже — как в 4.2.0), — исход `not_domain`,
+    помощнику и серверу не уходит; годные домены той же правки применяются."""
+    st, scene, part = own_stand(tmp_path)
+    synced(st, scene, part, {})
     edited = st.api.edit("add", (bad, "b.example.org"))
     assert _outcomes(edited).get(bad) == "not_domain", "не-домен не отсеян кодом причины"
     assert _outcomes(edited).get("b.example.org") == "added", "годный домен рядом с не-доменом не встал"
@@ -46,30 +51,51 @@ def test_a_domain_with_a_scheme_or_path_is_sifted_out_by_code_and_the_rest_appli
     assert [d for _, _, d, _ in scene.events()] == ["b.example.org"], "не-домен ушёл серверу"
 
 
+@pytest.mark.parametrize("raw", ["https://a.example.org", "a.example.org/path", "http://a.example.org/x?y=1",
+                                 "www.a.example.org", "A.Example.ORG"])
+def test_a_scheme_a_path_www_and_case_are_cleaned_off_as_in_the_helper(tmp_path, raw):
+    """Ввод чистится, как его всегда чистил помощник своих списков (4.2.0): схема, путь и `www.` срезаются,
+    регистр — строчный; дальше это обычный домен."""
+    st, scene, part = own_stand(tmp_path)
+    synced(st, scene, part, {})
+    edited = st.api.edit("add", (raw,))
+    assert _outcomes(edited) == {"a.example.org": "added"}
+    assert [tuple(c["domains"]) for c in scene.calls("lan.domain_edit")] == [("a.example.org",)]
+    assert [(d, k) for _, _, d, k in scene.events()] == [("a.example.org", "vpn")]
+
+
 def test_only_non_domains_touch_nothing(tmp_path):
-    st, scene, _ = own_stand(tmp_path)
-    edited = st.api.edit("add", ("https://a.example.org/x",))
-    assert _outcomes(edited) == {"https://a.example.org/x": "not_domain"}
+    st, scene, part = own_stand(tmp_path)
+    synced(st, scene, part, {})
+    edited = st.api.edit("add", ("https://bad domain!/x",))
+    assert _outcomes(edited) == {"https://bad domain!/x": "not_domain"}
     assert scene.calls("lan.domain_edit") == [] and scene.events() == []
     assert edited.tail == ""
 
 
 def test_numbers_of_edits_grow_within_the_run_and_sent_edits_are_not_repeated(tmp_path):
-    st, scene, _ = own_stand(tmp_path)
+    """Номера растут в пределах запуска; новая правка уходит вместе с ещё не подтверждёнными (сервер отличает их по
+    номерам, как в 4.2.0), а такт уже ушедшее не повторяет — это был бы маячок."""
+    st, scene, part = own_stand(tmp_path)
+    synced(st, scene, part, {})
     st.api.edit("add", ("a.example.org",))
     st.api.edit("ru", ("b.example.org",))
     sent = scene.said("own_ev")
     assert len(sent) == 2
     first, second = sent
     assert first["run"] == second["run"], "две правки одного запуска ушли под разными метками"
-    n1 = [ev[0] for ev in first["ev"]]                                              # type: ignore[union-attr,index]
-    n2 = [ev[0] for ev in second["ev"]]                                             # type: ignore[union-attr,index]
-    assert max(n1) < min(n2), "номера правок в запуске не растут"
-    assert [ev[1] for ev in second["ev"]] == ["b.example.org"], "отправленная правка ушла второй раз"  # type: ignore[union-attr,index]
+    n1 = {ev[1]: ev[0] for ev in first["ev"]}                                       # type: ignore[union-attr,index]
+    n2 = {ev[1]: ev[0] for ev in second["ev"]}                                      # type: ignore[union-attr,index]
+    assert n2.get("a.example.org") == n1["a.example.org"], "неподтверждённая правка ушла под другим номером"
+    assert n2["b.example.org"] > n1["a.example.org"], "номера правок в запуске не растут"
+    st.api.observe()
+    st.api.observe()
+    assert len(scene.said("own_ev")) == 2, "отправленная правка уходит снова на каждом такте"
 
 
 def test_an_edit_offline_waits_for_the_session_and_goes_on_connect(tmp_path):
     st, scene, part = own_stand(tmp_path, Scene(online=False))
+    synced(st, scene, part, {})
     edited = st.api.edit("add", ("a.example.org",))
     assert edited.tail == "offline" and scene.events() == []
     scene.online = True
@@ -92,9 +118,24 @@ def test_no_tail_when_nothing_changed(tmp_path):
 
 
 def test_no_tail_when_the_server_said_there_are_no_other_gateways(tmp_path):
-    st, scene, _ = own_stand(tmp_path, Scene(standby=False))
+    st, scene, part = own_stand(tmp_path, Scene(standby=False))
+    synced(st, scene, part, {})
     edited = st.api.edit("add", ("a.example.org",))
     assert edited.tail == ""
+    assert [(d, k) for _, _, d, k in scene.events()] == [("a.example.org", "vpn")], \
+        "других шлюзов нет — а правка не ушла серверу (канон хранит он)"
+
+
+def test_before_the_first_canon_an_edit_waits_for_it_and_goes_as_init(tmp_path):
+    """Как в 4.2.0: базы ещё нет — правкой правка не уходит (и хвоста итога нет); первый канон возьмёт весь свой
+    список правками `init`."""
+    st, scene, part = own_stand(tmp_path)
+    edited = st.api.edit("add", ("a.example.org",))
+    assert edited.tail == "" and scene.events() == []
+    handler(part, "own_set")(own_set({}, ver=1, upto=("", 0)))
+    sent = scene.said("own_ev")
+    assert sent and [list(ev)[1:] for ev in sent[-1]["ev"]] == [["a.example.org", "vpn", True]]  # type: ignore[union-attr]
+    assert scene.said("own_ack") == [], "канон без своего списка применён раньше, чем сервер его учёл"
 
 
 def test_a_missing_helper_is_refused_by_its_code(tmp_path):

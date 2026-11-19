@@ -31,7 +31,7 @@
 `ssh_port_put` не прошло — файл возвращён (кроме срока у фильтра: `failed{why: timeout, on}`), отказ общей формы
 службы хоста с операцией `link.gw_reassert` (`code` — `failed` либо `timeout`, `why` — код причины обвязки);
 обвязка занята — отказ `busy` `gw.host` как есть. `firewall.allow_add`/`allow_remove`/`gw.sshaccess.saved_put` —
-запись не по форме: `failed{why: entry, entry, shape}` у списка и `invalid{path, why: shape}` у копии.
+запись не по форме: `failed{why: entry, entry, shape}` у списка и `invalid{field, path, why: shape}` у копии (`field` — поле `Saved`, `path` — место значения в нём).
 """
 from __future__ import annotations
 

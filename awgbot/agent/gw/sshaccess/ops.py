@@ -60,7 +60,7 @@ class GwSsh:
         allow: list[str] = []
         for i, raw in enumerate(saved.allow):
             if nets.shape(raw) is not None:
-                raise invalid(f"allow.{i}", "shape")
+                raise _bad("allow", i)
             val = nets.norm(raw)
             if val not in allow:
                 allow.append(val)
@@ -82,13 +82,19 @@ class GwSsh:
             return None, (Check("ssh_port", None, "ssh", note=Note("unread")),)
 
 
+def _bad(field: str, i: int) -> ApiError:
+    """Значение копии не по форме: поле договора (`field`) и место значения в нём (`path`)."""
+    err = invalid(f"{field}.{i}", "shape")
+    return ApiError(err.name, {"field": field, **err.data})
+
+
 def _nets_checked(raw: tuple[str, ...], field: str) -> list[str]:
     out: list[str] = []
     for i, e in enumerate(raw):
         try:
             val = nets.bare(str(ipaddress.ip_network(str(e).strip(), strict=False)))
         except ValueError:
-            raise invalid(f"{field}.{i}", "shape") from None
+            raise _bad(field, i) from None
         if val not in out:
             out.append(val)
     return out

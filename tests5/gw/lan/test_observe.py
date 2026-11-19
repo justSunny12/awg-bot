@@ -8,9 +8,11 @@ from __future__ import annotations
 
 from datetime import timedelta
 
+from awgbot.agent.wire.gwchan.link import feeds_hash
 from tests5.kit import T0, FakeClock
 
-from ._make import LAN4, LAN_ADDR, Scene, at_of, check, handler, lan_stand, lists_word, moment, probe
+from ._make import (DOMAINS, LAN4, LAN_ADDR, NETS, Scene, at_of, check, handler, lan_stand, lists_word, moment,
+                    probe, server_word)
 
 
 def _upstream(st, scene, sent, failed):
@@ -58,6 +60,7 @@ def test_the_lists_date_is_the_later_of_the_helper_and_the_channel(tmp_path):
                                                     source="net", own_vpn=0, own_ru=0, own_sync=True)
     st, scene, part = lan_stand(tmp_path, scene)
     handler(part, "lists")(lists_word())
+    handler(part, "lists_ok")(server_word("lists_ok", {"hash": feeds_hash(DOMAINS, NETS)}))     # сервер подтвердил
     transit, _ = st.api.observe(probe())
     assert transit is not None and at_of(transit.updated_at) == T0, "дата списков — не позднее из двух"
     clock.shift(hours=2)

@@ -16,7 +16,7 @@ from ._make import ADMIN, LAN4, LAN6, LOCAL6, PEER_NET, SERVER, Scene, gw_ssh_st
 
 
 def test_always_names_everyone_who_passes_by_the_filter(tmp_path):
-    scene = Scene(file={"ssh_port": 22, "admin_ips_extra": ("10.8.0.50",)})
+    scene = Scene(file={"ssh_port": 22, "admin_ips_extra": ("10.8.0.50",)}, owner="omv")
     scene.omv_rules = 3
     st, _, _ = gw_ssh_stand(tmp_path, scene)
     got = st.api.always()
@@ -27,6 +27,15 @@ def test_always_names_everyone_who_passes_by_the_filter(tmp_path):
     assert nets(got.lan6) == nets([LAN6, *LOCAL6]), "локальные диапазоны IPv6 не названы среди «открыт всегда»"
     assert got.peer_nets == (PEER_NET,)
     assert got.current is True and got.omv_rules == 3
+
+
+def test_omv_rules_are_counted_only_when_omv_owns_the_config(tmp_path):
+    """Как в 4.2.0: правила файервола OMV считаются, только когда конфигом sshd владеет OMV."""
+    scene = Scene(file={"ssh_port": 22}, owner="")
+    scene.omv_rules = 3
+    st, scene, _ = gw_ssh_stand(tmp_path, scene)
+    assert st.api.always().omv_rules == 0
+    assert "host.omv_firewall_rules" not in scene.ops()
 
 
 def test_always_refuses_when_the_host_does_not_answer(tmp_path):

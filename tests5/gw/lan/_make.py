@@ -11,18 +11,18 @@
   хоста — `lan.lists_*`, `lan.feed_put`, `fw.gw_lan_table`, `iface.addrs_all`, `route.link_routes`, `dns.upstreams`,
   `dns.query_local`, `unit.state` (dnsmasq), `job.wait`.
 
-Догадки (на стыке правится только этот файл):
-- `gw/lan/build.py::build(base, *, host, gw_host, channel) -> Built`; `gw_host` — `gw.host.api.Api`, `channel` —
-  `gw.channel.api.Api`;
-- сторона хоста — `gw.lan._host.core.Core(host_client)` (нет такого — `gw.lan._host.Core`);
-- часть канала — `gw/lan/serves.py::Part(lan_api)` (конструктор берёт исполнителя `Api` модуля, как прочие
-  `serves.py`); слово разбирается в обработчике сразу (синхронно); обработчику отдаётся тело, как его разобрал
-  словарь (`kinds.parse("server", …).body`);
+Сборка — по докстроке `gw/lan/build.py`:
+- `build(base, *, host, gwhost, channel) -> Built`; `gwhost` — `gw.host.api.Api`, `channel` — `gw.channel.api.Api`;
+- сторона хоста — `gw.lan._host.core.Core(host_client, monotonic=…)` (монотонные часы стенда — срок ожидания
+  задания); что обвязка записала о локальной сети (интерфейс, отказ раздела) — `link.gw_state`;
+- часть канала — `gw/lan/serves.py::Part(lan_api)`; слово разбирается в обработчике сразу (синхронно); обработчику
+  отдаётся тело, как его разобрал словарь (`kinds.parse("server", …).body`);
 - ответ `lists_ack` уходит `channel.send` или `channel.queue` — тест принимает оба пути;
-- «фиды приходили каналом» — принятое `lists` (и подтверждение `lists_ok` того же отпечатка);
+- «фиды приходили каналом» — применённое из канала `lists` (`lists_part`); `lists_ok` того же отпечатка — контакт и
+  подтверждение сервера, но не применение;
 - своя задача списков — `lan.lists_refresh(from_feed=False)` (помощник качает сам), фиды канала —
   `lan.lists_refresh(from_feed=True)` после `lan.feed_put`;
-- `Transit.updated_at` — позднее из `lists_state().updated_at` и момента, когда канал привёз фиды.
+- `Transit.updated_at` — позднее из `lists_state().updated_at` и момента, когда сервер подтвердил фиды.
 """
 from __future__ import annotations
 
@@ -47,6 +47,7 @@ from awgbot.core.fw.model import GwCount, GwLanTable
 from awgbot.core.iface.model import LinkAddrs
 from awgbot.core.job.model import Job, Started
 from awgbot.core.lan.model import ListsState
+from awgbot.core.link.model import GwState
 from awgbot.core.model import Ran
 from awgbot.core.unit.model import UnitState
 from tests5.kit import FakeClock, FakeHost, Stand, fake, stand
@@ -118,6 +119,11 @@ class Scene:
             "dns.upstreams": lambda: self.upstreams,
             "dns.query_local": lambda name, qtype, qclass: ("198.51.100.7",),
             "unit.state": lambda name: UnitState(active="active", file_state="enabled", result="success"),
+            "link.gw_state": lambda: GwState(installed=True, applied=True, current=True, mark="confirmed",   # type: ignore[arg-type]
+                                             gateway_pubkey=None, uplink="", uplink_if="awg0", link_up=True,  # type: ignore[arg-type]
+                                             lan_mode=self.lan_mode, lan_if=LAN_IF, lan_addr=LAN_ADDR,       # type: ignore[arg-type]
+                                             lan_fail="", ssh_port=None, ssh_filter=False, ssh_allow_count=0,
+                                             router="192.168.50.1"),                                          # type: ignore[arg-type]
         }.items():
             h.answer_with(op, self._logged(op, fn))
         self.gw_host = fake(gw_host_api.Api)
@@ -209,12 +215,8 @@ def probe() -> Probe:
     return Probe(link=link, uplink=uplink, table=None, plumbing=plumbing, checks=(), stale=Stale())
 
 
-def _host_side(pkg: str, client: FakeHost) -> Any:
-    try:
-        mod = importlib.import_module(pkg + "._host.core")
-    except ModuleNotFoundError:
-        mod = importlib.import_module(pkg + "._host")
-    return mod.Core(client)
+def _host_side(pkg: str, client: FakeHost, clock: FakeClock) -> Any:
+    return importlib.import_module(pkg + "._host.core").Core(client, monotonic=clock.monotonic)
 
 
 def lan_stand(tmp_path: str | Path, scene: Scene | None = None, *,
@@ -226,7 +228,7 @@ def lan_stand(tmp_path: str | Path, scene: Scene | None = None, *,
     scene = scene or Scene(clock)
     Path(tmp_path).mkdir(parents=True, exist_ok=True)
     st = stand(lan_build.build, "gw.lan", tmp_path, role="gateway", clock=clock,
-               host=_host_side("awgbot.agent.gw.lan", scene.host), gw_host=scene.gw_host, channel=scene.channel)
+               host=_host_side("awgbot.agent.gw.lan", scene.host, clock), gwhost=scene.gw_host, channel=scene.channel)
     return st, scene, lan_serves.Part(st.api)
 
 

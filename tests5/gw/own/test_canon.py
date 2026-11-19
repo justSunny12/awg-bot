@@ -35,7 +35,8 @@ def test_a_canon_that_misses_own_edits_is_not_applied(tmp_path):
     handler(part, "own_set")(own_set({"a.example.org": "vpn", "b.example.org": "vpn", "c.example.org": "ru"},
                                      ver=3, upto=(run, n)))
     assert len(scene.calls("lan.domain_sync")) == syncs + 1, "канон, учевший все правки, не применён"
-    assert st.api.state().pending == 0
+    own, _ = st.api.observe()
+    assert own.pending == 0
 
 
 def test_hello_names_the_fingerprint_of_the_applied_canon(tmp_path):
@@ -74,14 +75,52 @@ def test_an_unchanged_fingerprint_reads_no_lists(tmp_path):
 
 
 def test_a_canon_broken_on_the_gateway_is_acked_as_such_and_marked_for_a_retry(tmp_path):
+    """Поломка записи на шлюзе (входной файл помощнику не лёг — 4.2.0: «ошибка записи файла») — повод просить
+    повтор."""
     st, scene, part = own_stand(tmp_path)
-    scene.ends["landomain"] = ("refused", "write_reverted")
+    scene.ends["landomain"] = ("refused", "input_write")
     handler(part, "own_set")(own_set({"a.example.org": "vpn"}, ver=1, upto=("", 0)))
     ack = scene.said("own_ack")[-1]
     assert ack["ok"] is False
-    assert reasons.parse_reason("own", ack.get("why")).c in ("write", "host")
+    assert reasons.parse_reason("own", ack.get("why")).c == "write"
     assert scene.notes() and scene.notes()[-1] != "", "поломка на шлюзе не отмечена — повтор не попросят"
-    assert st.api.state().sync == "failed"
+    own, _ = st.api.observe()
+    assert own.sync == "failed"
+
+
+def test_a_helper_refusal_by_content_is_not_marked_for_a_retry(tmp_path):
+    """Помощник отказал и вернул файлы (4.2.0: текст скрипта, не «ошибка записи») — повтором не лечится: просьба раз
+    в десять минут была бы маячком."""
+    st, scene, part = own_stand(tmp_path)
+    scene.ends["landomain"] = ("refused", "write_reverted")
+    handler(part, "own_set")(own_set({"a.example.org": "vpn"}, ver=1, upto=("", 0)))
+    assert scene.said("own_ack")[-1]["ok"] is False
+    assert all(n == "" for n in scene.notes()), "отказ помощника по содержимому отмечен как поломка"
+
+
+def test_when_the_channel_says_it_is_time_the_gateway_asks_for_the_canon_with_an_empty_own_ev(tmp_path):
+    st, scene, part = own_stand(tmp_path)
+    scene.ends["landomain"] = ("refused", "input_write")
+    handler(part, "own_set")(own_set({"a.example.org": "vpn"}, ver=1, upto=("", 0)))
+    st.api.observe()
+    assert [b for b in scene.said("own_ev") if not b["ev"]] == [], "просьба ушла раньше, чем канал сказал «пора»"
+    scene.channel.reset("retry_due").answer_with("retry_due", lambda delivery: delivery == "own")
+    st.api.observe()
+    asks = [b for b in scene.said("own_ev") if not b["ev"]]
+    assert len(asks) == 1 and asks[0]["run"], "шлюз не попросил канон снова словом own_ev без правок"
+
+
+def test_a_canon_refused_for_missing_files_is_asked_again_only_when_the_files_are_there(tmp_path):
+    st, scene, part = own_stand(tmp_path)
+    scene.files = False
+    handler(part, "own_set")(own_set({"a.example.org": "vpn"}, ver=1, upto=("", 0)))
+    assert scene.notes()[-1] == "no_helper", "отказ «файлов нет» не отмечен для просьбы, когда файлы лягут"
+    scene.channel.reset("retry_due").answer_with("retry_due", lambda delivery: True)
+    st.api.observe()
+    assert not [c for c in scene.channel.calls if c.op == "retry_due"], "файлов ещё нет — а канал уже спрашивают"
+    scene.files = True
+    st.api.observe()
+    assert [b for b in scene.said("own_ev") if not b["ev"]], "файлы легли — а канон не попросили снова"
 
 
 def test_an_applied_canon_clears_the_mark(tmp_path):
@@ -95,7 +134,7 @@ def test_a_server_rejection_is_not_a_breakage_on_the_gateway(tmp_path):
     handler(part, "own_set")(own_set({"a.example.org": "vpn"}, ver=1, upto=("", 0),
                                      rej=(("10.0.0.1", "not_domain"),)))
     assert all(n == "" for n in scene.notes()), "отказ сервера принят за поломку на шлюзе"
-    own = st.api.state()
+    own, _ = st.api.observe()
     assert own.sync == "rejected" and [r.domain for r in own.rejected] == ["10.0.0.1"]
 
 

@@ -2,17 +2,16 @@
 (обвязка обновилась) — применить, повтор доставки после поломки, состояние и проверка группы `own`.
 
 Сверка идёт и без канала: правка мимо агента ложится в очередь сразу, и панель честно показывает «ждут
-синхронизации», а не «синхронизированы». Повтор после поломки на шлюзе (нет места, диск только для чтения) — когда
-канал скажет, что пора (`gw.channel.retry_due`); канон, не применённый из-за того, что файлов своих списков не
-было, шлюз просит снова сразу, как только файлы легли, — и дальше не чаще `RETRY_AFTER_S`, пока отказ стоит: сервер
-за сессию тот же канон второй раз сам не пришлёт.
+синхронизации», а не «синхронизированы». Повтор после поломки на шлюзе — когда канал скажет, что пора
+(`gw.channel.retry_due("own")`, сроки и момент прошлой просьбы — у канала): поломка записи — по сроку от отказа;
+канон, не применённый из-за того, что файлов своих списков не было, — канал спрашивается, только когда файлы
+легли. Просьба — слово `own_ev` без правок (`{"run": метка или "-", "ev": []}`): оно сбрасывает у сервера «уже слал
+этот канон в этой сессии», и сервер присылает канон снова.
 """
 from __future__ import annotations
 
 import logging
-from datetime import timedelta
 
-from awgbot.agent.gw.channel.model import RETRY_AFTER_S
 from awgbot.agent.gw.mon.model import Check
 from awgbot.agent.gw.own import apply, edits, status
 from awgbot.agent.gw.own.ctx import Ctx
@@ -23,23 +22,10 @@ from awgbot.proto.errors import ApiError
 log = logging.getLogger("awgbot.agent.gw.own")
 
 
-def _files_back(ctx: Ctx) -> bool:
-    """Канон отвергнут «файлов нет», а файлы уже легли, и с прошлой просьбы прошло `RETRY_AFTER_S`: пора просить
-    снова. Момент просьбы запоминается."""
+def _asking(ctx: Ctx) -> bool:
+    """Спрашивать ли канал о повторе: канон отвергнут «файлов нет» — только когда файлы легли."""
     err = ctx.store.obj(ERROR)
-    if err.get("why") != "no_files" or edits.local(ctx) is None:
-        return False
-    asked = err.get("asked")
-    now = ctx.clock.now()
-    if isinstance(asked, str) and asked:
-        try:
-            if now - ctx.clock.parse(asked) < timedelta(seconds=RETRY_AFTER_S):
-                return False
-        except ValueError:
-            pass
-    with ctx.store.tx():
-        ctx.store.put(ERROR, {**err, "asked": str(ctx.clock.moment(now))})
-    return True
+    return err.get("why") != "no_files" or edits.local(ctx) is not None
 
 
 def remember(ctx: Ctx, own: Own) -> None:
@@ -61,12 +47,13 @@ def observe(ctx: Ctx) -> tuple[Own, tuple[Check, ...]]:
         got = apply.retry_deferred(ctx)
         if got is not None:
             apply.answer(ctx, got)
-        try:
-            due = ctx.channel.retry_due("own")
-        except ApiError:
-            due = False
-        if due or _files_back(ctx):
-            edits.ask(ctx)
+        if _asking(ctx):
+            try:
+                due = ctx.channel.retry_due("own")
+            except ApiError:
+                due = False
+            if due:
+                edits.ask(ctx)
     own, checks = status.status(ctx)
     remember(ctx, own)
     return own, checks

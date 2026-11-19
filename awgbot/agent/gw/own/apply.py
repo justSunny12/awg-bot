@@ -104,10 +104,7 @@ def _store(ctx: Ctx, digest: str, base: Rec | None, failure: Failure | None) -> 
         if failure is None:
             ctx.store.put(ERROR, None)
         else:
-            was = ctx.store.obj(ERROR)
-            same = was.get("why") == failure.why and was.get("detail") == failure.detail
-            ctx.store.put(ERROR, {"why": failure.why, "broken": failure.broken, "detail": failure.detail[:300],
-                                  "asked": was.get("asked", "") if same else ""})
+            ctx.store.put(ERROR, {"why": failure.why, "broken": failure.broken, "detail": failure.detail[:300]})
     _retry_note(ctx, failure)
     items = base.get("items") if base is not None else None
     return Outcome(hash=digest, ok=failure is None and base is not None,
@@ -115,9 +112,15 @@ def _store(ctx: Ctx, digest: str, base: Rec | None, failure: Failure | None) -> 
 
 
 def _retry_note(ctx: Ctx, failure: Failure | None) -> None:
-    """Повтор после поломки — только для поломки на шлюзе (запись файла): её чинят руками, и после починки то же
-    присланное применится; отказ по содержимому или из-за обвязки повтором не лечится."""
-    broken: Broken = failure.broken if failure is not None and failure.why == "write" else ""
+    """Повтор после поломки — только для поломки на шлюзе: запись входного файла помощнику (её чинят руками, и после
+    починки то же присланное применится) и файлов своих списков ещё нет (`no_helper`: снимается тем, что файлы
+    легли, — просить тогда сразу). Отказ по содержимому или из-за обвязки повтором не лечится. Сроки просьб держит
+    канал (`gw.channel.retry_due`)."""
+    broken: Broken = ""
+    if failure is not None and failure.why == "write":
+        broken = failure.broken
+    elif failure is not None and failure.why == "no_files":
+        broken = "no_helper"
     try:
         ctx.channel.retry_note("own", broken)
     except ApiError as e:

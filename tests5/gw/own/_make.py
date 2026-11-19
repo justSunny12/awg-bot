@@ -10,9 +10,15 @@
   `lan.domain_result`, `lan.domain_list`, `lan.domain_sync`, `lan.domain_fill`, `lan.domain_print`,
   `lan.lists_state`.
 
-Догадки (на стыке правится только этот файл):
-- `gw/own/build.py::build(base, *, host, gw_host, channel) -> Built`;
-- сторона хоста — `gw.own._host.core.Core(host_client)` (нет такого — `gw.own._host.Core`);
+Сборка — по докстроке `gw/own/build.py`:
+- `build(base, *, host, gwhost, channel) -> Built`;
+- сторона хоста — `gw.own._host.core.Core(host_client, monotonic=…)` (монотонные часы стенда — срок ожидания
+  заданий);
+- файлов своих списков нет — отпечаток службы хоста для двух отсутствующих файлов (`lan.domain_print`: «-» на месте
+  каждого файла, `ABSENT_PRINT`); отсутствие файла удалением не считается;
+- до первого канона (базы нет) правки серверу не идут: первый список уйдёт целиком правками `init` по первому
+  канону (`synced()` — шлюз уже синхронизирован);
+- просьба прислать канон снова — `own_ev` без правок, когда канал говорит, что пора (`retry_due("own")`);
 - часть канала — `gw/own/serves.py::Part(own_api)`; слово разбирается в обработчике сразу; обработчику отдаётся тело,
   как его разобрал словарь;
 - синхронизация включена — `Env.lan_mode`; «других шлюзов нет» — `Server.standby is False`;
@@ -55,6 +61,7 @@ def print_of(vpn: dict[str, Any] | tuple[str, ...], ru: dict[str, Any] | tuple[s
 
 
 EMPTY_PRINT = print_of((), ())
+ABSENT_PRINT = hashlib.sha256(b"-\0-\0").hexdigest()      # оба файла отсутствуют: «-» на месте каждого
 
 
 class Scene:
@@ -68,7 +75,7 @@ class Scene:
         self.standby = standby
         self.vpn: set[str] = set(vpn)
         self.ru: set[str] = set(ru)
-        self.files = True                       # файлов своих списков нет — отпечаток пустых, список пуст
+        self.files = True                       # ложь — файлов своих списков нет: отпечаток отсутствующих, список пуст
         self.ends: dict[str, tuple[str, str | None]] = {}   # вид задания → (end, why)
         self.last: DomainEdit | None = None
         self.started: dict[str, str] = {}       # номер задания → вид
@@ -83,7 +90,7 @@ class Scene:
             "lan.domain_result": lambda job: self.last,
             "lan.domain_list": lambda: OwnLists(vpn=tuple(sorted(self.vpn)) if self.files else (),
                                                 ru=tuple(sorted(self.ru)) if self.files else ()),
-            "lan.domain_print": lambda: print_of(self.vpn, self.ru) if self.files else EMPTY_PRINT,
+            "lan.domain_print": lambda: print_of(self.vpn, self.ru) if self.files else ABSENT_PRINT,
             "lan.lists_state": lambda: ListsState(updated_at=None, domains=0, nets=0, ok=True, source=None,
                                                   own_vpn=len(self.vpn) if self.files else 0,
                                                   own_ru=len(self.ru) if self.files else 0, own_sync=True),
@@ -209,12 +216,8 @@ def server_now() -> Server:
                   bot_name="", lan_virtual=())
 
 
-def _host_side(pkg: str, client: FakeHost) -> Any:
-    try:
-        mod = importlib.import_module(pkg + "._host.core")
-    except ModuleNotFoundError:
-        mod = importlib.import_module(pkg + "._host")
-    return mod.Core(client)
+def _host_side(pkg: str, client: FakeHost, clock: FakeClock) -> Any:
+    return importlib.import_module(pkg + "._host.core").Core(client, monotonic=clock.monotonic)
 
 
 def own_stand(tmp_path: str | Path, scene: Scene | None = None, *,
@@ -223,9 +226,10 @@ def own_stand(tmp_path: str | Path, scene: Scene | None = None, *,
     from awgbot.agent.gw.own import build as own_build
     from awgbot.agent.gw.own import serves as own_serves
     scene = scene or Scene()
+    clock = clock or FakeClock()
     Path(tmp_path).mkdir(parents=True, exist_ok=True)
     st = stand(own_build.build, "gw.own", tmp_path, role="gateway", clock=clock,
-               host=_host_side("awgbot.agent.gw.own", scene.host), gw_host=scene.gw_host, channel=scene.channel)
+               host=_host_side("awgbot.agent.gw.own", scene.host, clock), gwhost=scene.gw_host, channel=scene.channel)
     return st, scene, own_serves.Part(st.api)
 
 
@@ -236,11 +240,17 @@ def handler(part: Any, kind: str) -> Callable[[Mapping[str, Any]], None]:
 
 
 def synced(st: Stand, scene: Scene, part: Any, items: Mapping[str, str], ver: int = 1) -> None:
-    """Шлюз синхронизирован: первый канон пришёл и применён — база есть, правок в очереди нет."""
+    """Шлюз синхронизирован: первый канон пришёл и применён — база есть, правок в очереди нет. Свои списки не пусты —
+    первый канон забирает их правками `init`, и применяется следующий канон, который их учёл."""
+    before = len(scene.events())
     handler(part, "own_set")(own_set(items, ver=ver, upto=("", 0)))
+    sent = scene.events()[before:]
+    if sent:
+        run, n = sent[-1][0], sent[-1][1]
+        handler(part, "own_set")(own_set(items, ver=ver + 1, upto=(run, n)))
     scene.vpn = {d for d, k in items.items() if k == "vpn"}
     scene.ru = {d for d, k in items.items() if k == "ru"}
 
 
-__all__ = ["EMPTY_PRINT", "GEN", "JOB_EDIT", "Scene", "handler", "own_set", "own_stand", "print_of", "refusal",
+__all__ = ["ABSENT_PRINT", "EMPTY_PRINT", "GEN", "JOB_EDIT", "Scene", "handler", "own_set", "own_stand", "print_of", "refusal",
            "server_now", "synced"]
