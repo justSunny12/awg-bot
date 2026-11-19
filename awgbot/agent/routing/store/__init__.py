@@ -25,6 +25,7 @@ SWITCHED: Final = "routing_switched_at"
 LINK_OK: Final = "routing_link_ok"
 LISTS_NEXT: Final = "routing_lists_next"
 LISTS_AT: Final = "routing_lists_updated_at"
+LISTS_CACHE: Final = "routing_lists_cache"              # последний скачанный общий список, строками
 BOOT: Final = "routing_host_boot_id"
 INFRA_BAD: Final = "rt_infra_bad"
 INFRA_TOLD: Final = "rt_infra_announced"

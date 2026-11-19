@@ -396,6 +396,14 @@ class World(People):
         self.life.target = routing_serves.Lifecycle(own.api)
         self.deps.target = routing_serves.Dependents(own.api)
 
+    def restart(self) -> None:
+        """Процесс агента перезапустился: модуль собран заново над той же базой и тем же хостом — память процесса
+        пуста, такты зарегистрированы заново."""
+        sched = self.layers["routing"].sched
+        sched.jobs.clear()
+        sched.pending.clear()
+        self._build_routing()
+
     def _place(self, name: str, impl: Any) -> Any:
         place = self.bind(name)
         place.put(impl)

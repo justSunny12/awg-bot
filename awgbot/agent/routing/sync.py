@@ -113,7 +113,7 @@ def _apply(c: Core, r: Roster) -> None:
                     c.host.set_del(name)
                 except HostRefused as e:
                     log.info("routing: набор %s не снят: %s", name, e)
-    c.host.domains_put([DomainList(name=BASE_SET, domains=tuple(plain(c.mem.lists or ()))),
+    c.host.domains_put([DomainList(name=BASE_SET, domains=tuple(plain(c.lists_held() or ()))),
                         *(DomainList(name=f"{USER_PREFIX}{p}", domains=tuple(plain(domains[p]))) for p in personal)])
 
 

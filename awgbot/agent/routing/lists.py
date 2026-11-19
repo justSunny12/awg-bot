@@ -1,8 +1,10 @@
 """lists.py — общие списки: поход за ними по сроку, учёт исходов источников, слова об источниках.
 
-Кэш списков — память процесса: после старта он пуст, и первый такт качает списки сразу, не дожидаясь
-срока `routing_lists_next` (без списков доступ не действует вовсе). Срок следующего похода — с разбросом:
-«шесть часов с прошлого» внутри такта давало бы метроном. Недоступность источника не ошибка: прежний кэш
+Последний скачанный список хранится в состоянии модуля и переживает перезапуск процесса: сверка после
+старта отдаёт резолверу его, а не пустой набор, и недоступные в этот момент источники доступ не выключают.
+Пока списка не было ни разу (свежая установка), первый такт качает сразу, не дожидаясь срока
+`routing_lists_next` (без списков доступ не действует вовсе). Срок следующего похода — с разбросом:
+«шесть часов с прошлого» внутри такта давало бы метроном. Недоступность источника не ошибка: прежний список
 остаётся в силе — застывший список покрывает большинство сервисов, пустой не покрывает ни одного.
 Загрузка — снаружи замка перестройки: под ним ждёт такт живости.
 
@@ -22,7 +24,7 @@ from awgbot.agent.routing import engine, sync
 from awgbot.agent.routing._core import Core
 from awgbot.agent.routing.domains.parse import domain_list
 from awgbot.agent.routing.model import GUEST, Lists, Source, SourceBad
-from awgbot.agent.routing.store import LISTS_AT, LISTS_NEXT, SourceRow
+from awgbot.agent.routing.store import LISTS_AT, LISTS_CACHE, LISTS_NEXT, SourceRow
 from awgbot.agent.kernel.clock import STORE_TZ
 from awgbot.proto import events as ev
 from awgbot.proto.errors import ApiError
@@ -57,7 +59,7 @@ def note(c: Core, url: str, count: int, err: str, code: int) -> bool:
 def update(c: Core, *, force: bool) -> int:
     now = c.epoch()
     every = c.lists_hours() * 3600
-    cached = len(c.mem.lists or [])
+    cached = len(c.lists_held() or [])
     if not force:
         nxt = c.store.get(LISTS_NEXT)
         if cached and nxt.isdigit() and now < int(nxt):
@@ -76,6 +78,7 @@ def update(c: Core, *, force: bool) -> int:
             fresh = sorted(set(home))
             changed = fresh != c.mem.lists
             c.mem.lists = fresh
+            c.store.put(LISTS_CACHE, "\n".join(fresh))
             c.store.put(LISTS_AT, str(now))
         elif c.mem.lists is None:
             c.mem.lists = []
@@ -126,7 +129,7 @@ def lists(c: Core) -> Lists:
     for url in c.lists_urls():
         row = c.store.source(url)
         sources.append(Source(url=url, count=int(row.count), bad=_BAD.get(row.bad)))
-    return Lists(count=len(c.mem.lists or []), updated_at=at, sources=sources)
+    return Lists(count=len(c.lists_held() or []), updated_at=at, sources=sources)
 
 
 def refresh(c: Core) -> Lists:

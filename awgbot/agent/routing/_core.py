@@ -33,7 +33,7 @@ from awgbot.agent.routing.api import Nat, Spare
 from awgbot.agent.routing.model import (DENYLIST, ENABLED, FAILOVER, FWMARK, LISTS_HOURS, LISTS_URLS, MIN_AVAIL,
                                         MIN_INTERVAL, PROBE_IDLE, PROBE_PORT, PROBE_SECONDS, PROBE_TARGETS,
                                         STANDBY_PROBE, TABLE, WINDOW)
-from awgbot.agent.routing.store import Store
+from awgbot.agent.routing.store import LISTS_CACHE, Store
 from awgbot.agent.slots import api as slots_api
 from awgbot.agent.users import api as users_api
 from awgbot.common.backoff import jitter
@@ -95,6 +95,14 @@ class Core:
 
     def fwmark(self) -> int:
         return int(self.conf.get(FWMARK))
+
+    def lists_held(self) -> list[str] | None:
+        """Общий список: память процесса, а после старта — последний сохранённый; `None` — не было ни разу."""
+        if self.mem.lists is None:
+            raw = self.store.get(LISTS_CACHE)
+            if raw:
+                self.mem.lists = raw.split("\n")
+        return self.mem.lists
 
     def lists_urls(self) -> list[str]:
         got: Sequence[object] = self.conf.get(LISTS_URLS) or ()

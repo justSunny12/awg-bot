@@ -170,3 +170,29 @@ def test_feeds_are_fetched_when_a_usable_slot_has_the_transit(make):
     w.slot_list = [slot(1, lan_mode=True)]
     w.tick("routing.feeds")
     assert w.web.fetched, "VPN-транзит у пригодного слота есть, а фиды не качаются"
+
+
+def test_the_list_survives_a_restart_with_the_sources_down(make):
+    """Как в 4.2.0 (список лежал на диске): процесс перезапустился, источники не отвечают — сверка отдаёт резолверу
+    последний скачанный список, а не пустой набор."""
+    w = _lists(make)
+    w.tick("routing.lists")
+    before = dict(w.route.domains)
+    assert before and any(before.values())
+    w.web.down |= {LIST_A, LIST_B}
+    w.restart()
+    w.tick("routing.sync")
+    assert w.route.domains == before, "после перезапуска общий список на хосте опустел"
+    w.tick("routing.lists")
+    w.tick("routing.sync")
+    assert w.route.domains == before and w.rt.lists().count == 5
+
+
+def test_after_a_restart_the_held_list_waits_for_its_term(make):
+    """Список сохранён — после перезапуска поход идёт по сроку, а не сразу (как в 4.2.0)."""
+    w = _lists(make)
+    w.tick("routing.lists")
+    w.restart()
+    before = len(w.web.fetched)
+    w.tick("routing.lists")
+    assert len(w.web.fetched) == before, "перезапуск процесса — поход за списками вне срока"
