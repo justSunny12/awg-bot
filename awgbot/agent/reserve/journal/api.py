@@ -77,7 +77,8 @@ class RoleWriter(Protocol):
         готовности хвоста с `cut` (аргументы — `JrnData.ask`); `lift` — `lift`; `back` — `pass_(self)`, отложенный
         хвост прочь; `fence_*` / `unfence_*` — `fence` / `unfence` причиной; `guest_*` — роль гостя (эпоха по
         `released`, `takeover` — эпоха + 1, `rearm`, уступка, возврат с `keep_own`). Уже так — ничего. `TailClash`
-        хранилища — `RoleHeld` (переход откатывается). Переход эпохи — под `synchronous = FULL`."""
+        хранилища — `RoleHeld` (переход откатывается). Переход эпохи — с барьером
+        «на диск» сразу после фиксации перехода (`JournalStore`: правило роли)."""
 
 
 class Replica(Protocol):
