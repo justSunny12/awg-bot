@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Annotated, Mapping, Protocol
+from typing import Annotated, Literal, Mapping, Protocol
 
 import pytest
 
@@ -252,3 +252,36 @@ def test_a_json_tree_on_the_wire_is_still_a_schema_error():
     w = fake(Words)
     with pytest.raises(SchemaError):
         w.answer("post", True)
+
+
+# ── операция в своём процессе с типом, который провод не возит ───────────────
+
+EnvLike = Mapping[Literal["a", "b"], str]
+
+
+@dataclass(frozen=True)
+class SnapLike:
+    rev: int
+    bundle: Mapping[str, str]
+
+
+class Plumbing(Protocol):
+    @act
+    @internal
+    def apply(self, env: EnvLike, snap: SnapLike | None) -> bool:
+        """Словарь с ключами-перечнем и запись со словарём внутри: провод таких не возит."""
+
+
+def test_an_in_process_operation_with_a_type_the_wire_does_not_carry_is_checked_by_the_kind_of_value():
+    """Документ шлюза и снимок едут между модулями одного процесса: подставной сосед принимает их и сверяет вид
+    значения — обёртка мимо сверки стенду не нужна."""
+    p = fake(Plumbing)
+    p.answer("apply", True)
+    assert p.apply({"a": "1"}, SnapLike(rev=1, bundle={"k": "v"})) is True
+    assert p.apply({"a": "1"}, None) is True
+    with pytest.raises(AssertionError, match="не того вида"):
+        p.apply(["a"], None)
+    with pytest.raises(AssertionError, match="не того вида"):
+        p.apply({"a": "1"}, {"rev": 1})
+    with pytest.raises(AssertionError, match="не по договору"):
+        p.answer("apply", "yes")

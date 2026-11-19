@@ -110,9 +110,17 @@ class Stand:
 
 def stand(build: Callable[..., Any], name: str, tmp_path: str | Path, *, role: Role = "server",
           settings: dict[str, object] | None = None, clock: FakeClock | None = None, strict: bool = True,
-          definition: ModuleDef | None = None, **deps: Any) -> Stand:
+          definition: ModuleDef | None = None, neighbours: dict[str, Any] | None = None,
+          **deps: Any) -> Stand:
     """Поднять модуль `name` его сборкой `build` (аргументы сверх `base` — `deps`). `definition` —
-    объявление модуля, если оно не по форме пакета `awgbot.agent.<имя>` (самопроверка обвязки)."""
+    объявление модуля, если оно не по форме пакета `awgbot.agent.<имя>` (самопроверка обвязки). `neighbours` —
+    те же аргументы сборки словарём: для соседа, чьё имя аргумента занято самим стендом (`settings`, `clock`,
+    `role`, `strict`, `definition`)."""
+    if neighbours:
+        both = set(neighbours) & set(deps)
+        if both:
+            raise AssertionError(f"{name}: аргументы сборки названы дважды — {sorted(both)}")
+        deps = {**deps, **neighbours}
     definition = definition or module_def(name)
     conf = DictConf(tuple(getattr(definition.model, "SETTINGS", ())), settings)   # ошибки теста — до базы
     try:

@@ -28,8 +28,10 @@
 from __future__ import annotations
 
 import collections.abc
+import dataclasses
 import functools
 import inspect
+import types
 import typing
 from typing import Any, Callable, Final, Mapping
 
@@ -115,6 +117,25 @@ def _json_ok(tp: Any, v: Any) -> bool:
     return _is_json(v)
 
 
+def _kind_ok(tp: Any, v: Any) -> bool:
+    """Значение — названного вида: запись — экземпляр своего класса, словарь — словарь, набор — кортеж или список;
+    `X | None` — любой из членов; прочее не судится."""
+    if typing.get_origin(tp) is typing.Annotated:
+        return _kind_ok(typing.get_args(tp)[0], v)
+    origin = typing.get_origin(tp)
+    if origin in (typing.Union, types.UnionType):
+        return any(_kind_ok(member, v) for member in typing.get_args(tp))
+    if tp is type(None):
+        return v is None
+    if origin in (collections.abc.Mapping, dict):
+        return isinstance(v, Mapping)
+    if origin in (tuple, list, collections.abc.Sequence):
+        return isinstance(v, (tuple, list))
+    if isinstance(tp, type) and dataclasses.is_dataclass(tp):
+        return isinstance(v, tp)
+    return True
+
+
 def _check_parts(owner: str, op: str, fn: Callable[..., Any], args: Mapping[str, Any] | None, result: Any,
                  check_result: bool) -> None:
     hints = typing.get_type_hints(fn, include_extras=True)
@@ -132,6 +153,11 @@ def _check_parts(owner: str, op: str, fn: Callable[..., Any], args: Mapping[str,
             wire_encode(tp, value)
         except ApiError as e:
             raise AssertionError(f"{owner}.{op}({name}): не по договору — {e.data}") from None
+        except SchemaError:
+            # тип, который провод не возит вовсе (словарь с ключами-перечнем, запись со словарём внутри: документ
+            # шлюза, снимок) — у операции в своём процессе сверяется видом значения
+            if not _kind_ok(tp, value):
+                raise AssertionError(f"{owner}.{op}({name}): значение не того вида — {type(value).__name__}") from None
 
 
 def check_wire(owner: str, op: str, fn: Callable[..., Any], *, args: Mapping[str, Any] | None = None,

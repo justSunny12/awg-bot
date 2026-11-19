@@ -150,3 +150,20 @@ def test_a_built_under_another_name_is_refused(tmp_path):
 def test_a_setting_the_module_did_not_declare_is_refused(tmp_path):
     with pytest.raises(AssertionError, match="не объявлена"):
         stand(lambda base: None, "health", tmp_path, definition=definition(), settings={"app.health.stp": 1})
+
+
+def test_a_neighbour_named_like_an_argument_of_the_stand_goes_by_the_neighbours_dict(tmp_path):
+    """Сосед, чьё имя аргумента сборки занято самим стендом (`settings`), передаётся словарём `neighbours`; имя,
+    названное и там, и аргументом, — ошибка теста."""
+    seen: dict[str, object] = {}
+
+    def made(base, *, settings, names):
+        seen.update(settings=settings, names=names, step=base.conf.get(STEP))
+        return Built(name="health", contract=Api, api=object())
+
+    neighbour = object()
+    stand(made, "health", tmp_path, definition=definition(), settings={"app.health.step": 30},
+          neighbours={"settings": neighbour}, names="n")
+    assert seen == {"settings": neighbour, "names": "n", "step": 30}
+    with pytest.raises(AssertionError, match="дважды"):
+        stand(made, "health", tmp_path / "again", definition=definition(), neighbours={"names": 1}, names=2)
