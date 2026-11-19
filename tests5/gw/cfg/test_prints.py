@@ -1,0 +1,64 @@
+"""Поле `cfg` снимка (`gw.cfg.prints` → `snapshot.CfgPrints`): поколение последнего применённого документа и
+отпечатки разделов по стоящему — функциями провода `wire/gwchan/prints.py`.
+
+Цена ошибки: отпечаток, посчитанный не по тому, что стоит, — сервер шлёт документ на каждом снимке (бесконечная
+доставка) либо молча считает доехавшим то, чего на шлюзе нет; заглушка с непустым отпечатком — сервер вечно видит
+расхождение почты у шлюза без ящика.
+"""
+from __future__ import annotations
+
+from awgbot.agent.wire.gwchan import doc, prints
+
+from ._make import ADMIN, ENV, STANDING_UPLINK, document, draft_of, link_conf, mail, reserve_sec
+
+
+def test_the_prints_describe_what_stands_on_the_gateway(rig):
+    s = rig.scene
+    s.box = draft_of(mail())
+    s.rsv_prints = (prints.reserve_print(reserve_sec()), "")
+    got = rig.api.prints().prints
+    assert got.get("env") == prints.env_print(ENV), got
+    assert got.get("link") == prints.link_print(link_conf()), got
+    assert got.get("uplink") == prints.uplink_print(STANDING_UPLINK), got
+    assert got.get("mail") == prints.mail_print(mail()), got
+    assert got.get("admin") == prints.admin_print(ADMIN), got
+    assert got.get("reserve") == prints.reserve_print(reserve_sec()), got
+
+
+def test_a_stub_has_an_empty_print(rig):
+    rig.scene.box = None
+    rig.scene.up = None
+    got = rig.api.prints().prints
+    assert got.get("mail", None) == "" and got.get("uplink", None) == "", got
+
+
+def test_the_generation_is_the_last_applied_document(rig):
+    assert rig.api.prints().gen == 0
+    rig.send(document(gen=14, server=doc.ServerSec(name="srv-one")))
+    got = rig.api.prints()
+    assert got.gen == 14 and got.prints.get("server") == prints.server_print("srv-one"), got
+
+
+def test_after_an_applied_document_the_prints_match_the_server_prints(rig):
+    """То, что применено, отпечатком совпадает с тем, что сервер считает своим: иначе документ уезжал бы снова."""
+    rig.scene.box = None
+    d = document(gen=3, server=doc.ServerSec(name="srv-one"), link=doc.LinkConf(conf=link_conf("vpn2.example.org:51821")),
+                 mail=mail())
+    rig.send(d)
+    got = rig.api.prints().prints
+    for name in ("server", "env", "link", "mail"):
+        want = {"server": prints.server_print("srv-one"), "env": prints.env_print(ENV),
+                "link": prints.link_print(link_conf("vpn2.example.org:51821")), "mail": prints.mail_print(mail())}[name]
+        assert got.get(name) == want, f"{name}: {got.get(name)} ≠ {want}"
+
+
+def test_a_failed_host_read_is_not_a_stub(rig):
+    """Конфиг линка не прочитан (служба хоста не ответила) — «не узнать», а не «линка нет»: либо отказ общей формы,
+    либо раздел не назван; пустой отпечаток заглушки — ложь серверу."""
+    from ._make import refusal
+    rig.scene.gwhost.reset("link_conf").raises("link_conf", refusal("link.gw_link_get"))
+    try:
+        got = rig.api.prints().prints
+    except Exception:                                              # noqa: BLE001 — честное «не узнать»
+        return
+    assert "link" not in got, f"непрочитанный линк назван отпечатком {got.get('link')!r}"
