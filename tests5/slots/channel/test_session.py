@@ -308,6 +308,20 @@ def test_a_silent_newcomer_leaves_the_live_session_and_its_fault_alone(w):
     assert alive_word(w, live, gw), "пустое соединение сбило живую сессию"
 
 
+def test_silent_connections_of_one_slot_do_not_shut_the_door_for_another(w):
+    """Шлюз одного слота открывает соединения и молчит: его ожидающих — не больше предела на линк, и шлюз другого
+    слота в это время открывает сессию (отказ одного слота не становится отказом всех)."""
+    from awgbot.agent.slots.channel.server import PENDING_MAX, PENDING_PER_LINK
+    w.usable_slot(1)
+    gw2 = w.usable_slot(2)
+    w.listen()
+    silent = [w.connect(1) for _ in range(PENDING_MAX + 2)]
+    assert until(lambda: sum(1 for c in silent if c.end.closed) >= len(silent) - PENDING_PER_LINK), \
+        "молчащие соединения одного слота держатся сверх предела на линк"
+    live, _ = w.session(2)
+    assert alive_word(w, live, gw2), "шлюз второго слота не открыл сессию при молчащих соединениях первого"
+
+
 def test_a_word_with_a_field_out_of_form_is_dropped_and_the_session_lives(w):
     gw = w.usable_slot(1)
     w.listen()

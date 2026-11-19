@@ -23,7 +23,8 @@
   Нонс шлюза сверяется раньше остального тела: `hello` формы 5.x без нонса или с нонсом не по форме — разрыв с
   отказом `nonce` (это не чужая форма: постоянная часть на месте); прочее поле не по форме — `damaged`.
 
-Пределы: соединений одновременно — `CONN_MAX`, ещё не приславших первое слово — `PENDING_MAX`; новых соединений на
+Пределы: соединений одновременно — `CONN_MAX`, ещё не приславших первое слово — `PENDING_MAX` (из них на один
+линк — `PENDING_PER_LINK`: молчащие соединения одного слота не закрывают вход прочим); новых соединений на
 адрес — не больше `RATE_BURST` за `RATE_WINDOW_S` (шлюз стучится в цикле); строка — не длиннее
 `envelope.MAX_LINE`. Лишнее закрывается сразу, без чтения. Остановка закрывает слушатели и сессии и ждёт потоки
 соединений не дольше `STOP_WAIT_S`.
@@ -58,6 +59,7 @@ STOP_STEP_S: Final = 0.1                # с — шаг ожидания пот�
 FIRST_LINE_S: Final = envelope.FIRST_LINE_S
 CONN_MAX: Final = 64
 PENDING_MAX: Final = 16
+PENDING_PER_LINK: Final = 3             # из них на один линк (адрес сервера в /30): слот не занимает общий предел
 RATE_BURST: Final = 20
 RATE_WINDOW_S: Final = 10.0
 STOP_WAIT_S: Final = 4.0
@@ -211,6 +213,8 @@ class Server:
         with self._lock:
             if self._stop.is_set() or self._conns >= CONN_MAX or len(self._pending) >= PENDING_MAX:
                 return False
+            if sum(1 for c in self._pending if c.local == conn.local) >= PENDING_PER_LINK:
+                return False                              # шлюз одного слота молчит в соединениях — прочим не мешает
             seen = self._rate.setdefault(conn.local, deque())
             while seen and now - seen[0] > RATE_WINDOW_S:
                 seen.popleft()
@@ -477,5 +481,5 @@ class Server:
         join.run(ctx, self._reg, sess, hello, pairing)
 
 
-__all__ = ["ACCEPT_S", "CONN_MAX", "FIRST_LINE_S", "PENDING_MAX", "RATE_BURST", "RATE_WINDOW_S", "STOP_STEP_S",
+__all__ = ["ACCEPT_S", "CONN_MAX", "FIRST_LINE_S", "PENDING_MAX", "PENDING_PER_LINK", "RATE_BURST", "RATE_WINDOW_S", "STOP_STEP_S",
            "STOP_WAIT_S", "Server"]

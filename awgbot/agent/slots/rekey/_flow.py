@@ -189,6 +189,8 @@ def offers(ctx: Ctx, mem: Mem, slot: int) -> list[Out]:
     rec = _rec.get(ctx, slot)
     if rec.get("auto") == "join":
         return []
+    if rec.get("id") and mem.sent.get(int(slot)) == str(rec["id"]):
+        return []                                         # этой смене уже ушло: секрет у службы хоста не читаем
     body = next_body(ctx, slot)
     if body is None or mem.sent.get(int(slot)) == body["id"]:
         return []
