@@ -16,7 +16,7 @@ from awgbot.core.job.model import WAIT_MAX
 from tests5.kit import refused
 
 from ._make import (CHANNEL_PORT, CLIENT, JOB, LINK_IF, LINK_KA, LINK_NET, LINK_TEXT, MOVED_IP, PEER_LAN, SRV_PUB,
-                    Scene, during, env_put, host_stand, link_conf, ran, refusal)
+                    Scene, behind, env_put, host_stand, link_conf, ran, refusal)
 
 
 def _busy(e):
@@ -68,13 +68,16 @@ def test_a_switch_refused_by_the_script_is_failed_and_the_link_stays(tmp_path):
     assert scene.link_text == LINK_TEXT
 
 
-def test_a_switch_during_an_apply_is_busy_at_once(tmp_path):
+def test_a_switch_during_an_apply_waits_for_its_end(tmp_path):
+    """Как в 4.2.0: смена конфига линка посреди применения документа не отказывает «занято», а встаёт за ним —
+    смена ключей не теряет шаг из-за идущего применения."""
     st, scene = host_stand(tmp_path)
-    box = during(scene, "link.gw_env_put", lambda: st.api.link_switch(link_conf(LINK_KA)))
+    box = behind(scene, "link.gw_env_put", lambda: st.api.link_switch(link_conf(LINK_KA)))
     st.api.apply(env_put(ADMIN_IPS="198.51.100.70"), None)
-    assert box.get("done") is True
-    _busy(box["error"])
-    assert "link.gw_link_apply" not in scene.ops()
+    assert box["alive"] is True and "link.gw_link_apply" not in box["early"], "смена конфига линка не ждала применения"
+    box["thread"].join(10)
+    assert not box["thread"].is_alive() and "error" not in box, box.get("error")
+    assert "link.gw_link_apply" in scene.ops()
 
 
 def test_a_switch_with_the_plumbing_held_by_the_host_is_busy(tmp_path):

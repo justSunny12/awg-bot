@@ -37,7 +37,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from awgbot.agent.gw.host import api as gw_host_api
-from awgbot.agent.gw.host.model import Env, Link, LinkPeer, NamedSet, Plumbing, Reasserted, Table, Uplink
+from awgbot.agent.gw.host.model import Env, Link, LinkPeer, NamedSet, Plumbing, Reasserted, SshPort, Table, Uplink
 from awgbot.agent.kernel.host import HostRefusal, HostRefused
 from awgbot.agent.wire.gwchan.doc import LinkConf
 from awgbot.core.fw.model import GwLocal
@@ -262,7 +262,7 @@ DYN_SETS = ("ssh_allow4", "ssh_allow6", "tunnel_ssh4", "server4", "lan4", "lan6"
 
 def ports_of(ports: tuple[int, ...]) -> Any:
     """Порты SSH в правилах таблицы — в форме `gw.host.model.Table.ssh_ports` (единственное место этой формы)."""
-    return ports
+    return tuple(SshPort(chain="input", port=p) for p in ports)   # type: ignore[arg-type]
 
 
 def table(*, ports: tuple[int, ...] = (22,), ssh_filter: bool = False, chains: tuple[str, ...] = ("input", "tunnel_in"),

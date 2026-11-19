@@ -125,7 +125,7 @@ def _retry(ctx: Ctx, table: Table, port: int) -> bool:
 
 def table_ports(table: Table) -> tuple[int, ...]:
     """Порты SSH в правилах таблицы обвязки — единственное место, которое знает форму `Table.ssh_ports`."""
-    return tuple(int(p) for p in table.ssh_ports)
+    return tuple(int(p.port) for p in table.ssh_ports)
 
 
 def _held(table: Table) -> int | None:

@@ -95,6 +95,34 @@ def during(scene: Scene, op: str, fn: Callable[[], Any]) -> dict[str, Any]:
     return box
 
 
+def behind(scene: Scene, op: str, fn: Callable[[], Any]) -> dict[str, Any]:
+    """Пока модуль внутри вызова службы хоста `op`, начать `fn` в другом потоке и НЕ ждать его: второй вызов обязан
+    встать за первым. В ответе: `thread` — его поток (дождаться после первого вызова), `early` — вызовы службы хоста,
+    которые второй успел сделать, пока первый не кончил (должно быть пусто), `out` / `error` — исход."""
+    from awgbot.agent.kernel.host import api_error
+    from awgbot.proto.errors import ApiError
+    box: dict[str, Any] = {}
+
+    def second() -> None:
+        try:
+            box["out"] = fn()
+        except ApiError as e:
+            box["error"] = e
+        except HostRefused as e:
+            box["error"] = api_error(e.refusal)
+
+    def hook(**_: Any) -> None:
+        before = len(scene.ops())
+        box["thread"] = threading.Thread(target=second)
+        box["thread"].start()
+        box["thread"].join(0.2)                          # потолок: вставший за замком поток за это время не кончит
+        box["alive"] = box["thread"].is_alive()
+        box["early"] = scene.ops()[before:]
+
+    scene.on(op, hook)
+    return box
+
+
 # ── стенд ────────────────────────────────────────────────────────────────────
 def _deps(scene: Scene) -> dict[str, Any]:
     from awgbot.agent.gw.host._host import core as host_core
@@ -134,6 +162,6 @@ __all__ = ["ADMIN", "CHANNEL_PORT", "CLIENT", "ENV", "FakeDns", "GH_NETS", "GW_P
            "LAN_ADDR", "LAN_IF", "LINK_ADDR", "LINK_IF", "LINK_KA", "LINK_MOVED", "LINK_NET", "LINK_PRIV",
            "LINK_PSK", "LINK_TEXT", "MOVED_IP", "NAME", "NEW_PUB", "PEER_LAN", "ROUTER", "SECRETS", "SRV_IP",
            "SRV_PUB", "Scene", "TG_MARK", "TG_NETS", "UNIT", "UPLINK_IF", "UPLINK_NEW", "UPLINK_NEW_PRIV",
-           "UPLINK_PREV", "UPLINK_PRIV", "UPLINK_PUB", "UPLINK_SRV", "UPLINK_TABLE", "UPLINK_TEXT", "during",
+           "UPLINK_PREV", "UPLINK_PRIV", "UPLINK_PUB", "UPLINK_SRV", "UPLINK_TABLE", "UPLINK_TEXT", "behind", "during",
            "env_put", "host_stand", "key", "link_conf", "make_link", "make_probe", "moment_epoch", "peers_of",
            "ran", "refusal", "restart", "uplink_conf", "uplink_text"]

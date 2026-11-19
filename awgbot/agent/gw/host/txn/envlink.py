@@ -109,15 +109,14 @@ class EnvLink:
     # ── транзакция ──────────────────────────────────────────────────────────
     def apply(self, put: EnvPut, link: LinkConf | None) -> Applied:
         """Строки юнита и (если прислан и отличается) конфиг линка одной транзакцией — см. шапку. Замок применения —
-        без ожидания: идёт применение (другой документ, транзакция аплинка, перевыставление) — `busy{applying}`."""
+        с ожиданием: идёт другое применение (документ, транзакция аплинка, перевыставление) — постановка ждёт его конца."""
         keys = envmap.changes(put, self._unit_now())
         link_new = link is not None and bool(link.conf.strip()) and self._link_differs(link.conf)
         tail: tuple[Literal["link"], ...] = ("link",) if link_new else ()
         changed: Changed = keys + tail
         if not changed:
             return Applied("ok", (), "unchanged")
-        if not self._rs.lock.acquire(blocking=False):
-            raise lk.busy(APPLYING)                         # идёт применение — ничего не тронуто, документ придёт снова
+        self._rs.lock.acquire()                             # идёт другое применение — ждём его конца
         try:
             return self._apply_locked(put, link, keys, link_new, changed)
         finally:

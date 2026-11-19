@@ -15,7 +15,7 @@ from awgbot.agent.gw.host.model import APPLYING, UPLINK_PROBE_S
 from awgbot.core.link.model import UplinkKeys
 from tests5.kit import refused
 
-from ._make import (NEW_PUB, SECRETS, UPLINK_IF, UPLINK_NEW, UPLINK_PUB, UPLINK_TEXT, Killed, Scene, during, env_put,
+from ._make import (NEW_PUB, SECRETS, UPLINK_IF, UPLINK_NEW, UPLINK_PUB, UPLINK_TEXT, Killed, Scene, behind, during, env_put,
                     host_stand, ran, refusal, restart, uplink_conf)
 
 
@@ -102,13 +102,16 @@ def test_an_uplink_during_an_apply_is_busy_at_once(tmp_path):
     assert "link.gw_uplink_begin" not in scene.ops()
 
 
-def test_an_apply_during_an_uplink_transaction_is_busy(tmp_path):
+def test_an_apply_during_an_uplink_transaction_waits_for_its_end(tmp_path):
+    """Как в 4.2.0: документ посреди транзакции аплинка встаёт за ней (замок применения с ожиданием), а не
+    отказывает; сама транзакция аплинка чужого применения не ждёт (тест выше)."""
     st, scene = host_stand(tmp_path)
-    box = during(scene, "link.gw_uplink_begin", lambda: st.api.apply(env_put(ADMIN_IPS="198.51.100.70"), None))
+    box = behind(scene, "link.gw_uplink_begin", lambda: st.api.apply(env_put(ADMIN_IPS="198.51.100.70"), None))
     st.api.uplink_put(uplink_conf())
-    assert box.get("done") is True
-    _busy(box["error"])
-    assert "link.gw_env_put" not in scene.ops()
+    assert box["alive"] is True and "link.gw_env_put" not in box["early"], "документ не ждал транзакции аплинка"
+    box["thread"].join(10)
+    assert not box["thread"].is_alive() and "error" not in box, box.get("error")
+    assert "link.gw_env_put" in scene.ops()
 
 
 @pytest.mark.parametrize("code, why", [("busy", "script"), ("unavailable", "scripts"), ("failed", "timeout")])

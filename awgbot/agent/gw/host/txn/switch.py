@@ -38,8 +38,7 @@ class Switch:
         except wgconf.WgConfError as e:
             return Applied("failed", (), None, "link_write", sys_text(f"{e.why} {e.where}"))
         extra = envmap.join_env(conf.conf) if joining else None
-        if not self._rs.lock.acquire(blocking=False):
-            raise lk.busy(APPLYING)                     # идёт применение — ничего не тронуто
+        self._rs.lock.acquire()                         # идёт применение — смена конфига линка ждёт его конца
         try:
             ran = self._host.gw_link_apply(lines, self._envlink.iface_nets(), extra)
         except HostRefused as e:
