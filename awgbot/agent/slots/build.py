@@ -63,9 +63,7 @@
 
 Части модуля. Исполнитель договора — `ops.Slots`: операции основы — свои, прочие отданы части её протоколом
 (`_ports.py`). Часть — объект над общим контекстом (`_ctx.Ctx`), её ставит одна строка ниже (`parts.<часть> = …`);
-пока тела нет — исполнение `_pending.py` (каждый вызов — `NotImplementedError` с именем вызова; объявления пусты).
-Тело части живёт в её подпакете; его сборка (`<часть>(ctx)`) встаёт на место строки с исполнением из
-`_pending.py`.
+тело части живёт в её подпакете.
 
 | операции `Api` и шаги | часть | протокол (`_ports.py`) | подпакет |
 |---|---|---|---|
@@ -95,14 +93,16 @@ from awgbot.agent.kernel.wiring import Base, Bind, Built
 from awgbot.agent.notify.mail import api as mail_api
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.resolver import api as resolver_api
-from awgbot.agent.slots import _pending, starts
+from awgbot.agent.slots import starts
 from awgbot.agent.slots._ctx import Ctx, Parts
 from awgbot.agent.slots._host import Host
 from awgbot.agent.slots.bot.part import Bot
+from awgbot.agent.slots.cfg import Part as Cfg
 from awgbot.agent.slots.join.part import Join
 from awgbot.agent.slots.rekey.part import Rekey
 from awgbot.agent.slots.channel import Part as Channel
 from awgbot.agent.slots.channel.transport import Transport
+from awgbot.agent.slots.snapshot import Part as Gw
 from awgbot.agent.slots.api import (Api, Filter, ForeignHello, ForeignUpdate, Policy, Releases, Rider, Sections,
                                     Traffic)
 from awgbot.agent.slots.events import ONCE
@@ -133,8 +133,8 @@ def build(base: Base, *, host: Host, secrets: SecretFile, identity: identity_api
     # ── части: по одной строке ───────────────────────────────────────────────
     parts.link = Link(ctx)                         # link/**
     parts.lan = Lan(ctx)                           # lanmap/**
-    parts.cfg = _pending.PendingCfg()              # cfg/**
-    parts.gw = _pending.PendingGw()                # snapshot/, keep/, own/, svc/, smb/, feeds/, channel/srvep.py
+    parts.cfg = Cfg(ctx)                           # cfg/**
+    parts.gw = Gw(ctx)                             # snapshot/, keep/, own/, svc/, smb/, feeds/, channel/srvep.py
     parts.join = Join(ctx)                         # join/**
     parts.rekey = Rekey(ctx)                       # rekey/**
     parts.bot = Bot(ctx)                           # bot/**

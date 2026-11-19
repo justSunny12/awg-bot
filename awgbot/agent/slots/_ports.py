@@ -23,10 +23,10 @@ from awgbot.agent.access.model import DeviceId
 from awgbot.agent.channels.telegram.model import BotIdentity
 from awgbot.agent.kernel.sched import Job, Task
 from awgbot.agent.slots.model import (Bot, BotChoice, BotPut, BotToken, Candidate, Cfg, Channel, ChannelPorts, Code,
-                                      Drift, FeedsHeld, FeedText, I1, Issued, Join, JoinClosed, JoinId, JoinKind,
-                                      JoinVerdict, JoinWait, Keep, KeepBlock, Lan, LanPut, LanText, Link, LinkFact,
-                                      LinkState, OldUplink, OwnLists, PeerNets, Peers, Rekey, RekeyStarted, SlotId,
-                                      Smb, SmbTunnel)
+                                      Delivery, Drift, FeedsHeld, FeedText, I1, Issued, Join, JoinClosed, JoinId,
+                                      JoinKind, JoinVerdict, JoinWait, Keep, KeepBlock, Lan, LanPut, LanText, Link,
+                                      LinkFact, LinkState, OldUplink, OwnLists, PeerNets, Peers, Rekey, RekeyStarted,
+                                      SlotId, Smb, SmbTunnel)
 from awgbot.agent.wire.gwchan.kinds import Json, Kind, Message
 from awgbot.proto.types import Addr4, Moment, Net4, WgKey
 
@@ -148,6 +148,12 @@ class CfgPart(Protocol):
         """Ход такта `slots.drift`: событие один раз на расхождение, снятие — при возврате."""
         ...
 
+    def snapped(self, slot: SlotId, moved: bool) -> None:
+        """Снимок шлюза принят (часть состояния шлюза): сверить документ с ним и доставить — сейчас. `moved` — полный
+        снимок или дельта с отпечатками стоящего: на шлюзе что-то сменилось (в том числе руками), и документ того же
+        отпечатка можно слать снова."""
+        ...
+
     def words(self) -> Words: ...
 
     def reacts(self) -> Mapping[str, Callable[[], None]]:
@@ -182,6 +188,20 @@ class GwPart(Protocol):
 
     def srv_ep(self, slot: SlotId) -> Addr4 | None:
         """Адрес, по которому шлюз слота доказанно достучался до сервера (подстановка действует)."""
+        ...
+
+    def srv_ep_reset(self) -> int:
+        """Собственный адрес сервера правили: подстановки, доказанные при прежнем, — прочь у всех слотов одной
+        записью (такт `slots.deliver`). Ответ — сколько снято."""
+        ...
+
+    def resend(self, slot: SlotId) -> None:
+        """Шлюз сменил то, что принимает (применил `env` документа: VPN-транзит мог включиться): фиды и канон своих
+        списков, ушедшие этой сессией, уходят снова — сейчас (часть документа, раз на отпечаток документа)."""
+        ...
+
+    def lists(self, slot: SlotId) -> Delivery:
+        """Доставка фидов локальной сети шлюзу слота и его ответ (части локальных сетей: `Lan.lists`)."""
         ...
 
     def removed(self, slot: SlotId, last: bool) -> None:

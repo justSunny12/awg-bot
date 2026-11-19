@@ -1,0 +1,183 @@
+"""drift.py — расхождение настроек обвязки шлюза по его снимку: чтение элементами и событие один раз на набор.
+
+Сверяется то, что реально стоит на шлюзе (блок `bundle` снимка), с тем, что сервер выдал бы сейчас (ключи обвязки
+раздела `env`). Снимка нет — расхождений не выдумываем. Элементы: `env` — ключ обвязки (что у сервера, что на
+шлюзе); устройства администратора, если разошлись их адреса, — каждое отдельно: у сервера, но не на шлюзе
+(`admin_missing`), на шлюзе — адрес живого устройства другого профиля (`admin_alien`) или удалённого устройства
+(`admin_gone`); `contract` — шлюз отверг конфиг линка текущего документа. Имена устройств по адресам называет показ.
+
+Событие — только о том, что канал сам не закроет: документ уходит шлюзу при каждом подключении, поэтому пока
+шлюз не на связи — молчим (расхождение видно в карточке), а на связи ждём итога доставки; остаётся то, что шлюз
+отверг в ответе на текущий документ. Одно событие на набор (подпись набора — отметка `gw_drift_notified_N`
+одной записью с событием), сошлось после него — один отбой.
+"""
+from __future__ import annotations
+
+import hashlib
+import ipaddress
+import logging
+from typing import Collection, Final
+
+from awgbot.agent.slots import _slot
+from awgbot.agent.slots._ctx import Ctx
+from awgbot.agent.slots.cfg import desired
+from awgbot.agent.slots.cfg import doc as cfg_doc
+from awgbot.agent.slots.model import Drift, DriftItem, DriftKey, DriftKind, SlotId, Value
+from awgbot.agent.slots.store import SlotRow
+from awgbot.agent.wire.gwchan import link as wlink
+from awgbot.agent.wire.gwchan.doc import EnvKey
+from awgbot.agent.wire.gwchan.snapshot import Snapshot
+from awgbot.proto import events as ev
+from awgbot.proto.types import Addr4
+
+log = logging.getLogger("awgbot.agent.slots")
+
+KEYS: Final[tuple[tuple[EnvKey, DriftKey], ...]] = (
+    ("ADMIN_IPS", "admin_ips"), ("LAN_SUBNETS", "lan_subnets"), ("LAN_MODE", "lan_mode"), ("RESOLVER", "resolver"),
+    ("PEER_LAN_NETS", "peer_lan_nets"))
+VALUE_MAX: Final = 512                   # значение элемента в чтении (`model.Value`)
+EVENT_CUT: Final = 160                   # значение в событии: длиннее — обрезается, целиком — на экране
+ADMIN_MAX: Final = 64                    # адресов устройств администратора из снимка — не больше
+
+
+def _cut(v: str, limit: int) -> str:
+    return v if len(v) <= limit else v[:limit - 1] + "…"
+
+
+def _norm(v: object) -> str:
+    return " ".join(str(v if v is not None else "").split())
+
+
+def _ip_key(a: str) -> tuple[int, int]:
+    try:
+        return 0, int(ipaddress.IPv4Address(a.split("/")[0]))
+    except ValueError:
+        return 1, 0
+
+
+def _pairs(ctx: Ctx, row: SlotRow, snap: Snapshot | None) -> list[tuple[EnvKey, DriftKey, str, str]] | None:
+    """Разошедшиеся ключи обвязки целиком: (ключ, ключ элемента, у сервера, на шлюзе); снимка с обвязкой нет или
+    выданное не собрать — `None`."""
+    if snap is None or snap.bundle is None:
+        return None
+    try:
+        env = desired.issued(ctx, row)
+    except Exception as e:                                # noqa: BLE001 — выданное не собрать: судить не по чему
+        if ctx.live.tell_once(f"{row.id}:drift_env:{e}"):
+            log.warning("slots: расхождение слота %s не сверено: %s", row.id, e)
+        return None
+    out = []
+    for key, dk in KEYS:
+        mine, theirs = _norm(env.get(key, "")), _norm(snap.bundle.get(wlink.snap_field(key), ""))
+        if mine != theirs:
+            out.append((key, dk, mine, theirs))
+    return out
+
+
+def _admin(ctx: Ctx, mine: str, theirs: str) -> list[DriftItem]:
+    want = set(mine.split())
+    have = {t for t in theirs.split()[:ADMIN_MAX] if _ip_key(t)[0] == 0}
+    out = [DriftItem(kind="admin_missing", key="", mine=Value(a), theirs="") for a in sorted(want - have, key=_ip_key)]
+    extra = sorted(have - want, key=_ip_key)
+    if not extra:
+        return out
+    try:
+        alive = {str(n.address) for n in ctx.devices.names([Addr4(a.split("/")[0]) for a in extra]) if not n.archived}
+    except Exception:                                     # noqa: BLE001 — имён не узнать: адреса — удалёнными
+        alive = set()
+    for a in extra:
+        kind: DriftKind = "admin_alien" if a.split("/")[0] in alive else "admin_gone"
+        out.append(DriftItem(kind=kind, key="", mine="", theirs=Value(a)))
+    return out
+
+
+def _failed(ctx: Ctx, slot: int) -> Collection[str]:
+    """Разделы, которые шлюз отверг в ответе на текущий документ (не временный отказ); иначе пусто."""
+    was = cfg_doc.ack(ctx, slot)
+    _gen, digest = cfg_doc.gen(ctx, slot)
+    failed = was.get("failed")
+    if not was or was.get("retry") or was.get("hash") != digest or not isinstance(failed, dict):
+        return ()
+    return set(failed)
+
+
+def items(ctx: Ctx, row: SlotRow, snap: Snapshot | None,
+          limit: int) -> tuple[list[DriftItem], bool, list[tuple[str, str, str]]]:
+    """(элементы, обрезаны ли значения, ключи обвязки целиком для подписи); снимка нет — пусто."""
+    pairs = _pairs(ctx, row, snap)
+    if not pairs:
+        return [], False, []
+    out: list[DriftItem] = []
+    cut = False
+    for key, dk, mine, theirs in pairs:
+        cut = cut or (key != "ADMIN_IPS" and max(len(mine), len(theirs)) > limit)
+        out.append(DriftItem(kind="env", key=dk, mine=Value(_cut(mine, limit)), theirs=Value(_cut(theirs, limit))))
+        if key == "ADMIN_IPS":
+            out += _admin(ctx, mine, theirs)
+    return out, cut, [(k, m, t) for k, _dk, m, t in pairs]
+
+
+def read(ctx: Ctx, row: SlotRow) -> Drift:
+    got, cut, _full = items(ctx, row, ctx.store.state.snap(row.id), VALUE_MAX)
+    if "link" in _failed(ctx, row.id):
+        got.append(DriftItem(kind="contract", key="", mine="", theirs=""))
+    return Drift(slot=SlotId(row.id), items=got, cut=cut, told=bool(ctx.store.state.text("gw_drift_notified", row.id)))
+
+
+def _wire(item: DriftItem) -> dict[str, object]:
+    out: dict[str, object] = {"kind": item.kind, "mine": item.mine, "theirs": item.theirs}
+    if item.key:
+        out["key"] = item.key                             # элемент без ключа — поле не называется
+    return out
+
+
+def note(ctx: Ctx, row: SlotRow, live: bool) -> None:
+    """Событие о расхождении, которое канал сам не закроет, — один раз на набор; сошлось после него — отбой."""
+    slot = row.id
+    snap = ctx.store.state.snap(slot)
+    if snap is None or snap.bundle is None:
+        return                                            # снимка нет — судить не по чему
+    got, cut, full = items(ctx, row, snap, EVENT_CUT)
+    failed = _failed(ctx, slot) if live else ()
+    left = list(got) if "env" in failed or "*" in failed else []
+    sig_src = [f"{k}={m}|{t}" for k, m, t in full] if left else []
+    if "link" in failed:
+        left.append(DriftItem(kind="contract", key="", mine="", theirs=""))
+        sig_src.append("link=|")
+    told = ctx.store.state.text("gw_drift_notified", slot) or ""
+    ref = _slot.ref(slot, _slot.device_name(ctx, row.device))
+    if not left:
+        if not got and told:
+            with ctx.store.tx(immediate=True):
+                if ctx.store.rows.get(slot) is not None:
+                    ctx.store.state.drop("gw_drift_notified", slot)
+                    ctx.events.emit(ev.evt_gateway_config_drift_cleared, "", {"slot": dict(ref)})
+        return
+    sig_src.append(str(cfg_doc.ack(ctx, slot).get("hash") or ""))
+    sig = hashlib.sha256("\n".join(sig_src).encode()).hexdigest()
+    if told == sig:
+        return
+    fields: dict[str, object] = {"slot": dict(ref), "items": [_wire(i) for i in left]}
+    if cut:
+        fields["cut"] = True
+    with ctx.store.tx(immediate=True):
+        if ctx.store.rows.get(slot) is None:
+            return
+        ctx.store.state.put("gw_drift_notified", sig, slot)
+        ctx.events.emit(ev.evt_gateway_config_drift, "", fields)
+
+
+def tick(ctx: Ctx, live: Collection[int]) -> None:
+    """Ход такта `slots.drift`: пригодные слоты (слоту чужой линии сверка не идёт — сессии у него нет)."""
+    if _slot.base_link(ctx) is None:
+        return
+    for row in ctx.store.rows.all():
+        if not _slot.usable(ctx, row.id):
+            continue
+        try:
+            note(ctx, row, row.id in live)
+        except Exception as e:                            # noqa: BLE001 — один слот не роняет сверку прочих
+            log.warning("slots: расхождение слота %s: %s", row.id, e)
+
+
+__all__ = ["ADMIN_MAX", "EVENT_CUT", "KEYS", "VALUE_MAX", "items", "note", "read", "tick"]
