@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import pytest
 
+from awgbot.agent.quorum import api
 from awgbot.agent.quorum import model as qm
 from awgbot.agent.wire.quorum.probe import Reply
 from tests5.reserve.quorum import _make as M
@@ -75,6 +76,19 @@ def test_a_voter_that_never_got_a_reply_turns_uns_after_no_seconds_from_start():
     vt = M.voter()
     ev = _ticks(vt, T0, T0 + 60)
     assert [(t, s.view) for t, s in ev if isinstance(s, qm.Viewed)] == [(T0 + T.no_s, "uns")]
+
+
+def test_monotonic_zero_is_an_ordinary_moment_not_a_missing_mark():
+    """Часы вправе идти с нуля: старт в момент 0.0 — такой же отсчёт молчания, слепота с момента 0.0 — слепота."""
+    vt = api.voter("a", "a1", T)
+    vt.start(0.0)
+    vt.epoch_in(EPOCH)
+    ev = _ticks(vt, 0.0, 60.0)
+    assert [(t, s.view) for t, s in ev if isinstance(s, qm.Viewed)] == [(float(T.no_s), "uns")]
+    blind = api.voter("a", "a1", T)
+    blind.start(0.0)
+    blind.unsent(blind.probe_out(0.0, T.probe_s), 0.0)
+    assert blind.blind_for(5.0) == 5.0
 
 
 def test_see_from_uns_needs_two_replies_in_a_row():

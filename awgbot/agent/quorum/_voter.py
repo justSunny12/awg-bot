@@ -37,10 +37,11 @@ class VoterMachine:
         self._since = 0.0             # с какого момента взгляд
         self._epoch = 0
         self.fact = 0                 # эпоха по фактам (ответы ответчика, слова сервера) — без поднятой собой
-        self.started = 0.0
-        self.last_reply = 0.0         # последний ответ, 0 — ещё не было
-        self.blind_at = 0.0           # последняя проба, не ушедшая из сокета, 0 — не было
-        self.blind_since = 0.0        # пробы подряд не уходят из сокета с, 0 — уходят
+        # отметки монотонных часов: «нет отметки» — None (ноль — обычный момент: часы вправе идти с нуля)
+        self.started: float | None = None             # пробы начаты с
+        self.last_reply: float | None = None          # последний ответ
+        self.blind_at: float | None = None            # последняя проба, не ушедшая из сокета
+        self.blind_since: float | None = None         # пробы подряд не уходят из сокета с; None — уходят
         self.next_probe = 0.0
         self.pending: dict[int, float] = {}           # номер пробы → когда отправлена
         self.streak = 0               # ответов подряд (для «вижу» из uns/new)
@@ -54,6 +55,7 @@ class VoterMachine:
     # ── пробы ───────────────────────────────────────────────────────────────
     def start(self, now: float) -> None:
         self.started = now
+        self._since = now
         self.next_probe = now
 
     def probe_view(self) -> View:
@@ -71,12 +73,12 @@ class VoterMachine:
         # ответа на неё не ждать — не пропуск (`sus`, досылки), и молчание до этого момента не «не вижу» (`no_s` — от
         # него); взгляд не меняется: о лидере проба ничего не узнала
         if self.pending.pop(int(s), None) is not None:
-            self.blind_at = max(self.blind_at, float(now))
-            if not self.blind_since:
+            self.blind_at = float(now) if self.blind_at is None else max(self.blind_at, float(now))
+            if self.blind_since is None:
                 self.blind_since = float(now)
 
     def blind_for(self, now: float) -> float:
-        return max(0.0, float(now) - self.blind_since) if self.blind_since else 0.0
+        return max(0.0, float(now) - self.blind_since) if self.blind_since is not None else 0.0
 
     def reply_in(self, r: Reply, now: float) -> tuple[VoterStep, ...]:
         out: list[VoterStep] = []
@@ -85,7 +87,7 @@ class VoterMachine:
         self.pending.clear()
         self.last_reply, self._last = now, r
         self.resends = 0
-        self.blind_since = 0.0                        # проба ушла и вернулась — сокет работает
+        self.blind_since = None                       # проба ушла и вернулась — сокет работает
         if self.pause_silent:                         # пауза — до срока или ответа после молчания
             self.pause_until, self.pause_silent = 0.0, False
         if int(r.e) > int(self.fact):
@@ -110,7 +112,7 @@ class VoterMachine:
         if lost:
             for s in lost:
                 del self.pending[s]
-            self.blind_since = 0.0                    # пропала без ответа — значит, из сокета ушла
+            self.blind_since = None                   # пропала без ответа — значит, из сокета ушла
             self.streak = 0                           # «вижу» из uns/new — два ответа ПОДРЯД
             if self._view == "see":
                 self._set("sus", now)
@@ -119,8 +121,10 @@ class VoterMachine:
             if self._view == "sus" and self.resends < t.resend_n:
                 self.resends += 1
                 self.next_probe = min(self.next_probe, now + t.resend_s)
-        base = max(self.last_reply or self.started, self.blind_at)   # время слепоты — не молчание
-        if base and now - base >= t.no_s and self._view != "uns":
+        heard = self.last_reply if self.last_reply is not None else self.started
+        base = heard if self.blind_at is None else self.blind_at if heard is None else max(heard, self.blind_at)
+        # время слепоты — не молчание; отсчёта нет, пока пробы не начаты
+        if base is not None and now - base >= t.no_s and self._view != "uns":
             if self.paused(now):
                 self.pause_silent = True              # молчание, которое без паузы было бы «не вижу»
             else:
@@ -141,7 +145,7 @@ class VoterMachine:
         if self._view == "see":
             return False
         self._view, self._since, self.started = "new", now, now
-        self.last_reply = self.blind_at = 0.0
+        self.last_reply = self.blind_at = None
         self.pending.clear()
         self.streak = self.resends = 0
         self.next_probe = min(self.next_probe, now)
