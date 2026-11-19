@@ -24,6 +24,10 @@ from ..db import Kernel
 from . import Row
 from .items import ACKED, EXPIRED, FAILED, NEW, REPLACED, State, To, Urgency, pid_of, to_of
 
+# доставленная строка открытого обновляемого сообщения: последняя по своему ключу `live` у своего адресата и не
+# закрывающая — уборка её не трогает (алиас строки — `o`; один параметр — состояние «доставлено»)
+_LIVE_OPEN: Final = ("(o.state = ? AND o.live != '' AND o.live_end = 0 AND NOT EXISTS (SELECT 1 FROM ev_outbox n "
+                     "WHERE n.live = o.live AND n.role = o.role AND n.pid = o.pid AND n.seq > o.seq))")
 _COLS: Final = ("seq, eid, at, kind, variant, role, pid, urgency, fields, thread, until, state, acked_by, "
                 "mailed, flaw, actions, live, live_end")
 CRITICAL: Final = "critical"
@@ -215,18 +219,23 @@ class Outbox:
 
     def purge(self, before: str, keep: int, batch: int) -> int:
         """Строки, которые уже не ждут: старше `before` — прочь; сверх `keep` последних — тоже.
-        Ждущие не трогаются: их снимает срок жизни или подтверждение. Пачками по `batch`, каждая —
-        своей транзакцией (замок записи не держится на всю уборку), пока строки есть. Ответ — сколько
-        убрано."""
+        Ждущие не трогаются: их снимает срок жизни или подтверждение. Не трогается и доставленная
+        строка открытого обновляемого сообщения — последняя по своему ключу `live` у своего адресата
+        и не закрывающая (`live_end`): сообщение ещё висит у человека, и следующему событию того же
+        ключа (закрытию, обновлению) и владельцу, который по очереди узнаёт «о чём уже сказано»,
+        нужна его строка, сколько бы она ни прожила; в потолок `keep` такие строки не входят. Пачками
+        по `batch`, каждая — своей транзакцией (замок записи не держится на всю уборку), пока строки
+        есть. Ответ — сколько убрано."""
         size = max(1, int(batch))
         gone = 0
         while True:
             with self._kernel.tx(owner=self._owner) as cur:
-                cur.execute("DELETE FROM ev_outbox WHERE seq IN (SELECT seq FROM ev_outbox WHERE state != ? "
-                            "AND at < ? LIMIT ?)", (NEW, before, size))
+                cur.execute("DELETE FROM ev_outbox WHERE seq IN (SELECT o.seq FROM ev_outbox o WHERE o.state != ? "
+                            f"AND o.at < ? AND NOT {_LIVE_OPEN} LIMIT ?)", (NEW, before, ACKED, size))
                 aged = int(cur.rowcount)
-                cur.execute("DELETE FROM ev_outbox WHERE seq IN (SELECT seq FROM ev_outbox WHERE state != ? "
-                            "ORDER BY seq DESC LIMIT ? OFFSET ?)", (NEW, size, max(0, int(keep))))
+                cur.execute("DELETE FROM ev_outbox WHERE seq IN (SELECT o.seq FROM ev_outbox o WHERE o.state != ? "
+                            f"AND NOT {_LIVE_OPEN} ORDER BY o.seq DESC LIMIT ? OFFSET ?)",
+                            (NEW, ACKED, size, max(0, int(keep))))
                 over = int(cur.rowcount)
             gone += aged + over
             if aged < size and over < size:

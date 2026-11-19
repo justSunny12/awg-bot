@@ -110,6 +110,27 @@ n = "int"
 owner = "agent.health"
 [sig_health_changed.fields]
 keys = "list<str>"
+
+[evt_health_ask]
+owner = "agent.health"
+audience = ["admin"]
+ttl = "none"
+thread = "health_ask:{n}"
+live = "ask:{n}"
+[evt_health_ask.fields]
+n = "int"
+
+[evt_health_ask_closed]
+owner = "agent.health"
+audience = ["admin"]
+urgency = "silent"
+ttl = "none"
+thread = "health_ask:{n}"
+clears = true
+live = "ask:{n}"
+live_end = true
+[evt_health_ask_closed.fields]
+n = "int"
 '''
 
 TG = "telegram"

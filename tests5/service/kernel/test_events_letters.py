@@ -127,6 +127,31 @@ def test_the_daily_purge_goes_on_by_batches_while_rows_are_there(w, monkeypatch)
     assert w.q.purge() == 6 and [r.seq for r in w.q.recent(50)] == fresh[-1:], "потолок строк не удержан"
 
 
+def test_the_purge_keeps_the_row_of_a_delivered_message_that_is_still_open(w, monkeypatch):
+    """Вопрос без срока висит у человека дольше срока хранения: его доставленная строка — последняя по ключу
+    обновляемого сообщения — остаётся (по ней следующее событие закроет сообщение, а владелец узнаёт, что вопрос
+    уже сказан); закрытое сообщение и строки, которые сменила следующая, убираются как все."""
+    monkeypatch.setattr(queue_mod, "KEEP_ROWS", 1)
+    open_q, = w.ev.emit("evt_health_ask", "", {"n": 1})
+    first, = w.ev.emit("evt_health_ask", "", {"n": 2})
+    second, = w.ev.emit("evt_health_ask", "", {"n": 2})          # тот же ключ: прежняя строка — уже не последняя
+    asked, = w.ev.emit("evt_health_ask", "", {"n": 3})
+    w.q.settle(TG, [open_q, first, second, asked], "delivered")
+    closed, = w.ev.emit("evt_health_ask_closed", "", {"n": 3})
+    w.q.settle(TG, [closed], "delivered")
+    notes = [w.ev.emit("evt_health_note", "", {"n": i})[0] for i in range(3)]
+    w.q.settle(TG, notes, "delivered")
+    w.clock.shift(days=queue_mod.KEEP_DAYS + 1)
+    w.q.purge()
+    assert [r.seq for r in w.q.recent(50)] == [open_q, second], "уборка сняла строку открытого сообщения " \
+        "либо оставила закрытое или смененное"
+    again, = w.ev.emit("evt_health_ask_closed", "", {"n": 1})
+    w.q.settle(TG, [again], "delivered")
+    w.clock.shift(days=queue_mod.KEEP_DAYS + 1)
+    w.q.purge()
+    assert [r.seq for r in w.q.recent(50)] == [second], "закрытое сообщение пережило уборку"
+
+
 def test_an_emit_outside_a_transaction_holds_the_write_lock_from_its_first_read(w, monkeypatch):
     """«Уже говорилось» и запись строки — под одним замком записи: два потока не прочтут «не говорилось»
     оба и не выпустят событие «один раз» дважды."""
