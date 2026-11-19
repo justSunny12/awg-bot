@@ -1,7 +1,9 @@
 """standing.py — что стоит на шлюзе: значения и отпечатки разделов документа по стоящему.
 
 Отпечатки — те же функции, что у сервера (`wire.gwchan.prints`): сервер сравнивает их со своим желаемым и шлёт
-только расходящееся. Всё из локального: строки юнита, конфиги линка и аплинка — у `gw.host`, ящик — у
+только расходящееся. Всё из локального: строки юнита, конфиг аплинка — у `gw.host`; отпечаток конфига линка — тоже
+у `gw.host`, но несекретным полем обхода (`plumbing().link_print`): снимок собирается часто, и секретный конфиг линка
+ради него по проводу агент ↔ служба хоста не ходит; ящик — у
 `notify.mail`, администратор — у `identity`, бот — у `channels.telegram` и своей памятки, резерв и кворум — у
 `gw.reserve`. Токена бота агент не держит: отпечаток раздела `bot` — памятка применённого раздела, пока адаптер
 включён и бот тот же; бот включили мимо документа (установщик) — отпечаток пуст («не знаю»), сервер пришлёт раздел.
@@ -124,11 +126,14 @@ def snapshot(ctx: Ctx) -> CfgPrints:
     gen = doc.get("gen")
     out: dict[SectionName, Print] = {}
 
-    def put(section: SectionName, read: Callable[[], Print]) -> None:
+    def put(section: SectionName, read: Callable[[], Print | None]) -> None:
         try:
-            out[section] = read()
+            got = read()
         except (HostRefused, ApiError) as e:
             log.debug("шлюз: отпечаток раздела %s не снят: %s", section, e)
+            return
+        if got is not None:                               # `None` — не прочитан: раздел не называется
+            out[section] = got
 
     put("server", lambda: prints.server_print(str(doc.get("server") or "")))
     put("env", lambda: prints.env_print(env_put(ctx.host.env())))
@@ -146,9 +151,10 @@ def snapshot(ctx: Ctx) -> CfgPrints:
                      prints={str(k): v for k, v in out.items()})
 
 
-def _link_print(ctx: Ctx) -> Print:
-    conf = ctx.host.link_conf()
-    return prints.link_print(conf.conf) if conf is not None else ""
+def _link_print(ctx: Ctx) -> Print | None:
+    """Отпечаток стоящего конфига линка по последнему обходу `gw.host` (то же правило `prints.link_print`); конфига
+    нет — пусто; обход его не прочитал (или обхода ещё не было) — `None`."""
+    return ctx.host.plumbing().link_print
 
 
 __all__ = ["POLICY_KEYS", "admin_entries", "bot_print", "canon_uplink", "device_pub", "env_put", "mail_sec",

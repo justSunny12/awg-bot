@@ -4,7 +4,8 @@
 Принятое — недоверенные данные с чужой машины, поэтому: потолок размера до и после распаковки (сжатая бомба не
 должна съесть память шлюза), сверка отпечатка с присланным (`wire.gwchan.link.feeds_hash`), дальше — те же
 проверки помощника, что и для скачанного (формат, длина, проверка резолвера с откатом). Фиды — только данные:
-помощник кладёт их в конфиги резолвера и в набор nft, ничего из них не исполняется.
+помощник кладёт их в конфиги резолвера и в набор nft, ничего из них не исполняется. Помощника на диске нет — фиды не
+кладутся вовсе (применять их нечем), ответ серверу — отказ службы хоста `script`, как у обновления без помощника.
 
 Своя задача никуда не ходит, пока сессия жива и фиды из канала однажды пришли: сервер обновляет их сам и везёт,
 когда они меняются; неизменные фиды — не повод идти на GitHub с локального адреса. Канал оборван — запас
@@ -34,6 +35,7 @@ from awgbot.proto.errors import ApiError
 log = logging.getLogger("awgbot.agent.gw.lan")
 
 FEED_MAX: Final = 8 * 1024 * 1024                # байт фидов до и после распаковки
+NO_HELPER: Final = "script"                      # причина службы хоста «помощника нет» (`lists_refresh` без него)
 
 
 def applied(ctx: Ctx) -> str:
@@ -102,6 +104,16 @@ def collect(ctx: Ctx, body: Body) -> str | None:
     return whole
 
 
+def _no_helper(ctx: Ctx) -> bool:
+    """Помощника списков на диске нет (`ListsState.lists_helper`). Не узнать — «есть»: решит отказ самого
+    обновления."""
+    try:
+        return not ctx.host.lists_state().lists_helper
+    except HostRefused as e:
+        log.warning("шлюз: итог списков не прочитан: %s", e)
+        return False
+
+
 def _broken(e: HostRefused) -> Broken:
     word = e.refusal.detail.split(" ", 1)[0] if e.refusal.detail else ""
     return "no_space" if word == "ENOSPC" else "read_only" if word == "EROFS" else "io"
@@ -116,6 +128,10 @@ def apply(ctx: Ctx, digest: str, z: str) -> Reason | None:
         return Reason("host", d=str(e)[:200])
     if not env.lan_mode:
         return Reason("off")
+    if _no_helper(ctx):
+        # класть фиды некуда применять: ответ — тот же, что дала бы служба хоста на обновление без помощника
+        log.warning("шлюз: помощника списков нет — фиды из канала не применены")
+        return Reason("host", k=NO_HELPER)
     if len(z) > FEED_MAX:
         return Reason("damaged", n=FEED_MAX)
     try:
@@ -167,4 +183,4 @@ def ack(digest: str, why: Reason | None) -> dict[str, Json]:
     return out
 
 
-__all__ = ["FEED_MAX", "ack", "applied", "apply", "collect", "confirmed", "fresh", "touch"]
+__all__ = ["FEED_MAX", "NO_HELPER", "ack", "applied", "apply", "collect", "confirmed", "fresh", "touch"]

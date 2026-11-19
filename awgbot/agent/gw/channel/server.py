@@ -18,6 +18,7 @@ from typing import Final, Mapping, cast
 from awgbot.agent.gw.channel.model import Role, Server, Version
 from awgbot.agent.wire.gwchan.kinds import First, Json
 from awgbot.agent.wire.gwchan.link import link_hosts
+from awgbot.agent.wire.gwchan.wgconf import split_list
 from awgbot.proto.release import LINE
 from awgbot.proto.types import Net4
 
@@ -116,4 +117,14 @@ def server_addr(own: str | None) -> str:
     return gw if str(iface.ip) == srv else srv
 
 
-__all__ = ["facts", "need_of", "nets_of", "of", "server_addr", "ver", "version_of"]
+def conf_server_addr(address: str) -> str:
+    """Адрес сервера по строке `[Interface] Address` конфига линка: первая запись IPv4 /30 списка; такой записи нет —
+    пусто."""
+    for item in split_list(address):
+        got = server_addr(item)
+        if got:
+            return got
+    return ""
+
+
+__all__ = ["conf_server_addr", "facts", "need_of", "nets_of", "of", "server_addr", "ver", "version_of"]

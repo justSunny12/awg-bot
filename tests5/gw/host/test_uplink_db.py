@@ -82,6 +82,23 @@ def test_a_next_transaction_after_a_kept_journal_goes_as_usual(tmp_path, monkeyp
         "между транзакциями откатан зафиксированный аплинк"
 
 
+# ── первая запись журнала ────────────────────────────────────────────────────
+def test_a_journal_that_cannot_be_written_before_the_start_is_refused_and_nothing_is_touched(tmp_path, monkeypatch):
+    """Журнал не лёг в базу до любых изменений на хосте — транзакция не начинается: `refused` с кодом «не записано»,
+    ни начала у службы хоста, ни отката, прежний аплинк и прежние ключи признания на месте."""
+    st, scene = host_stand(tmp_path)
+    db = _Db(monkeypatch, put=True, drop=False)
+    got = st.api.uplink_put(uplink_conf())
+    assert (got.state, got.why) == ("refused", "write"), got
+    assert "disk is full" in got.detail
+    assert db.tried == ["put"]
+    assert "link.gw_uplink_begin" not in scene.ops() and "link.gw_uplink_end" not in scene.ops(), scene.ops()
+    assert scene.uplink == UPLINK_TEXT and scene.env.gateway_pubkey == UPLINK_PUB
+    db.full = False
+    assert st.api.uplink_recover() is None, "после отказа первой записи остался журнал"
+    assert st.api.uplink_put(uplink_conf()).state == "applied", "база снова пишет — а транзакция не идёт"
+
+
 # ── запись журнала в откате ──────────────────────────────────────────────────
 def test_a_journal_not_dropped_after_the_revert_is_revert_pending_and_the_tick_finishes_it(tmp_path, monkeypatch):
     st, scene = host_stand(tmp_path, _dead_uplink())

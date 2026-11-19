@@ -4,8 +4,10 @@
 порядке слоёв) и `ForeignServer` (поставщик слова чужой формы — один или ни одного); долгая задача
 `gw.channel.session` (цикл подключения с паузами `SESSION_PAUSES_S` и сдвигом ±40 %); такт `gw.channel.watch`
 (`OnDemand`, `wake=("gw.host",)`); нужды — `gw.host.env()` (порт канала), `gw.host.link_conf()` (ключ подписи из
-закрытого ключа линка), `gw.host.link()` (свой адрес линка → адрес сервера `wire.gwchan.link.link_hosts`, линк жив),
-`updates.alive(reason="channel")`; хранилище `st_gw_channel` (`server`, `queue`, `retry`); событий нет.
+закрытого ключа линка и свой адрес линка из `Address` → адрес сервера `wire.gwchan.link.link_hosts`), `gw.host.link()`
+(свой адрес линка, когда в конфиге его нет; линк жив), `gw.host.plumbing()` (есть ли конфиг линка — штамп
+`contract` и отпечаток `link_print` последнего обхода), `updates.alive(reason="channel")`; хранилище
+`st_gw_channel` (`server`, `queue`, `retry`); событий нет.
 
 Сборка — по докстроке `gw/channel/build.py`:
 1. `build(base, *, host: gw.host.api.Api, updates: updates.api.Api, parts: Bind[tuple[Part, ...]],
@@ -19,12 +21,14 @@
    пауза кончается сдвигом часов (`Ch.advance`), побудка — событием тела; настоящее время — не мера. Сдвиг паузы —
    шов `jitter(lo, hi)` (`Jitter`: записывает границы, отвечает заданным множителем, по умолчанию 1). «Конфига
    линка нет с» — по `monotonic`.
-4. Адрес сервера — `link_hosts(gw.host.link().addr)` (`addr` — «адрес/30» линка), порт — `Part.port()` первой части,
-   назвавшей его, иначе `gw.host.env().channel_port`, иначе `wire.gwchan.link.DEFAULT_PORT`.
+4. Адрес сервера — `link_hosts` от `Address` конфига `gw.host.link_conf()` (в конфиге адреса нет — от
+   `gw.host.link().addr`, «адрес/30» линка), порт — `Part.port()` первой части, назвавшей его, иначе
+   `gw.host.env().channel_port`, иначе `wire.gwchan.link.DEFAULT_PORT`.
 5. Ключ подписи — `envelope.channel_key` от строки `PrivateKey` конфига `gw.host.link_conf()`.
 6. Отправка по порядку: слова, ушедшие через `send`, `queue`, `snapshot_put`, приходят серверу в порядке вызовов;
    поэтому «больше ничего не ушло» тест проверяет словом-меткой (`api.send("installed", {})` — у вида пустое тело).
-7. Конфиг линка «пропал» — `gw.host.link_conf()` отвечает `None` (и линк не поднят); такт `gw.channel.watch`
+7. Конфиг линка «пропал» — `gw.host.link_conf()` отвечает `None`, обход — пустыми штампом и отпечатком (и линк не
+   поднят); такт `gw.channel.watch`
    замечает это на своём запуске; гасит клиента первый запуск такта позже `LINK_GONE_S` от первого «нет»; конфиг
    вернулся — такт поднимает клиента снова.
 
@@ -42,11 +46,11 @@ from typing import Any, Callable, Iterable, Mapping
 from awgbot.agent.gw.channel import api as channel_api
 from awgbot.agent.gw.channel.model import SESSION_PAUSES_S, Server, State
 from awgbot.agent.gw.host import api as gw_host_api
-from awgbot.agent.gw.host.model import Env, Link
+from awgbot.agent.gw.host.model import Env, Link, Plumbing
 from awgbot.agent.kernel.wiring import Bind
 from awgbot.agent.updates import api as updates_api
 from awgbot.agent.wire.gwchan import link as wlink
-from awgbot.agent.wire.gwchan import snapshot
+from awgbot.agent.wire.gwchan import prints, snapshot
 from awgbot.agent.wire.gwchan.doc import LinkConf
 from tests5.kit import FakeClock, Stand, bound, fake, stand
 
@@ -82,8 +86,10 @@ class Scene:
         self.addr: str | None = LINK_ADDR            # `Link.addr`
         self.host = fake(gw_host_api.Api, "gw.host.Api")
         self.host.answer_with("env", self._env)
+        self.conf_read = True                        # обход прочитал конфиг линка (`Plumbing.contract`/`link_print`)
         self.host.answer_with("link_conf", lambda: None if self.conf is None else LinkConf(conf=self.conf))
         self.host.answer_with("link", self._link)
+        self.host.answer_with("plumbing", self._plumbing)
         self.updates = fake(updates_api.Api, "updates.Api")
         self.updates.answer("alive", True)
         self.parts: list[Any] = []
@@ -98,6 +104,16 @@ class Scene:
         return Link(up=up, alive=up and self.alive, handshake="fresh" if up and self.alive else "absent",
                     age=5 if up else None, rx=0, tx=0, addr=self.addr if up else None, peer=None,
                     month="2026-01", month_rx=0, month_tx=0, at=self.clock.moment())
+
+    def _plumbing(self) -> Plumbing:
+        if not self.conf_read:
+            contract, print_ = None, None
+        elif self.conf is None:
+            contract, print_ = "", ""
+        else:
+            contract, print_ = "1", prints.link_print(self.conf)
+        return Plumbing(unit="active", enabled=True, mark="confirmed", lan_addr=None, router=None, current=True,
+                        installed=True, contract=contract, link_print=print_)
 
     def log(self, *entry: Any) -> None:
         with self.lock:

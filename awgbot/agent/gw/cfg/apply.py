@@ -21,19 +21,16 @@ from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.wire.gwchan import check, check_conf, doc
 from awgbot.agent.wire.gwchan.check_conf import AllowedCheck
 from awgbot.agent.wire.gwchan.doc import EnvPut, LinkConf
-from awgbot.agent.wire.gwchan.forms import PRIVATE_RANGES
 from awgbot.agent.wire.gwchan.kinds import Body
 from awgbot.agent.wire.gwchan.reasons import CfgWhy
 from awgbot.agent.wire.gwchan.wgconf import WgConfError, parse
+from awgbot.common.allowedips import ALLOWED_MAX, entry_fits
 from awgbot.proto import events as ev
 from awgbot.proto.errors import ApiError
 
 log = logging.getLogger("awgbot.agent.gw.cfg")
 
 JOINING: Final = ("pairing", "accepted", "linked")
-ALLOWED_MAX: Final = 16                          # записей AllowedIPs линка — не больше (то же правило у сервера)
-ALLOWED_MIN_PREFIX: Final = 16                   # префикс записи — не короче
-_PRIVATE: Final = tuple(ipaddress.IPv4Network(n) for n in PRIVATE_RANGES)
 # ключи, PSK и обфускация стоящего линка — документ менять не вправе (меняются только сменой ключей)
 _FIXED: Final = (("Interface", "PrivateKey"), ("Peer", "PublicKey"), ("Peer", "PresharedKey"),
                  *(("Interface", k) for k in ("Jc", "Jmin", "Jmax", "S1", "S2", "S3", "S4", "H1", "H2", "H3", "H4",
@@ -206,8 +203,8 @@ def _iface_nets(ctx: Ctx) -> tuple[str, ...]:
 
 def _allowed(env: EnvPut | None, cidr: str, iface_nets: Sequence[str] = ()) -> AllowedCheck:
     """`AllowedIPs` линка строго из того же документа: подсеть пользователей и /30 линка обязательны, подсети
-    соседей и /32 резолвера — только из документа, все частные, префикс не короче `ALLOWED_MIN_PREFIX`, не больше
-    `ALLOWED_MAX` записей, без пересечений с локальными подсетями шлюза (`LAN_SUBNETS` документа) и с подсетями его
+    соседей и /32 резолвера — только из документа; пределы записей (частные, префикс не короче, не больше записей) —
+    `common.allowedips`; без пересечений с локальными подсетями шлюза (`LAN_SUBNETS` документа) и с подсетями его
     интерфейса по умолчанию (`iface_nets`; не узнаны — эту часть сверяет только второй рубеж, скрипт линка)."""
     src: Mapping[str, str] = {str(k): v for k, v in (env or {}).items()}
 
@@ -220,7 +217,7 @@ def _allowed(env: EnvPut | None, cidr: str, iface_nets: Sequence[str] = ()) -> A
         nets: list[ipaddress.IPv4Network] = []
         for tok in entries:
             net = _net(tok)
-            if net is None or net.prefixlen < ALLOWED_MIN_PREFIX or not any(net.subnet_of(p) for p in _PRIVATE):
+            if net is None or not entry_fits(net):
                 return "link_allowed_ips"
             nets.append(net)
         resolver = norm("RESOLVER")
@@ -242,4 +239,4 @@ def _allowed(env: EnvPut | None, cidr: str, iface_nets: Sequence[str] = ()) -> A
     return rule
 
 
-__all__ = ["ALLOWED_MAX", "ALLOWED_MIN_PREFIX", "JOINING", "apply", "run"]
+__all__ = ["JOINING", "apply", "run"]

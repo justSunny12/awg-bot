@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import logging
+import traceback
 from typing import Final, Mapping
 
 from awgbot.agent.channels.telegram.model import TOKEN
@@ -20,6 +21,7 @@ from awgbot.agent.wire import ident
 from awgbot.agent.wire.gwchan import prints
 from awgbot.agent.wire.gwchan.doc import (ENV_KEYS, BotSec, EnvPut, LinkConf, MailSec, QuorumSection,
                                           ReserveSection, SectionName)
+from awgbot.agent.wire.gwchan.reasons import Reason
 from awgbot.agent.gw.reserve.model import Put
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Port
@@ -237,6 +239,9 @@ def _probe(ctx: Ctx, out: Outcome, token: str) -> bool:
 
 
 # ── резерв и кворум ──────────────────────────────────────────────────────────
+# Оба раздела ходят к хосту, в скрипт линка и в сокеты зондов: исключение не отказа соседа (сокет, ошибка тела) не
+# должно обрывать документ — env, почта и бот уже применены, и ответ серверу обязан уйти. Такой отказ — код
+# «неизвестно» и строка журнала: вид исключения и место, без текста (в нём мог оказаться ключ раздела).
 def reserve(ctx: Ctx, out: Outcome, sec: ReserveSection | None) -> None:
     """Постоянный линк к резерву, доля ключа переезда, состояние пересылки — молча; раздела у сервера нет — пары
     нет, линк снимается. Скрипт линка — вне транзакций (их держит `gw.reserve`)."""
@@ -244,6 +249,9 @@ def reserve(ctx: Ctx, out: Outcome, sec: ReserveSection | None) -> None:
         put = ctx.reserve.section_put(sec)
     except (ApiError, HostRefused) as e:
         out.failed["reserve"] = reply.refused(e)
+        return
+    except Exception as e:                                # noqa: BLE001 — см. выше
+        out.failed["reserve"] = _unexpected("reserve", e)
         return
     _pair(out, "reserve", sec is not None, put, _RESERVE_NOTE)
 
@@ -255,7 +263,17 @@ def quorum(ctx: Ctx, out: Outcome, sec: QuorumSection | None) -> None:
     except (ApiError, HostRefused) as e:
         out.failed["quorum"] = reply.refused(e)
         return
+    except Exception as e:                                # noqa: BLE001 — см. выше
+        out.failed["quorum"] = _unexpected("quorum", e)
+        return
     _pair(out, "quorum", sec is not None, put, _QUORUM_NOTE)
+
+
+def _unexpected(section: SectionName, e: Exception) -> Reason:
+    frames = traceback.extract_tb(e.__traceback__)
+    where = f"{frames[-1].filename.rsplit('/', 1)[-1]}:{frames[-1].lineno}" if frames else ""
+    log.error("шлюз: раздел %s не применён — исключение %s (%s)", section, type(e).__name__, where)
+    return reply.reason("unknown", k=type(e).__name__[:64])
 
 
 def _pair(out: Outcome, name: SectionName, present: bool, put: Put, notes: Mapping[str, DocNote]) -> None:

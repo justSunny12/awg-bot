@@ -1,5 +1,5 @@
 """nets.py — чистые правила адресов SSH-доступа шлюза: форма записи списка, схлопывание пересечений внутри
-семейства, туннельные записи, локальные диапазоны IPv6, хост сервера из конфига линка.
+семейства, туннельные записи, локальные диапазоны IPv6.
 
 Пересечения схлопываются, а не отвергаются: nft не примет набор с пересекающимися интервалами, и после
 перезагрузки обвязки не было бы вовсе. Адрес и сеть разных семейств между собой не сравниваются.
@@ -14,7 +14,8 @@ from awgbot.agent.firewall.model import EntryShape
 from awgbot.common.nets import classify
 
 LOCAL6: Final = ("fe80::/10", "fc00::/7")        # локальные диапазоны IPv6 — в `lan6` всегда
-_ENDPOINT: Final = re.compile(r"^\s*Endpoint\s*=\s*(\S+)", re.M)
+# меток имени длиннее (или пустых) резолвер не примет вовсе — отказ кодека, а не «имени нет»
+LABEL_MAX: Final = 63
 
 Net = ipaddress.IPv4Network | ipaddress.IPv6Network
 
@@ -28,13 +29,21 @@ def bare(net: str) -> str:
     return str(n.network_address) if n.prefixlen == n.max_prefixlen else str(n)
 
 
+def labels_ok(name: str) -> bool:
+    """Метки имени (между точками; одна точка в конце — корень) — от 1 до `LABEL_MAX` знаков."""
+    labels = name[:-1].split(".") if name.endswith(".") else name.split(".")
+    return all(1 <= len(label) <= LABEL_MAX for label in labels)
+
+
 def shape(entry: object) -> EntryShape | None:
-    """Чем запись не адрес, не сеть и не имя; `None` — запись по форме (IPv4, IPv6, имя)."""
+    """Чем запись не адрес, не сеть и не имя; `None` — запись по форме (IPv4, IPv6, имя). Имя с пустой меткой или
+    меткой длиннее `LABEL_MAX` — не по форме (`host`): разрешить его нельзя."""
     try:
-        classify(entry)
-        return None
+        kind, val = classify(entry)
     except ValueError:
         pass
+    else:
+        return "host" if kind == "host" and not labels_ok(val) else None
     e = str(entry).strip()
     if not e:
         return "empty"
@@ -132,14 +141,6 @@ def net_of(ifaddr: str) -> str | None:
         return None
 
 
-def endpoint_host(conf: str) -> str:
-    """Хост `Endpoint` из текста конфига линка (адрес или имя, без порта и скобок); нет — пусто."""
-    m = _ENDPOINT.search(conf)
-    if not m:
-        return ""
-    return m.group(1).rsplit(":", 1)[0].strip("[]")
-
-
 def v4(addrs: Iterable[str]) -> list[str]:
     return [bare(a) for a in addrs if _version(a) == 4]
 
@@ -155,5 +156,5 @@ def _version(a: str) -> int:
         return 0
 
 
-__all__ = ["LOCAL6", "bare", "collapse", "endpoint_host", "inside", "is_literal", "merge", "net_of", "norm",
+__all__ = ["LABEL_MAX", "LOCAL6", "bare", "collapse", "inside", "is_literal", "labels_ok", "merge", "net_of", "norm",
            "overlaps", "shape", "v4", "v6"]

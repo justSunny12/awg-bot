@@ -10,7 +10,9 @@ from __future__ import annotations
 import base64
 import json
 import zlib
+from dataclasses import replace
 
+from awgbot.agent.kernel.host import HostRefusal, HostRefused
 from awgbot.agent.wire.gwchan import reasons
 from awgbot.agent.wire.gwchan.link import feeds_hash
 from awgbot.core.lan.model import FEED_MAX
@@ -163,3 +165,56 @@ def test_the_part_names_itself_and_its_words(tmp_path):
     assert part.name() == "gw.lan"
     assert {"lists", "lists_part", "lists_ok"} <= set(part.words())
     assert part.port() is None
+
+
+# ── помощника списков нет ────────────────────────────────────────────────────
+
+# отказ службы хоста на обновление без помощника — как его даёт `core.lan` (`unavailable{why: script}`, без текста)
+NO_SCRIPT = HostRefused(HostRefusal(op="lan.lists_refresh", code="unavailable", why="script"))
+
+def _no_helper_scene(clock: FakeClock) -> Scene:
+    """Помощника на диске нет: `lists_state` говорит об этом, обновление списков служба хоста отвергает до задания."""
+    scene = Scene(clock)
+    scene.lists_state = replace(scene.lists_state, lists_helper=False)
+    scene.fail["lan.lists_refresh"] = NO_SCRIPT
+    return scene
+
+
+def test_no_lists_helper_puts_no_feeds_and_answers_as_the_refused_refresh(tmp_path):
+    """Помощника нет — фиды не кладутся (применять их нечем); ответ серверу — тот же отказ службы хоста `script`,
+    что дало бы обновление без помощника."""
+    st, scene, part = lan_stand(tmp_path, _no_helper_scene(FakeClock()))
+    handler(part, "lists")(lists_word())
+    assert scene.feeds == {} and "lan.feed_put" not in scene.ops(), "фиды легли на диск без помощника"
+    assert "lan.lists_refresh" not in scene.ops()
+    (ack,) = scene.said("lists_ack")
+    why = reasons.parse_reason("lists", ack.get("why"))
+    assert ack["ok"] is False and (why.c, why.k) == ("host", "script"), why
+    assert part.hello().get("lists_hash") == ""
+
+
+def test_the_answer_without_a_helper_is_the_one_the_refused_refresh_gave(tmp_path):
+    """Тот же ответ, что прежде давал путь «фиды легли — обновление отвергнуто»: итог списков говорит «помощник
+    есть», а служба хоста обновление отвергает."""
+    clock = FakeClock()
+    scene = Scene(clock)
+    scene.fail["lan.lists_refresh"] = NO_SCRIPT
+    st, scene, part = lan_stand(tmp_path, scene)
+    handler(part, "lists")(lists_word())
+    (old,) = scene.said("lists_ack")
+    st2, scene2, part2 = lan_stand(tmp_path / "second", _no_helper_scene(FakeClock()))
+    handler(part2, "lists")(lists_word())
+    (new,) = scene2.said("lists_ack")
+    assert dict(new) == dict(old)
+
+
+def test_an_unread_lists_state_keeps_the_old_path(tmp_path):
+    """«Не узнать ≠ нет»: итог списков не прочитан — фиды кладутся как прежде, решает отказ самого обновления."""
+    clock = FakeClock()
+    scene = Scene(clock)
+    scene.refuse("lan.lists_state", "unavailable", "connect")
+    st, scene, part = lan_stand(tmp_path, scene)
+    handler(part, "lists")(lists_word())
+    assert scene.feeds == {"domains.lst": DOMAINS.encode(), "nets.lst": NETS.encode()}
+    (ack,) = scene.said("lists_ack")
+    assert ack["ok"] is True

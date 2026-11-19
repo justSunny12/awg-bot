@@ -53,12 +53,24 @@ def test_after_an_applied_document_the_prints_match_the_server_prints(rig):
 
 
 def test_a_failed_host_read_is_not_a_stub(rig):
-    """Конфиг линка не прочитан (служба хоста не ответила) — «не узнать», а не «линка нет»: либо отказ общей формы,
-    либо раздел не назван; пустой отпечаток заглушки — ложь серверу."""
-    from ._make import refusal
-    rig.scene.gwhost.reset("link_conf").raises("link_conf", refusal("link.gw_link_get"))
-    try:
-        got = rig.api.prints().prints
-    except Exception:                                              # noqa: BLE001 — честное «не узнать»
-        return
+    """Конфиг линка не прочитан (обход `gw.host` не прочитал его — `Plumbing.link_print` «не узнать») — «не узнать»,
+    а не «линка нет»: раздел не назван; пустой отпечаток заглушки — ложь серверу."""
+    rig.scene.link_read = False
+    got = rig.api.prints().prints
     assert "link" not in got, f"непрочитанный линк назван отпечатком {got.get('link')!r}"
+
+
+def test_the_prints_do_not_read_the_secret_link_conf(rig):
+    """Снимок собирается на каждом поводе: отпечаток линка — несекретным полем обхода, конфиг с ключами по проводу
+    агент ↔ служба хоста ради него не ходит."""
+    before = len(rig.scene.gwhost.calls_of("link_conf"))
+    for _ in range(3):
+        got = rig.api.prints().prints
+    assert len(rig.scene.gwhost.calls_of("link_conf")) == before, "отпечатки снимка читают секретный конфиг линка"
+    assert got.get("link") == prints.link_print(link_conf())
+
+
+def test_no_link_conf_is_an_empty_link_print(rig):
+    rig.scene.link_text = ""
+    got = rig.api.prints().prints
+    assert got.get("link", None) == "", got

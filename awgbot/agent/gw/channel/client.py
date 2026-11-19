@@ -1,8 +1,11 @@
 """client.py — долгая задача `gw.channel.session`: цикл подключения, приветствие, первое слово сервера, сессия.
 
-Цикл. Соединение открывает только шлюз — на адрес сервера в /30 своего линка (`gw.host.link().addr`), на порт
-канала: часть с портом сессии (сопряжение — порт из токена: юнит обвязки ещё прежний), иначе — порт из юнита обвязки
-(`gw.host.env().channel_port`; не прочитан или не назван — порт по умолчанию). Ключ подписи — из закрытого ключа
+Цикл. Соединение открывает только шлюз — на адрес сервера в /30 своего линка, на порт канала. Свой адрес линка — из
+`[Interface] Address` установленного конфига линка (его и так читают ради ключа: после команды подключения или
+подключения к другому серверу попытка сразу идёт по новому адресу, не дожидаясь такта монитора); в конфиге адреса
+нет — из фактов последнего такта (`gw.host.link().addr`). Порт канала: часть с портом сессии (сопряжение — порт из
+токена: юнит обвязки ещё прежний), иначе — порт из юнита обвязки (`gw.host.env().channel_port`; не прочитан или не
+назван — порт по умолчанию). Ключ подписи — из закрытого ключа
 установленного конфига линка (`gw.host.link_conf()`): заново на каждое подключение — смена ключей линка могла
 привезти новый, а процесс тот же. Нет конфига, адреса или ключа — попытка не идёт, пауза растёт. Паузы — 5, 15, 45,
 135, 300 с со сдвигом ±40 % (ровный ритм попыток был бы маячком в туннеле); счёт с начала — после открытой сессии
@@ -42,7 +45,7 @@ from awgbot.agent.gw.channel import server as server_mod
 from awgbot.agent.gw.channel._ctx import Ctx
 from awgbot.agent.gw.channel.inbound import Inbound
 from awgbot.agent.gw.channel.model import SESSION_PAUSES_S
-from awgbot.agent.gw.channel.session import LINE_LIMIT, SEND_S, Sess
+from awgbot.agent.gw.channel.session import LINE_LIMIT, SEND_S
 from awgbot.agent.gw.channel.transport import Conn, TooLong
 from awgbot.agent.wire import envelope
 from awgbot.agent.wire.gwchan import kinds, wgconf
@@ -157,15 +160,20 @@ class Client:
             log.debug("канал линка: конфига линка нет — не подключаюсь")
             return None
         try:
-            key = envelope.channel_key(wgconf.parse(conf.conf).get("Interface", "PrivateKey"))
+            parsed = wgconf.parse(conf.conf)
+            key = envelope.channel_key(parsed.get("Interface", "PrivateKey"))
         except (ValueError, wgconf.WgConfError) as e:
             log.warning("канал линка: ключ линка не прочитан: %s", e)
             return None
-        try:
-            addr = server_mod.server_addr(h.link().addr)
-        except Exception as e:                            # noqa: BLE001
-            log.info("канал линка: адрес линка не прочитан: %s", e)
-            return None
+        # адрес — из того же стоящего конфига: факты такта монитора отстают на минуты, а после команды подключения
+        # (или подключения к другому серверу) в них ещё прежний адрес или никакого
+        addr = server_mod.conf_server_addr(parsed.get("Interface", "Address"))
+        if not addr:
+            try:
+                addr = server_mod.server_addr(h.link().addr)
+            except Exception as e:                        # noqa: BLE001
+                log.info("канал линка: адрес линка не прочитан: %s", e)
+                return None
         if not addr:
             log.info("канал линка: адрес сервера в линке не определён")
             return None

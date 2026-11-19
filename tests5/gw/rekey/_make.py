@@ -16,7 +16,8 @@
 1. `build(base, *, host, ask, channel, join: Bind[JoinSide]) -> Built[Api]`: `host` — `gw.host.api.Api`,
    `channel` — `gw.channel.api.Api`, `ask` — `gw.ask.api.Api`, `join` — место порта `JoinSide` (берётся при вызове).
    Поиск меряет живое рукопожатие `gw.host.link_peer()` и судит по его `alive` (порог — у `gw.host`): сцена отвечает
-   рукопожатием 10 с назад (`alive=True`), 900 с назад (`alive=False`) или `None` (не узнать).
+   рукопожатием 10 с назад (`alive=True`), 900 с назад (`alive=False`), `None` (интерфейса линка нет — «мёртв») или
+   отказом общей формы службы хоста (не узнать).
 2. Исполнения портов — `gw/rekey/serves.py::Part(rekey_api)` и `serves.Asker(rekey_api)` (как у частей `gw.lan`,
    `gw.own`, `gw.svc`): слово разбирается в обработчике сразу; обработчику отдаётся тело, как его разобрал словарь.
 3. Ответы серверу (`link_ack`, `link_done`) уходят `channel.send` или `channel.queue` — тест принимает оба пути;
@@ -170,6 +171,7 @@ class Scene:
         self.live = live                           # стоящий конфиг линка; None — конфига нет
         self.alive = True                          # `Link.alive` последнего такта
         self.unknown = False                       # такт монитора не узнал линк (`handshake = unknown`)
+        self.absent = False                        # интерфейса линка в ядре нет (`link_peer()` — `None`)
         self.online = True
         self.switches: list[tuple[str, bool]] = []     # (текст конфига, joining) каждого `link_switch`
         self.outcomes: list[Any] = []              # исходы следующих `link_switch`: "ok" | "busy" | "failed" | исключение
@@ -210,8 +212,10 @@ class Scene:
 
     def _peer(self) -> LinkPeer | None:
         """Пир линка у ядра сейчас: рукопожатие 10 с назад (жив) или 900 с назад (мёртв) — суждение `alive` даёт
-        `gw.host`; не узнать — `None`."""
+        `gw.host`; интерфейса нет — `None`; не узнать — отказ общей формы службы хоста."""
         if self.unknown:
+            raise ApiError("unavailable", {"via": "core", "op": "iface.show", "code": "unavailable", "why": "connect"})
+        if self.absent:
             return None
         ago = 10 if self.alive else 900
         return LinkPeer(pub=SRV_OLD, addr="203.0.113.10", port=51820,

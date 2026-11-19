@@ -16,7 +16,8 @@
 и до ключей — ничего не тронуто, отката нет.
 
 Журнал живёт в базе агента: запись в неё посреди изменений на хосте может не пройти (место на карте кончилось,
-база занята). Уборка журнала после удачной пробы не мешает итогу `commit` (иначе замок обвязки оставался бы у
+база занята). Первая запись журнала — до любых изменений: не прошла — `refused{why: write}`, на хосте ничего не
+тронуто. Уборка журнала после удачной пробы не мешает итогу `commit` (иначе замок обвязки оставался бы у
 службы хоста до предельного срока, а оставшийся журнал откатил бы рабочий аплинк): такой журнал помнится процессом
 и в нём не откатывается. Запись или уборка журнала в откате не прошла — откат считается отложенным: журнал (или его
 прежний вид) остаётся, откат повторит такт.
@@ -50,6 +51,7 @@ FRESH_IF: Final = "awg0"               # первый аплинк шлюза, �
 BEFORE_INSTALL: Final = frozenset({"conf_rejected", "uplink_no_table_off", "uplink_backup", "uplink_write",
                                    "arg_missing", "usage", "uplink_unnamed"})
 _BROKEN: Final = frozenset({"io", "closed", "write"})     # `unavailable`: вызов оборвался — исход неизвестен
+JOURNAL_WRITE: Final = "write"         # журнал не записан в базу агента до начала — общий код «не записано»
 
 Back = Literal["ok", "failed", "later"]
 
@@ -239,7 +241,13 @@ class UplinkTxn:
         j = Journal(iface=iface, pub=str(now.gateway_pubkey) if now.gateway_pubkey else None,
                     prev_pub=str(now.gateway_prev_pubkey) if now.gateway_prev_pubkey else None,
                     at=str(self._clock.moment()))
-        self._store.journal_put(j)
+        try:
+            self._store.journal_put(j)
+        except WriteFailed as e:
+            # до любых изменений на хосте: без журнала транзакцию не начинаем (перезапуск посреди было бы нечем
+            # откатить) — конфиг не применён, прежний на месте
+            log.warning("gateway: журнал транзакции аплинка не записан — конфиг аплинка не применён: %s", e)
+            return UplinkPut("refused", why=JOURNAL_WRITE, detail=sys_text(str(e)))
         self._kept = None                                  # прежний журнал перезаписан этим
         keys = UplinkKeys(_key(up.pubkey), _key(up.prev_pubkey))
         try:
@@ -306,4 +314,4 @@ class UplinkTxn:
                          back_detail=sys_text(self._back_detail))
 
 
-__all__ = ["BEFORE_INSTALL", "COMMIT_RETRY_S", "COMMIT_TRIES", "FRESH_IF", "UplinkTxn", "state_of"]
+__all__ = ["BEFORE_INSTALL", "COMMIT_RETRY_S", "COMMIT_TRIES", "FRESH_IF", "JOURNAL_WRITE", "UplinkTxn", "state_of"]

@@ -108,6 +108,7 @@ class Scene:
         self.phase: str | None = None
         self.fresh = False
         self.lan_nets: tuple[str, ...] | None = ("192.168.50.0/24",)   # подсети интерфейса; None — не узнать
+        self.link_read = True                        # обход прочитал конфиг линка (`Plumbing.link_print`)
         # исходы действий
         self.applied = Applied(state="ok", changed=(), how="unchanged")
         self.up_put = UplinkPut(state="applied")
@@ -144,7 +145,8 @@ class Scene:
         g.answer_with("env", lambda: env_fact(self.env))
         g.answer_with("link_conf", lambda: doc.LinkConf(conf=self.link_text))
         g.answer_with("uplink_conf", lambda: self.up)
-        g.answer_with("plumbing", lambda: plumbing_fact(self.lan_nets))
+        g.answer_with("plumbing", lambda: plumbing_fact(
+            self.lan_nets, link_print=prints.link_print(self.link_text) if self.link_read else None))
         self._on(g, "gwhost", "apply", self._apply)
         self._on(g, "gwhost", "uplink_put", self._uplink_put)
         self._on(g, "gwhost", "uplink_keys_put", self._keys_put)
@@ -276,10 +278,12 @@ class Scene:
         return [n for n in self.journal if n in keep]
 
 
-def plumbing_fact(lan_nets: tuple[str, ...] | None) -> Plumbing:
-    """Обвязка по последнему такту: юнит стоит, подсети интерфейса по умолчанию — `lan_nets`."""
+def plumbing_fact(lan_nets: tuple[str, ...] | None, *, link_print: str | None = None) -> Plumbing:
+    """Обвязка по последнему такту: юнит стоит, подсети интерфейса по умолчанию — `lan_nets`, отпечаток стоящего
+    конфига линка — `link_print` (`None` — обход его не прочитал)."""
     return Plumbing(unit="active", enabled=True, mark="confirmed", lan_addr="192.168.50.2",   # type: ignore[arg-type]
-                    router="192.168.50.1", current=True, installed=True, lan_nets=lan_nets)  # type: ignore[arg-type]
+                    router="192.168.50.1", current=True, installed=True, lan_nets=lan_nets,  # type: ignore[arg-type]
+                    link_print=link_print)
 
 
 def in_tx(kernel: Kernel) -> bool:

@@ -161,20 +161,24 @@ class Ctx:
         return out or None
 
     def server_host(self) -> str:
-        """Хост сервера снаружи: адрес второй стороны линка в ядре, запас — `Endpoint` конфига линка. Адрес или
-        имя; пусто — не узнать."""
+        """Хост сервера снаружи: адрес второй стороны линка в ядре, запас — хост `Endpoint` стоящего конфига линка по
+        последнему обходу (`gw.host.plumbing().link_host`: несекретное поле, конфиг с ключами ради хоста не читается).
+        Адрес или имя; пусто — не узнать (обход конфиг не прочитал) или конфига, строки `Endpoint` нет."""
         try:
             peer = self.gwhost.link_peer()
         except (HostRefused, ApiError):
             peer = None                                    # пир не узнать — запас: Endpoint конфига линка
+        if peer is not None and peer.addr:
+            return str(peer.addr)
         try:
-            if peer is not None and peer.addr:
-                return str(peer.addr)
-            conf = self.gwhost.link_conf()
+            host = self.gwhost.plumbing().link_host
         except (HostRefused, ApiError) as e:
             log.warning("шлюз: адрес сервера не прочитан: %s", e)
             return ""
-        return nets.endpoint_host(str(conf.conf)) if conf is not None else ""
+        if host is None:
+            log.warning("шлюз: адрес сервера не прочитан: конфиг линка последний обход не прочитал")
+            return ""
+        return str(host)
 
     def server4(self) -> list[str] | None:
         """Адреса IPv4 сервера для набора `server4`; хост не узнать — `None` (набор не трогается)."""

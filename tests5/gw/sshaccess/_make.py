@@ -19,7 +19,8 @@
 - разрешение имён списка входа — порт `names.Names`: `resolve(name) -> list[str]` (адреса IPv4 и IPv6 без длины;
   имени нет — пусто; DNS молчит — `OSError`);
 - подсети туннеля шлюза (`tunnel_nets4`) — `Env.client_subnet` и /30 линка (`gw.host.link().addr`); сервер
-  (`server4`) — адрес второй стороны линка в ядре (`gw.host.link_peer()`), запас — хост `Endpoint` конфига линка;
+  (`server4`) — адрес второй стороны линка в ядре (`gw.host.link_peer()`), запас — хост `Endpoint` стоящего конфига
+  линка по последнему обходу (`gw.host.plumbing().link_host`; сцена: `link_host`, `None` — не прочитан);
 - подсети локальной сети — `gw.host.plumbing().lan_nets` / `lan_nets6` (сцена: `lan4`, `lan6`; `None` — не узнать);
   своих чтений маршрутов у модуля нет — подставная служба хоста `route.*` не знает;
 - таблица обвязки (`table()`) — как её снял такт монитора: у обвязки нового образца все шесть наборов с динамикой;
@@ -118,6 +119,7 @@ class Scene:
                        lan_subnets=(LAN4,), peer_lan_nets=(PEER_NET,), resolver="10.8.0.1",                # type: ignore[arg-type]
                        channel_port=8787)                                                                    # type: ignore[arg-type]
         self.current = current
+        self.link_host: str | None = SERVER                   # `Plumbing.link_host`: None — обход конфиг не прочитал
         h = self.host
         for op, fn in {
             "fw.gw_local": self._local,
@@ -218,7 +220,8 @@ class Scene:
     def _plumbing(self) -> Plumbing:
         return Plumbing(unit="active", enabled=True, mark="confirmed", lan_addr="192.168.50.2",           # type: ignore[arg-type]
                         router="192.168.50.1", current=self.current, installed=True,                       # type: ignore[arg-type]
-                        lan_if=LAN_IF, lan_fail="", lan_nets=self.lan4, lan_nets6=self.lan6)               # type: ignore[arg-type]
+                        lan_if=LAN_IF, lan_fail="", lan_nets=self.lan4, lan_nets6=self.lan6,               # type: ignore[arg-type]
+                        link_host=self.link_host)
 
     def _reassert(self, why: str, throttled: bool = False) -> Reasserted:
         self.journal.append(("gw.host.reassert", {"why": why, "throttled": throttled}))

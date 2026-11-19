@@ -1,14 +1,21 @@
 """search.py — такт перехода (сроки, отсчёт после переключения, поиск рабочего конфига) и фиксация по ответу сервера.
 
-Поиск: рукопожатие линка читается живьём (`gw.host.link_peer()`) не чаще `DEAD_STEP_S`; линк мёртв по суждению
-`gw.host` (`LinkPeer.alive`: рукопожатия не было или оно старше порога «линк жив», того же, что у монитора), двумя
-замерами подряд — один «мёртвый» замер
-линк не переставляет. Тогда, когда подошёл срок шага, пробуем второй конфиг; шаг удваивается от и до
-`SEARCH_STEP_S`; сутки (`SEARCH_S`) вышли — закрываемся, только если линк явно жив, иначе ищем дальше. Замер «не
-узнать» ничего не решает.
+Поиск: рукопожатие линка читается живьём (`gw.host.link_peer()`) не чаще `DEAD_STEP_S` (шаг замера); линк мёртв по
+суждению `gw.host` (`LinkPeer.alive`: рукопожатия не было или оно старше порога «линк жив», того же, что у монитора)
+или интерфейса линка в ядре нет — двумя замерами подряд: один «мёртвый» замер линк не переставляет. Тогда, когда
+подошёл срок шага, пробуем второй конфиг; шаг удваивается от и до `SEARCH_STEP_S`; сутки (`SEARCH_S`) вышли —
+закрываемся, только если линк явно жив, иначе ищем дальше. Замер «не узнать» ничего не решает. Момент замера —
+в памяти процесса, не в записи перехода: запись переписывается, только когда меняется существенное (первый «мёртвый»
+замер, смена конфига, конец поиска).
 
 Живой конфиг линка — ни прежний, ни новый (линк поставило новое подключение командой): переход вытеснен — снимается
-молча, свои конфиги поверх чужого линка не кладутся.
+молча, свои конфиги поверх чужого линка не кладутся. Живой конфиг — секрет (сверка идёт по закрытому ключу: документ
+вправе сменить в линке всё, кроме ключей), поэтому сверка — не чаще шага замера и ещё раз прямо перед постановкой
+своего конфига.
+
+Незавершённая постановка конфига перехода (`pending`: обвязка была занята, исход неизвестен, агент перезапустился
+посреди) после срока ответа сервера от `link_go` заново не ставится: сервер за свой срок уже вернулся на прежние
+ключи. Живой конфиг новый или не узнать — возврат на прежний и поиск; прежний — переходу конец, серверу отказ.
 
 Фиксация перехода после кода сопряжения (`auto = join`) на новых ключах оставляет запись `fixed` без конфигов: по
 ней `gw.join` ставит полную обвязку; запись живёт до следующего перехода или `FIXED_KEEP_S`.
@@ -69,33 +76,63 @@ def _step(ctx: Ctx, st: Rec, now: float) -> None:
         return
     if phase not in ("switched", "back"):
         return
-    if link.displaced(ctx):
-        log.info("смена ключей линка: линк поставлен заново (новое подключение) — прежняя смена снята")
-        ctx.store.clear()
-        return
     if phase == "switched":
         _switched(ctx, st, now)
     else:
         _back(ctx, st, now)
 
 
+def _displaced(ctx: Ctx, now: float, *, force: bool = False) -> bool:
+    """Переход вытеснен (см. шапку) — снят молча. Сверка — не чаще `DEAD_STEP_S`, кроме `force` (сейчас будет
+    поставлен свой конфиг)."""
+    if not force and ctx.conf_at is not None and now - ctx.conf_at < DEAD_STEP_S:
+        return False
+    ctx.conf_at = now
+    if not link.displaced(ctx):
+        return False
+    log.info("смена ключей линка: линк поставлен заново (новое подключение) — прежняя смена снята")
+    ctx.store.clear()
+    return True
+
+
 def _switched(ctx: Ctx, st: Rec, now: float) -> None:
     if st.get("pending"):
-        if flow.settle(ctx, st):
-            return
         if now - _num(st, "go_at", now) > SWITCH_S:
-            # конфиг перехода так и не встал (обвязка занята весь срок): переходу конец, серверу отказ
-            flow.fail(ctx, st, "busy")
+            _late(ctx, st, now)
+            return
+        if not _displaced(ctx, now, force=True):
+            flow.settle(ctx, st)
         return
     if now - _num(st, "switched_at", now) <= SWITCH_S:
+        _displaced(ctx, now)
         return
-    # ответа сервера нет — назад на прежние и ищем
+    if _displaced(ctx, now, force=True):
+        return
+    _return(ctx, st, now)
+
+
+def _late(ctx: Ctx, st: Rec, now: float) -> None:
+    """Постановка конфига перехода не завершилась за срок ответа сервера от `link_go` (см. шапку): новый заново не
+    ставится."""
+    if _displaced(ctx, now, force=True):
+        return
+    on_new = link.live_is_next(ctx)
+    if on_new is False:
+        # конфиг перехода так и не встал (обвязка занята весь срок): переходу конец, серверу отказ
+        flow.fail(ctx, st, "busy")
+        return
+    log.warning("смена ключей линка: постановка новых ключей не завершилась в срок — возвращаю прежние")
+    _return(ctx, st, now)
+
+
+def _return(ctx: Ctx, st: Rec, now: float) -> None:
+    """Ответа сервера нет — назад на прежние и ищем."""
     got, _applied, detail = link.put(ctx, ctx.store.text(PREV), st.get("auto") == "join")
     if got == "wait":
         return                                             # обвязка занята — возврат повторит следующий такт
     if got == "failed":
         log.warning("смена ключей линка: прежний конфиг линка не встал: %s", detail)
-    _search(st, "prev", now)
+    _search(ctx, st, "prev", now)
     if st.get("auto"):
         log.warning("смена ключей линка: новые ключи (без вопроса) не поднялись — вернул прежние")
         return
@@ -104,20 +141,24 @@ def _switched(ctx: Ctx, st: Rec, now: float) -> None:
         ctx.events.emit(ev.FAILED)
 
 
-def _search(st: Rec, current: str, now: float) -> None:
+def _search(ctx: Ctx, st: Rec, current: str, now: float) -> None:
     first = SEARCH_STEP_S[0]
     st.update(phase="back", current=current, search_until=now + SEARCH_S, interval=first, next_try=now + first)
+    if st.get("pending"):
+        st["pending"] = False                              # возврат после незавершённой постановки
     st.pop("dead_at", None)
-    st.pop("read_at", None)
+    ctx.read_at = None                                     # конфиг сменился — первый замер сразу
 
 
 def _back(ctx: Ctx, st: Rec, now: float) -> None:
-    if "read_at" in st and now - _num(st, "read_at") < DEAD_STEP_S:
+    if ctx.read_at is not None and now - ctx.read_at < DEAD_STEP_S:
         return                                             # замер — не чаще шага: два подряд не ближе его
+    ctx.read_at = now
+    if _displaced(ctx, now):
+        return
     alive = link.handshake(ctx)
     if alive is None:
         return                                             # не узнать — замера нет
-    st["read_at"] = now
     if alive:
         st.pop("dead_at", None)
         if now > _num(st, "search_until"):
@@ -130,6 +171,8 @@ def _back(ctx: Ctx, st: Rec, now: float) -> None:
         return
     other = "next" if st.get("current") == "prev" else "prev"
     interval = int(_num(st, "interval", SEARCH_STEP_S[0]))
+    if _displaced(ctx, now, force=True):
+        return
     got, _applied, detail = link.put(ctx, ctx.store.text(NEXT if other == "next" else PREV),
                                      st.get("auto") == "join")
     if got == "wait":
@@ -141,7 +184,7 @@ def _back(ctx: Ctx, st: Rec, now: float) -> None:
     grown = min(interval * 2, SEARCH_STEP_S[1])
     st.update(current=other, interval=grown, next_try=now + grown)
     st.pop("dead_at", None)
-    st.pop("read_at", None)
+    ctx.read_at = None
     log.info("смена ключей линка: линк молчит — пробую %s конфиг", "новый" if other == "next" else "прежний")
 
 

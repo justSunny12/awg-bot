@@ -34,23 +34,18 @@ from awgbot.agent.wire import ident
 from awgbot.agent.wire.gwchan import check, check_conf, doc, prints, wgconf
 from awgbot.agent.wire.gwchan.doc import (BotSec, EnvKey, LinkConf, MailSec, QuorumSection, ReserveSection,
                                           SectionName, ServerSec, UplinkConf)
-from awgbot.agent.wire.gwchan.forms import PRIVATE_RANGES
 from awgbot.agent.wire.gwchan.kinds import Json
 from awgbot.agent.wire.gwchan.reasons import CfgWhy
 from awgbot.agent.wire.ident import Entry
 from awgbot.agent.wire.keys import pubkey_of
+from awgbot.common.allowedips import ALLOWED_MAX, entry_fits
 from awgbot.proto.errors import ApiError
 
 log = logging.getLogger("awgbot.agent.slots")
 
 KEEPALIVE_DEFAULT: Final = "25-35"
-# правило `AllowedIPs` линка — пределы белого списка поставки шлюза: записей не больше, префикс не короче, только
-# частные диапазоны; подсеть соседа шире — конфиг линка не собирается, причина — в карточке
-ALLOWED_MAX: Final = 16
-ALLOWED_MIN_PREFIX: Final = 16
 _NAME: Final = re.compile(r"[A-Za-z0-9._-]{1,64}")
 _KEEPALIVE: Final = re.compile(r"\d{1,5}(-\d{1,5})?")
-_PRIVATE: Final = tuple(ipaddress.IPv4Network(n) for n in PRIVATE_RANGES)
 _ENV_WIDE: Final = frozenset({"peer_net_public", "peer_net_host", "peer_net_overlap", "lan_subnets"})
 T = TypeVar("T")
 
@@ -102,6 +97,8 @@ def _env(ctx: Ctx, row: SlotRow) -> tuple[Mapping[EnvKey, str] | None, Unbuilt |
 
 
 def _allowed(entries: Sequence[str]) -> CfgWhy | None:
+    """Правило `AllowedIPs` линка — пределы белого списка поставки шлюза (`common.allowedips`): подсеть соседа шире
+    или записей больше — конфиг линка не собирается, причина — в карточке."""
     if len(entries) > ALLOWED_MAX:
         return "link_allowed_ips"
     for tok in entries:
@@ -109,7 +106,7 @@ def _allowed(entries: Sequence[str]) -> CfgWhy | None:
             net = ipaddress.IPv4Network(tok, strict=True)
         except ValueError:
             return "link_allowed_ips"
-        if net.prefixlen < ALLOWED_MIN_PREFIX or not any(net.subnet_of(p) for p in _PRIVATE):
+        if not entry_fits(net):
             return "link_allowed_ips"
     return None
 
@@ -358,5 +355,5 @@ def _admin_of(value: object) -> tuple[Entry, ...] | None:
     return value if isinstance(value, tuple) else None
 
 
-__all__ = ["ALLOWED_MAX", "ALLOWED_MIN_PREFIX", "KEEPALIVE_DEFAULT", "Want", "admin", "admin_ips", "body", "bot",
+__all__ = ["KEEPALIVE_DEFAULT", "Want", "admin", "admin_ips", "body", "bot",
            "issued", "mail", "reserve", "section_prints", "server", "uplink_fp", "want"]

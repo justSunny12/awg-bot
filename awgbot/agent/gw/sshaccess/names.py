@@ -1,7 +1,9 @@
 """names.py — сеть модуля gw.sshaccess: разрешение имён списка входа и хоста сервера из процесса агента.
 
 `Names.resolve(name)` — адреса имени (IPv4 и IPv6, без зоны IPv6); DNS не ответил, ответил отказом или не уложился
-в `model.RESOLVE_S` — `OSError` (в том числе `TimeoutError`). Исполнение — `Dns`: у `getaddrinfo` своего срока нет
+в `model.RESOLVE_S` — `OSError` (в том числе `TimeoutError`). Имя, которое резолвер не принимает вовсе (метка длиннее
+63 знаков или пустая — отказ кодека имён `UnicodeError`), — тоже `OSError`: такое имя «не разрешилось», как любое
+другое, а не исключение мимо обработчиков, срывающее замер монитора. Исполнение — `Dns`: у `getaddrinfo` своего срока нет
 (системный — по 5 с на каждый сервер `resolv.conf`), поэтому запрос идёт в отдельном потоке, а просроченный
 бросается. Поток — свой у каждого запроса, а не из пула: зависшие запросы прежних имён занимали бы пул, и следующее
 имя теряло бы свой срок в очереди, так и не спросив резолвер. Брошенный поток отвисает сам (системный срок), новых
@@ -58,6 +60,8 @@ class Dns:
         if not done.wait(self._timeout):
             raise TimeoutError(name)
         error = box.get("error")
+        if isinstance(error, UnicodeError):
+            raise OSError(f"имя не принято резолвером: {type(error).__name__}") from error
         if error is not None:
             raise error
         return sorted({str(i[4][0]).split("%")[0] for i in box["out"]})
@@ -79,7 +83,7 @@ class Remembered:
             return list(hit[1])
         try:
             got = sorted({str(a).split("%")[0] for a in self._names.resolve(name)})
-        except OSError:
+        except (OSError, UnicodeError):                   # не разрешилось (в том числе имя не по форме кодека)
             return list(hit[1]) if hit is not None else []
         with self._lock:
             self._memo[name] = (now + self._ttl, got)

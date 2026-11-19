@@ -3,7 +3,9 @@
 
 Постановка конфига (`put`): конфиг уходит `gw.host.link_switch` как есть; та ждёт замок применения процесса, а
 «обвязка занята» (`busy{applying}`) приходит только от службы хоста — тогда шаг повторяется следующим тактом, как и
-при временном отказе службы хоста. Скрипт отказал — он сам вернул прежний конфиг линка.
+при временном отказе службы хоста и при неизвестном исходе (`retry{unknown}`). Скрипт отказал — он сам вернул прежний
+конфиг линка; переключение на новые ключи всё равно сверяет живой конфиг (`flow.settle`): отказ мог прийти и о
+постановке, которую служба хоста довела после срока вызова.
 
 Переподключение после переключения: TCP по линку переживает переподъём интерфейса, а фиксация на обеих сторонах ждёт
 новой сессии (приветствие новым ключом и первое слово сервера в ней), поэтому сессию на прежних ключах шлюз закрывает
@@ -11,17 +13,19 @@
 
 Живое рукопожатие (`handshake`): поиск рабочего конфига читает пир линка у ядра сейчас (`gw.host.link_peer()`), а не
 факты такта монитора (минута на замер): жив ли линк, решает `gw.host` своим порогом (`LinkPeer.alive` — тот же, что у
-монитора); «мёртв» — рукопожатия не было или оно старше порога, «не узнать» — замера нет.
+монитора); «мёртв» — рукопожатия не было или оно старше порога, а также интерфейса линка в ядре нет или пир у него не
+один (`link_peer()` — `None`: возврат не поднял интерфейс — это и есть мёртвый линк); «не узнать» (служба хоста не
+ответила или отказала иначе) — замера нет.
 """
 from __future__ import annotations
 
-from typing import Literal
+from typing import Literal, cast, get_args
 
 from awgbot.agent.gw.host.model import Applied
 from awgbot.agent.gw.rekey.conf import priv_of
 from awgbot.agent.gw.rekey.ctx import Ctx, log
 from awgbot.agent.gw.rekey.store import NEXT, PREV, Rec
-from awgbot.agent.kernel.host import HostRefused, later
+from awgbot.agent.kernel.host import HostCode, HostRefusal, HostRefused, later
 from awgbot.agent.wire.gwchan.doc import LinkConf
 from awgbot.agent.wire.gwchan.kinds import Json
 from awgbot.agent.wire.gwchan.reasons import Reason, RekeyWhy, pack_reason
@@ -96,13 +100,30 @@ def reconnect(ctx: Ctx) -> None:
 
 def handshake(ctx: Ctx) -> bool | None:
     """Линк жив по живому рукопожатию (см. шапку): `True` — рукопожатие не старше порога `gw.host`, `False` — его не
-    было или оно старше, `None` — не узнать."""
+    было, оно старше, интерфейса линка нет или пир не один, `None` — не узнать."""
     try:
         peer = ctx.host.link_peer()
     except (HostRefused, ApiError) as e:
         log.info("смена ключей линка: пир линка не прочитан: %s", e)
         return None
-    return None if peer is None else bool(peer.alive)
+    if peer is None:
+        log.info("смена ключей линка: интерфейса линка в ядре нет — линк мёртв")
+        return False
+    return bool(peer.alive)
+
+
+def transient(e: HostRefused | ApiError) -> bool:
+    """Отказ службы хоста временный — повтор имеет смысл (то же правило, что `kernel.host.later`): у исключения
+    стороны хоста — по самому отказу, у отказа общей формы (`unavailable{via: core, code, why}`) — по его данным."""
+    if isinstance(e, HostRefused):
+        return later(e.refusal)
+    if e.name == "busy":
+        return True
+    code, why = e.data.get("code"), e.data.get("why")
+    if e.name != "unavailable" or e.data.get("via") != "core" or code not in get_args(HostCode):
+        return False
+    return later(HostRefusal(op=str(e.data.get("op") or ""), code=cast(HostCode, code),
+                             why=str(why) if isinstance(why, str) else ""))
 
 
 def live_priv(ctx: Ctx) -> str | None:
@@ -138,4 +159,4 @@ def displaced(ctx: Ctx) -> bool:
 
 
 __all__ = ["Put", "decline", "displaced", "handshake", "live_is_next", "live_priv", "put", "reconnect", "reply",
-           "why_of"]
+           "transient", "why_of"]
