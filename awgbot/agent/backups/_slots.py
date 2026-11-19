@@ -1,112 +1,99 @@
-"""
-_slots.py — копии (см. __init__): шлюзы глазами копии — кто держит копию
-(смена ключей линка, подключение командой, приглашение пары), что сказать в
-подписи копии (шлюзы, кто не на связи, причина копии по событию) и строки
-раздела «💾 Бэкапы» по слотам.
+"""_slots.py — шлюзы глазами копии: кто держит копию (подключение шлюза командой, смена ключей линка,
+приглашение пары), что сказать в подписи копии (шлюзы, кто не на связи, событие копии) и строки раздела
+копий по слотам.
 
-Подпись копии — фактами: текст и ссылки на экраны строит вызывающий.
+Копия ждёт факта — фиксации или возврата: при подключении линк стоит на ключах токена, при смене ключей
+на диске промежуточные ключи и шлюз может быть уже на новых, при приглашении пары ключ стороны
+принявшего ещё в базе. Подпись копии — фактами: текст и ссылки на экраны строит тот, кто показывает.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import Any, Mapping, Sequence
 
-if TYPE_CHECKING:
-    from awgbot.agent.backups.ops import Backups
+from awgbot.agent.backups._ctx import Ctx
+from awgbot.agent.backups.model import Busy, Caption, EventKind, EventWhy, GatewayRef, Offline, SlotRow
+from awgbot.agent.slots.model import Channel, Slot
+from awgbot.proto.errors import ApiError
+from awgbot.proto.types import Moment
 
-
-@dataclass(frozen=True)
-class BackupBusy:
-    """Из-за кого копия ждёт: слот и его имя; joining — подключение командой,
-    иначе смена ключей линка."""
-    slot: int
-    name: str
-    joining: bool
+_EVENT_KINDS = frozenset(("rekey", "assign", "replace", "remove", "token", "chport", "host", "reserve", "keep"))
 
 
-@dataclass(frozen=True)
-class GwLine:
-    """Шлюз в подписи копии; `offline` — (когда был на связи, когда прислал
-    настройки), если сейчас его нет на связи, а настройки он присылал."""
-    name: str
-    label: str
-    slot: int
-    offline: tuple[str, str] | None
-
-
-@dataclass(frozen=True)
-class Why:
-    """Причина копии по событию; `name` пусто — без слота; `slot` 0 — слот снят
-    (ссылки на него нет)."""
-    kind: Any
-    name: Any
-    label: Any
-    slot: int
-
-
-@dataclass(frozen=True)
-class Caption:
-    gateways: tuple[GwLine, ...]
-    why: tuple[Why, ...]
-    partial: bool
-
-
-def _keep_at(m: Backups, slot: int) -> str:
-    keep = m.p.slots.keep(int(slot))
-    return str(keep.get("at") or "") if isinstance(keep, dict) else ""
-
-
-def rekey_busy(m: Backups) -> BackupBusy | None:
-    """Из-за кого копия ждёт факта — фиксации или возврата: сопряжение
-    (линк на ключах токена, прежние — в .join-prev, которого в копии нет;
-    у нового слота строки ещё нет) или смена ключей линка (на диске
-    .next/.prev, шлюз может быть уже на новых); None — никто."""
-    joining = m.p.slots.join_busy()
-    if joining is not None:
-        return BackupBusy(joining[0], joining[1], True)
-    if m.p.reserve.invite_live():
-        return BackupBusy(0, "второй сервер", True)      # приглашение пары: ключ стороны принявшего ещё в базе
-    for gw in m.p.slots.gateways():
-        if m.p.slots.rekey_active(gw.id):
-            return BackupBusy(gw.id, m.p.slots.name(gw), False)
+def busy(ctx: Ctx) -> Busy | None:
+    """Из-за чего копия сейчас ждёт; ничто — `None`."""
+    joins = ctx.slots.joins()
+    if joins:
+        return Busy(kind="join", slot=joins[0].slot)
+    if ctx.pair.get().invite_live():
+        return Busy(kind="pair", slot=None)
+    for s in ctx.slots.list():
+        try:
+            if ctx.slots.rekey_state(s.id).busy:
+                return Busy(kind="rekey", slot=s.id)
+        except ApiError:
+            continue
     return None
 
 
-def caption(m: Backups, due: dict[str, Any] | None = None) -> Caption:
-    """Подпись копии в чате и тело письма: шлюзы, отклонения; копия по событию —
-    с причиной."""
-    lines = []
-    for gw in m.p.slots.gateways():
-        name = m.p.slots.name(gw)
-        seen, keep_at = m.p.slots.seen(gw.id), _keep_at(m, gw.id)
-        off = (seen, keep_at) if seen and keep_at and not m.p.slots.session(gw.id) else None
-        lines.append(GwLine(name, gw.label or "", gw.id, off))
-    why = []
-    for w in (due or {}).get("why") or []:
-        if isinstance(w, dict):
-            slot = int(w.get("slot") or 0)
-            live = bool(slot) and m.p.slots.gateway(slot) is not None      # снятый — без ссылки
-            why.append(Why(w.get("kind"), w["name"] if w.get("name") else "", w.get("label", ""),
-                           slot if live else 0))
-    return Caption(tuple(lines), tuple(why), bool(m.live.partial))
+def _channel(ctx: Ctx, slot: int) -> Channel | None:
+    try:
+        return ctx.slots.channel(slot)
+    except ApiError:
+        return None
 
 
-def slot_states(m: Backups) -> list[tuple[Any, ...]]:
-    """[(слот, «имя», подпись, состояние, seen, keep_at)] — строки раздела,
-    только где есть что сказать: агент не сохраняет настройки (старше
-    3.4.0), настройки ещё не приходили, шлюз не на связи."""
+def rows(ctx: Ctx, slots: Sequence[Slot]) -> list[SlotRow]:
+    """Строки раздела — только где есть что сказать: шлюз другой линии (свои настройки в копию не
+    присылает), настройки ещё не приходили, шлюз не на связи (в копии — настройки на `keep_at`)."""
     out = []
-    for gw in m.p.slots.gateways():
-        seen = m.p.slots.seen(gw.id)
-        keep_at = _keep_at(m, gw.id)
-        caps = m.p.slots.caps(gw.id)
-        if (seen or m.p.slots.session(gw.id)) and "keep1" not in caps:
-            state = "outdated"
-        elif not keep_at:
-            state = "waiting"
-        elif seen and not m.p.slots.session(gw.id):
-            state = "offline"
-        else:
-            continue
-        out.append((gw.id, m.p.slots.name(gw), gw.label or "", state, seen, keep_at))
+    for s in slots:
+        ch = _channel(ctx, s.id)
+        block = ctx.slots.keep_block(s.id)
+        keep_at = block.at if block is not None else None
+        if ch is not None and ch.other is not None:
+            out.append(SlotRow(slot=s.id, state="outdated", keep_at=keep_at))
+        elif keep_at is None:
+            out.append(SlotRow(slot=s.id, state="waiting", keep_at=None))
+        elif ch is not None and ch.seen_at is not None and not ch.online:
+            out.append(SlotRow(slot=s.id, state="offline", keep_at=keep_at))
     return out
+
+
+def _ref(s: Slot) -> GatewayRef:
+    return GatewayRef(slot=s.id, name=str(s.name), label=str(s.label))
+
+
+def caption(ctx: Ctx, why: Sequence[Mapping[str, Any]] = ()) -> Caption:
+    """Подпись копии: все шлюзы, кто из них не на связи (когда был, от какого момента его настройки в
+    копии), события копии по отметке; снятый с тех пор слот — без ссылки на карточку (`live` ложно)."""
+    slots = ctx.slots.list()
+    by_id = {int(s.id): s for s in slots}
+    gateways, offline = [], []
+    for s in slots:
+        ref = _ref(s)
+        gateways.append(ref)
+        ch = _channel(ctx, s.id)
+        block = ctx.slots.keep_block(s.id)
+        if ch is not None and ch.seen_at is not None and not ch.online and block is not None:
+            offline.append(Offline(gateway=ref, seen=Moment(ch.seen_at), keep_at=Moment(block.at)))
+    events = []
+    for w in why:
+        kind = str(w.get("kind") or "")
+        if kind not in _EVENT_KINDS:
+            continue
+        slot = int(w.get("slot") or 0)
+        gw = None
+        if 1 <= slot <= 64:
+            live = by_id.get(slot)
+            gw = _ref(live) if live is not None else GatewayRef(slot=slot, name=str(w.get("name") or "")[:64],
+                                                                label=str(w.get("label") or "")[:32], live=False)
+        events.append(EventWhy(kind=_kind(kind), gateway=gw))
+    return Caption(gateways=gateways, offline=offline, why=events)
+
+
+def _kind(kind: str) -> EventKind:
+    from typing import cast
+    return cast(EventKind, kind)
+
+
+__all__ = ["busy", "caption", "rows"]

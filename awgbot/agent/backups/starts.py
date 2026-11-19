@@ -1,0 +1,143 @@
+"""starts.py — шаг старта модуля backups: итог восстановления, которое шло вне процесса агента.
+
+Маркеры итога — файлы каталога данных агента: их пишет сценарий восстановления (в базе их хранить
+нельзя — база как раз и подменяется), читает этот шаг и убирает. Форма — `model.RestoreFailed` и
+`model.RestoreReport` (JSON с полями этих типов): договор «установщик ↔ агент».
+
+- `restore-failed.json` — восстановление, запущенное из чата, не прошло: событие
+  `evt_backup_restore_failed` с кодом причины (`RestoreCode`; пусто — `aborted`) и текстом системы;
+- `restore-done.json` — восстановление прошло: событие `evt_backup_restore_done` по итогу слияния, затем
+  ожидание шлюзов (`_wait.start`); файл следов интерфейса восстановленной копии (`restore-ui.json`,
+  его оставляет сценарий) — модулю канала (`channels.telegram.ui_put("all")`), тот отдаст его боту.
+"""
+from __future__ import annotations
+
+import json
+import logging
+from pathlib import Path
+from typing import Any, Final, Mapping, get_args
+
+from awgbot.agent.backups import _files, _wait
+from awgbot.agent.backups._ctx import Ctx
+from awgbot.agent.backups.model import LostDevice, RestoreCode, RestoreMerge, SlotPlan
+from awgbot.agent.kernel.wiring import Start
+from awgbot.proto import events as ev
+from awgbot.proto.errors import ApiError
+from awgbot.proto.types import Addr4, Fd, sys_text
+
+log = logging.getLogger("awgbot.agent.backups")
+
+DONE: Final = "restore-done.json"
+FAILED: Final = "restore-failed.json"
+UI: Final = "restore-ui.json"
+ABORTED: Final = "aborted"
+_CODES: Final = frozenset(get_args(RestoreCode))
+_CASES: Final = frozenset(("same", "rekeyed", "device", "twin", "removed", "restored", "added"))
+_LINES: Final = frozenset(("same", "clean", "unreadable", "foreign"))
+
+
+def _pop(path: Path) -> dict[str, Any] | None:
+    """Маркер — прочитать и убрать; нет или не JSON-объект — `None` (не объект — тоже убирается)."""
+    try:
+        raw = _files.read(path)
+    except OSError:
+        return None
+    _files.remove(path)
+    try:
+        got = json.loads(raw.decode("utf-8"))
+    except ValueError:
+        return None
+    return got if isinstance(got, dict) else None
+
+
+def _text(v: object, limit: int) -> str:
+    return "" if v is None else str(v)[:limit]
+
+
+def merge_of(d: object) -> RestoreMerge | None:
+    if not isinstance(d, dict) or d.get("line") not in _LINES:
+        return None
+    slots = [SlotPlan(slot=int(s["slot"]), case=s["case"], name=_text(s.get("name"), 64), label=_text(s.get("label"), 32),
+                      link_if=_text(s.get("link_if"), 15))
+             for s in d.get("slots") or [] if isinstance(s, dict) and s.get("case") in _CASES
+             and isinstance(s.get("slot"), int) and 1 <= s["slot"] <= 64]
+    lost = [LostDevice(device=_text(x.get("device"), 64), profile=_text(x.get("profile"), 64),
+                       address=_text(x.get("address"), 43)) for x in d.get("lost") or [] if isinstance(x, dict)]
+    blocked = [Addr4(a) for a in d.get("blocked") or [] if isinstance(a, str)]
+    return RestoreMerge(line=d["line"], empty=bool(d.get("empty")), created_at=_text(d.get("created_at"), 40),
+                        slots=slots, lost=lost, expired=int(d.get("expired") or 0), blocked=blocked)
+
+
+def _profile_ids(d: Mapping[str, Any]) -> list[int]:
+    """Номера профилей не вставших устройств — их кладёт итог слияния рядом с именем (`profile_id`)."""
+    return [int(x.get("profile_id") or 0) for x in d.get("lost") or [] if isinstance(x, dict)]
+
+
+class Steps:
+    def __init__(self, ctx: Ctx) -> None:
+        self._ctx = ctx
+
+    def starts(self) -> tuple[Start, ...]:
+        return (Start("backups.restore_done", self.restore_done),)
+
+    def restore_done(self) -> None:
+        ctx = self._ctx
+        data = ctx.paths.data
+        failed = _pop(data / FAILED)
+        if failed is not None:
+            code = str(failed.get("code") or "")
+            fields: dict[str, Any] = {"reason": code if code in _CODES and code else ABORTED}
+            detail = sys_text(str(failed.get("detail") or ""))
+            if detail:
+                fields["os"] = detail
+            ctx.events.emit(ev.evt_backup_restore_failed, "", fields)
+        done = _pop(data / DONE)
+        if done is None:
+            return
+        merge = merge_of(done.get("merge"))
+        self._report(done, merge)
+        if merge is not None:
+            try:
+                _wait.start(ctx, merge)
+            except ApiError as e:
+                log.warning("ожидание шлюзов после восстановления не начато: %s", e.data.get("why") or e.name)
+        self._ui()
+
+    def _report(self, done: Mapping[str, Any], merge: RestoreMerge | None) -> None:
+        ctx = self._ctx
+        created = str(done.get("created_at") or "")
+        try:
+            at = ctx.clock.moment(ctx.clock.parse(created))
+        except ValueError:
+            at = ctx.clock.moment()
+        raw = done.get("merge") if isinstance(done.get("merge"), dict) else {}
+        ids = _profile_ids(raw) if isinstance(raw, dict) else []
+        lost = list(merge.lost) if merge is not None else []
+        pairs = [(d, ids[i] if i < len(ids) else 0) for i, d in enumerate(lost)]
+        shown = [(d, pid) for d, pid in pairs if pid >= 1]
+        slots = list(merge.slots) if merge is not None else []
+        ctx.events.emit(ev.evt_backup_restore_done, "", {
+            "at": at, "gateways": [{"id": s.slot, "name": s.name} for s in slots], "labels": [s.label for s in slots],
+            "cases": [s.case for s in slots], "lost_devices": [d.device for d, _ in shown],
+            "lost_profiles": [{"id": pid, "name": d.profile} for d, pid in shown],
+            "lost_addresses": [d.address.split("/")[0] for d, _ in shown]})       # адрес устройства — без «/32»
+
+    def _ui(self) -> None:
+        ctx = self._ctx
+        path = ctx.paths.data / UI
+        if not path.exists():
+            return
+        try:
+            fd = _files.open_read(path)
+        except OSError as e:
+            log.warning("следы интерфейса восстановленной копии не прочитаны: %s", e)
+            return
+        try:
+            ctx.telegram.ui_put("all", Fd(fd))                 # дескриптор закрывает принявший
+        except ApiError as e:
+            log.warning("следы интерфейса восстановленной копии не переданы: %s", e.data.get("why") or e.name)
+            return
+        _files.remove(path)
+
+
+__all__ = ["DONE", "FAILED", "Steps", "UI", "merge_of"]

@@ -1,194 +1,191 @@
-"""
-_restore.py — копии (см. __init__): копия из чата — на диск шифрованной
-(restore-pending.tgz.enc, 0600: `awg-bot restore` расшифрует её фразой из базы
-во временный каталог операции и удалит при любом исходе), запуск `awg-bot
-restore` службой хоста вне групп процессов частей и маркер его итога.
+"""_restore.py — отложенная копия под отпечатком, подготовка и запуск восстановления, уборка.
 
-Файл вопроса «♻️ Восстановить?» — на диске, а не в данных диалога FSM: любой
-state.clear() (другой диалог, /start) стирал бы его, и кнопка отвечала «нет
-файла». В FSM и кнопке — только отпечаток; срок — час, один вопрос за раз;
-каталог — каталог копий/restore (рядом с restore-pending, те же права).
+Присланная копия ждёт ответа человека на диске шифрованной, а не в памяти диалога: любой сброс диалога
+стирал бы её, и кнопка отвечала бы «нет файла». Каталог — `restore/` в каталоге копий (0700): файл
+`pending-<отпечаток>.bin` (0600) и рядом его план с моментом, когда копию отложили. Срок — час, одна за
+раз: новая вытесняет прежнюю (её вопрос уже помечен «не актуально»).
 
-Маркеры итога — файлы каталога данных: в БД их хранить нельзя, БД как раз и
-подменяется. Чтения маркеров и запуск — без экземпляра модуля: прежний слой
-зовёт их и с класса.
+Запуск: копия — на место восстановления (`restore-pending.tgz.enc` прямо в каталоге копий, 0600) и
+рядом план, который человек видел в вопросе (после остановки службы слияние сверит его с текущим);
+затем служба хоста ставит сценарий восстановления установленным кодом (`update.restore`) вне процесса
+агента. Не принят — подготовленное и отложенная копия убираются этим же вызовом: файл с ключами на
+диске не задерживается. Осиротевшее подготовленное (процесс оборвался между подготовкой и запуском)
+убирает такт `backups.sweep`.
 """
 from __future__ import annotations
 
 import json
 import time
+from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any, Final, NoReturn
 
-from awgbot.agent.backups._ports import Files, Host
+from awgbot.agent.backups import _files
+from awgbot.agent.backups._ctx import Ctx
+from awgbot.agent.backups.model import INSTALLING, LAUNCH, NO_FILE, RUNNING, RestoreReady
+from awgbot.agent.kernel.host import HostRefused
+from awgbot.proto.errors import ApiError
 
-if TYPE_CHECKING:
-    from awgbot.agent.backups.ops import Backups
-
-RESTORE_PENDING = "restore-pending.tgz.enc"
-RESTORE_DONE = "restore-done.json"
-RESTORE_PLAN = "restore-pending.plan.json"
-RESTORE_STASH_DIR = "restore"
-RESTORE_STASH_TTL = 3600
-RESTORE_FAILED = "restore-failed.json"
-RESTORE_PRUNE = ".restore-prune"
-
-
-def stash_dir(backup_dir: Path) -> Path:
-    return backup_dir / RESTORE_STASH_DIR
+STASH_DIR: Final = "restore"
+STASH_TTL: Final = 3600
+PENDING: Final = "restore-pending.tgz.enc"
+PLAN: Final = "restore-pending.plan.json"
+PREPARED_AT: Final = "prepared_at"         # момент подготовки в файле плана — такту уборки
+ORPHAN_S: Final = 3600
 
 
-def stash(m: Backups, fp: str, blob: bytes, plan: dict[str, Any] | None, created_at: str) -> None:
-    """Отложить файл вопроса под отпечатком (0600); прежние вопросы — прочь:
-    их сообщения уже помечены «не актуально»."""
-    f = m.p.files
-    d = stash_dir(m.p.setup.backup_dir())
-    f.mkdir(d, mode=0o700)
-    for old in f.glob(d, "pending-*"):
-        if old.name not in (f"pending-{fp}.bin", f"pending-{fp}.json"):
-            try:
-                f.unlink(old)
-            except OSError:
-                pass
-    f.write_new(d / f"pending-{fp}.bin", blob)
-    meta = {"plan": plan or {}, "created_at": created_at}
-    f.write_new(d / f"pending-{fp}.json", json.dumps(meta, ensure_ascii=False).encode("utf-8"))
+def failed(why: str, **data: Any) -> NoReturn:
+    raise ApiError("failed", {"why": why, **data})
 
 
-def stashed(m: Backups, fp: str) -> dict[str, Any] | None:
-    """Отложенный файл по отпечатку: {blob, plan, created_at}; нет или старше
-    часа (тогда он удаляется) — None."""
+def host_data(e: HostRefused) -> dict[str, Any]:
+    """Поля `HostRefusal` в данных отказа операции: причина службы хоста — `host_why` (ключ `why` занят
+    кодом самого отказа)."""
+    r = e.refusal
+    return {"op": r.op, "code": r.code, "host_why": r.why, "detail": r.detail, "path": r.path}
+
+
+@dataclass(frozen=True)
+class Stashed:
+    blob: bytes
+    plan: dict[str, Any]
+    created_at: str
+
+
+def _dir(ctx: Ctx) -> Path:
+    return ctx.paths.copies / STASH_DIR
+
+
+def _paths(ctx: Ctx, fp: str) -> tuple[Path, Path]:
+    d = _dir(ctx)
+    return d / f"pending-{fp}.bin", d / f"pending-{fp}.json"
+
+
+def stash(ctx: Ctx, fp: str, blob: bytes, plan: dict[str, Any], created_at: str) -> None:
+    """Отложить копию под отпечатком; прежние — прочь."""
+    d = _dir(ctx)
+    d.mkdir(parents=True, exist_ok=True, mode=0o700)
+    keep = {p.name for p in _paths(ctx, fp)}
+    for old in d.glob("pending-*"):
+        if old.name not in keep:
+            _files.remove(old)
+    bin_p, meta_p = _paths(ctx, fp)
+    _files.write_private(bin_p, blob)
+    meta = {"plan": plan, "created_at": created_at, "at": ctx.clock.moment()}
+    _files.write_private(meta_p, json.dumps(meta, ensure_ascii=False).encode("utf-8"))
+
+
+def _expired(ctx: Ctx, at: object) -> bool:
+    try:
+        return ctx.clock.now().timestamp() - ctx.clock.parse(str(at)).timestamp() > STASH_TTL
+    except ValueError:
+        return True
+
+
+def stashed(ctx: Ctx, fp: str) -> Stashed | None:
+    """Отложенная копия по отпечатку; нет или срок вышел (тогда она убирается) — `None`."""
     if not fp:
         return None
-    f = m.p.files
-    d = stash_dir(m.p.setup.backup_dir())
-    bin_p, meta_p = d / f"pending-{fp}.bin", d / f"pending-{fp}.json"
+    bin_p, meta_p = _paths(ctx, fp)
     try:
-        if time.time() - f.mtime(bin_p) > RESTORE_STASH_TTL:
-            drop(m, fp)
+        meta = json.loads(_files.read(meta_p).decode("utf-8"))
+        if not isinstance(meta, dict):
             return None
-        blob = f.read(bin_p)
-        meta = json.loads(f.read_text(meta_p))
+        if _expired(ctx, meta.get("at")):
+            drop(ctx, fp)
+            return None
+        blob = _files.read(bin_p)
     except (OSError, ValueError):
         return None
-    return {"blob": blob, "plan": meta.get("plan") or {}, "created_at": str(meta.get("created_at") or "")}
+    plan = meta.get("plan")
+    return Stashed(blob, plan if isinstance(plan, dict) else {}, str(meta.get("created_at") or ""))
 
 
-def drop(m: Backups, fp: str) -> None:
-    d = stash_dir(m.p.setup.backup_dir())
-    for p in (d / f"pending-{fp}.bin", d / f"pending-{fp}.json"):
+def drop(ctx: Ctx, fp: str) -> None:
+    for p in _paths(ctx, fp):
+        _files.remove(p)
+
+
+def _prepare(ctx: Ctx, blob: bytes, plan: dict[str, Any]) -> Path:
+    folder = ctx.paths.copies
+    dst = folder / PENDING
+    _files.write_private(dst, blob)
+    _files.write_private(folder / PLAN, json.dumps({**plan, PREPARED_AT: ctx.clock.moment()},
+                                                   ensure_ascii=False).encode("utf-8"))
+    return dst
+
+
+def _unprepare(ctx: Ctx) -> None:
+    _files.remove(ctx.paths.copies / PENDING)
+    _files.remove(ctx.paths.copies / PLAN)
+
+
+def _installing(ctx: Ctx) -> bool:
+    return bool(ctx.updates.install().busy)
+
+
+def ready(ctx: Ctx, fp: str) -> RestoreReady:
+    """Флаг «запущено», отложенная копия, занятость установщика — последняя спрашивается, только когда
+    первые два пропускают (тем же порядком, что у запуска)."""
+    running = ctx.live.running
+    file = not running and stashed(ctx, fp) is not None
+    return RestoreReady(running=running, file=file, installing=file and _installing(ctx))
+
+
+def restore(ctx: Ctx, fp: str) -> None:
+    if ctx.live.running:
+        failed(RUNNING)
+    got = stashed(ctx, fp)
+    if got is None:
+        failed(NO_FILE)
+    if _installing(ctx):
+        failed(INSTALLING)
+    held = ctx.hold.get().held()
+    if held is not None:
+        raise ApiError("failed", asdict(held))             # отложенная копия остаётся: повторить можно
+    ctx.live.running = True                                # повтор во время подготовки — «уже запущено»
+    try:
+        path = _prepare(ctx, got.blob, got.plan)
         try:
-            m.p.files.unlink(p)
-        except OSError:
-            pass
+            ctx.host.restore(str(path))
+        except HostRefused as e:
+            _unprepare(ctx)
+            drop(ctx, fp)
+            failed(LAUNCH, **host_data(e))
+    except BaseException:
+        ctx.live.running = False
+        _unprepare(ctx)
+        raise
+    drop(ctx, fp)                                          # запущено: службы остановит сценарий
 
 
-def refuse_busy(m: Backups) -> None:
-    """Пара занята пользователями — восстановление из чата не начинается: мои
-    пользователи у второго сервера, его — у меня или ждём правки журнала. Отказ
-    словами резерва (`ServiceError`) — до осмотра копии и до подготовки, а не
-    после остановки службы: сторож `awg-bot restore` проверяет то же последним
-    перед остановкой, но это уже после «восстанавливаю» в чате."""
-    m.p.reserve.refuse_if_away()
-    m.p.reserve.refuse_if_waiting()
-
-
-def unprepare(m: Backups, path: str) -> None:
-    """Подготовленное, но не запущенное — прочь: файл с ключами на месте
-    восстановления и план рядом с ним (их кладёт `prepare_file`)."""
-    for p in (Path(path), m.p.setup.backup_dir() / RESTORE_PLAN):
+def sweep(ctx: Ctx) -> None:
+    """Отложенные копии, чей срок вышел, и подготовленное без запуска старше часа — прочь."""
+    d = _dir(ctx)
+    for meta_p in d.glob("pending-*.json") if d.exists() else ():
+        fp = meta_p.stem[len("pending-"):]
         try:
-            m.p.files.unlink(p)
-        except OSError:
-            pass
-
-
-def prepare_file(m: Backups, blob: bytes, plan: dict[str, Any] | None = None) -> str:
-    """Шифрованный файл из чата — на диск, откуда его возьмёт awg-bot
-    restore, и рядом — план из вопроса: после остановки сервиса слияние
-    сверит его с текущим. Открытого содержимого вне временного каталога
-    операции нет."""
-    f = m.p.files
-    folder = m.p.setup.backup_dir()
-    f.mkdir(folder)
-    dst = folder / RESTORE_PENDING
-    f.write_new(dst, blob)
-    f.chmod(dst, 0o600)
-    plan_path = folder / RESTORE_PLAN
-    if plan:
-        f.write_text(plan_path, json.dumps(plan, ensure_ascii=False))
-    elif f.exists(plan_path):
-        f.unlink(plan_path)
-    return str(dst)
-
-
-def prepare_release(m: Backups, plan: dict[str, Any] | None) -> str:
-    """Версия бэкапа другая — выпуск бэкапа с GitHub до запуска restore
-    (sha256 = digest метки): путь к архиву; та же версия — пусто. Сеть или
-    sha256 — ошибка обновлений (кнопку можно нажать снова)."""
-    rel = (plan or {}).get("release") or {}
-    if not rel or rel.get("kind") in ("", m.p.release.same()):
-        return ""
-    label = {"version": rel.get("version"), "digest": rel.get("digest")}
-    cache = m.p.release.meta_cache()
-    full = m.p.release.plan(label, meta_cache=cache,     # тот же выпуск, свежий ответ GitHub
-                            installed_release=bool(m.p.label.installed_digest()))
-    if full["error"]:
-        m.p.release.refuse(full["error"])
-    return m.p.release.fetch(full)
-
-
-def launch(host: Host, path: str, release: str = "", version: str = "") -> None:
-    """awg-bot restore --yes — ВНЕ групп процессов частей: он остановит сервис,
-    подменит БД/конфиги и запустит бота заново; итог доложит новый процесс
-    по маркеру restore-done.json. Ставит его служба хоста: установленный
-    скрипт и аргументы — её, отсюда — только файлы. release — выпуск бэкапа,
-    уже скачанный: переход на него до слияния; version — его версия."""
-    host.restore(path, release, version)
-
-
-def done_pending(files: Files, data_dir: Path) -> bool:
-    """Этот старт — первый после восстановления (маркер) или после отката
-    прерванного (метка prune): DROP, наложенные restore по собранной базе,
-    сверка снимет лишние. Метка отката — одноразовая."""
-    prune = data_dir / RESTORE_PRUNE
-    flagged = files.exists(prune)
-    if flagged:
-        try:
-            files.unlink(prune)
-        except OSError:
-            pass
-    return flagged or files.exists(data_dir / RESTORE_DONE)
-
-
-def failed_pop(files: Files, data_dir: Path) -> dict[str, Any]:
-    """Отказ восстановления из чата (пишет awg-bot restore): {"failed",
-    "code" — код причины (у маркера прежнего вида его нет), "release" — выпуск
-    бэкапа, на который не перешли, "from" — версия, которая работает}; нет —
-    пусто."""
-    p = data_dir / RESTORE_FAILED
-    d: Any
+            meta = json.loads(_files.read(meta_p).decode("utf-8"))
+        except (OSError, ValueError):
+            meta = {}
+        if _expired(ctx, meta.get("at") if isinstance(meta, dict) else None):
+            drop(ctx, fp)
+    for orphan in d.glob("pending-*.bin") if d.exists() else ():
+        if not orphan.with_suffix(".json").exists():
+            _files.remove(orphan)
+    if ctx.live.running:
+        return
+    pending = ctx.paths.copies / PENDING
+    if not pending.exists():
+        return
     try:
-        d = json.loads(files.read_text(p))
-    except (OSError, ValueError):
-        d = None
-    try:
-        files.unlink(p)
-    except OSError:
-        pass
-    return d if isinstance(d, dict) else {}
+        at = json.loads(_files.read(ctx.paths.copies / PLAN).decode("utf-8")).get(PREPARED_AT)
+        old = ctx.clock.now().timestamp() - ctx.clock.parse(str(at)).timestamp() > ORPHAN_S
+    except (OSError, ValueError, AttributeError):
+        old = (_files.age(pending, time.time()) or 0.0) > ORPHAN_S
+    if old:
+        _unprepare(ctx)
 
 
-def done_pop(files: Files, data_dir: Path) -> Any:
-    """Маркер завершённого восстановления (пишет awg-bot restore) — прочитать
-    и убрать."""
-    p = data_dir / RESTORE_DONE
-    try:
-        d = json.loads(files.read_text(p))
-    except (OSError, ValueError):
-        return None
-    try:
-        files.unlink(p)
-    except OSError:
-        pass
-    return d
+__all__ = ["PENDING", "PLAN", "STASH_TTL", "Stashed", "drop", "failed", "host_data", "ready", "restore", "stash",
+           "stashed", "sweep"]

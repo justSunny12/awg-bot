@@ -1,79 +1,58 @@
-"""
-_inspect.py — копии (см. __init__): разбор копии, присланной в чат, и план
-восстановления для вопроса.
+"""_inspect.py — осмотр присланной копии и план восстановления для вопроса.
 
-Принимается только шифрованная копия сервера AWG (распознаётся по
-содержимому, не по имени): годная правилу приёма (`_accept`: база копии по её
-заголовку, версия, то же поколение AmneziaWG, тот же администратор — из чата
-чужую копию не восстанавливают; из терминала — можно). Версия бэкапа другая —
-переход на его выпуск: выпуск есть на GitHub и sha256 совпал с digest метки,
-иначе отказ. Копия выпуска 4.x перехода не требует: её база проходит шаг схемы
-(`legacy42`) во временном каталоге плана — план в вопросе строится по
-переведённой базе, как его построит `awg-bot restore`; отказ шага — отказ
-осмотра с причиной. Ответ несёт план — тот же, что исполнит слияние в `awg-bot
-restore`, со строкой версии. У шлюза этого осмотра нет: его настройки — в
-бэкапе сервера AWG, копию в чате шлюза бот убирает с объяснением.
+Принимается только шифрованная копия сервера AWG (распознаётся по содержимому, не по имени), годная
+правилу приёма (`_accept`). Пара серверов мешает — отказ до чтения и расшифровки. Годная копия
+откладывается под отпечатком на час (`_restore.stash`); ответ несёт план — тот же, что исполнит
+слияние после остановки службы, с выпуском, на котором снята копия. Сети не ходит; к службе хоста —
+за ключами текущих линков (сопоставить их с описью копии).
 """
 from __future__ import annotations
 
+import hashlib
+import io
 import logging
-from typing import TYPE_CHECKING, Any, Callable, cast
+import os
+import tarfile
+import tempfile
+from dataclasses import asdict
+from pathlib import Path
+from typing import Any, Final, Mapping, cast
 
-from awgbot.agent.backups import legacy42 as _legacy42
-from awgbot.agent.backups import plan as _plan
-from awgbot.agent.backups._crypto import enc_kwargs
+from awgbot.agent.backups import _accept, _archive, _crypto, _label, _restore, plan as _plan
+from awgbot.agent.backups._ctx import Ctx
+from awgbot.agent.backups._plantypes import Plan
+from awgbot.agent.backups.model import (DB_UNREADABLE, NO_PHRASE, NOT_BACKUP, OPEN, TOO_OLD, WRONG_PHRASE,
+                                        Inspection, PlanLine, RestorePlan, SlotCase, SlotPlan)
+from awgbot.agent.backups.store import PHRASE
+from awgbot.agent.configs.model import SERVER_HOST
+from awgbot.agent.kernel.conf import place
+from awgbot.agent.kernel.host import HostRefused
+from awgbot.proto.errors import ApiError
+from awgbot.proto.release import VERSION
+from awgbot.proto.types import Fd
 
-if TYPE_CHECKING:
-    from awgbot.agent.backups.ops import Backups
+log = logging.getLogger("awgbot.agent.backups")
 
-log = logging.getLogger("awgbot.backup")
-
-OPEN_REFUSAL = "резервная копия не зашифрована — восстанавливаются только шифрованные резервные копии (.tgz.enc)"
-NOT_BACKUP = "не похоже на резервную копию сервера AWG"
-RANDOM_KEY = ("это резервная копия прежних версий (шлюза или сервера), зашифрованная случайным ключом, — восстановиться "
-              "из неё не получится")
-TERMINAL = "sudo awg-bot restore <файл>"
-TOO_BIG = f"резервная копия больше 20 МБ — из чата бот её не скачает; восстанови в терминале сервера: {TERMINAL}"
-SUFFIXES = (".tgz", ".tgz.enc", ".tar.gz", ".tar.gz.enc")
-UNREADABLE = "база в резервной копии не читается"
-NO_PHRASE_HERE = ("резервная копия зашифрована, а ключевая фраза здесь не задана — задай её в «🔐 Шифрование» "
-                  "и пришли файл снова")
-WRONG_PHRASE = ("не удалось расшифровать — ключевая фраза не подходит: резервную копию, снятую "
-                f"с прежней фразой, восстанови в терминале сервера: {TERMINAL}")
-
-
-class _StepRefused(Exception):
-    """Шаг схемы над базой копии 4.x не прошёл: причина словами — в `args[0]`."""
+SUFFIXES: Final = (".tgz", ".tgz.enc", ".tar.gz", ".tar.gz.enc")
+FP_LEN: Final = 12
 
 
-def recognize(name: str, blob: bytes | None, *, magic: bytes,
-              read_label: Callable[[bytes], dict[str, Any] | None]) -> str:
-    """Чей это бэкап: "main" | "gw" | "any" (шифрованный, роль внутри) | ""
-    — не бэкап. По имени (awg-bot-backup-<роль>-…, awg-bot-gw…) или, когда
-    содержимое есть, по нему: подпись шифрованного бэкапа или метка в
-    архиве. Архив выпуска awg-bot.tgz и прочие файлы — не бэкап."""
+def fingerprint(raw: bytes) -> str:
+    """Отпечаток присланного файла — начало sha256: под ним копия отложена, его несёт кнопка вопроса."""
+    return hashlib.sha256(raw).hexdigest()[:FP_LEN]
+
+
+def _recognized(name: str, blob: bytes) -> bool:
+    """Похоже на копию, хоть и не шифрованную: имя копии или метка в архиве."""
     n = (name or "").lower()
-    by_name = ""
-    if n.endswith(SUFFIXES):
-        if n.startswith("awg-bot-backup-main"):
-            by_name = "main"
-        elif n.startswith(("awg-bot-backup-gw", "awg-bot-gw")):
-            by_name = "gw"
-        elif n.startswith("awg-bot-backup"):
-            by_name = "any"
-    if blob is None:
-        return by_name
-    if blob.startswith(magic):
-        return by_name or "any"
-    label = read_label(blob) if blob[:2] == b"\x1f\x8b" or blob[257:262] == b"ustar" else None
-    if label is not None:
-        return "gw" if str(label.get("role") or "") == "gw" else "main"
-    return by_name
+    if n.endswith(SUFFIXES) and n.startswith(("awg-bot-backup", "awg-bot-gw")):
+        return True
+    if blob[:2] == b"\x1f\x8b" or blob[257:262] == b"ustar":
+        return _label.read(blob) is not None
+    return False
 
 
-def _member(plain: bytes, name: str) -> bytes | None:
-    import io
-    import tarfile
+def member(plain: bytes, name: str) -> bytes | None:
     try:
         with tarfile.open(fileobj=io.BytesIO(plain), mode="r:*") as tar:
             f = tar.extractfile(name)
@@ -82,103 +61,115 @@ def _member(plain: bytes, name: str) -> bytes | None:
         return None
 
 
-def inspect(m: Backups, blob: bytes, filename: str = "") -> dict[str, Any]:
-    """Расшифровать, прочитать метку, проверить сторожа и построить план.
-    {ok, created_at, plan (dict), error}; файл держит вызывающий сам —
-    шифрованным (prepare_restore)."""
-    magic = m.p.crypt.magic()
-    if not blob.startswith(magic):
-        known = recognize(filename, blob, magic=magic, read_label=m.p.label.read)
-        return {"ok": False, "error": OPEN_REFUSAL if known else NOT_BACKUP}
+def conf_host(raw: bytes | None) -> str:
+    """Адрес сервера для пользователей из файла настроек копии; нет — пусто."""
+    if raw is None:
+        return ""
+    from ruamel.yaml import YAML
     try:
-        if m.p.crypt.mode(blob) == "random":
-            # случайным ключом шифровали только бэкапы прежних версий (шлюза и сервера):
-            # фраза к нему не подойдёт по построению — отказ словами до расшифровки
-            return {"ok": False, "error": RANDOM_KEY}
-    except ValueError:
-        return {"ok": False, "error": NOT_BACKUP}
-    kw = enc_kwargs(m)
-    if kw is None:
-        return {"ok": False, "error": NO_PHRASE_HERE}
+        doc: Any = YAML(typ="safe").load(raw.decode("utf-8"))
+    except Exception:                                  # noqa: BLE001 — иерархия ошибок ruamel
+        return ""
+    for seg in place(SERVER_HOST)[1].split("."):
+        if not isinstance(doc, dict):
+            return ""
+        doc = doc.get(seg)
+    return "" if doc is None or isinstance(doc, dict) else str(doc)
+
+
+def current_pubs(ctx: Ctx) -> dict[str, tuple[str, str]]:
+    """Ключи текущих линков по конфигам, которые отдала служба хоста; не отдала — пусто (сопоставление
+    по ключам тогда скажет «ключи сменились», как у непрочитанного файла)."""
+    slots = ctx.slots.list()
+    links = [str(s.link) for s in slots]
     try:
-        plain = m.p.crypt.decrypt(blob, kw)
-    except Exception:                              # noqa: BLE001
-        return {"ok": False, "error": WRONG_PHRASE}
-    label = m.p.label.read(plain)
-    db = _member(plain, "state/bot.db")
-    admin_copy = m.p.label.env_admin_id(_member(plain, "state/env"))
-    err = m.p.label.check(label, admin_id_copy=admin_copy, chat=True, db=db)
-    if err:
-        log.info("бэкап отвергнут: %s", err)
-        return {"ok": False, "error": err}
-    label = cast(dict[str, Any], label)            # сторож метки пропускает только метку
-    step = None
-    if _legacy42.former(label):
-        rel = _same_release(m, label)              # копия 4.x: перехода на её выпуск нет, сети не нужно
-        if _legacy42.needs_step(db):
-            step = _step(m, _legacy42.admin_number(admin_copy))
-    else:
-        cache = m.p.release.meta_cache()
-        rel = m.p.release.plan(label, meta_cache=cache,     # другая версия — выпуск с GitHub (сеть)
-                               installed_release=bool(m.p.label.installed_digest()))
-        if rel["error"]:
-            log.info("бэкап отвергнут: %s", rel["error"])
-            return {"ok": False, "error": rel["error"]}
-    try:
-        p = restore_plan(plain, label, m.p.setup.db_file(), site=m.p.site, step=step)
-    except _StepRefused as e:
-        log.info("бэкап отвергнут: %s", e.args[0])
-        return {"ok": False, "error": e.args[0]}
-    except Exception as e:                         # noqa: BLE001 — база бэкапа не читается
-        log.warning("план восстановления не построен: %s", e)
-        return {"ok": False, "error": UNREADABLE}
-    p.release = m.p.release.public(rel)
-    return {"ok": True, "created_at": str(label.get("created_at") or ""), "plan": p.to_dict()}
+        files = dict(_archive.host_files(ctx, links))
+    except HostRefused as e:
+        log.warning("осмотр копии: конфиги линков не прочитаны: %s", e)
+        return {}
+    return {link: _label.link_pubs(files, link) for link in links}
 
 
-def _same_release(m: Backups, label: dict[str, Any]) -> dict[str, Any]:
-    """Итог перехода «та же версия» для копии 4.x — тот же вид, что у плана
-    выпуска: строки версии в вопросе нет, выпуск не качается."""
-    ver = str(label.get("version") or "")
-    return {"kind": m.p.release.same(), "tag": f"v{ver}" if ver and not ver.startswith("v") else ver,
-            "version": ver, "from": "", "digest": str(label.get("digest") or ""), "withdrawn": "",
-            "release": None, "error": ""}
+def _here_admins(ctx: Ctx) -> tuple[str, ...]:
+    admin = ctx.identity.admin()
+    return tuple(str(b.subject) for b in admin.bindings if b.provider == "telegram") if admin is not None else ()
 
 
-def _step(m: Backups, admin_id: int) -> Callable[[str], None]:
-    """Шаг схемы над базой копии 4.x в каталоге плана; отказ — `_StepRefused` словами."""
-    def run(copy_dir: str) -> None:
-        log.info("резервная копия 4.x: база копии переводится шагом схемы во временном каталоге плана")
-        facts = _legacy42.migrate_copy(copy_dir, admin_id=admin_id, schema=m.p.setup.schema())
-        if not facts.ok:
-            raise _StepRefused(m.p.label.step_refused(facts.why, facts.detail, facts.keys))
-    return run
+def contract_plan(p: Plan) -> RestorePlan:
+    profiles, devices = (tuple(p.replaced) + (0, 0))[:2]
+    slots = [SlotPlan(slot=s.slot, case=cast(SlotCase, s.case), name=s.name[:64], label=s.label[:32],
+                      link_if=s.link_if[:15]) for s in p.slots]
+    return RestorePlan(line=cast(PlanLine, p.line), empty=bool(p.empty), slots=slots,
+                       replaced_profiles=int(profiles), replaced_devices=int(devices), expired_now=int(p.expired_now),
+                       host_copy=p.host_copy[:253], host_cur=p.host_cur[:253], first_slot_back=bool(p.first_slot_back),
+                       version=p.version[:24], created_at=p.created_at[:40])
 
 
-def restore_plan(plain: bytes, label: dict[str, Any], cur_db: str | None = None, *,
-                 site: _plan.Site | None = None, step: Callable[[str], None] | None = None) -> _plan.Plan:
-    """План по базе бэкапа (во временный каталог) и текущей базе. `step` — шаг
-    схемы над распакованной копией (копия 4.x) до плана; каталог убирается на
-    любом выходе."""
-    import io
-    import os
-    import tarfile
-    import tempfile
+def _build_plan(ctx: Ctx, plain: bytes, label: Mapping[str, Any], db: bytes) -> Plan:
     with tempfile.TemporaryDirectory(prefix="awg-restore-plan-") as d:
-        state = os.path.join(d, "state")
-        os.makedirs(os.path.join(state, "conf"))
-        with tarfile.open(fileobj=io.BytesIO(plain), mode="r:*") as tar:
-            for name in ("state/bot.db", "state/conf/app.yaml"):
-                f = None
-                try:
-                    f = tar.extractfile(name)
-                except KeyError:
-                    pass
-                if f is not None:
-                    with open(os.path.join(d, name), "wb") as out:
-                        out.write(f.read())
-        if not os.path.exists(os.path.join(state, "bot.db")):
-            raise ValueError("в резервной копии нет базы")
-        if step is not None:
-            step(d)
-        return _plan.plan_for_dir(label, d, cur_db=cur_db, site=site)
+        copy_db = Path(d) / "bot.db"
+        fd = os.open(copy_db, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "wb") as f:
+            f.write(db)
+        host_cur = ctx.configs.server_host() if ctx.configs is not None else ""
+        host_copy = conf_host(member(plain, place(SERVER_HOST)[0])) or str(host_cur)
+        return _plan.plan(label, str(copy_db), ctx.kernel.path, pubs=current_pubs(ctx), now=ctx.clock.now(),
+                          host_copy=host_copy, host_cur=str(host_cur))
+
+
+def held(ctx: Ctx) -> None:
+    """Пара мешает — отказ до чтения и расшифровки: `failed{why, peer, wait, busy}` как есть."""
+    got = ctx.hold.get().held()
+    if got is not None:
+        raise ApiError("failed", asdict(got))
+
+
+def inspect(ctx: Ctx, blob: Fd, filename: str) -> Inspection:
+    """Файл — из дескриптора (он закрывается здесь и при отказе)."""
+    with os.fdopen(blob, "rb") as f:
+        held(ctx)
+        raw = f.read()
+    return inspect_raw(ctx, raw, filename)
+
+
+def inspect_raw(ctx: Ctx, raw: bytes, filename: str) -> Inspection:
+    """Осмотр байтов копии (пару проверяет вызывающий); годится — отложена под отпечатком."""
+    if not raw.startswith(_crypto.MAGIC):
+        _restore.failed(OPEN if _recognized(filename, raw) else NOT_BACKUP)
+    try:
+        mode = _crypto.mode(raw)
+    except _crypto.NotCopy:
+        _restore.failed(NOT_BACKUP)
+    if mode != "passphrase":
+        _restore.failed(TOO_OLD, version="")             # случайным ключом шифровали только копии 4.x
+    phrase = ctx.store.get(PHRASE)
+    if not phrase:
+        _restore.failed(NO_PHRASE)
+    try:
+        plain = _crypto.decrypt(raw, phrase)
+    except Exception:                                  # noqa: BLE001 — фраза не подходит или файл подделан
+        _restore.failed(WRONG_PHRASE)
+    label = _label.read(plain)
+    db = member(plain, _archive.DB_NAME)
+    verdict = _accept.decide(label, db_head=_label.head(db), installed=VERSION,
+                             generation=lambda: int(ctx.updates.installed().generation), chat=True,
+                             copy_admins=lambda: _plan.copy_admins(db) if db is not None else None,
+                             here_admins=lambda: _here_admins(ctx))
+    if not verdict.ok:
+        log.info("копия отвергнута: %s", verdict.why)
+        raise ApiError("failed", verdict.data())
+    meta = cast(dict[str, Any], label)                 # правило приёма пропускает только метку
+    try:
+        if db is None:
+            raise ValueError("в копии нет базы")
+        p = _build_plan(ctx, plain, meta, db)
+    except Exception as e:                             # noqa: BLE001 — база копии не читается
+        log.warning("план восстановления не построен: %s", e)
+        _restore.failed(DB_UNREADABLE, version=verdict.version)
+    fp = fingerprint(raw)
+    created_at = str(meta.get("created_at") or "")
+    _restore.stash(ctx, fp, raw, p.to_dict(), created_at)
+    return Inspection(fp=fp, created_at=created_at[:40], plan=contract_plan(p))
+
+
+__all__ = ["conf_host", "contract_plan", "current_pubs", "fingerprint", "held", "inspect", "inspect_raw", "member"]

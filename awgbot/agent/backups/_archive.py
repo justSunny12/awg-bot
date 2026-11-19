@@ -1,23 +1,21 @@
-"""
-_archive.py — копии (см. __init__): состав копии сервера AWG, сборка архива и
-запись шифрованного файла.
+"""_archive.py — состав копии сервера AWG, сборка архива и запись шифрованного файла.
 
-Одна резервная копия — один шифрованный файл (*.tgz.enc), который
-разворачивает `awg-bot restore` на любом хосте: метка state/backup-meta.json
-(схема 3; поля базы и правило приёма — `_accept`),
-state/bot.db, state/ui.json (следы интерфейса бота из его хранилища рядом с базой:
-меню чатов, служебные сообщения и история меню — то, что прежде лежало в базе копии;
-снимков списков в копии нет и не было), state/conf/*.yaml (все настройки, из UI и не из UI),
-state/env (токены и id админа), awg/<iface>.conf (интерфейс AWG сервера и
-сторона ВПС каждого линка) и root/gw-<линк>.conf (выданные шлюзовые стороны) —
-их выгружает служба хоста (порт `Host`).
-Сборщик один — копия из чата, по почте, по событию и `awg-bot backup`
-(tools/snapshot). Открытых копий нет: без фразы файла нет. В каталоге копий
-остаются последние KEEP_BACKUPS.
+Одна копия — один шифрованный файл (`*.tgz.enc`), который разворачивает `awg-bot restore` на любом
+хосте. Внутри (`tar.gz`):
 
-Снимок базы — оператор всей базы: backup API SQLite в отдельный файл рядом с
-базой и вырезка в нём того, что в копию не идёт (по реестру владения). Файлы
-хоста (настройки, окружение, каталог копий) читает и пишет порт `Files`.
+- `state/backup-meta.json` — метка (`_label`): выпуск, линия и шаг схемы базы, опись шлюзов;
+- `state/bot.db` — снимок базы агента (`Kernel.copy_to`) без того, что в копию не идёт по реестру
+  владения; снимок не снялся — базы в копии нет, копия частичная (и в метке, и в имени файла);
+- `state/ui.json` — следы интерфейса бота байтами от бота (`channels.telegram.ui_export("all")`), без
+  разбора; бота нет или не ответил — копия без этого файла (не частичная и не отказ);
+- файлы настроек агента под их именем в каталоге частей (`agent/<файл>.yaml`, файл секретов агента);
+- файлы набора `backup` службы хоста под их именами (`awg/<интерфейс>.conf`, `root/gw-<линк>.conf`,
+  файлы каталога части бота). Файл набора есть, а не прочитан, — служба хоста отказывает всей выгрузкой,
+  и копии нет (`HostRefused` уходит вызывающему).
+
+Без фразы файла нет: открытых копий не бывает. В каталоге копий остаются последние `KEEP` снятых
+модулем (последняя полная — всегда: частичная полную не вытесняет); присланный файл для восстановления
+ротация не трогает.
 """
 from __future__ import annotations
 
@@ -25,211 +23,206 @@ import io
 import json
 import logging
 import os
+import secrets
 import sqlite3
-import tempfile
-import time
+import tarfile
+from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Final
 
-from awgbot.agent.backups import _accept
-from awgbot.agent.backups._crypto import BackupKeyMissing, enc_kwargs
-from awgbot.agent.backups._ports import Files
-from awgbot.agent.kernel import state as _state
-from awgbot.common import uihand
-from awgbot.proto import owners
+from awgbot.agent.backups import _crypto, _files, _label, _prints, _wholedb
+from awgbot.agent.backups._ctx import Ctx
+from awgbot.agent.backups.store import PHRASE
+from awgbot.agent.kernel.clock import STORE_TZ
+from awgbot.agent.kernel.secretfile import PATH_IN_PART
+from awgbot.common import conflayout
+from awgbot.common.clock import show_zone
+from awgbot.proto.errors import ApiError
 
-if TYPE_CHECKING:
-    from awgbot.agent.backups.ops import Backups
+log = logging.getLogger("awgbot.agent.backups")
 
-log = logging.getLogger("awgbot.backup")
+KEEP: Final = 5
+PREFIX: Final = "awg-bot-backup-"
+SUFFIX: Final = ".tgz.enc"
+PATTERN: Final = PREFIX + "*" + SUFFIX                 # имена копий в каталоге копий
+PARTIAL: Final = "-partial"
+TAG: Final = "main"
+DB_NAME: Final = "state/bot.db"
+UI_NAME: Final = "state/ui.json"
+AGENT_PART: Final = "agent/"
 
-META_NAME = "state/backup-meta.json"
-UI_NAME = "state/ui.json"
-KEEP_BACKUPS = 5
-PARTIAL_MARK = "-partial"
 
-Extra = list[tuple[str, bytes]]
+class NoPhrase(Exception):
+    """Ключевая фраза не задана: открытых копий нет, копия не снимается."""
 
 
-def strip_foreign_share(con: sqlite3.Connection) -> None:
-    """Что в копию не идёт — ровно по реестру владения (`backup = "out"`): ключи
-    состояния, семейства ключей и таблицы (имя — по первой, исторической группе).
+@dataclass(frozen=True)
+class Written:
+    path: Path
+    partial: bool
+    prints: _prints.Prints
 
-    1. Пакет второй стороны (`rsv_pkg_in`: доля, поколение, отпечаток) и
-       стороны линков её шлюзов (`rsv_guest_links`: ключи, PSK) — копия о своих
-       данных. После восстановления `st` без пакета заставит основу прислать
-       его заново, а новая сессия — переиздать стороны обменом `slots`;
-       половинная запись (поколение без доли, сторона без ключа) выглядела бы
-       для основы как «всё доставлено».
-    2. Снимки списков событий (`list_snap:…`, экран «весь список») — следы
-       интерфейса, а не данные.
-    3. Эпоха и журнал данных (`jrn_*`) — о живом процессе: восстановленная база
-       стартует держателем, сверка с резервом даст снимок со сбросом.
-    4. Кворум (`rsv_quorum`, `rsv_probes`, `rsv_qkeys`, `rsv_qlog`): закрытые ключи
-       зондов и точки второй стороны в копию не идут; восстановленный сервер
-       собирает состав, зонды и ключи кворума заново.
 
-    База без таблиц состояния (копия до них): ключи не снимаются — и дальше
-    ничего не трогается, архив уходит таким, каким был."""
-    reg = owners.load()
+def _main_iface(ctx: Ctx) -> str:
+    """Основной интерфейс сервера — его конфиг идёт в копию."""
+    return next((str(i.name) for i in ctx.peers.ifaces() if i.role == "main"), "")
+
+
+def host_files(ctx: Ctx, links: list[str]) -> list[tuple[str, bytes]]:
+    """Файлы набора `backup` по порядку выгрузки; отказ службы хоста — `HostRefused` как есть."""
+    pair = ctx.pair.get().link()
+    fd = ctx.host.export(_main_iface(ctx), links, str(pair) if pair else None)
+    out: list[tuple[str, bytes]] = []
+    # потоком: дескриптор бывает трубой, по которой назад не прочесть
+    with os.fdopen(fd, "rb") as f, tarfile.open(fileobj=f, mode="r|") as tar:
+        for member in tar:
+            if not member.isfile():
+                continue
+            got = tar.extractfile(member)
+            if got is not None:
+                out.append((member.name, got.read()))
+    return out
+
+
+@dataclass(frozen=True)
+class Snap:
+    """Снимок базы для копии: байты (`None` — не снялся), устройства и линия базы из него — метке."""
+    raw: bytes | None
+    devices: dict[int, tuple[str, int | None]]
+    line: str
+
+
+def _facts(con: sqlite3.Connection) -> tuple[dict[int, tuple[str, int | None]], str]:
     try:
-        _state.delete_many(con, reg.state_forms(backup="out"))
-        con.commit()
-    except Exception:                                          # noqa: BLE001 — схема без таблиц состояния
-        return
-    for prefix in reg.state_prefixes(backup="out"):
-        try:
-            _state.delete_prefix(con, prefix)
-            con.commit()
-        except Exception:                                      # noqa: BLE001 — схема без таблиц состояния
-            pass
-    for table in reg.tables("backup", "out"):
-        try:
-            con.execute(f"DELETE FROM {table}")
-            con.commit()
-        except Exception:                                      # noqa: BLE001 — схема старше эпохи
-            pass
+        rows = con.execute("SELECT id, public_key, twin_of FROM devices").fetchall()
+    except sqlite3.OperationalError:                   # модуля устройств нет в сборке этой базы
+        rows = []
+    devs = {int(r[0]): (str(r[1] or ""), int(r[2]) if r[2] is not None else None) for r in rows}
+    return devs, _wholedb.get(con, _wholedb.DB_LINE) or ""
 
 
-def role() -> str:
-    """Роль в метке: копии бывают только у сервера AWG."""
-    return "main"
-
-
-def db_snapshot_bytes(path: str | Path) -> bytes | None:
-    """Содержимое БД целиком, включая незачекпоинченный WAL: backup API
-    SQLite снимает согласованную копию и на работающем боте. Побайтовое
-    чтение файла отдавало базу без последних транзакций (устройства без
-    ключей после восстановления). Нет файла — None."""
-    path = str(path)
-    if not os.path.exists(path):
-        return None
-    fd, tmp = tempfile.mkstemp(prefix=".snap-", suffix=".db", dir=os.path.dirname(path) or None)
-    os.close(fd)
+def _snapshot(ctx: Ctx) -> Snap:
+    """Снимок базы без того, что в копию не идёт; не снялся — копия без базы, частичная."""
+    ctx.paths.copies.mkdir(parents=True, exist_ok=True, mode=0o700)
+    tmp = ctx.paths.copies / f".snap-{secrets.token_hex(8)}.db"      # снимку — новый файл: `copy_to` его заводит
     try:
-        src = sqlite3.connect(path)
+        ctx.kernel.copy_to(tmp)
+        con = sqlite3.connect(str(tmp))
         try:
-            dst = sqlite3.connect(tmp)
-            try:
-                src.backup(dst)
-                strip_foreign_share(dst)
-            finally:
-                dst.close()
+            _wholedb.strip_out(con)
+            con.commit()
+            con.execute("PRAGMA journal_mode = DELETE")
+            devs, line = _facts(con)
         finally:
-            src.close()
-        with open(tmp, "rb") as f:
-            return f.read()
+            con.close()
+        return Snap(_files.read(tmp), devs, line)
+    except (sqlite3.Error, OSError) as e:
+        log.error("копия: база не снялась (%s) — копия без базы, частичная", e)
+        return Snap(None, {}, "")
     finally:
         for suffix in ("", "-journal", "-wal", "-shm"):
-            try:
-                os.unlink(tmp + suffix)
-            except OSError:
-                pass
+            _files.remove(Path(str(tmp) + suffix))
 
 
-def ui_part(db_path: str | Path) -> dict[str, Any] | None:
-    """Следы интерфейса бота при базе для копии — без того, что в копию не идёт по реестру
-    владения (семейства `backup = "out"`: снимки списков); бота в процессе нет — None,
-    файла в копии не будет (восстановление тогда меню не трогает)."""
-    data = uihand.export_at(str(db_path), full=True)
-    if data is None:
+def _ui(ctx: Ctx) -> bytes | None:
+    try:
+        fd = ctx.telegram.ui_export("all")
+    except ApiError as e:
+        log.info("копия: следов интерфейса бота нет (%s) — копия без них", e.data.get("why") or e.name)
         return None
-    return uihand.without(data, owners.load().state_prefixes(backup="out"))
+    with os.fdopen(fd, "rb") as f:
+        return f.read()
 
 
-def extra(m: Backups) -> Extra:
-    """Что кладём в копию сверх БД/conf/env. Один список на все случаи:
-    копия из чата, по почте и `awg-bot backup` (tools/snapshot.py)."""
-    # Конфиг awg-интерфейса (единственная копия вне сервера); линки шлюзов: без них новая машина не
-    # соберёт ни один бандл и не примет ни одну сессию канала — восстановление кончалось бы
-    # переустановкой шлюзов; линк пары серверов (резерв): без него восстановленный сервер не выйдет
-    # на связь с резервом. Чужой пакет, доли и хранилище гостя в бэкап не идут. Каталоги — root, в
-    # файлах ключи: их выгружает служба хоста, и непрочитанный файл копию не пропускает молча
-    peer = m.p.reserve.peer()
-    pair = str(peer.get("pair_if") or "awgpair") if peer is not None else None
-    return list(m.p.host.backup_files(m.p.setup.awg_interface(), [gw.link_if for gw in m.p.slots.gateways()], pair))
+def conf_names() -> tuple[str, ...]:
+    """Файлы настроек агента в каталоге частей, которые едут в копию: файлы раскладки части агента и
+    файл секретов агента."""
+    names = [f for f in conflayout.files() if f.startswith(AGENT_PART)]
+    if PATH_IN_PART not in names:
+        names.append(PATH_IN_PART)
+    return tuple(dict.fromkeys(names))
 
 
-def archive(m: Backups, more: Extra | None = None) -> tuple[bytes, bool]:
-    """(архив, частичный ли): снимок базы не снялся — архив без state/bot.db,
-    с меткой partial в описи."""
-    import tarfile
+def _confs(ctx: Ctx) -> list[tuple[str, bytes]]:
+    root = ctx.paths.conf
+    if root is None:
+        return []
+    out = []
+    for name in conf_names():
+        path = root / name
+        if not path.exists():
+            continue
+        try:
+            out.append((name, _files.read(path)))
+        except OSError as e:
+            log.warning("копия: файл настроек %s не прочитан: %s", name, e)
+    return out
+
+
+def archive(ctx: Ctx) -> tuple[bytes, bool, _prints.Prints]:
+    """(архив, частичный ли, отпечатки того, что в нём): снимок базы не снялся — архив без базы, с меткой
+    `partial`."""
+    slots = ctx.slots.list()
+    files = host_files(ctx, [str(s.link) for s in slots])         # отказ службы хоста — до снимка базы
+    prints = _prints.current(ctx)
+    snap = _snapshot(ctx)
+    raw_db = snap.raw
+    label = _label.build(ctx, slots, dict(files), raw_db, snap.devices, snap.line)
+    stamp = int(ctx.clock.now().timestamp())
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w:gz") as tar:
         def add(name: str, raw: bytes, mode: int = 0o600) -> None:
             ti = tarfile.TarInfo(name)
-            ti.size = len(raw)
-            ti.mode = mode
-            ti.mtime = int(time.time())
+            ti.size, ti.mode, ti.mtime = len(raw), mode, stamp
             tar.addfile(ti, io.BytesIO(raw))
-        # Метка ВНУТРИ архива (схема 3: опись шлюзов, линия базы, шаг и
-        # редакция схемы базы): имя файла не в счёт — его переименуют, а
-        # восстановление читает отсюда.
-        partial = False
-        raw_db: bytes | None
-        try:
-            raw_db = m.p.hooks.snapshot(m.p.setup.db_path())
-        except Exception as e:                    # noqa: BLE001 — sqlite3.Error, OSError
-            log.error("копия: БД не снялась (%s) — архив без state/bot.db, помечен частичным", e)
-            raw_db, partial = None, True
-        label = m.p.label.build(role())
-        got = _accept.head(raw_db)
-        if got is not None:                       # шаг и редакция схемы — той базы, что легла в копию
-            label["db_step"], label["db_rev"] = got
-        if partial:
-            label["partial"] = True               # восстановлению и человеку: базы в копии нет
-        add(META_NAME, json.dumps(label, ensure_ascii=False).encode(), 0o644)
+        add(_label.NAME, json.dumps(label, ensure_ascii=False).encode(), 0o644)
         if raw_db is not None:
-            add("state/bot.db", raw_db)
-        ui = ui_part(m.p.setup.db_path())
+            add(DB_NAME, raw_db)
+        ui = _ui(ctx)
         if ui is not None:
-            add(UI_NAME, json.dumps(ui, ensure_ascii=False).encode())
-        for p in m.p.files.conf_yamls(m.p.setup.conf_dir()):
-            try:
-                add(f"state/conf/{os.path.basename(p)}", m.p.files.read(Path(p)), 0o644)
-            except OSError:
-                pass
-        env = m.p.setup.env_path()
-        if env is not None:
-            try:
-                add("state/env", m.p.files.read(env))
-            except OSError:
-                pass
-        for name, raw in (more or []):
+            add(UI_NAME, ui)
+        for name, raw in _confs(ctx):
+            add(name, raw, 0o600 if name == PATH_IN_PART else 0o644)
+        for name, raw in files:
             add(name, raw)
-    return buf.getvalue(), partial
+    return buf.getvalue(), raw_db is None, prints
 
 
-def write_archive(m: Backups, tag: str, more: Extra | None = None) -> list[str]:
-    """Собрать архив, зашифровать и положить в каталог копий. Открытых копий
-    нет: без секрета — BackupKeyMissing, файла нет. Возвращает список из
-    одного пути — вызывающие ждут список."""
-    enc = enc_kwargs(m)
-    if enc is None:
-        raise BackupKeyMissing("нет секрета шифрования")
-    folder = m.p.setup.backup_dir()
-    m.p.files.mkdir(folder)
-    stamp = m.clock.now().strftime("%Y%m%d_%H%M%S")
-    raw, partial = archive(m, more)
-    # частичная — и в имени: ротация не вытесняет ради неё последнюю полную
-    dst = folder / f"awg-bot-backup-{tag}{PARTIAL_MARK if partial else ''}-{stamp}.tgz.enc"
-    # 0600 с первого байта и без обрезка при ENOSPC (write_bytes + chmod давали и то, и другое)
-    m.p.files.write_private(dst, m.p.crypt.encrypt(raw, enc))
-    m.live.partial = partial                   # подписи копии: предупредить админа
-    rotate(m.p.files, m.p.setup.backup_dir())
-    return [str(dst)]
+def write(ctx: Ctx) -> Written:
+    """Собрать, зашифровать и положить в каталог копий; без фразы — `NoPhrase`, файла нет."""
+    phrase = ctx.store.get(PHRASE)
+    if not phrase:
+        raise NoPhrase()
+    raw, partial, prints = archive(ctx)
+    local = ctx.clock.now().astimezone(show_zone(ctx.conf.tz(), STORE_TZ))
+    name = f"{PREFIX}{TAG}{PARTIAL if partial else ''}-{local.strftime('%Y%m%d_%H%M%S')}{SUFFIX}"
+    dst = ctx.paths.copies / name
+    _files.write_private(dst, _crypto.encrypt(raw, phrase))
+    rotate(ctx.paths.copies)
+    return Written(dst, partial, prints)
 
 
-def rotate(files: Files, folder: Path) -> None:
-    """В каталоге копий — последние KEEP_BACKUPS снятых ботом (файл из чата
-    для восстановления не трогается). Последняя полная остаётся, сколько бы
-    частичных (без базы) ни легло после неё."""
-    found = sorted(files.glob(folder, "awg-bot-backup-*.tgz.enc"), key=files.mtime, reverse=True)
-    full = next((f for f in found if PARTIAL_MARK + "-" not in f.name), None)
-    for old in found[KEEP_BACKUPS:]:
-        if old == full:
-            continue
-        try:
-            files.unlink(old)
-        except OSError:
-            pass
+def copies(folder: Path) -> list[Path]:
+    """Копии каталога, новые первыми."""
+    found = [p for p in folder.glob(PATTERN) if p.is_file()]
+    return sorted(found, key=lambda p: (_mtime(p), p.name), reverse=True)
+
+
+def _mtime(p: Path) -> float:
+    try:
+        return p.stat().st_mtime
+    except OSError:
+        return 0.0
+
+
+def rotate(folder: Path) -> None:
+    """Последние `KEEP` копий; последняя полная остаётся, сколько бы частичных ни легло после неё."""
+    found = copies(folder)
+    full = next((f for f in found if PARTIAL + "-" not in f.name), None)
+    for old in found[KEEP:]:
+        if old != full:
+            _files.remove(old)
+
+
+__all__ = ["DB_NAME", "KEEP", "NoPhrase", "PATTERN", "UI_NAME", "Written", "archive", "conf_names", "copies",
+           "host_files", "rotate", "write"]

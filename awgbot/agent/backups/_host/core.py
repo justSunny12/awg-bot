@@ -1,0 +1,27 @@
+"""core.py — сторона хоста модуля backups над клиентом службы хоста."""
+from __future__ import annotations
+
+from typing import Final, Sequence
+
+from awgbot.agent.kernel.host import HostClient
+from awgbot.core.files import api as files_api
+from awgbot.core.update import api as update_api
+from awgbot.proto.types import Fd, IfName
+
+BACKUP_SET: Final = "backup"
+
+
+class Core:
+    def __init__(self, host: HostClient) -> None:
+        self._files: Final = host.of("files", files_api.Api)
+        self._update: Final = host.of("update", update_api.Api)
+
+    def export(self, main: str, links: Sequence[str], pair: str | None) -> Fd:
+        return self._files.export(BACKUP_SET, IfName(main), tuple(IfName(x) for x in links),
+                                  IfName(pair) if pair else None)
+
+    def restore(self, copy: str) -> None:
+        self._update.restore(copy)
+
+
+__all__ = ["BACKUP_SET", "Core"]

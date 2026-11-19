@@ -1,150 +1,103 @@
-"""
-_wait.py — копии (см. __init__): после восстановления ждём выхода шлюзов на
-связь (факт, не отметка).
+"""_wait.py — после восстановления ждём выхода шлюзов на связь (факт, не отметка).
 
-Ожидание — ключ `restore_wait` {"at", "empty", "slots": {номер: {name, label,
-link_if}}}. Ответы — фактами: кто вышел на связь (`Back`) и кто не вышел за срок
-(`Late`); о каждом факте модуль выпускает событие очереди администратору (без
-звука, слова — шаблоны интерфейса). Имя и подпись шлюза в событии — по строке
-слота сейчас; слот снят с сервера после копии — из отчёта восстановления и без
-ссылки на карточку (`removed`).
+Ожидание — ключ `restore_wait` {"at", "empty", "slots": {номер: {name, label, link_if}}}: слоты, к которым
+копия применена. Слот, чей канал уже на связи к началу ожидания, — сразу «на связи». Такт
+`backups.restore_wait` (будится коммитом слотов) сверяет каналы: вышел на связь — событие один раз и слот
+из ожидания прочь; за срок не вышли — по событию на слот (пустой сервер — свой путь вернуть шлюз), и
+ожидание снимается. Имя и подпись шлюза в событии — по слоту сейчас; слот снят после копии — из итога
+восстановления и без ссылки на карточку (`removed`).
 """
 from __future__ import annotations
 
-import json
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import Any, Final, Mapping
 
+from awgbot.agent.backups._ctx import Ctx
+from awgbot.agent.backups.model import AWAY, HOSTING, RestoreMerge
+from awgbot.agent.backups.store import WAIT
 from awgbot.proto import events as ev
+from awgbot.proto.errors import ApiError
 
-if TYPE_CHECKING:
-    from awgbot.agent.backups.ops import Backups
-
-WAIT_KEY = "restore_wait"
+LIMIT_S: Final = 15 * 60                   # сколько ждать выхода шлюза на связь после восстановления
 
 
-@dataclass(frozen=True)
-class Back:
-    """Шлюз слота вышел на связь; `rec` — его запись из отчёта восстановления."""
-    slot: int
-    rec: dict[str, Any]
+def _gw(ctx: Ctx, slot: int, rec: Mapping[str, Any]) -> dict[str, Any]:
+    try:
+        s = ctx.slots.get(slot)
+        return {"slot": {"id": int(slot), "name": str(s.name)}, "label": str(s.label), "removed": False}
+    except ApiError:
+        return {"slot": {"id": int(slot), "name": str(rec.get("name") or "")}, "label": str(rec.get("label") or ""),
+                "removed": True}
 
 
-@dataclass(frozen=True)
-class Late:
-    """Шлюзы, не вышедшие на связь за срок, по номеру слота; `empty` — сервер был
-    пустым (свой путь вернуть шлюз)."""
-    empty: bool
-    slots: tuple[Back, ...]
+def _online(ctx: Ctx, slot: int) -> bool:
+    try:
+        return bool(ctx.slots.channel(slot).online)
+    except ApiError:
+        return False
 
 
-def _gw(m: Backups, slot: int, rec: dict[str, Any]) -> dict[str, Any]:
-    """Поля шлюза события ожидания."""
-    gw = m.p.slots.gateway(slot)
-    if gw is not None:
-        return {"slot": {"id": int(slot), "name": str(m.p.slots.name(gw))}, "label": str(gw.label or ""),
-                "removed": False}
-    return {"slot": {"id": int(slot), "name": str(rec.get("name", "") or "")},
-            "label": str(rec.get("label", "") or ""), "removed": True}
-
-
-def _back(m: Backups, b: Back) -> None:
-    m.events.emit(ev.evt_backup_gateway_back, "", _gw(m, b.slot, b.rec))
-
-
-def _late(m: Backups, late: Late) -> None:
-    """Кто не вышел за срок — одно событие на слот. Ссылку на чат бота шлюза ставит интерфейс."""
-    for b in late.slots:
-        fields = _gw(m, b.slot, b.rec)
-        link_if = str(b.rec.get("link_if") or "")
-        if link_if:
-            fields["iface"] = link_if
-        if late.empty:
-            m.events.emit(ev.evt_backup_gateway_not_back, "empty_server", fields)
-        else:
-            fields["no_bot"] = bool(m.p.slots.no_bot(b.slot))
-            m.events.emit(ev.evt_backup_gateway_not_back, "same_link", fields)
-
-
-def start(m: Backups, report: dict[str, Any]) -> list[Back]:
-    """Отчёт ушёл: по каждому слоту, к которому бэкап применён, ждём hello.
-    Пустой сервер — свой текст на случай, если шлюз не выйдет. Слот, чья
-    сессия в этом процессе уже открыта (запись hello: на старте её снимает
-    сброс сессий, ставит только hello этого процесса), на связь вышел до
-    отчёта — его не ждём, а сразу отвечаем тем же «на связи»; иначе такт
-    канала, поднявший слушатель раньше отчёта, через срок сказал бы «не
-    вышел» о подключённом шлюзе."""
-    m.p.reserve.refuse_if_away()
-    slots, back = {}, []
-    for s in (report or {}).get("slots") or []:
-        if not (isinstance(s, dict) and s.get("case") != "removed" and s.get("slot")):
+def start(ctx: Ctx, merge: RestoreMerge) -> None:
+    """Итог восстановления сказан: по каждому слоту, к которому копия применена, ждём шлюз. Сервер в
+    отъезде или принимает пользователей второго — ждать шлюзов не ему."""
+    held = ctx.hold.get().held()
+    if held is not None and held.why in (AWAY, HOSTING):
+        return
+    slots: dict[str, dict[str, str]] = {}
+    back: list[tuple[int, dict[str, str]]] = []
+    for s in merge.slots:
+        if s.case == "removed":
             continue
-        slot = int(s["slot"])
-        rec = {"name": s.get("name", ""), "label": s.get("label", ""), "link_if": s.get("link_if", "")}
-        if m.p.slots.session(slot):
-            back.append(Back(slot, rec))
-            continue
-        slots[str(slot)] = rec
-    with m.kernel.tx():                   # ожидание и «уже на связи» — одним шагом
-        if not slots:
-            m.store.put(WAIT_KEY, "")
+        rec = {"name": s.name, "label": s.label, "link_if": s.link_if}
+        if _online(ctx, s.slot):
+            back.append((s.slot, rec))
         else:
-            m.store.put(WAIT_KEY, json.dumps(
-                {"at": m.clock.moment(), "empty": bool(report.get("empty")), "slots": slots},
-                ensure_ascii=False))
-        for b in back:
-            _back(m, b)
-    return back
+            slots[str(s.slot)] = rec
+    if not slots and not back and not ctx.store.get(WAIT):
+        return
+    with ctx.store.tx(immediate=True):
+        ctx.store.put_json(WAIT, {"at": ctx.clock.moment(), "empty": bool(merge.empty), "slots": slots}
+                           if slots else None)
+        for n, rec in back:
+            ctx.events.emit(ev.evt_backup_gateway_back, "", _gw(ctx, n, rec))
 
 
-def wait(m: Backups) -> dict[str, Any]:
-    w = m.store.get_json(WAIT_KEY, {})
-    return w if isinstance(w, dict) and isinstance(w.get("slots"), dict) else {}
+def tick(ctx: Ctx) -> None:
+    w = ctx.store.get_json(WAIT)
+    if not isinstance(w.get("slots"), dict):
+        return                                         # ждать некого — без замка
+    online = {n for n in w["slots"] if _online(ctx, int(n))}
+    try:
+        late = ctx.clock.now().timestamp() - ctx.clock.parse(str(w.get("at"))).timestamp() >= LIMIT_S
+    except ValueError:
+        late = True
+    if not online and not late:
+        return
+    with ctx.store.tx(immediate=True):
+        w = ctx.store.get_json(WAIT)
+        slots = w.get("slots")
+        if not isinstance(slots, dict):
+            return
+        for n in sorted(online & set(slots), key=int):
+            ctx.events.emit(ev.evt_backup_gateway_back, "", _gw(ctx, int(n), slots.pop(n)))
+        if late:
+            for n, rec in sorted(slots.items(), key=lambda x: int(x[0])):
+                _not_back(ctx, int(n), rec, bool(w.get("empty")))
+            slots = {}
+        ctx.store.put_json(WAIT, {**w, "slots": slots} if slots else None)
 
 
-def _save(m: Backups, w: dict[str, Any]) -> None:
-    m.store.put(WAIT_KEY, json.dumps(w, ensure_ascii=False) if w.get("slots") else "")
+def _not_back(ctx: Ctx, slot: int, rec: Mapping[str, Any], empty: bool) -> None:
+    fields = _gw(ctx, slot, rec)
+    if rec.get("link_if"):
+        fields["iface"] = str(rec["link_if"])
+    if empty:
+        ctx.events.emit(ev.evt_backup_gateway_not_back, "empty_server", fields)
+        return
+    try:
+        fields["no_bot"] = bool(ctx.slots.channel(slot).no_bot)
+    except ApiError:
+        fields["no_bot"] = False
+    ctx.events.emit(ev.evt_backup_gateway_not_back, "same_link", fields)
 
 
-def hello(m: Backups, slot_id: int) -> Back | None:
-    """Шлюз вышел на связь после восстановления — один раз."""
-    # ожидание почти всегда пусто: сначала чтение без замка — замок записи на каждый
-    # hello слота при занятой базе отзывался бы «database is locked» и ронял приём
-    if str(int(slot_id)) not in ((m.p.hooks.wait().get("slots") or {})):
-        return None
-    # чтение и запись ожидания — под замком записи: hello двух слотов (потоки
-    # приёма) или hello и такт (поток канала) иначе затирали друг другу снятое,
-    # и вышедший на связь шлюз через 15 минут шёл в «не вышел»
-    with m.store.tx(immediate=True):
-        w = m.p.hooks.wait()
-        rec = (w.get("slots") or {}).pop(str(int(slot_id)), None)
-        if rec is None:
-            return None
-        _save(m, w)
-        got = Back(int(slot_id), rec)
-        _back(m, got)
-    return got
-
-
-def tick(m: Backups) -> Late | None:
-    """Такт канала: кто не вышел за срок — по одному на слот, дальше ожидание
-    снимается; ждать ещё или ждать некого — None."""
-    if not m.p.hooks.wait():                                  # пусто — без замка (такт канала раз в 5 с)
-        return None
-    limit = m.p.setup.restore_wait_min() * 60
-    with m.store.tx(immediate=True):                         # см. hello
-        w = m.p.hooks.wait()
-        if not w:
-            return None
-        try:
-            age = m.clock.now().timestamp() - m.clock.parse(str(w.get("at"))).timestamp()
-        except ValueError:
-            age = limit
-        if age < limit:
-            return None
-        m.store.put(WAIT_KEY, "")
-        late = Late(bool(w.get("empty")),
-                    tuple(Back(int(n), rec)
-                          for n, rec in sorted((w.get("slots") or {}).items(), key=lambda x: int(x[0]))))
-        _late(m, late)
-    return late
+__all__ = ["LIMIT_S", "start", "tick"]
