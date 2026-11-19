@@ -1,0 +1,65 @@
+"""jobs.py — такты и долгая задача модуля slots (кроме такта `slots.links` — его объявляет основа, `starts.py`).
+
+| имя | вид, расписание | что делает |
+|---|---|---|
+| `slots.channel` | долгая задача (весь срок процесса) | слушатель канала: адреса линков, сессии, первое слово |
+| `slots.liveness` | `Every(30)`, сдвиг 30 % (своя постоянная: настройку периода зонда маршрутизации нижний модуль не читает) | мёртвые сессии и сессии снятых слотов прочь; `role` при смене; сроки смены ключей; сроки заявок и повтор возврата линка; I1 по плану; каждые четыре такта — сверка доставки документа и «последний раз на связи» |
+| `slots.deliver` | период `monitor`; будится коммитом и настройками нижних (адреса и аккаунты администратора, ящик, адаптер, резолвер, собственный адрес, имя сервера) | пересчёт и полная сверка доставки документов, снятие подстановок адреса сервера, доказанных при прежнем собственном адресе |
+| `slots.drift` | период `monitor` | расхождение настроек обвязки: событие раз на расхождение, снятие — при возврате |
+| `slots.lanmap` | период `monitor`; будится коммитом `peers` | таблица адресов в туннеле по образу и таблицы слотов (после перезагрузки хоста — заново) |
+| `slots.smb` | период `monitor`; будится коммитом `devices` | записи резолвера администратора — по службам слотов и тумблеру |
+
+Сетевых запросов наружу у тактов нет (канал ходит внутри своих линков) — сдвиг ставится только против одновременного
+хода тактов. Слот чужой линии такты доставки пропускают сами части (сессии у него нет).
+"""
+from __future__ import annotations
+
+import threading
+from typing import Callable, Final
+
+from awgbot.agent.kernel.sched import Every, Job, Period, Task
+from awgbot.agent.slots._ctx import Ctx
+from awgbot.proto.types import Moment
+
+CHANNEL: Final = "slots.channel"
+LIVENESS: Final = "slots.liveness"
+DELIVER: Final = "slots.deliver"
+DRIFT: Final = "slots.drift"
+LANMAP: Final = "slots.lanmap"
+SMB: Final = "slots.smb"
+LIVENESS_EVERY_S: Final = 30
+LIVENESS_JITTER_S: Final = 9                 # 30 %
+DELIVER_WAKE: Final = ("identity", "notify.mail", "channels.telegram", "devices", "peers", "resolver", "configs")
+
+
+def jobs(ctx: Ctx, liveness: Callable[[], Moment | None]) -> tuple[Job, ...]:
+    p = ctx.parts
+
+    def deliver() -> Moment | None:
+        return p.cfg.deliver_tick()
+
+    def drift() -> Moment | None:
+        p.cfg.drift_tick()
+        return None
+
+    def lanmap() -> Moment | None:
+        p.lan.tick()
+        return None
+
+    def smb() -> Moment | None:
+        p.gw.smb_tick()
+        return None
+
+    return (Job(LIVENESS, Every(LIVENESS_EVERY_S), liveness, jitter=LIVENESS_JITTER_S),
+            Job(DELIVER, Period("monitor"), deliver, wake=DELIVER_WAKE),
+            Job(DRIFT, Period("monitor"), drift),
+            Job(LANMAP, Period("monitor"), lanmap, wake=("peers",), acts="host"),
+            Job(SMB, Period("monitor"), smb, wake=("devices",)))
+
+
+def tasks(listen: Callable[[threading.Event], None]) -> tuple[Task, ...]:
+    return (Task(CHANNEL, listen),)
+
+
+__all__ = ["CHANNEL", "DELIVER", "DELIVER_WAKE", "DRIFT", "LANMAP", "LIVENESS", "LIVENESS_EVERY_S",
+           "LIVENESS_JITTER_S", "SMB", "jobs", "tasks"]

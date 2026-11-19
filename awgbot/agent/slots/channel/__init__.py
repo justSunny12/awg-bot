@@ -1,58 +1,209 @@
+"""channel — канал конфигурации сервер ↔ шлюз на стороне сервера: слушатель на адресах линков, сессии слотов и
+сопряжения, первое слово (линия выпусков, чужая форма), раздача слов частям и верхним, слова сервера, такты модуля.
+
+Часть модуля (`_ports.ChannelPart`) — `Part(ctx, transport=None)`. Устройство:
+- `transport.py` — шов транспорта: откуда слушатель берёт соединения (по умолчанию — TCP на адресах линков);
+- `server.py` — долгая задача `slots.channel`: слушатели, приём, пределы, первое слово, ключи канала;
+- `session.py` — сессия: нонсы, `seq`, запись и чтение строк конверта, счёт байт канала (`live.channel_add`);
+- `registry.py` — живые сессии по слотам, вытеснение второй сессией;
+- `inbound.py` — обычная сессия: открытие, порядок первых слов, раздача слов (`Words`, `Rider`), закрытие;
+- `join.py` — сессия сопряжения (`Pairing`); `line.py` — «голая карточка»; `foreign.py` — соединение чужой формы
+  у поставщика (`ForeignSession`); `deliver.py` — слово `role`; `facts.py` — канал чтением; `record.py` — записи
+  о сессии в базе.
+
+**Как тест подаёт соединение слушателю.** Транспорт — аргумент сборки (`slots.build.build(…, transport=…)`, части —
+`Part(ctx, transport=…)`): объект с `listen(addr, port) -> Listener`, у `Listener` — `accept(timeout_s) -> Conn |
+None` и `close()`. Соединение — `transport.SockConn(sock, local=<адрес сервера в /30>, peer=<адрес шлюза>)` над
+одной стороной `socket.socketpair()`; вторая сторона — у теста: он пишет строки GL1 шлюза и читает ответы сервера
+(провод — `agent/wire`). Задачу слушателя тест запускает сам: `Built.tasks` — `Task("slots.channel", run)`,
+`run(stop)` в своём потоке; остановка — `stop.set()`. Пример:
+
+    class Pipe:                                            # транспорт теста
+        def __init__(self): self.q, self.up = queue.Queue(), threading.Event()
+        def listen(self, addr, port): self.up.set(); return self
+        def accept(self, timeout_s): return self.q.get(timeout=timeout_s) if not self.q.empty() else None
+        def close(self): pass
+    a, b = socket.socketpair(); pipe.q.put(SockConn(a, local="10.99.99.1", peer="10.99.99.2"))  # b — шлюз
+
+Слушатель сверяет состав адресов на старте и каждые `server.LISTEN_EVERY_S`; соединение, пришедшее до того, как
+адрес попал в состав, всё равно будет принято следующей сверкой.
 """
-channel/ — сторона сервера AWG для канала сервер ↔ шлюз (части: common — сессия и предел hello;
-session — слушатели и сессии; inbound — разбор входящих; deliver — доставки; rekey — смена ключей линка:
-link_next, link_go, переключение ВПС, фиксация первым шагом hello, сроки; relay — бэкап сервера из чата
-бота шлюза; upd — набор обновлений: команды шлюзам, их ответы, такт набора). Слушатель процесса —
-один на процесс, его собирает из частей, держит и поднимает прежний путь `awgbot/runtime/linkserver`
-(крючки main, такты, порт и адреса линка — там); модули прежнего слоя части получают от него
-(`_ports.py`).
+from __future__ import annotations
 
-Слушатель живёт ТОЛЬКО на адресах линков: публичный адрес сервера порт канала
-не показывает даже при снятом файерволе. Коннект всегда устанавливает шлюз —
-на шлюзе не появляется ни одного слушающего сокета, и механика одинаково
-работает за любым NAT.
+import logging
+import threading
+from typing import Callable, Final, Mapping
 
-По серверу на адрес линка, а не один на все: bind списка адресов в asyncio —
-«всё или ничего», и лежащий второй линк оставлял бы без канала здоровый
-первый. Отдельные серверы изолируют отказ по слотам и не рвут чужие сессии,
-когда состав слотов меняется.
+from awgbot.agent.kernel.sched import Job, Task
+from awgbot.agent.slots import _slot
+from awgbot.agent.slots import jobs as slot_jobs
+from awgbot.agent.slots._ctx import Ctx
+from awgbot.agent.slots.channel import deliver, facts, record
+from awgbot.agent.slots.channel.inbound import emit
+from awgbot.agent.slots.channel.registry import Registry
+from awgbot.agent.slots.channel.server import Server
+from awgbot.agent.slots.channel.session import Sess
+from awgbot.agent.slots.channel.transport import Tcp, Transport
+from awgbot.agent.slots.model import Channel, SlotId
+from awgbot.agent.wire.gwchan import kinds
+from awgbot.agent.wire.gwchan.kinds import Json, Kind
+from awgbot.proto.errors import ApiError
+from awgbot.proto.types import Moment
 
-Слот определяется парой «на какой локальный адрес пришли» и «каким ключом линка
-проверилась подпись»: обе должны указывать на один слот, иначе разрыв. Вторая
-сессия того же слота вытесняет первую — шлюз перезагрузился, старая висит.
-Повтор отсекают нонсы сессии (gwlink, proto 2): hello приносит нонс шлюза
-(поле `nonce`), первое сообщение сервера несёт его нонс тем же полем, дальше
-каждая сторона подписывает нонсом получателя. Часы в проверку не входят. До
-hello сервер не шлёт ничего.
-Ключ читается заново на каждую сессию: после замены устройства в слоте ключ линка
-новый, а номер слота тот же, и кеш по номеру держал бы канал мёртвым до
-перезапуска бота.
+log = logging.getLogger("awgbot.agent.slots")
 
-Периодического прикладного обмена здесь нет вовсе: сессия держится открытой,
-в простое прикладных сообщений ноль. TCP-keepalive ядра на сокете включён
-(`gwlink.tcp_keepalive`: 20 мин / 60 с / 3 пробы) — он идёт внутри линка и
-снаружи не виден, а полуоткрытую сессию добивает за минуты. Мёртвые сессии
-снимаются и раньше: такт живости (`liveness_tick`) снимает сессию слота, чей
-хендшейк линка старше двойного `gateway.handshake_max_age` (`sweep_dead`),
-отправка, не сданная за `SEND_TIMEOUT`, снимает сессию, закрытие не ждёт
-сдачи буфера дольше 5 с. Исключение обработчика — отказ сессии с причиной в
-state слота (`_handle_safe`), а не падение задачи слушателя.
+RIDER_FAMILIES: Final = frozenset({"upd", "quorum", "restore", "u42"})
+DEAD_S: Final = 600                     # с — рукопожатие линка старше (или не было): сессии не быть
+DELIVER_EVERY: Final = 4                # тактов живости между сверками доставки
 
-Доставка на шлюз — по расхождению, а не по расписанию: на каждом снимке, при
-старте (`ensure`), каждый четвёртый такт живости и на тике монитора
-(`monitor_tick`) — отдельной задачей `deliver_soon`, такт её не ждёт; правка
-из чата основного бота будит её сразу (`touch`, он же `services.channel_touch`:
-сервисы работают в потоке) — сверяется локально, что разошлось,
-и по сети уходит только это — документ конфигурации (`deliver` →
-`deliver_cfg`), фиды локальной сети
-(`deliver_lists`), записи SMB соседних сетей (`deliver_peer_services`), канон
-своих списков (`deliver_own`), роль слота (`send_role`: активен ли, есть ли
-другой слот с устройством, имя слота, возможности и версия сервера, адреса в
-туннеле сети слота; её такт говорит каждый раз), смена ключей линка
-(`deliver_rekey`: сначала отзыв `link_cancel`, ждущий сессии после возврата
-ВПС на прежние ключи, затем `link_next`). Один и тот же документ за сессию
-повторно не уходит — кроме временного отказа агента (`cfg_ack` с `retry`):
-тогда документ снова ждёт расхождения снимка. Полный снимок сервер просит сам (`ask snap`) —
-только при разрыве нумерации дельт; по запросу человека ничего у шлюза не
-спрашивается, диагностики по каналу нет.
-"""
+
+class Part:
+    """`_ports.ChannelPart`."""
+
+    def __init__(self, ctx: Ctx, transport: Transport | None = None) -> None:
+        self._ctx: Final = ctx
+        self._reg: Final = Registry()
+        self._role_lock: Final = threading.Lock()
+        self._server: Final = Server(ctx, transport if transport is not None else Tcp(), self._reg, self._role_to)
+        self._ticks = 0
+
+    # ── чтения ───────────────────────────────────────────────────────────────
+    def channels(self) -> list[Channel]:
+        c = self._ctx
+        with c.store.snapshot():
+            return [facts.channel(c, self._reg, row) for row in c.store.rows.all()]
+
+    def channel(self, slot: SlotId) -> Channel:
+        c = self._ctx
+        with c.store.snapshot():
+            return facts.channel(c, self._reg, _slot.row_of(c, slot))
+
+    def channel_alive(self, slot: SlotId) -> bool:
+        _slot.row_of(self._ctx, slot)
+        return self._reg.live(slot) is not None
+
+    def session_key(self, slot: SlotId) -> bytes | None:
+        sess = self._reg.live(slot)
+        return None if sess is None else sess.key
+
+    # ── слова сервера ────────────────────────────────────────────────────────
+    def say(self, slot: SlotId, kind: Kind, body: Mapping[str, Json]) -> bool:
+        _slot.row_of(self._ctx, slot)
+        word = kinds.WORDS.get(kind)
+        if word is None or word.side != "server" or word.family not in RIDER_FAMILIES:
+            raise ApiError("invalid", {"path": "kind", "why": "family"})
+        try:
+            kinds.build(kind, body)
+        except kinds.WordError as e:
+            raise ApiError("invalid", {"path": f"body.{e.field}" if e.field else "body", "why": e.why}) from None
+        sess = self._reg.live(slot)
+        return sess is not None and sess.send(kind, body, self._ctx.clock.now().timestamp())
+
+    def send(self, slot: SlotId, kind: Kind, body: Mapping[str, Json]) -> bool:
+        joined = self._reg.join(slot) if "join" in kinds.WORDS[kind].phase else None
+        sess = joined if joined is not None else self._reg.live(slot)
+        return sess is not None and emit(self._ctx, sess, ((kind, body),))
+
+    def role(self, slot: SlotId | None) -> None:
+        targets = [s for s in (self._reg.live(slot),) if s is not None] if slot is not None else \
+            [s for s in self._reg.all() if s.kind == "slot" and s.opened and s.alive]
+        for sess in targets:
+            try:
+                self._role_to(sess)
+            except Exception as e:                        # noqa: BLE001 — роль прочим всё равно уходит
+                log.warning("slots: слово role слоту %s: %s", sess.slot, e)
+
+    def _role_to(self, sess: Sess) -> bool:
+        """`role` сессии — если тело сменилось (первое — всегда). `False` — сессия кончилась или слота нет."""
+        with self._role_lock:                             # сверка и запись одним шагом: тела не обгоняют друг друга
+            body = deliver.body(self._ctx, sess.slot)
+            if body is None:
+                return False
+            if body == sess.role_sent:
+                return sess.alive
+            sess.role_sent = body
+            return sess.send("role", body, self._ctx.clock.now().timestamp())
+
+    def drop(self, slot: SlotId) -> None:
+        for sess in self._reg.of_slot(slot):
+            sess.close()
+
+    # ── объявления ядру ──────────────────────────────────────────────────────
+    def jobs(self) -> tuple[Job, ...]:
+        return slot_jobs.jobs(self._ctx, self.liveness)
+
+    def tasks(self) -> tuple[Task, ...]:
+        return slot_jobs.tasks(self._server.run)
+
+    # ── такт живости ─────────────────────────────────────────────────────────
+    def liveness(self) -> Moment | None:
+        """Порядок прежнего такта: сессии → роли → сроки смены ключей → сроки заявок → I1 → каждый четвёртый такт
+        сверка доставки и «последний раз на связи». Сбой шага — строка журнала, следующие шаги идут."""
+        p = self._ctx.parts
+        self._ticks += 1
+        self._step("сессии", self._sweep)
+        self._step("роли", lambda: self.role(None))
+        self._step("сроки смены ключей", p.rekey.tick)
+        self._step("сроки заявок", p.join.tick)
+        self._step("I1", p.rekey.i1_tick)
+        if self._ticks % DELIVER_EVERY == 0:
+            self._step("сверка доставки", lambda: p.cfg.deliver(None))
+            self._step("время связи", self._seen)
+        return None
+
+    def _step(self, what: str, fn: Callable[[], object]) -> None:
+        try:
+            fn()
+        except Exception as e:                            # noqa: BLE001 — шаг такта не роняет прочие
+            log.warning("slots: такт живости — %s: %s", what, e)
+
+    def _sweep(self) -> None:
+        """Сессии снятых слотов (уход записи устройства, снятие) и сессии мёртвых линков — прочь; сессии сопряжения
+        заявок, которых больше нет, — тоже."""
+        c = self._ctx
+        rows = {r.id: r for r in c.store.rows.all()}
+        for sess in self._reg.all():
+            if sess.kind == "join":
+                continue
+            row = rows.get(sess.slot)
+            if row is None:
+                log.info("slots: слот %s снят — сессия канала закрыта", sess.slot)
+                sess.close()
+                continue
+            if sess.kind != "slot" or not sess.opened:
+                continue
+            known, at = facts.handshake(c, row.link_if)
+            hs_age = facts.age(c, at)
+            if known and (hs_age is None or hs_age > DEAD_S):
+                log.info("slots: линк слота %s мёртв (рукопожатие %s) — сессия канала закрыта", sess.slot,
+                         "не было" if hs_age is None else f"{int(hs_age)} с назад")
+                sess.close()
+        joins = [s for s in self._reg.all() if s.kind == "join"]
+        if joins:
+            listen = {int(slot) for slot, _net in c.parts.join.pairing().listen()}
+            for sess in joins:
+                if sess.slot not in listen:
+                    sess.close()
+
+    def _seen(self) -> None:
+        c = self._ctx
+        fresh: list[int] = []
+        for sess in self._reg.all():
+            if sess.kind != "slot" or not sess.opened or not sess.alive:
+                continue
+            row = c.store.rows.get(sess.slot)
+            if row is None:
+                continue
+            known, at = facts.handshake(c, row.link_if)
+            hs_age = facts.age(c, at)
+            if known and hs_age is not None and hs_age <= facts.FRESH_S:
+                fresh.append(sess.slot)
+        record.seen(c, fresh)
+
+    # ── для тестов и диагностики ─────────────────────────────────────────────
+    def listening(self) -> list[tuple[str, int]]:
+        """Поднятые слушатели (адрес, порт)."""
+        return self._server.listening()
+
+
+__all__ = ["DEAD_S", "DELIVER_EVERY", "Part", "RIDER_FAMILIES"]

@@ -1,0 +1,134 @@
+"""facts.py — канал слота чтением (`model.Channel`): без запросов к шлюзу, только то, что уже лежит у сервера.
+
+«На связи» — сессия открыта И рукопожатие линка свежее (`FRESH_S`): прикладного опроса в канале нет намеренно, и
+полуоткрытая сессия (у шлюза выдернули питание) перестаёт врать не позже, чем протухнет рукопожатие. Свежесть не
+узнать (`peers.show` отказал) — `link_fresh = None`, «на связи» — по сессии. Факты шлюза — из последнего снимка;
+«нет данных» — `None`, а не «нет». Бот шлюза: «без бота» — решение администратора либо снимок без адаптера
+(снимка с адаптерами ещё не было — бот есть: «нет данных» не превращается в «бота нет»); кто бот — адаптер снимка,
+до него — что назвал мессенджер при вводе токена; уведомления, ждущие на шлюзе (`attn`), — только у шлюза с ботом.
+Расхождение часов — `ts` снимка по часам шлюза против момента приёма по часам сервера (доставка внутри линка —
+доли секунды); меньше двух минут — не показывается.
+"""
+from __future__ import annotations
+
+import ipaddress
+import logging
+from datetime import datetime
+from typing import Final
+
+from awgbot.agent.slots import _bare
+from awgbot.agent.slots._ctx import Ctx
+from awgbot.agent.slots.channel import line, record
+from awgbot.agent.slots.channel.registry import Registry
+from awgbot.agent.slots.model import Bot, BotIdent, Channel, SlotId, Version
+from awgbot.agent.slots.store import SlotRow
+from awgbot.agent.wire import ident
+from awgbot.agent.wire.gwchan.snapshot import Snapshot
+from awgbot.proto.release import VERSION
+from awgbot.proto.types import Addr4, IfName, Moment, Seconds
+
+log = logging.getLogger("awgbot.agent.slots")
+
+FRESH_S: Final = 180                    # с — рукопожатие линка не старше: шлюз «на связи»
+SKEW_S: Final = 120                     # с — расхождение часов меньше — не показывается
+ATTN_MAX: Final = 999
+
+
+def handshake(ctx: Ctx, iface: str) -> tuple[bool, datetime | None]:
+    """(узнали ли, момент последнего рукопожатия линка); пира нет — узнали, рукопожатия не было."""
+    try:
+        peers = ctx.peers.show(IfName(iface))
+    except Exception:                                     # noqa: BLE001 — не узнать ≠ нет
+        return False, None
+    moments = [ctx.clock.parse(p.handshake) for p in peers if p.handshake]
+    return True, (max(moments) if moments else None)
+
+
+def age(ctx: Ctx, at: datetime | None) -> float | None:
+    return None if at is None else (ctx.clock.now() - at).total_seconds()
+
+
+def _moment(text: str | None) -> Moment | None:
+    return Moment(text) if text else None
+
+
+def _addr(text: str | None) -> Addr4 | None:
+    if not text:
+        return None
+    try:
+        return Addr4(str(ipaddress.IPv4Address(text)))
+    except ValueError:
+        return None
+
+
+def _skew(ctx: Ctx, slot: int) -> Seconds | None:
+    ts, at = ctx.store.state.text("gwlink_snap_ts", slot), ctx.store.state.text("gwlink_snap_at", slot)
+    if not ts or not at:
+        return None
+    try:
+        got = abs(int(ctx.clock.parse(ts).timestamp() - ctx.clock.parse(at).timestamp()))
+    except ValueError:
+        return None
+    return Seconds(got) if got >= SKEW_S else None
+
+
+def _bot(ctx: Ctx, slot: int) -> Bot | None:
+    try:
+        return ctx.parts.bot.bot(SlotId(slot))
+    except Exception as e:                                # noqa: BLE001 — бот не узнать: «нет данных»
+        if ctx.live.tell_once(f"{slot}:channel_bot:{e}"):
+            log.warning("slots: бот шлюза слота %s не прочитан: %s", slot, e)
+        return None
+
+
+def _srv_ep(ctx: Ctx, slot: int) -> Addr4 | None:
+    try:
+        return ctx.parts.gw.srv_ep(SlotId(slot))
+    except Exception as e:                                # noqa: BLE001 — подстановку не узнать: нет её
+        if ctx.live.tell_once(f"{slot}:channel_srv_ep:{e}"):
+            log.warning("slots: адрес сервера, доказанный шлюзом слота %s, не прочитан: %s", slot, e)
+        return None
+
+
+def bots(ctx: Ctx, slot: int, snap: Snapshot | None) -> tuple[BotIdent | None, bool]:
+    """(кто бот шлюза, «без бота»)."""
+    bot = _bot(ctx, slot)
+    adapters = snap.adapters if snap is not None else None
+    tg = next((a for a in adapters or () if a.p == ident.PROVIDER), None)
+    no_bot = (bot is not None and bot.off) or (adapters is not None and tg is None)
+    if no_bot:
+        return None, True
+    if tg is not None:
+        return BotIdent(provider=tg.p, handle=tg.handle[:32], name=tg.name[:64]), False
+    return (bot.identity if bot is not None else None), False
+
+
+def channel(ctx: Ctx, reg: Registry, row: SlotRow) -> Channel:
+    slot = row.id
+    sess = reg.live(slot)
+    known, hs = handshake(ctx, row.link_if)
+    hs_age = age(ctx, hs)
+    fresh = (hs_age is not None and hs_age <= FRESH_S) if known else None
+    rec = record.session(ctx, slot) if sess is not None else None
+    snap = ctx.store.state.snap(slot)
+    seen = ctx.store.state.text("gwlink_seen", slot)
+    version = (snap.agent_version if snap is not None and snap.agent_version else "") or \
+        (sess.agent if sess is not None else "")
+    other = _bare.other(ctx, slot)
+    outdated = bool(other is None and line.ver(version) and line.ver(version) < line.ver(VERSION))
+    bot, no_bot = bots(ctx, slot, snap)
+    attn = snap.attn if snap is not None and not no_bot and snap.attn else None
+    since = rec.get("since") if rec is not None else None
+    return Channel(
+        slot=SlotId(slot), online=sess is not None and fresh is not False, link_fresh=fresh,
+        since=Moment(since) if isinstance(since, str) and since else None, seen_at=_moment(seen),
+        ever=bool(seen or snap is not None), has_snap=snap is not None,
+        snapshot_at=_moment(ctx.store.state.text("gwlink_snap_at", slot)), version=Version(version[:24]),
+        awg_generation=snap.awg_generation if snap is not None else None, outdated=outdated, other=other,
+        clock_skew=_skew(ctx, slot), egress_ok=snap.egress_ok if snap is not None else None,
+        lan_addr=_addr(snap.lan_addr if snap is not None else None), bot=bot, no_bot=no_bot,
+        bot_removable=not no_bot, attn=min(int(attn), ATTN_MAX) if attn else None, srv_ep=_srv_ep(ctx, slot),
+        fault=record.fault_of(ctx, slot))
+
+
+__all__ = ["ATTN_MAX", "FRESH_S", "SKEW_S", "age", "bots", "channel", "handshake"]

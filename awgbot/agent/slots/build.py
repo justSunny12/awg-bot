@@ -44,7 +44,12 @@
   поставлены (сборка без переходного пакета), и поведение постоянное: приветствие чужой формы — молча, у карточки
   нет «обновить» (`update_start` — `failed{no_update}`);
 - `monotonic` — монотонные часы (память пинга, сроки сессий); тестам — свои;
-- `feeds_path` — файл фидов локальной сети (`/var/lib/awg-bot/lan-feeds.json`); не назван — фиды только в памяти.
+- `feeds_path` — файл фидов локальной сети (`/var/lib/awg-bot/lan-feeds.json`); не назван — фиды только в памяти;
+- `transport` — откуда слушатель канала берёт соединения (`channel.transport.Transport`); не назван — TCP на
+  адресах линков (`channel.transport.Tcp`). Тест подаёт соединение своим транспортом: `listen(addr, port)` —
+  слушатель с `accept(timeout_s)`, соединение — `channel.transport.SockConn` над одной стороной
+  `socket.socketpair()`; задачу `slots.channel` (`Built.tasks`) тест запускает сам — `run(stop)` в своём потоке
+  (пример — докстрока `channel/__init__.py`).
 Из `base`: ядро (таблица `store/schema.py`, состояние `st_slots`), часы, настройки `model.SETTINGS` (кроме
 токенов — они в `secrets`), выпуск событий `events.EMITS`, роль.
 
@@ -91,6 +96,8 @@ from awgbot.agent.resolver import api as resolver_api
 from awgbot.agent.slots import _pending, starts
 from awgbot.agent.slots._ctx import Ctx, Parts
 from awgbot.agent.slots._host import Host
+from awgbot.agent.slots.channel import Part as Channel
+from awgbot.agent.slots.channel.transport import Transport
 from awgbot.agent.slots.api import (Api, Filter, ForeignHello, ForeignUpdate, Policy, Releases, Rider, Sections,
                                     Traffic)
 from awgbot.agent.slots.events import ONCE
@@ -107,7 +114,8 @@ def build(base: Base, *, host: Host, secrets: SecretFile, identity: identity_api
           peers: peers_api.Ifaces, resolver: resolver_api.Api, configs: configs_api.Api, traffic: Bind[Traffic],
           policy: Bind[Policy], filter: Bind[Filter], releases: Bind[Releases], sections: Bind[Sections],
           riders: Bind[tuple[Rider, ...]], foreign_hello: Bind[ForeignHello], foreign_update: Bind[ForeignUpdate],
-          monotonic: Callable[[], float] = time.monotonic, feeds_path: str | Path | None = None) -> Built[Api]:
+          monotonic: Callable[[], float] = time.monotonic, feeds_path: str | Path | None = None,
+          transport: Transport | None = None) -> Built[Api]:
     parts = Parts()
     ctx = Ctx(role=base.role, store=Store(base.kernel, strict=base.strict, clock=base.clock), live=Live(),
               clock=base.clock, conf=base.conf, events=base.events, secrets=secrets, host=host, identity=identity,
@@ -123,7 +131,7 @@ def build(base: Base, *, host: Host, secrets: SecretFile, identity: identity_api
     parts.join = _pending.PendingJoin()            # join/**
     parts.rekey = _pending.PendingRekey()          # rekey/**
     parts.bot = _pending.PendingBot()              # bot/**
-    parts.channel = _pending.PendingChannel()      # channel/**, jobs.py
+    parts.channel = Channel(ctx, transport)        # channel/**, jobs.py
     ops = Slots(ctx)
     return Built[Api](NAME, Api, ops,
                       jobs=(starts.links_job(ctx), *parts.channel.jobs()),

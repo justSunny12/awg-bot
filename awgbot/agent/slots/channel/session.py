@@ -1,307 +1,140 @@
-"""session.py — жизненный цикл слушателей и сессии слотов: подъём на адресах линков, hello, вытеснение, мёртвые сессии, роль."""
+"""session.py — одна сессия канала слота: нонсы, порядок `seq`, запись и чтение строк конверта, счёт байт.
+
+Повтор отсекают нонсы сессии и `seq`, часы в проверку не входят: первое слово шлюза подписано без нонса и несёт его
+нонс (`nonce`); первое слово сервера несёт нонс сервера тем же полем; дальше каждая сторона подписывает нонсом
+получателя. До первого слова шлюза сервер не пишет ничего. Запись — под замком сессии: номер `seq` и порядок строк
+на проводе совпадают, кто бы ни писал (поток сессии, такт, операция).
+
+Виды сессий: `slot` — обычная сессия пригодного слота; `join` — сессия сопряжения заявки; `foreign` — соединение
+стороны чужой формы, отданное поставщику (тела не по словарю).
+"""
 from __future__ import annotations
 
-import asyncio
-import time
-import contextlib
-from typing import TYPE_CHECKING, Any
+import threading
+from dataclasses import dataclass, field
+from typing import Final, Literal, Mapping
 
-from awgbot.agent.slots.channel._ports import host
-from awgbot.agent.slots.channel._services import Row, Services
-from awgbot.agent.slots.channel.common import HELLO_TIMEOUT, _Session, log
+from awgbot.agent.slots.channel.transport import Conn
+from awgbot.agent.slots.live import Live
+from awgbot.agent.wire import envelope
+from awgbot.agent.wire.gwchan import kinds
+from awgbot.agent.wire.gwchan.kinds import Json, Kind
 
-if TYPE_CHECKING:
-    from awgbot.agent.slots.channel._server import Server
+SEND_S: Final = 30                      # с — строка не ушла: сессия мертва (шлюз без питания)
+LINE_LIMIT: Final = envelope.MAX_LINE + 2          # строка с переводом строки (и возвратом каретки)
+
+SessKind = Literal["slot", "join", "foreign"]
 
 
-class SessionMixin:
-    def __init__(self: Server, services: Services) -> None:
-        self.services = services
-        self._loop: asyncio.AbstractEventLoop | None = None   # цикл бота — для touch() из потока
-        services.channel_touch = self.touch
-        # операции модуля слотов из потоков исполнителя: смена ключей предлагает их шлюзу сразу,
-        # токен и «без бота» отвечают, на связи ли шлюз
-        services.channel_rekey = self.rekey_now
-        services.channel_online = self.online
-        # код и отмена сопряжения из потоков исполнителя: «код не совпал», секреты, отказ шлюзу, слушатели
-        services.channel_join = self.join_now
-        self._servers: dict[tuple[str, int], asyncio.AbstractServer] = {}
-        self._sessions: dict[int, _Session] = {}
-        self._rejected_at: dict[str, float] = {}     # чужие коннекты: когда последний раз писали в журнал
+class Ended(Exception):
+    """Сессия кончилась (конец соединения или закрыта)."""
 
-    def _io(self: Server, slot_id: int, rx: int = 0, tx: int = 0) -> None:
-        """Счёт байтов канала по слоту поверх счётчиков линка (services.channel).
-        Зонд живости по уликам вычитает их: иначе диагностика, фиды или снимки,
-        прошедшие тем же линком, сходили бы за обратный трафик пользователей, и автомат
-        считал бы путь наружу живым ровно тогда, когда человек разбирается со
-        сломанным слотом."""
-        self.services.channel.account(slot_id, rx=rx, tx=tx)
 
-    # ── жизненный цикл ───────────────────────────────────────────────────────
-
-    def _wanted(self: Server) -> set[tuple[str, int]]:
-        # прежний порт после смены слушаем ещё неделю: шлюзы переезжают по документу
-        pkg = host().package                              # порт, адреса и крючки — на пакете: их подменяют тесты
-        cur = pkg.channel_port()
-        self.services.gwcfg_channel_port_tick(cur)
-        ports = self.services.gwcfg_channel_ports(cur) or [cur]
-        out = {(pkg.vps_address(g.link_cidr), port) for g in self.services.db.gateways()
-               for port in ports if pkg.vps_address(g.link_cidr)}
-        if hasattr(self.services, "gwjoin_addresses"):
-            # линки сопряжения: строки слота у нового ещё нет, а канал нужен
-            out |= {(addr, port) for _slot, addr in self.services.gwjoin_addresses() for port in ports}
-        return out
-
-    async def ensure(self: Server) -> None:
-        """Поднять недостающие слушатели и снять лишние — по адресу, не трогая
-        остальных. Зовётся со старта и с такта живости: слот могли завести или
-        снять, а привязка к адресу существует, только пока поднят линк."""
-        want = set(self._wanted())
-        for addr in list(self._servers):
-            if addr not in want:
-                await self._close_server(addr)
-        for addr in sorted(want - set(self._servers)):
-            try:
-                self._servers[addr] = await asyncio.start_server(
-                    self._serve, addr[0], addr[1], limit=host().gwlink.MAX_LINE)
-                log.info("канал линка: слушаю %s:%s", *addr)
-            except OSError as e:
-                # Адрес этого линка не поднят (ребут ВПС, линк не встал) —
-                # не ошибка бота, и чужие слоты от неё не страдают.
-                log.info("канал линка: слушатель %s:%s не поднят (%s)", addr[0], addr[1], e)
-
-    async def _close_server(self: Server, addr: tuple[str, int]) -> None:
-        srv = self._servers.pop(addr, None)
-        if srv is None:
-            return
-        for slot_id in [s for s, sess in self._sessions.items()
-                        if (sess.writer.get_extra_info("sockname") or ("",))[0] == addr[0]]:
-            await self._drop(slot_id)
-        joins: dict[int, _Session] = self.__dict__.get("_join_sess") or {}
-        for slot_id in [s for s, sess in joins.items()
-                        if (sess.writer.get_extra_info("sockname") or ("",))[0] == addr[0]]:
-            await self._close_session(joins.pop(slot_id))     # сессия сопряжения — вместе с адресом
-        srv.close()
-        with contextlib.suppress(Exception):
-            await srv.wait_closed()
-
-    async def stop(self: Server) -> None:
-        for slot_id in list(self._sessions):
-            await self._drop(slot_id)
-        for addr in list(self._servers):
-            await self._close_server(addr)
+@dataclass(eq=False)
+class Sess:
+    slot: int
+    conn: Conn
+    key: bytes
+    via: tuple[str, int]                 # слушатель, принявший соединение: адрес и порт
+    kind: SessKind
+    live: Live
+    cn: bytes = b""                      # нонс шлюза из его первого слова: им подписывает сервер
+    last_in: int | None = None           # `seq` последнего принятого слова шлюза
+    sn: bytes = field(default_factory=envelope.new_nonce)    # нонс сервера: им шлюз подписывает всё после
+    agent: str = ""                      # выпуск шлюза из приветствия
+    line: str = ""                       # линия шлюза из приветствия
+    opened: bool = False                 # обычная сессия записана, части и верхние знают о ней
+    role_sent: dict[str, Json] | None = None
+    unknown: set[str] = field(default_factory=set)            # незнакомые виды, уже сказанные журналу
+    closed: threading.Event = field(default_factory=threading.Event)
+    _seq: int = 0
+    _sn_sent: bool = False
+    _wlock: threading.Lock = field(default_factory=threading.Lock)
 
     @property
-    def _bound(self: Server) -> tuple[tuple[str, int], ...]:
-        """Поднятые адреса — для диагностики и тестов."""
-        return tuple(sorted(self._servers))
+    def alive(self) -> bool:
+        return not self.closed.is_set()
 
-    # ── сессии ───────────────────────────────────────────────────────────────
+    def close(self) -> None:
+        self.closed.set()
+        self.conn.close()
 
-    def _slot_for(self: Server, local_ip: str, peer_ip: str) -> Row | None:
-        pkg = host().package
-        for gw in self.services.db.gateways():
-            if pkg.vps_address(gw.link_cidr) == local_ip and pkg.gw_address(gw.link_cidr) == peer_ip:
-                return gw
-        return None
+    # ── запись ───────────────────────────────────────────────────────────────
+    def send(self, kind: Kind, body: Mapping[str, Json], now: float) -> bool:
+        """Слово сервера по словарю (`kinds.build`; поле не по форме — `WordError`, ошибка отправителя). Первое
+        слово сессии с полем `nonce` несёт нонс сервера. `False` — сессия кончилась или запись не прошла (тогда
+        сессия закрыта)."""
+        word = kinds.WORDS[kind]
+        with self._wlock:
+            if not self.alive:
+                return False
+            out = dict(body)
+            first = not self._sn_sent and "nonce" in word.fields
+            if first:
+                out["nonce"] = envelope.nonce_b64(self.sn)
+            built = kinds.build(kind, out)
+            if first:
+                self._sn_sent = True
+            return self._write(kind, built, now, word.pad)
 
-    def _lookup(self: Server, local_ip: str, peer_ip: str) -> tuple[Row | None, dict[str, Any]]:
-        """Слот и запись сопряжения по адресам коннекта — чтения базы, в потоке:
-        клиент туннеля стучится в цикле, и каждый коннект держал бы цикл событий."""
-        gw = self._slot_for(local_ip, peer_ip)
-        join = (self.services.gwjoin_for_addr(local_ip, peer_ip)
-                if hasattr(self.services, "gwjoin_for_addr") else {})
-        return gw, join
+    def send_raw(self, kind: str, body: Mapping[str, Json], now: float) -> bool:
+        """Слово мимо словаря (соединение чужой формы): нонс сервера — полем `nonce` первого слова. Строка длиннее
+        предела — `ValueError`."""
+        with self._wlock:
+            if not self.alive:
+                return False
+            out = dict(body)
+            first = not self._sn_sent
+            if first:
+                out["nonce"] = envelope.nonce_b64(self.sn)
+            line = envelope.pack(self.key, kind, out, now=now, seq=self._seq + 1, nonce=self.cn)
+            if len(line) - 1 > envelope.MAX_LINE:
+                raise ValueError("too_long")
+            self._sn_sent = True
+            self._seq += 1
+            return self._put(line)
 
-    async def _drop(self: Server, slot_id: int, *, record: bool = False) -> None:
-        """Снять сессию слота. record — записать закрытие в БД: снятая отсюда
-        сессия из своего finally этого не сделает (её уже нет в словаре)."""
-        sess = self._sessions.pop(slot_id, None)
-        if sess is None:
-            return
-        await self._close_session(sess)
-        if record and (sess.hello or sess.took_over):
-            await asyncio.to_thread(self.services.gwlink_session_closed, slot_id)
+    def _write(self, kind: str, body: Mapping[str, Json], now: float, pad: int) -> bool:
+        self._seq += 1
+        return self._put(envelope.pack(self.key, kind, body, now=now, seq=self._seq, pad=pad, nonce=self.cn))
 
-    @staticmethod
-    async def _close_session(sess: "_Session") -> None:
-        # close ждёт сдачи буфера: обесточенный шлюз держал бы закрытие до
-        # TCP-таймаута — 5 с и abort
-        with contextlib.suppress(Exception):
-            sess.writer.close()
-            try:
-                await asyncio.wait_for(sess.writer.wait_closed(), 5)
-            except asyncio.TimeoutError:
-                sess.writer.transport.abort()
+    def _put(self, line: bytes) -> bool:
+        if not self.conn.write(line, SEND_S):
+            self.close()
+            return False
+        self.live.channel_add(self.slot, tx=len(line))
+        return True
 
-    SEND_TIMEOUT = 30      # с — drain не дождался: сессия мёртвая (шлюз без питания, агент в apt)
-    DEAD_LINK_FACTOR = 2   # хендшейк линка старше handshake_max_age × столько — сессии не быть
+    # ── чтение ───────────────────────────────────────────────────────────────
+    def recv(self, timeout_s: float | None) -> dict[str, Json] | None:
+        """Следующее слово шлюза телом конверта (подпись нонсом сервера, `seq` растёт). `None` — за срок ничего;
+        конец — `Ended`; строка не принята — `envelope.EnvelopeError`; длиннее предела — `transport.TooLong`."""
+        if not self.alive:
+            raise Ended()
+        line = self.conn.readline(LINE_LIMIT, timeout_s)
+        if line is None:
+            return None
+        if not line:
+            raise Ended()
+        self.live.channel_add(self.slot, rx=len(line))
+        raw = envelope.unpack(self.key, line, last_seq=self.last_in, nonce=self.sn)
+        self.last_in = _seq_of(raw)
+        return raw
 
-    async def sweep_dead(self: Server) -> int:
-        """Снять сессии слотов, чей линк по данным такта мёртв: без keepalive
-        сессия пропавшего шлюза не закрывалась никогда — карточка «на связи»,
-        напоминания глушатся, SMB соседа раздаётся дольше суток. Возвращает
-        число снятых."""
-        config, settings, routing = host().config, host().settings, host().routing
-        if not config.ROUTING_GW_INTERFACE:
-            return 0
-        max_age = settings.get_int("app.gateway.handshake_max_age", 300) * self.DEAD_LINK_FACTOR
-        dropped = 0
-        for slot_id in list(self._sessions):
-            gw = await asyncio.to_thread(self.services.db.gateway, slot_id)
-            if gw is None:
-                continue
-            try:
-                age = await asyncio.to_thread(routing.link_handshake_age, gw.link_if)
-            except Exception:                             # noqa: BLE001
-                continue
-            if age is not None and age <= max_age:
-                continue
-            log.info("канал линка: линк слота %s мёртв (хендшейк %s) — снимаю сессию", slot_id,
-                     "не было" if age is None else f"{age} с назад")
-            await self._drop(slot_id, record=True)
-            dropped += 1
-        return dropped
 
-    async def send_roles(self: Server) -> None:
-        """Такт живости: только роль (сменилась — сказать), без сверки всего."""
-        for slot_id in list(self._sessions):
-            try:
-                await self.send_role(slot_id)
-            except Exception as e:                        # noqa: BLE001
-                log.warning("канал линка: роль слоту %s: %s", slot_id, e)
+def _seq_of(raw: Mapping[str, Json]) -> int:
+    got = raw.get("seq")
+    if isinstance(got, bool) or not isinstance(got, (int, str)):
+        return 0
+    try:
+        return int(got or 0)                             # конверт число уже проверил тем же приведением
+    except ValueError:
+        return 0
 
-    def deliver_soon(self: Server) -> None:
-        """Доставка отдельной задачей: такт живости не ждёт drain и сверки."""
-        self._loop = asyncio.get_running_loop()
-        task = self.__dict__.get("_deliver_task")
-        if task is not None and not task.done():
-            return
-        self.__dict__["_deliver_task"] = self._loop.create_task(self.deliver_all())
 
-    def touch(self: Server) -> None:
-        """Правка из чата (сервисы работают в потоке): доставка — сразу, в
-        цикле бота, а не на следующей сверке через минуты."""
-        loop = self._loop
-        if loop is not None and not loop.is_closed():
-            loop.call_soon_threadsafe(self.deliver_soon)
+def seq_of(raw: Mapping[str, Json]) -> int:
+    """`seq` принятого тела (конверт его уже проверил)."""
+    return _seq_of(raw)
 
-    async def _serve(self: Server, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-        gwlink = host().gwlink
-        peer = writer.get_extra_info("peername") or ("", 0)
-        local = writer.get_extra_info("sockname") or ("", 0)
-        gw, join = await asyncio.to_thread(self._lookup, str(local[0]), str(peer[0]))
-        if gw is None and join:
-            # новый слот в сопряжении: строки нет — линк и ключ по записи сопряжения
-            import types
-            gw = types.SimpleNamespace(id=int(join["slot"]), link_if=join["link_if"], link_cidr=join["cidr"],
-                                       link_port=int(join["port"]), joining=True)
-        if gw is None:
-            # клиент туннеля в цикле открывает TCP на адрес линка — журнал не заливаем
-            now = time.monotonic()
-            if now - self._rejected_at.get(str(peer[0]), 0.0) > 600:
-                self._rejected_at[str(peer[0])] = now
-                log.warning("канал линка: коннект %s → %s не принадлежит ни одному слоту",
-                            peer[0], local[0])
-            writer.close()
-            return
-        try:
-            key = await asyncio.to_thread(
-                lambda: gwlink.channel_key(self.services._link_privkey(gw)))
-        except Exception as e:                            # noqa: BLE001
-            log.warning("канал линка: ключ слота %s не прочитан: %s", gw.id, e)
-            writer.close()
-            return
-        # Живую сессию слота вытесняет только коннект, прошедший hello с
-        # подписью: голый TCP с адреса шлюза (любой процесс на шлюзе) раньше
-        # рвал настоящую сессию и оставлял «на связи» в БД.
-        sess = _Session(writer, key)
-        gwlink.tcp_keepalive(writer)
-        last_seq: int | None = None
-        registered = False
-        try:
-            try:
-                line = await asyncio.wait_for(reader.readline(), HELLO_TIMEOUT)
-            except asyncio.TimeoutError:
-                log.info("канал линка: слот %s не прислал hello за %s с", gw.id, HELLO_TIMEOUT)
-                return
-            except ValueError:
-                log.warning("канал линка: слот %s прислал строку сверх предела до hello", gw.id)
-                return
-            if not line:
-                return
-            self._io(gw.id, rx=len(line))
-            try:
-                msg = gwlink.unpack(key, line, last_seq=None, nonce=b"")
-                if msg.get("t") != "hello":
-                    raise gwlink.ProtocolError("сообщение до hello")
-                sess.cn = gwlink.nonce_from(msg.get("nonce"))
-            except gwlink.ProtocolError as e:
-                log.warning("канал линка: слот %s — %s", gw.id, e)
-                await asyncio.to_thread(self.services.gwlink_note_error, gw.id, str(e))
-                return
-            last_seq = int(msg.get("seq") or 0)
-            barred = getattr(gw, "joining", False)
-            if not barred and hasattr(self.services, "gwjoin_session_barred"):
-                # любой слот в сопряжении (замена, «Настроить заново»): ключ
-                # канала — из ключей токена, обычная сессия до кода — нет
-                barred = await asyncio.to_thread(self.services.gwjoin_session_barred, gw.id)
-            if msg.get("join") and join and barred:
-                # сессия сопряжения — своя ветка: ни роли, ни доставок (join.py).
-                # ВПС уже на постоянных ключах (не barred) — hello с join идёт
-                # обычной сессией: она и фиксирует смену ключей
-                await self._serve_join(reader, int(join["slot"]), sess, msg, last_seq)
-                return
-            if barred:
-                log.warning("канал линка: слот %s в сопряжении прислал hello без join — закрываю", gw.id)
-                return
-            old = self._sessions.get(gw.id)
-            sess.took_over = bool(old and (old.hello or old.took_over))
-            self._sessions[gw.id] = sess                  # синхронно: без await между проверкой и записью
-            registered = True
-            if old is not None:
-                await self._close_session(old)            # прежняя уходит, её finally «закрытие» не пишет
-            if not await self._handle_safe(gw, sess, msg):
-                return
-            while True:
-                try:
-                    line = await reader.readline()
-                except ValueError:
-                    # asyncio бросает это сам, когда строка переросла limit, —
-                    # до проверки длины она не доходит вовсе
-                    log.warning("канал линка: слот %s прислал строку сверх предела", gw.id)
-                    await asyncio.to_thread(self.services.gwlink_note_error, gw.id,
-                                            "сообщение длиннее предела")
-                    break
-                if not line:
-                    break
-                self._io(gw.id, rx=len(line))
-                try:
-                    # до hello подпись без нонса (только hello и может пройти),
-                    # после — нашим нонсом: чужая сессия не сходится
-                    msg = gwlink.unpack(key, line, last_seq=last_seq,
-                                        nonce=sess.sn if sess.hello else b"")
-                    if not sess.hello:
-                        if msg.get("t") != "hello":
-                            raise gwlink.ProtocolError("сообщение до hello")
-                        sess.cn = gwlink.nonce_from(msg.get("nonce"))
-                except gwlink.ProtocolError as e:
-                    log.warning("канал линка: слот %s — %s", gw.id, e)
-                    await asyncio.to_thread(self.services.gwlink_note_error, gw.id, str(e))
-                    break
-                last_seq = int(msg.get("seq") or 0)
-                if not await self._handle_safe(gw, sess, msg):
-                    break
-        except (asyncio.IncompleteReadError, ConnectionError, OSError) as e:
-            log.info("канал линка: сессия слота %s закрыта (%s)", gw.id, e)
-        finally:
-            if registered and self._sessions.get(gw.id) is sess:
-                self._sessions.pop(gw.id, None)
-                # «Последний раз на связи» — только для сессии, которая была:
-                # отвергнутый на подписи (чужой ключ, чужая сессия) коннект не освежает
-                # отметку, иначе напоминания молчали бы вечно, хотя канал не
-                # доставил ни разу
-                if sess.hello or sess.took_over:
-                    await asyncio.to_thread(self.services.gwlink_session_closed, gw.id)
-            with contextlib.suppress(Exception):
-                writer.close()
+
+__all__ = ["Ended", "LINE_LIMIT", "SEND_S", "Sess", "SessKind", "seq_of"]

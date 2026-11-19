@@ -50,6 +50,9 @@ class PendingLink:
     def tidy(self) -> None:
         raise _todo("S2", "link.tidy")
 
+    def words(self) -> Words:
+        raise _todo("S2", "link.words")
+
 
 class PendingLan:
     """`_ports.LanPart` — порция S3."""
@@ -223,6 +226,9 @@ class PendingJoin:
     def pairing(self) -> Pairing:
         raise _todo("S6", "join.pairing")
 
+    def words(self) -> Words:
+        raise _todo("S6", "join.words")
+
 
 class PendingRekey:
     """`_ports.RekeyPart` — порция S7."""
@@ -274,36 +280,5 @@ class PendingBot:
         raise _todo("S7", "bot.join_bot_put")
 
 
-class PendingChannel:
-    """`_ports.ChannelPart` — порция S8."""
-
-    def channels(self) -> list[Channel]:
-        raise _todo("S8", "channel.channels")
-
-    def channel(self, slot: SlotId) -> Channel:
-        raise _todo("S8", "channel.channel")
-
-    def channel_alive(self, slot: SlotId) -> bool:
-        raise _todo("S8", "channel.channel_alive")
-
-    def say(self, slot: SlotId, kind: Kind, body: Mapping[str, Json]) -> bool:
-        raise _todo("S8", "channel.say")
-
-    def send(self, slot: SlotId, kind: Kind, body: Mapping[str, Json]) -> bool:
-        raise _todo("S8", "channel.send")
-
-    def role(self, slot: SlotId | None) -> None:
-        raise _todo("S8", "channel.role")
-
-    def drop(self, slot: SlotId) -> None:
-        raise _todo("S8", "channel.drop")
-
-    def jobs(self) -> tuple[Job, ...]:
-        return ()
-
-    def tasks(self) -> tuple[Task, ...]:
-        return ()
-
-
-__all__ = ["PendingBot", "PendingCfg", "PendingChannel", "PendingGw", "PendingJoin", "PendingLan", "PendingLink",
+__all__ = ["PendingBot", "PendingCfg", "PendingGw", "PendingJoin", "PendingLan", "PendingLink",
            "PendingPairing", "PendingRekey"]
