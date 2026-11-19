@@ -1,0 +1,120 @@
+"""link.py — общие шаги перехода: ответ серверу, постановка конфига линка, метка отказа, переподключение, живой
+конфиг линка.
+
+Постановка конфига (`put`): конфиг уходит `gw.host.link_switch` как есть; та ждёт замок применения процесса, а
+«обвязка занята» (`busy{applying}`) приходит только от службы хоста — тогда шаг повторяется следующим тактом, как и
+при временном отказе службы хоста. Скрипт отказал — он сам вернул прежний конфиг линка.
+
+Переподключение после переключения: TCP по линку переживает переподъём интерфейса, а фиксация на обеих сторонах ждёт
+новой сессии (приветствие новым ключом и первое слово сервера в ней), поэтому сессию на прежних ключах шлюз закрывает
+своей рукой — остановкой подключений и сразу же разрешением (попытка — сразу).
+"""
+from __future__ import annotations
+
+from typing import Literal
+
+from awgbot.agent.gw.host.model import Applied
+from awgbot.agent.gw.rekey.conf import priv_of
+from awgbot.agent.gw.rekey.ctx import Ctx, log
+from awgbot.agent.gw.rekey.store import NEXT, PREV, Rec
+from awgbot.agent.kernel.host import HostRefused, later
+from awgbot.agent.wire.gwchan.doc import LinkConf
+from awgbot.agent.wire.gwchan.kinds import Json
+from awgbot.agent.wire.gwchan.reasons import Reason, RekeyWhy, pack_reason
+from awgbot.proto.errors import ApiError
+from awgbot.proto.types import sys_text
+
+Put = Literal["ok", "wait", "failed"]
+
+
+def reply(ctx: Ctx, rid: str, state: Literal["asked", "ready", "declined"], why: RekeyWhy | None = None,
+          detail: str = "", key: str = "") -> bool:
+    """`link_ack` серверу сейчас. Сессии нет — не уходит: сервер повторит `link_next` тем же номером в новой
+    сессии, и шлюз ответит своим состоянием."""
+    body: dict[str, Json] = {"id": rid, "state": state}
+    if why is not None:
+        body["why"] = pack_reason("rekey", Reason(why, k=key, d=detail))
+    try:
+        return ctx.channel.send("link_ack", body)
+    except Exception as e:                                # noqa: BLE001 — ответ не ушёл: сервер повторит
+        log.warning("смена ключей линка: ответ серверу не ушёл: %s", e)
+        return False
+
+
+def put(ctx: Ctx, conf_text: str, joining: bool) -> tuple[Put, Applied | None, str]:
+    """Поставить конфиг линка: (`ok` | `wait` — повторить позже | `failed`, итог, текст системы)."""
+    try:
+        applied = ctx.host.link_switch(LinkConf(conf=conf_text), joining=joining)
+    except ApiError as e:
+        if e.name == "busy":
+            return "wait", None, ""
+        return "failed", None, sys_text(str(e.data.get("detail") or e.name))
+    except HostRefused as e:
+        if later(e.refusal):
+            return "wait", None, ""
+        return "failed", None, sys_text(e.refusal.detail or e.refusal.why or e.refusal.code)
+    if applied.state != "ok":
+        return "failed", applied, applied.detail
+    return "ok", applied, ""
+
+
+def why_of(applied: Applied | None) -> RekeyWhy:
+    """Почему конфиг не встал — кодом провода: не записан — `conf`, линк не поднялся — `link_down`, служба хоста
+    отказала — `host`."""
+    if applied is None:
+        return "host"
+    if applied.why == "link_write":
+        return "conf"
+    return "link_down"
+
+
+def decline(ctx: Ctx, st: Rec) -> None:
+    """Метка отказа без конфигов: повтор того же номера получит «отказ» без вопроса (до срока метки)."""
+    with ctx.store.tx():
+        ctx.store.put({"id": st.get("id"), "phase": "declined", "at": ctx.now(), "since": str(ctx.clock.moment()),
+                       "fp": st.get("fp") or "", "auto": st.get("auto") or ""})
+        ctx.store.put_text(NEXT, "")
+        ctx.store.put_text(PREV, "")
+
+
+def reconnect(ctx: Ctx) -> None:
+    """Сессию на прежних ключах — прочь, новая попытка — сразу (см. шапку)."""
+    try:
+        ctx.channel.hold(True)
+    finally:
+        ctx.channel.hold(False)
+
+
+def live_priv(ctx: Ctx) -> str | None:
+    """Закрытый ключ установленного конфига линка; не узнать (служба хоста не ответила, конфига нет) — `None`."""
+    try:
+        conf = ctx.host.link_conf()
+    except (HostRefused, ApiError) as e:
+        log.info("смена ключей линка: конфиг линка не прочитан: %s", e)
+        return None
+    if conf is None:
+        return None
+    return priv_of(conf.conf) or None
+
+
+def live_is_next(ctx: Ctx) -> bool | None:
+    """Живой конфиг линка — новый? По закрытому ключу: запись состояния после сбоя посреди применения может врать.
+    `None` — не знать."""
+    live, nxt = live_priv(ctx), priv_of(ctx.store.text(NEXT))
+    if live is None or not nxt:
+        return None
+    return live == nxt
+
+
+def displaced(ctx: Ctx) -> bool:
+    """Живой конфиг линка — ни прежний, ни новый: линк поставил кто-то другой (новое подключение командой поставило
+    линк на ключах токена). Такой переход больше не о стоящем линке — поиск перекладывал бы свои конфиги поверх
+    чужого. Не узнать — не вытеснен."""
+    live = live_priv(ctx)
+    prev, nxt = priv_of(ctx.store.text(PREV)), priv_of(ctx.store.text(NEXT))
+    if live is None or not prev or not nxt:
+        return False
+    return live not in (prev, nxt)
+
+
+__all__ = ["Put", "decline", "displaced", "live_is_next", "live_priv", "put", "reconnect", "reply", "why_of"]

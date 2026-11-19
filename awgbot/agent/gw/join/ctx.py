@@ -1,0 +1,55 @@
+"""ctx.py — общее исполнителей модуля gw.join: соседи, хранилище, часы, имя машины, замок сопряжения и память
+процесса сессии сопряжения.
+
+Память процесса (`Live`) — то, что живёт, пока жива сессия сопряжения, и в базу не идёт: эфемерная пара этой
+сессии, ключ ящика сопряжения (из общего секрета пары и сервера), код подтверждения для экрана терминала и сколько
+попыток осталось; пометка устройства, по которой последний раз решали о токене пометки. Код и ключ ящика — секреты:
+ни в журнал, ни в события, ни в отказы.
+"""
+from __future__ import annotations
+
+import logging
+import threading
+from dataclasses import dataclass, field
+from typing import Callable
+
+from awgbot.agent.gw.channel import api as channel_api
+from awgbot.agent.gw.host import api as gwhost_api
+from awgbot.agent.gw.join.store import Store
+from awgbot.agent.gw.rekey import api as rekey_api
+from awgbot.agent.identity import api as identity_api
+from awgbot.agent.kernel.clock import Clock
+
+log = logging.getLogger("awgbot.agent.gw.join")
+
+
+@dataclass
+class Live:
+    eph: tuple[bytes, bytes] | None = None       # (закрытый, открытый) — пара нынешней сессии сопряжения
+    kp: bytes | None = None                      # ключ ящика сопряжения
+    code: str = ""                               # код для экрана терминала («K7F-2QX»)
+    left: int | None = None                      # осталось попыток ввода кода
+    mark: str = ""                               # пометка устройства, по которой решали о токене пометки
+
+    def reset(self) -> None:
+        self.eph, self.kp, self.code, self.left = None, None, "", None
+
+
+@dataclass
+class Ctx:
+    store: Store
+    host: gwhost_api.Api
+    rekey: rekey_api.Api
+    channel: channel_api.Api
+    identity: identity_api.Api
+    clock: Clock
+    hostname: Callable[[], str]
+    live: Live = field(default_factory=Live)
+    lock: threading.RLock = field(default_factory=threading.RLock)
+
+    def now(self) -> float:
+        """Секунды эпохи по часам ядра (срок токена — секунды эпохи)."""
+        return self.clock.now().timestamp()
+
+
+__all__ = ["Ctx", "Live", "log"]
