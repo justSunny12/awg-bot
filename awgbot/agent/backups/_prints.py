@@ -10,7 +10,7 @@
 Пока `copy` пуст (полной копии ещё не было или её отпечатков нет — свежая установка, перенос), отметок
 нет: «не знаю, что в последней копии» — не «изменилось». Изменение против `seen` — новое событие: оно
 дописывается в отметку, и момент отметки сдвигается (копия — через десять минут тишины). Поле, которое
-сейчас не узнать (линк не прочитан, бот ещё не назвал себя), изменением не считается и в `seen` держит
+сейчас не узнать (линк не прочитан), изменением не считается и в `seen` держит
 прежнее значение.
 """
 from __future__ import annotations
@@ -22,21 +22,18 @@ from awgbot.agent.slots.model import Slot
 from awgbot.proto.errors import ApiError
 
 Prints = dict[str, Any]
-SWITCHED: Final = "switched"               # смена ключей линка состоялась: отпечаток — нынешней пары
 WHY_MAX: Final = 16                        # событий в одной отметке
 
 
 def _slot(ctx: Ctx, s: Slot) -> dict[str, Any]:
     link = token = keep = ""
     try:
-        lk = ctx.slots.link(s.id)
-        if lk.rekey.stage == SWITCHED and lk.rekey.print:
-            link = str(lk.rekey.print)
+        link = str(ctx.slots.link(s.id).keys_print)       # нынешняя пара ключей; линк не прочитан — пусто
     except ApiError:
         pass
     try:
         bot = ctx.slots.bot(s.id)
-        token = f"{int(bot.token)}{int(bot.off)}:{bot.identity.handle if bot.identity is not None else ''}"
+        token = f"{int(bot.token)}{int(bot.off)}:{bot.token_print}"
     except ApiError:
         pass
     block = ctx.slots.keep_block(s.id)
@@ -56,11 +53,11 @@ def current(ctx: Ctx) -> Prints:
 
 
 def _token_changed(old: str, new: str) -> bool:
-    """Токен сменился: есть ли он и «без бота» — всегда; бот другой — когда оба имени известны."""
+    """Токен сменился: есть ли он и «без бота» — всегда; сам токен — когда оба отпечатка известны."""
     if not old or not new:
         return False
-    (o_flags, _, o_name), (n_flags, _, n_name) = old.partition(":"), new.partition(":")
-    return o_flags != n_flags or bool(o_name and n_name and o_name != n_name)
+    (o_flags, _, o_print), (n_flags, _, n_print) = old.partition(":"), new.partition(":")
+    return o_flags != n_flags or bool(o_print and n_print and o_print != n_print)
 
 
 def changes(old: Mapping[str, Any], new: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -82,8 +79,8 @@ def changes(old: Mapping[str, Any], new: Mapping[str, Any]) -> list[dict[str, An
         if was is None or now is None:
             continue
         if was.get("device") != now.get("device"):
-            out.append(why("replace", n, now))
-        if now.get("link") and was.get("link") and now["link"] != was["link"]:
+            out.append(why("replace", n, now))            # замена устройства несёт и новые ключи линка — одно событие
+        elif now.get("link") and was.get("link") and now["link"] != was["link"]:
             out.append(why("rekey", n, now))
         if _token_changed(str(was.get("token") or ""), str(now.get("token") or "")):
             out.append(why("token", n, now))

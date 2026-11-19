@@ -14,10 +14,10 @@ from datetime import timedelta
 import pytest
 
 from awgbot.agent.kernel.sched import Every, Monthly, OnStart
-from awgbot.agent.slots.model import Join
+from awgbot.agent.slots.model import Bot, Join
 from tests5.kit import T0
 
-from ._make import PHRASE, RELEASE, at
+from ._make import PHRASE, RELEASE, at, link, slot
 
 
 def asked_retry(b, job: str) -> int | None:
@@ -262,7 +262,6 @@ def test_during_a_pair_invitation_the_monthly_copy_waits(b):
 
 def test_during_a_rekey_the_monthly_copy_waits(b):
     """Смена ключей линка — на диске промежуточные ключи, шлюз может быть уже на новых: копия ждёт молча."""
-    from ._make import link, slot
     b.phrase(PHRASE)
     month_due(b)
     b.w.slots = [slot(1)]
@@ -369,6 +368,64 @@ def test_new_keys_of_the_pair_need_a_copy(b):
     b.st.clock.shift(minutes=11)
     b.st.tick("backups.event")
     assert [e.fields["why"] for e in done(b)] == [["reserve"]]
+
+
+def _why_after(b) -> list[list[str]]:
+    b.st.clock.shift(minutes=1)
+    b.st.tick("backups.event")
+    assert b.api.state().event_at is not None, "изменение не отмечено"
+    b.st.clock.shift(minutes=11)
+    b.st.tick("backups.event")
+    return [list(e.fields["why"]) for e in done(b)]
+
+
+def test_new_keys_of_a_link_need_a_copy(b):
+    """Отпечаток нынешней пары ключей линка сменился — прежняя копия линк не поднимет."""
+    b.w.slots = [slot(1)]
+    b.w.links[1] = link(1, keys="DUMMYPRINT1")
+    _primed(b)
+    b.w.links[1] = link(1, keys="DUMMYPRINT2")
+    assert _why_after(b) == [["rekey"]]
+
+
+def test_an_unread_link_is_not_new_keys(b):
+    """Линк не прочитан (отпечатка нет) — не «сменился»; прочитан снова с прежней парой — тоже."""
+    b.w.slots = [slot(1)]
+    b.w.links[1] = link(1, keys="DUMMYPRINT1")
+    _primed(b)
+    b.w.links[1] = link(1)
+    b.st.clock.shift(minutes=1)
+    b.st.tick("backups.event")
+    b.w.links[1] = link(1, keys="DUMMYPRINT1")
+    b.st.clock.shift(minutes=1)
+    b.st.tick("backups.event")
+    assert b.api.state().event_at is None, "непрочитанный линк отмечен сменой ключей"
+
+
+def test_a_new_token_of_the_same_bot_needs_a_copy(b):
+    """Токен сверяется отпечатком, а не именем бота: новый токен того же бота — тоже изменение."""
+    b.w.slots = [slot(1)]
+    b.w.bots[1] = Bot(slot=1, token=True, off=False, identity=None, token_print="DUMMYTOKENPRINT1")
+    _primed(b)
+    b.w.bots[1] = Bot(slot=1, token=True, off=False, identity=None, token_print="DUMMYTOKENPRINT2")
+    assert _why_after(b) == [["token"]]
+
+
+def test_a_removed_token_needs_a_copy(b):
+    b.w.slots = [slot(1)]
+    b.w.bots[1] = Bot(slot=1, token=True, off=False, identity=None, token_print="DUMMYTOKENPRINT1")
+    _primed(b)
+    b.w.bots[1] = Bot(slot=1, token=False, off=True, identity=None)
+    assert _why_after(b) == [["token"]]
+
+
+def test_a_replaced_device_is_one_change_though_the_keys_are_new_too(b):
+    b.w.slots = [slot(1)]
+    b.w.links[1] = link(1, keys="DUMMYPRINT1")
+    _primed(b)
+    b.w.slots[0] = slot(1, device=555)
+    b.w.links[1] = link(1, keys="DUMMYPRINT2")
+    assert _why_after(b) == [["replace"]]
 
 
 def test_only_the_delivery_closes_the_mark(b):

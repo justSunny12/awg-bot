@@ -175,13 +175,14 @@ def channel(n: int, *, online: bool = False, seen_at: Moment | None = None, no_b
                    attn=None, srv_ep=None, fault=None)
 
 
-def link(n: int, *, stage: str = "", key_print: str = "", busy: bool = False) -> Link:
-    """Линк слота; `stage`/`key_print` — смена ключей (`switched` с отпечатком — новая пара встала)."""
+def link(n: int, *, stage: str = "", key_print: str = "", busy: bool = False, keys: str = "") -> Link:
+    """Линк слота; `stage`/`key_print` — смена ключей в ходу; `keys` — отпечаток нынешней пары ключей (пусто — линк
+    не прочитан)."""
     rekey = Rekey(stage=stage, since=None, print=key_print, auto="", busy=busy)  # type: ignore[arg-type]
     return Link(slot=n, iface=IfName(f"awglink{n}"), port=7000 + n, cidr=Net4(f"198.51.100.{4 * n}/30"),
                 server_addr=Addr4(f"198.51.100.{4 * n + 1}"), gateway_addr=Addr4(f"198.51.100.{4 * n + 2}"),
                 ok=None, handshake_at=None, ext_ip=None, port_live=None, ping=None, ping_failed=False, rekey=rekey,
-                i1=I1(state="set", tries=0, next_at=None))
+                i1=I1(state="set", tries=0, next_at=None), keys_print=keys)
 
 
 # ── соседи ───────────────────────────────────────────────────────────────────
