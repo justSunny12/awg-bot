@@ -183,8 +183,11 @@ def revert(ctx: Ctx, mem: _rec.Mem, slot: int, why: str) -> Back | None:
         if back is None:
             with ctx.store.tx():
                 if _rec.get(ctx, slot).get("id") == rec.get("id"):
-                    _rec.put(ctx, slot, None)
+                    _rec.put(ctx, slot, _rec.bot_mark(rec))   # токен, введённый до команды, номер держит и дальше
                 _said(ctx, rec, str(rec.get("why") or why))
+    if back is None:
+        # линк заявки ушёл — слушатель на его адресе снимается сейчас, а не тактом живости
+        _slot.later("слушатель канала", ctx.parts.channel.relisten)
     _slot.later("файервол", lambda: ctx.filter.get().refresh())
     log.info("slots: сопряжение слота %s — %s (%s)", slot, "закрыто" if back is None else "возврат не удался", why)
     return back

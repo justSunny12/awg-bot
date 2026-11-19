@@ -19,7 +19,9 @@ from awgbot.proto.errors import ApiError
 from awgbot.proto.release import LINE, VERSION
 
 from .._make import link_name, why
-from ._make import (JOIN_TTL_S, SESSIONS_MAX, UNDO, Session, code_for, expires_moment, first_of, link_steps,
+from .._pipe import wait
+from ._make import (JOIN_TTL_S, SESSIONS_MAX, UNDO_NEW_FIRST, Session, code_for, expires_moment, fields, first_of,
+                    link_steps,
                     pair_key, wrong_code)
 
 PROGRESS = "evt_gateway_join_progress"
@@ -79,7 +81,7 @@ def test_three_wrong_codes_close_the_join_at_once(w):
         got = [w.slots.join_code(1, j.id, wrong_code(right)) for _ in range(m.JOIN_TRIES)]
     assert [(g.result, g.left) for g in got] == [("wrong", 2), ("wrong", 1), ("refused", 0)]
     assert got[-1].revert is not None and got[-1].revert.ok is True
-    assert set(link_steps(w, link_name(1))) & UNDO
+    assert UNDO_NEW_FIRST in link_steps(w, link_name(1))
     assert first_of(s.read(), "join_refused").body["why"] == "code"
     with w.acts():
         assert w.slots.join_code(1, j.id, right).result == "gone"
@@ -145,25 +147,31 @@ def test_sessions_per_join_have_a_ceiling(w):
 
 
 def test_a_hello_of_another_join_is_refused(w):
+    """Номер заявки в приветствии не тот (прежняя команда) — заявки нет: `gone`, как в 4.2.0 (`bad` — приветствие
+    своей заявки без годного эфемерного ключа; словарь провода такого слова не пропустит)."""
     w.issue()
     gw = w.gws[1]
     got = Session(w, gw, 1).send(gw.join_hello("f" * 16))
-    assert first_of(got, "join_refused").body["why"] == "bad"
+    assert first_of(got, "join_refused").body["why"] == "gone"
 
 
-def test_a_gateway_of_another_line_gets_need_release_and_the_join_waits(w):
-    """Правило 39: шлюзу формы 5.x другой линии — одно слово `need_release`, сессия закрыта, заявка до срока."""
+@pytest.mark.parametrize("line,need", [("9.0.0", "9.0.0"), ("4.0.0", VERSION)])
+def test_a_gateway_of_another_line_gets_need_release_and_the_join_waits(w, line, need):
+    """Правило 39: шлюзу формы 5.x другой линии — одно слово `need_release` (выпуск и линия сервера), сессия
+    закрыта, заявка до срока. В событии хода `need` — выпуск сервера, а если линия шлюза новее — она сама
+    (`Pairing.refused`)."""
     j = w.issue().join
     gw = w.gws[1]
-    gw.line, gw.agent = "9.0.0", "9.0.0"
+    gw.line, gw.agent = line, line
     s = Session(w, gw, 1)
     got = s.send(gw.join_hello(j.id))
     assert [x.kind for x in got] == ["need_release"]
     assert (got[0].body["need"], got[0].body["line"]) == (VERSION, LINE)
     assert s.conn.closed, "сессия шлюза другой линии осталась открытой"
     assert [x.id for x in w.slots.joins()] == [j.id], "заявка закрыта шлюзом другой линии"
-    told = [e for e in w.events("slots").of(PROGRESS) if e.variant == "refused_release"]
-    assert len(told) == 1 and (told[0].fields.get("version"), told[0].fields.get("need")) == ("9.0.0", VERSION)
+    # заявке канал говорит после того, как закрыл сессию шлюза: событие — ждать, а не читать сразу
+    told = wait(lambda: [e for e in w.events("slots").of(PROGRESS) if e.variant == "refused_release"])
+    assert len(told) == 1 and (told[0].fields.get("version"), told[0].fields.get("need")) == (line, need)
     assert w.slots.list() == [], "сессия сопряжения перевела слот в «голую карточку»"
 
 
@@ -177,7 +185,7 @@ def test_a_foreign_hello_on_the_join_link_is_closed_silently_and_told_once(make)
         s = Session(w, gw, 1)
         assert s.raw(gw.hello_42()) == [], "сервер ответил приветствию чужой формы"
         assert s.conn.closed
-    told = [e for e in w.events("slots").of(PROGRESS) if e.variant == "refused_release"]
+    told = wait(lambda: [e for e in w.events("slots").of(PROGRESS) if e.variant == "refused_release"])
     assert len(told) == 1 and told[0].fields.get("version") is None
     assert w.trail.of("foreign_hello.take") == [], "сессию сопряжения отдали поставщику чужой формы"
 
@@ -205,25 +213,106 @@ def test_the_accepted_join_that_never_links_is_rolled_back_with_nothing_left(w):
     w.tick("slots.liveness")
     assert w.slots.list() == [] and w.slots.joins() == []
     assert made not in {d.id for d in w.devices.all()}, "устройство, заведённое кодом, осталось без слота"
-    assert set(link_steps(w, link_name(1))) & UNDO
+    assert UNDO_NEW_FIRST in link_steps(w, link_name(1))
     failed = w.events("slots").of("evt_gateway_join_failed")
     assert [e.variant for e in failed] == ["stuck"] and failed[0].fields.get("removed") is True
 
 
-def test_the_finished_join_says_installed_once(w):
-    """Подтверждение и итог: шлюз согласился на новые ключи (`link_ack ready`), пришёл обычной сессией и сказал
-    `installed` — событие один раз, ход подключения кончился `done`, заявки больше нет. Догадка порядка: между
-    `link_ack` и обычной сессией сервер сам шлёт `link_go` и фиксирует ключи (`link.slot_rekey(commit)`)."""
+def _finished(w):
+    """Подтверждение: шлюз согласился на новые ключи (`link_ack ready`), сервер ответил `link_go` и через срок
+    переключился (такт по просьбе планировщику), шлюз пришёл обычной сессией новым ключом."""
     j, gw, s, eph = _connected(w)
     with w.acts():
         w.slots.join_code(1, j.id, code_for(gw, eph, j.id))
     nxt = first_of(s.read(), "link_next")
-    s.send(gw.word("link_ack", {"id": nxt.body["id"], "state": "ready"}))
+    got = s.send(gw.word("link_ack", {"id": nxt.body["id"], "state": "ready"}))
+    assert first_of(got, "link_go").body["id"] == nxt.body["id"]
+    assert w.due() == ["slots.rekey_commit"], "переключение не попрошено у планировщика"
+    assert ("link.slot_rekey", "commit") in link_steps(w, link_name(1))
+    assert s.conn.closed, "сессия сопряжения на ключах токена пережила переключение"
     live = Session(w, gw, 1)                            # ключ канала — шлюзовая сторона линка после фиксации
+    live.send(gw.hello())
+    return j, gw, live
+
+
+def test_the_switch_after_the_code_is_linked_and_lifts_the_quarantine(w):
+    j, gw, live = _finished(w)
+    assert w.slots.join(1).state == "linked"
+    assert _variants(w).count("linked") == 1
+    assert w.events("slots").of("evt_gateway_rekey_done") == [], "смена после кода сказана как ручная"
+
+
+def test_the_finished_join_says_done_once(w):
+    """Итог — `installed` нового шлюза: ход подключения кончился `done` один раз, заявки больше нет. Отдельного
+    «шлюз установлен» у подключения командой нет — итог несёт сообщение подключения (как в 4.2.0)."""
+    j, gw, live = _finished(w)
+    live.send(gw.word("installed"))
+    live.send(gw.word("installed"))
+    assert _variants(w).count("done") == 1 and w.slots.joins() == []
+    assert w.events("slots").of("evt_gateway_installed") == []
+    assert w.slots.get(1).usable is True
+
+
+def test_installed_without_a_join_is_told_once(w):
+    gw = w.slot(1)
+    live = Session(w, gw, 1)
     live.send(gw.hello())
     live.send(gw.word("installed"))
     live.send(gw.word("installed"))
-    assert len(w.events("slots").of("evt_gateway_installed")) == 1, "«шлюз установлен» — не один раз"
-    assert w.events("slots").of("evt_gateway_installed")[0].fields["slot"] == 1
-    assert "done" in _variants(w) and w.slots.joins() == []
-    assert w.slots.get(1).usable is True
+    got = w.events("slots").of("evt_gateway_installed")
+    assert [fields(e)["slot"] for e in got] == [1], "«шлюз настроен» — не один раз"
+
+
+def test_join_done_of_its_join_finishes_and_is_answered(w):
+    j, gw, live = _finished(w)
+    got = live.send(gw.word("join_done", {"id": j.id}))
+    assert first_of(got, "join_done_ok").body["id"] == j.id
+    assert _variants(w).count("done") == 1 and w.slots.joins() == []
+
+
+def test_a_linked_join_without_an_end_for_a_day_is_dropped_once(w):
+    _finished(w)
+    w.clock.shift(hours=24, seconds=60)
+    w.tick("slots.liveness")
+    w.tick("slots.liveness")
+    failed = w.events("slots").of("evt_gateway_join_failed")
+    assert [e.variant for e in failed] == ["stale"] and w.slots.joins() == []
+    assert w.slots.get(1).usable is True, "запись без итога сняла и слот"
+
+
+# ── ход сессий: переподключение и второй адрес ───────────────────────────────
+
+def test_a_second_session_is_reconnected(w):
+    j, gw, s, eph = _connected(w)
+    again = Session(w, gw, 1)
+    first_of(again.send(gw.join_hello(j.id)), "join_eph")
+    assert _variants(w)[-1] == "reconnected"
+
+
+def test_a_second_gateway_address_is_its_own_step(w):
+    """Правило 37: второй адрес шлюза (по рукопожатию линка заявки) — отдельное событие `two_hosts`."""
+    j = w.issue().join
+    gw = w.gws[1]
+    w.live(1, endpoint="198.51.100.7:40000")
+    first_of(Session(w, gw, 1).send(gw.join_hello(j.id)), "join_eph")
+    w.live(1, endpoint="203.0.113.9:40000")
+    first_of(Session(w, gw, 1).send(gw.join_hello(j.id)), "join_eph")
+    assert _variants(w)[-1] == "two_hosts"
+    assert [h.addr for h in w.slots.join(1).hosts] == ["198.51.100.7", "203.0.113.9"]
+    assert w.slots.join(1).hosts[-1].host == gw.host, "имя хоста из приветствия потеряно"
+
+
+# ── слушатель встаёт сразу ───────────────────────────────────────────────────
+
+def test_the_join_link_is_listened_at_once_after_the_command(w):
+    """Слушатель уже идёт: шлюз, выполнивший команду сразу, приходит без такта живости и получает `join_eph`;
+    отменённая заявка снимает слушатель её адреса тоже сразу."""
+    w.listen()
+    j = w.issue().join
+    gw = w.gws[1]
+    s = Session(w, gw, 1)
+    first_of(s.send(gw.join_hello(j.id)), "join_eph")
+    assert "slots.liveness" not in w.sched("slots").runs
+    with w.acts():
+        w.slots.join_cancel(1, j.id)
+    assert w.pipe.wait_listening(w.srv_side(1), w.port, up=False), "слушатель отменённой заявки остался"

@@ -25,6 +25,14 @@
   здесь, одной строкой;
 - перезапуск агента — `restart()`: та же база, тот же хост (служба хоста, нижние, файл секретов), новая память
   процесса и новая сборка.
+
+Сведено со сборкой (докстроки `slots/build.py`, `jobs.py`, `model`):
+- профиль администратора команда требует (`users.admin()`): `issue()` заводит его операциями нижних;
+- порт `Releases` называет репозиторий выпусков (`JoinRelease.repo`) — стенд ставит `JOIN_REPO`;
+- переключение стороны сервера через `COMMIT_DELAY_S` после `link_go` — просьба планировщику (`Timer.after` такта
+  `slots.rekey_commit`); исполняет её тест — `due()`, по настоящим часам ничего не ждёт;
+- закрытая заявка возвращает линк точным шагом: новый первый слот — `link.slot_reset`, новый следующий —
+  `link.slot_rollback`, замена — `link.slot_join(revert)` (как в 4.2.0).
 """
 from __future__ import annotations
 
@@ -42,6 +50,7 @@ from awgbot.agent.slots import model as m
 from awgbot.agent.wire import envelope, sas
 from awgbot.agent.wire.gwchan import jointoken, kinds
 from awgbot.core.link.model import Conf, ConfLine
+from awgbot.proto.release import VERSION
 from awgbot.proto.types import IfName, Port
 from tests5.kit.clock import T0
 
@@ -51,6 +60,7 @@ from .._make import TOKEN, Late, Slots, link_of, moment
 JOIN_TTL_S = 3600
 SESSIONS_MAX = 10
 REKEY_TTL_H = 24
+JOIN_REPO = "example-org/awg-bot"                         # репозиторий выпусков, который называет порт `Releases`
 SERVER_IFACE = "awg0"
 I1_LINE = "<b 0xDUMMY>"                                   # строка I1 (заглушка)
 OBF = (("Jc", "4"), ("Jmin", "40"), ("Jmax", "70"), ("S1", "15"), ("S2", "25"), ("S3", "35"), ("S4", "45"),
@@ -155,6 +165,8 @@ class Stand(Slots):
         self.server_i1 = server_i1
         self.issued_n = 0
         super().__init__(tmp_path, **kw)
+        # порт `Releases` называет и репозиторий выпусков (`JoinRelease.repo` — настройка модуля обновлений)
+        self.up.set("releases.for_join", m.JoinRelease(version=VERSION, kit=False, repo=JOIN_REPO))
 
     def _build(self) -> None:
         self._program()                     # до шагов старта: они могут спросить I1 сервера
@@ -186,9 +198,10 @@ class Stand(Slots):
         self.gws[n] = gw
         return gw
 
-    def slot(self, n: int, *, i1: str | None = None, **kw: Any) -> JoinGw:
-        """Пригодный слот (как его оставило сопряжение) со шлюзовой стороной `JoinGw`."""
-        self.usable_slot(n, **kw)
+    def slot(self, n: int, device: Any = None, *, i1: str | None = None, **kw: Any) -> JoinGw:
+        """Пригодный слот (как его оставило сопряжение) со шлюзовой стороной `JoinGw`; `device` — устройство
+        слота (по умолчанию — новое устройство администратора)."""
+        self.usable_slot(n, device, **kw)
         gw = JoinGw(n, self.clock, priv=self.gws[n].priv, i1=i1)
         self.gws[n] = gw
         return gw
@@ -196,12 +209,25 @@ class Stand(Slots):
     # ── действия администратора ──────────────────────────────────────────────
     def issue(self, kind: str = "new", slot: int | None = None, device: Any = None,
               bot: m.BotChoice | None = None) -> m.Issued:
-        """Команда подключения: шлюзовая сторона нужного номера готова заранее."""
+        """Команда подключения от администратора: шлюзовая сторона нужного номера готова заранее. Профиля
+        администратора нет — стенд заводит его операциями нижних (`People.admin`): без него команда не выдаётся
+        (`no_admin` — по `users.admin()`), а этот отказ проверяет свой тест мимо `issue`."""
+        if self.users.admin() is None:
+            self.admin()
         n = slot if slot is not None else self.slots.join_peek()
         self.issued_n += 1
         self.prepare(n, byte=0x60 + n + 0x10 * self.issued_n)      # у каждой команды — свои ключи токена
         with self.admin_acts():
             return self.slots.join_issue(kind, slot, device, bot or m.BotChoice(token=None))
+
+    def due(self) -> list[str]:
+        """Планировщик исполнил отложенные просьбы модуля (`Timer.after`): их срок вышел — такты сейчас, по порядку
+        просьб; ответ — какие такты исполнены. По настоящим часам ничего не ждёт."""
+        sched = self.sched("slots")
+        names = list(sched.pending)
+        for name in names:
+            sched.tick(name)
+        return names
 
     @contextlib.contextmanager
     def acts(self) -> Iterator[None]:
@@ -244,6 +270,14 @@ def expires_moment() -> str:
     return moment(T0 + timedelta(seconds=JOIN_TTL_S))
 
 
+def fields(e: Any) -> dict[str, Any]:
+    """Поля события, ссылка на слот (запись `{id, name}` вида `slot` каталога) — номером."""
+    out = dict(e.fields)
+    if isinstance(out.get("slot"), dict):
+        out["slot"] = out["slot"]["id"]
+    return out
+
+
 def link_steps(w: Any, iface: str) -> list[tuple[str, str]]:
     """Шаги линка `iface` у службы хоста по порядку: (операция, шаг)."""
     out = []
@@ -255,6 +289,11 @@ def link_steps(w: Any, iface: str) -> list[tuple[str, str]]:
 
 
 UNDO = {("link.slot_join", "revert"), ("link.slot_reset", ""), ("link.slot_rollback", "")}
+# чем закрытая заявка возвращает линк (`join/_close.py`, как в 4.2.0): новый первый слот — линк обвязки на новые
+# случайные ключи, новый следующий — снят, замена — отложенные прежние ключи на место
+UNDO_NEW_FIRST = ("link.slot_reset", "")
+UNDO_NEW_NEXT = ("link.slot_rollback", "")
+UNDO_REPLACE = ("link.slot_join", "revert")
 
 
 def secrets_in(values: Any, *secrets: str) -> list[str]:
@@ -281,7 +320,8 @@ def pair_key(gw: Gw, eph: kinds.Message, join_id: str) -> bytes:
     return sas.pair_key(join_id, k)
 
 
-__all__ = ["GW_ME", "GW_ME_2", "I1_LINE", "JOIN_TTL_S", "JoinGw", "OBF", "OTHER_BOT_TOKEN", "REKEY_TTL_H", "SAME_BOT_TOKEN",
+__all__ = ["GW_ME", "GW_ME_2", "I1_LINE", "JOIN_REPO", "JOIN_TTL_S", "UNDO_NEW_FIRST", "UNDO_NEW_NEXT",
+           "UNDO_REPLACE", "fields", "JoinGw", "OBF", "OTHER_BOT_TOKEN", "REKEY_TTL_H", "SAME_BOT_TOKEN",
            "SERVER_BOT_TOKEN", "SERVER_IFACE", "SESSIONS_MAX", "Session", "Stand", "TOKEN", "UNDO", "code_for",
            "dial", "expires_moment", "expires_unix", "first_of", "fresh", "join_hello_as", "link_steps", "pair_key",
            "secrets_in", "three_slots", "token_of", "wrong_code"]

@@ -4,21 +4,21 @@
 Новые ключи, PSK и обфускацию обеих сторон рождает служба хоста на шаге `link.slot_rekey(stage)`; живые не
 трогаются, пока шлюз не согласится. Шлюзовая сторона новых ключей (`link.slot_side(next)`) едет шлюзу словом
 `link_next`; в сессии сопряжения — под ключом сопряжения (это делает часть сопряжения). Согласие (`link_ack ready`)
-→ `link_go` в сокет → через `COMMIT_DELAY_S` сторона сервера на новых ключах (`commit`), сессия на прежних ключах
-закрывается: шлюз приходит `hello` новым ключом, и это и есть фиксация — ДО любого слова сервера в этой сессии
+→ `link_go` в сокет → через `COMMIT_DELAY_S` (такт `slots.rekey_commit` по просьбе планировщику) сторона сервера
+на новых ключах (`commit`), сессия на прежних ключах закрывается: шлюз приходит `hello` новым ключом, и это и есть фиксация — ДО любого слова сервера в этой сессии
 (шлюз закрепляет выбор по первому слову). Не вышло переключиться — прежние ключи назад.
 """
 from __future__ import annotations
 
 import logging
 import secrets
-import threading
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Mapping, Sequence
 
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.slots import _bare, _slot
+from awgbot.agent.slots import jobs as slot_jobs
 from awgbot.agent.slots._ctx import Ctx
 from awgbot.agent.slots._ports import Out
 from awgbot.agent.slots.model import FLEET, INSTALLING, JOINING, REKEY_ACTIVE, SlotId
@@ -237,8 +237,9 @@ def ack(ctx: Ctx, mem: Mem, slot: int, body: Mapping[str, Json]) -> None:
         mem.sent.pop(int(slot), None)
         return
     if go(ctx, slot, go_id):
-        threading.Thread(target=_commit_later, args=(ctx, slot, go_id), daemon=True,
-                         name=f"slots-rekey-commit-{int(slot)}").start()
+        # переключение — тактом через `COMMIT_DELAY_S` (просьба планировщику, а не свой поток по часам): прежний
+        # отложенный запуск заменяется, такт переключает все смены, где `link_go` уже ушёл
+        _slot.later("переключение ключей", lambda: ctx.timer.after(slot_jobs.REKEY_COMMIT, _rec.COMMIT_DELAY_S))
 
 
 def _asked(ctx: Ctx, slot: int, rec: dict[str, Json]) -> None:
@@ -287,15 +288,25 @@ def go(ctx: Ctx, slot: int, rid: str) -> bool:
         return True
 
 
-def _commit_later(ctx: Ctx, slot: int, rid: str) -> None:
-    threading.Event().wait(_rec.COMMIT_DELAY_S)
-    try:
-        if commit(ctx, slot, rid):
-            # сессия на прежних ключах своё отслужила (TCP по линку переживает переподъём интерфейса, а фиксация
-            # ждёт `hello` новым ключом) — закрыть, и обычную, и сопряжения
-            ctx.parts.channel.drop(SlotId(int(slot)))
-    except Exception as e:                                # noqa: BLE001 — поток переключения не роняет процесс
-        log.warning("slots: переключение ключей слота %s: %s", slot, e)
+def commit_due(ctx: Ctx) -> None:
+    """Такт `slots.rekey_commit`: сторона сервера — на новые ключи у каждой смены, где `link_go` ушёл, а
+    переключения ещё не было (такт просят через `COMMIT_DELAY_S` после последнего `link_go` — все прежние успели
+    уйти по линку). Сбой одной смены — строка журнала, прочие идут."""
+    for row in ctx.store.rows.all():
+        rec = _rec.get(ctx, row.id)
+        if rec.get("state") != "switched" or rec.get("committed"):
+            continue
+        try:
+            try:
+                old: bytes | None = _link.channel_key(ctx, row.link_if)
+            except HostRefused:
+                old = None                                # ключ прежней стороны не прочесть — закрыть все сессии
+            if commit(ctx, row.id, str(rec.get("id") or "")):
+                # сессия на прежних ключах своё отслужила (TCP по линку переживает переподъём интерфейса, а фиксация
+                # ждёт `hello` новым ключом) — закрыть её, обычную или сопряжения; пришедшую новым ключом не трогать
+                ctx.parts.channel.drop(SlotId(row.id), old)
+        except Exception as e:                            # noqa: BLE001 — переключение одной смены не держит прочие
+            log.warning("slots: переключение ключей слота %s: %s", row.id, e)
 
 
 def commit(ctx: Ctx, slot: int, rid: str) -> bool:
@@ -373,5 +384,5 @@ def opened(ctx: Ctx, mem: Mem, slot: int) -> Sequence[Out]:
     return out + offers(ctx, mem, slot)
 
 
-__all__ = ["Mem", "NoI1", "ack", "commit", "deliver", "failed", "fix", "go", "i1_for", "link_i1", "next_body",
+__all__ = ["Mem", "NoI1", "ack", "commit", "commit_due", "deliver", "failed", "fix", "go", "i1_for", "link_i1", "next_body",
            "next_conf", "offers", "opened", "server_i1", "stage", "step", "step_quiet"]

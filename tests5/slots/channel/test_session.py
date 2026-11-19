@@ -327,7 +327,8 @@ def test_every_rider_hears_the_opening_with_the_gateway_version(w):
     w.listen()
     w.session(1)
     for family in ("upd", "quorum", "restore"):
-        assert w.trail.of(f"rider.{family}.opened") == [{"slot": 1, "version": gw.agent}], family
+        # верхние слышат открытие последними, после слов частей: ждать факта, а не читать сразу за `session`
+        assert until(lambda: w.trail.of(f"rider.{family}.opened") == [{"slot": 1, "version": gw.agent}]), family
 
 
 def test_the_words_of_a_rider_at_the_opening_go_into_the_session(w):

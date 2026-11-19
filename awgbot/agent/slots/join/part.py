@@ -63,10 +63,11 @@ class Join:
 
     def join_command(self, slot: SlotId, join: JoinId) -> str | None:
         rec = _rec.get(self._ctx, slot)
-        if rec.get("id") != join:
+        repo = str(rec.get("repo") or "")
+        if rec.get("id") != join or not repo:
             return None
         try:
-            return _issue.command(_issue.token(self._ctx, rec))
+            return _issue.command(_issue.token(self._ctx, rec), repo)
         except HostRefused as e:
             log.info("slots: команда подключения слота %s не собралась: %s", slot, e)
             return None
@@ -88,8 +89,8 @@ class Join:
         _issue.check_fleet(c)
         _issue.check_installing(c)
         release = c.releases.get().for_join()
-        if release is None:
-            raise _failed(RELEASE)
+        if release is None or not release.repo:
+            raise _failed(RELEASE)                        # выпуск или репозиторий установщика не назван
         with c.live.lock:
             row = _slot.row_of(c, slot) if kind != "new" and slot is not None else None
             if kind == "same" and row is not None:
@@ -121,17 +122,22 @@ class Join:
                 "prev_device": row.device if row is not None else 0,
                 "name": _issue.name_of(c, n, row.device if row is not None else None,
                                        int(device) if device is not None else None),
-                "version": str(release.version), "kit": bool(release.kit), "issued": str(c.clock.moment(now)),
+                "version": str(release.version), "kit": bool(release.kit), "repo": str(release.repo),
+                "issued": str(c.clock.moment(now)),
                 "expires": str(c.clock.after(_rec.JOIN_TTL)), "sessions": 0, "attempts": 0, "endpoints": [],
                 "hosts": {}, "state": "waiting"}
             if bot.token is None and not bot.keep:
                 rec["bot"] = "off"                        # шлюз без бота — решение администратора при подключении
+            if not old.get("id") and old.get("bot_at"):
+                rec["bot_at"] = old["bot_at"]             # токен, введённый до команды: отметка живёт с заявкой
             try:
                 token = _issue.token(c, rec)              # выпуск в токене — тот же, что в записи
             except HostRefused:
                 self._unstage(real, n, link)
                 raise
             _rec.put(c, n, rec)
+        # слушатель на адресе линка заявки — сейчас: шлюз, выполнивший команду сразу, не должен получить отказ
+        _slot.later("слушатель канала", c.parts.channel.relisten)
         try:
             c.filter.get().refresh()                      # карантин линка и порт канала — сразу и строго
         except (ApiError, HostRefused) as e:
@@ -146,7 +152,7 @@ class Join:
         log.info("slots: сопряжение слота %s — команда выпущена (%s, заявка %s…)", n, real, jid[:4])
         view = _rec.view(c, rec)
         assert view is not None                           # запись только что записана
-        return Issued(command=_issue.command(token), join=view, replaced=replaced)
+        return Issued(command=_issue.command(token, str(release.repo)), join=view, replaced=replaced)
 
     def _unstage(self, kind: str, slot: int, link: SlotLink) -> None:
         """Линк — назад после отказа на выдаче: замена — прежние ключи; новый первый слот — новые случайные; новый
@@ -172,9 +178,11 @@ class Join:
             if got is None:
                 return JoinVerdict(result="format", left=_rec.left(rec) if mine else 0,
                                    join=_rec.view(c, rec) if mine else None, revert=None)
-            if not mine or rec.get("state") not in _rec.OPEN:
-                return JoinVerdict(result="gone", left=_rec.left(rec) if rec.get("id") else 0, join=_rec.view(c, rec),
-                                   revert=None)
+            if not mine:
+                # заявки нажатой кнопки нет (закрыта, заменена новой командой) — её и не называем
+                return JoinVerdict(result="gone", left=0, join=None, revert=None)
+            if rec.get("state") not in _rec.OPEN:
+                return JoinVerdict(result="gone", left=_rec.left(rec), join=_rec.view(c, rec), revert=None)
             if _rec.expired(c, rec):
                 rec.update(state="closing", why="expired")
                 _rec.put(c, slot, rec)
@@ -228,6 +236,22 @@ class Join:
         back = _close.close(c, self._mem, slot, "cancel")
         _close.told(c, slot, join, back, event=False)
         return JoinClosed(join=view, revert=_close.revert_view(back))
+
+    # ── токен бота, записанный до выдачи команды ─────────────────────────────
+    def bot_hold(self, slot: SlotId) -> None:
+        """`join_bot_put` записал токен номеру: отметка сопряжения (номер и момент) — на месте записи заявки номера,
+        пока заявки нет (выданная команда возьмёт отметку в свою запись), либо в записи выданной заявки (закрытая
+        заявка нового слота оставит отметку до её срока)."""
+        c = self._ctx
+        with c.live.lock:
+            rec = _rec.get(c, slot)
+            at = str(c.clock.moment())
+            _rec.put(c, slot, {**rec, "bot_at": at} if rec.get("id") else {"slot": int(slot), "bot_at": at})
+
+    def bot_held(self, slot: SlotId) -> bool:
+        rec = _rec.get(self._ctx, slot)
+        at = rec.get("bot_at")
+        return not rec.get("id") and bool(at) and not _rec.older(self._ctx, at, _rec.JOIN_TTL)
 
     # ── шаги основы, канала и тактов ─────────────────────────────────────────
     def forget(self, slot: SlotId) -> None:

@@ -56,7 +56,8 @@
 токенов — они в `secrets`), выпуск событий `events.EMITS`, роль.
 
 Модуль объявляет ядру: такт `slots.links` (основа, `starts.py`) и такты и задачу канала (`ChannelPart.jobs`,
-`tasks`: `slots.liveness`, `slots.deliver`, `slots.drift`, `slots.lanmap`, `slots.smb`, задача `slots.channel`);
+`tasks`: `slots.liveness`, `slots.deliver`, `slots.drift`, `slots.lanmap`, `slots.smb`, `slots.rekey_commit` —
+переключение ключей по просьбе `Timer.after` из `base.timer`, задача `slots.channel`);
 шаги старта `slots.rekey_boot`, `slots.links`, `slots.settle` (`starts.py`); отметку «один раз»
 `slots.i1_none_told`; реакции на правку своих настроек (`CfgPart.reacts`). Исполнения портов нижних (`serves.py`)
 строятся над `Built.api` этой сборки.
@@ -129,7 +130,8 @@ def build(base: Base, *, host: Host, secrets: SecretFile, identity: identity_api
               mail=mail, telegram=telegram, health=health, users=users, devices=devices, peers=peers,
               resolver=resolver, configs=configs, traffic=traffic, policy=policy, filter=filter, releases=releases,
               sections=sections, riders=riders, foreign_hello=foreign_hello, foreign_update=foreign_update,
-              monotonic=monotonic, feeds_path=None if feeds_path is None else Path(feeds_path), parts=parts)
+              monotonic=monotonic, timer=base.timer, feeds_path=None if feeds_path is None else Path(feeds_path),
+              parts=parts)
     # ── части: по одной строке ───────────────────────────────────────────────
     parts.link = Link(ctx)                         # link/**
     parts.lan = Lan(ctx)                           # lanmap/**

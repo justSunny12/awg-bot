@@ -14,7 +14,7 @@ from awgbot.agent.slots import model as m
 from awgbot.core.model import Ran
 
 from .._make import TOKEN, link_name
-from ..join._make import GW_ME, Session, first_of, link_steps
+from ..join._make import GW_ME, Session, fields, first_of, link_steps
 
 DONE, DECLINED, FAILED = "evt_gateway_rekey_done", "evt_gateway_rekey_declined", "evt_gateway_rekey_failed"
 
@@ -58,7 +58,7 @@ def test_a_declined_offer_drops_the_new_keys_and_is_told_once(w):
     assert any(x[0] == "link.slot_rekey" and x[1] in ("drop", "revert") for x in steps)
     assert w.slots.rekey_state(1).busy is False
     got = w.events("slots").of(DECLINED)
-    assert len(got) == 1 and got[0].fields == {"slot": 1}
+    assert len(got) == 1 and fields(got[0]) == {"slot": 1}
 
 
 def test_an_answer_about_another_change_is_ignored(w):
@@ -73,11 +73,15 @@ def test_ready_gives_link_go_and_the_switch_is_told_done_once(w):
     gw, s, started, nxt = _offered(w)
     got = s.send(gw.word("link_ack", {"id": nxt.body["id"], "state": "ready"}))
     assert first_of(got, "link_go").body["id"] == nxt.body["id"]
+    assert ("link.slot_rekey", "commit") not in link_steps(w, link_name(1)), "переключился раньше, чем ушёл link_go"
+    assert w.sched("slots").pending == {"slots.rekey_commit": (2, 0)}, "переключение не через 2 с планировщиком"
+    w.due()                                         # срок вышел: такт переключения
     assert ("link.slot_rekey", "commit") in link_steps(w, link_name(1))
+    assert s.conn.closed, "сессия на прежних ключах пережила переключение"
     again = Session(w, gw, 1)                       # шлюз пришёл на новых ключах
     again.send(gw.hello())
     Session(w, gw, 1).send(gw.hello())
-    assert [e.fields for e in w.events("slots").of(DONE)] == [{"slot": 1}], "о сделанной смене — не один раз"
+    assert [fields(e) for e in w.events("slots").of(DONE)] == [{"slot": 1}], "о сделанной смене — не один раз"
     assert w.slots.rekey_state(1).busy is False
 
 
@@ -87,6 +91,7 @@ def test_a_failed_commit_keeps_the_old_keys_and_says_so(w):
     w.host_answer("link.slot_rekey", lambda **a: Ran(end="refused", why="link_down_reverted", text="DUMMY")
                   if a["step"] == "commit" else Ran(end="ok", how="dropped"))
     s.send(gw.word("link_ack", {"id": nxt.body["id"], "state": "ready"}))
+    w.due()
     got = w.events("slots").of(FAILED)
     assert [e.variant for e in got] == ["commit_failed"] and got[0].fields.get("reason") == "link_down_reverted"
     assert w.slots.rekey_state(1).busy is False

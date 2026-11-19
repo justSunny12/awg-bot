@@ -176,3 +176,21 @@ def test_bot_actions_tell_nothing(w):
     with w.acts():
         w.slots.bot_off(1)
     assert w.events("slots").kinds() == []
+
+
+# ── отпечаток токена ─────────────────────────────────────────────────────────
+
+def test_the_bot_names_the_print_of_its_token_not_the_token(w):
+    """`Bot.token_print` — отпечаток токена (`prints.section_print("token", …)`), по нему соседи сверяют, сменился ли
+    токен; самого токена в чтении нет; токена нет — пусто."""
+    from awgbot.agent.wire.gwchan import prints
+    w.slot(1)
+    assert w.slots.bot(1).token_print == ""
+    _put(w, 1, TOKEN, GW_ME)
+    got = w.slots.bot(1)
+    assert got.token_print == prints.section_print("token", TOKEN) and TOKEN not in repr(got)
+    _put(w, 1, SAME_BOT_TOKEN, GW_ME)
+    assert w.slots.bot(1).token_print == prints.section_print("token", SAME_BOT_TOKEN), "смена токена не видна"
+    with w.acts():
+        w.slots.bot_off(1)
+    assert w.slots.bot(1).token_print == ""

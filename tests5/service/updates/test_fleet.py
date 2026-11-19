@@ -17,8 +17,8 @@ from awgbot.agent.updates.model import Held
 from awgbot.core.update.model import UpdateState
 from tests5.kit import refused
 
-from ._make import NEWER, NEWEST, OLDER, OTHER_LINE, VERSION, Gw, accept_apply, bare, installed_as, releases_port, \
-    rider, upd_ack
+from ._make import NEWER, NEWEST, OLDER, OTHER_LINE, REPO, VERSION, Gw, accept_apply, bare, installed_as, \
+    releases_port, rider, upd_ack
 
 FAIL = {"c": "install", "d": "DUMMY installer said no"}
 
@@ -343,6 +343,17 @@ def test_the_releases_port_names_the_release_for_a_joining_gateway(make):
     u.api.check()
     got = port.for_join()
     assert isinstance(got, JoinRelease) and bare(got.version) == VERSION and got.kit is False
+    assert got.repo == REPO, "команда подключения взяла бы установщик не из репозитория выпусков модуля"
+
+
+def test_the_join_release_names_the_repository_setting(make):
+    """Репозиторий в команде подключения — настройка `updates.repo`, а не строка в коде слотов."""
+    u = make(settings={"updates.repo": "example-org/awg-fork"})
+    u.p.gh.repo = "example-org/awg-fork"
+    u.p.gh.add(VERSION)
+    u.api.check()
+    got = releases_port(u.st).for_join()
+    assert got is not None and got.repo == "example-org/awg-fork"
 
 
 def test_a_removed_slot_leaves_the_fleet_on_the_next_tick(make):

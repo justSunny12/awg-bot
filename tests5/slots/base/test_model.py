@@ -196,7 +196,7 @@ def test_removed_names_device_name_and_a_token_left_but_no_host_paths():
 
 
 def test_the_bot_read_and_the_old_uplink_are_by_slot_number():
-    assert _fields(m.Bot) == {"slot", "token", "off", "identity"}
+    assert _fields(m.Bot) == {"slot", "token", "off", "identity", "token_print"}
     assert _fields(m.OldUplink) == {"slot", "no_bot"}
 
 

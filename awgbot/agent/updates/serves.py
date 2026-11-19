@@ -4,7 +4,8 @@
 (над чужим объектом — отказ сборки):
 - `Releases` — `slots.Releases`: идёт ли ход набора (подключение шлюза и смена ключей ждут); каким выпуском ставить
   шлюз командой подключения (версия агента шлюза в выпуске набора; `kit` — она же версия сервера: набор шлюзу
-  годится из поставки сервера); `None` — выпуски не проверялись или шлюзов выпуск не трогает;
+  годится из поставки сервера; `repo` — настройка репозитория выпусков `updates.repo`, откуда команда берёт
+  установщик); `None` — выпуски не проверялись или шлюзов выпуск не трогает;
 - `Rider` — `slots.Rider` семейства `upd`: сессия шлюза открылась — команда, которую он мог не получить, снова тем
   же номером (ответ — в эту же сессию), такт набора будится; слово `upd_ack` — итог команды записан, такт
   будится (решения, которым нужны другие шлюзы или сервер, исполняет он); снимок и закрытие сессии набору не нужны.
@@ -14,12 +15,13 @@
 """
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Final, Literal, Mapping, Sequence
 
 from awgbot.agent.kernel.wiring import AssemblyError
 from awgbot.agent.slots.model import JoinRelease, SlotId, Version
 from awgbot.agent.updates.api import Api
-from awgbot.agent.updates.model import Held
+from awgbot.agent.updates.model import REPO, Held
 from awgbot.agent.updates.ops import Updates
 from awgbot.agent.wire.gwchan.kinds import Json, Kind, Message
 from awgbot.agent.wire.gwchan.snapshot import Snapshot
@@ -39,7 +41,9 @@ class Releases:
         return self._u.running()
 
     def for_join(self) -> JoinRelease | None:
-        return self._u._for_join()
+        got = self._u._for_join()
+        # репозиторий, откуда команда подключения берёт установщик, — настройка репозитория выпусков этого модуля
+        return None if got is None else replace(got, repo=str(self._u._c.conf.get(REPO)))
 
 
 class Rider:

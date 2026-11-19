@@ -14,11 +14,14 @@ from awgbot.proto.types import Addr4, Max, Min, Moment, SysText
 @dataclass(frozen=True)
 class Bot:
     """Бот шлюза по номеру слота (строки слота может ещё не быть): токен на сервере есть, администратор решил
-    «без бота», кто он (`None` — не известно)."""
+    «без бота», кто он (`None` — не известно); `token_print` — отпечаток нынешнего токена
+    (`wire.gwchan.prints.section_print("token", токен)`, сам токен не выводится; пусто — токена нет): по нему
+    соседи сверяют, сменился ли токен."""
     slot: SlotId
     token: bool
     off: bool
     identity: BotIdent | None
+    token_print: Annotated[str, Max(64)] = ""
 
 
 @dataclass(frozen=True)

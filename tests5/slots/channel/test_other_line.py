@@ -107,7 +107,8 @@ def test_the_gateway_back_on_the_server_line_is_usable_and_told_once(w):
     w.session(1, again(back))
     got = events(w, "evt_gateway_line_back")
     assert [fields(e) for e in got] == [{"slot": 1, "version": VERSION}], "отбой не один раз"
-    assert w.trail.of("rider.upd.opened") == [{"slot": 1, "version": VERSION}] * 2
+    # верхние слышат открытие последними, после слов частей: ждать факта, а не читать сразу за `session`
+    assert until(lambda: w.trail.of("rider.upd.opened") == [{"slot": 1, "version": VERSION}] * 2)
 
 
 def test_a_transferred_slot_comes_back_without_events(w):

@@ -2,9 +2,11 @@
 и события хода подключения.
 
 Запись: `{id (16 hex), kind (new | replace | same), slot, link_if, port, cidr, device (номер | "new"),
-prev_device, name, version, kit, issued, expires, sessions, attempts, endpoints, hosts {адрес: имя хоста},
+prev_device, name, version, kit, repo, issued, expires, sessions, attempts, endpoints, hosts {адрес: имя хоста},
 state (waiting | connected | accepted | linked | closing), bot ("off" — шлюз без бота), made, eph, accepted_at,
-linked_at, why, err_told, foreign_told}`. `closing` — возврат линка начат (срок, отмена, код) и не удался или ещё не
+linked_at, why, err_told, foreign_told, bot_at}`; `bot_at` — момент, когда токен бота записали номеру до
+выдачи команды (`join_bot_put`). Без заявки на месте записи может лежать только отметка `{slot, bot_at}` (заявки
+нет: `id` пуст). `closing` — возврат линка начат (срок, отмена, код) и не удался или ещё не
 сделан: такт его повторяет. Эфемерные ключи, код и ключ сопряжения в базу не пишутся — только в памяти процесса:
 перезапуск сервера рвёт сессию, шлюз переподключается, новая сессия даёт новый код (заявка и команда живы).
 """
@@ -66,6 +68,15 @@ def all_recs(ctx: Ctx) -> list[Rec]:
         if rec.get("id"):
             out.append(rec)
     return out
+
+
+def bot_mark(rec: Mapping[str, Json]) -> Rec | None:
+    """Что остаётся от закрытой заявки нового слота: отметка «токен бота введён до команды» (`bot_at`), если она
+    была, — номер и момент прежние, срок отметки — тот же срок заявки от ввода токена; иначе ничего."""
+    at = rec.get("bot_at")
+    if rec.get("kind") != "new" or not isinstance(at, str) or not at:
+        return None
+    return {"slot": num(rec, "slot"), "bot_at": at}
 
 
 def num(rec: Mapping[str, Json], key: str) -> int:
@@ -147,6 +158,6 @@ def failed(ctx: Ctx, variant: str, rec: Mapping[str, Json], **extra: object) -> 
     ctx.events.emit(ev.evt_gateway_join_failed, variant, fields)
 
 
-__all__ = ["HOSTS_KEEP", "JOIN_TTL", "MAX_SESSIONS", "Mem", "NEW_NAME", "OPEN", "OPEN_OR_CLOSING", "PAIRING", "Rec",
+__all__ = ["HOSTS_KEEP", "bot_mark", "JOIN_TTL", "MAX_SESSIONS", "Mem", "NEW_NAME", "OPEN", "OPEN_OR_CLOSING", "PAIRING", "Rec",
            "STALE_LINKED_S", "all_recs", "expired", "failed", "get", "hosts", "left", "new_name", "num", "older",
            "progress", "put", "ref", "view"]

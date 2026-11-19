@@ -21,6 +21,7 @@ from awgbot.agent.identity import api as identity_api
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.conf import Conf
 from awgbot.agent.kernel.events import Emitter
+from awgbot.agent.kernel.sched import Timer
 from awgbot.agent.kernel.secretfile import SecretFile
 from awgbot.agent.kernel.wiring import Bind, Role
 from awgbot.agent.notify.mail import api as mail_api
@@ -76,6 +77,7 @@ class Ctx:
     foreign_hello: Bind[ForeignHello]
     foreign_update: Bind[ForeignUpdate]
     monotonic: Callable[[], float]
+    timer: Timer        # просьбы планировщику о своих тактах (`Base.timer`): отложенный шаг — тактом, не потоком
     feeds_path: Path | None
     parts: Parts
 

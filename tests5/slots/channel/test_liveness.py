@@ -121,7 +121,8 @@ def test_the_liveness_tick_takes_down_a_session_of_a_dead_link(w):
     w.tick("slots.liveness")
     assert conn.closed(), "сессия мёртвого линка пережила такт живости"
     assert _gone(w)
-    assert w.events("slots").kinds() == []
+    # снятие сессии событий не даёт; «у интерфейса сервера I1 нет» — шаг I1 того же такта (у стенда I1 нет нигде)
+    assert [k for k in w.events("slots").kinds() if k[0] != "evt_gateway_link_i1_missing"] == []
 
 
 def test_the_liveness_tick_keeps_a_session_of_a_live_link(w):

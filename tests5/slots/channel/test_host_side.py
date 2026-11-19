@@ -115,6 +115,7 @@ def test_a_slot_is_recognised_by_the_pair_of_addresses_not_by_one_of_them(w):
 def test_removing_a_slot_closes_only_its_listener_and_session(w):
     gw1 = w.usable_slot(1)
     w.usable_slot(2)
+    w.live(1)                                  # линк слота 1 жив: такт живости снимает сессии мёртвых линков
     w.listen()
     first, _ = w.session(1)
     second, _ = w.session(2)

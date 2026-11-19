@@ -4,6 +4,7 @@
 |---|---|---|
 | `slots.channel` | долгая задача (весь срок процесса) | слушатель канала: адреса линков, сессии, первое слово |
 | `slots.liveness` | `Every(30)`, сдвиг 30 % (своя постоянная: настройку периода зонда маршрутизации нижний модуль не читает) | мёртвые сессии и сессии снятых слотов прочь; `role` при смене; сроки смены ключей; сроки заявок и повтор возврата линка; I1 по плану; каждые четыре такта — сверка доставки документа и «последний раз на связи» |
+| `slots.rekey_commit` | по просьбе (`OnDemand`): смена ключей просит его через `COMMIT_DELAY_S` после `link_go` (`Timer.after`) | сторона сервера — на новые ключи (`commit`) у всех смен, где `link_go` ушёл, а переключения ещё не было; сессии на прежних ключах закрываются |
 | `slots.deliver` | период `monitor`; будится коммитом и настройками нижних (адреса и аккаунты администратора, ящик, адаптер, резолвер, собственный адрес, имя сервера) | пересчёт и полная сверка доставки документов, снятие подстановок адреса сервера, доказанных при прежнем собственном адресе |
 | `slots.drift` | период `monitor` | расхождение настроек обвязки: событие раз на расхождение, снятие — при возврате |
 | `slots.lanmap` | период `monitor`; будится коммитом `peers` | таблица адресов в туннеле по образу и таблицы слотов (после перезагрузки хоста — заново) |
@@ -17,12 +18,13 @@ from __future__ import annotations
 import threading
 from typing import Callable, Final
 
-from awgbot.agent.kernel.sched import Every, Job, Period, Task
+from awgbot.agent.kernel.sched import Every, Job, OnDemand, Period, Task
 from awgbot.agent.slots._ctx import Ctx
 from awgbot.proto.types import Moment
 
 CHANNEL: Final = "slots.channel"
 LIVENESS: Final = "slots.liveness"
+REKEY_COMMIT: Final = "slots.rekey_commit"
 DELIVER: Final = "slots.deliver"
 DRIFT: Final = "slots.drift"
 LANMAP: Final = "slots.lanmap"
@@ -50,11 +52,16 @@ def jobs(ctx: Ctx, liveness: Callable[[], Moment | None]) -> tuple[Job, ...]:
         p.gw.smb_tick()
         return None
 
+    def rekey_commit() -> Moment | None:
+        p.rekey.commit_due()
+        return None
+
     return (Job(LIVENESS, Every(LIVENESS_EVERY_S), liveness, jitter=LIVENESS_JITTER_S),
             Job(DELIVER, Period("monitor"), deliver, wake=DELIVER_WAKE),
             Job(DRIFT, Period("monitor"), drift),
             Job(LANMAP, Period("monitor"), lanmap, wake=("peers",), acts="host"),
-            Job(SMB, Period("monitor"), smb, wake=("devices",)))
+            Job(SMB, Period("monitor"), smb, wake=("devices",)),
+            Job(REKEY_COMMIT, OnDemand(), rekey_commit))
 
 
 def tasks(listen: Callable[[threading.Event], None]) -> tuple[Task, ...]:
@@ -62,4 +69,4 @@ def tasks(listen: Callable[[threading.Event], None]) -> tuple[Task, ...]:
 
 
 __all__ = ["CHANNEL", "DELIVER", "DELIVER_WAKE", "DRIFT", "LANMAP", "LIVENESS", "LIVENESS_EVERY_S",
-           "LIVENESS_JITTER_S", "SMB", "jobs", "tasks"]
+           "LIVENESS_JITTER_S", "REKEY_COMMIT", "SMB", "jobs", "tasks"]

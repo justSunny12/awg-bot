@@ -99,8 +99,10 @@ class Part:
         return sess is not None and sess.send(kind, body, self._ctx.clock.now().timestamp())
 
     def send(self, slot: SlotId, kind: Kind, body: Mapping[str, Json]) -> bool:
-        joined = self._reg.join(slot) if "join" in kinds.WORDS[kind].phase else None
-        sess = joined if joined is not None else self._reg.live(slot)
+        phase = kinds.WORDS[kind].phase
+        joined = self._reg.join(slot) if "join" in phase else None
+        # вид только фазы сопряжения (отказ, код, секреты заявки) обычной сессии не идёт — как в 4.2.0
+        sess = joined if joined is not None or "live" not in phase else self._reg.live(slot)
         return sess is not None and emit(self._ctx, sess, ((kind, body),))
 
     def role(self, slot: SlotId | None) -> None:
@@ -123,9 +125,10 @@ class Part:
             sess.role_sent = body
             return sess.send("role", body, self._ctx.clock.now().timestamp())
 
-    def drop(self, slot: SlotId) -> None:
+    def drop(self, slot: SlotId, key: bytes | None = None) -> None:
         for sess in self._reg.of_slot(slot):
-            sess.close()
+            if key is None or sess.key == key:
+                sess.close()
         self._server.poke()
 
     def relisten(self) -> None:

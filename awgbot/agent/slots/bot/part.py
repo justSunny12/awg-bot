@@ -5,7 +5,8 @@
 токене и по имени. Записан — отметка «введён на сервере», «без бота» снято, документ слота пересчитан и уходит
 сейчас (шлюзу чужой линии — когда он придёт с линией сервера). Токен при подключении командой (`join_bot_put`)
 пишется номеру ещё до строки слота и проверяется так же; шлюзу его повезёт документ после верного кода
-(сопряжение ставит отметку), поэтому ни отметки, ни доставки здесь нет.
+(сопряжение ставит отметку «введён»), поэтому ни этой отметки, ни доставки здесь нет; номер держит отметка части
+сопряжения (`JoinPart.bot_hold`) — до выдачи команды, не дольше срока заявки, иначе токен без строки — хвост.
 """
 from __future__ import annotations
 
@@ -55,7 +56,9 @@ class Bot:
         c = self._ctx
         if not tok.in_range(slot):
             raise _slot.no_slot()
-        return BotView(slot=slot, token=bool(tok.get(c, slot)), off=tok.off(c, slot), identity=ident.identity(c, slot))
+        token = tok.get(c, slot)
+        return BotView(slot=slot, token=bool(token), off=tok.off(c, slot), identity=ident.identity(c, slot),
+                       token_print=tok.push_print(token) if token else "")
 
     def token_slots(self) -> list[SlotId]:
         c = self._ctx
@@ -97,6 +100,9 @@ class Bot:
             tok.put(c, slot, text)
             if me is not None:
                 ident.remember(c, slot, text, me)
+        # строки слота и заявки ещё может не быть: без отметки сопряжения токен номера — хвост, и номер ушёл бы
+        # мимо выдаваемой команды
+        c.parts.join.bot_hold(slot)
 
     def _document(self, slot: SlotId) -> None:
         """Документ с новым решением о боте — шлюзу сейчас, без ожидания такта."""

@@ -57,6 +57,9 @@ class Rekey:
     def i1_tick(self) -> None:
         _i1.tick(self._ctx, self._mem)
 
+    def commit_due(self) -> None:
+        _flow.commit_due(self._ctx)
+
     def i1(self, slot: SlotId) -> I1:
         return _i1.state(self._ctx, slot)
 

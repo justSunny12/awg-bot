@@ -195,6 +195,7 @@ def finish(ctx: Ctx, mem: _rec.Mem, slot: int, join: str = "") -> bool:
             _rec.put(ctx, slot, None)
             _rec.progress(ctx, "done", rec)
         mem.done.add(int(slot))
+    _slot.later("слушатель канала", ctx.parts.channel.relisten)    # заявки больше нет — состав слушателей заново
     log.info("slots: сопряжение слота %s доведено", slot)
     return True
 

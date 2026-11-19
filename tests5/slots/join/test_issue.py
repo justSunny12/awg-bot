@@ -19,8 +19,8 @@ from awgbot.proto.release import VERSION
 from tests5.kit import refused
 
 from .._make import SERVER_HOST, TOKEN, link_name, link_of, sides, why
-from ._make import (UNDO, expires_moment, expires_unix, link_steps, secrets_in, three_slots,
-                    token_of)
+from ._make import (JOIN_REPO, JOIN_TTL_S, UNDO_NEW_FIRST, UNDO_NEW_NEXT, expires_moment, expires_unix, fields, link_steps,
+                    secrets_in, three_slots, token_of)
 
 PROGRESS = "evt_gateway_join_progress"
 
@@ -79,10 +79,26 @@ def test_the_token_carries_what_the_gateway_needs_to_raise_the_link(w):
 
 def test_the_token_names_the_release_the_server_gives(w):
     """Правило 41: команда ставит ровно выпуск, названный сервером; своей сборки нет в открытом доступе — набор."""
-    w.up.set("releases.for_join", m.JoinRelease(version="4.9.0.7", kit=True))
+    w.up.set("releases.for_join", m.JoinRelease(version="4.9.0.7", kit=True, repo=JOIN_REPO))
     issued = w.issue()
     assert token_of(issued).version == "4.9.0.7"
     assert (issued.join.version, issued.join.kit) == ("4.9.0.7", True)
+
+
+def test_the_command_takes_the_installer_from_the_repository_the_port_names(w):
+    """Репозиторий выпусков — из порта `Releases` (настройка модуля обновлений), а не строка в коде слотов."""
+    w.up.set("releases.for_join", m.JoinRelease(version=VERSION, kit=False, repo="example-org/awg-fork"))
+    issued = w.issue()
+    assert "https://raw.githubusercontent.com/example-org/awg-fork/main/install/" in issued.command
+    assert w.slots.join_command(1, issued.join.id) == issued.command, "команда заново — из другого репозитория"
+
+
+def test_a_release_without_a_repository_gives_no_command(w):
+    w.admin_device("Pi1")
+    w.up.set("releases.for_join", m.JoinRelease(version=VERSION, kit=False))
+    e = _issue_refused(w)
+    assert (e.name, e.data.get("why")) == ("failed", m.RELEASE)
+    assert w.slots.joins() == [] and "link.slot_join" not in w.trail.names("core")
 
 
 def test_the_command_again_is_the_same_command(w):
@@ -96,7 +112,7 @@ def test_the_issued_step_is_told_once_without_secrets(w):
     issued = w.issue()
     got = w.events("slots").of(PROGRESS)
     assert [e.variant for e in got] == ["issued"]
-    f = got[0].fields
+    f = fields(got[0])
     assert (f["slot"], f["join"], f["state"]) == (1, issued.join.id, "waiting")
     gw = w.gws[1]
     assert secrets_in(w.events("slots").emitted, "AWGJ1", gw.priv, token_of(issued).gw_priv.hex()) == [], \
@@ -157,10 +173,57 @@ def test_peek_names_the_first_free_number(w):
 
 
 def test_peek_skips_a_number_with_a_tail(make):
-    """Номер с хвостом (токен бота без строки и без заявки) новому слоту не выдаётся (II.6.1)."""
+    """Номер с хвостом (токен бота без строки и без заявки) новому слоту не выдаётся."""
     w = make(settings=three_slots())
     w.slot(1)
     w.token_put(2, TOKEN)
+    assert w.slots.join_peek() == 3
+
+
+def test_the_links_tick_takes_a_token_tail_and_frees_the_number(make):
+    w = make(settings=three_slots())
+    w.slot(1)
+    w.token_put(2, TOKEN)
+    w.tick("slots.links")
+    assert w.secrets().get("GW_BOT_TOKEN_2") is None, "токен без слота пережил такт хвостов"
+    assert w.slots.join_peek() == 2
+
+
+def test_a_token_put_before_the_command_keeps_its_number(make):
+    """Токен, записанный `join_bot_put` под ещё не выданную команду, — не хвост: команда встаёт на тот же номер."""
+    w = make(settings=three_slots())
+    w.slot(1)
+    n = w.slots.join_peek()
+    with w.acts():
+        w.slots.join_bot_put(n, TOKEN)
+    assert w.slots.join_peek() == n, "номер с токеном, введённым до команды, ушёл в хвосты"
+    w.tick("slots.links")
+    assert w.secrets().get(f"GW_BOT_TOKEN_{n}") == TOKEN, "такт хвостов снял токен будущего слота"
+    assert w.issue(slot=None).join.slot == n
+
+
+def test_the_token_put_before_the_command_is_a_tail_after_the_join_term(make):
+    w = make(settings=three_slots())
+    w.slot(1)
+    with w.acts():
+        w.slots.join_bot_put(2, TOKEN)
+    w.clock.shift(seconds=JOIN_TTL_S + 60)
+    assert w.slots.join_peek() == 3, "отметка токена старше срока заявки держит номер"
+    w.tick("slots.links")
+    assert w.secrets().get("GW_BOT_TOKEN_2") is None
+
+
+def test_a_cancelled_command_leaves_the_token_its_number_until_the_term(make):
+    w = make(settings=three_slots())
+    w.slot(1)
+    with w.acts():
+        w.slots.join_bot_put(2, TOKEN)
+    j = w.issue().join
+    assert j.slot == 2
+    with w.acts():
+        w.slots.join_cancel(2, j.id)
+    assert w.slots.join_peek() == 2, "после отмены токен, введённый к команде, стал хвостом раньше срока"
+    w.clock.shift(seconds=JOIN_TTL_S + 60)
     assert w.slots.join_peek() == 3
 
 
@@ -272,7 +335,7 @@ def test_a_refused_filter_takes_the_link_back_and_gives_no_command(w):
     assert (e.name, e.data.get("why")) == ("failed", m.FILTER)
     steps = link_steps(w, link_name(1))
     assert steps[0] == ("link.slot_join", "stage")
-    assert set(steps[1:]) & UNDO, f"линк на ключах токена остался после отказа файервола: {steps}"
+    assert UNDO_NEW_FIRST in steps[1:], f"линк на ключах токена остался после отказа файервола: {steps}"
     assert w.slots.joins() == [] and w.slots.list() == []
     assert secrets_in(e.data, "AWGJ1", w.gws[1].priv) == [], "секрет команды — в данных отказа"
     assert w.events("slots").of(PROGRESS) == [], "о выданной команде сказано, хотя её нет"
@@ -296,6 +359,19 @@ def test_a_busy_host_is_a_host_refusal(w):
     e = _issue_refused(w)
     assert (e.name, e.data.get("code")) == ("unavailable", "busy")
     assert w.slots.joins() == []
+
+
+def test_a_refused_filter_takes_a_second_link_away(w):
+    """Новый не первый слот: линк заявки после отказа файервола снимается (`link.slot_rollback`), а не
+    переводится на новые ключи."""
+    w.slot(1)
+    w.prepare(2)
+    w.up.fail("filter.refresh", ApiError("failed", {"why": "DUMMY_table"}))
+    with w.acts():
+        e = refused(w.slots.join_issue, "new", None, None, m.BotChoice(token=None))
+    assert (e.name, e.data.get("why")) == ("failed", m.FILTER)
+    assert UNDO_NEW_NEXT in link_steps(w, link_name(2))
+    assert ("link.slot_reset", "") not in link_steps(w, link_name(2))
 
 
 # ── кандидаты ────────────────────────────────────────────────────────────────

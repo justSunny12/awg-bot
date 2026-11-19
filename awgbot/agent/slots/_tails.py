@@ -7,12 +7,14 @@
   тронут, у линка обвязки тоже (ключи прежнего устройства);
 - конфиг линка `awglink<N>` в каталоге AWG (`peers.heads()`), если это не линк обвязки: линк обвязки после снятия
   слота остаётся на хосте по своей природе (на новых ключах), он хвостом не бывает.
-Пока хвост не убран, номер новому слоту не выдаётся (`can_add`, `join_peek`). Токен бота сам по себе хвостом не
-считается: его пишут номеру до кода сопряжения (`join_bot_put`), когда ни строки, ни заявки ещё нет; уходит он
-вместе с хвостом.
+- секрет токена бота `GW_BOT_TOKEN_<N>` — кроме токена, который `join_bot_put` записал под ещё не выданную
+  команду: его держит отметка части сопряжения (`JoinPart.bot_held`: номер и момент, не старше срока заявки);
+  отметка старше — токен снова хвост.
+Пока хвост не убран, номер новому слоту не выдаётся (`can_add`, `join_peek`).
 
 Уборка (`sweep`): линк — как в `remove` (линк обвязки — на новые ключи, прочие — прочь), пометка снимается после
-удачного шага; секрет `GW_BOT_TOKEN_<N>` — прочь. Отказ службы хоста — строка журнала, следующий такт повторит.
+удачного шага; секрет `GW_BOT_TOKEN_<N>` — прочь (хвост из одного токена — только он). Отказ службы хоста — строка
+журнала, следующий такт повторит.
 """
 from __future__ import annotations
 
@@ -81,9 +83,26 @@ def configured(ctx: Ctx) -> dict[int, Tail]:
     return out
 
 
+def tokened(ctx: Ctx) -> set[int]:
+    """Хвосты по секрету токена бота: номер без строки и заявки, токен не держит отметка сопряжения. Файл секретов
+    не прочитан — пусто (строка журнала): «не узнать» — не «хвост»."""
+    out: set[int] = set()
+    for n in range(1, SLOTS_MAX + 1):
+        if not _free(ctx, n):
+            continue
+        try:
+            token = ctx.secrets.get(token_name(n))
+        except OSError as e:
+            log.warning("slots: хвосты токенов ботов без файла секретов: %s", e)
+            return set()
+        if token and not ctx.parts.join.bot_held(SlotId(n)):
+            out.add(n)
+    return out
+
+
 def numbers(ctx: Ctx) -> set[int]:
-    """Номера с хвостом. Каталог AWG не прочитан — только по пометкам журнала (строка журнала)."""
-    out = set(marked(ctx))
+    """Номера с хвостом. Каталог AWG не прочитан — только по пометкам журнала и токенам (строка журнала)."""
+    out = set(marked(ctx)) | tokened(ctx)
     try:
         out |= set(configured(ctx))
     except HostRefused as e:
@@ -106,10 +125,16 @@ def sweep(ctx: Ctx) -> None:
             log.warning("slots: линк хвоста слота %s не убран: %s", n, e)
             continue
         _unmark(ctx, n)
-        try:
-            ctx.secrets.drop(token_name(n))
-        except OSError as e:
-            log.warning("slots: токен бота хвоста слота %s не убран: %s", n, e)
+        _drop_token(ctx, n)
+    for n in sorted(tokened(ctx) - set(tails)):
+        _drop_token(ctx, n)                               # хвост из одного токена: линка нет
+
+
+def _drop_token(ctx: Ctx, n: int) -> None:
+    try:
+        ctx.secrets.drop(token_name(n))
+    except OSError as e:
+        log.warning("slots: токен бота хвоста слота %s не убран: %s", n, e)
 
 
 def _unmark(ctx: Ctx, n: int) -> None:
@@ -122,4 +147,4 @@ def _unmark(ctx: Ctx, n: int) -> None:
         ctx.store.state.removed_put(items)
 
 
-__all__ = ["Tail", "configured", "marked", "numbers", "sweep", "token_name"]
+__all__ = ["Tail", "configured", "marked", "numbers", "sweep", "token_name", "tokened"]

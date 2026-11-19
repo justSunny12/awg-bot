@@ -15,7 +15,6 @@ from __future__ import annotations
 import base64
 import logging
 import secrets
-from typing import Final
 
 from awgbot.agent.access.model import DeviceId
 from awgbot.agent.kernel.host import HostRefusal, HostRefused
@@ -32,9 +31,6 @@ from awgbot.proto.errors import ApiError
 
 log = logging.getLogger("awgbot.agent.slots")
 
-# выпуски, откуда команда ставит шлюз: адрес установщика (настройка репозитория — у модуля обновлений, слотам она
-# не видна; в 4.2.0 — `updates.repo` с этим же умолчанием)
-REPO: Final = "justSunny12/awg-bot"
 
 
 def failed(why: str, **data: object) -> ApiError:
@@ -161,8 +157,10 @@ def token(ctx: Ctx, rec: _rec.Rec) -> str:
         raise not_built() from None
 
 
-def command(token_text: str) -> str:
-    return (f"curl -fsSL https://raw.githubusercontent.com/{REPO}/main/install/awg-bot-install.sh "
+def command(token_text: str, repo: str) -> str:
+    """Команда подключения: установщик из репозитория выпусков (`JoinRelease.repo` — настройка модуля обновлений,
+    как `updates.repo` в 4.2.0) с токеном заявки."""
+    return (f"curl -fsSL https://raw.githubusercontent.com/{repo}/main/install/awg-bot-install.sh "
             f"| sudo bash -s -- --join {token_text}")
 
 
@@ -171,5 +169,5 @@ def new_id() -> str:
     return secrets.token_hex(8)
 
 
-__all__ = ["REPO", "candidates", "check_fleet", "check_installing", "command", "device_bad", "failed", "name_of",
+__all__ = ["candidates", "check_fleet", "check_installing", "command", "device_bad", "failed", "name_of",
            "new_id", "next_spot", "not_built", "peek", "pending_new", "token"]

@@ -15,7 +15,7 @@ from awgbot.agent.slots import model as m
 from awgbot.proto.errors import ApiError
 
 from .._make import TOKEN, link_name, why
-from ._make import GW_ME, JOIN_TTL_S, SERVER_BOT_TOKEN, UNDO, link_steps, secrets_in
+from ._make import GW_ME, JOIN_TTL_S, SERVER_BOT_TOKEN, UNDO_NEW_FIRST, link_steps, secrets_in
 
 PROGRESS = "evt_gateway_join_progress"
 FAILED = "evt_gateway_join_failed"
@@ -61,7 +61,7 @@ def test_cancel_takes_the_link_back_and_frees_the_number(w):
         got = w.slots.join_cancel(1, j.id)
     assert got is not None and got.join.id == j.id
     assert got.revert.ok is True and (got.revert.end, got.revert.why) == ("", "")
-    assert set(link_steps(w, link_name(1))) & UNDO, "линк остался на ключах токена"
+    assert UNDO_NEW_FIRST in link_steps(w, link_name(1)), "линк обвязки остался на ключах токена"
     assert w.slots.joins() == [] and w.slots.join(1) is None
     assert w.slots.join_command(1, j.id) is None, "команда отменённой заявки действует"
     assert w.slots.join_peek() == 1
@@ -117,11 +117,12 @@ def test_a_failed_revert_is_in_the_answer_and_the_tick_repeats_it(w):
     _undo_refused(w)
     with w.acts():
         got = w.slots.join_cancel(1, j.id)
-    assert got.revert.ok is False and got.revert.why == "read", "неудачный возврат назван удачным"
+    # отказ самой операции службы хоста: `Revert.end` пуст, `why` — её код (`HostRefusal.code`, договор `Revert`)
+    assert (got.revert.ok, got.revert.end, got.revert.why) == (False, "", "failed"), "неудачный возврат назван удачным"
     w.trail.clear()
     w.tick("slots.liveness")
     w.tick("slots.liveness")
-    assert len([s for s in link_steps(w, link_name(1)) if s in UNDO]) >= 2, "такт не повторяет возврат линка"
+    assert link_steps(w, link_name(1)).count(UNDO_NEW_FIRST) >= 2, "такт не повторяет возврат линка"
     failed = [e for e in w.events("slots").of(FAILED) if e.variant == "revert_failed"]
     assert len(failed) <= 1, "о неудачном возврате сказано на каждом такте"
 
@@ -149,7 +150,7 @@ def test_after_the_host_heals_the_tick_finishes_and_stops(w):
     w.tick("slots.liveness")
     w.trail.clear()
     w.tick("slots.liveness")
-    assert [s for s in link_steps(w, link_name(1)) if s in UNDO] == [], "вернувшийся линк возвращают снова"
+    assert UNDO_NEW_FIRST not in link_steps(w, link_name(1)), "вернувшийся линк возвращают снова"
     assert w.slots.join_peek() == 1
 
 
@@ -169,7 +170,7 @@ def test_after_the_hour_the_tick_closes_the_join_and_takes_the_link_back(w):
     w.clock.shift(seconds=JOIN_TTL_S + 60)
     w.tick("slots.liveness")
     assert w.slots.joins() == [] and w.slots.join_wait(1, j.id) == "gone"
-    assert set(link_steps(w, link_name(1))) & UNDO, "линк просроченной заявки остался на ключах токена"
+    assert UNDO_NEW_FIRST in link_steps(w, link_name(1)), "линк просроченной заявки остался на ключах токена"
     closed = _progress(w, "closed")
     assert [e.fields["close"] for e in closed] == ["expired"]
 

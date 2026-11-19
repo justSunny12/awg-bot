@@ -159,7 +159,10 @@ def test_the_tail_of_the_first_slot_keeps_the_base_link_on_new_keys(w):
     assert w.slots.bot(1).token is False
 
 
-def test_a_number_with_a_tail_is_not_given_until_the_tick_takes_it(w):
+def test_a_number_with_a_tail_is_not_given_until_the_tick_takes_it(make):
+    # три места: при двух (умолчание) номер с хвостом — последний, и `join_peek` отказал бы `limit`, а не назвал другой
+    w = make(settings={"app.routing.gateways_max": 3, "app.routing.link_ports": [443, 8443, 9443],
+                       "app.routing.link_cidrs": ["10.99.99.0/30", "10.99.99.4/30", "10.99.99.8/30"]})
     w.usable_slot(1)
     d, _ = _paired(w, 2)
     w.devices.discard(d)

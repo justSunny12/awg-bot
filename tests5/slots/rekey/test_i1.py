@@ -8,7 +8,7 @@ I1 сервер говорит на каждом такте или при каж
 from __future__ import annotations
 
 from .._make import link_name
-from ..join._make import I1_LINE, link_steps
+from ..join._make import I1_LINE, Session, link_steps
 
 MISSING = "evt_gateway_link_i1_missing"
 
@@ -72,15 +72,20 @@ def test_the_link_i1_is_set_when_the_link_holds_the_server_one(make):
 
 
 def _days_of_ticks(w, days=3):
+    """Сутки тактов живости; линк слота 1 жив (свежее рукопожатие) — сессию такт не снимает."""
     for _ in range(days * 4):
         w.clock.shift(hours=6)
+        w.live(1)
         w.tick("slots.liveness")
 
 
 def test_a_link_without_the_server_i1_gets_it_by_a_change_without_asking(make):
-    """Довоз I1 — смена ключей без вопроса (`auto = i1`) в случайный момент окна; за трое суток тактов — начата."""
+    """Довоз I1 — смена ключей без вопроса (`auto = i1`) в случайный момент окна; за трое суток тактов — начата.
+    Слот на связи: шлюз не на связи никого не держит и ждёт своей сессии (как в 4.2.0)."""
     w = make(server_i1=I1_LINE)
-    w.slot(1)
+    gw = w.slot(1)
+    w.live(1)
+    Session(w, gw, 1).send(gw.hello())
     w.trail.clear()
     _days_of_ticks(w)
     stage = [a for a in w.trail.of("link.slot_rekey") if a["step"] == "stage"]
@@ -92,7 +97,9 @@ def test_no_i1_delivery_while_the_host_installs(make):
     """Правило 45: пока служба хоста отвечает «идёт установка», довоз I1 ждёт."""
     from awgbot.core.update.model import UpdateState
     w = make(server_i1=I1_LINE)
-    w.slot(1)
+    gw = w.slot(1)
+    w.live(1)
+    Session(w, gw, 1).send(gw.hello())
     w.host_answer("update.state", UpdateState(busy=True))
     w.trail.clear()
     _days_of_ticks(w)

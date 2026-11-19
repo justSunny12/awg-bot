@@ -17,7 +17,7 @@ from awgbot.proto.errors import ApiError
 from tests5.kit import refused
 
 from .._make import link_name, why
-from ..join._make import REKEY_TTL_H, link_steps
+from ..join._make import REKEY_TTL_H, fields, link_steps
 
 EXPIRED = "evt_gateway_rekey_expired"
 
@@ -178,7 +178,7 @@ def test_a_change_without_a_decision_expires_once(w):
     steps = link_steps(w, link_name(1))
     assert ("link.slot_rekey", "commit") not in steps and any(s[0] == "link.slot_rekey" for s in steps)
     got = w.events("slots").of(EXPIRED)
-    assert len(got) == 1 and got[0].fields == {"slot": 1}, "о сроке смены — не один раз"
+    assert len(got) == 1 and fields(got[0]) == {"slot": 1}, "о сроке смены — не один раз"
 
 
 # ── перезапуск ───────────────────────────────────────────────────────────────

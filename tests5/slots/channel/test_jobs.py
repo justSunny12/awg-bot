@@ -12,11 +12,12 @@ from __future__ import annotations
 
 import pytest
 
-from awgbot.agent.kernel.sched import TASK_STOP_S, Every, Period
+from awgbot.agent.kernel.sched import TASK_STOP_S, Every, OnDemand, Period
 
 from ._make import HOST_ACTS, TASK, again, listening, until
 
-JOBS = {"slots.liveness", "slots.deliver", "slots.drift", "slots.lanmap", "slots.links", "slots.smb"}
+JOBS = {"slots.liveness", "slots.deliver", "slots.drift", "slots.lanmap", "slots.links", "slots.smb",
+        "slots.rekey_commit"}
 DELIVER_WAKE = {"identity", "notify.mail", "channels.telegram", "devices", "peers", "resolver", "configs"}
 
 
@@ -52,6 +53,12 @@ def test_the_monitor_ticks(w, name, wake):
     assert _when(job) == Period("monitor")
     if wake is not None:
         assert set(job.wake) == wake
+
+
+def test_the_rekey_switch_runs_only_when_asked(w):
+    """Переключение стороны сервера на новые ключи — такт по просьбе смены ключей (`Timer.after`), без расписания."""
+    job = _jobs(w)["slots.rekey_commit"]
+    assert _when(job) == OnDemand() and job.wake == () and not job.network
 
 
 def test_the_links_tick_runs_hourly_with_a_20_percent_shift_and_wakes_on_devices(w):
