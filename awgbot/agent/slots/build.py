@@ -106,6 +106,8 @@ from awgbot.agent.slots.channel.transport import Transport
 from awgbot.agent.slots.api import (Api, Filter, ForeignHello, ForeignUpdate, Policy, Releases, Rider, Sections,
                                     Traffic)
 from awgbot.agent.slots.events import ONCE
+from awgbot.agent.slots.lanmap import Part as Lan
+from awgbot.agent.slots.link import Part as Link
 from awgbot.agent.slots.live import Live
 from awgbot.agent.slots.ops import Slots
 from awgbot.agent.slots.store import MODULE, Store
@@ -129,8 +131,8 @@ def build(base: Base, *, host: Host, secrets: SecretFile, identity: identity_api
               sections=sections, riders=riders, foreign_hello=foreign_hello, foreign_update=foreign_update,
               monotonic=monotonic, feeds_path=None if feeds_path is None else Path(feeds_path), parts=parts)
     # ── части: по одной строке ───────────────────────────────────────────────
-    parts.link = _pending.PendingLink()            # link/**
-    parts.lan = _pending.PendingLan()              # lanmap/**
+    parts.link = Link(ctx)                         # link/**
+    parts.lan = Lan(ctx)                           # lanmap/**
     parts.cfg = _pending.PendingCfg()              # cfg/**
     parts.gw = _pending.PendingGw()                # snapshot/, keep/, own/, svc/, smb/, feeds/, channel/srvep.py
     parts.join = Join(ctx)                         # join/**

@@ -25,65 +25,6 @@ def _todo(op: str) -> NotImplementedError:
     return NotImplementedError(f"slots: {op} — тела части в сборке нет")
 
 
-class PendingLink:
-    """`_ports.LinkPart` — линк."""
-
-    def links(self) -> list[Link]:
-        raise _todo("link.links")
-
-    def link(self, slot: SlotId) -> Link:
-        raise _todo("link.link")
-
-    def link_state(self, slot: SlotId) -> LinkState:
-        raise _todo("link.link_state")
-
-    def ping(self, slot: SlotId) -> int | None:
-        raise _todo("link.ping")
-
-    def fw_links(self) -> list[LinkFact]:
-        raise _todo("link.fw_links")
-
-    def drop(self, slot: SlotId, link_if: str, link_port: int, link_cidr: str, first: bool) -> None:
-        raise _todo("link.drop")
-
-    def tidy(self) -> None:
-        raise _todo("link.tidy")
-
-    def words(self) -> Words:
-        raise _todo("link.words")
-
-
-class PendingLan:
-    """`_ports.LanPart` — локальные сети."""
-
-    def lan(self, slot: SlotId) -> Lan:
-        raise _todo("lan.lan")
-
-    def lan_space(self) -> Net4 | None:
-        raise _todo("lan.lan_space")
-
-    def lan_twins(self) -> list[Net4]:
-        raise _todo("lan.lan_twins")
-
-    def peers(self, slot: SlotId) -> Peers:
-        raise _todo("lan.peers")
-
-    def peer_nets(self) -> PeerNets:
-        raise _todo("lan.peer_nets")
-
-    def lan_nets(self, slot: SlotId, text: LanText) -> LanPut:
-        raise _todo("lan.lan_nets")
-
-    def lan_mode(self, slot: SlotId, on: bool) -> None:
-        raise _todo("lan.lan_mode")
-
-    def ensure(self) -> None:
-        raise _todo("lan.ensure")
-
-    def tick(self) -> None:
-        raise _todo("lan.tick")
-
-
 class PendingCfg:
     """`_ports.CfgPart` — документ."""
 
@@ -167,4 +108,4 @@ class PendingGw:
         raise _todo("gw.words")
 
 
-__all__ = ["PendingCfg", "PendingGw", "PendingLan", "PendingLink"]
+__all__ = ["PendingCfg", "PendingGw"]
