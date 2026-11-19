@@ -135,7 +135,7 @@ class Traffic:
     def period_replay(self, profile: ProfileId) -> None:
         self._period_zero(profile, journal=False)
 
-    def read(self) -> tuple[int, int, str] | None:
+    def rf_transit(self) -> tuple[int, int, str] | None:
         image = self._ctx.host.acct_get()
         if image is None:
             return None

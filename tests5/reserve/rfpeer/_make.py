@@ -172,7 +172,7 @@ def make(tmp_path: Path, settings: dict[str, object] | None = None) -> Rig:
     slots = fake(slots_api.Api)
     slots.answer("list", [own_slot(1)])
     transit = fake(rfpeer_api.Transit)
-    transit.answer("read", (0, 0, "g1"))
+    transit.answer("rf_transit", (0, 0, "g1"))
     idle = fake(IdleProbe)
     idle.answer("monitor", MONITOR)
     firewall = fake(firewall_api.Api)

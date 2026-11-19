@@ -90,7 +90,7 @@ class Giver:
     def counters(self) -> Counters:
         """Показания счётчиков транзита и поколение таблицы; таблицы нет или не прочитана — нули без поколения."""
         try:
-            got = self._transit.read()
+            got = self._transit.rf_transit()
         except Exception:                                # noqa: BLE001
             got = None
         return Counters(0, 0, "") if got is None else Counters(int(got[0]), int(got[1]), str(got[2]))

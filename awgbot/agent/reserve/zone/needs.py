@@ -38,14 +38,14 @@ class Firewall(Protocol):
 class Routing(Protocol):
     def table(self) -> int:
         """Таблица РФ-доступа (`app.routing.table`; таблицы запасных слотов — от неё + номер слота) — подсетям зоны
-        на каждый вызов. Операции у `routing` нет: должна появиться чтением его договора."""
+        на каждый вызов. Исполняет `routing.table`."""
 
 
 class Channel(Protocol):
     def channel_port(self) -> Port:
         """Порт гостевого канала зоны (`app.routing.link_channel_port`): его слушает гостевой экземпляр для шлюзов
         основы, хоть у этого сервера своих шлюзов нет. `slots.channel_ports().port` его не заменяет — без своих
-        развёрнутых слотов он `None`; операция должна появиться у `slots`."""
+        развёрнутых слотов он `None`. Исполняет `slots.channel_port`."""
 
 
 class SpareRouting(Protocol):

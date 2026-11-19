@@ -64,9 +64,9 @@ def test_no_episode_no_notice(rig):
 
 
 def test_the_episode_end_tells_the_volume_once(rig):
-    rig.set(rig.transit, "read", (100, 1000, "g1"))
+    rig.set(rig.transit, "rf_transit", (100, 1000, "g1"))
     use = _start(rig)
-    rig.set(rig.transit, "read", (300, 5000, "g1"))
+    rig.set(rig.transit, "rf_transit", (300, 5000, "g1"))
     rig.clock.shift(minutes=30)
     rig.peer_says(use="")
     rig.tick()
@@ -80,11 +80,11 @@ def test_the_episode_end_tells_the_volume_once(rig):
 def test_a_reboot_inside_the_episode_keeps_the_volume_before_it(rig):
     """Поколение таблицы сменилось (перезагрузка, сброс правил) — счётчики с нуля, объём до неё не теряется и не
     уходит в минус."""
-    rig.set(rig.transit, "read", (100, 1000, "g1"))
+    rig.set(rig.transit, "rf_transit", (100, 1000, "g1"))
     _start(rig)
-    rig.set(rig.transit, "read", (150, 1500, "g1"))
+    rig.set(rig.transit, "rf_transit", (150, 1500, "g1"))
     rig.tick(REASSERT_TICKS)
-    rig.set(rig.transit, "read", (20, 30, "g2"))
+    rig.set(rig.transit, "rf_transit", (20, 30, "g2"))
     rig.tick(REASSERT_TICKS)
     rig.peer_says(use="")
     rig.tick()
@@ -95,10 +95,10 @@ def test_a_reboot_inside_the_episode_keeps_the_volume_before_it(rig):
 
 
 def test_counters_without_a_generation_change_are_the_plain_difference(rig):
-    rig.set(rig.transit, "read", (10, 20, "g1"))
+    rig.set(rig.transit, "rf_transit", (10, 20, "g1"))
     _start(rig)
     for step in range(1, 4):
-        rig.set(rig.transit, "read", (10 + step * 5, 20 + step * 50, "g1"))
+        rig.set(rig.transit, "rf_transit", (10 + step * 5, 20 + step * 50, "g1"))
         rig.tick(REASSERT_TICKS)
     rig.peer_says(use="")
     rig.tick()
@@ -117,7 +117,7 @@ def test_another_start_moment_ends_the_old_episode_and_starts_a_new_one(rig):
 
 
 def test_the_view_carries_the_episode_and_the_offer(rig):
-    rig.set(rig.transit, "read", (0, 0, "g1"))
+    rig.set(rig.transit, "rf_transit", (0, 0, "g1"))
     use = _start(rig)
     view = rig.rf.view()
     assert view.peer_since == use, "экран не знает, с какого момента её пользователи ходят через мои"

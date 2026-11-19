@@ -238,10 +238,9 @@ class Api(Protocol):
         """Сброс счётчиков периода, пришедший журналом пары."""
 
     # ── резерву: транзит второго сервера через свои шлюзы ────────────────────
-    # Операция — последней в теле класса: её имя заслонило бы пометку `read` у операций ниже неё.
     @read
     @internal
-    def read(self) -> tuple[int, int, str] | None:
+    def rf_transit(self) -> tuple[int, int, str] | None:
         """Счётчики транзита второго сервера через свои шлюзы — из таблицы учёта (`fw.acct_get`): `(up, down, gen)`
         — байт с линка пары в линки слотов (`rfp_up`), байт обратно (`rfp_dn`) и поколение показаний «номер загрузки
         хоста:handle таблицы» (перезагрузка или сброс правил обнуляют счётчики: дельты считают по поколению). Таблицы
@@ -253,7 +252,7 @@ class Api(Protocol):
 _ALL: Final = frozenset({"month", "of_device", "of_devices", "of_held", "of_gateways", "month_total", "months", "online",
                          "handshakes", "live", "rf_by_profile", "rf_shown", "bonus", "bonus_parse", "limit_device_put",
                          "limit_profile_put", "period_reset", "merge", "poll", "limits_tick", "month_reset", "recheck",
-                         "deltas_apply", "month_replay", "period_replay", "read"})
+                         "deltas_apply", "month_replay", "period_replay", "rf_transit"})
 SERVED: Final = {"server": _ALL, "gateway": frozenset(), "guest": _ALL}
 
 __all__ = ["Api", "Links", "Replica", "SERVED"]
