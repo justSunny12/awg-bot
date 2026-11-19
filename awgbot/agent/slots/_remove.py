@@ -141,7 +141,7 @@ def leaving(ctx: Ctx, device: DeviceId, archive: bool) -> None:
     row = ctx.store.rows.of_devices((int(device),))
     # отметка видна следующим уходам этой же транзакции, а снимается её откатом: снятие записи, откатившееся
     # после этой точки (сосед по уходу, удаление записи, коммит), не должно увести слот со второй записи пары позже
-    ctx.live.leaving(int(device), ctx.store.after_commit)
+    ctx.live.leaving(int(device), ctx.store.after_rollback)
     if row is None or row.device != int(device):
         return
     stays = [int(d.id) for d in ctx.devices.pair(device)

@@ -31,10 +31,10 @@ class Store:
         """Пачка чтений одного ответа — состояние базы на вход."""
         return self._kernel.snapshot()
 
-    def after_commit(self, fn: Callable[[], None]) -> None:
-        """`fn` — после коммита внешней транзакции потока (в том же потоке); откат её выбрасывает; вне транзакции —
-        сразу."""
-        self._kernel.after_commit(fn)
+    def after_rollback(self, fn: Callable[[], None]) -> None:
+        """`fn` — если внешняя транзакция потока откатится (в том же потоке, сразу после отката); вне транзакции —
+        ничего."""
+        self._kernel.after_rollback(fn)
 
 
 __all__ = ["MODULE", "SlotRow", "Store"]

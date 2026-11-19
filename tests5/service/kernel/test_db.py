@@ -324,3 +324,34 @@ def test_a_copy_is_a_consistent_file_readable_only_by_the_owner(k, path, tmp_pat
     assert rows(target) == ["a"]
     with pytest.raises(FileExistsError):
         k.copy_to(target)
+
+
+def test_after_rollback_runs_only_when_the_outer_transaction_is_rolled_back(tmp_path):
+    """Отметку в памяти, поставленную внутри транзакции, снимает её откат: шаг «после отката» идёт после отката
+    внешнего уровня, в обратном порядке; коммит его выбрасывает; вне транзакции — ничего."""
+    from awgbot.agent.kernel.db import Kernel
+    k = Kernel(tmp_path / "rb.db")
+    try:
+        ran: list[str] = []
+        k.after_rollback(lambda: ran.append("outside"))
+        assert ran == [], "вне транзакции откатывать нечего"
+        with k.tx() as cur:
+            cur.execute("CREATE TABLE t (n INTEGER)")
+            k.after_rollback(lambda: ran.append("committed"))
+        assert ran == [], "коммит исполнил шаг отката"
+        with pytest.raises(RuntimeError):
+            with k.tx() as cur:
+                cur.execute("INSERT INTO t VALUES (1)")
+                k.after_rollback(lambda: ran.append("first"))
+                with k.tx():
+                    k.after_rollback(lambda: ran.append("inner"))
+                k.after_rollback(lambda: 1 / 0)                # отказ шага причину отката не заслоняет
+                assert ran == [], "шаг отката исполнен до отката внешнего уровня"
+                raise RuntimeError("откат")
+        assert ran == ["inner", "first"]
+        assert k.conn().execute("SELECT COUNT(*) FROM t").fetchone()[0] == 0
+        with k.tx() as cur:
+            cur.execute("INSERT INTO t VALUES (2)")
+        assert ran == ["inner", "first"], "шаг прошлой транзакции исполнен следующей"
+    finally:
+        k.close()

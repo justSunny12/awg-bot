@@ -235,6 +235,14 @@ class Kernel:
             return
         self._txl.after.append(fn)
 
+    def after_rollback(self, fn: Callable[[], None]) -> None:
+        """Исполнить `fn`, если текущая внешняя транзакция потока откатится (исключение внутри неё или отказ
+        самого коммита), — в том же потоке, сразу после отката, в порядке, обратном записи; коммит — не исполнять;
+        вне транзакции — ничего (откатывать нечего). Для отметок в памяти процесса, поставленных внутри
+        транзакции: откат базы их сам не снимет. Отказ `fn` — строка журнала, исключение отката идёт дальше."""
+        if getattr(self._txl, "depth", 0) > 0:
+            self._txl.undo.append(fn)
+
     @staticmethod
     def _after_one(fn: Callable[[], None]) -> None:
         try:
@@ -286,6 +294,7 @@ class Kernel:
         self._txl.owner_depth = 0
         self._txl.stray = False
         self._txl.after = []
+        self._txl.undo = []
         self._txl.start = conn.total_changes
 
     @contextmanager
@@ -349,8 +358,14 @@ class Kernel:
         except BaseException:
             if depth == 0:
                 self._txl.after = []
+                undo, self._txl.undo = self._txl.undo, []
                 if conn.in_transaction:
                     conn.rollback()
+                for fn in reversed(undo):
+                    try:
+                        fn()
+                    except Exception:                  # noqa: BLE001 — действие после отката причину отката не заслоняет
+                        log.exception("действие после отката не исполнено")
             raise
         finally:
             if owner:
