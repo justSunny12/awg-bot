@@ -27,7 +27,7 @@ from .sched import Job, Task, Timer
 
 Role = Literal["server", "gateway", "guest"]
 
-A = TypeVar("A")
+A = TypeVar("A", covariant=True)     # `Built[Api]` годится там, где ждут `Built[object]`: поле только читается
 P = TypeVar("P")
 
 

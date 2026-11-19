@@ -8,7 +8,8 @@
 Аргументы `build` модуля — только: `base`; `host` (исполнение протокола `Host` своего `_host`
 над `HostClient` — одно на все роли); договоры нижних (`<сосед>.api.Api`); `Bind[<свой порт>]`
 и `Plug[<свой порт>]`; своя «сеть наружу» (`net`), если модуль ходит в сеть сам (почта, GitHub,
-RIPEstat), `SecretFile` владельцу секрета и `kernel.conf.Table` модулю `settings`. Ни прежнего
+RIPEstat), `SecretFile` владельцу секрета и то, что есть только у процесса, — полями `Site` (очередь событий
+целиком, файлы настроек, каталоги, побудка планировщика, признак свежей установки). Ни прежнего
 объекта, ни `Any`, ни вписываемых имён.
 Исполнение «соседа в роли нет» (`NoPair`, `NoRestarts`, `NoHold`) лежит у владельца порта, а не
 в сборке.
@@ -20,8 +21,9 @@ RIPEstat), `SecretFile` владельцу секрета и `kernel.conf.Table`
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from types import ModuleType
-from typing import Final, Mapping, Sequence
+from typing import Callable, Final, Mapping, Sequence
 
 from awgbot.agent.access import api as access_api, build as access_build, events as access_events
 from awgbot.agent.access import model as access_model, serves as access_serves
@@ -70,7 +72,7 @@ from awgbot.agent.health._host import core as health_core
 from awgbot.agent.identity import api as identity_api, build as identity_build, events as identity_events
 from awgbot.agent.identity import model as identity_model, serves as identity_serves
 from awgbot.agent.identity.store import schema as identity_schema
-from awgbot.agent.kernel.conf import Table
+from awgbot.agent.kernel.events.queue import Queue
 from awgbot.agent.kernel.host import HostClient
 from awgbot.agent.kernel.wiring import AssemblyError, Base, Bind, Built, ModuleDef, Plug, Role, Solo, Writes
 from awgbot.agent.notify.eventq import api as eventq_api, build as eventq_build, model as eventq_model
@@ -80,6 +82,7 @@ from awgbot.agent.notify.mail._net import Smtp
 from awgbot.agent.peers import api as peers_api, model as peers_model
 from awgbot.agent.settings import api as settings_api, build as settings_build, events as settings_events
 from awgbot.agent.settings import model as settings_model, serves as settings_serves
+from awgbot.agent.settings._files import Files as SettingFiles
 from awgbot.agent.sshaccess import api as sshaccess_api, model as sshaccess_model
 from awgbot.agent.updates import api as updates_api, build as updates_build, events as updates_events
 from awgbot.agent.updates import model as updates_model, serves as updates_serves
@@ -164,6 +167,31 @@ def _served(found: Sequence[ModuleDef], role: Role) -> dict[str, frozenset[str]]
     return {d.name: frozenset(d.api.SERVED[role]) for d in found}
 
 
+def _not_fresh() -> bool:
+    return False
+
+
+@dataclass(frozen=True)
+class Site:
+    """Что есть только у процесса и нужно сборке роли сверх `Base` — составляет вход процесса агента.
+
+    `queue` — очередь событий ядра целиком: её читают `notify.eventq` и вопросы шлюза (модулям — только выпуск
+    своих событий через `Base.events`); `files` — принятые значения настроек (тот же объект, что `base.conf`, с
+    объявлениями роли) — только модулю `settings`; `setting_changed` — планировщику: настройки сменились
+    (пересчёт расписаний и побудка тактов владельцев); `data_dir` — каталог данных агента (метки установщика);
+    `conf_dir` — корень файлов настроек (наблюдатель правок руками); `ui_dir` — где ждёт часть интерфейса бота;
+    каталог не назван — того, что на нём стоит, нет (инструменты, тесты). `fresh` — база создана этим стартом
+    после установщика (шаг `gw.join.first_start`; метку установщика снимает вход процесса после шагов старта)."""
+
+    queue: Queue
+    files: SettingFiles
+    setting_changed: Callable[[tuple[str, ...]], None]
+    data_dir: Path | None = None
+    conf_dir: Path | None = None
+    ui_dir: Path | None = None
+    fresh: Callable[[], bool] = _not_fresh
+
+
 @dataclass(frozen=True)
 class Assembled:
     """Собранная роль. `modules` — в порядке слоёв; `rules` — «модуль.операция» → правило
@@ -180,7 +208,10 @@ class Assembled:
 
     def of(self, name: str) -> Built[object]:
         """Собранный модуль по имени на проводе; нет — `AssemblyError`."""
-        ...
+        for built in self.modules:
+            if built.name == name:
+                return built
+        raise AssemblyError(f"в роли {self.role} нет модуля {name}")
 
 
 def defs(role: Role) -> tuple[ModuleDef, ...]:
@@ -227,16 +258,16 @@ def upgrade42() -> ModuleType | None:
     return package
 
 
-def server(base: Base, host: HostClient, conf_table: Table) -> Assembled:
+def server(base: Base, host: HostClient, site: Site) -> Assembled:
     """Сервер AWG. Первая строка — `access.model.table(apis_of(defs("server")))`; последняя —
-    `settings` получает порт `Owners` над проверками и реакциями настроек всех `Built`; `conf_table` —
+    `settings` получает порт `Owners` над проверками и реакциями настроек всех `Built`; `site.files` —
     принятые значения настроек, только модулю `settings` (то же ядро настроек, что `base.conf`). Адаптера
     Telegram может не быть (установка «настроить позже»): сборка от этого не зависит — разница
     только в факте `channels.telegram.adapter().on`."""
     ...
 
 
-def gateway(base: Base, host: HostClient, conf_table: Table) -> Assembled:
+def gateway(base: Base, host: HostClient, site: Site) -> Assembled:
     """Шлюз: те же конструкторы модулей области «сервис», пары нет — `writes.put(Solo())`,
     порты пары — исполнения «пары нет» их владельцев; порт `notify.mail.Egress` — исполнение
     `gw/mon/serves.py::Egress` (живая проба выхода наружу). Адаптер Telegram выключен — шлюз «без
@@ -257,26 +288,27 @@ def gateway(base: Base, host: HostClient, conf_table: Table) -> Assembled:
                                     profiled=profiled, peer_named=peer_named)
     owners: Bind[settings_api.Owners] = Bind("settings.owners")
     settings = settings_build.build(base, declared=settings_model.collect(_models(found)), owners=owners,
-                                    table=conf_table)
+                                    table=site.files, root=site.conf_dir, changed=site.setting_changed)
     mailer: Bind[eventq_api.Mailer] = Bind("notify.eventq.mailer")
     presence: Bind[eventq_api.Presence] = Bind("notify.eventq.presence")
     dialog: Bind[eventq_api.Dialog] = Bind("notify.eventq.dialog")
-    eventq = eventq_build.build(base, queue=base.events, mailer=mailer, presence=presence, dialog=dialog,
+    eventq = eventq_build.build(base, queue=site.queue, mailer=mailer, presence=presence, dialog=dialog,
                                 identity=identity.api)
     egress: Bind[mail_api.Egress] = Bind("notify.mail.egress")
     mail = mail_build.build(base, net=Smtp(), egress=egress, words=None)
     tg: Plug[telegram_api.TgExec] = Plug(telegram_serves.NoExec())
     ui: Plug[telegram_api.Ui] = Plug(telegram_serves.NoUi())
     tg_pair: Bind[telegram_api.Pair] = Bind("channels.telegram.pair")
-    telegram = telegram_build.build(base, host=telegram_core.Core(host), tg=tg, ui=ui, pair=tg_pair, net=Ripe())
+    telegram = telegram_build.build(base, host=telegram_core.Core(host), tg=tg, ui=ui, pair=tg_pair, net=Ripe(),
+                                    ui_dir=site.ui_dir)
     health = health_build.build(base, host=health_core.Core(host))
     upd_hold: Bind[updates_api.Hold] = Bind("updates.hold")
     restarts: Bind[updates_api.Restarts] = Bind("updates.restarts")
-    updates = updates_build.build(base, host=updates_core.Core(host), hold=upd_hold, restarts=restarts,
+    updates = updates_build.build(base, host=updates_core.Core(host, site.data_dir), hold=upd_hold, restarts=restarts,
                                   telegram=telegram.api)
     gw_host, peers = gwhost_build.build(base, host=gwhost_core.Core(host), net=dnsauth.Names())
     askers: Bind[tuple[ask_api.Asker, ...]] = Bind("gw.ask.askers")
-    ask = ask_build.build(base, askers=askers, queue=base.events)
+    ask = ask_build.build(base, askers=askers, queue=site.queue)
     parts: Bind[tuple[channel_api.Part, ...]] = Bind("gw.channel.parts")
     foreign: Bind[channel_api.ForeignServer] = Bind("gw.channel.foreign")
     channel = channel_build.build(base, host=gw_host.api, updates=updates.api, parts=parts, foreign=foreign)
@@ -289,7 +321,8 @@ def gateway(base: Base, host: HostClient, conf_table: Table) -> Assembled:
                                telegram=telegram.api)
     rekey_join: Bind[rekey_api.JoinSide] = Bind("gw.rekey.join")
     rekey = rekey_build.build(base, host=gw_host.api, ask=ask.api, channel=channel.api, join=rekey_join)
-    join = join_build.build(base, host=gw_host.api, rekey=rekey.api, channel=channel.api, identity=identity.api)
+    join = join_build.build(base, host=gw_host.api, rekey=rekey.api, channel=channel.api, identity=identity.api,
+                            fresh=site.fresh)
     cfg = cfg_build.build(base, host=gw_host.api, reserve=gw_rsv.api, join=join.api, ask=ask.api,
                           channel=channel.api, identity=identity.api, mail=mail.api, telegram=telegram.api)
     keep = keep_build.build(base, host=gw_host.api, kept=settings.api, ssh=gw_ssh.api, mail=mail.api, cfg=cfg.api,
@@ -329,13 +362,13 @@ def gateway(base: Base, host: HostClient, conf_table: Table) -> Assembled:
     return Assembled("gateway", base, built, rules, _served(found, "gateway"), writes)
 
 
-def guest(base: Base, host: HostClient, conf_table: Table) -> Assembled:
+def guest(base: Base, host: HostClient, site: Site) -> Assembled:
     """Гостевой экземпляр: `host` — `HostClient.local(core.guest.build(runner, …))`; стороны
     хоста модулей — те же, что у сервера; `config.GUEST` модули не читают."""
     ...
 
 
-def offline(base: Base, conf_table: Table) -> Assembled:
+def offline(base: Base, site: Site) -> Assembled:
     """Для `tools/`: база остановленной службы, без клиента службы хоста, без тактов и
     слушателей; модули — `access`, `identity`, `settings`, `backups` (слияние копий) и те, кого
     зовёт слияние (`blocks`, `traffic`, `subscription`). Второго агента инструмент не собирает:
@@ -343,5 +376,5 @@ def offline(base: Base, conf_table: Table) -> Assembled:
     ...
 
 
-__all__ = ["Assembled", "GATEWAY_ORDER", "ORDER", "SERVER_ORDER", "UPGRADE42", "defs", "gateway", "guest", "offline",
-           "server", "upgrade42"]
+__all__ = ["Assembled", "GATEWAY_ORDER", "ORDER", "SERVER_ORDER", "Site", "UPGRADE42", "defs", "gateway", "guest",
+           "offline", "server", "upgrade42"]

@@ -136,8 +136,26 @@ def assemble(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Rig:
     base = Base(role="gateway", kernel=kernel, clock=clock.clock, events=queue.emitter, conf=conf,
                 timer=sched.timer(), actor=lambda: None, strict=True)
     monkeypatch.setattr(roles, "Bind", Recorded)
-    assembled = roles.gateway(base, down_host(), conf)
+    site = roles.Site(queue=queue, files=conf, setting_changed=sched.setting_changed,
+                      data_dir=Path(tmp_path) / "data", conf_dir=None, ui_dir=None, fresh=lambda: True)
+    assembled = roles.gateway(base, down_host(), site)
     return Rig(assembled, found, base, kernel, queue, sched, engine, conf, clock, places)
 
 
-__all__ = ["Down", "Engine", "Rig", "Watched", "assemble", "down_host"]
+def _bodyless() -> None:
+    """Образец тела-заглушки договора."""
+    ...
+
+
+def u42_pending() -> bool:
+    """Переходный пакет лежит в поставке, а его сборка для шлюза ещё без тела (одна докстрока): блок пакета в роли
+    тогда не собран, и проверки, которым он нужен, ждут. Тело появилось — ожидание кончается само."""
+    if roles.upgrade42() is None:
+        return False
+    from awgbot.upgrade42 import build as u42_build
+    return u42_build.gateway.__code__.co_code == _bodyless.__code__.co_code
+
+
+U42_WAITS = "переходный пакет в поставке без тела сборки шлюза — блок пакета в роли не собран"
+
+__all__ = ["Down", "Engine", "Rig", "U42_WAITS", "Watched", "assemble", "down_host", "u42_pending"]

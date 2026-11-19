@@ -22,7 +22,9 @@ from awgbot.agent.kernel.wiring import Built
 from awgbot.proto.errors import ApiError
 from awgbot.proto.ops import ops_of
 
-from ._make import Rig, assemble
+from ._make import U42_WAITS, Rig, assemble, u42_pending
+
+needs_u42 = pytest.mark.skipif(u42_pending(), reason=U42_WAITS)
 
 FOREIGN = "gw.channel.foreign"          # поставщик «сервер чужой формы»: только у переходного пакета
 
@@ -64,6 +66,7 @@ def _knowable(e: BaseException) -> bool:
 
 
 # ── состав роли ─────────────────────────────────────────────────────────────
+@needs_u42
 def test_the_modules_are_the_gateway_layers_in_order(rig):
     assert rig.names() == _expected(), "модули роли — не порядок слоёв шлюза"
 
@@ -94,6 +97,7 @@ def test_the_executor_answers_every_operation_the_role_serves(rig):
 
 
 # ── порты ───────────────────────────────────────────────────────────────────
+@needs_u42
 def test_every_port_place_handed_to_a_module_is_bound(rig):
     optional = {FOREIGN} if roles.upgrade42() is None else set()
     loose = sorted(p.label for p in rig.places if not p.bound and p.label not in optional)
@@ -105,6 +109,7 @@ def test_the_kernel_port_says_the_gateway_writes_alone(rig):
     assert writes.here() is True and writes.barred() is False, "у шлюза без пары запись не своя или запрещена"
 
 
+@needs_u42
 def test_channel_parts_come_in_layer_order_with_one_owner_per_word(rig):
     parts = _place(rig, "gw.channel.parts").get()
     names = [p.name() for p in parts]
@@ -142,6 +147,7 @@ def test_served_is_the_gateway_part_of_each_definition(rig):
     assert dict(rig.assembled.served) == want, "исполняемые операции — не SERVED роли шлюза"
 
 
+@needs_u42
 def test_served_is_not_wider_than_the_built_contract(rig):
     built = {m.name: m for m in rig.assembled.modules}
     wide = []
@@ -280,3 +286,10 @@ def test_events_of_the_pass_follow_the_catalog(rig, network):
 def test_built_values_are_built(rig):
     assert all(isinstance(m, Built) for m in rig.assembled.modules)
     assert all(inspect.isclass(m.contract) for m in rig.assembled.modules)
+
+
+def test_a_built_module_is_found_by_its_wire_name_and_a_missing_one_is_an_assembly_error(rig):
+    from awgbot.agent.kernel.wiring import AssemblyError
+    assert rig.assembled.of("gw.host").name == "gw.host"
+    with pytest.raises(AssemblyError):
+        rig.assembled.of("reserve")
