@@ -1,0 +1,264 @@
+"""uplink.py — транзакция конфига аплинка: журнал, ключи признания и конфиг, проба, фиксация либо откат.
+
+Новый конфиг аплинка — одной транзакцией под замком обвязки, который на всё её время держит служба хоста
+(`link.gw_uplink_begin` … `gw_uplink_end`): прогон юнита на загрузке иначе прочитал бы юнит до неё и записал
+после со старыми ключами признания. Замок применения агента — без ожидания: его держит транзакция env + link до
+четверти часа, и человек не должен смотреть на «применяю» всё это время.
+
+Шаги: журнал (прежние ключи признания из юнита — до первого изменения: перезапуск агента дальше этой строки
+откатит всё), начало у службы хоста (ключи в юнит, конфиг скриптом; копия прежнего — до итога), проба — свежее
+рукопожатие за `UPLINK_PROBE_S`; вышло — итог `commit`, нет — откат (прежний конфиг байт в байт и прежние ключи
+признания тем же вызовом, под тем же замком). Журнал есть, а транзакции нет (агент перезапустился посреди или
+откат отложен) — тот же откат (`recover`). Журнал стирается, только когда откат исполнен или отказал по
+существу: служба хоста занята или недоступна — журнал остаётся, откат повторит такт. Отказ начала, кроме
+«занята», — исход неизвестный (служба хоста могла записать ключи в юнит и начать скрипт): откат полный.
+"""
+from __future__ import annotations
+
+import logging
+from typing import Callable, Final, Literal
+
+from awgbot.agent.gw.host import lock as lk
+from awgbot.agent.gw.host._host import Host
+from awgbot.agent.gw.host.lock import Reasserter
+from awgbot.agent.gw.host.model import APPLYING, UPLINK_PROBE_S, Recovered, UplinkPut, UplinkState
+from awgbot.agent.gw.host.probe import Prober, reads
+from awgbot.agent.gw.host.store import Journal, Store
+from awgbot.agent.kernel.clock import Clock
+from awgbot.agent.kernel.host import HostRefusal, HostRefused, later
+from awgbot.agent.wire.gwchan import wgconf
+from awgbot.agent.wire.gwchan.doc import UplinkConf
+from awgbot.core.link.model import GwEnv, GwEnvKey, UplinkKeys
+from awgbot.proto.types import WgKey, sys_text
+
+log = logging.getLogger("awgbot.gateway")
+
+FRESH_S: Final = 60                    # рукопожатие аплинка моложе — поднялся
+PROBE_POLL_S: Final = 3
+COMMIT_TRIES: Final = 3                # итог «принято» при ответе «позже» зовём столько раз
+COMMIT_RETRY_S: Final = 2.0            # с паузой
+FRESH_IF: Final = "awg0"               # первый аплинк шлюза, подключённого командой (как у скрипта обвязки)
+# отказы скрипта до установки: на диске ничего не менялось (замок у службы хоста — итог его отпускает)
+BEFORE_INSTALL: Final = frozenset({"conf_rejected", "uplink_no_table_off", "uplink_backup", "uplink_write",
+                                   "arg_missing", "usage", "uplink_unnamed"})
+_BROKEN: Final = frozenset({"io", "closed", "write"})     # `unavailable`: вызов оборвался — исход неизвестен
+
+Back = Literal["ok", "failed", "later"]
+
+
+class Busy(Exception):
+    """Замок агента или обвязки занят — транзакция не начиналась."""
+
+
+def _key(value: str) -> WgKey | None:
+    return WgKey(value) if value else None
+
+
+def _code(r: HostRefusal) -> str:
+    return (r.why or r.code)[:32]
+
+
+def _soon(r: HostRefusal) -> bool:
+    """Повторить позже: служба хоста занята или недоступна (ничего не исполнено) либо вызов оборвался или не
+    уложился в срок (исход неизвестен, но итог идемпотентен: копии нет — «unchanged», ключи — те же)."""
+    return later(r) or r.code == "timeout" or (r.code == "unavailable" and r.why in _BROKEN)
+
+
+def state_of(back: Back) -> UplinkState:
+    return "reverted" if back == "ok" else ("revert_pending" if back == "later" else "revert_failed")
+
+
+class UplinkTxn:
+    def __init__(self, *, host: Host, store: Store, reasserter: Reasserter, prober: Prober, clock: Clock,
+                 monotonic: Callable[[], float], sleep: Callable[[float], None]) -> None:
+        self._host: Final = host
+        self._store: Final = store
+        self._rs: Final = reasserter
+        self._prober: Final = prober
+        self._clock: Final = clock
+        self._monotonic: Final = monotonic
+        self._sleep: Final = sleep
+        self._back_why = ""
+        self._back_detail = ""
+
+    # ── откат ───────────────────────────────────────────────────────────────
+    def back(self, iface: str, j: Journal | None) -> Back:
+        """Откат одним вызовом службы хоста под её замком: прежний конфиг (если скрипт успел поставить новый) и
+        прежние ключи признания из журнала. `ok` — прежнее на месте, журнал прочь; `failed` — отказ по существу
+        (причина — `_back_why`), журнал прочь: повтор ничего не даст; `later` — служба хоста занята или
+        недоступна: журнал остаётся с отметкой «откат отложен», откат повторит такт."""
+        self._back_why = self._back_detail = ""
+        restore = UplinkKeys(_key(j.pub or "") if j else None, _key(j.prev_pub or "") if j else None)
+        try:
+            got = self._host.gw_uplink_end(iface, False, restore)
+        except HostRefused as e:
+            if _soon(e.refusal):
+                self._back_why, self._back_detail = _code(e.refusal), e.refusal.detail
+                if j is not None and not j.pending:
+                    self._store.journal_put(Journal(j.iface, j.pub, j.prev_pub, j.at, pending=True))
+                log.warning("gateway: откат конфига аплинка отложен: %s", e)
+                return "later"
+            self._back_why, self._back_detail = _code(e.refusal), e.refusal.detail
+            log.warning("gateway: прежний конфиг аплинка не вернулся: %s", e)
+            self._store.journal_drop()
+            return "failed"
+        self._store.journal_drop()
+        if got.end != "ok":
+            self._back_why, self._back_detail = str(got.why or got.end)[:32], sys_text(got.text)
+            log.warning("gateway: прежний конфиг аплинка не вернулся: %s", got.why)
+            return "failed"
+        return "ok"
+
+    def _recover_locked(self) -> Recovered | None:
+        """Под замками: журнал есть — транзакция прервана перезапуском или откат отложен; прежнее назад."""
+        j = self._store.journal()
+        if j is None:
+            return None
+        got = self.back(j.iface or self._prober.uplink_if(), j)
+        if got == "later":
+            raise Busy()                                   # журнал цел — следующим тактом
+        ok = got == "ok"
+        log.warning("gateway: %s — прежний %s", "отложенный откат конфига аплинка" if j.pending
+                    else "применение конфига аплинка прервано перезапуском", "на месте" if ok else "не вернулся")
+        return Recovered(ok=ok, interrupted=not j.pending, back_detail=self._back_detail)
+
+    def recover(self) -> Recovered | None:
+        """Журнал есть, а замок применения свободен — откат. Замки заняты (транзакция идёт, обвязка занята) или
+        журнала нет — `None`."""
+        if self._store.journal() is None:
+            return None
+        if not self._rs.lock.acquire(blocking=False):
+            return None
+        try:
+            return self._recover_locked()
+        except Busy:
+            log.info("gateway: откат прерванного применения аплинка отложен")
+            return None
+        finally:
+            self._rs.lock.release()
+
+    # ── ключи признания ─────────────────────────────────────────────────────
+    def keys_put(self, up: UplinkConf) -> UplinkPut:
+        """Только ключи признания — строки юнита; стоящий конфиг аплинка ими признаётся, переподнимать нечего.
+        Под замком обвязки у службы хоста: прогон юнита не перепишет их старыми."""
+        try:
+            now = self._host.gw_env()
+            if (str(now.gateway_pubkey or ""), str(now.gateway_prev_pubkey or "")) == (up.pubkey, up.prev_pubkey):
+                return UplinkPut("applied")
+        except HostRefused:
+            pass                                           # не прочитались — пишем: сравнивать не с чем
+        if not self._rs.lock.acquire(blocking=False):
+            raise lk.busy(APPLYING)
+        try:
+            self._recover_locked()
+            parts: tuple[tuple[GwEnvKey, str], ...] = (("gateway_pubkey", up.pubkey),
+                                                       ("gateway_prev_pubkey", up.prev_pubkey))
+            drop = tuple(n for n, v in parts if not v)
+            self._host.gw_env_put(GwEnv(gateway_pubkey=_key(up.pubkey), gateway_prev_pubkey=_key(up.prev_pubkey)),
+                                  drop)
+        except Busy:
+            raise lk.busy(APPLYING) from None
+        except HostRefused as e:
+            if later(e.refusal):
+                raise lk.busy(APPLYING) from None
+            return UplinkPut("refused", why=_code(e.refusal), detail=e.refusal.detail)
+        finally:
+            self._rs.lock.release()
+        self._prober.forget()
+        return UplinkPut("applied")
+
+    # ── транзакция ──────────────────────────────────────────────────────────
+    def put(self, up: UplinkConf, fresh: bool = False, wait: int = 20) -> UplinkPut:
+        """Новый конфиг аплинка одной транзакцией — см. шапку. `fresh` — первый аплинк шлюза, подключённого
+        командой: интерфейса ещё нет — имя по умолчанию скрипта обвязки. `wait` — сколько служба хоста ждёт замка
+        обвязки (такт — 0)."""
+        iface = self._prober.uplink_if() or (FRESH_IF if fresh else "")
+        if not iface:
+            return UplinkPut("refused", why="uplink_unnamed")
+        if not self._rs.lock.acquire(blocking=False):
+            raise lk.busy(APPLYING)
+        try:
+            self._recover_locked()
+            return self._txn(up, iface, wait)
+        except Busy:
+            raise lk.busy(APPLYING) from None
+        finally:
+            self._rs.lock.release()
+
+    def _txn(self, up: UplinkConf, iface: str, wait: int) -> UplinkPut:
+        host = self._host
+        try:
+            conf = wgconf.to_lines(up.conf, "uplink")
+        except wgconf.WgConfError as e:
+            return UplinkPut("refused", why="conf_rejected", detail=sys_text(f"{e.why} {e.where}"))
+        try:
+            # прежние ключи признания — из юнита: не прочитались — отказ до любых изменений, а не «строк не было»
+            now = host.gw_env()
+        except HostRefused as e:
+            if later(e.refusal):
+                raise Busy() from None
+            return UplinkPut("refused", why=_code(e.refusal), detail=e.refusal.detail)
+        j = Journal(iface=iface, pub=str(now.gateway_pubkey) if now.gateway_pubkey else None,
+                    prev_pub=str(now.gateway_prev_pubkey) if now.gateway_prev_pubkey else None,
+                    at=str(self._clock.moment()))
+        self._store.journal_put(j)
+        keys = UplinkKeys(_key(up.pubkey), _key(up.prev_pubkey))
+        try:
+            begun = host.gw_uplink_begin(conf, iface, keys, max(0, min(20, int(wait))))
+        except HostRefused as e:
+            if later(e.refusal):                           # до службы хоста не дошло — ничего не тронуто
+                self._store.journal_drop()
+                raise Busy() from None
+            back = self.back(iface, j)
+            log.warning("gateway: начало транзакции аплинка оборвалось (%s) — откат: %s", e, back)
+            return self._failed(state_of(back), _code(e.refusal), e.refusal.detail)
+        if begun.end != "ok":
+            # отказ до установки — на диске ничего, но замок у службы хоста: итог (без копии — «unchanged») его
+            # отпускает
+            refused = begun.end == "refused" and begun.why in BEFORE_INSTALL
+            back = self.back(iface, j)
+            log.warning("gateway: конфиг аплинка с сервера не применился: %s", begun.why or begun.end)
+            state: UplinkState = "refused" if refused and back == "ok" else state_of(back)
+            return self._failed(state, str(begun.why or begun.end), sys_text(begun.text))
+        if begun.how == "installed" and not self._probe(iface):
+            back = self.back(iface, j)
+            return self._failed(state_of(back), "no_handshake", "")
+        # сначала журнал прочь, потом копию: сбой между ними оставит лишь копию прежнего (её уберёт следующая
+        # транзакция), а не откат ключей при новом конфиге
+        self._store.journal_drop()
+        self._commit(iface)
+        self._prober.forget()
+        return UplinkPut("applied")
+
+    def _commit(self, iface: str) -> None:
+        """Итог «принято»; «позже» (служба хоста перегружена, вызов оборвался) — повтор: журнала уже нет, такт итог
+        не дозовёт, а замок обвязки без итога остался бы у службы хоста до предельного срока."""
+        for left in range(COMMIT_TRIES - 1, -1, -1):
+            try:
+                got = self._host.gw_uplink_end(iface, True, None)
+            except HostRefused as e:
+                if _soon(e.refusal) and left:
+                    self._sleep(COMMIT_RETRY_S)
+                    continue
+                log.warning("gateway: копия прежнего аплинка не убрана: %s", e)
+                return
+            if got.end != "ok":
+                log.warning("gateway: копия прежнего аплинка не убрана: %s", got.why)
+            return
+
+    def _probe(self, iface: str) -> bool:
+        deadline = self._monotonic() + UPLINK_PROBE_S
+        while True:
+            hs, age = reads.handshake(self._host, iface, self._clock, FRESH_S)
+            if hs == "fresh" and age is not None:
+                return True
+            if self._monotonic() >= deadline:
+                return False
+            self._sleep(PROBE_POLL_S)
+
+    def _failed(self, state: UplinkState, why: str, detail: str) -> UplinkPut:
+        return UplinkPut(state, why=why[:32], detail=sys_text(detail), back_why=self._back_why[:32],
+                         back_detail=sys_text(self._back_detail))
+
+
+__all__ = ["BEFORE_INSTALL", "COMMIT_RETRY_S", "COMMIT_TRIES", "FRESH_IF", "UplinkTxn", "state_of"]

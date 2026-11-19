@@ -1,118 +1,154 @@
-"""ops.py — хост шлюза: линк, обвязка, путь к Telegram и GitHub, рестарты, метка выпуска.
+"""ops.py — исполнитель договора gw.host: операции `Api` над частями модуля.
 
-Тела — функциями по частям (`_link`, `_kernel`, `_marks`, `_reassert`, `_bundle`); здесь —
-исполнитель с прежними именами для прежнего слоя (ответы — прежние) и операция
-договора `repair` в его типах.
-
-Чтения и правки хоста — через фасад обвязки (служба хоста); процессов модуль
-не запускает, сам читает только файлы — `/proc/sys/net/ipv4/ip_forward`,
-метку выпуска и модуль по каталогам ядра. Каждая проба возвращает данные, а
-не бросает: панель обязана рисоваться и на полумёртвом шлюзе.
+Тела — по частям: обход и самолечение (`probe`), замок применения и перевыставление (`lock`), транзакции
+постановки (`txn`), перерезолв аплинка (`follow`), месячный счёт (`month`), метка выпуска и токен пометки
+(`issued`), факты такта (`facts`). Методов вне `Api` у исполнителя нет.
 """
 from __future__ import annotations
 
-from typing import Final
+from typing import Annotated, Final
 
-from awgbot.agent.gw.host import _bundle, _kernel, _link, _marks, _reassert
-from awgbot.agent.gw.host._ports import Check, Ports, Rec
-from awgbot.agent.gw.model import Repaired
+from awgbot.agent.gw.host._host import Host
+from awgbot.agent.gw.host.facts import Facts
+from awgbot.agent.gw.host.follow import Follower
+from awgbot.agent.gw.host.issued import Issued
+from awgbot.agent.gw.host.lock import Reasserter
+from awgbot.agent.gw.host.model import (NO_PEER, Applied, Env, Followed, Healed, Link, LinkPeer, Plumbing, Probe,
+                                        ReassertWhy, Reasserted, Recovered, Stale, Uplink, UplinkPut)
+from awgbot.agent.gw.host.month import Month
+from awgbot.agent.gw.host.probe import Prober, reads
+from awgbot.agent.gw.host.txn import envmap
+from awgbot.agent.gw.host.txn.envlink import EnvLink
+from awgbot.agent.gw.host.txn.switch import Switch
+from awgbot.agent.gw.host.txn.uplink import UplinkTxn
 from awgbot.agent.kernel.clock import Clock
+from awgbot.agent.kernel.host import HostRefused
+from awgbot.agent.wire.gwchan import wgconf
+from awgbot.agent.wire.gwchan.doc import EnvPut, LinkConf, UplinkConf
+from awgbot.common import srvaddr
+from awgbot.proto.errors import ApiError
+from awgbot.proto.types import Addr4, Bytes, Max, Min, Moment, Port, WgKey
 
-__all__ = ["Host", "Ports"]
+
+class GwHost:
+    def __init__(self, *, host: Host, clock: Clock, facts: Facts, prober: Prober, reasserter: Reasserter,
+                 envlink: EnvLink, uplink: UplinkTxn, switch: Switch, follower: Follower, issued: Issued,
+                 month: Month) -> None:
+        self._host: Final = host
+        self._clock: Final = clock
+        self._facts: Final = facts
+        self._prober: Final = prober
+        self._rs: Final = reasserter
+        self._envlink: Final = envlink
+        self._uplink: Final = uplink
+        self._switch: Final = switch
+        self._follower: Final = follower
+        self._issued: Final = issued
+        self._month: Final = month
+
+    # ── чтения последнего такта ─────────────────────────────────────────────
+    def link(self) -> Link:
+        return self._facts.seen().link
+
+    def uplink(self) -> Uplink:
+        return self._facts.seen().uplink
+
+    def plumbing(self) -> Plumbing:
+        return self._facts.seen().plumbing
+
+    def issued(self) -> Moment | None:
+        return self._issued.issued()
+
+    # ── чтения живьём ───────────────────────────────────────────────────────
+    def probe(self) -> Probe:
+        return self._prober.probe()
+
+    def env(self) -> Env:
+        return envmap.model_env(self._host.gw_env())
+
+    def link_conf(self) -> LinkConf | None:
+        conf = self._host.gw_link_get("link")
+        return None if conf is None else LinkConf(conf=wgconf.from_lines(conf))
+
+    def uplink_conf(self) -> UplinkConf | None:
+        conf = self._host.gw_link_get("uplink")
+        if conf is None:
+            return None
+        env = self._host.gw_env()
+        # PostUp/PostDown политики дописывает скрипт обвязки: в присланном сервером конфиге их нет
+        text = wgconf.render(wgconf.drop_keys(wgconf.parse(wgconf.from_lines(conf)), ("PostUp", "PostDown")),
+                             "uplink", conf.stamp)
+        return UplinkConf(conf=text, pubkey=str(env.gateway_pubkey or ""), prev_pubkey=str(env.gateway_prev_pubkey or ""))
+
+    def link_peer(self) -> LinkPeer | None:
+        try:
+            peers = self._host.show(self._prober.link_if())
+        except HostRefused:
+            return None
+        if len(peers) != 1:
+            return None
+        p = peers[0]
+        host, port = srvaddr.split(p.endpoint)
+        addr = srvaddr.unicast(host)
+        return LinkPeer(pub=WgKey(str(p.pub)), addr=Addr4(addr) if addr else None,
+                        port=Port(port) if addr and port else None,
+                        handshake=reads.moment_of(self._clock, p.handshake) if p.handshake else None)
+
+    def claim(self) -> Annotated[str, Max(1024)] | None:
+        return self._issued.claim()
+
+    # ── такт монитора ───────────────────────────────────────────────────────
+    def observed(self, probe: Probe) -> Link:
+        return self._facts.observed(probe)
+
+    def heal(self, stale: Stale) -> Healed:
+        return self._prober.heal(stale)
+
+    # ── транзакции постановки ───────────────────────────────────────────────
+    def reassert(self, why: ReassertWhy, throttled: bool = False) -> Reasserted:
+        return self._rs.reassert(why, throttled)
+
+    def apply(self, env: EnvPut, link: LinkConf | None) -> Applied:
+        return self._envlink.apply(env, link)
+
+    def uplink_put(self, up: UplinkConf, fresh: bool = False,
+                   wait: Annotated[int, Min(0), Max(20)] = 20) -> UplinkPut:
+        return self._uplink.put(up, fresh, wait)
+
+    def uplink_keys_put(self, up: UplinkConf) -> UplinkPut:
+        return self._uplink.keys_put(up)
+
+    def uplink_recover(self) -> Recovered | None:
+        return self._uplink.recover()
+
+    def link_switch(self, conf: LinkConf, joining: bool = False) -> Applied:
+        return self._switch.link_switch(conf, joining)
+
+    def link_peer_put(self, addr: Addr4, port: Port) -> bool:
+        link_if = self._prober.link_if()
+        peers = self._host.show(link_if)               # не ответила служба хоста — отказ общей формы
+        if len(peers) != 1:
+            raise ApiError("failed", {"why": NO_PEER})
+        try:
+            self._host.peer_endpoint_live(link_if, str(peers[0].pub), f"{addr}:{int(port)}")
+        except HostRefused:
+            return False
+        return True
+
+    def uplink_follow(self, name: Annotated[str, Max(253)] = "", expect: Addr4 | None = None) -> Followed:
+        return self._follower.follow(name, expect)
+
+    def quarantine_put(self, conf: LinkConf, channel_port: Port | None) -> Applied:
+        return self._switch.quarantine_put(conf, channel_port)
+
+    def install(self, channel_port: Port | None, env: EnvPut) -> Applied:
+        return self._switch.install(channel_port, env)
+
+    def issued_raise(self, at: Moment) -> None:
+        self._issued.raise_(at)
+
+    def month_merge(self, month: Annotated[str, Max(7)], rx: Bytes, tx: Bytes) -> bool:
+        return self._month.merge(str(month), int(rx), int(tx))
 
 
-class Host:
-    def __init__(self, *, clock: Clock, ports: Ports) -> None:
-        self.clock: Final = clock
-        self.p: Final = ports
-
-    # ── линк и обвязка ──────────────────────────────────────────────────────
-    def link_status(self) -> tuple[bool, float | None, int, int]:
-        return _link.link_status(self)
-
-    def plumbing_checks(self) -> list[Check]:
-        return _link.plumbing_checks(self)
-
-    def router_masq_check(self, info: Rec | None, route: Rec) -> Check | None:
-        return _link.router_masq_check(self, info, route)
-
-    def router_masq_stale_now(self) -> bool:
-        return _link.router_masq_stale_now(self)
-
-    def unit_enabled(self) -> bool:
-        return _link.unit_enabled(self)
-
-    def uplink_policy_heal(self) -> list[str]:
-        return _link.uplink_policy_heal(self)
-
-    def kernel_coverage(self, modules_root: str = "/lib/modules",
-                        running: str | None = None) -> tuple[list[str], int]:
-        return _kernel.kernel_coverage(self, modules_root, running)
-
-    def versions(self) -> tuple[str, str]:
-        return _kernel.versions(self)
-
-    # ── путь к Telegram и GitHub, подсети соседей ───────────────────────────
-    def tg_mark_missing(self, info: Rec | None = None) -> list[str]:
-        return _marks.tg_mark_missing(self, info)
-
-    def gh_route_check(self, info: Rec | None) -> Check:
-        return _marks.gh_route_check(self, info)
-
-    def peer_nets_missing(self, info: Rec | None) -> list[str] | None:
-        return _marks.peer_nets_missing(self, info)
-
-    def peer_nets_check(self, info: Rec | None) -> Check | None:
-        return _marks.peer_nets_check(self, info)
-
-    def tg_mark_ensure(self, missing: list[str] | None = None) -> int:
-        return _marks.tg_mark_ensure(self, missing)
-
-    # ── рестарты ────────────────────────────────────────────────────────────
-    def reassert_guarded(self, why: str) -> tuple[bool, str]:
-        return _reassert.reassert_guarded(self, why)
-
-    def reassert_due(self) -> bool:
-        return _reassert.reassert_due(self)
-
-    def reassert_throttled(self, why: str) -> bool:
-        return _reassert.reassert_throttled(self, why)
-
-    def restart_link(self) -> tuple[bool, str]:
-        return _reassert.restart_link(self)
-
-    def restart_awg(self) -> tuple[bool, str]:
-        """То же, что restart_link, — общее имя для раздела «🔧 Сервис» обеих ролей."""
-        return self.p.hooks.restart_link()
-
-    def reassert(self) -> tuple[bool, str]:
-        """Полный реассерт: рестарт юнита шлюза — тот зовёт gw-скрипт, который
-        идемпотентно переставляет правила и переподнимает линк. Под общим
-        замком применения: параллельно с документом конфигурации не дёргаем."""
-        return self.p.hooks.reassert_guarded("кнопка «Восстановить»")
-
-    def unit_settled(self, limit: float) -> str:
-        return _reassert.unit_settled(self, limit)
-
-    # ── метка выпуска и пометка ─────────────────────────────────────────────
-    def bundle_issued_applied(self) -> int:
-        return _bundle.bundle_issued_applied(self)
-
-    def bundle_issued_raise(self, ts: int) -> None:
-        _bundle.bundle_issued_raise(self, ts)
-
-    def gateway_claim_if_needed(self) -> str | None:
-        return _bundle.gateway_claim_if_needed(self)
-
-    def gateway_claim_message(self, pubkey: str) -> str:
-        """Подписанный ключом линка токен «я шлюз с таким аплинком» — с
-        возможностями канала агента (контракт канала)."""
-        return self.p.keys.claim(pubkey)
-
-    def gateway_mark_status(self) -> str:
-        return _bundle.gateway_mark_status(self)
-
-    # ── договор ─────────────────────────────────────────────────────────────
-    def repair(self) -> Repaired:
-        ok, why = self.reassert()
-        return Repaired(ok=bool(ok), why="" if ok else str(why)[:500])
+__all__ = ["GwHost"]

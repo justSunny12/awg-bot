@@ -1,0 +1,160 @@
+"""probe — живой обход обвязки шлюза и самолечение после такта.
+
+Обход читает хост по одному разу на факт (юнит, итог прогона, строки юнита, таблица, цепочка FORWARD, маршрут по
+умолчанию, линк, аплинк) и ничего не сохраняет: факты такта запоминает `observed` по просьбе монитора. Таблицу
+обход отдаёт в `Probe` дальше (SSH-доступ, VPN-транзит) — второго чтения нет.
+
+Автозапуск юнита помнится процессом: служба хоста не ответила — прежний ответ (отказ в память не кладётся),
+без прежнего — «не узнать».
+"""
+from __future__ import annotations
+
+import logging
+from typing import Callable, Final, Literal
+
+from awgbot.agent.gw.host._host import Host
+from awgbot.agent.gw.host.lock import Reasserter
+from awgbot.agent.gw.host.model import HANDSHAKE_MAX_AGE, Healed, Probe, ReassertWhy, Stale
+from awgbot.agent.gw.host.month import Month
+from awgbot.agent.gw.host.probe import checks, marks, reads
+from awgbot.agent.gw.host.store import Store
+from awgbot.agent.gw.mon.model import Check
+from awgbot.agent.kernel.clock import Clock
+from awgbot.agent.kernel.conf import Conf
+from awgbot.agent.kernel.host import HostRefused
+from awgbot.core.fw.model import Forward
+from awgbot.core.route.model import DefaultRoute
+from awgbot.proto.errors import ApiError
+
+log = logging.getLogger("awgbot.gateway")
+
+
+class Prober:
+    def __init__(self, *, host: Host, store: Store, month: Month, conf: Conf, clock: Clock,
+                 reasserter: Reasserter, monotonic: Callable[[], float]) -> None:
+        self._host: Final = host
+        self._store: Final = store
+        self._month: Final = month
+        self._conf: Final = conf
+        self._clock: Final = clock
+        self._rs: Final = reasserter
+        self._monotonic: Final = monotonic
+        self._enabled: bool | None = None          # последний прочитанный автозапуск юнита обвязки
+
+    def forget(self) -> None:
+        """Обвязку переставили (транзакция зафиксирована): автозапуск перечитается живьём."""
+        self._enabled = None
+
+    def max_age(self) -> int:
+        return int(self._conf.get(HANDSHAKE_MAX_AGE))
+
+    def _forward(self) -> Forward | None:
+        try:
+            return self._host.gw_forward()
+        except HostRefused:
+            return None
+
+    def _route(self) -> DefaultRoute | None:
+        try:
+            return self._host.default_route()
+        except HostRefused:
+            return None
+
+    def link_if(self) -> str:
+        return reads.link_if(reads.env(self._host))
+
+    def uplink_if(self) -> str:
+        env = reads.env(self._host)
+        return reads.uplink_if(self._host, reads.state(self._host), reads.link_if(env))
+
+    # ── обход ───────────────────────────────────────────────────────────────
+    def probe(self) -> Probe:
+        host = self._host
+        st, env = reads.state(host), reads.env(host)
+        link_if = reads.link_if(env)
+        unit = reads.unit(host)
+        if unit is not None:
+            self._enabled = reads.enabled_of(unit)
+        tab, unread = reads.table(host)
+        route = self._route()
+        link = reads.link(host, link_if, self._clock, self.max_age(), self._month.current())
+        up = reads.uplink(host, reads.uplink_if(host, st, link_if), self._clock)
+        out: list[Check] = []
+        g = checks.guard(tab, unread)
+        if g is not None:
+            out.append(g)
+        if tab is not None:
+            out += [checks.isolation(tab, env), checks.chains(tab), checks.forward_policy(self._forward(), link_if)]
+        out.append(checks.autostart(self._enabled))
+        out += checks.uplink_checks(up, tab)
+        client, client_stale = checks.client_masq(tab, route, up, link_if)
+        if client is not None:
+            out.append(client)
+        router, router_stale = marks.router_check(tab, st, env, route)
+        if router is not None:
+            out.append(router)
+        out += [marks.tg_check(tab, unread), marks.gh_check(tab, unread)]
+        peer = marks.peer_nets_check(tab, unread, env)
+        if peer is not None:
+            out.append(peer)
+        out.append(checks.link_check(link))
+        stale = Stale(tg_missing=() if unread else marks.tg_missing(tab), client_masq=client_stale,
+                      router_masq=router_stale)
+        return Probe(link=link, uplink=up, table=tab,
+                     plumbing=reads.plumbing(st, reads.unit_state(unit), self._enabled), checks=tuple(out),
+                     stale=stale)
+
+    # ── самолечение ─────────────────────────────────────────────────────────
+    def heal(self, stale: Stale) -> Healed:
+        """Политика аплинка — каждый такт (служба хоста ставит только недостающее); остальное — перевыставлением
+        не чаще `REASSERT_GAP_S`, общим окном: вылеченное одним поводом второй уже не перевыставит."""
+        done: list[ReassertWhy] = []
+        if stale.tg_missing and self._throttled("tg_ranges"):
+            done.append("tg_ranges")
+        policy = self._policy()
+        if stale.client_masq and self._throttled("client_masq"):
+            done.append("client_masq")
+        # перепроверка — чтения nft и ip: только когда перевыставление вообще не под троттлингом
+        if stale.router_masq and self._rs.due() and self._router_stale_now() and self._throttled("router_masq"):
+            done.append("router_masq")
+        return Healed(policy=policy, reasserted=tuple(done))
+
+    def _policy(self) -> tuple[Literal["rule", "route"], ...]:
+        seen = self._store.seen()
+        iface = str(seen.uplink.iface) if seen is not None and seen.uplink.iface else self.uplink_if()
+        if not iface:
+            return ()
+        try:
+            got = self._host.gw_policy_put(reads.UPLINK_TABLE, reads.TG_MARK, iface)
+        except HostRefused as e:
+            log.warning("gateway: политика аплинка не перевыставлена: %s", e)
+            return ()
+        parts: tuple[tuple[Literal["rule", "route"], bool], ...] = (("rule", got.rule), ("route", got.route))
+        fixed = tuple(n for n, v in parts if v)
+        if fixed:
+            log.warning("gateway: политика аплинка перевыставлена: %s", ", ".join(fixed))
+        return fixed
+
+    def _throttled(self, why: ReassertWhy) -> bool:
+        try:
+            return self._rs.reassert(why, throttled=True).state == "done"
+        except ApiError:                              # идёт применение или юнит запускается — следующим тактом
+            return False
+
+    def _router_stale_now(self) -> bool:
+        """Перепроверка маскарада к роутеру перед перевыставлением — на свежем состоянии: флаг ставился по обходу
+        начала такта, а прогон обвязки (после обновления, применения документа) мог закончиться посреди такта и
+        уже всё поправить. Прогон идёт сейчас (юнит в `activating`) или хост не ответил — не перевыставляем: итог
+        увидит следующий такт."""
+        if self._rs.unit_active() == "activating":
+            return False
+        tab, unread = reads.table(self._host)
+        route = self._route()
+        if unread or route is None:
+            log.warning("gateway: перепроверка маскарада к роутеру не удалась")
+            return False
+        _check, stale = marks.router_check(tab, reads.state(self._host), reads.env(self._host), route)
+        return stale
+
+
+__all__ = ["Prober"]
