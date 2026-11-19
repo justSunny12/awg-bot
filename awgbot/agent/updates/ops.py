@@ -153,6 +153,10 @@ class Updates:
             return JoinRelease(version=plain(want.tag), kit=False)
         return JoinRelease(version=plain(own_release.VERSION), kit=not plan.release(self._c))
 
+    def _in_flight(self) -> bool:
+        """Команда обновления какому-либо шлюзу ещё в пути — шаг хода или команда вне хода (догон, следование)."""
+        return plan.in_flight(self._c)
+
     def _opened(self, slot: SlotId, version: str) -> Sequence[tuple[Kind, Mapping[str, Json]]]:
         if not self._c.fleet:
             return ()

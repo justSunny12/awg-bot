@@ -15,7 +15,7 @@ from typing import Optional
 
 from awgbot.agent.updates import store as st
 from awgbot.agent.updates._ctx import Ctx
-from awgbot.agent.updates._fleet.common import ACTIVE_RUN, Rec
+from awgbot.agent.updates._fleet.common import ACTIVE_RUN, IN_FLIGHT, Rec
 from awgbot.agent.updates._self import cache
 from awgbot.agent.updates.github import pick as pk
 from awgbot.agent.updates.github.release import Release, parse_version, tag_of
@@ -146,6 +146,11 @@ def progress(c: Ctx, run: Rec) -> tuple[int, int]:
 
 def running(c: Ctx) -> bool:
     return c.store.get_dict(st.RUN).get("state") in ACTIVE_RUN
+
+
+def in_flight(c: Ctx) -> bool:
+    """Шаг какого-либо шлюза ещё не закончен: команда поставлена, ушла или принята — в ходе набора или вне его."""
+    return any(c.store.gw(slot).get("state") in IN_FLIGHT for slot in c.store.gw_slots())
 
 
 def links_busy(c: Ctx) -> bool:

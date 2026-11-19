@@ -7,6 +7,8 @@ I1 сервер говорит на каждом такте или при каж
 """
 from __future__ import annotations
 
+import pytest
+
 from .._make import link_name
 from ..join._make import I1_LINE, Session, link_steps
 
@@ -104,3 +106,20 @@ def test_no_i1_delivery_while_the_host_installs(make):
     w.trail.clear()
     _days_of_ticks(w)
     assert [a for a in w.trail.of("link.slot_rekey") if a["step"] == "stage"] == [], "довоз I1 посреди установки"
+
+
+@pytest.mark.parametrize("port", ["running", "in_flight"])
+def test_no_i1_delivery_while_updates_are_under_way(make, port):
+    """Как в 4.2.0: довоз I1 не начинается ни при идущем наборе, ни пока команда обновления шлюзу вне хода ещё в
+    пути — смена ключей посреди установки шлюза сожгла бы попытку; занятость ушла — довоз начат."""
+    w = make(server_i1=I1_LINE)
+    gw = w.slot(1)
+    w.live(1)
+    Session(w, gw, 1).send(gw.hello())
+    w.up.set(f"releases.{port}", True)
+    w.trail.clear()
+    _days_of_ticks(w)
+    assert [a for a in w.trail.of("link.slot_rekey") if a["step"] == "stage"] == [], f"довоз I1 при {port}"
+    w.up.set(f"releases.{port}", False)
+    _days_of_ticks(w, days=1)
+    assert [a for a in w.trail.of("link.slot_rekey") if a["step"] == "stage"], "занятость ушла, а довоза нет"

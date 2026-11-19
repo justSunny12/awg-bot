@@ -335,6 +335,28 @@ def test_the_releases_port_tells_a_running_fleet(make):
     assert port.running() is True, "смена ключей и подключение не ждут идущего набора"
 
 
+def test_the_releases_port_tells_a_command_in_flight_outside_a_run(make):
+    """Команда шлюзу вне хода (следование) в пути — `in_flight`, хода при этом нет; шлюз ответил итогом — не в пути."""
+    u = _behind(make)
+    port = releases_port(u.st)
+    assert port.in_flight() is False
+    u.st.tick("updates.fleet")
+    sent = u.p.fleet.words("upd")
+    assert len(sent) == 1
+    assert (port.running(), port.in_flight()) == (False, True), "команда вне хода в пути, а порт её не видит"
+    upd_ack(u.st, 1, sent[0][1], "done", version=VERSION)
+    u.st.tick("updates.fleet")
+    assert port.in_flight() is False
+
+
+def test_the_releases_port_tells_a_step_of_the_run_in_flight(make):
+    u = _fleet(make, Gw(1))
+    port = releases_port(u.st)
+    _start(u)
+    u.st.tick("updates.fleet")
+    assert u.p.fleet.words("upd") and port.in_flight() is True
+
+
 def test_the_releases_port_names_the_release_for_a_joining_gateway(make):
     u = make()
     port = releases_port(u.st)

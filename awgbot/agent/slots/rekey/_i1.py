@@ -78,9 +78,11 @@ def _failed(ctx: Ctx, row: SlotRow, p: dict[str, Json], why: str) -> None:
 
 
 def _blocked(ctx: Ctx) -> bool:
-    """Переход на I1 не начинать: идёт набор обновлений, сопряжение или установка (не узнать — тоже)."""
+    """Переход на I1 не начинать: идёт набор обновлений, команда обновления шлюзу вне хода ещё в пути, идёт
+    сопряжение или установка (не узнать — тоже)."""
     try:
-        if ctx.releases.get().running():
+        releases = ctx.releases.get()
+        if releases.running() or releases.in_flight():
             return True
     except ApiError:
         return True

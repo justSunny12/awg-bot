@@ -119,14 +119,14 @@ class Upper:
         self.trail = trail
         self.values: dict[str, Any] = {
             "traffic.active": None, "traffic.release": None, "policy.put": None, "filter.refresh": None,
-            "filter.enabled": True, "releases.running": False,
+            "filter.enabled": True, "releases.running": False, "releases.in_flight": False,
             "releases.for_join": m.JoinRelease(version=VERSION, kit=False), "sections.of": {},
             "foreign_hello.take": False, "foreign_update.can": True, "foreign_update.start": None}
         self.errors: dict[str, BaseException] = {}
         self.traffic = self._port(slots_api.Traffic, "traffic", ("active", "release"))
         self.policy = self._port(slots_api.Policy, "policy", ("put",))
         self.filter = self._port(slots_api.Filter, "filter", ("refresh", "enabled"))
-        self.releases = self._port(slots_api.Releases, "releases", ("running", "for_join"))
+        self.releases = self._port(slots_api.Releases, "releases", ("running", "in_flight", "for_join"))
         self.sections = self._port(slots_api.Sections, "sections", ("of",))
         families = ("upd", "quorum", "restore") + (("u42",) if foreign else ())
         self.riders = tuple(RiderStub(f, trail) for f in families)
