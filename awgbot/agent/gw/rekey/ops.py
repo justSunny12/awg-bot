@@ -9,7 +9,8 @@ from awgbot.agent.gw.rekey.model import Auto, Phase, Rekey
 from awgbot.agent.gw.rekey.store import Rec
 from awgbot.proto.types import Moment
 
-PHASES: Final[tuple[Phase, ...]] = ("asked", "ready", "switched", "back", "declined")
+PHASES: Final[tuple[Phase, ...]] = ("asked", "ready", "switched", "back", "declined", "fixed")
+BUSY: Final = ("ready", "switched", "back")      # обновляться нельзя: `link_go` может прийти посреди установки
 AUTOS: Final[tuple[Auto, ...]] = ("", "i1", "join")
 
 
@@ -29,10 +30,10 @@ class GwRekey:
         return view(self._ctx.store.rec())
 
     def busy(self) -> bool:
-        return self._ctx.store.rec().get("phase") in ("switched", "back")
+        return self._ctx.store.rec().get("phase") in BUSY
 
     def step(self) -> None:
         search.step(self._ctx)
 
 
-__all__ = ["AUTOS", "GwRekey", "PHASES", "view"]
+__all__ = ["AUTOS", "BUSY", "GwRekey", "PHASES", "view"]

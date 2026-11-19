@@ -14,24 +14,27 @@
   описателем из ящика `join_ok`; `wire.gwchan.jointoken`, `wire.sas`, `wire.gwchan.check.check_join_box`;
 - событий на шлюзе нет.
 
-Догадки (на стыке правится только этот файл):
-1. Сборка — `build(base, *, gwhost, channel, rekey, identity, hostname) -> Built[Api]`: `gwhost` — `gw.host.api.Api`,
-   `channel` — `gw.channel.api.Api`, `rekey` — `gw.rekey.api.Api`, `identity` — `identity.api.Api`, `hostname` — шов
-   имени машины (`() -> str`, поле `hello.host`).
+Сборка — по докстроке `gw/join/build.py`:
+1. `build(base, *, host, rekey, channel, identity, fresh, hostname) -> Built[Api]`: `host` — `gw.host.api.Api`,
+   `channel` — `gw.channel.api.Api`, `rekey` — `gw.rekey.api.Api`, `identity` — `identity.api.Api`, `fresh` — «база от
+   установщика» (`() -> bool`; стенд — `Scene.fresh`, по умолчанию свежая), `hostname` — шов имени машины
+   (`() -> str`, поле `hello.host`).
 2. Исполнения портов — `gw/join/serves.py::Part(join_api)` и `serves.JoinSide(join_api)`.
 3. Конфиг линка на ключах токена: `[Interface] PrivateKey` — закрытый ключ шлюзовой стороны токена (base64),
    `Address` — адрес шлюза в /30 токена, `[Peer] PublicKey` — ключ стороны сервера, `Endpoint` — хост и порт линка
    токена (`jointoken.cidr`).
 4. Ответы серверу (`join_done`, `installed`, `claim`) уходят `channel.send` или `channel.queue` — тест принимает оба.
-5. «Переход ключей сопряжения закреплён» модуль узнаёт так: порт `JoinSide.open` уже отдал конфиг этой записи, а
-   `gw.rekey.state()` больше не говорит о переходе (`None`); до этого полная обвязка не ставится.
-6. `install` ответил `retry{still_applying}` или `busy{applying}` — следующий вызов не раньше `INSTALL_WAIT_S`
-   (`gw.host.model`) от прошлого; такт сам просит планировщик разбудить его позже (тест двигает часы и зовёт такт).
+5. «Переход ключей сопряжения закреплён» модуль узнаёт по `gw.rekey.state()`: фаза `fixed`, `auto = join`, момент
+   фиксации (`since`) не раньше подтверждения кода; живой конфиг линка (`gw.host.link_conf()`, сцена — `Scene.live`,
+   по умолчанию постоянные ключи `LINK_CONF`) — уже не на ключах токена. До этого полная обвязка не ставится.
+6. `install` ответил `retry{still_applying}`, `busy{applying}` или служба хоста временно отказала — следующий вызов
+   не раньше `join.model.INSTALL_RETRY_S` от прошлого; такт сам просит планировщик разбудить его позже (тест двигает
+   часы и зовёт такт).
 7. Другая линия сервера в сессии сопряжения (`need_release`) — модуль видит её в `gw.channel.state().need` (канал
    словá другой линии частям не отдаёт): `progress().why == "version"`, `need` — выпуск из `State.need`. Отказ
    `begin` `failed{why: version}` — выпуск токена ниже своей линии (`proto.release.LINE`).
-8. Отметка первого запуска — шаг старта модуля на свежей базе стенда (её создаёт установщик); повторный старт над той
-   же базой (перезапуск) отметку не двигает; подключение командой отмечает «установлен» отправленным (итог сопряжения
+8. Отметка первого запуска — шаг старта модуля при `fresh()` истинном; повторный старт над той же базой
+   (перезапуск) отметку не двигает; подключение командой отмечает «установлен» отправленным (итог сопряжения
    серверу — `join_done`, второго «установлен» нет).
 9. Пометка устройства: каждое открытие обычной сессии (`Part.opened`) спрашивает `gw.host.claim()`; токен есть —
    слово `claim{token}`.
@@ -166,11 +169,13 @@ class Scene:
         self.rk_busy = False
         self.rk_state: Rekey | None = None
         self.holds: list[bool] = []
-        self.host_fake = _fake(gw_host_api.Api, "gw.host.Api")
-        g = self.host_fake
+        self.live: str | None = LINK_CONF              # живой конфиг линка (`link_conf`); None — конфига нет
+        self.fresh = True                              # база от установщика (`fresh` сборки)
+        g = self.gwhost = _fake(gw_host_api.Api, "gw.host.Api")
         g.answer_with("quarantine_put", self._quarantine)
+        g.answer_with("install", self._install)
+        g.answer_with("link_conf", lambda: None if self.live is None else LinkConf(conf=self.live))
         g.answer_with("claim", lambda: self.claim)
-        self.gwhost = HostSeat(g, self._install)
         self.channel = _fake(channel_api.Api, "gw.channel.Api")
         c = self.channel
         c.answer_with("state", lambda: State(online=self.online, since=None, joining=self.joining, need=self.need,
@@ -221,29 +226,6 @@ def _fake(proto: type, name: str) -> Any:
     return fake(proto, name)
 
 
-class HostSeat:
-    """Договор `gw.host` глазами модуля: всё — подставной `fake`, кроме `install`. Обвязка `fake` не пропускает
-    аргумент `env: EnvPut` (`Mapping` с ключами-`Literal` кодек провода не передаёт, деревом JSON он тоже не назван —
-    `SchemaError` на месте вызова), поэтому `install` сверяется здесь подписью договора и записывается сценой."""
-
-    def __init__(self, script: Any, install: Callable[..., Applied]) -> None:
-        self._script = script
-        self._install = install
-
-    def install(self, *args: Any, **kwargs: Any) -> Applied:
-        import inspect
-        bound = inspect.signature(gw_host_api.Api.install).bind(None, *args, **kwargs)
-        bound.apply_defaults()
-        named = dict(bound.arguments)
-        named.pop("self", None)
-        env = named["env"]
-        assert isinstance(env, Mapping) and all(isinstance(v, str) for v in env.values()), f"env не по договору: {env!r}"
-        return self._install(named["channel_port"], env)
-
-    def __getattr__(self, op: str) -> Any:
-        return getattr(self._script, op)
-
-
 class Proc:
     """Процесс агента над базой стенда: модуль, его часть канала и исполнение порта `JoinSide`."""
 
@@ -273,8 +255,8 @@ class Proc:
 
 
 def _deps(scene: Scene) -> dict[str, Any]:
-    return {"gwhost": scene.gwhost, "channel": scene.channel, "rekey": scene.rekey, "identity": scene.identity,
-            "hostname": scene.hostname}
+    return {"host": scene.gwhost, "channel": scene.channel, "rekey": scene.rekey, "identity": scene.identity,
+            "fresh": lambda: scene.fresh, "hostname": scene.hostname}
 
 
 def join_stand(tmp_path: str | Path, scene: Scene | None = None, *,
@@ -309,11 +291,17 @@ def accepted(st: Stand, scene: Scene, p: Proc) -> ServerSide:
     return srv
 
 
-def linked(st: Stand, scene: Scene, p: Proc) -> ServerSide:
-    """Переход ключей сопряжения закреплён (`gw.rekey` больше не говорит о нём), полная обвязка встала."""
+def fixed(st: Stand, scene: Scene, p: Proc) -> ServerSide:
+    """Код подтверждён, переход ключей сопряжения закреплён на постоянных ключах (`gw.rekey` в фазе `fixed`)."""
     srv = accepted(st, scene, p)
-    scene.rk_state = None
+    scene.rk_state = Rekey(phase="fixed", key_print="ab12 cd34", auto="join", since=st.clock.moment())
     scene.rk_busy = False
+    return srv
+
+
+def linked(st: Stand, scene: Scene, p: Proc) -> ServerSide:
+    """Переход ключей сопряжения закреплён (`fixed`), коммит `gw.rekey` разбудил такт — полная обвязка встала."""
+    srv = fixed(st, scene, p)
     st.commit_of("gw.rekey")
     st.sched.run_woken()
     assert p.api.phase() == "linked", f"сопряжение не дошло до полной обвязки: {p.api.phase()}"
@@ -322,5 +310,5 @@ def linked(st: Stand, scene: Scene, p: Proc) -> ServerSide:
 
 __all__ = ["ADMIN_HANDLE", "ADMIN_SUBJECT", "BOX", "CHANNEL_PORT", "FINISH", "GW_ADDR", "GW_PRIV", "HOSTNAME", "JID",
            "JID2", "LINK_CONF", "LINK_PORT", "NAME", "Proc", "SERVER", "SERVER_HOST", "SLOT", "Scene", "ServerSide",
-           "VPS_PUB", "accepted", "b64", "claim_token", "command", "join_stand", "linked", "moment_of", "paired", "restart",
-           "server_word", "token", "unix"]
+           "VPS_PUB", "accepted", "b64", "claim_token", "command", "fixed", "join_stand", "linked", "moment_of",
+           "paired", "restart", "server_word", "token", "unix"]

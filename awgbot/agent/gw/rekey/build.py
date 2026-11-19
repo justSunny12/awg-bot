@@ -1,7 +1,8 @@
 """build.py — сборка модуля gw.rekey: смена ключей линка по приглашению сервера (только шлюз).
 
     rekey_join: Bind[gw_rekey_api.JoinSide] = Bind("gw.rekey.join")
-    rekey = gw_rekey_build.build(base, host=gw_host.api, ask=gw_ask.api, channel=gw_channel.api, join=rekey_join)
+    rekey = gw_rekey_build.build(base, host=gw_host.api, ask=gw_ask.api, channel=gw_channel.api, join=rekey_join,
+                                 max_age=<порог «линк жив» обвязки, с: () -> int>)
     …
     rekey_join.put(gw_join_serves.JoinSide(join.api))
     gw_askers — (gw_rekey_serves.Asker(rekey.api), …); gw_parts — (…, gw_rekey_serves.Part(rekey.api), …)
@@ -10,17 +11,20 @@
 - `host` — договор `gw.host`: `link_conf()` (стоящий конфиг линка с ключами: проверка приглашения, конфиг перехода,
   «какой конфиг живой» — по закрытому ключу), `link_switch(conf, joining)` (постановка конфига перехода и возврат
   прежнего; `joining` — переход после кода сопряжения, `auto = join`; отказ `busy` и временный отказ службы хоста —
-  шаг повторяет такт), `link()` (факты последнего такта обвязки: `alive`, `handshake`, `at` — признак «линк мёртв»
-  поиска), `issued_raise(at)` (после фиксации на новых ключах);
+  шаг повторяет такт), `link_peer()` (пир линка у ядра сейчас: момент рукопожатия — замер поиска; `None` — не
+  узнать, замера нет), `issued_raise(at)` (после фиксации на новых ключах);
 - `ask` — договор `gw.ask`: `asked("link")` — вопрос повис (в транзакции записи перехода), `closed("link", how)` —
   `answered` (ответ человека), `server` (отозван сервером или сменён без вопроса), `expired` (срок вышел);
 - `channel` — договор `gw.channel`: `send("link_ack" | "link_done", …)` (сессии нет — не уходит: сервер повторит
-  приглашение тем же номером), `queue_drop()` (ключи подключения командой: ответы прошлому серверу — прочь),
-  `server().carries` (поле вопроса), `hold(True)` и сразу `hold(False)` — после переключения сессия на прежних
-  ключах закрывается, новая попытка идёт сразу;
+  приглашение тем же номером), `server().carries` (поле вопроса), `reconnect()` — после переключения сессия на
+  прежних ключах закрывается, новая попытка идёт сразу (остановку подключений не трогает); очередь ответов модуль
+  не трогает;
 - `join` — место порта `api.JoinSide` (исполняет `gw/join/serves.py`): `open(box)` — конфиг новых ключей из ящика
   `link_next.box` сессии сопряжения; не поставлен или вернул `None` — отказ `link_ack declined{why: conf}`. Берётся
-  при каждом приглашении, не при сборке.
+  при каждом приглашении, не при сборке;
+- `max_age` — порог «линк жив» в секундах (рукопожатие не старше; читается на каждом замере): тот же, что у
+  монитора, — настройка обвязки `gw.host` `app.gateway.handshake_max_age`; её значение сборка роли отдаёт
+  вызовом (настройки чужого модуля модуль не читает).
 Из `base`: ядро (ключи `st_gw_rekey`: `state`, `next`, `prev`), часы (сроки записи перехода — секунды эпохи по часам
 ядра: переживают перезапуск; моменты `since`, метка выпуска), выпуск событий `events.EMITS`.
 
@@ -32,22 +36,26 @@
 Порядок и правила, на которые опираются тесты:
 - `link_next` с тем же номером: ждёт ответа — `asked`, согласие дано или переключение — `ready`, после отказа —
   `declined` без вопроса; другая смена посреди переключения или поиска — `declined{busy}`, кроме `auto = join`
-  (вытесняет и снимает очередь ответов); проверка не прошла — `declined{conf, k}`; стоящий конфиг не прочитан
-  (служба хоста не ответила) — ответа нет, сервер повторит;
+  (вытесняет); проверка не прошла — `declined{conf, k}`; стоящий конфиг не прочитан (служба хоста не ответила) —
+  ответа нет, сервер повторит;
 - с вопросом: запись `asked` и `ask.asked("link")` одной транзакцией, затем `link_ack asked`; прежнее приглашение,
   которое человек видел, — событие «заменено»;
 - `link_go`: фаза `switched` (с `pending`) записывается ДО `link_switch`; встал — `pending` снят, отсчёт `SWITCH_S`
   от конца постановки, переподключение; скрипт отказал — метка отказа, `link_ack declined{link_down | conf}`, событие
   «не поднялись» (с вопросом); занято — постановку повторяет такт, не встал за `SWITCH_S` — `declined{busy}`;
 - такт: нет ответа сервера `SWITCH_S` — прежний конфиг и поиск (событие «не поднялись» — одно, при возврате);
-  живой конфиг ни прежний, ни новый — переход снят молча;
-- первое слово сервера в новой обычной сессии (`Part.opened`): живой конфиг новый — снять переход, событие «на новых
-  ключах» (с вопросом), `issued_raise`, `link_done{ok, keys: new}`; прежний — снять, `link_done{ok: false, keys:
-  old}`. Коммит снятия будит такт `gw.join.finish`.
+  в поиске — живое рукопожатие (`link_peer`) не чаще `DEAD_STEP_S`, второй конфиг — после двух «мёртвых» замеров
+  подряд и не раньше срока шага; живой конфиг ни прежний, ни новый — переход снят молча; вопрос и согласие без
+  `link_go` — `ASKED_KEEP_S`, метка отказа — `DECLINED_KEEP_S`, запись `fixed` — `FIXED_KEEP_S`;
+- `busy()` — фазы `ready`, `switched`, `back`;
+- первое слово сервера в новой обычной сессии (`Part.opened`): живой конфиг новый — снять переход (переход после
+  кода сопряжения — оставить запись `fixed` с моментом фиксации), событие «на новых ключах» (с вопросом),
+  `issued_raise`, `link_done{ok, keys: new}`; прежний — снять, `link_done{ok: false, keys: old}`. Коммит будит такт
+  `gw.join.finish`.
 """
 from __future__ import annotations
 
-from typing import Final
+from typing import Callable, Final
 
 from awgbot.agent.gw.ask import api as ask_api
 from awgbot.agent.gw.channel import api as channel_api
@@ -66,9 +74,9 @@ RESUME: Final = "gw.rekey.resume"
 
 
 def build(base: Base, *, host: gwhost_api.Api, ask: ask_api.Api, channel: channel_api.Api,
-          join: Bind[JoinSide]) -> Built[Api]:
+          join: Bind[JoinSide], max_age: Callable[[], int]) -> Built[Api]:
     ctx = Ctx(store=Store(base.kernel, clock=base.clock, strict=base.strict), host=host, ask=ask, channel=channel,
-              join=join, clock=base.clock, events=base.events)
+              join=join, clock=base.clock, events=base.events, max_age=max_age)
     ops = GwRekey(ctx)
 
     def tick() -> None:

@@ -12,17 +12,19 @@
   `updates.commit()`, `upd_revert` — `updates.revert()`; события `evt_gateway_update_failed` (варианты `fleet`,
   `retry`, `final`), `evt_gateway_reverted`.
 
-Догадки (на стыке правится только этот файл):
-1. Сборка — `build(base, *, updates, rekey, channel, wait, jitter) -> Built[Api]`: `updates` — `updates.api.Api`,
+Сборка — по докстроке `gw/upd/build.py`:
+1. `build(base, *, updates, rekey, channel, wait, jitter) -> Built[Api]`: `updates` — `updates.api.Api`,
    `rekey` — `gw.rekey.api.Api`, `channel` — `gw.channel.api.Api`; `wait(event, timeout_s) -> bool` — шов ожидания
    долгой задачи (как у `gw.channel`): событие поставлено — `True`, срок вышел — `False`; `jitter(lo, hi) -> float` —
    шов случайной паузы (ответ — секунды из `[lo, hi]`).
 2. Исполнение порта — `gw/upd/serves.py::Part(upd_api)`; слово разбирается в обработчике сразу.
 3. Ожидание стенда (`Waiter`): короткие сроки (не длиннее `BUSY_WAIT_S`) проходят мгновенно — часы стенда сдвигаются
-   на срок, ответ — поставлено ли событие; длинное ожидание (простой задачи) стоит, пока не поставлено событие тела или
-   остановка задачи. Запрошенные сроки — `asked`.
-4. Цель в `apply` — `ReleaseRef` с тегом цели команды («v5.0.2» или «5.0.2»; сверка — без «v»), sha256 — digest
-   команды; `hold` — номер команды, если команда держит прежнее (`hold: true`), иначе пусто; `goal` — цель команды.
+   на срок, ответ — поставлено ли событие (решённый ответ будит ждущих фактов стенда); длинное ожидание (простой
+   задачи) стоит, пока не поставлено событие тела или остановка задачи. Запрошенные сроки — `asked`.
+4. Цель в `apply` — `ReleaseRef` выпуска цели из списка выпусков `updates` (тело освежает список `updates.check()`
+   и берёт `updates.releases()`; сцена — `Scene.releases`: установленный, цель, выпуск другой линии), sha256
+   сверяется с digest команды; `hold` — номер команды, если команда держит прежнее (`hold: true`), иначе пусто;
+   `goal` — цель команды.
 5. «Встал новый выпуск» — подмена `awgbot.proto.release.VERSION` и одноимённых имён модулей пакета `awgbot.agent.gw.upd`
    и ответ `updates.installed().version` (`installed_as`); перезапуск — сборка заново над той же базой (`restart`).
 6. Отказ `apply` кодом `updates` (`fetch_failed`, `older`, …) уходит серверу кодом провода `UpdWhy`
@@ -42,7 +44,7 @@ from awgbot.agent.gw.rekey import api as rekey_api
 from awgbot.agent.gw.upd import model as upd_model
 from awgbot.agent.kernel.wiring import Built
 from awgbot.agent.updates import api as updates_api
-from awgbot.agent.updates.model import Gate, Install, Installed, ReleaseRef, Rolled
+from awgbot.agent.updates.model import Checked, Gate, Install, Installed, ReleaseRef, Rolled
 from awgbot.agent.wire.gwchan import kinds, reasons
 from awgbot.proto import release
 from awgbot.proto.errors import ApiError
@@ -77,6 +79,16 @@ def upd_word(uid: str = UPD_ID, target: str = TARGET, *, hold: bool = True, trie
                                "why": why})
 
 
+OTHER_LINE = "6.0.0"                             # выпуск другой линии в списке
+
+
+def release_ref(version: str) -> ReleaseRef:
+    """Выпуск списка `updates.releases()`: тег, адрес архива и подписи, sha256 (у цели — digest команды)."""
+    url = f"https://github.com/example/awg-bot/releases/download/v{version}/awg-bot.tgz"
+    return ReleaseRef(tag="v" + version, asset_url=url, sha256=DIGEST if version == TARGET_V else "cd" * 32,
+                      sig_url=url + ".sig", generation=2)
+
+
 SERVER = Server(role="active", carries=True, standby=False, slot_name="gw-one", version=STAND, bot="", bot_name="",
                 lan_virtual=())
 
@@ -89,12 +101,14 @@ class Scene:
         self.changed = threading.Condition()
         self.version = STAND
         self.busy: list[bool | BaseException] = []     # ответы `install().busy` по порядку; пусто — свободен
-        self.guard = False
+        self.guard: bool | list[bool] = False         # сторож взведён; список — ответы по порядку, последний остаётся
+        self.trail: list[str] = []                     # общий порядок: «guard:True», «ack:done» …
         self.gate: Gate | None = None
         self.apply_error: ApiError | None = None
         self.revert_error: ApiError | None = None
         self.rolled: Rolled | None = None
         self.rk_busy = False
+        self.releases = [release_ref(v) for v in (STAND, TARGET_V, OTHER_LINE)]
         self.updates = fake(updates_api.Api, "updates.Api")
         u = self.updates
         u.answer_with("installed", lambda: self._seen(Installed(version=self.version, digest="", release_build=True,
@@ -102,7 +116,8 @@ class Scene:
         u.answer_with("install", self._install)
         u.answer_with("gate", lambda target: self._seen(self.gate))
         u.answer_with("pick", lambda: self._seen(None))
-        u.answer_with("releases", lambda: self._seen(None))
+        u.answer_with("check", lambda: self._seen(Checked(target=None, failed=False)))
+        u.answer_with("releases", lambda: self._seen(list(self.releases)))
         u.answer_with("asset_url", lambda tag: self._seen(f"https://github.com/example/awg-bot/releases/download/"
                                                           f"v{bare(tag)}/awg-bot.tgz"))
         u.answer_with("apply", self._apply)
@@ -117,20 +132,30 @@ class Scene:
         c = self.channel
         c.answer_with("state", lambda: State(online=True, since=None, joining=False, need=None, need_here=False))
         c.answer_with("server", lambda: SERVER)
-        c.answer_with("queue", lambda kind, body: self._seen(None))
-        c.answer_with("send", lambda kind, body: self._seen(True))
+        c.answer_with("queue", lambda kind, body: self._seen(self._said(kind, body, None)))
+        c.answer_with("send", lambda kind, body: self._seen(self._said(kind, body, True)))
 
     def _seen(self, value: Any) -> Any:
         with self.changed:
             self.changed.notify_all()
         return value
 
+    def _said(self, kind: str, body: Mapping[str, Any], out: Any) -> Any:
+        if kind == "upd_ack":
+            self.trail.append(f"ack:{body.get('state')}")
+        return out
+
     def _install(self) -> Install:
         nxt = self.busy.pop(0) if self.busy else False
         if isinstance(nxt, BaseException):
             self._seen(None)
             raise nxt
-        return self._seen(Install(busy=bool(nxt), guard=self.guard))
+        if isinstance(self.guard, list):
+            guard = self.guard.pop(0) if len(self.guard) > 1 else self.guard[0]
+        else:
+            guard = self.guard
+        self.trail.append(f"guard:{guard}")
+        return self._seen(Install(busy=bool(nxt), guard=guard))
 
     def _apply(self, target: ReleaseRef, hold: str = "", goal: str = "") -> None:
         if self.apply_error is not None:
@@ -176,9 +201,10 @@ class Waiter:
     """Шов ожидания долгой задачи (догадка 3): короткий срок проходит сразу (часы стенда сдвигаются), длинный — стоит
     до события тела или остановки задачи."""
 
-    def __init__(self, clock: FakeClock, stop: threading.Event) -> None:
+    def __init__(self, clock: FakeClock, stop: threading.Event, seen: Callable[[], None] | None = None) -> None:
         self.clock = clock
         self.stop = stop
+        self.seen = seen                             # будит ждущих фактов стенда — после того, как ответ решён
         self.asked: list[float] = []
         self.lock = threading.Lock()
 
@@ -188,7 +214,10 @@ class Waiter:
         if timeout_s <= upd_model.BUSY_WAIT_S:
             if not event.is_set():
                 self.clock.shift(seconds=float(timeout_s))
-            return event.is_set()
+            got = event.is_set()
+            if self.seen is not None:
+                self.seen()
+            return got
         while not event.is_set() and not self.stop.is_set():
             event.wait(0.005)
         return event.is_set()
@@ -217,7 +246,9 @@ class Proc:
         words[kind](body)
 
     def run(self) -> None:
-        """Поднять долгую задачу `gw.upd.run` в своём потоке (останавливает `halt`)."""
+        """Поднять долгую задачу `gw.upd.run` в своём потоке (останавливает `halt`); уже поднята — ничего."""
+        if self.thread is not None:
+            return
         found = [t for t in self.built.tasks if t.name == TASK]
         assert found, f"долгой задачи {TASK} нет у сборки (есть {[t.name for t in self.built.tasks]})"
         task = found[0]
@@ -258,7 +289,7 @@ def upd_stand(tmp_path: str | Path, scene: Scene | None = None, *,
     scene = scene or Scene(clock)
     Path(tmp_path).mkdir(parents=True, exist_ok=True)
     stop = threading.Event()
-    waiter = Waiter(clock, stop)
+    waiter = Waiter(clock, stop, lambda: scene._seen(None))
     st = stand(upd_build.build, NAME, tmp_path, role="gateway", clock=clock, **_deps(scene, waiter))
     return st, scene, Proc(st.built, scene, stop, waiter)
 
@@ -268,7 +299,7 @@ def restart(st: Stand, scene: Scene, old: Proc) -> Proc:
     from awgbot.agent.gw.upd import build as upd_build
     old.halt()
     stop = threading.Event()
-    waiter = Waiter(st.clock, stop)
+    waiter = Waiter(st.clock, stop, lambda: scene._seen(None))
     made = upd_build.build(st.base, **_deps(scene, waiter))
     return Proc(made[0] if isinstance(made, tuple) else made, scene, stop, waiter)
 
@@ -279,6 +310,6 @@ def applied(st: Stand, scene: Scene, p: Proc, **word: Any) -> None:
     assert p.until(lambda: bool(scene.applies())), "установка не началась"
 
 
-__all__ = ["DIGEST", "FAILED", "LINE", "NAME", "Proc", "REVERTED", "SERVER", "STAND", "Scene", "TARGET", "TARGET_V",
-           "TASK", "UPD_ID", "UPD_ID2", "WAIT_S", "Waiter", "applied", "bare", "installed_as", "jitter", "restart",
-           "server_word", "upd_stand", "upd_word"]
+__all__ = ["DIGEST", "FAILED", "LINE", "NAME", "OTHER_LINE", "Proc", "REVERTED", "SERVER", "STAND", "Scene", "TARGET",
+           "TARGET_V", "TASK", "UPD_ID", "UPD_ID2", "WAIT_S", "Waiter", "applied", "bare", "installed_as", "jitter",
+           "release_ref", "restart", "server_word", "upd_stand", "upd_word"]

@@ -21,13 +21,18 @@ State = Literal["idle", "checking", "accepted", "applying", "reverting", "done",
                 "reverted", "revert_failed"]
 # состояния ответа `upd_ack.state` (перечень даёт отправитель; `wire.gwchan.kinds.UPD_STATE` дополняется ими)
 AckState = Literal["accepted", "done", "refused", "failed", "rolled_back", "reverted", "revert_failed"]
-Cause = Literal["fleet", "retry", "final"]       # почему пришла команда: ход набора / догон (повторит) / догон (последний)
+# почему пришла команда: ход набора / догон, сервер повторит (прошлых неудач `tries` меньше `RETRY_STEPS`) / догон
+# последний (повторов у сервера больше нет)
+Cause = Literal["fleet", "retry", "final"]
 
 
 @dataclass(frozen=True)
 class Upd:
-    """Команда обновления: состояние, цель, прежняя версия, причина неудачи кодом и её данные (`need` — какой
-    версии не хватает; пусто — нет), сколько было попыток, текст системы."""
+    """Команда обновления: состояние, цель, прежняя версия (установленная при приёме команды —
+    `updates.installed().version`), причина неудачи кодом и её данные (`need` — какой версии не хватает; пусто —
+    нет), сколько было попыток, текст системы. Версии — без буквы «v». Событие о неудаче
+    (`evt_gateway_update_failed`) несёт те же поля и `state` — состояние команды (`failed`, `rolled_back`,
+    `refused`)."""
     state: State
     target: Version
     prev: Version
@@ -41,6 +46,8 @@ class Upd:
 BUSY_POLL_S: Final = 15                          # установщик занят — опрос
 BUSY_WAIT_S: Final = 600                         # и не дольше
 START_DELAY_S: Final = (20, 120)                 # пауза перед установкой: шлюзы одного сервера не стартуют разом
+RETRY_STEPS: Final = 3                           # повторов догона у сервера (30 мин, 2 ч, 6 ч): дальше — «последний»
 SETTINGS: Final = ()
 
-__all__ = ["AckState", "BUSY_POLL_S", "BUSY_WAIT_S", "Cause", "SETTINGS", "START_DELAY_S", "State", "Upd", "Version"]
+__all__ = ["AckState", "BUSY_POLL_S", "BUSY_WAIT_S", "Cause", "RETRY_STEPS", "SETTINGS", "START_DELAY_S", "State",
+           "Upd", "Version"]

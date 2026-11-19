@@ -35,6 +35,7 @@ class Progress:
 # отказы `begin`: invalid{why: token, check} — токен не наш / повреждён / новее (`wire.token.TokenError`);
 # failed{why: expired | version | link, need, detail}
 INSTALLED_WINDOW_S: Final = 3600                 # «установлен» серверу — только в первый час после первого запуска
+INSTALL_RETRY_S: Final = 60                      # полная обвязка ещё ставится (`retry`) или занята — спросить снова
 SETTINGS: Final = ()
 
-__all__ = ["Code", "INSTALLED_WINDOW_S", "JoinWhy", "Phase", "Progress", "SETTINGS", "Token"]
+__all__ = ["Code", "INSTALLED_WINDOW_S", "INSTALL_RETRY_S", "JoinWhy", "Phase", "Progress", "SETTINGS", "Token"]

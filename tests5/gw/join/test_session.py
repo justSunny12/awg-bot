@@ -110,11 +110,16 @@ def test_hello_keeps_the_pairing_while_on_the_token_keys_and_drops_it_after_the_
 
 
 def test_a_restart_keeps_the_pairing_and_its_code(w):
+    """Код живёт в памяти сессии (как в 4.2.0: перезапуск переписывал ход на «жду ответа»); эфемерная пара — в
+    записи, поэтому следующий `join_eph` даёт тот же код, а ящик `join_ok` открывается."""
     srv = paired(w.st, w.scene, w.p)
     before = w.p.api.progress()
     p2 = restart(w.st, w.scene)
-    assert p2.api.progress() == before
+    got = p2.api.progress()
+    assert (got.phase, got.until, got.why, got.tries_left) == (before.phase, before.until, before.why, None)
     assert ServerSide(p2.part.hello()).gw_eph == srv.gw_eph, "перезапуск сменил эфемерный ключ — код на экране неверен"
+    p2.word("join_eph", srv.eph_word(w.st.clock))
+    assert p2.api.progress() == before, "код после перезапуска не тот, что у сервера"
     p2.word("join_ok", srv.ok_word())
     assert p2.api.phase() == "accepted"
 

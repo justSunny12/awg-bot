@@ -5,7 +5,8 @@
 сопряжения: перезапуска нет; адаптер Telegram включает раздел `bot` документа (`gw.cfg`).
 
 Модуль объявляет ядру (`gw/join/build.py` → `Built`): такт `gw.join.finish` (`OnDemand`, `wake=("gw.rekey",)`:
-переход `auto=join` закреплён, а фаза ещё `accepted` — полная обвязка `gw.host.install`, фаза `linked`). Исполняет
+переход `auto=join` закреплён — `gw.rekey.state()` в фазе `fixed` с моментом фиксации не раньше подтверждения кода, —
+а фаза ещё `accepted` — полная обвязка `gw.host.install`, фаза `linked`). Исполняет
 порт `gw.rekey.JoinSide` (`gw/join/serves.py`). Часть канала (`gw/join/serves.py::Part`): слова сессии сопряжения
 (`join_eph`, `join_wrong`, `join_refused`, `join_ok`, `join_done_ok`), исходящие `join_done`, `installed` (один раз и
 только в первый час после первого запуска), поля `hello` сопряжения (`join`, `eph`, `host`), порт канала из токена.
@@ -58,8 +59,9 @@ class Api(Protocol):
     @read
     @internal
     def first_start(self) -> Moment | None:
-        """Момент первого запуска после установки; не записан установщиком — `None`. Зовёт `gw.keep` (правило
-        «чистая установка»). Мгновенная."""
+        """Момент первого запуска после установки; не записан — `None`. Ставят шаг старта на базе от установщика
+        (повторные запуски не двигают) и конец сопряжения (`doc_applied`), если отметки ещё нет. Зовёт `gw.keep`
+        (правило «чистая установка»). Мгновенная."""
 
 
 _ALL: Final = frozenset({"begin", "progress", "phase", "fresh_uplink", "doc_applied", "first_start"})

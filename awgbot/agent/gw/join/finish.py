@@ -1,14 +1,17 @@
 """finish.py — конец сопряжения и отметки установки: полная обвязка на постоянных ключах, «доведено» серверу,
 «установлен», токен пометки устройства.
 
-Полная обвязка (`finish`): смена ключей после кода закреплена (перехода нет, а живой конфиг линка уже не на ключах
-токена), фаза ещё `accepted` — `gw.host.install`: карантинная таблица уходит, появляется юнит, строки которого дальше
-ведёт документ сервера. Задание службы хоста не дождались (`retry`) или такое же ещё идёт (`busy`) — повтор позже;
-обвязка не встала — фаза `linked` всё равно (документ сервера перевыставит обвязку), причина — в ходе.
+Полная обвязка (`finish`): смена ключей этого сопряжения закреплена (`gw.rekey.state()` — `fixed`, см.
+`session.fixed`) и живой конфиг линка уже не на ключах токена, фаза ещё `accepted` — `gw.host.install`: карантинная
+таблица уходит, появляется юнит, строки которого дальше ведёт документ сервера. Задание службы хоста не дождались
+(`retry`), такое же ещё идёт (`busy`) или служба хоста временно отказала — спросить снова не раньше
+`INSTALL_RETRY_S` (такт, разбуженный раньше, ждёт); обвязка не встала — фаза `linked` всё равно (документ сервера
+перевыставит обвязку), причина — в ходе.
 
 Конец сопряжения (`doc_applied`): первый документ сервера применён на постоянных ключах — бот для этого не нужен.
 Отметка первого запуска — отсюда, а не от первого запуска процесса; обычное «установлен» не нужно — итог сервер узнаёт
-словом `join_done` (уходит сейчас или первой обычной сессией, пока сервер не ответил `join_done_ok`).
+словом `join_done` (уходит сейчас или первой обычной сессией, пока сервер не ответил `join_done_ok`; после ответа
+запись остаётся в фазе `done` с отметкой `acked` — ход виден терминалу до следующей команды).
 
 «Установлен» — один раз и только в первый час после первого запуска (шлюз, вышедший на связь спустя дни, «настроен»
 не говорит), после снимка (серверу нужен бот шлюза из него) и не посреди сопряжения. Токен пометки — в начале каждой
@@ -20,13 +23,13 @@ from typing import Final
 
 from awgbot.agent.gw.join import conf
 from awgbot.agent.gw.join.ctx import Ctx, log
-from awgbot.agent.gw.join.model import INSTALLED_WINDOW_S
+from awgbot.agent.gw.join.model import INSTALL_RETRY_S, INSTALLED_WINDOW_S
+from awgbot.agent.gw.join.session import fixed
 from awgbot.agent.gw.join.store import FIRST_START, INSTALLED_SENT, Rec
 from awgbot.agent.kernel.host import HostRefused, later
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Moment, Port
 
-INSTALL_RETRY_S: Final = 60             # полная обвязка ещё идёт или занята — спросить снова через
 CLAIMABLE: Final = ("unmarked", "foreign", "unconfirmed")
 OPEN: Final = ("pairing", "accepted", "linked")
 
@@ -37,13 +40,16 @@ def finish(ctx: Ctx) -> Moment | None:
     st = ctx.store.join()
     if st.get("phase") != "accepted":
         return None
+    wait = ctx.live.install_after - ctx.now()
+    if wait > 0:
+        return ctx.clock.after(int(wait) + 1)             # прошлый вызов ещё ставится или был занят
     try:
-        if ctx.rekey.state() is not None:
-            return None                                   # переход ещё идёт — его итог разбудит такт
+        if not fixed(ctx, st, ctx.rekey.state()):
+            return None                                   # смена ключей ещё не закреплена — её итог разбудит такт
         standing = ctx.host.link_conf()
     except (HostRefused, ApiError) as e:
         log.info("gateway: сопряжение — линк не прочитан, обвязку поставлю позже: %s", e)
-        return ctx.clock.after(INSTALL_RETRY_S)
+        return _later(ctx)
     if standing is None or conf.live_pub(standing.conf) in ("", str(st.get("tok_pub") or "")):
         return None                                       # линк ещё на ключах токена
     port = st.get("channel_port")
@@ -52,15 +58,15 @@ def finish(ctx: Ctx) -> Moment | None:
         applied = ctx.host.install(chan, conf.install_env(standing.conf))
     except ApiError as e:
         if e.name == "busy":
-            return ctx.clock.after(INSTALL_RETRY_S)
+            return _later(ctx)
         raise
     except HostRefused as e:
         if later(e.refusal):
-            return ctx.clock.after(INSTALL_RETRY_S)
+            return _later(ctx)
         raise
     if applied.state == "retry":
         log.info("gateway: обвязка после сопряжения ещё ставится — спрошу снова")
-        return ctx.clock.after(INSTALL_RETRY_S)
+        return _later(ctx)
     if applied.state == "failed":
         log.warning("gateway: обвязка после сопряжения не применилась: %s %s", applied.why, applied.detail)
     with ctx.lock:
@@ -76,6 +82,13 @@ def finish(ctx: Ctx) -> Moment | None:
         ctx.live.reset()
     log.info("gateway: линк на постоянных ключах, обвязка поставлена — жду документ сервера AWG")
     return None
+
+
+def _later(ctx: Ctx) -> Moment:
+    """Полную обвязку спросить снова не раньше `INSTALL_RETRY_S`: задание службы хоста идёт само, второй вызов до
+    срока ничего не ускорит."""
+    ctx.live.install_after = ctx.now() + INSTALL_RETRY_S
+    return ctx.clock.after(INSTALL_RETRY_S)
 
 
 def doc_applied(ctx: Ctx) -> bool:
@@ -109,7 +122,7 @@ def opened(ctx: Ctx) -> None:
     st = ctx.store.join()
     if st.get("phase") not in OPEN:
         _installed(ctx)
-    if st.get("phase") == "done":
+    if st.get("phase") == "done" and not st.get("acked"):
         _send_done(ctx, str(st.get("id") or ""))
     try:
         ctx.live.mark = ctx.host.plumbing().mark
@@ -182,5 +195,5 @@ def note_first_start(ctx: Ctx) -> None:
         ctx.store.put_text(FIRST_START, str(ctx.clock.moment()))
 
 
-__all__ = ["CLAIMABLE", "INSTALL_RETRY_S", "OPEN", "doc_applied", "finish", "mark_changed", "note_first_start",
+__all__ = ["CLAIMABLE", "OPEN", "doc_applied", "finish", "mark_changed", "note_first_start",
            "opened"]

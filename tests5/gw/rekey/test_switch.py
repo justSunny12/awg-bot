@@ -44,6 +44,14 @@ def test_link_go_puts_the_new_keys_on_the_standing_config(w):
     assert w.scene.issued == [], "метка выпуска поднята до решения сервера"
 
 
+def test_the_switch_reconnects_the_channel_and_leaves_its_hold_alone(w):
+    """Сессия на прежних ключах закрывается, новая — сразу: фиксация ждёт приветствия новым ключом. Остановку
+    подключений смена ключей не трогает (иначе снимала бы её после отказа в сопряжении)."""
+    switched(w.st, w.p)
+    assert len(w.scene.channel.calls_of("reconnect")) == 1, "сессия на прежних ключах не закрыта"
+    assert w.scene.channel.calls_of("hold") == []
+
+
 def test_link_go_without_consent_or_for_another_number_touches_nothing(w):
     w.p.word("link_next", next_word())
     _go(w)
@@ -195,6 +203,29 @@ def test_a_single_dead_reading_does_not_move_the_link(w):
     w.scene.alive = True
     ticks(w.st, w.p, w.scene, 600)
     assert len(w.scene.switches) == 2, "линк переставлен по одному замеру"
+
+
+def test_the_search_reads_the_live_handshake_at_its_step(w):
+    """Поиск меряет рукопожатие живьём, а не по фактам такта монитора (минута на замер), и не чаще шага замера."""
+    _back(w)
+    before = len(w.scene.gwhost.calls_of("link_peer"))
+    ticks(w.st, w.p, w.scene, 120)
+    reads = len(w.scene.gwhost.calls_of("link_peer")) - before
+    assert 120 // rekey_model.DEAD_STEP_S - 1 <= reads <= 120 // rekey_model.DEAD_STEP_S + 1, reads
+    assert w.scene.gwhost.calls_of("link") == [], "поиск судит по фактам такта монитора"
+
+
+def test_two_dead_readings_in_a_row_are_needed_and_not_closer_than_the_step(w):
+    _back(w)
+    w.st.clock.shift(seconds=rekey_model.SEARCH_STEP_S[0] + 5)
+    w.scene.alive = False
+    w.p.tick()                                   # первый «мёртвый» замер
+    w.st.clock.shift(seconds=rekey_model.TICK_S)
+    w.p.tick()                                   # раньше шага замера — не замер
+    assert len(w.scene.switches) == 2, "линк переставлен вторым замером ближе шага"
+    w.st.clock.shift(seconds=rekey_model.DEAD_STEP_S)
+    w.p.tick()
+    assert len(w.scene.switches) == 3 and w.scene.switched_keys()[-1].priv == K_NEW
 
 
 def test_an_unknown_link_decides_nothing(w):

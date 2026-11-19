@@ -12,7 +12,7 @@ from typing import Final
 
 from awgbot.agent.gw.upd import events as ev
 from awgbot.agent.gw.upd.ctx import Ctx, log
-from awgbot.agent.gw.upd.model import AckState, Cause, State, Upd
+from awgbot.agent.gw.upd.model import RETRY_STEPS, AckState, Cause, State, Upd
 from awgbot.agent.gw.upd.store import Rec
 from awgbot.agent.wire.gwchan.kinds import Json
 from awgbot.agent.wire.gwchan.reasons import Reason, UpdWhy, pack_reason
@@ -26,7 +26,6 @@ STATES: Final[tuple[State, ...]] = ("idle", "checking", "accepted", "applying", 
                                     "rolled_back", "refused", "reverted", "revert_failed")
 ACTIVE: Final = ("checking", "accepted", "applying", "reverting")
 TOLD: Final = ("failed", "rolled_back", "refused")          # неудачи, о которых говорим человеку
-RETRY_STEPS: Final = 3                  # повторов догона у сервера (30 мин, 2 ч, 6 ч): дальше — «последний»
 
 
 @dataclass(frozen=True)
@@ -148,5 +147,5 @@ _UPD: Final[tuple[UpdWhy, ...]] = ("busy", "signature", "fetch", "requires", "in
                                    "line", "not_release", "no_release", "meta", "barrier", "digest", "generation",
                                    "no_step", "not_applied", "revert", "silent", "unknown")
 
-__all__ = ["ACK_STATES", "ACTIVE", "RETRY_STEPS", "STATES", "TOLD", "Why", "body", "cause_of", "current",
+__all__ = ["ACK_STATES", "ACTIVE", "STATES", "TOLD", "Why", "body", "cause_of", "current",
            "installed", "plain", "record", "send", "tag", "view"]

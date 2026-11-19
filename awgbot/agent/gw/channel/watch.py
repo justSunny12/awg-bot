@@ -1,5 +1,5 @@
-"""watch.py — такт `gw.channel.watch` (будится коммитом `gw.host`): линк ожил — переподключиться, конфига линка нет —
-погасить клиента.
+"""watch.py — такт `gw.channel.watch` (будится коммитом `gw.host`): линк ожил — переподключиться, порт канала в юните
+сменился — переподключиться на новый, конфига линка нет — погасить клиента.
 
 Линк лёг и поднялся. Жёсткая перезагрузка сервера не шлёт FIN, а канал в простое сам ничего не отправляет и RST не
 получит: сессия висела бы «открытой» днями. Линк, который лёг и поднялся, значит, что прежней сессии на той стороне
@@ -10,6 +10,10 @@
 `LINK_GONE_S` — обвязку сняли: сессия закрыта, клиент не стучится в несуществующий линк. Конфиг вернулся (шлюз
 подключили снова командой — без перезапуска агента) — клиент поднимается и подключается сразу. Служба хоста не
 ответила — «не узнать» не равно «нет»: счёт не начинается и не сбрасывается.
+
+Порт канала сменился. Документ сервера поменял порт канала в юните обвязки (сервер какое-то время слушает оба):
+открытая сессия на прежнем порту закрывается, новая попытка — сразу на новый (`reconnect`). Сверяется только сессия,
+чей порт взят из юнита; сессия сопряжения идёт на порт из токена и юнитом не меряется. Юнит не прочитан — ничего.
 """
 from __future__ import annotations
 
@@ -18,6 +22,7 @@ from typing import Final
 
 from awgbot.agent.gw.channel._ctx import Ctx
 from awgbot.agent.gw.channel.model import LINK_GONE_S
+from awgbot.agent.wire.gwchan.link import DEFAULT_PORT
 from awgbot.proto.types import Moment
 
 log = logging.getLogger("awgbot.agent.gw.channel")
@@ -30,6 +35,7 @@ class Watch:
     def tick(self) -> Moment | None:
         later = self._conf()
         self._link()
+        self._port()
         return later
 
     def _conf(self) -> Moment | None:
@@ -79,6 +85,22 @@ class Watch:
                 sess.close()
             else:
                 live.kick.set()
+
+    def _port(self) -> None:
+        ctx = self._ctx
+        live = ctx.live
+        sess = live.sess
+        if sess is None or not live.port_env or live.port is None:
+            return
+        try:
+            port = ctx.host.env().channel_port
+        except Exception as e:                            # noqa: BLE001 — не узнать: сессию не трогаем
+            log.debug("канал линка: порт канала из юнита не прочитан: %s", e)
+            return
+        want = int(port) if port else DEFAULT_PORT
+        if want != live.port and live.sess is sess:
+            log.info("канал линка: порт канала сменился (%s → %s) — переподключаюсь", live.port, want)
+            live.redial()
 
 
 __all__ = ["Watch"]

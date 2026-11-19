@@ -8,14 +8,16 @@
 Новый процесс доводит команду по первому слову сервера в сессии (`Part.opened`): ступень стоит и сторож её не
 откатил — следующая ступень той же команды или `done`; иначе `rolled_back` (сторож вернул прежнюю — `silent`, просто
 не встала — `not_applied`). `done` — только после снятия сторожа (новый процесс отметился): ждём этого опросом
-`SETTLE_POLL_S`, не дольше окна сторожа (`SETTLE_MAX_S`) — иначе фиксация набора опередила бы удержание. Тот же
+`SETTLE_POLL_S`, не дольше окна сторожа (`SETTLE_MAX_S`) — иначе фиксация набора опередила бы удержание; сторож так
+и не снялся — ответа нет (сторож откатит выпуск, итог скажет процесс после отката; иначе — следующее открытие
+сессии ждёт снова). Тот же
 процесс (сессия переподключилась, пока установщик скачивает и ставит) ничего не решает, пока установщик жив; не
 довёл за `APPLY_MAX_S` — `failed{not_applied}` (откат — `revert_failed{revert}`).
 """
 from __future__ import annotations
 
 import threading
-from typing import Final
+from typing import Final, Literal
 
 from awgbot.agent.gw.upd import ack
 from awgbot.agent.gw.upd.ack import Why
@@ -125,7 +127,9 @@ def apply(ctx: Ctx, cmd: Rec, step: ReleaseRef) -> None:
     try:
         ctx.updates.apply(step, hold=hold, goal=ack.tag(cmd.get("target")))
     except ApiError as e:
-        _failed(ctx, cmd, _apply_why(e))
+        why = _apply_why(e)
+        # цель старше установленного — отказ условия цели до сети, ничего не тронуто: `refused`, как у проверок
+        _failed(ctx, cmd, why, "refused" if why.code == "older" else "failed")
         return
     except HostRefused as e:
         _failed(ctx, cmd, Why("host", detail=e.refusal.detail or e.refusal.why or e.refusal.code))
@@ -148,17 +152,17 @@ def _apply_why(e: ApiError) -> Why:
     return Why("install", k=why)
 
 
-def _failed(ctx: Ctx, cmd: Rec, why: Why) -> None:
+def _failed(ctx: Ctx, cmd: Rec, why: Why, state: Literal["failed", "refused"] = "failed") -> None:
     log.warning("набор: ступень не запустилась: %s %s", why.code, why.k)
     with ctx.lock:
         cur = ctx.store.cmd()
         if cur.get("id") == cmd.get("id"):
-            ack.record(ctx, cur, "failed", why)
+            ack.record(ctx, cur, state, why)
 
 
 # ── новый процесс: довести команду ───────────────────────────────────────────
 def _settle(ctx: Ctx, stop: threading.Event) -> bool:
-    """Сторож обновления снят? Ждём факта (см. шапку); `False` — остановка процесса."""
+    """Сторож обновления снят? Ждём факта (см. шапку); `False` — остановка процесса или сторож не снялся за окно."""
     waited = 0
     while waited < SETTLE_MAX_S:
         try:
@@ -169,7 +173,8 @@ def _settle(ctx: Ctx, stop: threading.Event) -> bool:
         if ctx.wait(stop, SETTLE_POLL_S):
             return False
         waited += SETTLE_POLL_S
-    return True
+    log.warning("набор: сторож обновления не снялся за окно — «готово» серверу не отвечаю")
+    return False
 
 
 def _done(ctx: Ctx, stop: threading.Event, cmd: Rec) -> None:

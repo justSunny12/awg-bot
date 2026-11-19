@@ -110,6 +110,10 @@ class Channel:
             log.info("канал линка: подключения %s", "остановлены" if on else "снова разрешены")
             live.kick.set()                               # цикл подключения: остановиться или подключиться сразу
 
+    def reconnect(self) -> None:
+        log.info("канал линка: переподключаюсь без паузы")
+        self._ctx.live.redial()
+
     # ── резервная копия сервера ──────────────────────────────────────────────
     def backup_relay(self, file: Fd, name: str) -> None:
         self._relay.send(file, name)

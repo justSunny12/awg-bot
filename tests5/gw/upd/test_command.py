@@ -17,7 +17,9 @@ def test_without_a_command_the_state_is_idle(w):
 
 
 def test_a_fresh_command_is_accepted_with_its_target_and_the_previous_version(w):
+    """«Принято» — после проверок цели долгой задачей (как в 4.2.0), до паузы и установки."""
     w.p.word("upd", upd_word())
+    assert w.p.until(lambda: bool(w.scene.acks())), "сервер не узнал, что команда принята"
     assert w.scene.acks() == [(UPD_ID, "accepted", "")], "сервер не узнал, что команда принята"
     got = w.p.api.state()
     assert got.state in ("checking", "accepted", "applying")
@@ -26,6 +28,7 @@ def test_a_fresh_command_is_accepted_with_its_target_and_the_previous_version(w)
 
 def test_the_ack_names_the_installed_version(w):
     w.p.word("upd", upd_word())
+    assert w.p.until(lambda: bool(w.scene.ack_bodies()))
     assert w.scene.ack_bodies()[-1]["version"] == STAND
 
 
@@ -51,6 +54,7 @@ def test_another_command_in_the_middle_is_refused_busy_and_the_first_goes_on(w):
 def test_a_change_of_link_keys_in_flight_refuses_the_command(w):
     w.scene.rk_busy = True
     w.p.word("upd", upd_word())
+    assert w.p.until(lambda: bool(w.scene.acks())), "занятый сменой ключей шлюз ждали без конца"
     assert w.scene.acks() == [(UPD_ID, "refused", "busy")]
     assert w.scene.applies() == []
 
@@ -59,6 +63,7 @@ def test_an_older_target_is_refused_and_nothing_is_touched(w):
     """В 5.x понижения командой обновления нет: назад — откат набора или `awg-bot rollback` на шлюзе."""
     w.scene.gate = Gate(why="older", need=STAND)
     w.p.word("upd", upd_word(target="v5.0.0"))
+    assert w.p.until(lambda: bool(w.scene.acks()))
     assert w.scene.acks() == [(UPD_ID, "refused", "older")]
     got = w.p.api.state()
     assert (got.state, got.why) == ("refused", "older")
@@ -70,6 +75,7 @@ def test_an_older_target_is_refused_and_nothing_is_touched(w):
 def test_a_target_of_another_line_is_refused(w):
     w.scene.gate = Gate(why="line", need="6.0.0")
     w.p.word("upd", upd_word(target="v6.0.0"))
+    assert w.p.until(lambda: bool(w.scene.acks()))
     assert w.scene.acks() == [(UPD_ID, "refused", "line")]
     w.p.run()
     w.p.halt()
@@ -78,5 +84,6 @@ def test_a_target_of_another_line_is_refused(w):
 
 def test_the_gate_is_asked_about_the_target_of_the_command(w):
     w.p.word("upd", upd_word())
+    assert w.p.until(lambda: bool(w.scene.acks()))
     asked = [bare(str(c["target"])) for c in w.scene.updates.calls_of("gate")]
     assert asked and set(asked) == {TARGET_V}, f"условия цели сверены не для цели команды: {asked}"

@@ -7,6 +7,8 @@
 """
 from __future__ import annotations
 
+import pytest
+
 from awgbot.agent.gw.upd import model as upd_model
 from awgbot.agent.kernel.host import HostRefusal, HostRefused
 from awgbot.agent.wire.gwchan import reasons
@@ -103,3 +105,34 @@ def test_an_older_target_refused_by_the_install_is_older(w):
     assert w.p.until(_terminal(w))
     w.p.halt()
     assert w.scene.acks(UPD_ID)[-1][1:] == ("refused", "older")
+
+
+def test_the_failure_event_carries_the_state_of_the_command(w):
+    """Поле `state` события — по каталогу: состояние команды (не выполнено, откатилось, отказано)."""
+    w.scene.apply_error = ApiError("failed", {"why": "fetch_failed"})
+    w.p.word("upd", upd_word())
+    assert w.p.until(_terminal(w))
+    w.p.halt()
+    assert [e.fields.get("state") for e in w.st.events.of(FAILED)] == ["failed"]
+
+
+@pytest.mark.parametrize(("tries", "cause"), [(0, "retry"), (upd_model.RETRY_STEPS - 1, "retry"),
+                                               (upd_model.RETRY_STEPS, "final")])
+def test_a_catch_up_is_retry_while_the_server_has_retries_and_then_final(w, tries, cause):
+    """У сервера три повтора догона (30 мин, 2 ч, 6 ч, как в 4.2.0): прошлых неудач меньше — «повторит», иначе —
+    «повторов больше не будет»."""
+    w.scene.apply_error = ApiError("failed", {"why": "fetch_failed"})
+    w.p.word("upd", upd_word(why="catchup", tries=tries))
+    assert w.p.until(_terminal(w))
+    w.p.halt()
+    assert [e.variant for e in w.st.events.of(FAILED)] == [cause]
+    assert w.p.api.state().cause == cause
+
+
+def test_the_installed_version_is_the_one_updates_names(w):
+    """Установленная версия ответа и прежняя версия команды — `updates.installed()`, а не своя поставка."""
+    w.scene.version = "5.0.0"
+    w.p.word("upd", upd_word())
+    assert w.p.until(lambda: bool(w.scene.ack_bodies()))
+    w.p.halt()
+    assert w.scene.ack_bodies()[0]["version"] == "5.0.0" and bare(w.p.api.state().prev) == "5.0.0"

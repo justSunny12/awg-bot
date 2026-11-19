@@ -7,7 +7,11 @@
 
 Переподключение после переключения: TCP по линку переживает переподъём интерфейса, а фиксация на обеих сторонах ждёт
 новой сессии (приветствие новым ключом и первое слово сервера в ней), поэтому сессию на прежних ключах шлюз закрывает
-своей рукой — остановкой подключений и сразу же разрешением (попытка — сразу).
+своей рукой — `gw.channel.reconnect()` (попытка — сразу; остановку подключений не трогает).
+
+Живое рукопожатие (`handshake`): поиск рабочего конфига читает пир линка у ядра сейчас (`gw.host.link_peer()`), а не
+факты такта монитора (минута на замер): «мёртв» — рукопожатия не было или оно старше порога «линк жив» (тот же, что у
+монитора, — его отдаёт сборка), «не узнать» — замера нет.
 """
 from __future__ import annotations
 
@@ -80,9 +84,28 @@ def decline(ctx: Ctx, st: Rec) -> None:
 def reconnect(ctx: Ctx) -> None:
     """Сессию на прежних ключах — прочь, новая попытка — сразу (см. шапку)."""
     try:
-        ctx.channel.hold(True)
-    finally:
-        ctx.channel.hold(False)
+        ctx.channel.reconnect()
+    except Exception as e:                                # noqa: BLE001 — ответ сервер даст и в сессии после паузы
+        log.warning("смена ключей линка: переподключение канала не запрошено: %s", e)
+
+
+def handshake(ctx: Ctx, now: float) -> bool | None:
+    """Линк жив по живому рукопожатию (см. шапку): `True` — рукопожатие не старше порога, `False` — его не было или
+    оно старше, `None` — не узнать."""
+    try:
+        peer = ctx.host.link_peer()
+    except (HostRefused, ApiError) as e:
+        log.info("смена ключей линка: пир линка не прочитан: %s", e)
+        return None
+    if peer is None:
+        return None
+    if peer.handshake is None:
+        return False
+    try:
+        at = ctx.clock.parse(str(peer.handshake)).timestamp()
+    except ValueError:
+        return None
+    return now - at <= ctx.max_age()
 
 
 def live_priv(ctx: Ctx) -> str | None:
@@ -117,4 +140,5 @@ def displaced(ctx: Ctx) -> bool:
     return live not in (prev, nxt)
 
 
-__all__ = ["Put", "decline", "displaced", "live_is_next", "live_priv", "put", "reconnect", "reply", "why_of"]
+__all__ = ["Put", "decline", "displaced", "handshake", "live_is_next", "live_priv", "put", "reconnect", "reply",
+           "why_of"]

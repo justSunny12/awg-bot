@@ -16,6 +16,7 @@ def _done(w):
     installed_as(w.mp, w.scene, TARGET_V)
     p2 = restart(w.st, w.scene, w.p)
     p2.part.opened(SERVER)
+    assert p2.until(lambda: w.scene.acks(UPD_ID)[-1][1] == "done")
     return p2
 
 
@@ -27,13 +28,18 @@ def test_commit_releases_the_held_previous_release(w):
 
 
 def test_revert_brings_the_previous_release_back_and_says_so(w):
+    """Откат на месте заменяет процесс (как в 4.2.0): «вернулся» говорит новый процесс на прежней версии."""
     p2 = _done(w)
     p2.word("upd_revert", server_word("upd_revert", {"id": UPD_ID, "to": "v" + STAND}))
     assert len(w.scene.updates.calls_of("revert")) == 1
-    assert w.scene.acks(UPD_ID)[-1][1] == "reverted"
+    assert p2.api.state().state == "reverting" and w.st.events.of(REVERTED) == []
+    installed_as(w.mp, w.scene, STAND)
+    p3 = restart(w.st, w.scene, p2)
+    p3.part.opened(SERVER)
+    assert p3.until(lambda: w.scene.acks(UPD_ID)[-1][1] == "reverted"), "откат не сказан серверу новым процессом"
     ev = w.st.events.of(REVERTED)
     assert len(ev) == 1 and bare(str(ev[0].fields["prev"])) == STAND
-    p2.halt()
+    p3.halt()
 
 
 def test_a_revert_with_nothing_to_return_to_is_revert_failed(w):

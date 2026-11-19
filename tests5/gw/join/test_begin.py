@@ -13,15 +13,15 @@ from awgbot.agent.kernel.host import HostRefusal, HostRefused
 from awgbot.agent.wire import token as wtoken
 from awgbot.agent.wire.gwchan import wgconf
 from awgbot.proto.errors import ApiError
+from tests5.kit import refused
 
 from ._make import (CHANNEL_PORT, GW_ADDR, GW_PRIV, JID, JID2, LINK_PORT, SERVER_HOST, VPS_PUB, ServerSide, b64,
                     command, moment_of, server_word, token, unix)
 
 
-def _refusal(fn, *args):
-    with pytest.raises(ApiError) as e:
-        fn(*args)
-    return e.value
+def _refusal(fn, *args) -> ApiError:
+    """Отказ глазами клиента: отказ службы хоста, отпущенный телом, клиент получает формой хука диспетчера."""
+    return refused(fn, *args)
 
 
 def test_begin_puts_the_link_on_the_token_keys_with_the_quarantine(w):

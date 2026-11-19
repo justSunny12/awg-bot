@@ -8,20 +8,26 @@
   `link_done`; фиксация — в `Part.opened` (первое подписанное слово сервера в новой сессии);
 - вопрос раздела `link` — порт `gw.ask.Asker` (`sections`, `pending`, `answer`), события вопроса — `gw.ask.asked`,
   `gw.ask.closed`;
-- нужды: `gw.host.link_switch(conf, joining)`, `link_conf()`, `link()`, `issued_raise(at)`; `gw.channel.send`,
-  `queue_drop`; события `evt_gateway_link_keys_{superseded,withdrawn,failed,switched}` (`live = q:link`).
+- нужды: `gw.host.link_switch(conf, joining)`, `link_conf()`, `link_peer()`, `issued_raise(at)`;
+  `gw.channel.send`, `reconnect`; события `evt_gateway_link_keys_{superseded,withdrawn,failed,switched}`
+  (`live = q:link`).
 
-Догадки (на стыке правится только этот файл):
-1. Сборка — `build(base, *, gwhost, channel, ask, join: Bind[JoinSide]) -> Built[Api]`: `gwhost` — `gw.host.api.Api`,
-   `channel` — `gw.channel.api.Api`, `ask` — `gw.ask.api.Api`, `join` — место порта `JoinSide` (берётся при вызове).
+Сборка — по докстроке `gw/rekey/build.py`:
+1. `build(base, *, host, ask, channel, join: Bind[JoinSide], max_age) -> Built[Api]`: `host` — `gw.host.api.Api`,
+   `channel` — `gw.channel.api.Api`, `ask` — `gw.ask.api.Api`, `join` — место порта `JoinSide` (берётся при вызове),
+   `max_age` — порог «линк жив» обвязки (`() -> int`, с): стенд отдаёт умолчание настройки `gw.host`
+   `HANDSHAKE_MAX_AGE`. Поиск меряет живое рукопожатие `gw.host.link_peer()`: сцена отвечает рукопожатием 10 с назад
+   (`alive`), 900 с назад (мёртв) или `None` (не узнать).
 2. Исполнения портов — `gw/rekey/serves.py::Part(rekey_api)` и `serves.Asker(rekey_api)` (как у частей `gw.lan`,
    `gw.own`, `gw.svc`): слово разбирается в обработчике сразу; обработчику отдаётся тело, как его разобрал словарь.
-3. Ответы серверу (`link_ack`, `link_done`) уходят `channel.send` или `channel.queue` — тест принимает оба пути.
+3. Ответы серверу (`link_ack`, `link_done`) уходят `channel.send` или `channel.queue` — тест принимает оба пути;
+   после переключения сессия на прежних ключах закрывается `channel.reconnect()`.
 4. Конфиг перехода модуль собирает сам: новые ключи (свой закрытый, ключ сервера, PSK) — из присланного, всё прочее
    (`Endpoint`, `AllowedIPs`, keepalive, обфускация) — из стоящего (`link_conf()` в момент переключения); прежний
    конфиг для возврата — стоящий в тот же момент. Ключи сравниваются разбором `wgconf.parse`.
 5. «Какие ключи работают» при фиксации решает стоящий конфиг (`link_conf()`), а не запись перехода.
-6. Срок висящего вопроса и согласия без `link_go` — сутки (`SEARCH_S`), метка отказа живёт столько же (как 4.2.0).
+6. Срок висящего вопроса и согласия без `link_go` — `ASKED_KEEP_S`, метка отказа — `DECLINED_KEEP_S` (сутки, как
+   в 4.2.0).
 7. Шаг старта модуля (в 4.2.0 — запуск частого такта) объявлен; его имя начинается с `gw.rekey.`.
 8. Перезапуск агента — сборка заново над той же базой (`restart`): такты и шаги старта новой сборки тест зовёт сам.
 9. Отпечаток пары в `Rekey.key_print` — `prints.key_fp` открытых ключей пары (порядок — какой выбрал модуль; тест
@@ -31,6 +37,7 @@ from __future__ import annotations
 
 import base64
 from dataclasses import dataclass
+from datetime import timedelta
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
@@ -38,7 +45,7 @@ from awgbot.agent.gw.ask import api as ask_api
 from awgbot.agent.gw.channel import api as channel_api
 from awgbot.agent.gw.channel.model import Server, State
 from awgbot.agent.gw.host import api as gw_host_api
-from awgbot.agent.gw.host.model import Applied, Link
+from awgbot.agent.gw.host.model import HANDSHAKE_MAX_AGE, Applied, Link, LinkPeer
 from awgbot.agent.gw.rekey import api as rekey_api
 from awgbot.agent.kernel.wiring import Built
 from awgbot.agent.wire import keys as wkeys
@@ -174,6 +181,7 @@ class Scene:
         g = self.gwhost
         g.answer_with("link_conf", lambda: None if self.live is None else LinkConf(conf=self.live))
         g.answer_with("link", self._link)
+        g.answer_with("link_peer", self._peer)
         g.answer_with("link_switch", self._switch)
         g.answer_with("issued_raise", lambda at: self.issued.append(at))
         self.channel = fake(channel_api.Api, "gw.channel.Api")
@@ -184,6 +192,7 @@ class Scene:
         c.answer_with("send", lambda kind, body: self.online)
         c.answer_with("queue", lambda kind, body: None)
         c.answer_with("queue_drop", lambda: 0)
+        c.answer_with("reconnect", lambda: None)
         self.ask = fake(ask_api.Api, "gw.ask.Api")
         self.ask.answer_with("asked", lambda section: None)
         self.ask.answer_with("closed", lambda section, how: None)
@@ -198,6 +207,14 @@ class Scene:
         return Link(up=True, alive=self.alive, handshake="fresh" if self.alive else "stale",
                     age=10 if self.alive else 900, rx=0, tx=0, addr=ADDR, peer=None, month="2026-01", month_rx=0,
                     month_tx=0, at=self.clock.moment())
+
+    def _peer(self) -> LinkPeer | None:
+        """Пир линка у ядра сейчас: рукопожатие 10 с назад (жив) или 900 с назад (мёртв); не узнать — `None`."""
+        if self.unknown:
+            return None
+        ago = 10 if self.alive else 900
+        return LinkPeer(pub=SRV_OLD, addr="203.0.113.10", port=51820,
+                        handshake=self.clock.clock.moment(self.clock.now() - timedelta(seconds=ago)))
 
     def _switch(self, conf: LinkConf, joining: bool = False) -> Applied:
         self.switches.append((conf.conf, joining))
@@ -280,8 +297,8 @@ class Proc:
 
 
 def _deps(scene: Scene) -> dict[str, Any]:
-    return {"gwhost": scene.gwhost, "channel": scene.channel, "ask": scene.ask,
-            "join": bound(scene.join, "gw.rekey.JoinSide")}
+    return {"host": scene.gwhost, "channel": scene.channel, "ask": scene.ask,
+            "join": bound(scene.join, "gw.rekey.JoinSide"), "max_age": lambda: int(HANDSHAKE_MAX_AGE.default)}
 
 
 def rekey_stand(tmp_path: str | Path, scene: Scene | None = None, *,

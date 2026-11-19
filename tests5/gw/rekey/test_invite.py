@@ -87,6 +87,28 @@ def test_apply_makes_the_gateway_ready_and_closes_the_question(w):
     assert w.p.question() is None
 
 
+def test_consent_given_is_busy_for_an_update_and_a_question_is_not(w):
+    """`link_go` может прийти посреди установки обновления: готовая к переключению смена — «занят» (как в 4.2.0)."""
+    w.p.word("link_next", next_word())
+    assert w.p.api.busy() is False
+    w.p.answer(True)
+    assert w.p.api.state().phase == "ready" and w.p.api.busy() is True
+
+
+def test_a_refusal_is_remembered_for_a_day_and_then_forgotten(w):
+    w.p.word("link_next", next_word())
+    w.p.answer(False)
+    w.st.clock.shift(seconds=rekey_model.DECLINED_KEEP_S - 60)
+    w.p.tick()
+    w.p.word("link_next", next_word())
+    assert w.scene.acks()[-1][:2] == (RID, "declined") and w.scene.asked() == ["link"], "отказ забыт раньше суток"
+    w.st.clock.shift(seconds=120)
+    w.p.tick()
+    assert w.p.api.state() is None
+    w.p.word("link_next", next_word())
+    assert w.scene.acks()[-1] == (RID, "asked", "") and w.scene.asked() == ["link", "link"]
+
+
 def test_cancel_declines_and_the_same_number_is_refused_again_without_asking(w):
     """Сервер, не получивший ответа при лежащем канале, повторит тот же номер — отказ без нового вопроса."""
     w.p.word("link_next", next_word())
@@ -109,7 +131,7 @@ def test_an_answer_to_another_value_is_stale_and_changes_nothing(w):
 
 def test_the_question_expires_after_a_day_once(w):
     w.p.word("link_next", next_word())
-    w.st.clock.shift(seconds=rekey_model.SEARCH_S - 60)
+    w.st.clock.shift(seconds=rekey_model.ASKED_KEEP_S - 60)
     w.p.tick()
     assert w.p.api.state() is not None and w.st.events.emitted == []
     w.st.clock.shift(seconds=120)
@@ -122,7 +144,7 @@ def test_the_question_expires_after_a_day_once(w):
 def test_consent_without_link_go_expires_after_a_day_and_never_touches_the_link(w):
     asked_and_ready(w.p)
     w.scene.alive = False
-    w.st.clock.shift(seconds=rekey_model.SEARCH_S + 60)
+    w.st.clock.shift(seconds=rekey_model.ASKED_KEEP_S + 60)
     w.p.tick()
     assert [(e.kind, e.variant) for e in w.st.events.emitted] == [(WITHDRAWN, "expired")]
     assert w.scene.switches == [] and w.p.api.state() is None

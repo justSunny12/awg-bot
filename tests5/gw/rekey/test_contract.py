@@ -46,8 +46,16 @@ def test_the_join_side_port_has_one_method_open():
 def test_terms_are_the_contract_ones():
     m = rekey_model
     assert (m.SWITCH_S, m.SEARCH_S, m.SEARCH_STEP_S, m.TICK_S, m.SETTINGS) == (90, 24 * 3600, (180, 1800), 10, ())
-    assert set(get_args(m.Phase)) == {"asked", "ready", "switched", "back", "declined"}
+    assert set(get_args(m.Phase)) == {"asked", "ready", "switched", "back", "declined", "fixed"}
     assert set(get_args(m.Auto)) == {"", "i1", "join"}
+
+
+def test_the_day_terms_and_the_reading_step_are_those_of_4_2():
+    """Вопрос, согласие без `link_go`, метка отказа — сутки; замер рукопожатия в поиске — раз в 30 с, «мёртв» — два
+    замера подряд (как в 4.2.0): короче — отказ забывается до того, как сервер повторит номер; чаще — один всплеск
+    потерь переставляет живой линк."""
+    m = rekey_model
+    assert (m.ASKED_KEEP_S, m.DECLINED_KEEP_S, m.FIXED_KEEP_S, m.DEAD_STEP_S) == (24 * 3600, 24 * 3600, 24 * 3600, 30)
 
 
 def test_the_module_owns_the_four_link_key_events_editing_the_invitation_message():

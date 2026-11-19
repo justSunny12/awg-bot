@@ -8,7 +8,13 @@
 сопряжения, его открывает `open`).
 
 Приветствие несёт поля сопряжения, пока код не введён, и после верного кода, пока линк ещё на ключах токена (обрыв
-между `join_ok` и `link_go` — сервер в такой сессии повторит `join_ok` и `link_next` тому же эфемерному ключу).
+между `join_ok` и `link_go` — сервер в такой сессии повторит `join_ok` и `link_next` тому же эфемерному ключу). После
+переключения (`gw.rekey` в `switched`) и после фиксации смены этого сопряжения (`fixed`) — нет: сервер уже на
+постоянных ключах, приветствие с номером заявки он счёл бы чужим.
+
+Смена ключей «этого сопряжения» закреплена, когда `gw.rekey.state()` — фаза `fixed` смены после кода (`auto = join`)
+с моментом фиксации не раньше подтверждения кода (`accepted_at` записи): запись `fixed` прошлого подключения (живёт
+сутки) к новому не относится.
 """
 from __future__ import annotations
 
@@ -16,6 +22,7 @@ from typing import Mapping
 
 from awgbot.agent.gw.join.ctx import Ctx, log
 from awgbot.agent.gw.join.store import Rec
+from awgbot.agent.gw.rekey.model import Rekey
 from awgbot.agent.identity.model import BindingRef
 from awgbot.agent.wire import envelope, ident, sas
 from awgbot.agent.wire.gwchan.check import CfgRefused, check_join_box
@@ -24,6 +31,16 @@ from awgbot.agent.wire.gwchan.kinds import Body, HelloPart, Json
 from awgbot.proto.errors import ApiError
 
 HOST_MAX = 63
+
+
+def fixed(ctx: Ctx, st: Rec, rk: Rekey | None) -> bool:
+    """Смена ключей этого сопряжения закреплена (см. шапку)."""
+    if rk is None or rk.phase != "fixed" or rk.auto != "join":
+        return False
+    try:
+        return ctx.clock.parse(str(rk.since)) >= ctx.clock.parse(str(st.get("accepted_at") or ""))
+    except ValueError:
+        return False
 
 
 def pairing(ctx: Ctx, st: Rec) -> bool:
@@ -38,7 +55,9 @@ def pairing(ctx: Ctx, st: Rec) -> bool:
     except Exception as e:                                # noqa: BLE001 — не узнать: по записи сопряжения
         log.info("gateway: смена ключей не прочитана: %s", e)
         return True
-    return rk is None or rk.phase != "switched"
+    if rk is not None and rk.phase == "switched":
+        return False
+    return not fixed(ctx, st, rk)
 
 
 def _pair(ctx: Ctx, st: Rec) -> tuple[bytes, bytes]:
@@ -121,8 +140,9 @@ def refused_in(ctx: Ctx, body: Body) -> None:
 
 
 def ok_in(ctx: Ctx, body: Body) -> None:
-    """`join_ok`: описатель администратора сервера — администратор шлюза сразу (привязки Telegram описателя и
-    терминал шлюза); имя слота. Повтор после обрыва — секреты уже приняты."""
+    """`join_ok`: описатель администратора сервера — администратор шлюза сразу (привязки Telegram описателя;
+    терминал шлюза у администратора остаётся — правило `identity.admin_put`); имя слота. Повтор после обрыва —
+    секреты уже приняты."""
     with ctx.lock:
         st = ctx.store.join()
         kp = ctx.live.kp
@@ -143,12 +163,13 @@ def ok_in(ctx: Ctx, body: Body) -> None:
                 refs.append(BindingRef(provider=ident.PROVIDER, subject=str(entry.get("s") or ""), label="",
                                        handle=str(entry.get("h") or "")))
         try:
-            ctx.identity.admin_put(refs + [BindingRef(provider="cli", subject="root", label="", handle="")])
+            ctx.identity.admin_put(refs)                  # терминал шлюза (`cli:root`) `identity` оставляет сам
         except ApiError as e:
             log.warning("gateway: администратор шлюза не назван: %s", e.data.get("why") or e.name)
             return
         with ctx.store.tx():
-            ctx.store.join_put({**st, "phase": "accepted", "name": str(box.get("name") or st.get("name") or "")[:64]})
+            ctx.store.join_put({**st, "phase": "accepted", "accepted_at": str(ctx.clock.moment()),
+                                "name": str(box.get("name") or st.get("name") or "")[:64]})
         ctx.live.code = ""
     log.info("gateway: код подтверждён сервером AWG — жду постоянные ключи линка")
 
@@ -168,15 +189,19 @@ def open_box(ctx: Ctx, box: str) -> LinkConf | None:
 
 
 def done_ok(ctx: Ctx, body: Body) -> None:
-    """`join_done_ok`: сервер принял конец сопряжения — запись больше не нужна."""
+    """`join_done_ok`: сервер принял конец сопряжения — `join_done` больше не шлётся, эфемерная пара прочь. Ход
+    `done` остаётся видным терминалу (он опрашивает ход до конца и не должен увидеть «подключения нет» вместо
+    «готово»); запись сменит следующая команда подключения."""
     with ctx.lock:
         st = ctx.store.join()
         if not st.get("id") or str(body.get("id") or "") != st.get("id") or st.get("phase") != "done":
             return
+        rec: Rec = {k: v for k, v in st.items() if k not in ("eph_priv", "eph_pub")}
+        rec["acked"] = True
         with ctx.store.tx():
-            ctx.store.join_put({})
+            ctx.store.join_put(rec)
         ctx.live.reset()
     log.info("gateway: сервер AWG принял конец сопряжения")
 
 
-__all__ = ["done_ok", "eph_in", "hello", "ok_in", "open_box", "pairing", "refused_in", "wrong_in"]
+__all__ = ["done_ok", "eph_in", "fixed", "hello", "ok_in", "open_box", "pairing", "refused_in", "wrong_in"]

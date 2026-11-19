@@ -7,8 +7,9 @@
 привезти новый, а процесс тот же. Нет конфига, адреса или ключа — попытка не идёт, пауза растёт. Паузы — 5, 15, 45,
 135, 300 с со сдвигом ±40 % (ровный ритм попыток был бы маячком в туннеле); счёт с начала — после открытой сессии
 (сервер своей линии ответил) и после побудки (`kick`: линк ожил, а сессии нет — такт `gw.channel.watch`; конфиг
-линка вернулся; подключения снова разрешены). Клиент погашен (конфига линка нет дольше срока) или подключения
-остановлены (`hold`) — попыток нет, цикл ждёт побудки или остановки.
+линка вернулся; подключения снова разрешены). Сессию закрыли ради новой (`reconnect`: линк встал на новые ключи,
+порт канала в юните сменился) — следующая попытка сразу, без паузы. Клиент погашен (конфига линка нет дольше срока)
+или подключения остановлены (`hold`) — попыток нет, цикл ждёт побудки или остановки.
 
 Первое слово. `hello` — выпуск и линия шлюза (`proto/release.py`), нонс шлюза и поля частей (`Part.hello`); ответ
 сервера ждётся не дольше `envelope.FIRST_LINE_S` по монотонным часам сборки. Подписанное слово любой формы —
@@ -79,10 +80,17 @@ class Client:
                 live.kick.wait()          # погашен или остановлен: ждать возврата конфига, разрешения или остановки
                 attempt = 0
                 continue
+            with live.lock:
+                live.again = False                        # просьба до этой попытки ею и исполнена
             if self._once():
                 attempt = 0
             if stop.is_set():
                 break
+            with live.lock:
+                again, live.again = live.again, False
+            if again:
+                attempt = 0                               # сессию закрыли ради новой (`reconnect`) — без паузы
+                continue
             delay = SESSION_PAUSES_S[min(attempt, len(SESSION_PAUSES_S) - 1)] * self._ctx.jitter(1 - SHIFT, 1 + SHIFT)
             attempt += 1
             live.kick.clear()
@@ -164,16 +172,23 @@ class Client:
         return addr, self._port(), key
 
     def _port(self) -> int:
+        """Порт попытки (см. шапку); запоминается вместе с тем, откуда он: такт `watch` переподключает сессию, чей
+        порт из юнита обвязки, когда в юните он уже другой."""
+        live = self._ctx.live
         for part in self._ctx.parts.get():
-            got = part.port()
-            if got is not None:
-                return int(got)
+            own = part.port()
+            if own is not None:
+                live.port, live.port_env = int(own), False
+                return int(own)
         try:
             port = self._ctx.host.env().channel_port
         except Exception as e:                            # noqa: BLE001 — юнит не прочитан: порт по умолчанию
             log.info("канал линка: порт канала из юнита не прочитан (%s) — порт по умолчанию", e)
+            live.port, live.port_env = DEFAULT_PORT, True    # прочитается позже другим — такт переподключит
             return DEFAULT_PORT
-        return int(port) if port else DEFAULT_PORT
+        got = int(port) if port else DEFAULT_PORT
+        live.port, live.port_env = got, True
+        return got
 
     def _hello(self, conn: Conn, key: bytes, table: parts_mod.Table) -> bool:
         ctx = self._ctx
