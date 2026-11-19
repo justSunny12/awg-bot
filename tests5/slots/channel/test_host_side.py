@@ -1,0 +1,159 @@
+"""Сторона хоста канала и факты для верхних (`slots.md` II.8, II.9 `slots.channel`; II.3 `fw_links`, `channel_ports`,
+`old_uplink`; II.11 п. 15, 47): слушатель — только на адресах линков, по серверу на адрес, сокет процесс агента
+открывает сам (у службы хоста он не просит ничего); лежащий линк одного слота не уносит канал другого; слот —
+пара «адрес + ключ»; файерволу — линки, порты и транзит.
+
+Цена ошибки: слушатель на всех адресах сервера открывает канал наружу; один непригодный адрес линка (линк ещё не
+поднят) оставляет без канала все шлюзы; шлюз с ключом соседнего слота получает сессию чужого слота и его
+документ; файервол не открывает порт канала или пускает транзит через слот, который шлюзом не работает.
+"""
+from __future__ import annotations
+
+import pytest
+
+from awgbot.agent.slots import model as m
+from awgbot.proto.errors import ApiError
+from tests5.slots._make import link_name
+
+from ._make import fault, listen_addrs, listening, need_loop, until
+
+
+# ── слушатель ────────────────────────────────────────────────────────────────
+
+def test_the_listener_stands_on_the_link_address_and_the_channel_port(w):
+    w.usable_slot(1)
+    w.listen()
+    assert listening(w.server_addr(1), w.port)
+    bound = listen_addrs(w.port)
+    if bound is not None:                               # Linux: видно, на каких адресах стоит порт
+        assert bound == {w.server_addr(1)}, f"слушатель канала не только на адресе линка: {bound}"
+
+
+def test_the_listener_asks_the_host_service_for_nothing(w):
+    """Сокет слушателя на адресе своего линка процесс агента открывает сам (`core/net` такого назначения нет)."""
+    w.usable_slot(1)
+    w.listen()
+    w.session(1)
+    asked = [op for op in w.host.ops() if op.startswith("net.")]
+    assert asked == [], f"слушатель канала просил сокет у службы хоста: {asked}"
+
+
+def test_a_bare_card_slot_keeps_its_listener(w):
+    """Шлюз чужой линии должен прийти снова после обновления: слушатель на его линке остаётся."""
+    w.transfer_slot(1)
+    w.listen(1)
+    assert listening(w.server_addr(1), w.port)
+
+
+def test_a_link_address_that_is_not_up_does_not_take_the_other_slot_down(make):
+    """Адрес линка слота 2 на машине не поднят (bind откажет): слот 1 слушает и держит сессию, задача жива."""
+    w = make(cidrs={2: "192.0.2.0/30"})
+    gw = w.usable_slot(1)
+    w.usable_slot(2)
+    lst = w.listen(1)
+    conn, _ = w.session(1)
+    conn.send(gw.snap())
+    assert until(lambda: w.slots.snapshot(1) is not None)
+    assert lst.error is None and lst.thread.is_alive(), f"задача слушателя упала: {lst.error!r}"
+
+
+def test_two_slots_hold_their_sessions_at_once(w):
+    need_loop("127.0.0.5")
+    w.usable_slot(1)
+    w.usable_slot(2)
+    w.listen()
+    w.session(1)
+    w.session(2)
+    assert (w.slots.channel_alive(1), w.slots.channel_alive(2)) == (True, True)
+    bound = listen_addrs(w.port)
+    if bound is not None:
+        assert bound == {w.server_addr(1), w.server_addr(2)}, f"по слушателю на адрес линка: {bound}"
+
+
+def test_the_key_of_another_slot_opens_no_session_at_this_address(w):
+    """Слот — пара «локальный адрес + ключ, которым сошлась подпись»: ключ слота 2 на адресе слота 1 — не сессия."""
+    need_loop("127.0.0.5")
+    w.usable_slot(1)
+    w.usable_slot(2)
+    w.listen()
+    conn = w.connect(1, w.gws[2])
+    conn.hello()
+    assert conn.rest() == b"", "шлюз со ключом соседнего слота получил ответ"
+    assert until(lambda: fault(w, 1) == "wrong_slot"), fault(w, 1)
+    assert (w.slots.channel_alive(1), w.slots.channel_alive(2)) == (False, False)
+
+
+def test_a_slot_added_later_gets_its_listener(w):
+    need_loop("127.0.0.5")
+    w.usable_slot(1)
+    w.listen(1)
+    w.usable_slot(2)
+    w.tick("slots.liveness")
+    assert until(lambda: listening(w.server_addr(2), w.port)), "у нового слота не встал слушатель"
+    w.session(2)
+
+
+def test_removing_a_slot_closes_only_its_listener_and_session(w):
+    need_loop("127.0.0.5")
+    gw1 = w.usable_slot(1)
+    w.usable_slot(2)
+    w.listen()
+    first, _ = w.session(1)
+    second, _ = w.session(2)
+    with w.admin_acts():
+        w.slots.remove(2)
+    w.tick("slots.liveness")
+    assert second.closed(), "сессия снятого слота жива"
+    assert until(lambda: not listening(w.server_addr(2), w.port)), "слушатель снятого слота остался"
+    first.send(gw1.snap())
+    assert until(lambda: w.slots.snapshot(1) is not None), "снятие соседнего слота задело сессию"
+
+
+# ── порт канала ──────────────────────────────────────────────────────────────
+
+def test_the_channel_port_is_the_setting(w):
+    w.usable_slot(1)
+    assert w.slots.channel_ports() == m.ChannelPorts(port=w.port, extra=[])
+
+
+def test_no_channel_port_while_the_slots_are_not_set_up(make):
+    w = make(settings={"app.routing.gw_interface": ""})
+    assert w.slots.channel_ports().port is None
+
+
+# ── линки для файервола ──────────────────────────────────────────────────────
+
+def test_the_link_of_a_usable_slot_for_the_firewall(w):
+    w.usable_slot(1)
+    facts = {f.link: f for f in w.slots.fw_links()}
+    port = int(m.LINK_PORTS.default[0])                 # порт линка первого слота — первый из настройки
+    assert facts[link_name(1)] == m.LinkFact(link=link_name(1), port=port, gw4=w.gw_addr(1), vps4=w.server_addr(1),
+                                             quarantined=False, transit=False)
+
+
+def test_the_transit_follows_the_lan_mode_of_a_usable_slot(w):
+    w.usable_slot(1, lan=["192.168.60.0/24"], lan_mode=True)
+    w.usable_slot(2)
+    facts = {f.link: f.transit for f in w.slots.fw_links()}
+    assert facts == {link_name(1): True, link_name(2): False}
+
+
+def test_an_unread_link_config_gives_empty_fields_not_a_refusal(w):
+    w.usable_slot(1)
+    w.low.peers.reset("heads").refuse("heads", "unavailable", {"via": "core", "op": "iface.heads", "code": "failed",
+                                                               "why": "read", "detail": "DUMMY"})
+    try:
+        facts = {f.link: f for f in w.slots.fw_links()}
+    except ApiError as e:                                # pragma: no cover — провал с понятной причиной
+        pytest.fail(f"fw_links отказал вместо пустых полей: {e!r}")
+    fact = facts[link_name(1)]
+    assert (fact.port, fact.gw4, fact.vps4) == (None, None, None), fact
+
+
+# ── переезд профилей ─────────────────────────────────────────────────────────
+
+def test_no_old_uplink_without_a_moving_interface(w):
+    """Окна переезда нет (`peers.ifaces` — только основной интерфейс): ждать аплинка нового интерфейса некому."""
+    w.usable_slot(1)
+    w.transfer_slot(2)
+    assert w.slots.old_uplink() == []

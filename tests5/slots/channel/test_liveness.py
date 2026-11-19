@@ -1,0 +1,164 @@
+"""Живость канала (`slots.md` II.2 `Channel`, II.3 `channel`, `channels`, `channel_alive`, `link_state`; II.9
+`slots.liveness`): на связи ли шлюз, когда был, каким выпуском; что меняется, когда шлюз замолчал; мёртвые сессии
+снимает такт живости; байты канала не идут в счёт трафика пользователей.
+
+Событий живости у слотов нет: окно живости, серии и переключение — у маршрутизации (II.1); каталог за слотами
+событий о связи не называет.
+
+Цена ошибки: карточка показывает «на связи» шлюз, у которого линк давно без рукопожатия (или «не на связи» —
+шлюз, у которого есть сессия, а ядро просто не ответило); «последний раз на связи» обнуляется закрытием сессии —
+напоминания и наборы обновлений считают шлюз никогда не виденным; зависшая сессия мёртвого линка держится вечно и
+вытесняет новую; маршрутизация видит трафик пользователей там, где ходит только канал, и держит мёртвый шлюз
+активным.
+"""
+from __future__ import annotations
+
+import pytest
+
+from awgbot.agent.slots import model as m
+from awgbot.proto.errors import ApiError
+from tests5.slots._make import moment, why
+
+from ._make import STALE, until
+
+
+def _alive(w, n=1):
+    return until(lambda: w.slots.channel_alive(n))
+
+
+def _gone(w, n=1):
+    return until(lambda: not w.slots.channel_alive(n))
+
+
+# ── чтения канала ────────────────────────────────────────────────────────────
+
+def test_a_slot_never_heard_from_is_offline_and_never_seen(w):
+    w.usable_slot(1)
+    ch = w.slots.channel(1)
+    assert (ch.online, ch.ever, ch.seen_at, ch.since, ch.has_snap) == (False, False, None, None, False)
+    assert w.slots.channel_alive(1) is False
+
+
+def test_an_open_session_with_a_fresh_link_is_online(w):
+    w.usable_slot(1)
+    w.live(1)
+    w.listen()
+    w.session(1)
+    ch = w.slots.channel(1)
+    now = moment(w.clock.now())
+    assert (ch.online, ch.link_fresh, ch.ever) == (True, True, True)
+    assert ch.since == now and ch.seen_at == now
+
+
+def test_the_snapshot_names_the_gateway_release(w):
+    gw = w.usable_slot(1)
+    w.listen()
+    conn, _ = w.session(1)
+    conn.send(gw.snap(agent_version="4.9.0", egress_ok=True))
+    assert until(lambda: w.slots.channel(1).has_snap)
+    ch = w.slots.channel(1)
+    assert (ch.version, ch.egress_ok, ch.snapshot_at) == ("4.9.0", True, moment(w.clock.now()))
+
+
+def test_a_stale_link_is_not_online_even_with_a_session(w):
+    w.usable_slot(1)
+    w.live(1, age=STALE)
+    w.listen()
+    w.session(1)
+    ch = w.slots.channel(1)
+    assert (ch.online, ch.link_fresh) == (False, False), "шлюз без свежего рукопожатия линка назван «на связи»"
+
+
+def test_an_unknown_link_is_not_turned_into_a_dead_one(w):
+    """Ядро не ответило о линке — `link_fresh` не известен, а «на связи» — по сессии (не узнать ≠ нет)."""
+    w.usable_slot(1)
+    w.low.peers.reset("show").refuse("show", "unavailable", {"via": "core", "op": "iface.show", "code": "busy",
+                                                             "why": "busy", "detail": "DUMMY"})
+    w.listen()
+    w.session(1)
+    ch = w.slots.channel(1)
+    assert ch.link_fresh is None, "отказ чтения линка показан как «рукопожатия нет»"
+    assert ch.online is True
+    assert [c.link_fresh for c in w.slots.channels()] == [None], "перечень каналов отказал вместо «не узнать»"
+
+
+def test_the_channels_come_in_the_order_of_the_list(w):
+    w.usable_slot(1)
+    w.usable_slot(2, preferred=True)
+    assert [c.slot for c in w.slots.channels()] == [s.id for s in w.slots.list()] == [2, 1]
+
+
+def test_no_channel_for_a_missing_slot(w):
+    w.usable_slot(1)
+    with pytest.raises(ApiError) as e:
+        w.slots.channel(7)
+    assert why(e) == ("failed", m.NO_SLOT)
+
+
+# ── шлюз замолчал ────────────────────────────────────────────────────────────
+
+def test_a_gateway_gone_keeps_its_last_contact(w):
+    w.usable_slot(1)
+    w.live(1)
+    w.listen()
+    conn, _ = w.session(1)
+    seen = w.slots.channel(1).seen_at
+    w.clock.shift(minutes=3)
+    conn.close()
+    assert _gone(w), "сессия не закрылась вслед за шлюзом"
+    ch = w.slots.channel(1)
+    assert (ch.online, ch.ever) == (False, True)
+    assert ch.seen_at is not None and ch.seen_at >= seen, "«последний раз на связи» стёрт закрытием сессии"
+    assert w.events("slots").kinds() == [], "у слотов нет событий о связи шлюза"
+
+
+def test_the_liveness_tick_takes_down_a_session_of_a_dead_link(w):
+    w.usable_slot(1)
+    w.live(1)
+    w.listen()
+    conn, _ = w.session(1)
+    w.clock.shift(hours=2)                     # рукопожатие линка теперь двухчасовой давности
+    w.tick("slots.liveness")
+    assert conn.closed(), "сессия мёртвого линка пережила такт живости"
+    assert _gone(w)
+    assert w.events("slots").kinds() == []
+
+
+def test_the_liveness_tick_keeps_a_session_of_a_live_link(w):
+    gw = w.usable_slot(1)
+    w.live(1)
+    w.listen()
+    conn, _ = w.session(1)
+    w.tick("slots.liveness")
+    conn.send(gw.snap())
+    assert until(lambda: w.slots.snapshot(1) is not None), "такт живости снял сессию живого линка"
+    assert w.slots.channel_alive(1)
+
+
+def test_the_last_contact_moves_on_with_the_liveness_ticks_of_a_live_session(w):
+    """Каждые четыре такта живости — сверка доставки живым сессиям и запись `seen`."""
+    w.usable_slot(1)
+    w.live(1)
+    w.listen()
+    w.session(1)
+    now = w.clock.shift(minutes=10)
+    w.live(1)
+    for _ in range(4):
+        w.tick("slots.liveness")
+    assert until(lambda: w.slots.channel(1).seen_at == moment(now)), w.slots.channel(1).seen_at
+
+
+# ── счёт байт канала ─────────────────────────────────────────────────────────
+
+def test_the_link_state_leaves_out_the_bytes_of_the_channel(w):
+    """`link_state` — уликам о трафике пользователей: счётчики линка за вычетом канала (с накладными)."""
+    gw = w.usable_slot(1)
+    total = 1_000_000
+    w.live(1, rx=total, tx=total)
+    w.listen()
+    conn, _ = w.session(1)
+    conn.send(gw.snap())
+    assert until(lambda: w.slots.snapshot(1) is not None)
+    state = w.slots.link_state(1)
+    assert 0 <= state.rx <= total - conn.sent, f"байты канала от шлюза засчитаны трафику: {state.rx}"
+    assert 0 <= state.tx <= total - conn.received, f"байты канала к шлюзу засчитаны трафику: {state.tx}"
