@@ -123,6 +123,20 @@ class Machines:
             raise TableError(f"исполнитель действий {kind.__name__} уже назван")
         self._runs[kind] = run
 
+    def done(self, key: str, outcome: Outcome, *, cur: sqlite3.Cursor | None = None) -> bool:
+        if cur is not None:
+            return self._done(cur, key, outcome)
+        with self._kernel.tx(immediate=True, owner=OWNER) as own:
+            return self._done(own, key, outcome)
+
+    def _done(self, cur: sqlite3.Cursor, key: str, outcome: Outcome) -> bool:
+        machine = store.effect_close(cur, key, outcome)
+        if machine is None:
+            return False
+        self._step(cur, cast(MachineKey, machine), outcome, 0)
+        self._hold.pop(key, None)
+        return True
+
     def journal(self, write: JournalWrite) -> None:
         if self._journal is not None:
             raise TableError("писатель роли журнала уже назван")

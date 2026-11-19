@@ -187,6 +187,39 @@ def test_an_effect_without_an_outcome_waits_and_is_retried_by_the_monotonic_cloc
     assert len(calls) == 3 and rig.row("out").state == "away"
 
 
+def test_an_outcome_from_outside_closes_the_waiting_effect_at_once_and_only_once(rig):
+    """Подтверждение второй стороны приходит не ответом исполнителя: действие закрывается сразу (не дожидаясь
+    очередного повтора), исход идёт автомату один раз, повторов больше нет; чужой и уже закрытый ключ — ничего."""
+    _out(rig, [rule("out.T01", ["home"], "go", "going", effects=[Ping("a")], episode="0123456789abcdef"),
+               rule("out.T02", ["going"], "pong", "away")])
+    calls: list[str] = []
+    rig.engine.executor(Ping, lambda effect, key: calls.append(key))        # попытка без исхода
+    rig.engine.send("out", Event("go"))
+    rig.engine.tick()
+    key = "out:0123456789abcdef:1:0"
+    assert calls == [key] and rig.effects() == [(key, "wait")]
+    assert rig.engine.done("out:ffffffffffffffff:1:0", Event("pong")) is False and rig.row("out").state == "going"
+    assert rig.engine.done(key, Event("pong")) is True
+    assert rig.row("out").state == "away" and rig.effects() == [(key, "done")]
+    assert rig.engine.done(key, Event("pong")) is False, "исход закрытого действия принят второй раз"
+    rig.mono[0] += RETRY_BASE_S * 4
+    rig.engine.tick()
+    assert calls == [key], "закрытое действие повторено"
+
+
+def test_an_outcome_from_outside_in_a_rolled_back_transaction_closes_nothing(rig):
+    _out(rig, [rule("out.T01", ["home"], "go", "going", effects=[Ping("a")], episode="0123456789abcdef"),
+               rule("out.T02", ["going"], "pong", "away")])
+    rig.engine.executor(Ping, lambda effect, key: None)
+    rig.engine.send("out", Event("go"))
+    key = "out:0123456789abcdef:1:0"
+    with pytest.raises(RuntimeError):
+        with rig.kernel.tx(immediate=True, owner="reserve") as cur:
+            assert rig.engine.done(key, Event("pong"), cur=cur) is True
+            raise RuntimeError("откат")
+    assert rig.row("out").state == "going" and rig.effects() == [(key, "wait")]
+
+
 def test_a_failing_executor_is_no_outcome(rig):
     _out(rig, [rule("out.T01", ["home"], "go", "going", effects=[Ping("a")])])
 

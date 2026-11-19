@@ -150,6 +150,17 @@ def effect_done(cur: sqlite3.Cursor, key: str, result: object) -> bool:
     return int(cur.rowcount) > 0
 
 
+def effect_close(cur: sqlite3.Cursor, key: str, result: object) -> str | None:
+    """Исход пришёл извне (подтверждение второй стороны): действие, ещё не закрытое (ждёт повтора или исполняется),
+    закрывается этим исходом. Ответ — автомат действия; действия нет или оно уже закрыто — `None`."""
+    row = cur.execute("SELECT machine FROM rsv_effect WHERE key = ? AND state IN ('wait', 'run')", (key,)).fetchone()
+    if row is None:
+        return None
+    cur.execute("UPDATE rsv_effect SET state = 'done', result = ? WHERE key = ? AND state IN ('wait', 'run')",
+                (codec.dump(result), key))
+    return str(row[0]) if int(cur.rowcount) > 0 else None
+
+
 def effect_back(cur: sqlite3.Cursor, key: str) -> None:
     """Исхода нет — действие ждёт повтора."""
     cur.execute("UPDATE rsv_effect SET state = 'wait', tries = tries + 1 WHERE key = ? AND state = 'run'", (key,))
