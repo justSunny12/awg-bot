@@ -1,269 +1,220 @@
-"""_accept.py — верный код, фиксация и возврат.
+"""_accept.py — верный код, секреты живой сессии сопряжения, фиксация и конец сопряжения.
 
-Верный код: строка слота — новое устройство «Шлюз N» или своё (новый слот),
-замена устройства в слоте, «🔁 Настроить заново» (то же устройство); снимок,
-сессия и документ прежнего устройства — вон; join_ok — секреты под
-SecretBox(Kp); смена ключей `auto=join` (постоянные ключи, PSK, Jc…H4, I1).
-Фиксация — hello новым ключом (смена ключей слота): штампа сопряжения в конфиге
-больше нет — карантин снят, `.join-prev` прочь. Итог — `join_done` от агента,
-уже полного (или `installed` нового агента), — «шлюз подключён».
-
-Возврат (отмена, срок, третий неверный код) — сразу: новый слот — линк
-снимается (первый слот — новые случайные ключи, как при снятии слота), замена
-— `.join-prev` на место; слушатель на адресе закрывается со следующим
-`ensure`, файервол перерисовывается. Возврат по сроку и по «не доведено» говорит
-администратору событием (`_say`) в той же транзакции, что снятие записи.
+Верный код: строка слота на новом устройстве «Шлюз N» или своём (новый слот), другое устройство в слоте (замена),
+то же устройство заново; признак «устройство — шлюз» — той же транзакцией, что строка; снимок, сессия и документ
+прежней установки — прочь (ключи слота «о стоящем на шлюзе»); решение о боте шлюза; затем смена ключей без вопроса
+(`auto = join`). Живой сессии сопряжения — `join_ok` (секреты под ключом сопряжения) и `link_next` (конфиг новых
+ключей тоже под ним: ключ канала этой сессии выводится из закрытого ключа токена, и держатель токена, перетянувший
+адрес пира на себя, иначе прочёл бы постоянный ключ слота). После кода — только тот шлюз, чей код ввели (его
+эфемерный ключ). Фиксация — `hello` новым ключом в обычной сессии: карантин снят, отложенное прочь. Итог —
+`join_done` или `installed` шлюза.
 """
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+import logging
+from functools import partial
 
-from awgbot.agent.kernel import joinsas
-from awgbot.agent.kernel.transit import ServiceError
-from awgbot.agent.slots.join import _say
-from awgbot.agent.slots.join._ports import PolicyError
-from awgbot.agent.slots.join.live import _LOCK, live, live_set, log, new_device_name, slot_of
-from awgbot.common import idwire
-from awgbot.common.gwchan import id1
-from awgbot.common.gwchan.gwcfg import CfgError
+from awgbot.agent.access.model import DeviceId
+from awgbot.agent.kernel.host import HostRefused
+from awgbot.agent.slots import _slot
+from awgbot.agent.slots._ctx import Ctx
+from awgbot.agent.slots._ports import Out
+from awgbot.agent.slots.bot import identity as bot_ident
+from awgbot.agent.slots.bot import part as bot_part
+from awgbot.agent.slots.join import _close, _rec
+from awgbot.agent.slots.model import DEVICE, NO_ADMIN, SlotId
+from awgbot.agent.slots.rekey import _flow, _link
+from awgbot.agent.slots.rekey import _rec as rekey_rec
+from awgbot.agent.wire import ident, sas
+from awgbot.agent.wire.gwchan import check
+from awgbot.agent.wire.gwchan.kinds import Json
+from awgbot.proto import events as ev
+from awgbot.proto.errors import ApiError
 
-if TYPE_CHECKING:
-    from awgbot.agent.slots.join.ops import Join
-
-Rec = dict[str, Any]
+log = logging.getLogger("awgbot.agent.slots")
 
 
-def accept(j: "Join", slot_id: int) -> None:
-    """Строка слота и устройство — по виду сопряжения; затем смена ключей
-    без вопроса. Зовёт ввод кода под замком сопряжения."""
-    st = j.get(slot_id)
-    admin = j.p.identity.admin()
-    if not st or admin is None:
-        raise ServiceError("Сопряжения нет")
-    kind = st.get("kind")
-    gw = j.p.slots.gateway(slot_id)
-    dev_id = st.get("device")
+def accept(ctx: Ctx, mem: _rec.Mem, slot: int) -> None:
+    """Строка слота и устройство — по виду заявки; затем смена ключей без вопроса. Под замком переходов."""
+    rec = _rec.get(ctx, slot)
+    admin = ctx.users.admin()
+    if not rec.get("id") or admin is None:
+        raise ApiError("failed", {"why": NO_ADMIN})
+    kind = rec.get("kind")
+    row = ctx.store.rows.get(int(slot))
+    dev_id = rec.get("device")
     made = 0
-    if kind in ("new", "replace") and (dev_id == "new" or dev_id is None):
-        name = st.get("name") if kind == "new" else ""
-        dc = j.p.devices.add(admin.id, name or new_device_name(slot_id))
-        dev_id = made = dc.device_id
-    dev = j.p.devices.get(int(dev_id)) if dev_id not in (None, "new") else None
-    if dev is None:
-        raise ServiceError("Устройство слота не найдено")
-    if dev.routing_on:
-        j.p.slots.set_routing_device(dev.id, False)      # шлюзу РФ-доступ не нужен никогда
-    if kind == "new":
-        j.p.slots.slot_add(dev.id, st["link_if"], int(st["port"]), st["cidr"], slot=int(slot_id))
-    elif gw is not None and kind == "replace" and gw.device_id != dev.id:
-        j.p.slots.device_replace(gw.id, dev.id)
-    elif gw is not None:
-        j.p.slots.link_forget(gw.id)                     # снимок, сессия, документ прежней установки — вон
-    # эфемерный ключ шлюза, чей код ввели: после кода сессия — только с ним
-    st.update(state="accepted", device=dev.id, eph=str(live(slot_id).get("eph") or ""),
-              accepted_at=j.clock.moment())
-    if made:
-        st["made"] = int(made)                           # заведено кодом — возврат его снимет
-    token = j.p.slots.bot_token(int(slot_id))
-    if st.get("bot") == "off":
-        # «без бота» при подключении: токен слота (если стоял) — прочь с сервера,
-        # решение — шлюзу разделом документа
-        j.p.slots.bot_choice(int(slot_id), True)
-    elif token:
-        # токен бота, введённый при подключении (или стоявший у слота), — шлюзу
-        # разделом token документа: у новой установки другого пути к нему нет
-        j.p.slots.token_mark(int(slot_id), token)
-        j.p.slots.bot_choice(int(slot_id), False)        # прежнее «без бота» слота этим токеном снято
-    elif kind == "new":
-        j.p.slots.bot_choice(int(slot_id), False)        # новый слот: решение о прежнем слоте с этим номером — не о нём
-    j.save(slot_id, st)
+    if kind in ("new", "replace") and dev_id in ("new", None):
+        name = str(rec.get("name") or "") if kind == "new" else ""
+        dev_id = made = int(ctx.devices.add(admin.id, name or _rec.new_name(slot)).id)
     try:
-        j.p.slots.rekey_stage(int(slot_id), auto="join")
-    except ServiceError as e:
-        log.warning("сопряжение: слот %s — смена ключей после кода не начата: %s", slot_id, e)
-    log.info("сопряжение: слот %s — код верный (%s)", slot_id, kind)
+        dev = ctx.devices.get(DeviceId(int(str(dev_id))))
+    except (ApiError, ValueError):
+        raise ApiError("failed", {"why": DEVICE, "device": "foreign"}) from None
+    live = mem.live.get(int(slot)) or {}
+    with ctx.store.tx():
+        if kind == "new":
+            ctx.store.rows.insert(slot=int(slot), device=int(dev.id), link_if=str(rec.get("link_if") or ""),
+                                  link_port=_rec.num(rec, "port"), link_cidr=str(rec.get("cidr") or ""),
+                                  at=str(ctx.clock.moment()))
+            ctx.devices.gateway_put(dev.id, True)
+        elif row is not None and row.device != int(dev.id):
+            ctx.store.state.forget_device(row.id)
+            ctx.store.rows.device_put(row.id, int(dev.id))
+            ctx.devices.gateway_put(DeviceId(row.device), False)
+            ctx.devices.gateway_put(dev.id, True)
+        elif row is not None:
+            ctx.store.state.forget_device(row.id)         # снимок, сессия, документ прежней установки — прочь
+        rec.update(state="accepted", device=int(dev.id), eph=str(live.get("eph") or ""),
+                   accepted_at=str(ctx.clock.moment()))
+        if made:
+            rec["made"] = made                            # заведено кодом — возврат его снимет
+        bot_part.after_code(ctx, slot, no_bot=rec.get("bot") == "off", new=kind == "new")
+        _rec.put(ctx, slot, rec)
+        _rec.progress(ctx, "accepted", rec)
+    try:
+        _flow.stage(ctx, _flow.Mem(), slot, auto="join")
+    except (HostRefused, ApiError, _flow.NoI1) as e:
+        log.warning("slots: сопряжение слота %s — смена ключей после кода не начата: %s", slot, e)
+    log.info("slots: сопряжение слота %s — код верный (%s)", slot, kind)
 
 
-def next_body(j: "Join", slot_id: int) -> Rec | None:
-    """link_next сессии сопряжения после верного кода. Смены ключей нет
-    (снята сроком переключения или перезапуском сервера посреди неё) —
-    заводится заново: иначе сопряжение ждало бы до отката."""
-    nxt = j.p.slots.rekey_next_body(slot_id)
-    if not nxt and j.get(slot_id).get("state") == "accepted" and not j.p.slots.rekey(slot_id):
-        try:
-            j.p.slots.rekey_stage(int(slot_id), auto="join")
-        except ServiceError as e:
-            log.warning("сопряжение: слот %s — смена ключей после кода не начата заново: %s", slot_id, e)
-            return None
-        nxt = j.p.slots.rekey_next_body(slot_id)
-    return _seal_next(slot_id, nxt)
+def _descriptor(ctx: Ctx) -> list[Json]:
+    """Привязки администратора описателем: основная первой, не больше `ident.MAX`."""
+    admin = ctx.identity.admin()
+    if admin is None:
+        return []
+    order = ([admin.chat] if admin.chat is not None else []) + [b for b in admin.bindings if b != admin.chat]
+    out: list[Json] = []
+    seen: set[str] = set()
+    for b in order:
+        subject = str(b.subject)
+        if b.provider != ident.PROVIDER or subject in seen:
+            continue
+        seen.add(subject)
+        entry: dict[str, Json] = {"p": ident.PROVIDER, "s": subject}
+        if b.handle:
+            entry["h"] = str(b.handle)
+        out.append(entry)
+    return out[:ident.MAX]
 
 
-def _seal_next(slot_id: int, nxt: Rec | None) -> Rec | None:
-    """Конфиг новых ключей в сессии сопряжения — под ключом сопряжения Kp:
-    ключ канала этой сессии выводится из закрытого ключа токена, и
-    держатель токена, перетянувший endpoint пира на себя, прочёл бы
-    постоянный ключ слота. Ключа сопряжения нет (сессии нет) — не шлём."""
-    if not nxt:
-        return nxt
-    kp = live(slot_id).get("kp")
-    if not kp:
+def _adapters(ctx: Ctx) -> list[Json]:
+    a = ctx.telegram.adapter()
+    if not a.on or not a.handle:
+        return []
+    return [{"p": "telegram", "handle": str(a.handle)[:32], "name": str(a.name)[:64]}]
+
+
+def ok_body(ctx: Ctx, mem: _rec.Mem, slot: int) -> dict[str, Json] | None:
+    """Тело `join_ok` живой сессии: администратор сервера описателем (шлюз применяет его сразу — сопряжение и есть
+    момент доверия), адаптеры сервера, номер и имя слота. Описатель не по форме — ответа нет: шлюз без
+    администратора хуже несостоявшегося сопряжения. Сессии нет — `None`."""
+    kp = (mem.live.get(int(slot)) or {}).get("kp")
+    rec = _rec.get(ctx, slot)
+    if not isinstance(kp, bytes) or not rec.get("id"):
         return None
-    out = {k: v for k, v in nxt.items() if k != "conf"}
-    out["box"] = joinsas.seal(kp, {"conf": nxt["conf"]})
+    box: dict[str, Json] = {"admin": _descriptor(ctx), "server_adapters": _adapters(ctx), "slot": int(slot),
+                            "name": str(rec.get("name") or "")[:64]}
+    try:
+        check.check_join_box(box)
+    except check.CfgRefused as e:
+        log.warning("slots: сопряжение слота %s — ответ не собран: %s", slot, e.code)
+        return None
+    return {"box": sas.seal(kp, box)}
+
+
+def next_body(ctx: Ctx, mem: _rec.Mem, slot: int) -> dict[str, Json] | None:
+    """`link_next` сессии сопряжения после верного кода — под ключом сопряжения. Смены нет (снята сроком
+    переключения или перезапуском сервера посреди неё) — заводится заново: иначе сопряжение ждало бы отката."""
+    kp = (mem.live.get(int(slot)) or {}).get("kp")
+    if not isinstance(kp, bytes):
+        return None
+    body = _flow.next_body(ctx, slot)
+    if body is None and _rec.get(ctx, slot).get("state") == "accepted" and not rekey_rec.get(ctx, slot):
+        try:
+            _flow.stage(ctx, _flow.Mem(), slot, auto="join")
+        except (HostRefused, ApiError, _flow.NoI1) as e:
+            log.warning("slots: сопряжение слота %s — смена ключей после кода не начата заново: %s", slot, e)
+            return None
+        body = _flow.next_body(ctx, slot)
+    if body is None:
+        return None
+    out = {k: v for k, v in body.items() if k != "conf"}
+    out["box"] = sas.seal(kp, {"conf": body.get("conf")})
     return out
 
 
-def ok_body(j: "Join", slot_id: int) -> Rec:
-    """Тело join_ok живой сессии под ключом сопряжения: администратор сервера —
-    описателем (его привязки; шлюз применяет их сразу — сопряжение и есть
-    момент доверия), адаптеры сервера, номер и имя слота. Описатель не по форме
-    (привязок больше предела — едут первые; запись, которую шлюз отвергнет) —
-    ответа нет: шлюз без администратора хуже несостоявшегося сопряжения."""
-    cur = live(slot_id)
-    st = j.get(slot_id)
-    if not cur.get("kp") or not st:
-        return {}
-    c = j.p.conf()
-    box = {"admin": list(c.admin)[:idwire.MAX], "server_adapters": list(c.adapters),
-           "slot": int(slot_id), "name": str(st.get("name") or "")[:64]}
-    try:
-        id1.check_join_box(box)
-    except CfgError as e:
-        log.warning("сопряжение: слот %s — ответ не собран: %s", slot_id, e)
-        return {}
-    return {"box": joinsas.seal(cur["kp"], box)}
+def secrets_out(ctx: Ctx, mem: _rec.Mem, slot: int) -> list[Out]:
+    """Слова живой сессии сопряжения после верного кода: секреты и новые ключи."""
+    out: list[Out] = []
+    ok = ok_body(ctx, mem, slot)
+    if ok is not None:
+        out.append(("join_ok", ok))
+    nxt = next_body(ctx, mem, slot)
+    if nxt is not None:
+        out.append(("link_next", nxt))
+    return out
 
 
-def linked(j: "Join", slot_id: int) -> None:
-    """Смена ключей после кода зафиксирована (hello новым ключом): штампа
-    нет — карантин снят; прежние ключи замены прочь; маршрут слота."""
-    with _LOCK:
-        st = j.get(slot_id)
-        if st.get("state") != "accepted":
+def linked(ctx: Ctx, slot: int) -> None:
+    """Смена ключей после кода зафиксирована (`hello` новым ключом): штампа нет — карантин снят; прежние конфиги
+    замены прочь; таблица слота, файервол и документы соседей (подсети соседей) — сейчас. Документ самого слота
+    уходит его открывающейся сессией (её первое слово — `role`)."""
+    with ctx.live.lock:
+        rec = _rec.get(ctx, slot)
+        if rec.get("state") != "accepted":
             return
-        gw = j.p.slots.gateway(slot_id)
-        if gw is not None and st.get("kind") != "new":
+        row = ctx.store.rows.get(int(slot))
+        if row is not None and rec.get("kind") != "new":
+            link = _link.slot_link(ctx, slot, row.link_if, row.link_port, row.link_cidr)
             try:
-                j.p.host.link_script("--join-drop", j.p.slots.env(gw))
-            except ServiceError as e:
-                log.warning("сопряжение: слот %s — .join-prev не убран: %s", slot_id, e)
-        st["state"] = "linked"
-        st["linked_at"] = j.clock.moment()
-        j.save(slot_id, st)
-        live_set(slot_id, None)
-    j.p.slots.firewall_refresh()
-    try:
-        j.p.host.invalidate_self_check()
-        j.p.slots.ensure_policy()
-    except PolicyError as e:
-        log.warning("сопряжение: обвязка слота %s не доведена: %s", slot_id, e)
-    j.p.slots.channel_touch()
-    log.info("сопряжение: слот %s на постоянных ключах — карантин снят", slot_id)
+                _link.ran_ok("link.slot_join", ctx.host.slot_join(link, "drop"))
+            except HostRefused as e:
+                log.warning("slots: сопряжение слота %s — отложенные конфиги не убраны: %s", slot, e)
+        rec.update(state="linked", linked_at=str(ctx.clock.moment()))
+        with ctx.store.tx():
+            _rec.put(ctx, slot, rec)
+            _rec.progress(ctx, "linked", rec)
+    _slot.later("файервол", lambda: ctx.filter.get().refresh())
+    _slot.later("адреса в туннеле и таблица слота", lambda: ctx.parts.lan.ensure())
+    for other in [r.id for r in ctx.store.rows.all() if r.id != int(slot)]:
+        _slot.later("документ соседа", partial(_close.touch, ctx, SlotId(other)))
+    _slot.later("документ слота", lambda: ctx.parts.cfg.settle(SlotId(int(slot))))
+    log.info("slots: сопряжение слота %s — линк на постоянных ключах, карантин снят", slot)
 
 
-def installed(j: "Join", slot_id: int, join_id: str = "") -> Rec:
-    """Агент подключённого шлюза сказал «установлен» или join_done —
-    сопряжение доведено: запись снимается, возвращается (для итога «шлюз подключён»); не
-    было (или id другого сопряжения) — пусто."""
-    with _LOCK:
-        st = j.get(slot_id)
-        if st.get("state") not in ("linked", "accepted") or (join_id and st.get("id") != join_id):
-            return {}
-        j.save(slot_id, {})
-        return st
+def finish(ctx: Ctx, mem: _rec.Mem, slot: int, join: str = "") -> bool:
+    """Шлюз сказал «доведено» (`join_done` своей заявки или `installed`): запись снимается, ход — «подключён».
+    Ответ — сопряжение было и закончено этим вызовом."""
+    with ctx.live.lock:
+        rec = _rec.get(ctx, slot)
+        if rec.get("state") not in ("linked", "accepted") or (join and rec.get("id") != join):
+            return False
+        with ctx.store.tx():
+            _rec.put(ctx, slot, None)
+            _rec.progress(ctx, "done", rec)
+        mem.done.add(int(slot))
+    log.info("slots: сопряжение слота %s доведено", slot)
+    return True
 
 
-def done_info(j: "Join", slot_id: int) -> tuple[str, str]:
-    """(версия агента из снимка, имя бота шлюза) для итога «шлюз подключён»."""
-    snap = j.p.slots.snapshot(int(slot_id)) or {}
-    me = j.p.slots.bot_identity(int(slot_id)) or {}
-    return str(snap.get("agent_version") or "").lstrip("v"), str(me.get("username") or "")
-
-
-def revert(j: "Join", slot_id: int, why: str) -> str:
-    """Интерфейс под токен — прочь сразу: новый слот — линк снят
-    (первый — новые случайные ключи), замена — прежние ключи на место.
-    "" — сделано, запись снята; иначе причина отказа: запись остаётся
-    «closing», такт сопряжений повторит, человеку — честно."""
-    with _LOCK:
-        st = j.get(slot_id)
-        if not st:
-            return ""
-        live_set(slot_id, None)
-        st["state"] = "closing"
-        st.setdefault("why", why)
-        j.save(slot_id, st)
-    slot = slot_of(st)
-    err = ""
-    try:
-        if st.get("kind") == "new":
-            if j.p.slots.gateway(slot_id) is not None:
-                # код был верный, а смена ключей не встала (срок accepted):
-                # строка слота, заведённая кодом, — прочь вместе с линком
-                _drop_new_row(j, slot_id)
-            _drop_made(j, st)
-            if int(slot_id) == 1:
-                j.p.host.link_script("--rekey", j.p.slots.env(slot))
-            else:
-                j.p.host.link_script("--rollback", j.p.slots.env(slot))
-                try:
-                    j.p.host.drop_policy(int(slot_id), st["link_if"])
-                except PolicyError:
-                    pass
-        else:
-            if j.p.slots.rekey(int(slot_id)):
-                j.p.slots.rekey_abort(j.p.slots.gateway(slot_id) or slot)   # смена после кода — снята
-            j.p.host.link_script("--join-revert", j.p.slots.env(slot))
-            gw = j.p.slots.gateway(slot_id)
-            prev = int(st.get("prev_device") or 0)
-            if gw is not None and prev and gw.device_id != prev and j.p.devices.get(prev) is not None:
-                # код был верный (устройство уже заменено), а смена ключей не
-                # встала: линк — прежнему устройству, и слот — ему же
-                j.p.slots.link_forget(gw.id)
-                j.p.slots.update(gw.id, device_id=prev)
-            _drop_made(j, st)
-            try:
-                j.p.slots.ensure_policy()
-            except PolicyError as e:
-                log.warning("сопряжение: политика слота %s не вернулась: %s", slot_id, e)
-            j.p.slots.channel_touch()
-    except ServiceError as e:
-        err = str(e)
-        log.warning("сопряжение: слот %s — интерфейс под токен не снят: %s", slot_id, e)
-    if not err:
-        with _LOCK:
-            if j.get(slot_id).get("id") == st.get("id"):
-                with j.store.tx():
-                    j.save(slot_id, {})
-                    _say.after_revert(j, st, why)
-            else:
-                _say.after_revert(j, st, why)            # запись сменилась, а возврат этой — сделан
-    j.p.slots.firewall_refresh()
-    log.info("сопряжение: слот %s — %s (%s)", slot_id, "закрыто" if not err else "возврат не удался", why)
-    return err
-
-
-def _drop_made(j: "Join", st: Rec) -> None:
-    """Устройство «Шлюз N», заведённое верным кодом, — прочь вместе с
-    недоведённым сопряжением: в списке администратора не остаётся пира-сироты.
-    Отказ — в журнал: линк важнее, устройство администратор снимет сам."""
-    made = int(st.get("made") or 0)
-    if not made or j.p.devices.get(made) is None or j.p.slots.by_device(made) is not None:
+def installed(ctx: Ctx, mem: _rec.Mem, slot: int) -> None:
+    """`installed` шлюза: сопряжение идёт — его конец; иначе — «шлюз настроен» (кто его бот — из снимка, принятого
+    до этого слова), если этим процессом сопряжение слота ещё не доводилось."""
+    if finish(ctx, mem, slot) or int(slot) in mem.done:
         return
-    try:
-        j.p.devices.remove(made)
-    except ServiceError as e:
-        log.warning("сопряжение: устройство %s, заведённое кодом, не снято: %s", made, e)
-
-
-def _drop_new_row(j: "Join", slot_id: int) -> None:
-    """Строка нового слота, заведённая верным кодом, — прочь (сопряжение не
-    доведено); устройство, заведённое кодом, снимает `_drop_made`."""
-    gw = j.p.slots.gateway(slot_id)
-    if gw is None:
+    if ctx.store.rows.get(int(slot)) is None:
         return
-    j.p.slots.rekey_abort(gw)
-    j.p.slots.link_forget(gw.id)
-    j.p.slots.slot_forget(gw.id)
-    j.p.slots.delete(gw.id)
+    who = bot_ident.identity(ctx, slot)
+    fields: dict[str, object] = {"slot": rekey_rec.ref(ctx, slot)}
+    if who is not None:
+        fields["gateway_bot"] = who.handle
+        if who.name:
+            fields["gateway_bot_name"] = who.name
+    with ctx.store.tx():
+        ctx.events.emit(ev.evt_gateway_installed, "", fields)
+    mem.done.add(int(slot))
+
+
+__all__ = ["accept", "finish", "installed", "linked", "next_body", "ok_body", "secrets_out"]

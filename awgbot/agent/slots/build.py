@@ -96,6 +96,9 @@ from awgbot.agent.resolver import api as resolver_api
 from awgbot.agent.slots import _pending, starts
 from awgbot.agent.slots._ctx import Ctx, Parts
 from awgbot.agent.slots._host import Host
+from awgbot.agent.slots.bot.part import Bot
+from awgbot.agent.slots.join.part import Join
+from awgbot.agent.slots.rekey.part import Rekey
 from awgbot.agent.slots.channel import Part as Channel
 from awgbot.agent.slots.channel.transport import Transport
 from awgbot.agent.slots.api import (Api, Filter, ForeignHello, ForeignUpdate, Policy, Releases, Rider, Sections,
@@ -128,9 +131,9 @@ def build(base: Base, *, host: Host, secrets: SecretFile, identity: identity_api
     parts.lan = _pending.PendingLan()              # lanmap/**
     parts.cfg = _pending.PendingCfg()              # cfg/**
     parts.gw = _pending.PendingGw()                # snapshot/, keep/, own/, svc/, smb/, feeds/, channel/srvep.py
-    parts.join = _pending.PendingJoin()            # join/**
-    parts.rekey = _pending.PendingRekey()          # rekey/**
-    parts.bot = _pending.PendingBot()              # bot/**
+    parts.join = Join(ctx)                         # join/**
+    parts.rekey = Rekey(ctx)                       # rekey/**
+    parts.bot = Bot(ctx)                           # bot/**
     parts.channel = Channel(ctx, transport)        # channel/**, jobs.py
     ops = Slots(ctx)
     return Built[Api](NAME, Api, ops,

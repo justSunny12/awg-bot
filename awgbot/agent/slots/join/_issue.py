@@ -1,248 +1,175 @@
-"""_issue.py — команда подключения шлюза.
+"""_issue.py — команда подключения шлюза: номер следующего слота, устройство, линк на ключах токена, токен.
 
-Слот — новый (номер, которого нет ни в `gateways`, ни у другого живого
-сопряжения) или слот замены. Линк слота сразу переходит на ключи токена
-(`routing-link-setup.sh --join-stage`: ключи и Jc…H4 без PSK и без I1,
-штамп «сопряжение» — карантин в файерволе); при замене прежние ключи — в
-`.join-prev`. Устройство слота и строка `gateways` — только после верного
-кода (`_accept`). Новая команда того же слота убивает прежнюю: её сообщение —
-«Не актуально».
+Слот — новый (номер, которого нет ни у строки, ни у другой живой заявки, ни у хвоста) или слот замены. Линк слота
+сразу встаёт на ключи токена шагом службы хоста `link.slot_join(stage)` со штампом сопряжения (по нему файервол
+держит карантин); при замене прежние конфиги откладываются рядом до `drop` / `revert`. Устройство слота и строка
+слота — только после верного кода (`_accept`). Карантин в файерволе ставится строго (`Filter.refresh`): без него
+команда не выдаётся. Новая команда того же слота закрывает прежнюю (`Issued.replaced`).
+
+Токен собирается из шлюзовой стороны линка (`link.slot_side`): закрытый ключ шлюза, открытый ключ сервера,
+обфускация; хост сервера — собственный адрес (`configs.own_host`), а если он не задан — адрес из `Endpoint`
+шлюзовой стороны. Команда целиком — секрет: не в событиях, не в отказах, не в журнале.
 """
 from __future__ import annotations
 
-from datetime import datetime
-from typing import TYPE_CHECKING, Any, Final
+import base64
+import logging
+import secrets
+from typing import Final
 
-from awgbot.agent.kernel.clock import STORE_TZ
-from awgbot.agent.kernel.transit import ServiceError
-from awgbot.agent.slots.join import _accept
-from awgbot.agent.slots.join._ports import Gw, PolicyError
-from awgbot.agent.slots.join.live import (JOIN_TTL, OPEN_OR_CLOSING, _LOCK, live_set, log, new_device_name, refuse,
-                                          slot_ns, slot_of)
-from awgbot.agent.slots.model import DEVICE, FLEET, LIMIT, LINK, NO_ADMIN, NO_SLOT
-from awgbot.render.slots import gateways_full
+from awgbot.agent.access.model import DeviceId
+from awgbot.agent.kernel.host import HostRefusal, HostRefused
+from awgbot.agent.slots import _numbers, _slot
+from awgbot.agent.slots._ctx import Ctx
+from awgbot.agent.slots.join import _rec
+from awgbot.agent.slots.model import CHANNEL_PORT, FLEET, INSTALLING, LIMIT, Candidate, DeviceBad, SlotId
+from awgbot.agent.slots.rekey import _link
+from awgbot.agent.wire import token as tw
+from awgbot.agent.wire.gwchan import jointoken
+from awgbot.agent.wire.gwchan.link import link_hosts
+from awgbot.core.link.model import Conf
+from awgbot.proto.errors import ApiError
 
-if TYPE_CHECKING:
-    from awgbot.agent.slots.join.ops import Join
+log = logging.getLogger("awgbot.agent.slots")
 
-JOIN_FLEET_BUSY: Final = "Идёт обновление сервера и шлюзов — подключение и замена шлюзов после его итога"
-REPO: Final = "justSunny12/awg-bot"                     # выпуски, если в настройках другого не названо
-
-
-def next_slot(j: "Join") -> tuple[int, str, int, str]:
-    """(номер, интерфейс, порт, /30) нового слота: как у пометки слота, но мимо
-    слотов, занятых другими живыми сопряжениями (строки у них нет)."""
-    c = j.p.conf()
-    slots = j.p.slots.gateways()
-    # новые слоты в сопряжении — без строки до кода; после кода строка есть,
-    # и запись (accepted / linked) не должна занимать номер второй раз
-    pending = [st for st in j.hook_all() if st.get("kind") == "new"
-               and st.get("state") in OPEN_OR_CLOSING
-               and not j.p.slots.gateway(int(st["slot"]))]
-    if len(slots) + len(pending) >= c.gateways_max:
-        raise refuse(gateways_full(len(slots), c.gateways_max), LIMIT)
-    used_ids = {g.id for g in slots} | {int(st["slot"]) for st in pending}
-    used_if = {g.link_if for g in slots} | {st["link_if"] for st in pending}
-    used_port = {g.link_port for g in slots} | {int(st["port"]) for st in pending}
-    used_cidr = {g.link_cidr for g in slots} | {st["cidr"] for st in pending}
-    for n in range(1, c.gateways_max + 1):
-        if n in used_ids:
-            continue
-        if n > c.lan_slots:
-            raise refuse(f"Шлюзов не больше {c.lan_slots}: на каждый — свои адреса в туннеле", LIMIT)
-        iface = (c.gw_interface or "awglink") if n == 1 else f"awglink{n}"
-        if n > len(c.link_ports) or n > len(c.link_cidrs):
-            raise refuse(f"Для шлюза {n} нет порта или подсети линка в <code>routing.link_ports</code> / "
-                         "<code>link_cidrs</code>", LIMIT, html=True)
-        port, cidr = c.link_ports[n - 1], c.link_cidrs[n - 1]
-        if iface in used_if or port in used_port or cidr in used_cidr:
-            continue
-        return n, iface, port, cidr
-    raise refuse("Свободного слота нет", LIMIT)
+# выпуски, откуда команда ставит шлюз: адрес установщика (настройка репозитория — у модуля обновлений, слотам она
+# не видна; в 4.2.0 — `updates.repo` с этим же умолчанием)
+REPO: Final = "justSunny12/awg-bot"
 
 
-def version(j: "Join") -> str:
-    """Выпуск для шлюза: версия агента в выпуске набора; набора нет
-    (сервер не на сборке из выпуска) — версия сервера."""
+def failed(why: str, **data: object) -> ApiError:
+    return ApiError("failed", {"why": why, **data})
+
+
+def not_built() -> HostRefused:
+    """Токен из шлюзовой стороны не собрался (нет ключа, обфускации или адреса): шлюзовая сторона не прочитана
+    как нужно — отказ чтения службы хоста, а не «команды нет»."""
+    return HostRefused(HostRefusal(op="link.slot_side", code="failed", why="read"))
+
+
+# ── кто и куда ───────────────────────────────────────────────────────────────
+def check_fleet(ctx: Ctx) -> None:
+    """Набор обновлений идёт (или откатывается): устройство слота в это время не меняется — иначе новое
+    устройство унаследовало бы шаг хода прежнего, а откат ждал бы ответа, которого не будет."""
+    if ctx.releases.get().running():
+        raise failed(FLEET)
+
+
+def check_installing(ctx: Ctx) -> None:
+    """Идёт установка, фиксация, откат или восстановление — `installing`; не узнать — отказ службы хоста как есть."""
+    if ctx.host.installing():
+        raise failed(INSTALLING)
+
+
+def pending_new(ctx: Ctx) -> list[_rec.Rec]:
+    """Заявки новых слотов до строки (после кода строка есть, и запись номер второй раз не занимает)."""
+    return [r for r in _rec.all_recs(ctx) if r.get("kind") == "new" and r.get("state") in _rec.OPEN_OR_CLOSING
+            and ctx.store.rows.get(_rec.num(r, "slot")) is None]
+
+
+def next_spot(ctx: Ctx) -> _numbers.Spot:
+    """Место следующего слота мимо строк, живых заявок и хвостов; нет — `failed{limit}`."""
+    pending = pending_new(ctx)
+    ceiling = _numbers.gateways_max(ctx)
+    if _slot.base_link(ctx) is not None and len(ctx.store.rows.all()) + len(pending) >= ceiling:
+        raise failed(LIMIT, limit="max", max=ceiling)
+    taken = [(_rec.num(r, "slot"), str(r.get("link_if") or ""), _rec.num(r, "port"), str(r.get("cidr") or ""))
+             for r in pending]
+    got = _numbers.free(ctx, taken)
+    if not isinstance(got, _numbers.Spot):
+        raise failed(LIMIT, limit=got, max=ceiling)
+    return got
+
+
+def peek(ctx: Ctx) -> SlotId:
+    check_fleet(ctx)
+    check_installing(ctx)
+    return SlotId(next_spot(ctx).slot)
+
+
+def device_bad(ctx: Ctx, device: int, slot: int | None) -> DeviceBad | None:
+    """Чем своё устройство не годится слоту; годится — `None`."""
+    admin = ctx.users.admin()
+    if admin is None:
+        return "foreign"
     try:
-        want = j.p.fleet.gw_target()
-    except Exception:                                     # noqa: BLE001
-        want = None
-    if want is not None:
-        return str(want.tag).lstrip("v")
-    return str(j.p.conf().installed_version).lstrip("v")
+        dev = ctx.devices.get(DeviceId(int(device)))
+    except ApiError:
+        return "foreign"
+    if int(dev.profile) != int(admin.id):
+        return "foreign"                                  # шлюзом может быть только устройство администратора
+    if not dev.keyed:
+        return "no_key"                                   # устройство заводил не бот — конфига шлюзу не выдать
+    if dev.twin_of is not None:
+        return "twin"                                     # двойник окна переезда — не отдельное устройство
+    other = ctx.store.rows.of_devices([int(d.id) for d in ctx.devices.pair(dev.id)] or [int(dev.id)])
+    if other is not None and other.id != slot:
+        return "busy"
+    return None
 
 
-def kit(j: "Join") -> bool:
-    """Выпуска токена на GitHub нет: сервер не на сборке из
-    выпуска (своя сборка будущего выпуска) — шлюз ставится только китом.
-    Выпуски не проверялись — неизвестно: как обычно."""
+def candidates(ctx: Ctx) -> list[Candidate]:
+    admin = ctx.users.admin()
+    if admin is None:
+        return []
+    return [Candidate(id=d.id, name=str(d.name)[:64], address=d.address) for d in ctx.devices.of_profile(admin.id)
+            if d.keyed and not d.gateway and d.twin_of is None]
+
+
+def name_of(ctx: Ctx, slot: int, row_device: int | None, device: int | None) -> str:
+    if row_device is not None:
+        got = _slot.device_name(ctx, row_device)
+        if got:
+            return got
+    if device is not None:
+        got = _slot.device_name(ctx, device)
+        if got:
+            return got
+    return _rec.new_name(slot)
+
+
+# ── токен и команда ──────────────────────────────────────────────────────────
+def _obf(conf: Conf) -> tw.Obf:
+    def n(key: str) -> int:
+        return int(_link.value(conf, "Interface", key))
+
+    def pair(key: str) -> tuple[int, int]:
+        lo, _, hi = _link.value(conf, "Interface", key).partition("-")
+        return int(lo), int(hi or lo)
+
+    return tw.Obf(jc=n("Jc"), jmin=n("Jmin"), jmax=n("Jmax"), s=(n("S1"), n("S2"), n("S3"), n("S4")),
+                  h=(pair("H1"), pair("H2"), pair("H3"), pair("H4")))
+
+
+def token(ctx: Ctx, rec: _rec.Rec) -> str:
+    """Токен заявки из шлюзовой стороны линка на ключах токена — тот же при каждой сборке. Не прочитана —
+    `HostRefused` как есть; не собрался — отказ чтения (`not_built`)."""
+    conf = _link.side(ctx, str(rec.get("link_if") or ""))
+    host = str(ctx.configs.own_host() or "").strip()
+    if not host:
+        host = _link.value(conf, "Peer", "Endpoint").rpartition(":")[0].strip("[]")
     try:
-        if j.p.fleet.releases() is None:
-            return False
-        return not j.p.fleet.server_release_build() and j.p.fleet.gw_target() is None
-    except Exception:                                     # noqa: BLE001
-        return False
+        expires = int(ctx.clock.parse(str(rec.get("expires") or "")).timestamp())
+        tok = jointoken.JoinToken(
+            slot=_rec.num(rec, "slot"), version=str(rec.get("version") or ""), join_id=str(rec.get("id") or ""),
+            expires=expires, host=host, link_port=_rec.num(rec, "port"), channel_port=int(ctx.conf.get(CHANNEL_PORT)),
+            gw_addr=link_hosts(str(rec.get("cidr") or ""))[1],
+            vps_pub=base64.b64decode(_link.value(conf, "Peer", "PublicKey"), validate=True),
+            gw_priv=base64.b64decode(_link.value(conf, "Interface", "PrivateKey"), validate=True), obf=_obf(conf))
+        return jointoken.encode(tok)
+    except (ValueError, TypeError, IndexError, tw.TokenError):
+        raise not_built() from None
 
 
-def command(j: "Join", token: str) -> str:
-    repo = str(j.p.conf().updates_repo or REPO)
-    return (f"curl -fsSL https://raw.githubusercontent.com/{repo}/main/install/awg-bot-install.sh "
-            f"| sudo bash -s -- --join {token}")
+def command(token_text: str) -> str:
+    return (f"curl -fsSL https://raw.githubusercontent.com/{REPO}/main/install/awg-bot-install.sh "
+            f"| sudo bash -s -- --join {token_text}")
 
 
-def check_device(j: "Join", device_id: int | None, slot_id: int | None) -> None:
-    if device_id is None:
-        return
-    admin = j.p.identity.admin()
-    dev = j.p.devices.get(device_id)
-    if admin is None or dev is None:
-        raise refuse("Устройство не найдено", DEVICE, device="foreign")
-    if dev.client_id != admin.id:
-        raise refuse("Шлюзом может быть только устройство профиля администратора", DEVICE, device="foreign")
-    if not dev.private_key:
-        raise refuse("Это устройство создавал не бот — шлюзом его не сделать", DEVICE, device="no_key")
-    other = j.p.slots.by_device(dev.id)
-    if other is not None and other.id != slot_id:
-        raise refuse("Это устройство уже шлюз", DEVICE, device="busy")
+def new_id() -> str:
+    """Номер заявки сопряжения: 8 случайных байт, hex."""
+    return secrets.token_hex(8)
 
 
-def check_fleet(j: "Join") -> None:
-    """Ход набора обновлений идёт (или откатывается): устройство слота в
-    это время не меняется — иначе новое устройство унаследовало бы шаг хода
-    прежнего, а откат ждал бы ответа, которого не будет."""
-    if j.p.fleet.running():
-        raise refuse(JOIN_FLEET_BUSY, FLEET)
-
-
-def issue(j: "Join", *, device_id: int | None = None, slot_id: int | None = None, same: bool = False,
-          no_bot: bool = False) -> dict[str, Any]:
-    """«🛰 Подключить шлюз» (slot_id нет: новый слот; device_id — своё
-    устройство, None — новое «Шлюз N») или замена в слоте slot_id
-    (device_id — своё / None — новое; same — «🔁 Настроить заново»: то же
-    устройство). `no_bot` — администратор выбрал «без бота»: решение пишется
-    слоту с верным кодом. {"state", "token", "command", "stale": сообщение прежней
-    команды слота или None}."""
-    if j.p.identity.admin() is None:
-        raise refuse("Профиль администратора ещё не создан", NO_ADMIN)
-    check_fleet(j)
-    with _LOCK:
-        gw = j.p.slots.gateway(slot_id) if slot_id else None
-        if slot_id and gw is None:
-            raise refuse("Такого шлюза нет", NO_SLOT)
-        if same and gw is not None:
-            device_id = gw.device_id
-        check_device(j, device_id, slot_id)
-        if gw is None:
-            n, iface, port, cidr = j.hook_next_slot()
-            kind = "new"
-        else:
-            n, iface, port, cidr = gw.id, gw.link_if, gw.link_port, gw.link_cidr
-            kind = "same" if same else "replace"
-        old = j.get(n)
-        stale = old.get("msg") if old.get("msg") else None
-        jid = j.hook_new_id()
-        slot: Any = gw if gw is not None else slot_ns(n, iface, port, cidr)
-        env = {**j.p.slots.env(slot), "JOIN_ID": jid}
-        if kind != "new":
-            assert gw is not None
-            env["JOIN_PREV"] = "1"
-            j.p.slots.rekey_abort(gw)                    # смена ключей каналом, если шла, — снята
-            try:
-                j.p.host.drop_policy(gw.id, gw.link_if)  # слот в замене трафика не несёт
-            except PolicyError as e:
-                log.warning("сопряжение: политика слота %s не снята: %s", gw.id, e)
-        live_set(n, None)                                # сессия прежней команды больше ничего не значит
-        try:
-            j.p.host.link_script("--join-stage", env)
-        except ServiceError as e:
-            # скрипт отказал на полпути — линк назад, как при отмене
-            unstage(j, kind, slot)
-            _tag(e, LINK)
-            raise
-        now = j.clock.now()
-        st: dict[str, Any] = {
-            "id": jid, "kind": kind, "slot": n, "link_if": iface, "port": int(port), "cidr": cidr,
-            "device": device_id if device_id is not None else "new",
-            "prev_device": gw.device_id if gw is not None else 0,
-            "name": name(j, n, gw, device_id), "version": version(j),
-            "kit": j.hook_kit(),
-            "issued": j.clock.moment(now), "expires": j.clock.moment(_shift(now, JOIN_TTL)),
-            "sessions": 0, "attempts": 0, "endpoints": [], "hosts": {}, "msg": [], "state": "waiting"}
-        if no_bot:
-            st["bot"] = "off"                         # шлюз без бота — решение администратора при подключении
-        # выпуск в токене — тот же, что в записи (его покажет и сообщение подключения)
-        try:
-            token = j.p.host.token(slot, jid, version=st["version"], expires=st["expires"])
-        except ServiceError as e:
-            _tag(e, LINK)
-            raise
-        j.save(n, st)
-    try:
-        j.p.slots.firewall_refresh(strict=True)          # карантин линка и порт канала — сразу
-    except ServiceError as e:
-        # без карантина команду не выдаём: интерфейс под токен — прочь
-        _accept.revert(j, n, "firewall")
-        # слова отказа — целиком, с «Команда не выдана»: их показывает экран (`data.detail` операции)
-        raise refuse(f"Команда не выдана — {e}", LINK) from None
-    if kind != "new":
-        j.p.slots.channel_touch()                        # подсети слота уходят из PEER_LAN_NETS соседей
-    log.info("сопряжение: слот %s — команда выпущена (%s, id %s…)", n, kind, jid[:4])
-    return {"state": st, "token": token, "command": command(j, token), "stale": stale}
-
-
-def peek_slot(j: "Join") -> int:
-    """Номер слота, который получит следующая команда «🛰 Подключить шлюз»."""
-    check_fleet(j)
-    return j.hook_next_slot()[0]
-
-
-def command_for(j: "Join", st: dict[str, Any]) -> str:
-    """Та же команда для сообщения подключения (правка по событию хода):
-    токен собирается заново из конфигов линка и записи — совпадает с
-    выданным; не собрался — пусто."""
-    try:
-        slot = slot_of(st)
-        return command(j, j.p.host.token(slot, st["id"], version=str(st.get("version") or ""),
-                                         expires=str(st.get("expires") or "")))
-    except (ServiceError, KeyError, ValueError, TypeError):
-        return ""
-
-
-def unstage(j: "Join", kind: str, slot: Any) -> None:
-    """Линк слота — назад после отказа --join-stage: замена — прежние ключи
-    (.join-prev), новый первый слот — новые случайные, новый следующий —
-    снят. Отказ и здесь — в журнал: запись не заводилась, повтора нет."""
-    mode = "--join-revert" if kind != "new" else ("--rekey" if int(slot.id) == 1 else "--rollback")
-    try:
-        j.p.host.link_script(mode, j.p.slots.env(slot))
-    except ServiceError as e:
-        log.warning("сопряжение: слот %s — линк после отказа не возвращён (%s): %s", slot.id, mode, e)
-    if kind != "new":
-        try:
-            j.p.slots.ensure_policy()
-        except PolicyError as e:
-            log.warning("сопряжение: политика слота %s не вернулась: %s", slot.id, e)
-
-
-def name(j: "Join", slot: int, gw: Gw | None, device_id: int | None) -> str:
-    if gw is not None:
-        return j.p.slots.name(gw)
-    if device_id is not None:
-        dev = j.p.devices.get(device_id)
-        if dev is not None:
-            return dev.name
-    return new_device_name(slot)
-
-
-def _shift(at: datetime, seconds: int) -> datetime:
-    """Момент через `seconds` настоящих секунд — по абсолютному времени: через переход
-    на летнее время стенные часы врут на час."""
-    return datetime.fromtimestamp(at.timestamp() + seconds, STORE_TZ)
-
-
-def _tag(e: ServiceError, why: str) -> None:
-    """Отказ соседа без причины договора — причиной `why`, слова — его."""
-    if not hasattr(e, "why"):
-        setattr(e, "why", why)
-        setattr(e, "data", {"detail": str(e)})
+__all__ = ["REPO", "candidates", "check_fleet", "check_installing", "command", "device_bad", "failed", "name_of",
+           "new_id", "next_spot", "not_built", "peek", "pending_new", "token"]

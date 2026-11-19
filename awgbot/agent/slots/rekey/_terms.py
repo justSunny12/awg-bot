@@ -1,98 +1,114 @@
-"""_terms.py — смена ключей линка: сроки по такту, возврат на старте, снятие перехода
-другим путём, кому смену можно предложить."""
+"""_terms.py — смена ключей линка: сроки по такту живости, возврат на старте, отзыв администратором, снятие
+перехода другим путём (уход слота, замена устройства), кому смену можно предложить.
+
+Сроки (как в 4.2.0): сутки без решения — переход снят, шлюзу отзыв; `SWITCH_S` после `link_go` без `hello`
+новым ключом — прежние ключи (шлюз найдёт их сам поиском); отказ шлюза держится строкой карточки сутки. Старт
+посреди переключения: что стало со шлюзом, сервер знать не может — прежние ключи на место.
+"""
 from __future__ import annotations
 
-from datetime import datetime
-from typing import TYPE_CHECKING, Any
+import logging
 
-from awgbot.agent.kernel.transit import Notification
-from awgbot.agent.slots.link._ports import log
-from awgbot.agent.slots.rekey._state import said as _said
-from awgbot.agent.slots.rekey.live import _REKEY_LOCK, ASK_HOURS, DECLINED_HOURS, SWITCH_SECONDS
+from awgbot.agent.slots import _slot
+from awgbot.agent.slots._ctx import Ctx
+from awgbot.agent.slots.model import SlotId
+from awgbot.agent.slots.rekey import _flow, _rec
 from awgbot.proto import events as ev
 
-if TYPE_CHECKING:
-    from awgbot.agent.slots.rekey.ops import Rekey
+log = logging.getLogger("awgbot.agent.slots")
 
 
-def _age(m: Rekey, now: datetime, iso: str, default: float) -> float:
-    try:
-        return now.timestamp() - m.clock.parse(iso).timestamp()
-    except (ValueError, TypeError):
-        return default
-
-
-def tick(m: Rekey) -> tuple[list[tuple[int, str]], list[Notification]]:
-    """Такт живости: ([(слот, id) для link_cancel], уведомления).
-    Сутки без решения — снято; 180 с после link_go без hello новым ключом —
-    прежние ключи (шлюз прежние найдёт сам — поиск); отказ шлюза — строка
-    карточки сутки."""
-    h = m.p.h
-    cancel: list[tuple[int, str]] = []
-    out: list[Notification] = []
-    now = m.clock.now()
-    for gw in m.p.rows.gateways():
-        with _REKEY_LOCK:
-            st = m.state(gw.id)
-            state = st.get("state")
+def tick(ctx: Ctx, mem: _flow.Mem) -> None:
+    """Шаг такта `slots.liveness`: сроки, затем отзывы и `link_next` живым обычным сессиям."""
+    cancels: list[tuple[int, str]] = []
+    now = ctx.clock.now()
+    for row in ctx.store.rows.all():
+        with ctx.live.lock:
+            rec = _rec.get(ctx, row.id)
+            state = rec.get("state")
             if state in ("staged", "asked", "declined"):
-                if _age(m, now, st.get("at", ""), 0) <= (DECLINED_HOURS if state == "declined" else ASK_HOURS) * 3600:
+                hours = _rec.DECLINED_HOURS if state == "declined" else _rec.ASK_HOURS
+                if _flow.age(ctx, now, rec.get("at"), 0) <= hours * 3600:
                     continue
-                m.save(gw.id, {})
                 if state == "declined":
+                    _rec.put(ctx, row.id, None)
                     continue
-                h.rekey_run(gw, "--rekey-drop")
-                cancel.append((gw.id, str(st.get("id") or "")))
-                m.cancel_queue(gw.id, str(st.get("id") or ""))   # нет сессии — уйдёт при подключении
-                if (say := _said(m, st, gw)) is not None:
-                    m.events.emit(ev.evt_gateway_rekey_expired, "", say[0], quiet=say[1])
-            elif state == "switched" and _age(m, now, st.get("go_at", ""), SWITCH_SECONDS + 1) > SWITCH_SECONDS:
-                h.rekey_run(gw, "--rekey-revert")
-                m.save(gw.id, {})
-                m.cancel_queue(gw.id, str(st.get("id") or ""))
-                m.restarted(gw.id)
-                if (say := _said(m, st, gw)) is not None:
-                    m.events.emit(ev.evt_gateway_rekey_failed, "timeout", say[0], quiet=say[1])
-    return cancel, out
+                _flow.step_quiet(ctx, row, "drop")
+                rid = str(rec.get("id") or "")
+                with ctx.store.tx():
+                    _rec.put(ctx, row.id, None)
+                    _rec.cancel_queue(ctx, row.id, rid)        # нет сессии — уйдёт при подключении
+                    _rec.emit(ctx, ev.evt_gateway_rekey_expired, "", rec, row.id)
+                cancels.append((row.id, rid))
+            elif state == "switched" and _flow.age(ctx, now, rec.get("go_at"), _rec.SWITCH_S + 1) > _rec.SWITCH_S:
+                _flow.step_quiet(ctx, row, "revert")
+                with ctx.store.tx():
+                    _rec.put(ctx, row.id, None)
+                    _rec.cancel_queue(ctx, row.id, str(rec.get("id") or ""))
+                    _rec.emit(ctx, ev.evt_gateway_rekey_failed, "timeout", rec, row.id)
+                _rec.restarted(ctx, row.id, row.link_if)
+    for slot, rid in cancels:
+        if ctx.parts.channel.send(SlotId(slot), "link_cancel", {"id": rid}):
+            _rec.cancel_done(ctx, slot, rid)
+    for row in ctx.store.rows.all():
+        if _slot.usable(ctx, row.id) and ctx.parts.channel.session_key(SlotId(row.id)) is not None:
+            _flow.deliver(ctx, mem, row.id)               # отзывы после возврата — живым сессиям сразу
 
 
-def startup(m: Rekey) -> list[Notification]:
-    """Старт бота посреди переключения: что стало со шлюзом, сервер знать не
-    может — прежние ключи на место (шлюз найдёт их поиском). Один раз за
-    процесс: зовут и старт слушателя, и первый такт живости — кто раньше."""
-    h = m.p.h
-    out: list[Notification] = []
-    with _REKEY_LOCK:
-        if m.boot_done:
-            return out
-        m.boot_done = True
-        for gw in m.p.rows.gateways():
-            st = m.state(gw.id)
-            if st.get("state") == "switched":
-                h.rekey_run(gw, "--rekey-revert")
-                m.save(gw.id, {})
-                m.cancel_queue(gw.id, str(st.get("id") or ""))
-                m.restarted(gw.id)
-                if (say := _said(m, st, gw)) is not None:
-                    m.events.emit(ev.evt_gateway_rekey_failed, "restart", say[0], quiet=say[1])
-    return out
+def boot(ctx: Ctx) -> None:
+    """Шаг старта: переход, застигнутый посреди переключения, — прежние ключи на место."""
+    for row in ctx.store.rows.all():
+        with ctx.live.lock:
+            rec = _rec.get(ctx, row.id)
+            if rec.get("state") != "switched":
+                continue
+            _flow.step_quiet(ctx, row, "revert")
+            with ctx.store.tx():
+                _rec.put(ctx, row.id, None)
+                _rec.cancel_queue(ctx, row.id, str(rec.get("id") or ""))
+                _rec.emit(ctx, ev.evt_gateway_rekey_failed, "restart", rec, row.id)
+        _rec.restarted(ctx, row.id, row.link_if)
 
 
-def slots(m: Rekey) -> list[tuple[int, str]]:
-    """Шлюзы, которым смену ключей можно предложить каналом (агент не ниже
-    3.3.0): [(слот, «имя (подпись)»)] — для «🔧 Сервис → 🔑 Ключи линка»."""
-    return [(gw.id, m.p.h.gw_display(gw)) for gw in m.p.rows.gateways()
-            if gw.device_id and not m.p.nb.gwlink_agent_outdated(gw.id)]
-
-
-def abort(m: Rekey, gw: Any) -> None:
-    """Ключи линка слота меняются другим путём (замена устройства, файл):
-    переход, если шёл, снимается вместе с .next/.prev — иначе возврат по
-    сроку поставил бы прежние ключи поверх нового устройства."""
-    with _REKEY_LOCK:
-        st = m.state(gw.id)
-        if not st:
+def cancel(ctx: Ctx, mem: _flow.Mem, slot: int) -> None:
+    """Отзыв администратором, пока сторона сервера не переключилась: новые ключи прочь (служба хоста не убрала —
+    отказ, переход на месте), шлюзу — отзыв сейчас или при подключении. Смены нет или сервер уже на новых — ничего."""
+    with ctx.live.lock:
+        row = _slot.row_of(ctx, slot)
+        rec = _rec.get(ctx, slot)
+        state = rec.get("state")
+        if state not in ("staged", "asked") and not (state == "switched" and not rec.get("committed")):
             return
-        m.p.h.rekey_run(gw, "--rekey-drop")
-        m.save(gw.id, {})
-    log.info("ключи линка: слот %s — переход снят заменой ключей", gw.id)
+        _flow.step(ctx, row, "drop")
+        rid = str(rec.get("id") or "")
+        with ctx.store.tx():
+            _rec.put(ctx, slot, None)
+            _rec.cancel_queue(ctx, slot, rid)
+        mem.sent.pop(int(slot), None)
+    log.info("slots: ключи линка слота %s — смена отозвана", slot)
+    if ctx.parts.channel.send(SlotId(int(slot)), "link_cancel", {"id": rid}):
+        _rec.cancel_done(ctx, slot, rid)
+
+
+def abort(ctx: Ctx, mem: _flow.Mem, slot: int) -> None:
+    """Ключи линка слота меняются другим путём (снятие слота, замена устройства): переход, если шёл, снимается
+    вместе с новыми и отложенными ключами — иначе возврат по сроку поставил бы прежние поверх нового устройства.
+    Служба хоста не убрала — `HostRefused`, переход на месте."""
+    with ctx.live.lock:
+        rec = _rec.get(ctx, slot)
+        if not rec:
+            return
+        row = ctx.store.rows.get(int(slot))
+        if row is not None and rec.get("state") != "declined":
+            _flow.step(ctx, row, "drop")
+        _rec.put(ctx, slot, None)
+        mem.sent.pop(int(slot), None)
+    log.info("slots: ключи линка слота %s — переход снят", slot)
+
+
+def slots(ctx: Ctx) -> list[SlotId]:
+    """Слоты, которым смену можно предложить каналом: на устройстве и пригодные."""
+    return [SlotId(r.id) for r in ctx.store.rows.all() if r.device and _slot.usable(ctx, r.id)]
+
+
+__all__ = ["abort", "boot", "cancel", "slots", "tick"]

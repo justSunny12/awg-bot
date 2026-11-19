@@ -23,7 +23,7 @@ from awgbot.agent.access.model import DeviceId
 from awgbot.agent.channels.telegram.model import BotIdentity
 from awgbot.agent.kernel.sched import Job, Task
 from awgbot.agent.slots.model import (Bot, BotChoice, BotPut, BotToken, Candidate, Cfg, Channel, ChannelPorts, Code,
-                                      Drift, FeedsHeld, FeedText, Issued, Join, JoinClosed, JoinId, JoinKind,
+                                      Drift, FeedsHeld, FeedText, I1, Issued, Join, JoinClosed, JoinId, JoinKind,
                                       JoinVerdict, JoinWait, Keep, KeepBlock, Lan, LanPut, LanText, Link, LinkFact,
                                       LinkState, OldUplink, OwnLists, PeerNets, Peers, Rekey, RekeyStarted, SlotId,
                                       Smb, SmbTunnel)
@@ -281,6 +281,10 @@ class RekeyPart(Protocol):
 
     def i1_tick(self) -> None:
         """Шаг такта `slots.liveness`: довоз I1 по плану (ждёт, пока идёт установка)."""
+        ...
+
+    def i1(self, slot: SlotId) -> I1:
+        """Строка I1 шлюзовой стороны линка слота по плану довоза (`Link.i1`; без службы хоста)."""
         ...
 
     def words(self) -> Words: ...
