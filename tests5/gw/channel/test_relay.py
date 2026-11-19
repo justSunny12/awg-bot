@@ -13,7 +13,7 @@ from typing import Any
 
 
 
-from awgbot.agent.gw.channel.model import RELAY_MAX, RELAY_WAIT_S, RelayWhy
+from awgbot.agent.gw.channel.model import RELAY_MAX, RELAY_WAIT_S
 from awgbot.agent.wire.gwchan import reasons, relay
 from awgbot.proto.errors import ApiError
 from tests5.kit import refused
@@ -56,6 +56,11 @@ class Relay:
         return not self.thread.is_alive()
 
 
+def _waits_for_the_answer(ch) -> bool:
+    """Операция стоит в ожидании ответа сервера (шов ожидания сборки: срок — `RELAY_WAIT_S`)."""
+    return ch.waiter.wait_asked(1) and RELAY_WAIT_S in ch.waiter.asked
+
+
 def _why(e: BaseException) -> tuple[str, Any]:
     assert isinstance(e, ApiError), e
     return e.name, e.data.get("why")
@@ -73,7 +78,7 @@ def test_a_server_backup_goes_in_parts_and_the_server_answer_ends_the_relay(ch, 
     r = Relay(ch, _file(tmp_path, "b.enc", blob), NAME)
     asm, parts = srv.relay_parts()
     assert asm.blob() == blob and asm.name == NAME and len(parts) == 3
-    assert not r.done(0.2), "передача кончилась, не дождавшись ответа сервера"
+    assert _waits_for_the_answer(ch) and r.thread.is_alive(), "передача кончилась, не дождавшись ответа сервера"
     srv.say("rst_done", {"id": parts[0]["id"], "ok": True})
     assert r.done(), "ответ сервера не завершил передачу"
     assert r.error == [] and r.result == [None], (r.result, r.error)
@@ -113,7 +118,9 @@ def test_a_foreign_file_is_refused_and_nothing_goes(ch, tmp_path):
 
 
 def test_a_break_mid_transfer_is_cut(ch, tmp_path):
+    """Ушла часть, а не вся копия: «связь оборвалась» — человек присылает файл снова."""
     srv = ch.open()
+    srv.peer.hold(1)                             # шлюзу — одна строка, следующая не сдаётся до обрыва
     r = Relay(ch, _file(tmp_path, "f.enc", _blob(3 * relay.PART)), NAME)
     srv.take("rst_part")
     srv.peer.close()
@@ -121,13 +128,16 @@ def test_a_break_mid_transfer_is_cut(ch, tmp_path):
     assert len(r.error) == 1 and _why(r.error[0]) == ("failed", "cut"), r.error
 
 
-def test_a_break_while_waiting_for_the_answer_is_cut(ch, tmp_path):
+def test_a_break_after_everything_went_is_no_answer(ch, tmp_path):
+    """Все части ушли, ответа нет — сервер мог успеть принять копию и спросить в чате своего бота: это не
+    «оборвалась передача» (как и прежде, человеку говорят разное)."""
     srv = ch.open()
     r = Relay(ch, _file(tmp_path, "g.enc", _blob()), NAME)
     srv.relay_parts()
+    assert _waits_for_the_answer(ch)
     srv.peer.close()
     assert r.done()
-    assert len(r.error) == 1 and _why(r.error[0]) == ("failed", "cut"), r.error
+    assert len(r.error) == 1 and _why(r.error[0]) == ("failed", "no_answer"), r.error
 
 
 def test_one_relay_at_a_time(ch, tmp_path):
@@ -145,10 +155,13 @@ def test_a_silent_server_ends_the_relay_after_its_term(ch, tmp_path):
     srv = ch.open()
     r = Relay(ch, _file(tmp_path, "j.enc", _blob()), NAME)
     srv.relay_parts()
-    assert not r.done(0.2)
-    ch.advance(RELAY_WAIT_S + 1)
+    assert _waits_for_the_answer(ch) and r.thread.is_alive()
+    ch.advance(RELAY_WAIT_S - 1)
+    assert r.thread.is_alive() and ch.waiter.waiting, "передача кончилась раньше срока ответа"
+    ch.advance(2)
     assert r.done(), "передача висит дольше срока ответа сервера"
-    assert len(r.error) == 1 and r.error[0].name == "failed" and r.error[0].data.get("why") in RelayWhy.__args__
+    assert len(r.error) == 1 and _why(r.error[0]) == ("failed", "no_answer"), r.error
+    assert not srv.peer.closed and ch.api.state().online, "срок ответа на копию закрыл сессию"
 
 
 def test_after_a_relay_the_next_one_goes(ch, tmp_path):

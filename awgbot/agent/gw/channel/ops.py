@@ -98,6 +98,18 @@ class Channel:
     def retry_due(self, delivery: Delivery) -> bool:
         return retry.due(self._ctx, delivery)
 
+    # ── остановка подключений ────────────────────────────────────────────────
+    def hold(self, on: bool) -> None:
+        live = self._ctx.live
+        with live.lock:
+            was, live.held = live.held, on
+            sess = live.sess if on else None
+        if sess is not None:
+            sess.close()
+        if was != on:
+            log.info("канал линка: подключения %s", "остановлены" if on else "снова разрешены")
+            live.kick.set()                               # цикл подключения: остановиться или подключиться сразу
+
     # ── резервная копия сервера ──────────────────────────────────────────────
     def backup_relay(self, file: Fd, name: str) -> None:
         self._relay.send(file, name)

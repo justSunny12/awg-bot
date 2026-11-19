@@ -3,7 +3,7 @@
 Память процесса (`Live`) — то, что живёт до конца процесса и в базу не идёт: открытая сессия, с какого момента,
 линия второй стороны (`need`), отправленный снимок и его номер, последний снимок от монитора, счёт собственных байт,
 ожидания ответа на переданную копию, побудка цикла подключения, «линк был жив на прошлом такте», с какого момента
-нет конфига линка и погашен ли клиент, моменты просьб о повторе доставок.
+нет конфига линка и погашен ли клиент, остановлены ли подключения (`hold`), моменты просьб о повторе доставок.
 """
 from __future__ import annotations
 
@@ -31,8 +31,9 @@ Wait = Callable[[threading.Event, float], bool]
 @dataclass
 class Relayed:
     """Ожидание ответа сервера на одну передачу копии: `result` — тело `rst_done` (`None` — ответа нет: сессия
-    кончилась или срок вышел)."""
+    кончилась или срок вышел); `sent` — все части записаны в сокет."""
     done: threading.Event = field(default_factory=threading.Event)
+    sent: threading.Event = field(default_factory=threading.Event)
     result: dict[str, Json] | None = None
 
 
@@ -57,6 +58,7 @@ class Live:
     link_ok: bool | None = None
     gone_since: float | None = None
     retired: bool = False
+    held: bool = False                           # подключения остановлены (`hold`)
     asked: dict[Delivery, float] = field(default_factory=dict)         # моменты просьб о повторе (unix)
     told: set[str] = field(default_factory=set)
 
@@ -64,6 +66,10 @@ class Live:
         with self.lock:
             self.rx += rx
             self.tx += tx
+
+    def idle(self) -> bool:
+        """Попыток подключения нет: клиент погашен или подключения остановлены."""
+        return self.retired or self.held
 
     def tell_once(self, mark: str) -> bool:
         """Строка журнала с этой отметкой — первая за процесс."""

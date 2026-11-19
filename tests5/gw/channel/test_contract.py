@@ -25,7 +25,8 @@ def test_the_reads_and_the_relay_are_for_the_admin_from_the_chat_and_the_termina
     assert r is not None and r.roles == ADMINS and r.via == ON_HOST, r
 
 
-@pytest.mark.parametrize("op", ["traffic", "send", "queue", "queue_drop", "snapshot_put", "retry_note", "retry_due"])
+@pytest.mark.parametrize("op", ["traffic", "send", "queue", "queue_drop", "snapshot_put", "retry_note", "retry_due",
+                                "hold"])
 def test_the_transport_operations_are_in_process_only(op):
     """С сервера и с провода слово в канал не положить: только модули шлюза в своём процессе."""
     r = rule_of(getattr(api.Api, op))
@@ -38,9 +39,9 @@ def test_the_kinds_of_operations():
         assert kind_of(getattr(api.Api, op)) == ("read" if op in reads else "act"), op
 
 
-def test_the_gateway_serves_exactly_ten_operations():
+def test_the_gateway_serves_exactly_eleven_operations():
     assert api.SERVED == {"gateway": frozenset({"state", "server", "traffic", "send", "queue", "queue_drop",
-                                                "snapshot_put", "retry_note", "retry_due", "backup_relay"})}
+                                                "snapshot_put", "retry_note", "retry_due", "backup_relay", "hold"})}
 
 
 def test_the_part_port_has_seven_methods_and_the_foreign_port_one():
@@ -64,8 +65,8 @@ def test_the_limits_and_terms():
 
 
 def test_the_relay_refusals_and_the_breaks():
-    assert set(model.RelayWhy.__args__) == {"offline", "cut", "big", "empty", "refused", "gw_backup", "gw_bundle",
-                                            "foreign"}
+    assert set(model.RelayWhy.__args__) == {"offline", "cut", "no_answer", "big", "empty", "refused", "gw_backup",
+                                            "gw_bundle", "foreign"}
     assert model.RELAY == "relay"
     assert set(model.Broken.__args__) == {"", "no_space", "read_only", "io", "old_plumbing", "no_helper"}
     assert set(model.Delivery.__args__) == {"own", "peer_svc", "lists"}

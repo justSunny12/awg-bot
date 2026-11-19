@@ -5,8 +5,10 @@
 (`gw.host.env().channel_port`; не прочитан или не назван — порт по умолчанию). Ключ подписи — из закрытого ключа
 установленного конфига линка (`gw.host.link_conf()`): заново на каждое подключение — смена ключей линка могла
 привезти новый, а процесс тот же. Нет конфига, адреса или ключа — попытка не идёт, пауза растёт. Паузы — 5, 15, 45,
-135, 300 с со сдвигом ±30 % (ровный ритм попыток был бы маячком в туннеле); счёт с начала — после открытой сессии
-(сервер своей линии ответил) и после побудки (`kick`: линк ожил, а сессии нет — такт `gw.channel.watch`).
+135, 300 с со сдвигом ±40 % (ровный ритм попыток был бы маячком в туннеле); счёт с начала — после открытой сессии
+(сервер своей линии ответил) и после побудки (`kick`: линк ожил, а сессии нет — такт `gw.channel.watch`; конфиг
+линка вернулся; подключения снова разрешены). Клиент погашен (конфига линка нет дольше срока) или подключения
+остановлены (`hold`) — попыток нет, цикл ждёт побудки или остановки.
 
 Первое слово. `hello` — выпуск и линия шлюза (`proto/release.py`), нонс шлюза и поля частей (`Part.hello`); ответ
 сервера ждётся не дольше `envelope.FIRST_LINE_S` по монотонным часам сборки. Подписанное слово любой формы —
@@ -49,9 +51,12 @@ from awgbot.proto.release import LINE, VERSION
 
 log = logging.getLogger("awgbot.agent.gw.channel")
 
-SHIFT: Final = 0.3                      # сдвиг паузы переподключения: ±30 %
+SHIFT: Final = 0.4                      # сдвиг паузы переподключения: ±40 % (0,6–1,4 ступени)
 CONNECT_S: Final = envelope.CONNECT_S
 FIRST_LINE_S: Final = envelope.FIRST_LINE_S
+# отпечатки применённого, которые словарь требует в каждом `hello`: часть, которая их не назвала (её нет в сборке
+# или ей нечего сказать), — «ничего не применено» (пусто), как всегда слал прежний шлюз; сервер тогда шлёт своё
+HELLO_EMPTY: Final = ("lists_hash", "svc_hash", "own_hash")
 
 
 class Client:
@@ -67,11 +72,12 @@ class Client:
         live = self._ctx.live
         attempt = 0
         while not stop.is_set():
-            if live.retired:
+            if live.idle():
                 live.kick.clear()
-                if stop.is_set() or not live.retired:
+                if stop.is_set() or not live.idle():
                     continue
-                live.kick.wait()                          # погашен: ждать возврата конфига линка или остановки
+                live.kick.wait()          # погашен или остановлен: ждать возврата конфига, разрешения или остановки
+                attempt = 0
                 continue
             if self._once():
                 attempt = 0
@@ -125,7 +131,7 @@ class Client:
             return False
         self._conn = conn
         try:
-            if self._ctx.live.stopping:
+            if self._ctx.live.stopping or self._ctx.live.idle():
                 return False
             return self._hello(conn, key, table)
         finally:
@@ -172,7 +178,8 @@ class Client:
     def _hello(self, conn: Conn, key: bytes, table: parts_mod.Table) -> bool:
         ctx = self._ctx
         cn = envelope.new_nonce()
-        body: dict[str, Json] = {"proto": envelope.PROTO, "agent": VERSION, "line": LINE, "nonce": envelope.nonce_b64(cn)}
+        body: dict[str, Json] = {"proto": envelope.PROTO, "agent": VERSION, "line": LINE, "nonce": envelope.nonce_b64(cn),
+                                 **{k: "" for k in HELLO_EMPTY}}
         try:
             for part in table.parts:
                 body.update({str(k): v for k, v in part.hello().items()})

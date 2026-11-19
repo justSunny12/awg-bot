@@ -1,7 +1,9 @@
 """store.py — хранилище модуля gw.channel: ключи состояния `st_gw_channel`.
 
 - `server` — что сервер сказал о себе последним `role` (JSON: `role`, `standby`, `slot_name`, `version`, `bot`,
-  `bot_name`, `lan_virtual`); живёт между сессиями и перезапусками;
+  `bot_name`, `lan_virtual`) и `turn` — счёт открытий обычной сессии и просьб сервера о снимке: каждое такое событие
+  — запись, и коммит модуля будит такт `gw.mon` (`wake=("gw.channel",)`), который кладёт свежий снимок; живёт между
+  сессиями и перезапусками;
 - `queue` — слова, которые обязаны дойти (JSON: `n` — последний выданный номер, `items` — `{n, kind, body}` по
   порядку постановки); запись снимается, когда слово ушло в сессию;
 - `retry` — поломки доставок на шлюзе (JSON: доставка → `{broken, since}`).
@@ -41,6 +43,11 @@ class Queued:
     body: Mapping[str, Json]
 
 
+def _turn_of(stored: Mapping[str, Json]) -> int:
+    got = stored.get("turn")
+    return got if isinstance(got, int) and not isinstance(got, bool) else 0
+
+
 class Store:
     def __init__(self, kernel: Kernel, *, strict: bool = False, clock: Clock | None = None) -> None:
         self._kernel: Final = kernel
@@ -67,8 +74,17 @@ class Store:
     def server(self) -> dict[str, Json]:
         return self._json(SERVER)
 
-    def server_put(self, facts: Mapping[str, Json]) -> None:
-        self._put(SERVER, facts)
+    def server_put(self, facts: Mapping[str, Json], *, turn: bool = False) -> None:
+        """Что сервер сказал о себе; `turn` — это открытие обычной сессии (счёт растёт: запись будет всегда)."""
+        with self.tx():
+            n = _turn_of(self._json(SERVER))
+            self._put(SERVER, {**facts, "turn": n + 1 if turn else n})
+
+    def turn(self) -> None:
+        """Сервер попросил снимок: счёт растёт — коммит модуля будит такт снимка."""
+        with self.tx():
+            cur = self._json(SERVER)
+            self._put(SERVER, {**cur, "turn": _turn_of(cur) + 1})
 
     # ── очередь слов, которые обязаны дойти ──────────────────────────────────
     def _queue(self) -> tuple[int, list[Queued]]:

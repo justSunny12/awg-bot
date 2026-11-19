@@ -197,21 +197,31 @@ def test_a_quorum_word_with_an_unknown_field_still_reaches_its_part(ch):
 
 
 def test_an_ordinary_word_is_not_urgent(ch):
-    """Без `urgent` слова идут по очереди: второе — только после первого."""
+    """Без `urgent` слова идут по очереди: второе — только после первого. Слово кворума, пришедшее за ним, уже
+    разобрано (значит, второе прочитано), а второе всё ещё ждёт документа."""
     release = threading.Event()
+    in_cfg = threading.Event()
     order: list[str] = []
 
     def slow(kind, body):
         order.append(kind)
         if kind == "cfg":
-            release.wait(0.5)
+            in_cfg.set()
+            release.wait(10)
     ch.scene.part("gw.cfg", ["cfg"], on_word=slow)
     ch.scene.part("gw.lan", ["lists_ok"], on_word=slow)
+    ch.scene.part("gw.reserve", ["qstate"], urgent=["qstate"])
     srv = ch.open()
-    srv.say("cfg", words.body("cfg"))
-    srv.say("lists_ok", _lists(5))
+    try:
+        srv.say("cfg", words.body("cfg"))
+        assert in_cfg.wait(5), "обработчик документа не начался"
+        srv.say("lists_ok", _lists(5))
+        srv.say("qstate", words.body("qstate"))
+        assert wait(lambda: ch.scene.words("gw.reserve")), "слово кворума не разобрано"
+        assert order == ["cfg"], "обычное слово обогнало документ в работе"
+    finally:
+        release.set()
     assert wait(lambda: len(order) == 2)
-    release.set()
     assert order == ["cfg", "lists_ok"], order
 
 

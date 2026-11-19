@@ -11,7 +11,7 @@ from awgbot.agent.gw.channel.model import QUEUE_PER_KIND
 from tests5.kit import refused
 from tests5.wire.gwchan import _make as words
 
-from ._make import wait
+from ._make import snap, wait
 
 
 def _ack(gen: int) -> dict:
@@ -94,6 +94,18 @@ def test_the_queue_survives_a_break(ch):
     ch.redial()
     ch.open()
     assert [m.body["gen"] for m in ch.mark() if m.kind == "cfg_ack"] == [9]
+
+
+def test_a_new_session_starts_with_the_queue_then_the_snapshot_then_the_words_from_opened(ch):
+    """Ответ на документ — раньше снимка с прежними отпечатками (сервер узнаёт итог и не повторяет доставку
+    вслепую); слова, которые часть шлёт из `opened` (`u42_state`), — после снимка."""
+    ch.scene.part("u42", ["u42_wait"], on_open=lambda server: ch.api.send("u42_state", {"stage": "ready"}))
+    ch.run()
+    ch.api.queue("cfg_ack", _ack(1))
+    ch.api.queue("upd_ack", _upd(1))
+    ch.api.snapshot_put(snap())
+    ch.open()
+    assert [m.kind for m in ch.mark()] == ["cfg_ack", "upd_ack", "snap", "u42_state"]
 
 
 def test_no_more_than_eight_per_kind_and_the_oldest_give_way(ch):

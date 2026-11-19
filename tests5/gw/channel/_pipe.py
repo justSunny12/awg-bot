@@ -13,7 +13,9 @@
 (адрес, порт, момент монотонных часов), `Net.refuse(n)` — следующие `n` наборов отказать (`OSError`), `Net.tick()` —
 часы сдвинулись (ждущие сроком проверяют его заново). `Peer.line()` — следующая строка шлюза (`b""` — шлюз закрыл),
 `Peer.write(line)`, `Peer.close()`, `Peer.closed`, `Peer.idle()` — шлюз стоит в чтении и непрочитанной строки
-сервера у него нет (разобрал всё присланное), счётчики `Peer.up` (байт от шлюза) и `Peer.down` (байт шлюзу).
+сервера у него нет (разобрал всё присланное), счётчики `Peer.up` (байт от шлюза) и `Peer.down` (байт шлюзу),
+`Peer.hold(after)` — шлюзу записать ещё `after` строк, следующая запись стоит, пока соединение не кончится (тогда
+`False`, как у сокета, переставшего принимать) или тест не снимет предел (`Peer.release()`).
 
 Настоящее время — только потолок ожидания (`WAIT_S`): тест кончается на факте, а не на сроке.
 """
@@ -95,6 +97,7 @@ class _Link:
         self.gw_closed = False
         self.srv_closed = False
         self.reading = False                           # шлюз стоит в `readline` без целой строки
+        self.allow: int | None = None                  # сколько ещё строк шлюзу записать (None — без предела)
         self.gw = Conn(self)
         self.peer = Peer(self)
 
@@ -136,8 +139,12 @@ class Conn:
     def write(self, data: bytes, timeout_s: float) -> bool:
         link, net = self.link, self.link.net
         with net.cv:
+            while link.allow == 0 and not link.ended:
+                net.cv.wait(STEP_S)
             if link.ended:
                 return False
+            if link.allow is not None:
+                link.allow -= 1
             link.up += data
             net.cv.notify_all()
             return True
@@ -225,6 +232,18 @@ class Peer:
         link, net = self.link, self.link.net
         with net.cv:
             link.srv_closed = True
+            net.cv.notify_all()
+
+    def hold(self, after: int) -> None:
+        link, net = self.link, self.link.net
+        with net.cv:
+            link.allow = after
+            net.cv.notify_all()
+
+    def release(self) -> None:
+        link, net = self.link, self.link.net
+        with net.cv:
+            link.allow = None
             net.cv.notify_all()
 
 

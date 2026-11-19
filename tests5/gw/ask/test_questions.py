@@ -12,7 +12,7 @@ from awgbot.agent.gw.ask.model import ORDER, Answered
 from awgbot.proto.errors import ApiError
 from tests5.kit import refused
 
-from ._make import (CLOSED, PENDING, PRINT_A, PRINT_B, STEP, Owner, ask_stand, events, question)
+from ._make import (CLOSED, PENDING, PRINT_A, PRINT_B, STEP, Owner, ask_stand, deliver, events, question, rebuild)
 
 
 # ── questions ────────────────────────────────────────────────────────────────
@@ -74,10 +74,12 @@ def test_an_answer_goes_to_the_owner_of_the_section_and_its_outcome_comes_back(t
 
 
 def test_the_answer_closes_the_question_once(tmp_path):
+    """Владелец, повесив вопрос, говорит о нём (`asked`); ответ снимает его одним событием."""
     st, (rekey, cfg, keep) = ask_stand(tmp_path)
     keep.hang(question("keep"))
+    st.api.asked("keep")
     st.api.answer("keep", PRINT_A, True)
-    assert events(st) == [(CLOSED, {"section": "keep", "how": "answered"})], events(st)
+    assert events(st) == [(PENDING, {"section": "keep"}), (CLOSED, {"section": "keep", "how": "answered"})], events(st)
     assert st.api.questions() == []
 
 
@@ -85,10 +87,11 @@ def test_the_second_client_gets_stale_and_nothing_is_applied_twice(tmp_path):
     """Чат бота шлюза и терминал ответили на один вопрос: решил первый, второму — `stale`."""
     st, (rekey, cfg, keep) = ask_stand(tmp_path)
     cfg.hang(question("admin"))
+    st.api.asked("admin")
     assert st.api.answer("admin", PRINT_A, True).accepted is True
     e = refused(st.api.answer, "admin", PRINT_A, False)
     assert (e.name, e.data.get("why")) == ("failed", "stale"), e
-    assert [k for k, _ in events(st)] == [CLOSED], "второй ответ выпустил ещё одно событие"
+    assert [k for k, _ in events(st)] == [PENDING, CLOSED], "второй ответ выпустил ещё одно событие"
 
 
 def test_an_answer_to_another_server_value_is_stale(tmp_path):
@@ -246,16 +249,57 @@ def test_announce_twice_tells_once(tmp_path):
     assert events(st) == [(PENDING, {"section": "link"})], events(st)
 
 
+def test_a_question_delivered_before_a_restart_is_not_repeated_after_it(tmp_path):
+    """Что очередь уже говорит, модуль узнаёт из очереди, а не из памяти процесса: после перезапуска агента
+    доставленный вопрос второй раз в чат не приходит, а новый — приходит."""
+    st, ows = ask_stand(tmp_path)
+    rekey, cfg, keep = ows
+    cfg.hang(question("uplink"))
+    st.api.asked("uplink")
+    deliver(st)
+    keep.hang(question("keep"))
+    st.events.clear()
+    again = rebuild(st, ows)
+    assert again.api.announce() == ["keep"], "после перезапуска повторён доставленный вопрос или забыт новый"
+    assert events(st) == [(PENDING, {"section": "keep"})], events(st)
+
+
 def test_after_a_bot_switch_the_hanging_questions_are_told_again(tmp_path):
-    """Новый бот шлюза вопросов прежнего не показывал: `announce(again=True)` повторяет каждый висящий."""
+    """Новый бот шлюза вопросов прежнего не показывал: `announce(again=True)` повторяет каждый висящий, который
+    прежний бот доставил."""
     st, (rekey, cfg, keep) = ask_stand(tmp_path)
     cfg.hang(question("admin"))
     keep.hang(question("keep"))
     st.api.asked("admin")
     st.api.asked("keep")
+    deliver(st)
     st.events.clear()
     assert st.api.announce(again=True) == ["admin", "keep"]
     assert events(st) == [(PENDING, {"section": "admin"}), (PENDING, {"section": "keep"})], events(st)
+
+
+def test_after_a_bot_switch_a_question_not_yet_delivered_is_not_doubled(tmp_path):
+    """Прежний бот вопрос не успел показать — строка ждёт в очереди, и её покажет новый бот: второй строки о том же
+    очередь не получает."""
+    st, (rekey, cfg, keep) = ask_stand(tmp_path)
+    cfg.hang(question("admin"))
+    st.api.asked("admin")
+    st.events.clear()
+    assert st.api.announce(again=True) == []
+    assert events(st) == []
+
+
+def test_closing_a_question_never_told_says_nothing(tmp_path):
+    """«Вопрос снят» — только о вопросе, о котором человеку говорили «ждёт»: иначе в чате и в журнале появилось бы
+    снятие того, чего человек не видел."""
+    st, (rekey, cfg, keep) = ask_stand(tmp_path)
+    st.api.closed("mail", "server")
+    assert events(st) == []
+    cfg.hang(question("mail"))
+    st.api.asked("mail")
+    st.api.closed("mail", "server")
+    st.api.closed("mail", "server")
+    assert events(st) == [(PENDING, {"section": "mail"}), (CLOSED, {"section": "mail", "how": "server"})], events(st)
 
 
 def test_a_closed_question_is_not_told_again(tmp_path):

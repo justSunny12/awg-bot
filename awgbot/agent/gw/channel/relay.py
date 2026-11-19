@@ -4,8 +4,9 @@
 Передача одна за раз (вторая — `busy{why: relay}`, пока не кончится первая). Порядок проверок — как в 4.2.0: вид
 файла (копия шлюза прежних версий, файл конфигурации шлюза, чужой, крупнее предела) — раньше занятости; занятость —
 раньше «нет связи». Части уходят по порядку через очередь отправки сессии; сервер ответил раньше (отказ части) —
-дальше незачем. Ответ ждётся до `RELAY_WAIT_S`; сессия кончилась посреди передачи или до ответа, срок вышел —
-«связь оборвалась» (человек присылает файл снова).
+дальше незачем. Ответ ждётся до `RELAY_WAIT_S`. Сессия кончилась, когда ушло не всё, — «связь оборвалась» (`cut`:
+человек присылает файл снова); все части ушли, а ответа нет (сессия кончилась или срок вышел) — `no_answer`: сервер
+мог успеть принять копию и задать вопрос в чате своего бота — человеку сначала смотреть туда, как было и прежде.
 """
 from __future__ import annotations
 
@@ -78,7 +79,7 @@ class Relay:
         with live.lock:
             live.relays[tid] = waiting
         try:
-            if not sess.put_parts("rst_part", bodies, waiting.done):
+            if not sess.put_parts("rst_part", bodies, waiting.done, waiting.sent):
                 raise _failed("cut")
             self._ctx.wait(waiting.done, RELAY_WAIT_S)
         finally:
@@ -86,6 +87,9 @@ class Relay:
                 live.relays.pop(tid, None)
         res = waiting.result
         if res is None:
+            if waiting.sent.is_set():
+                log.info("канал линка: резервная копия передана серверу, ответа нет")
+                raise _failed("no_answer")
             log.info("канал линка: передача резервной копии серверу оборвалась")
             raise _failed("cut")
         if res.get("ok") is not True:

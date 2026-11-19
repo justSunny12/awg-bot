@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import pytest
 
-from awgbot.agent.gw.channel.model import Server
+from awgbot.agent.gw.channel.model import Server, State
 from awgbot.agent.wire import envelope
 from awgbot.proto.release import LINE, VERSION
 from tests5.wire.gwchan import _make as words
@@ -227,14 +227,34 @@ def test_a_first_word_with_a_bad_signature_is_not_the_provider_s_and_proves_noth
 
 # ── сопряжение ───────────────────────────────────────────────────────────────
 
-def test_a_join_session_is_joining(ch):
+def _join(ch):
     eph = envelope.b64u(b"\x03" * 32)
     ch.scene.part("gw.join", ["join_eph", "join_ok", "join_wrong", "join_refused", "join_done_ok"], port=9123,
                   hello={"join": "0123456789abcdef", "eph": eph, "host": "gw-host"})
     srv = ch.accept()
     hello = srv.hello()
     assert hello.body["join"] == "0123456789abcdef"
+    at = ch.clock.moment()
     srv.join_eph(envelope.b64u(b"\x04" * 32))
+    return srv, at
+
+
+def test_a_join_session_is_joining(ch):
+    """Сессия сопряжения — тоже сессия на связи (как и прежде: `online`), с признаком `joining`; частям
+    `opened` не зовётся."""
+    srv, at = _join(ch)
     assert wait(lambda: ch.api.state().joining), ch.api.state()
-    assert ch.api.state().online is True
+    assert ch.api.state() == State(online=True, since=at, joining=True, need=None, need_here=False), ch.api.state()
+    assert [k for k, _ in ch.scene.words("gw.join")] == ["join_eph"]
+    assert ch.scene.entries("opened") == []
     assert LINE == srv.line
+
+
+def test_a_join_session_carries_only_the_words_of_pairing_and_the_key_switch_result(ch):
+    """В сессии сопряжения сервер разбирает только слова сопряжения и итог перехода ключей (`link_done`): прочее
+    он счёл бы нарушением — канал такое не отправляет."""
+    srv, _ = _join(ch)
+    assert wait(lambda: ch.api.state().joining)
+    assert ch.api.send("cfg_ack", words.body("cfg_ack")) is False
+    assert ch.api.send("link_done", words.body("link_done")) is True
+    assert srv.take().kind == "link_done"

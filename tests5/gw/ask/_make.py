@@ -5,13 +5,15 @@
 `gw.ask.announce` (после подъёма сокета), события `evt_gateway_question_pending` и `evt_gateway_question_closed`
 (владелец в каталоге — `agent.gw.ask`); своих данных у модуля нет.
 
-Догадки (на стыке правится только этот файл):
-1. `gw/ask/build.py::build(base, *, askers: Bind[tuple[Asker, ...]]) -> Built[Api]` — место порта владельцев одним
-   перечнем, как у прочих портов «много исполнителей» (`users.dependents`, `slots.riders`); перечень берётся при
-   вызове, не при сборке.
+Сборка — по докстроке `gw/ask/build.py`:
+1. `build(base, *, askers: Bind[tuple[Asker, ...]], queue: said.Said) -> Built[Api]` — место порта владельцев одним
+   перечнем (берётся при вызове, не при сборке) и чтение очереди событий процесса (`recent(last, area, before)`).
 2. Шаг старта `gw.ask.announce` зовёт `announce()` без `again` и объявлен с `after_listen=True`.
-3. «Очередь ещё не говорит» о вопросе — модуль знает это в своём процессе по тому, что сам выпустил (`asked`,
-   `announce`) и закрыл (`closed`): подставная очередь стенда (`EventLog`) состояния не держит.
+3. «Очередь уже говорит» о вопросе модуль узнаёт чтением очереди событий (последняя строка нити раздела), а не
+   памятью процесса: на месте `queue` стенд ставит настоящую очередь ядра (`kernel.events.Queue`) над базой стенда,
+   и каждый выпуск модуля ложится и в журнал стенда (`EventLog`, сверка с каталогом), и в эту очередь. Доставку
+   прежним ботом тест изображает исходом доставки строк очереди (`deliver`); перезапуск процесса — сборкой заново
+   над той же базой (`rebuild`).
 4. Отказы владельца (`failed{why: stale}`, `busy{why: applying}`, `failed{why: NotApplied, …}`) модуль отдаёт
    клиенту как есть.
 
@@ -25,6 +27,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from awgbot.agent.gw.ask import api as ask_api
+from awgbot.agent.kernel.events import Queue
 from awgbot.agent.gw.ask.model import (AdminQ, Answered, Binding, KeepQ, LinkQ, MailQ, Question, Section, UplinkQ)
 from awgbot.proto.errors import ApiError
 from tests5.kit import Fake, FakeClock, Stand, bound, fake, stand
@@ -121,17 +124,65 @@ def owners() -> tuple[Owner, Owner, Owner]:
             Owner(("keep", "keep_dev", "keep_same"), "gw.keep.Asker"))
 
 
+class QueueSeat:
+    """Место `queue` сборки: чтение настоящей очереди событий ядра над базой стенда. База появляется внутри
+    `stand(...)`, поэтому очередь ставится после сборки (`attach`); до того модуль её не читает (сборка не зовёт
+    ничего)."""
+
+    def __init__(self) -> None:
+        self.queue: Queue | None = None
+
+    def attach(self, st: Stand) -> Queue:
+        """Очередь ядра над базой стенда; выпуск модуля — и в журнал стенда (сверка с каталогом), и в очередь.
+        Повторная постановка (перезапуск) заменяет прежнюю очередь, а не добавляет вторую."""
+        self.queue = Queue(st.kernel, clock=st.clock.clock, strict=True)
+        log, queue = st.events, self.queue
+        emit = type(log).emit.__get__(log)
+
+        def teed(kind: str, variant: str = "", fields: Any = None, **kw: Any) -> tuple[int, ...]:
+            emit(kind, variant, fields, **kw)
+            return queue.emit(kind, variant, fields, **kw)
+        log.emit = teed                                           # type: ignore[method-assign]
+        return self.queue
+
+    def recent(self, last: int, area: str = "", before: int = 0) -> tuple[Any, ...]:
+        assert self.queue is not None, "очередь стенда читают до сборки"
+        return self.queue.recent(last, area, before)
+
+
 def ask_stand(tmp_path: str | Path, ows: tuple[Owner, ...] | None = None, *,
               clock: FakeClock | None = None) -> tuple[Stand, tuple[Owner, ...]]:
-    """`gw.ask` своей сборкой над подставными владельцами (по умолчанию — три, как в сборке роли)."""
+    """`gw.ask` своей сборкой над подставными владельцами (по умолчанию — три, как в сборке роли) и настоящей
+    очередью событий ядра (`st.queue`)."""
     from awgbot.agent.gw.ask import build as ask_build
     ows = owners() if ows is None else ows
     Path(tmp_path).mkdir(parents=True, exist_ok=True)
+    seat = QueueSeat()
     st = stand(ask_build.build, NAME, tmp_path, role="gateway", clock=clock,
-               askers=bound(tuple(o.port for o in ows), "gw.ask.askers"))
+               askers=bound(tuple(o.port for o in ows), "gw.ask.askers"), queue=seat)
+    st.queue = seat.attach(st)                                    # type: ignore[attr-defined]
+    st.seat = seat                                                # type: ignore[attr-defined]
     for o in ows:
         o.ask = st.api
     return st, ows
+
+
+def deliver(st: Stand) -> int:
+    """Бот шлюза доставил все ждущие события (исход доставки строк очереди). Ответ — сколько строк."""
+    rows = st.queue.pending()                                     # type: ignore[attr-defined]
+    return int(st.queue.settle("telegram", [r.seq for r in rows], "delivered"))   # type: ignore[attr-defined]
+
+
+def rebuild(st: Stand, ows: tuple[Owner, ...]) -> Any:
+    """Перезапуск процесса: модуль собран заново над той же базой (память прежнего исполнителя пропала), очередь
+    событий — новый объект ядра над той же базой. Ответ — исполнитель новой сборки; владельцы зовут его."""
+    from awgbot.agent.gw.ask import build as ask_build
+    seat = QueueSeat()
+    built = ask_build.build(st.base, askers=bound(tuple(o.port for o in ows), "gw.ask.askers"), queue=seat)
+    seat.attach(st)
+    for o in ows:
+        o.ask = built.api
+    return built
 
 
 def events(st: Stand) -> list[tuple[str, dict[str, object]]]:
@@ -139,5 +190,5 @@ def events(st: Stand) -> list[tuple[str, dict[str, object]]]:
     return [(e.kind, dict(e.fields)) for e in st.events.emitted]
 
 
-__all__ = ["CLOSED", "NAME", "Owner", "PENDING", "PRINT_A", "PRINT_B", "STEP", "ask_stand", "events", "owners",
-           "question", "what_of"]
+__all__ = ["CLOSED", "NAME", "Owner", "PENDING", "PRINT_A", "PRINT_B", "QueueSeat", "STEP", "ask_stand", "deliver",
+           "events", "owners", "question", "rebuild", "what_of"]

@@ -132,10 +132,18 @@ class Inbound:
         live = ctx.live
         server = None
         if msg.kind == "role":
-            server = self._role(msg.body)
+            server = self._role(msg.body, opened=True)
         with live.lock:
-            live.sess, live.since = sess, ctx.clock.moment()
-            live.snap_sent, live.rev = None, 0
+            # подключения остановили (`hold`) или клиента погасили, пока шла попытка: сессия не начинается — иначе
+            # остановка, пришедшая между проверкой попытки и записью сессии, не закрыла бы её
+            held = live.idle() or live.stopping
+            if not held:
+                live.sess, live.since = sess, ctx.clock.moment()
+                live.snap_sent, live.rev = None, 0
+        if held:
+            log.info("канал линка: подключения остановлены — сессия не начата")
+            sess.close()
+            return
         sess.start()
         log.info("канал линка: на связи с сервером%s", " (сопряжение)" if sess.joining else "")
         try:
@@ -157,11 +165,12 @@ class Inbound:
         finally:
             self._end(sess, table)
 
-    def _role(self, body: Mapping[str, Json]) -> Server:
-        """Что сервер сказал о себе — в базу (живёт между сессиями); ответ — то же типом договора."""
+    def _role(self, body: Mapping[str, Json], *, opened: bool = False) -> Server:
+        """Что сервер сказал о себе — в базу (живёт между сессиями); ответ — то же типом договора. `opened` — первое
+        слово обычной сессии: запись будет всегда (коммит модуля будит такт снимка `gw.mon`)."""
         ctx = self._ctx
         facts = server_mod.facts(body)
-        ctx.store.server_put(facts)
+        ctx.store.server_put(facts, turn=opened)
         return server_mod.of(facts, carries=link_alive(ctx))
 
     def _loop(self, sess: Sess, table: parts_mod.Table) -> None:
@@ -201,6 +210,7 @@ class Inbound:
             return
         if kind == "ask":
             if msg.body.get("what") == "snap":
+                self._ctx.store.turn()                    # коммит будит такт снимка `gw.mon`: он положит свежий
                 with self._ctx.live.snap_lock:
                     push.snapshot(self._ctx, sess, full=True)
             return

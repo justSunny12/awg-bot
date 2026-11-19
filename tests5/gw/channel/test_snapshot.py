@@ -106,9 +106,9 @@ def test_the_server_asking_for_a_snapshot_gets_it_whole(ch):
 def test_two_pushes_from_two_threads_do_not_interleave(ch):
     """Монитор и правка настройки положили снимок одновременно: дельты по одной, `rev` подряд, сумма — последнее."""
     ch.open()
-    ch.api.snapshot_put(snap(boot_id="b0"))
+    ch.api.snapshot_put(snap(lan_addr="192.168.50.200"))
     base = dict(ch.mark()[0].body)
-    states = [snap(boot_id=f"b{i}", egress_ok=bool(i % 2)) for i in range(1, 41)]
+    states = [snap(lan_addr=f"192.168.50.{i}", egress_ok=bool(i % 2)) for i in range(1, 41)]
     put = [_facts(_as_wire(s)) for s in states]
     gate = threading.Barrier(2)
 
@@ -133,6 +133,18 @@ def test_two_pushes_from_two_threads_do_not_interleave(ch):
     for d in tail:
         total = _apply(total, dict(d.body))
     assert _facts(total) == put[-1], "сумма дельт — не последний положенный снимок"
+
+
+def test_a_new_boot_id_alone_sends_no_delta(ch):
+    """Метка загрузки меняется только вместе с новой сессией (её снимок и так целый): в дельту она не идёт, и
+    снимок, отличный только ею, не уходит."""
+    ch.open()
+    ch.api.snapshot_put(snap(boot_id="b0"))
+    ch.mark()
+    assert ch.api.snapshot_put(snap(boot_id="b1")) is False
+    assert ch.api.snapshot_put(snap(boot_id="b2", egress_ok=False)) is True
+    (delta,) = ch.mark()
+    assert {k: v for k, v in delta.body.items() if k != "rev"} == {"egress_ok": False}, delta.body
 
 
 def test_the_channel_counts_its_own_bytes(ch):

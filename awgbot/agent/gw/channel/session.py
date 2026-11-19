@@ -54,6 +54,7 @@ class _Parts:
     kind: Kind
     bodies: list[dict[str, Json]]
     answered: threading.Event
+    sent: threading.Event                          # все части записаны в сокет
 
 
 _Out = Union[_Word, _Flush, _Parts]
@@ -183,9 +184,11 @@ class Sess:
         """Отправить слова, которые обязаны дойти (из базы, по порядку)."""
         return self._put(_Flush())
 
-    def put_parts(self, kind: Kind, bodies: list[dict[str, Json]], answered: threading.Event) -> bool:
-        """Части одной передачи по порядку; сервер ответил раньше (`answered`) — дальше незачем."""
-        return self._put(_Parts(kind, bodies, answered))
+    def put_parts(self, kind: Kind, bodies: list[dict[str, Json]], answered: threading.Event,
+                  sent: threading.Event) -> bool:
+        """Части одной передачи по порядку; сервер ответил раньше (`answered`) — дальше незачем; все части
+        записаны — `sent`."""
+        return self._put(_Parts(kind, bodies, answered, sent))
 
     def finish(self) -> None:
         """Больше ничего не ставится: дождаться, пока поставленное уйдёт (или сессия кончится)."""
@@ -228,6 +231,7 @@ class Sess:
             for body in item.bodies:
                 if item.answered.is_set() or not self.write(item.kind, kinds.build(item.kind, body)):
                     return
+            item.sent.set()
 
     def write(self, kind: Kind, body: Mapping[str, Json]) -> bool:
         """Записать одно слово сейчас (только поток отправки). Не сдано за срок — сессия закрыта, `False`."""

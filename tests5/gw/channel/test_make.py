@@ -180,3 +180,38 @@ def test_a_scene_part_logs_its_words_and_its_session():
 def test_the_snapshot_helper_gives_the_contract_type():
     s = snap(egress_ok=False)
     assert s.egress_ok is False and s.agent_version == "5.0.0"
+
+
+def test_the_waiter_ends_by_the_fake_clock_or_by_the_event():
+    from ._make import Waiter
+    clock = FakeClock()
+    w = Waiter(clock)
+    ev = threading.Event()
+    got: list[bool] = []
+    t = threading.Thread(target=lambda: got.append(w(ev, 10)))
+    t.start()
+    assert w.wait_asked(1) and w.asked == [10.0]
+    clock.shift(seconds=11)
+    w.tick()
+    t.join(5)
+    assert got == [False]
+    t2 = threading.Thread(target=lambda: got.append(w(ev, 10)))
+    t2.start()
+    assert w.wait_asked(2)
+    ev.set()
+    t2.join(5)
+    assert got == [False, True] and w.waiting == 0
+
+
+def test_a_held_peer_lets_the_gateway_write_only_so_many_lines_until_the_end():
+    clock, net, gw, srv = _pair()
+    srv.peer.hold(1)
+    assert gw.conn.write(b"one\n", 30) is True
+    got: list[bool] = []
+    t = threading.Thread(target=lambda: got.append(gw.conn.write(b"two\n", 30)))
+    t.start()
+    assert srv.peer.line() == b"one\n"
+    assert not srv.peer.has_line() and t.is_alive()
+    srv.peer.close()
+    t.join(5)
+    assert got == [False]

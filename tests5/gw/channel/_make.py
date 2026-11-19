@@ -2,29 +2,31 @@
 
 Что из договора (`gw/channel/{api,model}.py`): десять операций; порты `Part` (части со словами, перечень сборки в
 порядке слоёв) и `ForeignServer` (поставщик слова чужой формы — один или ни одного); долгая задача
-`gw.channel.session` (цикл подключения с паузами `SESSION_PAUSES_S` и сдвигом 30 %); такт `gw.channel.watch`
+`gw.channel.session` (цикл подключения с паузами `SESSION_PAUSES_S` и сдвигом ±40 %); такт `gw.channel.watch`
 (`OnDemand`, `wake=("gw.host",)`); нужды — `gw.host.env()` (порт канала), `gw.host.link_conf()` (ключ подписи из
 закрытого ключа линка), `gw.host.link()` (свой адрес линка → адрес сервера `wire.gwchan.link.link_hosts`, линк жив),
 `updates.alive(reason="channel")`; хранилище `st_gw_channel` (`server`, `queue`, `retry`); событий нет.
 
-Догадки (на стыке правится только этот файл; автор тела описывает шов докстрокой `build.py`):
-1. `gw/channel/build.py::build(base, *, host: gw.host.api.Api, updates: updates.api.Api,
-   parts: Bind[tuple[Part, ...]], foreign: Bind[ForeignServer], monotonic: Callable[[], float],
-   transport: Net) -> Built[Api]`; перечень частей и поставщик берутся при вызове (не при сборке); поставщика нет —
-   место `foreign` не поставлено (как `slots.foreign_hello`).
+Сборка — по докстроке `gw/channel/build.py`:
+1. `build(base, *, host: gw.host.api.Api, updates: updates.api.Api, parts: Bind[tuple[Part, ...]],
+   foreign: Bind[ForeignServer], transport, monotonic, wait, jitter) -> Built[Api]`; перечень частей и поставщик
+   берутся при вызове (не при сборке); поставщика нет — место `foreign` не поставлено.
 2. Шов сети — `transport.connect(addr, port, timeout_s) -> Conn` (`_pipe.py`: `readline(limit, timeout_s)`,
    `write(data, timeout_s)`, `close()`); соединения нет — `OSError`. Срок чтения строки транспорт считает своими
    часами; тестовый — по `monotonic` сборки.
-3. Паузы переподключения и сроки ожидания (`RELAY_WAIT_S`, `LINK_GONE_S`) тело отсчитывает по `monotonic` сборки и
-   ждёт не дольше короткого шага настоящего времени (поток, ждущий по настоящим часам, договору запрещён): пауза
-   кончается сдвигом подставных часов (`Ch.advance`), а не ожиданием теста.
+3. Паузы переподключения и ожидание ответа на переданную копию (`RELAY_WAIT_S`) идут через шов `wait(event,
+   timeout_s)`: стенд (`Waiter`) записывает запрошенные сроки и отсчитывает их подставными монотонными часами —
+   пауза кончается сдвигом часов (`Ch.advance`), побудка — событием тела; настоящее время — не мера. Сдвиг паузы —
+   шов `jitter(lo, hi)` (`Jitter`: записывает границы, отвечает заданным множителем, по умолчанию 1). «Конфига
+   линка нет с» — по `monotonic`.
 4. Адрес сервера — `link_hosts(gw.host.link().addr)` (`addr` — «адрес/30» линка), порт — `Part.port()` первой части,
    назвавшей его, иначе `gw.host.env().channel_port`, иначе `wire.gwchan.link.DEFAULT_PORT`.
 5. Ключ подписи — `envelope.channel_key` от строки `PrivateKey` конфига `gw.host.link_conf()`.
 6. Отправка по порядку: слова, ушедшие через `send`, `queue`, `snapshot_put`, приходят серверу в порядке вызовов;
    поэтому «больше ничего не ушло» тест проверяет словом-меткой (`api.send("installed", {})` — у вида пустое тело).
 7. Конфиг линка «пропал» — `gw.host.link_conf()` отвечает `None` (и линк не поднят); такт `gw.channel.watch`
-   замечает это на своём запуске; гасит клиента первый запуск такта позже `LINK_GONE_S` от первого «нет».
+   замечает это на своём запуске; гасит клиента первый запуск такта позже `LINK_GONE_S` от первого «нет»; конфиг
+   вернулся — такт поднимает клиента снова.
 
 Подставные соседи — по протоколам договора (`fake`): незаданный вызов — `Unprogrammed`, провал теста. Части
 (`Part`) пишут общий журнал `Scene.journal`: `("opened", имя, Server)`, `("word", имя, вид, тело)`,
@@ -48,7 +50,7 @@ from awgbot.agent.wire.gwchan import snapshot
 from awgbot.agent.wire.gwchan.doc import LinkConf
 from tests5.kit import FakeClock, Stand, bound, fake, stand
 
-from ._pipe import FACT_S, WAIT_S, Net, Peer, Runner, wait
+from ._pipe import FACT_S, STEP_S, WAIT_S, Net, Peer, Runner, wait
 from ._srv import Srv
 
 NAME = "gw.channel"
@@ -76,6 +78,7 @@ class Scene:
         self.port: int | None = None                 # `Env.channel_port`
         self.conf: str | None = CONF                 # `link_conf()`; None — конфига линка нет
         self.alive = True                            # `Link.alive`
+        self.up: bool | None = None                  # `Link.up`; None — по конфигу (конфига нет — линк не поднят)
         self.addr: str | None = LINK_ADDR            # `Link.addr`
         self.host = fake(gw_host_api.Api, "gw.host.Api")
         self.host.answer_with("env", self._env)
@@ -91,7 +94,7 @@ class Scene:
                    lan_subnets=(), peer_lan_nets=(), resolver=None, channel_port=self.port)
 
     def _link(self) -> Link:
-        up = self.conf is not None
+        up = self.conf is not None if self.up is None else self.up
         return Link(up=up, alive=up and self.alive, handshake="fresh" if up and self.alive else "absent",
                     age=5 if up else None, rx=0, tx=0, addr=self.addr if up else None, peer=None,
                     month="2026-01", month_rx=0, month_tx=0, at=self.clock.moment())
@@ -153,6 +156,61 @@ class Scene:
         return [(e[2], e[3]) for e in self.entries("word") if name is None or e[1] == name]
 
 
+class Waiter:
+    """Шов ожидания тела (`build(wait=…)`): событие поставлено — `True`; срок вышел по подставным монотонным часам —
+    `False`. Запрошенные сроки — `asked` по порядку; сколько потоков тела стоит в ожидании — `waiting`."""
+
+    POLL_S = 0.005                                   # событие тела проверяется шагом: оно не будит условие стенда
+
+    def __init__(self, clock: FakeClock) -> None:
+        self.clock = clock
+        self.cv = threading.Condition()
+        self.asked: list[float] = []
+        self.waiting = 0
+
+    def __call__(self, event: threading.Event, timeout_s: float) -> bool:
+        with self.cv:
+            self.asked.append(float(timeout_s))
+            deadline = self.clock.monotonic() + timeout_s
+            self.waiting += 1
+            self.cv.notify_all()
+            try:
+                while True:
+                    if event.is_set():
+                        return True
+                    if self.clock.monotonic() >= deadline:
+                        return False
+                    self.cv.wait(self.POLL_S)
+            finally:
+                self.waiting -= 1
+                self.cv.notify_all()
+
+    def tick(self) -> None:
+        with self.cv:
+            self.cv.notify_all()
+
+    def wait_asked(self, n: int, timeout: float = WAIT_S) -> bool:
+        """Тело запросило не меньше `n` ожиданий и стоит в ожидании (с начала теста)."""
+        with self.cv:
+            return self.cv.wait_for(lambda: len(self.asked) >= n and self.waiting > 0, timeout)
+
+    def count(self) -> int:
+        with self.cv:
+            return len(self.asked)
+
+
+class Jitter:
+    """Шов сдвига паузы (`build(jitter=…)`): границы каждого вызова — `calls`, ответ — `value` (по умолчанию 1)."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[float, float]] = []
+        self.value: float | Callable[[float, float], float] = 1.0
+
+    def __call__(self, lo: float, hi: float) -> float:
+        self.calls.append((lo, hi))
+        return self.value(lo, hi) if callable(self.value) else self.value
+
+
 class Ch:
     """Модуль `gw.channel` на стенде: сборка, транспорт в памяти, долгая задача в потоке теста."""
 
@@ -160,6 +218,8 @@ class Ch:
         self.clock = clock or (scene.clock if scene is not None else FakeClock())
         self.scene = scene or Scene(self.clock)
         self.net = Net(self.clock)
+        self.waiter = Waiter(self.clock)
+        self.jitter = Jitter()
         self.runner: Runner | None = None
         self.srv: Srv | None = None
         self.tmp_path = Path(tmp_path)
@@ -175,7 +235,8 @@ class Ch:
             foreign.put(self.scene.foreign)
         self._st = stand(channel_build.build, NAME, self.tmp_path, role="gateway", clock=self.clock,
                          host=self.scene.host, updates=self.scene.updates, parts=parts, foreign=foreign,
-                         monotonic=self.clock.monotonic, transport=self.net)
+                         monotonic=self.clock.monotonic, transport=self.net, wait=self.waiter,
+                         jitter=self.jitter)
         return self._st
 
     @property
@@ -217,17 +278,16 @@ class Ch:
         """Сдвинуть подставные часы (и монотонные) и разбудить ждущих транспорта."""
         self.clock.shift(seconds=seconds)
         self.net.tick()
+        self.waiter.tick()
 
-    def redial(self, step: float = SESSION_PAUSES_S[-1] * 1.31, tries: int = 4) -> None:
-        """Сессии нет — дождаться следующего набора адреса: часы вперёд на `step`, пока шлюз не наберёт (пауза
-        отсчитывается с момента, когда шлюз заметил обрыв, а его поток мог заметить его и после сдвига — поэтому
-        шагами, до `tries` раз). Больше паузы не проверяет: это — `test_session` о ступенях."""
+    def redial(self, step: float = SESSION_PAUSES_S[-1] * 1.41) -> None:
+        """Сессии нет — дождаться следующего набора адреса: шлюз встал в паузу (факт шва ожидания), часы вперёд на
+        `step`. Больше паузы не проверяет: это — `test_session` о ступенях."""
         n = self.net.count()
-        for _ in range(tries):
-            self.advance(step)
-            if self.net.wait_dials(n + 1, 1.0):
-                return
-        raise AssertionError(f"шлюз не переподключился ({self.net.dials})")
+        assert self.waiter.wait_asked(self.waiter.count() or 1), "шлюз не встал в паузу переподключения"
+        self.advance(step)
+        if not self.net.wait_dials(n + 1):
+            raise AssertionError(f"шлюз не переподключился ({self.net.dials})")
 
     def reopen(self, srv: dict[str, Any] | None = None, **role: Any) -> Srv:
         """Сервер закрыл прежнюю сессию — шлюз заметил — новая обычная сессия."""
@@ -262,5 +322,5 @@ def offline_state() -> State:
     return State(online=False, since=None, joining=False, need=None, need_here=False)
 
 
-__all__ = ["CONF", "Ch", "FACT_S", "GW_ADDR", "LINK_ADDR", "MARK", "NAME", "PRIV", "Peer", "SERVER_ADDR", "Scene",
+__all__ = ["CONF", "Ch", "FACT_S", "Jitter", "STEP_S", "Waiter", "GW_ADDR", "LINK_ADDR", "MARK", "NAME", "PRIV", "Peer", "SERVER_ADDR", "Scene",
            "Srv", "TASK", "WAIT_S", "WATCH", "offline_state", "snap", "wait"]

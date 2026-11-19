@@ -1,23 +1,24 @@
 """Жизнь сессии канала со стороны шлюза: куда и с чем подключается, приветствие и нонсы, порядок вызовов частей,
-закрытие, переподключение с паузами, «линк ожил — сразу», конфиг линка пропал — клиент гасится.
+закрытие, переподключение с паузами, «линк ожил — сразу», конфиг линка пропал — клиент гасится, пока он не
+вернётся; подключения остановлены и снова разрешены; открытие сессии будит такт снимка модуля выше.
 
 Цена ошибки: шлюз стучится не туда или не с тем ключом — сервер его не слышит, документ и ответы не ходят; части
 получают слова до `opened` или после `closed` (ответ уходит в мёртвую сессию); ровный ритм попыток — маячок на
-линке; после снятия обвязки шлюз до конца процесса стучится в несуществующий линк.
+линке; после снятия обвязки шлюз стучится в несуществующий линк, а подключённый снова командой — молчит до
+перезапуска агента; после отказа в сопряжении шлюз стучится в сервер, который его не ждёт; сервер получает снимок,
+собранный до сессии.
 """
 from __future__ import annotations
 
-import time
-
 from awgbot.agent.gw.channel.model import SESSION_PAUSES_S, Server, State
+from awgbot.agent.kernel.sched import Job, OnDemand
+from awgbot.agent.roles import GATEWAY_ORDER
 from awgbot.agent.wire import envelope
 from awgbot.agent.wire.gwchan import link as wlink
 from awgbot.proto.release import LINE, VERSION
+from tests5.kit.sched import ManualSched
 
 from ._make import CONF, LINK_ADDR, MARK, SERVER_ADDR, offline_state, wait
-
-
-SETTLE_S = 0.2                                   # уступка потоку сессии перед сдвигом часов
 
 
 # ── куда и с чем ─────────────────────────────────────────────────────────────
@@ -160,34 +161,50 @@ def test_a_silent_server_is_given_up_and_redialled(ch):
 
 # ── переподключение ──────────────────────────────────────────────────────────
 
-def test_reconnect_pauses_grow_and_stay_at_five_minutes_with_a_shift_within_thirty_percent(ch):
-    """Каждая пауза — не раньше 70 % своей ступени и не позже 130 %; после верхней ступени — она же.
-
-    Пауза считается от момента, когда поток сессии получил отказ; поток ставит срок сразу после отказа, но часы
-    теста не должны сдвинуться раньше — поэтому перед сдвигом короткая уступка потоку (`SETTLE_S`; срок паузы
-    тело считает по подставным часам, настоящее время здесь не мера, а только очередь потоков)."""
+def test_reconnect_pauses_grow_and_stay_at_five_minutes_with_a_shift_of_forty_percent(ch):
+    """Пауза — ступень, умноженная на сдвиг из 0,6–1,4; после верхней ступени — она же. Сдвиг у каждой паузы свой
+    (ровный ритм попыток — маячок в туннеле)."""
+    plan = (0.6, 1.4, 1.0, 0.6, 1.4, 0.9, 1.1)
+    shifts = iter(plan)
+    ch.jitter.value = lambda lo, hi: next(shifts)
     ch.net.refuse(100)
     ch.run()
-    assert ch.net.wait_dials(1)
-    for step, pause in enumerate(SESSION_PAUSES_S + (300, 300)):
+    for step, (pause, shift) in enumerate(zip(SESSION_PAUSES_S + (300, 300), plan)):
+        assert ch.waiter.wait_asked(step + 1), f"ступень {step}: шлюз не встал в паузу"
+        assert ch.waiter.asked[step] == pause * shift, (step, ch.waiter.asked)
         n = ch.net.count()
-        time.sleep(SETTLE_S)
-        ch.advance(pause * 0.69)
-        assert not ch.net.wait_dials(n + 1, 0.3), f"ступень {step}: набор раньше 70 % паузы {pause} с"
-        ch.advance(pause * 0.62)
-        assert ch.net.wait_dials(n + 1), f"ступень {step}: набора нет и после 130 % паузы {pause} с"
+        ch.advance(pause * shift - 0.5)
+        assert ch.waiter.waiting and ch.net.count() == n, f"ступень {step}: набор раньше паузы {pause * shift} с"
+        ch.advance(1)
+        assert ch.net.wait_dials(n + 1), f"ступень {step}: набора нет после паузы {pause * shift} с"
+    assert set(ch.jitter.calls) == {(0.6, 1.4)}, ch.jitter.calls
 
 
 def test_a_link_that_came_back_redials_at_once_without_waiting_for_the_pause(ch):
-    """Линк ожил (коммит `gw.host`), а сессии нет — такт `watch` переподключает сразу."""
+    """Линк лёг и ожил (коммит `gw.host`), а сессии нет — такт `watch` переподключает сразу."""
     ch.net.refuse(1)
+    ch.scene.alive = False
     ch.run()
     assert ch.net.wait_dials(1)
+    assert ch.waiter.wait_asked(1), "шлюз не встал в паузу после отказа"
     st = ch.st
+    st.tick("gw.channel.watch")                  # такт видит мёртвый линк
+    ch.scene.alive = True
     st.commit_of("gw.host")
     assert "gw.channel.watch" in st.sched.woken(), st.sched.woken()
     st.sched.run_woken()
-    assert ch.net.wait_dials(2), "живой линк ждёт паузы переподключения"
+    assert ch.net.wait_dials(2), "оживший линк ждёт паузы переподключения"
+
+
+def test_a_link_alive_all_along_does_not_cut_the_pause(ch):
+    """Побудка — только когда линк был мёртв на прошлом такте: живой линк паузы не сокращает."""
+    ch.net.refuse(1)
+    ch.run()
+    assert ch.waiter.wait_asked(1)
+    for _ in range(3):
+        ch.st.commit_of("gw.host")
+        ch.st.sched.run_woken()
+    assert ch.waiter.waiting and ch.net.count() == 1, ch.net.dials
 
 
 def test_a_steady_link_with_a_session_never_redials(ch):
@@ -211,8 +228,9 @@ def test_the_watch_tick_wakes_on_the_plumbing_module_only(ch):
 # ── конфиг линка пропал ──────────────────────────────────────────────────────
 
 def test_a_link_conf_gone_for_a_moment_keeps_the_session(ch):
-    """Перезапись конфига — мгновение: живую сессию такт гасить не должен."""
+    """Перезапись конфига — мгновение (линк при этом поднят): живую сессию такт гасить не должен."""
     srv = ch.open()
+    ch.scene.up = True
     ch.scene.conf = None
     ch.st.tick("gw.channel.watch")
     ch.advance(599)
@@ -234,13 +252,109 @@ def test_a_link_conf_gone_for_longer_than_ten_minutes_retires_the_client(ch):
     ch.advance(2)
     ch.st.tick("gw.channel.watch")
     assert srv.peer.wait_closed(), "клиент жив без конфига линка дольше срока"
+    assert wait(lambda: not ch.api.state().online)
     n = ch.net.count()
-    ch.scene.conf = CONF                         # даже если конфиг вернулся — до конца процесса
     for _ in range(4):
         ch.advance(400)
         ch.st.tick("gw.channel.watch")
-    assert not ch.net.wait_dials(n + 1, 0.5), "погашенный клиент снова стучится"
+    assert ch.net.count() == n, "погашенный клиент стучится в линк без конфига"
     assert ch.api.state().online is False
+
+
+def test_a_retired_client_comes_back_when_the_link_conf_returns(ch):
+    """Шлюз подключили снова командой (конфиг линка вернулся) — канал поднимается сразу, без перезапуска агента."""
+    srv = ch.open()
+    ch.scene.conf = None
+    ch.st.tick("gw.channel.watch")
+    ch.advance(601)
+    ch.st.tick("gw.channel.watch")
+    assert srv.peer.wait_closed()
+    assert wait(lambda: not ch.api.state().online)
+    n = ch.net.count()
+    ch.scene.conf = CONF
+    ch.st.tick("gw.channel.watch")
+    assert ch.net.wait_dials(n + 1), "конфиг линка вернулся, а канал молчит"
+    ch.open()
+
+
+# ── подключения остановлены ──────────────────────────────────────────────────
+
+def test_hold_closes_the_session_and_stops_the_attempts(ch):
+    """Сервер отказал в сопряжении — шлюз не стучится до новой команды подключения."""
+    ch.scene.part("gw.cfg", ["cfg"])
+    srv = ch.open()
+    assert ch.api.hold(True) is None
+    assert srv.peer.wait_closed(), "живая сессия пережила остановку подключений"
+    assert wait(lambda: ch.scene.entries("closed")), "часть не услышала конец сессии"
+    n = ch.net.count()
+    for _ in range(3):
+        ch.advance(SESSION_PAUSES_S[-1] * 1.5)
+    ch.scene.alive = False
+    ch.st.tick("gw.channel.watch")
+    ch.scene.alive = True
+    ch.st.tick("gw.channel.watch")               # и оживший линк не будит остановленный канал
+    assert ch.net.count() == n, "остановленный канал снова стучится"
+    assert ch.api.state().online is False
+
+
+def test_hold_released_dials_at_once(ch):
+    ch.net.refuse(1)
+    ch.run()
+    assert ch.net.wait_dials(1)
+    ch.api.hold(True)
+    ch.advance(SESSION_PAUSES_S[-1] * 1.5)
+    assert ch.net.count() == 1
+    ch.api.hold(False)
+    assert ch.net.wait_dials(2), "разрешённый канал ждёт паузы"
+    ch.open()
+
+
+def test_releasing_a_channel_that_is_not_held_changes_nothing(ch):
+    srv = ch.open()
+    ch.api.hold(False)
+    ch.mark()
+    assert not srv.peer.closed and ch.net.count() == 1
+
+
+# ── снимок модуля выше ───────────────────────────────────────────────────────
+
+def _upper(ch):
+    """Игрушечный модуль выше канала по порядку слоёв (`gw.mon`) с тактом, будимым коммитом канала."""
+    upper = ManualSched("gw.mon", role="gateway", order=GATEWAY_ORDER)
+    upper.add_all([Job("gw.mon.toy", OnDemand(), lambda: None, wake=("gw.channel",))])
+    ch.st.kernel.on_commit(upper.committed)
+    return upper
+
+
+def test_an_opened_session_wakes_the_snapshot_tick_of_the_module_above(ch):
+    """Открылась сессия — монитор шлюза должен положить свежий снимок: коммит канала будит его такт."""
+    upper = _upper(ch)
+    ch.open()
+    assert wait(lambda: upper.woken() == ("gw.mon.toy",)), upper.woken()
+    upper.run_woken()
+    ch.mark()
+    assert upper.woken() == (), "простой сессии будит такт модуля выше"
+
+
+def test_every_new_session_wakes_it_again(ch):
+    upper = _upper(ch)
+    srv = ch.open()
+    assert wait(lambda: upper.woken())
+    upper.run_woken()
+    srv.peer.close()
+    assert wait(lambda: not ch.api.state().online)
+    ch.redial()
+    ch.open()
+    assert wait(lambda: upper.woken() == ("gw.mon.toy",)), "вторая сессия с тем же сервером такт не разбудила"
+
+
+def test_a_snapshot_request_of_the_server_wakes_it_too(ch):
+    upper = _upper(ch)
+    srv = ch.open()
+    assert wait(lambda: upper.woken())
+    upper.run_woken()
+    srv.say("ask", {"what": "snap"})
+    assert wait(lambda: upper.woken() == ("gw.mon.toy",)), "просьба сервера о снимке такт не разбудила"
 
 
 def _cfg_body():
