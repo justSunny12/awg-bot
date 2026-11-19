@@ -1,0 +1,164 @@
+"""Снимок шлюза в канале: целиком в новой сессии после приветствия, дальше — только дельта, пустая дельта не уходит,
+два `push` не идут вперемешку; собственные байты канала.
+
+Цена ошибки: тихий шлюз шлёт по снимку каждый такт монитора — канал говорит, когда сказать нечего (маячок, трафик
+на линке); дельты двух потоков перемешиваются, и сервер собирает снимок, которого на шлюзе не было; монитор
+принимает байты самого канала за выход наружу.
+"""
+from __future__ import annotations
+
+import threading
+
+from awgbot.agent.wire.gwchan import snapshot
+
+from ._make import snap, wait
+
+
+def _apply(base: dict, delta: dict) -> dict:
+    """Дельта провода поверх снимка: `null` — поле исчезло."""
+    out = dict(base)
+    for k, v in delta.items():
+        if k == "rev":
+            continue
+        if v is None:
+            out.pop(k, None)
+        else:
+            out[k] = v
+    return out
+
+
+def _facts(body: dict) -> dict:
+    return {k: v for k, v in snapshot.sanitize(dict(body)).items() if k not in ("rev", "ts")}
+
+
+def test_without_a_session_the_snapshot_is_kept_and_nothing_goes(ch):
+    ch.run()
+    assert ch.api.snapshot_put(snap()) is False
+
+
+def test_the_first_snapshot_of_a_session_goes_whole_after_the_role(ch):
+    ch.run()
+    ch.api.snapshot_put(snap(egress_ok=True))
+    ch.open()
+    got = ch.mark()
+    kinds = [m.kind for m in got]
+    assert "snap" in kinds and "delta" not in kinds, kinds
+    body = dict(next(m for m in got if m.kind == "snap").body)
+    assert _facts(body) == _facts(snapshot.pack(_as_wire(snap(egress_ok=True)))), body
+
+
+def test_a_snapshot_put_in_a_session_without_a_previous_one_goes_whole(ch):
+    ch.open()
+    assert ch.api.snapshot_put(snap()) is True
+    assert [m.kind for m in ch.mark()] == ["snap"]
+
+
+def test_the_same_snapshot_again_sends_nothing(ch):
+    ch.open()
+    ch.api.snapshot_put(snap())
+    ch.mark()
+    for _ in range(5):
+        assert ch.api.snapshot_put(snap()) is False, "пустая дельта «ушла»"
+    assert ch.mark() == [], "без изменений в канал ушли слова"
+
+
+def test_a_change_sends_only_the_changed_fields_with_the_next_rev(ch):
+    ch.open()
+    ch.api.snapshot_put(snap(egress_ok=True))
+    full = dict(ch.mark()[0].body)
+    assert ch.api.snapshot_put(snap(egress_ok=False)) is True
+    (delta,) = ch.mark()
+    assert delta.kind == "delta"
+    changed = {k: v for k, v in delta.body.items() if k != "rev"}
+    assert changed == {"egress_ok": False}, changed
+    assert delta.body["rev"] == full.get("rev", 0) + 1, (full.get("rev"), delta.body["rev"])
+
+
+def test_a_field_that_disappears_goes_as_null(ch):
+    ch.open()
+    ch.api.snapshot_put(snap(lan_addr="192.168.50.2"))
+    ch.mark()
+    s = snapshot.of({k: v for k, v in snapshot.sanitize(_as_wire(snap())).items() if k != "lan_addr"})
+    assert ch.api.snapshot_put(s) is True
+    (delta,) = ch.mark()
+    assert delta.kind == "delta" and delta.body.get("lan_addr", "missing") is None, delta.body
+
+
+def test_a_new_session_sends_the_whole_snapshot_again(ch):
+    srv = ch.open()
+    ch.api.snapshot_put(snap())
+    ch.mark()
+    srv.peer.close()
+    assert wait(lambda: not ch.api.state().online)
+    ch.redial()
+    ch.open()
+    assert [m.kind for m in ch.mark()] == ["snap"], "новая сессия не получила снимок целиком"
+
+
+def test_the_server_asking_for_a_snapshot_gets_it_whole(ch):
+    srv = ch.open()
+    ch.api.snapshot_put(snap())
+    ch.mark()
+    srv.say("ask", {"what": "snap"})
+    assert srv.take("snap").kind == "snap"
+
+
+def test_two_pushes_from_two_threads_do_not_interleave(ch):
+    """Монитор и правка настройки положили снимок одновременно: дельты по одной, `rev` подряд, сумма — последнее."""
+    ch.open()
+    ch.api.snapshot_put(snap(boot_id="b0"))
+    base = dict(ch.mark()[0].body)
+    states = [snap(boot_id=f"b{i}", egress_ok=bool(i % 2)) for i in range(1, 41)]
+    put = [_facts(_as_wire(s)) for s in states]
+    gate = threading.Barrier(2)
+
+    def push(chunk):
+        gate.wait(5)
+        for s in chunk:
+            ch.api.snapshot_put(s)
+    ts = [threading.Thread(target=push, args=(states[i::2],)) for i in range(2)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join(10)
+    deltas = [m for m in ch.mark() if m.kind == "delta"]
+    revs = [d.body["rev"] for d in deltas]
+    assert revs == list(range(base.get("rev", 0) + 1, base.get("rev", 0) + 1 + len(deltas))), revs
+    total = dict(base)
+    for d in deltas:
+        total = _apply(total, dict(d.body))
+        assert _facts(total) in put, f"после дельты {d.body} у сервера снимок, которого шлюз не клал"
+    assert ch.api.snapshot_put(states[-1]) in (True, False)
+    tail = [m for m in ch.mark() if m.kind == "delta"]
+    for d in tail:
+        total = _apply(total, dict(d.body))
+    assert _facts(total) == put[-1], "сумма дельт — не последний положенный снимок"
+
+
+def test_the_channel_counts_its_own_bytes(ch):
+    """Байты канала растут с каждым словом в обе стороны и не меньше того, что видел второй конец."""
+    srv = ch.open()
+    before = ch.api.traffic()
+    ch.api.snapshot_put(snap())
+    srv.take("snap")                              # снимок `snapshot_put`
+    srv.say("ask", {"what": "snap"})
+    srv.take("snap")                              # ответ на `ask`: слово сервера разобрано
+    ch.mark()
+    after = ch.api.traffic()
+    assert after.tx > before.tx and after.rx > before.rx, (before, after)
+    assert after.tx >= srv.peer.up and after.rx >= srv.peer.down, (after, srv.peer.up, srv.peer.down)
+
+
+def test_before_any_session_the_traffic_is_zero(ch):
+    t = ch.api.traffic()
+    assert (t.rx, t.tx) == (0, 0)
+
+
+def _as_wire(s: snapshot.Snapshot) -> dict:
+    """Снимок типом → поля провода (обратное `snapshot.of` для полей, которые даёт `_make.snap`)."""
+    out: dict = {}
+    for k in ("agent_version", "awg_generation", "egress_ok", "lan_addr", "boot_id"):
+        v = getattr(s, k)
+        if v is not None:
+            out[k] = v
+    return out
