@@ -215,6 +215,7 @@ def pack(snap: Mapping[str, Json]) -> dict[str, Json]:
 _LAN_ADDR: Final = re.compile(r"^[0-9]{1,3}(\.[0-9]{1,3}){3}\Z")
 _HANDLE: Final = re.compile(r"[A-Za-z0-9_]{1,32}")          # короткое имя бота — и только оно идёт в ссылку
 _HEX16: Final = re.compile(r"[0-9a-f]{16}")
+_DIGITS: Final = re.compile(r"[0-9]{1,18}")
 _ADAPTERS_MAX: Final = 4
 
 
@@ -246,9 +247,9 @@ def _int(val: Json) -> int | None:
 
 
 def _digits(val: Json) -> int:
-    """Целое ≥ 0 строкой или числом; иное — 0."""
+    """Целое ≥ 0 строкой или числом (до 18 цифр ASCII — в пределах 64 бит); иное — 0."""
     s = str(val if val is not None else "0") if isinstance(val, (int, str)) and not isinstance(val, bool) else ""
-    return int(s) if s.isdigit() else 0
+    return int(s) if _DIGITS.fullmatch(s) else 0
 
 
 def _print16(val: Json) -> str:

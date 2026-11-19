@@ -16,7 +16,7 @@ import types
 import typing
 from typing import Annotated, Any, Final, Literal, Mapping, TypeVar, Union, get_args, get_origin
 
-from awgbot.proto.types import SHAPES, Max, Min
+from awgbot.proto.types import INT_MAX, INT_MIN, SHAPES, Max, Min
 
 T = TypeVar("T")
 # поля конверта GL1 (`wire/envelope.py`): их кладёт и снимает конверт, словари их не знают. `nonce` — нонс сессии
@@ -113,8 +113,8 @@ def value(tp: Any, raw: object, where: str = "", names: Mapping[str, str] | None
     if tp is int:
         if isinstance(raw, bool) or not isinstance(raw, int):
             raise Bad("type", where)
-        if (lo is not None and raw < lo) or (hi is not None and raw > hi):
-            raise Bad("value", where)
+        if (lo is not None and raw < lo) or (hi is not None and raw > hi) or not INT_MIN <= raw <= INT_MAX:
+            raise Bad("value", where)                     # целое провода — в пределах 64 бит: дальше оно ляжет в базу
         return raw
     if tp is str:
         if not isinstance(raw, str):

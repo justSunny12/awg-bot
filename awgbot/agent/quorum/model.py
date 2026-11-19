@@ -10,6 +10,7 @@
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Final, Literal, Sequence, cast, get_args
 
@@ -20,6 +21,8 @@ from awgbot.agent.wire.quorum.probe import View
 from awgbot.agent.wire.quorum.timing import TimingDigits
 from awgbot.agent.wire.quorum.words import DEFAULT_PORT
 from awgbot.proto.types import SHAPES, IfAddr4, Net4
+
+_SLOT: Final = re.compile(r"[0-9]{1,2}")            # номер слота в причине `slot:N`
 
 # ── цифры времени ────────────────────────────────────────────────────────────
 TimingRule = Literal[
@@ -195,7 +198,7 @@ class Off:
         if code == "overlap":
             return cls(off_code, net=Net4(arg)) if SHAPES[Net4](arg) else None
         if code == "slot":
-            return cls(off_code, slot=int(arg)) if arg.isdigit() else None
+            return cls(off_code, slot=int(arg)) if _SLOT.fullmatch(arg) else None
         return cls(off_code) if not arg else None
 
 

@@ -317,3 +317,12 @@ def test_the_first_word_of_either_side_of_the_guest_channel_may_carry_the_nonce(
     side = "gateway" if guest.SENDER[kind] in ("gateway", "both") else "reserve"
     assert guest.decode(kind, {**body, "nonce": "DUMMY"}, side) == words[kind]
 
+
+
+def test_an_integer_beyond_64_bits_is_refused():
+    """Целое провода ляжет в базу: значение вне 64 бит — отказ формы, а не исключение при записи."""
+    _, body = w.encode(WORDS["pair_wrong"])
+    for huge in (2 ** 63, -(2 ** 63) - 1, 2 ** 70):
+        with pytest.raises(w.WireError) as e:
+            w.decode("pair_wrong", {**body, "left": huge}, _sender_side("pair_wrong"))
+        assert e.value.code == "value" and e.value.field == "left"
