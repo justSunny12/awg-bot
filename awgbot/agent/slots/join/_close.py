@@ -227,8 +227,7 @@ def told(ctx: Ctx, slot: int, join: str, back: Back | None, event: bool) -> None
         with ctx.store.tx():
             _rec.put(ctx, slot, rec)
             if event:
-                # операция полем вида «код причины» каталога: «link.slot_join» → «link_slot_join»
-                _rec.failed(ctx, "revert_failed", rec, op=(back.op or "link").replace(".", "_"), code=back.code,
+                _rec.failed(ctx, "revert_failed", rec, op=back.op or "link.slot_join", code=back.code,
                             reason=back.why, os=back.text or None)
 
 

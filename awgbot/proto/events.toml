@@ -675,7 +675,7 @@ replace = "bool?"
 [evt_gateway_join_failed.variant.expired]
 fields = { until = "moment?" }
 [evt_gateway_join_failed.variant.revert_failed]
-fields = { op = "reason_code", code = "reason_code", reason = "reason_code", os = "os_text?" }
+fields = { op = "op_name", code = "reason_code", reason = "reason_code", os = "os_text?" }   # op — операция службы хоста, на которой встал возврат линка
 [evt_gateway_join_failed.sample]
 removed = false
 replace = false
