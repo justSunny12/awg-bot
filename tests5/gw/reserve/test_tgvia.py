@@ -109,17 +109,28 @@ def test_a_missed_probe_between_two_good_ones_keeps_the_bypass(rig):
 
 def test_the_section_removed_ends_the_bypass_episode_at_once(rig):
     """Раздел снят — линк к резерву с его таблицей и меткой снят скриптом, эпизод обхода кончился: ждущая заметка о
-    нём снята, обхода больше нет (сигнала о пути при снятии раздела нет — как прежде)."""
+    нём снята, обхода больше нет, а боту сказано вернуться на прямой путь (его живые соединения иначе остались бы
+    на снятом линке)."""
     rig.put()
     rig.tick()
     _dead_uplink(rig)
     _run(rig, 60)
     since = rig.api.tgvia().since
+    before = len(rig.events.signalled)
     rig.api.section_put(None)
     assert rig.api.tgvia() is None
+    assert [(s.name, dict(s.fields)) for s in rig.events.signalled[before:]] == [("sig_gateway_tg_path", {"via": False})]
     assert (f"gateway_tg_via:{since}", None) in rig.events.withdrawn, "заметка об обходе пережила снятие раздела"
     rig.put()
     assert rig.api.tgvia().on is False, "обход пережил снятие раздела"
+
+
+def test_the_section_removed_without_a_bypass_gives_no_path_signal(rig):
+    rig.put()
+    rig.tick()
+    before = len(rig.events.signalled)
+    rig.api.section_put(None)
+    assert rig.events.signalled[before:] == []
 
 
 def test_the_uplink_endpoint_written_as_an_address_is_shown(rig):

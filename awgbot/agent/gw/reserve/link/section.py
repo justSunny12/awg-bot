@@ -19,6 +19,7 @@ from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.wire.gwchan import wgconf
 from awgbot.agent.wire.gwchan.doc import ReserveSection
 from awgbot.agent.wire.gwchan.prints import reserve_print
+from awgbot.proto import events as ev
 from awgbot.proto.errors import ApiError
 from awgbot.agent.wire.gwchan.doc import Print
 from awgbot.proto.types import Addr4, sys_text
@@ -135,6 +136,10 @@ class SectionPart:
         self._p.guest.drop()
         self._p.watch.forget()
         self._p.tgvia.forget()
+        if mark.on:
+            # обход был включён: метка снята вместе с линком — боту сказать вернуться на прямой путь (его живые
+            # соединения иначе остались бы на снятом)
+            self._c.events.signal(ev.sig_gateway_tg_path, {"via": False})
 
     # ── повтор подъёма ───────────────────────────────────────────────────────
     def retry_tick(self, now: float) -> None:
