@@ -112,9 +112,17 @@ def test_the_uplink_is_the_device_config_as_configs_gave_it(w):
     assert {"device": device} in w.low.configs.calls_of("of_gateway")
 
 
-def test_the_server_section_is_the_server_name(w):
+def test_the_server_section_is_the_host_name_of_the_server(w):
+    """Как в 4.2.0: раздел `server` — имя хоста сервера, а не имя сервера в приложении (оно по умолчанию не по
+    форме раздела — шлюз остался бы без имени в строке линка)."""
+    w.low.configs.reset("server_name").answer("server_name", "Сервер 1")
     d = _doc(w)
     assert d.server == doc.ServerSec(name="srv-one")
+
+
+def test_a_host_name_out_of_shape_gives_no_server_section(w):
+    w.dns.host = ""
+    assert _doc(w).server is None
 
 
 def test_the_admin_section_is_the_descriptor_of_the_admin(w):

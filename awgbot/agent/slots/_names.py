@@ -1,4 +1,5 @@
-"""_names.py — сеть модуля slots: разрешение собственного имени сервера в адрес из процесса агента (порт сборки).
+"""_names.py — сеть модуля slots: разрешение собственного имени сервера в адрес из процесса агента и имя хоста
+(порт сборки).
 
 `Names.resolve(name)` — адреса IPv4 имени строками; DNS не ответил, ответил отказом или не уложился в `TIMEOUT` —
 `OSError` (в том числе `TimeoutError`). Память ответов держит сама часть (`channel/srvep.py`, по монотонным часам
@@ -18,6 +19,10 @@ TIMEOUT: Final = 3.0                     # с на имя
 class Names(Protocol):
     def resolve(self, name: str) -> list[str]:
         """Адреса IPv4 имени строками; не ответил — `OSError`."""
+        ...
+
+    def hostname(self) -> str:
+        """Имя этого хоста, как его знает система (раздел `server` документа шлюзам); не узнать — пусто."""
         ...
 
 
@@ -41,6 +46,12 @@ class Dns:
         except UnicodeError as e:
             raise OSError(f"{name}: имя не по форме") from e
         return [str(i[4][0]) for i in infos]
+
+    def hostname(self) -> str:
+        try:
+            return socket.gethostname().strip()
+        except OSError:
+            return ""
 
 
 __all__ = ["Dns", "Names", "TIMEOUT"]

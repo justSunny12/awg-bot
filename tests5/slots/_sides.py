@@ -245,6 +245,10 @@ class NamesStub:
     def __init__(self) -> None:
         self.answers: dict[str, Any] = {}
         self.calls: list[str] = []
+        self.host = "srv-one"                            # имя хоста сервера, как его знает система
+
+    def hostname(self) -> str:
+        return self.host
 
     def resolve(self, name: str) -> list[str]:
         self.calls.append(name)

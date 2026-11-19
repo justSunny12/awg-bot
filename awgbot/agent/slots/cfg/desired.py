@@ -185,8 +185,9 @@ def _uplink(ctx: Ctx, row: SlotRow) -> tuple[UplinkConf | None, bool]:
 
 
 def server(ctx: Ctx) -> ServerSec | None:
-    """Раздел `server` — имя сервера; не годится — раздела нет."""
-    m = _NAME.match(" ".join(str(ctx.configs.server_name() or "").split()))
+    """Раздел `server` — имя хоста сервера (шлюз показывает его в строке линка); не узнать или не по форме —
+    раздела нет, своё на шлюзе не трогается."""
+    m = _NAME.match(ctx.names.hostname())
     return ServerSec(name=m.group(0)) if m else None
 
 
