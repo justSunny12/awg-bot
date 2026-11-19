@@ -10,6 +10,7 @@
 """
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Mapping
@@ -158,4 +159,54 @@ def u42_pending() -> bool:
 
 U42_WAITS = "переходный пакет в поставке без тела сборки шлюза — блок пакета в роли не собран"
 
-__all__ = ["Down", "Engine", "Rig", "U42_WAITS", "Watched", "assemble", "down_host", "u42_pending"]
+
+def watch_owners(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
+    """Видеть, какие проверки и реакции владельцев настроек дошли до вызова: порт `settings.Owners` строится тем же
+    `Owners.of` над тем, что дала функция роли, но каждая проверка и реакция сначала отмечается в ответе
+    (`("check" | "react", ключ)`), а потом исполняется как есть. Звать до `assemble`."""
+    from dataclasses import replace
+
+    from awgbot.agent.settings import serves as settings_serves
+    reached: list[tuple[str, str]] = []
+    real_of = settings_serves.Owners.of
+
+    def seen(kind: str, key: str, fn: Any) -> Any:
+        def call(*args: Any) -> Any:
+            reached.append((kind, key))
+            return fn(*args)
+        return call
+
+    def of(built: Any) -> Any:
+        marked = [replace(m, setting_checks={k: seen("check", k, f) for k, f in m.setting_checks.items()},
+                          setting_reacts={k: seen("react", k, f) for k, f in m.setting_reacts.items()})
+                  for m in built]
+        return real_of(marked)
+
+    monkeypatch.setattr(settings_serves.Owners, "of", of)
+    return reached
+
+
+class Stop(threading.Event):
+    """Сигнал остановки долгой задачи, который замечает, что задача на него посмотрела (`wait` или `is_set` из
+    чужого потока): так тест знает, что задача пошла и дошла до своего ожидания, — без паузы по часам."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.looked = threading.Event()
+        self._mine = threading.get_ident()
+
+    def _mark(self) -> None:
+        if threading.get_ident() != self._mine:
+            self.looked.set()
+
+    def is_set(self) -> bool:
+        self._mark()
+        return super().is_set()
+
+    def wait(self, timeout: float | None = None) -> bool:
+        self._mark()
+        return super().wait(timeout)
+
+
+__all__ = ["Down", "Engine", "Rig", "Stop", "U42_WAITS", "Watched", "assemble", "down_host", "u42_pending",
+           "watch_owners"]

@@ -21,6 +21,9 @@
 - `nets` в `lan.services_put` — свои подсети (`Env.lan_subnets`: зоны обзора DNS-SD для устройств своей сети, как
   в 4.2.0); запись соседа → `SmbService(name=n, host=h, addr=a, port=p)`;
 - `Smb.own` — имена своих серверов (имя инстанса mDNS).
+
+Ручки сцены: `ready` — есть ли программа обзора (`dns.mdns_ready`); `avahi` — состояние демона обзора (ответ
+`unit.state`); `svc_end` — исход задания записей соседей.
 """
 from __future__ import annotations
 
@@ -64,6 +67,7 @@ class Scene:
         self.ready = True
         self.svc_end: tuple[str, str | None] = ("ok", None)
         self.peers_served: bool | None = True              # отдаёт ли свой резолвер записи соседей; None — отказ
+        self.avahi = "active"                               # демон обзора (`unit.state` avahi)
         self.fail: dict[str, HostRefused] = {}
         self.journal: list[tuple[str, dict[str, Any]]] = []
         h = self.host
@@ -72,7 +76,8 @@ class Scene:
             "dns.mdns_browse": lambda service: self.found,
             "lan.services_put": lambda services, nets: Started(job=JOB),            # type: ignore[arg-type]
             "job.wait": self._wait,
-            "unit.state": lambda name: UnitState(active="active", file_state="enabled", result="success"),
+            "unit.state": lambda name: UnitState(active=self.avahi, file_state="enabled",           # type: ignore[arg-type]
+                                                 result="success"),
             "dns.query_local": self._query,
         }.items():
             h.answer_with(op, self._logged(op, fn))

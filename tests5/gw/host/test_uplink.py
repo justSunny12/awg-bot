@@ -16,7 +16,7 @@ from awgbot.core.link.model import UplinkKeys
 from tests5.kit import refused
 
 from ._make import (NEW_PUB, SECRETS, UPLINK_IF, UPLINK_NEW, UPLINK_PUB, UPLINK_TEXT, Killed, Scene, behind, during, env_put,
-                    host_stand, ran, refusal, restart, uplink_conf)
+                    host_stand, overtaken, ran, refusal, restart, uplink_conf)
 
 
 def _busy(e):
@@ -111,6 +111,7 @@ def test_an_apply_during_an_uplink_transaction_waits_for_its_end(tmp_path):
     assert box["alive"] is True and "link.gw_env_put" not in box["early"], "документ не ждал транзакции аплинка"
     box["thread"].join(10)
     assert not box["thread"].is_alive() and "error" not in box, box.get("error")
+    assert overtaken(box) == [], f"документ вошёл в службу хоста посреди транзакции аплинка: {overtaken(box)}"
     assert "link.gw_env_put" in scene.ops()
 
 

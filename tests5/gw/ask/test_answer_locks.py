@@ -16,14 +16,20 @@ from awgbot.agent.gw.ask.model import Answered
 from ._make import PRINT_A, Owner, ask_stand, question
 
 LIMIT_S = 10.0                    # предел провала: второй ответ, вставший за первым, его не дождётся
-CEILING_S = 0.2                   # потолок: поток, вставший за замком, за это время не кончит
+CEILING_S = 0.2                   # фора: поток, вставший за замком, за это время не кончит
 
 
 def _second(st: Any, section: str, box: dict[str, Any]) -> threading.Thread:
+    """Второй ответ в своём потоке; фора считается с момента, когда поток уже вошёл в вызов (`go`), а не с его
+    запуска: под нагрузкой запуск потока сам съел бы фору."""
+    go = threading.Event()
+
     def run() -> None:
+        go.set()
         box["out"] = st.api.answer(section, PRINT_A, True)
     t = threading.Thread(target=run)
     t.start()
+    assert go.wait(LIMIT_S), "поток второго ответа не начался"
     return t
 
 
@@ -57,8 +63,10 @@ def test_answers_on_one_question_go_to_the_owner_one_at_a_time(tmp_path, first, 
     box: dict[str, Any] = {}
     inside = [0]
     most = [0]
+    trail: list[tuple[int, str]] = []                   # (поток, «in» | «out») — вход к владельцу и выход от него
 
     def outcome(section: str, server_print: str, accept: bool) -> Answered:
+        trail.append((threading.get_ident(), "in"))
         inside[0] += 1
         most[0] = max(most[0], inside[0])
         if "thread" not in box:
@@ -66,6 +74,7 @@ def test_answers_on_one_question_go_to_the_owner_one_at_a_time(tmp_path, first, 
             box["thread"].join(CEILING_S)
             box["alive"] = box["thread"].is_alive()
         inside[0] -= 1
+        trail.append((threading.get_ident(), "out"))
         return Answered(section=section, accepted=accept)          # type: ignore[arg-type]
 
     owner.outcome = outcome
@@ -73,4 +82,8 @@ def test_answers_on_one_question_go_to_the_owner_one_at_a_time(tmp_path, first, 
     box["thread"].join(LIMIT_S)
     assert box["alive"] is True, "второй ответ на тот же вопрос не встал за первым"
     assert most[0] == 1, "два ответа на один вопрос у владельца разом"
+    # и опоздав к форе, второй ответ не входит к владельцу раньше, чем первый от него вышел
+    me = threading.get_ident()
+    assert trail[:2] == [(me, "in"), (me, "out")] and all(who != me for who, _ in trail[2:]), \
+        f"второй ответ вошёл к владельцу посреди первого: {trail}"
     assert box["out"] == Answered(section=then, accepted=True)          # type: ignore[arg-type]

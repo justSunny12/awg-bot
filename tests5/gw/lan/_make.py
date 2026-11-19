@@ -24,6 +24,10 @@
 - своя задача списков — `lan.lists_refresh(from_feed=False)` (помощник качает сам), фиды канала —
   `lan.lists_refresh(from_feed=True)` после `lan.feed_put`;
 - `Transit.updated_at` — позднее из `lists_state().updated_at` и момента, когда сервер подтвердил фиды.
+
+Ручки сцены: счётчики пакетов с роутера растут `packets(lan, dns)` и стоят, пока их не трогают (время — часы стенда);
+состояние резолвера — `resolver` (ответ `unit.state`); цепочки таблицы `awg_lan` — `lan_chains`; списки по умолчанию не
+пусты (`lists_state`).
 """
 from __future__ import annotations
 
@@ -99,10 +103,15 @@ class Scene:
         self.feeds: dict[str, bytes] = {}
         self.lists_runs: list[bool] = []                    # from_feed каждого задания списков
         self.lists_end: tuple[str, str | None] = ("ok", None)
-        self.lists_state = ListsState(updated_at=None, domains=0, nets=0, ok=True, source=None, own_vpn=0,
+        # списки на месте (по одной строке на запись фидов `DOMAINS`, `NETS`): пустые — проверка `lists` красная,
+        # и стенд по умолчанию не должен держать её такой в каждом тесте
+        self.lists_state = ListsState(updated_at=None, domains=2, nets=2, ok=True, source=None, own_vpn=0,
                                       own_ru=0, own_sync=True, lists_helper=True)
         self.upstreams: tuple[Upstream, ...] = (Upstream(addr="10.9.1.1", port=53, sent=0, failed=0),)  # type: ignore[arg-type]
-        self.lan_pkts = 0
+        self.lan_pkts = 0                                   # счётчик заворота с роутера (`GwLanTable.lan_pkts`)
+        self.dns_pkts = 0                                   # счётчик DNS с роутера (`GwLanTable.dns_pkts`)
+        self.resolver = "active"                            # резолвер локальной сети (`unit.state` dnsmasq)
+        self.lan_chains: tuple[str, ...] = ("prerouting", "forward")    # цепочки таблицы `awg_lan`, когда она есть
         self.addr_on = LAN_IF                                # интерфейс, на котором сейчас адрес шлюза в локальной сети
         self.lan_table = True                               # таблица `awg_lan` на месте
         self.fail: dict[str, HostRefused] = {}
@@ -116,12 +125,13 @@ class Scene:
             "lan.lists_state": lambda: self.lists_state,
             "lan.feed_put": self._feed_put,
             "fw.gw_lan_table": lambda: GwLanTable(present=self.lan_table, sets=(GwCount(name="lan_dst4", count=2),),
-                                                  chains=("prerouting", "forward") if self.lan_table else (),
-                                                  lan_pkts=self.lan_pkts, dns_pkts=0),
+                                                  chains=self.lan_chains if self.lan_table else (),
+                                                  lan_pkts=self.lan_pkts, dns_pkts=self.dns_pkts),
             "iface.addrs_all": lambda: (LinkAddrs(name=self.addr_on, addrs=(LAN_ADDR + "/24",)),),   # type: ignore[arg-type]
             "dns.upstreams": lambda: self.upstreams,
             "dns.query_local": lambda name, qtype, qclass: ("198.51.100.7",),
-            "unit.state": lambda name: UnitState(active="active", file_state="enabled", result="success"),
+            "unit.state": lambda name: UnitState(active=self.resolver, file_state="enabled",        # type: ignore[arg-type]
+                                                 result="success"),
         }.items():
             h.answer_with(op, self._logged(op, fn))
         self.gw_host = fake(gw_host_api.Api)
@@ -186,6 +196,11 @@ class Scene:
             chunks.append(piece)
             offset += len(piece)
         self.feeds[name] = b"".join(chunks)
+
+    def packets(self, lan: int = 0, dns: int = 0) -> None:
+        """С роутера пришло ещё `lan` пакетов заворота и `dns` запросов DNS (счётчики таблицы растут)."""
+        self.lan_pkts += lan
+        self.dns_pkts += dns
 
     def stats(self, sent: int, failed: int) -> None:
         self.upstreams = (Upstream(addr="10.9.1.1", port=53, sent=sent, failed=failed),)   # type: ignore[arg-type]

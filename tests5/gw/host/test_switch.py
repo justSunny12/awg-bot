@@ -16,7 +16,7 @@ from awgbot.core.job.model import WAIT_MAX
 from tests5.kit import refused
 
 from ._make import (CHANNEL_PORT, CLIENT, JOB, LINK_IF, LINK_KA, LINK_NET, LINK_TEXT, MOVED_IP, PEER_LAN, SRV_PUB,
-                    Scene, behind, env_put, host_stand, link_conf, ran, refusal)
+                    Scene, behind, env_put, host_stand, link_conf, overtaken, ran, refusal)
 
 
 def _busy(e):
@@ -77,6 +77,7 @@ def test_a_switch_during_an_apply_waits_for_its_end(tmp_path):
     assert box["alive"] is True and "link.gw_link_apply" not in box["early"], "смена конфига линка не ждала применения"
     box["thread"].join(10)
     assert not box["thread"].is_alive() and "error" not in box, box.get("error")
+    assert overtaken(box) == [], f"смена конфига линка вошла в службу хоста посреди применения: {overtaken(box)}"
     assert "link.gw_link_apply" in scene.ops()
 
 

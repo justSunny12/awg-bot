@@ -100,12 +100,16 @@ def during(scene: Scene, op: str, fn: Callable[[], Any]) -> dict[str, Any]:
 def behind(scene: Scene, op: str, fn: Callable[[], Any]) -> dict[str, Any]:
     """Пока модуль внутри вызова службы хоста `op`, начать `fn` в другом потоке и НЕ ждать его: второй вызов обязан
     встать за первым. В ответе: `thread` — его поток (дождаться после первого вызова), `early` — вызовы службы хоста,
-    которые второй успел сделать, пока первый не кончил (должно быть пусто), `out` / `error` — исход."""
+    которые второй успел сделать за фору (должно быть пусто), `out` / `error` — исход. Фора считается с момента,
+    когда второй поток уже вошёл в вызов модуля (событие), а не с запуска потока; сверх форы — `overtaken(box)`:
+    вызовы второго потока раньше последнего вызова первого (должно быть пусто, сколько бы второй ни запаздывал)."""
     from awgbot.agent.kernel.host import api_error
     from awgbot.proto.errors import ApiError
-    box: dict[str, Any] = {}
+    box: dict[str, Any] = {"scene": scene}
+    go = threading.Event()
 
     def second() -> None:
+        go.set()
         try:
             box["out"] = fn()
         except ApiError as e:
@@ -115,14 +119,29 @@ def behind(scene: Scene, op: str, fn: Callable[[], Any]) -> dict[str, Any]:
 
     def hook(**_: Any) -> None:
         before = len(scene.ops())
+        box["first"] = threading.get_ident()
+        box["mark"] = len(scene.trail)
         box["thread"] = threading.Thread(target=second)
         box["thread"].start()
-        box["thread"].join(0.2)                          # потолок: вставший за замком поток за это время не кончит
+        assert go.wait(10), "второй поток не начался"         # предел провала, а не ожидание успеха
+        box["thread"].join(0.2)                          # фора: вставший за замком поток за это время не кончит
         box["alive"] = box["thread"].is_alive()
         box["early"] = scene.ops()[before:]
 
     scene.on(op, hook)
     return box
+
+
+def overtaken(box: dict[str, Any]) -> list[str]:
+    """Вызовы службы хоста второго потока `behind`, сделанные раньше последнего вызова первого (после крючка): поток,
+    вставший за замком, входит в службу хоста только после всех вызовов первого — даже если опоздал к форе."""
+    scene: Scene = box["scene"]
+    second = box["thread"].ident
+    trail = scene.trail[box["mark"]:]
+    firsts = [i for i, (who, _) in enumerate(trail) if who == box["first"]]
+    if not firsts:
+        return []
+    return [op for who, op in trail[:firsts[-1]] if who == second]
 
 
 # ── стенд ────────────────────────────────────────────────────────────────────
@@ -165,5 +184,5 @@ __all__ = ["ADMIN", "CHANNEL_PORT", "CLIENT", "ENV", "FakeDns", "GH_NETS", "GW_P
            "LINK_PSK", "LINK_TEXT", "MOVED_IP", "NAME", "NEW_PUB", "PEER_LAN", "ROUTER", "SECRETS", "SRV_IP",
            "SRV_PUB", "Scene", "TG_MARK", "TG_NETS", "UNIT", "UPLINK_IF", "UPLINK_NEW", "UPLINK_NEW_PRIV",
            "UPLINK_PREV", "UPLINK_PRIV", "UPLINK_PUB", "UPLINK_SRV", "UPLINK_TABLE", "UPLINK_TEXT", "behind", "during",
-           "env_put", "host_stand", "key", "link_conf", "make_link", "make_probe", "moment_epoch", "peers_of",
-           "ran", "refusal", "restart", "uplink_conf", "uplink_text"]
+           "env_put", "host_stand", "key", "link_conf", "make_link", "make_probe", "moment_epoch", "overtaken",
+           "peers_of", "ran", "refusal", "restart", "uplink_conf", "uplink_text"]

@@ -260,6 +260,17 @@ def own_stand(tmp_path: str | Path, scene: Scene | None = None, *,
     return st, scene, own_serves.Part(st.api)
 
 
+def restart(st: Stand, scene: Scene) -> tuple[Any, Any]:
+    """Перезапуск агента: модуль собран заново над той же базой, хостом, обвязкой и каналом; ответ — исполнитель и
+    его часть канала."""
+    from awgbot.agent.gw.own import build as own_build
+    from awgbot.agent.gw.own import serves as own_serves
+    made = own_build.build(st.base, host=_host_side("awgbot.agent.gw.own", scene.host, st.clock), gwhost=scene.gw_host,
+                           channel=scene.channel)
+    built = made[0] if isinstance(made, tuple) else made
+    return built.api, own_serves.Part(built.api)
+
+
 def watch_tx(st: Stand, scene: Scene) -> None:
     """Отмечать вызовы службы хоста и перевыставления обвязки, сделанные внутри транзакции базы потока."""
     scene.in_tx = lambda: getattr(st.kernel._txl, "depth", 0) > 0                   # noqa: SLF001
@@ -285,4 +296,4 @@ def synced(st: Stand, scene: Scene, part: Any, items: Mapping[str, str], ver: in
 
 
 __all__ = ["ABSENT_PRINT", "EMPTY_PRINT", "GEN", "JOB_EDIT", "Scene", "handler", "own_set", "own_stand", "print_of", "refusal",
-           "server_now", "synced", "watch_tx"]
+           "restart", "server_now", "synced", "watch_tx"]

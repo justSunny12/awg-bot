@@ -8,6 +8,7 @@ from __future__ import annotations
 import base64
 import re
 import socket
+import threading
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Callable
@@ -217,6 +218,7 @@ class Scene:
         self._future: dict[str, int] = {}
         self._fails: dict[str, list[BaseException]] = {}
         self._hooks: dict[str, Callable[..., None]] = {}
+        self.trail: list[tuple[int, str]] = []     # (поток, операция) каждого вызова службы хоста — по порядку входа
         h = self.host
         for op, fn in {
             "link.gw_state": self._gw_state, "link.gw_env": lambda: self.env, "link.gw_env_put": self._env_put,
@@ -302,6 +304,7 @@ class Scene:
     # ── ответы ───────────────────────────────────────────────────────────────
     def _wrapped(self, op: str, fn: Callable[..., Any]) -> Callable[..., Any]:
         def run(**args: Any) -> Any:
+            self.trail.append((threading.get_ident(), op))
             hook = self._hooks.pop(op, None)
             if hook is not None:
                 hook(**args)

@@ -16,13 +16,14 @@ from typing import Any
 import pytest
 
 from awgbot.agent.gw.host.model import REASSERT_WAIT_S, UNIT_WAIT_S
-from awgbot.agent.gw.host.txn.envlink import UNIT_BACK_S
 from awgbot.agent.kernel.state import State
 
-from ._make import ADMIN, LINK_KA, LINK_MOVED, LINK_TEXT, Scene, behind, env_put, host_stand, link_conf, ran, refusal
+from ._make import (ADMIN, LINK_KA, LINK_MOVED, LINK_TEXT, Scene, behind, env_put, host_stand, link_conf, overtaken, ran,
+                    refusal)
 
 NEW_ADMIN = "198.51.100.70"
 POLL_S = 5                                   # опрос юнита и повтор строк юнита — по докстроке сборки
+UNIT_BACK_S = 120                            # откат строк юнита при занятой обвязке — по договору `apply` (120 с)
 
 
 def _db_full(monkeypatch: pytest.MonkeyPatch) -> list[str]:
@@ -151,6 +152,7 @@ def test_a_repeat_of_the_same_document_during_an_apply_waits_and_sees_its_rollba
     box["thread"].join(10)
     assert not box["thread"].is_alive() and "error" not in box, box.get("error")
     assert box["alive"] is True and box["early"] == [], f"повтор не ждал замка применения: {box['early']}"
+    assert overtaken(box) == [], f"повтор вошёл в службу хоста посреди транзакции: {overtaken(box)}"
     again = box["out"]
     assert (again.state, again.changed) == ("ok", ("ADMIN_IPS",)), again
     assert scene.env.admin_ips == (NEW_ADMIN,)
