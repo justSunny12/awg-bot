@@ -185,6 +185,8 @@ class Scene:
         c.answer_with("queue", lambda kind, body: None)
         c.answer_with("queue_drop", lambda: 0)
         c.answer_with("hold", lambda on: self.holds.append(on))
+        self.reconnects = 0
+        c.answer_with("reconnect", self._reconnect)
         self.rekey = _fake(rekey_api.Api, "gw.rekey.Api")
         self.rekey.answer_with("busy", lambda: self.rk_busy)
         self.rekey.answer_with("state", lambda: self.rk_state)
@@ -192,6 +194,9 @@ class Scene:
         self.identity.answer_with("admin_put", lambda bindings: Participant(id=1, name="", roles=["admin"],
                                                                             bindings=[], chat=None))
         self.hostname: Callable[[], str] = lambda: HOSTNAME
+
+    def _reconnect(self) -> None:
+        self.reconnects += 1
 
     def _quarantine(self, conf: LinkConf, channel_port: int | None) -> Applied:
         self.quarantine.append((conf.conf, channel_port))

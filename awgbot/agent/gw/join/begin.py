@@ -67,9 +67,10 @@ def begin(ctx: Ctx, token: str) -> Progress:
             ctx.store.join_put(rec)
             ctx.channel.queue_drop()                      # ответы были прошлому серверу
         ctx.live.reset()
-        # сессия со старым сервером (если ещё жива) — прочь; подключения разрешены, попытка — сразу
-        ctx.channel.hold(True)
+        # подключения разрешены (после прошлого отказа они стояли); сессия со старым сервером, если ещё жива, —
+        # прочь, попытка — сразу
         ctx.channel.hold(False)
+        ctx.channel.reconnect()
     log.info("gateway: линк до сервера AWG поднят по команде подключения (слот %s) — жду ответа", tok.slot)
     got = progress(ctx)
     assert got is not None

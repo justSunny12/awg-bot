@@ -47,6 +47,8 @@ def test_a_new_command_drops_the_previous_answers_and_lifts_the_hold(w):
     w.p.api.begin(token(w.st.clock))
     assert len(w.scene.channel.calls_of("queue_drop")) == 1, "ответы прошлому серверу уйдут новому первыми словами"
     assert w.scene.holds and w.scene.holds[-1] is False, "стук к серверу остался остановленным после новой команды"
+    assert True not in w.scene.holds and w.scene.reconnects == 1, \
+        "сессия прошлого сервера закрывается переподключением, а не остановкой и снятием подряд"
 
 
 def test_a_refused_pairing_stops_knocking_until_a_new_command(w):
