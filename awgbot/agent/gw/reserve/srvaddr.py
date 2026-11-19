@@ -1,156 +1,112 @@
-"""
-srvaddr.py — часть пакета reserve агента (см. __init__): сервер AWG сменил адрес — шлюз идёт
-за ним по подсказке резерва.
+"""srvaddr.py — сервер AWG сменил адрес: шлюз идёт за ним по подсказке резерва (`addr{ip}` гостевого канала).
 
-Линк слота и зонд кворума шлюза смотрят на адрес сервера из документа конфигурации, а
-документ едет внутри линка: сменил сервер адрес — линк мёртв, и новый адрес документом не
-дойдёт. Второй сервер пары видит новый адрес по линку пары и называет его шлюзу гостевым
-каналом (`addr{ip}`). Слово — подсказка, а не команда:
+Линк слота и зонд кворума смотрят на адрес сервера из документа, а документ едет внутри линка: сменил сервер адрес —
+линк мёртв, и новый адрес документом не дойдёт. Слово резерва — подсказка, а не команда:
+- пока свой сервер виден (рукопожатие линка не старше `FRESH_S` или зонд к нему «вижу»), подсказка не делает ничего;
+- иначе — проба до `PROBE_S`: адрес ставится пиру линка в ядре (порт — тот, что в ядре: порт линка с адресом не
+  меняется) и подставляется в конфиг зонда к серверу. Конфиги не правятся: их пишет только документ сервера, а
+  отпечаток стоящего считается вместе с `Endpoint` — шлюз, записавший адрес сам, получил бы прежний текст и вернул бы
+  линк на мёртвый адрес, по кругу;
+- рукопожатие линка не раньше начала пробы — адрес выучен (ключи сервера доказали, что это он); нет за срок — линк на
+  прежний адрес ядра, зонд — на текст документа; событий нет, строка журнала;
+- пределы на случай захваченного резерва: тот же адрес — не раньше `RETRY_S`, разных адресов за час — не больше
+  `HOUR_MAX`, вторая проба не начинается, пока идёт первая; пропуски — кодами строкой журнала раз до следующей пробы.
 
-- пока свой сервер виден (рукопожатие линка свежее или зонд к нему отвечает), подсказка не
-  делает ничего: своему рукопожатию шлюз верит больше, чем слову резерва;
-- иначе — проба до `PROBE_S`: адрес ставится пиру линка в ядре (порт — прежний, тот, что у
-  адреса пира в ядре: порт линка с адресом не меняется) и подставляется в конфиг зонда к серверу. Конфиги не правятся: их пишет только
-  документ сервера, а отпечаток стоящего считается вместе с `Endpoint` — шлюз, записавший
-  адрес сам, получил бы прежний текст и вернул бы линк на мёртвый адрес, по кругу;
-- рукопожатие линка стало новее начала пробы — адрес выучен: ключи сервера доказали, что
-  это он. Нет за срок — линк возвращается на адрес, который стоял в ядре до пробы, зонд — на
-  текст документа; событий нет, строка журнала;
-- пределы на случай захваченного резерва: один адрес — не чаще раза в `RETRY_S`, разных
-  адресов за час — не больше `HOUR_MAX`, вторая проба не начинается, пока идёт первая.
-
-Выученный адрес живёт в памяти `LEARNED_S`: за это время сервер получает снимок с полем
-`srv_ep` и присылает документ, где адрес уже в конфигах. До тех пор линк, поднятый из
-конфига заново (перевыставление обвязки, применение документа), снова стоит на прежнем
-адресе — такт раз в `REASSERT_S` ставит выученный в ядро, если линк опять молчит. На диск
-память не пишется: перезагрузку шлюза закрывает следующее `addr` первым словом сессии.
-Зонд держится на выученном адресе, только если ответил за срок пробы: у него свой порт, и
-линк мог подтвердиться, а зонд — нет.
-
-Поле снимка `srv_ep` — адрес пира линка в ядре при свежем рукопожатии: факт, по которому
-сервер пишет адрес в документ этого слота, а не запись о пробе.
-
-Хост — портом `Host` (ядро линка, взгляд зонда). Сторона резерва на шлюзе
-собирает его над своей обвязкой (`LinkHost` над портом `Guard`) и держит правило полем.
+Выученный адрес живёт в памяти `LEARNED_S`: за это время сервер получает снимок с адресом пира линка и присылает
+документ с ним. До тех пор линк, поднятый из конфига заново, снова стоит на прежнем адресе — раз в `REASSERT_S`
+выученный ставится в ядро снова, если линк опять молчит. На диск память не пишется: перезагрузку шлюза закрывает
+следующее `addr` первым словом сессии. Зонд держится на выученном адресе, только если ответил за срок пробы.
 """
 from __future__ import annotations
 
 import threading
-import time
 from dataclasses import dataclass
-from typing import Callable, Final, Protocol
+from datetime import datetime
+from typing import Final
 
-from awgbot.agent.gw._kit import log
-from awgbot.agent.gw.reserve._ports import Ports
-from awgbot.common import config
+from awgbot.agent.gw.host.model import LinkPeer
+from awgbot.agent.gw.reserve._ctx import Ctx, Parts, log
+from awgbot.agent.kernel.host import HostRefused
 from awgbot.common import srvaddr as rule
+from awgbot.proto.errors import ApiError
+from awgbot.proto.types import Addr4, Port
 
-LEARNED_S: Final = 900            # выученный адрес помнится столько: документ сервера успевает записать его в конфиг
-REASSERT_S: Final = 60            # как часто смотреть, не вернулся ли линк на прежний адрес
+LEARNED_S: Final = 900                           # выученный адрес помнится столько: документ успевает его записать
+REASSERT_S: Final = 60                           # как часто смотреть, не вернулся ли линк на прежний адрес
+SKIPPED_MAX: Final = 16
 
-
-@dataclass(frozen=True)
-class LinkPeer:
-    """Пир линка слота со слов ядра."""
-    pub: str
-    endpoint: str                 # «адрес:порт»; ядро адреса не знает — пусто
-    handshake: int | None         # момент последнего рукопожатия, секунды эпохи; не было — нет
-
-
-class Host(Protocol):
-    """Что правилу нужно от хоста шлюза."""
-
-    def link_peer(self) -> LinkPeer | None:
-        """Пир линка слота в ядре; `None` — не узнать (служба хоста не ответила, интерфейса
-        нет, пиров не один): «не узнать» не значит «сервер не виден»."""
-
-    def link_endpoint(self, pub: str, endpoint: str) -> bool:
-        """Адрес второй стороны пира — в ядро живого линка; ответ — применилось ли."""
-
-    def server_seen(self) -> bool:
-        """Зонд кворума к серверу AWG отвечает (взгляд голосующего — «вижу»)."""
-
-
-class Side(Protocol):
-    """Что порту хоста нужно от стороны резерва на шлюзе: её обвязка и взгляд её зонда."""
-
-    @property
-    def p(self) -> Ports: ...
-
-    def quorum_own_view(self) -> tuple[str, str]: ...
-
-
-class LinkHost:
-    """Порт `Host` над стороной резерва на шлюзе: пир линка слота — со слов ядра через её обвязку
-    (ключ, адрес второй стороны, рукопожатие — одним чтением), взгляд зонда — у её голосующего.
-    Обвязку берёт в момент вызова, а не при сборке."""
-
-    def __init__(self, side: Side) -> None:
-        self._side: Final = side
-
-    def link_peer(self) -> LinkPeer | None:
-        got = self._side.p.guard.peer_state(config.GW_LINK_IF)
-        return None if got is None else LinkPeer(*got)
-
-    def link_endpoint(self, pub: str, endpoint: str) -> bool:
-        return bool(self._side.p.guard.set_peer_endpoint(config.GW_LINK_IF, pub, endpoint))
-
-    def server_seen(self) -> bool:
-        return self._side.quorum_own_view()[0] == "see"
+SkipWhy = str      # form, busy, unknown, seen, same, recent, many, port, set
 
 
 @dataclass
 class _Probe:
     ip: str
-    pub: str
-    endpoint: str                 # что поставлено в ядро
-    before: str                   # что стояло в ядре до пробы
-    wall: float                   # начало по часам стены — с ним сравнивается рукопожатие
-    at: float                     # начало по монотонным часам — от него срок
+    port: int
+    before: tuple[str, int] | None               # что стояло в ядре до пробы
+    start: datetime                              # начало по часам ядра — с ним сравнивается рукопожатие
+    at: float                                    # начало по монотонным часам — от него срок
 
 
 @dataclass
 class _Learned:
     ip: str
-    endpoint: str
+    port: int
     until: float
-    probe_due: float              # до этого момента зонд ещё может ответить
-    probe: bool | None = None     # держать ли зонд на адресе: ещё не решено / да / нет
+    probe_due: float                             # до этого момента зонд ещё может ответить
+    probe: bool | None = None                    # держать ли зонд на адресе: ещё не решено / да / нет
     checked: float = 0.0
 
 
 class SrvAddr:
-    """Память и правило пробы адреса: одна на процесс агента шлюза. Слово резерва и такт идут из
-    разных потоков, зонды читают подстановку из третьего — под замком."""
+    """Память и правило пробы адреса: одна на процесс. Слово резерва и такт идут из разных потоков, зонды читают
+    подстановку из третьего — под замком; взгляд голосующего читается до замка (у голосующего свой замок)."""
 
-    def __init__(self, host: Host, *, wall: Callable[[], float] = time.time,
-                 mono: Callable[[], float] = time.monotonic) -> None:
-        self._host: Final = host
-        self._wall: Final = wall
-        self._mono: Final = mono
+    def __init__(self, ctx: Ctx, parts: Parts) -> None:
+        self._c: Final = ctx
+        self._p: Final = parts
         self._lock: Final = threading.Lock()
         self._probe: _Probe | None = None
         self._learned: _Learned | None = None
         self._tried: dict[str, float] = {}       # адрес → начало последней пробы (монотонные часы)
-        self._skipped: Final[set[tuple[str, str]]] = set()   # (причина, адрес) — строка журнала раз до следующей пробы
+        self._skipped: set[tuple[str, str]] = set()
+
+    def _peer(self) -> LinkPeer | None:
+        try:
+            return self._c.gwhost.link_peer()
+        except (HostRefused, ApiError) as e:
+            log.info("подсказка адреса: пир линка не прочитан: %s", e)
+            return None
+
+    def _put(self, addr: str, port: int) -> bool:
+        try:
+            return bool(self._c.gwhost.link_peer_put(Addr4(addr), Port(int(port))))
+        except (HostRefused, ApiError) as e:
+            log.info("подсказка адреса: адрес пира линка не поставлен: %s", e)
+            return False
+
+    def _fresh(self, peer: LinkPeer) -> bool:
+        if peer.handshake is None:
+            return False
+        age = self._c.age(peer.handshake)
+        return age is not None and 0 <= age <= rule.FRESH_S
 
     # ── слово резерва ────────────────────────────────────────────────────────
     def hint(self, ip: object) -> str:
-        """`addr{ip}` резерва: `probe` — проба начата, `skip:<почему>` — подсказка пропущена."""
+        """`addr{ip}`: `probe` — проба начата, `skip:<код>` — подсказка пропущена."""
         addr = rule.unicast(ip)
         if not addr:
             return self._skip("form", str(ip)[:40])
+        seen = self._p.voters.server_seen()
         with self._lock:
             if self._probe is not None:
                 return self._skip("busy", addr)
-            peer = self._host.link_peer()
+            peer = self._peer()
             if peer is None:
                 return self._skip("unknown", addr)
-            wall, now = self._wall(), self._mono()
-            if _fresh(peer, wall) or self._host.server_seen():
+            now = self._c.mono()
+            if self._fresh(peer) or seen:
                 return self._skip("seen", addr)
-            host, port = rule.split(peer.endpoint)
-            if host == addr:
+            if peer.addr == addr:
                 return self._skip("same", addr)
             self._tried = {a: at for a, at in self._tried.items() if now - at < rule.HOUR_S}
             last = self._tried.get(addr)
@@ -158,103 +114,86 @@ class SrvAddr:
                 return self._skip("recent", addr)
             if addr not in self._tried and len(self._tried) >= rule.HOUR_MAX:
                 return self._skip("many", addr)
-            if not port:
+            if not peer.port:
                 return self._skip("port", addr)           # ядро адреса пира не знает — порт взять неоткуда
-            endpoint = f"{addr}:{port}"
-            if not self._host.link_endpoint(peer.pub, endpoint):
+            start = self._c.now().replace(microsecond=0)
+            if not self._put(addr, int(peer.port)):
                 return self._skip("set", addr)            # в ядро не встало — рукопожатий туда не было, это не проба
             self._tried[addr] = now
             self._skipped.clear()
-            self._probe = _Probe(addr, peer.pub, endpoint, peer.endpoint, wall, now)
+            before = (str(peer.addr), int(peer.port)) if peer.addr else None
+            self._probe = _Probe(addr, int(peer.port), before, start, now)
             log.info("подсказка резерва: сервер AWG на %s — пробую линк и зонд", addr)
             return "probe"
 
-    def _skip(self, why: str, addr: str) -> str:
-        if (why, addr) not in self._skipped and len(self._skipped) < 16:
+    def _skip(self, why: SkipWhy, addr: str) -> str:
+        if (why, addr) not in self._skipped and len(self._skipped) < SKIPPED_MAX:
             self._skipped.add((why, addr))
-            log.info("подсказка резерва пропущена: %s (%s)", _WHY.get(why, why), addr)
+            log.info("подсказка резерва пропущена: %s (%s)", why, addr)
         return f"skip:{why}"
 
     # ── такт ─────────────────────────────────────────────────────────────────
-    def tick(self) -> list[tuple[str, ...]]:
-        """Такт наблюдателя резерва (5 с): итог пробы и выученный адрес. Действия — как у
-        наблюдателя: `("push",)` — снимок серверу сейчас (адрес подтверждён)."""
+    def tick(self) -> None:
+        """Такт резерва: итог пробы и выученный адрес."""
+        seen = self._p.voters.server_seen()
         with self._lock:
-            now = self._mono()
+            now = self._c.mono()
             if self._probe is not None:
-                return self._probe_step(self._probe, now)
-            self._learned_step(now)
-            return []
+                self._probe_step(self._probe, now)
+                return
+            self._learned_step(now, seen)
 
-    def _probe_step(self, p: _Probe, now: float) -> list[tuple[str, ...]]:
-        peer = self._host.link_peer()
-        # прежнее рукопожатие старше порога свежести (иначе проба не началась бы): любое не раньше
-        # секунды начала — уже по новому адресу
-        if peer is not None and peer.handshake is not None and int(peer.handshake) >= int(p.wall):
-            self._probe = None
-            self._learned = _Learned(p.ip, p.endpoint, until=now + LEARNED_S, probe_due=p.at + rule.PROBE_S)
-            log.info("адрес %s подтверждён рукопожатием линка", p.ip)
-            return [("push",)]
+    def _probe_step(self, p: _Probe, now: float) -> None:
+        peer = self._peer()
+        if peer is not None and peer.handshake is not None:
+            try:
+                fresh = self._c.clock.parse(peer.handshake) >= p.start
+            except ValueError:
+                fresh = False
+            if fresh:
+                self._probe = None
+                self._learned = _Learned(p.ip, p.port, until=now + LEARNED_S, probe_due=p.at + rule.PROBE_S)
+                log.info("адрес %s подтверждён рукопожатием линка", p.ip)
+                return
         if now - p.at < rule.PROBE_S:
-            return []
-        self._probe = None
-        back = bool(p.before) and self._host.link_endpoint(p.pub, p.before)
-        log.warning("рукопожатия с %s за %d с нет — линк %s", p.ip, rule.PROBE_S,
-                    f"возвращён на {rule.split(p.before)[0]}" if back else "на прежний адрес не возвращён")
-        return []
-
-    def _learned_step(self, now: float) -> None:
-        l = self._learned
-        if l is None:
             return
-        if now >= l.until:
+        self._probe = None
+        back = p.before is not None and self._put(*p.before)
+        log.warning("рукопожатия с %s за %d с нет — линк %s", p.ip, rule.PROBE_S,
+                    f"возвращён на {p.before[0]}" if back and p.before else "на прежний адрес не возвращён")
+
+    def _learned_step(self, now: float, seen: bool) -> None:
+        lr = self._learned
+        if lr is None:
+            return
+        if now >= lr.until:
             self._learned = None
             return
-        if l.probe is None:
-            if self._host.server_seen():
-                l.probe = True
-            elif now >= l.probe_due:
-                l.probe = False
-                log.info("зонд к серверу AWG на %s за %d с не ответил — зонд снова на адресе документа",
-                         l.ip, rule.PROBE_S)
-        if now - l.checked < REASSERT_S:
+        if lr.probe is None:
+            if seen:
+                lr.probe = True
+            elif now >= lr.probe_due:
+                lr.probe = False
+                log.info("зонд к серверу AWG на %s за %d с не ответил — зонд снова на адресе документа", lr.ip,
+                         rule.PROBE_S)
+        if now - lr.checked < REASSERT_S:
             return
-        l.checked = now
-        peer = self._host.link_peer()
-        if peer is None or _fresh(peer, self._wall()) or rule.split(peer.endpoint)[0] == l.ip:
+        lr.checked = now
+        peer = self._peer()
+        if peer is None or self._fresh(peer) or peer.addr == lr.ip:
             return
-        if self._host.link_endpoint(peer.pub, l.endpoint):
-            log.info("линк поднят из конфига на прежний адрес — подтверждённый %s поставлен снова", l.ip)
+        if self._put(lr.ip, lr.port):
+            log.info("линк поднят из конфига на прежний адрес — подтверждённый %s поставлен снова", lr.ip)
 
-    # ── что видно соседям ────────────────────────────────────────────────────
+    # ── подстановка зонду ────────────────────────────────────────────────────
     def probe_conf(self, conf: str) -> str:
-        """Конфиг зонда к серверу AWG: на пробе и на выученном адресе, где зонд ответил, — с этим
-        адресом в `Endpoint`; иначе — текст документа как есть."""
+        """Конфиг зонда к серверу: на пробе и на выученном адресе, где зонд ответил, — с этим адресом в `Endpoint`;
+        иначе — текст документа как есть."""
         with self._lock:
-            p, l = self._probe, self._learned
-            ip = p.ip if p is not None else (l.ip if l is not None and l.probe is not False
-                                             and self._mono() < l.until else "")
+            p, lr = self._probe, self._learned
+            ip = p.ip if p is not None else (lr.ip if lr is not None and lr.probe is not False
+                                             and self._c.mono() < lr.until else "")
         return rule.with_host(conf, ip) if ip else conf
 
-    def seen(self) -> str:
-        """Поле снимка `srv_ep`: адрес, на котором ядро держит линк с сервером по свежему
-        рукопожатию; пусто — линк не свежий или не узнать."""
-        peer = self._host.link_peer()
-        return "" if peer is None else rule.fresh_host(peer.endpoint, peer.handshake, self._wall())
 
-
-def _fresh(peer: LinkPeer, wall: float) -> bool:
-    return peer.handshake is not None and 0 <= wall - int(peer.handshake) <= rule.FRESH_S
-
-
-_WHY: Final = {
-    "form": "адрес не годится",
-    "busy": "идёт проба другого адреса",
-    "unknown": "состояние линка к серверу AWG не прочитано",
-    "seen": "линк к серверу AWG на связи",
-    "same": "линк уже на этом адресе",
-    "recent": "этот адрес уже пробовали недавно",
-    "many": "за час уже пробовали три адреса",
-    "port": "ядро не знает адреса пира линка — порт взять неоткуда",
-    "set": "адрес не встал в ядро линка",
-}
+__all__ = ["LEARNED_S", "REASSERT_S", "SrvAddr"]

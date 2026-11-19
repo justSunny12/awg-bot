@@ -1,43 +1,48 @@
-"""
-record.py — часть пакета reserve агента (см. __init__): факт записи DNS у
-авторитетного сервера зоны (util/dnsapi/common) — опора, не зависящая от
-слова резерва: сменить запись резерв может только конвертом DNS под главным
-ключом, то есть после открытия по точкам ключа кворума или по коду. Кэш на минуту ± 40 %: пересылку
-решает каждый такт, а запрос к авторитетным серверам — сеть, и ровный маячок
-с шлюза ни к чему. Не прочиталось и кэша нет — None («не знаю»): пересылка
-тогда не меняется.
+"""record.py — факт записи DNS у авторитетного сервера зоны: опора пересылки, не зависящая от слова резерва.
+
+Сменить запись резерв может только конвертом DNS под главным ключом, то есть после открытия по точкам ключа кворума
+или по коду. Кэш на `RECORD_CACHE_S` ± 40 %: пересылку решает каждый такт, а запрос к авторитетным серверам — сеть, и
+ровный маячок со шлюза ни к чему. Не прочиталось и кэша нет — `None` («не знаю»): пересылка тогда не меняется.
 """
 from __future__ import annotations
 
-import time
-from typing import TYPE_CHECKING
+import threading
+from typing import Callable, Final, Protocol, Sequence
 
-from awgbot.common import backoff
-
-if TYPE_CHECKING:
-    from awgbot.agent.gw.reserve.ops import GwReserve
-
-_CACHE: dict[str, tuple[float, bool, float]] = {}
-TTL = 60.0
+from awgbot.agent.gw.reserve.model import RECORD_CACHE_S
 
 
-def points_to(self: "GwReserve", name: str, ip: str, now: float | None = None) -> bool | None:
-    """Запись `name` у авторитетного сервера содержит `ip`; не прочиталась —
-    прежний ответ, а без него — None («не знаю», пересылка не меняется).
-    Срок кэша — минута ± 40 %: запрос к авторитетным серверам — сеть, ровный
-    маячок с шлюза ни к чему."""
-    now = time.monotonic() if now is None else now
-    key = f"{name}|{ip}"
-    hit = _CACHE.get(key)
-    if hit and now - hit[0] < hit[2]:
-        return hit[1]
-    try:
-        ok = ip in self.p.dns.read_authoritative(name)
-    except self.p.dns.DnsError:
-        return hit[1] if hit else None
-    _CACHE[key] = (now, ok, backoff.jitter(TTL))
-    return ok
+class Authority(Protocol):
+    """Чтение записи у авторитетного сервера зоны мимо кэшей (`common/dnsauth`), сроки ≤ 10 с."""
+
+    def addrs(self, name: str) -> Sequence[str]:
+        """Адреса A записи `name`. Не прочиталась — `OSError` (или `ValueError` — ответ не разобран)."""
+        ...
 
 
-def forget() -> None:
-    _CACHE.clear()
+class Record:
+    def __init__(self, dns: Authority, *, monotonic: Callable[[], float], jitter: Callable[[float], float]) -> None:
+        self._dns: Final = dns
+        self._mono: Final = monotonic
+        self._jitter: Final = jitter
+        self._lock: Final = threading.Lock()
+        self._cache: dict[str, tuple[float, bool, float]] = {}      # имя|адрес → (когда, ответ, срок)
+
+    def points_to(self, name: str, ip: str) -> bool | None:
+        """Запись `name` у авторитетного сервера содержит `ip`; не прочиталась — прежний ответ, без него — `None`."""
+        now = self._mono()
+        key = f"{name}|{ip}"
+        with self._lock:
+            hit = self._cache.get(key)
+        if hit is not None and now - hit[0] < hit[2]:
+            return hit[1]
+        try:
+            ok = ip in tuple(self._dns.addrs(name))
+        except (OSError, ValueError):
+            return hit[1] if hit is not None else None
+        with self._lock:
+            self._cache[key] = (now, ok, self._jitter(RECORD_CACHE_S))
+        return ok
+
+
+__all__ = ["Authority", "Record"]

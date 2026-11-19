@@ -1,106 +1,173 @@
-"""
-watch.py — часть стороны резерва на шлюзе (класс — в `ops`): наблюдатель резерва —
-счётчик `rx` линка `awgrsv`, пропуски keepalive и проба `ping` по гостевому
-каналу по подозрению (util/livestep). Взгляд на сервер AWG — зонд кворума
-(quorum.py), наблюдателя основы здесь нет. Строка панели (Т-РА1), здоровье
-(Т-РА2) и поле `rsv` снимка.
+"""watch.py — наблюдатель резерва: счётчик приёма линка к резерву, пропуски keepalive и проба `ping` по гостевому
+каналу по подозрению (`wire/live`); линк к резерву со слов хоста один раз на такт; строка `rsv` снимка, линк для
+панели, проверка группы `rsv` монитора.
+
+Состояние линка (`link.gw_rsv_state`) и счётчики (`link.gw_rsv_transfer`) такт читает в начале и держит до следующего:
+панель, снимок и проверка монитора читают память, а не хост. «Резерв не отвечает» и «снова на связи» — отметки хода
+(`progress.down_at`, `up_at`): их запись — повод снимку серверу.
 """
 from __future__ import annotations
 
-import time
+import threading
+from typing import Final
 
-from typing import TYPE_CHECKING
-
-from awgbot.agent.gw._kit import log
-from awgbot.agent.gw.reserve._ports import Action
-from awgbot.common import settings
-from awgbot.common import livestep
-from awgbot.render import timeutil
-
-if TYPE_CHECKING:
-    from awgbot.agent.gw.reserve.ops import GwReserve
+from awgbot.agent.gw.mon.model import Check, Note
+from awgbot.agent.gw.reserve._ctx import Ctx, Parts, log
+from awgbot.agent.gw.reserve.model import PROBE_S, SUSPECT_S, RsvLink, Seen
+from awgbot.agent.kernel.host import HostRefused
+from awgbot.agent.wire.gwchan.snapshot import RsvSnap
+from awgbot.agent.wire.live import liveness
+from awgbot.core.link.model import RsvState, Transfer
+from awgbot.proto.types import Bytes, Moment
 
 
-def _rsv_thresholds(self: "GwReserve") -> tuple[int, int]:
-    return (settings.get_int("app.gateway.reserve_suspect_seconds", 40),
-            settings.get_int("app.gateway.reserve_probe_seconds", 15))
+class Watch:
+    def __init__(self, ctx: Ctx, parts: Parts) -> None:
+        self._c: Final = ctx
+        self._p: Final = parts
+        self._lock: Final = threading.Lock()
+        self._lv = liveness.Liveness()
+        self._down_since: Moment | None = None
+        self._rsv: RsvState | None = None
+        self._rsv_read = False
+        self._transfer: Transfer | None = None
 
-# ── такт ────────────────────────────────────────────────────────────────
-def reserve_watch_tick(self: "GwReserve", now: float | None = None) -> list[Action]:
-    """Такт 5 с: оба наблюдателя. Действия: ("gw_ping", нонс) — проба основы по
-    каналу конфигурации; ("guest", "ping", {n}) — проба резерва; ("guest",
-    "seen", {...}) — взгляд сменился; ("push",) — снимок серверу; ("open"/"close") —
-    пересылка. Заметки о резерве — события очереди событий агента, не действия."""
-    actions: list[Action] = []
-    # проба адреса сервера AWG по подсказке резерва — до проверки раздела: раздел могли снять
-    # посреди пробы, а её итог (адрес оставить или вернуть прежний) должен наступить
-    try:
-        actions += self.srvaddr.tick()
-    except Exception as e:                                # noqa: BLE001
-        log.info("reserve: проба адреса сервера AWG: %s", e)
-    if not self.reserve_present():
-        return actions
-    if not self._rsv_legacy_notes_done:
+    # ── линк к резерву со слов хоста ─────────────────────────────────────────
+    def refresh(self) -> None:
+        """Начало такта: состояние линка и счётчики — свежие («не узнать» — `None`, не «линка нет»)."""
         try:
-            self.reserve_legacy_notes_drop()              # прежняя очередь заметок — раз за процесс
-            self._rsv_legacy_notes_done = True
-        except Exception as e:                            # noqa: BLE001
-            log.info("reserve: прежняя очередь заметок не разобрана: %s", e)
-    now = time.monotonic() if now is None else now
-    suspect_s, probe_s = self._rsv_thresholds()
-    if hasattr(self, "reserve_counters_reset"):
-        self.reserve_counters_reset()                     # счётчики линка — свежие на этот такт
-    # резерв — по awgrsv
-    lr = self._rsv_lv_reserve
-    act = livestep.step(lr, now, self._reserve_rx(), suspect_s=suspect_s, probe_s=probe_s)
-    if act == "ping":
-        actions.append(("guest", "ping", {"n": lr.nonce}))
-    elif act == "down":
-        self._rsv_reserve_since = timeutil.now_iso()
+            rsv: RsvState | None = self._c.host.rsv_state()
+        except HostRefused as e:
+            log.info("reserve: состояние линка к резерву не прочитано: %s", e)
+            rsv = None
         try:
-            from awgbot.agent.gw.reserve.section import STORE_LOCK
-            with STORE_LOCK:
-                cur = self.reserve_section()
-                cur["reserve_down_last"] = self._rsv_reserve_since   # для Т-РА3 (Н3) после возврата связи
-                self._write(cur, self._RSV_STORE)
-        except Exception as e:                            # noqa: BLE001
-            log.info("reserve: момент потери резерва не записан: %s", e)
-        log.warning("reserve: резерв не отвечает по awgrsv")
-        actions.append(("push",))
-    elif act == "up":
-        self._rsv_reserve_since = ""
-        log.info("reserve: резерв снова на связи")
-        actions.append(("push",))
-    # пересылка — по правилу раздела каждый такт (факт записи кэшируется): событие
-    # `state{serving}` приходит раньше факта записи, а раздел основы с `away`
-    # применяется без действий
-    try:
-        actions += self.reserve_forward_decide()
-    except Exception as e:                                # noqa: BLE001
-        log.info("reserve: решение о пересылке: %s", e)
-    for fn in (self.reserve_link_retry_tick, self.p.tgvia.reserve_tgvia_tick):
+            tr: Transfer | None = self._c.host.rsv_transfer()
+        except HostRefused:
+            tr = None
+        with self._lock:
+            self._rsv, self._rsv_read, self._transfer = rsv, True, tr
+
+    def rsv(self) -> RsvState | None:
+        with self._lock:
+            read = self._rsv_read
+        if not read:
+            self.refresh()
+        with self._lock:
+            return self._rsv
+
+    def present(self) -> bool | None:
+        """Конфиг линка к резерву на хосте; `None` — не узнать."""
+        rsv = self.rsv()
+        return None if rsv is None else rsv.conf
+
+    def is_open(self) -> bool:
+        """Открыта ли пересылка по последнему чтению; не узнать — прежнее «закрыта» (решение не открывает зря:
+        открытие идемпотентно, повтор — следующим тактом)."""
+        rsv = self.rsv()
+        return bool(rsv is not None and rsv.open)
+
+    def opened(self, is_open: bool) -> None:
+        """Пересылка открыта или закрыта исполнителем — память до следующего чтения."""
+        with self._lock:
+            if self._rsv is not None:
+                r = self._rsv
+                self._rsv = RsvState(conf=r.conf, up=r.up, open=is_open, sources=r.sources if is_open else (), tg=r.tg)
+
+    def forget(self) -> None:
+        """Раздел снят: память линка — прочь."""
+        with self._lock:
+            self._rsv, self._rsv_read, self._transfer = None, False, None
+            self._lv = liveness.Liveness()
+            self._down_since = None
+
+    def counters(self) -> tuple[int, int] | None:
+        with self._lock:
+            tr = self._transfer
+        return (int(tr.rx), int(tr.tx)) if tr is not None and tr.present else None
+
+    # ── живость ──────────────────────────────────────────────────────────────
+    def tick(self, now: float) -> None:
+        c = self.counters()
+        act = liveness.step(self._lv, now, c[0] if c else None,
+                            suspect_s=int(self._c.conf.get(SUSPECT_S)), probe_s=int(self._c.conf.get(PROBE_S)))
+        if act == "ping":
+            self._p.guest.send("ping", {"n": self._lv.nonce})
+        elif act == "down":
+            at = self._c.moment()
+            with self._lock:
+                self._down_since = at
+            self._mark(down=at)
+            log.warning("reserve: резерв не отвечает по линку")
+        elif act == "up":
+            with self._lock:
+                self._down_since = None
+            self._mark(up=self._c.moment())
+            log.info("reserve: резерв снова на связи")
+
+    def _mark(self, *, down: str = "", up: str = "") -> None:
+        """Отметка хода — снимок серверу (коммит будит такт снимка)."""
         try:
-            actions += fn(now)
-        except Exception as e:                            # noqa: BLE001
-            log.info("reserve: %s: %s", fn.__name__, e)
-    return actions
+            with self._c.store.tx():
+                if self._c.store.section() is None:
+                    return
+                pr = self._c.store.progress()
+                if down:
+                    pr.down_at = down
+                if up:
+                    pr.up_at = up
+                self._c.store.progress_put(pr)
+        except Exception as e:                            # noqa: BLE001 — запись отметки такт не роняет
+            log.info("reserve: отметка связи с резервом не записана: %s", e)
 
-# ── счётчики ────────────────────────────────────────────────────────────
-def _reserve_rx(self: "GwReserve") -> int | None:
-    c = self.reserve_counters_cached() if hasattr(self, "reserve_counters_cached") else self.p.link.counters()
-    return int(c[0]) if c else None
+    def word(self) -> None:
+        liveness.word(self._lv, self._c.mono())
 
-# ── слова ───────────────────────────────────────────────────────────────
-def reserve_guest_pong_in(self: "GwReserve", nonce: str) -> None:
-    livestep.pong(self._rsv_lv_reserve, time.monotonic(), str(nonce or ""))
+    def pong(self, nonce: str) -> None:
+        liveness.pong(self._lv, self._c.mono(), nonce)
 
-def reserve_guest_word(self: "GwReserve") -> None:
-    livestep.word(self._rsv_lv_reserve, time.monotonic())
+    def seen(self) -> tuple[Seen, Moment | None]:
+        """Связь с резервом: ok | suspect | down | absent (линка нет) и с какого момента не отвечает."""
+        if self.present() is False:
+            return "absent", None
+        st = self._lv.state
+        with self._lock:
+            since = self._down_since
+        return st, since if st == "down" else None
 
-# ── связь с резервом ────────────────────────────────────────────────────
-def reserve_seen(self: "GwReserve") -> tuple[str, str]:
-    """Связь с резервом: (ok | suspect | down, с какого момента)."""
-    if not self.p.link.present():
-        return "absent", ""
-    lv = self._rsv_lv_reserve
-    return lv.state, str(self._rsv_reserve_since or "") if lv.state == "down" else ""
+    def reset_live(self) -> None:
+        """Память живости — заново (такт без раздела)."""
+        self._lv = liveness.Liveness()
+
+    # ── что видно наружу ─────────────────────────────────────────────────────
+    def link(self) -> RsvLink | None:
+        sec = self._c.store.section()
+        if sec is None:
+            return None
+        pr = self._c.store.progress()
+        seen, since = self.seen()
+        c = self.counters() or (0, 0)
+        open_since = Moment(pr.open_at) if pr.open_at else None
+        return RsvLink(name=sec.name[:64], peer_name=sec.peer_name[:64], seen=seen, since=since, open=self.is_open(),
+                       open_since=open_since, rx=Bytes(c[0]), tx=Bytes(c[1]), pending=bool(pr.link_pending))
+
+    def snapshot(self) -> RsvSnap | None:
+        """Поле `rsv` снимка: связь с резервом, пересылка, слово резерва. Чей шлюз основы и долю шлюз не называет."""
+        if self._c.store.section() is None:
+            return None
+        seen, since = self.seen()
+        return RsvSnap(seen=seen, since=str(since or ""), gen=0, open=self.is_open(),
+                       state=self._c.store.progress().reserve_state[:16], primary="")
+
+    def check(self) -> tuple[Check, ...]:
+        """Проверка группы `rsv`: резервный линк на связи (имя — из раздела) либо молчит с момента."""
+        sec = self._c.store.section()
+        if sec is None:
+            return ()
+        seen, since = self.seen()
+        down = seen in ("down", "absent")
+        names = (sec.name[:64],) if sec.name else ()
+        note = Note("silent", names=names, since=since) if down else Note("online", names=names)
+        return (Check("rsv_link", not down, group="rsv", note=note),)
+
+
+__all__ = ["Watch"]
