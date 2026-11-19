@@ -87,9 +87,10 @@ def test_alive_names_who_confirmed_by_three_codes():
         MethodCodec(updates_api.Api.alive, owner="updates").decode_params({"reason": "probe"})
 
 
-def test_apply_takes_a_release_and_an_optional_step_of_the_fleet():
+def test_apply_takes_a_release_an_optional_step_of_the_fleet_and_an_optional_goal():
     sig = inspect.signature(updates_api.Api.apply)
-    assert list(sig.parameters) == ["self", "target", "hold"] and sig.parameters["hold"].default == ""
+    assert list(sig.parameters) == ["self", "target", "hold", "goal"]
+    assert sig.parameters["hold"].default == "" and sig.parameters["goal"].default == ""
 
 
 def test_the_ports_hold_and_restarts():

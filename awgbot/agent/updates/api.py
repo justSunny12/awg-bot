@@ -134,10 +134,13 @@ class Api(Protocol):
 
     @act(time="script")
     @internal
-    def apply(self, target: ReleaseRef, hold: RunId = "") -> None:
+    def apply(self, target: ReleaseRef, hold: RunId = "", goal: Tag = "") -> None:
         """Скачать архив и подпись выпуска, сверить sha256 и отдать службе хоста (`update.apply`):
         установщик остановит и заменит службу, итог скажет шаг старта нового процесса. `hold` —
-        шаг набора: прежнее держится до фиксации или отката хода. Отказы: `older` (выпуск
+        шаг набора: прежнее держится до фиксации или отката хода. `goal` — цель команды, когда
+        `target` — ступень на пути к ней (её называет `gw.upd`): шлюз говорит «обновился», только
+        когда установленное равно цели, промежуточная ступень идёт молча; пусто — цель и есть
+        `target`. Отказы: `older` (выпуск
         старше установленного; `data.installed`, `data.target`) — до сети; пары (`away |
         reserve_hosting | reserve_busy | reserve_waiting`); `migration_generation`; `fetch_failed`; архив не принят —
         `failed{why: archive, check, signed}`. При отказе не остаётся ни отметки, ни файла, ни

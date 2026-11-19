@@ -58,8 +58,8 @@ def test_a_gateway_step_that_did_not_land_is_silent(make):
 
 def test_an_intermediate_gateway_step_is_silent(make):
     """Как в 4.2.0: по команде сервера к NEWEST шлюз идёт ступенью NEWER (минимум прямого прыжка) — промежуточная
-    ступень молча, «обновился» — только на цели команды. Цель команды знает сторона шлюза, ведущая ступени
-    (`gw.upd`); договор `updates` её не получает — исполнить правило нечем (находка стыка)."""
+    ступень молча, «обновился» — только на цели команды. Цель команды называет сторона шлюза, ведущая ступени
+    (`goal`)."""
     u = make(role="gateway")
     u.p.gh.add(VERSION)
     u.p.gh.add(NEWER)
@@ -67,11 +67,27 @@ def test_an_intermediate_gateway_step_is_silent(make):
     u.api.check()
     u.p.host.answer_with("update.apply", lambda archive, sig, hold, sha256: Accepted(version=NEWER,
                                                                                     sha256=sha256, signed=True))
-    u.api.apply(_step_ref(u, NEWER), hold="ab12cd34")   # команда — к NEWEST, ступень — NEWER
+    u.api.apply(_step_ref(u, NEWER), hold="ab12cd34", goal=_step_ref(u, NEWEST).tag)   # команда — к NEWEST
     installed_as(u.monkeypatch, NEWER)
     u.restart()
     u.st.start()
     assert u.st.events.of("evt_gateway_updated") == [], "промежуточная ступень сказана как «шлюз обновился»"
+
+
+def test_the_last_step_of_a_command_says_the_gateway_is_updated_once(make):
+    """Ступень, равная цели команды, — «обновился», один раз."""
+    u = make(role="gateway")
+    u.p.gh.add(VERSION)
+    u.p.gh.add(NEWER)
+    u.api.check()
+    u.p.host.answer_with("update.apply", lambda archive, sig, hold, sha256: Accepted(version=NEWER,
+                                                                                    sha256=sha256, signed=True))
+    ref = _step_ref(u, NEWER)
+    u.api.apply(ref, hold="ab12cd34", goal=ref.tag)
+    installed_as(u.monkeypatch, NEWER)
+    u.restart()
+    u.st.start()
+    assert len(u.st.events.of("evt_gateway_updated")) == 1, "цель команды поставлена — шлюз промолчал"
 
 
 # ── ход ждёт переподключения шлюзов после перезапуска сервера ────────────────

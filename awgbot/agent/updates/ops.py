@@ -90,8 +90,8 @@ class Updates:
     def restart(self) -> None:
         own.restart(self._c)
 
-    def apply(self, target: ReleaseRef, hold: RunId = "") -> None:
-        own.apply(self._c, target, hold)
+    def apply(self, target: ReleaseRef, hold: RunId = "", goal: Tag = "") -> None:
+        own.apply(self._c, target, hold, goal)
 
     def alive(self, reason: AliveBy) -> bool:
         return own.alive(self._c, reason)

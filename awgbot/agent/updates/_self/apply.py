@@ -61,7 +61,12 @@ def older(tag: str) -> ApiError | None:
     return None
 
 
-def apply(c: Ctx, target: ReleaseRef, hold_id: str = "") -> None:
+def _pending(step: str, goal: str) -> str:
+    """Отметка ожидания: ступень и, если она не цель команды, цель — «ступень цель»."""
+    return f"{step} {goal}" if goal and goal != step else step
+
+
+def apply(c: Ctx, target: ReleaseRef, hold_id: str = "", goal: str = "") -> None:
     refused = older(target.tag)
     if refused is not None:
         raise refused
@@ -76,7 +81,7 @@ def apply(c: Ctx, target: ReleaseRef, hold_id: str = "") -> None:
         raise failed(FETCH_FAILED) from None
     sig = got.sig.decode("ascii", "replace")
     c.restarts.get().ahead()
-    c.store.put(st.PENDING, target.tag)
+    c.store.put(st.PENDING, _pending(target.tag, goal))
     try:
         c.host.apply(got.blob, sig, hold_id, str(target.sha256))
     except HostRefused as e:
@@ -162,10 +167,11 @@ def rolled_take(c: Ctx) -> Rolled | None:
 def confirm(c: Ctx) -> None:
     """Итог своего обновления после перезапуска — один раз (отметка ожидания стирается). Установщик отказал до
     остановки службы — отметка снимается без итога: его неудачу уже назвал тот, кто ждал ступень."""
-    pending = c.store.get(st.PENDING)
+    mark = c.store.get(st.PENDING)
     early = c.host.first_failed_take()
-    if not pending:
+    if not mark:
         return
+    pending, _, goal = mark.partition(" ")
     ok = parse_version(pending) is not None and parse_version(pending) == cache.installed()
     with c.store.tx():
         c.store.put(st.PENDING, "")
@@ -174,7 +180,8 @@ def confirm(c: Ctx) -> None:
                      early or "?")
             return
         if c.role == "gateway":
-            if ok:
+            # промежуточная ступень к цели команды идёт молча: «обновился» — о выпуске, который просили
+            if ok and (not goal or parse_version(goal) == cache.installed()):
                 c.events.emit(ev.evt_gateway_updated, "", {"version": plain(VERSION)})
             return
         if ok:
