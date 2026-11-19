@@ -19,8 +19,11 @@ from typing import Annotated, Any, Final, Literal, Mapping, TypeVar, Union, get_
 from awgbot.proto.types import SHAPES, Max, Min
 
 T = TypeVar("T")
-# поля конверта GL1 (`wire/envelope.py`): их кладёт и снимает конверт, словари их не знают
-ENVELOPE: Final = frozenset({"t", "seq", "ts"})
+# поля конверта GL1 (`wire/envelope.py`): их кладёт и снимает конверт, словари их не знают. `nonce` — нонс сессии
+# стороны: сеанс кладёт его в ПЕРВОЕ слово стороны, каким бы оно ни было (`hello`, `pair_hello` у начавшего; `st`,
+# `pair_eph`, `pair_refused`, `need_release`, `state`, `addr` у ответившего), и снимает сам
+# (`envelope.nonce_from`): каждое следующее слово подписано нонсом получателя. В прочих словах поле пропускается
+ENVELOPE: Final = frozenset({"t", "seq", "ts", "nonce"})
 # имя поля в типе → имя на проводе: одно правило всем словарям (`QView.t` — чей ответчик — едет полем `target`)
 WIRE: Final = {"frm": "from", "inn": "in", "t": "target"}
 

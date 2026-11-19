@@ -51,7 +51,7 @@ def pair_words() -> dict[str, Any]:
     zs = w.ZoneSide(slot=3, pub=KEY, host="vpn.example.org", port=51820, cidr="10.99.2.0/30", chan=8787,
                     obf=(w.AwgParam("Jc", "4"), w.AwgParam("H1", "100-200")))
     return {
-        "hello": w.Hello(nonce=H16 * 2, version="5.0.0", line="5.0.0"),
+        "hello": w.Hello(version="5.0.0", line="5.0.0"),
         "need_release": w.NeedRelease(need="5.1.0", line="5.0.0"),
         "pair_hello": w.PairHello(pair=E, eph=H64, name="Beta", version="5.0.0", line="5.0.0", gen=2,
                                   ports=(51820,), bot="beta_bot", gw=True),
@@ -112,7 +112,7 @@ def pair_words() -> dict[str, Any]:
 
 def guest_words() -> dict[str, Any]:
     return {
-        "hello": g.GwHello(slot=3, nonce=H16 * 2, version="5.0.0", line="5.0.0"),
+        "hello": g.GwHello(slot=3, version="5.0.0", line="5.0.0"),
         "need_release": w.NeedRelease(need="5.1.0", line="5.1.0"),
         "state": g.GwState(state="serving", move=2, reason="dead", e=4, why="open_failed"),
         "ping": g.GwPing(n=H16),

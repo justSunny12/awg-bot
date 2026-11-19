@@ -181,7 +181,7 @@ def test_bool_is_not_an_int_and_int_is_not_a_bool():
 
 @pytest.mark.parametrize("kind,field,limit", [("pair_hello", "name", 64), ("hello", "version", 24),
                                               ("pair_ok", "sealed", 4096), ("go", "sealed", 384),
-                                              ("relay", "until", 32), ("hello", "nonce", 32)])
+                                              ("relay", "until", 32)])
 def test_a_string_over_its_ceiling_is_long(kind, field, limit):
     _, body = w.encode(WORDS[kind])
     body[field] = "a" * (limit + 1)
@@ -265,12 +265,12 @@ def test_need_release_constant_form():
     assert w.decode("need_release", {"need": "5.1.0", "line": "5.0.0"}, "acceptor") == \
         w.NeedRelease(need="5.1.0", line="5.0.0")
     assert w.SENDER["need_release"] == "both"
-    assert [f.name for f in dataclasses.fields(w.Hello)] == ["nonce", "version", "line"]
+    assert [f.name for f in dataclasses.fields(w.Hello)] == ["version", "line"]
 
 
 def test_decode_does_not_compare_lines():
     """Сверка линий — дело сеанса: `decode` слова другой линии не отвергает."""
-    word = w.Hello(nonce="ab" * 16, version="9.9.9", line="9.0.0")
+    word = w.Hello(version="9.9.9", line="9.0.0")
     assert w.decode(*w.encode(word), "acceptor") == word
 
 
@@ -295,3 +295,25 @@ def test_chunks():
     with pytest.raises(w.WireError) as e:
         w.chunks("a" * (w.MAX_BLOB * w.MAX_CHUNKS + 1))
     assert e.value.code == "long"
+
+
+# ── нонс сессии — поле конверта ──────────────────────────────────────────────
+
+@pytest.mark.parametrize("kind", ["hello", "pair_hello", "st", "pair_eph", "pair_refused", "need_release"])
+def test_the_first_word_of_either_side_may_carry_the_session_nonce(kind):
+    """Нонс стороны едет в её первом слове, каким бы оно ни было: словарь поля не знает и не отвергает — иначе
+    ответившая сторона не смогла бы назвать свой нонс, и слова начавшего шли бы без привязки к сессии."""
+    _, body = w.encode(WORDS[kind])
+    assert "nonce" not in body, "нонс кладёт сеанс, а не словарь"
+    assert w.decode(kind, {**body, "nonce": "DUMMY"}, _sender_side(kind)) == WORDS[kind]
+
+
+@pytest.mark.parametrize("kind", ["hello", "state", "addr", "need_release"])
+def test_the_first_word_of_either_side_of_the_guest_channel_may_carry_the_nonce(kind):
+    from awgbot.agent.wire.pair import guest
+    words = M.guest_words()
+    _, body = guest.encode(words[kind])
+    assert "nonce" not in body
+    side = "gateway" if guest.SENDER[kind] in ("gateway", "both") else "reserve"
+    assert guest.decode(kind, {**body, "nonce": "DUMMY"}, side) == words[kind]
+
