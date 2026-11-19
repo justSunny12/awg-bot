@@ -53,7 +53,10 @@ def test_a_release_without_a_signature_goes_with_an_empty_signature(u):
 
 
 def test_an_older_release_is_refused_before_the_network(u):
-    t = _target(u, OLDER)
+    # выпуск ниже установленного и ниже своей линии в сохранённый список не входит (как в 4.2.0): ссылка — как её
+    # принёс бы зовущий
+    t = ReleaseRef(tag="v" + OLDER, asset_url=f"https://github.com/example/r/v{OLDER}/a.tar.gz",
+                   sha256=sha_of(archive_of("v" + OLDER)), sig_url=None, generation=0)
     n = len(u.p.gh.asked)
     e = refused(u.api.apply, t)
     assert (e.name, e.data["why"]) == ("failed", "older")
@@ -122,14 +125,21 @@ def test_the_pair_holds_the_installation_and_nothing_is_fetched(u, held):
 
 
 def test_a_kernel_of_another_generation_waits_for_the_running_migration(u):
+    """Как в 4.2.0: мешает только поколение дальше цели идущего переезда (ниже или то же — не мешает)."""
     u.p.migration.reset("state").answer("state", MigrationState(stage="running", blocked="generation", generation=2))
-    t = _target(u, gen=1)
+    t = _target(u, gen=3)
     st = u.api.state()
     assert st.blocked is not None and (st.blocked.why, st.blocked.generation, st.blocked.release_generation) == \
-        ("migration_generation", 2, 1)
+        ("migration_generation", 2, 3)
     e = refused(u.api.apply, t)
     assert e.data["why"] == "migration_generation"
     assert "update.apply" not in u.p.host.ops()
+
+
+def test_a_kernel_not_beyond_the_migration_target_does_not_wait(u):
+    u.p.migration.reset("state").answer("state", MigrationState(stage="running", blocked="generation", generation=2))
+    _target(u, gen=1)
+    assert u.api.state().blocked is None
 
 
 def test_a_refused_installation_leaves_no_files_behind(u, tmp_path):
@@ -236,14 +246,15 @@ def test_installed_names_the_version_and_the_release_build(u):
     assert got.release_build is True
 
 
-def test_a_build_not_from_a_release_is_said_so(u):
-    u.p.marks.drop("installed-digest")
-    u.restart()
-    u.st.start()
+def test_a_build_not_from_a_release_is_said_so(make, tmp_path):
+    from ._make import ports
+    p = ports(tmp_path)
+    p.marks.drop("installed-digest")                     # установщик digest не клал: сборка не из выпуска
+    u = make(p=p)
     got = u.api.installed()
     assert (got.digest, got.release_build) == ("", False)
-    u.p.gh.add(VERSION)
-    u.p.gh.add(NEWER)
+    u.p.gh.add(NEWER)                                    # своей версии среди выпусков нет (как в 4.2.0: по версии)
     u.api.check()
+    assert u.api.installed().release_build is False
     g = u.api.gate("v" + NEWER)
     assert g is not None and g.why == "not_release", "сборка не из выпуска ведёт набор"

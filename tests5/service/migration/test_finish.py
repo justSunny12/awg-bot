@@ -31,23 +31,62 @@ def _admin(w, fn, *args):
 
 # ── отмена ───────────────────────────────────────────────────────────────────
 
-def test_cancel_drops_the_twins_and_keeps_the_old_interface_main(w):
+def test_cancel_keeps_the_twins_alive_and_the_old_interface_main(w):
+    """Отмена не роняет связь: двойники и их пиры остаются, людям видны старые записи; ответ — сколько уже
+    переехало (двойники с рукопожатием)."""
     p, (d1, d2) = _moving(w)
-    twins = {w.twin(d1), w.twin(d2)}
+    t1, t2 = w.twin(d1), w.twin(d2)
+    w.traffic.online(t1)
     n = _admin(w, w.migration.cancel)
-    assert n == 2
-    assert [x.id for x in w.devices.pair(d1)] == [d1] and [x.id for x in w.devices.pair(d2)] == [d2]
-    assert not twins & {x.id for x in w.devices.all()}, "двойник пережил отмену"
-    assert w.wires.peers[NEXT] == {}, "пир двойника остался на втором интерфейсе"
+    assert n == 1, "ответ отмены — не число переехавших устройств"
+    assert {t1, t2} <= {x.id for x in w.devices.all()}, "отмена сняла двойников"
+    assert len(w.wires.peers[NEXT]) == 2, "отмена сняла пиры двойников со второго интерфейса"
+    assert w.devices.get(d1).visible and not w.devices.get(t1).visible, "после отмены людям видна не старая запись"
     assert w.peers.api.calls_of("iface_promote") == [] and w.peers.main == MAIN
     assert len(w.resolver.calls_of("moving_cancel")) == 1
-    assert w.migration.state().stage != "running"
+    assert w.migration.state().stage == "prepared"
 
 
-def test_cancel_takes_the_window_interface_down(w):
+def test_cancel_leaves_the_window_interface_up(w):
     _moving(w)
     _admin(w, w.migration.cancel)
-    assert w.peers.api.calls_of("iface_retire") == [{"iface": NEXT}], "интерфейс окна остался после отмены"
+    assert w.peers.api.calls_of("iface_retire") == [], "отмена погасила второй интерфейс"
+    st = w.migration.state()
+    assert (st.stage, st.interface, st.blocked) == ("prepared", NEXT, "prepared")
+
+
+def test_a_moved_twin_after_cancel_is_an_orphan_with_its_peer(w):
+    p, (d1, d2) = _moving(w)
+    t1 = w.twin(d1)
+    assert w.migration.orphans() == [], "пока переезд идёт, сирот нет"
+    _admin(w, w.migration.cancel)
+    w.traffic.online(t1)
+    got = w.migration.orphans()
+    assert [(o.device, o.profile, o.name) for o in got] == [(t1, "Ann", "Dev0")], "переживший отмену двойник не назван"
+    key = next(x.public_key for x in w.devices.wire() if x.device == t1)
+    assert key in w.wires.peers[NEXT], "пир сироты снят"
+
+
+def test_a_start_after_cancel_reuses_the_live_twins(w):
+    p, (d1, d2) = _moving(w)
+    twins = {w.twin(d1), w.twin(d2)}
+    _admin(w, w.migration.cancel)
+    again = _admin(w, w.migration.start)
+    assert (again.started, again.born, again.already) == (True, 0, 2), "повторное включение не взяло живых двойников"
+    assert {w.twin(d1), w.twin(d2)} == twins and len(w.devices.all()) == 4, "повторное включение родило дубли"
+
+
+def test_a_handover_code_returns_to_the_old_record_on_cancel(w):
+    p = w.user(700)
+    d = w.dev(p)
+    with w.as_(700):
+        w.devices.handover(d)
+    w.started()
+    twin = w.twin(d)
+    assert w.identity.code_live("holder", twin)
+    _admin(w, w.migration.cancel)
+    assert w.identity.code_live("holder", d), "код передачи после отмены не вернулся к старой записи"
+    assert not w.identity.code_live("holder", twin)
 
 
 # ── завершение ───────────────────────────────────────────────────────────────
@@ -144,7 +183,7 @@ def test_after_the_restart_the_promoted_interface_is_told_once(w):
     w.start("migration")
     told = w.mig_events.of("evt_migration_promoted")
     assert [(e.fields["interface"], e.fields.get("dns")) for e in told] == [(NEXT, DNS)]
-    assert "host.awg_prune" in w.host.ops(), "сборки ядра прежнего поколения не убраны"
+    assert "host.awg_prune" not in w.host.ops(), "сборки ядра убраны без смены поколения (в 4.2.0 — только при ней)"
     assert w.migration.state().restart == "", "ожидание перезапуска не снято"
     w.rebuild()
     w.start("migration")
@@ -172,8 +211,11 @@ def test_the_relocation_port_opens_the_window_only_while_running(w):
         w.migration.start()
     assert port.state().open is True
     d = w.dev(w.user(701))
-    assert len(w.devices.pair(d)) == 2
-    assert port.twin(d) == w.twin(d), "второй вызов родил второго двойника"
+    pair = w.devices.pair(d)
+    assert len(pair) == 2
+    origin = next(x.id for x in pair if x.twin_of is None)   # в окне `devices.add` отвечает видимой записью — двойником
+    assert port.twin(origin) == w.twin(origin), "второй вызов родил второго двойника"
+    assert len(w.devices.all()) == 2
 
 
 def test_the_generation_port_names_the_install_protocol_outside_a_migration(w):

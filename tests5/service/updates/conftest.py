@@ -33,12 +33,18 @@ class U:
 
 @pytest.fixture
 def make(tmp_path, monkeypatch):
+    made: list[int] = []
+
     def _make(*gws: Gw, active: int | None = None, role: str = "server", settings: dict[str, object] | None = None,
               p: Ports | None = None, start: bool = True) -> U:
-        p = p or ports(tmp_path)
+        # второй стенд в том же тесте — над своей базой и своим каталогом меток (база стенда — файл каталога)
+        root = tmp_path if not made else tmp_path / f"stand{len(made)}"
+        root.mkdir(exist_ok=True)
+        made.append(1)
+        p = p or ports(root)
         p.fleet.add(*gws)
         p.fleet.active = active
-        st, p = updates_stand(tmp_path, monkeypatch, role=role, p=p, settings=settings)
+        st, p = updates_stand(root, monkeypatch, role=role, p=p, settings=settings)
         if start:                                         # как сборка роли: шаги старта до первого вызова
             st.start()
         return U(st, p, monkeypatch)

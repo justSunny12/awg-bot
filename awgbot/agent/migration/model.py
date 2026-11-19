@@ -189,7 +189,7 @@ class PreparePreview:
 
 @dataclass(frozen=True)
 class Orphan:
-    """Двойник без исходного устройства — след прерванного переезда (вместо пары `orphans` /
+    """Двойник, переживший отмену переезда, на котором успели подключиться (вместо пары `orphans` /
     `orphan_names`): номер и имена (`profile` пусто — профиля нет)."""
     device: DeviceId
     profile: Name
@@ -223,8 +223,9 @@ NOT_PREPARED: Final = "not_prepared"                     # второго инт
 NOT_RUNNING: Final = "not_running"                       # переезд не идёт
 PORT: Final = "port"                                     # порт занят или не число 1…65535
 SUBNET: Final = "subnet"                                 # подсеть не по форме, занята или свободной нет
-# интерфейс не поднялся: `data.op`, `data.code`, `data.why`, `data.detail` — поля `kernel.host.HostRefusal`, либо
-# `data.end`, `data.why`, `data.detail` — исход исполнителя `Ran` (`core.model.Why`)
+# интерфейс не поднялся: `data.op`, `data.code`, `data.cause`, `data.detail` — поля `kernel.host.HostRefusal` (`why`
+# отказа — в `cause`: `data.why` — код этого отказа), либо `data.end`, `data.ran_why`, `data.detail` — исход
+# исполнителя `Ran` (`core.model.Why`)
 SCRIPT: Final = "script"
 NO_DEVICE: Final = "no_device"                           # такого устройства нет
 BUSY: Final = "busy"                                     # рычаг переезда занят: другой процесс переезда уже идёт (`data.doing`)

@@ -45,7 +45,6 @@ from awgbot.agent.devices import api as devices_api
 from awgbot.agent.health import api as health_api
 from awgbot.agent.identity import api as identity_api
 from awgbot.agent.kernel.wiring import Base, Bind, Built, Start
-from awgbot.agent.migration import _supply
 from awgbot.agent.migration._ctx import Ctx
 from awgbot.agent.migration._host import Host
 from awgbot.agent.migration.api import Api, Hold, Restarts
@@ -58,6 +57,7 @@ from awgbot.agent.resolver import api as resolver_api
 from awgbot.agent.slots import api as slots_api
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.users import api as users_api
+from awgbot.common import version
 
 NAME = MODULE
 
@@ -65,7 +65,7 @@ NAME = MODULE
 def build(base: Base, *, host: Host, hold: Bind[Hold], restarts: Bind[Restarts], peers: peers_api.Api,
           devices: devices_api.Api, users: users_api.Api, traffic: traffic_api.Api, resolver: resolver_api.Api,
           configs: configs_api.Api, slots: slots_api.Api, identity: identity_api.Api,
-          health: health_api.Api | None = None, lock: str | Path | None = _supply.LOCK_PATH) -> Built[Api]:
+          health: health_api.Api | None = None, lock: str | Path | None = version.AWG_LOCK) -> Built[Api]:
     ctx = Ctx(store=Store(base.kernel, strict=base.strict), clock=base.clock, conf=base.conf, events=base.events,
               timer=base.timer, host=host, hold=hold, restarts=restarts, peers=peers, devices=devices, users=users,
               traffic=traffic, resolver=resolver, configs=configs, slots=slots, identity=identity,

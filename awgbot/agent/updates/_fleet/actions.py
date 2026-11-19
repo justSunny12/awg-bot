@@ -12,7 +12,7 @@ from awgbot.agent.updates._ctx import Ctx
 from awgbot.agent.updates._fleet import order, plan, rollback
 from awgbot.agent.updates._fleet.common import ACTIVE_RUN, ROLLBACK_FAILED, ROLLED_BACK
 from awgbot.agent.updates._fleet.state import run, run_set
-from awgbot.agent.updates._fleet.tick import JOB, progress
+from awgbot.agent.updates._fleet.tick import kick, progress
 from awgbot.agent.updates._self import apply as own
 from awgbot.agent.updates._self import target as tg
 from awgbot.agent.updates.github.release import parse_version
@@ -57,10 +57,12 @@ def fleet_start(c: Ctx, tag: str) -> RunId:
         if refused is not None:
             raise refused
         rel = plan.release_of(c, tag)
-        if rel is not None and rel.line() != OWN_LINE:
+        # линию называют метаданные выпуска: без них (не прочитаны или не читались — своя установленная версия
+        # ниже линии) выпуск не другой линии, а не цель — это скажет выбор цели (`nothing`)
+        if rel is not None and rel.usable() and rel.line() != OWN_LINE:
             raise own.failed(LINE, line=rel.line(), own=OWN_LINE)
         rid = _begin(c, tag)
-    c.timer.wake(JOB)
+    kick(c)
     return rid
 
 
@@ -81,7 +83,7 @@ def fleet_retry(c: Ctx) -> RunId | None:
         r["state"] = ""                                  # ход закрыт — новый с того, что стоит
         run_set(c, r)
         rid = _begin(c, tgt.tag)
-    c.timer.wake(JOB)
+    kick(c)
     return rid
 
 
@@ -90,7 +92,7 @@ def fleet_gw_retry(c: Ctx, slot: int) -> None:
     why = rollback.gw_retry(c, slot)
     if why:
         raise own.failed(why)
-    c.timer.wake(JOB)
+    kick(c)
 
 
 __all__ = ["fleet_gw_retry", "fleet_retry", "fleet_start"]

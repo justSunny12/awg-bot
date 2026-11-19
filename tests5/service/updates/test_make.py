@@ -18,7 +18,7 @@ from awgbot.agent.slots.model import Channel, Link, Slot
 from awgbot.common import net4
 from awgbot.proto import release
 
-from ._make import (ASSET, META, NEWER, OTHER_LINE, REPO, VERSION, Fleet, GitHub, Gw, Marks, accept_apply,
+from ._make import (ASSET, META, NEWER, ORIGINAL, OTHER_LINE, REPO, VERSION, Fleet, GitHub, Gw, Marks, accept_apply,
                     archive_of, bare, installed_as, ports, sha_of)
 
 
@@ -83,7 +83,7 @@ def test_the_fleet_speaks_only_to_online_gateways_of_its_line():
 def test_the_marks_are_files_in_the_data_directory(tmp_path):
     m = Marks(tmp_path / "data")
     m.installed("v" + VERSION)
-    assert m.text("installed-digest").strip() == "sha256:" + sha_of(archive_of("v" + VERSION))
+    assert m.text("installed-digest").strip() == f"{VERSION} {sha_of(archive_of('v' + VERSION))}"
     mark = m.rolled(version=NEWER, prev=VERSION, minutes=3)
     assert m.json("update-rolled-back") == mark and mark["minutes"] == 3
     m.guard()
@@ -117,7 +117,7 @@ def test_the_new_version_replaces_the_own_one(monkeypatch):
     installed_as(monkeypatch, NEWER)
     assert release.VERSION == NEWER
     monkeypatch.undo()
-    assert release.VERSION == VERSION
+    assert release.VERSION == ORIGINAL
 
 
 def test_bare_drops_only_a_leading_v():

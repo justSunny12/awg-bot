@@ -18,10 +18,11 @@ from awgbot.agent.updates._fleet import tick as fleet_tick
 from awgbot.agent.updates._self import apply as own
 from awgbot.agent.updates._self import cache
 from awgbot.agent.updates._self import target as tg
-from awgbot.agent.updates.github.release import parse_version, plain
+from awgbot.agent.updates.github.release import plain
 from awgbot.agent.updates.model import (ASSET, REPO, AliveBy, Checked, FleetGw, Gate, Install, Installed, Plan,
                                         ReleaseRef, Rolled, Run, RunId, Tag, UpdatesState, Url)
 from awgbot.agent.wire.gwchan.kinds import Json, Kind, Message
+from awgbot.common import version
 from awgbot.proto import release as own_release
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Moment
@@ -48,13 +49,12 @@ class Updates:
         return tg.available(self._c)
 
     def installed(self) -> Installed:
-        from awgbot.agent.updates import _supply
         from awgbot.agent.updates.github.pick import is_release_build
         inst = cache.installed()
         got = cache.cached(self._c, strict=False)
         release = inst is not None and got is not None and is_release_build(inst, got)
         return Installed(version=plain(own_release.VERSION), digest=cache.digest(self._c), release_build=release,
-                         generation=_supply.generation(self._c.lock))
+                         generation=version.supply(self._c.lock).generation)
 
     def install(self) -> Install:
         return Install(busy=self._c.host.busy(), guard=self._c.host.guard_armed())
@@ -143,23 +143,28 @@ class Updates:
 
     # ── исполнениям портов нижних (`serves.py`) ──────────────────────────────
     def _for_join(self) -> JoinRelease | None:
-        want = plan.gw_target(self._c)
-        if want is None:
+        """Выпуск для команды подключения: версия агента шлюза в выпуске набора; набора нет (сервер не на сборке из
+        выпуска) — версия сервера, и тогда выпуска этой версии на GitHub нет — шлюз ставится только из набора
+        (`kit`). Выпуски ещё не проверялись — `None`."""
+        if plan.releases(self._c) is None:
             return None
-        return JoinRelease(version=plain(want.tag), kit=want.version == parse_version(own_release.VERSION))
+        want = plan.gw_target(self._c)
+        if want is not None:
+            return JoinRelease(version=plain(want.tag), kit=False)
+        return JoinRelease(version=plain(own_release.VERSION), kit=not plan.release(self._c))
 
     def _opened(self, slot: SlotId, version: str) -> Sequence[tuple[Kind, Mapping[str, Json]]]:
         if not self._c.fleet:
             return ()
         sends = outside.hello(self._c, int(slot), version)
-        self._c.timer.wake(fleet_tick.JOB)
+        fleet_tick.kick(self._c)
         return [("upd", body) for _slot, kind, body in sends if kind == "upd"]
 
     def _word(self, slot: SlotId, msg: Message) -> Sequence[tuple[Kind, Mapping[str, Json]]]:
         if not self._c.fleet or msg.kind != "upd_ack":
             return ()
         fleet_tick.queue(self._c, order.ack(self._c, int(slot), dict(msg.body)))
-        self._c.timer.wake(fleet_tick.JOB)
+        fleet_tick.kick(self._c)
         return ()
 
     # ── тактам и шагам старта этой сборки ────────────────────────────────────

@@ -56,7 +56,18 @@ def test_a_refused_interface_is_script_with_the_executor_outcome(w):
                                              {"why": "script", "end": "refused", "ran_why": "exit", "detail": "DUMMY"})
     e = refused(_admin, w, w.migration.prepare, None, "")
     assert (e.name, e.data["why"]) == ("failed", "script")
+    assert (e.data["end"], e.data["ran_why"], e.data["detail"]) == ("refused", "exit", "DUMMY"), \
+        "исход исполнителя потерян или затёр код отказа"
     assert w.migration.state().stage == "off"
+
+
+def test_a_host_refusal_of_the_interface_is_script_with_the_refusal_fields(w):
+    from awgbot.agent.kernel.host import HostRefusal, HostRefused
+    err = HostRefused(HostRefusal(op="iface.define", code="failed", why="exit", detail="DUMMY"))
+    w.peers.api.reset("iface_define").raises("iface_define", err)
+    e = refused(_admin, w, w.migration.prepare, None, "")
+    assert (e.data["why"], e.data["op"], e.data["code"], e.data["cause"]) == ("script", "iface.define", "failed",
+                                                                              "exit")
 
 
 def test_a_second_prepare_is_blocked_by_the_prepared_window(w):
@@ -193,6 +204,9 @@ def test_a_second_start_during_the_first_is_busy(w):
 def test_a_migration_started_by_a_kernel_change_cannot_be_started_by_hand_or_cancelled(make):
     from ._make import host_fake
     w = make(host=host_fake(applied=1, target=2))
+    st = w.migration.state()
+    assert (st.generation, st.blocked) == (None, None), "цель поколения без идущего переезда — не переезд сменой ядра"
+    w.started()
     st = w.migration.state()
     assert (st.generation, st.blocked) == (2, "generation")
     e = refused(_admin, w, w.migration.prepare, None, "")

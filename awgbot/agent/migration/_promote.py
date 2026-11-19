@@ -7,9 +7,10 @@
 `RESTART_AFTER_S` (пауза пары портом `Restarts`, затем `unit.restart`). До перезапуска отметка «ждёт
 перезапуска» держит выдачу устройств (`devices.Relocation`) и замер живости прежнего основного (`peers.Window`).
 
-Первый старт после перезапуска снимает отметку, гасит прежний основной (его роль у `peers` — интерфейс окна:
-сменой ролей он стал таким при повышении), убирает сборки ядра прежних тегов и говорит администратору, какой
-интерфейс стал основным. Любой старт процесса после завершения — и есть перезапуск: настройки перечитаны.
+Сборки модуля ядра прежних тегов убираются при повышении и только при смене поколения (как в выпуске 4.2.0). Первый
+старт после перезапуска снимает отметку, гасит прежний основной (его роль у `peers` — интерфейс окна: сменой ролей
+он стал таким при повышении) и говорит администратору, какой интерфейс стал основным. Любой старт процесса после
+завершения — и есть перезапуск: настройки перечитаны.
 """
 from __future__ import annotations
 
@@ -38,14 +39,14 @@ class Promoted:
 
 
 def promote(c: Ctx, win: Iface) -> Promoted | None:
-    """Все пары закрыты: окно — основным. Порт нового интерфейса не прочитан (отказ `peers`) — основной не
-    меняется, переезд остаётся идущим: повтор завершения повысит. `None` — не повышен."""
+    """Все пары закрыты, переезд выключен: окно — основным. Порт нового интерфейса не прочитан (отказ `peers`) —
+    основной не меняется, интерфейс окна остаётся поднятым. `None` — не повышен."""
     old = str(main(c).name)
     new = str(win.name)
     try:
         c.peers.iface_promote(IfName(new))
     except (ApiError, HostRefused) as e:
-        log.warning("переезд: %s не стал основным — переезд остаётся идущим: %s", new, e)
+        log.warning("переезд: %s не стал основным — основной интерфейс не меняется: %s", new, e)
         return None
     # DNS пользователей: адрес двойников становится адресом всех, адрес подсети прежнего — с резолвера прочь
     try:
@@ -55,10 +56,8 @@ def promote(c: Ctx, win: Iface) -> Promoted | None:
     next_gen = _generation(c)
     at = c.clock.after(RESTART_AFTER_S)
     with c.store.tx():
-        c.store.running_put(False)
         c.store.promoted_put(new)
         c.store.restart_put(new, str(at))
-    c.store.cohort_drop()
     c.timer.after(RESTART_JOB, RESTART_AFTER_S)
     log.info("переезд: основным интерфейсом станет %s — перезапуск службы в %s", new, at)
     return Promoted(iface=new, restart_at=at, generation_next=next_gen)
@@ -66,9 +65,10 @@ def promote(c: Ctx, win: Iface) -> Promoted | None:
 
 def _generation(c: Ctx) -> bool:
     """Переезд сменой ядра — применённое поколение поднимается до цели, идентификатор протокола установки — до
-    поколения поставки (он вморожен в ссылки: такими рождаются все следующие устройства); цель снимается.
-    Ответ — ядро ещё более нового поколения ждёт следующего переезда. Отказ службы хоста — строка журнала:
-    переезд к этому шагу уже состоялся."""
+    поколения поставки (он вморожен в ссылки: такими рождаются все следующие устройства); цель снимается, сборки
+    модуля ядра прежних тегов убираются (их держали, пока старый интерфейс обслуживал людей; без смены поколения
+    убирать нечего). Ответ — ядро ещё более нового поколения ждёт следующего переезда. Отказ службы хоста — строка
+    журнала: переезд к этому шагу уже состоялся."""
     s = _state.supply(c)
     try:
         g = c.host.awg_gen()
@@ -85,7 +85,18 @@ def _generation(c: Ctx) -> bool:
     except (ApiError, HostRefused) as e:
         log.warning("переезд: поколение AmneziaWG в файле хоста не записано: %s", e)
         return False
+    if target is not None:
+        _prune(c)
     return bool(s.generation) and int(s.generation) > applied
+
+
+def _prune(c: Ctx) -> None:
+    try:
+        ran = c.host.awg_prune()
+        if ran.end != "ok":
+            log.warning("переезд: сборки ядра прежних тегов не убраны (%s): %s", ran.why or ran.end, ran.text)
+    except HostRefused as e:
+        log.warning("переезд: уборка сборок ядра не запущена: %s", e)
 
 
 def restart_tick(c: Ctx) -> None:
@@ -102,8 +113,8 @@ def restart_tick(c: Ctx) -> None:
 
 
 def after_restart(c: Ctx) -> None:
-    """Шаг старта: перезапуск после завершения состоялся — отметка прочь, прежний основной гаснет, сборки ядра
-    прежних тегов убираются, администратору — какой интерфейс стал основным."""
+    """Шаг старта: перезапуск после завершения состоялся — отметка прочь, прежний основной гаснет,
+    администратору — какой интерфейс стал основным."""
     iface = c.store.restart()
     if not iface:
         return
@@ -113,12 +124,6 @@ def after_restart(c: Ctx) -> None:
                 c.peers.iface_retire(one.name)
             except (ApiError, HostRefused) as e:
                 log.warning("переезд: прежний интерфейс %s не погашен: %s", one.name, e)
-    try:
-        ran = c.host.awg_prune()
-        if ran.end != "ok":
-            log.warning("переезд: сборки ядра прежних тегов не убраны (%s): %s", ran.why or ran.end, ran.text)
-    except HostRefused as e:
-        log.warning("переезд: уборка сборок ядра не запущена: %s", e)
     fields: dict[str, object] = {"interface": iface}
     try:
         users = c.resolver.users()

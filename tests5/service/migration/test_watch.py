@@ -53,7 +53,7 @@ def test_a_first_handshake_of_the_twin_moves_the_device_and_tells_its_owner_once
         "«переехало» сказано не тому, у кого конфиг"
     w.tick("migration.watch")
     assert len(w.mig_events.of("evt_migration_device_moved")) == 1
-    assert w.migration.moved_devices() == [d]
+    assert w.migration.moved_devices() == [w.twin(d)], "переехавшие — номерами двойников (как в 4.2.0)"
 
 
 def test_a_handed_device_is_told_to_its_holder(w):

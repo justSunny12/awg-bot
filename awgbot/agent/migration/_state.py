@@ -17,12 +17,12 @@ import secrets
 from typing import Final
 
 from awgbot.agent.kernel.host import HostRefused
-from awgbot.agent.migration import _supply
 from awgbot.agent.migration._ctx import Ctx
 from awgbot.agent.migration._view import IF_CANDIDATES, failed, hold, main, prefix_of, window
 from awgbot.agent.migration.model import (BLOCKED, NO_NAME, PORT, SCRIPT, SUBNET, Blocked, Generation, MigrationState,
                                           Prepared, PreparePreview, Stage)
 from awgbot.agent.peers.model import Head
+from awgbot.common import version
 from awgbot.core.host.model import AwgGen
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import IfName, Moment, Port
@@ -35,8 +35,8 @@ PORT_RANGE: Final = (30000, 60999)                      # случайный в�
 
 # ── поколение ────────────────────────────────────────────────────────────────
 
-def supply(c: Ctx) -> _supply.Supply:
-    return _supply.read(c.lock)
+def supply(c: Ctx) -> version.Supply:
+    return version.supply(c.lock)
 
 
 def generation(c: Ctx) -> Generation:

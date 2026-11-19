@@ -17,7 +17,6 @@ import logging
 from datetime import datetime, timezone
 from typing import Optional
 
-from awgbot.agent.updates import _supply
 from awgbot.agent.updates import store as st
 from awgbot.agent.updates._ctx import Ctx
 from awgbot.agent.updates._fleet import plan as fleet_plan
@@ -26,6 +25,7 @@ from awgbot.agent.updates.github import listing, pick
 from awgbot.agent.updates.github.release import Release, UpdateError, parse_version, plain
 from awgbot.agent.updates.model import (ASSET, GENERATION, META_ASSET, REPO, Blocked, Checked, Gate, Skipped, Target,
                                         UpdatesState)
+from awgbot.common import version
 from awgbot.proto import events as ev
 from awgbot.proto.release import LINE, VERSION
 
@@ -60,8 +60,9 @@ def choose(c: Ctx, inst: tuple[int, ...], releases: list[Release]) -> Release | 
 
 
 def scan(c: Ctx) -> tuple[Release | None, bool]:
-    """Проверка на GitHub: (цель, GitHub не ответил). Своя сборка не из выпуска — целей нет, сохранённое не
-    трогается."""
+    """Проверка на GitHub: (цель, GitHub не ответил). Своя сборка не из выпуска — целей нет и найденная цель не
+    трогается, но список сохраняется: по нему, без сети, `gate` называет ступень по команде сервера `not_release`
+    (без списка сверять было бы не с чем, и сборка не из выпуска ступень бы приняла)."""
     inst = cache.installed()
     if inst is None:
         return None, False
@@ -72,6 +73,8 @@ def scan(c: Ctx) -> tuple[Release | None, bool]:
         log.warning("обновления: GitHub не ответил: %s", e)
         return None, True
     if not pick.is_release_build(inst, got):
+        with c.mem.lock:
+            cache.save(c, got, meta)
         return None, False
     with c.mem.lock:
         cache.save(c, got, meta)
@@ -83,6 +86,9 @@ def scan(c: Ctx) -> tuple[Release | None, bool]:
 
 
 def check(c: Ctx) -> Checked:
+    """Проверка кнопкой — тоже поход на GitHub: отметка похода (`UpdatesState.checked`, «не чаще интервала» у
+    стартовой проверки) ставится так же, как у такта."""
+    cache.check_note(c)
     found, failed = scan(c)
     return Checked(target=None if found is None else Target(tag=found.tag, body=found.body), failed=failed)
 
@@ -138,6 +144,11 @@ def gate(c: Ctx, tag: str) -> Gate | None:
     want = parse_version(tag)
     if inst is not None and want is not None and want < inst:
         return Gate(why="older", need=VERSION)
+    # своя сборка не из выпуска — раньше прочих сверок (как ступень шлюза 4.2.0): у такой сборки метаданных выпусков
+    # нет, и сверка линии назвала бы не ту причину; судит список этой же версии (прежней — ещё не знает новой)
+    own = cache.cached(c)
+    if inst is not None and own is not None and not pick.is_release_build(inst, own):
+        return Gate(why="not_release")
     rel = cache.release_of(c, tag)
     if rel is None or inst is None:
         return None                                    # выпуска нет в сохранённом списке — сверять не с чем
@@ -148,13 +159,11 @@ def gate(c: Ctx, tag: str) -> Gate | None:
         return Gate(why="requires", need=".".join(str(x) for x in req))
     gen = rel.awg_generation()
     if c.role == "gateway":
-        have = _supply.generation(c.lock)
+        have = version.supply(c.lock).generation
         if gen and have and gen != have:
             return Gate(why="generation", need=str(have))
     elif blocked_by(c, rel.tag, gen) is not None:
         return Gate(why="generation", need=str(ceiling(c)))
-    if not pick.is_release_build(inst, cache.cached(c, strict=False) or []):
-        return Gate(why="not_release")
     return None
 
 

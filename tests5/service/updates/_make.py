@@ -1,27 +1,29 @@
 """Как тесты поднимают модуль `updates` — все догадки о том, чего договор не называет, в одном месте.
 
-Что взято из договора (`service.md` §6, `updates/api.py`, `updates/model.py`):
-- сборка роли сервера (§1.4): `build(base, *, host, net, hold, restarts, slots, routing, migration, health)`;
-  `hold`, `restarts` — места своих портов `Hold`, `Restarts` (`Bind`); сторона хоста — `updates/_host/core.py::Core`
-  над клиентом службы хоста (`update.apply/state/alive/commit/revert/revert_ready/prev_sweep`, `unit.restart`);
-  сеть наружу — `updates/_net.py::GitHub()` (IPv4, соединение 5 с, запрос 10 с, повтор соединения);
+Что взято из договора (`service.md` §6, `updates/api.py`, `updates/model.py`, докстрока `updates/build.py`):
+- сборка сервера: `build(base, *, host, net, hold, restarts, slots, routing, migration, telegram, health, lock)`;
+  шлюза — без `slots`, `routing`, `migration`; `hold`, `restarts` — места своих портов `Hold`, `Restarts` (`Bind`);
+  сторона хоста — `updates/_host/core.py::Core(host, data_dir=<каталог меток>)` над клиентом службы хоста
+  (`update.apply/state/alive/commit/revert/revert_ready/prev_sweep`, `unit.restart`); сеть наружу —
+  `updates/_net.py::GitHub()` (IPv4, соединение 5 с, запрос 10 с, повтор соединения); `slots` — `list`, `get`,
+  `channel`, `rekey_state`, `joins`, `say`; `routing` — `active`; `telegram` — `adapter` (шаг `updates.alive_self`);
 - исполнения портов нижних (`updates/serves.py`): `Releases(updates_api)` — порт `slots.Releases`, `Rider(updates_api)`
   — порт `slots.Rider` семейства `upd`; ролям без пары — `NoHold()`, `NoRestarts()`;
 - такты `updates.check`, `updates.check_start`, `updates.fleet`, `updates.prev_sweep`; шаги старта `updates.on_start`
   (`after_listen=False`) и `updates.alive_self` (`after_listen=True`, только сервер); действия «после доставки»
   `updates.rolled_told`, `updates.result_shown`; отметка «один раз» `updates.notified`;
 - слова канала семейства `upd` — словарь `agent/wire/gwchan/kinds.py` (`upd`, `upd_commit`, `upd_revert`, `upd_ack`);
-- метки установщика — файлы каталога данных агента: `installed-digest`, `update-guard`, `update-ok`,
-  `update-running`, `update-rolled-back`, `update-first-failed`, `update-aborted` (`installer.md`).
+  `slots.say` — подставным `fake` (операция в своём процессе с деревом JSON сверяется обвязкой по частям);
+- метки установщика — файлы каталога данных агента (формы 4.2.0): `installed-digest` — «<версия> <sha256>»;
+  `update-guard` — взведён, пока файл есть (снимает служба хоста по отметке жизни — стенд снимает сам);
+  `update-ok` — «<версия> <момент>»; `update-rolled-back` — JSON `{version, prev, at, minutes}` (+ `told`, `taken`);
+  `update-first-failed` — файл есть; `update-aborted` — JSON `{variant, at}`.
 
 Подставной GitHub лежит рядом, в `_github.py` (его форма — в догадках ниже).
 
 Догадки (на стыке правятся только этот файл и `_github.py`):
-- аргумент `telegram=` (договор `channels.telegram`) у сборки сервера: шаг `updates.alive_self` по §6.9 читает
-  `channels.telegram.adapter().on`, а перечень аргументов §1.4 его не называет — вопрос в отчёте;
-- сборка шлюза — те же аргументы без `slots`, `routing`, `migration`, `telegram` (их в сборке шлюза нет:
-  `GATEWAY_ORDER` ставит `updates` сразу за `health`);
-- сторона хоста — `Core(host, data=<каталог меток>)`: каталог данных агента, где лежат метки установщика;
+- установленный выпуск стенда — внутри своей линии (`VERSION` — первый хотфикс-патч линии `LINE`): отметка версии
+  дерева в ветках выпуска ниже своей линии, и с ней своя версия выпадала бы из своей же линии; `OLDER` — сама линия;
 - сеть — настоящая `_net.GitHub()`, а соединение — подменённый `awgbot.common.net4.urlopen` (опенер «только IPv4»,
   которым ходил и прежний модуль): тест видит адрес, заголовок `Accept` и срок каждого запроса; сеть «лежит» —
   HTTP 503 (ответ HTTP не повторяется, пауз повтора тест не ждёт);
@@ -29,14 +31,13 @@
   `prerelease`, `body`, ассеты с `name`, `url`, `browser_download_url`, `digest` = «sha256:<hex>»); архив
   `updates.asset_name`, подпись — ассет `<архив>.sig`, описание выпуска — `updates.meta_asset_name` (схема 1:
   `version`, `awg_gen`, `compat_floor`, `roles.main/gw.requires`);
-- формы меток (без изменений от 4.2.0): `installed-digest` — «sha256:<hex>»; `update-guard` — строки «КЛЮЧ=значение»
-  (взведён — файл есть); `update-ok` — «<версия> <момент>»; `update-rolled-back` — JSON `{version, prev, at, minutes}`
-  (+ `told` — сказал бот, + `taken`); `update-first-failed` — файл есть; `update-aborted` — JSON `{variant, at}`;
 - «перезапуск агента» — новая сборка над той же базой и тем же каталогом меток; «встал новый выпуск» — подмена
-  `awgbot.proto.release.VERSION` и одноимённых имён, взятых модулями пакета `awgbot.agent.updates` при импорте.
+  `awgbot.proto.release.VERSION` и одноимённых имён, взятых модулями пакета `awgbot.agent.updates` при импорте;
+- второй стенд в одном тесте (`make` второй раз) — в своём подкаталоге: база стенда — файл каталога.
 """
 from __future__ import annotations
 
+import importlib
 import json
 import os
 import sys
@@ -68,8 +69,12 @@ from tests5.kit.stand import Bind
 
 from ._github import Asked, GitHub, archive_of, sha_of
 
-VERSION = release.VERSION
+ORIGINAL = release.VERSION                       # отметка дерева: в ветках выпуска она ниже своей линии
 LINE = release.LINE
+# Установленный выпуск стенда — внутри своей линии (как у любой поставки: инструмент выпуска не выпустит версию ниже её
+# `compat_floor`). Отметка дерева ветки ниже своей линии, и с ней «своя версия» выпадала бы из своей же линии —
+# стенд ставит выпуск линии (`installed_as` в `updates_stand`).
+VERSION = LINE.rsplit(".", 1)[0] + "." + str(int(LINE.rsplit(".", 1)[1]) + 1)   # «5.0.1» при линии «5.0.0»
 REPO = str(updates_model.REPO.default)
 ASSET = str(updates_model.ASSET.default)
 META = str(updates_model.META_ASSET.default)
@@ -84,7 +89,7 @@ def _bump(version: str, *, patch: int = 0, minor: int = 0) -> str:
 
 NEWER = _bump(VERSION, patch=1)                  # следующий выпуск своей линии
 NEWEST = _bump(VERSION, patch=2)
-OLDER = _bump(VERSION, minor=-1)                 # выпуск старше установленного
+OLDER = LINE                                     # выпуск своей линии старше установленного
 OTHER_LINE = "9.0.0"                             # выпуск и линия, которых у этой поставки нет
 
 
@@ -125,8 +130,9 @@ class Marks:
         (self.root / name).unlink(missing_ok=True)
 
     def installed(self, tag: str) -> None:
-        """Сервер на сборке из выпуска `tag`: digest его архива в метке установщика."""
-        self.put("installed-digest", "sha256:" + sha_of(archive_of(tag)) + "\n")
+        """Сервер на сборке из выпуска `tag`: digest его архива в метке установщика — «<версия> <sha256>» (форма
+        4.2.0: `install/awg-bot-install.sh`)."""
+        self.put("installed-digest", f"{bare(tag)} {sha_of(archive_of(tag))}\n")
 
     def guard(self, version: str = NEWER) -> None:
         self.put("update-guard", f"VERSION={version}\n")
@@ -169,7 +175,8 @@ class Fleet:
         self.slots.answer_with("joins", lambda: [] if not self.joining else [self._join()])
         self.slots.answer_with("link", lambda slot: self._link(slot))
         self.slots.answer_with("rekey_slots", lambda: sorted(self.rekeying))
-        self.slots = _Say(self.slots, self._say)
+        self.slots.answer_with("rekey_state", lambda slot: self._link(slot).rekey)
+        self.slots.answer_with("say", self._say)
         self.routing = fake(routing_api.Api, "routing.Api")
         self.routing.answer_with("active", lambda: Active(slot=self.active, spare=False, switched_at=None, hold=None))
 
@@ -220,19 +227,6 @@ class Fleet:
         return [s for s, _ in self.words("upd")]
 
 
-class _Say:
-    """Подставной `slots` с исполнением `say` мимо кодека: подпись `say(body: Mapping[str, Json])` кодек провода не
-    принимает (операция `@internal`, по проводу не ходит), а `fake` сверяет каждый вызов кодеком — прочее идёт к
-    `fake` как есть."""
-
-    def __init__(self, fake_slots: Any, say: Any) -> None:
-        self._fake = fake_slots
-        self.say = say
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._fake, name)
-
-
 # ── стенд ────────────────────────────────────────────────────────────────────
 
 @dataclass
@@ -271,7 +265,7 @@ def ports(tmp_path: Path) -> Ports:
 def side(p: Ports) -> Any:
     """Догадка: сторона хоста над подставной службой хоста и каталогом меток."""
     from awgbot.agent.updates._host import core as updates_host
-    return updates_host.Core(p.host, data=p.marks.root)
+    return updates_host.Core(p.host, data_dir=p.marks.root)
 
 
 def net() -> Any:
@@ -293,6 +287,7 @@ def updates_stand(tmp_path: Path, monkeypatch: Any, *, role: str = "server", p: 
     """Модуль своей сборкой; сеть GitHub подменена на `p.gh`."""
     from awgbot.agent.updates import build as updates_build
     p = p or ports(tmp_path)
+    installed_as(monkeypatch, VERSION)
     monkeypatch.setattr(net4, "urlopen", p.gh.urlopen)
     st = stand(updates_build.build, "updates", tmp_path, role=role, settings=settings, clock=clock,  # type: ignore[arg-type]
                **_deps(p, role))
@@ -312,9 +307,11 @@ def restart(st: Stand, p: Ports) -> Stand:
 
 def installed_as(monkeypatch: Any, version: str) -> None:
     """Встал выпуск `version`: своя версия поставки — новая (и у модулей пакета, взявших её при импорте)."""
+    importlib.import_module("awgbot.agent.updates.build")   # модули пакета берут версию при импорте — все загружены
+    cur = release.VERSION
     monkeypatch.setattr(release, "VERSION", version)
     for name, mod in list(sys.modules.items()):
-        if name.startswith("awgbot.agent.updates") and getattr(mod, "VERSION", None) == VERSION:
+        if name.startswith("awgbot.agent.updates") and getattr(mod, "VERSION", None) == cur:
             monkeypatch.setattr(mod, "VERSION", version)
 
 
@@ -398,7 +395,7 @@ def code(e: Any) -> tuple[str, object]:
 
 _ = (Bind,)
 
-__all__ = ["ASSET", "Applied", "bare", "Asked", "Fleet", "GitHub", "Gw", "LINE", "META", "Marks", "NEWER", "NEWEST", "OLDER",
+__all__ = ["ORIGINAL", "ASSET", "Applied", "bare", "Asked", "Fleet", "GitHub", "Gw", "LINE", "META", "Marks", "NEWER", "NEWEST", "OLDER",
            "OTHER_LINE", "Ports", "REPO", "VERSION", "accept_apply", "ack", "archive_of", "code", "installed_as", "job",
            "moment", "ports", "releases_port", "restart", "rider", "row", "sha_of", "side", "step", "upd_ack",
            "updates_stand"]

@@ -7,10 +7,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Annotated, Protocol
+from typing import Annotated, Mapping, Protocol
 
 import pytest
 
+from awgbot.agent.access.model import ADMINS, internal, rule
+from awgbot.agent.wire.gwchan.kinds import Json
+from awgbot.proto.codec import SchemaError
 from awgbot.proto.errors import ApiError
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Max, Min, Port
@@ -200,3 +203,40 @@ def test_a_call_port_by_a_protocol_checks_the_signature_and_records_by_it():
 def test_a_protocol_without_call_is_not_a_call_port():
     with pytest.raises(TypeError):
         fake_call(Plain)
+
+
+# ── операция в своём процессе с деревом JSON ─────────────────────────────────
+
+class Words(Protocol):
+    @act
+    @internal
+    def say(self, slot: Annotated[int, Min(1)], body: Mapping[str, Json]) -> bool:
+        """Слово каналу: тело — дерево JSON (кодек провода его не передаёт)."""
+
+    @act
+    @rule(ADMINS)
+    def post(self, body: Mapping[str, Json]) -> bool:
+        """То же на проводе: такой подписи у операции с адресатами быть не может."""
+
+
+def test_an_in_process_operation_with_a_json_tree_is_checked_by_parts():
+    """Дерево JSON сверяется формой, прочие аргументы и ответ — кодеком: стенду не нужна обёртка мимо кодека."""
+    w = fake(Words)
+    w.answer("say", True)
+    assert w.say(1, {"id": "a1", "n": [1, None, {"ok": True}]}) is True
+    assert w.calls_of("say") == [{"slot": 1, "body": {"id": "a1", "n": [1, None, {"ok": True}]}}]
+    with pytest.raises(AssertionError, match="не дерево JSON"):
+        w.say(1, {"x": 1.5})
+    with pytest.raises(AssertionError, match="не дерево JSON"):
+        w.say(1, {"x": object()})
+    with pytest.raises(AssertionError, match="не по договору"):
+        w.say(0, {"id": "a1"})
+    with pytest.raises(AssertionError, match="не по договору"):
+        w.answer("say", "yes")
+
+
+def test_a_json_tree_on_the_wire_is_still_a_schema_error():
+    """Операция с адресатами ходит по проводу: подпись, которой кодек не передаёт, — ошибка описания, как прежде."""
+    w = fake(Words)
+    with pytest.raises(SchemaError):
+        w.answer("post", True)

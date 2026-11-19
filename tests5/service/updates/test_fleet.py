@@ -169,6 +169,7 @@ def test_reserves_go_first_the_active_last_then_the_server(make):
 
 def test_a_gateway_of_another_line_and_an_offline_one_are_not_participants(make):
     u = _fleet(make, Gw(1), Gw(4, usable=False), Gw(5, online=False))
+    u.api.check()                                        # «из выпуска» судит сохранённый список (как в 4.2.0)
     by = {g.slot: g for g in u.api.gateways()}
     assert (by[1].participant, by[4].participant, by[5].participant) == (True, False, False)
     _start(u)
@@ -221,8 +222,8 @@ def test_a_gateway_failure_rolls_the_fleet_back_from_the_end(make):
     assert run.state == "rolled_back" and run.failed_slot == s3
     assert (run.reason.why, run.reason.code) == ("gateway", "install")
     final = u.st.events.of("evt_softwareUpdate_fleet_progress")[-1]
-    assert (final.variant, final.fields["reason"], final.fields["code"], final.fields["slot"]["id"]) == \
-        ("rolled_back", "gateway", "install", s3)
+    # какой шлюз сорвал ход, итог называет чтением хода (`Run.failed_slot` выше); поле `slot?` события — шаг в пути
+    assert (final.variant, final.fields["reason"], final.fields["code"]) == ("rolled_back", "gateway", "install")
     assert "update.apply" not in u.p.host.ops(), "сервер обновлён после отказа шлюза"
 
 
@@ -316,6 +317,7 @@ def test_the_run_is_done_after_the_new_server_confirms_its_life(make):
     u.restart()
     u.st.start()
     u.api.alive("telegram")
+    u.p.marks.drop("update-guard")                       # сторож снят службой хоста по отметке жизни
     u.st.tick("updates.fleet")
     assert [s for s, _ in u.p.fleet.words("upd_commit")] == [s1], "шлюзу не сказано зафиксировать набор"
     assert "update.commit" in u.p.host.ops()
@@ -363,16 +365,52 @@ def _behind(make):
     return u
 
 
-def test_a_gateway_behind_the_fleet_release_catches_up_and_is_told_once(make):
+def test_a_gateway_behind_a_server_updated_by_hand_follows_it_up_and_is_told_once(make):
+    """Хода не было, сервер новее шлюза (обновлён сам) — следование, как в 4.2.0: на проводе — команда вне хода
+    (`catchup`), итог — `evt_gateway_followed` вариантом `up`."""
     u = _behind(make)
     u.st.tick("updates.fleet")
     sent = u.p.fleet.words("upd")
     assert len(sent) == 1 and sent[0][1]["why"] == "catchup" and bare(sent[0][1]["target"]) == VERSION
-    assert sent[0][1]["hold"] is False, "догон держит прежнее, как шаг хода"
+    assert sent[0][1]["hold"] is False, "следование держит прежнее, как шаг хода"
     upd_ack(u.st, 1, sent[0][1], "done", version=VERSION)
     u.st.tick("updates.fleet")
+    told = u.st.events.of("evt_gateway_followed")
+    assert [(e.variant, e.fields["slot"]["id"], e.fields["version"]) for e in told] == [("up", 1, VERSION)]
+    assert u.st.events.of("evt_gateway_caught_up") == []
+    u.st.tick("updates.fleet")
+    assert len(u.st.events.of("evt_gateway_followed")) == 1, "«шлюз последовал» сказано дважды"
+
+
+def test_a_gateway_that_missed_the_run_catches_up_and_is_told_once(make):
+    """Шлюз был не на связи весь ход (не участник), ход зафиксирован — вернувшись, он догоняет выпуск хода."""
+    u = _fleet(make, Gw(1), Gw(2))
+    u.p.fleet.gws[2].online = False
+    _start(u)
+    s1, c1 = _step(u)
+    _done(u, s1, c1)
+    accept_apply(u.p)
+    u.st.tick("updates.fleet")                           # шаг сервера
+    installed_as(u.monkeypatch, NEWER)
+    u.p.marks.guard(NEWER)
+    u.p.host.answer("update.alive", None)
+    u.p.host.answer("update.commit", None)
+    u.restart()
+    u.st.start()
+    u.api.alive("telegram")
+    u.p.marks.drop("update-guard")                       # сторож снят службой хоста по отметке жизни
+    u.st.tick("updates.fleet")
+    assert u.api.run().state == "done"
+    n = len(u.p.fleet.words("upd"))
+    u.p.fleet.gws[2].online = True
+    rider(u.st).opened(2, VERSION)                       # шлюз вышел на связь прежней версией
+    u.st.tick("updates.fleet")
+    sent = u.p.fleet.words("upd")[n:]
+    assert [(s, b["why"], bare(b["target"])) for s, b in sent] == [(2, "catchup", NEWER)], "пропустивший ход не догнан"
+    upd_ack(u.st, 2, sent[0][1], "done", version=NEWER)
+    u.st.tick("updates.fleet")
     told = u.st.events.of("evt_gateway_caught_up")
-    assert [(e.fields["slot"]["id"], e.fields["version"]) for e in told] == [(1, VERSION)]
+    assert [(e.fields["slot"]["id"], e.fields["version"]) for e in told] == [(2, NEWER)]
     u.st.tick("updates.fleet")
     assert len(u.st.events.of("evt_gateway_caught_up")) == 1, "«шлюз догнал» сказано дважды"
 
@@ -456,5 +494,7 @@ def test_a_release_not_for_gateways_has_no_gateway_target(make):
     u.p.gh.add(VERSION)
     u.p.gh.add(NEWER, gw_requires=None)
     u.api.check()
-    assert u.api.gw_target("v" + NEWER) is None
+    # версия агента шлюза в выпуске — новейший выпуск для шлюзов не выше него (как в 4.2.0): выпуск только для
+    # сервера оставляет шлюзам прежнюю, и шлюзов он не меняет
+    assert bare(u.api.gw_target("v" + NEWER) or "") == VERSION
     assert u.api.plan("v" + NEWER).gw_changes is False

@@ -6,10 +6,16 @@
 модуль только зовёт, — подставные по своим `Api`: `peers` (интерфейс окна, повышение, снятие), `traffic`
 (рукопожатия, слияние счётчиков), `resolver` (резолвер окна), `slots` (устройство слота), `health` (модуль ядра).
 
-Что взято из договора (`service.md` §8, `migration/api.py`, `migration/model.py`):
-- сборка (§1.4): `build(base, *, host, hold, restarts, peers, devices, users, traffic, resolver, slots, health,
-  identity)`; `hold`, `restarts` — места своих портов (`Bind`); сторона хоста — `migration/_host/core.py::Core` над
-  клиентом службы хоста (`host.awg_gen`, `host.awg_gen_put`, `host.awg_prune`, `unit.restart`);
+Что взято из договора (`service.md` §8, `migration/api.py`, `migration/model.py`, докстрока `migration/build.py`):
+- сборка: `build(base, *, host, hold, restarts, peers, devices, users, traffic, resolver, configs, slots, identity,
+  health, lock)`; `hold`, `restarts` — места своих портов (`Bind`); `configs` — `protocol_put` (финал переезда сменой
+  ядра); `lock` — манифест поставки (`AWG_GENERATION`, `AWG_PROTOCOL_ID`; стенд кладёт его в каталог теста по
+  `supply=`, `None` — манифеста нет); сторона хоста — `migration/_host/core.py::Core` над клиентом службы хоста
+  (`host.awg_gen`, `host.awg_gen_put`, `host.awg_prune`, `unit.restart`; `HostGen` — файл поколения: читается то,
+  что записано);
+- `peers` — `ifaces`, `heads` (конфиги каталога AWG: занятые порты и подсети), `params`, `iface_define`,
+  `iface_promote`, `iface_retire`; `traffic` — `handshakes`; `resolver` — `moving_start`, `moving_promote`,
+  `moving_cancel`, `users`;
 - исполнения портов нижних (`migration/serves.py`): `Relocation(migration_api)` — порт `devices.Relocation`,
   `Window(migration_api)` — порт `peers.Window`, `Generation(migration_api)` — порт `configs.Generation`;
 - такты `migration.watch` (`Every(WATCH_S)`, сдвиг 30 %, `wake=("traffic",)`, `wake_counters`, `acts="decision"`) и
@@ -24,19 +30,24 @@
   после `iface_promote` роли меняются местами, после `iface_retire` интерфейса окна нет;
 - рукопожатие двойника — `traffic.handshakes` с моментом у записи; «счётчики закоммичены» — коммит владельца
   `traffic` вида «счётчики» (`st.counters()`);
-- «перезапуск агента» — новая сборка модуля над той же базой, той же службой хоста и теми же соседями.
+- «перезапуск агента» — новая сборка модуля над той же базой, той же службой хоста и теми же соседями;
+- в окне `devices.add` отвечает видимой записью пары — двойником (исходная — `twin_of is None` в `devices.pair`);
+- состав переезда — живые устройства (рукопожатие старой записи за две недели, правило 4.2.0): `w.dev` по умолчанию
+  ставит рукопожатие только что заведённому устройству.
 """
 from __future__ import annotations
 
 from pathlib import Path
 from typing import Any
 
+from awgbot.agent.configs import api as configs_api
 from awgbot.agent.health import api as health_api
 from awgbot.agent.kernel.db import COUNTERS, DATA, Commit
 from awgbot.agent.migration import api as migration_api
 from awgbot.agent.peers import api as peers_api
-from awgbot.agent.peers.model import Defined, Iface
+from awgbot.agent.peers.model import Defined, Head, Iface
 from awgbot.agent.resolver import api as resolver_api
+from awgbot.agent.resolver.model import Users
 from awgbot.agent.slots import api as slots_api
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.traffic.model import Handshake
@@ -87,6 +98,7 @@ class Peers:
         self.api.answer_with("iface_define", self._define)
         self.api.answer_with("iface_promote", self._promote)
         self.api.answer_with("iface_retire", self._retire)
+        self.api.answer_with("heads", self._heads)
         self.api.answer_with("show", lambda iface: [])
         self.api.answer_with("occupied", lambda iface: sorted(self.wires.peers.get(iface, {}).values()))
 
@@ -100,6 +112,11 @@ class Peers:
         if self.window is not None:
             out.append(self._iface(self.window, "moving"))
         return out
+
+    def _heads(self) -> list[Head]:
+        """Конфиги каталога AWG — интерфейсы сервера (линков слотов и пары на стенде нет)."""
+        return [Head(name=i.name, port=i.port, table_off=False, joining=False,  # type: ignore[arg-type]
+                     addrs=(f"{PREFIX.get(i.name, '203.0.113')}.1/24",)) for i in self._ifaces()]
 
     def _define(self, iface: str, subnet_prefix: str, port: Any) -> Defined:
         self.window = iface
@@ -139,6 +156,9 @@ def resolver_fake() -> Any:
     r.answer("moving_start", DNS)
     r.answer("moving_cancel", None)
     r.answer("moving_promote", DNS)
+    # после повышения DNS пользователей — свой резолвер (адрес двойников): его называет «интерфейс стал основным»
+    r.answer("users", Users(dns1=DNS, dns2=None, own=DNS, mode="private", decision="none", installed=True,
+                            listen=[DNS], active=True))
     return r
 
 
@@ -151,10 +171,25 @@ def slots_fake() -> Any:
     return s
 
 
-def host_fake(applied: int = 1, target: int | None = None) -> FakeHost:
-    host = FakeHost()
-    host.answer("host.awg_gen", AwgGen(applied=applied, target=target, module_built=""))  # type: ignore[arg-type]
-    host.answer("host.awg_gen_put", True)
+class HostGen(FakeHost):
+    """Служба хоста с файлом поколения AmneziaWG: `host.awg_gen` читает то, что записал `host.awg_gen_put`
+    (`gen` — поколение основного интерфейса и цель переезда)."""
+
+    def __init__(self, applied: int, target: int | None) -> None:
+        super().__init__()
+        self.gen: dict[str, int | None] = {"applied": applied, "target": target}
+        self.answer_with("host.awg_gen", lambda: AwgGen(applied=self.gen["applied"], target=self.gen["target"],  # type: ignore[arg-type]
+                                                        module_built=""))
+        self.answer_with("host.awg_gen_put", self._put)
+
+    def _put(self, applied: int, target: int | None) -> bool:
+        same = (self.gen["applied"], self.gen["target"]) == (applied, target)
+        self.gen.update(applied=applied, target=target)
+        return not same
+
+
+def host_fake(applied: int = 1, target: int | None = None) -> HostGen:
+    host = HostGen(applied, target)
     host.answer("host.awg_prune", Ran(end="ok", how="nothing"))
     host.answer("unit.restart", None)
     return host
@@ -167,13 +202,21 @@ class Mig(People):
     `w.hold`, `w.restarts` — соседи и служба хоста; `w.wires` — пиры конфигов (порт `Peering` у `devices`)."""
 
     def __init__(self, tmp_path: str | Path, *, host: FakeHost | None = None,
-                 settings: dict[str, object] | None = None) -> None:
+                 settings: dict[str, object] | None = None, supply: tuple[int, str] | None = None) -> None:
+        # манифест поставки (`build.py`, аргумент `lock`): поколение AmneziaWG и идентификатор протокола; `None` —
+        # манифеста у сборки нет (поколением поставка не управляет)
+        self.lock: Path | None = None
+        if supply is not None:
+            self.lock = Path(tmp_path) / "awg.lock"
+            self.lock.write_text(f"AWG_GENERATION={supply[0]}\nAWG_PROTOCOL_ID={supply[1]}\n")
         self.reloc = Relocation()
         self.wires = Wires()
         self.peers = Peers(self.wires)
         self.traffic = Traffic()
         self.resolver = resolver_fake()
         self.slots = slots_fake()
+        self.configs = fake(configs_api.Api, "configs.Api")
+        self.configs.answer("protocol_put", True)
         self.health = fake(health_api.Api, "health.Api")
         self.health.answer("awg_module", AwgModule(version="1.0.0", srcversion="DUMMY"))
         self.host = host or host_fake()
@@ -236,10 +279,15 @@ class Mig(People):
         chat = self.identity.get(part).chat if part is not None else None
         return int(chat.subject) if chat is not None else None
 
-    def dev(self, profile: Any, name: str = "Phone") -> Any:
-        """Устройство, заведённое владельцем профиля из чата."""
+    def dev(self, profile: Any, name: str = "Phone", *, live: bool = True) -> Any:
+        """Устройство, заведённое владельцем профиля из чата. `live` — оно выходило на связь только что
+        (рукопожатие старой записи): состав переезда — живые устройства, выходившие на связь за две недели
+        (правило 4.2.0), молчащие двойника получают, но в готовность не входят."""
         with self.as_(self.tg_of(profile)):
-            return self.devices.add(profile, name).id
+            got = self.devices.add(profile, name).id
+        if live:
+            self.traffic.online(got)
+        return got
 
     def twin(self, device: Any) -> Any:
         """Двойник записи (`None` — пары нет): вторая запись пары, помеченная двойником."""
@@ -267,7 +315,8 @@ def build_migration(w: Mig) -> Any:
     restarts.put(w.restarts)
     return migration_build.build(w.base("migration"), host=migration_host.Core(w.host), hold=hold, restarts=restarts,
                                  peers=w.peers.api, devices=w.devices, users=w.users, traffic=w.traffic.api,
-                                 resolver=w.resolver, slots=w.slots, health=w.health, identity=w.identity)
+                                 resolver=w.resolver, configs=w.configs, slots=w.slots, health=w.health,
+                                 identity=w.identity, lock=w.lock)
 
 
 def migration_serves(name: str, api: Any) -> Any:

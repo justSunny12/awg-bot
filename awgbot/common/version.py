@@ -1,14 +1,65 @@
-"""version.py — номер версии поставки для частей.
+"""version.py — что несёт поставка: номер версии и манифест AmneziaWG.
 
 Единственный вход к корневому `awgbot/__version__.py`: его построчно читают
 скрипты выпуска, поэтому он остаётся в корне пакета, а части берут номер
 отсюда.
+
+Манифест `install/awg.lock` рядом с кодом — файл поставки `КЛЮЧ=значение` (его
+читает и установщик). Поколение — класс совместимости протокола: версия ядра
+прибита к поставке, и пока поколение то же, модуль подменяется на месте; растёт
+поколение — новое ядро не обслужит пользователей прежнего, нужен переезд
+профилей. Идентификатор протокола уезжает в каждую выданную ссылку и заморожен на
+поколение. Нет файла или поля — поколением поставка не управляет (`0`),
+идентификатора нет (пусто). Читают его и переезд профилей, и обновления (шлюзу
+ступень другого поколения не ставится, а переезда у шлюза нет) — поэтому чтение
+одно, здесь.
 """
 from __future__ import annotations
 
+import logging
 import re
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Final
+
+log = logging.getLogger("awgbot.supply")
 
 _SEMVER_RE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)(?:\.(\d+))?$")
+
+AWG_LOCK: Final = Path(__file__).resolve().parents[2] / "install" / "awg.lock"   # манифест в корне поставки
+_LOCK_MAX: Final = 64 * 1024
+
+
+@dataclass(frozen=True)
+class Supply:
+    generation: int                                   # 0 — не объявлено
+    protocol_id: str                                  # пусто — не объявлено
+
+
+def supply(path: Path | None) -> Supply:
+    """Манифест AmneziaWG поставки; `None` — манифеста у сборки нет. Не читается — как без него, строкой
+    журнала."""
+    if path is None:
+        return Supply(0, "")
+    try:
+        raw = path.read_bytes()[:_LOCK_MAX].decode("utf-8", errors="replace")
+    except FileNotFoundError:
+        return Supply(0, "")
+    except OSError as e:
+        log.warning("манифест поставки %s не прочитан: %s", path, e)
+        return Supply(0, "")
+    values: dict[str, str] = {}
+    for line in raw.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1]
+        values[key.strip()] = value
+    gen = values.get("AWG_GENERATION", "")
+    return Supply(int(gen) if gen.isascii() and gen.isdigit() else 0, values.get("AWG_PROTOCOL_ID", "")[:64])
 
 
 def current() -> str:

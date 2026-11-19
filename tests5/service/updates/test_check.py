@@ -191,6 +191,17 @@ def test_never_in_the_schedule_file_reads_as_a_month(u):
     assert check("never") == "month"
 
 
+def test_never_mutes_the_release_news_by_the_same_action(u):
+    """Как в 4.2.0: прежнее «никогда» — это «месяц» и выключенные уведомления о выпусках (проверка идёт всегда)."""
+    check = u.st.built.setting_checks["updates.poll_schedule"]
+    assert u.api.state().muted is False
+    assert check("week") == "week" and u.api.state().muted is False, "другое расписание заглушило уведомления"
+    assert check("never") == "month"
+    assert u.api.state().muted is True, "«никогда» не выключило уведомления о выпусках"
+    with pytest.raises(ApiError):
+        check("hourly")
+
+
 def test_the_start_check_goes_once_after_start_with_its_jitter(u):
     job = u.st.sched.jobs["updates.check_start"]
     assert isinstance(job.when, OnStart) or isinstance(u.st.sched.when("updates.check_start"), OnStart)

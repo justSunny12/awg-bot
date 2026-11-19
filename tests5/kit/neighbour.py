@@ -3,7 +3,9 @@
 Объект отвечает ровно на методы протокола: имени нет в протоколе — `AttributeError`; вызов не по
 подписи (лишний, недостающий аргумент) — `AssertionError`; у операции договора (`@read`/`@act`)
 аргументы и ответ теста проходят ещё и кодек провода — значение, которое сосед по договору не
-передал бы, тест не подсунет. Исход, которого тест не задал, — `Unprogrammed`.
+передал бы, тест не подсунет. Исход, которого тест не задал, — `Unprogrammed`. Операция в своём
+процессе (`@internal`) с деревом JSON в подписи (`slots.say(body: Mapping[str, Json])`), которое кодек
+провода не передаёт, сверяется по частям: дерево JSON — проверкой формы, прочее — кодеком.
 
     peers = fake(peers_api.Api)
     peers.answer("alive", True)                        # ответ
@@ -25,11 +27,14 @@
 """
 from __future__ import annotations
 
+import collections.abc
 import functools
 import inspect
-from typing import Any, Callable, Mapping
+import typing
+from typing import Any, Callable, Final, Mapping
 
-from awgbot.proto.codec import MethodCodec
+from awgbot.proto.codec import MethodCodec, SchemaError
+from awgbot.proto.codec import encode as wire_encode
 from awgbot.proto.errors import ApiError
 from awgbot.proto.ops import kind_of
 
@@ -73,10 +78,73 @@ def _codec(fn: Callable[..., Any], owner: str) -> MethodCodec:
     return MethodCodec(fn, owner=owner)
 
 
+# ── операции в своём процессе с деревом JSON ────────────────────────────────
+# Операция `@internal` (правило без адресатов — только модули агента в своём процессе) по проводу не ходит, и её
+# подпись вправе нести тип, которого кодек провода не передаёт: дерево JSON (`wire.gwchan.kinds.Json` —
+# рекурсивный союз через `ForwardRef("Json")`, тело слова канала). Такой операции аргументы и ответ сверяются по
+# частям: что кодек берёт — кодеком, дерево JSON — проверкой формы (`None`, `bool`, `int`, `str`, списки и словари
+# со строковыми ключами), прочее — отказ сборки кодека как есть.
+
+_JSON_REF: Final = "ForwardRef('Json')"
+
+
+def _in_process(fn: Callable[..., Any]) -> bool:
+    from awgbot.agent.access.model import rule_of
+    found = rule_of(fn)
+    return found is not None and not found.roles and not found.anyone
+
+
+def _json_tree(tp: Any) -> bool:
+    return _JSON_REF in repr(tp)
+
+
+def _is_json(v: Any) -> bool:
+    if v is None or isinstance(v, (bool, int, str)):
+        return True
+    if isinstance(v, list):
+        return all(_is_json(x) for x in v)
+    if isinstance(v, dict):
+        return all(isinstance(k, str) and _is_json(x) for k, x in v.items())
+    return False
+
+
+def _json_ok(tp: Any, v: Any) -> bool:
+    """Значение дерева JSON по его аннотации: `Mapping[str, Json]` — словарь из дерева, сам `Json` — дерево."""
+    if typing.get_origin(tp) in (collections.abc.Mapping, dict):
+        return isinstance(v, Mapping) and _is_json(dict(v))
+    return _is_json(v)
+
+
+def _check_parts(owner: str, op: str, fn: Callable[..., Any], args: Mapping[str, Any] | None, result: Any,
+                 check_result: bool) -> None:
+    hints = typing.get_type_hints(fn, include_extras=True)
+    pairs: list[tuple[str, Any, Any]] = []
+    if args is not None:
+        pairs += [(name, hints[name], value) for name, value in args.items()]
+    if check_result:
+        pairs.append(("→ ответ", hints["return"], result))
+    for name, tp, value in pairs:
+        if _json_tree(tp):
+            if not _json_ok(tp, value):
+                raise AssertionError(f"{owner}.{op}({name}): не дерево JSON — {value!r}")
+            continue
+        try:
+            wire_encode(tp, value)
+        except ApiError as e:
+            raise AssertionError(f"{owner}.{op}({name}): не по договору — {e.data}") from None
+
+
 def check_wire(owner: str, op: str, fn: Callable[..., Any], *, args: Mapping[str, Any] | None = None,
                result: Any = None, check_result: bool = False) -> None:
-    """Аргументы или ответ операции договора — через кодек её подписи."""
-    codec = _codec(fn, owner)
+    """Аргументы или ответ операции договора — через кодек её подписи (операции в своём процессе с деревом JSON —
+    по частям, см. выше)."""
+    try:
+        codec = _codec(fn, owner)
+    except SchemaError:
+        if not _in_process(fn):
+            raise
+        _check_parts(owner, op, fn, args, result, check_result)
+        return
     try:
         if args is not None:
             codec.encode_params(dict(args))

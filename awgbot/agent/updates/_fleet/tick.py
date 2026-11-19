@@ -95,6 +95,16 @@ def process(c: Ctx, out: Out) -> None:
         out = server.act(c, out)
 
 
+def kick(c: Ctx) -> None:
+    """Разбудить такт набора делом: приветствие шлюза, его ответ, кнопка. Такой такт (и первый после старта
+    процесса) ведёт набор целиком, а не только при делах, видимых по записям: шлюз без записей в наборе, вышедший на
+    связь не той версией, получает догон или следование (так приветствие и старт вели такт в выпуске 4.2.0); такт
+    по расписанию без дел у шлюзов выходит сразу."""
+    with c.mem.lock:
+        c.mem.kick = True
+    c.timer.wake(JOB)
+
+
 def queue(c: Ctx, out: Out) -> None:
     """Итог решения из потока слушателя канала — такту: он исполнит его первым."""
     if not (out.send or out.server or out.emits or out.live or out.final):
@@ -114,14 +124,19 @@ def run_job(c: Ctx) -> Moment | None:
             c.store.gw_drop(slot)                       # слот снят — его состояние в наборе прочь
     with c.mem.lock:
         stashed, c.mem.outbox[:] = list(c.mem.outbox), []
+        kicked, c.mem.kick = c.mem.kick, False
     for one in stashed:
         process(c, one)
     out = Out()
     if c.host.rolled():
         out.merge(rollback.rolled(c))
-    if outside.needs_tick(c):
+    if kicked or outside.needs_tick(c):
         from awgbot.agent.updates._fleet.order import tick
-        out.merge(tick(c, busy(c)))
+        installing = busy(c)
+        if kicked and installing:
+            with c.mem.lock:
+                c.mem.kick = True                       # новых команд посреди установки нет — дело ждёт её конца
+        out.merge(tick(c, installing))
     process(c, out)
     return _deadline(c)
 
@@ -151,4 +166,4 @@ def _deadline(c: Ctx) -> Moment | None:
     return None if best is None else c.clock.moment(best)
 
 
-__all__ = ["JOB", "process", "progress", "queue", "run_job"]
+__all__ = ["JOB", "kick", "process", "progress", "queue", "run_job"]
