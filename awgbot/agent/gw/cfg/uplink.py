@@ -1,95 +1,255 @@
-"""uplink.py — конфиг аплинка с сервера AWG на шлюзе: решение, ключи признания, наблюдение
-«аплинк мёртв», транзакция под замком обвязки, восстановление после перезапуска,
-аварийное правило на тике.
+"""uplink.py — раздел `uplink` документа: сравнение со стоящим, ключи признания, наблюдение «аплинк мёртв»,
+аварийное правило на такте.
 
-Тела — в `_uplink`, `_uplinktxn`, `_uplinkback`; здесь — исполнитель с прежними
-именами и то, что прежде жило в памяти процесса у агента: начало окна «аплинк
-мёртв», момент последней аварийной попытки, причина отказа отката и ожидание
-замка обвязки текущей транзакции. Объект один на модуль документа — поток
-канала и такт монитора видят одно наблюдение.
+Аплинк — единственная дорога агента в Telegram, поэтому новый конфиг ставится только с согласия человека
+(вопрос с отпечатком ключей). Молча — только ключи признания, если стоящий аплинк ими по-прежнему признаётся;
+первый аплинк шлюза, подключённого командой (вопрос задать негде: чата ещё нет); и аварийно — если агент сам
+`UPLINK_DEAD_S` подряд видит аплинк без свежего рукопожатия, а приехавший конфиг сервер назвал конфигом этого
+шлюза: подтвердить в чате тогда нечем. Аварийное правило проверяется и при приходе документа, и на каждом такте,
+пока вопрос висит: событие, уронившее аплинк (финал переезда), обычно и рождает документ — секунды спустя, когда
+«10 минут» ещё не набежали. Транзакция — у `gw.host` (`uplink_put`); прерванную перезапуском или отложенную
+транзакцию откатывает `uplink_recover` — до сравнения (иначе полуновое на диске сравнилось бы как «то же») и
+тактом.
 """
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+import logging
+import re
+from typing import Final, Literal
 
-from awgbot.agent.gw._kit import Rec
-from awgbot.agent.gw.cfg import _uplink, _uplinkback, _uplinktxn
+from awgbot.agent.gw.cfg import decide, reply, standing
+from awgbot.agent.gw.cfg.ctx import Ctx
+from awgbot.agent.gw.cfg.model import EMERGENCY_GAP_S, UPLINK_DEAD_S
+from awgbot.agent.gw.cfg.reply import Outcome
+from awgbot.agent.gw.host.model import Recovered, UplinkPut
+from awgbot.agent.kernel.host import HostRefused
+from awgbot.agent.wire.gwchan import prints
+from awgbot.agent.wire.gwchan.doc import Print, UplinkConf
+from awgbot.proto import events as ev
+from awgbot.proto.errors import ApiError
+from awgbot.proto.types import sys_text
 
-if TYPE_CHECKING:
-    from awgbot.agent.gw.cfg.ops import Cfg
+log = logging.getLogger("awgbot.agent.gw.cfg")
+
+UplinkVerdict = Literal["same", "keys", "declined", "fresh", "emergency", "ask"]
+_CODE: Final = re.compile(r"[a-z0-9_]{1,64}")
 
 
-class Uplink:
-    def __init__(self, cfg: "Cfg") -> None:
-        self._c = cfg
-        self.dead_since: float | None = None          # монотонные часы: с какого замера аплинк без хендшейка
-        self.emergency_at: float | None = None        # монотонные часы: последняя аварийная попытка
-        self.back_why = ""                            # причина отказа последнего отката
-        self.flock_wait = 0.0                         # сколько core ждёт замка обвязки на начале транзакции
+def observe(ctx: Ctx) -> bool:
+    """Мёртв ли аплинк — только по своему наблюдению: без свежего рукопожатия (интерфейса нет, пир не отвечал ни
+    разу, рукопожатие несвежее) `UPLINK_DEAD_S` подряд по монотонным часам. «Не узнать» окно не начинает и не
+    обрывает. Перезапуск агента начинает наблюдение заново. Факт — последний такт монитора (`gw.host.uplink`)."""
+    try:
+        hs = ctx.host.uplink().handshake
+    except (HostRefused, ApiError):
+        hs = "unknown"
+    mem, now = ctx.memory, ctx.monotonic()
+    if hs == "fresh":
+        mem.dead_since = None
+        return False
+    if hs == "unknown":
+        return mem.dead_since is not None and now - mem.dead_since >= UPLINK_DEAD_S
+    if mem.dead_since is None:
+        mem.dead_since = now
+    return now - mem.dead_since >= UPLINK_DEAD_S
 
-    # ── что стоит и решение ─────────────────────────────────────────────────
-    def print_(self, cached: bool = False) -> str:
-        return _uplink.uplink_print(self._c, cached)
 
-    @staticmethod
-    def device_pub(text: str) -> str:
-        return _uplink.device_pub(text)
+def same_device(have: UplinkConf | None, want: UplinkConf) -> bool:
+    """Ключ устройства в новом конфиге — тот же, что у стоящего аплинка."""
+    mine = standing.device_pub(have.conf) if have is not None else ""
+    return bool(mine) and mine == standing.device_pub(want.conf)
 
-    @staticmethod
-    def fp(value: Rec) -> str:
-        return _uplink.fp(value)
 
-    def observe(self) -> bool:
-        return _uplink.observe(self._c)
+def verdict(ctx: Ctx, have: UplinkConf | None, want: UplinkConf) -> tuple[UplinkVerdict, Print]:
+    """Что делать с разделом и отпечаток серверного значения. Ключ устройства в конфиге проверка документа уже
+    сверила с открытым ключом слота: сервер называет его конфигом этого шлюза."""
+    server = prints.uplink_print(want)
+    if have is not None and prints.uplink_print(have) == server:
+        return "same", server
+    canon = standing.canon_uplink(want.conf)
+    if have is not None and canon and standing.canon_uplink(have.conf) == canon:
+        mine = standing.device_pub(have.conf)
+        if mine and mine in (want.pubkey, want.prev_pubkey):
+            return "keys", server
+    if ctx.store.declined().get("uplink") == server:
+        return "declined", server
+    if have is None and ctx.join.fresh_uplink():
+        return "fresh", server
+    new = standing.device_pub(want.conf)
+    if new and new in (want.pubkey, want.prev_pubkey) and observe(ctx):
+        return "emergency", server
+    return "ask", server
 
-    def decide(self, value: Rec) -> tuple[str, str]:
-        return _uplink.decide(self._c, value)
 
-    def same_device(self, value: Rec) -> bool:
-        return _uplink.same_device(self._c, value)
+def recover_note(ctx: Ctx, out: Outcome) -> None:
+    got = _recover(ctx)
+    if got is not None:
+        out.note("uplink_recovered" if got.ok else "uplink_recover_failed", got.back_detail)
 
-    # ── транзакция ──────────────────────────────────────────────────────────
-    def tidy(self) -> None:
-        _uplinktxn.tidy(self._c)
 
-    def keys_only(self, value: Rec) -> Rec:
-        return _uplinktxn.keys_only(self._c, value)
+def section(ctx: Ctx, out: Outcome, want: UplinkConf | None) -> None:
+    """Раздел аплинка документа. Раздела у сервера нет — висящий вопрос потерял смысл."""
+    if want is None:
+        decide.release(ctx, "uplink", "server")
+        return
+    recover_note(ctx, out)
+    try:
+        have = standing.uplink(ctx)
+    except (HostRefused, ApiError) as e:
+        out.failed["uplink"] = reply.refused(e)
+        out.retry = True                                  # стоящее не прочиталось: ничего не тронуто, сервер повторит
+        return
+    how, server = verdict(ctx, have, want)
+    mine = prints.uplink_print(have) if have is not None else ""
+    if how == "same":
+        decide.release(ctx, "uplink", "server")
+        out.ok("uplink")
+    elif how == "keys":
+        _keys(ctx, out, want)
+    elif how == "declined":
+        decide.release(ctx, "uplink", "server")
+        out.declined["uplink"] = server
+    elif how in ("emergency", "fresh"):
+        _put(ctx, out, have, want, how, mine, server)
+    else:
+        decide.hold(ctx, "uplink", decide.uplink_value(want), mine, server, out.gen, out.digest)
+        out.wait["uplink"] = server
 
-    def apply(self, value: Rec, flock_wait: float | None = None, fresh: bool = False) -> Rec:
-        return _uplinktxn.apply(self._c, value, flock_wait, fresh)
 
-    def drop_stale_before(self, iface: str) -> None:
-        _uplinktxn.drop_stale_before(self._c, iface)
+def _keys(ctx: Ctx, out: Outcome, want: UplinkConf) -> None:
+    try:
+        put = ctx.host.uplink_keys_put(want)
+    except ApiError as e:
+        if e.name == "busy":                              # обвязка занята — ничего не тронуто, сервер повторит
+            out.failed["uplink"] = reply.reason("busy")
+            out.retry = True
+            return
+        out.failed["uplink"] = reply.refused(e)
+        return
+    except HostRefused as e:
+        out.failed["uplink"] = reply.refused(e)
+        return
+    if put.state == "applied":
+        decide.release(ctx, "uplink", "server")
+        out.ok("uplink", changed=True)
+    else:
+        out.failed["uplink"] = reply.reason("unit", k=put.why, d=put.detail)
 
-    def back(self, iface: str, txn: str) -> str:
-        return _uplinkback.back(self._c, iface, txn)
 
-    def mark_pending(self, txn: str) -> None:
-        _uplinkback.mark_pending(self._c, txn)
+def _put(ctx: Ctx, out: Outcome, have: UplinkConf | None, want: UplinkConf, how: UplinkVerdict, mine: Print,
+         server: Print) -> None:
+    same = same_device(have, want)
+    try:
+        put = ctx.host.uplink_put(want, fresh=how == "fresh")
+    except (HostRefused, ApiError) as e:
+        # обвязка занята или служба хоста не ответила — транзакция не начиналась: сервер повторит документ
+        log.info("шлюз: конфиг аплинка с сервера не поставлен — повтор документом: %s", e)
+        out.failed["uplink"] = reply.reason("busy")
+        out.retry = True
+        return
+    if how == "emergency":
+        ctx.memory.emergency_at = ctx.monotonic()
+    if put.state == "revert_pending":
+        # откат отложен (его доведёт такт) — временный отказ: сервер повторит, вопрос не вешается
+        out.failed["uplink"] = reply.reason("busy", k=put.why)
+        out.retry = True
+        return
+    if put.state == "applied":
+        decide.release(ctx, "uplink", "server")
+        out.ok("uplink", changed=how == "fresh")
+        if how == "emergency":
+            out.note("uplink_emergency_same" if same else "uplink_emergency")
+        else:
+            _first_uplink(ctx)
+        return
+    # не «отвергнуто»: временная причина (пир ещё не поднят, DNS) — раздел ждёт как вопрос, такт повторит
+    # аварийную попытку
+    out.note("uplink_failed", put.detail or put.back_detail)
+    decide.hold(ctx, "uplink", decide.uplink_value(want), mine, server, out.gen, out.digest, force=True)
+    out.wait["uplink"] = server
 
-    def probe(self, iface: str) -> bool:
-        return _uplinkback.probe(self._c, iface)
 
-    # ── тик и восстановление ────────────────────────────────────────────────
-    def recover_locked(self) -> str:
-        return _uplinkback.recover_locked(self._c)
+def _first_uplink(ctx: Ctx) -> None:
+    """Обвязка ставилась без аплинка и ключей признания — заново полным прогоном, уже с ними."""
+    try:
+        got = ctx.host.reassert("first_uplink")
+    except (HostRefused, ApiError) as e:
+        log.warning("шлюз: обвязка после первого аплинка не перевыставлена: %s", e)
+        return
+    if got.state != "done":
+        log.warning("шлюз: обвязка после первого аплинка не перевыставлена: %s %s", got.state, got.why)
 
-    def recovered(self) -> _uplinkback.Recovered | None:
-        return _uplinkback.recovered(self._c)
 
-    def recover(self) -> str:
-        return _uplinkback.recover(self._c)
+def _recover(ctx: Ctx) -> Recovered | None:
+    try:
+        return ctx.host.uplink_recover()
+    except (HostRefused, ApiError) as e:
+        log.info("шлюз: откат прерванного применения аплинка отложен: %s", e)
+        return None
 
-    def unit_mark(self) -> None:
-        _uplinkback.unit_mark(self._c)
 
-    def tick(self) -> Rec:
-        return _uplinkback.tick(self._c)
+def _code(raw: str) -> str:
+    return raw if _CODE.fullmatch(raw) else ("unknown" if raw else "")
 
-    @staticmethod
-    def emergency_note(same_device: bool) -> str:
-        return _uplinkback.emergency_note(same_device)
 
-    @staticmethod
-    def fail_note(res: Rec) -> str:
-        return _uplinkback.fail_note(res)
+def _say_failed(ctx: Ctx, put: UplinkPut) -> None:
+    """Аварийная попытка не удалась: скрипт не принял, не поднялся (прежний на месте) или прежний не вернулся
+    (в том числе откат отложен)."""
+    fields: dict[str, object] = {}
+    if put.state == "reverted":
+        ctx.events.emit(ev.evt_gateway_uplink_apply_failed, "reverted")
+        return
+    for name, val in (("reason", _code(put.why)), ("os", sys_text(put.detail))):
+        if val:
+            fields[name] = val
+    if put.state == "refused":
+        ctx.events.emit(ev.evt_gateway_uplink_apply_failed, "refused", fields)
+        return
+    for name, val in (("back_why", _code(put.back_why)), ("back_os", sys_text(put.back_detail))):
+        if val:
+            fields[name] = val
+    ctx.events.emit(ev.evt_gateway_uplink_apply_failed, "revert_failed", fields)
+
+
+def tick(ctx: Ctx) -> None:
+    """Такт: прерванная транзакция — назад (исход событием); вопрос об аплинке висит, а аплинк мёртв по своему
+    наблюдению — аварийно (не чаще `EMERGENCY_GAP_S`, не при памятке «оставить своё»), ответ серверу — в очередь."""
+    got = _recover(ctx)
+    if got is not None:
+        variant = "interrupted" if got.interrupted else "deferred"
+        ctx.events.emit(ev.evt_gateway_uplink_rolled_back if got.ok else ev.evt_gateway_uplink_rollback_failed,
+                        variant)
+    dead = observe(ctx)
+    wait, raw = decide.held(ctx, "uplink")
+    want = decide.uplink_of(raw)
+    if not dead or wait is None or want is None:
+        return
+    last = ctx.memory.emergency_at
+    if last is not None and ctx.monotonic() - last < EMERGENCY_GAP_S:
+        return
+    server = str(wait.get("server") or "")
+    if ctx.store.declined().get("uplink") == server:
+        return                                            # человек отказался — аварийно не ставим
+    try:
+        have = standing.uplink(ctx)
+    except (HostRefused, ApiError):
+        have = None
+    same = same_device(have, want)
+    try:
+        put = ctx.host.uplink_put(want, wait=0)           # такт замка обвязки не ждёт
+    except (HostRefused, ApiError) as e:
+        log.info("шлюз: аварийная постановка аплинка — не сейчас: %s", e)
+        return
+    ctx.memory.emergency_at = ctx.monotonic()
+    if put.state != "applied":
+        _say_failed(ctx, put)
+        return                                            # вопрос висит, попытка повторится
+    with ctx.store.tx():
+        decide.release(ctx, "uplink", "server")
+        decide.remember(ctx, "uplink", "")
+        ctx.events.emit(ev.evt_gateway_uplink_emergency_applied, "", {"same_device": bool(same)})
+    gen, digest = wait.get("gen"), wait.get("hash")
+    reply.one(ctx, gen if isinstance(gen, int) else 0, str(digest or ""), "uplink", applied=True)
+
+
+__all__ = ["UplinkVerdict", "observe", "recover_note", "same_device", "section", "tick", "verdict"]

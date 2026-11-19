@@ -1,0 +1,106 @@
+"""reply.py — ответ серверу `cfg_ack` и итог документа: что применено, что ждёт человека, что отклонено, что не
+применилось и почему (коды `wire.gwchan.reasons.CfgWhy`), временный ли отказ.
+
+Ответ уходит очередью канала (`gw.channel.queue`): слово обязано дойти — транзакция могла перезапустить линк, и
+сессия, по которой пришёл документ, умерла; тогда ответ уйдёт первым словом новой сессии. Ответ человека на вопрос
+и ответ на документ не перетирают друг друга — уходят по порядку.
+"""
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass, field
+from typing import Final, Literal, Mapping
+
+from awgbot.agent.gw.cfg.ctx import Ctx
+from awgbot.agent.gw.cfg.model import DocNote, Note
+from awgbot.agent.gw.host.model import UPLINK_PROBE_S, Applied, UplinkPut
+from awgbot.agent.kernel.host import HostRefused
+from awgbot.agent.wire.gwchan import doc
+from awgbot.agent.wire.gwchan.doc import Print, SectionName
+from awgbot.agent.wire.gwchan.reasons import CfgWhy, Reason
+from awgbot.proto.errors import ApiError
+from awgbot.proto.types import sys_text
+
+log = logging.getLogger("awgbot.agent.gw.cfg")
+
+# внутренние коды транзакции env + link → коды провода
+_APPLY_WHY: Final[Mapping[str, CfgWhy]] = {
+    "still_applying": "busy", "busy": "busy", "unit_write": "unit", "reassert": "unit", "link_write": "write",
+    "link_refused": "link_down", "no_handshake": "link_down"}
+
+
+@dataclass
+class Outcome:
+    """Итог документа по разделам; `changed` — сменившиеся разделы (заголовок итога), `notes` — пояснения;
+    `switched` — бот сменён или выключен (итог документа слал бы ещё прежний бот); `token_note` — новый бот
+    скажет о себе событием; `bot_memo` — памятка раздела `bot` после применения (`bot_set` — её переписать);
+    `finished` — документ довёл сопряжение."""
+    gen: int
+    digest: Print
+    applied: list[SectionName] = field(default_factory=list)
+    wait: dict[SectionName, Print] = field(default_factory=dict)
+    declined: dict[SectionName, Print] = field(default_factory=dict)
+    failed: dict[SectionName | Literal["*"], Reason] = field(default_factory=dict)
+    changed: list[SectionName] = field(default_factory=list)
+    notes: list[Note] = field(default_factory=list)
+    retry: bool = False
+    switched: bool = False
+    token_note: bool = False
+    bot_memo: dict[str, object] | None = None
+    bot_set: bool = False
+    finished: bool = False
+
+    def ok(self, section: SectionName, changed: bool = False) -> None:
+        if section not in self.applied:
+            self.applied.append(section)
+        if changed and section not in self.changed:
+            self.changed.append(section)
+
+    def note(self, code: DocNote, detail: str = "") -> None:
+        self.notes.append(Note(code=code, detail=sys_text(detail)))
+
+    def ack(self) -> doc.Ack:
+        return doc.Ack(gen=self.gen, hash=self.digest, applied=tuple(self.applied), wait=dict(self.wait),
+                       declined=dict(self.declined), failed=dict(self.failed), retry=self.retry)
+
+
+def reason(code: CfgWhy, *, k: str = "", n: int = 0, d: str = "") -> Reason:
+    return Reason(c=code, k=k, n=n, d=sys_text(d))
+
+
+def refused(e: HostRefused | ApiError) -> Reason:
+    """Отказ соседа или службы хоста — кодом `host`, текст системы отдельно (без значений секретов)."""
+    if isinstance(e, HostRefused):
+        return reason("host", k=e.refusal.why, d=e.refusal.detail)
+    return reason("host", k=str(e.data.get("why") or e.name))
+
+
+def applied_why(got: Applied) -> Reason:
+    return reason(_APPLY_WHY.get(got.why, "unknown"), k=got.why, d=got.detail)
+
+
+def uplink_why(put: UplinkPut) -> Reason:
+    """Аплинк не встал: скрипт не принял — `host` (код обвязки — `k`); не поднялся или откат — `uplink_down`."""
+    if put.state == "refused":
+        return reason("host", k=put.why, d=put.detail)
+    return reason("uplink_down", k=put.why, n=UPLINK_PROBE_S if put.why == "no_handshake" else 0,
+                  d=put.detail or put.back_detail)
+
+
+def queue(ctx: Ctx, ack: doc.Ack) -> None:
+    """Ответ — в очередь канала: обязан дойти, по порядку."""
+    try:
+        ctx.channel.queue("cfg_ack", doc.ack_build(ack))
+    except (HostRefused, ApiError, ValueError) as e:
+        log.warning("шлюз: ответ серверу на документ №%s не поставлен в очередь: %s", ack.gen, e)
+
+
+def one(ctx: Ctx, gen: int, digest: str, section: SectionName, *, applied: bool = False, declined: Print = "",
+        failed: Reason | None = None) -> None:
+    """Ответ по одному разделу документа, который спросил (решение человека, аварийная постановка)."""
+    queue(ctx, doc.Ack(gen=int(gen), hash=str(digest), applied=(section,) if applied else (),
+                       wait={}, declined={section: declined} if declined else {},
+                       failed={section: failed} if failed is not None else {}))
+
+
+__all__ = ["Outcome", "applied_why", "one", "queue", "reason", "refused", "uplink_why"]

@@ -1,185 +1,59 @@
-"""ops.py — документ конфигурации с сервера AWG на шлюзе: применение по разделам, транзакция
-env+link, вопросы человеку, токен бота шлюза; аплинк (`uplink.Uplink`) и смена
-ключей линка (`rekey.Rekey`) — частями того же модуля.
+"""ops.py — исполнение договора gw.cfg: документ сервера на шлюзе.
 
-Тела — функциями по частям (`_prints`, `_decide`, `_ask`, `_txn`, `_apply`,
-`_token`); здесь — исполнитель с прежними именами для прежнего слоя (ответы —
-прежние словари). Шаги, которые прежний слой даёт подменить на своём
-экземпляре, тело зовёт портом `Svc`, а прежний метод с тем же именем — тело
-модуля напрямую.
+Применение документа — часть канала (`serves.Part`, слово `cfg`), ответы на вопросы — порт `gw.ask.Asker`
+(`serves.Asker`); здесь — чтения документа и памятки, отпечатки для снимка и такт после такта монитора.
 """
 from __future__ import annotations
 
-from typing import Any, Final
+import logging
+from typing import Final, get_args
 
-from awgbot.agent.gw._kit import Rec
-from awgbot.agent.gw.cfg import _apply, _ask, _decide, _id1, _prints, _token, _txn
-from awgbot.agent.gw.cfg._ports import Guard, Host, Ports, Svc
-from awgbot.agent.gw.cfg.rekey import Rekey
-from awgbot.agent.gw.cfg.uplink import Uplink
-from awgbot.agent.identity.api import Api as IdentityApi
-from awgbot.agent.kernel.clock import Clock
-from awgbot.agent.kernel.events import Emitter, LogEmitter
+from awgbot.agent.gw.cfg import decide, standing, uplink
+from awgbot.agent.gw.cfg.ctx import Ctx
+from awgbot.agent.gw.cfg.model import SERVER_NAME, Asked, Document, SectionDone, SectionState
+from awgbot.agent.kernel.host import HostRefused
+from awgbot.agent.wire.gwchan.doc import SECTIONS, Print
+from awgbot.agent.wire.gwchan.snapshot import CfgPrints
+from awgbot.proto.errors import ApiError
+from awgbot.proto.types import Moment
 
-__all__ = ["Cfg", "Guard", "Host", "Ports", "Rekey", "Svc", "Uplink"]
+log = logging.getLogger("awgbot.agent.gw.cfg")
+
+_STATES: Final = frozenset(get_args(SectionState))
 
 
 class Cfg:
-    def __init__(self, *, clock: Clock, ports: Ports, identity: IdentityApi | None = None,
-                 events: Emitter | None = None) -> None:
-        """`identity` — идентичность шлюза: кто его администратор (раздел `admin`
-        новой формы). Сборка без неё (прежний объект, собранный отдельно от
-        агента) раздела `admin` не знает. `events` — очередь событий установки: итог
-        документа и итоги такта аплинка; у объекта без агента очереди нет — выпуск
-        строкой журнала."""
-        self.clock: Final = clock
-        self.events: Final[Emitter] = events if events is not None else LogEmitter()
-        self.p: Final = ports
-        self.identity: Final = identity
-        self.uplink: Final = Uplink(self)
-        self.rekey: Final = Rekey(self)
+    def __init__(self, ctx: Ctx) -> None:
+        self._ctx: Final = ctx
 
-    # ── форма канала ────────────────────────────────────────────────────────
-    def spoken(self) -> bool:
-        return _id1.spoken(self)
+    def document(self) -> Document:
+        rec = self._ctx.store.doc()
+        gen, digest, at = rec.get("gen"), rec.get("hash"), rec.get("at")
+        done: list[SectionDone] = []
+        raw = rec.get("sections")
+        for item in raw if isinstance(raw, list) else []:
+            if isinstance(item, list) and len(item) == 2 and item[0] in SECTIONS and item[1] in _STATES:
+                done.append(SectionDone(name=item[0], state=item[1]))
+        name = str(self._ctx.conf.get(SERVER_NAME) or "") or str(rec.get("server") or "")
+        return Document(gen=gen if isinstance(gen, int) and not isinstance(gen, bool) and gen >= 0 else 0,
+                        digest=digest if isinstance(digest, str) else "", server_name=name[:64],
+                        sections=tuple(done), at=Moment(at) if isinstance(at, str) and at else None)
 
-    def form(self) -> tuple[str, ...]:
-        """Перечень разделов документа той формы, которой говорят стороны."""
-        return _id1.names(self)
+    def prints(self) -> CfgPrints:
+        return standing.snapshot(self._ctx)
 
-    def admin_print(self) -> str:
-        return _id1.standing_print(self)
+    def declined(self, section: Asked) -> Print:
+        return self._ctx.store.declined().get(section, "")
 
-    # ── что стоит ───────────────────────────────────────────────────────────
-    def link_conf(self) -> Any:
-        return _prints.link_conf(self)
+    def declined_put(self, section: Asked, server_print: Print) -> None:
+        decide.remember(self._ctx, section, server_print)
 
-    def link_address(self) -> str:
-        return _prints.link_address(self)
+    def tick(self) -> None:
+        try:
+            decide.drop_stale(self._ctx)
+            uplink.tick(self._ctx)
+        except (HostRefused, ApiError) as e:
+            log.warning("шлюз: такт документа: %s", e)
 
-    def link_cidr(self) -> str:
-        return _prints.link_cidr(self)
 
-    def link_fixed(self) -> Rec:
-        return _prints.link_fixed(self)
-
-    def mail_print(self) -> str:
-        return _prints.mail_print(self)
-
-    def token_print(self) -> str:
-        return _prints.token_print(self)
-
-    def fingerprints(self) -> Rec:
-        return _prints.fingerprints(self)
-
-    # ── молча или вопрос ────────────────────────────────────────────────────
-    def keep(self) -> Rec:
-        return _decide.keep(self)
-
-    def wait(self) -> Rec:
-        return _decide.wait(self)
-
-    def pending(self) -> Rec:
-        return _decide.pending(self)
-
-    def section_prints(self, section: str, value: Rec) -> tuple[str, str]:
-        return _decide.section_prints(self, section, value)
-
-    def decide(self, section: str, value: Rec) -> tuple[str, str]:
-        return _decide.decide(self, section, value)
-
-    def hold(self, section: str, value: Rec, server_print: str, gen: int, digest: str) -> None:
-        _decide.hold(self, section, value, server_print, gen, digest)
-
-    def release(self, section: str) -> None:
-        _decide.release(self, section)
-
-    def question_stale(self, section: str) -> bool:
-        return _decide.question_stale(self, section)
-
-    def drop_stale_questions(self) -> list[str]:
-        return _decide.drop_stale_questions(self)
-
-    def apply_mail(self, mail: Rec) -> Rec:
-        return _decide.apply_mail(self, mail)
-
-    def answer(self, section: str, accept: bool) -> Rec:
-        return _decide.answer(self, section, accept)
-
-    # ── очередь вопросов ────────────────────────────────────────────────────
-    def questions(self) -> list[str]:
-        return _ask.questions(self)
-
-    def question(self, section: str) -> Rec | None:
-        return _ask.question(self, section)
-
-    def announce(self, *, again: bool) -> list[str]:
-        return _ask.announce(self, again=again)
-
-    def mail_differs(self, value: Rec) -> list[str]:
-        return _ask.mail_differs(self, value)
-
-    def mail_parts(self, value: Rec) -> list[str]:
-        return _ask.mail_parts(self, value)
-
-    # ── транзакция env + link ───────────────────────────────────────────────
-    def env_changes(self, env: Rec) -> Rec:
-        return _txn.env_changes(self, env)
-
-    def link_changed(self, link_text: str) -> bool:
-        return _txn.link_changed(self, link_text)
-
-    def apply_env_link(self, env: Rec, link_text: str | None) -> Rec:
-        return _txn.apply_env_link(self, env, link_text)
-
-    def probe_link(self) -> tuple[bool, str]:
-        return _txn.probe_link(self)
-
-    def rollback(self, before_unit: Any, link_prev: bool, iface_nets: Any = ()) -> None:
-        _txn.rollback(self, before_unit, link_prev, iface_nets)
-
-    def tidy(self) -> None:
-        _txn.tidy(self)
-
-    # ── документ целиком и ответ ────────────────────────────────────────────
-    def apply_cfg(self, msg: Rec) -> Rec:
-        return _apply.apply_cfg(self, msg)
-
-    @staticmethod
-    def names(keys: Any) -> str:
-        return _apply.names(keys)
-
-    def mail_lines(self, note: Rec) -> list[str]:
-        return _apply.mail_lines(self, note)
-
-    def ack_pending_put(self, ack: Rec) -> None:
-        _apply.ack_pending_put(self, ack)
-
-    def ack_pending_get(self) -> Rec:
-        return _apply.ack_pending_get(self)
-
-    def ack_pending_clear(self) -> None:
-        _apply.ack_pending_clear(self)
-
-    @staticmethod
-    def answer_ack(answer: Rec) -> Rec | None:
-        return _apply.answer_ack(answer)
-
-    # ── токен бота шлюза ────────────────────────────────────────────────────
-    def token_apply(self, value: Rec) -> Rec:
-        return _token.token_apply(self, value)
-
-    def bot_apply(self, value: Rec) -> Rec:
-        return _token.bot_apply(self, value)
-
-    def bot_print(self) -> str:
-        return _token.bot_print(self)
-
-    def token_join_waits(self) -> bool:
-        return _token.join_waits(self)
-
-    def token_note_pending(self) -> bool:
-        return _token.note_pending(self)
-
-    def token_note_clear(self) -> None:
-        _token.note_clear(self)
+__all__ = ["Cfg"]
