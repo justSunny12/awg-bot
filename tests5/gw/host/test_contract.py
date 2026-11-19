@@ -25,19 +25,20 @@ WANT = {
     "link": Want("read", ADMINS, ON_HOST), "uplink": Want("read", ADMINS, ON_HOST),
     "plumbing": Want("read", ADMINS, ON_HOST), "issued": Want("read"), "probe": Want("read"), "env": Want("read"),
     "link_conf": Want("read", secret=True), "uplink_conf": Want("read", secret=True), "link_peer": Want("read"),
-    "claim": Want("read"), "observed": Want("act"), "heal": Want("act"), "reassert": Want("act"),
+    "uplink_peer": Want("read"), "claim": Want("read"), "observed": Want("act"), "heal": Want("act"),
+    "reassert": Want("act"),
     "apply": Want("act"), "uplink_put": Want("act"), "uplink_keys_put": Want("act"), "uplink_recover": Want("act"),
     "link_switch": Want("act"), "link_peer_put": Want("act"), "uplink_follow": Want("act"),
     "quarantine_put": Want("act"), "install": Want("act"), "issued_raise": Want("act"), "month_merge": Want("act"),
 }
 # операции, что ходят к хосту скриптом или живым обходом, — класс «скрипт»; мгновенные — свои классы по умолчанию
-SCRIPT = {"probe", "env", "link_conf", "uplink_conf", "link_peer", "claim", "heal", "reassert", "apply", "uplink_put",
-          "uplink_keys_put", "uplink_recover", "link_switch", "link_peer_put", "uplink_follow", "quarantine_put",
-          "install"}
+SCRIPT = {"probe", "env", "link_conf", "uplink_conf", "link_peer", "uplink_peer", "claim", "heal", "reassert", "apply",
+          "uplink_put", "uplink_keys_put", "uplink_recover", "link_switch", "link_peer_put", "uplink_follow",
+          "quarantine_put", "install"}
 
 
-def test_there_are_24_operations_with_the_rules_named_by_the_contract():
-    assert len(WANT) == 24
+def test_there_are_25_operations_with_the_rules_named_by_the_contract():
+    assert len(WANT) == 25
     # общий помощник области «сеть» делит «модуль.операция» по первой точке — имя без точки даёт то же сравнение
     assert problems("gwhost", host_api.Api, WANT) == []
 

@@ -38,7 +38,9 @@
    серверу — `join_done`, второго «установлен» нет).
 9. Пометка устройства: каждое открытие обычной сессии (`Part.opened`) спрашивает `gw.host.claim()`; токен есть —
    слово `claim{token}`.
-10. Перезапуск агента — сборка заново над той же базой (`restart`).
+10. Перезапуск агента — сборка заново над той же базой (`restart`); шаги старта исполняет `Proc.start()`.
+11. Есть ли линк на хосте при повторе той же команды, модуль узнаёт живым обходом `gw.host.probe()` (`link.handshake
+    == "absent"` — интерфейса нет; сцена — `Scene.link_absent`, отказ обхода — `Scene.probe_error`).
 """
 from __future__ import annotations
 
@@ -50,7 +52,7 @@ from typing import Any, Callable, Mapping
 from awgbot.agent.gw.channel import api as channel_api
 from awgbot.agent.gw.channel.model import Server, State
 from awgbot.agent.gw.host import api as gw_host_api
-from awgbot.agent.gw.host.model import Applied
+from awgbot.agent.gw.host.model import Applied, Link, Plumbing, Probe, Stale, Uplink
 from awgbot.agent.gw.rekey import api as rekey_api
 from awgbot.agent.gw.rekey.model import Rekey
 from awgbot.agent.identity import api as identity_api
@@ -171,11 +173,14 @@ class Scene:
         self.holds: list[bool] = []
         self.live: str | None = LINK_CONF              # живой конфиг линка (`link_conf`); None — конфига нет
         self.fresh = True                              # база от установщика (`fresh` сборки)
+        self.link_absent = False                       # интерфейса линка на хосте нет (живой обход; после перезагрузки)
+        self.probe_error: BaseException | None = None  # живой обход отказал
         g = self.gwhost = _fake(gw_host_api.Api, "gw.host.Api")
         g.answer_with("quarantine_put", self._quarantine)
         g.answer_with("install", self._install)
         g.answer_with("link_conf", lambda: None if self.live is None else LinkConf(conf=self.live))
         g.answer_with("claim", lambda: self.claim)
+        g.answer_with("probe", self._probe)
         self.channel = _fake(channel_api.Api, "gw.channel.Api")
         c = self.channel
         c.answer_with("state", lambda: State(online=self.online, since=None, joining=self.joining, need=self.need,
@@ -197,6 +202,20 @@ class Scene:
 
     def _reconnect(self) -> None:
         self.reconnects += 1
+
+    def _probe(self) -> Probe:
+        """Живой обход обвязки: важно одно — есть ли интерфейс линка в ядре (`absent` — нет)."""
+        if self.probe_error is not None:
+            raise self.probe_error
+        hs = "absent" if self.link_absent else "fresh"
+        link = Link(up=not self.link_absent, alive=not self.link_absent, handshake=hs,  # type: ignore[arg-type]
+                    age=None if self.link_absent else 20, rx=0, tx=0, addr=None, peer=None,  # type: ignore[arg-type]
+                    month="2026-01", month_rx=0, month_tx=0, at=self.clock.moment())  # type: ignore[arg-type]
+        up = Uplink(iface=None, handshake="absent", age=None, endpoint="", endpoint_is_ip=False, device="",
+                    rule=None, route=None)
+        plumb = Plumbing(unit="unknown", enabled=None, mark="unknown", lan_addr=None, router=None, current=False,
+                         installed=False)
+        return Probe(link=link, uplink=up, table=None, plumbing=plumb, checks=(), stale=Stale())
 
     def _quarantine(self, conf: LinkConf, channel_port: int | None) -> Applied:
         self.quarantine.append((conf.conf, channel_port))

@@ -4,9 +4,13 @@
 пересылает только их. Включить: раздел с флагом `tg`, аплинк молчит дольше `TG_STALE_S` (рукопожатия не было или оно
 старше), а линк к резерву свежий (поднят и резерв на связи). Выключить: рукопожатие аплинка свежее и проба через аплинк
 ответила `OFF_STREAK` раз подряд; во время обхода проба идёт раз в `TG_PROBE_S` ± 40 % — у аплинка без keepalive иначе
-не было бы трафика. Аплинка нет — решать не по чему, обхода нет. Сессию Bot API пересоздаёт бот по сигналу
+не было бы трафика. Рукопожатие аплинка читается живьём на каждой проверке (`gw.host.uplink_peer`), а не из фактов
+такта монитора: такт идёт раз в минуты, и возраст рукопожатия в нём застыл. Аплинка нет — решать не по чему, обхода
+нет; не узнать — ничего не решается. Сессию Bot API пересоздаёт бот по сигналу
 `sig_gateway_tg_path{via}` (живые соединения остались бы на прежнем пути); сигнал — после того, как метка встала.
-Пока обход включён, метка ставится заново раз в `ASSERT_EVERY_S` (юнит части бота после перезапуска — новый).
+Пока обход включён, метка ставится заново раз в `ASSERT_EVERY_S` (юнит части бота после перезапуска — новый) и сразу,
+как только интерфейс подключился к агенту снова (`channels.telegram.adapter().connects` сменился с прошлого такта:
+бот перезапускается отдельно от агента, и правило метки с прежним юнитом устарело).
 
 Перерезолв сразу: повод — `state{serving, move}` резерва с номером больше виденного (адрес второго сервера) и слово
 возврата (адрес основы); адрес берётся у авторитетного сервера записи (`gw.host.uplink_follow(name, expect)`), не из
@@ -48,6 +52,7 @@ class _Mem:
     rr_key: tuple[str, int] | None = None        # повод перерезолва, который сейчас повторяется
     rr_since: float = 0.0
     rr_next: float = 0.0
+    connects: int | None = None                  # сколько раз интерфейс подключался к агенту — на прошлом такте
 
 
 class TgVia:
@@ -73,9 +78,12 @@ class TgVia:
         self._reresolve_tick(now)
         m = self._m
         via = self._c.store.tgvia().on
-        if via and (m.assert_at is None or now - m.assert_at >= ASSERT_EVERY_S):
+        restarted = self._bot_restarted()
+        if via and (m.assert_at is None or now - m.assert_at >= ASSERT_EVERY_S or restarted):
             m.assert_at = now
-            self._mark(True)                             # после перезапуска агента правило метки — заново
+            # после перезапуска агента и после перезапуска одного бота (метка — сокетам его юнита, а правило с
+            # прежним юнитом устарело) правило метки — заново
+            self._mark(True)
         rsv = self._p.watch.rsv()
         if not sec.tg or (rsv is not None and not rsv.conf):
             if via:
@@ -87,15 +95,15 @@ class TgVia:
             return
         m.at = now
         try:
-            up = self._c.gwhost.uplink()
+            up = self._c.gwhost.uplink_peer()                # живьём: факт такта монитора застыл на минуты
         except (HostRefused, ApiError) as e:
             log.info("обход: аплинк не прочитан: %s", e)
             return
-        if up.iface is None:
+        if up is None:
             if via:
                 self._off("no_uplink")
             return
-        # «не узнать» и «интерфейса нет» — не мёртв: разовый сбой чтения не решает за аплинк
+        # «не узнать» (отказ выше) и «интерфейса нет» — не мёртв: разовый сбой чтения не решает за аплинк
         stale = up.handshake == "never" or (up.handshake in ("fresh", "stale") and (up.age is None
                                                                                    or up.age >= TG_STALE_S))
         if not via:
@@ -108,6 +116,17 @@ class TgVia:
             m.streak = m.streak + 1 if ok else 0
             if m.streak >= OFF_STREAK:
                 self._off("uplink_back")
+
+    def _bot_restarted(self) -> bool:
+        """Интерфейс подключился к агенту снова с прошлого такта (счёт подключений `channels.telegram` сменился) —
+        бот перезапущен отдельно от агента. Не прочитать — не повод."""
+        try:
+            got = int(self._c.telegram.adapter().connects)
+        except (HostRefused, ApiError) as e:
+            log.info("обход: адаптер Telegram не прочитан: %s", e)
+            return False
+        before, self._m.connects = self._m.connects, got
+        return before is not None and got != before
 
     # ── переключения ─────────────────────────────────────────────────────────
     def _on(self, now: float) -> None:

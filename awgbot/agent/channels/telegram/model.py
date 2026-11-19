@@ -134,11 +134,15 @@ Token = Annotated[str, Min(20), Max(128), Hidden()]
 @dataclass(frozen=True)
 class Adapter:
     """Адаптер Telegram установки: `on` — включён (у шлюза «без бота» — нет); `number`,
-    `handle`, `name` — бот, как назвал себя после `getMe` (0 и пусто — ещё не называл)."""
+    `handle`, `name` — бот, как назвал себя после `getMe` (0 и пусто — ещё не называл);
+    `connects` — сколько раз интерфейс подключался к этому процессу агента (память процесса,
+    растёт с каждым `adapter_up`): сменился — интерфейс перезапущен (он перезапускается
+    отдельно от агента)."""
     on: bool
     number: Annotated[int, Min(0)] = 0
     handle: Annotated[str, Max(64)] = ""
     name: Annotated[str, Max(128)] = ""
+    connects: Annotated[int, Min(0)] = 0
 
 
 Mode = Literal["poll", "webhook", "off"]

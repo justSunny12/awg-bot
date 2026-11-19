@@ -13,8 +13,9 @@ from awgbot.agent.gw.host.facts import Facts
 from awgbot.agent.gw.host.follow import Follower
 from awgbot.agent.gw.host.issued import Issued
 from awgbot.agent.gw.host.lock import Reasserter
-from awgbot.agent.gw.host.model import (NO_PEER, Applied, Env, Followed, Healed, Link, LinkPeer, Plumbing, Probe,
-                                        ReassertWhy, Reasserted, Recovered, Stale, Uplink, UplinkPut)
+from awgbot.agent.gw.host.model import (NO_PEER, UPLINK_STALE_S, Applied, Env, Followed, Healed, Link, LinkPeer,
+                                        Plumbing, Probe, ReassertWhy, Reasserted, Recovered, Stale, Uplink, UplinkPeer,
+                                        UplinkPut)
 from awgbot.agent.gw.host.month import Month
 from awgbot.agent.gw.host.probe import Prober, reads
 from awgbot.agent.gw.host.txn import envmap
@@ -27,7 +28,7 @@ from awgbot.agent.wire.gwchan import wgconf
 from awgbot.agent.wire.gwchan.doc import EnvPut, LinkConf, UplinkConf
 from awgbot.common import srvaddr
 from awgbot.proto.errors import ApiError
-from awgbot.proto.types import Addr4, Bytes, Max, Min, Moment, Port, WgKey
+from awgbot.proto.types import Addr4, Bytes, IfName, Max, Min, Moment, Port, Seconds, WgKey
 
 
 class GwHost:
@@ -96,6 +97,19 @@ class GwHost:
         return LinkPeer(pub=WgKey(str(p.pub)), addr=Addr4(addr) if addr else None,
                         port=Port(port) if addr and port else None,
                         handshake=reads.moment_of(self._clock, ts) if ts else None, alive=alive)
+
+    def uplink_peer(self) -> UplinkPeer | None:
+        iface = reads.uplink_if_strict(self._host)         # не узнать — отказ: «аплинка нет» решило бы за аплинк
+        if not iface:
+            return None
+        got = self._host.handshake(iface)                  # не ответила служба хоста — отказ общей формы
+        if not got.present:
+            return UplinkPeer(iface=IfName(iface), handshake="absent", age=None)
+        if got.at is None:
+            return UplinkPeer(iface=IfName(iface), handshake="never", age=None)
+        age = Seconds(max(0, int(self._clock.now().timestamp()) - int(got.at)))
+        # «свежее» — тем же порогом, что аплинк такта (`reads.uplink`)
+        return UplinkPeer(iface=IfName(iface), handshake="fresh" if age <= UPLINK_STALE_S else "stale", age=age)
 
     def claim(self) -> Annotated[str, Max(1024)] | None:
         return self._issued.claim()

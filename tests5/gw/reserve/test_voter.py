@@ -76,6 +76,39 @@ def test_no_quorum_section_takes_the_probes_down_and_the_vote_away(rig):
     assert rig.api.vote() is None
 
 
+def _open_socks(rig, addr: str = M.H_ADDR) -> list:
+    return [d for d in rig.net.by_addr(addr) if not d.closed]
+
+
+@pytest.mark.parametrize("tick_between", [True, False])
+def test_a_section_removed_and_put_again_opens_the_probe_socket_anew(rig, tick_between):
+    """Снятый раздел снял пространство зондов: сокет, привязанный к нему, закрыт, и новый раздел с теми же адресами
+    открывает свой — иначе пробы шли бы из сокета снятого пространства (слепота или ложное «не вижу»)."""
+    rig.qput()
+    rig.qtick()
+    first = _open_socks(rig)
+    assert len(first) == 1, "подготовка: сокет зонда открыт"
+    rig.api.quorum_put(None)
+    if tick_between:
+        rig.qtick()
+    assert first[0].closed, "сокет зонда снятого раздела не закрыт"
+    rig.qput()
+    rig.qtick()
+    now = _open_socks(rig)
+    assert len(now) == 1 and now[0] is not first[0], "новый раздел шлёт пробы из прежнего сокета"
+
+
+def test_without_the_node_the_probe_sockets_are_closed(rig):
+    """Узла шлюза нет (раздел резерва снят) — голоса нет, и сокеты зондов не остаются открытыми."""
+    rig.qput()
+    rig.qtick()
+    first = _open_socks(rig)
+    assert len(first) == 1, "подготовка: сокет зонда открыт"
+    rig.api.section_put(None)
+    rig.qtick()
+    assert first[0].closed, "без узла шлюза сокет зонда открыт"
+
+
 def test_a_gateway_outside_the_members_has_no_vote(rig):
     rig.put()
     rig.qput(members=("a", "b", "a4", "a5"))

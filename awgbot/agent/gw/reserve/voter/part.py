@@ -63,12 +63,16 @@ class Voters:
         now = self._c.mono()
         online, sess = self._p.guest.online(), self._p.guest.session()
         q = self._c.store.quorum()
+        # раздела или узла нет — сокеты зондов прочь: пространство зондов снято, а новый раздел с теми же адресами
+        # открыл бы пробы из сокета, привязанного к удалённому пространству
         if q is None or not q.probes.get("h"):
+            self._p.socks.ensure({})
             self.clear()
             return
         want, _failed = self._p.doc.apply()
         me = self._p.doc.my_node()
         if not me:
+            self._p.socks.ensure({})
             return
         self._p.socks.ensure({n: i.node_addr for n, i in want.items()})   # интерфейсы подняты — сокеты следом
         timing = self._p.doc.timing()

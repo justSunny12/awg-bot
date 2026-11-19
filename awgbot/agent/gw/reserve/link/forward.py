@@ -4,6 +4,8 @@
 с фактом записи DNS на адрес резерва. Закрывает: `idle` своего сервера — только если его номер переезда не старше
 последнего `serving` резерва, `state{idle}` резерва, раздел пропал. Факт записи «не знаю» решения не меняет. Источники
 пересылки — все AllowedIPs стороны зоны (адрес зоны и подсети туннеля основы), кроме сетей, куда ходит бот сам.
+Служба хоста не ответила, открыта ли пересылка, — пересылка не решается вовсе («не узнать» — не «закрыта»): ни
+отметки «открыта с», ни скрипта, ни снимка серверу.
 
 Событие о переезде (`evt_gateway_users_moved_to_reserve`) — при любом открытии пересылки (по слову и по такту), один
 раз на номер переезда, по своему взгляду зонда на сервер в момент открытия: «не вижу» — громкое с письмом (`dead`),
@@ -114,10 +116,17 @@ class Forward:
             return
         pr = self._c.store.progress()
         fact: bool | None = None
+        rsv = self._p.watch.rsv()
+        if rsv is None:
+            # служба хоста не сказала, открыта ли пересылка: «не узнать» — не «закрыта»; решать не по чему — ни отметки
+            # «открыта с», ни вызова скрипта, ни снимка серверу (решит такт, когда состояние прочитается)
+            return
+        is_open = bool(rsv.open)
         if sec.state != "away" and pr.reserve_state == "serving":        # запрос к авторитетному серверу — вне транзакции
             fact = self._p.record.points_to(sec.record, sec.peer_host) if sec.record and sec.peer_host else False
         w, since = self._p.voters.own_view()
-        is_open = self._p.watch.is_open()
+        # запасной источник пересылки (подсеть пользователей из юнита обвязки — служба хоста) — до транзакции
+        spare = self._spare(sec) if not is_open and (sec.state == "away" or pr.reserve_state == "serving") else None
         step = ""
         srcs: tuple[Net4, ...] = ()
         with self._c.store.tx():
@@ -134,7 +143,7 @@ class Forward:
             if sec2.state == "idle" and sec2.move >= pr.reserve_move and serving:
                 want = False                              # основа вернула пользователей и её слово новее
             if want and not is_open:
-                srcs = self._sources(sec2)
+                srcs = self._sources(sec2, spare)
                 pr.open_at = self._c.moment()
                 self._moved_notice(sec2, pr, w, since)
                 self._c.store.progress_put(pr)
@@ -190,9 +199,16 @@ class Forward:
         self._c.events.withdraw(thread_of(ev.evt_gateway_users_moved_to_reserve, {"move": told}))
         self._withdrawn = told
 
-    def _sources(self, sec: Section) -> tuple[Net4, ...]:
+    def _sources(self, sec: Section, spare: Net4 | None) -> tuple[Net4, ...]:
         """Что пускать с линка при открытой пересылке: все AllowedIPs стороны зоны; сети, куда бот ходит сам, — путь
-        наружу, не источники; конфиг без них — подсеть пользователей из юнита обвязки."""
+        наружу, не источники; конфиг без них — подсеть пользователей из юнита обвязки (`spare`, прочитана до
+        транзакции: служба хоста внутри неё не зовётся)."""
+        mine = self._zone_nets(sec)
+        if mine:
+            return tuple(Net4(n) for n in mine)
+        return (spare,) if spare else ()
+
+    def _zone_nets(self, sec: Section) -> list[str]:
         try:
             nets = wgconf.split_list(wgconf.parse(sec.conf).get("Peer", "AllowedIPs"))
         except wgconf.WgConfError:
@@ -201,14 +217,16 @@ class Forward:
             out = {str(n) for n in self._c.telegram.networks().out}
         except ApiError:
             out = set()
-        mine = [n for n in nets if n not in out]
-        if mine:
-            return tuple(Net4(n) for n in mine)
+        return [n for n in nets if n not in out]
+
+    def _spare(self, sec: Section) -> Net4 | None:
+        """Подсеть пользователей из юнита обвязки — только когда AllowedIPs стороны зоны источников не дают."""
+        if self._zone_nets(sec):
+            return None
         try:
-            net = self._c.gwhost.env().client_subnet
+            return self._c.gwhost.env().client_subnet
         except (HostRefused, ApiError):
-            net = None
-        return (net,) if net else ()
+            return None
 
 
 __all__ = ["Forward", "thread_of"]

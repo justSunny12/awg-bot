@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import pytest
 
+from awgbot.agent.channels.telegram.model import Networks
 from awgbot.agent.wire.pair.guest import GwState
+from awgbot.core.link.model import RsvState
 from awgbot.agent.wire.quorum.words import QNeed, QShare
 
 from . import _make as M
@@ -220,3 +222,45 @@ def test_serving_asks_for_a_reresolve_of_the_uplink_to_the_second_server(rig):
     rig.tick()
     follows = rig.gw.calls_of("uplink_follow")
     assert follows and (follows[0]["name"], follows[0]["expect"]) == (M.RECORD, M.RSV_IP)
+
+
+# ── «не узнать» состояние пересылки ──────────────────────────────────────────
+def test_an_unanswered_host_decides_nothing_about_forwarding(rig):
+    """Служба хоста не ответила, открыта ли пересылка, — это не «закрыта»: три такта подряд ни перезаписи «открыта
+    с», ни вызова скрипта, ни коммита (снимок серверу не будится)."""
+    rig.put(M.section(state="away", move=5))
+    rig.tick()
+    link = rig.api.link()
+    assert link.open is True, "подготовка: пересылка открыта"
+    since, puts = link.open_since, len(_opens(rig))
+    commits: list[object] = []
+    rig.st.kernel.on_commit(lambda c: commits.append(c.owners) if "gw.reserve" in c.owners else None)
+    rig.host.reset("link.gw_rsv_state").refuse("link.gw_rsv_state", "unavailable", why="connect", detail="DUMMY")
+    for _ in range(3):
+        rig.tick(5)
+    assert len(_opens(rig)) == puts, "пересылка «открыта» заново, пока служба хоста молчала"
+    assert commits == [], "такт писал, пока служба хоста молчала (снимок серверу — каждые 5 с)"
+    rig.host.reset("link.gw_rsv_state").answer_with("link.gw_rsv_state", lambda: RsvState(
+        conf=rig.scene.conf, up=rig.scene.up, open=rig.scene.open, sources=rig.scene.sources, tg=rig.scene.tg))
+    rig.tick(5)
+    assert rig.api.link().open_since == since, "«открыта с» переписано после молчания службы хоста"
+
+
+def test_the_spare_source_of_forwarding_is_read_outside_the_transaction(rig):
+    """AllowedIPs стороны зоны источников не дали — подсеть пользователей из юнита обвязки; служба хоста за ней ходит
+    до транзакции записи, а не внутри неё."""
+    rig.telegram.reset("networks").answer("networks", Networks(core=(), learned=(), out=M.TG_OUT + M.ZONE_NETS))
+    inside: list[bool] = []
+
+    def env() -> object:
+        ran_now: list[int] = []
+        rig.st.kernel.after_commit(lambda: ran_now.append(1))   # вне транзакции исполняется сразу
+        inside.append(not ran_now)
+        return M.env_fact()
+
+    rig.gw.reset("env").answer_with("env", env)
+    rig.put(M.section(state="away", move=5))
+    rig.tick()
+    opened = [a for a in rig.host.calls_of("link.gw_rsv_put") if a["step"] == "open"]
+    assert opened and [str(n) for n in opened[0]["sources"]] == ["10.8.0.0/24"], opened
+    assert inside and not any(inside), "служба хоста позвана внутри транзакции записи"

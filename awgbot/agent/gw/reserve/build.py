@@ -9,9 +9,11 @@
 - `host` — сторона хоста (`_host.Core` над клиентом службы хоста; тестам — по протоколу `_host.Host`):
   `link.gw_rsv_state`, `gw_rsv_transfer`, `gw_rsv_up`, `gw_rsv_put`, `gw_rsv_tg`; `zone.quo_state`, `quo_up`, `quo_down`,
   `quo_wipe` (сторона зондов `gateway`); `net.socket(quo_probe)` и `net.socket(uplink_dns)` — только через `net` ниже;
-- `gwhost` — договор `gw.host` (`env`, `uplink`, `uplink_conf`, `uplink_follow`, `link_peer`, `link_peer_put`);
-  `channel` — договор `gw.channel` (`send` — слово `qview` своему серверу); `telegram` — договор `channels.telegram`
-  (`networks().out` — сети, куда бот ходит сам: путь наружу, а не источники пересылки);
+- `gwhost` — договор `gw.host` (`env`, `uplink` — Endpoint аплинка для панели, `uplink_peer` — рукопожатие аплинка
+  живьём для обхода Telegram, `uplink_conf`, `uplink_follow`, `link_peer`, `link_peer_put`); `channel` — договор
+  `gw.channel` (`send` — слово `qview` своему серверу); `telegram` — договор `channels.telegram` (`networks().out` —
+  сети, куда бот ходит сам: путь наружу, а не источники пересылки; `adapter().connects` — счёт подключений
+  интерфейса: сменился, пока обход включён, — метка Bot API ставится заново сразу);
 - `dns` — чтение записи у авторитетного сервера зоны мимо кэшей (`record.Authority`: `addrs(name)`, не прочиталась —
   `OSError`/`ValueError`). Не назван — `record.AuthDns` над `common/dnsauth.Names` (весь поход ≤ 10 с);
 - `net` — шов сети (`_net.Net`): сокет зонда (`probe(addr)` → `Datagram` с `send`, `recv` без ожидания, `close`;

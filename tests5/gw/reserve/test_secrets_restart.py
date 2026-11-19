@@ -34,7 +34,7 @@ def test_events_carry_no_secret(rig):
     rsv.sync()
     rig.auth.answer = (M.RSV_IP,)
     rig.tick()
-    rig.gw.reset("uplink").answer("uplink", M.uplink_fact(age=900))
+    rig.gw.reset("uplink_peer").answer("uplink_peer", M.uplink_peer_fact(age=900))
     for _ in range(6):
         rig.tick(15)
     assert rig.events.emitted, "подготовка: события выпущены"

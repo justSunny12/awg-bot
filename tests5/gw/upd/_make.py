@@ -104,7 +104,7 @@ class Scene:
         self.guard: bool | list[bool] = False         # сторож взведён; список — ответы по порядку, последний остаётся
         self.trail: list[str] = []                     # общий порядок: «guard:True», «ack:done» …
         self.gate: Gate | None = None
-        self.apply_error: ApiError | None = None
+        self.apply_error: BaseException | None = None   # отказ установщика (`ApiError`) или сбой сверх его отказов
         self.revert_error: ApiError | None = None
         self.rolled: Rolled | None = None
         self.rk_busy = False

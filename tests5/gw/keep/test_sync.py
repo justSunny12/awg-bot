@@ -101,6 +101,13 @@ def test_a_commit_of_a_lower_owner_wakes_the_sync_tick(rig, owner):
     assert JOB in rig.st.sched.woken(), f"коммит {owner} не будит {JOB}"
 
 
+def test_a_commit_of_the_plumbing_does_not_wake_the_sync_tick(rig):
+    """Счёт линка и перевыставление для SSH-доступа из копии идут по такту монитора (он и так зовёт `tick` после своей
+    транзакции): побудка коммитом `gw.host` собирала бы блок дважды за такт — два обращения к службе хоста."""
+    rig.st.commit_of("gw.host")
+    assert JOB not in rig.st.sched.woken(), f"коммит gw.host будит {JOB}"
+
+
 def test_nothing_goes_while_a_question_about_the_copy_hangs(rig):
     rig.scene.conf = dict(OWN_CONF)
     rig.open()
@@ -166,6 +173,17 @@ def test_an_updated_agent_without_the_first_start_mark_is_not_new(tmp_path):
     r = Rig(tmp_path / "upd", first_start=None)
     h = dict(r.part().hello())
     assert h.get("keep_new") is False and h.get("keep_fresh") is False, h
+
+
+def test_the_hello_after_the_end_of_the_pairing_carries_the_copy_fields(rig):
+    """В сопряжении привет идёт без полей копии; сессия после его конца (фаза `done`) — с ними: этой сессии сервер
+    возвращает блок слота переустановленного шлюза."""
+    rig.scene.phase = "linked"
+    assert not {"keep_hash", "keep_new", "keep_fresh"} & set(rig.part().hello())
+    rig.scene.phase = "done"
+    h = dict(rig.part().hello())
+    assert {"keep_hash", "keep_new", "keep_fresh"} <= set(h), h
+    assert h.get("keep_new") is True and h.get("keep_fresh") is True, h
 
 
 def test_the_base_of_a_clean_install_is_a_start_step_after_the_first_start_mark(rig):

@@ -7,8 +7,9 @@
 Правила, на которые опираются экраны и терминал:
 - чтение чистое: `questions` ничего не пишет и не снимает — потерявший смысл вопрос владелец не отдаёт, а снимает
   его такт владельца или ближайший `answer`;
-- кто ответил первым (чат бота шлюза или терминал), тот и решил: ответы идут к владельцу по одному, второй застаёт
-  вопрос решённым или о другом значении — `failed{why: stale}` владельца; вопроса раздела у владельцев нет — тот же
+- кто ответил первым (чат бота шлюза или терминал), тот и решил: ответы на вопрос раздела идут к владельцу по
+  одному, второй застаёт вопрос решённым или о другом значении — `failed{why: stale}` владельца; ответы на разные
+  разделы друг друга не ждут (три раздела копии настроек — один вопрос); вопроса раздела у владельцев нет — тот же
   отказ здесь, без вызова владельца;
 - «вопрос снят» уходит только о вопросе, о котором очередь говорит (последняя строка нити — «ждёт»): снятие, о
   котором человеку не говорили, ни строки в чате, ни строки журнала не даёт; вопрос о копии настроек другого вида
@@ -45,7 +46,16 @@ class Ask:
         self._events: Final = events
         self._askers: Final = askers
         self._queue: Final = queue
-        self._answering: Final = threading.Lock()     # ответы — по одному: второй застаёт вопрос решённым
+        # ответы на один вопрос — по одному (второй застаёт его решённым); замок — на раздел: ответ про аплинк,
+        # идущий минуты, не держит ответ про почту
+        self._guard: Final = threading.Lock()
+        self._answering: dict[Section, threading.Lock] = {}
+
+    def _lock_of(self, section: Section) -> threading.Lock:
+        """Замок ответа раздела; три раздела копии настроек — один вопрос, один замок."""
+        key: Section = "keep" if section in KEEP else section
+        with self._guard:
+            return self._answering.setdefault(key, threading.Lock())
 
     # ── владельцы ────────────────────────────────────────────────────────────
     def _owners(self) -> dict[Section, Asker]:
@@ -71,7 +81,7 @@ class Ask:
         asker = self._owners().get(section)
         if asker is None:
             raise ApiError("failed", {"why": STALE})
-        with self._answering:
+        with self._lock_of(section):
             return asker.answer(section, server_print, accept)
 
     def asked(self, section: Section) -> None:

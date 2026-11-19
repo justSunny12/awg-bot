@@ -2,7 +2,9 @@
 сопряжения; ход для терминала.
 
 Агент один и тот же до и после сопряжения: перезапуска нет. Токен с вышедшим сроком — отказ до первого действия.
-Повтор той же команды (тот же номер, ход уже идёт) линк не трогает — ответ ход. Новая команда, чей линк встал:
+Повтор той же команды (тот же номер, ход уже идёт) линк не трогает — ответ ход; исключение — фаза `pairing`, а
+интерфейса линка на хосте нет (линк по токену ставится без юнита и после перезагрузки хоста сам не встаёт): линк
+по токену ставится заново, запись и эфемерная пара те же, попытка подключения — сразу. Новая команда, чей линк встал:
 очередь ответов прошлому серверу — прочь, подключения снова разрешены (после отказа сервера они стояли) и попытка —
 сразу; смена ключей прошлого подключения, дошедшая до переключения, снимается сама: её живой конфиг больше не стоит
 (`gw.rekey`). Команда, чей линк не поднялся, ничего не меняет.
@@ -18,6 +20,7 @@ from awgbot.agent.gw.join import conf
 from awgbot.agent.gw.join.ctx import Ctx, log
 from awgbot.agent.gw.join.model import JoinWhy, Phase, Progress
 from awgbot.agent.gw.join.store import Rec
+from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.wire.gwchan import jointoken
 from awgbot.agent.wire.gwchan.doc import LinkConf
 from awgbot.agent.wire.token import TokenError
@@ -50,6 +53,8 @@ def begin(ctx: Ctx, token: str) -> Progress:
     with ctx.lock:
         st = ctx.store.join()
         if st.get("id") == tok.join_id and st.get("phase") in GOING:
+            if st.get("phase") == "pairing" and _link_gone(ctx):
+                _relink(ctx, tok)
             got = progress(ctx)
             assert got is not None                        # запись только что прочитана
             return got
@@ -75,6 +80,28 @@ def begin(ctx: Ctx, token: str) -> Progress:
     got = progress(ctx)
     assert got is not None
     return got
+
+
+def _link_gone(ctx: Ctx) -> bool:
+    """Интерфейса линка на хосте нет (живой обход): линк по токену ставится без юнита и после перезагрузки хоста сам
+    не встаёт. Служба хоста не ответила — «не узнать», а не «нет»: повтор линк не трогает."""
+    try:
+        return ctx.host.probe().link.handshake == "absent"
+    except (HostRefused, ApiError) as e:
+        log.info("gateway: линк сопряжения не прочитан — повтор команды его не трогает: %s", e)
+        return False
+
+
+def _relink(ctx: Ctx, tok: jointoken.JoinToken) -> None:
+    """Повтор той же команды, а линка по токену на хосте нет: линк заново, запись и эфемерная пара — те же (код на
+    экране тот же), попытка подключения — сразу."""
+    port = Port(tok.channel_port) if tok.channel_port else None
+    applied = ctx.host.quarantine_put(LinkConf(conf=conf.token_link(tok)), port)
+    if applied.state != "ok":
+        log.warning("gateway: линк по команде подключения не поднялся: %s", applied.detail)
+        raise ApiError("failed", {"why": "link", "detail": applied.detail})
+    ctx.channel.reconnect()
+    log.info("gateway: линка сопряжения на хосте не было — поднят снова по той же команде (слот %s)", tok.slot)
 
 
 def until_of(ctx: Ctx, st: Rec) -> Moment | None:

@@ -118,6 +118,9 @@ class Doc:
                 log.warning("quorum: зонды не сняты: %s %s", ran.why or ran.end, ran.text)
         except HostRefused as e:
             log.warning("quorum: зонды не сняты: %s", e)
+        # сокеты зондов привязаны к снятому пространству: новый раздел с теми же адресами должен открыть их заново,
+        # даже если придёт раньше такта голосующего
+        self._p.socks.ensure({})
         with self._c.store.tx():
             self._c.store.drop(QUORUM, VOTES)
         self._digest = self._apply_mono = None

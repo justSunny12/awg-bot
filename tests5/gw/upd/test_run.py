@@ -90,6 +90,21 @@ def test_a_failed_install_is_answered_with_the_wire_code_and_told_once(w):
     assert bare(str(ev[0].fields.get("version"))) == TARGET_V
 
 
+def test_an_unexpected_install_failure_is_failed_at_once_with_the_reason_install(w):
+    """Сбой установщика сверх его отказов не оставляет команду «ставится» до следующей сессии канала: сразу
+    `failed{install}` серверу и одно событие человеку."""
+    w.scene.apply_error = RuntimeError("DUMMY installer crashed")
+    w.p.word("upd", upd_word())
+    assert w.p.until(_terminal(w)), "команда осталась «ставится»"
+    w.p.halt()
+    last = w.scene.acks(UPD_ID)[-1]
+    assert last[1:] == ("failed", "install"), last
+    got = w.p.api.state()
+    assert (got.state, got.why) == ("failed", "install")
+    ev = w.st.events.of(FAILED)
+    assert [e.variant for e in ev] == ["fleet"] and ev[0].fields.get("reason") == "install"
+
+
 def test_a_failed_catch_up_is_told_as_a_catch_up(w):
     w.scene.apply_error = ApiError("failed", {"why": "fetch_failed"})
     w.p.word("upd", upd_word(why="catchup", tries=1))

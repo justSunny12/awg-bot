@@ -2,10 +2,10 @@
 
 Что взято из договора: `gw/reserve/api.py` (8 операций; такты `gw.reserve.tick` и `gw.reserve.quorum`, долгие задачи
 `gw.reserve.guest` и `gw.reserve.probes`), `gw/reserve/model.py` (типы, сроки, три настройки); соседи — `gw.host.api.Api`
-(`uplink_follow`, `uplink`, `link`, `link_peer`, `link_peer_put`, `env`), `gw.channel.api.Api` (`send`, `state`),
-порт `gw.channel.api.Part` (исполняет модуль), `channels.telegram.api.Api` (`networks`, `adapter`); служба хоста —
-`core.link` (`gw_rsv_*`), `core.zone` (`quo_*`), `core.net.socket`; провод — `wire/pair/guest.py`,
-`wire/quorum/**`, `wire/gwchan/{doc,prints,check_conf}.py`; алгоритм — `agent/quorum` (`Timing()`).
+(`uplink_follow`, `uplink`, `uplink_peer`, `link`, `link_peer`, `link_peer_put`, `env`), `gw.channel.api.Api`
+(`send`, `state`), порт `gw.channel.api.Part` (исполняет модуль), `channels.telegram.api.Api` (`networks`,
+`adapter`); служба хоста — `core.link` (`gw_rsv_*`), `core.zone` (`quo_*`), `core.net.socket`; провод —
+`wire/pair/guest.py`, `wire/quorum/**`, `wire/gwchan/{doc,prints,check_conf}.py`; алгоритм — `agent/quorum` (`Timing()`).
 
 Сборка — по докстроке `gw/reserve/build.py`:
 - `build(base, *, host, gwhost, channel, telegram, dns, net, monotonic, spread) -> Built[Api]`; сторона хоста —
@@ -41,7 +41,7 @@ from awgbot.agent.channels.telegram.model import Adapter, Networks
 from awgbot.agent.gw.channel import api as channel_api
 from awgbot.agent.gw.channel.model import State
 from awgbot.agent.gw.host import api as gwhost_api
-from awgbot.agent.gw.host.model import Env, Followed, Link, LinkPeer, Uplink
+from awgbot.agent.gw.host.model import UPLINK_STALE_S, Env, Followed, Link, LinkPeer, Uplink, UplinkPeer
 from awgbot.agent.gw.reserve import _host as reserve_host
 from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.kernel.wiring import Base
@@ -145,6 +145,12 @@ def uplink_fact(*, age: int = 20, endpoint: str = "wg.example.org", is_ip: bool 
                   endpoint_is_ip=is_ip, device="ab12cd34", rule=True, route=True)
 
 
+def uplink_peer_fact(*, age: int | None = 20, iface: str = "awgup", handshake: str = "") -> UplinkPeer:
+    """Рукопожатие аплинка живьём (`gw.host.uplink_peer`): свежее — не старше `UPLINK_STALE_S`."""
+    hs = handshake or ("never" if age is None else "fresh" if age <= UPLINK_STALE_S else "stale")
+    return UplinkPeer(iface=iface, handshake=hs, age=age)                                  # type: ignore[arg-type]
+
+
 def env_fact() -> Env:
     return Env(client_subnet="10.8.0.0/24", link_if="awglink", admin_ips=("10.8.0.2",), lan_mode=False,   # type: ignore[arg-type]
                lan_subnets=(), peer_lan_nets=(), resolver="10.8.0.1", channel_port=8787)                  # type: ignore[arg-type]
@@ -155,6 +161,7 @@ def neighbours(clock: FakeClock) -> tuple[Any, Any, Any]:
     gw = fake(gwhost_api.Api)
     gw.answer("link", link_fact())
     gw.answer("uplink", uplink_fact())
+    gw.answer("uplink_peer", uplink_peer_fact())
     gw.answer("env", env_fact())
     gw.answer("uplink_conf", None)
     gw.answer_with("link_peer", lambda: LinkPeer(pub=PUB, addr=PRIMARY_IP, port=51820,                # type: ignore[arg-type]
@@ -340,4 +347,5 @@ class Rig:
 __all__ = ["CHAN", "E", "G", "GW_SIDE", "H_ADDR", "H_RESP", "HostScene", "LINE", "MODULE", "NAME", "NEW_IP",
            "NODE", "Net", "PEER", "POINT_Y", "PRIMARY_IP", "PSK", "PSK2", "QF", "QPORT", "RECORD", "RSV_IP",
            "R_ADDR", "R_RESP", "Rig", "SLOT", "TG_OUT", "ZONE_NETS", "ZONE_SIDE", "env_fact", "link_fact",
-           "Auth", "neighbours", "probe_conf", "qsection", "ran", "rsv_conf", "section", "uplink_fact"]
+           "Auth", "neighbours", "probe_conf", "qsection", "ran", "rsv_conf", "section", "uplink_fact",
+           "uplink_peer_fact"]

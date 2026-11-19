@@ -66,6 +66,19 @@ class Uplink:
     route: bool | None
 
 
+UplinkHandshake = Literal["fresh", "stale", "never", "absent"]   # absent — аплинк назван, интерфейса в ядре нет
+
+
+@dataclass(frozen=True)
+class UplinkPeer:
+    """Рукопожатие аплинка в ядре сейчас (живое чтение, не факт такта): интерфейс аплинка, рукопожатие — свежее
+    (не старше `UPLINK_STALE_S`), старое, не было ни разу или интерфейса в ядре нет (`absent`: аплинк назван, но не
+    поднят — не «аплинка нет»), и сколько секунд ему (не было или интерфейса нет — `None`)."""
+    iface: IfName
+    handshake: UplinkHandshake
+    age: Seconds | None
+
+
 Mark = Literal["unmarked", "confirmed", "foreign", "unconfirmed", "unknown"]   # помечен ли шлюз у сервера
 UnitState = Literal["active", "activating", "inactive", "failed", "unknown"]
 
@@ -264,4 +277,5 @@ __all__ = ["ACTIVATING", "APPLYING", "Applied", "ApplyHow", "ApplyWhy", "Env", "
            "HANDSHAKE_MAX_AGE", "Handshake", "Healed", "INSTALL_WAIT_S", "LINK_PROBE_S", "Link", "LinkPeer", "Mark",
            "NOT_INSTALLED", "NO_PEER", "NamedSet", "Plumbing", "Probe", "REASSERT_GAP_S", "ReassertState",
            "ReassertWhy", "Reasserted", "Recovered", "SETTINGS", "SkipWhy", "SshPort", "Stale", "Table", "UNIT_WAIT_S",
-           "UPLINK_PROBE_S", "UPLINK_STALE_S", "UnitState", "Uplink", "UplinkPut", "UplinkState"]
+           "UPLINK_PROBE_S", "UPLINK_STALE_S", "UnitState", "Uplink", "UplinkHandshake", "UplinkPeer", "UplinkPut",
+           "UplinkState"]

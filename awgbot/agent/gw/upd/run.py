@@ -115,7 +115,8 @@ def check(ctx: Ctx, stop: threading.Event) -> None:
 
 
 def apply(ctx: Ctx, cmd: Rec, step: ReleaseRef) -> None:
-    """Отдать ступень установщику; отказ — `failed` с причиной кодом."""
+    """Отдать ступень установщику; отказ — `failed` с причиной кодом. Сбой установщика сверх его отказов (любое
+    другое исключение) — тоже сразу `failed{install}` с текстом сбоя: ответ серверу и событие человеку."""
     with ctx.lock:
         if not _same(ctx, cmd, "accepted"):
             return
@@ -133,6 +134,10 @@ def apply(ctx: Ctx, cmd: Rec, step: ReleaseRef) -> None:
         return
     except HostRefused as e:
         _failed(ctx, cmd, Why("host", detail=e.refusal.detail or e.refusal.why or e.refusal.code))
+        return
+    except Exception as e:                                # noqa: BLE001 — иначе команда висела бы в `applying`
+        # до следующей сессии канала: неудача установки — сразу, ответом серверу и событием человеку
+        _failed(ctx, cmd, Why("install", detail=str(e) or type(e).__name__))
         return
     log.info("набор: ступень %s отдана установщику — он перезапустит агента", step.tag)
 

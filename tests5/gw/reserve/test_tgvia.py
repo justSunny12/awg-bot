@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+from awgbot.agent.channels.telegram.model import Adapter
 from awgbot.agent.gw.reserve import model as m
 
 from . import _make as M
@@ -15,7 +16,14 @@ VIA = "evt_gateway_tg_via_reserve"
 
 
 def _dead_uplink(rig, *, age: int = m.TG_STALE_S + 120, **kw) -> None:
+    """Аплинк молчит — по живому рукопожатию (`uplink_peer`); факт такта (`uplink`) — для Endpoint на панели."""
     rig.gw.reset("uplink").answer("uplink", M.uplink_fact(age=age, **kw))
+    rig.gw.reset("uplink_peer").answer("uplink_peer", M.uplink_peer_fact(age=age))
+
+
+def _live_uplink(rig) -> None:
+    rig.gw.reset("uplink").answer("uplink", M.uplink_fact(age=20))
+    rig.gw.reset("uplink_peer").answer("uplink_peer", M.uplink_peer_fact(age=20))
 
 
 def _run(rig, seconds: int, step: int = m.TG_CHECK_S) -> None:
@@ -88,7 +96,7 @@ def test_two_good_uplink_probes_in_a_row_switch_the_bypass_off(rig):
     rig.net.uplink_answers = [True, True]
     _run(rig, 300)
     assert rig.api.tgvia().on is True, "ответы пробы при старом рукопожатии аплинка — аплинк ещё не жив"
-    rig.gw.reset("uplink").answer("uplink", M.uplink_fact(age=20))
+    _live_uplink(rig)
     rig.net.uplink_answers = [True, True]
     _run(rig, 300)
     assert rig.api.tgvia().on is False
@@ -101,7 +109,7 @@ def test_a_missed_probe_between_two_good_ones_keeps_the_bypass(rig):
     rig.tick()
     _dead_uplink(rig)
     _run(rig, 60)
-    rig.gw.reset("uplink").answer("uplink", M.uplink_fact(age=20))
+    _live_uplink(rig)
     rig.net.uplink_answers = [True, False, True]
     _run(rig, 200, step=5)
     assert rig.api.tgvia().on is True, "две удачные пробы — подряд, пропуск сбивает счёт"
@@ -154,3 +162,99 @@ def test_the_bypass_marks_survive_a_new_document_and_a_restart(rig):
     _dead_uplink(rig)
     _run(rig, 60)
     assert rig.events.of(VIA) == [], "тот же эпизод после перезапуска сказан снова"
+
+
+# ── живое рукопожатие аплинка ────────────────────────────────────────────────
+def test_the_bypass_goes_on_after_its_term_of_silence_whatever_the_monitor_tick_says(rig):
+    """Аплинк замолчал сразу после такта монитора: обход включается по живому рукопожатию через `TG_STALE_S`, а не
+    через срок такта монитора сверху (факт такта всё это время — «свежее»)."""
+    rig.put()
+    rig.tick()
+    hs = rig.clock.now().timestamp()
+    rig.gw.reset("uplink_peer").answer_with(
+        "uplink_peer", lambda: M.uplink_peer_fact(age=int(rig.clock.now().timestamp() - hs)))
+    _run(rig, m.TG_STALE_S - m.TG_CHECK_S)
+    assert rig.api.tgvia().on is False, "обход включился раньше срока молчания"
+    rig.tick(m.TG_CHECK_S)
+    assert rig.api.tgvia().on is True, "обход ждёт такта монитора, а не живого рукопожатия"
+    assert rig.gw.calls_of("uplink_peer"), "рукопожатие аплинка не читалось живьём"
+
+
+def test_the_bypass_goes_off_by_the_live_handshake_while_the_monitor_tick_still_says_stale(rig):
+    rig.put()
+    rig.tick()
+    _dead_uplink(rig)
+    _run(rig, 60)
+    assert rig.api.tgvia().on is True
+    rig.gw.reset("uplink_peer").answer("uplink_peer", M.uplink_peer_fact(age=10))   # факт такта — прежний, «старое»
+    rig.net.uplink_answers = [True, True]
+    _run(rig, 300)
+    assert rig.api.tgvia().on is False, "выключение обхода ждёт такта монитора"
+
+
+def test_an_unread_uplink_handshake_decides_nothing(rig):
+    """Служба хоста не ответила на живое чтение — «не узнать»: обход не снимается и не включается."""
+    rig.put()
+    rig.tick()
+    _dead_uplink(rig)
+    _run(rig, 60)
+    assert rig.api.tgvia().on is True
+    rig.gw.reset("uplink_peer").refuse("uplink_peer", "unavailable", {"via": "core"})
+    _run(rig, 300)
+    assert rig.api.tgvia().on is True, "отказ чтения снял обход, как будто аплинка нет"
+
+
+def test_without_an_uplink_the_bypass_goes_off(rig):
+    rig.put()
+    rig.tick()
+    _dead_uplink(rig)
+    _run(rig, 60)
+    rig.gw.reset("uplink_peer").answer("uplink_peer", None)
+    _run(rig, 30)
+    assert rig.api.tgvia().on is False
+
+
+def test_an_absent_uplink_interface_is_not_dead_and_not_gone(rig):
+    """Аплинк назван, а интерфейса в ядре нет — не «молчит» (обход не включается) и не «аплинка нет» (не снимается)."""
+    rig.put()
+    rig.tick()
+    rig.gw.reset("uplink_peer").answer("uplink_peer", M.uplink_peer_fact(age=None, handshake="absent"))
+    _run(rig, 300)
+    assert rig.api.tgvia().on is False
+    _dead_uplink(rig)
+    _run(rig, 60)
+    rig.gw.reset("uplink_peer").answer("uplink_peer", M.uplink_peer_fact(age=None, handshake="absent"))
+    _run(rig, 300)
+    assert rig.api.tgvia().on is True
+
+
+# ── перезапуск одного бота ───────────────────────────────────────────────────
+def _connects(rig, n: int) -> None:
+    rig.telegram.reset("adapter").answer("adapter", Adapter(on=True, number=1, handle="gw_bot", name="Gw", connects=n))
+
+
+def test_a_bot_restarted_alone_gets_the_mark_again_at_once(rig):
+    """Метка Bot API — сокетам юнита бота; бот перезапустился отдельно от агента (интерфейс подключился снова) —
+    правило метки ставится заново на ближайшем такте, а не через `ASSERT_EVERY_S`; сигнала пути нет — путь тот же."""
+    _connects(rig, 1)
+    rig.put()
+    rig.tick()
+    _dead_uplink(rig)
+    _run(rig, 60)
+    assert rig.api.tgvia().on is True
+    marks, signals = len(_tg_calls(rig)), list(_via(rig))
+    rig.tick(5)
+    assert len(_tg_calls(rig)) == marks, "метка ставится заново без повода"
+    _connects(rig, 2)
+    rig.tick(5)
+    assert _tg_calls(rig)[marks:] == [True], "метка после перезапуска бота ждёт срока повтора"
+    assert _via(rig) == signals, "перезапуск бота сменил путь"
+
+
+def test_a_bot_restart_without_the_bypass_marks_nothing(rig):
+    _connects(rig, 1)
+    rig.put()
+    _run(rig, 60)
+    _connects(rig, 2)
+    rig.tick(5)
+    assert True not in _tg_calls(rig)

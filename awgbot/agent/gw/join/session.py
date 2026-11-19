@@ -191,7 +191,11 @@ def open_box(ctx: Ctx, box: str) -> LinkConf | None:
 def done_ok(ctx: Ctx, body: Body) -> None:
     """`join_done_ok`: сервер принял конец сопряжения — `join_done` больше не шлётся, эфемерная пара прочь. Ход
     `done` остаётся видным терминалу (он опрашивает ход до конца и не должен увидеть «подключения нет» вместо
-    «готово»); запись сменит следующая команда подключения."""
+    «готово»); запись сменит следующая команда подключения.
+
+    Сопряжение кончилось в этой сессии — её привет шёл без полей копии настроек, а новой сессии сама по себе никто
+    не откроет: канал переподключается (после записи `acked`; ответ на документ к этому моменту уже ушёл — слова
+    сессии идут по порядку), и новая сессия приходит с полями копии."""
     with ctx.lock:
         st = ctx.store.join()
         if not st.get("id") or str(body.get("id") or "") != st.get("id") or st.get("phase") != "done":
@@ -201,7 +205,14 @@ def done_ok(ctx: Ctx, body: Body) -> None:
         with ctx.store.tx():
             ctx.store.join_put(rec)
         ctx.live.reset()
+        again, ctx.live.ended_here = ctx.live.ended_here, False
     log.info("gateway: сервер AWG принял конец сопряжения")
+    if again:
+        log.info("gateway: копией настроек обмениваемся с новой сессии — переподключаюсь")
+        try:
+            ctx.channel.reconnect()
+        except Exception as e:                            # noqa: BLE001 — обменяется после ближайшего обрыва
+            log.warning("gateway: переподключение канала после сопряжения не запрошено: %s", e)
 
 
 __all__ = ["done_ok", "eph_in", "fixed", "hello", "ok_in", "open_box", "pairing", "refused_in", "wrong_in"]

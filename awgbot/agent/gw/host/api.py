@@ -20,7 +20,7 @@ from typing import Annotated, Final, Protocol
 
 from awgbot.agent.access.model import ADMINS, ON_HOST, internal, rule
 from awgbot.agent.gw.host.model import (Applied, Env, Followed, Healed, Link, LinkPeer, Plumbing, Probe, ReassertWhy,
-                                        Reasserted, Recovered, Stale, Uplink, UplinkPut)
+                                        Reasserted, Recovered, Stale, Uplink, UplinkPeer, UplinkPut)
 from awgbot.agent.wire.gwchan.doc import EnvPut, LinkConf, UplinkConf
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Addr4, Bytes, Max, Min, Moment, Port
@@ -87,6 +87,15 @@ class Api(Protocol):
         один): «не узнать» не значит «сервер не виден». `alive` — по порогу этого модуля
         (`app.gateway.handshake_max_age`, читается на каждом вызове). Зовут подсказка адреса (`gw.reserve`) и поиск
         рабочего конфига (`gw.rekey`). Хост."""
+
+    @read(time="script")
+    @internal
+    def uplink_peer(self) -> UplinkPeer | None:
+        """Рукопожатие аплинка в ядре сейчас (`iface.handshake` интерфейса аплинка) — живое чтение, а не факт такта
+        монитора (такт идёт раз в минуты: возраст рукопожатия в нём застыл). Интерфейс аплинка — тот, что назвал
+        скрипт обвязки при применении, иначе тем же правилом, что обход; аплинка нет — `None`; назван, а в ядре его
+        нет — `absent` (не «аплинка нет»). Служба хоста не ответила (имя аплинка или рукопожатие не прочитаны) —
+        отказ общей формы: «не узнать» — не «аплинка нет». Зовёт обход Telegram через резерв (`gw.reserve`). Хост."""
 
     @read(time="script")
     @internal
@@ -207,7 +216,7 @@ class Api(Protocol):
 
 
 _ALL: Final = frozenset({"link", "uplink", "plumbing", "issued", "probe", "env", "link_conf", "uplink_conf",
-                         "link_peer", "claim", "observed", "heal", "reassert", "apply", "uplink_put", "uplink_keys_put",
-                         "uplink_recover", "link_switch", "link_peer_put", "uplink_follow", "quarantine_put", "install",
-                         "issued_raise", "month_merge"})
+                         "link_peer", "uplink_peer", "claim", "observed", "heal", "reassert", "apply", "uplink_put",
+                         "uplink_keys_put", "uplink_recover", "link_switch", "link_peer_put", "uplink_follow",
+                         "quarantine_put", "install", "issued_raise", "month_merge"})
 SERVED: Final = {"gateway": _ALL}
