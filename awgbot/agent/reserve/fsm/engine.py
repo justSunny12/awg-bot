@@ -6,14 +6,16 @@
 загрузки — по `mono`, другой — одно `host_rebooted`; прыжок часов хоста срок не двигает; роль журнала и состояние —
 одной фиксацией; `view` пишущую транзакцию не открывает; у каждой строки каждой таблицы — тест-строка; каждое имя
 `Emit` — из каталога событий. Таблицы `rsv_machine`, `rsv_effect`, `rsv_trace` (2 000 строк по кругу) — литералом
-только в `fsm/store.py`. Конструктор — `Kernel`, `Clock`, выпуск событий ядра, `health.boot`.
+только в `fsm/store.py`. Конструктор — `Kernel`, `Clock`, выпуск событий ядра, `health.boot`. Исполнение —
+`fsm/machines.py::Machines`; события самого движка — `agent_started`, `host_rebooted` (тело — прежний момент срока),
+`due` (тело — момент срока), `unpair`; момент входа в состояние и номер перехода ставит движок.
 """
 from __future__ import annotations
 
 import sqlite3
 from typing import Callable, Protocol, TypeVar
 
-from awgbot.agent.reserve.fsm.table import Event, MachineKey, MachineSpec, Row
+from awgbot.agent.reserve.fsm.table import Due, Event, JrnRoleAfter, MachineKey, MachineSpec, Row
 
 V = TypeVar("V")
 Outcome = Event                            # исход действия — событие тому же автомату (`effect_done` и свои имена)
@@ -46,6 +48,14 @@ class Engine(Protocol):
     def executor(self, kind: type, run: Callable[[object, str], Outcome | None]) -> None:
         """Исполнитель действий вида `kind` (вторым аргументом — ключ идемпотентности). `None` — исхода нет: действие
         остаётся в очереди до повтора."""
+
+    def journal(self, write: Callable[[sqlite3.Cursor, JrnRoleAfter, str], None]) -> None:
+        """Кто пишет роль журнала в транзакции перехода (подпакет журнала): роль после перехода и код факта
+        передачи. Переход с ролью без названного писателя — ошибка сборки."""
+
+    def due(self, seconds: float) -> Due:
+        """Срок через `seconds` секунд — момент, отметка монотонных часов и нынешняя загрузка хоста: сборщикам
+        фактов автоматов (в охранах и действиях таблиц часов нет)."""
 
     def start(self) -> None:
         """Шаг старта модуля, до открытия диспетчера: действия `run` → `wait`; каждому автомату — `agent_started`;
