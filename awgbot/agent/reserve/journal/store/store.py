@@ -1,35 +1,50 @@
 """store.py — фасад хранилища журнала: методы `api.JournalStore` по частям.
 
-Части (строка эпохи, смена роли, свои события, триггеры, диск) не знают друг о друге и делят один контекст
-(`_ctx.Ctx`); фасад только раздаёт вызовы. Новая часть — новый атрибут и её методы здесь же.
+Части (строка эпохи, смена роли, свои события, триггеры, счётчики, применение, хвост, перенос хвоста, открытие, диск)
+делят один контекст (`_ctx.Ctx`); фасад только раздаёт вызовы. Новая часть — новый атрибут и её методы здесь же.
 """
 from __future__ import annotations
 
 import sqlite3
 from contextlib import AbstractContextManager
-from typing import Final, Literal
+from typing import Final, Literal, Mapping, Sequence
 
 from awgbot.agent.reserve.fsm.table import MachineKey, Row
 from awgbot.agent.reserve.journal.store._ctx import Ctx
+from awgbot.agent.reserve.journal.store.apply import ApplyPart
+from awgbot.agent.reserve.journal.store.counts import CountsPart
 from awgbot.agent.reserve.journal.store.meta import MetaPart
-from awgbot.agent.reserve.journal.store.model import (EVENTS_PAGE, Epoch, Holder, JrnEvent, JrnMeta, Num, Rearmed,
-                                                     RoleWhy)
+from awgbot.agent.reserve.journal.store.model import (EVENTS_PAGE, Applied, CntBatch, CounterOp, Epoch, Holder,
+                                                     JrnEvent, JrnMeta, Num, Rearmed, Report, RoleWhy, TailCut,
+                                                     TailState)
+from awgbot.agent.reserve.journal.store.opener import OpenerPart
 from awgbot.agent.reserve.journal.store.own import OwnPart
+from awgbot.agent.reserve.journal.store.rebase import RebasePart
 from awgbot.agent.reserve.journal.store.records import Sealer
 from awgbot.agent.reserve.journal.store.role import RolePart
 from awgbot.agent.reserve.journal.store.segments import SegDir
+from awgbot.agent.reserve.journal.store.tail import TailPart
 from awgbot.agent.reserve.journal.store.triggers import TriggerPart
 from awgbot.agent.reserve.model import FenceWhy
+from awgbot.agent.traffic.model import Delta
 from awgbot.agent.wire.pair.jrn import JrnLine
+from awgbot.proto.types import Moment
 
 
 class Store:
-    def __init__(self, ctx: Ctx, *, meta: MetaPart, role: RolePart, own: OwnPart, triggers: TriggerPart) -> None:
+    def __init__(self, ctx: Ctx, *, meta: MetaPart, role: RolePart, own: OwnPart, triggers: TriggerPart,
+                 counts: CountsPart, apply: ApplyPart, tail: TailPart, rebase: RebasePart,
+                 opener: OpenerPart) -> None:
         self.ctx: Final = ctx
         self.meta_part: Final = meta
         self.role_part: Final = role
         self.own_part: Final = own
         self.triggers: Final = triggers
+        self.counts_part: Final = counts
+        self.apply_part: Final = apply
+        self.tail_part: Final = tail
+        self.rebase_part: Final = rebase
+        self.opener_part: Final = opener
         self._sealer: Final = Sealer()
 
     # ── строка эпохи ─────────────────────────────────────────────────────────
@@ -102,7 +117,55 @@ class Store:
     def seen_reset(self, host: str) -> None:
         self.own_part.seen_reset(host)
 
-    # ── диск ─────────────────────────────────────────────────────────────────
+    # ── счётчики ─────────────────────────────────────────────────────────────
+    def counts_note(self, cur: sqlite3.Cursor, rows: Sequence[Delta]) -> None:
+        self.counts_part.note(cur, rows)
+
+    def counter_op(self, cur: sqlite3.Cursor, op: CounterOp, args: Mapping[str, int | str]) -> None:
+        self.counts_part.op(cur, op, args)
+
+    def counts_out(self, host: str) -> CntBatch | None:
+        return self.counts_part.out(host)
+
+    def counts_acked(self, bn: Num) -> bool:
+        return self.counts_part.acked(bn)
+
+    def counts_cover(self, cs: Num, cb: Num) -> None:
+        self.counts_part.cover(cs, cb)
+
+    def counts_raise(self, bn: Num) -> None:
+        self.counts_part.lift(bn)
+
+    def counts_bn(self) -> Num:
+        return self.counts_part.bn()
+
+    def counts_apply(self, batch: CntBatch) -> bool | None:
+        return self.counts_part.apply(batch)
+
+    # ── применение событий держателя ─────────────────────────────────────────
+    def apply(self, batch: Sequence[JrnEvent], *, from_guest: bool) -> Applied:
+        return self.apply_part.apply(batch, from_guest=from_guest)
+
+    # ── хвост старой эпохи ───────────────────────────────────────────────────
+    def tail_held(self) -> bool:
+        return self.tail_part.held()
+
+    def tail_finalize(self, cur: sqlite3.Cursor, *, fork: Num, cut: Moment | None, e: Epoch) -> TailCut:
+        return self.tail_part.finalize(cur, fork=fork, cut=cut, e=e)
+
+    def tail_rows(self, states: tuple[TailState, ...] = ("wait",)) -> tuple[JrnEvent, ...]:
+        return self.tail_part.rows(states)
+
+    def tail_drop(self, cur: sqlite3.Cursor | None, state: TailState, numbers: Sequence[Num] | None = None) -> Num:
+        return self.tail_part.drop(cur, state, numbers)
+
+    def keys_restore(self) -> Num:
+        return self.tail_part.keys_restore()
+
+    def rebase(self, cur: sqlite3.Cursor, tail: Sequence[JrnEvent], *, from_guest: bool, now: Moment) -> Report:
+        return self.rebase_part.rebase(cur, tail, from_guest=from_guest, now=now)
+
+    # ── диск и процесс открытия ──────────────────────────────────────────────
     def segments(self, where: str = "", *, foreign: bool = False) -> SegDir:
         """Без `where` — хранилище второй стороны (`keep_dir`): у основы журнал основы — без правила эпох, у гостя
         — его собственный журнал на диске, правилом эпох. Названный каталог — журнал гостя: правилом эпох."""
@@ -112,6 +175,9 @@ class Store:
 
     def records(self) -> Sealer:
         return self._sealer
+
+    def opener(self) -> OpenerPart:
+        return self.opener_part
 
 
 __all__ = ["Store"]

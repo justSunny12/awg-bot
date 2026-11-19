@@ -69,6 +69,11 @@ class Ctx:
         finally:
             conn.execute("PRAGMA synchronous = NORMAL")
 
+    def full(self) -> AbstractContextManager[sqlite3.Cursor]:
+        """Своя транзакция под `synchronous = FULL` — состояние, которое пропажа питания не вправе откатить
+        (пачки счётчиков: повтор обязан выйти той же пачкой)."""
+        return self._full()
+
     def durable(self, *, counters: bool = False) -> None:
         """Пустая правка строки эпохи под `synchronous = FULL`. База живёт в WAL с `NORMAL`: обычный коммит до диска
         не доходит, пока не пройдёт чекпоинт, и пропажа питания откатывает все такие коммиты разом; коммит под `FULL`

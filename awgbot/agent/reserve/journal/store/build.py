@@ -25,27 +25,75 @@
   ничего; несколько смен в одной транзакции — одна правка). Курсор не из транзакции ядра — правки нет.
 - Моменты смены роли (`changed_at`) пишет SQL (UTC с поясом), моменты событий — триггеры захвата: часов сборке
   не нужно.
+- Счётчики. Дельты (`counts_note`) и операции держателя (`counter_op`) пишутся курсором вызывающего, без своей
+  транзакции; дельты — только при включённом захвате и вне применения, метка месяца строки — значение ключа
+  `last_monthly_reset` (ключ `traffic`, читается по соединению), нет его — календарный месяц по часам хоста.
+  Аргументы операций — имена провода: `month` — `{"month": "ГГГГ-ММ"}`, `period` — `{"client_id": профиль}`,
+  `tmerge` — `{"src": устройство, "dst": устройство}`; поле `t` события — первая таблица реестра с полем `counter`.
+  Состояние пачек (`cnt_*` строки эпохи) пишется своей транзакцией под `synchronous = FULL`; первая пачка хоста —
+  номер 1, строки `(s0, s1]`. `counts_apply`: повтор — `False` без транзакции записи; пачка с месяцем новее месяца
+  последнего сброса получателя — `None` (не применена, `jrn_seen` не тронут); иначе портом `deltas_apply` — все
+  строки пачки разом (месяц строки порту не передаётся; строки устройства 0 мимо), `jrn_seen` той же транзакцией.
+- Применение (`apply`) — своя транзакция ядра без имени владельца (`BEGIN IMMEDIATE`; пачка целиком из повторов —
+  ответ без транзакции записи): строка эпохи заводится, если её нет; отвергнутое приёмом лежит в `jrn_events` под
+  своим номером с `t = ""`, `op = "U"`, `k = "{}"` без образов (`Lost.why = "admit"`, в `done` не входит); не
+  вставшее по таблице или ключу — в `done` и в `lost`. Операции над счётчиками — `month_replay(month)`,
+  `period_replay(профиль)`, `merge(src, dst)` порта той же транзакцией. Ключи состояния пишутся в таблицу ключа по
+  реестру сборки (не по общему реестру).
+- Хвост. Сборка ставит `Ctx.finalize_held` — откат отложенного хвоста по точку без границы (`rearm(finalize_at=…)`;
+  `Rearmed.finalized` — сколько откачено и отдано к отправке). `tail_finalize` и `rebase` включают
+  `PRAGMA defer_foreign_keys` на транзакцию вызывающего (вне транзакции — начинают её) и проверяют ссылки после
+  каждого события. Граница: `dropped_e = e`, `dropped_n` копится в пределах одной `e` (повторный шаг той же эпохи без
+  отброшенного счёт не обнуляет). Закрытые ключи вставленных устройств хвоста к отправке — ключ `rsv_tail_keys`
+  (JSON «открытый ключ → закрытый»); `keys_restore` — своей транзакцией ядра под отметкой применения.
+- Перенос хвоста: моменты держателя — по событиям до начала переноса и `jrn_moments`; события, которые пишет сам
+  перенос, получают момент события хвоста, но не позже `now`. Профиль и устройство строки сводки — по ссылкам реестра
+  от таблиц `clients` и `devices`; значения `hidden` и значение ключа состояния — пусто и `secret`.
+- Открытие (`opener().build(db, …)`) работает на соединении ядра этой сборки: `db` — файл базы ядра (процесс открытия
+  собирает хранилище и сторону счётчиков над базой гостя), иначе `OpenerFailed("store")`; база без таблиц журнала
+  или состояния — тоже `store`; любой отказ внутри — откат всего и `OpenerFailed("journal")`. Всё — одной
+  транзакцией: `applied` снимка, `db_line` и `last_monthly_reset` из отметок, события, `jrn_seen` основы по `cb`,
+  пачки (`a` из `keep_dir` после `cb`, `b` из `guest_dir`), строка эпохи (`capture = 1`, `applied = acked = fork_i`
+  = точка, `cut`, `why` — `opened` или `opened_guest`), хвост гостя — `jrn_tail` состоянием `open` под номером
+  записи плюс `1 << 48` (`tail_rows(("open",))` отдаёт номер записи). Эпоха резерва — из `keep_dir/meta.json`
+  (`{"line", "e"}`), если её там положили; метка снимка — `SnapMarks.moved_e/moved_upto` (`moved_upto = 0` — нет).
 """
 from __future__ import annotations
 
 from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.reserve.journal.store._ctx import Ctx
+from awgbot.agent.reserve.journal.store._rows import Rows
+from awgbot.agent.reserve.journal.store.admit import Admit
 from awgbot.agent.reserve.journal.store.api import Counters
+from awgbot.agent.reserve.journal.store.apply import ApplyPart
 from awgbot.agent.reserve.journal.store.classes import Classes
+from awgbot.agent.reserve.journal.store.counts import CountsPart
 from awgbot.agent.reserve.journal.store.meta import MetaPart
+from awgbot.agent.reserve.journal.store.opener import OpenerPart
 from awgbot.agent.reserve.journal.store.own import OwnPart
+from awgbot.agent.reserve.journal.store.rebase import RebasePart
 from awgbot.agent.reserve.journal.store.role import RolePart
 from awgbot.agent.reserve.journal.store.store import Store
+from awgbot.agent.reserve.journal.store.tail import TailPart
 from awgbot.agent.reserve.journal.store.triggers import TriggerPart
 from awgbot.proto.owners import Registry
 
 
 def build(kernel: Kernel, registry: Registry, counters: Counters, keep_dir: str, *, guest: bool) -> Store:
-    ctx = Ctx(kernel=kernel, registry=registry, classes=Classes(registry), counters=counters, keep_dir=str(keep_dir),
+    classes = Classes(registry)
+    ctx = Ctx(kernel=kernel, registry=registry, classes=classes, counters=counters, keep_dir=str(keep_dir),
               guest=guest)
     triggers = TriggerPart(ctx)
     kernel.on_connect(triggers.hook)
-    return Store(ctx, meta=MetaPart(ctx), role=RolePart(ctx), own=OwnPart(ctx), triggers=triggers)
+    rows = Rows(registry, classes)
+    admit = Admit(rows)
+    counts = CountsPart(ctx, rows)
+    apply = ApplyPart(ctx, rows, admit)
+    tail = TailPart(ctx, rows)
+    ctx.finalize_held = tail.finalize_held
+    return Store(ctx, meta=MetaPart(ctx), role=RolePart(ctx), own=OwnPart(ctx), triggers=triggers, counts=counts,
+                 apply=apply, tail=tail, rebase=RebasePart(ctx, rows, admit),
+                 opener=OpenerPart(ctx, apply, counts))
 
 
 __all__ = ["build"]

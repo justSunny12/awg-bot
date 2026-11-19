@@ -18,8 +18,6 @@ from awgbot.proto.types import Moment
 
 from ._make import Jst, following, holding
 
-pytestmark = pytest.mark.skip(reason="вторая половина хранилища")
-
 
 def _decide(j: Jst, *names: str) -> None:
     for name in names:
