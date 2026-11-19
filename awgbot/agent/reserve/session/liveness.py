@@ -1,161 +1,179 @@
+"""liveness.py — такт `reserve.liveness`: живость второго сервера по приёму на линке пары, живость своих шлюзов к
+зоне второго сервера по их снимкам, `st` по смене, такт гостевого канала.
 
-"""
-liveness.py — часть пакета reserve (см. __init__): живость линка пары —
-пропуски keepalive и проба по подозрению.
+Живость — машина `wire/live` над счётчиком приёма линка пары (`peers.link_live`): keepalive второй стороны идёт в
+25–35 с, тишина ≥ `reserve.suspect_seconds` (не ниже планки keepalive + такт) — проба `ping` по каналу; ответа нет
+`reserve.probe_seconds` — «нет связи» (`tick:liveness{down}`, событие переходом) и нынешняя сессия закрывается: TCP
+полуоткрыт и сам этого не заметит. Признак жизни после «нет связи» — `tick:liveness{up}`, `st` заново, клиент
+переподключается сразу. Непрочитанный счётчик — «не узнать»: ни подозрения, ни «нет связи». Память машины — в
+процессе: после перезапуска посреди «нет связи» (отметка в строке) машина начинает с «нет связи», первый
+прочитанный счётчик — база, а не жизнь: второго «нет связи» и ложного «снова на связи» нет.
 
-Источник — счётчик `rx` линка пары (со слов ядра, у службы хоста: `iface.show`,
-каждый такт в 5 с): keepalive второй стороны идёт в 25–35 с, и тишина
-≥ `suspect_seconds` (40) — пропущен хотя бы один. Тогда проба: `ping` по
-каналу пары трижды через 5 с (любой ответ или пакет снимает подозрение);
-нет ответа `probe_seconds` (15) — «недоступна» с момента `t0`. Одна
-потерянная keepalive «недоступна» не даёт: её закрывает проба. Без подозрения
-прикладных сообщений нет (в простое канал молчит).
-
-Состояния: `ok` → `suspect` (с `since`) → `down` (с `t0`); любой признак
-жизни (рост `rx`, слово по каналу, `pong`) — снова `ok`. Машина чистая
-(`step`), сервис держит её состояние в памяти процесса.
+Шлюзы своей линии, которые дольше `GW_DOWN_S` не видят зону второго сервера (снимок: `rsv.seen = down`, или `absent`
+у шлюза на связи), — `tick:gw_links` раз в `GW_TICK_S`; отметка, однажды поставленная, держится, пока шлюз не видит.
 """
 from __future__ import annotations
 
-import time
+import threading
+from typing import Callable, Final
 
-from awgbot.common import config, settings
-from awgbot.agent.kernel.transit import Notification
-from awgbot.proto import events as ev
+from awgbot.agent.reserve.fsm.table import Event
+from awgbot.agent.reserve.fsm.views import SessionView
+from awgbot.agent.reserve.session._ctx import Ctx, log
+from awgbot.agent.reserve.session.model import GW_DOWN_S, GwLinks, Liveness as LiveBody
+from awgbot.agent.wire.live import liveness as live
+from awgbot.agent.wire.pair.words import Ping
+from awgbot.proto.types import IfName
 
-
-
-# машина живости — util/livestep (общая с агентом шлюза); имена оставлены для тестов
-from awgbot.common.livestep import Liveness, step, PROBE_EVERY, PROBE_COUNT, ping as _ping, alive as _alive, word as _word, pong as _pong
-import logging
-from typing import Any
-
-log = logging.getLogger("awgbot.services")
-
-# Соседи прежнего слоя: имена ставит сборка прежнего пути при импорте — модуль их не импортирует.
-rn: Any = None                                      # awgbot.domain.notices.reserve
-timeutil: Any = None                                # awgbot.util.timeutil
-coreclient: Any = None                              # awgbot.infra.coreclient — в момент вызова
-ReserveLivenessMixin: Any = None                    # прежний класс-примесь: собирает прежний путь
-
-__all__ = ["Liveness", "step", "PROBE_EVERY", "PROBE_COUNT", "_ping", "_alive", "_word", "ReserveLivenessMixin"]
+GW_TICK_S: Final = 60                    # такт шлюзов своей линии к зоне второго сервера
 
 
-PAIR_TICK_S = 5                       # такт живости линка пары (runtime/scheduler/reserve: job_liveness)
+class Live:
+    """Память живости линка пары (машина `wire/live`), общая для такта и потока сессии."""
+
+    def __init__(self, mono: Callable[[], float]) -> None:
+        self._mono = mono
+        self._lock = threading.Lock()
+        self._lv: live.Liveness | None = None
+        self.base = False
+
+    def get(self, restored_down: Callable[[], bool]) -> live.Liveness:
+        with self._lock:
+            if self._lv is None:
+                self._lv = live.Liveness()
+                if restored_down():
+                    self._lv.state, self.base = "down", True
+            return self._lv
+
+    def word(self) -> None:
+        with self._lock:
+            lv = self._lv
+        if lv is not None:
+            live.word(lv, self._mono())
+
+    def pong(self, nonce: str) -> None:
+        with self._lock:
+            lv = self._lv
+        if lv is not None:
+            live.pong(lv, self._mono(), nonce)
+
+    def down(self) -> bool:
+        with self._lock:
+            return self._lv is not None and self._lv.state == "down"
+
+    def reset(self) -> None:
+        with self._lock:
+            self._lv, self.base = None, False
 
 
-def keepalive_upper_s() -> int:
-    """Верхняя граница keepalive линка пары — client_config.keepalive_seconds («25-35» или число;
-    тот же ключ берёт install/reserve-pair-setup.sh для PersistentKeepalive линка)."""
-    raw = str(settings.get("app.client_config.keepalive_seconds", config.KEEPALIVE_SECONDS) or "25-35")
-    try:
-        return int(raw.split("-")[-1].strip())
-    except ValueError:
-        return 35
+class Ticker:
+    def __init__(self, c: Ctx, mem: Live, *, ping: Callable[[str], bool], drop: Callable[[], None],
+                 wake: Callable[[], None], st_changed: Callable[[], None], st_tick: Callable[[], None],
+                 guest_tick: Callable[[], None], unpaired: Callable[[], None]) -> None:
+        self._c = c
+        self._mem = mem
+        self._ping, self._drop, self._wake = ping, drop, wake
+        self._st_changed, self._st_tick, self._guest_tick, self._unpaired = st_changed, st_tick, guest_tick, unpaired
+        self._gw_due = 0.0
+
+    def tick(self) -> None:
+        c = self._c
+        try:
+            peer = c.store.peer()
+        except Exception as e:                            # noqa: BLE001 — не узнать: такт пропускается
+            log.info("канал пары: строка пары не прочиталась: %s", e)
+            return
+        if peer is None:
+            self._mem.reset()
+            self._unpaired()
+            self._guest_tick()
+            return
+        self._step(peer.link)
+        self._st_tick()
+        if c.mono() >= self._gw_due:
+            self._gw_due = c.mono() + GW_TICK_S
+            self._gw_links()
+        self._guest_tick()
+
+    # ── линк пары ────────────────────────────────────────────────────────────
+    def _restored_down(self) -> bool:
+        try:
+            return self._c.engine.view(SessionView).down_since is not None
+        except Exception:                                 # noqa: BLE001 — строка не прочиталась: с «на связи»
+            return False
+
+    def _rx(self, link: IfName) -> int | None:
+        try:
+            return int(self._c.peers.link_live(link).rx)
+        except Exception:                                 # noqa: BLE001 — не узнать ≠ тишина
+            return None
+
+    def _step(self, link: IfName) -> None:
+        lv = self._mem.get(self._restored_down)
+        rx = self._rx(link)
+        if self._mem.base and not lv.pending_up:
+            if rx is not None:
+                lv.last_rx, self._mem.base = rx, False
+            return
+        self._mem.base = False
+        step = live.step(lv, self._c.mono(), rx, suspect_s=self._c.suspect_s(), probe_s=self._c.probe_s())
+        if step == "ping":
+            self._ping(lv.nonce)
+        elif step == "down":
+            log.warning("канал пары: второй сервер не отвечает — линк пары молчит")
+            self._own(LiveBody(step="down"))
+            self._drop()
+        elif step == "up":
+            log.info("канал пары: второй сервер снова на связи")
+            self._st_changed()
+            self._own(LiveBody(step="up"))
+            self._wake()
+
+    def _own(self, body: LiveBody) -> None:
+        try:
+            self._c.engine.send("session", Event("tick:liveness", body))
+        except Exception as e:                            # noqa: BLE001 — переход не лёг: следующий шаг машины
+            log.warning("канал пары: такт живости не записан: %s", e)
+
+    # ── свои шлюзы к зоне второго сервера ────────────────────────────────────
+    def _gw_links(self) -> None:
+        c = self._c
+        try:
+            marked = set(c.own_data().gw_down)
+            now = c.clock.now()
+            down: list[int] = []
+            usable = 0
+            for slot in c.slots.list():
+                if not slot.usable:
+                    continue
+                usable += 1
+                snap = c.slots.snapshot(slot.id)
+                rsv = snap.rsv if snap is not None else None
+                if rsv is None:
+                    continue
+                lost = rsv.seen == "down" or (rsv.seen == "absent" and c.slots.channel_alive(slot.id))
+                if not lost:
+                    continue
+                long = False
+                if rsv.since:
+                    try:
+                        long = (now - c.clock.parse(rsv.since)).total_seconds() >= GW_DOWN_S
+                    except ValueError:
+                        long = False
+                if long or int(slot.id) in marked:
+                    down.append(int(slot.id))
+        except Exception as e:                            # noqa: BLE001 — снимки не прочитались: отметки прежние
+            log.info("канал пары: снимки шлюзов не прочитались: %s", e)
+            return
+        body = GwLinks(down=tuple(sorted(down)), all_down=usable > 0 and len(down) == usable)
+        try:
+            c.engine.send("session", Event("tick:gw_links", body))
+        except Exception as e:                            # noqa: BLE001 — переход не лёг: следующий такт
+            log.warning("канал пары: такт шлюзов не записан: %s", e)
 
 
-def pair_suspect_floor_s() -> int:
-    """Нижняя планка порога подозрения: keepalive плюс такт — тишина короче бывает и у живого
-    линка (умолчание 40 = 35 + 5 — ровно планка)."""
-    return keepalive_upper_s() + PAIR_TICK_S
+def ping_word(nonce: str) -> Ping:
+    return Ping(n=nonce)
 
 
-def pair_liveness_problem() -> str:
-    """`reserve.suspect_seconds` ниже планки — ложные «недоступен» на ровном месте: причина
-    строкой (карточка, замечание при запуске); пусто — настройка в порядке. Такт живости
-    такую настройку не исполняет, а держит планку."""
-    suspect = settings.get_int("reserve.suspect_seconds", 40)
-    floor = pair_suspect_floor_s()
-    if suspect < floor:
-        return (f"Таймаут проверки резерва ({suspect} с) меньше суммы такта и keepalive. Возможны ложные срабатывания "
-                f"о недоступности. Автоматически применён безопасный порог: {floor} с")
-    return ""
-
-
-def _lv(self) -> Liveness:
-    lv = self.__dict__.get("_reserve_liveness")
-    if lv is None:
-        lv = Liveness()
-        if str(self.rsv_get("rsv_peer_state").get("down_since") or ""):
-            # перезапуск бота посреди «недоступен»: эпизод тот же (отметка на диске, Т-РУ8 ушло) — не
-            # «на связи» до первой жизни; первый отсчёт rx — база, не жизнь (`_lv_base`)
-            lv.state, lv.told = "down", True
-            self.__dict__["_lv_base"] = True
-        self.__dict__["_reserve_liveness"] = lv
-    return lv
-
-def _pair_rx(self) -> int | None:
-    """Счётчик rx линка пары (`iface.show` у службы хоста — сумма по пирам);
-    None — интерфейса нет или не прочитан. Отказ службы хоста — тоже None:
-    «не прочитан» — не «тишина», по нему счёт подозрения не сбрасывается и
-    жизнью не считается. Гостевой экземпляр службу хоста не спрашивает:
-    линк пары — у хоста резерва, из зоны он и прежде не читался."""
-    if config.GUEST:
-        return None
-    from awgbot.proto.errors import RemoteError
-    env = self._pair_env()
-    try:
-        peers = coreclient.iface().show(env["PAIR_IF"])
-    except (RemoteError, ValueError):
-        return None
-    return sum(int(p.rx) for p in peers)
-
-def reserve_liveness_tick(self, now: float | None = None) -> tuple[str, list[Notification]]:
-    """Такт живости (5 с). Возвращает (действие для канала, уведомления):
-    "ping" — проба по подозрению; "down" — связи нет, текущую сессию канала
-    закрыть (TCP полуоткрыт, сам он этого не заметит до keepalive ядра);
-    "up" — связь вернулась, клиенту канала не ждать отступа; "" — ничего."""
-    if not self.reserve_paired():
-        self.__dict__.pop("_reserve_liveness", None)
-        self.__dict__.pop("_lv_base", None)
-        return "", []
-    now = time.monotonic() if now is None else now
-    lv = self._lv
-    rx = self._pair_rx()
-    if self.__dict__.get("_lv_base") and not lv.pending_up:
-        if rx is not None:
-            lv.last_rx = rx                               # база счётчика восстановленного «недоступен»
-            self.__dict__.pop("_lv_base", None)
-        return "", []
-    self.__dict__.pop("_lv_base", None)
-    act = step(lv, now, rx, suspect_s=max(settings.get_int("reserve.suspect_seconds", 40), pair_suspect_floor_s()),
-               probe_s=settings.get_int("reserve.probe_seconds", 15))   # планка — pair_liveness_problem
-    notes: list[Notification] = []
-    if act == "down":
-        lv.told = True
-        # st до потери связи — устаревший, пока не придёт новый (journal/epoch: «гостя нет»)
-        self.rsv_update("rsv_peer_state", down_since=timeutil.now_iso(), st_stale=True)
-        self.agent.events.emit(ev.evt_reservePair_peer_down, "",
-                               {"peer": self.reserve_peer_name(), "since": self.reserve_down_since()})
-        log.warning("резерв: «%s» недоступен — линк пары молчит", self.reserve_peer_name())
-        return "down", notes
-    if act == "up":
-        return "up", self._liveness_up()
-    return act, notes
-
-def _liveness_up(self) -> list[Notification]:
-    """Связь вернулась (по счётчику, по слову или по pong): отметка и Т-РУ8 один раз."""
-    self.rsv_update("rsv_peer_state", down_since="")
-    self.reserve_st_sent_reset()                          # мой st у неё — до потери связи (st_stale): заново
-    log.info("резерв: «%s» снова на связи", self.reserve_peer_name())
-    self.agent.events.emit(ev.evt_reservePair_peer_up, "", {"peer": self.reserve_peer_name()})
-    return []
-
-def reserve_liveness_word(self) -> list[Notification]:
-    """Слово по каналу — жизнь; «снова на связи» после «недоступен» отдаст такт."""
-    _word(self._lv, time.monotonic())
-    return []
-
-def reserve_pong_in(self, nonce: str) -> list[Notification]:
-    _pong(self._lv, time.monotonic(), str(nonce or ""))   # сверка нонса и слово — под замком объекта
-    return []
-
-def reserve_ping_nonce(self) -> str:
-    return self._lv.nonce
-
-def reserve_peer_seen(self) -> str:
-    """`ok` / `suspect` / `down` — для карточки и st."""
-    return self._lv.state if self.reserve_paired() else "ok"
-
-def reserve_down_since(self) -> str:
-    return str(self.reserve_peer_state().get("down_since") or "")
+__all__ = ["GW_TICK_S", "Live", "Ticker", "ping_word"]
