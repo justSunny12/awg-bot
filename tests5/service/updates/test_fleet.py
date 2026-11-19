@@ -316,6 +316,9 @@ def test_the_run_is_done_after_the_new_server_confirms_its_life(make):
     u.p.host.answer("update.commit", None)
     u.restart()
     u.st.start()
+    assert u.api.running() is True
+    assert not {k for k, _ in u.st.events.kinds()} & {"evt_softwareUpdate_applied", "evt_softwareUpdate_not_applied"}, \
+        "шаг сервера внутри хода сказан отдельным итогом обновления — о нём говорит ход (как в 4.2.0)"
     u.api.alive("telegram")
     u.p.marks.drop("update-guard")                       # сторож снят службой хоста по отметке жизни
     u.st.tick("updates.fleet")
@@ -323,6 +326,18 @@ def test_the_run_is_done_after_the_new_server_confirms_its_life(make):
     assert "update.commit" in u.p.host.ops()
     assert u.st.events.of("evt_softwareUpdate_fleet_progress")[-1].variant == "done"
     assert u.api.running() is False
+
+
+def test_a_gateway_newer_than_the_release_is_not_led_down_by_the_run(make):
+    """Шлюз новее версии шлюза в выпуске набора (обновлён руками, выпуск шлюзов снят): ход ему команды не шлёт —
+    понижение шлюз отверг бы, и отказ откатил бы весь набор; сервер обновляется."""
+    u = _fleet(make, Gw(1, version=NEWEST), target=NEWER)
+    _start(u)
+    accept_apply(u.p)
+    u.st.tick("updates.fleet")
+    assert u.p.fleet.words("upd") == [], "шлюзу новее выпуска набора ушла команда вниз"
+    assert "update.apply" in u.p.host.ops(), "ход не дошёл до шага сервера"
+    assert u.api.run().state == "running"
 
 
 # ── порты слотов ─────────────────────────────────────────────────────────────

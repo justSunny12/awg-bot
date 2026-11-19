@@ -100,8 +100,8 @@ def _forward(c: Ctx, r: Rec, out: Out, busy: bool) -> Out:
             st = gw(c, g["slot"])
             if st.get("run") == r["id"] and st.get("state") in ("done", "lost") + FAILURES:
                 continue
-            if parse_version(g["version"]) == gw_tgt.version:
-                continue
+            if not plan.behind(g["version"], gw_tgt.version):
+                continue                                  # на выпуске набора или новее его: вниз не ведём
             if busy:
                 return out                                # идёт установка — новых команд не шлём
             out.send.append(command(c, r, g, gw_tgt, why="fleet", hold=True))

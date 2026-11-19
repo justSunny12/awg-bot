@@ -19,6 +19,7 @@ from typing import Final
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.updates import store as st
 from awgbot.agent.updates._ctx import Ctx
+from awgbot.agent.updates._fleet.common import ACTIVE_RUN
 from awgbot.agent.updates._self import cache
 from awgbot.agent.updates._self.target import blocked_by
 from awgbot.agent.updates.github import listing
@@ -183,6 +184,9 @@ def confirm(c: Ctx) -> None:
             # промежуточная ступень к цели команды идёт молча: «обновился» — о выпуске, который просили
             if ok and (not goal or parse_version(goal) == cache.installed()):
                 c.events.emit(ev.evt_gateway_updated, "", {"version": plain(VERSION)})
+            return
+        if c.fleet and c.store.get_dict(st.RUN).get("state") in ACTIVE_RUN:
+            # шаг сервера внутри хода набора: об итоге говорит ход (его сообщение и его откат), отдельного слова нет
             return
         if ok:
             fields: dict[str, object] = {"version": plain(VERSION), "repo": str(c.conf.get(REPO))}

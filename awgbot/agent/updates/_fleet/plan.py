@@ -127,6 +127,12 @@ def main_target(c: Ctx, tgt: Release | None) -> Release | None:
     return mt if mt is not None and inst is not None and mt.version > inst else None
 
 
+def behind(version: str, want: tuple[int, ...]) -> bool:
+    """Шлюзу нужен шаг хода: версия не прочитана либо ниже выпуска набора (новее его — вниз не ведём)."""
+    got = parse_version(version)
+    return got is None or got < want
+
+
 def progress(c: Ctx, run: Rec) -> tuple[int, int]:
     """(шаг, всего) хода — строке главной и слову хода."""
     tgt = release_of(c, str(run.get("tag") or ""))
@@ -137,7 +143,7 @@ def progress(c: Ctx, run: Rec) -> tuple[int, int]:
     left = 0
     if want is not None:
         left = sum(1 for g in gateways(c) if g["participant"] and g["slot"] not in gw_done
-                   and parse_version(g["version"]) != want.version)
+                   and behind(g["version"], want.version))
     server_left = 1 if not main and server_step(c, tgt) is not None else 0
     done = len(gw_done) + (1 if main else 0)
     total = max(1, done + left + server_left)
