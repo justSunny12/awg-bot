@@ -163,6 +163,10 @@ class Machines:
             raise TableError(f"проекцию {kind.__name__} не отдаёт ни один автомат") from None
         return cast(V, fn(self._load(self._reader(cur), machine)))
 
+    def row(self, machine: MachineKey, *, cur: sqlite3.Cursor | None = None) -> Row:
+        self._spec(machine)
+        return self._load(self._reader(cur), machine)
+
     def rows(self) -> tuple[Row, ...]:
         cur = self._reader(None)
         return tuple(self._load(cur, key) for key in self._specs)

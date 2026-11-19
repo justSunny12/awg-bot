@@ -187,6 +187,15 @@ def test_an_effect_without_an_outcome_waits_and_is_retried_by_the_monotonic_cloc
     assert len(calls) == 3 and rig.row("out").state == "away"
 
 
+def test_the_owner_reads_its_own_row_and_the_initial_one_before_the_first_move(rig):
+    _out(rig, [rule("out.T01", ["home"], "go", "going")])
+    assert rig.engine.row("out").state == "home" and rig.engine.row("out").rev == 0
+    rig.engine.send("out", Event("go"))
+    assert rig.engine.row("out").state == "going"
+    with pytest.raises(TableError):
+        rig.engine.row("back")                                            # автомат не зарегистрирован
+
+
 def test_an_outcome_from_outside_closes_the_waiting_effect_at_once_and_only_once(rig):
     """Подтверждение второй стороны приходит не ответом исполнителя: действие закрывается сразу (не дожидаясь
     очередного повтора), исход идёт автомату один раз, повторов больше нет; чужой и уже закрытый ключ — ничего."""
