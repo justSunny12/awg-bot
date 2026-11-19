@@ -3,6 +3,8 @@
 и `you` — где ядро видит вторую сторону (поле `st.you`)."""
 from __future__ import annotations
 
+from dataclasses import replace
+
 from awgbot.agent.kernel.host.errors import HostRefused
 from awgbot.agent.reserve.session.model import SEEN_FRESH_S, SEEN_TWICE_S
 
@@ -151,3 +153,25 @@ def test_a_changed_you_makes_the_st_go_again(inviter):
     inviter.live_tick(5, grow=True)
     sts = [g for g in inviter.drain(peer, side) if g.kind == "st"]
     assert len(sts) == 1 and sts[0].word.you == "203.0.113.9"
+
+
+def test_nothing_is_written_or_told_while_an_invitation_is_running(inviter):
+    """Цена ошибки: адрес, с которого стучится линк приглашения, ложится в конфиг пары и подсказывается шлюзам."""
+    inviter.pair_view = replace(inviter.pair_view, state="waiting")
+    _tick(inviter)
+    _tick(inviter)
+    assert _puts(inviter) == [] and _changed(inviter) == []
+    assert inviter.session.you() is None
+
+
+def test_nothing_is_written_before_the_first_session_on_the_new_keys(inviter):
+    """Цена ошибки: пара, ещё не подтверждённая первой сессией, переписывает конфиг линка адресом, который могла
+    показать чужая сторона, — и снятие неподтверждённой пары это уже не откатит."""
+    inviter.pair_view = replace(inviter.pair_view, confirmed=False)
+    _tick(inviter)
+    _tick(inviter)
+    assert _puts(inviter) == [] and inviter.session.you() is None
+    inviter.pair_view = replace(inviter.pair_view, confirmed=True)
+    _tick(inviter)
+    _tick(inviter)
+    assert _puts(inviter) == [KERNEL_EP], "после подтверждения пары адрес так и не пишется"

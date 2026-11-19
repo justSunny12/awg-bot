@@ -63,17 +63,32 @@ def test_the_probe_is_a_ping_and_a_pong_with_its_nonce_is_life(inviter):
     assert _downs(inviter) == [], "ответ на пробу своим нонсом не признан жизнью"
 
 
-def test_a_pong_with_a_stranger_nonce_is_not_life(inviter):
-    """Цена ошибки: старый `pong` из записи держит мёртвую сторону «на связи»."""
+def test_a_replayed_pong_is_not_life(inviter):
+    """Цена ошибки: старый `pong` из записи держит мёртвую сторону «на связи». Повтор записанного слова не проходит
+    привязку к сессии (номер `seq`): сессия рвётся, а признаком жизни он не становится."""
     inviter.run()
     peer, side, _ = inviter.open()
     for _ in range(14):
         inviter.live_tick(5)
         for g in inviter.drain(peer, side, quiet=0.05):
             if g.kind == "ping":
+                peer.send(side.word(words.Pong(n=g.word.n), seq=side.seq))
+                assert peer.wait_closed()
+    assert len(_downs(inviter)) == 1
+
+
+def test_any_signed_word_of_the_session_is_life_even_a_pong_to_another_probe(inviter):
+    """Цена ошибки: живая вторая сторона, ответившая на прежнюю пробу (её `pong` разминулся с новой), объявлена
+    недоступной, хотя её слово прошло подпись и привязку к сессии — любое такое слово признак жизни."""
+    inviter.run()
+    peer, side, _ = inviter.open()
+    for _ in range(30):
+        inviter.live_tick(5)
+        for g in inviter.drain(peer, side, quiet=0.05):
+            if g.kind == "ping":
                 peer.send(side.word(words.Pong(n="0" * 16)))
                 assert peer.wait_idle()
-    assert len(_downs(inviter)) == 1
+    assert _downs(inviter) == []
 
 
 def test_any_word_of_the_peer_is_life(inviter):
@@ -155,3 +170,16 @@ def test_liveness_tick_reads_the_pair_link_counter(inviter):
     _ticks(inviter, 1)
     calls = inviter.peers.calls_of("link_live")
     assert calls and all(c["iface"] == "awgp0" for c in calls)
+
+
+def test_a_suspect_term_below_the_floor_is_not_honoured(tmp_path):
+    """Цена ошибки: `reserve.suspect_seconds` ниже keepalive линка (25–35 с) — живой второй сервер между двумя
+    keepalive объявляется недоступным."""
+    rig = make(tmp_path, settings={"reserve.suspect_seconds": 10, "reserve.probe_seconds": 15})
+    try:
+        _ticks(rig, 10)                                   # 50 с: по настройке «нет связи» было бы на 25-й
+        assert _downs(rig) == [], "порог подозрения ниже планки keepalive + такт исполнен"
+        _ticks(rig, 2)
+        assert len(_downs(rig)) == 1, "по планке (40 + 15 с) «нет связи» не пришло"
+    finally:
+        rig.halt()

@@ -64,6 +64,8 @@ InEvent = Literal["quorum:open", "open:step", "right:ready", "guest:tg_taken", "
 
 @dataclass(frozen=True)
 class InView:
+    """Приём пользователей второго сервера. `move` — номер переезда второй стороны, который этот сервер принимает
+    (растёт с каждым приёмом; 0 — не принимал): его несёт слово `state` гостевого канала её шлюзам."""
     state: InState
     episode: str
     epoch: int
@@ -75,6 +77,7 @@ class InView:
     tg: Literal["forced", "wait"] | None
     keep: Literal["record", "serve", "relaunch", "tg"] | None
     why: MoveFail | None
+    move: int = 0
 
 
 # ── right (`right`): право отвечать в Telegram при переезде ──────────────────
@@ -116,7 +119,12 @@ class RecordView:
 
 # ── pair (`pair`), peer_admin (`pair/admin`), session (`session`) ────────────
 PairState = Literal["none", "waiting", "connected", "accepted", "closing", "linked"]
-PairEvent = Literal["session:opened", "session:closed"]
+PairEvent = Literal[
+    "session:opened",                    # сессия канала пары открыта
+    "session:closed",                    # сессия канала пары закрыта
+    "session:unreachable",               # принявший: три подключения сессии сопряжения подряд без ответа
+                                         # пригласившего — один раз на серию (удачное подключение её сбрасывает)
+]
 
 
 @dataclass(frozen=True)

@@ -34,18 +34,20 @@
 
 Зовут: `ops` (`invite_issue` → `issue`, `accept_check`, `accept_go`, `pair_code` → `code_in`, `invite_cancel` →
 `cancel`, `unpair`; ресурсы `invite`, `setup`), сессия (слова сопряжения и `st`, `gone` → `word_in`; роль в линке
-— `role`), такт `reserve.invite` (`tick`), `reserve/serves.py` (`backups.Pair.invite_live` — `live`;
-`identity.PeerNamed` — `PeerAdmin.named`), сторож обновления без агента (идущее приглашение — по строке автомата).
+— `role`; чем вести сессию сопряжения — `pairing_link`; события `session:*` — автомату `pair`), такт
+`reserve.invite` (`tick`), `reserve/serves.py` (`backups.Pair.invite_live` — `live`; `identity.PeerNamed` —
+`PeerAdmin.named`), сторож обновления без агента (идущее приглашение — по строке автомата).
 
 Сборка (`build.py` подпакета): `Pairing(engine, kernel, store, compat, keys, host, identity, telegram, settings,
 configs, slots, zone, rfpeer, clock)` — `engine: fsm.engine.Engine` (автоматы `pair`, `peer_admin`; исполнитель
 `Host(LinkAct)`), `kernel: kernel.db.Kernel` (транзакции вокруг перехода), `store: pair.store.api.PairStore`,
 `compat: pair.compat.api.Compat`, `keys: pair.keys.api.Keys`, `host: PairHost`, `identity` (`admin`, `peer_admin`,
 `peer_admin_put`), `telegram` (`adapter()` — имя бота в `pair_hello`, настроен ли адаптер), `settings`
-(`reserve.ready`, `reserve.pair_cidr`, `reserve.pair_port`, `reserve.rf_via_mine`), `configs` (`own_host`,
-`server_name`), `slots` (`list` — шлюз своей линии), `zone: zone.api.Zone` (действия при удалении пары),
-`rfpeer: rfpeer.api.RfPeer` (`drop`), `clock: kernel.clock.Clock`. Память сопряжения — объект подпакета (секреты не
-переживают перезапуск). `PeerAdmin` собирается тем же `build.py` над `engine`, `identity`.
+(`reserve.ready`, `reserve.pair_cidr`, `reserve.pair_port`, `reserve.rf_via_mine`, `reserve.pair_channel_port` —
+порт в `pairing_link`), `configs` (`own_host`, `server_name`), `slots` (`list` — шлюз своей линии), `zone:
+zone.api.Zone` (действия при удалении пары), `rfpeer: rfpeer.api.RfPeer` (`drop`), `clock: kernel.clock.Clock`.
+Память сопряжения — объект подпакета (секреты не переживают перезапуск). `PeerAdmin` собирается тем же `build.py` над
+`engine`, `identity`.
 """
 from __future__ import annotations
 
@@ -55,7 +57,7 @@ from awgbot.agent.identity.model import BindingRef
 from awgbot.agent.reserve.acts.model import AcceptInfo, Invited, PairCode
 from awgbot.agent.reserve.fsm.table import Event
 from awgbot.agent.reserve.model import PeerName
-from awgbot.agent.reserve.pair.model import LinkAct, UnpairBy
+from awgbot.agent.reserve.pair.model import LinkAct, PairingLink, UnpairBy
 from awgbot.agent.reserve.pair.store.model import Role
 from awgbot.agent.reserve.res.model import Invite
 from awgbot.agent.wire.pair.st import St
@@ -174,6 +176,13 @@ class Pairing(Protocol):
     def role(self) -> Role | None:
         """Роль в линке: идущее сопряжение — по приглашению (пригласивший слушает), иначе — по строке пары; ни того,
         ни другого — `None`."""
+
+    def pairing_link(self) -> PairingLink | None:
+        """Сеансу канала пары — чем вести сессию сопряжения (строки пары ещё нет): адрес пригласившего в /30 линка
+        приглашения, порт канала (`reserve.pair_channel_port`), ключ подписи сессии сопряжения (из ключей линка
+        приглашения), у принявшего — его `pair_hello` из памяти сопряжения. Сеанс читает это на каждое подключение
+        и на каждое принятое соединение. Сопряжения нет, пара уже стоит или памяти сопряжения нет (у принявшего после
+        перезапуска) — `None`. Секрет ключа — только в ответе: не в журнал и не в события."""
 
 
 class PeerAdmin(Protocol):

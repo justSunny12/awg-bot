@@ -103,15 +103,46 @@ def test_say_reaches_a_gateway_on_the_channel_and_is_false_without_one(rig):
     assert rig.guest.say(GW_SLOT + 1, guest.GwState(state="serving", move=2)) is False
 
 
-def test_state_changed_says_state_to_the_gateways_on_the_channel(rig):
+def _states(rig: Rig, peer, gw) -> list:
+    return [g for g in rig.drain(peer, gw) if g.kind == "state"]
+
+
+def test_state_changed_says_state_to_the_gateways_on_the_channel_on_the_next_tick(rig):
     """Цена ошибки: приём пользователей основы сменился (открыт или закрыт), а её шлюзы этого не узнают до
     переподключения."""
     rig.run_guest()
     peer, gw, _ = _enter(rig)
-    rig.in_view = replace(rig.in_view, state="serving", episode="0123456789abcdef", epoch=3)
+    rig.live_tick(5)
+    _states(rig, peer, gw)
+    rig.in_view = replace(rig.in_view, state="serving", episode="0123456789abcdef", epoch=3, move=7, kind="dead")
     rig.guest.state_changed()
-    got = gw.take(peer.line())
-    assert got.kind == "state" and got.word.state == "serving"
+    rig.live_tick(5)
+    got = _states(rig, peer, gw)
+    assert len(got) == 1, f"state по смене приёма сказан {len(got)} раз"
+    assert got[0].word == guest.GwState(state="serving", move=7, reason="dead", e=3)
+    rig.live_tick(5)
+    assert _states(rig, peer, gw) == [], "state повторился без смены"
+
+
+@pytest.mark.parametrize("state", ["opening", "cloning", "serving_wait", "holding", "record_unknown", "serving",
+                                   "releasing"])
+def test_an_open_reception_is_serving_for_the_gateway(rig, state):
+    """Цена ошибки: шлюз основы считает, что его пользователи дома, пока резерв уже открывает приём или ещё не
+    вернул их, — и голосует за переезд, который уже идёт."""
+    rig.run_guest()
+    rig.in_view = replace(rig.in_view, state=state, move=2)
+    _, _, first = _enter(rig)
+    assert first.word.state == "serving" and first.word.move == 2
+
+
+@pytest.mark.parametrize("state", ["idle", "relaying"])
+def test_a_closed_reception_is_idle_for_the_gateway(rig, state):
+    """Цена ошибки: шлюз основы думает, что его пользователи у резерва, когда приёма нет, — и не голосует за
+    переезд, который нужен."""
+    rig.run_guest()
+    rig.in_view = replace(rig.in_view, state=state)
+    _, _, first = _enter(rig)
+    assert first.word.state == "idle"
 
 
 def test_a_quorum_word_of_the_gateway_goes_to_the_quorum(rig):

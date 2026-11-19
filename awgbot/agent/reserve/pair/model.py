@@ -20,7 +20,7 @@
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Annotated, Final, Literal
 
 from awgbot.agent.identity.model import BindingRef
@@ -28,7 +28,8 @@ from awgbot.agent.reserve.fsm.views import JrnState, PairState, SessionView
 from awgbot.agent.reserve.model import PeerName, Version
 from awgbot.agent.reserve.pair.store.model import CloseWhy, Invitation, Peer
 from awgbot.agent.reserve.res.model import Direction
-from awgbot.proto.types import Max, Min, Moment, SysText
+from awgbot.agent.wire.pair.words import PairHello
+from awgbot.proto.types import Addr4, Max, Min, Moment, Port, SysText
 
 # ── сроки и пределы ──────────────────────────────────────────────────────────
 INVITE_S: Final = 3600                   # срок приглашения (кладётся в строку приглашения)
@@ -148,6 +149,18 @@ class LineSeen:
     (`words.peek_line`), и кто его прислал."""
     version: Version
     line: Version
+
+
+@dataclass(frozen=True)
+class PairingLink:
+    """Что нужно сеансу канала пары, чтобы вести сессию сопряжения, пока строки пары и ключа канала ещё нет: адрес
+    пригласившего в /30 линка приглашения и порт канала (пригласивший на нём слушает, принявший к нему подключается),
+    ключ подписи сессии сопряжения (секрет: не в журнал, не в события и не в `repr`), первое слово начавшего
+    (`pair_hello` принявшего — собирает память сопряжения; у пригласившего `None`: он его принимает)."""
+    addr: Addr4
+    port: Port
+    key: bytes = field(repr=False)
+    hello: PairHello | None = None
 
 
 @dataclass(frozen=True)
@@ -285,5 +298,5 @@ class AdminSeen:
 __all__ = ["Abort", "AbortWhy", "AdminPut", "AdminSeen", "CODE_TRIES", "CONFIRM_S", "Cancel", "CancelRefusal",
            "CodeTry", "DirName", "EV_LINK", "INVITE_S", "INVITE_TICK_S", "IssueRefusal", "Joined", "LineSeen",
            "LinkAct", "LinkDone", "LinkOp", "LinkPeerPut", "LinkRekey", "LinkRekeyStage", "LinkRollback", "Linked",
-           "PAIR_STATES", "PEER_ADMIN_STATES", "PairData", "PairFacts", "PairRefused", "PairTableEvent",
+           "PAIR_STATES", "PEER_ADMIN_STATES", "PairData", "PairFacts", "PairRefused", "PairTableEvent", "PairingLink",
            "PeerAdminData", "PeerAdminFacts", "PeerAdminTableEvent", "SESSIONS_MAX", "Staged", "UnpairBy"]

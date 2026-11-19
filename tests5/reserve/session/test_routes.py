@@ -203,3 +203,22 @@ def test_an_episode_pair_say_without_a_session_sends_nothing_and_reports_nothing
     inviter.live_tick(5)
     inviter.engine.tick()
     assert _said(inviter) == 0
+
+
+def test_each_word_carries_the_number_of_its_session(inviter):
+    """Цена ошибки: приёмник не отличает слова прежней сессии от слов новой (память сопряжения, эпизод) — шаг
+    прежней сессии исполняется в новой."""
+    inviter.run()
+    peer, side, _ = inviter.open()
+    for word in (SAMPLES["blocks"], SAMPLES["jack"]):
+        peer.send(side.word(word))
+    assert wait(lambda: inviter.routes["jack"].calls)
+    first = inviter.routes["blocks"].sids[0]
+    assert first and inviter.routes["jack"].sids == [first], "слова одной сессии — с разными номерами"
+    assert inviter.routes["st"].sids == [first]
+    peer.close()
+    assert wait(lambda: inviter.view().up is False)
+    peer2, side2, _ = inviter.open()
+    peer2.send(side2.word(SAMPLES["blocks"]))
+    assert wait(lambda: len(inviter.routes["blocks"].calls) == 2)
+    assert inviter.routes["blocks"].sids[1] not in ("", first), "у новой сессии номер прежней"

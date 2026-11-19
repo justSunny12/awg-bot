@@ -7,8 +7,8 @@ import pytest
 from awgbot.agent.wire import envelope
 from awgbot.agent.wire.pair import words
 
-from ._make import (ACCEPTOR4, INVITER4, KEY, LINE, OTHER_KEY, PEER, PORT, QUIET_S, VERSION, WAIT_S, about, make,
-                    peer_st, wait)
+from ._make import (ACCEPTOR4, INVITER4, KEY, LINE, OTHER_KEY, PEER, PORT, QUIET_S, STRANGER4, VERSION, WAIT_S, about,
+                    make, peer_st, wait)
 
 
 # ── слушатель (пригласивший) ─────────────────────────────────────────────────
@@ -229,3 +229,18 @@ def test_nothing_reaches_the_route_before_the_session_is_bound(acceptor):
     peer.send(side.word(words.Blocks(addrs=())))          # не первое слово: нонса нет, привязки нет
     assert peer.wait_closed(QUIET_S * 10)
     assert acceptor.routed == []
+
+
+@pytest.mark.parametrize("src", [STRANGER4, None], ids=["stranger", "unknown"])
+def test_an_ordinary_session_from_another_address_is_closed_before_the_first_word(inviter, src):
+    """Цена ошибки: чужой адрес внутри линка пары с перехваченным `hello` говорит с сервером как вторая сторона."""
+    inviter.run()
+    peer = inviter.net.dial(INVITER4, PORT, src=src)
+    side = inviter.side()
+    peer.send(side.first(words.Hello(version=VERSION, line=LINE)))
+    assert peer.wait_closed(), "соединение не с адреса второй стороны не закрыто"
+    assert peer.closed_by_session
+    assert peer.line() == b"", "слушатель ответил соединению не с адреса второй стороны"
+    assert inviter.view().up is False and inviter.routed == []
+    inviter.open()                                        # вторая сторона со своего адреса — как обычно
+    assert inviter.session.alive() is True

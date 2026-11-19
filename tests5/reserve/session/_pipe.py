@@ -6,14 +6,15 @@
 `Listener.accept(timeout)` — соединение или `None` (срок вышел, слушатель закрыт, задача остановлена);
 `Conn.send(line)` (соединение кончилось — `BrokenPipeError`), `Conn.recv(timeout)` — строка целиком с переводом
 строки, `None` — вторая сторона закрыла; длиннее `envelope.MAX_LINE` — `ValueError`; за срок строки нет —
-`TimeoutError` (как у сокета со сроком), `Conn.close()`.
+`TimeoutError` (как у сокета со сроком), `Conn.peer_addr()` — адрес второй стороны (у принятого — с какого адреса
+набрал тест, у набранного — куда набрал сеанс), `Conn.close()`.
 
 Сроки `accept` и `recv` считаются подставными монотонными часами стенда (`FakeClock.monotonic` — их же получает
 сборка как `mono`): срок истекает по `clock.shift(…)`, а не по настоящему времени. Остановка задачи (`stop`)
 снимает любое ожидание сразу.
 
 Сторона теста (вторая сторона канала): `Net.accept_dial()` — следующее соединение, набранное сеансом (`Peer`);
-`Net.dial(addr, port)` — подключиться к слушателю сеанса; `Net.dial_fd(fd)` — к слушателю над сокетом службы хоста;
+`Net.dial(addr, port, src=…)` — подключиться к слушателю сеанса с адреса `src`; `Net.dial_fd(fd)` — к слушателю над сокетом службы хоста;
 `Net.refuse(n)` — следующие `n` наборов отказать; `Net.dials` — наборы (адрес, порт, момент монотонных часов);
 `Net.listening` — открытые слушатели. `Peer.send(line)`, `Peer.line()` — следующая строка сеанса (`b""` — сеанс
 закрыл), `Peer.close()`, `Peer.closed`, `Peer.wait_closed()`, `Peer.idle()` — сеанс разобрал всё присланное.
@@ -78,7 +79,7 @@ class Net:
             if self._refuse > 0:
                 self._refuse -= 1
                 raise ConnectionRefusedError(111, "refused")
-            link = _Link(self)
+            link = _Link(self, str(addr))
             self._queue.append(link)
             self.cv.notify_all()
             return link.conn
@@ -105,17 +106,17 @@ class Net:
                 raise AssertionError(f"сеанс не слушает {where} (слушатели: {self.listened})")
             return self.listening[where]
 
-    def dial(self, addr: str, port: int, timeout: float = WAIT_S) -> "Peer":
-        """Подключиться к слушателю сеанса на (адрес, порт)."""
-        return self._dial((str(addr), int(port)), timeout)
+    def dial(self, addr: str, port: int, timeout: float = WAIT_S, *, src: str | None = None) -> "Peer":
+        """Подключиться к слушателю сеанса на (адрес, порт) с адреса `src` (`None` — адрес не узнать)."""
+        return self._dial((str(addr), int(port)), timeout, src)
 
-    def dial_fd(self, fd: int, timeout: float = WAIT_S) -> "Peer":
-        return self._dial(int(fd), timeout)
+    def dial_fd(self, fd: int, timeout: float = WAIT_S, *, src: str | None = None) -> "Peer":
+        return self._dial(int(fd), timeout, src)
 
-    def _dial(self, where: tuple[str, int] | int, timeout: float) -> "Peer":
+    def _dial(self, where: tuple[str, int] | int, timeout: float, src: str | None) -> "Peer":
         lst = self.wait_listen(where, timeout)
         with self.cv:
-            link = _Link(self)
+            link = _Link(self, src)
             lst.backlog.append(link)
             self.cv.notify_all()
             return link.peer
@@ -153,8 +154,9 @@ class Listener:
 
 
 class _Link:
-    def __init__(self, net: Net) -> None:
+    def __init__(self, net: Net, far: str | None) -> None:
         self.net = net
+        self.far = far                                 # адрес второй стороны глазами сеанса
         self.up = bytearray()                          # сеанс → тест
         self.down = bytearray()                        # тест → сеанс
         self.sess_closed = False
@@ -205,6 +207,9 @@ class Conn:
                     net.cv.wait(STEP_S)
                 finally:
                     link.reading = False
+
+    def peer_addr(self) -> str | None:
+        return self.link.far
 
     def close(self) -> None:
         link, net = self.link, self.link.net

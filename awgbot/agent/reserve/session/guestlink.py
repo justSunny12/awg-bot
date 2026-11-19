@@ -39,6 +39,7 @@ from awgbot.agent.wire.quorum.words import QShare, QView
 from awgbot.proto.release import LINE
 from awgbot.proto.types import Addr4, Port
 
+CLOSED: Final = frozenset({"idle", "relaying"})   # приём не открыт: шлюзу основы — `state{idle}`
 LOOP_S: Final = 5.0                      # сверка слушателей со сторонами зоны
 POLL_S: Final = 1.0
 GwStateKey = tuple[str, int, str | None, int | None, str | None]
@@ -120,20 +121,16 @@ class Guest:
             sess.frame.send(*gw.encode(gw.GwAddr(ip=got)))
 
     def _state(self) -> gw.GwState | None:
-        """`state{state, move, reason, e, why}`: приём открыт (`taking`, `serving`, `releasing`) — `serving`, иначе
-        `idle`; номер переезда и эпоха — эпоха приёма; эпоха линии — и по `st` второй стороны."""
+        """`state{state, move, reason, e, why}` по проекции приёма (`InView`): приём открыт (всё от открытия до
+        возврата: `opening` … `serving`, `releasing`) — `serving`, иначе (`idle`, `relaying`) — `idle`; номер
+        переезда — тот, что принимается (`InView.move`), вид и код срыва — оттуда же; эпоха линии — эпоха приёма и по
+        `st` второй стороны. Проекция не прочиталась — `None`: в этот такт `state` не говорится (не «приёма нет»)."""
         c = self._c
         try:
-            moves = c.parts.moves()
-        except Exception as e:                            # noqa: BLE001 — не собралось: следующий такт
+            iv = c.engine.view(InView)
+        except Exception as e:                            # noqa: BLE001 — не узнать ≠ приёма нет: следующий такт
             log.info("гостевой канал: состояние приёма не прочиталось: %s", e)
             return None
-        epoch, why = 0, None
-        try:
-            iv = c.engine.view(InView)
-            epoch, why = int(iv.epoch), iv.why
-        except Exception:                                 # noqa: BLE001 — автомата приёма нет: без эпохи
-            pass
         line_e = 0
         try:
             peer_st = c.own_data().peer_st
@@ -141,9 +138,9 @@ class Guest:
                 line_e = int(peer_st.jrn.mine.e)
         except Exception:                                 # noqa: BLE001 — строка не прочиталась: без эпохи линии
             pass
-        known = max(epoch, line_e)
-        state: gw.InState = "serving" if moves.inn in ("taking", "serving", "releasing") else "idle"
-        return gw.GwState(state=state, move=epoch, reason=moves.in_kind, e=known or None, why=why)
+        known = max(int(iv.epoch), line_e)
+        state: gw.InState = "idle" if iv.state in CLOSED else "serving"
+        return gw.GwState(state=state, move=int(iv.move), reason=iv.kind, e=known or None, why=iv.why)
 
     # ── долгая задача ────────────────────────────────────────────────────────
     def run(self, stop: threading.Event) -> None:
@@ -309,4 +306,4 @@ def _quiet(conn: Conn) -> None:
         pass
 
 
-__all__ = ["Guest", "LOOP_S", "POLL_S"]
+__all__ = ["CLOSED", "Guest", "LOOP_S", "POLL_S"]

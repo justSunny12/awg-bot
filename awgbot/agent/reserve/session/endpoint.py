@@ -9,11 +9,13 @@
 администратор) не трогается. При идущем приглашении и до подтверждения пары адрес не запоминается. Сменился адрес, а
 не только порт, — событие `evt_reservePair_peer_address_changed` раз на адрес.
 
-Тот же адрес без порта — поле `st.you`. Приёмник сверяет `you` второй стороны со своим записанным адресом:
-расхождение появилось («совпадало → нет») — `evt_reservePair_own_address_differs.pair` один раз на адрес; «не
-совпадало с самого начала» (сервер с двумя адресами) — ни одного события. То же расхождение называет шлюз, дошедший
-до сервера не по записанному адресу (`gw_seen` из снимка; сверка — этим тактом): вариант `gateway`, отметка
-«сказано» общая — об одном адресе говорится один раз. Отметки и события — одной транзакцией сеанса.
+Тот же адрес без порта — поле `st.you` (до подтверждения пары — пусто). Приёмник сверяет `you` второй стороны с
+собственным адресом сервера сейчас (`OwnAddr.own_ip`: адрес или последнее разрешение имени; не определился — сверки
+нет, это не «отличается»): расхождение появилось («совпадало → нет») — `evt_reservePair_own_address_differs.pair`
+один раз на адрес; «не совпадало с самого начала» (сервер с двумя адресами) — ни одного события; совпало снова —
+отметка «сказано» снимается, и новое расхождение (хоть с тем же адресом) говорится снова. То же расхождение называет
+шлюз, дошедший до сервера не по собственному адресу (`gw_seen` из снимка; сверка — этим тактом): вариант `gateway`,
+отметка «сказано» общая — об одном адресе говорится один раз. Отметки и события — одной транзакцией сеанса.
 """
 from __future__ import annotations
 
@@ -29,13 +31,13 @@ from awgbot.agent.reserve.fsm.views import PairView
 from awgbot.agent.reserve.pair.api import LinkRefused
 from awgbot.agent.reserve.session import table
 from awgbot.agent.reserve.session._ctx import OWNER, Ctx, log
-from awgbot.agent.reserve.session.model import SEEN_TWICE_S, EndpointRefused, SeenEp, SelfSeen, SessionData
+from awgbot.agent.reserve.session.model import SEEN_TWICE_S, EndpointRefused, Marks, SeenEp, SelfSeen, SessionData
 from awgbot.agent.wire.pair.st import St
 from awgbot.common import srvaddr
 from awgbot.core.link.model import Endpoint, PairLink
 from awgbot.proto.types import Addr4, Bytes, Moment
 
-_NAME = re.compile(r"[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?")
+_LABEL = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\Z")   # метка имени: дефис не по краям
 
 
 class Endpoints:
@@ -174,9 +176,9 @@ class Endpoints:
         with c.kernel.tx(immediate=True, owner=OWNER) as cur:
             data = c.own_data()
             say = tell is not None and tell != data.ep_told
-            marks = table.Marks(seen_ep=seen_ep, ep_told=tell if tell is not None else data.ep_told,
+            marks = Marks(seen_ep=seen_ep, ep_told=tell if tell is not None else data.ep_told,
                                 self_seen=data.self_seen)
-            if marks == table.Marks(seen_ep=data.seen_ep, ep_told=data.ep_told, self_seen=data.self_seen):
+            if marks == Marks(seen_ep=data.seen_ep, ep_told=data.ep_told, self_seen=data.self_seen):
                 return                                    # нечего писать: такт без изменений не стоит фиксации
             c.engine.send(table.KEY, Event(table.EV_MARKS, marks), cur=cur)
             if say:
@@ -191,7 +193,7 @@ class Endpoints:
         try:
             if not self._c.store.paired():
                 return
-            own = table.own_addr(self._c.parts.about().host)
+            own = self._c.own.own_ip()
         except Exception as e:                            # noqa: BLE001 — не узнать: сверки нет
             log.info("канал пары: собственный адрес не прочитан: %s", e)
             return
@@ -210,11 +212,11 @@ class Endpoints:
                 log.warning("канал пары: сверка адреса по слову шлюза %s не прошла: %s", slot, e)
 
     def st_seen(self, st: St) -> None:
-        """`st.you` второй стороны против своего записанного адреса."""
+        """`st.you` второй стороны против собственного адреса сейчас."""
         you = srvaddr.unicast(st.you)
         if not you:
             return
-        own = table.own_addr(self._c.parts.about().host)
+        own = self._c.own.own_ip()
         if own is None:
             return
         self._self_seen(self._c.store.peer_name(), Addr4(you), own, slot=None)
@@ -245,8 +247,8 @@ class Endpoints:
                 fields = {"peer": peer, "seen": seen, "own": own}
             if mark == prev:
                 return
-            c.engine.send(table.KEY, Event(table.EV_MARKS, table.Marks(seen_ep=data.seen_ep, ep_told=data.ep_told,
-                                                                        self_seen=mark)), cur=cur)
+            c.engine.send(table.KEY, Event(table.EV_MARKS, Marks(seen_ep=data.seen_ep, ep_told=data.ep_told,
+                                                                  self_seen=mark)), cur=cur)
             if tell:
                 log.warning("канал пары: %s видит этот сервер с %s, а свой адрес записан как %s",
                             f"шлюз {slot}" if slot is not None else "второй сервер", seen, own)
@@ -270,7 +272,8 @@ def _twice(c: Ctx, at: Moment, now: datetime) -> bool:
 
 
 def _parse(endpoint: str) -> tuple[str, int]:
-    """(хост, порт) из «адрес[:порт]»; порт не назван — 0; не по форме — ("", 0)."""
+    """(хост, порт) из «адрес[:порт]»: адрес — IPv4 одноадресный или полное имя узла (с точкой; одно слово без точки —
+    не адрес); порт не назван — 0; не по форме — ("", 0)."""
     text = str(endpoint or "").strip()
     if ":" in text:
         host, port = srvaddr.split(text)
@@ -280,7 +283,14 @@ def _parse(endpoint: str) -> tuple[str, int]:
         host, port = text, 0
     if srvaddr.unicast(host):
         return srvaddr.unicast(host), port
-    return (host, port) if _NAME.fullmatch(host) and not host.replace(".", "").isdigit() else ("", 0)
+    return (host, port) if _name(host) else ("", 0)
+
+
+def _name(host: str) -> bool:
+    """Полное имя узла: не длиннее 253, метки через точку (не меньше двух), последняя — не одни цифры."""
+    labels = host.split(".")
+    return (len(host) <= 253 and len(labels) >= 2 and all(_LABEL.match(x) for x in labels)
+            and not labels[-1].isdigit())
 
 
 __all__ = ["Endpoints"]

@@ -4,7 +4,8 @@
 сервера, шлюзы своей линии и какие соседи зарегистрированы — в снимке фактов, его собирает сборщик в транзакции
 перехода). Строки — номера целевой таблицы; сверх неё — `session.T10` (сессия закрыта словом `need_release`: пара
 ждёт, не рвётся) и `session.T11` (отметки адреса второй стороны и «где меня видят» — состояние, а не память процесса;
-пишет их только переход). Удаление пары (целевая `session.T09`) — событие движка `unpair`.
+пишет их только переход). Удаление пары (целевая `session.T09`) — событие движка `unpair`. Строки шлюзов (`T07`,
+`T07b`, `T08`) — при любом состоянии сессии (отступление от целевой таблицы, довод — в шапке `model.py`).
 
 События соседям — той же транзакцией и только зарегистрированным автоматам (стенд без них переходы не теряет):
 `pair` — `session:opened`, `session:closed`, у сессии сопряжения — `word:need_release`; `out` — `session:down`;
@@ -12,7 +13,6 @@
 """
 from __future__ import annotations
 
-import ipaddress
 import sqlite3
 from dataclasses import dataclass, replace
 from typing import Callable, Final, Sequence, get_args
@@ -24,9 +24,9 @@ from awgbot.agent.reserve.pair.api import Pairing
 from awgbot.agent.reserve.pair.model import LineSeen
 from awgbot.agent.reserve.pair.store.api import PairStore
 from awgbot.agent.reserve.session._ctx import log
-from awgbot.agent.reserve.session.api import StParts
-from awgbot.agent.reserve.session.model import (SESSION_STATES, GwLinks, LineApart, Liveness, Opened, SeenEp,
-                                                SelfSeen, SessionData, SessionFacts, SessionTableEvent)
+from awgbot.agent.reserve.session.api import OwnAddr
+from awgbot.agent.reserve.session.model import (SESSION_STATES, GwLinks, LineApart, Liveness, Marks, Opened,
+                                                SessionData, SessionFacts, SessionTableEvent)
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.slots.api import Api as SlotsApi
 from awgbot.agent.wire.pair.st import St
@@ -34,17 +34,7 @@ from awgbot.proto.types import Addr4, Moment
 
 KEY: Final = "session"
 EV_MARKS: Final = "tick:marks"
-EVENTS: Final[tuple[str, ...]] = tuple(get_args(SessionTableEvent)) + (EV_MARKS,)
-
-
-@dataclass(frozen=True)
-class Marks:
-    """Тело `tick:marks`: адрес второй стороны (`seen_ep`), о каком её адресе сказано (`ep_told`), где меня видят
-    (`self_seen`) — целиком, как их решил сеанс в своей транзакции."""
-    seen_ep: SeenEp | None
-    ep_told: Addr4 | None
-    self_seen: SelfSeen | None
-
+EVENTS: Final[tuple[str, ...]] = tuple(get_args(SessionTableEvent))
 
 @dataclass(frozen=True)
 class GwSeen:
@@ -234,10 +224,10 @@ def view(row: Row) -> SessionView:
                        peer_st_at=d.peer_st_at, peer_version=d.peer_version, line_peer=d.line_peer)
 
 
-def spec(engine: Engine, store: PairStore, pairing: Pairing, parts: StParts, slots: SlotsApi,
+def spec(engine: Engine, store: PairStore, pairing: Pairing, own: OwnAddr, slots: SlotsApi,
          clock: Clock) -> MachineSpec[object]:
     """Автомат `session` целиком: сборщик фактов читает строку пары, подтверждение пары (`PairView`), идёт ли
-    сопряжение, свой записанный адрес, шлюзы своей линии и их снимки — в транзакции перехода."""
+    сопряжение, собственный адрес сейчас, шлюзы своей линии и их снимки — в транзакции перехода."""
 
     def facts(cur: sqlite3.Cursor) -> object:
         peer = store.peer(cur)
@@ -252,7 +242,7 @@ def spec(engine: Engine, store: PairStore, pairing: Pairing, parts: StParts, slo
             pairing_now = peer is None and pairing.role() is not None
         except Exception:                                 # noqa: BLE001 — роль не узнать: сопряжения не считаем
             pairing_now = False
-        base = SessionFacts(paired=peer is not None, confirmed=confirmed, pairing=pairing_now, own=_own(parts))
+        base = SessionFacts(paired=peer is not None, confirmed=confirmed, pairing=pairing_now, own=_own(own))
         return Facts(base=base, now=clock.moment(), peer=peer.name if peer is not None else "", near=near,
                      gws=_gws(slots) if peer is not None else ())
 
@@ -264,17 +254,9 @@ def spec(engine: Engine, store: PairStore, pairing: Pairing, parts: StParts, slo
                        initial=initial, data=SessionData)
 
 
-def own_addr(host: str) -> Addr4 | None:
-    """Свой записанный адрес для сверки «где меня видят»: только адрес IPv4 (имя здесь не разрешается)."""
+def _own(own: OwnAddr) -> Addr4 | None:
     try:
-        return Addr4(str(ipaddress.IPv4Address(str(host).strip())))
-    except ValueError:
-        return None
-
-
-def _own(parts: StParts) -> Addr4 | None:
-    try:
-        return own_addr(parts.about().host)
+        return own.own_ip()
     except Exception:                                     # noqa: BLE001 — не узнать: сверки нет
         return None
 
@@ -295,4 +277,4 @@ def _gws(slots: SlotsApi) -> tuple[GwSeen, ...] | None:
         return None
 
 
-__all__ = ["EVENTS", "EV_MARKS", "Facts", "GwSeen", "KEY", "Marks", "TABLE", "own_addr", "spec", "view"]
+__all__ = ["EVENTS", "EV_MARKS", "Facts", "GwSeen", "KEY", "TABLE", "spec", "view"]

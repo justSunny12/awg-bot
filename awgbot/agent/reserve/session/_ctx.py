@@ -1,5 +1,5 @@
 """_ctx.py — общий контекст сборки сеанса канала пары и гостевого канала: соседи из `build`, часы, сдвиг сроков,
-настройки, чтение своей строки автомата `session` и шов цели сессии сопряжения.
+настройки, чтение своей строки автомата `session`.
 
 Контекст — данные без логики сеанса: части (`pairlink`, `inbound`, `liveness`, `endpoint`, `guestlink`) получают его
 одним объектом и друг о друге знают только то, что им передала сборка.
@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import Callable, Final, Mapping, Protocol
+from typing import Callable, Final, Mapping
 
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.conf import Conf
@@ -21,39 +21,16 @@ from awgbot.agent.reserve.pair.compat.api import Compat
 from awgbot.agent.reserve.pair.keys.api import Keys
 from awgbot.agent.reserve.pair.store.api import PairStore
 from awgbot.agent.reserve.quorum.api import Quorum
-from awgbot.agent.reserve.session.api import Net, Route, SessionHost, StParts
-from awgbot.agent.reserve.session.model import LIVENESS_TICK_S, SessionData
+from awgbot.agent.reserve.session.api import Net, OwnAddr, Route, SessionHost, StParts
+from awgbot.agent.reserve.session.model import SUSPECT_FLOOR_S, SessionData
 from awgbot.agent.reserve.zone.api import Zone
 from awgbot.agent.peers.api import Api as PeersApi
 from awgbot.agent.slots.api import Api as SlotsApi
-from awgbot.agent.wire.pair.words import PairHello
-from awgbot.proto.types import Addr4, Port
+from awgbot.proto.types import Port
 
 log = logging.getLogger("awgbot.agent.reserve")
 
 OWNER: Final = "reserve"                 # рамка записи сеанса (строка автомата и события адреса)
-# планка порога подозрения: верхний край keepalive линка пары («25-35») плюс такт — тишина короче бывает и у живого
-# линка; настройка ниже планки не исполняется
-KEEPALIVE_MAX_S: Final = 35
-SUSPECT_FLOOR_S: Final = KEEPALIVE_MAX_S + LIVENESS_TICK_S
-
-
-@dataclass(frozen=True)
-class PairTarget:
-    """Куда и каким ключом говорить сессии сопряжения: адрес пригласившего в /30 линка приглашения, порт канала, ключ
-    подписи. Секрет (`key`) — не в журнал."""
-    addr: Addr4
-    port: Port
-    key: bytes
-
-
-class PairingLink(Protocol):
-    """Шов сессии сопряжения: у договора соседей нет ни адреса и ключа канала приглашения (строки пары ещё нет), ни
-    первого слова принявшего (`pair_hello` собирает память сопряжения). Нет шва — сессии сопряжения не ведутся."""
-
-    def target(self) -> PairTarget | None: ...
-
-    def hello(self) -> PairHello | None: ...
 
 
 @dataclass(frozen=True)
@@ -67,6 +44,7 @@ class Ctx:
     pair_host: PairHost
     host: SessionHost
     parts: StParts
+    own: OwnAddr
     routes: Mapping[str, Route]
     peers: PeersApi
     slots: SlotsApi
@@ -78,7 +56,6 @@ class Ctx:
     clock: Clock
     mono: Callable[[], float]
     rnd: Callable[[], float]
-    pairing_link: PairingLink | None
 
     def wall(self) -> float:
         """Момент отправителя для поля `ts` конверта — часами ядра (справочно; в проверку не входит)."""
@@ -106,14 +83,4 @@ class Ctx:
         return SessionData()
 
 
-def gate(fn: Callable[[], object], what: str) -> bool:
-    """Вызов соседа, чей отказ сеанс не рвёт: строка журнала, `False`."""
-    try:
-        fn()
-        return True
-    except Exception as e:                                # noqa: BLE001 — отказ соседа сеанс не рвёт
-        log.warning("канал пары: %s не прошло: %s", what, e)
-        return False
-
-
-__all__ = ["Ctx", "KEEPALIVE_MAX_S", "OWNER", "PairTarget", "PairingLink", "SUSPECT_FLOOR_S", "gate", "log"]
+__all__ = ["Ctx", "OWNER", "log"]

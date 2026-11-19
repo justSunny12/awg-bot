@@ -14,7 +14,15 @@
 
 События таблицы — имена словаря целевой таблицы (`fsm/target/session.tsv`); удаление пары (целевые `button:unpair |
 tick:pair_confirm | word:peer_gone`) — событие движка `unpair`. Перечень автомата для движка — `SessionTableEvent`
-(событий соседей у `session` нет).
+(событий соседей у `session` нет). Сверх целевой таблицы: `word:need_release` (пара разных линий ждёт, не рвётся) и
+`tick:marks` (отметки адреса второй стороны и «где меня видят» — состояние, а не память процесса; строку пишет только
+переход).
+
+Отступление от целевой таблицы: такт `tick:gw_links` (отметки «шлюз не видит зону второго сервера», «все не видят» и
+их события) идёт при любом состоянии сессии, а не только при `down`. Так было и в выпуске 4.2.0 (такт шёл по одной
+паре, сессию не спрашивал): шлюз видит зону второго сервера своим линком, канал пары тут ни при чём, и при открытой
+сессии шлюз так же может её не видеть. Целевая таблица назвала только `down`, потому что такты шлюзов при открытой
+сессии в записанных трассах не встречались.
 """
 from __future__ import annotations
 
@@ -39,6 +47,10 @@ SEEN_TWICE_S: Final = 2 * 75             # «тот же адрес два та�
 GW_DOWN_S: Final = 10 * 60               # шлюз основы не видит зону дольше — отметка «не видит» (событие по шлюзу)
 ADDR_REPEAT_S: Final = 600               # подсказка адреса шлюзам основы — повтор, пока адрес свежий, ± 40 %
 GW_UNKNOWN_KINDS: Final = 32             # незнакомых видов гостевого канала за сессию — строкой журнала, не больше
+# планка порога подозрения живости: верхний край keepalive линка пары («25–35 с») плюс такт — тишина короче бывает и у
+# живого линка; `reserve.suspect_seconds` ниже планки не исполняется
+KEEPALIVE_MAX_S: Final = 35
+SUSPECT_FLOOR_S: Final = KEEPALIVE_MAX_S + LIVENESS_TICK_S
 
 SessionTableEvent = Literal[
     "word:session_opened",               # сессия открыта: у слушателя — первое подписанное его нонсом слово после
@@ -49,7 +61,10 @@ SessionTableEvent = Literal[
     "word:st",                           # `st` второй стороны при паре (тело — `wire.pair.st.St`)
     "start:session_reset",               # шаг старта модуля: сессии нет, `st` второй стороны устарело
     "tick:liveness",                     # такт живости линка пары (тело — `Liveness`)
-    "tick:gw_links",                     # такт: шлюзы основы и зона второго сервера (тело — `GwLinks`)
+    "tick:gw_links",                     # такт: свои шлюзы и зона второго сервера (тело — `GwLinks`)
+    "tick:marks",                        # отметки адреса: где видели вторую сторону, о каком её адресе сказано, где
+                                         # меня видят (тело — `Marks`; события адреса сеанс выпускает той же
+                                         # транзакцией)
 ]
 SESSION_STATES: Final[tuple[SessionState, ...]] = ("down", "up")
 
@@ -66,8 +81,10 @@ class SeenEp:
 
 @dataclass(frozen=True)
 class SelfSeen:
-    """Где меня видит вторая сторона (`st.you`) против своего записанного адреса: последнее `you`, совпадало ли, о
-    каком адресе уже сказано; то же по слову шлюза (`gw_ip` при собственном `gw_own`) — отметка «сказано» общая."""
+    """Где меня видит вторая сторона (`st.you`) против собственного адреса: последнее `you`, совпадало ли, о каком
+    адресе уже сказано; то же по слову шлюза (`gw_ip` при собственном `gw_own`) — отметка «сказано» общая. «Один раз
+    на адрес» — в пределах одного расхождения: `you` снова совпал — отметка «сказано» снимается, и следующее
+    расхождение (хоть с тем же адресом) говорится снова."""
     you: Addr4 | None
     ok: bool
     told: Addr4 | None
@@ -102,7 +119,8 @@ class SessionData:
 @dataclass(frozen=True)
 class SessionFacts:
     """Снимок фактов `session`: пара есть (`pair/store`), подтверждена ли первой сессией (`PairView.confirmed`),
-    идёт ли сопряжение (сессия пары тогда не ведётся), собственный адрес сервера (записанный; для сверки `you`)."""
+    идёт ли сопряжение (сессия пары тогда не ведётся), собственный адрес сервера сейчас (`api.OwnAddr`; не
+    определился — `None`)."""
     paired: bool
     confirmed: bool
     pairing: bool
@@ -144,9 +162,18 @@ class Liveness:
 
 
 @dataclass(frozen=True)
+class Marks:
+    """Тело `tick:marks`: где видели вторую сторону (`seen_ep`), о каком её адресе сказано (`ep_told`), где меня видят
+    (`self_seen`) — целиком, как их решил сеанс в своей транзакции."""
+    seen_ep: SeenEp | None
+    ep_told: Addr4 | None
+    self_seen: SelfSeen | None
+
+
+@dataclass(frozen=True)
 class GwLinks:
-    """Тело `tick:gw_links`: шлюзы основы (свои слоты линии с разделом `reserve`), которые дольше `GW_DOWN_S` не
-    видят зону второго сервера (по их снимку), и все ли так."""
+    """Тело `tick:gw_links`: свои шлюзы (слоты своей линии), которые дольше `GW_DOWN_S` не видят зону второго
+    сервера (по их снимку), и все ли так."""
     down: Annotated[tuple[Annotated[int, Min(1), Max(253)], ...], Max(64)]
     all_down: bool
 
@@ -211,7 +238,7 @@ class GwPeer:
 
 
 __all__ = ["ACK_BASE_S", "ACK_MAX_S", "ADDR_REPEAT_S", "Closed", "ENDPOINT_TICK_S", "EndpointRefusal",
-           "EndpointRefused", "GW_DOWN_S", "GW_UNKNOWN_KINDS", "GwLinks", "GwPeer", "LIVENESS_TICK_S",
-           "LineApart", "Liveness", "Opened", "RECONNECT_JITTER", "RECONNECT_S", "SEEN_FRESH_S", "SEEN_TWICE_S",
-           "SESSION_STATES", "SeenEp", "SelfSeen", "SessionData", "SessionFacts", "SessionTableEvent", "StAbout",
-           "StMoves"]
+           "EndpointRefused", "GW_DOWN_S", "GW_UNKNOWN_KINDS", "GwLinks", "GwPeer", "KEEPALIVE_MAX_S",
+           "LIVENESS_TICK_S", "LineApart", "Liveness", "Marks", "Opened", "RECONNECT_JITTER", "RECONNECT_S",
+           "SEEN_FRESH_S", "SEEN_TWICE_S", "SESSION_STATES", "SUSPECT_FLOOR_S", "SeenEp", "SelfSeen", "SessionData",
+           "SessionFacts", "SessionTableEvent", "StAbout", "StMoves"]

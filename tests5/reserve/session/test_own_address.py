@@ -4,7 +4,7 @@
 общая у обоих вариантов."""
 from __future__ import annotations
 
-from ._make import OWN, PEER, make, peer_st, wait
+from ._make import OWN, PEER, about, make, peer_st, wait
 
 SEEN = "203.0.113.21"
 
@@ -99,3 +99,52 @@ def test_gw_seen_without_a_pair_does_nothing(tmp_path):
     rig.session.gw_seen(1, SEEN)
     rig.endpoint_tick(15)
     assert _differs(rig) == []
+
+
+def test_back_to_matching_and_off_again_is_said_again(inviter):
+    """Цена ошибки: адрес сервера ушёл, вернулся и снова ушёл — второе расхождение администратор не видит, хотя
+    пользователи снова получают конфиги со старым адресом. «Один раз на адрес» — в пределах одного расхождения."""
+    inviter.run()
+    peer, side, _ = inviter.open(st=peer_st(you=OWN))
+    inviter.endpoint_tick(15)
+    _say_you(inviter, peer, side, SEEN)
+    assert len(_differs(inviter)) == 1
+    _say_you(inviter, peer, side, OWN)
+    assert len(_differs(inviter)) == 1, "совпадение сказано как расхождение"
+    _say_you(inviter, peer, side, SEEN)
+    assert len(_differs(inviter)) == 2, "новое расхождение с тем же адресом не сказано"
+
+
+def test_a_new_address_within_one_mismatch_is_not_said_again(inviter):
+    """Цена ошибки: расхождение, уже сказанное, повторяется на каждый новый адрес второй стороны (NAT меняет порт и
+    адрес) — администратор получает поток уведомлений об одном и том же."""
+    inviter.run()
+    peer, side, _ = inviter.open(st=peer_st(you=OWN))
+    inviter.endpoint_tick(15)
+    _say_you(inviter, peer, side, SEEN)
+    _say_you(inviter, peer, side, "203.0.113.22")
+    assert len(_differs(inviter)) == 1
+
+
+def test_the_own_address_is_the_one_the_assembly_names_not_the_host_in_st(inviter):
+    """Цена ошибки: собственный адрес задан именем — сверка не идёт вовсе (или сверяет имя с адресом и шумит), хотя
+    последнее разрешение имени известно."""
+    inviter.set(inviter.parts, "about", about(host="alpha.example.org"))
+    inviter.run()
+    peer, side, _ = inviter.open(st=peer_st(you=OWN))
+    inviter.endpoint_tick(15)
+    _say_you(inviter, peer, side, SEEN)
+    got = _differs(inviter)
+    assert len(got) == 1 and got[0].fields["own"] == OWN
+
+
+def test_an_unknown_own_address_compares_nothing(inviter):
+    """Цена ошибки: имя собственного адреса не разрешилось («не узнать») — и это читается как «адрес отличается»."""
+    inviter.set(inviter.own, "own_ip", None)
+    inviter.run()
+    peer, side, _ = inviter.open(st=peer_st(you=OWN))
+    inviter.endpoint_tick(15)
+    _say_you(inviter, peer, side, SEEN)
+    inviter.session.gw_seen(1, SEEN)
+    inviter.endpoint_tick(15)
+    assert _differs(inviter) == []

@@ -1,12 +1,10 @@
 """Вторая сторона канала пары и шлюз основы на гостевом канале — над настоящим проводом (`wire/envelope`,
 `wire/pair/words`, `wire/pair/guest`): строки GL1 собирает и разбирает договор провода, а не литералы теста.
 
-Правила провода (`envelope.py`, `words.py`, `session/model.py`): первое слово каждой стороны несёт её нонс полем
-конверта `nonce`; первое слово начавшего (`hello`) подписано без нонса; каждое слово после первого слова второй
-стороны подписано её нонсом; `seq` растёт. Ответное первое слово (`st`, `need_release` у ответившего) тест
-подписывает нонсом начавшего (он его уже знает) — догадка `_make.REPLY_SIGNED_BY_PEER_NONCE`; принимая ответное
-первое слово сеанса, тест берёт любую из двух подписей (нонсом теста или без нонса) — спорная часть остаётся
-вопросом, а не провалом.
+Правила провода (`envelope.py`, `words.py`, договор сеанса `session/api.py`): первое слово каждой стороны несёт её
+нонс полем конверта `nonce`; без нонса подписано только первое слово начавшего (`hello`, `pair_hello`); первое слово
+ответившего (`st`, `need_release`, `pair_eph`) и каждое следующее слово подписаны нонсом получателя; `seq` растёт.
+Тест сверяет это и у слов сеанса: ответное первое слово сеанса, подписанное не нонсом теста, — провал.
 """
 from __future__ import annotations
 
@@ -40,8 +38,7 @@ class Got:
 class Side:
     """Вторая сторона канала пары. `me` — роль теста (`inviter` или `acceptor`); сеанс — другая."""
 
-    def __init__(self, key: bytes, me: words.Side, clock: FakeClock, *, nonce: bytes | None = None,
-                 reply_signed: bool = True) -> None:
+    def __init__(self, key: bytes, me: words.Side, clock: FakeClock, *, nonce: bytes | None = None) -> None:
         self.key = key
         self.me: words.Side = me
         self.them: words.Side = "inviter" if me == "acceptor" else "acceptor"
@@ -50,7 +47,6 @@ class Side:
         self.their_nonce = b""
         self.seq = 0
         self.last_seq: int | None = None
-        self.reply_signed = reply_signed
         self.got: list[Got] = []
 
     def _now(self) -> float:
@@ -72,7 +68,7 @@ class Side:
         body = dict(body)
         if with_nonce:
             body["nonce"] = envelope.nonce_b64(self.nonce if nonce is None else nonce)
-        sign = self.their_nonce if (self.their_nonce and self.reply_signed) else b""
+        sign = self.their_nonce
         return envelope.pack(self.key, kind, body, now=self._now(), seq=self._next(), nonce=sign)
 
     def word(self, word: Any, *, key: bytes | None = None, seq: int | None = None) -> bytes:
@@ -89,17 +85,17 @@ class Side:
 
     # ── слова сеанса ─────────────────────────────────────────────────────────
     def take(self, line: bytes) -> Got:
-        """Слово сеанса: подпись, растущий `seq`, первое — с нонсом сеанса (запоминается); тело — типом по словарю
-        канала пары с отправителем — ролью сеанса."""
+        """Слово сеанса: подпись (нонсом теста, если тест уже сказал своё первое слово; иначе — первое слово
+        начавшего сеанса — без нонса), растущий `seq`, первое — с нонсом сеанса (запоминается); тело — типом по
+        словарю канала пары с отправителем — ролью сеанса."""
         if not line:
             raise AssertionError("сеанс закрыл соединение вместо слова")
         first = not self.their_nonce
+        sign = self.nonce if (self.seq > 0 or not first) else b""
         try:
-            data = envelope.unpack(self.key, line, last_seq=self.last_seq, nonce=self.nonce)
+            data = envelope.unpack(self.key, line, last_seq=self.last_seq, nonce=sign)
         except envelope.EnvelopeError as e:
-            if not (first and e.code == "signature"):
-                raise AssertionError(f"слово сеанса не принято проводом: {e.code}") from None
-            data = envelope.unpack(self.key, line, last_seq=self.last_seq, nonce=b"")
+            raise AssertionError(f"слово сеанса не принято проводом: {e.code}") from None
         self.last_seq = int(data.get("seq") or 0)
         if first:
             if "nonce" not in data:
@@ -158,12 +154,10 @@ class GwSide:
         if not line:
             raise AssertionError("резерв закрыл соединение вместо слова")
         first = not self.their_nonce
-        try:
+        try:                                             # шлюз всегда начинает: каждое слово резерва — его нонсом
             data = envelope.unpack(self.key, line, last_seq=self.last_seq, nonce=self.nonce)
         except envelope.EnvelopeError as e:
-            if not (first and e.code == "signature"):
-                raise AssertionError(f"слово резерва не принято проводом: {e.code}") from None
-            data = envelope.unpack(self.key, line, last_seq=self.last_seq, nonce=b"")
+            raise AssertionError(f"слово резерва не принято проводом: {e.code}") from None
         self.last_seq = int(data.get("seq") or 0)
         if first:
             if "nonce" not in data:
