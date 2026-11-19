@@ -82,3 +82,13 @@ def test_the_copies_of_the_stand_lie_in_the_temporary_directory(tmp_path, monkey
 def _host_api(module: str) -> type:
     from tests5.kit.host import core_api
     return core_api(module)
+
+
+def test_the_key_stretching_of_a_real_copy_is_the_expensive_one(monkeypatch):
+    """Цена растяжения фразы в ключ — часть защиты копии: вне тестов она «умеренная», а не наименьшая (стенд
+    удешевляет её только на время теста)."""
+    from nacl import pwhash
+
+    from awgbot.agent.backups import _crypto
+    monkeypatch.undo()
+    assert (_crypto._OPS, _crypto._MEM) == (pwhash.argon2id.OPSLIMIT_MODERATE, pwhash.argon2id.MEMLIMIT_MODERATE)

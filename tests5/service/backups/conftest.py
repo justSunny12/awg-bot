@@ -13,6 +13,17 @@ import pytest
 from ._make import Bk
 
 
+@pytest.fixture(autouse=True)
+def _cheap_key_stretching(monkeypatch):
+    """Растяжение фразы в ключ у копий нарочно дорогое (сотни миллисекунд и ≈ 256 МБ на ключ). Формат копии
+    от цены не зависит, а тесты снимают и открывают копии сотнями раз: цена растяжения здесь — наименьшая."""
+    from nacl import pwhash
+
+    from awgbot.agent.backups import _crypto
+    monkeypatch.setattr(_crypto, "_OPS", pwhash.argon2id.OPSLIMIT_MIN)
+    monkeypatch.setattr(_crypto, "_MEM", pwhash.argon2id.MEMLIMIT_MIN)
+
+
 @pytest.fixture
 def b(tmp_path, monkeypatch) -> Bk:
     return Bk(tmp_path, monkeypatch)

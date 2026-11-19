@@ -111,6 +111,8 @@ TABLES: Final[dict[str, dict[str, object]]] = {
     "migration_cohort": {
         "_key": ("device_id",), "_parent": ("devices", "device_id"),
         "device_id": KEY,
+        "frozen": CHANGED,                     # в замороженном составе переезда или отметка вне его
+        "greeted": MAX,                        # «переехало» сказано — назад не снимается
     },
 }
 

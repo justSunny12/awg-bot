@@ -133,3 +133,31 @@ def test_a_history_name_out_of_form_is_refused(hist):
     kernel, clock = hist
     with pytest.raises(ValueError):
         schema.purge_histories(kernel, [History("toy; DROP", "archived_at")], 1, clock=clock.clock)
+
+
+def test_a_fresh_base_gets_its_line_once_and_every_base_its_own():
+    """Линия базы — случайная метка, по которой восстановление копии отличает «тот же сервер» от чужой копии:
+    без неё план своей копии всегда «чистый сервер» или «чужая». Пишется при создании базы, один раз."""
+    from awgbot.agent.kernel import state
+
+    lines = []
+    for _ in range(2):
+        con = sqlite3.connect(":memory:")
+        schema.create(con, schema.collect([]))
+        line = state.get(con, "db_line")
+        assert line and len(line) == 16 and int(line, 16) >= 0, "у свежей базы нет линии"
+        lines.append(line)
+        con.close()
+    assert lines[0] != lines[1], "у двух баз одна линия"
+
+
+def test_a_line_put_over_the_fresh_one_stays():
+    """Программа переноса кладёт поверх линию прежней базы — ядро её не меняет."""
+    from awgbot.agent.kernel import state
+
+    con = sqlite3.connect(":memory:")
+    schema.create(con, schema.collect([]))
+    state.put(con, "db_line", "0123456789abcdef")
+    con.commit()
+    assert state.get(con, "db_line") == "0123456789abcdef"
+    con.close()

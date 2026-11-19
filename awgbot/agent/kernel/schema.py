@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import re
+import secrets
 import sqlite3
 from dataclasses import dataclass
 from typing import Final, Sequence
@@ -177,8 +178,12 @@ def name_of(statement: str) -> str:
 
 def create(con: sqlite3.Connection, tables: Sequence[Table]) -> None:
     """Свежая база: по одному оператору, затем номер схемы — последний (`migrate.latest()`:
-    `BASE` плюс число шагов 5.x) той же транзакцией. Зовут: старт службы на пустой базе и
-    программа переноса на базе, которую она строит рядом."""
+    `BASE` плюс число шагов 5.x) и линия базы той же транзакцией. Зовут: старт службы на пустой базе и
+    программа переноса на базе, которую она строит рядом.
+
+    Линия базы (`db_line` состояния ядра) — случайная метка, которую база получает один раз, при создании, и
+    уносит с собой в копию: по ней восстановление отличает «тот же сервер или его продолжение» от нового
+    сервера и чужой копии. Программа переноса после создания кладёт поверх линию прежней базы."""
     began = not con.in_transaction
     if began:
         con.execute("BEGIN IMMEDIATE")
@@ -187,12 +192,29 @@ def create(con: sqlite3.Connection, tables: Sequence[Table]) -> None:
             for statement in table.statements:
                 con.execute(statement.strip())
         migrate.stamp(con)
+        _line(con)
     except BaseException:
         if began and con.in_transaction:
             con.rollback()
         raise
     if began:
         con.commit()
+
+
+DB_LINE: Final = "db_line"
+
+
+def _line(con: sqlite3.Connection) -> None:
+    """Линия свежей базы: пишется, если таблица состояния ядра создана и линии ещё нет."""
+    from . import state                                  # состояние ядра знает свои таблицы; схема — ниже него
+    if not _has_table(con, state.FALLBACK):
+        return
+    if not state.get(con, DB_LINE):
+        state.put(con, DB_LINE, secrets.token_hex(8))
+
+
+def _has_table(con: sqlite3.Connection, name: str) -> bool:
+    return con.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (name,)).fetchone() is not None
 
 
 def ensure(con: sqlite3.Connection, tables: Sequence[Table]) -> tuple[str, ...]:
