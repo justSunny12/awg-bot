@@ -51,6 +51,9 @@ class Traffic:
     def mark(self) -> int:
         return _core(self._api).fwmark()
 
+    def on(self) -> bool:
+        return _core(self._api).on()
+
 
 class Policy:
     def __init__(self, routing: Api) -> None:

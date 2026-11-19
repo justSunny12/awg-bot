@@ -28,6 +28,7 @@ from awgbot.agent.wire.gwchan import link as wlink
 from awgbot.agent.wire.gwchan.doc import EnvKey
 from awgbot.agent.wire.gwchan.snapshot import Snapshot
 from awgbot.proto import events as ev
+from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Addr4
 
 log = logging.getLogger("awgbot.agent.slots")
@@ -168,8 +169,15 @@ def note(ctx: Ctx, row: SlotRow, live: bool) -> None:
 
 
 def tick(ctx: Ctx, live: Collection[int]) -> None:
-    """Ход такта `slots.drift`: пригодные слоты (слоту чужой линии сверка не идёт — сессии у него нет)."""
+    """Ход такта `slots.drift`: пригодные слоты (слоту чужой линии сверка не идёт — сессии у него нет). Пока
+    условная маршрутизация не развёрнута или выключена администратором — молчит и о расхождении, и об отбое."""
     if _slot.base_link(ctx) is None:
+        return
+    try:
+        if not ctx.traffic.get().on():
+            return
+    except ApiError as e:
+        log.info("slots: расхождение — маршрутизация не ответила, такт пропущен: %s", e)
         return
     for row in ctx.store.rows.all():
         if not _slot.usable(ctx, row.id):

@@ -108,6 +108,20 @@ def test_a_drift_is_said_once_and_its_return_cleared_once(w):
     assert w.slots.drift(1).told is False
 
 
+def test_with_the_routing_switched_off_the_drift_is_silent(w):
+    """Как в 4.2.0: пока условная маршрутизация выключена администратором, о расхождении конфигурации шлюзов
+    сервер молчит; включили — говорит."""
+    s, d = _settled(w)
+    s.delta(bundle={**bundle_of(d), "lan_mode": "1"})
+    _refused(s, d)
+    w.up.set("traffic.on", False)
+    w.tick("slots.drift")
+    assert _drift_events(w) == [], "расхождение сказано при выключенной маршрутизации"
+    w.up.set("traffic.on", True)
+    w.tick("slots.drift")
+    assert [k for k, _ in _drift_events(w)] == ["evt_gateway_config_drift"]
+
+
 def test_a_new_set_of_differences_is_said_again(w):
     s, d = _settled(w)
     s.delta(bundle={**bundle_of(d), "lan_mode": "1"})
