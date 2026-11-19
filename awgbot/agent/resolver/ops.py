@@ -71,6 +71,9 @@ class Resolver:
     def admin(self) -> Admin:
         return self._admin.admin()
 
+    def admin_addr(self) -> Addr4:
+        return self._admin.addr()
+
     def admin_ensure(self) -> bool:
         self._host_act()
         return self._admin.ensure()

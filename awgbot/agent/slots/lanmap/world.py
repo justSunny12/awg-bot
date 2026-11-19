@@ -48,7 +48,7 @@ def users_nets(ctx: Ctx) -> list[str]:
 def _service_addrs(ctx: Ctx) -> list[str]:
     out = [INTERCEPT_ADDR]
     try:
-        out.insert(0, str(ctx.resolver.admin().addr))
+        out.insert(0, str(ctx.resolver.admin_addr()))    # только адрес: без службы хоста и пробы резолвера
     except (ApiError, HostRefused) as e:
         log.warning("slots: адрес резолвера администратора не прочитан: %s", e)
     return out

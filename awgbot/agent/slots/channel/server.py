@@ -327,8 +327,10 @@ class Server:
         try:
             raw_line = self._first_line(conn)
         except TooLong:
-            if row is not None:
+            # подпись ещё не проверена: при живой сессии слота чужая длинная строка её отказом не помечает
+            if row is not None and self._reg.live(row.id) is None:
                 record.fault(ctx, row.id, "too_long")
+            log.warning("slots: канал — слот %s: первая строка длиннее предела", slot)
             conn.close()
             return
         if not raw_line:

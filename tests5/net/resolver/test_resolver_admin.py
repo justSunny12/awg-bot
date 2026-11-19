@@ -38,6 +38,18 @@ def test_the_admin_address_is_private_and_outside_the_user_subnets_or_the_defaul
     assert st.api.admin().addr == want
 
 
+@pytest.mark.parametrize("setting,want", [("10.255.60.60", "10.255.60.60"),
+                                          ("203.0.113.53", resolver_model.ADMIN_DEFAULT)])
+def test_the_address_alone_is_read_without_the_host_and_without_a_probe(tmp_path, setting, want):
+    """Тем, кому нужен только адрес (он занят в пространстве адресов туннеля): ни вызова службы хоста, ни пробы
+    резолвера — иначе такт, читающий адрес на каждый слот, висел бы на молчащем резолвере."""
+    host = FakeHost()                                       # незапрограммированный вызов — провал
+    st = _make.resolver_stand(tmp_path, host=host, settings={"app.client_config.admin_dns": setting},
+                              net=_make.FakeDns(want))
+    assert st.api.admin_addr() == want
+    assert st.net.addrs() == [] or want not in st.net.addrs(), "адрес прочитан пробой резолвера"
+
+
 def test_admin_installed_and_serving(tmp_path):
     host = FakeHost().answer("dns.admin_state", _make.admin_dns())
     st = _make.resolver_stand(tmp_path, host=host, net=_make.FakeDns(resolver_model.ADMIN_DEFAULT))
@@ -154,7 +166,7 @@ WANT = {
     "users": Want("read", ADMINS),
     "offer_due": Want("read", ADMINS),
     "decision_put": Want("act", ADMINS, CHAT),
-    "dns_for": Want("read"), "for_moving": Want("read"), "admin": Want("read"),
+    "dns_for": Want("read"), "for_moving": Want("read"), "admin": Want("read"), "admin_addr": Want("read"),
     **{op: Want("act") for op in ("moving_start", "moving_promote", "moving_cancel", "admin_ensure",
                                   "admin_records_put", "intercept_refresh")},
 }

@@ -84,6 +84,12 @@ class Api(Protocol):
         (`peers.ifaces`), иначе — умолчание. Ходит к службе хоста (`dns.admin_state`) и пробой; отказ — поля
         `None`."""
 
+    @read
+    @internal
+    def admin_addr(self) -> Addr4:
+        """Адрес резолвера администратора в туннеле — тот же, что в `admin()`, без похода к службе хоста и без
+        пробы: тем, кому нужен только адрес (он занят в пространстве адресов туннеля). Мгновенная."""
+
     @act(time="script")
     @internal
     def admin_ensure(self) -> bool:
@@ -108,7 +114,7 @@ class Api(Protocol):
 
 
 _ALL: Final = frozenset({"users", "dns_for", "offer_due", "decision_put", "for_moving", "moving_start",
-                         "moving_promote", "moving_cancel", "admin", "admin_ensure", "admin_records_put",
+                         "moving_promote", "moving_cancel", "admin", "admin_addr", "admin_ensure", "admin_records_put",
                          "intercept_refresh"})
 # у гостевого экземпляра модуль собирается: его чтения зовут экраны и конфиги; действия отвечают `failed{why: guest}`
 SERVED: Final = {"server": _ALL, "gateway": frozenset(), "guest": _ALL}
