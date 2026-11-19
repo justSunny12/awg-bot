@@ -1,0 +1,237 @@
+"""api.py — внутренний договор кворума стороны сервера (`quorum`): автоматы `quorum_lead`, `quorum_cand`; `Quorum`,
+сторона хоста `QuorumHost`, шов датаграмм `Dgram`, гостевая доля `GuestQuorum`.
+
+Кворум — решение о переезде голосами шлюзов. На этом сервере их две роли: лидер своей линии (ответчик на пробы
+голосующих — своих шлюзов и второго сервера; счёт «да», ограждение при «да» меньше половины, возврат большинством) и
+кандидат линии второй стороны (её шлюзы на гостевом канале и свой голосующий: счёт «нет», решение «забираю», точки
+ключа кворума, окно аварийного кода). Правила счёта — чистые машины `agent/quorum` (`leader`, `candidate`, `voter`,
+`Timing`, `Members`, `off_reasons`); слова — `wire/quorum/words.py` (одни типы на канал пары, гостевой канал и канал
+конфигурации шлюза); сеть, сокеты и зонды — здесь.
+
+Правила, которые держит подпакет:
+- состав — только шлюзы `Slot.usable` своей линии и оба сервера; новое поколение состава — только дома, без хода и
+  без набора обновлений (`updates.running`); смена шлюзов — новое поколение ключа переезда (`KeysRenew`, причины
+  `gateway_removed` / `gateway_replaced`) и событие `evt_reservePair_code_changed`; цифры связки и правило смены
+  состава — как есть (`agent/quorum`);
+- ограждение — одно поле строки `quorum_lead` (`fenced{since, told, start, hold}`), роль журнала — `Next.role`
+  перехода (`fenced` / `holder` с причиной); окно «старт процесса — первый такт» закрыто строкой и шагом старта
+  (`start:quorum_leader_start`) до открытия диспетчера; ограждение старта не говорится до `max(T_down, W)`;
+- лидер гостя, открытого аварийным кодом, — «без вооружения»: право записи без голосов до первого большинства «да»
+  под эпохой по решению (`LeadData.armed`); причины «код» у ограждения нет;
+- пока сессия пары закрыта словом `need_release` (`SessionView.line_peer`), кворум обеих линий выключен причиной
+  `release`: лидер не огораживается, кандидат не решает, окна кода по голосам нет;
+- слепота своего сокета (проба не ушла) — не молчание лидера; устройств на связи в справке ответчика —
+  `traffic.live()` (порог «на связи» модуля трафика);
+- пауза кворума — только перед перезапуском службы (`updates.Restarts`, `migration.Restarts`): слово `qpause{until,
+  dur}` второму серверу и своим шлюзам; снятие — `qpause{dur: 0}`;
+- сетевые такты — со сдвигом (`PROBE_JITTER`), досылки — `Timing.resend_s`; ключ кворума и точки — секрет: не в
+  событиях, отказах, строках автоматов и очереди действий (точка шлюза основы — в памяти до запуска процесса).
+
+Не занимается: процессом открытия и приёмом (`take`: «забираю» — событие `quorum:open` со входом в память
+`take.open_input`), ключом переезда и кодом (`pair/keys`: `shares`, `code_box`, `renew`), смыслом снимка шлюза кроме
+блоков `rsv`, `quo` (адрес `srv_ep` — сессии), документом шлюза целиком (`slots`), журналом (роль — писатель роли
+подпакета `journal`).
+
+Зовут: `reserve/serves.py` (`slots.Sections.of` — раздел `quorum` вместе с разделом `reserve`; `slots.Rider`
+семейства `quorum` — `gw_opened`, `gw_word`, `snapshot_in`, `gw_closed`; `updates.Restarts`, `migration.Restarts` —
+`pause`, `pause_cancel`), сессия (слова кворума канала пары — `word_in`; гостевой канал — `guest_word_in`), `guest/host`
+(слово гостя `qcount` — `guest_qcount`), `take.code_in` (событие `button:code_in` автомату `quorum_cand`), такты
+`reserve.quorum`, `reserve.quorum_probe`, долгая задача `reserve.quorum_sockets`, исполнитель `Call(QKeysAct)` движка,
+чтения экранов (`reads`), сессия (`st_part` — часть `st.quo`).
+
+Сборка (`build.py` подпакета): `Quorum(engine, kernel, state, keys, take, session, guestlink, store, journal, host,
+slots, peers, traffic, updates, settings, net, clock, mono, spread)` — `engine: fsm.engine.Engine` (автоматы
+`quorum_lead`, `quorum_cand`; исполнитель `Call(QKeysAct)`), `kernel` (транзакции вокруг перехода), `state:
+kernel.state.State` (ключ `rsv_qkeys`, секрет; ключи `rsv_quorum`, `rsv_probes` — состав и зонды), `keys:
+pair.keys.api.Keys` (`shares`, `code_box`, `info`), `take: take.api.Take` (`block`, `open_input`), `session:
+session.api.Session` (`say`, `alive`, `peer_st`), `guestlink: session.api.GuestLink` (`say`, `alive`, `peers`),
+`store: pair.store.api.PairStore` (`paired`, роль — своя линия), `journal: journal.store.api.JournalStore` (`meta` —
+эпоха и роль чтением), `host: QuorumHost`, `slots` (`list`, `channel`, `say`, `channel_touch`), `peers` (`addr_put`,
+`addr_drop` — второй адрес под ответчик; `show` — пиры-зонды), `traffic` (`live`), `updates` (`running`), `settings`
+(`reserve.quorum.*`, `reserve.probe_seconds`), `net: Dgram` (сокеты зонда и ответчика — дескрипторы службы хоста),
+`clock: kernel.clock.Clock`, `mono` — монотонные часы (машины `agent/quorum` считают по ним), `spread` —
+`agent/quorum.api.Spread` (разброс повтора опроса). Сборка гостя: `GuestQuorum(engine, journal, ctl, net, clock,
+mono)` — лидер линии основы у гостя над базой гостя; сокет ответчика гость открывает в своей зоне сам.
+"""
+from __future__ import annotations
+
+from typing import Literal, Mapping, Protocol, Sequence
+
+from awgbot.agent.quorum.model import Off
+from awgbot.agent.reserve.fsm.table import Event
+from awgbot.agent.reserve.quorum.model import QKeysAct, QKeysInfo, QuoSection
+from awgbot.agent.reserve.res.model import QuorumMine, QuorumPeer, Seen
+from awgbot.agent.slots.model import SlotId, Version
+from awgbot.agent.wire.gwchan.kinds import Json, Kind, Message
+from awgbot.agent.wire.gwchan.snapshot import Snapshot
+from awgbot.agent.wire.pair.st import StQuo
+from awgbot.agent.wire.pair.words import AskNo
+from awgbot.agent.wire.quorum.nodes import Node, Side
+from awgbot.agent.wire.quorum.timing import TimingDigits
+from awgbot.agent.wire.quorum.words import QWord
+from awgbot.core.zone.model import Probe, QuoState, QuoUpHow
+from awgbot.proto.types import Addr4, Fd, IfName, Port
+
+
+class QuoRefused(Exception):
+    """Служба хоста не сделала шаг зондов: код исполнителя (`conf_rejected`, `arg_shape`, `tool_missing`, `netns`,
+    `link_down`, `nft_rejected`, `arg_missing`; срок — `timeout`) и текст системы без ключей."""
+
+    def __init__(self, code: str, detail: str = "") -> None:
+        super().__init__(code)
+        self.code = code
+        self.detail = detail
+
+
+class QuorumHost(Protocol):
+    """Сторона хоста подпакета `quorum/_host`: зонды кворума (`core.zone`: `quo_state`, `quo_up`, `quo_down`,
+    `quo_wipe`; сторона `server`, порт своего ответчика — в `QuoEnv` у стороны хоста) и сокеты (`core.net.socket`:
+    `quo_probe` — свой адрес зонда, `quo_responder` — адрес, порт и интерфейс AWG ответчика). Отказ службы хоста —
+    `kernel.host.HostRefused` («не узнать» — не «зондов нет»); отказ исполнителя — `QuoRefused`."""
+
+    def quo_state(self) -> QuoState: ...
+
+    def quo_up(self, name: IfName, probe: Probe, port: Port | None) -> QuoUpHow:
+        """`same` — стоял с тем же конфигом (обновлена только таблица зондов): не новое поднятие."""
+
+    def quo_down(self, name: IfName) -> None: ...
+
+    def quo_wipe(self) -> None: ...
+
+    def socket(self, purpose: Literal["quo_probe", "quo_responder"], addr: Addr4, port: Port | None = None,
+               iface: IfName | None = None) -> Fd: ...
+
+
+class Dgram(Protocol):
+    """Шов датаграмм: сокет от службы хоста (`adopt`), датаграмма не длиннее потолка пробы (512 байт; длиннее и мусор
+    — `None` у разбора `wire/quorum/probe`). `recv` — не дольше `timeout`; ничего — `None`. `send` — `False`: из своего
+    сокета не ушла (слепота, не молчание)."""
+
+    def adopt(self, fd: Fd) -> None: ...
+
+    def send(self, data: bytes, to: tuple[Addr4, Port]) -> bool: ...
+
+    def recv(self, timeout: float) -> tuple[bytes, tuple[Addr4, Port]] | None: ...
+
+    def close(self) -> None: ...
+
+
+class Quorum(Protocol):
+    # ── порты соседей (исполняет `reserve/serves.py`) ────────────────────────
+    def sections(self, slot: SlotId) -> QuoSection | None:
+        """Раздел `quorum` документа шлюза `slot` (только `Slot.usable` своей линии): состав, порог, порт, эпоха,
+        зонды `h` (хост — `slots.channel(slot).srv_ep`, нет — собственный адрес) и `r`, точка шлюза ключа кворума,
+        цифры; отпечаток. Кворума нет, состава нет или шлюз не в составе — `None` (ключа раздела нет). Ничего не
+        пишет."""
+
+    def gw_opened(self, slot: SlotId, version: Version) -> Sequence[tuple[Kind, Mapping[str, Json]]]:
+        """Сессия своего шлюза открыта: ответные слова семейства `quorum` той же сессии (пауза, если идёт)."""
+
+    def gw_word(self, slot: SlotId, msg: Message) -> Sequence[tuple[Kind, Mapping[str, Json]]]:
+        """Слово своего шлюза семейства `quorum` (`qview` — взгляд голосующего, `qshare` — нет: точки своих шлюзов
+        нужны второму серверу, не мне) — машине лидера; ответные слова той же сессии."""
+
+    def snapshot_in(self, slot: SlotId, snap: Snapshot) -> None:
+        """Снимок своего шлюза: блоки `rsv` (линк к зоне второго сервера) и `quo` (отпечатки ключа кворума и раздела —
+        подтверждение держателя). Поле `srv_ep` — «адрес этого сервера, похоже, сменился» (вариант `gateway`)
+        говорит сессия (сверить: приёмника у `session.api.Session` нет). Ничего не говорит человеку сам."""
+
+    def gw_closed(self, slot: SlotId) -> None:
+        """Сессия своего шлюза кончилась: канал не жив для машин (взгляд — по пробам)."""
+
+    def pause(self, seconds: int) -> None:
+        """Плановая пауза перед перезапуском службы (`updates.Restarts.ahead`, `migration.Restarts.ahead`): слово
+        `qpause{l, until, dur}` второму серверу и своим шлюзам, не дольше `Timing.pause_s`; пары или кворума нет —
+        ничего. Перед перезапуском AWG паузы нет."""
+
+    def pause_cancel(self) -> None:
+        """Пауза снята (`Restarts.cancelled`): `qpause{dur: 0}` тем же адресатам."""
+
+    # ── слова ────────────────────────────────────────────────────────────────
+    def word_in(self, word: QWord) -> None:
+        """Слово кворума второй стороны по каналу пары: `qmem` (её состав — `quorum_cand` `word:quorum_pair`, ответ
+        `qmem_ok`), `qmem_ok`, `qstate` (`quorum_lead` `word:quorum_pair`), `qkeys` (точка и ящики от основы — в
+        `rsv_qkeys` стороны резерва, ответ `qkeys_ok`), `qkeys_ok` (подтверждение держателя), `qview` (её голосующий
+        о моём боте — копия лидеру), `qpause` (пауза её лидера — свой голосующий). Слово не своей линии — строкой
+        журнала, ничего."""
+
+    def ask_no(self, word: AskNo) -> None:
+        """`ask_no{code}` лидера второй стороны на просьбу «забираю» — событие `word:ask_no` автомату
+        `quorum_cand`."""
+
+    def guest_word_in(self, slot: int, word: QWord) -> None:
+        """Слово шлюза основы по гостевому каналу (`slot` — его слот у основы): `qview` — машине кандидата,
+        `qshare` — точка в память и событие `gw:qshare`; прочее — строкой журнала."""
+
+    def guest_qcount(self, y: int, v: int, t: int) -> None:
+        """Слово гостя `qcount`: счёт голосов о боте у гостя (ресурс `Hosted.votes`) — память."""
+
+    # ── такты, задача, исполнитель ───────────────────────────────────────────
+    def tick(self) -> None:
+        """Такт `reserve.quorum` (`TICK_S`): состав, ключи кворума, причины выключения (`off_reasons`, `release` при
+        `line_peer`), машины лидера и кандидата — события `tick:quorum`, `tick:quorum_leader`,
+        `tick:quorum_candidate` (шаги машин посчитаны до перехода); окно кода; повтор `qmem`; без пары — второй адрес
+        ответчика и зонды прочь."""
+
+    def probe_tick(self) -> None:
+        """Такт `reserve.quorum_probe` (`probe_s` ± 40 %): проба своего голосующего лидеру второй стороны своим
+        зондом (`quo_up` — не чаще `PROBE_APPLY_S`), досылки — `resend_s`; ушла ли — `tick:quorum_probe`."""
+
+    def run(self) -> None:
+        """Долгая задача `reserve.quorum_sockets`: ответчик на пробы голосующих (машина лидера; проба с эпохой больше
+        моей — `word:quorum_probe`) и приём ответов своему голосующему; сокет не открылся — повтор через
+        `PROBE_SOCK_RETRY_S`."""
+
+    def execute(self, op: QKeysAct, key: str) -> Event:
+        """Исполнитель `Call(op=QKeysAct)` автомата `quorum_lead` (ключ идемпотентности — `key`: повтор отдаёт
+        прежний исход): многочлен — в `rsv_qkeys`; разделы сменились — `slots.channel_touch` по шлюзам, второму
+        серверу — `qkeys` словом. Исход — `effect:qkeys{QKeysDone}`; отказ записи — исключение (исхода нет, повтор)."""
+
+    # ── чтения ───────────────────────────────────────────────────────────────
+    def st_part(self) -> StQuo | None:
+        """Часть `st.quo`: своя линия, поколение и состав, включён ли и причины (`Off.wire()`), порт ответчика, цифры.
+        Пары нет — `None`."""
+
+    def off(self) -> tuple[Off, ...]:
+        """Причины, по которым кворум своей линии не включён (пусто — включён)."""
+
+    def pending(self) -> bool:
+        """Предложенный состав ещё не подтверждён второй стороной."""
+
+    def keys(self) -> QKeysInfo | None:
+        """Ключ кворума без секретов (`QKeysState` с ящиком и точками наружу не идёт): поколения, порог, держатели и
+        их подтверждения — чтениям и фактам; многочлена нет — `None`."""
+
+    def mine(self) -> QuorumMine | None:
+        """Голоса о моём боте (лидер своей линии): голосующие, порог, счёт «да», роль, ограждение и ничья (из строки),
+        взгляды и возраст проб (память машины), общие сети голосующих. Кворума нет — `None`."""
+
+    def peer(self) -> QuorumPeer | None:
+        """Голоса о боте второй стороны (кандидат): включён ли её кворум, свой взгляд и с какого момента, её «да» по
+        её `st.quo`, шлюзы основы на гостевом канале, слепота своего зонда, счёт кандидата и ничья. Пары нет —
+        `None`."""
+
+    def back_seen(self) -> Seen | None:
+        """В отъезде: сколько голосующих видят мой бот на втором сервере (машина отъезда; диалог «⚠️ Вернуть без …»);
+        не известно — `None`."""
+
+    def guest_count(self) -> tuple[int, int, int] | None:
+        """Счёт голосов гостя (`y`, `v`, `t`) по его последнему `qcount`; не говорил — `None`."""
+
+
+class GuestQuorum(Protocol):
+    """Лидер линии основы у гостевого экземпляра (сборка гостя): состав и цифры — от бота резерва (`GuestSide.quorum`),
+    ответчик — свой сокет в своей зоне; строка `quorum_lead` — в базе гостя."""
+
+    def members_in(self, l: Side | None, members: Sequence[Node], timing: TimingDigits | None, port: int) -> None:
+        """Слово хозяина `quorum{l, members, timing, port}`: событие `word:quorum_guest`; без линии — состава нет,
+        ответчик снят."""
+
+    def tick(self) -> None:
+        """Такт `reserve.guest_quorum`: машина лидера — `tick:quorum_leader`; счёт — хозяину словом `qcount`."""
+
+    def phase(self) -> Literal["", "waiting", "voting"]:
+        """Гость ждёт состав голосующих (`waiting`), голосование идёт (`voting`); не гость — пусто."""
+
+
+__all__ = ["Dgram", "GuestQuorum", "QuoRefused", "Quorum", "QuorumHost"]
