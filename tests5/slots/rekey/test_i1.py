@@ -1,0 +1,99 @@
+"""I1 линка (правило 44, событие `evt_gateway_link_i1_missing`): строка I1 интерфейса сервера едет шлюзовой стороне
+только сменой ключей; у интерфейса сервера I1 нет, а у линка нет и своего — одно событие на сервер.
+
+Цена ошибки: I1 уходит мимо смены ключей и рвёт линк; линку дают I1, которого у пользователей нет; об отсутствии
+I1 сервер говорит на каждом такте или при каждом слоте; отказ чтения интерфейса сервера принят за «I1 нет» —
+ложная тревога.
+"""
+from __future__ import annotations
+
+from .._make import link_name
+from ..join._make import I1_LINE, link_steps
+
+MISSING = "evt_gateway_link_i1_missing"
+
+
+def _missing(w):
+    return w.events("slots").of(MISSING)
+
+
+def test_a_manual_change_carries_the_server_i1_to_the_gateway_side(make):
+    w = make(server_i1=I1_LINE)
+    w.slot(1)
+    w.trail.clear()
+    with w.acts():
+        w.slots.rekey(1)
+    stage = [a for a in w.trail.of("link.slot_rekey") if a["step"] == "stage"]
+    assert stage and stage[0].get("i1") == I1_LINE, "I1 сервера не поехал шлюзовой стороне со сменой ключей"
+
+
+def test_without_a_server_i1_the_change_goes_without_one(w):
+    w.slot(1)
+    w.trail.clear()
+    with w.acts():
+        w.slots.rekey(1)
+    stage = [a for a in w.trail.of("link.slot_rekey") if a["step"] == "stage"]
+    assert stage and stage[0].get("i1") is None, "линку выдуман I1, которого у интерфейса сервера нет"
+
+
+def test_no_i1_anywhere_is_told_once(w):
+    w.slot(1)
+    w.slot(2)
+    w.tick("slots.liveness")
+    w.tick("slots.liveness")
+    got = _missing(w)
+    assert len(got) == 1 and got[0].fields == {}, "«у пользователей нет I1» — не один раз на сервер"
+    assert w.slots.link(1).i1.state == "server_none"
+
+
+def test_no_server_i1_while_the_link_holds_one_is_silent(w):
+    """Пока у линка стоит прежний I1, молчим: его снимет смена ключей."""
+    w.slot(1, i1=I1_LINE)
+    w.tick("slots.liveness")
+    assert _missing(w) == []
+
+
+def test_an_unreadable_server_interface_is_not_no_i1(w):
+    """«Не узнать ≠ нет»: чтение параметров интерфейса сервера отказало — события нет."""
+    from awgbot.proto.errors import ApiError
+    w.slot(1)
+    w.low.peers.reset("params").raises("params", ApiError("failed", {"why": "no_iface"}))
+    w.tick("slots.liveness")
+    assert _missing(w) == []
+
+
+def test_the_link_i1_is_set_when_the_link_holds_the_server_one(make):
+    w = make(server_i1=I1_LINE)
+    w.slot(1, i1=I1_LINE)
+    w.tick("slots.liveness")
+    assert w.slots.link(1).i1.state == "set"
+    assert _missing(w) == []
+    assert [s for s in link_steps(w, link_name(1)) if s == ("link.slot_rekey", "commit")] == []
+
+
+def _days_of_ticks(w, days=3):
+    for _ in range(days * 4):
+        w.clock.shift(hours=6)
+        w.tick("slots.liveness")
+
+
+def test_a_link_without_the_server_i1_gets_it_by_a_change_without_asking(make):
+    """Довоз I1 — смена ключей без вопроса (`auto = i1`) в случайный момент окна; за трое суток тактов — начата."""
+    w = make(server_i1=I1_LINE)
+    w.slot(1)
+    w.trail.clear()
+    _days_of_ticks(w)
+    stage = [a for a in w.trail.of("link.slot_rekey") if a["step"] == "stage"]
+    assert stage and stage[0].get("i1") == I1_LINE, "I1 сервера не довезён линку без него"
+    assert _missing(w) == [], "у сервера I1 есть — тревога «нет I1» ложная"
+
+
+def test_no_i1_delivery_while_the_host_installs(make):
+    """Правило 45: пока служба хоста отвечает «идёт установка», довоз I1 ждёт."""
+    from awgbot.core.update.model import UpdateState
+    w = make(server_i1=I1_LINE)
+    w.slot(1)
+    w.host_answer("update.state", UpdateState(busy=True))
+    w.trail.clear()
+    _days_of_ticks(w)
+    assert [a for a in w.trail.of("link.slot_rekey") if a["step"] == "stage"] == [], "довоз I1 посреди установки"
