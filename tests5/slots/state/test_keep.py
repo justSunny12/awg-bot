@@ -230,3 +230,71 @@ def test_after_a_restore_the_same_block_on_the_gateway_is_just_confirmed(w):
     assert [(m.kind, dict(m.body)) for m in _keep_words(s2.heard())] == [("keep_ok", {"hash": keep.print_(ITEMS)})]
     assert w.slots.keep(1).state == "saved"
 
+
+# ── вопрос о копии шлюзу без бота ────────────────────────────────────────────
+
+def _saved_without_bot(w, *, adapters=()):
+    """Шлюз со своим блоком и снимком без адаптеров Telegram (своего бота нет — спросить в чате шлюза некому);
+    `adapters` — адаптеры снимка (бот у шлюза есть)."""
+    s = _saved(w)
+    s.snap(adapters=list(adapters))
+    s.settle()
+    s.close()
+    return s
+
+
+def _awaited(w):
+    return [e for e in w.events("slots").of("evt_gateway_answer_awaited")]
+
+
+def _asked_by_another_device(w, *, moved=True):
+    """Устройство слота сменилось (`moved`), шлюз пришёл чистой установкой: блок прежней машины — вопросом."""
+    if moved:
+        w.slots.device_put(1, w.admin_device("Pi-new"))
+    s = Sess(w, 1, keep_hash="", keep_new=True, keep_fresh=True)
+    back = [m for m in s.heard() if m.kind == "keep_back"]
+    assert [m.body["why"] for m in back] == ["device"], "блок прежней машины не пришёл вопросом"
+    return s
+
+
+def test_a_gateway_without_a_bot_asked_about_the_copy_is_said_once(w):
+    """Правило 28: у шлюза без бота вопрос о копии настроек ждёт человека на самом шлюзе — сервер говорит одним
+    событием `answer_awaited{keep}` со ссылкой на слот; без него администратор не узнает, что шлюз ждёт ответа."""
+    _saved_without_bot(w)
+    _asked_by_another_device(w)
+    got = _awaited(w)
+    assert [(e.variant, e.fields["slot"]) for e in got] == [("keep", {"id": 1, "name": w.slots.get(1).name})], got
+
+
+def test_the_same_question_again_is_silent(w):
+    """Шлюз переподключился с тем же вопросом (та же чистая установка, тот же блок) — второго события нет."""
+    _saved_without_bot(w)
+    _asked_by_another_device(w).close()
+    _asked_by_another_device(w, moved=False)
+    assert [e.variant for e in _awaited(w)] == ["keep"], "один и тот же вопрос сказан дважды"
+
+
+def test_the_answer_of_the_gateway_withdraws_the_waiting_question(w):
+    """Человек ответил на шлюзе — шлюз шлёт серверу свой блок (`keep`), сервер отвечает `keep_ok`: вопрос снят,
+    ждущее событие отозвано своей нитью, копия — «сохранена»."""
+    _saved_without_bot(w)
+    s = _asked_by_another_device(w)
+    assert w.slots.keep(1).state == "asked"
+    w.events("slots").withdrawn.clear()
+    s.send("keep", _block())
+    got = _keep_words(s.settle())
+    assert [m.kind for m in got] == ["keep_ok"]
+    threads = [t for t, _ in w.events("slots").withdrawn]
+    assert "gateway_answer:1:keep" in threads, f"ответ шлюза не снял ждущий вопрос: {threads}"
+    assert w.slots.keep(1).state == "saved"
+    assert [e.variant for e in _awaited(w)] == ["keep"], "ответ шлюза породил новое событие ожидания"
+
+
+def test_a_gateway_with_its_bot_is_not_said_about_the_copy(w):
+    """У шлюза со своим ботом вопрос задаёт его бот — сервер молчит, карточка всё равно «спрошено»."""
+    from ..cfg._make import ADAPTERS
+    _saved_without_bot(w, adapters=ADAPTERS)
+    _asked_by_another_device(w)
+    assert _awaited(w) == [], "сервер продублировал вопрос бота шлюза"
+    assert w.slots.keep(1).state == "asked"
+
