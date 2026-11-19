@@ -8,7 +8,8 @@
 документ, линк, сопряжение, смена ключей (её слова, собранные первым шагом), затем верхние (`Rider.opened`:
 набор обновлений, кворум, резервная копия, переход). Порядок тот же, что у 4.2.0.
 
-Слова шлюза — по виду: часть, назвавшая вид (`Words.kinds`), иначе верхний модуль семейства вида (`Rider.family`).
+Слова шлюза — по виду: часть, назвавшая вид (`Words.kinds`; тело — с `ts` конверта), иначе верхний модуль семейства
+вида (`Rider.family`).
 Ответные слова уходят той же сессии сразу и по порядку. Незнакомый вид (и вид без исполнителя — слова `u42` без
 переходного пакета) — строка журнала раз на вид за сессию; обязательное поле не по форме — слово отброшено строкой
 журнала, сессия цела. Сбой части на слове — отказ сессии (строка журнала), а не падение слушателя: шлюз придёт
@@ -176,7 +177,7 @@ def _loop(ctx: Ctx, sess: Sess, by_kind: Mapping[str, Words], ups: Sequence[Ride
             continue
         words = by_kind.get(msg.kind)
         if words is not None:
-            outs: Sequence[Out] = words.word(slot, msg)
+            outs: Sequence[Out] = words.word(slot, stamped(msg, raw))
         else:
             family = kinds.family(msg.kind)
             up = next((u for u in ups if u.family == family), None)
@@ -186,6 +187,15 @@ def _loop(ctx: Ctx, sess: Sess, by_kind: Mapping[str, Words], ups: Sequence[Ride
             outs = up.word(slot, msg)
         if not emit(ctx, sess, outs):
             return
+
+
+def stamped(msg: Message, raw: Mapping[str, Json]) -> Message:
+    """Слово части — с `ts` конверта в теле: момент отправки по часам шлюза (справочно — по нему считается
+    расхождение часов; у снимка это и есть его поле `ts`, как в 4.2.0). Разбор словаря поля конверта отбрасывает."""
+    ts = raw.get("ts")
+    if ts is None:
+        return msg
+    return Message(kind=msg.kind, body={**msg.body, "ts": ts})
 
 
 def _parse(sess: Sess, raw: Mapping[str, Json]) -> Message | None:
@@ -213,4 +223,4 @@ def _closed(ctx: Ctx, slot: SlotId, parts: Sequence[tuple[str, Words]], ups: Seq
             log.warning("slots: верхний модуль %s на закрытии сессии слота %s: %s", up.family, slot, e)
 
 
-__all__ = ["PARTS", "emit", "providers", "riders", "run", "table", "unknown"]
+__all__ = ["PARTS", "emit", "providers", "riders", "run", "stamped", "table", "unknown"]

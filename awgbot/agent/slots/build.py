@@ -46,6 +46,9 @@
 - `monotonic` — монотонные часы (память пинга, срок первого слова соединения канала, пределы частоты
   соединений); тестам — свои (`FakeClock.monotonic`);
 - `feeds_path` — файл фидов локальной сети (`/var/lib/awg-bot/lan-feeds.json`); не назван — фиды только в памяти;
+- `names` — порт сети: разрешение собственного имени сервера в адрес IPv4 (подсказка адреса сервера шлюзом);
+  не назван — системный резолвер из процесса агента с потолком 3 с (`_names.Dns()`); тестам — по протоколу
+  `_names.Names` (`resolve(name) -> list[str]`, не ответил — `OSError`);
 - `transport` — откуда слушатель канала берёт соединения (`channel.transport.Transport`); не назван — TCP на
   адресах линков (`channel.transport.Tcp`). Тест подаёт соединение своим транспортом: `listen(addr, port)` —
   слушатель с `accept(timeout_s)`, соединение — `channel.transport.Conn` (`local`, `peer`, `readline`, `write`,
@@ -97,6 +100,7 @@ from awgbot.agent.resolver import api as resolver_api
 from awgbot.agent.slots import starts
 from awgbot.agent.slots._ctx import Ctx, Parts
 from awgbot.agent.slots._host import Host
+from awgbot.agent.slots._names import Dns, Names
 from awgbot.agent.slots.bot.part import Bot
 from awgbot.agent.slots.cfg import Part as Cfg
 from awgbot.agent.slots.join.part import Join
@@ -123,7 +127,7 @@ def build(base: Base, *, host: Host, secrets: SecretFile, identity: identity_api
           policy: Bind[Policy], filter: Bind[Filter], releases: Bind[Releases], sections: Bind[Sections],
           riders: Bind[tuple[Rider, ...]], foreign_hello: Bind[ForeignHello], foreign_update: Bind[ForeignUpdate],
           monotonic: Callable[[], float] = time.monotonic, feeds_path: str | Path | None = None,
-          transport: Transport | None = None) -> Built[Api]:
+          transport: Transport | None = None, names: Names | None = None) -> Built[Api]:
     parts = Parts()
     ctx = Ctx(role=base.role, store=Store(base.kernel, strict=base.strict, clock=base.clock), live=Live(),
               clock=base.clock, conf=base.conf, events=base.events, secrets=secrets, host=host, identity=identity,
@@ -131,7 +135,7 @@ def build(base: Base, *, host: Host, secrets: SecretFile, identity: identity_api
               resolver=resolver, configs=configs, traffic=traffic, policy=policy, filter=filter, releases=releases,
               sections=sections, riders=riders, foreign_hello=foreign_hello, foreign_update=foreign_update,
               monotonic=monotonic, timer=base.timer, feeds_path=None if feeds_path is None else Path(feeds_path),
-              parts=parts)
+              names=Dns() if names is None else names, parts=parts)
     # ── части: по одной строке ───────────────────────────────────────────────
     parts.link = Link(ctx)                         # link/**
     parts.lan = Lan(ctx)                           # lanmap/**

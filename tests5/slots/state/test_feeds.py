@@ -15,13 +15,14 @@ import stat
 
 import pytest
 
+from awgbot.agent.slots import model as m
 from awgbot.agent.wire import envelope
 from awgbot.agent.wire.gwchan import link
 from awgbot.agent.wire.gwchan.reasons import Reason, pack_reason
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Net4
 
-from .._make import moment
+from .._make import moment, why
 from ..cfg._make import Sess, first_doc, settled, zblob_of
 
 DOMAINS = "ipset=/a.example.org/awg_lan\nipset=/b.example.org/awg_lan\n"
@@ -97,6 +98,23 @@ def test_a_failed_write_is_a_refusal_and_the_former_feeds_stay(w):
     assert w.feeds_file.read_bytes() == text, "прежний файл фидов испорчен"
 
 
+def test_a_failed_write_is_the_write_code_with_the_system_text(w):
+    """Отказ записи — `failed{why: write, os}`: код для слов, текст системы отдельно; шлюзам ничего не уходит."""
+    w.slots.feeds_put(DOMAINS, NETS, _checked(w))
+    s = _gw(w, lists_hash=w.slots.feeds().hash)
+    s.settle()
+    start = len(s.got)
+    mode = w.feeds_dir.stat().st_mode
+    os.chmod(w.feeds_dir, stat.S_IRUSR | stat.S_IXUSR)
+    try:
+        with pytest.raises(ApiError) as e:
+            w.slots.feeds_put("ipset=/z.example.org/awg_lan\n", NETS, None)
+    finally:
+        os.chmod(w.feeds_dir, mode)
+    assert why(e) == ("failed", m.WRITE) and e.value.data.get("os"), e.value.data
+    assert [msg for msg in _lists(s.got[start:] + s.settle()) if msg.kind != "lists_ok"] == []
+
+
 # ── доставка ─────────────────────────────────────────────────────────────────
 
 def test_new_feeds_go_to_a_gateway_with_transit_with_the_shared_print(w):
@@ -118,6 +136,7 @@ def test_the_same_feeds_give_lists_ok_to_a_gateway_on_line(w):
     s = _gw(w, lists_hash=w.slots.feeds().hash)
     s.settle()
     start = len(s.got)
+    w.clock.shift(hours=6)                           # новая удачная сверка (та же — подтверждена при подключении)
     w.slots.feeds_put(DOMAINS, NETS, _checked(w))
     got = _lists(s.got[start:] + s.settle())
     assert [m.kind for m in got] == ["lists_ok"], "те же фиды ушли шлюзу целиком"
@@ -128,20 +147,20 @@ def test_a_gateway_that_holds_the_feeds_is_not_sent_them(w):
     """Приветствие с тем же `lists_hash` — у шлюза уже это: фиды не едут."""
     w.slots.feeds_put(DOMAINS, NETS, _checked(w))
     s = _gw(w, lists_hash=w.slots.feeds().hash)
-    assert [m for m in s.got + s.settle() if m.kind in ("lists", "lists_part")] == []
+    assert [m for m in s.heard() if m.kind in ("lists", "lists_part")] == []
 
 
 def test_a_gateway_with_other_feeds_gets_them_at_the_session(w):
     w.slots.feeds_put(DOMAINS, NETS, _checked(w))
     s = _gw(w, lists_hash="ab" * 32)
-    sent = [m for m in s.got + s.settle() if m.kind == "lists"]
+    sent = [m for m in s.heard() if m.kind == "lists"]
     assert sent and sent[-1].body["hash"] == w.slots.feeds().hash
 
 
 def test_a_gateway_without_transit_gets_no_feeds(w):
     s = _gw(w, lan_mode=False)
     w.slots.feeds_put(DOMAINS, NETS, _checked(w))
-    assert _lists(s.got + s.settle()) == []
+    assert _lists(s.heard()) == []
 
 
 def test_big_feeds_go_in_parts(w):
@@ -184,6 +203,34 @@ def test_an_applied_env_wakes_the_feeds_again_once_per_document(w):
     s.settle()
     again = [m for m in s.got[start:] if m.kind in ("lists", "lists_ok")]
     assert len(again) == 1, f"после применённого env фиды: {[m.kind for m in again]}"
+
+
+def test_the_liveness_tick_catches_up_the_deliveries(w):
+    """Каждый четвёртый такт живости — досверка доставок шлюзу: VPN-транзит включили, а документ шлюз ещё не
+    применил — фиды уезжают тактом, не дожидаясь его ответа."""
+    w.slots.feeds_put(DOMAINS, NETS, _checked(w))
+    s = _gw(w, lan_mode=False)
+    w.live(1)
+    with w.admin_acts():
+        w.slots.lan_mode(1, True)
+    assert _lists(s.heard()) == [], "фиды ушли шлюзу без VPN-транзита"
+    start = len(s.got)
+    for _ in range(4):
+        w.tick("slots.liveness")
+    sent = [msg for msg in s.got[start:] + s.settle() if msg.kind == "lists"]
+    assert sent and sent[-1].body["hash"] == w.slots.feeds().hash, "досверка доставок тактом живости не идёт"
+
+
+def test_an_applied_env_wakes_the_own_lists_again(w):
+    """Правило 23: после применённого `env` будятся и свои списки — канон уходит снова (шлюз мог отвергнуть
+    прежний, пока VPN-транзит у него не стоял)."""
+    s = _gw(w)
+    s.send("own_ev", {"run": "run-a", "ev": [[1, "a.example.org", "vpn", False]]})
+    s.settle()
+    d = first_doc(s)
+    start = len(s.got)
+    settled(s, d)
+    assert [msg.kind for msg in s.got[start:]].count("own_set") == 1, "канон после применённого env не ушёл"
 
 
 def test_the_card_of_another_line_gets_no_feeds(w):

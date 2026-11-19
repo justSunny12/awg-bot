@@ -1,6 +1,6 @@
-"""Самопроверка дополнений стенда порций S4 и S5 (`tests5/slots/cfg/_make.py`) без тела модуля: ответы нижних
-по их договорам, конфиг аплинка, который примет проверка шлюза, раздел резерва туда и обратно, отпечатки «как у
-шлюза», место стыка транспорта.
+"""Самопроверка дополнений стенда документа и состояния шлюза (`tests5/slots/cfg/_make.py`) и его умолчаний в общем
+стенде: ответы нижних по их договорам, конфиг аплинка на ключе устройства слота, который примет проверка шлюза,
+порт сети сборки, раздел резерва туда и обратно, отпечатки «как у шлюза», место стыка транспорта.
 
 Цена ошибки: тесты документа сверяют сервер с отпечатками, которые шлюз посчитал бы иначе, — и падают на стенде,
 или, хуже, проходят на документе, который настоящий шлюз отвергнет; ответ подставного нижнего не по его договору —
@@ -81,3 +81,30 @@ def test_the_drift_reads_are_closed_lists():
     """Элементы расхождения, на которые опираются тесты такта, — из закрытых перечней договора."""
     assert {"env", "contract"} <= set(get_args(m.DriftKind))
     assert {"lan_mode", "lan_subnets", "admin_ips"} <= set(get_args(m.DriftKey))
+
+
+def test_the_default_uplink_of_the_stand_is_on_the_key_of_the_slot_device(tmp_path):
+    """Умолчание `configs.of_gateway` общего стенда — конфиг на закрытом ключе записи устройства (`devices.secret`):
+    аплинк с чужим ключом сервер законно не шлёт, и тесты документа его бы не увидели."""
+    from awgbot.agent.wire.gwchan import wgconf
+    from awgbot.agent.wire.keys import pubkey_of
+    from tests5.slots._make import Slots
+    w = Slots(tmp_path)
+    d = w.admin_device("Pi1")
+    conf = wgconf.parse(w.low.configs.of_gateway(device=d).conf)
+    assert pubkey_of(conf.get("Interface", "PrivateKey")) == str(w.devices.secret(d).public_key)
+
+
+def test_the_names_port_of_the_stand_answers_what_the_test_set_and_fails_otherwise():
+    """Порт сети сборки стенда: ответ — заданные адреса, исключение — как задано, имени нет — `OSError`; вызовы
+    записаны (настоящих запросов DNS нет)."""
+    from tests5.slots._sides import NamesStub
+    dns = NamesStub()
+    dns.answers["a.example.org"] = ["203.0.113.5"]
+    dns.answers["b.example.org"] = TimeoutError("DUMMY")
+    assert dns.resolve("a.example.org") == ["203.0.113.5"]
+    with pytest.raises(TimeoutError):
+        dns.resolve("b.example.org")
+    with pytest.raises(OSError):
+        dns.resolve("c.example.org")
+    assert dns.calls == ["a.example.org", "b.example.org", "c.example.org"]

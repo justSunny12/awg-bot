@@ -11,7 +11,7 @@
 `configs/build.py`; служба хоста — `core/link/api.py`, `core/route/api.py`, `core/update/api.py`):
 - подпись сборки — докстрока `slots/build.py`: `build(base, *, host, secrets, identity, mail, telegram, health,
   users, devices, peers, resolver, configs, traffic, policy, filter, releases, sections, riders, foreign_hello,
-  foreign_update, monotonic, feeds_path, transport)`; сторона хоста — `_host/core.py::Core(client)`; места портов
+  foreign_update, monotonic, feeds_path, transport, names)`; сторона хоста — `_host/core.py::Core(client)`; места портов
   — `Bind`, поставщики чужой формы без пакета — не поставлены;
 - исполнения портов нижних — `slots/serves.py` над `Api` этой сборки: `Lifecycle`, `Reserved`, `Lan`;
 - состав строки `gateways` и ключ «чужая линия» `gwlink_line_N` — вход программы переноса 4.2.x (`transfer_slot`
@@ -34,8 +34,8 @@
 соединение байтами (`_pipe.End`: `send`, `recv`, `read`, `line`, `closed`, `close`); новая сессия шлюза —
 `_gw.again`/`_gw.fresh`; слово мимо словаря — `_gw.raw_word`. Срок первого слова — по `w.clock.shift`.
 
-Что ещё даёт: `w.trail`, `w.up`, `w.low` (`_sides.py`); `w.host_refuse/answer/heal`; живое линка и отказы
-`peers` — `w.live(n)`, `w.down(*links)`, `w.hand_port(n, port)`, `w.orphan_head(n)`, `w.peers_fail(op)`,
+Что ещё даёт: `w.trail`, `w.up`, `w.low` (`_sides.py`); `w.dns` — порт сети сборки (`_sides.NamesStub`);
+`w.host_refuse/answer/heal`; живое линка и отказы `peers` — `w.live(n)`, `w.down(*links)`, `w.hand_port(n, port)`, `w.orphan_head(n)`, `w.peers_fail(op)`,
 `w.peers_heal(op)`; перезапуск агента — `w.restart()`; `w.transfer_slot`, `w.usable_slot`, `w.admin_device`,
 `w.token_put`.
 """
@@ -57,7 +57,7 @@ from tests5.people.users._make import People
 
 from . import _pipe
 from ._gw import OBF, SERVER_HOST, Gw, again, fresh, key, raw_word, sides
-from ._sides import SERVER_NAME, Core, LinkFacts, Lower, RiderStub, Trail, Upper, moment
+from ._sides import SERVER_NAME, Core, LinkFacts, Lower, NamesStub, RiderStub, Trail, Upper, moment
 
 AREA = ("access", "identity", "users", "devices", "slots")
 TOKEN = "1234567890:DUMMYdummyDUMMYdummyDUMMYdummyDUM"   # токен бота шлюза формы Telegram (заглушка)
@@ -200,6 +200,7 @@ class Slots(LinkFacts, People):
         from awgbot.agent.identity import serves as identity_serves
         from tests5.people.devices import _make as devices_make
         from tests5.people.users._make import InvitesStandIn, users_profiled
+        self.low.devices = self.devices
         self.low.defaults()
         self._put("slots", _own(_assemble(self)))
         b = self.binds
@@ -325,6 +326,15 @@ class Slots(LinkFacts, People):
         """Токен бота шлюза в секретах агента — так его раскладывает программа переноса (`GW_BOT_TOKEN_<N>`)."""
         self.secrets().put(f"GW_BOT_TOKEN_{n}", token)
 
+    @property
+    def dns(self) -> NamesStub:
+        """Порт сети сборки (`names`): собственное имя сервера; один на стенд, переживает перезапуск."""
+        got = self.__dict__.get("_dns")
+        if got is None:
+            got = NamesStub()
+            self._dns = got
+        return got
+
     # ── канал: транспорт в памяти ────────────────────────────────────────────
     @property
     def pipe(self) -> _pipe.Pipe:
@@ -426,7 +436,7 @@ def _assemble(w: Slots) -> Any:
         policy=w.bind("slots.policy"), filter=w.bind("slots.filter"), releases=w.bind("slots.releases"),
         sections=w.bind("slots.sections"), riders=w.bind("slots.riders"),
         foreign_hello=w.bind("slots.foreign_hello"), foreign_update=w.bind("slots.foreign_update"),
-        monotonic=w.clock.monotonic, feeds_path=w.feeds_path(), transport=w.transport())
+        monotonic=w.clock.monotonic, feeds_path=w.feeds_path(), transport=w.transport(), names=w.dns)
 
 
 build_slots = _assemble
@@ -455,7 +465,8 @@ def why(e: Any) -> tuple[str, object]:
     return e.value.name, e.value.data.get("why")
 
 
-__all__ = ["AREA", "Clock", "Core", "DEFAULTS", "Dial", "FIRST_LINK", "Gw", "Gws", "Late", "Lower", "OBF", "RiderStub",
+__all__ = ["AREA", "Clock", "Core", "DEFAULTS", "Dial", "FIRST_LINK", "Gw", "Gws", "Late", "Lower", "NamesStub", "OBF",
+           "RiderStub",
            "SERVER_HOST", "SERVER_NAME", "Slots", "TOKEN", "TOKEN_2", "Trail", "Upper", "again", "build_slots",
            "fresh", "key", "link_name", "link_of", "moment", "raw_word", "sides", "slots_lan", "slots_lifecycle",
            "slots_reserved", "transfer_line", "why"]

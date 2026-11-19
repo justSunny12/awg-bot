@@ -39,6 +39,13 @@ def _offer(s, *items):
     return s.settle()
 
 
+def _applied(w, s, n):
+    """Шлюз `n` применил подсети соседей, которые ему выдал сервер (снимок с ними): записи соседей есть куда вести.
+    До снимка сервер не знает, что стоит на шлюзе, и записей соседей не шлёт (как 4.2.0)."""
+    s.snap(bundle={"peer_lan_nets": " ".join(str(x) for x in w.slots.lan(n).peer_nets)})
+    s.settle()
+
+
 def _records(w):
     calls = w.low.resolver.calls_of("admin_records_put")
     return calls[-1]["records"] if calls else None
@@ -83,8 +90,9 @@ def test_the_services_go_to_the_neighbour_with_transit(w):
     отпечаток — `services.feed_hash` присланного."""
     s1 = _gw(w, 1, LAN1)
     s2 = _gw(w, 2, LAN2)
+    _applied(w, s2, 2)
     _offer(s1, NAS)
-    got = [msg for msg in s2.got + s2.settle() if msg.kind == "peer_svc"]
+    got = [msg for msg in s2.heard() if msg.kind == "peer_svc"]
     assert got, "служба соседа не дошла"
     items = got[-1].body["items"]
     assert [(i["n"], i["p"]) for i in items] == [("NAS", 445)]
@@ -96,8 +104,9 @@ def test_the_services_go_to_the_neighbour_with_transit(w):
 def test_the_ack_of_the_neighbour_is_the_delivery(w):
     s1 = _gw(w, 1, LAN1)
     s2 = _gw(w, 2, LAN2)
+    _applied(w, s2, 2)
     _offer(s1, NAS)
-    sent = [msg for msg in s2.got + s2.settle() if msg.kind == "peer_svc"][-1]
+    sent = [msg for msg in s2.heard() if msg.kind == "peer_svc"][-1]
     s2.send("peer_svc_ack", {"hash": sent.body["hash"], "ok": True, "n": 1})
     s2.settle()
     assert w.slots.smb(2).delivery.state == "ok"
@@ -139,13 +148,14 @@ def test_turning_on_puts_the_services_of_the_slots_under_their_tunnel_addresses(
 @pytest.mark.parametrize("block", ["filter", "admin_dns", "resolver"])
 def test_turning_on_is_refused_where_names_would_leak_or_not_resolve(w, block):
     """Без фильтра входа имена увидят все пользователи; без резолвера администратора или своего резолвера
-    имена не разрешатся — отказ `smb` с причиной, тумблер и записи не тронуты."""
+    имена не разрешатся — отказ `smb` с причиной, тумблер и записи не тронуты (что стояло до отказа, то и стоит)."""
     s = _gw(w)
     _offer(s, NAS)
+    before = _records(w)
     if block == "filter":
         w.up.set("filter.enabled", False)
     if block == "admin_dns":
-        w.low.admin_resolver = dataclasses.replace(w.low.admin_resolver, installed=False, serving=None)
+        w.low.admin_resolver = dataclasses.replace(w.low.admin_resolver, installed=False, serving=False)
     if block == "resolver":
         w.low.users_state = dataclasses.replace(w.low.users_state, installed=False)
     assert w.slots.smb_tunnel().blocked == block
@@ -153,7 +163,7 @@ def test_turning_on_is_refused_where_names_would_leak_or_not_resolve(w, block):
         with pytest.raises(ApiError) as e:
             w.slots.smb_tunnel_put(True)
     assert why(e) == ("failed", m.SMB) and e.value.data.get("smb") == block
-    assert w.slots.smb_tunnel().on is False and _records(w) is None
+    assert w.slots.smb_tunnel().on is False and _records(w) == before
 
 
 def test_turning_off_is_never_refused_and_takes_the_records_down(w):

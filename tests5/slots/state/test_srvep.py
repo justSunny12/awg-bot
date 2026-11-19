@@ -108,6 +108,68 @@ def test_an_unchanged_own_address_does_not_drop_anything(w):
     assert w.slots.channel(1).srv_ep == PROVED
 
 
+# ── собственный адрес именем ─────────────────────────────────────────────────
+# имя разрешает порт сети сборки (`names`: стенд — `w.dns`); настоящих запросов DNS нет
+
+OWN_NAME = "vpn.example.org"
+OWN_IP = "203.0.113.5"
+
+
+def _named(w):
+    w.low.own_host = OWN_NAME
+    w.dns.answers[OWN_NAME] = [OWN_IP]
+    return _settled(w)
+
+
+def test_an_own_name_is_resolved_and_a_proved_address_other_than_it_is_taken(w):
+    s, _ = _named(w)
+    s.delta(srv_ep=PROVED)
+    s.settle()
+    assert w.slots.channel(1).srv_ep == PROVED
+    assert OWN_NAME in w.dns.calls
+
+
+def test_the_address_of_the_own_name_in_the_snapshot_drops_the_substitution(w):
+    s, _ = _named(w)
+    s.delta(srv_ep=PROVED)
+    s.delta(srv_ep=OWN_IP)
+    s.settle()
+    assert w.slots.channel(1).srv_ep is None
+
+
+def test_an_own_name_that_does_not_resolve_leaves_the_key_untouched(w):
+    """Свой адрес не узнать (DNS молчит) — «не знаю», а не «другой»: подстановка не кладётся и не снимается."""
+    s, _ = _named(w)
+    s.delta(srv_ep=PROVED)
+    s.settle()
+    w.dns.answers[OWN_NAME] = OSError("DUMMY timeout")
+    w.clock.shift(minutes=11)                        # прежний ответ забыт — имя спрашивается снова
+    s.delta(srv_ep="198.51.100.21")
+    s.settle()
+    assert w.slots.channel(1).srv_ep == PROVED, "подстановка сменилась, когда свой адрес не узнать"
+
+
+def test_the_answer_of_the_name_is_remembered_and_a_failure_only_shortly(w):
+    """Ответ помнится 10 минут по монотонным часам сборки, неудача — минуту: имя не спрашивается на каждый
+    снимок, а молчащий DNS не держит подстановку долго."""
+    s, _ = _named(w)
+    s.delta(srv_ep=PROVED)
+    s.delta(srv_ep=PROVED)
+    s.settle()
+    assert w.dns.calls.count(OWN_NAME) == 1, "имя спрашивается на каждый снимок"
+    w.clock.shift(minutes=11)
+    w.dns.answers[OWN_NAME] = OSError("DUMMY timeout")
+    s.delta(srv_ep=PROVED)
+    s.delta(srv_ep=PROVED)
+    s.settle()
+    assert w.dns.calls.count(OWN_NAME) == 2, "неудача спрошена снова раньше минуты"
+    w.clock.shift(seconds=61)
+    w.dns.answers[OWN_NAME] = [OWN_IP]
+    s.delta(srv_ep=OWN_IP)
+    s.settle()
+    assert w.dns.calls.count(OWN_NAME) == 3 and w.slots.channel(1).srv_ep is None
+
+
 def _commit_of(module):
     """Коммит нижнего модуля глазами планировщика (так его будит ядро)."""
     from awgbot.agent.kernel.db import DATA, Commit

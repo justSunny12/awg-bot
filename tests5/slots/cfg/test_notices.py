@@ -27,7 +27,7 @@ def test_unread_notices_of_a_gateway_with_its_bot_are_said_once_with_the_count(w
     s.delta(egress_ok=True)
     s.settle()
     assert w.slots.channel(1).attn == 3
-    assert [e.fields for e in _notices(w)] == [{"slot": 1, "count": 3}], "напоминание не одно"
+    assert [e.fields for e in _notices(w)] == [{"slot": {"id": 1, "name": "Pi1"}, "count": 3}], "напоминание не одно"
 
 
 def test_a_new_count_is_said_anew(w):

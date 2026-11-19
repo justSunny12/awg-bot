@@ -9,6 +9,8 @@
 """
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from awgbot.agent.wire.gwchan import keep
@@ -66,13 +68,13 @@ def test_a_hello_without_the_keep_fields_exchanges_no_copy(w):
     """Сессия сопряжения и первый старт шлюза — полей `keep_*` нет: сервер ничего о копии не шлёт."""
     _saved(w)
     s = Sess(w, 1)
-    assert _keep_words(s.got + s.settle()) == [], "копией обменялись без полей keep_* в приветствии"
+    assert _keep_words(s.heard()) == [], "копией обменялись без полей keep_* в приветствии"
 
 
 def test_the_same_print_on_a_new_session_is_just_confirmed(w):
     _saved(w)
     s = Sess(w, 1, keep_hash=keep.print_(ITEMS), keep_new=False, keep_fresh=False)
-    got = _keep_words(s.got + s.settle())
+    got = _keep_words(s.heard())
     assert [m.kind for m in got] == ["keep_ok"], "тот же блок вернули или спросили заново"
 
 
@@ -81,7 +83,7 @@ def test_the_same_machine_installed_anew_gets_its_block_back_silently(w):
     карточка не говорит «спрошено»."""
     _saved(w)
     s = Sess(w, 1, keep_hash="", keep_new=True, keep_fresh=True)
-    back = [m for m in s.got + s.settle() if m.kind == "keep_back"]
+    back = [m for m in s.heard() if m.kind == "keep_back"]
     assert len(back) == 1 and back[0].body["why"] == "same"
     assert back[0].body["hash"] == keep.print_(ITEMS) and back[0].body["items"] == _block()["items"]
     assert w.slots.keep(1).state == "saved"
@@ -93,7 +95,7 @@ def test_another_device_in_the_slot_is_asked(w):
     _saved(w)
     w.slots.device_put(1, w.admin_device("Pi-new"))
     s = Sess(w, 1, keep_hash="", keep_new=True, keep_fresh=True)
-    back = [m for m in s.got + s.settle() if m.kind == "keep_back"]
+    back = [m for m in s.heard() if m.kind == "keep_back"]
     assert [m.body["why"] for m in back] == ["device"], "блок одной машины молча лёг на другую"
     k = w.slots.keep(1)
     assert (k.state, k.asked) == ("asked", "device")
@@ -121,7 +123,7 @@ def test_a_block_is_kept_in_its_wire_form_only(w):
     b = w.slots.keep_block(1)
     assert b is not None and b.hash == keep.print_(clean)
     s2 = Sess(w, 1, keep_hash="", keep_new=True, keep_fresh=True)
-    back = [m for m in s2.got + s2.settle() if m.kind == "keep_back"]
+    back = [m for m in s2.heard() if m.kind == "keep_back"]
     assert back and back[0].body["items"] == {"conf": dict(clean.conf), "fw": dict(clean.fw), "mail": None}
 
 
@@ -133,7 +135,7 @@ def test_more_than_the_ceiling_of_keys_is_cut(w):
                    "items": {"conf": dict(many.conf), "fw": {}, "mail": None}})
     s.settle()
     s2 = Sess(w, 1, keep_hash="", keep_new=True, keep_fresh=True)
-    back = [m for m in s2.got + s2.settle() if m.kind == "keep_back"]
+    back = [m for m in s2.heard() if m.kind == "keep_back"]
     assert back and len(back[0].body["items"]["conf"]) <= keep.CONF_KEYS_MAX
 
 
@@ -154,4 +156,77 @@ def test_keep_of_a_missing_slot_is_no_slot(w):
     with pytest.raises(ApiError) as e:
         w.slots.keep_device_moved(6, key(0x10), key(0x11))
     assert why(e) == ("failed", "no_slot")
+
+
+# ── ответ на приветствие, когда блока нет ────────────────────────────────────
+
+def test_a_new_install_without_a_block_on_the_server_gets_keep_none(w):
+    """Шлюз поставлен с чистого листа (`keep_new`), а блока у сервера нет — `keep_none`: возвращать нечего."""
+    w.usable_slot(1)
+    s = Sess(w, 1, keep_hash="", keep_new=True, keep_fresh=True)
+    assert [(m.kind, dict(m.body)) for m in _keep_words(s.heard())] == [("keep_none", {})]
+
+
+def test_a_running_gateway_without_a_block_on_the_server_gets_an_empty_confirmation(w):
+    """Шлюз со своими настройками (без `keep_new`), а блока у сервера нет — `keep_ok` с пустым отпечатком: шлюз
+    пришлёт свой блок."""
+    w.usable_slot(1)
+    s = Sess(w, 1, keep_hash=keep.print_(ITEMS), keep_new=False, keep_fresh=False)
+    assert [(m.kind, dict(m.body)) for m in _keep_words(s.heard())] == [("keep_ok", {"hash": ""})]
+
+
+def test_the_block_time_is_the_gateway_time_of_taking_it(w):
+    """`KeepBlock.at` — момент снятия блока по часам шлюза (поле `at` слова `keep`), а не момент приёма."""
+    _saved(w)
+    assert w.slots.keep_block(1).at == AT
+
+
+def test_the_same_machine_not_from_a_clean_slate_is_asked_without_a_kind(w):
+    """Та же машина, поставленная не с чистого листа (`keep_fresh = false`), — блок назад вопросом без вида:
+    карточка «спрошено», вид пуст."""
+    _saved(w)
+    s = Sess(w, 1, keep_hash="", keep_new=True, keep_fresh=False)
+    back = [m for m in s.heard() if m.kind == "keep_back"]
+    assert [m.body["why"] for m in back] == ["same"]
+    k = w.slots.keep(1)
+    assert (k.state, k.asked) == ("asked", "")
+
+
+# ── после восстановления сервера ─────────────────────────────────────────────
+
+def _restored(w, n=1, offer_from="2026-11-01T03:00:00+03:00"):
+    """Отметка «предложить шлюзу блок из копии» — так её кладёт восстановление копии сервера: `offer = "restore"`
+    и момент копии `offer_from` в блоке слота, вопрос снят."""
+    from awgbot.agent.kernel.state import State
+    with w.kernel.tx(immediate=True, owner="slots"):
+        st = State(w.kernel, "st_slots", owner="slots", strict=True)
+        block = json.loads(st.get(f"gwkeep_{n}") or "{}")
+        block.pop("asked", None)
+        block.update(offer="restore", offer_from=offer_from)
+        st.put(f"gwkeep_{n}", json.dumps(block))
+
+
+def test_after_a_restore_the_block_from_the_copy_is_offered_as_a_question(w):
+    """Правило 31: после восстановления сервера блок из копии — шлюзу вопросом (`why: restore`, `from` — момент
+    копии), карточка «спрошено: после восстановления»."""
+    s = _saved(w)
+    s.close()
+    _restored(w)
+    s2 = Sess(w, 1, keep_hash="ab" * 8, keep_new=False, keep_fresh=False)
+    back = [m for m in s2.heard() if m.kind == "keep_back"]
+    assert [(m.body["why"], m.body["hash"], m.body["from"]) for m in back] == [
+        ("restore", keep.print_(ITEMS), "2026-11-01T03:00:00+03:00")]
+    assert back[0].body["other"] is False, "та же машина названа другим устройством"
+    k = w.slots.keep(1)
+    assert (k.state, k.asked) == ("asked", "restore")
+
+
+def test_after_a_restore_the_same_block_on_the_gateway_is_just_confirmed(w):
+    """Шлюз уже держит блок из копии (тот же отпечаток) — `keep_ok`, отметка восстановления снята."""
+    s = _saved(w)
+    s.close()
+    _restored(w)
+    s2 = Sess(w, 1, keep_hash=keep.print_(ITEMS), keep_new=False, keep_fresh=False)
+    assert [(m.kind, dict(m.body)) for m in _keep_words(s2.heard())] == [("keep_ok", {"hash": keep.print_(ITEMS)})]
+    assert w.slots.keep(1).state == "saved"
 

@@ -12,7 +12,9 @@ from awgbot.agent.slots import model as m
 from awgbot.agent.wire.gwchan.reasons import Reason
 
 from .._make import TOKEN, TOKEN_2, moment
-from ._make import ADAPTERS, Sess, doc_of, first_doc, mail_on, settled
+from ._make import ADAPTERS, Sess, applied_cfg, doc_of, first_doc, mail_on, section_prints, settled
+
+SLOT1 = {"id": 1, "name": "Pi1"}                 # поле `slot` события — ссылка `{id, name}` (вид `slot` каталога)
 
 
 def _open(w, *, bot=False, mail=False, n=1):
@@ -33,8 +35,10 @@ def _ev(w, kind):
 # ── применено и отвергнуто ───────────────────────────────────────────────────
 
 def test_an_applied_answer_records_the_gateway_generation_and_time(w):
+    """Поколение на шлюзе — то, что шлюз назвал в снимке (`cfg.gen`, как в карточке 4.2.0); момент — ответа."""
     s, d = _open(w)
     s.ack(d, applied=["server", "env", "link"])
+    s.delta(cfg=applied_cfg(d))
     s.settle()
     c = w.slots.cfg(1)
     assert (c.gen_gateway, c.applied_at, c.failed, c.wait, c.declined) == (d.gen, moment(w.clock.now()), [], [], [])
@@ -91,25 +95,43 @@ def test_a_temporary_refusal_promises_a_repeat_and_the_document_goes_again(w):
     assert again and doc_of(again[-1]).hash == d.hash, "после временного отказа документ не повторён"
 
 
+def test_a_temporary_refusal_does_not_stick_under_the_next_answer(w):
+    """Временный отказ ответом не считается: «документ целиком» из ответа с `retry` не держится под следующим
+    ответом на тот же документ — ни строкой «не применил», ни запретом доставки (иначе документ не ушёл бы больше
+    никогда)."""
+    s, d = _open(w, mail=True)
+    p = section_prints(d)
+    s.ack(d, failed={"*": Reason("busy", n=5)}, retry=True)
+    s.settle()
+    s.ack(d, applied=["env"], wait={"mail": p["mail"]})
+    s.settle()
+    c = w.slots.cfg(1)
+    assert (c.failed, c.retry, c.wait) == ([], False, ["mail"]), "отказ «повтори» залип под ответом шлюза"
+    s.delta(cfg={"gen": d.gen, "env": p["env"]})
+    again = [msg for msg in s.settle() if msg.kind == "cfg"]
+    assert again and doc_of(again[-1]).hash == d.hash, "после временного отказа документ больше не уходит"
+
+
 # ── ждёт решения человека ────────────────────────────────────────────────────
 
 def test_a_gateway_without_a_bot_waiting_on_a_section_is_said_once(w):
     """Правило 28: у шлюза без бота спросить больше некому — одно событие на ожидание; тот же ответ снова —
     молча."""
     s, d = _open(w)
-    s.ack(d, applied=["env"], wait={"uplink": "ab" * 8})
+    up = section_prints(d)["uplink"]                 # ждёт значение этого документа (отпечаток его раздела)
+    s.ack(d, applied=["env"], wait={"uplink": up})
     s.settle()
-    s.ack(d, applied=["env"], wait={"uplink": "ab" * 8})
+    s.ack(d, applied=["env"], wait={"uplink": up})
     s.settle()
     got = _ev(w, "evt_gateway_answer_awaited")
-    assert [(e.variant, e.fields["slot"]) for e in got] == [("uplink", 1)], got
+    assert [(e.variant, e.fields["slot"]) for e in got] == [("uplink", SLOT1)], got
     assert w.slots.cfg(1).wait == ["uplink"]
 
 
 def test_the_uplink_wait_carries_the_key_print(w):
     """Вопрос об аплинке называет отпечаток ключей — администратор сверяет его глазами с экраном шлюза."""
     s, d = _open(w)
-    s.ack(d, wait={"uplink": "ab" * 8})
+    s.ack(d, wait={"uplink": section_prints(d)["uplink"]})
     s.settle()
     fp = w.slots.cfg(1).uplink_print
     assert fp and len(fp) <= 9
@@ -120,7 +142,7 @@ def test_a_gateway_with_its_bot_is_not_said_but_cfg_names_the_wait(w):
     """Правило 28 (новое к тесту): у шлюза со своим ботом вопрос задаёт его бот — события нет; строка карточки
     «ждёт решения на шлюзе» — есть, в том числе для раздела `admin`."""
     s, d = _open(w, bot=True)
-    s.ack(d, applied=["env"], wait={"admin": "cd" * 8})
+    s.ack(d, applied=["env"], wait={"admin": section_prints(d)["admin"]})
     s.settle()
     assert "admin" in w.slots.cfg(1).wait
     assert _ev(w, "evt_gateway_answer_awaited") == [], "сервер продублировал вопрос бота шлюза"
@@ -128,10 +150,11 @@ def test_a_gateway_with_its_bot_is_not_said_but_cfg_names_the_wait(w):
 
 def test_an_answer_on_one_section_withdraws_only_its_event(w):
     s, d = _open(w, mail=True)
-    s.ack(d, wait={"uplink": "ab" * 8, "mail": "cd" * 8})
+    p = section_prints(d)
+    s.ack(d, wait={"uplink": p["uplink"], "mail": p["mail"]})
     s.settle()
     assert sorted(e.variant for e in _ev(w, "evt_gateway_answer_awaited")) == ["mail", "uplink"]
-    s.ack(d, applied=["uplink"], wait={"mail": "cd" * 8})
+    s.ack(d, applied=["uplink"], wait={"mail": p["mail"]})
     s.settle()
     threads = [t for t, _ in w.events("slots").withdrawn]
     assert "gateway_answer:1:uplink" in threads and "gateway_answer:1:mail" not in threads, threads
@@ -141,9 +164,10 @@ def test_an_answer_on_one_section_withdraws_only_its_event(w):
 def test_a_human_answer_on_one_section_adds_to_the_kept_answer(w):
     """Правило 21: ответ человека по одному разделу дополняет сохранённый ответ — прочие ожидания остаются."""
     s, d = _open(w, mail=True)
-    s.ack(d, applied=["env"], wait={"uplink": "ab" * 8, "mail": "cd" * 8})
+    p = section_prints(d)
+    s.ack(d, applied=["env"], wait={"uplink": p["uplink"], "mail": p["mail"]})
     s.settle()
-    s.ack(d, declined={"uplink": "ab" * 8})
+    s.ack(d, declined={"uplink": p["uplink"]})
     s.settle()
     c = w.slots.cfg(1)
     assert (c.wait, c.declined) == (["mail"], ["uplink"]), "ответ по одному разделу стёр остальные"
@@ -153,11 +177,12 @@ def test_a_human_answer_on_one_section_adds_to_the_kept_answer(w):
 
 def test_a_declined_uplink_is_said_once(w):
     s, d = _open(w)
-    s.ack(d, applied=["env"], declined={"uplink": "ab" * 8})
+    up = section_prints(d)["uplink"]
+    s.ack(d, applied=["env"], declined={"uplink": up})
     s.settle()
-    s.ack(d, applied=["env"], declined={"uplink": "ab" * 8})
+    s.ack(d, applied=["env"], declined={"uplink": up})
     s.settle()
-    assert [e.fields for e in _ev(w, "evt_gateway_uplink_declined")] == [{"slot": 1}]
+    assert [e.fields for e in _ev(w, "evt_gateway_uplink_declined")] == [{"slot": SLOT1}]
     assert w.slots.cfg(1).declined == ["uplink"]
 
 
@@ -187,7 +212,7 @@ def test_a_token_refused_by_the_messenger_is_said_once_per_document(w):
     s.ack(d, applied=["env"], failed={"bot": Reason("bot_refused", d="Unauthorized")})
     s.settle()
     got = _ev(w, "evt_gateway_token_apply_failed")
-    assert [(e.fields["slot"], e.fields["reason"]) for e in got] == [(1, "bot_refused")], got
+    assert [(e.fields["slot"], e.fields["reason"]) for e in got] == [(SLOT1, "bot_refused")], got
     assert got[0].fields.get("os") == "Unauthorized"
     with w.admin_acts():
         w.slots.bot_put(1, TOKEN_2)

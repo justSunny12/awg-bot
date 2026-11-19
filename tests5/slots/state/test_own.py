@@ -80,7 +80,8 @@ def test_the_first_merge_keeps_direct_stronger(w):
 
 
 def test_the_server_host_and_its_subdomains_are_refused(w):
-    w.low.own_host = "vpn.example.org"
+    """Домен сервера — адрес сервера для пользователей (`configs.server_host`), как в 4.2.0."""
+    w.low.server_host = "vpn.example.org"
     s = _gw(w)
     body = _edit(s, RUN, [[1, "api.vpn.example.org", "ru", False], [2, "xvpn.example.org", "ru", False]])
     assert body["rej"] == [["api.vpn.example.org", "server_host"]]
@@ -120,7 +121,7 @@ def test_a_gateway_without_transit_gets_no_canon(w):
     s2 = _gw(w, 2, lan=["192.168.60.0/24"], lan_mode=False)
     s1.send("own_ev", {"run": RUN, "ev": [[1, "a.example.org", "vpn", False]]})
     s1.settle()
-    assert [msg for msg in s2.got + s2.settle() if msg.kind == "own_set"] == []
+    assert [msg for msg in s2.heard() if msg.kind == "own_set"] == []
 
 
 def test_the_ack_of_the_gateway_is_the_delivery(w):

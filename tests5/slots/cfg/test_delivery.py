@@ -76,6 +76,7 @@ def test_the_generation_grows_only_when_the_document_changes(w):
     """Повторное чтение и пересчёт того же документа номер не двигают; каждая смена — плюс один, и возврат к
     прежнему значению — тоже смена (новый номер, а не прежний)."""
     w.usable_slot(1)
+    w.slots.channel_touch(1)                         # документ слота собран (так его собирает сопряжение)
     g0 = w.slots.cfg(1).gen
     w.slots.channel_touch(1)
     assert w.slots.cfg(1).gen == g0, "пересчёт того же документа сдвинул поколение"

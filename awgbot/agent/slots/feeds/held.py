@@ -23,11 +23,11 @@ import threading
 import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Final, Mapping, Sequence
+from typing import Mapping, Sequence
 
 from awgbot.agent.slots._ctx import Ctx
 from awgbot.agent.slots._ports import Out
-from awgbot.agent.slots.model import Delivery, FeedsHeld
+from awgbot.agent.slots.model import WRITE, Delivery, FeedsHeld
 from awgbot.agent.slots.snapshot.sess import Memory, ack_put, delivery
 from awgbot.agent.slots.store import SlotRow
 from awgbot.agent.wire import envelope
@@ -37,8 +37,6 @@ from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Moment, Net4
 
 log = logging.getLogger("awgbot.agent.slots")
-
-WRITE: Final = "write"                   # файл фидов не записан — прежние остаются
 
 
 @dataclass

@@ -38,7 +38,9 @@ def test_a_snapshot_is_taken_through_sanitize(w):
             "adapters": ADAPTERS, "boot_id": "b0"}
     s.raw("snap", body)
     s.settle()
-    assert w.slots.snapshot(1) == snapshot.of(snapshot.sanitize(body))
+    # поле `ts` снимка — `ts` конверта (момент отправки по часам шлюза): у слова снимка это одно поле
+    sent = {**body, "ts": int(w.clock.now().timestamp())}
+    assert w.slots.snapshot(1) == snapshot.of(snapshot.sanitize(sent))
     ch = w.slots.channel(1)
     assert (ch.has_snap, ch.snapshot_at) == (True, moment(w.clock.now()))
     assert (ch.awg_generation, ch.egress_ok, ch.lan_addr) == (2, True, "192.168.50.2")

@@ -15,16 +15,15 @@
   настроек `configs`); шлюз, который до нового адреса не дошёл, откатит линк и снова докажет свой;
 - ложный адрес в снимке портит только документ слота, чей шлюз солгал; ключ уходит со слотом и заменой устройства.
 
-Собственный адрес именем разрешается системным резолвером из процесса агента (срок — `RESOLVE_S`, отдельным
-потоком: у `getaddrinfo` своего срока нет); ответ помнится, неудача — недолго: вопрос задаётся на каждый снимок.
+Собственный адрес именем разрешается портом сети сборки (`_names.Names`: системный резолвер из процесса агента,
+потолок — `_names.TIMEOUT`); ответ помнится `REMEMBER_S`, неудача — `RETRY_S` (по монотонным часам сборки): вопрос
+задаётся на каждый снимок.
 """
 from __future__ import annotations
 
 import ipaddress
 import logging
-import socket
 import threading
-from concurrent import futures
 from dataclasses import dataclass
 from typing import Final
 
@@ -35,7 +34,6 @@ from awgbot.proto.types import Addr4
 
 log = logging.getLogger("awgbot.agent.slots")
 
-RESOLVE_S: Final = 3.0                   # с — потолок разрешения собственного имени
 REMEMBER_S: Final = 600.0                # с — разрешённый адрес помнится
 RETRY_S: Final = 60.0                    # с — после неудачи имя не спрашивается снова
 
@@ -55,7 +53,6 @@ class Resolver:
         self._ctx: Final = ctx
         self._lock: Final = threading.Lock()
         self._had: tuple[str, str, float] | None = None
-        self._pool: futures.ThreadPoolExecutor | None = None
 
     def own_ip(self) -> str:
         host = str(self._ctx.configs.own_host() or "").strip()
@@ -76,20 +73,15 @@ class Resolver:
         return ip
 
     def _resolve(self, host: str) -> str:
-        with self._lock:
-            if self._pool is None:
-                self._pool = futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="awg-slots-own")
-            pool = self._pool
-        fut = pool.submit(socket.getaddrinfo, host, None, socket.AF_INET, socket.SOCK_STREAM)
+        """Первый адрес IPv4 имени; не ответил — пусто."""
         try:
-            infos = fut.result(timeout=RESOLVE_S)
-        except (futures.TimeoutError, OSError, UnicodeError):
-            fut.cancel()
+            addrs = self._ctx.names.resolve(host)
+        except OSError as e:
+            log.info("slots: собственное имя сервера %s не разрешилось: %s", host, e)
             return ""
-        for info in infos:
-            addr = str(info[4][0])
+        for addr in addrs:
             try:
-                return str(ipaddress.IPv4Address(addr))
+                return str(ipaddress.IPv4Address(str(addr)))
             except ValueError:
                 continue
         return ""
@@ -154,4 +146,4 @@ def reset(ctx: Ctx) -> int:
     return n
 
 
-__all__ = ["REMEMBER_S", "RESOLVE_S", "RETRY_S", "Resolver", "Seen", "host", "judge", "put", "reset"]
+__all__ = ["REMEMBER_S", "RETRY_S", "Resolver", "Seen", "host", "judge", "put", "reset"]

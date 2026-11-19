@@ -107,8 +107,8 @@ def test_the_uplink_is_the_device_config_as_configs_gave_it(w):
     device = w.device_of(1)
     assert d.uplink is not None
     assert (wgconf.canonical(wgconf.parse(d.uplink.conf), "uplink")
-            == wgconf.canonical(wgconf.parse(uplink_text(device)), "uplink")), "конфиг аплинка переделан сервером"
-    assert (d.uplink.pubkey, d.uplink.prev_pubkey) == (device_pub(device), "")
+            == wgconf.canonical(wgconf.parse(uplink_text(device, w)), "uplink")), "конфиг аплинка переделан сервером"
+    assert (d.uplink.pubkey, d.uplink.prev_pubkey) == (device_pub(device, w), "")
     assert {"device": device} in w.low.configs.calls_of("of_gateway")
 
 

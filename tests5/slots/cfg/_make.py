@@ -1,5 +1,6 @@
-"""Стенд порций S4 (документ конфигурации шлюза) и S5 (снимок, копия настроек, свои списки, службы, фиды,
-доверенные адреса) поверх общего стенда слотов (`tests5/slots/_make.py`) — все догадки этих порций в одном месте.
+"""Стенд документа конфигурации шлюза и состояния шлюза на сервере (снимок, копия настроек, свои списки, службы,
+фиды, доверенные адреса) поверх общего стенда слотов (`tests5/slots/_make.py`) — все догадки этих частей в одном
+месте.
 
 Из договора (`agent/slots/api.py`, `model/**`; провод — `agent/wire/gwchan/**`; соседи — их `api.py`):
 - разделы документа и их порядок — `doc.SECTIONS`; отпечатки — `prints` (раздел — `section_print`, документ —
@@ -12,19 +13,19 @@
 - копия настроек — поля `keep_*` в `hello`, слова `keep`, `keep_ok`, `keep_none`, `keep_back`; свои списки —
   `own_ev`/`own_set`; службы — `svc`/`peer_svc`; фиды — `lists`, `lists_part`, `lists_ok` (`link.feeds_hash`).
 
-Догадки (правятся здесь на стыке; что стоит перенести в общий стенд — в отчёте порции):
-1. Транспорт канала. Слушатель `slots.channel` (S8) сам владеет сокетами; как стенд подаёт ему соединение, договор
-   не называет. Место — `Gw.transport` общего стенда: объект с `connect() -> Conn`, у соединения `send(line)`,
-   `recv(timeout_s) -> bytes | None` (`None` — за срок ничего или сессия закрыта), `close()`. Пока автор S8 его не
-   поставил, `Sess` валит тест словами «транспорт не подключён» — это место стыка, а не дефект модуля.
+Догадки (правятся здесь на стыке):
+1. Транспорт канала — `Gw.transport` общего стенда (`connect() -> End`: `send(line)`, `recv(timeout_s) -> bytes |
+   None`, `close()`); соединение идёт с адреса шлюза своего слота.
 2. Слова одной сессии сервер обрабатывает по порядку: ответ на слово уходит раньше, чем разбирается следующее.
    Отсюда «точка сверки» `Sess.settle()`: слово `upd_ack`, на которое исполнитель `Rider` семейства `upd` отвечает
    словом `upd_commit` с меткой (`RiderStub.replies`) — всё, что сервер послал до ответа, вызвано предыдущими
    словами. Так тест говорит «документ не ушёл», не ожидая по часам.
-3. Путь файла фидов (`/var/lib/awg-bot/lan-feeds.json` на хосте) — параметр сборки `feeds_file` (общий стенд его не
-   передаёт: сборка подменяется на время `_seal`, остальное — как у общего стенда).
-4. Ответы нижних по умолчанию: `configs.of_gateway` — конфиг аплинка устройства (ключ устройства — `key(0x60 +
-   номер устройства)`), `resolver.users` — свой резолвер `10.8.0.1`, `peers.params` — параметры интерфейса без I1.
+3. Путь файла фидов (`/var/lib/awg-bot/lan-feeds.json` на хосте) — параметр сборки `feeds_path`: общий стенд берёт
+   его из поля `feeds_file` стенда (`Slots.feeds_path`).
+4. Ответы нижних по умолчанию: `configs.of_gateway` — конфиг аплинка устройства на закрытом ключе записи устройства
+   (`devices.secret`; без стенда — `key(0x60 + номер устройства)`), `configs.server_host` — адрес сервера для
+   пользователей (`low.server_host`: домен сервера, который отвергают свои списки), `resolver.users` — свой
+   резолвер `10.8.0.1`, `peers.params` — параметры интерфейса без I1.
 """
 from __future__ import annotations
 
@@ -49,7 +50,6 @@ from awgbot.agent.wire.keys import pubkey_of
 from awgbot.proto.release import VERSION
 from awgbot.proto.types import Addr4, IfName, Port
 
-from .. import _make as common
 from .._make import SERVER_HOST, Slots, key, link_of, sides
 
 WAIT_S = 10.0                                   # срок ожидания слова сервера (событие, а не пауза: приходит раньше)
@@ -59,17 +59,21 @@ OWN_RESOLVER = "10.8.0.1"
 ADAPTERS = [{"p": "telegram", "handle": "gw_one_bot", "name": "Gw one"}]
 MAIL = Draft(login="box@example.org", password="DUMMY-mail-password", imap_host="imap.example.org", imap_port=993,
              smtp_host="smtp.example.org", smtp_port=465)
-STITCH = "транспорт канала не подключён: место — Gw.transport общего стенда (порция S8)"
+STITCH = "транспорт канала не подключён: место — Gw.transport общего стенда"
 
 
-def device_priv(device: Any) -> str:
-    """Закрытый ключ устройства в конфиге, который отдаёт подставной `configs.of_gateway` (сборка в коде)."""
-    return key(0x60 + int(device) % 0x40)
+def device_priv(device: Any, w: Any = None) -> str:
+    """Закрытый ключ устройства в конфиге, который отдаёт подставной `configs.of_gateway`: ключ записи устройства
+    стенда `w` (`devices.secret` — сервер шлёт аплинк, только если ключ конфига отвечает открытому ключу устройства
+    слота); без стенда — сборка в коде."""
+    devices = getattr(w, "devices", None)
+    got = devices.secret(device).private_key if devices is not None else None
+    return str(got) if got else key(0x60 + int(device) % 0x40)
 
 
-def uplink_text(device: Any) -> str:
+def uplink_text(device: Any, w: Any = None) -> str:
     """Конфиг устройства слота в форме аплинка (без `DNS`, `Table = off`) — так его отдаёт `configs.of_gateway`."""
-    return ("[Interface]\nPrivateKey = " + device_priv(device) + "\nAddress = 10.8.0.9/32\nTable = off\n"
+    return ("[Interface]\nPrivateKey = " + device_priv(device, w) + "\nAddress = 10.8.0.9/32\nTable = off\n"
             "Jc = 4\nH1 = 1234\n\n[Peer]\nPublicKey = " + key(0x20) + "\nPresharedKey = " + key(0x21)
             + "\nAllowedIPs = 0.0.0.0/0\nEndpoint = " + SERVER_HOST + ":51820\nPersistentKeepalive = 25\n")
 
@@ -77,27 +81,16 @@ def uplink_text(device: Any) -> str:
 def program_lower(w: Slots) -> None:
     """Ответы нижних, которые нужны документу и снимку (общий стенд их не задаёт)."""
     low = w.low
-    low.configs.answer_with("of_gateway", lambda device: Config(device=device, conf=uplink_text(device),
+    low.configs.answer_with("of_gateway", lambda device: Config(device=device, conf=uplink_text(device, w),
                                                                vpn="vpn://DUMMY"))
     low.users_state = Users(dns1=Addr4(OWN_RESOLVER), dns2=None, own=Addr4(OWN_RESOLVER), mode="private",
                             decision="none", installed=True, listen=[Addr4(OWN_RESOLVER)], active=True)
     low.resolver.answer_with("users", lambda: low.users_state)
     low.peers.answer_with("params", lambda iface: Params(iface=IfName(iface), pub=key(0x20), psk=key(0x21),
                                                          port=Port(51820), opts=()))
-
-
-def build_with_feeds(w: "Stand") -> Any:
-    """Догадка 3: сборка общего стенда и путь файла фидов (`feeds_file`)."""
-    from awgbot.agent.slots import build as slots_build
-    from awgbot.agent.slots._host import core as slots_host
-    return slots_build.build(
-        w.base("slots"), host=slots_host.Core(w.host), secrets=w.secrets(), identity=w.identity, mail=w.low.mail,
-        telegram=w.low.telegram, health=w.low.health, users=w.users, devices=w.devices, peers=w.low.peers,
-        resolver=w.low.resolver, configs=w.low.configs, traffic=w.bind("slots.traffic"),
-        policy=w.bind("slots.policy"), filter=w.bind("slots.filter"), releases=w.bind("slots.releases"),
-        sections=w.bind("slots.sections"), riders=w.bind("slots.riders"),
-        foreign_hello=w.bind("slots.foreign_hello"), foreign_update=w.bind("slots.foreign_update"),
-        feeds_file=w.feeds_file)
+    if not hasattr(low, "server_host"):              # тест меняет поле — меняется ответ (переживает перезапуск)
+        low.server_host = SERVER_HOST
+    low.configs.answer_with("server_host", lambda: low.server_host)
 
 
 class Stand(Slots):
@@ -111,12 +104,7 @@ class Stand(Slots):
 
     def _seal(self) -> None:
         program_lower(self)
-        real = common.build_slots
-        common.build_slots = build_with_feeds          # type: ignore[assignment]
-        try:
-            super()._seal()
-        finally:
-            common.build_slots = real                  # type: ignore[assignment]
+        super()._seal()
 
     def gw_addr(self, n: int) -> str:
         """Адрес шлюзовой стороны линка слота `n` с длиной префикса (как в `Address` его конфига)."""
@@ -175,6 +163,12 @@ class Sess:
             msg = self.next()
             if msg.kind == "upd_commit" and msg.body.get("id") == BARRIER:
                 return [m for m in self.got[start:-1]]
+
+    def heard(self) -> list[kinds.Message]:
+        """Всё, что сервер прислал за сессию, по точку сверки включительно (копия: `got + settle()` дал бы пришедшее
+        за сверку дважды — `settle` дописывает в тот же `got`)."""
+        self.settle()
+        return list(self.got)
 
     def kinds_since(self, start: int) -> list[str]:
         return [m.kind for m in self.got[start:]]
@@ -311,8 +305,8 @@ def zblob_of(z: str) -> dict[str, str]:
     return json.loads(zlib.decompress(base64.b64decode(z)).decode())
 
 
-def device_pub(device: Any) -> str:
-    return pubkey_of(device_priv(device))
+def device_pub(device: Any, w: Any = None) -> str:
+    return pubkey_of(device_priv(device, w))
 
 
 def mail_on(w: Slots) -> None:

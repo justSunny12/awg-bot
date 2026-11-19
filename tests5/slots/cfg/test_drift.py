@@ -1,7 +1,8 @@
 """Расхождение «что стоит на шлюзе ≠ что выдал сервер» (`slots.md` II.3 `drift`, II.4, II.7, II.9 `slots.drift`):
-настройки обвязки из блока `bundle` снимка и контракт линка — элементами `DriftItem{kind, key, mine, theirs}`;
-событие `config_drift` — один раз на набор расхождений, `config_drift_cleared` — один раз при возврате; чтение
-`drift` ничего не досчитывает и не пишет.
+настройки обвязки из блока `bundle` снимка и контракт линка (шлюз отверг конфиг линка текущего документа) —
+элементами `DriftItem{kind, key, mine, theirs}`; событие `config_drift` — один раз на набор расхождений, которые канал
+сам не закроет (шлюз на связи отверг раздел текущего документа, как в 4.2.0: прочее документ доставит сам),
+`config_drift_cleared` — один раз при возврате; чтение `drift` ничего не досчитывает и не пишет.
 
 Цена ошибки: администратор не узнаёт, что на шлюзе руками поменяли обвязку (VPN-транзит молча не работает); или
 получает одно и то же уведомление каждым тактом монитора; отбой приходит без уведомления до него.
@@ -14,6 +15,7 @@ import pytest
 
 from awgbot.agent.slots import model as m
 from awgbot.agent.wire.gwchan import doc
+from awgbot.agent.wire.gwchan.reasons import Reason
 from awgbot.proto import events_types
 from awgbot.proto.errors import ApiError
 
@@ -27,6 +29,12 @@ def _settled(w, n=1, **slot):
     d = first_doc(s)
     settled(s, d, bundle=bundle_of(d), link_contract=doc.LINK_CONTRACT)
     return s, d
+
+
+def _refused(s, d, section="env"):
+    """Шлюз на связи отверг раздел текущего документа: расхождение канал сам не закроет."""
+    s.ack(d, failed={section: Reason("write", d="DUMMY")})
+    s.settle()
 
 
 def _drift_events(w):
@@ -47,11 +55,31 @@ def test_a_differing_value_is_an_env_item_with_both_sides(w):
     assert w.slots.drift(1).items == [m.DriftItem(kind="env", key="lan_mode", mine="0", theirs="1")]
 
 
-def test_another_link_contract_is_a_contract_item(w):
+def test_a_refused_link_config_is_a_contract_item(w):
+    """Контракт линка — шлюз отверг конфиг линка текущего документа (значений у элемента нет), как в 4.2.0."""
     s, d = _settled(w)
-    s.delta(link_contract="0")
+    _refused(s, d, "link")
+    assert [(i.kind, i.key, i.mine, i.theirs) for i in w.slots.drift(1).items] == [("contract", "", "", "")]
+
+
+def test_admin_devices_drift_by_their_addresses(w):
+    """Устройства администратора — по адресам (как в 4.2.0): адрес у сервера, но не на шлюзе — `admin_missing`;
+    на шлюзе адрес живого устройства другого профиля — `admin_alien`, адрес, за которым устройства нет, —
+    `admin_gone`; ключа у таких элементов нет. Имена по адресам называет показ."""
+    mac = w.admin_device("Mac")
+    s, d = _settled(w)
+    other = w.user(2)
+    with w.as_(2):
+        phone = w.devices.add(other, "Phone")
+    mine = {str(a) for a in w.devices.admin_addresses()}
+    mac_addr, phone_addr, gone_addr = str(w.devices.get(mac).address), str(phone.address), "10.8.0.250"
+    theirs = sorted(mine - {mac_addr}) + [phone_addr, gone_addr]
+    s.delta(bundle={**bundle_of(d), "admin_ips": " ".join(theirs)})
     s.settle()
-    assert [(i.kind, i.mine, i.theirs) for i in w.slots.drift(1).items] == [("contract", doc.LINK_CONTRACT, "0")]
+    items = w.slots.drift(1).items
+    assert [i.kind for i in items][:1] == ["env"] and items[0].key == "admin_ips"
+    assert {(i.kind, i.key, i.mine, i.theirs) for i in items[1:]} == {
+        ("admin_missing", "", mac_addr, ""), ("admin_alien", "", "", phone_addr), ("admin_gone", "", "", gone_addr)}
 
 
 def test_without_a_snapshot_there_is_no_drift_and_nothing_is_said(w):
@@ -64,7 +92,7 @@ def test_without_a_snapshot_there_is_no_drift_and_nothing_is_said(w):
 def test_a_drift_is_said_once_and_its_return_cleared_once(w):
     s, d = _settled(w)
     s.delta(bundle={**bundle_of(d), "lan_mode": "1"})
-    s.settle()
+    _refused(s, d)
     w.tick("slots.drift")
     w.tick("slots.drift")
     ev = w.events("slots").of("evt_gateway_config_drift")
@@ -75,14 +103,15 @@ def test_a_drift_is_said_once_and_its_return_cleared_once(w):
     s.settle()
     w.tick("slots.drift")
     w.tick("slots.drift")
-    assert _drift_events(w) == [("evt_gateway_config_drift", 1), ("evt_gateway_config_drift_cleared", 1)]
+    slot = {"id": 1, "name": "Pi1"}                  # поле `slot` события — ссылка `{id, name}`
+    assert _drift_events(w) == [("evt_gateway_config_drift", slot), ("evt_gateway_config_drift_cleared", slot)]
     assert w.slots.drift(1).told is False
 
 
 def test_a_new_set_of_differences_is_said_again(w):
     s, d = _settled(w)
     s.delta(bundle={**bundle_of(d), "lan_mode": "1"})
-    s.settle()
+    _refused(s, d)
     w.tick("slots.drift")
     s.delta(bundle={**bundle_of(d), "lan_mode": "1", "lan_subnets": "192.168.99.0/24"})
     s.settle()
@@ -110,11 +139,9 @@ def test_reading_drift_does_not_tell(w):
 
 
 def test_a_contract_drift_is_said_too(w):
-    """Элемент без ключа обвязки (`contract`, `key` пусто) выпускается тем же событием — каталог обязан его
-    принять."""
-    s, _ = _settled(w)
-    s.delta(link_contract="0")
-    s.settle()
+    """Элемент без ключа обвязки (`contract`) выпускается тем же событием — каталог обязан его принять."""
+    s, d = _settled(w)
+    _refused(s, d, "link")
     w.tick("slots.drift")
     ev = w.events("slots").of("evt_gateway_config_drift")
     assert [i["kind"] for e in ev for i in e.fields["items"]] == ["contract"]
@@ -122,8 +149,9 @@ def test_a_contract_drift_is_said_too(w):
 
 def test_the_catalog_takes_a_drift_item_without_a_key():
     """`DriftKey` допускает пустой ключ (`contract`, `admin_*`), а запись каталога `drift_item` обязана принять такой
-    элемент — иначе строгая очередь отвергнет событие о расхождении контракта линка или аккаунтов."""
-    item = {"kind": "contract", "key": "", "mine": doc.LINK_CONTRACT, "theirs": "0"}
+    элемент — иначе строгая очередь отвергнет событие о расхождении контракта линка или устройств администратора.
+    Элемент без ключа идёт без поля `key` (часть записи необязательна)."""
+    item = {"kind": "contract", "mine": "", "theirs": ""}
     assert "" in get_args(m.DriftKey)
     assert events_types.fits("list<drift_item>", [item]), "каталог не принимает элемент расхождения без ключа"
 

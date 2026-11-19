@@ -47,9 +47,11 @@ def moment(at: Any) -> Moment:
     return Moment(at.isoformat(timespec="seconds"))
 
 
-def uplink_text(device: Any) -> str:
-    """Конфиг устройства слота в форме аплинка (без `DNS`, `Table = off`) — так его отдаёт `configs.of_gateway`."""
-    priv = key(0x60 + int(device) % 0x40)
+def uplink_text(device: Any, priv: str | None = None) -> str:
+    """Конфиг устройства слота в форме аплинка (без `DNS`, `Table = off`) — так его отдаёт `configs.of_gateway`;
+    `priv` — закрытый ключ записи устройства (`devices.secret`): сервер шлёт аплинк, только если ключ конфига отвечает
+    открытому ключу устройства слота. Не назван — заглушка (стенд без устройств)."""
+    priv = priv or key(0x60 + int(device) % 0x40)
     return ("[Interface]\nPrivateKey = " + priv + "\nAddress = 10.8.0.9/32\nTable = off\n"
             "Jc = 4\nH1 = 1234\n\n[Peer]\nPublicKey = " + key(0x20) + "\nPresharedKey = " + key(0x21)
             + "\nAllowedIPs = 0.0.0.0/0\nEndpoint = " + SERVER_HOST + ":51820\nPersistentKeepalive = 25\n")
@@ -196,18 +198,27 @@ class Lower:
         self.configs.answer_with("own_host", lambda: self.own_host)
         self.configs.answer("server_name", SERVER_NAME)
         self.configs.answer("keepalive", "25")
+        self.devices: Any = None                       # записи устройств стенда (ставит `_make.Slots._seal`)
+
+    def device_priv(self, device: Any) -> str | None:
+        """Закрытый ключ записи устройства (`devices.secret`); устройств у стенда нет — `None`."""
+        if self.devices is None:
+            return None
+        got = self.devices.secret(device).private_key
+        return str(got) if got else None
 
     def defaults(self) -> None:
         """Ответы по умолчанию документу, сопряжению и смене ключей — только незаданным операциям: свой резолвер
-        пользователей, конфиг устройства в форме аплинка, параметры интерфейса пользователей с обфускацией без I1."""
+        пользователей, конфиг устройства в форме аплинка на ключе записи устройства, параметры интерфейса
+        пользователей с обфускацией без I1."""
         if not hasattr(self, "users_state"):             # тест меняет поле — меняется ответ
             self.users_state = Users(dns1=Addr4(OWN_RESOLVER), dns2=None, own=Addr4(OWN_RESOLVER), mode="private",
                                      decision="none", installed=True, listen=[Addr4(OWN_RESOLVER)], active=True)
         if not self.resolver.programmed("users"):
             self.resolver.answer_with("users", lambda: self.users_state)
         if not self.configs.programmed("of_gateway"):
-            self.configs.answer_with("of_gateway", lambda device: Config(device=device, conf=uplink_text(device),
-                                                                        vpn="vpn://DUMMY"))
+            self.configs.answer_with("of_gateway", lambda device: Config(
+                device=device, conf=uplink_text(device, self.device_priv(device)), vpn="vpn://DUMMY"))
         if not self.peers.programmed("params"):
             self.peers.answer_with("params", lambda iface: Params(
                 iface=IfName(iface), pub=key(0x20), psk=key(0x21), port=Port(51820),
@@ -223,6 +234,25 @@ class Lower:
 
     def drop_head(self, link: str) -> None:
         self.heads = [h for h in self.heads if h.name != link]
+
+
+class NamesStub:
+    """Порт сети сборки слотов (`slots._names.Names`): разрешение собственного имени сервера. Ответ — `answers[имя]`
+    (адреса строками либо исключение `OSError`); имени нет — `OSError`, как у DNS без ответа. Вызовы — `calls` по
+    порядку (имена). Настоящих запросов DNS стенд не делает."""
+
+    def __init__(self) -> None:
+        self.answers: dict[str, Any] = {}
+        self.calls: list[str] = []
+
+    def resolve(self, name: str) -> list[str]:
+        self.calls.append(name)
+        got = self.answers.get(name)
+        if isinstance(got, BaseException):
+            raise got
+        if got is None:
+            raise OSError(f"{name}: DUMMY no answer")
+        return [str(a) for a in got]
 
 
 # ── стенд ────────────────────────────────────────────────────────────────────
@@ -346,4 +376,5 @@ class LinkFacts:
         self.low.head(*self._link_of(n))
 
 
-__all__ = ["Core", "LinkFacts", "Lower", "OWN_RESOLVER", "RiderStub", "SERVER_NAME", "Trail", "Upper", "uplink_text"]
+__all__ = ["Core", "LinkFacts", "Lower", "NamesStub", "OWN_RESOLVER", "RiderStub", "SERVER_NAME", "Trail", "Upper",
+           "uplink_text"]

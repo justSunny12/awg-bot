@@ -19,7 +19,7 @@ from awgbot.agent.slots.model._base import (BOT, BOT_TOKENS, FEED_NETS_MAX, CHAN
                                             JoinKind, JoinRelease, JoinResult, JoinState, JoinStep, JoinWait,
                                             KeepBlock, KeyPrint, Label, LanText, Link, LinkFact, LinkState,
                                             Name, OtherLine, PeerNetsSeen, Ping, Print, Rekey, RekeyAuto, RekeyFail, RekeyStage,
-                                            Slot, SlotId, SlotRoute, Unbuilt, Value, Version)
+                                            Slot, SlotId, SlotRoute, Unbuilt, Value, Version, WRITE)
 from awgbot.agent.slots.model._join import (Bot, BotChoice, BotPut, Candidate, Issued, Join, JoinClosed,
                                             JoinHost, JoinVerdict, OldUplink, RekeyStarted, Removed, Revert)
 from awgbot.agent.slots.model._lan import (Keep, Lan, LanIssue, LanIssueKind, LanPut, LanRefused, OwnLists,
@@ -38,5 +38,5 @@ __all__ = ["BOT", "BOT_TOKENS", "Bot", "BotBad", "BotChoice", "BotIdent", "BotPu
            "OldUplink", "OtherLine", "OwnLists", "OwnRejected", "Peer", "PeerNets", "PeerNetsSeen", "Peers", "PeersOff",
            "Ping", "Print", "REKEY_ACTIVE", "RELEASE", "Rekey", "RekeyAuto", "RekeyFail", "RekeyStage", "RekeyStarted",
            "Removed", "Revert", "SETTINGS", "SLOTS_MAX", "SMB", "SMB_TUNNEL", "SWITCH", "Slot", "SlotId", "SlotRoute",
-           "Smb", "SmbBlock", "SmbTunnel", "Space", "SpaceProblem", "Twin", "Unbuilt", "Value", "Version",
+           "Smb", "SmbBlock", "SmbTunnel", "Space", "SpaceProblem", "Twin", "Unbuilt", "Value", "Version", "WRITE",
            "annotations"]
