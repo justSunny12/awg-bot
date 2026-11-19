@@ -14,7 +14,7 @@ from typing import Annotated, Final, Literal
 
 from awgbot.agent.reserve.record.model import DnsConf
 from awgbot.agent.reserve.take.model import CodeSecret, SharesSecret
-from awgbot.core.zone.model import ADDRS, EXTRAS, MEM_MB_MAX, STORE_MB_MAX, Clone
+from awgbot.core.zone.model import ADDRS, EXTRAS, MEM_MB_MAX, STORE_MB_MAX, Clone, ZoneNets
 from awgbot.proto.types import Addr4, Hidden, IfAddr4, Max, Min, Moment, Net4, Port
 
 K_WAIT_S: Final = 120                    # конверт ключа от основы после публикации разового ключа (`key_timeout`)
@@ -33,7 +33,8 @@ class OpenData:
     (`shares`), аварийный код с точкой и ящиком (`code`), ожидание конверта ключа от основы (`await_k`; переезд
     кнопкой), ключ пакета открытым (`k`; только ручной запуск `awg-bot reserve open` с ключом). `kind` — вид
     переезда: `code` — граница `cut` (момент старта процесса по часам этого хоста) ложится в строку эпохи гостя.
-    `oid` — номер открытия (`open_step` несёт его); `pkg_gen` — поколение пакета, которое агент видел; `target` —
+    `oid` — номер открытия (`open_step` несёт его); `pkg_gen` — поколение пакета, которое агент видел; `nets` —
+    подсети и таблица зоны (их называет агент из своих настроек: процесс передаёт их службе хоста как есть); `target` —
     адрес этого сервера для записи DNS; `dns` — настройка провайдера (путь с ключом основы: конверта DNS нет);
     `set_record` — менять ли запись (кнопкой и по согласию основы её меняет основа); `ttl` — TTL записи основы (путь
     с ключом основы); `webhook_port`, `self_host` — порт вебхука и собственный адрес резерва; `tg_pool` — пул адресов
@@ -42,6 +43,7 @@ class OpenData:
     oid: Annotated[str, Min(16), Max(16)]
     kind: OpenKind
     pkg_gen: Annotated[int, Min(0)]
+    nets: ZoneNets
     shares: SharesSecret | None = None
     code: CodeSecret | None = None
     await_k: bool = False

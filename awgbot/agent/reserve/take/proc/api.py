@@ -40,10 +40,22 @@ record_changed}` и код выхода 1.
 Зовут: служба хоста (юнит процесса открытия; главная функция — `Proc.run`), терминал (`awg-bot reserve open
 --direct`).
 
-Сборка (вход программы): `Proc(intake, steps, host, dns, boxes, seal, opener, clock)` — `intake: Intake`, `steps:
-Steps`, `host: ProcHost`, `dns: ProcDns`, `boxes: pair.keys.api.Boxes`, `seal: package.api.Seal`, `opener:
-journal.store.api.Opener`, `clock: kernel.clock.Clock` (момент старта — граница `cut`; сроки ожидания — монотонные
-часы процесса).
+Сборка (`build.py` подпакета; её зовёт вход программы): `build(intake, steps, host, dns, boxes, seal, opener, clock,
+*, mono, sleep, paths) -> Proc` — `intake: Intake`, `steps: Steps`, `host: ProcHost`, `dns: ProcDns`, `boxes:
+pair.keys.api.Boxes` (`pair.keys.build.boxes()`), `seal: package.api.Seal` (`package.build.seal()`), `opener:
+journal.store.api.Opener` (хранилище журнала, собранное над базой гостя: процесс открытия хранилища работает на
+ядре своей сборки), `clock: kernel.clock.Clock` (момент старта: процесс берёт его сам при старте, он же `Started.at`
+и граница `cut` — и когда агент не отвечает), `mono` — монотонные часы (сроки ожидания), `sleep(seconds)` — пауза
+между чтениями факта записи и повторами `open_step` (настоящего сна в теле нет), `paths: ProcPaths` — файлы, с
+которыми процесс работает сам: принятый пакет, каталог журнала второй стороны, каталог хранилища гостя, снимок
+`rep.bin` (по реестру владения; в тестах — под временным корнем). Подсети зоны для `store_mount` и `take` —
+поле входа `OpenData.nets` (их называет агент; при ручном запуске — из настроек). Формы частей пакета — договор
+`package` (`package.model`, сборка частей — `package/make.py`); номер администратора читается из базы гостя
+модулем `identity` (сборка над этой базой), привязки Telegram у администратора нет — `fail{no_admin}`.
+Коды отказов шагов: `store_mount` — `store`; `take` — `zone`; `webhook_cert` — `zone`; `guest_put(tg_take)` после
+смены записи — `zone` с `record_changed`; пустая настройка DNS на аварийном пути — `dns_manual`; `pre_m` — истина у
+любого отказа раньше, чем `M` получен (в том числе `pkg_missing`), и не называется на путях без `M` (кнопка, данный
+`K`). `Steps.step` при молчащем агенте не бросает: повтор с паузой и бюджетом — внутри исполнения `Steps`.
 """
 from __future__ import annotations
 
