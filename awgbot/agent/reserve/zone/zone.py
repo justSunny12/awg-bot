@@ -188,6 +188,9 @@ class ZoneBody:
     def sides(self) -> tuple[ZoneSide, ...]:
         return self._links.sides()
 
+    def side_psk(self, slot: int) -> str | None:
+        return self._links.psk(slot)
+
     def link_rx(self, slot: int) -> int | None:
         return self._links.rx(slot)
 

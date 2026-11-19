@@ -151,6 +151,10 @@ class Links:
         host, chan = self._configs.own_host(), int(self._channel_port())
         return tuple(self._side_word(slot, side, host, chan) for slot, side in sorted(rec.links.items()))
 
+    def psk(self, slot: int) -> str | None:
+        side = self._store.get().links.get(int(slot))
+        return side.psk if side is not None and side.psk else None
+
     def present(self) -> tuple[int, ...]:
         """Слоты, у которых есть сторона; запись не по форме — пусто (строка журнала)."""
         try:

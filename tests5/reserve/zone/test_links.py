@@ -168,6 +168,19 @@ def test_sides_survive_a_restart(rig):
     assert set(rig.zone.sides()) == set(first), "стороны линков потеряны с перезапуском"
 
 
+def test_the_side_psk_is_the_gateway_psk_and_none_without_a_side(rig):
+    """Ключ гостевого канала считается от PSK стороны: зона отдаёт его по слоту, без стороны — `None`; PSK нового
+    слова шлюза заменяет прежний, перезапуск его не теряет."""
+    a, b = ask(1), ask(1)
+    rig.zone.links_put([a])
+    assert rig.zone.side_psk(1) == a.psk and rig.zone.side_psk(2) is None
+    rig.zone.links_put([b])
+    rig.rebuild()
+    assert rig.zone.side_psk(1) == b.psk
+    rig.zone.links_put([])
+    assert rig.zone.side_psk(1) is None
+
+
 def test_no_asks_no_sides(rig):
     assert rig.zone.sides() == ()
     assert rig.zone.links_put([]) == ()
