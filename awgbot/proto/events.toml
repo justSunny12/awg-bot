@@ -1460,6 +1460,21 @@ agent_down = "bool?"                    # прежняя версия подня
 [evt_softwareUpdate_rolled_back.sample]
 prev = "5.0.0"
 
+# копия сервера пришла через шлюз (её прислали в чат бота шлюза), собрана, осмотрена и отложена на час: вопрос
+# администратору сервера — восстановить ли из неё. Выпускает исполнение `slots.Rider` семейства `restore` после
+# удачного осмотра; план и действия — по отпечатку (`backups.inspect` уже сделан, `restore(fp)` / `restore_drop(fp)`)
+[evt_backup_copy_relayed]
+owner = "agent.backups"
+audience = ["admin"]
+ttl = "1h"
+dedup = "{fp}"                          # одна отложенная копия — один вопрос
+actions = ["do:restore", "do:restore_drop"]
+[evt_backup_copy_relayed.fields]
+slot = "slot"                           # шлюз, через который пришла копия
+fp = "str"                              # отпечаток отложенной копии
+[evt_backup_copy_relayed.sample]
+fp = "0123456789ab"
+
 # выпуск — такт
 # копии (месячная, по изменению); файлы бот берёт чтением `backups.open(name)`; доставку закрывает действие
 [evt_backup_done]
