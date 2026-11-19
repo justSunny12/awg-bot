@@ -1,0 +1,345 @@
+"""Такт монитора: порядок шагов модулей шлюза, одна транзакция, сбой соседа, чтения `state`/`hardware`, `refresh`.
+
+Цена ошибки: SSH-доступ, собранный до того, как он пошёл за портом, — проверка «sshd не на порту» висит красной до
+следующего такта; лечение обвязки внутри транзакции — запись базы держится, пока юнит перезапускается (минуты);
+документ и копия настроек до записи фактов такта — серверу уходит вчерашнее; полтакта в базе после сбоя — счётчики
+серий без событий, которые они решили; один молчащий сосед — у администратора пропадает вся панель здоровья.
+"""
+from __future__ import annotations
+
+import pytest
+
+from awgbot.agent.gw.host.model import Healed, Stale
+from awgbot.agent.gw.mon.model import Health, Hardware, Note
+
+from ._make import MODULE_TAG, PERIOD_MIN, chk, codes, in_tx, mon_stand, refusal, tick, warm
+
+OBSERVES = ("gw.lan.observe", "gw.svc.observe", "gw.own.observe", "gw.reserve.observe")
+
+
+# ── порядок ──────────────────────────────────────────────────────────────────
+
+def test_the_tick_probes_first_and_ssh_follows_the_port_before_the_checks_are_gathered(tmp_path):
+    st, scene = mon_stand(tmp_path)
+    tick(st, scene)
+    ops = scene.ops()
+    assert ops[0] == "gw.host.probe", f"такт начался не с обхода обвязки: {ops[:3]}"
+    assert ops.count("gw.host.probe") == 1, "обвязку обошли в такте дважды"
+    follow = ops.index("gw.sshaccess.follow")
+    for name in OBSERVES:
+        assert name in ops, f"такт не собрал {name}"
+        assert follow < ops.index(name), f"SSH-доступ пошёл за портом после {name}"
+
+
+def test_ssh_and_transit_get_the_table_and_the_probe_of_this_tick(tmp_path):
+    """Таблица одна на такт: второго чтения `awg_gw_guard` у соседей нет."""
+    st, scene = mon_stand(tmp_path)
+    tick(st, scene)
+    (probe,) = [a for a in scene.args_of("gw.lan", "observe")]
+    assert scene.args_of("gw.sshaccess", "follow") == [{"table": scene.table}]
+    assert probe["probe"].table == scene.table and probe["probe"].checks == scene.checks
+    assert [a["probe"] for a in scene.args_of("gw.host", "observed")] == [probe["probe"]], \
+        "в базу записан не тот обход, что видели соседи"
+
+
+def test_the_table_not_read_goes_to_ssh_as_none(tmp_path):
+    st, scene = mon_stand(tmp_path)
+    scene.table = None
+    tick(st, scene)
+    assert scene.args_of("gw.sshaccess", "follow") == [{"table": None}]
+
+
+def test_facts_are_written_inside_the_tick_transaction_and_healing_runs_after_it(tmp_path):
+    st, scene = mon_stand(tmp_path)
+    where: dict[str, bool] = {}
+    for who, op in (("gw.host", "observed"), ("gw.host", "heal"), ("gw.cfg", "tick"), ("gw.keep", "tick")):
+        scene.listeners[(who, op)] = lambda _a, k=f"{who}.{op}": where.__setitem__(k, in_tx(st))
+    tick(st, scene)
+    assert where == {"gw.host.observed": True, "gw.host.heal": False, "gw.cfg.tick": False, "gw.keep.tick": False}, \
+        f"внутри транзакции такта: {where}"
+
+
+def test_after_the_transaction_heal_then_document_then_backup_of_settings(tmp_path):
+    st, scene = mon_stand(tmp_path)
+    tick(st, scene)
+    ops = scene.ops()
+    tail = [o for o in ops if o in ("gw.host.heal", "gw.cfg.tick", "gw.keep.tick")]
+    assert tail == ["gw.host.heal", "gw.cfg.tick", "gw.keep.tick"], f"хвост такта: {tail}"
+    heal = ops.index("gw.host.heal")
+    assert heal > ops.index("gw.host.observed") and all(heal > ops.index(n) for n in OBSERVES)
+
+
+def test_heal_gets_what_the_probe_saw_diverged(tmp_path):
+    st, scene = mon_stand(tmp_path)
+    scene.stale = Stale(tg_missing=("149.154.160.0/20",), client_masq=True)               # type: ignore[arg-type]
+    tick(st, scene)
+    assert scene.args_of("gw.host", "heal") == [{"stale": scene.stale}]
+
+
+def test_the_alarm_of_the_tick_is_already_committed_when_healing_starts(tmp_path):
+    """Событие такта уходит после коммита — лечение обвязки (минуты юнита) его не задерживает."""
+    st, scene = mon_stand(tmp_path)
+    scene.streak = 1
+    warm(st, scene)
+    scene.checks = (chk("chains", False, note=Note("missing", names=("gw_fwd",))),)
+    seen: list[list[str]] = []
+    scene.listeners[("gw.host", "heal")] = lambda _a: seen.append([k for k, _ in st.events.kinds()])
+    tick(st, scene)
+    assert seen == [["evt_gateway_plumbing_broken"]], f"к началу лечения выпущено: {seen}"
+
+
+def test_the_whole_tick_is_one_commit(tmp_path):
+    st, scene = mon_stand(tmp_path)
+    warm(st, scene)
+    before = st.kernel.commits
+    tick(st, scene)
+    assert st.kernel.commits - before == 1, "такт монитора — не одна транзакция"
+
+
+# ── одна транзакция: сбой посреди ────────────────────────────────────────────
+
+def test_a_failure_inside_the_tick_writes_nothing_and_the_next_tick_goes(tmp_path):
+    """Серия длиной три: сбойный такт не засчитан — тревога приходит на третьем удачном плохом такте."""
+    st, scene = mon_stand(tmp_path)
+    scene.streak = 3
+    warm(st, scene)
+    bad = (chk("chains", False),)
+    scene.checks = bad
+    tick(st, scene)                                               # 1
+    scene.gwhost.reset("observed").raises("observed", RuntimeError("DUMMY write failed"))
+    try:
+        tick(st, scene)                                           # сбой: не засчитан
+    except RuntimeError:
+        pass
+    assert st.events.kinds() == [], "событие пережило откат такта"
+    scene.gwhost.reset("observed").answer_with("observed", lambda probe: probe.link)
+    tick(st, scene)                                               # 2
+    assert st.events.kinds() == [], "откаченный такт засчитан в серию"
+    tick(st, scene)                                               # 3
+    assert [k for k, _ in st.events.kinds()] == ["evt_gateway_plumbing_broken"], "следующий такт не пошёл"
+
+
+# ── сбой соседа не роняет такт ───────────────────────────────────────────────
+
+OTHERS = {"gw.sshaccess": "ssh_port", "gw.lan": "transit", "gw.svc": "smb_own", "gw.own": "own_lists",
+          "gw.reserve": "rsv_link"}
+
+
+def _break(scene, who: str, how: str) -> None:
+    f, op = {"gw.sshaccess": (scene.sshaccess, "follow"), "gw.lan": (scene.lan, "observe"),
+             "gw.svc": (scene.svc, "observe"), "gw.own": (scene.own, "observe"),
+             "gw.reserve": (scene.reserve, "observe"), "health": (scene.health, "hardware")}[who]
+    f.reset(op)
+    if how == "host":
+        f.raises(op, refusal(op))
+    else:
+        f.refuse(op, "unavailable", {"via": "core", "op": op, "code": "failed", "why": "exit", "detail": "DUMMY"})
+
+
+@pytest.mark.parametrize("how", ["host", "api"])
+@pytest.mark.parametrize("who", ["gw.sshaccess", "gw.lan", "gw.svc", "gw.own", "gw.reserve", "health"])
+def test_one_silent_neighbour_does_not_drop_the_tick_nor_the_other_checks(tmp_path, who, how):
+    st, scene = mon_stand(tmp_path)
+    _break(scene, who, how)
+    tick(st, scene)
+    got = st.api.state()
+    assert isinstance(got, Health) and got.at == scene.clock.moment(), "такт не записан"
+    present = set(codes(got.checks))
+    for other, code in OTHERS.items():
+        if other != who:
+            assert code in present, f"сбой {who} унёс проверку {code}"
+    assert {"chains", "egress"} <= present, "сбой соседа унёс обвязку или выход наружу"
+    assert scene.ops()[-2:] == ["gw.cfg.tick", "gw.keep.tick"], "после сбоя соседа хвост такта не исполнен"
+
+
+def test_a_silent_neighbour_raises_no_alarm_of_its_series(tmp_path):
+    """Не прочитанный VPN-транзит — не замер: тревоги транзита нет, сколько бы тактов он ни молчал."""
+    st, scene = mon_stand(tmp_path)
+    scene.streak = 1
+    warm(st, scene)
+    _break(scene, "gw.lan", "host")
+    for _ in range(3):
+        tick(st, scene)
+    assert st.events.kinds() == []
+
+
+# ── чтения ───────────────────────────────────────────────────────────────────
+
+def test_state_after_a_tick_carries_the_checks_of_every_module_and_the_egress(tmp_path):
+    st, scene = mon_stand(tmp_path)
+    tick(st, scene)
+    scene.clear()
+    got = st.api.state()
+    assert got.fresh is True and got.at == scene.clock.moment()
+    assert {"guard", "chains", "ip_forward", "ssh_port", "transit", "smb_own", "own_lists", "rsv_link",
+            "egress"} <= set(codes(got.checks))
+    assert got.egress_ok is True and got.problems == 0
+    assert "gw.host.probe" not in scene.ops(), "чтение свежего такта пошло к хосту"
+
+
+def test_the_ip_forward_check_of_the_plumbing_is_shown_and_counted(tmp_path):
+    st, scene = mon_stand(tmp_path)
+    scene.checks = (chk("guard", True), chk("ip_forward", False, note=Note("off")))
+    tick(st, scene)
+    got = st.api.state()
+    fwd = [c for c in got.checks if c.code == "ip_forward"]
+    assert fwd and fwd[0].ok is False and fwd[0].note == Note("off"), "проверка пересылки ядра пропала с экрана"
+    assert got.problems == 1
+
+
+def test_state_older_than_two_ticks_is_taken_live_and_not_saved(tmp_path):
+    st, scene = mon_stand(tmp_path)
+    tick(st, scene)
+    at = scene.clock.moment()
+    scene.clock.shift(minutes=2 * PERIOD_MIN + 1)
+    scene.clear()
+    scene.checks = (chk("chains", False),)
+    live = st.api.state()
+    assert "gw.host.probe" in scene.ops(), "такт пропущен, а экран показал устаревшее"
+    assert live.fresh is True and "chains" in codes(live.checks) and live.problems >= 1
+    assert live.at != at
+
+
+def test_state_not_older_than_two_ticks_is_the_last_tick(tmp_path):
+    st, scene = mon_stand(tmp_path)
+    tick(st, scene)
+    at = scene.clock.moment()
+    scene.clock.shift(minutes=2 * PERIOD_MIN - 1)
+    scene.clear()
+    got = st.api.state()
+    assert got.at == at and "gw.host.probe" not in scene.ops()
+
+
+def test_live_state_is_not_saved_for_the_next_show(tmp_path):
+    st, scene = mon_stand(tmp_path)
+    tick(st, scene)
+    at = scene.clock.moment()
+    scene.checks = (chk("chains", False),)
+    live = st.api.state(live=True)
+    assert live.problems == 1 and live.fresh is True
+    again = st.api.state()
+    assert again.at == at and again.problems == 0, "живое чтение сохранилось вместо такта"
+
+
+def test_live_state_raises_no_alarm(tmp_path):
+    st, scene = mon_stand(tmp_path)
+    scene.streak = 1
+    warm(st, scene)
+    scene.checks = (chk("chains", False),)
+    for _ in range(3):
+        st.api.state(live=True)
+    assert st.events.kinds() == []
+
+
+def test_state_before_the_first_tick_is_taken_live(tmp_path):
+    st, scene = mon_stand(tmp_path)
+    got = st.api.state()
+    assert isinstance(got, Health) and "gw.host.probe" in scene.ops()
+
+
+def test_hardware_is_the_last_tick_with_power_bits_kernels_and_the_built_module(tmp_path):
+    st, scene = mon_stand(tmp_path)
+    scene.temp_mc, scene.throttled = 61_500, 0x1 | 0x40000          # недонапряжение сейчас; троттлинг с загрузки
+    scene.missing, scene.kernels_total, scene.smart = ("6.12.1-DUMMY",), 3, "fail"
+    tick(st, scene)
+    scene.clear()
+    hw = st.api.hardware()
+    assert isinstance(hw, Hardware)
+    assert (hw.temp_mc, hw.smart, hw.kernels_total, hw.kernels_missing) == (61_500, "fail", 3, ("6.12.1-DUMMY",))
+    assert hw.throttled_now == ("under_voltage",) and hw.throttled_ever == ("throttled",)
+    assert (hw.module.version, hw.module.srcversion, hw.module.tag) == (scene.awg.version, scene.awg.srcversion,
+                                                                         MODULE_TAG)
+    assert hw.at == scene.clock.moment()
+    assert "health.hardware" not in scene.ops(), "чтение железа пошло к хосту, а не к последнему такту"
+
+
+def test_hardware_values_not_read_are_none(tmp_path):
+    st, scene = mon_stand(tmp_path)
+    scene.temp_mc = scene.throttled = scene.smart = scene.kernels_total = None
+    tick(st, scene)
+    hw = st.api.hardware()
+    assert (hw.temp_mc, hw.smart, hw.kernels_total) == (None, None, None)
+    assert hw.throttled_now == () and hw.throttled_ever == () and hw.kernels_missing == ()
+
+
+# ── refresh ──────────────────────────────────────────────────────────────────
+
+def test_refresh_takes_everything_live_saves_it_and_raises_no_alarm(tmp_path):
+    st, scene = mon_stand(tmp_path)
+    scene.streak = 1
+    warm(st, scene)
+    scene.checks = (chk("chains", False),)
+    scene.missing = ("6.12.1-DUMMY",)
+    got = st.api.refresh()
+    assert isinstance(got, Health) and got.problems >= 1
+    assert {"gw.host.probe", "health.hardware"} <= set(scene.ops())
+    assert st.events.kinds() == [], "«Статус» выпустил тревогу"
+    scene.clear()
+    shown = st.api.state()
+    assert shown.at == got.at and shown.problems == got.problems, "итог «Статуса» не сохранён для следующих показов"
+    assert st.api.hardware().kernels_missing == ("6.12.1-DUMMY",)
+    assert "gw.host.probe" not in scene.ops()
+
+
+def test_refresh_does_not_move_the_series(tmp_path):
+    """Серия длиной три: два «Статуса» между плохими тактами в счёт не идут."""
+    st, scene = mon_stand(tmp_path)
+    scene.streak = 3
+    warm(st, scene)
+    scene.checks = (chk("chains", False),)
+    tick(st, scene)
+    st.api.refresh()
+    st.api.refresh()
+    tick(st, scene)
+    assert st.events.kinds() == [], "«Статус» засчитан в серию"
+    tick(st, scene)
+    assert [k for k, _ in st.events.kinds()] == ["evt_gateway_plumbing_broken"]
+
+
+def test_refresh_reads_the_module_and_the_kernels_anew(tmp_path):
+    st, scene = mon_stand(tmp_path)
+    tick(st, scene)
+    scene.missing = ("6.12.2-DUMMY",)
+    scene.clear()
+    st.api.refresh()
+    assert "health.hardware" in scene.ops() and "health.awg_module" in scene.ops()
+    assert st.api.hardware().kernels_missing == ("6.12.2-DUMMY",)
+
+
+def test_a_route_healed_by_the_tick_is_told_once(tmp_path):
+    st, scene = mon_stand(tmp_path)
+    warm(st, scene)
+    scene.healed = Healed(policy=("rule",))
+    tick(st, scene)
+    assert [(e.kind, e.fields) for e in st.events.of("evt_gateway_tg_route_healed")] == \
+        [("evt_gateway_tg_route_healed", {"rules": ["rule"]})]
+    scene.healed = Healed()
+    tick(st, scene)
+    assert len(st.events.of("evt_gateway_tg_route_healed")) == 1, "пустое лечение снова сказано"
+
+
+def test_reasserting_without_policy_parts_is_not_a_route_note(tmp_path):
+    st, scene = mon_stand(tmp_path)
+    warm(st, scene)
+    scene.healed = Healed(reasserted=("client_masq",))
+    tick(st, scene)
+    assert st.events.of("evt_gateway_tg_route_healed") == []
+
+
+def test_a_refused_heal_does_not_fail_the_tick(tmp_path):
+    st, scene = mon_stand(tmp_path)
+    scene.gwhost.reset("heal").refuse("heal", "busy", {"why": "applying"})
+    tick(st, scene)
+    assert scene.ops()[-2:] == ["gw.cfg.tick", "gw.keep.tick"], "отказ лечения сорвал документ и копию настроек"
+
+
+def test_the_settings_of_the_monitor_reach_the_backup_on_the_server_at_once(tmp_path):
+    """Правка порога монитора уходит в копию на сервере сразу, а не с ближайшим тактом (Г-6)."""
+    st, scene = mon_stand(tmp_path)
+    for key in ("app.gateway.monitor_minutes", "app.gateway.link_alert_loud", "app.gateway.temp_alert_c"):
+        react = st.built.setting_reacts.get(key)
+        assert react is not None, f"реакции на {key} нет"
+        scene.clear()
+        react()
+        assert scene.ops() == ["gw.keep.tick"], f"{key}: {scene.ops()}"
+
