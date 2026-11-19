@@ -45,15 +45,16 @@ def test_renew_action_gives_a_new_generation(paired, code):
 def test_new_k_action_gives_a_new_k_of_the_same_m(paired, why):
     before, k0 = paired.keys.info(), paired.keys.k()
     done = _done(paired.keys.execute(KeysNewK(why=why), "back:ep1:5:0"))
-    assert done.op == "new_k"
+    assert done.op == "new_k" and done.renewed is True, "новый K не назван сменой поколения"
     assert done.gens == paired.keys.info() and done.gens.m == before.m and done.gens.k > before.k
     assert paired.keys.k() != k0
 
 
 def test_foreign_without_my_go_makes_a_new_generation_and_keeps_the_code(paired):
-    """Пакет открывали без моего `K` («`go` я не отдавал») — новое поколение; не по коду — код прежний."""
+    """Пакет открывали без моего `K` («`go` я не отдавал»: `own_go = False`) — новое поколение; не по коду — код
+    прежний."""
     before, code0 = paired.keys.info(), paired.keys.code()
-    done = _done(paired.keys.execute(KeysForeign(own_go=True, by_code=False), "back:ep1:7:0"))
+    done = _done(paired.keys.execute(KeysForeign(own_go=False, by_code=False), "back:ep1:7:0"))
     assert done.op == "foreign" and done.renewed is True
     assert done.gens.m == before.m + 1 and done.gens.code == before.code
     assert paired.keys.code() == code0, "открытие по точкам сменило код"
@@ -61,36 +62,77 @@ def test_foreign_without_my_go_makes_a_new_generation_and_keeps_the_code(paired)
 
 def test_foreign_by_code_changes_the_code_too(paired):
     before, code0 = paired.keys.info(), paired.keys.code()
-    done = _done(paired.keys.execute(KeysForeign(own_go=True, by_code=True), "back:ep1:7:0"))
+    done = _done(paired.keys.execute(KeysForeign(own_go=False, by_code=True), "back:ep1:7:0"))
     assert done.renewed is True and done.gens.code == before.code + 1
     assert paired.keys.code() != code0, "переезд по коду, а код прежний"
 
 
 def test_foreign_with_the_exposure_mark_makes_a_new_generation_and_drops_the_mark(paired):
-    before = paired.keys.info()
+    """`go` отдавал я, но вторая сторона сказала, что знала мой `M` (отметка) — новое поколение всё равно."""
+    before, code0 = paired.keys.info(), paired.keys.code()
     paired.keys.mark("share", "foreign_open")
-    done = _done(paired.keys.execute(KeysForeign(own_go=False, by_code=False), "back:ep1:7:0"))
+    done = _done(paired.keys.execute(KeysForeign(own_go=True, by_code=False), "back:ep1:7:0"))
     assert done.renewed is True and done.gens.m == before.m + 1, "отметка Exposure не сменила поколение"
     assert paired.keys.marked() is None
+    assert done.gens.code == before.code and paired.keys.code() == code0, "отметка по точкам сменила код"
+
+
+def test_foreign_with_the_code_mark_changes_the_code_too(paired):
+    """Отметка «по коду»: вторая сторона знала прямую кода — с новым поколением и новый код, хотя `by_code` нет."""
+    before, code0 = paired.keys.info(), paired.keys.code()
+    paired.keys.mark("code", "foreign_open")
+    done = _done(paired.keys.execute(KeysForeign(own_go=True, by_code=False), "back:ep1:7:0"))
+    assert done.renewed is True and done.gens.code == before.code + 1 and paired.keys.code() != code0
+
+
+def test_foreign_by_code_alone_with_my_go_changes_nothing(paired):
+    """`by_code` — только о том, менять ли код вместе с поколением: пакет открывали моим `K` и отметки нет —
+    ничего."""
+    before, code0 = paired.keys.info(), paired.keys.code()
+    done = _done(paired.keys.execute(KeysForeign(own_go=True, by_code=True), "back:ep1:7:0"))
+    assert done.renewed is False and done.gens == before and paired.keys.code() == code0
 
 
 def test_foreign_with_neither_reason_changes_nothing(paired):
     """`go` отдавал я и отметки нет — прямая цела: ничего (`renewed = False`)."""
     before, m0, k0 = paired.keys.info(), paired.keys.m(), paired.keys.k()
-    done = _done(paired.keys.execute(KeysForeign(own_go=False, by_code=False), "back:ep1:7:0"))
+    done = _done(paired.keys.execute(KeysForeign(own_go=True, by_code=False), "back:ep1:7:0"))
     assert done.op == "foreign" and done.renewed is False
     assert done.gens == before and paired.keys.m() == m0 and paired.keys.k() == k0
 
 
 def test_exposed_action_answers_with_its_outcome(paired):
-    done = _done(paired.keys.execute(KeysExposed(by="share"), "in:ep2:4:0"))
-    assert done.op == "exposed" and done.gens == paired.keys.info()
+    done = _done(paired.keys.execute(KeysExposed(by="share", m_gen=4), "in:ep2:4:0"))
+    assert done.op == "exposed" and done.renewed is False and done.gens == paired.keys.info()
+
+
+@pytest.mark.parametrize("by", ["share", "code"])
+def test_exposed_action_marks_the_generation_it_carries(paired, by):
+    """Резерв: действие несёт поколение `M` основы из принятого пакета — оно и уходит основе частью `st.exposed`;
+    своих ключей действие не трогает."""
+    before = paired.keys.info()
+    paired.keys.execute(KeysExposed(by=by, m_gen=7), "in:ep2:4:0")
+    ex = paired.keys.exposed()
+    assert ex is not None and getattr(ex, by) == 7, f"st.exposed не называет поколение из действия: {ex}"
+    assert paired.keys.info() == before and paired.keys.marked() is None
+
+
+def test_exposed_action_without_a_package_marks_nothing(paired):
+    """Пакета основы нет (`m_gen = 0`) — называть нечего."""
+    paired.keys.execute(KeysExposed(by="code", m_gen=0), "in:ep2:4:0")
+    assert paired.keys.exposed() is None
+
+
+def test_exposed_action_for_a_newer_package_moves_the_mark(paired):
+    paired.keys.execute(KeysExposed(by="share", m_gen=3), "in:ep2:4:0")
+    paired.keys.execute(KeysExposed(by="share", m_gen=4), "in:ep3:4:0")
+    assert paired.keys.exposed().share == 4, "отметка осталась о прежнем пакете"
 
 
 # ── повтор того же ключа ─────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("op", [KeysRenew(why="renewed", code=True), KeysNewK(why="back"),
-                                KeysForeign(own_go=True, by_code=True)], ids=["renew", "new_k", "foreign"])
+                                KeysForeign(own_go=False, by_code=True)], ids=["renew", "new_k", "foreign"])
 def test_the_same_key_again_gives_the_same_outcome_and_no_second_generation(paired, op):
     first = paired.keys.execute(op, "out:ep9:2:0")
     gens, m1, k1, code1 = paired.keys.info(), paired.keys.m(), paired.keys.k(), paired.keys.code()
@@ -123,7 +165,7 @@ def test_outcomes_carry_no_secrets(paired):
     texts: list[str] = []
     secrets: list[str] = []
     for n, op in enumerate([KeysRenew(why="renewed", code=True), KeysNewK(why="back"),
-                            KeysForeign(own_go=True, by_code=True), KeysExposed(by="code")]):
+                            KeysForeign(own_go=False, by_code=True), KeysExposed(by="code", m_gen=1)]):
         texts.append(repr(paired.keys.execute(op, f"out:ep{n}:1:0")))
         secrets += paired.secrets()
     secrets = [s for s in secrets if len(s) >= 8]
@@ -132,19 +174,14 @@ def test_outcomes_carry_no_secrets(paired):
         assert not leaked, f"исход действия несёт секрет: {text}"
 
 
-def test_events_carry_no_secrets(paired):
-    """Что бы ключи ни выпустили (смена, путь домой) — ни ключа, ни кода в полях событий."""
-    secrets: list[str] = []
-    secrets += paired.secrets()
-    paired.keys.mark("code", "foreign_open")
-    paired.keys.execute(KeysForeign(own_go=True, by_code=True), "back:ep1:1:0")
-    secrets += paired.secrets()
-    paired.keys.code_renew("renewed")
-    secrets += paired.secrets()
-    secrets = [s for s in secrets if len(s) >= 8]
-    for e in paired.events.emitted:
-        text = repr(e.fields)
-        assert not [s for s in secrets if s in text], f"событие {e.kind} несёт секрет: {text}"
+def test_keys_emit_no_events_at_all():
+    """Ключи событий не выпускают: «код сменён» — у кворума по смене поколения прямой кода, «смени токен DNS» — у
+    перехода автомата по исходу `effect:keys` (там факт автоматической записи и транзакция перехода). Сборке
+    очередь событий не передаётся вовсе — двойного уведомления и события мимо транзакции перехода не бывает."""
+    import inspect
+    from awgbot.agent.reserve.pair.keys import build
+    params = inspect.signature(build.build).parameters
+    assert "events" not in params and "dns_auto" not in params, f"сборке ключей передают выпуск событий: {params}"
 
 
 def test_refusals_carry_no_secrets(paired):

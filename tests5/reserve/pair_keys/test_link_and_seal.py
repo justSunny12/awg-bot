@@ -55,6 +55,16 @@ def test_a_host_refusal_is_unknown_not_no_link(paired):
     assert e.value.fault == "link"
 
 
+def test_a_link_unknown_to_the_host_is_unknown_too(paired):
+    """Есть ли линк, решает строка пары (`store.link()`); служба хоста, не знающая этого линка (конфига нет), —
+    тоже «не узнать», а не «линка нет»: строка пары есть, значит, пара есть."""
+    paired.host.reset("keys").raises("keys", M.refusal(code="invalid", why="unknown"))
+    for read in (paired.keys.channel_key, paired.keys.link_print):
+        with pytest.raises(KeysError) as e:
+            read()
+        assert e.value.fault == "link", "неизвестный службе хоста линк прочитан как «линка нет»"
+
+
 # ── отпечаток ключей линка ───────────────────────────────────────────────────
 
 def test_the_link_print_is_short_stable_and_follows_the_link_keys(paired):

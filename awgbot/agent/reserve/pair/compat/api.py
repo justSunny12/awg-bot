@@ -6,8 +6,9 @@
 `side = me`, если старшая не своя: выпуск нужен этому серверу; иначе `peer`); у отдающей или принимающей стороны
 выключено «Готов быть резервом» — `not_ready{side}`; гостевой зоне принимающей не хватает — `zone{side, zone,
 need_mb, free_mb}`; у отдающей нет шлюза своей линии — `no_gateway`; принимающая младше отдающей по X.Y.Z —
-`older_reserve{version, other}`; поколения AmneziaWG разные — `awg_gen`; порт AWG пользователей занят на обеих —
-`port_clash{port}`; данные для переезда у принимающей устарели — `pkg_stale`. Иначе `Direction(ok=True)`.
+`older_reserve{version, other}` (`version` — выпуск принимающей, `other` — отдающей); поколения AmneziaWG разные —
+`awg_gen`; порт AWG пользователей занят на обеих — `port_clash{port}` (совпало несколько — меньший); данные для
+переезда у принимающей устарели — `pkg_stale`. Иначе `Direction(ok=True)`.
 
 Пара при разных линиях (5.x) ждёт, не рвётся: строка пары, роли и линк остаются, сессия закрыта словом
 `need_release`, `st`, журнал и пакет не ходят, оба направления — `release` с одной и той же `need` у обеих сторон
@@ -27,11 +28,13 @@ need_mb, free_mb}`; у отдающей нет шлюза своей линии 
 `zone_lack` по размеру базы второй стороны из её пакета), чтения экранов (`Pair.out`, `Pair.inn`,
 `Backing.inn`, `MainLine.why`), `ops` (`after_version` — `after`), сторож обновления (`after`, терминал).
 
-Сборка (`build.py` подпакета): `Compat(settings, zone, health, slots, configs, clock)` — `settings`
-(`reserve.ready`), `zone: zone.api.Zone` (`lack` — план и память), `health` (`memory`), `slots` (`list` — есть ли
-шлюз `Slot.usable`), `configs` (порты AWG пользователей; поколение AmneziaWG — из версии `awg` у службы хоста, не
-узнать — 0), `clock: kernel.clock.Clock` (кэш нехватки по монотонным часам сборки). Свой выпуск и линия —
-`proto.release.VERSION`, `LINE`.
+Сборка (`build.py` подпакета): `build(settings, zone, health, slots, configs, peers, migration, monotonic)` —
+`settings` (`reserve.ready`), `zone: zone.api.Zone` (`lack` — план зоны), `health: health.api.Api` (`memory` —
+доступная память, читается вместе с планом), `slots: slots.api.Api` (`list` — есть ли шлюз `Slot.usable`), `configs:
+configs.api.Api` (`server_name`), `peers: peers.api.Api` (`ifaces` — порты AWG пользователей: основного интерфейса и
+окна переезда профилей), `migration: migration.api.Api` (`generation().target` — поколение AmneziaWG поставки; не
+узнать — 0), `monotonic` — монотонные часы кэша нехватки зоны. Свой выпуск и линия — `proto.release.VERSION`,
+`LINE`.
 """
 from __future__ import annotations
 
@@ -66,9 +69,11 @@ class Compat(Protocol):
         одни или вторая сторона не назвала — `None`. Та же форма, что слово `need_release{need, line}`."""
 
     def zone_lack(self, db_bytes: Bytes | None) -> Shortage | None:
-        """Чего не хватает гостевой зоне этого сервера под базу второй стороны (`zone.lack`), не чаще
-        `ZONE_CACHE_S`; память — тем же чтением, что план. План не прочитан — `Shortage("plan")`; память не узнать —
-        памятью не отказывает («не узнать» — не «не хватает»); `db_bytes is None` — память не проверяется."""
+        """Чего не хватает гостевой зоне этого сервера под базу второй стороны: план зоны (`zone.lack(0)`) и
+        доступная память (`health.memory()`) читаются одним заходом не чаще `ZONE_CACHE_S`; память сравнивается с
+        нуждой гостя под `db_bytes` на каждый вызов (`memory{need_mb, free_mb}` — нужда под эту базу). План не
+        прочитан — `Shortage("plan")`; память не узнать — памятью не отказывает («не узнать» — не «не хватает»);
+        `db_bytes is None` — память не проверяется."""
 
     # ── что изменит смена выпуска ────────────────────────────────────────────
     def after(self, peer: Side | None, version: Version, line: Version) -> AfterVersion | None:

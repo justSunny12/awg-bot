@@ -19,8 +19,9 @@
 `peer_ip`), `move/traffic` (итог месяца — `month_put`), чтения экранов (`peer`, `months`), `reserve/serves.py`
 (`backups.Pair.link`), сторож обновления без агента `tools/rsvbusy` (есть ли пара — только чтением).
 
-Сборка (`build.py` подпакета): `PairStore(kernel)` — `kernel: kernel.db.Kernel` (соединение и транзакции; моменты
-записи пишет SQL с поясом хоста). Шагов старта и тактов нет.
+Сборка (`build.py` подпакета): `build(kernel)` — `kernel: kernel.db.Kernel` (соединение и транзакции; моменты
+записи пишет SQL с поясом хоста). Операторы создания обеих таблиц — `pair/store/schema.py` (`TABLES`, форма
+`kernel.schema.Table`; их собирает схема модуля резерва). Шагов старта и тактов нет.
 """
 from __future__ import annotations
 
@@ -78,7 +79,8 @@ class PairStore(Protocol):
         — своей)."""
 
     def months(self, limit: int = 12) -> tuple[MonthRow, ...]:
-        """Итоги по месяцам — новые первыми, внутри месяца по направлению; не больше `limit`."""
+        """Итоги по месяцам — новые первыми, внутри месяца по имени направления (`in` раньше `out`); не больше
+        `limit`."""
 
     def month(self, month: Month, dir: Dir) -> MonthRow | None:
         """Итог одного месяца и направления; нет — `None`."""

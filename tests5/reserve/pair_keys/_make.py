@@ -1,17 +1,13 @@
 """Подъём ключей пары (`reserve/pair/keys`) для тестов.
 
-Договор (`pair/keys/api.py`): сборка `Keys(state, host, store, events, clock, *, guest_k)` — `state` (шов состояния
-`st_reserve`, ключ `rsv_keys`), `host: pair.api.PairHost` (только ключи линка пары), `store: pair.store.api.PairStore`
-(линк пары), `events` (очередь событий ядра), `clock`, `guest_k` (у гостевого экземпляра — источник `K` из его
-хранилища, у сервера — `None`). Случайность — `secrets` (тесты сверяют свойства, а не значения).
+Договор (`pair/keys/api.py`): сборка `build(kernel, state, host, store, clock, *, guest_k)` — `kernel` (транзакции и
+снимки), `state` (шов состояния `st_reserve`, ключи `rsv_keys` и `rsv_code`), `host: pair.api.PairHost` (только
+`keys(iface)` — ключи линка пары, отказ службы хоста — `kernel.host.HostRefused`), `store:
+pair.store.api.PairStore` (линк пары — `link()`), `clock`, `guest_k` (у гостевого экземпляра — вызываемое без
+аргументов, отдающее `K` из его хранилища или `None`; у сервера — `None`). Чистые ящики — `build.boxes()`.
+Случайность — `secrets` (тесты сверяют свойства, а не значения).
 
-Догадки (договор их не называет; на стыке правится только этот файл):
-- функция сборки — `build.build(...)` подпакета с именами аргументов докстроки; `guest_k` — именованный;
-- `guest_k` гостевой сборки — вызываемое без аргументов, отдающее `bytes | None`;
-- чистые ящики `Boxes` — `build.boxes()` (без аргументов), иначе класс `build.Boxes()`;
-- метод `PairHost`, которым ключи читают секрет линка, — `keys(iface) -> core.link.model.PairSecret` (докстрока
-  `Keys` зовёт его `link.pair_keys`), отказ службы хоста — `kernel.host.HostRefused`;
-- линк пары подпакет узнаёт у `store.link()`.
+Ядро — над временной базой схемой ядра; `busy_ms` — срок ожидания чужого замка (тесту отказа замка — короткий).
 """
 from __future__ import annotations
 
@@ -21,11 +17,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
+from awgbot.agent.kernel import schema
 from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.kernel.host.errors import HostRefusal, HostRefused
 from awgbot.agent.kernel.state import State
 from awgbot.core.link.model import PairSecret
-from tests5.kit import EventLog, FakeClock, fake, kernel_db
+from tests5.kit import FakeClock, fake
 
 LINK = "awgp0"
 PSK = base64.b64encode(b"\xab" * 32).decode()          # заглушки ключей линка пары
@@ -45,7 +42,6 @@ def refusal(op: str = "link.pair_keys", code: str = "failed", why: str = "read")
 class Rig:
     kernel: Kernel
     clock: FakeClock
-    events: EventLog
     host: Any
     store: Any
     keys: Any
@@ -66,7 +62,7 @@ class Rig:
 
     def rebuilt(self) -> Any:
         """Процесс перезапущен: новые ключи той же сборкой над той же базой и теми же соседями."""
-        self.keys = build_keys(self.state, self.host, self.store, self.events, self.clock.clock, self.guest_k)
+        self.keys = build_keys(self.kernel, self.state, self.host, self.store, self.clock.clock, self.guest_k)
         return self.keys
 
     def init(self) -> Any:
@@ -102,35 +98,39 @@ def groups(code: str) -> list[str]:
     return [g for g in re.split(r"[^0-9A-Za-z]+", code) if g]
 
 
-def build_keys(state: State, host: Any, store: Any, events: Any, clock: Any, guest_k: Any = None) -> Any:
-    from awgbot.agent.reserve.pair.keys import build    # лениво: тела может ещё не быть
-    return build.build(state, host, store, events, clock, guest_k=guest_k)
+def build_keys(kernel: Kernel, state: State, host: Any, store: Any, clock: Any, guest_k: Any = None) -> Any:
+    from awgbot.agent.reserve.pair.keys import build
+    return build.build(kernel, state, host, store, clock, guest_k=guest_k)
 
 
 def boxes() -> Any:
     from awgbot.agent.reserve.pair.keys import build
-    made = getattr(build, "boxes", None)
-    if made is None:
-        made = getattr(build, "Boxes")
-    return made()
+    return build.boxes()
+
+
+def kernel_at(path: Path, busy_ms: int | None = None) -> Kernel:
+    """Ядро над свежей базой схемой ядра (как `tests5.kit.kernel_db`), со своим сроком ожидания замка."""
+    kernel = Kernel(path) if busy_ms is None else Kernel(path, busy_timeout_ms=busy_ms)
+    with kernel.tx(immediate=True):
+        schema.create(kernel.conn(), schema.collect(()))
+    kernel.rehook()
+    return kernel
 
 
 def make(tmp_path: Path, *, name: str = "keys.db", link: str | None = LINK,
-         guest_k: Callable[[], bytes | None] | None = None) -> Rig:
+         guest_k: Callable[[], bytes | None] | None = None, busy_ms: int | None = None) -> Rig:
     from awgbot.agent.reserve.pair.api import PairHost
     from awgbot.agent.reserve.pair.store.api import PairStore
-    kernel = kernel_db(tmp_path / name)
+    kernel = kernel_at(tmp_path / name, busy_ms)
     clock = FakeClock()
-    events = EventLog("reserve", kernel=kernel)
     state = State(kernel, "st_reserve", owner="reserve", strict=True, clock=clock.clock)
     host = fake(PairHost)
     host.answer("keys", PairSecret(psk=PSK, priv=PRIV))
     store = fake(PairStore)
     store.answer("link", link)
-    keys = build_keys(state, host, store, events, clock.clock, guest_k)
-    return Rig(kernel=kernel, clock=clock, events=events, host=host, store=store, keys=keys, state=state,
-               guest_k=guest_k)
+    keys = build_keys(kernel, state, host, store, clock.clock, guest_k)
+    return Rig(kernel=kernel, clock=clock, host=host, store=store, keys=keys, state=state, guest_k=guest_k)
 
 
-__all__ = ["LINK", "PRIV", "PSK", "PSK2", "Rig", "Rollback", "boxes", "build_keys", "groups", "make", "refusal",
-           "squeeze", "tampered"]
+__all__ = ["LINK", "PRIV", "PSK", "PSK2", "Rig", "Rollback", "boxes", "build_keys", "groups", "kernel_at", "make",
+           "refusal", "squeeze", "tampered"]

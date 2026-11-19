@@ -137,14 +137,28 @@ def test_every_reason_of_a_new_generation_drops_the_exposure_mark(paired, why):
     assert paired.keys.marked() is None, f"{why}: новое поколение не сняло отметку"
 
 
-def test_renew_with_code_clears_the_moment_the_code_was_shown(paired):
+@pytest.mark.parametrize("code", [False, True], ids=["same_code", "new_code"])
+def test_every_new_generation_clears_the_moment_the_code_was_shown(paired, code):
+    """Момент показа кода — о текущем поколении: новое поколение `M` (с новым кодом и без) его очищает."""
     at = paired.clock.moment()
     paired.keys.shown_put(at)
     assert paired.keys.shown() == at
-    paired.keys.renew("gateway_replaced", code=False)
-    assert paired.keys.shown() == at, "смена M без кода стёрла отметку показа"
-    paired.keys.renew("renewed", code=True)
-    assert paired.keys.shown() is None, "новый код считается показанным"
+    paired.keys.renew("gateway_replaced" if not code else "renewed", code=code)
+    assert paired.keys.shown() is None, "после нового поколения код всё ещё считается показанным"
+
+
+def test_a_new_generation_by_an_action_clears_the_moment_the_code_was_shown(paired):
+    from awgbot.agent.reserve.pair.keys.model import KeysForeign
+    paired.keys.shown_put(paired.clock.moment())
+    paired.keys.execute(KeysForeign(own_go=False, by_code=False), "back:ep1:1:0")
+    assert paired.keys.shown() is None
+
+
+def test_new_k_keeps_the_moment_the_code_was_shown(paired):
+    at = paired.clock.moment()
+    paired.keys.shown_put(at)
+    paired.keys.new_k("back")
+    assert paired.keys.shown() == at, "новый K без нового поколения M стёр отметку показа"
 
 
 def test_restored_server_gets_a_new_code_and_a_code_box(paired):
@@ -212,12 +226,14 @@ def test_shown_is_empty_until_put(paired):
     assert paired.keys.shown() == at
 
 
-def test_new_code_is_not_told_by_the_keys_themselves(paired):
-    """О новом коде администратору говорит кворум (по смене поколения прямой кода), не ключи: двойное уведомление
-    «код сменён» на одну смену."""
-    paired.keys.renew("renewed", code=True)
+def test_the_code_generation_tells_the_quorum_about_a_new_code(paired):
+    """О новом коде администратору говорит кворум — по смене поколения прямой кода в `info()`: оно растёт ровно с
+    каждой сменой кода и не растёт без неё."""
+    c0 = paired.keys.info().code
+    paired.keys.renew("gateway_removed", code=False)
+    assert paired.keys.info().code == c0, "поколение прямой кода выросло без смены кода"
     paired.keys.code_renew("renewed")
-    assert not paired.events.of("evt_reservePair_code_changed"), "ключи сами выпустили «код сменён»"
+    assert paired.keys.info().code == c0 + 1
 
 
 # ── доли ключа кворума ───────────────────────────────────────────────────────

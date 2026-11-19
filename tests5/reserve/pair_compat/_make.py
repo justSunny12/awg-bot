@@ -1,16 +1,10 @@
 """Подъём совместимости сторон пары (`reserve/pair/compat`) для тестов.
 
-Договор (`pair/compat/api.py`): сборка `Compat(settings, zone, health, slots, configs, clock)`. Свой выпуск и линия —
-`proto.release.VERSION`, `LINE`.
-
-Догадки (договор их не называет; на стыке правится только этот файл):
-- функция сборки — `build.build(...)` подпакета, аргументы по порядку докстроки;
-- `settings` — настройки модуля (`kernel.conf.Conf`; здесь `DictConf` над `reserve.model.SETTINGS`), готовность —
-  `reserve.ready`;
-- `zone` — `zone.api.Zone`, `health` — `health.api.Api`, `slots` — `slots.api.Api`, `configs` — `configs.api.Api`
-  (откуда порты AWG пользователей и поколение AmneziaWG, договор не говорит: `configs` таких операций не имеет, поэтому
-  тесты `mine()` порты и поколение не сверяют);
-- кэш нехватки зоны идёт по часам сборки (`clock`): срок `ZONE_CACHE_S` двигается `FakeClock.shift`.
+Договор (`pair/compat/api.py`): сборка `build(settings, zone, health, slots, configs, peers, migration, monotonic)` —
+`settings` (`kernel.conf.Conf`; здесь `DictConf` над `reserve.model.SETTINGS`, готовность — `reserve.ready`), `zone`
+— `zone.api.Zone`, `health`, `slots`, `configs`, `peers`, `migration` — их `api.Api`, `monotonic` — монотонные часы
+кэша нехватки зоны (здесь — `FakeClock.monotonic`: срок `ZONE_CACHE_S` двигается `FakeClock.shift`). Свой выпуск и
+линия — `proto.release.VERSION`, `LINE`.
 
 `direction`, `release`, `after` — без чтений: соседи в них не программируются (их вызов — провал теста).
 """
@@ -33,21 +27,43 @@ class Rig:
     health: Any
     slots: Any
     configs: Any
+    peers: Any
+    migration: Any
 
 
 def make(settings: dict[str, object] | None = None) -> Rig:
     from awgbot.agent.configs import api as configs_api
     from awgbot.agent.health import api as health_api
+    from awgbot.agent.migration import api as migration_api
+    from awgbot.agent.peers import api as peers_api
     from awgbot.agent.reserve import model as rmodel
-    from awgbot.agent.reserve.pair.compat import build    # лениво: тела может ещё не быть
+    from awgbot.agent.reserve.pair.compat import build
     from awgbot.agent.reserve.zone import api as zone_api
     from awgbot.agent.slots import api as slots_api
     conf = DictConf(rmodel.SETTINGS, settings or {})
     clock = FakeClock()
     zone, health = fake(zone_api.Zone), fake(health_api.Api)
     slots, configs = fake(slots_api.Api), fake(configs_api.Api)
-    compat = build.build(conf, zone, health, slots, configs, clock.clock)
-    return Rig(compat=compat, conf=conf, clock=clock, zone=zone, health=health, slots=slots, configs=configs)
+    peers, migration = fake(peers_api.Api), fake(migration_api.Api)
+    compat = build.build(conf, zone, health, slots, configs, peers, migration, clock.monotonic)
+    return Rig(compat=compat, conf=conf, clock=clock, zone=zone, health=health, slots=slots, configs=configs,
+               peers=peers, migration=migration)
+
+
+def own(rig: Rig, *, name: str = "Alpha", ifaces: list[Any] | None = None, gen: int = 2) -> Rig:
+    """Ответы соседей своей стороны: имя, интерфейсы с портами, поколение AmneziaWG поставки."""
+    from awgbot.agent.migration.model import Generation
+    rig.configs.answer("server_name", name)
+    rig.peers.answer("ifaces", ifaces if ifaces is not None else [iface("main", 51820)])
+    rig.migration.answer("generation", Generation(applied=gen, target=gen, pending=False))
+    return rig
+
+
+def iface(role: str, port: int | None, declared: int | None = None) -> Any:
+    from awgbot.agent.peers.model import Iface
+    main = role == "main"
+    return Iface(name="awg0" if main else "awg1", role=role,  # type: ignore[arg-type]
+                 subnet="198.51.100.0/25" if main else "198.51.100.128/25", port=port, declared=declared)
 
 
 # ── стороны ──────────────────────────────────────────────────────────────────
@@ -73,4 +89,4 @@ def xyz(version: str) -> tuple[int, int, int]:
     return parts[0], parts[1], parts[2]
 
 
-__all__ = ["Rig", "make", "side", "st", "xyz"]
+__all__ = ["Rig", "iface", "make", "own", "side", "st", "xyz"]

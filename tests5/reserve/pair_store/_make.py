@@ -1,18 +1,13 @@
 """Подъём строки пары и итогов трафика через второй сервер (`reserve/pair/store`) для тестов.
 
-Договор (`pair/store/api.py`): сборка `PairStore(kernel)` — `build.build(kernel)` подпакета. Сюда собрано то, чего
-договор не называет, а тестам нужно (на стыке правится одно место):
-
-- где лежат операторы создания `reserve_peer` и `reserve_traffic_monthly` — договор называет таблицы, но не файл
-  схемы: ищем `TABLES` (форма `kernel.schema.Table`) у схемы подпакета, затем у схемы модуля резерва;
-- имя функции сборки — `build` (общий бриф области: «`build.py` подпакета с функцией `build(...)`»).
+Договор (`pair/store/api.py`): сборка `build(kernel)` подпакета; операторы создания `reserve_peer` и
+`reserve_traffic_monthly` — `pair/store/schema.py` (`TABLES`, форма `kernel.schema.Table`).
 
 Ядро — над временной базой схемой ядра (`tests5.kit.kernel_db`); таблицы пары создаются отдельно (их нет в схеме ядра
 без модуля резерва). Откат «транзакции вызывающего» — исключением `Rollback` внутри `kernel.tx()`.
 """
 from __future__ import annotations
 
-import importlib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -22,28 +17,16 @@ from tests5.kit import kernel_db
 
 TABLE_NAMES = ("reserve_peer", "reserve_traffic_monthly")
 
-# догадка: где схема подпакета (первая найденная с нужными таблицами)
-SCHEMA_CANDIDATES = (
-    "awgbot.agent.reserve.pair.store.schema",
-    "awgbot.agent.reserve.store.schema",
-    "awgbot.agent.reserve.schema",
-)
-
 
 class Rollback(Exception):
     """Вызывающий передумал: транзакция откатывается."""
 
 
 def _tables() -> list[Any]:
-    for name in SCHEMA_CANDIDATES:
-        try:
-            mod = importlib.import_module(name)
-        except ModuleNotFoundError:
-            continue
-        found = [t for t in getattr(mod, "TABLES", ()) if getattr(t, "name", "") in TABLE_NAMES]
-        if found:
-            return found
-    raise AssertionError(f"операторы создания {TABLE_NAMES} не найдены ни в одном из {SCHEMA_CANDIDATES}")
+    from awgbot.agent.reserve.pair.store.schema import TABLES
+    found = [t for t in TABLES if t.name in TABLE_NAMES]
+    assert len(found) == len(TABLE_NAMES), f"в схеме подпакета не обе таблицы: {[t.name for t in TABLES]}"
+    return found
 
 
 def bare_kernel(tmp_path: Path, name: str = "pair.db") -> Kernel:
@@ -60,7 +43,7 @@ def with_tables(kernel: Kernel) -> Kernel:
 
 
 def store(kernel: Kernel) -> Any:
-    from awgbot.agent.reserve.pair.store import build   # лениво: тела может ещё не быть
+    from awgbot.agent.reserve.pair.store import build
     return build.build(kernel)
 
 

@@ -11,16 +11,19 @@ from __future__ import annotations
 import threading
 from typing import Callable, Final
 
-from awgbot.agent.kernel.clock import Clock
+from awgbot.agent.configs.api import Api as ConfigsApi
+from awgbot.agent.health.api import Api as HealthApi
 from awgbot.agent.kernel.conf import Conf
 from awgbot.agent.kernel.host import HostRefused
+from awgbot.agent.migration.api import Api as MigrationApi
+from awgbot.agent.peers.api import Api as PeersApi
 from awgbot.agent.reserve.model import READY, AfterVersion, PeerName, Version
 from awgbot.agent.reserve.pair.compat import rules
 from awgbot.agent.reserve.pair.compat.model import ZONE_CACHE_S, Side
-from awgbot.agent.reserve.pair.compat.needs import Configs, Health, Slots
 from awgbot.agent.reserve.res.model import Direction, Whose
 from awgbot.agent.reserve.zone.api import Zone
 from awgbot.agent.reserve.zone.model import Shortage
+from awgbot.agent.slots.api import Api as SlotsApi
 from awgbot.agent.wire.pair.st import St
 from awgbot.core.zone.model import guest_need_mb
 from awgbot.proto.release import LINE, VERSION
@@ -31,30 +34,43 @@ _PORTS_MAX: Final = 4
 
 
 class Compat:
-    def __init__(self, settings: Conf, zone: Zone, health: Health, slots: Slots, configs: Configs, clock: Clock,
-                 *, monotonic: Callable[[], float]) -> None:
+    def __init__(self, settings: Conf, zone: Zone, health: HealthApi, slots: SlotsApi, configs: ConfigsApi,
+                 peers: PeersApi, migration: MigrationApi, monotonic: Callable[[], float]) -> None:
         self._settings: Final = settings
         self._zone: Final = zone
         self._health: Final = health
         self._slots: Final = slots
         self._configs: Final = configs
-        self._clock: Final = clock
+        self._peers: Final = peers
+        self._migration: Final = migration
         self._mono: Final = monotonic
         self._lock: Final = threading.Lock()
         # (когда прочитано по монотонным часам, нехватка плана зоны, доступная память МБ)
         self._cache: tuple[float, Shortage | None, int | None] | None = None
 
     # ── стороны ──────────────────────────────────────────────────────────────
+    def _awg_gen(self) -> int:
+        """Поколение AmneziaWG, которое несёт поставка (по нему судит матрица); не узнать — 0."""
+        try:
+            return max(0, min(255, int(self._migration.generation().target)))
+        except HostRefused:
+            return 0
+
+    def _ports(self) -> tuple[Port, ...]:
+        """Порты AWG пользователей: основного интерфейса (из настройки установки и из конфига, если разошлись) и
+        интерфейса окна переезда профилей, пока он заведён; без повторов, не больше четырёх."""
+        got: list[Port] = []
+        for iface in self._peers.ifaces():
+            for p in ((iface.declared, iface.port) if iface.role == "main" else (iface.port,)):
+                if p is not None and int(p) and Port(int(p)) not in got:
+                    got.append(Port(int(p)))
+        return tuple(got[:_PORTS_MAX])
+
     def mine(self, db_bytes: Bytes | None = Bytes(0)) -> Side:
         ready = bool(self._settings.get(READY))
-        try:
-            gen = int(self._configs.awg_gen())
-        except HostRefused:
-            gen = 0
-        ports = tuple(Port(int(p)) for p in self._configs.client_ports() if int(p))[:_PORTS_MAX]
         return Side(me=True, name=PeerName(str(self._configs.server_name())), version=VERSION, line=LINE,
-                    ready=ready, gw=any(s.usable for s in self._slots.list()), gen=max(0, min(255, gen)),
-                    ports=ports, zone=self.zone_lack(db_bytes) if ready else None)
+                    ready=ready, gw=any(s.usable for s in self._slots.list()), gen=self._awg_gen(),
+                    ports=self._ports(), zone=self.zone_lack(db_bytes) if ready else None)
 
     def peer(self, st: St | None, version: Version, line: Version) -> Side:
         if st is None:

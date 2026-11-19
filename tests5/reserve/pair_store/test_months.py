@@ -57,7 +57,7 @@ def test_months_come_newest_first_and_both_directions_of_a_month_together(rig):
     rows = rig.store.months()
     assert [r.month for r in rows] == ["2026-01", "2026-01", "2025-12", "2025-12", "2025-11"], \
         f"месяцы не от новых к старым: {[(r.month, r.dir) for r in rows]}"
-    assert {r.dir for r in rows[:2]} == {"in", "out"} and {r.dir for r in rows[2:4]} == {"in", "out"}
+    assert [r.dir for r in rows[:4]] == ["in", "out", "in", "out"], "внутри месяца направления не по имени"
 
 
 @pytest.mark.parametrize("limit, want", [(12, 12), (3, 3), (20, 14)])

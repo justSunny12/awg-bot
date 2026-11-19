@@ -1,11 +1,16 @@
-"""record.py — запись ключа состояния `rsv_keys`: форма и строгий разбор.
+"""record.py — записи ключей пары в состоянии: форма и строгий разбор двух ключей.
 
-Одна строка JSON на сервер. Свои ключи переезда (`m`, `k`, прямая кода `mc`/`ma`, ящик кода `cbox`) и их
-поколения; момент показа кода; отметка `Exposure` основы; на стороне резерва — какие поколения ключа второй
-стороны мне известны мимо её `K` (`seen`); исходы последних действий автоматов по ключу идемпотентности (`done`).
-Ключ `rsv_keys` — единственный литерал имени здесь.
+`rsv_keys` (в копию идёт): свои ключи переезда `m`, `k`, их поколения и поколение прямой кода `c_gen`; отметка
+`Exposure` основы; на стороне резерва — какие поколения ключа второй стороны мне известны мимо её `K` (`seen`);
+исходы последних действий автоматов по ключу идемпотентности (`done`).
 
-Прежних форм нет: незнакомое поле или значение не того вида — отказ `KeysError("store")`, а не «как раньше».
+`rsv_code` (в копию не идёт): прямая аварийного кода `mc`/`ma`, ящик кода `cbox` вокруг текущего `M` и момент показа
+кода. Восстановленный из копии сервер получает ключи без этой записи — ящика кода нет, и кворум заводит новое
+поколение с новым кодом: код, выданный до копии, восстановленному серверу не нужен и не действует. Поколение прямой
+кода живёт в `rsv_keys`: после восстановления номера идут дальше, а не заново.
+
+Литералы имён обоих ключей — только здесь. Прежних форм нет: незнакомое поле или значение не того вида — отказ
+`KeysError("store")`, а не «как раньше».
 """
 from __future__ import annotations
 
@@ -18,17 +23,20 @@ from awgbot.agent.reserve.pair.keys.model import (ExposedBy, Exposure, Gen, GenW
 from awgbot.proto.types import Moment
 
 KEY: Final = "rsv_keys"
+CODE_KEY: Final = "rsv_code"
 DONE_KEEP: Final = 32                        # исходов действий по ключу идемпотентности — последние столько
 
 _BYS: Final = ("share", "code")
 _WHYS: Final = ("pairing", "renewed", "gateway_removed", "gateway_replaced", "foreign_open", "restored")
 _OPS: Final = ("renew", "new_k", "foreign", "exposed")
-_FIELDS: Final = frozenset({"m", "m_gen", "k", "k_gen", "c_gen", "mc", "ma", "cbox", "shown", "exp", "seen", "done"})
+_FIELDS: Final = frozenset({"m", "m_gen", "k", "k_gen", "c_gen", "exp", "seen", "done"})
+_CODE_FIELDS: Final = frozenset({"mc", "ma", "cbox", "shown"})
 
 
 @dataclass(frozen=True)
 class Rec:
-    """Разобранная запись. Ключей нет — `m` пусто (поколения 0)."""
+    """Обе записи, разобранные вместе. Ключей нет — `m` пусто (поколения 0); записи кода нет — `mc`, `ma`, `cbox`
+    пусты, `shown` — `None`."""
     m: bytes = b""
     m_gen: Gen = 0
     k: bytes = b""
@@ -46,6 +54,11 @@ class Rec:
     @property
     def has(self) -> bool:
         return len(self.m) == M_LEN and len(self.k) == K_LEN
+
+    @property
+    def has_code(self) -> bool:
+        """Есть ли что писать в `rsv_code`: прямая, ящик или момент показа."""
+        return bool(self.mc or self.ma or self.cbox or self.shown is not None)
 
     def outcome(self, key: str) -> KeysDone | None:
         for k, done in self.done:
@@ -91,6 +104,14 @@ def _obj(v: object, keys: frozenset[str]) -> dict[str, object]:
     return cast(dict[str, object], v)
 
 
+def _json(raw: str, keys: frozenset[str]) -> dict[str, object]:
+    try:
+        d = json.loads(raw)
+    except ValueError:
+        raise _bad() from None
+    return _obj(d, keys)
+
+
 def _gens(v: object) -> Gens:
     d = _obj(v, frozenset({"m", "k", "mf", "code"}))
     return Gens(m=_int(d.get("m", 0)), k=_int(d.get("k", 0)), mf=_str(d.get("mf", "")), code=_int(d.get("code", 0)))
@@ -118,29 +139,29 @@ def _exp(v: object) -> Exposure | None:
                     at=Moment(_str(d.get("at"))))
 
 
-def load(raw: str | None) -> Rec:
-    """Запись из строки состояния; нет — пустая."""
-    if raw is None or raw == "":
-        return Rec()
-    try:
-        d = json.loads(raw)
-    except ValueError:
-        raise _bad() from None
-    d = _obj(d, _FIELDS)
-    seen = _obj(d.get("seen", {}), frozenset(_BYS))
-    shown = d.get("shown")
-    done = d.get("done", [])
-    if not isinstance(done, list):
-        raise _bad()
-    return Rec(m=_hex(d.get("m", ""), M_LEN), m_gen=_int(d.get("m_gen", 0)), k=_hex(d.get("k", ""), K_LEN),
-               k_gen=_int(d.get("k_gen", 0)), c_gen=_int(d.get("c_gen", 0)), mc=_hex(d.get("mc", ""), M_LEN),
-               ma=_hex(d.get("ma", ""), M_LEN), cbox=_hex(d.get("cbox", ""), None),
-               shown=None if shown is None else Moment(_str(shown)), exp=_exp(d.get("exp")),
-               seen_share=_int(seen.get("share", 0)), seen_code=_int(seen.get("code", 0)),
-               done=tuple(_done(x) for x in done))
+def load(raw: str | None, raw_code: str | None) -> Rec:
+    """Записи из строк состояния (`rsv_keys`, `rsv_code`); нет — пустые поля."""
+    rec = Rec()
+    if raw is not None and raw != "":
+        d = _json(raw, _FIELDS)
+        seen = _obj(d.get("seen", {}), frozenset(_BYS))
+        done = d.get("done", [])
+        if not isinstance(done, list):
+            raise _bad()
+        rec = Rec(m=_hex(d.get("m", ""), M_LEN), m_gen=_int(d.get("m_gen", 0)), k=_hex(d.get("k", ""), K_LEN),
+                  k_gen=_int(d.get("k_gen", 0)), c_gen=_int(d.get("c_gen", 0)), exp=_exp(d.get("exp")),
+                  seen_share=_int(seen.get("share", 0)), seen_code=_int(seen.get("code", 0)),
+                  done=tuple(_done(x) for x in done))
+    if raw_code is not None and raw_code != "":
+        c = _json(raw_code, _CODE_FIELDS)
+        shown = c.get("shown")
+        rec = replace(rec, mc=_hex(c.get("mc", ""), M_LEN), ma=_hex(c.get("ma", ""), M_LEN),
+                      cbox=_hex(c.get("cbox", ""), None), shown=None if shown is None else Moment(_str(shown)))
+    return rec
 
 
 def dump(rec: Rec) -> str:
+    """Строка `rsv_keys`."""
     exp = None if rec.exp is None else {"by": rec.exp.by, "why": rec.exp.why, "gen": int(rec.exp.gen),
                                         "at": str(rec.exp.at)}
     seen = {k: v for k, v in (("share", int(rec.seen_share)), ("code", int(rec.seen_code))) if v}
@@ -148,9 +169,14 @@ def dump(rec: Rec) -> str:
                    "gens": {"m": int(d.gens.m), "k": int(d.gens.k), "mf": str(d.gens.mf), "code": int(d.gens.code)}}]
             for key, d in rec.done]
     return json.dumps({"m": rec.m.hex(), "m_gen": int(rec.m_gen), "k": rec.k.hex(), "k_gen": int(rec.k_gen),
-                       "c_gen": int(rec.c_gen), "mc": rec.mc.hex(), "ma": rec.ma.hex(), "cbox": rec.cbox.hex(),
-                       "shown": rec.shown, "exp": exp, "seen": seen, "done": done},
+                       "c_gen": int(rec.c_gen), "exp": exp, "seen": seen, "done": done},
                       separators=(",", ":"), sort_keys=True)
 
 
-__all__ = ["DONE_KEEP", "KEY", "Rec", "dump", "load"]
+def dump_code(rec: Rec) -> str:
+    """Строка `rsv_code`."""
+    return json.dumps({"mc": rec.mc.hex(), "ma": rec.ma.hex(), "cbox": rec.cbox.hex(), "shown": rec.shown},
+                      separators=(",", ":"), sort_keys=True)
+
+
+__all__ = ["CODE_KEY", "DONE_KEEP", "KEY", "Rec", "dump", "dump_code", "load"]
