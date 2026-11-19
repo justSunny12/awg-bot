@@ -13,7 +13,8 @@
   `HOUR_MAX`, вторая проба не начинается, пока идёт первая; пропуски — кодами строкой журнала раз до следующей пробы.
 
 Выученный адрес живёт в памяти `LEARNED_S`: за это время сервер получает снимок с адресом пира линка и присылает
-документ с ним. До тех пор линк, поднятый из конфига заново, снова стоит на прежнем адресе — раз в `REASSERT_S`
+документ с ним. Снимок уходит сразу: подтверждение адреса пишет отметку момента (`progress.addr_learned_at`, сам адрес
+на диск не идёт), а коммит записи модуля будит такт снимка `gw.mon.push`. До тех пор линк, поднятый из конфига заново, снова стоит на прежнем адресе — раз в `REASSERT_S`
 выученный ставится в ядро снова, если линк опять молчит. На диск память не пишется: перезагрузку шлюза закрывает
 следующее `addr` первым словом сессии. Зонд держится на выученном адресе, только если ответил за срок пробы.
 """
@@ -138,12 +139,24 @@ class SrvAddr:
         seen = self._p.voters.server_seen()
         with self._lock:
             now = self._c.mono()
-            if self._probe is not None:
-                self._probe_step(self._probe, now)
+            if self._probe is None:
+                self._learned_step(now, seen)
                 return
-            self._learned_step(now, seen)
+            learned = self._probe_step(self._probe, now)
+        if learned:
+            self._mark_learned()                         # запись — после замка части: у транзакции свой замок
 
-    def _probe_step(self, p: _Probe, now: float) -> None:
+    def _mark_learned(self) -> None:
+        """Отметка момента выученного адреса — коммит модуля будит снимок серверу (поле `srv_ep`)."""
+        with self._c.store.tx():
+            if self._c.store.section() is None:
+                return
+            pr = self._c.store.progress()
+            pr.addr_learned_at = self._c.moment()
+            self._c.store.progress_put(pr)
+
+    def _probe_step(self, p: _Probe, now: float) -> bool:
+        """Итог пробы; ответ — подтверждён ли адрес сейчас."""
         peer = self._peer()
         if peer is not None and peer.handshake is not None:
             try:
@@ -154,13 +167,14 @@ class SrvAddr:
                 self._probe = None
                 self._learned = _Learned(p.ip, p.port, until=now + LEARNED_S, probe_due=p.at + rule.PROBE_S)
                 log.info("адрес %s подтверждён рукопожатием линка", p.ip)
-                return
+                return True
         if now - p.at < rule.PROBE_S:
-            return
+            return False
         self._probe = None
         back = p.before is not None and self._put(*p.before)
         log.warning("рукопожатия с %s за %d с нет — линк %s", p.ip, rule.PROBE_S,
                     f"возвращён на {p.before[0]}" if back and p.before else "на прежний адрес не возвращён")
+        return False
 
     def _learned_step(self, now: float, seen: bool) -> None:
         lr = self._learned

@@ -85,11 +85,13 @@ def test_the_probe_puts_the_address_to_the_kernel_with_the_old_port_and_touches_
 
 
 def test_the_probe_also_points_the_server_probe_of_the_quorum(rig, rsv):
+    """Зонд к серверу встаёт на подсказанный адрес ближайшим тактом голосующего (конфиг зонда — в памяти)."""
     rig.qput()
     ups = len(rig.host.calls_of("zone.quo_up"))
     _stale(rig)
     _hint(rig, rsv, M.NEW_IP)
     rig.tick(5)
+    rig.qtick()
     eps = [a["probe"].endpoint for a in rig.host.calls_of("zone.quo_up")[ups:]]
     assert any(ep.startswith(M.NEW_IP + ":") for ep in eps), f"зонд к серверу не смотрит на подсказанный адрес: {eps}"
 
@@ -103,6 +105,38 @@ def test_a_handshake_newer_than_the_start_keeps_the_address(rig, rsv):
     for _ in range(25):
         rig.tick(5)
     assert _puts(rig) == [M.NEW_IP], "рукопожатие на новом адресе — адрес остаётся"
+
+
+def test_a_confirmed_address_is_a_commit_of_the_module(rig, rsv):
+    """Выученный адрес — снимок серверу сразу: подтверждение пишет отметку (коммит модуля будит такт снимка), а сам
+    адрес на диск не идёт."""
+    commits: list = []
+    rig.st.kernel.on_commit(commits.append)
+    _stale(rig)
+    _hint(rig, rsv, M.NEW_IP)
+    rig.tick(5)
+    after = (rig.clock.now() + timedelta(seconds=10)).isoformat(timespec="seconds")
+    _stale(rig, peer_addr=M.NEW_IP, handshake=after)
+    commits.clear()
+    rig.tick(15)
+    assert any("gw.reserve" in c.owners for c in commits), "подтверждённый адрес — без коммита модуля"
+    rig.restart()
+    _stale(rig)                                  # линк поднят из конфига на прежний адрес и молчит
+    puts = len(_puts(rig))
+    for _ in range(30):
+        rig.tick(5)
+    assert _puts(rig)[puts:] == [], "выученный адрес пережил перезапуск — значит, лежит на диске"
+
+
+def test_a_probe_without_confirmation_commits_nothing(rig, rsv):
+    commits: list = []
+    rig.st.kernel.on_commit(commits.append)
+    _stale(rig)
+    _hint(rig, rsv, M.NEW_IP)
+    rig.tick(5)
+    commits.clear()
+    rig.tick(100)
+    assert not any("gw.reserve" in c.owners for c in commits), "проба без подтверждения закоммитила"
 
 
 def test_without_a_handshake_the_link_goes_back_after_the_probe_term(rig, rsv):

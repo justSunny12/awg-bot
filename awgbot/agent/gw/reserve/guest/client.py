@@ -36,6 +36,7 @@ OUT_POLL_S: Final = 0.5                          # между чтениями �
 SEND_S: Final = 20.0                             # запись строки в свой туннель
 OUTBOX_MAX: Final = 64
 KIND_MAX: Final = 32
+UNKNOWN_LOG_MAX: Final = 32                      # незнакомых видов в журнал за сессию — не больше
 
 Body = Mapping[str, object]
 
@@ -159,7 +160,7 @@ class Guest:
             body["nonce"] = envelope.nonce_b64(cn)
             if not self._write(conn, key, kind, body, first=True):
                 return False
-            first = conn.readline(envelope.MAX_LINE, envelope.FIRST_LINE_S)
+            first = self._first_line(conn, stop)
             if not first:
                 return False
             msg = envelope.unpack(key, first, last_seq=0, nonce=cn)
@@ -188,6 +189,18 @@ class Guest:
                 self._out.clear()
             conn.close()
 
+    @staticmethod
+    def _first_line(conn: Stream, stop: threading.Event) -> bytes | None:
+        """Первая строка резерва за `FIRST_LINE_S` — шагами `OUT_POLL_S`: остановка процесса не ждёт срока."""
+        left = float(envelope.FIRST_LINE_S)
+        while left > 0 and not stop.is_set():
+            step = min(OUT_POLL_S, left)
+            line = conn.readline(envelope.MAX_LINE, step)
+            if line is not None:
+                return line
+            left -= step
+        return None
+
     def _write(self, conn: Stream, key: bytes, kind: str, body: Mapping[str, envelope.Json], *,
                first: bool = False) -> bool:
         with self._lock:
@@ -215,7 +228,7 @@ class Guest:
         except WireError as e:
             if e.code == "unknown":
                 # слово выпуска новее той же линии: пропуск — разрыв рвал бы сессию на каждом подъёме
-                if kind not in self._unknown and len(self._unknown) < 64:
+                if kind not in self._unknown and len(self._unknown) < UNKNOWN_LOG_MAX:
                     self._unknown.add(kind)
                     log.info("гостевой канал: резерв прислал незнакомое «%s» — пропускаю", kind)
                 return
@@ -242,4 +255,4 @@ def _seq_of(msg: Mapping[str, envelope.Json]) -> int:
     return seq if isinstance(seq, int) and not isinstance(seq, bool) else 0
 
 
-__all__ = ["Guest", "IDLE_S", "OUT_POLL_S", "RECONNECT_S"]
+__all__ = ["Guest", "IDLE_S", "OUT_POLL_S", "RECONNECT_S", "UNKNOWN_LOG_MAX"]

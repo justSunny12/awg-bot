@@ -67,9 +67,13 @@ def test_a_live_uplink_keeps_the_direct_path(rig):
 
 
 def test_a_dead_reserve_link_gives_no_bypass(rig):
+    """Линк к резерву «свежий» — поднят и резерв на связи по живости: резерв, замолчавший до аплинка, обхода не даёт."""
     rig.put()
     rig.tick()
     rig.scene.alive = False
+    for _ in range(20):
+        rig.tick(5)
+    assert rig.api.link().seen == "down", "подготовка: резерв не отвечает"
     _dead_uplink(rig)
     _run(rig, 300)
     assert rig.api.tgvia().on is False, "обход через молчащий резерв — бот немой и так"
@@ -83,8 +87,13 @@ def test_two_good_uplink_probes_in_a_row_switch_the_bypass_off(rig):
     assert rig.api.tgvia().on is True
     rig.net.uplink_answers = [True, True]
     _run(rig, 300)
+    assert rig.api.tgvia().on is True, "ответы пробы при старом рукопожатии аплинка — аплинк ещё не жив"
+    rig.gw.reset("uplink").answer("uplink", M.uplink_fact(age=20))
+    rig.net.uplink_answers = [True, True]
+    _run(rig, 300)
     assert rig.api.tgvia().on is False
     assert _tg_calls(rig)[-1] is False and _via(rig) == [True, False]
+    assert rig.net.uplink_asked[0] == ("awgup", "10.8.0.1"), "проба — к резолверу подсети пользователей через аплинк"
 
 
 def test_a_missed_probe_between_two_good_ones_keeps_the_bypass(rig):
@@ -92,18 +101,25 @@ def test_a_missed_probe_between_two_good_ones_keeps_the_bypass(rig):
     rig.tick()
     _dead_uplink(rig)
     _run(rig, 60)
+    rig.gw.reset("uplink").answer("uplink", M.uplink_fact(age=20))
     rig.net.uplink_answers = [True, False, True]
     _run(rig, 200, step=5)
     assert rig.api.tgvia().on is True, "две удачные пробы — подряд, пропуск сбивает счёт"
 
 
-def test_the_section_removed_switches_the_bypass_off_at_once(rig):
+def test_the_section_removed_ends_the_bypass_episode_at_once(rig):
+    """Раздел снят — линк к резерву с его таблицей и меткой снят скриптом, эпизод обхода кончился: ждущая заметка о
+    нём снята, обхода больше нет (сигнала о пути при снятии раздела нет — как прежде)."""
     rig.put()
     rig.tick()
     _dead_uplink(rig)
     _run(rig, 60)
+    since = rig.api.tgvia().since
     rig.api.section_put(None)
-    assert _via(rig)[-1] is False, "раздел снят — путь бота обратно, сигналом"
+    assert rig.api.tgvia() is None
+    assert (f"gateway_tg_via:{since}", None) in rig.events.withdrawn, "заметка об обходе пережила снятие раздела"
+    rig.put()
+    assert rig.api.tgvia().on is False, "обход пережил снятие раздела"
 
 
 def test_the_uplink_endpoint_written_as_an_address_is_shown(rig):

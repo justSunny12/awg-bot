@@ -10,7 +10,8 @@ from __future__ import annotations
 import pytest
 
 from awgbot.agent.quorum.model import Timing
-from awgbot.agent.wire.quorum.words import QKINDS
+from awgbot.agent.wire.pair.guest import GwState
+from awgbot.agent.wire.quorum.words import QKINDS, QRel, QTake, QView
 
 from . import _make as M
 from ._vote import answer_last, see, unseen
@@ -46,7 +47,7 @@ def test_opened_and_closed_of_the_session_break_nothing(rig):
 # ── раздел quorum ────────────────────────────────────────────────────────────
 def test_the_quorum_section_raises_the_probe_and_the_vote_appears(rig):
     put = rig.qput()
-    assert put.changed is True and put.note == ""
+    assert put.changed is True and put.note == "up", "первый раздел — зонды подняты"
     ups = rig.host.calls_of("zone.quo_up")
     assert ups and all(a["env"].role == "gateway" for a in ups), "зонды — стороны шлюза"
     assert M.H_ADDR in {a["probe"].addr for a in ups}, "зонд к своему серверу поднят"
@@ -56,7 +57,15 @@ def test_the_quorum_section_raises_the_probe_and_the_vote_appears(rig):
 
 def test_the_same_quorum_section_changes_nothing(rig):
     rig.qput()
-    assert rig.qput().changed is False
+    put = rig.qput()
+    assert (put.changed, put.note) == (False, "")
+
+
+def test_without_the_reserve_section_the_gateway_has_no_node_and_no_vote(rig):
+    """Узел шлюза — линия раздела `quorum` и слот из раздела `reserve`: без него шлюз не голосует."""
+    rig.qput(pair=False)
+    rig.qtick()
+    assert rig.api.vote() is None
 
 
 def test_no_quorum_section_takes_the_probes_down_and_the_vote_away(rig):
@@ -114,59 +123,106 @@ def test_an_unsent_probe_is_not_the_silence_of_the_leader(rig):
 
 
 # ── эпоха ────────────────────────────────────────────────────────────────────
-def test_qtake_raises_the_epoch_and_qrel_rolls_it_back_to_the_fact(rig):
+# Слова кандидата о своём сервере идут от резерва гостевым каналом; от своего сервера `qask`, `qtake`, `qrel`,
+# `qneed` — о его клоне у резерва (сервер в отъезде — кандидат своего возврата), `qpause` — о самом сервере,
+# `qstate` — эпоха линии. Голос `vote()` — голосующего зонда к своему серверу, он появляется тактом голосующего.
+def _reserve(rig):
     rig.qput()
-    rig.word("qtake", e=M.E + 1)
-    assert rig.api.vote().epoch == M.E + 1
-    rig.word("qrel", e=M.E + 1)
+    rsv = rig.guest()
+    rsv.say(GwState(state="idle", move=0))
+    rsv.sync()
+    rig.qtick()
+    return rsv
+
+
+def _from_reserve(rsv, word) -> None:
+    rsv.say(word)
+    rsv.sync()
+
+
+def test_qtake_raises_the_epoch_and_qrel_rolls_it_back_to_the_fact(rig):
+    rsv = _reserve(rig)
+    _from_reserve(rsv, QTake(l="a", e=M.E))
+    assert rig.api.vote().epoch == M.E + 1, "qtake{e} — эпоха e + 1"
+    _from_reserve(rsv, QRel(l="a", e=M.E))
     assert rig.api.vote().epoch == M.E, "поднятая по qtake эпоха — назад к факту"
 
 
 def test_an_epoch_confirmed_by_the_responder_is_not_rolled_back(rig):
-    rig.qput()
+    rsv = _reserve(rig)
     rig.probes()
     see(rig, e=M.E + 2)
     assert rig.api.vote().epoch == M.E + 2, "подготовка: эпоха ответа принята фактом"
-    rig.word("qtake", e=M.E + 3)
-    rig.word("qrel", e=M.E + 3)
+    _from_reserve(rsv, QTake(l="a", e=M.E + 2))
+    _from_reserve(rsv, QRel(l="a", e=M.E + 2))
     assert rig.api.vote().epoch == M.E + 2, "откат ушёл ниже факта"
 
 
 def test_qstate_raises_the_known_epoch_as_a_fact(rig):
-    rig.qput()
+    rsv = _reserve(rig)
     rig.word("qstate", e=M.E + 4, holder="peer", r="holder")
-    rig.word("qrel", e=M.E + 4)
+    _from_reserve(rsv, QRel(l="a", e=M.E + 3))
     assert rig.api.vote().epoch == M.E + 4
 
 
-def test_a_far_epoch_from_a_word_is_not_taken(rig):
-    rig.qput()
-    rig.word("qtake", e=M.E + 1001)
-    assert rig.api.vote().epoch == M.E, "скачок дальше 1 000 — не принят"
-    rig.word("qtake", e=M.E + 5)
-    assert rig.api.vote().epoch == M.E + 5
+@pytest.mark.parametrize(("step", "taken"), [(1000, True), (1001, False)])
+def test_an_epoch_further_than_1000_ahead_is_not_taken(rig, step, taken):
+    """Эпоха из слова или ответа — не дальше известной на 1 000 (ровно 1 000 — ещё принимается)."""
+    rsv = _reserve(rig)
+    _from_reserve(rsv, QTake(l="a", e=M.E + step - 1))
+    assert rig.api.vote().epoch == (M.E + step if taken else M.E)
+    rig.word("qstate", e=M.E + step + 1000 + 1, holder="peer", r="holder")
+    assert rig.api.vote().epoch == (M.E + step if taken else M.E), "qstate дальше 1 000 — не принят"
 
 
 def test_the_rollback_survives_a_restart_between_qtake_and_qrel(rig):
-    rig.qput()
-    rig.word("qtake", e=M.E + 1)
+    rsv = _reserve(rig)
+    _from_reserve(rsv, QTake(l="a", e=M.E))
     rig.restart()
+    rig.qtick()
     assert rig.api.vote().epoch == M.E + 1
-    rig.word("qrel", e=M.E + 1)
+    rsv = rig.guest()
+    rsv.say(GwState(state="serving", move=1))
+    rsv.sync()
+    _from_reserve(rsv, QRel(l="a", e=M.E))
     assert rig.api.vote().epoch == M.E, "после перезапуска поднятая эпоха откатывается как прежде"
 
 
 def test_a_quorum_word_with_an_unknown_field_is_still_taken(rig):
-    """Слова `q*` терпимы к незнакомому полю: сервер более нового выпуска той же линии голоса не теряет."""
-    rig.qput()
-    rig.word("qtake", e=M.E + 2, future_field="x")
+    """Слова `q*` своего сервера терпимы к незнакомому полю: сервер более нового выпуска той же линии голоса не
+    теряет."""
+    _reserve(rig)
+    rig.word("qstate", e=M.E + 2, holder="peer", r="holder", future_field="x")
     assert rig.api.vote().epoch == M.E + 2
 
 
 def test_a_word_of_another_line_is_ignored(rig):
-    rig.qput()
-    rig.part().words()["qtake"]({"l": "b", "e": M.E + 3})
+    _reserve(rig)
+    rig.part().words()["qstate"]({"l": "b", "e": M.E + 3, "holder": "peer", "r": "holder"})
     assert rig.api.vote().epoch == M.E
+
+
+def test_qtake_of_the_own_server_is_about_its_clone(rig):
+    """Свой сервер в отъезде забирает своих: его `qtake` — голосующему клона (пробы к клону — под e + 1), голосующий
+    своего сервера эпоху не поднимает."""
+    rig.put(M.section(state="away", move=5))
+    rig.qput()
+    rig.probes()
+    rig.dgram(M.H_ADDR)
+    clone = rig.dgram(M.R_ADDR)
+    rig.word("qtake", e=M.E)
+    rig.qtick(16)
+    assert clone.probes(M.R_RESP)[-1].e == M.E + 1, "qtake своего сервера — не о клоне"
+    assert rig.dgram(M.H_ADDR).probes(M.H_RESP)[-1].e == M.E and rig.api.vote().epoch == M.E
+
+
+def test_qtake_of_the_reserve_is_about_the_own_server(rig):
+    rsv = _reserve(rig)
+    rig.probes()
+    server = rig.dgram(M.H_ADDR)
+    _from_reserve(rsv, QTake(l="a", e=M.E))
+    rig.qtick(16)
+    assert server.probes(M.H_RESP)[-1].e == M.E + 1, "qtake резерва — не о своём сервере"
 
 
 # ── qview своему серверу ─────────────────────────────────────────────────────
@@ -194,14 +250,23 @@ def test_a_new_epoch_in_the_reply_sends_no_qview(rig):
     assert len(_qviews(rig)) == sent, "смена эпохи ответа — не повод для qview"
 
 
-def test_qask_of_the_server_is_answered_with_the_view(rig):
+def test_qask_of_the_own_server_is_answered_with_the_view_of_its_clone(rig):
+    """`qask` своего сервера в отъезде — о клоне: ответ — взгляд на клон своему серверу (`target` — `r`), резерву —
+    ничего (резерв цель не различает)."""
+    rig.put(M.section(state="away", move=5))
+    rsv = rig.guest()
+    rsv.say(GwState(state="serving", move=5))
+    rsv.sync()
     rig.qput()
     rig.probes()
-    unseen(rig)
+    rig.dgram(M.R_ADDR)
+    for _ in range(12):
+        rig.qtick(5)
     before = len(_qviews(rig))
     rig.word("qask", g=M.G)
     views = _qviews(rig)[before:]
-    assert views and views[-1]["w"] == "uns" and "le" not in views[-1]
+    assert views and (views[-1]["w"], views[-1]["target"]) == ("uns", "r") and "le" not in views[-1]
+    assert not [w for w in rsv.sync() if isinstance(w, QView) and w.t == "r"], "взгляд на клон ушёл резерву"
 
 
 def test_qview_body_is_a_valid_quorum_word(rig):

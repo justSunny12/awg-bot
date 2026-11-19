@@ -10,6 +10,7 @@ import threading
 from typing import Callable, Final, Protocol, Sequence
 
 from awgbot.agent.gw.reserve.model import RECORD_CACHE_S
+from awgbot.common import dnsauth
 
 
 class Authority(Protocol):
@@ -18,6 +19,21 @@ class Authority(Protocol):
     def addrs(self, name: str) -> Sequence[str]:
         """Адреса A записи `name`. Не прочиталась — `OSError` (или `ValueError` — ответ не разобран)."""
         ...
+
+
+class AuthDns:
+    """`Authority` по умолчанию — общий помощник `common/dnsauth` (поход к серверам имён зоны со сроком
+    `dnsauth.BUDGET_S`); отказ кодом — `OSError` с кодом (для журнала)."""
+
+    def __init__(self, names: dnsauth.Names) -> None:
+        self._names: Final = names
+
+    def addrs(self, name: str) -> Sequence[str]:
+        got = self._names.authoritative(name)
+        if got is None:
+            fault = self._names.fault
+            raise OSError(f"dnsauth: {fault.code if fault is not None else 'silent'}")
+        return got[0]
 
 
 class Record:
@@ -45,4 +61,4 @@ class Record:
         return ok
 
 
-__all__ = ["Authority", "Record"]
+__all__ = ["AuthDns", "Authority", "Record"]

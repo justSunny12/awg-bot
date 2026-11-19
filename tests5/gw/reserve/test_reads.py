@@ -49,15 +49,19 @@ def test_without_the_pair_the_reserve_link_is_no_alarm(rig):
     assert bad == [], "пары нет — резервный линк не неисправен"
 
 
+INSTANT_GW_HOST = {"link", "uplink", "plumbing"}       # чтения gw.host по последнему такту — мгновенные
+
+
 def test_the_reads_do_not_touch_the_host(rig):
-    """Чтения мгновенные: ни службы хоста, ни соседей."""
+    """Чтения мгновенные: ни службы хоста, ни операций соседа со сроком скрипта (мгновенные чтения соседа — можно)."""
     rig.put()
     rig.qput()
     rig.tick()
     host, gw = len(rig.host.calls), len(rig.gw.calls)
     rig.api.link(), rig.api.vote(), rig.api.tgvia(), rig.api.prints(), rig.api.snapshot()
     assert len(rig.host.calls) == host, f"чтение позвало службу хоста: {rig.host.ops()[host:]}"
-    assert len(rig.gw.calls) == gw, f"чтение позвало gw.host: {rig.gw.ops()[gw:]}"
+    slow = [op for op in rig.gw.ops()[gw:] if op not in INSTANT_GW_HOST]
+    assert slow == [], f"чтение позвало операцию gw.host со сроком скрипта: {slow}"
 
 
 def test_the_link_read_names_both_servers_and_the_counters(rig):
@@ -77,12 +81,14 @@ def test_the_prints_are_the_wire_prints_of_the_standing_sections(rig):
 
 
 def test_a_new_peer_name_changes_the_print_as_the_server_counts_it(rig):
-    """Отпечаток раздела несёт имя второго сервера: иначе сервер слал бы документ с новым именем по кругу."""
+    """Отпечаток раздела несёт имя второго сервера: иначе сервер слал бы документ с новым именем по кругу. Смена
+    одного имени — не «сменилось» (уведомления «применено» о переименовании нет)."""
     rig.put()
     before = rig.api.prints()[0]
     new = M.section(peer_name="Gamma")
-    assert rig.put(new).changed is True
+    assert rig.put(new).changed is False
     assert rig.api.prints()[0] == prints.reserve_print(new) != before
+    assert rig.api.link().peer_name == "Gamma"
 
 
 def test_the_snapshot_is_built_from_local_state(rig):
@@ -102,6 +108,7 @@ def test_observe_reports_the_reserve_link_in_its_own_soft_group(rig):
     rig.tick()
     checks = [c for c in rig.api.observe() if c.code == "rsv_link"]
     assert len(checks) == 1 and checks[0].group == "rsv" and checks[0].ok is True
+    assert checks[0].note.names == (M.PEER,), "проверка резервного линка называет резерв, а не свой сервер"
 
 
 def test_observe_says_the_reserve_link_is_down_after_the_silence(rig):

@@ -32,7 +32,7 @@ def test_events_carry_no_secret(rig):
     rsv.say(GwState(state="serving", move=7, reason="dead", e=M.E))
     rsv.say(GwState(state="serving", move=8, reason="dead", e=M.E, why="blocked"))
     rsv.sync()
-    rig.net.record_answer = (M.RSV_IP,)
+    rig.auth.answer = (M.RSV_IP,)
     rig.tick()
     rig.gw.reset("uplink").answer("uplink", M.uplink_fact(age=900))
     for _ in range(6):

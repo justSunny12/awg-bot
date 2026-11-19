@@ -80,7 +80,7 @@ class Forward:
             return
         if not bound or pr.share_move == int(word.move):
             at = since or pr.share_given_at
-            fields: dict[str, object] = {"reserve": sec.name, "reason": why[:32]}
+            fields: dict[str, object] = {"reserve": sec.reserve_name(), "reason": why[:32]}
             if at:
                 fields["since"] = at
             self._c.events.emit(ev.evt_gateway_reserve_move_failed, "", fields)
@@ -170,7 +170,7 @@ class Forward:
         if move and pr.moved_told == move:
             return                                        # этот переезд уже объявлен
         pr.moved_told = move
-        fields: dict[str, object] = {"move": move, "reserve": sec.name}
+        fields: dict[str, object] = {"move": move, "reserve": sec.reserve_name()}
         if since:
             fields["since"] = since
         if sec.record:

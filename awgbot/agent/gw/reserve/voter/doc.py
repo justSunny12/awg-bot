@@ -22,7 +22,6 @@ from awgbot.agent.wire.gwchan import wgconf
 from awgbot.agent.wire.gwchan.doc import QuorumSection
 from awgbot.agent.wire.quorum.timing import TimingDigits
 from awgbot.agent.wire.quorum.words import DEFAULT_PORT
-from awgbot.common import mono
 from awgbot.core.iface.model import Opt
 from awgbot.core.zone.model import Probe
 from awgbot.proto.types import Addr4, IfName, Port, WgKey, WgPriv, sys_text
@@ -152,7 +151,8 @@ class Doc:
         want = self.ifaces()
         digest = json.dumps(sorted((k, v.conf) for k, v in want.items()))
         now = self._c.mono()
-        if not force and self._digest == digest and not mono.mono_due(self._apply_mono, now, APPLY_EVERY_S):
+        due = self._apply_mono is None or now - self._apply_mono >= APPLY_EVERY_S
+        if not force and self._digest == digest and not due:
             return want, ""
         self._digest, self._apply_mono = digest, now
         failed = ""

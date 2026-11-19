@@ -159,13 +159,14 @@ class Watch:
                        state=self._c.store.progress().reserve_state[:16], primary="")
 
     def check(self) -> tuple[Check, ...]:
-        """Проверка группы `rsv`: резервный линк на связи (имя — из раздела) либо молчит с момента."""
+        """Проверка группы `rsv`: резервный линк на связи (имя — второго сервера из раздела) либо молчит с момента."""
         sec = self._c.store.section()
         if sec is None:
             return ()
         seen, since = self.seen()
         down = seen in ("down", "absent")
-        names = (sec.name[:64],) if sec.name else ()
+        name = sec.reserve_name()
+        names = (name,) if name else ()
         note = Note("silent", names=names, since=since) if down else Note("online", names=names)
         return (Check("rsv_link", not down, group="rsv", note=note),)
 

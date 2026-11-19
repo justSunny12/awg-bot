@@ -8,6 +8,8 @@
 """
 from __future__ import annotations
 
+import logging
+
 from awgbot.agent.wire import envelope
 from awgbot.agent.wire.pair import guest
 from awgbot.agent.wire.quorum.words import QAsk, QNeed, QRel, QShare, QView
@@ -103,6 +105,17 @@ def test_an_unknown_kind_of_the_reserve_is_skipped_and_the_session_lives(rig):
     assert rsv.sync() == [], "после незнакомого слова сессия жива"
 
 
+def test_an_unknown_kind_goes_to_the_journal_once_per_session(rig, caplog):
+    """Незнакомый вид — строка журнала раз на вид за сессию, а не на каждое слово."""
+    caplog.set_level(logging.INFO, logger="awgbot.agent.gw.reserve")
+    rsv = _open(rig)
+    for kind in ("rfuture", "rfuture", "rnext"):
+        rsv.say_raw(kind, {"x": 1})
+    rsv.sync()
+    said = [r for r in caplog.records if "rfuture" in r.getMessage() or "rnext" in r.getMessage()]
+    assert len(said) == 2, [r.getMessage() for r in said]
+
+
 def test_a_known_word_with_a_broken_body_ends_the_session(rig):
     rsv = _open(rig)
     rsv.sync()
@@ -123,7 +136,7 @@ def test_a_word_signed_with_another_nonce_is_refused(rig):
     rsv = _open(rig)
     rsv.sync()
     rsv.say_signed(guest.GwState(state="serving", move=7, reason="dead", e=M.E), envelope.new_nonce())
-    rig.net.record_answer = (M.RSV_IP,)
+    rig.auth.answer = (M.RSV_IP,)
     closed = rsv.closed_by_gateway()
     rig.tick()
     assert closed and rig.api.link().open is False
@@ -151,8 +164,8 @@ def test_qask_while_not_seeing_is_answered_with_uns_at_once(rig):
     assert views and views[-1].w == "uns"
 
 
-def test_saying_uns_to_the_candidate_holds_later_probes_and_survives_a_restart(rig):
-    """Обязательство «нет»: сказав «не вижу» кандидату, голосующий шлёт `held`, а не `see`, — и после перезапуска."""
+def _pledged(rig):
+    """Голосующий сказал кандидату (резерву) «не вижу» — обязательство «нет» под этой эпохой."""
     rsv = _open(rig)
     rig.qput()
     rig.probes()
@@ -160,14 +173,41 @@ def test_saying_uns_to_the_candidate_holds_later_probes_and_survives_a_restart(r
     rsv.sync()
     rsv.say(QAsk(l="a", g=M.G))
     rsv.sync()
+    return rsv
+
+
+def _last_probe(rig) -> str:
+    return rig.dgram(M.H_ADDR).probes(M.H_RESP)[-1].w
+
+
+def test_saying_uns_to_the_candidate_holds_later_probes_and_survives_a_restart(rig):
+    """Обязательство «нет»: сказав «не вижу» кандидату, голосующий в пробах шлёт `held`, а не `see`, — и после
+    перезапуска (взгляд после перезапуска складывается заново, обязательство — с диска)."""
+    _pledged(rig)
     see(rig)
-    assert rig.api.vote().view == "held"
+    rig.qtick(16)
+    assert _last_probe(rig) == "held"
     rig.restart()
     rig.probes()
-    rig.dgram(M.H_ADDR)
+    see(rig)
     rig.qtick(16)
-    d = rig.dgram(M.H_ADDR)
-    assert d.probes(M.H_RESP) and d.probes(M.H_RESP)[-1].w == "held", "обязательство «нет» потеряно перезапуском"
+    assert _last_probe(rig) == "held", "обязательство «нет» потеряно перезапуском"
+
+
+def test_the_pledge_term_runs_on_the_monotonic_clock_not_the_host_clock(rig):
+    """Скачок часов хоста вперёд дальше срока обязательства (600 с) его не снимает: в живом процессе срок — по
+    монотонным часам; по ним же он и кончается."""
+    _pledged(rig)
+    see(rig)
+    rig.jump_host_clock(seconds=900)
+    for _ in range(3):
+        rig.qtick(16)
+        answer_last(rig)
+    assert _last_probe(rig) == "held", "скачок часов хоста укоротил обязательство"
+    for _ in range(40):
+        rig.qtick(16)
+        answer_last(rig)
+    assert _last_probe(rig) == "see", "по монотонным часам обязательство не кончилось"
 
 
 def test_qrel_of_the_candidate_lifts_the_pledge(rig):

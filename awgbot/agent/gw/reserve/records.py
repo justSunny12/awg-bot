@@ -5,7 +5,8 @@
   запись, адрес резерва, порт гостевого канала, флаг обхода Telegram, адреса устройств администратора, с которыми
   поднят линк, адрес стороны зоны;
 - `progress` — свои отметки хода (слово резерва, открытие пересылки, отданная точка, объявленный переезд, ждущий
-  подъём линка, повод перерезолва аплинка). Новый документ их не стирает: лежат отдельным ключом;
+  подъём линка, повод перерезолва аплинка, момент выученного по подсказке адреса своего сервера). Новый документ их
+  не стирает: лежат отдельным ключом;
 - `tgvia` — обход Telegram через резерв: включён ли и с какого момента;
 - `quorum` (секрет) — раздел `quorum` документа: линия, поколение, состав, порог, порт, эпоха, конфиги зондов,
   точка ключа кворума и точка прежнего поколения;
@@ -82,6 +83,11 @@ class Section:
     peer_addr: str
     applied_at: str
 
+    def reserve_name(self) -> str:
+        """Как назвать резерв человеку: имя второго сервера из раздела (`name` — имя своего сервера); имени нет —
+        адрес второго сервера, но никогда не своё имя."""
+        return (self.peer_name or self.peer_host)[:64]
+
     def doc(self) -> ReserveSection:
         """Раздел в форме документа — для отпечатка стоящего."""
         return ReserveSection(self=self.self_host, state=self.state, move=self.move, name=self.name, slot=self.slot,
@@ -125,6 +131,7 @@ class Progress:
     reresolve: Reresolve | None = None
     done_away: int = 0                           # переезд, по которому повод перерезолва уже ставился
     done_back: int = 0                           # возврат, по которому повод перерезолва уже ставился
+    addr_learned_at: str = ""                    # адрес своего сервера выучен по подсказке (сам адрес — только в памяти)
 
     @classmethod
     def of(cls, d: Mapping[str, object]) -> "Progress":
@@ -137,7 +144,8 @@ class Progress:
                    moved_told=_oi(d.get("moved_told")), share_given_at=_s(d.get("share_given_at")),
                    share_move=_oi(d.get("share_move")), link_pending=_s(d.get("link_pending")),
                    down_at=_s(d.get("down_at")), up_at=_s(d.get("up_at")), reresolve=rr,
-                   done_away=_i(d.get("done_away")), done_back=_i(d.get("done_back")))
+                   done_away=_i(d.get("done_away")), done_back=_i(d.get("done_back")),
+                   addr_learned_at=_s(d.get("addr_learned_at")))
 
 
 @dataclass

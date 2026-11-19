@@ -1,8 +1,9 @@
-"""_net.py — шов сети gw.reserve: сокеты зондов кворума, соединение гостевого канала, проба аплинка.
+"""_net.py — шов сети gw.reserve: сокеты зондов кворума, соединение гостевого канала, проба аплинка, разрешение имени.
 
 Модуль сам ни сокетов, ни `select` не трогает — только через `Net` (аргумент сборки `net`). Исполнение по умолчанию —
 `Real` над стороной хоста: сокет зонда в пространстве зондов и сокет через интерфейс аплинка открывает служба хоста
-(`net.socket`), соединение гостевого канала — процесс агента сам (TCP внутри линка к резерву, пространство хоста).
+(`net.socket`), соединение гостевого канала — процесс агента сам (TCP внутри линка к резерву, пространство хоста),
+имя разрешает общий помощник `common/dnsauth`.
 Все ожидания — сроками ввода-вывода, а не часами: модуль не спит.
 """
 from __future__ import annotations
@@ -18,6 +19,7 @@ from typing import Callable, Final, Protocol, Sequence
 from awgbot.agent.gw.reserve._host import Host
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.wire import envelope
+from awgbot.common import dnsauth
 from awgbot.proto.types import Addr4, IfName
 
 log = logging.getLogger("awgbot.agent.gw.reserve")
@@ -78,7 +80,7 @@ class Net(Protocol):
         ...
 
     def resolve4(self, host: str, timeout_s: float) -> str:
-        """Первый IPv4 имени системным резолвером; не разрешилось за срок — пусто."""
+        """Первый IPv4 имени системным резолвером (адрес вместо имени — он сам); не разрешилось за срок — пусто."""
         ...
 
 
@@ -190,8 +192,10 @@ class SockStream:
 class Real:
     """`Net` по умолчанию над стороной хоста."""
 
-    def __init__(self, host: Host, *, monotonic: Callable[[], float] = time.monotonic) -> None:
+    def __init__(self, host: Host, names: dnsauth.Names | None = None, *,
+                 monotonic: Callable[[], float] = time.monotonic) -> None:
         self._host: Final = host
+        self._names: Final = names if names is not None else dnsauth.Names()
         self._mono: Final = monotonic
         self._unbound_said: dict[str, float] = {}
 
@@ -243,20 +247,7 @@ class Real:
             s.close()
 
     def resolve4(self, host: str, timeout_s: float) -> str:
-        got: list[str] = []
-
-        def ask() -> None:
-            try:
-                infos = socket.getaddrinfo(host, None, socket.AF_INET, socket.SOCK_STREAM)
-            except (OSError, UnicodeError):
-                return
-            got.extend(str(i[4][0]) for i in infos)
-
-        # системный резолвер срока не знает: ждём его не дольше потолка, поток досидит сам
-        t = threading.Thread(target=ask, name="gw-reserve-resolve", daemon=True)
-        t.start()
-        t.join(timeout_s)
-        return got[0] if got else ""
+        return self._names.resolve4(host, timeout_s)
 
 
 def _close_fd(fd: int) -> None:

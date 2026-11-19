@@ -7,7 +7,7 @@
 
 Ответчик зондов (`Dgram`) стоит на месте датаграммного сокета зонда: пишет ушедшие пробы (`wire.quorum.probe.Probe`)
 и отдаёт читателю ответы теста (`Reply`). Ожидание — по факту (условие), а не по часам: читатель задачи, вставший
-в `recvfrom` снова, значит, прежний ответ разобран. Срок `WAIT_S` — только предохранитель от зависания теста.
+в ожидание снова, значит, прежний ответ разобран. Срок `WAIT_S` — только предохранитель от зависания теста.
 """
 from __future__ import annotations
 
@@ -133,49 +133,34 @@ class Reserve:
 
 
 class Dgram:
-    """Датаграммный сокет зонда кворума глазами модуля: `sendto`, `recvfrom` (блокирующий, со сроком
-    `settimeout`), `fileno`, `close`. Тест видит ушедшие пробы и подаёт ответы."""
+    """Сокет зонда кворума глазами модуля (`_net.Datagram`: `send`, `recv` без ожидания, `close`); ожидание ответа —
+    у шва `Net.wait` стенда над общим условием `cv`. Тест видит ушедшие пробы и подаёт ответы."""
 
-    def __init__(self, fd: int, addr: str) -> None:
+    def __init__(self, fd: int, addr: str, cv: threading.Condition | None = None) -> None:
         self.fd = fd
         self.addr = addr                       # свой адрес зонда, названный службе хоста
         self.sent: list[tuple[bytes, tuple[str, int]]] = []
-        self._in: list[tuple[bytes, tuple[str, int]]] = []
-        self._cv = threading.Condition()
-        self._timeout: float | None = None
-        self.reads = 0                         # сколько раз читатель вставал в recvfrom
+        self._in: list[bytes] = []
+        self._cv = cv or threading.Condition()
+        self.reads = 0                         # сколько раз читатель вставал в ожидание с этим сокетом
         self.closed = False
 
     # ── поверхность сокета ───────────────────────────────────────────────────
-    def settimeout(self, value: float | None) -> None:
-        self._timeout = value
-
-    def setblocking(self, flag: bool) -> None:
-        self._timeout = None if flag else 0.0
-
-    def fileno(self) -> int:
-        return self.fd
-
-    def sendto(self, data: bytes, addr: Any) -> int:
+    def send(self, data: bytes, to: tuple[str, int]) -> None:
         with self._cv:
-            self.sent.append((bytes(data), (str(addr[0]), int(addr[1]))))
-            self._cv.notify_all()
-        return len(data)
-
-    def recvfrom(self, size: int) -> tuple[bytes, tuple[str, int]]:
-        with self._cv:
-            self.reads += 1
-            self._cv.notify_all()
-            ok = self._cv.wait_for(lambda: bool(self._in) or self.closed, timeout=self._timeout)
             if self.closed:
                 raise OSError("сокет зонда закрыт")
-            if not ok:
-                raise socket.timeout("timed out")
-            data, src = self._in.pop(0)
-            return data[:size], src
+            self.sent.append((bytes(data), (str(to[0]), int(to[1]))))
+            self._cv.notify_all()
 
-    def recv(self, size: int) -> bytes:
-        return self.recvfrom(size)[0]
+    def recv(self) -> bytes | None:
+        with self._cv:
+            if self.closed:
+                raise OSError("сокет зонда закрыт")
+            return self._in.pop(0) if self._in else None
+
+    def ready(self) -> bool:
+        return bool(self._in) or self.closed
 
     def close(self) -> None:
         with self._cv:
@@ -199,13 +184,13 @@ class Dgram:
             return self._cv.wait_for(lambda: len(self.sent) >= count, timeout=WAIT_S)
 
     def reply(self, r: Reply, src: tuple[str, int]) -> None:
-        """Подать ответ и дождаться, что читатель разобрал его (снова встал в `recvfrom`)."""
+        """Подать ответ и дождаться, что читатель разобрал его (снова встал в ожидание)."""
         with self._cv:
             reads = self.reads
-            self._in.append((r.encode(), src))
+            self._in.append(r.encode())
             self._cv.notify_all()
             ok = self._cv.wait_for(lambda: self.reads > reads and not self._in, timeout=WAIT_S)
-        assert ok, "ответ зонда не разобран: читатель задачи зондов не вернулся в recvfrom"
+        assert ok, "ответ зонда не разобран: читатель задачи зондов не вернулся к ожиданию"
 
     def wait_reader(self) -> bool:
         with self._cv:

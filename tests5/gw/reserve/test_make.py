@@ -27,7 +27,7 @@ from awgbot.core.zone.model import QuoEnv
 from awgbot.proto.release import LINE as REL_LINE, VERSION
 
 from . import _make as M
-from ._peer import Dgram, Reserve, reply_to
+from ._peer import Reserve, reply_to
 
 
 class _Gateway:
@@ -132,34 +132,43 @@ def test_a_broken_word_of_the_gateway_is_a_wire_error_at_the_reserve():
 
 
 def test_the_probe_socket_gives_probes_and_takes_replies_by_fact():
-    d = Dgram(7, M.H_ADDR)
-    d.settimeout(5)
+    """Ответ подаётся, и тест ждёт, пока читатель (как задача зондов: `wait`, затем `recv`) вернётся к ожиданию."""
+    net = M.Net()
+    d = net.add_dgram(7, M.H_ADDR)
     got: list[bytes] = []
+    stop = threading.Event()
 
     def reader():
-        for _ in range(2):
-            try:
-                got.append(d.recvfrom(512)[0])
-            except OSError:
-                return
+        while not stop.is_set():
+            for s in net.wait([d], 1.0):
+                try:
+                    data = s.recv()
+                except OSError:
+                    return
+                if data is not None:
+                    got.append(data)
     th = threading.Thread(target=reader)
     th.start()
     assert d.wait_reader()
     p = Probe("a", 4, M.NODE, 12, "new", 1)
-    d.sendto(p.encode(), (M.H_RESP, M.QPORT))
+    d.send(p.encode(), (M.H_RESP, M.QPORT))
     assert d.probes(M.H_RESP) == [p] and d.probes(M.R_RESP) == []
     d.reply(reply_to(p, e=12), (M.H_RESP, M.QPORT))
     assert len(got) == 1
-    d.close()
+    stop.set()
+    net.shutdown()
     th.join(5)
+    assert not th.is_alive()
 
 
 def test_the_host_scene_answers_by_the_core_contracts():
     """Ответы службы хоста проходят кодек договора `core/**` — модуль получает то, что дала бы служба хоста."""
-    scene = M.HostScene(M.Net())
+    net = M.Net()
+    scene = M.HostScene(net)
+    net.host = scene.host
     link = scene.host.of("link", link_api.Api)
     zone = scene.host.of("zone", zone_api.Api)
-    net = scene.host.of("net", net_api.Api)
+    net_side = scene.host.of("net", net_api.Api)
     assert link.gw_rsv_state().conf is False
     assert link.gw_rsv_put("open", ("10.66.0.0/24",)).how == "opened" and scene.open
     assert link.gw_rsv_put("remove").how == "removed" and not scene.open and not scene.conf
@@ -167,15 +176,18 @@ def test_the_host_scene_answers_by_the_core_contracts():
     assert b.rx > a.rx, "живой линк — счётчик приёма растёт"
     env = QuoEnv(role="gateway", port=M.QPORT)
     assert zone.quo_state(env).ns is False
-    fd = net.socket("quo_probe", addr=M.H_ADDR)
-    assert scene.net.dgram(fd).addr == M.H_ADDR
+    fd = net_side.socket("quo_probe", addr=M.H_ADDR)
+    assert scene.net.dgrams[fd].addr == M.H_ADDR
+    assert net.probe(M.H_ADDR).addr == M.H_ADDR, "шов probe берёт дескриптор у службы хоста"
 
 
 def test_the_dial_seam_gives_a_connected_pair():
     net = M.Net()
-    mine = net.dial(M.ZONE_SIDE, M.CHAN)
+    mine = net.dial(M.ZONE_SIDE, M.CHAN, 5)
     theirs = net.wait_dial(1)
-    mine.sendall(b"x")
-    assert theirs.recv(1) == b"x" and net.dials == [(M.ZONE_SIDE, M.CHAN)]
+    assert mine.write(b"x\n", 5)
+    assert theirs.recv(2) == b"x\n" and net.dials == [(M.ZONE_SIDE, M.CHAN)]
+    theirs.sendall(b"y\n")
+    assert mine.readline(64, 5) == b"y\n"
     mine.close()
     theirs.close()

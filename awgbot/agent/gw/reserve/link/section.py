@@ -19,7 +19,6 @@ from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.wire.gwchan import wgconf
 from awgbot.agent.wire.gwchan.doc import ReserveSection
 from awgbot.agent.wire.gwchan.prints import reserve_print
-from awgbot.common import mono
 from awgbot.proto.errors import ApiError
 from awgbot.agent.wire.gwchan.doc import Print
 from awgbot.proto.types import Addr4, sys_text
@@ -92,6 +91,7 @@ class SectionPart:
             else:
                 note = "link_failed"
                 log.warning("reserve: линк к резерву не поднялся: %s — повтор тактом", err)
+            self._p.watch.refresh()                     # линк со слов хоста — после скрипта, а не прочитанный до него
         with self._c.store.tx():
             fresh = self._c.store.section()              # свежая: пока поднимался линк, такт и слова писали своё
             pr = self._c.store.progress()
@@ -144,7 +144,7 @@ class SectionPart:
             return
         if not self._c.store.progress().link_pending and self._p.watch.present() is not False:
             return
-        if not mono.mono_due(self._retry_mono, now, LINK_RETRY_S):
+        if self._retry_mono is not None and now - self._retry_mono < LINK_RETRY_S:
             return
         self._retry_mono = now
         known = self._admins()
