@@ -1,0 +1,246 @@
+"""Как тесты поднимают модуль `gw.own` — все догадки о том, чего договор не называет, в одном месте.
+
+Что взято из договора (`gw.md` §6, `gw/own/{api,model}.py`, `wire/gwchan/ownlists.py`):
+- четыре операции (`state`, `items`, `edit`, `observe`); долгая задача `gw.own.fill`; событий нет;
+- часть канала (`gw.channel.Part`): исходящее `own_ev` (`run` — запуск шлюза, `ev` — `[номер, домен, vpn|ru|del,
+  init?]`), входящее `own_set` (канон применяется, только когда все свои правки в нём учтены — `upto`), ответ
+  `own_ack` (причина — `reasons.OwnWhy`), поле `hello.own_hash` (отпечаток `ownlists.digest`);
+- нужды: `gw.host.reassert("own_lists", throttled)`, `env().lan_mode`, `plumbing().current`; `gw.channel` (`state`,
+  `server().standby`, `send`, `retry_note`, `retry_due`); сторона хоста — `lan.domain_edit` → `job.wait` →
+  `lan.domain_result`, `lan.domain_list`, `lan.domain_sync`, `lan.domain_fill`, `lan.domain_print`,
+  `lan.lists_state`.
+
+Догадки (на стыке правится только этот файл):
+- `gw/own/build.py::build(base, *, host, gw_host, channel) -> Built`;
+- сторона хоста — `gw.own._host.core.Core(host_client)` (нет такого — `gw.own._host.Core`);
+- часть канала — `gw/own/serves.py::Part(own_api)`; слово разбирается в обработчике сразу; обработчику отдаётся тело,
+  как его разобрал словарь;
+- синхронизация включена — `Env.lan_mode`; «других шлюзов нет» — `Server.standby is False`;
+- слова серверу — `channel.send` либо `channel.queue` (тест принимает оба пути);
+- канон «применён» — `lan.domain_sync(vpn, ru)` полным списком канона (или без вызова, когда списки уже те же).
+
+`Scene` — помощник своих списков на хосте: два файла (`vpn`, `ru`), их отпечаток, задания правки и полного списка.
+"""
+from __future__ import annotations
+
+import hashlib
+import importlib
+from pathlib import Path
+from typing import Any, Callable, Mapping
+
+from awgbot.agent.gw.channel import api as channel_api
+from awgbot.agent.gw.channel.model import Server, State
+from awgbot.agent.gw.host import api as gw_host_api
+from awgbot.agent.gw.host.model import Env, Plumbing, Reasserted
+from awgbot.agent.kernel.host import HostRefusal, HostRefused
+from awgbot.agent.wire.gwchan import kinds, ownlists
+from awgbot.core.job.model import Job, Started
+from awgbot.core.lan.model import DomainEdit, DomainItem, ListsState, OwnLists
+from awgbot.core.model import Ran
+from tests5.kit import FakeClock, FakeHost, Stand, fake, stand
+
+JOB_EDIT = "00000000000000e1"
+JOB_SYNC = "00000000000000e2"
+JOB_FILL = "00000000000000e3"
+GEN = "gen-1"
+
+
+def refusal(op: str, code: str = "failed", why: str = "exit") -> HostRefused:
+    return HostRefused(HostRefusal(op=op, code=code, why=why, detail="DUMMY"))     # type: ignore[arg-type]
+
+
+def print_of(vpn: dict[str, Any] | tuple[str, ...], ru: dict[str, Any] | tuple[str, ...]) -> str:
+    text = "vpn:" + ",".join(sorted(vpn)) + "|ru:" + ",".join(sorted(ru))
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+EMPTY_PRINT = print_of((), ())
+
+
+class Scene:
+    """Хост шлюза для своих списков, канал и обвязка."""
+
+    def __init__(self, *, lan_mode: bool = True, online: bool = True, standby: bool | None = True,
+                 vpn: tuple[str, ...] = (), ru: tuple[str, ...] = ()) -> None:
+        self.host = FakeHost()
+        self.lan_mode = lan_mode
+        self.online = online
+        self.standby = standby
+        self.vpn: set[str] = set(vpn)
+        self.ru: set[str] = set(ru)
+        self.files = True                       # файлов своих списков нет — отпечаток пустых, список пуст
+        self.ends: dict[str, tuple[str, str | None]] = {}   # вид задания → (end, why)
+        self.last: DomainEdit | None = None
+        self.started: dict[str, str] = {}       # номер задания → вид
+        self.fail: dict[str, HostRefused] = {}
+        self.journal: list[tuple[str, dict[str, Any]]] = []
+        h = self.host
+        for op, fn in {
+            "lan.domain_edit": self._edit,
+            "lan.domain_sync": self._sync,
+            "lan.domain_fill": lambda domains: self._start(JOB_FILL, "lanfill"),
+            "job.wait": self._wait,
+            "lan.domain_result": lambda job: self.last,
+            "lan.domain_list": lambda: OwnLists(vpn=tuple(sorted(self.vpn)) if self.files else (),
+                                                ru=tuple(sorted(self.ru)) if self.files else ()),
+            "lan.domain_print": lambda: print_of(self.vpn, self.ru) if self.files else EMPTY_PRINT,
+            "lan.lists_state": lambda: ListsState(updated_at=None, domains=0, nets=0, ok=True, source=None,
+                                                  own_vpn=len(self.vpn) if self.files else 0,
+                                                  own_ru=len(self.ru) if self.files else 0, own_sync=True),
+        }.items():
+            h.answer_with(op, self._logged(op, fn))
+        self.gw_host = fake(gw_host_api.Api)
+        g = self.gw_host
+        g.answer_with("env", lambda: Env(client_subnet="10.8.0.0/24", link_if="awg-gw", admin_ips=(),     # type: ignore[arg-type]
+                                         lan_mode=self.lan_mode, lan_subnets=("192.168.50.0/24",),        # type: ignore[arg-type]
+                                         peer_lan_nets=(), resolver="10.8.0.1", channel_port=8787))      # type: ignore[arg-type]
+        g.answer_with("plumbing", lambda: Plumbing(unit="active", enabled=True, mark="confirmed",       # type: ignore[arg-type]
+                                                   lan_addr="192.168.50.2", router="192.168.50.1",    # type: ignore[arg-type]
+                                                   current=True, installed=True))
+        g.answer_with("reassert", lambda why, throttled=False: Reasserted(state="done"))
+        self.channel = fake(channel_api.Api)
+        c = self.channel
+        c.answer_with("state", lambda: State(online=self.online, since=None, joining=False, need=None,
+                                             need_here=False))
+        c.answer_with("server", lambda: Server(role="active", carries=True, standby=self.standby, slot_name="gw-one",
+                                               version=None, bot="", bot_name="", lan_virtual=()))
+        c.answer_with("send", lambda kind, body: self.online)
+        c.answer_with("queue", lambda kind, body: None)
+        c.answer_with("retry_note", lambda delivery, broken: None)
+        c.answer_with("retry_due", lambda delivery: False)
+
+    # ── обстановка ───────────────────────────────────────────────────────────
+    def _logged(self, op: str, fn: Callable[..., Any]) -> Callable[..., Any]:
+        def run(**args: Any) -> Any:
+            self.journal.append((op, dict(args)))
+            err = self.fail.get(op)
+            if err is not None:
+                raise err
+            return fn(**args)
+        return run
+
+    def refuse(self, op: str, code: str = "failed", why: str = "exit") -> None:
+        self.fail[op] = refusal(op, code, why)
+
+    def allow(self, op: str) -> None:
+        self.fail.pop(op, None)
+
+    def _start(self, job: str, kind: str) -> Started:
+        self.started[job] = kind
+        return Started(job=job)                                                     # type: ignore[arg-type]
+
+    def _edit(self, cmd: str, domains: tuple[str, ...]) -> Started:
+        end, _ = self.ends.get("landomain", ("ok", None))
+        items: list[DomainItem] = []
+        changed = False
+        for d in domains:
+            if end != "ok":
+                break
+            if cmd == "del":
+                hit = d in self.vpn or d in self.ru
+                self.vpn.discard(d)
+                self.ru.discard(d)
+                items.append(DomainItem(domain=d, outcome="removed" if hit else "absent"))
+            else:
+                want, other = (self.vpn, self.ru) if cmd == "add" else (self.ru, self.vpn)
+                hit = d in want
+                want.add(d)
+                other.discard(d)
+                items.append(DomainItem(domain=d, outcome="present" if hit else "added"))
+            changed = changed or not hit
+        self.last = DomainEdit(items=tuple(items), vpn=len(self.vpn), ru=len(self.ru), filled=(), changed=changed)
+        return self._start(JOB_EDIT, "landomain")
+
+    def _sync(self, vpn: tuple[str, ...], ru: tuple[str, ...]) -> Started:
+        end, _ = self.ends.get("landomain", ("ok", None))
+        if end == "ok":
+            self.vpn, self.ru = set(vpn), set(ru)
+            self.files = True
+        return self._start(JOB_SYNC, "landomain")
+
+    def _wait(self, id: str, seconds: int) -> Job:
+        kind = self.started.get(id, "landomain")
+        end, why = self.ends.get(kind, ("ok", None))
+        how = ("done" if kind == "lanfill" else "done") if end == "ok" else None
+        ran = Ran(end=end, how=how, why=why, text="" if end == "ok" else "DUMMY")   # type: ignore[arg-type]
+        return Job(id=id, kind=kind, ran=ran)                                       # type: ignore[arg-type]
+
+    # ── журнал ───────────────────────────────────────────────────────────────
+    def ops(self) -> list[str]:
+        return [op for op, _ in self.journal]
+
+    def calls(self, op: str) -> list[dict[str, Any]]:
+        return [a for o, a in self.journal if o == op]
+
+    def said(self, kind: str) -> list[Mapping[str, Any]]:
+        """Тела слов `kind`, ушедших серверу (`send` или `queue`), — разобранные словарём стороны шлюза."""
+        out: list[Mapping[str, Any]] = []
+        for call in self.channel.calls:
+            if call.op in ("send", "queue") and call.args["kind"] == kind:
+                out.append(kinds.parse("gateway", {"t": kind, **dict(call.args["body"])}).body)
+        return out
+
+    def events(self) -> list[tuple[str, int, str, str]]:
+        """Все правки, ушедшие серверу: (run, номер, домен, вид)."""
+        out: list[tuple[str, int, str, str]] = []
+        for body in self.said("own_ev"):
+            for ev in body["ev"]:                                                    # type: ignore[union-attr]
+                out.append((str(body["run"]), int(ev[0]), str(ev[1]), str(ev[2])))  # type: ignore[index]
+        return out
+
+    def notes(self) -> list[str]:
+        """Отметки поломки доставки «own» по порядку."""
+        return [str(c.args["broken"]) for c in self.channel.calls
+                if c.op == "retry_note" and c.args["delivery"] == "own"]
+
+
+def own_set(items: Mapping[str, str], *, ver: int, upto: tuple[str, int], rej: tuple[tuple[str, str], ...] = (),
+            gen: str = GEN, raw_items: list[list[str]] | None = None) -> Mapping[str, Any]:
+    """Тело канона `own_set`, как его разобрал словарь; отпечаток — `ownlists.digest`."""
+    clean = ownlists.clean(dict(items))
+    body = {"t": "own_set", "gen": gen, "ver": ver, "hash": ownlists.digest(gen, ver, clean, upto),
+            "items": raw_items if raw_items is not None else [[d, k] for d, k in sorted(clean.items())],
+            "upto": [upto[0], upto[1]], "rej": [list(r) for r in rej]}
+    return kinds.parse("server", body).body                                       # type: ignore[arg-type]
+
+
+def server_now() -> Server:
+    return Server(role="active", carries=True, standby=True, slot_name="gw-one", version=None, bot="",
+                  bot_name="", lan_virtual=())
+
+
+def _host_side(pkg: str, client: FakeHost) -> Any:
+    try:
+        mod = importlib.import_module(pkg + "._host.core")
+    except ModuleNotFoundError:
+        mod = importlib.import_module(pkg + "._host")
+    return mod.Core(client)
+
+
+def own_stand(tmp_path: str | Path, scene: Scene | None = None, *,
+              clock: FakeClock | None = None) -> tuple[Stand, Scene, Any]:
+    """Модуль `gw.own` своей сборкой над `Scene` и его часть канала (`serves.Part`)."""
+    from awgbot.agent.gw.own import build as own_build
+    from awgbot.agent.gw.own import serves as own_serves
+    scene = scene or Scene()
+    Path(tmp_path).mkdir(parents=True, exist_ok=True)
+    st = stand(own_build.build, "gw.own", tmp_path, role="gateway", clock=clock,
+               host=_host_side("awgbot.agent.gw.own", scene.host), gw_host=scene.gw_host, channel=scene.channel)
+    return st, scene, own_serves.Part(st.api)
+
+
+def handler(part: Any, kind: str) -> Callable[[Mapping[str, Any]], None]:
+    words = part.words()
+    assert kind in words, f"часть gw.own не разбирает слово {kind!r} (разбирает {sorted(words)})"
+    return words[kind]                                                              # type: ignore[no-any-return]
+
+
+def synced(st: Stand, scene: Scene, part: Any, items: Mapping[str, str], ver: int = 1) -> None:
+    """Шлюз синхронизирован: первый канон пришёл и применён — база есть, правок в очереди нет."""
+    handler(part, "own_set")(own_set(items, ver=ver, upto=("", 0)))
+    scene.vpn = {d for d, k in items.items() if k == "vpn"}
+    scene.ru = {d for d, k in items.items() if k == "ru"}
+
+
+__all__ = ["EMPTY_PRINT", "GEN", "JOB_EDIT", "Scene", "handler", "own_set", "own_stand", "print_of", "refusal",
+           "server_now", "synced"]

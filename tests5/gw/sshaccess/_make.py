@@ -1,0 +1,319 @@
+"""Как тесты поднимают модуль `gw.sshaccess` — все догадки о том, чего договор не называет, в одном месте.
+
+Что взято из договора (`gw.md` §4, `gw/sshaccess/{api,model}.py`, общие `sshaccess/api.py`, `firewall/api.py::Inbound`):
+- модуль исполняет три договора — свой `gw.sshaccess.Api`, `sshaccess.Api` целиком и `firewall.Inbound`; сборка
+  отдаёт кортеж из трёх `Built` (свой первым, затем `sshaccess`, затем `firewall`);
+- нужды: `gw.host.reassert(why, throttled)` (единственный путь к рестарту юнита), `gw.host.env()`,
+  `gw.host.plumbing().current`; сторона хоста — `fw.gw_local`, `fw.gw_local_put` (файл `firewall.env`),
+  `fw.gw_set_put` (наборы с динамикой), `route.link_routes`, `route.link_routes6`, `host.sshd_listening`,
+  `sshd_effective`, `sshd_owner`, `port_busy`, `omv_firewall_rules`, `fw_rivals`, `sshd_port_put`,
+  `port_put_result` и `job.wait` (задание `sshdport`);
+- своего такта нет: `follow(table)` — шаг такта монитора; событие `evt_gateway_ssh_port_followed` (раз на значение,
+  логическое имя `gw.sshaccess.port_told`).
+
+Догадки (на стыке правится только этот файл):
+- `gw/sshaccess/build.py::build(base, *, host, gw_host, names[, monotonic]) -> (Built, Built, Built)`; `gw_host` —
+  договор `gw.host.api.Api`; `monotonic` передаётся, только если подпись его называет;
+- сторона хоста — `gw.sshaccess._host.core.Core(host_client)` (нет такого — `gw.sshaccess._host.Core`);
+- разрешение имён списка входа — порт сети модуля (аргумент `names`) той же формы, что у `firewall` сервера:
+  `resolve(name) -> list[str]` (адреса IPv4 и IPv6 без длины; имени нет — пусто; DNS молчит — `OSError`);
+- подсети туннеля шлюза (`tunnel_nets4`) — `Env.client_subnet` и /30 линка (адрес линка `gw.host.link().addr`, он же
+  `Address` в `gw.host.link_conf()`); сервер (`server4`) — хост `Endpoint` конфига линка (он же `Link.peer`);
+- интерфейс локальной сети для `route.link_routes`/`link_routes6` модуль выбирает сам — подставная служба хоста
+  отвечает одним и тем же при любом имени (а `route.default_route`, `default_devs`, `iface.addrs_all` отвечены
+  согласованно на случай, если модуль ищет интерфейс через них);
+- канал действия — по актору вызова (`telegram:<номер>` — чат бота шлюза, `cli:<пользователь>` — терминал шлюза).
+
+`Scene` — хост шлюза глазами модуля: файл `firewall.env` (поля `core.fw.model.GwLocal`), наборы с динамикой, sshd
+(порты, владелец, задание смены порта), маршруты локальной сети; общий журнал вызовов службы хоста и
+`gw.host.reassert` по порядку (правило «таблица → sshd → возврат»).
+"""
+from __future__ import annotations
+
+import importlib
+import inspect
+from dataclasses import fields as dc_fields
+from pathlib import Path
+from typing import Any, Callable
+
+from awgbot.agent.gw.host import api as gw_host_api
+from awgbot.agent.gw.host.model import Env, Link, NamedSet, Plumbing, Reasserted, Table, Uplink
+from awgbot.agent.kernel.host import HostRefusal, HostRefused
+from awgbot.agent.wire.gwchan.doc import LinkConf
+from awgbot.core.fw.model import GwLocal
+from awgbot.core.host.model import PortHolder, PortPut, Rivals, SshdOwner
+from awgbot.core.iface.model import LinkAddrs
+from awgbot.core.job.model import Job, Started
+from awgbot.core.model import Ran
+from awgbot.core.route.model import DefaultRoute
+from awgbot.proto.errors import ApiError
+from tests5.kit import FakeClock, FakeHost, Stand, fake, stand
+
+JOB = "0123456789abcdef"
+CHAT = "telegram:100200300"
+TERMINAL = "cli:root"
+
+CLIENT_SUBNET = "10.8.0.0/24"          # подсеть пользователей сервера (туннель)
+LINK_ADDR = "10.99.0.2/30"             # адрес шлюза в /30 линка
+LINK_NET = "10.99.0.0/30"
+SERVER = "203.0.113.10"                # хост Endpoint линка
+ADMIN = "10.8.0.2"                     # устройство администратора (присланное документом)
+LAN4 = "192.168.50.0/24"
+LAN6 = "2001:db8:50::/64"
+LAN_IF = "eth0"
+PEER_NET = "192.168.60.0/24"
+LOCAL6 = ("fe80::/10", "fc00::/7")     # локальные диапазоны IPv6 — в `lan6` всегда
+WG_PUB = "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI="   # base64 от 32 байт 0x02 — заглушка ключа
+
+
+def link_conf_text() -> str:
+    return ("[Interface]\nAddress = " + LINK_ADDR + "\n\n[Peer]\nPublicKey = " + WG_PUB
+            + "\nAllowedIPs = 10.99.0.1/32\nEndpoint = " + SERVER + ":51820\n")
+
+
+def refusal(op: str, code: str = "failed", why: str = "exit") -> HostRefused:
+    return HostRefused(HostRefusal(op=op, code=code, why=why, detail="DUMMY"))     # type: ignore[arg-type]
+
+
+class Names:
+    """Порт сети модуля: разрешение имён. `answers[name]` — адреса; имени нет — пусто; `silent` — DNS молчит."""
+
+    def __init__(self) -> None:
+        self.answers: dict[str, list[str]] = {}
+        self.silent = False
+        self.asked: list[str] = []
+
+    def resolve(self, name: str) -> list[str]:
+        self.asked.append(name)
+        if self.silent:
+            raise OSError("DNS молчит")
+        return list(self.answers.get(name, []))
+
+
+class Scene:
+    """Хост шлюза: файл `firewall.env`, наборы с динамикой, sshd, маршруты локальной сети, обвязка."""
+
+    def __init__(self, *, file: dict[str, Any] | None = None, listening: tuple[int, ...] | None = (22,),
+                 owner: str = "", lan4: tuple[str, ...] | None = (LAN4,), lan6: tuple[str, ...] | None = (LAN6,),
+                 sets_absent: bool = False, current: bool = True) -> None:
+        self.host = FakeHost()
+        self.file: dict[str, Any] = dict(file or {})          # поля GwLocal, которые записаны в файле
+        self.listening = listening                            # None — служба хоста отказывает (не узнать)
+        self.owner: str | None = owner                        # None — `sshd_owner` отказывает
+        self.lan4 = lan4                                      # None — ядро не ответило
+        self.lan6 = lan6
+        self.sets: dict[str, tuple[str, ...]] = {}
+        self.sets_absent = sets_absent                         # обвязка прежнего вида: наборов нет
+        self.busy: dict[int, str | None] = {}
+        self.job_end: tuple[str, str | None] = ("ok", None)
+        self.rivals = Rivals(ufw=False, firewalld=False)
+        self.omv_rules = 0
+        self.fail: dict[str, HostRefused] = {}
+        self.journal: list[tuple[str, dict[str, Any]]] = []
+        self.reasserts: list[Reasserted] = []                 # исходы `gw.host.reassert` по порядку (последний — дальше)
+        self.reassert_refusal: tuple[str, dict[str, object]] | None = None
+        self.env = Env(client_subnet=CLIENT_SUBNET, link_if="awg-gw", admin_ips=(ADMIN,), lan_mode=True,   # type: ignore[arg-type]
+                       lan_subnets=(LAN4,), peer_lan_nets=(PEER_NET,), resolver="10.8.0.1",                # type: ignore[arg-type]
+                       channel_port=8787)                                                                    # type: ignore[arg-type]
+        self.current = current
+        h = self.host
+        for op, fn in {
+            "fw.gw_local": self._local,
+            "fw.gw_local_put": self._local_put,
+            "fw.gw_set_put": self._set_put,
+            "route.link_routes": lambda dev: self._routes(self.lan4, "route.link_routes"),
+            "route.link_routes6": lambda dev: self._routes(self.lan6, "route.link_routes6"),
+            "route.default_route": lambda: DefaultRoute(present=True, dev=LAN_IF, via="192.168.50.1"),  # type: ignore[arg-type]
+            "route.default_devs": lambda: (LAN_IF,),
+            "iface.addrs_all": lambda: (LinkAddrs(name=LAN_IF, addrs=("192.168.50.2/24",)),),            # type: ignore[arg-type]
+            "host.sshd_listening": self._listening,
+            "host.sshd_effective": self._listening,
+            "host.sshd_owner": self._owner,
+            "host.omv_firewall_rules": lambda: self.omv_rules,
+            "host.port_busy": self._busy,
+            "host.fw_rivals": lambda: self.rivals,
+            "host.sshd_port_put": lambda port: Started(job=JOB),     # type: ignore[arg-type]
+            "job.wait": self._wait,
+            "host.port_put_result": lambda job: PortPut(written=(), path="/etc/ssh/sshd_config", ports=(),   # type: ignore[arg-type]
+                                                        program=None),
+        }.items():
+            h.answer_with(op, self._logged(op, fn))
+        self.gw_host = fake(gw_host_api.Api)
+        g = self.gw_host
+        g.answer_with("env", lambda: self.env)
+        g.answer_with("plumbing", self._plumbing)
+        g.answer_with("reassert", self._reassert)
+        g.answer_with("link", lambda: Link(up=True, alive=True, handshake="fresh", age=10, rx=0, tx=0,    # type: ignore[arg-type]
+                                           addr=LINK_ADDR, peer=SERVER, month="2026-01", month_rx=0,      # type: ignore[arg-type]
+                                           month_tx=0, at="2026-01-15T12:00:00+03:00"))                  # type: ignore[arg-type]
+        g.answer_with("link_conf", lambda: LinkConf(conf=link_conf_text()))
+        g.answer_with("uplink", lambda: Uplink(iface=None, handshake="absent", age=None, endpoint="",
+                                               endpoint_is_ip=False, device="", rule=None, route=None))
+
+    # ── обстановка ───────────────────────────────────────────────────────────
+    def _logged(self, op: str, fn: Callable[..., Any]) -> Callable[..., Any]:
+        def run(**args: Any) -> Any:
+            self.journal.append((op, dict(args)))
+            err = self.fail.get(op)
+            if err is not None:
+                raise err
+            return fn(**args)
+        return run
+
+    def refuse(self, op: str, code: str = "failed", why: str = "exit") -> None:
+        self.fail[op] = refusal(op, code, why)
+
+    def allow(self, op: str) -> None:
+        self.fail.pop(op, None)
+
+    def _local(self) -> GwLocal:
+        return GwLocal(**self.file)
+
+    def _local_put(self, patch: GwLocal) -> bool:
+        before = dict(self.file)
+        for f in dc_fields(GwLocal):
+            value = getattr(patch, f.name)
+            if value is not None:
+                self.file[f.name] = value
+        return self.file != before
+
+    def _set_put(self, name: str, elems: tuple[str, ...]) -> bool:
+        if self.sets_absent:
+            raise refusal("fw.gw_set_put", "invalid", "absent")
+        before = self.sets.get(name)
+        self.sets[name] = tuple(elems)
+        return before != tuple(elems)
+
+    @staticmethod
+    def _routes(value: tuple[str, ...] | None, op: str) -> tuple[str, ...]:
+        if value is None:
+            raise refusal(op, "failed", "exit")
+        return value
+
+    def _listening(self) -> tuple[int, ...]:
+        if self.listening is None:
+            raise refusal("host.sshd_listening", "failed", "timeout")
+        return tuple(self.listening)
+
+    def _owner(self) -> SshdOwner:
+        if self.owner is None:
+            raise refusal("host.sshd_owner")
+        files = ("/etc/ssh/sshd_config",) if self.owner else ()
+        return SshdOwner(kind=self.owner, port=None, detail="", files=files)        # type: ignore[arg-type]
+
+    def _busy(self, port: int) -> PortHolder | None:
+        if port in self.busy:
+            return PortHolder(proc=self.busy[port])
+        if self.listening and port in self.listening:
+            return PortHolder(proc="sshd")
+        return None
+
+    def _wait(self, id: str, seconds: int) -> Job:
+        end, why = self.job_end
+        ran = Ran(end=end, how="done" if end == "ok" else None, why=why)            # type: ignore[arg-type]
+        if end == "ok":
+            puts = [a["port"] for op, a in self.journal if op == "host.sshd_port_put"]
+            self.listening = (int(puts[-1]),)
+        return Job(id=id, kind="sshdport", ran=ran)                                 # type: ignore[arg-type]
+
+    def _plumbing(self) -> Plumbing:
+        return Plumbing(unit="active", enabled=True, mark="confirmed", lan_addr="192.168.50.2",           # type: ignore[arg-type]
+                        router="192.168.50.1", current=self.current, installed=True)                       # type: ignore[arg-type]
+
+    def _reassert(self, why: str, throttled: bool = False) -> Reasserted:
+        self.journal.append(("gw.host.reassert", {"why": why, "throttled": throttled}))
+        if self.reassert_refusal is not None:
+            name, data = self.reassert_refusal
+            raise ApiError(name, data)
+        if not self.reasserts:
+            return Reasserted(state="done")
+        return self.reasserts.pop(0) if len(self.reasserts) > 1 else self.reasserts[0]
+
+    # ── журнал ───────────────────────────────────────────────────────────────
+    def ops(self, prefix: str = "") -> list[str]:
+        return [op for op, _ in self.journal if op.startswith(prefix)]
+
+    def reasserted(self) -> list[str]:
+        """Поводы перевыставления обвязки по порядку."""
+        return [str(a["why"]) for op, a in self.journal if op == "gw.host.reassert"]
+
+    def local_puts(self) -> list[GwLocal]:
+        return [a["patch"] for op, a in self.journal if op == "fw.gw_local_put"]
+
+    def set_puts(self, name: str) -> list[tuple[str, ...]]:
+        return [tuple(a["elems"]) for op, a in self.journal if op == "fw.gw_set_put" and a["name"] == name]
+
+    def port_writes(self) -> list[tuple[str, Any]]:
+        """Записи порта по порядку: в файл (`ssh_port`), перевыставление по порту, задание sshd."""
+        out: list[tuple[str, Any]] = []
+        for op, a in self.journal:
+            if op == "fw.gw_local_put" and a["patch"].ssh_port is not None:
+                out.append(("file", int(a["patch"].ssh_port)))
+            elif op == "gw.host.reassert" and a["why"] == "ssh_port":
+                out.append(("reassert", "ssh_port"))
+            elif op == "host.sshd_port_put":
+                out.append(("sshd", int(a["port"])))
+        return out
+
+
+def table(*, ports: tuple[int, ...] = (22,), ssh_filter: bool = False, chains: tuple[str, ...] = ("input", "tunnel_in"),
+          present: bool = True) -> Table:
+    """Таблица обвязки, как её снял такт монитора (`gw.host.model.Table`)."""
+    return Table(present=present, chains=chains, sets=(NamedSet(name="ssh_allow4", items=()),),
+                 masq_ifaces=(), router_masq=(), ssh_ports=ports, ssh_filter=ssh_filter)   # type: ignore[arg-type]
+
+
+def _host_side(pkg: str, client: FakeHost) -> Any:
+    try:
+        mod = importlib.import_module(pkg + "._host.core")
+    except ModuleNotFoundError:
+        mod = importlib.import_module(pkg + "._host")
+    return mod.Core(client)
+
+
+def gw_ssh_stand(tmp_path: str | Path, scene: Scene | None = None, *, names: Names | None = None,
+                 clock: FakeClock | None = None) -> tuple[Stand, Scene, Names]:
+    """Модуль `gw.sshaccess` своей сборкой над `Scene` (по умолчанию: sshd на 22, файл пуст, фильтр выключен)."""
+    from awgbot.agent.gw.sshaccess import build as gw_ssh_build
+    scene = scene or Scene()
+    names = names or Names()
+    clock = clock or FakeClock()
+    Path(tmp_path).mkdir(parents=True, exist_ok=True)
+    deps: dict[str, Any] = {"host": _host_side("awgbot.agent.gw.sshaccess", scene.host), "gw_host": scene.gw_host,
+                            "names": names}
+    if "monotonic" in inspect.signature(gw_ssh_build.build).parameters:
+        deps["monotonic"] = clock.monotonic
+    st = stand(gw_ssh_build.build, "gw.sshaccess", tmp_path, role="gateway", clock=clock, **deps)
+    return st, scene, names
+
+
+def extra(st: Stand, name: str) -> Any:
+    """Исполнитель общего договора, который собран вместе с модулем (`sshaccess`, `firewall`)."""
+    for b in st.extra:
+        if b.name == name:
+            return b.api
+    raise AssertionError(f"сборка gw.sshaccess не отдала {name!r} (отдала {[b.name for b in st.extra]})")
+
+
+def ssh(st: Stand) -> Any:
+    return extra(st, "sshaccess")
+
+
+def fw(st: Stand) -> Any:
+    return extra(st, "firewall")
+
+
+def check(checks: tuple[Any, ...], code: str) -> Any:
+    found = [c for c in checks if c.code == code]
+    assert found, f"проверки {code!r} нет среди {[c.code for c in checks]}"
+    return found[0]
+
+
+def nets(items: Any) -> set[Any]:
+    """Записи набора как сети (адрес — /32 или /128): форма записи — дело службы хоста."""
+    import ipaddress
+    return {ipaddress.ip_network(x, strict=False) for x in items}
+
+
+__all__ = ["ADMIN", "CHAT", "CLIENT_SUBNET", "JOB", "LAN4", "LAN6", "LINK_NET", "LOCAL6", "Names", "PEER_NET",
+           "SERVER", "Scene", "TERMINAL", "check", "extra", "fw", "gw_ssh_stand", "nets", "refusal", "ssh", "table"]

@@ -1,0 +1,118 @@
+"""Списки VPN-транзита: своя задача (такт и кнопка), счёт провалов и событие, молчание при фидах от канала.
+
+Цена ошибки: шлюз при живом канале ещё и сам качает списки — лишний запрос наружу каждые шесть часов
+(маячок и трафик); строго периодический такт без сдвига выглядит маячком; один случайный провал будит
+администратора, а серия провалов не говорит ничего; ручной успех не сбрасывает счёт — тревога после
+единственного следующего провала.
+"""
+from __future__ import annotations
+
+from awgbot.agent.gw.lan.model import FAILS_TO_TELL, FEEDS_FRESH_S, LISTS_EVERY_S
+from awgbot.agent.kernel.sched import Every
+from tests5.kit import FakeClock
+
+from ._make import Scene, handler, lan_stand, lists_word
+
+EVT = "evt_gateway_transit_lists_failed"
+
+
+def test_the_lists_tick_is_a_jittered_network_job_of_its_period(tmp_path):
+    st, _, _ = lan_stand(tmp_path)
+    job = st.sched.jobs["gw.lan.lists"]
+    when = job.when() if callable(job.when) else job.when
+    assert when == Every(LISTS_EVERY_S)
+    assert job.network is True, "такт ходит в сеть — обязан быть сетевым"
+    assert job.jitter == LISTS_EVERY_S * 40 // 100, "сдвиг такта списков — не 40 % периода"
+
+
+def test_the_own_task_runs_the_helper_when_the_channel_is_down(tmp_path):
+    clock = FakeClock()
+    st, scene, _ = lan_stand(tmp_path, Scene(clock, online=False))
+    st.tick("gw.lan.lists")
+    assert scene.lists_runs == [False], "без канала своя задача не пошла за списками"
+
+
+def test_the_own_task_keeps_silent_while_the_channel_carries_fresh_feeds(tmp_path):
+    clock = FakeClock()
+    st, scene, part = lan_stand(tmp_path, Scene(clock, online=True))
+    handler(part, "lists")(lists_word())
+    runs = list(scene.lists_runs)
+    st.tick("gw.lan.lists")
+    assert scene.lists_runs == runs, "фиды возит канал — а своя задача всё равно пошла наружу"
+    clock.shift(seconds=FEEDS_FRESH_S + 60)
+    st.tick("gw.lan.lists")
+    assert scene.lists_runs[len(runs):] == [False], "фиды устарели — своя задача так и молчит"
+
+
+def test_the_own_task_goes_when_the_session_is_gone_even_with_fresh_feeds(tmp_path):
+    clock = FakeClock()
+    st, scene, part = lan_stand(tmp_path, Scene(clock, online=True))
+    handler(part, "lists")(lists_word())
+    runs = len(scene.lists_runs)
+    scene.online = False
+    st.tick("gw.lan.lists")
+    assert scene.lists_runs[runs:] == [False], "сессии нет — а своя задача молчит"
+
+
+def test_the_button_while_the_channel_carries_goes_nowhere(tmp_path):
+    clock = FakeClock()
+    st, scene, part = lan_stand(tmp_path, Scene(clock, online=True))
+    handler(part, "lists")(lists_word())
+    got = st.api.lists_refresh()
+    assert got.why == "channel" and False not in scene.lists_runs, "кнопка при живом канале пошла наружу"
+
+
+def test_a_successful_refresh(tmp_path):
+    st, scene, _ = lan_stand(tmp_path, Scene(FakeClock(), online=False))
+    got = st.api.lists_refresh()
+    assert (got.ok, got.why) == (True, "")
+    assert scene.lists_runs == [False]
+
+
+def test_a_refused_helper_is_a_failure_with_the_system_text(tmp_path):
+    scene = Scene(FakeClock(), online=False)
+    scene.lists_end = ("refused", "feed_fetch")
+    st, scene, _ = lan_stand(tmp_path, scene)
+    got = st.api.lists_refresh()
+    assert (got.ok, got.why) == (False, "failed") and got.detail, "текст системы потерян"
+
+
+def test_a_busy_helper_is_named_busy(tmp_path):
+    scene = Scene(FakeClock(), online=False)
+    scene.refuse("lan.lists_refresh", "busy", "job")
+    st, _, _ = lan_stand(tmp_path, scene)
+    got = st.api.lists_refresh()
+    assert (got.ok, got.why) == (False, "busy")
+
+
+def test_a_missing_helper_is_named_no_helper(tmp_path):
+    scene = Scene(FakeClock(), online=False)
+    scene.refuse("lan.lists_refresh", "unavailable", "script")
+    st, _, _ = lan_stand(tmp_path, scene)
+    got = st.api.lists_refresh()
+    assert (got.ok, got.why) == (False, "no_helper")
+
+
+def test_failures_in_a_row_are_told_once_at_the_threshold(tmp_path):
+    scene = Scene(FakeClock(), online=False)
+    scene.lists_end = ("refused", "feed_fetch")
+    st, _, _ = lan_stand(tmp_path, scene)
+    for _ in range(FAILS_TO_TELL - 1):
+        st.tick("gw.lan.lists")
+    assert st.events.kinds() == [], "один провал — уже тревога"
+    st.tick("gw.lan.lists")
+    assert st.events.kinds() == [(EVT, "")]
+    fields = dict(st.events.of(EVT)[0].fields)
+    assert fields["reason"] == "failed" and fields.get("os"), "причина не кодом или без текста системы"
+
+
+def test_a_manual_success_resets_the_count(tmp_path):
+    scene = Scene(FakeClock(), online=False)
+    scene.lists_end = ("refused", "feed_fetch")
+    st, scene, _ = lan_stand(tmp_path, scene)
+    st.tick("gw.lan.lists")
+    scene.lists_end = ("ok", None)
+    assert st.api.lists_refresh().ok is True
+    scene.lists_end = ("refused", "feed_fetch")
+    st.tick("gw.lan.lists")
+    assert st.events.kinds() == [], "ручной успех не сбросил счёт провалов"

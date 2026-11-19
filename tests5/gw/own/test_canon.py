@@ -1,0 +1,131 @@
+"""Канон своих списков от сервера и сверка файлов: когда канон применяется, что значит пропавший файл, поломки.
+
+Цена ошибки: канон, пришедший раньше, чем сервер разобрал свежую правку, затирает её старым списком; режим
+выключили (файлов нет) — и весь список уходит удалениями, пустея на всех шлюзах; поломку диска на шлюзе никто
+не просит повторить, и свои списки пусты до переподключения канала (дни); отказ сервера по домену принят за
+поломку и повторяется вечно.
+"""
+from __future__ import annotations
+
+from awgbot.agent.wire.gwchan import ownlists, reasons
+
+from ._make import GEN, Scene, handler, own_set, own_stand, synced
+
+
+def test_an_empty_gateway_takes_the_first_canon_at_once(tmp_path):
+    st, scene, part = own_stand(tmp_path)
+    handler(part, "own_set")(own_set({"a.example.org": "vpn", "b.example.org": "ru"}, ver=1, upto=("", 0)))
+    (call,) = scene.calls("lan.domain_sync")
+    assert (set(call["vpn"]), set(call["ru"])) == ({"a.example.org"}, {"b.example.org"})
+    acks = scene.said("own_ack")
+    assert acks and acks[-1]["ok"] is True
+
+
+def test_a_canon_that_misses_own_edits_is_not_applied(tmp_path):
+    st, scene, part = own_stand(tmp_path)
+    synced(st, scene, part, {"a.example.org": "vpn"})
+    st.api.edit("add", ("b.example.org",))
+    run, n, _, _ = scene.events()[-1]
+    syncs = len(scene.calls("lan.domain_sync"))
+    handler(part, "own_set")(own_set({"a.example.org": "vpn"}, ver=2, upto=(run, n - 1)))
+    assert len(scene.calls("lan.domain_sync")) == syncs, "канон без своей правки затёр её старым списком"
+    assert "b.example.org" in scene.vpn
+    handler(part, "own_set")(own_set({"a.example.org": "vpn"}, ver=2, upto=("other-run", n + 5)))
+    assert len(scene.calls("lan.domain_sync")) == syncs, "канон чужого запуска принят за учёт своих правок"
+    handler(part, "own_set")(own_set({"a.example.org": "vpn", "b.example.org": "vpn", "c.example.org": "ru"},
+                                     ver=3, upto=(run, n)))
+    assert len(scene.calls("lan.domain_sync")) == syncs + 1, "канон, учевший все правки, не применён"
+    assert st.api.state().pending == 0
+
+
+def test_hello_names_the_fingerprint_of_the_applied_canon(tmp_path):
+    st, scene, part = own_stand(tmp_path)
+    items = {"a.example.org": "vpn"}
+    handler(part, "own_set")(own_set(items, ver=4, upto=("", 0)))
+    want = ownlists.digest(GEN, 4, ownlists.clean(items), ("", 0))
+    assert part.hello().get("own_hash") == want
+
+
+def test_a_missing_file_is_never_a_removal(tmp_path):
+    st, scene, part = own_stand(tmp_path)
+    synced(st, scene, part, {"a.example.org": "vpn", "b.example.org": "ru"})
+    sent = len(scene.events())
+    scene.files = False
+    own, _ = st.api.observe()
+    assert [e for e in scene.events()[sent:] if e[3] == "del"] == [], "пропавший файл ушёл удалениями"
+    assert own.pending == 0
+
+
+def test_an_edit_past_the_agent_becomes_an_edit_to_the_server(tmp_path):
+    st, scene, part = own_stand(tmp_path)
+    synced(st, scene, part, {"a.example.org": "vpn"})
+    scene.vpn.add("b.example.org")
+    st.api.observe()
+    assert ("b.example.org", "vpn") in [(d, k) for _, _, d, k in scene.events()], "правка мимо агента потеряна"
+
+
+def test_an_unchanged_fingerprint_reads_no_lists(tmp_path):
+    st, scene, part = own_stand(tmp_path)
+    synced(st, scene, part, {"a.example.org": "vpn"})
+    st.api.observe()
+    lists = len(scene.calls("lan.domain_list"))
+    st.api.observe()
+    assert len(scene.calls("lan.domain_list")) == lists, "отпечаток тот же — а списки читаются целиком"
+
+
+def test_a_canon_broken_on_the_gateway_is_acked_as_such_and_marked_for_a_retry(tmp_path):
+    st, scene, part = own_stand(tmp_path)
+    scene.ends["landomain"] = ("refused", "write_reverted")
+    handler(part, "own_set")(own_set({"a.example.org": "vpn"}, ver=1, upto=("", 0)))
+    ack = scene.said("own_ack")[-1]
+    assert ack["ok"] is False
+    assert reasons.parse_reason("own", ack.get("why")).c in ("write", "host")
+    assert scene.notes() and scene.notes()[-1] != "", "поломка на шлюзе не отмечена — повтор не попросят"
+    assert st.api.state().sync == "failed"
+
+
+def test_an_applied_canon_clears_the_mark(tmp_path):
+    st, scene, part = own_stand(tmp_path)
+    handler(part, "own_set")(own_set({"a.example.org": "vpn"}, ver=1, upto=("", 0)))
+    assert scene.notes() and scene.notes()[-1] == "", "применённый канон не снял отметку поломки"
+
+
+def test_a_server_rejection_is_not_a_breakage_on_the_gateway(tmp_path):
+    st, scene, part = own_stand(tmp_path)
+    handler(part, "own_set")(own_set({"a.example.org": "vpn"}, ver=1, upto=("", 0),
+                                     rej=(("10.0.0.1", "not_domain"),)))
+    assert all(n == "" for n in scene.notes()), "отказ сервера принят за поломку на шлюзе"
+    own = st.api.state()
+    assert own.sync == "rejected" and [r.domain for r in own.rejected] == ["10.0.0.1"]
+
+
+def test_state_counts_and_sync(tmp_path):
+    st, scene, part = own_stand(tmp_path, Scene(vpn=(), ru=()))
+    synced(st, scene, part, {"a.example.org": "vpn", "b.example.org": "ru", "c.example.org": "vpn"})
+    own, checks = st.api.observe()
+    assert (own.vpn, own.ru, own.active, own.sync) == (2, 1, True, "synced")
+    assert checks and all(c.group == "own" for c in checks)
+
+
+def test_sync_off_compares_nothing(tmp_path):
+    st, scene, part = own_stand(tmp_path)
+    synced(st, scene, part, {"a.example.org": "vpn"})
+    scene.lan_mode = False
+    scene.vpn.add("b.example.org")
+    sent = len(scene.events())
+    own, _ = st.api.observe()
+    assert own.sync == "off" and own.active is False
+    assert scene.events()[sent:] == [], "синхронизация выключена — а правка мимо агента ушла серверу"
+
+
+def test_the_fill_task_is_declared(tmp_path):
+    st, _, _ = own_stand(tmp_path)
+    assert "gw.own.fill" in [t.name for t in st.built.tasks]
+
+
+def test_the_module_emits_no_events(tmp_path):
+    st, scene, part = own_stand(tmp_path)
+    scene.ends["landomain"] = ("refused", "write_reverted")
+    handler(part, "own_set")(own_set({"a.example.org": "vpn"}, ver=1, upto=("", 0)))
+    st.api.observe()
+    assert st.events.kinds() == [], "свои списки событий не выпускают — состояние видно в мониторе"

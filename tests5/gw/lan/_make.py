@@ -1,0 +1,246 @@
+"""Как тесты поднимают модуль `gw.lan` — все догадки о том, чего договор не называет, в одном месте.
+
+Что взято из договора (`gw.md` §5, `gw/lan/{api,model}.py`):
+- четыре операции (`state`, `router`, `lists_refresh`, `observe`); такт `gw.lan.lists` (раз в `LISTS_EVERY_S`, сдвиг
+  40 %, ходит в сеть); пока фиды возит канал (сессия жива, фиды приходили не раньше `FEEDS_FRESH_S`), такт никуда
+  не ходит; `FAILS_TO_TELL` провалов подряд — `evt_gateway_transit_lists_failed` (`reason` — код `ListsWhy`, `os`);
+- часть канала (`gw.channel.Part`): слова `lists`, `lists_part`, `lists_ok`, ответ `lists_ack` (причина —
+  `wire.gwchan.reasons.ListsWhy`), поле `hello.lists_hash`; фиды кладёт служба хоста (`lan.feed_put`) после сверки
+  отпечатка (`wire.gwchan.link.feeds_hash`) и потолков размера;
+- нужды: `gw.host.reassert(throttled)`, `env()`, `plumbing()`; `gw.channel` (`state`, `send`, `retry_*`); сторона
+  хоста — `lan.lists_*`, `lan.feed_put`, `fw.gw_lan_table`, `iface.addrs_all`, `route.link_routes`, `dns.upstreams`,
+  `dns.query_local`, `unit.state` (dnsmasq), `job.wait`.
+
+Догадки (на стыке правится только этот файл):
+- `gw/lan/build.py::build(base, *, host, gw_host, channel) -> Built`; `gw_host` — `gw.host.api.Api`, `channel` —
+  `gw.channel.api.Api`;
+- сторона хоста — `gw.lan._host.core.Core(host_client)` (нет такого — `gw.lan._host.Core`);
+- часть канала — `gw/lan/serves.py::Part(lan_api)` (конструктор берёт исполнителя `Api` модуля, как прочие
+  `serves.py`); слово разбирается в обработчике сразу (синхронно); обработчику отдаётся тело, как его разобрал
+  словарь (`kinds.parse("server", …).body`);
+- ответ `lists_ack` уходит `channel.send` или `channel.queue` — тест принимает оба пути;
+- «фиды приходили каналом» — принятое `lists` (и подтверждение `lists_ok` того же отпечатка);
+- своя задача списков — `lan.lists_refresh(from_feed=False)` (помощник качает сам), фиды канала —
+  `lan.lists_refresh(from_feed=True)` после `lan.feed_put`;
+- `Transit.updated_at` — позднее из `lists_state().updated_at` и момента, когда канал привёз фиды.
+"""
+from __future__ import annotations
+
+import base64
+import importlib
+import json
+import os
+import zlib
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Callable, Mapping
+
+from awgbot.agent.gw.channel import api as channel_api
+from awgbot.agent.gw.channel.model import Server, State
+from awgbot.agent.gw.host import api as gw_host_api
+from awgbot.agent.gw.host.model import Env, Link, Plumbing, Probe, Reasserted, Stale, Uplink
+from awgbot.agent.kernel.host import HostRefusal, HostRefused
+from awgbot.agent.wire.gwchan import kinds
+from awgbot.agent.wire.gwchan.link import feeds_hash
+from awgbot.core.dns.model import Upstream
+from awgbot.core.fw.model import GwCount, GwLanTable
+from awgbot.core.iface.model import LinkAddrs
+from awgbot.core.job.model import Job, Started
+from awgbot.core.lan.model import ListsState
+from awgbot.core.model import Ran
+from awgbot.core.unit.model import UnitState
+from tests5.kit import FakeClock, FakeHost, Stand, fake, stand
+
+JOB = "0123456789abcdef"
+LAN4 = "192.168.50.0/24"
+LAN_ADDR = "192.168.50.2"
+LAN_IF = "eth0"
+RESOLVER = "10.8.0.1"
+DOMAINS = "a.example.org\nb.example.org\n"
+NETS = "198.51.100.0/24\n203.0.113.0/24\n"
+
+
+def refusal(op: str, code: str = "failed", why: str = "exit") -> HostRefused:
+    return HostRefused(HostRefusal(op=op, code=code, why=why, detail="DUMMY"))     # type: ignore[arg-type]
+
+
+def zblob(domains: str = DOMAINS, nets: str = NETS) -> str:
+    return base64.b64encode(zlib.compress(json.dumps({"domains": domains, "nets": nets}).encode())).decode()
+
+
+def lists_word(domains: str = DOMAINS, nets: str = NETS, *, hash_: str | None = None) -> Mapping[str, Any]:
+    """Тело слова `lists`, как его разобрал словарь."""
+    body = {"t": "lists", "hash": hash_ or feeds_hash(domains, nets), "z": zblob(domains, nets)}
+    return kinds.parse("server", body).body
+
+
+def server_word(kind: str, body: Mapping[str, Any]) -> Mapping[str, Any]:
+    return kinds.parse("server", {"t": kind, **body}).body                       # type: ignore[arg-type]
+
+
+def moment(at: datetime) -> str:
+    from awgbot.agent.kernel.clock import STORE_TZ
+    return at.astimezone(STORE_TZ).isoformat(timespec="seconds")
+
+
+def at_of(value: str | None) -> datetime | None:
+    return None if value is None else datetime.fromisoformat(value)
+
+
+class Scene:
+    """Хост шлюза для VPN-транзита: помощник списков, каталог фидов, резолвер, таблица `awg_lan`; канал и обвязка."""
+
+    def __init__(self, clock: FakeClock, *, lan_mode: bool = True, online: bool = True) -> None:
+        self.clock = clock
+        self.host = FakeHost()
+        self.lan_mode = lan_mode
+        self.online = online
+        self.feeds: dict[str, bytes] = {}
+        self.lists_runs: list[bool] = []                    # from_feed каждого задания списков
+        self.lists_end: tuple[str, str | None] = ("ok", None)
+        self.lists_state = ListsState(updated_at=None, domains=0, nets=0, ok=True, source=None, own_vpn=0,
+                                      own_ru=0, own_sync=True)
+        self.upstreams: tuple[Upstream, ...] = (Upstream(addr="10.9.1.1", port=53, sent=0, failed=0),)  # type: ignore[arg-type]
+        self.lan_pkts = 0
+        self.fail: dict[str, HostRefused] = {}
+        self.journal: list[tuple[str, dict[str, Any]]] = []
+        h = self.host
+        for op, fn in {
+            "lan.lists_refresh": self._refresh,
+            "job.wait": self._wait,
+            "lan.lists_state": lambda: self.lists_state,
+            "lan.feed_put": self._feed_put,
+            "fw.gw_lan_table": lambda: GwLanTable(present=True, sets=(GwCount(name="lan_dst4", count=2),),
+                                                  chains=("prerouting", "forward"), lan_pkts=self.lan_pkts,
+                                                  dns_pkts=0),
+            "iface.addrs_all": lambda: (LinkAddrs(name=LAN_IF, addrs=(LAN_ADDR + "/24",)),),       # type: ignore[arg-type]
+            "route.link_routes": lambda dev: (LAN4,),
+            "dns.upstreams": lambda: self.upstreams,
+            "dns.query_local": lambda name, qtype, qclass: ("198.51.100.7",),
+            "unit.state": lambda name: UnitState(active="active", file_state="enabled", result="success"),
+        }.items():
+            h.answer_with(op, self._logged(op, fn))
+        self.gw_host = fake(gw_host_api.Api)
+        g = self.gw_host
+        g.answer_with("env", self._env)
+        g.answer_with("plumbing", lambda: Plumbing(unit="active", enabled=True, mark="confirmed",       # type: ignore[arg-type]
+                                                   lan_addr=LAN_ADDR, router="192.168.50.1",          # type: ignore[arg-type]
+                                                   current=True, installed=True))
+        g.answer_with("reassert", lambda why, throttled=False: Reasserted(state="done"))
+        self.channel = fake(channel_api.Api)
+        c = self.channel
+        c.answer_with("state", lambda: State(online=self.online, since=None, joining=False, need=None,
+                                             need_here=False))
+        c.answer_with("server", lambda: Server(role="active", carries=True, standby=True, slot_name="gw-one",
+                                               version=None, bot="", bot_name="", lan_virtual=()))
+        c.answer_with("send", lambda kind, body: self.online)
+        c.answer_with("queue", lambda kind, body: None)
+        c.answer_with("retry_note", lambda delivery, broken: None)
+        c.answer_with("retry_due", lambda delivery: False)
+
+    # ── обстановка ───────────────────────────────────────────────────────────
+    def _logged(self, op: str, fn: Callable[..., Any]) -> Callable[..., Any]:
+        def run(**args: Any) -> Any:
+            self.journal.append((op, dict(args)))
+            err = self.fail.get(op)
+            if err is not None:
+                raise err
+            return fn(**args)
+        return run
+
+    def refuse(self, op: str, code: str = "failed", why: str = "exit") -> None:
+        self.fail[op] = refusal(op, code, why)
+
+    def allow(self, op: str) -> None:
+        self.fail.pop(op, None)
+
+    def _env(self) -> Env:
+        return Env(client_subnet="10.8.0.0/24", link_if="awg-gw", admin_ips=("10.8.0.2",),       # type: ignore[arg-type]
+                   lan_mode=self.lan_mode, lan_subnets=(LAN4,) if self.lan_mode else (),           # type: ignore[arg-type]
+                   peer_lan_nets=(), resolver=RESOLVER if self.lan_mode else None,                   # type: ignore[arg-type]
+                   channel_port=8787)                                                                # type: ignore[arg-type]
+
+    def _refresh(self, from_feed: bool) -> Started:
+        self.lists_runs.append(from_feed)
+        return Started(job=JOB)                                                     # type: ignore[arg-type]
+
+    def _wait(self, id: str, seconds: int) -> Job:
+        end, why = self.lists_end
+        ran = Ran(end=end, how="done" if end == "ok" else None, why=why,               # type: ignore[arg-type]
+                  text="" if end == "ok" else "DUMMY helper said no")
+        return Job(id=id, kind="lanlists", ran=ran)                                 # type: ignore[arg-type]
+
+    def _feed_put(self, name: str, data: int) -> None:
+        chunks: list[bytes] = []
+        offset = 0
+        while True:
+            piece = os.pread(data, 1 << 20, offset)
+            if not piece:
+                break
+            chunks.append(piece)
+            offset += len(piece)
+        self.feeds[name] = b"".join(chunks)
+
+    def stats(self, sent: int, failed: int) -> None:
+        self.upstreams = (Upstream(addr="10.9.1.1", port=53, sent=sent, failed=failed),)   # type: ignore[arg-type]
+
+    # ── журнал ───────────────────────────────────────────────────────────────
+    def ops(self) -> list[str]:
+        return [op for op, _ in self.journal]
+
+    def said(self, kind: str) -> list[Mapping[str, Any]]:
+        """Тела слов `kind`, ушедших серверу (`send` или `queue`), — разобранные словарём стороны шлюза."""
+        out: list[Mapping[str, Any]] = []
+        for call in self.channel.calls:
+            if call.op in ("send", "queue") and call.args["kind"] == kind:
+                out.append(kinds.parse("gateway", {"t": kind, **dict(call.args["body"])}).body)
+        return out
+
+
+def probe() -> Probe:
+    """Живой обход обвязки одного такта (для `observe`): поля, которые `gw.lan` читает, — согласованы со `Scene`."""
+    link = Link(up=True, alive=True, handshake="fresh", age=10, rx=0, tx=0, addr="10.99.0.2/30",       # type: ignore[arg-type]
+                peer="203.0.113.10", month="2026-01", month_rx=0, month_tx=0,                          # type: ignore[arg-type]
+                at="2026-01-15T12:00:00+03:00")                                                        # type: ignore[arg-type]
+    uplink = Uplink(iface="awg0", handshake="fresh", age=5, endpoint="vpn.example.org",                 # type: ignore[arg-type]
+                    endpoint_is_ip=False, device="ab12cd34", rule=True, route=True)
+    plumbing = Plumbing(unit="active", enabled=True, mark="confirmed", lan_addr=LAN_ADDR,              # type: ignore[arg-type]
+                        router="192.168.50.1", current=True, installed=True)                         # type: ignore[arg-type]
+    return Probe(link=link, uplink=uplink, table=None, plumbing=plumbing, checks=(), stale=Stale())
+
+
+def _host_side(pkg: str, client: FakeHost) -> Any:
+    try:
+        mod = importlib.import_module(pkg + "._host.core")
+    except ModuleNotFoundError:
+        mod = importlib.import_module(pkg + "._host")
+    return mod.Core(client)
+
+
+def lan_stand(tmp_path: str | Path, scene: Scene | None = None, *,
+              clock: FakeClock | None = None) -> tuple[Stand, Scene, Any]:
+    """Модуль `gw.lan` своей сборкой над `Scene` и его часть канала (`serves.Part`)."""
+    from awgbot.agent.gw.lan import build as lan_build
+    from awgbot.agent.gw.lan import serves as lan_serves
+    clock = clock or (scene.clock if scene is not None else FakeClock())
+    scene = scene or Scene(clock)
+    Path(tmp_path).mkdir(parents=True, exist_ok=True)
+    st = stand(lan_build.build, "gw.lan", tmp_path, role="gateway", clock=clock,
+               host=_host_side("awgbot.agent.gw.lan", scene.host), gw_host=scene.gw_host, channel=scene.channel)
+    return st, scene, lan_serves.Part(st.api)
+
+
+def handler(part: Any, kind: str) -> Callable[[Mapping[str, Any]], None]:
+    words = part.words()
+    assert kind in words, f"часть gw.lan не разбирает слово {kind!r} (разбирает {sorted(words)})"
+    return words[kind]                                                              # type: ignore[no-any-return]
+
+
+def check(checks: tuple[Any, ...], code: str) -> Any:
+    found = [c for c in checks if c.code == code]
+    assert found, f"проверки {code!r} нет среди {[c.code for c in checks]}"
+    return found[0]
+
+
+__all__ = ["DOMAINS", "JOB", "LAN4", "LAN_ADDR", "LAN_IF", "NETS", "RESOLVER", "Scene", "at_of", "check", "handler",
+           "lan_stand", "lists_word", "moment", "probe", "refusal", "server_word", "zblob"]
