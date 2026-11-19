@@ -1,45 +1,56 @@
-"""
-duckdns.py — DuckDNS (`https://www.duckdns.org/update?domains=…&token=…&ip=…`).
+"""duckdns.py — DuckDNS (`https://www.duckdns.org/update?domains=…&token=…&ip=…`).
 
-Настройка: `{provider: "duckdns", name: "myvpn.duckdns.org", token: "…"}`.
-API чтения у DuckDNS нет — `read` идёт к авторитетным серверам зоны.
+API чтения у DuckDNS нет — нынешнее значение читается у авторитетного сервера зоны. Проверка токена — обновление
+тем же адресом, что стоит сейчас.
 """
 from __future__ import annotations
 
-from .common import DnsError, Refused, http, ipv4, read_authoritative, refusal_status
+from typing import Callable, Final
 
-id = "duckdns"
-human = "DuckDNS"
-# срок доставки правки на авторитетные серверы (common.apply_wait_s): официальной цифры нет,
-# TTL записи — 60 с
-APPLY_S = 300
-_URL = "https://www.duckdns.org/update"
+from awgbot.agent.reserve.record.api import Http
+from awgbot.agent.reserve.record.dnsapi.common import AuthRead, Calls, ipv4, need_token, read_auth, refusal_status
+from awgbot.agent.reserve.record.model import DnsApiError, DnsConf
+from awgbot.agent.reserve.res.model import Provider
+from awgbot.proto.types import Addr4
 
-
-def _sub(cfg: dict) -> str:
-    name = str(cfg.get("name", "")).strip(".").lower()
-    if not name.endswith(".duckdns.org"):
-        raise Refused("DuckDNS: имя должно оканчиваться на .duckdns.org")   # запроса не было
-    return name[: -len(".duckdns.org")]
+URL: Final = "https://www.duckdns.org/update"
+SUFFIX: Final = ".duckdns.org"
+# срок доставки правки на авторитетные серверы: официальной цифры нет, TTL записи — 60 с
+APPLY_S: Final = 300
 
 
-def read(cfg: dict) -> str:
-    addrs = read_authoritative(str(cfg.get("name", "")))
-    if not addrs:
-        raise DnsError(f"DuckDNS: записи {cfg.get('name')} нет")
-    return addrs[0]
+class DuckDns:
+    id: Provider = "duckdns"
+    apply_s: int = APPLY_S
+
+    def __init__(self, http: Http, auth: AuthRead, monotonic: Callable[[], float]) -> None:
+        self._http: Final = http
+        self._auth: Final = auth
+        self._monotonic: Final = monotonic
+
+    def read(self, conf: DnsConf) -> Addr4:
+        return read_auth(self._auth, conf)
+
+    def put(self, conf: DnsConf, ip: Addr4) -> None:
+        target = ipv4(ip)
+        name = conf.name.strip(".").lower()
+        if not name.endswith(SUFFIX):
+            raise DnsApiError("no_zone")                  # запроса не было: имя не у DuckDNS
+        need_token(conf)
+        calls = Calls(self._http, conf, self._monotonic)
+        code, text = calls.request("GET", f"{URL}?domains={name[:-len(SUFFIX)]}&token={conf.token}&ip={target}")
+        answer = text.strip()
+        if code == 200 and answer == "OK":
+            return
+        # «KO» (токен или имя не приняты) и 4xx — явный отказ; 5xx и 408 — исход не известен; прочее — не разобрано
+        if (code == 200 and answer == "KO") or refusal_status(code):
+            raise calls.fail("refused", answer[:40] or code)
+        raise calls.fail("server_error" if code >= 500 or code == 408 else "garbled", answer[:40] or code)
+
+    def check(self, conf: DnsConf) -> Addr4:
+        cur = self.read(conf)
+        self.put(conf, cur)
+        return cur
 
 
-def set(cfg: dict, ip: str) -> None:  # noqa: A001
-    code, text = http("GET", f"{_URL}?domains={_sub(cfg)}&token={cfg.get('token', '')}&ip={ipv4(ip)}")
-    if code != 200 or text.strip() != "OK":
-        # «KO» (токен или имя не приняты) и 4xx — явный отказ; пустой ответ, 5xx — исход неизвестен
-        refused = (code == 200 and text.strip() == "KO") or refusal_status(code)
-        raise (Refused if refused else DnsError)(f"DuckDNS: ответ {text.strip()[:40] or code}")
-
-
-def check(cfg: dict) -> str:
-    """Проверка токена — обновление тем же адресом, что стоит сейчас."""
-    cur = read(cfg)
-    set(cfg, cur)
-    return cur
+__all__ = ["APPLY_S", "DuckDns", "SUFFIX", "URL"]

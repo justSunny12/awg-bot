@@ -1,30 +1,37 @@
-"""
-manual.py — запись меняет человек: API нет, автоматический переезд невозможен.
+"""manual.py — запись меняет человек: API нет, автоматический переезд невозможен.
 
-Настройка: `{provider: "manual", name: "vpn.example.com"}`. Чтение — у
-авторитетных серверов зоны, чтобы факт смены был виден и в этом режиме.
+Чтение — у авторитетного сервера зоны, чтобы факт смены был виден и в этом режиме; правка — явный отказ
+`not_supported`.
 """
 from __future__ import annotations
 
-from .common import DnsError, NotSupported, read_authoritative
+from typing import Callable, Final
 
-id = "manual"
-human = "вручную"
-# запись меняет человек: срок, который ему дан (common.apply_wait_s; как шаг записи переезда
-# кнопкой у основы — outbound RECORD_WAIT_S)
-APPLY_S = 1800
+from awgbot.agent.reserve.record.api import Http
+from awgbot.agent.reserve.record.dnsapi.common import AuthRead, read_auth
+from awgbot.agent.reserve.record.model import DnsApiError, DnsConf
+from awgbot.agent.reserve.res.model import Provider
+from awgbot.proto.types import Addr4
 
-
-def read(cfg: dict) -> str:
-    addrs = read_authoritative(str(cfg.get("name", "")))
-    if not addrs:
-        raise DnsError(f"записи {cfg.get('name')} нет")
-    return addrs[0]
+# запись меняет человек: срок, который ему дан (как шаг записи переезда кнопкой — `RECORD_WAIT_S`)
+APPLY_S: Final = 1800
 
 
-def set(cfg: dict, ip: str) -> None:  # noqa: A001
-    raise NotSupported("запись меняется вручную у провайдера")
+class Manual:
+    id: Provider = "manual"
+    apply_s: int = APPLY_S
+
+    def __init__(self, http: Http, auth: AuthRead, monotonic: Callable[[], float]) -> None:
+        self._auth: Final = auth
+
+    def read(self, conf: DnsConf) -> Addr4:
+        return read_auth(self._auth, conf)
+
+    def put(self, conf: DnsConf, ip: Addr4) -> None:
+        raise DnsApiError("not_supported")
+
+    def check(self, conf: DnsConf) -> Addr4:
+        return self.read(conf)
 
 
-def check(cfg: dict) -> str:
-    return read(cfg)
+__all__ = ["APPLY_S", "Manual"]

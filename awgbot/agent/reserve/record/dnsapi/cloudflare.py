@@ -1,71 +1,84 @@
-"""
-cloudflare.py — Cloudflare DNS API (токен с правом `Zone.DNS: Edit` на одну зону).
+"""cloudflare.py — Cloudflare DNS API (токен с правом `Zone.DNS: Edit` на одну зону).
 
-Настройка: `{provider: "cloudflare", name: "vpn.example.com", token: "…"}`.
-Зона и запись ищутся по имени при каждом вызове: id не хранятся, чтобы
-перенос зоны или пересоздание записи не ломали смену.
+Зона и запись ищутся по имени при каждом вызове: id не хранятся, чтобы перенос зоны или пересоздание записи не
+ломали смену. Правка — `PATCH` записи с её же TTL (нет — 60) и выключенным прокси.
 """
 from __future__ import annotations
 
-import json
+from typing import Callable, Final
 
-from .common import DnsError, Refused, http, ipv4, refusal_status
+from awgbot.agent.reserve.record.api import Http
+from awgbot.agent.reserve.record.dnsapi.common import AuthRead, Calls, ipv4, need_token
+from awgbot.agent.reserve.record.model import DnsApiError, DnsConf
+from awgbot.agent.reserve.res.model import Provider
+from awgbot.proto.types import Addr4
 
-id = "cloudflare"
-human = "Cloudflare"
-# срок доставки правки из API на авторитетные серверы зоны (common.apply_wait_s): документированный
-# максимум Cloudflare — «изменения могут занять до 5 минут»; Auto TTL — 300 с
-APPLY_S = 300
-_API = "https://api.cloudflare.com/client/v4"
-
-
-def _call(cfg: dict, method: str, path: str, body: dict | None = None) -> dict:
-    code, text = http(method, _API + path, headers={"Authorization": f"Bearer {cfg.get('token', '')}"}, body=body)
-    try:
-        data = json.loads(text)
-    except ValueError as e:
-        raise DnsError(f"Cloudflare ответил не JSON (код {code})") from e
-    if not isinstance(data, dict):                    # список, строка, число — не ответ API
-        raise DnsError(f"Cloudflare ответил не объектом JSON (код {code})")
-    if code != 200 or not data.get("success"):
-        errors = data.get("errors") if isinstance(data.get("errors"), list) else []
-        errs = "; ".join(str(e.get("message", e) if isinstance(e, dict) else e) for e in errors[:2]) or f"код {code}"
-        # 4xx с телом API — явный отказ (правка не принята); 5xx и прочее — исход неизвестен
-        raise (Refused if refusal_status(code) else DnsError)(f"Cloudflare: {errs}"[:200])
-    return data
+API: Final = "https://api.cloudflare.com/client/v4"
+# срок доставки правки из API на авторитетные серверы зоны: документированный максимум Cloudflare — «изменения могут
+# занять до 5 минут»; Auto TTL — 300 с
+APPLY_S: Final = 300
 
 
-def _zone_id(cfg: dict) -> str:
-    labels = str(cfg.get("name", "")).strip(".").split(".")
-    for i in range(len(labels) - 1):
-        zone = ".".join(labels[i:])
-        res = _call(cfg, "GET", f"/zones?name={zone}&status=active").get("result") or []
-        if res:
-            return str(res[0]["id"])
-    raise Refused(f"Cloudflare: зона для {cfg.get('name')} не найдена у этого токена")
+def _ok(code: int, data: dict[str, object]) -> bool:
+    return code == 200 and bool(data.get("success"))
 
 
-def _record(cfg: dict) -> dict:
-    zid = _zone_id(cfg)
-    res = _call(cfg, "GET", f"/zones/{zid}/dns_records?type=A&name={cfg.get('name')}").get("result") or []
-    if not res:
-        raise Refused(f"Cloudflare: A-записи {cfg.get('name')} нет")
-    if len(res) > 1:
-        raise Refused(f"Cloudflare: у {cfg.get('name')} несколько A-записей ({len(res)}) — оставь одну")
-    rec = dict(res[0])
-    rec["_zone"] = zid
-    return rec
+def _error(data: dict[str, object]) -> str:
+    errors = data.get("errors")
+    items = errors[:2] if isinstance(errors, list) else []
+    return "; ".join(str(e.get("message", e) if isinstance(e, dict) else e) for e in items)
 
 
-def read(cfg: dict) -> str:
-    return ipv4(_record(cfg).get("content", ""))
+class Cloudflare:
+    id: Provider = "cloudflare"
+    apply_s: int = APPLY_S
+
+    def __init__(self, http: Http, auth: AuthRead, monotonic: Callable[[], float]) -> None:
+        self._http: Final = http
+        self._monotonic: Final = monotonic
+
+    def _calls(self, conf: DnsConf) -> Calls:
+        need_token(conf)
+        return Calls(self._http, conf, self._monotonic)
+
+    def _call(self, calls: Calls, conf: DnsConf, method: str, path: str,
+              body: dict[str, object] | None = None) -> dict[str, object]:
+        return calls.json_call(method, API + path, headers={"Authorization": f"Bearer {conf.token}"}, body=body,
+                               ok=_ok, error=_error)
+
+    def _zone_id(self, calls: Calls, conf: DnsConf) -> str:
+        labels = conf.name.strip(".").split(".")
+        for i in range(len(labels) - 1):
+            zone = ".".join(labels[i:])
+            res = self._call(calls, conf, "GET", f"/zones?name={zone}&status=active").get("result")
+            if isinstance(res, list) and res and isinstance(res[0], dict):
+                return str(res[0].get("id", ""))
+        raise DnsApiError("no_zone")
+
+    def _record(self, calls: Calls, conf: DnsConf) -> tuple[str, dict[str, object]]:
+        zid = self._zone_id(calls, conf)
+        res = self._call(calls, conf, "GET", f"/zones/{zid}/dns_records?type=A&name={conf.name}").get("result")
+        recs = [r for r in res if isinstance(r, dict)] if isinstance(res, list) else []
+        if not recs:
+            raise DnsApiError("no_record")
+        if len(recs) > 1:
+            raise DnsApiError("many_records", str(len(recs)))
+        return zid, recs[0]
+
+    def read(self, conf: DnsConf) -> Addr4:
+        calls = self._calls(conf)
+        return ipv4(self._record(calls, conf)[1].get("content", ""))
+
+    def put(self, conf: DnsConf, ip: Addr4) -> None:
+        target = ipv4(ip)
+        calls = self._calls(conf)
+        zid, rec = self._record(calls, conf)
+        ttl = rec.get("ttl")
+        self._call(calls, conf, "PATCH", f"/zones/{zid}/dns_records/{rec.get('id', '')}",
+                   {"content": target, "ttl": ttl if isinstance(ttl, int) and ttl > 0 else 60, "proxied": False})
+
+    def check(self, conf: DnsConf) -> Addr4:
+        return self.read(conf)
 
 
-def set(cfg: dict, ip: str) -> None:  # noqa: A001 — имя из интерфейса провайдера
-    rec = _record(cfg)
-    _call(cfg, "PATCH", f"/zones/{rec['_zone']}/dns_records/{rec['id']}",
-          {"content": ipv4(ip), "ttl": int(rec.get("ttl") or 60), "proxied": False})
-
-
-def check(cfg: dict) -> str:
-    return read(cfg)
+__all__ = ["API", "APPLY_S", "Cloudflare"]
