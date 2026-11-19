@@ -109,6 +109,7 @@ class Migration:
 
     # ── тактам и шагам старта этой сборки ────────────────────────────────────
     def _watch_tick(self) -> None:
+        _promote.retire_old(self._c)
         _watch.tick(self._c)
 
     def _restart_tick(self) -> None:

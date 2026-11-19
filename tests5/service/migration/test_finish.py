@@ -153,6 +153,20 @@ def test_the_slot_device_follows_its_twin(w):
     assert len(kept) == 1 and kept[0]["slot"] == 3 and kept[0]["old_pub"] != kept[0]["new_pub"]
 
 
+def test_a_slot_whose_pair_did_not_close_returns_to_the_old_record(w):
+    """Как в 4.2.0: пир старой записи не снялся — пара остаётся нетронутой, слот шлюза — на старой записи (иначе
+    отмена переезда оставила бы слот на спрятанном двойнике)."""
+    p, (d1, _) = _moving(w)
+    w.slots.reset("by_device").answer_with("by_device", lambda device: 3 if device == d1 else None)
+    w.wires.refuse("drop")
+    got = _admin(w, w.migration.finish)
+    assert got.promoted == "" and got.failed, "стенд: отказ снятия пира не оставил пару"
+    puts = [c["device"] for c in w.slots.calls_of("device_put")]
+    assert puts and puts[-1] == d1, f"пара не закрыта, а слот остался на двойнике: {puts}"
+    moved = w.slots.calls_of("keep_device_moved")
+    assert len(moved) == 2 and (moved[0]["old_pub"], moved[0]["new_pub"]) == (moved[1]["new_pub"], moved[1]["old_pub"])
+
+
 # ── перезапуск после завершения ──────────────────────────────────────────────
 
 def test_the_restart_tick_pauses_the_pair_then_restarts_the_agent(w):
@@ -188,6 +202,36 @@ def test_after_the_restart_the_promoted_interface_is_told_once(w):
     w.rebuild()
     w.start("migration")
     assert w.mig_events.of("evt_migration_promoted") == [], "«интерфейс стал основным» сказано второй раз"
+
+
+def test_an_old_interface_that_did_not_go_down_is_retired_again(w):
+    """Прежний основной не погас на старте (служба хоста разово отказала) — он не остаётся окном следующего
+    переезда навсегда: гашение повторяют следующий старт и такт наблюдения, слово о повышении — один раз."""
+    _moving(w)
+    _admin(w, w.migration.finish)
+    w.peers.api.reset("iface_retire").refuse("iface_retire", "unavailable", {"via": "core", "code": "busy",
+                                                                             "why": "job"})
+    w.rebuild()
+    w.start("migration")
+    assert len(w.mig_events.of("evt_migration_promoted")) == 1
+    assert w.migration.state().stage != "off", "стенд: отказ гашения не оставил окна"
+    w.peers.api.reset("iface_retire").answer_with("iface_retire", w.peers._retire)   # служба хоста снова гасит
+    w.rebuild()
+    w.start("migration")
+    assert w.migration.state().stage == "off", "прежний основной остался окном переезда после отказа гашения"
+    assert w.mig_events.of("evt_migration_promoted") == [], "«интерфейс стал основным» сказано второй раз"
+
+
+def test_the_watch_tick_retires_the_old_interface_without_a_restart(w):
+    _moving(w)
+    _admin(w, w.migration.finish)
+    w.peers.api.reset("iface_retire").refuse("iface_retire", "unavailable", {"via": "core", "code": "busy",
+                                                                             "why": "job"})
+    w.rebuild()
+    w.start("migration")
+    w.peers.api.reset("iface_retire").answer_with("iface_retire", w.peers._retire)
+    w.tick("migration.watch")
+    assert w.migration.state().stage == "off", "такт наблюдения не повторил гашение прежнего интерфейса"
 
 
 # ── порты нижних ─────────────────────────────────────────────────────────────

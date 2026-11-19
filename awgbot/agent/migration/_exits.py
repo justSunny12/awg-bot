@@ -89,14 +89,26 @@ def _keys(c: Ctx) -> dict[int, WgKey]:
 
 
 def _close(c: Ctx, old: Device, twin: Device, keys: dict[int, WgKey]) -> None:
-    """Пара — к одной записи: слот шлюза старой записи — двойнику, затем старая запись и её пир прочь."""
+    """Пара — к одной записи: слот шлюза старой записи — двойнику, затем старая запись и её пир прочь. Старая
+    запись не ушла (служба хоста не сняла пир) — слот возвращается на неё: пара остаётся как была, и отмена
+    переезда не оставит слот на спрятанном двойнике."""
     slot = c.slots.by_device(int(old.id))
+    old_pub, new_pub = keys.get(int(old.id)), keys.get(int(twin.id))
     if slot is not None:
         c.slots.device_put(slot, int(twin.id))
-        old_pub, new_pub = keys.get(int(old.id)), keys.get(int(twin.id))
         if old_pub is not None and new_pub is not None:
             c.slots.keep_device_moved(slot, old_pub, new_pub)
-    c.devices.twin_keep(int(old.id))
+    try:
+        c.devices.twin_keep(int(old.id))
+    except (ApiError, HostRefused):
+        if slot is not None:
+            try:
+                c.slots.device_put(slot, int(old.id))
+                if old_pub is not None and new_pub is not None:
+                    c.slots.keep_device_moved(slot, new_pub, old_pub)
+            except (ApiError, HostRefused) as e:
+                log.warning("переезд: слот %s не возвращён на прежнюю запись устройства: %s", slot, e)
+        raise
 
 
 def finish(c: Ctx) -> Finished:

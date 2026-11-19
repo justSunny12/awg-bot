@@ -113,28 +113,41 @@ def restart_tick(c: Ctx) -> None:
 
 
 def after_restart(c: Ctx) -> None:
-    """Шаг старта: перезапуск после завершения состоялся — отметка прочь, прежний основной гаснет,
-    администратору — какой интерфейс стал основным."""
+    """Шаг старта: перезапуск после завершения состоялся — отметка прочь, администратору — какой интерфейс стал
+    основным; прежний основной гаснет (не погас — отметка повышения остаётся, гашение повторяют старт и такт
+    наблюдения: непогашенный он числился бы окном следующего переезда)."""
     iface = c.store.restart()
-    if not iface:
+    if iface:
+        fields: dict[str, object] = {"interface": iface}
+        try:
+            users = c.resolver.users()
+            if users.mode == "private" and users.dns1:
+                fields["dns"] = str(users.dns1)          # DNS пользователей — свой резолвер
+        except (ApiError, HostRefused) as e:
+            log.info("переезд: резолвер пользователей не прочитан: %s", e)
+        with c.store.tx():
+            c.store.restart_put("", "")
+            c.store.promoted_put(iface)
+            c.events.emit(ev.evt_migration_promoted, "", fields)
+    retire_old(c)
+
+
+def retire_old(c: Ctx) -> None:
+    """Прежний основной после повышения: погасить и снять отметку повышения. До перезапуска (отметка ожидания
+    стоит) не трогается — процесс ещё считает его основным."""
+    kept = c.store.promoted()
+    if not kept or c.store.restart():
         return
+    left = False
     for one in c.peers.ifaces():
-        if one.role == "moving" and str(one.name) != iface:
+        if one.role == "moving" and str(one.name) != kept:
             try:
                 c.peers.iface_retire(one.name)
             except (ApiError, HostRefused) as e:
-                log.warning("переезд: прежний интерфейс %s не погашен: %s", one.name, e)
-    fields: dict[str, object] = {"interface": iface}
-    try:
-        users = c.resolver.users()
-        if users.mode == "private" and users.dns1:
-            fields["dns"] = str(users.dns1)              # DNS пользователей — свой резолвер
-    except (ApiError, HostRefused) as e:
-        log.info("переезд: резолвер пользователей не прочитан: %s", e)
-    with c.store.tx():
-        c.store.restart_put("", "")
+                left = True
+                log.warning("переезд: прежний интерфейс %s не погашен (повтор — тактом): %s", one.name, e)
+    if not left:
         c.store.promoted_put("")
-        c.events.emit(ev.evt_migration_promoted, "", fields)
 
 
 def needed(c: Ctx) -> None:
