@@ -34,7 +34,7 @@ IDLE_S = 300                                     # срок замера нес�
 MIN_INTERVAL_S = 600                             # наименьший интервал переключений (`routing.monitor()`)
 STANDBY_S = 300                                  # срок замера ждущего запасного (`routing.monitor()`)
 MONITOR = Monitor(probe=30, window=10, need=3, auto=True, min_interval=MIN_INTERVAL_S,     # type: ignore[arg-type]
-                  standby_probe=STANDBY_S)                                                  # type: ignore[arg-type]
+                  standby_probe=STANDBY_S, idle_probe=IDLE_S)                               # type: ignore[arg-type]
 
 # данные-заглушки: адреса — документационные сети
 PEER = "Beta"
@@ -174,7 +174,7 @@ def make(tmp_path: Path, settings: dict[str, object] | None = None) -> Rig:
     transit = fake(rfpeer_api.Transit)
     transit.answer("read", (0, 0, "g1"))
     idle = fake(IdleProbe)
-    idle.answer("idle_probe", IDLE_S)
+    idle.answer("monitor", MONITOR)
     firewall = fake(firewall_api.Api)
     firewall.answer("sync", "ok")
     rig = Rig(tmp_path=tmp_path, kernel=kernel, clock=clock, conf=conf, events=events, state=state, session=session,

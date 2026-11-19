@@ -30,6 +30,7 @@ from awgbot.agent.reserve._verdict import IdleProbe
 from awgbot.agent.reserve.model import SETTINGS as RESERVE_SETTINGS
 from awgbot.agent.reserve.zone import needs
 from awgbot.agent.reserve.zone.api import ZoneHost
+from awgbot.agent.routing.model import Monitor
 from awgbot.agent.wire.pair.st import St, StPkg, StRfp
 from awgbot.agent.wire.pair.words import ZoneAsk
 from awgbot.core.zone.model import GuestSizes, Plan, ZoneLive, ZoneState
@@ -169,9 +170,10 @@ def guest_spare(hosted: Callable[[], Any], routing: Any, idle: Any, clock: FakeC
 
 
 def idle_probe(seconds: int = 300) -> Any:
-    """Срок замера несущего трафик запасного (`_verdict.IdleProbe`)."""
+    """Срок замера несущего трафик запасного (`_verdict.IdleProbe`: поле `idle_probe` чисел автомата)."""
     idle = fake(IdleProbe)
-    idle.answer("idle_probe", seconds)
+    idle.answer("monitor", Monitor(probe=30, window=10, need=3, auto=True, min_interval=600,   # type: ignore[arg-type]
+                                   standby_probe=300, idle_probe=seconds))                    # type: ignore[arg-type]
     return idle
 
 

@@ -27,7 +27,7 @@ from awgbot.agent.slots.cfg import ack, chport, doc, drift
 from awgbot.agent.slots.model import CHANNEL_PORT, Cfg, ChannelPorts, Drift, OldUplink, SlotId
 from awgbot.agent.slots.store import SlotRow
 from awgbot.agent.wire.gwchan.kinds import Message
-from awgbot.proto.types import Moment
+from awgbot.proto.types import Moment, Port
 
 log = logging.getLogger("awgbot.agent.slots")
 
@@ -57,6 +57,9 @@ class Part:
 
     def channel_ports(self) -> ChannelPorts:
         return chport.ports(self._ctx)
+
+    def channel_port(self) -> Port:
+        return chport.port(self._ctx)
 
     def old_uplink(self) -> list[OldUplink]:
         return doc.old_uplink(self._ctx)

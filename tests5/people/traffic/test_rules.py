@@ -28,12 +28,12 @@ def rules() -> dict[str, Rule]:
 OPS = {"month", "of_device", "of_devices", "of_held", "of_gateways", "month_total", "months", "online", "handshakes",
        "live", "rf_by_profile", "rf_shown", "bonus", "bonus_parse", "limit_device_put", "limit_profile_put",
        "period_reset", "merge", "poll", "limits_tick", "month_reset", "recheck", "deltas_apply", "month_replay",
-       "period_replay"}
+       "period_replay", "read"}
 READS = {"month", "of_device", "of_devices", "of_held", "of_gateways", "month_total", "months", "online", "handshakes",
-         "live", "rf_by_profile", "rf_shown", "bonus", "bonus_parse"}
+         "live", "rf_by_profile", "rf_shown", "bonus", "bonus_parse", "read"}
 
 
-def test_the_contract_has_exactly_the_twenty_five_operations():
+def test_the_contract_has_exactly_the_twenty_six_operations():
     ops = ops_of(traffic_api.Api, "traffic")
     assert set(ops) == OPS
     assert {n for n in ops if kind_of(ops[n]) == "read"} == READS
@@ -74,7 +74,7 @@ def test_a_profile_limit_is_set_by_the_admin_from_the_chat(rules):
 
 
 @pytest.mark.parametrize("op", ["handshakes", "live", "period_reset", "merge", "poll", "limits_tick", "month_reset",
-                                "recheck", "deltas_apply", "month_replay", "period_replay"])
+                                "recheck", "deltas_apply", "month_replay", "period_replay", "read"])
 def test_ticks_and_operations_for_modules_are_internal(rules, op):
     """Опрос, сброс месяца, слияние счётчиков с провода — счётчики правит чужая команда."""
     assert rules[op] == Rule(), f"traffic.{op} открыта с провода"

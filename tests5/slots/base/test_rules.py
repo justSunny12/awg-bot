@@ -26,7 +26,7 @@ ACTS_ADMIN = ("prefer", "label", "remove", "ping", "rekey", "rekey_cancel", "lan
               "join_issue", "join_code", "join_cancel", "join_bot_put", "bot_put", "bot_off", "update_start")
 INTERNAL = ("base_link", "device_put", "link_state", "snapshot", "channel_alive", "channel_touch", "say", "lan_twins",
             "feeds_put", "feeds", "smb_sync", "keep_block", "keep_device_moved", "fw_links", "channel_ports",
-            "trusted_addresses")
+            "channel_port", "trusted_addresses")
 SCRIPT = ("remove", "rekey", "rekey_cancel", "lan_nets", "lan_mode", "smb_tunnel_put", "smb_sync", "join_issue",
           "join_code", "join_cancel")
 SECRET = ("join_command", "join_issue", "join_bot_put", "bot_put")
@@ -37,12 +37,12 @@ def rules() -> dict[str, Rule]:
     return {k.split(".", 1)[1]: v for k, v in table({"slots": slots_api.Api}).items()}
 
 
-def test_the_contract_has_61_operations_39_reads_and_22_acts():
+def test_the_contract_has_62_operations_40_reads_and_22_acts():
     """Перечень операций закрыт: новая операция без решения — не по договору (`slots.md` II.3)."""
     assert set(OPS) == set(READS_ADMIN) | set(ACTS_ADMIN) | set(INTERNAL), "операции договора разошлись с таблицей"
     reads = {n for n, fn in OPS.items() if kind_of(fn) == "read"}
     acts = {n for n, fn in OPS.items() if kind_of(fn) == "act"}
-    assert (len(OPS), len(reads), len(acts)) == (61, 39, 22)
+    assert (len(OPS), len(reads), len(acts)) == (62, 40, 22)
     assert reads == set(slots_api._READS) and acts == set(slots_api._ACTS), "перечни _READS/_ACTS не по видам"
 
 

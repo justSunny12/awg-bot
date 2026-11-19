@@ -49,6 +49,9 @@ class Resolver:
         self._host_act()
         return self._users.moving_start(iface)
 
+    def moving_addr(self) -> Addr4 | None:
+        return self._users.moving_addr()
+
     def moving_promote(self, old: IfName) -> Addr4 | None:
         self._host_act()
         addr = self._users.moving_promote(old)

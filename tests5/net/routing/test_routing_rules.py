@@ -27,6 +27,7 @@ WANT = {
     "provision": ADMIN_ACT, "enabled_put": ADMIN_ACT, "probe": ADMIN_ACT, "switch": ADMIN_ACT,
     "grants_put": ADMIN_ACT, "lists_refresh": ADMIN_ACT,
     "release": Want("act"), "slot_policy_put": Want("act"), "probe_via": Want("read"),
+    "table": Want("read"), "lists_export": Want("read"),
     "grant": OWN_READ, "subject": OWN_READ, "domains": OWN_READ,
     "device": Want("read", HANDS, owning="device", arg="device"),
     "subject_put": OWN_ACT, "domains_add": OWN_ACT, "domain_remove": OWN_ACT, "domains_clear": OWN_ACT,
@@ -37,8 +38,8 @@ def test_every_operation_has_the_rule_named_by_the_contract():
     assert problems("routing", routing_api.Api, WANT) == []
 
 
-def test_there_are_twenty_six_operations():
-    assert len(WANT) == 26 and set(routing_api.SERVED["server"]) == set(WANT)
+def test_there_are_twenty_eight_operations():
+    assert len(WANT) == 28 and set(routing_api.SERVED["server"]) == set(WANT)
 
 
 def test_the_server_and_the_guest_serve_everything_and_the_gateway_nothing():

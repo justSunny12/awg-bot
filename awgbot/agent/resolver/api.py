@@ -65,6 +65,13 @@ class Api(Protocol):
         `users_listen_add`), адрес — в свою настройку `app.awg.migration_dns`; ответ — этот адрес, `None` —
         двойникам резолвер не нужен. Не вышло — отказ: рождать двойников с мёртвым DNS нельзя. До `MOVING_S`."""
 
+    @read
+    @internal
+    def moving_addr(self) -> Addr4 | None:
+        """Адрес резолвера двойников окна переезда — своя настройка `app.awg.migration_dns` (её пишет `moving_start`,
+        снимают `moving_promote` и `moving_cancel`); `None` — двойникам свой резолвер не назначен. Резерву: DNS гостевой
+        зоны второго сервера. Мгновенная."""
+
     @act(time="script")
     @internal
     def moving_promote(self, old: IfName) -> Addr4 | None:
@@ -114,7 +121,7 @@ class Api(Protocol):
 
 
 _ALL: Final = frozenset({"users", "dns_for", "offer_due", "decision_put", "for_moving", "moving_start",
-                         "moving_promote", "moving_cancel", "admin", "admin_addr", "admin_ensure", "admin_records_put",
-                         "intercept_refresh"})
+                         "moving_addr", "moving_promote", "moving_cancel", "admin", "admin_addr", "admin_ensure",
+                         "admin_records_put", "intercept_refresh"})
 # у гостевого экземпляра модуль собирается: его чтения зовут экраны и конфиги; действия отвечают `failed{why: guest}`
 SERVED: Final = {"server": _ALL, "gateway": frozenset(), "guest": _ALL}

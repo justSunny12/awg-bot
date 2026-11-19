@@ -21,8 +21,9 @@ from tests5.reserve.zone import _make as M
 RF_CIDR = "169.254.77.4/30"
 IDLE_S = 300                                        # срок замера несущего трафик (`IdleProbe`)
 STANDBY_S = 600                                     # срок замера ждущего (`routing.monitor().standby_probe`)
+# срок несущего трафик здесь 0: его берут у `IdleProbe`, а не у числа автомата запасного маршрута
 MONITOR = Monitor(probe=30, window=10, need=3, auto=True, min_interval=600,       # type: ignore[arg-type]
-                  standby_probe=STANDBY_S)                                       # type: ignore[arg-type]
+                  standby_probe=STANDBY_S, idle_probe=0)                         # type: ignore[arg-type]
 
 
 def _hosted(rf_via: bool) -> HostedState:

@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Final
+from typing import Final, Mapping, Sequence
 
 from awgbot.agent.access.model import DeviceId, ProfileId
 from awgbot.agent.kernel.clock import STORE_TZ
@@ -139,6 +139,9 @@ class Routing:
         act_mod.missed(f"политика слота {route.slot}", c.host.slot_put(c.table(), int(route.slot), str(route.link),
                                                                        None))
 
+    def table(self) -> int:
+        return self._core.table()
+
     def probe_via(self, link: IfName, mark: Mark | None, standby: bool) -> Verdict:
         c = self._core
         timeout = probes.STANDBY_TRY_S if standby else PROBE_TRY_S
@@ -186,6 +189,9 @@ class Routing:
 
     def lists_refresh(self) -> Lists:
         return lists.refresh(self._core)
+
+    def lists_export(self) -> Mapping[str, Sequence[str]]:
+        return lists.export(self._core)
 
 
 __all__ = ["Routing"]

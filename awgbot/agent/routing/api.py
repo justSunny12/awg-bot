@@ -27,7 +27,7 @@
 """
 from __future__ import annotations
 
-from typing import Final, Protocol
+from typing import Final, Mapping, Protocol, Sequence
 
 from awgbot.agent.access.model import ADMINS, CHAT, HANDS, DeviceId, ProfileId, internal, rule
 from awgbot.agent.routing.model import (Active, Changed, DeviceSwitch, Doctor, Domain, DomainsAdded, Engine, Entry,
@@ -158,6 +158,12 @@ class Api(Protocol):
         (`None` — метка доступа: путь трафика пользователей); `standby` — короткий срок замера запасного. Зовёт
         резерв, исполняя порт `Spare.verdict`."""
 
+    @read
+    @internal
+    def table(self) -> int:
+        """Номер таблицы маршрутизации доступа через шлюзы — своя настройка `app.routing.table` (таблицы слотов и
+        запасных — от неё плюс номер слота). Резерву: подсети гостевой зоны на каждый вызов. Мгновенная."""
+
     # ── разрешение и устройства ──────────────────────────────────────────────
     @read
     @rule(ADMINS)
@@ -234,10 +240,17 @@ class Api(Protocol):
         """Обновить общие списки сейчас, без срока (и при выключенном доступе). Гостевой экземпляр — `failed{why:
         guest}`. Ходит наружу (`LISTS_FETCH_S` на источник, соединение 5 с)."""
 
+    @read
+    @internal
+    def lists_export(self) -> Mapping[str, Sequence[str]]:
+        """Последний сохранённый общий список по видам — резерву, в пакет второму серверу (у гостевого экземпляра
+        источники списков недоступны): вид `LISTS_KIND` → строки, как лежат в кэше, не больше `LISTS_EXPORT_MAX`.
+        Списка ещё не было — пусто. Без сети и без записи."""
+
 
 _ALL: Final = frozenset({"engine", "active", "slot", "slots", "monitor", "doctor", "provision", "enabled_put", "probe",
                          "switch", "release", "slot_policy_put", "probe_via", "grants", "grant", "grants_put",
                          "subject", "subjects", "device", "subject_put", "domains", "domains_add", "domain_remove",
-                         "domains_clear", "lists", "lists_refresh"})
+                         "domains_clear", "lists", "lists_refresh", "table", "lists_export"})
 # у гостевого экземпляра модуль собирается над службой хоста зоны: развёртывание и общие списки — `failed{why: guest}`
 SERVED: Final = {"server": _ALL, "gateway": frozenset(), "guest": _ALL}

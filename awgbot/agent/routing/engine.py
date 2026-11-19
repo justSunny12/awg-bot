@@ -151,7 +151,7 @@ def provision(c: Core) -> None:
 def monitor(c: Core) -> Monitor:
     return Monitor(probe=Seconds(c.probe_seconds()), window=c.window_size(), need=window.fail_need(c),
                    auto=c.failover(), min_interval=Seconds(60 * c.min_interval()),
-                   standby_probe=Seconds(60 * c.standby_minutes()))
+                   standby_probe=Seconds(60 * c.standby_minutes()), idle_probe=Seconds(int(c.idle_seconds())))
 
 
 __all__ = ["available", "engine", "invalidate", "monitor", "provision", "selfcheck"]

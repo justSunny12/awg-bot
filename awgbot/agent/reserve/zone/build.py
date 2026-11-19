@@ -41,8 +41,9 @@
 - `clone_count`: клоны — `ifaces` состояния, пусто — `iface`; пир-зонд кворума — первый адрес `AllowedIPs` в блоке
   зондов (`common.probenet`).
 
-`guest_spare`: несущий трафик меряется без метки (путь пользователей) по сроку `idle.idle_probe()`, вне его — меткой
-`1 << RF_SPARE_ID`, коротким замером, по сроку `routing.monitor().standby_probe`; оба — со сдвигом ± `SPARE_JITTER`.
+`guest_spare`: несущий трафик меряется без метки (путь пользователей) по сроку `idle.monitor().idle_probe`, вне
+его — меткой `1 << RF_SPARE_ID`, коротким замером, по сроку `routing.monitor().standby_probe`; оба — со сдвигом
+± `SPARE_JITTER`.
 """
 from __future__ import annotations
 

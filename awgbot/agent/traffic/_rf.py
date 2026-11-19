@@ -17,7 +17,7 @@ from awgbot.agent.devices.model import Wire
 from awgbot.agent.kernel.host import HostRefusal
 from awgbot.agent.traffic.model import RfFault, RfFaultCode, delta
 from awgbot.agent.traffic.store import Store
-from awgbot.core.fw.model import ACCT_DEVICES, ACCT_DN, ACCT_UP, AcctDevice, AcctImage
+from awgbot.core.fw.model import ACCT_DEVICES, ACCT_DN, ACCT_RFP_DN, ACCT_RFP_UP, ACCT_UP, AcctDevice, AcctImage
 from awgbot.proto.types import Addr4, Net4, sys_text
 
 # прежнее имя журнала и прежние начала строк: строки об учёте ищут по ним
@@ -117,6 +117,13 @@ def accumulate(store: Store, image: AcctImage, boot: str, devices: Sequence[Wire
     return grown
 
 
+def transit(image: AcctImage, boot: str) -> tuple[int, int, str]:
+    """Транзит второго сервера через свои шлюзы: (↑ в линки слотов, ↓ обратно, поколение «загрузка:handle»);
+    счётчиков транзита нет (пары нет) — нули."""
+    return (int(image.counters.get(ACCT_RFP_UP, 0)), int(image.counters.get(ACCT_RFP_DN, 0)),
+            f"{boot}:{int(image.handle)}")
+
+
 # ── состав ───────────────────────────────────────────────────────────────────
 
 def counted(wire: Sequence[Wire]) -> list[Wire]:
@@ -153,4 +160,4 @@ def subnets(raw: Sequence[Net4]) -> tuple[Net4, ...]:
 
 
 __all__ = ["ERROR", "GEN", "MONTH_RX", "MONTH_TX", "TOTAL_SAMPLE", "accumulate", "counted", "fault", "fault_of",
-           "members", "month_total", "names", "note", "subnets"]
+           "members", "month_total", "names", "note", "subnets", "transit"]

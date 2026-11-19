@@ -11,7 +11,7 @@ from __future__ import annotations
 from typing import Final
 
 from awgbot.agent.access.model import DeviceId, DeviceSet, ProfileId
-from awgbot.agent.traffic import _bonus, _limits, _poll, _reset, _time, _view
+from awgbot.agent.traffic import _bonus, _limits, _poll, _reset, _rf, _time, _view
 from awgbot.agent.traffic._ctx import Ctx
 from awgbot.agent.traffic.model import (BONUS, BONUS_SETTING, Bonus, BonusText, Deltas, DeltasApplied, DeviceUsage,
                                         Handshake, LimitSet, Live, Online, Polled, ProfileMonth, RfOf, RfShown, Total,
@@ -134,6 +134,12 @@ class Traffic:
 
     def period_replay(self, profile: ProfileId) -> None:
         self._period_zero(profile, journal=False)
+
+    def read(self) -> tuple[int, int, str] | None:
+        image = self._ctx.host.acct_get()
+        if image is None:
+            return None
+        return _rf.transit(image, str(self._ctx.health.boot().id))
 
     # ── закрытое: исполнения портов нижних и такты ───────────────────────────
     def _period_zero(self, profile: ProfileId, *, journal: bool) -> None:

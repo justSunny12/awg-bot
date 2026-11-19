@@ -45,7 +45,7 @@ class GuestSpareBody:
 
     def _every(self, active: bool) -> float:
         # несущий трафик — по сроку зондов активного, когда через линк никто не ходит; ждущий — редким сроком автомата
-        return float(self._idle.idle_probe()) if active else float(self._routing.monitor().standby_probe)
+        return float(self._idle.monitor().idle_probe) if active else float(self._routing.monitor().standby_probe)
 
     def slots(self) -> list[SpareRoute]:
         st = self._hosted()

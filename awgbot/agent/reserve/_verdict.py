@@ -14,9 +14,9 @@ from typing import Callable, Final, Protocol
 
 from awgbot.agent.reserve.rfpeer.model import RF_PEER_ID
 from awgbot.agent.reserve.zone.model import RF_SPARE_ID
-from awgbot.agent.routing.model import Mark, Verdict
+from awgbot.agent.routing.model import Mark, Monitor, Verdict
 from awgbot.agent.slots.model import SlotId
-from awgbot.proto.types import IfName, Seconds
+from awgbot.proto.types import IfName
 
 Probe = Callable[[IfName, Mark | None, bool], Verdict]     # `routing.probe_via(link, mark, standby)`
 SPARES: Final = frozenset((RF_PEER_ID, RF_SPARE_ID))
@@ -28,11 +28,10 @@ def yields(active: SlotId | None, stable: list[SlotId]) -> bool:
 
 
 class IdleProbe(Protocol):
-    """Срок замера слота, несущего трафик, когда через него никто не ходит (`app.routing.probe_seconds` ×
-    `probe_idle_multiplier`; 0 — мерить каждый вызов). Операции у `routing` нет (в `routing.Monitor` есть период
-    замера, но не множитель простоя)."""
+    """Срок замера слота, несущего трафик, когда через него никто не ходит: поле `idle_probe` чисел автомата
+    `routing.monitor()` (`app.routing.probe_seconds` × `probe_idle_multiplier`; 0 — мерить каждый вызов)."""
 
-    def idle_probe(self) -> Seconds: ...
+    def monitor(self) -> Monitor: ...
 
 
 class Verdicts:

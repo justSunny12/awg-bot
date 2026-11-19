@@ -28,7 +28,7 @@ from awgbot.agent.slots.model import (Bot, BotChoice, BotPut, BotToken, Candidat
                                       LinkFact, LinkState, OldUplink, OwnLists, PeerNets, Peers, Rekey, RekeyStarted,
                                       SlotId, Smb, SmbTunnel)
 from awgbot.agent.wire.gwchan.kinds import Json, Kind, Message
-from awgbot.proto.types import Addr4, IfName, Moment, Net4, WgKey
+from awgbot.proto.types import Addr4, IfName, Moment, Net4, Port, WgKey
 
 Out = tuple[Kind, Mapping[str, Json]]          # слово той же сессии: вид и тело по словарю провода
 
@@ -129,6 +129,8 @@ class CfgPart(Protocol):
     def drift(self, slot: SlotId) -> Drift: ...
 
     def channel_ports(self) -> ChannelPorts: ...
+
+    def channel_port(self) -> Port: ...
 
     def old_uplink(self) -> list[OldUplink]: ...
 

@@ -9,7 +9,7 @@
 """
 from __future__ import annotations
 
-from typing import Annotated, Final, Protocol
+from typing import Annotated, Final, Mapping, Protocol
 
 from awgbot.agent.access.model import ADMINS, CHAT, HANDS, internal, rule
 from awgbot.agent.settings.model import Kept, KeptPut, Key, RuleInfo, Text, Value, Zone
@@ -83,6 +83,22 @@ class Api(Protocol):
         — уже записанное возвращается к прежним значениям (`KeptPut.failed`); отдельного «отката
         частично применённого» нет. Реакции владельцев и сигнал — как у `set`. Мгновенная."""
 
+    # ── модулям своего процесса: части настроек пакета второму серверу ──────
+    @read
+    @internal
+    def files(self) -> Mapping[str, Mapping[str, object]]:
+        """Содержимое файлов раскладки: имя файла части → ключ «<основа>.<путь>» → значение, как лежит
+        (умолчаний нет; ключи, которых нет в объявлениях, — тоже как лежат). Секретных ключей в ответе нет.
+        Файл не разобран — его нет в ответе, он назван в `broken`. Зовёт резерв (части настроек пакета второму
+        серверу). Читает файлы, ничего не пишет."""
+
+    @read
+    @internal
+    def broken(self) -> Mapping[str, str]:
+        """Файлы раскладки, которые не разобрались целиком при чтении сейчас: имя файла части → текст ошибки
+        разбора. Зовёт резерв вместе с `files`. Читает файлы, ничего не пишет."""
+
 
 _ALL: Final = frozenset({"get", "rules", "zone", "set", "kept", "kept_put"})
-SERVED: Final = {"server": _ALL, "gateway": _ALL, "guest": _ALL}
+# части настроек пакета второму серверу собирает только сервер
+SERVED: Final = {"server": _ALL | {"files", "broken"}, "gateway": _ALL, "guest": _ALL}

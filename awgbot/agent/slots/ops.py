@@ -26,7 +26,7 @@ from awgbot.agent.slots.model import (FEED_NETS_MAX, Bot, BotChoice, BotPut, Bot
                                       Peers, Rekey, RekeyStarted, Removed, Slot, SlotId, Smb, SmbTunnel)
 from awgbot.agent.wire.gwchan.kinds import Json, Kind
 from awgbot.agent.wire.gwchan.snapshot import Snapshot
-from awgbot.proto.types import Addr4, IfName, Max, Moment, Net4, WgKey
+from awgbot.proto.types import Addr4, IfName, Max, Moment, Net4, Port, WgKey
 
 
 class Slots:
@@ -171,6 +171,9 @@ class Slots:
 
     def channel_ports(self) -> ChannelPorts:
         return self._ctx.parts.cfg.channel_ports()
+
+    def channel_port(self) -> Port:
+        return self._ctx.parts.cfg.channel_port()
 
     def old_uplink(self) -> builtins.list[OldUplink]:
         return self._ctx.parts.cfg.old_uplink()
