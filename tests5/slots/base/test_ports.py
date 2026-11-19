@@ -106,11 +106,12 @@ def test_reserved_reads_anew_on_each_call(w):
 
 
 def test_the_lan_port_gives_the_tunnel_addresses_of_all_slots(w):
-    """`configs.Lan.nets()` — ровно `slots.lan_twins()`: адреса в туннеле локальных сетей всех слотов."""
+    """`configs.Lan.nets()` — ровно `slots.lan_twins()`: пространство адресов в туннеле целиком (одна сеть на все
+    слоты) — выданный конфиг устройства не надо перевыпускать после правки подсетей шлюза."""
     w.usable_slot(1, lan=["192.168.60.0/24"])
     w.usable_slot(2, lan=["192.168.70.0/24"])
     nets = list(slots_lan(w.slots).nets())
-    assert nets == list(w.slots.lan_twins()) and len(nets) == 2
+    assert nets == list(w.slots.lan_twins()) and len(nets) == 1
 
 
 def test_the_lan_port_is_empty_when_the_space_is_off(make):

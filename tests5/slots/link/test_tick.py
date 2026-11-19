@@ -221,14 +221,15 @@ def test_a_config_tail_takes_its_token_with_it(w):
     assert w.slots.bot(2).token is False, "токен бота хвоста остался в секретах"
 
 
-def test_a_token_written_before_the_join_is_no_tail(w):
-    """Токен бота шлюза пишут номеру до кода сопряжения (`join_bot_put`: строки слота может ещё не быть, номер —
-    `join_peek`) — сам по себе он не хвост: такт, разбуженный записью устройства, его не стирает."""
+def test_a_lone_token_without_a_slot_or_a_pending_command_is_a_tail_of_its_own(w):
+    """Секрет токена бота у номера без строки слота, без заявки и без отметки «токен под ещё не выданную команду»
+    — хвост из одного токена: такт убирает только его, шагов линка нет. (Токен, записанный `join_bot_put` под
+    команду, держит отметка части сопряжения — это проверяют тесты сопряжения.)"""
     w.usable_slot(1)
     w.token_put(2)
     w.trail.clear()
     w.tick("slots.links")
-    assert w.slots.bot(2).token is True, "токен, введённый до кода, стёрт как хвост"
+    assert w.slots.bot(2).token is False, "одинокий токен бота остался в секретах"
     assert link_steps(w) == []
 
 
