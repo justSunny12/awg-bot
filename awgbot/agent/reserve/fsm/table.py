@@ -11,7 +11,7 @@ import sqlite3
 from dataclasses import dataclass
 from typing import Callable, Generic, Literal, Mapping, Sequence, TypeVar
 
-from awgbot.agent.channels.telegram.model import Want
+from awgbot.agent.channels.telegram.model import TakeStep, Want
 from awgbot.agent.wire.pair.guest import GwWord
 from awgbot.agent.wire.pair.words import Word
 from awgbot.proto.types import Moment
@@ -59,13 +59,15 @@ class Event:
 # ── действия: исполняются после фиксации, не меньше одного раза, по ключу `machine:episode:rev:n` ──
 @dataclass(frozen=True)
 class PairSay:
-    """Слово второй стороне; эпизодное — ждёт `ack`, повтор 5·2ⁿ с до 60 с, пока сессия жива."""
+    """Слово второй стороне; эпизодное — ждёт `ack`, повтор 5·2ⁿ с до 60 с, пока сессия жива. Исход —
+    `effect:pair_said` (тело — вид слова): эпизодное подтверждено, прочее ушло в сессию; до того исхода нет."""
     word: Word
 
 
 @dataclass(frozen=True)
 class GwSay:
-    """Слово шлюзу: своему (`mine` — каналом конфигурации, `slots.say`) или шлюзу основы по гостевому каналу."""
+    """Слово шлюзу: своему (`mine` — каналом конфигурации, `slots.say`) или шлюзу основы по гостевому каналу.
+    Исход — `effect:gw_said` (тело — `(slot, вид слова)`): слово ушло в сессию шлюза; сессии нет — исхода нет."""
     slot: int
     word: GwWord
     mine: bool = True
@@ -74,7 +76,7 @@ class GwSay:
 @dataclass(frozen=True)
 class GuestSay:
     """Вызов стороны гостевого экземпляра по локальному каналу (`guest/ctl/api.GuestSide`): имя метода и его
-    аргументы типами."""
+    аргументы типами. Исход — `effect:guest_<op>` (тело — ответ метода); гость не ответил — исхода нет."""
     op: str
     args: Mapping[str, object]
 
@@ -88,11 +90,16 @@ class Host:
 
 @dataclass(frozen=True)
 class Tg:
-    """Операция модуля канала Telegram: `prepare`, `hand`, `take`, `check`, `want` (желаемое Telegram — `want_put`)."""
+    """Операция модуля канала Telegram: `prepare`, `hand`, `take`, `check`, `want` (желаемое Telegram — `want_put`).
+    `step` и `tell_at` — аргументы `take` (шаг пары, по которому идёт счёт попыток; на какой попытке сказать «не
+    удаётся забрать», 0 — не говорить); вторую сторону для `prepare` называет исполнитель. Исход — `effect:tg_<op>`
+    (тело — ответ операции)."""
     op: Literal["prepare", "hand", "take", "check", "want"]
     epoch: int = 0
     forced: bool = False
     want: Want | None = None
+    step: TakeStep = ""
+    tell_at: int = 0
 
 
 @dataclass(frozen=True)

@@ -1,5 +1,5 @@
 """api.py — внутренний договор переезда и возврата моих пользователей (`move`: автоматы `out`, `back`): `Move`, правило
-«можно ли трогать хост» `AwayRule`, итоги трафика через второй сервер `Traffic`, счётчики клонов зоны `Clones`.
+«можно ли трогать хост» `AwayRule`, итоги трафика через второй сервер `Traffic`.
 
 Переезд — мои пользователи и бот уезжают на второй сервер (кнопкой или по просьбе кандидата кворума); возврат —
 обратно (сам «сразу», кнопкой, по просьбе второй стороны или рычагом «вернуть без второго сервера»). Ход — автоматы
@@ -43,9 +43,9 @@ store, backups, clones, users, devices, events, settings, clock, mono, paths)` �
 `facts`), `right: right.api.Right` (`delivery_ok`), `keys: pair.keys.api.Keys` (`k` — конверт к разовому ключу),
 `journal: journal.api.Journal` (`moved`, `on`), `quorum: quorum.api.Quorum` (`back_seen` — диалог рычага), `compat:
 pair.compat.api.Compat` (направление «к ней»), `store: pair.store.api.PairStore` (`month_put`, имя второй стороны),
-`backups` (`merge_return`, `merged`, `merged_forget`), `clones: Clones`, `users`, `devices` (получатели уведомлений
-после возврата: на связи по `traffic`, без заблокированных и администратора), `events` (очередь событий ядра),
-`settings` (`reserve.return`, `reserve.healthy_seconds`, `reserve.min_interval_minutes`,
+`backups` (`merge_return`, `merged`, `merged_forget`), `zone` (`clone_count`), `users`, `devices` (получатели
+уведомлений после возврата: на связи по `traffic`, без заблокированных и администратора), `events` (очередь событий
+ядра), `settings` (`reserve.return`, `reserve.healthy_seconds`, `reserve.min_interval_minutes`,
 `reserve.notify_online_minutes`), `clock: kernel.clock.Clock`, `mono` — монотонные часы, `paths` — пути реплики и
 снимка возврата (каталог данных агента).
 """
@@ -56,7 +56,7 @@ from typing import Literal, Protocol, Sequence
 from awgbot.agent.reserve.acts.model import Delivery
 from awgbot.agent.reserve.fsm.table import Event, Row
 from awgbot.agent.reserve.model import AwayVerdict, PeerName
-from awgbot.agent.reserve.move.table_model import CloneCount, Merge, Refusals, TrafficNow
+from awgbot.agent.reserve.move.table_model import Merge, Refusals, TrafficNow
 from awgbot.agent.reserve.pair.store.model import Dir
 from awgbot.agent.wire.pair.words import Ask, Down, Evict, OpenEph, Released, Relay, Taken, Up, Wiped
 from awgbot.proto.types import Bytes
@@ -82,14 +82,6 @@ class AwayRule(Protocol):
     def __call__(self, rows: Sequence[Row], *, tail: bool, c9: bool, peer: PeerName) -> AwayVerdict: ...
 
 
-class Clones(Protocol):
-    """Счётчики пользователей по клонам гостевой зоны (сверить: чтения у `zone.api.Zone` нет; служба хоста —
-    `zone.iface_show` по интерфейсам клонов из `zone.state`). Клонов нет, служба хоста не ответила или хоть один клон
-    не прочитан — `None` («не прочитан» нулём не становится)."""
-
-    def count(self) -> CloneCount | None: ...
-
-
 class Traffic(Protocol):
     """Итоги трафика через второй сервер (ключ `rsv_traffic` подпакета): накопитель на направление и месяц; закрытый
     месяц — строкой `reserve_traffic_monthly` (`pair/store.month_put`), повтор — замена."""
@@ -99,7 +91,7 @@ class Traffic(Protocol):
 
     def in_tick(self) -> None:
         """Раз в минуту, пока её пользователи здесь (`InView.state` — `serving`, `cloning`…): счётчики клонов —
-        приростом в накопитель `in`; не узнать — ничего."""
+        (`zone.clone_count`) приростом в накопитель `in`; не узнать — ничего."""
 
     def in_close(self) -> None:
         """Возврат её пользователей: последний замер и сброс прошлых значений счётчика (клоны уходят)."""
@@ -165,4 +157,4 @@ class Move(Protocol):
         """Реплика второй стороны собрана из частей и ждёт слияния (диагностика, чтения)."""
 
 
-__all__ = ["AwayRule", "Clones", "Move", "MoveRefused", "Traffic"]
+__all__ = ["AwayRule", "Move", "MoveRefused", "Traffic"]

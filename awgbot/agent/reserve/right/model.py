@@ -27,7 +27,7 @@ serving` под эпохой не меньше, вебхук стоит, оче�
 `button:force_home`, `tick:quorum_back`, `start:return_after_restart`) — события соседей; такты пульта, зависшего
 вебхука и перепроверки — сроком строки (`due`). Строки недостижимых исходов (`T02`, `T04`, `T13a`, `T13b`, `T21`,
 `T22`) — как ближайший достижимый исход того же шага. Удаление пары (`T32`) — событие движка `unpair`. Перечень
-автомата для движка — `get_args(RightTableEvent) + get_args(views.RightEvent) + get_args(RightExtraEvent)`.
+автомата для движка — `get_args(RightTableEvent) + get_args(views.RightEvent)`.
 """
 from __future__ import annotations
 
@@ -71,9 +71,8 @@ RightTableEvent = Literal[
     "word:st",                           # резерв: `st` основы — отметка пульта `tg_pult` (тело — `wire.pair.st.St`)
     "button:pult_give",                  # основа: «📤 Вернуть бота на …»
 ]
-# события соседей, которых нет в `views.RightEvent` (сверить с каркасом): итог переезда `out` (подтверждён /
-# сорвался после передачи бота и «забираю» кворума сорвалось — `out.T20`) и вебхук гостя поставлен (`guest/host`)
-RightExtraEvent = Literal["out:confirmed", "out:abort", "guest:tg_taken"]
+# события соседей — `views.RightEvent`: среди них итог переезда `out` (подтверждён / сорвался после передачи бота и
+# «забираю» кворума сорвалось — `out.T20`) и «адрес приёма гостя поставлен» (`guest/host`)
 
 # политика взятия канала: return — шаг возврата; force — рычаг «вернуть без второго сервера» и аварийный возврат
 # по кворуму; stuck — зависший вебхук второй стороны; pult — пульт (бот на резерве не принимает сообщения)
@@ -276,6 +275,6 @@ class Ready:
 __all__ = ["CheckOut", "FORCE_RETRY_S", "FORCE_TELL_S", "GUEST_RETRY_S", "GuestMarks", "GuestTold", "GuestWebhook",
            "HOOK_ERR_S", "HOOK_PENDING_MAX", "HandAsk", "HandOut", "Handed", "PULT_AFTER_S", "PULT_GIVE_WAIT_S",
            "PULT_PROBE_S", "PollSaid", "PrepareOut", "Pult", "PultBackIn", "RECHECK_S", "RIGHT_STATES", "Ready",
-           "RightData", "RightExtraEvent", "RightFacts", "RightTableEvent", "STUCK_IDLE_S", "STUCK_PAIR_S",
+           "RightData", "RightFacts", "RightTableEvent", "STUCK_IDLE_S", "STUCK_PAIR_S",
            "STUCK_PROBE_S", "TAKE_TELL", "TakeAsk", "TakeCount", "TakeOut", "TakePolicy", "Taken", "Verdict",
            "WantOut"]

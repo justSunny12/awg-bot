@@ -35,7 +35,7 @@ from typing import Protocol, Sequence
 from awgbot.agent.firewall.model import Zone as FwZone
 from awgbot.agent.firewall.model import ZoneTg
 from awgbot.agent.reserve.fsm.table import Event
-from awgbot.agent.reserve.zone.model import Shortage, ZoneAct
+from awgbot.agent.reserve.zone.model import CloneCount, Shortage, ZoneAct
 from awgbot.agent.routing.api import Spare
 from awgbot.agent.wire.pair.words import ZoneAsk, ZoneSide
 from awgbot.core.iface.model import PeerState
@@ -138,6 +138,12 @@ class Zone(Protocol):
     def link_rx(self, slot: int) -> int | None:
         """Счётчик приёма стороны зоны слота (сумма по пирам, со слов ядра в пространстве зоны) — живость шлюза основы
         для бота резерва; `None` — стороны нет или служба хоста не ответила (не «ноль»: ноль читался бы тишиной)."""
+
+    def clone_count(self) -> CloneCount | None:
+        """Счётчики пользователей по клонам зоны суммой (интерфейсы клонов — из состояния зоны, счётчики — со слов
+        ядра) — итогам трафика через второй сервер (`move.Traffic.in_tick`). `None` — клонов нет, служба хоста не
+        ответила или хоть один клон не прочитан: половина суммы посчиталась бы приростом, «не прочитан» нулём не
+        становится."""
 
     def tools_missing(self) -> tuple[Tool, ...]:
         """Пакеты зоны, которых нет на хосте (по плану); план не прочитан — пусто (не «всё есть»: ставить нечего

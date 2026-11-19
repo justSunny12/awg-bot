@@ -87,10 +87,10 @@ class Right(Protocol):
     # ── исполнитель ──────────────────────────────────────────────────────────
     def execute(self, op: Tg, key: str) -> Event:
         """Исполнитель `Tg(op=…)` автомата `right` (ключ идемпотентности — `key`): `hand` → `effect:tg_hand{HandOut}`;
-        `take` → `effect:tg_take{TakeOut}` (шаг счёта — политика строки, `tell_at` — `TAKE_TELL` у политики `return`,
-        иначе 0; сверить: у `fsm.table.Tg` нет полей `step`, `tell_at`, их берёт исполнитель из строки `right`);
+        `take` → `effect:tg_take{TakeOut}` (шаг счёта `Tg.step` — политика строки, `Tg.tell_at` — `TAKE_TELL` у
+        политики `return`, иначе 0: их кладёт в действие переход);
         `check` → `effect:tg_check{CheckOut}`; `prepare` → `effect:tg_prepare{PrepareOut}` (вторая сторона — по
-        строке пары; у `Tg` поля нет); `want` → `effect:tg_want{WantOut}`. Отказ модуля канала кодом — тело исхода, не
+        строке пары); `want` → `effect:tg_want{WantOut}`. Отказ модуля канала кодом — тело исхода, не
         исключение; интерфейс не ответил — `unknown` / `retry` / `failed{no_adapter}` по виду."""
 
     # ── чтения ───────────────────────────────────────────────────────────────

@@ -81,7 +81,10 @@ class InView:
 RightState = Literal["mine", "handing", "handed", "away", "taking", "pult",            # основа
                      "idle", "preparing", "ready", "told", "guest_holds"]               # резерв
 RightEvent = Literal["out:hand", "back:take", "out:check", "in:prepare", "guest:webhook", "guest:rearm_done",
-                     "tg:poll_said", "tg:took"]
+                     "tg:poll_said", "tg:took",
+                     "out:confirmed",       # переезд подтверждён: канал у второй стороны
+                     "out:abort",           # переезд сорвался после передачи канала (и «забираю» кворума сорвалось)
+                     "guest:tg_taken"]      # гость поставил адрес приёма
 
 
 @dataclass(frozen=True)
@@ -203,6 +206,19 @@ class CandView:
 
 # ── jrn_meta (`journal`) ─────────────────────────────────────────────────────
 JrnState = Literal["holder", "following", "fenced"]
+# события автомату `jrn_meta` базы гостя (говорят `guest/inside` и `guest/host`)
+JrnEvent = Literal[
+    "guest:released",                    # передача бота журналом догнана
+    "guest:takeover",                    # основа не передала бота и не на связи: взять эпоху
+    "guest:takeover_rearm",              # «✍️ Вернуть запись гостю»
+    "guest:jstale",                      # `jstale` держателя основы
+    "guest:yield",                       # проба кворума или `qstate` с эпохой основы больше моей
+    "guest:release",                     # возврат (`stop`) с журналом: эпоха — основе
+    "guest:webhook_foreign",             # адрес приёма не здесь: своё ограждение `hook`
+    "guest:webhook_ours",                # адрес приёма снова мой: ограждение `hook` снять
+    "guest:own_fence",                   # свой хвост не перенесён: своё ограждение `tail`
+    "guest:own_fence_off",               # перед повтором переноса: ограждение `tail` снять
+]
 
 
 @dataclass(frozen=True)
@@ -252,7 +268,8 @@ class GuestHostView:
 
 
 __all__ = ["BackEvent", "BackState", "BackView", "CandEvent", "CandState", "CandView", "Fenced", "GuestEvent",
-           "GuestHostView", "GuestInView", "GuestReading", "InEvent", "InState", "InView", "JrnState", "JrnView",
+           "GuestHostView", "GuestInView", "GuestReading", "InEvent", "InState", "InView", "JrnEvent", "JrnState",
+           "JrnView",
            "LeadEvent", "LeadState", "LeadView", "OutEvent", "OutState", "OutStep", "OutView", "PairEvent",
            "PairState", "PairView", "PeerAdminState", "PeerAdminView", "RecordEvent", "RecordState", "RecordStep",
            "RecordView", "RightEvent", "RightState", "RightView", "SessionState", "SessionView", "Taking"]

@@ -369,15 +369,7 @@ class TrafficNow:
     in_down: Bytes
 
 
-@dataclass(frozen=True)
-class CloneCount:
-    """Сумма счётчиков пользователей по всем клонам зоны (пиры-зонды кворума не в счёт); хотя бы один клон не
-    прочитан — не узнать (`None` у источника: половина суммы посчиталась бы приростом)."""
-    rx: Bytes
-    tx: Bytes
-
-
-__all__ = ["AskIn", "BACK_STATES", "BackData", "BackFacts", "BackTableEvent", "CATCHUP_S", "Catchup", "CloneCount",
+__all__ = ["AskIn", "BACK_STATES", "BackData", "BackFacts", "BackTableEvent", "CATCHUP_S", "Catchup",
            "DownIn", "EPH_WAIT_S", "EV_RESTART", "EvictIn", "FORCED_ST_WAIT_S", "FORCE_OFFLINE_S", "ForceIn",
            "JNEED_S", "JrnCaught", "LOST_BACK_S", "MERGE_DONE", "MERGE_FAILED", "MERGE_WAIT_S", "Merge", "MergeDone",
            "MergeFailed", "MoveStart", "OUT_STATES", "OUT_STEPS", "OpenEphIn", "OutData", "OutFacts", "OutTableEvent",

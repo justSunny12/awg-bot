@@ -25,8 +25,8 @@
 Строки, которые в итог не идут: `T05f`, `T05g`, `T05h`, `T10k`, `T10l` (режим «только читает»), `T15b` (отметка С9
 прежней версии без момента), `T28a`, `T28b` (петли); удаление пары (`T27f`) — событие движка `unpair` (ключи
 `rsv_jrn_out`, `rsv_jrn_in`, `rsv_tail_done` прочь, строка эпохи остаётся с ролью держателя). События гостя автомату
-`jrn_meta` базы гостя — `JrnGuestEvent` (их нет в `views`: сверить с каркасом). Перечень автомата для движка —
-`get_args(JrnTableEvent) + get_args(JrnGuestEvent)`.
+`jrn_meta` базы гостя — `views.JrnEvent` (тело `guest:released`, `guest:jstale`, `guest:yield` — `GuestEpoch`).
+Перечень автомата для движка — `get_args(JrnTableEvent) + get_args(views.JrnEvent)`.
 """
 from __future__ import annotations
 
@@ -105,18 +105,6 @@ JrnTableEvent = Literal[
     "button:c9_drop",                    # «🗑 Не ждать»
     "effect:own_moved_done",             # сводка переноса своего хвоста доставлена (тело — `OwnMovedDone`)
     "start:guest_open",                  # сборка гостя: строка эпохи открытия (её положил процесс открытия)
-]
-JrnGuestEvent = Literal[
-    "guest:released",                    # передача бота журналом догнана (тело — `GuestEpoch`)
-    "guest:takeover",                    # основа не передала бота и не на связи: взять эпоху
-    "guest:takeover_rearm",              # «✍️ Вернуть запись гостю»
-    "guest:jstale",                      # `jstale` держателя основы (тело — `GuestEpoch`)
-    "guest:yield",                       # проба кворума или `qstate` с эпохой основы больше моей (тело — `GuestEpoch`)
-    "guest:release",                     # возврат (`stop`) с журналом: эпоха — основе
-    "guest:webhook_foreign",             # вебхук не здесь: своё ограждение `hook`
-    "guest:webhook_ours",                # вебхук снова мой: ограждение `hook` снять
-    "guest:own_fence",                   # свой хвост не перенесён: своё ограждение `tail`
-    "guest:own_fence_off",               # перед повтором переноса: ограждение `tail` снять
 ]
 
 JrnWord = JEv | JAck | JNeed | JStale | JCnt | JCAck | JTail | JTailOk | JC9None
@@ -311,7 +299,7 @@ class RoleHeld(Exception):
 
 __all__ = ["C9", "C9Note", "C9_PREV_MAX", "C9_PROGRESS_S", "CHECK_S", "DISPUTED_MAX", "EPOCH_SPAN", "EV_LIMIT",
            "FENCE_CODE", "FOLLOW_LAG_S", "Follow", "GuestEpoch", "Halt", "JNEED_S", "JRN_STATES", "JrnData",
-           "JrnFacts", "JrnGuestEvent", "JrnStep", "JrnTableEvent", "JrnTick", "JrnWord", "KeepSnap", "MonthDue",
+           "JrnFacts", "JrnStep", "JrnTableEvent", "JrnTick", "JrnWord", "KeepSnap", "MonthDue",
            "NOTE_RESEND_S", "OwnMoved", "OwnMovedDone", "RESEND_S", "RoleAsk", "RoleCode", "RoleHeld", "SNAP_BYTES",
            "SNAP_DAY_S", "SNAP_EVENTS", "SnapAck", "TAIL_RESEND_S", "TAIL_SELF_TELL", "TAIL_WAIT_S", "TICK_S",
            "TailMark"]

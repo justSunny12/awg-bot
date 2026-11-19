@@ -47,7 +47,7 @@ from awgbot.agent.wire.pair.words import Pkg, PkgBad, PkgOk, Word
 
 
 class Keys(Protocol):
-    """Ключи переезда, которые нужны пакету (`pair/keys`; сверить с его договором): `K` — ключ пакета, `M` — ключ
+    """Ключи переезда, которые нужны пакету (часть договора `pair/keys`): `K` — ключ пакета, `M` — ключ
     переезда, их поколения, отпечаток `M`. Ключей нет — `None`: пакет не собирается."""
 
     def k(self) -> bytes | None: ...
@@ -61,7 +61,7 @@ class Keys(Protocol):
 
 
 class Session(Protocol):
-    """Сессия канала пары (`session`; сверить с его договором)."""
+    """Сессия канала пары (часть договора `session`)."""
 
     def say(self, word: Word) -> bool:
         """Слово второй стороне; `False` — сессии нет."""

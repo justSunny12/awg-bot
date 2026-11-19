@@ -13,7 +13,7 @@ from typing import Annotated, Final, Literal
 
 from awgbot.agent.reserve.res.model import ZoneLack
 from awgbot.core.zone.model import GuestFile, Relay, Tool
-from awgbot.proto.types import Max, Min, Port, SysText
+from awgbot.proto.types import Bytes, Max, Min, Port, SysText
 
 Mb = Annotated[int, Min(0)]
 
@@ -146,7 +146,15 @@ class ZoneRefused(Exception):
         self.detail = detail
 
 
-__all__ = ["EV_FAILED", "EV_OK", "Mb", "PORT_HI", "PORT_LO", "PORT_TRIES", "RF_SPARE_ID", "RF_SPARE_IF", "SLOTS_MAX",
+@dataclass(frozen=True)
+class CloneCount:
+    """Сумма счётчиков пользователей по всем клонам зоны (пиры-зонды кворума не в счёт)."""
+    rx: Bytes
+    tx: Bytes
+
+
+__all__ = ["CloneCount", "EV_FAILED", "EV_OK", "Mb", "PORT_HI", "PORT_LO", "PORT_TRIES", "RF_SPARE_ID", "RF_SPARE_IF",
+           "SLOTS_MAX",
            "SPARE_JITTER", "Shortage", "TOOLS", "ZoneAct", "ZoneDone", "ZoneFailed", "ZoneGuestPut", "ZoneGuestStart",
            "ZoneGuestStop", "ZoneLinksDrop", "ZoneOp", "ZoneRefused", "ZoneRelay", "ZoneRelayFlush", "ZoneServe",
            "ZoneShell", "ZoneStore", "ZoneTeardown", "ZoneTools", "ZoneWipe"]
