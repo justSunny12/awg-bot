@@ -294,6 +294,7 @@ replica = { pkg = "out", merge = "append" }
 history = { at = "archived_at" }
 refs = { device_id = "devices", client_id = "clients" }
 
+# архивы месяца в хвост старой эпохи не идут: их пишет сброс месяца, а сброс из хвоста не переносится
 [db.traffic_monthly]
 owner = "agent.traffic"
 jrn = "история"
@@ -301,6 +302,7 @@ backup = "in"
 replica = { pkg = "out", merge = "append" }
 history = { at = "archived_at" }
 refs = { device_id = "devices", client_id = "clients" }
+tail = false
 
 [db.server_traffic_monthly]
 owner = "agent.traffic"
@@ -308,6 +310,7 @@ jrn = "история"
 backup = "in"
 replica = { pkg = "out", merge = "append" }
 history = { at = "archived_at" }
+tail = false
 
 # ── подписка ────────────────────────────────────────────────────────────────
 
@@ -670,6 +673,7 @@ replica = "never"
 # признак «устройство — шлюз» пишут слоты операцией `devices.gateway_put`; ссылка `device_id` без каскада — строку
 # слота по уходящему устройству убирают сами слоты в той же транзакции (исполнение порта `devices.Lifecycle.device_leaving`,
 # `slots/serves.py`), ссылка остаётся сторожем порядка; подсети, подписи и VPN-транзит в реплике обрезаны (`trim`)
+# данные хоста в хвост старой эпохи не идут: держатель их не захватывает — обратно они не вернулись бы
 [db.gateways]
 owner = "agent.slots"
 jrn = "хост"
@@ -677,6 +681,7 @@ backup = "in"
 replica = { pkg = "in", merge = "cur" }
 refs = { device_id = "devices" }
 trim = { lan_subnets = "", label = "", lan_mode = 0 }
+tail = false
 
 # ── ключи состояния ─────────────────────────────────────────────────────────
 

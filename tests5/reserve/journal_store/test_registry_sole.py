@@ -37,3 +37,13 @@ def test_a_device_is_no_sole_child_of_its_routing_switch():
     db = _db()
     assert db["routing_device"].facts.sole_child == ""
     assert not _points_to(db, "devices", "routing_device")
+
+
+def test_host_data_and_month_archives_stay_out_of_the_tail_of_an_old_epoch():
+    """В хвост старой эпохи не идут данные хоста (держатель их не захватывает — обратно не вернулись бы) и архивы
+    месяца (их пишет сброс месяца, а сброс из хвоста не переносится) — как в прежнем выпуске; остальные таблицы
+    решений в хвост идут."""
+    db = _db()
+    out = sorted(name for name, r in db.items() if r.facts.tail is False)
+    assert out == ["gateways", "server_traffic_monthly", "traffic_monthly"]
+    assert db["devices"].facts.tail is True and db["clients"].facts.tail is True
