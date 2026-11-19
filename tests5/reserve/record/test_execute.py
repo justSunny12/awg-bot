@@ -164,3 +164,68 @@ def test_an_unresolved_own_ip_is_none_not_absent(rig):
     rig.system.pop(NAME)
     ev = rig.record.execute(OwnIp(), "k1")
     assert ev == Event(EV_OWN_IP, OwnIpGot(host=NAME, ip=None)), ev      # type: ignore[arg-type]
+
+
+def test_the_same_key_after_a_restart_changes_the_record_once(rig):
+    """Перезапуск агента между исполнением и записью исхода в движке: новая сборка над той же базой отдаёт прежний
+    исход, а не правит запись второй раз."""
+    rig.configure("cloudflare", TOKEN)
+    M.cf_routes(rig.http)
+    first = _put(rig, key="record:ep1:3:0")
+    rig.rebuilt()
+    second = _put(rig, key="record:ep1:3:0")
+    assert first == second
+    assert len([c for c in rig.http.calls if c.method != "GET"]) == 1, "после перезапуска запись сменена второй раз"
+
+
+def test_an_own_ip_outcome_is_only_a_real_resolve(rig):
+    """Чтение экрана отдаёт прежний адрес, а исход действия — нет: прежний уже в строке автомата, а «резолв удался»
+    с прежним адресом спрятал бы, что свой адрес не определяется."""
+    rig.own_seen(OWN)
+    rig.system.pop(NAME)
+    assert rig.record.own_ip() == OWN
+    ev = rig.record.execute(OwnIp(), "k1")
+    assert ev == Event(EV_OWN_IP, OwnIpGot(host=NAME, ip=None)), ev      # type: ignore[arg-type]
+
+
+# ── исполнитель в движке (`bind`) ────────────────────────────────────────────
+def test_bind_runs_the_change_of_the_record_automaton_through_the_engine(rig):
+    rig.configure("cloudflare", TOKEN)
+    M.cf_routes(rig.http)
+    rig.enter_step(PEER)
+    assert [c for c in rig.http.calls if c.method != "GET"] == [], "смена записи — в транзакции перехода"
+    rig.engine.tick()
+    (write,) = [c for c in rig.http.calls if c.method != "GET"]
+    assert write.json().get("content") == PEER
+    assert "effect:dns_put" in rig.record_events(), "исход смены не дошёл до автомата"
+    bodies = [e.body for e in rig.toy_log if e.kind == EV_PUT]
+    assert [(b.to, b.why, b.outcome) for b in bodies] == [(PEER, "out", "ok")], bodies
+
+
+def test_bind_runs_the_probe_and_the_own_address_of_the_watch_through_the_engine(rig):
+    rig.record.watch_tick()
+    rig.engine.tick()
+    events = rig.record_events()
+    assert "effect:own_ip" in events and "effect:dns_probe" in events, events
+    probed = rig.record.facts().probed
+    assert probed is not None and probed.addrs == (OWN,), "проба надзора не легла в строку автомата"
+
+
+def test_a_second_bind_on_the_same_engine_is_refused(rig):
+    from awgbot.agent.reserve.fsm.machines import TableError
+    from awgbot.agent.reserve.record import build
+    with pytest.raises(TableError):
+        build.bind(rig.engine, rig.record)
+
+
+# ── срок применения записи у провайдера ──────────────────────────────────────
+@pytest.mark.parametrize("provider", ["manual", "cloudflare"])
+def test_apply_s_is_the_deadline_of_the_current_provider(rig, provider):
+    """Срок, который приём ждёт факт, — тот же, что исход смены у этого провайдера несёт как «ждать до»."""
+    rig.configure(provider, None if provider == "manual" else TOKEN)
+    M.cf_routes(rig.http).route(None, "/zones/Z1/dns_records/R1", M.cf_error(500, "Internal error"))
+    calls, before = len(rig.http.calls), rig.changes()
+    got = rig.record.apply_s()
+    assert len(rig.http.calls) == calls and rig.changes() == before, "срок провайдера читался из сети или писал базу"
+    done = _done(_put(rig))
+    assert got == done.apply_s > 0, (got, done)

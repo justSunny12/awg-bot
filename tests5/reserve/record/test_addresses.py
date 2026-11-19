@@ -7,9 +7,13 @@
 """
 from __future__ import annotations
 
+from typing import Any
+
+from awgbot.agent.reserve.pair.store.model import Peer
 from awgbot.agent.reserve.record.model import OWN_IP_RETRY_S, OWN_IP_TTL_S, WATCH_S
 from awgbot.agent.reserve.record.table_model import WatchTick
-from tests5.reserve.record._make import NAME, NEW, OWN, PEER, PEER_HOST
+from tests5.kit import T0
+from tests5.reserve.record._make import FOREIGN, NAME, NEW, OWN, PEER, PEER_HOST
 
 
 def _resolves(rig, host: str) -> int:
@@ -126,3 +130,42 @@ def test_the_watch_tick_is_due_after_its_period(rig):
         last = _watch_ticks(rig)[-1]
         assert last == WatchTick(due=True), "после двух периодов надзор не «пора»"
     assert rig.record_events().count("tick:record_watch") == 2
+
+
+# ── свой адрес — собственный адрес сервера, не имя записи ────────────────────
+def test_the_own_address_is_resolved_from_the_own_host_not_from_the_record_name(rig):
+    rig.self_host[0] = "self.example.org"
+    rig.system["self.example.org"] = [NEW]
+    assert rig.record.own_ip() == NEW, "свой адрес взят из имени записи — возврат увёл бы запись на её же адрес"
+    assert _resolves(rig, NAME) == 0
+
+
+# ── адрес второго сервера, пока её `st` нет ──────────────────────────────────
+def _pair_peer(host: str) -> Peer:
+    fields: dict[str, Any] = dict(name="Beta", host=host, link="awgpair0", cidr="10.255.255.0/30", pair_port=51900,
+                                  peer_port=51901, role="inviter", bot="beta_bot",
+                                  created=T0.isoformat(timespec="seconds"))
+    return Peer(**fields)
+
+
+def test_without_st_the_peer_address_is_the_one_of_the_pair_row(rig):
+    rig.pair_peer[0] = _pair_peer(PEER_HOST)
+    assert rig.record.peer_ip() == PEER
+    assert _resolves(rig, PEER_HOST) == 1
+
+
+def test_the_address_from_st_wins_over_the_pair_row(rig):
+    rig.pair_peer[0] = _pair_peer(FOREIGN)
+    rig.peer_says(host=PEER)
+    assert rig.record.peer_ip() == PEER, "адрес из строки пары главнее свежего слова второго сервера"
+
+
+# ── «пора» такта надзора ─────────────────────────────────────────────────────
+def test_the_watch_is_not_due_sooner_than_sixty_percent_of_its_period(rig):
+    """Такт `Every(WATCH_S)` со сдвигом: соседние такты не ближе 60 % периода — внеочередной раньше этого не «пора»."""
+    rig.record.watch_tick()
+    rig.advance(WATCH_S * 0.6 - 1)
+    rig.record.watch_tick()
+    rig.advance(1)
+    rig.record.watch_tick()
+    assert _watch_ticks(rig) == [WatchTick(due=True), WatchTick(due=False), WatchTick(due=True)]

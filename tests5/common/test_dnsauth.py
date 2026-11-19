@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import struct
+import threading
 
 import pytest
 
@@ -199,3 +200,79 @@ def test_a_compressed_name_in_the_ns_answer_is_read():
     net.hosts["ns1.example.org"] = ["198.51.100.53"]
     _a(net, "example.org", [("203.0.113.5", 60)])
     assert dnsauth.authoritative(net, "example.org")[0] == ("203.0.113.5",)
+
+
+# ── `Names.read`: итог значением вызова, срок вызывающего ────────────────────
+def _slow(net: Net, now: list[float]) -> None:
+    real_ask = net.ask
+
+    def slow(server: str, packet: bytes, timeout: float) -> bytes:
+        now[0] += timeout                                # каждый запрос съедает свой срок целиком
+        return real_ask(server, packet, timeout)
+    net.ask = slow                                       # type: ignore[method-assign]
+
+
+def test_names_read_gives_the_record_or_the_fault_and_leaves_the_shared_field_alone():
+    net = Net()
+    names = dnsauth.Names(net)
+    with pytest.raises(dnsauth.DnsFault) as e:
+        names.read("vpn.example.org")
+    assert e.value.code == "no_zone"
+    assert names.fault is None, "`read` положил причину в общее поле — соседний поток прочёл бы чужую"
+    _zone(net)
+    _a(net, "vpn.example.org", [("203.0.113.9", 300), ("203.0.113.5", 120)])
+    assert names.read("vpn.example.org") == (("203.0.113.5", "203.0.113.9"), 120)
+
+
+def test_names_read_narrows_the_trip_to_the_budget_of_the_caller():
+    net = Net()
+    net.system = ["192.0.2.53", "192.0.2.54", "192.0.2.55"]
+    now = [0.0]
+    _slow(net, now)
+    names = dnsauth.Names(net, monotonic=lambda: now[0])
+    with pytest.raises(dnsauth.DnsFault) as e:
+        names.read("a.b.c.d.e.example.org", budget_s=4)
+    assert e.value.code == "silent"
+    assert now[0] <= 4, f"поход шёл {now[0]} с при сроке вызывающего 4 с"
+
+
+def test_names_read_does_not_stretch_the_trip_beyond_the_common_budget():
+    net = Net()
+    net.system = ["192.0.2.53", "192.0.2.54", "192.0.2.55"]
+    now = [0.0]
+    _slow(net, now)
+    names = dnsauth.Names(net, monotonic=lambda: now[0])
+    with pytest.raises(dnsauth.DnsFault):
+        names.read("a.b.c.d.e.example.org", budget_s=60)
+    assert now[0] <= dnsauth.BUDGET_S, f"поход шёл {now[0]} с — дольше общего срока"
+
+
+def test_names_read_from_two_threads_gives_each_its_own_outcome():
+    """Поток A ждёт ответа сервера имён, пока поток B получает отказ: A получает свою запись, B — свой отказ."""
+    net = Net()
+    _zone(net)
+    b_done = threading.Event()
+
+    def held(qid: int) -> bytes:
+        assert b_done.wait(5), "поток B не закончил"
+        return _reply("vpn.example.org", 1, [("vpn.example.org", 1, 60, _ip("203.0.113.5"))], qid=qid)
+    net.replies[("198.51.100.53", "vpn.example.org", 1)] = held
+    names = dnsauth.Names(net)
+    got: dict[str, object] = {}
+
+    def a() -> None:
+        got["a"] = names.read("vpn.example.org")
+
+    def b() -> None:
+        try:
+            names.read("nowhere.example.com")
+        except dnsauth.DnsFault as e:
+            got["b"] = e.code
+        finally:
+            b_done.set()
+    ta, tb = threading.Thread(target=a), threading.Thread(target=b)
+    ta.start()
+    tb.start()
+    ta.join(5)
+    tb.join(5)
+    assert got == {"a": (("203.0.113.5",), 60), "b": "no_zone"}, got

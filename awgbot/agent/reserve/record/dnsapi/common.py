@@ -2,9 +2,11 @@
 кодами.
 
 Один вызов провайдера (`read`, `put`, `check`) — несколько запросов HTTP (Cloudflare ищет зону, затем запись, затем
-правит её): каждый запрос — не дольше `PROVIDER_TIMEOUT_S`, весь вызов — не дольше `PROVIDER_BUDGET_S` по монотонным
-часам. Срок вышел до следующего запроса — `DnsApiError("silent")`: провайдер мог принять то, что успело уйти, — исход
-не известен. Повтор неудачного соединения — дело шва `Http` (в пределах срока запроса).
+правит её) и у провайдеров без API чтения — поход к авторитетному серверу: каждый запрос — не дольше
+`PROVIDER_TIMEOUT_S`, весь вызов вместе с чтением у авторитетного сервера — не дольше `PROVIDER_BUDGET_S` по
+монотонным часам (срок вызова — `Deadline`, чтению отдаётся остаток). Срок вышел до следующего запроса —
+`DnsApiError("silent")`: провайдер мог принять то, что успело уйти, — исход не известен. Повтор неудачного соединения
+— дело шва `Http` (в пределах срока запроса).
 
 Текст системы в отказе — ответ провайдера, обрезанный, без токена, логина и пароля: всё, что из настройки, из текста
 вычищается до того, как отказ уходит дальше.
@@ -25,10 +27,22 @@ HIDDEN: Final = "***"
 
 
 class AuthRead(Protocol):
-    """Запись A у авторитетного сервера зоны (общий помощник `common.dnsauth`): адреса по возрастанию и наименьший
-    TTL (пусто и 0 — записи нет); не прочитано — `dnsauth.DnsFault`."""
+    """Запись A у авторитетного сервера зоны (общий помощник `common.dnsauth`, `Names.read`): адреса по возрастанию
+    и наименьший TTL (пусто и 0 — записи нет); не прочитано или срок `budget_s` вышел — `dnsauth.DnsFault`."""
 
-    def __call__(self, name: str) -> tuple[tuple[str, ...], int]: ...
+    def __call__(self, name: str, budget_s: float) -> tuple[tuple[str, ...], int]: ...
+
+
+class Deadline:
+    """Срок одного вызова провайдера: `PROVIDER_BUDGET_S` с момента создания по монотонным часам."""
+
+    def __init__(self, monotonic: Callable[[], float]) -> None:
+        self._monotonic: Final = monotonic
+        self._until: Final = monotonic() + PROVIDER_BUDGET_S
+
+    def rest(self) -> float:
+        """Сколько секунд вызова осталось (≤ 0 — срок вышел)."""
+        return self._until - self._monotonic()
 
 
 def refusal_status(code: int) -> bool:
@@ -62,18 +76,17 @@ def need_token(conf: DnsConf) -> None:
 class Calls:
     """Запросы одного вызова провайдера в пределах его бюджета. Отказ — `DnsApiError` с вычищенным текстом."""
 
-    def __init__(self, http: Http, conf: DnsConf, monotonic: Callable[[], float]) -> None:
+    def __init__(self, http: Http, conf: DnsConf, deadline: Deadline) -> None:
         self._http: Final = http
         self._conf: Final = conf
-        self._monotonic: Final = monotonic
-        self._until: Final = monotonic() + PROVIDER_BUDGET_S
+        self._deadline: Final = deadline
 
     def fail(self, fault: ApiFault, detail: object = "") -> DnsApiError:
         return DnsApiError(fault, scrub(str(detail), self._conf))
 
     def request(self, method: str, url: str, *, headers: Mapping[str, str] | None = None,
                 body: Mapping[str, object] | None = None, auth: tuple[str, str] | None = None) -> tuple[int, str]:
-        rest = self._until - self._monotonic()
+        rest = self._deadline.rest()
         if rest <= 0:
             raise DnsApiError("silent", "budget")
         hdrs = {"User-Agent": "awg-bot", **(headers or {})}
@@ -104,11 +117,14 @@ class Calls:
         return data
 
 
-def read_auth(auth: AuthRead, conf: DnsConf) -> Addr4:
-    """Нынешнее значение записи у авторитетного сервера (провайдер без API чтения): записи нет — `no_record`; не
-    прочитано — `silent` с кодом чтения в тексте системы."""
+def read_auth(auth: AuthRead, conf: DnsConf, deadline: Deadline) -> Addr4:
+    """Нынешнее значение записи у авторитетного сервера (провайдер без API чтения) в остаток срока вызова: записи нет
+    — `no_record`; не прочитано или срок вышел — `silent` с кодом чтения в тексте системы."""
+    rest = deadline.rest()
+    if rest <= 0:
+        raise DnsApiError("silent", "budget")
     try:
-        addrs, _ttl = auth(conf.name)
+        addrs, _ttl = auth(conf.name, rest)
     except DnsFault as e:
         raise DnsApiError("silent", e.code) from None
     if not addrs:
@@ -116,4 +132,5 @@ def read_auth(auth: AuthRead, conf: DnsConf) -> Addr4:
     return ipv4(addrs[0])
 
 
-__all__ = ["AuthRead", "Calls", "DETAIL_MAX", "HIDDEN", "ipv4", "need_token", "read_auth", "refusal_status", "scrub"]
+__all__ = ["AuthRead", "Calls", "DETAIL_MAX", "Deadline", "HIDDEN", "ipv4", "need_token", "read_auth", "refusal_status",
+           "scrub"]

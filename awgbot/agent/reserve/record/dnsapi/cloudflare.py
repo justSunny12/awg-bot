@@ -8,7 +8,7 @@ from __future__ import annotations
 from typing import Callable, Final
 
 from awgbot.agent.reserve.record.api import Http
-from awgbot.agent.reserve.record.dnsapi.common import AuthRead, Calls, ipv4, need_token
+from awgbot.agent.reserve.record.dnsapi.common import AuthRead, Calls, Deadline, ipv4, need_token
 from awgbot.agent.reserve.record.model import DnsApiError, DnsConf
 from awgbot.agent.reserve.res.model import Provider
 from awgbot.proto.types import Addr4
@@ -39,7 +39,7 @@ class Cloudflare:
 
     def _calls(self, conf: DnsConf) -> Calls:
         need_token(conf)
-        return Calls(self._http, conf, self._monotonic)
+        return Calls(self._http, conf, Deadline(self._monotonic))
 
     def _call(self, calls: Calls, conf: DnsConf, method: str, path: str,
               body: dict[str, object] | None = None) -> dict[str, object]:

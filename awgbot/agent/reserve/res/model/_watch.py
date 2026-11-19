@@ -130,8 +130,13 @@ class Quorum:
 
 # ── reserve.record ───────────────────────────────────────────────────────────
 Provider = Literal["manual", "cloudflare", "duckdns", "dyndns2", "digitalplat"]
+# код провайдера (`record.model.API_FAULT`), код чтения у авторитетного сервера (`record.model.AUTH_FAULT`) и запись у
+# авторитетного сервера не в порядке при годной настройке — итог «🧪 Проверить»: no_record — записи нет;
+# many_records — A-записей несколько (часть пользователей уходит мимо); ttl_high — TTL выше `record.model.TTL_WARN_S`
+# (пользователи переходят на новый адрес медленно)
 DnsFault = Literal["silent", "refused", "not_supported", "not_ipv4", "bad_name", "server_silent", "server_mismatch",
-                   "server_rcode", "server_truncated", "no_resolver", "no_ns", "cname", "unknown_provider", "token"]
+                   "server_rcode", "server_truncated", "no_resolver", "no_ns", "cname", "unknown_provider", "token",
+                   "no_record", "many_records", "ttl_high"]
 
 
 @dataclass(frozen=True)

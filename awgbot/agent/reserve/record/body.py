@@ -4,7 +4,7 @@
 Смена провайдера и токена: проверка «идёт шаг записи хода» (`RecordView.step`), запись ключа `rsv_dns` и событие
 автомату — одной транзакцией с замком записи (откат снимает и ключ, и переход). «🧪 Проверить» и «↩️ Вернуть
 запись» ходят в сеть вне транзакции; итог проверки пишется своей короткой транзакцией и только если настройку за это
-время не сменили. Чтения (`name`, `provider`, `facts`, `envelope`, `own_ip`, `peer_ip`) ничего не пишут.
+время не сменили. Чтения (`name`, `provider`, `facts`, `envelope`, `apply_s`, `own_ip`, `peer_ip`) ничего не пишут.
 """
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ from awgbot.agent.reserve.acts.model import DnsCheck
 from awgbot.agent.reserve.fsm.table import Event
 from awgbot.agent.reserve.fsm.views import JrnView, LeadView, RecordView
 from awgbot.agent.reserve.model import Host
+from awgbot.agent.reserve.record import dnsapi
 from awgbot.agent.reserve.record.acts import Acts
 from awgbot.agent.reserve.record.addr import Addrs
 from awgbot.agent.reserve.record.model import (API_FAULT, AUTH_FAULT, TOKEN_MAX, TTL_WARN_S, WATCH_S, DnsApiError,
@@ -26,8 +27,8 @@ from awgbot.agent.reserve.record.model import (API_FAULT, AUTH_FAULT, TOKEN_MAX,
 from awgbot.agent.reserve.record.parts import MACHINE, OWNER, Parts, provider_of
 from awgbot.agent.reserve.record.store import PROVIDERS, Rec
 from awgbot.agent.reserve.record.table_model import ProviderSet, TokenSet, WatchTick
-from awgbot.agent.reserve.res.model import Provider
-from awgbot.common.dnsauth import DnsFault
+from awgbot.agent.reserve.res.model import DnsFault, Provider
+from awgbot.common.dnsauth import DnsFault as AuthFault
 from awgbot.proto.types import Addr4
 
 log = logging.getLogger("awgbot.agent.reserve")
@@ -53,8 +54,8 @@ def parse_token(text: str, provider: Provider) -> tuple[str, str, str] | None:
         port = u.port
     except ValueError:
         return None
-    if u.scheme != "https" or not u.hostname or not u.username:
-        return None
+    if u.scheme != "https" or not u.hostname or not u.username or not u.password:
+        return None                                       # без пароля провайдер ответит только badauth
     user, token = unquote(u.username or ""), unquote(u.password or "")
     server = f"{u.scheme}://{u.hostname}{(':' + str(port)) if port else ''}"
     if len(user) > FIELD_MAX or len(server) > FIELD_MAX or len(token) > TOKEN_MAX:
@@ -80,10 +81,9 @@ class RecordBody:
     def facts(self) -> RecordFacts:
         rec = self._p.store.get()
         code = provider_of(rec)
-        data = self._p.data()
         return RecordFacts(name=self._p.name(), provider=code, has_token=bool(rec.token),
                            automatic=code != "manual" and bool(rec.token), checked=rec.checked,
-                           probed=data.probed if data is not None else None)
+                           probed=self._p.data().probed)
 
     def envelope(self) -> DnsConf | None:
         """Конверт — только когда запись меняет бот (провайдер не «вручную» и токен задан): с конвертом «вручную» или
@@ -95,7 +95,11 @@ class RecordBody:
             return None
         return self._p.conf(rec, name)
 
+    def apply_s(self) -> int:
+        return dnsapi.apply_s(self.provider())
+
     def _busy(self) -> bool:
+        """Идёт шаг записи хода: шаг строки автомата `record` не пуст (`RecordView.step`)."""
         return bool(self._p.engine.view(RecordView).step)
 
     def provider_put(self, provider: Provider) -> None:
@@ -143,7 +147,7 @@ class RecordBody:
         rec = self._p.store.get()
         try:
             got, ttl = self._p.auth(name)
-        except DnsFault as e:
+        except AuthFault as e:
             fault = AUTH_FAULT[e.code]
             self._keep_checked(rec, DnsChecked(ok=False, at=self._p.clock.moment(), where="authoritative",
                                                fault=fault, detail=e.detail, addrs=(), ttl=0))
@@ -151,8 +155,8 @@ class RecordBody:
         addrs = tuple(Addr4(a) for a in got)
         if not addrs:                                     # у авторитетного сервера записи нет
             self._keep_checked(rec, DnsChecked(ok=False, at=self._p.clock.moment(), where="authoritative",
-                                               fault=None, detail="", addrs=(), ttl=0))
-            return DnsCheck(ok=False, at="authoritative", fault=None, detail="")
+                                               fault="no_record", detail="", addrs=(), ttl=0))
+            return DnsCheck(ok=False, at="authoritative", fault="no_record", detail="")
         code = provider_of(rec)
         if code != "manual":
             try:
@@ -162,11 +166,15 @@ class RecordBody:
                 self._keep_checked(rec, DnsChecked(ok=False, at=self._p.clock.moment(), where="provider",
                                                    fault=fault, detail=e.detail, addrs=addrs, ttl=int(ttl)))
                 return DnsCheck(ok=False, at="provider", fault=fault, detail=e.detail)
-        self._keep_checked(rec, DnsChecked(ok=True, at=self._p.clock.moment(), where="", fault=None, detail="",
+        # настройка годна, но запись у авторитетного сервера не в порядке: несколько A-записей (часть пользователей
+        # уходит мимо) важнее TTL выше предела (переходят медленно); адреса и TTL — в итоге проверки
+        warn: DnsFault | None = "many_records" if len(addrs) > 1 else "ttl_high" if ttl > TTL_WARN_S else None
+        self._keep_checked(rec, DnsChecked(ok=warn is None, at=self._p.clock.moment(),
+                                           where="" if warn is None else "authoritative", fault=warn, detail="",
                                            addrs=addrs, ttl=int(ttl)))
-        # настройка годна, но запись не в порядке: несколько A-записей (часть пользователей уходит мимо) или TTL
-        # выше предела (переходят медленно) — «не в порядке» без кода; адреса и TTL — в итоге проверки
-        return DnsCheck(ok=len(addrs) == 1 and ttl <= TTL_WARN_S, at="", fault=None, detail="")
+        if warn is not None:
+            return DnsCheck(ok=False, at="authoritative", fault=warn, detail="")
+        return DnsCheck(ok=True, at="", fault=None, detail="")
 
     # ── «↩️ Вернуть запись» ──────────────────────────────────────────────────
     def back(self) -> None:
@@ -181,8 +189,7 @@ class RecordBody:
         own = self._addrs.own_ip()
         if own is None:
             raise RecordRefused("own_addr")
-        data = self._p.data()
-        probed = data.probed if data is not None else None
+        probed = self._p.data().probed
         if probed is not None and probed.fault is None and len(probed.addrs) == 1:
             seen = probed.addrs[0]
             if seen != own and seen in self._addrs.proved():

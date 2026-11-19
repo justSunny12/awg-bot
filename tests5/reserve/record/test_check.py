@@ -10,7 +10,7 @@ from __future__ import annotations
 import pytest
 
 from awgbot.agent.reserve.acts.model import DnsCheck
-from awgbot.agent.reserve.record.model import RecordRefused
+from awgbot.agent.reserve.record.model import TTL_WARN_S, RecordRefused
 from tests5.reserve.record import _make as M
 from tests5.reserve.record._make import FOREIGN, NAME, OWN, TOKEN
 
@@ -140,3 +140,72 @@ def test_a_second_check_replaces_the_first(rig):
     rig.record.check()
     checked = rig.record.facts().checked
     assert checked is not None and checked.addrs == (FOREIGN,), "показан итог прежней проверки"
+
+
+# ── запись у авторитетного сервера не в порядке — кодом ──────────────────────
+def _kept(rig):
+    checked = rig.record.facts().checked
+    assert checked is not None, "итог проверки не сохранён"
+    return checked
+
+
+def test_no_record_at_the_authoritative_server_is_named(rig):
+    rig.configure("cloudflare", TOKEN)
+    M.cf_routes(rig.http)
+    rig.net.a.pop(NAME)
+    got = rig.record.check()
+    assert (got.ok, got.at, got.fault) == (False, "authoritative", "no_record"), got
+    assert (_kept(rig).ok, _kept(rig).where, _kept(rig).fault) == (False, "authoritative", "no_record")
+    assert rig.http.calls == [], "записи нет, а проверка пошла к провайдеру"
+
+
+def test_several_a_records_are_named_with_their_addresses_kept(rig):
+    """Вторая A-запись уводит часть пользователей мимо: проверка не зеленеет, адреса — в итоге для экрана."""
+    rig.configure("cloudflare", TOKEN)
+    M.cf_routes(rig.http)
+    rig.net.a[NAME] = [(OWN, 60), (FOREIGN, 60)]
+    got = rig.record.check()
+    assert (got.ok, got.at, got.fault) == (False, "authoritative", "many_records"), got
+    kept = _kept(rig)
+    assert (kept.ok, kept.fault, kept.addrs) == (False, "many_records", tuple(sorted((OWN, FOREIGN)))), kept
+
+
+@pytest.mark.parametrize("ttl, fault", [(TTL_WARN_S, None), (TTL_WARN_S + 1, "ttl_high")], ids=["at-limit", "above"])
+def test_a_ttl_above_the_limit_is_named(rig, ttl, fault):
+    rig.net.a[NAME] = [(OWN, ttl)]
+    got = rig.record.check()
+    assert (got.ok, got.fault) == (fault is None, fault), got
+    assert (_kept(rig).fault, _kept(rig).ttl) == (fault, ttl)
+
+
+def test_several_records_are_said_before_a_high_ttl(rig):
+    rig.net.a[NAME] = [(OWN, TTL_WARN_S + 60), (FOREIGN, TTL_WARN_S + 60)]
+    assert rig.record.check().fault == "many_records"
+
+
+def test_a_provider_refusal_is_said_before_several_records(rig):
+    """Токен не правит запись — это чинить первым: с двумя записями бот всё равно ничего не сменит."""
+    rig.configure("cloudflare", TOKEN)
+    M.cf_routes(rig.http)
+    for needle in ("/user/tokens/verify", "/zones?name=", "/zones/Z1/dns_records"):
+        rig.http.route("GET", needle, M.cf_error(403, "Authentication error"))
+    rig.net.a[NAME] = [(OWN, 60), (FOREIGN, 60)]
+    got = rig.record.check()
+    assert (got.at, got.fault) == ("provider", "refused"), got
+
+
+# ── итог не ложится поверх новой настройки ───────────────────────────────────
+def test_a_check_result_is_not_kept_when_the_setting_changed_meanwhile(rig):
+    """Токен сменили, пока проверка шла к провайдеру: итог прежнего токена не показывается как итог нового."""
+    rig.configure("cloudflare", TOKEN)
+    M.cf_routes(rig.http)
+    zone = rig.http.routes[[r[1] for r in rig.http.routes].index("/zones?name=example.org")][2]
+
+    def meanwhile(url: str, body: bytes | None) -> tuple[int, str]:
+        rig.record.token_put("DUMMY-other-token")
+        return zone                                      # type: ignore[return-value]
+    rig.http.route("GET", "/zones?name=example.org", meanwhile)
+    rig.record.check()
+    assert rig.record.facts().checked is None, "итог проверки прежнего токена записан поверх нового"
+    env = rig.record.envelope()
+    assert env is not None and env.token == "DUMMY-other-token"

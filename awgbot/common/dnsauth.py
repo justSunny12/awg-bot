@@ -270,8 +270,11 @@ def resolve4(net: Net, host: str, timeout: float = TIMEOUT) -> str:
 
 
 class Names:
-    """Имена глазами модуля: системный резолвер и запись у авторитетного сервера. Отказ чтения записи — `None`
-    (причина — в `fault`, для журнала вызывающего)."""
+    """Имена глазами модуля: системный резолвер и запись у авторитетного сервера.
+
+    Запись читается двумя способами. `read` отдаёт итог одним значением (адреса и TTL либо отказ `DnsFault`) и
+    принимает срок вызова — его зовут из разных потоков одного объекта. `authoritative` — отказ `None`, причина — в
+    поле `fault`, общем на объект: годится только вызывающему из одного потока."""
 
     def __init__(self, net: Net | None = None, *, monotonic: Callable[[], float] = time.monotonic) -> None:
         self._net: Final[Net] = net if net is not None else SystemNet()
@@ -281,9 +284,16 @@ class Names:
     def resolve4(self, host: str, timeout: float = TIMEOUT) -> str:
         return resolve4(self._net, host, timeout)
 
+    def read(self, name: str, *, budget_s: float = BUDGET_S) -> tuple[tuple[str, ...], int]:
+        """Адреса записи A у авторитетного сервера (по возрастанию) и наименьший TTL (пусто и 0 — записи нет); не
+        прочитано — `DnsFault`. Весь поход — не дольше `budget_s`, но и не дольше `BUDGET_S`: вызывающий, у которого
+        чтение — часть своего вызова со своим сроком, сужает поход, а растянуть его не может. Поле `fault` не
+        трогает."""
+        return authoritative(self._net, name, budget_s=min(float(budget_s), BUDGET_S), monotonic=self._monotonic)
+
     def authoritative(self, name: str) -> tuple[tuple[str, ...], int] | None:
         try:
-            got = authoritative(self._net, name, monotonic=self._monotonic)
+            got = self.read(name)
         except DnsFault as e:
             self.fault = e
             return None

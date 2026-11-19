@@ -61,7 +61,9 @@ class CodeMailed:
 
 @dataclass(frozen=True)
 class DnsCheck:
-    """Итог «🧪 Проверить»: прошла ли; не прошла — где (провайдер или авторитетный сервер) и почему."""
+    """Итог «🧪 Проверить»: прошла ли; не прошла — где (провайдер или авторитетный сервер) и почему. Запись у
+    авторитетного сервера не в порядке при годной настройке (`no_record`, `many_records`, `ttl_high`) — тоже «не
+    прошла» с `at = "authoritative"`."""
     ok: bool
     at: Literal["", "provider", "authoritative"]
     fault: DnsFault | None

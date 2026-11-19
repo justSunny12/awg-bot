@@ -1,8 +1,7 @@
 """parts.py — общее тела записи: имя записи, настройка провайдера из ключа, провайдер по настройке, чтение у
-авторитетного сервера под замком, своя строка автомата `record`, правка ключа одной транзакцией с замком записи."""
+авторитетного сервера, своя строка автомата `record`, правка ключа одной транзакцией с замком записи."""
 from __future__ import annotations
 
-import threading
 from dataclasses import dataclass
 from typing import Callable, Final, cast
 
@@ -18,27 +17,10 @@ from awgbot.agent.reserve.record.needs import Configs
 from awgbot.agent.reserve.record.store import PROVIDERS, Rec, Store
 from awgbot.agent.reserve.record.table_model import RecordData
 from awgbot.agent.reserve.res.model import Provider
-from awgbot.common.dnsauth import DnsFault, Names
+from awgbot.common.dnsauth import BUDGET_S, Names
 
 OWNER: Final = "reserve"                 # рамка записи ключа и переходов
 MACHINE: Final = "record"
-
-
-class AuthNames:
-    """`common.AuthRead` над `dnsauth.Names`: причина отказа у `Names` — одно поле на объект, поэтому чтение и его
-    причина берутся под замком (такт надзора, исполнитель действий и «🧪 Проверить» читают из разных потоков)."""
-
-    def __init__(self, names: Names) -> None:
-        self._names: Final = names
-        self._lock: Final = threading.Lock()
-
-    def __call__(self, name: str) -> tuple[tuple[str, ...], int]:
-        with self._lock:
-            got = self._names.authoritative(name)
-            fault = self._names.fault
-        if got is None:
-            raise fault if fault is not None else DnsFault("silent")
-        return got
 
 
 def provider_of(rec: Rec) -> Provider:
@@ -52,7 +34,7 @@ class Parts:
     engine: Engine
     store: Store
     configs: Configs
-    auth: AuthNames
+    names: Names
     http: Http
     clock: Clock
     monotonic: Callable[[], float]
@@ -65,15 +47,21 @@ class Parts:
     def conf(self, rec: Rec, name: Host) -> DnsConf:
         return DnsConf(provider=provider_of(rec), name=name, token=rec.token, user=rec.user, server=rec.server)
 
+    def auth(self, name: str, budget_s: float = BUDGET_S) -> tuple[tuple[str, ...], int]:
+        """Запись A у авторитетного сервера: адреса и наименьший TTL; не прочитано — `dnsauth.DnsFault`. Итог —
+        значением вызова, общего поля причины нет: такт надзора, исполнитель действий и «🧪 Проверить» читают из
+        разных потоков."""
+        return self.names.read(name, budget_s=budget_s)
+
     def provider(self, code: Provider) -> DnsProvider:
         return dnsapi.make(code, http=self.http, auth=self.auth, monotonic=self.monotonic)
 
-    def data(self) -> RecordData | None:
-        """Своя строка автомата `record` (последняя проба, свой адрес); автомата нет — `None`."""
-        for row in self.engine.rows():
-            if row.machine == MACHINE and isinstance(row.data, RecordData):
-                return row.data
-        return None
+    def data(self) -> RecordData:
+        """Своя строка автомата `record` (последняя проба, свой адрес); строки ещё нет — начальная."""
+        data = self.engine.row(MACHINE).data
+        if not isinstance(data, RecordData):
+            raise TypeError(f"данные строки record — {type(data).__name__}, не RecordData")
+        return data
 
     def change(self, edit: Callable[[Rec], Rec | None]) -> Rec | None:
         """Правка ключа: чтение и запись одной транзакцией с замком записи с первой строки (вне транзакции
@@ -85,4 +73,4 @@ class Parts:
             return new
 
 
-__all__ = ["AuthNames", "MACHINE", "OWNER", "Parts", "provider_of"]
+__all__ = ["MACHINE", "OWNER", "Parts", "provider_of"]

@@ -263,3 +263,42 @@ def test_the_token_is_refused_in_the_middle_of_a_record_step(rig):
     assert e.value.why == "busy"
     env = rig.record.envelope()
     assert env is not None and env.token == TOKEN, "посреди шага записи сменён токен"
+
+
+# ── имя записи и свой адрес — разные настройки ───────────────────────────────
+def test_the_record_name_is_the_server_host_even_when_the_own_host_differs(rig):
+    """Собственный адрес сервера задан отдельно: имя записи — по-прежнему адрес сервера для пользователей."""
+    rig.self_host[0] = "self.example.org"
+    assert rig.record.name() == NAME, "имя записи взято из собственного адреса — запись пропала бы при self_host-адресе"
+    assert rig.record.facts().name == NAME
+
+
+def test_an_own_address_set_as_an_ip_keeps_the_record(rig):
+    rig.self_host[0] = OWN
+    assert rig.record.name() == NAME, "адрес вместо собственного имени снял запись целиком"
+
+
+# ── конверт — только когда запись меняет бот ─────────────────────────────────
+def test_no_envelope_for_manual_even_with_a_token(rig):
+    """«Вручную» с конвертом второй сервер решил бы, что сменит запись сам, и сорвался бы на открытии."""
+    rig.configure("manual")
+    try:
+        rig.record.token_put(TOKEN)
+    except RecordRefused:
+        pass
+    assert rig.record.envelope() is None
+
+
+def test_no_envelope_for_a_provider_without_a_token(rig):
+    rig.configure("cloudflare")
+    assert rig.record.envelope() is None, "конверт без токена: резерв при открытии не сменит запись"
+
+
+# ── порядок отказов токена ───────────────────────────────────────────────────
+def test_a_token_out_of_shape_is_named_so_even_in_the_middle_of_a_record_step(rig):
+    """Сначала форма, потом шаг: человеку говорят, что строка не та, а не «подожди» — после шага она всё равно не та."""
+    rig.configure("cloudflare", TOKEN)
+    _in_step(rig)
+    with pytest.raises(RecordRefused) as e:
+        rig.record.token_put("DUMMY bad")
+    assert e.value.why == "token_form"

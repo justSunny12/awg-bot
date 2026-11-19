@@ -10,7 +10,8 @@ from __future__ import annotations
 
 import pytest
 
-from awgbot.agent.reserve.record.model import RecordRefused
+from awgbot.agent.reserve.fsm.table import Event
+from awgbot.agent.reserve.record.model import EV_PROBE, DnsProbed, RecordRefused
 from tests5.reserve.record import _make as M
 from tests5.reserve.record._make import FOREIGN, NAME, NEW, OWN, TOKEN
 
@@ -103,3 +104,30 @@ def test_a_refusal_carries_no_token(away):
     away.http.route(None, "/zones/Z1/dns_records/R1", M.cf_error(403, f"bad token {TOKEN}"))
     err = _refused(away, "provider")
     assert TOKEN not in err.detail and TOKEN not in repr(err), "токен в тексте отказа"
+
+
+def test_a_provider_refusal_sends_no_event(away):
+    """Запись не вернулась — автомат не узнаёт о возврате, отметка надзора остаётся."""
+    seen = away.record_events().count("button:record_return")
+    away.http.route(None, "/zones/Z1/dns_records/R1", M.cf_error(403, "Authentication error"))
+    _refused(away, "provider")
+    assert away.record_events().count("button:record_return") == seen
+
+
+def test_an_unreadable_last_probe_proves_nothing(away):
+    """Доказанность — только по прочитанной пробе: «не узнать» не мешает вернуть запись."""
+    away.peer_says(you=NEW)
+    unread = DnsProbed(name=NAME, addrs=(), ttl=0, at=away.clock.moment(), fault="server_silent")
+    away.engine.send("record", Event(EV_PROBE, unread))
+    away.record.back()
+    assert _writes(away) == [OWN]
+
+
+def test_the_proof_is_the_fresh_word_of_the_second_server(away):
+    """Проба на новом адресе, но вторая сторона его не называет: доказательства нет, запись возвращается."""
+    away.net.a[NAME] = [(NEW, 60)]
+    away.probed(NEW)
+    M.cf_routes(away.http, content=NEW)
+    away.peer_says(you=FOREIGN)
+    away.record.back()
+    assert _writes(away) == [OWN]

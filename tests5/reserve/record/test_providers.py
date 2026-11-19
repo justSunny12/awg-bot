@@ -16,6 +16,7 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 
 from awgbot.agent.reserve.record.model import PROVIDER_BUDGET_S, PROVIDER_TIMEOUT_S, DnsPut, DnsPutDone
+from awgbot.common import dnsauth
 from tests5.reserve.record import _make as M
 from tests5.reserve.record._make import (DEEP, DP_NAME, DUCK_NAME, DYN_PASS, DYN_URL, DYN_USER, NAME, OWN, PEER,
                                          TOKEN)
@@ -271,3 +272,36 @@ def test_requests_carry_the_request_timeout(rig):
     _put(rig)
     rig.record.check()
     _all_requests_within_the_timeout(rig)
+
+
+def test_duckdns_a_name_outside_its_zone_is_no_zone(duck):
+    duck.host[0] = NAME
+    assert (_put(duck).outcome, _put(duck, key="k2").fault) == ("refused", "no_zone")
+
+
+@pytest.mark.parametrize("provider", ["duckdns", "dyndns2"])
+def test_a_check_reading_the_zone_server_fits_the_call_budget_with_its_write(rig, provider):
+    """DuckDNS и DynDNS2 проверяют записью нынешнего значения: чтение у авторитетного сервера и запись — один вызов
+    провайдера, и запись получает только остаток его срока."""
+    if provider == "duckdns":
+        rig.host[0] = DUCK_NAME
+        rig.net.a[DUCK_NAME] = [(OWN, 60)]
+        rig.configure("duckdns", TOKEN)
+        rig.http.route("GET", "duckdns.org/update", (200, "OK"))
+    else:
+        rig.configure("dyndns2", DYN_URL)
+        rig.http.route("GET", "/nic/update", (200, f"nochg {OWN}"))
+    real_ask = rig.net.ask
+
+    def slow(server: str, packet: bytes, timeout: float) -> bytes:
+        rig.advance(timeout)                             # каждый запрос DNS съедает свой срок целиком
+        return real_ask(server, packet, timeout)
+    rig.net.ask = slow                                   # type: ignore[method-assign]
+    rig.http.cost = "timeout"
+    start = rig.clock.monotonic()
+    rig.record.check()
+    spent = rig.clock.monotonic() - start
+    # своё чтение проверки у авторитетного сервера — не дольше общего срока похода, вызов провайдера — бюджета
+    assert spent <= dnsauth.BUDGET_S + PROVIDER_BUDGET_S, f"проверка шла {spent} с"
+    (write,) = rig.http.calls
+    assert write.timeout < PROVIDER_TIMEOUT_S, "запись после чтения получила полный срок запроса сверх бюджета вызова"
