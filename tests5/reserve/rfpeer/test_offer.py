@@ -9,6 +9,8 @@
 """
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from awgbot.agent.firewall.model import RfPeer as FwRfPeer
@@ -38,16 +40,32 @@ def test_the_switch_off_is_off(rig):
     assert _why(rig) == (False, "off")
 
 
-@pytest.mark.parametrize("slots", [[], [own_slot(1, usable=False)]], ids=["none", "other_line_only"])
-def test_no_own_gateways_is_no_gw(rig, slots):
-    """Шлюз чужой линии выпуска шлюзом не работает — своих шлюзов нет."""
-    rig.set(rig.slots, "list", slots)
+def test_no_own_gateways_is_no_gw(rig):
+    rig.set(rig.slots, "list", [])
     assert _why(rig) == (False, "no_gw")
+
+
+def test_a_gateway_of_another_line_still_counts_as_own(rig):
+    """«Свои шлюзы есть» — любая строка `slots.list()`: линия выпуска шлюза в правило не входит (как в 4.2.0)."""
+    rig.set(rig.slots, "list", [own_slot(1, usable=False)])
+    assert _why(rig) == (True, None)
 
 
 def test_rf_access_not_engaged_is_rt_off(rig):
     rig.set(rig.routing, "engine", ENGINE_OFF)
     assert _why(rig) == (False, "rt_off")
+
+
+def test_a_failed_self_check_is_not_engaged(rig):
+    """Включён, а обвязка не прошла самопроверку — РФ-доступ не задействован."""
+    rig.set(rig.routing, "engine", replace(M.ENGINE_ON, working=False, why="selfcheck", layer="no_link"))
+    assert _why(rig) == (False, "rt_off")
+
+
+def test_no_slots_alone_does_not_make_rf_access_disengaged(rig):
+    """«Слотов нет» — не про обвязку: включённый доступ с живой обвязкой задействован (причина — дальше по правилу)."""
+    rig.set(rig.routing, "engine", replace(M.ENGINE_ON, working=False, why="no_slots"))
+    assert _why(rig)[1] != "rt_off"
 
 
 @pytest.mark.parametrize("case", ["active_dead", "nobody_active"])
@@ -180,7 +198,7 @@ def test_put_off_now_recomputes_the_offer_at_once(rig):
     assert part is not None and part.offer is False and part.why == "off"
     assert rig.st_said() == said + 1, "согласие снято, а вторая сторона не узнала сразу"
     assert rig.events.emitted == [], "события эпизода — только из такта"
-    assert rig.rf.pair() is None, "правило линка пары осталось после снятия согласия"
+    assert rig.rf.spare().pair() is None, "правило линка пары осталось после снятия согласия"
 
 
 # ── часть st, раздел файервола, правило линка пары ───────────────────────────
@@ -207,13 +225,16 @@ def test_without_a_pair_there_is_no_st_part_no_section_and_no_hop(rig):
     rig.unpaired()
     assert rig.rf.st_part() is None
     assert rig.rf.fw_section() is None
-    assert rig.rf.pair() is None
+    assert rig.rf.spare().pair() is None
 
 
 def test_the_pair_hop_exists_only_while_i_give_gateways(rig):
-    assert rig.rf.pair() == PairHop(link=LINK, peer4=PEER4)
+    """Правило линка пары — по отметке согласия: ставится и снимается тактом, сменившим согласие."""
+    rig.tick()
+    assert rig.rf.spare().pair() == PairHop(link=LINK, peer4=PEER4)
     rig.conf.change("reserve.rf_via_mine", False)
-    assert rig.rf.pair() is None
+    rig.tick()
+    assert rig.rf.spare().pair() is None
 
 
 def test_the_firewall_section_opens_the_peer_while_i_give(rig):
@@ -223,6 +244,18 @@ def test_the_firewall_section_opens_the_peer_while_i_give(rig):
     rig.conf.change("reserve.rf_via_mine", False)
     rig.tick()
     assert rig.rf.fw_section() is None, "вход второй стороне через мои шлюзы остался без согласия"
+
+
+def test_a_tick_that_changes_the_section_rebuilds_the_firewall_once(rig):
+    rig.tick()
+    syncs = len(rig.firewall.calls_of("sync"))
+    assert syncs >= 1, "согласие встало, а вход второй стороне не в таблице"
+    rig.tick(2)
+    assert len(rig.firewall.calls_of("sync")) == syncs, "таблица переставляется на каждом такте без смены раздела"
+    rig.conf.change("reserve.rf_via_mine", False)
+    rig.peer_says(offer=False, why="down")
+    rig.tick()
+    assert len(rig.firewall.calls_of("sync")) == syncs + 1, "согласие снято, а вход второй стороне остался в таблице"
 
 
 def test_the_firewall_section_carries_my_address_while_the_peer_slot_exists(rig):

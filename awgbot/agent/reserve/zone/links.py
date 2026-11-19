@@ -10,15 +10,16 @@ from __future__ import annotations
 import ipaddress
 import logging
 import re
-import secrets
 from dataclasses import replace
 from typing import Callable, Final, Sequence
 
 from awgbot.agent.firewall.api import FactsUnknown
+from awgbot.agent.kernel import wgkeys
 from awgbot.agent.kernel.host import HostRefused
+from awgbot.agent.peers.api import Ifaces
 from awgbot.agent.reserve.zone.api import ZoneHost
 from awgbot.agent.reserve.zone.model import PORT_HI, PORT_LO, PORT_TRIES, ZoneRefused
-from awgbot.agent.reserve.zone.needs import Configs, Listening, PeerSt
+from awgbot.agent.reserve.zone.needs import Configs, PeerSt
 from awgbot.agent.reserve.zone.record import RecordBroken, Side, Store
 from awgbot.agent.wire.pair.words import AwgParam, ZoneAsk, ZoneSide
 from awgbot.core.link.model import Conf, ConfLine
@@ -28,7 +29,6 @@ log = logging.getLogger("awgbot.agent.reserve")
 
 _KEY: Final = re.compile(r"[A-Za-z0-9+/]{43}=")          # ключ AWG: base64 от 32 байт
 SLOT_MAX: Final = 253
-OBF_KEYS: Final = ("Jc", "Jmin", "Jmax", "S1", "S2", "S3", "S4", "H1", "H2", "H3", "H4")
 
 Keypair = Callable[[], tuple[WgPriv, WgKey]]
 RandBelow = Callable[[int], int]
@@ -41,24 +41,6 @@ class NoFreePort(RuntimeError):
 def iface(slot: int) -> IfName:
     """Имя стороны линка слота в зоне — то же, что у линка слота на основе."""
     return IfName("awglink" if int(slot) == 1 else f"awglink{int(slot)}")
-
-
-def obfuscation(rand: RandBelow = secrets.randbelow) -> tuple[tuple[str, str], ...]:
-    """Jc…H4 — как у скриптов поставки: S1 + 56 ≠ S2, диапазоны H без пересечений."""
-    def rnd(lo: int, hi: int) -> int:
-        return lo + rand(hi - lo + 1)
-
-    def h_range(lo: int, hi: int) -> str:
-        start = rnd(lo, hi - 200000)
-        return f"{start}-{start + rnd(50000, 150000)}"
-
-    s1, s2 = rnd(15, 150), rnd(15, 150)
-    while s1 + 56 == s2:
-        s2 = rnd(15, 150)
-    values = (str(rnd(3, 10)), str(rnd(8, 15)), str(rnd(40, 70)), str(s1), str(s2), str(rnd(15, 150)),
-              str(rnd(15, 150)), h_range(5, 500000000), h_range(500000001, 1000000000),
-              h_range(1000000001, 1500000000), h_range(1500000001, 2000000000))
-    return tuple(zip(OBF_KEYS, values))
 
 
 def cidr_for(cidrs: Sequence[object], slot: int) -> str:
@@ -82,22 +64,31 @@ def conf_of(side: Side, keepalive: str) -> Conf:
 
 
 class Links:
-    def __init__(self, store: Store, host: ZoneHost, configs: Configs, peers_st: PeerSt, listening: Listening, *,
+    def __init__(self, store: Store, host: ZoneHost, configs: Configs, peers_st: PeerSt, peers: Ifaces, *,
                  cidrs: Callable[[], Sequence[object]], channel_port: Callable[[], int],
                  shell: Callable[[], tuple[str, ...]], keypair: Keypair, rand: RandBelow) -> None:
         self._store: Final = store
         self._host: Final = host
         self._configs: Final = configs
         self._peers_st: Final = peers_st
-        self._listening: Final = listening
+        self._peers: Final = peers
         self._cidrs: Final = cidrs
         self._channel_port: Final = channel_port
         self._shell: Final = shell
         self._keypair: Final = keypair
         self._rand: Final = rand
 
+    def _listening(self) -> set[int]:
+        """Порты, которые слушает хост: все конфиги каталога AWG (интерфейсы сервера, линки слотов, линк пары) и
+        заявленный порт сервера — на случай, если его конфиг расходится с настройкой установки. Не прочитано — отказ
+        как есть: порт наугад мог бы совпасть с занятым."""
+        ports = {int(h.port) for h in self._peers.heads() if h.port is not None}
+        for i in self._peers.ifaces():
+            ports |= {int(p) for p in (i.port, i.declared) if p is not None}
+        return ports
+
     def _free_port(self, taken: set[int]) -> int:
-        busy = {int(p) for p in self._listening()} | taken
+        busy = self._listening() | taken
         st = self._peers_st()
         busy |= {int(p) for p in (st.ports if st is not None else ())}   # клоны займут их у хоста при переезде
         for _ in range(PORT_TRIES):
@@ -130,7 +121,7 @@ class Links:
                 if side is None:
                     priv, pub = self._keypair()
                     side = Side(str(priv), str(pub), self._free_port({s.port for s in links.values()}),
-                                cidr_for(self._cidrs(), slot), obfuscation(self._rand), gw_pub, psk)
+                                cidr_for(self._cidrs(), slot), wgkeys.obfuscation(self._rand), gw_pub, psk)
                 else:
                     side = replace(side, gw_pub=gw_pub, psk=psk)
                 links[slot] = side
@@ -197,5 +188,4 @@ class Links:
             self._store.drop()
 
 
-__all__ = ["Keypair", "Links", "NoFreePort", "OBF_KEYS", "RandBelow", "SLOT_MAX", "cidr_for", "conf_of", "iface",
-           "obfuscation"]
+__all__ = ["Keypair", "Links", "NoFreePort", "RandBelow", "SLOT_MAX", "cidr_for", "conf_of", "iface"]

@@ -21,7 +21,7 @@ from awgbot.agent.reserve.res.model import Rf
 from awgbot.agent.reserve.rfpeer.api import Pair
 from awgbot.agent.reserve.rfpeer.giver import Giver
 from awgbot.agent.reserve.rfpeer.model import REASSERT_TICKS, RF_PEER_ID, Offer, RfVia
-from awgbot.agent.reserve.rfpeer.needs import FwSync, Routing, Slots
+from awgbot.agent.reserve.rfpeer.needs import Firewall, Routing, Slots
 from awgbot.agent.reserve.rfpeer.record import Rec, RecordBroken, Store
 from awgbot.agent.reserve.rfpeer.taker import Note, Taker
 from awgbot.agent.routing.api import Spare
@@ -33,7 +33,7 @@ log = logging.getLogger("awgbot.agent.reserve")
 
 class RfPeerBody:
     def __init__(self, store: Store, settings: Conf, events: Emitter, pair: Pair, routing: Routing, slots: Slots,
-                 giver: Giver, taker: Taker, *, clock: Clock, fw_sync: FwSync | None) -> None:
+                 giver: Giver, taker: Taker, *, clock: Clock, firewall: Firewall) -> None:
         self._store: Final = store
         self._settings: Final = settings
         self._events: Final = events
@@ -43,7 +43,7 @@ class RfPeerBody:
         self._giver: Final = giver
         self._taker: Final = taker
         self._clock: Final = clock
-        self._fw_sync: Final = fw_sync
+        self._firewall: Final = firewall
         self._lock: Final = threading.RLock()
         self._ticks = 0
         self._pending: list[Note] = []
@@ -104,9 +104,9 @@ class RfPeerBody:
                 except Exception as e:                   # noqa: BLE001 — такт идёт дальше
                     log.warning("РФ-доступ через второй сервер: %s: %s", what, e)
             changed = self._section() != before
-        if changed and self._fw_sync is not None:
+        if changed:
             try:
-                self._fw_sync()
+                self._firewall.sync()
             except Exception as e:                       # noqa: BLE001 — таблица пересоберётся своим тактом
                 log.warning("РФ-доступ через второй сервер: файервол не перерисован: %s", e)
 

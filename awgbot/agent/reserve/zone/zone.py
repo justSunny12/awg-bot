@@ -10,7 +10,7 @@ from __future__ import annotations
 import ipaddress
 import logging
 import threading
-from typing import Callable, Final, Sequence
+from typing import Final, Sequence
 
 from awgbot.agent.firewall.api import FactsUnknown
 from awgbot.agent.firewall.model import Zone as FwZone
@@ -18,17 +18,16 @@ from awgbot.agent.firewall.model import ZonePhase, ZoneTg
 from awgbot.agent.kernel.conf import Conf
 from awgbot.agent.kernel.events import Emitter
 from awgbot.agent.kernel.host import HostRefused
+from awgbot.agent.peers.api import Ifaces
 from awgbot.agent.reserve.fsm.table import Event
 from awgbot.agent.reserve.model import RSV_CIDRS, ZONE_CIDR, ZONE_POOL, ZONE_RF_CIDR, ZONE_TG_CIDR
 from awgbot.agent.reserve.zone.acts import Acts
 from awgbot.agent.reserve.zone.api import ZoneHost
 from awgbot.agent.reserve.zone.links import Keypair, Links, RandBelow
 from awgbot.agent.reserve.zone.model import TOOLS, CloneCount, Shortage, ZoneAct, ZoneRefused
-from awgbot.agent.reserve.zone.needs import (Configs, FwSync, Listening, Memory, PeerSt, Released, Resolver,
+from awgbot.agent.reserve.zone.needs import (Channel, Configs, Firewall, Health, PeerSt, Released, Routing,
                                              Telegram)
 from awgbot.agent.reserve.zone.record import Store
-from awgbot.agent.routing.model import TABLE
-from awgbot.agent.slots.model import CHANNEL_PORT
 from awgbot.agent.wire.pair.words import ZoneAsk, ZoneSide
 from awgbot.common import probenet
 from awgbot.common.nets import noverlap
@@ -75,26 +74,27 @@ def _relay(to: str | None) -> tuple[Addr4 | None, Port | None]:
 class ZoneBody:
     """Исполнение `api.Zone` на хосте резерва."""
 
-    def __init__(self, host: ZoneHost, settings: Conf, resolver: Resolver, telegram: Telegram, configs: Configs,
-                 peers_st: PeerSt, *, store: Store, events: Emitter, listening: Listening, released: Released,
-                 memory: Memory | None, fw_sync: FwSync | None, keypair: Keypair, rand: RandBelow) -> None:
+    def __init__(self, host: ZoneHost, settings: Conf, telegram: Telegram, configs: Configs, peers_st: PeerSt, *,
+                 store: Store, events: Emitter, peers: Ifaces, routing: Routing, channel: Channel,
+                 released: Released, health: Health, firewall: Firewall, keypair: Keypair, rand: RandBelow) -> None:
         self._host: Final = host
         self._settings: Final = settings
-        self._resolver: Final = resolver
         self._telegram: Final = telegram
         self._events: Final = events
-        self._memory: Final = memory
-        self._fw_sync: Final = fw_sync
+        self._routing: Final = routing
+        self._channel: Final = channel
+        self._health: Final = health
+        self._firewall: Final = firewall
         self._pool_told: set[str] = set()
         self._tools_lock: Final = threading.Lock()
-        self._links: Final = Links(store, host, configs, peers_st, listening, cidrs=self._cidrs,
+        self._links: Final = Links(store, host, configs, peers_st, peers, cidrs=self._cidrs,
                                    channel_port=self._channel_port, shell=self._shell, keypair=keypair, rand=rand)
         self._acts: Final = Acts(self, host, store, telegram, released=released, channel_port=self._channel_port,
                                  links_drop=self._links.drop)
 
     # ── настройки ────────────────────────────────────────────────────────────
     def _channel_port(self) -> int:
-        return int(self._settings.get(CHANNEL_PORT))
+        return int(self._channel.channel_port())
 
     def _cidrs(self) -> Sequence[object]:
         raw = self._settings.get(RSV_CIDRS)
@@ -120,7 +120,7 @@ class ZoneBody:
         return ZoneNets(_net(self._settings.get(ZONE_CIDR), ZONE_CIDR.default),
                         _net(self._settings.get(ZONE_RF_CIDR), ZONE_RF_CIDR.default),
                         _net(self._settings.get(ZONE_TG_CIDR), ZONE_TG_CIDR.default),
-                        self._pool(), int(self._settings.get(TABLE)))
+                        self._pool(), int(self._routing.table()))
 
     # ── чтения ───────────────────────────────────────────────────────────────
     def plan(self) -> Plan | None:
@@ -140,7 +140,7 @@ class ZoneBody:
             return Shortage("python")
         if plan.webhook_port is None:
             return Shortage("webhook_port")
-        free = self._memory() if self._memory is not None else None
+        free = self._health.memory()
         if free is None:
             return None                                  # память не узнать — памятью не отказывает
         need, have = guest_need_mb(int(db_bytes)), int(free) // _MB
@@ -262,11 +262,10 @@ class ZoneBody:
         except (ZoneRefused, HostRefused) as e:
             log.warning("резерв: оболочка зоны не поднялась: %s", e)
             return False
-        if self._fw_sync is not None:
-            try:
-                self._fw_sync()
-            except Exception as e:                       # noqa: BLE001 — таблица пересоберётся своим тактом
-                log.warning("резерв: файервол после подъёма зоны не перерисован: %s", e)
+        try:
+            self._firewall.sync()
+        except Exception as e:                           # noqa: BLE001 — таблица пересоберётся своим тактом
+            log.warning("резерв: файервол после подъёма зоны не перерисован: %s", e)
         log.info("резерв: оболочка зоны поднята заново (стороны линков: %s)",
                  ", ".join(str(s) for s in self._links.present()))
         return True

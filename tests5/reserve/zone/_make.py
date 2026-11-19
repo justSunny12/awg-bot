@@ -1,51 +1,41 @@
 """Подъём гостевой зоны (`reserve/zone`) для тестов: подставная сторона хоста, соседи, настройки, база.
 
-Договор (`zone/api.py`): сборка `Zone(host, settings, resolver, telegram, configs, peers_st)` — `build.build(...)`
-подпакета. Сюда собрано то, чего договор не называет, а тестам нужно (на стыке правится одно место):
+Сборка — по договору (`zone/api.py`, раздел «Сборка»): `build.build(host, settings, telegram, configs, peers_st, *,
+state, events, peers, routing, channel, released, health, firewall, keypair, rand)` и `build.guest_spare(hosted,
+routing, idle, *, monotonic, rnd)`. Соседи — `fake` их договоров (`telegram.Api`, `configs.Api`, `peers.Ifaces`,
+`health.Api`, `firewall.Api`, `routing.Api`) либо узких протоколов подпакета (`needs.Routing`, `needs.Channel`,
+`_verdict.IdleProbe`); `host` — `fake(ZoneHost)`; `settings` — `DictConf` над объявлениями `reserve`; `released` —
+вызываемое, отдающее `Rig.replica[0]`; `rand` — по умолчанию настоящий, тест порта подставляет свой.
 
-- имя функции сборки — `build` в `zone/build.py` (бриф области: «`build.py` подпакета с функцией `build(...)`»);
-- `host` — объект по протоколу `ZoneHost` (`fake(ZoneHost)`), не клиент службы хоста;
-- `settings` — `kernel.conf.Conf` (здесь `DictConf`) над объявлениями `reserve`, `routing` и `slots`
-  (`reserve.zone_*`, `reserve.rsv_cidrs`, `app.routing.table`, `app.routing.link_channel_port`);
-- `resolver`, `telegram`, `configs` — договоры соседей целиком (`fake(Api)`);
-- `peers_st` — вызываемое без аргументов: последнее `st` второй стороны либо `None`;
-- договор не называет, откуда зона берёт базу (`rsv_guest_links` «одной записью»), очередь событий
-  (`evt_reservePair_zone_tools_failed`) и память хоста (`health.memory()` в `lack`). Если подпись `build` знает имена
-  `state` (`kernel.state.State` таблицы `st_reserve`), `events` (очередь событий модуля `reserve`), `health`
-  (`health.Api`), `clock` (`kernel.clock.Clock`), `kernel` — они передаются; иначе нет. Тесты, которым это нужно,
-  без них падают — это пробел договора, а не ошибка теста;
-- имя интерфейса стороны линка слота: слот 1 — `awglink`, слот N — `awglinkN` (договор службы хоста
-  `zone.iface_show`: «`awglink`, `awglink2`…»);
-- `GuestSpare` — сборкой `build.guest_spare(hosted, routing, settings)`: `hosted` — вызываемое без аргументов,
-  последнее `HostedState` от бота резерва либо `None`; `routing` — `routing.Api`.
+Догадка стенда, которой договор не называет: имя интерфейса стороны линка слота — слот 1 `awglink`, слот N
+`awglinkN` (договор службы хоста `zone.iface_show`: «`awglink`, `awglink2`…»).
 """
 from __future__ import annotations
 
 import base64
-import inspect
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Callable
 
 from awgbot.agent.channels.telegram import api as telegram_api
-from awgbot.agent.channels.telegram.model import Networks, Pool
+from awgbot.agent.channels.telegram.model import Networks
 from awgbot.agent.configs import api as configs_api
+from awgbot.agent.firewall import api as firewall_api
 from awgbot.agent.health import api as health_api
 from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.kernel.host import HostRefusal, HostRefused
 from awgbot.agent.kernel.state import State
+from awgbot.agent.peers import api as peers_api
+from awgbot.agent.reserve._verdict import IdleProbe
 from awgbot.agent.reserve.model import SETTINGS as RESERVE_SETTINGS
+from awgbot.agent.reserve.zone import needs
 from awgbot.agent.reserve.zone.api import ZoneHost
-from awgbot.agent.resolver import api as resolver_api
-from awgbot.agent.resolver.model import Admin
-from awgbot.agent.routing.model import SETTINGS as ROUTING_SETTINGS
-from awgbot.agent.slots.model import SETTINGS as SLOTS_SETTINGS
 from awgbot.agent.wire.pair.st import St, StPkg, StRfp
 from awgbot.agent.wire.pair.words import ZoneAsk
 from awgbot.core.zone.model import GuestSizes, Plan, ZoneLive, ZoneState
 from tests5.kit import DictConf, EventLog, FakeClock, fake, kernel_db
 
-DECLARED = tuple(d for d in RESERVE_SETTINGS + ROUTING_SETTINGS + SLOTS_SETTINGS if not d.secret)
+DECLARED = tuple(d for d in RESERVE_SETTINGS if not d.secret)
 
 # данные-заглушки: адреса — документационные сети
 RSV_CIDRS = ("198.51.100.0/30", "198.51.100.4/30", "198.51.100.8/30", "198.51.100.12/30")
@@ -54,12 +44,10 @@ KEEPALIVE = "25"
 CHANNEL_PORT = 8787
 RF_TABLE = 100
 TG = Networks(core=("203.0.113.0/26",), learned=("203.0.113.64/26",), out=("203.0.113.128/26",))
-ADMIN = Admin(addr="198.51.100.53", installed=True, serving=True)       # type: ignore[arg-type]
+REPLICA = b"DUMMY-snapshot"
 
 SETTINGS: dict[str, object] = {
     "reserve.rsv_cidrs": RSV_CIDRS,
-    "app.routing.table": RF_TABLE,
-    "app.routing.link_channel_port": CHANNEL_PORT,
 }
 
 PLAN_OK = Plan(store="tmpfs-noswap", cake=False, netns=True, awg=True, webhook_port=443, zone=False,   # type: ignore[arg-type]
@@ -125,11 +113,16 @@ class Rig:
     events: EventLog
     state: State
     host: Any
-    resolver: Any
     telegram: Any
     configs: Any
     health: Any
+    peers: Any
+    routing: Any
+    channel: Any
+    firewall: Any
     peer: list[St | None] = field(default_factory=lambda: [peer_st()])
+    replica: list[bytes | None] = field(default_factory=lambda: [REPLICA])
+    rand: Any = None
     zone: Any = None
 
     # ── сценарий стороны хоста ───────────────────────────────────────────────
@@ -151,6 +144,9 @@ class Rig:
     def peers_st(self) -> St | None:
         return self.peer[0]
 
+    def released(self) -> bytes | None:
+        return self.replica[0]
+
     def rebuild(self) -> Any:
         """Процесс перезапущен: новая зона над той же базой и теми же соседями."""
         self.zone = build_zone(self)
@@ -158,20 +154,25 @@ class Rig:
 
 
 def build_zone(rig: Rig) -> Any:
-    from awgbot.agent.reserve.zone import build   # лениво: тела может ещё не быть
-    fn = build.build
-    args: dict[str, Any] = dict(host=rig.host, settings=rig.conf, resolver=rig.resolver, telegram=rig.telegram,
-                                configs=rig.configs, peers_st=rig.peers_st)
-    extras: dict[str, Any] = dict(state=rig.state, events=rig.events, health=rig.health, clock=rig.clock.clock,
-                                  kernel=rig.kernel)
-    params = inspect.signature(fn).parameters
-    args.update({k: v for k, v in extras.items() if k in params})
-    return fn(**args)
+    from awgbot.agent.reserve.zone import build
+    extra: dict[str, Any] = {} if rig.rand is None else {"rand": rig.rand}
+    return build.build(rig.host, rig.conf, rig.telegram, rig.configs, rig.peers_st, state=rig.state,
+                       events=rig.events, peers=rig.peers, routing=rig.routing, channel=rig.channel,
+                       released=rig.released, health=rig.health, firewall=rig.firewall, **extra)
 
 
-def guest_spare(hosted: Callable[[], Any], routing: Any, conf: DictConf) -> Any:
-    from awgbot.agent.reserve.zone import build   # лениво: тела может ещё не быть
-    return build.guest_spare(hosted=hosted, routing=routing, settings=conf)
+def guest_spare(hosted: Callable[[], Any], routing: Any, idle: Any, clock: FakeClock,
+                rnd: Callable[[], float] | None = None) -> Any:
+    from awgbot.agent.reserve.zone import build
+    extra: dict[str, Any] = {} if rnd is None else {"rnd": rnd}
+    return build.guest_spare(hosted, routing, idle, monotonic=clock.monotonic, **extra)
+
+
+def idle_probe(seconds: int = 300) -> Any:
+    """Срок замера несущего трафик запасного (`_verdict.IdleProbe`)."""
+    idle = fake(IdleProbe)
+    idle.answer("idle_probe", seconds)
+    return idle
 
 
 def make(tmp_path: Path, settings: dict[str, object] | None = None, *, defaults: bool = True) -> Rig:
@@ -181,16 +182,22 @@ def make(tmp_path: Path, settings: dict[str, object] | None = None, *, defaults:
     events = EventLog("reserve", kernel=kernel)
     state = State(kernel, "st_reserve", owner="reserve", strict=True, clock=clock.clock)
     host = fake(ZoneHost)
-    resolver = fake(resolver_api.Api)
-    resolver.answer("admin", ADMIN)
     telegram = fake(telegram_api.Api)
     telegram.answer("networks", TG)
-    telegram.answer("pool", Pool(fetched_at=None, learned=0, error="", stale=False, core_lost=()))
     configs = fake(configs_api.Api)
     configs.answer("own_host", OWN_HOST)
     configs.answer("keepalive", KEEPALIVE)
     health = fake(health_api.Api)
     health.answer("memory", 8 * 1024 * MIB)
+    peers = fake(peers_api.Ifaces)
+    peers.answer("heads", [])
+    peers.answer("ifaces", [])
+    routing = fake(needs.Routing)
+    routing.answer("table", RF_TABLE)
+    channel = fake(needs.Channel)
+    channel.answer("channel_port", CHANNEL_PORT)
+    firewall = fake(firewall_api.Api)
+    firewall.answer("sync", "ok")
     if defaults:
         # чтения, которые тело вправе делать по ходу любой операции; действия задаёт сам тест
         host.answer("plan", PLAN_OK)
@@ -199,11 +206,12 @@ def make(tmp_path: Path, settings: dict[str, object] | None = None, *, defaults:
         host.answer("guest_sizes", SIZES_NONE)
         host.answer("guest_active", False)
     rig = Rig(tmp_path=tmp_path, kernel=kernel, clock=clock, conf=conf, events=events, state=state, host=host,
-              resolver=resolver, telegram=telegram, configs=configs, health=health)
+              telegram=telegram, configs=configs, health=health, peers=peers, routing=routing, channel=channel,
+              firewall=firewall)
     rig.zone = build_zone(rig)
     return rig
 
 
-__all__ = ["ADMIN", "CHANNEL_PORT", "DECLARED", "KEEPALIVE", "LIVE_NONE", "MIB", "OWN_HOST", "PLAN_OK", "RF_TABLE",
+__all__ = ["CHANNEL_PORT", "DECLARED", "KEEPALIVE", "LIVE_NONE", "MIB", "OWN_HOST", "PLAN_OK", "REPLICA", "RF_TABLE",
            "RSV_CIDRS", "Rig", "SETTINGS", "SIZES_NONE", "STATE_NONE", "TG", "ask", "build_zone", "guest_spare",
-           "gw_key", "gw_psk", "make", "peer_st", "pub_of", "refusal", "side_iface", "zone_state"]
+           "gw_key", "gw_psk", "idle_probe", "make", "peer_st", "pub_of", "refusal", "side_iface", "zone_state"]

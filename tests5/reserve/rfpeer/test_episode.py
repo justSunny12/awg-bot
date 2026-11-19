@@ -40,11 +40,15 @@ def test_the_episode_start_is_told_once(rig):
     assert rig.emitted(DONE) == []
 
 
-def test_the_episode_start_is_said_to_the_peer(rig):
+def test_the_peers_episode_does_not_change_my_st(rig):
+    """`st.rfp.use` — мой факт пользования её шлюзами; её эпизод через мои его не меняет и `st` заново не говорит
+    (как в 4.2.0)."""
     rig.tick()
     said = rig.st_said()
     _start(rig)
-    assert rig.st_said() >= said + 1, "эпизод начался, а st не сказано заново"
+    part = rig.rf.st_part()
+    assert part is not None and part.use == "", "её эпизод прочитан как мой"
+    assert rig.st_said() == said
 
 
 def test_a_restart_inside_the_episode_does_not_repeat_the_start(rig):
@@ -68,7 +72,7 @@ def test_the_episode_end_tells_the_volume_once(rig):
     rig.tick()
     (ev,) = rig.emitted(DONE)
     assert ev.fields["peer"] == PEER and ev.fields["since"] == use
-    assert sorted((ev.fields["up"], ev.fields["down"])) == [200, 4000], "объём эпизода не по дельтам счётчиков"
+    assert (ev.fields["up"], ev.fields["down"]) == (200, 4000), "объём не по дельтам счётчиков или «↑» и «↓» перепутаны"
     rig.tick(REASSERT_TICKS + 1)
     assert len(rig.emitted(DONE)) == 1, "итог эпизода сказан дважды"
 
@@ -87,7 +91,7 @@ def test_a_reboot_inside_the_episode_keeps_the_volume_before_it(rig):
     (ev,) = rig.emitted(DONE)
     up, down = ev.fields["up"], ev.fields["down"]
     assert up >= 0 and down >= 0, "отрицательный объём после перезагрузки"
-    assert sorted((up, down)) == [70, 530], "объём до перезагрузки потерян или посчитан дважды"
+    assert (up, down) == (70, 530), "объём до перезагрузки потерян или посчитан дважды"
 
 
 def test_counters_without_a_generation_change_are_the_plain_difference(rig):
@@ -99,7 +103,7 @@ def test_counters_without_a_generation_change_are_the_plain_difference(rig):
     rig.peer_says(use="")
     rig.tick()
     (ev,) = rig.emitted(DONE)
-    assert sorted((ev.fields["up"], ev.fields["down"])) == [15, 150]
+    assert (ev.fields["up"], ev.fields["down"]) == (15, 150)
 
 
 def test_another_start_moment_ends_the_old_episode_and_starts_a_new_one(rig):

@@ -24,12 +24,21 @@ established»).
 — `spare()`, `firewall.Sections` — `fw_section`), сессия (`st_part`), `ops` (`rf_mine_put` → `put`; ресурс `reserve.rf`
 — `view`), `guest/host` (`rf_via` — состояние гостю), `pair` (удаление пары — `drop`).
 
-Сборка (`build.py` подпакета): `RfPeer(state, settings, events, session, pair, routing, peers, slots, transit)` —
-`state: kernel.state.State` (ключ `rsv_rfpeer`), `settings` (`reserve.rf_via_mine`, `reserve.zone_rf_cidr`,
-`app.routing.failover.min_interval_minutes`), `events` (очередь событий ядра: `evt_reserveSwitch_rf_*`), `session:
-Session`, `pair: Pair`, `routing` (`active`, `slots`, `engine`, `release`, `probe_via`), `peers` (`link_live`,
-`link_allowed_put`), `slots` (`list` — свои шлюзы), `transit: Transit`. Сеть наружу — только зондом
-`routing.probe_via` (срок замера — у `routing`); без пары подпакет не собирается — `routing` берёт «запасных нет».
+Сборка (`build.py` подпакета): `build(state, settings, events, session, pair, routing, peers, slots, transit, idle, *,
+clock, monotonic, firewall)` — `state: kernel.state.State` таблицы `st_reserve` (ключ `rsv_rfpeer`), `settings:
+kernel.conf.Conf` (только свои: `reserve.rf_via_mine` — пишет `put`, `reserve.zone_rf_cidr`), `events` (очередь
+событий ядра: `evt_reserveSwitch_rf_*`), `session: Session`, `pair: Pair`, `routing` (`active`, `slots`, `engine`,
+`release`, `probe_via`, `monitor` — `min_interval` и `standby_probe`), `peers` (`link_live`, `link_allowed_put`),
+`slots` (`list` — свои шлюзы), `transit: Transit`, `idle: reserve._verdict.IdleProbe` (срок замера слота, несущего
+трафик), `clock: kernel.clock.Clock` (моменты согласия, эпизодов, пропажи, `until`, возраст рукопожатия линка пары),
+`monotonic` — монотонные часы (кэш живости линка пары, сроки замера), `firewall` (`sync()` — разделы сменились
+тактом). Сеть наружу — только зондом `routing.probe_via`; без пары подпакет не собирается — `routing` берёт «запасных
+нет».
+
+Правила, общие для обеих сторон: «свои шлюзы есть» — любая строка `slots.list()` (линия выпуска шлюза не в счёт);
+«РФ-доступ задействован» — `engine.enabled` и (`engine.working` либо `engine.why = no_slots`: включён администратором
+и обвязка жива, отсутствие слотов — не про обвязку); «проходит» — `engine.passing`; линк пары жив — рукопожатие
+`peers.link_live(link).handshake` не старше `HANDSHAKE_MAX_S` по `clock`.
 """
 from __future__ import annotations
 
@@ -66,9 +75,10 @@ class Pair(Protocol):
 
 
 class Transit(Protocol):
-    """Счётчики транзита второй стороны через мои шлюзы (байт к линкам слотов и обратно) и поколение таблицы учёта
-    (загрузка хоста и номер таблицы: перезагрузка или сброс правил их обнуляют); нет таблицы — `None`. Источник —
-    учёт трафика через шлюзы (сверить: операции в договорах нижних нет)."""
+    """Счётчики транзита второй стороны через мои шлюзы и поколение таблицы учёта: `(up, down, gen)` — байт к линкам
+    слотов (`up`, «↑» объёма эпизода), байт обратно (`down`, «↓»), поколение — загрузка хоста и номер таблицы
+    (перезагрузка или сброс правил обнуляют счётчики); нет таблицы — `None`. Источник — учёт трафика через шлюзы
+    (операции в договорах нижних нет)."""
 
     def read(self) -> tuple[int, int, str] | None: ...
 
@@ -96,8 +106,9 @@ class RfPeer(Protocol):
         начала при живом эпизоде — конец прежнего и начало нового; объём копится дельтами раз в `REASSERT_TICKS`.
         Слот: появился — широкие разрешённые адреса линка пары; пропал — узкие, при несущем трафик —
         `routing.release(RF_PEER_ID)`: свой живой есть — `rf_transit_back`, свои мертвы — `rf_transit_lost` один раз на
-        причину; линк пары пересоздан (отпечаток устройства и конфига сменился) — широкие адреса заново; трафик
-        перешёл на слот — `rf_transit_on` (до какого момента — интервал переключений `routing`), ушёл на свой живой
+        причину; линк пары пересоздан (счётчик приёма линка упал против прошлого такта) — широкие адреса заново;
+        страховка раз в `REASSERT_TICKS` — широкие адреса, пока слот есть, узкие — пока нет; трафик перешёл на слот —
+        `rf_transit_on` (`until` — момент перехода плюс `routing.monitor().min_interval`), ушёл на свой живой
         — `rf_transit_back`; факт пользования — `st.rfp.use`. РФ-доступ выключил сам администратор — событий о
         пропаже нет. Отказы чтений — строка журнала, такт идёт дальше."""
 
@@ -125,8 +136,9 @@ class RfPeer(Protocol):
 
     def drop(self) -> None:
         """Удаление пары (до отката линка пары): слот пропал — при несущем трафик `routing.release(RF_PEER_ID)`, событие
-        `rf_transit_lost` (`unpaired`) — следующим тактом; узкие разрешённые адреса; отметка `rsv_rfpeer` прочь.
-        Правило линка пары снимет `routing` (`Spare.pair()` — `None`)."""
+        — следующим тактом: свои живы — `rf_transit_back`, мертвы — `rf_transit_lost` (`unpaired`); РФ-доступ выключил
+        сам администратор — событий нет; узкие разрешённые адреса; отметка `rsv_rfpeer` прочь. Правило линка пары
+        снимет `routing` (`Spare.pair()` — `None`)."""
 
 
 __all__ = ["Pair", "RfPeer", "Session", "Transit"]

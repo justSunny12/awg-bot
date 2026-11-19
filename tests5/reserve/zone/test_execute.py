@@ -9,6 +9,7 @@
 """
 from __future__ import annotations
 
+import json
 import threading
 from dataclasses import replace
 
@@ -127,6 +128,30 @@ def test_guest_put_lays_the_named_file(rig, name):
     rig.set("guest_put", None)
     assert rig.zone.execute(ZoneGuestPut(name=name), "k1") == ok("guest_put")
     assert [c["name"] for c in rig.calls("guest_put")] == [name], "гостю положен не тот файл"
+
+
+def test_the_snapshot_file_is_the_replica_accepted_by_released(rig):
+    rig.set("guest_put", None)
+    assert rig.zone.execute(ZoneGuestPut(name="rep.bin"), "k1") == ok("guest_put")
+    (call,) = rig.calls("guest_put")
+    assert call["data"] == M.REPLICA, "гостю положен не тот снимок"
+
+
+@pytest.mark.parametrize("blob", [None, b""], ids=["none", "empty"])
+def test_no_accepted_replica_is_zone_failed_without_the_host(rig, blob):
+    """Снимка у приёма нет — гостю класть нечего: отказ кодом, служба хоста не зовётся."""
+    rig.replica[0] = blob
+    rig.set("guest_put", None)
+    out = rig.zone.execute(ZoneGuestPut(name="rep.bin"), "k1")
+    assert out == Event(EV_FAILED, ZoneFailed(op="guest_put", end="refused", why="no_replica"))
+    assert not rig.calls("guest_put")
+
+
+def test_the_telegram_pool_file_carries_core_and_learned_networks(rig):
+    rig.set("guest_put", None)
+    rig.zone.execute(ZoneGuestPut(name="tg_pool.json"), "k1")
+    (call,) = rig.calls("guest_put")
+    assert sorted(json.loads(call["data"])["pool"]) == sorted([*M.TG.core, *M.TG.learned])
 
 
 def test_a_guest_file_that_is_not_written_is_zone_failed(rig):

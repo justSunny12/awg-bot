@@ -11,10 +11,12 @@ from __future__ import annotations
 
 import base64
 import ipaddress
+from dataclasses import replace
 
 import pytest
 
-from awgbot.agent.reserve.zone.model import PORT_HI, PORT_LO, CloneCount, ZoneRefused
+from awgbot.agent.peers.model import Head, Iface
+from awgbot.agent.reserve.zone.model import PORT_HI, PORT_LO, PORT_TRIES, CloneCount, ZoneRefused
 from awgbot.agent.wire.pair.words import ZoneSide
 from awgbot.core.iface.model import PeerState
 from awgbot.core.zone.confs import render_link
@@ -260,3 +262,91 @@ def test_one_unread_clone_gives_no_counters_rather_than_a_half(rig):
 def test_an_unread_state_gives_no_clone_counters(rig):
     rig.fail("state", refusal("state", "failed", "read"))
     assert rig.zone.clone_count() is None
+
+
+def test_quorum_probe_peers_are_not_user_traffic(rig):
+    """Пир-зонд кворума (первый адрес `AllowedIPs` в блоке зондов) — не пользователь: в сумму клонов не идёт."""
+    rig.set("state", zone_state(phase="serving", zone=True, iface="awg0", ifaces=("awg0",), ports=(1,)))
+    probe = replace(_peer(5000, 6000), allowed=("169.254.88.7/32",))
+    user = replace(_peer(100, 10), allowed=("10.8.0.2/32",))
+    rig.set("iface_show", (user, probe))
+    assert rig.zone.clone_count() == CloneCount(rx=100, tx=10)
+
+
+def test_without_ifaces_the_single_clone_iface_is_counted(rig):
+    rig.set("state", zone_state(phase="serving", zone=True, iface="awg0", ifaces=(), ports=(1,)))
+    rig.set("iface_show", (_peer(7, 8),))
+    assert rig.zone.clone_count() == CloneCount(rx=7, tx=8)
+    assert [c["iface"] for c in rig.calls("iface_show")] == ["awg0"]
+
+
+# ── порт новой стороны: мимо слушающих на хосте, предел попыток ──────────────
+SPAN = PORT_HI - PORT_LO
+
+
+def _rand_ports(rig: M.Rig, offsets: list[int]) -> list[int]:
+    """Шов случайности: выборки порта (`rand(PORT_HI - PORT_LO)`) — по порядку `offsets` (последний повторяется),
+    прочие выборки — 0. Ответ — журнал выборок порта."""
+    drawn: list[int] = []
+
+    def rand(n: int) -> int:
+        if n != SPAN:
+            return 0
+        drawn.append(offsets[min(len(drawn), len(offsets) - 1)])
+        return drawn[-1]
+    rig.rand = rand
+    rig.rebuild()
+    return drawn
+
+
+def _head(name: str, port: int) -> Head:
+    return Head(name=name, port=port, table_off=True, joining=False, addrs=())     # type: ignore[arg-type]
+
+
+def test_a_new_side_takes_a_port_past_the_ones_the_host_listens(rig):
+    """Порты всех конфигов каталога AWG (`peers.heads`) и порт сервера из конфига и из настройки установки
+    (`peers.ifaces`) — заняты: сторона на них не встанет."""
+    rig.peers.reset("heads").answer("heads", [_head("awglink", PORT_LO + 5)])
+    server = Iface(name="awg0", role="main", subnet="10.8.0.0/24", port=PORT_LO + 6,   # type: ignore[arg-type]
+                   declared=PORT_LO + 7)                                                # type: ignore[arg-type]
+    rig.peers.reset("ifaces").answer("ifaces", [server])
+    _rand_ports(rig, [5, 6, 7, 8])
+    (side,) = rig.zone.links_put([ask(1)])
+    assert side.port == PORT_LO + 8, "сторона заняла порт, который уже слушает хост"
+
+
+def test_no_free_port_within_the_tries_refuses_the_whole_word(rig):
+    rig.peers.reset("heads").answer("heads", [_head("awgpair", PORT_LO + 5)])
+    drawn = _rand_ports(rig, [5])
+    with pytest.raises(Exception):
+        rig.zone.links_put([ask(1)])
+    assert len(drawn) == PORT_TRIES, "порт искали не до предела попыток"
+    assert rig.zone.sides() == () and not rig.calls("link_put"), "слово без порта принято частью"
+
+
+def test_unread_listening_ports_refuse_the_word_rather_than_guess(rig):
+    """Не узнать занятые порты — не брать порт наугад: слово не принято, сторон нет."""
+    rig.peers.reset("heads").refuse("heads", "failed", {"why": "read"})
+    with pytest.raises(Exception):
+        rig.zone.links_put([ask(1)])
+    assert rig.zone.sides() == ()
+
+
+def test_a_shell_raised_again_rebuilds_the_firewall(rig):
+    rig.zone.links_put([ask(1)])
+    syncs = len(rig.firewall.calls_of("sync"))
+    rig.set("live", ZoneLive(zone=True, tg=True, store=False, guest=False, rep=False))
+    rig.zone.shell_ensure()
+    assert len(rig.firewall.calls_of("sync")) == syncs, "стоящая оболочка перерисовала таблицу"
+    rig.set("live", ZoneLive(zone=False, tg=False, store=False, guest=False, rep=False))
+    rig.zone.shell_ensure()
+    assert len(rig.firewall.calls_of("sync")) == syncs + 1, "оболочка поднята заново, а разделы зоны не в таблице"
+
+
+def test_an_unread_live_zone_raises_nothing(rig):
+    """`live` не прочитана — не узнать, есть ли пространство: ничего не поднимать."""
+    rig.zone.links_put([ask(1)])
+    before = len(rig.calls("shell"))
+    rig.fail("live", refusal("live", "unavailable", "connect"))
+    assert rig.zone.shell_ensure() is False
+    assert len(rig.calls("shell")) == before

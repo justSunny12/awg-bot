@@ -16,6 +16,7 @@ RF_PEER_ID: Final = 29                   # слот «шлюзы второго 
                                          # (у гостевого экземпляра запасной — 30, `zone.model.RF_SPARE_ID`)
 TICK_S: Final = 60                       # такт `reserve.rfpeer` (не сетевой: зондов наружу в нём нет)
 ALIVE_CACHE_S: Final = 10                # живость линка пары (`peers.link_live`) — не чаще, между — последняя
+HANDSHAKE_MAX_S: Final = 180             # линк пары жив, пока его последнее рукопожатие не старше
 REASSERT_TICKS: Final = 10               # страховка раз в столько тактов: широкие разрешённые адреса линка пары,
                                          # накопление объёма эпизода второй стороны
 STANDBY_JITTER: Final = 0.4              # замер слота вне несущего трафик — по редкому сроку со сдвигом ± 40 %
@@ -45,5 +46,5 @@ class RfVia:
     cidr: Annotated[str, Max(18)]
 
 
-__all__ = ["ALIVE_CACHE_S", "LostWhy", "Offer", "OfferWhy", "REASSERT_TICKS", "RF_PEER_ID", "RfVia", "STANDBY_JITTER",
-           "TICK_S"]
+__all__ = ["ALIVE_CACHE_S", "HANDSHAKE_MAX_S", "LostWhy", "Offer", "OfferWhy", "REASSERT_TICKS", "RF_PEER_ID", "RfVia",
+           "STANDBY_JITTER", "TICK_S"]

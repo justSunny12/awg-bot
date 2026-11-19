@@ -2,7 +2,8 @@
 активного у `routing` (порт `routing.Spare`), и его жизнь по такту.
 
 Слот есть, пока пара есть, свои шлюзы есть, РФ-доступ задействован, вторая сторона даёт шлюзы (её последнее `st`) и
-линк пары жив (рукопожатие не старше `HANDSHAKE_MAX_S`, чтение — не чаще `ALIVE_CACHE_S`). Пропал при несущем трафик —
+линк пары жив (рукопожатие не старше `HANDSHAKE_MAX_S`, чтение — не чаще `ALIVE_CACHE_S`); вердикт и уступка —
+`reserve/_verdict.py`. Пропал при несущем трафик —
 `routing.release`: свои живы — «РФ-доступ обратно», мертвы — «пропал» один раз на причину. Разрешённые адреса пира
 линка пары — широкие, пока слот есть, узкие — когда пропал (сначала узкие, потом разделы файервола без входа «до
 established»). Правил маршрутизации подпакет не ставит: политику слота и правило линка пары ведёт `routing`.
@@ -17,22 +18,18 @@ from datetime import datetime
 from typing import Callable, Final
 
 from awgbot.agent.kernel.clock import Clock
-from awgbot.agent.kernel.conf import Conf
+from awgbot.agent.reserve._verdict import IdleProbe, Verdicts, yields
 from awgbot.agent.reserve.rfpeer.api import Pair, Session
-from awgbot.agent.reserve.rfpeer.model import ALIVE_CACHE_S, RF_PEER_ID, STANDBY_JITTER, LostWhy
+from awgbot.agent.reserve.rfpeer.model import ALIVE_CACHE_S, HANDSHAKE_MAX_S, RF_PEER_ID, STANDBY_JITTER, LostWhy
 from awgbot.agent.reserve.rfpeer.needs import Peers, Routing, Slots
 from awgbot.agent.reserve.rfpeer.record import Lost, Rec, Store
-from awgbot.agent.reserve.zone.model import RF_SPARE_ID
-from awgbot.agent.routing.model import (MIN_INTERVAL, PROBE_IDLE, PROBE_SECONDS, STANDBY_PROBE, Engine, Mark,
-                                        NoBackupCode, PairHop, PeerName, SlotHealth, SpareRoute, Verdict)
+from awgbot.agent.routing.model import Engine, Mark, NoBackupCode, PairHop, PeerName, SlotHealth, SpareRoute, Verdict
 from awgbot.agent.slots.model import Slot, SlotId
 from awgbot.proto import events as ev
 from awgbot.proto.types import IfName, Net4
 
 log = logging.getLogger("awgbot.agent.reserve")
 
-HANDSHAKE_MAX_S: Final = 180             # линк пары жив, пока рукопожатие не старше
-_SPARES: Final = frozenset((RF_PEER_ID, RF_SPARE_ID))
 _PEER_WHY: Final = frozenset(("off", "down", "no_gw", "rt_off", "peer"))
 
 Note = tuple[str, dict[str, object]]     # событие к выпуску: имя каталога и поля
@@ -54,11 +51,11 @@ def own_alive(h: SlotHealth | None) -> bool:
 class Taker:
     """Исполнение порта `routing.Spare` в сборке сервера и такт слота."""
 
-    def __init__(self, store: Store, settings: Conf, session: Session, pair: Pair, routing: Routing, peers: Peers,
-                 slots: Slots, *, emit: Callable[[str, dict[str, object]], None], clock: Clock,
+    def __init__(self, store: Store, session: Session, pair: Pair, routing: Routing, peers: Peers, slots: Slots,
+                 idle: IdleProbe, *, emit: Callable[[str, dict[str, object]], None], clock: Clock,
                  monotonic: Callable[[], float], rnd: Callable[[], float] = random.random) -> None:
         self._store: Final = store
-        self._settings: Final = settings
+        self._idle: Final = idle
         self._session: Final = session
         self._pair: Final = pair
         self._routing: Final = routing
@@ -67,13 +64,16 @@ class Taker:
         self._emit: Final = emit
         self._clock: Final = clock
         self._monotonic: Final = monotonic
-        self._rnd: Final = rnd
         self._lock: Final = threading.Lock()
         self._alive_at: float | None = None
         self._alive_ok = False
-        self._last: dict[bool, Verdict] = {}
-        self._next: dict[bool, float] = {}
+        self._verdicts: Final = Verdicts(routing.probe_via, self._every, jitter=STANDBY_JITTER, monotonic=monotonic,
+                                         rnd=rnd)
         self._rx: int | None = None
+
+    def _every(self, active: bool) -> float:
+        # несущий трафик — по сроку зондов активного, когда через линк никто не ходит; ждущий — редким сроком автомата
+        return float(self._idle.idle_probe()) if active else float(self._routing.monitor().standby_probe)
 
     # ── условия слота ────────────────────────────────────────────────────────
     def _link_alive(self, link: IfName) -> bool:
@@ -111,29 +111,16 @@ class Taker:
         return [SpareRoute(SlotId(RF_PEER_ID), link, None)] if link is not None and self.has() else []
 
     def verdict_clear(self) -> None:
-        with self._lock:
-            self._last.clear()
-            self._next.clear()
+        self._verdicts.clear()
 
     def verdict(self, slot: SlotId, active: bool) -> Verdict:
         link = self._pair.link()
         if link is None:
             return "down"
-        now = self._monotonic()
-        with self._lock:
-            if active in self._last and now < self._next.get(active, 0.0):
-                return self._last[active]
-        verdict = self._routing.probe_via(link, None if active else Mark(1 << RF_PEER_ID), not active)
-        every = (float(self._settings.get(PROBE_SECONDS)) * float(self._settings.get(PROBE_IDLE)) if active
-                 else float(self._settings.get(STANDBY_PROBE)) * 60.0)
-        with self._lock:
-            self._last[active] = verdict
-            self._next[active] = now + every * (1.0 - STANDBY_JITTER + 2.0 * STANDBY_JITTER * self._rnd()) \
-                if every > 0 else 0.0
-        return verdict
+        return self._verdicts.get(link, Mark(1 << RF_PEER_ID), active)
 
     def yields(self, active: SlotId | None, stable: list[SlotId]) -> bool:
-        return active in _SPARES and any(s not in _SPARES for s in stable)
+        return yields(active, stable)
 
     def absent(self) -> tuple[NoBackupCode, PeerName] | None:
         if self._pair.link() is None or not self._slots.list():
@@ -171,7 +158,10 @@ class Taker:
             log.info("транзит: разрешённые адреса линка пары — %s", ", ".join(nets))
 
     def _recreated(self) -> bool:
-        """Линк пары пересоздан: счётчики устройства упали (новое устройство считает с нуля)."""
+        """Линк пары пересоздан: счётчик приёма упал против прошлого такта (новое устройство считает с нуля). Номера
+        устройства и времени правки его конфига `peers.link_live` не отдаёт, поэтому смену ключей без пересоздания
+        устройства (адреса в ядре снова узкие) этот признак не видит — её закрывает страховка раз в
+        `REASSERT_TICKS` тактов."""
         link = self._pair.link()
         if link is None:
             return False
@@ -212,10 +202,11 @@ class Taker:
         rec = self._store.get()
         if using and rec.use is None:
             since = self._clock.moment()
+            # до какого момента — интервал переключений автомата; читается до отметки: отметка без события не встанет
+            until = self._clock.after(int(self._routing.monitor().min_interval))
             self._store.put(replace(rec, use=since, lost=None))     # новый эпизод: прежняя пропажа не в счёт
             self._session.st_changed()
             log.warning("транзит: РФ-доступ через шлюзы «%s» — свои не отвечают", name)
-            until = self._clock.after(int(self._settings.get(MIN_INTERVAL)) * 60)
             self._emit(ev.evt_reserveSwitch_rf_transit_on, {"peer": name, "since": since, "until": until})
         elif not using and rec.use is not None:
             self._store.put(replace(rec, use=None))
@@ -280,4 +271,4 @@ def _back(peer: str, slot: Slot) -> dict[str, object]:
     return out
 
 
-__all__ = ["HANDSHAKE_MAX_S", "Note", "Taker", "engaged", "own_alive"]
+__all__ = ["Note", "Taker", "engaged", "own_alive"]

@@ -12,7 +12,8 @@ from __future__ import annotations
 
 import pytest
 
-from awgbot.agent.reserve.rfpeer.model import RF_PEER_ID
+from awgbot.agent.peers.model import LinkLive
+from awgbot.agent.reserve.rfpeer.model import HANDSHAKE_MAX_S, REASSERT_TICKS, RF_PEER_ID, STANDBY_JITTER
 from awgbot.agent.routing.model import SpareRoute
 from tests5.reserve.rfpeer import _make as M
 from tests5.reserve.rfpeer._make import ENGINE_OFF, LINK, NARROW, PEER, active, health, own_slot
@@ -48,7 +49,7 @@ def test_no_peer_slot_when_a_condition_fails(rig, case):
     if case == "no_pair":
         rig.unpaired()
     elif case == "no_own":
-        rig.set(rig.slots, "list", [own_slot(1, usable=False)])
+        rig.set(rig.slots, "list", [])
     elif case == "rt_off":
         rig.set(rig.routing, "engine", ENGINE_OFF)
     elif case == "peer_refuses":
@@ -226,3 +227,76 @@ def test_drop_without_traffic_on_the_slot_releases_nothing(rig):
     rig.tick()
     rig.rf.drop()
     assert rig.routing.calls_of("release") == []
+
+
+def test_drop_with_an_own_slot_alive_tells_back_by_the_next_tick(rig):
+    """Удаление пары при живом своем: трафик уходит на свой — «РФ-доступ обратно», а не «пропал» (как в 4.2.0)."""
+    rig.tick()
+    rig.on_peer_slot()
+    rig.tick()
+    rig.own(health(1, alive=True), health(RF_PEER_ID, spare=True))
+    rig.rf.drop()
+    assert RF_PEER_ID in [c["slot"] for c in rig.routing.calls_of("release")]
+    assert rig.emitted(BACK) == [], "событие удаления — не из drop, а следующим тактом"
+    rig.unpaired()
+    rig.set(rig.routing, "active", active(1))
+    rig.tick()
+    (ev,) = rig.emitted(BACK)
+    assert ev.fields["peer"] == PEER and ev.fields["gateway"]["id"] == 1
+    assert rig.emitted(LOST) == []
+
+
+def test_the_traffic_on_notice_lasts_until_the_min_switch_interval(rig):
+    """`until` события — момент перехода плюс наименьший интервал переключений автомата (`routing.monitor()`)."""
+    rig.tick()
+    rig.own(health(1, alive=False), health(RF_PEER_ID, spare=True))
+    rig.on_peer_slot()
+    rig.tick()
+    (ev,) = rig.emitted(ON)
+    assert ev.fields["since"] == rig.clock.moment()
+    assert ev.fields["until"] == rig.clock.clock.after(M.MIN_INTERVAL_S)
+
+
+# ── живость и пересоздание линка пары ────────────────────────────────────────
+@pytest.mark.parametrize("age, alive", [(HANDSHAKE_MAX_S, True), (HANDSHAKE_MAX_S + 1, False)], ids=["fresh", "stale"])
+def test_the_pair_link_is_alive_while_its_handshake_is_fresh_enough(rig, age, alive):
+    at = rig.clock.moment()
+    rig.peers.reset("link_live").answer("link_live", LinkLive(handshake=at, rx=1000, tx=1000,   # type: ignore[arg-type]
+                                                              endpoint="198.51.100.6:47101"))   # type: ignore[arg-type]
+    rig.clock.shift(seconds=age)
+    assert (_slots(rig) == PEER_SLOT) is alive, "порог живости линка пары не тот"
+
+
+def test_a_recreated_pair_link_gets_wide_allowed_ips_again(rig):
+    """Счётчик приёма линка пары упал — устройство новое, его адреса в ядре узкие: широкие ставятся сразу, не ждут
+    страховки."""
+    rig.tick()
+    rig.tick()
+    before = len(_allowed(rig))
+    rig.link_rx[0] = 10
+    rig.tick()
+    assert len(_allowed(rig)) == before + 1 and _allowed(rig)[-1] != NARROW
+
+
+def test_wide_allowed_ips_are_reasserted_every_reassert_ticks(rig):
+    rig.tick()
+    before = len(_allowed(rig))
+    rig.tick(REASSERT_TICKS - 1)
+    assert len(_allowed(rig)) == before, "адреса линка пары переставляются на каждом такте"
+    rig.tick()
+    assert len(_allowed(rig)) == before + 1, "страховка широких адресов не пришла"
+
+
+def test_the_standby_probe_term_is_the_one_of_the_routing_automaton(rig):
+    """Ждущий слот меряется по сроку `routing.monitor().standby_probe` со сдвигом: раньше нижней границы — нет."""
+    rig.rnd = lambda: 0.0
+    rig.rebuild()
+    rig.tick()
+    sp = rig.rf.spare()
+    sp.verdict(RF_PEER_ID, False)
+    rig.clock.shift(seconds=M.STANDBY_S * (1 - STANDBY_JITTER) - 1)
+    sp.verdict(RF_PEER_ID, False)
+    assert len(rig.routing.calls_of("probe_via")) == 1
+    rig.clock.shift(seconds=2)
+    sp.verdict(RF_PEER_ID, False)
+    assert len(rig.routing.calls_of("probe_via")) == 2

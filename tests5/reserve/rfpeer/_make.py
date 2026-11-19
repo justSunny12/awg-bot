@@ -1,44 +1,40 @@
 """Подъём РФ-доступа через второй сервер (`reserve/rfpeer`) для тестов.
 
-Договор (`rfpeer/api.py`): сборка `RfPeer(state, settings, events, session, pair, routing, peers, slots, transit)` —
-`build.build(...)` подпакета. Сюда собрано то, чего договор не называет, а тестам нужно (на стыке правится одно место):
-
-- имя функции сборки — `build` в `rfpeer/build.py`; аргументы — именами докстроки;
-- `state` — `kernel.state.State` таблицы `st_reserve` (владелец `reserve`, строгий режим);
-- `settings` — `kernel.conf.Conf` (здесь `DictConf`) над объявлениями `reserve` и `routing`;
-- `events` — очередь событий модуля `reserve` (`EventLog` обвязки, сверка с каталогом);
-- `routing`, `peers`, `slots` — договоры соседей целиком (`fake(Api)`); `session`, `pair`, `transit` — узкие протоколы
-  `rfpeer/api.py`;
-- часы: моменты `since` и сроки (`ALIVE_CACHE_S`, редкий замер) договор сборке не называет. Если подпись `build` знает
-  `clock` (`kernel.clock.Clock`), `monotonic` (монотонные часы) или `kernel`, они передаются — подставные часы теста;
-  иначе тело берёт свои, и проверки моментов сверяют их только между собой, не с часами теста;
-- «линк пары жив» — `peers.link_live(link).handshake` свежий (момент подставных часов); мёртв — рукопожатия нет;
-- `transit.read()` — `(байт к линкам слотов, байт обратно, поколение таблицы)`: какое из двух чисел — `up`, какое —
-  `down`, договор не говорит; тесты сверяют пару без порядка.
+Сборка — по договору (`rfpeer/api.py`, раздел «Сборка»): `build.build(state, settings, events, session, pair,
+routing, peers, slots, transit, idle, *, clock, monotonic, firewall, rnd)`. `state` — `kernel.state.State` таблицы
+`st_reserve` (владелец `reserve`, строгий режим); `settings` — `DictConf` над объявлениями `reserve`; `events` —
+`EventLog` обвязки (сверка с каталогом); `routing`, `peers`, `slots`, `firewall` — `fake` договоров соседей целиком;
+`session`, `pair`, `transit` — узкие протоколы `rfpeer/api.py`, `idle` — `_verdict.IdleProbe`; часы — подставные.
+«Линк пары жив» — `peers.link_live(link).handshake` свежий по подставным часам; мёртв — рукопожатия нет.
 """
 from __future__ import annotations
 
-import inspect
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
+from awgbot.agent.firewall import api as firewall_api
 from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.kernel.state import State
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.peers.model import LinkLive
+from awgbot.agent.reserve._verdict import IdleProbe
 from awgbot.agent.reserve.model import SETTINGS as RESERVE_SETTINGS
 from awgbot.agent.reserve.rfpeer import api as rfpeer_api
 from awgbot.agent.reserve.rfpeer.model import RF_PEER_ID
 from awgbot.agent.routing import api as routing_api
-from awgbot.agent.routing.model import SETTINGS as ROUTING_SETTINGS
-from awgbot.agent.routing.model import Active, Engine, SlotHealth
+from awgbot.agent.routing.model import Active, Engine, Monitor, SlotHealth
 from awgbot.agent.slots import api as slots_api
 from awgbot.agent.slots.model import Slot
 from awgbot.agent.wire.pair.st import St, StPkg, StRfp
 from tests5.kit import T0, DictConf, EventLog, FakeClock, fake, kernel_db
 
-DECLARED = tuple(d for d in RESERVE_SETTINGS + ROUTING_SETTINGS if not d.secret)
+DECLARED = tuple(d for d in RESERVE_SETTINGS if not d.secret)
+IDLE_S = 300                                     # срок замера несущего трафик слота (`IdleProbe`)
+MIN_INTERVAL_S = 600                             # наименьший интервал переключений (`routing.monitor()`)
+STANDBY_S = 300                                  # срок замера ждущего запасного (`routing.monitor()`)
+MONITOR = Monitor(probe=30, window=10, need=3, auto=True, min_interval=MIN_INTERVAL_S,     # type: ignore[arg-type]
+                  standby_probe=STANDBY_S)                                                  # type: ignore[arg-type]
 
 # данные-заглушки: адреса — документационные сети
 PEER = "Beta"
@@ -90,7 +86,11 @@ class Rig:
     peers: Any
     slots: Any
     transit: Any
+    idle: Any
+    firewall: Any
     link_alive: list[bool] = field(default_factory=lambda: [True])
+    link_rx: list[int] = field(default_factory=lambda: [1000])
+    rnd: Any = None
     rf: Any = None
 
     # ── сценарий соседей ─────────────────────────────────────────────────────
@@ -139,15 +139,11 @@ class Rig:
 
 
 def build_rf(rig: Rig) -> Any:
-    from awgbot.agent.reserve.rfpeer import build   # лениво: тела может ещё не быть
-    fn = build.build
-    args: dict[str, Any] = dict(state=rig.state, settings=rig.conf, events=rig.events, session=rig.session,
-                                pair=rig.pair, routing=rig.routing, peers=rig.peers, slots=rig.slots,
-                                transit=rig.transit)
-    extras: dict[str, Any] = dict(clock=rig.clock.clock, monotonic=rig.clock.monotonic, kernel=rig.kernel)
-    params = inspect.signature(fn).parameters
-    args.update({k: v for k, v in extras.items() if k in params})
-    return fn(**args)
+    from awgbot.agent.reserve.rfpeer import build
+    extra: dict[str, Any] = {} if rig.rnd is None else {"rnd": rig.rnd}
+    return build.build(rig.state, rig.conf, rig.events, rig.session, rig.pair, rig.routing, rig.peers, rig.slots,
+                       rig.transit, rig.idle, clock=rig.clock.clock, monotonic=rig.clock.monotonic,
+                       firewall=rig.firewall, **extra)
 
 
 def make(tmp_path: Path, settings: dict[str, object] | None = None) -> Rig:
@@ -170,20 +166,26 @@ def make(tmp_path: Path, settings: dict[str, object] | None = None) -> Rig:
     routing.answer("engine", ENGINE_ON)
     routing.answer("release", None)
     routing.answer("probe_via", "ok")
+    routing.answer("monitor", MONITOR)
     peers = fake(peers_api.Api)
     peers.answer("link_allowed_put", None)
     slots = fake(slots_api.Api)
     slots.answer("list", [own_slot(1)])
     transit = fake(rfpeer_api.Transit)
     transit.answer("read", (0, 0, "g1"))
+    idle = fake(IdleProbe)
+    idle.answer("idle_probe", IDLE_S)
+    firewall = fake(firewall_api.Api)
+    firewall.answer("sync", "ok")
     rig = Rig(tmp_path=tmp_path, kernel=kernel, clock=clock, conf=conf, events=events, state=state, session=session,
-              pair=pair, routing=routing, peers=peers, slots=slots, transit=transit)
+              pair=pair, routing=routing, peers=peers, slots=slots, transit=transit, idle=idle, firewall=firewall)
     peers.answer_with("link_live", lambda iface: LinkLive(
-        handshake=clock.moment() if rig.link_alive[0] else None, rx=1000, tx=1000,   # type: ignore[arg-type]
+        handshake=clock.moment() if rig.link_alive[0] else None, rx=rig.link_rx[0], tx=1000,   # type: ignore[arg-type]
         endpoint="198.51.100.6:47101" if rig.link_alive[0] else None))
     rig.rf = build_rf(rig)
     return rig
 
 
-__all__ = ["DECLARED", "ENGINE_OFF", "ENGINE_ON", "LINK", "NARROW", "PEER", "PEER4", "Rig", "SELF4", "ZONE_RF",
-           "active", "build_rf", "health", "make", "own_slot", "peer_st"]
+__all__ = ["DECLARED", "ENGINE_OFF", "ENGINE_ON", "IDLE_S", "LINK", "MIN_INTERVAL_S", "MONITOR", "NARROW", "PEER",
+           "PEER4", "Rig", "SELF4", "STANDBY_S", "ZONE_RF", "active", "build_rf", "health", "make", "own_slot",
+           "peer_st"]

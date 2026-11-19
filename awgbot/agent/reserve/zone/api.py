@@ -19,14 +19,22 @@
 `fw_zone`, `fw_tg`, `link_ports`; `routing.Spare` у гостя — `GuestSpare`), такт `reserve.slow` (`shell_ensure`), живость
 шлюзов основы для бота резерва (`link_rx`).
 
-Сборка (`build.py` подпакета): `Zone(host, settings, resolver, telegram, configs, peers_st)` — `host: ZoneHost`
-(сторона хоста подпакета над `core/zone/api.py` и `job.wait`; отказ — `kernel.host.HostRefused`), `settings`
-(`reserve.zone_cidr`, `zone_rf_cidr`, `zone_tg_cidr`, `zone_pool`, `rsv_cidrs`; порт гостевого канала —
-`app.routing.link_channel_port`; таблица РФ-доступа — `app.routing.table`), `resolver` (`admin` — резолвер
-администратора в зоне), `telegram` (`networks()` — сети Telegram для разделов зоны, `pool()` — пул адресов гостю),
-`configs` (`own_host` — адрес сторон зоны для шлюзов
-основы, `keepalive`), `peers_st` — последнее `st` второй стороны (её порты AWG: клоны займут их у хоста). Гостевая
-сборка подпакета не собирает (у службы хоста гостя операций зоны нет); её доля — `GuestSpare`.
+Сборка (`build.py` подпакета): `build(host, settings, telegram, configs, peers_st, *, state, events, peers, routing,
+channel, released, health, firewall)` — `host: ZoneHost` (сторона хоста подпакета над `core/zone/api.py` и
+`job.wait`; отказ — `kernel.host.HostRefused`); `settings: kernel.conf.Conf` (только свои: `reserve.zone_cidr`,
+`zone_rf_cidr`, `zone_tg_cidr`, `zone_pool`, `rsv_cidrs` — на каждый вызов); `telegram` (`networks()` — сети Telegram:
+пул вебхука гостю и `tg_pool.json`, раздел `ZoneTg`); `configs` (`own_host` — адрес сторон зоны для шлюзов основы,
+`keepalive`); `peers_st() -> St | None` — последнее `st` второй стороны (её порты AWG: клоны займут их у хоста);
+`state: kernel.state.State` таблицы `st_reserve` (ключ `rsv_guest_links` — стороны и исходы действий); `events` —
+очередь событий ядра (`evt_reservePair_zone_tools_failed`); `peers: peers.api.Ifaces` (`heads()`, `ifaces()` — порты,
+которые слушает хост: новая сторона берёт порт мимо них); `routing: zone.needs.Routing` (`table()` — таблица
+РФ-доступа подсетям зоны); `channel: zone.needs.Channel` (`channel_port()` — порт гостевого канала); `released() ->
+bytes | None` — снимок, принятый словом `released` и ждущий у приёма (содержимое `ZoneGuestPut(rep.bin)`); `health`
+(`memory()` — доступная память, `lack`); `firewall` (`sync()` — после подъёма оболочки заново). Гостевая сборка
+`Zone` не собирает (у службы хоста гостя операций зоны нет); её доля — `guest_spare(hosted, routing, idle, *,
+monotonic)`: `hosted() -> HostedState | None` — последнее состояние от бота резерва, `routing: zone.needs.SpareRouting`
+(`probe_via` — замер, `monitor().standby_probe` — срок замера ждущего), `idle: reserve._verdict.IdleProbe` (срок
+замера несущего трафик), `monotonic` — монотонные часы сроков замера.
 """
 from __future__ import annotations
 
@@ -106,7 +114,8 @@ class Zone(Protocol):
     def lack(self, db_bytes: Bytes) -> Shortage | None:
         """Чего не хватает, чтобы принять пользователей второго сервера с базой `db_bytes`: план не прочитан, нет
         dnsmasq или Python, нет свободного порта вебхука, памяти меньше `core.zone.model.guest_need_mb(db_bytes)`
-        (доступная — `health.memory()`; не узнать — памятью не отказывает). `None` — хватает."""
+        (доступная — `health.memory()` целыми МБ; не узнать — памятью не отказывает). Причины плана — раньше памяти.
+        `None` — хватает."""
 
     def state(self) -> ZoneState | None:
         """Состояние зоны, записанное её скриптом (без программ); `None` — файл есть, а не прочитан («не узнать» — не
@@ -126,7 +135,9 @@ class Zone(Protocol):
     # ── стороны линков шлюзов основы ─────────────────────────────────────────
     def links_put(self, asks: Sequence[ZoneAsk]) -> tuple[ZoneSide, ...]:
         """Слово `slots` основы — полный перечень: сторона на каждый слот 1…253 с ключами по форме (новая — свои
-        ключи, порт из `[PORT_LO, PORT_HI)` мимо занятых, /30, параметры протокола; прежняя — те же), конфиг —
+        ключи, порт из `[PORT_LO, PORT_HI)` мимо занятых — портов других сторон, портов AWG второй стороны и портов,
+        которые слушает хост, — не больше `PORT_TRIES` попыток, не нашёлся — слово не принято целиком; /30,
+        параметры протокола; прежняя — те же), конфиг —
         `link_put`; слота нет в перечне — сторона снимается (`link_del`; интерфейса нет — не отказ). Параметры —
         `rsv_guest_links` одной записью. Стороны есть — оболочка зоны поднимается (`shell`; отказ — строка журнала),
         разделы файервола сменились — вызывающий зовёт `firewall.sync()` после коммита. Ответ — тело `slots_ok`
@@ -140,10 +151,11 @@ class Zone(Protocol):
         для бота резерва; `None` — стороны нет или служба хоста не ответила (не «ноль»: ноль читался бы тишиной)."""
 
     def clone_count(self) -> CloneCount | None:
-        """Счётчики пользователей по клонам зоны суммой (интерфейсы клонов — из состояния зоны, счётчики — со слов
-        ядра) — итогам трафика через второй сервер (`move.Traffic.in_tick`). `None` — клонов нет, служба хоста не
-        ответила или хоть один клон не прочитан: половина суммы посчиталась бы приростом, «не прочитан» нулём не
-        становится."""
+        """Счётчики пользователей по клонам зоны суммой (интерфейсы клонов — `ifaces` состояния зоны, пусто —
+        `iface`; счётчики — со слов ядра; пир-зонд кворума — первый адрес `AllowedIPs` в блоке зондов
+        `common.probenet`, не в счёт) — итогам трафика через второй сервер (`move.Traffic.in_tick`). `None` — клонов
+        нет, служба хоста не ответила или хоть один клон не прочитан: половина суммы посчиталась бы приростом, «не
+        прочитан» нулём не становится."""
 
     def tools_missing(self) -> tuple[Tool, ...]:
         """Пакеты зоны, которых нет на хосте (по плану); план не прочитан — пусто (не «всё есть»: ставить нечего
@@ -159,7 +171,8 @@ class Zone(Protocol):
 
     # ── разделы таблицы файервола (`firewall.Sections.extra`) ────────────────
     def fw_zone(self) -> FwZone | None:
-        """Зона в своей фазе (порты клонов, veth, пул, порт вебхука, РФ-veth, пересылка хвоста); фазы нет — `None`.
+        """Зона в своей фазе (порты клонов, veth, пул — блоки NETMAP состояния зоны, порт вебхука и пул Telegram —
+        сети `core` и `learned` без пересечений, РФ-veth, пересылка хвоста); фазы нет — `None`.
         Состояние зоны не прочиталось — `firewall.api.FactsUnknown` (таблица не собирается, принятая остаётся)."""
 
     def fw_tg(self) -> ZoneTg | None:
@@ -176,7 +189,10 @@ class Zone(Protocol):
         `effect:zone_failed{ZoneFailed}` (отказ исполнителя или службы хоста кодами; текст системы — отдельно).
         `ZoneGuestStart` — сначала `fit`; `ZoneGuestPut(rep.bin)` — снимок, принятый словом `released`;
         `ZoneTools` — только недостающие пакеты, итог задания — до `TOOLS_S`; `ZoneLinksDrop` — стороны и
-        `rsv_guest_links` прочь."""
+        `rsv_guest_links` прочь. Повтор того же ключа — в том числе после пересборки над той же базой (движок повторяет
+        действия после перезапуска) — отдаёт прежний исход без второго вызова службы хоста; исход ложится в базу до
+        ответа. Окно «служба хоста ответила — исход ещё не записан» (перезапуск ровно в нём) повторяет вызов: скрипты
+        зоны сходятся к одному состоянию, второй вызов того же действия его не ломает."""
 
 
 class GuestSpare(Spare, Protocol):

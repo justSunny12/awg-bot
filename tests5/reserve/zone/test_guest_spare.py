@@ -12,12 +12,17 @@ import ipaddress
 import pytest
 
 from awgbot.agent.reserve.guest.ctl.model import HostedState, PrimaryState
-from awgbot.agent.reserve.zone.model import RF_SPARE_ID, RF_SPARE_IF
+from awgbot.agent.reserve.zone.model import RF_SPARE_ID, RF_SPARE_IF, SPARE_JITTER
 from awgbot.agent.routing import api as routing_api
-from tests5.kit import fake
+from awgbot.agent.routing.model import Monitor
+from tests5.kit import FakeClock, fake
 from tests5.reserve.zone import _make as M
 
 RF_CIDR = "169.254.77.4/30"
+IDLE_S = 300                                        # срок замера несущего трафик (`IdleProbe`)
+STANDBY_S = 600                                     # срок замера ждущего (`routing.monitor().standby_probe`)
+MONITOR = Monitor(probe=30, window=10, need=3, auto=True, min_interval=600,       # type: ignore[arg-type]
+                  standby_probe=STANDBY_S)                                       # type: ignore[arg-type]
 
 
 def _hosted(rf_via: bool) -> HostedState:
@@ -26,13 +31,18 @@ def _hosted(rf_via: bool) -> HostedState:
                        return_immediate=True, own_name="Alpha", rf_via=rf_via, rf_cidr=RF_CIDR, tg_hold="")
 
 
-@pytest.fixture
-def spare(tmp_path):
-    conf = M.make(tmp_path).conf
+def _routing():
     routing = fake(routing_api.Api)
     routing.answer("probe_via", "ok")
+    routing.answer("monitor", MONITOR)
+    return routing
+
+
+@pytest.fixture
+def spare():
+    routing = _routing()
     box: dict[str, object] = {"hosted": _hosted(True)}
-    sp = M.guest_spare(lambda: box["hosted"], routing, conf)
+    sp = M.guest_spare(lambda: box["hosted"], routing, M.idle_probe(IDLE_S), FakeClock())
     return sp, routing, box
 
 
@@ -81,3 +91,29 @@ def test_the_spare_carrying_traffic_is_probed_as_active(spare):
     sp, routing, _box = spare
     sp.verdict(RF_SPARE_ID, True)
     assert routing.calls_of("probe_via")[-1]["standby"] is False
+
+
+# ── сроки замера ─────────────────────────────────────────────────────────────
+@pytest.mark.parametrize("active, every", [(False, STANDBY_S), (True, IDLE_S)], ids=["standby", "active"])
+@pytest.mark.parametrize("rnd", [0.0, 0.999], ids=["shortest", "longest"])
+def test_the_next_probe_comes_after_its_term_with_the_shift(active, every, rnd):
+    """Ждущий — по редкому сроку автомата, несущий трафик — по сроку зондов активного; оба со сдвигом ± SPARE_JITTER:
+    раньше нижней границы сдвига замера нет, после верхней — есть."""
+    clock, routing = FakeClock(), _routing()
+    sp = M.guest_spare(lambda: _hosted(True), routing, M.idle_probe(IDLE_S), clock, rnd=lambda: rnd)
+    sp.verdict(RF_SPARE_ID, active)
+    term = every * (1.0 - SPARE_JITTER + 2.0 * SPARE_JITTER * rnd)
+    clock.shift(seconds=term - 1)
+    sp.verdict(RF_SPARE_ID, active)
+    assert len(routing.calls_of("probe_via")) == 1, "замер раньше своего срока — маячок наружу"
+    clock.shift(seconds=2)
+    sp.verdict(RF_SPARE_ID, active)
+    assert len(routing.calls_of("probe_via")) == 2, "срок замера прошёл, а вердикт прежний"
+
+
+def test_a_zero_term_probes_on_every_call():
+    routing = _routing()
+    sp = M.guest_spare(lambda: _hosted(True), routing, M.idle_probe(0), FakeClock())
+    sp.verdict(RF_SPARE_ID, True)
+    sp.verdict(RF_SPARE_ID, True)
+    assert len(routing.calls_of("probe_via")) == 2

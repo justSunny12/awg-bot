@@ -17,7 +17,7 @@ import pytest
 from awgbot.agent.channels.telegram.model import Networks
 from awgbot.agent.firewall.api import FactsUnknown
 from awgbot.agent.reserve.zone.model import TOOLS, Shortage, ZoneRefused
-from awgbot.core.zone.model import GuestSizes, ZoneLive, ZoneNets, guest_memory_mb, guest_need_mb, store_mb
+from awgbot.core.zone.model import GuestSizes, Netmap, ZoneLive, ZoneNets, guest_memory_mb, guest_need_mb, store_mb
 from tests5.reserve.zone import _make as M
 from tests5.reserve.zone._make import MIB, PLAN_OK, RF_TABLE, TG, refusal, zone_state
 
@@ -40,7 +40,7 @@ def test_nets_are_read_on_every_call_not_cached_at_start(rig):
     """Сменили подсеть зоны — следующий вызов отдаёт новую (скрипт зоны и агент не расходятся при смене умолчаний)."""
     rig.zone.nets()
     rig.conf.change("reserve.zone_cidr", "169.254.78.0/30")
-    rig.conf.change("app.routing.table", 120)
+    rig.routing.reset("table").answer("table", 120)
     nets = rig.zone.nets()
     assert nets.zone_cidr == "169.254.78.0/30", "подсеть зоны закэширована со старта"
     assert nets.rf_table == 120, "таблица РФ-доступа закэширована со старта"
@@ -234,6 +234,31 @@ def test_the_zone_section_carries_its_phase_and_clone_ports(rig, phase):
     assert tuple(sec.udp_ports) == (51820,), "порты клонов не в разделе — пользователи второго сервера отрезаны"
     if phase == "relay":
         assert (sec.relay_host4, sec.relay_port) == ("203.0.113.5", 51820), "пересылка хвоста не в разделе"
+
+
+def test_the_serving_section_carries_the_netmap_pool_and_the_telegram_pool(rig):
+    """Пул устройств основы — блоки NETMAP из состояния зоны; пул Telegram порта вебхука — сети `core` и `learned`
+    без пересечений (выход `out` туда не входит)."""
+    netmap = (Netmap(net="10.8.0.0/24", block="169.254.96.0/24"), Netmap(net="10.9.0.0/24", block="169.254.97.0/24"))
+    rig.set("state", zone_state(phase="serving", zone=True, iface="awg0", ifaces=("awg0",), ports=(51820,),
+                                webhook_port=443, netmap=netmap))
+    rig.telegram.reset("networks").answer("networks", Networks(core=("203.0.113.0/24",),
+                                                               learned=("203.0.113.64/26", "198.51.100.0/26"),
+                                                               out=("192.0.2.0/24",)))
+    sec = rig.zone.fw_zone()
+    assert sec is not None
+    assert list(sec.pool4) == ["169.254.96.0/24", "169.254.97.0/24"], "пул NETMAP не из состояния зоны"
+    assert sorted(sec.tg_pool4) == ["198.51.100.0/26", "203.0.113.0/24"], "пул Telegram не из core и learned"
+    assert sec.webhook_port == 443
+
+
+def test_a_taking_section_has_the_pool_but_no_telegram_pool(rig):
+    netmap = (Netmap(net="10.8.0.0/24", block="169.254.96.0/24"),)
+    rig.set("state", zone_state(phase="taking", zone=True, iface="awg0", ifaces=("awg0",), ports=(51820,),
+                                webhook_port=443, netmap=netmap))
+    sec = rig.zone.fw_zone()
+    assert sec is not None and list(sec.pool4) == ["169.254.96.0/24"]
+    assert tuple(sec.tg_pool4) == () and sec.webhook_port is None, "вебхук гостя открыт до обслуживания"
 
 
 def test_an_unread_zone_state_stops_the_table_build(rig):
