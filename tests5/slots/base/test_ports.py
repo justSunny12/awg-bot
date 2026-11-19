@@ -30,7 +30,7 @@ def _methods(proto: type) -> dict[str, list[str]]:
     (slots_api.Traffic, {"active": [], "release": ["slot"]}),
     (slots_api.Policy, {"put": ["route"]}),
     (slots_api.Filter, {"refresh": [], "enabled": []}),
-    (slots_api.Releases, {"running": [], "for_join": []}),
+    (slots_api.Releases, {"running": [], "in_flight": [], "for_join": []}),
     (slots_api.Sections, {"of": ["slot"]}),
     (slots_api.Rider, {"opened": ["slot", "version"], "word": ["slot", "msg"], "snapshot": ["slot", "snap"],
                        "closed": ["slot"]}),
