@@ -214,6 +214,22 @@ def test_the_filter_turned_off_takes_the_records_down_on_sync(w):
     assert w.slots.smb(1).tunnel is False
 
 
+def test_a_filter_not_known_is_neither_on_nor_a_refusal(w):
+    """Фильтр входа не узнать (`Filter.enabled` — `None`): карточка слота читается, службы слота у резолвера не
+    числятся, сверка записей их не трогает, а «что мешает» — «не узнать», а не «фильтра нет»."""
+    s = _gw(w)
+    _offer(s, NAS)
+    with w.admin_acts():
+        w.slots.smb_tunnel_put(True)
+    before = _records(w)
+    w.up.set("filter.enabled", None)
+    assert w.slots.smb(1).tunnel is False
+    assert w.slots.smb_sync() is False and _records(w) == before, "не узнав фильтра, записи тронули"
+    with pytest.raises(ApiError) as e:
+        w.slots.smb_tunnel()
+    assert e.value.name == "unavailable"
+
+
 def test_the_smb_tick_is_woken_by_devices(w):
     """Такт `slots.smb` будится коммитом `devices` (новое устройство администратора — новая обратная зона)."""
     w.usable_slot(1)

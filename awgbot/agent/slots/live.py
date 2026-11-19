@@ -12,15 +12,27 @@
 """
 from __future__ import annotations
 
+import functools
 import threading
+import weakref
 from collections import deque
 from dataclasses import dataclass, field
-from typing import Final
+from typing import Callable, Final
 
 LEFT_MAX: Final = 64                     # записей устройств, ушедших недавно (номера записей не повторяются)
 # накладные на сообщение канала поверх строки — заголовки TCP/IP, конверт AWG, встречный ACK, с запасом; каждое
 # сообщение (в любую сторону) прибавляет их к обоим счётчикам
 MSG_OVERHEAD: Final = 200
+
+
+class _Leaving:
+    """Записи устройств, ушедшие в ещё не закоммиченной транзакции потока. Сильная ссылка на него — только у
+    действия после коммита этой транзакции: откат действие выбрасывает, и отметки уходят вместе с ним (у ядра нет
+    шага «после отката», а отметка отката, оставшаяся в памяти, снимала бы слот вместо перевода на живую запись)."""
+    __slots__ = ("devices", "__weakref__")
+
+    def __init__(self) -> None:
+        self.devices: list[int] = []
 
 
 @dataclass
@@ -32,8 +44,33 @@ class Live:
     channel_tx: dict[int, int] = field(default_factory=dict)           # слот → байт канала шлюзу с накладными
     told: set[str] = field(default_factory=set)                        # «уже сказано в журнале»: имя отметки
     # записи устройств, по которым уже прошёл уход (`devices.Lifecycle.device_leaving`): снятие устройства уводит
-    # обе записи пары в одной транзакции — слот, переведённый на вторую, не должен вернуться на первую
+    # обе записи пары в одной транзакции — слот, переведённый на вторую, не должен вернуться на первую. Сюда — только
+    # закоммиченные уходы; уходы идущей транзакции потока — в `_tx` (`leaving`, `has_left`)
     left: deque[int] = field(default_factory=lambda: deque(maxlen=LEFT_MAX))
+    _tx: threading.local = field(default_factory=threading.local)
+
+    def leaving(self, device: int, after_commit: Callable[[Callable[[], None]], None]) -> None:
+        """Запись устройства уходит в транзакции потока: следующие уходы той же транзакции её видят (`has_left`), в
+        `left` она ложится с коммитом (`after_commit` — шаг после коммита внешней транзакции), откат её снимает."""
+        ref: weakref.ref[_Leaving] | None = getattr(self._tx, "leaving", None)
+        cur = ref() if ref is not None else None
+        if cur is not None:
+            cur.devices.append(int(device))
+            return
+        cur = _Leaving()
+        cur.devices.append(int(device))
+        self._tx.leaving = weakref.ref(cur)
+        after_commit(functools.partial(self._committed, cur))     # вне транзакции ядро зовёт сразу
+
+    def _committed(self, cur: _Leaving) -> None:
+        self._tx.leaving = None
+        self.left.extend(cur.devices)
+
+    def has_left(self, device: int) -> bool:
+        """Уход записи уже прошёл: закоммичен либо идёт в этой же транзакции потока."""
+        ref: weakref.ref[_Leaving] | None = getattr(self._tx, "leaving", None)
+        cur = ref() if ref is not None else None
+        return int(device) in self.left or (cur is not None and int(device) in cur.devices)
 
     def channel_add(self, slot: int, rx: int = 0, tx: int = 0) -> None:
         with self._mem:

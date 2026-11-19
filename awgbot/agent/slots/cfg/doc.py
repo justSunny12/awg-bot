@@ -18,9 +18,10 @@ from typing import Final, Mapping, cast
 
 from awgbot.agent.access.model import DeviceId
 from awgbot.agent.kernel.host import HostRefused
+from awgbot.agent.slots import _awaited as awaited
 from awgbot.agent.slots import _slot
 from awgbot.agent.slots._ctx import Ctx
-from awgbot.agent.slots.cfg import awaited, desired
+from awgbot.agent.slots.cfg import desired
 from awgbot.agent.slots.model import Cfg, CfgFailed, GwReason, OldUplink, SlotId, Unbuilt
 from awgbot.agent.slots.store import SlotRow
 from awgbot.agent.slots.store.state import SlotKey

@@ -17,9 +17,10 @@ import logging
 from dataclasses import dataclass
 from typing import Mapping
 
+from awgbot.agent.slots import _awaited as awaited
 from awgbot.agent.slots import _slot
 from awgbot.agent.slots._ctx import Ctx
-from awgbot.agent.slots.cfg import awaited, desired
+from awgbot.agent.slots.cfg import desired
 from awgbot.agent.slots.cfg import doc as cfg_doc
 from awgbot.agent.slots.store import SlotRow
 from awgbot.agent.wire.gwchan import doc, prints

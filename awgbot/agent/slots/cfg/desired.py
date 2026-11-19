@@ -67,7 +67,7 @@ class Want:
 
 # ── источники ────────────────────────────────────────────────────────────────
 def admin_ips(ctx: Ctx) -> list[str]:
-    """Адреса устройств администратора — по порядку записи строк, без повторов."""
+    """Адреса устройств администратора — без повторов, по возрастанию строкой (не по порядку записи)."""
     return sorted({str(a) for a in ctx.devices.admin_addresses()})
 
 
@@ -223,11 +223,6 @@ def mail(ctx: Ctx) -> MailSec | None:
                    imap_port=int(got.imap_port), smtp_host=str(got.smtp_host), smtp_port=int(got.smtp_port))
 
 
-def token_mark(token: str) -> str:
-    """Отметка «токен введён кнопкой» (`gw_token_push_N`) — отпечаток самого токена."""
-    return prints.section_print("token", token.strip())
-
-
 def bot(ctx: Ctx, slot: int) -> BotSec | None:
     """Раздел `bot` — только решение администратора: «без бота» либо токен, введённый кнопкой и отмеченный.
     Решения нет — раздела нет: бот шлюза не трогается."""
@@ -239,11 +234,9 @@ def bot(ctx: Ctx, slot: int) -> BotSec | None:
         return None
     if decided.off:
         return BotSec(p="")
-    try:
-        token = ctx.secrets.get(f"GW_BOT_TOKEN_{int(slot)}") or ""
-    except (OSError, KeyError):
-        return None
-    if not token or ctx.store.state.text("gw_token_push", int(slot)) != token_mark(token):
+    # правило отметки «введён» — у части бота: копия здесь разошлась бы с карточкой молча
+    token = ctx.parts.bot.pushed(SlotId(int(slot)))
+    if token is None:
         return None
     try:
         return check.check_bot({"p": doc.BOT_PROVIDER, "token": token.strip()})
@@ -366,4 +359,4 @@ def _admin_of(value: object) -> tuple[Entry, ...] | None:
 
 
 __all__ = ["ALLOWED_MAX", "ALLOWED_MIN_PREFIX", "KEEPALIVE_DEFAULT", "Want", "admin", "admin_ips", "body", "bot",
-           "issued", "mail", "reserve", "section_prints", "server", "token_mark", "uplink_fp", "want"]
+           "issued", "mail", "reserve", "section_prints", "server", "uplink_fp", "want"]

@@ -66,6 +66,12 @@ def seen(ctx: Ctx, slots: Iterable[int]) -> None:
                 ctx.store.state.put("gwlink_seen", now, slot)
 
 
+def seen_at(ctx: Ctx, slot: int) -> Moment | None:
+    """«Последний раз на связи» как он записан; не было — `None`."""
+    got = ctx.store.state.text("gwlink_seen", int(slot))
+    return Moment(got) if got else None
+
+
 def fault(ctx: Ctx, slot: int, code: ChannelFault) -> None:
     """Почему сервер оборвал сессию слота (без этого «нет связи» осталось бы без причины)."""
     with ctx.store.tx(immediate=True):
@@ -87,4 +93,4 @@ def fault_of(ctx: Ctx, slot: int) -> Fault | None:
     return Fault(code=code, at=Moment(at))
 
 
-__all__ = ["closed", "fault", "fault_of", "opened", "reset", "seen", "session"]
+__all__ = ["closed", "fault", "fault_of", "opened", "reset", "seen", "seen_at", "session"]

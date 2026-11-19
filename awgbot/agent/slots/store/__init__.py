@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 import sqlite3
-from typing import ContextManager, Final
+from typing import Callable, ContextManager, Final
 
 from awgbot.agent.kernel import storebase
 from awgbot.agent.kernel.clock import Clock
@@ -30,6 +30,11 @@ class Store:
     def snapshot(self) -> ContextManager[None]:
         """Пачка чтений одного ответа — состояние базы на вход."""
         return self._kernel.snapshot()
+
+    def after_commit(self, fn: Callable[[], None]) -> None:
+        """`fn` — после коммита внешней транзакции потока (в том же потоке); откат её выбрасывает; вне транзакции —
+        сразу."""
+        self._kernel.after_commit(fn)
 
 
 __all__ = ["MODULE", "SlotRow", "Store"]

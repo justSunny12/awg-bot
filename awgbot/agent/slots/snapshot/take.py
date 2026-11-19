@@ -19,11 +19,11 @@ import logging
 from datetime import datetime, timezone
 from typing import Mapping
 
+from awgbot.agent.slots import _awaited as awaited
 from awgbot.agent.slots import _slot
 from awgbot.agent.slots._ctx import Ctx
-from awgbot.agent.slots.cfg import awaited
-from awgbot.agent.slots.channel import srvep
 from awgbot.agent.slots.model import SlotId
+from awgbot.agent.slots.snapshot import srvep
 from awgbot.agent.slots.store import SlotRow
 from awgbot.agent.wire.gwchan import snapshot as wsnap
 from awgbot.agent.wire.gwchan.kinds import Json

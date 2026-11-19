@@ -146,11 +146,9 @@ def put(ctx: Ctx, mem: Memory, fail: Fail, turn_on: bool) -> bool:
 
 
 def slot_on(ctx: Ctx, mem: Memory, row: SlotRow) -> bool:
-    """Службы слота сейчас у резолвера администратора: тумблер, фильтр входа, резолвер поставлен, слот на связи."""
-    try:
-        enabled = ctx.filter.get().enabled()
-    except ApiError:
-        enabled = None
+    """Службы слота сейчас у резолвера администратора: тумблер, фильтр входа, резолвер поставлен, слот на связи.
+    Фильтр входа не узнать — порт отвечает `None` (отказов по договору у него нет): служб у резолвера не числим."""
+    enabled = ctx.filter.get().enabled()
     return (on(ctx) and enabled is True and ctx.resolver.admin().installed is True
             and peers.seen_recent(ctx, mem, row.id))
 

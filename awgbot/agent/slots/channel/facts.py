@@ -111,7 +111,7 @@ def channel(ctx: Ctx, reg: Registry, row: SlotRow) -> Channel:
     fresh = (hs_age is not None and hs_age <= FRESH_S) if known else None
     rec = record.session(ctx, slot) if sess is not None else None
     snap = ctx.store.state.snap(slot)
-    seen = ctx.store.state.text("gwlink_seen", slot)
+    seen = record.seen_at(ctx, slot)
     version = (snap.agent_version if snap is not None and snap.agent_version else "") or \
         (sess.agent if sess is not None else "")
     other = _bare.other(ctx, slot)
@@ -121,7 +121,7 @@ def channel(ctx: Ctx, reg: Registry, row: SlotRow) -> Channel:
     since = rec.get("since") if rec is not None else None
     return Channel(
         slot=SlotId(slot), online=sess is not None and fresh is not False, link_fresh=fresh,
-        since=Moment(since) if isinstance(since, str) and since else None, seen_at=_moment(seen),
+        since=Moment(since) if isinstance(since, str) and since else None, seen_at=seen,
         ever=bool(seen or snap is not None), has_snap=snap is not None,
         snapshot_at=_moment(ctx.store.state.text("gwlink_snap_at", slot)), version=Version(version[:24]),
         awg_generation=snap.awg_generation if snap is not None else None, outdated=outdated, other=other,

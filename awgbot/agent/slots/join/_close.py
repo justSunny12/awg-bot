@@ -15,11 +15,10 @@ from typing import Any, Literal, Mapping
 
 from awgbot.agent.access.model import DeviceId
 from awgbot.agent.kernel.host import HostRefused
-from awgbot.agent.slots import _slot
+from awgbot.agent.slots import _keylink, _slot
 from awgbot.agent.slots._ctx import Ctx
 from awgbot.agent.slots.join import _rec
 from awgbot.agent.slots.model import Revert, SlotId
-from awgbot.agent.slots.rekey import _link, _rec as rekey_rec
 from awgbot.agent.wire.gwchan.kinds import Json
 from awgbot.core.model import Ran
 from awgbot.proto.errors import ApiError
@@ -97,7 +96,7 @@ def _drop_made(ctx: Ctx, rec: Mapping[str, Json]) -> None:
             log.warning("slots: устройство %s, заведённое кодом, не снято", made)
     except ApiError as e:
         if e.data.get("why") != "no_device":
-            log.warning("slots: устройство %s, заведённое кодом, не снято: %s", made, _link.api_why(e))
+            log.warning("slots: устройство %s, заведённое кодом, не снято: %s", made, _keylink.api_why(e))
 
 
 def _drop_new_row(ctx: Ctx, slot: int, rec: Mapping[str, Json]) -> None:
@@ -120,7 +119,7 @@ def _drop_new_row(ctx: Ctx, slot: int, rec: Mapping[str, Json]) -> None:
 
 def _steps(ctx: Ctx, slot: int, rec: Mapping[str, Json]) -> None:
     link_if, port, cidr = str(rec.get("link_if") or ""), _rec.num(rec, "port"), str(rec.get("cidr") or "")
-    link = _link.slot_link(ctx, slot, link_if, port, cidr)
+    link = _keylink.slot_link(ctx, slot, link_if, port, cidr)
     if rec.get("kind") == "new":
         _drop_new_row(ctx, slot, rec)
         _drop_made(ctx, rec)
@@ -129,7 +128,7 @@ def _steps(ctx: Ctx, slot: int, rec: Mapping[str, Json]) -> None:
         else:
             _run("link.slot_rollback", ctx.host.slot_rollback(link))
         return
-    if rekey_rec.active(ctx, slot):
+    if ctx.parts.rekey.busy(SlotId(int(slot))):
         ctx.parts.rekey.abort(SlotId(int(slot)))          # смена после кода — снята
     _run("link.slot_join", ctx.host.slot_join(link, "revert"))
     row = ctx.store.rows.get(int(slot))

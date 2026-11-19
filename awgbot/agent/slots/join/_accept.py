@@ -16,15 +16,11 @@ from functools import partial
 
 from awgbot.agent.access.model import DeviceId
 from awgbot.agent.kernel.host import HostRefused
-from awgbot.agent.slots import _slot
+from awgbot.agent.slots import _keylink, _slot
 from awgbot.agent.slots._ctx import Ctx
 from awgbot.agent.slots._ports import Out
-from awgbot.agent.slots.bot import identity as bot_ident
-from awgbot.agent.slots.bot import part as bot_part
 from awgbot.agent.slots.join import _close, _rec
 from awgbot.agent.slots.model import DEVICE, NO_ADMIN, SlotId
-from awgbot.agent.slots.rekey import _flow, _link
-from awgbot.agent.slots.rekey import _rec as rekey_rec
 from awgbot.agent.wire import ident, sas
 from awgbot.agent.wire.gwchan import check
 from awgbot.agent.wire.gwchan.kinds import Json
@@ -69,12 +65,12 @@ def accept(ctx: Ctx, mem: _rec.Mem, slot: int) -> None:
                    accepted_at=str(ctx.clock.moment()))
         if made:
             rec["made"] = made                            # заведено кодом — возврат его снимет
-        bot_part.after_code(ctx, slot, no_bot=rec.get("bot") == "off", new=kind == "new")
+        ctx.parts.bot.after_code(SlotId(int(slot)), no_bot=rec.get("bot") == "off", new=kind == "new")
         _rec.put(ctx, slot, rec)
         _rec.progress(ctx, "accepted", rec)
     try:
-        _flow.stage(ctx, _flow.Mem(), slot, auto="join")
-    except (HostRefused, ApiError, _flow.NoI1) as e:
+        ctx.parts.rekey.join_stage(SlotId(int(slot)))
+    except (HostRefused, ApiError) as e:
         log.warning("slots: сопряжение слота %s — смена ключей после кода не начата: %s", slot, e)
     log.info("slots: сопряжение слота %s — код верный (%s)", slot, kind)
 
@@ -130,14 +126,15 @@ def next_body(ctx: Ctx, mem: _rec.Mem, slot: int) -> dict[str, Json] | None:
     kp = (mem.live.get(int(slot)) or {}).get("kp")
     if not isinstance(kp, bytes):
         return None
-    body = _flow.next_body(ctx, slot)
-    if body is None and _rec.get(ctx, slot).get("state") == "accepted" and not rekey_rec.get(ctx, slot):
+    rekey = ctx.parts.rekey
+    body = rekey.join_next(SlotId(int(slot)))
+    if body is None and _rec.get(ctx, slot).get("state") == "accepted" and not rekey.recorded(SlotId(int(slot))):
         try:
-            _flow.stage(ctx, _flow.Mem(), slot, auto="join")
-        except (HostRefused, ApiError, _flow.NoI1) as e:
+            rekey.join_stage(SlotId(int(slot)))
+        except (HostRefused, ApiError) as e:
             log.warning("slots: сопряжение слота %s — смена ключей после кода не начата заново: %s", slot, e)
             return None
-        body = _flow.next_body(ctx, slot)
+        body = rekey.join_next(SlotId(int(slot)))
     if body is None:
         return None
     out = {k: v for k, v in body.items() if k != "conf"}
@@ -167,9 +164,9 @@ def linked(ctx: Ctx, slot: int) -> None:
             return
         row = ctx.store.rows.get(int(slot))
         if row is not None and rec.get("kind") != "new":
-            link = _link.slot_link(ctx, slot, row.link_if, row.link_port, row.link_cidr)
+            link = _keylink.slot_link(ctx, slot, row.link_if, row.link_port, row.link_cidr)
             try:
-                _link.ran_ok("link.slot_join", ctx.host.slot_join(link, "drop"))
+                _keylink.ran_ok("link.slot_join", ctx.host.slot_join(link, "drop"))
             except HostRefused as e:
                 log.warning("slots: сопряжение слота %s — отложенные конфиги не убраны: %s", slot, e)
         rec.update(state="linked", linked_at=str(ctx.clock.moment()))
@@ -207,8 +204,8 @@ def installed(ctx: Ctx, mem: _rec.Mem, slot: int) -> None:
         return
     if ctx.store.rows.get(int(slot)) is None:
         return
-    who = bot_ident.identity(ctx, slot)
-    fields: dict[str, object] = {"slot": rekey_rec.ref(ctx, slot)}
+    who = ctx.parts.bot.bot(SlotId(int(slot))).identity
+    fields: dict[str, object] = {"slot": _slot.ref_of(ctx, slot)}
     if who is not None:
         fields["gateway_bot"] = who.handle
         if who.name:

@@ -139,11 +139,13 @@ def leaving(ctx: Ctx, device: DeviceId, archive: bool) -> None:
     # замка переходов здесь нет: транзакция записи устройства уже держит замок базы, а снятие берёт их в обратном
     # порядке (замок переходов, затем база) — два замка навстречу друг другу встали бы
     row = ctx.store.rows.of_devices((int(device),))
-    ctx.live.left.append(int(device))
+    # отметка видна следующим уходам этой же транзакции, а снимается её откатом: снятие записи, откатившееся
+    # после этой точки (сосед по уходу, удаление записи, коммит), не должно увести слот со второй записи пары позже
+    ctx.live.leaving(int(device), ctx.store.after_commit)
     if row is None or row.device != int(device):
         return
     stays = [int(d.id) for d in ctx.devices.pair(device)
-             if int(d.id) != int(device) and int(d.id) not in ctx.live.left]
+             if int(d.id) != int(device) and not ctx.live.has_left(int(d.id))]
     with ctx.store.tx():
         if stays:
             ctx.store.rows.device_put(row.id, stays[0])

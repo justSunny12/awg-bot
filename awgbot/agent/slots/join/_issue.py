@@ -18,11 +18,10 @@ import secrets
 
 from awgbot.agent.access.model import DeviceId
 from awgbot.agent.kernel.host import HostRefusal, HostRefused
-from awgbot.agent.slots import _numbers, _slot
+from awgbot.agent.slots import _keylink, _numbers, _slot
 from awgbot.agent.slots._ctx import Ctx
 from awgbot.agent.slots.join import _rec
 from awgbot.agent.slots.model import CHANNEL_PORT, FLEET, INSTALLING, LIMIT, Candidate, DeviceBad, SlotId
-from awgbot.agent.slots.rekey import _link
 from awgbot.agent.wire import token as tw
 from awgbot.agent.wire.gwchan import jointoken
 from awgbot.agent.wire.gwchan.link import link_hosts
@@ -127,10 +126,10 @@ def name_of(ctx: Ctx, slot: int, row_device: int | None, device: int | None) -> 
 # ── токен и команда ──────────────────────────────────────────────────────────
 def _obf(conf: Conf) -> tw.Obf:
     def n(key: str) -> int:
-        return int(_link.value(conf, "Interface", key))
+        return int(_keylink.value(conf, "Interface", key))
 
     def pair(key: str) -> tuple[int, int]:
-        lo, _, hi = _link.value(conf, "Interface", key).partition("-")
+        lo, _, hi = _keylink.value(conf, "Interface", key).partition("-")
         return int(lo), int(hi or lo)
 
     return tw.Obf(jc=n("Jc"), jmin=n("Jmin"), jmax=n("Jmax"), s=(n("S1"), n("S2"), n("S3"), n("S4")),
@@ -140,18 +139,18 @@ def _obf(conf: Conf) -> tw.Obf:
 def token(ctx: Ctx, rec: _rec.Rec) -> str:
     """Токен заявки из шлюзовой стороны линка на ключах токена — тот же при каждой сборке. Не прочитана —
     `HostRefused` как есть; не собрался — отказ чтения (`not_built`)."""
-    conf = _link.side(ctx, str(rec.get("link_if") or ""))
+    conf = _keylink.side(ctx, str(rec.get("link_if") or ""))
     host = str(ctx.configs.own_host() or "").strip()
     if not host:
-        host = _link.value(conf, "Peer", "Endpoint").rpartition(":")[0].strip("[]")
+        host = _keylink.value(conf, "Peer", "Endpoint").rpartition(":")[0].strip("[]")
     try:
         expires = int(ctx.clock.parse(str(rec.get("expires") or "")).timestamp())
         tok = jointoken.JoinToken(
             slot=_rec.num(rec, "slot"), version=str(rec.get("version") or ""), join_id=str(rec.get("id") or ""),
             expires=expires, host=host, link_port=_rec.num(rec, "port"), channel_port=int(ctx.conf.get(CHANNEL_PORT)),
             gw_addr=link_hosts(str(rec.get("cidr") or ""))[1],
-            vps_pub=base64.b64decode(_link.value(conf, "Peer", "PublicKey"), validate=True),
-            gw_priv=base64.b64decode(_link.value(conf, "Interface", "PrivateKey"), validate=True), obf=_obf(conf))
+            vps_pub=base64.b64decode(_keylink.value(conf, "Peer", "PublicKey"), validate=True),
+            gw_priv=base64.b64decode(_keylink.value(conf, "Interface", "PrivateKey"), validate=True), obf=_obf(conf))
         return jointoken.encode(tok)
     except (ValueError, TypeError, IndexError, tw.TokenError):
         raise not_built() from None

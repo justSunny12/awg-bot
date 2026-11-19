@@ -81,6 +81,9 @@ class Part:
         _slot.row_of(self._ctx, slot)
         return self._reg.live(slot) is not None
 
+    def seen_at(self, slot: SlotId) -> Moment | None:
+        return record.seen_at(self._ctx, slot)
+
     def session_key(self, slot: SlotId) -> bytes | None:
         sess = self._reg.live(slot)
         return None if sess is None else sess.key

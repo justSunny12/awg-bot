@@ -7,14 +7,14 @@
 from __future__ import annotations
 
 import logging
-from typing import Final, Sequence
+from typing import Final, Mapping, Sequence
 
 from awgbot.agent.slots import _slot
 from awgbot.agent.slots._ctx import Ctx
 from awgbot.agent.slots._ports import Out, Words
 from awgbot.agent.slots.model import I1, Rekey as RekeyView, RekeyStarted, SlotId
 from awgbot.agent.slots.rekey import _flow, _i1, _rec, _terms
-from awgbot.agent.wire.gwchan.kinds import Message
+from awgbot.agent.wire.gwchan.kinds import Json, Message
 
 log = logging.getLogger("awgbot.agent.slots")
 
@@ -65,6 +65,28 @@ class Rekey:
 
     def words(self) -> Words:
         return self._words
+
+    # ── смена после верного кода сопряжения ──────────────────────────────────
+    def busy(self, slot: SlotId) -> bool:
+        return _rec.active(self._ctx, slot)
+
+    def recorded(self, slot: SlotId) -> bool:
+        return bool(_rec.get(self._ctx, slot))
+
+    def committed(self, slot: SlotId) -> bool:
+        rec = _rec.get(self._ctx, slot)
+        return rec.get("state") == "switched" and bool(rec.get("committed"))
+
+    # Память этих шагов — своя на вызов, а не память части: неудачное чтение I1 при сопряжении не сдвигает паузу
+    # довоза I1, а `link_go` сессии сопряжения, не ушедший в сокет, не снимает отметку `link_next` обычной сессии.
+    def join_stage(self, slot: SlotId) -> None:
+        _flow.stage(self._ctx, _flow.Mem(), slot, auto="join")
+
+    def join_next(self, slot: SlotId) -> dict[str, Json] | None:
+        return _flow.next_body(self._ctx, slot)
+
+    def join_ack(self, slot: SlotId, body: Mapping[str, Json]) -> None:
+        _flow.ack(self._ctx, _flow.Mem(), slot, body)
 
 
 class _Words:

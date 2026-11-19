@@ -14,7 +14,7 @@ from typing import Final, Sequence
 
 from awgbot.agent.access.model import DeviceId
 from awgbot.agent.kernel.host import HostRefused
-from awgbot.agent.slots import _slot
+from awgbot.agent.slots import _keylink, _slot
 from awgbot.agent.slots._ctx import Ctx
 from awgbot.agent.slots._ports import Out, Pairing, Words
 from awgbot.agent.slots.join import _accept, _close, _issue, _rec
@@ -22,7 +22,6 @@ from awgbot.agent.slots.join._pairing import Pairing as PairingPart
 from awgbot.agent.slots.model import (DEVICE, FILTER, JOIN_TRIES, JOINED, NO_ADMIN, NO_SLOT, RELEASE, BotChoice,
                                       Candidate, Code, Issued, Join as JoinView, JoinClosed, JoinId, JoinKind,
                                       JoinResult, JoinVerdict, JoinWait, SlotId)
-from awgbot.agent.slots.rekey import _link
 from awgbot.agent.wire import sas
 from awgbot.agent.wire.gwchan.kinds import Message
 from awgbot.core.link.model import SlotLink
@@ -110,11 +109,11 @@ class Join:
             if real != "new":
                 c.parts.rekey.abort(SlotId(n))            # смена ключей каналом, если шла, — снята
             mem.live.pop(n, None)                         # сессия прежней команды больше ничего не значит
-            link = _link.slot_link(c, n, iface, port, cidr)
+            link = _keylink.slot_link(c, n, iface, port, cidr)
             ran = c.host.slot_join(link, "stage", jid, real != "new")
             if ran.end != "ok":
                 self._unstage(real, n, link)              # отказ на полпути — линк назад, как при отмене
-                _link.ran_ok("link.slot_join", ran)
+                _keylink.ran_ok("link.slot_join", ran)
             now = c.clock.now()
             rec: _rec.Rec = {
                 "id": jid, "kind": real, "slot": n, "link_if": iface, "port": int(port), "cidr": cidr,
@@ -160,11 +159,11 @@ class Join:
         c = self._ctx
         try:
             if kind != "new":
-                _link.ran_ok("link.slot_join", c.host.slot_join(link, "revert"))
+                _keylink.ran_ok("link.slot_join", c.host.slot_join(link, "revert"))
             elif str(link.iface) == _slot.base_link(c):
-                _link.ran_ok("link.slot_reset", c.host.slot_reset(link))
+                _keylink.ran_ok("link.slot_reset", c.host.slot_reset(link))
             else:
-                _link.ran_ok("link.slot_rollback", c.host.slot_rollback(link))
+                _keylink.ran_ok("link.slot_rollback", c.host.slot_rollback(link))
         except HostRefused as e:
             log.warning("slots: сопряжение слота %s — линк после отказа не возвращён: %s", slot, e)
 
@@ -257,6 +256,9 @@ class Join:
     def forget(self, slot: SlotId) -> None:
         self._mem.live.pop(int(slot), None)
         self._mem.done.discard(int(slot))
+
+    def linked(self, slot: SlotId) -> None:
+        _accept.linked(self._ctx, slot)
 
     def tick(self) -> None:
         _close.tick(self._ctx, self._mem)

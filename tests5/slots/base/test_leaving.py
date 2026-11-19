@@ -122,6 +122,24 @@ def test_a_failing_neighbour_rolls_the_slot_back_with_the_record(make):
     assert len(w.devices.pair(d)) == 2
 
 
+def test_a_rolled_back_leaving_does_not_count_the_record_as_gone(make):
+    """Уход исходной записи прошёл у слотов, но транзакцию откатил сосед выше: запись жива. Позже уходит двойник,
+    на котором стоит слот, — слот переходит на живую исходную запись, а не снимается как «обе ушли»."""
+    after = fake(devices_api.Lifecycle, "routing.Lifecycle")
+    after.answer("device_born", None)
+    after.answer("device_moved", None)
+    after.raises("device_leaving", RuntimeError("DUMMY: сосед не убрал своё"))
+    w = make(lifecycle=(after,))
+    d, twin = _paired(w, on_twin=True)
+    with pytest.raises(Exception):
+        w.devices.twin_keep(d)
+    assert w.slots.get(1).device == twin and len(w.devices.pair(d)) == 2
+    after.reset("device_leaving").answer("device_leaving", None)
+    assert w.devices.twin_drop(d) is True
+    assert w.slots.get(1).device == d, "откатившийся уход исходной записи снял слот вместо перевода на неё"
+    assert w.slots.by_device(d) == 1
+
+
 def test_a_new_device_born_or_moved_changes_no_slot(w):
     """`device_born`, `device_moved` — слотам ничего: запись устройства им в эти минуты не нужна."""
     d = w.admin_device("Pi")

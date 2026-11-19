@@ -105,18 +105,13 @@ def no_bot(ctx: Ctx, slot: int) -> bool:
 
 
 # ── события ──────────────────────────────────────────────────────────────────
-def ref(ctx: Ctx, slot: int) -> dict[str, object]:
-    row = ctx.store.rows.get(int(slot))
-    return _slot.ref(slot, _slot.device_name(ctx, row.device) if row is not None else "")
-
-
 def said(ctx: Ctx, rec: Mapping[str, Json], slot: int, *, done: bool = False,
          extra: Mapping[str, object] | None = None) -> tuple[dict[str, object], bool] | None:
     """Поля события перехода и «без звука»: смена без вопроса — итог без звука (`done`), отказы — молча (`None`)."""
     auto = bool(rec.get("auto"))
     if auto and not done:
         return None
-    fields: dict[str, object] = {"slot": ref(ctx, slot)}
+    fields: dict[str, object] = {"slot": _slot.ref_of(ctx, slot)}
     fields.update({k: v for k, v in (extra or {}).items() if v not in (None, "")})
     return fields, auto
 
@@ -137,4 +132,4 @@ def restarted(ctx: Ctx, slot: int, link_if: str) -> None:
 
 __all__ = ["ASK_HOURS", "BUSY", "COMMIT_DELAY_S", "DECLINED_HOURS", "LOCK_WAIT_S", "SWITCH_S", "active",
            "answer_thread", "auto_of", "cancel_done", "cancel_peek", "cancel_queue", "emit", "get", "no_bot", "put",
-           "ref", "restarted", "said", "view"]
+           "restarted", "said", "view"]

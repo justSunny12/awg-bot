@@ -18,12 +18,11 @@ import secrets
 from typing import Final, Sequence
 
 from awgbot.agent.kernel.host import HostRefused
+from awgbot.agent.slots import _keylink
 from awgbot.agent.slots._ctx import Ctx
 from awgbot.agent.slots._ports import Out
 from awgbot.agent.slots.join import _accept, _close, _rec
 from awgbot.agent.slots.model import SlotId
-from awgbot.agent.slots.rekey import _flow, _link
-from awgbot.agent.slots.rekey import _rec as rekey_rec
 from awgbot.agent.wire import envelope, sas
 from awgbot.agent.wire.gwchan.kinds import Json, Message
 from awgbot.proto.errors import ApiError
@@ -76,8 +75,7 @@ class Pairing:
         if state in _rec.OPEN_OR_CLOSING:
             return True
         if state == "accepted":
-            rk = rekey_rec.get(c, slot)
-            return not (rk.get("state") == "switched" and rk.get("committed"))
+            return not c.parts.rekey.committed(slot)
         try:
             head = next((h for h in c.peers.heads() if str(h.name) == str(link_if)), None)
         except (HostRefused, ApiError) as e:
@@ -92,11 +90,9 @@ class Pairing:
         state = rec.get("state")
         if not rec.get("id") or state not in _rec.OPEN_OR_CLOSING | {"accepted"}:
             return None
-        if state == "accepted":
-            rk = rekey_rec.get(c, slot)
-            if rk.get("state") == "switched" and rk.get("committed"):
-                return None                               # сторона сервера на постоянных ключах
-        return _link.channel_key(c, str(rec.get("link_if") or ""))
+        if state == "accepted" and c.parts.rekey.committed(slot):
+            return None                                   # сторона сервера на постоянных ключах
+        return _keylink.channel_key(c, str(rec.get("link_if") or ""))
 
     def opened(self, slot: SlotId, hello: Message, peer: Addr4) -> Sequence[Out]:
         c, mem = self._ctx, self._mem
@@ -162,7 +158,7 @@ class Pairing:
 
     def word(self, slot: SlotId, msg: Message) -> Sequence[Out]:
         if msg.kind == "link_ack":
-            _flow.ack(self._ctx, _flow.Mem(), slot, msg.body)   # `link_go` уходит этой же сессии
+            self._ctx.parts.rekey.join_ack(slot, msg.body)      # `link_go` уходит этой же сессии
         return ()
 
     def closed(self, slot: SlotId) -> None:

@@ -17,12 +17,12 @@ from datetime import datetime
 from typing import Mapping, Sequence
 
 from awgbot.agent.kernel.host import HostRefused
-from awgbot.agent.slots import _bare, _slot
+from awgbot.agent.slots import _bare, _keylink, _slot
 from awgbot.agent.slots import jobs as slot_jobs
 from awgbot.agent.slots._ctx import Ctx
 from awgbot.agent.slots._ports import Out
 from awgbot.agent.slots.model import FLEET, INSTALLING, JOINING, REKEY_ACTIVE, SlotId
-from awgbot.agent.slots.rekey import _link, _rec
+from awgbot.agent.slots.rekey import _rec
 from awgbot.agent.slots.store import SlotRow
 from awgbot.agent.wire import keys
 from awgbot.agent.wire.gwchan import doc, prints, reasons, wgconf
@@ -54,8 +54,8 @@ def failed(why: str, **data: object) -> ApiError:
 
 def step(ctx: Ctx, row: SlotRow, what: SlotRekeyStep, i1: str | None = None) -> None:
     """Шаг смены ключей службы хоста; не `ok` — `HostRefused`."""
-    link = _link.slot_link(ctx, row.id, row.link_if, row.link_port, row.link_cidr, peers=True)
-    _link.ran_ok("link.slot_rekey", ctx.host.slot_rekey(link, what, i1 or None))
+    link = _keylink.slot_link(ctx, row.id, row.link_if, row.link_port, row.link_cidr, peers=True)
+    _keylink.ran_ok("link.slot_rekey", ctx.host.slot_rekey(link, what, i1 or None))
 
 
 def step_quiet(ctx: Ctx, row: SlotRow, what: SlotRekeyStep) -> bool:
@@ -100,7 +100,7 @@ def server_i1(ctx: Ctx, mem: Mem, cached: bool = False, backoff_s: float = 0) ->
 def link_i1(ctx: Ctx, row: SlotRow) -> tuple[bool, str]:
     """(прочитано, значение) I1 выданной шлюзовой стороны линка; не прочитана — «не узнать», а не «I1 нет»."""
     try:
-        return True, _link.value(_link.side(ctx, row.link_if), "Interface", "I1")
+        return True, _keylink.value(_keylink.side(ctx, row.link_if), "Interface", "I1")
     except HostRefused:
         return False, ""
 
@@ -119,13 +119,13 @@ def i1_for(ctx: Ctx, mem: Mem, row: SlotRow, auto: str) -> str:
 # ── начало ───────────────────────────────────────────────────────────────────
 def next_conf(ctx: Ctx, row: SlotRow) -> tuple[str, str]:
     """(текст шлюзовой стороны новых ключей со штампом контракта, отпечаток пары). Не прочитана — `HostRefused`."""
-    conf = _link.side(ctx, row.link_if, "next")
+    conf = _keylink.side(ctx, row.link_if, "next")
     text = wgconf.from_lines(Conf(kind=conf.kind, lines=conf.lines, stamp=doc.LINK_CONTRACT))
     try:
         gw_pub = keys.pubkey_of(keys.read_privkey(conf))
     except ValueError:
         gw_pub = ""
-    return text, prints.key_fp(gw_pub, _link.value(conf, "Peer", "PublicKey"))
+    return text, prints.key_fp(gw_pub, _keylink.value(conf, "Peer", "PublicKey"))
 
 
 def stage(ctx: Ctx, mem: Mem, slot: int, auto: str = "") -> dict[str, Json]:
@@ -250,7 +250,7 @@ def _asked(ctx: Ctx, slot: int, rec: dict[str, Json]) -> None:
     with ctx.store.tx():
         _rec.put(ctx, slot, rec)
         if not rec.get("auto") and _rec.no_bot(ctx, slot):
-            fields: dict[str, object] = {"slot": _rec.ref(ctx, slot)}
+            fields: dict[str, object] = {"slot": _slot.ref_of(ctx, slot)}
             if rec.get("fp"):
                 fields["fp"] = str(rec["fp"])
             ctx.events.emit(ev.evt_gateway_answer_awaited, "link", fields)
@@ -300,7 +300,7 @@ def commit_due(ctx: Ctx) -> None:
             continue
         try:
             try:
-                old: bytes | None = _link.channel_key(ctx, row.link_if)
+                old: bytes | None = _keylink.channel_key(ctx, row.link_if)
             except HostRefused:
                 old = None                                # ключ прежней стороны не прочесть — закрыть все сессии
             if commit(ctx, row.id, str(rec.get("id") or "")):
@@ -323,7 +323,7 @@ def commit(ctx: Ctx, slot: int, rid: str) -> bool:
         except (HostRefused, ApiError) as e:
             log.warning("slots: ключи линка слота %s не переключены: %s", slot, e)
             step_quiet(ctx, row, "revert")
-            got = _link.refusal_of(e)
+            got = _keylink.refusal_of(e)
             with ctx.store.tx():
                 _rec.put(ctx, slot, None)
                 _rec.cancel_queue(ctx, slot, rid)
@@ -353,7 +353,7 @@ def fix(ctx: Ctx, slot: int) -> bool:
         if not rec.get("committed"):
             return False
         try:
-            current: bytes | None = _link.channel_key(ctx, row.link_if)
+            current: bytes | None = _keylink.channel_key(ctx, row.link_if)
         except HostRefused:
             current = None
         if current is None or current != ctx.parts.channel.session_key(SlotId(int(slot))):
@@ -364,8 +364,7 @@ def fix(ctx: Ctx, slot: int) -> bool:
         ctx.live.lock.release()
     log.info("slots: ключи линка слота %s — на новых ключах", slot)
     if rec.get("auto") == "join":
-        from awgbot.agent.slots.join import _accept      # сопряжение: карантин снят, отложенное прочь
-        _accept.linked(ctx, slot)
+        ctx.parts.join.linked(SlotId(int(slot)))          # сопряжение: карантин снят, отложенное прочь
     else:
         with ctx.store.tx():
             _rec.emit(ctx, ev.evt_gateway_rekey_done, "", rec, slot, done=True)

@@ -18,10 +18,10 @@ import logging
 from typing import Mapping
 
 from awgbot.agent.access.model import DeviceId
+from awgbot.agent.slots import _awaited as awaited
 from awgbot.agent.slots import _slot
 from awgbot.agent.slots._ctx import Ctx
 from awgbot.agent.slots._ports import Out
-from awgbot.agent.slots.cfg import awaited
 from awgbot.agent.slots.model import Keep, KeepBlock, Print, SlotId
 from awgbot.agent.wire.gwchan import keep as wkeep
 from awgbot.agent.wire.gwchan import link as wlink

@@ -104,6 +104,17 @@ class Bot:
         # мимо выдаваемой команды
         c.parts.join.bot_hold(slot)
 
+    def pushed(self, slot: SlotId) -> str | None:
+        c = self._ctx
+        try:
+            token = tok.get(c, slot)
+        except (OSError, KeyError):
+            return None
+        return token if tok.pushed(c, slot, token) else None
+
+    def after_code(self, slot: SlotId, *, no_bot: bool, new: bool) -> None:
+        after_code(self._ctx, slot, no_bot=no_bot, new=new)
+
     def _document(self, slot: SlotId) -> None:
         """Документ с новым решением о боте — шлюзу сейчас, без ожидания такта."""
         c = self._ctx

@@ -52,7 +52,7 @@ def seen_recent(ctx: Ctx, mem: Memory, slot: int) -> bool:
     """Слот на связи или был не дольше суток назад."""
     if mem.get(slot) is not None:
         return True
-    raw = ctx.store.state.text("gwlink_seen", int(slot)) or ""
+    raw = ctx.parts.channel.seen_at(SlotId(int(slot))) or ""
     try:
         return bool(raw) and ctx.clock.now() - ctx.clock.parse(raw) < timedelta(seconds=STALE_S)
     except ValueError:

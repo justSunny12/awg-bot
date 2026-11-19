@@ -101,5 +101,11 @@ def ref(slot: int, name: str) -> dict[str, object]:
     return {"id": int(slot), "name": str(name)[:64]}
 
 
+def ref_of(ctx: Ctx, slot: int) -> dict[str, object]:
+    """Слот полем события по его строке: имя — имя устройства; строки нет или имя не прочиталось — пусто."""
+    row = ctx.store.rows.get(int(slot))
+    return ref(slot, device_name(ctx, row.device) if row is not None else "")
+
+
 __all__ = ["LABEL_KEEP", "base_link", "device_name", "device_names", "first", "label_norm", "later", "link_name",
-           "no_slot", "ref", "replacing", "row_of", "to_slot", "usable"]
+           "no_slot", "ref", "ref_of", "replacing", "row_of", "to_slot", "usable"]
