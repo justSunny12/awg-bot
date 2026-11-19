@@ -100,13 +100,15 @@ class Scene:
         self.lists_runs: list[bool] = []                    # from_feed каждого задания списков
         self.lists_end: tuple[str, str | None] = ("ok", None)
         self.lists_state = ListsState(updated_at=None, domains=0, nets=0, ok=True, source=None, own_vpn=0,
-                                      own_ru=0, own_sync=True)
+                                      own_ru=0, own_sync=True, lists_helper=True)
         self.upstreams: tuple[Upstream, ...] = (Upstream(addr="10.9.1.1", port=53, sent=0, failed=0),)  # type: ignore[arg-type]
         self.lan_pkts = 0
         self.addr_on = LAN_IF                                # интерфейс, на котором сейчас адрес шлюза в локальной сети
         self.lan_table = True                               # таблица `awg_lan` на месте
         self.fail: dict[str, HostRefused] = {}
         self.journal: list[tuple[str, dict[str, Any]]] = []
+        self.in_tx: Callable[[], bool] | None = None        # «идёт ли транзакция базы» — тест ставит над стендом
+        self.under_tx: list[str] = []                       # вызовы службы хоста, сделанные внутри транзакции
         h = self.host
         for op, fn in {
             "lan.lists_refresh": self._refresh,
@@ -144,6 +146,8 @@ class Scene:
     def _logged(self, op: str, fn: Callable[..., Any]) -> Callable[..., Any]:
         def run(**args: Any) -> Any:
             self.journal.append((op, dict(args)))
+            if self.in_tx is not None and self.in_tx():
+                self.under_tx.append(op)
             err = self.fail.get(op)
             if err is not None:
                 raise err
@@ -230,6 +234,11 @@ def lan_stand(tmp_path: str | Path, scene: Scene | None = None, *,
     return st, scene, lan_serves.Part(st.api)
 
 
+def watch_tx(st: Stand, scene: Scene) -> None:
+    """Отмечать вызовы службы хоста, сделанные внутри транзакции базы потока (глубина транзакции ядра)."""
+    scene.in_tx = lambda: getattr(st.kernel._txl, "depth", 0) > 0                   # noqa: SLF001
+
+
 def handler(part: Any, kind: str) -> Callable[[Mapping[str, Any]], None]:
     words = part.words()
     assert kind in words, f"часть gw.lan не разбирает слово {kind!r} (разбирает {sorted(words)})"
@@ -243,4 +252,4 @@ def check(checks: tuple[Any, ...], code: str) -> Any:
 
 
 __all__ = ["DOMAINS", "JOB", "LAN4", "LAN_ADDR", "LAN_IF", "NETS", "RESOLVER", "Scene", "at_of", "check", "handler",
-           "lan_stand", "lists_word", "moment", "probe", "refusal", "server_word", "zblob"]
+           "lan_stand", "lists_word", "moment", "probe", "refusal", "server_word", "watch_tx", "zblob"]

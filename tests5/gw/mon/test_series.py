@@ -19,7 +19,7 @@ import pytest
 
 from awgbot.agent.gw.mon.model import Note
 
-from ._make import ARMED, DISARMED, PERIOD_MIN, STATIC_MIN, ack, chk, mon_stand, restart, tick, ticks, warm
+from ._make import ARMED, DISARMED, PERIOD_MIN, STATIC_MIN, ack, chk, mon_stand, refusal, restart, tick, ticks, warm
 
 SET = {"app.gateway.egress_idle_multiplier": 0}                # выход наружу — пробой каждого такта
 # ядра без модуля — статика: монитор перечитывает её не чаще раза в 45 минут, такты этой серии — реже срока кэша
@@ -427,3 +427,72 @@ def test_recoveries_name_the_gateway_host(tmp_path, clear):
     ticks(st, scene, 2)
     (back,) = st.events.of(clear)
     assert isinstance(back.fields["host"], str) and back.fields["host"], "отбой без имени машины шлюза"
+
+
+# ── служба хоста молчит — не норма ───────────────────────────────────────────
+
+def _silent_plumbing(s) -> None:
+    """Служба хоста не отвечает: все проверки обхода и SSH — «не проверено», железо не прочитано (модуль — из кэша
+    статики)."""
+    s.checks = (chk("guard", None, note=Note("unread")), chk("chains", None, note=Note("unread")),
+                chk("ip_forward", None, note=Note("unread")))
+    s.ssh_checks = (chk("ssh_port", None, "ssh", note=Note("unread")),)
+    s.health.reset("hardware").raises("hardware", refusal("health.hardware"))
+
+
+def _silent_lan(s) -> None:
+    """Строки юнита не прочитаны: `gw.lan.observe` отдал транзит непрочитанным."""
+    s.lan_checks = (chk("transit", None, "lan", note=Note("unread")),)
+
+
+SILENT = {"plumbing": _silent_plumbing, "lan": _silent_lan}
+
+
+@pytest.mark.parametrize("series", list(SILENT))
+def test_a_silent_host_for_a_whole_streak_is_no_recovery_of_an_armed_alarm(tmp_path, series):
+    """Тревога взведена, служба хоста молчит `alert_streak` тактов и дольше — «снова в порядке» не приходит: ничего не
+    узнано. Серия стоит, а не сброшена: ответившая служба хоста с нормой даёт отбой в свой срок."""
+    bad, good, alarm, variant, clear = SERIES[series]
+    st, scene = mon_stand(tmp_path, settings=SET)
+    warm(st, scene)
+    bad(scene)
+    ticks(st, scene, scene.streak)
+    assert [k for k, _ in st.events.kinds()] == [alarm]
+    ack(st, ARMED, alarm, variant, dict(st.events.of(alarm)[-1].fields))
+    st.events.clear()
+    SILENT[series](scene)
+    ticks(st, scene, scene.streak + 2)
+    assert st.events.of(clear) == [], f"{series}: отбой по молчанию службы хоста"
+    scene.health.reset("hardware").answer_with("hardware", lambda static=True: scene.hw(static))
+    good(scene)
+    scene.ssh_checks = (chk("ssh_port", True, "ssh"),)
+    ticks(st, scene, scene.streak)
+    assert [k for k, _ in st.events.kinds()] == [clear], f"{series}: после молчания отбой не пришёл в свой срок"
+
+
+def test_one_known_plumbing_check_among_unread_ones_is_a_measurement(tmp_path):
+    """Узнана хоть одна проверка группы и она прошла — это норма, как прежде (не «замера нет»)."""
+    bad, _, alarm, variant, clear = SERIES["plumbing"]
+    st, scene = mon_stand(tmp_path, settings=SET)
+    warm(st, scene)
+    bad(scene)
+    ticks(st, scene, scene.streak)
+    ack(st, ARMED, alarm, variant, dict(st.events.of(alarm)[-1].fields))
+    st.events.clear()
+    scene.checks = (chk("guard", True), chk("chains", None, note=Note("unread")))
+    ticks(st, scene, scene.streak)
+    assert [k for k, _ in st.events.kinds()] == [clear]
+
+
+def test_a_transit_switched_off_is_still_a_norm_for_its_series(tmp_path):
+    """VPN-транзит выключен — проверок группы нет: это норма (как прежде), взведённая тревога транзита снимается."""
+    bad, _, alarm, variant, clear = SERIES["lan"]
+    st, scene = mon_stand(tmp_path, settings=SET)
+    warm(st, scene)
+    bad(scene)
+    ticks(st, scene, scene.streak)
+    ack(st, ARMED, alarm, variant, dict(st.events.of(alarm)[-1].fields))
+    st.events.clear()
+    scene.lan_checks = ()
+    ticks(st, scene, scene.streak)
+    assert [k for k, _ in st.events.kinds()] == [clear]

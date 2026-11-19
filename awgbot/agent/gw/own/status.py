@@ -3,7 +3,7 @@
 
 Порядок решений: помощник старого образца → поломка применения → правки ждут без связи → правки без ответа
 сервера дольше `STALE_SERVER_S` → правки ждут ответа → сервер не принял домены → сверено (или первый канон ещё не
-пришёл).
+пришёл). Счётчики, которые служба хоста не отдала, — `None`: «не прочитано», а не «списки пусты».
 """
 from __future__ import annotations
 
@@ -50,7 +50,7 @@ def own_of(raw: dict[str, object]) -> Own:
         return OFF
     sync = _SYNC.get(str(raw.get("sync") or ""), "off")
     rej = raw.get("rejected")
-    return Own(vpn=_n(raw.get("vpn")), ru=_n(raw.get("ru")), active=raw.get("active") is True, sync=sync,
+    return Own(vpn=_count(raw.get("vpn")), ru=_count(raw.get("ru")), active=raw.get("active") is True, sync=sync,
                pending=_n(raw.get("pending")), broken=_BROKEN.get(str(raw.get("broken") or ""), ""),
                detail=sys_text(str(raw.get("detail") or "")), rejected=_rejected(rej if isinstance(rej, list) else []))
 
@@ -59,18 +59,25 @@ def _n(v: object) -> int:
     return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else 0
 
 
+def _count(v: object) -> int | None:
+    """Счётчик записи `seen`; не записан (служба хоста на той сверке его не отдала) — `None`, а не ноль."""
+    return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else None
+
+
 def status(ctx: Ctx) -> tuple[Own, tuple[Check, ...]]:
     on = edits.lan_on(ctx)
     if on is None:
         return own_of(ctx.store.obj(SEEN)), (Check("own_lists", None, "own", note=Note("unread")),)
     if not on:
         return OFF, ()
+    vpn: int | None
+    ru: int | None
     try:
         counts = ctx.host.counts()
         vpn, ru, has_sync = int(counts.own_vpn), int(counts.own_ru), bool(counts.own_sync)
     except HostRefused as e:
         log.warning("свои списки: счётчики не прочитаны: %s", e)
-        vpn = ru = 0
+        vpn = ru = None                            # не прочитано — не «списки пусты»
         has_sync = True                            # не узнать — не «старого образца»
     p = edits.pending(ctx)
     n = len(edits.events_of(p))

@@ -1,5 +1,6 @@
 """ctx.py — общее исполнителей модуля gw.sshaccess: файл `firewall.env`, порт как факт, владелец конфига sshd с
-памятью, разрешение имён списка с удержанием прежних адресов, подсети туннеля, хост сервера, перевыставление.
+памятью, цепочки таблицы последнего обхода, разрешение имён списка с удержанием прежних адресов, подсети туннеля, хост
+сервера, перевыставление.
 
 Такт монитора и действия из чата и терминала идут в разных потоках — всё, что пишет файл или таблицу, идёт под
 одним замком модуля (`lock`); факт порта такт снимает под ним же: снятый до замка факт при смене порта из чата в
@@ -13,7 +14,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Sequence
 
 from awgbot.agent.gw.host import api as gwhost_api
-from awgbot.agent.gw.host.model import Reasserted, ReassertWhy
+from awgbot.agent.gw.host.model import Reasserted, ReassertWhy, Table
 from awgbot.agent.gw.sshaccess import nets
 from awgbot.agent.gw.sshaccess._host import Host
 from awgbot.agent.gw.sshaccess.model import OWNER_CACHE_S
@@ -77,6 +78,7 @@ class Ctx:
     lock: threading.RLock = field(default_factory=threading.RLock)
     owner_memo: tuple[float, SshdOwner, int] | None = None
     last_reassert: float = float("-inf")
+    chains: tuple[str, ...] | None = None          # цепочки таблицы обвязки последнего обхода; `None` — не узнать
 
     # ── владелец конфига sshd ────────────────────────────────────────────────
     def owner_static(self) -> tuple[SshdOwner | None, int]:
@@ -97,6 +99,24 @@ class Ctx:
 
     def owner_forget(self) -> None:
         self.owner_memo = None
+
+    # ── таблица последнего обхода ────────────────────────────────────────────
+    def seen_table(self, table: Table | None) -> None:
+        """Таблица, которую снял такт монитора: её цепочки — «обвязка нового образца» для экрана и включения
+        фильтра. Не прочиталась — «не узнать», а не «старого образца»; прочиталась и её нет — цепочек нет."""
+        if table is None:
+            self.chains = None
+        else:
+            self.chains = tuple(str(c) for c in table.chains) if table.present else ()
+
+    def filter_chain(self) -> bool:
+        """Есть ли цепочка `ssh_in` в таблице последнего обхода (обвязка нового образца). Таблицу последний такт не
+        прочитал (или такта ещё не было) — отказ общей формы службы хоста с операцией `fw.gw_table`: «не узнать» не
+        становится «старого образца»."""
+        chains = self.chains
+        if chains is None:
+            raise api_error(HostRefusal(op="fw.gw_table", code="unavailable"))
+        return "ssh_in" in chains
 
     # ── имена списка ─────────────────────────────────────────────────────────
     def resolve(self, allow: Sequence[str], local: GwLocal) -> Resolution:

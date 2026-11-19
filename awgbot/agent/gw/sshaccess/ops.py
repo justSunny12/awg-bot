@@ -1,5 +1,5 @@
 """ops.py — исполнение своего договора gw.sshaccess: откуда SSH открыт всегда, настройки для копии на сервере,
-шаг такта монитора.
+шаг такта монитора, «забыть статику» для «Статуса».
 
 Копия настроек: в неё едут адреса администратора сверх присланных, фильтр и список входа; порт — факт устройства,
 адреса имён — факт резолвера: не едут. Запись из копии проверяет все значения до первой записи (отказ — ничего не
@@ -39,6 +39,7 @@ class GwSsh:
         if plumbing.lan_nets is None:
             # подсети локальной сети последний такт не узнал (или такта ещё не было): «не узнать», а не «закрыто»
             raise api_error(HostRefusal(op="route.link_routes", code="unavailable"))
+        current = c.filter_chain()                 # по цепочкам таблицы последнего обхода, не по итогу прогона
         lan6 = list(nets.LOCAL6)
         if plumbing.lan_nets6 is not None:
             lan6 = nets.collapse([str(n) for n in plumbing.lan_nets6] + list(nets.LOCAL6))
@@ -48,7 +49,7 @@ class GwSsh:
                       lan=tuple(Net4(n) for n in nets.collapse([str(n) for n in plumbing.lan_nets])),
                       lan6=tuple(NetAny(n) for n in lan6),
                       peer_nets=tuple(Net4(str(n)) for n in env.peer_lan_nets),
-                      current=bool(plumbing.current),
+                      current=current,
                       omv_rules=rules if owner is not None and owner.kind == "omv" else 0)
 
     def saved(self) -> Saved:
@@ -75,12 +76,16 @@ class GwSsh:
                                             ssh_filter=bool(saved.filter), ssh_allow=tuple(allow)))
 
     def follow(self, table: Table | None) -> tuple[Followed | None, tuple[Check, ...]]:
+        self._ctx.seen_table(table)
         try:
             return follow_step.follow(self._ctx, table)
         except (HostRefused, ApiError) as e:
             # `firewall.env` не прочитан — шаг такта ничего не решает и не пишет: «не узнать», а не «не запущен»
             log.warning("шлюз: SSH-доступ на такте не сверен: %s", e)
             return None, (Check("ssh_port", None, "ssh", note=Note("unread")),)
+
+    def forget_static(self) -> None:
+        self._ctx.owner_forget()
 
 
 def _bad(field: str, i: int) -> ApiError:

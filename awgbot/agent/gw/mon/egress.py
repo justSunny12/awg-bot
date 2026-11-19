@@ -10,6 +10,8 @@
 Две цели: один внешний хост сам по себе точка отказа, и его заминка выглядела бы как отвал канала. Цели
 независимы — к ним ходят разом, первый ответ и есть результат: последовательно при лежащем канале такт держал бы
 поток 2 × `EGRESS_PROBE_S`.
+
+Счётчиков линка нет (служба хоста не ответила) — улики не кормятся нулями: замер без улик (`blind`).
 """
 from __future__ import annotations
 
@@ -36,6 +38,7 @@ class Egress:
         self._monotonic: Final = monotonic
         self._evidence: Final = EvidenceProbe[Measured](spread, threshold=EGRESS_RETURN_BYTES)
         self._lock: Final = threading.Lock()
+        self._last: Measured | None = None
 
     def _targets(self) -> tuple[list[str], int]:
         raw = self._conf.get(EGRESS_TARGETS)
@@ -85,7 +88,21 @@ class Egress:
             (ok, ms), src = self._evidence.verdict(self._monotonic(), rx, tx, minus=minus, probe=_probe,
                                                    every=self.idle_seconds(), on_traffic=_on_traffic,
                                                    back_is_rx=False)
+            self._last = (ok, ms)
         return ok, ms, src
+
+    def blind(self) -> tuple[bool, float | None, EgressBy]:
+        """Счётчики линка не прочитаны: улики не трогаются (нули — не счётчики: следующий замер счёл бы рост от нуля
+        трафиком пользователей). Вердикт — прежний (`cache`), прежнего нет — живая проба; зонд в простое не
+        ускоряется."""
+        with self._lock:
+            last = self._last
+        if last is not None:
+            return last[0], last[1], "cache"
+        ms = self.probe()
+        with self._lock:
+            self._last = self._last or (ms is not None, ms)
+        return ms is not None, ms, "probe"
 
 
 __all__ = ["DEFAULT_TARGETS", "Dial", "Egress", "Measured"]

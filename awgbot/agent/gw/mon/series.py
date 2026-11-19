@@ -2,7 +2,8 @@
 
 Правило серии — `health.model.Streak` (одно с ресурсами хоста): тревога после N плохих замеров подряд, отбой после
 N хороших при взведённой; «взведено» ставит доставка (`events.acks`). Замера нет (`None`) — счётчики стоят: «не
-смог посмотреть» — не норма и не отказ.
+смог посмотреть» — не норма и не отказ. У обвязки и VPN-транзита замера нет и тогда, когда шаг прошёл, но по группе
+ничего не узнано (`rule.measured`): служба хоста молчит `alert_streak` тактов — отбоя взведённой тревоги нет.
 
 Отказ линка — громкий и с короткой серией: шлюз существует ради линка, и час тишины здесь равен часу
 неработающего РФ-доступа у всех; звук решает настройка «простой со звуком» (выключена — та же тревога по тихим
@@ -39,7 +40,8 @@ log = logging.getLogger("awgbot.agent.gw.mon")
 
 @dataclass(frozen=True)
 class Seen:
-    """Замер одного такта для серий. `lan_read` — шаг VPN-транзита прошёл (иначе его серия стоит)."""
+    """Замер одного такта для серий. `lan_read` — шаг VPN-транзита прошёл (иначе его серия стоит; шаг прошёл, а
+    транзит не прочитан — серию останавливает `rule.measured`)."""
     link: Link
     checks: tuple[Check, ...]
     egress_ok: bool | None
@@ -68,7 +70,7 @@ def _rf_down(ctx: Ctx) -> bool:
 
 
 def run(ctx: Ctx, seen: Seen) -> None:
-    """Серии одного такта — событиями очереди (в транзакции такта)."""
+    """Серии одного такта — событиями очереди (в транзакции записи монитора, вместе со счётчиками)."""
     conf, near, emit = ctx.conf, ctx.near, ctx.events.emit
     streak = near.health.alert_streak()
     host = ctx.hostname()
@@ -89,14 +91,14 @@ def run(ctx: Ctx, seen: Seen) -> None:
         emit(evt_gateway_uplink_up, "", {"host": host})
 
     broken = rule.plumbing_broken(seen.checks)
-    word = _step(ctx, "plumbing", bool(broken), streak)
+    word = _step(ctx, "plumbing", rule.measured(rule.plumbing_group(seen.checks)), streak)
     if word == "high":
         emit(evt_gateway_plumbing_broken, "", {"checks": [rule.check_field(c) for c in broken[:rule.ALERT_CHECKS]]})
     elif word == "recovered":
         emit(evt_gateway_plumbing_restored, "", {})
 
     lan = rule.lan_broken(seen.checks)
-    word = _step(ctx, "lan", bool(lan) if seen.lan_read else None, streak)
+    word = _step(ctx, "lan", rule.measured(rule.lan_group(seen.checks)) if seen.lan_read else None, streak)
     if word == "high":
         emit(evt_gateway_transit_broken, "", {"checks": [rule.check_field(c) for c in lan[:rule.ALERT_CHECKS]]})
     elif word == "recovered":

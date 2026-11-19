@@ -59,6 +59,10 @@ class Mon:
     def refresh(self) -> Health:
         c = self._ctx
         c.static.drop()                              # «Статус»: и статику живьём
+        try:
+            c.near.sshaccess.forget_static()         # и владельца конфига sshd с правилами OMV
+        except (HostRefused, ApiError) as e:
+            log.warning("шлюз: память SSH-доступа не сброшена: %s", e)
         return collect.take(c, alerts=False).health
 
     def repair(self) -> Reasserted:

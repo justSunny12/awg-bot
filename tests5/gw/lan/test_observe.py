@@ -57,7 +57,8 @@ def test_the_lists_date_is_the_later_of_the_helper_and_the_channel(tmp_path):
     scene = Scene(clock)
     older = moment(T0 - timedelta(days=1))
     scene.lists_state = scene.lists_state.__class__(updated_at=older, domains=2, nets=2, ok=True,       # type: ignore[arg-type]
-                                                    source="net", own_vpn=0, own_ru=0, own_sync=True)
+                                                    source="net", own_vpn=0, own_ru=0, own_sync=True,
+                                                    lists_helper=True)
     st, scene, part = lan_stand(tmp_path, scene)
     handler(part, "lists")(lists_word())
     handler(part, "lists_ok")(server_word("lists_ok", {"hash": feeds_hash(DOMAINS, NETS)}))     # сервер подтвердил
@@ -66,7 +67,8 @@ def test_the_lists_date_is_the_later_of_the_helper_and_the_channel(tmp_path):
     clock.shift(hours=2)
     newer = moment(clock.now())
     scene.lists_state = scene.lists_state.__class__(updated_at=newer, domains=2, nets=2, ok=True,       # type: ignore[arg-type]
-                                                    source="net", own_vpn=0, own_ru=0, own_sync=True)
+                                                    source="net", own_vpn=0, own_ru=0, own_sync=True,
+                                                    lists_helper=True)
     transit, _ = st.api.observe(probe())
     assert transit is not None and at_of(transit.updated_at) == clock.now()
 
@@ -75,3 +77,82 @@ def test_the_router_recipe_names_the_subnet_and_the_gateway_address(tmp_path):
     st, _, _ = lan_stand(tmp_path)
     got = st.api.router()
     assert (got.net, got.addr) == (LAN4, LAN_ADDR)
+
+
+# ── помощник списков, непрочитанные счётчики, порядок «прочитал — записал» ────
+
+def _helper(scene, present: bool) -> None:
+    from dataclasses import replace
+    scene.lists_state = replace(scene.lists_state, lists_helper=present)
+
+
+def test_a_missing_lists_helper_is_red_every_tick_while_the_channel_carries_the_feeds(tmp_path):
+    """Канал жив и возит фиды, своя задача молчит, а помощник пропал — проверка красная тем же тактом: по признаку
+    службы хоста, а не по памяти о провале своей задачи (её не было)."""
+    st, scene, part = lan_stand(tmp_path, Scene(FakeClock(), online=True))
+    handler(part, "lists")(lists_word())
+    _, checks = st.api.observe(probe())
+    assert "lists_script" not in [c.code for c in checks], "помощник на месте — а проверка про него есть"
+    _helper(scene, False)
+    _, checks = st.api.observe(probe())
+    got = check(checks, "lists_script")
+    assert got.ok is False and got.note is not None and got.note.code == "absent"
+
+
+def test_a_returned_lists_helper_clears_the_check_at_the_next_tick(tmp_path):
+    """Кнопка нажата без помощника (провал «помощника нет»), потом «🚑 Восстановить» его вернул — проверка снята
+    следующим тактом, а не новой сменой фидов или ручным обновлением."""
+    scene = Scene(FakeClock(), online=False)
+    scene.refuse("lan.lists_refresh", "unavailable", "script")
+    st, scene, _ = lan_stand(tmp_path, scene)
+    _helper(scene, False)
+    assert st.api.lists_refresh().why == "no_helper"
+    _, checks = st.api.observe(probe())
+    assert check(checks, "lists_script").ok is False
+    _helper(scene, True)
+    _, checks = st.api.observe(probe())
+    assert "lists_script" not in [c.code for c in checks], "помощник вернулся — а проверка держится по памяти"
+
+
+def test_an_unread_lists_state_is_an_unknown_helper_and_unknown_counts(tmp_path):
+    """Служба хоста не отдала итог списков: помощник «не проверено», счётчики списков — «не прочитано» (`None`), а
+    не «списков нет» нулями."""
+    st, scene, _ = lan_stand(tmp_path)
+    scene.refuse("lan.lists_state", "failed", "read")
+    transit, checks = st.api.observe(probe())
+    assert check(checks, "lists_script").ok is None and check(checks, "lists").ok is None
+    assert transit is not None and (transit.domains, transit.nets) == (None, None), transit
+    assert st.api.state() == transit, "непрочитанные счётчики записаны иначе, чем отданы"
+
+
+def test_an_unread_lan_table_leaves_the_router_packets_unknown(tmp_path):
+    st, scene, _ = lan_stand(tmp_path)
+    scene.lan_pkts = 7
+    transit, _ = st.api.observe(probe())
+    assert transit is not None and transit.lan_pkts == 7
+    scene.refuse("fw.gw_lan_table", "failed", "exit")
+    transit, _ = st.api.observe(probe())
+    assert transit is not None and transit.lan_pkts is None, "таблица не прочитана — а пакетов с роутера «0»"
+    assert st.api.state() is not None and st.api.state().lan_pkts is None
+
+
+def test_read_counts_stay_numbers(tmp_path):
+    st, scene, _ = lan_stand(tmp_path)
+    from dataclasses import replace
+    scene.lists_state = replace(scene.lists_state, domains=0, nets=3)
+    transit, _ = st.api.observe(probe())
+    assert transit is not None and (transit.domains, transit.nets) == (0, 3)
+
+
+def test_the_tick_step_calls_the_host_before_its_own_write(tmp_path):
+    """Сначала читай, потом пиши: пока шаг ждёт службу хоста (перевыставление, таблица, итог списков), замок записи
+    базы не держится — его ждали бы слова канала и действия бота."""
+    from ._make import watch_tx
+    st, scene, _ = lan_stand(tmp_path)
+    watch_tx(st, scene)
+    st.api.observe(probe())
+    scene.addr_on = "br0"                                       # переезд — шаг перевыставляет обвязку
+    st.api.observe(probe())
+    scene.lan_table = False                                     # таблицу снесли — тоже
+    st.api.observe(probe())
+    assert scene.ops() and scene.under_tx == [], f"служба хоста позвана внутри транзакции: {scene.under_tx}"

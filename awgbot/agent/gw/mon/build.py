@@ -16,7 +16,8 @@
   тестам — по протоколу `_host.Host`);
 - договоры нижних: `gwhost` (`probe`, `observed`, `heal`, `reassert("repair")`, `env`, `plumbing` — с ним
   штамп договора линка `contract` для снимка, `link`), `channel` (`traffic`, `server`, `snapshot_put`),
-  `sshaccess` (`follow`), `lan` (`observe`), `own` (`observe`), `svc` (`observe`, `scan`), `reserve` (`observe`,
+  `sshaccess` (`follow`, `forget_static`), `lan` (`observe`), `own` (`observe`, `tick`), `svc` (`observe`, `scan`),
+  `reserve` (`observe`,
   `snapshot`), `cfg` (`prints`, `tick`), `keep` (`tick`), `health` (`hardware`, `awg_module`, `alert_streak`,
   `boot`), `updates` (`installed`), `eventq` (`waiting_count`), `telegram` (`adapter`), `identity` (`admin`);
   секретных чтений `gwhost` (`link_conf`) модуль не делает;
@@ -35,13 +36,15 @@
 Модуль объявляет ядру:
 - такт `gw.mon.tick` — `Every(app.gateway.monitor_minutes × 60)` (функцией над настройкой, `rethink` — она же), сдвиг
   `JITTER_SHARE` периода на момент сборки (не меньше 1 с), первый — сразу на старте (`at_start`), сетевой
-  (`network=True`), действует над хостом (`acts="host"`). Одной транзакцией базы: `gw.host.probe()` →
-  `gw.host.observed(probe)` → `gw.sshaccess.follow(probe.table)` → `gw.lan.observe(probe)` → `gw.svc.observe()` →
-  `gw.own.observe()` → `gw.reserve.observe()` → `health.hardware()` (статика — из кэша) → проба выхода наружу
-  (улики по счётчикам линка из `observed` за вычетом `gw.channel.traffic()`) → запись `health`, `hardware` → серии
-  тревог (события — в той же транзакции). После транзакции — `gw.host.heal(probe.stale)` (политика аплинка
-  перевыставлена — `evt_gateway_tg_route_healed`), затем `gw.cfg.tick()`, затем `gw.keep.tick()`; отказ одного шага —
-  строка журнала, следующие идут;
+  (`network=True`), действует над хостом (`acts="host"`). Шаги подряд, без общей транзакции базы (каждый сосед
+  пишет своей короткой транзакцией, следующий видит его факты): `gw.host.probe()` → `gw.host.observed(probe)` →
+  `gw.sshaccess.follow(probe.table)` → `gw.lan.observe(probe)` → `gw.svc.observe()` → `gw.own.observe()` →
+  `gw.reserve.observe()` → `health.hardware()` (статика — из кэша) → проба выхода наружу (улики по счётчикам линка
+  из `observed` за вычетом `gw.channel.traffic()`; счётчики не прочитаны — улики не трогаются) → одной транзакцией в
+  конце: запись `health`, `hardware`, серии тревог и их события (обращений к службе хоста и сети внутри неё нет).
+  После замера и при любом его исходе — `gw.host.heal(probe.stale)` (обхода не было — нет; политика аплинка
+  перевыставлена — `evt_gateway_tg_route_healed`), затем `gw.own.tick()`, `gw.cfg.tick()`, `gw.keep.tick()`; отказ
+  одного шага — строка журнала, следующие идут; сорвавшийся замер уходит планировщику после них;
 - такт `gw.mon.push` — снимок серверу: `OnDemand`, `wake` — `jobs.PUSH_WAKE` (модули ниже), не чаще механизма ядра
   `MIN_WAKE_GAP_S` (= `model.PUSH_GAP_S`); «🚑 Восстановить» будит его сам (`Timer.wake`), в том числе при отказе.
   Свежий снимок — `gw.channel.snapshot_put` (пустая дельта не уходит — решает канал);

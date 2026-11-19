@@ -25,9 +25,9 @@ from awgbot.proto.types import Fd, Max, Min
 class Api(Protocol):
     @read
     def lists_state(self) -> ListsState:
-        """Списки со слов хоста: итог последнего прогона помощника списков и размер своих
-        списков. Итога ещё не было — `updated_at=None`, счётчики 0; файл итога есть, а не
-        прочитан — `failed{why: read}`."""
+        """Списки со слов хоста: итог последнего прогона помощника списков, размер своих
+        списков и есть ли помощник списков на диске (`lists_helper`). Итога ещё не было —
+        `updated_at=None`, счётчики 0; файл итога есть, а не прочитан — `failed{why: read}`."""
 
     @act
     def lists_refresh(self, from_feed: bool) -> Started:

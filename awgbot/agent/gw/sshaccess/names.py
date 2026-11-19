@@ -3,7 +3,9 @@
 `Names.resolve(name)` — адреса имени (IPv4 и IPv6, без зоны IPv6); DNS не ответил, ответил отказом или не уложился
 в `model.RESOLVE_S` — `OSError` (в том числе `TimeoutError`). Исполнение — `Dns`: у `getaddrinfo` своего срока нет
 (системный — по 5 с на каждый сервер `resolv.conf`), поэтому запрос идёт в отдельном потоке, а просроченный
-бросается.
+бросается. Поток — свой у каждого запроса, а не из пула: зависшие запросы прежних имён занимали бы пул, и следующее
+имя теряло бы свой срок в очереди, так и не спросив резолвер. Брошенный поток отвисает сам (системный срок), новых
+запросов он не держит.
 
 `Remembered` — память ответов на `TTL`: такт монитора, экран и правка списка спрашивают одно и то же, а резолвер
 спрашивать на каждое чтение незачем. DNS не ответил — прежний ответ, пусть и просроченный: моргнувший резолвер не
@@ -14,12 +16,13 @@ from __future__ import annotations
 
 import socket
 import threading
-from concurrent import futures
-from typing import Callable, Final, Protocol
+from typing import Any, Callable, Final, Protocol, Sequence
 
 from awgbot.agent.gw.sshaccess.model import RESOLVE_S
 
 TTL: Final = 15 * 60                     # с — сколько ответ годен без нового запроса
+
+Lookup = Callable[[str], Sequence[tuple[Any, ...]]]     # ответ в форме `socket.getaddrinfo`: адрес — `[4][0]`
 
 
 class Names(Protocol):
@@ -28,19 +31,36 @@ class Names(Protocol):
         ...
 
 
+def _system(name: str) -> Sequence[tuple[Any, ...]]:
+    return socket.getaddrinfo(name, None, proto=socket.IPPROTO_TCP)
+
+
 class Dns:
-    def __init__(self, *, timeout: float = RESOLVE_S) -> None:
+    """`lookup` — системный резолвер (`socket.getaddrinfo`); тестам — свой."""
+
+    def __init__(self, *, timeout: float = RESOLVE_S, lookup: Lookup = _system) -> None:
         self._timeout: Final = float(timeout)
-        self._pool: Final = futures.ThreadPoolExecutor(max_workers=2, thread_name_prefix="awg-gw-ssh-names")
+        self._lookup: Final = lookup
 
     def resolve(self, name: str) -> list[str]:
-        fut = self._pool.submit(socket.getaddrinfo, name, None, proto=socket.IPPROTO_TCP)
-        try:
-            infos = fut.result(timeout=self._timeout)
-        except futures.TimeoutError:
-            fut.cancel()
-            raise TimeoutError(name) from None
-        return sorted({str(i[4][0]).split("%")[0] for i in infos})
+        box: dict[str, Any] = {}
+        done = threading.Event()
+
+        def ask() -> None:
+            try:
+                box["out"] = self._lookup(name)
+            except BaseException as e:            # noqa: BLE001 — отказ резолвера отдаётся спросившему как есть
+                box["error"] = e
+            finally:
+                done.set()
+
+        threading.Thread(target=ask, name="awg-gw-names", daemon=True).start()
+        if not done.wait(self._timeout):
+            raise TimeoutError(name)
+        error = box.get("error")
+        if error is not None:
+            raise error
+        return sorted({str(i[4][0]).split("%")[0] for i in box["out"]})
 
 
 class Remembered:

@@ -134,3 +134,44 @@ def test_a_manual_success_resets_the_count(tmp_path):
     scene.lists_end = ("refused", "feed_fetch")
     st.tick("gw.lan.lists")
     assert st.events.kinds() == [], "ручной успех не сбросил счёт провалов"
+
+
+def test_failures_of_the_button_are_counted_but_never_told(tmp_path):
+    """Итог кнопки человек видит на экране: два неудачных нажатия подряд — без уведомления сверх показанного (4.2.0:
+    событие — только из задачи по расписанию). Счёт кнопка ведёт: следующий провал такта — уже не второй, а третий."""
+    scene = Scene(FakeClock(), online=False)
+    scene.lists_end = ("refused", "feed_fetch")
+    st, _, _ = lan_stand(tmp_path, scene)
+    for _ in range(FAILS_TO_TELL + 1):
+        assert st.api.lists_refresh().ok is False
+    assert st.events.kinds() == [], "провалы кнопки выпустили уведомление"
+    st.tick("gw.lan.lists")
+    assert st.events.kinds() == [], "провал такта после серии кнопки сказан как первый в серии"
+
+
+def test_a_failure_of_the_button_then_of_the_tick_is_told_by_the_tick(tmp_path):
+    """Кнопка не прошла, затем не прошёл такт — провал такта стал вторым подряд: событие (4.2.0)."""
+    scene = Scene(FakeClock(), online=False)
+    scene.lists_end = ("refused", "feed_fetch")
+    st, _, _ = lan_stand(tmp_path, scene)
+    for _ in range(FAILS_TO_TELL - 1):
+        st.api.lists_refresh()
+    st.tick("gw.lan.lists")
+    assert st.events.kinds() == [(EVT, "")]
+
+
+def test_a_busy_lists_job_is_not_a_failure_in_a_row(tmp_path):
+    """Задание списков у службы хоста пережило срок ожидания и ещё идёт: следующая попытка получает `busy` — это не
+    провал (списки обновляет идущее задание), и «не обновились дважды» с причиной `busy` не приходит."""
+    scene = Scene(FakeClock(), online=False)
+    scene.lists_end = ("refused", "feed_fetch")
+    st, scene, _ = lan_stand(tmp_path, scene)
+    st.tick("gw.lan.lists")                                      # провал 1
+    scene.refuse("lan.lists_refresh", "busy", "job")
+    for _ in range(3):
+        st.tick("gw.lan.lists")
+    assert st.events.kinds() == [], "«занято» засчитано провалом"
+    scene.allow("lan.lists_refresh")
+    st.tick("gw.lan.lists")                                      # провал 2
+    assert st.events.kinds() == [(EVT, "")], "«занято» сбросило счёт провалов"
+    assert dict(st.events.of(EVT)[0].fields)["reason"] == "failed"

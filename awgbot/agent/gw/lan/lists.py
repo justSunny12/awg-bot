@@ -3,8 +3,10 @@
 
 Пока фиды возит канал, такт никуда не ходит: локальный адрес за фидами на GitHub не ходит; канал замолчал — такт
 сам вернётся к скачиванию. Кнопка качает всегда: человек просит обновить сейчас, и ждать канала он не просил.
-Счёт провалов подряд ведётся здесь: ручной успех его сбрасывает;
-`FAILS_TO_TELL` провалов подряд — событие (один раз на серию: следующее — только после успеха и новой серии).
+Счёт провалов подряд ведётся и кнопкой, и тактом: ручной успех его сбрасывает. Событие — только из такта, когда его
+провал оказался `FAILS_TO_TELL`-м подряд (один раз на серию: следующее — только после успеха и новой серии): итог
+кнопки человек уже видит на экране. Задание списков у службы хоста уже идёт (`busy`) — не провал: счёт не
+трогается, списки обновляет идущее задание.
 """
 from __future__ import annotations
 
@@ -30,8 +32,9 @@ def lan_on(ctx: Ctx) -> bool | None:
         return None
 
 
-def refresh(ctx: Ctx) -> Lists:
-    """Обновить списки сейчас (кнопка и такт)."""
+def refresh(ctx: Ctx, *, tell: bool = False) -> Lists:
+    """Обновить списки сейчас (кнопка и такт); `tell` — такт: его провал, ставший `FAILS_TO_TELL`-м подряд, —
+    событие."""
     why: ListsWhy = ""
     detail = ""
     with ctx.lists_lock:
@@ -44,10 +47,13 @@ def refresh(ctx: Ctx) -> Lists:
             why = ("no_helper" if r.code == "unavailable" and r.why == "script"
                    else "busy" if r.code == "busy" else "failed")
             detail = r.detail
+    if why == "busy":
+        log.info("шлюз: списки локальной сети уже обновляет идущее задание")
+        return Lists(ok=False, why=why, detail=detail)
     fails = int(_n(ctx.store.fails().get("n"))) + 1 if why else 0
     with ctx.store.tx():
         ctx.store.fails_put({"n": fails, "why": why, "detail": detail} if why else {"n": 0})
-        if why and fails == FAILS_TO_TELL:
+        if tell and why and fails == FAILS_TO_TELL:
             fields: dict[str, object] = {"reason": why}
             if detail:
                 fields["os"] = detail
@@ -66,7 +72,7 @@ def tick(ctx: Ctx) -> None:
     if feeds.fresh(ctx):
         log.info("шлюз: фиды локальной сети привозит канал — сам не качаю")
         return
-    refresh(ctx)
+    refresh(ctx, tell=True)
 
 
 def _n(v: object) -> int:

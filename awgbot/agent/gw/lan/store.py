@@ -1,6 +1,7 @@
 """store.py — хранилище модуля gw.lan (ключи `st_gw_lan`).
 
-- `seen` — VPN-транзит по последнему такту (`Transit` записью JSON; нет — транзит выключен или такта не было);
+- `seen` — VPN-транзит по последнему такту (`Transit` записью JSON; нет — транзит выключен или такта не было;
+  непрочитанный счётчик — `null`);
 - `counters` — счётчики пакетов с роутера прошлого такта и когда они последний раз росли: `{"lan", "dns",
   "lan_at", "dns_at"}`; пишется только при изменении;
 - `lists_fails` — провалы своей задачи списков подряд и последняя причина: `{"n", "why", "detail"}`;
@@ -39,8 +40,9 @@ def _opt(v: object) -> str | None:
     return str(v) if isinstance(v, str) and v else None
 
 
-def _int(v: object) -> int:
-    return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else 0
+def _count(v: object) -> int | None:
+    """Счётчик записи; не записан (служба хоста на том такте его не отдала) — `None`, а не ноль."""
+    return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else None
 
 
 def transit_of(raw: Mapping[str, object]) -> Transit | None:
@@ -52,9 +54,9 @@ def transit_of(raw: Mapping[str, object]) -> Transit | None:
     return Transit(iface=None if iface is None else IfName(iface), addr=None if addr is None else Addr4(addr),
                    subnet=None if subnet is None else Net4(subnet),
                    resolver=None if resolver is None else Addr4(resolver),
-                   uplink=None if uplink is None else IfName(uplink), domains=_int(raw.get("domains")),
-                   nets=_int(raw.get("nets")), updated_at=None if upd is None else Moment(upd),
-                   lan_pkts=_int(raw.get("lan_pkts")), at=Moment(at))
+                   uplink=None if uplink is None else IfName(uplink), domains=_count(raw.get("domains")),
+                   nets=_count(raw.get("nets")), updated_at=None if upd is None else Moment(upd),
+                   lan_pkts=_count(raw.get("lan_pkts")), at=Moment(at))
 
 
 def transit_rec(t: Transit) -> Rec:

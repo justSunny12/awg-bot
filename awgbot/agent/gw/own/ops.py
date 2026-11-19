@@ -1,5 +1,5 @@
 """ops.py — исполнение договора gw.own: свои списки по последней сверке, перечень доменов со слов хоста, правка
-одним действием, шаг такта монитора."""
+одним действием, шаг такта монитора и шаг после него."""
 from __future__ import annotations
 
 from typing import Final
@@ -32,6 +32,9 @@ class OwnLists:
 
     def observe(self) -> tuple[Own, tuple[Check, ...]]:
         return tick.observe(self._ctx)
+
+    def tick(self) -> None:
+        tick.tick(self._ctx)
 
 
 __all__ = ["OwnLists"]

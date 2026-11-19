@@ -4,7 +4,9 @@
 
 Хвост итога (`tail`) — только когда он правда: синхронизация выключена или новых правок сверка не нашла — хвоста
 нет; сервер сказал, что других шлюзов нет, — тоже (сверка и отправка при этом идут: канон хранит сервер и раздаст
-его шлюзу, который подключат позже); иначе — уйдёт сейчас (`online`) или при связи (`offline`).
+его шлюзу, который подключат позже); иначе — уйдёт сейчас (`online`) или при связи (`offline`). Правка прошла, а
+построчный итог помощника не прочитан — `Edited.unread`: исходы годных доменов не выдумываются, но и молча не
+пропадают.
 """
 from __future__ import annotations
 
@@ -42,6 +44,7 @@ def edit(ctx: Ctx, cmd: Cmd, domains: Domains) -> Edited:
         if d and d not in go:
             go.append(d)
     got: dict[str, DomainOutcome] = {}
+    unread = False
     with ctx.lock:
         if go:
             try:
@@ -55,6 +58,8 @@ def edit(ctx: Ctx, cmd: Cmd, domains: Domains) -> Edited:
                 raise ApiError("failed", {"why": NOT_WRITTEN, "broken": broken, "detail": ran.text})
             if result is not None:
                 got = {str(i.domain): i.outcome for i in result.items}
+            else:
+                unread = True                     # правка прошла, итог по доменам не прочитан — не «изменений нет»
         changed = edits.reconcile(ctx)
     results = tuple(Result(domain=(d or str(raw))[:253], outcome=got.get(d, "not_domain") if d else "not_domain")
                     for raw, d in zip(domains, names) if not d or d in got)
@@ -70,7 +75,7 @@ def edit(ctx: Ctx, cmd: Cmd, domains: Domains) -> Edited:
     tail: Tail = ""
     if changed and standby is not False:          # сверка без VPN-транзита правок не находит
         tail = "online" if online else "offline"
-    return Edited(results=results, tail=tail)
+    return Edited(results=results, tail=tail, unread=unread)
 
 
 __all__ = ["edit"]

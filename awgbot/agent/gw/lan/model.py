@@ -13,16 +13,18 @@ Count = Annotated[int, Min(0)]
 @dataclass(frozen=True)
 class Transit:
     """VPN-транзит по последнему такту: интерфейс и адрес в локальной сети, подсеть, резолвер, аплинк, списки
-    (доменов, подсетей, когда обновлены — позднее из итога помощника и подтверждения сервера), пакеты с роутера."""
+    (доменов, подсетей, когда обновлены — позднее из итога помощника и подтверждения сервера), пакеты с роутера.
+    Счётчик, который служба хоста на такте не отдала (`domains`, `nets` — итог списков; `lan_pkts` — таблица
+    `awg_lan`), — `None`: «не прочитано», а не «списков нет» и не «роутер молчит»."""
     iface: IfName | None
     addr: Addr4 | None
     subnet: Net4 | None
     resolver: Addr4 | None
     uplink: IfName | None
-    domains: Count
-    nets: Count
+    domains: Count | None
+    nets: Count | None
     updated_at: Moment | None
-    lan_pkts: Count
+    lan_pkts: Count | None
     at: Moment
 
 

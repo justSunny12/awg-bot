@@ -11,7 +11,7 @@ import pytest
 from awgbot.agent.gw.host.model import Reasserted
 from awgbot.proto.errors import ApiError
 
-from ._make import TERMINAL, Scene, fw, gw_ssh_stand, nets
+from ._make import OLD_CHAINS, TERMINAL, Scene, fw, gw_ssh_stand, nets, walk
 
 
 def _why(e: pytest.ExceptionInfo[ApiError]) -> tuple[str, object]:
@@ -29,6 +29,7 @@ def test_enable_with_an_empty_list_goes_since_the_lan_is_always_open(tmp_path):
     """На шлюзе локальная сеть, сервер и подсети других шлюзов открыты всегда — пустой список не запирает вход,
     отказа «нет адресов» нет (в отличие от сервера)."""
     st, scene, _ = gw_ssh_stand(tmp_path, Scene(file={"ssh_port": 22, "ssh_filter": False}))
+    walk(st, scene)
     fw(st).enable()
     assert scene.file.get("ssh_filter") is True
     assert "ssh_filter" in scene.reasserted()
@@ -37,6 +38,7 @@ def test_enable_with_an_empty_list_goes_since_the_lan_is_always_open(tmp_path):
 def test_enable_writes_the_file_then_reasserts_the_filter(tmp_path):
     st, scene, _ = gw_ssh_stand(tmp_path, Scene(file={"ssh_port": 22, "ssh_filter": False,
                                                       "ssh_allow": ("192.0.2.10",)}))
+    walk(st, scene)
     fw(st).enable()
     assert scene.file.get("ssh_filter") is True
     order = [op for op in scene.ops() if op in ("fw.gw_local_put", "gw.host.reassert")]
@@ -45,7 +47,8 @@ def test_enable_writes_the_file_then_reasserts_the_filter(tmp_path):
 
 
 def test_enable_on_the_old_plumbing_is_refused_by_its_code(tmp_path):
-    st, _, _ = gw_ssh_stand(tmp_path, Scene(file={"ssh_port": 22, "ssh_allow": ("192.0.2.10",)}, current=False))
+    st, scene, _ = gw_ssh_stand(tmp_path, Scene(file={"ssh_port": 22, "ssh_allow": ("192.0.2.10",)}, current=False))
+    walk(st, scene, OLD_CHAINS)
     with pytest.raises(ApiError) as e:
         fw(st).enable()
     assert _why(e) == ("failed", "old_plumbing")
@@ -55,6 +58,7 @@ def test_a_reassert_out_of_time_keeps_the_file_and_says_on(tmp_path):
     scene = Scene(file={"ssh_port": 22, "ssh_filter": False, "ssh_allow": ("192.0.2.10",)})
     scene.reasserts = [Reasserted(state="timeout")]
     st, scene, _ = gw_ssh_stand(tmp_path, scene)
+    walk(st, scene)
     with pytest.raises(ApiError) as e:
         fw(st).enable()
     assert _why(e) == ("failed", "timeout") and e.value.data.get("on") is True
@@ -65,6 +69,7 @@ def test_a_real_refusal_of_the_reassert_puts_the_setting_back(tmp_path):
     scene = Scene(file={"ssh_port": 22, "ssh_filter": False, "ssh_allow": ("192.0.2.10",)})
     scene.reasserts = [Reasserted(state="failed", why="nft", detail="DUMMY")]
     st, scene, _ = gw_ssh_stand(tmp_path, scene)
+    walk(st, scene)
     with pytest.raises(ApiError):
         fw(st).enable()
     assert scene.file.get("ssh_filter") is not True, "обвязка фильтр не поставила, а файл говорит «включён»"
@@ -74,6 +79,7 @@ def test_enable_while_the_plumbing_is_applying_is_busy(tmp_path):
     scene = Scene(file={"ssh_port": 22, "ssh_filter": False, "ssh_allow": ("192.0.2.10",)})
     scene.reassert_refusal = ("busy", {"why": "applying"})
     st, scene, _ = gw_ssh_stand(tmp_path, scene)
+    walk(st, scene)
     with pytest.raises(ApiError) as e:
         fw(st).enable()
     assert _why(e) == ("busy", "applying")
@@ -92,6 +98,7 @@ def test_a_real_refusal_of_the_reassert_on_enable_is_the_host_form(tmp_path):
     scene = Scene(file={"ssh_port": 22, "ssh_filter": False, "ssh_allow": ("192.0.2.10",)})
     scene.reasserts = [Reasserted(state="failed", why="nft", detail="DUMMY")]
     st, scene, _ = gw_ssh_stand(tmp_path, scene)
+    walk(st, scene)
     with pytest.raises(ApiError) as e:
         fw(st).enable()
     assert e.value.name == "unavailable"

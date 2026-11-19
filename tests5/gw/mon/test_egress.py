@@ -234,3 +234,55 @@ def test_the_mail_port_moves_no_series(tmp_path):
         egress_port(st).ready()
     assert st.events.kinds() == [], "проба перед письмом подняла тревогу"
 
+
+
+# ── счётчики линка не прочитаны ──────────────────────────────────────────────
+
+def _unread_link(scene) -> None:
+    """Служба хоста не ответила: обход отдаёт рукопожатие «не узнать» и нули вместо счётчиков."""
+    scene.link_state = "unknown"
+    scene.saved = (scene.rx, scene.tx)
+    scene.rx = scene.tx = 0
+
+
+def _read_link(scene) -> None:
+    scene.link_state = "alive"
+    scene.rx, scene.tx = scene.saved
+
+
+def test_unread_link_counters_are_no_evidence_for_the_next_tick(tmp_path):
+    """Такт без счётчиков не кормит улики нулями: иначе следующий такт счёл бы рост от нуля до настоящих счётчиков
+    «выход доказан трафиком», и лежащий выход получил бы ложную норму."""
+    st, scene = mon_stand(tmp_path, settings={"app.gateway.egress_idle_multiplier": 0})
+    scene.rx = scene.tx = 10 * STEP
+    scene.net.ok = False
+    tick(st, scene)
+    assert _state(st).egress_ok is False
+    _unread_link(scene)
+    tick(st, scene)
+    _read_link(scene)
+    tick(st, scene)
+    got = _state(st)
+    assert got.egress_by != "traffic" and got.egress_ok is False, \
+        f"нули непрочитанного такта стали уликой: {got.egress_ok}, {got.egress_by}"
+
+
+def test_an_unread_tick_keeps_the_last_verdict_and_costs_no_probe(tmp_path):
+    st, scene = mon_stand(tmp_path)
+    scene.tx = 10 * STEP
+    tick(st, scene)
+    base = scene.net.rounds()
+    _unread_link(scene)
+    tick(st, scene)
+    got = _state(st)
+    assert scene.net.rounds() == base, "такт без счётчиков ушёл пробой"
+    assert (got.egress_ok, got.egress_by) == (True, "cache")
+
+
+def test_an_unread_first_tick_is_measured_by_a_probe(tmp_path):
+    st, scene = mon_stand(tmp_path)
+    _unread_link(scene)
+    scene.net.ok = False
+    tick(st, scene)
+    got = _state(st)
+    assert scene.net.rounds() == 1 and (got.egress_ok, got.egress_by) == (False, "probe")

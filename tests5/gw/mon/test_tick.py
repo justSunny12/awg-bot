@@ -1,9 +1,12 @@
-"""Такт монитора: порядок шагов модулей шлюза, одна транзакция, сбой соседа, чтения `state`/`hardware`, `refresh`.
+"""Такт монитора: порядок шагов модулей шлюза, транзакции (шаги соседей — свои, запись монитора — одна в конце), сбой
+соседа, чтения `state`/`hardware`, `refresh`.
 
 Цена ошибки: SSH-доступ, собранный до того, как он пошёл за портом, — проверка «sshd не на порту» висит красной до
-следующего такта; лечение обвязки внутри транзакции — запись базы держится, пока юнит перезапускается (минуты);
-документ и копия настроек до записи фактов такта — серверу уходит вчерашнее; полтакта в базе после сбоя — счётчики
-серий без событий, которые они решили; один молчащий сосед — у администратора пропадает вся панель здоровья.
+следующего такта; шаг, ждущий службу хоста внутри общей транзакции, держит замок записи базы минуты (перевыставление
+обвязки, задания помощников), и слова канала, действия бота, журнал транзакций обвязки получают «база занята»;
+документ и копия настроек до записи фактов такта — серверу уходит вчерашнее; сорвавшийся замер отменяет лечение,
+повтор документа и копию настроек; полтакта в базе после сбоя — счётчики серий без событий, которые они решили; один
+молчащий сосед — у администратора пропадает вся панель здоровья.
 """
 from __future__ import annotations
 
@@ -12,6 +15,7 @@ import pytest
 from awgbot.agent.gw.host.model import Healed, Stale
 from awgbot.agent.gw.mon.model import Health, Hardware, Note
 
+from ._db import neighbour_write, other_write, scratch
 from ._make import MODULE_TAG, PERIOD_MIN, STATIC_MIN, chk, codes, in_tx, mon_stand, refusal, tick, warm
 
 OBSERVES = ("gw.lan.observe", "gw.svc.observe", "gw.own.observe", "gw.reserve.observe")
@@ -58,24 +62,86 @@ def test_the_table_not_read_goes_to_ssh_as_none(tmp_path):
     assert scene.args_of("gw.sshaccess", "follow") == [{"table": None}]
 
 
-def test_facts_are_written_inside_the_tick_transaction_and_healing_runs_after_it(tmp_path):
+STEPS = (("gw.host", "probe"), ("gw.host", "observed"), ("gw.sshaccess", "follow"), ("gw.lan", "observe"),
+         ("gw.svc", "observe"), ("gw.own", "observe"), ("gw.reserve", "observe"), ("health", "hardware"),
+         ("gw.host", "heal"), ("gw.own", "tick"), ("gw.cfg", "tick"), ("gw.keep", "tick"))
+
+
+def test_no_step_of_the_tick_runs_inside_a_transaction(tmp_path):
+    """Шаги соседей пишут своими короткими транзакциями; монитор их общей транзакцией не оборачивает — и лечение,
+    свои списки, документ и копия настроек после замера тоже идут вне транзакции."""
     st, scene = mon_stand(tmp_path)
     where: dict[str, bool] = {}
-    for who, op in (("gw.host", "observed"), ("gw.host", "heal"), ("gw.cfg", "tick"), ("gw.keep", "tick")):
+    for who, op in STEPS:
         scene.listeners[(who, op)] = lambda _a, k=f"{who}.{op}": where.__setitem__(k, in_tx(st))
     tick(st, scene)
-    assert where == {"gw.host.observed": True, "gw.host.heal": False, "gw.cfg.tick": False, "gw.keep.tick": False}, \
-        f"внутри транзакции такта: {where}"
+    assert set(where) == {f"{w}.{o}" for w, o in STEPS}, f"такт обошёл не все шаги: {sorted(where)}"
+    assert [k for k, v in where.items() if v] == [], f"внутри транзакции: {[k for k, v in where.items() if v]}"
 
 
-def test_after_the_transaction_heal_then_document_then_backup_of_settings(tmp_path):
+@pytest.mark.parametrize("who, op", [("gw.sshaccess", "follow"), ("gw.lan", "observe"), ("gw.svc", "observe"),
+                                     ("gw.own", "observe"), ("gw.reserve", "observe"), ("health", "hardware"),
+                                     ("gw.host", "heal"), ("gw.own", "tick"), ("gw.cfg", "tick")])
+def test_another_thread_writes_while_a_step_waits_for_the_host(tmp_path, who, op):
+    """`gw.host.observed` уже записал факты такта; пока следующий шаг ждёт службу хоста (перевыставление обвязки до
+    90 с, задание полного списка до 150 с, разрешение имён), другой поток пишет в базу без отказа «база занята»."""
+    st, scene = mon_stand(tmp_path)
+    scratch(st)
+    scene.listeners[("gw.host", "observed")] = lambda _a: neighbour_write(st, "gw.host")
+    got: list[str] = []
+    scene.listeners[(who, op)] = lambda _a: got.append(other_write(st, "channel"))
+    tick(st, scene)
+    assert got == [""], f"запись другого потока, пока {who}.{op} ждёт службу хоста: {got}"
+
+
+def test_after_the_measure_heal_then_own_lists_then_document_then_backup_of_settings(tmp_path):
     st, scene = mon_stand(tmp_path)
     tick(st, scene)
     ops = scene.ops()
-    tail = [o for o in ops if o in ("gw.host.heal", "gw.cfg.tick", "gw.keep.tick")]
-    assert tail == ["gw.host.heal", "gw.cfg.tick", "gw.keep.tick"], f"хвост такта: {tail}"
+    tail = [o for o in ops if o in ("gw.host.heal", "gw.own.tick", "gw.cfg.tick", "gw.keep.tick")]
+    assert tail == ["gw.host.heal", "gw.own.tick", "gw.cfg.tick", "gw.keep.tick"], f"хвост такта: {tail}"
     heal = ops.index("gw.host.heal")
     assert heal > ops.index("gw.host.observed") and all(heal > ops.index(n) for n in OBSERVES)
+
+
+def test_own_lists_are_reconciled_after_the_monitor_has_written(tmp_path):
+    """Сверка своих списков (`gw.own.tick`) — после записи монитора: замер такта уже в базе, пока она ждёт помощника."""
+    st, scene = mon_stand(tmp_path)
+    seen: list[object] = []
+    scene.listeners[("gw.own", "tick")] = lambda _a: seen.append(st.api.state())
+    tick(st, scene)
+    assert len(seen) == 1 and seen[0].at == scene.clock.moment(), "к сверке своих списков замер такта не записан"
+
+
+@pytest.mark.parametrize("fail", ["observed", "egress"])
+def test_a_failed_measure_does_not_cancel_the_steps_after_it(tmp_path, fail):
+    """Замер сорвался (база занята дольше срока, сбой соседа вне его отказов) — лечение по обходу, свои списки,
+    документ и копия настроек всё равно идут; срыв уходит планировщику после них."""
+    import sqlite3
+    st, scene = mon_stand(tmp_path)
+    boom = sqlite3.OperationalError("database is locked")
+    if fail == "observed":
+        scene.gwhost.reset("observed").raises("observed", boom)
+    else:
+        scene.channel.reset("traffic").raises("traffic", boom)
+    before = st.kernel.commits
+    with pytest.raises(sqlite3.OperationalError):
+        tick(st, scene)
+    tail = [o for o in scene.ops() if o in ("gw.host.heal", "gw.own.tick", "gw.cfg.tick", "gw.keep.tick")]
+    assert tail == ["gw.host.heal", "gw.own.tick", "gw.cfg.tick", "gw.keep.tick"], f"после срыва замера: {tail}"
+    assert scene.args_of("gw.host", "heal") == [{"stale": scene.stale}]
+    assert st.kernel.commits == before, "сорвавшийся замер записал полтакта"
+
+
+def test_without_a_walk_there_is_no_healing_but_the_other_steps_go(tmp_path):
+    st, scene = mon_stand(tmp_path)
+    scene.gwhost.reset("probe").raises("probe", RuntimeError("DUMMY probe failed"))
+    with pytest.raises(RuntimeError):
+        tick(st, scene)
+    ops = scene.ops()
+    assert "gw.host.heal" not in ops, "обхода не было — а лечить пошли"
+    assert [o for o in ops if o in ("gw.own.tick", "gw.cfg.tick", "gw.keep.tick")] == \
+        ["gw.own.tick", "gw.cfg.tick", "gw.keep.tick"]
 
 
 def test_heal_gets_what_the_probe_saw_diverged(tmp_path):
@@ -97,15 +163,16 @@ def test_the_alarm_of_the_tick_is_already_committed_when_healing_starts(tmp_path
     assert seen == [["evt_gateway_plumbing_broken"]], f"к началу лечения выпущено: {seen}"
 
 
-def test_the_whole_tick_is_one_commit(tmp_path):
+def test_the_monitor_writes_its_measure_with_one_commit(tmp_path):
+    """Запись самого монитора — проверки, железо, серии и их события — одна транзакция (соседи стенда не пишут)."""
     st, scene = mon_stand(tmp_path)
     warm(st, scene)
     before = st.kernel.commits
     tick(st, scene)
-    assert st.kernel.commits - before == 1, "такт монитора — не одна транзакция"
+    assert st.kernel.commits - before == 1, "запись монитора — не одна транзакция"
 
 
-# ── одна транзакция: сбой посреди ────────────────────────────────────────────
+# ── запись монитора: сбой посреди ────────────────────────────────────────────
 
 def test_a_failure_inside_the_tick_writes_nothing_and_the_next_tick_goes(tmp_path):
     """Серия длиной три: сбойный такт не засчитан — тревога приходит на третьем удачном плохом такте."""
@@ -371,3 +438,15 @@ def test_the_settings_of_the_monitor_reach_the_backup_on_the_server_at_once(tmp_
         react()
         assert scene.ops() == ["gw.keep.tick"], f"{key}: {scene.ops()}"
 
+
+
+def test_refresh_forgets_the_static_of_ssh_access_too(tmp_path):
+    """Как в 4.2.0: «Статус» сбрасывает и память SSH-доступа — владельца конфига sshd и правила OMV."""
+    st, scene = mon_stand(tmp_path)
+    tick(st, scene)
+    assert "gw.sshaccess.forget_static" not in scene.ops(), "такт сбрасывает память SSH-доступа"
+    scene.clear()
+    st.api.refresh()
+    ops = scene.ops()
+    assert "gw.sshaccess.forget_static" in ops, "«Статус» не сбросил память SSH-доступа"
+    assert ops.index("gw.sshaccess.forget_static") < ops.index("gw.sshaccess.follow")

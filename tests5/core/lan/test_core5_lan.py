@@ -91,6 +91,17 @@ def test_lists_state_of_an_unreadable_summary_is_failed_read(helpers, core_as):
     outcome.assert_refusal(core_as("agent").refused("lan.lists_state"), "failed", "read")
 
 
+def test_lists_state_says_whether_the_lists_helper_is_on_disk_at_every_read(core_system, core_gateway, core_as):
+    """Помощника списков нет — фиды применить нечем, ни свои, ни из канала: признак — каждым чтением по диску, а не
+    по памяти о провале последнего задания (помощник вернули — признак вернулся сразу)."""
+    agent = core_as("agent")
+    assert agent.call("lan.lists_state").lists_helper is False
+    mk.install(core_system, mk.LISTS)
+    assert agent.call("lan.lists_state").lists_helper is True
+    (core_system.path(f"{mk.SBIN}/{mk.LISTS}")).unlink()
+    assert agent.call("lan.lists_state").lists_helper is False
+
+
 def test_lists_refresh_is_a_job_whose_outcome_is_done(helpers, core_as):
     mk.answer(helpers, mk.LISTS)
     agent = core_as("agent")

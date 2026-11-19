@@ -5,7 +5,9 @@
 ещё раз и ответа нет: следующий канон придёт с ними. Первая синхронизация или откат сервера (другое поколение,
 номер меньше) — весь свой список правками `init`, один раз; список пуст — отправлять нечего, канон применяется
 сразу (иначе шлюз после переустановки сервера не применил бы его никогда). Помощник старого образца (полного списка
-не умеет) — обвязка перевыставляется, канон откладывается до такта. База — то, что помощник действительно записал.
+не умеет) — обвязка перевыставляется, канон откладывается до такта. Юнит обвязки или помощник не прочитаны — отказ
+`host` без записи и без перевыставления (не узнать — не «выключено» и не «старого образца»), повтор по сроку. База —
+то, что помощник действительно записал.
 """
 from __future__ import annotations
 
@@ -34,10 +36,12 @@ _WIRE: dict[Why, OwnWhy] = {"off": "off", "no_files": "host", "write": "write", 
 @dataclass(frozen=True)
 class Failure:
     """Почему канон не применён: код (`no_files` — файлов своих списков нет: обвязка VPN-транзита ещё не встала),
-    поломка на шлюзе, текст системы."""
+    поломка на шлюзе, текст системы; `unread` — служба хоста не ответила на чтение (юнит обвязки, помощник): на
+    шлюзе ничего не тронуто и не записано, серверу — `host`, повтор — по сроку."""
     why: Why
     broken: Broken = ""
     detail: str = ""
+    unread: bool = False
 
 
 @dataclass(frozen=True)
@@ -113,18 +117,29 @@ def _store(ctx: Ctx, digest: str, base: Rec | None, failure: Failure | None) -> 
 
 def _retry_note(ctx: Ctx, failure: Failure | None) -> None:
     """Повтор после поломки — только для поломки на шлюзе: запись входного файла помощнику (её чинят руками, и после
-    починки то же присланное применится) и файлов своих списков ещё нет (`no_helper`: снимается тем, что файлы
-    легли, — просить тогда сразу). Отказ по содержимому или из-за обвязки повтором не лечится. Сроки просьб держит
-    канал (`gw.channel.retry_due`)."""
+    починки то же присланное применится), файлов своих списков ещё нет (`no_helper`: снимается тем, что файлы
+    легли, — просить тогда сразу) и служба хоста не ответила на чтение (сервер второй раз за сессию то же не
+    пришлёт — просить по сроку поломки ввода-вывода `io`, не раньше `RETRY_AFTER_S` канала). Отказ по содержимому
+    или из-за обвязки повтором не лечится. Сроки просьб держит канал (`gw.channel.retry_due`)."""
     broken: Broken = ""
     if failure is not None and failure.why == "write":
         broken = failure.broken
     elif failure is not None and failure.why == "no_files":
         broken = "no_helper"
+    elif failure is not None and failure.unread:
+        broken = "io"
     try:
         ctx.channel.retry_note("own", broken)
     except ApiError as e:
         log.warning("свои списки: отметка повтора доставки не записана: %s", e)
+
+
+def _unread(ctx: Ctx, digest: str) -> Outcome:
+    """Служба хоста не ответила на чтение, без которого канон не применить: «не узнать» — не «выключено» и не
+    «старого образца». На шлюзе ничего не пишется и обвязка не перевыставляется; серверу — `host`; повтор по сроку."""
+    failure = Failure("host", unread=True)
+    _retry_note(ctx, failure)
+    return Outcome(hash=digest, ok=False, failure=failure)
 
 
 def apply(ctx: Ctx, body: Body) -> Outcome:
@@ -137,7 +152,10 @@ def apply(ctx: Ctx, body: Body) -> Outcome:
     with ctx.lock:
         with ctx.store.tx():
             _rejected_in(ctx, body.get("rej"))
-        if not edits.lan_on(ctx):
+        on = edits.lan_on(ctx)
+        if on is None:
+            return _unread(ctx, digest)
+        if not on:
             return _store(ctx, digest, None, Failure("off"))
         files = edits.local(ctx)
         if files is None:
@@ -153,7 +171,10 @@ def apply(ctx: Ctx, body: Body) -> Outcome:
             return Outcome(hash=digest, ok=False, skipped="init")
         if any(p.get("run") != up_run or _int(e[0]) > up_n for e in events):
             return Outcome(hash=digest, ok=False, skipped="pending")
-        if _own_sync(ctx) is not True:
+        helper = _own_sync(ctx)
+        if helper is None:
+            return _unread(ctx, digest)
+        if not helper:
             failure = _defer(ctx, body)
             if failure is not None:
                 return _store(ctx, digest, None, failure)
@@ -208,7 +229,10 @@ def retry_deferred(ctx: Ctx) -> Outcome | None:
         with ctx.store.tx():
             ctx.store.put(DEFERRED, None)
         return None
-    if _own_sync(ctx) is not True:
+    helper = _own_sync(ctx)
+    if helper is None:
+        return None                                # не узнать — не «старого образца»: без перевыставления
+    if not helper:
         try:
             ctx.gwhost.reassert("own_lists", True)
         except (HostRefused, ApiError) as e:

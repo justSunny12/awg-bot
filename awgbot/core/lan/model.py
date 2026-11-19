@@ -84,6 +84,7 @@ class ListsState:
     own_vpn: Annotated[int, Min(0)]                # записей в своих списках (по файлам резолвера)
     own_ru: Annotated[int, Min(0)]
     own_sync: bool                                 # помощник своих списков умеет полный список
+    lists_helper: bool                             # помощник списков VPN-транзита есть на диске (нет — обновлять нечем)
 
 
 Services = Annotated[tuple[SmbService, ...], Max(MAX_PEER)]

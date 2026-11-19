@@ -12,13 +12,14 @@ from awgbot.agent.gw.sshaccess.model import Saved
 from awgbot.proto.errors import ApiError
 from tests5.kit import refused
 
-from ._make import ADMIN, LAN4, LAN6, LOCAL6, PEER_NET, SERVER, Scene, gw_ssh_stand, nets
+from ._make import ADMIN, LAN4, LAN6, LOCAL6, PEER_NET, SERVER, Scene, gw_ssh_stand, nets, walk
 
 
 def test_always_names_everyone_who_passes_by_the_filter(tmp_path):
     scene = Scene(file={"ssh_port": 22, "admin_ips_extra": ("10.8.0.50",)}, owner="omv")
     scene.omv_rules = 3
-    st, _, _ = gw_ssh_stand(tmp_path, scene)
+    st, scene, _ = gw_ssh_stand(tmp_path, scene)
+    walk(st, scene)
     got = st.api.always()
     assert got.admin_ips == (ADMIN,)
     assert nets(got.admin_extra) == nets(["10.8.0.50"])
@@ -34,6 +35,7 @@ def test_omv_rules_are_counted_only_when_omv_owns_the_config(tmp_path):
     scene = Scene(file={"ssh_port": 22}, owner="")
     scene.omv_rules = 3
     st, scene, _ = gw_ssh_stand(tmp_path, scene)
+    walk(st, scene)
     assert st.api.always().omv_rules == 0
     assert "host.omv_firewall_rules" not in scene.ops()
 
@@ -50,6 +52,7 @@ def test_always_takes_the_lan_from_the_plumbing_of_the_last_tick(tmp_path):
     маршрутов у модуля нет."""
     scene = Scene(file={"ssh_port": 22}, lan4=("192.168.51.0/24",), lan6=("2001:db8:51::/64",))
     st, scene, _ = gw_ssh_stand(tmp_path, scene)
+    walk(st, scene)
     got = st.api.always()
     assert nets(got.lan) == nets(["192.168.51.0/24"])
     assert nets(got.lan6) == nets(["2001:db8:51::/64", *LOCAL6])
@@ -67,7 +70,8 @@ def test_always_refuses_when_the_lan_was_not_learnt(tmp_path):
 def test_always_without_a_default_route_shows_only_the_local_ipv6_ranges(tmp_path):
     """Маршрута по умолчанию нет — подсетей IPv4 нет (`()`), сегмента IPv6 нет: открыты только локальные диапазоны
     IPv6 (`fe80::/10`, `fc00::/7`)."""
-    st, _, _ = gw_ssh_stand(tmp_path, Scene(file={"ssh_port": 22}, lan4=(), lan6=None))
+    st, scene, _ = gw_ssh_stand(tmp_path, Scene(file={"ssh_port": 22}, lan4=(), lan6=None))
+    walk(st, scene)
     got = st.api.always()
     assert got.lan == () and nets(got.lan6) == nets(list(LOCAL6)), got
 

@@ -1,7 +1,8 @@
 """Как тесты поднимают модуль `gw.own` — все догадки о том, чего договор не называет, в одном месте.
 
 Что взято из договора (`gw.md` §6, `gw/own/{api,model}.py`, `wire/gwchan/ownlists.py`):
-- четыре операции (`state`, `items`, `edit`, `observe`); долгая задача `gw.own.fill`; событий нет;
+- пять операций (`state`, `items`, `edit`, `observe` — шаг такта монитора, `tick` — шаг после него: сверка файлов,
+  отправка, отложенный канон, просьба повтора); долгая задача `gw.own.fill`; событий нет;
 - часть канала (`gw.channel.Part`): исходящее `own_ev` (`run` — запуск шлюза, `ev` — `[номер, домен, vpn|ru|del,
   init?]`), входящее `own_set` (канон применяется, только когда все свои правки в нём учтены — `upto`), ответ
   `own_ack` (причина — `reasons.OwnWhy`), поле `hello.own_hash` (отпечаток `ownlists.digest`);
@@ -79,12 +80,15 @@ class Scene:
         self.vpn: set[str] = set(vpn)
         self.ru: set[str] = set(ru)
         self.files = True                       # ложь — файлов своих списков нет: отпечаток отсутствующих, список пуст
+        self.own_sync = True                    # ложь — помощник старого образца: полного списка не умеет
         self.absent: set[str] = set()           # каких из двух файлов нет («vpn», «ru»): помощник видит остальные
         self.ends: dict[str, tuple[str, str | None]] = {}   # вид задания → (end, why)
         self.last: DomainEdit | None = None
         self.started: dict[str, str] = {}       # номер задания → вид
         self.fail: dict[str, HostRefused] = {}
         self.journal: list[tuple[str, dict[str, Any]]] = []
+        self.in_tx: Callable[[], bool] | None = None        # «идёт ли транзакция базы» — тест ставит над стендом
+        self.under_tx: list[str] = []                       # вызовы службы хоста и обвязки внутри транзакции
         h = self.host
         for op, fn in {
             "lan.domain_edit": self._edit,
@@ -97,18 +101,18 @@ class Scene:
             "lan.domain_print": self._print,
             "lan.lists_state": lambda: ListsState(updated_at=None, domains=0, nets=0, ok=True, source=None,
                                                   own_vpn=len(self.vpn) if self.files else 0,
-                                                  own_ru=len(self.ru) if self.files else 0, own_sync=True),
+                                                  own_ru=len(self.ru) if self.files else 0, own_sync=self.own_sync,
+                                                  lists_helper=True),
         }.items():
             h.answer_with(op, self._logged(op, fn))
         self.gw_host = fake(gw_host_api.Api)
         g = self.gw_host
-        g.answer_with("env", lambda: Env(client_subnet="10.8.0.0/24", link_if="awg-gw", admin_ips=(),     # type: ignore[arg-type]
-                                         lan_mode=self.lan_mode, lan_subnets=("192.168.50.0/24",),        # type: ignore[arg-type]
-                                         peer_lan_nets=(), resolver="10.8.0.1", channel_port=8787))      # type: ignore[arg-type]
+        g.answer_with("env", self.env)
         g.answer_with("plumbing", lambda: Plumbing(unit="active", enabled=True, mark="confirmed",       # type: ignore[arg-type]
                                                    lan_addr="192.168.50.2", router="192.168.50.1",    # type: ignore[arg-type]
                                                    current=True, installed=True))
-        g.answer_with("reassert", lambda why, throttled=False: Reasserted(state="done"))
+        g.answer_with("reassert", self._logged("gw.host.reassert",
+                                               lambda why, throttled=False: Reasserted(state="done")))
         self.channel = fake(channel_api.Api)
         c = self.channel
         c.answer_with("state", lambda: State(online=self.online, since=None, joining=False, need=None,
@@ -121,9 +125,17 @@ class Scene:
         c.answer_with("retry_due", lambda delivery: False)
 
     # ── обстановка ───────────────────────────────────────────────────────────
+    def env(self) -> Env:
+        """Строки юнита обвязки (`gw.host.env`) — по обстановке."""
+        return Env(client_subnet="10.8.0.0/24", link_if="awg-gw", admin_ips=(),     # type: ignore[arg-type]
+                   lan_mode=self.lan_mode, lan_subnets=("192.168.50.0/24",),        # type: ignore[arg-type]
+                   peer_lan_nets=(), resolver="10.8.0.1", channel_port=8787)      # type: ignore[arg-type]
+
     def _logged(self, op: str, fn: Callable[..., Any]) -> Callable[..., Any]:
         def run(**args: Any) -> Any:
             self.journal.append((op, dict(args)))
+            if self.in_tx is not None and self.in_tx():
+                self.under_tx.append(op)
             err = self.fail.get(op)
             if err is not None:
                 raise err
@@ -248,6 +260,11 @@ def own_stand(tmp_path: str | Path, scene: Scene | None = None, *,
     return st, scene, own_serves.Part(st.api)
 
 
+def watch_tx(st: Stand, scene: Scene) -> None:
+    """Отмечать вызовы службы хоста и перевыставления обвязки, сделанные внутри транзакции базы потока."""
+    scene.in_tx = lambda: getattr(st.kernel._txl, "depth", 0) > 0                   # noqa: SLF001
+
+
 def handler(part: Any, kind: str) -> Callable[[Mapping[str, Any]], None]:
     words = part.words()
     assert kind in words, f"часть gw.own не разбирает слово {kind!r} (разбирает {sorted(words)})"
@@ -268,4 +285,4 @@ def synced(st: Stand, scene: Scene, part: Any, items: Mapping[str, str], ver: in
 
 
 __all__ = ["ABSENT_PRINT", "EMPTY_PRINT", "GEN", "JOB_EDIT", "Scene", "handler", "own_set", "own_stand", "print_of", "refusal",
-           "server_now", "synced"]
+           "server_now", "synced", "watch_tx"]

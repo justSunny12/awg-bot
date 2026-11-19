@@ -1,21 +1,25 @@
 """jobs.py — такты модуля gw.mon: такт монитора (`gw.mon.tick`) и снимок серверу (`gw.mon.push`).
 
-Такт монитора — верх области: одной транзакцией замер всех модулей шлюза и серии тревог (`collect.take`); после
-неё — самолечение обвязки по тому, что такт увидел разошедшимся (`gw.host.heal`), затем шаги нижних, которым
-нужен свежий замер: документ (`gw.cfg.tick`) и копия настроек (`gw.keep.tick`) — в этом порядке (верхний зовёт
-нижних). Политика «Telegram → аплинк», пропавшая и перевыставленная, — одно событие на факт (обычно её снимает
-перезапуск systemd-networkd), а не серия. Такт ходит в сеть (проба выхода наружу) — со сдвигом: строго
-периодический запрос выглядит маячком.
+Такт монитора — верх области: замер всех модулей шлюза и серии тревог (`collect.take`: шаги соседей своими
+короткими транзакциями, запись монитора — одной в конце); после него — самолечение обвязки по тому, что такт увидел
+разошедшимся (`gw.host.heal`), затем шаги нижних, которым нужен свежий замер и которые ждут службу хоста дольше
+мгновения: свои списки (`gw.own.tick` — сверка файлов, отправка правок, отложенный канон, просьба повтора), документ
+(`gw.cfg.tick`) и копия настроек (`gw.keep.tick`) — в этом порядке (верхний зовёт нижних). Шаги после такта идут
+при любом исходе замера: сорвавшийся замер (база занята, сбой соседа) не отменяет ни повтор документа, ни копию
+настроек, ни свои списки; обхода не было — лечить нечего, `heal` не зовётся. Политика «Telegram → аплинк»,
+пропавшая и перевыставленная, — одно событие на факт (обычно её снимает перезапуск systemd-networkd), а не серия.
+Такт ходит в сеть (проба выхода наружу) — со сдвигом: строго периодический запрос выглядит маячком.
 
 Снимок серверу будят коммиты нижних (открытие сессии канала и просьба сервера о снимке — коммит `gw.channel`;
 выученный адрес сервера — `gw.reserve`; ответ на вопрос, правка списков, показ ждущих событий — коммиты их модулей;
-транзакция такта монитора — коммиты всех модулей, писавших в ней) и «🚑 Восстановить» (своим `Timer.wake`).
+такт монитора — коммиты модулей, писавших в нём) и «🚑 Восстановить» (своим `Timer.wake`).
 """
 from __future__ import annotations
 
 import logging
 from typing import Final
 
+from awgbot.agent.gw.host.model import Stale
 from awgbot.agent.gw.mon import collect, snapshot
 from awgbot.agent.gw.mon.ctx import Ctx
 from awgbot.agent.gw.mon.model import MONITOR_MINUTES
@@ -34,17 +38,20 @@ PUSH_WAKE: Final = ("gw.host", "gw.sshaccess", "gw.lan", "gw.own", "gw.svc", "gw
                     "gw.upd", "gw.channel", "gw.ask", "notify.eventq", "identity", "channels.telegram")
 
 
-def after(ctx: Ctx, taken: collect.Taken) -> None:
-    """Шаги после транзакции такта: каждый сам по себе — отказ одного не отменяет следующих."""
+def after(ctx: Ctx, stale: Stale | None) -> None:
+    """Шаги после замера такта: каждый сам по себе — отказ одного не отменяет следующих; `stale` — что разошлось по
+    обходу (`None` — обхода не было: лечения нет)."""
     near = ctx.near
-    try:
-        healed = near.gwhost.heal(taken.stale)
-    except (HostRefused, ApiError) as e:
-        log.warning("шлюз: самолечение обвязки не прошло: %s", e)
-    else:
-        if healed.policy:
-            ctx.events.emit(evt_gateway_tg_route_healed, "", {"rules": list(healed.policy)})
-    for name, step in (("документ", near.cfg.tick), ("копия настроек", near.keep.tick)):
+    if stale is not None:
+        try:
+            healed = near.gwhost.heal(stale)
+        except (HostRefused, ApiError) as e:
+            log.warning("шлюз: самолечение обвязки не прошло: %s", e)
+        else:
+            if healed.policy:
+                ctx.events.emit(evt_gateway_tg_route_healed, "", {"rules": list(healed.policy)})
+    for name, step in (("свои списки", near.own.tick), ("документ", near.cfg.tick),
+                       ("копия настроек", near.keep.tick)):
         try:
             step()
         except (HostRefused, ApiError) as e:
@@ -62,7 +69,11 @@ def keep_tick(ctx: Ctx) -> None:
 
 def jobs(ctx: Ctx) -> tuple[Job, Job]:
     def tick() -> Moment | None:
-        after(ctx, collect.take(ctx, alerts=True))
+        walk = collect.Walk()
+        try:
+            collect.take(ctx, alerts=True, walk=walk)
+        finally:
+            after(ctx, walk.stale)                   # и при сорвавшемся замере: срыв уйдёт планировщику после них
         return None
 
     def push() -> Moment | None:

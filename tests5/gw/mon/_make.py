@@ -9,8 +9,8 @@
 - соседи — по их `api.py`: `gw.host` (`probe`, `observed`, `heal`, `reassert`, `link`, `uplink`, `env`, `plumbing` —
   в нём и штамп контракта линка `contract`; секретный `link_conf` сцена отдаёт с другим штампом — чтобы чтение было
   видно),
-  `gw.channel` (`snapshot_put`, `state`, `server`, `traffic`), `gw.sshaccess.follow(table)`, `gw.lan.observe(probe)`,
-  `gw.own.observe()`, `gw.svc.observe()` / `scan()`, `gw.reserve.observe()` / `snapshot()`, `gw.cfg.tick()` /
+  `gw.channel` (`snapshot_put`, `state`, `server`, `traffic`), `gw.sshaccess.follow(table)` / `forget_static()`,
+  `gw.lan.observe(probe)`, `gw.own.observe()` / `tick()`, `gw.svc.observe()` / `scan()`, `gw.reserve.observe()` / `snapshot()`, `gw.cfg.tick()` /
   `prints()`, `gw.keep.tick()`, `health` (`hardware`, `awg_module`, `alert_streak`, `boot`), `updates.installed()`,
   `identity.admin()`, `notify.eventq.waiting_count()`, `channels.telegram.adapter()`; сторона хоста —
   `host.awg_gen` (`module_built` — тег модуля);
@@ -41,8 +41,10 @@
 - перезапуск процесса — новая сборка над той же базой, теми же часами и соседями (`restart`);
 - действие после доставки получает строку очереди (`kernel.events.Row`) доставленного события: имя, вариант и поля
   — как у выпуска;
-- «такт идёт внутри транзакции» видно по глубине транзакции ядра потока (`in_tx`); «такт — одна транзакция» — по
-  счётчику коммитов ядра (`Kernel.commits`).
+- «шаг идёт внутри транзакции» видно по глубине транзакции ядра потока (`in_tx`); «запись монитора — одна
+  транзакция» — по счётчику коммитов ядра (`Kernel.commits`: подставные соседи сами не коммитят); «другой поток
+  пишет в базу, пока шаг ждёт службу хоста» — второе соединение без ожидания замка (`_db.other_write`), позванное
+  из ответа подставного соседа.
 """
 from __future__ import annotations
 
@@ -314,6 +316,7 @@ class Scene:
         self._on("gw.channel", c, "traffic", lambda: Traffic(rx=self.ch_rx, tx=self.ch_tx))   # type: ignore[arg-type]
         s = self.sshaccess = fake(gwssh_api.Api)
         self._on("gw.sshaccess", s, "follow", lambda table: (None, self.ssh_checks))
+        self._on("gw.sshaccess", s, "forget_static", lambda: None)
         ln = self.lan = fake(lan_api.Api)
         self._on("gw.lan", ln, "observe", lambda probe: (None, self.lan_checks))
         self._on("gw.lan", ln, "state", lambda: None)
@@ -321,6 +324,7 @@ class Scene:
         own = Own(vpn=0, ru=0, active=False, sync="off", pending=0, broken="", detail="", rejected=())
         self._on("gw.own", o, "observe", lambda: (own, self.own_checks))
         self._on("gw.own", o, "state", lambda: own)
+        self._on("gw.own", o, "tick", lambda: None)
         v = self.svc = fake(svc_api.Api)
         self._on("gw.svc", v, "observe", lambda: (None, self.svc_checks))
         self._on("gw.svc", v, "scan", lambda: True)

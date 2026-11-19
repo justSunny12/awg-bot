@@ -7,15 +7,19 @@
 
 Серии тревог берут только непрошедшие (`ok is False`): «не проверено» — не отказ. Обвязка — без мягких групп
 (своя серия либо без серии) и без выхода наружу: у него своя серия, иначе одна беда приходила бы двумя
-сообщениями (у шлюза без бота — двумя письмами).
+сообщениями (у шлюза без бота — двумя письмами). Но и не норма: если по группе этого такта ничего не узнано (все
+её проверки — «не проверено», служба хоста молчит), замера нет — серия стоит (`measured`), а не идёт к отбою.
+Статика из кэша процесса (модуль AWG в ядрах, `STATIC_CODES`) замером этого такта не считается: она узнана
+когда-то раньше. Пустая группа (VPN-транзит выключен) — норма, как прежде.
 """
 from __future__ import annotations
 
-from typing import Final, Iterable
+from typing import Final, Iterable, Sequence
 
 from awgbot.agent.gw.mon.model import QUIET_UNKNOWN, SOFT_GROUPS, Check
 
 ALERT_CHECKS: Final = 3                          # проверок в тревоге серии — не больше
+STATIC_CODES: Final[frozenset[str]] = frozenset({"module"})   # из кэша статики — не замер этого такта
 
 
 def problem(c: Check) -> bool:
@@ -32,12 +36,31 @@ def problems(checks: Iterable[Check]) -> int:
     return sum(1 for c in checks if problem(c))
 
 
+def plumbing_group(checks: Iterable[Check]) -> list[Check]:
+    return [c for c in checks if c.group not in SOFT_GROUPS and c.code != "egress"]
+
+
+def lan_group(checks: Iterable[Check]) -> list[Check]:
+    return [c for c in checks if c.group == "lan"]
+
+
 def plumbing_broken(checks: Iterable[Check]) -> list[Check]:
-    return [c for c in checks if c.ok is False and c.group not in SOFT_GROUPS and c.code != "egress"]
+    return [c for c in plumbing_group(checks) if c.ok is False]
 
 
 def lan_broken(checks: Iterable[Check]) -> list[Check]:
-    return [c for c in checks if c.ok is False and c.group == "lan"]
+    return [c for c in lan_group(checks) if c.ok is False]
+
+
+def measured(group: Sequence[Check]) -> bool | None:
+    """Замер группы для серии: есть непрошедшая — плохо; группа непуста, а ни одна проверка этого такта не узнана —
+    `None` (замера нет, серия стоит); иначе — норма."""
+    if any(c.ok is False for c in group):
+        return True
+    live = [c for c in group if c.code not in STATIC_CODES]
+    if live and all(c.ok is None for c in live):
+        return None
+    return False
 
 
 def check_field(c: Check) -> dict[str, object]:
@@ -52,4 +75,5 @@ def check_field(c: Check) -> dict[str, object]:
     return out
 
 
-__all__ = ["ALERT_CHECKS", "check_field", "lan_broken", "plumbing_broken", "problem", "problems"]
+__all__ = ["ALERT_CHECKS", "STATIC_CODES", "check_field", "lan_broken", "lan_group", "measured", "plumbing_broken",
+           "plumbing_group", "problem", "problems"]

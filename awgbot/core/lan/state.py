@@ -2,7 +2,8 @@
 
 Итог последнего прогона помощник списков пишет строками `ключ=значение` (`updated_at`,
 `domains`, `nets`, `rc`, `source`) временным файлом и переименованием — недописанный итог
-читался бы как «списков нет». Свои списки — файлы резолвера в `dnsmasq.d`, запись — строка
+читался бы как «списков нет». Есть ли сам помощник списков на диске — каждым чтением: его снимает
+обвязка прежнего образца или руки, и тогда фиды применить нечем, ни свои, ни из канала. Свои списки — файлы резолвера в `dnsmasq.d`, запись — строка
 `nftset=`. Полный список (`sync`) помощник умеет, если в его шапке есть метка.
 """
 from __future__ import annotations
@@ -11,7 +12,7 @@ import hashlib
 import re
 from typing import Final
 
-from awgbot.core.lan._res import DNSMASQ_D, LAN_DOMAIN, LISTS_STATUS, OWN_FILES, SYNC_MARK
+from awgbot.core.lan._res import DNSMASQ_D, LAN_DOMAIN, LAN_LISTS, LISTS_STATUS, OWN_FILES, SYNC_MARK
 from awgbot.core.lan.model import DOMAINS, ListsState, OwnFiles, OwnLists, OwnPrint
 from awgbot.core.os.host import Host, read_failed
 from awgbot.proto.errors import ApiError
@@ -44,7 +45,8 @@ class LanState:
                           domains=_int(got.get("domains")), nets=_int(got.get("nets")),
                           ok=text is not None and got.get("rc") == "0",
                           source="channel" if source == "channel" else "net" if source == "net" else None,
-                          own_vpn=vpn, own_ru=ru, own_sync=self._sync())
+                          own_vpn=vpn, own_ru=ru, own_sync=self._sync(),
+                          lists_helper=self._host.exists(LAN_LISTS))
 
     def own_counts(self) -> tuple[int, int]:
         """Записей в своих списках «в туннель» и «напрямую» — по файлам резолвера."""

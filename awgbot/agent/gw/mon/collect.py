@@ -1,14 +1,25 @@
 """collect.py — замер шлюза: обход обвязки и шаги модулей области, железо, выход наружу, сводные проверки.
 
-Такт (`tick`) и «обновить сейчас» (`refresh`) — одной транзакцией базы: обход обвязки (`gw.host.probe`) и факты
-такта (`gw.host.observed`) → SSH-доступ следует за портом (`gw.sshaccess.follow` по таблице того же обхода — второго
-чтения нет; до сбора проверок, чтобы замер не называл «не прошло» то, что ещё не пробовали) → VPN-транзит
-(`gw.lan.observe`) → сервисы (`gw.svc.observe`) → свои списки (`gw.own.observe`) → резерв (`gw.reserve.observe`) →
-железо и выход наружу → сохранить → серии тревог (только такт). Было три коммита за такт — на флеш шлюза это три
-fsync каждые три минуты; стал один.
+Такт (`tick`) и «обновить сейчас» (`refresh`) идут подряд, под замком замера процесса, но без общей транзакции базы:
+обход обвязки (`gw.host.probe`) и факты такта (`gw.host.observed`) → SSH-доступ следует за портом
+(`gw.sshaccess.follow` по таблице того же обхода — второго чтения нет; до сбора проверок, чтобы замер не называл «не
+прошло» то, что ещё не пробовали) → VPN-транзит (`gw.lan.observe`) → сервисы (`gw.svc.observe`) → свои списки
+(`gw.own.observe`) → резерв (`gw.reserve.observe`) → железо и выход наружу → запись монитора. Каждый сосед пишет свои
+факты своей короткой транзакцией, и следующий шаг видит их уже записанными (SSH-доступ берёт подсети локальной сети
+из фактов этого же обхода). Общей транзакции нет намеренно: шаги ждут службу хоста и сеть — перевыставление обвязки
+до 90 с, задания помощников, разрешение имён, — и замок записи базы, взятый первой же записью, держался бы всё это
+время: записи других потоков (слова канала, действия бота, журнал транзакций обвязки) через `BUSY_TIMEOUT_MS`
+получали бы «база занята».
+
+Запись самого монитора — проверки, железо, серии тревог и их события — одной транзакцией в конце; железо и проба
+выхода наружу сняты до неё: внутри неё нет обращений к службе хоста и сети. Сбой посреди замера (кроме отказа шага
+соседа) — запись монитора не делается вовсе: серии не засчитывают полтакта.
 
 Шаг соседа, которому не ответила служба хоста или который отказал, — строка журнала: замер идёт дальше без его
 проверок, а серия, которую он кормит (VPN-транзит), стоит — «не узнать» не значит «в порядке».
+
+Счётчики линка не прочитаны (`Link.handshake == "unknown"`: служба хоста не ответила, нули — не счётчики) — улики
+выхода наружу не трогаются: вердикт — прежний, а прежнего нет — живая проба.
 
 Живой замер без сохранения (`state(live)` по устаревшему замеру) обходит обвязку и пробует выход наружу заново, а
 проверки групп, которые снимают шаги соседей с записью (SSH, VPN-транзит, сервисы, свои списки, резерв), берёт из
@@ -39,6 +50,13 @@ class Taken:
     stale: Stale
 
 
+@dataclass
+class Walk:
+    """Что увидел обход этого замера, даже если замер потом сорвался: лечению обвязки после такта (`None` — обхода
+    не было, лечить нечего)."""
+    stale: Stale | None = None
+
+
 def _egress_check(ok: bool, ms: float | None, by: EgressBy) -> Check:
     if by == "traffic":
         return Check("egress", ok, note=Note("by_traffic"))
@@ -48,6 +66,9 @@ def _egress_check(ok: bool, ms: float | None, by: EgressBy) -> Check:
 
 
 def _measure_egress(ctx: Ctx, link: Link) -> tuple[bool, float | None, EgressBy]:
+    if link.handshake == "unknown":
+        # счётчики линка не прочитаны: нули — не улика (следующий такт счёл бы рост от нуля трафиком пользователей)
+        return ctx.egress.blind()
     try:
         own = ctx.near.channel.traffic()
         own_rx, own_tx = int(own.rx), int(own.tx)
@@ -78,11 +99,14 @@ def _step(what: str, e: Exception) -> None:
     log.warning("шлюз: %s в замере не прошёл: %s", what, e)
 
 
-def take(ctx: Ctx, *, alerts: bool) -> Taken:
-    """Замер с сохранением фактов всех модулей шлюза; `alerts` — двигать серии тревог (такт)."""
+def take(ctx: Ctx, *, alerts: bool, walk: Walk | None = None) -> Taken:
+    """Замер с сохранением фактов всех модулей шлюза; `alerts` — двигать серии тревог (такт); `walk` — куда отметить
+    обход, пока замер не кончился."""
     near = ctx.near
-    with ctx.mem.lock, ctx.store.tx():
+    with ctx.mem.lock:
         probe: Probe = near.gwhost.probe()
+        if walk is not None:
+            walk.stale = probe.stale
         link = near.gwhost.observed(probe)
         try:
             _followed, ssh = near.sshaccess.follow(probe.table)
@@ -117,11 +141,13 @@ def take(ctx: Ctx, *, alerts: bool) -> Taken:
         checks += [*rsv, hw.module_check(got), *lan, *svc, *own]
         ok, ms, by = _measure_egress(ctx, link)
         health = _health(ctx, checks, ok, ms, by)
-        ctx.store.health_put(health)
-        ctx.store.hardware_put(got.shown)
-        if alerts:
-            series.run(ctx, series.Seen(link=link, checks=health.checks, egress_ok=ok, hw=got, transit=transit,
-                                        lan_read=lan_read))
+        # запись монитора — последней и одной транзакцией: все чтения службы хоста и сети уже позади
+        with ctx.store.tx():
+            ctx.store.health_put(health)
+            ctx.store.hardware_put(got.shown)
+            if alerts:
+                series.run(ctx, series.Seen(link=link, checks=health.checks, egress_ok=ok, hw=got, transit=transit,
+                                            lan_read=lan_read))
     return Taken(health=health, stale=probe.stale)
 
 
@@ -147,4 +173,4 @@ def fresh(h: Health, fresh_now: bool) -> Health:
     return replace(h, fresh=fresh_now)
 
 
-__all__ = ["NEIGHBOUR_GROUPS", "Taken", "fresh", "live", "take"]
+__all__ = ["NEIGHBOUR_GROUPS", "Taken", "Walk", "fresh", "live", "take"]

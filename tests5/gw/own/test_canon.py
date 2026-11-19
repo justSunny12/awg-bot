@@ -54,6 +54,7 @@ def test_a_missing_file_is_never_a_removal(tmp_path):
     synced(st, scene, part, {"a.example.org": "vpn", "b.example.org": "ru"})
     sent = len(scene.events())
     scene.files = False
+    st.api.tick()
     own, _ = st.api.observe()
     assert [e for e in scene.events()[sent:] if e[3] == "del"] == [], "пропавший файл ушёл удалениями"
     assert own.pending == 0
@@ -67,11 +68,12 @@ def test_one_missing_file_is_no_files_and_never_a_removal(tmp_path, gone):
     synced(st, scene, part, {"a.example.org": "vpn", "b.example.org": "ru"})
     sent = len(scene.events())
     scene.absent = {gone}
+    st.api.tick()
     own, _ = st.api.observe()
     assert scene.events()[sent:] == [], f"пропавший файл «{gone}» ушёл правками: {scene.events()[sent:]}"
     assert own.pending == 0
     scene.absent = set()
-    st.api.observe()
+    st.api.tick()
     assert scene.events()[sent:] == [], "файл вернулся тем же — а серверу ушли правки"
 
 
@@ -87,16 +89,16 @@ def test_an_edit_past_the_agent_becomes_an_edit_to_the_server(tmp_path):
     st, scene, part = own_stand(tmp_path)
     synced(st, scene, part, {"a.example.org": "vpn"})
     scene.vpn.add("b.example.org")
-    st.api.observe()
+    st.api.tick()
     assert ("b.example.org", "vpn") in [(d, k) for _, _, d, k in scene.events()], "правка мимо агента потеряна"
 
 
 def test_an_unchanged_fingerprint_reads_no_lists(tmp_path):
     st, scene, part = own_stand(tmp_path)
     synced(st, scene, part, {"a.example.org": "vpn"})
-    st.api.observe()
+    st.api.tick()
     lists = len(scene.calls("lan.domain_list"))
-    st.api.observe()
+    st.api.tick()
     assert len(scene.calls("lan.domain_list")) == lists, "отпечаток тот же — а списки читаются целиком"
 
 
@@ -128,10 +130,10 @@ def test_when_the_channel_says_it_is_time_the_gateway_asks_for_the_canon_with_an
     st, scene, part = own_stand(tmp_path)
     scene.ends["landomain"] = ("refused", "input_write")
     handler(part, "own_set")(own_set({"a.example.org": "vpn"}, ver=1, upto=("", 0)))
-    st.api.observe()
+    st.api.tick()
     assert [b for b in scene.said("own_ev") if not b["ev"]] == [], "просьба ушла раньше, чем канал сказал «пора»"
     scene.channel.reset("retry_due").answer_with("retry_due", lambda delivery: delivery == "own")
-    st.api.observe()
+    st.api.tick()
     asks = [b for b in scene.said("own_ev") if not b["ev"]]
     assert len(asks) == 1 and asks[0]["run"], "шлюз не попросил канон снова словом own_ev без правок"
 
@@ -142,10 +144,10 @@ def test_a_canon_refused_for_missing_files_is_asked_again_only_when_the_files_ar
     handler(part, "own_set")(own_set({"a.example.org": "vpn"}, ver=1, upto=("", 0)))
     assert scene.notes()[-1] == "no_helper", "отказ «файлов нет» не отмечен для просьбы, когда файлы лягут"
     scene.channel.reset("retry_due").answer_with("retry_due", lambda delivery: True)
-    st.api.observe()
+    st.api.tick()
     assert not [c for c in scene.channel.calls if c.op == "retry_due"], "файлов ещё нет — а канал уже спрашивают"
     scene.files = True
-    st.api.observe()
+    st.api.tick()
     assert [b for b in scene.said("own_ev") if not b["ev"]], "файлы легли — а канон не попросили снова"
 
 
@@ -178,6 +180,7 @@ def test_sync_off_compares_nothing(tmp_path):
     scene.lan_mode = False
     scene.vpn.add("b.example.org")
     sent = len(scene.events())
+    st.api.tick()
     own, _ = st.api.observe()
     assert own.sync == "off" and own.active is False
     assert scene.events()[sent:] == [], "синхронизация выключена — а правка мимо агента ушла серверу"
@@ -193,4 +196,5 @@ def test_the_module_emits_no_events(tmp_path):
     scene.ends["landomain"] = ("refused", "write_reverted")
     handler(part, "own_set")(own_set({"a.example.org": "vpn"}, ver=1, upto=("", 0)))
     st.api.observe()
+    st.api.tick()
     assert st.events.kinds() == [], "свои списки событий не выпускают — состояние видно в мониторе"

@@ -6,7 +6,10 @@
 прошлым тактом: растут — роутер шлёт; не растут дольше `ROUTER_SILENT_S` — нет. Интерфейс локальной сети переехал
 (OMV собрал мост — адрес теперь на нём, правила остались на старом имени) и таблицу `awg_lan` снёс посторонний —
 обвязка перевыставляется сама, не чаще раза в `gw.host.model.REASSERT_GAP_S`. Не прочиталось — проверка «не
-проверено», а не «нет»: по «не узнать» ничего не перевыставляется.
+проверено», а не «нет»: по «не узнать» ничего не перевыставляется; непрочитанный счётчик — `None`, а не ноль.
+
+Сначала читай, потом пиши: все обращения к службе хоста и перевыставление — до своей короткой транзакции записи
+(`seen`, `counters`) в конце шага.
 """
 from __future__ import annotations
 
@@ -23,6 +26,7 @@ from awgbot.agent.gw.mon.model import Check, CheckCode, Note
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.core.dns.model import Upstream
 from awgbot.core.fw.model import GwLanTable
+from awgbot.core.lan.model import ListsState
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Addr4, IfName, Moment, Net4
 
@@ -142,8 +146,16 @@ def observe(ctx: Ctx, probe: Probe) -> tuple[Transit | None, tuple[Check, ...]]:
     lan_addr = plumbing.lan_addr
     subnet = str(env.lan_subnets[0]) if env.lan_subnets else None
     checks: list[Check] = []
-    # помощника списков не было при последней попытке — фиды применить нечем, ни свои, ни из канала
-    if ctx.store.fails().get("why") == "no_helper":
+    try:
+        ls: ListsState | None = ctx.host.lists_state()
+    except HostRefused as e:
+        log.warning("шлюз: итог списков не прочитан: %s", e)
+        ls = None
+    # помощника списков нет — фиды применить нечем, ни свои, ни из канала; смотрим каждым тактом, а не по памяти о
+    # провале своей задачи: пропал при живом канале — видно сразу, вернули «🚑 Восстановить» — проверка снята сразу
+    if ls is None:
+        checks.append(_check("lists_script", None, Note("unread")))
+    elif not ls.lists_helper:
         checks.append(_check("lists_script", False, Note("absent")))
     if lan_fail:
         checks.append(_check("transit", False, Note("failed", names=(lan_fail,))))
@@ -181,16 +193,16 @@ def observe(ctx: Ctx, probe: Probe) -> tuple[Transit | None, tuple[Check, ...]]:
         checks.append(_check("lan_table", False, Note("absent", names=(LAN_TABLE,)), heal=True))
     else:
         checks.append(_check("lan_table", table_ok, None if table_ok else Note("failed", names=(lan_fail,))))
-    domains = nets = 0
+    domains: int | None = None
+    nets: int | None = None
     updated: str | None = None
-    try:
-        ls = ctx.host.lists_state()
+    if ls is None:
+        checks.append(_check("lists", None, Note("unread")))
+    else:
         domains, nets = int(ls.domains), int(ls.nets)
         updated = str(ls.updated_at) if ls.updated_at else None
         lists_ok = table_ok and (nets > 0 or domains > 0)
         checks.append(_check("lists", lists_ok, None if lists_ok else Note("missing")))
-    except HostRefused:
-        checks.append(_check("lists", None, Note("unread")))
     counters: dict[str, object] | None = None
     if table is not None and table.present:
         counters, more = _counters(ctx, table)
@@ -201,7 +213,7 @@ def observe(ctx: Ctx, probe: Probe) -> tuple[Transit | None, tuple[Check, ...]]:
                       resolver=None if env.resolver is None else Addr4(str(env.resolver)),
                       uplink=probe.uplink.iface, domains=domains, nets=nets,
                       updated_at=_later(ctx, updated, feeds.confirmed(ctx)),
-                      lan_pkts=int(table.lan_pkts) if table is not None else 0, at=ctx.clock.moment())
+                      lan_pkts=int(table.lan_pkts) if table is not None else None, at=ctx.clock.moment())
     with ctx.store.tx():
         if counters is not None:
             ctx.store.counters_put(counters)

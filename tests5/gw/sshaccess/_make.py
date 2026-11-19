@@ -110,6 +110,8 @@ class Scene:
         self.omv_rules = 0
         self.fail: dict[str, HostRefused] = {}
         self.journal: list[tuple[str, dict[str, Any]]] = []
+        self.in_tx: Callable[[], bool] | None = None          # «идёт ли транзакция базы» — тест ставит над стендом
+        self.under_tx: list[str] = []                         # вызовы службы хоста и обвязки внутри транзакции
         self.reasserts: list[Reasserted] = []                 # исходы `gw.host.reassert` по порядку (последний — дальше)
         self.reassert_refusal: tuple[str, dict[str, object]] | None = None
         self.env = Env(client_subnet=CLIENT_SUBNET, link_if="awg-gw", admin_ips=(ADMIN,), lan_mode=True,   # type: ignore[arg-type]
@@ -152,11 +154,16 @@ class Scene:
     def _logged(self, op: str, fn: Callable[..., Any]) -> Callable[..., Any]:
         def run(**args: Any) -> Any:
             self.journal.append((op, dict(args)))
+            self._mark(op)
             err = self.fail.get(op)
             if err is not None:
                 raise err
             return fn(**args)
         return run
+
+    def _mark(self, op: str) -> None:
+        if self.in_tx is not None and self.in_tx():
+            self.under_tx.append(op)
 
     def refuse(self, op: str, code: str = "failed", why: str = "exit") -> None:
         self.fail[op] = refusal(op, code, why)
@@ -215,6 +222,7 @@ class Scene:
 
     def _reassert(self, why: str, throttled: bool = False) -> Reasserted:
         self.journal.append(("gw.host.reassert", {"why": why, "throttled": throttled}))
+        self._mark("gw.host.reassert")
         if self.reassert_refusal is not None:
             name, data = self.reassert_refusal
             raise ApiError(name, data)
@@ -282,6 +290,23 @@ def gw_ssh_stand(tmp_path: str | Path, scene: Scene | None = None, *, names: Nam
     return st, scene, names
 
 
+NEW_CHAINS = ("input", "tunnel_in", "ssh_in")          # обвязка нового образца: есть цепочка фильтра снаружи
+OLD_CHAINS = ("input", "tunnel_in")
+
+
+def walk(st: Stand, scene: Scene, chains: tuple[str, ...] | None = NEW_CHAINS) -> None:
+    """Такт монитора отдал модулю таблицу своего обхода (`follow`) — с этими цепочками; `None` — таблица не
+    прочиталась. Журнал после шага — пуст (тест смотрит то, что идёт после)."""
+    port = tuple(scene.listening or (22,))[:1]
+    st.api.follow(None if chains is None else table(ports=port, chains=chains))
+    scene.journal.clear()
+
+
+def watch_tx(st: Stand, scene: Scene) -> None:
+    """Отмечать вызовы службы хоста и перевыставления обвязки, сделанные внутри транзакции базы потока."""
+    scene.in_tx = lambda: getattr(st.kernel._txl, "depth", 0) > 0                     # noqa: SLF001
+
+
 def extra(st: Stand, name: str) -> Any:
     """Исполнитель общего договора, который собран вместе с модулем (`sshaccess`, `firewall`)."""
     for b in st.extra:
@@ -310,5 +335,6 @@ def nets(items: Any) -> set[Any]:
     return {ipaddress.ip_network(x, strict=False) for x in items}
 
 
-__all__ = ["ADMIN", "CHAT", "CLIENT_SUBNET", "JOB", "LAN4", "LAN6", "LINK_NET", "LOCAL6", "Names", "PEER_NET",
-           "SERVER", "Scene", "TERMINAL", "check", "extra", "fw", "gw_ssh_stand", "nets", "refusal", "ssh", "table"]
+__all__ = ["ADMIN", "CHAT", "CLIENT_SUBNET", "JOB", "LAN4", "LAN6", "LINK_NET", "LOCAL6", "NEW_CHAINS", "Names",
+           "OLD_CHAINS", "PEER_NET", "SERVER", "Scene", "TERMINAL", "check", "extra", "fw", "gw_ssh_stand", "nets",
+           "refusal", "ssh", "table", "walk", "watch_tx"]
