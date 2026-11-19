@@ -63,6 +63,17 @@ class OwnLists:
 
 
 @dataclass(frozen=True)
+class OwnFiles:
+    """Файлы своих списков: отпечаток обоих (sha256 hex; файла нет или он не прочитан — «-» на его месте) и есть ли
+    каждый файл — «в туннель» (`vpn`) и «напрямую» (`ru`). Нет файла — `False`: отсутствие файла не значит «записи
+    удалены» (обвязка VPN-транзита ещё не встала или выключена); файл есть, а не прочитан, — `True` при «-» в
+    отпечатке."""
+    digest: OwnPrint
+    vpn: bool
+    ru: bool
+
+
+@dataclass(frozen=True)
 class ListsState:
     """Списки локальной сети со слов хоста."""
     updated_at: Moment | None                      # когда помощник списков отработал в последний раз
@@ -80,4 +91,4 @@ ServiceNets = Annotated[tuple[Net4, ...], Max(NETS)]
 
 __all__ = ["DOMAINS", "DOMAIN", "FEED_MAX", "LISTS_S", "DOMAIN_S", "FILL_S", "Domain", "DomainCmd", "FeedName",
            "ListsSource", "OwnSet", "DomainOutcome", "OwnPrint", "ListsHow", "DomainHow", "DomainItem", "DomainFill",
-           "DomainEdit", "OwnLists", "ListsState", "Services", "ServiceNets", "SmbService"]
+           "DomainEdit", "OwnLists", "OwnFiles", "ListsState", "Services", "ServiceNets", "SmbService"]

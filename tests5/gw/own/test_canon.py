@@ -7,6 +7,8 @@
 """
 from __future__ import annotations
 
+import pytest
+
 from awgbot.agent.wire.gwchan import ownlists, reasons
 
 from ._make import GEN, Scene, handler, own_set, own_stand, synced
@@ -55,6 +57,30 @@ def test_a_missing_file_is_never_a_removal(tmp_path):
     own, _ = st.api.observe()
     assert [e for e in scene.events()[sent:] if e[3] == "del"] == [], "пропавший файл ушёл удалениями"
     assert own.pending == 0
+
+
+@pytest.mark.parametrize("gone", ["vpn", "ru"])
+def test_one_missing_file_is_no_files_and_never_a_removal(tmp_path, gone):
+    """Нет одного из двух файлов — «файлов нет» (признак службы хоста): по одному отпечатку это неотличимо от правки,
+    а список помощника без файла читался бы как удаление всех его записей."""
+    st, scene, part = own_stand(tmp_path)
+    synced(st, scene, part, {"a.example.org": "vpn", "b.example.org": "ru"})
+    sent = len(scene.events())
+    scene.absent = {gone}
+    own, _ = st.api.observe()
+    assert scene.events()[sent:] == [], f"пропавший файл «{gone}» ушёл правками: {scene.events()[sent:]}"
+    assert own.pending == 0
+    scene.absent = set()
+    st.api.observe()
+    assert scene.events()[sent:] == [], "файл вернулся тем же — а серверу ушли правки"
+
+
+def test_a_canon_with_one_missing_file_is_refused_as_no_files(tmp_path):
+    st, scene, part = own_stand(tmp_path)
+    scene.absent = {"ru"}
+    handler(part, "own_set")(own_set({"a.example.org": "vpn"}, ver=1, upto=("", 0)))
+    assert scene.notes()[-1] == "no_helper", "канон при одном пропавшем файле не отвергнут как «файлов нет»"
+    assert scene.calls("lan.domain_sync") == [], "канон лёг поверх недостающего файла"
 
 
 def test_an_edit_past_the_agent_becomes_an_edit_to_the_server(tmp_path):

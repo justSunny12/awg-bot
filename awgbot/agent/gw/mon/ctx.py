@@ -3,14 +3,14 @@
 
 Память процесса (не переживает перезапуск): улики выхода наружу (`egress.Egress`), кэш статики железа — модуль AWG,
 ядра, SMART (`hw.Static`), последние удачно прочитанные поля снимка серверу (`Mem`: служба хоста не ответила — поле
-прежнее, а не «поле исчезло»; штамп контракта линка — с отпечатком того, при чём прочитан), замок замера — такт и
+прежнее, а не «поле исчезло»; так же и штамп контракта линка из обхода `gw.host`), замок замера — такт и
 «обновить сейчас» не идут одновременно (улики и шаги соседей — по одному).
 """
 from __future__ import annotations
 
 import threading
 from dataclasses import dataclass, field
-from typing import Callable, Hashable
+from typing import Callable
 
 from awgbot.agent.channels.telegram import api as telegram_api
 from awgbot.agent.gw.cfg import api as cfg_api
@@ -63,7 +63,6 @@ class Mem:
     bundle: dict[str, str] | None = None
     lan_mode: bool | None = None
     contract: str | None = None
-    contract_key: Hashable = None                # при чём прочитан штамп: обвязка и отпечаток раздела `link`
     cfg: CfgPrints | None = None
     boot: str | None = None
 

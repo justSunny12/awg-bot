@@ -2,10 +2,11 @@
 
 Скрипт обвязки, её юнит и таблицу `awg_gw_guard` агент не трогает сам: линк, аплинк, сопряжение и полная
 обвязка — операции `link.gw_*` (режим скрипта, окружение и строки итога — закрытое службы хоста), таблица и
-чужая цепочка FORWARD — `fw.gw_table`, `fw.gw_forward`, политика «метка → аплинк» и маршрут по умолчанию —
-`route.*`, интерфейсы AWG со слов ядра — `iface.*`, состояние юнита обвязки — `unit.state`. Конфиги идут
-строками `core.link.model.Conf`, исходы исполнителя — `Ran[H]`; вывод скриптов агент не разбирает. Отказ
-службы хоста — `kernel.host.HostRefused` как есть. Исполнение — `core.Core` над клиентом службы хоста.
+чужая цепочка FORWARD — `fw.gw_table`, `fw.gw_forward`, политика «метка → аплинк», маршрут по умолчанию и
+подсети его интерфейса (`link_routes`, `link_routes6`) — `route.*`, интерфейсы AWG со слов ядра — `iface.*`,
+состояние юнита обвязки — `unit.state`. Конфиги идут строками `core.link.model.Conf`, исходы исполнителя —
+`Ran[H]`; вывод скриптов агент не разбирает. Отказ службы хоста — `kernel.host.HostRefused` как есть. Исполнение
+— `core.Core` над клиентом службы хоста.
 """
 from __future__ import annotations
 
@@ -64,6 +65,8 @@ class Host(Protocol):
     def default_route(self) -> DefaultRoute: ...
 
     def link_routes(self, dev: str) -> tuple[Net4, ...]: ...
+
+    def link_routes6(self, dev: str) -> tuple[str, ...]: ...
 
     def gw_policy(self, table: int, mark: int, uplink: str) -> GwPolicy: ...
 

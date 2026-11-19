@@ -41,7 +41,7 @@ ASKED_KEEP_S: Final = 24 * 3600                  # висящий вопрос �
 DECLINED_KEEP_S: Final = 24 * 3600               # метка отказа: повтор того же номера — отказ без вопроса
 FIXED_KEEP_S: Final = 24 * 3600                  # запись закреплённого перехода после кода сопряжения
 TICK_S: Final = 10
-SETTINGS: Final = ()                             # порог «линк мёртв» — настройка `gw.host` (`HANDSHAKE_MAX_AGE`)
+SETTINGS: Final = ()                             # порог «линк мёртв» — у `gw.host` (`LinkPeer.alive`)
 
 __all__ = ["ASKED_KEEP_S", "Auto", "Box", "DEAD_STEP_S", "DECLINED_KEEP_S", "FIXED_KEEP_S", "KeyPrint", "Phase",
            "Rekey", "SEARCH_S", "SEARCH_STEP_S", "SETTINGS", "SWITCH_S", "TICK_S"]

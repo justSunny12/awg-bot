@@ -8,13 +8,14 @@
   `wire.gwchan.reasons.ListsWhy`), поле `hello.lists_hash`; фиды кладёт служба хоста (`lan.feed_put`) после сверки
   отпечатка (`wire.gwchan.link.feeds_hash`) и потолков размера;
 - нужды: `gw.host.reassert(throttled)`, `env()`, `plumbing()`; `gw.channel` (`state`, `send`, `retry_*`); сторона
-  хоста — `lan.lists_*`, `lan.feed_put`, `fw.gw_lan_table`, `iface.addrs_all`, `route.link_routes`, `dns.upstreams`,
+  хоста — `lan.lists_*`, `lan.feed_put`, `fw.gw_lan_table`, `iface.addrs_all`, `dns.upstreams`,
   `dns.query_local`, `unit.state` (dnsmasq), `job.wait`.
 
 Сборка — по докстроке `gw/lan/build.py`:
 - `build(base, *, host, gwhost, channel) -> Built`; `gwhost` — `gw.host.api.Api`, `channel` — `gw.channel.api.Api`;
 - сторона хоста — `gw.lan._host.core.Core(host_client, monotonic=…)` (монотонные часы стенда — срок ожидания
-  задания); что обвязка записала о локальной сети (интерфейс, отказ раздела) — `link.gw_state`;
+  задания); что обвязка записала о локальной сети (интерфейс, отказ раздела) — `probe.plumbing` того же такта
+  (`Plumbing.lan_if`, `lan_fail`), своего чтения `link.gw_state` у модуля нет (подставная служба хоста его не знает);
 - часть канала — `gw/lan/serves.py::Part(lan_api)`; слово разбирается в обработчике сразу (синхронно); обработчику
   отдаётся тело, как его разобрал словарь (`kinds.parse("server", …).body`);
 - ответ `lists_ack` уходит `channel.send` или `channel.queue` — тест принимает оба пути;
@@ -47,7 +48,6 @@ from awgbot.core.fw.model import GwCount, GwLanTable
 from awgbot.core.iface.model import LinkAddrs
 from awgbot.core.job.model import Job, Started
 from awgbot.core.lan.model import ListsState
-from awgbot.core.link.model import GwState
 from awgbot.core.model import Ran
 from awgbot.core.unit.model import UnitState
 from tests5.kit import FakeClock, FakeHost, Stand, fake, stand
@@ -103,6 +103,8 @@ class Scene:
                                       own_ru=0, own_sync=True)
         self.upstreams: tuple[Upstream, ...] = (Upstream(addr="10.9.1.1", port=53, sent=0, failed=0),)  # type: ignore[arg-type]
         self.lan_pkts = 0
+        self.addr_on = LAN_IF                                # интерфейс, на котором сейчас адрес шлюза в локальной сети
+        self.lan_table = True                               # таблица `awg_lan` на месте
         self.fail: dict[str, HostRefused] = {}
         self.journal: list[tuple[str, dict[str, Any]]] = []
         h = self.host
@@ -111,19 +113,13 @@ class Scene:
             "job.wait": self._wait,
             "lan.lists_state": lambda: self.lists_state,
             "lan.feed_put": self._feed_put,
-            "fw.gw_lan_table": lambda: GwLanTable(present=True, sets=(GwCount(name="lan_dst4", count=2),),
-                                                  chains=("prerouting", "forward"), lan_pkts=self.lan_pkts,
-                                                  dns_pkts=0),
-            "iface.addrs_all": lambda: (LinkAddrs(name=LAN_IF, addrs=(LAN_ADDR + "/24",)),),       # type: ignore[arg-type]
-            "route.link_routes": lambda dev: (LAN4,),
+            "fw.gw_lan_table": lambda: GwLanTable(present=self.lan_table, sets=(GwCount(name="lan_dst4", count=2),),
+                                                  chains=("prerouting", "forward") if self.lan_table else (),
+                                                  lan_pkts=self.lan_pkts, dns_pkts=0),
+            "iface.addrs_all": lambda: (LinkAddrs(name=self.addr_on, addrs=(LAN_ADDR + "/24",)),),   # type: ignore[arg-type]
             "dns.upstreams": lambda: self.upstreams,
             "dns.query_local": lambda name, qtype, qclass: ("198.51.100.7",),
             "unit.state": lambda name: UnitState(active="active", file_state="enabled", result="success"),
-            "link.gw_state": lambda: GwState(installed=True, applied=True, current=True, mark="confirmed",   # type: ignore[arg-type]
-                                             gateway_pubkey=None, uplink="", uplink_if="awg0", link_up=True,  # type: ignore[arg-type]
-                                             lan_mode=self.lan_mode, lan_if=LAN_IF, lan_addr=LAN_ADDR,       # type: ignore[arg-type]
-                                             lan_fail="", ssh_port=None, ssh_filter=False, ssh_allow_count=0,
-                                             router="192.168.50.1"),                                          # type: ignore[arg-type]
         }.items():
             h.answer_with(op, self._logged(op, fn))
         self.gw_host = fake(gw_host_api.Api)
@@ -203,15 +199,17 @@ class Scene:
         return out
 
 
-def probe() -> Probe:
-    """Живой обход обвязки одного такта (для `observe`): поля, которые `gw.lan` читает, — согласованы со `Scene`."""
+def probe(*, lan_if: str | None = LAN_IF, lan_fail: str | None = "") -> Probe:
+    """Живой обход обвязки одного такта (для `observe`): поля, которые `gw.lan` читает, — согласованы со `Scene`;
+    итог прогона обвязки о локальной сети — `lan_if`, `lan_fail` (оба `None` — итог не прочитан)."""
     link = Link(up=True, alive=True, handshake="fresh", age=10, rx=0, tx=0, addr="10.99.0.2/30",       # type: ignore[arg-type]
                 peer="203.0.113.10", month="2026-01", month_rx=0, month_tx=0,                          # type: ignore[arg-type]
                 at="2026-01-15T12:00:00+03:00")                                                        # type: ignore[arg-type]
     uplink = Uplink(iface="awg0", handshake="fresh", age=5, endpoint="vpn.example.org",                 # type: ignore[arg-type]
                     endpoint_is_ip=False, device="ab12cd34", rule=True, route=True)
     plumbing = Plumbing(unit="active", enabled=True, mark="confirmed", lan_addr=LAN_ADDR,              # type: ignore[arg-type]
-                        router="192.168.50.1", current=True, installed=True)                         # type: ignore[arg-type]
+                        router="192.168.50.1", current=True, installed=True, lan_if=lan_if,          # type: ignore[arg-type]
+                        lan_fail=lan_fail)
     return Probe(link=link, uplink=uplink, table=None, plumbing=plumbing, checks=(), stale=Stale())
 
 

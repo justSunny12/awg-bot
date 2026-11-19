@@ -8,7 +8,9 @@
 from __future__ import annotations
 
 import threading
+from datetime import timedelta
 
+from awgbot.agent.gw.host.model import LinkPeer
 from awgbot.agent.gw.rekey import model as rekey_model
 
 from ._make import (ADDR, ALLOWED, ENDPOINT, FAILED, K_NEW, K_OLD, NEW, PSK_NEW, PSK_OLD, RID, SERVER, SRV_NEW,
@@ -226,6 +228,32 @@ def test_two_dead_readings_in_a_row_are_needed_and_not_closer_than_the_step(w):
     w.st.clock.shift(seconds=rekey_model.DEAD_STEP_S)
     w.p.tick()
     assert len(w.scene.switches) == 3 and w.scene.switched_keys()[-1].priv == K_NEW
+
+
+def _peer(w, *, ago: int, alive: bool) -> None:
+    """Пир линка с рукопожатием `ago` секунд назад и суждением `gw.host` «жив ли» — порознь."""
+    when = w.st.clock.clock.moment(w.st.clock.now() - timedelta(seconds=ago))
+    w.scene.gwhost.reset("link_peer").answer_with(
+        "link_peer", lambda: LinkPeer(pub=SRV_OLD, addr="203.0.113.10", port=51820, handshake=when, alive=alive))  # type: ignore[arg-type]
+
+
+def test_the_search_takes_the_verdict_of_the_host_not_its_own_threshold(w):
+    """Порог «линк жив» — у `gw.host` (`LinkPeer.alive`, его настройка): свежее по часам рукопожатие, а `gw.host`
+    сказал «мёртв», — мёртв; своей копии порога у поиска нет."""
+    _back(w)
+    w.st.clock.shift(seconds=rekey_model.SEARCH_STEP_S[0] + 5)
+    _peer(w, ago=5, alive=False)
+    w.p.tick()
+    w.st.clock.shift(seconds=rekey_model.DEAD_STEP_S)
+    w.p.tick()
+    assert len(w.scene.switches) == 3, "суждение gw.host «мёртв» поиск не принял"
+
+
+def test_an_old_handshake_the_host_calls_alive_moves_nothing(w):
+    _back(w)
+    _peer(w, ago=100_000, alive=True)
+    ticks(w.st, w.p, w.scene, 2 * rekey_model.SEARCH_STEP_S[0], step=rekey_model.DEAD_STEP_S)
+    assert len(w.scene.switches) == 2, "живой по суждению gw.host линк переставлен по своему порогу"
 
 
 def test_an_unknown_link_decides_nothing(w):

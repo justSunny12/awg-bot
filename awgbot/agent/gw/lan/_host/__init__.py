@@ -1,7 +1,7 @@
 """_host — сторона хоста модуля gw.lan: помощник списков VPN-транзита (`lan.lists_refresh` → ожидание задания,
 `lan.lists_state`, `lan.feed_put`), таблица `awg_lan` (`fw.gw_lan_table`), адреса интерфейсов (`iface.addrs_all`),
-апстримы своего резолвера (`dns.upstreams`), юнит резолвера (`unit.state` dnsmasq) и что обвязка записала о
-локальной сети при последнем применении (`link.gw_state`: интерфейс, отказ раздела).
+апстримы своего резолвера (`dns.upstreams`), юнит резолвера (`unit.state` dnsmasq). Что обвязка записала о
+локальной сети при последнем применении (интерфейс, отказ раздела), модуль берёт из обхода `gw.host` того же такта.
 
 Отказ службы хоста — `kernel.host.HostRefused` как есть: «не узнать» — не «таблицы нет» и не «списки пусты».
 Исполнение — `core.Core` над клиентом службы хоста.
@@ -15,7 +15,6 @@ from awgbot.core.fw.model import GwLanTable
 from awgbot.core.iface.model import LinkAddrs
 from awgbot.core.job.model import JobHow
 from awgbot.core.lan.model import FeedName, ListsState
-from awgbot.core.link.model import GwState
 from awgbot.core.model import Ran
 from awgbot.core.unit.model import UnitState
 
@@ -47,10 +46,6 @@ class Host(Protocol):
 
     def resolver(self) -> UnitState:
         """Юнит резолвера локальной сети (dnsmasq)."""
-        ...
-
-    def plumbing(self) -> GwState:
-        """Что обвязка записала при последнем применении."""
         ...
 
 

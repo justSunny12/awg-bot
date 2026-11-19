@@ -20,7 +20,7 @@ from awgbot.core.lan import result
 from awgbot.core.lan._res import (FEED_DIR, LAN_DOMAIN, LAN_LISTS, LAN_SERVICES, OWN_FILL_NEW, OWN_LISTS_NEW,
                                   SERVICES_NEW, SERVICES_OWNER, VAR_DIR)
 from awgbot.core.lan.model import (DOMAIN_S, DOMAINS, FEED_MAX, FILL_S, LISTS_S, DomainCmd, DomainEdit, FeedName,
-                                   ListsState, OwnLists, OwnPrint, ServiceNets, Services)
+                                   ListsState, OwnFiles, OwnLists, ServiceNets, Services)
 from awgbot.core.lan.state import LanState, own_of
 from awgbot.core.model import Ran
 from awgbot.core.os import scriptout
@@ -102,7 +102,7 @@ class Lan:
             raise invalid("job", "unknown")
         return got
 
-    def domain_print(self) -> OwnPrint:
+    def domain_print(self) -> OwnFiles:
         return self._state.print()
 
     def domain_list(self) -> OwnLists:

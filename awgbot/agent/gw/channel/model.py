@@ -66,7 +66,9 @@ MSG_OVERHEAD: Final = 200
 RelayWhy = Literal["offline", "cut", "no_answer", "big", "empty", "refused", "gw_backup", "gw_bundle", "foreign"]
 RELAY: Final = "relay"                           # busy{why}: одна передача за раз
 
-Delivery = Literal["own", "peer_svc", "lists"]   # доставки сервера, которые можно просить повторить
+# доставки сервера, которые можно просить повторить: свои списки и записи сервисов соседей (фиды VPN-транзита — нет:
+# слова, которым шлюз попросил бы их снова, в проводе нет; фиды доезжают со следующей сверкой сервера)
+Delivery = Literal["own", "peer_svc"]
 # поломка на шлюзе при применении присланного: нет места / диск только для чтения / ошибка ввода-вывода / обвязка
 # старого образца / нет помощника. На провод — кодами `wire.gwchan.reasons` (`write`, `no_helper`, `host`)
 Broken = Literal["", "no_space", "read_only", "io", "old_plumbing", "no_helper"]

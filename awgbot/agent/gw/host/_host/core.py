@@ -89,6 +89,9 @@ class Core:
     def link_routes(self, dev: str) -> tuple[Net4, ...]:
         return tuple(self._route.link_routes(IfName(dev)))
 
+    def link_routes6(self, dev: str) -> tuple[str, ...]:
+        return tuple(str(n) for n in self._route.link_routes6(IfName(dev)))
+
     def gw_policy(self, table: int, mark: int, uplink: str) -> GwPolicy:
         return self._route.gw_policy(table, mark, IfName(uplink))
 

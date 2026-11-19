@@ -12,7 +12,7 @@ import re
 from typing import Final
 
 from awgbot.core.lan._res import DNSMASQ_D, LAN_DOMAIN, LISTS_STATUS, OWN_FILES, SYNC_MARK
-from awgbot.core.lan.model import DOMAINS, ListsState, OwnLists, OwnPrint
+from awgbot.core.lan.model import DOMAINS, ListsState, OwnFiles, OwnLists, OwnPrint
 from awgbot.core.os.host import Host, read_failed
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import SHAPES, Moment
@@ -65,16 +65,24 @@ class LanState:
             return False
         return SYNC_MARK in head
 
-    def print(self) -> OwnPrint:
-        """sha256 обоих файлов своих списков: файла нет или он не прочитан — «-» на его месте."""
+    def print(self) -> OwnFiles:
+        """sha256 обоих файлов своих списков: файла нет или он не прочитан — «-» на его месте; и есть ли каждый файл
+        (не прочитан, но есть — есть)."""
         h = hashlib.sha256()
+        present: list[bool] = []
         for name in OWN_FILES:
             try:
                 h.update(self._host.read(f"{DNSMASQ_D}/{name}"))
+                present.append(True)
+            except FileNotFoundError:
+                h.update(b"-")
+                present.append(False)
             except OSError:
                 h.update(b"-")
+                present.append(True)
             h.update(b"\0")
-        return OwnPrint(h.hexdigest())
+        vpn, ru = present
+        return OwnFiles(digest=OwnPrint(h.hexdigest()), vpn=vpn, ru=ru)
 
 
 def own_of(out: str) -> OwnLists:

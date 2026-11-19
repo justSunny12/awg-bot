@@ -8,7 +8,7 @@ from typing import Callable, Final, Sequence
 from awgbot.agent.kernel.host import HostClient, HostRefused, wait
 from awgbot.core.job.model import JobHow
 from awgbot.core.lan import api as lan_api
-from awgbot.core.lan.model import DOMAIN_S, FILL_S, Domain, DomainCmd, DomainEdit, ListsState, OwnLists
+from awgbot.core.lan.model import DOMAIN_S, FILL_S, Domain, DomainCmd, DomainEdit, ListsState, OwnFiles, OwnLists
 from awgbot.core.model import Ran
 
 log = logging.getLogger("awgbot.agent.gw.own")
@@ -46,8 +46,8 @@ class Core:
         job = wait(self._client, started, FILL_S, monotonic=self._monotonic)
         return job.ran if job.ran is not None else Ran[JobHow](end="timeout")
 
-    def print_(self) -> str:
-        return str(self._lan.domain_print())
+    def files(self) -> OwnFiles:
+        return self._lan.domain_print()
 
     def counts(self) -> ListsState:
         return self._lan.lists_state()

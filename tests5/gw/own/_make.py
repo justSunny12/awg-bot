@@ -14,8 +14,9 @@
 - `build(base, *, host, gwhost, channel) -> Built`;
 - сторона хоста — `gw.own._host.core.Core(host_client, monotonic=…)` (монотонные часы стенда — срок ожидания
   заданий);
-- файлов своих списков нет — отпечаток службы хоста для двух отсутствующих файлов (`lan.domain_print`: «-» на месте
-  каждого файла, `ABSENT_PRINT`); отсутствие файла удалением не считается;
+- файлов своих списков нет — признаки наличия в ответе `lan.domain_print` (`OwnFiles.vpn`, `.ru`; отпечаток — «-» на
+  месте каждого отсутствующего, `ABSENT_PRINT` для обоих); нет хотя бы одного — «файлов нет»: отсутствие файла
+  удалением не считается;
 - до первого канона (базы нет) правки серверу не идут: первый список уйдёт целиком правками `init` по первому
   канону (`synced()` — шлюз уже синхронизирован);
 - просьба прислать канон снова — `own_ev` без правок, когда канал говорит, что пора (`retry_due("own")`);
@@ -41,7 +42,7 @@ from awgbot.agent.gw.host.model import Env, Plumbing, Reasserted
 from awgbot.agent.kernel.host import HostRefusal, HostRefused
 from awgbot.agent.wire.gwchan import kinds, ownlists
 from awgbot.core.job.model import Job, Started
-from awgbot.core.lan.model import DomainEdit, DomainItem, ListsState, OwnLists
+from awgbot.core.lan.model import DomainEdit, DomainItem, ListsState, OwnFiles, OwnLists
 from awgbot.core.model import Ran
 from tests5.kit import FakeClock, FakeHost, Stand, fake, stand
 
@@ -55,8 +56,10 @@ def refusal(op: str, code: str = "failed", why: str = "exit") -> HostRefused:
     return HostRefused(HostRefusal(op=op, code=code, why=why, detail="DUMMY"))     # type: ignore[arg-type]
 
 
-def print_of(vpn: dict[str, Any] | tuple[str, ...], ru: dict[str, Any] | tuple[str, ...]) -> str:
-    text = "vpn:" + ",".join(sorted(vpn)) + "|ru:" + ",".join(sorted(ru))
+def print_of(vpn: dict[str, Any] | tuple[str, ...] | None, ru: dict[str, Any] | tuple[str, ...] | None) -> str:
+    """Отпечаток файлов; `None` — файла нет («-» на его месте)."""
+    text = ("vpn:" + ",".join(sorted(vpn)) if vpn is not None else "-") + \
+        ("|ru:" + ",".join(sorted(ru)) if ru is not None else "|-")
     return hashlib.sha256(text.encode()).hexdigest()
 
 
@@ -76,6 +79,7 @@ class Scene:
         self.vpn: set[str] = set(vpn)
         self.ru: set[str] = set(ru)
         self.files = True                       # ложь — файлов своих списков нет: отпечаток отсутствующих, список пуст
+        self.absent: set[str] = set()           # каких из двух файлов нет («vpn», «ru»): помощник видит остальные
         self.ends: dict[str, tuple[str, str | None]] = {}   # вид задания → (end, why)
         self.last: DomainEdit | None = None
         self.started: dict[str, str] = {}       # номер задания → вид
@@ -88,9 +92,9 @@ class Scene:
             "lan.domain_fill": lambda domains: self._start(JOB_FILL, "lanfill"),
             "job.wait": self._wait,
             "lan.domain_result": lambda job: self.last,
-            "lan.domain_list": lambda: OwnLists(vpn=tuple(sorted(self.vpn)) if self.files else (),
-                                                ru=tuple(sorted(self.ru)) if self.files else ()),
-            "lan.domain_print": lambda: print_of(self.vpn, self.ru) if self.files else ABSENT_PRINT,
+            "lan.domain_list": lambda: OwnLists(vpn=tuple(sorted(self.vpn)) if self._has("vpn") else (),
+                                                ru=tuple(sorted(self.ru)) if self._has("ru") else ()),
+            "lan.domain_print": self._print,
             "lan.lists_state": lambda: ListsState(updated_at=None, domains=0, nets=0, ok=True, source=None,
                                                   own_vpn=len(self.vpn) if self.files else 0,
                                                   own_ru=len(self.ru) if self.files else 0, own_sync=True),
@@ -132,6 +136,16 @@ class Scene:
     def allow(self, op: str) -> None:
         self.fail.pop(op, None)
 
+    def _has(self, name: str) -> bool:
+        return self.files and name not in self.absent
+
+    def _print(self) -> OwnFiles:
+        if not self.files:
+            return OwnFiles(digest=ABSENT_PRINT, vpn=False, ru=False)
+        vpn, ru = self._has("vpn"), self._has("ru")
+        return OwnFiles(digest=print_of(tuple(self.vpn) if vpn else None, tuple(self.ru) if ru else None),
+                        vpn=vpn, ru=ru)
+
     def _start(self, job: str, kind: str) -> Started:
         self.started[job] = kind
         return Started(job=job)                                                     # type: ignore[arg-type]
@@ -163,6 +177,7 @@ class Scene:
         if end == "ok":
             self.vpn, self.ru = set(vpn), set(ru)
             self.files = True
+            self.absent = set()
         return self._start(JOB_SYNC, "landomain")
 
     def _wait(self, id: str, seconds: int) -> Job:

@@ -14,12 +14,12 @@
 Аргументы (договор сборки сверх общего вида):
 - `host` — сторона хоста (`_host.core.Core` над клиентом службы хоста: `host.awg_gen` — тег собранного модуля AWG;
   тестам — по протоколу `_host.Host`);
-- договоры нижних: `gwhost` (`probe`, `observed`, `heal`, `reassert("repair")`, `env`, `link_conf`, `plumbing`,
-  `link`), `channel` (`traffic`, `server`, `snapshot_put`), `sshaccess` (`follow`), `lan` (`observe`), `own`
-  (`observe`), `svc` (`observe`, `scan`), `reserve` (`observe`, `snapshot`), `cfg` (`prints`, `tick`), `keep`
-  (`tick`), `health` (`hardware`, `awg_module`, `alert_streak`, `boot`), `updates` (`installed`), `eventq`
-  (`waiting_count`), `telegram` (`adapter`), `identity` (`admin`); `gwhost.link_conf` (секретное чтение ради штампа
-  контракта линка) снимок зовёт только при смене раздела `link` в `cfg.prints()` или `gwhost.plumbing()`;
+- договоры нижних: `gwhost` (`probe`, `observed`, `heal`, `reassert("repair")`, `env`, `plumbing` — с ним
+  штамп договора линка `contract` для снимка, `link`), `channel` (`traffic`, `server`, `snapshot_put`),
+  `sshaccess` (`follow`), `lan` (`observe`), `own` (`observe`), `svc` (`observe`, `scan`), `reserve` (`observe`,
+  `snapshot`), `cfg` (`prints`, `tick`), `keep` (`tick`), `health` (`hardware`, `awg_module`, `alert_streak`,
+  `boot`), `updates` (`installed`), `eventq` (`waiting_count`), `telegram` (`adapter`), `identity` (`admin`);
+  секретных чтений `gwhost` (`link_conf`) модуль не делает;
 - `dial` — сеть наружу пробы выхода: TCP-соединение `(адрес, порт, срок в секундах)`, не вышло — `OSError`; срок —
   `model.EGRESS_PROBE_S`; к нескольким целям — разом (потоками), ответ — первая удачная; по умолчанию —
   `socket.create_connection` через маршрут по умолчанию (канал шлюза, не туннель), соединение сразу закрывается;

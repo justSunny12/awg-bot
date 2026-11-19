@@ -16,7 +16,7 @@ from __future__ import annotations
 from typing import Annotated, Protocol
 
 from awgbot.core.job.model import JobId, Started
-from awgbot.core.lan.model import (DOMAINS, Domain, DomainCmd, DomainEdit, FeedName, ListsState, OwnLists, OwnPrint,
+from awgbot.core.lan.model import (DOMAINS, Domain, DomainCmd, DomainEdit, FeedName, ListsState, OwnFiles, OwnLists,
                                    ServiceNets, Services)
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Fd, Max, Min
@@ -59,9 +59,11 @@ class Api(Protocol):
         ещё идёт — `invalid{why: unknown, path: job}`."""
 
     @read
-    def domain_print(self) -> OwnPrint:
+    def domain_print(self) -> OwnFiles:
         """Отпечаток обоих файлов своих списков — сверка «на хосте то же, что в каноне» без
-        чтения списков целиком. Файлов нет — отпечаток пустых списков."""
+        чтения списков целиком — и есть ли каждый файл. Файла нет или он не прочитан — «-» на
+        его месте в отпечатке (не отпечаток пустого списка); нет файла — его признак `False`:
+        по отпечатку «нет файла» неотличимо от правки, по признаку — отличимо."""
 
     @read(time="apply")
     def domain_list(self) -> OwnLists:

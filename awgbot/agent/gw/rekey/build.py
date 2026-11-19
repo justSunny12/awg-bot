@@ -1,8 +1,7 @@
 """build.py — сборка модуля gw.rekey: смена ключей линка по приглашению сервера (только шлюз).
 
     rekey_join: Bind[gw_rekey_api.JoinSide] = Bind("gw.rekey.join")
-    rekey = gw_rekey_build.build(base, host=gw_host.api, ask=gw_ask.api, channel=gw_channel.api, join=rekey_join,
-                                 max_age=<порог «линк жив» обвязки, с: () -> int>)
+    rekey = gw_rekey_build.build(base, host=gw_host.api, ask=gw_ask.api, channel=gw_channel.api, join=rekey_join)
     …
     rekey_join.put(gw_join_serves.JoinSide(join.api))
     gw_askers — (gw_rekey_serves.Asker(rekey.api), …); gw_parts — (…, gw_rekey_serves.Part(rekey.api), …)
@@ -11,8 +10,9 @@
 - `host` — договор `gw.host`: `link_conf()` (стоящий конфиг линка с ключами: проверка приглашения, конфиг перехода,
   «какой конфиг живой» — по закрытому ключу), `link_switch(conf, joining)` (постановка конфига перехода и возврат
   прежнего; `joining` — переход после кода сопряжения, `auto = join`; отказ `busy` и временный отказ службы хоста —
-  шаг повторяет такт), `link_peer()` (пир линка у ядра сейчас: момент рукопожатия — замер поиска; `None` — не
-  узнать, замера нет), `issued_raise(at)` (после фиксации на новых ключах);
+  шаг повторяет такт), `link_peer()` (пир линка у ядра сейчас — замер поиска: `alive` — жив ли линк по порогу
+  `gw.host` `app.gateway.handshake_max_age`, тому же, что у монитора; своей копии порога модуль не держит; `None` —
+  не узнать, замера нет), `issued_raise(at)` (после фиксации на новых ключах);
 - `ask` — договор `gw.ask`: `asked("link")` — вопрос повис (в транзакции записи перехода), `closed("link", how)` —
   `answered` (ответ человека), `server` (отозван сервером или сменён без вопроса), `expired` (срок вышел);
 - `channel` — договор `gw.channel`: `send("link_ack" | "link_done", …)` (сессии нет — не уходит: сервер повторит
@@ -21,10 +21,7 @@
   не трогает;
 - `join` — место порта `api.JoinSide` (исполняет `gw/join/serves.py`): `open(box)` — конфиг новых ключей из ящика
   `link_next.box` сессии сопряжения; не поставлен или вернул `None` — отказ `link_ack declined{why: conf}`. Берётся
-  при каждом приглашении, не при сборке;
-- `max_age` — порог «линк жив» в секундах (рукопожатие не старше; читается на каждом замере): тот же, что у
-  монитора, — настройка обвязки `gw.host` `app.gateway.handshake_max_age`; её значение сборка роли отдаёт
-  вызовом (настройки чужого модуля модуль не читает).
+  при каждом приглашении, не при сборке.
 Из `base`: ядро (ключи `st_gw_rekey`: `state`, `next`, `prev`), часы (сроки записи перехода — секунды эпохи по часам
 ядра: переживают перезапуск; моменты `since`, метка выпуска), выпуск событий `events.EMITS`.
 
@@ -55,7 +52,7 @@
 """
 from __future__ import annotations
 
-from typing import Callable, Final
+from typing import Final
 
 from awgbot.agent.gw.ask import api as ask_api
 from awgbot.agent.gw.channel import api as channel_api
@@ -74,9 +71,9 @@ RESUME: Final = "gw.rekey.resume"
 
 
 def build(base: Base, *, host: gwhost_api.Api, ask: ask_api.Api, channel: channel_api.Api,
-          join: Bind[JoinSide], max_age: Callable[[], int]) -> Built[Api]:
+          join: Bind[JoinSide]) -> Built[Api]:
     ctx = Ctx(store=Store(base.kernel, clock=base.clock, strict=base.strict), host=host, ask=ask, channel=channel,
-              join=join, clock=base.clock, events=base.events, max_age=max_age)
+              join=join, clock=base.clock, events=base.events)
     ops = GwRekey(ctx)
 
     def tick() -> None:

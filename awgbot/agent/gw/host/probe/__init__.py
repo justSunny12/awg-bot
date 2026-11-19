@@ -1,8 +1,11 @@
 """probe — живой обход обвязки шлюза и самолечение после такта.
 
 Обход читает хост по одному разу на факт (юнит, итог прогона, строки юнита, таблица, пересылка — ядро и цепочка
-FORWARD одним ответом, маршрут по умолчанию, линк, аплинк) и ничего не сохраняет: факты такта запоминает `observed`
-по просьбе монитора. Таблицу обход отдаёт в `Probe` дальше (SSH-доступ, VPN-транзит) — второго чтения нет.
+FORWARD одним ответом, маршрут по умолчанию и подсети его интерфейса, линк, аплинк, шапка конфига линка) и ничего
+не сохраняет: факты такта запоминает `observed` по просьбе монитора. Таблицу обход отдаёт в `Probe` дальше
+(SSH-доступ, VPN-транзит) — второго чтения нет; так же — несекретные факты `Plumbing` (интерфейс локальной сети и
+причина неприменённого раздела, подсети интерфейса маршрута по умолчанию, штамп договора линка): у соседей своих
+чтений этих операций службы хоста нет.
 
 Автозапуск юнита помнится процессом: служба хоста не ответила — прежний ответ (отказ в память не кладётся),
 без прежнего — «не узнать».
@@ -101,9 +104,9 @@ class Prober:
         out.append(checks.link_check(link))
         stale = Stale(tg_missing=() if unread else marks.tg_missing(tab), client_masq=client_stale,
                       router_masq=router_stale)
-        return Probe(link=link, uplink=up, table=tab,
-                     plumbing=reads.plumbing(st, reads.unit_state(unit), self._enabled), checks=tuple(out),
-                     stale=stale)
+        plumbing = reads.plumbing(st, reads.unit_state(unit), self._enabled, lan=reads.lan_nets(host, route),
+                                  contract=reads.contract(host))
+        return Probe(link=link, uplink=up, table=tab, plumbing=plumbing, checks=tuple(out), stale=stale)
 
     # ── самолечение ─────────────────────────────────────────────────────────
     def heal(self, stale: Stale) -> Healed:

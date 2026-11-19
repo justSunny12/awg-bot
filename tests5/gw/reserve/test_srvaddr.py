@@ -23,7 +23,7 @@ from . import _make as M
 def _stale(rig, *, peer_addr: str | None = M.PRIMARY_IP, handshake: str | None = None) -> None:
     rig.gw.reset("link").answer("link", M.link_fact(fresh=False))
     rig.gw.reset("link_peer").answer("link_peer", LinkPeer(pub=M.PUB, addr=peer_addr, port=51820,  # type: ignore[arg-type]
-                                                           handshake=handshake))                # type: ignore[arg-type]
+                                                           handshake=handshake, alive=False))   # type: ignore[arg-type]
 
 
 def _hint(rig, rsv, ip: str) -> None:

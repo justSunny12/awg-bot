@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import ipaddress
 
+from awgbot.proto.errors import ApiError
+
 from ._make import LAN4, LAN6, LOCAL6, SERVER, Names, Scene, fw, gw_ssh_stand, nets, table
 
 
@@ -99,6 +101,31 @@ def test_lan4_follows_the_subnet_and_an_undetermined_one_is_left_alone(tmp_path)
     scene.lan4 = None
     st.api.follow(table(ports=(22,)))
     assert len(scene.set_puts("lan4")) == n, "подсеть не определилась — набор скрипта переписан"
+
+
+def test_the_lan_sets_follow_the_plumbing_of_the_tick_without_own_route_reads(tmp_path):
+    """Шаг идёт в такте монитора сразу после обхода: подсети — `gw.host.plumbing()` того же такта, маршрутов модуль
+    не читает."""
+    st, scene, _ = gw_ssh_stand(tmp_path, Scene(file={"ssh_port": 22}))
+    st.api.follow(table(ports=(22,)))
+    assert _last(scene.set_puts("lan4")) == nets([LAN4]) and _last(scene.set_puts("lan6")) == nets([LAN6, *LOCAL6])
+    assert "plumbing" in scene.gw_host.ops()
+    assert not scene.ops("route."), f"модуль читает маршруты сам: {scene.ops('route.')}"
+
+
+def test_no_default_route_leaves_both_lan_sets_alone(tmp_path):
+    """Маршрута по умолчанию нет: подсетей IPv4 нет (`()`), сегмента IPv6 нет (`None`) — наборы держит скрипт."""
+    st, scene, _ = gw_ssh_stand(tmp_path, Scene(file={"ssh_port": 22}, lan4=(), lan6=None))
+    st.api.follow(table(ports=(22,)))
+    assert scene.set_puts("lan4") == [] and scene.set_puts("lan6") == []
+
+
+def test_an_unread_plumbing_writes_no_set(tmp_path):
+    """Обвязка не прочитана — шаг ничего не решает: «не узнать», а не «подсетей нет»."""
+    st, scene, _ = gw_ssh_stand(tmp_path, Scene(file={"ssh_port": 22}))
+    scene.gw_host.reset("plumbing").raises("plumbing", ApiError("unavailable", {"via": "core"}))
+    got, _ = st.api.follow(table(ports=(22,)))
+    assert got is None and scene.ops("fw.gw_set_put") == [], scene.ops("fw.")
 
 
 def test_the_server_set_holds_the_link_endpoint(tmp_path):

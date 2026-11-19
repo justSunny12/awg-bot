@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import Protocol, Sequence
 
 from awgbot.core.job.model import JobHow
-from awgbot.core.lan.model import DomainCmd, DomainEdit, ListsState, OwnLists
+from awgbot.core.lan.model import DomainCmd, DomainEdit, ListsState, OwnFiles, OwnLists
 from awgbot.core.model import Ran
 
 
@@ -31,8 +31,8 @@ class Host(Protocol):
         """Адреса доменов «в туннель» — в набор заданием и его исход."""
         ...
 
-    def print_(self) -> str:
-        """Отпечаток обоих файлов своих списков."""
+    def files(self) -> OwnFiles:
+        """Отпечаток обоих файлов своих списков и есть ли каждый файл."""
         ...
 
     def counts(self) -> ListsState:

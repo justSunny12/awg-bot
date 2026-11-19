@@ -20,7 +20,8 @@
 
 Догадки стенда о стороне хоста (правятся здесь и в `_scene.py`): рукопожатия модуль читает `iface.show` или
 `iface.handshake` — подставной хост отвечает обоим из одного состояния; ключ аплинка в токене пометки — со слов
-ядра (`iface.params`); подсети интерфейса маршрута по умолчанию — `route.link_routes`; таблица «всё стоит» несёт
+ядра (`iface.params`); подсети интерфейса маршрута по умолчанию — `route.link_routes` и `route.link_routes6`, штамп
+договора линка — шапка конфига `link.gw_link_get("link")` (оба — в `Plumbing` обхода); таблица «всё стоит» несёт
 диапазоны Telegram и GitHub из скрипта обвязки; «перезапуск агента» — новая сборка над той же базой, часами и
 подставным хостом (`restart`); прерывание посреди транзакции — исключение `Killed` (не `Exception`) из ответа
 службы хоста.
@@ -36,7 +37,7 @@ from awgbot.agent.gw.host.model import Link, Plumbing, Probe, Stale, Uplink
 from awgbot.agent.kernel.host import HostRefused
 from tests5.kit import FakeClock, Stand, stand
 
-from ._scene import (ADMIN, CHANNEL_PORT, CLIENT, ENV, FakeDns, GH_NETS, GW_PUB, JOB, Killed, LAN, LAN_ADDR,
+from ._scene import (ADMIN, CHANNEL_PORT, CLIENT, ENV, FakeDns, GH_NETS, GW_PUB, JOB, Killed, LAN, LAN6, LAN_ADDR,
                      LAN_IF, LINK_ADDR, LINK_IF, LINK_KA, LINK_MOVED, LINK_NET, LINK_PRIV, LINK_PSK,
                      LINK_TEXT, MOVED_IP, NAME, NEW_PUB, PEER_LAN, ROUTER, SECRETS, SRV_IP, SRV_PUB, Scene,
                      TG_MARK, TG_NETS, UNIT, UPLINK_IF, UPLINK_NEW, UPLINK_NEW_PRIV, UPLINK_PREV, UPLINK_PRIV,
@@ -61,7 +62,8 @@ def make_probe(clock: FakeClock, *, up: bool = True, alive: bool = True, rx: int
                       device="ab12cd34", rule=rule, route=route),
         table=None,
         plumbing=Plumbing(unit=unit, enabled=True, mark="confirmed", lan_addr=LAN_ADDR, router=ROUTER,  # type: ignore[arg-type]
-                          current=True, installed=True),
+                          current=True, installed=True, lan_if=LAN_IF, lan_fail="", lan_nets=(LAN,),  # type: ignore[arg-type]
+                          lan_nets6=(LAN6,), contract="1"),
         checks=(), stale=stale or Stale())
 
 
@@ -158,7 +160,7 @@ def peers_of(st: Stand) -> Any:
     return found[0].api
 
 
-__all__ = ["ADMIN", "CHANNEL_PORT", "CLIENT", "ENV", "FakeDns", "GH_NETS", "GW_PUB", "JOB", "Killed", "LAN",
+__all__ = ["ADMIN", "CHANNEL_PORT", "CLIENT", "ENV", "FakeDns", "GH_NETS", "GW_PUB", "JOB", "Killed", "LAN", "LAN6",
            "LAN_ADDR", "LAN_IF", "LINK_ADDR", "LINK_IF", "LINK_KA", "LINK_MOVED", "LINK_NET", "LINK_PRIV",
            "LINK_PSK", "LINK_TEXT", "MOVED_IP", "NAME", "NEW_PUB", "PEER_LAN", "ROUTER", "SECRETS", "SRV_IP",
            "SRV_PUB", "Scene", "TG_MARK", "TG_NETS", "UNIT", "UPLINK_IF", "UPLINK_NEW", "UPLINK_NEW_PRIV",

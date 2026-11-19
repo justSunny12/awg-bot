@@ -1,6 +1,7 @@
 """_host — сторона хоста модуля gw.sshaccess: sshd шлюза (`host.*`), файл `firewall.env` и наборы с динамикой
-таблицы обвязки (`fw.gw_local`, `fw.gw_local_put`, `fw.gw_set_put`), локальная сеть внешнего интерфейса
-(`route.default_route`, `route.link_routes`, `route.link_routes6`), вторые владельцы правил (`host.fw_rivals`).
+таблицы обвязки (`fw.gw_local`, `fw.gw_local_put`, `fw.gw_set_put`), вторые владельцы правил (`host.fw_rivals`).
+Подсети локальной сети внешнего интерфейса модуль берёт у `gw.host` (`Plumbing.lan_nets`, `lan_nets6`) — своих
+чтений маршрутов нет.
 
 Чтения отвечают, что на хосте по факту; отказ службы хоста — `kernel.host.HostRefused` как есть: «не узнать» —
 не «sshd не запущен», не «владельца нет», не «подсети нет». Смена порта sshd — задание службы хоста
@@ -53,20 +54,6 @@ class Host(Protocol):
 
     def set_put(self, name: GwDynSet, elems: Sequence[str]) -> bool:
         """Набор с динамикой таблицы обвязки — состав целиком; ответ — менялось ли в ядре."""
-        ...
-
-    def default_dev(self) -> str | None:
-        """Интерфейс маршрута по умолчанию — внешний интерфейс шлюза; маршрута нет — `None`. Операция обвязки
-        (`route.default_route`) читается здесь напрямую, потому что `gw.host.Plumbing` интерфейс локальной сети не
-        называет."""
-        ...
-
-    def link_routes(self, dev: str) -> Sequence[str]:
-        """Подсети IPv4 маршрутов `scope link` интерфейса."""
-        ...
-
-    def link_routes6(self, dev: str) -> Sequence[str]:
-        """Префиксы IPv6 сегмента интерфейса."""
         ...
 
 

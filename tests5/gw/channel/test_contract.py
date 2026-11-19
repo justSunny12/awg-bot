@@ -70,7 +70,8 @@ def test_the_relay_refusals_and_the_breaks():
                                             "gw_bundle", "foreign"}
     assert model.RELAY == "relay"
     assert set(model.Broken.__args__) == {"", "no_space", "read_only", "io", "old_plumbing", "no_helper"}
-    assert set(model.Delivery.__args__) == {"own", "peer_svc", "lists"}
+    assert set(model.Delivery.__args__) == {"own", "peer_svc"}, \
+        "просить повтор можно только то, что сервер умеет прислать снова"
 
 
 def test_the_state_table_is_the_modules_and_stays_on_the_gateway():

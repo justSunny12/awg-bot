@@ -90,7 +90,7 @@ def _store(ctx: Ctx, digest: str, base: Rec | None, failure: Failure | None) -> 
     fp = ""
     if base is not None:
         try:
-            fp = ctx.host.print_()
+            fp = str(ctx.host.files().digest)
         except HostRefused as e:
             log.warning("свои списки: отпечаток файлов после применения не прочитан: %s", e)
     with ctx.store.tx():

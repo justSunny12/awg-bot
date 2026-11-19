@@ -18,7 +18,7 @@ from awgbot.agent.gw.sshaccess import follow as follow_step
 from awgbot.agent.gw.sshaccess import nets
 from awgbot.agent.gw.sshaccess.ctx import Ctx, allow_of
 from awgbot.agent.gw.sshaccess.model import Always, Followed, Saved
-from awgbot.agent.kernel.host import HostRefused
+from awgbot.agent.kernel.host import HostRefusal, HostRefused, api_error
 from awgbot.core.fw.model import GwLocal
 from awgbot.proto.errors import ApiError, invalid
 from awgbot.proto.types import Addr4, Net4
@@ -35,19 +35,20 @@ class GwSsh:
         local = c.host.local()
         env = c.gwhost.env()
         owner, rules = c.owner_static()
-        lan: list[str] = []
-        lan6: list[str] = list(nets.LOCAL6)
-        dev = c.host.default_dev()
-        if dev:
-            lan = list(c.host.link_routes(dev))
-            lan6 = nets.collapse(list(c.host.link_routes6(dev)) + list(nets.LOCAL6))
+        plumbing = c.gwhost.plumbing()
+        if plumbing.lan_nets is None:
+            # подсети локальной сети последний такт не узнал (или такта ещё не было): «не узнать», а не «закрыто»
+            raise api_error(HostRefusal(op="route.link_routes", code="unavailable"))
+        lan6 = list(nets.LOCAL6)
+        if plumbing.lan_nets6 is not None:
+            lan6 = nets.collapse([str(n) for n in plumbing.lan_nets6] + list(nets.LOCAL6))
         return Always(admin_ips=tuple(Addr4(str(a)) for a in env.admin_ips),
                       admin_extra=tuple(NetAny(str(a)) for a in (local.admin_ips_extra or ())),
                       server=c.server_host()[:253],
-                      lan=tuple(Net4(n) for n in nets.collapse(lan)),
+                      lan=tuple(Net4(n) for n in nets.collapse([str(n) for n in plumbing.lan_nets])),
                       lan6=tuple(NetAny(n) for n in lan6),
                       peer_nets=tuple(Net4(str(n)) for n in env.peer_lan_nets),
-                      current=bool(c.gwhost.plumbing().current),
+                      current=bool(plumbing.current),
                       omv_rules=rules if owner is not None and owner.kind == "omv" else 0)
 
     def saved(self) -> Saved:

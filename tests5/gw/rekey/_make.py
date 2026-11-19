@@ -13,11 +13,10 @@
   (`live = q:link`).
 
 Сборка — по докстроке `gw/rekey/build.py`:
-1. `build(base, *, host, ask, channel, join: Bind[JoinSide], max_age) -> Built[Api]`: `host` — `gw.host.api.Api`,
-   `channel` — `gw.channel.api.Api`, `ask` — `gw.ask.api.Api`, `join` — место порта `JoinSide` (берётся при вызове),
-   `max_age` — порог «линк жив» обвязки (`() -> int`, с): стенд отдаёт умолчание настройки `gw.host`
-   `HANDSHAKE_MAX_AGE`. Поиск меряет живое рукопожатие `gw.host.link_peer()`: сцена отвечает рукопожатием 10 с назад
-   (`alive`), 900 с назад (мёртв) или `None` (не узнать).
+1. `build(base, *, host, ask, channel, join: Bind[JoinSide]) -> Built[Api]`: `host` — `gw.host.api.Api`,
+   `channel` — `gw.channel.api.Api`, `ask` — `gw.ask.api.Api`, `join` — место порта `JoinSide` (берётся при вызове).
+   Поиск меряет живое рукопожатие `gw.host.link_peer()` и судит по его `alive` (порог — у `gw.host`): сцена отвечает
+   рукопожатием 10 с назад (`alive=True`), 900 с назад (`alive=False`) или `None` (не узнать).
 2. Исполнения портов — `gw/rekey/serves.py::Part(rekey_api)` и `serves.Asker(rekey_api)` (как у частей `gw.lan`,
    `gw.own`, `gw.svc`): слово разбирается в обработчике сразу; обработчику отдаётся тело, как его разобрал словарь.
 3. Ответы серверу (`link_ack`, `link_done`) уходят `channel.send` или `channel.queue` — тест принимает оба пути;
@@ -45,7 +44,7 @@ from awgbot.agent.gw.ask import api as ask_api
 from awgbot.agent.gw.channel import api as channel_api
 from awgbot.agent.gw.channel.model import Server, State
 from awgbot.agent.gw.host import api as gw_host_api
-from awgbot.agent.gw.host.model import HANDSHAKE_MAX_AGE, Applied, Link, LinkPeer
+from awgbot.agent.gw.host.model import Applied, Link, LinkPeer
 from awgbot.agent.gw.rekey import api as rekey_api
 from awgbot.agent.kernel.wiring import Built
 from awgbot.agent.wire import keys as wkeys
@@ -209,12 +208,14 @@ class Scene:
                     month_tx=0, at=self.clock.moment())
 
     def _peer(self) -> LinkPeer | None:
-        """Пир линка у ядра сейчас: рукопожатие 10 с назад (жив) или 900 с назад (мёртв); не узнать — `None`."""
+        """Пир линка у ядра сейчас: рукопожатие 10 с назад (жив) или 900 с назад (мёртв) — суждение `alive` даёт
+        `gw.host`; не узнать — `None`."""
         if self.unknown:
             return None
         ago = 10 if self.alive else 900
         return LinkPeer(pub=SRV_OLD, addr="203.0.113.10", port=51820,
-                        handshake=self.clock.clock.moment(self.clock.now() - timedelta(seconds=ago)))
+                        handshake=self.clock.clock.moment(self.clock.now() - timedelta(seconds=ago)),
+                        alive=self.alive)
 
     def _switch(self, conf: LinkConf, joining: bool = False) -> Applied:
         self.switches.append((conf.conf, joining))
@@ -298,7 +299,7 @@ class Proc:
 
 def _deps(scene: Scene) -> dict[str, Any]:
     return {"host": scene.gwhost, "channel": scene.channel, "ask": scene.ask,
-            "join": bound(scene.join, "gw.rekey.JoinSide"), "max_age": lambda: int(HANDSHAKE_MAX_AGE.default)}
+            "join": bound(scene.join, "gw.rekey.JoinSide")}
 
 
 def rekey_stand(tmp_path: str | Path, scene: Scene | None = None, *,

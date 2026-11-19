@@ -8,14 +8,16 @@
 Аргументы (договор сборки сверх общего вида):
 - `host` — сторона хоста (`_host.core.Core` над клиентом службы хоста: `host.sshd_listening`, `sshd_owner`,
   `omv_firewall_rules`, `port_busy`, `sshd_port_put` с ожиданием задания до `core.host.model.PORT_PUT_S` и
-  `port_put_result`, `fw_rivals`; `fw.gw_local`, `gw_local_put`, `gw_set_put`; `route.default_route`,
-  `link_routes`, `link_routes6`; у `Core` есть `monotonic` — часы срока ожидания задания; тестам — по протоколу
-  `_host.Host`);
+  `port_put_result`, `fw_rivals`; `fw.gw_local`, `gw_local_put`, `gw_set_put`; у `Core` есть `monotonic` — часы
+  срока ожидания задания; тестам — по протоколу `_host.Host`);
 - `gwhost` — договор `gw.host`: `env()` (адреса администратора из документа, подсети других шлюзов, подсеть
   пользователей сервера), `link()` (свой адрес линка — его /30 входит в подсети туннеля), `link_peer()` и
   `link_conf()` (хост сервера: адрес второй стороны в ядре, запас — `Endpoint` конфига), `plumbing()`
   (`installed` — без юнита такт ничего не пишет; `current` — есть ли цепочка `ssh_in`: без неё фильтр не
-  включается), `reassert(why, throttled)` — единственный путь к перевыставлению обвязки;
+  включается; `lan_nets`, `lan_nets6` — подсети локальной сети для наборов `lan4`, `lan6` и для `always()`:
+  `follow` монитор зовёт сразу после `gw.host.observed`, поля — того же такта; `lan_nets` не узнать — `always()`
+  отказывает общей формой службы хоста с операцией `route.link_routes`), `reassert(why, throttled)` — единственный
+  путь к перевыставлению обвязки;
 - `names` — порт сети: разрешение имён списка входа и хоста сервера (`names.Dns()`; тестам — по протоколу
   `names.Names`: `resolve(name) -> list[str]`, DNS не ответил — `OSError`). Память ответов (`names.TTL`, 15 мин)
   и «DNS молчит — прежний ответ» — у модуля;

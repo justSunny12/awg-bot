@@ -17,8 +17,9 @@ from awgbot.agent.kernel.host import HostRefused
 from awgbot.common import nets, srvaddr
 from awgbot.core.fw.model import GwTable
 from awgbot.core.link.model import Conf, GwEnv, GwState
+from awgbot.core.route.model import DefaultRoute
 from awgbot.core.unit.model import UnitState as CoreUnit
-from awgbot.proto.types import Addr4, Bytes, IfAddr4, IfName, Moment, Port, Seconds
+from awgbot.proto.types import Addr4, Bytes, IfAddr4, IfName, Moment, Net4, Port, Seconds
 
 LINK_IF: Final = "awglink"             # интерфейс линка, пока юнит обвязки его не назвал (как у скрипта обвязки)
 RSV_IF: Final = "awgrsv"               # линк к резерву: аплинком не бывает
@@ -76,11 +77,50 @@ def enabled_of(got: CoreUnit) -> bool:
     return str(got.file_state) in _ENABLED
 
 
-def plumbing(st: GwState | None, unit_now: UnitState, enabled: bool | None) -> Plumbing:
+def plumbing(st: GwState | None, unit_now: UnitState, enabled: bool | None, *,
+             lan: tuple[tuple[Net4, ...] | None, tuple[str, ...] | None] = (None, None),
+             contract: str | None = None) -> Plumbing:
     mark: Mark = st.mark if st is not None and st.applied else "unknown"
+    lan4, lan6 = lan
     return Plumbing(unit=unit_now, enabled=enabled, mark=mark, lan_addr=st.lan_addr if st else None,
                     router=st.router if st else None, current=bool(st and st.current),
-                    installed=bool(st and st.installed))
+                    installed=bool(st and st.installed),
+                    lan_if=IfName(str(st.lan_if)) if st is not None and st.lan_if else None,
+                    lan_fail=str(st.lan_fail) if st is not None else None,
+                    lan_nets=lan4, lan_nets6=lan6, contract=contract)
+
+
+# ── подсети интерфейса маршрута по умолчанию, штамп договора линка ──────────
+def lan_nets(host: Host, route: DefaultRoute | None) -> tuple[tuple[Net4, ...] | None, tuple[str, ...] | None]:
+    """(подсети IPv4, префиксы IPv6) интерфейса маршрута по умолчанию — внешнего интерфейса шлюза. Маршрут не
+    прочитан — оба «не узнать»; маршрута нет — подсетей IPv4 нет, сегмента IPv6 нет («не узнать»: набор `lan6`
+    тогда не трогают, как и прежде); отказ одного из двух чтений — «не узнать» только у него."""
+    if route is None:
+        return None, None
+    if not route.present or not route.dev:
+        return (), None
+    dev = str(route.dev)
+    v4: tuple[Net4, ...] | None
+    v6: tuple[str, ...] | None
+    try:
+        v4 = tuple(Net4(str(n)) for n in host.link_routes(dev))
+    except HostRefused:
+        v4 = None
+    try:
+        v6 = tuple(str(n) for n in host.link_routes6(dev))
+    except HostRefused:
+        v6 = None
+    return v4, v6
+
+
+def contract(host: Host) -> str | None:
+    """Штамп договора линка из шапки стоящего конфига линка: конфига нет — `""`; не прочитан — `None`. Сам конфиг
+    (с ключами) из обхода никуда не уходит."""
+    try:
+        conf = host.gw_link_get("link")
+    except HostRefused:
+        return None
+    return "" if conf is None else str(conf.stamp)
 
 
 # ── таблица ──────────────────────────────────────────────────────────────────
@@ -222,6 +262,6 @@ def uplink(host: Host, iface: str, clock: Clock) -> Uplink:
                   device=device, rule=rule, route=route)
 
 
-__all__ = ["CHAINS", "LINK_IF", "RSV_IF", "TG_MARK", "UPLINK_TABLE", "conf_endpoint", "endpoint_host", "enabled_of",
-           "env", "handshake", "link", "link_if", "moment_of", "plumbing", "set_items", "state", "table", "table_of",
-           "token", "unit", "unit_state", "uplink", "uplink_conf", "uplink_if"]
+__all__ = ["CHAINS", "LINK_IF", "RSV_IF", "TG_MARK", "UPLINK_TABLE", "conf_endpoint", "contract", "endpoint_host",
+           "enabled_of", "env", "handshake", "lan_nets", "link", "link_if", "moment_of", "plumbing", "set_items",
+           "state", "table", "table_of", "token", "unit", "unit_state", "uplink", "uplink_conf", "uplink_if"]

@@ -12,6 +12,7 @@
 """
 from __future__ import annotations
 
+import hashlib
 import os
 
 import pytest
@@ -298,7 +299,52 @@ def test_domain_list_longer_than_the_canon_is_limit_not_a_cut_list(helpers, core
 def test_domain_print_is_a_sha256_and_stable_without_files(helpers, core_as):
     agent = core_as("agent")
     first, second = agent.call("lan.domain_print"), agent.call("lan.domain_print")
-    assert first == second and len(first) == 64 and all(c in "0123456789abcdef" for c in first), first
+    assert first == second, (first, second)
+    assert len(first.digest) == 64 and all(c in "0123456789abcdef" for c in first.digest), first
+
+
+def test_domain_print_without_files_says_no_files_not_empty_lists(helpers, core_as):
+    """Файлов нет — признаки `False`, на месте каждого в отпечатке «-»: отпечаток не совпадает с отпечатком пустых
+    файлов (отсутствие файла — не удаление записей)."""
+    agent = core_as("agent")
+    absent = agent.call("lan.domain_print")
+    assert (absent.vpn, absent.ru) == (False, False), absent
+    assert absent.digest == hashlib.sha256(b"-\0-\0").hexdigest(), absent
+    helpers.file(f"{mk.DNSMASQ_D}/{mk.OWN_VPN}", "")
+    helpers.file(f"{mk.DNSMASQ_D}/{mk.OWN_RU}", "")
+    empty = agent.call("lan.domain_print")
+    assert (empty.vpn, empty.ru) == (True, True) and empty.digest != absent.digest, empty
+
+
+def test_domain_print_tells_each_missing_file_apart(helpers, core_as):
+    """Нет одного из двух файлов — признак только у него: по одному отпечатку это неотличимо от правки."""
+    helpers.file(f"{mk.DNSMASQ_D}/{mk.OWN_VPN}", "nftset=/example.org/4#inet#awg_lan#lan_vpn4\n")
+    got = core_as("agent").call("lan.domain_print")
+    assert (got.vpn, got.ru) == (True, False), got
+    helpers.remove(f"{mk.DNSMASQ_D}/{mk.OWN_VPN}")
+    helpers.file(f"{mk.DNSMASQ_D}/{mk.OWN_RU}", "")
+    got = core_as("agent").call("lan.domain_print")
+    assert (got.vpn, got.ru) == (False, True), got
+
+
+def test_domain_print_follows_the_content_of_the_files(helpers, core_as):
+    agent = core_as("agent")
+    helpers.file(f"{mk.DNSMASQ_D}/{mk.OWN_VPN}", "nftset=/example.org/4#inet#awg_lan#lan_vpn4\n")
+    helpers.file(f"{mk.DNSMASQ_D}/{mk.OWN_RU}", "")
+    before = agent.call("lan.domain_print")
+    want = hashlib.sha256(b"nftset=/example.org/4#inet#awg_lan#lan_vpn4\n\0\0").hexdigest()
+    assert before.digest == want, before
+    helpers.file(f"{mk.DNSMASQ_D}/{mk.OWN_VPN}", "nftset=/example.com/4#inet#awg_lan#lan_vpn4\n")
+    assert agent.call("lan.domain_print").digest != before.digest, "правка файла не сменила отпечаток"
+
+
+def test_an_unreadable_own_file_is_present_with_a_dash_in_the_print(helpers, core_as):
+    """Файл есть, а не прочитан, — он есть (не «файлов нет»), на его месте в отпечатке «-»."""
+    helpers.file(f"{mk.DNSMASQ_D}/{mk.OWN_RU}", "")
+    helpers.unreadable(f"{mk.DNSMASQ_D}/{mk.OWN_VPN}")
+    got = core_as("agent").call("lan.domain_print")
+    assert (got.vpn, got.ru) == (True, True), got
+    assert got.digest == hashlib.sha256(b"-\0\0").hexdigest(), got
 
 
 def test_domain_fill_is_a_lanfill_job(helpers, core_as):

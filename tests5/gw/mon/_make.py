@@ -6,8 +6,9 @@
   нижние модули области и `notify.eventq`, `identity`, `channels.telegram`); действия после доставки
   `gw.mon.streak_armed` / `gw.mon.streak_disarmed` (`Ack.eager`); реакции настроек `monitor_minutes`,
   `link_alert_loud`, `temp_alert_c` → `gw.keep.tick()`;
-- соседи — по их `api.py`: `gw.host` (`probe`, `observed`, `heal`, `reassert`, `link`, `uplink`, `plumbing`, `env`,
-  `link_conf` — штамп контракта линка в стоящем конфиге),
+- соседи — по их `api.py`: `gw.host` (`probe`, `observed`, `heal`, `reassert`, `link`, `uplink`, `env`, `plumbing` —
+  в нём и штамп контракта линка `contract`; секретный `link_conf` сцена отдаёт с другим штампом — чтобы чтение было
+  видно),
   `gw.channel` (`snapshot_put`, `state`, `server`, `traffic`), `gw.sshaccess.follow(table)`, `gw.lan.observe(probe)`,
   `gw.own.observe()`, `gw.svc.observe()` / `scan()`, `gw.reserve.observe()` / `snapshot()`, `gw.cfg.tick()` /
   `prints()`, `gw.keep.tick()`, `health` (`hardware`, `awg_module`, `alert_streak`, `boot`), `updates.installed()`,
@@ -197,8 +198,7 @@ class Scene:
         self.mark = "confirmed"
         self.lan_addr: str | None = LAN_ADDR
         self.healed = Healed()
-        self.link_conf: LinkConf | None = LinkConf(
-            conf=STAMP_LINE.format(CONTRACT) + "[Interface]\n")                  # type: ignore[arg-type]
+        self.contract: str | None = CONTRACT             # штамп договора линка в обходе gw.host; None — не узнан
         self.reasserted = Reasserted(state="done")
         # соседи области
         self.ssh_checks: tuple[Check, ...] = (chk("ssh_port", True, "ssh"),)
@@ -254,7 +254,7 @@ class Scene:
 
     def plumbing(self) -> Plumbing:
         return Plumbing(unit="active", enabled=True, mark=self.mark, lan_addr=self.lan_addr,             # type: ignore[arg-type]
-                        router="192.168.50.1", current=True, installed=True)                           # type: ignore[arg-type]
+                        router="192.168.50.1", current=True, installed=True, contract=self.contract)  # type: ignore[arg-type]
 
     def probe(self) -> Probe:
         return Probe(link=self.link(), uplink=self.uplink(), table=self.table, plumbing=self.plumbing(),
@@ -299,7 +299,7 @@ class Scene:
         self._on("gw.host", g, "link", self.link)
         self._on("gw.host", g, "uplink", self.uplink)
         self._on("gw.host", g, "plumbing", self.plumbing)
-        self._on("gw.host", g, "link_conf", lambda: self.link_conf)
+        self._on("gw.host", g, "link_conf", lambda: LinkConf(conf=STAMP_LINE.format("99") + "[Interface]\n"))
         self._on("gw.host", g, "env", lambda: Env(client_subnet="10.8.0.0/24", link_if="awg-gw",       # type: ignore[arg-type]
                                                   admin_ips=("10.8.0.2",), lan_mode=True,            # type: ignore[arg-type]
                                                   lan_subnets=("192.168.50.0/24",), peer_lan_nets=(),  # type: ignore[arg-type]

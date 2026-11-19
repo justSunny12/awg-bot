@@ -23,7 +23,6 @@ from awgbot.agent.gw.mon.model import Check, CheckCode, Note
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.core.dns.model import Upstream
 from awgbot.core.fw.model import GwLanTable
-from awgbot.core.link.model import GwState
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Addr4, IfName, Moment, Net4
 
@@ -135,16 +134,12 @@ def observe(ctx: Ctx, probe: Probe) -> tuple[Transit | None, tuple[Check, ...]]:
             with ctx.store.tx():
                 ctx.store.seen_put(None)
         return None, ()
-    try:
-        # итог обвязки читается своей стороной хоста напрямую: `gw.host.Plumbing` не называет ни интерфейс локальной
-        # сети, ни причину, по которой раздел VPN-транзита не применился
-        gw: GwState | None = ctx.host.plumbing()
-    except HostRefused as e:
-        log.warning("шлюз: итог обвязки не прочитан: %s", e)
-        gw = None
-    lan_if = str(gw.lan_if) if gw is not None and gw.lan_if else None
-    lan_fail = str(gw.lan_fail) if gw is not None else ""
-    lan_addr = probe.plumbing.lan_addr or (gw.lan_addr if gw is not None else None)
+    # итог прогона обвязки — из обхода того же такта (`gw.host.probe`): не прочитан — интерфейса нет (переезд не
+    # сверяется) и причины нет (снесённую таблицу решает её собственное чтение)
+    plumbing = probe.plumbing
+    lan_if = str(plumbing.lan_if) if plumbing.lan_if else None
+    lan_fail = str(plumbing.lan_fail or "")
+    lan_addr = plumbing.lan_addr
     subnet = str(env.lan_subnets[0]) if env.lan_subnets else None
     checks: list[Check] = []
     # помощника списков не было при последней попытке — фиды применить нечем, ни свои, ни из канала

@@ -3,9 +3,10 @@
 (`lan4`, `lan6`; DHCP, RA и DHCPv6 меняют подсеть и префикс).
 
 Набор, чей состав не узнать (подсеть не определилась, хост сервера не прочитан, подсети туннеля не узнать), не
-трогается: его держит скрипт обвязки или прошлая сверка. Разрешились все имена — их адреса запоминаются в
-`firewall.env` (`SSH_ALLOW_RESOLVED`): скрипт кладёт их в набор до первого такта после перезагрузки; DNS молчит —
-файл не трогается, в наборе — прежний адрес. Наборов в таблице нет (обвязка прежнего вида) — правило встаёт
+трогается: его держит скрипт обвязки или прошлая сверка. Подсети локальной сети — `gw.host.plumbing()`
+(`lan_nets`, `lan_nets6` обхода этого же такта); своих чтений маршрутов у модуля нет. Разрешились все имена — их
+адреса запоминаются в `firewall.env` (`SSH_ALLOW_RESOLVED`): скрипт кладёт их в набор до первого такта после
+перезагрузки; DNS молчит — файл не трогается, в наборе — прежний адрес. Наборов в таблице нет (обвязка прежнего вида) — правило встаёт
 перевыставлением обвязки, не чаще раза в `gw.host.model.REASSERT_GAP_S`.
 """
 from __future__ import annotations
@@ -43,23 +44,16 @@ def desired(ctx: Ctx, local: GwLocal) -> dict[GwDynSet, list[str]]:
     if server is not None:
         out["server4"] = nets.collapse(server)
     try:
-        # интерфейс локальной сети — интерфейс маршрута по умолчанию, читаемый своей стороной хоста напрямую:
-        # `gw.host.Plumbing` его не называет
-        dev = ctx.host.default_dev()
-    except HostRefused as e:
-        log.warning("шлюз: маршрут по умолчанию не прочитан: %s", e)
-        dev = None
-    if dev:
-        try:
-            lan = list(ctx.host.link_routes(dev))
-            if lan:
-                out["lan4"] = nets.collapse(lan)
-        except HostRefused as e:
-            log.warning("шлюз: подсети локальной сети не прочитаны: %s", e)
-        try:
-            out["lan6"] = nets.collapse(list(ctx.host.link_routes6(dev)) + list(nets.LOCAL6))
-        except HostRefused as e:
-            log.warning("шлюз: префиксы IPv6 локальной сети не прочитаны: %s", e)
+        # подсети интерфейса маршрута по умолчанию — из обхода `gw.host` этого же такта: монитор зовёт `follow` сразу
+        # после `observed`
+        plumbing = ctx.gwhost.plumbing()
+    except (HostRefused, ApiError) as e:
+        log.warning("шлюз: обвязка не прочитана: %s", e)
+        return out
+    if plumbing.lan_nets:                     # маршрута нет, подсетей нет или не узнать — набор не трогается
+        out["lan4"] = nets.collapse([str(n) for n in plumbing.lan_nets])
+    if plumbing.lan_nets6 is not None:        # не узнать или сегмента нет — набор не трогается
+        out["lan6"] = nets.collapse([str(n) for n in plumbing.lan_nets6] + list(nets.LOCAL6))
     return out
 
 

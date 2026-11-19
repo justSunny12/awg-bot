@@ -59,7 +59,8 @@ def run(ctx: Ctx, body: Body) -> Outcome:
         return out
     cidr, address, fixed = _standing(link)
     try:
-        got = check_conf.check_doc(raw, link_cidr=cidr, address=address, fixed=fixed, allowed=_allowed(raw.env, cidr))
+        got = check_conf.check_doc(raw, link_cidr=cidr, address=address, fixed=fixed,
+                                   allowed=_allowed(raw.env, cidr, _iface_nets(ctx)))
     except check.CfgRefused as e:
         _rejected(ctx, out, e)
         return out
@@ -191,11 +192,23 @@ def _net(tok: str) -> ipaddress.IPv4Network | None:
     return net if isinstance(net, ipaddress.IPv4Network) else None
 
 
-def _allowed(env: EnvPut | None, cidr: str) -> AllowedCheck:
+def _iface_nets(ctx: Ctx) -> tuple[str, ...]:
+    """Подсети интерфейса шлюза по умолчанию по обходу последнего такта (`gw.host.plumbing().lan_nets`). Не узнать —
+    пусто: эта часть правила проходит мимо, пересечение тогда ловит второй рубеж — скрипт линка при постановке
+    (ему `gw.host.apply` отдаёт подсети, прочитанные живьём)."""
+    try:
+        got = ctx.host.plumbing().lan_nets
+    except (HostRefused, ApiError) as e:
+        log.warning("шлюз: подсети интерфейса для проверки документа не прочитаны: %s", e)
+        return ()
+    return tuple(str(n) for n in got or ())
+
+
+def _allowed(env: EnvPut | None, cidr: str, iface_nets: Sequence[str] = ()) -> AllowedCheck:
     """`AllowedIPs` линка строго из того же документа: подсеть пользователей и /30 линка обязательны, подсети
     соседей и /32 резолвера — только из документа, все частные, префикс не короче `ALLOWED_MIN_PREFIX`, не больше
-    `ALLOWED_MAX` записей, без пересечений с локальными подсетями шлюза. Пересечение с подсетями интерфейса шлюза
-    сверяет второй рубеж — скрипт линка при постановке."""
+    `ALLOWED_MAX` записей, без пересечений с локальными подсетями шлюза (`LAN_SUBNETS` документа) и с подсетями его
+    интерфейса по умолчанию (`iface_nets`; не узнаны — эту часть сверяет только второй рубеж, скрипт линка)."""
     src: Mapping[str, str] = {str(k): v for k, v in (env or {}).items()}
 
     def norm(key: str) -> str:
@@ -217,7 +230,7 @@ def _allowed(env: EnvPut | None, cidr: str) -> AllowedCheck:
             return "link_allowed_ips"
         if any(n not in want_nets for n in nets):
             return "link_allowed_ips"
-        for other in norm("LAN_SUBNETS").split():
+        for other in [*norm("LAN_SUBNETS").split(), *iface_nets]:
             try:
                 o = ipaddress.ip_network(other, strict=False)
             except ValueError:

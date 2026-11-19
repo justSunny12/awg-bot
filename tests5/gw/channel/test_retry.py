@@ -14,27 +14,27 @@ from tests5.kit import bound
 
 
 def test_without_a_break_there_is_nothing_to_ask(ch):
-    for d in ("own", "peer_svc", "lists"):
+    for d in ("own", "peer_svc"):
         assert ch.api.retry_due(d) is False, d
 
 
 @pytest.mark.parametrize("broken", ["no_space", "read_only", "io"])
 def test_a_write_break_is_due_only_after_the_term(ch, broken):
     """Поломку записи чинят руками: просить повтор — когда отказ стоит не меньше срока."""
-    ch.api.retry_note("lists", broken)
-    assert ch.api.retry_due("lists") is False, "просьба повторить — сразу после поломки"
+    ch.api.retry_note("own", broken)
+    assert ch.api.retry_due("own") is False, "просьба повторить — сразу после поломки"
     ch.advance(RETRY_AFTER_S - 1)
-    assert ch.api.retry_due("lists") is False, "просьба повторить раньше срока"
+    assert ch.api.retry_due("own") is False, "просьба повторить раньше срока"
     ch.advance(2)
-    assert ch.api.retry_due("lists") is True, "поломка стоит дольше срока, а просить не пора"
+    assert ch.api.retry_due("own") is True, "поломка стоит дольше срока, а просить не пора"
 
 
 @pytest.mark.parametrize("broken", ["old_plumbing", "no_helper"])
 def test_a_break_lifted_by_an_event_is_due_at_once(ch, broken):
     """Обвязку старого образца и нехватку помощника снимает событие на шлюзе: часть спрашивает, когда оно
     наступило, — просьба идёт сразу, без срока от отказа."""
-    ch.api.retry_note("lists", broken)
-    assert ch.api.retry_due("lists") is True, "поломка снята событием, а просить ждут срока"
+    ch.api.retry_note("own", broken)
+    assert ch.api.retry_due("own") is True, "поломка снята событием, а просить ждут срока"
 
 
 def test_an_applied_delivery_clears_the_mark(ch):
@@ -50,17 +50,16 @@ def test_deliveries_are_counted_apart(ch):
     ch.api.retry_note("peer_svc", "no_space")
     assert ch.api.retry_due("own") is True
     assert ch.api.retry_due("peer_svc") is False
-    assert ch.api.retry_due("lists") is False
 
 
 def test_a_repeated_break_does_not_restart_the_term(ch):
     """Та же поломка на каждом такте — срок идёт от первой, иначе просьба не наступила бы никогда."""
-    ch.api.retry_note("lists", "io")
+    ch.api.retry_note("own", "io")
     for _ in range(10):
         ch.advance(RETRY_AFTER_S / 10)
-        ch.api.retry_note("lists", "io")
+        ch.api.retry_note("own", "io")
     ch.advance(1)
-    assert ch.api.retry_due("lists") is True
+    assert ch.api.retry_due("own") is True
 
 
 @pytest.mark.parametrize("broken", ["io", "no_helper"])

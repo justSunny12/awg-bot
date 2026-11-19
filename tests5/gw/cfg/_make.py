@@ -22,7 +22,8 @@
    вопроса) и приход документа. «Конфиг этого шлюза» — ключ устройства присланного аплинка равен его `pubkey` либо
    `prev_pubkey` (двойник — `same_device=False`).
 5. Граница `link` документа — /30 и свой адрес из `Address` установленного конфига (`gw.host.link_conf()`), оттуда же
-   неизменяемое (ключи, PSK, обфускация); правило `AllowedIPs` шлюза пропускает подсеть пользователей и /30 линка.
+   неизменяемое (ключи, PSK, обфускация); правило `AllowedIPs` шлюза пропускает подсеть пользователей и /30 линка;
+   подсети интерфейса по умолчанию — `gw.host.plumbing().lan_nets` (сцена: `Scene.lan_nets`).
 6. «Стоящее» для «молча или вопрос»: аплинк — `gw.host.uplink_conf()`, почта — `notify.mail.secret()`,
    администратор — привязки Telegram `identity.admin()`, бот — `channels.telegram.adapter()` и памятка применённого
    раздела; проба `probe(token)` называет номер бота, он обязан совпасть с номером в токене; env — `gw.host.env()`.
@@ -46,7 +47,7 @@ from awgbot.agent.gw.ask import api as ask_api
 from awgbot.agent.gw.channel import api as channel_api
 from awgbot.agent.gw.channel.model import Server, State
 from awgbot.agent.gw.host import api as gwhost_api
-from awgbot.agent.gw.host.model import Applied, Reasserted, UplinkPut
+from awgbot.agent.gw.host.model import Applied, Plumbing, Reasserted, UplinkPut
 from awgbot.agent.gw.join import api as join_api
 from awgbot.agent.gw.reserve import api as reserve_api
 from awgbot.agent.gw.reserve.model import Put
@@ -106,6 +107,7 @@ class Scene:
         self.rsv_prints: tuple[str, str] = ("", "")
         self.phase: str | None = None
         self.fresh = False
+        self.lan_nets: tuple[str, ...] | None = ("192.168.50.0/24",)   # подсети интерфейса; None — не узнать
         # исходы действий
         self.applied = Applied(state="ok", changed=(), how="unchanged")
         self.up_put = UplinkPut(state="applied")
@@ -142,6 +144,7 @@ class Scene:
         g.answer_with("env", lambda: env_fact(self.env))
         g.answer_with("link_conf", lambda: doc.LinkConf(conf=self.link_text))
         g.answer_with("uplink_conf", lambda: self.up)
+        g.answer_with("plumbing", lambda: plumbing_fact(self.lan_nets))
         self._on(g, "gwhost", "apply", self._apply)
         self._on(g, "gwhost", "uplink_put", self._uplink_put)
         self._on(g, "gwhost", "uplink_keys_put", self._keys_put)
@@ -273,6 +276,12 @@ class Scene:
         return [n for n in self.journal if n in keep]
 
 
+def plumbing_fact(lan_nets: tuple[str, ...] | None) -> Plumbing:
+    """Обвязка по последнему такту: юнит стоит, подсети интерфейса по умолчанию — `lan_nets`."""
+    return Plumbing(unit="active", enabled=True, mark="confirmed", lan_addr="192.168.50.2",   # type: ignore[arg-type]
+                    router="192.168.50.1", current=True, installed=True, lan_nets=lan_nets)  # type: ignore[arg-type]
+
+
 def in_tx(kernel: Kernel) -> bool:
     """Открыта ли транзакция базы в этом потоке: глубина рамки `Kernel.tx` или признак соединения."""
     depth = getattr(getattr(kernel, "_txl", None), "depth", 0) or 0
@@ -376,5 +385,5 @@ class Rig:
 __all__ = ["LINK_PRIV", "ACK_NOTE", "ADMIN", "ADMIN2", "APPLIED", "DEAD", "DEV_PUB", "EMERGENCY", "ENV", "LINK_ADDR", "MAIL_PASSWORD",
            "MOVED_UPLINK", "NEW_BOT", "OLD_BOT", "OTHER_PUB", "REJECTED", "ROLLBACK_FAILED", "ROLLED_BACK", "Rig",
            "STANDING_UPLINK", "SWITCHED", "Scene", "THIRD_BOT", "TOKEN", "TOKEN2", "TWIN_PUB", "UNKNOWN", "UP_FAILED", "body_of",
-           "checked", "document", "draft_of", "env_fact", "in_tx", "link_conf", "link_fact", "mail", "note_codes",
+           "checked", "document", "draft_of", "env_fact", "in_tx", "plumbing_fact", "link_conf", "link_fact", "mail", "note_codes",
            "quorum_sec", "refusal", "reserve_sec", "section_prints", "uplink", "uplink_conf", "uplink_fact"]

@@ -4,8 +4,9 @@
 - модуль исполняет три договора — свой `gw.sshaccess.Api`, `sshaccess.Api` целиком и `firewall.Inbound`; сборка
   отдаёт кортеж из трёх `Built` (свой первым, затем `sshaccess`, затем `firewall`);
 - нужды: `gw.host.reassert(why, throttled)` (единственный путь к рестарту юнита), `gw.host.env()`,
-  `gw.host.plumbing().current`; сторона хоста — `fw.gw_local`, `fw.gw_local_put` (файл `firewall.env`),
-  `fw.gw_set_put` (наборы с динамикой), `route.link_routes`, `route.link_routes6`, `host.sshd_listening`,
+  `gw.host.plumbing()` (`current`; подсети локальной сети `lan_nets`, `lan_nets6` — обход того же такта); сторона
+  хоста — `fw.gw_local`, `fw.gw_local_put` (файл `firewall.env`), `fw.gw_set_put` (наборы с динамикой),
+  `host.sshd_listening`,
   `sshd_effective`, `sshd_owner`, `port_busy`, `omv_firewall_rules`, `fw_rivals`, `sshd_port_put`,
   `port_put_result` и `job.wait` (задание `sshdport`);
 - своего такта нет: `follow(table)` — шаг такта монитора; событие `evt_gateway_ssh_port_followed` (раз на значение,
@@ -19,14 +20,14 @@
   имени нет — пусто; DNS молчит — `OSError`);
 - подсети туннеля шлюза (`tunnel_nets4`) — `Env.client_subnet` и /30 линка (`gw.host.link().addr`); сервер
   (`server4`) — адрес второй стороны линка в ядре (`gw.host.link_peer()`), запас — хост `Endpoint` конфига линка;
-- интерфейс локальной сети для `route.link_routes`/`link_routes6` — интерфейс маршрута по умолчанию
-  (`route.default_route`); подставная служба хоста отвечает одним и тем же при любом имени;
+- подсети локальной сети — `gw.host.plumbing().lan_nets` / `lan_nets6` (сцена: `lan4`, `lan6`; `None` — не узнать);
+  своих чтений маршрутов у модуля нет — подставная служба хоста `route.*` не знает;
 - таблица обвязки (`table()`) — как её снял такт монитора: у обвязки нового образца все шесть наборов с динамикой;
   порты SSH таблицы задаёт одна функция `ports_of()` (форма `Table.ssh_ports` — её единственное место);
 - канал действия — по актору вызова (`telegram:<номер>` — чат бота шлюза, `cli:<пользователь>` — терминал шлюза).
 
 `Scene` — хост шлюза глазами модуля: файл `firewall.env` (поля `core.fw.model.GwLocal`), наборы с динамикой, sshd
-(порты, владелец, задание смены порта), маршруты локальной сети; общий журнал вызовов службы хоста и
+(порты, владелец, задание смены порта), подсети локальной сети в обходе `gw.host`; общий журнал вызовов службы хоста и
 `gw.host.reassert` по порядку (правило «таблица → sshd → возврат»).
 """
 from __future__ import annotations
@@ -45,7 +46,6 @@ from awgbot.core.host.model import PortHolder, PortPut, Rivals, SshdOwner
 from awgbot.core.iface.model import LinkAddrs
 from awgbot.core.job.model import Job, Started
 from awgbot.core.model import Ran
-from awgbot.core.route.model import DefaultRoute
 from awgbot.proto.errors import ApiError
 from tests5.kit import FakeClock, FakeHost, Stand, fake, stand
 
@@ -91,7 +91,7 @@ class Names:
 
 
 class Scene:
-    """Хост шлюза: файл `firewall.env`, наборы с динамикой, sshd, маршруты локальной сети, обвязка."""
+    """Хост шлюза: файл `firewall.env`, наборы с динамикой, sshd, обвязка (с подсетями локальной сети)."""
 
     def __init__(self, *, file: dict[str, Any] | None = None, listening: tuple[int, ...] | None = (22,),
                  owner: str = "", lan4: tuple[str, ...] | None = (LAN4,), lan6: tuple[str, ...] | None = (LAN6,),
@@ -100,8 +100,8 @@ class Scene:
         self.file: dict[str, Any] = dict(file or {})          # поля GwLocal, которые записаны в файле
         self.listening = listening                            # None — служба хоста отказывает (не узнать)
         self.owner: str | None = owner                        # None — `sshd_owner` отказывает
-        self.lan4 = lan4                                      # None — ядро не ответило
-        self.lan6 = lan6
+        self.lan4 = lan4                                      # `Plumbing.lan_nets`: None — обход не узнал
+        self.lan6 = lan6                                      # `Plumbing.lan_nets6`: None — не узнал или сегмента нет
         self.sets: dict[str, tuple[str, ...]] = {}
         self.sets_absent = sets_absent                         # обвязка прежнего вида: наборов нет
         self.busy: dict[int, str | None] = {}
@@ -121,10 +121,6 @@ class Scene:
             "fw.gw_local": self._local,
             "fw.gw_local_put": self._local_put,
             "fw.gw_set_put": self._set_put,
-            "route.link_routes": lambda dev: self._routes(self.lan4, "route.link_routes"),
-            "route.link_routes6": lambda dev: self._routes(self.lan6, "route.link_routes6"),
-            "route.default_route": lambda: DefaultRoute(present=True, dev=LAN_IF, via="192.168.50.1"),  # type: ignore[arg-type]
-            "route.default_devs": lambda: (LAN_IF,),
             "iface.addrs_all": lambda: (LinkAddrs(name=LAN_IF, addrs=("192.168.50.2/24",)),),            # type: ignore[arg-type]
             "host.sshd_listening": self._listening,
             "host.sshd_effective": self._listening,
@@ -147,7 +143,8 @@ class Scene:
                                            addr=LINK_ADDR, peer=SERVER, month="2026-01", month_rx=0,      # type: ignore[arg-type]
                                            month_tx=0, at="2026-01-15T12:00:00+03:00"))                  # type: ignore[arg-type]
         g.answer_with("link_conf", lambda: LinkConf(conf=link_conf_text()))
-        g.answer_with("link_peer", lambda: LinkPeer(pub=WG_PUB, addr=SERVER, port=51820, handshake=None))  # type: ignore[arg-type]
+        g.answer_with("link_peer", lambda: LinkPeer(pub=WG_PUB, addr=SERVER, port=51820, handshake=None,  # type: ignore[arg-type]
+                                                    alive=False))
         g.answer_with("uplink", lambda: Uplink(iface=None, handshake="absent", age=None, endpoint="",
                                                endpoint_is_ip=False, device="", rule=None, route=None))
 
@@ -185,12 +182,6 @@ class Scene:
         self.sets[name] = tuple(elems)
         return before != tuple(elems)
 
-    @staticmethod
-    def _routes(value: tuple[str, ...] | None, op: str) -> tuple[str, ...]:
-        if value is None:
-            raise refusal(op, "failed", "exit")
-        return value
-
     def _listening(self) -> tuple[int, ...]:
         if self.listening is None:
             raise refusal("host.sshd_listening", "failed", "timeout")
@@ -219,7 +210,8 @@ class Scene:
 
     def _plumbing(self) -> Plumbing:
         return Plumbing(unit="active", enabled=True, mark="confirmed", lan_addr="192.168.50.2",           # type: ignore[arg-type]
-                        router="192.168.50.1", current=self.current, installed=True)                       # type: ignore[arg-type]
+                        router="192.168.50.1", current=self.current, installed=True,                       # type: ignore[arg-type]
+                        lan_if=LAN_IF, lan_fail="", lan_nets=self.lan4, lan_nets6=self.lan6)               # type: ignore[arg-type]
 
     def _reassert(self, why: str, throttled: bool = False) -> Reasserted:
         self.journal.append(("gw.host.reassert", {"why": why, "throttled": throttled}))

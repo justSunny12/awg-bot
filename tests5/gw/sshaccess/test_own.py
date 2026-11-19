@@ -45,6 +45,33 @@ def test_always_refuses_when_the_host_does_not_answer(tmp_path):
     assert (e.name, e.data.get("via")) == ("unavailable", "core")
 
 
+def test_always_takes_the_lan_from_the_plumbing_of_the_last_tick(tmp_path):
+    """Локальная сеть «открыта всегда» — по обходу `gw.host` (`Plumbing.lan_nets`, `lan_nets6`): своих чтений
+    маршрутов у модуля нет."""
+    scene = Scene(file={"ssh_port": 22}, lan4=("192.168.51.0/24",), lan6=("2001:db8:51::/64",))
+    st, scene, _ = gw_ssh_stand(tmp_path, scene)
+    got = st.api.always()
+    assert nets(got.lan) == nets(["192.168.51.0/24"])
+    assert nets(got.lan6) == nets(["2001:db8:51::/64", *LOCAL6])
+    assert not scene.ops("route."), f"модуль читает маршруты сам: {scene.ops('route.')}"
+
+
+def test_always_refuses_when_the_lan_was_not_learnt(tmp_path):
+    """Подсети локальной сети последний такт не узнал (или такта ещё не было) — «не узнать», а не «локальной сети
+    нет»: отказ общей формы службы хоста, экран не покажет пустую локальную сеть."""
+    st, scene, _ = gw_ssh_stand(tmp_path, Scene(file={"ssh_port": 22}, lan4=None))
+    e = refused(st.api.always)
+    assert (e.name, e.data.get("via"), e.data.get("op")) == ("unavailable", "core", "route.link_routes"), e.data
+
+
+def test_always_without_a_default_route_shows_only_the_local_ipv6_ranges(tmp_path):
+    """Маршрута по умолчанию нет — подсетей IPv4 нет (`()`), сегмента IPv6 нет: открыты только локальные диапазоны
+    IPv6 (`fe80::/10`, `fc00::/7`)."""
+    st, _, _ = gw_ssh_stand(tmp_path, Scene(file={"ssh_port": 22}, lan4=(), lan6=None))
+    got = st.api.always()
+    assert got.lan == () and nets(got.lan6) == nets(list(LOCAL6)), got
+
+
 def test_saved_is_what_goes_into_the_copy(tmp_path):
     st, _, _ = gw_ssh_stand(tmp_path, Scene(file={"ssh_port": 2222, "ssh_filter": True,
                                                   "ssh_allow": ("192.0.2.10", "home.example.org"),

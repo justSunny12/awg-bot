@@ -42,6 +42,15 @@ def test_ssh_and_transit_get_the_table_and_the_probe_of_this_tick(tmp_path):
         "в базу записан не тот обход, что видели соседи"
 
 
+def test_the_facts_of_the_tick_are_written_before_ssh_follows(tmp_path):
+    """SSH-доступ берёт подсети локальной сети из `gw.host.plumbing()` — факты обхода этого такта, записанные
+    `observed`: позже записи шаг увидел бы подсети прошлого такта."""
+    st, scene = mon_stand(tmp_path)
+    tick(st, scene)
+    ops = scene.ops()
+    assert ops.index("gw.host.observed") < ops.index("gw.sshaccess.follow"), ops[:6]
+
+
 def test_the_table_not_read_goes_to_ssh_as_none(tmp_path):
     st, scene = mon_stand(tmp_path)
     scene.table = None

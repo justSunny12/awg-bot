@@ -90,9 +90,12 @@ class GwHost:
         p = peers[0]
         host, port = srvaddr.split(p.endpoint)
         addr = srvaddr.unicast(host)
+        ts = int(p.handshake or 0)
+        # «жив» — тем же порогом, что `Link.alive` такта: рукопожатие было и не старше настройки модуля
+        alive = bool(ts) and self._clock.now().timestamp() - ts <= self._prober.max_age()
         return LinkPeer(pub=WgKey(str(p.pub)), addr=Addr4(addr) if addr else None,
                         port=Port(port) if addr and port else None,
-                        handshake=reads.moment_of(self._clock, p.handshake) if p.handshake else None)
+                        handshake=reads.moment_of(self._clock, ts) if ts else None, alive=alive)
 
     def claim(self) -> Annotated[str, Max(1024)] | None:
         return self._issued.claim()

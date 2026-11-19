@@ -12,8 +12,7 @@ from awgbot.core.host import api as host_api
 from awgbot.core.host.model import PORT_PUT_S, PortHolder, PortPut, Rivals, SshdOwner
 from awgbot.core.job.model import JobHow
 from awgbot.core.model import Ran
-from awgbot.core.route import api as route_api
-from awgbot.proto.types import IfName, Port
+from awgbot.proto.types import Port
 
 log = logging.getLogger("awgbot.agent.gw.sshaccess")
 
@@ -23,7 +22,6 @@ class Core:
         self._client: Final = host
         self._host: Final = host.of("host", host_api.Api)
         self._fw: Final = host.of("fw", fw_api.Api)
-        self._route: Final = host.of("route", route_api.Api)
         self._monotonic: Final = monotonic
 
     def listening(self) -> Sequence[int]:
@@ -62,16 +60,6 @@ class Core:
 
     def set_put(self, name: GwDynSet, elems: Sequence[str]) -> bool:
         return bool(self._fw.gw_set_put(name, tuple(NetAny(str(e)) for e in elems)))
-
-    def default_dev(self) -> str | None:
-        got = self._route.default_route()
-        return str(got.dev) if got.present and got.dev else None
-
-    def link_routes(self, dev: str) -> Sequence[str]:
-        return tuple(str(n) for n in self._route.link_routes(IfName(dev)))
-
-    def link_routes6(self, dev: str) -> Sequence[str]:
-        return tuple(str(n) for n in self._route.link_routes6(IfName(dev)))
 
 
 __all__ = ["Core"]

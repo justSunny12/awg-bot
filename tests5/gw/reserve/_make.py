@@ -158,7 +158,8 @@ def neighbours(clock: FakeClock) -> tuple[Any, Any, Any]:
     gw.answer("env", env_fact())
     gw.answer("uplink_conf", None)
     gw.answer_with("link_peer", lambda: LinkPeer(pub=PUB, addr=PRIMARY_IP, port=51820,                # type: ignore[arg-type]
-                                                 handshake=clock.now().isoformat(timespec="seconds")))  # type: ignore[arg-type]
+                                                 handshake=clock.now().isoformat(timespec="seconds"),   # type: ignore[arg-type]
+                                                 alive=True))
     gw.answer("link_peer_put", True)
     gw.answer("uplink_follow", Followed(state="same"))
     ch = fake(channel_api.Api)

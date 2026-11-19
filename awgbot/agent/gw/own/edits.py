@@ -3,13 +3,13 @@
 Правка (кнопка, `awg-bot lan`, файл руками) сверкой становится правкой в очереди и уходит серверу; уже ушедшие в
 этой сессии правки на каждом такте не повторяются — это был бы маячок; их повторит подключение или ответ сервера.
 Файлов своих списков нет (VPN-транзит выключен или не применился) — сверки нет: отсутствие файла удалением не
-считается. Канона ещё нет — сверки тоже нет: первый список уйдёт целиком правками `init` по первому канону.
+считается; нет хотя бы одного из двух — тоже «файлов нет» (по признакам службы хоста, а не по отпечатку: без файла
+«напрямую» список помощника читался бы как удаление всех его записей). Канона ещё нет — сверки тоже нет: первый
+список уйдёт целиком правками `init` по первому канону.
 """
 from __future__ import annotations
 
-import hashlib
 import logging
-from typing import Final
 
 from awgbot.agent.gw.own import canon
 from awgbot.agent.gw.own.ctx import Ctx
@@ -17,11 +17,10 @@ from awgbot.agent.gw.own.store import BASE, FILES_PRINT, PENDING, Rec
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.wire.gwchan.kinds import Json
 from awgbot.agent.wire.gwchan.ownlists import MAX_EVENTS
+from awgbot.core.lan.model import OwnFiles
 from awgbot.proto.errors import ApiError
 
 log = logging.getLogger("awgbot.agent.gw.own")
-
-ABSENT_PRINT: Final = hashlib.sha256(b"-\0-\0").hexdigest()   # отпечаток, когда обоих файлов нет
 
 
 def pending(ctx: Ctx) -> Rec:
@@ -80,12 +79,14 @@ def lan_on(ctx: Ctx) -> bool | None:
         return None
 
 
-def local(ctx: Ctx, print_: str | None = None) -> dict[str, str] | None:
-    """Свои списки на хосте `{домен: вид}`; `None` — файлов нет, VPN-транзит выключен или помощник не ответил."""
+def local(ctx: Ctx, files: OwnFiles | None = None) -> dict[str, str] | None:
+    """Свои списки на хосте `{домен: вид}`; `None` — нет хотя бы одного из двух файлов, VPN-транзит выключен или
+    помощник не ответил."""
     if not lan_on(ctx):
         return None
     try:
-        if (print_ if print_ is not None else ctx.host.print_()) == ABSENT_PRINT:
+        got = files if files is not None else ctx.host.files()
+        if not (got.vpn and got.ru):
             return None
         return dict(canon.local_of(ctx.host.items()))
     except HostRefused as e:
@@ -99,13 +100,14 @@ def reconcile(ctx: Ctx) -> bool:
     if not lan_on(ctx):
         return False
     try:
-        fp = ctx.host.print_()
+        got = ctx.host.files()
     except HostRefused as e:
         log.warning("свои списки: отпечаток файлов не прочитан: %s", e)
         return False
+    fp = str(got.digest)
     if fp == ctx.store.text(FILES_PRINT):
         return False
-    files = local(ctx, fp)
+    files = local(ctx, got)
     if files is None:
         return False
     with ctx.store.tx():
@@ -166,5 +168,5 @@ def ask(ctx: Ctx) -> bool:
         return False
 
 
-__all__ = ["ABSENT_PRINT", "add_events", "ask", "events_of", "lan_on", "local", "outgoing", "pending",
+__all__ = ["add_events", "ask", "events_of", "lan_on", "local", "outgoing", "pending",
            "pending_set", "push", "reconcile", "unsent"]

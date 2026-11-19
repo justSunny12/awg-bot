@@ -12,7 +12,6 @@ from awgbot.core.fw import api as fw_api
 from awgbot.core.fw.model import GwLocal
 from awgbot.core.host import api as host_api
 from awgbot.core.job import api as job_api
-from awgbot.core.route import api as route_api
 
 from ._make import JOB, LAN4, Names, Scene
 
@@ -57,12 +56,10 @@ def test_the_job_moves_sshd_only_when_it_ends_ok_and_the_journal_keeps_order():
     assert scene.port_writes() == [("reassert", "ssh_port"), ("sshd", 2222), ("sshd", 2300)]
 
 
-def test_routes_refuse_when_unknown():
+def test_the_lan_subnets_come_with_the_plumbing_and_unknown_is_none():
     scene = Scene(lan6=None)
-    route = scene.host.of("route", route_api.Api)
-    assert route.link_routes("eth0") == (LAN4,)
-    with pytest.raises(HostRefused):
-        route.link_routes6("eth0")
+    got = scene.gw_host.plumbing()
+    assert (got.lan_nets, got.lan_nets6) == ((LAN4,), None)
 
 
 def test_names_answer_or_stay_silent():

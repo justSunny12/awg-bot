@@ -15,8 +15,6 @@ from awgbot.core.iface.model import LinkAddrs
 from awgbot.core.job.model import JobHow
 from awgbot.core.lan import api as lan_api
 from awgbot.core.lan.model import LISTS_S, FeedName, ListsState
-from awgbot.core.link import api as link_api
-from awgbot.core.link.model import GwState
 from awgbot.core.model import Ran
 from awgbot.core.unit import api as unit_api
 from awgbot.core.unit.model import UnitState
@@ -33,7 +31,6 @@ class Core:
         self._iface: Final = host.of("iface", iface_api.Api)
         self._dns: Final = host.of("dns", dns_api.Api)
         self._unit: Final = host.of("unit", unit_api.Api)
-        self._link: Final = host.of("link", link_api.Api)
         self._monotonic: Final = monotonic
 
     def lists_refresh(self, from_feed: bool) -> Ran[JobHow]:
@@ -62,9 +59,6 @@ class Core:
 
     def resolver(self) -> UnitState:
         return self._unit.state(RESOLVER_UNIT)
-
-    def plumbing(self) -> GwState:
-        return self._link.gw_state()
 
 
 __all__ = ["Core", "RESOLVER_UNIT"]

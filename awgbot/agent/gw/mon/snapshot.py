@@ -12,9 +12,8 @@
 `gw.cfg.prints()`; подсети соседей и выход наружу — проверки последнего замера; загрузка хоста — `health.boot()`
 (сервер отличает «агент перезапустился» от «шлюз перезагрузился»); резерв и кворум — `gw.reserve.snapshot()`.
 
-Штамп контракта линка лежит в секретном конфиге линка, а снимок будится часто (каждый коммит нижних): конфиг
-перечитывается только при смене того, что меняется вместе с ним, — отпечатка раздела `link` документа и его поколения
-(`gw.cfg.prints()`) и состояния обвязки (`gw.host.plumbing()`); иначе — штамп из памяти процесса.
+Штамп контракта линка лежит в шапке секретного конфига линка; его читает обход `gw.host` и отдаёт несекретным полем
+`gw.host.plumbing().contract` — секретного чтения конфига линка у снимка нет.
 
 Чтение, которому не ответила служба хоста, — поле прежнее, удачно прочитанное этим процессом (до первого удачного —
 поля нет): «не узнать» не превращается на сервере в «поле исчезло». Резерв и кворум не прочитались — полей нет, как
@@ -25,14 +24,13 @@
 from __future__ import annotations
 
 import logging
-from typing import Final, Hashable
+from typing import Final
 
 from awgbot.agent.gw.host.model import Plumbing
 from awgbot.agent.gw.mon import presence
 from awgbot.agent.gw.mon.ctx import Ctx
 from awgbot.agent.gw.mon.model import Health
 from awgbot.agent.kernel.host import HostRefused
-from awgbot.agent.wire.gwchan import wgconf
 from awgbot.agent.wire.gwchan.snapshot import ATTN_MAX, Adapter, PeerNetsSeen, QuoSnap, RsvSnap, Snapshot
 from awgbot.proto.errors import ApiError
 
@@ -57,25 +55,10 @@ def _bundle(ctx: Ctx) -> None:
 
 
 def _contract(ctx: Ctx, plumbing: Plumbing) -> None:
-    mem = ctx.mem
-    cfg = mem.cfg
-    key: Hashable = (plumbing, None if cfg is None else (cfg.gen, cfg.prints.get("link")))
-    if mem.contract is not None and mem.contract_key == key:
-        return
-    try:
-        conf = ctx.near.gwhost.link_conf()
-    except (HostRefused, ApiError) as e:
-        log.warning("шлюз: конфиг линка для снимка не прочитан: %s", e)
-        return
-    if conf is None:
-        mem.contract = ""
-    else:
-        try:
-            mem.contract = wgconf.parse(conf.conf).stamp
-        except wgconf.WgConfError:
-            # конфиг старого образца или нечитаем — это тоже ответ: штампа нет
-            mem.contract = ""
-    mem.contract_key = key
+    """Штамп договора линка — несекретное поле обхода `gw.host` (`Plumbing.contract`); не узнан этим тактом —
+    прежний, удачно прочитанный этим процессом."""
+    if plumbing.contract is not None:
+        ctx.mem.contract = str(plumbing.contract)
 
 
 def _cfg(ctx: Ctx) -> None:

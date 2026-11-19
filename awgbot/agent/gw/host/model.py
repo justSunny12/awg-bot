@@ -11,6 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Annotated, Final, Literal
 
+from awgbot.agent.firewall.model import NetAny
 from awgbot.agent.gw.mon.model import Check, Token
 from awgbot.agent.settings.model import Limits, Setting
 from awgbot.agent.wire.gwchan.doc import EnvKey
@@ -42,11 +43,13 @@ class Link:
 @dataclass(frozen=True)
 class LinkPeer:
     """Пир линка в ядре сейчас: ключ, адрес и порт второй стороны (ядро не знает — `None`), момент последнего
-    рукопожатия (не было — `None`)."""
+    рукопожатия (не было — `None`), жив ли линк — рукопожатие было и не старше `app.gateway.handshake_max_age` (то
+    же правило, что у `Link.alive`: порог — настройка этого модуля, соседи его не читают)."""
     pub: WgKey
     addr: Addr4 | None
     port: Port | None
     handshake: Moment | None
+    alive: bool
 
 
 @dataclass(frozen=True)
@@ -71,7 +74,21 @@ UnitState = Literal["active", "activating", "inactive", "failed", "unknown"]
 class Plumbing:
     """Юнит обвязки и итог последнего прогона скрипта (`link.gw_state`): состояние юнита, включён ли автозапуск
     (`None` — не узнать), пометка, адрес шлюза в локальной сети, роутер, итог записан прогоном нынешнего образца
-    (есть строка роутера), стоит ли юнит."""
+    (есть строка роутера), стоит ли юнит.
+
+    Несекретные факты того же обхода, которые читают соседи (своих чтений службы хоста у них нет):
+    - `lan_if` — интерфейс локальной сети, на котором скрипт поставил VPN-транзит (не назван — `None`), и
+      `lan_fail` — код причины, по которой раздел VPN-транзита не применился (`""` — применился или не включён);
+      итог прогона не прочитан — оба `None`;
+    - `lan_nets` — подсети IPv4 маршрутов `scope link` интерфейса маршрута по умолчанию (то, что скрипт кладёт в набор
+      `lan4`); `()` — маршрута по умолчанию нет или подсетей у интерфейса нет; `None` — не узнать (маршрут или
+      маршруты интерфейса не прочитаны);
+    - `lan_nets6` — префиксы IPv6 сегмента того же интерфейса (то, что скрипт кладёт в набор `lan6` вместе с
+      `fe80::/10`, `fc00::/7`); `()` — IPv6 на интерфейсе нет; `None` — не узнать, а также маршрута по умолчанию нет
+      (сегмента нет — набор `lan6` не трогают);
+    - `contract` — штамп договора линка из шапки стоящего конфига линка (`""` — конфига нет или он без штампа;
+      `None` — конфиг не прочитан).
+    До первого такта все пять — «не узнать»."""
     unit: UnitState
     enabled: bool | None
     mark: Mark
@@ -79,6 +96,11 @@ class Plumbing:
     router: Addr4 | None
     current: bool
     installed: bool
+    lan_if: IfName | None = None
+    lan_fail: Annotated[str, Max(32)] | None = None
+    lan_nets: tuple[Net4, ...] | None = None
+    lan_nets6: tuple[NetAny, ...] | None = None
+    contract: Annotated[str, Max(32)] | None = None
 
 
 @dataclass(frozen=True)

@@ -53,6 +53,7 @@ LINK_ADDR = "198.51.100.2/30"
 CLIENT = "198.51.100.64/26"
 ADMIN = "198.51.100.66"
 LAN = "192.0.2.0/24"
+LAN6 = "2001:db8:50::/64"        # префикс IPv6 сегмента интерфейса маршрута по умолчанию
 LAN_ADDR = "192.0.2.2"
 ROUTER = "192.0.2.1"
 PEER_LAN = "203.0.113.128/25"
@@ -227,6 +228,7 @@ class Scene:
             "fw.gw_table": self._table, "fw.gw_forward": lambda: self.forward,
             "route.default_route": lambda: self.route,
             "route.link_routes": lambda dev: (LAN,) if dev == self.route.dev else (),
+            "route.link_routes6": lambda dev: (LAN6,) if dev == self.route.dev else (),
             "route.gw_policy": lambda table, mark, uplink: self.policy,
             "route.gw_policy_put": self._policy_put, "iface.show": self._show, "iface.handshake": self._handshake,
             "iface.names": self._names, "iface.params": lambda iface, stage="live": Params(
@@ -473,7 +475,7 @@ class Scene:
 
 
 __all__ = [
-    "ADMIN", "CHANNEL_PORT", "CLIENT", "ENV", "FakeDns", "GH_NETS", "GW_PUB", "JOB", "Killed", "LAN", "LAN_ADDR",
+    "ADMIN", "CHANNEL_PORT", "CLIENT", "ENV", "FakeDns", "GH_NETS", "GW_PUB", "JOB", "Killed", "LAN", "LAN6", "LAN_ADDR",
     "LAN_IF", "LINK_ADDR", "LINK_IF", "LINK_KA", "LINK_MOVED", "LINK_NET", "LINK_PRIV", "LINK_PSK", "LINK_TEXT",
     "MOVED_IP", "NAME", "NEW_PUB", "PEER_LAN", "ROUTER", "SECRETS", "SRV_IP", "SRV_PUB", "Scene", "TG_MARK",
     "TG_NETS", "UNIT", "UPLINK_IF", "UPLINK_NEW", "UPLINK_NEW_PRIV", "UPLINK_PREV", "UPLINK_PRIV", "UPLINK_PUB",
