@@ -1,0 +1,74 @@
+"""Перезапуск агента посреди смены ключей: сборка заново над той же базой доводит переход или возвращает прежние.
+
+Цена ошибки: запись `switched` после применения — агент, упавший посреди постановки, не знает, что линк уже на
+новых ключах, и не вернётся сам; переход, забытый перезапуском, — шлюз сутки на мёртвых ключах; вопрос человеку
+пропадает при рестарте, и сервер ждёт ответа до срока.
+"""
+from __future__ import annotations
+
+from awgbot.agent.gw.rekey import model as rekey_model
+
+from ._make import (FAILED, K_NEW, K_OLD, NAME, RID, SERVER, Crash, asked_and_ready, next_word, restart,
+                    server_word, switched)
+
+
+def test_switched_is_written_before_the_link_is_applied(w):
+    """Процесс упал посреди постановки нового конфига: после перезапуска переход — `switched`, а не «готов»."""
+    asked_and_ready(w.p)
+    w.scene.outcomes = [Crash()]
+    try:
+        w.p.word("link_go", server_word("link_go", {"id": RID}))
+    except Crash:
+        pass
+    p2 = restart(w.st, w.scene)
+    rk = p2.api.state()
+    assert rk is not None and rk.phase == "switched", "состояние записано после применения"
+    assert p2.api.busy() is True
+
+
+def test_after_a_restart_in_the_switch_the_term_brings_the_old_keys_back_once(w):
+    switched(w.st, w.p)
+    since = w.p.api.state().since
+    p2 = restart(w.st, w.scene)
+    p2.start()
+    assert p2.api.state().since == since, "отсчёт переключения начат заново после перезапуска"
+    w.st.clock.shift(seconds=rekey_model.SWITCH_S + 5)
+    p2.tick()
+    p2.tick()
+    assert w.scene.switched_keys()[-1].priv == K_OLD, "прежний конфиг не вернулся после перезапуска"
+    assert [e.kind for e in w.st.events.emitted] == [FAILED]
+
+
+def test_after_a_restart_in_the_switch_the_server_word_fixes_the_new_keys(w):
+    switched(w.st, w.p)
+    p2 = restart(w.st, w.scene)
+    p2.start()
+    p2.part.opened(SERVER)
+    assert w.scene.said("link_done") == [{"id": RID, "ok": True, "keys": "new"}]
+    assert w.scene.switched_keys()[-1].priv == K_NEW
+
+
+def test_a_restart_before_the_answer_keeps_the_question_open(w):
+    w.p.word("link_next", next_word())
+    p2 = restart(w.st, w.scene)
+    p2.start()
+    assert p2.api.state().phase == "asked" and p2.question() is not None, "вопрос пропал при перезапуске"
+    p2.answer(True)
+    assert w.scene.acks()[-1][:2] == (RID, "ready")
+
+
+def test_a_refusal_survives_a_restart(w):
+    w.p.word("link_next", next_word())
+    w.p.answer(False)
+    p2 = restart(w.st, w.scene)
+    p2.word("link_next", next_word())
+    assert w.scene.acks()[-1][:2] == (RID, "declined") and w.scene.asked() == ["link"]
+
+
+def test_the_module_declares_its_start_step_and_its_tick(w):
+    starts = [s.name for s in w.st.built.starts]
+    assert starts and all(n.startswith(NAME + ".") for n in starts), f"шаги старта: {starts}"
+    jobs = {j.name: j for j in w.st.built.jobs}
+    assert "gw.rekey.step" in jobs
+    when = jobs["gw.rekey.step"].when
+    assert getattr(when, "seconds", None) == rekey_model.TICK_S, f"такт не раз в {rekey_model.TICK_S} с: {when}"
