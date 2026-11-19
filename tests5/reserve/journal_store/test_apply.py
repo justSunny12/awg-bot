@@ -28,6 +28,14 @@ def _state(j: Jst) -> list[tuple]:
     return table(j, "st_toy", "key, value")
 
 
+def _journal(j: Jst) -> list[tuple]:
+    """События журнала базы с разобранными образами: образ держатель пишет как вышло у триггера, применитель —
+    канонически."""
+    def obj(img: str | None) -> object:
+        return None if img is None else json.loads(img)
+    return [(ev.i, ev.e, ev.t, ev.op, obj(ev.k), obj(ev.c), obj(ev.o), ev.at) for ev in j.events()]
+
+
 def _ship(h: Jst, f: Jst, after: int = 0, *, from_guest: bool = False) -> Applied:
     return f.store.apply(h.store.events_after(after, 4096), from_guest=from_guest)
 
@@ -92,14 +100,34 @@ def test_the_guests_secrets_and_histories_land_at_the_base(guest_to_base):
     assert table(f, "toy_hist", "what, archived_at") == [("removed", "2026-11-19")], "история гостя не дописана"
 
 
+def _far(h: Jst) -> None:
+    """Номера держателя далеко впереди номеров следующего: событие, захваченное триггерами следующего, легло бы под
+    своим номером рядом с событиями держателя, а не под ними."""
+    h.store.bump(100)
+
+
 def test_applying_is_not_captured_by_the_followers_triggers_nor_refused(base_to_guest):
+    """Применённое лежит в журнале следующего событиями держателя — его номерами и эпохой, ничего сверх них."""
     h, f = base_to_guest
+    _far(h)
     _decide_everything(h)
-    last = f.store.last_i()
     got = _ship(h, f)                                     # отказ запрета поднял бы исключение здесь
     assert got.lost == (), f"запрет следующего отверг применение: {got.lost}"
     assert table(f, "toy_dec") == table(h, "toy_dec") and _state(f) == _state(h), "решения держателя не легли"
-    assert f.events() == () and f.store.last_i() == last, "применение захвачено своими триггерами следующего"
+    assert _journal(f) == _journal(h), "применение захвачено своими триггерами следующего"
+    assert f.store.last_i() == h.store.last_i(), "номера держателя у следующего переиспользуются"
+
+
+def test_a_batch_with_a_gap_in_its_numbers_still_applies_in_their_order(base_to_guest):
+    """Подряд ли номера — забота следования: хранилище кладёт пачку по порядку номеров, `applied` — последний."""
+    h, f = base_to_guest
+    for n in (1, 2, 3):
+        h.write("INSERT INTO toy_dec (id, name) VALUES (?, ?)", (n, f"n{n}"))
+    evs = h.store.events_after(0, 4096)
+    got = f.store.apply([evs[0], evs[2]], from_guest=False)
+    assert (got.last, got.done, got.lost) == (evs[2].i, 2, ()), got
+    assert table(f, "toy_dec") == [(1, "n1"), (3, "n3")] and f.meta().applied == evs[2].i
+    assert f.store.apply([evs[1]], from_guest=False).done == 0, "номер до применённого после разрыва применён"
 
 
 def test_after_the_batch_the_follower_is_refused_again(base_to_guest):
@@ -135,14 +163,30 @@ def test_a_batch_overlapping_the_applied_takes_only_the_new_numbers(base_to_gues
     assert table(f, "toy_dec") == [(1, "a"), (2, "b2")]
 
 
+@pytest.mark.parametrize("op,args", [("period", {"profile": 3}), ("tmerge", {"source": 4, "target": 5}),
+                                     ("month", {"month": "2026"})])
+def test_a_counter_operation_with_arguments_not_of_its_form_is_refused_by_admission(base_to_guest, op, args):
+    """Аргументы операции — имена провода (`client_id`, `src`/`dst`, месяц «ГГГГ-ММ»): иные — отказ приёма одного
+    события, порт не зовётся, номер не теряется."""
+    h, f = base_to_guest
+    with h.tx() as cur:
+        h.store.counter_op(cur, op, args)
+    h.write("INSERT INTO toy_dec (id, name) VALUES (1, 'a')")
+    evs = h.store.events_after(0, 4096)
+    got = f.store.apply(evs, from_guest=False)
+    assert [(x.i, x.why) for x in got.lost] == [(evs[0].i, "admit")], got
+    assert f.counters.calls == [] and table(f, "toy_dec") == [(1, "a")]
+    assert f.meta().applied == evs[-1].i
+
+
 def test_counter_operations_go_to_the_counters_port_in_the_batch_order(base_to_guest):
     h, f = base_to_guest
     with h.tx() as cur:
         h.store.counter_op(cur, "month", {"month": "2026-11"})
     h.write("INSERT INTO toy_dec (id, name) VALUES (1, 'a')")
     with h.tx() as cur:
-        h.store.counter_op(cur, "tmerge", {"source": 4, "target": 5})
-        h.store.counter_op(cur, "period", {"profile": 3})
+        h.store.counter_op(cur, "tmerge", {"src": 4, "dst": 5})
+        h.store.counter_op(cur, "period", {"client_id": 3})
     for op in ("month_replay", "period_replay", "merge"):
         f.counters.answer(op, None)
     got = _ship(h, f)
@@ -156,13 +200,14 @@ def test_counter_operations_go_to_the_counters_port_in_the_batch_order(base_to_g
 def test_a_counter_operation_echoed_by_the_counters_while_applying_is_neither_refused_nor_an_event(base_to_guest):
     """Сброс, повторённый счётчиками у следующего, зовёт обратно `month_reset` — под применением это не решение."""
     h, f = base_to_guest
+    _far(h)
     with h.tx() as cur:
         h.store.counter_op(cur, "month", {"month": "2026-11"})
     f.counters.answer_with("month_replay",
                            lambda month: f.store.counter_op(f.kernel.conn().cursor(), "month", {"month": month}))
     got = _ship(h, f)
     assert got.done == 1 and got.lost == (), got
-    assert f.events() == (), "сброс, повторённый под применением, стал событием следующего"
+    assert _journal(f) == _journal(h), "сброс, повторённый под применением, стал событием следующего"
 
 
 def test_one_event_that_does_not_land_is_lost_and_the_rest_of_the_batch_applies(base_to_guest):

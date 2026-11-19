@@ -14,6 +14,8 @@ from awgbot.proto.errors import ApiError
 
 from ._make import GB, moment
 
+NOW_MONTH = "2026-01"                                     # месяц часов стенда (`T0`)
+
 
 def test_a_removed_device_takes_its_counters_and_limit_with_it(w):
     p = w.user(700)
@@ -103,7 +105,7 @@ def test_journal_deltas_land_as_a_poll_would_and_skip_gone_records(w):
     d = w.dev(p)
     hs = moment(w.clock.now())
     got = w.traffic.deltas_apply([Delta(device=d, rx=100, tx=40, rf_rx=0, rf_tx=0, handshake=hs),
-                                  Delta(device=999, rx=5, tx=5, rf_rx=0, rf_tx=0, handshake=None)])
+                                  Delta(device=999, rx=5, tx=5, rf_rx=0, rf_tx=0, handshake=None)], NOW_MONTH)
     assert got.rows == 1, "прирост снятой записи посчитан приложенным"
     u = w.traffic.of_device(d)
     assert (u.month.rx, u.month.tx, u.period.rx, u.last_handshake) == (100, 40, 100, hs)
@@ -112,7 +114,7 @@ def test_journal_deltas_land_as_a_poll_would_and_skip_gone_records(w):
 def test_journal_deltas_do_not_echo_back_to_the_journal(w):
     p = w.user(700)
     d = w.dev(p)
-    w.traffic.deltas_apply([Delta(device=d, rx=100, tx=40, rf_rx=0, rf_tx=0, handshake=None)])
+    w.traffic.deltas_apply([Delta(device=d, rx=100, tx=40, rf_rx=0, rf_tx=0, handshake=None)], NOW_MONTH)
     assert all(x.device != d for c in w.replica.calls_of("noted") for x in c["rows"]), \
         "чужой прирост ушёл журналу пары обратно"
 
@@ -123,7 +125,7 @@ def test_recheck_sets_the_reason_from_the_counters_without_words(w):
     d = w.dev(p)
     with w.as_(700):
         w.traffic.limit_device_put(d, GB)
-    w.traffic.deltas_apply([Delta(device=d, rx=GB, tx=0, rf_rx=0, rf_tx=0, handshake=None)])
+    w.traffic.deltas_apply([Delta(device=d, rx=GB, tx=0, rf_rx=0, rf_tx=0, handshake=None)], NOW_MONTH)
     w.traffic.recheck([p])
     assert w.reasons(d) == ["traffic_device"]
     assert w.events("traffic").of("evt_traffic_quota_exceeded") == []

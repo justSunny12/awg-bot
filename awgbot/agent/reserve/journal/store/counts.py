@@ -13,7 +13,9 @@
 Метка месяца строки — месяц последнего месячного сброса этой базы, а не календарь: дельта, снятая до сброса, у
 получателя не ляжет в счётчики после его сброса (сброс бывает и не 1-го числа). Пачка с месяцем новее последнего
 сброса получателя (событие сброса ещё не доехало) не применяется и не отмечается — отправитель повторит её позже;
-строки месяца старше — портом так же, как строки нынешнего (месяца строки порт дельт не принимает).
+строки — портом по месяцам (вызов на месяц): месяц старше месяца получателя порт кладёт в архив того месяца и в период,
+нынешний — в счётчики. Порт пишет счётчики под отметкой применения: дельты, которые он при этом отметит журналу, —
+не свои и второй стороне эхом не едут.
 
 Дельты и операции держателя пишутся курсором вызывающего той же транзакцией, что запись владельца счётчиков: запись
 счётчиков опросом триггер не отличит от сброса или сложения пары — эти события хранилище пишет само.
@@ -33,7 +35,7 @@ from awgbot.agent.reserve.journal.store.image import key_image
 from awgbot.agent.reserve.journal.store.model import CntBatch, CntRow, CounterOp, Num
 from awgbot.agent.reserve.journal.store.schema import COUNTS, EVENTS, META, SEEN
 from awgbot.agent.reserve.journal.store.triggers import AT_NOW, CAPTURE_FROM
-from awgbot.agent.traffic.model import Delta
+from awgbot.agent.traffic.model import Delta, Ym
 from awgbot.proto.types import Bytes, Moment
 
 # месяц последнего месячного сброса — ключ владельца счётчиков; журнал, оператор всей базы, его только читает
@@ -187,10 +189,19 @@ class CountsPart:
             return None
         if self._seen(cur, batch) is not None:
             return False
-        deltas = [Delta(device=int(r.device), rx=Bytes(r.rx), tx=Bytes(r.tx), rf_rx=Bytes(r.rf_rx),
-                        rf_tx=Bytes(r.rf_tx), handshake=_moment(r.hs)) for r in batch.rows if r.device > 0]
-        if deltas:
-            self._ctx.counters.deltas_apply(deltas)
+        by_month: dict[str, list[Delta]] = {}
+        for r in batch.rows:
+            if r.device > 0:
+                by_month.setdefault(str(r.month), []).append(
+                    Delta(device=int(r.device), rx=Bytes(r.rx), tx=Bytes(r.tx), rf_rx=Bytes(r.rf_rx),
+                          rf_tx=Bytes(r.rf_tx), handshake=_moment(r.hs)))
+        if by_month:
+            got = cur.execute(f"SELECT applying FROM {META} WHERE id = 1").fetchone()
+            was = int(got[0]) if got is not None else 0
+            cur.execute(f"UPDATE {META} SET applying = 1 WHERE id = 1")
+            for m in sorted(by_month):
+                self._ctx.counters.deltas_apply(by_month[m], Ym(m))
+            cur.execute(f"UPDATE {META} SET applying = ? WHERE id = 1", (was,))
         cur.execute(f"INSERT INTO {SEEN} (host, s) VALUES (?, ?) ON CONFLICT(host) DO UPDATE SET s = excluded.s",
                     (batch.host, int(batch.bn)))
         return True

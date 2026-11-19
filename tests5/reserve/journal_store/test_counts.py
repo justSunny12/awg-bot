@@ -23,7 +23,7 @@ from awgbot.agent.traffic.model import Delta, DeltasApplied
 from awgbot.proto.types import Moment
 
 from ._make import Jst, following, holding
-from ._make2 import make2, rebuild
+from ._make2 import make2, rebuild, reset_month
 
 HS1 = "2026-11-19T10:00:00+00:00"
 HS2 = "2026-11-19T10:05:00+00:00"
@@ -107,8 +107,8 @@ def test_the_follower_notes_its_own_deltas(cnt):
 
 @pytest.mark.parametrize("op,args", [
     ("month", {"month": "2026-11"}),
-    ("period", {"profile": 3}),
-    ("tmerge", {"source": 4, "target": 5}),
+    ("period", {"client_id": 3}),
+    ("tmerge", {"src": 4, "dst": 5}),
 ])
 def test_a_counter_operation_of_the_holder_is_an_event_with_its_arguments(cnt, op, args):
     holding(cnt)
@@ -142,7 +142,7 @@ def test_a_counter_operation_of_the_follower_outside_an_apply_is_write_held(cnt)
 def test_a_counter_operation_without_capture_is_no_event(cnt):
     assert cnt.meta().capture is False, "условие: свежая база без захвата"
     with cnt.tx() as cur:
-        cnt.store.counter_op(cur, "period", {"profile": 3})
+        cnt.store.counter_op(cur, "period", {"client_id": 3})
     assert cnt.events() == () and cnt.store.last_i() == 0, "без захвата сброс стал событием"
 
 
@@ -281,19 +281,54 @@ def test_hosts_count_their_batches_apart(cnt):
     assert cnt.store.counts_apply(_batch("bbbb:b", 1)) is True, "пачка второго хоста отвергнута номером первого"
 
 
-def test_a_batch_out_of_form_is_none_and_never_reaches_the_counters(cnt):
+def test_a_batch_of_a_month_newer_than_the_receivers_reset_is_none_and_not_marked(cnt):
+    """Событие сброса ещё не доехало: пачка не сложена и не отмечена — отправитель повторит, после сброса она ляжет."""
     holding(cnt)
-    bad = _batch(_host(cnt, "b"), 2, s0=5, s1=1)
-    assert cnt.store.counts_apply(bad) is None
-    assert cnt.counters.calls_of("deltas_apply") == [], "пачка не по форме сложена"
+    reset_month(cnt, "2026-10")
+    cnt.counters.answer("deltas_apply", DeltasApplied(rows=1))
+    batch = _batch(_host(cnt, "b"), 1)                    # строки месяца 2026-11
+    assert cnt.store.counts_apply(batch) is None
+    assert cnt.counters.calls_of("deltas_apply") == [], "пачка новее сброса сложена"
+    reset_month(cnt, "2026-11")
+    assert cnt.store.counts_apply(batch) is True, "пачка, не сложенная до сброса, отмечена принятой"
+
+
+def test_the_rows_of_a_batch_go_to_the_port_month_by_month_with_their_month(cnt):
+    """Строки прошлого месяца — портом со своим месяцем (их кладёт в архив `traffic`), а не нынешним."""
+    holding(cnt)
+    reset_month(cnt, "2026-11")
+    cnt.counters.answer("deltas_apply", DeltasApplied(rows=1))
+    batch = _batch(_host(cnt, "b"), 1,
+                   CntRow(month="2026-11", device=1, rx=10, tx=20, rf_rx=0, rf_tx=0),
+                   CntRow(month="2026-10", device=2, rx=3, tx=4, rf_rx=0, rf_tx=0))
+    assert cnt.store.counts_apply(batch) is True
+    got = [(c["month"], [d.device for d in c["batch"]]) for c in cnt.counters.calls_of("deltas_apply")]
+    assert got == [("2026-10", [2]), ("2026-11", [1])], "строки пачки ушли порту не своим месяцем"
+
+
+def test_the_receiver_does_not_check_the_row_range_of_a_batch(cnt):
+    """Диапазон строк пачку собирающего отправителя получатель не сверяет: пачка ложится по номеру."""
+    holding(cnt)
+    cnt.counters.answer("deltas_apply", DeltasApplied(rows=1))
+    assert cnt.store.counts_apply(_batch(_host(cnt, "b"), 2, s0=5, s1=1)) is True
+    assert len(cnt.counters.calls_of("deltas_apply")) == 1
+
+
+def test_batch_number_zero_is_taken_once_and_then_a_repeat(cnt):
+    holding(cnt)
+    cnt.counters.answer("deltas_apply", DeltasApplied(rows=1))
+    host = _host(cnt, "b")
+    assert cnt.store.counts_apply(_batch(host, 0, s0=0, s1=1)) is True, "первая пачка хоста с номером 0 отвергнута"
+    assert cnt.store.counts_apply(_batch(host, 0, s0=0, s1=1)) is False, "пачка 0 сложена второй раз"
+    assert len(cnt.counters.calls_of("deltas_apply")) == 1
 
 
 def test_a_failed_port_leaves_the_batch_not_taken(cnt):
-    """Одна транзакция: счётчики не сложились — номер пачки не принят, повтор складывает."""
+    """Одна транзакция: отказ порта — наружу, номер пачки не принят, повтор складывает."""
     holding(cnt)
     batch = _batch(_host(cnt, "b"), 1)
     cnt.counters.raises("deltas_apply", RuntimeError("счётчики не записаны"))
-    with pytest.raises(Exception):
+    with pytest.raises(RuntimeError):
         cnt.store.counts_apply(batch)
     cnt.counters.reset("deltas_apply").answer("deltas_apply", DeltasApplied(rows=1))
     assert cnt.store.counts_apply(batch) is True, "после отказа счётчиков пачка считается принятой"
@@ -314,7 +349,7 @@ def test_deltas_noted_while_a_batch_is_applied_are_not_echoed_back(cnt):
     """Счётчики, сложенные из пачки второй стороны, зовут обратно `noted` — эхом к ней они не едут."""
     holding(cnt)
 
-    def echo(batch):
+    def echo(batch, month):
         cnt.store.counts_note(cnt.kernel.conn().cursor(), list(batch))
         return DeltasApplied(rows=len(batch))
 

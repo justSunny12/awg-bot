@@ -7,34 +7,46 @@
 1. Реестр второй половины — игрушечный реестр `_make.registry()` плюс таблицы `toy_par` (родитель; ради
    единственного ребёнка `toy_kid` хвост его заводит — `sole_child`), `toy_kid` (ссылка `par_id → toy_par`,
    `ON DELETE CASCADE`; уникальность `code`), `toy_wide` (у следующего бывает без колонки `extra`), `toy_extra`
-   (у следующего бывает без таблицы). Все — класс «решение».
+   (у следующего бывает без таблицы) — класс «решение»; `toy_mkey` — маска без своего номера строки (ключ — номер
+   строки-владельца, как у масок блокировок): вставка по существующему ключу — правка; `toy_gw` — данные хоста,
+   которые в хвост не идут (`tail = false`, как у таблицы шлюзов); `devices` — таблица устройств с открытым ключом
+   `public_key` и закрытым-секретом: отложенные закрытые ключи хвоста хранилище узнаёт по имени таблицы устройств
+   и колонке открытого ключа (`build.py`), а не по полю реестра.
 2. Пара (`pair`): держатель поднимает эпоху `lift` до `EPOCH`, следующий уходит в следование с точкой 0 и
    номером эпохи держателя (`follow_epoch`) — события держателя ложатся у следующего с первого номера.
 3. Пересборка (`rebuild`) — новое ядро над тем же файлом и новая сборка; прежнее ядро закрыто.
-4. Момент события (`stamp_at`) — правкой колонки `at` строки `jrn_events` (таблица описана в `schema.py`): иначе
-   нельзя положить в хвост события по обе стороны границы `cut` и «не сравнить», не ожидая по часам. Единственное
-   место, где тест пишет таблицу хранилища.
+4. Момент события (`stamp_at`) — правкой колонки `at` строки `jrn_events` (таблица описана в `schema.py`): момент
+   события пишет SQL триггера захвата, шва часов у хранилища нет, а иначе нельзя положить в хвост события по обе
+   стороны границы `cut` и «не сравнить», не ожидая по часам. Единственное допущенное место, где тест пишет таблицу
+   хранилища; других прямых записей в таблицы хранилища стенд и тесты не делают.
 5. Снимок для процесса открытия (`snapshot`) — согласованная копия базы основы (`Kernel.copy_to`) без строк
    таблиц журнала (журнал местный у каждой базы, в копию не идёт); отметки `SnapMarks` — линия, эпоха и последний
    номер основы, `cs`/`cb` — названные тестом.
 6. Хранилище резерва для процесса открытия — каталог сегментов второй стороны отдельной сборки (`make2(...,
    "rsv")`, `segments()` без аргумента — без правила эпох); события и пачки основы туда кладёт `ship` запечаткой
-   `records()` под `K`. Процесс открытия зовётся входом `opener()` той же сборки резерва (`open_guest`).
+   `records()` под `K`. Процесс открытия (`open_guest`) — как его собирает `take/proc`: хранилище с `guest=True`
+   над файлом базы гостя (каталог сегментов — журнал гостя `guest_dir`) со своими подставными счётчиками
+   (`counts` — их ответы, по умолчанию «сложено»), вход — `opener()` этой сборки, `keep_dir` — каталог хранилища
+   резерва; после открытия ядро процесса закрывается.
 7. База гостя после открытия читается сборкой над её файлом с `guest=True` (`over`), каталог её журнала —
    `guest_dir` открытия.
+8. Месяц счётчиков получателя (`reset_month`) — ключ `last_monthly_reset` владельца счётчиков, записанный его
+   транзакцией (`owner="traffic"`), как его кладёт месячный сброс.
 """
 from __future__ import annotations
 
 import sqlite3
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any, Callable, Sequence
 
 from awgbot.agent.kernel import schema as kschema
+from awgbot.agent.kernel import state as kstate
 from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.reserve.journal.store.api import Counters
 from awgbot.agent.reserve.journal.store.model import JrnEvent, Opened, SnapMarks
 from awgbot.agent.reserve.journal.store.schema import TABLES
+from awgbot.agent.traffic.model import DeltasApplied
 from awgbot.proto import owners
 from awgbot.proto.types import Moment
 from tests5.kit import fake, kernel_db
@@ -76,6 +88,27 @@ jrn = "решение"
 backup = "in"
 replica = { pkg = "in", merge = "rows" }
 id = { column = "id", order = 120 }
+
+[db.toy_mkey]
+owner = "agent.toy"
+jrn = { reasons = "маска", "*" = "решение" }
+backup = "in"
+replica = { pkg = "in", merge = "rows" }
+
+[db.toy_gw]
+owner = "agent.toy"
+jrn = "хост"
+backup = "in"
+replica = { pkg = "out", merge = "cur" }
+tail = false
+
+[db.devices]
+owner = "agent.toy"
+jrn = { private_key = "секрет", "*" = "решение" }
+backup = "in"
+replica = { pkg = "in", merge = "rows" }
+id = { column = "id", order = 5 }
+hidden = ["public_key", "private_key"]
 """
 
 DDL2: dict[str, str] = {
@@ -84,6 +117,10 @@ DDL2: dict[str, str] = {
                 "par_id INTEGER NOT NULL REFERENCES toy_par(id) ON DELETE CASCADE, code TEXT UNIQUE)"),
     "toy_wide": "CREATE TABLE toy_wide (id INTEGER PRIMARY KEY, name TEXT NOT NULL DEFAULT '', extra TEXT)",
     "toy_extra": "CREATE TABLE toy_extra (id INTEGER PRIMARY KEY, v TEXT NOT NULL DEFAULT '')",
+    "toy_mkey": "CREATE TABLE toy_mkey (owner INTEGER PRIMARY KEY, reasons INTEGER NOT NULL DEFAULT 0)",
+    "toy_gw": "CREATE TABLE toy_gw (slot INTEGER PRIMARY KEY, label TEXT NOT NULL DEFAULT '')",
+    "devices": ("CREATE TABLE devices (id INTEGER PRIMARY KEY, name TEXT NOT NULL DEFAULT '', "
+                "public_key TEXT NOT NULL DEFAULT '', private_key TEXT NOT NULL DEFAULT '')"),
 }
 NARROW_WIDE = "CREATE TABLE toy_wide (id INTEGER PRIMARY KEY, name TEXT NOT NULL DEFAULT '')"
 
@@ -203,12 +240,30 @@ def ship_raw(main: Jst, rsv: Jst, sealed: Sequence[bytes]) -> None:
     rsv.store.segments().append_events(list(sealed))
 
 
+def counted(counters: Any) -> None:
+    """Подставные счётчики процесса открытия: пачки и операции складываются."""
+    counters.answer("deltas_apply", DeltasApplied(rows=1))
+    for op in ("month_replay", "period_replay", "merge"):
+        counters.answer(op, None)
+
+
 def open_guest(rsv: Jst, path: Path, marks: SnapMarks, guest_dir: Path, *, button: bool = False,
-               cut: Moment | None = None) -> Opened:
-    """Процесс открытия: база гостя в файле `path` (п. 6)."""
-    guest_dir.mkdir(exist_ok=True)
-    return rsv.store.opener().build(str(path), K, marks, str(rsv.keep_dir), str(guest_dir), button=button, cut=cut)
+               cut: Moment | None = None, counts: Callable[[Any], None] = counted) -> Opened:
+    """Процесс открытия над базой гостя в файле `path` (п. 6)."""
+    proc = over(path, guest_dir, guest=True)
+    counts(proc.counters)
+    try:
+        return proc.store.opener().build(str(path), K, marks, str(rsv.keep_dir), str(guest_dir), button=button,
+                                         cut=cut)
+    finally:
+        proc.kernel.close()
 
 
-__all__ = ["DDL2", "EPOCH", "K", "K_OTHER", "NARROW_WIDE", "TOY2_REGISTRY", "make2", "open_guest", "over", "pair",
-           "rebuild", "registry2", "ship", "ship_raw", "snapshot", "stamp_at", "table", "when"]
+def reset_month(j: Jst, month: str) -> None:
+    """Месяц последнего сброса счётчиков базы — записью владельца счётчиков (п. 8)."""
+    with j.kernel.tx(owner="traffic") as cur:
+        kstate.put(cur, "last_monthly_reset", month)
+
+
+__all__ = ["DDL2", "EPOCH", "K", "K_OTHER", "NARROW_WIDE", "TOY2_REGISTRY", "counted", "make2", "open_guest", "over",
+           "pair", "rebuild", "registry2", "reset_month", "ship", "ship_raw", "snapshot", "stamp_at", "table", "when"]

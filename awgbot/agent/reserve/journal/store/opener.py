@@ -16,16 +16,18 @@
 - иначе (аварийный переезд) — эпоха основы + 1, гость держатель с правом записи.
 
 Линия базы гостя — линия основы (его события и пачки помечены ею); месяц сброса — основы (метка её дельт). Эпоха
-основы — наибольшая из снимка, её событий и отметки резерва (`meta.json` в каталоге хранилища: смена роли без событий
-её поднимает). Сторона события при приёме — по его эпохе: эпоха, которую держал гость, — событие гостя, каким бы
-хранилищем оно ни пришло. Граница `cut` — в строку эпохи гостя той же транзакцией.
+основы — наибольшая из снимка, её событий и отметки эпохи резерва в каталоге его хранилища (`SegDir.epoch_mark`:
+смена роли без событий её поднимает). Сторона события при приёме — по его эпохе: эпоха, которую держал гость, —
+событие гостя, каким бы хранилищем оно ни пришло. Граница `cut` — в строку эпохи гостя той же транзакцией; точка
+хвоста гостя — в итог (`Opened.tail_f`).
+
+Отказы: `db` — не файл ядра этой сборки, база без таблиц журнала или состояния — `OpenerFailed("store")` до любой
+записи; любой отказ внутри транзакции (порт счётчиков, отказ базы) — откат всего и `OpenerFailed("journal")`.
 """
 from __future__ import annotations
 
-import json
 import os
 import sqlite3
-from pathlib import Path
 from typing import Final, Literal
 
 from awgbot.agent.kernel import schema as kschema
@@ -41,22 +43,11 @@ from awgbot.agent.reserve.journal.store.segments import SegDir
 from awgbot.agent.reserve.journal.store.tail import OPEN_KEY
 from awgbot.proto.types import Moment
 
-# отметка эпохи линии, известной резерву, в каталоге его хранилища: {"line": …, "e": …}
-KEEP_MARK: Final = "meta.json"
-_MARK_MAX: Final = 4096
 
-
-def _keep_e(keep_dir: str, line: str) -> int:
-    """Эпоха линии, известная резерву; не та линия, нет или не разобралась — 0."""
-    try:
-        raw = (Path(keep_dir) / KEEP_MARK).read_bytes()[:_MARK_MAX]
-        data = json.loads(raw)
-    except (OSError, ValueError):
-        return 0
-    if not isinstance(data, dict) or str(data.get("line") or "") != line:
-        return 0
-    e = data.get("e")
-    return e if isinstance(e, int) and not isinstance(e, bool) and e >= 0 else 0
+def _keep_e(keep: SegDir, line: str) -> int:
+    """Эпоха линии, известная резерву (`Segments.epoch_mark`); отметки нет или она другой линии — 0."""
+    mark = keep.epoch_mark()
+    return int(mark.e) if mark is not None and mark.line == line else 0
 
 
 def _same(a: str, b: str) -> bool:
@@ -105,7 +96,7 @@ class OpenerPart:
             guest_ev, g_gap = [ev for ev in sp.tail_run if ev.e >= sp.hist_e and ev.i > fork], sp.tail_gap
         guest_gap_n = len(mine.store.events(after=g_gap - 1)) if g_gap else 0
         guest_es = guest_epochs(mine, moved)
-        known_e = _keep_e(keep_dir, line)
+        known_e = _keep_e(keep.store, line)
         try:
             with kernel.tx(immediate=True) as cur:
                 cur.execute(f"INSERT OR IGNORE INTO {META} (id) VALUES (1)")
@@ -159,7 +150,7 @@ class OpenerPart:
         return Opened(epoch=epoch, role=role, fork=fork, events=n_base,
                       guest_events=len(guest_ev) + len(hist) - n_base, counts=counts, lost=len(done.lost), gap=gap,
                       gap_n=gap_n, guest_tail=len(tail), base_tail=len(base_ev) - n_base, guest_gap_n=guest_gap_n,
-                      cut=cut)
+                      cut=cut, tail_f=sp.tail_f if tail else 0)
 
     @staticmethod
     def _open_row(je: JrnEvent) -> tuple[object, ...]:
@@ -188,4 +179,4 @@ class OpenerPart:
         return n, last_b
 
 
-__all__ = ["KEEP_MARK", "OpenerPart"]
+__all__ = ["OpenerPart"]

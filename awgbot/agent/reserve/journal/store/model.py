@@ -189,10 +189,19 @@ class SnapMarks:
 
 
 @dataclass(frozen=True)
+class EpochMark:
+    """Отметка эпохи линии, известной стороне, в каталоге сегментов (`Segments.epoch_mark`): линия и эпоха."""
+    line: JrnLine
+    e: Epoch
+
+
+@dataclass(frozen=True)
 class Opened:
     """Итог сборки базы гостя по журналу: эпоха и роль, точка (последнее событие основы в базе гостя), сколько
     событий основы и гостя легло, пачек, не вставших; разрыв (первый недостающий номер и сколько за ним не взято);
-    отложенный хвост гостя к переносу и не применённый хвост основы; граница `cut`, положенная в строку эпохи."""
+    отложенный хвост гостя к переносу и не применённый хвост основы; граница `cut`, положенная в строку эпохи.
+    `tail_f` — точка хвоста гостя: его записи прежней эпохи после этого номера отложены в `jrn_tail` (`open`) и, когда
+    гость их перенесёт, снимаются с его диска (`Segments.drop_events_after`); хвоста нет — 0."""
     epoch: Epoch
     role: Literal["holder", "following"]
     fork: Num
@@ -206,6 +215,7 @@ class Opened:
     base_tail: Num
     guest_gap_n: Num
     cut: Moment | None = None
+    tail_f: Num = 0
 
 
 # ── отказы кодами ────────────────────────────────────────────────────────────
@@ -232,7 +242,8 @@ class RecordBroken(Exception):
         self.why: RecordWhy = why
 
 
-# сборка базы гостя не прошла: store — хранилище не размечено схемой или не прочитано; journal — пачка не применилась
+# сборка базы гостя не прошла: store — база не та (не файл ядра сборки) или не размечена схемой журнала и состояния,
+# ничего не тронуто; journal — отказ внутри транзакции сборки (порт счётчиков, база), всё откачено
 OpenerWhy = Literal["store", "journal"]
 
 
@@ -242,7 +253,8 @@ class OpenerFailed(Exception):
         self.why: OpenerWhy = why
 
 
-__all__ = ["Applied", "At", "COUNTER_OPS", "CntBatch", "CntRow", "Column", "CounterOp", "OpenerFailed", "OpenerWhy",
+__all__ = ["Applied", "At", "COUNTER_OPS", "CntBatch", "CntRow", "Column", "CounterOp", "EpochMark", "OpenerFailed",
+           "OpenerWhy",
            "RecordBroken", "RecordWhy", "TailClash", "TailClashWhy", "EVENTS_PAGE", "Epoch", "Holder", "Image",
            "JrnEvent", "JrnMeta", "Lost", "LostWhy", "Num", "Op", "Opened", "Rearmed", "Report", "RoleWhy", "SEG_MAX",
            "SnapMarks", "Table", "TailCut", "TailKind", "TailRow", "TailState"]

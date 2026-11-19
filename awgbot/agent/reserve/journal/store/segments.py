@@ -23,15 +23,21 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import json
 import os
 from pathlib import Path
 from typing import Callable, Final, Iterator, Mapping, Sequence
 
 from awgbot.agent.reserve.journal.store import _disk
-from awgbot.agent.reserve.journal.store.model import SEG_MAX, RecordBroken
+from awgbot.agent.reserve.journal.store.model import SEG_MAX, EpochMark, RecordBroken
 from awgbot.agent.reserve.journal.store.records import HEAD, head_at
 
 Seg = tuple[int, int, Path]                              # эпоха, первый номер, путь
+
+# Отметка эпохи линии, известной стороне: `{"line": …, "e": …}`. Не запись журнала — `wipe` её не снимает: эпоха
+# линии только растёт, и гость не должен открыться эпохой ниже уже виденной.
+MARK: Final = "meta.json"
+_MARK_MAX: Final = 4096
 
 
 def _scan(data: bytes) -> tuple[list[bytes], int, bool]:
@@ -333,6 +339,39 @@ class SegDir:
                 _unlink(f)
         _disk.fsync_dir(self.path)
 
+    # ── отметка эпохи ────────────────────────────────────────────────────────
+    def epoch_mark(self) -> EpochMark | None:
+        """Отметка эпохи линии; нет, не читается или не той формы — `None`."""
+        path = self.path / MARK
+        if not self.foreign:
+            try:
+                with open(path, "rb") as f:
+                    raw: bytes | None = f.read(_MARK_MAX + 1)
+            except OSError:
+                return None
+        else:
+            with self._dir() as fd:
+                raw = None if fd is None else _disk.read(fd, self.path, MARK, _MARK_MAX)
+        if not raw or len(raw) > _MARK_MAX:
+            return None
+        try:
+            data = json.loads(raw)
+        except ValueError:
+            return None
+        if not isinstance(data, dict):
+            return None
+        line, e = data.get("line"), data.get("e")
+        if not isinstance(line, str) or not line or len(line) > 16:
+            return None
+        if not isinstance(e, int) or isinstance(e, bool) or e < 0:
+            return None
+        return EpochMark(line=line, e=e)
+
+    def epoch_mark_put(self, mark: EpochMark) -> None:
+        """Атомарно и с fsync (`_disk.write_atomic`); чужой каталог — отказ."""
+        self._writable()
+        _disk.write_atomic(self.path / MARK, json.dumps({"line": str(mark.line), "e": int(mark.e)}).encode())
+
     # ── целиком ──────────────────────────────────────────────────────────────
     def wipe(self) -> None:
         """Всё прочь (пара снята, возврат, новая линия), кроме файлов не записей. В режиме «чужой каталог» — по
@@ -359,4 +398,4 @@ class SegDir:
         _disk.fsync_dir(self.path)
 
 
-__all__ = ["SegDir"]
+__all__ = ["MARK", "SegDir"]

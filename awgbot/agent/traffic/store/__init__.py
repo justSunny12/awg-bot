@@ -165,6 +165,27 @@ class Store:
             self._many("UPDATE device_traffic SET last_handshake = ? WHERE device_id = ?",
                        [(at, d) for d, at in rows])
 
+    def period_add(self, rows: Sequence[tuple[int, int, int]]) -> None:
+        """Дельты прошлого месяца [(устройство, rx, tx)] — только в период: месячные счётчики уже сброшены."""
+        if not rows:
+            return
+        with self.tx():
+            self._many(_ROW, [(d,) for d, _rx, _tx in rows])
+            self._many("UPDATE device_traffic SET traffic_rx_period = traffic_rx_period + ?, "
+                       "traffic_tx_period = traffic_tx_period + ? WHERE device_id = ?",
+                       [(rx, tx, d) for d, rx, tx in rows])
+
+    def handshakes_raise(self, rows: Sequence[tuple[int, int]]) -> None:
+        """Отметки связи [(устройство, unix)] — только позже записанной: пачка журнала пары, доехавшая
+        повтором позже, отметку не откатывает."""
+        if not rows:
+            return
+        with self.tx():
+            self._many(_ROW, [(d,) for d, _at in rows])
+            self._many("UPDATE device_traffic SET last_handshake = ? WHERE device_id = ? AND (last_handshake IS NULL "
+                       "OR last_handshake = '' OR CAST(last_handshake AS INTEGER) < ?)",
+                       [(at, d, at) for d, at in rows])
+
     def limit_put(self, device: int, limit: int) -> None:
         with self.tx():
             self._q(_ROW, (int(device),))
@@ -308,6 +329,24 @@ class Store:
         with self.tx():
             self._many("INSERT INTO traffic_monthly (device_id, client_id, month, rx, tx, rf_rx, rf_tx, archived_at) "
                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)", out)
+
+    def month_archive_add(self, month: str, rows: Sequence[tuple[int, int | None, int, int, int, int]],
+                          at: str) -> None:
+        """Дельты закрытого месяца [(устройство, владелец, rx, tx, rf_rx, rf_tx)] — в его строку архива:
+        есть строка устройства и месяца — дописать, нет — завести. Нулевая дельта строки не заводит."""
+        for dev, owner, rx, tx, rf_rx, rf_tx in rows:
+            if not (rx or tx or rf_rx or rf_tx):
+                continue
+            with self.tx():
+                got = self._q("SELECT id FROM traffic_monthly WHERE device_id = ? AND month = ?",
+                              (int(dev), month)).fetchone()
+                if got is not None:
+                    self._q("UPDATE traffic_monthly SET rx = rx + ?, tx = tx + ?, rf_rx = rf_rx + ?, rf_tx = rf_tx + ? "
+                            "WHERE id = ?", (int(rx), int(tx), int(rf_rx), int(rf_tx), int(got[0])))
+                else:
+                    self._q("INSERT INTO traffic_monthly (device_id, client_id, month, rx, tx, rf_rx, rf_tx, "
+                            "archived_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                            (int(dev), owner, month, int(rx), int(tx), int(rf_rx), int(rf_tx), at))
 
     def server_rf_archive(self, month: str, rx: int, tx: int, at: str) -> None:
         """Итог трафика сервера через шлюзы за месяц; нулевой месяц не пишется."""

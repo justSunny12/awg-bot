@@ -11,7 +11,7 @@ from __future__ import annotations
 from typing import Final
 
 from awgbot.agent.access.model import DeviceId, DeviceSet, ProfileId
-from awgbot.agent.traffic import _bonus, _limits, _poll, _reset, _view
+from awgbot.agent.traffic import _bonus, _limits, _poll, _reset, _time, _view
 from awgbot.agent.traffic._ctx import Ctx
 from awgbot.agent.traffic.model import (BONUS, BONUS_SETTING, Bonus, BonusText, Deltas, DeltasApplied, DeviceUsage,
                                         Handshake, LimitSet, Live, Online, Polled, ProfileMonth, RfOf, RfShown, Total,
@@ -104,19 +104,28 @@ class Traffic:
     def recheck(self, profiles: ProfileSet) -> None:
         _limits.tick(self._ctx, True, profiles)
 
-    def deltas_apply(self, batch: Deltas) -> DeltasApplied:
-        """Приросты, пришедшие журналом, — как их записал бы свой опрос; записи, которой здесь уже нет, —
-        мимо."""
+    def deltas_apply(self, batch: Deltas, month: Ym) -> DeltasApplied:
+        """Приросты, пришедшие журналом: месяц пачки не старше месяца счётчиков — как их записал бы свой
+        опрос; старше — в архив того месяца и в период (дельта, снятая до сброса, не ложится в счётчики
+        после него: сброс бывает и не 1-го числа). Записи, которой здесь уже нет, — мимо."""
         ctx = self._ctx
-        have = {int(w.device) for w in ctx.devices.wire()}
-        rows = [d for d in batch if int(d.device) in have]
+        owner = {int(w.device): int(w.profile) for w in ctx.devices.wire()}
+        rows = [d for d in batch if int(d.device) in owner]
         if not rows:
             return DeltasApplied(rows=0)
+        current = ctx.store.state(_reset.LAST) or _time.month_of(ctx.clock, ctx.conf)
         with ctx.store.tx():
-            ctx.store.add([(int(d.device), int(d.rx), int(d.tx)) for d in rows if d.rx or d.tx])
-            ctx.store.rf_add([(int(d.device), int(d.rf_rx), int(d.rf_tx)) for d in rows if d.rf_rx or d.rf_tx])
-            ctx.store.handshakes_put([(int(d.device), int(ctx.clock.parse(d.handshake).timestamp()))
-                                      for d in rows if d.handshake])
+            flows = [(int(d.device), int(d.rx), int(d.tx)) for d in rows if d.rx or d.tx]
+            if str(month) < current:
+                ctx.store.period_add(flows)
+                ctx.store.month_archive_add(str(month), [
+                    (int(d.device), owner[int(d.device)], int(d.rx), int(d.tx), int(d.rf_rx), int(d.rf_tx))
+                    for d in rows], ctx.clock.moment())
+            else:
+                ctx.store.add(flows)
+                ctx.store.rf_add([(int(d.device), int(d.rf_rx), int(d.rf_tx)) for d in rows if d.rf_rx or d.rf_tx])
+            ctx.store.handshakes_raise([(int(d.device), int(ctx.clock.parse(d.handshake).timestamp()))
+                                        for d in rows if d.handshake])
             ctx.store.counted()
         return DeltasApplied(rows=len(rows))
 

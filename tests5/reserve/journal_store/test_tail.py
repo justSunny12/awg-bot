@@ -131,13 +131,13 @@ def test_the_applied_is_raised_to_the_point_and_never_lowered(m):
     assert m.meta().applied == 3, "применённое опустилось до точки шага готовности"
 
 
-def test_a_second_finalize_changes_nothing(m):
+def test_a_second_finalize_changes_nothing_and_answers_nothing_done(m):
     holding(m)
     _decide(m, "a", "b")
     _yield(m)
     _finalize(m, 0)
     before = m.meta(), m.store.tail_rows(("wait",)), _names(m)
-    _finalize(m, 0)
+    assert _finalize(m, 0) == TailCut(known=0, sent=0, dropped=0), "повтор шага готовности что-то сделал"
     assert (m.meta(), m.store.tail_rows(("wait",)), _names(m)) == before, "повтор шага готовности изменил хвост"
 
 
@@ -216,6 +216,31 @@ def test_counter_operations_are_not_split_by_the_cut(m):
     assert [ev.op for ev in m.store.tail_rows(("wait",))] == ["month"], "операция над счётчиками поделена границей"
 
 
+def _drop_one(m: Jst, name: str, e: int) -> None:
+    """Держатель снова здесь, решение, уход права без точки; шаг готовности по точке перед ним с границей в прошлом —
+    решение отброшено под эпохой гостя `e`."""
+    with m.tx() as cur:
+        m.store.pass_(cur, holder="self", role="holder", why="test")
+    _decide(m, name)
+    _yield(m, fork=None)
+    with m.tx() as cur:
+        m.store.tail_finalize(cur, fork=m.store.last_i() - 1, cut=PAST, e=e)
+
+
+def test_the_dropped_count_adds_up_under_one_guest_epoch_and_starts_anew_under_another(m):
+    """`e` — эпоха гостя, которую называет вызывающий: хранилище её ни с чем не сверяет, только копит счёт под ней."""
+    holding(m)
+    _decide(m, "a")
+    _yield(m)
+    with m.tx() as cur:
+        m.store.tail_finalize(cur, fork=0, cut=PAST, e=9)
+    assert (m.meta().dropped_e, m.meta().dropped_n) == (9, 1)
+    _drop_one(m, "b", 9)
+    assert (m.meta().dropped_e, m.meta().dropped_n) == (9, 2), "счёт под той же эпохой гостя не копится"
+    _drop_one(m, "c", 11)
+    assert (m.meta().dropped_e, m.meta().dropped_n) == (11, 1), "счёт под новой эпохой гостя не начат заново"
+
+
 def test_the_dropped_count_rolls_back_with_the_callers_transaction(m):
     holding(m)
     _decide(m, "a")
@@ -229,34 +254,36 @@ def test_the_dropped_count_rolls_back_with_the_callers_transaction(m):
 
 # ── отложенные ключи ─────────────────────────────────────────────────────────
 
-def _device_back_without_key(m: Jst) -> None:
-    """Держатель вернул устройство событием без закрытого ключа."""
+def _device_back_without_key(m: Jst, device: int = 4) -> None:
+    """Держатель вернул устройство событием без закрытого ключа — под своим номером (у держателя номер бывает
+    другим: устройство узнаётся по открытому ключу)."""
     e = m.meta().epoch
-    m.store.apply([JrnEvent(i=1, e=e, t="toy_sec", op="I", k='{"id": 1}',
-                            c='{"name": "dev", "private_key": ""}', at="2026-11-19T10:00:00+00:00")],
+    m.store.apply([JrnEvent(i=1, e=e, t="devices", op="I", k=json.dumps({"id": device}),
+                            c='{"name": "dev", "public_key": "DUMMY-PUB-1", "private_key": ""}',
+                            at="2026-11-19T10:00:00+00:00")],
                   from_guest=True)
 
 
 def test_the_key_of_a_rolled_back_device_comes_back_once_the_holder_returns_it(m):
     holding(m)
-    m.write("INSERT INTO toy_sec (id, name, private_key) VALUES (1, 'dev', 'DUMMY-K1')")
+    m.write("INSERT INTO devices (id, name, public_key, private_key) VALUES (1, 'dev', 'DUMMY-PUB-1', 'DUMMY-K1')")
     _yield(m)
     assert _finalize(m, 0, None).sent == 1
-    assert table(m, "toy_sec") == [], "условие: вставка откачена"
+    assert table(m, "devices") == [], "условие: вставка откачена"
     _device_back_without_key(m)
     assert m.store.keys_restore() == 1
-    assert table(m, "toy_sec") == [(1, "dev", "DUMMY-K1")], "ключ устройства не вернулся на место"
+    assert table(m, "devices") == [(4, "dev", "DUMMY-PUB-1", "DUMMY-K1")], "ключ устройства не вернулся на место"
     assert m.store.keys_restore() == 0, "ключ вернулся второй раз"
 
 
 def test_the_key_of_a_device_dropped_by_the_cut_is_not_kept(m):
     holding(m)
-    m.write("INSERT INTO toy_sec (id, name, private_key) VALUES (1, 'dev', 'DUMMY-K1')")
+    m.write("INSERT INTO devices (id, name, public_key, private_key) VALUES (1, 'dev', 'DUMMY-PUB-1', 'DUMMY-K1')")
     _yield(m)
     assert _finalize(m, 0, PAST).dropped == 1
     _device_back_without_key(m)
     assert m.store.keys_restore() == 0, "ключ решения после границы вернулся"
-    assert table(m, "toy_sec") == [(1, "dev", "")]
+    assert table(m, "devices") == [(4, "dev", "DUMMY-PUB-1", "")]
 
 
 # ── tail_drop ────────────────────────────────────────────────────────────────

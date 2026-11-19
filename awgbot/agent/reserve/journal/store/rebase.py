@@ -285,8 +285,11 @@ class _Run:
             self.born[ev.t][old] = self.id_map[ev.t].get(old, old)
             return True
         if ev.t not in self.id_map and k and self._find.row(table, k) is not None:
-            # строка с этим ключом у держателя уже есть (профиль один, подписка одна) — как правка
-            return self._update(Ev(i=ev.i, e=ev.e, t=ev.t, op="U", k=ev.k, c=ev.c, o={}, at=ev.at, src=ev.src),
+            # строка с этим ключом у держателя уже есть (профиль один, подписка одна) — как правка; у колонок маски
+            # прежнее значение хвоста — ноль: все биты вставки поставил хвост, и они ложатся побитно поверх держателя
+            masks = self._masks.get(ev.t, ())
+            o: Values = {col: 0 for col in (ev.c or {}) if col in masks}
+            return self._update(Ev(i=ev.i, e=ev.e, t=ev.t, op="U", k=ev.k, c=ev.c, o=o, at=ev.at, src=ev.src),
                                 table, k)
         if ev.t == kstate.WIRE:
             key = vals.get("key")

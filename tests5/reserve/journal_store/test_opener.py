@@ -1,7 +1,8 @@
 """Процесс открытия (`opener().build`): база гостя из снимка, событий основы из хранилища резерва, журнала гостя на
 его диске и пачек счётчиков; строка эпохи гостя с точкой и границей `cut`; отказы `OpenerFailed`.
 
-База гостя после открытия читается хранилищем, собранным над её файлом с `guest=True`.
+Процесс открытия — своя сборка хранилища над файлом базы гостя (`_make2.open_guest`); база гостя после открытия
+читается хранилищем, собранным над её файлом с `guest=True`.
 
 Цена ошибки: события после разрыва, применённые поверх дыры, — база гостя с решениями без их предпосылок; запись
 под чужим ключом, принятая за событие, — мусор в базе гостя; журнал гостя, не поднятый после перезагрузки резерва, —
@@ -20,8 +21,8 @@ from pathlib import Path
 import pytest
 
 from awgbot.agent.kernel.errors import WriteHeld
-from awgbot.agent.reserve.journal.store.model import JrnEvent, OpenerFailed
-from awgbot.agent.traffic.model import Delta, DeltasApplied
+from awgbot.agent.reserve.journal.store.model import EpochMark, JrnEvent, OpenerFailed
+from awgbot.agent.traffic.model import Delta
 from awgbot.proto.types import Moment
 
 from ._make import TOY_DDL, Jst, holding
@@ -40,7 +41,6 @@ class World:
         with self.main.tx() as cur:
             self.main.store.lift(cur, EPOCH, why="test")
         self.rsv = make2(tmp_path, "rsv")
-        self.rsv.counters.answer("deltas_apply", DeltasApplied(rows=1))
         self.guest_dir = tmp_path / "guest-jrn"
         self.snap = tmp_path / "snap.db"
         self.n = 0
@@ -138,7 +138,8 @@ def test_events_after_a_gap_are_not_taken(w):
     ship(w.main, w.rsv, [ev for ev in evs if ev.i != evs[1].i])
     path = w.file()
     got = open_guest(w.rsv, path, marks, w.guest_dir)
-    assert (got.fork, got.gap, got.gap_n, got.events) == (evs[0].i, evs[1].i, 2, 1), got
+    # не взято — номера от разрыва по последний у резерва, сам недостающий тоже
+    assert (got.fork, got.gap, got.gap_n, got.events) == (evs[0].i, evs[1].i, evs[-1].i - evs[1].i + 1, 1), got
     g = w.guest(path)
     assert [r[1] for r in table(g, "toy_dec")] == ["a"], "события после разрыва применены"
     assert g.meta().applied == evs[0].i
@@ -246,11 +247,80 @@ def test_a_base_without_the_journal_schema_is_refused_with_store(w):
     assert e.value.why == "store"
 
 
-def test_a_batch_that_does_not_apply_is_refused_with_journal(w):
+def test_a_batch_that_does_not_apply_is_refused_with_journal_and_nothing_is_kept(w):
     w.decide("a")
     marks = snapshot(w.main, w.snap)
+    w.decide("b")
+    ship(w.main, w.rsv, w.after(marks.i))
     _ship_counts(w)
-    w.rsv.counters.reset("deltas_apply").raises("deltas_apply", RuntimeError("счётчики не записаны"))
+    path = w.file()
     with pytest.raises(OpenerFailed) as e:
-        open_guest(w.rsv, w.file(), marks, w.guest_dir)
+        open_guest(w.rsv, path, marks, w.guest_dir,
+                   counts=lambda c: c.raises("deltas_apply", RuntimeError("счётчики не записаны")))
     assert e.value.why == "journal"
+    g = w.guest(path)
+    assert [r[1] for r in table(g, "toy_dec")] == ["a"], "события основы пережили отказ сборки"
+    assert (g.meta().epoch, g.meta().capture) == (0, False), "строка эпохи пережила отказ сборки"
+
+
+def test_an_opener_of_another_base_is_refused_with_store_and_touches_nothing(w):
+    """Открытие работает на ядре своей сборки: файл базы не её — отказ до любой записи."""
+    w.decide("a")
+    marks = snapshot(w.main, w.snap)
+    w.decide("b")
+    ship(w.main, w.rsv, w.after(marks.i))
+    path = w.file()
+    w.guest_dir.mkdir(exist_ok=True)
+    with pytest.raises(OpenerFailed) as e:
+        w.rsv.store.opener().build(str(path), K, marks, str(w.rsv.keep_dir), str(w.guest_dir), button=False,
+                                   cut=None)
+    assert e.value.why == "store"
+    assert [r[1] for r in table(w.rsv, "toy_dec")] == [], "открытие легло в базу своей сборки"
+    g = w.guest(path)
+    assert [r[1] for r in table(g, "toy_dec")] == ["a"] and g.meta().capture is False
+
+
+# ── отметка эпохи резерва и хвост гостя ──────────────────────────────────────
+
+def test_the_epoch_mark_of_the_reserve_raises_the_epoch_of_an_emergency_open(w):
+    """Основа сменила роль без событий: эпоху, известную резерву, открытие берёт из отметки его хранилища."""
+    w.decide("a")
+    marks = snapshot(w.main, w.snap)
+    w.rsv.store.segments().epoch_mark_put(EpochMark(line=marks.line, e=EPOCH + 3))
+    got = open_guest(w.rsv, w.file(), marks, w.guest_dir)
+    assert (got.epoch, got.role) == (EPOCH + 4, "holder"), got
+
+
+def test_an_epoch_mark_of_another_line_is_not_taken(w):
+    w.decide("a")
+    marks = snapshot(w.main, w.snap)
+    w.rsv.store.segments().epoch_mark_put(EpochMark(line="0000000000000000", e=EPOCH + 3))
+    got = open_guest(w.rsv, w.file(), marks, w.guest_dir)
+    assert got.epoch == EPOCH + 1, "отметка чужой линии подняла эпоху"
+
+
+def test_a_guest_journal_overtaken_by_a_later_epoch_of_the_primary_is_the_open_tail_with_its_point(w):
+    """Гость писал эпохой 6, основа после этого взяла эпоху выше и писала те же номера: записи гостя — хвост к
+    переносу (`open`), его точка — номер перед началом эпохи истории основы."""
+    w.decide("a")
+    marks = snapshot(w.main, w.snap)
+    epoch, gevs = _guest_wrote(w, marks)
+    with w.main.tx() as cur:
+        w.main.store.lift(cur, epoch + 1, why="test")
+    start = w.main.store.last_i()
+    w.decide("c")
+    ship(w.main, w.rsv, w.after(start))
+    path = w.file()
+    got = open_guest(w.rsv, path, marks, w.guest_dir)
+    assert (got.guest_tail, got.tail_f) == (len(gevs), marks.i), got
+    assert (got.epoch, got.role) == (epoch + 2, "holder"), got
+    g = w.guest(path)
+    assert [ev.i for ev in g.store.tail_rows(("open",))] == [ev.i for ev in gevs], "хвост гостя не под своими номерами"
+    assert [r[1] for r in table(g, "toy_dec")] == ["a", "c"], "хвост гостя применён в базу"
+
+
+def test_without_a_guest_tail_its_point_is_zero(w):
+    w.decide("a")
+    marks = snapshot(w.main, w.snap)
+    got = open_guest(w.rsv, w.file(), marks, w.guest_dir)
+    assert (got.guest_tail, got.tail_f) == (0, 0), got

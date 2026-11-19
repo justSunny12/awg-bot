@@ -589,7 +589,6 @@ jrn = "решение"
 backup = "in"
 replica = { pkg = "in", merge = "rows" }
 refs = { device_id = "devices" }
-sole_child = "devices"
 
 # личный список адресов профиля
 [db.routing_domain]

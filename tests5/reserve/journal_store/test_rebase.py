@@ -119,13 +119,17 @@ def test_an_acked_holder_decision_still_loses_to_a_later_tail_decision(at_base):
     assert _name(h) == "t" and [(r.kind, r.won) for r in got.disputed] == [("column", "tail")], got
 
 
-def test_a_tail_moment_later_than_now_counts_as_now(at_base):
-    """Момент перенесённого — не позже `now`: решение «из будущего» не обгоняет держателя порчей часов."""
+def test_the_comparison_takes_the_tails_own_moment_even_later_than_now(at_base):
+    """Спор судится моментом события хвоста как он пришёл; `now` ограничивает только момент, которым перенос пишет
+    свои события."""
     h, d = at_base
     h.write("UPDATE toy_dec SET name = 'h' WHERE id = 1")
     d.write("UPDATE toy_dec SET name = 't' WHERE id = 1")
+    start = h.store.last_i()
     got = _rebase(h, _tail(d, LATER), from_guest=True, now=Moment(EARLY))
-    assert _name(h) == "h" and [(r.kind, r.won) for r in got.disputed] == [("column", "holder")], got
+    assert _name(h) == "t" and [(r.kind, r.won) for r in got.disputed] == [("column", "tail")], got
+    (ev,) = h.events(start)
+    assert when(ev.at) == when(EARLY), f"момент перенесённого позже момента переноса: {ev.at}"
 
 
 def test_a_moved_decision_from_after_now_is_written_with_the_moment_of_now(at_base):
@@ -202,11 +206,12 @@ def test_a_mask_edit_of_both_sides_merges_bit_by_bit_without_a_dispute(at_base, 
 
 
 def test_a_mask_insert_over_an_existing_key_is_an_edit_not_a_unique_dispute(at_base):
+    """Маска без своего номера строки (ключ — строка-владелец): обе стороны завели строку под одним ключом."""
     h, d = at_base
-    h.write("INSERT INTO toy_mask (id, reasons) VALUES (2, 1)")
-    d.write("INSERT INTO toy_mask (id, reasons) VALUES (2, 2)")
+    h.write("INSERT INTO toy_mkey (owner, reasons) VALUES (2, 1)")
+    d.write("INSERT INTO toy_mkey (owner, reasons) VALUES (2, 2)")
     got = _rebase(h, _tail(d, LATER), from_guest=True)
-    assert table(h, "toy_mask", "id, reasons") == [(1, 0), (2, 3)], "вставка маски по существующему ключу не слита"
+    assert table(h, "toy_mkey") == [(2, 3)], "вставка маски по существующему ключу не слита"
     assert got.disputed == (), got
 
 
@@ -214,17 +219,17 @@ def test_a_mask_insert_over_an_existing_key_is_an_edit_not_a_unique_dispute(at_b
 
 def test_host_data_counter_resets_local_and_missing_tables_are_skipped(tmp_path):
     h, d = _two(tmp_path, holder_guest=True, holder_skip=("toy_extra",))
-    d.write("INSERT INTO toy_host (id, label) VALUES (1, 'base')")
+    d.write("INSERT INTO toy_gw (slot, label) VALUES (1, 'base')")
     d.write("INSERT INTO toy_extra (id, v) VALUES (1, 'x')")
     with d.tx() as cur:
         d.store.counter_op(cur, "month", {"month": "2026-11"})
-        d.store.counter_op(cur, "period", {"profile": 3})
+        d.store.counter_op(cur, "period", {"client_id": 3})
     tail = _tail(d)
     tail.append(JrnEvent(i=tail[-1].i + 1, e=tail[-1].e, t="toy_loc", op="I", k='{"id": 1}', c='{"v": "x"}', at=EARLY))
     start = h.store.last_i()
     got = _rebase(h, tail, from_guest=False)
     assert (got.moved, got.skipped, got.disputed) == (0, 5, ()), got
-    assert table(h, "toy_host") == [] and table(h, "toy_loc") == [], "непереносимое легло"
+    assert table(h, "toy_gw") == [] and table(h, "toy_loc") == [], "непереносимое легло"
     assert h.counters.calls == [], "сброс из хвоста повторён счётчиками"
     assert h.events(start) == (), "пропущенное стало событием держателя"
 
