@@ -16,7 +16,7 @@ from awgbot.agent.slots import model as m
 from awgbot.proto.errors import ApiError
 
 from .._make import link_name, why
-from ._make import prefix
+from ._make import prefix, twin
 
 
 def _inside(nets, n: int) -> bool:
@@ -32,12 +32,12 @@ def _three(w, *, t1=True, t2=True, t3=False):
 
 
 def test_two_transit_slots_see_each_other(w):
+    """Сосед показан адресами в туннеле своих подсетей (его префикс целиком — `Lan.peer_nets`)."""
     _three(w)
     p1 = w.slots.peers(1)
-    assert p1.off == "" and [p.slot for p in p1.peers] == [2]
-    assert _inside(p1.peers[0].twins, 2), "адреса соседа не в его префиксе пространства"
+    assert p1.off == "" and [(p.slot, p.twins) for p in p1.peers] == [(2, [twin(2, "192.168.2.0/24")])]
     p2 = w.slots.peers(2)
-    assert [p.slot for p in p2.peers] == [1] and _inside(p2.peers[0].twins, 1)
+    assert [(p.slot, p.twins) for p in p2.peers] == [(1, [twin(1, "192.168.1.0/24")])]
 
 
 def test_a_slot_without_transit_has_no_peers_and_is_no_peer(w):
@@ -56,9 +56,7 @@ def test_all_transit_slots_with_their_tunnel_addresses(w):
     _three(w, t3=True)
     got = w.slots.peer_nets()
     assert got.state == "ok"
-    assert [p.slot for p in got.slots] == [1, 2, 3]
-    for p in got.slots:
-        assert _inside(p.twins, p.slot), f"адреса слота {p.slot} не в его префиксе"
+    assert [(p.slot, p.twins) for p in got.slots] == [(n, [twin(n, f"192.168.{n}.0/24")]) for n in (1, 2, 3)]
 
 
 def test_a_space_off_turns_the_peer_nets_off(make):
@@ -81,7 +79,9 @@ def test_the_lan_read_names_the_neighbours(w):
     _three(w, t3=True)
     got = w.slots.lan(1)
     assert sorted(got.peer_links) == [2, 3]
-    assert {str(n) for n in got.peer_nets} == {str(t) for p in w.slots.peers(1).peers for t in p.twins}
+    assert sorted(str(n) for n in got.peer_nets) == [prefix(2), prefix(3)], \
+        "подсети соседей в туннеле — не их префиксы целиком"
+    assert all(_inside(p.twins, p.slot) for p in w.slots.peers(1).peers)
 
 
 def test_an_edit_of_the_neighbour_reaches_the_peers(w):
@@ -90,7 +90,9 @@ def test_an_edit_of_the_neighbour_reaches_the_peers(w):
     with w.admin_acts():
         w.slots.lan_nets(2, "192.168.2.0/24 192.168.9.0/24")
     after = w.slots.peers(1).peers[0].twins
-    assert after != before and _inside(after, 2), "правка подсетей соседа не дошла до связи подсетей"
+    assert after != before and after == [twin(2, "192.168.2.0/24"), twin(2, "192.168.9.0/24")], \
+        "правка подсетей соседа не дошла до связи подсетей"
+    assert w.slots.lan(1).peer_nets == [prefix(2)], "правка подсетей соседа сдвинула его префикс в конфиге линка"
 
 
 def test_switching_transit_on_brings_the_slot_into_the_peer_nets(w):

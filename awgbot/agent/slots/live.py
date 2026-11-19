@@ -16,6 +16,9 @@ from dataclasses import dataclass, field
 from typing import Final
 
 LEFT_MAX: Final = 64                     # записей устройств, ушедших недавно (номера записей не повторяются)
+# накладные на сообщение канала поверх строки — заголовки TCP/IP, конверт AWG, встречный ACK, с запасом; каждое
+# сообщение (в любую сторону) прибавляет их к обоим счётчикам
+MSG_OVERHEAD: Final = 200
 
 
 @dataclass
@@ -31,8 +34,8 @@ class Live:
 
     def channel_add(self, slot: int, rx: int = 0, tx: int = 0) -> None:
         with self.lock:
-            self.channel_rx[int(slot)] = self.channel_rx.get(int(slot), 0) + max(0, int(rx))
-            self.channel_tx[int(slot)] = self.channel_tx.get(int(slot), 0) + max(0, int(tx))
+            self.channel_rx[int(slot)] = self.channel_rx.get(int(slot), 0) + max(0, int(rx)) + MSG_OVERHEAD
+            self.channel_tx[int(slot)] = self.channel_tx.get(int(slot), 0) + max(0, int(tx)) + MSG_OVERHEAD
 
     def channel_bytes(self, slot: int) -> tuple[int, int]:
         with self.lock:
@@ -55,4 +58,4 @@ class Live:
             self.told = {m for m in self.told if not m.startswith(f"{int(slot)}:")}
 
 
-__all__ = ["LEFT_MAX", "Live"]
+__all__ = ["LEFT_MAX", "MSG_OVERHEAD", "Live"]

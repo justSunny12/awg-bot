@@ -13,11 +13,12 @@ import datetime as dt
 import pytest
 
 from awgbot.agent.slots import model as m
+from awgbot.agent.wire.gwchan.prints import key_fp
 from awgbot.proto.errors import ApiError
 from tests5.kit import refused
 
 from .._make import FIRST_LINK, link_name, link_of, moment, sides, why
-from ._make import hand_port, live, peers_fail
+from ._make import LINK_STEPS, hand_port, live, peers_fail
 
 
 def _two(w):
@@ -68,8 +69,8 @@ def test_reading_the_link_does_not_touch_the_host_steps(w):
     live(w, 1, handshake=w.clock.now())
     w.slots.links()
     w.slots.link(1)
-    steps = [n for n in w.trail.names("core") if n.startswith("link.")]
-    assert steps == [], f"чтение линка звало службу хоста: {steps}"
+    steps = [n for n in w.trail.names("core") if n in LINK_STEPS or n == "link.slot_ping"]
+    assert steps == [], f"чтение линка звало шаги службы хоста: {steps}"
 
 
 # ── живое ────────────────────────────────────────────────────────────────────
@@ -81,6 +82,41 @@ def test_the_live_part_comes_from_the_kernel_peer(w):
     got = w.slots.link(1)
     assert got.handshake_at == moment(at), "рукопожатие не со слов ядра"
     assert got.ext_ip == "198.51.100.7", "внешний адрес шлюза не из адреса пира"
+
+
+@pytest.mark.parametrize("age, ok", [(0, True), (179, True), (180, True), (181, False), (3600, False)])
+def test_the_link_is_ok_while_its_handshake_is_three_minutes_old_at_most(w, age, ok):
+    _two(w)
+    live(w, 1, handshake=w.clock.now() - dt.timedelta(seconds=age))
+    assert w.slots.link(1).ok is ok
+
+
+def test_a_link_without_a_handshake_is_not_ok(w):
+    _two(w)
+    live(w, 1, handshake=None)
+    assert w.slots.link(1).ok is False
+
+
+def test_the_keys_print_is_of_the_live_pair(w):
+    """Отпечаток нынешней пары: ключ шлюза — пир линка со слов ядра, ключ сервера — из шлюзовой стороны."""
+    _two(w)
+    peer = live(w, 1, handshake=w.clock.now())
+    side = w.core._side(link_of(1)[0])
+    srv = next(ln.value for ln in side.lines if ln.section == "Peer" and ln.key == "PublicKey")
+    assert w.slots.link(1).keys_print == key_fp(str(peer.pub), srv)
+    assert len(w.slots.link(1).keys_print) == 9
+
+
+def test_the_keys_print_is_empty_when_a_half_is_unread(w):
+    """Не узнать ≠ другая пара: пир не прочитан, пира нет или шлюзовая сторона не прочитана — пусто."""
+    _two(w)
+    assert w.slots.link(2).keys_print == "", "пира нет, а отпечаток есть"
+    live(w, 1, handshake=w.clock.now())
+    w.host_refuse("link.slot_side", "failed", why="read")
+    assert w.slots.link(1).keys_print == ""
+    w.host_heal("link.slot_side")
+    peers_fail(w, "show")
+    assert w.slots.link(1).keys_print == ""
 
 
 def test_an_unread_kernel_peer_is_unknown_not_down(w):
@@ -142,6 +178,28 @@ def test_the_link_state_is_refused_when_it_cannot_be_read(w):
     peers_fail(w, "show")
     e = refused(w.slots.link_state, 1)
     assert e.name == "unavailable", f"отказ чтения пришёл как {e.name}"
+
+
+def test_the_link_state_leaves_out_each_message_of_the_channel_with_its_overhead(w):
+    """Каждое сообщение канала (в любую сторону) — его строка и 200 байт накладных к обоим счётчикам."""
+    gw = w.usable_slot(1)
+    total = 1_000_000
+    w.live(1, rx=total, tx=total)
+    conn = w.connect(1, gw)
+    conn.open()
+    rest = conn.end.read()                       # сервер разобрал приветствие и стоит в чтении
+    msgs = 1 + len(conn.got) + len(rest)         # приветствие шлюза и все строки сервера
+    state = w.slots.link_state(1)
+    assert state.rx == total - conn.sent - 200 * msgs, "байты канала от шлюза засчитаны не по правилу"
+    assert state.tx == total - conn.received - 200 * msgs, "байты канала к шлюзу засчитаны не по правилу"
+
+
+def test_the_link_state_never_goes_below_zero(w):
+    gw = w.usable_slot(1)
+    w.live(1, rx=10, tx=10)
+    w.session(1, gw)
+    state = w.slots.link_state(1)
+    assert (state.rx, state.tx) == (0, 0)
 
 
 def test_the_link_state_of_a_missing_slot(w):

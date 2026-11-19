@@ -5,7 +5,9 @@
 «лежит»; один неотвеченный линк перечень не роняет. `ok` — у линка есть пир со свежим рукопожатием (не старше трёх
 минут: ключи пира обновляются каждые две, живой линк рукопожатие не пропускает); `ext_ip` — внешний адрес шлюза,
 как его видит сервер с последнего рукопожатия; `port_live` — порт живого конфига, только когда он не
-согласованный (сменили руками).
+согласованный (сменили руками); `keys_print` — отпечаток нынешней пары ключей (`prints.key_fp`: ключ шлюза — пир
+интерфейса линка со слов ядра, ключ сервера — `PublicKey` секции `Peer` шлюзовой стороны `link.slot_side`), тот же,
+что у отпечатка новой пары при смене ключей; хоть одно не прочитано — пусто.
 
 Смена ключей и строка I1 линка — у части смены ключей (`rekey_state`, `i1`; к службе хоста они не ходят).
 """
@@ -23,6 +25,7 @@ from awgbot.agent.slots.link import ping as _ping
 from awgbot.agent.slots.link.slotlink import sides
 from awgbot.agent.slots.model import GW_INTERFACE, SLOTS_MAX, Link, LinkFact, LinkState, SlotId
 from awgbot.agent.slots.store import SlotRow
+from awgbot.agent.wire.gwchan.prints import key_fp
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Addr4, Bytes, IfName, Moment, Net4, Port
 
@@ -77,6 +80,22 @@ def _ext_ip(peer: Live) -> Addr4 | None:
         return None
 
 
+def _srv_pub(ctx: Ctx, link_if: str) -> str:
+    """Ключ сервера из шлюзовой стороны линка (`PublicKey` секции `Peer`); не прочитана — пусто."""
+    try:
+        conf = ctx.host.slot_side(link_if, "live")
+    except (ApiError, HostRefused) as e:
+        log.info("slots: шлюзовая сторона линка %s не прочитана: %s", link_if, e)
+        return ""
+    return next((ln.value for ln in conf.lines if ln.section == "Peer" and ln.key == "PublicKey"), "")
+
+
+def _keys_print(ctx: Ctx, link_if: str, peers: list[Live] | None) -> str:
+    if not peers:
+        return ""
+    return key_fp(str(peers[0].pub), _srv_pub(ctx, link_if))
+
+
 def _link(ctx: Ctx, row: SlotRow, hd: Mapping[str, Head] | None) -> Link:
     srv, gw = sides(row.link_cidr)
     peers = show(ctx, row.link_if)
@@ -94,7 +113,8 @@ def _link(ctx: Ctx, row: SlotRow, hd: Mapping[str, Head] | None) -> Link:
     return Link(slot=SlotId(row.id), iface=IfName(row.link_if), port=Port(row.link_port), cidr=Net4(row.link_cidr),
                 server_addr=srv, gateway_addr=gw, ok=ok, handshake_at=hs, ext_ip=ext, port_live=port_live,
                 ping=_ping.cached(ctx, row.id), ping_failed=_ping.failed_recently(ctx, row.id),
-                rekey=ctx.parts.rekey.rekey_state(SlotId(row.id)), i1=ctx.parts.rekey.i1(SlotId(row.id)))
+                rekey=ctx.parts.rekey.rekey_state(SlotId(row.id)), i1=ctx.parts.rekey.i1(SlotId(row.id)),
+                keys_print=_keys_print(ctx, row.link_if, peers))
 
 
 def links(ctx: Ctx) -> list[Link]:

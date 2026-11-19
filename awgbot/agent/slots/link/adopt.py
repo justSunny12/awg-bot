@@ -10,14 +10,10 @@
 держит согласованный порт (его знают шлюз и документ), а администратору — одно событие на каждое значение ручного
 порта (отметка `gw_link_port_hand_N`); вернули согласованный — отметка снимается молча. Согласованный порт не
 меняется, файервол не трогается. Конфиги не прочитаны — ни приёма, ни событий.
-
-Переезда юнита первого линка на текущий шаблон здесь нет: признака «шаблон устарел» договор службы хоста не
-даёт, а `slot_put(reassert)` без признака переподнимал бы линк обвязки на каждом такте.
 """
 from __future__ import annotations
 
 import logging
-from typing import cast
 
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.slots import _slot
@@ -27,7 +23,6 @@ from awgbot.agent.slots.link.read import heads
 from awgbot.agent.slots.link.slotlink import slot_link
 from awgbot.agent.slots.model import GW_INTERFACE, SlotId
 from awgbot.agent.slots.store import SlotRow
-from awgbot.core.model import Ran
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import IfName
 
@@ -57,7 +52,7 @@ def _adopt(ctx: Ctx, row: SlotRow) -> None:
             log.warning("slots: линк %s не принят: %s", row.link_if, e)
             return
     if ran.end != "ok":
-        log.warning("slots: линк %s не принят: %s", row.link_if, ran_refused("link.slot_put", cast("Ran[object]", ran)))
+        log.warning("slots: линк %s не принят: %s", row.link_if, ran_refused("link.slot_put", ran))
         return
     log.info("slots: линк %s принят", row.link_if)
 

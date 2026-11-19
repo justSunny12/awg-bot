@@ -7,7 +7,8 @@ VPN-транзит (`transit`), слотов с транзитом меньше 
 
 Резолвер шлюза с VPN-транзитом — свой резолвер пользователей сервера (первый адрес DNS конфигов), если он частный
 и поставлен; не поставлен — своего нет, шлюз возьмёт запасной через аплинк. «Поставлен ли» не узнать — адрес
-остаётся: молчание службы хоста не меняет шлюзу резолвер.
+остаётся: молчание службы хоста не меняет шлюзу резолвер. Доставку фидов шлюзу и его ответ (`Lan.lists`) знает
+часть состояния шлюза (`parts.gw.lists`).
 """
 from __future__ import annotations
 
@@ -19,10 +20,10 @@ from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.slots._ctx import Ctx
 from awgbot.agent.slots.lanmap import space as sp
 from awgbot.agent.slots.lanmap.world import World, peer_prefixes, row, split, twins
-from awgbot.agent.slots.model import Delivery, Lan, Peer, PeerNets, PeerNetsSeen, Peers, SlotId, Space, Twin
+from awgbot.agent.slots.model import Lan, Peer, PeerNets, PeerNetsSeen, Peers, SlotId, Space, Twin
 from awgbot.agent.slots.store import SlotRow
 from awgbot.proto.errors import ApiError
-from awgbot.proto.types import Addr4, Moment, Net4, SysText
+from awgbot.proto.types import Addr4, Net4, SysText
 
 log = logging.getLogger("awgbot.agent.slots")
 
@@ -62,17 +63,6 @@ def resolver_of(ctx: Ctx) -> Addr4 | None:
     return Addr4(str(dns1))
 
 
-def _lists(ctx: Ctx, slot: int) -> Delivery:
-    """Ответ шлюза на последнюю доставку фидов (запись `gwlink_lists_N` части доставок: `ok`, `at`); записи нет —
-    не было. Причину отказа и «ушла, ответа нет» знает часть доставок — здесь их нет."""
-    rec = ctx.store.state.obj("gwlink_lists", slot)
-    if not rec:
-        return Delivery(state="none", why=None, at=None)
-    at = rec.get("at")
-    return Delivery(state="ok" if rec.get("ok") is True else "failed", why=None,
-                    at=Moment(at) if isinstance(at, str) and at else None)
-
-
 def lan(ctx: Ctx, w: World, slot: int) -> Lan:
     r = row(w, slot)
     snap = ctx.store.state.snap(r.id)
@@ -89,7 +79,7 @@ def lan(ctx: Ctx, w: World, slot: int) -> Lan:
     links = [SlotId(n) for n in w.transit if n != r.id] if peer_nets else []
     return Lan(slot=SlotId(r.id), nets=[Net4(n) for n in r.lan_subnets], twins=pairs(w, r), addr=addr,
                space=space_of(ctx, w, r), resolver=resolver_of(ctx), peer_nets=peer_nets, peer_links=links,
-               lists=_lists(ctx, r.id), peer_ack=peer_ack)
+               lists=ctx.parts.gw.lists(SlotId(r.id)), peer_ack=peer_ack)
 
 
 def peers(w: World, slot: int) -> Peers:

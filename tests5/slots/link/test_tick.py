@@ -10,11 +10,16 @@
 """
 from __future__ import annotations
 
-from awgbot.agent.kernel.sched import Every
-from awgbot.core.link.model import SlotLink
+import pytest
 
-from .._make import FIRST_LINK, link_name, link_of
-from ._make import down, hand_port, ifaces, link_steps, orphan_head, peers_fail, peers_heal, port_events
+from awgbot.agent.kernel.sched import Every
+from awgbot.agent.slots import model as m
+from awgbot.core.link.model import SlotLink
+from awgbot.proto.errors import ApiError
+
+from .._make import FIRST_LINK, link_name, link_of, why
+from ._make import (down, hand_port, ifaces, link_steps, orphan_head, orphan_head_bare, peers_fail, peers_heal,
+                    port_events)
 
 
 def _two(w):
@@ -193,23 +198,56 @@ def test_a_link_config_without_a_slot_row_is_a_tail_and_is_taken_down(w):
     assert [s.id for s in w.slots.list()] == [1]
 
 
-def test_a_tail_on_the_first_number_keeps_the_base_link_on_new_keys(w):
-    """Линк первого номера — линк обвязки маршрутизации: остаётся, прежний шлюз от него отрезан."""
+def test_the_base_link_config_without_a_first_slot_is_no_tail(w):
+    """Линк первого номера — линк обвязки маршрутизации: после снятия слота он остаётся на хосте по своей природе
+    (шапка `slots/api.py`), его конфиг без строки — не хвост: ни шагов линка, ни занятого номера. Хвост первого
+    номера после ухода записи устройства (линк — на новые ключи) — `base/test_leaving.py`."""
     w.usable_slot(2)
     orphan_head(w, 1)
     w.trail.clear()
     w.tick("slots.links")
-    assert ("link.slot_reset", FIRST_LINK) in link_steps(w), "хвост линка обвязки не перевыпущен"
-    assert ("link.slot_rollback", FIRST_LINK) not in link_steps(w), "линк обвязки снят целиком"
+    w.tick("slots.links")
+    assert link_steps(w) == [], f"конфиг линка обвязки принят за хвост: {link_steps(w)}"
+    assert w.slots.join_peek() == 1, "номер линка обвязки занят, хотя слота на нём нет"
 
 
-def test_a_tail_token_goes_with_the_tail(w):
+def test_a_config_tail_takes_its_token_with_it(w):
     w.usable_slot(1)
-    w.token_put(3)
+    orphan_head(w, 2)
+    w.token_put(2)
     w.trail.clear()
     w.tick("slots.links")
-    assert w.slots.bot(3).token is False, "токен бота без слота остался в секретах"
-    assert w.slots.bot(1).token is False
+    assert link_steps(w) == [("link.slot_rollback", link_name(2))]
+    assert w.slots.bot(2).token is False, "токен бота хвоста остался в секретах"
+
+
+def test_a_token_written_before_the_join_is_no_tail(w):
+    """Токен бота шлюза пишут номеру до кода сопряжения (`join_bot_put`: строки слота может ещё не быть, номер —
+    `join_peek`) — сам по себе он не хвост: такт, разбуженный записью устройства, его не стирает."""
+    w.usable_slot(1)
+    w.token_put(2)
+    w.trail.clear()
+    w.tick("slots.links")
+    assert w.slots.bot(2).token is True, "токен, введённый до кода, стёрт как хвост"
+    assert link_steps(w) == []
+
+
+@pytest.mark.parametrize("addrs", [(), ("garbage",)])
+def test_a_tail_without_a_good_address_line_is_taken_down_by_its_name(w, addrs):
+    """Конфиг линка без строки `Address` или с битой — тот же хвост: снимается по имени (/30 и порт — согласованные
+    для номера, только ради формы шага), а не живёт вечно, занимая номер."""
+    w.usable_slot(1)
+    orphan_head_bare(w, 2, addrs)
+    w.trail.clear()
+    w.tick("slots.links")
+    assert link_steps(w) == [("link.slot_rollback", link_name(2))], "хвост без адреса не снят"
+    link, port, cidr = link_of(2)
+    got = w.trail.of("link.slot_rollback")[0]["link"]
+    assert (got.iface, got.port, str(got.net)) == (link, port, cidr), "шаг ушёл не по согласованным значениям"
+    w.trail.clear()
+    w.tick("slots.links")
+    assert link_steps(w) == [], "снятый хвост снимается снова"
+    assert w.slots.join_peek() == 2, "номер снятого хвоста не освободился"
 
 
 def test_a_refused_tail_step_keeps_the_number_busy_and_is_tried_again(w):
@@ -217,7 +255,9 @@ def test_a_refused_tail_step_keeps_the_number_busy_and_is_tried_again(w):
     orphan_head(w, 2)
     w.host_refuse("link.slot_rollback", "failed", why="exit")
     w.tick("slots.links")
-    assert w.slots.join_peek() != 2, "номер с неубранным линком выдан новому шлюзу"
+    with pytest.raises(ApiError) as e:            # потолок стенда — два шлюза: номер 2 не выдан, другого нет
+        w.slots.join_peek()
+    assert why(e) == ("failed", m.LIMIT), "номер с неубранным линком выдан новому шлюзу"
     w.host_heal("link.slot_rollback")
     w.trail.clear()
     w.tick("slots.links")

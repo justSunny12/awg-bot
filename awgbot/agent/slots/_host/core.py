@@ -6,8 +6,8 @@ from typing import Final, Sequence
 from awgbot.agent.kernel.host import HostClient
 from awgbot.core.iface.model import ConfStage
 from awgbot.core.link import api as link_api
-from awgbot.core.link.model import (I1, Conf, JoinId, SlotJoinHow, SlotJoinStep, SlotLink, SlotPutHow, SlotPutStep,
-                                    SlotRekeyHow, SlotRekeyStep, SlotResetHow, SlotRollbackHow)
+from awgbot.core.link.model import (I1, PING_COUNT, Conf, JoinId, SlotJoinHow, SlotJoinStep, SlotLink, SlotPutHow,
+                                    SlotPutStep, SlotRekeyHow, SlotRekeyStep, SlotResetHow, SlotRollbackHow)
 from awgbot.core.model import Ran
 from awgbot.core.route import api as route_api
 from awgbot.core.route.model import LanEntry, LanPrefix
@@ -41,7 +41,7 @@ class Core:
         return self._link.slot_side(IfName(iface), stage)
 
     def slot_ping(self, iface: str) -> int | None:
-        return self._link.slot_ping(IfName(iface)).ms
+        return self._link.slot_ping(IfName(iface), count=PING_COUNT).ms
 
     def lanmap_put(self, entries: Sequence[LanEntry], space: Net4, prefixes: Sequence[LanPrefix]) -> bool:
         return bool(self._route.lanmap_put(tuple(entries), space, tuple(prefixes)))

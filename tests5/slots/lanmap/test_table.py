@@ -128,7 +128,20 @@ def test_a_removed_slot_leaves_the_table(w):
 
 
 def test_a_slot_whose_device_record_left_leaves_the_table(w):
-    """Уход записи устройства снимает строку слота (II.6.1) — следующий образ таблицы без него."""
+    """Уход записи устройства слота (пары нет или уходят обе — откат устройства `devices.discard`) снимает строку
+    слота (II.6.1) — следующий образ таблицы без него. Финал переезда (`twin_keep`) слот не снимает: он переходит на
+    остающуюся запись пары (шапка `slots/api.py`)."""
+    w.usable_slot(1, lan=["192.168.1.0/24"])
+    d = w.admin_device("Pi2")
+    w.usable_slot(2, d, lan=["192.168.2.0/24"])
+    w.tick("slots.lanmap")
+    w.devices.discard(d)
+    w.trail.clear()
+    w.tick("slots.lanmap")
+    assert image(lan_puts(w)[-1]) == {entry(1, "192.168.1.0/24")}
+
+
+def test_a_slot_moved_onto_the_twin_stays_in_the_table(w):
     from awgbot.proto.types import IfName
     from tests5.people.devices._make import NEXT
     w.usable_slot(1, lan=["192.168.1.0/24"])
@@ -140,7 +153,20 @@ def test_a_slot_whose_device_record_left_leaves_the_table(w):
     w.host_answer("route.lanmap_present", False)
     w.trail.clear()
     w.tick("slots.lanmap")
-    assert image(lan_puts(w)[-1]) == {entry(1, "192.168.1.0/24")}
+    assert image(lan_puts(w)[-1]) == {entry(1, "192.168.1.0/24"), entry(2, "192.168.2.0/24")}
+
+
+def test_an_unread_table_presence_puts_the_image_again(w):
+    """Стоит ли таблица, не узнать (`route.lanmap_present` отказал) — не «стоит»: образ ставится заново."""
+    _two(w)
+    w.tick("slots.lanmap")
+    first = image(lan_puts(w)[0])
+    w.host_refuse("route.lanmap_present", "unavailable", why="socket")
+    w.trail.clear()
+    w.tick("slots.lanmap")
+    puts = lan_puts(w)
+    assert len(puts) == 1 and image(puts[0]) == first, "молчание службы хоста засчитано как стоящая таблица"
+    assert w.slots.lan(1).space.table_error == "", "отказ чтения назван отказом установки"
 
 
 def test_no_subnets_left_takes_the_table_down(w):

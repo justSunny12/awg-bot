@@ -9,7 +9,7 @@
 """
 from __future__ import annotations
 
-from typing import Protocol, Sequence
+from typing import Protocol, Sequence, TypeVar
 
 from awgbot.agent.kernel.host import HostCode, HostRefusal, HostRefused
 from awgbot.core.iface.model import ConfStage
@@ -18,6 +18,8 @@ from awgbot.core.link.model import (I1, Conf, JoinId, SlotJoinHow, SlotJoinStep,
 from awgbot.core.model import Ran
 from awgbot.core.route.model import LanEntry, LanPrefix
 from awgbot.proto.types import Net4
+
+H = TypeVar("H")
 
 
 class Host(Protocol):
@@ -53,7 +55,7 @@ class Host(Protocol):
         ...
 
 
-def ran_refused(op: str, ran: Ran[object]) -> HostRefused:
+def ran_refused(op: str, ran: Ran[H]) -> HostRefused:
     """Исход исполнителя с `end ≠ ok` — отказ общей формы: `failed` (отказ скрипта) либо `timeout`, код причины
     службы хоста, хвост вывода — текстом системы."""
     code: HostCode = "timeout" if ran.end == "timeout" else "failed"

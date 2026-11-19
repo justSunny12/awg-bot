@@ -6,7 +6,10 @@
 - запись журнала снятых с пометкой `tail` (её кладёт уход записи; в ней линк: имя, порт, /30) — линк ещё не
   тронут, у линка обвязки тоже (ключи прежнего устройства);
 - конфиг линка `awglink<N>` в каталоге AWG (`peers.heads()`), если это не линк обвязки: линк обвязки после снятия
-  слота остаётся на хосте по своей природе (на новых ключах), он хвостом не бывает.
+  слота остаётся на хосте по своей природе (на новых ключах), он хвостом не бывает. Хвост узнаётся по имени
+  конфига: строка `Address` или порт не по форме (или их нет) хвоста не отменяют — снятие идёт по имени линка, а
+  /30 и порт берутся согласованные для номера (`app.routing.link_cidrs`, `link_ports`), только чтобы шаг прошёл
+  проверку формы.
 - секрет токена бота `GW_BOT_TOKEN_<N>` — кроме токена, который `join_bot_put` записал под ещё не выданную
   команду: его держит отметка части сопряжения (`JoinPart.bot_held`: номер и момент, не старше срока заявки);
   отметка старше — токен снова хвост.
@@ -14,7 +17,8 @@
 
 Уборка (`sweep`): линк — как в `remove` (линк обвязки — на новые ключи, прочие — прочь), пометка снимается после
 удачного шага; секрет `GW_BOT_TOKEN_<N>` — прочь (хвост из одного токена — только он). Отказ службы хоста — строка
-журнала, следующий такт повторит.
+журнала, следующий такт повторит. Каталог AWG не прочитан (`peers.heads` отказал) — «не узнать», а не «конфигов
+нет»: хвосты по конфигам не считаются и не убираются, по пометкам журнала — как обычно.
 """
 from __future__ import annotations
 
@@ -25,7 +29,7 @@ from dataclasses import dataclass
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.slots._ctx import Ctx
 from awgbot.agent.slots._slot import base_link, link_name
-from awgbot.agent.slots.model import BOT_TOKENS, SLOTS_MAX, SlotId
+from awgbot.agent.slots.model import BOT_TOKENS, LINK_CIDRS, LINK_PORTS, SLOTS_MAX, SlotId
 from awgbot.agent.wire.gwchan.kinds import Json
 from awgbot.proto.errors import ApiError
 
@@ -62,8 +66,17 @@ def marked(ctx: Ctx) -> dict[int, Tail]:
     return {n: t for n, t in out.items() if _free(ctx, n)}
 
 
+def _agreed(ctx: Ctx, n: int) -> tuple[int, str]:
+    """Согласованные порт и /30 номера `n` по настройкам; номера в перечне нет — первые из перечня (снятие идёт по
+    имени линка, значения нужны только для формы шага)."""
+    ports = [int(p) for p in ctx.conf.get(LINK_PORTS)] or [int(p) for p in LINK_PORTS.default]
+    cidrs = [str(c) for c in ctx.conf.get(LINK_CIDRS)] or [str(c) for c in LINK_CIDRS.default]
+    return ports[n - 1] if n <= len(ports) else ports[0], cidrs[n - 1] if n <= len(cidrs) else cidrs[0]
+
+
 def configured(ctx: Ctx) -> dict[int, Tail]:
-    """Хвосты по конфигам линков без строки и заявки (не линк обвязки). Каталог не прочитан — `HostRefused`."""
+    """Хвосты по конфигам линков без строки и заявки (не линк обвязки). Каталог не прочитан — отказ чтения
+    (`ApiError` либо `HostRefused`) как есть."""
     base = base_link(ctx)
     if base is None:
         return {}
@@ -73,13 +86,15 @@ def configured(ctx: Ctx) -> dict[int, Tail]:
         head = heads.get(link_name(base, n))
         if head is None or head.name == base or not _free(ctx, n):
             continue
-        cidr = ""
+        port, cidr = _agreed(ctx, n)
         if head.addrs:
             try:
                 cidr = str(ipaddress.ip_interface(str(head.addrs[0])).network.supernet(new_prefix=30))
             except ValueError:
-                cidr = ""
-        out[n] = Tail(slot=n, link_if=str(head.name), port=int(head.port or 0), cidr=cidr)
+                pass
+        if head.port is not None and 1 <= int(head.port) <= 65535:
+            port = int(head.port)
+        out[n] = Tail(slot=n, link_if=str(head.name), port=port, cidr=cidr)
     return out
 
 
@@ -105,7 +120,7 @@ def numbers(ctx: Ctx) -> set[int]:
     out = set(marked(ctx)) | tokened(ctx)
     try:
         out |= set(configured(ctx))
-    except HostRefused as e:
+    except (ApiError, HostRefused) as e:
         log.warning("slots: хвосты линков без каталога AWG: %s", e)
     return out
 
@@ -116,7 +131,7 @@ def sweep(ctx: Ctx) -> None:
     tails = marked(ctx)
     try:
         tails = {**configured(ctx), **tails}
-    except HostRefused as e:
+    except (ApiError, HostRefused) as e:
         log.warning("slots: хвосты линков без каталога AWG: %s", e)
     for n, tail in sorted(tails.items()):
         try:

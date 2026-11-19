@@ -81,3 +81,10 @@ def test_the_twin_scheme_of_these_tests_is_the_reference_of_the_gateways(slot, r
 def test_the_slot_prefixes_never_reach_the_service_16():
     assert [prefix(n) for n in (1, 15)] == ["10.240.0.0/16", "10.254.0.0/16"]
     assert prefix(2, "10.0.0.0/12") == "10.1.0.0/16"
+
+
+def test_the_host_table_holds_every_subnet_of_every_slot():
+    """Пятнадцать слотов по `LAN_SUBNETS_MAX` подсетей — таблица службы хоста их вмещает (иначе `lanmap_put`
+    отказал бы образу, который слоты сами приняли)."""
+    assert route_model.LAN_ENTRIES >= route_model.LAN_SLOT_MAX * m.LAN_SUBNETS_MAX
+    assert route_model.LAN_SLOT_MAX == m.SLOTS_MAX

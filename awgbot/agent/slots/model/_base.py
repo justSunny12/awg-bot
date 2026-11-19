@@ -134,8 +134,9 @@ class I1:
 @dataclass(frozen=True)
 class Link:
     """Линк слота. Согласованное — из строки слота. Живое — со слов `peers`; не узнать — `ok`, `handshake_at`,
-    `ext_ip`, `port_live` равны `None`. `port_live` — порт живого конфига, если его сменили руками;
-    `ping_failed` — замер недавно не удался."""
+    `ext_ip`, `port_live` равны `None`. `ok` — у пира линка рукопожатие не старше 180 с. `port_live` — порт
+    живого конфига, если его сменили руками; `ping_failed` — замер недавно не удался. `keys_print` — отпечаток
+    нынешней пары ключей линка (ключ шлюза — пир линка, ключ сервера — из шлюзовой стороны); не узнать — пусто."""
     slot: SlotId
     iface: IfName
     port: Port
@@ -150,6 +151,7 @@ class Link:
     ping_failed: bool
     rekey: Rekey
     i1: I1
+    keys_print: KeyPrint = ""
 
 
 @dataclass(frozen=True)

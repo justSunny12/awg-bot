@@ -25,9 +25,10 @@ def _fields(cls: type) -> dict[str, object]:
     return {f.name: f.type for f in dataclasses.fields(cls)}
 
 
-def test_the_link_names_agreed_live_ping_rekey_and_i1():
+def test_the_link_names_agreed_live_ping_rekey_i1_and_the_keys_print():
     assert list(_fields(m.Link)) == ["slot", "iface", "port", "cidr", "server_addr", "gateway_addr", "ok",
-                                     "handshake_at", "ext_ip", "port_live", "ping", "ping_failed", "rekey", "i1"]
+                                     "handshake_at", "ext_ip", "port_live", "ping", "ping_failed", "rekey", "i1",
+                                     "keys_print"]
 
 
 def test_the_live_part_of_the_link_may_be_unknown():

@@ -8,6 +8,7 @@
 - `claim.py` — слова линка в обычной сессии (`claim`).
 
 Имя линка: номер 1 — линк обвязки (`app.routing.gw_interface`), прочие — `awglink<N>` (`_slot.link_name` основы).
+Переезда юнита линка обвязки на нынешний шаблон (`slot_put(reassert)`) нет: на хостах выпуска 4.2 он уже прошёл.
 
 Сборка: `Part(ctx)` — строка `parts.link` в `slots/build.py`; сверх `Ctx` ей ничего не нужно. От соседних частей
 берёт: смену ключей линка и строку I1 (`parts.rekey.rekey_state`, `parts.rekey.i1` — поля `Link.rekey`,

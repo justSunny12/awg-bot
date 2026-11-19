@@ -10,11 +10,11 @@
 - `Endpoint` шлюзовой стороны — собственный адрес сервера (`configs.own_host()`), живое значение на момент вызова;
   `PersistentKeepalive` — `configs.keepalive()` (II.5.1, II.11 п. 3).
 
-Догадки (правятся здесь на стыке):
+Сверено со сборкой (было догадками):
 - «интерфейс линка не поднят» такт `slots.links` узнаёт по `peers.live_addrs(iface)` — пусто (II.5.1 называет это
   чтение «принятием линков на старте»); `down(w, …)` подменяет его ответ;
-- номер слота хвоста выводится из имени конфига линка по тому же правилу имён, что у общего стенда (`awglink`,
-  `awglinkN`);
+- номер слота хвоста выводится из имени конфига линка (`awglink`, `awglinkN`); конфиг без строки `Address` или с
+  битой — тот же хвост; конфиг линка обвязки без строки первого слота хвостом не бывает (шапка `slots/api.py`);
 - ссылка на слот в полях события — запись `{"id", "name"}` (`proto/events_types.py`, образец `slot`); тест берёт
   только номер.
 """
@@ -74,6 +74,16 @@ def orphan_head(w: Any, n: int) -> None:
     w.low.head(link, port, cidr)
 
 
+def orphan_head_bare(w: Any, n: int, addrs: tuple[str, ...] = ()) -> None:
+    """Конфиг линка номера `n` без строки слота, у которого строки `Address` нет (`addrs=()`) или она не по форме."""
+    from awgbot.agent.peers.model import Head
+    from awgbot.proto.types import IfAddr4, IfName, Port
+    link, port, _ = link_of(n)
+    w.low.drop_head(link)
+    w.low.heads.append(Head(name=IfName(link), port=Port(port), table_off=True, joining=False,
+                            addrs=tuple(IfAddr4(a) for a in addrs)))
+
+
 def link_steps(w: Any) -> list[tuple[str, str]]:
     """Шаги линка из журнала службы хоста: (операция, имя интерфейса)."""
     return [(n, str(a["link"].iface)) for who, n, a in w.trail.calls if who == "core" and n in LINK_STEPS]
@@ -96,5 +106,6 @@ def ifaces(calls: Iterable[dict[str, Any]]) -> list[str]:
     return [str(a["link"].iface) for a in calls]
 
 
-__all__ = ["LINK_STEPS", "down", "hand_port", "ifaces", "link_steps", "live", "orphan_head", "peers_fail",
+__all__ = ["LINK_STEPS", "down", "hand_port", "ifaces", "link_steps", "live", "orphan_head", "orphan_head_bare",
+           "peers_fail",
            "peers_heal", "port_events", "ref_id"]

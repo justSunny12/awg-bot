@@ -52,11 +52,14 @@ def test_a_reserved_subnet_names_the_space(w):
     assert (r.entry, r.why, r.other) == ("10.240.7.0/24", "reserved", SPACE)
 
 
-def test_an_overlap_names_the_subnet_it_overlaps(w):
+def test_an_overlap_within_the_list_names_no_other_subnet(w):
+    """Пересечение с подсетью того же списка — `overlap` без `other` (как в 4.2.0: «пересекается с другой подсетью
+    в списке»); `twin` и `reserved` называют, с чем, — у них слова «смени подсеть» зависят от другой стороны."""
     _slot(w)
-    got = _put(w, 1, "192.168.1.0/24 192.168.1.128/25")
-    [r] = got.refused
-    assert (r.why, r.other) == ("overlap", "192.168.1.0/24")
+    got = _put(w, 1, "192.168.1.0/24 192.168.1.128/25 192.168.1.0/24")
+    assert [(r.entry, r.why, r.other, r.twin, r.other_twin) for r in got.refused] == [
+        ("192.168.1.128/25", "overlap", None, None, None), ("192.168.1.0/24", "overlap", None, None, None)]
+    assert got.kept == ["192.168.1.0/24"], "повтор подсети в пачке записан дважды"
 
 
 def test_a_twin_clash_names_both_subnets_and_both_tunnel_addresses(w):
@@ -115,10 +118,22 @@ def test_nothing_good_keeps_the_list_and_says_why(w):
             w.slots.lan_nets(1, "198.51.100.0/24 foo fd00::/64")
     assert why(e) == ("failed", m.LAN_REFUSED)
     got = entries_of(e.value.data["refused"])
-    assert got and got == [("198.51.100.0/24", "public"), ("foo", "format"), ("fd00::/64", "ipv6")][:len(got)], \
+    assert got == [("198.51.100.0/24", "public"), ("foo", "format"), ("fd00::/64", "ipv6")], \
         "отказы не по порядку присланного"
     assert w.slots.get(1).lan_subnets == ["192.168.1.0/24"], "опечатка стёрла список"
     assert lan_puts(w) == [], "отказанная правка поставила таблицу"
+
+
+def test_a_refusal_of_everything_names_the_first_three_and_a_partial_success_names_all(w):
+    """`lan_refused` несёт первые три отказа (их и показывает экран), `LanPut.refused` при успехе — все."""
+    _slot(w, lan=["192.168.1.0/24"])
+    bad = "198.51.100.0/24 foo fd00::/64 192.168.5.7/32 10.8.0.0/25"
+    with w.admin_acts():
+        with pytest.raises(ApiError) as e:
+            w.slots.lan_nets(1, bad)
+    assert [r for _e, r in entries_of(e.value.data["refused"])] == ["public", "format", "ipv6"]
+    got = _put(w, 1, "192.168.2.0/24 " + bad)
+    assert [r.why for r in got.refused] == ["public", "format", "ipv6", "host", "users"]
 
 
 @pytest.mark.parametrize("text", ["", "—"])

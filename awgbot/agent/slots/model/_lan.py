@@ -38,7 +38,8 @@ SpaceProblem = Literal["format", "users", "links", "service"]   # форма / �
 @dataclass(frozen=True)
 class Space:
     """Адреса в туннеле глазами слота: почему выключены целиком (`None` — работают), отказ установки таблицы
-    (текст системы; пусто — стоит), подсети слота вне таблицы."""
+    (текст системы; пусто — стоит), подсети слота вне таблицы. Стоит ли таблица в ядре, не узнать (отказ
+    `route.lanmap_present`) — не «стоит»: образ ставится заново."""
     problem: SpaceProblem | None
     table_error: SysText
     issues: list[LanIssue]
@@ -66,6 +67,7 @@ PeersOff = Literal["", "off", "transit", "few", "line"]
 
 @dataclass(frozen=True)
 class Peer:
+    """Сосед по связи подсетей: адреса в туннеле его подсетей (его префикс /16 целиком — `Lan.peer_nets`)."""
     slot: SlotId
     twins: list[Net4]
 
@@ -89,7 +91,9 @@ class PeerNets:
 
 @dataclass(frozen=True)
 class LanRefused:
-    """Подсеть, которую правка не взяла: как её прислали и почему."""
+    """Подсеть, которую правка не взяла: как её прислали и почему. `other` — у `reserved` пространство, у `twin`
+    подсеть списка, с чьим адресом в туннеле пересеклась бы (`twin`, `other_twin` — оба адреса); у прочих причин
+    (и у `overlap`) — пусто."""
     entry: Annotated[str, Max(64)]
     why: Literal["many", "format", "ipv6", "public", "wide", "host", "reserved", "overlap", "twin", "users", "link"]
     other: Net4 | None = None

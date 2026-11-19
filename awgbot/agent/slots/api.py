@@ -233,7 +233,7 @@ class Api(Protocol):
     @internal
     def link_state(self, slot: SlotId) -> LinkState:
         """Рукопожатие и счётчики линка за вычетом канала конфигурации — уликам о трафике пользователей. Не
-        узнать — `unavailable`."""
+        узнать (`peers.show` отказал, в том числе интерфейса нет в ядре) — `unavailable`, а не нули."""
 
     @read
     @rule(ADMINS)
@@ -327,8 +327,8 @@ class Api(Protocol):
     @read
     @internal
     def lan_twins(self) -> builtins.list[Net4]:
-        """Адреса в туннеле локальных сетей всех слотов (пространство выключено — пусто) — конфигу устройства
-        администратора (порт `configs.Lan`)."""
+        """Пространство адресов в туннеле целиком (выключено — пусто) — конфигу устройства администратора (порт
+        `configs.Lan`): от слотов и подсетей не зависит, выданный конфиг не перевыпускается после их правки."""
 
     @read
     @rule(ADMINS)
@@ -346,14 +346,14 @@ class Api(Protocol):
         """Локальные подсети за шлюзом, как их прислал человек: годные записываются (весь список слота),
         остальные возвращаются с причиной; таблица адресов в туннеле, таблица слота (порт `Policy.put`) и
         документы слотов обновляются тут же. Убрать все при VPN-транзите — `failed{why: lan_needed}`; ни одной
-        годной — `failed{why: lan_refused}` (`data.refused`); таблица не встала — подсети записаны,
-        `Lan.space.table_error` назовёт отказ."""
+        годной — `failed{why: lan_refused}` (`data.refused` — первые три отказа; `LanPut.refused` — все); таблица
+        не встала — подсети записаны, `Lan.space.table_error` назовёт отказ."""
 
     @act(time="script")
     @rule(ADMINS, via=CHAT)
     def lan_mode(self, slot: SlotId, on: bool) -> None:
         """VPN-транзит («за шлюзом — без VPN»). Включить без подсети — `failed{why: lan_needed}`; без годного
-        устройства слота — `failed{why: no_device}`."""
+        устройства слота (запись не читается `devices.get`) — `failed{why: no_device}`."""
 
     @act
     @internal
