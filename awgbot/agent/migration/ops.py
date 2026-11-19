@@ -1,209 +1,124 @@
-"""ops.py — переезд профилей на второй интерфейс: исполнитель частей модуля.
+"""ops.py — исполнитель договора модуля migration (`api.Api`).
 
-Тела — функциями по частям (`_state`, `_start`, `_report`, `_watch`, `_exits`,
-`_promote`); здесь — операции договора `api.Api` в его типах (перевод итогов тел и
-отказы кодами — `_contract`) и для прежнего слоя исполнитель с прежними именами без
-приставки области (ответы — прежние объекты, отказы — `ServiceErrorMigration`
-прежними словами, уведомления — фактами: кому сказать «переехал» и готовность
-когорты). Где имя операции договора совпало с прежним именем, а ответ другой,
-прежний метод — закрытый (`_start`, `_progress`, …): его зовут переходник прежнего
-слоя и тела. Отметка перезапуска, имя повышенного интерфейса и уборка лишних
-двойников отвечают договору и прежнему слою одним и тем же.
+Тела — функциями по частям (`_state`, `_start`, `_report`, `_watch`, `_exits`, `_promote`); здесь — операции
+договора и закрытые методы, которые зовут исполнения портов нижних (`serves.py`), такты и шаги старта этой же
+сборки. Публичных методов вне `Api` нет.
 """
 from __future__ import annotations
 
-from typing import Annotated, Any, Final, Optional
-
 from awgbot.agent.access.model import DeviceId, ProfileId
-from awgbot.agent.kernel.clock import Clock
-from awgbot.agent.kernel.db import Kernel
-from awgbot.agent.kernel.events import Emitter, LogEmitter
-from awgbot.agent.migration import _contract
-from awgbot.agent.migration import _exits as part_exits
-from awgbot.agent.migration import _promote as part_promote
-from awgbot.agent.migration import _report as part_report
-from awgbot.agent.migration import _start as part_start
-from awgbot.agent.migration import _state as part_state
-from awgbot.agent.migration import _watch as part_watch
-from awgbot.agent.migration._common import Greeting, MigrationProgress, MigrationStart, ServiceErrorMigration
-from awgbot.agent.migration._ports import Conflict, HostError, Host, IfaceFailed, Ports, ScriptFailed
-from awgbot.agent.migration.model import (DeviceName, DeviceRow, Finished, FinishPreview, MigrationState, Moved,
-                                          Overview, Prepared, ProfileProgress, Progress, Started, StartPreview,
-                                          WatchFacts)
-from awgbot.agent.migration.store import Store
-from awgbot.proto.types import Max, Port
-
-__all__ = ["Conflict", "HostError", "IfaceFailed", "Migration", "Ports", "ScriptFailed", "ServiceErrorMigration"]
+from awgbot.agent.devices.model import Relocating
+from awgbot.agent.kernel.host import HostRefused
+from awgbot.agent.migration import _exits, _promote, _report, _start, _state, _watch
+from awgbot.agent.migration._ctx import Ctx
+from awgbot.agent.migration._view import failed, window
+from awgbot.agent.migration.model import (NOT_PREPARED, PEER, DeviceName, DeviceRow, Finished, FinishPreview,
+                                          Generation, MigrationState, Orphan, Overview, Prepared, PreparePreview,
+                                          ProfileProgress, Progress, Started, StartPreview)
+from awgbot.proto.errors import ApiError
+from awgbot.proto.types import IfName, Port
 
 
 class Migration:
-    def __init__(self, kernel: Kernel, *, clock: Clock, ports: Ports, events: Emitter | None = None) -> None:
-        self.store: Final = Store(kernel)
-        self.kernel: Final = kernel
-        self.clock: Final = clock
-        self.p: Final = ports
-        self.events: Final[Emitter] = events if events is not None else LogEmitter()
+    def __init__(self, ctx: Ctx) -> None:
+        self._c = ctx
 
-    # ── договор: состояние и обзор ───────────────────────────────────────────
+    # ── состояние и обзор ────────────────────────────────────────────────────
     def state(self) -> MigrationState:
-        return _contract.state(self)
+        return _state.state(self._c)
 
     def progress(self) -> Progress:
-        return _contract.progress(part_report.progress(self))
+        return _report.progress(self._c)
 
     def pending(self) -> list[DeviceName]:
-        return _contract.names(part_report.pending(self))
+        return _report.pending(self._c)
 
     def overview(self) -> Overview:
-        return _contract.overview(part_report.overview(self))
+        return _report.overview(self._c)
 
     def profile_devices(self, profile: ProfileId) -> list[DeviceRow]:
-        return _contract.profile_devices(part_report.profile_devices(self, profile))
+        return _report.profile_devices(self._c, int(profile))
 
     def profile_progress(self, profile: ProfileId) -> ProfileProgress:
-        return _contract.profile_progress(part_report.profile_progress(self, profile))
+        return _report.profile_progress(self._c, int(profile))
 
     def start_preview(self) -> StartPreview:
-        return _contract.start_preview(part_start.start_preview(self))
+        return _start.start_preview(self._c)
 
     def finish_preview(self) -> FinishPreview:
-        return _contract.finish_preview(self)
+        return _exits.finish_preview(self._c)
 
     def moved_devices(self) -> list[DeviceId]:
-        return [int(d.id) for d in part_exits.moved_devices(self)]
+        return _report.moved_devices(self._c)
 
-    def orphans(self) -> list[DeviceId]:
-        return [int(d.id) for d in part_exits.orphans(self)]
+    def orphans(self) -> list[Orphan]:
+        return _exits.orphans(self._c)
 
-    def orphan_names(self) -> list[DeviceName]:
-        return _contract.orphan_names(self)
+    def generation(self) -> Generation:
+        return _state.generation(self._c)
 
-    # ── договор: действия администратора ─────────────────────────────────────
-    def prepare(self, port: Port | None, subnet_prefix: Annotated[str, Max(15)]) -> Prepared:
-        return _contract.prepare(self, port, subnet_prefix)
+    def prepare_preview(self, port: Port | None = None) -> PreparePreview:
+        return _state.prepare_preview(self._c, port)
+
+    # ── действия администратора ──────────────────────────────────────────────
+    def prepare(self, port: Port | None, subnet_prefix: str) -> Prepared:
+        return _state.prepare(self._c, port, subnet_prefix)
 
     def start(self) -> Started:
-        return _contract.start(self)
+        return _start.start(self._c)
 
     def cancel(self) -> int:
-        return _contract.cancel(self)
+        return _exits.cancel(self._c)
 
     def finish(self) -> Finished:
-        return _contract.finish(self)
+        return _exits.finish(self._c)
 
     def dedup_twins(self) -> int:
-        """И договору, и прежнему слою: отказов у тела нет, ответ — число."""
-        return part_start.dedup_twins(self)
+        return _start.dedup_twins(self._c)
 
-    # ── договор: соседям и тактам своего процесса ───────────────────────────
-    def watch(self) -> WatchFacts:
-        return _contract.watch(self)
+    # ── исполнениям портов нижних (`serves.py`) ──────────────────────────────
+    def _relocating(self) -> Relocating:
+        on = _state.running(self._c)
+        return Relocating(open=on, show_new=on, restart_pending=bool(self._c.store.restart()))
 
-    def greeting(self, device: DeviceId) -> Moved | None:
-        return _contract.greeting(self, device)
+    def _twin(self, device: DeviceId) -> DeviceId:
+        """Двойник новому устройству окна (есть — он). Отказ — кодом переезда: окна нет — `not_prepared`,
+        двойник не встал — `peer` с отказом соседа."""
+        win = window(self._c)
+        if win is None:
+            raise failed(NOT_PREPARED)
+        try:
+            return _start.birth(self._c, int(device), win)
+        except HostRefused as e:
+            r = e.refusal
+            raise failed(PEER, op=r.op, code=r.code, cause=r.why, detail=r.detail) from None
+        except ApiError as e:
+            raise failed(PEER, code=e.name, cause=str(e.data.get("why") or "")) from None
 
-    def birth_twin(self, device: DeviceId) -> DeviceId:
-        return _contract.birth_twin(self, device)
+    def _restart_pending(self) -> bool:
+        return bool(self._c.store.restart())
 
-    def restart_done(self) -> None:
-        """И договору, и прежнему слою."""
-        part_promote.restart_done(self)
+    def _protocol_id(self, iface: IfName) -> str | None:
+        """Пиры интерфейса окна — на идентификаторе протокола поставки (старые ссылки остаются со старым: он
+        вморожен в каждую выданную); интерфейс, ставший основным, до перезапуска — тоже."""
+        win = window(self._c)
+        promoted = self._c.store.restart()
+        if (win is not None and str(iface) == str(win.name)) or (promoted and str(iface) == promoted):
+            return _state.supply(self._c).protocol_id or None
+        return None
 
-    def promoted_pop(self) -> Annotated[str, Max(32)]:
-        """И договору, и прежнему слою."""
-        return part_promote.promoted_pop(self)
+    # ── тактам и шагам старта этой сборки ────────────────────────────────────
+    def _watch_tick(self) -> None:
+        _watch.tick(self._c)
 
-    # ── прежний слой: состояние и подготовка ─────────────────────────────────
-    def available(self) -> bool:
-        return part_state.available(self)
+    def _restart_tick(self) -> None:
+        _promote.restart_tick(self._c)
 
-    def _state(self) -> str:
-        return part_state.state(self)
+    def _after_restart(self) -> None:
+        _promote.after_restart(self._c)
 
-    def running(self) -> bool:
-        return part_state.running(self)
+    def _needed(self) -> None:
+        _promote.needed(self._c)
 
-    def generation_driven(self) -> bool:
-        return part_state.generation_driven(self)
 
-    def blocked_reason(self) -> str:
-        return part_state.blocked_reason(self)
-
-    def _prepare(self, port: Optional[int] = None, subnet_prefix: str = "") -> dict[str, str]:
-        return part_state.prepare(self, port, subnet_prefix)
-
-    # ── прежний слой: когорта и включение ────────────────────────────────────
-    def migratable(self) -> list[Any]:
-        return part_start.migratable(self)
-
-    def _start_preview(self) -> tuple[int, int, int]:
-        return part_start.start_preview(self)
-
-    def _start(self) -> MigrationStart:
-        return part_start.start(self)
-
-    def _birth_twin(self, dev: Any) -> int:
-        return part_start.birth_twin(self, dev)
-
-    # ── прежний слой: прогресс ───────────────────────────────────────────────
-    def _progress(self) -> MigrationProgress:
-        return part_report.progress(self)
-
-    def _pending(self) -> list[tuple[str, str]]:
-        return part_report.pending(self)
-
-    def _overview(self) -> dict[str, Any]:
-        return part_report.overview(self)
-
-    def _profile_devices(self, client_id: int) -> list[tuple[Any, bool, int]]:
-        return part_report.profile_devices(self, client_id)
-
-    def _profile_progress(self, client_id: int) -> tuple[int, int, int]:
-        return part_report.profile_progress(self, client_id)
-
-    # ── прежний слой: поздравление, тик, готовность ──────────────────────────
-    def _greeting(self, dev: Any) -> Optional[Greeting]:
-        return part_watch.greeting(self, dev)
-
-    def _greet(self, dev: Any) -> Optional[Greeting]:
-        return part_watch.greet(self, dev)
-
-    def _watch(self) -> list[Greeting]:
-        return part_watch.watch(self)
-
-    def _moved(self) -> list[tuple[Any, Greeting]]:
-        return part_watch.moved(self)
-
-    def ready(self) -> Optional[MigrationProgress]:
-        return part_watch.ready(self)
-
-    # ── прежний слой: выходы ─────────────────────────────────────────────────
-    def _cancel(self) -> int:
-        return part_exits.cancel(self)
-
-    def _moved_devices(self) -> list[Any]:
-        return part_exits.moved_devices(self)
-
-    def _finish_preview(self) -> tuple[int, list[str], list[str]]:
-        return part_exits.finish_preview(self)
-
-    def _orphans(self) -> list[Any]:
-        return part_exits.orphans(self)
-
-    def _finish(self) -> tuple[int, list[str], list[str]]:
-        return part_exits.finish(self)
-
-    def promote(self) -> str:
-        return part_promote.promote(self)
-
-    def restart_pending(self) -> str:
-        return part_promote.restart_pending(self)
-
-    # ── хост без экземпляра ──────────────────────────────────────────────────
-    @staticmethod
-    def retire_interface(host: Host, name: str) -> None:
-        part_promote.retire_interface(host, name)
-
-    @staticmethod
-    def prune_old_kernel_builds(host: Host) -> None:
-        part_promote.prune_old_kernel_builds(host)
+__all__ = ["Migration"]

@@ -1,0 +1,151 @@
+"""common.py — общее частей набора: состояния хода и шлюза, итог такта, время, причины кодом.
+
+Ход (`fleet_target`): {"id", "tag", "prev", "main_prev", "digest", "why", "at", "state", "steps", "undo",
+"failed_on", "reason", "revert_failed", "reason_main", "server", "main_undone", "expect", "expect_at"};
+`main_prev` — версия сервера до хода, `server` — шаг сервера в пути, `main_undone` — сервер уже откачен; `state` —
+running | rolling_back | done | rolled_back | rollback_failed; `steps` — что сделано вперёд по порядку
+([["gw", слот, тег], ["main", тег]]), `undo` — сколько из них ещё не откачено (откат идёт с конца).
+
+Шлюз (`gwupd_<слот>`): {"id", "run", "target", "prev", "state", "step", "error", "why", "hold", "tries", "at",
+"off_since", "next_at", "final", "digest", "lost_from", "pending"}; `run` — номер хода (пусто — догон или следование
+вне хода); `hold` — шлюз держит прежнее до фиксации или отката этого хода; `pending` — команда фиксации или отката,
+ещё не сданная в сессию.
+
+Причины (`reason`, `reason_main` хода, `error` шлюза) хранятся кодом с данными (`why_rec`): слова строит тот,
+кто показывает.
+"""
+from __future__ import annotations
+
+import secrets
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from typing import Any, Final, get_args
+
+from awgbot.agent.updates._ctx import Ctx
+from awgbot.agent.updates.model import FleetWhy, Reason
+from awgbot.proto.types import Moment
+
+RUNNING, ROLLING_BACK, DONE, ROLLED_BACK, ROLLBACK_FAILED = (
+    "running", "rolling_back", "done", "rolled_back", "rollback_failed")
+ACTIVE_RUN: Final = (RUNNING, ROLLING_BACK)             # ход идёт: команды шлёт только он
+FAILURES: Final = ("failed", "rolled_back", "refused")  # неудача доступного шлюза — откат набора
+IN_FLIGHT: Final = ("queued", "sent", "accepted")       # шаг шлюза ещё не закончен
+
+LOST_AFTER_S: Final = 15 * 60          # шаг шлюза без сессии столько — шлюз недоступен, ход идёт дальше
+GW_STEP_MAX_S: Final = 30 * 60         # шлюз на связи без ответа на шаг столько — шаг не удался
+SPAWN_GRACE_S: Final = 90              # установщик успевает взять замок
+STEP_MAX_S: Final = 20 * 60            # ступень сервера (с ядром) или его откат дольше — не удались
+
+Rec = dict[str, Any]
+Send = tuple[int, str, Rec]            # слот, вид слова, тело
+
+
+def new_id() -> str:
+    return secrets.token_hex(4)
+
+
+@dataclass(frozen=True)
+class Emit:
+    kind: str
+    variant: str
+    fields: dict[str, object]
+
+
+@dataclass
+class Out:
+    """Что сделать после такта: `send` — слова шлюзам; `server` — действие сервера над собой («apply» со
+    ступенью `step`, «commit», «revert»); `emits` — события; `live` — ход изменился (слово хода дополняется);
+    `final` — ход закончился."""
+    send: list[Send] = field(default_factory=list)
+    server: str = ""
+    step: Any = None                   # выпуск ступени сервера (`Release` пакета выпусков)
+    emits: list[Emit] = field(default_factory=list)
+    live: bool = False
+    final: bool = False
+
+    def merge(self, other: "Out") -> "Out":
+        self.send += other.send
+        self.emits += other.emits
+        self.server = self.server or other.server
+        self.step = self.step or other.step
+        self.live = self.live or other.live
+        self.final = self.final or other.final
+        return self
+
+
+def now_iso(c: Ctx) -> Moment:
+    return c.clock.moment()
+
+
+def since(c: Ctx, iso: str) -> float:
+    """Секунды от момента до «сейчас»; не разобран — 0."""
+    try:
+        return (c.clock.now() - c.clock.parse(iso)).total_seconds()
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def after(c: Ctx, seconds: float) -> Moment:
+    return c.clock.moment(c.clock.now() + timedelta(seconds=seconds))
+
+
+def due(c: Ctx, iso: str) -> bool:
+    if not iso:
+        return True
+    try:
+        return c.clock.parse(iso) <= c.clock.now()
+    except (TypeError, ValueError):
+        return True
+
+
+def started(c: Ctx) -> datetime:
+    return c.mem.started if c.mem.started.tzinfo is not None else c.mem.started.replace(tzinfo=timezone.utc)
+
+
+def v_(ver: str) -> str:
+    return ver if not ver or ver.startswith("v") else f"v{ver}"
+
+
+def upd_body(st: Rec) -> Rec:
+    """Тело слова `upd`. Следование вне хода на проводе — догон: шлюзу оба — команда вне хода."""
+    why = str(st.get("why") or "fleet")
+    return {"id": st["id"], "target": st["target"], "digest": str(st.get("digest") or "").removeprefix("sha256:"),
+            "why": "fleet" if why == "fleet" else "catchup", "hold": bool(st.get("hold")),
+            "tries": int(st.get("tries") or 0)}
+
+
+# ── причины — кодом с данными ────────────────────────────────────────────────
+
+_WHYS: Final = frozenset(get_args(FleetWhy))
+DETAIL_MAX: Final = 300
+
+
+def why_rec(reason: Reason, data: Rec | None = None) -> Rec:
+    rec: Rec = {"why": reason.why}
+    if reason.code:
+        rec["code"] = reason.code[:32]
+    if reason.detail:
+        rec["detail"] = reason.detail[:DETAIL_MAX]
+    if reason.minutes is not None:
+        rec["minutes"] = int(reason.minutes)
+    if reason.peer:
+        rec["peer"] = reason.peer
+    if data:
+        rec["data"] = data
+    return rec
+
+
+def rec_reason(value: Any) -> Reason | None:
+    """Причина из хранимого словаря; не словарь или код не из договора — `None`."""
+    if not isinstance(value, dict) or value.get("why") not in _WHYS:
+        return None
+    minutes = value.get("minutes")
+    ok = isinstance(minutes, int) and not isinstance(minutes, bool) and 2 <= minutes <= 60
+    return Reason(why=value["why"], code=str(value.get("code") or "")[:32],
+                  detail=str(value.get("detail") or "")[:DETAIL_MAX], minutes=minutes if ok else None,
+                  peer=str(value.get("peer") or ""))
+
+
+__all__ = ["ACTIVE_RUN", "DONE", "Emit", "FAILURES", "GW_STEP_MAX_S", "IN_FLIGHT", "LOST_AFTER_S", "Out", "Rec",
+           "ROLLBACK_FAILED", "ROLLED_BACK", "ROLLING_BACK", "RUNNING", "SPAWN_GRACE_S", "STEP_MAX_S", "Send", "after",
+           "due", "new_id", "now_iso", "rec_reason", "since", "started", "upd_body", "v_", "why_rec"]

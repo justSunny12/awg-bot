@@ -1,0 +1,176 @@
+"""rollback.py — откат набора, «🔁 Повторить» и откат сервера сторожем.
+
+Откат — шагами хода в обратном порядке, по одному: шлюз — `upd_revert` (прежнее у него в удержании, без сети),
+сервер — откат службой хоста и перезапуск, откат продолжает новый (прежний) процесс. Хост, не вернувшийся, — в
+`revert_failed`, остальные откатываются дальше; итог — `rollback_failed`, и автоматических команд шлюзам нет до
+«🔁 Повторить». Удержание сервера одно на ход и держит самое первое прежнее: сервер откатывается один раз — на
+первом же его шаге с конца, сразу на версию до хода.
+
+Откат сервера сторожем: метку пишет установщик, процесс на старте и такт разбирают по ней ход один раз (в метку
+дописываются `taken` и версия) и говорят событием; метка уходит, когда о нём сказано (действие «после доставки»
+`updates.rolled_told`), — не сказано (недоступный Telegram и есть частая причина такого отката) — повторяет такт,
+без второго разбора хода (одна метка — одно событие: ключ `dedup` каталога). Метку, о которой установщик уже
+сказал сам (`told`: служба не поднялась, сказал бот по его зову), — разобрать и снять без события.
+"""
+from __future__ import annotations
+
+import logging
+
+from awgbot.agent.updates._ctx import Ctx
+from awgbot.agent.updates._fleet import plan
+from awgbot.agent.updates._fleet.common import (ACTIVE_RUN, FAILURES, GW_STEP_MAX_S, LOST_AFTER_S, ROLLBACK_FAILED,
+                                                ROLLED_BACK, ROLLING_BACK, RUNNING, Emit, Out, Rec, now_iso, since,
+                                                why_rec)
+from awgbot.agent.updates._fleet.state import gw, gw_set, run, run_set
+from awgbot.agent.updates.github.release import plain
+from awgbot.agent.updates.model import Reason
+from awgbot.proto import events as ev
+from awgbot.proto.release import VERSION
+
+log = logging.getLogger("awgbot.agent.updates")
+
+REVERT_NO_ANSWER = Reason(why="gw_revert_no_answer")
+
+
+def begin(c: Ctx, r: Rec, out: Out, failed_on: int | str, reason: Reason, data: Rec | None = None) -> Out:
+    r["state"] = ROLLING_BACK
+    r["failed_on"] = failed_on
+    r["reason"] = why_rec(reason, data)
+    run_set(c, r)
+    out.live = True
+    log.info("набор: ход до %s — откат (%s: %s)", r.get("tag"), failed_on, reason.why)
+    return backward(c, r, out)
+
+
+def backward(c: Ctx, r: Rec, out: Out) -> Out:
+    from awgbot.agent.updates._fleet import order, server
+    if server.wait(c, r, out):
+        return out                                        # откат сервера ещё идёт — ждём факта
+    steps = r.get("steps") or []
+    rows = plan.gateways(c)
+    by_slot = {g["slot"]: g for g in rows}
+    if order.expecting(c, r, rows):
+        return out                                        # шлюзы прежнего процесса ещё переподключаются
+    while int(r.get("undo") or 0) > 0:
+        undo = int(r["undo"])
+        step = steps[undo - 1]
+        if step[0] == "gw":
+            slot = int(step[1])
+            st = gw(c, slot)
+            g = by_slot.get(slot)
+            if st.get("state") == "reverting":
+                if g is not None and g["online"] and st.get("pending") == "upd_revert":
+                    out.send.append((slot, "upd_revert", {"id": st["id"], "to": st.get("prev") or r.get("prev")}))
+                    return out
+                if g is not None and g["online"] and since(c, str(st.get("at") or "")) >= GW_STEP_MAX_S:
+                    st["state"], st["error"] = "revert_failed", why_rec(REVERT_NO_ANSWER)
+                    gw_set(c, slot, st)
+                    revert_answered(c, r, slot, "revert_failed")
+                    continue
+                if g is not None and (g["online"] or since(c, str(st.get("at") or "")) < LOST_AFTER_S):
+                    return out                            # ждём его ответа (или переподключения — не дольше 15 минут)
+                st["state"] = "done"                      # пропал посреди отката: вернувшись, получит upd_revert
+                gw_set(c, slot, st)
+                r["undo"] = undo - 1
+                continue
+            if g is None or not g["online"] or not st.get("hold"):
+                r["undo"] = undo - 1                      # недоступный: доведётся по приветствию (вне хода)
+                continue
+            st["state"], st["pending"], st["at"] = "reverting", "upd_revert", now_iso(c)
+            gw_set(c, slot, st)
+            run_set(c, r)
+            out.send.append((slot, "upd_revert", {"id": st["id"], "to": st.get("prev") or r.get("prev")}))
+            out.live = True
+            return out
+        r["undo"] = undo - 1
+        if r.get("main_undone"):
+            continue
+        r["main_undone"] = True
+        order.expect(c, r, rows)
+        server.mark(c, r, "revert", str(r.get("main_prev") or ""))
+        run_set(c, r)
+        out.server, out.live = "revert", True
+        return out
+    r["state"] = ROLLBACK_FAILED if r.get("revert_failed") else ROLLED_BACK
+    r["at"] = now_iso(c)
+    run_set(c, r)
+    out.live = out.final = True
+    log.info("набор: откат хода до %s — %s", r.get("tag"), r["state"])
+    return out
+
+
+def revert_answered(c: Ctx, r: Rec, slot: int, state: str) -> None:
+    steps = r.get("steps") or []
+    undo = int(r.get("undo") or 0)
+    if undo and steps[undo - 1][0] == "gw" and int(steps[undo - 1][1]) == slot:
+        r["undo"] = undo - 1
+    st = gw(c, slot)
+    st["hold"] = False
+    gw_set(c, slot, st)
+    if state == "revert_failed" and slot not in r.setdefault("revert_failed", []):
+        r["revert_failed"].append(slot)
+    run_set(c, r)
+
+
+def gw_retry(c: Ctx, slot: int) -> str:
+    """Догон одного шлюза — ближайшим тактом. Пусто — сброшено; «running» — идёт ход; «nothing» — нечего."""
+    with c.mem.lock:
+        if run(c).get("state") in ACTIVE_RUN:
+            return "running"
+        st = gw(c, slot)
+        if st.get("run") or st.get("state") not in FAILURES:
+            return "nothing"
+        st["tries"], st["next_at"], st["final"] = 0, "", False
+        gw_set(c, slot, st)
+        return ""
+
+
+def retry_reset(c: Ctx) -> Rec:
+    """Догоны, исчерпавшие повторы, — заново; ответ — ход."""
+    for slot in c.store.gw_slots():
+        st = gw(c, slot)
+        if not st.get("run") and st.get("state") in FAILURES:
+            st["tries"], st["next_at"], st["final"] = 0, "", False
+            gw_set(c, slot, st)
+    return run(c)
+
+
+def rolled(c: Ctx) -> Out:
+    """Сторож вернул прежнюю версию сервера: событие; в ходе — снимается только последний шаг сервера (сторож
+    вернул одну ступень), остальное откатывается обратным ходом. Ход разбирается один раз (`taken`)."""
+    with c.mem.lock:
+        out = Out()
+        mark = c.host.rolled()
+        if not mark:
+            return out
+        from awgbot.agent.updates._self.apply import guard_minutes, rolled_of
+        ver = str(mark.get("version") or "")
+        minutes = guard_minutes(c, mark)
+        if mark.get("taken"):
+            tag = str(mark.get("tag") or "") or ver
+        else:
+            r = run(c)
+            tag = (str(r.get("tag") or "") if r.get("state") == RUNNING else ver) or ver
+            if not c.host.rolled_put({**mark, "taken": True, "tag": tag}):
+                c.host.rolled_drop(str(mark.get("at") or ""))    # сказать — одна попытка: второй разбор хуже
+            if r.get("state") == RUNNING:
+                steps = r.get("steps") or []
+                if steps and steps[-1][0] == "main":
+                    steps.pop()
+                r.pop("server", None)
+                r["undo"] = len(steps)
+                out.merge(begin(c, r, Out(), "main", Reason(why="server_silent", minutes=minutes)))
+        if mark.get("told"):
+            c.host.rolled_drop(str(mark.get("at") or ""))
+            return out
+        got = rolled_of(c, mark)
+        if got.at is None:
+            c.host.rolled_drop(str(mark.get("at") or ""))        # метку без момента сказать нечем
+            return out
+        out.emits.insert(0, Emit(ev.evt_softwareUpdate_rolled_back, "",
+                                 {"version": plain(tag or ver), "prev": got.prev or plain(VERSION),
+                                  "window": minutes * 60, "mark": got.at}))
+        return out
+
+
+__all__ = ["backward", "begin", "gw_retry", "retry_reset", "revert_answered", "rolled"]

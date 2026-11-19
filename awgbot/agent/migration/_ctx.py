@@ -1,0 +1,77 @@
+"""_ctx.py — что частям модуля migration отдаёт сборка: хранилище, часы, выпуск событий, просьбы планировщику,
+сторона хоста, договоры нижних, места своих портов (берутся при вызове), манифест поставки и замок рычага.
+
+Рычаг — одно действие за раз: включение, завершение и отмена идут из пула потоков вызовов, и двойное нажатие
+или кнопка со старого экрана запускали бы второе включение параллельно первому (каждое устройство получило бы по
+два двойника). Захват неблокирующий: второму — отказ с тем, что идёт, а не ожидание и повтор того же.
+"""
+from __future__ import annotations
+
+import threading
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Iterator, Literal
+
+from awgbot.agent.configs import api as configs_api
+from awgbot.agent.devices import api as devices_api
+from awgbot.agent.identity import api as identity_api
+from awgbot.agent.kernel.clock import Clock
+from awgbot.agent.kernel.conf import Conf
+from awgbot.agent.kernel.events import Emitter
+from awgbot.agent.kernel.sched import Timer
+from awgbot.agent.kernel.wiring import Bind
+from awgbot.agent.migration._host import Host
+from awgbot.agent.migration.api import Hold, Restarts
+from awgbot.agent.migration.model import BUSY
+from awgbot.agent.migration.store import Store
+from awgbot.agent.peers import api as peers_api
+from awgbot.agent.resolver import api as resolver_api
+from awgbot.agent.slots import api as slots_api
+from awgbot.agent.traffic import api as traffic_api
+from awgbot.agent.users import api as users_api
+from awgbot.proto.errors import ApiError
+
+Doing = Literal["starting", "finishing", "cancelling"]
+
+
+class Lever:
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._doing: Doing | None = None
+
+    @contextmanager
+    def __call__(self, doing: Doing) -> Iterator[None]:
+        if not self._lock.acquire(blocking=False):
+            raise ApiError("failed", {"why": BUSY, "doing": self._doing or "starting"})
+        self._doing = doing
+        try:
+            yield
+        finally:
+            self._doing = None
+            self._lock.release()
+
+
+@dataclass(frozen=True)
+class Ctx:
+    store: Store
+    clock: Clock
+    conf: Conf
+    events: Emitter
+    timer: Timer
+    host: Host
+    hold: Bind[Hold]
+    restarts: Bind[Restarts]
+    peers: peers_api.Api
+    devices: devices_api.Api
+    users: users_api.Api
+    traffic: traffic_api.Api
+    resolver: resolver_api.Api
+    configs: configs_api.Api
+    slots: slots_api.Api
+    identity: identity_api.Api
+    lock: Path | None
+    lever: Lever = field(default_factory=Lever)
+
+
+__all__ = ["Ctx", "Doing", "Lever"]

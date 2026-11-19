@@ -1,142 +1,208 @@
-"""ops.py — исполнитель договора модуля обновлений поверх его частей.
+"""ops.py — исполнитель договора модуля updates (`api.Api`).
 
-Каждая операция уходит своей части: своя установка (`self/`), набор шлюзов
-(`fleet/`), переход на выпуск копии (`copyrel/`). Части уже отвечают типами
-договора и отказывают его кодами; здесь только раздача — ни состояния, ни своих
-решений, поэтому прежний слой, который зовёт части напрямую, видит те же тела.
-
-Старт процесса (`on_start`) — у своей установки: она в одном вызове принимает
-digest установленного выпуска, один раз подводит итог своего обновления и затем
-отдаёт такт набора на старте (разбор отката сервера сторожем) — в том же порядке,
-в каком их проходит старт службы.
+Тела — функциями частей: своя установка (`_self/`: список выпусков и цель, ступень, отметка жизни, итог после
+перезапуска), набор (`_fleet/`: ход, откат, шлюзы вне хода, такт), выпуски GitHub (`github/`). Здесь — операции
+договора и закрытые методы, которые зовут исполнения портов нижних (`serves.py`), такты и шаги старта этой же
+сборки. Публичных методов вне `Api` нет.
 """
 from __future__ import annotations
 
-from typing import Annotated, Final
+import re
+from typing import Final, Mapping, Sequence
 
-from awgbot.agent.slots.model import SlotId
-from awgbot.agent.updates import api
-from awgbot.agent.updates.copyrel.ops import CopyRelease
-from awgbot.agent.updates.fleet.ops import Fleet
-from awgbot.agent.updates.model import (Ack, CheckFacts, Checked, CommandKind, Digest, Fetched, FleetCard, FleetOut,
-                                        FleetPlan, MessageRef, PrevSwept, ReleasePlan, ReleaseRef, RunId, RunProgress,
-                                        StartFacts, Tag, UpdatesState, UpdBody)
-from awgbot.agent.updates.self.ops import SelfUpdate
-from awgbot.proto.types import Max, Min
+from awgbot.agent.slots.model import JoinRelease, SlotId
+from awgbot.agent.updates import store as st
+from awgbot.agent.updates._ctx import Ctx
+from awgbot.agent.updates._fleet import actions, order, outside, plan, view
+from awgbot.agent.updates._fleet import tick as fleet_tick
+from awgbot.agent.updates._self import apply as own
+from awgbot.agent.updates._self import cache
+from awgbot.agent.updates._self import target as tg
+from awgbot.agent.updates.github.release import parse_version, plain
+from awgbot.agent.updates.model import (ASSET, REPO, AliveBy, Checked, FleetGw, Gate, Install, Installed, Plan,
+                                        ReleaseRef, Rolled, Run, RunId, Tag, UpdatesState, Url)
+from awgbot.agent.wire.gwchan.kinds import Json, Kind, Message
+from awgbot.proto import release as own_release
+from awgbot.proto.errors import ApiError
+from awgbot.proto.types import Moment
 
-__all__ = ["Updates"]
+_TAG: Final = re.compile(r"v?\d+\.\d+\.\d+(\.\d+)?")
+
+
+def _ref(r: object) -> ReleaseRef:
+    from awgbot.agent.updates.github.release import Release
+    assert isinstance(r, Release)
+    return ReleaseRef(tag=r.tag, asset_url=r.asset_url, sha256=r.sha256, sig_url=r.sig_url,
+                      generation=r.awg_generation())
 
 
 class Updates:
-    def __init__(self, *, own: SelfUpdate, fleet: Fleet, copy: CopyRelease) -> None:
-        """`own` — своя установка, `fleet` — набор шлюзов, `copy` — переход на
-        выпуск копии."""
-        self.own: Final = own
-        self.fleet: Final = fleet
-        self.copy: Final = copy
+    def __init__(self, ctx: Ctx) -> None:
+        self._c = ctx
 
-    # ── своя установка ────────────────────────────────────────────────────────
+    # ── своя установка: что видно ────────────────────────────────────────────
     def state(self) -> UpdatesState:
-        return self.own.state()
+        return tg.state(self._c)
 
     def available(self) -> Tag:
-        return self.own.available_tag()
+        return tg.available(self._c)
 
+    def installed(self) -> Installed:
+        from awgbot.agent.updates import _supply
+        from awgbot.agent.updates.github.pick import is_release_build
+        inst = cache.installed()
+        got = cache.cached(self._c, strict=False)
+        release = inst is not None and got is not None and is_release_build(inst, got)
+        return Installed(version=plain(own_release.VERSION), digest=cache.digest(self._c), release_build=release,
+                         generation=_supply.generation(self._c.lock))
+
+    def install(self) -> Install:
+        return Install(busy=self._c.host.busy(), guard=self._c.host.guard_armed())
+
+    def releases(self) -> list[ReleaseRef] | None:
+        got = cache.cached(self._c, strict=False)
+        return None if got is None else [_ref(r) for r in got]
+
+    def pick(self) -> ReleaseRef | None:
+        from awgbot.agent.updates.github import pick as pk
+        inst, rels = cache.installed(), cache.cached(self._c)
+        if inst is None or rels is None or not pk.is_release_build(inst, rels):
+            return None
+        got = pk.pick_target(inst, rels, tg.role(self._c), own_release.LINE, tg.ceiling(self._c))
+        return None if got is None else _ref(got)
+
+    def gate(self, target: Tag) -> Gate | None:
+        return tg.gate(self._c, target)
+
+    def asset_url(self, tag: Tag) -> Url:
+        if _TAG.fullmatch(str(tag).strip()) is None:
+            raise ApiError("invalid", {"why": "tag", "detail": str(tag)[:32]})
+        return (f"https://github.com/{self._c.conf.get(REPO)}/releases/download/v{plain(str(tag).strip())}/"
+                f"{self._c.conf.get(ASSET)}")
+
+    # ── своя установка: действия ─────────────────────────────────────────────
     def check(self) -> Checked:
-        return self.own.check()
+        return tg.check(self._c)
 
     def mute(self, on: bool) -> None:
-        self.own.mute(on)
+        self._c.store.put(st.MUTED, "1" if on else "0")
 
     def restart(self) -> None:
-        self.own.restart()
+        own.restart(self._c)
 
-    # ── набор: что видно ──────────────────────────────────────────────────────
-    def fleet_plan(self, target: Tag = "") -> FleetPlan:
-        return self.fleet.fleet_plan(target)
+    def apply(self, target: ReleaseRef, hold: RunId = "") -> None:
+        own.apply(self._c, target, hold)
 
-    def fleet_progress(self) -> RunProgress | None:
-        return self.fleet.fleet_progress()
+    def alive(self, reason: AliveBy) -> bool:
+        return own.alive(self._c, reason)
 
-    def fleet_card(self, slot: SlotId) -> FleetCard | None:
-        return self.fleet.fleet_card(slot)
+    def commit(self) -> None:
+        self._c.host.commit()
 
-    def fleet_running(self) -> bool:
-        return self.fleet.fleet_running()
+    def revert(self) -> None:
+        own.revert(self._c)
 
-    def fleet_release(self) -> Tag:
-        return self.fleet.fleet_release()
+    def revert_ready(self) -> bool:
+        return self._c.host.revert_ready()
 
-    def fleet_gw_target(self, release: Tag = "") -> Tag | None:
-        return self.fleet.fleet_gw_target(release)
+    def rolled_take(self) -> Rolled | None:
+        return own.rolled_take(self._c)
 
-    # ── набор: действия администратора ────────────────────────────────────────
-    def fleet_start(self, tag: Tag) -> None:
-        self.fleet.fleet_start(tag)
+    # ── набор: что видно ─────────────────────────────────────────────────────
+    def plan(self, target: Tag = "") -> Plan:
+        return view.plan_of(self._c, target)
 
-    def fleet_retry(self) -> None:
-        self.fleet.fleet_retry()
+    def run(self) -> Run | None:
+        return view.current(self._c)
+
+    def gateways(self) -> list[FleetGw]:
+        return view.gateways(self._c)
+
+    def gateway(self, slot: SlotId) -> FleetGw | None:
+        return view.one(self._c, slot)
+
+    def running(self) -> bool:
+        return plan.running(self._c)
+
+    def release(self) -> Tag:
+        return plan.release(self._c)
+
+    def gw_target(self, release: Tag = "") -> Tag | None:
+        got = plan.gw_target(self._c, release)
+        return None if got is None else got.tag
+
+    # ── набор: действия администратора ───────────────────────────────────────
+    def fleet_start(self, tag: Tag) -> RunId:
+        return actions.fleet_start(self._c, tag)
+
+    def fleet_retry(self) -> RunId | None:
+        return actions.fleet_retry(self._c)
 
     def fleet_gw_retry(self, slot: SlotId) -> None:
-        self.fleet.fleet_gw_retry(slot)
+        actions.fleet_gw_retry(self._c, slot)
 
-    # ── соседям и тактам своего процесса ──────────────────────────────────────
-    def apply(self, target: ReleaseRef, hold: RunId = "") -> None:
-        self.own.apply(target, hold)
+    # ── исполнениям портов нижних (`serves.py`) ──────────────────────────────
+    def _for_join(self) -> JoinRelease | None:
+        want = plan.gw_target(self._c)
+        if want is None:
+            return None
+        return JoinRelease(version=plain(want.tag), kit=want.version == parse_version(own_release.VERSION))
 
-    def tick_check(self) -> CheckFacts:
-        return self.own.tick_check()
+    def _opened(self, slot: SlotId, version: str) -> Sequence[tuple[Kind, Mapping[str, Json]]]:
+        if not self._c.fleet:
+            return ()
+        sends = outside.hello(self._c, int(slot), version)
+        self._c.timer.wake(fleet_tick.JOB)
+        return [("upd", body) for _slot, kind, body in sends if kind == "upd"]
 
-    def on_start(self) -> StartFacts:
-        return self.own.on_start()
+    def _word(self, slot: SlotId, msg: Message) -> Sequence[tuple[Kind, Mapping[str, Json]]]:
+        if not self._c.fleet or msg.kind != "upd_ack":
+            return ()
+        fleet_tick.queue(self._c, order.ack(self._c, int(slot), dict(msg.body)))
+        self._c.timer.wake(fleet_tick.JOB)
+        return ()
 
-    def fleet_tick(self) -> FleetOut:
-        return self.fleet.fleet_tick()
+    # ── тактам и шагам старта этой сборки ────────────────────────────────────
+    def _check_tick(self) -> None:
+        tg.tick_check(self._c)
 
-    def fleet_hello(self, slot: SlotId) -> FleetOut:
-        return self.fleet.fleet_hello(slot)
+    def _check_start(self) -> None:
+        if self._c.store.get(st.MUTED) == "1" or cache.check_recent(self._c):
+            return
+        tg.tick_check(self._c)
 
-    def fleet_ack(self, slot: SlotId, msg: Ack) -> FleetOut:
-        return self.fleet.fleet_ack(slot, msg)
+    def _fleet_tick(self) -> Moment | None:
+        return fleet_tick.run_job(self._c)
 
-    def fleet_delivered(self, slot: SlotId, what: CommandKind, body: UpdBody) -> None:
-        self.fleet.fleet_delivered(slot, what, body)
+    def _prev_sweep(self) -> None:
+        own.prev_sweep(self._c)
 
-    def prev_sweep(self) -> PrevSwept:
-        return self.own.prev_sweep()
+    def _on_start(self) -> None:
+        cache.adopt_installed_digest(self._c)
+        own.confirm(self._c)
+        own.aborted(self._c)
+        if self._c.fleet and self._c.host.rolled():
+            from awgbot.agent.updates._fleet import rollback
+            fleet_tick.process(self._c, rollback.rolled(self._c))
 
-    def alive(self, reason: Annotated[str, Max(120)]) -> bool:
-        return self.own.alive(reason)
+    def _alive_self(self) -> None:
+        """Сервер без адаптера Telegram: сторож взведён — отметка жизни от подъёма сокета (ждать ответа Telegram
+        не от кого — иначе сторож откатывал бы каждое обновление)."""
+        if self._c.telegram is None or not self._c.host.guard_armed():
+            return
+        if not self._c.telegram.adapter().on:
+            own.alive(self._c, "agent")
 
-    def slot_drop(self, slot: SlotId) -> None:
-        self.fleet.slot_drop(slot)
-
-    def after_restore(self, version: Tag) -> None:
-        self.copy.after_restore(version)
-
-    def release_plan(self, version: Tag, digest: Digest) -> ReleasePlan:
-        return self.copy.release_plan(version, digest)
-
-    def release_fetch(self, plan: ReleasePlan) -> Fetched:
-        return self.copy.release_fetch(plan)
-
-    # ── сообщения в чате за бота ──────────────────────────────────────────────
-    def reports_put(self, chat: int, message: Annotated[int, Min(1)]) -> None:
-        self.own.reports_put(chat, message)
-
-    def reports_pop(self) -> list[MessageRef]:
-        return self.own.reports_pop()
-
-    def restart_wait_put(self, chat: int, message: Annotated[int, Min(1)]) -> None:
-        self.own.restart_wait_put(chat, message)
-
-    def restart_wait_pop(self) -> MessageRef | None:
-        return self.own.restart_wait_pop()
-
-    def fleet_message_put(self, chat: int, message: Annotated[int, Min(1)]) -> None:
-        self.fleet.fleet_message_put(chat, message)
+    def _rolled_told(self, mark: str) -> None:
+        """О метке отката сказано (или сказать некому): та же метка — прочь (сравнение моментов: событие несёт
+        момент в поясе хранения, метка — как её записал установщик)."""
+        at = str(self._c.host.rolled().get("at") or "")
+        try:
+            same = bool(at) and self._c.clock.parse(at) == self._c.clock.parse(mark)
+        except ValueError:
+            same = at == mark
+        if same:
+            self._c.host.rolled_drop(at)
 
 
-def _conforms(u: Updates) -> api.Api:
-    """Строгая проверка типов сверяет подписи исполнителя с договором."""
-    return u
+__all__ = ["Updates"]

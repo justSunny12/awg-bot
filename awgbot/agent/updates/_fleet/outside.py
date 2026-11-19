@@ -1,0 +1,208 @@
+"""outside.py — шлюзы вне хода: приветствие, удержание прошлого хода, догон и следование, повторы.
+
+Вне хода набор ведётся по выпуску набора: шлюз-участник не на версии агента в выпуске получает команду — догон
+(пропустил ход, выпуск которого стоит) или следование (сервер сменил версию сам: ручное обновление). Следование —
+только вверх: сервер, вернувшийся откатом по снимку, шлюзы за собой вниз не ведёт. По одному, резервные первыми:
+пока шлюз на связи посреди своей команды, новых не начинаем; пока идёт установка — тоже. Удержание прошлого хода
+доводится тем же путём: фиксация — `upd_commit`, откат — `upd_revert`; удержание хода, сменившегося другим, —
+`upd_commit` по номеру той команды. Неудачный догон набор не откатывает: повторы через 30 мин, 2 ч, 6 ч (±40 %),
+после последнего — «повторов больше нет».
+
+Ответ шлюза, вернувшегося посреди своей команды, — только его `upd_ack`: сервер не выводит «done» из версии в
+приветствии; команду, которую шлюз мог не получить («sent»), он повторяет тем же номером.
+"""
+from __future__ import annotations
+
+from typing import Final
+
+from awgbot.agent.updates._ctx import Ctx
+from awgbot.agent.updates._fleet import plan
+from awgbot.agent.updates._fleet.common import (ACTIVE_RUN, DONE, FAILURES, GW_STEP_MAX_S, IN_FLIGHT,
+                                                ROLLBACK_FAILED, ROLLED_BACK, Emit, Out, Rec, Send, after, due,
+                                                now_iso, rec_reason, since, upd_body, why_rec)
+from awgbot.agent.updates._fleet.state import gw, gw_set, run
+from awgbot.agent.updates.github.release import parse_version, plain
+from awgbot.agent.updates.model import Reason
+from awgbot.common.backoff import jitter
+from awgbot.proto import events as ev
+
+RETRY_S: Final = (30 * 60, 2 * 3600, 6 * 3600)
+RETRY_JITTER: Final = 0.4
+RETRY_MAX: Final = len(RETRY_S)
+
+
+def hello(c: Ctx, slot: int, version: str) -> list[Send]:
+    """Шлюз вышел на связь (`version` — его выпуск по приветствию): команда, которую он мог не получить, — снова
+    тем же номером (ответ — слова в эту же сессию); догон, не начатый до хода, ход сделает сам; пропавший посреди
+    шага ждёт своего ответа."""
+    with c.mem.lock:
+        send: list[Send] = []
+        st = gw(c, slot)
+        if not st:
+            return send
+        r = run(c)
+        active = r.get("state") in ACTIVE_RUN
+        mine = active and bool(st.get("run")) and st.get("run") == r.get("id")
+        changed = False
+        if st.get("state") == "lost":
+            st["state"] = st.pop("lost_from", "") or "accepted"
+            st["at"], changed = now_iso(c), True
+        if st.get("state") == "sent":
+            if active and not mine:
+                st["state"], changed = "", True
+            else:
+                send.append((slot, "upd", upd_body(st)))
+        if st.get("state") == "done" and not st.get("run"):
+            if parse_version(version) != parse_version(str(st.get("target") or "")):
+                st["state"], changed = "", True           # вышел на связь не той версией — решит ведение вне хода
+        if st.get("off_since"):
+            st["off_since"], changed = "", True
+        if changed:
+            gw_set(c, slot, st)
+        return send
+
+
+def needs_tick(c: Ctx) -> bool:
+    """Нужен ли такт: идёт ход, или у какого-то шлюза команда в пути, удержание, неотправленная фиксация,
+    срок повтора. Иначе вне хода всё решают приветствия и ответы шлюзов."""
+    if run(c).get("state") in ACTIVE_RUN:
+        return True
+    for slot in c.store.gw_slots():
+        st = gw(c, slot)
+        if not st:
+            continue
+        if st.get("hold") or st.get("pending") or st.get("state") in IN_FLIGHT + ("reverting", "lost"):
+            return True
+        if st.get("next_at") and not st.get("final") and due(c, str(st["next_at"])):
+            return True
+    return False
+
+
+def outside(c: Ctx, r: Rec, out: Out, busy: bool) -> Out:
+    if r.get("state") == ROLLBACK_FAILED:
+        return out                                        # до «🔁 Повторить» команд нет
+    rel = plan.release(c)
+    want = plan.gw_target(c, rel) if rel else None
+    missed = r.get("state") == DONE and str(r.get("tag") or "") == rel
+    rows = plan.gateways(c)
+    held = busy
+    for g in rows:
+        st = gw(c, g["slot"])
+        if g["participant"] and g["online"] and st.get("state") in IN_FLIGHT:
+            if since(c, str(st.get("at") or "")) >= GW_STEP_MAX_S:
+                st["error"] = why_rec(Reason(why="gw_no_answer"))
+                out.merge(outside_ack(c, g["slot"], st, "failed", Reason(why="gw_no_answer")))
+                continue
+            held = True
+    for g in rows:
+        if not g["participant"]:
+            continue
+        slot = int(g["slot"])
+        st = gw(c, slot)
+        ver = parse_version(g["version"])
+        if st.get("hold") and st.get("run"):
+            if st["run"] == r.get("id") and r.get("state") == DONE:
+                out.send.append((slot, "upd_commit", {"id": st["id"]}))
+                st["pending"] = "upd_commit"
+                gw_set(c, slot, st)
+                continue
+            prev = parse_version(str(st.get("prev") or ""))
+            if st["run"] == r.get("id") and r.get("state") == ROLLED_BACK and prev is not None \
+                    and ver != prev and (st.get("state") != "reverting" or st.get("pending") == "upd_revert"):
+                st["state"], st["at"], st["pending"] = "reverting", now_iso(c), "upd_revert"
+                gw_set(c, slot, st)
+                out.send.append((slot, "upd_revert", {"id": st["id"], "to": st["prev"]}))
+                out.live = True
+                continue
+            if st["run"] != r.get("id"):
+                out.send.append((slot, "upd_commit", {"id": st["id"]}))
+                st["pending"] = "upd_commit"
+                gw_set(c, slot, st)
+                continue
+            if st.get("state") in IN_FLIGHT + ("reverting", "lost"):
+                continue
+            st["hold"] = False                            # откат этого хода сюда не дошёл — держать нечего
+            gw_set(c, slot, st)
+        if st.get("state") in IN_FLIGHT + ("reverting", "lost"):
+            continue
+        if want is None or ver == want.version or ver is None:
+            continue
+        if ver > want.version:
+            continue                                      # шлюз новее выпуска набора: вниз не ведём
+        if st.get("state") == "done" and st.get("target") == want.tag:
+            continue                                      # ответил «done» — версию скажет его приветствие
+        if st.get("target") and st.get("target") != want.tag and not st.get("run"):
+            st.update(tries=0, next_at="", final=False)   # цель сменилась: прежние неудачи — не о ней
+            gw_set(c, slot, st)
+        if st.get("final") or not due(c, str(st.get("next_at") or "")) or held:
+            continue
+        from awgbot.agent.updates._fleet.order import command
+        same = not st.get("run") and st.get("target") == want.tag
+        why = "catchup" if missed else "follow"
+        out.send.append(command(c, {}, g, want, why=why, hold=False, tries=int(st.get("tries") or 0) if same else 0))
+        held = True
+    return out
+
+
+def delivered(c: Ctx, slot: int, what: str, body: Rec) -> None:
+    """Слово сдано в сессию: фиксация снимает удержание, откат больше не ждёт повтора."""
+    with c.mem.lock:
+        st = gw(c, slot)
+        if not st or str(body.get("id") or "") != st.get("id") or st.get("pending") != what:
+            return
+        st["pending"] = ""
+        if what == "upd_commit":
+            st["hold"] = False
+        gw_set(c, slot, st)
+
+
+def _ref(c: Ctx, slot: int) -> tuple[dict[str, object], str]:
+    """Поле-ссылка на слот и подпись места."""
+    row = plan.any_of(plan.gateways(c), slot)
+    name = str(row["name"]) if row is not None else ""
+    label = str(row["label"]) if row is not None else ""
+    return {"id": int(slot), "name": name}, label
+
+
+def outside_ack(c: Ctx, slot: int, st: Rec, state: str, reason: Reason | None = None) -> Out:
+    """Итог команды вне хода: догнал или последовал — событие; не удалось — повтор по сроку или «повторов
+    больше нет»; откат доведён — удержание снято."""
+    out = Out()
+    if c.slots is None or all(int(s.id) != int(slot) for s in c.slots.list()):
+        return out
+    ref, label = _ref(c, slot)
+    base: dict[str, object] = {"slot": ref, "version": plain(str(st.get("target") or ""))}
+    if label:
+        base["label"] = label
+    if state == "done":
+        st.update(tries=0, next_at="", final=False)
+        gw_set(c, slot, st)
+        if st.get("why") == "catchup":
+            out.emits.append(Emit(ev.evt_gateway_caught_up, "", base))
+        else:
+            up = (parse_version(str(st.get("target") or "")) or ()) > (parse_version(str(st.get("prev") or "")) or ())
+            if up:
+                out.emits.append(Emit(ev.evt_gateway_followed, "up", base))
+    elif state in FAILURES:
+        tries = int(st.get("tries") or 0) + 1
+        st["tries"], st["state"] = tries, state
+        why = reason or rec_reason(st.get("error")) or Reason(why="gateway", code=state)
+        fields: dict[str, object] = {**base, "reason": why.why, "tries": tries}
+        if why.code:
+            fields["code"] = why.code
+        if why.detail:
+            fields["os"] = why.detail
+        if tries > RETRY_MAX:
+            st["final"], st["next_at"] = True, ""
+            out.emits.append(Emit(ev.evt_gateway_catchup_failed, "final", fields))
+        else:
+            st["next_at"] = after(c, int(jitter(RETRY_S[tries - 1], RETRY_JITTER)))
+            out.emits.append(Emit(ev.evt_gateway_catchup_failed, "retry", fields))
+        gw_set(c, slot, st)
+    elif state in ("reverted", "revert_failed"):
+        st["hold"] = False
+        gw_set(c, slot, st)
+    return out
+
+
+__all__ = ["delivered", "hello", "needs_tick", "outside", "outside_ack"]

@@ -1,62 +1,122 @@
-"""store.py — ключи состояния переезда (`st_migration`): состояние рычага, отметка
-«готовность уже доложена», интерфейс, ставший основным на финале, и отметка «ждёт
-перезапуска».
+"""store.py — хранилище модуля migration: таблица `migration_cohort` и ключи состояния `st_migration`.
 
-Запись — та же, что писал прежний слой базы: то же значение второй раз не пишется и
-не коммитится, пустое — пустая строка. Ключи, которые едут гостю (`replica = "in"`
-в реестре владения: состояние рычага и отметка готовности), помечают транзакцию
-данными, прочие — счётчиками.
+Когорта — живые устройства на момент включения переезда (строки старых записей пары): её замораживают
+намеренно — считай по живому правилу постоянно, и знаменатель гуляет, а «переезд готов» становится
+состоянием, которое умеет раззавершаться. Хранится строками, а не пересчитывается: пересчёт после
+перезапуска собрал бы когорту заново по свежим рукопожатиям, и заморозка была бы фиктивной. Удалённое
+устройство выпадает каскадом внешнего ключа — удаление устройства проходит всегда.
+
+Та же таблица держит жребий первого рукопожатия двойника: «устройство переехало» говорится один раз на
+пару, а рукопожатия пишет не этот модуль (`traffic`) — отметку «сказано» держит строка старой записи
+пары (`greeted`). Старая запись вне когорты (устройство молчало при включении и ожило в окне, новое
+устройство окна) получает строку с `frozen = 0` только ради отметки. Ключи состояния — через шов ядра:
+`migration_state` («running» — переезд идёт, пусто — нет), `migration_ready_announced` («1» — готовность
+доложена), `awg_promoted_iface` и `awg_restart_needed` (интерфейс, ставший основным на финале, и отметка
+«ждёт перезапуска» — имя того же интерфейса), `migration_restart_at` (когда перезапуск назначен).
 """
 from __future__ import annotations
 
-from typing import Final, Iterable
+import sqlite3
+from typing import ContextManager, Final, Iterable
 
-from awgbot.agent.kernel import state, storebase
-from awgbot.agent.kernel.db import COUNTERS, DATA, Kernel
+from awgbot.agent.kernel.db import Kernel
+from awgbot.agent.kernel.schema import Table
+from awgbot.agent.kernel.state import State
 from awgbot.proto import owners
 
-_replica: frozenset[str] | None = None
+OWNER: Final = "agent.migration"
+MODULE: Final = "migration"
+
+STATE: Final = "migration_state"
+READY: Final = "migration_ready_announced"
+PROMOTED: Final = "awg_promoted_iface"
+RESTART: Final = "awg_restart_needed"
+RESTART_AT: Final = "migration_restart_at"
+RUNNING: Final = "running"
+
+COHORT: Final = Table("migration_cohort", ("""
+CREATE TABLE migration_cohort (
+    device_id INTEGER PRIMARY KEY,                 -- номер СТАРОЙ записи пары
+    frozen    INTEGER NOT NULL DEFAULT 1,          -- 1 — в замороженном составе; 0 — строка ради отметки
+    greeted   INTEGER NOT NULL DEFAULT 0,          -- 1 — «устройство переехало» сказано
+    FOREIGN KEY (device_id) REFERENCES devices(id) ON DELETE CASCADE
+)""",))
+
+TABLES: Final[tuple[Table, ...]] = (COHORT,)
 
 
-def _replicated(key: str) -> bool:
-    global _replica
-    if _replica is None:
-        _replica = frozenset(owners.load().state_forms(replica="in"))
-    return key in _replica
+def table_of(owner: str) -> str:
+    """Таблица состояния владельца — по записи реестра владения (имя таблицы строкой — только у шва)."""
+    return next(r.name for r in owners.load().of_kind("state") if r.owner == owner)
 
 
 class Store:
-    def __init__(self, kernel: Kernel) -> None:
-        self._db: Final = storebase.Store(kernel)
+    def __init__(self, kernel: Kernel, *, strict: bool = False) -> None:
         self._kernel: Final = kernel
+        self._state: Final = State(kernel, table_of(OWNER), owner=MODULE, strict=strict)
 
-    def get(self, key: str) -> str | None:
-        return state.get(self._db.conn(), key)
+    def tx(self) -> ContextManager[sqlite3.Cursor]:
+        return self._kernel.tx(owner=MODULE)
 
-    def put(self, key: str, value: str) -> bool:
-        """Записать ключ; то же значение не пишется. Возвращает, была ли запись."""
-        was = state.get(self._db.conn(), key)
-        if was is not None and was == value:
-            return False
-        with self._db.tx() as cur:
-            state.put(cur, key, value)
-            self._kernel.note(DATA if _replicated(key) else COUNTERS)    # отметка — после записи
-        return True
+    # ── ключи состояния ──────────────────────────────────────────────────────
 
-    # ── когорта переезда (`migration_cohort`) ────────────────────────────────
+    def running(self) -> bool:
+        return (self._state.get(STATE) or "") == RUNNING
 
-    def cohort_put(self, device_ids: Iterable[int | str]) -> None:
-        """Когорта целиком — заново (повторное включение рычага не задваивает и не теряет)."""
-        with self._db.tx() as cur:
-            cur.execute("DELETE FROM migration_cohort")
-            cur.executemany("INSERT INTO migration_cohort (device_id) VALUES (?)",
-                            [(int(d),) for d in device_ids])
+    def running_put(self, on: bool) -> None:
+        self._state.put(STATE, RUNNING if on else "", skip_same=True)
+
+    def ready_told(self) -> bool:
+        return (self._state.get(READY) or "") == "1"
+
+    def ready_put(self, told: bool) -> None:
+        self._state.put(READY, "1" if told else "", skip_same=True)
+
+    def promoted(self) -> str:
+        return self._state.get(PROMOTED) or ""
+
+    def promoted_put(self, iface: str) -> None:
+        self._state.put(PROMOTED, iface, skip_same=True)
+
+    def restart(self) -> str:
+        return self._state.get(RESTART) or ""
+
+    def restart_at(self) -> str:
+        return self._state.get(RESTART_AT) or ""
+
+    def restart_put(self, iface: str, at: str) -> None:
+        self._state.put(RESTART, iface, skip_same=True)
+        self._state.put(RESTART_AT, at, skip_same=True)
+
+    # ── когорта и отметки ────────────────────────────────────────────────────
 
     def cohort(self) -> set[int]:
-        """Записи старых устройств когорты (удалённые выпадают каскадом)."""
-        return {int(r["device_id"]) for r in
-                self._db.conn().execute("SELECT device_id FROM migration_cohort")}
+        """Записи старых устройств замороженного состава (удалённые выпали каскадом)."""
+        rows = self._kernel.conn().execute("SELECT device_id FROM migration_cohort WHERE frozen = 1").fetchall()
+        return {int(r[0]) for r in rows}
+
+    def cohort_put(self, device_ids: Iterable[int]) -> None:
+        """Состав целиком — заново: прежние строки состава становятся строками отметок."""
+        with self.tx() as cur:
+            cur.execute("UPDATE migration_cohort SET frozen = 0 WHERE frozen = 1")
+            cur.executemany("INSERT INTO migration_cohort (device_id, frozen) VALUES (?, 1) "
+                            "ON CONFLICT(device_id) DO UPDATE SET frozen = 1", [(int(d),) for d in device_ids])
 
     def cohort_drop(self) -> None:
-        with self._db.tx() as cur:
+        """Переезд кончился: состав и отметки — прочь."""
+        with self.tx() as cur:
             cur.execute("DELETE FROM migration_cohort")
+
+    def greeted(self) -> set[int]:
+        rows = self._kernel.conn().execute("SELECT device_id FROM migration_cohort WHERE greeted = 1").fetchall()
+        return {int(r[0]) for r in rows}
+
+    def greet_claim(self, origin: int) -> bool:
+        """Жребий «устройство переехало»: `True` — отметку поставил этот вызов (говорить ему)."""
+        with self.tx() as cur:
+            cur.execute("INSERT INTO migration_cohort (device_id, frozen, greeted) VALUES (?, 0, 1) "
+                        "ON CONFLICT(device_id) DO UPDATE SET greeted = 1 WHERE greeted = 0", (int(origin),))
+            return int(cur.rowcount) > 0
+
+
+__all__ = ["COHORT", "MODULE", "OWNER", "RUNNING", "Store", "TABLES"]
