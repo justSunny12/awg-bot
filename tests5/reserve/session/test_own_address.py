@@ -16,6 +16,7 @@ def _differs(rig) -> list:
 def _say_you(rig, peer, side, you: str) -> None:
     peer.send(side.word(peer_st(you=you)))
     assert wait(lambda: rig.session.peer_st() is not None and rig.session.peer_st().you == you)
+    assert peer.wait_idle(), "сеанс не разобрал слово `st`"   # сверка адреса идёт после записи `st` — ждём конца разбора
     rig.endpoint_tick(15)
 
 
