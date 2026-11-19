@@ -14,12 +14,14 @@ from awgbot.agent.gw.host.model import (UPLINK_STALE_S, Handshake, Link, Mark, N
                                         UnitState, Uplink)
 from awgbot.agent.kernel.clock import STORE_TZ, Clock
 from awgbot.agent.kernel.host import HostRefused
+from awgbot.agent.wire.gwchan import prints, wgconf
 from awgbot.common import nets, srvaddr
 from awgbot.core.fw.model import GwTable
 from awgbot.core.link.model import Conf, GwEnv, GwState
 from awgbot.core.route.model import DefaultRoute
 from awgbot.core.unit.model import UnitState as CoreUnit
-from awgbot.proto.types import Addr4, Bytes, IfAddr4, IfName, Moment, Net4, Port, Seconds
+from awgbot.proto.errors import ApiError
+from awgbot.proto.types import SHAPES, Addr4, Bytes, IfAddr4, IfName, Moment, Net4, Port, Seconds
 
 LINK_IF: Final = "awglink"             # интерфейс линка, пока юнит обвязки его не назвал (как у скрипта обвязки)
 RSV_IF: Final = "awgrsv"               # линк к резерву: аплинком не бывает
@@ -77,17 +79,22 @@ def enabled_of(got: CoreUnit) -> bool:
     return str(got.file_state) in _ENABLED
 
 
+LinkFacts = tuple[str | None, str | None, str | None]     # (штамп договора, отпечаток раздела `link`, хост Endpoint)
+UNREAD: Final[LinkFacts] = (None, None, None)
+
+
 def plumbing(st: GwState | None, unit_now: UnitState, enabled: bool | None, *,
              lan: tuple[tuple[Net4, ...] | None, tuple[str, ...] | None] = (None, None),
-             contract: str | None = None) -> Plumbing:
+             link: LinkFacts = UNREAD) -> Plumbing:
     mark: Mark = st.mark if st is not None and st.applied else "unknown"
     lan4, lan6 = lan
+    contract_, print_, host_ = link
     return Plumbing(unit=unit_now, enabled=enabled, mark=mark, lan_addr=st.lan_addr if st else None,
                     router=st.router if st else None, current=bool(st and st.current),
                     installed=bool(st and st.installed),
                     lan_if=IfName(str(st.lan_if)) if st is not None and st.lan_if else None,
                     lan_fail=str(st.lan_fail) if st is not None else None,
-                    lan_nets=lan4, lan_nets6=lan6, contract=contract)
+                    lan_nets=lan4, lan_nets6=lan6, contract=contract_, link_print=print_, link_host=host_)
 
 
 # ── подсети интерфейса маршрута по умолчанию, штамп договора линка ──────────
@@ -113,14 +120,18 @@ def lan_nets(host: Host, route: DefaultRoute | None) -> tuple[tuple[Net4, ...] |
     return v4, v6
 
 
-def contract(host: Host) -> str | None:
-    """Штамп договора линка из шапки стоящего конфига линка: конфига нет — `""`; не прочитан — `None`. Сам конфиг
-    (с ключами) из обхода никуда не уходит."""
+def link_facts(host: Host) -> LinkFacts:
+    """Несекретное о стоящем конфиге линка одним его чтением: штамп договора из шапки, отпечаток раздела `link` тем
+    же правилом, что у снимка (`prints.link_print` текста конфига), хост `Endpoint` без порта. Конфига нет — все
+    три `""`; не прочитан — все три `None`. Сам конфиг (с ключами) из обхода никуда не уходит."""
     try:
         conf = host.gw_link_get("link")
     except HostRefused:
-        return None
-    return "" if conf is None else str(conf.stamp)
+        return UNREAD
+    if conf is None:
+        return "", "", ""
+    ep, _port = conf_endpoint(conf)
+    return str(conf.stamp), prints.link_print(wgconf.from_lines(conf)), ep[:253]
 
 
 # ── таблица ──────────────────────────────────────────────────────────────────
@@ -163,9 +174,28 @@ def endpoint_host(host: Host, iface: str) -> str:
     return ""
 
 
-def uplink_if(host: Host, st: GwState | None, link: str) -> str:
-    """Туннель-аплинк к серверу: тот, что решил скрипт обвязки при применении; иначе интерфейс AWG с тем же
-    хостом второй стороны, что у линка (тот же сервер); иначе единственный не-линк. Не нашли — пусто."""
+def uplink_named(word: str) -> str:
+    """Проверка владельца настройки `app.gateway.uplink_interface`: пусто — определять самому; иначе имя
+    интерфейса (`IfName`: с буквы или цифры, до 15 знаков из букв, цифр, `_`, `.`, `-`) — его же в файл; не по
+    форме — `invalid{why: uplink_interface}`."""
+    name = str(word).strip()
+    if name and not SHAPES[IfName](name):
+        raise ApiError("invalid", {"why": "uplink_interface"})
+    return name
+
+
+def forced(value: object) -> str:
+    """Принятое значение настройки явного аплинка; не по форме (файл правили руками мимо проверки) — не задано."""
+    name = str(value or "").strip()
+    return name if name and SHAPES[IfName](name) else ""
+
+
+def uplink_if(host: Host, st: GwState | None, link: str, named: str = "") -> str:
+    """Туннель-аплинк к серверу: заданный настройкой (`named`); иначе тот, что решил скрипт обвязки при
+    применении; иначе интерфейс AWG с тем же хостом второй стороны, что у линка (тот же сервер); иначе единственный
+    не-линк. Не нашли — пусто."""
+    if named:
+        return named
     if st is not None and st.uplink_if:
         return str(st.uplink_if)
     try:
@@ -181,10 +211,12 @@ def uplink_if(host: Host, st: GwState | None, link: str) -> str:
     return ""
 
 
-def uplink_if_strict(host: Host) -> str:
+def uplink_if_strict(host: Host, named: str = "") -> str:
     """Интерфейс аплинка тем же правилом, что `uplink_if`, но «не узнать» — отказ, а не пусто: живое чтение для
-    решения, где пусто значит «аплинка нет». Итог прогона не прочитан, а перебор интерфейсов аплинка не нашёл —
-    отказ того чтения; интерфейсы не прочитаны — их отказ."""
+    решения, где пусто значит «аплинка нет». Задан настройкой (`named`) — он, без чтений. Итог прогона не прочитан,
+    а перебор интерфейсов аплинка не нашёл — отказ того чтения; интерфейсы не прочитаны — их отказ."""
+    if named:
+        return named
     try:
         st: GwState | None = host.gw_state()
         refused: HostRefused | None = None
@@ -286,7 +318,7 @@ def uplink(host: Host, iface: str, clock: Clock) -> Uplink:
                   device=device, rule=rule, route=route)
 
 
-__all__ = ["CHAINS", "LINK_IF", "RSV_IF", "TG_MARK", "UPLINK_TABLE", "conf_endpoint", "contract", "endpoint_host",
-           "enabled_of", "env", "handshake", "lan_nets", "link", "link_if", "moment_of", "plumbing", "set_items",
-           "state", "table", "table_of", "token", "unit", "unit_state", "uplink", "uplink_conf", "uplink_if",
-           "uplink_if_strict"]
+__all__ = ["CHAINS", "LINK_IF", "LinkFacts", "RSV_IF", "TG_MARK", "UNREAD", "UPLINK_TABLE", "conf_endpoint",
+           "endpoint_host", "enabled_of", "env", "forced", "handshake", "lan_nets", "link", "link_facts", "link_if",
+           "moment_of", "plumbing", "set_items", "state", "table", "table_of", "token", "unit", "unit_state",
+           "uplink", "uplink_conf", "uplink_if", "uplink_if_strict", "uplink_named"]

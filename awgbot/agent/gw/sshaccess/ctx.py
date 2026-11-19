@@ -165,6 +165,9 @@ class Ctx:
         имя; пусто — не узнать."""
         try:
             peer = self.gwhost.link_peer()
+        except (HostRefused, ApiError):
+            peer = None                                    # пир не узнать — запас: Endpoint конфига линка
+        try:
             if peer is not None and peer.addr:
                 return str(peer.addr)
             conf = self.gwhost.link_conf()

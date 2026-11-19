@@ -47,12 +47,20 @@ from awgbot.proto.types import Net4, Port
 
 log = logging.getLogger("awgbot.core")
 
-LINK_S: Final = timeouts.LOCAL_SCRIPT * 3 / 4          # --link-apply: syncconf или down/up — до 90 с
-UPLINK_S: Final = timeouts.LOCAL_SCRIPT * 3 / 4        # --uplink*: stop/start юнита аплинка
-JOIN_S: Final = timeouts.LOCAL_SCRIPT * 3 / 4
-RESTART_S: Final = timeouts.LOCAL_SCRIPT * 3 / 4       # перезапуск юнита обвязки — до 90 с, меньше класса операции
-RECOVER_WAIT_S: Final = 5.0                            # конец транзакции без её начала ждёт замок не дольше
 BEGIN_S: Final = timeouts.LOCAL_SCRIPT - 5.0           # бюджет операции со скриптом целиком: замок, юнит, скрипт
+RECOVER_WAIT_S: Final = 5.0                            # конец транзакции без её начала ждёт замок не дольше
+# Скрипту постановки линка и аплинка нужны бывают минуты (down/up линка до 3, stop/start юнита аплинка до 4), но
+# вызов не длиннее класса «скрипт»: прогон дольше вызова агент принял бы за отказ, а служба хоста довела бы его без
+# итога. Поэтому скрипту — весь бюджет операции, что остался после ожидания замка, а не его часть: снятый раньше
+# срока прогон оставляет интерфейс на полпути.
+LINK_S: Final = BEGIN_S                                # --link-apply: syncconf или down/up — в остатке бюджета
+UPLINK_S: Final = BEGIN_S                              # --uplink: stop/start юнита аплинка — в остатке бюджета
+UPLINK_END_S: Final = timeouts.LOCAL_SCRIPT * 3 / 4    # --uplink-commit/--uplink-revert — до 90 с: после скрипта
+                                                       # ещё короткий замок и прежние ключи в юнит (daemon-reload),
+                                                       # запаса в классе операции на большее нет
+JOIN_S: Final = timeouts.LOCAL_SCRIPT * 3 / 4
+RESTART_S: Final = timeouts.LOCAL_SCRIPT * 3 / 4       # перезапуск юнита обвязки — до 90 с, меньше класса операции;
+                                                       # дольше юнит агент ждёт сам, опросом его состояния
 LOCK_WAIT_S: Final = 45.0                              # конфиг линка и сопряжение ждут замок обвязки столько: скрипту
                                                        # остаётся не меньше 70 с бюджета; не дождались — `busy`
 JOIN_LOCK_WAIT_S: Final = 300.0                        # задание ждёт замок, как прежде ждал сам скрипт
@@ -197,7 +205,7 @@ class GwLink:
             self._set_phase("none")
 
     def _end(self, args: list[str], env: Mapping[str, str], restore: UplinkKeys | None) -> Ran[GwUplinkEndHow]:
-        got = S.outcome(self._run(args, env, UPLINK_S), "uplink", _END_HOWS, where=GW_SCRIPT)
+        got = S.outcome(self._run(args, env, UPLINK_END_S), "uplink", _END_HOWS, where=GW_SCRIPT)
         if restore is None:
             return got
         try:

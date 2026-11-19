@@ -6,16 +6,18 @@
   блоком копии с сервера;
 - `issued_at` — метка выпуска применённого (момент);
 - `uplink_txn` (секрет) — журнал транзакции аплинка: интерфейс, прежние ключи признания, отметка «откат отложен»;
-  пишется до первого изменения на хосте и стирается, только когда откат исполнен или отказал по существу;
-- `link_prev` (секрет) — прежний конфиг линка на время транзакции env + link;
+  пишется до первого изменения на хосте и стирается, только когда откат исполнен или отказал по существу; запись и
+  уборка журнала, не прошедшие в базу, — `WriteFailed` (вызывающий решает, что делать с хостом);
 - `uplink_pin` — адрес аплинка, приколотый записью у авторитетного сервера: адрес, срок по часам стены, длина
   срока (перезапуск агента в окно TTL прикол не теряет).
 
-Все ключи — счётчики установки: в реплику и в резервную копию не едут.
+Все ключи — счётчики установки: в реплику и в резервную копию не едут. Прежний конфиг линка на время транзакции
+env + link в базу не пишется: после перезапуска агента его никто не читает, откат берёт его из памяти.
 """
 from __future__ import annotations
 
 import json
+import sqlite3
 from dataclasses import dataclass
 from typing import ContextManager, Final, Mapping
 
@@ -34,8 +36,11 @@ MONTH: Final = "month"
 MONTH_GOT: Final = "month_got"
 ISSUED_AT: Final = "issued_at"
 UPLINK_TXN: Final = "uplink_txn"
-LINK_PREV: Final = "link_prev"
 UPLINK_PIN: Final = "uplink_pin"
+
+
+class WriteFailed(Exception):
+    """Запись журнала транзакции аплинка не прошла в базу (места на карте нет, база занята дольше срока ожидания)."""
 
 
 @dataclass(frozen=True)
@@ -145,19 +150,19 @@ class Store:
                        at=str(src.get("at") or ""), pending=src.get("pending") is True)
 
     def journal_put(self, j: Journal) -> None:
-        self._state.put(UPLINK_TXN, json.dumps({"iface": j.iface, "pub": j.pub, "prev_pub": j.prev_pub, "at": j.at,
-                                                "pending": j.pending}, sort_keys=True))
+        """Записать журнал; не прошло в базу — `WriteFailed`."""
+        try:
+            self._state.put(UPLINK_TXN, json.dumps({"iface": j.iface, "pub": j.pub, "prev_pub": j.prev_pub,
+                                                    "at": j.at, "pending": j.pending}, sort_keys=True))
+        except sqlite3.Error as e:
+            raise WriteFailed(str(e)) from e
 
     def journal_drop(self) -> None:
-        self._state.delete(UPLINK_TXN)
-
-    # ── прежний конфиг линка ────────────────────────────────────────────────
-    def link_prev_put(self, text: str) -> None:
-        self._state.put(LINK_PREV, text)
-
-    def link_prev_drop(self) -> None:
-        if self._state.has(LINK_PREV):
-            self._state.delete(LINK_PREV)
+        """Убрать журнал; не прошло в базу — `WriteFailed`."""
+        try:
+            self._state.delete(UPLINK_TXN)
+        except sqlite3.Error as e:
+            raise WriteFailed(str(e)) from e
 
     # ── прикол адреса аплинка ───────────────────────────────────────────────
     def pins(self) -> dict[str, Pin]:
@@ -181,5 +186,5 @@ class Store:
                                                 for k, p in sorted(pins.items())}, sort_keys=True), skip_same=True)
 
 
-__all__ = ["ISSUED_AT", "Journal", "LINK_PREV", "MODULE", "MONTH", "MONTH_GOT", "OWNER", "Pin", "SEEN", "Seen",
-           "Store", "UPLINK_PIN", "UPLINK_TXN", "table_of"]
+__all__ = ["ISSUED_AT", "Journal", "MODULE", "MONTH", "MONTH_GOT", "OWNER", "Pin", "SEEN", "Seen", "Store",
+           "UPLINK_PIN", "UPLINK_TXN", "WriteFailed", "table_of"]

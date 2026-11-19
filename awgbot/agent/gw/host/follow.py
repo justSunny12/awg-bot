@@ -12,6 +12,11 @@
 теряет. `Endpoint` — адрес, а не имя: переезжать некуда, строка журнала один раз за запуск.
 
 Резолв имени и чтение записи у авторитетного сервера — шов сети `Names` (аргумент сборки).
+
+Повод резерва закрывается окончательным `skip{no_uplink}` (повторять его незачем), поэтому по записи «не узнать»
+не становится «аплинка нет»: служба хоста не ответила (интерфейс аплинка, его конфиг или пиры не прочитаны) —
+`skip` без кода, повод остаётся и придёт снова. `no_uplink` — только когда аплинка нет: интерфейса (или его конфига,
+или строки `Endpoint`) нет либо пиров у него в ядре нет.
 """
 from __future__ import annotations
 
@@ -26,6 +31,7 @@ from awgbot.agent.gw.host.store import Pin, Store
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.common import nets, srvaddr
+from awgbot.core.iface.model import PeerState
 from awgbot.proto.types import Addr4
 
 log = logging.getLogger("awgbot.gateway")
@@ -76,8 +82,7 @@ class Follower:
             peers = self._host.show(iface)
         except HostRefused:
             return "", ""
-        live = next((srvaddr.split(p.endpoint)[0] for p in peers if p.endpoint), "")
-        return live, (str(peers[0].pub) if peers else "")
+        return _of(peers)
 
     def _ip_endpoint(self, iface: str, host: str) -> Followed:
         if iface not in self._ip_told:
@@ -129,11 +134,20 @@ class Follower:
     def _by_record(self, name: str, expect: Addr4 | None) -> Followed:
         """Endpoint аплинка — по записи `name` у авторитетного сервера, если она даёт `expect` (адрес второго
         сервера при переезде, основы при возврате), а не по кэшу резолвера. Условия: Endpoint в конфиге — имя и
-        совпадает с `name`."""
-        iface = self._prober.uplink_if()
+        совпадает с `name`. Не узнать — `skip` без кода (см. шапку)."""
+        try:
+            iface = self._prober.uplink_if_strict()
+        except HostRefused as e:
+            log.info("аплинк: интерфейс не прочитан — перерезолв по записи отложен: %s", e)
+            return Followed("skip")
         if not iface:
             return Followed("skip", "no_uplink")
-        host, port = self._conf()
+        try:
+            conf = self._host.gw_link_get("uplink")
+        except HostRefused as e:
+            log.info("аплинк %s: конфиг не прочитан — перерезолв по записи отложен: %s", iface, e)
+            return Followed("skip")
+        host, port = reads.conf_endpoint(conf)
         if not host or not port:
             return Followed("skip", "no_uplink")
         if nets.is_ip(host):
@@ -150,12 +164,16 @@ class Follower:
         addrs, ttl = got
         if ip not in addrs:
             return Followed("skip", "not_expected")
-        live, pub = self._peer(iface)
+        try:
+            live, pub = _of(self._host.show(iface))
+        except HostRefused as e:
+            log.info("аплинк %s: пиры не прочитаны — перерезолв по записи отложен: %s", iface, e)
+            return Followed("skip")
         if live == ip:
             self._pin(iface, ip, ttl)
             return Followed("same")
         if not pub:
-            return Followed("skip", "no_uplink")
+            return Followed("skip", "no_uplink")              # пиров в ядре нет
         if not self._set(iface, pub, ip, port):
             return Followed("skip", "set_failed")
         self._pin(iface, ip, ttl)
@@ -193,6 +211,12 @@ class Follower:
         log.info("аплинк %s: кэш резолвера даёт %s, а запись у авторитетного сервера — %s; адрес не меняю до "
                  "истечения TTL", iface, ip, pin.ip)
         return True
+
+
+def _of(peers: tuple[PeerState, ...]) -> tuple[str, str]:
+    """(хост второй стороны первого пира, у которого он есть, ключ первого пира); пиров нет — пусто."""
+    live = next((srvaddr.split(p.endpoint)[0] for p in peers if p.endpoint), "")
+    return live, (str(peers[0].pub) if peers else "")
 
 
 __all__ = ["Follower", "Names", "PIN_MIN_S", "RESOLVE_S"]

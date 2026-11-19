@@ -64,13 +64,14 @@ def test_the_gateway_also_serves_the_awg_service_contract_with_its_three_operati
 def test_terms_and_reason_codes_are_the_contract_ones():
     m = host_model
     assert (m.REASSERT_GAP_S, m.LINK_PROBE_S, m.UNIT_WAIT_S, m.UPLINK_PROBE_S, m.UPLINK_STALE_S,
-            m.INSTALL_WAIT_S) == (600, 90, 300, 60, 180, 900)
+            m.INSTALL_WAIT_S, m.REASSERT_WAIT_S) == (600, 90, 300, 60, 180, 900, 600)
     assert (m.APPLYING, m.ACTIVATING, m.NOT_INSTALLED, m.NO_PEER) == ("applying", "activating", "not_installed",
                                                                       "no_peer")
     assert set(get_args(m.ReassertState)) == {"done", "throttled", "timeout", "failed"}
     assert set(get_args(m.UplinkState)) == {"applied", "refused", "reverted", "revert_failed", "revert_pending"}
     assert set(get_args(m.ApplyWhy)) == {"", "still_applying", "unit_write", "link_write", "link_refused",
-                                         "no_handshake", "reassert", "busy"}
+                                         "no_handshake", "reassert", "busy", "unknown"}
+    assert set(get_args(m.ApplyBack)) == {"", "unit_restore"}
     assert set(get_args(m.FollowState)) == {"fresh", "same", "set", "skip"}
     assert set(get_args(m.SkipWhy)) == {"", "no_uplink", "ip", "name", "unresolved", "pinned", "not_expected",
                                         "set_failed"}
@@ -80,7 +81,17 @@ def test_terms_and_reason_codes_are_the_contract_ones():
 def test_the_handshake_age_setting_is_one_rule_with_its_limits():
     s = host_model.HANDSHAKE_MAX_AGE
     assert s.key == "app.gateway.handshake_max_age" and s.default == 300
-    assert host_model.SETTINGS == (s,)
+    assert host_model.SETTINGS == (s, host_model.UPLINK_INTERFACE)
+
+
+def test_the_explicit_uplink_setting_is_empty_by_default_and_lies_with_the_gateway_settings():
+    """Явный аплинк из настроек прежнего выпуска (`gateway.uplink_interface`): без него шлюз с несколькими
+    интерфейсами AWG и без имени аплинка в итоге прогона остаётся «без аплинка»."""
+    from awgbot.common import conflayout
+    s = host_model.UPLINK_INTERFACE
+    assert (s.key, s.default, s.file) == ("app.gateway.uplink_interface", "", "agent/gateways.yaml")
+    assert s.limits.kind == "str" and s.limits.max == 15 and not s.keep and not s.secret
+    assert conflayout.locate(s.key)[0] == s.file, "ключ лежит не в файле, который называет объявление"
 
 
 def test_the_state_record_names_the_secret_keys_and_nothing_goes_to_backup_or_replica():

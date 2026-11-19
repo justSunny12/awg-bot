@@ -14,14 +14,19 @@
   адреса записи A и TTL у авторитетного сервера зоны (`None` — не прочиталась); у сборки умолчания нет, в роли —
   `common.dnsauth.Names()` (системный резолвер и поход к авторитетному серверу, сеть — швом `dnsauth.Net`);
 - `monotonic` — монотонные часы сроков ожидания внутри операций (проба рукопожатия линка `LINK_PROBE_S` и
-  аплинка `UPLINK_PROBE_S`, юнит обвязки в `activating` — до 120 с перед транзакцией env + link и до
-  `UNIT_WAIT_S` после перевыставления) и окна перевыставления `REASSERT_GAP_S`; тестам — `FakeClock.monotonic`;
-- `sleep` — пауза между опросами в этих ожиданиях (рукопожатие — раз в 3 с, юнит — раз в 5 с, повтор итога
-  транзакции аплинка — 2 с, до трёх раз); тестам — своя, двигающая подставные часы;
+  аплинка `UPLINK_PROBE_S`, юнит обвязки в `activating` — до 120 с перед транзакцией env + link, до
+  `REASSERT_WAIT_S` от начала его перезапуска в транзакции и в её откате и ещё до `UNIT_WAIT_S` в транзакции,
+  повтор строк юнита в откате при занятой обвязке — до 120 с) и окна перевыставления `REASSERT_GAP_S`; тестам —
+  `FakeClock.monotonic`;
+- `sleep` — пауза между опросами в этих ожиданиях (рукопожатие — раз в 3 с, юнит и повтор строк юнита в откате —
+  раз в 5 с, повтор итога транзакции аплинка — 2 с, до трёх раз); тестам — своя, двигающая подставные часы;
 - `hostname` — имя машины в токене пометки (`claim`).
 
 Время моментов (метки, факты такта, прикол адреса аплинка по часам стены, возраст рукопожатий) — часы ядра
-`base.clock`. Настройка — `model.HANDSHAKE_MAX_AGE` (порог «линк жив» в фактах линка).
+`base.clock`; месяц счёта линка — календарный в поясе показа `base.conf.tz()`. Настройки — `model.HANDSHAKE_MAX_AGE`
+(порог «линк жив» в фактах линка) и `model.UPLINK_INTERFACE` (интерфейс аплинка, заданный явно; обе читаются на
+каждом обращении); проверка владельца ключа `app.gateway.uplink_interface` (`Built.setting_checks`) — форма имени
+интерфейса (`probe.reads.uplink_named`: пусто или `IfName`, иначе `invalid{why: uplink_interface}`).
 
 Модуль объявляет ядру такт `gw.host.follow` — перерезолв аплинка: `Every(60)`, сдвиг до 24 с, сетевой
 (`network=True`), действует над хостом (`acts="host"`); первый запуск — через период со сдвигом (у такта нет
@@ -31,7 +36,8 @@
 
 Состояние процесса (не переживает перезапуск): замок применения, момент последнего перевыставления (до первого —
 окно открыто), последний прочитанный автозапуск юнита обвязки, «уже сказано» о `Endpoint`-адресе аплинка и о
-кэше резолвера против прикола.
+кэше резолвера против прикола, прежний конфиг линка на время транзакции env + link, журнал зафиксированной
+транзакции аплинка, который не убрался из базы.
 """
 from __future__ import annotations
 
@@ -45,9 +51,10 @@ from awgbot.agent.gw.host.facts import Facts
 from awgbot.agent.gw.host.follow import Follower, Names
 from awgbot.agent.gw.host.issued import Issued
 from awgbot.agent.gw.host.lock import Reasserter
+from awgbot.agent.gw.host.model import UPLINK_INTERFACE
 from awgbot.agent.gw.host.month import Month
 from awgbot.agent.gw.host.ops import GwHost
-from awgbot.agent.gw.host.probe import Prober
+from awgbot.agent.gw.host.probe import Prober, reads
 from awgbot.agent.gw.host.serves import Service
 from awgbot.agent.gw.host.store import Store
 from awgbot.agent.gw.host.txn.envlink import EnvLink
@@ -68,13 +75,12 @@ def build(base: Base, *, host: Host, net: Names, monotonic: Callable[[], float] 
           sleep: Callable[[float], None] = time.sleep,
           hostname: Callable[[], str] = socket.gethostname) -> tuple[Built[Api], Built[peers_api.Service]]:
     store = Store(base.kernel, strict=base.strict, clock=base.clock)
-    month = Month(store=store, clock=base.clock)
+    month = Month(store=store, clock=base.clock, conf=base.conf)
     facts = Facts(store=store, month=month, clock=base.clock)
     rs = Reasserter(host=host, monotonic=monotonic, sleep=sleep)
     prober = Prober(host=host, store=store, month=month, conf=base.conf, clock=base.clock, reasserter=rs,
                     monotonic=monotonic)
-    envlink = EnvLink(host=host, store=store, reasserter=rs, prober=prober, clock=base.clock, monotonic=monotonic,
-                      sleep=sleep)
+    envlink = EnvLink(host=host, reasserter=rs, prober=prober, clock=base.clock, monotonic=monotonic, sleep=sleep)
     follower = Follower(host=host, store=store, names=net, clock=base.clock, prober=prober)
     ops = GwHost(host=host, clock=base.clock, facts=facts, prober=prober, reasserter=rs, envlink=envlink,
                  uplink=UplinkTxn(host=host, store=store, reasserter=rs, prober=prober, clock=base.clock,
@@ -87,7 +93,8 @@ def build(base: Base, *, host: Host, net: Names, monotonic: Callable[[], float] 
         follower.tick()
 
     own = Built[Api](NAME, Api, ops, jobs=(Job(FOLLOW_JOB, Every(FOLLOW_EVERY_S), follow, network=True,
-                                               jitter=FOLLOW_JITTER_S, acts="host"),))
+                                               jitter=FOLLOW_JITTER_S, acts="host"),),
+                     setting_checks={UPLINK_INTERFACE.key: reads.uplink_named})
     service = Built[peers_api.Service](PEERS, peers_api.Service,
                                        Service(host=host, facts=facts, prober=prober, clock=base.clock))
     return own, service

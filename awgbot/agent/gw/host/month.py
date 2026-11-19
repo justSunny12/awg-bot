@@ -5,13 +5,18 @@
 начинает итог заново; записанный месяц новее «сейчас» (пояс сменился на западный в первые часы месяца) — итог
 тот же, не обнуляется. После переустановки счёт того же месяца продолжается цифрами блока копии с сервера —
 один раз на месяц: `rx`/`tx` складываются, прошлый замер — свой (счётчики нового интерфейса).
+
+Месяц счёта — календарный в поясе показа установки (`Conf.tz()`), как у счёта трафика пользователей: на шлюзе
+восточнее пояса хранения первые часы месяца иначе ушли бы в счёт прошлого. Пояс не разобрать — пояс хранения.
 """
 from __future__ import annotations
 
 from typing import Final, Mapping
 
 from awgbot.agent.gw.host.store import Store
-from awgbot.agent.kernel.clock import Clock
+from awgbot.agent.kernel.clock import STORE_TZ, Clock
+from awgbot.agent.kernel.conf import Conf
+from awgbot.common.clock import show_zone
 
 
 def _int(v: object) -> int:
@@ -47,13 +52,14 @@ def merge(acc: Mapping[str, object], month: str, rx: int, tx: int) -> dict[str, 
 
 
 class Month:
-    def __init__(self, *, store: Store, clock: Clock) -> None:
+    def __init__(self, *, store: Store, clock: Clock, conf: Conf) -> None:
         self._store: Final = store
         self._clock: Final = clock
+        self._conf: Final = conf
 
     def now(self) -> str:
-        """Месяц счёта «сейчас» — по часам ядра в поясе хранения."""
-        return self._clock.now().strftime("%Y-%m")
+        """Месяц счёта «сейчас» — по часам ядра в поясе показа (читается на каждом вызове)."""
+        return self._clock.now().astimezone(show_zone(self._conf.tz(), STORE_TZ)).strftime("%Y-%m")
 
     def current(self) -> tuple[str, int, int]:
         """Счёт месяца «сейчас» без замера: записанный того же месяца или нули."""

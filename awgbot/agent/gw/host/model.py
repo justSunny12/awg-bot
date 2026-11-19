@@ -14,7 +14,7 @@ from typing import Annotated, Final, Literal
 from awgbot.agent.firewall.model import NetAny
 from awgbot.agent.gw.mon.model import Check, Token
 from awgbot.agent.settings.model import Limits, Setting
-from awgbot.agent.wire.gwchan.doc import EnvKey
+from awgbot.agent.wire.gwchan.doc import EnvKey, Print
 from awgbot.proto.types import Addr4, Bytes, IfAddr4, IfName, Max, Moment, Net4, Port, Seconds, SysText, WgKey
 
 Handshake = Literal["fresh", "stale", "never", "absent", "unknown"]   # absent — интерфейса нет; unknown — хост не ответил
@@ -100,8 +100,14 @@ class Plumbing:
       `fe80::/10`, `fc00::/7`); `()` — IPv6 на интерфейсе нет; `None` — не узнать, а также маршрута по умолчанию нет
       (сегмента нет — набор `lan6` не трогают);
     - `contract` — штамп договора линка из шапки стоящего конфига линка (`""` — конфига нет или он без штампа;
-      `None` — конфиг не прочитан).
-    До первого такта все пять — «не узнать»."""
+      `None` — конфиг не прочитан);
+    - `link_print` — отпечаток раздела `link` стоящего конфига линка тем же правилом, что у снимка
+      (`wire.gwchan.prints.link_print`: канонический текст без штампа и комментариев); `""` — конфига нет или он не
+      разбирается; `None` — конфиг не прочитан;
+    - `link_host` — хост `Endpoint` стоящего конфига линка (адрес или имя, без порта и ключей); `""` — конфига или
+      строки `Endpoint` нет; `None` — конфиг не прочитан.
+    Штамп, отпечаток и хост — из одного чтения конфига линка за обход; сам конфиг (с ключами) из обхода никуда не
+    уходит. До первого такта все семь — «не узнать»."""
     unit: UnitState
     enabled: bool | None
     mark: Mark
@@ -114,6 +120,8 @@ class Plumbing:
     lan_nets: tuple[Net4, ...] | None = None
     lan_nets6: tuple[NetAny, ...] | None = None
     contract: Annotated[str, Max(32)] | None = None
+    link_print: Print | None = None
+    link_host: Annotated[str, Max(253)] | None = None
 
 
 @dataclass(frozen=True)
@@ -202,20 +210,30 @@ class Reasserted:
 ApplyHow = Literal["unchanged", "syncconf", "restarted"]
 # внутренние коды применения; на провод (`cfg_ack.failed`) — кодами `wire.gwchan.reasons.CfgWhy`
 # `busy` — обвязка у службы хоста занята уже после записи строк юнита: строки возвращены, с `retry`
+# `unknown` — исход постановки конфига линка неизвестен (только `link_switch`), с `retry`
 ApplyWhy = Literal["", "still_applying", "unit_write", "link_write", "link_refused", "no_handshake", "reassert",
-                   "busy"]
+                   "busy", "unknown"]
+# шаг отката, который не удался: `unit_restore` — строки юнита не возвращены (обвязка у службы хоста занята до
+# срока повтора или служба хоста отказала), а прежний конфиг линка и перевыставление всё равно шли
+ApplyBack = Literal["", "unit_restore"]
 
 
 @dataclass(frozen=True)
 class Applied:
     """Итог транзакции env + link (и постановки конфига линка). `retry` — юнит ещё применяет (`still_applying`):
     доработает сам, сервер пришлёт документ снова; либо обвязка у службы хоста оказалась занята уже после записи
-    строк юнита (`busy`): строки возвращены, сервер пришлёт документ снова; `failed` — откат исполнен."""
+    строк юнита (`busy`): строки возвращены, сервер пришлёт документ снова; либо исход постановки конфига линка
+    неизвестен (`unknown`, только `link_switch`: срок вызова вышел, вызов оборвался, служба хоста не ответила по
+    существу или скрипт снят по сроку — конфиг мог встать): вызывающий сверяет живой конфиг или повторяет;
+    `failed` — не встало, прежнее на месте (скрипт отказал и вернул прежний либо служба хоста отвергла конфиг до
+    прогона), в транзакции env + link — откат исполнен. `back` — шаг отката, который не удался (`""` — откат
+    целиком или его не было)."""
     state: Literal["ok", "retry", "failed"]
     changed: tuple[EnvKey | Literal["link"], ...]
     how: ApplyHow | None
     why: ApplyWhy = ""
     detail: SysText = ""
+    back: ApplyBack = ""
 
 
 UplinkState = Literal["applied", "refused", "reverted", "revert_failed", "revert_pending"]
@@ -263,7 +281,9 @@ NO_PEER: Final = "no_peer"                       # пира линка в ядр
 # ── сроки ────────────────────────────────────────────────────────────────────
 REASSERT_GAP_S: Final = 600                      # перевыставление поводом такта — не чаще
 LINK_PROBE_S: Final = 90                         # проба рукопожатия после перезапуска линка
-UNIT_WAIT_S: Final = 300                         # долго идущий юнит обвязки — ждём
+REASSERT_WAIT_S: Final = 600                     # перезапуск юнита обвязки в транзакции env + link и в её откате
+                                                 # ждём столько (на свежем VPN-транзите юнит ставит пакеты — минуты)
+UNIT_WAIT_S: Final = 300                         # юнит обвязки и после этого ещё запускается — ждём столько сверх
 UPLINK_PROBE_S: Final = 60                       # проба аплинка в транзакции
 UPLINK_STALE_S: Final = 180                      # рукопожатие аплинка старше — имя Endpoint разрешается заново
 INSTALL_WAIT_S: Final = 900                      # полная обвязка после сопряжения (задание `gwjoin`)
@@ -271,11 +291,15 @@ INSTALL_WAIT_S: Final = 900                      # полная обвязка �
 # ── настройки ────────────────────────────────────────────────────────────────
 HANDSHAKE_MAX_AGE: Final = Setting("app.gateway.handshake_max_age", 300, Limits("int", 60, 86400, unit="s"),
                                    "agent/gateways.yaml", screen=True, keep=True)
-SETTINGS: Final = (HANDSHAKE_MAX_AGE,)
+# интерфейс аплинка, заданный явно (пусто — определяется сам: тот, что назвал скрипт обвязки, иначе по хосту
+# `Endpoint` линка, иначе единственный не-линк); задан — сильнее всех правил определения. Проверка владельца —
+# форма имени интерфейса (`IfName`), иначе `invalid{why: uplink_interface}`
+UPLINK_INTERFACE: Final = Setting("app.gateway.uplink_interface", "", Limits("str", max=15), "agent/gateways.yaml")
+SETTINGS: Final = (HANDSHAKE_MAX_AGE, UPLINK_INTERFACE)
 
-__all__ = ["ACTIVATING", "APPLYING", "Applied", "ApplyHow", "ApplyWhy", "Env", "FollowState", "Followed",
-           "HANDSHAKE_MAX_AGE", "Handshake", "Healed", "INSTALL_WAIT_S", "LINK_PROBE_S", "Link", "LinkPeer", "Mark",
-           "NOT_INSTALLED", "NO_PEER", "NamedSet", "Plumbing", "Probe", "REASSERT_GAP_S", "ReassertState",
-           "ReassertWhy", "Reasserted", "Recovered", "SETTINGS", "SkipWhy", "SshPort", "Stale", "Table", "UNIT_WAIT_S",
-           "UPLINK_PROBE_S", "UPLINK_STALE_S", "UnitState", "Uplink", "UplinkHandshake", "UplinkPeer", "UplinkPut",
-           "UplinkState"]
+__all__ = ["ACTIVATING", "APPLYING", "Applied", "ApplyBack", "ApplyHow", "ApplyWhy", "Env", "FollowState",
+           "Followed", "HANDSHAKE_MAX_AGE", "Handshake", "Healed", "INSTALL_WAIT_S", "LINK_PROBE_S", "Link", "LinkPeer",
+           "Mark", "NOT_INSTALLED", "NO_PEER", "NamedSet", "Plumbing", "Probe", "REASSERT_GAP_S", "REASSERT_WAIT_S",
+           "ReassertState", "ReassertWhy", "Reasserted", "Recovered", "SETTINGS", "SkipWhy", "SshPort", "Stale",
+           "Table", "UNIT_WAIT_S", "UPLINK_INTERFACE", "UPLINK_PROBE_S", "UPLINK_STALE_S", "UnitState", "Uplink",
+           "UplinkHandshake", "UplinkPeer", "UplinkPut", "UplinkState"]

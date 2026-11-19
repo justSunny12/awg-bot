@@ -1,9 +1,15 @@
 """switch.py — постановка конфига линка как есть, линк сопряжения с карантином, полная обвязка после сопряжения.
 
-Конфиг линка смены ключей (переход, возврат прежних) ставится как пришёл, под замком применения без ожидания: юнит
+Конфиг линка смены ключей (переход, возврат прежних) ставится как пришёл, под замком применения с ожиданием: юнит
 обвязки и транзакции документа идут тем же скриптом, и посреди применения линк оказался бы на смеси двух
-конфигов — занято, `busy{applying}`, смена ключей повторит шаг. Шлюз в сопряжении (юнита обвязки ещё нет): подсеть
-пользователей и соседи для проверки скрипта — из самого конфига (`envmap.join_env`).
+конфигов — постановка ждёт конца идущего применения этого процесса; обвязку у службы хоста держит чужой прогон —
+`busy{applying}`, смена ключей повторит шаг. Шлюз в сопряжении (юнита обвязки ещё нет): подсеть пользователей и
+соседи для проверки скрипта — из самого конфига (`envmap.join_env`).
+
+Исход постановки, которого агенту не узнать (срок вызова вышел, вызов оборвался, служба хоста не ответила по
+существу, скрипт снят по сроку), — `retry{unknown}`, а не отказ: служба хоста — отдельный процесс, и конфиг мог
+встать; «отказал и вернул прежний» (`failed`) — только когда это известно: скрипт отказал или служба хоста
+отвергла конфиг до прогона.
 """
 from __future__ import annotations
 
@@ -17,12 +23,22 @@ from awgbot.agent.gw.host.model import APPLYING, INSTALL_WAIT_S, Applied
 from awgbot.agent.gw.host.probe import Prober
 from awgbot.agent.gw.host.txn import envmap
 from awgbot.agent.gw.host.txn.envlink import EnvLink, ran_text, stamped, why_of
-from awgbot.agent.kernel.host import HostRefused, later
+from awgbot.agent.kernel.host import HostRefusal, HostRefused, later
 from awgbot.agent.wire.gwchan import wgconf
 from awgbot.agent.wire.gwchan.doc import EnvPut, LinkConf
 from awgbot.proto.types import Port, sys_text
 
 log = logging.getLogger("awgbot.gateway")
+
+# отказы службы хоста, при которых скрипт не запускался: конфиг не встал, прежний на месте
+_NOT_RUN: Final = frozenset({"invalid", "denied", "limit", "stale"})
+
+
+def _known(r: HostRefusal) -> bool:
+    """Исход постановки известен — конфиг не встал: служба хоста отвергла его до прогона скрипта (форма, белый
+    список, права, предел) или каталога скриптов нет. Прочее (срок, обрыв, внутренний отказ, `failed`) — исход
+    неизвестен."""
+    return r.code in _NOT_RUN or (r.code == "unavailable" and r.why == "scripts")
 
 
 class Switch:
@@ -46,9 +62,15 @@ class Switch:
                 raise lk.busy(APPLYING) from None
             if later(e.refusal):
                 raise
-            return Applied("failed", (), None, "link_refused", why_of(e.refusal))
+            if _known(e.refusal):
+                return Applied("failed", (), None, "link_refused", why_of(e.refusal))
+            log.warning("gateway: исход постановки конфига линка неизвестен: %s", e)
+            return Applied("retry", (), None, "unknown", why_of(e.refusal))
         finally:
             self._rs.lock.release()
+        if ran.end == "timeout":
+            log.warning("gateway: скрипт снят по сроку посреди постановки конфига линка: %s", ran.text[-200:])
+            return Applied("retry", (), None, "unknown", ran_text(ran))
         if ran.end != "ok" or ran.how is None:
             log.warning("gateway: конфиг линка не встал: %s %s", ran.why, ran.text[-200:])
             return Applied("failed", (), None, "link_refused", ran_text(ran))

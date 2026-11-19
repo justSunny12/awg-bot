@@ -173,6 +173,7 @@ class Scene:
         self.online = True
         self.switches: list[tuple[str, bool]] = []     # (текст конфига, joining) каждого `link_switch`
         self.outcomes: list[Any] = []              # исходы следующих `link_switch`: "ok" | "busy" | "failed" | исключение
+                                                   # | готовый `Applied` (как есть, конфиг не ставится)
         self.on_switch: Callable[[str], None] | None = None
         self.issued: list[str] = []
         self.join_conf: str | None = None          # что откроет `JoinSide.open`
@@ -224,6 +225,8 @@ class Scene:
         outcome = self.outcomes.pop(0) if self.outcomes else "ok"
         if isinstance(outcome, BaseException):
             raise outcome
+        if isinstance(outcome, Applied):
+            return outcome
         if outcome == "busy":
             raise ApiError("busy", {"why": "applying"})
         if outcome == "failed":

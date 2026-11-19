@@ -4,8 +4,11 @@
 FORWARD одним ответом, маршрут по умолчанию и подсети его интерфейса, линк, аплинк, шапка конфига линка) и ничего
 не сохраняет: факты такта запоминает `observed` по просьбе монитора. Таблицу обход отдаёт в `Probe` дальше
 (SSH-доступ, VPN-транзит) — второго чтения нет; так же — несекретные факты `Plumbing` (интерфейс локальной сети и
-причина неприменённого раздела, подсети интерфейса маршрута по умолчанию, штамп договора линка): у соседей своих
-чтений этих операций службы хоста нет.
+причина неприменённого раздела, подсети интерфейса маршрута по умолчанию, штамп договора, отпечаток раздела `link` и
+хост `Endpoint` стоящего конфига линка): у соседей своих чтений этих операций службы хоста нет.
+
+Интерфейс аплинка, заданный настройкой `app.gateway.uplink_interface`, сильнее всех правил определения (итог
+прогона скрипта, хост второй стороны линка, единственный не-линк).
 
 Автозапуск юнита помнится процессом: служба хоста не ответила — прежний ответ (отказ в память не кладётся),
 без прежнего — «не узнать».
@@ -17,7 +20,7 @@ from typing import Callable, Final, Literal
 
 from awgbot.agent.gw.host._host import Host
 from awgbot.agent.gw.host.lock import Reasserter
-from awgbot.agent.gw.host.model import HANDSHAKE_MAX_AGE, Healed, Probe, ReassertWhy, Stale
+from awgbot.agent.gw.host.model import HANDSHAKE_MAX_AGE, UPLINK_INTERFACE, Healed, Probe, ReassertWhy, Stale
 from awgbot.agent.gw.host.month import Month
 from awgbot.agent.gw.host.probe import checks, marks, reads
 from awgbot.agent.gw.host.store import Store
@@ -66,9 +69,21 @@ class Prober:
     def link_if(self) -> str:
         return reads.link_if(reads.env(self._host))
 
+    def uplink_named(self) -> str:
+        """Интерфейс аплинка, заданный настройкой; не задан — пусто (читается на каждом обращении)."""
+        return reads.forced(self._conf.get(UPLINK_INTERFACE))
+
     def uplink_if(self) -> str:
+        """Интерфейс аплинка; не нашли или не узнать — пусто."""
+        named = self.uplink_named()
+        if named:
+            return named
         env = reads.env(self._host)
         return reads.uplink_if(self._host, reads.state(self._host), reads.link_if(env))
+
+    def uplink_if_strict(self) -> str:
+        """Интерфейс аплинка; аплинка нет — пусто, не узнать — отказ службы хоста (`reads.uplink_if_strict`)."""
+        return reads.uplink_if_strict(self._host, self.uplink_named())
 
     # ── обход ───────────────────────────────────────────────────────────────
     def probe(self) -> Probe:
@@ -81,7 +96,7 @@ class Prober:
         tab, unread = reads.table(host)
         route = self._route()
         link = reads.link(host, link_if, self._clock, self.max_age(), self._month.current())
-        up = reads.uplink(host, reads.uplink_if(host, st, link_if), self._clock)
+        up = reads.uplink(host, reads.uplink_if(host, st, link_if, self.uplink_named()), self._clock)
         fwd = self._forward()                       # одно чтение: пересылка ядра и чужая цепочка FORWARD
         out: list[Check] = [checks.ip_forward(fwd)]
         g = checks.guard(tab, unread)
@@ -105,7 +120,7 @@ class Prober:
         stale = Stale(tg_missing=() if unread else marks.tg_missing(tab), client_masq=client_stale,
                       router_masq=router_stale)
         plumbing = reads.plumbing(st, reads.unit_state(unit), self._enabled, lan=reads.lan_nets(host, route),
-                                  contract=reads.contract(host))
+                                  link=reads.link_facts(host))
         return Probe(link=link, uplink=up, table=tab, plumbing=plumbing, checks=tuple(out), stale=stale)
 
     # ── самолечение ─────────────────────────────────────────────────────────
@@ -130,9 +145,12 @@ class Prober:
 
     def _policy(self) -> tuple[Literal["rule", "route"], ...]:
         """Недостающие части политики «Telegram → аплинк» — по факту такта (без такта — живым чтением): обе на
-        месте — ничего не пишется; не узнать — не лечим (отказ чтения — не «пропала»)."""
+        месте — ничего не пишется; не узнать — не лечим (отказ чтения — не «пропала»). Такт был и аплинка не нашёл —
+        лечить нечего, к службе хоста не ходим."""
         seen = self._store.seen()
-        if seen is not None and seen.uplink.iface:
+        if seen is not None:
+            if not seen.uplink.iface:
+                return ()
             iface = str(seen.uplink.iface)
             rule, route = seen.uplink.rule, seen.uplink.route
         else:

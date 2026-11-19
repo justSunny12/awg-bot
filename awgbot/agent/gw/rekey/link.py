@@ -46,7 +46,8 @@ def reply(ctx: Ctx, rid: str, state: Literal["asked", "ready", "declined"], why:
 
 
 def put(ctx: Ctx, conf_text: str, joining: bool) -> tuple[Put, Applied | None, str]:
-    """Поставить конфиг линка: (`ok` | `wait` — повторить позже | `failed`, итог, текст системы)."""
+    """Поставить конфиг линка: (`ok` | `wait` — повторить позже: обвязка занята или исход постановки неизвестен
+    (`retry{unknown}`) | `failed` — не встал, прежний на месте; итог, текст системы)."""
     try:
         applied = ctx.host.link_switch(LinkConf(conf=conf_text), joining=joining)
     except ApiError as e:
@@ -57,6 +58,10 @@ def put(ctx: Ctx, conf_text: str, joining: bool) -> tuple[Put, Applied | None, s
         if later(e.refusal):
             return "wait", None, ""
         return "failed", None, sys_text(e.refusal.detail or e.refusal.why or e.refusal.code)
+    if applied.state == "retry":
+        # исход постановки неизвестен (конфиг мог встать): запись перехода не стираем, шаг повторит такт
+        log.warning("смена ключей линка: исход постановки неизвестен: %s", applied.detail)
+        return "wait", applied, applied.detail
     if applied.state != "ok":
         return "failed", applied, applied.detail
     return "ok", applied, ""

@@ -84,8 +84,10 @@ class GwHost:
     def link_peer(self) -> LinkPeer | None:
         try:
             peers = self._host.show(self._prober.link_if())
-        except HostRefused:
-            return None
+        except HostRefused as e:
+            if e.refusal.code == "failed":
+                return None                                # интерфейса линка в ядре нет
+            raise                                          # не узнать — отказ общей формы, а не «интерфейса нет»
         if len(peers) != 1:
             return None
         p = peers[0]
@@ -99,7 +101,7 @@ class GwHost:
                         handshake=reads.moment_of(self._clock, ts) if ts else None, alive=alive)
 
     def uplink_peer(self) -> UplinkPeer | None:
-        iface = reads.uplink_if_strict(self._host)         # не узнать — отказ: «аплинка нет» решило бы за аплинк
+        iface = self._prober.uplink_if_strict()            # не узнать — отказ: «аплинка нет» решило бы за аплинк
         if not iface:
             return None
         got = self._host.handshake(iface)                  # не ответила служба хоста — отказ общей формы

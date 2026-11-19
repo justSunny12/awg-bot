@@ -11,8 +11,15 @@
 признания тем же вызовом, под тем же замком). Журнал есть, а транзакции нет (агент перезапустился посреди или
 откат отложен) — тот же откат (`recover`). Журнал стирается, только когда откат исполнен или скрипт отказал по
 существу: откат не исполнен (служба хоста занята, недоступна, без скриптов, срок вышел) — журнал остаётся, откат
-повторит такт. Отказ начала, кроме «занята», — исход неизвестный (служба хоста могла записать ключи в юнит и начать
-скрипт): откат полный.
+повторит такт. Отказ начала, кроме «занята» и отказа формы, — исход неизвестный (служба хоста могла записать ключи в
+юнит и начать скрипт): откат полный; отказ формы (`invalid`: белый список, вид конфига) служба хоста даёт до замка
+и до ключей — ничего не тронуто, отката нет.
+
+Журнал живёт в базе агента: запись в неё посреди изменений на хосте может не пройти (место на карте кончилось,
+база занята). Уборка журнала после удачной пробы не мешает итогу `commit` (иначе замок обвязки оставался бы у
+службы хоста до предельного срока, а оставшийся журнал откатил бы рабочий аплинк): такой журнал помнится процессом
+и в нём не откатывается. Запись или уборка журнала в откате не прошла — откат считается отложенным: журнал (или его
+прежний вид) остаётся, откат повторит такт.
 """
 from __future__ import annotations
 
@@ -24,7 +31,7 @@ from awgbot.agent.gw.host._host import Host
 from awgbot.agent.gw.host.lock import Reasserter
 from awgbot.agent.gw.host.model import APPLYING, UPLINK_PROBE_S, Recovered, UplinkPut, UplinkState
 from awgbot.agent.gw.host.probe import Prober, reads
-from awgbot.agent.gw.host.store import Journal, Store
+from awgbot.agent.gw.host.store import Journal, Store, WriteFailed
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.host import HostRefusal, HostRefused, later
 from awgbot.agent.wire.gwchan import wgconf
@@ -88,13 +95,26 @@ class UplinkTxn:
         self._sleep: Final = sleep
         self._back_why = ""
         self._back_detail = ""
+        self._kept: str | None = None          # `at` журнала зафиксированной транзакции, который не убрался
+
+    # ── журнал ──────────────────────────────────────────────────────────────
+    def _drop(self) -> bool:
+        """Убрать журнал; не прошло в базу — строка журнала процесса. Ответ — убран ли."""
+        try:
+            self._store.journal_drop()
+        except WriteFailed as e:
+            log.warning("gateway: журнал транзакции аплинка не убран: %s", e)
+            return False
+        return True
 
     # ── откат ───────────────────────────────────────────────────────────────
     def back(self, iface: str, j: Journal | None) -> Back:
         """Откат одним вызовом службы хоста под её замком: прежний конфиг (если скрипт успел поставить новый) и
         прежние ключи признания из журнала. `ok` — прежнее на месте, журнал прочь; `failed` — скрипт отказал по
         существу (причина — `_back_why`), журнал прочь: повтор ничего не даст; `later` — откат не исполнен (отказ
-        операции, кроме формы): журнал остаётся с отметкой «откат отложен», откат повторит такт."""
+        операции, кроме формы): журнал остаётся с отметкой «откат отложен», откат повторит такт. Журнал не убрался
+        (отказ записи в базу) — тоже `later`: он цел, повтор отката безвреден (прежнее на место ещё раз). Отметка
+        «откат отложен» не записалась — журнал остаётся без неё, откат всё равно отложен."""
         self._back_why = self._back_detail = ""
         restore = UplinkKeys(_key(j.pub or "") if j else None, _key(j.prev_pub or "") if j else None)
         try:
@@ -103,14 +123,19 @@ class UplinkTxn:
             if _undone(e.refusal):
                 self._back_why, self._back_detail = _code(e.refusal), e.refusal.detail
                 if j is not None and not j.pending:
-                    self._store.journal_put(Journal(j.iface, j.pub, j.prev_pub, j.at, pending=True))
+                    try:
+                        self._store.journal_put(Journal(j.iface, j.pub, j.prev_pub, j.at, pending=True))
+                    except WriteFailed as w:
+                        log.warning("gateway: отметка отложенного отката аплинка не записана: %s", w)
                 log.warning("gateway: откат конфига аплинка отложен: %s", e)
                 return "later"
             self._back_why, self._back_detail = _code(e.refusal), e.refusal.detail
             log.warning("gateway: прежний конфиг аплинка не вернулся: %s", e)
-            self._store.journal_drop()
-            return "failed"
-        self._store.journal_drop()
+            return "failed" if self._drop() else "later"
+        if not self._drop():
+            if got.end != "ok":
+                self._back_why, self._back_detail = str(got.why or got.end)[:32], sys_text(got.text)
+            return "later"
         if got.end != "ok":
             self._back_why, self._back_detail = str(got.why or got.end)[:32], sys_text(got.text)
             log.warning("gateway: прежний конфиг аплинка не вернулся: %s", got.why)
@@ -121,6 +146,11 @@ class UplinkTxn:
         """Под замками: журнал есть — транзакция прервана перезапуском или откат отложен; прежнее назад."""
         j = self._store.journal()
         if j is None:
+            return None
+        if self._kept is not None and j.at == self._kept:
+            # журнал зафиксированной транзакции, который не убрался: откатывать нечего, только убрать
+            if self._drop():
+                self._kept = None
             return None
         got = self.back(j.iface or self._prober.uplink_if(), j)
         if got == "later":
@@ -210,13 +240,19 @@ class UplinkTxn:
                     prev_pub=str(now.gateway_prev_pubkey) if now.gateway_prev_pubkey else None,
                     at=str(self._clock.moment()))
         self._store.journal_put(j)
+        self._kept = None                                  # прежний журнал перезаписан этим
         keys = UplinkKeys(_key(up.pubkey), _key(up.prev_pubkey))
         try:
             begun = host.gw_uplink_begin(conf, iface, keys, max(0, min(20, int(wait))))
         except HostRefused as e:
             if later(e.refusal):                           # до службы хоста не дошло — ничего не тронуто
-                self._store.journal_drop()
+                self._drop()
                 raise Busy() from None
+            if e.refusal.code == "invalid":
+                # форма и белый список — до замка и до ключей: на хосте ничего не тронуто, откатывать нечего
+                self._drop()
+                log.warning("gateway: конфиг аплинка с сервера отвергнут службой хоста: %s", e)
+                return UplinkPut("refused", why=_code(e.refusal), detail=e.refusal.detail)
             back = self.back(iface, j)
             log.warning("gateway: начало транзакции аплинка оборвалось (%s) — откат: %s", e, back)
             return self._failed(state_of(back), _code(e.refusal), e.refusal.detail)
@@ -232,8 +268,9 @@ class UplinkTxn:
             back = self.back(iface, j)
             return self._failed(state_of(back), "no_handshake", "")
         # сначала журнал прочь, потом копию: сбой между ними оставит лишь копию прежнего (её уберёт следующая
-        # транзакция), а не откат ключей при новом конфиге
-        self._store.journal_drop()
+        # транзакция), а не откат ключей при новом конфиге; журнал не убрался — итог всё равно, а журнал помним
+        if not self._drop():
+            self._kept = j.at
         self._commit(iface)
         self._prober.forget()
         return UplinkPut("applied")
