@@ -30,13 +30,25 @@ def test_unread_notices_of_a_gateway_with_its_bot_are_said_once_with_the_count(w
     assert [e.fields for e in _notices(w)] == [{"slot": {"id": 1, "name": "Pi1"}, "count": 3}], "напоминание не одно"
 
 
-def test_a_new_count_is_said_anew(w):
+def test_a_grown_count_is_not_said_again_and_the_card_shows_the_fresh_number(w):
+    """Напоминание — одно на ожидание (число стало больше нуля): рост числа второго события не даёт — иначе
+    каждое новое уведомление на шлюзе будило бы администратора сервера; свежее число видно чтением канала."""
     s = _session(w)
     s.snap(adapters=ADAPTERS, attn=3)
     s.delta(attn=5)
     s.settle()
-    assert [e.fields["count"] for e in _notices(w)][-1] == 5
+    assert [e.fields["count"] for e in _notices(w)] == [3], "рост числа непрочитанных сказан вторым событием"
     assert w.slots.channel(1).attn == 5
+
+
+def test_the_reminder_is_said_anew_after_the_field_was_gone(w):
+    """Поле пропало (диалог открыли) и появилось снова — это новое ожидание: напоминание говорится заново."""
+    s = _session(w)
+    s.snap(adapters=ADAPTERS, attn=3)
+    s.delta(attn=None)
+    s.delta(attn=2)
+    s.settle()
+    assert [e.fields["count"] for e in _notices(w)] == [3, 2]
 
 
 def test_the_field_gone_withdraws_the_reminder(w):
