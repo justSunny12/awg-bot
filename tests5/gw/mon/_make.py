@@ -260,7 +260,10 @@ class Scene:
         return Probe(link=self.link(), uplink=self.uplink(), table=self.table, plumbing=self.plumbing(),
                      checks=self.checks, stale=self.stale)
 
-    def hw(self) -> HwRaw:
+    def hw(self, static: bool = True) -> HwRaw:
+        if not static:                                    # носитель и ядра не читаются вовсе
+            return HwRaw(temp_mc=self.temp_mc, throttled=self.throttled, smart=None,            # type: ignore[arg-type]
+                         kernels_total=None, kernels_missing=None, missing_names=(), board=True)
         return HwRaw(temp_mc=self.temp_mc, throttled=self.throttled, smart=self.smart,          # type: ignore[arg-type]
                      kernels_total=self.kernels_total,
                      kernels_missing=None if self.kernels_total is None else len(self.missing),

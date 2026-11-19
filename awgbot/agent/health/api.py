@@ -64,11 +64,13 @@ class Api(Protocol):
 
     @read(time="apply")
     @internal
-    def hardware(self) -> Hardware:
+    def hardware(self, static: bool = True) -> Hardware:
         """Железо сейчас (`host.metrics`, `host.throttled`, `host.smart`, `host.kernels`) — монитору шлюза: серии и
         тревоги по температуре, питанию, носителю и ядрам ведёт он. Отказ одного чтения — поле `None`. SMART
         спрашивается у корневого носителя (`Metrics.root_dev`), кроме карты памяти (`/dev/mmcblk*`: SMART она не
-        отдаёт) — там поле `None`."""
+        отдаёт) — там поле `None`. `static=False` — только температура и слово питания: носитель и ядра не
+        читаются вовсе (поля — как «не узнать»): они меняются редко, и монитор спрашивает их раз в свой срок, а
+        температуру и питание — каждым тактом."""
 
     @read
     @internal

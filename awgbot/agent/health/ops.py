@@ -66,7 +66,7 @@ class Health:
         got = self._host.awg_module()
         return AwgModule(version=got.version, srcversion=got.srcversion)
 
-    def hardware(self) -> Hardware:
+    def hardware(self, static: bool = True) -> Hardware:
         temp: int | None = None
         board = False
         dev: str | None = None
@@ -81,6 +81,9 @@ class Health:
         except HostRefused as e:
             log.info("железо: слово питания не прочитано: %s", e)
         smart: Smart | None = None
+        if not static:
+            return Hardware(temp_mc=temp, throttled=throttled, smart=None, kernels_total=None, kernels_missing=None,
+                            missing_names=(), board=board)
         if dev and not dev.startswith(_NO_SMART):
             try:
                 verdict = self._host.smart(dev)

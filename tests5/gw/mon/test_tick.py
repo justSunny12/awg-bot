@@ -268,6 +268,8 @@ def test_kernels_and_smart_are_static_for_45_minutes_while_temperature_and_power
     hw = st.api.hardware()
     assert (hw.smart, hw.kernels_total, hw.kernels_missing) == ("fail", 3, ("6.12.1-DUMMY",)), \
         "статика не перечитана по сроку"
+    asked = [a.get("static", True) for a in scene.args_of("health", "hardware")]
+    assert asked == [True, False, True], f"диск и ядра читались не раз в срок, а {asked}"
 
 
 def test_hardware_values_not_read_are_none(tmp_path):

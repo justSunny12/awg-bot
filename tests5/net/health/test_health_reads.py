@@ -220,6 +220,16 @@ def test_hardware_names_temperature_power_smart_and_kernels(tmp_path):
     assert host.calls_of("host.smart") == [{"dev": "/dev/sda"}], "SMART спрошен не у корневого носителя"
 
 
+def test_hardware_without_the_static_part_does_not_touch_the_disk_and_the_kernels(tmp_path):
+    """Температура и питание спрашиваются каждым тактом монитора, носитель и ядра — редко: чтение без статики их
+    не трогает вовсе (диск не будится), поля — как «не узнать»."""
+    host = _hw_host(smart="FAIL", kernels=_make.kernels(4, ("6.12.1-v8",)))
+    hw = _make.health_stand(tmp_path, host=host, role="gateway").api.hardware(static=False)
+    assert (hw.temp_mc, hw.throttled, hw.board) == (61_500, 0x50005, True)
+    assert (hw.smart, hw.kernels_total, hw.kernels_missing, hw.missing_names) == (None, None, None, ())
+    assert host.calls_of("host.smart") == [] and host.calls_of("host.kernels") == []
+
+
 def test_a_memory_card_is_not_asked_for_smart(tmp_path):
     """Карта памяти SMART не отдаёт: спрашивать её незачем, а «не смотрели» — не «здоров»."""
     host = _hw_host(root_dev="/dev/mmcblk0")
