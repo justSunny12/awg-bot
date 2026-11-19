@@ -25,6 +25,8 @@
   `by_device`, `device_put`, `keep_device_moved`; `identity` — `code_retarget`;
 - `health` — принимается по форме сборки роли и не зовётся: поколение хоста модуль читает своей стороной
   хоста (`host.awg_gen`), поколение поставки — манифестом;
+- `sshaccess` — `port_busy` (кто слушает названный порт на хосте: подготовка второго интерфейса занятый порт не
+  берёт); `None` — занятость судится только по портам конфигов AWG;
 - `lock` — манифест поставки (`install/awg.lock` рядом с кодом: поколение AmneziaWG и идентификатор протокола
   поставки); `None` — у сборки манифеста нет (поколением поставка не управляет).
 
@@ -53,6 +55,7 @@ from awgbot.agent.migration.jobs import jobs
 from awgbot.agent.migration.ops import Migration
 from awgbot.agent.migration.store import MODULE, Store
 from awgbot.agent.peers import api as peers_api
+from awgbot.agent.sshaccess import api as sshaccess_api
 from awgbot.agent.resolver import api as resolver_api
 from awgbot.agent.slots import api as slots_api
 from awgbot.agent.traffic import api as traffic_api
@@ -65,11 +68,12 @@ NAME = MODULE
 def build(base: Base, *, host: Host, hold: Bind[Hold], restarts: Bind[Restarts], peers: peers_api.Api,
           devices: devices_api.Api, users: users_api.Api, traffic: traffic_api.Api, resolver: resolver_api.Api,
           configs: configs_api.Api, slots: slots_api.Api, identity: identity_api.Api,
-          health: health_api.Api | None = None, lock: str | Path | None = version.AWG_LOCK) -> Built[Api]:
+          health: health_api.Api | None = None, lock: str | Path | None = version.AWG_LOCK,
+          sshaccess: sshaccess_api.Api | None = None) -> Built[Api]:
     ctx = Ctx(store=Store(base.kernel, strict=base.strict), clock=base.clock, conf=base.conf, events=base.events,
               timer=base.timer, host=host, hold=hold, restarts=restarts, peers=peers, devices=devices, users=users,
               traffic=traffic, resolver=resolver, configs=configs, slots=slots, identity=identity,
-              lock=Path(lock) if lock is not None else None)
+              lock=Path(lock) if lock is not None else None, listeners=sshaccess)
     ops = Migration(ctx)
     return Built[Api](NAME, Api, ops, jobs=jobs(base.conf, watch=ops._watch_tick, restart=ops._restart_tick),
                       starts=(Start("migration.after_restart", ops._after_restart),

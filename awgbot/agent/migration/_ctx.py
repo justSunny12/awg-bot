@@ -28,6 +28,7 @@ from awgbot.agent.migration.store import Store
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.resolver import api as resolver_api
 from awgbot.agent.slots import api as slots_api
+from awgbot.agent.sshaccess import api as sshaccess_api
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.users import api as users_api
 from awgbot.proto.errors import ApiError
@@ -71,6 +72,7 @@ class Ctx:
     slots: slots_api.Api
     identity: identity_api.Api
     lock: Path | None
+    listeners: sshaccess_api.Api | None = None   # кто слушает порт на хосте; нет — судим только по конфигам AWG
     lever: Lever = field(default_factory=Lever)
 
 

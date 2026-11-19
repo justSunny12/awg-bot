@@ -49,6 +49,7 @@ from awgbot.agent.peers.model import Defined, Head, Iface
 from awgbot.agent.resolver import api as resolver_api
 from awgbot.agent.resolver.model import Users
 from awgbot.agent.slots import api as slots_api
+from awgbot.agent.sshaccess import api as sshaccess_api
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.traffic.model import Handshake
 from awgbot.agent.health.model import AwgModule
@@ -218,6 +219,8 @@ class Mig(People):
         self.configs = fake(configs_api.Api, "configs.Api")
         self.configs.answer("protocol_put", True)
         self.health = fake(health_api.Api, "health.Api")
+        self.listeners = fake(sshaccess_api.Api, "sshaccess.Api")   # кто слушает порт на хосте: по умолчанию никто
+        self.listeners.answer("port_busy", None)
         self.health.answer("awg_module", AwgModule(version="1.0.0", srcversion="DUMMY"))
         self.host = host or host_fake()
         self.hold = fake(migration_api.Hold, "migration.Hold")
@@ -316,7 +319,7 @@ def build_migration(w: Mig) -> Any:
     return migration_build.build(w.base("migration"), host=migration_host.Core(w.host), hold=hold, restarts=restarts,
                                  peers=w.peers.api, devices=w.devices, users=w.users, traffic=w.traffic.api,
                                  resolver=w.resolver, configs=w.configs, slots=w.slots, health=w.health,
-                                 identity=w.identity, lock=w.lock)
+                                 identity=w.identity, lock=w.lock, sshaccess=w.listeners)
 
 
 def migration_serves(name: str, api: Any) -> Any:

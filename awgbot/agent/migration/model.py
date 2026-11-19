@@ -178,9 +178,12 @@ class Generation:
 
 @dataclass(frozen=True)
 class PreparePreview:
-    """Экран подготовки: как развёрнут основной интерфейс и что получит второй."""
+    """Экран подготовки: как развёрнут основной интерфейс и что получит второй. `port` — названный порт;
+    `None` — порт не назван: случайный высокий выберет служба хоста при подготовке (тогда `port_free` истинно).
+    `port_free` — порт не занят ни конфигом AWG, ни другим слушателем хоста; занятость слушателями не узнать —
+    судится только по конфигам AWG."""
     interface: Annotated[str, Max(15)]
-    port: Port
+    port: Port | None
     port_free: bool
     subnet_prefix: Annotated[str, Max(15)]
     now_port: Port | None

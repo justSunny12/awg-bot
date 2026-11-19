@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import logging
 import re
-import secrets
 from typing import Final
 
 from awgbot.agent.kernel.host import HostRefused
@@ -30,7 +29,6 @@ from awgbot.proto.types import IfName, Moment, Port
 log = logging.getLogger("awgbot.agent.migration")
 
 _PREFIX: Final = re.compile(r"(\d{1,3})\.(\d{1,3})\.(\d{1,3})")
-PORT_RANGE: Final = (30000, 60999)                      # случайный высокий порт второго интерфейса
 
 
 # ── поколение ────────────────────────────────────────────────────────────────
@@ -134,33 +132,35 @@ def _ports(heads: list[Head], c: Ctx) -> set[int]:
     return out | {int(p) for p in (m.port, m.declared) if p is not None}
 
 
-def _random_port(used: set[int]) -> int:
-    lo, hi = PORT_RANGE
-    for _ in range(64):
-        cand = lo + secrets.randbelow(hi - lo + 1)
-        if cand not in used:
-            return cand
-    return lo
+def _listened(c: Ctx, port: int) -> bool:
+    """Слушает ли порт кто-то на хосте; не узнать — «нет» (последнее слово — за подготовкой у службы хоста)."""
+    if c.listeners is None:
+        return False
+    try:
+        return c.listeners.port_busy(Port(port)) is not None
+    except (HostRefused, ApiError) as e:
+        log.info("подготовка второго интерфейса: занятость порта %s не узнана: %s", port, e)
+        return False
+
+
+def _port_taken(c: Ctx, heads: list[Head], port: int) -> bool:
+    return not 1 <= port <= 65535 or port in _ports(heads, c) or _listened(c, port)
 
 
 def prepare_preview(c: Ctx, port: int | None) -> PreparePreview:
     m = main(c)
     heads = c.peers.heads()
-    used = _ports(heads, c)
-    want = int(port) if port is not None else _random_port(used)
-    free = 1 <= want <= 65535 and want not in used
+    free = port is None or not _port_taken(c, heads, int(port))
     now = m.port if m.port is not None else m.declared
-    return PreparePreview(interface=str(m.name), port=Port(want), port_free=free, subnet_prefix=free_subnet(c, heads),
-                          now_port=now, now_subnet_prefix=prefix_of(str(m.subnet)))
+    return PreparePreview(interface=str(m.name), port=None if port is None else Port(int(port)), port_free=free,
+                          subnet_prefix=free_subnet(c, heads), now_port=now, now_subnet_prefix=prefix_of(str(m.subnet)))
 
 
 def prepare(c: Ctx, port: int | None, subnet_prefix: str) -> Prepared:
     hold(c)
     refuse_blocked(c)
-    if port is not None and not 1 <= int(port) <= 65535:
-        raise failed(PORT)
     heads = c.peers.heads()
-    if port is not None and int(port) in _ports(heads, c):
+    if port is not None and _port_taken(c, heads, int(port)):
         raise failed(PORT)
     name = _free_name(c, heads)
     if not name:
