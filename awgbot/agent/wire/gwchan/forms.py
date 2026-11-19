@@ -264,7 +264,8 @@ def _table() -> dict[str, Take]:
         if not isinstance(v, dict) or not isinstance(v.get("t"), str):
             raise FormError("quorum")
         try:
-            word = words.decode(str(v["t"]), {k: x for k, x in v.items() if k not in _ENVELOPE})
+            # правило словаря канала: незнакомое поле пропускается молча — и в словах кворума
+            word = words.decode(str(v["t"]), {k: x for k, x in v.items() if k not in _ENVELOPE}, lax=True)
             return cast(Json, words.encode(word))
         except (KeyError, words.QuorumWireError):
             raise FormError("quorum") from None

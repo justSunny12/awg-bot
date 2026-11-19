@@ -95,6 +95,33 @@ def test_extra_field_is_extra(kind):
     assert e.value.code == "extra"
 
 
+@pytest.mark.parametrize("kind", tuple(qw.QKINDS))
+def test_the_lax_reading_skips_unknown_fields_and_keeps_the_word(kind):
+    """Канал шлюза читает слова кворума терпимо: поле, которого этот выпуск не знает (его может прислать
+    шлюз более нового выпуска той же линии), пропускается — слово и голос шлюза не теряются."""
+    body = {**qw.encode(Q_SAMPLES[kind]), "zz": 1, "zz_obj": {"a": 1}}
+    assert qw.decode(kind, body, lax=True) == Q_SAMPLES[kind]
+
+
+def test_the_lax_reading_skips_unknown_fields_inside_nested_records_too():
+    nested = [k for k in qw.QKINDS if any(isinstance(v, dict) for v in qw.encode(Q_SAMPLES[k]).values())]
+    assert nested, "среди слов кворума нет слова со вложенной записью — тест потерял смысл"
+    for kind in nested:
+        body = qw.encode(Q_SAMPLES[kind])
+        grown = {k: ({**v, "zz": 1} if isinstance(v, dict) else v) for k, v in body.items()}
+        assert qw.decode(kind, grown, lax=True) == Q_SAMPLES[kind]
+        with pytest.raises(qw.QuorumWireError):
+            qw.decode(kind, grown)
+
+
+def test_the_lax_reading_still_refuses_a_known_field_out_of_form():
+    kind = next(iter(qw.QKINDS))
+    body = qw.encode(Q_SAMPLES[kind])
+    field = next(iter(body))
+    with pytest.raises(qw.QuorumWireError):
+        qw.decode(kind, {**body, field: object()}, lax=True)
+
+
 @pytest.mark.parametrize("kind,field,value,code", [
     ("qview", "w", "maybe", "value"), ("qview", "l", "c", "value"), ("qview", "e", -1, "value"),
     ("qview", "g", 2 ** 31, "value"), ("qview", "since", "x" * 33, "long"), ("qview", "target", "z", "value"),

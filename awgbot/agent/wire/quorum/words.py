@@ -216,12 +216,18 @@ def encode(word: QWord) -> dict[str, object]:
     return cast("dict[str, object]", _shape.dump(word))
 
 
-def decode(kind: str, body: Mapping[str, object]) -> QWord:
+def decode(kind: str, body: Mapping[str, object], *, lax: bool = False) -> QWord:
     """Тело принятого слова — типом. Незнакомый вид — `KeyError` (вызывающий канал решает, пропуск это или
-    разрыв); не по форме — `QuorumWireError`."""
+    разрыв); не по форме — `QuorumWireError`. Лишнее поле — отказ `extra` (канал пары: обе стороны одной
+    линии говорят одной формой); `lax` — незнакомые поля пропускаются молча, в глубину (канал шлюза: шлюз
+    более нового выпуска той же линии может прислать поле, которого сервер не знает, — его голос от этого
+    не теряется)."""
     cls = QKINDS[kind]
     try:
-        return cast(QWord, _shape.build(cls, dict(body), "", skip=_shape.ENVELOPE))
+        raw: object = dict(body)
+        if lax:
+            raw = _shape.prune(cls, {k: v for k, v in dict(body).items() if k not in _shape.ENVELOPE})
+        return cast(QWord, _shape.build(cls, raw, "", skip=_shape.ENVELOPE))
     except _shape.Bad as e:
         raise QuorumWireError(cast(FaultCode, e.code), kind, e.field) from None
 

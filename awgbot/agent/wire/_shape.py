@@ -145,6 +145,34 @@ def value(tp: Any, raw: object, where: str = "", names: Mapping[str, str] | None
     raise Bad("type", where)
 
 
+def prune(tp: Any, raw: object, names: Mapping[str, str] | None = None) -> object:
+    """Принятое тело без ключей, которых запись не знает (в глубину: вложенные записи, перечни, словари). Для
+    каналов, где незнакомое поле пропускается молча (словарь канала шлюза): более новый выпуск той же линии
+    может прислать поле, которого этот выпуск не знает, — слово от этого не теряется. Форма известных полей
+    не проверяется — её проверит `build`."""
+    tp, _ = _split(tp)
+    if _is_union(tp):
+        for arg in get_args(tp):
+            if arg is not type(None):
+                got = prune(arg, raw, names)
+                if got is not raw:
+                    return got
+        return raw
+    origin = get_origin(tp)
+    if origin is tuple and isinstance(raw, list):
+        item = get_args(tp)[0]
+        return [prune(item, x, names) for x in raw]
+    if origin is dict and isinstance(raw, dict):
+        val_tp = get_args(tp)[1]
+        return {k: prune(val_tp, v, names) for k, v in raw.items()}
+    if isinstance(tp, type) and dataclasses.is_dataclass(tp) and isinstance(raw, dict):
+        wire = {**WIRE, **(names or {})}
+        hints = _hints(tp)
+        known: dict[str, str] = {wire.get(f, f): f for f in fields_of(tp)}
+        return {k: prune(hints[known[k]], v, names) for k, v in raw.items() if k in known}
+    return raw
+
+
 def build(cls: type[T], raw: object, where: str = "", names: Mapping[str, str] | None = None,
           skip: frozenset[str] = frozenset()) -> T:
     """Датакласс из словаря: ровно его поля (имена провода — `names`: имя поля → имя на проводе), ключи `skip`
