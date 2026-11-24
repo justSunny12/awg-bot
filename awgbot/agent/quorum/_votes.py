@@ -189,7 +189,10 @@ class Votes:
         m, last = self._mem.get(node), self._last
         if m is None or last is None or node not in self._alive or node not in last.nodes:
             return False
-        return (m.ans_n is None or m.ans_n < last.n) and not self.overdue(node, now)
+        # шлюз с годным голосом не ждём: его «вижу» известно, а передумает — скажет сам словом без номера круга;
+        # иначе при задержке ответа дольше быстрого интервала круги не стали бы редкими никогда
+        fresh = m.until is not None and now < m.until
+        return (m.ans_n is None or m.ans_n < last.n) and not fresh and not self.overdue(node, now)
 
     def silent(self, node: Node, now: float) -> bool:
         m = self._mem.get(node)

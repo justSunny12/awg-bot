@@ -157,6 +157,15 @@ def test_one_unseeing_gateway_among_seeing_ones_keeps_the_rounds_slow():
     assert _asks(M.run(c, T0, T0 + 100, {"a1": "uns", "a2": "see"}, lag=0.5)) == [0, 30, 60, 90]
 
 
+def test_answers_slower_than_the_fast_interval_do_not_keep_the_rounds_fast():
+    """Ответ идёт 5 с при быстром интервале 4 с: видящий шлюз с годным голосом не «ждётся» — круги редкие; после
+    истечения голосов один быстрый круг на каждый редкий, не больше."""
+    c = M.candidate(3)
+    c.view_in("a1", "uns", T0)
+    asks = _asks(M.run(c, T0, T0 + 120, {"a1": "uns", "a2": "see"}, lag=5.0))
+    assert asks == [0, 4, 34, 38, 68, 72, 102, 106]
+
+
 def test_an_answer_that_makes_the_decision_possible_turns_the_rounds_fast():
     c = M.candidate(3)
     c.view_in("a1", "uns", T0)

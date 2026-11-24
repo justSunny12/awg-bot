@@ -184,6 +184,7 @@ def test_an_answer_outside_a_decision_or_not_to_its_confirm_changes_nothing():
     c.take_ok("a1", first.n + 100, T0 + UP + 1)
     c.take_no("a2", first.n - 1, "seen", T0 + UP + 1)
     assert c.tick(T0 + UP + 1) == () and c.no_since(T0 + UP + 1) == T0
+    assert c.tally(T0 + UP + 1).no == ("b",) + BOTH, "отказ с чужим номером снял голос узла"
 
 
 def test_drop_gives_no_release_and_the_next_decision_comes_with_the_next_round():
@@ -219,6 +220,8 @@ def test_reset_starts_the_votes_the_windows_and_the_decision_anew():
     c, first = _confirming()
     c.reset(T0 + UP + 1)
     assert not c.confirming() and c.no_since(T0 + UP + 1) is None and c.episode()
+    c.view_in("a1", "uns", T0 + UP + 1, n=first.n)
+    assert c.tally(T0 + UP + 1).no == ("b",), "ответ на круг, выданный до сброса, принят голосом"
     ev = M.run(c, T0 + UP + 1, T0 + UP + 1 + UP, _uns())
     assert ev[0] == (T0 + UP + 1, qm.Ask(BOTH, first.n + 1)), "каналы и счётчик кругов остаются, круг — сразу"
     assert not _of(ev, qm.Rel), "сброс шага снятия не даёт"
