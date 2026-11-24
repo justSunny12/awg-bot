@@ -239,6 +239,42 @@ def test_see_from_uns_needs_two_replies_in_a_row():
     assert _views(M.answered(vt, T0 + 74)) == ["see"]
 
 
+def test_the_second_reply_from_uns_or_new_asks_a_probe_at_once():
+    """Пробы из «не вижу» идут с `uns`: «да» узла лидер получит только с новой пробой — она уходит сразу, а не шагом
+    из «не вижу» (до 16 с)."""
+    vt = _unseeing()
+    M.answered(vt, T0 + 50)
+    steps = M.answered(vt, T0 + 54)
+    assert steps == (qm.Viewed("see"), DUE), steps
+    assert vt.probe_view() == "see" and vt.deadline(T0 + 54.1) == T0 + 54.1
+    new = M.voter()
+    M.answered(new, T0)
+    assert M.answered(new, T0 + 4) == (qm.Viewed("see"), DUE)
+
+
+@pytest.mark.parametrize("gap", [8, 10, 12])
+def test_a_short_break_returns_the_yes_before_the_leader_could_be_fenced(gap):
+    """Связь пропала на 8–12 с сразу после плановой пробы с «вижу» (её «да» у лидера — до t + W): проба с «вижу»
+    снова уходит раньше, чем у лидера выйдет срок лишения кворума после истечения прежнего «да» узла (самое раннее
+    «да» — от пробы, ушедшей на самый длинный интервал раньше)."""
+    vt = M.seeing()
+    t, now, see_at = T0 + 30, T0 + 30, None
+    for _ in range(1000):
+        steps = vt.tick(now)
+        if DUE in steps:
+            w = vt.probe_view()
+            s = vt.probe_out(now, T.probe_s)
+            if now >= t + gap:                              # связь вернулась: ответ приходит
+                vt.reply_in(M.reply(s), now + 0.1)
+                if w == "see":
+                    see_at = now
+                    break
+        now = min(vt.deadline(now + 0.1), now + 1.0) if vt.deadline(now + 0.1) > now + 0.1 else now + 0.1
+    assert see_at is not None, "«вижу» не вернулось"
+    last_yes_end = (t - T.fresh_s) + T.yes_window_s        # прежнее «да» узла у лидера истекает не раньше
+    assert see_at < last_yes_end + T.down_s, f"обрыв {gap} с: «да» вернулось через {see_at - t} с"
+
+
 def test_a_reply_to_an_unknown_probe_or_another_line_or_a_missed_probe_is_ignored():
     vt = M.seeing()
     s = vt.probe_out(T0 + 30, T.probe_s)

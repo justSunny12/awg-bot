@@ -111,7 +111,9 @@ class LeaderMachine:
         with self._lock:
             if int(e) != int(self.epoch):
                 self.epoch = int(e)
-                self.until = None                     # момента у слова нет: счёт под новой эпохой — с первого входа
+                # момента у слова нет: счёт под новой эпохой — с первого входа; кворум под прежней в срок возврата
+                # не идёт
+                self.until = self.high_since = None
 
     # ── такт ────────────────────────────────────────────────────────────────
     def tick(self, now: float) -> LeaderStep:
@@ -165,7 +167,7 @@ class LeaderMachine:
         with self._lock:
             if bool(q2) != self.q2:
                 self.q2 = bool(q2)
-                self.until = None                     # счёт без сверки эпохи — другой: заново с первого входа
+                self.until = self.high_since = None   # счёт без сверки эпохи — другой: заново с первого входа
 
     # ── чтения ──────────────────────────────────────────────────────────────
     def role(self) -> Role:

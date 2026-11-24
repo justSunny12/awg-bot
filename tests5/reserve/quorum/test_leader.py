@@ -458,6 +458,22 @@ def test_set_epoch_moves_the_counted_epoch():
     assert ld.reply_for(Probe("a", G, "a1", EPOCH + 1, "see", 1), T0 + 1).e == EPOCH + 1
 
 
+def test_a_quorum_under_the_former_epoch_does_not_run_the_return_term():
+    """Огорожен, кворум под прежней эпохой держится (половина — один из двух); проба второго узла уже несёт новую
+    эпоху. Эпоха сменилась — кворум под ней есть сразу, но срок возврата идёт заново, с первого входа после смены,
+    а не от кворума под прежней эпохой."""
+    ld = M.leading(2)
+    ld.fence_now(T0 + 1)
+    for dt in (10, 20):
+        M.probe(ld, "a1", "see", T0 + dt)
+    assert M.probe(ld, "b", "see", T0 + 25, e=EPOCH + 1) == "adopt"
+    ld.set_epoch(EPOCH + 1)
+    t1 = T0 + 1 + U
+    assert ld.tick(t1) == "hold", "срок возврата сочтён с кворумом под прежней эпохой"
+    M.probe(ld, "b", "see", T0 + 45, e=EPOCH + 1)
+    assert ld.tick(t1 + U - 0.1) == "hold" and ld.tick(t1 + U) == "unfence"
+
+
 # ── отъезд и эпоха по решению ────────────────────────────────────────────────
 
 def test_away_is_role_follow_and_does_not_compare_the_epoch():
