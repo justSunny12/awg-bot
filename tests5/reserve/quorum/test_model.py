@@ -133,83 +133,132 @@ def test_off_parse_of_garbage_is_none(word):
 
 # ── связка цифр ──────────────────────────────────────────────────────────────
 
+DIGITS = {fl.name for fl in dataclasses.fields(TimingDigits)}
+
+
 def test_default_timing_holds_and_derived_values():
     t = qm.Timing()
     assert t.fault() is None, t.fault()
-    assert t.fresh_s == 21 and t.start_quiet_s == 300 and t.down_rf_s == 820
+    assert (t.fresh_s, t.detect_s, t.no_s, t.hold_s, t.start_quiet_s) == (21, 11, 32, 65, 300)
     assert t.port == DEFAULT_PORT and t.tick_s == 5
 
 
-@pytest.mark.parametrize("change,rule", [
-    (dict(up_s=79), "up"), (dict(yes_window_s=35), "yes_window"), (dict(rf_block_s=100), "rf_block"),
-    (dict(no_s=29), "no"),
-    (dict(tie_s=100), "tie"), (dict(probe_s=4), "probe_port"), (dict(port=0), "probe_port"),
-    (dict(port=65536), "probe_port"), (dict(grace_s=23), "grace"), (dict(pledge_s=59), "pledge"),
-    (dict(unfence_s=4), "below_tick"), (dict(ask_repeat_s=4), "below_tick"), (dict(pause_s=4), "below_tick"),
-    (dict(tie_clear_s=4), "below_tick")])
-def test_each_of_the_ten_rules_is_named(change, rule):
-    f = dataclasses.replace(qm.Timing(), **change).fault()
-    assert f is not None and f.rule == rule, (change, f)
-    assert isinstance(f.have, int) and isinstance(f.need, int)
+def test_the_defaults_meet_the_rules_with_the_stated_margins():
+    """Умолчания сходятся впритык: окно «да», годность голоса и обязательство — ровно, окно «нет» — с запасом 1 с."""
+    t = qm.Timing()
+    assert t.yes_window_s == t.fresh_s + t.reply_s + 3 == 27
+    assert t.up_s - (t.yes_window_s + t.down_s + t.tick_s + 7) == 1
+    assert t.vote_s == 2 * 6 + t.reply_s == 15
+    assert t.pledge_s == t.vote_s + t.confirm_s + 5 == 30
+    assert t.tie_s > t.up_s
 
 
-@pytest.mark.parametrize("change", [dict(up_s=80), dict(yes_window_s=36), dict(no_s=30), dict(tie_s=101),
-                                    dict(probe_s=5, yes_window_s=40, no_s=45), dict(grace_s=24), dict(pledge_s=60),
-                                    dict(unfence_s=5, ask_repeat_s=5, pause_s=5, tie_clear_s=5)])
-def test_boundaries_that_still_hold(change):
-    assert dataclasses.replace(qm.Timing(), **change).fault() is None, change
+# поле, наименьшее годное значение при прочих умолчаниях, правило, ключ
+BOUNDS = [("up_s", 54, "up", "up_seconds"), ("yes_window_s", 27, "yes_window", "yes_window_seconds"),
+          ("vote_s", 15, "vote", "vote_seconds"), ("pledge_s", 30, "pledge", "pledge_seconds"),
+          ("tie_s", 56, "tie", "tie_seconds"), ("probe_s", 5, "probe_port", "probe_seconds"),
+          ("port", 1, "probe_port", "port"), ("down_s", 5, "below_tick", "down_seconds"),
+          ("unfence_s", 5, "below_tick", "unfence_seconds"), ("pause_s", 5, "below_tick", "pause_seconds"),
+          ("tie_clear_s", 5, "below_tick", "tie_clear_seconds")]
 
 
-def test_fault_names_the_setting_key_and_the_need():
-    """`key` — имя цифры формы провода (`TimingDigits`), оно же последняя часть ключа настройки."""
-    f = dataclasses.replace(qm.Timing(), up_s=50).fault()
-    assert f is not None and f.rule == "up" and f.have == 50 and f.need == 80
-    assert f.key == "up_seconds"
-    assert any(s.key.endswith("." + f.key) for s in qm.SETTINGS)
+@pytest.mark.parametrize("field,least,rule,key", BOUNDS, ids=[b[0] for b in BOUNDS])
+def test_each_rule_at_its_boundary(field, least, rule, key):
+    """Ровно — сходится; на единицу меньше — это правило, его ключ и наименьшее годное значение."""
+    assert dataclasses.replace(qm.Timing(), **{field: least}).fault() is None, (field, least)
+    f = dataclasses.replace(qm.Timing(), **{field: least - 1}).fault()
+    assert f == qm.TimingFault(rule=rule, key=key, have=least - 1, need=least), f
+    assert key in DIGITS or key == "port"
+    assert any(s.key == "reserve.quorum." + key for s in qm.SETTINGS), "ключ отказа — не имя настройки"
 
 
-@pytest.mark.parametrize("change", [dict(up_s=79), dict(yes_window_s=35), dict(rf_block_s=100), dict(no_s=29),
-                                    dict(tie_s=100), dict(probe_s=4), dict(grace_s=23), dict(pledge_s=59),
-                                    dict(unfence_s=4), dict(ask_repeat_s=4), dict(pause_s=4), dict(tie_clear_s=4)])
-def test_every_fault_key_is_a_digit_name(change):
-    f = dataclasses.replace(qm.Timing(), **change).fault()
-    digits = {fl.name for fl in dataclasses.fields(TimingDigits)}
-    assert f is not None and f.key in digits, f
-    assert dataclasses.replace(qm.Timing(), port=0).fault().key == "port"
+def test_the_port_has_an_upper_bound_too():
+    assert dataclasses.replace(qm.Timing(), port=65535).fault() is None
+    assert dataclasses.replace(qm.Timing(), port=65536).fault() == qm.TimingFault("probe_port", "port", 65536, 65535)
 
 
-TD = TimingDigits(probe_seconds=20, no_seconds=50, yes_window_seconds=50, down_seconds=25, up_seconds=120,
-                  unfence_seconds=35, ask_repeat_seconds=40, grace_seconds=130, pause_seconds=200,
-                  tie_clear_seconds=70, pledge_minutes=5, tie_minutes=4, rf_block_minutes=20)
+def test_the_rules_follow_the_digits_they_are_built_from():
+    """Окно «да» — от интервала пробы, окно «нет» — от окна «да» и срока лишения, годность голоса — от круга опроса,
+    обязательство — от годности голоса."""
+    wide = dataclasses.replace(qm.Timing(), probe_s=20, yes_window_s=34, up_s=61)
+    assert wide.fault() is None, wide.fault()
+    assert dataclasses.replace(wide, yes_window_s=33, up_s=60).fault() == \
+        qm.TimingFault("yes_window", "yes_window_seconds", 33, 34)
+    assert dataclasses.replace(wide, down_s=16).fault() == qm.TimingFault("up", "up_seconds", 61, 62)
+    slow = dataclasses.replace(qm.Timing(), ask_repeat_s=5, vote_s=17, pledge_s=32)
+    assert slow.fault() is None, slow.fault()
+    assert dataclasses.replace(slow, vote_s=16).fault() == qm.TimingFault("vote", "vote_seconds", 16, 17)
+    assert dataclasses.replace(slow, pledge_s=31).fault() == qm.TimingFault("pledge", "pledge_seconds", 31, 32)
+
+
+def test_the_first_broken_rule_in_the_order_of_the_list_is_named():
+    """Нарушено несколько правил — названо первое по порядку перечня (окно «нет» взято с запасом: его правило
+    считается от окна «да», которое здесь тоже нарушено)."""
+    breaks = [("up", dict(up_s=50)), ("yes_window", dict(yes_window_s=26)), ("vote", dict(vote_s=14)),
+              ("pledge", dict(pledge_s=28)), ("tie", dict(tie_s=50)), ("probe_port", dict(port=0)),
+              ("below_tick", dict(unfence_s=4))]
+    for i, (rule, _) in enumerate(breaks):
+        change = {k: v for _, c in breaks[i:] for k, v in c.items()}
+        f = dataclasses.replace(qm.Timing(), **change).fault()
+        assert f is not None and f.rule == rule, (rule, f)
+    assert [r for r, _ in breaks] == list(typing.get_args(qm.TimingRule))
+
+
+def test_the_fast_round_is_not_tied_to_the_tick():
+    assert dataclasses.replace(qm.Timing(), ask_repeat_s=2).fault() is None
+
+
+TD = TimingDigits(probe_seconds=20, yes_window_seconds=50, down_seconds=25, up_seconds=120, unfence_seconds=35,
+                  ask_repeat_seconds=6, vote_seconds=21, pledge_seconds=40, pause_seconds=200, tie_seconds=240,
+                  tie_clear_seconds=70)
 
 
 def test_timing_of_digits_and_back():
     t = qm.Timing.of(TD, port=9000)
-    assert (t.probe_s, t.no_s, t.yes_window_s, t.down_s, t.up_s, t.unfence_s, t.ask_repeat_s, t.grace_s,
-            t.pause_s, t.tie_clear_s) == (20, 50, 50, 25, 120, 35, 40, 130, 200, 70)
-    assert (t.pledge_s, t.tie_s, t.rf_block_s) == (300, 240, 1200), "минуты цифр — секунды машин"
-    assert t.port == 9000
+    assert (t.probe_s, t.yes_window_s, t.down_s, t.up_s, t.unfence_s, t.ask_repeat_s, t.vote_s, t.pledge_s,
+            t.pause_s, t.tie_s, t.tie_clear_s) == (20, 50, 25, 120, 35, 6, 21, 40, 200, 240, 70)
+    assert t.port == 9000 and t.fault() is None
     assert t.digits() == TD
+    assert qm.Timing.of(qm.Timing().digits()) == qm.Timing()
+    assert TimingDigits.from_dict(t.digits().to_dict()) == TD
 
 
-def test_timing_of_none_is_defaults():
+def test_timing_of_none_is_defaults_and_a_digit_that_is_not_an_integer_is_its_default():
     assert qm.Timing.of(None) == qm.Timing()
+    t = qm.Timing.of(dataclasses.replace(TD, vote_seconds=True, up_seconds="120"), port="x")  # type: ignore[arg-type]
+    assert (t.vote_s, t.up_s, t.port, t.probe_s) == (15, 55, DEFAULT_PORT, 20)
+
+
+@pytest.mark.parametrize("change", [dict(drop="vote_seconds"), dict(add=("no_seconds", 45)),
+                                    dict(add=("pledge_minutes", 10)), dict(set=("tie_seconds", "90")),
+                                    dict(set=("probe_seconds", True)), dict(empty=True)],
+                         ids=["нет ключа", "лишний ключ", "прежний ключ", "строка", "булево", "пусто"])
+def test_a_section_without_the_digits_is_not_a_timing(change):
+    """Раздел без цифр или с чужим набором ключей — не цифры вовсе: умолчаний вместо цифр лидера нет."""
+    d: dict[str, object] = dict(TD.to_dict())
+    if "drop" in change:
+        del d[change["drop"]]
+    for pair in (change.get("add"), change.get("set")):
+        if pair is not None:
+            d[pair[0]] = pair[1]
+    if change.get("empty"):
+        d = {}
+    assert TimingDigits.from_dict(d) is None
 
 
 def test_defaults_digits_are_the_settings_defaults():
-    d = qm.Timing().digits()
+    d = qm.Timing().digits().to_dict()
     by_key = {s.key: s.default for s in qm.SETTINGS}
-    assert by_key["reserve.quorum.probe_seconds"] == d.probe_seconds
-    assert by_key["reserve.quorum.pledge_minutes"] == d.pledge_minutes
-    assert by_key["reserve.rf_block_minutes"] == d.rf_block_minutes
+    assert {k: by_key["reserve.quorum." + k] for k in d} == d
     assert by_key["reserve.quorum.port"] == DEFAULT_PORT
+    assert set(by_key) == {"reserve.quorum." + k for k in d} | {"reserve.quorum.port"}
 
 
 def test_settings_are_declared_with_limits_in_the_reserve_file():
     keys = [s.key for s in qm.SETTINGS]
-    assert len(keys) == len(set(keys)) == 14
+    assert len(keys) == len(set(keys)) == 12
     assert all(s.file == "agent/reserve.yaml" for s in qm.SETTINGS)
-    assert all(s.key.startswith("reserve.") for s in qm.SETTINGS)
+    assert all(s.limits.lo <= s.default <= s.limits.hi for s in qm.SETTINGS)
 
 
 # ── правило зондов ───────────────────────────────────────────────────────────
@@ -247,4 +296,4 @@ def test_steps_are_types_not_strings():
     assert set(typing.get_args(qm.LeaderStep)) == {"hold", "fence", "unfence"}
     assert set(typing.get_args(qm.ProbeVerdict)) == {"count", "adopt", "ignore"}
     assert qm.Tie() == qm.Tie(over=False) and qm.Tie(over=True) != qm.Tie()
-    assert qm.Ask(nodes=("a2",)) == qm.Ask(("a2",))
+    assert qm.Ask(nodes=("a2",), n=7) == qm.Ask(("a2",), 7)

@@ -1,8 +1,8 @@
 """_rules.py — связка цифр времени кворума и правило зондов блока 169.254.88.0/24 на интерфейсе пользователей.
 
 Связка держит главное свойство «лидер останавливается раньше, чем кандидат начинает»: нарушена — кворум линии не
-включается. Доли от периода пробы считаются в плавающей точке, а нужное целое в отказе — наименьшее, при котором
-правило уже не нарушено.
+включается. Доли от интервалов считаются в целых секундах с округлением вверх, а нужное целое в отказе — наименьшее,
+при котором правило уже не нарушено.
 
 Зонд — пир, у которого все значения `AllowedIPs` лежат в блоке: пир с адресом блока и ещё чем-то (адрес
 пользователей, `0.0.0.0/0`) — чужой. Подсеть пользователей, пересекающая блок (экзотический префикс `169.254.88`),
@@ -12,7 +12,6 @@
 from __future__ import annotations
 
 import ipaddress
-import math
 from typing import TYPE_CHECKING, Sequence
 
 from awgbot.agent.wire.quorum.addrs import PROBE_NET, in_block, is_probe
@@ -24,36 +23,40 @@ if TYPE_CHECKING:
 def fault(t: "Timing") -> "TimingFault | None":
     """Первое нарушенное правило связки или `None`."""
     from awgbot.agent.quorum.model import TimingFault
-    need_up = t.yes_window_s + t.down_s + t.tick_s + 15
+    # лидер огорожен раньше самого раннего решения кандидата: его «да» живут окно, срок лишения идёт следом, срок
+    # исполняет в худшем случае такт; запас — на путь пробы и оборот слов
+    need_up = t.yes_window_s + t.down_s + t.tick_s + 7
     if t.up_s < need_up:
         return TimingFault("up", "up_seconds", t.up_s, need_up)
-    need_w = 1.4 * t.probe_s + 10 + 5
+    # «да» узла доживает до следующей плановой пробы: самый длинный интервал, ответ, запас
+    need_w = _spread_top(t.probe_s) + t.reply_s + 3
     if t.yes_window_s < need_w:
-        return TimingFault("yes_window", "yes_window_seconds", t.yes_window_s, math.ceil(need_w))
-    if t.rf_block_s <= t.up_s:
-        return TimingFault("rf_block", "rf_block_minutes", t.rf_block_s, t.up_s + 1)
-    if t.no_s < 2 * t.probe_s:
-        return TimingFault("no", "no_seconds", t.no_s, 2 * t.probe_s)
-    if t.down_rf_s <= 0:
-        return TimingFault("down_rf", "rf_block_minutes", t.rf_block_s, t.up_s - t.down_s + 1)
+        return TimingFault("yes_window", "yes_window_seconds", t.yes_window_s, need_w)
+    # один потерянный круг опроса не рвёт окно узла: два самых длинных круга и ответ
+    need_vote = 2 * _spread_top(t.ask_repeat_s) + t.reply_s
+    if t.vote_s < need_vote:
+        return TimingFault("vote", "vote_seconds", t.vote_s, need_vote)
+    # обязательство покрывает годность голоса и срок подтверждения: пока кандидат вправе решить по этому «нет»,
+    # лидеру «вижу» не уходит
+    need_pledge = t.vote_s + t.confirm_s + 5
+    if t.pledge_s < need_pledge:
+        return TimingFault("pledge", "pledge_seconds", t.pledge_s, need_pledge)
     if t.tie_s <= t.up_s:
-        return TimingFault("tie", "tie_minutes", t.tie_s, t.up_s + 1)
+        return TimingFault("tie", "tie_seconds", t.tie_s, t.up_s + 1)
     if t.probe_s < 5:
         return TimingFault("probe_port", "probe_seconds", t.probe_s, 5)
     if t.port <= 0 or t.port > 65535:
         return TimingFault("probe_port", "port", t.port, 1 if t.port <= 0 else 65535)
-    need_g = 1.4 * t.probe_s + t.reply_s
-    if t.grace_s < need_g:
-        # голосующий успевает пробу под новым поколением, пока голос прежнего ещё засчитан
-        return TimingFault("grace", "grace_seconds", t.grace_s, math.ceil(need_g))
-    if t.pledge_s < 60:
-        # обязательство «нет» снималось бы на следующем такте голосующего — защита обязательства молча выключена
-        return TimingFault("pledge", "pledge_minutes", t.pledge_s, 60)
-    for key, v in (("unfence_seconds", t.unfence_s), ("ask_repeat_seconds", t.ask_repeat_s),
-                   ("pause_seconds", t.pause_s), ("tie_clear_seconds", t.tie_clear_s)):
+    for key, v in (("down_seconds", t.down_s), ("unfence_seconds", t.unfence_s), ("pause_seconds", t.pause_s),
+                   ("tie_clear_seconds", t.tie_clear_s)):
         if v < t.tick_s:
             return TimingFault("below_tick", key, v, t.tick_s)
     return None
+
+
+def _spread_top(seconds: int) -> int:
+    """⌈1,4·x⌉ — верх разброса ± 40 %; в целых: 1.4 * 15 в плавающей точке — 21.000…04."""
+    return (14 * int(seconds) + 9) // 10
 
 
 def _value(v: str) -> str:
