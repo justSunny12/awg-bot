@@ -1,209 +1,290 @@
-"""_candidate.py — правило кандидата: счёт «нет», опрос, решение, ничья.
+"""_candidate.py — машина кандидата: эпизод, круги опроса, решение «забираю» с подтверждением, ничья, сроки.
 
-«Нет» за лидера — свой взгляд `uns` и `qview{uns}` шлюзов линии по живому каналу. Сначала смотрим сами: свой `uns` и
-хотя бы один `uns` шлюза — опрос `qask` всех, кто ещё не сказал «нет» (повтор через `ask_repeat_s` ± 40 %; при
-большинстве опрос лишний, но быстрый — счёт для карточки и ничьей); «нет» больше половины v — отсчёт T_up. Свой взгляд
-`see` при «нет» шлюзов > v/2 — кандидат сам видит лидера: ждём T_up_rf; свой взгляд стал `uns` в tb — забираем не раньше
-min(начало + T_up_rf, tb + T_up). Любое «вижу» или молчание, роняющее «нет» до ≤ v/2, — отсчёт сначала и `Rel`
-(вызывающий шлёт `qrel` голосующим). Решение `Take` — когда «нет» > v/2 держится срок; предусловия открытия
-проверяет вызывающий (`blocked`). Ничья: v чётно, «да» = «нет» = v/2 без молчащих дольше T_tie — эпизод `Tie`; ничьей
-нет не меньше `tie_clear_s` — отбой `Tie(over=True)`.
+Правило целиком — докстрока протокола `api.Candidate`. Память об узлах (годность голосов, окна «нет», счёт по
+ансамблям) — `_votes.py`; здесь то, что идёт во времени: когда выдать круг, когда просить подтверждение, когда
+решение принято или снято, когда сказать о ничьей — и ближайший срок всего этого чтением `deadline`.
 
-Обязательство «нет» сказавшего «нет» и снова приславшего «вижу» держится зря, когда кандидат ничего не решает: нет
-отсчёта и решения — `seen_again` называет такие узлы, вызывающий шлёт им `qrel` по одному на обязательство.
+Шаги выдаёт только `tick`. Вход шагов не возвращает, но сначала доводит память до своего момента, а потом
+пересчитывает эпизод и ничью: срок идёт от входа, а не от такта, его заметившего. Ничью без входа рвёт только
+просрочка ответа шлюза — её момент известен точно, им и отмечается разрыв.
+
+Решение начинается только в эпизоде: внеочередной круг — тоже `Ask`, а вне эпизода опросов нет.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from typing import Callable, Final, Iterable
+from dataclasses import dataclass
+from typing import Callable, Literal
 
-from awgbot.agent.quorum.model import Ask, CandidateStep, Rel, Tally, Take, Tie, Timing, majority
+from awgbot.agent.quorum._votes import Votes
+from awgbot.agent.quorum.model import Ask, CandidateStep, Confirm, Ensemble, Rel, Take, Tally, Tie, Timing
 from awgbot.agent.wire.quorum.nodes import Node, Side
 from awgbot.agent.wire.quorum.probe import ProbeInfo, View
+from awgbot.agent.wire.quorum.words import TakeWhy
+
+_LOW, _HIGH = 0.6, 1.4                     # ± 40 %: строго периодический опрос выглядит маячком
 
 
 @dataclass
-class _Vote:
-    w: View = "new"
-    since: str = ""            # с какого момента взгляд (ISO, со слов голосующего)
-    e: int = 0
-    at: float = 0.0            # когда пришёл (монотонные секунды)
-    alive: bool = True         # канал голосующего жив
-    said_no: bool = False      # сказал «нет» под этой эпохой — держит обязательство до qrel/qtake
-    info: ProbeInfo = field(default_factory=ProbeInfo)
-
-
-_SPREAD: Final = 0.4                               # ± 40 %: повтор опроса не по расписанию (маячок)
+class _Decision:
+    since: float                           # первый `Confirm`: от него срок подтверждения
+    nodes: list[Node]                      # N: шлюзы со зрелым окном, без отказавших
+    sent: tuple[Node, ...]                 # кому шёл `Confirm` — им `qrel` при снятии
+    waiting: set[Node]                     # из N ещё не ответили
+    ok: list[Node]                         # подтвердили, в порядке ответов
+    nums: set[int]                         # номера `Confirm` этого решения: ответ на чужой номер не засчитывается
+    taken: bool = False
 
 
 class CandidateMachine:
-    def __init__(self, l: Side, v: int, me: Node, timing: Timing, spread: Callable[[float, float], float]) -> None:
-        self.l, self.v, self.me, self.timing = l, int(v), me, timing
-        self.spread = spread                          # источник случайности — у вызывающего
-        self.voters: tuple[Node, ...] = ()            # все голосующие, кроме меня, — шлюзы линии
-        self.own: View = "new"
-        self.votes: dict[Node, _Vote] = {}
-        self.no_since: float | None = None            # большинство «нет» держится с
-        self.rf_since: float | None = None            # шлюзы не видят, я вижу — с
-        self.asked_at: float | None = None
-        self.ask_next = 0.0
-        self.asked: set[Node] = set()
-        self.tie_since: float | None = None
-        self.tie_told = False
-        self.tie_gone_since: float | None = None
-        self._decided = False                         # «забираю» отдано — до сброса ничего
+    def __init__(self, l: Side, me: Node, timing: Timing, spread: Callable[[float, float], float],
+                 now: float) -> None:
+        self.l, self.me, self.timing = l, me, timing
+        self._spread = spread                          # источник случайности — у вызывающего
+        self._v = Votes(me, timing, int(spread(0, 2 ** 30)))
+        self._created = now
+        self._held_at: float | None = None             # последняя своя отметка удержания
+        self._ep = False                               # эпизод после последнего входа
+        self._asap = False                             # круг ближайшим тактом
+        self._last_at: float | None = None             # выдача последнего круга
+        self._fast = self._slow = 0.0                  # интервалы до следующего, вытянутые при выдаче
+        self._dec: _Decision | None = None
+        self._wait_round = False                       # после снятия решения новое — только с очередным кругом
+        self._tie_since: float | None = None           # ничья сложена с
+        self._tie_told = False
+        self._tie_gone: float | None = None            # объявленной ничьей нет с
 
-    # ── вход ────────────────────────────────────────────────────────────────
-    def set_members(self, voters: Iterable[Node], v: int) -> None:
-        # состав сменился: голоса снятых уходят, «решено» снимается (порог другой — решение заново по тому же счёту)
-        new_voters = tuple(n for n in voters if n != self.me)
-        if new_voters != self.voters or int(v) != self.v:
-            self._decided = False
-        self.voters = new_voters
-        self.v = int(v)
-        for n in list(self.votes):
-            if n not in self.voters:
-                del self.votes[n]
+    # ── входы ───────────────────────────────────────────────────────────────
+    def set_members(self, active: Ensemble, proposed: Ensemble | None, now: float) -> None:
+        self._sync(now)
+        self._v.members(active, proposed)
+        d = self._dec
+        if d is not None:
+            # решение не снимается: условия проверит ближайший такт по новым ансамблям; ушедшим из обоих `qrel`
+            # всё равно положен — в `sent` они остаются
+            keep = set(self._v.gateways)
+            d.nodes = [n for n in d.nodes if n in keep]
+            d.ok = [n for n in d.ok if n in keep]
+            d.waiting &= keep
+        self._after(now)
 
     def set_own(self, w: View, now: float) -> None:
-        self.own = w
+        self._sync(now)
+        self._after(now, kick=self._v.own_set(w, now))
 
-    def view_in(self, node: Node, w: View, now: float, *, since: str = "", e: int = 0,
+    def view_in(self, node: Node, w: View, now: float, *, n: int | None = None, since: str = "", e: int = 0,
                 info: ProbeInfo | None = None) -> None:
-        if node not in self.voters:
-            return
-        vt = self.votes.get(node) or _Vote()
-        vt.w, vt.since, vt.e, vt.at, vt.alive = w, since, int(e), now, True
-        if w == "uns":
-            vt.said_no = True
-        if info is not None:
-            vt.info = info
-        self.votes[node] = vt
+        self._sync(now)
+        heard = self._v.word(node, w, now, n, info)
+        self._after(now, kick=heard and n is None)
 
-    def channel(self, node: Node, alive: bool) -> None:
-        vt = self.votes.get(node)
-        if vt is not None:
-            vt.alive = bool(alive)
-        elif node in self.voters:
-            self.votes[node] = _Vote(alive=bool(alive))
+    def channel(self, node: Node, alive: bool, now: float) -> None:
+        self._sync(now)
+        self._v.channel(node, bool(alive))
+        self._after(now)
+
+    def take_ok(self, node: Node, n: int, now: float) -> None:
+        self._sync(now)
+        d = self._dec
+        if d is None or node not in d.nodes or n not in d.nums:
+            return
+        d.waiting.discard(node)
+        if node not in d.ok:
+            d.ok.append(node)
+
+    def take_no(self, node: Node, n: int, why: TakeWhy, now: float) -> None:
+        self._sync(now)
+        d = self._dec
+        if d is None or node not in d.nodes or n not in d.nums:
+            return
+        d.nodes.remove(node)
+        d.waiting.discard(node)
+        if node in d.ok:
+            d.ok.remove(node)
+        if why != "epoch":                 # «вижу» и «обязательства нет» — «нет» узла больше не держится
+            self._v.unvote(node)
+        self._after(now)
+
+    def drop(self, now: float) -> None:
+        self._sync(now)
+        if self._dec is not None:
+            self._dec, self._wait_round = None, True
+
+    def reset(self, now: float) -> None:
+        self._sync(now)
+        self._v.wipe(now)
+        self._dec, self._wait_round = None, False
+        # ответы на прежние круги голосами не станут: новые голоса даст только новый круг — эпизод, открытый и
+        # после сброса, открывается заново (круг сразу)
+        self._ep = False
+        self._after(now)
+
+    def held_sent(self, now: float) -> None:
+        self._sync(now)
+        self._held_at = now
 
     # ── такт ────────────────────────────────────────────────────────────────
     def tick(self, now: float) -> tuple[CandidateStep, ...]:
+        self._sync(now)
+        if not self._v.ready:
+            return ()
         out: list[CandidateStep] = []
-        no = self._no()
-        if majority(len(no), self.v):
-            if self.own == "uns":
-                if self.no_since is None:
-                    self.no_since = now
-            elif self.rf_since is None:
-                self.rf_since = now                   # шлюзы не видят, я вижу
-            if self.own != "uns" and self.no_since is not None:
-                self.no_since = None                  # свой взгляд вернулся — короткий отсчёт снят
-            dl = self.take_deadline()
-            if dl is not None and now >= dl and not self._decided:
-                self._decided = True
-                out.append(Take())
-        elif self.no_since is not None or self.rf_since is not None:
-            self.no_since = self.rf_since = None
-            self._decided = False
-            out.append(Rel())                         # и без опроса: обязательства «нет», окно кода, исполнение
-            self.asked_at = None
-            self.asked.clear()
-        if self.own == "uns" and self._gateway_no() >= 1 and not self._decided:
-            pending = tuple(n for n in self.voters if n not in no)
-            if pending and (self.asked_at is None or now >= self.ask_next):
-                self.asked_at = now
-                self.ask_next = now + float(self.timing.ask_repeat_s) * self.spread(1.0 - _SPREAD, 1.0 + _SPREAD)
-                self.asked.update(pending)
-                out.append(Ask(nodes=pending))
-        if self.is_tie():
-            self.tie_gone_since = None
-            if self.tie_since is None:
-                self.tie_since = now
-            if not self.tie_told and now - self.tie_since >= self.timing.tie_s:
-                self.tie_told = True
-                out.append(Tie())
-        elif self.tie_told:
-            if self.tie_gone_since is None:
-                self.tie_gone_since = now
-            if now - self.tie_gone_since >= self.timing.tie_clear_s:
-                self.tie_told, self.tie_since, self.tie_gone_since = False, None, None
-                out.append(Tie(over=True))
-        else:
-            self.tie_since = None
+        take: Take | None = None
+        d = self._dec
+        if d is not None:
+            verdict = self._verdict(d, now)
+            if verdict == "rel":
+                out.append(Rel(d.sent))
+                self._dec, self._wait_round = None, True
+            elif verdict == "take":
+                d.taken = True
+                take = Take(tuple(d.ok))
+        due = self._round_at(now)
+        ask = self._issue(now) if due is not None and now >= due else None
+        confirm: Confirm | None = None
+        d = self._dec
+        if d is None:
+            at = self._ripe_at(now)
+            if at is not None and now >= at and (ask is not None or not self._wait_round):
+                if ask is None:
+                    ask = self._issue(now)             # внеочередной: подтверждение несёт номер своего круга
+                if ask is not None:
+                    nodes = self._v.ripe_gateways(now, now)
+                    self._dec = _Decision(now, list(nodes), nodes, set(nodes), [], {ask.n})
+                    confirm = Confirm(nodes, ask.n)
+        elif not d.taken and ask is not None:
+            rest = tuple(n for n in d.nodes if n in d.waiting)
+            if rest:
+                d.nums.add(ask.n)
+                confirm = Confirm(rest, ask.n)
+        out += [s for s in (ask, confirm, take) if s is not None]
+        if self._tie_since is not None and not self._tie_told and now >= self._tie_since + self.timing.tie_s:
+            self._tie_told = True
+            out.append(Tie())
+        elif self._tie_told and self._tie_gone is not None and now >= self._tie_gone + self.timing.tie_clear_s:
+            self._tie_told, self._tie_gone = False, None
+            out.append(Tie(over=True))
         return tuple(out)
 
-    def blocked(self) -> tuple[CandidateStep, ...]:
-        self._decided = False
-        self.no_since = self.rf_since = None
-        if self.asked_at is not None:
-            self.asked_at = None
-            self.asked.clear()
-        return (Rel(),)
+    def deadline(self, now: float) -> float | None:
+        self._sync(now)
+        if not self._v.ready:
+            return None
+        t = self.timing
+        at: list[float | None] = [self._round_at(now), *self._v.lapses(now)]
+        d = self._dec
+        if d is None:
+            at.append(None if self._wait_round else self._ripe_at(now))
+        else:
+            if self._verdict(d, now) is not None:
+                at.append(now)
+            if not d.taken:
+                at.append(d.since + t.confirm_s)
+                own = self._v.start(self.me, now)
+                if own is not None and own + t.up_s > now:     # свой голос дозреет — подтвердивших может хватить
+                    at.append(own + t.up_s)
+        if self._tie_since is not None and not self._tie_told:
+            at.append(self._tie_since + t.tie_s)
+        if self._tie_told and self._tie_gone is not None:
+            at.append(self._tie_gone + t.tie_clear_s)
+        return min((x for x in at if x is not None), default=None)
 
-    def reset(self) -> None:
-        self.no_since = self.rf_since = self.asked_at = None
-        self.asked.clear()
-        self._decided = False
+    # ── чтения ──────────────────────────────────────────────────────────────
+    def holding(self, now: float) -> bool:
+        self._sync(now)
+        return self._v.own == "see" and not self._v.no_most(now) and self._dec is None
 
-    # ── обязательства и чтения ──────────────────────────────────────────────
-    def pledged(self) -> tuple[Node, ...]:
-        """Кто держит обязательство «нет» (сказал «нет» и ещё не получил qrel/qtake) при живом канале."""
-        return tuple(n for n, vt in self.votes.items() if vt.said_no and vt.alive)
+    def episode(self) -> bool:
+        return self._v.episode()
 
-    def unpledge(self, nodes: Iterable[Node]) -> None:
-        for n in nodes:
-            vt = self.votes.get(n)
-            if vt is not None:
-                vt.said_no = False
+    def idle(self, now: float) -> bool:
+        self._sync(now)
+        return not self._v.any_window(now) and self._dec is None
 
-    def seen_again(self) -> tuple[Node, ...]:
-        # пусто, пока идёт отсчёт или решение: тогда обязательство снимает `Rel` такта или исход; снятие (`unpledge`)
-        # — за вызывающим, вместе с `qrel`: одно слово на обязательство
-        if not self.idle():
-            return ()
-        return tuple(n for n, vt in self.votes.items() if vt.said_no and vt.alive and vt.w == "see")
-
-    def idle(self) -> bool:
-        return self.no_since is None and self.rf_since is None and not self._decided
+    def confirming(self) -> bool:
+        return self._dec is not None and not self._dec.taken
 
     def decided(self) -> bool:
-        return self._decided
+        return self._dec is not None and self._dec.taken
 
-    def take_deadline(self) -> float | None:
-        if self.own == "uns" and self.no_since is not None:
-            d = self.no_since + self.timing.up_s
-            if self.rf_since is not None:
-                d = min(d, self.rf_since + self.timing.rf_block_s)
-            return d
-        if self.own != "uns" and self.rf_since is not None:
-            return self.rf_since + self.timing.rf_block_s
-        return None
+    def no_since(self, now: float) -> float | None:
+        self._sync(now)
+        return self._v.no_since(now)
 
-    def is_tie(self) -> bool:
-        no, see = len(self._no()), len(self._see())
-        return self.v % 2 == 0 and no == see == self.v // 2
+    def is_tie(self, now: float) -> bool:
+        self._sync(now)
+        return self._v.is_tie(now)
 
-    def tally(self) -> Tally:
-        no, see = self._no(), self._see()
-        known = set(no) | set(see)
-        return Tally(yes=see, no=no, silent=tuple(n for n in (self.me,) + self.voters if n not in known))
+    def tally(self, now: float) -> Tally:
+        self._sync(now)
+        return self._v.tally(now)
 
     def infos(self) -> dict[Node, ProbeInfo]:
-        return {n: vt.info for n, vt in self.votes.items()}
+        return self._v.infos()
 
-    def _no(self) -> tuple[Node, ...]:
-        out = [self.me] if self.own == "uns" else []
-        out += [n for n, vt in self.votes.items() if vt.w == "uns" and vt.alive]
-        return tuple(out)
+    # ── внутреннее ──────────────────────────────────────────────────────────
+    def _sync(self, now: float) -> None:
+        self._v.advance(now)
+        if self._tie_since is not None and not self._v.is_tie(now):
+            self._tie_off(self._v.lapsed_at(now))
 
-    def _see(self) -> tuple[Node, ...]:
-        out = [self.me] if self.own in ("see", "held") else []
-        out += [n for n, vt in self.votes.items() if vt.w in ("see", "held") and vt.alive]
-        return tuple(out)
+    def _after(self, now: float, kick: bool = False) -> None:
+        ep = self._v.episode()
+        self._asap = ep and (self._asap or kick or not self._ep)
+        self._ep = ep
+        tie = self._v.is_tie(now)
+        if tie and self._tie_since is None:
+            self._tie_since, self._tie_gone = now, None        # вернулась в срок отбоя — то же объявление
+        elif not tie and self._tie_since is not None:
+            self._tie_off(now)
 
-    def _gateway_no(self) -> int:
-        return len([n for n in self._no() if n != self.me])
+    def _tie_off(self, at: float) -> None:
+        self._tie_since = None
+        self._tie_gone = at if self._tie_told else None        # не объявленная ничья отбоя не даёт
+
+    def _round_at(self, now: float) -> float | None:
+        if not self._ep or not self._v.live():
+            return None
+        if self._asap or self._last_at is None:
+            return now
+        quick = self._dec is not None or self._v.possible(now)
+        return self._last_at + (self._fast if quick else self._slow)
+
+    def _issue(self, now: float) -> Ask | None:
+        ask = self._v.ask(now)
+        if ask is None:
+            return None
+        self._asap = self._wait_round = False
+        self._last_at = now
+        self._fast = self.timing.ask_repeat_s * self._spread(_LOW, _HIGH)
+        self._slow = self.timing.ask_slow_s * self._spread(_LOW, _HIGH)
+        return ask
+
+    def _ripe_at(self, now: float) -> float | None:
+        """Момент первого `Confirm` при нынешних голосах; решения не будет — `None`."""
+        if not self._ep:
+            return None
+        at = self._v.ripe_at(now)
+        if at is None:
+            return None
+        hold = self.timing.hold_s
+        at = max(at, self._created + hold, at if self._held_at is None else self._held_at + hold)
+        # большинство одним своим голосом — подтверждать некому: решения нет и будить незачем
+        return at if self._v.ripe_gateways(now, max(at, now)) else None
+
+    def _verdict(self, d: _Decision, now: float) -> Literal["rel", "take"] | None:
+        v = self._v
+        if not v.no_most(now):
+            return "rel"
+        if d.taken:
+            return None
+        own = v.ripe(self.me, now)
+        if v.most(lambda n: n in d.ok or (own and n == self.me)):
+            return "take"
+        if now >= d.since + self.timing.confirm_s:
+            return "rel"
+        if not v.most(lambda n: n in d.ok or n in d.waiting or (own and n == self.me)):
+            return "rel"
+        return None
 
 
 __all__ = ["CandidateMachine"]
