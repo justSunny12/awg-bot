@@ -24,8 +24,8 @@ Q_SAMPLES = {**{k: v for k, v in PM.pair_words().items() if k in qw.QKINDS},
 
 # ── слова ────────────────────────────────────────────────────────────────────
 
-def test_thirteen_kinds_with_samples():
-    assert len(qw.QKINDS) == 13 and set(Q_SAMPLES) == set(qw.QKINDS)
+def test_fifteen_kinds_with_samples():
+    assert len(qw.QKINDS) == 15 and set(Q_SAMPLES) == set(qw.QKINDS)
     assert qw.VIEWS == ("see", "sus", "uns", "new", "held") and qw.ROLES == ("lead", "fenced", "follow")
     assert qw.DEFAULT_PORT == 8789
 
@@ -190,6 +190,34 @@ def test_reply_round_trip(r):
 def test_garbage_probe_is_none(data):
     """Мусор, лишние байты, чужая метка формы (в том числе `q=1` 4.2.0) — `None`, не исключение."""
     assert pb.Probe.parse(data) is None
+
+
+def test_the_hold_mark_rides_only_when_set():
+    """Отметка удержания — ключ `h` только у пробы с отметкой: проба шлюза и проба без отметки байт в байт прежние.
+    Цена ошибки: отметка, принятая из мусора, держит лидера с правом записи, когда кандидат уже забирает."""
+    plain = pb.Probe(l="a", g=4, n="b", e=12, w="see", s=7)
+    held = dataclasses.replace(plain, h=True)
+    assert b'"h"' not in plain.encode() and json.loads(held.encode())["h"] == 1
+    assert pb.Probe.parse(held.encode()) == held and pb.Probe.parse(plain.encode()) == plain
+    assert pb.Probe.parse(PROBE_DOC.replace(b"}", b', "h":0}')) == pb.Probe.parse(PROBE_DOC)
+    for bad in (b'"h":2', b'"h":true', b'"h":"1"', b'"h":null'):
+        assert pb.Probe.parse(PROBE_DOC.replace(b"}", b", " + bad + b"}")) is None, bad
+
+
+def test_a_vote_names_its_round_and_a_view_change_does_not():
+    """`qview` с `n` — голос на круг опроса, без `n` — слово по смене взгляда; `qtake` называет круг и способ."""
+    vote = qw.QView(l="a", g=1, w="uns", since=PM.AT, e=1, n=41)
+    assert qw.encode(vote)["n"] == 41 and qw.decode("qview", qw.encode(vote)).n == 41
+    change = qw.QView(l="a", g=1, w="uns", since=PM.AT, e=1)
+    assert "n" not in qw.encode(change) and qw.decode("qview", qw.encode(change)).n is None
+    body = qw.encode(qw.QTake(l="a", e=5, n=41, how="vote"))
+    for field in ("n", "how"):
+        with pytest.raises(qw.QuorumWireError):
+            qw.decode("qtake", {k: v for k, v in body.items() if k != field})
+    with pytest.raises(qw.QuorumWireError):
+        qw.decode("qtake", {**body, "how": "maybe"})
+    with pytest.raises(qw.QuorumWireError):
+        qw.decode("qtake_no", {**qw.encode(qw.QTakeNo(l="a", e=5, n=41, why="seen")), "why": "tired"})
 
 
 def test_garbage_reply_is_none():

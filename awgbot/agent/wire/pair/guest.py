@@ -20,7 +20,8 @@ from typing import Annotated, ClassVar, Final, Literal, Mapping, cast
 
 from awgbot.agent.wire import _shape
 from awgbot.agent.wire.pair.words import NeedRelease, Version, WireError, WireFault
-from awgbot.agent.wire.quorum.words import QAsk, QNeed, QPause, QRel, QShare, QState, QTake, QView
+from awgbot.agent.wire.quorum.words import (QAsk, QNeed, QPause, QRel, QShare, QState, QTake, QTakeNo, QTakeOk,
+                                            QView)
 from awgbot.proto.types import Addr4, Max
 
 PROTO: Final = "rsv"
@@ -41,7 +42,11 @@ class GwHello:
 class GwState:
     """Резерв — шлюзу: что с приёмом пользователей его сервера; `move` — номер переезда (растёт с каждым приёмом);
     `reason` — вид переезда; `e` — эпоха линии у резерва; `why` — код срыва приёма (`reserve.model.MoveFail`) —
-    шлюзу, отдавшему точку, когда открытие не состоялось."""
+    шлюзу, отдавшему точку, когда открытие не состоялось. Пока у резерва живо решение «забираю» (строка `taking`
+    кандидата: подтверждение и исполнение до открытия приёма), он говорит `taking`, а не `idle`: по `idle` шлюз
+    откатывает эпоху, поднятую `qtake`, — на записи этой эпохи стоит подтверждение, и слово «моих у него нет»
+    посреди решения сняло бы её. `idle` — когда ни приёма, ни решения нет; эпоху, поднятую не фактом, шлюз
+    откатывает только по `idle` и по `qrel`."""
     KIND: ClassVar = "state"
     state: InState
     move: int
@@ -70,17 +75,19 @@ class GwAddr:
     ip: Addr4
 
 
-GwWord = (GwHello | NeedRelease | GwState | GwPing | GwPong | GwAddr | QView | QAsk | QTake | QRel | QNeed | QShare
-          | QPause | QState)
-# имя на проводе → тип: 14 видов
+GwWord = (GwHello | NeedRelease | GwState | GwPing | GwPong | GwAddr | QView | QAsk | QTake | QTakeOk | QTakeNo | QRel
+          | QNeed | QShare | QPause | QState)
+# имя на проводе → тип: 16 видов
 KINDS: Final[Mapping[str, type]] = {"hello": GwHello, "need_release": NeedRelease, "state": GwState, "ping": GwPing,
                                    "pong": GwPong, "addr": GwAddr, "qview": QView, "qask": QAsk, "qtake": QTake,
-                                   "qrel": QRel, "qneed": QNeed, "qshare": QShare, "qpause": QPause, "qstate": QState}
-# hello, qview, qshare — шлюз; need_release, state, addr, qask, qtake, qrel, qneed, qpause, qstate — резерв;
-# ping, pong — обе стороны
+                                   "qtake_ok": QTakeOk, "qtake_no": QTakeNo, "qrel": QRel, "qneed": QNeed,
+                                   "qshare": QShare, "qpause": QPause, "qstate": QState}
+# hello, qview, qtake_ok, qtake_no, qshare — шлюз; need_release, state, addr, qask, qtake, qrel, qneed, qpause,
+# qstate — резерв; ping, pong — обе стороны
 SENDER: Final[Mapping[str, GwSender]] = {"hello": "gateway", "need_release": "reserve", "state": "reserve",
                                          "ping": "both", "pong": "both", "addr": "reserve", "qview": "gateway",
-                                         "qask": "reserve", "qtake": "reserve", "qrel": "reserve", "qneed": "reserve",
+                                         "qask": "reserve", "qtake": "reserve", "qtake_ok": "gateway",
+                                         "qtake_no": "gateway", "qrel": "reserve", "qneed": "reserve",
                                          "qshare": "gateway", "qpause": "reserve", "qstate": "reserve"}
 
 

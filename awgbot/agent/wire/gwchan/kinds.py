@@ -44,7 +44,7 @@ Kind = Literal[
     "link_next", "link_go", "link_cancel", "link_ack", "link_done",
     "join_eph", "join_ok", "join_wrong", "join_refused", "join_done", "join_done_ok", "installed",
     "claim", "upd", "upd_commit", "upd_revert", "upd_ack",
-    "qask", "qtake", "qrel", "qneed", "qpause", "qstate", "qview", "rst_part", "rst_done",
+    "qask", "qtake", "qrel", "qneed", "qpause", "qstate", "qview", "qtake_ok", "qtake_no", "rst_part", "rst_done",
     "u42_state", "u42_wait", "u42_ok", "u42_check", "u42_back"]
 # поля `hello`, которые кладут части шлюза (отпечатки применённого, копия настроек, сопряжение); значение — Json.
 # Переход `u42` полей в `hello` не кладёт: его состояние — слово `u42_state`, первое слово части после `opened`
@@ -174,6 +174,9 @@ WORDS: Final[Mapping[Kind, Word]] = {
     "qpause": Word("server", "quorum", fields={"*": F("quorum")}),
     "qstate": Word("server", "quorum", fields={"*": F("quorum")}),
     "qview": Word("gateway", "quorum", pad=256, fields={"*": F("quorum")}),
+    # ответ шлюза на `qtake{how: vote}` своего сервера — кандидата своего возврата из отъезда
+    "qtake_ok": Word("gateway", "quorum", pad=256, fields={"*": F("quorum")}),
+    "qtake_no": Word("gateway", "quorum", pad=256, fields={"*": F("quorum")}),
     # ── резервная копия сервера из чата бота шлюза (правило — backups) ───────
     "rst_part": Word("gateway", "restore", fields={"*": F("part")}),   # поля части — relay.py
     "rst_done": Word("server", "restore", fields={"id": F("str16"), "ok": F("bool"),

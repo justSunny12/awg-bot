@@ -10,25 +10,24 @@ from typing import Mapping
 @dataclass(frozen=True)
 class TimingDigits:
     probe_seconds: int
-    no_seconds: int
     yes_window_seconds: int
     down_seconds: int
     up_seconds: int
     unfence_seconds: int
     ask_repeat_seconds: int
-    grace_seconds: int
+    vote_seconds: int
+    pledge_seconds: int
     pause_seconds: int
+    tie_seconds: int
     tie_clear_seconds: int
-    pledge_minutes: int
-    tie_minutes: int
-    rf_block_minutes: int
 
     def to_dict(self) -> dict[str, int]:
         return {f.name: int(getattr(self, f.name)) for f in fields(self)}
 
     @classmethod
     def from_dict(cls, d: Mapping[str, object]) -> "TimingDigits | None":
-        """Нет ключа, лишний ключ или не целое — `None` (раздел без цифр)."""
+        """Нет ключа, лишний ключ или не целое — `None` (раздел без цифр: шлюз с таким разделом не голосует —
+        умолчаний вместо цифр лидера нет)."""
         names = tuple(f.name for f in fields(cls))
         if set(d) != set(names):
             return None

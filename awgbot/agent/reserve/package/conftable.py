@@ -63,7 +63,6 @@ _PICK: Final[tuple[tuple[str, str, str], ...]] = (
         "server_host", "server_port", "subnet_prefix", "subnet_cidr", "ip_host_start", "ip_host_end")),
     # цифры кворума основы и порт её ответчика — гость ведёт её линию ими
     ("reserve.yaml", "quorum", GUEST),
-    ("reserve.yaml", "rf_block_minutes", GUEST),
 )
 
 MAP: Final[tuple[Entry, ...]] = tuple((sfile, skey, part, *conflayout.place(sfile, skey))

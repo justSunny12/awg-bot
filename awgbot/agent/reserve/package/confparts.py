@@ -22,11 +22,11 @@ FORBIDDEN: Final = ("awg", "network", "docker", "backup", "gateway", "updates", 
                     "dnsmasq_conf", "dnsmasq_service", "conf_dir")
 _MISS: Final = object()
 # цифры кворума в порядке формы настроек: (ключ, поле `Timing`, множитель поля)
-_DIGITS: Final = (("probe_seconds", "probe_s", 1), ("no_seconds", "no_s", 1), ("yes_window_seconds", "yes_window_s", 1),
+_DIGITS: Final = (("probe_seconds", "probe_s", 1), ("yes_window_seconds", "yes_window_s", 1),
                   ("down_seconds", "down_s", 1), ("up_seconds", "up_s", 1), ("unfence_seconds", "unfence_s", 1),
-                  ("ask_repeat_seconds", "ask_repeat_s", 1), ("grace_seconds", "grace_s", 1),
-                  ("pause_seconds", "pause_s", 1), ("tie_clear_seconds", "tie_clear_s", 1),
-                  ("pledge_minutes", "pledge_s", 60), ("tie_minutes", "tie_s", 60))
+                  ("ask_repeat_seconds", "ask_repeat_s", 1), ("vote_seconds", "vote_s", 1),
+                  ("pledge_seconds", "pledge_s", 1), ("pause_seconds", "pause_s", 1), ("tie_seconds", "tie_s", 1),
+                  ("tie_clear_seconds", "tie_clear_s", 1))
 
 
 def looks_like_path(v: object) -> bool:
@@ -66,8 +66,8 @@ def _scalar(v: Any) -> bool:
 
 
 def guest_reserve(rsv: Mapping[str, Any]) -> dict[str, Any]:
-    """{quorum: {…цифры, port}, rf_block_minutes} из раздела вида `reserve`: только известные ключи, числа; не
-    число — умолчание поля."""
+    """{quorum: {…цифры, port}} из раздела вида `reserve`: только известные ключи, числа; не число — умолчание
+    поля."""
     d = Timing()
     q = rsv.get("quorum")
     q = q if isinstance(q, dict) else {}
@@ -83,9 +83,7 @@ def guest_reserve(rsv: Mapping[str, Any]) -> dict[str, Any]:
         return default
     digits: dict[str, Any] = {key: num(q.get(key, getattr(d, fld) // mult), getattr(d, fld) // mult)
                               for key, fld, mult in _DIGITS}
-    rf = rsv.get("rf_block_minutes")
-    rf_min = d.rf_block_s // 60 if rf is None else num(rf, d.rf_block_s // 60)
-    return {"quorum": {**digits, "port": num(q.get("port", d.port), d.port)}, "rf_block_minutes": rf_min}
+    return {"quorum": {**digits, "port": num(q.get("port", d.port), d.port)}}
 
 
 def by_stem(files: Mapping[str, Mapping[str, object]]) -> dict[str, dict[str, Any]]:

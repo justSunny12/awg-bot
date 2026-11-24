@@ -48,9 +48,9 @@ SECRET_MARK = "DUMMY-SECRET-TOKEN-7f3a"                   # то, чего не 
 PRIMARY = PrimaryState(status="dead", since=M1, healthy=False, can_return=True)
 HOSTED = HostedState(name="Alpha", self_host="203.0.113.10", since=M1, reason="code", primary=PRIMARY,
                      return_immediate=False, own_name="Beta", rf_via=True, rf_cidr="169.254.77.4/30", tg_hold="pult")
-TIMING = TimingDigits(probe_seconds=15, no_seconds=60, yes_window_seconds=90, down_seconds=60, up_seconds=240,
-                      unfence_seconds=60, ask_repeat_seconds=30, grace_seconds=30, pause_seconds=600,
-                      tie_clear_seconds=300, pledge_minutes=10, tie_minutes=30, rf_block_minutes=15)
+TIMING = TimingDigits(probe_seconds=15, yes_window_seconds=90, down_seconds=60, up_seconds=240, unfence_seconds=60,
+                      ask_repeat_seconds=30, vote_seconds=90, pledge_seconds=600, pause_seconds=600, tie_seconds=1800,
+                      tie_clear_seconds=300)
 JRN_CUT = GuestJrn(e=7, last=120, fork=100, cut=M1)
 JRN_PLAIN = GuestJrn(e=7, last=121, fork=100)
 

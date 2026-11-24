@@ -343,6 +343,46 @@ def test_a_due_of_the_same_boot_comes_by_the_monotonic_clock_and_a_host_clock_ju
     assert rig.row("out").state == "away" and rig.row("out").due is None
 
 
+
+def test_a_new_due_wakes_the_tick_at_its_moment(rig):
+    """Срок исполняется побудкой такта, а не ожиданием очередного: переход, поставивший срок, после фиксации
+    называет время до него, такт до срока — остаток. Цена ошибки: срок строки автомата опаздывает на такт модуля."""
+    _out(rig, _timed(rig))
+    rig.engine.send("out", Event("go"))
+    assert rig.wakes == [60.0]
+    rig.mono[0] += 20
+    rig.engine.tick()
+    assert rig.wakes == [60.0, 40.0]
+    rig.mono[0] += 40
+    rig.engine.tick()
+    assert rig.row("out").state == "away" and rig.wakes == [60.0, 40.0], "срока больше нет — будить не к чему"
+
+
+def test_a_due_that_came_without_a_transition_does_not_spin_the_tick(rig):
+    """Наступивший срок, на который у таблицы нет перехода, ждёт очередного такта: побудки «через ноль» нет."""
+    _out(rig, [rule("out.T01", ["home"], "go", "going", due=lambda f: rig.engine.due(60))])
+    rig.engine.send("out", Event("go"))
+    rig.mono[0] += 61
+    rig.wakes.clear()
+    rig.engine.tick()
+    assert rig.row("out").state == "going" and rig.wakes == []
+
+
+def test_a_due_rebased_from_another_boot_wakes_for_what_is_left(rig):
+    """Срок чужой загрузки хоста судит такт; оставшийся после него срок переставлен на нынешнюю загрузку — и такт
+    будится на его остаток."""
+    _out(rig, [rule("out.T01", ["home"], "go", "going", due=lambda f: rig.engine.due(60))])
+    rig.engine.send("out", Event("go"))
+    rig.boot[0] = "boot-2"
+    again = rig.restart()
+    _out(again, [rule("out.T01", ["home"], "go", "going", due=lambda f: again.engine.due(60))])
+    again.wakes.clear()
+    again.engine.tick()
+    due = again.row("out").due
+    assert due is not None and due.boot == "boot-2"
+    assert again.wakes == [pytest.approx(60, abs=1)]
+
+
 def test_a_due_of_another_boot_is_one_host_rebooted_at_the_start(rig):
     _out(rig, _timed(rig))
     rig.engine.send("out", Event("go"))

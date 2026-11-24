@@ -23,9 +23,10 @@ GW = M.guest_words()
 # ── гостевой канал ───────────────────────────────────────────────────────────
 
 def test_guest_dictionary():
-    assert len(g.KINDS) == 14 and set(g.KINDS) == set(g.SENDER) == set(GW)
+    assert len(g.KINDS) == 16 and set(g.KINDS) == set(g.SENDER) == set(GW)
     assert g.PROTO == "rsv"
-    assert {k for k, v in g.SENDER.items() if v == "gateway"} == {"hello", "qview", "qshare"}
+    assert {k for k, v in g.SENDER.items() if v == "gateway"} == {"hello", "qview", "qtake_ok", "qtake_no",
+                                                                           "qshare"}
     assert {k for k, v in g.SENDER.items() if v == "both"} == {"ping", "pong"}
     assert g.KINDS["need_release"] is w.NeedRelease
 

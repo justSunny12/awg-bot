@@ -5,7 +5,10 @@
             "i":{"hs":37, "flow":true, "at":"2026-11-02T14:07:10+03:00"}}
 
 `n` — узел; ответчик сверяет его с адресом источника (`addrs.node_of_addr`), иначе пробу не считает. `w` — взгляд
-голосующего до этой пробы, `e` — известная ему эпоха, `s` — номер пробы. `r` — роль ответчика; `y`, `v` — счёт
+голосующего до этой пробы, `e` — известная ему эпоха, `s` — номер пробы. Необязательное `"h":1` — отметка удержания:
+её ставит только голосующий второго сервера (кандидат линии), только при взгляде `see` и только пока у кандидата
+нет большинства годных «нет» и нет решения; шлюз её не ставит, от узла-шлюза ответчик её не слушает. Поколение `g`
+условием счёта «да» не служит (состав меняется совместным счётом, а не окном). `r` — роль ответчика; `y`, `v` — счёт
 лидера; `i` — справка: устройств на связи (по правилу «на связи» `traffic`, зонды не в счёте), идёт ли трафик
 (рост приёма за 90 с), когда снята. Мусор, лишние байты, чужая метка формы `q` — `None`: подписи поверх туннеля нет,
 подделка без ключа зонда невозможна, повтор отсекает AWG. Метка формы — одна (`Q`), стороны одной линии.
@@ -21,8 +24,8 @@ from awgbot.agent.wire.quorum.nodes import Side, parse_node
 MAX_DGRAM: Final = 512
 Q: Final = 5                              # метка формы датаграммы
 
-# see — вижу лидера; sus — пропуск ответа; uns — не вижу дольше T_no; new — ответов ещё не было; held — «вижу»,
-# но держу обязательство «нет» (`agent/quorum`)
+# see — вижу лидера; sus — пропуск ответа (досылки идут с ним); uns — не вижу: третий пропуск подряд; new — ответов
+# ещё не было; held — «вижу», но держу обязательство «нет» (`agent/quorum`)
 View = Literal["see", "sus", "uns", "new", "held"]
 # lead — ответчик несёт пользователей линии и вправе писать; fenced — несёт, но лишён кворума; follow — отъезд:
 # пользователи линии у второго сервера, ответчик на своём сервере считает «да» для возврата
@@ -45,27 +48,33 @@ class Probe:
     e: int
     w: View
     s: int
+    h: bool = False                       # отметка удержания (на проводе — `"h":1`, без отметки ключа нет)
 
     def encode(self) -> bytes:
         """Датаграмма ASCII не длиннее `MAX_DGRAM`."""
-        return json.dumps({"q": Q, "l": self.l, "g": int(self.g), "n": self.n, "e": int(self.e), "w": self.w,
-                           "s": int(self.s)}, separators=(",", ":")).encode("ascii")
+        body: dict[str, object] = {"q": Q, "l": self.l, "g": int(self.g), "n": self.n, "e": int(self.e), "w": self.w,
+                                   "s": int(self.s)}
+        if self.h:
+            body["h"] = 1
+        return json.dumps(body, separators=(",", ":")).encode("ascii")
 
     @classmethod
     def parse(cls, data: bytes) -> "Probe | None":
-        """Не по форме — `None`."""
+        """Не по форме — `None` (и отметка удержания не 0 и не 1)."""
         d = _load(data)
         if d is None:
             return None
         l, n, w = d.get("l"), d.get("n"), d.get("w")
         g, e, s = _int(d.get("g"), 1, _MAX_S), _int(d.get("e"), 0, _MAX_S), _int(d.get("s"), 0, _MAX_S)
-        if l not in ("a", "b") or w not in _VIEWS or g is None or e is None or s is None or not isinstance(n, str):
+        h = _int(d.get("h", 0), 0, 1)
+        if l not in ("a", "b") or w not in _VIEWS or g is None or e is None or s is None or h is None \
+                or not isinstance(n, str):
             return None
         try:
             parse_node(n)
         except ValueError:
             return None
-        return cls(l, g, n, e, w, s)
+        return cls(l, g, n, e, w, s, bool(h))
 
 
 @dataclass(frozen=True)

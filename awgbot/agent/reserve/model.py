@@ -194,8 +194,7 @@ TakeBlock = Literal["busy", "not_home", "not_ready", "direction", "no_data", "ma
 
 # ── настройки ────────────────────────────────────────────────────────────────
 # `reserve.suspect_seconds` ниже планки «такт + keepalive» не исполняется — планка остаётся правилом сессии.
-# `reserve.quorum.*`, `reserve.rf_block_minutes` объявляет
-# `agent/quorum` (собираются здесь), `reserve.tg_pool_*` — `channels.telegram`.
+# `reserve.quorum.*` объявляет `agent/quorum` (собираются здесь), `reserve.tg_pool_*` — `channels.telegram`.
 _F: Final = "agent/reserve.yaml"
 READY: Final = Setting("reserve.ready", False, Limits("bool"), _F, screen=True)
 RETURN: Final = Setting("reserve.return", "immediate", Limits("str", choices=("immediate", "button")), _F, screen=True)
@@ -210,7 +209,7 @@ ZONE_POOL: Final = Setting("reserve.zone_pool", "169.254.96.0/19", Limits("str",
 RSV_CIDRS: Final = Setting("reserve.rsv_cidrs", ("10.99.97.0/30", "10.99.97.4/30"), Limits("list"), _F, hot=False)
 SUSPECT_S: Final = Setting("reserve.suspect_seconds", 40, Limits("int", 5, 3600), _F)
 PROBE_S: Final = Setting("reserve.probe_seconds", 15, Limits("int", 5, 600), _F)
-ASK_S: Final = Setting("reserve.ask_seconds", 60, Limits("int", 5, 3600), _F)
+ASK_S: Final = Setting("reserve.ask_seconds", 10, Limits("int", 5, 3600), _F)
 NOTIFY_ONLINE_MIN: Final = Setting("reserve.notify_online_minutes", 15, Limits("int", 1, 1440, unit="min"), _F)
 PKG_MIN: Final = Setting("reserve.pkg_minutes", 30, Limits("int", 1, 1440, unit="min"), _F)
 MIN_INTERVAL_MIN: Final = Setting("reserve.min_interval_minutes", 30, Limits("int", 0, 1440, unit="min"), _F)

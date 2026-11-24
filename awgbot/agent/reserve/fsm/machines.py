@@ -70,10 +70,14 @@ def _matches(src: tuple[str, ...], row: Row) -> bool:
 class Machines:
     def __init__(self, kernel: Kernel, clock: Clock, events: Emitter, boot: Callable[[], str], *,
                  monotonic: Callable[[], float] = time.monotonic, pool: futures.Executor | None = None,
-                 kick: Callable[[], None] | None = None) -> None:
+                 kick: Callable[[], None] | None = None,
+                 wake_in: Callable[[float], None] | None = None) -> None:
         """`boot` — идентификатор нынешней загрузки хоста (`health.boot().id`; отказ — исключение: сроки в этот
         такт не судятся). `pool` — где исполнять действия (нет — в потоке такта, по одному). `kick` — «в очереди
-        появилось действие» после фиксации перехода: модуль будит свой такт."""
+        появилось действие» после фиксации перехода: модуль будит свой такт. `wake_in` — «разбуди мой такт через
+        столько секунд»: после фиксации перехода, сменившего срок строки, и в конце такта движок называет время до
+        ближайшего ещё не наступившего срока строк нынешней загрузки (модуль ставит разовый запуск такта —
+        `Timer.after`, целые секунды вверх); без него срок замечает очередной такт."""
         self._kernel: Final = kernel
         self._clock: Final = clock
         self._events: Final = events
@@ -81,6 +85,7 @@ class Machines:
         self._monotonic: Final = monotonic
         self._pool: Final = pool
         self._kick: Final = kick
+        self._wake_in: Final = wake_in
         self._specs: dict[MachineKey, MachineSpec[object]] = {}
         self._stores: dict[MachineKey, Store] = {}
         self._views: dict[type, tuple[MachineKey, Callable[[Row], object]]] = {}
@@ -240,7 +245,25 @@ class Machines:
             self._step(cur, s.machine, s.event, depth + 1)
         if queued and self._kick is not None:
             self._kernel.after_commit(self._kick)
+        if new.due is not None and new.due != row.due and self._wake_in is not None:
+            self._kernel.after_commit(self._arm)
         return rule.id
+
+    def _arm(self) -> None:
+        """Побудка такта к ближайшему сроку. В счёт идут только сроки нынешней загрузки, ещё не наступившие:
+        наступивший срок, на который у таблицы нет перехода, ждёт очередного такта и такт по кругу не будит;
+        срок чужой загрузки судит такт."""
+        if self._wake_in is None:
+            return
+        try:
+            boot = self._booted()
+            now = self._monotonic()
+            ahead = [r.due.mono for r in self.rows() if r.due is not None and r.due.boot == boot and r.due.mono > now]
+        except Exception as e:                            # noqa: BLE001 — не узнать: срок заметит очередной такт
+            log.info("автоматы резерва: ближайший срок не прочитан — побудки нет: %s", e)
+            return
+        if ahead:
+            self._wake_in(min(ahead) - now)
 
     # ── старт и такт ─────────────────────────────────────────────────────────
     def start(self) -> None:
@@ -295,6 +318,7 @@ class Machines:
         self._drain()
         with self._kernel.tx(immediate=True, owner=OWNER) as cur:
             store.effects_sweep(cur, CLOSED_KEEP)
+        self._arm()
 
     # ── действия ─────────────────────────────────────────────────────────────
     def _run_of(self, effect: object) -> Run | None:

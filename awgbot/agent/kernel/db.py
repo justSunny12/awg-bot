@@ -380,7 +380,37 @@ class Kernel:
         for fn in after:
             self._after_one(fn)
 
-    # ── чтение-снимок ────────────────────────────────────────────────────────
+    # ── на диск ──────────────────────────────────────────────────────────────
+
+    def to_disk(self) -> None:
+        """Всё, что зафиксировано в базе к этому мигу, — на диск. База живёт в WAL под `synchronous = NORMAL`:
+        обычный коммит переживает перезапуск процесса, но не пропажу питания хоста, пока не пройдёт чекпоинт.
+        Здесь — своя пустая транзакция под `FULL` (номер схемы переписывается тем же значением): её коммит
+        синхронизирует журнал WAL целиком, вместе с кадрами прежних коммитов всех потоков. Зовут перед словом,
+        которое обещает другой стороне записанное: сначала своя фиксация, потом `to_disk()`, потом слово.
+        Подписчиков коммита не будит: данных не меняет. Уровень сохранности SQLite внутри транзакции не меняет —
+        вызов из потока с открытой транзакцией — ошибка (`RuntimeError`); под чтением-снимком —
+        `SnapshotWriteError`."""
+        if getattr(self._txl, "snap", None) is not None:
+            raise SnapshotWriteError("запись на диск под чтением-снимком")
+        conn = self.conn()
+        if getattr(self._txl, "depth", 0) or conn.in_transaction:
+            raise RuntimeError("to_disk внутри транзакции")
+        conn.execute("PRAGMA synchronous = FULL")
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                version = int(conn.execute("PRAGMA user_version").fetchone()[0])
+                conn.execute(f"PRAGMA user_version = {version}")
+                conn.commit()
+            except BaseException:
+                if conn.in_transaction:
+                    conn.rollback()
+                raise
+        finally:
+            conn.execute("PRAGMA synchronous = NORMAL")
+
+    # ── чтение-снимок────────────────────────────────────────────────────────
 
     def snapshot(self) -> AbstractContextManager[None]:
         """Читающая транзакция потока: всё прочитанное внутри — состояние базы на вход, сколько

@@ -91,7 +91,7 @@ def test_a_stale_handshake_tells_nothing(rig):
 
 # ── исполнитель GwSay ────────────────────────────────────────────────────────
 VIEW = q.QView(l="a", g=2, w="uns", since=AT, e=4, t="r", i=INFO)      # своему шлюзу: кворум линии этого сервера
-ASK = q.QAsk(l="a", g=2)                                                # шлюзу основы: резерв спрашивает его взгляд
+ASK = q.QAsk(l="a", g=2, n=7)                                                # шлюзу основы: резерв спрашивает его взгляд
 
 
 def _gw_say(rig: Rig, *effects: GwSay) -> int:

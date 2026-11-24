@@ -93,6 +93,7 @@ class Rig:
     mono: list[float] = field(default_factory=lambda: [1000.0])
     boot: list[str] = field(default_factory=lambda: ["boot-1"])
     kicks: list[int] = field(default_factory=list)
+    wakes: list[float] = field(default_factory=list)
     roles: list[tuple[str, str]] = field(default_factory=list)
 
     def spec(self, key: str, states: Sequence[str], events: Sequence[str], table: Sequence[Transition[Facts]],
@@ -116,10 +117,11 @@ def _rig(kernel: Kernel, clock: FakeClock, events: Events, old: Rig | None = Non
          pool: Any = None) -> Rig:
     holder: list[Rig] = []
     engine = Machines(kernel, clock.clock, events, lambda: holder[0].boot[0], monotonic=lambda: holder[0].mono[0],
-                      pool=pool, kick=lambda: holder[0].kicks.append(1))
+                      pool=pool, kick=lambda: holder[0].kicks.append(1), wake_in=lambda s: holder[0].wakes.append(s))
     rig = Rig(kernel=kernel, clock=clock, events=events, engine=engine)
     if old is not None:
         rig.facts, rig.mono, rig.boot, rig.kicks, rig.roles = old.facts, old.mono, old.boot, old.kicks, old.roles
+        rig.wakes = old.wakes
     holder.append(rig)
     return rig
 

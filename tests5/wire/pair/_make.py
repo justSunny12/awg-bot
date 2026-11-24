@@ -16,9 +16,9 @@ H64 = "ab" * 32
 AT = "2026-11-19T12:00:00+03:00"
 KEY = base64.b64encode(b"\x02" * 32).decode()
 BLOB = "cd" * 40
-TD = qt.TimingDigits(probe_seconds=15, no_seconds=45, yes_window_seconds=40, down_seconds=20, up_seconds=100,
-                     unfence_seconds=30, ask_repeat_seconds=30, grace_seconds=120, pause_seconds=300,
-                     tie_clear_seconds=60, pledge_minutes=10, tie_minutes=3, rf_block_minutes=15)
+TD = qt.TimingDigits(probe_seconds=15, yes_window_seconds=27, down_seconds=15, up_seconds=55, unfence_seconds=30,
+                     ask_repeat_seconds=4, vote_seconds=15, pledge_seconds=30, pause_seconds=300, tie_seconds=90,
+                     tie_clear_seconds=60)
 ADMIN = ({"p": "telegram", "s": "100000001", "h": "admin_one"},)
 INFO = q.ProbeInfo(hs=3, flow=True, at=AT)
 PROBE = q.ProbeParams(addr="169.254.88.130", priv=KEY, opts=(q.AwgOpt("Jc", "4"),), peer_pub=KEY, psk=KEY,
@@ -118,9 +118,11 @@ def guest_words() -> dict[str, Any]:
         "ping": g.GwPing(n=H16),
         "pong": g.GwPong(n=H16),
         "addr": g.GwAddr(ip="203.0.113.9"),
-        "qview": q.QView(l="a", g=2, w="see", since=AT, e=4),
-        "qask": q.QAsk(l="a", g=2),
-        "qtake": q.QTake(l="a", e=5),
+        "qview": q.QView(l="a", g=2, w="see", since=AT, e=4, n=7),
+        "qask": q.QAsk(l="a", g=2, n=7),
+        "qtake": q.QTake(l="a", e=5, n=7, how="vote"),
+        "qtake_ok": q.QTakeOk(l="a", e=5, n=7),
+        "qtake_no": q.QTakeNo(l="a", e=5, n=7, why="seen"),
         "qrel": q.QRel(l="a", e=5),
         "qneed": q.QNeed(l="a", q_gen=1, since=AT, qf=H16),
         "qshare": q.QShare(l="a", q_gen=1, x=3, y=H64, qf=H16),

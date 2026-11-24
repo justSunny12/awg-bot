@@ -26,24 +26,22 @@ _SLOT: Final = re.compile(r"[0-9]{1,2}")            # номер слота в �
 
 # ── цифры времени ────────────────────────────────────────────────────────────
 TimingRule = Literal[
-    "up",            # up_seconds < yes_window_seconds + down_seconds + такт + 15
-    "yes_window",    # yes_window_seconds < 1,4·probe_seconds + 15
-    "rf_block",      # rf_block_minutes·60 ≤ up_seconds
-    "no",            # no_seconds < 2·probe_seconds
-    "down_rf",       # T_down_rf ≤ 0
-    "tie",           # tie_minutes·60 ≤ up_seconds
+    "up",            # up_seconds < yes_window_seconds + down_seconds + такт + 7 (лидер огорожен раньше самого
+                     # раннего решения: окно «да», срок лишения, запасной путь тактом, запас)
+    "yes_window",    # yes_window_seconds < ⌈1,4·probe_seconds⌉ + reply + 3 (интервал пробы + ответ + запас)
+    "vote",          # vote_seconds < 2·⌈1,4·ask_repeat_seconds⌉ + reply (один потерянный круг не рвёт окно узла)
+    "pledge",        # pledge_seconds < vote_seconds + confirm + 5 (покрывает годность голоса и подтверждение)
+    "tie",           # tie_seconds ≤ up_seconds
     "probe_port",    # probe_seconds < 5 или порт вне 1…65535
-    "grace",         # grace_seconds < 1,4·probe_seconds + reply
-    "pledge",        # pledge_minutes < 1
-    "below_tick",    # unfence, ask_repeat, pause или tie_clear меньше такта
+    "below_tick",    # down, unfence, pause или tie_clear меньше такта
 ]
 
 
 @dataclass(frozen=True)
 class TimingFault:
     """Связка цифр нарушена: правило, ключ, что есть и что нужно (целые секунды). `key` — имя цифры формы провода
-    (`TimingDigits`: `up_seconds`, `rf_block_minutes`…; оно же последняя часть ключа настройки `reserve.…`), у порта
-    ответчика — `port`."""
+    (`TimingDigits`: `up_seconds`, `vote_seconds`…; оно же последняя часть ключа настройки `reserve.quorum.…`), у
+    порта ответчика — `port`."""
     rule: TimingRule
     key: str
     have: int
@@ -52,23 +50,27 @@ class TimingFault:
 
 @dataclass(frozen=True)
 class Timing:
+    """Цифры времени линии. Настройками (и формой провода `TimingDigits`) едут одиннадцать; остальные — постоянные
+    правила: у лидера, кандидата и голосующих одной линии они обязаны совпадать по построению."""
     probe_s: int = 15             # интервал пробы P (± 40 %)
     reply_s: int = 3              # ответа нет за — пропуск
-    resend_s: int = 5             # досылка после пропуска
-    resend_n: int = 2
-    no_s: int = 45                # «не вижу» T_no
-    yes_window_s: int = 40        # окно «да» у лидера W
-    down_s: int = 20              # лишение кворума T_down
+    resend_s: int = 4             # досылка — через столько от отправки предыдущей пробы
+    resend_n: int = 2             # досылок; пропуск после последней — «не вижу»
+    uns_steps_s: tuple[int, ...] = (4, 8, 16)     # из «не вижу»: шаг первых проб, дальше обычный интервал
+    yes_window_s: int = 27        # окно «да» у лидера W; столько же свежа отметка удержания
+    down_s: int = 15              # лишение кворума T_down
     unfence_s: int = 30           # возврат к лидерству U
-    up_s: int = 100               # решение кандидата T_up
-    rf_block_s: int = 900         # кандидат сам видит лидера T_up_rf
-    ask_repeat_s: int = 30        # повтор опроса qask (± 40 %)
-    pledge_s: int = 600           # обязательство «нет» — не дольше
-    tie_s: int = 180              # ничья T_tie
+    up_s: int = 55                # окно «нет» узла у кандидата T_up
+    ask_repeat_s: int = 4         # быстрый круг опроса `qask` (± 40 %, целыми секундами: 2…6)
+    ask_slow_s: int = 30          # редкий круг опроса (± 40 %): решение сейчас невозможно
+    vote_s: int = 15              # голос годен столько от выдачи опроса
+    pledge_s: int = 30            # обязательство «нет» — столько от последнего «нет»
+    confirm_s: int = 10           # срок подтверждения «забираю»
+    hold_gap_s: int = 10          # подтверждение — не раньше up_s + столько после своей отметки удержания
+    tie_s: int = 90               # ничья T_tie
     tie_clear_s: int = 60         # отбой ничьей
-    grace_s: int = 120            # окно прежнего поколения
     pause_s: int = 300            # плановая пауза лидера — не дольше
-    tick_s: int = 5
+    tick_s: int = 5               # такт — запасной путь: сроки исполняются побудкой (`deadline` машин)
     port: int = DEFAULT_PORT
 
     @property
@@ -76,12 +78,26 @@ class Timing:
         return (14 * self.probe_s + 9) // 10            # в целых: 1.4 * 15 в плавающей — 21.000…04
 
     @property
-    def start_quiet_s(self) -> int:         # max(pause_s, yes_window_s, down_s)
-        return max(self.pause_s, self.yes_window_s, self.down_s)
+    def detect_s(self) -> int:
+        """От отправки пробы до «не вижу» по третьему пропуску: reply + resend_n·resend (11 с). Досылки несут `sus`,
+        поэтому последняя проба со взглядом `see` ушла не позже чем за столько до «не вижу»."""
+        return self.reply_s + self.resend_n * self.resend_s
 
     @property
-    def down_rf_s(self) -> int:             # rf_block_s − (up_s − down_s)
-        return self.rf_block_s - (self.up_s - self.down_s)
+    def no_s(self) -> int:
+        """Запасной срок «не вижу» от последнего ответа: ⌈1,4·P⌉ + detect (32 с). Основной путь — третий пропуск
+        подряд; срок — мера молчания под паузой лидера и после слепоты своего сокета."""
+        return self.fresh_s + self.detect_s
+
+    @property
+    def hold_s(self) -> int:
+        """Кандидат не просит подтверждения раньше чем через столько после своей последней отметки удержания (и
+        после своего старта): up + hold_gap (65 с) — лидер, державшийся отметкой, к этому сроку огорожен."""
+        return self.up_s + self.hold_gap_s
+
+    @property
+    def start_quiet_s(self) -> int:         # max(pause_s, yes_window_s, down_s)
+        return max(self.pause_s, self.yes_window_s, self.down_s)
 
     def fault(self) -> TimingFault | None:
         """Связка цифр: `None` — сходятся. Главное свойство — «лидер останавливается раньше, чем кандидат начинает»:
@@ -91,31 +107,30 @@ class Timing:
 
     @classmethod
     def of(cls, digits: TimingDigits | None, port: int = DEFAULT_PORT) -> "Timing":
-        """Из формы провода (раздел `quorum` документа шлюза, `st.quo.tm`) или значений настроек; нет — умолчания;
-        значение не целое — умолчание поля."""
+        """Из формы провода (раздел `quorum` документа шлюза, `st.quo.tm`) или значений настроек; значение не целое —
+        умолчание поля. `digits is None` — умолчания: так собирает сервер, у которого значений настроек ещё нет;
+        шлюз с разделом без цифр машину не собирает вовсе — он не голосует (`TimingDigits.from_dict`)."""
         d = cls(port=port if isinstance(port, int) and not isinstance(port, bool) else DEFAULT_PORT)
         if digits is None:
             return d
 
-        def num(v: object, default: int, mult: int = 1) -> int:
-            return v * mult if isinstance(v, int) and not isinstance(v, bool) else default
+        def num(v: object, default: int) -> int:
+            return v if isinstance(v, int) and not isinstance(v, bool) else default
 
         g = digits
-        return cls(probe_s=num(g.probe_seconds, d.probe_s), no_s=num(g.no_seconds, d.no_s),
-                   yes_window_s=num(g.yes_window_seconds, d.yes_window_s), down_s=num(g.down_seconds, d.down_s),
-                   up_s=num(g.up_seconds, d.up_s), rf_block_s=num(g.rf_block_minutes, d.rf_block_s, 60),
+        return cls(probe_s=num(g.probe_seconds, d.probe_s), yes_window_s=num(g.yes_window_seconds, d.yes_window_s),
+                   down_s=num(g.down_seconds, d.down_s), up_s=num(g.up_seconds, d.up_s),
                    unfence_s=num(g.unfence_seconds, d.unfence_s), ask_repeat_s=num(g.ask_repeat_seconds, d.ask_repeat_s),
-                   grace_s=num(g.grace_seconds, d.grace_s), pause_s=num(g.pause_seconds, d.pause_s),
-                   tie_clear_s=num(g.tie_clear_seconds, d.tie_clear_s), pledge_s=num(g.pledge_minutes, d.pledge_s, 60),
-                   tie_s=num(g.tie_minutes, d.tie_s, 60), port=d.port)
+                   vote_s=num(g.vote_seconds, d.vote_s), pledge_s=num(g.pledge_seconds, d.pledge_s),
+                   pause_s=num(g.pause_seconds, d.pause_s), tie_s=num(g.tie_seconds, d.tie_s),
+                   tie_clear_s=num(g.tie_clear_seconds, d.tie_clear_s), port=d.port)
 
     def digits(self) -> TimingDigits:
-        return TimingDigits(probe_seconds=self.probe_s, no_seconds=self.no_s, yes_window_seconds=self.yes_window_s,
+        return TimingDigits(probe_seconds=self.probe_s, yes_window_seconds=self.yes_window_s,
                             down_seconds=self.down_s, up_seconds=self.up_s, unfence_seconds=self.unfence_s,
-                            ask_repeat_seconds=self.ask_repeat_s, grace_seconds=self.grace_s,
-                            pause_seconds=self.pause_s, tie_clear_seconds=self.tie_clear_s,
-                            pledge_minutes=self.pledge_s // 60, tie_minutes=self.tie_s // 60,
-                            rf_block_minutes=self.rf_block_s // 60)
+                            ask_repeat_seconds=self.ask_repeat_s, vote_seconds=self.vote_s,
+                            pledge_seconds=self.pledge_s, pause_seconds=self.pause_s, tie_seconds=self.tie_s,
+                            tie_clear_seconds=self.tie_clear_s)
 
 
 # ── состав и счёт ────────────────────────────────────────────────────────────
@@ -134,6 +149,20 @@ def half_or_more(k: int, v: int) -> bool:
 
 
 @dataclass(frozen=True)
+class Ensemble:
+    """Голосующие одного состава линии (состав без лидера) под его поколением. Машины считают по ансамблю:
+    действующему, а пока предложенный состав не вступил в силу — по действующему и предложенному, по каждому
+    отдельно («да» не меньше половины там и там; «нет» больше половины там и там). Голос узла идёт в счёт каждого
+    ансамбля, где узел есть."""
+    g: int
+    voters: tuple[Node, ...]
+
+    @property
+    def v(self) -> int:
+        return len(self.voters)
+
+
+@dataclass(frozen=True)
 class Members:
     """Состав линии с правилами: кто голосует о лидере, порог, возможны ли решения по голосам."""
     form: MembersForm
@@ -147,6 +176,10 @@ class Members:
         if leader not in self.form.members:
             raise ValueError("leader")
         return tuple(m for m in self.form.members if m != leader)
+
+    def ensemble(self, leader: Node) -> Ensemble:
+        """Ансамбль этого состава для машин; лидер не в составе — `ValueError`."""
+        return Ensemble(int(self.form.g), self.voters(leader))
 
     def v(self, leader: Node) -> int:
         return len(self.voters(leader))
@@ -235,17 +268,32 @@ LeaderStep = Literal["hold", "fence", "unfence"]
 
 @dataclass(frozen=True)
 class Ask:
-    nodes: tuple[Node, ...]                # кого опросить `qask`
+    """Круг опроса `n`: `qask{n}` узлам `nodes` — всем шлюзам линии с живым каналом (и видящим: их «вижу» нужно
+    счёту и ничьей). Голос на этот круг годен `vote_s` от выдачи шага."""
+    nodes: tuple[Node, ...]
+    n: int
 
 
 @dataclass(frozen=True)
-class Rel:
-    """Большинства «нет» больше нет или решение не прошло предусловия: `qrel` голосующим."""
+class Confirm:
+    """Окна «нет» вышли у большинства: просить подтверждение — `qtake{e, n, how: vote}` шлюзам `nodes` (множество N
+    без своего голоса; при повторе — те из N, кто ещё не ответил). Эпоху и запись решения ведёт вызывающий."""
+    nodes: tuple[Node, ...]
+    n: int
 
 
 @dataclass(frozen=True)
 class Take:
-    """«Нет» больше половины держится срок: забираю."""
+    """Подтвердивших вместе со своим голосом больше половины: решение «забираю» принято — к исполнению. `nodes` —
+    подтвердившие шлюзы."""
+    nodes: tuple[Node, ...]
+
+
+@dataclass(frozen=True)
+class Rel:
+    """Решение снято: срок подтверждения вышел, отказ уронил N до половины либо большинство годных «нет» распалось
+    в исполнении. `nodes` — все шлюзы, кому шёл `Confirm` этого решения: им `qrel{e}`."""
+    nodes: tuple[Node, ...]
 
 
 @dataclass(frozen=True)
@@ -253,7 +301,10 @@ class Tie:
     over: bool = False                     # ничья объявлена / ничьей нет дольше срока отбоя
 
 
-CandidateStep = Ask | Rel | Take | Tie
+CandidateStep = Ask | Confirm | Take | Rel | Tie
+
+# ответ голосующего на `qtake`: записываю e + 1 / отказ с причиной слова `qtake_no` (`wire.quorum.words.TakeWhy`)
+TakeAnswer = Literal["ok", "seen", "lapsed", "epoch"]
 
 
 @dataclass(frozen=True)
@@ -263,7 +314,7 @@ class ProbeDue:
 
 @dataclass(frozen=True)
 class Viewed:
-    view: Literal["see", "sus", "uns"]     # взгляд сменился: `qview` кандидату и копия лидеру
+    view: Literal["see", "sus", "uns"]     # взгляд сменился: `qview` без `n` кандидату и копия лидеру
 
 
 @dataclass(frozen=True)
@@ -273,7 +324,7 @@ class Adopt:
 
 @dataclass(frozen=True)
 class Unpledged:
-    """Срок обязательства «нет» вышел или линия ушла за его эпоху."""
+    """Срок обязательства «нет» вышел или линия ушла за его эпоху: запись обязательства с диска — прочь."""
 
 
 VoterStep = ProbeDue | Viewed | Adopt | Unpledged
@@ -281,7 +332,8 @@ VoterStep = ProbeDue | Viewed | Adopt | Unpledged
 
 @dataclass(frozen=True)
 class Tally:
-    """Счёт для показа: кто «да», кто «нет», кто молчит."""
+    """Счёт для показа: кто «да», кто «нет», кто молчит (у кандидата — по годным голосам; у обеих машин — по
+    действующему составу)."""
     yes: tuple[Node, ...]
     no: tuple[Node, ...]
     silent: tuple[Node, ...]
@@ -313,22 +365,20 @@ def probe_rule_on(iface_addrs: Sequence[IfAddr4]) -> bool:
 _F: Final = "agent/reserve.yaml"
 PORT: Final = Setting("reserve.quorum.port", DEFAULT_PORT, Limits("int", 1, 65535), _F, hot=False)
 PROBE_S: Final = Setting("reserve.quorum.probe_seconds", 15, Limits("int", 5, 300), _F)
-NO_S: Final = Setting("reserve.quorum.no_seconds", 45, Limits("int", 10, 3600), _F)
-YES_WINDOW_S: Final = Setting("reserve.quorum.yes_window_seconds", 40, Limits("int", 10, 3600), _F)
-DOWN_S: Final = Setting("reserve.quorum.down_seconds", 20, Limits("int", 5, 3600), _F)
-UP_S: Final = Setting("reserve.quorum.up_seconds", 100, Limits("int", 20, 86_400), _F)
+YES_WINDOW_S: Final = Setting("reserve.quorum.yes_window_seconds", 27, Limits("int", 10, 3600), _F)
+DOWN_S: Final = Setting("reserve.quorum.down_seconds", 15, Limits("int", 5, 3600), _F)
+UP_S: Final = Setting("reserve.quorum.up_seconds", 55, Limits("int", 20, 86_400), _F)
 UNFENCE_S: Final = Setting("reserve.quorum.unfence_seconds", 30, Limits("int", 5, 3600), _F)
-ASK_REPEAT_S: Final = Setting("reserve.quorum.ask_repeat_seconds", 30, Limits("int", 5, 3600), _F)
-GRACE_S: Final = Setting("reserve.quorum.grace_seconds", 120, Limits("int", 5, 3600), _F)
+ASK_REPEAT_S: Final = Setting("reserve.quorum.ask_repeat_seconds", 4, Limits("int", 2, 3600), _F)
+VOTE_S: Final = Setting("reserve.quorum.vote_seconds", 15, Limits("int", 5, 3600), _F)
+PLEDGE_S: Final = Setting("reserve.quorum.pledge_seconds", 30, Limits("int", 10, 3600), _F)
 PAUSE_S: Final = Setting("reserve.quorum.pause_seconds", 300, Limits("int", 5, 86_400), _F)
+TIE_S: Final = Setting("reserve.quorum.tie_seconds", 90, Limits("int", 30, 86_400), _F)
 TIE_CLEAR_S: Final = Setting("reserve.quorum.tie_clear_seconds", 60, Limits("int", 5, 3600), _F)
-PLEDGE_MIN: Final = Setting("reserve.quorum.pledge_minutes", 10, Limits("int", 1, 1440, unit="min"), _F)
-TIE_MIN: Final = Setting("reserve.quorum.tie_minutes", 3, Limits("int", 1, 1440, unit="min"), _F)
-RF_BLOCK_MIN: Final = Setting("reserve.rf_block_minutes", 15, Limits("int", 1, 1440, unit="min"), _F)
-SETTINGS: Final = (PORT, PROBE_S, NO_S, YES_WINDOW_S, DOWN_S, UP_S, UNFENCE_S, ASK_REPEAT_S, GRACE_S, PAUSE_S,
-                   TIE_CLEAR_S, PLEDGE_MIN, TIE_MIN, RF_BLOCK_MIN)
+SETTINGS: Final = (PORT, PROBE_S, YES_WINDOW_S, DOWN_S, UP_S, UNFENCE_S, ASK_REPEAT_S, VOTE_S, PLEDGE_S, PAUSE_S,
+                   TIE_S, TIE_CLEAR_S)
 
-__all__ = ["Adopt", "Ask", "CandidateStep", "LeaderStep", "Members", "Off", "OffCode", "ProbeDue", "ProbeVerdict",
-           "Rel", "SETTINGS", "Take", "Tally", "Tie", "Timing", "TimingFault", "TimingRule", "Unpledged", "View",
-           "Viewed", "VoterStep", "half_or_more", "is_probe_peer", "majority", "off_reasons", "probe_rule_on",
-           "threshold", "user_subnet"]
+__all__ = ["Adopt", "Ask", "CandidateStep", "Confirm", "Ensemble", "LeaderStep", "Members", "Off", "OffCode",
+           "ProbeDue", "ProbeVerdict", "Rel", "SETTINGS", "Take", "TakeAnswer", "Tally", "Tie", "Timing",
+           "TimingFault", "TimingRule", "Unpledged", "View", "Viewed", "VoterStep", "half_or_more", "is_probe_peer",
+           "majority", "off_reasons", "probe_rule_on", "threshold", "user_subnet"]

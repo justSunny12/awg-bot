@@ -31,6 +31,9 @@ At = Annotated[str, Max(32)]             # момент отправителя I
 Hex64 = Annotated[str, Max(64)]
 Box = Annotated[str, Max(256)]           # конверт под ключом линии (шифротекст в hex)
 Print = Annotated[str, Max(16)]          # отпечаток ключа (`mf`, `qf`)
+Round = Annotated[int, Min(0), Max(2 ** 31 - 1)]   # номер круга опроса кандидата (начало случайное на процесс, дальше + 1)
+TakeHow = Literal["vote", "code"]        # `qtake`: по голосам — ждёт ответа; по коду администратора — без условий и ответа
+TakeWhy = Literal["seen", "lapsed", "epoch"]       # отказ `qtake_no`: вижу лидера / обязательства нет / знаю эпоху больше
 
 FaultCode = Literal["missing", "type", "long", "value", "extra"]
 
@@ -128,7 +131,9 @@ class QKeysOk:
 @dataclass(frozen=True)
 class QView:
     """Взгляд узла на лидера линии: с какого момента, известная эпоха, справка ответчика (`i`), чей ответчик (`t`; на
-    проводе — поле `target`: имя `t` занято видом слова конверта)."""
+    проводе — поле `target`: имя `t` занято видом слова конверта). `n` — номер круга опроса `qask{n}`, на который это
+    ответ: голос, годный у кандидата `vote_seconds` от отправки опроса; без `n` — слово по смене взгляда: повод
+    кандидату открыть эпизод опроса, не голос. Взгляд в ответе — как есть: пропуск ответа лидера — `sus`, не `uns`."""
     KIND: ClassVar = "qview"
     l: Side
     g: Gen
@@ -137,6 +142,7 @@ class QView:
     e: Epoch
     t: Target = "h"
     i: ProbeInfo | None = None
+    n: Round | None = None
 
 
 @dataclass(frozen=True)
@@ -161,23 +167,53 @@ class QPause:
 # ── шлюзы: опрос кандидата, решение, точки ───────────────────────────────────
 @dataclass(frozen=True)
 class QAsk:
-    """Кандидат — голосующему: «как ты видишь лидера линии `l`?» (ответ — `qview`)."""
+    """Кандидат — голосующему: «как ты видишь лидера линии `l`?» — круг `n` (ответ — `qview{n}`). Шлётся всем
+    шлюзам линии с открытой сессией, только в эпизоде: вне эпизода опроса нет."""
     KIND: ClassVar = "qask"
     l: Side
     g: Gen
+    n: Round
 
 
 @dataclass(frozen=True)
 class QTake:
-    """Решение «забираю» под эпохой `e`: голосующий поднимает известную эпоху не фактом (откат — `qrel`)."""
+    """«Забираю» под эпохой `e`, круг `n`. `how: vote` — просьба подтвердить: голосующий, чьё обязательство «нет»
+    под `e` действует и чей взгляд не `see`, пишет эпоху e + 1 на диск и только потом отвечает `qtake_ok`; иначе
+    `qtake_no{why}`. Повтор слова тому, кто уже записал e + 1, — снова `qtake_ok`. `how: code` — открытие по коду
+    администратора: эпоха e + 1 без условий и без ответа. Поднятая не фактом эпоха откатывается словом `qrel{e}`
+    и словом `state{idle}` гостевого канала."""
     KIND: ClassVar = "qtake"
     l: Side
     e: Epoch
+    n: Round
+    how: TakeHow
+
+
+@dataclass(frozen=True)
+class QTakeOk:
+    """Голосующий — кандидату: эпоха e + 1 записана на диск (ответ на `qtake{e, n, how: vote}`). С этого момента
+    лидеру под `e` он «вижу» не скажет — без срока, через любые перезапуски."""
+    KIND: ClassVar = "qtake_ok"
+    l: Side
+    e: Epoch
+    n: Round
+
+
+@dataclass(frozen=True)
+class QTakeNo:
+    """Голосующий — кандидату: не подтверждаю `qtake{e, n}`: `seen` — вижу лидера, `lapsed` — обязательства «нет»
+    под `e` нет, `epoch` — знаю эпоху больше."""
+    KIND: ClassVar = "qtake_no"
+    l: Side
+    e: Epoch
+    n: Round
+    why: TakeWhy
 
 
 @dataclass(frozen=True)
 class QRel:
-    """Решения нет или оно не прошло: обязательство «нет» и поднятая эпоха — назад."""
+    """Решение снято: эпоха, поднятая `qtake{e}` до e + 1 без факта, — назад к факту. Обязательство «нет» слово не
+    трогает: оно кончается только сроком."""
     KIND: ClassVar = "qrel"
     l: Side
     e: Epoch
@@ -204,11 +240,13 @@ class QShare:
     qf: Print
 
 
-QWord = QMem | QMemOk | QProbe | QKeys | QKeysOk | QView | QState | QPause | QAsk | QTake | QRel | QNeed | QShare
-# имя на проводе → тип: 13 видов
+QWord = (QMem | QMemOk | QProbe | QKeys | QKeysOk | QView | QState | QPause | QAsk | QTake | QTakeOk | QTakeNo | QRel
+         | QNeed | QShare)
+# имя на проводе → тип: 15 видов
 QKINDS: Final[Mapping[str, type]] = {"qmem": QMem, "qmem_ok": QMemOk, "qprobe": QProbe, "qkeys": QKeys,
                                     "qkeys_ok": QKeysOk, "qview": QView, "qstate": QState, "qpause": QPause,
-                                    "qask": QAsk, "qtake": QTake, "qrel": QRel, "qneed": QNeed, "qshare": QShare}
+                                    "qask": QAsk, "qtake": QTake, "qtake_ok": QTakeOk, "qtake_no": QTakeNo,
+                                    "qrel": QRel, "qneed": QNeed, "qshare": QShare}
 
 
 def encode(word: QWord) -> dict[str, object]:
