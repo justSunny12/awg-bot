@@ -29,6 +29,7 @@ from awgbot.agent.reserve.model import PeerName, Version
 from awgbot.agent.reserve.pair.store.model import CloseWhy, Invitation, Peer
 from awgbot.agent.reserve.res.model import Direction
 from awgbot.agent.wire.pair.words import PairHello
+from awgbot.core.link.model import PairLink
 from awgbot.proto.types import Addr4, Max, Min, Moment, Port, SysText
 
 # ── сроки и пределы ──────────────────────────────────────────────────────────
@@ -52,6 +53,7 @@ PairTableEvent = Literal[
     "word:accept_ok",                    # принявшему — `pair_ok` под ключом сопряжения
     "word:accept_commit",                # принявший отдал `pair_admin` — пара у него (тело — `Linked`)
     "word:accept_abort",                 # принявший: сопряжение сорвалось (тело — `Abort`)
+    "word:accept_wrong",                 # принявшему — `pair_wrong`: код не подошёл (тело — `words.PairWrong`)
     "word:pair_ok_body",                 # пригласивший: сессия просит тело `pair_ok` (новые ключи линка)
     "word:pair_admin",                   # пригласивший: `pair_admin` принявшего — пара у него (тело — `Linked`)
     "word:st",                           # `st` второй стороны при паре (тело — `wire.pair.st.St`)
@@ -71,8 +73,13 @@ class PairData:
     """Данные строки `pair`: идущее приглашение или подключение (`invite`; пары нет и не сопрягаемся — `None`);
     когда пара встала (`linked`), была ли первая сессия на новых ключах (`confirmed` — снимает срок `CONFIRM_S`);
     «одна база» (база второго сервера — копия этой) — замечено и сказано; какие направления сказаны выключенными и
-    по какой причине (`off` — по разу на расхождение: «выключено» и «снова готово» говорит автомат по смене)."""
+    по какой причине (`off` — по разу на расхождение: «выключено» и «снова готово» говорит автомат по смене);
+    описание линка, поднятого под приглашение или подключение (`link`: интерфейс, подсеть, порт, номер приглашения
+    — не секрет; у принявшего подсеть — из приглашения, не из настроек), а на шаге `gone` — линка снятой пары:
+    строки пары к снятию линка уже нет, и повтор снятия по сроку берёт описание отсюда; при паре — `None` (линк
+    описывает строка пары)."""
     invite: Invitation | None = None
+    link: PairLink | None = None
     linked: Moment | None = None
     confirmed: bool = False
     same_base: bool = False
@@ -119,7 +126,9 @@ class Staged:
 
 @dataclass(frozen=True)
 class Joined:
-    """Тело `button:accept_go`: линк принявшего поднят на ключах приглашения (`link.pair_join` прошёл)."""
+    """Тело `button:accept_go`: линк принявшего поднят на ключах приглашения (`link.pair_join` прошёл). `link` — его
+    описание (подсеть — из приглашения, не из настроек): строка приглашения принявшего подсети не хранит, а снимать
+    линк придётся и после перезапуска — описание ложится в данные строки (`PairData.link`)."""
     id: Annotated[str, Min(16), Max(16)]
     expires: Moment
     host: Annotated[str, Max(253)]
@@ -127,6 +136,7 @@ class Joined:
     version: Version
     line: Version
     rf_via_mine: bool
+    link: PairLink
 
 
 @dataclass(frozen=True)
@@ -146,9 +156,11 @@ class CodeTry:
 @dataclass(frozen=True)
 class LineSeen:
     """Тело `word:need_release`: выпуск и линия, которые назвало первое слово второй стороны другой линии
-    (`words.peek_line`), и кто его прислал."""
+    (`words.peek_line`), и имя приславшего, если первое слово несёт его читаемым (`words.peek_name`; пусто — не
+    узнано)."""
     version: Version
     line: Version
+    name: PeerName = ""
 
 
 @dataclass(frozen=True)
@@ -167,7 +179,9 @@ class PairingLink:
 class Linked:
     """Тело `word:accept_commit` / `word:pair_admin`: что известно о второй стороне на момент сопряжения — имя,
     собственный адрес, бот, выпуск, линия, порт её линка. Строку пары, первое поколение ключей и роль
-    администратора второго сервера пишет вызывающий в той же транзакции до `engine.send(…, cur=cur)`."""
+    администратора второго сервера пишет вызывающий в той же транзакции до `engine.send(…, cur=cur)`. У принявшего
+    `peer_port` — порт из приглашения; пригласивший порта второй стороны не знает и кладёт свой порт линка (4.2.0
+    при адресе руками тоже шла на свой `pair_port`: порт у серверов пары по умолчанию один)."""
     peer: PeerName
     host: Annotated[str, Max(253)]
     bot: Annotated[str, Max(64)]
@@ -176,7 +190,7 @@ class Linked:
     peer_port: Annotated[int, Min(1), Max(65535)]
 
 
-AbortWhy = Literal["release", "same_base", "form", "link", "refused"]
+AbortWhy = Literal["release", "same_base", "refused"]
 
 
 @dataclass(frozen=True)
@@ -192,7 +206,10 @@ UnpairBy = Literal["button", "terminal"]
 # ── действия над линком пары: `Host(op=…)` автомата `pair`; исполнитель — `Pairing.execute` ──
 @dataclass(frozen=True)
 class LinkRollback:
-    """Линк пары снят (`link.pair_rollback`): закрытие приглашения, срыв подключения, удаление пары."""
+    """Линк пары снят (`link.pair_rollback`): закрытие приглашения, срыв подключения, удаление пары. Какой линк
+    снимать (`link`), называет само действие: оно лежит в очереди движка и исполняется, когда строки пары и
+    приглашения уже нет, в том числе после перезапуска."""
+    link: PairLink
 
 
 @dataclass(frozen=True)
@@ -273,10 +290,9 @@ class PeerAdminData:
 @dataclass(frozen=True)
 class PeerAdminFacts:
     """Снимок фактов `peer_admin`: пара есть, роль журнала (в следовании смена администратора ждёт возврата эпохи:
-    решения пишет второй сервер), отпечаток описателя роли `peer_admin` у `identity` сейчас (пусто — роли нет)."""
+    решения пишет второй сервер)."""
     paired: bool
     jrn: JrnState
-    held: Annotated[str, Max(64)]
 
 
 # применение описателя `identity.peer_admin_put` делает вызывающий в той же транзакции, что переход (`cur`); исход —

@@ -37,3 +37,14 @@ def test_say_before_run_is_false(inviter):
     """Цена ошибки: сразу после старта (задача ещё не поднялась) `say` падает или отвечает `True`."""
     assert inviter.session.say(words.Blocks(addrs=())) is False
     assert inviter.session.alive() is False
+
+
+def test_pair_ok_is_never_said_into_the_ordinary_session(inviter):
+    """Цена ошибки: тело `pair_ok` с ключами линка уходит второму серверу прежней пары по обычной сессии — или
+    копится и уходит позже."""
+    inviter.run()
+    peer, side, _ = inviter.open()
+    assert inviter.session.say(words.PairOk(sealed="DUMMY")) is False
+    inviter.engine.tick()
+    assert [g.kind for g in inviter.drain(peer, side)] == [], "pair_ok ушёл в обычную сессию"
+    assert not peer.closed and inviter.view().up is True

@@ -1782,7 +1782,7 @@ live = "invite:{invite}"
 [evt_reservePair_invite_progress.fields]
 invite = "str"                          # номер приглашения (16 hex) — ключ сообщения
 left = "int?"                           # попыток кода осталось (`wrong`)
-reason = "reason_code?"                 # wire.pair.words.PairRefusal (`refused`)
+reason = "reason_code?"                 # причина закрытия кодом (`refused`): слово второй стороны или своя
 peer = "server?"
 version = "version?"
 need = "version?"

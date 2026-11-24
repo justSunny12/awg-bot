@@ -4,12 +4,15 @@
 подряд без ответа — `session:unreachable` автомату `pair` один раз на серию."""
 from __future__ import annotations
 
+import base64
+import logging
 from dataclasses import replace
 from typing import Iterator
 
 import pytest
 
 from awgbot.agent.reserve.fsm.table import Event, PairSay
+from awgbot.agent.reserve.pair.api import WordRefused
 from awgbot.agent.reserve.pair.model import LineSeen
 from awgbot.agent.wire import envelope
 from awgbot.agent.wire.pair import words
@@ -20,6 +23,7 @@ from ._make import (INVITE_INVITER4, KEY, LINE, PAIRING_KEY, PORT, STRANGER4, VE
                     pair_hello, wait)
 
 SAMPLES = pair_words()
+SEALED = base64.b64encode(b"DUMMY-SEALED-PAIR-OK-BOX-" + b"\xab" * 32).decode()   # конверт-заглушка: в журнале его нет
 
 
 @pytest.fixture
@@ -188,13 +192,13 @@ def test_a_pair_hello_of_another_line_gets_need_release_and_the_pair_machine_hea
     rig.run()
     peer = rig.net.dial(INVITE_INVITER4, PORT, src=STRANGER4)
     side = rig.side(key=PAIRING_KEY)
-    peer.send(side.raw_first("pair_hello", {"version": their_line, "line": their_line, "extra": 1}))
+    peer.send(side.raw_first("pair_hello", {"version": their_line, "line": their_line, "name": "gamma", "extra": 1}))
     got = side.take(peer.line())
     assert got.word == words.NeedRelease(need=newer(their_line), line=LINE)
     assert peer.wait_closed()
     assert wait(lambda: any(e.kind == "word:need_release" for e in rig.pair_events))
     seen = next(e for e in rig.pair_events if e.kind == "word:need_release")
-    assert seen.body == LineSeen(version=their_line, line=their_line)
+    assert seen.body == LineSeen(version=their_line, line=their_line, name="gamma")
     assert rig.routes["pair_hello"].calls == []
 
 
@@ -218,3 +222,141 @@ def test_the_channel_key_is_not_the_pairing_key(inviter_pairing):
     peer.send(side.first(pair_hello()))
     assert peer.wait_closed()
     assert rig.routes["pair_hello"].calls == []
+
+
+# ── тело `pair_ok` словом `say` ──────────────────────────────────────────────
+def _pairing_session(rig: Rig):
+    """Принявший (тест) открыл сессию сопряжения у сеанса-слушателя: соединение и вторая сторона."""
+    peer = rig.net.dial(INVITE_INVITER4, PORT, src=STRANGER4)
+    side = rig.side(key=PAIRING_KEY)
+    n = len(rig.routes["pair_hello"].calls)
+    peer.send(side.first(pair_hello()))
+    assert wait(lambda: len(rig.routes["pair_hello"].calls) == n + 1), "pair_hello не дошёл до приёмника сопряжения"
+    return peer, side
+
+
+def _answered(rig: Rig, peer, side) -> None:
+    """Сеанс-слушатель сказал своё первое слово сессии (тело `pair_ok`): принявший знает его нонс и вправе слать
+    следующее слово — как в ходе сопряжения, где `pair_admin` идёт после `pair_ok`."""
+    assert rig.session.say(words.PairOk(sealed=SEALED)) is True
+    assert side.take(peer.line()).kind == "pair_ok"
+
+
+def test_say_of_pair_ok_goes_into_the_pairing_session_and_its_envelope_stays_out_of_the_log(inviter_pairing, caplog):
+    """Цена ошибки: пригласившему нечем отдать ключи линка — сопряжение не кончается никогда; либо конверт с ключами
+    оседает в журнале агента."""
+    rig = inviter_pairing
+    caplog.set_level(logging.DEBUG)
+    rig.run()
+    peer, side = _pairing_session(rig)
+    ok = words.PairOk(sealed=SEALED)
+    assert rig.session.say(ok) is True, "pair_ok не ушёл в живую сессию сопряжения"
+    got = side.take(peer.line())
+    assert got.kind == "pair_ok" and got.word == ok
+    assert rig.drain(peer, side) == [], "pair_ok ушёл больше одного раза"
+    rig.halt()                                            # строки закрытия сессии — тоже под сверкой
+    assert any(r.name.startswith("awgbot.agent.reserve") for r in caplog.records), "журнал сеанса не слушается"
+    for record in caplog.records:
+        assert SEALED not in record.getMessage() and SEALED not in repr(record.args), "конверт pair_ok в журнале"
+    assert SEALED not in caplog.text
+
+
+def test_say_of_pair_ok_without_a_pairing_session_is_false_and_nothing_is_kept(inviter_pairing):
+    """Цена ошибки: тело `pair_ok` с ключами прежней попытки копится и уходит в сессию другого подключившегося."""
+    rig = inviter_pairing
+    rig.run()
+    rig.net.wait_listen((INVITE_INVITER4, PORT))
+    assert rig.session.say(words.PairOk(sealed=SEALED)) is False
+    rig.engine.tick()
+    peer, side = _pairing_session(rig)
+    rig.engine.tick()
+    assert rig.drain(peer, side) == [], "pair_ok, сказанный без сессии сопряжения, ушёл позже"
+
+
+def test_other_words_are_not_said_into_the_pairing_session(inviter_pairing):
+    """Цена ошибки: слово обычной сессии (или слово сопряжения мимо очереди действий) уходит стороне без пары."""
+    rig = inviter_pairing
+    rig.run()
+    peer, side = _pairing_session(rig)
+    assert rig.session.say(words.Blocks(addrs=("198.51.100.40",))) is False
+    assert rig.session.say(SAMPLES["pair_eph"]) is False, "слово сопряжения, кроме pair_ok, ушло мимо очереди действий"
+    assert rig.drain(peer, side) == []
+    assert not peer.closed
+
+
+# ── приёмник отверг конверт ──────────────────────────────────────────────────
+@pytest.mark.parametrize("cause", ["refused", "malformed"])
+def test_a_refused_pair_ok_envelope_breaks_the_pairing_session_as_a_malformed_word_does(acceptor_pairing, cause):
+    """Цена ошибки: сторона, чей конверт не открылся ключом сопряжения, остаётся в сессии и шлёт дальше; либо отказ
+    конверта учитывается иначе, чем порча слова, — приглашение гибнет или принявший слышит «не отвечает»."""
+    rig = acceptor_pairing
+    rig.routes["pair_ok"].error = WordRefused()
+    rig.run()
+    peer = rig.net.accept_dial()
+    side = rig.side(key=PAIRING_KEY)
+    side.take(peer.line())
+    peer.send(side.first(SAMPLES["pair_eph"]))
+    assert wait(lambda: rig.routes["pair_eph"].calls)
+    before, heard = rig.view(), list(rig.pair_events)
+    if cause == "refused":
+        peer.send(side.word(SAMPLES["pair_ok"]))
+    else:
+        peer.send(side.raw("pair_ok", {"sealed": 7}))
+    assert peer.wait_closed(), "сессия сопряжения не разорвана"
+    assert len(rig.routes["pair_ok"].calls) == (1 if cause == "refused" else 0)
+    assert rig.view() == before, "разрыв сессии сопряжения тронул строку обычной сессии"
+    assert rig.pair_events == heard and _unreachable(rig) == 0, "разрыв сказан автомату pair"
+    # приглашение живо: следующая сессия сопряжения идёт, её слова доходят до приёмника
+    rig.routes["pair_ok"].error = None
+    assert rig.redial(2)
+    peer2 = rig.net.accept_dial()
+    side2 = rig.side(key=PAIRING_KEY)
+    side2.take(peer2.line())
+    peer2.send(side2.first(SAMPLES["pair_eph"]))
+    peer2.send(side2.word(SAMPLES["pair_ok"]))
+    total = 2 if cause == "refused" else 1
+    assert wait(lambda: len(rig.routes["pair_ok"].calls) == total), "слово новой сессии не дошло до приёмника"
+    assert rig.routes["pair_ok"].calls[-1] == SAMPLES["pair_ok"]
+    assert rig.routes["pair_ok"].sids[-1] == rig.routes["pair_eph"].sids[-1] != rig.routes["pair_eph"].sids[0]
+    assert peer2.wait_idle() and not peer2.closed
+    assert _unreachable(rig) == 0
+
+
+def test_a_refused_pair_admin_envelope_breaks_the_session_and_the_inviter_takes_the_next_one(inviter_pairing):
+    """Цена ошибки: после чужого конверта слушатель приглашения больше никого не принимает — честный принявший не
+    может завершить сопряжение до конца срока приглашения."""
+    rig = inviter_pairing
+    rig.routes["pair_admin"].error = WordRefused()
+    rig.run()
+    peer, side = _pairing_session(rig)
+    _answered(rig, peer, side)
+    before = rig.view()
+    peer.send(side.word(SAMPLES["pair_admin"]))
+    assert peer.wait_closed(), "сессия сопряжения не разорвана"
+    assert rig.routes["pair_admin"].calls == [SAMPLES["pair_admin"]]
+    assert wait(lambda: rig.session.say(words.PairOk(sealed=SEALED)) is False), "pair_ok ушёл в разорванную сессию"
+    assert rig.view() == before
+    rig.routes["pair_admin"].error = None
+    peer2, side2 = _pairing_session(rig)
+    _answered(rig, peer2, side2)                          # `pair_ok` уходит уже в новую сессию
+    peer2.send(side2.word(SAMPLES["pair_admin"]))
+    assert wait(lambda: len(rig.routes["pair_admin"].calls) == 2), "слово новой сессии не дошло до приёмника"
+    assert rig.routes["pair_admin"].sids[1] == rig.routes["pair_hello"].sids[1] != rig.routes["pair_hello"].sids[0]
+    assert peer2.wait_idle() and not peer2.closed
+
+
+def test_another_failure_of_the_pairing_route_keeps_the_pairing_session(inviter_pairing):
+    """Цена ошибки: сбой перехода автомата `pair` на слове по форме рвёт сессию — принявший начинает сопряжение
+    заново с новым разовым ключом и другим кодом."""
+    rig = inviter_pairing
+    rig.routes["pair_admin"].error = RuntimeError("transition failed")
+    rig.run()
+    peer, side = _pairing_session(rig)
+    _answered(rig, peer, side)
+    peer.send(side.word(SAMPLES["pair_admin"]))
+    assert wait(lambda: len(rig.routes["pair_admin"].calls) == 1)
+    rig.routes["pair_admin"].error = None
+    peer.send(side.word(SAMPLES["pair_admin"]))
+    assert wait(lambda: len(rig.routes["pair_admin"].calls) == 2), "после отказа приёмника слова больше не доходят"
+    assert rig.routes["pair_admin"].sids[0] == rig.routes["pair_admin"].sids[1]
+    assert not peer.closed

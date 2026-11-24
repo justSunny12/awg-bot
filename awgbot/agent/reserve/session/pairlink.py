@@ -18,7 +18,9 @@
 `pair_hello` принявшего — `Pairing.pairing_link()` (нет — сопряжения нет, задача ждёт). Сессию сопряжения слушатель
 принимает с любого адреса: линк приглашения поднят на его ключах. У принявшего три подключения сессии сопряжения
 подряд без ответа пригласившего — событие `session:unreachable` автомату `pair`, один раз на серию; серию сбрасывает
-подключение, на которое пригласивший ответил.
+подключение, на которое пригласивший ответил. Тело `pair_ok` пригласивший отдаёт в сессию сопряжения словом `say`
+(мимо очереди действий: в его конверте ключи линка); приёмник отверг конверт `pair_ok` / `pair_admin`
+(`pair.api.WordRefused`) — сессия сопряжения рвётся как на слове не по форме, приглашение живо, следующая принимается.
 
 Каждая сессия получает свой номер (`Sess.sid`): с ним слово уходит приёмнику (`Route(word, sid)`), память сопряжения
 ведётся на сессию.
@@ -41,7 +43,7 @@ from awgbot.agent.reserve.fsm.table import Event
 from awgbot.agent.wire import envelope
 from awgbot.agent.wire.pair import words
 from awgbot.agent.wire.pair.st import St
-from awgbot.agent.wire.pair.words import Hello, PairHello, Word, WireError
+from awgbot.agent.wire.pair.words import Hello, PairHello, PairOk, Word, WireError
 from awgbot.common import backoff
 from awgbot.proto.release import LINE, VERSION
 from awgbot.proto.types import Addr4, Port
@@ -82,9 +84,11 @@ class Channel:
             return self._cur is not None and not self._cur.frame.closed
 
     def say(self, word: Word) -> bool:
-        """Слово по живой обычной сессии; нет её (в том числе закрыта словом `need_release`) — `False`."""
+        """Слово по живой обычной сессии; нет её (в том числе закрыта словом `need_release`) — `False`. Тело
+        `pair_ok` — только в сессию сопряжения (нет её — `False`): в его конверте ключи линка, очередь действий
+        движка его не несёт, а обычной сессии до конца сопряжения нет. Прочие слова в сессию сопряжения не идут."""
         with self._lock:
-            sess = self._cur
+            sess = self._pairing if isinstance(word, PairOk) else self._cur
         return sess is not None and sess.frame.send(*words.encode(word))
 
     def send_any(self, word: Word) -> bool:
@@ -284,7 +288,8 @@ class Channel:
                 return
             sess.version, sess.line = seen
             if sess.line != LINE:
-                self._in.apart(sess, version=sess.version, line=sess.line, need=need_of(self._c, sess.line), mine=True)
+                self._in.apart(sess, version=sess.version, line=sess.line, need=need_of(self._c, sess.line), mine=True,
+                               name=words.peek_name(first))
                 self._apart_all()
                 return
             word = words.decode(kind, first, "acceptor")
@@ -306,7 +311,8 @@ class Channel:
             log.info("канал пары: вторая сторона не ответила вовремя — сессия закрыта")
         except Broken as e:
             sess.why = "wire"
-            log.warning("канал пары: слово без привязки к сессии (%s) — сессия разорвана", e.why)
+            if e.why != "wire":                           # порчу слова и отказ конверта назвал тот, кто рвал
+                log.warning("канал пары: слово без привязки к сессии (%s) — сессия разорвана", e.why)
         except WireError as e:
             sess.why = "wire"
             log.warning("канал пары: первое слово не по форме (%s %s) — сессия разорвана", e.code, e.field)
@@ -359,7 +365,8 @@ class Channel:
             log.info("канал пары: вторая сторона не ответила вовремя — сессия закрыта")
         except Broken as e:
             sess.why = "wire"
-            log.warning("канал пары: слово без привязки к сессии (%s) — сессия разорвана", e.why)
+            if e.why != "wire":                           # порчу слова и отказ конверта назвал тот, кто рвал
+                log.warning("канал пары: слово без привязки к сессии (%s) — сессия разорвана", e.why)
         except WireError as e:
             sess.why = "wire"
             log.warning("канал пары: слово не по форме (%s %s) — сессия разорвана", e.code, e.field)

@@ -2,6 +2,8 @@
 заново» (`st_changed`) ровно один раз на смену, приём `st` второй стороны (`peer_st`, событие автомату `session`)."""
 from __future__ import annotations
 
+import pytest
+
 from awgbot.agent.reserve.zone.model import Shortage
 from awgbot.agent.wire.pair.st import StExposed, StPkg, StRfp
 
@@ -146,3 +148,21 @@ def test_st_is_not_said_without_a_session(inviter):
     peer, side, mine = inviter.open()
     assert mine.kind == "st"
     assert _sts(inviter.drain(peer, side)) == [], "st, сказанный без сессии, ушёл в новую вторым"
+
+
+@pytest.mark.parametrize("role", ["inviter", "acceptor"])
+def test_the_route_of_st_reads_the_new_projection_at_the_moment_of_the_call(request, role):
+    """Цена ошибки: приёмник `st` (сопряжение считает направления по проекции) видит прежнее `st` второй стороны —
+    решение принимается по слову, которого уже нет, и не пересчитывается до следующего `st`."""
+    rig = request.getfixturevalue(role)
+    seen: list = []
+    rig.routes["st"].hook = lambda word: seen.append((word, rig.view().peer_st, rig.session.peer_st(),
+                                                      rig.view().peer_st_at is not None))
+    rig.run()
+    first = peer_st(online=1)
+    peer, side, _ = rig.open(st=first)                   # первое `st` сессии: у клиента и у слушателя — свой путь
+    assert wait(lambda: len(seen) == 1), "первое st не дошло до приёмника"
+    later = peer_st(ready=False, online=11)
+    peer.send(side.word(later))
+    assert wait(lambda: len(seen) == 2), "следующее st не дошло до приёмника"
+    assert seen == [(first, first, first, True), (later, later, later, True)], "приёмник позван до записи st в строку"

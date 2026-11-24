@@ -147,11 +147,13 @@ class Closed:
 @dataclass(frozen=True)
 class LineApart:
     """Тело `word:need_release`: линия и выпуск второй стороны (её первое слово или её `need_release`), старшая из
-    двух (`need`) и кто сказал слово (`mine` — эта сторона ответила им на первое слово второй)."""
+    двух (`need`) и кто сказал слово (`mine` — эта сторона ответила им на первое слово второй); `name` — имя из
+    первого слова второй стороны, если оно читается (пусто — не узнано)."""
     version: Version
     line: Version
     need: Version
     mine: bool
+    name: str = ""
 
 
 @dataclass(frozen=True)

@@ -7,6 +7,9 @@
 - Прочее — ровно одному приёмнику `routes[вид]` с номером сессии; отказ приёмника — строка журнала, сессия цела, `ack`
   не уходит; эпизодное слово (`words.EPISODE`) подтверждается `ack{ep, n}` после возврата приёмника — и слово чужого
   эпизода, которое приёмник проигнорировал: он его принял, повторять его второй стороне незачем.
+- Приёмник сессии сопряжения отверг конверт `pair_ok` / `pair_admin` (`pair.api.WordRefused`: не по форме или не
+  открылся ключом сопряжения) — `Broken("wire")`: сессия сопряжения рвётся тем же ходом, что и на слове не по форме;
+  приглашение живо, обычной сессии это не касается (в ней такой отказ — как любой отказ приёмника).
 - Незнакомый вид, слово не с той стороны, не по форме — `Broken("wire")`: стороны одной линии знают одни слова.
 
 Эпизодное слово исполнитель шлёт по каждому вызову движка и исхода не даёт: повтор — расписанием движка, исход —
@@ -21,6 +24,7 @@ from typing import Callable, Final, Literal, Mapping
 
 from awgbot.agent.reserve.fsm.engine import Outcome
 from awgbot.agent.reserve.fsm.table import Event, PairSay
+from awgbot.agent.reserve.pair.api import WordRefused
 from awgbot.agent.reserve.session._ctx import Ctx, log
 from awgbot.agent.reserve.session.frame import Broken, Frame
 from awgbot.agent.reserve.session.model import LineApart
@@ -115,11 +119,20 @@ class Inbound:
         return True
 
     def route(self, sess: Sess, kind: str, word: Word) -> None:
-        """Слово приёмнику ровно один раз; эпизодное — `ack` после возврата приёмника."""
+        """Слово приёмнику ровно один раз; эпизодное — `ack` после возврата приёмника. Отказ сопряжения открыть
+        конверт (`WordRefused`) в сессии сопряжения — `Broken("wire")`, как слово не по форме."""
         fn = self._c.routes.get(kind)
         if fn is not None:
             try:
                 fn(word, sess.sid)
+            except WordRefused as e:
+                if sess.pairing:
+                    # конверт под ключом сопряжения не открылся: вторая сторона не та, за кого себя выдаёт, либо
+                    # ключи разошлись — говорить с ней дальше в этой сессии нечего; исключение в журнал не идёт
+                    log.warning("канал пары: конверт слова «%s» отвергнут сопряжением — сессия разорвана", kind)
+                    raise Broken("wire") from None
+                log.warning("канал пары: слово «%s» не принято приёмником: %s", kind, type(e).__name__)
+                return
             except Exception as e:                        # noqa: BLE001 — отказ приёмника сессию не рвёт
                 log.warning("канал пары: слово «%s» не принято приёмником: %s", kind, e)
                 return
@@ -127,7 +140,7 @@ class Inbound:
             ep, n = getattr(word, "ep"), getattr(word, "n")
             sess.frame.send(*words.encode(Ack(ep=str(ep), n=int(n))))
 
-    def apart(self, sess: Sess, *, version: str, line: str, need: str, mine: bool) -> None:
+    def apart(self, sess: Sess, *, version: str, line: str, need: str, mine: bool, name: str = "") -> None:
         """Сессия закрывается словом `need_release` — своим (ответ на первое слово другой линии) или второй
         стороны; событие автомату `session` (у сопряжения — и `pair`, переходом). Пара не рвётся."""
         if mine:
@@ -135,7 +148,7 @@ class Inbound:
         sess.apart = True
         log.warning("канал пары: у второго сервера другая линия выпусков (%s, нужен выпуск %s) — сессия закрыта",
                     line, need)
-        self._own("word:need_release", LineApart(version=version, line=line, need=need, mine=mine))
+        self._own("word:need_release", LineApart(version=version, line=line, need=need, mine=mine, name=name))
         sess.frame.close()
 
     def _own(self, kind: str, body: object) -> None:

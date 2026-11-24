@@ -122,8 +122,10 @@ class PairWrong:
 
 # expired — приглашение истекло; own — приглашение этого же сервера; not_ready — готовность выключена; awg_gen —
 # разные поколения AmneziaWG; same_base — база второго сервера — копия этой; form — сопряжение не по форме; busy —
-# идёт другое сопряжение или ход
-PairRefusal = Literal["expired", "own", "not_ready", "awg_gen", "same_base", "form", "busy"]
+# идёт другое сопряжение или ход; cancel — приглашение отменено; code — третий неверный код сопряжения; nogw — шлюза
+# нет ни у одной стороны
+PairRefusal = Literal["expired", "own", "not_ready", "awg_gen", "same_base", "form", "busy", "cancel", "code",
+                      "nogw"]
 
 
 @dataclass(frozen=True)
@@ -501,3 +503,10 @@ def peek_line(kind: str, body: Mapping[str, object]) -> tuple[Version, Version] 
     version, line = body.get("version"), body.get("line")
     ok = kind in ("hello", "pair_hello") and _shape.short(version, 24) and _shape.short(line, 24)
     return (cast(Version, version), cast(Version, line)) if ok else None
+
+
+def peek_name(body: Mapping[str, object]) -> str:
+    """Имя отправителя из первого слова сессии другой линии — чтобы назвать человеку, кто пытался подключиться. В
+    постоянную часть провода имя не входит: берётся, только если поле `name` — короткая строка, иначе пусто."""
+    name = body.get("name")
+    return cast(str, name) if _shape.short(name, 64) else ""

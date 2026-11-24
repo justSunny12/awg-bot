@@ -181,8 +181,8 @@ def _apart(row: Row, ev: Event, f: object) -> Next:
     d = _data(row)
     new = replace(d, line_peer=body.line, closed_release=fx.now, peer_line=body.line,
                   peer_version=body.version or d.peer_version)
-    sends = _send(fx, "pair", "word:need_release", LineSeen(version=body.version, line=body.line)) \
-        if fx.base.pairing else ()
+    seen = LineSeen(version=body.version, line=body.line, name=body.name)
+    sends = _send(fx, "pair", "word:need_release", seen) if fx.base.pairing else ()
     return Next(row=_to(row, "down", new), sends=sends)
 
 

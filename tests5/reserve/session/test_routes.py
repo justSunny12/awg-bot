@@ -6,6 +6,7 @@ from __future__ import annotations
 import pytest
 
 from awgbot.agent.reserve.fsm.table import Event, PairSay
+from awgbot.agent.reserve.pair.api import WordRefused
 from awgbot.agent.wire.pair import words
 from tests5.reserve.fsm._make import rule
 from tests5.wire.pair._make import pair_words
@@ -40,6 +41,19 @@ def test_a_failing_route_keeps_the_session(inviter):
     inviter.run()
     peer, side, _ = inviter.open()
     inviter.routes["blocks"].error = RuntimeError("route failed")
+    peer.send(side.word(words.Blocks(addrs=())))
+    assert wait(lambda: inviter.routes["blocks"].calls)
+    peer.send(side.word(SAMPLES["jack"]))
+    assert wait(lambda: inviter.routes["jack"].calls), "после отказа приёмника слова больше не доходят"
+    assert not peer.closed and inviter.view().up is True
+
+
+def test_an_envelope_refusal_in_the_ordinary_session_is_a_route_failure_like_any_other(inviter):
+    """Цена ошибки: отказ сопряжения на слове обычной сессии (`st`, `gone`) рвёт канал пары — журнал, переезд и кворум
+    теряют его из-за правила сессии сопряжения."""
+    inviter.run()
+    peer, side, _ = inviter.open()
+    inviter.routes["blocks"].error = WordRefused()
     peer.send(side.word(words.Blocks(addrs=())))
     assert wait(lambda: inviter.routes["blocks"].calls)
     peer.send(side.word(SAMPLES["jack"]))

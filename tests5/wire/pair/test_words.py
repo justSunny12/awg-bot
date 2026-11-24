@@ -219,7 +219,7 @@ def test_wire_error_has_no_text():
 
 def test_reasons_are_codes():
     assert set(typing.get_args(w.PairRefusal)) == {"expired", "own", "not_ready", "awg_gen", "same_base", "form",
-                                                   "busy"}
+                                                   "busy", "cancel", "code", "nogw"}
     assert set(typing.get_args(w.PkgFault)) == {"parts", "size", "print", "format", "store", "busy", "other"}
     assert set(typing.get_args(w.AskNoCode)) == {"quorum", "busy"}
     assert "reason" not in {f.name for f in dataclasses.fields(w.Down)}, "down.reason текстом"
@@ -332,3 +332,8 @@ def test_the_spare_route_reasons_keep_the_one_about_the_peer_using_my_gateways()
     """Причина «сама ходит через шлюзы второй стороны» была в 4.2.0 и видна человеку — в перечне провода она есть."""
     from awgbot.agent.wire.pair import st
     assert set(typing.get_args(st.RfWhy)) == {"off", "no_gw", "rt_off", "down", "peer"}
+
+
+def test_peek_name_is_best_effort():
+    assert w.peek_name({"name": "gamma"}) == "gamma"
+    assert w.peek_name({"name": 5}) == "" and w.peek_name({}) == "" and w.peek_name({"name": "x" * 65}) == ""
