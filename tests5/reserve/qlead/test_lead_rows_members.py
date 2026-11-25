@@ -182,10 +182,13 @@ def test_t08r_sync_outcome_says_enabled_once() -> None:
     done = Event("effect:qkeys", QKeysDone("sync", True, 3, "cd" * 8, first=True))
     r = row("leading", lead(keys_ok=False))
     assert which(r, done, snap()) == "T08r"
-    nxt = fire(r, done, snap(peer_st=PEER))
+    nxt = fire(r, done, snap(peer_st=PEER, gw_names=((1, "Север"),)))
     assert said(nxt) == [("evt_reserveQuorum_enabled", "")]
-    assert nxt.emits[0].fields == {"peer": "beta", "me": "alpha", "gateways": [1, 2]}
+    # ссылки на слоты по каталогу событий; имени слота в фактах нет — имя узла
+    assert nxt.emits[0].fields == {"peer": "beta", "me": "alpha",
+                                   "gateways": [{"id": 1, "name": "Север"}, {"id": 2, "name": "a2"}]}
     assert which(row(), done, snap()) == "T08r"
+    assert which(r, done, snap(paired=False, members=None)) == ""                                # пара распалась
     assert which(r, Event("effect:qkeys", QKeysDone("sync", True, 4, "ef" * 8)), snap()) == ""   # смена порога
     assert which(r, Event("effect:qkeys", QKeysDone("sync", False, first=True)), snap()) == ""
 

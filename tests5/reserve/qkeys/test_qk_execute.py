@@ -7,6 +7,7 @@ import sqlite3
 
 import pytest
 
+from awgbot.agent.reserve.fsm.table import Call
 from awgbot.agent.reserve.pair.keys.model import GATEWAY_X0, RESERVE_X, KeysError
 from awgbot.agent.reserve.quorum import qk_record
 from awgbot.agent.reserve.quorum.model import (EV_QKEYS, QF_MAX, QKEYS_DONE_KEEP, QKeysDone, QKeysDrop, QKeysInfo,
@@ -130,6 +131,7 @@ def test_foreign_action_is_refused_by_the_executor(tmp_path):
     assert [kind for kind, _ in rig.engine.executors] == [QKeysSync, QKeysDrop]
     run = rig.engine.executors[0][1]
     assert run(QKeysSync(t=2, xs=(RESERVE_X, 2)), "k1").body.ok
+    assert run(Call(QKeysDrop()), "k4").body.op == "drop"     # движок отдаёт действие целиком — `Call(op)`
     with pytest.raises(TypeError):
         run(object(), "k2")
     with pytest.raises(TypeError):

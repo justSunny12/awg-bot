@@ -272,15 +272,18 @@ def poly_sync(row: Row, ev: Event, f: object) -> Next:
 
 def g_synced(row: Row, ev: Event, f: object) -> bool:
     # многочлен поверх прежнего — смена порога, а не включение: о ней не говорится
+    # исход пришёл после распада пары — состава нет, говорить не о чем
     b = ev.body
-    return isinstance(b, QKeysDone) and b.op == "sync" and b.ok and b.first
+    return isinstance(b, QKeysDone) and b.op == "sync" and b.ok and b.first and fx(f).base.members is not None
 
 
 def enabled(row: Row, ev: Event, f: object) -> Next:
     s = fx(f)
-    members = s.base.members
-    slots = [parse_node(n)[1] for n in members.gateways] if members is not None else None
-    return Next(row=row, emits=(emit(ENABLED, peer=peer_name(s.base), me=s.me, gateways=slots),))
+    assert s.base.members is not None
+    names = dict(s.base.gw_names)
+    # ссылки на слоты — по каталогу событий; имени слота в фактах нет — имя узла
+    refs = [{"id": parse_node(n)[1], "name": names.get(parse_node(n)[1]) or n} for n in s.base.members.gateways]
+    return Next(row=row, emits=(emit(ENABLED, peer=peer_name(s.base), me=s.me, gateways=refs),))
 
 
 # ── слепота своего зонда ─────────────────────────────────────────────────────

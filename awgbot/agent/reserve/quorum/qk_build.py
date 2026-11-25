@@ -17,7 +17,7 @@ from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.kernel.state import State
 from awgbot.agent.reserve.fsm.engine import Engine
-from awgbot.agent.reserve.fsm.table import Event
+from awgbot.agent.reserve.fsm.table import Call, Event
 from awgbot.agent.reserve.pair.keys.api import Keys
 from awgbot.agent.reserve.pair.store.api import PairStore
 from awgbot.agent.reserve.quorum.model import QKeysDrop, QKeysSync
@@ -30,7 +30,8 @@ def build_qk(engine: Engine, kernel: Kernel, state: State, keys: Keys, session: 
              slots: slots_api.Api, clock: Clock, mono: Callable[[], float]) -> QkSide:
     side = QkSide(kernel, state, keys, session, store, slots, clock, mono)
 
-    def run(op: object, key: str) -> Event:
+    def run(effect: object, key: str) -> Event:
+        op = effect.op if isinstance(effect, Call) else effect   # движок отдаёт действие целиком — `Call(op)`
         if not isinstance(op, (QKeysSync, QKeysDrop)):
             raise TypeError(f"не действие ключа кворума: {type(op).__name__}")
         return side.execute(op, key)

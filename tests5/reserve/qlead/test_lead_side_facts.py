@@ -49,6 +49,7 @@ def test_a_slot_above_the_limit_and_an_unusable_slot_are_not_members(tmp_path):
     rig.gateways(1, 59, unusable=(3,))
     x = rig.facts()
     assert x.members is not None and x.members.form.members == ("a", "b", "a1")
+    assert x.gw_names == ((1, "gw1"),)                    # имена — только шлюзам состава
     assert Off("slot", slot=59) in x.off
     assert not [o for o in x.off if o.code == "slot" and o.slot != 59]
 
@@ -56,7 +57,7 @@ def test_a_slot_above_the_limit_and_an_unusable_slot_are_not_members(tmp_path):
 def test_members_are_none_without_a_pair(tmp_path):
     rig = make(tmp_path, paired=False)
     x = rig.facts()
-    assert (x.paired, x.side, x.members, x.leader, x.peer) == (False, None, None, False, "")
+    assert (x.paired, x.side, x.members, x.leader, x.peer, x.gw_names) == (False, None, None, False, "", ())
 
 
 def test_keys_reason_stands_only_for_gateways_with_keys_never_confirmed(tmp_path):

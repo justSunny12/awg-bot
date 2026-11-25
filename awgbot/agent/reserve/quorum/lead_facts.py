@@ -56,6 +56,7 @@ class Core:
     ses: SessionView
     keys_confirmed: bool
     qk: QKeysInfo | None
+    gw_names: tuple[tuple[int, str], ...] = ()
 
 
 def _poly(qk: QKeysInfo | None) -> bool:
@@ -102,17 +103,20 @@ class Reader:
             tie_seconds=get(qm.TIE_S), tie_clear_seconds=get(qm.TIE_CLEAR_S))
         return Timing.of(digits, get(qm.PORT))
 
-    def _members(self, side: Side, d: LeadData) -> tuple[Members, tuple[int, ...]]:
-        """Состав по фактам и слоты, которым имени узла нет (выше предела адресного плана зондов)."""
+    def _members(self, side: Side, d: LeadData) -> tuple[Members, tuple[int, ...], tuple[tuple[int, str], ...]]:
+        """Состав по фактам, слоты, которым имени узла нет (выше предела адресного плана зондов), и имена шлюзов
+        состава по строкам слотов."""
         gateways: list[Node] = []
         big: list[int] = []
-        for n in sorted(int(s.id) for s in self._slots.list() if s.usable):
+        names: list[tuple[int, str]] = []
+        for n, name in sorted((int(s.id), str(s.name)) for s in self._slots.list() if s.usable):
             if n > MAX_SLOT:
                 big.append(n)
             else:
                 gateways.append(gateway_node(side, n))
+                names.append((n, name))
         g = d.mine.g if d.mine is not None else 1
-        return Members(MembersForm(side, g, (side, other_side(side), *gateways))), tuple(big)
+        return Members(MembersForm(side, g, (side, other_side(side), *gateways))), tuple(big), tuple(names)
 
     def _fit(self, side: Side | None, members: Members | None, qk: QKeysInfo | None) -> bool:
         if side is None or members is None or not members.enabled:
@@ -134,8 +138,9 @@ class Reader:
         paired = side is not None
         members: Members | None = None
         big: tuple[int, ...] = ()
+        names: tuple[tuple[int, str], ...] = ()
         if side is not None:
-            members, big = self._members(side, d)
+            members, big, names = self._members(side, d)
         timing = self.timing()
         qk = self._qkeys()
         confirmed = qk is not None and qk.t > 0 and bool(qk.holders) and all(h.ok for h in qk.holders)
@@ -148,7 +153,8 @@ class Reader:
         q2 = out.state in GONE and back.state not in RELAY_BACK
         busy = (out.state not in ("home", "away") or back.state != "idle" or inn.state not in ("idle", "serving"))
         return Core(d=d, paired=paired, side=side, members=members, off=off, timing=timing, q2=q2,
-                    leader=paired and not q2, out=out, busy=busy, jrn=jrn, ses=ses, keys_confirmed=confirmed, qk=qk)
+                    leader=paired and not q2, out=out, busy=busy, jrn=jrn, ses=ses, keys_confirmed=confirmed, qk=qk,
+                    gw_names=names)
 
     def facts(self, cur: sqlite3.Cursor) -> LeadFacts:
         c = self.core(cur)
@@ -159,7 +165,8 @@ class Reader:
             tail_moved=False, peer_st=c.ses.peer_st, peer_alive=bool(self._session.alive()),
             peer_idle=_peer_idle(c.d, c.ses), code_box=self._keys.code_box() is not None,
             keys_confirmed=c.keys_confirmed, qkeys_fit=self._fit(c.side, c.members, c.qk),
-            me=self._name() or (c.side or ""), peer=self._store.peer_name() if c.paired else "")
+            me=self._name() or (c.side or ""), peer=self._store.peer_name() if c.paired else "",
+            gw_names=c.gw_names)
 
 
 __all__ = ["Core", "Reader"]
