@@ -74,16 +74,20 @@ class LeadQuorum:
             return None
 
     def gw_opened(self, slot: SlotId, version: Version) -> Words:
+        # отметка шлюза и слово о паузе друг от друга не зависят: остаток паузы шлюзу больше никто не скажет
         try:
             self._gw.opened(int(slot))
-            return self._pause.opened()
         except Exception as e:                           # noqa: BLE001 — сессию шлюза сбой кворума не рвёт
+            self._port_failed("gw_opened", slot, e)
+        try:
+            return self._pause.opened()
+        except Exception as e:                           # noqa: BLE001
             self._port_failed("gw_opened", slot, e)
             return ()
 
     def gw_word(self, slot: SlotId, msg: Message) -> Words:
-        kind = str(msg.kind)
         try:
+            kind = str(msg.kind)
             try:
                 word = words.decode(kind, msg.body, lax=True)
             except KeyError:

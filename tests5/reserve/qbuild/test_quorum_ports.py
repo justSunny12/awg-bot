@@ -1,7 +1,7 @@
 """Порты слотов и пауза `LeadQuorum`: сессия шлюза, снимок, раздел, сбой тела порта."""
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -72,6 +72,21 @@ def test_opening_marks_the_gateway_then_asks_the_pause(caplog):
     w.answers["pause.opened"] = (word,)
     assert w.q.gw_opened(2, "5.0.0") == (word,)
     assert w.calls == [("gw.opened", (2,)), ("pause.opened", ())]
+
+
+def test_a_gateway_that_could_not_be_marked_is_still_told_the_pause(caplog):
+    """Цена ошибки: шлюз, открывшийся в паузу, остатка не узнаёт — повтора слова о паузе нет."""
+    w, word = _sides.make(), ("qpause", {"l": "a", "until": "", "dur": 5})
+    w.answers["pause.opened"] = (word,)
+    w.breaks("gw.opened")
+    assert w.q.gw_opened(2, "5.0.0") == (word,)
+    assert [x[1:3] for x in lines(caplog, "gw_port_failed")] == [("gw_opened", 2)]
+
+
+def test_a_word_that_is_not_a_message_is_a_line_not_an_exception(caplog):
+    w = _sides.make()
+    assert w.q.gw_word(1, cast(Any, None)) == ()
+    assert [x[1:3] for x in lines(caplog, "gw_port_failed")] == [("gw_word", 1)]
 
 
 # ── снимок ───────────────────────────────────────────────────────────────────
