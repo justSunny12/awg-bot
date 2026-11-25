@@ -148,7 +148,7 @@ WANT = {
     "params": Want("read", secret=True),
     "package_image": Want("read", secret=True),
     **{op: Want("act") for op in ("addr_put", "addr_drop", "iface_define", "iface_promote", "iface_retire", "put",
-                                  "drop", "sweep", "link_allowed_put")},
+                                  "drop", "sweep", "probe_put", "link_allowed_put")},
 }
 
 

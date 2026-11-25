@@ -191,6 +191,15 @@ class Ifaces(Protocol):
         хоста) — запись устройства остаётся, событие не выпускается, долгая задача повторяет сверку на следующем
         ответе `conf_wait`."""
 
+    # ── пиры-зонды кворума ───────────────────────────────────────────────────
+    @act
+    @internal
+    def probe_put(self, iface: IfName, pub: WgKey, psk: WgPriv, address: Addr4) -> bool:
+        """Пир-зонд кворума — в конфиг интерфейса и в ядро, без перезапуска: адрес — из блока зондов
+        (`wire/quorum/addrs.is_probe`), иначе `failed{why: address}`. `False` — пир с таким ключом уже записан.
+        Второго адреса интерфейса (ответчик, `addr_put`) ещё нет — отказ службы хоста: адрес пира не из сетей
+        интерфейса. Не интерфейс сервера — `failed{why: no_iface}`. Снимает пир-зонд операция `drop`."""
+
     # ── факты всех конфигов каталога AWG и живых интерфейсов ─────────────────
     @read
     @internal
@@ -227,8 +236,8 @@ class Api(Service, Ifaces, Protocol):
 
 # операции, которые исполняет каждая роль (`kernel.wiring.ModuleDef.api`); у шлюза договор — `Service`
 _IFACES: Final = frozenset({"ifaces", "params", "occupied", "addrs", "addr_put", "addr_drop", "iface_define",
-                            "iface_promote", "iface_retire", "package_image", "put", "drop", "sweep", "heads", "show",
-                            "live_addrs", "link_live", "link_allowed_put"})
+                            "iface_promote", "iface_retire", "package_image", "put", "drop", "sweep", "probe_put",
+                            "heads", "show", "live_addrs", "link_live", "link_allowed_put"})
 _SERVICE: Final = frozenset({"alive", "alive_refresh", "restart"})
 SERVED: Final = {"server": _IFACES | _SERVICE, "gateway": _SERVICE,
                  # служба хоста зоны не заводит и не гасит интерфейсов, образов и перезапуска не даёт

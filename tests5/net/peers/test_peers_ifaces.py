@@ -166,11 +166,53 @@ def test_put_outside_the_subnet_is_failed_address(tmp_path):
     assert ports.scene.calls("iface.peer_put") == [], "пир чужой подсети ушёл к службе хоста"
 
 
-@pytest.mark.parametrize("op", ["put", "params", "occupied", "addr_put"])
+# ── пиры-зонды кворума ───────────────────────────────────────────────────────
+
+PROBE_IP = "169.254.88.5"                # адрес блока зондов в сети второго адреса основного интерфейса
+
+
+def test_probe_put_sends_one_peer_with_its_32_and_answers_whether_it_was_new(tmp_path):
+    st, ports = _make.peers_stand(tmp_path)
+    d = Dev(5, PROBE_IP)
+    assert st.api.probe_put(MAIN, d.pub, d.psk, PROBE_IP) is True
+    assert ports.scene.calls("iface.peer_put") == [{"iface": MAIN, "peer": Peer(pub=d.pub, psk=d.psk,
+                                                                                  ips=(f"{PROBE_IP}/32",))}]
+    assert st.api.probe_put(MAIN, d.pub, d.psk, PROBE_IP) is False, "повтор назван новым пиром"
+
+
+def test_probe_put_outside_the_probe_block_is_failed_address(tmp_path):
+    st, ports = _make.peers_stand(tmp_path)
+    d = Dev(5, "10.8.1.6")
+    with pytest.raises(ApiError) as e:
+        st.api.probe_put(MAIN, d.pub, d.psk, "10.8.1.6")
+    assert _why(e) == ("failed", peers_model.ADDRESS)
+    assert ports.scene.calls("iface.peer_put") == [], "пир-зонд с адресом подсети пользователей ушёл к службе хоста"
+
+
+def test_probe_put_refused_by_the_host_is_the_common_refusal(tmp_path):
+    st, ports = _make.peers_stand(tmp_path)
+    d = Dev(5, PROBE_IP)
+    ports.scene.refuse("iface.peer_put", "invalid", "address")
+    e = refused(st.api.probe_put, MAIN, d.pub, d.psk, PROBE_IP)
+    assert e.name == "unavailable"
+    assert (e.data.get("via"), e.data.get("code"), e.data.get("why")) == ("core", "invalid", "address")
+
+
+def test_put_with_a_probe_block_address_is_still_failed_address(tmp_path):
+    st, ports = _make.peers_stand(tmp_path)
+    d = Dev(5, PROBE_IP)
+    with pytest.raises(ApiError) as e:
+        st.api.put(MAIN, d.pub, d.psk, PROBE_IP)
+    assert _why(e) == ("failed", peers_model.ADDRESS)
+    assert ports.scene.calls("iface.peer_put") == [], "зонд положен операцией пиров устройств"
+
+
+@pytest.mark.parametrize("op", ["put", "probe_put", "params", "occupied", "addr_put"])
 def test_an_interface_that_is_not_the_servers_is_no_iface(tmp_path, op):
     st, ports = _make.peers_stand(tmp_path)
     d = Dev(5, "10.8.1.6")
     args = {"put": ("awglink1", d.pub, d.psk, "10.8.1.6"), "params": ("awglink1",), "occupied": ("awglink1",),
+            "probe_put": ("awglink1", d.pub, d.psk, PROBE_IP),
             "addr_put": ("awglink1", "169.254.88.2/26")}[op]
     with pytest.raises(ApiError) as e:
         getattr(st.api, op)(*args)

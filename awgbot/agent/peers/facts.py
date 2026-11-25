@@ -16,6 +16,7 @@ from awgbot.agent.kernel.clock import STORE_TZ, Clock
 from awgbot.agent.peers._host import Host
 from awgbot.agent.peers.lanes import Lanes, if_addrs, values
 from awgbot.agent.peers.model import (ADDRESS, NO_PEER, Head, IfaceImage, ImagePeer, LinkLive, Live, Opt)
+from awgbot.agent.wire.quorum import addrs as quo_addrs
 from awgbot.core.iface.model import Peer, PeerState
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import SHAPES, Addr4, Bytes, IfAddr4, IfName, Moment, Net4, Port, WgKey, WgPriv
@@ -66,6 +67,13 @@ class Facts:
         except ValueError:
             inside = False
         if not inside:
+            raise ApiError("failed", {"why": ADDRESS, "address": str(address)})
+        return self._host.peer_put(iface, Peer(pub=pub, psk=psk, ips=(Net4(f"{address}/32"),)))
+
+    def probe_put(self, iface: IfName, pub: WgKey, psk: WgPriv, address: Addr4) -> bool:
+        self._lanes.lane(iface)
+        # зонду — только адрес блока зондов: адрес подсети пользователей сделал бы его устройством без записи
+        if not quo_addrs.is_probe(str(address)):
             raise ApiError("failed", {"why": ADDRESS, "address": str(address)})
         return self._host.peer_put(iface, Peer(pub=pub, psk=psk, ips=(Net4(f"{address}/32"),)))
 

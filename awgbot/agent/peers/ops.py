@@ -80,6 +80,11 @@ class Peers:
     def sweep(self) -> Swept:
         return self._sweeper.sweep()
 
+    # ── пиры-зонды кворума ───────────────────────────────────────────────────
+
+    def probe_put(self, iface: IfName, pub: WgKey, psk: WgPriv, address: Addr4) -> bool:
+        return self._facts.probe_put(iface, pub, psk, address)
+
     # ── факты конфигов и ядра ────────────────────────────────────────────────
 
     def heads(self) -> list[Head]:
