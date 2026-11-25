@@ -221,6 +221,10 @@ def test_gateway_seeing_leader_before_qtake_refuses() -> None:
     w.release("a1", "up")
     w.run(w.t + 25.0)
     said = [d for _, who, what, d in w.log if who == "a1" and what == "up:a1" and d[0] == "qtake_no"]
-    assert said and all(d[3] == "seen" for d in said), w.report("шлюз, видящий лидера, не отказал")
+    # лидер, которого видит «b», уже принял поднятую его пробой эпоху и отвечает ею: шлюз, успевший узнать её из
+    # ответа, отказывает `epoch`, не успевший — `seen`
+    assert said and all(d[3] in ("seen", "epoch") for d in said), w.report("шлюз, видящий лидера, не отказал")
+    assert w.adopts, w.report("лидер поднятую кандидатом эпоху не принял")
     assert w.rels and not w.takes, w.report("решение не снято")
-    assert w.vt["a1"].epoch() == M.EPOCH and "e_take" not in w.disk["a1"]
+    # своей записью шлюз эпоху не поднимал: она у него только по фактам — та, которой отвечает лидер
+    assert "e_take" not in w.disk["a1"] and w.vt["a1"].epoch() == w.disk["a1"]["e"]

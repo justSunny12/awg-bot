@@ -186,6 +186,7 @@ class LeadView:
     adopted: int                           # принятая чужая эпоха (0 — нет)
     armed: bool
     tie_since: Moment | None
+    granted: int = 0                       # эпоха, возвращённая словом второй стороны (писателю роли, код `back`)
 
 
 CandState = Literal["off", "quiet", "tie", "code"]

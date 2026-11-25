@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import random
+from typing import Callable
 
 import pytest
 
@@ -149,9 +150,79 @@ def test_net_healed_right_after_take_does_not_bring_leader_back(seed: int, beat_
         w.plan(t0, "cut_link", n)
     w.go(t0 + 130.0)
     assert len(w.takes) >= 1 and w.t >= w.takes[0] + 120.0, w.report("решения нет")
-    assert not w.cut and w.gone and not w.writes, w.report("лидер новую эпоху не принял")
+    assert not w.cut and any(t >= w.takes[0] for t in w.adopts), w.report("лидер новую эпоху не принял")
     held_until = min((t for t in w.rels if t > w.takes[0]), default=w.t)
     assert not any(w.takes[0] < t <= held_until for t in w.unfences), w.report("лидер вернулся при решении в силе")
+
+
+# ── принятая эпоха: кто возвращает лидеру право записи ───────────────────────
+def _until(w: World, cond: Callable[[], object], limit: float, what: str) -> None:
+    while not cond():
+        assert w.t < limit, w.report(f"не дождался: {what}")
+        w.run(w.t + 0.25)
+
+
+def _taken_released_returned_taken(w: World) -> None:
+    """Лидер отрезан — решение; сеть починена — узлы несут лидеру поднятую эпоху, он её принимает, решение снято
+    (узлы снова видят лидера); лидер снова держатель с правом записи — и в тот же миг снова отрезан от всех: о его
+    новой эпохе узнали не все; второе решение, открытие запущено; сеть починена."""
+    nodes = ("b",) + w.gws
+    for n in nodes:
+        w.cut_link(n)
+    _until(w, lambda: w.takes, 400.0, "первое решение")
+    w.mend_all()
+    _until(w, lambda: w.adopts and w.rels and not w.took, w.t + 200.0, "лидер принял эпоху, решение снято")
+    _until(w, lambda: w.writes, w.t + 300.0, "лидер снова пишет")
+    assert w.returns, w.report("право записи вернулось без возврата эпохи")
+    for n in nodes:
+        w.cut_link(n)
+    w.launch = 0.0
+    _until(w, lambda: len(w.takes) >= 2, w.t + 400.0, "второе решение")
+    assert w.launched and not w.writes
+    w.mend_all()
+    w.run(w.t + 200.0)
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_leader_taking_adopted_epoch_back_by_itself_gets_two_writers(seed: int) -> None:
+    """Прежнее правило возврата (кворум «да» под принятой эпохой и слово «не несу» — эпоха + 1 своим счётом): номер
+    эпохи лидера совпадает с номером, до которого узлы поднимутся следующим решением, — их пробы после решения
+    лидер считает «да» под своей эпохой и возвращает право записи при открытом госте."""
+    w = World(7700 + seed, 3, rule="selfpass")
+    w.run(100.0 + seed)
+    with pytest.raises(TwoWriters):
+        _taken_released_returned_taken(w)
+
+
+@pytest.mark.parametrize("v", (3, 4, 5))
+@pytest.mark.parametrize("seed", range(6))
+def test_epoch_returned_by_candidate_word_keeps_one_writer(seed: int, v: int) -> None:
+    """То же расписание, эпоху возвращает слово кандидата: её номер кандидат знает раньше лидера, второе решение
+    идёт под ней, узлы поднимаются выше — первая же проба после решения заставляет лидера следовать."""
+    w = World(7700 + 10 * v + seed, v)
+    w.run(100.0 + seed)
+    _taken_released_returned_taken(w)
+    assert w.follow and not w.writes, w.report("лидер после второго решения не следует")
+    assert w.adopts[-1] >= w.takes[-1]
+
+
+@pytest.mark.parametrize("seed", range(SEEDS))
+def test_random_schedule_with_launched_take_never_has_two_writers(seed: int) -> None:
+    """Те же случайные расписания, решение необратимо после запуска открытия (сразу либо через несколько секунд):
+    снятие машиной и перезапуск кандидата его не отменяют, узлы остаются с поднятой эпохой."""
+    w = world_of(seed)
+    w.launch = random.Random(seed * 31 + 7).choice((0.0, 0.0, 6.0))
+    w.go(SPAN)
+
+
+def test_random_schedules_do_return_epoch() -> None:
+    """Не пустота: среди случайных расписаний есть возврат эпохи лидеру словом кандидата."""
+    back = 0
+    for seed in range(120):
+        w = world_of(seed)
+        w.go(SPAN)
+        back += bool(w.returns)
+    assert back > 0
 
 
 # ── шкалы ────────────────────────────────────────────────────────────────────

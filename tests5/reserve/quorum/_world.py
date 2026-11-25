@@ -6,13 +6,22 @@
 память машины — нет.
 
 Свойства мир сверяет сам, на каждом событии, по истинному времени: лидер пишет и кандидат забрал разом —
-`TwoWriters`; к моменту решения лидер не пишет меньше `MARGIN_S` подряд — `NoMargin`. «Лидер пишет» — жив, не
-принял чужую эпоху и не ограждён; «кандидат забрал» — от шага `Take` до снятия решения.
+`TwoWriters`; к моменту решения лидер не пишет меньше `MARGIN_S` подряд — `NoMargin`. «Лидер пишет» — жив, эпоху
+держит сам (не следует за принятой чужой) и не ограждён; «кандидат забрал» — от шага `Take` до снятия решения, а
+после запуска открытия (`launch` секунд после `Take`) — насовсем: ни шаг `Rel` машины, ни перезапуск кандидата
+решения уже не снимают, слов `qrel` и `state{idle}` узлам нет.
+
+Принятая эпоха. Проба с эпохой больше своей — лидер следует (эпоха пробы, право записи у второй стороны) и просит
+слово второго сервера (`qstate`). Кворум «да» под принятой эпохой права записи не возвращает. Возвращает его слово
+кандидата: решения и приёма у него нет — он пишет себе на диск эпоху линии больше названной лидером и больше всех
+известных ему, поднимает до неё своего голосующего и называет её лидеру; лидер берёт названную эпоху держателем с
+ограждением кворума, дальше — обычное правило возврата. Номер эпохи лидера кандидат знает раньше лидера.
 
 `rule` — потребитель-нарушитель для проверки самого мира: `old` — прежние правила голосов (последний ответ шлюза
 подставляется свежим на каждый круг, подтверждение — без шлюза); `lead_b` — лидер считает только по предложенному
 составу сразу; `cand_b` — состав переключается одним шагом: кандидат на предложенный по `qmem`, лидер до `qmem_ok`
-считает только по действующему.
+считает только по действующему; `selfpass` — принявший чужую эпоху лидер возвращает право записи сам: кворум «да»
+под принятой эпохой и слово кандидата «решения и приёма нет» — эпоха + 1 своим счётом, кандидат о ней не знает.
 """
 from __future__ import annotations
 
@@ -33,7 +42,7 @@ __all__ = ["AFTER_TAKE_S", "MARGIN_S", "NoMargin", "TwoWriters", "World"]
 
 class World(Net):
     def __init__(self, seed: int, v: int = 3, *, extra: tuple[str, ...] = (), rule: str = "now", heal: bool = False,
-                 lead_beat_only: bool = False, **kw: Any) -> None:
+                 lead_beat_only: bool = False, launch: float | None = None, **kw: Any) -> None:
         self.gws = tuple(f"a{i}" for i in range(1, v))
         self.all_gws = self.gws + tuple(extra)            # шлюзы обоих составов пробуют лидера с начала прогона
         super().__init__(seed, ("a", "b") + self.all_gws, M.T, beat_only=("L",) if lead_beat_only else (), **kw)
@@ -47,7 +56,12 @@ class World(Net):
         self.ld: api.Leader | None = None
         self.cand: api.Candidate | None = None
         self.vt: dict[str, api.Voter] = {}
-        self.gone = False                                 # лидер принял чужую эпоху: в этом прогоне не писатель
+        self.launch = launch                              # через сколько после `Take` открытие запущено; None — нет
+        self.launched = False                             # открытие запущено: решение не снимается
+        self.follow = False                               # лидер следует за принятой эпохой: не писатель
+        self.free_at: float | None = None                 # `selfpass`: кандидат после принятия сказал «не несу»
+        self.adopts: list[float] = []
+        self.returns: list[float] = []                    # лидер снова держатель эпохи
         self.writes = False
         self.idle_since = 0.0                             # с какого момента лидер непрерывно не пишет
         self.took = False
@@ -77,6 +91,7 @@ class World(Net):
         d = self.disk["a"]
         self.ld = api.leader("a", d["e"], self.tm)
         self.ld.set_members(d["act"], d["prop"], self.loc("a"))
+        self.follow = bool(d.get("follow"))
         self.boot("a")
         self._lead_after()
         self._pair_sync()
@@ -88,7 +103,7 @@ class World(Net):
         self._lead_state()
 
     def _lead_state(self) -> None:
-        w = self.alive["a"] and not self.gone and self.ld is not None and not self.ld.fenced()
+        w = self.alive["a"] and not self.follow and self.ld is not None and not self.ld.fenced()
         if w != self.writes:
             self.writes = w
             self.note("a", "пишет" if w else "не пишет")
@@ -103,6 +118,12 @@ class World(Net):
         if self.ld is None:
             return
         step = self.ld.tick(self.loc("a"))
+        if step == "unfence" and self.follow:
+            if self.rule == "selfpass" and self.free_at is not None:
+                self._back(self.disk["a"]["e"] + 1, fenced=False)
+            else:                                         # кворум «да» под принятой эпохой: жду слова второго сервера
+                self.ld.fence_now(self.loc("a"))
+                step = "hold"
         if step != "hold":
             self.note("a", step)
             (self.fences if step == "fence" else self.unfences).append(self.t)
@@ -117,10 +138,31 @@ class World(Net):
         if verdict == "ignore":
             return
         if verdict == "adopt":
+            d = self.disk["a"]
+            d["e"], d["follow"] = p.e, True
+            self.follow, self.free_at = True, None
+            self.ld.set_epoch(p.e)
             self.ld.fence_now(now)
-            self.gone = True
+            self.adopts.append(self.t)
+            self.note("a", "эпоха принята", p.e)
+            self._pair_sync()
         r = self.ld.reply_for(p, now)
         self.dgram(p.n, "in", self._reply_in, p.n, self.gen[p.n], r)
+        self._lead_after()
+
+    def _back(self, e: int, *, fenced: bool) -> None:
+        """Лидер — держатель под эпохой `e`: по слову кандидата — с ограждением кворума (право записи вернёт обычное
+        правило); `selfpass` — сразу с правом записи, как прежнее тело."""
+        if self.ld is None:
+            return
+        d = self.disk["a"]
+        d["e"], d["follow"] = e, False
+        self.follow = False
+        self.ld.set_epoch(e)
+        if fenced:
+            self.ld.fence_now(self.loc("a"))
+        self.returns.append(self.t)
+        self.note("a", "эпоха здесь", e)
         self._lead_after()
 
     # ── голосующие ──────────────────────────────────────────────────────────
@@ -302,12 +344,16 @@ class World(Net):
         self._own = None
         self._last = {}
         self._voter("b")
-        dec = d.pop("dec", None)                          # решение прежнего процесса снято: запись прочь, узлам `qrel`
-        self.took = False
+        # решение прежнего процесса снято: запись прочь, узлам `qrel`; открытие запущено — решение в силе
+        dec = None if self.launched else d.pop("dec", None)
+        self.took = self.launched
+        if self.launched and "dec" in d:
+            self.vt["b"].raise_to(d["dec"]["e"] + 1)
         for g in self.all_gws:
             self.open(g)
-        for g in sorted(dec["nodes"]) if dec else ():
-            self.word(g, "down", ("qrel", dec["e"]))
+        if dec is not None:
+            for g in sorted(dec["nodes"]):
+                self.word(g, "down", ("qrel", dec["e"]))
         self._after_voter("b")
         self._cand_arm()
         self._pair_sync()
@@ -330,6 +376,8 @@ class World(Net):
             return
         now, d, own = self.loc("b"), self.disk["b"], self.vt["b"]
         for s in c.tick(now):
+            if self.launched and not isinstance(s, Ask):
+                continue                                  # открытие запущено: машина решений больше не ведёт
             if isinstance(s, Ask):
                 for g in s.nodes:
                     self.word(g, "down", ("qask", s.n))
@@ -371,11 +419,18 @@ class World(Net):
         self.takes.append(self.t)
         self.margins.append(margin)
         self.note("b", "забрал", round(margin, 2))
+        if self.launch is not None:
+            self.at(self.t + self.launch, self._launch, len(self.takes))
         if margin < MARGIN_S:
             raise NoMargin(self.report(f"к решению лидер не пишет только {margin:.2f} с"))
         self.end = max(self.end, self.t + AFTER_TAKE_S)
         if self.heal:
             self.at(self.t, self.mend_all)
+
+    def _launch(self, k: int) -> None:
+        if self.took and len(self.takes) == k and self.alive["b"] and not self.launched:
+            self.launched = True
+            self.note("b", "открытие запущено")
 
     # ── смена состава по каналу пары ────────────────────────────────────────
     def propose(self, voters: tuple[str, ...], brk: int | None = None) -> None:
@@ -414,6 +469,8 @@ class World(Net):
         a, b = self.disk["a"], self.disk["b"]
         if self.alive["a"]:
             self._pair_say("b", ("qmem", a["prop"]) if a["prop"] is not None else ("st", a["act"]))
+            if a.get("follow"):
+                self._pair_say("b", ("qstate", a["e"]))
         if self.alive["b"] and b["next"] is not None:
             self._pair_say("a", ("qmem_ok", b["next"].g))
 
@@ -439,6 +496,15 @@ class World(Net):
                 self.note("b", "состав", w[1].g)
                 self.cand.set_members(w[1], None, now)
                 self._cand_arm()
+            elif w[0] == "qstate" and "dec" not in d and not self.took:
+                if self.rule == "selfpass":
+                    self._pair_say("a", ("free", w[1]))
+                else:
+                    d["e"] = max(d["e"], w[1] + 1)        # на диск раньше слова; голосующий — не ниже записи
+                    self.vt["b"].epoch_in(d["e"])
+                    self.note("b", "эпоху отдаю", d["e"])
+                    self._after_voter("b")
+                    self._pair_say("a", ("grant", d["e"]))
         elif to == "a" and self.ld is not None:
             d = self.disk["a"]
             if w[0] == "qmem_ok" and d["prop"] is not None and d["prop"].g == w[1]:
@@ -449,6 +515,10 @@ class World(Net):
                 if self.pair_break == 2:
                     self.pair_cut()
                 self._pair_say("b", ("st", d["act"]))
+            elif w[0] == "grant" and w[1] > d["e"]:
+                self._back(w[1], fenced=self.follow)      # держатель и так — эпоха поднята до названной, роль та же
+            elif w[0] == "free" and self.follow:
+                self.free_at = self.t
 
     # ── расписание отказов ──────────────────────────────────────────────────
     def cut_link(self, node: str, d: str = "both") -> None:

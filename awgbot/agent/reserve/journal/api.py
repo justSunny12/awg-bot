@@ -74,7 +74,7 @@ class RoleWriter(Protocol):
         По коду — вызов хранилища тем же курсором: `rule` — `pass_` по правилу роли (эпоха и точка гостя — из `st`
         второй стороны; держатель здесь с прежним держателем-второй стороной и направлением журналом — отметка С9);
         `hand` — `hand_over` (`None` — `RoleHeld`); `adopt` — `adopt(LeadView.adopted)`; `jstale` — `adopt` и шаг
-        готовности хвоста с `cut` (аргументы — `JrnData.ask`); `lift` — `lift`; `back` — `pass_(self)`, отложенный
+        готовности хвоста с `cut` (аргументы — `JrnData.ask`); `lift` — `lift`; `back` — `pass_(self, epoch=LeadView.granted)`, отложенный
         хвост прочь; `fence_*` / `unfence_*` — `fence` / `unfence` причиной; `guest_*` — роль гостя (эпоха по
         `released`, `takeover` — эпоха + 1, `rearm`, уступка, возврат с `keep_own`). Уже так — ничего. `TailClash`
         хранилища — `RoleHeld` (переход откатывается). Переход эпохи — с барьером
