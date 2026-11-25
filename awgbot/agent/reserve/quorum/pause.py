@@ -112,12 +112,12 @@ class Pause:
         for node in st.members:
             if is_server(node):
                 continue
-            slot = parse_node(node)[1]
             try:
-                if self._slots.say(SlotId(slot), "qpause", body):
+                # узел состава не по форме — сбой одного адресата: остальным слово уходит
+                if self._slots.say(SlotId(parse_node(node)[1]), "qpause", body):
                     told += 1
             except Exception as e:
-                log.warning("%s slot=%s err=%s", "qpause_gw", slot, err(e))
+                log.warning("%s node=%s err=%s", "qpause_gw", node, err(e))
         log.info("%s dur=%s peer=%s gw=%s", "qpause_out", word.dur, int(peer), told)
 
 

@@ -7,7 +7,8 @@
 для пригодного.
 
 Секреты (точка `y`, ключи и текст конфигов зондов) живут только в ответе: в строках журнала и памяти тела их нет.
-Память — слоты с идущим эпизодом сбоя: строка о сбое одна на эпизод слота. Ничего не пишет, транзакций не открывает.
+Память — два эпизода на слот: идущий сбой источника и идущий пустой отпечаток; строка о каждом одна на эпизод
+слота. Ничего не пишет, транзакций не открывает; под замком памяти соседей и журнала нет.
 """
 from __future__ import annotations
 
@@ -40,24 +41,39 @@ class QuoSections:
         self._epoch = epoch
         self._lock = threading.Lock()
         self._failing: set[int] = set()
+        self._blank: set[int] = set()
 
     def of(self, slot: SlotId) -> QuoSection | None:
         """Раздел шлюза `slot`; `None` — раздела нет либо его не собрать. Исключений наружу нет."""
         n = int(slot)
         try:
-            sec = self._build(slot)
+            body = self._build(slot)
+            mark = prints.quorum_print(body) if body is not None else ""
+            # тело без отпечатка шлюзу не сверить: раздел не отдаётся, прежний у шлюза стоит
+            sec = QuoSection(body, mark) if body is not None and mark else None
         except Exception as e:
             with self._lock:
                 first = n not in self._failing
                 self._failing.add(n)
+                self._blank.discard(n)
             if first:
                 log.warning("%s slot=%s err=%s", "section_failed", n, err(e))
             return None
+        blank = body is not None and sec is None
         with self._lock:
             self._failing.discard(n)
+            first = blank and n not in self._blank
+            if blank:
+                self._blank.add(n)
+            else:
+                self._blank.discard(n)
+        if first:
+            # стойко неразбираемый текст зонда повторяется на каждый документ слота: строка — раз на эпизод
+            log.warning("%s slot=%s", "section_print", n)
         return sec
 
-    def _build(self, slot: SlotId) -> QuoSection | None:
+    def _build(self, slot: SlotId) -> QuorumSection | None:
+        """Тело раздела без отпечатка; `None` — раздела нет."""
         st = self._lead.st_part()
         if st is None:
             return None
@@ -86,15 +102,9 @@ class QuoSections:
         point = self._point(int(slot))
         if point is None:
             point = QuorumPoint(x=0, y="", q_gen=0, qf="")
-        body = QuorumSection(l=st.l, g=form.g, members=form.members, t=Members(form).t(server_node(st.l)),
+        return QuorumSection(l=st.l, g=form.g, members=form.members, t=Members(form).t(server_node(st.l)),
                              port=st.port, e=int(self._epoch()), probes=probes, point=point,
                              timing=st.tm.to_dict())
-        mark = prints.quorum_print(body)
-        if not mark:
-            # тело без отпечатка шлюзу не сверить: раздел не отдаётся, прежний у шлюза стоит
-            log.warning("%s slot=%s", "section_print", int(slot))
-            return None
-        return QuoSection(body, mark)
 
 
 __all__ = ["QuoSections"]

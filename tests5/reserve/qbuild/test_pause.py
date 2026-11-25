@@ -114,7 +114,7 @@ def test_a_failing_gateway_does_not_stop_the_next(caplog):
     rig.gw_broken.add(1)
     rig.pause.pause(60)
     assert [slot for slot, _, _ in rig.gw_said()] == [1, 2]
-    assert [a[1:] for a in lines(caplog, "qpause_gw")] == [(1, "RuntimeError")]
+    assert [a[1:] for a in lines(caplog, "qpause_gw")] == [("a1", "RuntimeError")]
     assert [a[1:] for a in lines(caplog, "qpause_out")] == [(60, 1, 1)]
 
 

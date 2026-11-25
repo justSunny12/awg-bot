@@ -191,7 +191,7 @@ def test_a_secret_in_the_text_of_a_failure_stays_out_of_the_journal(caplog):
         fake_.answer_with(op, leaky)
     rig.pause.pause(60)
     assert [a[1:] for a in lines(caplog, "qpause_say")] == [("RuntimeError",)]
-    assert [a[1:] for a in lines(caplog, "qpause_gw")] == [(1, "RuntimeError"), (2, "RuntimeError")]
+    assert [a[1:] for a in lines(caplog, "qpause_gw")] == [("a1", "RuntimeError"), ("a2", "RuntimeError")]
     rig.lead.reset("st_part")
     rig.lead.answer_with("st_part", leaky)
     rig.pause.pause(60)

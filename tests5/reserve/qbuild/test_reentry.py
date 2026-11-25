@@ -210,9 +210,18 @@ def test_an_address_source_that_asks_for_the_card_itself_does_not_hang():
 def test_a_journal_reader_that_asks_for_the_card_does_not_hang(caplog):
     rig = make()
     rig.breaks("link")
-    with journal_calls(lambda record: (rig.card.forget(), rig.card.mine())):
+    depth = []
+
+    def again(record):
+        # `forget` открывает новый эпизод сбоя, и его строка зовёт читателя снова: глубина ограничена здесь
+        if len(depth) < 2:
+            depth.append(1)
+            rig.card.forget()
+            rig.card.mine()
+
+    with journal_calls(again):
         assert within(rig.card.mine).shared == ()
-    assert len(lines(caplog, "shared_failed")) == 1
+    assert len(lines(caplog, "shared_failed")) == 3
 
 
 # ── чужие потоки ─────────────────────────────────────────────────────────────
