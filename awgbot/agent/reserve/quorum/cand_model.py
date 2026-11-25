@@ -35,7 +35,7 @@ from awgbot.agent.reserve.take.model import CodeIn, OpenBy
 from awgbot.agent.wire.quorum.members import MembersForm
 from awgbot.agent.wire.quorum.nodes import Node, Side
 from awgbot.agent.wire.quorum.probe import View
-from awgbot.agent.wire.quorum.words import QMem
+from awgbot.agent.wire.quorum.words import QMem, TakeWhy
 from awgbot.agent.wire.pair.words import AskNo
 from awgbot.proto.types import Max, Min, Moment
 
@@ -50,8 +50,12 @@ CAND_STATES: Final[tuple[CandState, ...]] = ("off", "quiet", "tie", "code")
 CandTableEvent = Literal[
     "tick:quorum",                       # такт `reserve.quorum`: `refresh`, `code_link_watch` (тело — `model.QuoTick`)
     "tick:quorum_candidate",             # такт машины кандидата (тело — `CandTick`)
-    "word:quorum_pair",                  # `qmem` основы второй линии (тело — `wire.quorum.words.QMem`)
+    "word:quorum_pair",                  # слово второй стороны о её линии: `qmem` — её состав (тело —
+                                         # `wire.quorum.words.QMem`), `qstate{holder: peer}` — её лидер следует и
+                                         # ждёт моего слова (тело — `wire.quorum.words.QState`)
     "word:ask_no",                       # лидер отказал просьбе (тело — `wire.pair.words.AskNo`)
+    "gw:qtake_ok",                       # шлюз основы подтвердил «забираю» (гостевой канал; тело — `TakeReply`)
+    "gw:qtake_no",                       # шлюз основы отказал в подтверждении (тело — `TakeReply` с причиной)
     "gw:qshare",                         # точка ключа кворума от шлюза основы по гостевому каналу (тело — `ShareIn`)
     "button:code_in",                    # аварийный код принят к открытию: окно закрыть до запуска (тело —
                                          # `take.model.CodeIn`)
@@ -108,16 +112,26 @@ class CandTie:
 
 @dataclass(frozen=True)
 class CandData:
-    """Данные строки `quorum_cand`: состав линии второй стороны из её `qmem` (`peer`); решение «забираю» и его
-    исполнение (`taking` — `views.Taking`: эпоха, узлы, стадия `ask` / `points` / `code`, паузы, счёт `busy`; начало
-    стадии `stage_at`, последний `qneed` — `need_at`, просьба ушла — `asked`); обязательства (`took`); почему
-    автоматический переезд сюда не пойдёт (`auto_block`); эпизод «запись вручную»; окно кода; ничья; чем открыт
-    состоявшийся приём (`moved_by`)."""
+    """Данные строки `quorum_cand`: действующий состав линии второй стороны (`peer`) и предложенный ею (`peer_next` —
+    из её `qmem`; на диск раньше ответа `qmem_ok`; действующим становится, когда её `st.quo` назвал его поколение:
+    до того счёт идёт по обоим); отметка эпохи её линии (`line_e`: номер, который этот сервер назвал её лидеру
+    словом `qstate{holder: peer}`; свой голосующий не ниже неё); решение «забираю» и его исполнение (`taking` —
+    `views.Taking`: эпоха, узлы, стадия `confirm` / `ask` / `points` / `code` / `opened`, подтвердившие, номер
+    круга, паузы, счёт `busy`; начало стадии `stage_at`, последний `qneed` — `need_at`, просьба ушла — `asked`,
+    лидер согласился и отдаёт пользователей сам — `agreed_at`; начало большинства «нет» на момент решения —
+    `no_since`: словам `ask`, `qneed` и событиям; решение принято при своём «не вижу» — `own_uns`: вид переезда
+    `dead`, иначе `rf`); обязательства (`took`); почему автоматический переезд сюда не пойдёт (`auto_block`); эпизод
+    «запись вручную»; окно кода; ничья; чем открыт состоявшийся приём (`moved_by`)."""
     peer: MembersForm | None = None
+    peer_next: MembersForm | None = None
+    line_e: Annotated[int, Min(0)] = 0
     taking: Taking | None = None
     stage_at: Moment | None = None
     need_at: Moment | None = None
     asked: bool = False
+    agreed_at: Moment | None = None
+    no_since: Moment | None = None
+    own_uns: bool = False
     took: Took | None = None
     auto_block: TakeBlock | None = None
     manual: Manual | None = None
@@ -134,7 +148,13 @@ class CandFacts:
     (`v`); приём второй стороны (`InView`: идёт ли он — `HOSTING`); почему приём сейчас не начнётся (`take.block`
     для `dead`/`rf` и `code`); свой взгляд на её бот (голосующий второго сервера: `see` / `sus` / `uns`), свой зонд
     слеп; она на связи по линку и с какого момента нет; ящик кода поколения её пакета есть; машина кандидата в
-    памяти процесса (`exists`)."""
+    памяти процесса (`exists`). Полям событий и словам: имя своего сервера (`me`; пусто — не названо) и её имя
+    (`peer`: как она назвала себя в `st`, иначе по строке пары); сессия канала пары открыта (`session_up` — поле
+    `linked`); `peer_alive` — `Session.alive()`: сессия открыта и живость второй стороны не `down` (просьба `ask`
+    идёт только такой). Эпоха своего голосующего о её линии (`own_e` — `OwnSeen.epoch`; голосующего нет — `None`:
+    решения нет); поколение действующего состава её линии по её `st.quo` (`st_g`; не говорила — 0); срок ответа на
+    просьбу (`ask_s` — настройка `reserve.ask_seconds`); она сама отдаёт пользователей (`peer_leaving` — её
+    `st.out` — `leaving`)."""
     paired: bool
     side: Side | None
     members: Members | None
@@ -152,20 +172,32 @@ class CandFacts:
     down_since: Moment | None
     code_box: bool
     exists: bool
+    me: str = ""
+    peer: str = ""
+    session_up: bool = False
+    own_e: Annotated[int, Min(0)] | None = None
+    st_g: Annotated[int, Min(0)] = 0
+    ask_s: Annotated[int, Min(1)] = 10
+    peer_leaving: bool = False
 
 
 # ── тела событий ─────────────────────────────────────────────────────────────
 @dataclass(frozen=True)
 class CandTick:
-    """Тело `tick:quorum_candidate`: шаги машины кандидата этого такта в порядке исполнения (`Ask`, `Rel`, `Take`,
-    `Tie`), счёт, начало большинства «нет» (`no_since`), решено ли, ничья ли, «нет» без её «вижу» снова (`seen_again`
-    — их обязательство зря: `qrel`)."""
-    steps: Annotated[tuple[CandidateStep, ...], Max(8)]
+    """Тело `tick:quorum_candidate`: один шаг машины кандидата (`Rel`, `Confirm`, `Take`, `Tie` — по событию на шаг,
+    в порядке шагов её `tick`; у события одна строка таблицы, поэтому шаги одного оборота идут отдельными событиями;
+    шаг `Ask` событием не идёт — слово `qask` шлёт сторона) либо сверка без шага (`step` — `None`: раз в такт
+    `reserve.quorum`, после событий шагов). К шагу — счёт, начало большинства «нет» (`no_since` — часами стены),
+    идёт ли в машине подтверждение (`confirming`: от первого `Confirm` до `Take`, `Rel`, `drop`, `reset`), решено ли
+    (`decided`: от `Take`), ничья ли — всё после шага. Машина живёт в памяти процесса: в строке решение есть
+    (`CandData.taking`, открытие не запущено), а в машине его нет (сверка: `confirming` и `decided` ложны) —
+    процесс перезапущен либо машина создана заново: решение снимается, как при `Rel`."""
+    step: CandidateStep | None
     tally: Tally
     no_since: Moment | None
+    confirming: bool
     decided: bool
     tie: bool
-    seen_again: Annotated[tuple[Node, ...], Max(64)] = ()
 
 
 @dataclass(frozen=True)
@@ -176,6 +208,19 @@ class ShareIn:
     x: Annotated[int, Min(1), Max(254)]
     q_gen: Annotated[int, Min(0)]
     qf: Annotated[str, Max(16)]
+
+
+@dataclass(frozen=True)
+class TakeReply:
+    """Тело `gw:qtake_ok` и `gw:qtake_no`: ответ шлюза основы `node` на `qtake{e, n, how: vote}` — эпоха и номер
+    круга из слова; у отказа — причина (`seen` — видит лидера, `lapsed` — обязательства нет, `epoch` — знает эпоху
+    больше); у подтверждения `why` — `None`. Правило сверяет узел и эпоху с записью решения (ответ под другую эпоху
+    либо от узла вне `Taking.nodes` — петля); номер круга сверяет машина кандидата (`take_ok`, `take_no`): ей ответ
+    отдаёт сторона после перехода."""
+    node: Node
+    e: Annotated[int, Min(0)]
+    n: Annotated[int, Min(0)]
+    why: TakeWhy | None = None
 
 
 CodeTaken = CodeIn                       # тело `button:code_in`: то же, что у автомата `in` (номер открытия, момент
@@ -198,4 +243,4 @@ AskNoIn = AskNo                          # тело `word:ask_no`
 
 __all__ = ["ASK_BUSY_MAX", "AskNoIn", "CAND_STATES", "CODE_TRIES", "CODE_WINDOW_S", "CandData", "CandFacts",
            "CandTableEvent", "CandTick", "CandTie", "CodeClosed", "CodeTaken", "CodeWin", "InFailed", "Manual", "NEED_RETRY_S",
-           "QMem", "ShareIn", "Took"]
+           "QMem", "ShareIn", "TakeReply", "Took"]
