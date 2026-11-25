@@ -318,6 +318,8 @@ def test_t46_tie_said_after_its_time() -> None:
                                    "online": 4, "flow": False, "info_at": at(80)}
     bare = fire(opened.row, lt(tie=True, yes=1, v=2), snap(now=at(90)))
     assert bare.emits[0].fields == {"me": "alpha", "since": NOW, "see": [], "no": []}
+    named = fire(opened.row, lt(tie=True, yes=1, v=2), snap(now=at(90), peer="beta"))
+    assert named.emits[0].fields["peer"] == "beta", "до первого `st` второй стороны имя — по строке пары"
 
 
 def test_t46_untold_tie_that_passed_is_forgotten() -> None:

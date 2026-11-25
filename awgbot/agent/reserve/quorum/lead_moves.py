@@ -111,7 +111,8 @@ def settled(x: LeadFacts) -> bool:
 
 
 def peer_name(x: LeadFacts) -> str:
-    return x.peer_st.name if x.peer_st is not None else ""
+    """Имя второго сервера: как она назвала себя в `st`; ещё не сказала — по строке пары."""
+    return x.peer_st.name if x.peer_st is not None and x.peer_st.name else x.peer
 
 
 def emit(kind: str, variant: str = "", /, **fields: object) -> Emit:
