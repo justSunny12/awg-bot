@@ -5,6 +5,10 @@
 ответом подъёма зонда, — а дальше не чаще `PROBE_SOCK_RETRY_S`: до удачи зонд слеп, и сторона лидера узнаёт об этом
 по каждой неушедшей пробе.
 
+Открытый сокет, чей шов бросает исключение `LOST_AFTER` раз подряд у отправки либо у чтения, потерян: пространство
+зондов пересоздано, дескриптор смотрит в прежнее. Он закрывается, и открытие идёт по тому же сроку повтора, что после
+отказа. Ответ `False` у отправки и «пусто» у чтения — не исключение: счёт они сбрасывают.
+
 Все входы зовёт сторона голосующих под своим замком входа; отметка «открыт» — одно присваивание, её читают и без него.
 Строки журнала — кодами, раз на эпизод интерфейса: при первом сбое шага и снова только после его удачи.
 """
@@ -21,6 +25,9 @@ from awgbot.proto.types import Addr4, IfName, Port
 
 log = logging.getLogger("awgbot.agent.reserve")
 
+# исключений шва подряд у одного дела: меньше — разовый сбой ядра, с которого сокет не открывают заново
+LOST_AFTER: Final = 3
+
 
 class ProbeSock:
     def __init__(self, name: IfName, host: QuorumHost, dgram: Dgram, mono: Callable[[], float]) -> None:
@@ -30,6 +37,8 @@ class ProbeSock:
         self._mono: Final = mono
         self._opened = False
         self._refused_at: float | None = None
+        self._send_errs = 0                              # исключений отправки подряд
+        self._recv_errs = 0                              # исключений чтения подряд
         self._told: set[str] = set()                     # коды шагов, чей сбой уже назван
 
     @property
@@ -52,6 +61,7 @@ class ProbeSock:
                 log.warning("%s iface=%s err=%s", "voter_sock", self._name, err(failed))
             return
         self._opened, self._refused_at = True, None
+        self._send_errs = self._recv_errs = 0
         self._told.discard("voter_sock")
         log.info("%s iface=%s", "voter_sock_open", self._name)
 
@@ -69,7 +79,10 @@ class ProbeSock:
         except Exception as e:                           # noqa: BLE001 — не ушла: слепота, не пропуск
             if self._first("voter_send"):
                 log.warning("%s iface=%s err=%s", "voter_send", self._name, err(e))
+            self._send_errs += 1
+            self._lost_if(self._send_errs)
             return False
+        self._send_errs = 0
         if sent:
             self._told.discard("voter_send")
         return sent
@@ -85,16 +98,29 @@ class ProbeSock:
             except Exception as e:                       # noqa: BLE001 — прочитанное до сбоя не теряется
                 if self._first("voter_recv"):
                     log.warning("%s iface=%s err=%s", "voter_recv", self._name, err(e))
+                self._recv_errs += 1
+                self._lost_if(self._recv_errs)
                 break
+            self._recv_errs = 0
             self._told.discard("voter_recv")
             if got is None:
                 break
             out.append(got[0])
         return out
 
+    def _lost_if(self, row: int) -> None:
+        """Шов бросает раз за разом — дескриптор мёртв: закрыть и открыть заново по сроку повтора, не сразу —
+        пересозданное пространство зондов встаёт не мгновенно."""
+        if not self._opened or row < LOST_AFTER:
+            return
+        self.close()
+        self._refused_at = self._mono()
+        log.warning("%s iface=%s", "voter_sock_lost", self._name)
+
     def close(self) -> None:
         """Сокет закрыт, срока повтора нет: следующее открытие — сразу."""
         self._opened, self._refused_at = False, None
+        self._send_errs = self._recv_errs = 0
         try:
             self._dgram.close()
         except Exception:                                # noqa: BLE001 — закрытие остальных сокетов не срывается
@@ -107,4 +133,4 @@ class ProbeSock:
         return True
 
 
-__all__ = ["ProbeSock"]
+__all__ = ["LOST_AFTER", "ProbeSock"]

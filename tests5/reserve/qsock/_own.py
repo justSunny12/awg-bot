@@ -111,6 +111,7 @@ class Net:
     name: str = ""
     fd: int | None = None
     send_out: bool = True
+    src: tuple[str, int] = (RESP_B, PORT)                # откуда пришли ждущие датаграммы
     on_recv: Callable[[float], None] | None = None
     queue: list[bytes] = field(default_factory=list)
     tried: list[tuple[bytes, tuple[str, int], float]] = field(default_factory=list)   # датаграмма, куда, когда
@@ -133,7 +134,7 @@ class Net:
         self.rig._note("net.recv", f"net.recv:{self.name}", net=self, timeout=timeout)
         if self.fd is None or not self.queue:
             return None
-        return self.queue.pop(0), (RESP_B, PORT)
+        return self.queue.pop(0), self.src
 
     def _close(self) -> None:
         self.closes += 1
@@ -157,6 +158,8 @@ class Rig:
     say_out: bool = True
     hold_out: bool = True
     on_say: Callable[[], Any] | None = None
+    on_net: Callable[[], Any] | None = None              # зовётся перед выдачей шва датаграмм новому сокету
+    on_probe: Callable[[Any], Any] | None = None         # ответ машины лидера на пробу чужого голосующего
     want: dict[Any, Any] = field(default_factory=dict)
     nets: list[Net] = field(default_factory=list)
     by_name: dict[str, Net] = field(default_factory=dict)
@@ -191,6 +194,10 @@ class Rig:
         self._note("lead.probe_sent", sent=sent)
         return ""
 
+    def _probe_in(self, p: Any) -> Any:
+        self._note("lead.probe_in", p=p)
+        return self.on_probe(p) if self.on_probe is not None else None
+
     def _socket(self, purpose: str, addr: str, port: int | None = None, iface: str | None = None) -> int:
         self._note("host.socket", f"host.socket:{addr}", purpose=purpose, addr=addr, port=port, iface=iface)
         return next(self._numbers)
@@ -216,6 +223,8 @@ class Rig:
         return lo
 
     def _net(self) -> Any:
+        if self.on_net is not None:
+            self.on_net()
         net = Net(self, fake(Dgram))
         for op, fn in (("adopt", net._adopt), ("send", net._send), ("recv", net._recv), ("close", net._close)):
             net.dgram.answer_with(op, fn)
@@ -336,7 +345,7 @@ def make(*wants: Any, line: str = "a", build: bool = False) -> Rig:
         rig.peers.answer_with("ifaces", lambda: [_pm.Iface(name="awg0", role="main", subnet="10.8.1.0/24", port=443,
                                                            declared=None)])
         routes += [(rig.lead, "wait_s", lambda: None), (rig.lead, "due", lambda: None),
-                   (rig.lead, "probe_in", lambda p: None)]
+                   (rig.lead, "probe_in", rig._probe_in)]
     for owner, op, fn in routes:
         owner.answer_with(op, fn)
     if build:

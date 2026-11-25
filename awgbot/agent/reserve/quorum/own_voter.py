@@ -10,7 +10,8 @@
 Два замка. `lock` — память: под ним нет ни шва датаграмм, ни службы хоста, ни сессии, ни стороны лидера, ни шва
 отметки удержания; чтения берут только его — их зовут из чужих потоков и транзакций. `order` (повторно входимый) —
 вход целиком: такт, оборот и входы стороны кандидата не перемешивают пробы и слова. Память меняет только держатель
-`order`, поэтому он читает её и вне `lock`.
+`order`, поэтому он читает её и вне `lock`. Такт держит `order` через службу хоста, поэтому оборот долгой задачи его
+не ждёт: занят другим потоком — оборот пропущен; остальные входы ждут.
 
 Момент взгляда — память процесса; базы здесь нет. Строки журнала — кодами, раз на эпизод: при первом сбое шага и
 снова только после его удачи; ключей зондов, датаграмм и текста исключений в них нет.
@@ -130,12 +131,19 @@ class OwnVoters:
             return
         self._drop([n for n, e in sorted(self._entries.items()) if n not in want or e.me != st.l])
         now = self._mono()
+        failed: Exception | None = None
         for name in sorted(want):
-            self._refresh(name, want[name], st, now)
+            try:
+                self._refresh(name, want[name], st, now)
+            except Exception as x:                       # noqa: BLE001 — сбой одной записи: остальным нужны сокеты
+                if failed is None:
+                    failed = x
         for _, e in sorted(self._entries.items()):
             e.sock.open(e.addr)
         if not any(e.far for e in self._entries.values()):
             self._blind(False)                           # зонда к её ответчику нет — та же слепота
+        if failed is not None:
+            raise failed                                 # назовёт такт — когда остальные записи уже обработаны
 
     def _drop(self, names: Sequence[IfName]) -> None:
         for name in names:
@@ -188,29 +196,39 @@ class OwnVoters:
 
     # ── оборот ───────────────────────────────────────────────────────────────
     def turn(self) -> None:
-        """Ответы на свои пробы, затем сроки машин; пробы и слова уходят после замка памяти."""
-        with self.order:
-            now = self._mono()
-            got = [(n, e.sock.drain()) for n, e in sorted(self._entries.items()) if e.sock.opened]
-            out = _Out()
+        """Ответы на свои пробы, затем сроки машин; пробы и слова уходят после замка памяти. Входа другого потока
+        не ждёт: замок входов занят — ничего не сделано, эти сроки исполнит идущий такт своим оборотом."""
+        # такт держит замок входов через службу хоста: ждать его здесь — остановить вместе с ним ответчик и срок
+        # машины лидера, которые идут тем же оборотом долгой задачи
+        if not self.order.acquire(blocking=False):
+            return
+        try:
+            self._turn()
+        finally:
+            self.order.release()
+
+    def _turn(self) -> None:
+        now = self._mono()
+        got = [(n, e.sock.drain()) for n, e in sorted(self._entries.items()) if e.sock.opened]
+        out = _Out()
+        with self.lock:
+            mark = self._mark
+        try:
             with self.lock:
-                mark = self._mark
-            try:
-                with self.lock:
-                    for name, datas in got:
-                        e = self._entries[name]
-                        for data in datas:
-                            r = Reply.parse(data)
-                            if r is None:
-                                continue
-                            e.wait_until = None
-                            self._steps(name, e, e.v.reply_in(r, now), now, out)
-                    for name, e in sorted(self._entries.items()):
-                        self._steps(name, e, e.v.tick(now), now, out)
-            finally:
-                # проба, которую машина уже сочла отправленной, уходит и при сбое шага соседней записи:
-                # иначе её молчание машина приняла бы за пропуск ответа
-                self._emit(out, mark, now)
+                for name, datas in got:
+                    e = self._entries[name]
+                    for data in datas:
+                        r = Reply.parse(data)
+                        if r is None:
+                            continue
+                        e.wait_until = None
+                        self._steps(name, e, e.v.reply_in(r, now), now, out)
+                for name, e in sorted(self._entries.items()):
+                    self._steps(name, e, e.v.tick(now), now, out)
+        finally:
+            # проба, которую машина уже сочла отправленной, уходит и при сбое шага соседней записи:
+            # иначе её молчание машина приняла бы за пропуск ответа
+            self._emit(out, mark, now)
 
     def _steps(self, name: IfName, e: _Entry, steps: Sequence[VoterStep], now: float, out: _Out) -> None:
         """Шаги машины — под замком памяти; всё, что идёт наружу, копится."""
@@ -334,6 +352,7 @@ class OwnVoters:
                 if x is None or not x.v.restart(self._mono()):
                     return False
                 x.since = self._clock.moment()
+                x.wait_until = None                      # взгляд начат заново: ответа на прежнюю пробу не ждут
             log.info("%s iface=%s", "voter_restart", name)
             return True
 

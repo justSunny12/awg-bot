@@ -5,12 +5,97 @@ import threading
 
 import pytest
 
-from tests5.reserve.qsock._own import H, RESEND_S, STEP, make, up, want_h, want_r, watched
+from awgbot.agent.wire.quorum import addrs, probe as probe_wire
+from tests5.reserve.qsock._make import SRC_PORT, reply_to
+from tests5.reserve.qsock._own import (H, R, REPLY_S, RESEND_N, RESEND_S, STEP, Stop, make, up, want_h, want_r,
+                                       watched)
 
 
 @pytest.fixture(autouse=True)
 def _journal(caplog):
     yield from watched(caplog)
+
+
+def held_on_host(rig):
+    """Служба хоста стоит на открытии сокета зонда, пока тест не отпустит: событие «такт дошёл» и событие
+    «отпустить»."""
+    inside, release = threading.Event(), threading.Event()
+    note = rig._note
+
+    def spy(what, *also, **args):
+        if what == "host.socket" and args["purpose"] == "quo_probe":
+            inside.set()
+            release.wait(30)
+        return note(what, *also, **args)
+
+    rig._note = spy                                      # каждый вызов соседа стенд проводит через это место
+    return inside, release
+
+
+def test_turn_does_not_wait_for_the_tick_in_progress():
+    """Цена ошибки: служба хоста висит под тактом — оборот долгой задачи стоит вместе с ним."""
+    rig = up(want_h())
+    rig.seeing(H)
+    rig.shift(STEP + REPLY_S + RESEND_N * RESEND_S)      # обороту есть что слать
+    rig.wants(want_h(), want_r())
+    inside, release = held_on_host(rig)
+    tick = threading.Thread(target=rig.tick, daemon=True)
+    tick.start()
+    assert inside.wait(30), "такт не дошёл до службы хоста"
+    before = len(rig.net(H).tried)
+    rig.mark()
+    done = threading.Event()
+    turn = threading.Thread(target=lambda: (rig.turn(), done.set()), daemon=True)
+    turn.start()
+    try:
+        assert done.wait(10), "оборот ждёт идущий такт"
+        assert rig.names("net.send", "net.recv", "session.say") == []
+        assert rig.voters.wait_s() is not None           # срок оборота читается и при занятом входе
+    finally:
+        release.set()
+        tick.join(30)
+    assert not tick.is_alive()
+    # пропущенную половину оборота исполнил сам такт
+    assert len(rig.net(H).tried) == before + 1 and rig.probes(R)[0].w == "new"
+    sent = len(rig.net(H).tried)
+    rig.shift(STEP + REPLY_S + RESEND_N * RESEND_S)
+    rig.turn()
+    assert len(rig.net(H).tried) == sent + 1, "после выхода такта оборот не исполнил срок"
+
+
+def test_task_turn_answers_probes_while_tick_stands_on_host():
+    """Цена ошибки: пока служба хоста висит, ответчик молчит — голосующие второй стороны теряют лидера из виду."""
+    rig = make(want_h(), build=True)
+    rig.on_probe = reply_to
+    task, resp = rig.socks.task, rig.nets[0]
+    resp.src = (addrs.node_addr("a", "b"), SRC_PORT)
+    task.turn(Stop())                                    # первый оборот открывает сокет ответчика
+    assert resp.fd is not None
+    inside, release = held_on_host(rig)
+    tick = threading.Thread(target=rig.tick, daemon=True)
+    tick.start()
+    assert inside.wait(30), "такт не дошёл до службы хоста"
+    asked = probe_wire.Probe("a", 1, "b", 0, "see", 7)
+    resp.queue.append(asked.encode())
+    done = threading.Event()
+    turn = threading.Thread(target=lambda: (task.turn(Stop()), done.set()), daemon=True)
+    turn.start()
+    try:
+        assert done.wait(10), "оборот долгой задачи ждёт идущий такт"
+        answers = [(probe_wire.Reply.parse(data), to) for data, to, _ in resp.tried]
+        assert [(r.s, to) for r, to in answers] == [(7, resp.src)]
+        assert rig.nets[-1].tried == [], "проба своего зонда ушла мимо идущего такта"
+    finally:
+        release.set()
+        tick.join(30)
+    assert not tick.is_alive()
+    assert [p.w for p in rig.probes(H)] == ["new"]       # срок первой пробы исполнил сам такт
+    rig.reply(H)
+    for _ in range(80):
+        if len(rig.net(H).tried) >= 2:
+            break
+        task.turn(Stop())
+    assert len(rig.net(H).tried) >= 2, "после выхода такта обороты не исполняют сроки голосующих"
 
 
 def standing(rig):

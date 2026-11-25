@@ -5,7 +5,7 @@ import threading
 
 import pytest
 
-from awgbot.agent.reserve.quorum.sock_model import OwnSeen
+from awgbot.agent.reserve.quorum.sock_model import REPLY_POLL_S, OwnSeen
 from tests5.reserve.qsock._own import (H, R, REPLY_S, RESEND_N, RESEND_S, STEP, lines, make, up, want_h, want_r,
                                        watched)
 
@@ -68,6 +68,22 @@ def test_restart_from_uns_starts_view_anew(caplog):
     assert rig.voters.view(H) == "new"
     assert rig.voters.seen(H).since == rig.moment() != was
     assert lines(caplog, "voter_restart") == [("voter_restart", H)]
+
+
+def test_restart_drops_the_wait_for_reply():
+    """Цена ошибки: взгляд начат заново, а оборот до срока прежнего ответа частит коротким шагом впустую."""
+    rig = up(want_h())
+    unseen(rig)
+    for _ in range(60):
+        if rig.voters.wait_s() == REPLY_POLL_S:
+            break
+        rig.shift(1)
+        rig.turn()
+    assert rig.voters.wait_s() == REPLY_POLL_S           # проба ушла, её ответа ждут
+    rig.net(H).send_out = False                          # проба нового взгляда не уйдёт: ждать ответа не на что
+    assert rig.voters.restart(H) is True
+    rig.turn()
+    assert rig.voters.wait_s() > REPLY_POLL_S
 
 
 def test_restart_at_see_changes_nothing(caplog):
