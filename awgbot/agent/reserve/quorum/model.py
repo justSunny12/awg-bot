@@ -69,6 +69,7 @@ QMEM_RESEND_S: Final = 30                # предложенный состав
 QKEYS_RESEND_S: Final = 60               # ключи без подтверждения держателя — повтор `qkeys` не чаще
 QSTATE_RESEND_S: Final = 30              # следую за принятой эпохой — повтор `qstate{holder: peer}` не чаще
 QF_MAX: Final = 32                       # отпечатков многочленов одного поколения `M` (смены порога) — не больше
+QKEYS_DONE_KEEP: Final = 32              # исходов действий над ключом кворума по ключу идемпотентности — последние столько
 PROBE_APPLY_S: Final = 300               # свои зонды: повтор `quo_up` (идемпотентно) не чаще
 PROBE_SOCK_RETRY_S: Final = 30           # сокет зонда не открылся — повтор не чаще (до него зонд слеп)
 PEERS_SYNC_S: Final = 60                 # второй адрес ответчика и пиры-зонды: сверка не чаще
@@ -286,7 +287,15 @@ class QKeysState:
     """Ключ кворума (`rsv_qkeys`, секрет; в копию не идёт — после восстановления заново): поколение `M`, к которому
     многочлен, порог `t` (0 — многочлена нет: голосование выключено), поколение многочлена и его отпечаток, ящик
     кворума и точки держателей (секрет: только словам `qkeys` и разделу `quorum` документа своего шлюза), держатели,
-    отпечатки прежних многочленов того же `M` (держатель с прежним — ещё не сменил; не больше `QF_MAX`)."""
+    отпечатки прежних многочленов того же `M` (держатель с прежним — ещё не сменил; не больше `QF_MAX`), исходы
+    последних действий автомата по ключу идемпотентности (`done`; не больше `QKEYS_DONE_KEEP` — повтор действия,
+    в том числе после перезапуска процесса, отдаёт прежний исход и многочлена не меняет).
+
+    Держатели — ровно точки `xs` действия `QKeysSync`, в его порядке: `x == RESERVE_X` — узел второго сервера
+    (буква второй линии), иначе шлюз своей линии со слотом `x - GATEWAY_X0`; новый многочлен — все `ok` заново.
+    Номер `q_gen` — прежний + 1 (записи не было — 1). После `QKeysDrop` запись остаётся: `t` = 0, `qf`, `box` пусты,
+    точек и держателей нет, `q_gen` и `m_gen` прежние, отпечаток снятого многочлена — в `old_qf`. Новое поколение
+    `M` (`m_gen` действия больше записанного) — `old_qf` заново."""
     m_gen: Gen
     t: Annotated[int, Min(0), Max(254)]
     q_gen: Gen
@@ -295,6 +304,7 @@ class QKeysState:
     points: Annotated[tuple[tuple[Annotated[int, Min(1), Max(254)], HexSecret], ...], Max(254)]
     holders: Annotated[tuple[Holder, ...], Max(254)]
     old_qf: Annotated[tuple[MPrint, ...], Max(QF_MAX)] = ()
+    done: Annotated[tuple[tuple[str, QKeysDone], ...], Max(QKEYS_DONE_KEEP)] = ()
 
 
 @dataclass(frozen=True)
@@ -329,7 +339,9 @@ EV_QKEYS: Final = "effect:qkeys"
 @dataclass(frozen=True)
 class QKeysDone:
     """Тело `effect:qkeys`: какое действие, прошло ли; новое поколение и отпечаток многочлена (секретов нет);
-    `first` — многочлена до действия не было: голосование включилось (смена порога — нет)."""
+    `first` — многочлена до действия не было: голосование включилось (смена порога — нет). `ok` ложно — писать
+    нечего: пары либо ключей переезда нет (`KeysError("none")`); действие закрыто, отказом это не служит. Снятие
+    при отсутствующем многочлене — `ok` истинно."""
     op: Literal["sync", "drop"]
     ok: bool
     q_gen: Gen = 0
@@ -349,7 +361,7 @@ class QuoSection:
 
 __all__ = ["Adopted", "Armed", "EPOCH_SPAN", "EV_QKEYS", "GuestMembers", "Holder", "INFO_EVERY_S", "LEAD_STATES",
            "LeadData", "LeadFacts", "LeadTableEvent", "LeadTick", "PEERS_SYNC_S", "PROBE_APPLY_S", "PROBE_JITTER",
-           "PROBE_SOCK_RETRY_S", "PairQuo", "ProbeEpoch", "ProbeSent", "QF_MAX", "QKEYS_RESEND_S", "QKeysAct",
+           "PROBE_SOCK_RETRY_S", "PairQuo", "ProbeEpoch", "ProbeSent", "QF_MAX", "QKEYS_DONE_KEEP", "QKEYS_RESEND_S", "QKeysAct",
            "QKeysDone", "QKeysDrop", "QKeysInfo", "QKeysState", "QKeysSync", "QMEM_RESEND_S", "QSTATE_RESEND_S",
            "QuoSection", "QuoStep", "QuoTick",
            "TICK_S", "TieMark"]
