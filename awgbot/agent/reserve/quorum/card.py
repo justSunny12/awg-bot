@@ -108,7 +108,8 @@ class Card:
         try:
             # моменты сравниваются строками: доли секунды, `Z` и чужой пояс шлюза в ответ не идут
             return self._clock.moment(self._clock.parse(text))
-        except ValueError:
+        except (ValueError, OverflowError):
+            # дата у края календаря с чужим поясом разбирается, но в пояс хранения не переводится
             return None
 
     # ── общие сети ───────────────────────────────────────────────────────────

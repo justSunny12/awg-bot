@@ -81,6 +81,12 @@ def test_a_moment_that_does_not_parse_is_no_moment():
     assert since_of(make(), "DUMMY") is None
 
 
+@pytest.mark.parametrize("text", ["0001-01-01T00:00:00+05:00", "9999-12-31T23:59:59-05:00"])
+def test_a_moment_at_the_edge_of_the_calendar_is_no_moment(text):
+    """Цена ошибки: строка одного шлюза, которая разбирается, но не переводится в пояс хранения, срывает всю карточку."""
+    assert since_of(make(), text) is None
+
+
 # ── пауза: узел состава не по форме ──────────────────────────────────────────
 def test_a_member_out_of_form_does_not_stop_the_pause(caplog):
     """Цена ошибки: шлюзы после негодного узла не узнают о паузе и считают молчание лидера пропуском."""
