@@ -5,8 +5,10 @@
   резерва → решение о пересылке → повтор подъёма линка → обход Telegram и перерезолв аплинка. Шаг, упавший с
   исключением, следующие не отменяет (строка журнала);
 - `gw.reserve.quorum` (`Every(TICK_S)`, сдвиг до `QUORUM_JITTER_S`) — отдельно: медленные шаги такта резерва задержали
-  бы пробу голосующего дольше срока «нет»;
-- `gw.reserve.guest` — клиент гостевого канала; `gw.reserve.probes` — ответы на пробы зондов.
+  бы голосующего; зонды и сокеты по разделу, создание и снятие голосующих, взгляд первым словом новой сессии
+  гостевого канала; для сроков голосующих — запасной путь;
+- `gw.reserve.guest` — клиент гостевого канала; `gw.reserve.probes` — ответы на пробы зондов и сроки голосующих
+  (пробы, досылки, смена взгляда, конец обязательства): оборот ждёт ответа не дольше ближайшего срока.
 """
 from __future__ import annotations
 
@@ -57,7 +59,7 @@ def quorum(parts: Parts) -> Moment | None:
 def declare(ctx: Ctx, parts: Parts) -> tuple[tuple[Job, ...], tuple[Task, ...]]:
     jobs = (Job(TICK, Every(TICK_S), lambda: tick(ctx, parts), network=True, jitter=TICK_JITTER_S),
             Job(QUORUM, Every(TICK_S), lambda: quorum(parts), jitter=QUORUM_JITTER_S))
-    tasks = (Task(GUEST, parts.guest.run), Task(PROBES, parts.socks.run))
+    tasks = (Task(GUEST, parts.guest.run), Task(PROBES, parts.voters.run))
     return jobs, tasks
 
 

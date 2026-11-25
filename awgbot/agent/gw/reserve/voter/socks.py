@@ -1,12 +1,12 @@
 """socks.py — сокеты зондов кворума: по сокету на интерфейс зонда в пространстве зондов (открывает служба хоста), отправка
-проб и приём ответов долгой задачей `gw.reserve.probes`.
+проб и приём ответов оборотом долгой задачи `gw.reserve.probes` (цикл задачи и сроки — `part.py`).
 
 Сокеты встают тактом голосующего после подъёма интерфейсов зондов (`ensure`): сокет, попрошенный раньше, служба хоста
 привязать не может — адреса ещё нет. Адрес, которого у пространства ещё нет (`EADDRNOTAVAIL` сразу после подъёма
 интерфейса), — один повтор тут же; второй отказ — строка журнала и повтор не раньше `RETRY_S`. Сокет зонда, у которого
 сменился свой адрес, закрывается и открывается заново; раздел кворума снят или узла нет — такт закрывает все (план
-пуст). Задача ждёт ответы сроком ввода-вывода (`Net.wait`), а не часами;
-ответ отдаёт голосующему (`on_reply`).
+пуст). Оборот ждёт ответы сроком ввода-вывода (`Net.wait`), а не часами — столько, сколько назвал вызывающий
+(до ближайшего срока голосующих); ответ отдаёт голосующему (`on_reply`).
 """
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ import threading
 from typing import Callable, Final, Mapping
 
 from awgbot.agent.gw.reserve._ctx import Ctx, log
-from awgbot.agent.gw.reserve._net import POLL_S, Datagram
+from awgbot.agent.gw.reserve._net import Datagram
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.proto.types import Addr4
 
@@ -85,29 +85,25 @@ class Socks:
             return False
         return True
 
-    def run(self, stop: threading.Event) -> None:
-        """Долгая задача: ответы на пробы — голосующему, пока процесс не остановлен; на выходе сокеты закрыты."""
-        try:
-            while not stop.is_set():
-                with self._lock:
-                    items = [(n, s) for n, (_a, s) in self._socks.items()]
-                ready = self._c.net.wait([s for _n, s in items], POLL_S)
-                for name, sock in items:
-                    if sock not in ready:
-                        continue
-                    while True:
-                        try:
-                            data = sock.recv()
-                        except OSError:
-                            break
-                        if data is None:
-                            break
-                        try:
-                            self._on_reply(name, data)
-                        except Exception as e:            # noqa: BLE001 — разбор ответа задачу не роняет
-                            log.info("quorum: ответ зонду %s не разобран: %s", name, e)
-        finally:
-            self.close()
+    def receive(self, timeout_s: float) -> None:
+        """Один приём: ждать ответы не дольше срока, пришедшие — голосующему. Сокетов нет — просто срок."""
+        with self._lock:
+            items = [(n, s) for n, (_a, s) in self._socks.items()]
+        ready = self._c.net.wait([s for _n, s in items], timeout_s)
+        for name, sock in items:
+            if sock not in ready:
+                continue
+            while True:
+                try:
+                    data = sock.recv()
+                except OSError:
+                    break
+                if data is None:
+                    break
+                try:
+                    self._on_reply(name, data)
+                except Exception as e:                    # noqa: BLE001 — разбор ответа задачу не роняет
+                    log.info("quorum: ответ зонду %s не разобран: %s", name, e)
 
     def close(self) -> None:
         with self._lock:

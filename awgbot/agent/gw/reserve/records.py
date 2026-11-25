@@ -214,8 +214,7 @@ class ViewMark:
 
 @dataclass
 class Pledge:
-    e: int
-    at: str
+    e: int                                       # момента нет: срок — в памяти машины, по монотонным часам
 
 
 @dataclass
@@ -237,7 +236,7 @@ class Votes:
     def of(cls, d: Mapping[str, object]) -> "Votes":
         views = {k: ViewMark(_s(_d(v).get("w")), _s(_d(v).get("since")), _s(_d(v).get("target")))
                  for k, v in _d(d.get("views")).items() if isinstance(v, dict)}
-        pledges = {k: Pledge(_i(_d(v).get("e")), _s(_d(v).get("at")))
+        pledges = {k: Pledge(_i(_d(v).get("e")))
                    for k, v in _d(d.get("pledges")).items() if isinstance(v, dict)}
         g = _d(d.get("point_given"))
         given = Given(_i(g.get("q")), _s(g.get("at")), _s(g.get("qf"))) if _i(g.get("q")) else None

@@ -12,7 +12,7 @@ import logging
 
 from awgbot.agent.wire import envelope
 from awgbot.agent.wire.pair import guest
-from awgbot.agent.wire.quorum.words import QAsk, QNeed, QRel, QShare, QView
+from awgbot.agent.wire.quorum.words import QAsk, QNeed, QShare, QView
 from awgbot.proto.release import LINE as REL_LINE, VERSION
 
 from . import _make as M
@@ -158,70 +158,14 @@ def test_qask_while_not_seeing_is_answered_with_uns_at_once(rig):
     rig.probes()
     unseen(rig)
     rsv.sync()
-    rsv.say(QAsk(l="a", g=M.G))
+    rsv.say(QAsk(l="a", g=M.G, n=1))
     words = rsv.sync()
     views = [w for w in words if isinstance(w, QView)]
     assert views and views[-1].w == "uns"
 
 
-def _pledged(rig):
-    """Голосующий сказал кандидату (резерву) «не вижу» — обязательство «нет» под этой эпохой."""
-    rsv = _open(rig)
-    rig.qput()
-    rig.probes()
-    unseen(rig)
-    rsv.sync()
-    rsv.say(QAsk(l="a", g=M.G))
-    rsv.sync()
-    return rsv
-
-
-def _last_probe(rig) -> str:
-    return rig.dgram(M.H_ADDR).probes(M.H_RESP)[-1].w
-
-
-def test_saying_uns_to_the_candidate_holds_later_probes_and_survives_a_restart(rig):
-    """Обязательство «нет»: сказав «не вижу» кандидату, голосующий в пробах шлёт `held`, а не `see`, — и после
-    перезапуска (взгляд после перезапуска складывается заново, обязательство — с диска)."""
-    _pledged(rig)
-    see(rig)
-    rig.qtick(16)
-    assert _last_probe(rig) == "held"
-    rig.restart()
-    rig.probes()
-    see(rig)
-    rig.qtick(16)
-    assert _last_probe(rig) == "held", "обязательство «нет» потеряно перезапуском"
-
-
-def test_the_pledge_term_runs_on_the_monotonic_clock_not_the_host_clock(rig):
-    """Скачок часов хоста вперёд дальше срока обязательства (600 с) его не снимает: в живом процессе срок — по
-    монотонным часам; по ним же он и кончается."""
-    _pledged(rig)
-    see(rig)
-    rig.jump_host_clock(seconds=900)
-    for _ in range(3):
-        rig.qtick(16)
-        answer_last(rig)
-    assert _last_probe(rig) == "held", "скачок часов хоста укоротил обязательство"
-    for _ in range(40):
-        rig.qtick(16)
-        answer_last(rig)
-    assert _last_probe(rig) == "see", "по монотонным часам обязательство не кончилось"
-
-
-def test_qrel_of_the_candidate_lifts_the_pledge(rig):
-    rsv = _open(rig)
-    rig.qput()
-    rig.probes()
-    unseen(rig)
-    rsv.sync()
-    rsv.say(QAsk(l="a", g=M.G))
-    rsv.sync()
-    rsv.say(QRel(l="a", e=M.E))
-    rsv.sync()
-    see(rig)
-    assert rig.api.vote().view == "see"
+# Обязательство «нет» (срок, перезапуск, часы хоста) и откат `qrel` — `test_voter_terms.py`,
+# `test_voter_words.py`: сроки там идут оборотами задачи зондов.
 
 
 def test_qneed_while_not_seeing_gives_the_point_of_that_generation(rig):

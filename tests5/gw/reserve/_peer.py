@@ -192,6 +192,12 @@ class Dgram:
             ok = self._cv.wait_for(lambda: self.reads > reads and not self._in, timeout=WAIT_S)
         assert ok, "ответ зонда не разобран: читатель задачи зондов не вернулся к ожиданию"
 
+    def feed(self, r: Reply) -> None:
+        """Подать ответ, не дожидаясь читателя: его разберёт ближайший оборот задачи (`Rig.turn`)."""
+        with self._cv:
+            self._in.append(r.encode())
+            self._cv.notify_all()
+
     def wait_reader(self) -> bool:
         with self._cv:
             return self._cv.wait_for(lambda: self.reads > 0, timeout=WAIT_S)

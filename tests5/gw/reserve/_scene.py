@@ -119,6 +119,8 @@ class Net:
         self.uplink_asked: list[tuple[str, str]] = []
         self.resolved: list[str] = []
         self.refuse_dial = False
+        self.waits: list[float] = []              # сроки, которые модуль передал ожиданию ответов, по порядку
+        self.instant = False                      # оборот задачи зондов в потоке теста: ожидание не ждёт
 
     # ── сокеты зондов ────────────────────────────────────────────────────────
     def add_dgram(self, fd: int, addr: str) -> Dgram:
@@ -139,6 +141,9 @@ class Net:
         `WAIT_S` только предохранитель)."""
         mine = [d for d in socks if isinstance(d, Dgram)]
         with self.cv:
+            self.waits.append(float(timeout_s))
+            if self.instant:
+                return [d for d in mine if d.ready()]
             gen = self.gen
             for d in mine:
                 d.reads += 1                      # читатель снова ждёт: прежний ответ разобран

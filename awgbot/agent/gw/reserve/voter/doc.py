@@ -4,13 +4,14 @@
 у резерва (слово `away` своего сервера или `serving` резерва). Конфиг зонда к серверу — из документа; пока идёт проба
 адреса сервера по подсказке резерва или адрес выучен — с этим адресом в `Endpoint` (здесь, а не разовым подъёмом:
 повтор подъёма вернул бы текст документа). Свои отметки голосующего (`votes`) новый документ не стирает; точка прежнего
-поколения живёт до следующей смены. Цифр в разделе нет — постоянные `quorum.model.Timing()`.
+поколения живёт до следующей смены. Цифры голосующего — только цифры лидера из раздела: их нет (ключа нет, лишний
+ключ, не целое) — раздел принят и зонды стоят, а шлюз не голосует; умолчаний вместо цифр лидера нет.
 """
 from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from typing import Final, Literal
+from typing import Final, Literal, Mapping
 
 from awgbot.agent.gw.reserve._ctx import Ctx, Parts, log
 from awgbot.agent.gw.reserve.model import Put
@@ -76,6 +77,11 @@ def _first(conf: str, section: str, key: str) -> str:
     return val.split(",", 1)[0].strip().split("/", 1)[0]
 
 
+def _digits(timing: Mapping[str, object]) -> dict[str, int]:
+    """Цифры раздела как пришли: не целое не округляется, а выпадает — без этого ключа шлюз не голосует."""
+    return {str(k): v for k, v in timing.items() if isinstance(v, int) and not isinstance(v, bool)}
+
+
 class Doc:
     def __init__(self, ctx: Ctx, parts: Parts) -> None:
         self._c: Final = ctx
@@ -96,7 +102,7 @@ class Doc:
             new = Quorum(l=doc.l, g=int(doc.g), members=list(doc.members), t=int(doc.t), port=int(doc.port),
                          e=int(doc.e), probes={str(k): v for k, v in doc.probes.items() if v}, point=new_point,
                          point_prev=prev_of(cur.point if cur else None, cur.point_prev if cur else None, new_point),
-                         timing={str(k): int(v) for k, v in doc.timing.items()},
+                         timing=_digits(doc.timing),
                          applied_at=cur.applied_at if cur is not None else self._c.moment())
             changed = cur is None or any((cur.l != new.l, cur.g != new.g, cur.members != new.members, cur.t != new.t,
                                           cur.port != new.port, cur.probes != new.probes, cur.point != new.point))
@@ -105,6 +111,8 @@ class Doc:
             self._c.store.quorum_put(new)
         if cur is None or cur.e < new.e:
             self._p.voters.epoch_in(new.e)
+        if self.timing() is None:
+            self._p.voters.clear()                         # цифр лидера больше нет — не голосую с этого мига, не с такта
         note: Literal["", "up", "probes_failed"] = "up" if cur is None else ""
         failed = self.apply(force=True)[1]                 # скрипт — вне транзакции
         if failed:
@@ -189,13 +197,15 @@ class Doc:
         return want, failed
 
     # ── цифры и узел ─────────────────────────────────────────────────────────
-    def timing(self) -> Timing:
-        """Цифры лидера из раздела (те же, что у сервера); раздел без цифр — постоянные `Timing()`."""
+    def timing(self) -> Timing | None:
+        """Цифры лидера из раздела (те же, что у сервера); раздела или цифр нет — `None`: шлюз не голосует."""
         q = self._c.store.quorum()
         if q is None:
-            return Timing()
-        port = q.port or DEFAULT_PORT
-        return Timing.of(TimingDigits.from_dict(q.timing) if q.timing else None, port=port)
+            return None
+        digits = TimingDigits.from_dict(q.timing)
+        if digits is None:
+            return None
+        return Timing.of(digits, port=q.port or DEFAULT_PORT)
 
     def my_node(self) -> str:
         """Своё имя узла: линия и слот; раздела резерва или линии нет — пусто."""

@@ -25,7 +25,13 @@
   или `need_release` — подписано нонсом шлюза); дальше подпись — нонсом получателя; `seq` подставного резерва растёт
   с 1;
 - «пользователи у резерва» по записи — запись называет адрес резерва (хост `Endpoint` линка к резерву), а не основы;
-- перезапуск агента — новая сборка над той же базой (`Rig.restart`).
+- перезапуск агента — новая сборка над той же базой (`Rig.restart`);
+- оборот задачи `gw.reserve.probes` — метод `turn()` объекта, чей `run` объявлен задачей (`Rig.turn`): тест сроков
+  зовёт его сам под подставными часами, ожидание стенда при этом не ждёт (`Net.instant`), а срок, переданный
+  ожиданию, записан (`Net.waits`);
+- `Kernel.to_disk` ядра стенда обёрнут счётчиком (`Rig.disk_calls`, `Rig.on_disk`); запись голосующего тест читает
+  хранилищем модуля над тем же ядром (`Rig.votes`);
+- раздел `quorum` стенда несёт цифры лидера по умолчанию (`Timing().digits()`): без цифр шлюз не голосует.
 """
 from __future__ import annotations
 
@@ -33,8 +39,9 @@ import base64
 import contextlib
 import threading
 from dataclasses import replace
+from datetime import timedelta
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
 
 from awgbot.agent.channels.telegram import api as telegram_api
 from awgbot.agent.channels.telegram.model import Adapter, Networks
@@ -45,6 +52,7 @@ from awgbot.agent.gw.host.model import UPLINK_STALE_S, Env, Followed, Link, Link
 from awgbot.agent.gw.reserve import _host as reserve_host
 from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.kernel.wiring import Base
+from awgbot.agent.quorum.model import Timing
 from awgbot.agent.wire.gwchan.check_conf import check_quorum, check_reserve
 from awgbot.agent.wire.gwchan.doc import LinkConf, QuorumPoint, QuorumSection, ReserveSection
 from tests5.kit import FakeClock, Stand, fake, stand
@@ -124,13 +132,14 @@ def probe_conf(addr: str, resp: str, endpoint: str) -> str:
 
 def qsection(*, clone: bool = True, point: bool = True, q_gen: int = 2, y: str = POINT_Y, members: tuple[str, ...] =
              ("a", "b", NODE, "a4"), timing: dict[str, int] | None = None, e: int = E, g: int = G) -> QuorumSection:
-    """Раздел `quorum`, прошедший проверку формы: линия `a`, узел шлюза `a3`, зонд к серверу и (по желанию) к клону."""
+    """Раздел `quorum`, прошедший проверку формы: линия `a`, узел шлюза `a3`, зонд к серверу и (по желанию) к клону;
+    `timing` не назван — цифры лидера по умолчанию, пустой словарь — раздел без цифр."""
     probes = {"h": probe_conf(H_ADDR, H_RESP, PRIMARY_IP)}
     if clone:
         probes["r"] = probe_conf(R_ADDR, R_RESP, RSV_IP)
     pt = QuorumPoint(x=3, y=y, q_gen=q_gen, qf=QF) if point else QuorumPoint(x=0, y="", q_gen=0, qf="")
     return check_quorum(QuorumSection(l=LINE, g=g, members=members, t=2, port=QPORT, e=e, probes=probes,  # type: ignore[arg-type]
-                                      point=pt, timing=dict(timing or {})))
+                                      point=pt, timing=dict(Timing().digits().to_dict() if timing is None else timing)))
 
 
 # ── соседи ────────────────────────────────────────────────────────────────────
@@ -200,7 +209,10 @@ class Rig:
         self.gw, self.channel, self.telegram = neighbours(self.clock)
         self._threads: list[tuple[threading.Thread, threading.Event]] = []
         self.reserves: list[Reserve] = []
+        self.disk_calls = 0                      # сколько раз модуль звал `Kernel.to_disk`
+        self.on_disk: Callable[[], None] | None = None   # что тест смотрит в этот миг (исключение — отказ диска)
         self.st: Stand = self._build(fresh=True)
+        self._wrap_disk()
 
     # ── сборка ───────────────────────────────────────────────────────────────
     def _deps(self) -> dict[str, Any]:
@@ -211,9 +223,28 @@ class Rig:
         return MONO0 + self.clock.monotonic() - self._jumped
 
     def jump_host_clock(self, *, seconds: float) -> None:
-        """Часы хоста прыгнули вперёд, монотонные — нет."""
-        self.clock.shift(seconds=seconds)
+        """Часы хоста прыгнули (вперёд или назад), монотонные — нет."""
+        if seconds >= 0:
+            self.clock.shift(seconds=seconds)
+        else:
+            self.clock._now = self.clock._now + timedelta(seconds=seconds)   # `shift` назад не ходит, а часы хоста — да
         self._jumped += seconds
+
+    def _wrap_disk(self) -> None:
+        kernel = self.st.kernel
+        real = kernel.to_disk
+
+        def to_disk() -> None:
+            self.disk_calls += 1
+            if self.on_disk is not None:
+                self.on_disk()
+            real()
+        kernel.to_disk = to_disk                                     # type: ignore[method-assign]
+
+    def votes(self) -> Any:
+        """Запись голосующего (`votes`) — хранилищем модуля над ядром стенда."""
+        from awgbot.agent.gw.reserve.store import Store
+        return Store(self.st.kernel).votes()
 
     def _build(self, *, fresh: bool) -> Stand:
         from awgbot.agent.gw.reserve import build as reserve_build
@@ -241,6 +272,7 @@ class Rig:
         """Агент перезапущен: та же база, хост, соседи и сеть; задачи прежнего процесса остановлены."""
         self.stop_tasks()
         self.st = self._build(fresh=False)
+        self._wrap_disk()
         return self
 
     # ── операции и такты ─────────────────────────────────────────────────────
@@ -270,6 +302,15 @@ class Rig:
         if seconds:
             self.clock.shift(seconds=seconds)
         return self.st.tick("gw.reserve.quorum")
+
+    def turn(self, seconds: float = 0) -> float:
+        """Один оборот задачи зондов в потоке теста под подставными часами (ожидание → ответы → сроки): ожидание
+        стенда не ждёт, ответы — уже поданные (`Dgram.feed`). Ответ — срок, который оборот передал ожиданию."""
+        self.net.instant = True
+        if seconds:
+            self.clock.shift(seconds=seconds)
+        self._task("gw.reserve.probes").run.__self__.turn()
+        return self.net.waits[-1]
 
     def put(self, sec: ReserveSection | None = None, **over: Any) -> Any:
         return self.api.section_put(sec if sec is not None else section(**over))
@@ -333,7 +374,7 @@ class Rig:
             self.qtick()
         got = [d for d in self.net.by_addr(addr) if not d.closed]
         assert got, f"сокет зонда с адресом {addr} не открыт тактом голосующего"
-        assert got[-1].wait_reader(), f"задача зондов не читает сокет {addr}"
+        assert self.net.instant or got[-1].wait_reader(), f"задача зондов не читает сокет {addr}"
         return got[-1]
 
     @contextlib.contextmanager

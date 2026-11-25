@@ -1,10 +1,11 @@
 """disk.py — что голосующий держит между перезапусками агента (`votes`): известная эпоха линии (`e_known` — факт) и
-поднятая по `qtake` (`e_take` — отдельно, её снимают `qrel` и `state{idle}`), обязательства «нет» со сроком по
-отметке, взгляды зондов.
+поднятая по `qtake` (`e_take` — отдельно, её снимают `qrel` и `state{idle}`), обязательства «нет» — только эпохой,
+взгляды зондов.
 
 Эпоха из слова или ответа не дальше известной на `EPOCH_STEP_MAX`: скачок на тысячи принятым завёл бы линию под
 эпоху, которой никто не держит. Поднятая по `qtake` лежит отдельно от факта: лежала бы в `e_known` — после
-перезапуска стала бы фактом, и откат был бы невозможен.
+перезапуска стала бы фактом, и откат был бы невозможен. Момента обязательства в записи нет: срок идёт в памяти
+машины по монотонным часам, после перезапуска — полный заново (часы стены хоста могут прыгнуть в обе стороны).
 """
 from __future__ import annotations
 
@@ -62,17 +63,22 @@ class Disk:
                 v.e_take = 0
                 self._c.store.votes_put(v)
 
-    def pledge_put(self, name: str, pledge: Pledge | None) -> None:
+    def pledge_put(self, name: str, e: int | None) -> None:
+        """Эпоха обязательства зонда в запись; `None` — запись прочь. Та же эпоха не переписывается: повторное
+        «нет» базу не трогает (коммит будил бы снимок серверу на каждом круге опроса)."""
         with self._c.store.tx():
             if self._c.store.quorum() is None:
                 return
             v = self._c.store.votes()
-            if pledge is None:
-                if name not in v.pledges:
+            cur = v.pledges.get(name)
+            if e is None:
+                if cur is None:
                     return
                 v.pledges.pop(name, None)
             else:
-                v.pledges[name] = pledge
+                if cur is not None and cur.e == int(e):
+                    return
+                v.pledges[name] = Pledge(int(e))
             self._c.store.votes_put(v)
 
     def view_put(self, name: str, mark: ViewMark) -> None:

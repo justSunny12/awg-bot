@@ -52,7 +52,7 @@ def test_the_quorum_section_raises_the_probe_and_the_vote_appears(rig):
     assert ups and all(a["env"].role == "gateway" for a in ups), "зонды — стороны шлюза"
     assert M.H_ADDR in {a["probe"].addr for a in ups}, "зонд к своему серверу поднят"
     vote = rig.api.vote()
-    assert vote is not None and vote.epoch == M.E and vote.view == "new"
+    assert vote is not None and vote.voting is True and vote.epoch == M.E and vote.view == "new"
 
 
 def test_the_same_quorum_section_changes_nothing(rig):
@@ -122,27 +122,31 @@ def test_probes_that_did_not_come_up_are_said_in_the_put(rig):
 
 
 # ── цифры ────────────────────────────────────────────────────────────────────
-def test_without_digits_in_the_section_the_voter_counts_with_the_constant_timing(rig):
-    assert Timing().no_s == 45
-    rig.qput()
+def test_without_digits_in_the_section_the_gateway_does_not_vote(rig):
+    """Умолчаний вместо цифр лидера нет: раздел без цифр принят, зонд стоит, проб и взгляда нет (все виды «цифр
+    нет» — `test_voter_terms.py`)."""
+    rig.qput(timing={})
     rig.probes()
-    rig.dgram(M.H_ADDR)
+    d = rig.dgram(M.H_ADDR)
     for _ in range(10):
         rig.qtick(5)
-    assert rig.api.vote().view == "uns", "без ответов дольше 45 с — «не вижу» по постоянным цифрам"
+    vote = rig.api.vote()
+    assert (vote.voting, vote.view) == (False, "new") and d.sent == []
 
 
-def test_digits_of_the_section_win_over_the_constants(rig):
-    digits = Timing(no_s=120).digits().to_dict()
-    rig.qput(timing=digits)
+def test_digits_of_the_section_are_the_ones_the_voter_counts_with(rig):
+    """Интервал плановой пробы — из цифр лидера (40 с), а не постоянный (15 с)."""
+    assert Timing().probe_s == 15
+    rig.qput(timing=Timing(probe_s=40).digits().to_dict())
     rig.probes()
-    rig.dgram(M.H_ADDR)
-    for _ in range(14):
-        rig.qtick(5)
-    assert rig.api.vote().view != "uns", "цифры лидера (120 с) — «не вижу» раньше срока лидера"
-    for _ in range(12):
-        rig.qtick(5)
-    assert rig.api.vote().view == "uns"
+    see(rig)
+    d = rig.dgram(M.H_ADDR)
+    sent = len(d.probes(M.H_RESP))
+    for _ in range(2):
+        rig.qtick(16)
+    assert len(d.probes(M.H_RESP)) == sent, "плановая проба ушла раньше интервала лидера"
+    rig.qtick(16)
+    assert len(d.probes(M.H_RESP)) == sent + 1
 
 
 def test_an_unsent_probe_is_not_the_silence_of_the_leader(rig):
@@ -175,7 +179,7 @@ def _from_reserve(rsv, word) -> None:
 
 def test_qtake_raises_the_epoch_and_qrel_rolls_it_back_to_the_fact(rig):
     rsv = _reserve(rig)
-    _from_reserve(rsv, QTake(l="a", e=M.E))
+    _from_reserve(rsv, QTake(l="a", e=M.E, n=1, how="code"))
     assert rig.api.vote().epoch == M.E + 1, "qtake{e} — эпоха e + 1"
     _from_reserve(rsv, QRel(l="a", e=M.E))
     assert rig.api.vote().epoch == M.E, "поднятая по qtake эпоха — назад к факту"
@@ -186,7 +190,7 @@ def test_an_epoch_confirmed_by_the_responder_is_not_rolled_back(rig):
     rig.probes()
     see(rig, e=M.E + 2)
     assert rig.api.vote().epoch == M.E + 2, "подготовка: эпоха ответа принята фактом"
-    _from_reserve(rsv, QTake(l="a", e=M.E + 2))
+    _from_reserve(rsv, QTake(l="a", e=M.E + 2, n=1, how="code"))
     _from_reserve(rsv, QRel(l="a", e=M.E + 2))
     assert rig.api.vote().epoch == M.E + 2, "откат ушёл ниже факта"
 
@@ -202,7 +206,7 @@ def test_qstate_raises_the_known_epoch_as_a_fact(rig):
 def test_an_epoch_further_than_1000_ahead_is_not_taken(rig, step, taken):
     """Эпоха из слова или ответа — не дальше известной на 1 000 (ровно 1 000 — ещё принимается)."""
     rsv = _reserve(rig)
-    _from_reserve(rsv, QTake(l="a", e=M.E + step - 1))
+    _from_reserve(rsv, QTake(l="a", e=M.E + step - 1, n=1, how="code"))
     assert rig.api.vote().epoch == (M.E + step if taken else M.E)
     rig.word("qstate", e=M.E + step + 1000 + 1, holder="peer", r="holder")
     assert rig.api.vote().epoch == (M.E + step if taken else M.E), "qstate дальше 1 000 — не принят"
@@ -210,7 +214,7 @@ def test_an_epoch_further_than_1000_ahead_is_not_taken(rig, step, taken):
 
 def test_the_rollback_survives_a_restart_between_qtake_and_qrel(rig):
     rsv = _reserve(rig)
-    _from_reserve(rsv, QTake(l="a", e=M.E))
+    _from_reserve(rsv, QTake(l="a", e=M.E, n=1, how="code"))
     rig.restart()
     rig.qtick()
     assert rig.api.vote().epoch == M.E + 1
@@ -243,7 +247,7 @@ def test_qtake_of_the_own_server_is_about_its_clone(rig):
     rig.probes()
     rig.dgram(M.H_ADDR)
     clone = rig.dgram(M.R_ADDR)
-    rig.word("qtake", e=M.E)
+    rig.word("qtake", e=M.E, n=1, how="code")
     rig.qtick(16)
     assert clone.probes(M.R_RESP)[-1].e == M.E + 1, "qtake своего сервера — не о клоне"
     assert rig.dgram(M.H_ADDR).probes(M.H_RESP)[-1].e == M.E and rig.api.vote().epoch == M.E
@@ -253,7 +257,7 @@ def test_qtake_of_the_reserve_is_about_the_own_server(rig):
     rsv = _reserve(rig)
     rig.probes()
     server = rig.dgram(M.H_ADDR)
-    _from_reserve(rsv, QTake(l="a", e=M.E))
+    _from_reserve(rsv, QTake(l="a", e=M.E, n=1, how="code"))
     rig.qtick(16)
     assert server.probes(M.H_RESP)[-1].e == M.E + 1, "qtake резерва — не о своём сервере"
 
@@ -296,7 +300,7 @@ def test_qask_of_the_own_server_is_answered_with_the_view_of_its_clone(rig):
     for _ in range(12):
         rig.qtick(5)
     before = len(_qviews(rig))
-    rig.word("qask", g=M.G)
+    rig.word("qask", g=M.G, n=4)
     views = _qviews(rig)[before:]
     assert views and (views[-1]["w"], views[-1]["target"]) == ("uns", "r") and "le" not in views[-1]
     assert not [w for w in rsv.sync() if isinstance(w, QView) and w.t == "r"], "взгляд на клон ушёл резерву"

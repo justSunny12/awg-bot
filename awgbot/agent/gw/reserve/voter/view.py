@@ -1,9 +1,10 @@
 """view.py — голос шлюза наружу: строка панели (`vote`) и поле `quo` снимка серверу — только из локального.
 
-Взгляд — голосующего зонда к своему серверу, а пока голосующего нет (первый такт после перезапуска) — записанный;
-эпоха — голосующего либо из раздела. `qf` — отпечаток многочлена своей точки (номер после копии основы не уникален),
-`pg` — отпечаток многочлена отданной кандидату точки: основа по нему узнаёт о возможно известном ключе, даже если
-резерв промолчал.
+Раздел без цифр лидера — шлюз не голосует: `voting` нет, взгляд `new` без момента, в снимке взгляд пуст (записанный
+прежде взгляд — не голос). Иначе взгляд — голосующего зонда к своему серверу, а пока голосующего нет (первый такт
+после перезапуска) — записанный; эпоха — голосующего либо из раздела. `qf` — отпечаток многочлена своей точки (номер
+после копии основы не уникален), `pg` — отпечаток многочлена отданной кандидату точки: основа по нему узнаёт о
+возможно известном ключе, даже если резерв промолчал.
 """
 from __future__ import annotations
 
@@ -24,11 +25,13 @@ def vote(ctx: Ctx, parts: Parts) -> Vote | None:
     sec = ctx.store.section()
     name = f"awgq{q.l}h"
     w, e = parts.voters.view_of(name)
-    mark = ctx.store.votes().views.get(name)
+    voting = parts.doc.timing() is not None
+    mark = ctx.store.votes().views.get(name) if voting else None
     view: View = w if w is not None else (mark.w if mark is not None and mark.w in VIEWS else "new")
     since = Moment(mark.since) if mark is not None and mark.since else None
-    return Vote(name=(sec.name if sec is not None else "")[:64], view=view, since=since,
-                reserve_online=parts.guest.online(), epoch=max(0, e if e is not None else q.e), share=bool(q.point.y))
+    return Vote(name=(sec.name if sec is not None else "")[:64], voting=voting, view=view if voting else "new",
+                since=since, reserve_online=parts.guest.online(), epoch=max(0, e if e is not None else q.e),
+                share=bool(q.point.y))
 
 
 def snapshot(ctx: Ctx, parts: Parts) -> QuoSnap | None:
@@ -38,10 +41,12 @@ def snapshot(ctx: Ctx, parts: Parts) -> QuoSnap | None:
     name = f"awgq{q.l}h"
     w, e = parts.voters.view_of(name)
     votes = ctx.store.votes()
-    mark = votes.views.get(name)
-    word = str(w) if w is not None else (mark.w if mark is not None else "")
+    voting = parts.doc.timing() is not None
+    mark = votes.views.get(name) if voting else None
+    word = "" if not voting else str(w) if w is not None else (mark.w if mark is not None else "")
     given = votes.point_given
-    return QuoSnap(w=word if word in VIEWS else "", since=(mark.since if mark is not None else "")[:40], g=int(q.g),
+    return QuoSnap(w=word if word in VIEWS else "",
+                   since=(mark.since if mark is not None else "")[:40], g=int(q.g),
                    e=int(e if e is not None else q.e), q=int(q.point.q_gen), qf=print_of(q.point.qf),
                    pg=print_of(given.qf) if given is not None and given.q else "")
 
