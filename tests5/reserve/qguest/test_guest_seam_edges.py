@@ -14,7 +14,7 @@ import pytest
 
 from awgbot.agent.reserve.quorum import guest_build
 from awgbot.agent.reserve.quorum.responder import Responder
-from awgbot.agent.reserve.quorum.sock_model import PLAN_S
+from awgbot.agent.reserve.quorum.sock_model import PLAN_S, POLL_S
 from awgbot.agent.traffic.model import Live
 from awgbot.agent.wire.quorum.addrs import node_addr
 from awgbot.proto.types import Addr4, Port
@@ -100,9 +100,9 @@ def test_close_after_a_refusal_of_the_seam_drops_the_retry_term(caplog):
 
 
 # ── оборот над стороной гостя ────────────────────────────────────────────────
-def test_a_failed_term_step_is_named_once_and_the_turns_fence_later(tmp_path, caplog):
+def test_a_failed_term_step_is_named_once_and_the_first_turn_after_the_mend_fences(tmp_path, caplog):
     """Цена ошибки: отказ писателя роли в срок лишения роняет долгую задачу, и гость пишет без кворума, пока его
-    не перезапустят."""
+    не перезапустят, либо ограждение после починки ждёт ещё срок лишения."""
     rig = build(tmp_path, epoch=0).lead()
     rig.net.on_recv = lambda t: rig.shift(t) if t > 0 else None      # время идёт, пока шов ждёт пробу
     term = T.yes_window_s + T.down_s
@@ -116,13 +116,10 @@ def test_a_failed_term_step_is_named_once_and_the_turns_fence_later(tmp_path, ca
     assert rig.state() == "leading" and rig.data().fenced is None
     failed = lines(caplog, "sock_turn")
     assert len(failed) == 1 and failed[0][1] == "due", "сбой срока назван раз на эпизод"
+    assert rig.net.waits() and set(rig.net.waits()) == {POLL_S}, "холостого круга нет"
     rig.role_fail = False
-    mended = rig.clock.monotonic()
-    for _ in range(int(4 * term) + 8):
-        if rig.state() == "fenced" or rig.clock.monotonic() - mended >= term:
-            break
-        rig.turn()
-    assert rig.state() == "fenced" and rig.roles[-1][0] == "fenced", "ограждение приходит оборотами, без такта"
+    rig.turn()
+    assert rig.state() == "fenced" and rig.roles[-1] == ("fenced", "fence_quorum"), "первым же оборотом, без такта"
 
 
 # ── свой сокет ───────────────────────────────────────────────────────────────

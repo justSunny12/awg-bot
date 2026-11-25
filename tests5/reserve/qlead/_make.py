@@ -8,7 +8,9 @@
 `fenced`; `holder` — держатель я, роль `holder`; `following` — держатель вторая сторона; код `back` — эпоха
 `LeadView.granted`, код `adopt` — эпоха `LeadView.adopted`. Ядро стороне отдано через обёртку: `to_disk` запоминает,
 какие строки таблицы сработали к этому мигу (`rig.disk`), и отказывает по слову теста (`rig.disk_fail`). Последнее
-`st` второй стороны в проекции сессии — заглушка с полями, которые читают правила (`inn`, `name`).
+`st` второй стороны в проекции сессии — заглушка с полями, которые читают правила (`inn`, `name`). По слову теста
+писатель роли бросает (`rig.role_fail`: переход откатывается целиком), а событие названного вида до автомата не
+доходит (`rig.send_fail`).
 """
 from __future__ import annotations
 
@@ -22,7 +24,7 @@ from awgbot.agent.quorum import model as qm
 from awgbot.agent.quorum.model import Timing
 from awgbot.agent.reserve.fsm import store as fsm_store
 from awgbot.agent.reserve.fsm.machines import Machines
-from awgbot.agent.reserve.fsm.table import MachineSpec, Row
+from awgbot.agent.reserve.fsm.table import Event, MachineSpec, Row
 from awgbot.agent.reserve.fsm.views import BackView, InView, JrnView, LeadView, OutView, SessionView
 from awgbot.agent.reserve.pair.keys.api import Keys
 from awgbot.agent.reserve.pair.keys.model import GATEWAY_X0, RESERVE_X, CodeBox, Gens
@@ -120,6 +122,8 @@ class Rig:
     roles: list[tuple[str, str]] = field(default_factory=list)
     disk: list[tuple[str, ...]] = field(default_factory=list)
     disk_fail: bool = False
+    role_fail: bool = False
+    send_fail: set[str] = field(default_factory=set)
     seq: int = 0
 
     # ── мир вокруг ───────────────────────────────────────────────────────────
@@ -248,6 +252,8 @@ def _view_of(rig: Rig, key: str, kind: type) -> Callable[..., Any]:
 
 def _writer(rig: Rig) -> Callable[[sqlite3.Cursor, str, str], None]:
     def write(cur: sqlite3.Cursor, role: str, why: str) -> None:
+        if rig.role_fail:
+            raise RuntimeError("DUMMY")
         rig.roles.append((role, why))
         lead = rig.engine.view(LeadView, cur=cur)
         j = rig.jrn
@@ -266,6 +272,13 @@ def _writer(rig: Rig) -> Callable[[sqlite3.Cursor, str, str], None]:
 
 def _assemble(rig: Rig) -> None:
     rig.engine = Machines(rig.kernel, rig.clock.clock, rig.events, lambda: "boot-1", monotonic=rig.clock.monotonic)
+    send = rig.engine.send
+
+    def failing(machine: str, event: Event, *, cur: sqlite3.Cursor | None = None) -> str:
+        if event.kind in rig.send_fail:
+            raise RuntimeError("DUMMY")
+        return cast(str, send(machine, event, cur=cur))
+    rig.engine.send = failing
     for key, state, kind in _TOYS:
         spec: MachineSpec[Any] = MachineSpec(key=key, states=(state,), events=(), table=(),  # type: ignore[arg-type]
                                              facts=lambda cur: {}, initial=initial(key, state), data=Data)

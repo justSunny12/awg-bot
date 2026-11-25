@@ -64,7 +64,8 @@ class LeadTurn:
         return c
 
     def lead(self) -> None:
-        """Машинная часть такта: сверка, шаг и событие, сверка."""
+        """Машинная часть такта: сверка, шаг и событие, сверка. Событие не прошло — исключение уходит вызывающему,
+        шаг остаётся должным у машины: срок — ноль, `due` и такт повторяют событие."""
         c = self.sync()
         now = self._mono()
         body = self._machine.body(c, now, self.live(now) if self._machine.home() else None)
@@ -80,7 +81,7 @@ class LeadTurn:
                      self._machine.epoch())
 
     def wait_s(self) -> float | None:
-        """Сколько до ближайшего срока машины лидера; ждать нечего — `None`."""
+        """Сколько до ближайшего срока машины лидера; ждать нечего — `None`. Должный шаг — ноль."""
         now = self._mono()
         at = self._machine.deadline(now)
         return None if at is None else max(0.0, at - now)
