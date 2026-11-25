@@ -2,7 +2,8 @@
 
 Ничью видит машина лидера (`LeadTick.tie`); сроки считают правила по отметке `LeadData.tie`: эпизод открыт первым
 тактом ничьей, сказан через `tie_s`, отбой — когда ничьей нет `tie_clear_s` подряд (`TieMark.over` — с какого момента
-её нет). Сказанная отметка переживает перезапуск: эпизод не повторяется.
+её нет). Сказанная отметка переживает перезапуск: эпизод не повторяется. Счёт сказанной ничьей (`TieMark.yes`, `v`) —
+последнего такта дома: отбою «переехали» его уже не посчитать — машину лидера к нему сменила машина отъезда.
 """
 from __future__ import annotations
 
@@ -39,11 +40,14 @@ def g_long(row: Row, ev: Event, f: object) -> bool:
 
 
 def told(row: Row, ev: Event, f: object) -> Next:
-    s, d = fx(f), data(row)
-    assert d.tie is not None
-    said = emit(TIE, "leader", me=s.me, peer=peer_name(s.base), since=d.tie.since)
-    return Next(row=to(row, "tie" if row.state == "leading" else row.state, replace(d, tie=replace(d.tie, told=True))),
-                emits=(said,))
+    """Ничья сказана: кто видит и кто нет — по счёту машины, справка своего ответчика — какая есть."""
+    s, d, t = fx(f), data(row), tick(ev)
+    assert d.tie is not None and t is not None
+    info = t.info
+    said = emit(TIE, "leader", me=s.me, peer=peer_name(s.base), since=d.tie.since, see=list(t.see), no=list(t.no),
+                online=info.hs if info is not None else None, flow=info.flow if info is not None else None,
+                info_at=info.at if info is not None else None)
+    return Next(row=to(row, row.state, replace(d, tie=replace(d.tie, told=True, yes=t.yes, v=t.v))), emits=(said,))
 
 
 def g_again(row: Row, ev: Event, f: object) -> bool:
@@ -83,16 +87,11 @@ def g_over(row: Row, ev: Event, f: object) -> bool:
             and secs(s.now, got.over) >= s.base.timing.tie_clear_s)
 
 
-def _close(row: Row, ev: Event, f: object, variant: str, mark: TieMark) -> Next:
-    s, d = fx(f), data(row)
-    said = emit(TIE_OVER, variant, server=s.me, mine=True, **count(ev, d))
-    return Next(row=to(row, "leading" if row.state == "tie" else row.state, replace(d, tie=mark)), emits=(said,))
-
-
 def over(row: Row, ev: Event, f: object) -> Next:
-    d = data(row)
+    s, d = fx(f), data(row)
     assert d.tie is not None
-    return _close(row, ev, f, "fenced" if d.fenced is not None else "stayed", replace(d.tie, told=False))
+    said = emit(TIE_OVER, "fenced" if d.fenced is not None else "stayed", server=s.me, mine=True, **count(ev, d))
+    return Next(row=to(row, row.state, replace(d, tie=replace(d.tie, told=False))), emits=(said,))
 
 
 def g_moved(row: Row, ev: Event, f: object) -> bool:
@@ -103,10 +102,26 @@ def g_moved(row: Row, ev: Event, f: object) -> bool:
 
 
 def moved(row: Row, ev: Event, f: object) -> Next:
-    d = data(row)
+    """Счёт — последнего такта дома; его нет — отметка закрыта без уведомления."""
+    s, d = fx(f), data(row)
     assert d.tie is not None
-    return _close(row, ev, f, "moved", replace(d.tie, told=False, over=fx(f).now))
+    mark = replace(d.tie, told=False, over=s.now)
+    said = (emit(TIE_OVER, "moved", server=s.me, mine=True, yes=d.tie.yes, voters=d.tie.v),) if d.tie.v else ()
+    return Next(row=to(row, row.state, replace(d, tie=mark)), emits=said)
 
 
-__all__ = ["again", "begin", "g_again", "g_begin", "g_gone", "g_long", "g_moved", "g_over", "g_unsaid", "gone",
-           "moved", "over", "told", "unsaid"]
+def g_count(row: Row, ev: Event, f: object) -> bool:
+    """Счёт сказанной ничьей сменился, пользователи дома — запомнить: строка стоит последней в такте."""
+    x, t, got = fx(f).base, tick(ev), data(row).tie
+    return (t is not None and got is not None and got.told and x.out == "home" and not x.q2
+            and (got.yes, got.v) != (t.yes, t.v))
+
+
+def counted(row: Row, ev: Event, f: object) -> Next:
+    d, t = data(row), tick(ev)
+    assert d.tie is not None and t is not None
+    return Next(row=to(row, row.state, replace(d, tie=replace(d.tie, yes=t.yes, v=t.v))))
+
+
+__all__ = ["again", "begin", "counted", "g_again", "g_begin", "g_count", "g_gone", "g_long", "g_moved", "g_over",
+           "g_unsaid", "gone", "moved", "over", "told", "unsaid"]

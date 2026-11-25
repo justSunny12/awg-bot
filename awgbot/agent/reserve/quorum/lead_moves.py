@@ -2,12 +2,12 @@
 ключи, слепота своего зонда. Ограждение — `lead_fence.py`, принятая эпоха — `lead_epoch.py`, ничья — `lead_tie.py`.
 Чистые функции над строкой, событием и снимком перехода (`Snap`); часов, сети и базы здесь нет.
 
-Снимок перехода — факты читателя (`LeadFacts`), момент перехода, имя своего сервера (полям событий) и сроки ожидания
-несказанного ограждения: их считает сборщик снимка (`lead_table.spec`), потому что срок строки несёт отметку
-монотонных часов и загрузку хоста, а в правилах часов нет.
+Снимок перехода — факты читателя (`LeadFacts`) и момент перехода: его ставит сборщик снимка (`lead_table.spec`), в
+правилах часов нет.
 
-Состояние `fenced` и поле `LeadData.fenced` идут вместе: поле стоит — состояние `fenced`, поля нет — любое другое.
-Срок строки (`Row.due`) живёт только у несказанного ограждения, которое ждёт большинства «да».
+Состояние строки следует данным (`to`): ограждение стоит — `fenced`; иначе сказанная ничья — `tie`; иначе `leading`;
+`off` — пары нет. Срока строки (`Row.due`) у автомата нет: уведомление о несказанном ограждении приходит тактом
+машины лидера.
 """
 from __future__ import annotations
 
@@ -15,10 +15,10 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Final
 
-from awgbot.agent.reserve.fsm.table import Call, Due, Emit, Event, Next, PairSay, Row
+from awgbot.agent.reserve.fsm.table import Call, Emit, Event, Next, PairSay, Row
 from awgbot.agent.reserve.pair.keys.model import GATEWAY_X0, RESERVE_X, KeysDone, KeysRenew
-from awgbot.agent.reserve.quorum.model import (QMEM_RESEND_S, LeadData, LeadFacts, LeadTick, ProbeSent, QKeysDone,
-                                               QKeysDrop, QKeysSync, QuoStep, QuoTick)
+from awgbot.agent.reserve.quorum.model import (PROBE_SOCK_RETRY_S, QMEM_RESEND_S, LeadData, LeadFacts, LeadTick,
+                                               ProbeSent, QKeysDone, QKeysDrop, QKeysSync, QuoStep, QuoTick)
 from awgbot.agent.wire.quorum.members import MembersForm
 from awgbot.agent.wire.quorum.nodes import parse_node
 from awgbot.agent.wire.quorum.words import QMem, QMemOk
@@ -30,16 +30,14 @@ ENABLED: Final = "evt_reserveQuorum_enabled"
 
 @dataclass(frozen=True)
 class Snap:
-    """Снимок перехода: факты, «сейчас», имя своего сервера (пусто — не названо: поля в событии нет) и сроки
-    ожидания несказанного ограждения — старта (`max(down_s, yes_window_s)`), старта, пока неслышанные голосующие ещё
-    дают большинство (не меньше `start_quiet_s`), и ограждения после возврата эпохи словом (`down_s`); `None` —
-    сроков сборщику не дали: уведомление придёт тактом."""
+    """Снимок перехода: факты и «сейчас»."""
     base: LeadFacts
     now: Moment
-    me: str = ""
-    wait_start: Due | None = None
-    wait_quiet: Due | None = None
-    wait_back: Due | None = None
+
+    @property
+    def me(self) -> str:
+        """Имя своего сервера — полям событий (пусто — не названо: поля в событии нет)."""
+        return self.base.me
 
 
 # ── доступ к частям ──────────────────────────────────────────────────────────
@@ -70,10 +68,14 @@ def older(now: Moment, at: Moment | None, seconds: int) -> bool:
     return at is None or secs(now, at) >= seconds
 
 
-def to(row: Row, state: str, new: LeadData, *, due: Due | None = None) -> Row:
-    fenced = new.fenced
-    waits = state == "fenced" and fenced is not None and not fenced.told and not fenced.hold
-    return replace(row, state=state, data=new, due=(due or row.due) if waits else None)
+def to(row: Row, state: str, new: LeadData) -> Row:
+    """Строка после перехода. Состояние следует данным: ограждение стоит — `fenced`; иначе сказанная ничья — `tie`;
+    иначе `leading`; названное `off` (пары нет) остаётся `off`."""
+    if new.fenced is not None:
+        state = "fenced"
+    elif state != "off":
+        state = "tie" if new.tie is not None and new.tie.told else "leading"
+    return replace(row, state=state, data=new, due=None)
 
 
 def stay(row: Row, new: LeadData) -> Next:
@@ -268,9 +270,9 @@ def poly_sync(row: Row, ev: Event, f: object) -> Next:
 
 
 def g_synced(row: Row, ev: Event, f: object) -> bool:
-    # многочлен при уже подтверждённых ключах — смена порога, а не включение: о ней не говорится
+    # многочлен поверх прежнего — смена порога, а не включение: о ней не говорится
     b = ev.body
-    return isinstance(b, QKeysDone) and b.op == "sync" and b.ok and not data(row).keys_ok
+    return isinstance(b, QKeysDone) and b.op == "sync" and b.ok and b.first
 
 
 def enabled(row: Row, ev: Event, f: object) -> Next:
@@ -290,6 +292,22 @@ def blind(row: Row, ev: Event, f: object) -> Next:
     return stay(row, replace(data(row), blind_since=fx(f).now, blind_told=False))
 
 
+def blind_limit(up_s: int) -> int:
+    """Предел слепоты своего зонда: `up_s` — за столько кандидат со своим зрением успел бы решить, — но не меньше
+    двух повторов сокета (у свежего зонда первый сокет может не встать)."""
+    return max(up_s, 2 * PROBE_SOCK_RETRY_S)
+
+
+def g_blind_long(row: Row, ev: Event, f: object) -> bool:
+    s, b, d = fx(f), ev.body, data(row)
+    return (isinstance(b, ProbeSent) and not b.sent and d.blind_since is not None and not d.blind_told
+            and secs(s.now, d.blind_since) >= blind_limit(s.base.timing.up_s))
+
+
+def blind_long(row: Row, ev: Event, f: object) -> Next:
+    return stay(row, replace(data(row), blind_told=True))
+
+
 def g_sees(row: Row, ev: Event, f: object) -> bool:
     b = ev.body
     return isinstance(b, ProbeSent) and b.sent and data(row).blind_since is not None
@@ -299,7 +317,7 @@ def sees(row: Row, ev: Event, f: object) -> Next:
     return stay(row, replace(data(row), blind_since=None, blind_told=False))
 
 
-__all__ = ["Snap", "acked", "ahead", "blind", "changed", "cleared", "code_changed", "confirmed", "count", "data",
+__all__ = ["Snap", "acked", "ahead", "blind", "blind_limit", "blind_long", "g_blind_long", "changed", "cleared", "code_changed", "confirmed", "count", "data",
            "dropped", "emit", "enabled", "first", "fx", "g_acked", "g_ahead", "g_blind", "g_changed", "g_confirmed",
            "g_dropped", "g_first", "g_no_box", "g_poly_extra", "g_poly_wanted", "g_qmem", "g_renewed", "g_sees",
            "g_synced", "g_unpaired", "in_force", "older", "peer_name", "pending", "poly_drop", "poly_sync", "qmem",

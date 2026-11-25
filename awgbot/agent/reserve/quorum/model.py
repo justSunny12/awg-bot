@@ -11,6 +11,8 @@
 Цифры связки — `agent/quorum.model.Timing`, `TimingRule`. Лишение кворума — один срок `down_s` от момента, когда
 кворума не стало (срок отдаёт машина — `Leader.deadline`; исполняет побудка по сроку, такт — запасной путь); кворум —
 «да» не меньше половины в каждом ансамбле счёта либо свежая отметка удержания в пробе второго сервера.
+Уведомление о несказанном ограждении (старт, возврат эпохи) — тактом машины лидера: срока строки (`Row.due`) у
+автомата нет — событие движка `due` тела не несёт, а уведомлению нужен счёт «да».
 
 Смена состава — совместное большинство. Новое поколение — только дома, без хода и без набора обновлений; иначе ждёт.
 Предложение (`mine.g > active.g`) пишется на диск (`Kernel.to_disk()`) раньше слова `qmem`, и с этой записи машина
@@ -55,6 +57,7 @@ from awgbot.agent.wire.gwchan.doc import Print, QuorumSection
 from awgbot.agent.wire.pair.st import St
 from awgbot.agent.wire.quorum.members import MembersForm
 from awgbot.agent.wire.quorum.nodes import Node, Side
+from awgbot.agent.wire.quorum.probe import ProbeInfo
 from awgbot.agent.wire.quorum.timing import TimingDigits
 from awgbot.agent.wire.quorum.words import QMemOk, QState
 from awgbot.proto.types import Max, Min, Moment
@@ -111,7 +114,9 @@ class LeadTick:
     ансамбля, ничья (v чётно, «да» = «нет» = v/2 без молчащих), аварийный возврат «сразу» (в отъезде: бот у второго
     сервера не видят больше половины дольше `T_up`), машина новая (старта процесса не было или её пересоздали —
     ограждение старта первым тактом), ограждена ли машина и «старт» ли это, большинство ещё возможно за счёт
-    неслышанных голосующих. Событие приходит тактом `reserve.quorum` и побудкой по сроку машины."""
+    неслышанных голосующих; событию ничьей — кто «да» и кто «нет» (`see`, `no` — `Leader.tally`) и справка своего
+    ответчика на этот момент (`info`; `None` — нет). Событие приходит тактом `reserve.quorum` и побудкой по сроку
+    машины."""
     step: LeaderStep
     yes: Annotated[int, Min(0)]
     v: Annotated[int, Min(0)]
@@ -121,6 +126,9 @@ class LeadTick:
     fenced: bool
     starting: bool
     hopeful: bool
+    see: tuple[Node, ...] = ()
+    no: tuple[Node, ...] = ()
+    info: ProbeInfo | None = None
 
 
 @dataclass(frozen=True)
@@ -157,12 +165,14 @@ class Adopted:
     """Принятая по пробе или `qstate{holder: self}` чужая эпоха (держатель — вторая сторона): эпоха, когда, от кого;
     после принятия вторая сторона несла моих (`hosting_seen` — выхода домой по `idle` больше нет) или сказала, что не
     несёт (`idle_seen` — отъезд по принятой эпохе кончается дома; права записи это не возвращает: его возвращает её
-    слово `qstate{holder: peer}`)."""
+    слово `qstate{holder: peer}`); `kept` — сказанный эпизод ограждения кворума, закрытый принятием: возврат эпохи
+    его продолжает (правило лидера в силе) либо закрывает событием; несказанный не хранится."""
     e: Annotated[int, Min(0)]
     at: Moment
     who: Node
     hosting_seen: bool = False
     idle_seen: bool = False
+    kept: Fenced | None = None
 
 
 @dataclass(frozen=True)
@@ -174,10 +184,14 @@ class Armed:
 
 @dataclass(frozen=True)
 class TieMark:
-    """Ничья: эпизод (момент начала), сказана ли, когда кончилась (отбой — `tie_clear_s`)."""
+    """Ничья: эпизод (момент начала), сказана ли, когда кончилась (отбой — `tie_clear_s`); счёт «да» из `v`
+    последнего такта дома при сказанной ничьей (`yes`, `v` — отбою «переехали»: к нему машину лидера уже сменила
+    машина отъезда; `v` = 0 — счёта нет, отбой без уведомления)."""
     since: Moment
     told: bool
     over: Moment | None = None
+    yes: Annotated[int, Min(0)] = 0
+    v: Annotated[int, Min(0)] = 0
 
 
 @dataclass(frozen=True)
@@ -189,7 +203,8 @@ class LeadData:
     `back`; новое принятие обнуляет); большинство под эпохой по решению (`armed`); ничья; «жду её слова» после
     принятия сказано под этой эпохой (`adopt_told`); когда ушёл последний `qstate{holder: peer}` при принятой эпохе
     (`qstate_at`; принятие обнуляет — первое слово ближайшим тактом); ключи кворума подтверждены хоть раз
-    (`keys_ok`); свой зонд пробы не уходит с момента (`blind_since`), сказано ли (`blind_told`)."""
+    (`keys_ok`); свой зонд пробы не уходит с момента (`blind_since`), слеп ли он дольше предела — строка журнала
+    сказана (`blind_told`; предел — `max(up_s, 2 · PROBE_SOCK_RETRY_S)`)."""
     mine: MembersForm | None = None
     active: MembersForm | None = None
     acked_at: Moment | None = None
@@ -215,8 +230,9 @@ class LeadFacts:
     обновлений (`updates.running`); журнал (`JrnView`); сборка гостя (`guest`), гость ждёт состав (`waiting`), вебхук
     гостя не здесь (`hook_foreign`), хвост из открытия перенесён (`tail_moved`); последнее `st` второй стороны и на
     связи ли она (живым словом после принятия эпохи — `peer_idle`: в её `st` моих нет); ящик кода есть (`code_box`);
-    ключи кворума у держателей подтверждены (`keys_confirmed`); многочлен ключа кворума есть и под нынешний порог
-    (`qkeys_fit`)."""
+    ключи кворума у держателей подтверждены (`keys_confirmed`); ключ кворума таков, каким должен быть (`qkeys_fit`:
+    голосование включено — многочлен есть и под нынешний порог, выключено — многочлена нет); имя своего сервера
+    (`me` — полям событий)."""
     paired: bool
     side: Side | None
     members: Members | None
@@ -239,6 +255,7 @@ class LeadFacts:
     code_box: bool
     keys_confirmed: bool
     qkeys_fit: bool
+    me: str
 
 
 # ── ключ кворума (`rsv_qkeys`): многочлен `Mq` порога t текущего `M` ─────────
@@ -299,11 +316,13 @@ EV_QKEYS: Final = "effect:qkeys"
 
 @dataclass(frozen=True)
 class QKeysDone:
-    """Тело `effect:qkeys`: какое действие, прошло ли; новое поколение и отпечаток многочлена (секретов нет)."""
+    """Тело `effect:qkeys`: какое действие, прошло ли; новое поколение и отпечаток многочлена (секретов нет);
+    `first` — многочлена до действия не было: голосование включилось (смена порога — нет)."""
     op: Literal["sync", "drop"]
     ok: bool
     q_gen: Gen = 0
     qf: MPrint = ""
+    first: bool = False
 
 
 # ── раздел `quorum` документа слота (порт `slots.Sections`) ──────────────────

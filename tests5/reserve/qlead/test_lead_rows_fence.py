@@ -12,7 +12,8 @@ from awgbot.agent.reserve.fsm.views import Fenced
 from awgbot.agent.reserve.quorum.lead_fence import BRIEF_OFF
 from awgbot.agent.reserve.quorum.model import LEAD_STATES, Adopted, Armed, GuestMembers, LeadData, TieMark
 from awgbot.agent.wire.quorum.members import MembersForm
-from tests5.reserve.qlead._rows import (F_START, F_TOLD, FJRN, JRN, NOW, W_BACK, W_QUIET, W_START, at, fire, got,
+from awgbot.agent.wire.quorum.probe import ProbeInfo
+from tests5.reserve.qlead._rows import (F_START, F_TOLD, FJRN, JRN, NOW, W_BACK, W_START, at, fire, got,
                                         lead, lt, off, qt, row, said, snap, which)
 
 START = Event("start:quorum_leader_start")
@@ -35,7 +36,7 @@ def test_t25_start_fences_until_first_majority() -> None:
     assert nxt.row.state == "fenced"
     assert got(nxt).fenced == Fenced(since=NOW, told=False, start=True, hold=False)
     assert (nxt.role, nxt.role_why, nxt.emits) == ("fenced", "fence_start", ())
-    assert nxt.row.due == W_QUIET
+    assert nxt.row.due is None
 
 
 @pytest.mark.parametrize("kw", [{"leader": False}, {"q2": True}, {"out": "away"}, {"off": (off("keys"),)},
@@ -55,8 +56,7 @@ def test_t26_first_tick_of_new_machine() -> None:
     assert which(row(), ev, snap()) == "T26"
     nxt = fire(row(), ev, snap())
     assert nxt.row.state == "fenced" and got(nxt).fenced == Fenced(since=NOW, told=False, start=True, hold=False)
-    assert (nxt.role, nxt.role_why) == ("fenced", "fence_start") and nxt.row.due == W_START
-    assert fire(row(), lt(fresh=True, fenced=True, starting=True, hopeful=True), snap()).row.due == W_QUIET
+    assert (nxt.role, nxt.role_why) == ("fenced", "fence_start") and nxt.row.due is None
 
 
 def test_t26_guards() -> None:
@@ -96,13 +96,14 @@ def test_t27_fence_after_epoch_return_waits_down() -> None:
     assert which(row("fenced", lead(fenced=replace(back, since=at(-10)))), lt(fenced=True), f) == ""
 
 
-def test_t27_by_row_deadline() -> None:
+def test_t27_start_fence_of_machine_not_starting_is_not_said() -> None:
+    r = row("fenced", lead(fenced=F_START))
+    assert which(r, lt(fenced=True, starting=False), snap(jrn=FJRN)) == ""
+
+
+def test_row_deadline_is_not_used() -> None:
     r = row("fenced", lead(fenced=F_START), due=W_START)
-    assert which(r, Event("due", NOW), snap(jrn=FJRN)) == "T27d"
-    nxt = fire(r, Event("due", NOW), snap(jrn=FJRN))
-    assert said(nxt) == [FENCED_EVT] and nxt.emits[0].fields == {"server": "alpha", "since": at(-30), "voters": 3}
-    assert got(nxt).fenced == replace(F_START, told=True) and nxt.row.due is None
-    assert which(row("fenced", lead(fenced=F_TOLD)), Event("due", NOW), snap(jrn=FJRN)) == ""
+    assert which(r, Event("due", NOW), snap(jrn=FJRN)) == ""
 
 
 # ── лишение и возврат ────────────────────────────────────────────────────────
@@ -120,6 +121,7 @@ def test_t28_fence_step_takes_write_right(state: str) -> None:
 
 def test_t28_hold_step_does_nothing() -> None:
     assert which(row(), lt("hold", yes=0), snap()) == ""
+    assert which(row(), lt("unfence"), snap()) == ""
 
 
 def test_t28_guards() -> None:
@@ -156,12 +158,18 @@ def test_t29_waiting_for_members_is_not_returned() -> None:
 
 
 def test_t33_guest_with_foreign_hook_gets_no_write_right() -> None:
-    r = row("fenced", lead(fenced=F_TOLD))
     f = snap(guest=True, hook_foreign=True, jrn=FJRN)
-    assert which(r, lt("unfence", fenced=True), f) == "T33"
-    nxt = fire(r, lt("unfence", fenced=True), f)
-    assert nxt.row == r and (nxt.role, nxt.emits, nxt.effects) == ("", (), ())
+    for fenced in (F_TOLD, F_START):
+        assert which(row("fenced", lead(fenced=fenced)), lt("unfence", fenced=True), f) == ""
+    r = row("fenced", lead(fenced=F_TOLD))
     assert which(r, lt("unfence", fenced=True), snap(guest=True, jrn=FJRN)) == "T29a"
+    assert which(r, lt("unfence", fenced=True), snap(hook_foreign=True, jrn=FJRN)) == "T29a"
+
+
+def test_t33_does_not_shadow_later_rows_of_the_tick() -> None:
+    f = snap(guest=True, hook_foreign=True, jrn=FJRN)
+    r = row("fenced", lead(fenced=F_TOLD, tie=TieMark(since=at(-100), told=False)))
+    assert which(r, lt("unfence", fenced=True, tie=True), f) == "T46"
 
 
 # ── кворум выключен, а ограждение стоит ──────────────────────────────────────
@@ -214,6 +222,8 @@ def test_t20_first_majority_under_epoch_by_decision() -> None:
     nxt = fire(row(), lt(yes=2), f)
     assert got(nxt).armed == Armed(e=5, at=NOW) and nxt.role == ""
     assert which(row(), lt(yes=1), f) == ""
+    assert which(row(), lt(yes=2, v=4), f) == "T20"
+    assert which(row(), lt(yes=3, fenced=True), f) == ""
     assert which(nxt.row, lt(yes=3), f) == ""
     assert which(row(), lt(yes=3), snap()) == ""
     assert which(row(), lt(yes=3), snap(guest=True, jrn=replace(JRN, holder="peer"))) == ""
@@ -253,8 +263,9 @@ def test_t36_members_arrived_fence_becomes_start() -> None:
     assert which(r, ev, f) == "T36"
     nxt = fire(r, ev, f)
     assert got(nxt).fenced == Fenced(since=at(-50), told=False, start=True, hold=False)
-    assert (nxt.row.state, nxt.role, nxt.row.due) == ("fenced", "", W_QUIET)
-    assert which(r, Event("word:quorum_guest", GuestMembers(None, (), None, 0)), f) == ""
+    assert (nxt.row.state, nxt.role, nxt.row.due) == ("fenced", "", None)
+    assert which(r, Event("word:quorum_guest", GuestMembers(None, ("a", "b", "a1"), None, 0)), f) == ""
+    assert which(r, Event("word:quorum_guest", GuestMembers("a", (), None, 8789)), f) == ""
     assert which(nxt.row, ev, f) == ""
 
 
@@ -267,6 +278,7 @@ def test_t51_no_pair_no_fence(ev: Event, rule: str) -> None:
     assert (nxt.row.state, nxt.role, nxt.role_why, nxt.emits) == ("off", "holder", "unfence_unpaired", ())
     assert got(nxt).fenced is None
     assert which(row("off", LeadData()), ev, snap(**ORPHAN, jrn=FJRN)) == rule  # ограждение только в журнале
+    assert which(r, ev, snap(**ORPHAN)) == rule                                 # и только в строке
     assert which(row("off", LeadData()), ev, snap(**ORPHAN)) == ""
     assert which(r, ev, snap(**ORPHAN, jrn=FJRN, guest=True)) == ""
     assert which(row("off", LeadData()), ev, snap(**ORPHAN, jrn=replace(FJRN, fence=("hook",)))) == ""
@@ -287,6 +299,7 @@ def test_unpair_from_every_state_gives_initial_row(state: str) -> None:
     nxt = fire(r, Event("unpair"), f)
     assert (nxt.row.state, nxt.row.data, nxt.row.due, nxt.emits) == ("off", LeadData(), None, ())
     assert (nxt.role, nxt.role_why) == (("holder", "unfence_unpaired") if fenced else ("", ""))
+    assert fire(r, Event("unpair"), snap(jrn=FJRN, guest=True)).role == ""      # журнал гостя снимает не кворум
 
 
 # ── ничья ────────────────────────────────────────────────────────────────────
@@ -294,12 +307,17 @@ def test_t46_tie_said_after_its_time() -> None:
     assert which(row(), lt(tie=True, yes=2, v=4), snap()) == "T46s"
     opened = fire(row(), lt(tie=True, yes=2, v=4), snap())
     assert got(opened).tie == TieMark(since=NOW, told=False) and opened.row.state == "leading" and not opened.emits
-    assert which(opened.row, lt(tie=True), snap(now=at(89))) == ""
-    assert which(opened.row, lt(tie=True), snap(now=at(90))) == "T46"
-    nxt = fire(opened.row, lt(tie=True), snap(now=at(90)))
-    assert nxt.row.state == "tie" and got(nxt).tie == TieMark(since=NOW, told=True) and nxt.role == ""
+    tied = lt(tie=True, yes=2, v=4, see=("a1", "a2"), no=("b", "a3"), info=ProbeInfo(hs=4, flow=False, at=at(80)))
+    assert which(opened.row, tied, snap(now=at(89))) == ""
+    assert which(opened.row, tied, snap(now=at(90))) == "T46"
+    nxt = fire(opened.row, tied, snap(now=at(90)))
+    assert nxt.row.state == "tie" and nxt.role == ""
+    assert got(nxt).tie == TieMark(since=NOW, told=True, yes=2, v=4)
     assert said(nxt) == [("evt_reserveQuorum_tie", "leader")]
-    assert nxt.emits[0].fields == {"me": "alpha", "since": NOW}
+    assert nxt.emits[0].fields == {"me": "alpha", "since": NOW, "see": ["a1", "a2"], "no": ["b", "a3"],
+                                   "online": 4, "flow": False, "info_at": at(80)}
+    bare = fire(opened.row, lt(tie=True, yes=1, v=2), snap(now=at(90)))
+    assert bare.emits[0].fields == {"me": "alpha", "since": NOW, "see": [], "no": []}
 
 
 def test_t46_untold_tie_that_passed_is_forgotten() -> None:
@@ -309,21 +327,23 @@ def test_t46_untold_tie_that_passed_is_forgotten() -> None:
 
 
 def test_t47_told_tie_is_not_repeated_after_restart() -> None:
-    r = row("tie", lead(tie=TieMark(since=at(-900), told=True)))
-    assert which(r, lt(tie=True), snap()) == ""
+    r = row("tie", lead(tie=TieMark(since=at(-900), told=True, yes=2, v=4)))
+    assert which(r, lt(tie=True, yes=2, v=4), snap()) == ""
 
 
 def test_t48_tie_over_after_clear_time() -> None:
-    r = row("tie", lead(tie=TieMark(since=at(-900), told=True)))
+    r = row("tie", lead(tie=TieMark(since=at(-900), told=True, yes=3, v=3)))
     assert which(r, lt(), snap()) == "T48g"
     gone = fire(r, lt(), snap())
-    assert got(gone).tie == TieMark(since=at(-900), told=True, over=NOW) and not gone.emits
+    assert got(gone).tie == TieMark(since=at(-900), told=True, over=NOW, yes=3, v=3) and not gone.emits
+    assert gone.row.state == "tie"
     assert which(gone.row, lt(), snap(now=at(59))) == ""
     assert which(gone.row, lt(tie=True), snap(now=at(30))) == "T46r"
-    assert got(fire(gone.row, lt(tie=True), snap(now=at(30)))).tie == TieMark(since=at(-900), told=True)
+    assert got(fire(gone.row, lt(tie=True), snap(now=at(30)))).tie == TieMark(since=at(-900), told=True, yes=3, v=3)
     assert which(gone.row, lt(), snap(now=at(60))) == "T48"
     nxt = fire(gone.row, lt(yes=3), snap(now=at(60)))
-    assert nxt.row.state == "leading" and got(nxt).tie == TieMark(since=at(-900), told=False, over=NOW)
+    assert nxt.row.state == "leading"
+    assert got(nxt).tie == TieMark(since=at(-900), told=False, over=NOW, yes=3, v=3)
     assert said(nxt) == [("evt_reserveQuorum_tie_over", "stayed")]
     assert nxt.emits[0].fields == {"server": "alpha", "mine": True, "yes": 3, "voters": 3}
     assert which(nxt.row, lt(), snap(now=at(120))) == ""
@@ -338,13 +358,41 @@ def test_t48_fenced_variant() -> None:
 
 
 def test_t49_tie_ended_by_move() -> None:
-    r = row("tie", lead(tie=TieMark(since=at(-900), told=True)))
+    r = row("tie", lead(tie=TieMark(since=at(-900), told=True, yes=1, v=4)))
     f = snap(out="away", q2=True)
-    assert which(r, lt(yes=2, v=3), f) == "T49"
-    nxt = fire(r, lt(yes=2, v=3), f)
-    assert nxt.row.state == "leading" and got(nxt).tie == TieMark(since=at(-900), told=False, over=NOW)
+    assert which(r, lt(yes=3, v=3), f) == "T49"
+    nxt = fire(r, lt(yes=3, v=3), f)
+    assert nxt.row.state == "leading"
+    assert got(nxt).tie == TieMark(since=at(-900), told=False, over=NOW, yes=1, v=4)
     assert said(nxt) == [("evt_reserveQuorum_tie_over", "moved")]
-    assert nxt.emits[0].fields == {"server": "alpha", "mine": True, "yes": 2, "voters": 3}
+    assert nxt.emits[0].fields == {"server": "alpha", "mine": True, "yes": 1, "voters": 4}  # счёт — дома
+    silent = fire(row("tie", lead(tie=TieMark(since=at(-900), told=True))), lt(), f)
+    assert not silent.emits and got(silent).tie == TieMark(since=at(-900), told=False, over=NOW)
     untold = row("leading", lead(tie=TieMark(since=at(-30), told=False)))
     assert which(untold, lt(), f) == "T46x"
     assert which(r, lt(), snap(out="handing")) == "T48g"
+
+
+def test_t46c_count_of_told_tie_follows_home_ticks() -> None:
+    r = row("tie", lead(tie=TieMark(since=at(-900), told=True, yes=2, v=4)))
+    assert which(r, lt(tie=True, yes=2, v=4), snap()) == ""
+    assert which(r, lt(yes=1, v=4), snap()) == "T48g"                            # прежде счёта — отметка «ничьей нет»
+    gone = fire(r, lt(yes=1, v=4), snap())
+    assert which(gone.row, lt(yes=1, v=4), snap(now=at(5))) == "T46c"
+    nxt = fire(gone.row, lt(yes=1, v=4), snap(now=at(5)))
+    assert got(nxt).tie == TieMark(since=at(-900), told=True, over=NOW, yes=1, v=4) and not nxt.emits
+    assert nxt.row.state == "tie" and which(nxt.row, lt(yes=1, v=4), snap(now=at(10))) == ""
+    untold = row("leading", lead(tie=TieMark(since=at(-30), told=False)))
+    assert which(untold, lt(tie=True, yes=2, v=4), snap()) == ""
+    assert which(r, lt(tie=True, yes=1, v=2), snap(q2=True)) == ""                # счёт машины отъезда — не тот
+    assert which(r, lt(tie=True, yes=1, v=2), snap(out="handing")) == ""          # и в ходе передачи
+
+
+def test_state_follows_data() -> None:
+    fenced_tie = row("fenced", lead(fenced=F_TOLD, tie=TieMark(since=at(-100), told=False)))
+    said_fenced = fire(fenced_tie, lt(tie=True, fenced=True, yes=2, v=4), snap(jrn=FJRN))
+    assert said_fenced.row.state == "fenced" and got(said_fenced).tie == TieMark(at(-100), True, yes=2, v=4)
+    back = fire(said_fenced.row, lt("unfence", fenced=True, tie=True, yes=2, v=4), snap(jrn=FJRN))
+    assert (back.row.state, back.role) == ("tie", "holder")                      # ограждение снято — ничья сказана
+    lost = fire(row("tie", lead(tie=TieMark(NOW, True, yes=2, v=4))), lt("fence", yes=1, v=4), snap())
+    assert lost.row.state == "fenced"

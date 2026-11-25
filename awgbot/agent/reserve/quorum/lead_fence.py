@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Callable, Final
 
-from awgbot.agent.reserve.fsm.table import Due, Emit, Event, Next, Row
+from awgbot.agent.reserve.fsm.table import Emit, Event, Next, Row
 from awgbot.agent.reserve.fsm.views import Fenced
 from awgbot.agent.reserve.quorum.lead_moves import count, data, emit, fx, in_force, secs, step_is, tick, to, voters
 from awgbot.agent.reserve.quorum.model import Armed, GuestMembers, LeadData, LeadFacts
@@ -27,8 +27,8 @@ def unarmed(x: LeadFacts, d: LeadData) -> bool:
     return x.guest and x.jrn.holder == "self" and x.jrn.epoch >= 1 and (d.armed is None or d.armed.e != x.jrn.epoch)
 
 
-def _fence(row: Row, fenced: Fenced, why: str, due: Due | None, emits: tuple[Emit, ...] = ()) -> Next:
-    return Next(row=to(row, "fenced", replace(data(row), fenced=fenced), due=due), emits=emits,
+def _fence(row: Row, fenced: Fenced, why: str, emits: tuple[Emit, ...] = ()) -> Next:
+    return Next(row=to(row, "fenced", replace(data(row), fenced=fenced)), emits=emits,
                 role="fenced", role_why=why)
 
 
@@ -46,9 +46,7 @@ def g_start(row: Row, ev: Event, f: object) -> bool:
 
 
 def start(row: Row, ev: Event, f: object) -> Next:
-    # на старте не слышан никто: большинство ещё возможно — срок тишины старта
-    s = fx(f)
-    return _fence(row, Fenced(since=s.now, told=False, start=True, hold=False), "fence_start", s.wait_quiet)
+    return _fence(row, Fenced(since=fx(f).now, told=False, start=True, hold=False), "fence_start")
 
 
 def g_first_tick(row: Row, ev: Event, f: object) -> bool:
@@ -56,13 +54,6 @@ def g_first_tick(row: Row, ev: Event, f: object) -> bool:
     x, d, t = fx(f).base, data(row), tick(ev)
     return (t is not None and t.fresh and t.fenced and t.starting and t.v >= 2 and d.fenced is None
             and d.adopted is None and x.jrn.holder == "self")
-
-
-def first_tick(row: Row, ev: Event, f: object) -> Next:
-    s, t = fx(f), tick(ev)
-    assert t is not None
-    return _fence(row, Fenced(since=s.now, told=False, start=True, hold=False), "fence_start",
-                  s.wait_quiet if t.hopeful else s.wait_start)
 
 
 # ── лишение кворума и уведомление о несказанном ограждении ───────────────────
@@ -75,7 +66,7 @@ def g_lost(row: Row, ev: Event, f: object) -> bool:
 def lost(row: Row, ev: Event, f: object) -> Next:
     s = fx(f)
     said = emit(FENCED, server=s.me, since=s.now, **count(ev, data(row)))
-    return _fence(row, Fenced(since=s.now, told=True, start=False, hold=False), "fence_quorum", None, (said,))
+    return _fence(row, Fenced(since=s.now, told=True, start=False, hold=False), "fence_quorum", (said,))
 
 
 def g_long(row: Row, ev: Event, f: object) -> bool:
@@ -94,11 +85,6 @@ def g_long(row: Row, ev: Event, f: object) -> bool:
     return t.starting and secs(s.now, fenced.since) >= wait
 
 
-def g_due(row: Row, ev: Event, f: object) -> bool:
-    fenced = data(row).fenced
-    return fenced is not None and not fenced.told and not fenced.hold
-
-
 def tell(row: Row, ev: Event, f: object) -> Next:
     s, d = fx(f), data(row)
     assert d.fenced is not None
@@ -107,18 +93,14 @@ def tell(row: Row, ev: Event, f: object) -> Next:
 
 
 # ── возврат к лидерству ──────────────────────────────────────────────────────
-def g_hook(row: Row, ev: Event, f: object) -> bool:
-    """Гость, чей адрес приёма у основы: «да» голосов права записи не вернут — строка стоит раньше возврата."""
-    x, t = fx(f).base, tick(ev)
-    return t is not None and t.step == "unfence" and data(row).fenced is not None and x.guest and x.hook_foreign
-
-
 def g_back(told: bool) -> Guard:
+    """Большинство «да» возвращает право записи. Не возвращает: гостю, чей адрес приёма у основы (журнал огорожен
+    своей причиной), гостю в ожидании состава и при принятой эпохе (её возвращает слово второй стороны)."""
     def guard(row: Row, ev: Event, f: object) -> bool:
-        d, t = data(row), tick(ev)
+        x, d, t = fx(f).base, data(row), tick(ev)
         fenced = d.fenced
         return (t is not None and t.step == "unfence" and fenced is not None and not fenced.hold
-                and d.adopted is None and fenced.told == told)
+                and d.adopted is None and not (x.guest and x.hook_foreign) and fenced.told == told)
     return guard
 
 
@@ -196,7 +178,7 @@ def guest_start(row: Row, ev: Event, f: object) -> Next:
     s, old = fx(f), data(row).fenced
     fenced = Fenced(since=old.since if old is not None else s.now, told=old.told if old is not None else False,
                     start=True, hold=True)
-    return _fence(row, fenced, "fence_start", None)
+    return _fence(row, fenced, "fence_start")
 
 
 def g_members(row: Row, ev: Event, f: object) -> bool:
@@ -208,7 +190,7 @@ def g_members(row: Row, ev: Event, f: object) -> bool:
 def members_in(row: Row, ev: Event, f: object) -> Next:
     d = data(row)
     assert d.fenced is not None
-    return Next(row=to(row, "fenced", replace(d, fenced=replace(d.fenced, hold=False)), due=fx(f).wait_quiet))
+    return Next(row=to(row, "fenced", replace(d, fenced=replace(d.fenced, hold=False))))
 
 
 # ── пары нет ─────────────────────────────────────────────────────────────────
@@ -238,7 +220,7 @@ def unpair(row: Row, ev: Event, f: object) -> Next:
     return Next(row=new)
 
 
-__all__ = ["armed", "back", "disarmed", "first_tick", "g_armed", "g_back", "g_disarmed", "g_due", "g_first_tick",
-           "g_guest_start", "g_hook", "g_long", "g_lost", "g_members", "g_off", "g_orphan", "g_orphan_tick",
+__all__ = ["armed", "back", "disarmed", "g_armed", "g_back", "g_disarmed", "g_first_tick",
+           "g_guest_start", "g_long", "g_lost", "g_members", "g_off", "g_orphan", "g_orphan_tick",
            "g_stale", "g_start", "guest_start", "lost", "members_in", "off", "orphan", "stale", "start", "tell",
            "unarmed", "unpair"]

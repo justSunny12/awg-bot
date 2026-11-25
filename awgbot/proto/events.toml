@@ -2492,8 +2492,8 @@ clears = true
 once = "reserve.quorum_log"
 [evt_reserveQuorum_unfenced.fields]
 server = "server"
-yes = "int"
-voters = "int"
+yes = "int?"                             # счёта нет — право записи вернуло слово второго сервера
+voters = "int?"
 
 [evt_reserveJournal_follow_ok]
 owner = "agent.reserve"

@@ -16,12 +16,13 @@ from tests5.reserve.qlead._rows import F_TOLD, FORM, NOW, facts, lead, qt, row, 
 
 # строки целевой таблицы, ставшие правилами под своим номером
 ENTERED = {"T01", "T02", "T03", "T04a", "T04b", "T05c", "T06", "T07", "T08", "T13", "T17", "T20", "T23", "T25", "T26",
-           "T27", "T28", "T29a", "T29b", "T31a", "T31b", "T32", "T33", "T34", "T35", "T36", "T37a", "T37b", "T37c",
+           "T27", "T28", "T29a", "T29b", "T31a", "T31b", "T32", "T34", "T35", "T36", "T37a", "T37b", "T37c",
            "T40", "T41", "T42", "T44", "T45", "T46", "T48", "T49", "T51a", "T51b", "T53"}
 MERGED = {"T50a": "T50", "T50b": "T50", "T50c": "T50"}
 LEFT = {"T05a", "T05b", "T10a", "T10b", "T11a", "T11b", "T12", "T13b", "T14a", "T14b", "T15", "T16", "T18", "T19",
-        "T21", "T22", "T24", "T27b", "T30", "T33b", "T38", "T39", "T43", "T47", "T52", "T54", "T90"}
-EXTRA = {"T05r", "T07r", "T08r", "T23w", "T27d", "T37cw", "T44j", "T46s", "T46r", "T46x", "T48g", "N01", "N02"}
+        "T21", "T22", "T24", "T27b", "T30", "T33", "T33b", "T38", "T39", "T43", "T47", "T52", "T54", "T90"}
+EXTRA = {"T05r", "T07r", "T08r", "T23w", "T37cw", "T44j", "T46s", "T46r", "T46x", "T46c", "T48g", "N01", "N02",
+         "N03"}
 TARGET_ROWS = 70
 
 
@@ -46,7 +47,7 @@ def test_shape() -> None:
 
 def test_engine_accepts_the_machine(tmp_path: Path) -> None:
     rig = make(tmp_path)
-    rig.engine.register(spec(Reader(), rig.clock.clock, due=rig.engine.due, me="alpha"), view=view)
+    rig.engine.register(spec(Reader(), rig.clock.clock), view=view)
     assert rig.engine.send(KEY, qt("refresh")) == KEY + ".T01"
     assert rig.engine.send(KEY, Event("word:quorum_pair", QMemOk("a", 1))) == KEY + ".T04a"
     stored = rig.row(KEY)
@@ -55,16 +56,11 @@ def test_engine_accepts_the_machine(tmp_path: Path) -> None:
     assert view(stored) == LeadView(state="leading", fenced=None, adopted=0, armed=False, tie_since=None, granted=0)
 
 
-def test_snapshot_carries_now_name_and_waits(tmp_path: Path) -> None:
+def test_snapshot_carries_now_and_name(tmp_path: Path) -> None:
     rig = make(tmp_path)
     with rig.kernel.tx(immediate=True) as cur:
-        s = spec(Reader(), rig.clock.clock, due=rig.engine.due, me="alpha").facts(cur)
-        bare = spec(Reader(), rig.clock.clock).facts(cur)
+        s = spec(Reader(), rig.clock.clock).facts(cur)
     assert isinstance(s, Snap) and s.now == rig.clock.moment() and s.me == "alpha" and s.base == facts()
-    assert s.wait_start is not None and s.wait_quiet is not None and s.wait_back is not None
-    assert s.wait_back.mono < s.wait_start.mono < s.wait_quiet.mono
-    assert s.wait_quiet.mono - s.wait_back.mono == 300 - 15
-    assert isinstance(bare, Snap) and (bare.wait_start, bare.wait_quiet, bare.wait_back, bare.me) == (None,) * 3 + ("",)
 
 
 def test_initial_row_and_view() -> None:

@@ -10,10 +10,10 @@ import pytest
 from awgbot.agent.quorum.model import LeaderStep
 from awgbot.agent.reserve.fsm.table import Event, PairSay, Row
 from awgbot.agent.reserve.fsm.views import Fenced
-from awgbot.agent.reserve.quorum.model import EPOCH_SPAN, Adopted, LeadData, ProbeEpoch, QuoStep
+from awgbot.agent.reserve.quorum.model import EPOCH_SPAN, Adopted, LeadData, ProbeEpoch, QuoStep, TieMark
 from awgbot.agent.wire.pair.st import St
 from awgbot.agent.wire.quorum.words import QState
-from tests5.reserve.qlead._rows import (F_START, F_TOLD, FJRN, FOLLOW, NOW, W_BACK, W_START, at, fire, got, lead,
+from tests5.reserve.qlead._rows import (F_START, F_TOLD, FJRN, FOLLOW, NOW, W_START, at, fire, got, lead,
                                         lt, off, pick, qt, row, said, snap, which)
 
 WP = "word:quorum_pair"
@@ -36,7 +36,7 @@ def test_t37a_probe_with_newer_epoch_is_adopted() -> None:
     assert which(r, probe(7), snap(jrn=FJRN)) == "T37a"
     nxt = fire(r, probe(7), snap(jrn=FJRN))
     d = got(nxt)
-    assert d.adopted == Adopted(e=7, at=NOW, who="a1")
+    assert d.adopted == Adopted(e=7, at=NOW, who="a1", kept=F_TOLD)
     assert (d.granted, d.qstate_at, d.fenced) == (0, None, None)
     assert (nxt.row.state, nxt.role, nxt.role_why, nxt.row.due) == ("leading", "following", "adopt", None)
     assert not nxt.emits and not nxt.effects
@@ -94,16 +94,34 @@ def test_t31a_grant_under_leader_rule_returns_fenced() -> None:
     d = got(nxt)
     assert (d.adopted, d.granted, d.adopt_told, d.qstate_at) == (None, 8, 0, None)
     assert d.fenced == Fenced(since=NOW, told=False, start=False, hold=False)
-    assert (nxt.row.state, nxt.role, nxt.role_why, nxt.row.due) == ("fenced", "fenced", "back", W_BACK)
+    assert (nxt.row.state, nxt.role, nxt.role_why, nxt.row.due) == ("fenced", "fenced", "back", None)
     assert not nxt.emits
 
 
-def test_t31a_standing_fence_keeps_its_episode() -> None:
-    told = replace(F_START, told=True)
-    r = row("fenced", replace(FOLLOWING, fenced=told), due=W_START)
+def test_t31a_told_episode_closed_by_adoption_goes_on() -> None:
+    r = row("leading", replace(FOLLOWING, adopted=replace(ADOPTED, kept=F_TOLD)), due=W_START)
     nxt = fire(r, word(8, "peer"), snap(jrn=FOLLOW))
-    assert got(nxt).fenced == Fenced(since=told.since, told=True, start=False, hold=False)
+    assert got(nxt).fenced == Fenced(since=F_TOLD.since, told=True, start=False, hold=False)
     assert (nxt.row.state, nxt.role, nxt.role_why, nxt.row.due) == ("fenced", "fenced", "back", None)
+
+
+def test_t37_keeps_only_told_episode_and_through_readoption() -> None:
+    untold = fire(row("fenced", lead(fenced=F_START)), probe(7), snap(jrn=FJRN))
+    assert got(untold).adopted == Adopted(e=7, at=NOW, who="a1")
+    kept = replace(FOLLOWING, adopted=replace(ADOPTED, kept=F_TOLD))
+    again = fire(row("leading", kept), probe(9), snap(jrn=FOLLOW))
+    assert got(again).adopted == Adopted(e=9, at=NOW, who="a1", kept=F_TOLD)
+    plain = fire(row("leading", FOLLOWING), probe(9), snap(jrn=FOLLOW))
+    assert got(plain).adopted == Adopted(e=9, at=NOW, who="a1")
+
+
+def test_t37b_word_of_holder_is_adopted_from_fenced_too() -> None:
+    assert which(row("fenced", lead(fenced=F_TOLD)), word(7, "self"), snap(jrn=FJRN)) == "T37b"
+
+
+def test_t40_not_marked_when_peer_says_idle() -> None:
+    f = snap(out="away", q2=True, jrn=FOLLOW, peer_st=PEER, peer_idle=True)
+    assert which(row("leading", FOLLOWING), qt("adopted"), f) == "T41"
 
 
 @pytest.mark.parametrize("kw", [{"leader": False}, {"q2": True}, {"off": (off("keys"),)}])
@@ -118,12 +136,12 @@ def test_t31b_grant_without_leader_rule_returns_write_right(kw: dict[str, Any]) 
 
 def test_t31b_one_voter_and_told_fence_closed_with_event() -> None:
     two = replace(FOLLOWING.active, members=("a", "b")) if FOLLOWING.active is not None else None
-    r = row("fenced", replace(FOLLOWING, active=two, fenced=F_TOLD))
+    r = row("leading", replace(FOLLOWING, active=two, adopted=replace(ADOPTED, kept=F_TOLD)))
     assert which(r, word(8, "peer"), snap(jrn=FOLLOW)) == "T31b"
     nxt = fire(r, word(8, "peer"), snap(jrn=FOLLOW))
     assert (nxt.row.state, nxt.role, nxt.role_why) == ("leading", "holder", "back") and got(nxt).fenced is None
     assert said(nxt) == [("evt_reserveQuorum_unfenced", "")]
-    assert nxt.emits[0].fields == {"server": "alpha", "voters": 1}
+    assert nxt.emits[0].fields == {"server": "alpha"}
 
 
 def test_t31_word_of_holder_goes_to_adoption_not_return() -> None:
@@ -237,3 +255,11 @@ def test_t44j_journal_passed_to_me_clears_mark() -> None:
     nxt = fire(r, Event("jrn:passed"), snap())
     assert got(nxt).adopted is None and nxt.role == ""
     assert which(r, Event("jrn:passed"), snap(jrn=FOLLOW)) == ""
+
+
+def test_t31_return_by_word_from_tie_state() -> None:
+    d = replace(FOLLOWING, tie=TieMark(since=at(-900), told=True, yes=2, v=4))
+    assert which(row("tie", d), word(8, "peer"), snap(jrn=FOLLOW)) == "T31a"
+    assert fire(row("tie", d), word(8, "peer"), snap(jrn=FOLLOW)).row.state == "fenced"
+    free = fire(row("tie", d), word(8, "peer"), snap(jrn=FOLLOW, leader=False))
+    assert (free.row.state, free.role, free.role_why) == ("tie", "holder", "back")

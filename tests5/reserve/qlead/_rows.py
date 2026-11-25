@@ -35,7 +35,6 @@ JRN = JrnView(role="holder", epoch=5, holder="self", fence=(), applied=10, acked
 FJRN = replace(JRN, role="fenced", fence=("quorum",))
 FOLLOW = replace(JRN, role="following", epoch=7, holder="peer")
 W_START = Due(at=at(27), mono=27.0, boot="b1")
-W_QUIET = Due(at=at(300), mono=300.0, boot="b1")
 W_BACK = Due(at=at(15), mono=15.0, boot="b1")
 F_START = Fenced(since=at(-30), told=False, start=True, hold=False)
 F_TOLD = Fenced(since=at(-100), told=True, start=False, hold=False)
@@ -53,12 +52,12 @@ def facts(**kw: Any) -> LeadFacts:
     base = LeadFacts(paired=True, side="a", members=Members(FORM), acked=True, off=(), timing=Timing(), leader=True,
                      q2=False, out="home", busy=False, fleet=False, jrn=JRN, guest=False, waiting=False,
                      hook_foreign=False, tail_moved=False, peer_st=None, peer_alive=True, peer_idle=False,
-                     code_box=True, keys_confirmed=True, qkeys_fit=True)
+                     code_box=True, keys_confirmed=True, qkeys_fit=True, me="alpha")
     return replace(base, **kw)
 
 
 def snap(now: Moment = NOW, **kw: Any) -> Snap:
-    return Snap(base=facts(**kw), now=now, me="alpha", wait_start=W_START, wait_quiet=W_QUIET, wait_back=W_BACK)
+    return Snap(base=facts(**kw), now=now)
 
 
 def lead(**kw: Any) -> LeadData:

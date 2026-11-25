@@ -11,7 +11,7 @@ from typing import Final
 
 from awgbot.agent.reserve.fsm.table import Event, Next, PairSay, Row
 from awgbot.agent.reserve.fsm.views import Fenced
-from awgbot.agent.reserve.quorum.lead_moves import data, emit, fx, in_force, older, step_is, tick, to, voters
+from awgbot.agent.reserve.quorum.lead_moves import data, emit, fx, in_force, older, step_is, tick, to
 from awgbot.agent.reserve.quorum.model import EPOCH_SPAN, QSTATE_RESEND_S, Adopted, LeadFacts, ProbeEpoch
 from awgbot.agent.wire.quorum.nodes import other_side
 from awgbot.agent.wire.quorum.words import QState
@@ -40,14 +40,16 @@ def g_self_word(row: Row, ev: Event, f: object) -> bool:
 
 def adopt(row: Row, ev: Event, f: object) -> Next:
     """Эпоху держит вторая сторона: отметка принятия — тем же переходом, что роль журнала (писатель читает эпоху из
-    неё); ограждение кворума закрыто — держатель не я."""
-    b, s = ev.body, fx(f)
+    неё); ограждение кворума закрыто — держатель не я. Сказанный эпизод ограждения отметка несёт до возврата эпохи
+    (и через повторное принятие): его продолжит либо закроет событием возврат."""
+    b, s, d = ev.body, fx(f), data(row)
     if isinstance(b, ProbeEpoch):
         e, who = b.e, b.who
     else:
         assert isinstance(b, QState)
         e, who = b.e, other_side(b.l)
-    new = replace(data(row), adopted=Adopted(e=e, at=s.now, who=who), granted=0, qstate_at=None, fenced=None)
+    kept = d.fenced if d.fenced is not None and d.fenced.told else d.adopted.kept if d.adopted is not None else None
+    new = replace(d, adopted=Adopted(e=e, at=s.now, who=who, kept=kept), granted=0, qstate_at=None, fenced=None)
     return Next(row=to(row, "leading" if row.state == "fenced" else row.state, new), role="following",
                 role_why="adopt")
 
@@ -70,25 +72,23 @@ def g_back_free(row: Row, ev: Event, f: object) -> bool:
 
 def back_fenced(row: Row, ev: Event, f: object) -> Next:
     """Эпоха — названная второй стороной; правило лидера в силе — с ограждением кворума: право записи вернёт
-    большинство «да». Стоявшее ограждение продолжает свой эпизод, иначе эпизод новый и не сказанный."""
+    большинство «да». Сказанный эпизод, закрытый принятием, продолжается; иначе эпизод новый и не сказанный."""
     b, s, d = ev.body, fx(f), data(row)
-    assert isinstance(b, QState)
-    old = d.fenced
-    fenced = Fenced(since=old.since if old is not None else s.now, told=old.told if old is not None else False,
-                    start=False, hold=False)
+    assert isinstance(b, QState) and d.adopted is not None
+    old = d.adopted.kept
+    fenced = Fenced(since=old.since if old is not None else s.now, told=old is not None, start=False, hold=False)
     new = replace(d, adopted=None, granted=b.e, adopt_told=0, qstate_at=None, fenced=fenced)
-    return Next(row=to(row, "fenced", new, due=s.wait_back), role="fenced", role_why="back")
+    return Next(row=to(row, "fenced", new), role="fenced", role_why="back")
 
 
 def back_free(row: Row, ev: Event, f: object) -> Next:
+    """Правило лидера не в силе — право записи сразу. Сказанный эпизод, закрытый принятием, закрывает событие без
+    счёта: голосов правило не считает."""
     b, s, d = ev.body, fx(f), data(row)
-    assert isinstance(b, QState)
-    old = d.fenced
-    said = old is not None and old.told
+    assert isinstance(b, QState) and d.adopted is not None
     new = replace(d, adopted=None, granted=b.e, adopt_told=0, qstate_at=None, fenced=None)
-    emits = (emit(UNFENCED, server=s.me, voters=voters(d)),) if said else ()
-    return Next(row=to(row, "leading" if row.state == "fenced" else row.state, new), emits=emits, role="holder",
-                role_why="back")
+    emits = (emit(UNFENCED, server=s.me),) if d.adopted.kept is not None else ()
+    return Next(row=to(row, row.state, new), emits=emits, role="holder", role_why="back")
 
 
 # ── следование ───────────────────────────────────────────────────────────────

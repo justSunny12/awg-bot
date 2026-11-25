@@ -17,6 +17,8 @@
   правом записи — запись `T17`;
 - `T24` — ограждение держится, пока кворум выключен только у меня и ненадолго: охрана `T23` не проходит;
 - `T30` — старт, которого журнал не принял: охраны `T25`, `T26` требуют держателя-себя, отметки нет;
+- `T33` — гость, чей адрес приёма у основы: охрана возврата `T29a`, `T29b` не проходит (строка-пустышка срабатывала
+  бы каждым тактом и заслоняла следующие строки такта);
 - `T38` — писатель роли отказал: переход откатывается целиком, отметки принятия нет;
 - `T39` — эпоха вне разумного либо идёт передача кнопкой: охрана принятия не проходит (строка журнала — у сборки);
 - `T43` — уход из дома по аварийному возврату — то же событие соседа `out:leaving`, что `T44`;
@@ -27,7 +29,7 @@
   эпоху по решению; «право записи без голосов» — память машины;
 - `T17` — только закрытие эпизода в данных; `T20` — только отметка `armed`;
 - `T23` — и шагом `wanted` такта кворума (`T23w`): машины лидера может не быть, и её такта тогда нет;
-- `T27` — уведомление и по сроку строки (`T27d`, событие движка `due`);
+- `T27` — уведомление тактом машины лидера; срока строки нет (`due` тела не несёт, а событию нужен счёт «да»);
 - `T31a`, `T31b`, `T37a`…`T37c` — из любого состояния со стоящей парой: ограждение старта при следовании не мешает
   ни принятию, ни возврату эпохи; `T32` — из любого состояния;
 - `T35` — причина журнала `start`, ожидание состава — отметка `hold` в данных;
@@ -38,9 +40,10 @@
 
 Сверх целевой таблицы: `T05r` (исход нового поколения ключей — событие о смене кода), `T07r` (многочлен снят —
 отметка «ключи подтверждены» прочь), `T08r` (многочлен встал при неподтверждённых ключах — событие о включении),
-`T23w`, `T27d`, `T37cw` (уступка гостя словом `qstate`), `T44j` (журнал передан мне мимо слова второй стороны —
-отметка принятия прочь), `T46s`, `T46r`, `T46x`, `T48g` (отметка ничьей: начало эпизода, ничья вернулась, несказанная
-кончилась, с какого момента её нет), `N01`, `N02` (свой зонд пробы не уходит / снова уходит).
+`T23w`, `T37cw` (уступка гостя словом `qstate`), `T44j` (журнал передан мне мимо слова второй стороны — отметка
+принятия прочь), `T46s`, `T46r`, `T46x`, `T48g`, `T46c` (отметка ничьей: начало эпизода, ничья вернулась, несказанная
+кончилась, с какого момента её нет, счёт последнего такта дома), `N01`, `N03`, `N02` (свой зонд пробы не уходит,
+слеп дольше предела, снова уходит).
 """
 from __future__ import annotations
 
@@ -48,7 +51,7 @@ import sqlite3
 from typing import Callable, Final, Literal, Protocol, Sequence, get_args
 
 from awgbot.agent.kernel.clock import Clock
-from awgbot.agent.reserve.fsm.table import Due, Event, MachineSpec, Next, Row, Transition
+from awgbot.agent.reserve.fsm.table import Event, MachineSpec, Next, Row, Transition
 from awgbot.agent.reserve.fsm.views import LeadEvent, LeadState, LeadView
 from awgbot.agent.reserve.quorum import lead_epoch as ep
 from awgbot.agent.reserve.quorum import lead_fence as fe
@@ -97,6 +100,7 @@ TABLE: Final[Sequence[Transition[object]]] = (
     _t("T08r", (), "effect:qkeys", m.g_synced, m.enabled, "new"),
     # слепота своего зонда
     _t("N01", (), "tick:quorum_probe", m.g_blind, m.blind, "new"),
+    _t("N03", (), "tick:quorum_probe", m.g_blind_long, m.blind_long, "new"),
     _t("N02", (), "tick:quorum_probe", m.g_sees, m.sees, "new"),
     # пары нет
     _t("T50", (), "unpair", m.yes, fe.unpair, "chg"),
@@ -123,8 +127,7 @@ TABLE: Final[Sequence[Transition[object]]] = (
     # такт машины лидера: порядок строк — порядок выбора
     _t("T49", (), TL, ti.g_moved, ti.moved),
     _t("T32", (), TL, ep.g_wait, ep.wait, "chg"),
-    _t("T33", ("fenced",), TL, fe.g_hook, m.same),
-    _t("T26", OPEN, TL, fe.g_first_tick, fe.first_tick, "chg"),
+    _t("T26", OPEN, TL, fe.g_first_tick, fe.start, "chg"),
     _t("T28", OPEN, TL, fe.g_lost, fe.lost, "chg"),
     _t("T29a", ("fenced",), TL, fe.g_back(True), fe.back, "chg"),
     _t("T29b", ("fenced",), TL, fe.g_back(False), fe.back, "chg"),
@@ -139,9 +142,9 @@ TABLE: Final[Sequence[Transition[object]]] = (
     _t("T46x", LIVE, TL, ti.g_unsaid, ti.unsaid, "new"),
     _t("T48g", LIVE, TL, ti.g_gone, ti.gone, "new"),
     _t("T48", LIVE, TL, ti.g_over, ti.over),
+    _t("T46c", LIVE, TL, ti.g_count, ti.counted, "new"),
     # ограждение вне такта машины
     _t("T23w", ("fenced",), TQ, fe.g_off, fe.off, "new"),
-    _t("T27d", ("fenced",), "due", fe.g_due, fe.tell, "new"),
 )
 
 
@@ -153,21 +156,11 @@ def view(row: Row) -> LeadView:
                     granted=d.granted)
 
 
-def spec(reader: LeadReader, clock: Clock, *, due: Callable[[int], Due] | None = None,
-         me: str = "") -> MachineSpec[object]:
-    """Автомат `quorum_lead` целиком. Факты — `reader.facts` в транзакции перехода; к ним — момент перехода, имя
-    своего сервера (`me`) и сроки ожидания несказанного ограждения (`due` — срок через столько секунд, `Engine.due`;
-    не дан — срок строки не ставится, уведомление приходит тактом машины)."""
-
-    def after(seconds: int) -> Due | None:
-        return due(seconds) if due is not None else None
+def spec(reader: LeadReader, clock: Clock) -> MachineSpec[object]:
+    """Автомат `quorum_lead` целиком. Факты — `reader.facts` в транзакции перехода; к ним — момент перехода."""
 
     def facts(cur: sqlite3.Cursor) -> object:
-        base = reader.facts(cur)
-        t = base.timing
-        wait = max(t.down_s, t.yes_window_s)
-        return m.Snap(base=base, now=clock.moment(), me=me, wait_start=after(wait),
-                      wait_quiet=after(max(wait, t.start_quiet_s)), wait_back=after(t.down_s))
+        return m.Snap(base=reader.facts(cur), now=clock.moment())
 
     def initial() -> Row:
         return Row(machine=KEY, state="off", step="", episode="", epoch=0, rev=0, entered=clock.moment(), due=None,
