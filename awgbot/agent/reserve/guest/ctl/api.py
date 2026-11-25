@@ -80,7 +80,10 @@ class GuestSide(Protocol):
 
     def blocks(self, addrs: Sequence[Addr4]) -> None: ...
 
-    def quorum(self, l: str, members: Sequence[str], timing: TimingDigits, port: int) -> None: ...
+    def quorum(self, l: str, members: Sequence[str], timing: TimingDigits, port: int, active: bool) -> None:
+        """Состав линии основы, цифры её лидера, порт ответчика; `active` — кворум этой линии включён. Выключен —
+        гость машины лидера не держит, на пробы не отвечает и ограждения кворума не несёт. Признак обязателен:
+        слово без него не по форме."""
 
     def takeover(self, rearm: bool = False) -> None: ...
 

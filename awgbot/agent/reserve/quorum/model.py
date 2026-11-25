@@ -151,12 +151,13 @@ class ProbeEpoch:
 
 @dataclass(frozen=True)
 class GuestMembers:
-    """Тело `word:quorum_guest`: линия основы, состав и цифры её лидера, порт ответчика (слово хозяина `quorum`);
-    `l` пусто — состава нет: ответчик гостя снят."""
+    """Тело `word:quorum_guest`: линия основы, состав и цифры её лидера, порт ответчика, включён ли кворум линии
+    (слово хозяина `quorum`); `l` пусто — состава нет: ответчик гостя снят, `active` тогда не читается."""
     l: Side | None
     members: Annotated[tuple[Node, ...], Max(64)]
     timing: TimingDigits | None
     port: Annotated[int, Min(0), Max(65535)]
+    active: bool = True
 
 
 PairQuo = QMemOk | QState                # тело `word:quorum_pair`

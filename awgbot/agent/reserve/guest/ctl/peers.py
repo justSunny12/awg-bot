@@ -75,8 +75,9 @@ class ToGuest:
     def blocks(self, addrs: Sequence[Addr4]) -> None:
         self._w.say("blocks", {"addrs": tuple(addrs)})
 
-    def quorum(self, l: str, members: Sequence[str], timing: TimingDigits, port: int) -> None:  # noqa: E741
-        self._w.say("quorum", {"l": l, "members": tuple(members), "timing": timing, "port": port})
+    def quorum(self, l: str, members: Sequence[str], timing: TimingDigits, port: int,  # noqa: E741
+               active: bool) -> None:
+        self._w.say("quorum", {"l": l, "members": tuple(members), "timing": timing, "port": port, "active": active})
 
     def takeover(self, rearm: bool = False) -> None:
         self._w.say("takeover", {"rearm": rearm})

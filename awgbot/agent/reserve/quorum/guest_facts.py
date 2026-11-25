@@ -5,6 +5,9 @@
 состав отдаётся подменой `LeadData.active` в снимке; `Core.paired` здесь значит «состав есть» — по нему сверка решает,
 нужна ли машина. У фактов переходов `paired` ложно: правила сервера о паре гостю закрыты.
 
+Кворум линии, выключенный словом хозяина, — непустое `off` снимка: по нему сверка снимает машину лидера, а правило
+снятия ограждения срабатывает.
+
 Пары, сессии, переездов и ключей у гостя нет: эти части снимка — постоянные. Журнал — проекцией `JrnView`, «адрес
 приёма не здесь» и «хвост из открытия не перенесён» — проекцией `GuestInView`.
 """
@@ -15,7 +18,7 @@ import threading
 from dataclasses import dataclass, replace
 from typing import Final
 
-from awgbot.agent.quorum.model import Members, Timing
+from awgbot.agent.quorum.model import Members, Off, Timing
 from awgbot.agent.reserve.fsm.engine import Engine
 from awgbot.agent.reserve.fsm.views import GuestInView, JrnView, OutView, SessionView
 from awgbot.agent.reserve.quorum.lead_facts import Core
@@ -30,14 +33,19 @@ HOME: Final = OutView(state="home", step="", episode="", epoch=0, since=None, du
 NO_SESSION: Final = SessionView(up=False, since=None, down_since=None, peer_st=None, peer_st_at=None,
                                 peer_version="", line_peer="")
 GENERATION: Final = 1                    # поколения слово хозяина не несёт; машины его не сверяют
+# Причины выключения хозяин не называет. Коду нужно одно — не быть из «ненадолго у меня» (`lead_fence.BRIEF_OFF`:
+# `keys`, `not_acked`): такой код правило снятия ограждения удержало бы. Наружу код не идёт — `st_part().why` пусто.
+LINE_OFF: Final[tuple[Off, ...]] = (Off("no_gateways"),)
 
 
 @dataclass(frozen=True)
 class GuestSet:
-    """Состав от хозяина: линия основы, её узлы, цифры лидера (порт ответчика — `timing.port`)."""
+    """Состав от хозяина: линия основы, её узлы, цифры лидера (порт ответчика — `timing.port`); `active` — кворум
+    линии включён (слово хозяина)."""
     l: Side
     members: tuple[Node, ...]
     timing: Timing
+    active: bool = True
 
 
 class GuestReader:
@@ -68,9 +76,9 @@ class GuestReader:
             return Core(d=d, paired=False, side=None, members=None, off=(), timing=Timing(), q2=False, leader=True,
                         out=HOME, busy=False, jrn=jrn, ses=NO_SESSION, keys_confirmed=False, qk=None)
         form = MembersForm(got.l, GENERATION, got.members)
-        return Core(d=replace(d, mine=None, active=form), paired=True, side=got.l, members=Members(form), off=(),
-                    timing=got.timing, q2=False, leader=True, out=HOME, busy=False, jrn=jrn, ses=NO_SESSION,
-                    keys_confirmed=False, qk=None)
+        return Core(d=replace(d, mine=None, active=form), paired=True, side=got.l, members=Members(form),
+                    off=() if got.active else LINE_OFF, timing=got.timing, q2=False, leader=True, out=HOME,
+                    busy=False, jrn=jrn, ses=NO_SESSION, keys_confirmed=False, qk=None)
 
     def facts(self, cur: sqlite3.Cursor | None = None) -> LeadFacts:
         return self.facts_of(self.core(cur), cur)
@@ -81,7 +89,7 @@ class GuestReader:
         g = self._engine.view(GuestInView, cur=cur)
         side = c.side
         return LeadFacts(
-            paired=False, side=side, members=c.members, acked=side is not None, off=(), timing=c.timing,
+            paired=False, side=side, members=c.members, acked=side is not None, off=c.off, timing=c.timing,
             leader=True, q2=False, out="home", busy=False, fleet=False, jrn=c.jrn, guest=True,
             waiting=side is None, hook_foreign=g.hook_foreign, tail_moved=not g.open_tail, peer_st=None,
             peer_alive=False, peer_idle=False, code_box=False, keys_confirmed=False, qkeys_fit=True,
@@ -101,4 +109,4 @@ def _named(port: ServerName | None, letter: str) -> str:
     return str(said) if said else letter
 
 
-__all__ = ["GENERATION", "GuestReader", "GuestSet", "HOME", "NO_SESSION"]
+__all__ = ["GENERATION", "GuestReader", "GuestSet", "HOME", "LINE_OFF", "NO_SESSION"]

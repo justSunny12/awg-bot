@@ -290,13 +290,19 @@ class GuestQuorum(Protocol):
     затем автомату `quorum_lead` (тело `ProbeEpoch{e, who, guest: True}`: принятие — только при перенесённом хвосте,
     `GuestInView.open_tail` ложно)."""
 
-    def members_in(self, l: Side | None, members: Sequence[Node], timing: TimingDigits | None, port: int) -> None:
-        """Слово хозяина `quorum{l, members, timing, port}`: событие `word:quorum_guest`; без линии либо с пустым
-        составом — состава нет, ответчик снят."""
+    def members_in(self, l: Side | None, members: Sequence[Node], timing: TimingDigits | None, port: int,
+                   active: bool) -> None:
+        """Слово хозяина `quorum{l, members, timing, port, active}`: событие `word:quorum_guest`; без линии либо с
+        пустым составом — состава нет, ответчик снят (при любом `active`). Состав есть, `active` ложно — кворум линии
+        выключен: машины лидера и ответчика нет, ограждение кворума снимается (шаг `wanted` события `tick:quorum`),
+        ожидание состава кончено; `active` снова истинно — машина новая, ограждение старта до первого большинства
+        „да“ (у гостя без отметки `armed` этой эпохи — без ограждения)."""
 
     def tick(self) -> None:
         """Такт `reserve.guest_quorum` (`TICK_S`): машина лидера — `tick:quorum_leader` (запасной путь её сроков);
-        счёт — хозяину словом `qcount{y, v, t}` (`t` — порог действующего состава), только когда счёт сменился."""
+        счёт — хозяину словом `qcount{y, v, t}` (`t` — порог действующего состава), только когда счёт сменился.
+        Кворум линии выключен словом хозяина — машины и счёта нет: `qcount` не шлётся; пока стоит ограждение кворума
+        без ожидания состава — шаг `wanted` события `tick:quorum`."""
 
     def run(self, stop: threading.Event) -> None:
         """Долгая задача `reserve.guest_quorum_sockets` (`kernel.sched.Task.run`): ответчик на пробы голосующих о
@@ -305,7 +311,8 @@ class GuestQuorum(Protocol):
         сокет закрыт. Такт и задачу объявляет общая сборка гостя."""
 
     def phase(self) -> Literal["", "waiting", "voting"]:
-        """Гость ждёт состав голосующих (`waiting`), голосование идёт (`voting`); не гость — пусто."""
+        """Гость ждёт состав голосующих (`waiting`); состав есть (`voting` — и при выключенном кворуме линии: состава
+        гость не ждёт); не гость — пусто."""
 
 
 __all__ = ["Dgram", "GuestQuorum", "QuoRefused", "Quorum", "QuorumHost"]

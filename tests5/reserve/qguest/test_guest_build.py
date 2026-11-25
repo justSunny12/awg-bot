@@ -64,7 +64,7 @@ def test_the_entries_of_the_whole_are_the_entries_of_the_side(tmp_path):
     """Цена ошибки: слово хозяина и такт общей сборки гостя до стороны лидера не доходят."""
     rig = build(tmp_path)
     assert rig.quo.phase() == "waiting"
-    rig.quo.members_in("a", MEMBERS, None, PORT)
+    rig.quo.members_in("a", MEMBERS, None, PORT, True)
     assert rig.quo.phase() == "voting"
     rig.quo.tick()
     assert rig.counts == [(0, 3, 2)] and rig.quo.side.count() == (0, 3, 2)

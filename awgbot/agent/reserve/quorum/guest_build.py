@@ -52,8 +52,9 @@ class GuestQuo:
         self.side: Final = side
         self.task: Final = task
 
-    def members_in(self, l: Side | None, members: Sequence[Node], timing: TimingDigits | None, port: int) -> None:
-        self.side.members_in(l, members, timing, port)
+    def members_in(self, l: Side | None, members: Sequence[Node], timing: TimingDigits | None, port: int,
+                   active: bool) -> None:
+        self.side.members_in(l, members, timing, port, active)
 
     def tick(self) -> None:
         self.side.tick()

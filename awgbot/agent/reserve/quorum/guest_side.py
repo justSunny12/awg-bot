@@ -1,8 +1,10 @@
 """guest_side.py — сторона лидера кворума у гостевого экземпляра: входы автомата `quorum_lead` в базе гостя и чтения.
 
 Входы: слово хозяина о составе (`members_in`), такт (`tick`), побудка по сроку машины лидера (`wait_s`, `due`), проба
-голосующего на ответчике (`probe_in`). Шагов такта `tick:quorum` гость не шлёт: состава в строке у него нет, и правило
-снятия ограждения по нулевому составу сняло бы его. Состав — память процесса (`guest_facts.GuestReader`).
+голосующего на ответчике (`probe_in`). Из шагов такта `tick:quorum` гость шлёт один — `wanted`, и только когда хозяин
+сказал «кворум линии выключен», а ограждение кворума стоит без ожидания состава: машины при выключенном кворуме нет,
+её такта нет, и снять ограждение иначе некому. Прочих шагов нет: состава в строке у гостя нет. Состав — память
+процесса (`guest_facts.GuestReader`).
 
 Гость, держащий эпоху по решению о переезде, до первого большинства «да» под ней — «без вооружения»: после каждой
 сверки машине сказано, вооружена ли она — по тому же снимку, по которому она сверена. Проба с эпохой больше эпохи
@@ -34,9 +36,9 @@ from awgbot.agent.reserve.quorum import lead_fence
 from awgbot.agent.reserve.quorum.guest_facts import GENERATION, GuestReader, GuestSet
 from awgbot.agent.reserve.quorum.lead_facts import Core
 from awgbot.agent.reserve.quorum.lead_machine import LeadMachine
-from awgbot.agent.reserve.quorum.lead_table import KEY, WB
+from awgbot.agent.reserve.quorum.lead_table import KEY, TQ, WB
 from awgbot.agent.reserve.quorum.lead_turn import TOLD_MAX, LeadTurn
-from awgbot.agent.reserve.quorum.model import GuestMembers, LeadData
+from awgbot.agent.reserve.quorum.model import GuestMembers, LeadData, QuoTick
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.wire.pair.st import StQuo
 from awgbot.agent.wire.quorum.members import MembersForm
@@ -55,6 +57,8 @@ NO_MEMBERS: Final = GuestMembers(None, (), None, 0)
 LOG_SET: Final = "guest_set"
 LOG_SET_NONE: Final = "guest_set_none"
 LOG_SET_BAD: Final = "guest_set_bad"
+LOG_SET_OFF: Final = "guest_set_off"
+LOG_OFF: Final = "guest_off_failed"
 LOG_WORD: Final = "guest_word_failed"
 LOG_LEAD: Final = "guest_lead_failed"
 LOG_YIELD: Final = "guest_yield_failed"
@@ -62,11 +66,12 @@ LOG_COUNT: Final = "guest_qcount_failed"
 BAD: Final = "bad"
 
 
-def _shape(l: Side | None, members: Sequence[Node], timing: TimingDigits | None,
-           port: int) -> tuple[GuestSet, GuestMembers] | Literal["bad"] | None:
+def _shape(l: Side | None, members: Sequence[Node], timing: TimingDigits | None, port: int,
+           active: object) -> tuple[GuestSet, GuestMembers] | Literal["bad"] | None:
     """Слово хозяина: годный состав — памяти и телу события; состава нет — `None`; слово не по форме — `BAD`.
     Узел лидера (сервер второй линии) обязан быть в составе: без него ансамбль голосующих не собрать. Повтор узла
-    отсеивается: дважды названный шлюз имел бы два голоса и сам набирал большинство."""
+    отсеивается: дважды названный шлюз имел бы два голоса и сам набирал большинство. Признак «кворум включён» при
+    составе — только `bool`: иное значение, принятое за «включён», оставило бы гостя под ограждением."""
     if l is None:
         return None
     try:
@@ -80,13 +85,15 @@ def _shape(l: Side | None, members: Sequence[Node], timing: TimingDigits | None,
             seen.setdefault(m)
         if not seen:
             return None
+        if not isinstance(active, bool):
+            return BAD
         ms = tuple(seen)[:MEMBERS_MAX]
         digits_ok = timing is None or isinstance(timing, TimingDigits)
         if server_node(other_side(l)) not in ms or not digits_ok:
             return BAD
         whole = isinstance(port, int) and not isinstance(port, bool)
         p = port if whole and 1 <= port <= 65535 else DEFAULT_PORT
-        return GuestSet(l, ms, Timing.of(timing, p)), GuestMembers(l, ms, timing, p)
+        return GuestSet(l, ms, Timing.of(timing, p), active), GuestMembers(l, ms, timing, p, active)
     except Exception:                            # noqa: BLE001 — слово не по форме поток канала не роняет
         return BAD
 
@@ -104,18 +111,22 @@ class GuestSide:
                                      synced=self._arm, asked=self._ask)
         self._none_told = False                  # «слово без состава» сказано — до годного состава
         self._bad_told = False                   # «слово не по форме» сказано — до слова годного или без состава
+        self._off_told = False                   # «кворум линии выключен» сказано — до включения или слова без состава
         self._word_bad = False                   # событие о составе не прошло — до удачи
+        self._lift_bad = False                   # снятие ограждения при выключенном кворуме не прошло — до удачи
         self._lead_bad = False                   # машинная часть такта не прошла — до удачи
         self._yield_bad: set[int] = set()        # эпохи проб, о которых автомат гостя не ответил
         self._said: tuple[int, int, int] | None = None   # счёт, который хозяин уже слышал; не говорили — `None`
         self._count_bad = False                  # счёт хозяину не ушёл — до удачного слова
 
     # ── входы ────────────────────────────────────────────────────────────────
-    def members_in(self, l: Side | None, members: Sequence[Node], timing: TimingDigits | None, port: int) -> None:
-        """Слово хозяина о составе линии основы: память, событие `word:quorum_guest`, сверка машины. Слово не по
-        форме отброшено: ни память, ни машина, ни строка автомата не тронуты."""
+    def members_in(self, l: Side | None, members: Sequence[Node], timing: TimingDigits | None, port: int,
+                   active: bool) -> None:
+        """Слово хозяина о составе линии основы: память, событие `word:quorum_guest`, снятие ограждения при
+        выключенном кворуме линии, сверка машины. Слово не по форме отброшено: ни память, ни машина, ни строка
+        автомата не тронуты."""
         with self._order:
-            shaped = _shape(l, members, timing, port)
+            shaped = _shape(l, members, timing, port, active)
             if isinstance(shaped, str):
                 if not self._bad_told:
                     self._bad_told = True
@@ -126,6 +137,7 @@ class GuestSide:
             if shaped is None:
                 self._reader.put(None)
                 body = NO_MEMBERS
+                self._off_told = False
                 if not self._none_told:
                     self._none_told = True
                     log.warning("quorum %s: в слове хозяина состава нет — жду состав", LOG_SET_NONE)
@@ -135,14 +147,21 @@ class GuestSide:
                 self._none_told = False
                 if not had:
                     log.info("quorum %s: состав линии от хозяина принят", LOG_SET)
+                if got.active:
+                    self._off_told = False
+                elif not self._off_told:
+                    self._off_told = True
+                    log.info("quorum %s: хозяин сказал — кворум линии выключен", LOG_SET_OFF)
             self._say(body)                          # не прошло — память остаётся, событие повторит такт
+            self._lift()                             # до сверки: порядок входа — событие, ограждение, машина
             try:
                 self._turn.sync()
             except Exception as e:                   # noqa: BLE001 — машину подстроит ближайший такт
                 log.warning("quorum %s: сверка машины после слова хозяина: %s", LOG_WORD, type(e).__name__)
 
     def tick(self) -> None:
-        """Такт: недошедшее событие о составе, затем машина лидера (запасной путь её сроков), затем счёт хозяину."""
+        """Такт: недошедшее событие о составе, ограждение при выключенном кворуме линии, затем машина лидера
+        (запасной путь её сроков), затем счёт хозяину."""
         self._entries()
         self._tell()                                 # вне замка входов: запись в канал не держит ответы на пробы
 
@@ -157,6 +176,7 @@ class GuestSide:
                     self._say(body)
                 else:
                     self._word_bad = False           # повторять нечего: эпизод сбоев закрыт, новый будет назван
+            self._lift()
             try:
                 self._turn.lead()
             except Exception as e:                   # noqa: BLE001 — следующий такт повторит
@@ -190,7 +210,7 @@ class GuestSide:
         got = self._reader.got()
         if got is None:
             return None
-        return StQuo(l=got.l, g=GENERATION, members=got.members, active=True, why=(), port=got.timing.port,
+        return StQuo(l=got.l, g=GENERATION, members=got.members, active=got.active, why=(), port=got.timing.port,
                      tm=got.timing.digits())
 
     def count(self) -> tuple[int, int, int] | None:
@@ -252,7 +272,29 @@ class GuestSide:
         d = self._engine.row(KEY).data
         if not isinstance(d, LeadData) or d.fenced is None or not d.fenced.hold:
             return None
-        return GuestMembers(got.l, got.members, got.timing.digits(), got.timing.port)
+        return GuestMembers(got.l, got.members, got.timing.digits(), got.timing.port, got.active)
+
+    def _lift(self) -> None:
+        """Кворум линии выключен, а ограждение кворума стоит без ожидания состава — шаг `wanted` такта кворума:
+        машины нет, и её такт ограждения не снимет. Ожидание состава сначала снимает событие о составе; пока оно
+        не дошло, шаг ждёт следующего такта."""
+        try:
+            got = self._reader.got()
+            if got is None or got.active:
+                self._lift_bad = False
+                return
+            d = self._engine.row(KEY).data
+            if not isinstance(d, LeadData) or d.fenced is None or d.fenced.hold:
+                self._lift_bad = False
+                return
+            self._engine.send(KEY, Event(TQ, QuoTick("wanted")))   # правило не сработало — повторит такт
+        except Exception as e:                       # noqa: BLE001 — слово хозяина и такт из-за ограждения не падают
+            if not self._lift_bad:
+                self._lift_bad = True
+                log.warning("quorum %s: снятие ограждения при выключенном кворуме линии: %s", LOG_OFF,
+                            type(e).__name__)
+            return
+        self._lift_bad = False
 
     def _say(self, body: GuestMembers) -> None:
         try:
@@ -268,5 +310,5 @@ class GuestSide:
             log.warning("quorum %s: событие о составе автомату: %s", LOG_WORD, type(e).__name__)
 
 
-__all__ = ["GuestSide", "LOG_COUNT", "LOG_LEAD",
-           "LOG_SET", "LOG_SET_BAD", "LOG_SET_NONE", "LOG_WORD", "LOG_YIELD", "MEMBERS_MAX"]
+__all__ = ["GuestSide", "LOG_COUNT", "LOG_LEAD", "LOG_OFF",
+           "LOG_SET", "LOG_SET_BAD", "LOG_SET_NONE", "LOG_SET_OFF", "LOG_WORD", "LOG_YIELD", "MEMBERS_MAX"]

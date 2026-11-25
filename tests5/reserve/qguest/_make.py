@@ -225,9 +225,9 @@ class Rig:
 
     # ── шаги ─────────────────────────────────────────────────────────────────
     def word(self, l: str | None = "a", members: tuple[str, ...] = MEMBERS, timing: TimingDigits | None = None,
-             port: int = 8790) -> "Rig":
-        """Слово хозяина о составе линии основы."""
-        self.side.members_in(l, members, timing, port)
+             port: int = 8790, active: bool = True) -> "Rig":
+        """Слово хозяина о составе линии основы; `active` — кворум линии включён."""
+        self.side.members_in(l, members, timing, port, active)
         return self
 
     def see(self, *nodes: str, e: int | None = None, w: str = "see") -> list[Reply | None]:

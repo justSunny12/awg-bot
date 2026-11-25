@@ -57,7 +57,7 @@ def test_a_word_out_of_shape_without_a_set_is_dropped(tmp_path, caplog, members,
     caplog.set_level(logging.DEBUG, logger=LOGGER)
     rig = make(tmp_path, epoch=0)
     for _ in range(3):
-        rig.side.members_in("a", members, timing, 8790)
+        rig.side.members_in("a", members, timing, 8790, True)
     assert rig.side.phase() == "waiting" and rig.side.st_part() is None and _hold(rig)
     assert rig.sent == [] and rig.rules() == ["T35"]
     assert codes(caplog).count("guest_set_bad") == 1 and "guest_set_none" not in codes(caplog)
