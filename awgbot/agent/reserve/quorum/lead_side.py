@@ -27,6 +27,7 @@ from awgbot.agent.reserve.quorum.model import EPOCH_SPAN, INFO_EVERY_S, ProbeEpo
 from awgbot.agent.reserve.session.api import Session
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.wire.pair.st import StQuo
+from awgbot.agent.wire.quorum.members import MembersForm
 from awgbot.agent.wire.quorum.nodes import Node
 from awgbot.agent.wire.quorum.probe import Probe, ProbeInfo, Reply, Role, View
 from awgbot.agent.wire.quorum.words import QMemOk, QState
@@ -155,6 +156,15 @@ class LeadSide:
     def pending(self) -> bool:
         """Предложенный состав ждёт `qmem_ok`."""
         return lead_moves.pending(self._core().d)
+
+    def proposed(self) -> MembersForm | None:
+        """Предложенный состав своей линии — по нему ключи зондов и слово `qprobe`; пары или состава нет — `None`."""
+        c = self._core()
+        return c.d.mine if c.paired else None
+
+    def away(self) -> bool:
+        """Отъезд: своим шлюзам сказано, что пользователи у второго сервера (`LeadFacts.q2`)."""
+        return self._core().q2
 
     def tally(self) -> Tally | None:
         return self._machine.tally(self._mono())

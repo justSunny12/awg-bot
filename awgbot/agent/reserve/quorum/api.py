@@ -58,8 +58,10 @@ pair.keys.api.Keys` (`shares`, `code_box`, `info`), `take: take.api.Take` (`bloc
 session.api.Session` (`say`, `alive`, `peer_st`), `guestlink: session.api.GuestLink` (`say`, `alive`, `peers`),
 `store: pair.store.api.PairStore` (`paired`, роль — своя линия), `journal: journal.store.api.JournalStore` (`meta` —
 эпоха и роль чтением), `host: QuorumHost`, `slots` (`list`, `channel`, `say`, `channel_touch`), `peers` (`addr_put`,
-`addr_drop` — второй адрес под ответчик; `show` — пиры-зонды), `traffic` (`live`), `updates` (`running`), `settings`
-(`reserve.quorum.*`, `reserve.probe_seconds`), `net: Dgram` (сокеты зонда и ответчика — дескрипторы службы хоста),
+`addr_drop` — второй адрес под ответчик; `ifaces`, `params`, `addrs`, `show`, `probe_put`, `drop` — пиры-зонды и
+параметры зондов), `traffic` (`live`), `updates` (`running`), `settings` (`reserve.quorum.*`,
+`reserve.probe_seconds`), `net: Callable[[], Dgram]` (новый шов датаграмм на каждый сокет — ответчик и по одному на
+свой зонд; дескрипторы — службы хоста),
 `clock: kernel.clock.Clock`, `mono` — монотонные часы (машины `agent/quorum` считают по ним), `spread` —
 `agent/quorum.api.Spread` (разброс повтора опроса). Сборка гостя: `GuestQuorum(engine, journal, ctl, net, clock,
 mono)` — лидер линии основы у гостя над базой гостя; сокет ответчика гость открывает в своей зоне сам.
@@ -116,7 +118,8 @@ class QuorumHost(Protocol):
 class Dgram(Protocol):
     """Шов датаграмм: сокет от службы хоста (`adopt`), датаграмма не длиннее потолка пробы (512 байт; длиннее и мусор
     — `None` у разбора `wire/quorum/probe`). `recv` — не дольше `timeout`; ничего — `None`. `send` — `False`: из своего
-    сокета не ушла (слепота, не молчание)."""
+    сокета не ушла (слепота, не молчание). Один объект — один сокет: `adopt` поверх стоящего закрывает прежний; без
+    сокета (до `adopt`, после `close`) `send` — `False`, `recv` ждёт `timeout` и отдаёт `None`."""
 
     def adopt(self, fd: Fd) -> None: ...
 
