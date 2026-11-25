@@ -64,7 +64,14 @@ session.api.Session` (`say`, `alive`, `peer_st`), `guestlink: session.api.GuestL
 свой зонд; дескрипторы — службы хоста),
 `clock: kernel.clock.Clock`, `mono` — монотонные часы (машины `agent/quorum` считают по ним), `spread` —
 `agent/quorum.api.Spread` (разброс повтора опроса). Сборка гостя: `GuestQuorum(engine, journal, ctl, net, clock,
-mono)` — лидер линии основы у гостя над базой гостя; сокет ответчика гость открывает в своей зоне сам.
+mono)` — лидер линии основы у гостя над базой гостя; сокет ответчика гость открывает в своей зоне сам: обычный сокет
+UDP на втором адресе клона (`responder_addr(l, clone=True)`) и порту из слова хозяина, без привязки к интерфейсу,
+дескриптор — шву `Dgram.adopt`. `engine` гостя несёт автоматы `quorum_lead`, `jrn_meta` и `guest` его базы: роль и
+эпоха журнала — проекцией `JrnView`, «вебхук не здесь» и «хвост из открытия не перенесён» — проекцией `GuestInView`.
+Именованные швы сборки гостя (необязательные): `opener` (`sock_model.RespOpen` — как открыть сокет; не назван —
+настоящий), `name` и `peer_name` (`lead_needs.ServerName` — имя сервера основы и имя сервера резерва полям событий;
+их знает общая сборка гостя по слову хозяина `state`; не названо — буква линии), `traffic` (`traffic.api.Api`:
+справка ответчика — `live`; не назван — справки в ответах нет).
 """
 from __future__ import annotations
 
@@ -243,14 +250,26 @@ class Quorum(Protocol):
 
 class GuestQuorum(Protocol):
     """Лидер линии основы у гостевого экземпляра (сборка гостя): состав и цифры — от бота резерва (`GuestSide.quorum`),
-    ответчик — свой сокет в своей зоне; строка `quorum_lead` — в базе гостя."""
+    ответчик — свой сокет в своей зоне; строка `quorum_lead` — в базе гостя. Состав и цифры — память процесса: после
+    перезапуска гость ждёт состав заново. Лидер — клон у второго сервера линии: голосуют о нём сервер линии и её
+    шлюзы. Проба голосующего с эпохой больше моей — событием `word:quorum_probe` сначала автомату `guest` этой базы
+    (тело `guest.inside.model.EpochSeen{e, who}`: перенос хвоста из открытия, уступка либо её ожидание — его дело),
+    затем автомату `quorum_lead` (тело `ProbeEpoch{e, who, guest: True}`: принятие — только при перенесённом хвосте,
+    `GuestInView.open_tail` ложно)."""
 
     def members_in(self, l: Side | None, members: Sequence[Node], timing: TimingDigits | None, port: int) -> None:
-        """Слово хозяина `quorum{l, members, timing, port}`: событие `word:quorum_guest`; без линии — состава нет,
-        ответчик снят."""
+        """Слово хозяина `quorum{l, members, timing, port}`: событие `word:quorum_guest`; без линии либо с пустым
+        составом — состава нет, ответчик снят."""
 
     def tick(self) -> None:
-        """Такт `reserve.guest_quorum`: машина лидера — `tick:quorum_leader`; счёт — хозяину словом `qcount`."""
+        """Такт `reserve.guest_quorum` (`TICK_S`): машина лидера — `tick:quorum_leader` (запасной путь её сроков);
+        счёт — хозяину словом `qcount{y, v, t}` (`t` — порог действующего состава), только когда счёт сменился."""
+
+    def run(self, stop: threading.Event) -> None:
+        """Долгая задача `reserve.guest_quorum_sockets` (`kernel.sched.Task.run`): ответчик на пробы голосующих о
+        клоне и сроки машины лидера — тот же оборот, что у сервера (`sock_model`), без своих голосующих; сокет не
+        открылся — повтор через `sock_model.RESP_SOCK_RETRY_S`; после `stop` выходит не позже шага оборота, на выходе
+        сокет закрыт. Такт и задачу объявляет общая сборка гостя."""
 
     def phase(self) -> Literal["", "waiting", "voting"]:
         """Гость ждёт состав голосующих (`waiting`), голосование идёт (`voting`); не гость — пусто."""
