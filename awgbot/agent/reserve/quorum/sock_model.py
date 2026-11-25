@@ -18,6 +18,10 @@
 
 Сторона кандидата приходит позже своими файлами: ей — чтения голосующего (`OwnSeen`), входы эпохи, взгляда и паузы
 на стороне голосующего и шов отметки удержания (`HoldMark`), который она отдаёт голосующему сама.
+
+Гостевой экземпляр ведёт тот же оборот без своих голосующих (долгая задача `reserve.guest_quorum_sockets`): ответчик
+клона слушает второй адрес линии (`responder_addr(l, clone=True)`), а сокет открывает сам швом `RespOpen` — службы
+хоста с сокетами у гостя нет.
 """
 from __future__ import annotations
 
@@ -29,7 +33,7 @@ from awgbot.agent.wire.quorum.members import MembersForm
 from awgbot.agent.wire.quorum.nodes import Side
 from awgbot.agent.wire.quorum.probe import Probe, Reply, View
 from awgbot.agent.wire.quorum.words import Target
-from awgbot.proto.types import IfName, Moment
+from awgbot.proto.types import Addr4, Fd, IfName, Moment, Port
 
 POLL_S: Final = 1.0                      # шаг оборота: остановка, новый сокет и новый срок видны не позже
 # свой голосующий ждёт ответа на пробу — ответчик ждёт не дольше; столько же ждёт оборот, чей срок остаётся нулевым
@@ -111,6 +115,15 @@ class HoldMark(Protocol):
     def __call__(self, now: float) -> bool: ...
 
 
+class RespOpen(Protocol):
+    """Как ответчик клона открывает сокет сам, мимо службы хоста: сокет UDP, привязанный к адресу и порту, без
+    привязки к интерфейсу; ответ — дескриптор, отданный целиком (его берёт `Dgram.adopt`). Не открылся — `OSError`.
+    Шов назван ответчику — адрес ответчика берётся клона (`responder_addr(l, clone=True)`), основной интерфейс и
+    его индекс не спрашиваются. Исполнение по умолчанию — у сборки гостя."""
+
+    def __call__(self, addr: Addr4, port: Port) -> Fd: ...
+
+
 @dataclass(frozen=True)
 class OwnSeen:
     """Свой голосующий на интерфейсе зонда — чтениям карточки и стороны кандидата: линия ответчика и цель, взгляд
@@ -128,4 +141,4 @@ class OwnSeen:
 
 
 __all__ = ["DRAIN_MAX", "HoldMark", "IfIndex", "LeadDoor", "LeadOwn", "LeadPort", "OwnSeen", "PLAN_S", "POLL_S",
-           "REPLY_POLL_S", "RESP_SOCK_RETRY_S", "SRC_TOLD_MAX", "VoterTurn"]
+           "REPLY_POLL_S", "RESP_SOCK_RETRY_S", "RespOpen", "SRC_TOLD_MAX", "VoterTurn"]
