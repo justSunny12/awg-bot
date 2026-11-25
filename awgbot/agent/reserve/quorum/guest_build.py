@@ -59,6 +59,9 @@ class GuestQuo:
     def tick(self) -> None:
         self.side.tick()
 
+    def linked(self) -> None:
+        self.side.linked()
+
     def run(self, stop: threading.Event) -> None:
         self.task.run(stop)
 
