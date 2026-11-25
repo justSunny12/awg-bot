@@ -315,7 +315,8 @@ class ProbeDue:
 
 @dataclass(frozen=True)
 class Viewed:
-    view: Literal["see", "sus", "uns"]     # взгляд сменился: `qview` без `n` кандидату и копия лидеру
+    view: Literal["see", "sus", "uns"]     # взгляд сменился: `see`, `uns` — `qview` без `n` кандидату и копия
+                                           # лидеру; `sus` шлюз словом не говорит (свой голосующий — `set_own`)
 
 
 @dataclass(frozen=True)
