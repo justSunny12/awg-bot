@@ -291,7 +291,7 @@ def make(tmp_path: Path, *, role: str = "inviter", gateways: tuple[int, ...] = (
               store=fake(PairStore), slots=fake(slots_api.Api), traffic=fake(traffic_api.Api),
               updates=fake(updates_api.Api))
     rig.keys.answer("info", Gens(m=M_GEN, k=1, mf="ab" * 8, code=1))
-    rig.keys.answer("code_box", CodeBox(point="ab" * 33, box="cd" * 40, gen=M_GEN, mf="ab" * 8))
+    rig.keys.answer("code_box", CodeBox(point="ab" * 16, box="cd" * 40, gen=M_GEN, mf="ab" * 8))
     rig.session.answer("alive", True)
     rig.session.answer("st_changed", None)
     rig.traffic.answer("live", Live(online=2, flowing=True))

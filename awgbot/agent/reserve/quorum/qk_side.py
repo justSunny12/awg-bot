@@ -131,10 +131,9 @@ class QkSide:
             self._sent = None
             self._touched = {}
             self._pg_told = set()
-            self._bad_told = False
             self._say_bad = False
 
-    def _touch(self, slot: int) -> bool:
+    def _touch(self, slot: int | None) -> bool:
         try:
             self._slots.channel_touch(slot)
         except Exception as e:                           # noqa: BLE001 — сбой соседа многочлен не отменяет
@@ -159,21 +158,30 @@ class QkSide:
             raise TypeError(f"не действие ключа кворума: {type(op).__name__}")
 
         def fn(prev: QKeysState | None) -> tuple[QKeysState | None,
-                                                 tuple[QKeysDone, QKeysState | None, QKeysState | None, bool]]:
+                                                 tuple[QKeysDone, QKeysState | None, QKeysState | None, bool, bool]]:
             was = _outcome(prev, key)
             if was is not None:
-                return None, (was, prev, prev, False)    # повтор движка или повтор после перезапуска
+                return None, (was, prev, prev, False, True)    # повтор движка или повтор после перезапуска
+            lost = prev is None and self._state.get(qk_record.KEY) is not None
             new, out = self._act(prev, op, key)
-            return new, (out, prev, prev if new is None else new, True)
-        done, prev, now, fresh = self._change(fn)
+            return new, (out, prev, prev if new is None else new, True, lost)
+        done, prev, now, fresh, lost = self._change(fn)
         if not done.ok:
             return Event(EV_QKEYS, done)
         if fresh and done.op == "sync" and now is not None:
             log.info("%s q_gen=%s t=%s", "qkeys_new", done.q_gen, now.t)
         elif fresh and prev is not None and prev.t > 0:
             log.info("%s q_gen=%s", "qkeys_drop", prev.q_gen)
+        with self._lock:
+            # слово после действия — новое, даже когда его пятёрка совпала с подтверждённой раньше (снятие
+            # многочлена возвращает пятёрку слова без него): потерянное такт обязан повторять
+            self._acked = None
         # оба шага идемпотентны: при повторе ключа идут снова — прошлый раз процесс мог упасть между ними
-        said = {slot + GATEWAY_X0 for slot in _gw_slots(prev, now) if self._touch(slot)}
+        if lost:
+            # кто держал точки до действия, не узнать (повтор после падения, запись не разобралась) — смена всем слотам
+            said = {h.x for h in now.holders if h.x != RESERVE_X} if self._touch(None) and now is not None else set()
+        else:
+            said = {slot + GATEWAY_X0 for slot in _gw_slots(prev, now) if self._touch(slot)}
         side = self._side()
         sent = self._say(side, force=True) if side is not None else None
         if now is not None and now.t > 0:
@@ -181,7 +189,10 @@ class QkSide:
                 said.add(RESERVE_X)
             said &= {h.x for h in now.holders}
             if said:
-                self._mark_said(now.q_gen, said)
+                try:
+                    self._mark_said(now.q_gen, said)
+                except Exception as e:                   # noqa: BLE001 — действие зафиксировано, отметку довезёт такт
+                    log.warning("%s err=%s", "qkeys_said", type(e).__name__)
         return Event(EV_QKEYS, done)
 
     def _act(self, prev: QKeysState | None, op: QKeysAct, key: str) -> tuple[QKeysState | None, QKeysDone]:
@@ -352,14 +363,17 @@ class QkSide:
                     self._state.delete(qk_record.KEY)
             self._forget()
             return
-        sent = self._say(side, force=False)
+        self._say(side, force=False)
         rec = self._read()
         if rec is None or rec.t <= 0:
             with self._lock:
                 self._touched = {}
             return
         said: set[int] = set()
-        if sent == rec.q_gen and any(h.x == RESERVE_X and h.said_at is None for h in rec.holders):
+        with self._lock:
+            # долг по диску, а не по этому такту: слово ушло раньше, а запись отметки тогда отказала
+            told = self._sent is not None and self._sent[0][3:] == (rec.q_gen, rec.qf)
+        if told and any(h.x == RESERVE_X and h.said_at is None for h in rec.holders):
             said.add(RESERVE_X)
         # смена документа, сорвавшаяся после действия; сказанному держателю документ довозит канал слота
         pending = sorted(h.x - GATEWAY_X0 for h in rec.holders

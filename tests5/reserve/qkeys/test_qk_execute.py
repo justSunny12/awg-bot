@@ -198,7 +198,7 @@ def test_repeated_key_touches_and_says_again(tmp_path):
     rig.sync(1, 2, key="k1")
     rig.restart()
     rig.sync(1, 2, key="k1")
-    assert rig.touched() == [1, 2, 1, 2] and len(rig.words()) == 2 and rig.words()[0] == rig.words()[1]
+    assert rig.touched() == [1, 2, None] and len(rig.words()) == 2 and rig.words()[0] == rig.words()[1]
 
 
 def test_journal_names_the_polynomial_by_number_only(tmp_path, caplog):

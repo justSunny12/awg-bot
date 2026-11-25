@@ -124,8 +124,126 @@ def test_repeated_key_says_again_at_once_and_keeps_the_first_mark(tmp_path: Path
     at = rig.clock.moment()
     rig.shift(QKEYS_RESEND_S // 2)
     rig.sync(1, 2, key="k1")
-    assert len(rig.words()) == 2 and rig.touched() == [1, 2, 1, 2]
+    assert len(rig.words()) == 2 and rig.touched() == [1, 2, None]
     assert [h.said_at for h in _rec(rig).holders] == [at] * 3
+
+
+def test_repeated_key_tells_every_slot_and_marks_the_holders(tmp_path: Path) -> None:
+    """Цена ошибки: процесс упал между фиксацией и сменой документа — после повтора шлюз, выбывший из держателей,
+    так и держит точку прежнего многочлена: кто держал её до действия, по записи уже не узнать."""
+    rig = make(tmp_path)
+    rig.sync(1, 2)
+    rig.broken = {2, 3}
+    rig.sync(2, 3, key="k2")
+    assert rig.holder(2 + GATEWAY_X0).said_at is None and rig.holder(3 + GATEWAY_X0).said_at is None
+    rig.broken = set()
+    rig.restart()
+    rig.sync(2, 3, key="k2")
+    assert rig.touched()[-1] is None, "смена документа — всем слотам, а не только нынешним держателям"
+    assert all(h.said_at is not None for h in _rec(rig).holders)
+
+
+def test_action_over_a_broken_record_tells_every_slot(tmp_path: Path) -> None:
+    rig = make(tmp_path)
+    rig.sync(1, 2)
+    rig.spoil()
+    rig.sync(3)
+    assert rig.touched() == [1, 2, None] and _rec(rig).q_gen == 1
+    rig.spoil()
+    assert rig.drop().ok and rig.touched() == [1, 2, None, None]
+
+
+def test_word_of_the_drop_is_repeated_until_confirmed(tmp_path: Path) -> None:
+    """Цена ошибки: слово без многочлена подтверждено до его выдачи; слово о снятии потерялось — второй сервер
+    остаётся с точкой снятого многочлена, а повтора нет: пятёрка слова та же, что подтверждённая раньше."""
+    rig = make(tmp_path)
+    rig.side.tick()
+    assert rig.side.ok_in(rig.ok_word())
+    rig.sync(1, 2)
+    rig.drop()
+    assert [w.q_gen for w in rig.words()] == [None, 1, None]
+    rig.side.tick()
+    assert len(rig.words()) == 3, "раньше срока повтора нет"
+    rig.shift(QKEYS_RESEND_S)
+    rig.side.tick()
+    assert [w.q_gen for w in rig.words()] == [None, 1, None, None]
+    assert rig.side.ok_in(rig.ok_word())
+    rig.shift(QKEYS_RESEND_S)
+    rig.side.tick()
+    assert len(rig.words()) == 4, "подтверждённое слово не повторяется"
+
+
+def test_lost_word_of_the_drop_goes_with_the_next_tick(tmp_path: Path) -> None:
+    rig = make(tmp_path)
+    rig.side.tick()
+    assert rig.side.ok_in(rig.ok_word())
+    rig.sync(1, 2)
+    rig.say(False)
+    rig.drop()
+    rig.say(True)
+    before = len(rig.words())
+    rig.side.tick()
+    assert len(rig.words()) == before + 1 and rig.words()[-1].q_gen is None
+
+
+def test_mark_of_the_second_server_is_owed_until_written(tmp_path: Path) -> None:
+    """Цена ошибки: слово ушло, запись отметки отказала, подтверждение пришло раньше срока повтора — держатель
+    подтверждён, а «сказано» не появится никогда."""
+    rig = make(tmp_path)
+    rig.say(False)
+    rig.sync(1, 2)
+    rig.say(True)
+    before = len(rig.words())
+    rig.state.fail_put = True
+    with pytest.raises(sqlite3.OperationalError):
+        rig.side.tick()
+    assert len(rig.words()) == before + 1 and rig.holder(RESERVE_X).said_at is None
+    rig.state.fail_put = False
+    assert rig.side.ok_in(rig.ok_word())
+    rig.side.tick()
+    assert rig.holder(RESERVE_X).ok and rig.holder(RESERVE_X).said_at == rig.clock.moment()
+    assert len(rig.words()) == before + 1, "отметку ставит долг, а не новое слово"
+
+
+def test_word_of_the_former_polynomial_is_no_mark_for_the_new_one(tmp_path: Path) -> None:
+    rig = make(tmp_path)
+    rig.sync(1, 2)
+    rig.say(False)
+    rig.sync(1, 2, 3)
+    rig.side.tick()
+    assert _rec(rig).q_gen == 2 and rig.holder(RESERVE_X).said_at is None, "новый многочлен второму серверу не ушёл"
+
+
+def test_refused_mark_does_not_take_the_outcome_back(tmp_path: Path, caplog: pytest.LogCaptureFixture,
+                                                     monkeypatch: pytest.MonkeyPatch) -> None:
+    """Цена ошибки: многочлен зафиксирован, документ и слово ушли, а исхода автомат не получил — отказ записи
+    отметки «сказано» выдан за отказ действия."""
+    rig = make(tmp_path)
+    rig.broken = {1}
+    put, calls = rig.state.put, []
+
+    def second_refused(key: str, value: str, **kw: Any) -> bool:
+        calls.append(key)
+        if len(calls) == 2:                              # первая запись — многочлен, вторая — отметки
+            raise sqlite3.OperationalError("DUMMY")
+        return put(key, value, **kw)
+    monkeypatch.setattr(rig.state, "put", second_refused)
+    done = rig.sync(1, 2)
+    assert done.ok and done.q_gen == 1 and codes(caplog).count("qkeys_said") == 1
+    assert all(h.said_at is None for h in _rec(rig).holders)
+    rig.side.tick()
+    assert rig.holder(RESERVE_X).said_at is not None and rig.holder(2 + GATEWAY_X0).said_at is not None
+    assert rig.holder(1 + GATEWAY_X0).said_at is None, "слоту со сбоем смена документа не сказана"
+
+
+def test_record_with_a_said_mark_that_is_no_moment_is_refused(tmp_path: Path) -> None:
+    rig = make(tmp_path)
+    rig.sync(1, 2)
+    body = json.loads(rig.raw() or "")
+    assert body["holders"][0]["said_at"]
+    body["holders"][0]["said_at"] = "DUMMY"
+    with pytest.raises(qk_record.QkBad):
+        qk_record.load(json.dumps(body))
 
 
 def test_drop_says_the_word_even_when_the_same_word_was_confirmed_before(tmp_path: Path) -> None:
@@ -308,6 +426,8 @@ def test_bad_record_breaks_no_path(tmp_path: Path, caplog: pytest.LogCaptureFixt
     {"holders": [{"node": "a1", "x": 2, "ok": True, "said_at": ""}]},
     {"holders": [{"node": "a1", "x": 0, "ok": True, "said_at": None}]},
     {"holders": [{"node": "a1", "x": 255, "ok": True, "said_at": None}]},
+    {"t": 0},
+    {"points": [[1, "ab" * 16]]},
 ])
 def test_record_of_a_wrong_kind_is_refused(tmp_path: Path, patch: dict[str, object]) -> None:
     rig = make(tmp_path)

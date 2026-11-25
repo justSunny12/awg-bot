@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from typing import Final, cast
 
 from awgbot.agent.reserve.quorum.model import QF_MAX, QKEYS_DONE_KEEP, Holder, QKeysDone, QKeysState
@@ -96,8 +97,11 @@ def _holder(v: object) -> Holder:
     except ValueError:
         raise QkBad("holders") from None
     said = d["said_at"]
-    if said is not None and not _str(said, "holders", _MOMENT_MAX):
-        raise QkBad("holders")
+    if said is not None:
+        try:
+            datetime.fromisoformat(_str(said, "holders", _MOMENT_MAX))
+        except ValueError:
+            raise QkBad("holders") from None
     return Holder(node=node, x=_int(d["x"], "holders", 1, _X_MAX), ok=_bool(d["ok"], "holders"),
                   said_at=None if said is None else Moment(cast(str, said)))
 
@@ -122,13 +126,18 @@ def load(raw: str | None) -> QKeysState | None:
     except ValueError:
         raise QkBad("json") from None
     d = _obj(parsed, "json", _FIELDS)
-    return QKeysState(
+    rec = QKeysState(
         m_gen=_int(d["m_gen"], "m_gen", 0), t=_int(d["t"], "t", 0, _X_MAX), q_gen=_int(d["q_gen"], "q_gen", 0),
         qf=_str(d["qf"], "qf", _PRINT_MAX), box=_hex(d["box"], "box"),
         points=tuple(_point(p) for p in _list(d["points"], "points", _X_MAX)),
         holders=tuple(_holder(h) for h in _list(d["holders"], "holders", _X_MAX)),
         old_qf=tuple(_str(f, "old_qf", _PRINT_MAX) for f in _list(d["old_qf"], "old_qf", QF_MAX)),
         done=tuple(_done(x) for x in _list(d["done"], "done", QKEYS_DONE_KEEP)))
+    if rec.t == 0 and (rec.points or rec.holders or rec.qf or rec.box):
+        raise QkBad("t")                                 # снятый многочлен не несёт ни точек, ни ящика
+    if tuple(x for x, _ in rec.points) != tuple(h.x for h in rec.holders):
+        raise QkBad("holders")                           # держатели — ровно точки записи, в их порядке
+    return rec
 
 
 def dump(rec: QKeysState) -> str:
