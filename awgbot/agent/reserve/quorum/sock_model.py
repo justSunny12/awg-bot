@@ -34,6 +34,9 @@ from awgbot.proto.types import IfName, Moment
 POLL_S: Final = 1.0                      # шаг оборота: остановка, новый сокет и новый срок видны не позже
 REPLY_POLL_S: Final = 0.2                # свой голосующий ждёт ответа на пробу — ответчик ждёт не дольше
 PLAN_S: Final = 5.0                      # план ответчика (линия, включён ли, порт, интерфейс) — не чаще
+# сокет ответчика не открылся — повтор не чаще: без ответчика голосующие за эти секунды теряют лидера из виду,
+# поэтому срок — шаг общего такта, а не срок повтора сокета своего зонда (`model.PROBE_SOCK_RETRY_S`)
+RESP_SOCK_RETRY_S: Final = 5.0
 DRAIN_MAX: Final = 16                    # датаграмм с одного сокета зонда за оборот — не больше
 SRC_TOLD_MAX: Final = 64                 # помнить пар (узел, адрес) с чужим адресом источника — не больше
 
@@ -119,4 +122,4 @@ class OwnSeen:
 
 
 __all__ = ["DRAIN_MAX", "HoldMark", "IfIndex", "LeadDoor", "LeadOwn", "LeadPort", "OwnSeen", "PLAN_S", "POLL_S",
-           "REPLY_POLL_S", "SRC_TOLD_MAX", "VoterTurn"]
+           "REPLY_POLL_S", "RESP_SOCK_RETRY_S", "SRC_TOLD_MAX", "VoterTurn"]
