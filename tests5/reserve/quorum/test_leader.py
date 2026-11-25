@@ -449,6 +449,42 @@ def test_fence_now_restarts_the_count():
     assert ld.tick(T0 + 1 + U) == "unfence"
 
 
+def test_unfence_now_gives_the_right_back_and_the_loss_term_runs_from_that_moment():
+    """Цена ошибки: право записи вернули без кворума (рычаг, возврат пользователей), а машина осталась ограждённой —
+    шага `fence` не будет никогда, сервер пишет без голосов."""
+    ld = M.leader(3)                                  # старт: ограждена, кворума нет с нуля
+    ld.unfence_now(T0)
+    assert not ld.fenced() and not ld.starting()
+    assert ld.deadline(T0) == T0 + T.down_s, "срок лишения — от возврата права, а не от пропажи кворума"
+    assert ld.tick(T0 + T.down_s - 0.1) == "hold"
+    assert ld.tick(T0 + T.down_s) == "fence"
+
+
+def test_unfence_now_again_does_not_move_the_loss_term():
+    ld = M.leader(3)
+    ld.unfence_now(T0)
+    ld.unfence_now(T0 + 10)                           # потребитель сверяет машину каждым тактом
+    assert ld.tick(T0 + T.down_s) == "fence"
+
+
+def test_unfence_now_with_a_quorum_gives_no_unfence_step_and_loses_it_by_the_usual_term():
+    ld = M.leader(3)
+    for n in ("b", "a1"):
+        M.probe(ld, n, "see", T0)
+    ld.unfence_now(T0 + 1)
+    assert ld.tick(T0 + 1) == "hold", "право уже у потребителя: шага `unfence` нет"
+    assert ld.tick(T0 + T.yes_window_s + T.down_s - 0.1) == "hold"
+    assert ld.tick(T0 + T.yes_window_s + T.down_s) == "fence"
+
+
+def test_unfence_now_of_an_unarmed_machine_waits_for_the_first_quorum():
+    ld = M.leader(3)
+    ld.arm(False)
+    ld.unfence_now(T0)
+    assert not ld.fenced() and ld.deadline(T0) is None
+    assert ld.tick(T0 + 10 * T.down_s) == "hold"
+
+
 def test_set_epoch_moves_the_counted_epoch():
     ld = M.leading(2)
     ld.set_epoch(EPOCH + 1)

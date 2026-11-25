@@ -159,6 +159,16 @@ class LeaderMachine:
             self._fenced, self.fenced_at = True, now
             self.high_since = now if self.until is not None else None
 
+    def unfence_now(self, now: float) -> None:
+        with self._lock:
+            self._follow(now)
+            if not self._fenced:
+                return                                # повтор каждым тактом потребителя срок лишения не двигает
+            self._fenced, self._starting = False, False
+            self.high_since = now if self.until is not None else None
+            # кворума могло не быть давно, но лишаться было нечего: срок — от возврата права, не от пропажи кворума
+            self.low_since = None if self.until is not None or self.unarmed else now
+
     def arm(self, armed: bool) -> None:
         with self._lock:
             self.unarmed = not armed
