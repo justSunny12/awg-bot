@@ -57,6 +57,8 @@ CandTableEvent = Literal[
     "gw:qtake_ok",                       # шлюз основы подтвердил «забираю» (гостевой канал; тело — `TakeReply`)
     "gw:qtake_no",                       # шлюз основы отказал в подтверждении (тело — `TakeReply` с причиной)
     "gw:qshare",                         # точка ключа кворума от шлюза основы по гостевому каналу (тело — `ShareIn`)
+    "take:input",                        # точек хватает, вход процесса открытия уже в памяти `take`
+                                         # (`Take.open_input`) — запускать (тело — `OpenReady`)
     "button:code_in",                    # аварийный код принят к открытию: окно закрыть до запуска (тело —
                                          # `take.model.CodeIn`)
 ]
@@ -132,6 +134,7 @@ class CandData:
     agreed_at: Moment | None = None
     no_since: Moment | None = None
     own_uns: bool = False
+    points: Annotated[tuple[int, ...], Max(64)] = ()     # номера `x` принятых точек шлюзов (сами точки — в памяти)
     took: Took | None = None
     auto_block: TakeBlock | None = None
     manual: Manual | None = None
@@ -154,7 +157,11 @@ class CandFacts:
     идёт только такой). Эпоха своего голосующего о её линии (`own_e` — `OwnSeen.epoch`; голосующего нет — `None`:
     решения нет); поколение действующего состава её линии по её `st.quo` (`st_g`; не говорила — 0); срок ответа на
     просьбу (`ask_s` — настройка `reserve.ask_seconds`); она сама отдаёт пользователей (`peer_leaving` — её
-    `st.out` — `leaving`)."""
+    `st.out` — `leaving`). Окну кода: администратор второго сервера известен (`peer_admin`), оба сервера ведёт один
+    человек (`same_admin`), кто-то из аккаунтов её администратора открывал бота этого сервера (`peer_admin_open` —
+    ему можно сказать); с какого момента держится свой взгляд (`own_since` — `OwnSeen.since`); хотя бы один шлюз
+    основы с живым гостевым каналом её видит (`gw_sees` — последнее слово `see` либо `held`; машины нет — ложь).
+    Ключ её линии у этого сервера без секретов (`pq`; записи нет — `None`)."""
     paired: bool
     side: Side | None
     members: Members | None
@@ -179,6 +186,12 @@ class CandFacts:
     st_g: Annotated[int, Min(0)] = 0
     ask_s: Annotated[int, Min(1)] = 10
     peer_leaving: bool = False
+    peer_admin: bool = False
+    same_admin: bool = False
+    peer_admin_open: bool = False
+    own_since: Moment | None = None
+    gw_sees: bool = False
+    pq: PeerQ | None = None
 
 
 # ── тела событий ─────────────────────────────────────────────────────────────
@@ -208,6 +221,25 @@ class ShareIn:
     x: Annotated[int, Min(1), Max(254)]
     q_gen: Annotated[int, Min(0)]
     qf: Annotated[str, Max(16)]
+
+
+@dataclass(frozen=True)
+class PeerQ:
+    """Ключ кворума её линии у этого сервера (сторона резерва) без секретов — снимку фактов: поколение и отпечаток
+    многочлена (их несут `qneed` и `qshare`), порог, есть ли своя точка (в сбор идёт только при своём «не вижу»),
+    есть ли ящик кворума. Пока пакет у меня прежнего поколения `M`, а ключи уже нового — это ключи поколения пакета."""
+    q_gen: Annotated[int, Min(0)]
+    qf: Annotated[str, Max(16)]
+    thr: Annotated[int, Min(0), Max(255)]
+    own: bool
+    box: bool
+
+
+@dataclass(frozen=True)
+class OpenReady:
+    """Тело `take:input`: вход процесса открытия по точкам положен в память `take` под номером `oid`
+    (`Take.open_input` — раньше события)."""
+    oid: Annotated[str, Max(16)]
 
 
 @dataclass(frozen=True)
@@ -243,4 +275,4 @@ AskNoIn = AskNo                          # тело `word:ask_no`
 
 __all__ = ["ASK_BUSY_MAX", "AskNoIn", "CAND_STATES", "CODE_TRIES", "CODE_WINDOW_S", "CandData", "CandFacts",
            "CandTableEvent", "CandTick", "CandTie", "CodeClosed", "CodeTaken", "CodeWin", "InFailed", "Manual", "NEED_RETRY_S",
-           "QMem", "ShareIn", "TakeReply", "Took"]
+           "OpenReady", "PeerQ", "QMem", "ShareIn", "TakeReply", "Took"]
