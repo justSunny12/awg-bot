@@ -21,7 +21,7 @@ from awgbot.agent.quorum.model import Ensemble, Members, ProbeVerdict, Tally
 from awgbot.agent.reserve.quorum.lead_facts import Core
 from awgbot.agent.reserve.quorum.model import LeadTick
 from awgbot.agent.wire.quorum.nodes import Node, Side, server_node
-from awgbot.agent.wire.quorum.probe import Probe, ProbeInfo, Reply, View
+from awgbot.agent.wire.quorum.probe import Probe, ProbeInfo, Reply, Role, View
 
 Pair = tuple[Ensemble, Ensemble | None]          # действующий ансамбль и предложенный, пока он не вступил в силу
 
@@ -142,6 +142,15 @@ class LeadMachine:
     def views(self) -> dict[Node, View]:
         with self._lock:
             return dict(self._ld.views()) if self._ld is not None else {}
+
+    def ages(self, now: float) -> dict[Node, float]:
+        with self._lock:
+            return dict(self._ld.ages(now)) if self._ld is not None else {}
+
+    def role(self) -> Role | None:
+        """Роль ответчика: `lead`, `fenced` (ограждение машины), `follow` (отъезд); машины нет — `None`."""
+        with self._lock:
+            return self._ld.role() if self._ld is not None else None
 
 
 __all__ = ["LeadMachine"]

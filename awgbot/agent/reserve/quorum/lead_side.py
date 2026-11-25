@@ -28,7 +28,7 @@ from awgbot.agent.reserve.session.api import Session
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.wire.pair.st import StQuo
 from awgbot.agent.wire.quorum.nodes import Node
-from awgbot.agent.wire.quorum.probe import Probe, ProbeInfo, Reply, View
+from awgbot.agent.wire.quorum.probe import Probe, ProbeInfo, Reply, Role, View
 from awgbot.agent.wire.quorum.words import QMemOk, QState
 
 log = logging.getLogger("awgbot.agent.reserve")
@@ -161,6 +161,14 @@ class LeadSide:
 
     def views(self) -> dict[Node, View]:
         return self._machine.views()
+
+    def ages(self) -> dict[Node, float]:
+        """Возраст последней пробы каждого голосующего, с; проб от узла не было — узла нет."""
+        return self._machine.ages(self._mono())
+
+    def role(self) -> Role | None:
+        """Роль ответчика по машине лидера (`lead`, `fenced`, `follow`); машины нет — `None`."""
+        return self._machine.role()
 
     # ── внутреннее ───────────────────────────────────────────────────────────
     def _core(self) -> Core:

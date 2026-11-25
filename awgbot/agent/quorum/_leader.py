@@ -226,6 +226,10 @@ class LeaderMachine:
         with self._lock:
             return {n: s.w for n, s in self.seen.items()}
 
+    def ages(self, now: float) -> dict[Node, float]:
+        with self._lock:
+            return {n: max(0.0, now - s.at) for n, s in self.seen.items()}
+
     # ── счёт ────────────────────────────────────────────────────────────────
     def _member(self, n: Node) -> bool:
         return any(ens is not None and n in ens.voters for ens in (self.active, self.proposed))
