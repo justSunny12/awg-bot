@@ -960,7 +960,7 @@ keys = [
 ]
 jrn = { move_notified = "решение" }
 replica = { move_notified = "in" }
-secret = ["rsv_keys", "rsv_code", "rsv_qkeys", "rsv_guest_links", "rsv_dns"]
+secret = ["rsv_keys", "rsv_code", "rsv_qkeys", "rsv_probes", "rsv_guest_links", "rsv_dns"]
 
 [state.st_reserve.backup]
 rsv_code = "out"
