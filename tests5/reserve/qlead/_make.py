@@ -8,7 +8,8 @@
 `fenced`; `holder` — держатель я, роль `holder`; `following` — держатель вторая сторона; код `back` — эпоха
 `LeadView.granted`, код `adopt` — эпоха `LeadView.adopted`. Ядро стороне отдано через обёртку: `to_disk` запоминает,
 какие строки таблицы сработали к этому мигу (`rig.disk`), и отказывает по слову теста (`rig.disk_fail`). Последнее
-`st` второй стороны в проекции сессии — заглушка с полями, которые читают правила (`inn`, `name`). По слову теста
+`st` второй стороны в проекции сессии — настоящее `St` (`PeerSt`: правила читают `inn` и `name`). Движок с игрушечными
+соседями и писателем роли собирает `engine_of` — отдельно от стороны: над ним же встаёт общая сборка. По слову теста
 писатель роли бросает (`rig.role_fail`: переход откатывается целиком), а событие названного вида до автомата не
 доходит (`rig.send_fail`).
 """
@@ -40,6 +41,8 @@ from awgbot.agent.slots.model import Slot
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.traffic.model import Live
 from awgbot.agent.updates import api as updates_api
+from awgbot.agent.wire.pair import st as st_wire
+from awgbot.agent.wire.pair.st import St
 from awgbot.agent.wire.quorum.nodes import MAX_SLOT
 from awgbot.agent.wire.quorum.probe import Probe, Reply
 from awgbot.agent.wire.quorum.words import QMemOk
@@ -56,11 +59,14 @@ TIE = "evt_reserveQuorum_tie"
 LOGGER = "awgbot.agent.reserve"
 
 
-@dataclass(frozen=True)
-class PeerSt:
-    """Заглушка `st` второй стороны: слово приёма и имя."""
-    inn: str = "idle"
-    name: str = PEER
+_sw: Any = st_wire
+
+
+def PeerSt(inn: str = "idle", name: str = PEER) -> St:
+    """`st` второй стороны: слово приёма и имя названы тестом, прочие поля — покой."""
+    return cast(St, _sw.St(ready=True, name=name, version="5.0.0", gen=2, ports=(51820,), host="198.51.100.7",
+                           you="", admin=(), admin_opened=False, gw=True, tg_path=False, out="home", inn=inn, ep="",
+                           pkg=_sw.StPkg(gen=0, fp=""), healthy=True, can_return=True, online=0, mem_free=0))
 
 
 def _views() -> dict[str, Any]:
@@ -270,7 +276,8 @@ def _writer(rig: Rig) -> Callable[[sqlite3.Cursor, str, str], None]:
     return write
 
 
-def _assemble(rig: Rig) -> None:
+def engine_of(rig: Rig) -> None:
+    """Новый движок стенда: игрушечные соседние автоматы и писатель роли журнала; автомат кворума называет сборка."""
     rig.engine = Machines(rig.kernel, rig.clock.clock, rig.events, lambda: "boot-1", monotonic=rig.clock.monotonic)
     send = rig.engine.send
 
@@ -284,6 +291,10 @@ def _assemble(rig: Rig) -> None:
                                              facts=lambda cur: {}, initial=initial(key, state), data=Data)
         rig.engine.register(spec, view=_view_of(rig, key, kind))
     rig.engine.journal(_writer(rig))
+
+
+def _assemble(rig: Rig) -> None:
+    engine_of(rig)
     ports: dict[str, Any] = {"qkeys": lambda: rig.qk, "overlaps": lambda: rig.nets, "name": lambda: rig.me}
     rig.side = build_lead(rig.engine, cast(Kernel, _Disk(rig)), rig.keys, rig.session, rig.store, rig.slots,
                           rig.traffic, rig.updates, rig.conf, rig.clock.clock, rig.clock.monotonic, **ports)
@@ -319,4 +330,4 @@ def make(tmp_path: Path, *, role: str = "inviter", gateways: tuple[int, ...] = (
     return rig
 
 
-__all__ = ["FENCED", "LOGGER", "ME", "M_GEN", "PEER", "PeerSt", "Rig", "T", "TIE", "UNFENCED", "make"]
+__all__ = ["FENCED", "LOGGER", "ME", "M_GEN", "PEER", "PeerSt", "Rig", "T", "TIE", "UNFENCED", "engine_of", "make"]
