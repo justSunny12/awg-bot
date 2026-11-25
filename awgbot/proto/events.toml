@@ -2345,8 +2345,8 @@ since = "moment"
 no = "int"
 voters = "int"
 threshold = "int"
-reason = "reason_code"                  # res.model.CodeBy
-off = "reason_code?"                    # quorum.model.OffCode (кворум линии не включён)
+reason = "reason_code"                  # off | alone | short: кворум линии не включён / голосует один / голосов мало
+off = "reason_code?"                    # при reason = off: quorum.model.OffCode, blind (свой зонд слеп) либо other
 [evt_reserveQuorum_code_needed.variant.at_reserve]
 audience = ["admin"]
 fields = { peer_told = "bool", same_admin = "bool" }
