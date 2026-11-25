@@ -58,8 +58,10 @@ def g_first_tick(row: Row, ev: Event, f: object) -> bool:
 
 # ── лишение кворума и уведомление о несказанном ограждении ───────────────────
 def g_lost(row: Row, ev: Event, f: object) -> bool:
+    """Шаг лишения машины лидера. Один голос судьбу сервера не решает: при голосующих меньше двух права записи шаг
+    не отнимает, чей бы он ни был."""
     x, d, t = fx(f).base, data(row), tick(ev)
-    return (t is not None and t.step == "fence" and d.fenced is None and d.adopted is None
+    return (t is not None and t.step == "fence" and t.v >= 2 and d.fenced is None and d.adopted is None
             and x.jrn.holder == "self")
 
 
@@ -71,14 +73,16 @@ def lost(row: Row, ev: Event, f: object) -> Next:
 
 def g_long(row: Row, ev: Event, f: object) -> bool:
     """Несказанное ограждение держится дольше срока: старт — `max(down_s, yes_window_s)`, а пока неслышанные
-    голосующие ещё дают большинство — не меньше `start_quiet_s`; после возврата эпохи словом — `down_s`."""
+    голосующие ещё дают большинство — не меньше `start_quiet_s`. После возврата эпохи словом — дольше, чем нужно
+    исправному возврату: пробы под названной эпохой приходят за окно «да», затем кворум держится срок возврата
+    (`yes_window_s + unfence_s`); срок короче говорил бы «без кворума» при каждом возврате, и следом — «вернулся»."""
     s, d, t = fx(f), data(row), tick(ev)
     fenced = d.fenced
     if t is None or fenced is None or fenced.told or fenced.hold or not t.fenced:
         return False
     timing = s.base.timing
     if not fenced.start:
-        return secs(s.now, fenced.since) >= timing.down_s
+        return secs(s.now, fenced.since) >= timing.yes_window_s + timing.unfence_s
     wait = max(timing.down_s, timing.yes_window_s)
     if t.hopeful:
         wait = max(wait, timing.start_quiet_s)

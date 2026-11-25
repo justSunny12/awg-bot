@@ -192,3 +192,25 @@ def test_reads_do_not_wait_for_the_input_lock(tmp_path):
         gate.set()
         ticking.join(10)
     assert not ticking.is_alive()
+
+
+def test_status_names_no_more_than_eight_reasons(tmp_path):
+    rig = make(tmp_path).up()
+    rig.nets = tuple(f"192.0.{n}.0/24" for n in range(12))
+    assert len(rig.side.off()) == 12 and len(rig.side.st_part().why) == 8
+
+
+def test_a_told_tie_is_not_closed_on_the_way_out(tmp_path):
+    """Цена ошибки: ничья закрывается исходом «остались» посреди переезда, который её и кончает."""
+    rig = make(tmp_path, gateways=(1,)).lead()
+    for _ in range(T.tie_s // 10 + 2):
+        rig.see("b")
+        rig.see("a1", w="uns")
+        rig.side.tick()
+        rig.shift(10)
+    assert rig.state() == "tie"
+    for step in ("pointing", "handing", "confirming"):
+        rig.put("out", state=step)
+        rig.shift(T.tie_clear_s + 10)
+        rig.side.tick()
+    assert rig.state() == "tie" and rig.data().tie.over is None and not rig.told(TIE_OVER)

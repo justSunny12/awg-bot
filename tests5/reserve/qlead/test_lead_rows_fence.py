@@ -89,11 +89,15 @@ def test_t27_waits_its_time() -> None:
     assert which(row("fenced", lead(fenced=replace(F_START, hold=True, since=at(-900)))), hopeful, f) == ""
 
 
-def test_t27_fence_after_epoch_return_waits_down() -> None:
+def test_t27_fence_after_epoch_return_waits_a_sound_return() -> None:
+    """Цена ошибки: каждый возврат эпохи словом говорит «без кворума», хотя раньше срока возврата его и не бывает."""
     f = snap(jrn=FJRN)
-    back = Fenced(since=at(-15), told=False, start=False, hold=False)
+    t = f.base.timing
+    sound = t.yes_window_s + t.unfence_s
+    assert sound > t.down_s
+    back = Fenced(since=at(-sound), told=False, start=False, hold=False)
     assert which(row("fenced", lead(fenced=back)), lt(fenced=True), f) == "T27"
-    assert which(row("fenced", lead(fenced=replace(back, since=at(-10)))), lt(fenced=True), f) == ""
+    assert which(row("fenced", lead(fenced=replace(back, since=at(1 - sound)))), lt(fenced=True), f) == ""
 
 
 def test_t27_start_fence_of_machine_not_starting_is_not_said() -> None:
@@ -117,6 +121,12 @@ def test_t28_fence_step_takes_write_right(state: str) -> None:
     assert (nxt.role, nxt.role_why) == ("fenced", "fence_quorum")
     assert said(nxt) == [FENCED_EVT]
     assert nxt.emits[0].fields == {"server": "alpha", "since": NOW, "yes": 1, "voters": 3}
+
+
+def test_t28_one_voter_does_not_take_write_right() -> None:
+    """Цена ошибки: сервер без шлюзов останавливается от молчания одного второго сервера."""
+    assert which(row(), lt("fence", yes=0, v=1), snap()) == ""
+    assert which(row(), lt("fence", yes=0, v=2), snap()) == "T28"
 
 
 def test_t28_hold_step_does_nothing() -> None:

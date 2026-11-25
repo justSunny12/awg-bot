@@ -1,12 +1,14 @@
 """Снимок фактов `quorum_lead` у сервера: каждое поле — по определению договора (`model.LeadFacts`)."""
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import get_args
 
 import pytest
 
 from awgbot.agent.quorum.model import Off
 from awgbot.agent.reserve.fsm.views import OutState
+from awgbot.agent.wire.quorum.nodes import MAX_SLOT
 
 from ._make import ME, PEER, PeerSt, make
 
@@ -158,3 +160,37 @@ def test_broken_timing_is_a_reason_and_the_digits_come_from_settings(tmp_path):
     x = rig.facts()
     assert (x.timing.up_s, x.timing.port) == (20, 4711)
     assert Off("timing", rule="up") in x.off
+
+
+def test_the_last_slot_of_the_probe_plan_is_a_member(tmp_path):
+    rig = make(tmp_path)
+    rig.gateways(MAX_SLOT, MAX_SLOT + 1)
+    x = rig.facts()
+    assert x.members.form.members == ("a", "b", f"a{MAX_SLOT}") and x.members.form.g == 1
+    assert [o.slot for o in x.off if o.code == "slot"] == [MAX_SLOT + 1]
+
+
+def test_keys_are_not_confirmed_by_a_polynomial_without_holders(tmp_path):
+    rig = make(tmp_path)
+    rig.poly()
+    assert rig.facts().keys_confirmed
+    rig.qk = replace(rig.qk, holders=())
+    assert not rig.facts().keys_confirmed
+
+
+def test_peer_idle_is_not_taken_from_a_status_of_the_adoption_second(tmp_path):
+    """`st` той же секунды могло прийти и до принятия эпохи: следующее скажет то же."""
+    rig = make(tmp_path).lead()
+    rig.see("b", e=rig.jrn.epoch + 2)
+    rig.put("session", peer_st=PeerSt("idle"), peer_st_at=rig.data().adopted.at)
+    assert not rig.facts().peer_idle
+
+
+def test_the_peer_status_and_the_confirmed_members_go_into_the_snapshot(tmp_path):
+    rig = make(tmp_path)
+    assert rig.facts().peer_st is None and not rig.facts().acked
+    st = PeerSt("serving")
+    rig.put("session", peer_st=st, peer_st_at=rig.clock.moment())
+    rig.up()
+    x = rig.facts()
+    assert x.peer_st is st and x.acked

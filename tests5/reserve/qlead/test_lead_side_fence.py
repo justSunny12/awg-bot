@@ -36,7 +36,9 @@ def test_start_fence_is_lifted_silently_by_the_first_quorum(tmp_path):
     rig.restart()
     assert rig.state() == "fenced" and rig.roles == [("fenced", "fence_start")]
     assert rig.data().fenced is not None and rig.data().fenced.start and not rig.data().fenced.told
+    assert rig.side.tally() is None
     rig.side.tick()
+    assert rig.side.tally() is not None, "машину после перезапуска заводит такт, а не только проба"
     assert rig.roles == [("fenced", "fence_start")]
     rig.see(*rig.voters())
     rig.side.tick()
@@ -186,3 +188,84 @@ def test_write_right_given_past_the_rule_is_lost_down_s_later(tmp_path):
     rig.shift(1)
     rig.side.due()
     assert rig.state() == "fenced" and rig.roles[-1] == ("fenced", "fence_quorum") and len(rig.told(FENCED)) == 2
+
+
+def test_a_single_voter_machine_holds_no_fence(tmp_path):
+    """Цена ошибки: ответчик сервера без шлюзов называет себя ограждённым, а срок лишения после первого шлюза идёт
+    не от пропажи кворума."""
+    rig = make(tmp_path, gateways=()).up()
+    assert rig.see("b")[0].r == "lead"
+
+
+def _first_gateway(rig):
+    """Первый шлюз вошёл в состав: предложение и подтверждение второй стороны."""
+    rig.gateways(1)
+    rig.poly()
+    rig.side.tick()
+    mine = rig.data().mine
+    assert mine.members == ("a", "b", "a1") and rig.side.pending()
+    assert rig.side.word_in(QMemOk(mine.l, mine.g))
+    assert rig.voters() == ("b", "a1")
+
+
+def test_the_first_gateway_does_not_fence_a_leader_the_peer_sees(tmp_path):
+    """Цена ошибки: включение голосования первым шлюзом останавливает запись на исправной паре."""
+    rig = make(tmp_path, gateways=()).up()
+    rig.shift(600)
+    rig.see("b")
+    _first_gateway(rig)
+    rig.side.tick()
+    assert rig.state() == "leading" and not rig.roles and "T26" not in rig.rules()
+    assert rig.side.wait_s() == T.yes_window_s
+
+
+def test_the_first_gateway_fences_at_once_a_leader_nobody_sees(tmp_path):
+    """Машина при росте числа голосующих не пересоздаётся (как в 4.2.0): срок лишения идёт от пропажи кворума, а не
+    от вступления состава в силу. Цена ошибки: сервер, которого не видит никто, пишет ещё срок лишения либо
+    огораживается молча «стартом»."""
+    rig = make(tmp_path, gateways=()).up()
+    rig.see("b")
+    rig.shift(T.yes_window_s + T.down_s + 60)
+    _first_gateway(rig)
+    rig.side.tick()
+    assert rig.state() == "fenced" and rig.roles == [("fenced", "fence_quorum")]
+    said = rig.told(FENCED)
+    assert len(said) == 1 and (said[0].fields["yes"], said[0].fields["voters"]) == (0, 2)
+
+
+def test_a_machine_that_left_before_its_first_tick_is_not_fenced_by_start_on_return(tmp_path):
+    """Цена ошибки: вернувшийся домой сервер огораживается «стартом», хотя журнал ему передан возвратом."""
+    rig = make(tmp_path).up()
+    rig.restart(start=False)
+    rig.see("b")                                     # машину завела проба: первого такта дома ещё не было
+    rig.put("out", state="pointing")                 # уход начат и сорван: события такта в отъезде не было
+    rig.side.tick()
+    rig.shift(200)
+    rig.put("out", state="home")
+    rig.side.tick()
+    assert rig.state() == "leading" and not rig.roles and "T26" not in rig.rules()
+    assert rig.side.wait_s() == T.down_s
+
+
+def test_a_journal_fenced_for_its_own_reason_fences_the_machine(tmp_path):
+    """Цена ошибки: журнал записи не даёт, а ответчик называет сервер лидером с правом записи."""
+    rig = make(tmp_path).lead()
+    rig.put("jrn_meta", role="fenced", fence=("code",))
+    rig.side.tick()
+    assert rig.see("b")[0].r == "fenced" and rig.data().fenced is None and not rig.roles
+
+
+def test_untold_start_fence_waits_for_unheard_voters(tmp_path):
+    """Цена ошибки: после перезапуска «без кворума» говорится раньше, чем голосующие, пережидавшие плановую паузу
+    лидера, прислали первую пробу."""
+    rig = make(tmp_path).lead()
+    rig.restart()
+    wait = max(T.down_s, T.yes_window_s)
+    assert T.start_quiet_s > wait + 1
+    rig.shift(wait + 1)
+    rig.side.tick()
+    assert not rig.told(FENCED), "никто из голосующих ещё не слышан: большинство возможно"
+    rig.shift(T.start_quiet_s - wait)
+    rig.side.tick()
+    fenced = rig.data().fenced
+    assert len(rig.told(FENCED)) == 1 and fenced.told and fenced.start
