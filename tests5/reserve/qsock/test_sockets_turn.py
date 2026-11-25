@@ -9,7 +9,7 @@ import logging
 
 import pytest
 
-from awgbot.agent.reserve.quorum.sock_model import POLL_S
+from awgbot.agent.reserve.quorum.sock_model import POLL_S, REPLY_POLL_S
 from awgbot.agent.wire.quorum.addrs import node_addr
 
 from ._make import LOGGER, SRC_PORT, lines, make, reply_to
@@ -45,6 +45,47 @@ def test_turn_waits_no_longer_than_the_nearest_term(lead_wait, voters_wait, want
         rig.voters_wait = voters_wait
     rig.spin()
     assert rig.waits() == [want]
+
+
+def _terms(side: str, terms: list[float]) -> list[float]:
+    """Сроки ожидания оборотов, когда сторона `side` оборот за оборотом отдаёт сроки `terms`, а вторая — «нечего»."""
+    rig = make()
+    for term in terms:
+        if side == "lead":
+            rig.lead_wait = term
+        else:
+            rig.voters_wait = term
+        rig.spin()
+    assert rig.fail == {} and rig.stop.waits == [], "обороты шли без сбоев"
+    return rig.waits()
+
+
+@pytest.mark.parametrize("side", ["lead", "voters"])
+def test_term_that_came_once_is_not_waited(side):
+    """Цена ошибки: срок машины пришёл, а оборот ждёт на ответчике — лишение кворума опаздывает."""
+    assert _terms(side, [0]) == [0]
+
+
+@pytest.mark.parametrize("side", ["lead", "voters"])
+def test_zero_term_that_does_not_go_away_is_waited_from_the_second_turn(side):
+    """Цена ошибки: сосед, чей срок остаётся на «сейчас», крутит поток без пауз и без единого сбоя."""
+    assert _terms(side, [0, 0, 0]) == [0, REPLY_POLL_S, REPLY_POLL_S]
+
+
+@pytest.mark.parametrize("side", ["lead", "voters"])
+def test_nonzero_term_starts_the_count_of_zero_turns_anew(side):
+    """Цена ошибки: срок, пришедший после обычного ожидания, исполняется с опозданием."""
+    assert _terms(side, [0, 0.4, 0]) == [0, 0.4, 0]
+
+
+def test_zero_terms_of_both_sides_in_turn_count_as_one_run():
+    """Цена ошибки: два соседа, по очереди отдающие ноль, крутят поток без пауз."""
+    rig = make()
+    rig.lead_wait, rig.voters_wait = 0, 0.7
+    rig.spin()
+    rig.lead_wait, rig.voters_wait = 0.7, 0
+    rig.spin()
+    assert rig.waits() == [0, REPLY_POLL_S]
 
 
 def test_steps_go_in_the_order_of_the_turn():

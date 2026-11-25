@@ -5,8 +5,10 @@
 каждым оборотом, была датаграмма или нет: лишение кворума приходит ровно в срок, не дожидаясь такта.
 
 Сбой шага остальные шаги оборота не отменяет и задачу не роняет. После сбойного оборота следующий ждёт на ответчике
-ровно `POLL_S`: срок машины, который не удаётся исполнить, иначе дал бы горячий круг. Строка журнала о сбое шага —
-раз на эпизод: до первого удачного вызова того же шага.
+ровно `POLL_S`: срок машины, который не удаётся исполнить, иначе дал бы горячий круг. Тот же круг без сбоя — срок
+соседей, который остаётся нулевым: один нулевой оборот идёт без ожидания (срок пришёл), второй подряд и дальше ждут
+`REPLY_POLL_S`, пока оборот не прождёт ненулевой срок. Строка журнала о сбое шага — раз на эпизод: до первого
+удачного вызова того же шага.
 """
 from __future__ import annotations
 
@@ -16,7 +18,7 @@ from typing import Callable, Final
 
 from awgbot.agent.reserve.quorum.probe_peers import err
 from awgbot.agent.reserve.quorum.responder import Responder
-from awgbot.agent.reserve.quorum.sock_model import POLL_S, LeadDoor, VoterTurn
+from awgbot.agent.reserve.quorum.sock_model import POLL_S, REPLY_POLL_S, LeadDoor, VoterTurn
 
 log = logging.getLogger("awgbot.agent.reserve")
 
@@ -27,6 +29,7 @@ class Sockets:
         self._responder: Final = responder
         self._voters: Final = voters
         self._bad = False                                # прошлый оборот был сбойным
+        self._zeros = 0                                  # сколько оборотов подряд срок соседей — ноль
         self._told: set[str] = set()                     # шаги, чей сбой уже назван
 
     def run(self, stop: threading.Event) -> None:
@@ -56,6 +59,12 @@ class Sockets:
                 t = POLL_S
             else:
                 self._told.discard("wait")
+        if t > 0:
+            self._zeros = 0
+        else:
+            self._zeros += 1
+            if self._zeros > 1:
+                t = REPLY_POLL_S                         # срок пришёл и не уходит: без паузы — холостой круг
         try:
             self._responder.turn(t)
         except Exception as e:                           # noqa: BLE001

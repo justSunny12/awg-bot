@@ -240,6 +240,7 @@ _IFACES: Final = frozenset({"ifaces", "params", "occupied", "addrs", "addr_put",
                             "heads", "show", "live_addrs", "link_live", "link_allowed_put"})
 _SERVICE: Final = frozenset({"alive", "alive_refresh", "restart"})
 SERVED: Final = {"server": _IFACES | _SERVICE, "gateway": _SERVICE,
-                 # служба хоста зоны не заводит и не гасит интерфейсов, образов и перезапуска не даёт
-                 "guest": (_IFACES - {"iface_define", "iface_promote", "iface_retire", "package_image"})
+                 # служба хоста зоны не заводит и не гасит интерфейсов, образов и перезапуска не даёт; пиры-зонды
+                 # клона приезжают гостю пакетом резерва — своей кладкой он их не кладёт
+                 "guest": (_IFACES - {"iface_define", "iface_promote", "iface_retire", "package_image", "probe_put"})
                           | {"alive", "alive_refresh"}}

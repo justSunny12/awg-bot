@@ -78,7 +78,28 @@ def test_foreign_source_is_told_once_per_node_and_address(caplog):
     rig.turn()
     rig.probe("a2", 5, ip=A1)
     rig.turn()
-    assert [line[1:] for line in lines(caplog, "resp_src")] == [("a1", A2), ("a1", OUTSIDE), ("a2", A1)]
+    assert [line[1:] for line in lines(caplog, "resp_src")] == [("a1", A2), ("a1", "foreign"), ("a2", A1)]
+    assert rig.count("lead.probe_in") == 0
+
+
+def test_source_inside_the_probe_block_is_named_in_the_journal(caplog):
+    """Цена ошибки: неверная запись зонда видна в журнале, а какой адрес перепутан — нет."""
+    rig = make()
+    rig.probe("a1", ip=A2)
+    rig.turn()
+    assert lines(caplog, "resp_src") == [("resp_src", "a1", A2)]
+    assert A2 in " ".join(r.getMessage() for r in caplog.records)
+
+
+def test_source_outside_the_probe_block_is_not_written_to_the_journal(caplog):
+    """Цена ошибки: адрес туннеля пользователя, с которого пришла проба, остаётся в журнале."""
+    rig = make()
+    for s, ip in enumerate([OUTSIDE, "192.0.2.8", OUTSIDE]):
+        rig.probe("a1", s + 1, ip=ip)
+        rig.turn()
+    assert lines(caplog, "resp_src") == [("resp_src", "a1", "foreign")] * 2, "память — по настоящему адресу"
+    said = " ".join(r.getMessage() for r in caplog.records)
+    assert "foreign" in said and "192.0.2." not in said
     assert rig.count("lead.probe_in") == 0
 
 

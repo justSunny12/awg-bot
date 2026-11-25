@@ -83,8 +83,44 @@ def test_close_while_the_host_refuses_leaves_no_retry_term():
     assert rig.count("host.socket") == 2
 
 
-@pytest.mark.xfail(strict=True, reason="close() снимает память под замком, а шов закрывает после него: оборот, "
-                                       "открывший сокет в этот промежуток, остаётся со снятым сокетом и считает его открытым")
+def _after(rig: Any, what: str, action: Callable[[], None]) -> None:
+    """Что делает мир сразу за первым вызовом соседа `what` (после его исхода)."""
+    note = rig._note
+    done: list[str] = []
+
+    def spy(called: str, /, **args: Any) -> None:
+        note(called, **args)
+        if called == what and not done:
+            done.append(called)
+            action()
+
+    rig._note = spy
+
+
+def test_turn_that_opens_right_after_the_seam_is_closed_leaves_no_second_socket():
+    """Цена ошибки: сокет, открытый оборотом сразу за закрытием шва, остаётся в шве неучтённым и держит порт —
+    новое открытие на тот же адрес и порт срывается."""
+    rig = make()
+    rig.turn()
+    # оборот своего потока прошёл целиком между закрытием шва и вторым снятием памяти в close()
+    _after(rig, "dgram.close", rig.turn)
+    rig.responder.close()
+    assert rig.names(*SOCKET) == ["dgram.adopt", "dgram.close", "dgram.adopt"]
+    p = rig.probe("a1")
+    rig.turn()
+    assert rig.names(*SOCKET)[3:] == ["dgram.close", "dgram.adopt"], "оставшийся в шве сокет закрыт до нового открытия"
+    assert rig.args("lead.probe_in") == [{"p": p}] and len(rig.sent()) == 1
+
+
+def test_close_without_a_race_closes_the_seam_once_and_the_next_open_does_not_close_again():
+    """Цена ошибки: страховка от гонки закрывает шов лишний раз при обычной остановке."""
+    rig = make()
+    rig.turn()
+    rig.responder.close()
+    rig.turn()
+    assert rig.names(*SOCKET) == ["dgram.adopt", "dgram.close", "dgram.adopt"]
+
+
 def test_close_overtaken_by_a_turn_does_not_leave_the_responder_deaf():
     """Цена ошибки: ответчик считает сокет открытым, шов его уже закрыл — пробы без ответа, лидер теряет кворум."""
     rig = make()

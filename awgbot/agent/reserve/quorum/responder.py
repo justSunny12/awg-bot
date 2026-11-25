@@ -8,7 +8,12 @@
 Проба считается, только когда её линия — линия открытого сокета, а узел — тот, чей адрес источника: подписи поверх
 туннеля нет, узел подтверждает адрес зонда. Счёт и ответ — у машины лидера (`LeadDoor.probe_in`).
 
+Проба с адреса не того узла в счёт не идёт и называется в журнале раз на пару (узел, адрес); сам адрес пишется,
+только когда он из блока зондов: иной источник — адрес туннеля пользователя, в журнале вместо него слово `foreign`.
+
 Оборот идёт в одном потоке; `close` вправе звать другой. Память — под коротким замком, соседи и шов — вне его.
+Поэтому `close` снимает память дважды, до закрытия шва и после него: оборот, открывший сокет в промежутке, не
+остаётся с отметкой открытого сокета при пустом шве.
 Строки журнала — кодами, раз на эпизод: при первом сбое шага и снова только после его удачи.
 """
 from __future__ import annotations
@@ -21,7 +26,7 @@ from awgbot.agent.peers import api as peers_api
 from awgbot.agent.reserve.quorum.api import Dgram, QuorumHost
 from awgbot.agent.reserve.quorum.probe_peers import err, main_iface
 from awgbot.agent.reserve.quorum.sock_model import PLAN_S, RESP_SOCK_RETRY_S, SRC_TOLD_MAX, IfIndex, LeadDoor
-from awgbot.agent.wire.quorum.addrs import node_of_addr, responder_addr
+from awgbot.agent.wire.quorum.addrs import is_probe, node_of_addr, responder_addr
 from awgbot.agent.wire.quorum.nodes import Side
 from awgbot.agent.wire.quorum.probe import Probe
 from awgbot.proto.types import Addr4, IfName, Port
@@ -53,6 +58,7 @@ class Responder:
         self._plan_at: float | None = None
         self._refused_at: float | None = None
         self._closes = 0                                 # счётчик `close`: открытие, начатое до него, не в счёт
+        self._stale = False                              # в шве мог остаться сокет, открытый поверх `close`
         self._told: set[str] = set()                     # коды шагов, чей сбой уже назван
         self._src_told: set[tuple[str, str]] = set()
 
@@ -75,7 +81,8 @@ class Responder:
             return
         if node_of_addr(opened.l, str(ip)) != p.n:
             if self._src_first(p.n, str(ip)):
-                log.warning("%s node=%s src=%s", "resp_src", p.n, ip)
+                # адрес вне блока зондов — адрес туннеля пользователя: в журнал он не идёт
+                log.warning("%s node=%s src=%s", "resp_src", p.n, ip if is_probe(str(ip)) else "foreign")
             return
         try:
             reply = self._lead.probe_in(p)
@@ -100,11 +107,22 @@ class Responder:
     def close(self) -> None:
         """Сокет закрыт; следующий оборот перечитывает план и открывает сразу."""
         with self._lock:
-            self._closes += 1
-            self._open, self._index = None, 0
-            self._refused_at = None
-            self._plan_at = None
+            self._forget()
         self._dgram.close()
+        # оборот другого потока мог открыть сокет между снятием памяти и закрытием шва — тогда шов закрыл уже новый
+        # сокет, а отметка открытого осталась. Второе снятие: открытие, не успевшее отметиться, увидит новый счётчик
+        # и закроет само; успевшее — открыто ли оно до закрытия шва или после, не узнать: шов чистит следующий оборот
+        with self._lock:
+            if self._open is not None:
+                self._stale = True
+            self._forget()
+
+    def _forget(self) -> None:
+        """Под замком: сокета нет, срока повтора и срока плана нет; открытие, начатое раньше, больше не в счёт."""
+        self._closes += 1
+        self._open, self._index = None, 0
+        self._refused_at = None
+        self._plan_at = None
 
     # ── шаги ─────────────────────────────────────────────────────────────────
     def _plan(self) -> None:
@@ -146,6 +164,9 @@ class Responder:
     def _socket(self) -> None:
         with self._lock:
             want, opened, refused, closes = self._want, self._open, self._refused_at, self._closes
+            stale, self._stale = self._stale, False
+        if stale:
+            self._dgram.close()                          # сокет, открытый поверх закрытия из другого потока
         if opened is not None and opened != want:
             self._dgram.close()
             with self._lock:
