@@ -33,8 +33,8 @@ from awgbot.agent.reserve.quorum import probe_record
 from awgbot.agent.reserve.quorum.api import QuoRefused, QuorumHost
 from awgbot.agent.reserve.quorum.model import PEERS_SYNC_S, PROBE_APPLY_S
 from awgbot.agent.reserve.quorum.probe_addr import ProbeAddr
-from awgbot.agent.reserve.quorum.probe_model import (PROBE_OPT_KEYS, PROBE_OPT_VALUE_MAX, Addrs, LeadRead, OwnProbe,
-                                                     OwnView, ProbeNode, ProbesState, WantedProbe, probe_iface)
+from awgbot.agent.reserve.quorum.probe_model import (PROBE_OPT_KEYS, Addrs, LeadRead, OwnProbe, OwnView, ProbeNode,
+                                                     ProbesState, WantedProbe, probe_iface)
 from awgbot.agent.reserve.quorum.probe_peers import ProbePeers, err, main_iface
 from awgbot.agent.reserve.session.api import Session
 from awgbot.agent.wire.quorum import addrs as qaddrs
@@ -97,6 +97,10 @@ def _stale(rec: ProbesState | None, plan: Plan) -> bool:
     return tuple((n.node, n.addr) for n in rec.nodes) != plan
 
 
+def _find(rec: ProbesState | None, node: Node) -> ProbeNode | None:
+    return next((x for x in rec.nodes if x.node == node), None) if rec is not None else None
+
+
 class ProbeSide:
     def __init__(self, kernel: Kernel, state: State, session: Session, store: PairStore, host: QuorumHost,
                  peers: peers_api.Api, clock: Clock, mono: Callable[[], float], *, lead: LeadRead, addrs: Addrs,
@@ -125,8 +129,7 @@ class ProbeSide:
         self._clean_n = 0
         self._bad_told = False
         self._say_bad = False
-        self._params_bad = False
-        self._long_told: set[str] = set()
+        self._src_bad: Final[set[str]] = set()           # источники параметров зонда, о сбое которых уже сказано
         self._node_told: set[str] = set()
 
     # ── общее ────────────────────────────────────────────────────────────────
@@ -170,8 +173,7 @@ class ProbeSide:
             self._applied = None
             self._redo = False
             self._say_bad = False
-            self._params_bad = False
-            self._long_told = set()
+            self._src_bad.clear()
             self._node_told = set()
         self._addr.reset()
 
@@ -182,11 +184,16 @@ class ProbeSide:
             told.add(key)
         return True
 
-    def _params_failed(self, why: str) -> None:
+    def _src_failed(self, src: str, e: Exception) -> None:
         with self._lock:
-            told, self._params_bad = self._params_bad, True
-        if not told:                                     # раз на эпизод: параметры спрашивают каждый такт
-            log.warning("%s err=%s", "probe_params", why)
+            told = src in self._src_bad
+            self._src_bad.add(src)
+        if not told:                                     # раз на эпизод источника: параметры спрашивают каждый такт
+            log.warning("%s src=%s err=%s", "probe_params", src, err(e))
+
+    def _src_ok(self, src: str) -> None:
+        with self._lock:                                 # эпизод закрывает ответ того же источника, не чужого
+            self._src_bad.discard(src)
 
     # ── такт ─────────────────────────────────────────────────────────────────
     def tick(self) -> None:
@@ -265,13 +272,6 @@ class ProbeSide:
         p = self.probe_for(other_side(side), "h")
         if p is None:
             return
-        opts: list[AwgOpt] = []
-        for o in p.opts:
-            if len(o.value) <= PROBE_OPT_VALUE_MAX:
-                opts.append(o)
-            elif self._once(self._long_told, o.key):     # длиннее слово не возит: оно не разобралось бы целиком
-                log.warning("%s key=%s", "qprobe_opt_long", o.key)
-        p = replace(p, opts=tuple(opts))
         with self._lock:
             if self._sent == (g, p):
                 return
@@ -320,26 +320,37 @@ class ProbeSide:
     # ── параметры зонда узлу ─────────────────────────────────────────────────
     def probe_for(self, node: Node, target: Target, host: Addr4 | None = None) -> ProbeParams | None:
         side = self._side()
-        if side is None:
+        n = _find(self._read(side), node) if side is not None else None
+        if side is None or n is None:
             return None
-        rec = self._read(side)
-        n = next((x for x in rec.nodes if x.node == node), None) if rec is not None else None
-        if n is None:
+        try:
+            return self._probe(side, n, target, host)
+        except Exception:                                # noqa: BLE001 — параметров не узнать: зонда пока нет
             return None
+
+    def _probe(self, side: Side, n: ProbeNode, target: Target, host: Addr4 | None = None) -> ProbeParams | None:
+        """Параметры зонда узла `n`. Исключение соседа уходит вызывающему (строка — раз на эпизод источника):
+        «не узнать» — не «зонда нет». `None` — сосед ответил, а значения нет."""
         try:
             iface = main_iface(self._peers)
             if iface is None:
                 return None
             params = self._peers.params(iface)
-            if host is None:
+        except Exception as e:                           # noqa: BLE001
+            self._src_failed("params", e)
+            raise
+        self._src_ok("params")
+        if host is None:
+            src = "own_ip" if target == "h" else "peer_ip"
+            try:
                 host = self._addrs.own_ip() if target == "h" else self._addrs.peer_ip()
-        except Exception as e:                           # noqa: BLE001 — параметров не узнать: зонда пока нет
-            self._params_failed(err(e))
-            return None
-        with self._lock:
-            self._params_bad = False
+            except Exception as e:                       # noqa: BLE001
+                self._src_failed(src, e)
+                raise
+            self._src_ok(src)
         if params.port is None or not host:
             return None
+        # по длине значения не отсеиваются: предел значения у `peers` равен пределу слова `qprobe`
         opts = tuple(AwgOpt(key=o.key, value=o.value) for o in params.opts if o.key in PROBE_OPT_KEYS and o.value)
         return ProbeParams(addr=n.addr, priv=n.priv, opts=opts, peer_pub=params.pub, psk=n.psk,
                            allowed=qaddrs.responder_addr(side, clone=(target == "r")),
@@ -347,18 +358,26 @@ class ProbeSide:
 
     # ── входящий `qprobe` ────────────────────────────────────────────────────
     def _peer_hosts(self) -> set[str]:
-        """Адреса второй стороны, куда вправе вести свой зонд к её ответчику."""
+        """Адреса второй стороны, куда вправе вести свой зонд к её ответчику. Источник, которого не узнать, — строка
+        раз на эпизод; сверка идёт по оставшимся."""
         hosts: set[str] = set()
-        st = self._session.peer_st()
-        if st is not None:
-            hosts.add(str(st.host or ""))
+        try:
+            st = self._session.peer_st()
+        except Exception as e:                           # noqa: BLE001 — остальные источники в силе
+            self._src_failed("peer_st", e)
+        else:
+            self._src_ok("peer_st")
+            if st is not None:
+                hosts.add(str(st.host or ""))
         peer = self._store.peer()
         if peer is not None:
             hosts.add(str(peer.host or ""))
         try:
             hosts.add(str(self._addrs.peer_ip() or ""))
         except Exception as e:                           # noqa: BLE001 — остальные источники в силе
-            self._params_failed(err(e))
+            self._src_failed("peer_ip", e)
+        else:
+            self._src_ok("peer_ip")
         hosts.discard("")
         return hosts
 
@@ -390,6 +409,10 @@ class ProbeSide:
 
     # ── свои интерфейсы зондов ───────────────────────────────────────────────
     def wanted(self) -> Mapping[IfName, WantedProbe]:
+        """Свои интерфейсы зондов, которые должны стоять. Исключение соседа — `view`, `lead.away`,
+        `session.peer_st`, а в отъезде и источников параметров зонда клона (`peers.params`, `addrs.peer_ip`) — уходит
+        вызывающему: желаемого не узнать — не «интерфейс не нужен». Сосед ответил, а зонда клона нет (узла нет в
+        записи, порта нет, адрес второй стороны не определился) — интерфейс клона не нужен."""
         side = self._side()
         if side is None:
             return {}
@@ -405,7 +428,8 @@ class ProbeSide:
             out[name] = WantedProbe(name=name, l=mine.l, target="h",
                                     probe=_core(replace(mine.probe, endpoint=endpoint)), port=port)
         if self._lead.away():
-            clone = self.probe_for(side, "r")
+            n = _find(rec, side)
+            clone = self._probe(side, n, "r") if n is not None else None
             if clone is not None:
                 name = probe_iface(side, "r")
                 out[name] = WantedProbe(name=name, l=side, target="r", probe=_core(clone), port=None)

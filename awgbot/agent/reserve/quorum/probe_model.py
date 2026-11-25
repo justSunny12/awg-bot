@@ -27,9 +27,6 @@ from awgbot.proto.types import Addr4, IfName, Max, Min, Moment, Port, WgKey, WgP
 
 # параметры протокола интерфейса AWG сервера, которые несёт зонд к нему (остальные ключи конфига — не зонду)
 PROBE_OPT_KEYS: Final[tuple[str, ...]] = (*OBF_KEYS, "I1")
-# предел значения параметра в слове `qprobe` (`wire.quorum.words.AwgOpt.value`) и у интерфейса
-# (`core.iface.model.OPT_VALUE`): параметр длиннее в зонд не идёт
-PROBE_OPT_VALUE_MAX: Final = 8192
 NODES_MAX: Final = 64                    # узлов состава линии — как предел `QMem.members`
 
 
@@ -97,7 +94,8 @@ class LeadRead(Protocol):
 
 class Addrs(Protocol):
     """Адреса серверов пары для конечных точек зондов и сверки хоста `qprobe` (исполняет `record.api.Record`; без
-    похода в сеть на каждый вызов — память модуля записи). Не определился — `None`."""
+    похода в сеть на каждый вызов — память модуля записи). Не определился — `None`. `own_ip` и `peer_ip` могут
+    бросить (отказ модуля записи) — вызывающий ловит: это «не узнать», не «адреса нет»."""
 
     def own_ip(self) -> Addr4 | None: ...
 
@@ -111,5 +109,5 @@ class OwnView(Protocol):
     def __call__(self, name: IfName) -> View | None: ...
 
 
-__all__ = ["Addrs", "LeadRead", "NODES_MAX", "OwnProbe", "OwnView", "PROBE_OPT_KEYS", "PROBE_OPT_VALUE_MAX",
-           "ProbeNode", "ProbesState", "WantedProbe", "probe_iface"]
+__all__ = ["Addrs", "LeadRead", "NODES_MAX", "OwnProbe", "OwnView", "PROBE_OPT_KEYS", "ProbeNode", "ProbesState",
+           "WantedProbe", "probe_iface"]

@@ -210,6 +210,40 @@ def test_unknown_wanted_touches_nothing_and_the_next_apply_goes_at_once(tmp_path
     assert rig.hops() == ["quo_state", "quo_up"], "после довоза срок снова в силе"
 
 
+@pytest.mark.parametrize("what", ["peers.params", "addrs.peer_ip"])
+def test_unknown_clone_params_keep_the_standing_clone_probe(tmp_path: Path, caplog: pytest.LogCaptureFixture,
+                                                            what: str) -> None:
+    """Цена ошибки: сбой соседа в отъезде выглядит как «зонд клона не нужен» — он снят, и свой голос о клоне
+    слепнет на время сбоя."""
+    rig = _with_mine(tmp_path, away=True)
+    first = dict(rig.side.apply())
+    assert sorted(first) == sorted(rig.up) == ["awgqar", "awgqbh"]
+    rig.mark()
+    rig.breaks(what)
+    with pytest.raises(RuntimeError):
+        rig.side.wanted()
+    assert rig.side.probe_for("a", "r") is None
+    assert dict(rig.side.apply()) == first
+    assert dict(rig.side.apply(force=True)) == first
+    assert rig.hops() == [] and sorted(rig.up) == ["awgqar", "awgqbh"]
+    assert codes(caplog).count("probe_wanted") == 2
+    rig.mends(what)
+    assert dict(rig.side.apply()) == first
+    assert rig.hops() == ["quo_state", "quo_up", "quo_up"], "сосед ответил — применение идёт без ожидания срока"
+
+
+def test_peer_address_answered_as_absent_drops_the_clone_probe(tmp_path: Path,
+                                                               caplog: pytest.LogCaptureFixture) -> None:
+    """Сосед ответил, адреса нет — это «зонда нет», а не «не узнать»: интерфейс клона не нужен и снимается."""
+    rig = _with_mine(tmp_path, away=True)
+    rig.side.apply()
+    rig.mark()
+    rig.peer_ip(None)
+    assert sorted(rig.side.apply()) == ["awgqbh"]
+    assert rig.hargs("quo_down") == [{"name": "awgqar"}] and sorted(rig.up) == ["awgqbh"]
+    assert "probe_wanted" not in codes(caplog) and "probe_params" not in codes(caplog)
+
+
 def test_unknown_wanted_before_any_apply_is_empty(tmp_path: Path) -> None:
     rig = _with_mine(tmp_path)
     rig.breaks("lead.away")

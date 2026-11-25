@@ -7,7 +7,6 @@ from typing import Any, Iterator
 
 import pytest
 
-from awgbot.agent.reserve.quorum import probe_side
 from awgbot.agent.reserve.quorum.probe_side import probe_text
 from awgbot.agent.wire.gwchan import check_conf
 from awgbot.agent.wire.gwchan.doc import QuorumPoint, QuorumSection
@@ -45,21 +44,6 @@ def test_foreign_and_empty_options_stay_out_of_the_word(tmp_path: Path) -> None:
     rig.opts = (("Jc", "4"), ("Zz", "1"), ("S1", ""), ("I1", "<b 0x01>"))
     rig.side.tick()
     assert rig.words()[0].probe.opts == (AwgOpt("Jc", "4"), AwgOpt("I1", "<b 0x01>"))
-
-
-def test_too_long_option_stays_out_and_is_told_once(tmp_path: Path, caplog: pytest.LogCaptureFixture,
-                                                    monkeypatch: pytest.MonkeyPatch) -> None:
-    """Цена ошибки: слово с параметром длиннее предела вторая сторона не разберёт — зонда у неё не будет вовсе."""
-    monkeypatch.setattr(probe_side, "PROBE_OPT_VALUE_MAX", 4)
-    rig = make(tmp_path)
-    rig.opts = (("Jc", "4"), ("I1", "zzzzz"))
-    rig.say_out = False
-    for _ in range(3):
-        rig.side.tick()
-    rig.say_out = True
-    rig.side.tick()
-    assert rig.words()[0].probe.opts == (AwgOpt("Jc", "4"),)
-    assert codes(caplog).count("qprobe_opt_long") == 1
 
 
 def test_second_tick_says_nothing(tmp_path: Path) -> None:
@@ -248,6 +232,35 @@ def test_host_check_uses_what_is_left(tmp_path: Path, caplog: pytest.LogCaptureF
     assert rig.raw() is None and "qprobe_host" in codes(caplog) and "probe_params" in codes(caplog)
     assert rig.side.qprobe_in(rig.word(endpoint=f"{ROW_HOST}:51820")) is True
     assert rig.rec().mine is not None
+
+
+def test_her_state_that_cannot_be_read_leaves_the_other_sources(tmp_path: Path,
+                                                                caplog: pytest.LogCaptureFixture) -> None:
+    """Цена ошибки: сбой чтения её `st` уходит маршруту слов — слово `qprobe` теряется вместе с зондом к ней."""
+    rig = make(tmp_path)
+    rig.breaks("session.peer_st")
+    assert rig.side.qprobe_in(rig.word(endpoint=f"{ROW_HOST}:51820")) is True
+    mine = rig.rec().mine
+    assert mine is not None and mine.probe.endpoint == f"{ROW_HOST}:51820"
+    assert [args[1] for args in lines(caplog, "probe_params")] == ["peer_st"]
+    with pytest.raises(RuntimeError):
+        rig.side.wanted()
+
+
+def test_her_state_that_cannot_be_read_is_not_a_source(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    rig = make(tmp_path)
+    rig.breaks("session.peer_st")
+    for _ in range(2):
+        assert rig.side.qprobe_in(rig.word(endpoint=f"{ST_HOST}:51820")) is True
+    assert rig.raw() is None and codes(caplog).count("qprobe_host") == 2
+    assert [args[1] for args in lines(caplog, "probe_params")] == ["peer_st"], "раз на эпизод источника"
+    rig.st(peer_st())
+    assert rig.side.qprobe_in(rig.word(endpoint=f"{ST_HOST}:51820")) is True
+    assert rig.rec().mine is not None
+    rig.breaks("session.peer_st")
+    assert rig.side.qprobe_in(rig.word(endpoint=f"{ST_HOST}:51820", priv=key(0xC7))) is True
+    assert [args[1] for args in lines(caplog, "probe_params")] == ["peer_st", "peer_st"]
+    assert codes(caplog).count("qprobe_host") == 3
 
 
 def test_word_about_my_line_and_word_without_pair_are_not_taken(tmp_path: Path) -> None:

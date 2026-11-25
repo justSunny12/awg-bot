@@ -9,7 +9,6 @@ from typing import Any, Callable, Iterator
 import pytest
 
 from awgbot.agent.peers import model as peers_model
-from awgbot.agent.reserve.quorum import probe_side
 from awgbot.agent.reserve.quorum.api import QuoRefused
 from awgbot.agent.reserve.quorum.model import PEERS_SYNC_S
 from awgbot.agent.reserve.quorum.probe_side import probe_text
@@ -228,16 +227,6 @@ def test_repeated_member_gets_one_node(tmp_path: Path) -> None:
 
 
 # ── слово и строки журнала ───────────────────────────────────────────────────
-def test_option_exactly_at_the_limit_goes_into_the_word(tmp_path: Path, caplog: pytest.LogCaptureFixture,
-                                                        monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(probe_side, "PROBE_OPT_VALUE_MAX", 4)
-    rig = make(tmp_path)
-    rig.opts = (("Jc", "4"), ("I1", "zzzz"))
-    rig.side.tick()
-    assert rig.words()[0].probe.opts == (AwgOpt("Jc", "4"), AwgOpt("I1", "zzzz"))
-    assert "qprobe_opt_long" not in codes(caplog)
-
-
 def test_failed_say_is_told_once_per_episode_and_never_with_its_text(tmp_path: Path,
                                                                      caplog: pytest.LogCaptureFixture) -> None:
     rig = make(tmp_path)
@@ -300,18 +289,57 @@ def test_unknown_params_are_told_once_per_episode(tmp_path: Path, caplog: pytest
     assert codes(caplog).count("probe_params") == 3
 
 
-def test_told_once_lines_start_anew_after_unpaired(tmp_path: Path, caplog: pytest.LogCaptureFixture,
-                                                   monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(probe_side, "PROBE_OPT_VALUE_MAX", 4)
+def _params_srcs(caplog: pytest.LogCaptureFixture) -> list[Any]:
+    """Источники строк `probe_params` по порядку."""
+    return [args[1] for args in lines(caplog, "probe_params")]
+
+
+def test_params_line_episode_is_kept_per_source(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    """Цена ошибки: ответ одного источника закрывает эпизод другого — при постоянном сбое строка идёт каждым
+    кругом."""
+    rig = _with_mine(tmp_path)
+    rig.away(True)
+    rig.breaks("addrs.peer_ip")
+    for _ in range(5):
+        rig.side.tick()
+        rig.side.apply()
+    assert _params_srcs(caplog) == ["peer_ip"]
+    rig.mends("addrs.peer_ip")
+    rig.side.apply()
+    rig.breaks("addrs.peer_ip")
+    rig.side.apply()
+    assert _params_srcs(caplog) == ["peer_ip", "peer_ip"]
+
+
+def test_each_failed_source_gets_its_own_params_line(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    rig = _with_mine(tmp_path)
+    rig.away(True)
+    rig.breaks("addrs.peer_ip")
+    rig.side.apply()
+    rig.breaks("peers.params")
+    for _ in range(2):
+        rig.side.tick()
+        rig.side.apply()
+        assert rig.side.qprobe_in(rig.word()) is True
+    assert _params_srcs(caplog) == ["peer_ip", "params"]
+
+
+def test_told_once_lines_start_anew_after_unpaired(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     rig = make(tmp_path)
-    rig.opts = (("Jc", "4"), ("I1", "zzzzz"))
     rig.members("a", "b", "b7")
     rig.breaks("session.say")
+    rig.breaks("peers.params")
     for _ in range(2):
         rig.side.tick()
         rig.side.tick()
         rig.unpaired()
-    assert [codes(caplog).count(c) for c in ("qprobe_say", "qprobe_opt_long", "probes_node")] == [2, 2, 2]
+    assert [codes(caplog).count(c) for c in ("probe_params", "probes_node")] == [2, 2]
+    rig.mends("peers.params")
+    for _ in range(2):
+        rig.side.tick()
+        rig.side.tick()
+        rig.unpaired()
+    assert codes(caplog).count("qprobe_say") == 2
 
 
 def test_without_main_interface_there_is_no_word_and_no_params_line(tmp_path: Path,

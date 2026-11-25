@@ -82,6 +82,19 @@ def test_qprobe_carries_a_protocol_parameter_as_long_as_the_interface_allows():
     assert qw.decode("qprobe", qw.encode(word)) == word
 
 
+def test_peers_hand_out_a_parameter_no_longer_than_qprobe_carries():
+    """Цена ошибки: сторона зондов параметры по длине не отсеивает — предел у `peers` вырос бы без предела слова, и
+    сервер с длинным `I1` слал бы слово, которое вторая сторона не разберёт."""
+    from awgbot.agent.peers.model import OptValue
+    from awgbot.proto.types import Max
+
+    def limit(tp: object) -> int:
+        (found,) = [m.n for m in typing.get_args(tp)[1:] if isinstance(m, Max)]
+        return found
+    in_word = typing.get_type_hints(qw.AwgOpt, include_extras=True)["value"]
+    assert limit(OptValue) == limit(in_word) == 8192
+
+
 def test_qprobe_with_a_protocol_parameter_over_the_limit_is_long():
     # тело — с провода: длинное значение вписано в уже собранное слово, сборка его не видела
     text = json.dumps(qw.encode(_qprobe_with_opt("f" * 8192)))
