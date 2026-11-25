@@ -59,7 +59,6 @@ def lines(caplog):
 
     def codes() -> list[str]:
         return [str(r.args[0]) for r in caplog.records if r.name == LOGGER and r.args]
-    codes.records = caplog.records                       # type: ignore[attr-defined]
     return codes
 
 
@@ -270,21 +269,6 @@ def test_reset_drops_substitutions_and_marks():
     assert rig.ask() == EP
     rig.addr.reset()
     assert rig.ask() == SUB, "отметка попытки пережила пару"
-
-
-def test_log_lines_carry_codes_the_interface_and_the_address_but_not_the_endpoint(lines):
-    rig = Rig()
-    rig.ask()
-    rig.ask("see")
-    other = Rig()
-    other.ask()
-    other.later(srvaddr.PROBE_S)
-    other.ask()
-    assert lines() == ["probe_addr_try", "probe_addr_keep", "probe_addr_try", "probe_addr_back"]
-    for r in lines.records:
-        if r.name == LOGGER:
-            assert tuple(r.args[1:]) == (NAME, NEW)
-            assert EP not in r.getMessage() and SUB not in r.getMessage()
 
 
 def test_each_log_line_names_the_interface_and_the_address_without_the_endpoint(

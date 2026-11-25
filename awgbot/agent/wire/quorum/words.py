@@ -68,9 +68,10 @@ class QMemOk:
 
 @dataclass(frozen=True)
 class AwgOpt:
-    """Параметр протокола AWG (`Jc`, `H1`…) как в конфиге интерфейса."""
+    """Параметр протокола AWG (`Jc`, `H1`, `I1`…) как в конфиге интерфейса. Предел значения — как у параметра
+    интерфейса (`core.iface.model.OPT_VALUE`, 8192): `I1` — длинная строка байтов."""
     key: Annotated[str, Max(32)]
-    value: Annotated[str, Max(256)]
+    value: Annotated[str, Max(8192)]
 
 
 @dataclass(frozen=True)

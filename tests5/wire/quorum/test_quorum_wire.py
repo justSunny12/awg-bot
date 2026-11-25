@@ -69,6 +69,29 @@ def test_qprobe_carries_probe_parameters_not_config_text():
     assert qw.decode("qprobe", body).probe == PM.PROBE
 
 
+def _qprobe_with_opt(value: str) -> qw.QProbe:
+    probe = dataclasses.replace(PM.PROBE, opts=(qw.AwgOpt("I1", value),))
+    return dataclasses.replace(Q_SAMPLES["qprobe"], probe=probe)
+
+
+def test_qprobe_carries_a_protocol_parameter_as_long_as_the_interface_allows():
+    """Цена ошибки: сервер с длинным `I1` не может отдать зонд второму серверу — слово не проходит разбор."""
+    from awgbot.core.iface.model import OPT_VALUE
+    assert OPT_VALUE == 8192, "предел параметра интерфейса сменился, а предел слова `qprobe` — нет"
+    word = _qprobe_with_opt("f" * 8192)
+    assert qw.decode("qprobe", qw.encode(word)) == word
+
+
+def test_qprobe_with_a_protocol_parameter_over_the_limit_is_long():
+    # тело — с провода: длинное значение вписано в уже собранное слово, сборка его не видела
+    text = json.dumps(qw.encode(_qprobe_with_opt("f" * 8192)))
+    assert text.count("f" * 8192) == 1
+    body = json.loads(text.replace("f" * 8192, "f" * 8193))
+    with pytest.raises(qw.QuorumWireError) as e:
+        qw.decode("qprobe", body)
+    assert e.value.code == "long" and e.value.field.split(".")[0] == "probe"
+
+
 def test_qneed_qf_and_qpause_dur_are_required():
     body = qw.encode(Q_SAMPLES["qneed"])
     body.pop("qf")

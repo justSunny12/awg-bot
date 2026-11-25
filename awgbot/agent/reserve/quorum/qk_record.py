@@ -12,12 +12,11 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime
 from typing import Final, cast
 
 from awgbot.agent.reserve.quorum.model import QF_MAX, QKEYS_DONE_KEEP, Holder, QKeysDone, QKeysState
 from awgbot.agent.wire.quorum.nodes import parse_node
-from awgbot.proto.types import Moment
+from awgbot.proto.types import SHAPES, Moment
 
 KEY: Final = "rsv_qkeys"
 
@@ -28,7 +27,6 @@ _OPS: Final = ("sync", "drop")
 _X_MAX: Final = 254                          # пределы — типов `model.QKeysState`
 _PRINT_MAX: Final = 16
 _SECRET_MAX: Final = 256
-_MOMENT_MAX: Final = 40
 
 
 class QkBad(Exception):
@@ -97,13 +95,11 @@ def _holder(v: object) -> Holder:
     except ValueError:
         raise QkBad("holders") from None
     said = d["said_at"]
-    if said is not None:
-        try:
-            datetime.fromisoformat(_str(said, "holders", _MOMENT_MAX))
-        except ValueError:
-            raise QkBad("holders") from None
+    # форма момента одна на проект: разбор ISO шире неё (дата без времени, момент без пояса, слитная запись)
+    if said is not None and (not isinstance(said, str) or not SHAPES[Moment](said)):
+        raise QkBad("holders")
     return Holder(node=node, x=_int(d["x"], "holders", 1, _X_MAX), ok=_bool(d["ok"], "holders"),
-                  said_at=None if said is None else Moment(cast(str, said)))
+                  said_at=None if said is None else Moment(said))
 
 
 def _done(v: object) -> tuple[str, QKeysDone]:

@@ -246,6 +246,29 @@ def test_record_with_a_said_mark_that_is_no_moment_is_refused(tmp_path: Path) ->
         qk_record.load(json.dumps(body))
 
 
+@pytest.mark.parametrize("said", ["2026-11-05", "2026-11-05T14:05:00", "20261105T140500+0300"],
+                         ids=["date_only", "without_zone", "compact"])
+def test_record_with_a_said_mark_out_of_the_one_moment_form_is_refused(tmp_path: Path, said: str) -> None:
+    rig = make(tmp_path)
+    rig.sync(1, 2)
+    body = json.loads(rig.raw() or "")
+    assert body["holders"][0]["said_at"]
+    body["holders"][0]["said_at"] = said
+    with pytest.raises(qk_record.QkBad) as e:
+        qk_record.load(json.dumps(body))
+    assert e.value.field == "holders"
+
+
+def test_record_with_a_said_mark_written_from_the_clock_is_accepted(tmp_path: Path) -> None:
+    rig = make(tmp_path)
+    rig.sync(1, 2)
+    body = json.loads(rig.raw() or "")
+    assert body["holders"][0]["said_at"] == rig.clock.moment()
+    rec = qk_record.load(rig.raw())
+    assert rec is not None and rec.holders[0].said_at == rig.clock.moment()
+    assert qk_record.load(qk_record.dump(rec)) == rec
+
+
 def test_drop_says_the_word_even_when_the_same_word_was_confirmed_before(tmp_path: Path) -> None:
     """Цена ошибки: слово без многочлена подтверждено до его выдачи — после снятия второй сервер о нём не узнаёт."""
     rig = make(tmp_path)

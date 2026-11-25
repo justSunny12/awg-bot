@@ -11,7 +11,6 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime
 from typing import Final, cast
 
 from awgbot.agent.reserve.quorum.probe_model import NODES_MAX, OwnProbe, ProbeNode, ProbesState
@@ -28,7 +27,6 @@ _MINE: Final = frozenset({"l", "g", "at", "probe"})
 _PROBE: Final = frozenset({"addr", "priv", "opts", "peer_pub", "psk", "allowed", "endpoint"})
 _SIDES: Final = ("a", "b")
 _NODE_MAX: Final = 3
-_MOMENT_MAX: Final = 40
 _OPTS_MAX: Final = 32
 _OPT_KEY_MAX: Final = 32
 _OPT_VALUE_MAX: Final = 8192
@@ -86,12 +84,10 @@ def _pub(v: object, field: str) -> WgKey:
 
 
 def _moment(v: object, field: str) -> Moment:
-    s = _str(v, field, _MOMENT_MAX)
-    try:
-        datetime.fromisoformat(s)
-    except ValueError:
-        raise ProbeBad(field) from None
-    return Moment(s)
+    # форма момента одна на проект: разбор ISO шире неё (дата без времени, момент без пояса, слитная запись)
+    if not isinstance(v, str) or not SHAPES[Moment](v):
+        raise ProbeBad(field)
+    return Moment(v)
 
 
 def _node(v: object) -> ProbeNode:

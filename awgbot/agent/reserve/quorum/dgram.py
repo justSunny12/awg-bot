@@ -37,11 +37,14 @@ class HostDgram:
     def adopt(self, fd: Fd) -> None:
         try:
             sock = socket.socket(fileno=int(fd))
-        except OSError:
+        except (OSError, ValueError) as e:
             try:
                 os.close(int(fd))                        # дескриптор отдан нам целиком: не закрыть — утечка
             except OSError:
                 pass
+            if isinstance(e, ValueError):
+                # номер, который не дескриптор (отрицательный): вызывающему обещан один вид отказа
+                raise OSError(str(e)) from None
             raise
         try:
             sock.setblocking(False)

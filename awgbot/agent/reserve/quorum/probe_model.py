@@ -27,8 +27,9 @@ from awgbot.proto.types import Addr4, IfName, Max, Min, Moment, Port, WgKey, WgP
 
 # параметры протокола интерфейса AWG сервера, которые несёт зонд к нему (остальные ключи конфига — не зонду)
 PROBE_OPT_KEYS: Final[tuple[str, ...]] = (*OBF_KEYS, "I1")
-# предел значения параметра в слове `qprobe` (`wire.quorum.words.AwgOpt.value`): параметр длиннее в зонд не идёт
-PROBE_OPT_VALUE_MAX: Final = 256
+# предел значения параметра в слове `qprobe` (`wire.quorum.words.AwgOpt.value`) и у интерфейса
+# (`core.iface.model.OPT_VALUE`): параметр длиннее в зонд не идёт
+PROBE_OPT_VALUE_MAX: Final = 8192
 NODES_MAX: Final = 64                    # узлов состава линии — как предел `QMem.members`
 
 

@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 import pytest
@@ -19,6 +20,7 @@ from tests5.kit import DictConf, fake
 MAIN = Iface(name="awg0", role="main", subnet="10.8.1.0/24", port=51820, declared=None)
 MOVING = Iface(name="awg1", role="moving", subnet="10.8.2.0/24", port=51821, declared=None)
 ZONE = (ZONE_POOL, ZONE_CIDR, ZONE_RF_CIDR, ZONE_TG_CIDR)
+LOGGER = "awgbot.agent.reserve"
 
 
 class Values:
@@ -112,13 +114,75 @@ def test_a_setting_that_cannot_be_read_does_not_hide_the_other_sources():
     assert plan() == ("169.254.88.128/25", "169.254.88.64/26", "169.254.88.192/26")
 
 
+# ── отказ источника — строкой журнала, раз на эпизод ─────────────────────────
+
+@pytest.fixture
+def said(caplog: pytest.LogCaptureFixture):
+    """Строки журнала об источниках, которые не ответили: аргументы после кода."""
+    caplog.set_level(logging.INFO, logger=LOGGER)
+
+    def lines() -> list[tuple[object, ...]]:
+        return [tuple(r.args[1:]) for r in caplog.records
+                if r.name == LOGGER and isinstance(r.args, tuple) and r.args and r.args[0] == "probe_plan_src"]
+    return lines
+
+
+def test_a_source_that_keeps_failing_is_journaled_once(said):
+    conf = Values({ZONE_RF_CIDR.key: "169.254.88.64/26"}, broken=(ZONE_POOL.key,))
+    plan, _, _ = _plan(settings=conf, lan="169.254.88.192/26")
+    for _ in range(3):
+        assert plan() == ("169.254.88.64/26", "169.254.88.192/26")
+    assert said() == [(ZONE_POOL.key, "RuntimeError")]
+
+
+def test_a_source_that_answered_and_failed_again_is_journaled_again(said):
+    conf = Values({ZONE_POOL.key: "169.254.88.0/26"}, broken=(ZONE_POOL.key,))
+    plan, _, _ = _plan(settings=conf)
+    assert plan() == () and plan() == ()
+    conf.broken = ()
+    assert plan() == ("169.254.88.0/26",)
+    assert said() == [(ZONE_POOL.key, "RuntimeError")]
+    conf.broken = (ZONE_POOL.key,)
+    assert plan() == () and plan() == ()
+    assert said() == [(ZONE_POOL.key, "RuntimeError")] * 2
+
+
+def test_each_failing_source_is_journaled_by_its_own_name(said):
+    conf = Values({ZONE_CIDR.key: "169.254.88.0/26"}, broken=(ZONE_TG_CIDR.key,))
+    plan, peers, slots = _plan(settings=conf, lan="169.254.88.192/26")
+    peers.reset("ifaces").raises("ifaces", KeyError("DUMMY"))
+    slots.reset("lan_space").refuse("lan_space", "unavailable", {"why": "DUMMY"})
+    assert plan() == ("169.254.88.0/26",)
+    assert plan() == ("169.254.88.0/26",)
+    assert said() == [("ifaces", "KeyError"), (ZONE_TG_CIDR.key, "RuntimeError"), ("lan_space", "ApiError")]
+
+
+def test_a_failure_of_one_source_does_not_end_the_episode_of_another(said):
+    conf = Values({}, broken=(ZONE_POOL.key,))
+    plan, peers, _ = _plan(settings=conf)
+    assert plan() == ()
+    peers.reset("ifaces").raises("ifaces", RuntimeError("DUMMY"))
+    assert plan() == ()
+    peers.reset("ifaces").answer("ifaces", [_with(MAIN, "169.254.88.0/25")])
+    assert plan() == ("169.254.88.0/25",)
+    assert said() == [(ZONE_POOL.key, "RuntimeError"), ("ifaces", "RuntimeError")]
+
+
+def test_a_journal_line_carries_no_text_of_the_failure(caplog: pytest.LogCaptureFixture, said):
+    conf = Values({}, broken=(ZONE_POOL.key,))
+    plan, _, _ = _plan(settings=conf)
+    assert plan() == ()
+    assert said() and all("DUMMY" not in r.getMessage() for r in caplog.records if r.name == LOGGER)
+
+
 # ── значение не по форме ─────────────────────────────────────────────────────
 
-def test_values_out_of_form_are_skipped():
+def test_values_out_of_form_are_skipped(said):
     conf = Values({ZONE_POOL.key: "DUMMY", ZONE_CIDR.key: "", ZONE_RF_CIDR.key: 2852018176,
                    ZONE_TG_CIDR.key: "fe80::/10"})
     plan, _, _ = _plan(settings=conf, lan="169.254.88.192/26")
     assert plan() == ("169.254.88.192/26",)
+    assert said() == [], "значение не по форме — не отказ источника"
 
 
 def test_a_value_with_host_bits_is_named_by_its_network():

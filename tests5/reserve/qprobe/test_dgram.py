@@ -173,6 +173,24 @@ def test_a_failed_adopt_keeps_the_former_socket(tmp_path, mine, peer):
     assert peer.recvfrom(MAX_DGRAM) == (b"ping", addr)
 
 
+def test_adopt_of_a_number_that_is_no_descriptor_is_an_os_error_and_leaves_no_socket(peer):
+    d = HostDgram()
+    with pytest.raises(OSError):
+        d.adopt(Fd(-1))
+    assert d.send(b"ping", peer.getsockname()) is False
+    assert d.recv(0) is None
+
+
+def test_adopt_of_a_number_that_is_no_descriptor_keeps_the_former_socket(mine, peer):
+    d, addr = mine
+    with pytest.raises(OSError):
+        d.adopt(Fd(-1))
+    assert d.send(b"ping", peer.getsockname()) is True
+    assert peer.recvfrom(MAX_DGRAM) == (b"ping", addr)
+    peer.sendto(b"pong", addr)
+    assert d.recv(WAIT_S) == (b"pong", peer.getsockname())
+
+
 def test_a_socket_adopted_from_another_thread_is_seen_within_a_step(peer):
     d = HostDgram()
     got: list[object] = []

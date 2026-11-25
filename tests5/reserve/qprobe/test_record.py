@@ -18,6 +18,7 @@ from awgbot.agent.reserve.quorum.probe_model import NODES_MAX, OwnProbe, ProbeNo
 from awgbot.agent.reserve.quorum.probe_record import ProbeBad, dump, load
 from awgbot.agent.wire.quorum import addrs
 from awgbot.agent.wire.quorum.words import AwgOpt, ProbeParams
+from tests5.kit import FakeClock
 
 AT = "2026-11-05T14:05:00+03:00"
 
@@ -137,6 +138,12 @@ BAD = {
     "node_psk_null": _set("nodes.0.psk", None),
     "created_not_a_moment": _set("nodes.0.created", "DUMMY"),
     "at_not_a_moment": _set("mine.at", 5),
+    "created_date_only": _set("nodes.0.created", "2026-11-05"),
+    "created_without_zone": _set("nodes.0.created", "2026-11-05T14:05:00"),
+    "created_compact": _set("nodes.0.created", "20261105T140500+0300"),
+    "at_date_only": _set("mine.at", "2026-11-05"),
+    "at_without_zone": _set("mine.at", "2026-11-05T14:05:00"),
+    "at_compact": _set("mine.at", "20261105T140500+0300"),
     "g_negative": _set("mine.g", -1),
     "g_true": _set("mine.g", True),
     "g_text": _set("mine.g", "4"),
@@ -168,6 +175,23 @@ def test_the_limits_themselves_are_accepted():
     rec = load(json.dumps(doc))
     assert rec is not None and rec.mine is not None and len(rec.mine.probe.opts) == 32
     assert len(rec.nodes) == NODES_MAX
+
+
+# ── момент — одной формой ────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("path,field", [("nodes.0.created", "nodes.created"), ("mine.at", "mine.at")])
+@pytest.mark.parametrize("moment", ["2026-11-05", "2026-11-05T14:05:00", "20261105T140500+0300"],
+                         ids=["date_only", "without_zone", "compact"])
+def test_a_moment_out_of_the_one_form_is_bad_by_its_field(path: str, field: str, moment: str) -> None:
+    assert _bad(_set(path, moment)).field == field
+
+
+def test_a_moment_written_from_the_clock_is_accepted() -> None:
+    now = FakeClock().moment()
+    rec = replace(FULL, nodes=tuple(replace(n, created=now) for n in FULL.nodes), mine=replace(MINE, at=now))
+    line = dump(rec)
+    assert now in line
+    assert load(line) == rec
 
 
 # ── почти по форме ───────────────────────────────────────────────────────────
