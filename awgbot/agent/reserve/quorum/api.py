@@ -63,8 +63,7 @@ session.api.Session` (`say`, `alive`, `peer_st`), `guestlink: session.api.GuestL
 `reserve.probe_seconds`), `net: Callable[[], Dgram]` (новый шов датаграмм на каждый сокет — ответчик и по одному на
 свой зонд; дескрипторы — службы хоста),
 `clock: kernel.clock.Clock`, `mono` — монотонные часы (машины `agent/quorum` считают по ним), `spread` —
-`agent/quorum.api.Spread` (разброс повтора опроса). Сборка гостя: `GuestQuorum(engine, journal, ctl, net, clock,
-mono)` — лидер линии основы у гостя над базой гостя; сокет ответчика гость открывает в своей зоне сам: обычный сокет
+`agent/quorum.api.Spread` (разброс повтора опроса). Сборка гостя: `GuestQuorum(engine, ctl, net, clock, mono)` — лидер линии основы у гостя над базой гостя; сокет ответчика гость открывает в своей зоне сам: обычный сокет
 UDP на втором адресе клона (`responder_addr(l, clone=True)`) и порту из слова хозяина, без привязки к интерфейсу,
 дескриптор — шву `Dgram.adopt`. `engine` гостя несёт автоматы `quorum_lead`, `jrn_meta` и `guest` его базы: роль и
 эпоха журнала — проекцией `JrnView`, «вебхук не здесь» и «хвост из открытия не перенесён» — проекцией `GuestInView`.
