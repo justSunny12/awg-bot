@@ -52,8 +52,8 @@
 транзакции перехода, раньше `Engine.clear_pair`).
 
 Сборка (`build.py` подпакета): `Quorum(engine, kernel, state, keys, take, session, guestlink, store, journal, host,
-slots, peers, traffic, updates, settings, net, clock, mono, spread, record, name)` — `engine: fsm.engine.Engine` (автоматы
-`quorum_lead`, `quorum_cand`; исполнитель `Call(QKeysAct)`), `kernel` (транзакции вокруг перехода), `state:
+slots, peers, traffic, updates, settings, net, clock, mono, spread, record, name)` — `engine: fsm.engine.Engine`
+(автоматы `quorum_lead`, `quorum_cand`; исполнитель `Call(QKeysAct)`), `kernel` (транзакции вокруг перехода), `state:
 kernel.state.State` (ключ `rsv_qkeys`, секрет; ключи `rsv_quorum`, `rsv_probes` — состав и зонды), `keys:
 pair.keys.api.Keys` (`shares`, `code_box`, `info`), `take: take.api.Take` (`block`, `open_input`), `session:
 session.api.Session` (`say`, `alive`, `peer_st`), `guestlink: session.api.GuestLink` (`say`, `alive`, `peers`),
@@ -74,8 +74,9 @@ record, name, routes=None)`, до `engine.start()`: автомат `quorum_lead`
 (`lead_build.build_lead`), исполнителя `Call(QKeysAct)` — сборка стороны ключей (`qk_build.build_qk`); второй
 регистрации у движка нет. Слова канала пары и слова своих шлюзов расходятся по таблице `routes.Routes` (тип слова →
 обработчики в порядке регистрации, до первого «взял»; никто не взял — строка журнала): сторона кандидата
-регистрирует в той же таблице свои обработчики (типы и швы общей части — `serve_model.py`). Такты и долгую задачу ядру (`reserve.quorum`, `reserve.quorum_probe`,
-`reserve.quorum_sockets`) объявляет общая сборка резерва: подпакет отдаёт входы `tick`, `probe_tick`, `run`.
+регистрирует в той же таблице свои обработчики (типы и швы общей части — `serve_model.py`). Такты и долгую задачу
+ядру (`reserve.quorum`, `reserve.quorum_probe`, `reserve.quorum_sockets`) объявляет общая сборка резерва: подпакет
+отдаёт входы `tick`, `probe_tick`, `run`.
 
 Сборка гостя: `GuestQuorum(engine, ctl, net, clock, mono)` — лидер линии основы у гостя над базой гостя; сокет ответчика гость открывает в своей зоне сам: обычный сокет
 UDP на втором адресе клона (`responder_addr(l, clone=True)`) и порту из слова хозяина, без привязки к интерфейсу,
