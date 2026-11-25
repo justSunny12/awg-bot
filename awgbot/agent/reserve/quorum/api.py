@@ -200,9 +200,9 @@ class Quorum(Protocol):
     def run(self, stop: threading.Event) -> None:
         """Долгая задача `reserve.quorum_sockets` (`kernel.sched.Task.run`): ответчик на пробы голосующих (машина
         лидера; проба с эпохой больше моей — `word:quorum_probe`), приём ответов своему голосующему и сроки обеих
-        машин; сокет не открылся — повтор через `PROBE_SOCK_RETRY_S`. Оборот — `sock_model`; после `stop` выходит
-        не позже шага оборота (`sock_model.POLL_S`), на выходе сокеты закрыты; повторный запуск открывает их
-        заново."""
+        машин; сокет ответчика не открылся — повтор через `sock_model.RESP_SOCK_RETRY_S`, сокет своего зонда — через
+        `PROBE_SOCK_RETRY_S`. Оборот — `sock_model`; после `stop` выходит не позже шага оборота
+        (`sock_model.POLL_S`), на выходе сокеты закрыты; повторный запуск открывает их заново."""
 
     def execute(self, op: QKeysAct, key: str) -> Event:
         """Исполнитель `Call(op=QKeysAct)` автомата `quorum_lead` (ключ идемпотентности — `key`: повтор отдаёт
