@@ -55,6 +55,7 @@ def test_the_scale_runs_by_the_turns_of_the_task_without_a_single_tick(rig):
         seen[half / 2] = (d.view(), len(d.at) - n)
         if half == 21:
             assert not _views_to(rsv) and len(qviews(rig)) == said, "пропуск ответа сказан словом"
+            assert rig.votes().views[H].w == "sus", "пропуск не отмечен в записи"
     assert rig.mono() == pytest.approx(t + 11)
     assert (seen[2.5][0], seen[3.0][0]) == ("see", "sus"), f"пропуск — не в t + 3: {seen}"
     assert (seen[10.5][0], seen[11.0][0]) == ("sus", "uns"), f"«не вижу» — не в t + 11: {seen}"
@@ -191,7 +192,10 @@ def test_a_pledge_under_an_epoch_behind_the_fact_is_dropped_at_the_start(rig):
 # ── раздел без цифр лидера ───────────────────────────────────────────────────
 FULL = Timing().digits().to_dict()
 NO_DIGITS = {"empty": {}, "missing": {k: v for k, v in FULL.items() if k != "pledge_seconds"},
-             "extra": {**FULL, "future_seconds": 5}, "not_int": {**FULL, "probe_seconds": "15"}}
+             "extra": {**FULL, "future_seconds": 5}, "not_int": {**FULL, "probe_seconds": "15"},
+             # провод отдаёт не целое нулём: цифры по форме есть, но не сходятся
+             "probe_zero": {**FULL, "probe_seconds": 0}, "pledge_zero": {**FULL, "pledge_seconds": 0},
+             "unsound": {**FULL, "up_seconds": FULL["yes_window_seconds"]}}
 
 
 @pytest.mark.parametrize("case", sorted(NO_DIGITS))
@@ -222,3 +226,21 @@ def test_a_section_without_the_digits_of_the_leader_is_taken_but_the_gateway_doe
     for _ in range(4):
         rig.turn(1)
     assert socks[0].probes(M.H_RESP), "цифры пришли, а проб нет"
+
+
+def test_digits_gone_from_the_section_take_the_voter_away_at_once(rig):
+    """Раздел без цифр пришёл голосующему шлюзу: голосующий снят тем же приёмом, не тактом — оборот задачи пробу
+    больше не шлёт; записанный прежде взгляд — не голос: ни в строке панели, ни в снимке серверу."""
+    _rsv, d = stage(rig)
+    d.live().until("see")
+    assert rig.votes().views[H].w == "see", "подготовка: взгляд записан"
+    d.dead()
+    n = len(d.probes())
+    rig.api.quorum_put(replace(M.qsection(), timing={}))
+    for _ in range(40):
+        rig.turn(1)
+    assert len(d.probes()) == n, "проба после раздела без цифр — до такта"
+    vote = rig.api.vote()
+    assert (vote.voting, vote.view, vote.since) == (False, "new", None)
+    snap = rig.api.snapshot()[1]
+    assert (snap.w, snap.since) == ("", ""), "записанный взгляд ушёл в снимок как голос"

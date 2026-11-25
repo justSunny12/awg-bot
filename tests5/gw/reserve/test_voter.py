@@ -137,7 +137,9 @@ def test_without_digits_in_the_section_the_gateway_does_not_vote(rig):
 def test_digits_of_the_section_are_the_ones_the_voter_counts_with(rig):
     """Интервал плановой пробы — из цифр лидера (40 с), а не постоянный (15 с)."""
     assert Timing().probe_s == 15
-    rig.qput(timing=Timing(probe_s=40).digits().to_dict())
+    slow = Timing(probe_s=40, yes_window_s=62, up_s=89)
+    assert slow.fault() is None, "подготовка: связка цифр сходится — иначе шлюз не голосует"
+    rig.qput(timing=slow.digits().to_dict())
     rig.probes()
     see(rig)
     d = rig.dgram(M.H_ADDR)

@@ -248,3 +248,41 @@ def test_a_new_guest_session_hears_the_view_first_only_when_it_is_see_or_uns(rig
     rig.qtick()
     got = [(w.w, w.n, w.t) for w in heard(rsv) if isinstance(w, QView)]
     assert got == ([(view, None, "h")] if view in ("see", "uns") else [])
+
+
+# ── клон ─────────────────────────────────────────────────────────────────────
+def test_the_view_of_the_clone_is_told_by_its_change_to_the_own_server_only(rig):
+    """Резерв цель не различает: взгляд о клоне, ушедший ему, он принял бы за взгляд о сервере."""
+    rig.put(M.section(state="away", move=5))
+    rsv = rig.guest()
+    rsv.say(GwState(state="serving", move=5))
+    rsv.sync()
+    rig.qput()
+    rig.qtick()
+    Drive(rig, addr=M.R_ADDR, resp=M.R_RESP, r="follow")
+    told: list = []
+    for _ in range(160):
+        told += [w for w in heard(rsv) if isinstance(w, QView)]
+        if any(v["target"] == "r" and v["w"] == "uns" for v in qviews(rig)):
+            break
+        rig.turn(0.5)
+    else:
+        raise AssertionError("подготовка: голосующий клона не сказал «не вижу»")
+    told += [w for w in heard(rsv) if isinstance(w, QView)]
+    assert [w for w in told if w.t == "r"] == [], "взгляд о клоне ушёл резерву"
+
+
+def test_an_epoch_in_the_reply_of_the_clone_goes_to_the_voter_of_the_server(rig):
+    """Клон ответил под новой эпохой — факт линии: пробы к своему серверу несут её же, иначе основа на прежней
+    эпохе набирала бы «да» этого шлюза."""
+    _away(rig)
+    h = Drive(rig)
+    assert h.probes()[-1].e == M.E, "подготовка: пробы к серверу — под эпохой раздела"
+    Drive(rig, addr=M.R_ADDR, resp=M.R_RESP, e=M.E + 1, r="follow").live()
+    n = len(h.probes())
+    for _ in range(120):
+        if len(h.probes()) > n:
+            break
+        rig.turn(0.5)
+    assert h.probes()[-1].e == M.E + 1, "эпоха из ответа клона не дошла до голосующего сервера"
+    assert rig.votes().e_known == M.E + 1

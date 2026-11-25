@@ -264,3 +264,15 @@ def test_the_spare_source_of_forwarding_is_read_outside_the_transaction(rig):
     opened = [a for a in rig.host.calls_of("link.gw_rsv_put") if a["step"] == "open"]
     assert opened and [str(n) for n in opened[0]["sources"]] == ["10.8.0.0/24"], opened
     assert inside and not any(inside), "служба хоста позвана внутри транзакции записи"
+
+
+def test_a_point_released_by_the_candidate_before_the_move_is_not_a_failed_move(rig):
+    """`qrel` до начала попытки: «не забираю» — отметка отданной точки снята, и срыв чужой попытки позже этому
+    шлюзу не приписывается."""
+    from awgbot.agent.wire.quorum.words import QRel
+    rsv = _gave_point(rig)
+    rsv.say(QRel(l="a", e=M.E))
+    rsv.say(GwState(state="idle", move=4, e=M.E, why="blocked"))
+    rsv.sync()
+    rig.tick(5)
+    assert rig.events.of(FAIL) == []
