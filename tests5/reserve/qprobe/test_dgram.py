@@ -8,14 +8,20 @@
 """
 from __future__ import annotations
 
+import errno
 import os
+import select
 import socket
 import threading
 import time
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
+from awgbot.agent.reserve.quorum import dgram as dgram_module
 from awgbot.agent.reserve.quorum.dgram import HostDgram
+from awgbot.proto.types import Fd
 from awgbot.agent.wire.quorum.probe import MAX_DGRAM
 
 LOOP = "127.0.0.1"
@@ -188,3 +194,125 @@ def test_a_socket_adopted_from_another_thread_is_seen_within_a_step(peer):
     finally:
         s.close()
         d.close()
+
+
+# ── срок приёма на стоящем сокете ────────────────────────────────────────────
+
+Mine = tuple[HostDgram, Any]
+Polled = tuple[list[Any], list[Any], list[Any]]
+
+
+def test_an_adopted_socket_is_made_non_blocking() -> None:
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)     # без срока: дескриптор блокирующий
+    s.bind((LOOP, 0))
+    fd = _fd_of(s)
+    s.close()
+    assert os.get_blocking(fd) is True
+    d = HostDgram()
+    d.adopt(Fd(fd))
+    try:
+        assert os.get_blocking(fd) is False, "принятый сокет остался блокирующим: отправка может встать"
+    finally:
+        d.close()
+
+
+def test_recv_on_a_socket_without_a_datagram_waits_the_timeout_and_no_longer(mine: Mine) -> None:
+    d, _ = mine
+    began = time.monotonic()
+    assert d.recv(QUIET_S) is None
+    took = time.monotonic() - began
+    assert took >= QUIET_S * 0.9, "приём на молчащем сокете вернулся раньше срока: холостой круг у вызывающего"
+    assert took < QUIET_S + 0.5, "приём ждал дольше срока"
+
+
+# ── сокет меняют под рукой ───────────────────────────────────────────────────
+
+@pytest.fixture
+def waits(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
+    """Ожидание шва под рукой теста: отметка входа в ожидание на сокете, вмешательство перед ним, подменный исход.
+    Пауза без сокета (пустой перечень) идёт настоящая."""
+    state = SimpleNamespace(entered=threading.Event(), before=None, answer=None, steps=[])
+
+    def waiting(r: list[Any], w: list[Any], x: list[Any], timeout: float | None = None) -> Polled:
+        if r:
+            state.steps.append(timeout)
+            before, state.before = state.before, None
+            if before is not None:
+                before()
+            state.entered.set()
+            if state.answer is not None:
+                answer: Polled = state.answer(r)
+                return answer
+        return select.select(r, w, x, timeout)
+
+    monkeypatch.setattr(dgram_module, "select", SimpleNamespace(select=waiting))
+    return state
+
+
+def test_a_socket_closed_between_taking_it_and_waiting_is_as_no_socket(mine: Mine, waits: SimpleNamespace) -> None:
+    d, _ = mine
+    waits.before = d.close
+    began = time.monotonic()
+    assert d.recv(QUIET_S) is None
+    assert time.monotonic() - began >= QUIET_S * 0.9, "закрытый под рукой сокет вернул приём раньше срока"
+
+
+def test_a_wait_refused_by_the_system_is_as_no_socket(mine: Mine, waits: SimpleNamespace) -> None:
+    d, _ = mine
+
+    def refuse(_r: list[Any]) -> Polled:
+        raise OSError(errno.EBADF, "DUMMY")
+
+    waits.answer = refuse
+    began = time.monotonic()
+    assert d.recv(QUIET_S) is None
+    assert time.monotonic() - began >= QUIET_S * 0.9, "отказ ожидания вернул приём раньше срока: холостой круг"
+
+
+def test_a_long_wait_goes_in_steps_of_a_second_at_most_and_lasts_the_whole_timeout(
+        mine: Mine, waits: SimpleNamespace) -> None:
+    d, _ = mine
+    waits.answer = lambda r: ([], [], [])                # шаг без датаграммы — сразу, без настоящего ожидания
+    assert d.recv(2.5) is None
+    assert waits.steps == [1.0, 1.0, 0.5], "ожидание не шагами до секунды либо кончилось раньше срока"
+
+
+def test_readiness_without_a_datagram_is_none(mine: Mine, waits: SimpleNamespace) -> None:
+    d, _ = mine
+    waits.answer = lambda r: (list(r), [], [])
+    assert d.recv(QUIET_S) is None
+
+
+def test_adopt_closes_the_former_socket_at_once_while_a_reader_waits_on_it(waits: SimpleNamespace) -> None:
+    first, second = _udp(), _udp()
+    fd1, fd2 = _fd_of(first), _fd_of(second)
+    first.close()
+    second.close()
+    d = HostDgram()
+    d.adopt(Fd(fd1))
+    t = threading.Thread(target=d.recv, args=(1.0,), daemon=True)
+    t.start()
+    try:
+        assert waits.entered.wait(WAIT_S)
+        d.adopt(Fd(fd2))
+        assert _closed(fd1), "прежний сокет жив, пока его держит поток приёма"
+    finally:
+        d.close()
+        t.join(WAIT_S * 2)
+
+
+def test_close_closes_the_socket_at_once_while_a_reader_waits_on_it_and_the_reader_ends_with_none(
+        waits: SimpleNamespace) -> None:
+    s = _udp()
+    fd = _fd_of(s)
+    s.close()
+    d = HostDgram()
+    d.adopt(Fd(fd))
+    got: list[object] = []
+    t = threading.Thread(target=lambda: got.append(d.recv(1.0)), daemon=True)
+    t.start()
+    assert waits.entered.wait(WAIT_S)
+    d.close()
+    assert _closed(fd), "сокет жив после закрытия, пока его держит поток приёма"
+    t.join(WAIT_S * 2)
+    assert got == [None], "приём, под которым закрыли сокет, не кончился ответом «ничего»"

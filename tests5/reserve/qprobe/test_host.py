@@ -15,6 +15,7 @@ from awgbot.agent.reserve.quorum._host import Core
 from awgbot.agent.reserve.quorum.api import QuoRefused
 from awgbot.core.model import Ran
 from awgbot.core.zone.model import Probe, QuoEnv, QuoState
+from awgbot.proto.types import IfName
 from tests5.kit import FakeHost
 
 PORT = 47110
@@ -162,3 +163,13 @@ def test_a_refusal_and_the_log_carry_no_probe_keys(ran, caplog):
         core.quo_up(NAME, PROBE, None)
     said = " ".join((str(e.value), repr(e.value), e.value.code, e.value.detail, caplog.text))
     assert PRIV not in said and PSK not in said, "ключ зонда вышел в отказ или в журнал"
+
+
+# ── исход «прошло» без слова «как» ───────────────────────────────────────────
+
+def test_quo_up_that_went_without_naming_how_is_not_taken_for_standing_the_same() -> None:
+    core, host = _core()
+    # такой исход кодек службы хоста не пропускает: ответ задан мимо его сверки
+    host.answer_with("zone.quo_up", lambda **_: Ran(end="ok"))
+    how = core.quo_up(IfName(NAME), PROBE, None)
+    assert how == "up", "поднятие, о котором не сказано «как», сочтено прежним интерфейсом"

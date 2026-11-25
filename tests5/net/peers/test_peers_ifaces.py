@@ -8,6 +8,8 @@
 """
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from awgbot.agent.peers import model as peers_model
@@ -217,6 +219,16 @@ def test_an_interface_that_is_not_the_servers_is_no_iface(tmp_path, op):
     with pytest.raises(ApiError) as e:
         getattr(st.api, op)(*args)
     assert _why(e) == ("failed", peers_model.NO_IFACE), "линк слота принят за интерфейс сервера"
+
+
+def test_probe_put_to_an_interface_that_is_not_the_servers_is_no_iface_before_the_address_is_looked_at(
+        tmp_path: Path) -> None:
+    st, ports = _make.peers_stand(tmp_path)
+    d = Dev(5, "10.8.1.6")
+    with pytest.raises(ApiError) as e:
+        st.api.probe_put("awglink1", d.pub, d.psk, "10.8.1.6")
+    assert _why(e) == ("failed", peers_model.NO_IFACE), "чужой интерфейс назван негодным адресом"
+    assert ports.scene.calls("iface.peer_put") == []
 
 
 def test_drop_takes_the_peer_out_and_says_whether_it_was_there(tmp_path):

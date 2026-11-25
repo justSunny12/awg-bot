@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import logging
+from typing import Callable
 
 import pytest
 
@@ -284,3 +285,59 @@ def test_log_lines_carry_codes_the_interface_and_the_address_but_not_the_endpoin
         if r.name == LOGGER:
             assert tuple(r.args[1:]) == (NAME, NEW)
             assert EP not in r.getMessage() and SUB not in r.getMessage()
+
+
+def test_each_log_line_names_the_interface_and_the_address_without_the_endpoint(
+        caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO, logger=LOGGER)
+    rig = Rig()
+    rig.ask()
+    rig.ask("see")
+    other = Rig(OTHER)
+    other.ask(name=TWIN)
+    other.later(srvaddr.PROBE_S)
+    other.ask(name=TWIN)
+    said = [r for r in caplog.records if r.name == LOGGER]       # записи этого шага теста, а не подготовки
+    assert [tuple(r.args or ()) for r in said] == [("probe_addr_try", NAME, NEW), ("probe_addr_keep", NAME, NEW),
+                                                   ("probe_addr_try", TWIN, OTHER), ("probe_addr_back", TWIN, OTHER)]
+    for r in said:
+        assert ":51820" not in r.getMessage(), "конечная точка целиком вышла в журнал"
+
+
+# ── сроки и отметки: края ────────────────────────────────────────────────────
+
+def test_a_kept_substitution_whose_address_is_still_the_fresh_one_stays_kept(lines: Callable[[], list[str]]) -> None:
+    rig = Rig()
+    _kept(rig)
+    assert rig.ask("uns") == SUB
+    rig.later(srvaddr.PROBE_S)
+    assert rig.ask("uns") == SUB, "державшаяся подстановка заведена заново и снята по сроку пробы"
+    assert lines() == ["probe_addr_try", "probe_addr_keep"]
+
+
+def test_the_probe_term_of_a_substitution_runs_from_its_own_start(lines: Callable[[], list[str]]) -> None:
+    rig = Rig()
+    rig.later(srvaddr.RETRY_S * 2)
+    assert rig.ask() == SUB
+    rig.later(srvaddr.PROBE_S - 1)
+    assert rig.ask() == SUB, "срок пробы сочтён не от начала подстановки"
+    rig.later(1)
+    assert rig.ask() == EP
+    assert lines() == ["probe_addr_try", "probe_addr_back"]
+
+
+def test_a_second_failed_address_does_not_lift_the_wait_of_the_first() -> None:
+    rig = Rig()
+    rig.ask()
+    rig.later(srvaddr.PROBE_S)
+    assert rig.ask() == EP                               # первый адрес не ответил
+    rig.fresh.value = OTHER
+    assert rig.ask() == f"{OTHER}:51820"
+    rig.later(srvaddr.PROBE_S)
+    assert rig.ask() == EP                               # второй тоже
+    rig.fresh.value = NEW
+    assert rig.ask() == EP, "отметка второго адреса стёрла срок повтора первого"
+    rig.later(srvaddr.RETRY_S - srvaddr.PROBE_S - 1)
+    assert rig.ask() == EP
+    rig.later(1)
+    assert rig.ask() == SUB

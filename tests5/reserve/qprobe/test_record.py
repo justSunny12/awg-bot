@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 from dataclasses import replace
 from typing import Any, Callable
 
@@ -167,3 +168,53 @@ def test_the_limits_themselves_are_accepted():
     rec = load(json.dumps(doc))
     assert rec is not None and rec.mine is not None and len(rec.mine.probe.opts) == 32
     assert len(rec.nodes) == NODES_MAX
+
+
+# ── почти по форме ───────────────────────────────────────────────────────────
+
+MORE = {
+    "opts_triple": _set("mine.probe.opts", [["Jc", "4", "5"]]),
+    "opts_pair_is_text": _set("mine.probe.opts", ["Jc"]),
+    "probe_psk_empty": _set("mine.probe.psk", ""),
+    "probe_psk_zero": _set("mine.probe.psk", 0),
+    "probe_psk_false": _set("mine.probe.psk", False),
+}
+NAME_ONLY = re.compile(r"[a-z_]+(\.[a-z_]+)*")
+
+
+@pytest.mark.parametrize("case", sorted(MORE))
+def test_a_near_miss_of_the_form_is_bad(case: str) -> None:
+    _bad(MORE[case])
+
+
+@pytest.mark.parametrize("case", sorted(BAD | MORE))
+def test_a_refusal_is_a_field_name_and_nothing_of_the_value(case: str) -> None:
+    e = _bad((BAD | MORE)[case])
+    assert NAME_ONLY.fullmatch(e.field) and str(e) == e.field, "в тексте отказа не только имя поля"
+
+
+@pytest.mark.parametrize("path", ["nodes.0.priv", "nodes.0.pub", "nodes.0.psk", "mine.probe.priv",
+                                  "mine.probe.peer_pub", "mine.probe.psk"])
+def test_a_key_cut_short_is_bad_and_does_not_show_in_the_refusal(path: str) -> None:
+    cut = key(0x55)[:-5]
+    e = _bad(_set(path, cut))
+    assert cut not in str(e) and cut not in repr(e) and cut not in e.field, "обрезанный ключ вышел в текст отказа"
+
+
+@pytest.mark.parametrize("raw", ["", "{", "[]", "7", "null", dump(FULL)[:-1]],
+                         ids=["empty", "brace", "list", "number", "null", "cut"])
+def test_text_that_is_not_a_record_is_refused_without_quoting_it(raw: str) -> None:
+    with pytest.raises(ProbeBad) as e:
+        load(raw)
+    assert NAME_ONLY.fullmatch(e.value.field) and str(e.value) == e.value.field
+    assert not any(k in repr(e.value) for k in KEYS), "ключ записи вышел в текст отказа"
+
+
+def test_the_line_has_its_keys_sorted_at_every_level() -> None:
+    def check(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        names = [k for k, _ in pairs]
+        assert names == sorted(names), "ключи записи не по алфавиту: строка одной записи выходит разной"
+        return dict(pairs)
+
+    json.loads(dump(FULL), object_pairs_hook=check)
+    assert dump(ProbesState(l="b")) == '{"l":"b","mine":null,"nodes":[]}'

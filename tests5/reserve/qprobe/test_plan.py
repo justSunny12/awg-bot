@@ -125,3 +125,16 @@ def test_a_value_with_host_bits_is_named_by_its_network():
     conf = Values({ZONE_POOL.key: "169.254.88.9/24"})
     plan, _, _ = _plan(settings=conf)
     assert plan() == ("169.254.88.0/24",)
+
+
+def test_a_value_padded_with_spaces_is_still_an_overlap() -> None:
+    conf = Values({ZONE_POOL.key: " 169.254.88.0/24 "})
+    plan, _, _ = _plan(settings=conf)
+    assert plan() == ("169.254.88.0/24",), "пересечение пропущено из-за пробелов вокруг значения"
+
+
+def test_the_zone_settings_come_in_their_own_order() -> None:
+    conf = Values({ZONE_TG_CIDR.key: "169.254.88.12/30", ZONE_RF_CIDR.key: "169.254.88.8/30",
+                   ZONE_CIDR.key: "169.254.88.4/30", ZONE_POOL.key: "169.254.88.0/30"})
+    plan, _, _ = _plan(settings=conf)
+    assert plan() == ("169.254.88.0/30", "169.254.88.4/30", "169.254.88.8/30", "169.254.88.12/30")
