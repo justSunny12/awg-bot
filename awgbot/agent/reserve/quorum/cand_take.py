@@ -252,8 +252,7 @@ def ask_busy(row: Row, ev: Event, f: object) -> Next:
 
 def ask_quorum(row: Row, ev: Event, f: object) -> Next:
     """У лидера большинство «да» — ответ окончательный: дальше точки ключа кворума."""
-    d = m.data(row)
-    return m.stay(row, replace(d, taking=replace(_taking(d), stage="points"), stage_at=m.fx(f).now))
+    return m.stay(row, _points(m.data(row), m.fx(f).now))
 
 
 # ── исход приёма ─────────────────────────────────────────────────────────────
