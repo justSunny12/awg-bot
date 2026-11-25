@@ -13,6 +13,9 @@
 правило лишения права записи — до следующего годного слова.
 
 Два замка, как у стороны сервера: замок входов — вход целиком вместе с переходом автомата; чтения его не берут.
+
+Счёт «да» хозяину (`qcount`) — шагом такта и только когда счёт сменился. Слово хозяину — запись в канал со сроком,
+поэтому говорится вне замка входов: под ним оно задержало бы ответы на пробы голосующих.
 """
 from __future__ import annotations
 
@@ -21,7 +24,7 @@ import threading
 from typing import Callable, Final, Literal, Sequence
 
 from awgbot.agent.kernel.clock import Clock
-from awgbot.agent.quorum.model import Timing
+from awgbot.agent.quorum.model import Members, Timing, threshold
 from awgbot.agent.reserve.fsm.engine import Engine
 from awgbot.agent.reserve.fsm.table import Event
 from awgbot.agent.reserve.fsm.views import JrnView
@@ -36,6 +39,7 @@ from awgbot.agent.reserve.quorum.lead_turn import TOLD_MAX, LeadTurn
 from awgbot.agent.reserve.quorum.model import GuestMembers, LeadData
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.wire.pair.st import StQuo
+from awgbot.agent.wire.quorum.members import MembersForm
 from awgbot.agent.wire.quorum.nodes import Node, Side, is_server, other_side, parse_node, server_node
 from awgbot.agent.wire.quorum.probe import Probe, Reply
 from awgbot.agent.wire.quorum.timing import TimingDigits
@@ -54,6 +58,7 @@ LOG_SET_BAD: Final = "guest_set_bad"
 LOG_WORD: Final = "guest_word_failed"
 LOG_LEAD: Final = "guest_lead_failed"
 LOG_YIELD: Final = "guest_yield_failed"
+LOG_COUNT: Final = "guest_qcount_failed"
 BAD: Final = "bad"
 
 
@@ -91,6 +96,7 @@ class GuestSide:
                  machine: LeadMachine, *, traffic: traffic_api.Api | None = None) -> None:
         self._engine: Final = engine
         self._ctl: Final = ctl                   # счёт голосов хозяину
+        self._mono: Final = mono
         self._reader: Final = reader
         self._machine: Final = machine
         self._order: Final = threading.RLock()
@@ -101,6 +107,8 @@ class GuestSide:
         self._word_bad = False                   # событие о составе не прошло — до удачи
         self._lead_bad = False                   # машинная часть такта не прошла — до удачи
         self._yield_bad: set[int] = set()        # эпохи проб, о которых автомат гостя не ответил
+        self._said: tuple[int, int, int] | None = None   # счёт, который хозяин уже слышал; не говорили — `None`
+        self._count_bad = False                  # счёт хозяину не ушёл — до удачного слова
 
     # ── входы ────────────────────────────────────────────────────────────────
     def members_in(self, l: Side | None, members: Sequence[Node], timing: TimingDigits | None, port: int) -> None:
@@ -134,7 +142,11 @@ class GuestSide:
                 log.warning("quorum %s: сверка машины после слова хозяина: %s", LOG_WORD, type(e).__name__)
 
     def tick(self) -> None:
-        """Такт: недошедшее событие о составе, затем машина лидера (запасной путь её сроков)."""
+        """Такт: недошедшее событие о составе, затем машина лидера (запасной путь её сроков), затем счёт хозяину."""
+        self._entries()
+        self._tell()                                 # вне замка входов: запись в канал не держит ответы на пробы
+
+    def _entries(self) -> None:
         with self._order:
             try:
                 body = self._held()
@@ -181,6 +193,19 @@ class GuestSide:
         return StQuo(l=got.l, g=GENERATION, members=got.members, active=True, why=(), port=got.timing.port,
                      tm=got.timing.digits())
 
+    def count(self) -> tuple[int, int, int] | None:
+        """Счёт голосов сейчас: сколько «да», сколько голосующих в составе, порог; состава или машины нет — `None`
+        («не узнать», а не ноль голосов)."""
+        got = self._reader.got()
+        if got is None:
+            return None
+        tally = self._machine.tally(self._mono())
+        if tally is None:
+            return None
+        form = MembersForm(got.l, GENERATION, got.members)
+        v = len(Members(form).voters(server_node(other_side(got.l))))
+        return len(tally.yes), v, threshold(v)
+
     # ── внутреннее ───────────────────────────────────────────────────────────
     def _arm(self, c: Core, now: float) -> None:
         """После каждой сверки: машина вооружена, пока гость не держит эпоху по решению без большинства под ней."""
@@ -203,6 +228,21 @@ class GuestSide:
                             type(e).__name__)
             return False
         return True
+
+    def _tell(self) -> None:
+        """Счёт хозяину, когда он сменился. Не ушло — сказанное прежнее: следующий такт повторит."""
+        try:
+            c = self.count()
+            if c is None or c == self._said:
+                return
+            self._ctl.qcount(*c)
+        except Exception as e:                       # noqa: BLE001 — нет связи с хозяином такт не роняет
+            if not self._count_bad:
+                self._count_bad = True
+                log.warning("quorum %s: счёт голосов хозяину: %s", LOG_COUNT, type(e).__name__)
+            return
+        self._said = c
+        self._count_bad = False
 
     def _held(self) -> GuestMembers | None:
         """Тело повтора: состав в памяти есть, а строка всё ещё ждёт его."""
@@ -228,4 +268,5 @@ class GuestSide:
             log.warning("quorum %s: событие о составе автомату: %s", LOG_WORD, type(e).__name__)
 
 
-__all__ = ["GuestSide", "LOG_LEAD", "LOG_SET", "LOG_SET_BAD", "LOG_SET_NONE", "LOG_WORD", "LOG_YIELD", "MEMBERS_MAX"]
+__all__ = ["GuestSide", "LOG_COUNT", "LOG_LEAD",
+           "LOG_SET", "LOG_SET_BAD", "LOG_SET_NONE", "LOG_WORD", "LOG_YIELD", "MEMBERS_MAX"]

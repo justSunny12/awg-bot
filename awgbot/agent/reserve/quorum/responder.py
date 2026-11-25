@@ -15,6 +15,10 @@
 Поэтому `close` снимает память дважды, до закрытия шва и после него: оборот, открывший сокет в промежутке, не
 остаётся с отметкой открытого сокета при пустом шве.
 Строки журнала — кодами, раз на эпизод: при первом сбое шага и снова только после его удачи.
+
+Ответчик клона у гостевого экземпляра — то же тело со швом `opener` (`sock_model.RespOpen`): службы хоста с сокетами
+у гостя нет, сокет он открывает сам на втором адресе клона линии, без привязки к интерфейсу. Основной интерфейс и его
+индекс при этом не спрашиваются, проверки «интерфейс пересоздан» нет; сроки, строки журнала и разбор пробы — те же.
 """
 from __future__ import annotations
 
@@ -25,29 +29,35 @@ from typing import Callable, Final, NamedTuple
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.reserve.quorum.api import Dgram, QuorumHost
 from awgbot.agent.reserve.quorum.probe_peers import err, main_iface
-from awgbot.agent.reserve.quorum.sock_model import PLAN_S, RESP_SOCK_RETRY_S, SRC_TOLD_MAX, IfIndex, LeadDoor
+from awgbot.agent.reserve.quorum.sock_model import (PLAN_S, RESP_SOCK_RETRY_S, SRC_TOLD_MAX, IfIndex, LeadDoor,
+                                                    RespOpen)
 from awgbot.agent.wire.quorum.addrs import is_probe, node_of_addr, responder_addr
 from awgbot.agent.wire.quorum.nodes import Side
 from awgbot.agent.wire.quorum.probe import Probe
-from awgbot.proto.types import Addr4, IfName, Port
+from awgbot.proto.types import Addr4, Fd, IfName, Port
 
 log = logging.getLogger("awgbot.agent.reserve")
 
 
 class _Want(NamedTuple):
-    """Какой сокет ответчика нужен: линия, её адрес ответчика, порт, основной интерфейс."""
+    """Какой сокет ответчика нужен: линия, её адрес ответчика, порт, основной интерфейс (сокет открывается своим
+    швом — интерфейса нет)."""
     l: Side
     addr: Addr4
     port: Port
-    iface: IfName
+    iface: IfName | None
 
 
 class Responder:
-    def __init__(self, lead: LeadDoor, host: QuorumHost, peers: peers_api.Api, net: Callable[[], Dgram],
-                 mono: Callable[[], float], ifindex: IfIndex) -> None:
+    def __init__(self, lead: LeadDoor, host: QuorumHost | None, peers: peers_api.Api | None,
+                 net: Callable[[], Dgram], mono: Callable[[], float], ifindex: IfIndex, *,
+                 opener: RespOpen | None = None) -> None:
+        if opener is None and (host is None or peers is None):
+            raise ValueError("responder")                # без своего шва сокет открывает только служба хоста
         self._lead: Final = lead
         self._host: Final = host
         self._peers: Final = peers
+        self._opener: Final = opener
         self._mono: Final = mono
         self._ifindex: Final = ifindex
         self._dgram: Final = net()                       # один объект шва на сокет ответчика
@@ -133,16 +143,12 @@ class Responder:
             self._plan_at = now
             closes = self._closes
         try:
-            st = self._lead.st_part()
-            iface = main_iface(self._peers)
+            want = self._wanted()
         except Exception as e:                           # noqa: BLE001 — не узнать: желаемое и сокет прежние
             if self._first("resp_plan"):
                 log.warning("%s err=%s", "resp_plan", err(e))
             return
         self._good("resp_plan")
-        want: _Want | None = None
-        if st is not None and st.active and iface is not None:
-            want = _Want(st.l, responder_addr(st.l), Port(st.port), iface)
         with self._lock:
             if want != self._want:
                 # новое желаемое пробуется сразу, и его отказ — новый эпизод
@@ -150,8 +156,8 @@ class Responder:
                 self._refused_at = None
                 self._told.discard("resp_sock")
             opened, index = self._open, self._index
-        if want is None or opened != want:
-            return
+        if want is None or opened != want or want.iface is None:
+            return                                       # сокету без интерфейса его пересоздание не вредит
         i = self._index_of(want.iface)
         if i == 0 or i == index:
             return                                       # интерфейса сейчас нет — ждать; индекс прежний — сокет годен
@@ -160,6 +166,28 @@ class Responder:
             if self._closes == closes:
                 self._open, self._index, self._refused_at = None, 0, None
         log.info("%s iface=%s", "resp_reopen", want.iface)
+
+    def _wanted(self) -> _Want | None:
+        """Желаемый сокет по плану; сорвавшееся чтение уходит исключением — «не узнать»."""
+        st = self._lead.st_part()
+        if self._opener is not None:
+            if st is None or not st.active:
+                return None
+            return _Want(st.l, responder_addr(st.l, clone=True), Port(st.port), None)
+        peers = self._peers
+        if peers is None:
+            raise ValueError("responder")
+        iface = main_iface(peers)
+        if st is None or not st.active or iface is None:
+            return None
+        return _Want(st.l, responder_addr(st.l), Port(st.port), iface)
+
+    def _fd(self, want: _Want) -> Fd:
+        if self._opener is not None:
+            return self._opener(want.addr, want.port)
+        if self._host is None or want.iface is None:
+            raise ValueError("responder")
+        return self._host.socket("quo_responder", want.addr, want.port, want.iface)
 
     def _socket(self) -> None:
         with self._lock:
@@ -179,7 +207,7 @@ class Responder:
         if refused is not None and self._mono() - refused < RESP_SOCK_RETRY_S:
             return
         try:
-            fd = self._host.socket("quo_responder", want.addr, want.port, want.iface)
+            fd = self._fd(want)
             self._dgram.adopt(fd)
         except Exception as e:                           # noqa: BLE001 — обычный отказ с повтором (адреса ещё нет)
             at = self._mono()
@@ -189,7 +217,7 @@ class Responder:
             if self._first("resp_sock"):
                 log.warning("%s err=%s", "resp_sock", err(e))
             return
-        index = self._index_of(want.iface)
+        index = self._index_of(want.iface) if want.iface is not None else 0
         with self._lock:
             live = self._closes == closes
             if live:
@@ -198,7 +226,8 @@ class Responder:
         if not live:
             self._dgram.close()                          # закрыли из другого потока, пока сокет открывался
             return
-        log.info("%s l=%s port=%s iface=%s", "resp_open", want.l, want.port, want.iface)
+        log.info("%s l=%s port=%s iface=%s", "resp_open", want.l, want.port,
+                 want.iface if want.iface is not None else "-")
 
     # ── память ───────────────────────────────────────────────────────────────
     def _index_of(self, iface: IfName) -> int:
