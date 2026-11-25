@@ -5,8 +5,12 @@
 снятия ограждения по нулевому составу сняло бы его. Состав — память процесса (`guest_facts.GuestReader`).
 
 Гость, держащий эпоху по решению о переезде, до первого большинства «да» под ней — «без вооружения»: после каждой
-сверки машине сказано, вооружена ли она. Проба с эпохой больше моей сначала идёт автомату `guest` этой базы: не узнав
-его ответа, эпоху не принимать.
+сверки машине сказано, вооружена ли она — по тому же снимку, по которому она сверена. Проба с эпохой больше эпохи
+журнала сначала идёт автомату `guest` этой базы: не узнав его ответа, эпоху не принимать. Проба под эпохой журнала
+ему не идёт: машина, ещё не сверенная после роста эпохи по решению, сочла бы свою же эпоху чужой.
+
+Слово хозяина не по форме отбрасывается целиком и годного состава не снимает: иначе вместе с машиной пропало бы
+правило лишения права записи — до следующего годного слова.
 
 Два замка, как у стороны сервера: замок входов — вход целиком вместе с переходом автомата; чтения его не берут.
 """
@@ -20,6 +24,7 @@ from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.quorum.model import Timing
 from awgbot.agent.reserve.fsm.engine import Engine
 from awgbot.agent.reserve.fsm.table import Event
+from awgbot.agent.reserve.fsm.views import JrnView
 from awgbot.agent.reserve.guest.ctl.api import HostSide
 from awgbot.agent.reserve.guest.inside.model import EpochSeen
 from awgbot.agent.reserve.quorum import lead_fence
@@ -31,7 +36,7 @@ from awgbot.agent.reserve.quorum.lead_turn import TOLD_MAX, LeadTurn
 from awgbot.agent.reserve.quorum.model import GuestMembers, LeadData
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.wire.pair.st import StQuo
-from awgbot.agent.wire.quorum.nodes import Node, Side, other_side
+from awgbot.agent.wire.quorum.nodes import Node, Side, is_server, other_side, parse_node, server_node
 from awgbot.agent.wire.quorum.probe import Probe, Reply
 from awgbot.agent.wire.quorum.timing import TimingDigits
 from awgbot.agent.wire.quorum.words import DEFAULT_PORT
@@ -45,24 +50,40 @@ NO_MEMBERS: Final = GuestMembers(None, (), None, 0)
 # коды строк журнала — первым аргументом записи
 LOG_SET: Final = "guest_set"
 LOG_SET_NONE: Final = "guest_set_none"
+LOG_SET_BAD: Final = "guest_set_bad"
 LOG_WORD: Final = "guest_word_failed"
 LOG_LEAD: Final = "guest_lead_failed"
 LOG_YIELD: Final = "guest_yield_failed"
+BAD: Final = "bad"
 
 
 def _shape(l: Side | None, members: Sequence[Node], timing: TimingDigits | None,
-           port: int) -> tuple[GuestSet, GuestMembers] | None:
-    """Слово хозяина — памяти и телу события; состав не годен — `None`. Узел лидера (сервер второй линии) обязан
-    быть в составе: без него ансамбль голосующих не собрать."""
+           port: int) -> tuple[GuestSet, GuestMembers] | Literal["bad"] | None:
+    """Слово хозяина: годный состав — памяти и телу события; состава нет — `None`; слово не по форме — `BAD`.
+    Узел лидера (сервер второй линии) обязан быть в составе: без него ансамбль голосующих не собрать. Повтор узла
+    отсеивается: дважды названный шлюз имел бы два голоса и сам набирал большинство."""
+    if l is None:
+        return None
     try:
-        ms = tuple(str(m) for m in members)[:MEMBERS_MAX]
-        if l is None or l not in ("a", "b") or not ms or other_side(l) not in ms:
+        if l not in ("a", "b") or isinstance(members, (str, bytes)):
+            return BAD
+        seen: dict[Node, None] = {}
+        for m in members:
+            side, _slot = parse_node(m)
+            if not is_server(m) and side != l:
+                return BAD                       # шлюз чужой линии о лидере этой линии не голосует
+            seen.setdefault(m)
+        if not seen:
             return None
+        ms = tuple(seen)[:MEMBERS_MAX]
+        digits_ok = timing is None or isinstance(timing, TimingDigits)
+        if server_node(other_side(l)) not in ms or not digits_ok:
+            return BAD
         whole = isinstance(port, int) and not isinstance(port, bool)
         p = port if whole and 1 <= port <= 65535 else DEFAULT_PORT
         return GuestSet(l, ms, Timing.of(timing, p)), GuestMembers(l, ms, timing, p)
-    except Exception:                            # noqa: BLE001 — слово не по форме — как слово без состава
-        return None
+    except Exception:                            # noqa: BLE001 — слово не по форме поток канала не роняет
+        return BAD
 
 
 class GuestSide:
@@ -76,22 +97,30 @@ class GuestSide:
         self._turn: Final = LeadTurn(engine, clock, mono, machine, reader.core, traffic=traffic, guest=True,
                                      synced=self._arm, asked=self._ask)
         self._none_told = False                  # «слово без состава» сказано — до годного состава
+        self._bad_told = False                   # «слово не по форме» сказано — до слова годного или без состава
         self._word_bad = False                   # событие о составе не прошло — до удачи
         self._lead_bad = False                   # машинная часть такта не прошла — до удачи
         self._yield_bad: set[int] = set()        # эпохи проб, о которых автомат гостя не ответил
 
     # ── входы ────────────────────────────────────────────────────────────────
     def members_in(self, l: Side | None, members: Sequence[Node], timing: TimingDigits | None, port: int) -> None:
-        """Слово хозяина о составе линии основы: память, событие `word:quorum_guest`, сверка машины."""
+        """Слово хозяина о составе линии основы: память, событие `word:quorum_guest`, сверка машины. Слово не по
+        форме отброшено: ни память, ни машина, ни строка автомата не тронуты."""
         with self._order:
             shaped = _shape(l, members, timing, port)
+            if isinstance(shaped, str):
+                if not self._bad_told:
+                    self._bad_told = True
+                    log.warning("quorum %s: слово хозяина о составе не по форме — отброшено", LOG_SET_BAD)
+                return
+            self._bad_told = False
             had = self._reader.got() is not None
             if shaped is None:
                 self._reader.put(None)
                 body = NO_MEMBERS
                 if not self._none_told:
                     self._none_told = True
-                    log.warning("quorum %s: в слове хозяина годного состава нет — жду состав", LOG_SET_NONE)
+                    log.warning("quorum %s: в слове хозяина состава нет — жду состав", LOG_SET_NONE)
             else:
                 got, body = shaped
                 self._reader.put(got)
@@ -114,6 +143,8 @@ class GuestSide:
             else:
                 if body is not None:
                     self._say(body)
+                else:
+                    self._word_bad = False           # повторять нечего: эпизод сбоев закрыт, новый будет назван
             try:
                 self._turn.lead()
             except Exception as e:                   # noqa: BLE001 — следующий такт повторит
@@ -153,12 +184,15 @@ class GuestSide:
     # ── внутреннее ───────────────────────────────────────────────────────────
     def _arm(self, c: Core, now: float) -> None:
         """После каждой сверки: машина вооружена, пока гость не держит эпоху по решению без большинства под ней."""
-        x = self._reader.facts()
+        x = self._reader.facts_of(c)                 # строка и журнал — те же, по которым сверена машина
         self._machine.arm(not lead_fence.unarmed(x, c.d), now)
 
     def _ask(self, p: Probe) -> bool:
-        """Эпоха пробы больше моей — сначала автомату гостя (перенос хвоста, уступка — его дело)."""
+        """Эпоха пробы больше эпохи журнала — сначала автомату гостя (перенос хвоста, уступка — его дело). Проба
+        под эпохой журнала — не чужая эпоха: автомату гостя её не видеть, принимать нечего."""
         try:
+            if p.e <= self._engine.view(JrnView).epoch:
+                return False
             self._engine.send(GUEST, Event(WB, EpochSeen(e=p.e, who=p.n)))
         except Exception as e:                       # noqa: BLE001 — проба получит ответ под прежней эпохой
             if p.e not in self._yield_bad:
@@ -194,4 +228,4 @@ class GuestSide:
             log.warning("quorum %s: событие о составе автомату: %s", LOG_WORD, type(e).__name__)
 
 
-__all__ = ["GuestSide", "LOG_LEAD", "LOG_SET", "LOG_SET_NONE", "LOG_WORD", "LOG_YIELD", "MEMBERS_MAX"]
+__all__ = ["GuestSide", "LOG_LEAD", "LOG_SET", "LOG_SET_BAD", "LOG_SET_NONE", "LOG_WORD", "LOG_YIELD", "MEMBERS_MAX"]

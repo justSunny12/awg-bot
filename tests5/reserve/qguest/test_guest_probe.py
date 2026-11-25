@@ -90,6 +90,48 @@ def test_without_the_guest_machine_answer_the_epoch_is_not_adopted(tmp_path, cap
     assert adopted is not None and adopted.e == 3 and reply is not None and reply.e == 3
 
 
+def test_a_probe_under_the_journal_epoch_is_not_told_to_the_guest_machine(tmp_path, caplog):
+    """Цена ошибки: гость, только что поднявший эпоху по решению, видит её же в пробе как чужую и уступает."""
+    caplog.set_level(logging.DEBUG, logger=LOGGER)
+    rig = make(tmp_path).word()
+    rig.journal(epoch=2)                          # эпоха выросла по решению, машина ещё сверена под прежней
+    n = len(rig.sent)
+    (reply,) = rig.see("a", e=2)
+    assert reply is not None
+    assert rig.yields == [] and rig.sent[n:] == [] and WB not in rig.kinds(KEY)
+    assert rig.data().adopted is None and _following(rig) == [] and rig.jrn.holder == "self"
+    assert "adopt_refused" not in codes(caplog) and "guest_yield_failed" not in codes(caplog)
+
+
+def test_a_probe_above_the_journal_epoch_still_goes_to_the_guest_machine(tmp_path):
+    """Цена ошибки: при машине, отставшей от журнала, гость перестаёт уступать и настоящей чужой эпохе."""
+    rig = make(tmp_path).word()
+    rig.journal(epoch=2)
+    n = len(rig.sent)
+    (reply,) = rig.see("a", e=3)
+    assert rig.yields == [EpochSeen(e=3, who="a")]
+    assert rig.sent[n:] == [("guest", Event(WB, EpochSeen(e=3, who="a"))),
+                            (KEY, Event(WB, ProbeEpoch(e=3, who="a", guest=True)))]
+    adopted = rig.data().adopted
+    assert adopted is not None and adopted.e == 3 and reply is not None and reply.e == 3
+
+
+def test_without_the_journal_epoch_the_probe_epoch_is_not_adopted(tmp_path, caplog, monkeypatch):
+    """Цена ошибки: не узнав своей эпохи, гость уступает пробе либо роняет ответчик."""
+    caplog.set_level(logging.DEBUG, logger=LOGGER)
+    rig = make(tmp_path).word()
+
+    def boom(*args, **kw):
+        raise RuntimeError("DUMMY")
+
+    with monkeypatch.context() as m:
+        m.setattr(rig.engine, "view", boom)
+        replies = rig.see("a", e=3) + rig.see("a1", e=3)
+    assert all(r is not None and r.e == 1 for r in replies)
+    assert rig.yields == [] and WB not in rig.kinds(KEY) and rig.data().adopted is None
+    assert codes(caplog).count("guest_yield_failed") == 1 and "adopt_refused" not in codes(caplog)
+
+
 def test_after_the_adoption_a_majority_does_not_return_the_write_right(tmp_path, caplog):
     """Цена ошибки: уступивший гость сам возвращает себе запись по голосам — два держателя журнала."""
     caplog.set_level(logging.DEBUG, logger=LOGGER)

@@ -7,7 +7,8 @@
 вызовы (`rig.roles`) и ведёт проекцию журнала: `fenced` — роль `fenced`; `holder` — держатель я; `following` —
 держатель вторая сторона, код `adopt` — эпоха `LeadView.adopted`; по слову теста бросает (`role_fail`). Движок стороне
 отдан через обёртку: каждое `send` — в `rig.sent`, названный вид события (`send_fail`) бросает. Швы имён — поля стенда
-(`named`, `me`, `peer`, `name_fail`). Часы — стоящие, монотонные — над тем же «сейчас» (`rig.shift`).
+(`named`, `me`, `peer`, `name_fail`). Часы — стоящие, монотонные — над тем же «сейчас» (`rig.shift`). Журнал, сменившийся
+между двумя чтениями одного входа, — поле `jrn_then`: ближайшее чтение проекции отдаёт прежний журнал, следующие — этот.
 """
 from __future__ import annotations
 
@@ -83,6 +84,7 @@ class Rig:
     role_fail: bool = False
     yield_fail: bool = False
     send_fail: set[str] = field(default_factory=set)
+    jrn_then: JrnView | None = None
     gate: threading.Event | None = None
     inside: threading.Event = field(default_factory=threading.Event)
     roles: list[tuple[str, str]] = field(default_factory=list)
@@ -172,6 +174,14 @@ def _view_of(get: Callable[[], Any], kind: type) -> Callable[..., Any]:
     return view
 
 
+def _jrn_read(rig: Rig) -> JrnView:
+    """Проекция журнала; по слову теста (`jrn_then`) журнал сменился мимо кворума сразу после этого чтения."""
+    seen = rig.jrn
+    if rig.jrn_then is not None:
+        rig.jrn, rig.jrn_then = rig.jrn_then, None
+    return seen
+
+
 def _toy(key: str, state: str, events: tuple[str, ...] = (),
          table: tuple[Transition[Any], ...] = ()) -> MachineSpec[Any]:
     return MachineSpec(key=cast(Any, key), states=(state,), events=events, table=table, facts=lambda cur: {},
@@ -210,7 +220,7 @@ def _writer(rig: Rig) -> Callable[[sqlite3.Cursor, str, str], None]:
 
 def _assemble(rig: Rig) -> None:
     rig.engine = Machines(rig.kernel, rig.clock.clock, rig.events, lambda: "boot-1", monotonic=rig.clock.monotonic)
-    rig.engine.register(_toy("jrn_meta", "holder"), view=_view_of(lambda: rig.jrn, JrnView))
+    rig.engine.register(_toy("jrn_meta", "holder"), view=_view_of(lambda: _jrn_read(rig), JrnView))
     rig.engine.register(_toy("guest", "in", (WB,), _guest_table(rig)), view=_view_of(lambda: rig.guest_in, GuestInView))
     rig.engine.journal(_writer(rig))
     name = (lambda: rig.name_of(rig.me)) if rig.named else None

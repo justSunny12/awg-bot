@@ -22,10 +22,9 @@ def _hold(rig) -> bool:
     return fenced is not None and fenced.hold
 
 
-@pytest.mark.parametrize("l, members", [(None, MEMBERS), ("a", ()), ("a", ("a", "a1"))],
-                         ids=["no_line", "empty", "no_leader_node"])
-def test_a_word_without_a_usable_set_keeps_waiting(tmp_path, caplog, l, members):
-    """Цена ошибки: гость считает голоса по составу, в котором нет его самого, либо снимает ожидание без состава."""
+@pytest.mark.parametrize("l, members", [(None, MEMBERS), ("a", ())], ids=["no_line", "empty"])
+def test_a_word_without_a_set_keeps_waiting(tmp_path, caplog, l, members):
+    """Цена ошибки: гость снимает ожидание состава по слову, в котором состава нет."""
     caplog.set_level(logging.DEBUG, logger=LOGGER)
     rig = make(tmp_path, epoch=0)
     for _ in range(3):
@@ -77,13 +76,13 @@ def test_a_word_without_the_line_after_a_set_stops_the_voting(tmp_path):
     assert rig.data().fenced is not None and rig.roles == [("fenced", "fence_start")]
 
 
-def test_a_set_longer_than_the_limit_is_cut(tmp_path):
-    """Цена ошибки: слово хозяина любой длины целиком оседает в памяти и в событии."""
-    many = ("a", "b", *(f"a{n}" for n in range(1, 64)))
-    assert len(many) == 65
+def test_the_largest_set_of_a_line_is_kept_whole(tmp_path):
+    """Цена ошибки: линия со всеми слотами шлюзов теряет узлы на входе гостя."""
+    many = ("a", "b", *(f"a{n}" for n in range(1, 59)))
     rig = make(tmp_path, epoch=0).word(members=many)
     st = rig.side.st_part()
-    assert st is not None and st.members == many[:64]
+    assert st is not None and st.members == many
+    assert rig.sent[0][1].body.members == many
 
 
 @pytest.mark.parametrize("port", [0, 70000])

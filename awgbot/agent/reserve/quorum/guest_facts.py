@@ -73,7 +73,11 @@ class GuestReader:
                     keys_confirmed=False, qk=None)
 
     def facts(self, cur: sqlite3.Cursor | None = None) -> LeadFacts:
-        c = self.core(cur)
+        return self.facts_of(self.core(cur), cur)
+
+    def facts_of(self, c: Core, cur: sqlite3.Cursor | None = None) -> LeadFacts:
+        """Факты из готового снимка: строка и журнал второй раз не читаются — между чтениями журнал мог смениться,
+        и суждение шло бы по смеси двух моментов."""
         g = self._engine.view(GuestInView, cur=cur)
         side = c.side
         return LeadFacts(

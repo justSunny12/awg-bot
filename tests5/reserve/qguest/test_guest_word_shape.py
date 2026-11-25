@@ -52,13 +52,15 @@ def test_the_event_carries_the_digits_of_the_word(tmp_path):
 
 @pytest.mark.parametrize("members, timing", [(None, None), (7, None), (MEMBERS, "x")],
                          ids=["no_members", "not_a_sequence", "digits_not_a_record"])
-def test_a_word_out_of_shape_is_a_word_without_a_set(tmp_path, caplog, members, timing):
-    """Цена ошибки: слово хозяина не по форме роняет поток канала вместо ожидания годного состава."""
+def test_a_word_out_of_shape_without_a_set_is_dropped(tmp_path, caplog, members, timing):
+    """Цена ошибки: слово хозяина не по форме роняет поток канала либо доходит до автомата как слово о составе."""
     caplog.set_level(logging.DEBUG, logger=LOGGER)
     rig = make(tmp_path, epoch=0)
-    rig.side.members_in("a", members, timing, 8790)
+    for _ in range(3):
+        rig.side.members_in("a", members, timing, 8790)
     assert rig.side.phase() == "waiting" and rig.side.st_part() is None and _hold(rig)
-    assert rig.sent[-1] == NONE and codes(caplog).count("guest_set_none") == 1
+    assert rig.sent == [] and rig.rules() == ["T35"]
+    assert codes(caplog).count("guest_set_bad") == 1 and "guest_set_none" not in codes(caplog)
 
 
 def test_the_lines_about_the_set_are_one_per_episode(tmp_path, caplog):
@@ -139,3 +141,24 @@ def test_a_failed_row_read_does_not_break_the_tick_and_is_told_per_episode(tmp_p
         m.setattr(rig.engine, "row", _boom)
         rig.side.tick()
     assert codes(caplog).count("guest_lead_failed") == 2, "после удачного такта отказ назван снова"
+
+
+def test_a_quiet_tick_closes_the_episode_of_the_failed_row_read(tmp_path, caplog, monkeypatch):
+    """Цена ошибки: после первого эпизода отказов базы на такте все следующие проходят молча."""
+    caplog.set_level(logging.DEBUG, logger=LOGGER)
+    rig = make(tmp_path, epoch=0).word()          # ожидание снято: повторять событие такту нечего
+    with monkeypatch.context() as m:
+        m.setattr(rig.engine, "row", _boom)
+        rig.side.tick()
+        assert codes(caplog).count("guest_word_failed") == 1
+        rig.side.tick()
+        rig.side.tick()
+    assert codes(caplog).count("guest_word_failed") == 1
+    n = rig.kinds(KEY).count(WG)
+    rig.side.tick()
+    assert rig.kinds(KEY).count(WG) == n, "удачный такт события о составе не повторял"
+    with monkeypatch.context() as m:
+        m.setattr(rig.engine, "row", _boom)
+        rig.side.tick()
+        rig.side.tick()
+    assert codes(caplog).count("guest_word_failed") == 2
