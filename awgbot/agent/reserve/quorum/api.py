@@ -48,10 +48,11 @@
 `pause`, `pause_cancel`), сессия (слова кворума канала пары — `word_in`; гостевой канал — `guest_word_in`), `guest/host`
 (слово гостя `qcount` — `guest_qcount`), `take.code_in` (событие `button:code_in` автомату `quorum_cand`), такты
 `reserve.quorum`, `reserve.quorum_probe`, долгая задача `reserve.quorum_sockets`, исполнитель `Call(QKeysAct)` движка,
-чтения экранов (`reads`), сессия (`st_part` — часть `st.quo`).
+чтения экранов (`reads`), сессия (`st_part` — часть `st.quo`), удаление пары (`pair`: `leftovers` — `unpaired(cur)` в
+транзакции перехода, раньше `Engine.clear_pair`).
 
 Сборка (`build.py` подпакета): `Quorum(engine, kernel, state, keys, take, session, guestlink, store, journal, host,
-slots, peers, traffic, updates, settings, net, clock, mono, spread)` — `engine: fsm.engine.Engine` (автоматы
+slots, peers, traffic, updates, settings, net, clock, mono, spread, record, name)` — `engine: fsm.engine.Engine` (автоматы
 `quorum_lead`, `quorum_cand`; исполнитель `Call(QKeysAct)`), `kernel` (транзакции вокруг перехода), `state:
 kernel.state.State` (ключ `rsv_qkeys`, секрет; ключи `rsv_quorum`, `rsv_probes` — состав и зонды), `keys:
 pair.keys.api.Keys` (`shares`, `code_box`, `info`), `take: take.api.Take` (`block`, `open_input`), `session:
@@ -63,7 +64,20 @@ session.api.Session` (`say`, `alive`, `peer_st`), `guestlink: session.api.GuestL
 `reserve.probe_seconds`), `net: Callable[[], Dgram]` (новый шов датаграмм на каждый сокет — ответчик и по одному на
 свой зонд; дескрипторы — службы хоста),
 `clock: kernel.clock.Clock`, `mono` — монотонные часы (машины `agent/quorum` считают по ним), `spread` —
-`agent/quorum.api.Spread` (разброс повтора опроса). Сборка гостя: `GuestQuorum(engine, ctl, net, clock, mono)` — лидер линии основы у гостя над базой гостя; сокет ответчика гость открывает в своей зоне сам: обычный сокет
+`agent/quorum.api.Spread` (разброс повтора опроса), `record: record.api.Record` (`own_ip`, `peer_ip` — шов
+`probe_model.Addrs`: конечные точки зондов, сверка хоста `qprobe`, общие сети голосующих), `name` —
+`lead_needs.ServerName` (имя своего сервера полям событий; у продукта — `configs.server_name`).
+
+Сторону лидера сервера — всё, кроме автомата `quorum_cand`, его слов и чтений, — собирает `build.build_server(engine,
+kernel, state, keys, session, store, host, slots, peers, traffic, updates, settings, net, clock, mono, spread, *,
+record, name, routes=None)`, до `engine.start()`: автомат `quorum_lead` регистрирует сборка стороны лидера
+(`lead_build.build_lead`), исполнителя `Call(QKeysAct)` — сборка стороны ключей (`qk_build.build_qk`); второй
+регистрации у движка нет. Слова канала пары и слова своих шлюзов расходятся по таблице `routes.Routes` (тип слова →
+обработчики в порядке регистрации, до первого «взял»; никто не взял — строка журнала): сторона кандидата
+регистрирует в той же таблице свои обработчики (типы и швы общей части — `serve_model.py`). Такты и долгую задачу ядру (`reserve.quorum`, `reserve.quorum_probe`,
+`reserve.quorum_sockets`) объявляет общая сборка резерва: подпакет отдаёт входы `tick`, `probe_tick`, `run`.
+
+Сборка гостя: `GuestQuorum(engine, ctl, net, clock, mono)` — лидер линии основы у гостя над базой гостя; сокет ответчика гость открывает в своей зоне сам: обычный сокет
 UDP на втором адресе клона (`responder_addr(l, clone=True)`) и порту из слова хозяина, без привязки к интерфейсу,
 дескриптор — шву `Dgram.adopt`. `engine` гостя несёт автоматы `quorum_lead`, `jrn_meta` и `guest` его базы: роль и
 эпоха журнала — проекцией `JrnView`, «вебхук не здесь» и «хвост из открытия не перенесён» — проекцией `GuestInView`.
@@ -74,6 +88,7 @@ UDP на втором адресе клона (`responder_addr(l, clone=True)`) 
 """
 from __future__ import annotations
 
+import sqlite3
 import threading
 from typing import Literal, Mapping, Protocol, Sequence
 
@@ -143,8 +158,11 @@ class Quorum(Protocol):
     def sections(self, slot: SlotId) -> QuoSection | None:
         """Раздел `quorum` документа шлюза `slot` (только `Slot.usable` своей линии): состав, порог, порт, эпоха,
         зонды `h` (хост — `slots.channel(slot).srv_ep`, нет — собственный адрес) и `r`, точка шлюза ключа кворума,
-        цифры; отпечаток. Кворума нет, состава нет или шлюз не в составе — `None` (ключа раздела нет). Ничего не
-        пишет."""
+        цифры; отпечаток (`wire/gwchan/prints.quorum_print`). Состав — действующий, а пока его нет — предложенный.
+        `None` (ключа раздела нет: шлюз держит то, что стоит) — пары нет, состава нет, шлюз не в составе, зонда `h`
+        нет либо раздел не собрать («не узнать»); исключений наружу нет. Причины выключения кворума раздел не
+        снимают. Точки шлюза нет — точка нулями (`QuorumPoint(0, "", 0, "")`), зонда `r` нет — ключа `r` нет. Ничего
+        не пишет."""
 
     def gw_opened(self, slot: SlotId, version: Version) -> Sequence[tuple[Kind, Mapping[str, Json]]]:
         """Сессия своего шлюза открыта: ответные слова семейства `quorum` той же сессии (пауза, если идёт)."""
@@ -214,7 +232,17 @@ class Quorum(Protocol):
     def execute(self, op: QKeysAct, key: str) -> Event:
         """Исполнитель `Call(op=QKeysAct)` автомата `quorum_lead` (ключ идемпотентности — `key`: повтор отдаёт
         прежний исход): многочлен — в `rsv_qkeys`; разделы сменились — `slots.channel_touch` по шлюзам, второму
-        серверу — `qkeys` словом. Исход — `effect:qkeys{QKeysDone}`; отказ записи — исключение (исхода нет, повтор)."""
+        серверу — `qkeys` словом. Исход — `effect:qkeys{QKeysDone}`; отказ записи — исключение (исхода нет, повтор).
+        У движка исполнителя регистрирует сборка стороны ключей (`qk_build.build_qk`) — движок зовёт его мимо этого
+        входа; вход — тем же телом для прямого вызова."""
+
+    def unpaired(self, cur: sqlite3.Cursor) -> None:
+        """Пары больше нет (`pair.needs.Unpaired`; зовётся в транзакции удаления пары на потоке вызывающего, раньше
+        события движка `unpair`): ключи состояния `rsv_qkeys`, `rsv_probes` — прочь в этой транзакции; память сторон
+        (сказанные слова, взгляды шлюзов, пауза, отметка сессии) — прочь. Замков входов не берёт: такт в это время
+        может ждать замка записи базы. Отказ — исключение: удаление пары не фиксируется; откат транзакции записи
+        возвращает, забытая память безвредна (слова уйдут заново). Уборку у службы хоста и в памяти машин делают
+        ближайшие такты по факту «пары нет»."""
 
     # ── чтения ───────────────────────────────────────────────────────────────
     def st_part(self) -> StQuo | None:
@@ -233,7 +261,11 @@ class Quorum(Protocol):
 
     def mine(self) -> QuorumMine | None:
         """Голоса о моём боте (лидер своей линии): голосующие, порог, счёт «да», роль, ограждение и ничья (из строки),
-        взгляды и возраст проб (память машины), общие сети голосующих. Кворума нет — `None`."""
+        взгляды и возраст проб (память машины), общие сети голосующих. Пары или действующего состава нет — `None`.
+        Счёт (`yes`), пробы, ограждение и ничья — только когда лидер здесь и машина лидера есть; иначе `yes` —
+        `None`, взгляд шлюза — по его слову, голосующие «молчат». `role` без машины: в отъезде — `follow`, дома —
+        `lead`. `leader_here` — не отъезд; в отъезде голосующие — свой сервер и шлюзы (о клоне у второго сервера).
+        `back` — счёт стороны кандидата о своём клоне; без неё — ложь."""
 
     def peer(self) -> QuorumPeer | None:
         """Голоса о боте второй стороны (кандидат): включён ли её кворум, свой взгляд и с какого момента, её «да» по
