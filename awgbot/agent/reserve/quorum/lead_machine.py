@@ -100,7 +100,9 @@ class LeadMachine:
             self._barred = barred
             if self._owed == "unfence":
                 if d.fenced is None or d.adopted is not None:
-                    self._owed = None                # правило возврата уже не сработает
+                    # правило возврата уже не сработает; под принятой эпохой отметку «жду слова» даст следующий
+                    # круг машины: сверка ограждает её заново, пока журнал записи не даёт
+                    self._owed = None
             elif self._owed is not None and barred:
                 self._owed = None                    # лишать нечего: машину ограждает сама сверка
             if self._owed is not None:
