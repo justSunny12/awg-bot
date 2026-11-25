@@ -195,11 +195,17 @@ CandEvent = Literal["in:serving", "in:failed", "in:idle"]
 
 @dataclass(frozen=True)
 class Taking:
+    """Решение «забираю» кандидата: эпоха решения `e` (узлы поднимаются до e + 1), узлы, кому ушёл `qtake`
+    (`nodes`), стадия — `confirm` (жду подтверждений `qtake_ok`), затем исполнение: `ask` (просьба лидеру),
+    `points` (точки ключа кворума), `code` (окно аварийного кода), `opened` (процесс открытия запущен: решение уже
+    не снимается); подтвердившие (`ok`), номер круга последнего `qtake` (`n`)."""
     e: int
     nodes: tuple[str, ...]
-    stage: Literal["ask", "points", "code"]
+    stage: Literal["confirm", "ask", "points", "code", "opened"]
     paused: bool
     busy: int
+    ok: tuple[str, ...] = ()
+    n: int = 0
 
 
 @dataclass(frozen=True)
