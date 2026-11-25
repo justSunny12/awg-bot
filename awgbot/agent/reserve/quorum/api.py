@@ -68,6 +68,7 @@ mono)` — лидер линии основы у гостя над базой г
 """
 from __future__ import annotations
 
+import threading
 from typing import Literal, Mapping, Protocol, Sequence
 
 from awgbot.agent.quorum.model import Off
@@ -191,13 +192,17 @@ class Quorum(Protocol):
         ответчика и зонды прочь."""
 
     def probe_tick(self) -> None:
-        """Такт `reserve.quorum_probe` (`probe_s` ± 40 %): проба своего голосующего лидеру второй стороны своим
-        зондом (`quo_up` — не чаще `PROBE_APPLY_S`), досылки — `resend_s`; ушла ли — `tick:quorum_probe`."""
+        """Такт `reserve.quorum_probe` (`probe_s` ± 40 %): свои интерфейсы зондов (`quo_up` — не чаще
+        `PROBE_APPLY_S`), голосующие и сокеты зондов по ним; проба своего голосующего лидеру второй стороны, досылки
+        — `resend_s` (сроки исполняет оборот долгой задачи, такт — запасной путь); ушла ли проба —
+        `tick:quorum_probe`."""
 
-    def run(self) -> None:
-        """Долгая задача `reserve.quorum_sockets`: ответчик на пробы голосующих (машина лидера; проба с эпохой больше
-        моей — `word:quorum_probe`) и приём ответов своему голосующему; сокет не открылся — повтор через
-        `PROBE_SOCK_RETRY_S`."""
+    def run(self, stop: threading.Event) -> None:
+        """Долгая задача `reserve.quorum_sockets` (`kernel.sched.Task.run`): ответчик на пробы голосующих (машина
+        лидера; проба с эпохой больше моей — `word:quorum_probe`), приём ответов своему голосующему и сроки обеих
+        машин; сокет не открылся — повтор через `PROBE_SOCK_RETRY_S`. Оборот — `sock_model`; после `stop` выходит
+        не позже шага оборота (`sock_model.POLL_S`), на выходе сокеты закрыты; повторный запуск открывает их
+        заново."""
 
     def execute(self, op: QKeysAct, key: str) -> Event:
         """Исполнитель `Call(op=QKeysAct)` автомата `quorum_lead` (ключ идемпотентности — `key`: повтор отдаёт

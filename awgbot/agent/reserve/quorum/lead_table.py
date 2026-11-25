@@ -65,6 +65,7 @@ LIVE: Final = ("leading", "fenced", "tie")
 OPEN: Final = ("off", "leading", "tie")  # ограждения кворума нет
 TQ: Final = "tick:quorum"
 TL: Final = "tick:quorum_leader"
+TN: Final = "tick:quorum_probe"
 WP: Final = "word:quorum_pair"
 WB: Final = "word:quorum_probe"
 START: Final = "start:quorum_leader_start"

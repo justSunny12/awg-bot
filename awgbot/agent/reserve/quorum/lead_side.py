@@ -22,8 +22,9 @@ from awgbot.agent.reserve.fsm.table import Event
 from awgbot.agent.reserve.quorum import lead_moves
 from awgbot.agent.reserve.quorum.lead_facts import Core, Reader
 from awgbot.agent.reserve.quorum.lead_machine import LeadMachine
-from awgbot.agent.reserve.quorum.lead_table import KEY, TL, TQ, WB, WP
-from awgbot.agent.reserve.quorum.model import EPOCH_SPAN, INFO_EVERY_S, ProbeEpoch, QuoStep, QuoTick
+from awgbot.agent.reserve.quorum.lead_table import KEY, TL, TN, TQ, WB, WP
+from awgbot.agent.reserve.quorum.model import (EPOCH_SPAN, INFO_EVERY_S, LeadData, ProbeEpoch, ProbeSent, QuoStep,
+                                               QuoTick)
 from awgbot.agent.reserve.session.api import Session
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.wire.pair.st import StQuo
@@ -44,6 +45,8 @@ LOG_WAIT: Final = "adopt_wait"
 LOG_REFUSED: Final = "adopt_refused"
 LOG_STEP: Final = "step_failed"
 LOG_DISK: Final = "disk_failed"
+LOG_BLIND: Final = "probe_blind"
+LOG_SEES: Final = "probe_sees"
 
 
 def rid(rule: str) -> str:
@@ -138,6 +141,23 @@ class LeadSide:
                 self._session.st_changed()
             self._sync()
             return True
+
+    def probe_sent(self, sent: bool) -> str:
+        """Проба своего голосующего к ответчику второй стороны ушла ли из своего сокета (`False` — и когда
+        голосующего или сокета нет): событие `tick:quorum_probe`. Ответ — номер сработавшей строки: `N01` — слепота
+        началась, `N03` — длится дольше предела, `N02` — пробы снова уходят; иначе пусто. Строка журнала — раз на
+        эпизод: после `N03` и после `N02`, закрывшего сказанную слепоту. Отказ базы уходит вызывающему."""
+        with self._order:
+            told = False
+            if sent:
+                d = self._engine.row(KEY).data
+                told = isinstance(d, LeadData) and d.blind_told
+            rule = rid(self._engine.send(KEY, Event(TN, ProbeSent(sent))))
+            if rule == "N03":
+                log.warning("quorum %s: пробы своего зонда не уходят дольше предела", LOG_BLIND)
+            elif rule == "N02" and told:
+                log.info("quorum %s: пробы своего зонда снова уходят", LOG_SEES)
+            return rule
 
     # ── чтения (замка входов не берут) ───────────────────────────────────────
     def st_part(self) -> StQuo | None:
@@ -241,4 +261,4 @@ class LeadSide:
         log.info("quorum %s: эпоха пробы %d узла %s не принята: %s", LOG_REFUSED, int(p.e), p.n, why)
 
 
-__all__ = ["LOG_DISK", "LOG_REFUSED", "LOG_STEP", "LOG_WAIT", "LeadSide", "STEPS", "rid"]
+__all__ = ["LOG_BLIND", "LOG_DISK", "LOG_REFUSED", "LOG_SEES", "LOG_STEP", "LOG_WAIT", "LeadSide", "STEPS", "rid"]

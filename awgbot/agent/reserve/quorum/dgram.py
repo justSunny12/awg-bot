@@ -13,7 +13,7 @@ import threading
 from typing import Final
 
 from awgbot.agent.wire.quorum.probe import MAX_DGRAM
-from awgbot.proto.types import Addr4, Fd, Port
+from awgbot.proto.types import Addr4, Fd, IfName, Port
 
 _STEP_S: Final = 1.0                     # шаг ожидания: смена сокета из другого потока видна не позже
 
@@ -105,4 +105,13 @@ def _shut(sock: socket.socket | None) -> None:
         pass
 
 
-__all__ = ["HostDgram"]
+def ifindex(name: IfName) -> int:
+    """Индекс интерфейса в ядре системы (`sock_model.IfIndex`); интерфейса нет — 0. Сокет ответчика привязан к
+    интерфейсу по индексу: пересозданный интерфейс получает новый, и прежний сокет проб не слышит."""
+    try:
+        return int(socket.if_nametoindex(str(name)))
+    except (OSError, ValueError):
+        return 0
+
+
+__all__ = ["HostDgram", "ifindex"]
