@@ -2,7 +2,7 @@
 
 Входы: такт `reserve.quorum` (`tick`), побудка по сроку машины лидера (`wait_s`, `due`), проба голосующего на
 ответчике (`probe_in`), слово канала пары о своей линии (`word_in`). Лишение кворума наступает побудкой ровно через
-`down_s`; такт — запасной путь тех же сроков. Срока строки у автомата нет.
+`down_s`; такт — запасной путь тех же сроков. Срока строки у автомата нет. Машинная часть входов — `lead_turn`.
 
 Два замка. Замок входов — вход целиком, вместе с переходом автомата: события автомату идут по одному. Чтения его не
 берут: их зовут из чужих транзакций, и ожидание замка входов там встретилось бы с замком записи базы. У машины лидера
@@ -22,36 +22,27 @@ from awgbot.agent.reserve.fsm.table import Event
 from awgbot.agent.reserve.quorum import lead_moves
 from awgbot.agent.reserve.quorum.lead_facts import Core, Reader
 from awgbot.agent.reserve.quorum.lead_machine import LeadMachine
-from awgbot.agent.reserve.quorum.lead_table import KEY, TL, TN, TQ, WB, WP
-from awgbot.agent.reserve.quorum.model import (EPOCH_SPAN, INFO_EVERY_S, LeadData, ProbeEpoch, ProbeSent, QuoStep,
-                                               QuoTick)
+from awgbot.agent.reserve.quorum.lead_table import KEY, TN, TQ, WP
+from awgbot.agent.reserve.quorum.lead_turn import LOG_REFUSED, LOG_WAIT, LeadTurn, rid
+from awgbot.agent.reserve.quorum.model import LeadData, ProbeSent, QuoStep, QuoTick
 from awgbot.agent.reserve.session.api import Session
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.wire.pair.st import StQuo
 from awgbot.agent.wire.quorum.members import MembersForm
 from awgbot.agent.wire.quorum.nodes import Node
-from awgbot.agent.wire.quorum.probe import Probe, ProbeInfo, Reply, Role, View
+from awgbot.agent.wire.quorum.probe import Probe, Reply, Role, View
 from awgbot.agent.wire.quorum.words import QMemOk, QState
 
 log = logging.getLogger("awgbot.agent.reserve")
 
 STEPS: Final[tuple[QuoStep, ...]] = ("refresh", "keys_ensure", "wanted", "keys_sync", "unfence_unpaired", "qmem",
                                      "adopted", "qstate")
-PROBE_SYNC_S: Final = 1.0                # машины нет — сверка по пробе не чаще
 WHY_MAX: Final = 8                       # причин в `st.quo.why` не больше
-TOLD_MAX: Final = 64                     # помнить отказов принятия эпохи (эпоха, причина) не больше
 # коды строк журнала — первым аргументом записи
-LOG_WAIT: Final = "adopt_wait"
-LOG_REFUSED: Final = "adopt_refused"
 LOG_STEP: Final = "step_failed"
 LOG_DISK: Final = "disk_failed"
 LOG_BLIND: Final = "probe_blind"
 LOG_SEES: Final = "probe_sees"
-
-
-def rid(rule: str) -> str:
-    """Номер строки таблицы без имени автомата."""
-    return rule.rsplit(".", 1)[-1]
 
 
 class LeadSide:
@@ -60,16 +51,11 @@ class LeadSide:
         self._engine: Final = engine
         self._kernel: Final = kernel
         self._session: Final = session
-        self._traffic: Final = traffic
-        self._clock: Final = clock
         self._mono: Final = mono
         self._reader: Final = reader
         self._machine: Final = machine
         self._order: Final = threading.RLock()
-        self._info: ProbeInfo | None = None
-        self._info_at: float | None = None
-        self._probe_sync_at: float | None = None
-        self._refused: set[tuple[int, str]] = set()
+        self._turn: Final = LeadTurn(engine, clock, mono, machine, self._core, traffic=traffic)
         self._unsynced = False                   # предложение состава зафиксировано, но ещё не на диске
 
     # ── входы ────────────────────────────────────────────────────────────────
@@ -89,42 +75,21 @@ class LeadSide:
                     self._unsynced = True
                     self._flush()
                     self._session.st_changed()
-            self._lead()
+            self._turn.lead()
 
     def wait_s(self) -> float | None:
         """Сколько до ближайшего срока машины лидера; ждать нечего — `None`."""
-        now = self._mono()
-        at = self._machine.deadline(now)
-        return None if at is None else max(0.0, at - now)
+        return self._turn.wait_s()
 
     def due(self) -> None:
         """Срок машины пришёл — её шаг и событие автомату; не пришёл — ничего."""
         with self._order:
-            now = self._mono()
-            at = self._machine.deadline(now)
-            if at is None or at > now:
-                return
-            self._lead()
+            self._turn.due()
 
     def probe_in(self, p: Probe) -> Reply | None:
         """Проба голосующего (разобрана и сверена с адресом источника вызывающим); ответа нет — `None`."""
         with self._order:
-            now = self._mono()
-            if not self._machine.has():
-                # машину может завести проба раньше первого такта; факты на каждую пробу не пересобираются
-                if self._probe_sync_at is not None and now - self._probe_sync_at < PROBE_SYNC_S:
-                    return None
-                self._probe_sync_at = now
-                self._sync()
-            verdict = self._machine.probe_in(p, now)
-            if verdict is None or verdict == "ignore":
-                return None
-            if verdict == "adopt":
-                if self._engine.send(KEY, Event(WB, ProbeEpoch(e=p.e, who=p.n))):
-                    self._sync()
-                else:
-                    self._refusal(p)
-            return self._machine.reply_for(p, now, self._live(now))
+            return self._turn.probe_in(p)
 
     def word_in(self, word: QMemOk | QState) -> bool:
         """Слово канала пары о кворуме; не о моей линии — `False`, и автомату оно не идёт."""
@@ -139,7 +104,7 @@ class LeadSide:
                 self._session.st_changed()
             elif rule == "T37b":
                 self._session.st_changed()
-            self._sync()
+            self._turn.sync()
             return True
 
     def probe_sent(self, sent: bool) -> str:
@@ -216,49 +181,6 @@ class LeadSide:
             return False
         self._unsynced = False
         return True
-
-    def _sync(self) -> Core:
-        c = self._core()
-        self._machine.sync(c, self._mono())
-        return c
-
-    def _lead(self) -> None:
-        """Машинная часть такта: сверка, шаг и событие, сверка."""
-        c = self._sync()
-        now = self._mono()
-        body = self._machine.body(c, now, self._live(now) if self._machine.home() else None)
-        if body is None:
-            return
-        try:
-            rule = rid(self._engine.send(KEY, Event(TL, body)))
-            self._machine.sent()
-        finally:
-            self._sync()
-        if rule == "T32":
-            log.info("quorum %s: кворум под принятой эпохой %d есть — жду слова второй стороны", LOG_WAIT,
-                     self._machine.epoch())
-
-    def _live(self, now: float) -> ProbeInfo | None:
-        """Справка ответчика из своей памяти; свежая — не чаще `INFO_EVERY_S`, отказ — прежняя либо никакой."""
-        if self._info_at is None or now - self._info_at >= INFO_EVERY_S:
-            self._info_at = now
-            try:
-                live = self._traffic.live()
-            except Exception as e:                   # noqa: BLE001 — без справки проба и такт обходятся
-                log.debug("quorum: справка ответчика: %s", type(e).__name__)
-            else:
-                self._info = ProbeInfo(hs=int(live.online), flow=bool(live.flowing), at=self._clock.moment())
-        return self._info
-
-    def _refusal(self, p: Probe) -> None:
-        """Эпоха пробы не принята — строка журнала раз на (эпоха, причина)."""
-        why = "far" if p.e > self._machine.epoch() + EPOCH_SPAN else "busy"
-        if (p.e, why) in self._refused:
-            return
-        if len(self._refused) >= TOLD_MAX:
-            self._refused.clear()
-        self._refused.add((p.e, why))
-        log.info("quorum %s: эпоха пробы %d узла %s не принята: %s", LOG_REFUSED, int(p.e), p.n, why)
 
 
 __all__ = ["LOG_BLIND", "LOG_DISK", "LOG_REFUSED", "LOG_SEES", "LOG_STEP", "LOG_WAIT", "LeadSide", "STEPS", "rid"]

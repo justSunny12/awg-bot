@@ -9,6 +9,10 @@
 правило первым событием такта, поэтому до этого события сверка такую машину извне не снимает. У машины, созданной в
 отъезде, признака нет: после возврата её снимает сверка, и срок лишения идёт от возврата.
 
+Машина клона (`clone`) — лидер линии у второго сервера: узел лидера в ансамблях — сервер второй линии, голосуют сервер
+линии и её шлюзы. Такой лидер бывает «без вооружения» (`arm`): право записи у него без голосов, и стартового
+ограждения у машины нет.
+
 Замок свой: чтения счёта и срока зовут мимо замка входов стороны. Под ним нет ни базы, ни сети.
 """
 from __future__ import annotations
@@ -20,27 +24,30 @@ from awgbot.agent.quorum import api as quorum_api
 from awgbot.agent.quorum.model import Ensemble, Members, ProbeVerdict, Tally
 from awgbot.agent.reserve.quorum.lead_facts import Core
 from awgbot.agent.reserve.quorum.model import LeadTick
-from awgbot.agent.wire.quorum.nodes import Node, Side, server_node
+from awgbot.agent.wire.quorum.nodes import Node, Side, other_side, server_node
 from awgbot.agent.wire.quorum.probe import Probe, ProbeInfo, Reply, Role, View
 
 Pair = tuple[Ensemble, Ensemble | None]          # действующий ансамбль и предложенный, пока он не вступил в силу
 
 
 class LeadMachine:
-    def __init__(self) -> None:
+    def __init__(self, *, clone: bool = False) -> None:
         self._lock: Final = threading.RLock()
+        self._clone: Final = clone
         self._ld: quorum_api.Leader | None = None
         self._side: Side | None = None
         self._ens: Pair | None = None
         self._fresh = False
         self._q2 = False
         self._epoch = 0
+        self._barred = False                     # последняя сверка: журнал права записи не даёт
 
     # ── сверка ───────────────────────────────────────────────────────────────
     def sync(self, c: Core, now: float) -> None:
         """Машина — по строке и журналу: нужна ли, отъезд, ансамбли, эпоха, ограждение."""
         with self._lock:
             d, side, active = c.d, c.side, c.d.active
+            self._barred = False
             if (not c.paired or side is None or active is None or active.l != side or c.off
                     or not (c.leader or c.q2)):
                 self._ld, self._side, self._ens, self._fresh, self._q2 = None, None, None, False, False
@@ -55,7 +62,7 @@ class LeadMachine:
             self._q2 = c.q2
             if c.q2:
                 self._fresh = False
-            me = server_node(side)
+            me = server_node(other_side(side)) if self._clone else server_node(side)
             mine = d.mine
             ens: Pair = (Members(active).ensemble(me),
                          Members(mine).ensemble(me) if mine is not None and mine.l == side and mine.g > active.g
@@ -72,11 +79,27 @@ class LeadMachine:
                 return
             barred = (d.fenced is not None or d.adopted is not None or c.jrn.holder != "self"
                       or c.jrn.role != "holder")
+            self._barred = barred
             if barred:
                 if not ld.fenced():
                     ld.fence_now(now)
             elif ld.fenced() and not self._fresh:
                 # право записи есть помимо правила возврата: без этого шага `fence` не было бы до своего кворума
+                ld.unfence_now(now)
+
+    def arm(self, armed: bool, now: float) -> None:
+        """Вооружена ли машина (после сверки). Невооружённая при праве записи по журналу — без ограждения и без
+        стартового состояния: ограждение старта её первым тактом в строку не идёт."""
+        with self._lock:
+            ld = self._ld
+            if ld is None:
+                return
+            ld.arm(armed)
+            if armed or self._barred:
+                return
+            self._fresh = False
+            if ld.fenced():
+                # после `arm(False)`: срок лишения у невооружённой не заводится
                 ld.unfence_now(now)
 
     # ── событие такта ────────────────────────────────────────────────────────
