@@ -8,8 +8,8 @@
 Первое слово шлюза — `hello{slot, version, line}` (без нонса — только оно); из него сначала берутся выпуск и линия:
 линия другая — `need_release` и закрытие (шлюз не входит); своя — разбор целиком, слот должен совпасть со стороной.
 Первые слова резерва — `state` (что с приёмом пользователей его сервера) и `addr` (подсказка адреса его сервера, если
-свежая); дальше — слова кворума линии основы (`qview`, `qshare` — кворуму, `quorum.guest_word_in`) и повтор `state` по
-смене. Незнакомый вид — строкой журнала раз на вид за сессию (не больше `GW_UNKNOWN_KINDS`), сессия цела: это слово
+свежая); дальше — слова кворума линии основы (`qview`, `qshare`, `qtake_ok`, `qtake_no` — кворуму,
+`quorum.guest_word_in`) и повтор `state` по смене. Незнакомый вид — строкой журнала раз на вид за сессию (не больше `GW_UNKNOWN_KINDS`), сессия цела: это слово
 выпуска новее той же линии; порча известного вида — разрыв.
 
 Живость шлюза основы — машина `wire/live` над счётчиком приёма стороны зоны (`zone.link_rx`) с пробой `ping`; «не
@@ -35,7 +35,7 @@ from awgbot.agent.wire.live import liveness as live
 from awgbot.agent.wire.pair import guest as gw
 from awgbot.agent.wire.pair import words
 from awgbot.agent.wire.pair.words import NeedRelease, WireError
-from awgbot.agent.wire.quorum.words import QShare, QView
+from awgbot.agent.wire.quorum.words import QShare, QTakeNo, QTakeOk, QView
 from awgbot.proto.release import LINE
 from awgbot.proto.types import Addr4, Port
 
@@ -290,7 +290,7 @@ class Guest:
                 sess.frame.send(*gw.encode(gw.GwPong(n=word.n)))
             elif isinstance(word, gw.GwPong):
                 live.pong(sess.lv, self._c.mono(), word.n)
-            elif isinstance(word, (QView, QShare)):
+            elif isinstance(word, (QView, QShare, QTakeOk, QTakeNo)):
                 try:
                     self._c.quorum.guest_word_in(sess.slot, word)
                 except Exception as e:                    # noqa: BLE001 — отказ приёмника сессию не рвёт

@@ -206,7 +206,8 @@ class Quorum(Protocol):
 
     def guest_word_in(self, slot: int, word: QWord) -> None:
         """Слово шлюза основы по гостевому каналу (`slot` — его слот у основы): `qview` — машине кандидата,
-        `qshare` — точка в память и событие `gw:qshare`; прочее — строкой журнала."""
+        `qtake_ok` и `qtake_no` — события `gw:qtake_ok`, `gw:qtake_no` автомату `quorum_cand` и ответ машине
+        кандидата, `qshare` — точка в память и событие `gw:qshare`; прочее — строкой журнала."""
 
     def guest_qcount(self, y: int, v: int, t: int) -> None:
         """Слово гостя `qcount`: счёт голосов о боте у гостя (ресурс `Hosted.votes`) — память."""

@@ -194,3 +194,75 @@ def test_next_probe_is_served_after_a_failed_step(what, step):
     rig.spin()
     assert rig.args("lead.probe_in") == [{"p": p}]
     assert rig.sent() == [(reply_to(p).encode(), (node_addr("a", "a1"), SRC_PORT))]
+
+
+# ── сторона кандидата в обороте ──────────────────────────────────────────────
+class _Cand:
+    """Подставная сторона кандидата: срок, отказ оборота, вызовы — в общий журнал стенда."""
+
+    def __init__(self, rig, wait=None):
+        self.rig, self.wait, self.fail = rig, wait, None
+
+    def wait_s(self):
+        self.rig.log.append(("cand.wait_s", {}))
+        return self.wait
+
+    def due(self):
+        self.rig.log.append(("cand.due", {}))
+        if self.fail is not None:
+            raise self.fail
+
+
+@pytest.mark.parametrize("lead_wait, cand_wait, want", [
+    (0.7, 0.2, 0.2),
+    (0.2, 0.7, 0.2),
+    (None, 0.3, 0.3),
+    (0.7, None, 0.7),
+    (None, None, POLL_S),
+    (None, 5, POLL_S),
+    (None, -1, 0),
+])
+def test_the_term_of_the_candidate_shortens_the_wait(lead_wait, cand_wait, want):
+    """Цена ошибки: круг опроса и срок подтверждения машины кандидата ждут шага оборота — решение опаздывает."""
+    rig = make(voters=False)
+    rig.lead_wait = lead_wait
+    rig.sockets.cand_by(_Cand(rig, cand_wait))
+    rig.spin()
+    assert rig.waits() == [want]
+
+
+def test_the_candidate_turns_last_in_every_turn():
+    """Цена ошибки: сторона кандидата сверяется до своих голосующих — смена своего взгляда доходит до машины
+    оборотом позже."""
+    rig = make()
+    rig.sockets.cand_by(_Cand(rig))
+    rig.spin()
+    rig.spin()
+    body = rig.names("dgram.recv", "voters.turn", "lead.due", "cand.due")
+    assert body == ["dgram.recv", "voters.turn", "lead.due", "cand.due"] * 2
+
+
+def test_a_failed_candidate_turn_is_told_once_and_the_next_turn_waits_the_whole_step(caplog):
+    rig = make()
+    cand = _Cand(rig, 0)
+    cand.fail = RuntimeError("DUMMY")
+    rig.sockets.cand_by(cand)
+    for _ in range(3):
+        rig.spin()
+    assert [line[1:] for line in lines(caplog, "sock_turn")] == [("cand", "RuntimeError")]
+    assert rig.count("lead.due") == 3, "сбой стороны кандидата отменил срок лидера"
+    assert rig.waits() == [0, POLL_S, POLL_S], "после сбойного оборота срок у соседей берётся"
+    cand.fail = None
+    rig.spin()
+    rig.mark()
+    rig.spin()
+    assert rig.count("cand.wait_s") == 1 and rig.count("cand.due") == 1
+
+
+def test_the_candidate_taken_off_is_not_called():
+    rig = make()
+    rig.sockets.cand_by(_Cand(rig, 0))
+    rig.sockets.cand_by(None)
+    rig.lead_wait = 0.4
+    rig.spin()
+    assert rig.waits() == [0.4] and rig.count("cand.wait_s") == 0 and rig.count("cand.due") == 0

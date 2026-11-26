@@ -92,6 +92,20 @@ class LeadPort(LeadDoor, LeadOwn, Protocol):
     """Сторона лидера целиком — аргументом сборки сокетов."""
 
 
+class CandDoor(Protocol):
+    """Входы стороны кандидата линии второй стороны, которые зовёт оборот (исполняет `cand_side`). Сторону оборот
+    получает после сборки (`Sockets.cand_by`): ей самой нужны свои голосующие этой же сборки. Исключений входы не
+    глотают — оборот ловит сам."""
+
+    def wait_s(self) -> float | None:
+        """Сколько до ближайшего срока машины кандидата; ждать нечего либо машины нет — `None`."""
+
+    def due(self) -> None:
+        """Оборот стороны кандидата: сверка машины со строкой автомата, своим взглядом и каналами шлюзов основы;
+        срок машины пришёл — её шаги (слова опроса, события автомату), не пришёл — только сверка. Зовётся каждым
+        оборотом после своих голосующих: смена своего взгляда доходит до машины тем же оборотом."""
+
+
 class VoterTurn(Protocol):
     """Половина оборота долгой задачи, которую исполняет сторона своих голосующих."""
 
@@ -145,5 +159,5 @@ class OwnSeen:
     blind_s: float
 
 
-__all__ = ["DRAIN_MAX", "HoldMark", "IfIndex", "LeadDoor", "LeadOwn", "LeadPort", "OwnSeen", "PLAN_S", "POLL_S",
-           "REPLY_POLL_S", "RESP_SOCK_RETRY_S", "RespOpen", "SRC_TOLD_MAX", "VoterTurn"]
+__all__ = ["CandDoor", "DRAIN_MAX", "HoldMark", "IfIndex", "LeadDoor", "LeadOwn", "LeadPort", "OwnSeen", "PLAN_S",
+           "POLL_S", "REPLY_POLL_S", "RESP_SOCK_RETRY_S", "RespOpen", "SRC_TOLD_MAX", "VoterTurn"]

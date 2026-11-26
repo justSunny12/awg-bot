@@ -2,7 +2,9 @@
 
 Один поток на оба дела: ожидание пробы на сокете ответчика — не дольше шага `POLL_S`, ближайшего срока машины лидера и
 ближайшего срока своих голосующих; затем половина своих голосующих (`VoterTurn.turn`); затем срок машины лидера —
-каждым оборотом, была датаграмма или нет: лишение кворума приходит ровно в срок, не дожидаясь такта.
+каждым оборотом, была датаграмма или нет: лишение кворума приходит ровно в срок, не дожидаясь такта. Последним —
+оборот стороны кандидата линии второй стороны (`CandDoor`, если сборка её назвала): её срок тоже укорачивает ожидание,
+а смена своего взгляда, случившаяся в половине голосующих, доходит до машины кандидата тем же оборотом.
 
 Сбой шага остальные шаги оборота не отменяет и задачу не роняет. После сбойного оборота следующий ждёт на ответчике
 ровно `POLL_S`: срок машины, который не удаётся исполнить, иначе дал бы горячий круг. Тот же круг без сбоя — срок
@@ -18,7 +20,7 @@ from typing import Callable, Final
 
 from awgbot.agent.reserve.quorum.probe_peers import err
 from awgbot.agent.reserve.quorum.responder import Responder
-from awgbot.agent.reserve.quorum.sock_model import POLL_S, REPLY_POLL_S, LeadDoor, VoterTurn
+from awgbot.agent.reserve.quorum.sock_model import POLL_S, REPLY_POLL_S, CandDoor, LeadDoor, VoterTurn
 
 log = logging.getLogger("awgbot.agent.reserve")
 
@@ -28,9 +30,14 @@ class Sockets:
         self._lead: Final = lead
         self._responder: Final = responder
         self._voters: Final = voters
+        self._cand: CandDoor | None = None
         self._bad = False                                # прошлый оборот был сбойным
         self._zeros = 0                                  # сколько оборотов подряд срок соседей — ноль
         self._told: set[str] = set()                     # шаги, чей сбой уже назван
+
+    def cand_by(self, door: CandDoor | None) -> None:
+        """Сторона кандидата — раз после сборки, до запуска задачи; `None` — снять."""
+        self._cand = door
 
     def run(self, stop: threading.Event) -> None:
         """Долгая задача: обороты до остановки; на выходе сокеты закрыты, повторный запуск открывает их заново."""
@@ -48,7 +55,8 @@ class Sockets:
                     pass
 
     def turn(self, stop: threading.Event) -> None:
-        """Один оборот: срок ожидания → ответчик → свои голосующие → срок лидера. Исключения наружу не выходят."""
+        """Один оборот: срок ожидания → ответчик → свои голосующие → срок лидера → оборот стороны кандидата.
+        Исключения наружу не выходят."""
         bad = False
         t = POLL_S
         if not self._bad:
@@ -85,6 +93,14 @@ class Sockets:
             bad = self._failed("due", e)
         else:
             self._told.discard("due")
+        cand = self._cand
+        if cand is not None:
+            try:
+                cand.due()
+            except Exception as e:                       # noqa: BLE001
+                bad = self._failed("cand", e)
+            else:
+                self._told.discard("cand")
         self._bad = bad
 
     def _wait(self) -> float:
@@ -96,6 +112,11 @@ class Sockets:
             v = self._voters.wait_s()
             if v is not None:
                 t = min(t, v)
+        cand = self._cand
+        if cand is not None:
+            c = cand.wait_s()
+            if c is not None:
+                t = min(t, c)
         return max(0.0, t)
 
     def _failed(self, step: str, e: BaseException) -> bool:

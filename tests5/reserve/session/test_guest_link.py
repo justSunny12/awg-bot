@@ -156,6 +156,20 @@ def test_a_quorum_word_of_the_gateway_goes_to_the_quorum(rig):
     assert call["slot"] == GW_SLOT and call["word"] == view
 
 
+@pytest.mark.parametrize("word", [q.QTakeOk(l="a", e=4, n=7), q.QTakeNo(l="a", e=4, n=7, why="lapsed")],
+                         ids=["qtake_ok", "qtake_no"])
+def test_the_answer_of_the_gateway_to_the_take_goes_to_the_quorum(rig, word):
+    """Цена ошибки: подтверждение шлюза основы теряется в канале — «забираю» кандидата не собирает подтверждений, и
+    переезда по кворуму нет."""
+    rig.run_guest()
+    peer, gw, _ = _enter(rig)
+    peer.send(gw.word(word))
+    assert wait(lambda: rig.quorum.calls_of("guest_word_in")), "ответ шлюза не дошёл до кворума"
+    call = rig.quorum.calls_of("guest_word_in")[0]
+    assert call["slot"] == GW_SLOT and call["word"] == word
+    assert not peer.closed and rig.guest.alive(GW_SLOT) is True
+
+
 def test_an_unknown_kind_keeps_the_session(rig):
     """Цена ошибки: шлюз выпуска новее той же линии с новым словом рвёт гостевой канал на каждом подъёме."""
     rig.run_guest()
