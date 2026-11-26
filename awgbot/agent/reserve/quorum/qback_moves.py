@@ -2,8 +2,8 @@
 «забираю своих» и его снятие, ответы своих шлюзов, удаление пары. Чистые функции над строкой, событием и снимком
 перехода (`Snap`); часов, сети и базы здесь нет.
 
-Состояние строки следует отъезду, а не решению: смена состояния снимает ждущие действия строки, и слово `qrel`
-прежнего решения пропало бы. Поэтому правила решения смотрят на факты (`out`, `back`), а не на состояние строки.
+Состояние у строки одно, и правила его не меняют: смена состояния снимает ждущие действия строки, и слово `qrel`
+снятого решения пропало бы при следующем переходе. Отъезд и возврат правила читают фактами (`out`, `back`).
 
 Слово `qrel` — действие того перехода, что снимает решение: каждому шлюзу, кому уходил `qtake`, одной попыткой.
 Слова `qask` и `qtake` шлёт сторона — по номеру сработавшей строки, после записи на диск: правило только пишет.
@@ -75,38 +75,36 @@ def _qrel(d: QBackData, extra: Iterable[str] = ()) -> tuple[Effect, ...]:
     return tuple(GwSay(slot, word, mine=True, once=True) for slot in slots if slot)
 
 
-def released(row: Row, extra: Iterable[str] = (), *, failed: Moment | None = None) -> Next:
-    """Снять решение со словами `qrel`; `failed` — момент, когда возврат по нему не пошёл либо сорвался."""
+def released(row: Row, s: Snap, extra: Iterable[str] = ()) -> Next:
+    """Снять решение. Событие возврату не уходило — шлюзам `qrel`. Уходило (стадия `opened`), и отъезда больше нет —
+    возврат состоялся: эпоха e + 1 у шлюзов стала фактом, слов нет, отметка срыва снята. Уходило, а отъезд длится —
+    возврат не пошёл либо сорвался: `qrel` и отметка срыва, какая бы строка решение ни снимала."""
     d = data(row)
-    new = replace(d, taking=None, took=None, no_since=None, failed_at=failed if failed is not None else d.failed_at)
+    if stage(d, "opened") and s.base.out != "away":
+        return Next(row=replace(row, data=QBackData()))
+    failed = s.now if stage(d, "opened") else d.failed_at
+    new = replace(d, taking=None, took=None, no_since=None, failed_at=failed)
     return Next(row=replace(row, data=new), effects=_qrel(d, extra))
 
 
-# ── удаление пары, отъезд и возврат ──────────────────────────────────────────
+# ── удаление пары, конец отъезда ─────────────────────────────────────────────
 def cleared(row: Row, ev: Event, f: object) -> Next:
-    return Next(row=replace(row, state="off", data=QBackData()), effects=_qrel(data(row)))
-
-
-def g_left(row: Row, ev: Event, f: object) -> bool:
-    x = fx(f).base
-    return refresh(ev) and row.state == "off" and x.paired and x.out == "away"
-
-
-def left(row: Row, ev: Event, f: object) -> Next:
-    return Next(row=replace(row, state="away"))
+    return Next(row=replace(row, data=QBackData()), effects=_qrel(data(row)))
 
 
 def g_home(row: Row, ev: Event, f: object) -> bool:
+    """Отъезда больше нет, а в строке от него что-то осталось."""
     x = fx(f).base
-    return refresh(ev) and row.state == "away" and (x.out != "away" or not x.paired)
+    return refresh(ev) and (x.out != "away" or not x.paired) and data(row) != QBackData()
 
 
 def home(row: Row, ev: Event, f: object) -> Next:
-    """Отъезда больше нет. Событие возврату уходило — возврат состоялся: эпоха e + 1 у шлюзов стала фактом, слов нет.
-    Иначе вернулись другим путём: поднятое своим «забираю» — назад."""
+    """Отъезда больше нет: решение, обязательства и отметка срыва — прочь. Событие возврату уходило — возврат
+    состоялся: эпоха e + 1 у шлюзов стала фактом, слов нет. Иначе вернулись другим путём: поднятое своим «забираю» —
+    назад."""
     d = data(row)
     effects = () if stage(d, "opened") else _qrel(d)
-    return Next(row=replace(row, state="off", data=QBackData()), effects=effects)
+    return Next(row=replace(row, data=QBackData()), effects=effects)
 
 
 def g_gone(row: Row, ev: Event, f: object) -> bool:
@@ -116,7 +114,7 @@ def g_gone(row: Row, ev: Event, f: object) -> bool:
 
 
 def drop(row: Row, ev: Event, f: object) -> Next:
-    return released(row)
+    return released(row, fx(f))
 
 
 # ── такт машины кандидата своей линии ────────────────────────────────────────
@@ -128,7 +126,7 @@ def g_rel(row: Row, ev: Event, f: object) -> bool:
 def rel(row: Row, ev: Event, f: object) -> Next:
     t = tick(ev)
     assert t is not None and isinstance(t.step, Rel)
-    return released(row, t.step.nodes)
+    return released(row, fx(f), t.step.nodes)
 
 
 def confirm_of(ev: Event) -> Confirm | None:
@@ -206,9 +204,6 @@ def g_failed(row: Row, ev: Event, f: object) -> bool:
     return t is not None and t.step is None and stage(data(row), "opened") and _away(fx(f).base)
 
 
-def failed(row: Row, ev: Event, f: object) -> Next:
-    return released(row, failed=fx(f).now)
-
 
 # ── ответы своих шлюзов на «забираю» ─────────────────────────────────────────
 def _reply(row: Row, ev: Event) -> TakeReply | None:
@@ -242,7 +237,6 @@ def take_no(row: Row, ev: Event, f: object) -> Next:
     return Next(row=replace(row, data=replace(d, taking=replace(_taking(d), ok=remain))))
 
 
-__all__ = ["Do", "Guard", "Snap", "again", "cleared", "data", "decide", "drop", "failed", "fx", "g_again", "g_decide",
-           "g_failed", "g_gone", "g_home", "g_left", "g_lost", "g_rel", "g_take", "g_take_no", "g_take_off",
-           "g_take_ok", "home", "kept", "left", "rel", "released", "stage", "take", "take_no", "take_ok", "tick",
-           "yes"]
+__all__ = ["Do", "Guard", "Snap", "again", "cleared", "data", "decide", "drop", "fx", "g_again", "g_decide", "g_failed",
+           "g_gone", "g_home", "g_lost", "g_rel", "g_take", "g_take_no", "g_take_off", "g_take_ok", "home", "kept",
+           "rel", "released", "stage", "take", "take_no", "take_ok", "tick", "yes"]

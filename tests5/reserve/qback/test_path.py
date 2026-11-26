@@ -18,15 +18,15 @@ from tests5.reserve.qback._side import LOGGER, T, WIDE, Rig, codes, make
 SEES = {3: "see"}                                        # третий шлюз клон видит
 
 
-def wide(tmp_path: Path, state: str = "away") -> Rig:
-    return make(tmp_path, live=(1, 2, 3), members=WIDE, state=state)
+def wide(tmp_path: Path) -> Rig:
+    return make(tmp_path, live=(1, 2, 3), members=WIDE)
 
 
 def test_whole_path_from_away_to_home(tmp_path: Path) -> None:
-    """Строки B01, B06, G01, B06t, B02."""
-    rig = wide(tmp_path, "off")
+    """Строки B06, G01, B06t, B02."""
+    rig = wide(tmp_path)
     rig.side.tick()
-    assert rig.state() == "away" and rig.rules() == ["B01"]
+    assert rig.rules() == []                              # отъезд автомат читает фактом: перехода на него нет
     rig.decide(SEES)
     t = rig.data().taking
     assert t is not None and (t.e, t.nodes, t.stage) == (4, ("a1", "a2"), "confirm")
@@ -43,7 +43,7 @@ def test_whole_path_from_away_to_home(tmp_path: Path) -> None:
     assert opened is not None and (opened.stage, opened.ok) == ("opened", ("a1", "a2"))
     rig.home(epoch=5)
     rig.side.tick()
-    assert rig.rules()[-1] == "B02" and rig.data() == QBackData() and rig.state() == "off"
+    assert rig.rules()[-1] == "B02" and rig.data() == QBackData()
     rig.pump()
     assert rig.gw("qrel") == [] and rig.waiting() == 0    # эпоха e + 1 у шлюзов стала фактом
     assert rig.voter.epoch == 5 == rig.voter.fact and rig.side.seen() is None

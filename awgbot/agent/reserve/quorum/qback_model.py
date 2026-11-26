@@ -14,9 +14,10 @@
 e + 1 у шлюзов стала фактом. Возврат не пошёл либо сорвался (стадия `opened`, а `back` снова `idle` при `out` —
 `away`) — решение снято, шлюзам `qrel{e}`.
 
-Состояние строки (`views.QBackState`) от решения не зависит: `away`, пока `out` — `away`; иначе `off`. Срока строки
-(`Row.due`) у автомата нет. Событий соседей автомат не принимает. Перечень событий для движка —
-`get_args(QBackTableEvent)`.
+Состояние у строки одно (`QBACK_STATES`): смена состояния строки снимает её ждущие действия, а слово `qrel` снятого
+решения должно пережить любой следующий переход. Отъезд и возврат автомат читает фактами (`out`, `back`), а не
+состоянием строки. Срока строки (`Row.due`) у автомата нет. Событий соседей автомат не принимает. Перечень событий
+для движка — `get_args(QBackTableEvent)`.
 
 Чего у кандидата своей линии нет: просьбы лидеру, точек ключа кворума, окна аварийного кода, уведомления о ничьей
 (ничья о клоне — строка журнала стороны), паузы, отметки удержания в пробах.
@@ -27,12 +28,12 @@ from dataclasses import dataclass
 from typing import Annotated, Final, Literal
 
 from awgbot.agent.quorum.model import Confirm, Rel, Take, Tally
-from awgbot.agent.reserve.fsm.views import BackState, OutState, QBackState, Taking
+from awgbot.agent.reserve.fsm.views import BackState, OutState, Taking
 from awgbot.agent.reserve.quorum.cand_model import TakeReply, Took
 from awgbot.agent.wire.quorum.nodes import Side
 from awgbot.proto.types import Min, Moment
 
-QBACK_STATES: Final[tuple[QBackState, ...]] = ("off", "away")
+QBACK_STATES: Final[tuple[str, ...]] = ("watch",)
 QBACK_RETRY_S: Final = 60                # возврат по решению не пошёл либо сорвался — новое решение не раньше
 
 QBackTableEvent = Literal[

@@ -10,7 +10,7 @@ from awgbot.agent.quorum.model import Tally
 from awgbot.agent.reserve.fsm.table import Event, Next, Row
 from awgbot.agent.reserve.fsm.views import Taking
 from awgbot.agent.reserve.quorum.model import QuoTick
-from awgbot.agent.reserve.quorum.qback_model import QBackData, QBackFacts, QBackTick, Took
+from awgbot.agent.reserve.quorum.qback_model import QBACK_STATES, QBackData, QBackFacts, QBackTick, Took
 from awgbot.agent.reserve.quorum.qback_moves import Snap
 from awgbot.agent.reserve.quorum.qback_table import KEY, TABLE, TB, TQ
 from awgbot.agent.wire.quorum.members import MembersForm
@@ -23,9 +23,9 @@ TALLY = Tally((), ("a", "a1", "a2"), ())
 FACTS = QBackFacts(paired=True, side="a", out="away", back="idle", own_e=4, exists=True)
 
 
-def row(data: QBackData | None = None, state: str = "away") -> Row:
-    return Row(machine=KEY, state=state, step="", episode="", epoch=0, rev=0, entered=NOW, due=None, tries=0, why="",
-               data=data if data is not None else QBackData())
+def row(data: QBackData | None = None) -> Row:
+    return Row(machine=KEY, state=QBACK_STATES[0], step="", episode="", epoch=0, rev=0, entered=NOW, due=None,
+               tries=0, why="", data=data if data is not None else QBackData())
 
 
 def snap(now: Moment = NOW, **kw: Any) -> Snap:

@@ -180,6 +180,19 @@ class CandHold:
             if self._cd is not None:
                 self._cd.drop(now)
 
+    def to_row(self, stage: str | None, now: float) -> None:
+        """Машина — к решению в строке автомата (`stage` — его стадия; решения нет — `None`). Машина ведёт
+        подтверждение, а решение в строке подтверждений не ждёт, — решение машины снимается. Машина сочла
+        подтверждение состоявшимся, а решения в строке нет либо оно всё ещё ждёт подтверждений (событие её шага
+        автомату не прошло, а второй раз она его не выдаст) — тоже: строку и машину сведёт сверка без шага либо
+        следующий круг подтверждения."""
+        with self._lock:
+            cd = self._cd
+            if cd is None:
+                return
+            if (cd.confirming() and stage != "confirm") or (cd.decided() and stage in (None, "confirm")):
+                cd.drop(now)
+
     # ── чтения ───────────────────────────────────────────────────────────────
     def confirming(self) -> bool:
         with self._lock:

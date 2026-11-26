@@ -22,7 +22,7 @@ from tests5.kit import FakeClock
 from tests5.reserve.qback._make import FACTS, NODES, NOW, at, bt, fire, got, ids, qt, row, snap, taken, which
 from tests5.reserve.qback._side import make
 
-ALL = ["B50", "B01", "B02", "B04", "B12", "B06", "B06r", "B06x", "B06t", "B12r", "B13", "G01", "G02"]
+ALL = ["B50", "B02", "B04", "B12", "B06", "B06r", "B06x", "B06t", "B12r", "B13", "G01", "G02"]
 CONF = Confirm(NODES, n=8)
 OK = TakeReply("a1", 4, 7)
 NO = TakeReply("a1", 4, 7, "seen")
@@ -37,7 +37,7 @@ def test_ids_are_exactly_the_table() -> None:
     full = [t.id for t in TABLE]
     assert ids() == ALL and len(set(full)) == len(full)
     assert all(i.startswith(KEY + ".") and i.count(".") == 1 for i in full)
-    assert all(t.src == () for t in TABLE)                # состояние строки от решения не зависит
+    assert all(t.src == () for t in TABLE) and QBACK_STATES == ("watch",)       # состояние у строки одно
 
 
 def test_events_cover_table() -> None:
@@ -48,15 +48,14 @@ def test_events_cover_table() -> None:
 
 def test_order_of_choice() -> None:
     assert ids(TB) == ["B12", "B06", "B06r", "B06x", "B06t", "B12r", "B13"]
-    assert ids(TQ) == ["B01", "B02", "B04"]
+    assert ids(TQ) == ["B02", "B04"]
     assert ids("unpair") == ["B50"] and ids(GW_OK) == ["G01"] and ids(GW_NO) == ["G02"]
 
 
 # ── условия строк ────────────────────────────────────────────────────────────
 BASE: dict[str, tuple[Any, Event, dict[str, Any]]] = {
     "B50": (row(taken()), Event("unpair"), {}),
-    "B01": (row(state="off"), qt(), {}),
-    "B02": (row(), qt(), {"out": "home"}),
+    "B02": (row(taken()), qt(), {"out": "home"}),
     "B04": (row(taken()), qt(), {"exists": False}),
     "B12": (row(taken()), bt(Rel(NODES)), {}),
     "B06": (row(), bt(CONF), {}),
@@ -70,14 +69,10 @@ BASE: dict[str, tuple[Any, Event, dict[str, Any]]] = {
 }
 # строка, имя условия, что в основе меняется, какая строка срабатывает взамен
 BREAKS: list[tuple[str, str, dict[str, Any], str]] = [
-    ("B01", "state", {"row": row()}, ""),
-    ("B01", "unpaired", {"facts": {"paired": False}}, ""),
-    ("B01", "home", {"facts": {"out": "home"}}, ""),
-    ("B01", "step", {"ev": qt("qmem")}, ""),
-    ("B01", "body", {"ev": Event(TQ)}, ""),
-    ("B02", "state", {"row": row(state="off")}, ""),
+    ("B02", "empty", {"row": row()}, ""),
     ("B02", "away", {"facts": {"out": "away"}}, ""),
     ("B02", "step", {"ev": qt("qmem")}, ""),
+    ("B02", "body", {"ev": Event(TQ)}, ""),
     ("B04", "none", {"row": row()}, ""),
     ("B04", "kept", {"row": row(taken("opened")), "facts": {"back": "merging"}}, ""),
     ("B04", "exists", {"facts": {"exists": True}}, ""),
@@ -145,6 +140,13 @@ def test_b02_each_way_out_of_away(facts: dict[str, Any]) -> None:
     assert which(row(taken()), qt(), snap(**facts)) == "B02"
 
 
+@pytest.mark.parametrize("d", [taken(), taken("opened"), QBackData(failed_at=NOW), QBackData(no_since=NOW)])
+def test_b02_fires_while_anything_is_left_and_once(d: QBackData) -> None:
+    """Отъезда нет: строка срабатывает, пока в данных что-то осталось, и после себя уже молчит."""
+    nxt = fire(row(d), qt(), snap(out="home"))
+    assert got(nxt) == QBackData() and which(nxt.row, qt(), snap(out="home")) == ""
+
+
 @pytest.mark.parametrize("facts", [{"out": "home"}, {"back": "asking"}, {"out": "home", "back": "forced"}])
 def test_b06x_each_reason(facts: dict[str, Any]) -> None:
     assert which(row(taken()), bt(Take(NODES)), snap(**facts)) == "B06x"
@@ -156,17 +158,12 @@ def test_b06_waits_for_the_retry_term_and_no_longer() -> None:
     assert which(failed, bt(CONF), snap(at(QBACK_RETRY_S))) == "B06"
 
 
-@pytest.mark.parametrize("rule", ["B04", "B12", "B06", "B06r", "B06x", "B06t", "B12r", "B13", "G01", "G02"])
-@pytest.mark.parametrize("state", QBACK_STATES)
-def test_decision_rows_do_not_look_at_the_state_and_do_not_move_it(rule: str, state: str) -> None:
-    """Смена состояния сняла бы ждущие `qrel` строки."""
+@pytest.mark.parametrize("rule", ALL)
+def test_no_row_moves_the_state(rule: str) -> None:
+    """Смена состояния сняла бы ждущие `qrel` строки: состояние у неё одно, и ни одна строка его не трогает."""
     r, ev, facts = BASE[rule]
-    # при состоянии `off` и отъезде шаг такта первым переводит строку в `away`: её правила решения ждут за ним
-    if rule == "B04" and state == "off":
-        assert which(replace(r, state=state), ev, snap(**facts)) == "B01"
-        return
-    assert which(replace(r, state=state), ev, snap(**facts)) == rule
-    assert fire(replace(r, state=state), ev, snap(**facts)).row.state == state
+    nxt = fire(r, ev, snap(**facts))
+    assert (nxt.row.state, nxt.row.step) == (r.state, r.step) and r.state in QBACK_STATES
 
 
 @pytest.mark.parametrize("stage, back, held", [("confirm", "idle", False), ("confirm", "asking", False),
@@ -181,23 +178,17 @@ def test_decision_is_kept_only_while_the_return_runs(stage: str, back: str, held
 # ── итоги переходов ──────────────────────────────────────────────────────────
 def test_b50_clears_and_releases() -> None:
     nxt = fire(row(taken(nodes=("a2", "a1"), failed_at=NOW)), Event("unpair"), snap())
-    assert (nxt.row.state, got(nxt)) == ("off", QBackData()) and tuple(nxt.effects) == rel(1, 2)
+    assert got(nxt) == QBackData() and tuple(nxt.effects) == rel(1, 2)
     quiet = fire(row(QBackData(failed_at=NOW)), Event("unpair"), snap())
-    assert (quiet.row.state, got(quiet), tuple(quiet.effects)) == ("off", QBackData(), ())
-
-
-def test_b01_moves_the_state_only() -> None:
-    d = taken(failed_at=NOW)
-    nxt = fire(row(d, "off"), qt(), snap())
-    assert (nxt.row.state, got(nxt), tuple(nxt.effects)) == ("away", d, ())
+    assert (got(quiet), tuple(quiet.effects)) == (QBackData(), ())
 
 
 def test_b02_done_return_is_silent_and_other_way_releases() -> None:
     """Событие возврату уходило — слов нет; вернулись другим путём — `qrel`."""
     done = fire(row(taken("opened", failed_at=NOW)), qt(), snap(out="home"))
-    assert (done.row.state, got(done), tuple(done.effects)) == ("off", QBackData(), ())
-    other = fire(row(taken()), qt(), snap(out="home"))
-    assert (other.row.state, got(other)) == ("off", QBackData()) and tuple(other.effects) == rel(1, 2)
+    assert (got(done), tuple(done.effects)) == (QBackData(), ())
+    other = fire(row(taken(failed_at=NOW)), qt(), snap(out="home"))
+    assert got(other) == QBackData() and tuple(other.effects) == rel(1, 2)
     plain = fire(row(QBackData(failed_at=NOW)), qt(), snap(out="home"))
     assert (got(plain), tuple(plain.effects)) == (QBackData(), ())
 
@@ -245,6 +236,40 @@ def test_b06t_opens_and_sends_the_count_to_back() -> None:
     assert tuple(nxt.effects) == ()
 
 
+@pytest.mark.parametrize("rule, ev, facts, slots", [
+    ("B04", qt(), {"exists": False}, (1, 2)),
+    ("B12", bt(Rel(("a3",))), {}, (1, 2, 3)),
+    ("B13", bt(None), {}, (1, 2)),
+])
+def test_any_release_after_the_event_to_back_marks_the_failure(rule: str, ev: Event, facts: dict[str, Any],
+                                                             slots: tuple[int, ...]) -> None:
+    """Событие возврату уходило, отъезд длится, возврат в покое — срыв, какая бы строка решение ни снимала."""
+    r = row(taken("opened", failed_at=NOW))
+    assert which(r, ev, snap(at(40), **facts)) == rule
+    nxt = fire(r, ev, snap(at(40), **facts))
+    assert got(nxt) == QBackData(failed_at=at(40)) and tuple(nxt.effects) == rel(*slots)
+
+
+@pytest.mark.parametrize("rule, ev, facts", [
+    ("B06x", bt(Take(NODES)), {"out": "home"}),
+    ("B12", bt(Rel(())), {"out": "home"}),
+    ("B12r", bt(None), {"out": "home"}),
+])
+def test_release_before_the_event_to_back_says_qrel_wherever_the_users_are(rule: str, ev: Event,
+                                                                          facts: dict[str, Any]) -> None:
+    """Событие возврату не уходило: поднятое своим «забираю» — назад, и когда отъезда уже нет."""
+    r = row(taken(failed_at=NOW))
+    assert which(r, ev, snap(**facts)) == rule
+    nxt = fire(r, ev, snap(**facts))
+    assert got(nxt) == QBackData(failed_at=NOW) and tuple(nxt.effects) == rel(1, 2)
+
+
+def test_release_after_a_done_return_is_silent() -> None:
+    """Событие возврату уходило, и отъезда уже нет: эпоха e + 1 у шлюзов — факт, шаг `Rel` слов не шлёт."""
+    nxt = fire(row(taken("opened", failed_at=NOW)), bt(Rel(NODES)), snap(out="home"))
+    assert (got(nxt), tuple(nxt.effects)) == (QBackData(), ())
+
+
 def test_b13_releases_and_marks_the_failure() -> None:
     """Возврат не пошёл либо сорвался: решение снято, отметка срыва — момент перехода."""
     nxt = fire(row(taken("opened")), bt(None), snap(at(40)))
@@ -262,17 +287,16 @@ def test_g01_g02_keep_the_nodes() -> None:
 # ── проекция и сборка ────────────────────────────────────────────────────────
 def test_view_projection() -> None:
     d = taken("opened", ok=("a1",))
-    assert view(row(d, "away")) == QBackView(state="away", taking=d.taking)
-    assert view(row(QBackData(), "off")) == QBackView(state="off", taking=None)
-    assert view(row(QBackData(), "bogus")).state == "off"
-    assert [view(row(QBackData(), s)).state for s in QBACK_STATES] == list(QBACK_STATES)
+    assert view(row(d)) == QBackView(taking=d.taking)
+    assert view(row(QBackData())) == QBackView(taking=None)
 
 
 def test_view_through_engine(tmp_path: Path) -> None:
-    rig = make(tmp_path, data=taken(), state="off")
-    assert rig.engine.view(QBackView) == QBackView(state="off", taking=taken().taking)
-    assert rig.send(TQ, qt().body) == "B01"
-    assert rig.engine.view(QBackView).state == "away"
+    rig = make(tmp_path, data=taken())
+    assert rig.engine.view(QBackView) == QBackView(taking=taken().taking)
+    rig.out = "home"
+    assert rig.send(TQ, qt().body) == "B02"
+    assert rig.engine.view(QBackView) == QBackView(taking=None)
 
 
 def test_spec_initial_row() -> None:
@@ -283,7 +307,7 @@ def test_spec_initial_row() -> None:
     clock = FakeClock()
     spec = qback_table.spec(Reader(), clock.clock)
     first = spec.initial()
-    assert (first.machine, first.state, first.step, first.episode, first.rev, first.due) == (KEY, "off", "", "", 0,
+    assert (first.machine, first.state, first.step, first.episode, first.rev, first.due) == (KEY, "watch", "", "", 0,
                                                                                             None)
     assert first.data == QBackData() and first.entered == clock.moment()
     assert (spec.key, spec.states, spec.events, spec.data) == (KEY, tuple(QBACK_STATES), EVENTS, QBackData)

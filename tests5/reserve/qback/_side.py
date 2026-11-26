@@ -183,7 +183,6 @@ class Rig:
     events: EventLog
     first: QBackData
     live: set[int]
-    first_state: str = "away"                            # состояние строки, пока её нет в базе
     mine: str | None = "a"                               # своя линия по строке пары; пары нет — `None`
     out: str = "away"
     back: str = "idle"
@@ -244,9 +243,6 @@ class Rig:
         d = self.engine.row(KEY).data
         assert isinstance(d, QBackData)
         return d
-
-    def state(self) -> str:
-        return str(self.engine.row(KEY).state)
 
     def rules(self) -> list[str]:
         """Сработавшие строки таблицы автомата по порядку (номера без имени автомата)."""
@@ -395,7 +391,7 @@ def _assemble(rig: Rig) -> None:
     spec = qback_table.spec(rig.reader, rig.clock.clock)
 
     def first() -> Row:
-        return replace(spec.initial(), state=rig.first_state, data=rig.first)
+        return replace(spec.initial(), data=rig.first)
 
     def out_view(row: Row) -> OutView:
         return OutView(state=cast(Any, rig.out), step="", episode="", epoch=0, since=None, due=None, kind=None,
@@ -424,9 +420,9 @@ def _assemble(rig: Rig) -> None:
 
 
 def make(tmp_path: Path, *, data: QBackData | None = None, live: tuple[int, ...] = (1, 2),
-         members: tuple[str, ...] = FORM.members, state: str = "away") -> Rig:
+         members: tuple[str, ...] = FORM.members) -> Rig:
     """Пригласивший сервер пары (линия `a`) в отъезде: кворум своей линии включён, каналы своих шлюзов живы, свой
-    голосующий клон не видит. Строка автомата уже знает об отъезде (`state` — иное начальное состояние)."""
+    голосующий клон не видит."""
     tmp_path.mkdir(parents=True, exist_ok=True)
     kernel = kernel_db(tmp_path / "qback.db")
     with kernel.tx(immediate=True) as cur:
@@ -434,7 +430,7 @@ def make(tmp_path: Path, *, data: QBackData | None = None, live: tuple[int, ...]
             for statement in table.statements:
                 cur.execute(statement)
     rig = Rig(base=tmp_path, kernel=kernel, clock=FakeClock(), events=EventLog("reserve", kernel=kernel),
-              first=data if data is not None else QBackData(), live=set(live), first_state=state)
+              first=data if data is not None else QBackData(), live=set(live))
     rig.said = rig.quo(members=members)
     rig.voter, rig.line, rig.gw_link = Voter(rig), _Line(rig), _Gw(rig)
     _assemble(rig)

@@ -11,7 +11,7 @@ from awgbot.agent.reserve.quorum.qback_model import QBACK_RETRY_S, QBackData
 from awgbot.agent.reserve.quorum.qback_side import LOG_STEP
 from awgbot.agent.reserve.quorum.qback_table import TB, TQ
 from awgbot.agent.wire.quorum.words import QRel
-from tests5.reserve.qback._make import body, taken
+from tests5.reserve.qback._make import NOW, body, taken
 from tests5.reserve.qback._side import LOGGER, T, WIDE, Rig, codes, make
 
 REL = QRel(l="a", e=4)
@@ -115,14 +115,12 @@ def test_rel_step_is_a_loop_while_the_return_runs(tmp_path: Path) -> None:
     assert rig.gw("qrel") == []
 
 
-@pytest.mark.parametrize("state, rule", [("away", "B02"), ("off", "B04")])
-def test_button_return_in_the_middle_of_confirm(tmp_path: Path, state: str, rule: str) -> None:
-    """Строка B02 (и B04, пока шаг такта состояние ещё не перевёл): вернулись другим путём — `qrel`."""
-    rig = make(tmp_path, state=state)
-    rig.decide()
+def test_button_return_in_the_middle_of_confirm(tmp_path: Path) -> None:
+    """Строка B02: вернулись другим путём — `qrel`."""
+    rig = make(tmp_path).decide()
     rig.home()
     rig.side.tick()
-    assert rig.rules()[-1] == rule
+    assert rig.rules()[-1] == "B02"
     assert rig.data() == QBackData() and not rig.machine.exists()
     rig.pump()
     assert rig.gw("qrel") == [(1, REL), (2, REL)]
@@ -134,7 +132,7 @@ def test_quorum_switched_off_in_confirm(tmp_path: Path) -> None:
     rig = make(tmp_path).decide()
     rig.said = rig.quo(active=False)
     rig.side.tick()
-    assert rig.rules()[-1] == "B04" and rig.data() == QBackData() and rig.state() == "away"
+    assert rig.rules()[-1] == "B04" and rig.data() == QBackData()
     rig.pump()
     assert rig.gw("qrel") == [(1, REL), (2, REL)]
 
@@ -144,9 +142,9 @@ def test_unpair_with_obligations(tmp_path: Path) -> None:
     rig = make(tmp_path).decide()
     assert rig.machine.heard() == (1, 2)
     assert rig.send("unpair") == "B50"
-    assert rig.data() == QBackData() and rig.state() == "off"
+    assert rig.data() == QBackData()
     rig.pump()
-    assert rig.gw("qrel") == [(1, REL), (2, REL)]         # смена состояния поставленных слов не сняла
+    assert rig.gw("qrel") == [(1, REL), (2, REL)]
     rig.mine = None
     mark = len(rig.log)
     rig.side.unpaired()
@@ -161,22 +159,25 @@ def test_unpair_with_obligations(tmp_path: Path) -> None:
 def test_tick_goes_on_after_a_failed_refresh(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     """Такт: сбой шага такта — строка журнала, сверка после него идёт."""
     caplog.set_level("DEBUG", logger=LOGGER)
-    rig = make(tmp_path, state="off")
+    rig = make(tmp_path, data=QBackData(failed_at=NOW))
+    rig.out = "home"
     rig.fail = lambda ev: ev.kind == TQ
     rig.side.tick()
     assert codes(caplog).count(LOG_STEP) == 1 and rig.rules() == [] and rig.machine.exists()
     rig.fail = None
     rig.side.tick()
-    assert rig.rules() == ["B01"] and codes(caplog).count(LOG_STEP) == 1
+    assert rig.rules() == ["B02"] and codes(caplog).count(LOG_STEP) == 1
 
 
 def test_failed_machine_event_goes_to_the_caller_after_the_refresh(tmp_path: Path) -> None:
     """Оборот: событие шага не прошло — исключение вызывающему, шаг такта и сверка всё равно идут."""
-    rig = make(tmp_path, live=(1, 2, 3), members=WIDE, state="off")
+    rig = make(tmp_path, data=QBackData(failed_at=NOW), live=(1, 2, 3), members=WIDE)
+    rig.out = "home"
     rig.fail = lambda ev: ev.kind == TB
     with pytest.raises(RuntimeError):
         rig.side.tick()
-    assert rig.rules() == ["B01"]
+    assert rig.rules() == ["B02"]
+    rig.out = "away"
     rig.fail = lambda ev: ev.kind == TB and isinstance(getattr(ev.body, "step", None), Confirm)
     with pytest.raises(RuntimeError):
         rig.run(T.hold_s + 5, says={3: "see"})
