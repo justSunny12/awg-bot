@@ -1,4 +1,12 @@
-"""_make.py — стенд общей сборки стороны лидера сервера: `build_server` над настоящим движком автоматов и временной базой.
+"""_make.py — стенд общей сборки кворума сервера: `build` над настоящим движком автоматов и временной базой.
+
+Стороны кандидата собраны той же сборкой. Их соседи — подставные из стендов сторон: процесс открытия (`take`: входы —
+`inputs`, уборка — `drops`, причины «не начнётся» — `blocks`), гостевой канал шлюзов основы (живые слоты — `live`,
+слова — в общем журнале `log`), сторона гостя (`guest`), её пакет и отметка «открывал бот» (`pkg`, `admin_open`).
+Игрушечные соседи движка: `peer_admin`, приёмник `quorum:open` у `in` (`opens`) и `quorum:back` у `back` (`backs`;
+отказ — `in_fail`, `back_fail`). Каналы конфигурации своих шлюзов живы по `own_live`. Ядро сборке отдано через
+обёртку: `to_disk` кладёт в журнал стенда запись со стадией решения кандидата на этот миг — порядок «диск раньше
+слова» виден тесту. Её слово о кворуме — `she_says(her_quo())`, её состав — `her_form()`.
 
 Основа — стенд ключей пары (`pair_keys`): ядро, стоящие часы, настоящий `State` таблицы `st_reserve` и настоящие ключи
 пары первого поколения; таблицы движка — в той же базе. Движок с игрушечными соседними автоматами и писателем роли
@@ -18,40 +26,53 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
-from typing import Any, Iterator, cast
+from types import SimpleNamespace
+from typing import Any, Callable, Iterator, cast
 
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.quorum import model as qm
 from awgbot.agent.reserve import model as reserve_model
 from awgbot.agent.reserve.fsm import store as fsm_store
-from awgbot.agent.reserve.fsm.table import Event, PairSay
-from awgbot.agent.reserve.quorum import qk_record
+from awgbot.agent.reserve.fsm.table import Event, GwSay, PairSay
+from awgbot.agent.reserve.fsm.views import CandView, PeerAdminView
+from awgbot.agent.reserve.quorum import cand_krec, qk_record
 from awgbot.agent.reserve.quorum.api import Dgram, QuorumHost
-from awgbot.agent.reserve.quorum.build import build_server
+from awgbot.agent.reserve.quorum.build import build
+from awgbot.agent.reserve.quorum.lead_facts import own_timing
 from awgbot.agent.reserve.quorum.lead_side import LeadSide
-from awgbot.agent.reserve.quorum.probe_model import Addrs
+from awgbot.agent.reserve.quorum.probe_model import Addrs, probe_iface
 from awgbot.agent.reserve.quorum.serve_model import LeadReads
 from awgbot.agent.reserve.session.api import Session
+from awgbot.agent.reserve.session.session import PairSession
+from awgbot.agent.reserve.take.api import Take
 from awgbot.agent.slots import api as slots_api
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.traffic.model import Live
 from awgbot.agent.updates import api as updates_api
 from awgbot.agent.wire.gwchan import snapshot as snapshot_wire
+from awgbot.agent.wire.pair import st as st_wire
 from awgbot.agent.wire.quorum import addrs as qaddrs
+from awgbot.agent.wire.quorum import members as members_wire
 from awgbot.agent.wire.quorum import probe as probe_wire
 from awgbot.agent.wire.quorum import words
 from tests5.kit import DictConf, EventLog, fake
 from tests5.reserve.pair_keys import _make as keys_make
 from tests5.reserve.qbuild import _units
+from tests5.reserve.qbuild._cand import Disk, OwnEpoch, hearing
 from tests5.reserve.qbuild._units import LOGGER, codes, lines
+from tests5.reserve.qcand._host import Guest
+from tests5.reserve.qcand._make import NOW
+from tests5.reserve.qcand._reader import st as peer_word
+from tests5.reserve.qcand._side import _Guest
 from tests5.reserve.qlead import _make as lead_make
 from tests5.reserve.qprobe import _make as probe_make
 from tests5.reserve.qsock._make import Stop
 
 ENABLED = "evt_reserveQuorum_enabled"
 QKEYS_KEY = qk_record.KEY
+PKEYS_KEY = cand_krec.KEY
 PROBES_KEY = probe_make.KEY
 SRC_PORT = 40123                         # порт источника проб стенда
 INDEX = 7                                # индекс основного интерфейса в ядре системы
@@ -62,6 +83,8 @@ ZONE_NETS = (reserve_model.ZONE_CIDR, reserve_model.ZONE_RF_CIDR, reserve_model.
 _qw: Any = words
 _pw: Any = probe_wire
 _sn: Any = snapshot_wire
+_st: Any = st_wire
+_mf: Any = members_wire
 
 Datagram = tuple[bytes, tuple[str, int]]
 
@@ -122,6 +145,7 @@ class Bench:
     peers: Any
     host: Any
     record: Any
+    take: Any = None
     built: Any = None
     said: list[Any] = field(default_factory=list)
     seams: list[Seam] = field(default_factory=list)
@@ -130,11 +154,114 @@ class Bench:
     out: list[Datagram] = field(default_factory=list)
     stop: Stop = field(default_factory=Stop)
     seq: int = 0
+    # ── соседи сторон кандидата ──────────────────────────────────────────────
+    kernel: Any = None
+    guestlink: Any = None
+    guest: Any = None
+    voter: Any = None
+    pkg: Any = None
+    admin_open: bool = False
+    live: set[int] = field(default_factory=set)          # слоты шлюзов основы с живым гостевым каналом
+    own_live: set[int] = field(default_factory=lambda: {1, 2})   # свои слоты с живым каналом конфигурации
+    say_ok: bool = True
+    hook: Any = None
+    log: list[tuple[Any, ...]] = field(default_factory=list)
+    blocks: dict[str, Any] = field(default_factory=dict)
+    inputs: list[tuple[str, str, Any]] = field(default_factory=list)
+    drops: list[str] = field(default_factory=list)
+    opens: list[Any] = field(default_factory=list)
+    backs: list[Any] = field(default_factory=list)
+    in_fail: bool = False
+    back_fail: bool = False
+    answered: int = 0
 
     # ── мир за подставными соседями ──────────────────────────────────────────
     def _say(self, word: Any) -> bool:
         self.said.append(word)
         return True
+
+    def _block(self, kind: str = "dead") -> Any:
+        return self.blocks.get(kind)
+
+    def _open_input(self, oid: str, by: str, secret: Any) -> None:
+        self.inputs.append((oid, by, secret))
+        self.log.append(("open_input", oid, by))
+
+    def _open_drop(self, oid: str) -> None:
+        self.drops.append(oid)
+
+    def _own_alive(self, slot: int) -> bool:
+        return int(slot) in self.own_live
+
+    def _gw_say(self, effect: object, key: str) -> Any:
+        # слово шлюзу действием автомата — тем же кодом, что в продукте: гостевой канал либо служба слотов
+        carrier = SimpleNamespace(_guest=self.guestlink, _c=SimpleNamespace(slots=self.rig.slots))
+        say: Any = PairSession.gw_say
+        return say(carrier, effect, key)
+
+    # ── линия второй стороны ─────────────────────────────────────────────────
+    @property
+    def her(self) -> str:
+        return "b" if self.rig.line == "a" else "a"
+
+    @property
+    def her_iface(self) -> str:
+        return str(probe_iface(cast(Any, self.her), "h"))
+
+    def her_form(self, g: int = 1) -> Any:
+        her = self.her
+        return _mf.MembersForm(her, g, (her, self.rig.line, f"{her}1", f"{her}2"))
+
+    def her_quo(self, **kw: Any) -> Any:
+        """Её слово о кворуме: включён, состав — её, цифры и порт — как свои."""
+        own = own_timing(self.rig.conf)
+        quo: Any = _st.StQuo(l=self.her, g=1, members=self.her_form().members, active=True, why=(), port=own.port,
+                             tm=own.digits())
+        return replace(quo, **kw)
+
+    def she_says(self, quo: Any = None, **kw: Any) -> None:
+        self.rig.put("session", peer_st=peer_word(quo, **kw), peer_st_at=NOW)
+
+    def stage(self) -> str | None:
+        """Стадия решения кандидата её линии; решения нет либо не узнать — `None`."""
+        try:
+            taking = self.rig.engine.view(CandView).taking
+        except Exception:                                # noqa: BLE001 — запись журнала стенда сборку не роняет
+            return None
+        return None if taking is None else str(taking.stage)
+
+    def gw(self, kind: str) -> list[tuple[int, Any]]:
+        """Слова названного вида, ушедшие шлюзам основы по гостевому каналу: (слот, слово)."""
+        return [(x[1], x[2]) for x in self.log if x[0] == "gw" and x[3] and x[2].KIND == kind]
+
+    def at(self, *head: Any) -> int:
+        """Место первой записи журнала стенда с таким началом; нет её — отказ."""
+        return next(i for i, x in enumerate(self.log) if x[:len(head)] == head)
+
+    def answer(self, says: dict[int, str] | None = None) -> None:
+        """Шлюзы основы отвечают на круги опроса, на которые ещё не отвечали (не назван — «не вижу»)."""
+        asks = self.gw("qask")
+        while self.answered < len(asks):
+            slot, word = asks[self.answered]
+            self.answered += 1
+            w = (says or {}).get(slot, "uns")
+            if w:
+                self.q.guest_word_in(slot, _qw.QView(l=word.l, g=word.g, w=w, since=NOW, e=word.e, n=word.n))
+            asks = self.gw("qask")
+
+    def drive(self, seconds: float, *, says: dict[int, str] | None = None, until: Callable[[], bool] | None = None,
+              tick: bool = False) -> bool:
+        """Секунда за секундой: оборот долгой задачи (либо такт кворума), затем ответы шлюзов основы."""
+        for _ in range(int(seconds)):
+            self.rig.shift(1)
+            if tick:
+                self.q.tick()
+            else:
+                self.turn()
+            self.answer(says)
+            if until is not None and until():
+                return True
+        return False
 
     def _socket(self, purpose: str, addr: str, port: int | None = None, iface: str | None = None) -> int:
         fd = 100 + len(self.fds)
@@ -149,24 +276,30 @@ class Bench:
         return seam.dgram
 
     # ── сборка ───────────────────────────────────────────────────────────────
-    def assemble(self, routes: Any = None) -> Any:
-        """Сборка стороны лидера на нынешний движок стенда (движок не трогается)."""
+    def assemble(self, routes: Any = None, **named: Any) -> Any:
+        """Сборка кворума на нынешний движок стенда (движок не трогается); `named` — аргументы теста поверх своих."""
         rig = self.rig
-        return build_server(rig.engine, rig.kernel, self.base.state, rig.keys, rig.session, rig.store, self.host,
-                            rig.slots, self.peers, rig.traffic, rig.updates, rig.conf, self._net, rig.clock.clock,
-                            rig.clock.monotonic, _low, record=self.record, name=lambda: str(rig.me), routes=routes,
-                            ifindex=lambda name: INDEX)
+        mine: dict[str, Any] = dict(record=self.record, name=lambda: str(rig.me), pkg=lambda: self.pkg,
+                                    admin_open=lambda: self.admin_open, routes=routes, ifindex=lambda name: INDEX)
+        mine.update(named)
+        return build(rig.engine, self.kernel, self.base.state, rig.keys, self.take, rig.session, self.guestlink,
+                     self.guest, rig.store, self.host, rig.slots, self.peers, rig.traffic, rig.updates, rig.conf,
+                     self._net, rig.clock.clock, rig.clock.monotonic, _low, **mine)
 
     def _pair_say(self, effect: object, key: str) -> Event:
         word = getattr(effect, "word")
         self.said.append(word)
         return Event("effect:pair_said", str(getattr(word, "KIND", "")))
 
-    def restart(self, *, start: bool = True, routes: Any = None) -> "Bench":
-        lead_make.engine_of(self.rig)
-        # слова автомата второму серверу идут действием движка: исполнитель в продукте — сессии, здесь — стенда
+    def restart(self, *, start: bool = True, routes: Any = None, **named: Any) -> "Bench":
+        lead_make.engine_of(self.rig, specs={
+            "in": hearing("in", "quorum:open", self.opens, lambda: self.in_fail),
+            "back": hearing("back", "quorum:back", self.backs, lambda: self.back_fail),
+        }, more=(("peer_admin", "idle", PeerAdminView),))
+        # слова автоматов второму серверу и шлюзам идут действиями движка: исполнители в продукте — сессии
         self.rig.engine.executor(PairSay, self._pair_say)
-        self.built = self.assemble(routes)
+        self.rig.engine.executor(GwSay, self._gw_say)
+        self.built = self.assemble(routes, **named)
         self.rig.side = self.built.lead
         if start:
             self.rig.engine.start()
@@ -293,14 +426,22 @@ def make(tmp_path: Path, *, role: str = "inviter", gateways: tuple[int, ...] = (
     session, slots = fake(Session), fake(slots_api.Api)
     peers, host, record = fake(peers_api.Api), fake(QuorumHost), fake(Addrs)
     rig = lead_make.Rig(base=tmp_path, kernel=base.kernel, clock=base.clock,
-                        events=EventLog("reserve", kernel=base.kernel), conf=DictConf((*qm.SETTINGS, *ZONE_NETS), {}),
+                        events=EventLog("reserve", kernel=base.kernel),
+                        conf=DictConf((*qm.SETTINGS, *ZONE_NETS, reserve_model.ASK_S), {}),
                         keys=base.keys, session=session, store=base.store, slots=slots,
                         traffic=fake(traffic_api.Api), updates=fake(updates_api.Api))
     world = probe_make.Rig(kernel=base.kernel, clock=base.clock, state=cast(Any, None), store=base.store,
                            session=session, peers=peers, host=host, lead=None, addrs=record, view=None)
     units = _units.Rig(clock=base.clock, lead=None, probes=None, point_of=None, session=session, slots=slots,
                        addrs=record, store=base.store)
-    bench = Bench(base=base, rig=rig, world=world, peers=peers, host=host, record=record)
+    bench = Bench(base=base, rig=rig, world=world, peers=peers, host=host, record=record, take=fake(Take))
+    bench.kernel, bench.voter = Disk(bench), OwnEpoch(bench)
+    bench.guestlink, bench.guest = _Guest(cast(Any, bench)), Guest(cast(Any, rig))
+    bench.take.answer_with("block", bench._block)
+    bench.take.answer_with("open_input", bench._open_input)
+    bench.take.answer_with("open_drop", bench._open_drop)
+    slots.answer_with("channel_alive", bench._own_alive)
+    rig.views["peer_admin"] = PeerAdminView(named=False, same=False, clash=False)
     for op in ("ifaces", "params", "addrs", "show", "drop", "addr_put", "addr_drop", "probe_put"):
         peers.answer_with(op, getattr(world, f"_{op}"))
     for op in ("quo_state", "quo_up", "quo_down", "quo_wipe"):
@@ -327,5 +468,5 @@ def make(tmp_path: Path, *, role: str = "inviter", gateways: tuple[int, ...] = (
     return bench
 
 
-__all__ = ["BENCHES", "Bench", "ENABLED", "INDEX", "LOGGER", "PROBES_KEY", "QKEYS_KEY", "SRC_PORT", "Seam", "codes",
+__all__ = ["BENCHES", "Bench", "ENABLED", "INDEX", "LOGGER", "NOW", "PKEYS_KEY", "PROBES_KEY", "QKEYS_KEY", "SRC_PORT", "Seam", "codes",
            "lead_fits", "lines", "make", "snapshot", "watched"]

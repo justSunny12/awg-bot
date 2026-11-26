@@ -1,4 +1,5 @@
-"""gw_views.py — память взглядов своих шлюзов со слов: слово `qview` канала шлюза и блок `quo` его снимка.
+"""gw_views.py — память взглядов голосующих о своей линии со слов: слово `qview` канала шлюза, блок `quo` его снимка
+и слово `qview` второго сервера по каналу пары (взгляд его голосующего — под узлом его сервера).
 
 Взгляд лежит под ключом (узел, цель): цель `h` — о сервере линии, `r` — о его клоне у второго сервера. Снимок несёт
 только цель `h` и слова канала не перебивает, пока взгляд в нём тот же: слово канала свежее и несёт справку ответчика.
@@ -16,7 +17,7 @@ from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.reserve.pair.store.api import PairStore
 from awgbot.agent.reserve.quorum.serve_model import GwView
 from awgbot.agent.wire.gwchan.snapshot import QuoSnap
-from awgbot.agent.wire.quorum.nodes import Node, Side, gateway_node
+from awgbot.agent.wire.quorum.nodes import Node, Side, gateway_node, other_side, server_node
 from awgbot.agent.wire.quorum.probe import View
 from awgbot.agent.wire.quorum.words import VIEWS, QView, Target
 
@@ -68,6 +69,18 @@ class GwViews:
         view = GwView(w=v.w, since=v.since, e=v.e, g=v.g, at=self._clock.moment(), via="link", i=v.i)
         with self._lock:
             self._views[(node, v.t)] = view
+        return True
+
+    def pair_word(self, v: QView) -> bool:
+        """Слово `qview` второй стороны по каналу пары — взгляд её голосующего о моём боте; `False` — не взято (пары
+        нет, чужая линия либо взгляд не на сервер линии). Лежит под узлом её сервера той же записью, что слова
+        шлюзов. О чужой линии строки нет: её пишет таблица слов."""
+        side = self._side()
+        if side is None or v.l != side or v.t != "h":
+            return False
+        view = GwView(w=v.w, since=v.since, e=v.e, g=v.g, at=self._clock.moment(), via="link", i=v.i)
+        with self._lock:
+            self._views[(server_node(other_side(side)), "h")] = view
         return True
 
     def snap(self, slot: int, quo: QuoSnap | None) -> bool:

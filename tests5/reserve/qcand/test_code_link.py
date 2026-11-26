@@ -93,7 +93,7 @@ def test_link_not_opened(facts: dict[str, Any], data: CandData | None) -> None:
 
 
 def test_link_opens_without_code_box(rig: Rig) -> None:
-    linked(rig, code_block="no_data", code_box=False, pkg=True)
+    linked(rig, code_block="no_data", pkg=True)
     assert rig.data().code == LINKED
 
 

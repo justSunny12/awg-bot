@@ -1,10 +1,11 @@
-"""Слова кворума через `LeadQuorum`: канал пары по таблице сборки, сбой входа стороны, слова своих шлюзов."""
+"""Слова кворума через `ServerQuorum`: канал пары по таблице сборки, сбой входа стороны, слова своих шлюзов."""
 from __future__ import annotations
 
 from typing import Any
 
 import pytest
 
+from awgbot.agent.reserve.quorum.routes import Routes
 from awgbot.agent.wire.gwchan.kinds import Message
 from awgbot.agent.wire.quorum import addrs as qaddrs
 from awgbot.agent.wire.quorum import words
@@ -96,7 +97,7 @@ def test_a_confirmed_composition_and_a_probe_reach_their_sides(tmp_path, caplog)
 
 
 @pytest.mark.parametrize("answer, said", [(True, 0), (False, 1)])
-@pytest.mark.parametrize("kind", KINDS)
+@pytest.mark.parametrize("kind", [k for k in KINDS if k != "qstate"])   # `qstate` её линии берёт кандидат её линии
 def test_a_word_the_leader_side_left_goes_to_the_next_handler(tmp_path, caplog, kind, answer, said):
     """Цена ошибки: слова о линии второй стороны пропадают у стороны лидера — кандидат их не получает."""
     b = make(tmp_path)
@@ -109,22 +110,22 @@ def test_a_word_the_leader_side_left_goes_to_the_next_handler(tmp_path, caplog, 
 
 
 @pytest.mark.parametrize("word", [
-    QMem(l="b", g=1, members=("a", "b")),
-    QKeys(l="b", m_gen=1, x=1, c_gen=1, cy="ab" * 16, cbox="cd" * 20, mf="ab" * 8),
+    QMem(l="a", g=1, members=("a", "b")),
+    QKeys(l="a", m_gen=1, x=1, c_gen=1, cy="ab" * 16, cbox="cd" * 20, mf="ab" * 8),
     QView(l="b", g=1, w="see", since="", e=1),
-    QPause(l="b", until="", dur=0),
+    QPause(l="a", until="", dur=0),
 ], ids=lambda w: w.KIND)
-def test_a_word_of_the_candidate_side_is_a_line_until_it_registers(tmp_path, caplog, word):
-    """Цена ошибки: без стороны кандидата её слово роняет сессию канала пары."""
+def test_a_word_about_a_line_no_side_answers_for_is_a_line(tmp_path, caplog, word):
+    """Цена ошибки: слово второй стороны не о той линии роняет сессию канала пары вместо строки журнала."""
     b = make(tmp_path)
     b.q.word_in(word)
     assert lines(caplog, "qword_unrouted") == [("qword_unrouted", word.KIND)]
 
 
 def test_a_handler_registered_later_gets_the_candidate_word(tmp_path, caplog):
-    """Цена ошибки: стороне кандидата пришлось бы править файлы стороны лидера, чтобы получить свои слова."""
+    """Цена ошибки: обработчик, названный после сборки, не получает слово, которое стороны не взяли."""
     b = make(tmp_path)
-    word = QMem(l="b", g=1, members=("a", "b"))
+    word = QMem(l="a", g=1, members=("a", "b"))
     seen = spy(b, QMem)
     b.q.word_in(word)
     assert seen == [word] and lines(caplog, "qword_unrouted") == []
@@ -184,10 +185,10 @@ def test_a_gateway_view_of_the_clone_is_remembered_and_goes_on(tmp_path, caplog)
     word = view(t="r")
     assert b.q.gw_word(1, msg(word)) == ()
     assert b.built.gw.get("a1", "r") is not None and b.built.gw.get("a1") is None
-    assert lines(caplog, "gwword_unrouted") == [("gwword_unrouted", 1, "qview")], "стороны кандидата ещё нет"
+    assert lines(caplog, "gwword_unrouted") == [], "после стороны лидера слово взял кандидат своей линии"
     seen = gw_spy(b, QView)
     b.q.gw_word(2, msg(word))
-    assert seen == [(2, word)] and len(lines(caplog, "gwword_unrouted")) == 1
+    assert seen == [], "обработчик, названный после сборки, взятого слова не видит"
 
 
 def test_a_gateway_view_of_another_line_is_not_remembered(tmp_path, caplog):
@@ -211,7 +212,7 @@ def test_a_gateway_word_out_of_shape_is_a_line_and_no_memory(tmp_path, caplog):
 def test_a_gateway_word_nobody_handles_and_a_kind_out_of_the_dictionary(tmp_path, caplog):
     """Цена ошибки: ответ шлюза кандидату или слово нового выпуска рвёт сессию шлюза."""
     b = make(tmp_path)
-    assert b.q.gw_word(2, msg(QTakeOk("a", 1, 1))) == ()
+    assert b.q.gw_word(2, msg(QTakeOk("b", 1, 1))) == ()     # ответ о чужой линии не берёт ни одна сторона
     assert lines(caplog, "gwword_unrouted") == [("gwword_unrouted", 2, "qtake_ok")]
     kind: Any = "qhello"
     assert b.q.gw_word(2, Message(kind, {})) == ()
@@ -220,11 +221,13 @@ def test_a_gateway_word_nobody_handles_and_a_kind_out_of_the_dictionary(tmp_path
 
 def test_a_failing_gateway_handler_does_not_break_the_gateway_session(tmp_path, caplog):
     """Цена ошибки: сбой обработчика слова рвёт сессию шлюза — канал слота падает из-за кворума."""
-    b = make(tmp_path)
+    b = make(tmp_path, start=False)
+    routes = Routes()
 
     def boom(slot: int, word: Any) -> bool:
         raise RuntimeError("DUMMY")
-    b.built.routes.on_gw(QTakeOk, boom)
+    routes.on_gw(QTakeOk, boom)                          # до сборки: её обработчики встают следом
+    b.restart(routes=routes)
     assert b.q.gw_word(2, msg(QTakeOk("a", 1, 1))) == ()
     said = lines(caplog, "gw_port_failed")
     assert len(said) == 1 and said[0][1:3] == ("gw_word", 2)

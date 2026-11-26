@@ -111,9 +111,5 @@ class PeerKeysRead(Protocol):
         """Ключ кворума её линии выбранного поколения; записи нет — `None`. Части многочлена в записи нет —
         `PeerQ` с нулями и пустым отпечатком."""
 
-    def code_box(self, pkg: PkgIn | None) -> bool:
-        """У выбранного поколения есть ящик кода, и оно того же `M` (номер и отпечаток), что пакет; пакета нет —
-        ложь."""
-
 
 __all__ = ["AdminOpened", "CandMem", "GuestWord", "OwnEpochs", "OwnSeenRead", "PeerKeysRead", "PeerSecrets", "PkgRead"]

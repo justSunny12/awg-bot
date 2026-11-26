@@ -16,8 +16,7 @@ from awgbot.agent.reserve.fsm.views import InView, PeerAdminView, SessionView
 from awgbot.agent.reserve.quorum.cand_model import PeerKeysState
 from awgbot.agent.reserve.quorum.cand_table import KEY as ROW
 from awgbot.agent.reserve.quorum.qk_side import OWNER
-from tests5.reserve.qcand._facts import CBOX, CY, LOGGER, MF, QBOX, Y, keys, keys_rig, pkg, word
-from tests5.reserve.qcand._make import NOW
+from tests5.reserve.qcand._facts import CBOX, CY, LOGGER, QBOX, Y, keys, keys_rig, word
 from tests5.reserve.qcand._reader import make
 from tests5.reserve.qkeys._make import codes
 
@@ -51,14 +50,6 @@ def test_other_number_same_print_shifts_prev(tmp_path: Path) -> None:
     rig.clock.shift(seconds=60)
     rig.side.qkeys_in(word(m_gen=2))
     assert rig.rec() == PeerKeysState(cur=keys(rig.now(), m_gen=2), prev=keys(first))
-
-
-def test_code_box_other_number_same_print(tmp_path: Path) -> None:
-    rig = keys_rig(tmp_path)
-    rig.put(keys(NOW, m_gen=2, mf=MF2), keys(NOW))
-    assert rig.side.code_box(pkg(3, MF2)) is False
-    assert rig.side.code_box(pkg(2, MF2)) is True
-    assert MF != MF2
 
 
 def test_same_word_again_is_not_journaled_twice(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:

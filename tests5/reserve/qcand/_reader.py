@@ -88,10 +88,6 @@ class _Keys:
         self._rig.calls.append(("info", pkg))
         return self._rig.pq
 
-    def code_box(self, pkg: PkgIn | None) -> bool:
-        self._rig.calls.append(("code_box", pkg))
-        return self._rig.code_box
-
 
 @dataclass
 class Rig:
@@ -115,7 +111,6 @@ class Rig:
     live: tuple[str, ...] = ()
     box: PkgIn | None = None
     pq: PeerQ | None = None
-    code_box: bool = False
     admin_open: bool = False
     alive: bool = True
     blocks: dict[str, Any] = field(default_factory=dict)

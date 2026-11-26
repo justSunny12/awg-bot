@@ -1,6 +1,7 @@
-"""_sides.py — подставные стороны кворума: `LeadQuorum` в одиночку, без движка и базы.
+"""_sides.py — подставные стороны кворума: `ServerQuorum` в одиночку, без движка и базы.
 
-Каждая сторона (`lead`, `qk`, `probes`, `gw`, `sections`, `pause`, `card`, а у сокетов — `task` и `voters`) — объект,
+Каждая сторона (`lead`, `qk`, `probes`, `gw`, `sections`, `pause`, `card`, `cand`, `pkeys`, `host`, `qback`,
+`peer_card`, а у сокетов — `task` и `voters`) — объект,
 который на любой вход пишет вызов в общий список мира (`World.calls`: имя `сторона.вход` и аргументы, по порядку) и
 отдаёт ответ, названный тестом (`World.answers`); `breaks("qk.tick")` — вход с этого места бросает, `mends` — снова
 отвечает. Вызов пишется до исхода: сорвавшийся тоже виден. Движок — подставной: `view(SessionView)` отдаёт проекцию
@@ -16,7 +17,8 @@ from typing import Any, Callable, cast
 
 from awgbot.agent.reserve.fsm.views import SessionView
 from awgbot.agent.reserve.quorum import build as quorum_build
-from awgbot.agent.reserve.quorum.quorum import LeadQuorum
+from awgbot.agent.reserve.quorum.qback_side import qback_routes
+from awgbot.agent.reserve.quorum.quorum import ServerQuorum
 from awgbot.agent.reserve.quorum.routes import Routes
 
 UP = SessionView(up=True, since=None, down_since=None, peer_st=None, peer_st_at=None, peer_version="", line_peer="")
@@ -95,9 +97,13 @@ def make() -> World:
     lead, qk, probes, gw = (cast(Any, Part(w, name)) for name in ("lead", "qk", "probes", "gw"))
     socks: Any = SimpleNamespace(task=Part(w, "task"), voters=Part(w, "voters"))
     w.routes = Routes()
+    cand, pkeys, host, qback = (cast(Any, Part(w, name)) for name in ("cand", "pkeys", "host", "qback"))
     quorum_build.lead_routes(w.routes, lead=lead, qk=qk, probes=probes, gw=gw)
-    w.q = LeadQuorum(cast(Any, EngineStub(w)), lead, qk, probes, socks, gw, cast(Any, Part(w, "sections")),
-                     cast(Any, Part(w, "pause")), cast(Any, Part(w, "card")), w.routes)
+    quorum_build.cand_routes(w.routes, side=cand, pkeys=pkeys)
+    qback_routes(w.routes, qback)
+    w.q = ServerQuorum(cast(Any, EngineStub(w)), lead, qk, probes, socks, gw, cast(Any, Part(w, "sections")),
+                       cast(Any, Part(w, "pause")), cast(Any, Part(w, "card")), w.routes, cand=cand, pkeys=pkeys,
+                       host=host, qback=qback, peer_card=cast(Any, Part(w, "peer_card")))
     return w
 
 

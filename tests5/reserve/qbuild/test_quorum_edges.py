@@ -1,10 +1,11 @@
-"""Края `LeadQuorum`: чужое исключение в порту слов шлюза, отметка сессии после сбоев, сбой стороны при удалении пары."""
+"""Края `ServerQuorum`: чужое исключение в порту слов шлюза, отметка сессии после сбоев, сбой стороны при удалении пары."""
 from __future__ import annotations
 
 from typing import Any, Iterator
 
 import pytest
 
+from awgbot.agent.reserve.quorum.routes import Routes
 from awgbot.agent.wire.gwchan.kinds import Message
 from awgbot.agent.wire.quorum import words
 from awgbot.agent.wire.quorum.words import QMem, QTakeOk, QView
@@ -29,11 +30,13 @@ def msg(word: Any) -> Message:
 # ── порт слов шлюза ──────────────────────────────────────────────────────────
 def test_a_key_error_of_a_gateway_handler_is_a_port_failure_not_an_unknown_kind(tmp_path: Any, caplog: Any) -> None:
     """Цена ошибки: сбой стороны записан как «слово вне словаря» — причину ищут в шлюзе, а не в сервере."""
-    b = make(tmp_path)
+    b = make(tmp_path, start=False)
+    routes = Routes()
 
     def boom(slot: int, word: Any) -> bool:
         raise KeyError("DUMMY")
-    b.built.routes.on_gw(QTakeOk, boom)
+    routes.on_gw(QTakeOk, boom)                          # до сборки: её обработчики встают следом
+    b.restart(routes=routes)
     assert b.q.gw_word(2, msg(QTakeOk("a", 1, 1))) == ()
     said = lines(caplog, "gw_port_failed")
     assert len(said) == 1 and said[0][1:3] == ("gw_word", 2)

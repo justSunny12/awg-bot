@@ -96,6 +96,8 @@ class Rig:
     broken: set[str] = field(default_factory=set)
     issued: dict[tuple[str, str], Any] = field(default_factory=dict)
     lv_calls: int = 0
+    back_seen: Any = None                # счёт стороны кандидата своей линии в отъезде
+    back_calls: int = 0
     # ── тела ─────────────────────────────────────────────────────────────────
     gw: Any = None
     sections: Any = None
@@ -112,6 +114,10 @@ class Rig:
     def _trip(self, name: str) -> None:
         if name in self.broken:
             raise RuntimeError("DUMMY")
+
+    def _back(self) -> Any:
+        self.back_calls += 1
+        return self.back_seen
 
     def put(self, **kw: Any) -> None:
         """Правка ответа `st_part`."""
@@ -250,7 +256,8 @@ def make(*, role: str | None = "inviter") -> Rig:
     rig.gw = GwViews(rig.store, clock.clock)
     rig.sections = QuoSections(rig.lead, rig.probes, rig.point_of, rig.slots, rig._epoch)
     rig.pause = Pause(rig.lead, rig.session, rig.slots, clock.clock, clock.monotonic)
-    rig.card = Card(rig.lead, rig.gw, rig.addrs, rig.slots, clock.clock, clock.monotonic, lead_view=rig._lead_view)
+    rig.card = Card(rig.lead, rig.gw, rig.addrs, rig.slots, clock.clock, clock.monotonic, lead_view=rig._lead_view,
+                    back=rig._back)
     RIGS.append(rig)
     return rig
 

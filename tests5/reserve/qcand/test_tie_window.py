@@ -79,7 +79,7 @@ def test_tie_window_continues_prior_episode() -> None:
 
 @pytest.mark.parametrize("block", ["not_ready", "no_data", "manual_dns"])
 def test_tie_window_ignores_code_block(rig: Rig, block: str) -> None:
-    rig.fact(code_block=block, code_box=False, pkg=False)
+    rig.fact(code_block=block, pkg=False)
     quiet(rig)
     assert rig.state() == "code" and rig.told(w.CODE_NEEDED) == []
 

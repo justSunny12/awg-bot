@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from typing import Final
 
 from awgbot.agent.kernel.host import HostRefused
-from awgbot.agent.reserve.fsm.views import InView
+from awgbot.agent.reserve.fsm.views import CandView, InView
 from awgbot.agent.reserve.session._ctx import Ctx, log
 from awgbot.agent.reserve.session.api import Conn, Listener
 from awgbot.agent.reserve.session.frame import Broken, Frame
@@ -124,13 +124,23 @@ class Guest:
         """`state{state, move, reason, e, why}` по проекции приёма (`InView`): приём открыт (всё от открытия до
         возврата: `opening` … `serving`, `releasing`) — `serving`, иначе (`idle`, `relaying`) — `idle`; номер
         переезда — тот, что принимается (`InView.move`), вид и код срыва — оттуда же; эпоха линии — эпоха приёма и по
-        `st` второй стороны. Проекция не прочиталась — `None`: в этот такт `state` не говорится (не «приёма нет»)."""
+        `st` второй стороны. Приём не открыт, а у кандидата её линии живо решение «забираю» (`CandView.taking`) —
+        `taking`: по `idle` шлюз откатил бы эпоху, поднятую `qtake`. Проекция приёма либо кандидата не прочиталась —
+        `None`: в этот такт `state` не говорится (не «приёма нет» и не «решения нет»)."""
         c = self._c
         try:
             iv = c.engine.view(InView)
         except Exception as e:                            # noqa: BLE001 — не узнать ≠ приёма нет: следующий такт
             log.info("гостевой канал: состояние приёма не прочиталось: %s", e)
             return None
+        state: gw.InState = "idle" if iv.state in CLOSED else "serving"
+        if state == "idle":
+            try:
+                if c.engine.view(CandView).taking is not None:
+                    state = "taking"
+            except Exception as e:                        # noqa: BLE001 — не узнать ≠ решения нет: следующий такт
+                log.info("гостевой канал: решение кандидата не прочиталось: %s", e)
+                return None
         line_e = 0
         try:
             peer_st = c.own_data().peer_st
@@ -139,7 +149,6 @@ class Guest:
         except Exception:                                 # noqa: BLE001 — строка не прочиталась: без эпохи линии
             pass
         known = max(int(iv.epoch), line_e)
-        state: gw.InState = "idle" if iv.state in CLOSED else "serving"
         return gw.GwState(state=state, move=int(iv.move), reason=iv.kind, e=known or None, why=iv.why)
 
     # ── долгая задача ────────────────────────────────────────────────────────

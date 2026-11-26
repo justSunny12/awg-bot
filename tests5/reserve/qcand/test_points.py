@@ -115,7 +115,7 @@ def test_points_to_code_when_own_blind_no(rig: Rig) -> None:
 
 
 def test_points_to_code_without_code_box(rig: Rig) -> None:
-    rig.fact(code_block="no_data", code_box=False)
+    rig.fact(code_block="no_data")
     rig.to_points()
     assert rig.refresh() == "P16"
     rig.shift(DUE)

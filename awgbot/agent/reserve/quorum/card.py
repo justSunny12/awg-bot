@@ -2,8 +2,9 @@
 ограждение и ничья, общие сети голосующих.
 
 Счёт, возраст проб, ограждение и ничья показываются, только когда лидер здесь и машина лидера есть; иначе счёта нет
-(`yes` — `None`), голосующие «молчат», а взгляд шлюза берётся из его слова (`GwViews`). В отъезде голосующие — свой
-сервер и шлюзы: они смотрят на клон у второго сервера. Отказ чтений стороны лидера и строки автомата уходит
+(`yes` — `None`), голосующие «молчат», а взгляд голосующего берётся из его слова (`GwViews`: слово шлюза по его
+каналу, слово второго сервера по каналу пары). В отъезде голосующие — свой сервер и шлюзы: они смотрят на клон у
+второго сервера; счёт о клоне — у стороны кандидата своей линии (`back`): он известен — `yes` и `voters` её. Отказ чтений стороны лидера и строки автомата уходит
 вызывающему: «не узнать» — не «кворума нет». Момент взгляда шлюза приводится к форме хранения по часам сервера
 (строка — шлюза, его часы).
 
@@ -27,7 +28,7 @@ from awgbot.agent.reserve.quorum.gw_views import GwViews
 from awgbot.agent.reserve.quorum.probe_model import Addrs
 from awgbot.agent.reserve.quorum.probe_peers import err
 from awgbot.agent.reserve.quorum.serve_model import SHARED_EVERY_S, SHARED_PREFIX, LeadReads
-from awgbot.agent.reserve.res.model import QuorumMine, SharedNet, Voter
+from awgbot.agent.reserve.res.model import QuorumMine, Seen, SharedNet, Voter
 from awgbot.agent.slots import api as slots_api
 from awgbot.agent.slots.model import SlotId
 from awgbot.agent.wire.pair.st import StQuo
@@ -41,10 +42,25 @@ log = logging.getLogger("awgbot.agent.reserve")
 _YES = ("see", "held")                   # «вижу» и «вижу, но держу обязательство» — оба за лидера
 
 
+def moment_of(clock: Clock, text: str) -> Moment | None:
+    """Момент со слов голосующего (его часы, его строка) — в форме хранения по часам сервера; пусто либо не разобрать
+    — `None`."""
+    if not text:
+        return None
+    try:
+        # моменты сравниваются строками: доли секунды, `Z` и чужой пояс шлюза в ответ не идут
+        return clock.moment(clock.parse(text))
+    except (ValueError, OverflowError):
+        # дата у края календаря с чужим поясом разбирается, но в пояс хранения не переводится
+        return None
+
+
 class Card:
     def __init__(self, lead: LeadReads, gw: GwViews, addrs: Addrs, slots: slots_api.Api, clock: Clock,
-                 mono: Callable[[], float], *, lead_view: Callable[[], LeadView]) -> None:
+                 mono: Callable[[], float], *, lead_view: Callable[[], LeadView],
+                 back: Callable[[], Seen | None]) -> None:
         self._lead = lead
+        self._back = back
         self._gw = gw
         self._addrs = addrs
         self._slots = slots
@@ -74,9 +90,14 @@ class Card:
             role = "follow" if away else "lead"
         lv = self._lead_view()
         fenced = lv.fenced if counted and role == "fenced" else None
-        return QuorumMine(voters=len(nodes), threshold=rules.t(host), leader_here=not away, yes=yes, role=role,
+        # в отъезде счёт о клоне ведёт сторона кандидата своей линии; дома её не спрашивают
+        seen = self._back() if away else None
+        voters = len(nodes)
+        if seen is not None:
+            yes, voters = seen.y, seen.v
+        return QuorumMine(voters=voters, threshold=rules.t(host), leader_here=not away, yes=yes, role=role,
                           fenced_since=fenced.since if fenced is not None else None,
-                          tie_since=lv.tie_since if counted else None, back=False, members=rows,
+                          tie_since=lv.tie_since if counted else None, back=seen is not None, members=rows,
                           shared=self._shared_nets(st))
 
     def forget(self) -> None:
@@ -89,7 +110,8 @@ class Card:
     # ── строка голосующего ───────────────────────────────────────────────────
     def _voter(self, node: Node, ages: Mapping[Node, float], views: Mapping[Node, View], window: int) -> Voter:
         gateway = not is_server(node)
-        said = self._gw.get(node, "h") if gateway else None
+        # слово есть и у второго сервера: взгляд его голосующего приходит по каналу пары
+        said = self._gw.get(node, "h")
         age = int(ages[node]) if node in ages else None
         view: View
         if node in ages and node in views:
@@ -99,18 +121,8 @@ class Card:
         else:
             view = "new"
         return Voter(node=node, slot=SlotId(parse_node(node)[1]) if gateway else None, view=view,
-                     since=self._since(said.since) if said is not None else None, age=age,
+                     since=moment_of(self._clock, said.since) if said is not None else None, age=age,
                      silent=age is None or age > window)
-
-    def _since(self, text: str) -> Moment | None:
-        if not text:
-            return None
-        try:
-            # моменты сравниваются строками: доли секунды, `Z` и чужой пояс шлюза в ответ не идут
-            return self._clock.moment(self._clock.parse(text))
-        except (ValueError, OverflowError):
-            # дата у края календаря с чужим поясом разбирается, но в пояс хранения не переводится
-            return None
 
     # ── общие сети ───────────────────────────────────────────────────────────
     def _shared_nets(self, st: StQuo) -> tuple[SharedNet, ...]:
@@ -150,4 +162,4 @@ class Card:
         return tuple(SharedNet(nodes=tuple(nodes), net=Net4(net)) for net, nodes in nets.items() if len(nodes) >= 2)
 
 
-__all__ = ["Card"]
+__all__ = ["Card", "moment_of"]

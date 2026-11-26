@@ -52,8 +52,9 @@ class Need:
 
 @dataclass(frozen=True)
 class HoldSnap:
-    """Чтения машины одним взятием замка — телу такта. Моменты — монотонные, как отдаёт машина: в часы стены их
-    переводит вызывающий."""
+    """Чтения машины одним взятием замка — телу такта и карточке. Моменты — монотонные, как отдаёт машина: в часы
+    стены их переводит вызывающий. `ripe` — когда машина начнёт подтверждать решение, если голоса удержатся
+    (`Candidate.ripe_at`); `own` — свой взгляд, каким его подала машине сверка (ещё не подавала — `None`)."""
     tally: Tally
     no_since: float | None
     tie_since: float | None
@@ -61,6 +62,8 @@ class HoldSnap:
     decided: bool
     tie: bool
     infos: dict[Node, ProbeInfo]
+    ripe: float | None = None
+    own: View | None = None
 
 
 def gateways(ens: Pair | None) -> tuple[Node, ...]:
@@ -251,7 +254,13 @@ class CandHold:
             # справки — копией: снимок разбирают вне замка, а машина пополняет их входами
             infos = dict(cd.infos())
             return HoldSnap(tally=tally, no_since=no, tie_since=tie, confirming=cd.confirming(),
-                            decided=cd.decided(), tie=cd.is_tie(now), infos=infos)
+                            decided=cd.decided(), tie=cd.is_tie(now), infos=infos, ripe=cd.ripe_at(now),
+                            own=self._own)
+
+    def views(self) -> dict[int, QView]:
+        """Помнимые слова шлюзов по слотам — копией: карточка разбирает их вне замка и канал спрашивает сама."""
+        with self._lock:
+            return dict(self._words)
 
     def hold_mark(self, now: float) -> bool:
         """Ставить ли отметку удержания в пробу своего голосующего; истина — отметка считается отправленной."""

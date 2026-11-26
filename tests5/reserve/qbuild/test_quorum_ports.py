@@ -1,4 +1,4 @@
-"""Порты слотов и пауза `LeadQuorum`: сессия шлюза, снимок, раздел, сбой тела порта."""
+"""Порты слотов и пауза `ServerQuorum`: сессия шлюза, снимок, раздел, сбой тела порта."""
 from __future__ import annotations
 
 from typing import Any, cast

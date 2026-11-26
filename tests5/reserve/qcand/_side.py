@@ -163,8 +163,7 @@ class _Disk:
 
 
 class _Keys:
-    """Ключи её линии у этого сервера (`rig.keys`): одни и те же — входу процесса (`chosen`) и снимку фактов (`info`,
-    `code_box`), как у настоящей стороны ключей."""
+    """Ключи её линии у этого сервера (`rig.keys`): одни и те же — входу процесса (`chosen`) и снимку фактов (`info`), как у настоящей стороны ключей."""
 
     def __init__(self, rig: "Rig") -> None:
         self._rig = rig
@@ -175,11 +174,6 @@ class _Keys:
     def info(self, pkg: PkgIn | None) -> PeerQ | None:
         k = self._rig.keys
         return None if k is None else PeerQ(q_gen=k.q_gen, qf=k.qf, thr=k.thr, own=bool(k.y), box=bool(k.qbox))
-
-    def code_box(self, pkg: PkgIn | None) -> bool:
-        k = self._rig.keys
-        return (k is not None and pkg is not None and bool(k.cbox)
-                and (int(k.m_gen), str(k.mf)) == (int(pkg.m_gen), str(pkg.mf)))
 
 
 @dataclass

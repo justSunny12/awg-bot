@@ -276,8 +276,11 @@ def _writer(rig: Rig) -> Callable[[sqlite3.Cursor, str, str], None]:
     return write
 
 
-def engine_of(rig: Rig) -> None:
-    """Новый движок стенда: игрушечные соседние автоматы и писатель роли журнала; автомат кворума называет сборка."""
+def engine_of(rig: Rig, *, specs: dict[str, Any] | None = None,
+              more: tuple[tuple[str, str, type], ...] = ()) -> None:
+    """Новый движок стенда: игрушечные соседние автоматы и писатель роли журнала; автомат кворума называет сборка.
+    `specs` — свой игрушечный автомат вместо строки по умолчанию (сосед, который принимает события), `more` — ещё
+    соседи (ключ, состояние, тип проекции; проекция — в `rig.views`)."""
     rig.engine = Machines(rig.kernel, rig.clock.clock, rig.events, lambda: "boot-1", monotonic=rig.clock.monotonic)
     send = rig.engine.send
 
@@ -286,9 +289,11 @@ def engine_of(rig: Rig) -> None:
             raise RuntimeError("DUMMY")
         return cast(str, send(machine, event, cur=cur))
     rig.engine.send = failing
-    for key, state, kind in _TOYS:
-        spec: MachineSpec[Any] = MachineSpec(key=key, states=(state,), events=(), table=(),  # type: ignore[arg-type]
-                                             facts=lambda cur: {}, initial=initial(key, state), data=Data)
+    for key, state, kind in (*_TOYS, *more):
+        spec: MachineSpec[Any] | None = (specs or {}).get(key)
+        if spec is None:
+            spec = MachineSpec(key=key, states=(state,), events=(), table=(),  # type: ignore[arg-type]
+                               facts=lambda cur: {}, initial=initial(key, state), data=Data)
         rig.engine.register(spec, view=_view_of(rig, key, kind))
     rig.engine.journal(_writer(rig))
 

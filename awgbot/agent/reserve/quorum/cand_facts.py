@@ -68,6 +68,17 @@ def off_of(c: CandCore) -> tuple[Off, ...]:
     return tuple(out)
 
 
+def voters_of(members: Members | None, side: Side) -> int:
+    """Сколько голосующих о её сервере в её действующем составе; состава нет либо её буквы в нём нет — 0: счёта по
+    такому составу нет."""
+    if members is None:
+        return 0
+    try:
+        return members.v(side)
+    except ValueError:
+        return 0
+
+
 class CandReader:
     def __init__(self, engine: Engine, session: Session, store: PairStore, take: Take, settings: Conf, *,
                  name: ServerName, eye: OwnEye, mem: CandMem, pkeys: PeerKeysRead, pkg: PkgRead,
@@ -105,14 +116,9 @@ class CandReader:
             self._eye.look(None, hosting=False, up_s=c.own.up_s)
             return CandFacts(paired=False, side=None, members=None, active=False, off=(), timing=None, me_in=False,
                              v=0, inn=c.inn, block=None, code_block=None, own="new", blind=False, peer_alive=False,
-                             down_since=None, code_box=False, exists=self._mem.exists(), me=self._name())
+                             down_since=None, exists=self._mem.exists(), me=self._name())
         members, quo, st = c.members, c.quo, c.ses.peer_st
-        v = 0
-        if members is not None:
-            try:
-                v = members.v(side)
-            except ValueError:                           # её буквы в составе нет: счёта по нему нет
-                v = 0
+        v = voters_of(members, side)
         look = self._eye.look(side, hosting=c.inn.state not in ZONE_FREE, up_s=c.own.up_s)
         admin = self._engine.view(PeerAdminView, cur=cur)
         pkg = self._pkg()
@@ -122,7 +128,7 @@ class CandReader:
             me_in=members is not None and mine in members.form.members, v=v, inn=c.inn,
             block=self._take.block(), code_block=self._take.block("code"), own=look.view, blind=look.blind,
             peer_alive=bool(self._session.alive()), down_since=c.ses.down_since,
-            code_box=self._pkeys.code_box(pkg), exists=self._mem.exists(), me=self._name(),
+            exists=self._mem.exists(), me=self._name(),
             peer=st.name if st is not None and st.name else self._store.peer_name(), session_up=c.ses.up,
             own_e=look.epoch, st_g=quo.g if quo is not None else 0, ask_s=self._settings.get(ASK_S),
             peer_leaving=st is not None and st.out == "leaving", peer_admin=admin.named, same_admin=admin.same,
@@ -130,4 +136,4 @@ class CandReader:
             pq=self._pkeys.info(pkg), pkg=pkg is not None, gw_live=self._mem.gw_live())
 
 
-__all__ = ["CandCore", "CandReader", "off_of"]
+__all__ = ["CandCore", "CandReader", "off_of", "voters_of"]

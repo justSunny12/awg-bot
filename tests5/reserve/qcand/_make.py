@@ -60,7 +60,7 @@ def inn(state: str = "idle", epoch: int = 0, kind: str | None = None) -> InView:
 PQ = PeerQ(q_gen=3, qf="dummyqf", thr=2, own=True, box=True)
 FACTS = CandFacts(paired=True, side="a", members=None, active=True, off=(), timing=Timing(), me_in=True, v=3,
                   inn=inn(), block=None, code_block=None, own="uns", blind=False, peer_alive=True, down_since=None,
-                  code_box=True, exists=True, me="Alpha", peer="Beta", session_up=True, own_e=4, st_g=0, ask_s=10,
+                  exists=True, me="Alpha", peer="Beta", session_up=True, own_e=4, st_g=0, ask_s=10,
                   peer_leaving=False, peer_admin=True, same_admin=False, peer_admin_open=True, own_since=NOW,
                   gw_sees=False, pq=PQ, pkg=True, gw_live=NODES)
 

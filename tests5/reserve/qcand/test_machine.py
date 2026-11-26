@@ -414,7 +414,8 @@ def test_snap_reads_once_what_body_read_one_by_one(made: Made) -> None:
     snap = m.hold.snap(20.0)
     assert snap is not None
     assert [n for n, _, _ in made.calls] == ["tally", "no_since", "tie_since", "infos", "confirming", "decided",
-                                             "is_tie"]
+                                             "is_tie", "ripe_at"]
+    assert snap.ripe == real.ripe_at(20.0) and snap.own == "uns"
     assert snap.tally == real.tally(20.0) and snap.no_since == real.no_since(20.0)
     assert snap.tie_since == real.tie_since(20.0) and snap.infos == real.infos()
     assert (snap.confirming, snap.decided, snap.tie) == (real.confirming(), real.decided(), real.is_tie(20.0))

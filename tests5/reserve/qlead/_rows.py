@@ -72,7 +72,7 @@ def row(state: str = "leading", d: LeadData | None = None, *, due: Due | None = 
 
 def lt(step: str = "hold", **kw: Any) -> Event:
     """Такт машины лидера; умолчание — «да» всех троих, ограждения и ничьей нет."""
-    body = LeadTick(step=cast(Any, step), yes=3, v=3, tie=False, back=False, fresh=False, fenced=False,
+    body = LeadTick(step=cast(Any, step), yes=3, v=3, tie=False, fresh=False, fenced=False,
                     starting=False, hopeful=False)
     return Event("tick:quorum_leader", replace(body, **kw))
 

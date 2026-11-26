@@ -14,7 +14,8 @@ from awgbot.agent.wire.quorum.words import QView
 from tests5.reserve.qbuild import _sides
 from tests5.reserve.qbuild._make import PROBES_KEY, QKEYS_KEY, make, watched
 
-FORGET = ["qk.unpaired", "probes.unpaired", "gw.forget", "pause.forget", "card.forget"]
+FORGET = ["qk.unpaired", "probes.unpaired", "gw.forget", "pause.forget", "card.forget", "pkeys.unpaired",
+          "cand.unpaired", "host.forget", "qback.unpaired"]
 
 
 @pytest.fixture(autouse=True)

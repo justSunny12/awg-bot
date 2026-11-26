@@ -121,7 +121,7 @@ def test_threshold_one_refused_record_intact(tmp_path: Path) -> None:
 def test_record_with_threshold_one_read_as_none(tmp_path: Path) -> None:
     rig = keys_rig(tmp_path)
     rig.put(keys(NOW, poly=3, thr=1))
-    assert rig.side.chosen(None) is None and rig.side.info(pkg()) is None and rig.side.code_box(pkg()) is False
+    assert rig.side.chosen(None) is None and rig.side.info(pkg()) is None
     rig.put(keys(NOW, poly=3, thr=2))
     assert rig.restart().chosen(None) == keys(NOW, poly=3)
 
@@ -209,7 +209,7 @@ def test_tx_failure_propagates_no_ack(tmp_path: Path) -> None:
 def test_bad_record_read_as_none_then_replaced(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     rig = keys_rig(tmp_path)
     rig.state.inner.put(KEY, "{")
-    assert rig.side.chosen(None) is None and rig.side.info(pkg()) is None and rig.side.code_box(pkg()) is False
+    assert rig.side.chosen(None) is None and rig.side.info(pkg()) is None
     assert codes(caplog) == [BAD]                        # одна строка на процесс, сколько бы ни читали
     assert rig.side.qkeys_in(word()) is True
     assert rig.rec() == PeerKeysState(cur=keys(rig.now()), prev=None)
@@ -251,24 +251,6 @@ def test_info(tmp_path: Path) -> None:
     assert rig.side.info(pkg(1, MF)) == PeerQ(q_gen=3, qf=qf(3), thr=2, own=True, box=True)
     rig.put(replace(M1, thr=5), None)
     assert rig.side.info(None) == PeerQ(q_gen=3, qf=qf(3), thr=5, own=True, box=True)
-
-
-BOXES: list[tuple[str, bool, PkgIn | None, bool]] = [
-    ("no-record", False, pkg(2, MF2), False),
-    ("no-pkg", True, None, False),
-    ("pkg-of-cur", True, pkg(2, MF2), True),
-    ("pkg-other-m", True, pkg(3, "dummymf3"), False),
-    ("pkg-of-prev", True, pkg(1, MF), True),
-    ("same-number-other-print", True, pkg(2, MF), False),
-]
-
-
-@pytest.mark.parametrize("stored,box,want", [c[1:] for c in BOXES], ids=[c[0] for c in BOXES])
-def test_code_box(tmp_path: Path, stored: bool, box: PkgIn | None, want: bool) -> None:
-    rig = keys_rig(tmp_path)
-    if stored:
-        rig.put(M2, M1)
-    assert rig.side.code_box(box) is want
 
 
 def test_unpaired_drops_in_callers_tx(tmp_path: Path) -> None:

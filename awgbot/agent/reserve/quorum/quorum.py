@@ -1,14 +1,17 @@
-"""quorum.py — лидерская доля протокола `Quorum` у сервера: один объект над готовыми сторонами.
+"""quorum.py — объект протокола `Quorum` у сервера: один объект над готовыми сторонами.
 
-`LeadQuorum` сам ничего не решает: порты слотов, пауза, слова, такты, долгая задача и чтения расходятся по сторонам
-(лидер, ключи, зонды, сокеты) и телам общей части (взгляды шлюзов, раздел, пауза, карточка); слова — по таблице
-`routes.Routes`. Стороны сериализуют себя сами: общего замка здесь нет, замков их входов объект не берёт. Своя память
-одна — отметка сессии канала пары (открыта ли и с какого момента): по ней такт замечает сессию, открытую заново, и
-велит сторонам сказать свои слова ещё раз. Отметка лежит под малым замком, под которым соседей нет.
+`ServerQuorum` сам ничего не решает: порты слотов, пауза, слова, такты, долгая задача и чтения расходятся по сторонам
+(лидер, ключи, зонды, сокеты; кандидат линии второй стороны с её ключами и хозяином гостя; кандидат своей линии в
+отъезде) и телам общей части (взгляды шлюзов, раздел, пауза, карточки); слова канала пары и своих шлюзов — по
+таблице `routes.Routes`, слова гостевого канала — стороне кандидата её линии напрямую. Стороны сериализуют себя
+сами: общего замка здесь нет, замков их входов объект не берёт. Своя память одна — отметка сессии канала пары
+(открыта ли и с какого момента): по ней такт замечает сессию, открытую заново, и велит сторонам сказать свои слова
+ещё раз. Отметка лежит под малым замком, под которым соседей нет.
 
 Строки журнала — кодами: `gw_port_failed` (вход порта слотов, слот, сбой), `gwword_kind` и `gwword_form` (слово шлюза
-вне словаря либо не по форме), `tick_failed` (шаг такта, сбой), `probe_apply_failed`, `probe_voters_failed`. Слов,
-точек и параметров зондов в строках нет; о сбое — код отказа либо имя типа.
+вне словаря либо не по форме), `guestword_unrouted` (слово гостевого канала не взял никто: слот и вид), `tick_failed`
+(шаг такта, сбой), `probe_apply_failed`, `probe_voters_failed`. Слов, точек и параметров зондов в строках нет; о сбое
+— код отказа либо имя типа.
 """
 from __future__ import annotations
 
@@ -21,6 +24,10 @@ from awgbot.agent.quorum.model import Off
 from awgbot.agent.reserve.fsm.engine import Engine
 from awgbot.agent.reserve.fsm.table import Event
 from awgbot.agent.reserve.fsm.views import SessionView
+from awgbot.agent.reserve.quorum.cand_card import PeerCard
+from awgbot.agent.reserve.quorum.cand_host import CandHost
+from awgbot.agent.reserve.quorum.cand_keys import PeerKeysSide
+from awgbot.agent.reserve.quorum.cand_side import CandSide
 from awgbot.agent.reserve.quorum.card import Card
 from awgbot.agent.reserve.quorum.gw_views import GwViews
 from awgbot.agent.reserve.quorum.lead_side import LeadSide
@@ -28,17 +35,19 @@ from awgbot.agent.reserve.quorum.model import QKeysAct, QKeysInfo, QuoSection
 from awgbot.agent.reserve.quorum.pause import Pause
 from awgbot.agent.reserve.quorum.probe_peers import err
 from awgbot.agent.reserve.quorum.probe_side import ProbeSide
+from awgbot.agent.reserve.quorum.qback_side import QBackSide
 from awgbot.agent.reserve.quorum.qk_side import QkSide
 from awgbot.agent.reserve.quorum.routes import Routes
 from awgbot.agent.reserve.quorum.section import QuoSections
 from awgbot.agent.reserve.quorum.sock_build import Socks
-from awgbot.agent.reserve.res.model import QuorumMine
+from awgbot.agent.reserve.res.model import QuorumMine, QuorumPeer, Seen
 from awgbot.agent.slots.model import SlotId, Version
 from awgbot.agent.wire.gwchan.kinds import Json, Kind, Message
 from awgbot.agent.wire.gwchan.snapshot import Snapshot
 from awgbot.agent.wire.pair.st import StQuo
+from awgbot.agent.wire.pair.words import AskNo
 from awgbot.agent.wire.quorum import words
-from awgbot.agent.wire.quorum.words import QuorumWireError, QWord
+from awgbot.agent.wire.quorum.words import QShare, QTakeNo, QTakeOk, QuorumWireError, QView, QWord
 from awgbot.proto.types import Moment
 
 log = logging.getLogger("awgbot.agent.reserve")
@@ -46,9 +55,10 @@ log = logging.getLogger("awgbot.agent.reserve")
 Words = Sequence[tuple[Kind, Mapping[str, Json]]]
 
 
-class LeadQuorum:
+class ServerQuorum:
     def __init__(self, engine: Engine, lead: LeadSide, qk: QkSide, probes: ProbeSide, socks: Socks, gw: GwViews,
-                 sections: QuoSections, pause: Pause, card: Card, routes: Routes) -> None:
+                 sections: QuoSections, pause: Pause, card: Card, routes: Routes, *, cand: CandSide,
+                 pkeys: PeerKeysSide, host: CandHost, qback: QBackSide, peer_card: PeerCard) -> None:
         self._engine: Final = engine
         self._lead: Final = lead
         self._qk: Final = qk
@@ -59,6 +69,11 @@ class LeadQuorum:
         self._pause: Final = pause
         self._card: Final = card
         self._routes: Final = routes
+        self._cand: Final = cand
+        self._pkeys: Final = pkeys
+        self._host: Final = host
+        self._qback: Final = qback
+        self._peer_card: Final = peer_card
         self._lock: Final = threading.Lock()             # только отметка сессии: соседей под замком нет
         self._seen: tuple[bool, Moment | None] | None = None    # сессия прошлым тактом; `None` — тактов не было
 
@@ -74,7 +89,8 @@ class LeadQuorum:
             return None
 
     def gw_opened(self, slot: SlotId, version: Version) -> Words:
-        # отметка шлюза и слово о паузе друг от друга не зависят: остаток паузы шлюзу больше никто не скажет
+        # отметка шлюза и слово о паузе друг от друга не зависят: остаток паузы шлюзу больше никто не скажет.
+        # Сторон кандидата отсюда не звать: вход идёт под замком очереди сессий слота службы слотов
         try:
             self._gw.opened(int(slot))
         except Exception as e:                           # noqa: BLE001 — сессию шлюза сбой кворума не рвёт
@@ -130,11 +146,28 @@ class LeadQuorum:
         # исключение обработчика — вызывающему: сессия пишет строку и остаётся открытой
         self._routes.pair(word)
 
+    def ask_no(self, word: AskNo) -> None:
+        self._cand.ask_no(word)
+
+    def guest_word_in(self, slot: int, word: QWord) -> None:
+        # исключение стороны — вызывающему: гостевой канал пишет строку и сессию шлюза держит
+        if isinstance(word, QView | QTakeOk | QTakeNo | QShare) and self._cand.guest_word(int(slot), word):
+            return
+        log.warning("%s slot=%s kind=%s", "guestword_unrouted", slot,
+                    getattr(type(word), "KIND", type(word).__name__))
+
+    def guest_qcount(self, y: int, v: int, t: int) -> None:
+        self._host.qcount(y, v, t)
+
+    def guest_hello(self) -> None:
+        self._host.hello()
+
     # ── такты, задача, исполнитель ───────────────────────────────────────────
     def tick(self) -> None:
         steps: tuple[tuple[str, Callable[[], None]], ...] = (
             ("lead", self._lead.tick), ("session", self._session_step), ("keys", self._qk.tick),
-            ("probes", self._probes.tick))
+            ("probes", self._probes.tick), ("cand", self._cand.tick), ("host", self._host.tick),
+            ("qback", self._qback.tick))
         for name, step in steps:
             try:
                 step()
@@ -143,7 +176,7 @@ class LeadQuorum:
 
     def _session_step(self) -> None:
         """Сессия канала пары открылась заново — стороны говорят свои слова ещё раз (вторая сторона могла их
-        потерять вместе с прежней сессией)."""
+        потерять вместе с прежней сессией). Сторон кандидата шаг не касается: свои слова они повторяют сами."""
         v = self._engine.view(SessionView)
         with self._lock:
             last = self._seen
@@ -184,6 +217,10 @@ class LeadQuorum:
         self._gw.forget()
         self._pause.forget()
         self._card.forget()
+        self._pkeys.unpaired()
+        self._cand.unpaired()
+        self._host.forget()
+        self._qback.unpaired()
         with self._lock:
             self._seen = None
 
@@ -203,5 +240,14 @@ class LeadQuorum:
     def mine(self) -> QuorumMine | None:
         return self._card.mine()
 
+    def peer(self) -> QuorumPeer | None:
+        return self._peer_card.peer()
 
-__all__ = ["LeadQuorum"]
+    def back_seen(self) -> Seen | None:
+        return self._qback.seen()
+
+    def guest_count(self) -> tuple[int, int, int] | None:
+        return self._host.count()
+
+
+__all__ = ["ServerQuorum"]

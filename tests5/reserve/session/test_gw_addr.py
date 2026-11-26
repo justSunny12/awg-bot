@@ -98,10 +98,10 @@ def _gw_say(rig: Rig, *effects: GwSay) -> int:
     """Игрушечный автомат кворума ставит действия `GwSay` движку; ответ — сколько исходов `effect:gw_said` пришло."""
     table = (rule("T1", ("off",), "button:say", effects=effects),
              rule("T2", ("off",), "effect:gw_said"))
-    rig.engine.register(replace(_toy("quorum_cand", "off"), events=("button:say", "effect:gw_said"), table=table))
-    rig.engine.send("quorum_cand", Event("button:say"))
+    rig.engine.register(replace(_toy("quorum_back", "off"), events=("button:say", "effect:gw_said"), table=table))
+    rig.engine.send("quorum_back", Event("button:say"))
     rig.engine.tick()
-    row = next(r for r in rig.engine.rows() if r.machine == "quorum_cand")
+    row = next(r for r in rig.engine.rows() if r.machine == "quorum_back")
     return int(row.data.n) - 1
 
 
@@ -132,12 +132,12 @@ def _lost(rig: Rig, *effects: GwSay) -> tuple[int, int]:
     table = (rule("T1", ("off",), "button:say", effects=effects),
              rule("T2", ("off",), "effect:gw_said"),
              rule("T3", ("off",), "effect:gw_lost"))
-    rig.engine.register(replace(_toy("quorum_cand", "off"), events=("button:say", "effect:gw_said", "effect:gw_lost"),
+    rig.engine.register(replace(_toy("quorum_back", "off"), events=("button:say", "effect:gw_said", "effect:gw_lost"),
                                 table=table))
-    rig.engine.send("quorum_cand", Event("button:say"))
+    rig.engine.send("quorum_back", Event("button:say"))
     for _ in range(3):
         rig.engine.tick()
-    trace = [t[3] for t in rig.engine.trace(16) if t[1] == "quorum_cand"]
+    trace = [t[3] for t in rig.engine.trace(16) if t[1] == "quorum_back"]
     return trace.count("effect:gw_said"), trace.count("effect:gw_lost")
 
 

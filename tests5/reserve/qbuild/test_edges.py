@@ -45,10 +45,11 @@ def boom(*args, **kwargs):
 
 # ── подписи ──────────────────────────────────────────────────────────────────
 @pytest.mark.parametrize("body, names, entries", [
-    (GwViews, ["store", "clock"], {"opened", "closed", "alive", "word", "snap", "get", "all", "forget"}),
+    (GwViews, ["store", "clock"], {"opened", "closed", "alive", "word", "pair_word", "snap", "get", "all",
+                                  "forget"}),
     (QuoSections, ["lead", "probes", "point", "slots", "epoch"], {"of"}),
     (Pause, ["lead", "session", "slots", "clock", "mono"], {"pause", "cancel", "opened", "forget"}),
-    (Card, ["lead", "gw", "addrs", "slots", "clock", "mono", "lead_view"], {"mine", "forget"}),
+    (Card, ["lead", "gw", "addrs", "slots", "clock", "mono", "lead_view", "back"], {"mine", "forget"}),
 ])
 def test_the_bodies_are_built_by_these_names(body, names, entries):
     """Цена ошибки: сборка лидерской доли отдаёт соседа не в тот шов и узнаёт об этом на первом слове."""
@@ -57,6 +58,7 @@ def test_the_bodies_are_built_by_these_names(body, names, entries):
     assert {name for name in vars(body) if not name.startswith("_")} == entries
     if body is Card:
         assert params["lead_view"].kind is inspect.Parameter.KEYWORD_ONLY
+        assert params["back"].kind is inspect.Parameter.KEYWORD_ONLY
 
 
 # ── взгляды шлюзов: снимок ───────────────────────────────────────────────────

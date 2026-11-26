@@ -210,6 +210,13 @@ class CandidateMachine:
         self._sync(now)
         return self._v.no_since(now)
 
+    def ripe_at(self, now: float) -> float | None:
+        self._sync(now)
+        # тем же условием, каким этот срок берёт `deadline`: иначе карточка обещала бы решение, которого не будет
+        if not self._v.ready or self._dec is not None or self._wait_round:
+            return None
+        return self._ripe_at(now)
+
     def is_tie(self, now: float) -> bool:
         self._sync(now)
         return self._v.is_tie(now)

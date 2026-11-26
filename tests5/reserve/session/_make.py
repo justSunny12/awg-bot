@@ -34,7 +34,7 @@ from awgbot.agent.peers.model import LinkLive
 from awgbot.agent.reserve.fsm import store as fsm_store
 from awgbot.agent.reserve.fsm.machines import Machines
 from awgbot.agent.reserve.fsm.table import Event, MachineSpec, Row
-from awgbot.agent.reserve.fsm.views import InView, PairView, SessionView
+from awgbot.agent.reserve.fsm.views import CandView, InView, PairView, SessionView
 from awgbot.agent.reserve.model import SETTINGS as RESERVE_SETTINGS
 from awgbot.agent.reserve.pair.api import PairHost, Pairing
 from awgbot.agent.reserve.pair.compat.api import Compat
@@ -177,6 +177,8 @@ class Rig:
     in_view: InView
     session: Any = None
     guest: Any = None
+    cand_view: CandView | None = CandView(state="off", taking=None, tie_since=None, code_open=False, code_since=None,
+                                          code_by=None, tries_left=0)
     rx: int | None = 1000                     # счётчик приёма линка пары; None — `link_live` отказывает
     handshake_age: int | None = 30            # секунд с рукопожатия; None — рукопожатия не было
     kernel_ep: str | None = KERNEL_EP
@@ -355,7 +357,7 @@ def _toy(key: str, state: str) -> MachineSpec[Any]:
 
 
 def _neighbour_machines(rig: Rig) -> None:
-    """Игрушечные `pair` и `in`: проекции — поля стенда; события сеанса автомату `pair` — в `Rig.pair_events`."""
+    """Игрушечные `pair`, `in` и `quorum_cand`: проекции — поля стенда; события сеанса автомату `pair` — в `Rig.pair_events`."""
     def pair_view(row: Row) -> PairView:
         return rig.pair_view
 
@@ -369,6 +371,12 @@ def _neighbour_machines(rig: Rig) -> None:
                    table=tuple(rule(f"P{n}", ("linked",), name, guard=heard) for n, name in enumerate(PAIR_HEARS)))
     rig.engine.register(pair, view=pair_view)
     rig.engine.register(_toy("in", "idle"), view=in_view)
+
+    def cand_view(row: Row) -> CandView:
+        if rig.cand_view is None:                        # слово теста: проекция кандидата не читается
+            raise RuntimeError("DUMMY")
+        return rig.cand_view
+    rig.engine.register(_toy("quorum_cand", "off"), view=cand_view)
 
 
 def build_session(rig: Rig) -> tuple[Any, Any]:

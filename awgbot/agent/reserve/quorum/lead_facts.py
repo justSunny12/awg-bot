@@ -84,6 +84,14 @@ def own_timing(settings: Conf) -> Timing:
     return Timing.of(digits, get(qm.PORT))
 
 
+def side_of(store: PairStore, cur: sqlite3.Cursor | None = None) -> Side | None:
+    """Своя линия по строке пары: пригласивший — `a`, принявший — `b`; пары нет — `None`."""
+    peer = store.peer(cur)
+    if peer is None:
+        return None
+    return "a" if peer.role == "inviter" else "b"
+
+
 class Reader:
     def __init__(self, engine: Engine, keys: Keys, session: Session, store: PairStore, slots: slots_api.Api,
                  updates: updates_api.Api, settings: Conf, *, qkeys: QKeysRead, overlaps: Overlaps,
@@ -100,11 +108,7 @@ class Reader:
         self._name: Final = name
 
     def side(self, cur: sqlite3.Cursor | None = None) -> Side | None:
-        """Своя линия по строке пары: пригласивший — `a`, принявший — `b`; пары нет — `None`."""
-        peer = self._store.peer(cur)
-        if peer is None:
-            return None
-        return "a" if peer.role == "inviter" else "b"
+        return side_of(self._store, cur)
 
     def timing(self) -> Timing:
         return own_timing(self._settings)
@@ -175,4 +179,4 @@ class Reader:
             gw_names=c.gw_names)
 
 
-__all__ = ["Core", "Reader", "own_timing"]
+__all__ = ["Core", "Reader", "own_timing", "side_of"]

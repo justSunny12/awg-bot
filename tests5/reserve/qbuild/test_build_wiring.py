@@ -1,4 +1,4 @@
-"""Швы сборки стороны лидера сервера: что каждая сторона получила от `build_server` — по наблюдаемому следствию."""
+"""Швы сборки стороны лидера сервера: что каждая сторона получила от `build` — по наблюдаемому следствию."""
 from __future__ import annotations
 
 import threading
@@ -6,13 +6,9 @@ from typing import Any, Iterator
 
 import pytest
 
-from awgbot.agent.reserve.fsm.table import PairSay
-from awgbot.agent.reserve.quorum.build import build_server
 from awgbot.agent.wire.quorum import addrs as qaddrs
 from awgbot.agent.wire.quorum.words import AwgOpt, ProbeParams, QProbe
-from tests5.reserve.qbuild import _make as bench_make
 from tests5.reserve.qbuild._make import ENABLED, INDEX, make, watched
-from tests5.reserve.qlead import _make as lead_make
 from tests5.reserve.qlead._make import PEER
 from tests5.reserve.qprobe._make import ROW_HOST, key
 
@@ -26,15 +22,7 @@ def _watched(caplog: Any) -> Iterator[None]:
 
 def rebuilt(b: Any, **named: Any) -> Any:
     """Новый движок и сборка над той же базой с аргументами теста сверх обязательных."""
-    rig = b.rig
-    lead_make.engine_of(rig)
-    rig.engine.executor(PairSay, b._pair_say)
-    b.built = build_server(rig.engine, rig.kernel, b.base.state, rig.keys, rig.session, rig.store, b.host, rig.slots,
-                           b.peers, rig.traffic, rig.updates, rig.conf, b._net, rig.clock.clock, rig.clock.monotonic,
-                           bench_make._low, record=b.record, name=lambda: str(rig.me), **named)
-    rig.side = b.built.lead
-    rig.engine.start()
-    return b
+    return b.restart(**named)
 
 
 def test_the_build_and_the_start_open_no_threads(tmp_path: Any, caplog: Any) -> None:

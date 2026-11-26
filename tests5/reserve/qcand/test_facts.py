@@ -33,11 +33,11 @@ def test_unpaired_calls_no_services(tmp_path: Path) -> None:
     rig.said(rig.quo(why=("keys",)), out="leaving")
     rig.ses = replace(rig.ses, up=True, down_since=at(5), line_peer="5.1.0")
     rig.adm = PeerAdminView(named=True, same=True, clash=False)
-    rig.sees, rig.live, rig.box, rig.pq, rig.code_box, rig.admin_open = True, ("a1",), pkg(), PQ, True, True
+    rig.sees, rig.live, rig.box, rig.pq, rig.admin_open = True, ("a1",), pkg(), PQ, True
     rig.blocks = {"dead": "damper", "code": "code_closed"}
     assert rig.facts() == CandFacts(
         paired=False, side=None, members=None, active=False, off=(), timing=None, me_in=False, v=0, inn=rig.inn,
-        block=None, code_block=None, own="new", blind=False, peer_alive=False, down_since=None, code_box=False,
+        block=None, code_block=None, own="new", blind=False, peer_alive=False, down_since=None,
         exists=True, me="Alpha")
     # память о слепоте снимается вызовом «пары нет»; о второй стороне не спрошен никто
     assert Counter(rig.calls) == Counter([("look", None, False, rig.own().up_s), ("exists",), ("name",)])
@@ -200,18 +200,17 @@ def test_admin_fields(tmp_path: Path, named: bool, same: bool, opened: bool) -> 
 
 def test_pkg_and_keys(tmp_path: Path) -> None:
     rig = make(tmp_path)
-    rig.box, rig.pq, rig.code_box = pkg(), PQ, True
+    rig.box, rig.pq = pkg(), PQ
     f = rig.facts()
-    assert (f.pkg, f.pq, f.code_box) == (True, PQ, True)
-    assert rig.calls.count(("pkg",)) == 1                # одна отметка пакета на снимок — она же обоим чтениям
-    asked = [c for c in rig.calls if c[0] in ("info", "code_box")]
-    assert sorted(c[0] for c in asked) == ["code_box", "info"] and all(c[1] is rig.box for c in asked)
+    assert (f.pkg, f.pq) == (True, PQ)
+    assert rig.calls.count(("pkg",)) == 1                # одна отметка пакета на снимок — она же чтению ключей
+    asked = [c for c in rig.calls if c[0] == "info"]
+    assert len(asked) == 1 and asked[0][1] is rig.box
     rig.calls.clear()
-    rig.box, rig.pq, rig.code_box = None, None, False
+    rig.box, rig.pq = None, None
     f = rig.facts()
-    assert (f.pkg, f.pq, f.code_box) == (False, None, False)
-    assert Counter(c for c in rig.calls if c[0] in ("info", "code_box")) == Counter([("info", None),
-                                                                                    ("code_box", None)])
+    assert (f.pkg, f.pq) == (False, None)
+    assert Counter(c for c in rig.calls if c[0] == "info") == Counter([("info", None)])
 
 
 @pytest.mark.parametrize("paired", [True, False])
@@ -247,17 +246,17 @@ def test_reader_with_real_keys_side(tmp_path: Path) -> None:
     base = keys_rig(tmp_path)
     rig = make(tmp_path, base=base)
     f = rig.facts()
-    assert (f.pq, f.code_box, f.pkg) == (None, False, False)
+    assert (f.pq, f.pkg) == (None, False)
     assert base.side.qkeys_in(word(poly=3)) is True
     rig.box = pkg(1, MF)
     f = rig.facts()
-    assert f.pq == PeerQ(q_gen=3, qf=qf(3), thr=2, own=True, box=True) and (f.code_box, f.pkg) == (True, True)
+    assert f.pq == PeerQ(q_gen=3, qf=qf(3), thr=2, own=True, box=True) and f.pkg is True
     assert base.side.qkeys_in(word(m_gen=2, mf="dummymf2")) is True
     f = rig.facts()                                      # пакет у меня ещё прежнего `M`: ключи — прежнего поколения
-    assert f.pq == PeerQ(q_gen=3, qf=qf(3), thr=2, own=True, box=True) and f.code_box is True
+    assert f.pq == PeerQ(q_gen=3, qf=qf(3), thr=2, own=True, box=True)
     rig.box = pkg(2, "dummymf2")
     f = rig.facts()
-    assert f.pq == PeerQ(q_gen=0, qf="", thr=0, own=False, box=False) and f.code_box is True
+    assert f.pq == PeerQ(q_gen=0, qf="", thr=0, own=False, box=False)
     rig.box = None
     f = rig.facts()
-    assert f.pq == PeerQ(q_gen=0, qf="", thr=0, own=False, box=False) and (f.code_box, f.pkg) == (False, False)
+    assert f.pq == PeerQ(q_gen=0, qf="", thr=0, own=False, box=False) and f.pkg is False

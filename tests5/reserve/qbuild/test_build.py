@@ -5,12 +5,16 @@ from typing import Any
 
 import pytest
 
-from awgbot.agent.reserve.quorum.build import ServerLead
+from awgbot.agent.reserve.quorum.build import Server
+from awgbot.agent.reserve.quorum.cand_host import CandHost
+from awgbot.agent.reserve.quorum.cand_keys import PeerKeysSide
+from awgbot.agent.reserve.quorum.cand_side import CandSide
 from awgbot.agent.reserve.quorum.gw_views import GwViews
 from awgbot.agent.reserve.quorum.lead_side import LeadSide
 from awgbot.agent.reserve.quorum.probe_side import ProbeSide
+from awgbot.agent.reserve.quorum.qback_side import QBackSide
 from awgbot.agent.reserve.quorum.qk_side import QkSide
-from awgbot.agent.reserve.quorum.quorum import LeadQuorum
+from awgbot.agent.reserve.quorum.quorum import ServerQuorum
 from awgbot.agent.reserve.quorum.routes import Routes
 from awgbot.agent.reserve.quorum.sock_build import Socks
 from awgbot.agent.wire.quorum import addrs as qaddrs
@@ -36,9 +40,11 @@ def test_the_build_names_the_leader_machine_before_the_engine_starts(tmp_path, c
 def test_the_answer_carries_the_sides(tmp_path, caplog):
     """Цена ошибки: сторона кандидата и общая сборка резерва собирают вторые экземпляры сторон."""
     built = make(tmp_path).built
-    assert isinstance(built, ServerLead)
-    kinds = (LeadQuorum, Routes, LeadSide, QkSide, ProbeSide, Socks, GwViews)
-    parts = (built.quorum, built.routes, built.lead, built.qk, built.probes, built.socks, built.gw)
+    assert isinstance(built, Server)
+    kinds = (ServerQuorum, Routes, LeadSide, QkSide, ProbeSide, Socks, GwViews, CandSide, PeerKeysSide, CandHost,
+             QBackSide)
+    parts = (built.quorum, built.routes, built.lead, built.qk, built.probes, built.socks, built.gw, built.cand,
+             built.pkeys, built.host, built.qback)
     assert all(isinstance(part, kind) for part, kind in zip(parts, kinds))
     assert lead_fits(built.lead) is built.lead
 

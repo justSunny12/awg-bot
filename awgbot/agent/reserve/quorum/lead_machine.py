@@ -141,7 +141,7 @@ class LeadMachine:
                     return None                      # посреди ухода ничья закрылась бы исходом «остались»
                 yes = len(ld.tally(now).yes) if ld is not None else 0
                 v = ens[0].v if ld is not None and ens is not None else 0
-                return LeadTick(step="hold", yes=yes, v=v, tie=False, back=False, fresh=False, fenced=False,
+                return LeadTick(step="hold", yes=yes, v=v, tie=False, fresh=False, fenced=False,
                                 starting=False, hopeful=False)
             if ld is None or ens is None:
                 return None
@@ -165,7 +165,7 @@ class LeadMachine:
                 self._owed = "fence" if step == "fence" else "unfence"
             t = ld.tally(now)
             tie = v % 2 == 0 and len(t.yes) == len(t.no) == v // 2 and not t.silent
-            return LeadTick(step=step, yes=len(t.yes), v=v, tie=tie, back=False, fresh=self._fresh,
+            return LeadTick(step=step, yes=len(t.yes), v=v, tie=tie, fresh=self._fresh,
                             fenced=ld.fenced(), starting=ld.starting(), hopeful=ld.start_hopeful(now),
                             see=tuple(t.yes), no=tuple(t.no), info=info)
 

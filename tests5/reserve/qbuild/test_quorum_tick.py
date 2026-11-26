@@ -1,4 +1,4 @@
-"""Такты, долгая задача, исполнитель и чтения `LeadQuorum` над подставными сторонами."""
+"""Такты, долгая задача, исполнитель и чтения `ServerQuorum` над подставными сторонами."""
 from __future__ import annotations
 
 import logging
@@ -12,7 +12,7 @@ from tests5.reserve.qbuild._sides import make
 from tests5.reserve.qbuild._units import LOGGER, lines
 
 NEW = ["qk.session_new", "probes.session_new"]
-FULL = ["lead.tick", "engine.view", *NEW, "qk.tick", "probes.tick"]
+FULL = ["lead.tick", "engine.view", *NEW, "qk.tick", "probes.tick", "cand.tick", "host.tick", "qback.tick"]
 
 
 @pytest.fixture(autouse=True)
@@ -35,6 +35,9 @@ def test_one_tick_calls_the_sides_in_order(caplog):
     ("probes.session_new", "session", []),
     ("qk.tick", "keys", []),
     ("probes.tick", "probes", []),
+    ("cand.tick", "cand", []),
+    ("host.tick", "host", []),
+    ("qback.tick", "qback", []),
 ])
 def test_a_failing_step_does_not_stop_the_tick(caplog, broken, step, missing):
     """Цена ошибки: сбой одной стороны останавливает кворум целиком — состав, ключи и зонды стоят."""
