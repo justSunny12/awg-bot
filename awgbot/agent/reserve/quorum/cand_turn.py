@@ -135,7 +135,7 @@ class CandTurn:
             self._own.epoch_in(name, known)
         t = d.taking
         # исполняется: открытие запущено либо код введён — событие ввода кода приходит автомату мимо стороны
-        running = t is not None and (t.stage == "opened" or (t.stage == "code" and d.code.pending))
+        running = t is not None and (t.stage == "opened" or d.code.pending)
         if t is not None and running and not self._raised:
             # процесс перезапущен посреди открытия; голосующего ещё нет — повторит следующая сверка
             self._raised = bool(self._own.raise_to(name, t.e + 1))

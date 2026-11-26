@@ -130,7 +130,7 @@ class CandMachine:
                         cd.channel(node, False, now)
                     continue
                 word = self._words.get(slot)
-                if word is not None and (node not in was or node not in self._open):
+                if word is not None and node not in was:
                     # вне ансамблей машина слов узла не слушала: помнимое — заново, не голосом
                     self._open.add(node)
                     cd.view_in(node, word.w, now, since=word.since, e=word.e, info=word.i)
