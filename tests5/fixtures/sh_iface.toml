@@ -647,6 +647,9 @@ AWG_DNSMASQ_D = "каталог конфигов dnsmasq"
 
 # ── служба хоста ─────────────────────────────────────────────────────────────
 
+[core."awgbot/core/dns/_res.py"]
+registry = "имена скриптов модуля dns (обвязка хоста, резолверы пользователей и администратора); зовут ops.py и setup.py"
+
 [core."awgbot/core/dns/ops.py".calls."routing-host-setup.sh"]
 modes = ["--dns-table"]
 env = ["AWG_ROUTING_LOCK_WAIT"]
@@ -656,16 +659,25 @@ modes = ["install"]
 env = ["ADMIN_ADDR", "ADMIN_DIR"]
 
 [core."awgbot/core/dns/setup.py".calls."awg-resolver-setup.sh"]
-modes = ["add", "dropin", "install", "remove"]
+modes = []
 env = ["RESOLVER_CONF"]
+
+[core."awgbot/core/host/_res.py"]
+registry = "имя скрипта чистки модулей ядра; зовёт facts.py"
 
 [core."awgbot/core/host/facts.py".calls."awg-kernel-install.sh"]
 modes = ["prune"]
 env = ["AWG_LOCK"]
 
+[core."awgbot/core/iface/_res.py"]
+registry = "имя скрипта подъёма интерфейса сервера; зовёт life.py"
+
 [core."awgbot/core/iface/life.py".calls."awg-server-init.sh"]
 modes = [""]
 env = ["AWG_IF", "AWG_QUICK_DIR", "LISTEN_PORT", "SUBNET_PREFIX"]
+
+[core."awgbot/core/lan/_res.py"]
+registry = "имена помощников локальной сети; зовёт ops.py"
 
 [core."awgbot/core/lan/ops.py".calls."awg-lan-lists.sh"]
 modes = [""]
@@ -673,58 +685,46 @@ env = ["AWG_LAN_FROM"]
 
 [core."awgbot/core/lan/ops.py".calls."awg-lan-domain.sh"]
 modes = ["add", "del", "fill", "list", "ru", "sync"]
-env = ["AWG_HTML"]
+env = []
 
 [core."awgbot/core/lan/ops.py".calls."awg-lan-services.sh"]
 modes = [""]
 env = []
+
+[core."awgbot/core/lan/state.py"]
+registry = "есть ли помощники на диске и метка полного списка в шапке — чтением файла; скрипты не зовёт"
+
+[core."awgbot/core/link/_res.py"]
+registry = "имена скриптов линков и обвязки шлюза; зовут slot.py, pair.py, gw.py, rsv.py"
 
 [core."awgbot/core/link/gw.py"]
 default = "routing-gw-setup.sh"
 
 [core."awgbot/core/link/gw.py".calls."routing-gw-setup.sh"]
 modes = ["--apply", "--join", "--link-apply", "--uplink", "--uplink-commit", "--uplink-revert"]
-env = ["AWG_GW_LOCK_HELD", "HOST_CONF_DIR", "IFACE_NETS", "JOIN_FINISH", "LINK_CHANNEL_PORT", "LINK_IF", "UPLINK_IF"]
-how_from = "awgbot.core.link.gw:HOW_RE"
-
-[core."awgbot/core/link/gw.py".calls."routing-gw-setup.sh".env_from]
-"awgbot.core.link.gw:UNIT_KEYS" = ["ADMIN_IPS", "CLIENT_SUBNET", "GATEWAY_PREV_PUBKEY", "GATEWAY_PUBKEY", "LAN_MODE", "LAN_SUBNETS",
-                                   "LINK_CHANNEL_PORT", "LINK_IF", "PEER_LAN_NETS", "RESOLVER", "TG_MARK", "UPLINK_TABLE"]
-"awgbot.core.link.gw:EXTRA_KEYS" = ["ADMIN_IPS", "CLIENT_SUBNET", "GATEWAY_PREV_PUBKEY", "GATEWAY_PUBKEY", "HOST_CONF_DIR", "IFACE_NETS",
-                                    "JOIN_FINISH", "LAN_MODE", "LAN_SUBNETS", "LINK_CHANNEL_PORT", "LINK_CHECK_KIND", "LINK_IF",
-                                    "PEER_LAN_NETS", "RESOLVER", "TG_MARK", "UPLINK_TABLE"]
-
-[core."awgbot/core/link/gw.py".calls."reserve-gw-setup.sh"]
-modes = ["--open", "--tg", "--up"]
-modes_from = "awgbot.core.link.api:Api.gw_rsv:mode"
-literal = ["close", "down", "open", "reassert", "remove", "status", "tg"]
-env = ["ADMIN_IPS"]
+env = ["AWG_GW_LOCK_HELD", "HOST_CONF_DIR", "IFACE_NETS", "JOIN_FINISH", "LINK_CHANNEL_PORT", "LINK_CHECK_KIND", "LINK_IF",
+       "UPLINK_IF"]
 
 [core."awgbot/core/link/pair.py".calls."reserve-pair-setup.sh"]
 modes = []
-modes_from = "awgbot.core.link.api:Api.pair_run:mode"
-literal = ["join", "rekey-commit", "rekey-drop", "rekey-stage", "rollback", "set-endpoint", "set-peer", "stage"]
-env = ["CONF_DIR"]
-how_from = "awgbot.core.link.pair:HOW_RE"
+env = ["CONF_DIR", "PAIR_CIDR", "PAIR_ENDPOINT", "PAIR_ID", "PAIR_IF", "PAIR_PEER_PUB", "PAIR_PORT", "PAIR_PRIV", "PAIR_PSK"]
 
-[core."awgbot/core/link/pair.py".calls."reserve-pair-setup.sh".env_from]
-"awgbot.core.link.pair:FORMS" = ["H1", "H2", "H3", "H4", "JC", "JMAX", "JMIN", "PAIR_CIDR", "PAIR_ENDPOINT", "PAIR_ID", "PAIR_IF",
-                                 "PAIR_PEER_PUB", "PAIR_PORT", "PAIR_PRIV", "PAIR_PSK", "S1", "S2", "S3", "S4"]
+[core."awgbot/core/link/rsv.py".calls."reserve-gw-setup.sh"]
+modes = ["--open", "--reassert", "--tg", "--up"]
+modes_from = "awgbot.core.link.api:Api.gw_rsv_put:step"
+literal = ["close", "down", "open", "remove"]
+env = ["ADMIN_IPS", "TG_CGROUP"]
 
 [core."awgbot/core/link/slot.py".calls."routing-link-setup.sh"]
 modes = []
-modes_from = "awgbot.core.link.api:Api.slot_run:mode"
-literal = ["adopt", "join-drop", "join-revert", "join-stage", "reassert", "rekey", "rekey-commit", "rekey-drop", "rekey-revert",
-           "rekey-stage", "rollback"]
-env = ["CONF_DIR"]
-how_from = "awgbot.core.link.slot:HOW_RE"
-
-[core."awgbot/core/link/slot.py".calls."routing-link-setup.sh".env_from]
-"awgbot.core.link.slot:FORMS" = ["ENDPOINT_HOST", "JOIN_ID", "JOIN_PREV", "LINK_CIDR", "LINK_I1", "LINK_IF", "LINK_KEEPALIVE", "LINK_PORT",
-                                 "PEER_LAN_NETS"]
+env = ["CONF_DIR", "ENDPOINT_HOST", "JOIN_ID", "JOIN_PREV", "LINK_CIDR", "LINK_I1", "LINK_IF", "LINK_KEEPALIVE", "LINK_PORT",
+       "PEER_LAN_NETS"]
 
 [core."awgbot/core/os/programs.py"]
 registry = "пути помощников локальной сети — перечень того, что хост вправе запускать; вызывает lan/ops.py"
+
+[core."awgbot/core/route/_res.py"]
+registry = "имена скриптов обвязки хоста и линка слота; зовёт provision.py"
 
 [core."awgbot/core/route/provision.py".calls."routing-host-setup.sh"]
 modes = ["--apply", "--install-unit"]
@@ -734,17 +734,19 @@ env = []
 modes = ["--apply"]
 env = []
 
-[core."awgbot/core/zone/ops.py"]
-default = "reserve-zone-setup.sh"
-foreign_env = ["DEBIAN_FRONTEND"]     # окружение apt-get пакетов зоны, не скрипта
+[core."awgbot/core/zone/_res.py"]
+registry = "имя скрипта зоны резерва и её каталоги; зовёт script.py"
 
-[core."awgbot/core/zone/ops.py".calls."reserve-zone-setup.sh"]
-modes = ["--guest-mem", "--plan", "--relay", "--relay-flush", "--serve", "--shell", "--status", "--store", "--store-fresh",
-         "--take", "--teardown", "--wipe"]
-env = ["GUEST_ADDR", "GUEST_ADMIN", "GUEST_CHANNEL_PORT", "GUEST_DNS", "GUEST_EXTRA", "GUEST_IF", "GUEST_MEMORY_MB",
-       "GUEST_PROBE_ADDR", "GUEST_PROBE_NET", "GUEST_PROBE_PORT", "GUEST_STORE_MB", "GUEST_UPSTREAMS", "RELAY_TO", "RF_TABLE",
-       "RSV_LINKS_DIR", "RSV_RUN", "RSV_STATE_DIR", "RSV_VAR", "RSV_ZONE", "WEBHOOK_PORT", "ZONE_CIDR", "ZONE_POOL",
-       "ZONE_RF_CIDR", "ZONE_TG_CIDR"]
+[core."awgbot/core/zone/script.py"]
+default = "reserve-zone-setup.sh"
+
+[core."awgbot/core/zone/script.py".calls."reserve-zone-setup.sh"]
+modes = []
+env = ["RF_TABLE", "RSV_LINKS_DIR", "RSV_RUN", "RSV_STATE_DIR", "RSV_VAR", "RSV_ZONE", "ZONE_CIDR", "ZONE_POOL", "ZONE_RF_CIDR",
+       "ZONE_TG_CIDR"]
+
+[core."awgbot/core/zone/state.py"]
+registry = "имя скрипта зоны — в строках исхода; режим --plan зовёт через script.py"
 
 # ── скрипты поставки ─────────────────────────────────────────────────────────
 

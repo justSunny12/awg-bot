@@ -267,7 +267,7 @@ def test_the_step_is_read_from_the_real_beacon_and_a_missing_line_is_zero(tmp_pa
     (plain / "compat.py").write_text('COMPAT_FLOOR = "4.2.0"\n', encoding="utf-8")
     r = _sh(tmp_path, f'schema_step "{ROOT}"; echo; schema_step "{tmp_path / "plain"}"; echo; '
                       f'schema_step "{tmp_path / "nowhere"}"; echo')
-    assert r.returncode == 0 and r.stdout.split() == [str(len(migrate.STEPS)), "0", "0"], r.stdout + r.stderr
+    assert r.returncode == 0 and r.stdout.split() == [str(migrate.latest()), "0", "0"], r.stdout + r.stderr
 
 
 def test_the_base_number_is_read_read_only(tmp_path):
