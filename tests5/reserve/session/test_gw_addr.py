@@ -125,3 +125,42 @@ def test_gw_say_to_an_own_gateway_goes_by_the_slot_channel_quorum_words_only(rig
     calls = rig.slots.calls_of("say")
     assert len(calls) == 1, "не слово кворума ушло каналом слотов"
     assert calls[0]["slot"] == 1 and calls[0]["kind"] == "qview" and calls[0]["body"]["l"] == "a"
+
+
+def _lost(rig: Rig, *effects: GwSay) -> tuple[int, int]:
+    """Игрушечный автомат ставит действия `GwSay`; ответ — сколько пришло исходов «ушло» и «не ушло»."""
+    table = (rule("T1", ("off",), "button:say", effects=effects),
+             rule("T2", ("off",), "effect:gw_said"),
+             rule("T3", ("off",), "effect:gw_lost"))
+    rig.engine.register(replace(_toy("quorum_cand", "off"), events=("button:say", "effect:gw_said", "effect:gw_lost"),
+                                table=table))
+    rig.engine.send("quorum_cand", Event("button:say"))
+    for _ in range(3):
+        rig.engine.tick()
+    trace = [t[3] for t in rig.engine.trace(16) if t[1] == "quorum_cand"]
+    return trace.count("effect:gw_said"), trace.count("effect:gw_lost")
+
+
+def test_gw_say_once_to_a_gateway_without_a_channel_is_closed_and_frees_the_queue(rig):
+    """Цена ошибки: слово шлюзу без гостевого канала ждёт повтора и держит за собой следующие слова автомата —
+    живому шлюзу не уходит ничего, пока первый не вернётся."""
+    rig.run_guest()
+    peer, gw, _ = _enter(rig)
+    rig.drain(peer, gw)
+    said, lost = _lost(rig, GwSay(slot=GW_SLOT + 1, word=ASK, mine=False, once=True),
+                       GwSay(slot=GW_SLOT, word=ASK, mine=False, once=True))
+    assert (said, lost) == (1, 1)
+    assert [g.word for g in rig.drain(peer, gw)] == [ASK]
+    for _ in range(3):
+        rig.engine.tick()
+    assert [g.word for g in rig.drain(peer, gw)] == [], "закрытое действие исполнилось ещё раз"
+
+
+def test_gw_say_without_once_waits_for_the_channel_and_holds_the_next(rig):
+    """Цена ошибки: слово, которому нужна доставка, закрывается без неё; прежний порядок действий автомата нарушен."""
+    rig.run_guest()
+    peer, gw, _ = _enter(rig)
+    rig.drain(peer, gw)
+    said, lost = _lost(rig, GwSay(slot=GW_SLOT + 1, word=ASK, mine=False), GwSay(slot=GW_SLOT, word=ASK, mine=False))
+    assert (said, lost) == (0, 0)
+    assert [g.word for g in rig.drain(peer, gw)] == []

@@ -34,6 +34,7 @@ from awgbot.agent.wire.pair.words import Ack, NeedRelease, Ping, Pong, Word, Wir
 from awgbot.proto.release import LINE
 
 EV_SAID: Final = "effect:pair_said"
+EV_LOST: Final = "effect:pair_lost"
 ACKS_MAX: Final = 256                    # ждущих подтверждения эпизодных слов в памяти
 PAIRING_KINDS: Final = frozenset({"pair_hello", "pair_eph", "pair_wrong", "pair_refused", "pair_ok", "pair_admin"})
 SELF_KINDS: Final = frozenset({"hello", "need_release", "ack", "ping", "pong"})   # их сеанс ведёт сам
@@ -171,7 +172,8 @@ class Inbound:
 
     def execute(self, effect: object, key: str, send: Callable[[Word], bool]) -> Outcome | None:
         """Исполнитель `PairSay`: эпизодное — одна отправка на вызов, исхода нет (закроет `ack`); прочее — одна
-        отправка, исход сразу, когда слово ушло в сессию."""
+        отправка, исход сразу, когда слово ушло в сессию; не ушло — исхода нет (движок повторит), а у слова одной
+        попытки (`once`) — исход «не ушло»: действие закрыто."""
         assert isinstance(effect, PairSay)
         word = effect.word
         kind = str(getattr(word, "KIND"))
@@ -182,7 +184,9 @@ class Inbound:
                 self._acks[(str(getattr(word, "ep")), int(getattr(word, "n")))] = (key, kind)
             send(word)
             return None
-        return Event(EV_SAID, kind) if send(word) else None
+        if send(word):
+            return Event(EV_SAID, kind)
+        return Event(EV_LOST, kind) if effect.once else None
 
     def forget(self) -> None:
         """Пары больше нет: ждущие подтверждения — прочь."""
@@ -190,4 +194,4 @@ class Inbound:
             self._acks.clear()
 
 
-__all__ = ["ACKS_MAX", "EV_SAID", "Inbound", "PAIRING_KINDS", "SELF_KINDS", "Sess", "need_of"]
+__all__ = ["ACKS_MAX", "EV_LOST", "EV_SAID", "Inbound", "PAIRING_KINDS", "SELF_KINDS", "Sess", "need_of"]

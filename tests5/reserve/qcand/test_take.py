@@ -23,7 +23,7 @@ SEEN = Tally(("a1",), (), ("a2",))
 
 
 def qrel(*slots: int, e: int = 4) -> list[dict[str, Any]]:
-    return [{"slot": s, "mine": False, "l": "a", "e": e} for s in slots]
+    return [{"slot": s, "mine": False, "once": True, "l": "a", "e": e} for s in slots]
 
 
 def clean(d: Any) -> bool:
@@ -227,9 +227,9 @@ def test_take_step_asks_alive_leader(rig: Rig) -> None:
     assert rig.tick(Take(("a2", "a1")), decided=True) == "T06t"
     d = rig.data()
     assert (d.taking.stage, d.taking.ok, d.asked, d.stage_at, d.no_since) == ("ask", ("a2", "a1"), True, at(8), NOW)
-    assert rig.said("Ask") == [{"since": NOW, "kind": "dead"}] and len(rig.effects()) == 1
+    assert rig.said("Ask") == [{"once": True, "since": NOW, "kind": "dead"}] and len(rig.effects()) == 1
     nxt = fire(row(taken(no_since=at(2))), ct(Take(NODES)), snap(now=at(8)))
-    assert nxt.effects == (PairSay(Ask(since=at(2), kind="dead")),) and nxt.emits == ()
+    assert nxt.effects == (PairSay(Ask(since=at(2), kind="dead"), once=True),) and nxt.emits == ()
 
 
 def test_take_step_kind_rf(rig: Rig) -> None:
@@ -237,7 +237,7 @@ def test_take_step_kind_rf(rig: Rig) -> None:
     rig.decided()
     rig.fact(own="uns")                                             # вид переезда — по взгляду на момент решения
     assert rig.tick(Take(NODES)) == "T06t"
-    assert rig.said("Ask") == [{"since": NOW, "kind": "rf"}]
+    assert rig.said("Ask") == [{"once": True, "since": NOW, "kind": "rf"}]
 
 
 def test_take_step_dead_link_goes_points(rig: Rig) -> None:
@@ -266,7 +266,7 @@ def test_rel_releases_took_and_step_nodes(rig: Rig) -> None:
     assert clean(d) and (d.peer, d.peer_next) == (FORM, replace(FORM, g=2)) and rig.state() == "quiet"
     nxt = fire(row(taken("ask", e=6, asked=True, agreed_at=NOW, need_at=NOW, line_e=3)), ct(Rel(("a3",))), snap())
     word = QRel(l="a", e=6)
-    assert nxt.effects == (GwSay(1, word, mine=False), GwSay(2, word, mine=False), GwSay(3, word, mine=False))
+    assert nxt.effects == (GwSay(1, word, mine=False, once=True), GwSay(2, word, mine=False, once=True), GwSay(3, word, mine=False, once=True))
     assert nxt.emits == () and clean(got(nxt)) and (got(nxt).peer, got(nxt).line_e) == (FORM, 3)
 
 
@@ -394,7 +394,7 @@ def test_in_failed_releases(stage: str, kind: str, rule: str) -> None:
         r, f = row(taken(stage, auto_block="busy")), snap(inn=inn(state))
         assert which(r, Event(kind), f) == rule
         nxt = fire(r, Event(kind), f)
-        assert nxt.effects == (GwSay(1, word, mine=False), GwSay(2, word, mine=False))
+        assert nxt.effects == (GwSay(1, word, mine=False, once=True), GwSay(2, word, mine=False, once=True))
         assert clean(got(nxt)) and got(nxt).auto_block == "busy"
 
 

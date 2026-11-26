@@ -28,6 +28,7 @@ from awgbot.agent.wire.quorum import words as qw
 from awgbot.proto.types import Addr4
 
 EV_GW_SAID = "effect:gw_said"
+EV_GW_LOST = "effect:gw_lost"
 
 
 class PairSession:
@@ -98,7 +99,9 @@ class PairSession:
         else:
             log.warning("канал пары: слово «%s» своему шлюзу %s — не слово кворума, не отправлено", kind, effect.slot)
             return None
-        return Event(EV_GW_SAID, (int(effect.slot), kind)) if sent else None
+        if sent:
+            return Event(EV_GW_SAID, (int(effect.slot), kind))
+        return Event(EV_GW_LOST, (int(effect.slot), kind)) if effect.once else None
 
     def _unpaired(self) -> None:
         self._in.forget()
@@ -125,4 +128,4 @@ class GuestLinkImpl:
         self._g.run(stop)
 
 
-__all__ = ["EV_GW_SAID", "GuestLinkImpl", "PairSession"]
+__all__ = ["EV_GW_LOST", "EV_GW_SAID", "GuestLinkImpl", "PairSession"]

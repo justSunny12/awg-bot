@@ -5,7 +5,9 @@
 Решение пишется первым подтверждением машины кандидата и переживает перезапуск строкой: машина живёт в памяти
 процесса, и решение, которого в ней уже нет, снимает сверка такта. Снятое решение возвращает эпоху шлюзам основы
 словом `qrel` — всем, кому уходил `qtake`. Слова `qtake` шлёт сторона после записи на диск, по номеру сработавшей
-строки; правило шлёт только `qrel` и просьбу лидеру.
+строки; правило шлёт только `qrel` и просьбу лидеру — словами одной попытки (`once`): шлюз без гостевого канала и
+упавшая сессия пары не держат за собой следующие слова автомата (обязательство шлюза без `qrel` кончается его сроком,
+эпоху лидеру возвращает его `qstate`; просьбу без ответа сменяют точки по сроку `ask_s`).
 
 Решение держится (`kept`), когда процесс открытия уже запущен либо приём идёт: его закрывает только исход приёма.
 """
@@ -70,13 +72,13 @@ def released(row: Row, x: CandFacts, extra: Iterable[str] = ()) -> Next:
     if d.took is not None:
         word = QRel(l=d.took.l, e=d.took.e)
         slots = [_slot(node) for node in sorted({*d.took.nodes, *extra})]
-        effects = tuple(GwSay(slot, word, mine=False) for slot in slots if slot)
+        effects = tuple(GwSay(slot, word, mine=False, once=True) for slot in slots if slot)
     return Next(row=m.to(row, _dropped(d)), effects=effects)
 
 
 def _ask(d: CandData, now: Moment) -> PairSay:
     """Просьба лидеру: с какого момента его не видят; вид переезда — по своему взгляду на момент решения."""
-    return PairSay(Ask(since=d.no_since or now, kind="dead" if d.own_uns else "rf"))
+    return PairSay(Ask(since=d.no_since or now, kind="dead" if d.own_uns else "rf"), once=True)
 
 
 def _points(d: CandData, now: Moment) -> CandData:

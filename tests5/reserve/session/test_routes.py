@@ -129,6 +129,32 @@ def test_a_plain_pair_say_goes_once_and_reports_said(inviter):
     assert [g.kind for g in inviter.drain(peer, side)] == [], "слово ушло ещё раз"
 
 
+def test_a_pair_say_once_without_a_session_is_closed_and_frees_the_queue(inviter):
+    """Цена ошибки: слово одной попытки при упавшей сессии ждёт повтора и держит за собой следующие слова автомата;
+    либо закрытое слово уходит позже, когда оно уже не нужно."""
+    from dataclasses import replace
+    first, second = words.Blocks(addrs=("198.51.100.30",)), words.Blocks(addrs=("198.51.100.31",))
+    table = (rule("T1", ("home",), "button:say", effects=(PairSay(word=first, once=True),)),      # type: ignore[arg-type]
+             rule("T2", ("home",), "button:more", effects=(PairSay(word=second),)),               # type: ignore[arg-type]
+             rule("T3", ("home",), "effect:pair_lost"),
+             rule("T4", ("home",), "effect:pair_said"))
+    inviter.engine.register(replace(_toy("out", "home"), table=table,
+                                    events=("button:say", "button:more", "effect:pair_lost", "effect:pair_said")))
+    inviter.run()
+    inviter.engine.send("out", Event("button:say"))
+    for _ in range(3):
+        inviter.engine.tick()
+    events = lambda: [t[3] for t in inviter.engine.trace(16) if t[1] == "out"]            # noqa: E731
+    assert wait(lambda: "effect:pair_lost" in events()), "исход «не ушло» автомату не пришёл"
+    peer, side, _ = inviter.open()
+    inviter.engine.send("out", Event("button:more"))
+    inviter.engine.tick()
+    got = side.take(peer.line())
+    assert got.kind == "blocks" and got.word == second, "после закрытого слова ушло не следующее"
+    assert wait(lambda: events().count("effect:pair_said") == 1)
+    assert events().count("effect:pair_lost") == 1
+
+
 def test_an_episode_pair_say_reports_said_only_after_ack(inviter):
     """Цена ошибки: эпизод считает слово доставленным без `ack` — шаг переезда идёт дальше, а вторая сторона слова не
     получила."""

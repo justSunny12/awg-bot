@@ -77,7 +77,7 @@ def test_ask_busy_repeats_ask(rig: Rig) -> None:
         assert rig.refresh() == "T16c"
         d = rig.data()
         assert (d.taking.stage, d.taking.busy, d.stage_at) == ("ask", 1, at(10 * n))
-        assert rig.said("Ask") == [{"since": NOW, "kind": "dead"}] * (1 + n)
+        assert rig.said("Ask") == [{"once": True, "since": NOW, "kind": "dead"}] * (1 + n)
 
 
 def test_ask_busy_limit_goes_points(rig: Rig) -> None:
