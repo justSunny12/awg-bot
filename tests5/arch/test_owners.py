@@ -6,11 +6,14 @@
   записи без таблицы нет;
 - перечни, выведенные из реестра (правила колонок слияния, таблицы истории), сходятся
   с реестром;
-- каждый ключ состояния находит запись `state` или стоит в снятых: формы с живых
-  хостов, ключи наборов `db420`, ключи резерва, каждый ключ, который разбор видит в
-  коде; место, где ключ приходит параметром, — в перечне `UNSEEN`;
-- запись, которой нет ни в коде, ни в съёмках, — провал: реестр не копит мёртвое;
-  снятый ключ никто не пишет.
+- каждый ключ состояния находит запись `state`: ключи резерва и каждый ключ, который
+  разбор видит в коде (собранный из литерального начала и номера — по шаблону `имя_N`);
+  место, где ключ приходит параметром, — в перечне `UNSEEN`;
+- запись, которой нет в коде, — провал: реестр не копит мёртвое; снятый ключ никто не
+  пишет.
+
+Реестр описывает ключи 5.0.0: ключи прежних выпусков — предмет программы переноса и её
+тестов, этот сторож съёмок прежних баз не читает.
 
 Цена ошибки: ключ без владельца при раскладке состояния по таблицам — ключ в таблице
 ядра мимо правил владельца (реплика, копия); ключ, лишний в реплике, — данные хоста
@@ -20,7 +23,6 @@ from __future__ import annotations
 
 import ast
 import importlib
-import json
 import sqlite3
 from pathlib import Path
 
@@ -30,8 +32,6 @@ from awgbot.agent.backups.merge import policy
 from awgbot.agent.kernel import dbnames, schema
 from awgbot.proto import owners
 from tests5.kit.arch import ROOT, closed_list_problems, data_lines, module_name, statekeys
-
-FIXTURES = ROOT / "tests5" / "fixtures"
 
 
 def _literal_keys(path: Path, name: str) -> tuple[str, ...]:
@@ -63,12 +63,11 @@ BACKUP_OUT: tuple[str, ...] = (
 # Места, где ключ приходит параметром и разбор его не видит: «файл::функция». Новое такое место
 # без строки здесь — провал; строка без места — тоже.
 UNSEEN_LIST = HERE / "owners_unseen.txt"
-UNSEEN_MAX = 47
-# Ключи без записи реестра и записи без ключа на нынешнем дереве — «вид: ключ» (live, db420, reserve,
-# code — ключ без записи; dead — запись без ключа; retired — снятый без съёмки). Закрыт по каждому виду
-# в обе стороны и несёт потолок.
+UNSEEN_MAX = 51
+# Ключи без записи реестра и записи без ключа на нынешнем дереве — «вид: ключ» (reserve, code — ключ
+# без записи; dead — запись без ключа в коде). Закрыт по каждому виду в обе стороны и несёт потолок.
 GAPS = HERE / "owners_gaps.txt"
-GAPS_MAX = 169
+GAPS_MAX = 21
 
 
 class _Many:
@@ -98,7 +97,7 @@ def _same(kind: str, found) -> None:
 def test_the_gaps_list_only_shrinks():
     lines = data_lines(GAPS)
     assert len(lines) == len(set(lines)) == GAPS_MAX, "перечень пробелов реестра — только вниз, потолок равен длине"
-    assert {ln.partition(": ")[0] for ln in lines} <= {"live", "db420", "reserve", "code", "dead", "retired"}
+    assert {ln.partition(": ")[0] for ln in lines} <= {"reserve", "code", "dead"}
 
 
 @pytest.fixture(scope="module")
@@ -119,14 +118,6 @@ def uses(scan):
 
 def _unseen() -> list[str]:
     return [ln for ln in UNSEEN_LIST.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.startswith("#")]
-
-
-def _manifest_keys() -> dict[str, list[str]]:
-    out: dict[str, list[str]] = {}
-    for path in sorted((FIXTURES / "db420").glob("*/manifest.json")):
-        for key in json.loads(path.read_text(encoding="utf-8"))["server_state"]["keys"]:
-            out.setdefault(key, []).append(path.parent.name)
-    return out
 
 
 # ── таблицы базы ────────────────────────────────────────────────────────────
@@ -193,18 +184,6 @@ def test_history_tables_are_those_of_the_history_class(reg):
 
 # ── ключи состояния: каждый находит запись ──────────────────────────────────
 
-def test_every_key_form_of_the_live_hosts_is_recorded(reg):
-    forms = statekeys.live_forms(FIXTURES / "live_state_keys.txt")
-    assert len(forms) >= 50
-    _same("live", [k for k in forms if find(reg, k) is None])
-
-
-def test_every_key_of_the_db420_sets_is_recorded(reg):
-    keys = _manifest_keys()
-    assert len(keys) >= 20
-    _same("db420", [k for k in keys if find(reg, k) is None])
-
-
 def test_every_reserve_key_is_recorded_in_the_reserve_table(reg):
     assert RESERVE_KEYS
     missing = [k for k in RESERVE_KEYS if find(reg, k) is None]
@@ -269,6 +248,86 @@ def test_the_scan_sees_keys_and_blind_spots(tmp_path):
     assert s.sql_keys() == {"zz_seam"}
 
 
+_PLANTED_WRAP = {
+    "rec.py": 'from typing import Final\nKEY: Final = "zz_rec"\nERRS: Final = {"env": "zz_env_err", "up": "zz_up_err"}\n',
+    "store.py": '''
+from awgbot.agent.kernel.state import State as Seam
+from awgbot.agent.zz import rec
+from awgbot.agent.zz.rec import ERRS
+
+ALIAS = rec.KEY
+
+
+def helper(ctx, name, slot):
+    return ctx.store.state.text(name, slot)
+
+
+class State:
+    def __init__(self, kernel):
+        self._seam = Seam(kernel, "st_zz", owner="zz")
+
+    def text(self, name, slot=None):
+        return self._seam.get(name)
+
+    def put(self, name, value, slot=None):
+        return self._seam.put(name, value)
+
+    def drop(self, name, slot=None):
+        self.put(name, "", slot)
+
+    def line(self, slot):
+        return self.text("zz_line", slot)
+
+
+class Store:
+    def a(self, ctx, n, kind):
+        self._state.get(rec.KEY)
+        self._state.get(ALIAS)
+        self._state.put("zz_err_" + str(n), "1")
+        ctx.store.state.text("zz_slot", n)
+        ctx.store.state.put("zz_common", "1")
+        ctx.store.state.put("zz_kw", "1", slot=n)
+        ctx.store.state.text(ERRS[kind], n)
+        st = ctx.store.state
+        st.drop("zz_hand", n)
+        helper(ctx, "zz_help", n)
+
+    def b(self, ctx, name):
+        ctx.store.state.text(name, 1)
+''',
+}
+
+
+def test_the_scan_sees_assembled_keys_wrapped_seams_and_module_constants(tmp_path):
+    """Сторож сторожа: ключ из литерального начала и номера — образцом «имя_1» (шаблон `имя_N`
+    реестра его находит); обёртка шва с именем и номером слота — у `….state`, у местной переменной
+    и у `self` внутри неё, проход насквозь — не место; атрибут импортированного модуля и его
+    константа под другим именем — значением этого модуля, а не одноимённой константой другого
+    (`KEY = "key"` рядом — не ключ); помощник, передающий параметр ключом, — на один шаг: его вызов
+    с литералом — обращение с ключом, место внутри помощника — невидимое."""
+    for sub, files in (("zz", _PLANTED_WRAP), ("yy", {"model.py": 'KEY = "key"\n'})):
+        pkg = tmp_path / "awgbot" / "agent" / sub
+        pkg.mkdir(parents=True)
+        for name, text in files.items():
+            (pkg / name).write_text(text, encoding="utf-8")
+    got = list(statekeys.Scan(tmp_path).uses())
+    assert {k for u in got for k in u.keys} == {
+        "zz_rec", "zz_err_1", "zz_slot_1", "zz_common", "zz_kw_1", "zz_env_err_1", "zz_up_err_1", "zz_hand_1",
+        "zz_line_1", "zz_help_1"}
+    assert sorted(u.where for u in got if not u.keys) == ["awgbot/agent/zz/store.py::b", "awgbot/agent/zz/store.py::helper"]
+    assert [u.where for u in got if u.keys == ("zz_help_1",)] == ["awgbot/agent/zz/store.py::a"]
+    assert {u.write for u in got if u.keys == ("zz_hand_1",)} == {True}
+    assert {u.write for u in got if u.keys == ("zz_slot_1",)} == {False}
+
+
+def test_a_slot_template_of_the_registry_finds_an_assembled_key(reg):
+    """Шаблон `имя_N` реестра — то, чем разбор сверяет собранный ключ: образец с номером его находит,
+    имя без номера — нет."""
+    rec = find(reg, "gw_bot_off_" + statekeys.SLOT_SAMPLE)
+    assert rec is not None and rec.form == "gw_bot_off_N"
+    assert find(reg, "gw_bot_off") is None
+
+
 # ── реестр не копит мёртвое ─────────────────────────────────────────────────
 
 def _in_code(reg, uses, scan) -> set[str]:
@@ -280,18 +339,11 @@ def _in_code(reg, uses, scan) -> set[str]:
     return forms
 
 
-def _in_fixtures(reg) -> set[str]:
-    keys = set(statekeys.live_forms(FIXTURES / "live_state_keys.txt")) | set(_manifest_keys())
-    return {rec.form for rec in (find(reg, k) for k in keys) if rec is not None}
+def test_no_record_without_a_key_in_code(reg, uses, scan):
+    _same("dead", set(reg.state_forms(retired=False)) - _in_code(reg, uses, scan))
 
 
-def test_no_record_without_a_key_in_code_or_fixtures(reg, uses, scan):
-    _same("dead", set(reg.state_forms(retired=False)) - _in_code(reg, uses, scan) - _in_fixtures(reg))
-
-
-def test_a_retired_key_is_known_from_old_bases_and_nobody_writes_it(reg, uses):
-    retired = set(reg.state_forms(retired=True))
-    _same("retired", retired - _in_fixtures(reg))
+def test_nobody_writes_a_retired_key(reg, uses):
     written = sorted({f"{k} ({u.where}:{u.line})" for u in uses if u.write for k in u.keys
                       if (rec := find(reg, k)) is not None and rec.retired})
     assert not written, f"снятый ключ пишется — у него есть владелец, место ему в записи state: {written}"

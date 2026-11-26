@@ -43,6 +43,10 @@ awgbot/agent/resolver/store.py::_flag
 awgbot/agent/resolver/store.py::_flag_put
 awgbot/agent/routing/store/__init__.py::get
 awgbot/agent/routing/store/__init__.py::put
+awgbot/agent/slots/snapshot/sess.py::ack_get
+awgbot/agent/slots/snapshot/sess.py::ack_put
+awgbot/agent/slots/store/state.py::forget_device
+awgbot/agent/slots/store/state.py::forget_slot
 awgbot/agent/traffic/store/__init__.py::state
 awgbot/agent/traffic/store/__init__.py::state_put
 awgbot/agent/updates/store.py::get

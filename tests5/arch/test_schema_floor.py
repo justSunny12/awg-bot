@@ -15,9 +15,12 @@
 узнают об этом люди, а не прогон.
 
 Пол видит только то, что делает создание схемы. Поэтому второй сторож — по литералам:
-`CREATE TABLE|INDEX|TRIGGER|VIEW`, `ALTER TABLE`, `DROP …` в строках кода `awgbot/`
-разрешены только в перечне `DDL_FILES` ниже, и каждому файлу — только его виды
-операторов. DDL в новом месте — схема, которую пол не увидит: провал.
+`CREATE TABLE|INDEX|TRIGGER|VIEW`, `ALTER TABLE`, `DROP …` в строках кода `awgbot/`.
+Таблицы описывает их владелец: DDL законен в описании таблиц модуля агента
+(`awgbot/agent/**/store/schema.py`) и в схеме ядра (`awgbot/agent/kernel/schema.py`) —
+это правило. Вне правила — только места перечня `DDL_FILES` (каждое с причиной), и
+каждому — только его виды операторов. DDL в новом месте — схема, которую пол не
+увидит: провал.
 """
 from __future__ import annotations
 
@@ -121,15 +124,26 @@ def test_the_floor_sees_tables_and_indexes(tmp_path):
 _DDL = re.compile(r"\b(CREATE\s+(?:TEMP(?:ORARY)?\s+)?(?:UNIQUE\s+)?(?:VIRTUAL\s+)?(?:TABLE|INDEX|TRIGGER|VIEW)"
                   r"|ALTER\s+TABLE|DROP\s+(?:TABLE|INDEX|TRIGGER|VIEW))\b", re.I)
 
-# Где DDL законен сегодня и какие операторы там стоят. Новое место — только вместе
-# с шагом схемы и строкой здесь.
-# Перечень — `schema_floor_ddl.txt`, строки «файл: ОПЕРАТОР»; причины по видам — в его шапке.
+# Где живёт DDL по правилу: описание таблиц модуля агента и схема ядра.
+SCHEMA_KERNEL = "awgbot/agent/kernel/schema.py"
+
+
+def schema_home(path: str) -> bool:
+    """Файл, где DDL законен по правилу: `<модуль агента>/store/schema.py` или схема ядра."""
+    return path == SCHEMA_KERNEL or (path.startswith("awgbot/agent/") and path.endswith("/store/schema.py"))
+
+
+# Места вне правила и какие операторы там стоят. Новое место — только вместе с шагом схемы и
+# строкой здесь. Перечень — `schema_floor_ddl.txt`, строки «файл: ОПЕРАТОР — причина».
 def _ddl_files(path: Path) -> dict[str, tuple[frozenset[str], str]]:
     out: dict[str, set[str]] = {}
+    why: dict[str, str] = {}
     for ln in data_lines(path):
-        f, _, stmt = ln.partition(": ")
+        f, _, rest = ln.partition(": ")
+        stmt, _, reason = rest.partition(" — ")
         out.setdefault(f, set()).add(stmt)
-    return {f: (frozenset(kinds), "перечень " + path.name) for f, kinds in out.items()}
+        why[f] = min(why.get(f, reason), reason, key=len)
+    return {f: (frozenset(kinds), why[f]) for f, kinds in out.items()}
 
 
 DDL_FILES: dict[str, tuple[frozenset[str], str]] = _ddl_files(HERE / "schema_floor_ddl.txt")
@@ -152,6 +166,8 @@ def ddl_outside(files: dict[str, str], allowed_files: dict[str, tuple[frozenset[
     """DDL не там или не того вида: {путь: исходник} → нарушения."""
     out = []
     for path, src in sorted(files.items()):
+        if schema_home(path):
+            continue
         allowed = allowed_files.get(path, (frozenset(), ""))[0]
         out.extend(f"{path}:{line}: {stmt}" for line, stmt in ddl_literals(src) if stmt not in allowed)
     return out
@@ -168,7 +184,7 @@ def test_ddl_literals_live_only_in_the_schema_modules():
     bad = ddl_outside(product)
     assert not bad, ("DDL вне модулей схемы — пол схемы его не видит. Правка схемы идёт только "
                      "шагом схемы и с обновлением пола в том же коммите "
-                     "(новое законное место — строкой в DDL_FILES с объяснением):\n" + "\n".join(bad))
+                     "(место вне описаний таблиц — строкой в DDL_FILES с причиной):\n" + "\n".join(bad))
 
 
 def test_every_allowed_ddl_file_still_holds_its_ddl():
@@ -179,7 +195,9 @@ def test_every_allowed_ddl_file_still_holds_its_ddl():
     spare = [f"{p}: {k}" for p, (kinds, _why) in sorted(DDL_FILES.items()) if p in product
              for k in sorted(kinds - {s for _l, s in ddl_literals(product[p])})]
     assert not spare, f"вид оператора в DDL_FILES, которого в файле нет — сними: {spare}"
-    assert all(len(why) >= 10 for _kinds, why in DDL_FILES.values())
+    assert all(len(why) >= 10 for _kinds, why in DDL_FILES.values()), "у строки перечня нет причины"
+    ruled = sorted(p for p in DDL_FILES if schema_home(p))
+    assert not ruled, f"DDL этих файлов законен по правилу — строка перечня лишняя: {ruled}"
 
 
 def test_the_ddl_scan_sees_every_statement_and_spares_docstrings():
@@ -199,6 +217,17 @@ def test_the_ddl_scan_sees_every_statement_and_spares_docstrings():
     assert ddl_outside({trig: src}, allowed) == [
         f"{trig}:4: CREATE TABLE", f"{trig}:5: ALTER TABLE",
         f"{trig}:6: DROP VIEW"], "в разрешённом файле — только его виды операторов"
+
+
+def test_ddl_lives_in_the_owner_schema_by_rule_and_is_caught_elsewhere():
+    """Сторож сторожа: DDL в описании таблиц модуля (`store/schema.py`) и в схеме ядра — по правилу,
+    без строки перечня; в хранилище модуля, в его операциях и в `schema.py` вне `store/` — провал."""
+    src = "def f(cur):\n    cur.execute('CREATE TABLE IF NOT EXISTS t (a INTEGER)')\n"
+    for home in ("awgbot/agent/zz/store/schema.py", "awgbot/agent/zz/yy/store/schema.py", SCHEMA_KERNEL):
+        assert ddl_outside({home: src}, {}) == [], home
+    for stray in ("awgbot/agent/zz/store/__init__.py", "awgbot/agent/zz/ops.py", "awgbot/agent/zz/schema.py",
+                  "awgbot/core/store/schema.py"):
+        assert ddl_outside({stray: src}, {}) == [f"{stray}:2: CREATE TABLE"], stray
 
 
 if __name__ == "__main__":
