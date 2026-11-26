@@ -2,7 +2,8 @@
 нет среди соседей сборки `Quorum`: их исполняют другие части того же подпакета (свои голосующие, держатель машины
 кандидата, запись ключей линии второй стороны) и общая сборка резерва (пакет второй стороны, отметка «открывал бот»).
 Стороне в памяти (`cand_side`) — входы своего голосующего о линии второй стороны (`OwnEpochs`); исполнению открытия
-(`cand_exec`) — ключи её линии с секретами (`PeerSecrets`). Сторона кандидата получает швы именованными аргументами
+(`cand_exec`) — ключи её линии с секретами (`PeerSecrets`); стороне хозяина гостя (`cand_host`) — слово гостевому
+экземпляру (`GuestWord`). Сторона кандидата получает швы именованными аргументами
 своей сборки — как сторона лидера швы `lead_needs`.
 
 Все чтения зовутся из транзакции перехода `quorum_cand` (снимок фактов) и из чтений стороны, в том числе из чужих
@@ -12,12 +13,13 @@
 """
 from __future__ import annotations
 
-from typing import Protocol
+from typing import Protocol, Sequence
 
 from awgbot.agent.reserve.package.model import PkgIn
 from awgbot.agent.reserve.quorum.cand_model import PeerKeys, PeerQ
 from awgbot.agent.reserve.quorum.sock_model import OwnSeen
 from awgbot.agent.wire.quorum.nodes import Node, Side
+from awgbot.agent.wire.quorum.timing import TimingDigits
 from awgbot.proto.types import IfName
 
 
@@ -82,6 +84,16 @@ class PeerSecrets(Protocol):
         `None`."""
 
 
+class GuestWord(Protocol):
+    """Слово `quorum` гостевому экземпляру на этом сервере по локальному каналу (исполняет прокси
+    `guest.ctl.api.GuestSide` — одна её операция). Слово одностороннее: ответа нет; нет связи (канал закрыт либо
+    запись не прошла за срок) — `ConnectionError`, слово гостем не исполнено. Пишет в канал: под замком своей памяти
+    и из потока канала не звать."""
+
+    def quorum(self, l: str, members: Sequence[str], timing: TimingDigits, port: int,  # noqa: E741
+               active: bool) -> None: ...
+
+
 class AdminOpened(Protocol):
     """Кто-то из привязок роли администратора второго сервера писал нынешнему адаптеру бота этого сервера
     (`identity`: `Binding.seen_by` против `channels.telegram.adapter().number`) — ему можно сказать. Тот же факт,
@@ -104,4 +116,4 @@ class PeerKeysRead(Protocol):
         ложь."""
 
 
-__all__ = ["AdminOpened", "CandMem", "OwnEpochs", "OwnSeenRead", "PeerKeysRead", "PeerSecrets", "PkgRead"]
+__all__ = ["AdminOpened", "CandMem", "GuestWord", "OwnEpochs", "OwnSeenRead", "PeerKeysRead", "PeerSecrets", "PkgRead"]

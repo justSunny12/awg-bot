@@ -35,6 +35,11 @@
   `traffic.live()` (порог «на связи» модуля трафика);
 - пауза кворума — только перед перезапуском службы (`updates.Restarts`, `migration.Restarts`): слово `qpause{until,
   dur}` второму серверу и своим шлюзам; снятие — `qpause{dur: 0}`;
+- гостевому экземпляру на этом сервере (приём пользователей второй стороны идёт) состав её линии говорит сторона
+  хозяина: линия, действующий состав, цифры её лидера и порт её ответчика — из её `st.quo` (строка `session`: после
+  перезапуска при лежащей основе слово собирается с диска), признак «включён» — её `st.quo.active`, а при сессии,
+  закрытой словом `need_release`, — ложь. Слово идёт при смене и заново после `hello` гостя; её `st.quo` нет, состав в
+  нём пуст либо линия не её — слова нет вовсе: слова «состава нет» хозяин не говорит никогда, гость держит прежний;
 - сетевые такты — со сдвигом (`PROBE_JITTER`), досылки — `Timing.resend_s`; ключ кворума и точки — секрет: не в
   событиях, отказах, строках автоматов и очереди действий (точка шлюза основы — в памяти до запуска процесса).
 
@@ -46,18 +51,21 @@
 Зовут: `reserve/serves.py` (`slots.Sections.of` — раздел `quorum` вместе с разделом `reserve`; `slots.Rider`
 семейства `quorum` — `gw_opened`, `gw_word`, `snapshot_in`, `gw_closed`; `updates.Restarts`, `migration.Restarts` —
 `pause`, `pause_cancel`), сессия (слова кворума канала пары — `word_in`; гостевой канал — `guest_word_in`), `guest/host`
-(слово гостя `qcount` — `guest_qcount`), `take.code_in` (событие `button:code_in` автомату `quorum_cand`), такты
+(слово гостя `qcount` — `guest_qcount`; его `hello` новой сессии локального канала — `guest_hello`), `take.code_in`
+(событие `button:code_in` автомату `quorum_cand`), такты
 `reserve.quorum`, `reserve.quorum_probe`, долгая задача `reserve.quorum_sockets`, исполнитель `Call(QKeysAct)` движка,
 чтения экранов (`reads`), сессия (`st_part` — часть `st.quo`), удаление пары (`pair`: `leftovers` — `unpaired(cur)` в
 транзакции перехода, раньше `Engine.clear_pair`).
 
-Сборка (`build.py` подпакета): `Quorum(engine, kernel, state, keys, take, session, guestlink, store, journal, host,
-slots, peers, traffic, updates, settings, net, clock, mono, spread, record, name)` — `engine: fsm.engine.Engine`
+Сборка (`build.py` подпакета): `Quorum(engine, kernel, state, keys, take, session, guestlink, guest, store, journal,
+host, slots, peers, traffic, updates, settings, net, clock, mono, spread, record, name)` — `engine: fsm.engine.Engine`
 (автоматы `quorum_lead`, `quorum_cand`; исполнитель `Call(QKeysAct)`), `kernel` (транзакции вокруг перехода), `state:
 kernel.state.State` (ключи `rsv_qkeys` и `rsv_qkeys_in` — секрет;
 ключи `rsv_quorum`, `rsv_probes` — состав и зонды), `keys:
 pair.keys.api.Keys` (`shares`, `code_box`, `info`), `take: take.api.Take` (`block`, `open_input`), `session:
 session.api.Session` (`say`, `alive`, `peer_st`), `guestlink: session.api.GuestLink` (`say`, `alive`, `peers`),
+`guest: guest.ctl.api.GuestSide` (`quorum` — состав линии основы гостевому экземпляру на этом сервере; нет связи —
+`ConnectionError`; шов `cand_needs.GuestWord`),
 `store: pair.store.api.PairStore` (`paired`, роль — своя линия), `journal: journal.store.api.JournalStore` (`meta` —
 эпоха и роль чтением), `host: QuorumHost`, `slots` (`list`, `channel`, `say`, `channel_touch`), `peers` (`addr_put`,
 `addr_drop` — второй адрес под ответчик; `ifaces`, `params`, `addrs`, `show`, `probe_put`, `drop` — пиры-зонды и
@@ -210,14 +218,22 @@ class Quorum(Protocol):
         кандидата, `qshare` — точка в память и событие `gw:qshare`; прочее — строкой журнала."""
 
     def guest_qcount(self, y: int, v: int, t: int) -> None:
-        """Слово гостя `qcount`: счёт голосов о боте у гостя (ресурс `Hosted.votes`) — память."""
+        """Слово гостя `qcount`: счёт голосов о боте у гостя (ресурс `Hosted.votes`) — «да» `y` из `v` голосующих,
+        порог `t` действующего состава. Только память процесса: её снимают конец приёма (ближайшим тактом), `hello`
+        гостя (`guest_hello`) и удаление пары. Замка входов не берёт, в канал не пишет: зовётся потоком канала."""
+
+    def guest_hello(self) -> None:
+        """Гость сказал `hello` новой сессии локального канала (его процесс мог начаться заново, а состав у него —
+        память процесса): счёт гостя забыт, состав её линии ближайший такт говорит снова, хотя бы он и не сменился.
+        Замка входов не берёт и в канал не пишет: зовётся потоком канала."""
 
     # ── такты, задача, исполнитель ───────────────────────────────────────────
     def tick(self) -> None:
         """Такт `reserve.quorum` (`TICK_S`): состав, ключи кворума, причины выключения (`off_reasons`, `release` при
         `line_peer`), машины лидера и кандидата — события `tick:quorum`, `tick:quorum_leader`,
-        `tick:quorum_candidate` (шаги машин посчитаны до перехода); окно кода; повтор `qmem`; без пары — второй адрес
-        ответчика и зонды прочь."""
+        `tick:quorum_candidate` (шаги машин посчитаны до перехода); окно кода; повтор `qmem`; при приёме
+        пользователей второй стороны — слово `quorum` гостевому экземпляру (правило шапки; нет связи — повтор
+        следующим тактом); без пары — второй адрес ответчика и зонды прочь."""
 
     def probe_tick(self) -> None:
         """Такт `reserve.quorum_probe` (`probe_s` ± 40 %): свои интерфейсы зондов (`quo_up` — не чаще
@@ -280,7 +296,8 @@ class Quorum(Protocol):
         не известно — `None`."""
 
     def guest_count(self) -> tuple[int, int, int] | None:
-        """Счёт голосов гостя (`y`, `v`, `t`) по его последнему `qcount`; не говорил — `None`."""
+        """Счёт голосов гостя (`y`, `v`, `t` — порог) по его последнему `qcount` нынешней сессии локального канала;
+        не говорил, приёма нет либо пары нет — `None`."""
 
 
 class GuestQuorum(Protocol):
