@@ -9,7 +9,7 @@ import pytest
 
 from awgbot.agent.reserve.fsm.views import Taking
 
-from ._make import GW_SLOT, LINE, VERSION, Rig, build_guest, make, wait
+from ._make import GW_SLOT, LINE, VERSION, Rig, build_guest, make
 from .test_guest_link import _connect, _enter, _states
 
 TAKING = Taking(e=3, nodes=("a1",), stage="confirm", paused=False, busy=0)
@@ -62,12 +62,24 @@ def test_an_open_reception_amid_a_decision_is_serving(rig):
 
 
 def _enter_quiet(rig):
-    """Шлюз основы на связи, а первого `state` ему не ушло (слово не узнано)."""
+    """Шлюз основы на связи, а первого `state` ему не ушло (слово не узнано). Подсказка адреса известна заранее: её
+    слово идёт новой сессии сразу за попыткой `state` — его приход и есть знак, что попытка позади."""
     peer, gw = _connect(rig)
     peer.send(gw.hello(GW_SLOT, VERSION, LINE))
-    assert wait(lambda: rig.guest.alive(GW_SLOT)), "шлюз основы не на связи после hello своей линии"
-    assert _states(rig, peer, gw) == [], "слово не узнано — не говорится"
+    kinds = []
+    while not kinds or kinds[-1] != "addr":
+        kinds.append(gw.take(peer.line()).kind)
+    assert "state" not in kinds, "слово не узнано — не говорится"
+    assert rig.guest.alive(GW_SLOT), "шлюз основы на связи после hello своей линии"
     return peer, gw
+
+
+def _next_state(peer, gw):
+    """Первое `state`, пришедшее сессии; не пришло за срок ожидания строки — отказ."""
+    while True:
+        got = gw.take(peer.line())
+        if got.kind == "state":
+            return got.word.state
 
 
 @pytest.mark.parametrize("unread", ["in", "cand"])
@@ -76,6 +88,7 @@ def test_a_session_opened_unknowing_hears_the_word_on_the_next_tick_without_a_ch
     такт молчит до смены состояния, и шлюз основы стоит без `state`."""
     rig.run_guest()
     rig.live_tick(5)                                     # слово сказано (сессий ещё нет): та же смена позже не повторится
+    rig.endpoint_tick(15)                                # подсказка адреса известна: её слово — знак конца входа
     known_in, known_cand = rig.in_view, rig.cand_view
     if unread == "in":
         rig.in_view = None
@@ -84,7 +97,8 @@ def test_a_session_opened_unknowing_hears_the_word_on_the_next_tick_without_a_ch
     peer, gw = _enter_quiet(rig)
     rig.in_view, rig.cand_view = known_in, known_cand
     rig.live_tick(5)
-    assert [g.word.state for g in _states(rig, peer, gw)] == ["idle"]
+    assert _next_state(peer, gw) == "idle"
+    assert _states(rig, peer, gw) == [], "слово сказано один раз"
 
 
 def test_an_open_reception_is_serving_with_an_unreadable_candidate_projection(rig):
