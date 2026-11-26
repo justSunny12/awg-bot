@@ -17,7 +17,7 @@ from typing import Annotated, Final, Mapping
 
 from awgbot.agent.access.model import DeviceId
 from awgbot.agent.channels.telegram.model import BotIdentity
-from awgbot.agent.slots import _bare, _numbers, _remove, _slot
+from awgbot.agent.slots import _numbers, _remove, _slot
 from awgbot.agent.slots._ctx import Ctx
 from awgbot.agent.slots.model import (FEED_NETS_MAX, Bot, BotChoice, BotPut, BotToken, CanAdd, Candidate, Cfg,
                                       Channel, ChannelPorts, Code, Drift, FeedsHeld, FeedText, Issued, Join,
@@ -87,9 +87,6 @@ class Slots:
     def _document(self, slot: SlotId) -> None:
         self._ctx.parts.cfg.settle(slot)
         self._ctx.parts.cfg.deliver(slot)
-
-    def update_start(self, slot: SlotId) -> None:
-        _bare.update_start(self._ctx, slot)
 
     def snapshot(self, slot: SlotId) -> Snapshot | None:
         _slot.row_of(self._ctx, slot)

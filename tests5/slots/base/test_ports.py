@@ -34,9 +34,6 @@ def _methods(proto: type) -> dict[str, list[str]]:
     (slots_api.Sections, {"of": ["slot"]}),
     (slots_api.Rider, {"opened": ["slot", "version"], "word": ["slot", "msg"], "snapshot": ["slot", "snap"],
                        "closed": ["slot"]}),
-    (slots_api.ForeignSession, {"send": ["kind", "body"], "recv": ["timeout_s"], "close": []}),
-    (slots_api.ForeignHello, {"take": ["slot", "hello", "session"]}),
-    (slots_api.ForeignUpdate, {"can": ["slot"], "start": ["slot"]}),
 ])
 def test_port_composition(proto, want):
     """Возможностей шлюза в портах нет (`Sections.of(slot)`, `Rider.opened(slot, version)`); у `Filter` нет
@@ -44,13 +41,9 @@ def test_port_composition(proto, want):
     assert _methods(proto) == want, f"порт {proto.__name__} не по договору"
 
 
-def test_the_rider_families_are_upd_quorum_restore_and_the_transitional_u42():
+def test_the_rider_families_are_upd_quorum_restore():
     hints = typing.get_type_hints(slots_api.Rider)
-    assert set(typing.get_args(hints["family"])) == {"upd", "quorum", "restore", "u42"}
-
-
-def test_a_foreign_session_says_when_it_opened():
-    assert "opened_at" in typing.get_type_hints(slots_api.ForeignSession)
+    assert set(typing.get_args(hints["family"])) == {"upd", "quorum", "restore"}
 
 
 def test_the_traffic_port_answers_a_slot_or_none():

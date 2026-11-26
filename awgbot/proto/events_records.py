@@ -67,7 +67,7 @@ class Resolved:
     kind: str
     variant: str
     area: str
-    owner: str                                        # «agent.<модуль>» или «upgrade42»
+    owner: str                                        # «agent.<модуль>»
     side: str                                         # server | gateway; у прочих областей пусто
     audience: tuple[str, ...]
     urgency: str
@@ -156,7 +156,7 @@ class Catalog:
 
 
 def module_of(owner: str) -> str:
-    """Имя модуля владельца на проводе: «agent.updates» → «updates»; часть «upgrade42» — она же."""
+    """Имя модуля владельца на проводе: «agent.updates» → «updates»."""
     return owner.split(".", 1)[1] if owner.startswith("agent.") else owner
 
 

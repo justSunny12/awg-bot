@@ -4,9 +4,7 @@
 Части — закрытые части одного модуля: соседнюю часть зовут через `parts` по её протоколу (`_ports.py`), основу —
 её функциями (`_slot`, `_numbers`, `_bare`, `_tails`, `_awaited`, `_keylink`); модулей другой части не импортируют.
 Места портов берутся при вызове, а не при сборке: порты
-верхних ставит сборка роли после того, как собраны верхние. Порты поставщика чужой формы (`foreign_hello`,
-`foreign_update`) — «один или ни одного»: не поставлены — поставщика нет (`Bind.bound`), это законно; прочие
-места в сборке сервера поставлены всегда.
+верхних ставит сборка роли после того, как собраны верхние; в сборке сервера все места поставлены.
 """
 from __future__ import annotations
 
@@ -31,7 +29,7 @@ from awgbot.agent.resolver import api as resolver_api
 from awgbot.agent.slots._host import Host
 from awgbot.agent.slots._names import Names
 from awgbot.agent.slots._ports import BotPart, CfgPart, ChannelPart, GwPart, JoinPart, LanPart, LinkPart, RekeyPart
-from awgbot.agent.slots.api import (ForeignHello, ForeignUpdate, Policy, Releases, Rider, Sections, Traffic)
+from awgbot.agent.slots.api import Policy, Releases, Rider, Sections, Traffic
 from awgbot.agent.slots.api import Filter as FilterPort
 from awgbot.agent.slots.live import Live
 from awgbot.agent.slots.store import Store
@@ -76,8 +74,6 @@ class Ctx:
     releases: Bind[Releases]
     sections: Bind[Sections]
     riders: Bind[tuple[Rider, ...]]
-    foreign_hello: Bind[ForeignHello]
-    foreign_update: Bind[ForeignUpdate]
     monotonic: Callable[[], float]
     timer: Timer        # просьбы планировщику о своих тактах (`Base.timer`): отложенный шаг — тактом, не потоком
     feeds_path: Path | None

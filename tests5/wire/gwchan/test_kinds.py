@@ -1,5 +1,5 @@
 """Словарь слов канала шлюза (`agent/wire/gwchan/kinds.py`): каждое слово собирается и разбирается, первое слово
-стороны читается до разбора тела, чужая форма — `None`, закрытая строка `u42`.
+стороны читается до разбора тела, чужая форма — `None`.
 
 Цена ошибки: слово, которое одна сторона собирает, а другая не разбирает, — доставка стоит молча; обязательное
 поле без проверки формы — мусор в применении; лишнее поле, ставшее отказом, — более ранний выпуск той же линии
@@ -59,8 +59,8 @@ def test_kinds_by_side_split_the_dictionary():
     gw, srv = set(kinds.kinds("gateway")), set(kinds.kinds("server"))
     assert gw | srv == set(kinds.WORDS) and not gw & srv
     assert gw == {k for k, w in kinds.WORDS.items() if w.side == "gateway"}
-    assert {"hello", "snap", "delta", "cfg_ack", "qview", "u42_state", "rst_part", "claim"} <= gw
-    assert {"role", "need_release", "cfg", "join_eph", "join_refused", "qask", "u42_wait", "u42_back"} <= srv
+    assert {"hello", "snap", "delta", "cfg_ack", "qview", "rst_part", "claim"} <= gw
+    assert {"role", "need_release", "cfg", "join_eph", "join_refused", "qask"} <= srv
 
 
 @pytest.mark.parametrize("kind", ALL)
@@ -88,10 +88,9 @@ def test_value_lists():
 
 
 def test_no_capability_flags_in_the_first_words():
-    """Возможностей-флагов нет: ни `caps` в `hello`, ни поля `u42` в приветствии."""
+    """Возможностей-флагов нет: `caps` в `hello` нет."""
     for k in ("hello", "role", "join_eph"):
-        assert "caps" not in kinds.WORDS[k].fields and "u42" not in kinds.WORDS[k].fields
-    assert "u42" not in typing.get_args(kinds.HelloPart)
+        assert "caps" not in kinds.WORDS[k].fields
     assert set(typing.get_args(kinds.HelloPart)) <= set(kinds.WORDS["hello"].fields)
 
 
@@ -259,7 +258,7 @@ def test_first_without_the_constant_part_is_foreign(change):
 
 
 @pytest.mark.parametrize("sender,kind", [("gateway", "snap"), ("gateway", "role"), ("server", "hello"),
-                                         ("server", "cfg"), ("gateway", "zz"), ("server", "u42_wait")])
+                                         ("server", "cfg"), ("gateway", "zz")])
 def test_first_of_a_kind_that_is_not_a_first_word_of_that_side_is_foreign(sender, kind):
     body = {"agent": "5.0.0", "server": "5.0.0", "need": "5.0.0", "line": "5.0.0", "nonce": V.NONCE_B64}
     assert kinds.first(sender, _raw(kind, body)) is None
@@ -289,27 +288,3 @@ def test_first_of_a_server_word_without_line_is_foreign():
     assert kinds.first("server", _raw("role", body)) is None
 
 
-# ── закрытая строка u42 ──────────────────────────────────────────────────────
-
-def test_u42_is_a_closed_row_of_five_words():
-    names = {k for k, w in kinds.WORDS.items() if w.family == "u42"}
-    assert names == {"u42_state", "u42_wait", "u42_ok", "u42_check", "u42_back"}
-    assert {k for k in kinds.WORDS if k.startswith("u42")} == names
-    assert kinds.WORDS["u42_state"].side == "gateway"
-    assert all(kinds.WORDS[k].side == "server" for k in names - {"u42_state"})
-    assert all(dict(kinds.WORDS[k].fields) == {"*": kinds.F("u42")} for k in names)
-
-
-def test_u42_body_passes_as_is_up_to_the_limit():
-    body = {"stage": "x", "n": 3, "l": [1, {"a": None}]}
-    msg = kinds.parse("gateway", _raw("u42_state", kinds.build("u42_state", body)))
-    assert {k: msg.body[k] for k in body} == body, "поля семейства u42 проверяет исполнитель, канал их возит как есть"
-
-
-def test_u42_body_over_the_limit_is_not_of_the_form():
-    big = {"x": "a" * forms.U42_MAX}
-    with pytest.raises(kinds.WordError):
-        kinds.build("u42_wait", big)
-    with pytest.raises(kinds.WordError) as e:
-        kinds.parse("server", _raw("u42_wait", big))
-    assert e.value.why == "form"

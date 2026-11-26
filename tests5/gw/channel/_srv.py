@@ -168,7 +168,7 @@ class Srv:
 
     def raw_first(self, body: Mapping[str, Any], kind: str = "role") -> tuple[bytes, dict[str, Any]]:
         """Первое слово сервера чужой формы (без постоянной части 5.x), подписанное как есть; ответ — строка и то,
-        что из неё отдаёт `envelope.unpack` шлюзу (слово «как есть» для `ForeignServer.seen`)."""
+        что из неё отдаёт `envelope.unpack` шлюзу."""
         line = self.raw_word(kind, body)
         return line, dict(envelope.unpack(self.key, line, nonce=self.gw_nonce))
 

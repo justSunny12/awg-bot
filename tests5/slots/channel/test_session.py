@@ -382,3 +382,21 @@ def test_every_rider_hears_the_close(w):
     conn.close()
     for family in ("upd", "quorum", "restore"):
         assert until(lambda: [a["slot"] for a in w.trail.of(f"rider.{family}.closed")] == [1]), family
+
+
+def test_a_hello_without_the_form_ends_the_session_like_any_hello_out_of_form(w, caplog):
+    """Приветствие без постоянной части формы 5.x — приветствие не по форме: тот же отказ `damaged` и та же строка
+    журнала, слот пригоден, событий нет; отдельной ветки «чужой формы» нет."""
+    gw = w.usable_slot(1)
+    w.listen()
+    body = gw.hello_body()
+    body.pop("line")
+    body.pop("agent", None)
+    conn = w.connect(1)
+    conn.hello(gw.hello_raw(body))
+    assert conn.rest() == b""
+    assert until(lambda: fault(w, 1) == "damaged"), fault(w, 1)
+    assert w.slots.get(1).usable is True and w.slots.channel(1).other is None
+    assert w.events("slots").kinds() == []
+    got = [r.getMessage() for r in caplog.records if r.name == "awgbot.agent.slots" and "не по форме" in r.getMessage()]
+    assert got and got[0].startswith("slots: канал — слот 1: приветствие не по форме"), got

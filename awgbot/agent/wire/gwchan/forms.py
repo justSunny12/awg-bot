@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import base64
 import ipaddress
-import json
 import re
 from functools import lru_cache
 from typing import Callable, Final, cast
@@ -25,7 +24,6 @@ LABEL_MAX: Final = 64
 HOST_MAX: Final = 63
 LIST_MAX: Final = 64
 CONF_MAX: Final = 16 * 1024                      # текст конфига в поле
-U42_MAX: Final = 4096                            # тело слова семейства `u42` в записи JSON (закрытая строка)
 # где может лежать пространство адресов в туннеле (частная /12; 192.168/16 его не вместит): по ним шлюз
 # принимает адреса своей сети из `role.lan_virtual`, сервер проверяет настройку пространства
 SPACE_RANGES: Final = ("10.0.0.0/8", "172.16.0.0/12")
@@ -58,9 +56,7 @@ class FormError(ValueError):
 # (`reasons.py`), keep_items (объект; ключи не по форме внутри отброшены — `keep.clean`), keep_traffic,
 # own_events, own_items (список пар; негодные пары отброшены — `ownlists.clean`), own_upto, own_rejects,
 # svc_items, part, quorum. Составная форма над списком или объектом: значение другого типа — не по форме, а
-# негодные записи внутри — отброшены. Переходная (закрытая строка `u42` словаря, снимается вместе с ней): u42 —
-# объект JSON не длиннее `U42_MAX` знаков в записи, поля как есть (форму полей проверяет исполнитель семейства —
-# переходный пакет).
+# негодные записи внутри — отброшены.
 FORM_NAMES: Final = (
     "int", "bool", "ver", "moment", "nonce", "b64key", "hex16", "hex16_or_empty", "hex64", "hex64_or_empty", "str16",
     "str32", "label", "host63", "join_id", "slot", "tag", "tag_or_empty", "digest_or_empty", "upd_id", "rekey_id",
@@ -69,7 +65,7 @@ FORM_NAMES: Final = (
     "snapshot", "snapshot_delta", "sec_server", "sec_env", "sec_link", "sec_mail", "sec_admin", "sec_bot",
     "sec_uplink", "sec_reserve", "sec_quorum", "section_reasons", "reason_lists", "reason_own", "reason_svc",
     "reason_rekey", "reason_upd", "reason_rst", "keep_items", "keep_traffic", "own_events", "own_items", "own_upto",
-    "own_rejects", "svc_items", "part", "quorum", "u42")
+    "own_rejects", "svc_items", "part", "quorum")
 # Таблица «имя формы → функция приведения» — тело этого файла и файлов составных форм, в договор не входит;
 # договор — имена `FORM_NAMES` и `take`. Сторож: `take` принимает ровно имена `FORM_NAMES` (прочее — `KeyError`),
 # и они же — ровно формы, названные в `kinds.WORDS`.
@@ -270,14 +266,6 @@ def _table() -> dict[str, Take]:
         except (KeyError, words.QuorumWireError):
             raise FormError("quorum") from None
 
-    def u42(v: Json) -> Json:
-        if not isinstance(v, dict):
-            raise FormError("u42")
-        body = {k: x for k, x in v.items() if k not in _ENVELOPE}
-        if len(json.dumps(body, ensure_ascii=False, separators=(",", ":"))) > U42_MAX:
-            raise FormError("u42")
-        return body
-
     def link_hex(v: Json) -> str:
         return "".join(c for c in (v if isinstance(v, str) else "") if c in "0123456789abcdef")[:16]
 
@@ -328,7 +316,6 @@ def _table() -> dict[str, Take]:
         "reason_rekey": reason("rekey"), "reason_upd": reason("upd"), "reason_rst": reason("rst"),
         "keep_items": keep_items, "keep_traffic": keep_traffic, "own_events": own_events, "own_items": own_items,
         "own_upto": own_upto, "own_rejects": own_rejects, "svc_items": svc_items, "part": part, "quorum": quorum,
-        "u42": u42,
     }
     if set(t) != set(FORM_NAMES):                      # таблица и перечень имён — одно и то же (ошибка словаря)
         raise RuntimeError(sorted(set(t) ^ set(FORM_NAMES)))

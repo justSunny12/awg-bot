@@ -20,8 +20,7 @@ from __future__ import annotations
 
 from typing import Final, Mapping
 
-# области — первый сегмент имени после `evt_`; `upgrade42` — события переходного пакета 5.0.0
-# (владелец записей — часть `upgrade42`; следующий выпуск снимает область вместе с пакетом)
+# области — первый сегмент имени после `evt_`
 AREAS: Final[tuple[str, ...]] = (
     "subscription",
     "traffic",
@@ -43,7 +42,6 @@ AREAS: Final[tuple[str, ...]] = (
     "channel",
     "health",
     "service",
-    "upgrade42",
 )
 
 # ── subscription ──────────────────────────────────────────────────────────────
@@ -301,17 +299,6 @@ evt_service_action_log_trimmed: Final = "evt_service_action_log_trimmed"
 evt_service_admin_access_changed: Final = "evt_service_admin_access_changed"
 evt_service_settings_refused: Final = "evt_service_settings_refused"
 
-# ── upgrade42 ─────────────────────────────────────────────────────────────────
-evt_upgrade42_back: Final = "evt_upgrade42_back"
-evt_upgrade42_broken: Final = "evt_upgrade42_broken"
-evt_upgrade42_done: Final = "evt_upgrade42_done"
-evt_upgrade42_erased: Final = "evt_upgrade42_erased"
-evt_upgrade42_failed: Final = "evt_upgrade42_failed"
-evt_upgrade42_gateway: Final = "evt_upgrade42_gateway"
-evt_upgrade42_invite: Final = "evt_upgrade42_invite"
-evt_upgrade42_progress: Final = "evt_upgrade42_progress"
-evt_upgrade42_returning: Final = "evt_upgrade42_returning"
-
 # ── сигналы: gateway ──────────────────────────────────────────────────────────
 sig_gateway_tg_path: Final = "sig_gateway_tg_path"
 
@@ -546,15 +533,6 @@ CATALOG: Final[Mapping[str, tuple[str, ...]]] = {
     evt_service_action_log_trimmed: (),
     evt_service_admin_access_changed: ("added", "replaced"),
     evt_service_settings_refused: ("start", "edit"),
-    evt_upgrade42_back: ("server_snap", "gw_snap", "gw_none", "server_failed"),
-    evt_upgrade42_broken: (),
-    evt_upgrade42_done: (),
-    evt_upgrade42_erased: (),
-    evt_upgrade42_failed: (),
-    evt_upgrade42_gateway: ("updated", "failed", "self_returned"),
-    evt_upgrade42_invite: ("told", "silent", "acceptor"),
-    evt_upgrade42_progress: ("running", "returning", "done"),
-    evt_upgrade42_returning: (),
 }
 
 

@@ -136,7 +136,6 @@ def test_a_signal_is_checked_like_an_event():
 def test_owners_are_named_as_in_the_catalog():
     assert owner_of("notify.eventq") == "agent.notify.eventq"
     assert owner_of("kernel") == "agent.kernel"
-    assert owner_of("upgrade42") == "upgrade42"
 
 
 def test_the_shipped_catalog_is_read_and_its_kernel_records_are_the_kernels():

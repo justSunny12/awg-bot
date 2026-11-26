@@ -96,6 +96,6 @@ def test_after_a_restart_the_first_request_may_come_at_once(ch):
     assert ch.api.retry_due("own") is True
     assert ch.api.retry_due("own") is False
     again = channel_build.build(ch.st.base, host=ch.scene.host, updates=ch.scene.updates, parts=bound(()),
-                                foreign=Bind("gw.channel.foreign"), transport=ch.net, monotonic=ch.clock.monotonic,
+                                transport=ch.net, monotonic=ch.clock.monotonic,
                                 wait=ch.waiter, jitter=ch.jitter)
     assert again.api.retry_due("own") is True, "после перезапуска поломка забыта или просьба отложена"

@@ -88,12 +88,6 @@ RECORDS: Final[Mapping[str, Mapping[str, str]]] = {
     # name; col — колонка конфликта; value — значение, как его записала база; owner — имя профиля (пусто — не известно)
     "lost_row": {"kind": "reason_code", "table": "reason_code", "id": "int", "name": "str", "col": "reason_code?",
                  "value": "str?", "owner": "str?"},
-    # переходный пакет 5.0.0 (виды снимаются вместе с пакетом): строка участника живого сообщения хода — шлюз,
-    # состояние вперёд (`upgrade42.model.Fwd`), состояние возврата (`Back`, пусто — возврата нет), признак «через него
-    # шёл VPN-транзит»
-    "u42_member": {"slot": "slot", "fwd": "reason_code", "back": "reason_code?", "transit": "bool?"},
-    # голый шлюз хода: не участник с самого начала (`upgrade42.model.BareWhy`)
-    "u42_bare": {"slot": "slot", "why": "reason_code"},
 }
 
 TYPES: Final = SCALARS + REFS + tuple(RECORDS)
@@ -130,8 +124,6 @@ SAMPLES: Final[Mapping[str, object]] = {
                  "kept": "Планшет", "profile": {"id": 12, "name": "Проба"}, "device": {"id": 40, "name": "Ноутбук"}},
     "lost_row": {"kind": "conflict", "table": "devices", "id": 40, "name": "Ноутбук", "col": "address",
                  "value": "198.51.100.7", "owner": "Проба"},
-    "u42_member": {"slot": {"id": 1, "name": "Север"}, "fwd": "waiting", "transit": True},
-    "u42_bare": {"slot": {"id": 3, "name": "Запад"}, "why": "offline"},
 }
 
 # виды, которым нельзя стоять в шаблоне ключа (`thread`, `dedup`, `live`)

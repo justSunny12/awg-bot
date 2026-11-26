@@ -192,7 +192,7 @@ class Fleet:
 
     def _channel(self, g: Gw) -> Channel:
         other = None if g.usable else OtherLine(version=g.version, line=OTHER_LINE, need=LINE, gateway=False,  # type: ignore[arg-type]
-                                                since=moment(), updatable=False)
+                                                since=moment())
         return Channel(slot=g.id, online=g.online, link_fresh=g.online, since=moment() if g.online else None,  # type: ignore[arg-type]
                        seen_at=moment(g.seen_at), ever=True, has_snap=True, snapshot_at=moment(),
                        version=g.version, awg_generation=1, outdated=False, other=other, clock_skew=None,

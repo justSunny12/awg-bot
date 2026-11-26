@@ -185,7 +185,7 @@ class Chan(Slots):
     адресов), иначе — транспорт в памяти. `cidrs` — подсеть линка слота сверх правила `loop_cidr`
     (`{2: "192.0.2.0/30"}` — адреса нет на машине)."""
 
-    def __init__(self, tmp_path: str | Path, *, settings: dict[str, object] | None = None, foreign: bool = False,
+    def __init__(self, tmp_path: str | Path, *, settings: dict[str, object] | None = None,
                  cidrs: Mapping[int, str] | None = None, tcp: bool = False) -> None:
         self.tcp = tcp
         self.cidrs = dict(cidrs or {})
@@ -193,7 +193,7 @@ class Chan(Slots):
         if tcp:
             base["app.routing.link_channel_port"] = free_port()
         Path(tmp_path).mkdir(parents=True, exist_ok=True)
-        super().__init__(tmp_path, settings={**base, **(settings or {})}, foreign=foreign)
+        super().__init__(tmp_path, settings={**base, **(settings or {})})
         if not tcp:
             for n, cidr in self.cidrs.items():          # адрес, которого нет на машине, — не поднят и в памяти
                 if not loop_ok(cidr.split("/")[0]):

@@ -154,11 +154,6 @@ def _bodies() -> dict[str, Callable[[], dict[str, Any]]]:
         "qview": lambda: qw.encode(qw.QView(l="a", g=2, w="see", since=MOMENT, e=4)),
         "rst_part": lambda: rst_part(),
         "rst_done": lambda: {"id": "abc123", "ok": False, "why": reasons.pack_reason("rst", reasons.Reason("rate", n=60))},
-        "u42_state": lambda: {"stage": "ready", "n": 1},
-        "u42_wait": lambda: {"until": MOMENT},
-        "u42_ok": lambda: {},
-        "u42_check": lambda: {"x": [1, 2]},
-        "u42_back": lambda: {"why": "operator"},
     }
 
 
@@ -179,8 +174,8 @@ def bad_value(form: str) -> Any:
     if form in ("sections", "nets_space", "adapters", "own_events", "own_items", "own_rejects", "svc_items",
                 "own_upto"):
         return "x"
-    if form in ("section_prints", "section_reasons", "snapshot", "snapshot_delta", "keep_items", "part", "quorum",
-                "u42") or form.startswith("sec_") or form.startswith("reason_") or form == "keep_traffic":
+    if form in ("section_prints", "section_reasons", "snapshot", "snapshot_delta", "keep_items", "part", "quorum") \
+            or form.startswith("sec_") or form.startswith("reason_") or form == "keep_traffic":
         return "x"
     return 12345
 

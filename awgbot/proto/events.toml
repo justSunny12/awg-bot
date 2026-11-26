@@ -1,7 +1,6 @@
 # Каталог событий и сигналов агента — шапка: формат записи. События идут в порядке областей каталога
 # (`proto/events.py::AREAS`), внутри области — по имени; сигналы — после событий тем же порядком (область сигнала вне
-# `AREAS` — в конце, по имени). События переходного пакета 5.0.0 — область `upgrade42` (`owner = "upgrade42"`;
-# следующий выпуск снимает их вместе с пакетом).
+# `AREAS` — в конце, по имени).
 #
 # В каталоге два класса записей и ничего третьего:
 #
@@ -17,8 +16,8 @@
 # ── запись события ──────────────────────────────────────────────────────────
 #
 #   [evt_softwareUpdate_fleet_progress]
-#   owner     = "agent.updates"     # ОБЯЗАТЕЛЬНО: модуль, который выпускает («agent.<модуль>» либо «upgrade42» —
-#                                   # переходный пакет 5.0.0); сторож сверяет с `events.EMITS` выпускающего
+#   owner     = "agent.updates"     # ОБЯЗАТЕЛЬНО: модуль, который выпускает («agent.<модуль>»); сторож сверяет
+#                                   # с `events.EMITS` выпускающего
 #   side      = "server"            # только у области gateway и там обязательно: server | gateway
 #   variants  = ["started", "done"] # закрытый перечень вариантов; нет поля — вариант один, пустой
 #   audience  = ["admin"]           # роли адресатов: admin | peer_admin | user | holder; место выпуска сузит, не расширит
@@ -2942,175 +2941,6 @@ thread = "settings_refused"
 items = "list<setting_flaw>"
 [evt_service_settings_refused.sample]
 items = [{ file = "agent/updates.yaml", key = "updates.poll_hour", why = "range", value = "25" }]
-
-# возврат не начат (снимок испорчен, у шлюза снимка нет) или сервер не вернулся (5.0.0 поставлена обратно)
-[evt_upgrade42_back]
-owner = "upgrade42"
-variants = ["server_snap", "gw_snap", "gw_none", "server_failed"]
-audience = ["admin"]
-ttl = "none"
-[evt_upgrade42_back.fields]
-run = "str"
-tag = "version"
-from = "version"
-manual = "bool?"                         # просил `awg-bot rollback` (иначе — возврат после неудачи хода)
-slot = "slot?"                           # чей снимок (gw_snap, gw_none)
-part = "reason_code?"                    # upgrade42.model.SnapPart — что испорчено
-failed = "slot?"                         # отказавший шлюз хода (он остаётся на 4.2.x голой карточкой)
-step = "reason_code?"                    # server_failed: шаг возврата R3…R9
-os = "os_text?"
-[evt_upgrade42_back.sample]
-run = "a1b2c3d4"
-tag = "5.0.0"
-from = "4.2.0"
-part = "data"
-
-# суточная проверка: снимок данных сервера испорчен — вернуть всех на 4.2.x больше нельзя; один раз на часть
-[evt_upgrade42_broken]
-owner = "upgrade42"
-audience = ["admin"]
-ttl = "none"
-dedup = "{run}:{part}"
-[evt_upgrade42_broken.fields]
-run = "str"
-from = "version"
-part = "reason_code"                     # upgrade42.model.SnapPart
-[evt_upgrade42_broken.sample]
-run = "a1b2c3d4"
-from = "4.2.0"
-part = "data"
-
-# итог успеха — отдельным сообщением; голые шлюзы, незнакомые ключи настроек, сужение входа по SSH из туннеля —
-# строками итога (не отдельными сообщениями)
-[evt_upgrade42_done]
-owner = "upgrade42"
-audience = ["admin"]
-ttl = "none"
-[evt_upgrade42_done.fields]
-run = "str"
-tag = "version"
-from = "version"
-gateways = "list<slot>"                  # обновлённые участники
-bare = "list<u42_bare>"
-unknown = "int?"                         # незнакомых ключей настроек 4.2.x в `agent/unknown-4.2.yaml`
-ssh_narrowed = "bool?"                   # фильтр 4.2.x был выключен и прежних ворот SSH не было
-copy_at = "moment"                       # имя файла копии 4.2.x — по этому моменту (UTC)
-keep_until = "moment"                    # до какого момента `sudo awg-bot rollback`
-[evt_upgrade42_done.sample]
-run = "a1b2c3d4"
-tag = "5.0.0"
-from = "4.2.0"
-unknown = 1
-
-# срок возврата вышел — снимки данных стёрты; после доставки журнал хода прочь
-[evt_upgrade42_erased]
-owner = "upgrade42"
-audience = ["admin"]
-urgency = "silent"
-ttl = "7d"
-after_ack = "upgrade42.erased_told"
-after_fail = "upgrade42.erased_told"
-[evt_upgrade42_erased.fields]
-run = "str"
-from = "version"
-[evt_upgrade42_erased.sample]
-run = "a1b2c3d4"
-from = "4.2.0"
-
-# неудача хода: всегда ровно один шлюз (участники идут по одному, первая ошибка сворачивает ход)
-[evt_upgrade42_failed]
-owner = "upgrade42"
-audience = ["admin"]
-ttl = "none"
-[evt_upgrade42_failed.fields]
-run = "str"
-tag = "version"
-from = "version"
-slot = "slot"
-reason = "reason_code"                   # upgrade42.model.MemberWhy
-pre = "reason_code?"                     # upgrade42.model.PreWhy — уточнение `gw_pre`
-step = "reason_code?"                    # upgrade42.model.StepWhy — уточнение `gw_step`
-os = "os_text?"                          # ответ шлюза как есть
-[evt_upgrade42_failed.sample]
-run = "a1b2c3d4"
-tag = "5.0.0"
-from = "4.2.0"
-reason = "gw_digest"
-
-# одиночное обновление шлюза (кнопка карточки, команда на его хосте) и самовозврат без подтверждения
-[evt_upgrade42_gateway]
-owner = "upgrade42"
-variants = ["updated", "failed", "self_returned"]
-audience = ["admin"]
-urgency = "silent"
-ttl = "24h"
-dedup = "{slot}:{run}:{variant}"
-[evt_upgrade42_gateway.fields]
-slot = "slot"
-run = "str"
-tag = "version"
-from = "version"
-reason = "reason_code?"                  # failed: upgrade42.model.MemberWhy
-pre = "reason_code?"
-step = "reason_code?"
-os = "os_text?"
-[evt_upgrade42_gateway.sample]
-run = "c3d4e5f6"
-tag = "5.0.0"
-from = "4.2.0"
-
-# приглашение резерва, отменённое обновлением (S1a): один раз, при старте хода, до живого сообщения
-[evt_upgrade42_invite]
-owner = "upgrade42"
-variants = ["told", "silent", "acceptor"]
-audience = ["admin"]
-urgency = "silent"
-ttl = "7d"
-once = "upgrade42.invite_told"
-[evt_upgrade42_invite.fields]
-peer = "server"
-expires = "moment?"
-[evt_upgrade42_invite.sample]
-peer = "Запасной"
-
-# живое сообщение хода на сервере 5.0.0 (сообщение хода 4.2.0 замирает на шаге сервера); без звука
-[evt_upgrade42_progress]
-owner = "upgrade42"
-variants = ["running", "returning", "done"]
-audience = ["admin"]
-urgency = "silent"
-ttl = "none"
-live = "u42:{run}"
-[evt_upgrade42_progress.fields]
-run = "str"
-tag = "version"
-from = "version"
-server = "reason_code"                   # up | returning | returned (строка сервера)
-members = "list<u42_member>"
-bare = "list<u42_bare>"
-[evt_upgrade42_progress.variant.done]
-live_end = true
-[evt_upgrade42_progress.sample]
-run = "a1b2c3d4"
-tag = "5.0.0"
-from = "4.2.0"
-server = "up"
-
-# итог перед возвратом сервера: доставлен (или доставить нельзя) — сервер возвращается
-[evt_upgrade42_returning]
-owner = "upgrade42"
-audience = ["admin"]
-ttl = "none"
-after_ack = "upgrade42.back_told"
-after_fail = "upgrade42.back_told"
-[evt_upgrade42_returning.fields]
-run = "str"
-from = "version"
-returned = "list<slot>"
-unreturned = "list<slot>"                # не подтвердили возврат — вернутся сами, увидев сервер 4.2.x
-[evt_upgrade42_returning.sample]
-run = "a1b2c3d4"
-from = "4.2.0"
 
 # путь бота шлюза к Telegram сменился (обход через резерв включён или снят) — бот пересоздаёт сессию Bot API
 [sig_gateway_tg_path]

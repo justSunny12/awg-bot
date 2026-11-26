@@ -3,15 +3,14 @@
 Стенд — модуль `slots` над настоящими нижними области людей (`access`, `identity`, `users`, `devices` — строка
 слота ссылается на запись устройства: `gateways.device_id → devices`, без каскада, а уход записи доходит до
 слотов портом `devices.Lifecycle`), подставной службой хоста и нижними вне области людей (`_sides.py`), записывающими
-портами верхних (`Traffic`, `Policy`, `Filter`, `Releases`, `Sections`, `Rider` трёх семейств и, по слову теста,
-поставщики чужой формы `ForeignHello`, `ForeignUpdate` с исполнителем `Rider` семейства `u42`), подставным шлюзом
+портами верхних (`Traffic`, `Policy`, `Filter`, `Releases`, `Sections`, `Rider` трёх семейств и, по слову теста), подставным шлюзом
 `Gw` (`_gw.py`) — вторым концом канала над настоящим проводом — и транспортом канала в памяти (`_pipe.py`).
 
 Что из договора (`agent/slots/api.py`, `model/**`, `build.py`; соседи — `devices/api.py`, `devices/build.py`,
 `configs/build.py`; служба хоста — `core/link/api.py`, `core/route/api.py`, `core/update/api.py`):
 - подпись сборки — докстрока `slots/build.py`: `build(base, *, host, secrets, identity, mail, telegram, health,
-  users, devices, peers, resolver, configs, traffic, policy, filter, releases, sections, riders, foreign_hello,
-  foreign_update, monotonic, feeds_path, transport, names)`; сторона хоста — `_host/core.py::Core(client)`; места портов
+  users, devices, peers, resolver, configs, traffic, policy, filter, releases, sections, riders,
+  monotonic, feeds_path, transport, names)`; сторона хоста — `_host/core.py::Core(client)`; места портов
   — `Bind`, поставщики чужой формы без пакета — не поставлены;
 - исполнения портов нижних — `slots/serves.py` над `Api` этой сборки: `Lifecycle`, `Reserved`, `Lan`;
 - состав строки `gateways` и ключ «чужая линия» `gwlink_line_N` — вход программы переноса 4.2.x (`transfer_slot`
@@ -151,11 +150,10 @@ class Gws(dict[int, Gw]):
 class Slots(LinkFacts, People):
     """Модуль `slots` над `access`, `identity`, `users`, `devices` — одна база, одни часы, один актор.
 
-    `foreign=True` — сборка с поставщиками чужой формы (`ForeignHello`, `ForeignUpdate`, `Rider u42`); без него
-    порты пусты, как в сборке без переходного пакета. `lifecycle` — подставные исполнения `devices.Lifecycle`
+    `lifecycle` — подставные исполнения `devices.Lifecycle`
     модулей выше слотов (встают за исполнением слотов)."""
 
-    def __init__(self, tmp_path: str | Path, *, settings: dict[str, object] | None = None, foreign: bool = False,
+    def __init__(self, tmp_path: str | Path, *, settings: dict[str, object] | None = None,
                  lifecycle: Sequence[Any] = ()) -> None:
         self.names = AREA
         self.role = "server"
@@ -166,7 +164,7 @@ class Slots(LinkFacts, People):
         self._settings = {**DEFAULTS, **(settings or {})}
         self.binds = {}
         self.trail = Trail()
-        self.up = Upper(self.trail, foreign=foreign)
+        self.up = Upper(self.trail)
         self.low = Lower()
         self.gws: Gws = Gws(self)
         self._links: dict[int, tuple[str, int, str]] = {}
@@ -220,9 +218,6 @@ class Slots(LinkFacts, People):
         b["slots.releases"].put(self.up.releases)
         b["slots.sections"].put(self.up.sections)
         b["slots.riders"].put(self.up.riders)
-        if self.up.foreign_hello is not None:
-            b["slots.foreign_hello"].put(self.up.foreign_hello)
-            b["slots.foreign_update"].put(self.up.foreign_update)
 
     def restart(self) -> "Slots":
         """Агент перезапущен: та же база, хост, нижние, секреты и шлюзы; память процесса, сборка и транспорт —
@@ -435,7 +430,6 @@ def _assemble(w: Slots) -> Any:
         resolver=w.low.resolver, configs=w.low.configs, traffic=w.bind("slots.traffic"),
         policy=w.bind("slots.policy"), filter=w.bind("slots.filter"), releases=w.bind("slots.releases"),
         sections=w.bind("slots.sections"), riders=w.bind("slots.riders"),
-        foreign_hello=w.bind("slots.foreign_hello"), foreign_update=w.bind("slots.foreign_update"),
         monotonic=w.clock.monotonic, feeds_path=w.feeds_path(), transport=w.transport(), names=w.dns)
 
 

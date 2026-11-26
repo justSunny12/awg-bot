@@ -73,7 +73,6 @@ awgbot/agent/slots/channel/facts.py → awgbot.agent.slots.model.Channel (не �
 awgbot/agent/slots/channel/facts.py → awgbot.agent.slots.model.SlotId (не договор)
 awgbot/agent/slots/channel/facts.py → awgbot.agent.slots.model.Version (не договор)
 awgbot/agent/slots/channel/facts.py → awgbot.agent.slots.store.SlotRow (не договор)
-awgbot/agent/slots/channel/foreign.py → awgbot.agent.slots.model.SlotId (не договор)
 awgbot/agent/slots/channel/inbound.py → awgbot.agent.slots.model.SlotId (не договор)
 awgbot/agent/slots/channel/inbound.py → awgbot.agent.slots.model.Version (не договор)
 awgbot/agent/slots/channel/join.py → awgbot.agent.slots.model.SlotId (не договор)

@@ -40,8 +40,7 @@ def test_the_slot_stays_in_the_list_unusable(w):
 def test_the_channel_tells_the_other_line(w):
     _card(w)
     ch = w.slots.channel(2)
-    assert ch.other == m.OtherLine(version="4.2.0", line=None, need=VERSION, gateway=True, since=moment(T0),
-                                   updatable=False)
+    assert ch.other == m.OtherLine(version="4.2.0", line=None, need=VERSION, gateway=True, since=moment(T0))
     assert ch.online is False
 
 
@@ -137,53 +136,3 @@ def test_the_slot_can_be_removed(w):
 
 
 # ── обновление кнопкой карточки ──────────────────────────────────────────────
-
-def test_without_a_provider_the_card_has_no_update(w):
-    _card(w)
-    assert w.slots.channel(2).other.updatable is False
-    with w.admin_acts():
-        with pytest.raises(ApiError) as e:
-            w.slots.update_start(2)
-    assert why(e) == ("failed", m.NO_UPDATE)
-
-
-def test_with_a_provider_that_can_the_card_updates(make):
-    w = make(foreign=True)
-    _card(w)
-    assert w.slots.channel(2).other.updatable is True
-    assert {"slot": 2} in w.trail.of("foreign_update.can")
-    with w.admin_acts():
-        w.slots.update_start(2)
-    assert w.trail.of("foreign_update.start") == [{"slot": 2}]
-
-
-def test_a_provider_that_cannot_now_gives_no_update(make):
-    w = make(foreign=True)
-    _card(w)
-    w.up.set("foreign_update.can", False)
-    assert w.slots.channel(2).other.updatable is False
-    with w.admin_acts():
-        with pytest.raises(ApiError) as e:
-            w.slots.update_start(2)
-    assert why(e) == ("failed", m.NO_UPDATE)
-    assert w.trail.of("foreign_update.start") == []
-
-
-def test_the_provider_refusal_is_given_as_is(make):
-    w = make(foreign=True)
-    _card(w)
-    w.up.fail("foreign_update.start", ApiError("failed", {"why": "DUMMY_step"}))
-    with w.admin_acts():
-        with pytest.raises(ApiError) as e:
-            w.slots.update_start(2)
-    assert why(e) == ("failed", "DUMMY_step"), "отказ поставщика подменён своим"
-
-
-def test_a_usable_slot_is_not_updated_by_the_card(make):
-    w = make(foreign=True)
-    _card(w)
-    with w.admin_acts():
-        with pytest.raises(ApiError) as e:
-            w.slots.update_start(1)
-    assert why(e) == ("failed", m.NO_UPDATE)
-    assert w.trail.of("foreign_update.start") == [], "пригодный слот обновлялся кнопкой карточки"

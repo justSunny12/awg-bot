@@ -143,21 +143,6 @@ def assemble(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Rig:
     return Rig(assembled, found, base, kernel, queue, sched, engine, conf, clock, places)
 
 
-def _bodyless() -> None:
-    """Образец тела-заглушки договора."""
-    ...
-
-
-def u42_pending() -> bool:
-    """Переходный пакет лежит в поставке, а его сборка для шлюза ещё без тела (одна докстрока): блок пакета в роли
-    тогда не собран, и проверки, которым он нужен, ждут. Тело появилось — ожидание кончается само."""
-    if roles.upgrade42() is None:
-        return False
-    from awgbot.upgrade42 import build as u42_build
-    return u42_build.gateway.__code__.co_code == _bodyless.__code__.co_code
-
-
-U42_WAITS = "переходный пакет в поставке без тела сборки шлюза — блок пакета в роли не собран"
 
 
 def watch_owners(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
@@ -208,5 +193,4 @@ class Stop(threading.Event):
         return super().wait(timeout)
 
 
-__all__ = ["Down", "Engine", "Rig", "Stop", "U42_WAITS", "Watched", "assemble", "down_host", "u42_pending",
-           "watch_owners"]
+__all__ = ["Down", "Engine", "Rig", "Stop", "Watched", "assemble", "down_host", "watch_owners"]

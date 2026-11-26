@@ -83,19 +83,11 @@ def test_a_part_answers_into_the_same_session(ch):
 
 
 def test_a_part_may_send_its_first_word_from_opened(ch):
-    """Часть перехода шлёт `u42_state` первым словом из `opened` — оно уходит в эту сессию."""
+    """Часть шлёт своё первое слово из `opened` — оно уходит в эту сессию."""
     ch.scene.part("gw.cfg", ["cfg"])
-    ch.scene.part("u42", ["u42_wait", "u42_ok", "u42_check", "u42_back"],
-                  on_open=lambda server: ch.api.send("u42_state", {"stage": "ready"}))
+    ch.scene.part("gw.reserve", ["qask"], on_open=lambda server: ch.api.send("qview", words.body("qview")))
     srv = ch.open()
-    assert srv.take("u42_state").body == {"stage": "ready"}
-
-
-def test_the_upgrade_part_has_no_hello_fields(ch):
-    ch.scene.part("u42", ["u42_wait"])
-    srv = ch.accept()
-    body = srv.hello().body
-    assert not any(k.startswith("u42") for k in body), body
+    assert srv.take("qview").body == words.body("qview")
 
 
 # ── прочитанное дообрабатывается, исключение не рвёт ─────────────────────────
@@ -134,10 +126,10 @@ def test_an_unknown_kind_is_skipped_and_the_session_lives(ch):
 
 
 def test_a_known_kind_no_part_claims_is_skipped(ch):
-    """Слова `u42` без части перехода (пакета в поставке нет) — как незнакомый вид."""
+    """Слово словаря, которое не назвала ни одна часть, — как незнакомый вид."""
     ch.scene.part("gw.lan", ["lists_ok"])
     srv = ch.open()
-    srv.say("u42_wait", {"until": ch.clock.moment()})
+    srv.say("qask", words.body("qask"))
     srv.say("lists_ok", _lists(2))
     assert wait(lambda: ch.scene.words())
     assert not srv.peer.closed

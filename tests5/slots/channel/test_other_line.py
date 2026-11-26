@@ -56,7 +56,7 @@ def test_a_newer_gateway_waits_for_the_server(w):
     _other(w, gw, NEWER)
     assert _bare(w)
     assert w.slots.channel(1).other == m.OtherLine(version="6.0.2", line="6.0.0", need="6.0.0", gateway=False,
-                                                   since=moment(w.clock.now()), updatable=False)
+                                                   since=moment(w.clock.now()))
     got = events(w, "evt_gateway_line_other")
     assert [(e.variant, fields(e)) for e in got] == [("server", {"slot": 1, "version": "6.0.2",
                                                                       "need": "6.0.0"})]

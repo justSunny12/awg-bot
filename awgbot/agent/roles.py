@@ -15,8 +15,7 @@ RIPEstat), `SecretFile` владельцу секрета и то, что ест
 в сборке.
 
 Здесь договорная часть файла: порядок модулей ролей (его читают сторожа и ядро), форма собранной
-роли, подписи функций и блок переходного пакета 5.0.0 (`upgrade42()` ниже). Тела функций в договорную часть
-не входят.
+роли и подписи функций. Тела функций в договорную часть не входят.
 """
 from __future__ import annotations
 
@@ -109,15 +108,6 @@ GATEWAY_ORDER: Final = (
 # channels.telegram, updates (только чтения), backups (только чтение `state`), migration (чтения);
 # полный перечень и порядок даёт договор резерва.
 ORDER: Final[Mapping[Role, tuple[str, ...]]] = {"server": SERVER_ORDER, "gateway": GATEWAY_ORDER}
-
-# ── переходный пакет 5.0.0 ───────────────────────────────────────────────────
-# Имя части переходного пакета (`awgbot/upgrade42/`): под ним пакет собран в
-# роли (`Built.name`, `ModuleDef.name`), им же — владелец его записей реестра (`proto/owners.toml`) и каталога
-# событий (`proto/events.toml`). В `ORDER` не входит: постоянный порядок ролей пакета не знает. Следующий выпуск
-# снимает пакет, эту константу, `upgrade42()` и блок в `server`/`gateway` целиком (сторож
-# `tests/unit/test_arch_upgrade42.py`: имя — только в закрытом перечне мест).
-UPGRADE42: Final = "upgrade42"
-_U42_PACKAGE: Final = "awgbot.upgrade42"
 
 # ── статические объявления модулей ───────────────────────────────────────────
 # Модули, объявленные одинаково во всех ролях, где они есть, — и роль, в которой у имени свой вид: на
@@ -218,44 +208,9 @@ def defs(role: Role) -> tuple[ModuleDef, ...]:
     """Статические объявления модулей роли в порядке `ORDER[role]` (гостевой экземпляр — по
     договору резерва): из них до создания модулей читаются `SETTINGS`, пометки правил, `SERVED`,
     `TABLES`, `EMITS`. На шлюзе `peers`, `sshaccess`, `firewall` — объявления общих договоров
-    сервера (их `Built` отдают `gw.host` и `gw.sshaccess`). Переходный пакет есть в поставке
-    (`upgrade42()`) — его объявление (`ModuleDef` с именем `UPGRADE42`, у сервера и у шлюза) идёт
-    последним: пакет выше всех модулей роли."""
+    сервера (их `Built` отдают `gw.host` и `gw.sshaccess`)."""
     known = _DEFS[role]
-    found = tuple(known[name] for name in ORDER[role])
-    u42 = upgrade42()
-    if u42 is None:
-        return found
-    return found + (ModuleDef(UPGRADE42, u42.model, u42.api, None, u42.events),)
-
-
-def upgrade42() -> ModuleType | None:
-    """Переходный пакет `awgbot.upgrade42`, если он есть в поставке: обычный импорт без механики
-    загрузки кода; пакета нет — `None` (выпуск после 5.0.0); ошибка внутри пакета — не «пакета нет»,
-    а отказ сборки (`AssemblyError`). Части пакета — одним блоком в конце `server` и `gateway`, до
-    строки `owners.put`: на сервере — ход (`Built` части `UPGRADE42`:
-    такты, шаги старта, события с владельцем `upgrade42`), исполнение `slots.Rider` семейства `u42`,
-    поставщики портов `slots.ForeignHello` и `slots.ForeignUpdate`; на шлюзе — часть канала
-    `gw.channel.Part` семейства `u42` и поставщик `gw.channel.ForeignServer`. Формы частей и аргументы их
-    сборки (`upgrade42/build.py`) — договор пакета; порты, в которые они ставятся, — договоры
-    `slots` и `gw`. Гостевой экземпляр и `offline` пакета не собирают. Вид блока:
-
-        сервер: up = u42.build.server(base, slots=slots.api, updates=updates.api, telegram=telegram.api)
-                foreign_hello.put(up.hello); foreign_update.put(up.update)
-                riders — `(…) + (up.rider,)`; built — `(…) + (up.built,)`
-        шлюз:   gp = u42.build.gateway(base, channel=channel.api)
-                parts — `(…) + (gp.part,)` (последней); foreign_server.put(gp.foreign); built — `(…) + (gp.built,)`
-    """
-    try:
-        import awgbot.upgrade42 as package
-        from awgbot.upgrade42 import api, build, events, model  # noqa: F401 — части пакета зовутся через package
-    except ModuleNotFoundError as e:
-        if e.name == _U42_PACKAGE:
-            return None
-        raise AssemblyError(f"переходный пакет не собрался: {e}") from e
-    except Exception as e:                       # noqa: BLE001 — сломанный пакет не равен «пакета нет»
-        raise AssemblyError(f"переходный пакет не собрался: {type(e).__name__}: {e}") from e
-    return package
+    return tuple(known[name] for name in ORDER[role])
 
 
 def server(base: Base, host: HostClient, site: Site) -> Assembled:
@@ -310,8 +265,7 @@ def gateway(base: Base, host: HostClient, site: Site) -> Assembled:
     askers: Bind[tuple[ask_api.Asker, ...]] = Bind("gw.ask.askers")
     ask = ask_build.build(base, askers=askers, queue=site.queue)
     parts: Bind[tuple[channel_api.Part, ...]] = Bind("gw.channel.parts")
-    foreign: Bind[channel_api.ForeignServer] = Bind("gw.channel.foreign")
-    channel = channel_build.build(base, host=gw_host.api, updates=updates.api, parts=parts, foreign=foreign)
+    channel = channel_build.build(base, host=gw_host.api, updates=updates.api, parts=parts)
     gw_ssh, sshaccess, firewall = gwssh_build.build(base, host=gwssh_core.Core(host), gwhost=gw_host.api,
                                                     names=gwssh_names.Dns())
     lan = lan_build.build(base, host=lan_core.Core(host), gwhost=gw_host.api, channel=channel.api)
@@ -376,5 +330,5 @@ def offline(base: Base, site: Site) -> Assembled:
     ...
 
 
-__all__ = ["Assembled", "GATEWAY_ORDER", "ORDER", "SERVER_ORDER", "Site", "UPGRADE42", "defs", "gateway", "guest",
-           "offline", "server", "upgrade42"]
+__all__ = ["Assembled", "GATEWAY_ORDER", "ORDER", "SERVER_ORDER", "Site", "defs", "gateway", "guest", "offline",
+           "server"]

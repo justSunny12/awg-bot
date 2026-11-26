@@ -22,11 +22,7 @@ from awgbot.agent.kernel.wiring import Built
 from awgbot.proto.errors import ApiError
 from awgbot.proto.ops import ops_of
 
-from ._make import U42_WAITS, Rig, assemble, u42_pending
-
-needs_u42 = pytest.mark.skipif(u42_pending(), reason=U42_WAITS)
-
-FOREIGN = "gw.channel.foreign"          # поставщик «сервер чужой формы»: только у переходного пакета
+from ._make import Rig, assemble
 
 
 @pytest.fixture
@@ -35,11 +31,7 @@ def rig(tmp_path, monkeypatch) -> Rig:
 
 
 def _expected() -> tuple[str, ...]:
-    return roles.GATEWAY_ORDER + ((roles.UPGRADE42,) if roles.upgrade42() is not None else ())
-
-
-def _u42_built(rig: Rig) -> bool:
-    return roles.UPGRADE42 in rig.names()
+    return roles.GATEWAY_ORDER
 
 
 def _rank(rig: Rig) -> dict[str, int]:
@@ -103,8 +95,7 @@ def test_the_executor_answers_every_operation_the_role_serves(rig):
 
 # ── порты ───────────────────────────────────────────────────────────────────
 def test_every_port_place_handed_to_a_module_is_bound(rig):
-    optional = {FOREIGN} if not _u42_built(rig) else set()        # порт переходного пакета — в его проверке ниже
-    loose = sorted(p.label for p in rig.places if not p.bound and p.label not in optional)
+    loose = sorted(p.label for p in rig.places if not p.bound)
     assert not loose, "порт не привязан сборкой — откажет первый вызов на шлюзе: " + ", ".join(loose)
 
 
@@ -162,15 +153,6 @@ def test_served_is_not_wider_than_the_built_contract(rig):
         if extra:
             wide.append(f"{name}: {sorted(extra)}")
     assert not wide, "роль исполняет операции вне договора собранного модуля: " + "; ".join(wide)
-
-
-@needs_u42
-def test_the_transition_package_block_is_assembled_last(rig):
-    """Пакет в поставке — его часть собрана последней: модуль роли, часть канала, поставщик «сервер чужой формы»."""
-    assert rig.names() == _expected(), "части переходного пакета нет среди модулей роли либо она не последняя"
-    parts = [p.name() for p in _place(rig, "gw.channel.parts").get()]
-    assert parts[-1] == roles.UPGRADE42, "часть канала переходного пакета не последняя"
-    assert _place(rig, FOREIGN).bound, "поставщик «сервер чужой формы» не привязан"
 
 
 # ── такты и задачи ───────────────────────────────────────────────────────────

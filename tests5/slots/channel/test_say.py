@@ -1,6 +1,6 @@
 """`say(slot, kind, body)` — слово верхнего модуля в канал слота (`slots.md` II.3, II.5.2 `Rider`): шлюз на связи —
 слово ушло в его сессию по словарю провода; не на связи — `False`, без очереди; вид не из семейств верхних (`upd`,
-`quorum`, `restore`, `u42`) или тело не по форме — `invalid`.
+`quorum`, `restore`) или тело не по форме — `invalid`.
 
 Слот чужой линии (`say` → `False`) покрыт `base/test_bare_card.py`.
 
@@ -86,25 +86,6 @@ def test_the_form_is_checked_before_the_session(w):
     assert e.value.name == "invalid"
     with pytest.raises(ApiError) as e:
         w.slots.say(1, "role", {})
-    assert e.value.name == "invalid"
-
-
-def test_a_u42_word_is_carried_to_the_gateway(make):
-    w = make(foreign=True)
-    w.usable_slot(1)
-    w.listen()
-    conn, _ = w.session(1)
-    assert w.slots.say(1, "u42_wait", words.body("u42_wait")) is True
-    assert conn.take("u42_wait").body == words.body("u42_wait")
-
-
-def test_a_u42_body_over_its_ceiling_is_invalid(make):
-    w = make(foreign=True)
-    w.usable_slot(1)
-    w.listen()
-    w.session(1)
-    with pytest.raises(ApiError) as e:
-        w.slots.say(1, "u42_wait", {"pad": "x" * (forms.U42_MAX + 1)})
     assert e.value.name == "invalid"
 
 

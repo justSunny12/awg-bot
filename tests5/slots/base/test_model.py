@@ -146,7 +146,7 @@ def test_keep_has_no_unsupported_state_any_more():
 def test_the_failure_codes_are_the_19_of_the_contract():
     codes = {"NO_SLOT": "no_slot", "NO_ADMIN": "no_admin", "LIMIT": "limit", "DEVICE": "device",
              "NO_DEVICE": "no_device", "FLEET": "fleet", "JOINING": "joining", "JOINED": "joined",
-             "REKEY_ACTIVE": "rekey_active", "LINE": "line", "INSTALLING": "installing", "NO_UPDATE": "no_update",
+             "REKEY_ACTIVE": "rekey_active", "LINE": "line", "INSTALLING": "installing",
              "LAN_NEEDED": "lan_needed", "LAN_REFUSED": "lan_refused", "BOT": "bot", "SMB": "smb",
              "SWITCH": "switch", "FILTER": "filter", "RELEASE": "release"}
     assert {k: getattr(m, k) for k in codes} == codes
@@ -170,9 +170,9 @@ def test_the_slot_carries_no_live_or_screen_fields(gone):
     assert gone not in _fields(m.Slot), f"Slot.{gone} вернулось"
 
 
-def test_the_other_line_says_version_line_need_who_since_and_updatable():
+def test_the_other_line_says_version_line_need_who_and_since():
     """«Голая карточка»: у чужой формы нет линии, выпуск может быть не известен."""
-    assert _fields(m.OtherLine) == {"version", "line", "need", "gateway", "since", "updatable"}
+    assert _fields(m.OtherLine) == {"version", "line", "need", "gateway", "since"}
     hints = typing.get_type_hints(m.OtherLine, include_extras=True)
     assert type(None) in typing.get_args(hints["version"]) and type(None) in typing.get_args(hints["line"])
     assert type(None) not in typing.get_args(hints["need"]), "нужный выпуск стал необязательным"

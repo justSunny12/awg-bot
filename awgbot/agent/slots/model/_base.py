@@ -211,18 +211,15 @@ class Fault:
 @dataclass(frozen=True)
 class OtherLine:
     """Шлюз слота на выпуске, с которым этот сервер не говорит («голая карточка»). `version` — выпуск шлюза
-    (по приветствию формы 5.x; у приветствия чужой формы — записанный при входе в состояние, `None` — не
-    известен); `line` — линия шлюза (`None` — приветствие чужой формы: линии в нём нет); `need` — какой выпуск
-    нужен, чтобы шлюз снова работал шлюзом; `gateway` — обновляться шлюзу (до выпуска этого сервера), `False` —
-    линия шлюза новее: серверу до `need`; `since` — с какого момента; `updatable` — у карточки есть действие
-    «обновить» (поставщик `ForeignUpdate` привязан и отвечает «можно»). Снимается первым приветствием линии
-    сервера."""
+    (по приветствию формы 5.x; `None` — не известен); `line` — линия шлюза (`None` — не известна); `need` — какой
+    выпуск нужен, чтобы шлюз снова работал шлюзом; `gateway` — обновляться шлюзу (до выпуска этого сервера),
+    `False` — линия шлюза новее: серверу до `need`; `since` — с какого момента. Снимается первым приветствием
+    линии сервера."""
     version: Version | None
     line: Version | None
     need: Version
     gateway: bool
     since: Moment
-    updatable: bool
 
 
 @dataclass(frozen=True)
@@ -389,7 +386,6 @@ JOINED: Final = "joined"                   # код уже принят: соп�
 REKEY_ACTIVE: Final = "rekey_active"       # смена ключей уже идёт; data: {slot: SlotId}
 LINE: Final = "line"                       # шлюз на другой линии выпусков — сначала обновить; data: {need: Version}
 INSTALLING: Final = "installing"           # служба хоста отвечает «идёт установка» (`update.state().busy`)
-NO_UPDATE: Final = "no_update"             # обновить шлюз карточкой нельзя: слот пригоден, поставщика нет или «нельзя»
 LAN_NEEDED: Final = "lan_needed"           # «за шлюзом — без VPN» требует локальной подсети
 LAN_REFUSED: Final = "lan_refused"         # ни одной годной подсети: список прежний; data: {refused: list[LanRefused]}
 BOT: Final = "bot"                         # токен не годится; data: {bot: BotBad}

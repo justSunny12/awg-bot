@@ -3,7 +3,7 @@
 Слова сервера — по виду: слова самого канала (`role` — что сервер сказал о себе, `ask` — просьба о снимке целиком,
 `rst_done` — ответ на переданную копию) разбирает канал; прочие — часть, назвавшая вид (`Part.words`): слова мимо
 очереди (`Part.urgent`, слова кворума) — сразу в потоке чтения, остальные — очередью обработки по порядку прихода.
-Незнакомый вид (и вид без части — слова `u42` без переходного пакета, слово стороны шлюза) — строка журнала раз на вид
+Незнакомый вид (и вид без части, слово стороны шлюза) — строка журнала раз на вид
 за сессию; обязательное поле не по форме — слово отброшено строкой журнала, сессия цела. Строка не принята конвертом
 (подпись, повтор, порча) или длиннее предела — разрыв.
 """
@@ -58,7 +58,9 @@ class Inbound:
         """Принятое первое слово сервера (подпись сошлась). `True` — сессия своей линии была открыта."""
         first = kinds.first("server", raw)
         if first is None:
-            self._foreign(raw)
+            # постоянной части нет — то же, что первое слово не по форме: ни поставщика, ни отдельной ветки
+            self._need_clear()
+            self._damaged(str(raw.get("t") or "")[:24], "first")
             return False
         if first.kind == "join_refused":
             self._refused(raw, joining, table)
@@ -71,8 +73,7 @@ class Inbound:
             sn = envelope.nonce_from(raw.get("nonce"))
             msg = kinds.parse("server", raw)
         except (envelope.EnvelopeError, kinds.WordError) as e:
-            log.warning("канал линка: первое слово сервера «%s» не по форме (%s)", first.kind,
-                        e.code if isinstance(e, envelope.EnvelopeError) else (e.field or e.why))
+            self._damaged(first.kind, e.code if isinstance(e, envelope.EnvelopeError) else (e.field or e.why))
             return False
         pairing = msg.kind == "join_eph"
         if pairing and not joining:
@@ -84,18 +85,9 @@ class Inbound:
         self._session(sess, msg, table)
         return True
 
-    def _foreign(self, raw: dict[str, Json]) -> None:
-        ctx = self._ctx
-        self._need_clear()
-        if ctx.live.tell_once("foreign"):
-            log.info("канал линка: сервер ответил словом не формы 5.x — сессия закрыта")
-        if not ctx.foreign.bound:
-            return
-        word: Json = dict(raw)
-        try:
-            ctx.foreign.get().seen(word, ctx.clock.moment())
-        except Exception as e:                            # noqa: BLE001 — поставщик сессию не меняет
-            log.warning("канал линка: поставщик слова чужой формы: %s", e)
+    @staticmethod
+    def _damaged(kind: str, why: str) -> None:
+        log.warning("канал линка: первое слово сервера «%s» не по форме (%s)", kind, why)
 
     def _refused(self, raw: dict[str, Json], joining: bool, table: parts_mod.Table) -> None:
         log.info("канал линка: сервер отказал в сопряжении")

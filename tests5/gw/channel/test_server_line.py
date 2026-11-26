@@ -1,6 +1,6 @@
 """Первое слово сервера и «что сервер сказал о себе»: `role` своей линии — сессия и `server()`; другая линия —
-сессия закрыта и `State.need`; слово не формы 5.x — поставщику `ForeignServer` как есть (или никому), сессия
-закрыта как порча, `need` пуст; сопряжение — `joining`.
+сессия закрыта и `State.need`; слово не формы 5.x — сессия
+закрыта как первое слово не по форме, `need` пуст; сопряжение — `joining`.
 
 Цена ошибки: шлюз работает с сервером другой линии и применяет то, чего не понимает; бот шлюза не может сказать
 «обнови шлюз» или «сервер на другой линии»; сервер 4.2.x считается порчей без следа, и пакет перехода не узнаёт,
@@ -152,77 +152,32 @@ def test_a_session_of_the_same_line_clears_need(ch):
     assert ch.api.state().need is None and ch.api.state().need_here is False
 
 
-# ── чужая форма ──────────────────────────────────────────────────────────────
+# ── не форма 5.x ─────────────────────────────────────────────────────────────
 
-def _foreign_first(srv):
-    """Первое слово сервера 4.2.0 литералом: `role` без линии, с `caps` — постоянной части 5.x нет."""
+def _past_form(srv):
+    """Первое слово сервера литералом без постоянной части формы 5.x: `role` без линии, с `caps`."""
     return srv.raw_first({"nonce": envelope.nonce_b64(srv.nonce), "active": True, "standby": False,
                           "name": "gw-one", "server": "4.2.0", "caps": ["id1", "keep1", "upd1"]})
 
 
-def test_a_foreign_first_word_goes_to_the_provider_as_is_once_and_the_session_closes(ch):
-    ch.scene.provider()
+def _damaged_lines(caplog):
+    return [r.getMessage() for r in caplog.records
+            if r.name.startswith("awgbot.agent.gw.channel") and "не по форме" in r.getMessage()]
+
+
+def test_a_first_word_without_the_form_closes_like_any_word_out_of_form(ch, caplog):
+    """Слово без постоянной части — то же, что первое слово не по форме: та же строка журнала, сессия закрыта,
+    `need` пуст, модули шлюза ничего не слышат; отдельной ветки «чужой формы» нет."""
     ch.scene.part("gw.cfg", ["cfg"])
     srv = ch.accept()
     srv.hello()
-    at = ch.clock.moment()
-    _, raw = _foreign_first(srv)
-    assert srv.peer.wait_closed(), "сессия с сервером чужой формы не закрыта"
-    assert wait(lambda: ch.scene.entries("seen"))
-    assert ch.scene.entries("seen") == [("seen", raw, at)], ch.scene.entries("seen")
+    _past_form(srv)
+    assert srv.peer.wait_closed(), "сессия со словом не формы 5.x не закрыта"
     assert ch.api.state() == offline_state(), ch.api.state()
+    assert ch.api.server().version is None, "шлюз разобрал слово не формы 5.x"
     assert ch.scene.entries("opened") == []
-
-
-def test_without_a_provider_a_foreign_first_word_just_closes_the_session(ch):
-    srv = ch.accept()
-    srv.hello()
-    _foreign_first(srv)
-    assert srv.peer.wait_closed()
-    assert ch.api.state() == offline_state()
-    assert ch.api.server().version is None, "шлюз разобрал слово чужой формы"
-
-
-def test_a_foreign_word_proves_the_link_alive(ch):
-    srv = ch.accept()
-    srv.hello()
-    _foreign_first(srv)
-    assert srv.peer.wait_closed()
-    assert wait(lambda: ch.scene.updates.calls_of("alive") == [{"reason": "channel"}])
-
-
-def test_a_provider_exception_changes_nothing_and_the_gateway_redials_by_the_pauses(ch):
-    ch.scene.provider(raises=RuntimeError("DUMMY provider failure"))
-    srv = ch.accept()
-    srv.hello()
-    _foreign_first(srv)
-    assert srv.peer.wait_closed()
-    assert ch.api.state() == offline_state()
-    n = ch.net.count()
-    ch.redial()
-    assert ch.net.wait_dials(n + 1), "после исключения поставщика шлюз перестал подключаться"
-
-
-def test_each_foreign_session_is_one_call(ch):
-    ch.scene.provider()
-    for _ in range(2):
-        srv = ch.accept()
-        srv.hello()
-        _foreign_first(srv)
-        assert srv.peer.wait_closed()
-        ch.redial()
-    assert wait(lambda: len(ch.scene.entries("seen")) == 2), ch.scene.entries("seen")
-
-
-def test_a_first_word_with_a_bad_signature_is_not_the_provider_s_and_proves_nothing(ch):
-    ch.scene.provider()
-    srv = ch.accept()
-    srv.hello()
-    srv.raw_word("role", srv.role_body(), key=envelope.channel_key(words.WG_PUB))
-    assert srv.peer.wait_closed()
-    assert ch.scene.entries("seen") == [], "слово без подписи ушло поставщику"
-    assert ch.scene.updates.calls_of("alive") == [], "неподписанное слово подтвердило жизнь процесса"
-    assert ch.api.state() == offline_state()
+    got = _damaged_lines(caplog)
+    assert len(got) == 1 and got[0].startswith("канал линка: первое слово сервера «role» не по форме"), got
 
 
 # ── сопряжение ───────────────────────────────────────────────────────────────

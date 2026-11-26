@@ -17,10 +17,8 @@
 - Форма 5.x, линия своя — обычный разбор (`parse`).
 - Форма 5.x, линия другая — сторона другой линии: сервер отвечает шлюзу одним словом `need_release` и
   закрывает сессию; шлюз, получивший `need_release` или первое слово сервера другой линии, закрывает сессию сам.
-- Подпись сошлась, а постоянной части формы 5.x нет («чужая форма», `first` → `None`) — слово не разбирается и
-  не отвечается: сторона закрывает соединение молча (что из него можно узнать, знает только поставщик порта
-  чужой формы, если он привязан: `slots.ForeignHello`, `gw.channel.ForeignServer`). Ответ словом своей формы такой
-  стороне не шлётся никогда: незнакомое подписанное слово она приняла бы за начало сессии.
+- Подпись сошлась, а постоянной части формы 5.x нет (`first` → `None`) — слово не по форме: сторона закрывает
+  соединение, как при любом слове не по форме. Ответ словом своей формы такой стороне не шлётся никогда: незнакомое подписанное слово она приняла бы за начало сессии.
 Стороны одной линии знают одни и те же слова; возможностей-флагов нет: то, что у стороны бывает или не бывает
 по обстановке, — поля её слов (копия настроек шлюза — поля `keep_*` в `hello`; бот шлюза — адаптеры снимка).
 """
@@ -35,7 +33,7 @@ Body = Mapping[str, Json]                        # тело слова по сл
 
 Side = Literal["gateway", "server"]              # кто шлёт
 Family = Literal["session", "snapshot", "cfg", "lists", "own", "svc", "keep", "rekey", "join", "claim",
-                 "upd", "quorum", "restore", "u42"]
+                 "upd", "quorum", "restore"]
 Phase = Literal["first", "live", "join"]         # first — первое слово стороны; join — и в сессии сопряжения
 Kind = Literal[
     "hello", "role", "need_release", "ask", "snap", "delta", "cfg", "cfg_ack",
@@ -44,10 +42,8 @@ Kind = Literal[
     "link_next", "link_go", "link_cancel", "link_ack", "link_done",
     "join_eph", "join_ok", "join_wrong", "join_refused", "join_done", "join_done_ok", "installed",
     "claim", "upd", "upd_commit", "upd_revert", "upd_ack",
-    "qask", "qtake", "qrel", "qneed", "qpause", "qstate", "qview", "qtake_ok", "qtake_no", "rst_part", "rst_done",
-    "u42_state", "u42_wait", "u42_ok", "u42_check", "u42_back"]
+    "qask", "qtake", "qrel", "qneed", "qpause", "qstate", "qview", "qtake_ok", "qtake_no", "rst_part", "rst_done"]
 # поля `hello`, которые кладут части шлюза (отпечатки применённого, копия настроек, сопряжение); значение — Json.
-# Переход `u42` полей в `hello` не кладёт: его состояние — слово `u42_state`, первое слово части после `opened`
 HelloPart = Literal["lists_hash", "svc_hash", "own_hash", "keep_hash", "keep_new", "keep_fresh", "join", "eph", "host"]
 
 
@@ -181,17 +177,6 @@ WORDS: Final[Mapping[Kind, Word]] = {
     "rst_part": Word("gateway", "restore", fields={"*": F("part")}),   # поля части — relay.py
     "rst_done": Word("server", "restore", fields={"id": F("str16"), "ok": F("bool"),
                                                  "why": F("reason_rst", need=False)}),
-    # ── u42: переход 4.2.x → 5.0.0 — ЗАКРЫТАЯ СТРОКА СЛОВАРЯ (переходный пакет `awgbot/upgrade42/`; снимается
-    #    вместе с пакетом следующим выпуском). Канал слова только возит: формы тел — `upgrade42/wire.py`, здесь —
-    #    вид, сторона и общий потолок тела (форма `u42`); на сервере тело принимает и отдаёт `Rider` семейства
-    #    `u42`, на шлюзе — часть `u42` (`gw.channel.Part`). Поля в `hello` у семейства нет: состояние шлюза
-    #    часть `u42` шлёт словом `u42_state` первым из `Part.opened`; сервер отдаёт его исполнителю семейства, как
-    #    любое слово сессии. Исполнителя нет — слова семейства пропускаются, как незнакомый вид ──
-    "u42_state": Word("gateway", "u42", fields={"*": F("u42")}),
-    "u42_wait": Word("server", "u42", fields={"*": F("u42")}),
-    "u42_ok": Word("server", "u42", fields={"*": F("u42")}),
-    "u42_check": Word("server", "u42", fields={"*": F("u42")}),
-    "u42_back": Word("server", "u42", fields={"*": F("u42")}),
 }
 
 # перечни значений полей-слов (формы с тем же именем в forms.FORM_NAMES)

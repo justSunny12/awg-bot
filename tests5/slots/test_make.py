@@ -222,16 +222,6 @@ def test_the_upper_answers_and_fails_by_the_test():
         up.traffic.release(1)
 
 
-def test_without_the_transitional_package_the_foreign_ports_are_empty():
-    up = Upper(Trail())
-    assert (up.foreign_hello, up.foreign_update) == (None, None)
-    assert [r.family for r in up.riders] == ["upd", "quorum", "restore"]
-    up = Upper(Trail(), foreign=True)
-    assert [r.family for r in up.riders] == ["upd", "quorum", "restore", "u42"]
-    assert up.foreign_update.can(2) is True and up.foreign_hello.take(2, {}, object()) is False
-    assert len(up.sessions) == 1
-
-
 def test_the_rider_stub_is_a_rider():
     up = Upper(Trail())
     rider: slots_api.Rider = up.rider("upd")

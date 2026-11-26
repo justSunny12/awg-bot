@@ -99,15 +99,15 @@ def test_clean_str():
 @pytest.mark.parametrize("form,value", [("int", 5), ("bool", False), ("ver", "5.0.0"), ("ver", "5.0.0.1"),
                                         ("hex16", "0123456789abcdef"), ("hex64", "ab" * 32), ("hex64_or_empty", ""),
                                         ("join_id", "0123456789abcdef"), ("slot", 1), ("slot", 64), ("tag", "v5.0.0"),
-                                        ("tag_or_empty", ""), ("ask_what", "snap"), ("u42", {"a": 1})])
+                                        ("tag_or_empty", ""), ("ask_what", "snap")])
 def test_take_passes_good_values(form, value):
     assert forms.take(form, value) == value
 
 
 @pytest.mark.parametrize("form,value", [("int", "5"), ("bool", 1), ("ver", "5.0"), ("ver", "v5.0.0"), ("slot", 0),
                                         ("slot", 65), ("hex16", "xyz"), ("join_id", "0123"), ("tag", "5.0.0"),
-                                        ("ask_what", "all"), ("nonce", "AAEC"), ("u42", [1, 2]),
-                                        ("u42", {"x": "a" * 5000})])
+                                        ("ask_what", "all"), ("nonce", "AAEC"),
+                                        ])
 def test_take_refuses_values_not_of_the_form(form, value):
     with pytest.raises(forms.FormError) as e:
         forms.take(form, value)

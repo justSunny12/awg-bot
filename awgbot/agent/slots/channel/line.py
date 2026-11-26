@@ -1,12 +1,10 @@
 """line.py — слот чужой линии («голая карточка»): вход по первому слову шлюза, выход первым `hello` линии сервера.
 
 Состояние — ключ `gwlink_line_N` (`store.state.Line`); нет ключа — слот пригоден. Пишет его только канал: вход —
-приветствие формы 5.x другой линии (выпуск и линия из приветствия) либо приветствие чужой формы (линии нет, выпуск
-в нём не виден); выход — первое `hello` линии сервера, в той же транзакции, что открытие сессии. Каждому слоту,
-перенесённому с 4.2.x, ключ кладёт программа переноса (`told = false`): такое состояние событий не даёт — ни входа,
-ни отбоя; о шлюзах в ходе обновления говорит переходный пакет.
+приветствие формы 5.x другой линии (выпуск и линия из приветствия); выход — первое `hello` линии сервера, в той же
+транзакции, что открытие сессии.
 
-Событие `evt_gateway_line_other` — на смену состояния (вход, другой выпуск или линия, другая форма), не на каждое
+Событие `evt_gateway_line_other` — на смену состояния (вход, другой выпуск или линия), не на каждое
 переподключение: смену держит сам ключ. Отбой `evt_gateway_line_back` — только если вход давал событие (`told`).
 Строка журнала об ответе «нужен выпуск» и о молчаливом закрытии — раз на смену состояния за процесс (отметка
 памяти по самому состоянию).
@@ -75,26 +73,6 @@ def other(ctx: Ctx, slot: int, first: First) -> Line:
     return rec
 
 
-def foreign(ctx: Ctx, slot: int) -> Line:
-    """Приветствие чужой формы: состояние с линией `None` (уже такое, в том числе положенное переносом, — без
-    записи и без события), событие на смену — без выпуска. Ответ — нынешнее состояние."""
-    with ctx.store.tx(immediate=True):
-        was = ctx.store.state.line(int(slot))
-        if was is not None and was.line is None:
-            rec = was
-            changed = False
-        else:
-            rec = Line(version=None, line=None, need=VERSION, gateway=True,
-                       since=was.since if was is not None and was.since else ctx.clock.moment(), told=True)
-            changed = True
-            ctx.store.state.line_put(int(slot), rec)
-            ctx.events.emit(OTHER, "gateway", {"slot": _slot.ref(slot, _name(ctx, slot)), "need": VERSION})
-    if _mark(ctx, slot, rec):
-        log.info("slots: шлюз слота %s пришёл приветствием чужой формы — закрываю молча%s", slot,
-                 "" if changed else ", состояние прежнее")
-    return rec
-
-
 def back(ctx: Ctx, slot: int, version: str) -> None:
     """Первое `hello` линии сервера — в транзакции открытия сессии: состояние снять, отбой — если вход его давал."""
     was = ctx.store.state.line(int(slot))
@@ -106,4 +84,4 @@ def back(ctx: Ctx, slot: int, version: str) -> None:
     log.info("slots: шлюз слота %s снова на линии сервера (выпуск %s)", slot, version)
 
 
-__all__ = ["BACK", "OTHER", "back", "foreign", "need_of", "other", "ver"]
+__all__ = ["BACK", "OTHER", "back", "need_of", "other", "ver"]

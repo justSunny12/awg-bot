@@ -45,11 +45,10 @@ def test_the_gateway_serves_exactly_twelve_operations():
                                                 "reconnect"})}
 
 
-def test_the_part_port_has_seven_methods_and_the_foreign_port_one():
+def test_the_part_port_has_seven_methods_and_there_is_no_foreign_port():
     part = {n for n in vars(api.Part) if not n.startswith("_")}
     assert part == {"name", "hello", "words", "urgent", "opened", "closed", "port"}, part
-    foreign = {n for n in vars(api.ForeignServer) if not n.startswith("_")}
-    assert foreign == {"seen"}, foreign
+    assert not hasattr(api, "ForeignServer")
 
 
 def test_the_reconnect_pauses_grow_to_five_minutes():

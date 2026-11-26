@@ -1,13 +1,11 @@
 """build.py — сборка модуля gw.channel (только шлюз).
 
     gw_parts: Bind[tuple[gw_channel_api.Part, ...]] = Bind("gw.channel.parts")
-    gw_foreign: Bind[gw_channel_api.ForeignServer] = Bind("gw.channel.foreign")
-    channel = gw_channel_build.build(base, host=gw_host.api, updates=updates.api, parts=gw_parts, foreign=gw_foreign)
+    channel = gw_channel_build.build(base, host=gw_host.api, updates=updates.api, parts=gw_parts)
     …
     gw_parts.put((lan_serves.Part(lan.api), own_serves.Part(own.api), svc_serves.Part(svc.api),
                   reserve_serves.Part(reserve.api), rekey_serves.Part(rekey.api), join_serves.Part(join.api),
-                  cfg_serves.Part(cfg.api), keep_serves.Part(keep.api), upd_serves.Part(upd.api)))   # + часть `u42`
-    # «если пакет есть»: gw_foreign.put(gp.foreign) — иначе не поставлен
+                  cfg_serves.Part(cfg.api), keep_serves.Part(keep.api), upd_serves.Part(upd.api)))
 
 Аргументы (договор сборки сверх общего вида):
 - `host` — `gw.host.api.Api`: `link_conf()` (на каждую попытку: ключ подписи — из `PrivateKey` секции
@@ -16,12 +14,9 @@
   канала `channel_port`; не прочитан или `None` — порт по умолчанию `wire.gwchan.link.DEFAULT_PORT`), `plumbing()`
   (такт `watch`: есть ли конфиг линка — по штампу `contract`: `""` — нет, `None` — не узнать);
 - `updates` — `updates.api.Api`: `alive(reason="channel")` на первое подписанное слово сервера в каждой новой сессии;
-- `parts` — место порта `api.Part`: части кортежем в порядке слоёв (часть переходного пакета — последней); берётся
-  при каждой новой сессии и при чтении порта (не при сборке). Слово, названное двумя частями, слово самого канала
+- `parts` — место порта `api.Part`: части кортежем в порядке слоёв; берётся при каждой новой сессии и при чтении порта (не при сборке). Слово, названное двумя частями, слово самого канала
   (`role`, `need_release`, `ask`, `rst_done`) или слово стороны шлюза в `Part.words()` — `AssemblyError` в долгой
   задаче (попытка подключения не идёт);
-- `foreign` — место порта `api.ForeignServer`: поставщик один или не поставлен (тогда слово чужой формы — только
-  закрытие сессии);
 - `transport` — шов соединения (`transport.Transport`: `connect(addr, port, timeout_s) -> Conn`, отказ — `OSError`;
   `Conn` — `readline(limit, timeout_s)` (`b""` — конец, `None` — за срок строки нет, длиннее `limit` —
   `transport.TooLong`), `write(data, timeout_s) -> bool`, `close()` — будит читающий поток, тот видит конец); не
@@ -74,7 +69,7 @@ import time
 from typing import Callable, Final
 
 from awgbot.agent.gw.channel._ctx import Ctx, Live, Wait
-from awgbot.agent.gw.channel.api import Api, ForeignServer, Part
+from awgbot.agent.gw.channel.api import Api, Part
 from awgbot.agent.gw.channel.client import Client
 from awgbot.agent.gw.channel.inbound import Inbound
 from awgbot.agent.gw.channel.ops import Channel
@@ -97,11 +92,11 @@ def _event_wait(event: threading.Event, timeout_s: float) -> bool:
 
 
 def build(base: Base, *, host: host_api.Api, updates: updates_api.Api, parts: Bind[tuple[Part, ...]],
-          foreign: Bind[ForeignServer], transport: Transport | None = None,
+          transport: Transport | None = None,
           monotonic: Callable[[], float] = time.monotonic, wait: Wait | None = None,
           jitter: Callable[[float, float], float] = random.uniform) -> Built[Api]:
     ctx = Ctx(clock=base.clock, store=Store(base.kernel, strict=base.strict, clock=base.clock), host=host,
-              updates=updates, parts=parts, foreign=foreign, transport=transport if transport is not None else Tcp(),
+              updates=updates, parts=parts, transport=transport if transport is not None else Tcp(),
               monotonic=monotonic, wait=wait if wait is not None else _event_wait, jitter=jitter, live=Live())
     relay = Relay(ctx)
     client = Client(ctx, Inbound(ctx, relay))

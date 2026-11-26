@@ -1,5 +1,5 @@
 """channel — канал конфигурации сервер ↔ шлюз на стороне сервера: слушатель на адресах линков, сессии слотов и
-сопряжения, первое слово (линия выпусков, чужая форма), раздача слов частям и верхним, слова сервера, такты модуля.
+сопряжения, первое слово (линия выпусков), раздача слов частям и верхним, слова сервера, такты модуля.
 
 Часть модуля (`_ports.ChannelPart`) — `Part(ctx, transport=None)`. Устройство:
 - `transport.py` — шов транспорта: откуда слушатель берёт соединения (по умолчанию — TCP на адресах линков);
@@ -7,9 +7,8 @@
 - `session.py` — сессия: нонсы, `seq`, запись и чтение строк конверта, счёт байт канала (`live.channel_add`);
 - `registry.py` — живые сессии по слотам, вытеснение второй сессией;
 - `inbound.py` — обычная сессия: открытие, порядок первых слов, раздача слов (`Words`, `Rider`), закрытие;
-- `join.py` — сессия сопряжения (`Pairing`); `line.py` — «голая карточка»; `foreign.py` — соединение чужой формы
-  у поставщика (`ForeignSession`); `deliver.py` — слово `role`; `facts.py` — канал чтением; `record.py` — записи
-  о сессии в базе.
+- `join.py` — сессия сопряжения (`Pairing`); `line.py` — «голая карточка»; `deliver.py` — слово `role`; `facts.py`
+  — канал чтением; `record.py` — записи о сессии в базе.
 
 **Как тест подаёт соединение слушателю.** Транспорт — аргумент сборки (`slots.build.build(…, transport=…)`, части —
 `Part(ctx, transport=…)`): объект с `listen(addr, port) -> Listener`, у `Listener` — `accept(timeout_s) -> Conn |
@@ -51,7 +50,7 @@ from awgbot.proto.types import Moment
 
 log = logging.getLogger("awgbot.agent.slots")
 
-RIDER_FAMILIES: Final = frozenset({"upd", "quorum", "restore", "u42"})
+RIDER_FAMILIES: Final = frozenset({"upd", "quorum", "restore"})
 DEAD_S: Final = 600                     # с — рукопожатие линка старше (или не было): сессии не быть
 DELIVER_EVERY: Final = 4                # тактов живости между сверками доставки
 

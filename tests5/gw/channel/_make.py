@@ -1,7 +1,7 @@
 """Как тесты поднимают модуль `gw.channel` — все догадки о том, чего договор не называет, в одном месте.
 
 Что из договора (`gw/channel/{api,model}.py`): двенадцать операций; порты `Part` (части со словами, перечень сборки в
-порядке слоёв) и `ForeignServer` (поставщик слова чужой формы — один или ни одного); долгая задача
+порядке слоёв); долгая задача
 `gw.channel.session` (цикл подключения с паузами `SESSION_PAUSES_S` и сдвигом ±40 %); такт `gw.channel.watch`
 (`OnDemand`, `wake=("gw.host",)`); нужды — `gw.host.env()` (порт канала), `gw.host.link_conf()` (ключ подписи из
 закрытого ключа линка и свой адрес линка из `Address` → адрес сервера `wire.gwchan.link.link_hosts`), `gw.host.link()`
@@ -11,8 +11,8 @@
 
 Сборка — по докстроке `gw/channel/build.py`:
 1. `build(base, *, host: gw.host.api.Api, updates: updates.api.Api, parts: Bind[tuple[Part, ...]],
-   foreign: Bind[ForeignServer], transport, monotonic, wait, jitter) -> Built[Api]`; перечень частей и поставщик
-   берутся при вызове (не при сборке); поставщика нет — место `foreign` не поставлено.
+   transport, monotonic, wait, jitter) -> Built[Api]`; перечень частей
+   берётся при вызове (не при сборке).
 2. Шов сети — `transport.connect(addr, port, timeout_s) -> Conn` (`_pipe.py`: `readline(limit, timeout_s)`,
    `write(data, timeout_s)`, `close()`); соединения нет — `OSError`. Срок чтения строки транспорт считает своими
    часами; тестовый — по `monotonic` сборки.
@@ -93,7 +93,6 @@ class Scene:
         self.updates = fake(updates_api.Api, "updates.Api")
         self.updates.answer("alive", True)
         self.parts: list[Any] = []
-        self.foreign: Any = None
 
     def _env(self) -> Env:
         return Env(client_subnet="10.8.0.0/24", link_if="awg-link", admin_ips=("10.8.0.2",), lan_mode=False,
@@ -155,17 +154,6 @@ class Scene:
                 on_word(kind, body)
         return handle
 
-    def provider(self, raises: BaseException | None = None) -> Any:
-        """Поставщик чужой формы по протоколу `ForeignServer`."""
-        f = fake(channel_api.ForeignServer, "ForeignServer")
-
-        def seen(word: Any, at: str) -> None:
-            self.log("seen", dict(word), at)
-            if raises is not None:
-                raise raises
-        f.answer_with("seen", seen)
-        self.foreign = f
-        return f
 
     def words(self, name: str | None = None) -> list[tuple[str, dict[str, Any]]]:
         """Принятые частями слова по порядку: (вид, тело)."""
@@ -246,11 +234,8 @@ class Ch:
     def build(self) -> Stand:
         from awgbot.agent.gw.channel import build as channel_build
         parts: Bind[Any] = bound(tuple(self.scene.parts), "gw.channel.parts")
-        foreign: Bind[Any] = Bind("gw.channel.foreign")
-        if self.scene.foreign is not None:
-            foreign.put(self.scene.foreign)
         self._st = stand(channel_build.build, NAME, self.tmp_path, role="gateway", clock=self.clock,
-                         host=self.scene.host, updates=self.scene.updates, parts=parts, foreign=foreign,
+                         host=self.scene.host, updates=self.scene.updates, parts=parts,
                          monotonic=self.clock.monotonic, transport=self.net, wait=self.waiter,
                          jitter=self.jitter)
         return self._st

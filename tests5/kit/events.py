@@ -32,12 +32,11 @@ from awgbot.proto import events_types
 from awgbot.proto.eventq import To
 
 CATALOG_PATH = Path(_proto.__file__).with_name("events.toml")
-UPGRADE42 = "upgrade42"                 # переходный пакет: владелец записей — часть целиком
 
 
 def owner_of(module: str) -> str:
     """Владелец записей каталога для модуля с этим именем на проводе."""
-    return UPGRADE42 if module == UPGRADE42 else f"agent.{module}"
+    return f"agent.{module}"
 
 
 class Catalog:

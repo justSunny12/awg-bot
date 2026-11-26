@@ -17,11 +17,11 @@
 слота нет: живую сессию оно не трогает). Постоянная часть первого слова (`kinds.first`):
 - сошлось ключом заявки — сессия сопряжения (`join.py`); другая линия — `need_release`, чужая форма — молча;
   заявке — `Pairing.refused`;
-- сошлось ключом слота: чужая форма — состояние «чужая линия» (`line.py`), затем поставщик чужой формы, если он
-  есть (`foreign.py`), иначе молча; форма 5.x другой линии — состояние и одно слово `need_release`; линия сервера —
+- сошлось ключом слота: не форма 5.x — приветствие не по форме (разрыв с отказом `damaged`, как у прочего не по
+  форме); форма 5.x другой линии — состояние «чужая линия» (`line.py`) и одно слово `need_release`; линия сервера —
   обычная сессия (`inbound.py`), в том числе `hello` с полями сопряжения после переключения на постоянные ключи.
   Нонс шлюза сверяется раньше остального тела: `hello` формы 5.x без нонса или с нонсом не по форме — разрыв с
-  отказом `nonce` (это не чужая форма: постоянная часть на месте); прочее поле не по форме — `damaged`.
+  отказом `nonce` (постоянная часть на месте); прочее поле не по форме — `damaged`.
 
 Пределы: соединений одновременно — `CONN_MAX`, ещё не приславших первое слово — `PENDING_MAX` (из них на один
 линк — `PENDING_PER_LINK`: молчащие соединения одного слота не закрывают вход прочим); новых соединений на
@@ -39,7 +39,7 @@ from typing import Callable, Final
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.slots import _slot
 from awgbot.agent.slots._ctx import Ctx
-from awgbot.agent.slots.channel import foreign, inbound, join, line, record
+from awgbot.agent.slots.channel import inbound, join, line, record
 from awgbot.agent.slots.channel.registry import Registry
 from awgbot.agent.slots.channel.session import LINE_LIMIT, Sess, seq_of
 from awgbot.agent.slots.channel.transport import Conn, Listener, TooLong, Transport
@@ -408,19 +408,20 @@ class Server:
         try:
             return kinds.parse("gateway", raw)
         except kinds.WordError as e:
-            log.warning("slots: канал — слот %s: приветствие не по форме (%s)", sess.slot, e.field or e.why)
-            if sess.kind == "slot":
-                record.fault(self._ctx, sess.slot, "damaged")
-            sess.close()
+            self._damaged(sess, e.field or e.why)
             return None
+
+    def _damaged(self, sess: Sess, what: str) -> None:
+        log.warning("slots: канал — слот %s: приветствие не по форме (%s)", sess.slot, what)
+        if sess.kind == "slot":
+            record.fault(self._ctx, sess.slot, "damaged")
+        sess.close()
 
     def _slot_first(self, sess: Sess, row: SlotRow, raw: dict[str, Json], first: First | None) -> None:
         ctx = self._ctx
         if first is None:
-            line.foreign(ctx, row.id)
-            sess.kind = "foreign"
-            if not foreign.offer(ctx, sess, raw, self._keep, self._gone):
-                sess.close()
+            # постоянной части нет — то же, что приветствие не по форме: ни поставщика, ни отдельной ветки
+            self._damaged(sess, "first")
             return
         if first.line != LINE:
             if not self._nonce(sess, raw):
@@ -435,18 +436,6 @@ class Server:
             return
         sess.agent, sess.line = first.version, first.line
         inbound.run(ctx, self._reg, sess, hello, self._role)
-
-    def _keep(self, sess: Sess) -> bool:
-        if self._ctx.store.rows.get(sess.slot) is None:
-            return False
-        with self._reg.turn(sess.slot):
-            old = self._reg.put(sess)
-        if old is not None:
-            old.close()
-        return True
-
-    def _gone(self, sess: Sess) -> None:
-        self._reg.off(sess)
 
     def _join_first(self, sess: Sess, raw: dict[str, Json], first: First | None) -> None:
         ctx = self._ctx

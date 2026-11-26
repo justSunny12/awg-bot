@@ -115,25 +115,19 @@ class Upper:
     `reserve`, `backups`; поставщики чужой формы — переходный пакет). Ответ метода — `values["порт.метод"]`
     (функция — зовётся аргументами вызова); отказ — `errors["порт.метод"]`."""
 
-    def __init__(self, trail: Trail, *, foreign: bool = False) -> None:
+    def __init__(self, trail: Trail) -> None:
         self.trail = trail
         self.values: dict[str, Any] = {
             "traffic.active": None, "traffic.release": None, "traffic.mark": 1, "traffic.on": True, "policy.put": None, "filter.refresh": None,
             "filter.enabled": True, "releases.running": False, "releases.in_flight": False,
-            "releases.for_join": m.JoinRelease(version=VERSION, kit=False), "sections.of": {},
-            "foreign_hello.take": False, "foreign_update.can": True, "foreign_update.start": None}
+            "releases.for_join": m.JoinRelease(version=VERSION, kit=False), "sections.of": {}}
         self.errors: dict[str, BaseException] = {}
         self.traffic = self._port(slots_api.Traffic, "traffic", ("active", "release", "mark", "on"))
         self.policy = self._port(slots_api.Policy, "policy", ("put",))
         self.filter = self._port(slots_api.Filter, "filter", ("refresh", "enabled"))
         self.releases = self._port(slots_api.Releases, "releases", ("running", "in_flight", "for_join"))
         self.sections = self._port(slots_api.Sections, "sections", ("of",))
-        families = ("upd", "quorum", "restore") + (("u42",) if foreign else ())
-        self.riders = tuple(RiderStub(f, trail) for f in families)
-        self.foreign_hello = self._port(slots_api.ForeignHello, "foreign_hello", ("take",)) if foreign else None
-        self.foreign_update = (self._port(slots_api.ForeignUpdate, "foreign_update", ("can", "start"))
-                               if foreign else None)
-        self.sessions: list[Any] = []                  # соединения, отданные поставщику `ForeignHello.take`
+        self.riders = tuple(RiderStub(f, trail) for f in ("upd", "quorum", "restore"))
 
     def _port(self, proto: type, name: str, methods: Sequence[str]) -> Any:
         f = fake(proto, name)
@@ -144,8 +138,6 @@ class Upper:
     def _rec(self, name: str) -> Callable[..., Any]:
         def call(**args: Any) -> Any:
             self.trail.add("port", name, args)
-            if name == "foreign_hello.take":
-                self.sessions.append(args.get("session"))
             err = self.errors.get(name)
             if err is not None:
                 raise err

@@ -40,7 +40,6 @@ URGENCY: Final = ("critical", "normal", "silent")
 SIDES: Final = ("server", "gateway")
 SIDED_AREA: Final = "gateway"
 VERBS: Final = ("open", "do")                         # глаголы смысловых кнопок
-UPGRADE42: Final = "upgrade42"                        # владелец-часть событий переходного пакета 5.0.0
 
 RECORD_FIELDS: Final = frozenset({
     "owner", "side", "variants", "audience", "urgency", "ttl", "thread", "clears", "dedup", "once", "escalate",
@@ -55,7 +54,7 @@ DEFAULT_TTL: Final[Mapping[str, str]] = {"critical": "24h", "normal": "6h", "sil
 
 _KIND: Final = re.compile(r"evt_[a-z][A-Za-z0-9]*(_[a-z0-9]+)+")
 _SIGNAL: Final = re.compile(r"sig_[a-z]+(_[a-z0-9]+)+")
-_OWNER: Final = re.compile(r"agent(\.[a-z][a-z0-9_]*){1,4}|" + UPGRADE42)
+_OWNER: Final = re.compile(r"agent(\.[a-z][a-z0-9_]*){1,4}")
 _VARIANT: Final = re.compile(r"[a-z0-9_]+")
 _FIELD: Final = re.compile(r"[a-z][a-z0-9_]*")
 _REASON_FIELD: Final = re.compile(r"reason|error|why|cause|[a-z0-9_]+_why|[a-z0-9_]+_reason")
@@ -191,7 +190,7 @@ def _owner(kind: str, raw: Mapping[str, Any]) -> str:
     if owner is None:
         raise _bad(kind, "owner", "у записи нет владельца")
     if not isinstance(owner, str) or _OWNER.fullmatch(owner) is None:
-        raise _bad(kind, "owner", f"владелец {owner!r} — «agent.<модуль>» или «{UPGRADE42}»")
+        raise _bad(kind, "owner", f"владелец {owner!r} — «agent.<модуль>»")
     return owner
 
 
