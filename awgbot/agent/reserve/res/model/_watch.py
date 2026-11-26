@@ -88,10 +88,10 @@ class QuorumMine:
 @dataclass(frozen=True)
 class GatewayVoice:
     node: Node
-    slot: int                              # слот шлюза второго сервера (его номер у него)
-    name: Annotated[str, Max(64)]          # имя шлюза, как его назвал второй сервер
+    slot: int                              # слот шлюза второго сервера (его номер у него); подпись — дело бота
     view: ViewWord
     since: Moment | None
+    silent: bool                           # слова нет: гостевой канал шлюза не жив либо он ещё не говорил
 
 
 @dataclass(frozen=True)

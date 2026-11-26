@@ -71,17 +71,20 @@
 чтения экранов (`reads`), сессия (`st_part` — часть `st.quo`), удаление пары (`pair`: `leftovers` — `unpaired(cur)` в
 транзакции перехода, раньше `Engine.clear_pair`).
 
-Сборка (`build.py` подпакета): `Quorum(engine, kernel, state, keys, take, session, guestlink, guest, store, journal,
-host, slots, peers, traffic, updates, settings, net, clock, mono, spread, record, name)` — `engine: fsm.engine.Engine`
-(автоматы `quorum_lead`, `quorum_cand`; исполнитель `Call(QKeysAct)`), `kernel` (транзакции вокруг перехода), `state:
+Сборка (`build.build` подпакета): `build(engine, kernel, state, keys, take, session, guestlink, guest, store, host,
+slots, peers, traffic, updates, settings, net, clock, mono, spread, *, record, name, pkg, admin_open, routes=None)` —
+отдаёт запись `build.Server`: объект протокола `Quorum` (`quorum.ServerQuorum`), таблицу слов и стороны.
+`engine: fsm.engine.Engine`
+(автоматы `quorum_lead`, `quorum_cand`, `quorum_back`; исполнитель `Call(QKeysAct)`; эпоха и роль журнала — проекцией
+`JrnView`), `kernel` (транзакции вокруг перехода), `state:
 kernel.state.State` (ключи `rsv_qkeys` и `rsv_qkeys_in` — секрет;
 ключи `rsv_quorum`, `rsv_probes` — состав и зонды), `keys:
 pair.keys.api.Keys` (`shares`, `code_box`, `info`), `take: take.api.Take` (`block`, `open_input`), `session:
 session.api.Session` (`say`, `alive`, `peer_st`), `guestlink: session.api.GuestLink` (`say`, `alive`, `peers`),
 `guest: guest.ctl.api.GuestSide` (`quorum` — состав линии основы гостевому экземпляру на этом сервере; нет связи —
 `ConnectionError`; шов `cand_needs.GuestWord`),
-`store: pair.store.api.PairStore` (`paired`, роль — своя линия), `journal: journal.store.api.JournalStore` (`meta` —
-эпоха и роль чтением), `host: QuorumHost`, `slots` (`list`, `channel`, `say`, `channel_touch`), `peers` (`addr_put`,
+`store: pair.store.api.PairStore` (`paired`, роль — своя линия), `host: QuorumHost`, `slots` (`list`, `channel`,
+`channel_alive`, `say`, `channel_touch`), `peers` (`addr_put`,
 `addr_drop` — второй адрес под ответчик; `ifaces`, `params`, `addrs`, `show`, `probe_put`, `drop` — пиры-зонды и
 параметры зондов), `traffic` (`live`), `updates` (`running`), `settings` (`reserve.quorum.*`,
 `reserve.probe_seconds`), `net: Callable[[], Dgram]` (новый шов датаграмм на каждый сокет — ответчик и по одному на
@@ -89,17 +92,25 @@ session.api.Session` (`say`, `alive`, `peer_st`), `guestlink: session.api.GuestL
 `clock: kernel.clock.Clock`, `mono` — монотонные часы (машины `agent/quorum` считают по ним), `spread` —
 `agent/quorum.api.Spread` (разброс повтора опроса), `record: record.api.Record` (`own_ip`, `peer_ip` — шов
 `probe_model.Addrs`: конечные точки зондов, сверка хоста `qprobe`, общие сети голосующих), `name` —
-`lead_needs.ServerName` (имя своего сервера полям событий; у продукта — `configs.server_name`).
+`lead_needs.ServerName` (имя своего сервера полям событий; у продукта — `configs.server_name`), `pkg` —
+`cand_needs.PkgRead` (принятый пакет второй стороны; у продукта — `package.api.Package.received`), `admin_open` —
+`cand_needs.AdminOpened` (открывал ли здесь бота администратор второй стороны), `routes` — готовая таблица слов
+(не названа — новая).
 
-Сторону лидера сервера — всё, кроме автомата `quorum_cand`, его слов и чтений, — собирает `build.build_server(engine,
-kernel, state, keys, session, store, host, slots, peers, traffic, updates, settings, net, clock, mono, spread, *,
-record, name, routes=None)`, до `engine.start()`: автомат `quorum_lead` регистрирует сборка стороны лидера
-(`lead_build.build_lead`), исполнителя `Call(QKeysAct)` — сборка стороны ключей (`qk_build.build_qk`); второй
-регистрации у движка нет. Слова канала пары и слова своих шлюзов расходятся по таблице `routes.Routes` (тип слова →
-обработчики в порядке регистрации, до первого «взял»; никто не взял — строка журнала): сторона кандидата
-регистрирует в той же таблице свои обработчики (типы и швы общей части — `serve_model.py`). Такты и долгую задачу
-ядру (`reserve.quorum`, `reserve.quorum_probe`, `reserve.quorum_sockets`) объявляет общая сборка резерва: подпакет
-отдаёт входы `tick`, `probe_tick`, `run`.
+Сборка одна и зовётся до `engine.start()`: три автомата у движка регистрирует она (`quorum_lead` — сборка стороны
+лидера `lead_build.build_lead`, `quorum_cand` и `quorum_back` — сборка сторон кандидата `cand_build`), исполнителя
+`Call(QKeysAct)` — сборка стороны ключей (`qk_build.build_qk`); второй регистрации у движка нет. Действия автоматов
+кандидата — слова `PairSay` и `GwSay`: их исполнителей движку называет сборка сессии. Слова канала пары и слова
+своих шлюзов расходятся по таблице `routes.Routes` (тип слова → обработчики в порядке регистрации, до первого «взял»;
+никто не взял — строка журнала). Порядок регистрации: сторона лидера; затем кандидат линии второй стороны (`qkeys`,
+`qmem`, `qstate` о её линии, `qpause`); затем кандидат своей линии в отъезде (слова своих шлюзов о клоне: `qview{t:
+r}`, `qtake_ok`, `qtake_no`). У каждого вида слова, который приходит серверу по каналу пары либо от своего шлюза,
+приёмник есть. Слова гостевого канала таблицей не идут: их берёт сторона кандидата линии второй стороны
+(`guest_word_in`). Сроки сторон кандидата укорачивают ожидание оборота долгой задачи (`Sockets.cand_by`,
+`Sockets.qback_by`), отметку удержания пробе своего голосующего даёт держатель машины кандидата
+(`OwnVoters.hold_by`) — всё это сборка называет один раз. Такты и долгую задачу ядру (`reserve.quorum`,
+`reserve.quorum_probe`, `reserve.quorum_sockets`) объявляет общая сборка резерва: подпакет отдаёт входы `tick`,
+`probe_tick`, `run`.
 
 Сборка гостя: `GuestQuorum(engine, ctl, net, clock, mono)` — лидер линии основы у гостя над базой гостя; сокет ответчика гость открывает в своей зоне сам: обычный сокет
 UDP на втором адресе клона (`responder_addr(l, clone=True)`) и порту из слова хозяина, без привязки к интерфейсу,
@@ -219,8 +230,8 @@ class Quorum(Protocol):
         `word:quorum_pair`); о её линии с `holder: peer` — её лидер следует и ждёт моего слова (`quorum_cand`
         `word:quorum_pair`: ответ `qstate{holder: peer}` либо ничего), `qkeys` (точка и ящики от основы — в
         `rsv_qkeys_in` стороны резерва, ответ `qkeys_ok`), `qkeys_ok` (подтверждение держателя), `qview` (её голосующий
-        о моём боте — копия лидеру), `qpause` (пауза её лидера — свой голосующий). Слово не своей линии — строкой
-        журнала, ничего."""
+        о моём боте: взгляд и его момент — чтению `mine`, пока счёта по пробам нет; счёт лидера идёт по пробам, не
+        по слову), `qpause` (пауза её лидера — свой голосующий). Слово не своей линии — строкой журнала, ничего."""
 
     def ask_no(self, word: AskNo) -> None:
         """`ask_no{code}` лидера второй стороны на просьбу «забираю» — событие `word:ask_no` автомату
@@ -298,12 +309,17 @@ class Quorum(Protocol):
         Счёт (`yes`), пробы, ограждение и ничья — только когда лидер здесь и машина лидера есть; иначе `yes` —
         `None`, взгляд шлюза — по его слову, голосующие «молчат». `role` без машины: в отъезде — `follow`, дома —
         `lead`. `leader_here` — не отъезд; в отъезде голосующие — свой сервер и шлюзы (о клоне у второго сервера).
-        `back` — счёт стороны кандидата о своём клоне; без неё — ложь."""
+        В отъезде при известном счёте стороны `quorum_back` (`back_seen`): `yes` и `voters` — её счёт о клоне,
+        `back` истинно; иначе `back` — ложь."""
 
     def peer(self) -> QuorumPeer | None:
-        """Голоса о боте второй стороны (кандидат): включён ли её кворум, свой взгляд и с какого момента, её «да» по
-        её `st.quo`, шлюзы основы на гостевом канале, слепота своего зонда, счёт кандидата и ничья. Пары нет —
-        `None`."""
+        """Голоса о боте второй стороны (кандидат): включён ли её кворум (её `st.quo`) и сколько у неё голосующих,
+        свой взгляд, его момент и «да» из последнего ответа её лидера (свой голосующий), шлюзы её действующего
+        состава (взгляд — последнее слово шлюза по гостевому каналу, пока канал жив; слова нет — `silent`), слепота
+        своего зонда (только при включённом кворуме), счёт машины кандидата и ничья. `candidate` — пока машина
+        есть: «вижу» и «нет» её счёта, свой взгляд, как его знает машина, объявлена ли ничья, `deadline` — когда
+        машина начнёт подтверждать «забираю», если голоса удержатся (`Candidate.ripe_at`; решение идёт либо его
+        не будет — `None`). Пары нет — `None`. Ничего не пишет и взгляда голосующего не трогает."""
 
     def back_seen(self) -> Seen | None:
         """В отъезде: сколько голосующих видят мой бот на втором сервере — счёт машины кандидата своей линии
