@@ -54,7 +54,8 @@
 Сборка (`build.py` подпакета): `Quorum(engine, kernel, state, keys, take, session, guestlink, store, journal, host,
 slots, peers, traffic, updates, settings, net, clock, mono, spread, record, name)` — `engine: fsm.engine.Engine`
 (автоматы `quorum_lead`, `quorum_cand`; исполнитель `Call(QKeysAct)`), `kernel` (транзакции вокруг перехода), `state:
-kernel.state.State` (ключ `rsv_qkeys`, секрет; ключи `rsv_quorum`, `rsv_probes` — состав и зонды), `keys:
+kernel.state.State` (ключи `rsv_qkeys` и `rsv_qkeys_in` — секрет;
+ключи `rsv_quorum`, `rsv_probes` — состав и зонды), `keys:
 pair.keys.api.Keys` (`shares`, `code_box`, `info`), `take: take.api.Take` (`block`, `open_input`), `session:
 session.api.Session` (`say`, `alive`, `peer_st`), `guestlink: session.api.GuestLink` (`say`, `alive`, `peers`),
 `store: pair.store.api.PairStore` (`paired`, роль — своя линия), `journal: journal.store.api.JournalStore` (`meta` —
@@ -195,7 +196,7 @@ class Quorum(Protocol):
         больше моей — принятие, `holder: peer` с эпохой больше моей — возврат эпохи (`quorum_lead`
         `word:quorum_pair`); о её линии с `holder: peer` — её лидер следует и ждёт моего слова (`quorum_cand`
         `word:quorum_pair`: ответ `qstate{holder: peer}` либо ничего), `qkeys` (точка и ящики от основы — в
-        `rsv_qkeys` стороны резерва, ответ `qkeys_ok`), `qkeys_ok` (подтверждение держателя), `qview` (её голосующий
+        `rsv_qkeys_in` стороны резерва, ответ `qkeys_ok`), `qkeys_ok` (подтверждение держателя), `qview` (её голосующий
         о моём боте — копия лидеру), `qpause` (пауза её лидера — свой голосующий). Слово не своей линии — строкой
         журнала, ничего."""
 

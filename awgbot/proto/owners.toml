@@ -942,7 +942,7 @@ replica = { pkg = "out", merge = "cur" }
 
 # Настройка линии и отметки тел — не эпизод (эпизоды — строки автоматов). По подпакетам: pair — rsv_keys (ключи
 # переезда M, K и их поколения, отметки), rsv_code (прямая аварийного кода, ящик кода, момент показа кода); quorum —
-# rsv_qkeys, rsv_quorum, rsv_probes; package — rsv_pkg_due, rsv_pkg_sent, rsv_pkg_in; zone — rsv_guest_links,
+# rsv_qkeys, rsv_qkeys_in (ключи линии второй стороны у резерва), rsv_quorum, rsv_probes; package — rsv_pkg_due, rsv_pkg_sent, rsv_pkg_in; zone — rsv_guest_links,
 # rsv_gw_links; record — rsv_dns (провайдер и исход последней пробы); journal — rsv_jrn_out, rsv_jrn_in,
 # rsv_tail_keys, rsv_tail_done; move — rsv_traffic, move_notified; rfpeer — rsv_rfpeer.
 # move_notified — «переподключи VPN» уже ушло (один раз на переезд): единственный ключ, который едет гостю.
@@ -956,11 +956,11 @@ keys = [
     "move_notified",
     "rsv_keys", "rsv_code", "rsv_pkg_due", "rsv_pkg_sent", "rsv_pkg_in", "rsv_guest_links", "rsv_gw_links",
     "rsv_traffic", "rsv_dns", "rsv_jrn_out", "rsv_jrn_in", "rsv_tail_done", "rsv_tail_keys",
-    "rsv_quorum", "rsv_probes", "rsv_qkeys", "rsv_rfpeer",
+    "rsv_quorum", "rsv_probes", "rsv_qkeys", "rsv_qkeys_in", "rsv_rfpeer",
 ]
 jrn = { move_notified = "решение" }
 replica = { move_notified = "in" }
-secret = ["rsv_keys", "rsv_code", "rsv_qkeys", "rsv_probes", "rsv_guest_links", "rsv_dns"]
+secret = ["rsv_keys", "rsv_code", "rsv_qkeys", "rsv_qkeys_in", "rsv_probes", "rsv_guest_links", "rsv_dns"]
 
 [state.st_reserve.backup]
 rsv_code = "out"
@@ -972,6 +972,7 @@ rsv_tail_keys = "out"
 rsv_quorum = "out"
 rsv_probes = "out"
 rsv_qkeys = "out"
+rsv_qkeys_in = "out"
 rsv_rfpeer = "out"
 
 [stateprefix."rsv_"]

@@ -32,6 +32,7 @@ from typing import Annotated, Final, Literal
 from awgbot.agent.quorum.model import CandidateStep, Members, Off, Tally, Timing
 from awgbot.agent.reserve.fsm.views import CandState, InView, Taking
 from awgbot.agent.reserve.model import MoveFail, OpenFail, TakeBlock
+from awgbot.agent.reserve.pair.keys.model import Gen, HexSecret, MPrint
 from awgbot.agent.reserve.res.model import CodeBy
 from awgbot.agent.reserve.take.model import CodeIn, OpenBy
 from awgbot.agent.wire.quorum.members import MembersForm
@@ -150,12 +151,16 @@ class CandData:
 @dataclass(frozen=True)
 class CandFacts:
     """Снимок фактов `quorum_cand`: пара есть; линия второй стороны (`side`), её состав (`members`, из `qmem` или
-    `st.quo`), её кворум включён по её `st.quo` (`active`), почему он не включён (`off`: свои причины — цифры не
-    сходятся, `release` при `SessionView.line_peer`, — затем названные ею в `st.quo.why`, какие разобрал `Off.parse`),
+    `st.quo`), её кворум включён по её `st.quo` (`active`), почему он не включён (`off`: свои причины — цифры её
+    лидера из `st.quo.tm` расходятся с моими: `timing` без правила; `release` при `SessionView.line_peer`, — затем
+    названные ею в `st.quo.why`, какие разобрал `Off.parse`; одна причина — один раз),
     цифры её лидера (`timing`), я в составе (`me_in`), голосующих
     (`v`); приём второй стороны (`InView`: идёт ли он — `HOSTING`); почему приём сейчас не начнётся (`take.block`
-    для `dead`/`rf` и `code`); свой взгляд на её бот (голосующий второго сервера: `see` / `sus` / `uns`), свой зонд
-    слеп; она на связи по линку и с какого момента нет; ящик кода поколения её пакета есть; машина кандидата в
+    для `dead`/`rf` и `code`); свой взгляд на её бот, каким его получает машина (`own` — голосующий о её сервере:
+    `see` / `sus` / `uns` / `held`; голосующего нет либо зонд слеп — `new`); свой зонд слеп (`blind`: пробы не уходят
+    из сокета либо голосующего нет дольше предела `lead_moves.blind_limit` по своим цифрам; пока идёт приём её
+    пользователей — не слеп); она на связи по линку и с какого момента нет; ящик кода её линии того же `M`, что её
+    пакет у меня, есть (`code_box` — `cand_needs.PeerKeysRead`); машина кандидата в
     памяти процесса (`exists`). Полям событий и словам: имя своего сервера (`me`; пусто — не названо) и её имя
     (`peer`: как она назвала себя в `st`, иначе по строке пары); сессия канала пары открыта (`session_up` — поле
     `linked`); `peer_alive` — `Session.alive()`: сессия открыта и живость второй стороны не `down` (просьба `ask`
@@ -252,6 +257,38 @@ class PeerQ:
 
 
 @dataclass(frozen=True)
+class PeerKeys:
+    """Ключи линии второй стороны у этого сервера (сторона резерва) одного поколения `M` — принятое слово `qkeys`:
+    точка этого сервера на её прямой кода и ящик кода (`cy`, `cbox`), поколение прямой кода (`c_gen`); пока её кворум
+    решает — точка этого сервера на многочлене (`y`), ящик кворума, порог, поколение и отпечаток многочлена (части
+    многочлена в слове не было — `q_gen` и `thr` нули, `qf`, `y`, `qbox` пусты); когда принято. Секрет: точки и ящики
+    идут только входам процесса открытия (`take.model.CodeSecret`, `SharesSecret`)."""
+    l: Side
+    m_gen: Gen
+    mf: MPrint
+    c_gen: Gen
+    cy: HexSecret
+    cbox: HexSecret
+    at: Moment
+    q_gen: Gen = 0
+    thr: Annotated[int, Min(0), Max(255)] = 0
+    qf: MPrint = ""
+    y: HexSecret = ""
+    qbox: HexSecret = ""
+
+
+@dataclass(frozen=True)
+class PeerKeysState:
+    """Запись `rsv_qkeys_in` (секрет; в копию не идёт; удаление пары снимает по реестру): последние принятые ключи
+    её линии (`cur`) и ключи прежнего поколения `M` (`prev` — пока её пакет у меня прежнего поколения, открывать его
+    нужно ими). Слово другого `M` (другой номер либо тот же номер с другим отпечатком — основа восстановлена из
+    копии) сдвигает `cur` в `prev`; слово того же `M` заменяет `cur` на месте, `prev` цел. Записи нет — вторая сторона
+    повторяет `qkeys`, пока не получит `qkeys_ok`."""
+    cur: PeerKeys
+    prev: PeerKeys | None = None
+
+
+@dataclass(frozen=True)
 class OpenReady:
     """Тело `take:input`: вход процесса открытия по точкам положен в память `take` под номером `oid`
     (`Take.open_input` — раньше события)."""
@@ -291,4 +328,4 @@ AskNoIn = AskNo                          # тело `word:ask_no`
 
 __all__ = ["ASK_BUSY_MAX", "AskNoIn", "CAND_STATES", "CODE_TRIES", "CODE_WINDOW_S", "CandData", "CandFacts",
            "CandTableEvent", "CandTick", "CandTie", "CodeClosed", "CodeTaken", "CodeWin", "InFailed", "Manual", "NEED_RETRY_S",
-           "OpenReady", "PeerQ", "QMem", "ShareIn", "TakeReply", "Took"]
+           "OpenReady", "PeerKeys", "PeerKeysState", "PeerQ", "QMem", "ShareIn", "TakeReply", "Took"]
