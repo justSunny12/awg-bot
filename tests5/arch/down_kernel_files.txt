@@ -1,0 +1,33 @@
+# Файлы ядра агента awgbot/agent/kernel/** без шагов схемы (steps/sNNN): закрытый перечень.
+# Строка с пояснением после «  # » — предметный файл: его место у модуля-владельца, из ядра он
+# только уходит. Сторож — tests5/arch/test_down_shared_layers.py. Новый файл в ядре — это
+# решение о границе ядра, а не правка перечня по ходу дела; файл ушёл — строка снимается,
+# потолки в тесте опускаются.
+awgbot/agent/kernel/__init__.py
+awgbot/agent/kernel/actlog.py
+awgbot/agent/kernel/actor.py
+awgbot/agent/kernel/clock.py
+awgbot/agent/kernel/conf.py
+awgbot/agent/kernel/db.py
+awgbot/agent/kernel/dbnames.py
+awgbot/agent/kernel/errors.py
+awgbot/agent/kernel/events/__init__.py
+awgbot/agent/kernel/events/items.py
+awgbot/agent/kernel/events/outbox.py
+awgbot/agent/kernel/events/queue.py
+awgbot/agent/kernel/events/signals.py
+awgbot/agent/kernel/host/__init__.py
+awgbot/agent/kernel/host/client.py
+awgbot/agent/kernel/host/errors.py
+awgbot/agent/kernel/host/job.py
+awgbot/agent/kernel/idem.py
+awgbot/agent/kernel/migrate.py
+awgbot/agent/kernel/sched.py
+awgbot/agent/kernel/schedrun.py
+awgbot/agent/kernel/schema.py
+awgbot/agent/kernel/secretfile.py
+awgbot/agent/kernel/starts.py
+awgbot/agent/kernel/state.py
+awgbot/agent/kernel/storebase.py
+awgbot/agent/kernel/wgkeys.py  # предметное: ключи и параметры обфускации AWG
+awgbot/agent/kernel/wiring.py

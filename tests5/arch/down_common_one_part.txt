@@ -1,0 +1,43 @@
+# Модули awgbot/common/**, которые берёт меньше двух частей из proto, core, agent, render (сами
+# или через другой модуль common): «файл: кто берёт». Сторож — tests5/arch/test_down_shared_layers.py.
+# Перечень только убывает: модуль переехал в свою часть или стал общим на деле — строка
+# снимается, потолок в тесте опускается.
+awgbot/common/alertmail.py: никто
+awgbot/common/allowedips.py: agent
+awgbot/common/awgconf.py: никто
+awgbot/common/backoff.py: agent
+awgbot/common/codeform.py: никто
+awgbot/common/compat.py: agent
+awgbot/common/config.py: agent
+awgbot/common/conflayout.py: agent
+awgbot/common/dnsauth.py: agent
+awgbot/common/gwchan/gwcfg/__init__.py: render
+awgbot/common/gwchan/gwcfg/check.py: render
+awgbot/common/gwchan/gwcfg/doc.py: render
+awgbot/common/gwchan/gwcfg/prints.py: render
+awgbot/common/idwire.py: agent
+awgbot/common/lanspace.py: никто
+awgbot/common/livestep.py: agent
+awgbot/common/net4.py: agent
+awgbot/common/netbytes.py: никто
+awgbot/common/pairid1.py: agent
+awgbot/common/pairproto.py: agent
+awgbot/common/pairtoken.py: agent
+awgbot/common/probenet.py: agent
+awgbot/common/quorum/__init__.py: agent
+awgbot/common/quorum/candidate.py: никто
+awgbot/common/quorum/leader.py: никто
+awgbot/common/quorum/members.py: agent
+awgbot/common/quorum/probe.py: agent
+awgbot/common/quorum/timing.py: agent
+awgbot/common/quorum/voter.py: agent
+awgbot/common/rsvsize.py: никто
+awgbot/common/scriptout.py: никто
+awgbot/common/settings.py: agent
+awgbot/common/shamir.py: agent
+awgbot/common/smbdns.py: core
+awgbot/common/srvaddr.py: agent
+awgbot/common/tokenwire.py: agent
+awgbot/common/uihand.py: agent
+awgbot/common/uiport.py: agent
+awgbot/common/wgconf.py: render

@@ -1,0 +1,52 @@
+# Разрешённые чтения чужого ресурса — пары из `reads` реестра awgbot/proto/owners.toml:
+# «вид имя ← читатель». Сторож — tests5/arch/test_down_shared_layers.py. Перечень только
+# убывает: чтение заменено операцией договора владельца — строка снимается, потолок в тесте
+# опускается.
+conf agent/secrets.env ← agent.slots
+conf bot/display.yaml ← core.files
+conf core/bot.env* ← bot
+conf core/bot.env* ← core.files
+db jrn_tail ← tool.rsvbusy
+db rsv_machine ← tool.rsvbusy
+file /etc/amnezia/amneziawg/* ← core.files
+file /etc/amnezia/amneziawg/* ← core.link
+file /etc/amnezia/amneziawg/* ← core.zone
+file /etc/awg-bot/awg.state ← installer
+file /root/gw-* ← core.files
+file /run/awg-bot-guest/* ← agent.reserve.guest
+file /usr/local/bin/awg-bot ← core.update
+file /usr/local/bin/awg-bot ← core.zone
+file /var/lib/awg-bot-guest/* ← agent.reserve.guest
+file /var/lib/awg-bot/backups/* ← core.update
+file /var/lib/awg-bot/backups/* ← installer
+file /var/lib/awg-bot/reserve/guest.pkg ← core.zone
+file /var/lib/awg-bot/reserve/jrn/* ← core.zone
+file /var/lib/awg-bot/reserve/out/base-*.db ← agent.backups
+file /var/lib/awg-bot/update-running ← core.update
+netns awg-guest ← core.net
+netns awg-quo ← core.net
+nft inet awg_gw_guard ← core.fw
+nft inet awg_lan ← core.fw
+sock /run/awg-core/core.sock ← agent.kernel
+tool rsvbusy ← agent.reserve.fsm
+tool rsvbusy ← agent.reserve.journal
+unit avahi-daemon.service ← core.unit
+unit awg-agent.service ← core.unit
+unit awg-bot-routing.service ← core.dns
+unit awg-bot-routing.service ← core.unit
+unit awg-bot.service ← core.link
+unit awg-bot.service ← core.unit
+unit awg-link-gw.service ← core.unit
+unit awg-link@* ← core.unit
+unit awg-pair.service ← core.unit
+unit awg-quick@* ← core.unit
+unit awg-rsv-gw.service ← core.unit
+unit awgbot-admin-dns.service ← core.unit
+unit dnsmasq.service ← core.dns
+unit dnsmasq.service ← core.route
+unit dnsmasq.service ← core.unit
+unit firewalld.service ← core.host
+unit firewalld.service ← core.unit
+unit nftables.service ← core.fw
+unit nftables.service ← core.unit
+unit ssh* ← core.host
