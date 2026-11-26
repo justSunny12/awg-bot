@@ -1,0 +1,180 @@
+"""Части пакета и направление импортов между ними; чужой модуль, его договор и закрытое."""
+from __future__ import annotations
+
+import sys
+
+from .paths import PKG
+
+
+# ── направление ─────────────────────────────────────────────────────────────
+
+# часть → части awgbot, которые ей можно импортировать
+RULES: dict[str, frozenset[str]] = {
+    "proto": frozenset({"proto", "common"}),
+    "common": frozenset({"common"}),
+    "render": frozenset({"proto", "common", "render"}),
+    "core": frozenset({"proto", "common", "core"}),
+    "agent": frozenset({"proto", "common", "render", "agent"}),
+}
+# сторонние пакеты: в proto — ни одного, в common — только YAML, в core — только PyNaCl
+# (подпись выпусков проверяет core, а ed25519 в стандартной библиотеке нет)
+THIRD_PARTY: dict[str, frozenset[str] | None] = {
+    "proto": frozenset(), "core": frozenset({"nacl"}), "common": frozenset({"yaml", "ruamel"}),
+}
+STDLIB = frozenset(sys.stdlib_module_names)
+# модули common, которые при импорте читают окружение и YAML установки:
+# частям без состояния (proto, core, render) и договорам агента — нельзя
+HEAVY_COMMON = ("awgbot.common.config", "awgbot.common.settings")
+NO_HEAVY_COMMON = frozenset({"proto", "core", "render"})
+
+
+def is_heavy_common(target: str, prefix: str = "awgbot") -> bool:
+    return any(target == h or target.startswith(h + ".")
+               for h in (f"{prefix}{x[len('awgbot'):]}" for x in HEAVY_COMMON))
+# договор модуля — `api` (сигнатуры операций) и `model` (типы); путь к нему внутри чужого
+# модуля не идёт через его хранилище, такты, события и закрытое
+CONTRACT = frozenset({"api", "model"})
+CLOSED = frozenset({"store", "jobs", "events"})
+
+
+def _private(seg: str) -> bool:
+    return seg.startswith("_") and not seg.startswith("__")
+
+
+def contract_problem(rest: list[str], tail: bool = False) -> str | None:
+    """Почему путь `rest` внутри чужого модуля (сегменты после `<часть>.<модуль>`) —
+    не договор; `None` — договор. Импорт (`tail=False`): последний сегмент — `api`
+    или `model`. Цепочка атрибутов или импортированное имя (`tail=True`): после
+    первого `api`/`model` идут имена внутри договора. В середине и в хвосте нет
+    `store`, `jobs`, `events` и закрытого `_…`; вложенные модули законны."""
+    if tail:
+        ends = [i for i, b in enumerate(rest) if b in CONTRACT]
+        if not ends:
+            return "не договор"
+        middle, after = rest[:ends[0]], rest[ends[0] + 1:]
+    else:
+        if not rest or rest[-1] not in CONTRACT:
+            return "не договор"
+        middle, after = rest[:-1], []
+    bad = [b for b in (*middle, *after) if b in CLOSED or _private(b)]
+    return f"через {', '.join(bad)}" if bad else None
+
+
+def is_agent_contract(target: str, prefix: str = "awgbot", tail: bool = False) -> bool:
+    """`<prefix>.agent.<модуль>(.<вложенный>)*.{api,model}`: модуль — не `kernel`,
+    не плоский файл и не закрытый, путь — по `contract_problem`."""
+    bits = target.split(".")
+    if len(bits) < 4 or bits[0] != prefix or bits[1] != "agent":
+        return False
+    if bits[2] == "kernel" or bits[2] in AGENT_FLAT or _private(bits[2]):
+        return False
+    return contract_problem(bits[3:], tail) is None
+
+
+def is_core_contract(target: str, prefix: str = "awgbot", tail: bool = False) -> bool:
+    """`<prefix>.core.<модуль>(.<вложенный>)*.{api,model}`: модуль — не общий слой
+    core (`os`, `templates`, `keys`), не плоский файл части (`server`, `compat`, …)
+    и не закрытый; путь — по `contract_problem`. Агент — клиент core: сигнатуры
+    операций и типы ему нужны, чтобы звать core и держать его ответы, исполнение — нет."""
+    bits = target.split(".")
+    if len(bits) < 4 or bits[0] != prefix or bits[1] != "core":
+        return False
+    if bits[2] in NOT_MODULES["core"] or _private(bits[2]) or (PKG / "core" / f"{bits[2]}.py").is_file():
+        return False
+    return contract_problem(bits[3:], tail) is None
+
+
+# плоские файлы агента, общие всем его модулям: не пакеты модулей, правило чужого модуля к ним не относится
+AGENT_FLAT = frozenset({"enums"})
+OWN_PACKAGES = frozenset({"agent", "core"})
+
+
+# части, где каждый пакет — модуль с договором (`api.py`, `model.py`): от чужого модуля
+# другому модулю — только api и model (в том числе вложенного модуля); ни пакет
+# целиком (его `__init__`), ни store, jobs, events, закрытое и прочее.
+# Общие слои части — не модули: ядро агента (`agent.kernel`); у core — `os`
+# (единственное место запуска процессов) и `keys`.
+MODULE_PARTS = frozenset({"agent", "core"})
+# сборка части — плоские файлы прямо в её пакете, где договоры модулей получают исполнителей
+# (`core/server.py`, точка входа `main.py`): им исполнение модулей своей части импортировать можно
+ASSEMBLY = frozenset({"server", "main"})
+NOT_MODULES: dict[str, frozenset[str]] = {
+    "agent": frozenset({"kernel"}),
+    "core": frozenset({"os", "keys"}),
+}
+
+
+def _whole_module(part: str, other: str) -> bool:
+    if part not in MODULE_PARTS or other in NOT_MODULES.get(part, frozenset()) or other in AGENT_FLAT:
+        return False
+    return not (PKG / part / f"{other}.py").is_file()      # плоский файл части — не модуль
+
+
+def foreign_private(source: str, target: str, tail: bool = False) -> str | None:
+    """Чужой модуль и чужое закрытое. В частях с модулями (agent, core) модуль
+    `<часть>.<Y>` от чужого модуля `<часть>.<X>` берёт только договор —
+    `….api` / `….model`, в том числе вложенного модуля (`contract_problem`):
+    ни сам пакет, ни `store`, `jobs`, `events`, закрытое или что-либо ещё.
+    Свой модуль — тот же верхний пакет части. Исключения: общие слои части и
+    плоские файлы (не модули) — у них закрыты только `….store` и `…._имя`; сборка части (`ASSEMBLY`:
+    ей — исполнение модулей своей части, но не закрытое). `tail` — путь цепочки
+    атрибутов или импортированного имени: после договора идут его имена."""
+    s, t = source.split("."), target.split(".")
+    if len(s) < 2 or s[0] != "awgbot" or s[1] not in OWN_PACKAGES or len(t) < 3 or t[:2] != s[:2]:
+        return None
+    if s[1] == "agent" and len(s) > 2 and s[2] in AGENT_FLAT:
+        return None
+    if s[1] in MODULE_PARTS and len(s) == 3 and s[2] in ASSEMBLY and not any(_private(seg) for seg in t[2:]):
+        return None                                   # сборка части: единственное место, где встречаются исполнители
+    own, other = (s[2] if len(s) > 2 else ""), t[2]
+    if own == other:
+        return None
+    who = f"{s[1]}.{own or '(корень)'} → {target}"
+    if _private(other):
+        return f"{who}: закрытое не импортируется"
+    if _whole_module(s[1], other):
+        why = contract_problem(t[3:], tail)
+        if why is not None:
+            return f"{who}: чужой модуль — только api и model ({why})"
+        return None
+    for seg in t[3:]:
+        if seg == "store" or _private(seg):
+            return f"{who}: чужое хранилище и закрытое не импортируются — ходи через {s[1]}.{other}.api"
+    return None
+
+
+def part_of(module: str) -> str:
+    """Часть модуля `awgbot.<часть>.…`; файлы корня пакета — пустая строка."""
+    bits = module.split(".")
+    return bits[1] if len(bits) > 1 and bits[0] == "awgbot" else ""
+
+
+def breaks(source: str, target: str) -> str | None:
+    """Чем импорт `target` из модуля `source` нарушает направление; `None` — ничем."""
+    part = part_of(source)
+    top = target.split(".")[0]
+    if top == "aiogram":
+        return "aiogram — ни одной части пакета"
+    if part not in RULES:
+        return None                                       # корень пакета (`__main__`) не ограничивается
+    if top == "awgbot":
+        if target == "awgbot.__version__" and part == "common":
+            return None                                   # номер версии — в корне пакета, вход к нему — common
+        bits = target.split(".")
+        if part == "agent" and is_core_contract(target):
+            return None                                   # типы и сигнатуры операций core — агенту, его клиенту, можно
+        dest = bits[1] if len(bits) > 1 else ""
+        if dest not in RULES[part]:
+            return f"{part} → {dest or 'awgbot'}: можно только {', '.join(sorted(RULES[part]))}"
+        if part in NO_HEAVY_COMMON and is_heavy_common(target):
+            return f"{part} → {target}: читает окружение установки при импорте — бери log/timeouts/version/compat/clock"
+        foreign = foreign_private(source, target)
+        if foreign is not None:
+            return foreign
+        return None
+    if top in STDLIB:
+        return None
+    allowed = THIRD_PARTY.get(part)
+    if allowed is not None and top not in allowed:
+        return f"{part}: сторонний пакет {top}"
+    return None

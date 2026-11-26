@@ -1,0 +1,33 @@
+# Договоры агента, которые при импорте тянут sqlite3, aiogram, ядро агента или config/settings
+# (файл). Строка снимается, как только договор чист; новый — обязан быть чистым
+# (test_imports_contract.py).
+awgbot/agent/gw/sshaccess/api.py
+awgbot/agent/gw/sshaccess/model.py
+awgbot/agent/reserve/guest/host/api.py
+awgbot/agent/reserve/guest/host/model.py
+awgbot/agent/reserve/guest/inside/api.py
+awgbot/agent/reserve/guest/inside/model.py
+awgbot/agent/reserve/journal/api.py
+awgbot/agent/reserve/journal/model.py
+awgbot/agent/reserve/journal/store/api.py
+awgbot/agent/reserve/move/api.py
+awgbot/agent/reserve/package/api.py
+awgbot/agent/reserve/pair/api.py
+awgbot/agent/reserve/pair/keys/api.py
+awgbot/agent/reserve/pair/model.py
+awgbot/agent/reserve/pair/store/api.py
+awgbot/agent/reserve/quorum/api.py
+awgbot/agent/reserve/quorum/model.py
+awgbot/agent/reserve/reads/model.py
+awgbot/agent/reserve/record/api.py
+awgbot/agent/reserve/right/api.py
+awgbot/agent/reserve/right/model.py
+awgbot/agent/reserve/session/api.py
+awgbot/agent/reserve/session/model.py
+awgbot/agent/reserve/take/api.py
+awgbot/agent/reserve/take/model.py
+awgbot/agent/reserve/take/proc/api.py
+awgbot/agent/reserve/take/proc/model.py
+awgbot/agent/reserve/zone/api.py
+awgbot/agent/sshaccess/api.py
+awgbot/agent/sshaccess/model.py

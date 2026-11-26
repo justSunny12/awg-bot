@@ -1,0 +1,12 @@
+# Обращения к механике загрузки кода в частях: «файл: токены — зачем».
+# Перечень сверяется с деревом в обе стороны (test_imports_loader.py) и только убывает;
+# новое обращение — импортируй модуль явно.
+awgbot/agent/devices/api.py: builtins — имя встроенного типа занято операцией класса — встроенный тип через `builtins`
+awgbot/agent/devices/ops.py: builtins — имя встроенного типа занято операцией класса — встроенный тип через `builtins`
+awgbot/agent/reserve/fsm/codec.py: import_module, importlib — кодек автомата находит класс по имени модуля из записи
+awgbot/agent/reserve/pair/needs.py: builtins — имя встроенного типа занято операцией класса — встроенный тип через `builtins`
+awgbot/agent/slots/api.py: builtins — имя встроенного типа занято операцией класса — встроенный тип через `builtins`
+awgbot/agent/slots/ops.py: builtins — имя встроенного типа занято операцией класса — встроенный тип через `builtins`
+awgbot/agent/subscription/api.py: builtins — имя встроенного типа занято операцией класса — встроенный тип через `builtins`
+awgbot/agent/users/api.py: builtins — имя встроенного типа занято операцией класса — встроенный тип через `builtins`
+awgbot/agent/users/ops.py: builtins — имя встроенного типа занято операцией класса — встроенный тип через `builtins`
