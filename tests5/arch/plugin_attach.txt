@@ -1,0 +1,4 @@
+# Исполнения ответов резерва (reserve/serves.py, gw/reserve/serves.py) вне мест привязки: «файл → модуль serves».
+# Места привязки — tests5/kit/plugin.py (ATTACH); сторож — tests5/arch/test_plugin_attach.py.
+# Перечень только убывает: строка снимается, потолок CEILING в стороже опускается тем же коммитом.
+awgbot/agent/roles.py → awgbot.agent.gw.reserve.serves

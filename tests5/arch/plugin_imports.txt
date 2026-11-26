@@ -1,0 +1,199 @@
+# Импорты корней среза резерва вне среза: «файл → модуль цели» (модуль под корнем среза); у файла прежнего слоя —
+# «(прежний слой)». Корни среза, каталоги его тестов и постоянные места с причиной (SHARED) — tests5/kit/plugin.py;
+# сторож — tests5/arch/test_plugin_imports.py. Перечень только убывает: импорт снят — строка снимается, потолок
+# CEILING в стороже опускается тем же коммитом.
+awgbot/agent/gw/cfg/build.py → awgbot.agent.gw.reserve.api
+awgbot/agent/gw/cfg/ctx.py → awgbot.agent.gw.reserve.api
+awgbot/agent/gw/cfg/sections.py → awgbot.agent.gw.reserve.model
+awgbot/agent/gw/mon/build.py → awgbot.agent.gw.reserve.api
+awgbot/agent/gw/mon/ctx.py → awgbot.agent.gw.reserve.api
+awgbot/agent/gwserver.py → awgbot.agent.gw.reserve.ops (прежний слой)
+awgbot/agent/kernel/host/client.py → awgbot.core.guest
+awgbot/agent/peers/facts.py → awgbot.agent.wire.quorum.addrs
+awgbot/agent/peers/lanes.py → awgbot.agent.quorum.model
+awgbot/agent/peers/sweep.py → awgbot.agent.quorum.model
+awgbot/agent/roles.py → awgbot.agent.gw.reserve._host
+awgbot/agent/roles.py → awgbot.agent.gw.reserve.api
+awgbot/agent/roles.py → awgbot.agent.gw.reserve.build
+awgbot/agent/roles.py → awgbot.agent.gw.reserve.events
+awgbot/agent/roles.py → awgbot.agent.gw.reserve.model
+awgbot/agent/roles.py → awgbot.agent.gw.reserve.serves
+awgbot/agent/server.py → awgbot.agent.reserve.ops (прежний слой)
+awgbot/agent/wire/gwchan/check_conf.py → awgbot.agent.wire.quorum.addrs
+awgbot/agent/wire/gwchan/check_conf.py → awgbot.agent.wire.quorum.timing
+awgbot/agent/wire/gwchan/snapshot.py → awgbot.agent.wire.quorum.words
+awgbot/bot/agent/client.py → awgbot.agent.gw.reserve.api (прежний слой)
+awgbot/bot/agent/client.py → awgbot.agent.reserve.api (прежний слой)
+awgbot/bot/agent/who.py → awgbot.agent.reserve.model (прежний слой)
+awgbot/bot/handlers/settings/reserve/guest.py → awgbot.agent.reserve.move.model (прежний слой)
+awgbot/bot/handlers/settings/reserve/invite.py → awgbot.agent.reserve.acts.model (прежний слой)
+awgbot/bot/handlers/settings/reserve/move.py → awgbot.agent.reserve.move.model (прежний слой)
+awgbot/bot/screens/panel.py → awgbot.agent.reserve.guest.model (прежний слой)
+awgbot/bot/screens/reserve.py → awgbot.agent.reserve.acts.model (прежний слой)
+awgbot/bot/screens/reserve.py → awgbot.agent.reserve.views.model (прежний слой)
+awgbot/bot/screens/rsvmove.py → awgbot.agent.reserve.move.model (прежний слой)
+awgbot/bot/texts/fleetwords.py → awgbot.agent.reserve.model (прежний слой)
+awgbot/bot/texts/refusals/reserve.py → awgbot.agent.reserve.acts.model (прежний слой)
+awgbot/bot/texts/refusals/reserve.py → awgbot.agent.reserve.model (прежний слой)
+awgbot/bot/texts/refusals/reserve.py → awgbot.agent.reserve.move.model (прежний слой)
+awgbot/bot/texts/reserve/guest.py → awgbot.render.reserve.events.words (прежний слой)
+awgbot/bot/texts/reserve/mainline.py → awgbot.agent.reserve.model (прежний слой)
+awgbot/bot/texts/reserve/notices.py → awgbot.render.reserve.events.words (прежний слой)
+awgbot/core/link/build.py → awgbot.core.link.pair
+awgbot/core/link/build.py → awgbot.core.link.rsv
+awgbot/core/link/ops.py → awgbot.core.link.pair
+awgbot/core/link/ops.py → awgbot.core.link.rsv
+awgbot/core/os/base.py → awgbot.core.guest
+awgbot/core/route/build.py → awgbot.core.route.zonelists
+awgbot/core/route/lists.py → awgbot.core.guest
+awgbot/core/route/lists.py → awgbot.core.route.zonelists
+awgbot/core/server.py → awgbot.core.zone.build
+awgbot/domain/fleet/words.py → awgbot.agent.reserve.journal.tail (прежний слой)
+awgbot/domain/fleet/words.py → awgbot.agent.reserve.move.away (прежний слой)
+awgbot/domain/gateway/agentports_reserve.py → awgbot.agent.gw.reserve._ports.Ports (прежний слой)
+awgbot/domain/gateway/reserve/__init__.py → awgbot.agent.gw.reserve (прежний слой)
+awgbot/domain/gateway/reserve/__init__.py → awgbot.agent.gw.reserve.record (прежний слой)
+awgbot/domain/gateway/reserve/__init__.py → awgbot.agent.gw.reserve.watch (прежний слой)
+awgbot/domain/notices/reserve.py → awgbot.render.reserve.pair (прежний слой)
+awgbot/domain/notices/reserve_fmt.py → awgbot.render.reserve.fmt (прежний слой)
+awgbot/domain/notices/reserve_gw.py → awgbot.render.reserve.gw (прежний слой)
+awgbot/domain/notices/reserve_keep.py → awgbot.render.reserve.keep (прежний слой)
+awgbot/domain/notices/reserve_move.py → awgbot.render.reserve.move (прежний слой)
+awgbot/domain/notices/reserve_pult.py → awgbot.render.reserve.pult (прежний слой)
+awgbot/domain/notices/reserve_quorum.py → awgbot.render.reserve.quorum (прежний слой)
+awgbot/domain/notices/reserve_rf.py → awgbot.render.reserve.rf (прежний слой)
+awgbot/domain/notices/reserve_tail.py → awgbot.render.reserve.tail (прежний слой)
+awgbot/domain/notices/reserve_tg.py → awgbot.render.reserve.tg (прежний слой)
+awgbot/domain/services/adminaccess.py → awgbot.agent.reserve.move.away (прежний слой)
+awgbot/domain/services/agentports_reserve.py → awgbot.agent.reserve.ops (прежний слой)
+awgbot/domain/services/base.py → awgbot.agent.reserve.quorum.probeaddr (прежний слой)
+awgbot/domain/services/base.py → awgbot.agent.reserve.session.gwaddr (прежний слой)
+awgbot/domain/services/reserve/away.py → awgbot.agent.reserve.move.away (прежний слой)
+awgbot/domain/services/reserve/codewait.py → awgbot.agent.reserve.opening.codewait (прежний слой)
+awgbot/domain/services/reserve/codewin.py → awgbot.agent.reserve.opening.codewin (прежний слой)
+awgbot/domain/services/reserve/compat.py → awgbot.agent.reserve.pair.compat (прежний слой)
+awgbot/domain/services/reserve/compat_after.py → awgbot.agent.reserve.pair (прежний слой)
+awgbot/domain/services/reserve/dns.py → awgbot.agent.reserve.record (прежний слой)
+awgbot/domain/services/reserve/endpoint.py → awgbot.agent.reserve.session.endpoint (прежний слой)
+awgbot/domain/services/reserve/floor.py → awgbot.agent.reserve.pair (прежний слой)
+awgbot/domain/services/reserve/guest.py → awgbot.agent.reserve.guest.guest (прежний слой)
+awgbot/domain/services/reserve/gwguest.py → awgbot.agent.reserve.session (прежний слой)
+awgbot/domain/services/reserve/gwside.py → awgbot.agent.reserve.session (прежний слой)
+awgbot/domain/services/reserve/inbound.py → awgbot.agent.reserve.move.inbound (прежний слой)
+awgbot/domain/services/reserve/inbound_back.py → awgbot.agent.reserve.move.inbound_back (прежний слой)
+awgbot/domain/services/reserve/inbound_go.py → awgbot.agent.reserve.move.inbound_go (прежний слой)
+awgbot/domain/services/reserve/inbound_keep.py → awgbot.agent.reserve.move.inbound_keep (прежний слой)
+awgbot/domain/services/reserve/inbound_recwait.py → awgbot.agent.reserve.move.inbound_recwait (прежний слой)
+awgbot/domain/services/reserve/invite.py → awgbot.agent.reserve.pair.invite (прежний слой)
+awgbot/domain/services/reserve/journal/c9.py → awgbot.agent.reserve.journal.c9 (прежний слой)
+awgbot/domain/services/reserve/journal/c9deliver.py → awgbot.agent.reserve.journal.c9deliver (прежний слой)
+awgbot/domain/services/reserve/journal/c9wait.py → awgbot.agent.reserve.journal.c9wait (прежний слой)
+awgbot/domain/services/reserve/journal/epoch.py → awgbot.agent.reserve.journal.epoch (прежний слой)
+awgbot/domain/services/reserve/journal/follow.py → awgbot.agent.reserve.journal.follow (прежний слой)
+awgbot/domain/services/reserve/journal/gjdisk.py → awgbot.agent.reserve.journal.gjdisk (прежний слой)
+awgbot/domain/services/reserve/journal/guestj.py → awgbot.agent.reserve.journal.guestj (прежний слой)
+awgbot/domain/services/reserve/journal/guestj_tail.py → awgbot.agent.reserve.journal.guestj_tail (прежний слой)
+awgbot/domain/services/reserve/journal/guestj_yield.py → awgbot.agent.reserve.journal.guestj_yield (прежний слой)
+awgbot/domain/services/reserve/journal/handover.py → awgbot.agent.reserve.journal.handover (прежний слой)
+awgbot/domain/services/reserve/journal/keep.py → awgbot.agent.reserve.journal.keep (прежний слой)
+awgbot/domain/services/reserve/journal/ownmove.py → awgbot.agent.reserve.journal.ownmove (прежний слой)
+awgbot/domain/services/reserve/journal/route.py → awgbot.agent.reserve.journal.route (прежний слой)
+awgbot/domain/services/reserve/journal/ship.py → awgbot.agent.reserve.journal.ship (прежний слой)
+awgbot/domain/services/reserve/journal/tail.py → awgbot.agent.reserve.journal.tail (прежний слой)
+awgbot/domain/services/reserve/journal/tail_notes.py → awgbot.agent.reserve.journal.tail_notes (прежний слой)
+awgbot/domain/services/reserve/keys.py → awgbot.agent.reserve.pair.keys (прежний слой)
+awgbot/domain/services/reserve/liveness.py → awgbot.agent.reserve.session.liveness (прежний слой)
+awgbot/domain/services/reserve/merge_ops.py → awgbot.agent.reserve.package.merge_ops (прежний слой)
+awgbot/domain/services/reserve/notify.py → awgbot.agent.reserve.move.notify (прежний слой)
+awgbot/domain/services/reserve/opening.py → awgbot.agent.reserve.opening.opening (прежний слой)
+awgbot/domain/services/reserve/openproc.py → awgbot.agent.reserve.move.openproc (прежний слой)
+awgbot/domain/services/reserve/outbound.py → awgbot.agent.reserve.move.outbound (прежний слой)
+awgbot/domain/services/reserve/outbound_forced.py → awgbot.agent.reserve.move.outbound_forced (прежний слой)
+awgbot/domain/services/reserve/outbound_health.py → awgbot.agent.reserve.move.outbound_health (прежний слой)
+awgbot/domain/services/reserve/outbound_keep.py → awgbot.agent.reserve.move.outbound_keep (прежний слой)
+awgbot/domain/services/reserve/outbound_move.py → awgbot.agent.reserve.move.outbound_move (прежний слой)
+awgbot/domain/services/reserve/outbound_return.py → awgbot.agent.reserve.move.outbound_return (прежний слой)
+awgbot/domain/services/reserve/outbound_stuck.py → awgbot.agent.reserve.move.outbound_stuck (прежний слой)
+awgbot/domain/services/reserve/outbound_take.py → awgbot.agent.reserve.move.outbound_take (прежний слой)
+awgbot/domain/services/reserve/package.py → awgbot.agent.reserve.package.package (прежний слой)
+awgbot/domain/services/reserve/pairing.py → awgbot.agent.reserve.pair.pairing (прежний слой)
+awgbot/domain/services/reserve/peeradmin.py → awgbot.agent.reserve.pair.peeradmin (прежний слой)
+awgbot/domain/services/reserve/quorum/candidate.py → awgbot.agent.reserve.quorum.candidate (прежний слой)
+awgbot/domain/services/reserve/quorum/fence.py → awgbot.agent.reserve.quorum.fence (прежний слой)
+awgbot/domain/services/reserve/quorum/inbound.py → awgbot.agent.reserve.quorum.inbound (прежний слой)
+awgbot/domain/services/reserve/quorum/keys.py → awgbot.agent.reserve.quorum.keys (прежний слой)
+awgbot/domain/services/reserve/quorum/leader.py → awgbot.agent.reserve.quorum.leader (прежний слой)
+awgbot/domain/services/reserve/quorum/manual.py → awgbot.agent.reserve.quorum.manual (прежний слой)
+awgbot/domain/services/reserve/quorum/members.py → awgbot.agent.reserve.quorum.members (прежний слой)
+awgbot/domain/services/reserve/quorum/pledges.py → awgbot.agent.reserve.quorum.pledges (прежний слой)
+awgbot/domain/services/reserve/quorum/probes.py → awgbot.agent.reserve.quorum.probes (прежний слой)
+awgbot/domain/services/reserve/quorum/returns.py → awgbot.agent.reserve.quorum.returns (прежний слой)
+awgbot/domain/services/reserve/quorum/screen.py → awgbot.agent.reserve.quorum.screen (прежний слой)
+awgbot/domain/services/reserve/quorum/tick.py → awgbot.agent.reserve.quorum.tick (прежний слой)
+awgbot/domain/services/reserve/quorum/tie.py → awgbot.agent.reserve.quorum.tie (прежний слой)
+awgbot/domain/services/reserve/quorum/voter.py → awgbot.agent.reserve.quorum.voter (прежний слой)
+awgbot/domain/services/reserve/rfpeer/offer.py → awgbot.agent.reserve.rfpeer (прежний слой)
+awgbot/domain/services/reserve/rfpeer/screen.py → awgbot.agent.reserve.rfpeer (прежний слой)
+awgbot/domain/services/reserve/rfpeer/slot.py → awgbot.agent.reserve.rfpeer (прежний слой)
+awgbot/domain/services/reserve/rfzone.py → awgbot.agent.reserve.zone (прежний слой)
+awgbot/domain/services/reserve/screen.py → awgbot.agent.reserve.pair.screen (прежний слой)
+awgbot/domain/services/reserve/session.py → awgbot.agent.reserve.session.session (прежний слой)
+awgbot/domain/services/reserve/state.py → awgbot.agent.reserve.pair.state (прежний слой)
+awgbot/domain/services/reserve/traffic.py → awgbot.agent.reserve.move.traffic (прежний слой)
+awgbot/domain/services/reserve/unpair.py → awgbot.agent.reserve.pair.unpair (прежний слой)
+awgbot/domain/services/reserve/zonelinks.py → awgbot.agent.reserve.zone (прежний слой)
+awgbot/infra/coreclient.py → awgbot.core.zone.api (прежний слой)
+awgbot/infra/db/jrn.py → awgbot.agent.reserve.journal.store (прежний слой)
+awgbot/infra/db/jrntail.py → awgbot.agent.reserve.journal.store (прежний слой)
+awgbot/infra/db/reserve.py → awgbot.agent.reserve.pair.store (прежний слой)
+awgbot/infra/quoprobe.py → awgbot.core.zone.model (прежний слой)
+awgbot/infra/rsvproc/guestconf.py → awgbot.agent.reserve.package.confparts (прежний слой)
+awgbot/infra/rsvproc/guestconf.py → awgbot.agent.reserve.package.conftable (прежний слой)
+awgbot/infra/rsvzone.py → awgbot.core.zone.model (прежний слой)
+awgbot/render/events.py → awgbot.render.reserve.events.channel
+awgbot/render/events.py → awgbot.render.reserve.events.pair
+awgbot/render/events.py → awgbot.render.reserve.events.switch
+awgbot/render/events.py → awgbot.render.reserve.events_journal
+awgbot/render/events.py → awgbot.render.reserve.events_quorum
+awgbot/render/gateway/own.py → awgbot.render.reserve.gw
+awgbot/util/dnsapi/__init__.py → awgbot.agent.reserve.record.dnsapi (прежний слой)
+awgbot/util/dnsapi/__init__.py → awgbot.agent.reserve.record.dnsapi.cloudflare (прежний слой)
+awgbot/util/dnsapi/__init__.py → awgbot.agent.reserve.record.dnsapi.common (прежний слой)
+awgbot/util/dnsapi/__init__.py → awgbot.agent.reserve.record.dnsapi.digitalplat (прежний слой)
+awgbot/util/dnsapi/__init__.py → awgbot.agent.reserve.record.dnsapi.duckdns (прежний слой)
+awgbot/util/dnsapi/__init__.py → awgbot.agent.reserve.record.dnsapi.dyndns2 (прежний слой)
+awgbot/util/dnsapi/__init__.py → awgbot.agent.reserve.record.dnsapi.manual (прежний слой)
+awgbot/util/rsvjrn/__init__.py → awgbot.agent.reserve.journal.store (прежний слой)
+awgbot/util/rsvjrn/__init__.py → awgbot.agent.reserve.journal.store.admit (прежний слой)
+awgbot/util/rsvjrn/__init__.py → awgbot.agent.reserve.journal.store.apply (прежний слой)
+awgbot/util/rsvjrn/__init__.py → awgbot.agent.reserve.journal.store.classes (прежний слой)
+awgbot/util/rsvjrn/__init__.py → awgbot.agent.reserve.journal.store.counts (прежний слой)
+awgbot/util/rsvjrn/__init__.py → awgbot.agent.reserve.journal.store.moments (прежний слой)
+awgbot/util/rsvjrn/__init__.py → awgbot.agent.reserve.journal.store.opener (прежний слой)
+awgbot/util/rsvjrn/__init__.py → awgbot.agent.reserve.journal.store.rebase (прежний слой)
+awgbot/util/rsvjrn/__init__.py → awgbot.agent.reserve.journal.store.segments (прежний слой)
+awgbot/util/rsvjrn/__init__.py → awgbot.agent.reserve.journal.store.triggers (прежний слой)
+awgbot/util/rsvpkg/bot.py → awgbot.agent.reserve.package (прежний слой)
+awgbot/util/rsvpkg/seal.py → awgbot.agent.reserve.package.seal (прежний слой)
+awgbot/util/rsvpkg/vpn.py → awgbot.agent.reserve.package.vpn (прежний слой)
+tests5/core/iface/test_core5_iface_contract.py → awgbot.core.guest
+tests5/gw/cfg/_make.py → awgbot.agent.gw.reserve.api
+tests5/gw/cfg/_make.py → awgbot.agent.gw.reserve.model
+tests5/gw/cfg/test_apply.py → awgbot.agent.gw.reserve.model
+tests5/gw/channel/test_words.py → awgbot.agent.wire.quorum.words
+tests5/gw/host/test_follow_unknown.py → awgbot.agent.gw.reserve.tgvia
+tests5/gw/mon/_make.py → awgbot.agent.gw.reserve.api
+tests5/kit/core/assembly.py → awgbot.core.guest
+tests5/kit/core/zone.py → awgbot.core.guest
+tests5/net/resolver/test_resolver_moving_addr.py → awgbot.agent.reserve.package.ports
+tests5/net/routing/test_routing_reserve_reads.py → awgbot.agent.reserve._verdict
+tests5/net/routing/test_routing_reserve_reads.py → awgbot.agent.reserve.package.make
+tests5/net/routing/test_routing_reserve_reads.py → awgbot.agent.reserve.package.ports
+tests5/net/routing/test_routing_reserve_reads.py → awgbot.agent.reserve.rfpeer.needs
+tests5/net/routing/test_routing_reserve_reads.py → awgbot.agent.reserve.zone.needs
+tests5/people/traffic/test_transit.py → awgbot.agent.reserve.rfpeer.api
+tests5/service/settings/test_files.py → awgbot.agent.reserve.package.ports
+tests5/slots/base/test_channel_port.py → awgbot.agent.reserve.zone.needs
+tests5/wire/gwchan/_make.py → awgbot.agent.wire.quorum.words
+tests5/wire/gwchan/test_parts.py → awgbot.agent.wire.quorum.words
+tests5/wire/gwchan/test_quorum_in_channel.py → awgbot.agent.wire.quorum.words
