@@ -62,8 +62,8 @@ class HoldSnap:
     decided: bool
     tie: bool
     infos: dict[Node, ProbeInfo]
-    ripe: float | None = None
-    own: View | None = None
+    ripe: float | None
+    own: View | None
 
 
 def gateways(ens: Pair | None) -> tuple[Node, ...]:

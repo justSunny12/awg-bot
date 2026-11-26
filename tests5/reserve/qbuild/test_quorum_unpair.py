@@ -14,7 +14,7 @@ from awgbot.agent.wire.quorum.words import QView
 from tests5.reserve.qbuild import _sides
 from tests5.reserve.qbuild._make import PROBES_KEY, QKEYS_KEY, make, watched
 
-FORGET = ["qk.unpaired", "probes.unpaired", "gw.forget", "pause.forget", "card.forget", "pkeys.unpaired",
+FORGET = ["qk.unpaired", "probes.unpaired", "pkeys.unpaired", "gw.forget", "pause.forget", "card.forget",
           "cand.unpaired", "host.forget", "qback.unpaired"]
 
 
@@ -73,6 +73,30 @@ def test_a_failing_side_stops_the_removal(caplog):
     with pytest.raises(RuntimeError):
         w.q.unpaired(object())
     assert w.names() == ["qk.unpaired"], "стороне зондов удаление не идёт"
+
+
+def test_a_failing_record_leaves_the_memory_untouched(caplog):
+    """Цена ошибки: запись ключей её линии не снялась, транзакция откатилась, а память сторон кандидата и взгляды
+    шлюзов уже забыты — живая пара без них."""
+    w = _sides.make()
+    w.breaks("pkeys.unpaired")
+    with pytest.raises(RuntimeError):
+        w.q.unpaired(object())
+    assert w.names() == ["qk.unpaired", "probes.unpaired", "pkeys.unpaired"], "память до отказа записи не тронута"
+
+
+def test_a_failing_record_keeps_the_gateway_views_and_the_pause(tmp_path, caplog, monkeypatch):
+    b = voting(tmp_path)
+
+    def broken() -> None:
+        raise RuntimeError("DUMMY")
+
+    monkeypatch.setattr(b.built.pkeys, "unpaired", broken)
+    with pytest.raises(RuntimeError):
+        b.base.committed(b.q.unpaired)
+    assert b.built.gw.all(), "взгляды шлюзов целы"
+    assert b.q.gw_opened(1, "5.0.0"), "пауза цела"
+    assert b.raw(QKEYS_KEY) is not None and b.raw(PROBES_KEY) is not None, "транзакция откатилась"
 
 
 def test_the_session_mark_goes_with_the_pair(caplog):

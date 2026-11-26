@@ -1,5 +1,5 @@
 """Кандидат своей линии в отъезде через объект протокола: счёт о клоне до, во время и после отъезда, перезапуск, слово
-своего шлюза из второго потока, пока такт держит сторону в канале конфигурации."""
+своего шлюза из второго потока и оборот долгой задачи, пока такт держит сторону в канале конфигурации."""
 from __future__ import annotations
 
 import threading
@@ -115,3 +115,48 @@ def test_a_gateway_word_from_another_thread_does_not_lock_with_a_tick_inside_the
             talking.join(30)
     assert not ticking.is_alive() and not talking.is_alive() and failed == []
     assert lines(caplog, "gw_port_failed") == [] and lines(caplog, "gwword_unrouted") == []
+
+
+def test_the_long_task_turn_passes_while_a_tick_holds_the_side_in_the_channel(tmp_path, caplog, monkeypatch):
+    """Цена ошибки: такт стоит в канале конфигурации под замком стороны, оборот долгой задачи ждёт этого замка —
+    ответчик проб молчит и срок машины лидера не идёт, пока шлюз не ответит."""
+    b = away(tmp_path)
+    entered, release = threading.Event(), threading.Event()
+    failed: list[BaseException] = []
+    dues: list[str] = []
+    real_due = b.built.lead.due
+
+    def due() -> None:
+        dues.append(threading.current_thread().name)
+        real_due()
+
+    def say(slot: int, kind: str, body: Any) -> bool:
+        if kind == "qask" and not release.is_set():
+            entered.set()
+            release.wait(30)
+        return True
+
+    def run(step: Any) -> None:
+        try:
+            step()
+        except BaseException as e:                       # noqa: BLE001 — исход потока сверяет тест
+            failed.append(e)
+
+    node = next(iter(b.rig.voters()))
+    monkeypatch.setattr(b.built.lead, "due", due)
+    b.rig.slots.reset("say").answer_with("say", say)
+    got: list[Any] = []
+    ticking = threading.Thread(target=run, args=(b.q.tick,), daemon=True)
+    turning = threading.Thread(target=run, args=(lambda: got.append(b.probe(node)),), name="turning", daemon=True)
+    ticking.start()
+    try:
+        assert entered.wait(30), "такт не дошёл до слова шлюзу: сторона в отъезде не опрашивает"
+        turning.start()
+        turning.join(30)
+        assert not turning.is_alive(), "оборот долгой задачи ждал замка стороны, пока такт стоял в канале"
+        assert "turning" in dues, "срок машины лидера прошёл в обороте"
+        assert got and got[0] is not None, "ответчик ответил на пробу в обороте"
+    finally:
+        release.set()
+        ticking.join(30)
+    assert not ticking.is_alive() and failed == []

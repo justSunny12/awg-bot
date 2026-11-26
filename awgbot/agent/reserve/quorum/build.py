@@ -126,7 +126,7 @@ def build(engine: Engine, kernel: Kernel, state: State, keys: Keys, take: Take, 
     card = Card(lead, gw, record, slots, clock, mono, lead_view=lambda: engine.view(LeadView),
                 back=sides.qback.seen)
     peer_card = PeerCard(kernel, sides.reader, sides.hold, socks.voters.seen, guestlink, clock, mono,
-                         view=lambda: engine.view(CandView))
+                         view=lambda: engine.view(CandView), blind=sides.eye.blind_since)
     table = routes if routes is not None else Routes()
     lead_routes(table, lead=lead, qk=qk, probes=probes, gw=gw)
     cand_routes(table, side=sides.cand, pkeys=sides.pkeys)

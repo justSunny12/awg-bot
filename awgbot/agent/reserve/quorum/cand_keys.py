@@ -179,6 +179,12 @@ class PeerKeysSide:
             return None
         return PeerQ(q_gen=k.q_gen, qf=k.qf, thr=k.thr, own=bool(k.y), box=bool(k.qbox))
 
+    def code_box(self, pkg: PkgIn | None) -> bool:
+        """У выбранного поколения есть ящик кода, и оно того же `M` (номер и отпечаток), что пакет; пакета нет —
+        ложь. Читатель — снимок фактов приёма (`take.model.InFacts.code_box`)."""
+        k = self.chosen(pkg)
+        return k is not None and pkg is not None and bool(k.cbox) and _m(k) == _m(pkg)
+
     def unpaired(self) -> None:
         # своей транзакции нет: удаление ложится в транзакцию события `unpair` вызывающего потока
         if self._state.get(cand_krec.KEY) is not None:

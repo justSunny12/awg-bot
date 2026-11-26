@@ -6,10 +6,9 @@
 гостевому каналу, пока канал жив; слова нет либо канал не жив — шлюз «молчит». Счёт машины кандидата — пока машина
 есть.
 
-Слепота своего зонда — по секундам подряд, которые пробы не уходят из сокета, и тому же пределу, что у суждения для
-машины (`cand_blind.OwnEye`); само суждение чтение не зовёт: у него память эпизодов и строки журнала, а экран их
-трогать не должен. Голосующего нет вовсе — слепоты карточка не показывает: срок «голосующего нет» ведёт только то
-суждение.
+Слепота своего зонда — по последнему суждению `cand_blind.OwnEye`, тому же, что получает машина: приём её
+пользователей слепотой не считается, «голосующего нет дольше предела» — считается. Карточка суждение только читает:
+у него память эпизодов и строки журнала, а экран их трогать не должен.
 
 Ничего не пишет, своей памяти и замка нет. Снимок читается своей читающей транзакцией; живость гостевых каналов
 спрашивается вне замка держателя машины.
@@ -23,11 +22,10 @@ from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.reserve.fsm.views import CandView
 from awgbot.agent.reserve.quorum.cand_facts import CandCore, CandReader, voters_of
-from awgbot.agent.reserve.quorum.cand_hold import CandHold, HoldSnap
+from awgbot.agent.reserve.quorum.cand_hold import CandHold, HoldSnap, wall_of
 from awgbot.agent.reserve.quorum.cand_needs import OwnSeenRead
 from awgbot.agent.reserve.quorum.cand_take import slot_of
 from awgbot.agent.reserve.quorum.card import moment_of
-from awgbot.agent.reserve.quorum.lead_moves import blind_limit
 from awgbot.agent.reserve.quorum.probe_model import probe_iface
 from awgbot.agent.reserve.res.model import CandidateCount, GatewayVoice, QuorumPeer
 from awgbot.agent.reserve.session.api import GuestLink
@@ -36,7 +34,8 @@ from awgbot.proto.types import Moment
 
 class PeerCard:
     def __init__(self, kernel: Kernel, reader: CandReader, hold: CandHold, own: OwnSeenRead, guest: GuestLink,
-                 clock: Clock, mono: Callable[[], float], *, view: Callable[[], CandView]) -> None:
+                 clock: Clock, mono: Callable[[], float], *, view: Callable[[], CandView],
+                 blind: Callable[[], float | None]) -> None:
         self._kernel: Final = kernel
         self._reader: Final = reader
         self._hold: Final = hold
@@ -45,6 +44,7 @@ class PeerCard:
         self._clock: Final = clock
         self._mono: Final = mono
         self._view: Final = view
+        self._blind: Final = blind
 
     def peer(self) -> QuorumPeer | None:
         """Голоса о боте второй стороны; пары нет — `None`."""
@@ -56,10 +56,9 @@ class PeerCard:
         active = c.quo is not None and bool(c.quo.active)
         seen = self._own(probe_iface(side, "h"))
         last = seen.last if seen is not None else None
-        blind: Moment | None = None
-        if active and seen is not None and seen.blind_s >= blind_limit(c.own.up_s):
-            blind = self._clock.moment(self._clock.now() - timedelta(seconds=float(seen.blind_s)))
         now = self._mono()
+        at = self._blind() if active else None
+        blind = wall_of(self._clock, now)(at) if at is not None else None
         tie_since = self._view().tie_since
         return QuorumPeer(
             active=active, voters=voters_of(c.members, side),

@@ -9,8 +9,8 @@ import pytest
 
 from awgbot.agent.reserve.fsm.views import Taking
 
-from ._make import Rig, build_guest, make
-from .test_guest_link import _enter, _states
+from ._make import GW_SLOT, LINE, VERSION, Rig, build_guest, make, wait
+from .test_guest_link import _connect, _enter, _states
 
 TAKING = Taking(e=3, nodes=("a1",), stage="confirm", paused=False, busy=0)
 
@@ -57,6 +57,42 @@ def test_an_open_reception_amid_a_decision_is_serving(rig):
     rig.run_guest()
     rig.in_view = replace(rig.in_view, state="serving", move=2)
     decide(rig, replace(TAKING, stage="opened"))
+    _, _, first = _enter(rig)
+    assert first.word.state == "serving"
+
+
+def _enter_quiet(rig):
+    """Шлюз основы на связи, а первого `state` ему не ушло (слово не узнано)."""
+    peer, gw = _connect(rig)
+    peer.send(gw.hello(GW_SLOT, VERSION, LINE))
+    assert wait(lambda: rig.guest.alive(GW_SLOT)), "шлюз основы не на связи после hello своей линии"
+    assert _states(rig, peer, gw) == [], "слово не узнано — не говорится"
+    return peer, gw
+
+
+@pytest.mark.parametrize("unread", ["in", "cand"])
+def test_a_session_opened_unknowing_hears_the_word_on_the_next_tick_without_a_change(rig, unread):
+    """Цена ошибки: сессия открылась, когда проекция не прочиталась, а прежним сессиям слово уже говорилось — следующий
+    такт молчит до смены состояния, и шлюз основы стоит без `state`."""
+    rig.run_guest()
+    rig.live_tick(5)                                     # слово сказано (сессий ещё нет): та же смена позже не повторится
+    known_in, known_cand = rig.in_view, rig.cand_view
+    if unread == "in":
+        rig.in_view = None
+    else:
+        rig.cand_view = None
+    peer, gw = _enter_quiet(rig)
+    rig.in_view, rig.cand_view = known_in, known_cand
+    rig.live_tick(5)
+    assert [g.word.state for g in _states(rig, peer, gw)] == ["idle"]
+
+
+def test_an_open_reception_is_serving_with_an_unreadable_candidate_projection(rig):
+    """Цена ошибки: при открытом приёме «не узнать» решения кандидата глушит `serving` — шлюз не считает пользователей
+    принятыми."""
+    rig.run_guest()
+    rig.in_view = replace(rig.in_view, state="serving", move=2)
+    rig.cand_view = None
     _, _, first = _enter(rig)
     assert first.word.state == "serving"
 

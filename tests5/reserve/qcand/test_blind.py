@@ -168,6 +168,57 @@ def test_log_once_per_episode(caplog: pytest.LogCaptureFixture) -> None:
     assert codes(caplog) == [BLIND, SEES, BLIND, SEES]
 
 
+def test_blind_since_is_the_start_of_the_last_judged_blindness() -> None:
+    rig = Rig()
+    assert rig.eye.blind_since() is None, "суждения ещё не было"
+    rig.look(voter=voter("uns", blind_s=LIMIT - 1))
+    assert rig.eye.blind_since() is None, "слеп, но не дольше предела"
+    now = rig.clock.monotonic()
+    rig.look(voter=voter("uns", blind_s=LIMIT + 5))
+    assert rig.eye.blind_since() == now - (LIMIT + 5), "за пределом — момент начала"
+    rig.look(voter=voter("see"))
+    assert rig.eye.blind_since() is None, "зонд прозрел"
+    rig.look(voter=voter("uns", blind_s=LIMIT))
+    assert rig.eye.blind_since() == now - LIMIT
+    rig.look(hosting=True, voter=voter("uns", blind_s=LIMIT * 2))
+    assert rig.eye.blind_since() is None, "приём её пользователей слепотой не считается"
+    rig.look(voter=voter("uns", blind_s=LIMIT))
+    rig.eye.look(None, hosting=False, up_s=UP)
+    assert rig.eye.blind_since() is None, "пары нет"
+
+
+def test_blind_since_without_a_voter_is_when_it_went() -> None:
+    rig = Rig()
+    went = rig.clock.monotonic()
+    rig.look()
+    assert rig.eye.blind_since() is None
+    rig.shift(LIMIT - 1)
+    rig.look()
+    assert rig.eye.blind_since() is None
+    rig.shift(1)
+    rig.look()
+    assert rig.eye.blind_since() == went, "голосующего нет дольше предела — с момента, как его не стало"
+
+
+def test_reading_blind_since_changes_neither_the_next_judgement_nor_the_journal(caplog: pytest.LogCaptureFixture) -> None:
+    read, plain = Rig(), Rig()
+    steps: list[tuple[float, OwnSeen | None]] = [(0, None), (LIMIT, None), (1, voter("see")), (1, None),
+                                                 (LIMIT - 1, None), (1, None), (1, voter("uns", blind_s=LIMIT))]
+    got: list[tuple[OwnLook, OwnLook]] = []
+    for shift, hers in steps:
+        plain.shift(shift)
+        want = plain.look(voter=hers)
+        lines = len(codes(caplog))
+        read.shift(shift)
+        names = len(read.seen.names)
+        for _ in range(3):
+            read.eye.blind_since()
+        assert len(read.seen.names) == names and len(codes(caplog)) == lines, "чтение голосующего не спросило"
+        got.append((read.look(voter=hers), want))
+    assert all(a == b for a, b in got)
+    assert codes(caplog) == [BLIND, BLIND, SEES, SEES, BLIND, BLIND]
+
+
 def test_seen_called_outside_own_lock() -> None:
     rig = Rig()
     inner: list[OwnLook] = []

@@ -9,6 +9,7 @@ from typing import Any, cast
 
 from awgbot.agent.quorum.model import Ask, Confirm, Ensemble, Members, Timing
 from awgbot.agent.reserve.fsm.views import CandView
+from awgbot.agent.reserve.quorum.cand_blind import OwnEye
 from awgbot.agent.reserve.quorum.cand_card import PeerCard
 from awgbot.agent.reserve.quorum.cand_facts import CandCore
 from awgbot.agent.reserve.quorum.cand_hold import CandHold, Need
@@ -55,6 +56,7 @@ class Rig:
     cv: CandView = QUIET
     asked: list[str] = field(default_factory=list)
     card: Any = None
+    eye: Any = None
     steps: list[Any] = field(default_factory=list)
 
     # ── швы карточки ─────────────────────────────────────────────────────────
@@ -88,6 +90,10 @@ class Rig:
                 for node in s.nodes:
                     self.hold.word(int(node[1:]), view("uns", n=s.n), now)
 
+    def judge(self, hosting: bool = False) -> None:
+        """Суждение о слепоте своего зонда, как его выносит сторона кандидата."""
+        self.eye.look("a", hosting=hosting, up_s=T.up_s)
+
     def run(self, seconds: int, read: bool = False) -> None:
         for _ in range(seconds):
             self.step(read)
@@ -103,8 +109,9 @@ def make(tmp_path: Path, **kw: Any) -> Rig:
                     ses=SES, inn=inn())
     rig = Rig(clock=clock, hold=CandHold(mid, "h", "made", "gone"), c=replace(core, **kw))
     rig.hold.apply("a", None, "new", BOTH, rig.mono())   # линия известна: слова шлюзов помнятся и без машины
+    rig.eye = OwnEye(rig._own, clock.monotonic)
     rig.card = PeerCard(kernel_db(tmp_path / "card.db"), cast(Any, rig), rig.hold, rig._own, cast(Any, rig),
-                        clock.clock, clock.monotonic, view=lambda: rig.cv)
+                        clock.clock, clock.monotonic, view=lambda: rig.cv, blind=rig.eye.blind_since)
     return rig
 
 
@@ -143,18 +150,35 @@ def test_a_gateway_is_shown_by_its_word_only_while_its_channel_lives(tmp_path: P
     assert [g.silent for g in rig.card.peer().gateways] == [True, True], "слова нет — шлюз молчит"
 
 
-def test_blindness_is_shown_past_the_limit_and_only_with_her_quorum_on(tmp_path: Path) -> None:
+def test_blindness_is_the_last_judgement_shown_only_with_her_quorum_on(tmp_path: Path) -> None:
     rig = make(tmp_path)
     limit = blind_limit(T.up_s)
+    clock = rig.clock.clock
+    rig.own = seen(blind_s=float(limit + 5))
+    assert rig.card.peer().blind_since is None, "суждения ещё не было: секунды голосующего карточка сама не судит"
     rig.own = seen(blind_s=float(limit - 1))
+    rig.judge()
     assert rig.card.peer().blind_since is None
     rig.own = seen(blind_s=float(limit + 5))
-    clock = rig.clock.clock
+    rig.judge()
     assert rig.card.peer().blind_since == clock.moment(clock.now() - timedelta(seconds=limit + 5))
     assert rig.card.peer().my_view == "uns", "взгляд — как есть, слепота — отдельным полем"
+    rig.judge(hosting=True)
+    assert rig.card.peer().blind_since is None, "идёт приём её пользователей — не слепота"
     off = make(tmp_path / "off", quo=replace(rig.c.quo, active=False))
     off.own = seen(blind_s=float(limit + 5))
+    off.judge()
     assert off.card.peer().blind_since is None
+
+
+def test_no_voter_past_the_limit_is_blindness_from_when_it_went(tmp_path: Path) -> None:
+    rig = make(tmp_path)
+    limit = blind_limit(T.up_s)
+    clock = rig.clock.clock
+    rig.judge()
+    rig.clock.shift(seconds=limit)
+    rig.judge()
+    assert rig.card.peer().blind_since == clock.moment(clock.now() - timedelta(seconds=limit))
 
 
 def test_the_count_and_the_deadline_while_the_machine_counts(tmp_path: Path) -> None:

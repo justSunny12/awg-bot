@@ -92,11 +92,13 @@ def test_failed_read_leaves_the_other_interface(caplog):
     assert rig.voters.view(R) != "see"
 
 
-def test_clone_voter_says_its_target():
+def test_clone_voter_says_no_word_on_the_pair_channel(caplog):
+    """Цена ошибки: второй стороне уходит взгляд о клоне, приёмника у которого там нет; строка журнала — как у
+    голосующего о сервере."""
     rig = up(want_r())
     rig.seeing(R)
-    (w,) = rig.said()
-    assert (w.l, w.t, w.w, w.g, w.i) == ("a", "r", "see", 6, INFO)
+    assert rig.said() == []
+    assert lines(caplog, "voter_view") == [("voter_view", R, "see")]
 
 
 # ── сроки от `see` ───────────────────────────────────────────────────────────

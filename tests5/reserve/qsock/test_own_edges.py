@@ -260,12 +260,12 @@ def test_word_carries_known_epoch():
     assert (w.w, w.e) == ("see", 7)
 
 
-def test_word_carries_generation_as_is_and_probe_carries_one():
+def test_probe_about_the_clone_carries_one_without_members_and_no_word():
     rig = make(want_r())
     rig.members = None
     rig.tick()
     rig.seeing(R)
-    assert rig.said()[0].g == 0 and {p.g for p in rig.probes(R)} == {1}
+    assert rig.said() == [] and {p.g for p in rig.probes(R)} == {1}
 
 
 def test_word_failure_line_once_per_episode(caplog):

@@ -211,13 +211,14 @@ class ServerQuorum:
 
     def unpaired(self, cur: sqlite3.Cursor) -> None:
         # замков входов нет: такт в это время может ждать замка записи базы, который держит вызывающий.
-        # Записи сторон ложатся в транзакцию вызывающего по его соединению — курсор им не нужен
+        # Записи сторон ложатся в транзакцию вызывающего по его соединению — курсор им не нужен. Записи — первыми:
+        # отказ записи откатит транзакцию вызывающего, и память до него не тронута
         self._qk.unpaired()
         self._probes.unpaired()
+        self._pkeys.unpaired()
         self._gw.forget()
         self._pause.forget()
         self._card.forget()
-        self._pkeys.unpaired()
         self._cand.unpaired()
         self._host.forget()
         self._qback.unpaired()

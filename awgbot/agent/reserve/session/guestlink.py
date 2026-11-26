@@ -39,7 +39,8 @@ from awgbot.agent.wire.quorum.words import QShare, QTakeNo, QTakeOk, QView
 from awgbot.proto.release import LINE
 from awgbot.proto.types import Addr4, Port
 
-CLOSED: Final = frozenset({"idle", "relaying"})   # приём не открыт: шлюзу основы — `state{idle}`
+# приём не открыт: шлюзу основы — `state{idle}`, при живом решении кандидата — `state{taking}`
+CLOSED: Final = frozenset({"idle", "relaying"})
 LOOP_S: Final = 5.0                      # сверка слушателей со сторонами зоны
 POLL_S: Final = 1.0
 GwStateKey = tuple[str, int, str | None, int | None, str | None]
@@ -260,6 +261,9 @@ class Guest:
             state = self._state()
             if state is not None:
                 frame.send(*gw.encode(state))
+            else:
+                # слово не узнано — ближайший такт, узнав, скажет его всем сессиям, и этой
+                self.state_changed()
             addr = self.hints.addr()
             if addr is not None:
                 frame.send(*gw.encode(gw.GwAddr(ip=addr)))

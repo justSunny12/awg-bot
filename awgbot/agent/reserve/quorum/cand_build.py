@@ -55,6 +55,7 @@ class CandSides:
     qback: QBackSide
     reader: CandReader
     hold: CandHold
+    eye: OwnEye
 
 
 def build_cand(engine: Engine, kernel: Kernel, state: State, take: Take, session: Session, guestlink: GuestLink,
@@ -80,7 +81,8 @@ def build_cand(engine: Engine, kernel: Kernel, state: State, take: Take, session
     socks.task.cand_by(cand)
     socks.task.qback_by(qback)
     voters.hold_by(machine.hold.hold_mark)
-    return CandSides(cand=cand, pkeys=pkeys, host=host, qback=qback, reader=reader, hold=machine.hold)
+    return CandSides(cand=cand, pkeys=pkeys, host=host, qback=qback, reader=reader, hold=machine.hold,
+                     eye=eye)
 
 
 __all__ = ["CandSides", "build_cand"]

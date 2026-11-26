@@ -42,10 +42,12 @@ class OwnEye:
         self._lock: Final = threading.Lock()
         self._gone: float | None = None                  # голосующего нет с этого момента
         self._told = False                               # о слепоте сказано: строка — раз на эпизод
+        self._since: float | None = None                 # зонд слеп с этого момента по последнему суждению
 
     def _clear(self) -> None:
         with self._lock:
             self._gone = None
+            self._since = None
 
     def look(self, side: Side | None, *, hosting: bool, up_s: int) -> OwnLook:
         """`side` — линия второй стороны (пары нет — `None`); `hosting` — приём её пользователей идёт; `up_s` —
@@ -72,6 +74,7 @@ class OwnEye:
             blind = for_s >= limit
             turned = blind != self._told
             self._told = blind
+            self._since = now - for_s if blind else None
         if turned and blind:
             log.warning("%s for_s=%d limit_s=%d", "qcand_blind", int(for_s), limit)
         elif turned:
@@ -79,6 +82,13 @@ class OwnEye:
         if seen is None:
             return OwnLook("new", None, None, blind)
         return OwnLook("new" if blind else seen.view, seen.since, seen.epoch, blind)
+
+    def blind_since(self) -> float | None:
+        """С какого момента (монотонные часы) свой зонд слеп — по последнему суждению `look`; не слеп, идёт приём её
+        пользователей, пары нет либо суждения ещё не было — `None`. Чтение: памяти эпизодов не трогает, строк не пишет,
+        голосующего не спрашивает."""
+        with self._lock:
+            return self._since
 
 
 __all__ = ["OwnEye", "OwnLook"]

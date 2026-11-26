@@ -239,7 +239,9 @@ class OwnVoters:
             elif isinstance(s, Viewed):
                 e.since = self._clock.moment()
                 out.notes.append(("%s iface=%s view=%s", ("voter_view", name, s.view)))
-                if s.view != "sus":                      # пропуск ответа — ещё не взгляд: словом не говорится
+                # пропуск ответа — ещё не взгляд: словом не говорится. Взгляд о клоне (`r`) читает сторона
+                # кандидата своей линии у голосующего напрямую; второй стороне он не нужен — приёмника у слова там нет
+                if s.view != "sus" and e.target == "h":
                     out.words.append(QView(l=e.l, g=e.g, w=s.view, since=e.since, e=e.v.epoch(), t=e.target,
                                            i=e.v.info() if s.view == "see" else None))
             elif isinstance(s, Adopt):

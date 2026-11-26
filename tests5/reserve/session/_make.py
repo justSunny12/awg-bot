@@ -174,7 +174,7 @@ class Rig:
     net: Net
     role: str
     pair_view: PairView
-    in_view: InView
+    in_view: InView | None
     session: Any = None
     guest: Any = None
     cand_view: CandView | None = CandView(state="off", taking=None, tie_since=None, code_open=False, code_since=None,
@@ -362,6 +362,8 @@ def _neighbour_machines(rig: Rig) -> None:
         return rig.pair_view
 
     def in_view(row: Row) -> InView:
+        if rig.in_view is None:                          # слово теста: проекция приёма не читается
+            raise RuntimeError("DUMMY")
         return rig.in_view
 
     def heard(row: Row, ev: Event, facts: Any) -> bool:
