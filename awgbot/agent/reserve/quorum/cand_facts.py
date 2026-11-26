@@ -49,7 +49,7 @@ class CandCore:
     inn: InView
 
 
-def _off(c: CandCore) -> tuple[Off, ...]:
+def off_of(c: CandCore) -> tuple[Off, ...]:
     """Почему её кворум не включён: свои причины, затем названные ею; одна причина — один раз, на первом месте."""
     found: list[Off] = []
     if c.quo is not None and Timing.of(c.quo.tm).digits() != c.own.digits():
@@ -117,7 +117,7 @@ class CandReader:
         admin = self._engine.view(PeerAdminView, cur=cur)
         pkg = self._pkg()
         return CandFacts(
-            paired=True, side=side, members=members, active=quo.active if quo is not None else False, off=_off(c),
+            paired=True, side=side, members=members, active=quo.active if quo is not None else False, off=off_of(c),
             timing=Timing.of(quo.tm, quo.port) if quo is not None else None,
             me_in=members is not None and mine in members.form.members, v=v, inn=c.inn,
             block=self._take.block(), code_block=self._take.block("code"), own=look.view, blind=look.blind,
@@ -130,4 +130,4 @@ class CandReader:
             pq=self._pkeys.info(pkg), pkg=pkg is not None, gw_live=self._mem.gw_live())
 
 
-__all__ = ["CandCore", "CandReader"]
+__all__ = ["CandCore", "CandReader", "off_of"]
