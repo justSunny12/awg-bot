@@ -232,6 +232,12 @@ class CandMachine:
         with self._lock:
             return self._cd is not None
 
+    def heard(self) -> tuple[int, ...]:
+        """Слоты, чьё слово помнится: живость их каналов сверка спрашивает и вне её состава — шлюз, которого её
+        состав ещё не назвал, повторит взгляд только по смене, и его слово должно дожить до входа в ансамбли."""
+        with self._lock:
+            return tuple(self._words)
+
     def gw_sees(self) -> bool:
         with self._lock:
             if self._cd is None:

@@ -108,8 +108,9 @@ class CandTurn:
         now = self._mono()
         side = c.side if c.paired else None
         look = self._eye.look(side, hosting=c.inn.state not in ZONE_FREE, up_s=c.own.up_s)
-        live = frozenset(slot for slot in _slots(c.d) if self._guest.alive(slot))
         machine = self._machine
+        asked = dict.fromkeys((*_slots(c.d), *machine.heard()))      # и слоты вне состава, чьё слово помнится
+        live = frozenset(slot for slot in asked if self._guest.alive(slot))
         machine.sync(c, look.view, live, now)
         t = c.d.taking
         if machine.confirming() and (t is None or t.stage != "confirm"):
