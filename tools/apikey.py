@@ -22,8 +22,8 @@ from awgbot.agent.identity.model import NO_PARTICIPANT, Key
 from awgbot.agent.users import api as users_api
 from awgbot.agent.users.model import NO_PROFILE, Profile
 from awgbot.proto.errors import RemoteError
-from awgbot.util import timeutil
-from awgbot.util.timeutil.fmt import fmt_date_yy, fmt_dt_ui
+from tools._timeutil import timeutil
+from awgbot.render.timeutil.fmt import fmt_date_yy, fmt_dt_ui
 from tools import agentcli
 
 USAGE = "usage: awg-bot apikey issue <профиль> | revoke <id> | list"

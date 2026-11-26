@@ -1,1 +1,0 @@
-🔴 <b>Резолвер пользователей не отвечает</b> (<code>192.0.2.10</code>): у людей нет DNS. юнит dnsmasq не активен — <code>journalctl -u dnsmasq -o short-iso -e</code>

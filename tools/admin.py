@@ -26,7 +26,7 @@ from typing import TextIO
 
 from awgbot.agent.identity.model import ADMIN_CODE_S, ADMIN_EXISTS, NO_ADMIN, AdminMode, Issued
 from awgbot.proto.errors import RemoteError
-from awgbot.util.textfmt.base import plural_ru
+from awgbot.render.units import plural_ru
 from tools import agentcli
 
 USAGE = "usage: awg-bot admin code [--add | --replace]"

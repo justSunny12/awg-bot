@@ -34,15 +34,7 @@ from tests5.kit.arch import PKG, ROOT, inherit_bases, inherit_problems
 PARTS = ("agent", "core", "bot")
 
 # файл → предки, которых требует библиотека интерфейса
-LEGACY: dict[str, frozenset[str]] = {
-    "awgbot/bot/callbacks.py": frozenset({"CallbackData"}),
-    "awgbot/bot/filters.py": frozenset({"BaseFilter"}),
-    "awgbot/bot/lists/msgs/watch.py": frozenset({"BaseRequestMiddleware"}),
-    "awgbot/bot/middleware.py": frozenset({"BaseMiddleware"}),
-    "awgbot/bot/sections/__init__.py": frozenset({"Filter"}),
-    "awgbot/bot/states.py": frozenset({"StatesGroup"}),
-    "awgbot/bot/tg/session.py": frozenset({"AiohttpSession"}),
-}
+LEGACY: dict[str, frozenset[str]] = {}
 
 # файл → предки-исключения вне `awgbot` и вне встроенных: определения предка в дереве нет,
 # поэтому сторож видит лишь имя и не судит его по определению
@@ -144,7 +136,10 @@ def test_the_list_guards_catch_newcomers_new_bases_and_stale_lines():
 def test_the_scan_has_classes_to_judge_in_every_part():
     """Сторож не зелёный по пустоте: в каждой части есть наследники, и
     разрешённые он пропускает по определению, а не потому что не видит."""
-    for part in PARTS:
+    # Бота в дереве нет до его сборки; сторож следит за ним с первого файла, а «не зелёный по пустоте»
+    # требуется от частей, которые уже есть.
+    assert (PKG / "agent").is_dir() and (PKG / "core").is_dir()
+    for part in (p for p in PARTS if (PKG / p).is_dir()):
         heirs = [p for p in (PKG / part).rglob("*.py")
                  if any(isinstance(n, ast.ClassDef) and n.bases for n in ast.walk(ast.parse(p.read_text(encoding="utf-8"))))]
         assert heirs, f"в части {part} нет ни одного наследника — сторожу нечего проверять"

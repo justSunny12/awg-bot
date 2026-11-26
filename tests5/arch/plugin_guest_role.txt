@@ -29,4 +29,3 @@ awgbot/agent/subscription/api.py → SERVED["guest"]
 awgbot/agent/traffic/api.py → SERVED["guest"]
 awgbot/agent/updates/api.py → SERVED["guest"]
 awgbot/agent/users/api.py → SERVED["guest"]
-awgbot/bot/routers.py → сравнение роли с "guest" ×3 (прежний слой)

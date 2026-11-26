@@ -465,33 +465,7 @@
 #                          зафиксировано), kept <версия> <до, секунды эпохи>,
 #                          dropped <версия> (убран: старше 7 дней), busy (замок
 #                          установки занят).
-#   join [<токен>] | --status
-#                          шлюз: подключение к серверу AWG командой из его бота
-#                          (tools/join.py). Токен — строкой руками или
-#                          окружением AWG_JOIN_TOKEN (установщик, обновление с
-#                          подключением); tools.join получает его только
-#                          окружением, не в argv. Линк по токену и карантин
-#                          (routing-gw-setup.sh --join — запускает core, ему
-#                          нужен работающий awg-core), файл сопряжения
-#                          /etc/awg-gw/join.json, перезапуск агента в режиме
-#                          сопряжения, ход и код — из /run/awg-bot/join.status.
-#                          --status — код и ход ещё раз. На сервере AWG — отказ
-#                          (кроме --status); первую установку агента ведёт
-#                          установщик (--join), не этот глагол.
-#   gw-kit --stdout        сервер AWG: поставка для шлюза без доступа к GitHub
-#                          (tools/gwkit.py) — код этой установки и исходники
-#                          AmneziaWG из кэша сборки ядра, без ключей и токенов;
-#                          без аргумента код — архив выпуска с подписью из
-#                          $INSTALL_DIR/.release, если он той же версии, что
-#                          сервер, и подпись принята ключами установки (иначе
-#                          — сборка из кода установки, причина в stderr);
-#                          в stdout, не в терминал. Годится, только когда
-#                          команда подключения ставит ту же версию, что у
-#                          сервера (иначе отказ). На шлюзе — отказ. Файла
-#                          первого применения с 3.4.0 нет: ни глагола
-#                          gw-bundle, ни ключа reconfigure и переменных
-#                          окружения для него.
-#   reserve status|plan|selftest|open|zone --<режим>|teardown|tgpool show|refresh|home --force
+#   reserve status|plan|selftest|zone --<режим>|teardown|tgpool show|refresh
 #                          сервер AWG, взаимный резерв: гостевая зона и процесс
 #                          открытия. status — линк пары и зона (reserve-pair-setup.sh
 #                          --status, reserve-zone-setup.sh --status) и РФ-доступ
@@ -502,16 +476,6 @@
 #                          умеет хост (хранилище в памяти, порт вебхука, dnsmasq,
 #                          conntrack, python);
 #                          selftest — механика зоны на модуле ядра (root);
-#                          open — tools/rsvopen.py (root; вход — JSON файлом
-#                          службы хоста (--input, вторая строка — --line) или
-#                          руками в stdin: точки кворума с ящиком, код с точкой и
-#                          ящиком или ключ пакета, секреты не в argv;
-#                          ход — /run/awg-bot/rsv/open.status; при любом
-#                          переезде — кнопкой, по точкам кворума, по аварийному
-#                          коду — его запускает служба хоста временным юнитом
-#                          awg-bot-rsvopen, руками — для проверки и разбора:
-#                          тогда хранилище гостя сначала монтируется заново
-#                          пустым, при работающем госте — отказ);
 #                          zone --<режим> — скрипт зоны напрямую (root);
 #                          teardown — аварийно зона прочь: --teardown, затем
 #                          --wipe (root; пользователи основы на резерве обрываются,
@@ -522,22 +486,6 @@
 #                          $DATA_DIR/reserve/tg_pool.refresh (root): её снимает
 #                          минутный такт бота резерва и обновляет анонсы вне
 #                          расписания.
-#                          home --force — запасной путь рычага «вернуть
-#                          пользователей без резерва», когда бот в Telegram
-#                          недоступен (root; tools/rsvhome.py): запрос
-#                          $DATA_DIR/reserve/home.req забирает такт переезда
-#                          запущенного бота (3 с) и делает то же, что рычаг из
-#                          меню, — те же проверки (пользователи у резерва, он не
-#                          на связи дольше 10 мин, по getWebhookInfo бот на нём
-#                          в Telegram не отвечает); Telegram ещё у резерва —
-#                          сначала забирает его (deleteWebhook без сброса
-#                          очереди), затем запись на себя. Итог — строкой из
-#                          $DATA_DIR/reserve/home.res; код 0 — пошло, 1 — сервис
-#                          не запущен (проверка до запроса), нет root или
-#                          неверные аргументы, 3 — отказ с причиной, 4 —
-#                          запущенный бот не взял запрос за 30 с (запрос
-#                          убран), 5 — взял, а итога нет за 60 с, или запрос
-#                          не записан.
 #                          uninstall снимает линк пары и зону без вопроса.
 #   firewall status|setup|confirm [--disable-ufw]|apply|allow <ip…>|deny <ip…>|off|rollback
 #                          файервол хоста (tools/firewall.py). На сервере AWG —
@@ -547,12 +495,9 @@
 #                          Telegram не пишет (это делает процесс службы). Агент
 #                          не слушает — «[ОШИБКА]» и код 1, ничего не
 #                          поставлено; перед проверкой входа (setup, deny при
-#                          включённом фильтре) ждёт агента до 120 с. Мимо сокета —
-#                          только аварийный off при неработающем агенте
-#                          (tools/firewall_lever.py); агент принял off и не
-#                          ответил в срок — без повтора, «[ОШИБКА]» с подсказкой
-#                          остановить службу и повторить off. На шлюзе — своя ветка
-#                          (tools/firewall_gw.py).
+#                          включённом фильтре) ждёт агента до 120 с. Агент
+#                          принял off и не ответил в срок — без повтора,
+#                          «[ОШИБКА]» с подсказкой остановить службу и повторить off.
 #   call <модуль.операция> [ключ=значение …] [--json]
 #                          операция агента от root (tools/call.py): сокет агента
 #                          /run/awg-agent/agent.sock (его поднимает служба сервера
@@ -1142,22 +1087,11 @@ configure_topology() {
     yaml_set "$app" server_name "\"$srv_name\""
 
     # Порт awg и VPN-подсеть: приоритет — текущее значение из конфига (так
-    # reconfigure с Enter сохраняет уже настроенное), затем автодетект из живого
-    # конфига интерфейса (detect_topology), затем вопрос. Спрашиваем ТОЛЬКО то,
-    # что ни конфиг, ни детект не дали: первичная установка до сервера.
-    local det="" cur_port cur_prefix d_port="" d_prefix="" d_cidr=""
+    # reconfigure с Enter сохраняет уже настроенное), затем вопрос. Спрашиваем
+    # ТОЛЬКО то, чего конфиг не дал: первичная установка до сервера.
+    local cur_port cur_prefix d_port="" d_prefix="" d_cidr=""
     cur_port="$(yaml_get "$app" server_port)"
     cur_prefix="$(yaml_get "$app" subnet_prefix)"
-    if [[ -x "$INSTALL_DIR/venv/bin/python" ]]; then
-        det="$(cd "$INSTALL_DIR" && AWG_BOT_CONF_DIR="$CONF_DIR" AWG_BOT_DATA_DIR="$DATA_DIR" \
-            ./venv/bin/python -c "
-from awgbot.infra import awg
-t = awg.detect_topology()
-print('%s|%s|%s' % (t['listen_port'] or '', t['subnet_prefix'] or '', t['subnet_cidr'] or ''))
-" 2>/dev/null || true)"
-        d_port="${det%%|*}"; local d_rest="${det#*|}"
-        d_prefix="${d_rest%%|*}"; d_cidr="${d_rest#*|}"
-    fi
     if [[ -z "$d_port$cur_port" || -z "$d_prefix$cur_prefix" ]]; then
         warn "порт/подсеть awg не определены — спрошу их ниже."
     fi
@@ -1363,23 +1297,6 @@ cmd_reconfigure() {
         ensure_awg_kernel
         ensure_python
         ensure_venv_ready
-        if [[ -n "${GW_JOIN:-}" ]]; then
-            # Подключение командой из бота сервера AWG: токена бота и ADMIN_ID
-            # нет — их довезёт канал после кода; агент стартует в режиме
-            # сопряжения, ход и код — в терминал (awg-bot join)
-            build_venv
-            mkdir -p "$DATA_DIR"; chmod 700 "$DATA_DIR"
-            seed_conf
-            configure_gateway
-            mkdir -p "$ETC_DIR"; touch "$ENV_FILE"; chmod 600 "$ENV_FILE"
-            install_unit
-            systemctl enable "$SERVICE" >/dev/null 2>&1 || warn "не удалось включить $SERVICE на автозагрузку"
-            cleanup_delivery "$cleanup_inst" "$cleanup_tgz"
-            # сопряжение (`--join`) исполняет core, а бот ещё не запускался и core за собой не поднимал
-            core_start
-            AWG_JOIN_TOKEN="$GW_JOIN" bot_tool tools.join
-            return
-        fi
         # Перенастройка стоящего агента: токен бота и ADMIN_ID уже в env (их
         # довёз канал после кода). Без токена — шлюз без бота: подключён он, если в
         # базе агента есть администратор (его назвало сопряжение); токен и
@@ -1447,13 +1364,6 @@ cmd_reconfigure() {
             || warn "$SERVICE не активен — journalctl -u $SERVICE -e -o short-iso"
         optional_steps
         print_map "$svc_state"
-        # Конфигурация первого устройства — в терминал: у человека прямо сейчас
-        # может не открываться Telegram, он ровно за этим ставит VPN. Бот то же
-        # самое уже прислал в чат, и там же оно останется.
-        if [[ "$svc_state" == "active" ]]; then
-            sleep 3                        # боту нужен тик, чтобы завести устройство
-            cmd_first_device || log "конфигурация первого устройства будет в чате бота"
-        fi
         # подчистить временное: каталог распаковки (или файл установщика) и
         # архив. Мы — уже exec'нутый процесс, эти файлы никем не держатся.
         cleanup_delivery "$cleanup_inst" "$cleanup_tgz"
@@ -2008,13 +1918,6 @@ cmd_firewall() {
         && exec ./venv/bin/python -m tools.firewall "$@" )
 }
 
-cmd_ssh() {  # шлюз: порт sshd, адреса снаружи, фильтр — то же, что раздел «🛡 SSH-доступ» агента
-    require_root
-    ( cd "$INSTALL_DIR" \
-        && export AWG_BOT_ENV="$ENV_FILE" AWG_BOT_CONF_DIR="$CONF_DIR" AWG_BOT_DATA_DIR="$DATA_DIR" \
-        && exec ./venv/bin/python -m tools.gwssh "$@" )
-}
-
 # call | admin | apikey | events | actions — команды поверх агента (tools/<имя>.py): первые
 # четыре зовут его по сокету от root, actions читает журнал действий из базы сам (только чтение)
 agent_tool() {
@@ -2039,14 +1942,7 @@ gateway_tool() {
 cmd_ask()     { gateway_tool ask "$@"; }
 cmd_repair()  { gateway_tool repair "$@"; }
 
-cmd_first_device() {  # показать конфигурацию первого устройства админа в терминале
-    require_installed
-    ( cd "$INSTALL_DIR" \
-        && export AWG_BOT_ENV="$ENV_FILE" AWG_BOT_CONF_DIR="$CONF_DIR" AWG_BOT_DATA_DIR="$DATA_DIR" \
-        && ./venv/bin/python -m tools.first_device "$@" )
-}
-
-cmd_reserve() {  # reserve status | plan | selftest | open | zone | teardown | tgpool | home — взаимный резерв серверов
+cmd_reserve() {  # reserve status | plan | selftest | zone | teardown | tgpool — взаимный резерв серверов
     local sub="${1:-status}"; shift || true
     local zone="$INSTALL_DIR/install/reserve-zone-setup.sh"
     case "$sub" in
@@ -2067,21 +1963,6 @@ cmd_reserve() {  # reserve status | plan | selftest | open | zone | teardown | t
             bash "$zone" --status ;;
         plan)     bash "$zone" --plan ;;
         selftest) require_root; bash "$zone" --selftest ;;
-        open)
-            # процесс открытия: вход — файлом от службы хоста (--input, --line) или
-            # stdin руками (доли, код или K — секреты не в argv); временный юнит с
-            # песочницей ставит служба хоста и задаёт окружение — оно главнее
-            # умолчаний: env сервера процессу закрыт (AWG_BOT_ENV=/dev/null)
-            require_root
-            # руками (без входа от службы хоста) — хранилище гостя сначала заново пустым, как перед запуском
-            # службой хоста: в нём могли остаться ссылки прежнего гостя, а процесс заполняет его от root;
-            # гостевой экземпляр работает — отказ скрипта зоны, открытие не начинается
-            local _a _manual=1
-            for _a in "$@"; do if [[ "$_a" == "--input" ]]; then _manual=0; fi; done
-            [[ "$_manual" -eq 0 ]] || bash "$zone" --store-fresh || exit 1
-            ( cd "$INSTALL_DIR" && export AWG_BOT_ENV="${AWG_BOT_ENV:-$ENV_FILE}" \
-                  AWG_BOT_CONF_DIR="${AWG_BOT_CONF_DIR:-$CONF_DIR}" AWG_BOT_DATA_DIR="${AWG_BOT_DATA_DIR:-$DATA_DIR}" \
-                && exec ./venv/bin/python -m tools.rsvopen "$@" ) ;;
         zone)     require_root; bash "$zone" "$@" ;;
         teardown)
             # аварийно: зона и хранилище гостя прочь (пользователи основы у меня обрываются);
@@ -2095,14 +1976,7 @@ cmd_reserve() {  # reserve status | plan | selftest | open | zone | teardown | t
                 refresh) require_root; mkdir -p "$DATA_DIR/reserve"; : > "$DATA_DIR/reserve/tg_pool.refresh"; echo "refresh: отметка поставлена" ;;
                 *) die "awg-bot reserve tgpool: show | refresh" ;;
             esac ;;
-        home)
-            # рычаг «вернуть пользователей без резерва» из терминала: делает запущенный бот
-            # (tools/rsvhome.py кладёт запрос и ждёт итог), код возврата — итог рычага
-            require_root
-            [[ "${1:-}" == "--force" && $# -eq 1 ]] || die "awg-bot reserve home --force — вернуть пользователей без резерва"
-            systemctl is-active --quiet "$SERVICE" || die "сервис $SERVICE не запущен — рычаг делает запущенный бот (systemctl start $SERVICE)"
-            bot_tool tools.rsvhome --force ;;
-        *) die "awg-bot reserve: status | plan | selftest | open | zone --<режим> | teardown | tgpool show|refresh | home --force" ;;
+        *) die "awg-bot reserve: status | plan | selftest | zone --<режим> | teardown | tgpool show|refresh" ;;
     esac
 }
 
@@ -2249,15 +2123,6 @@ cmd_resolver() {  # awg-bot resolver status|install|add|remove [ADDR] | admin st
     bash "$INSTALL_DIR/install/awg-resolver-setup.sh" "$mode" "$addr"
 }
 
-cmd_routing_doctor() {
-    require_installed
-    # Тем же интерпретатором, из того же каталога и с тем же conf/data, что и
-    # сам бот, — иначе диагностика проверит не ту установку и соврёт. Каталог
-    # обязателен: пакет лежит в $INSTALL_DIR, а не в site-packages.
-    ( cd "$INSTALL_DIR" && AWG_BOT_CONF_DIR="$CONF_DIR" AWG_BOT_DATA_DIR="$DATA_DIR" \
-      ./venv/bin/python -m awgbot.runtime.routing_doctor )
-}
-
 cmd_lan() {
     # VPN-транзит (локальная сеть без VPN) на шлюзе: личные
     # списки и обновление фидов. Делегируем скриптам, которые кладёт обвязка
@@ -2274,37 +2139,6 @@ cmd_lan() {
             exec "$lists" ;;
         *) die "usage: awg-bot lan add|ru|del <домен…> | list | update" ;;
     esac
-}
-
-cmd_gw_kit() {
-    # Поставка для шлюза без доступа к GitHub: код этой установки и исходники
-    # AmneziaWG из кэша сервера, без ключей и токенов (tools/gwkit.py)
-    require_root; require_installed
-    is_gateway_role && die "gw-kit собирается на сервере AWG, а здесь шлюз"
-    [[ "${1:-}" == "--stdout" ]] || die "usage: awg-bot gw-kit --stdout | ssh root@ШЛЮЗ 'cat > /root/awg-gw-kit.sh && sh /root/awg-gw-kit.sh --join <токен AWGJ1…>'"
-    # второй аргумент — архив выпуска: кит везёт его и подпись <архив>.sig рядом с ним
-    # (агент с ключами подписи обновится только подписанным архивом); без него
-    # инструмент сам берёт пару из $RELEASE_DIR, сохранённую обновлением
-    if [[ -n "${2:-}" ]]; then bot_tool tools.gwkit --stdout "$2"; else bot_tool tools.gwkit --stdout; fi
-}
-
-cmd_join() {  # join <команда подключения> | --status — шлюз: подключение командой из бота сервера AWG
-    require_root
-    if [[ "${1:-}" == "--status" ]]; then
-        bot_tool tools.join --status
-        return
-    fi
-    # токен — окружением (AWG_JOIN_TOKEN: установщик, обновление с подключением)
-    # или строкой руками; python получает его только окружением — не в argv
-    local tok="${AWG_JOIN_TOKEN:-}"
-    [[ -n "${1:-}" ]] && tok="$*"
-    [[ -n "$tok" ]] || die "usage: awg-bot join <команда подключения из бота сервера AWG> | --status"
-    if ! is_gateway_role; then
-        # первая установка агента идёт установщиком; здесь — уже поставленный агент
-        die "агент шлюза не настроен — выполни команду подключения целиком (curl … --join …)"
-    fi
-    core_start                             # сопряжение исполняет core: стоящий агент мог быть остановлен вместе с ним
-    AWG_JOIN_TOKEN="$tok" bot_tool tools.join
 }
 
 cmd_status() {
@@ -2369,7 +2203,7 @@ awg-bot — управление установленным ботом.
                              (setup и deny — проверкой входа: confirm подтверждает,
                              rollback откатывает сейчас, по сроку — откат сам;
                              то же — кнопками под сообщением в чате бота;
-                             на сервере нужна работающая служба, без неё — только off)
+                             нужна работающая служба)
   awg-bot call <модуль.операция> [ключ=значение …] [--json]
                              вызвать операцию агента от root на сервере или шлюзе; ответ — JSON (значение
                              аргумента — JSON, иначе строка); повтор после обрыва второй раз не исполняется;
@@ -2393,31 +2227,16 @@ awg-bot — управление установленным ботом.
                              оставить своё
   awg-bot repair             шлюз: восстановить обвязку — правила шлюза заново, линк переподнимается
                              (то же, что «🚑 Восстановить» в чате бота шлюза)
-  awg-bot ssh <cmd>          шлюз: SSH-доступ (порт — факт от sshd, фильтр снаружи):
-                             status | port <N> | allow <ip|cidr|имя…> | deny … | on | off
-  awg-bot routing-doctor     где рвётся РФ-доступ (только чтение)
   awg-bot lan <cmd>          шлюз, VPN-транзит: add|ru|del <домен…> — свои списки
                              (в туннель / напрямую / убрать), list, update — обновить фиды
-  awg-bot gw-kit --stdout    собрать поставку для шлюза без доступа к GitHub (без ключей и токенов):
-                             sudo awg-bot gw-kit --stdout | ssh root@ШЛЮЗ 'cat > /root/awg-gw-kit.sh && sh /root/awg-gw-kit.sh --join <токен AWGJ1…>'
-                             (токен — из команды бота; агент на шлюзе уже стоит — добавь --yes);
-                             gw-kit --stdout <awg-bot.tgz> — код из архива выпуска той же версии, с подписью
-                             <awg-bot.tgz>.sig рядом с ним (её проверит обновление агента на шлюзе);
-                             без архива берётся тот, которым обновлялся сервер, если он сохранён
-  awg-bot join <команда>     шлюз: подключиться к серверу AWG командой из его бота;
-                             join --status — код и ход подключения ещё раз
   awg-bot awg <cmd>          ядро AmneziaWG по манифесту поставки (install/awg.lock):
                              status | install | reload | prune | plan
-  awg-bot first-device       конфигурация первого устройства админа в терминал
-                             (ссылка, QR и файл — когда Telegram недоступен)
   awg-bot reserve <cmd>      взаимный резерв серверов: status — линк пары и гостевая зона;
                              plan — что умеет хост (хранилище в памяти, порт вебхука, очередь);
                              selftest — проверка механики зоны на модуле ядра;
-                             open — процесс открытия пакета (вход — JSON в stdin; при переезде его запускает служба хоста);
                              zone --<режим> — скрипт зоны напрямую;
                              teardown — аварийно снять зону (пользователи второго сервера обрываются);
-                             tgpool show | refresh — пул адресов Telegram: показать / обновить анонсы;
-                             home --force — вернуть пользователей без резерва (бот в Telegram недоступен)
+                             tgpool show | refresh — пул адресов Telegram: показать / обновить анонсы
   awg-bot resolver <cmd>     свой DNS-резолвер пользователей (dnsmasq на <подсеть>.1):
                              status | install [addr] | add <addr> | remove <addr> | plan |
                              dropin — обновить override юнита dnsmasq (на старте бота это делает служба хоста);
@@ -2457,14 +2276,9 @@ case "$VERB" in
     events)      cmd_events "$@" ;;
     ask)         cmd_ask "$@" ;;
     repair)      cmd_repair "$@" ;;
-    ssh)         cmd_ssh "$@" ;;
-    routing-doctor) cmd_routing_doctor ;;
-    gw-kit)      cmd_gw_kit "$@" ;;
-    join)        cmd_join "$@" ;;
     lan)         cmd_lan "$@" ;;
     awg)         cmd_awg "$@" ;;
     reserve)     cmd_reserve "$@" ;;
-    first-device) cmd_first_device "$@" ;;
     resolver)    cmd_resolver "$@" ;;
     -h|--help|help|"") usage ;;
     *) usage; die "неизвестная команда: $VERB" ;;

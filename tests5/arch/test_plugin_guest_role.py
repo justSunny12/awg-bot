@@ -23,7 +23,7 @@ from tests5.kit import plugin
 from tests5.kit.arch import ROOT, closed_list_problems, planted, product_trees
 
 LIST = ROOT / "tests5" / "arch" / "plugin_guest_role.txt"
-CEILING = 29                                            # строк перечня
+CEILING = 28                                            # строк перечня
 SERVED = 'SERVED["guest"]'
 COMPARE = 'сравнение роли с "guest"'
 ROLE = frozenset({"role", "_role"})
@@ -101,7 +101,8 @@ def test_the_list_is_within_its_ceiling_and_holds_no_removed_places():
     assert all(ln.startswith("#") for ln in head), "у перечня нет шапки о правиле"
 
 
-def test_the_guard_sees_every_form_of_the_guest_role():
+def test_the_guard_sees_every_form_of_the_guest_role(monkeypatch):
+    monkeypatch.setattr(plugin, "LEGACY", ("awgbot/bot/",))
     trees = planted(
         awgbot__agent__x__a="if role == 'guest': pass\n",
         awgbot__agent__x__b="if self._role != 'guest': pass\n",

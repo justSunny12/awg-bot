@@ -62,7 +62,13 @@ def test_in_slice_covers_code_roots_and_slice_tests_only():
     assert not plugin.in_slice("tests5/core/os/test_core5_os_base.py")
 
 
-def test_old_layer_is_by_path_and_never_the_slice():
+def test_the_tree_has_no_old_layer():
+    assert plugin.LEGACY == ()
+    assert not plugin.legacy("awgbot/domain/x.py") and not plugin.legacy("awgbot/agent/server.py")
+
+
+def test_old_layer_is_by_path_and_never_the_slice(monkeypatch):
+    monkeypatch.setattr(plugin, "LEGACY", ("awgbot/domain/", "awgbot/bot/", "awgbot/agent/server.py"))
     assert plugin.legacy("awgbot/domain/x.py") and plugin.legacy("awgbot/agent/server.py")
     assert not plugin.legacy("awgbot/agent/serverx.py")
     assert not plugin.legacy("awgbot/bot/reserve/a.py"), "корень среза внутри прежнего каталога — не прежний слой"

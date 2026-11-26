@@ -1,2 +1,0 @@
-🔐 Администратору сервера добавлен ещё один аккаунт Telegram: «Проба» (@example_admin).
-Если это не ты — оставь только свой аккаунт: на сервере <code>sudo awg-bot admin code --replace</code>

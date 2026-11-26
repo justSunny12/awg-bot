@@ -51,11 +51,6 @@ SCRIPTS: Final[tuple[Root, ...]] = (
     Root("scripts", "install/reserve-zone-setup.sh", HERE),
     Root("scripts", "install/lib/prevzone.sh", HERE),
     Root("scripts", "install/lib/reserve.sh", LATER),
-    Root("scripts", "tools/rsvafter.py", HERE),
-    Root("scripts", "tools/rsvbusy.py", HERE),
-    Root("scripts", "tools/rsvhome.py", HERE),
-    Root("scripts", "tools/rsvopen.py", HERE),
-    Root("scripts", "tools/rsvzonedrop.py", HERE),
 )
 
 # Тесты среза: каталоги (на «/») и отдельные файлы в общих каталогах, которые проверяют только корни среза.
@@ -64,10 +59,9 @@ TESTS: Final[tuple[str, ...]] = (
     "tests5/core/guest/", "tests5/core/os/test_core5_os_zonehost.py", "tests5/core/os/test_core5_os_guestfs.py",
 )
 
-LEGACY: Final[tuple[str, ...]] = (
-    "awgbot/domain/", "awgbot/infra/", "awgbot/util/", "awgbot/runtime/", "awgbot/bot/",
-    "awgbot/agent/server.py", "awgbot/agent/gwserver.py",
-)
+# Прежний слой снесён целиком: пометку «(прежний слой)» сторожа ставят по этому перечню, и пустой он
+# не даёт пометить ничего. Имя остаётся — сторожа и их самопроверки читают его.
+LEGACY: Final[tuple[str, ...]] = ()
 
 # Место привязки → единственный модуль исполнений, который ему можно брать: исполнения части ставит
 # только её привязка, иначе часть нельзя ни снять, ни заменить одним местом.

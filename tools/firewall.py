@@ -31,8 +31,7 @@ from __future__ import annotations
 # настройки не открывает, таблицу не ставит, в Telegram не пишет — сообщения о проверке
 # входа шлёт процесс службы. Всё, что команда печатает и на чём решает, что спрашивать
 # (список входа, «фильтр включён», прочие порты, устройства администратора), — из ответов
-# агента; прочие порты мастер пишет его операцией. Агент не слушает — отказ; мимо сокета
-# идёт только аварийный `off` (`firewall_lever`).
+# агента; прочие порты мастер пишет его операцией. Агент не слушает — отказ.
 
 import subprocess
 import sys
@@ -41,7 +40,6 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from awgbot.agent.firewall.model import ABSENT, LAST_ADDRESS, TRIAL_GONE, TRIAL_RUNNING, FwState, Preview, TrialEnd
-from awgbot.common import config
 from awgbot.common.nets import classify
 from awgbot.proto.errors import RemoteError
 from tools import agentcli, firewall_trial as trial
@@ -407,20 +405,13 @@ def cmd_deny(args, link: Link | None = None) -> int:
 
 
 def cmd_off(_args, link: Link | None = None) -> int:
-    """Снять фильтр. Агент не принимает команды — аварийный рычаг: фильтр снимает
-    сама команда (`firewall_lever`), запертый вход чинят именно так. Агент принял
-    запрос и не ответил в срок — одна попытка, без повторов: исход неизвестен, рычаг
-    при живом процессе не тянется, и человеку сразу говорится, что делать."""
+    """Снять фильтр. Агент принял запрос и не ответил в срок — одна попытка, без
+    повторов: исход неизвестен, и человеку сразу говорится, что делать."""
     link = link or Link()
     try:
         fw = link.fw()
         with link.impatient():
             off = fw.disable(trial.who())
-    except agentcli.Absent as e:
-        if e.sent:
-            raise                                    # исход неизвестен: второй раз не снимаем
-        from tools import firewall_lever
-        return firewall_lever.off()
     except RemoteError as e:
         if e.name == "timeout":
             raise Fail(trial.off_hung()) from None
@@ -465,16 +456,6 @@ COMMANDS = {
 def main(argv: list[str] | None = None, *, caller: agentcli.Keyed | None = None) -> int:
     """`caller` — вызывающая сторона к агенту (тесты); не названа — сокет агента."""
     argv = list(sys.argv[1:] if argv is None else argv)
-    if config.ROLE == "gateway":
-        from tools import firewall_gw
-        if not argv or argv[0] not in firewall_gw.GW_COMMANDS:
-            print(firewall_gw.GW_DOC.strip())
-            return 2
-        try:
-            return firewall_gw.GW_COMMANDS[argv[0]](argv[1:])
-        except Exception as e:                        # noqa: BLE001
-            print(f"[ОШИБКА] {e}")
-            return 1
     if not argv or argv[0] not in COMMANDS:
         print(__doc__.strip())
         return 2

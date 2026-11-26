@@ -30,8 +30,8 @@ from typing import Any, Final
 
 from awgbot.agent.kernel.actlog import stamp
 from awgbot.agent.kernel.db import Kernel
-from awgbot.util import timeutil
-from awgbot.util.timeutil.fmt import fmt_dt_ui
+from tools._timeutil import timeutil
+from awgbot.render.timeutil.fmt import fmt_dt_ui
 from tools import agentcli
 
 USAGE = "usage: awg-bot actions [--actor <актор>] [--op <операция>] [--since ДД.ММ.ГГГГ[ ЧЧ:ММ]] [--limit N]"

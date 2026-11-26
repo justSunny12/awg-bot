@@ -11,7 +11,7 @@
 # Артефакты (в ./dist по умолчанию):
 #   awg-bot.tgz          продукт целиком: код, установщик, скрипты обвязки
 #                        (файла юнита нет — его пишет install_unit в awg-bot.sh;
-#                        состав синхронно с _ENTRIES в awgbot/util/dist.py)
+#                        состав сверяет tests5/scripts/release/test_release_contents.py)
 #   awg-bot-release.json метаданные релиза (адресаты, минимумы, поколение ядра,
 #                        условия на версию другой роли) — второй ассет релиза:
 #                        копия docs/releases/v<версия>.json после проверки схемы,
@@ -93,7 +93,6 @@ build_bot() {
     install -m 0644 "$ROOT/install/awg.lock" "$s/install/"
     install -m 0644 "$ROOT/install/gw-wg-allow.list" "$s/install/"   # белые списки конфигов канала: читают wgconf и скрипт обвязки
     install -m 0755 "$ROOT/awg-bot.sh" "$s/"                        # единый инструмент — в корне
-    install -m 0755 "$ROOT/run.sh" "$s/"                            # форграунд-запуск, документирован как ./run.sh
     cp "$ROOT/requirements.txt" "$ROOT/.env.example" "$s/"         # юнит пишет install_unit, файла в поставке нет
     cp "$ROOT/docs/README-bot.md" "$s/README.md"
     _targz "$s" "$OUT/awg-bot.tgz"; rm -rf "$s"

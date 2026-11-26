@@ -1,1 +1,0 @@
-🔴 Резолвер пользователей не отвечает (192.0.2.10): у людей нет DNS. юнит dnsmasq не активен — journalctl -u dnsmasq -o short-iso -e

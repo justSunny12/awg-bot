@@ -47,7 +47,7 @@ _CHECK = "сверь с карточкой шлюза в боте сервера
 # ── вопрос словами ───────────────────────────────────────────────────────────
 
 def _date(iso: str | None) -> str:
-    from awgbot.util import timeutil
+    from tools._timeutil import timeutil
     return timeutil.iso_date_ui(iso or "", "?")
 
 

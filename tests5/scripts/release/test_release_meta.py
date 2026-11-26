@@ -140,22 +140,21 @@ def test_the_check_compares_the_compat_line_with_the_code(tmp_path):
     assert bad.returncode == 1 and "линии совместимости" in bad.stderr, bad.stderr
 
 
-# ── requires адресатов = UPDATE_FROM ────────────────────────────────────────
+# ── requires адресатов = COMPAT_FLOOR ───────────────────────────────────────
 
-def test_the_tool_refuses_a_minimum_other_than_update_from():
-    """`--main X --gw X` с X ≠ UPDATE_FROM — код 1 и причина: иначе в выпуск ушёл бы
-    минимум, с которым разошёлся бы сторож терминала (`awg-bot update` читает
-    UPDATE_FROM), — бот скажет «сначала vX», а терминал пустит или откажет иначе."""
-    floor = tool.update_from()
+def test_the_tool_refuses_a_minimum_other_than_the_compat_floor():
+    """`--main X --gw X` с X ≠ COMPAT_FLOOR — код 1 и причина: ниже линии совместимости поставка
+    не встаёт, и минимум другой версии ушёл бы в выпуск ложным."""
+    floor = tool.compat_floor()
     other = "3.3.0" if floor != "3.3.0" else "3.2.0"
     for args in (("--main", other, "--gw", other), ("--main", floor, "--gw", other), ("--gw", other)):
         proc = _run(*args)
-        assert proc.returncode == 1 and f"≠ UPDATE_FROM {floor}" in proc.stderr, (args, proc.returncode, proc.stderr)
+        assert proc.returncode == 1 and f"≠ COMPAT_FLOOR {floor}" in proc.stderr, (args, proc.returncode, proc.stderr)
         assert proc.stdout == "", f"при отказе метаданные всё равно напечатаны: {proc.stdout!r}"
 
 
-def test_the_tool_builds_with_the_minimum_equal_to_update_from():
-    floor = tool.update_from()
+def test_the_tool_builds_with_the_minimum_equal_to_the_compat_floor():
+    floor = tool.compat_floor()
     for args, roles in ((("--main", floor, "--gw", floor), {"main", "gw"}), (("--main", floor), {"main"})):
         proc = _run(*args)
         assert proc.returncode == 0, (args, proc.stderr)
@@ -163,17 +162,17 @@ def test_the_tool_builds_with_the_minimum_equal_to_update_from():
         assert {r: s["requires"] for r, s in meta["roles"].items()} == {r: floor for r in roles}, meta
 
 
-def test_update_from_is_read_exactly_as_the_package_sees_it():
-    from awgbot.common import compat
-    assert tool.update_from() == compat.UPDATE_FROM
+def test_the_journal_lines_and_conditions_on_the_other_role_are_gone():
+    for args in (("--hashtags", "x.json"), ("--main", tool.compat_floor(), "--needs-gw", "5.0.0")):
+        assert _run(*args).returncode == 2, args
 
 
-def test_the_check_of_a_ready_file_does_not_compare_with_update_from(tmp_path):
-    """--check проверяет выпущенный файл (в том числе старых выпусков с другим
-    минимумом) — сверка с нынешним UPDATE_FROM ему не нужна."""
-    floor = tool.update_from()
+def test_the_check_of_a_ready_file_does_not_compare_its_minimums_with_the_floor(tmp_path):
+    """--check проверяет выпущенный файл (в том числе с другим минимумом) — сверка минимумов
+    с нынешней линией ему не нужна."""
+    floor = tool.compat_floor()
     old = "3.3.0" if floor != "3.3.0" else "3.2.0"
     path = tmp_path / "v3.3.1.json"
     path.write_text(json.dumps(_meta(roles={"main": {"requires": old}, "gw": {"requires": old}})), encoding="utf-8")
     proc = _run("--check", str(path))
-    assert proc.returncode == 0 and "UPDATE_FROM" not in proc.stderr, proc.stderr
+    assert proc.returncode == 0 and "COMPAT_FLOOR" not in proc.stderr, proc.stderr

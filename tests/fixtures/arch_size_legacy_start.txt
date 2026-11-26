@@ -1,3 +1,0 @@
-# Снимок списка размера на начало ветки переезда (неизменный): путь и число строк.
-# Список tests/fixtures/arch_size_legacy.txt — его подмножество, числа только меньше или равны.
-awgbot/domain/services/reserve/quorum/candidate.py 537

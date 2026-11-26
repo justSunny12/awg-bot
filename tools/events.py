@@ -28,8 +28,8 @@ from awgbot.agent.notify.eventq import api as eventq_api
 from awgbot.agent.notify.eventq.model import PAGE, Entry, Waiting
 from awgbot.proto.errors import RemoteError
 from awgbot.proto.events import AREAS
-from awgbot.util import timeutil
-from awgbot.util.timeutil.fmt import fmt_dt_ui
+from tools._timeutil import timeutil
+from awgbot.render.timeutil.fmt import fmt_dt_ui
 from tools import agentcli
 
 USAGE = "usage: awg-bot events [--last N] [--area <область>] [--pending]"

@@ -21,7 +21,7 @@ from tools import gwjoined
 pytestmark = pytest.mark.unit
 
 SERVER_STEPS = ("require_installed", "configure_topology", "configure_topology_auto", "ensure_awg_server",
-                "ensure_resolver", "ensure_ping", "optional_steps", "print_map", "cmd_first_device")
+                "ensure_resolver", "ensure_ping", "optional_steps", "print_map")
 GW_STEPS = ("configure_gateway",)
 COMMON = ("build_venv", "setup_secrets", "validate_config")
 

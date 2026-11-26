@@ -24,7 +24,7 @@ from tests5.kit.arch import (ROOT, closed_list_problems, data_lines, imports_of,
                              suite_trees)
 
 LIST = ROOT / "tests5" / "arch" / "plugin_imports.txt"
-CEILING = 195                                           # строк перечня
+CEILING = 54                                            # строк перечня
 OLD = " (прежний слой)"
 
 
@@ -147,7 +147,8 @@ def test_a_name_from_a_file_module_is_not_a_future_root():
     assert root_imports(trees) == set()
 
 
-def test_the_old_layer_mark_goes_by_path():
+def test_the_old_layer_mark_goes_by_path(monkeypatch):
+    monkeypatch.setattr(plugin, "LEGACY", ("awgbot/domain/", "awgbot/agent/server.py"))
     trees = planted(**_BASE,
                     awgbot__domain__x="from awgbot.agent.reserve import api\n",
                     awgbot__agent__server="from awgbot.agent.reserve import api\n",

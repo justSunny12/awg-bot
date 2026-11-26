@@ -1,11 +1,6 @@
 # Импорты между подпакетами составных модулей агента (reserve, gw, slots, updates) мимо договора
 # соседа: «файл → полное.имя (не договор|закрытое)». Сторож — tests5/arch/test_nested_imports.py.
 # Перечень только убывает: импорт снят — строка снимается, потолок CEILING в тесте опускается.
-awgbot/agent/gw/ssh/_ports.py → awgbot.agent.gw.host._ports.Check (закрытое)
-awgbot/agent/gw/ssh/_ports.py → awgbot.agent.gw.host._ports.Kinds (закрытое)
-awgbot/agent/gw/ssh/_ports.py → awgbot.agent.gw.host._ports.Memory (закрытое)
-awgbot/agent/gw/ssh/_ports.py → awgbot.agent.gw.host._ports.Rec (закрытое)
-awgbot/agent/gw/ssh/_ports.py → awgbot.agent.gw.host._ports.StateDb (закрытое)
 awgbot/agent/reserve/acts/ops.py → awgbot.agent.reserve.move.away.RETURN_KEY (не договор)
 awgbot/agent/reserve/acts/ops.py → awgbot.agent.reserve.move.away.return_mode (не договор)
 awgbot/agent/reserve/acts/ops.py → awgbot.agent.reserve.record.dns.PROVIDERS (не договор)

@@ -59,12 +59,7 @@ prev_zone_drop() {  # prev_zone_drop КАТАЛОГ_ПРЕЖНЕГО_КОДА �
     name="$(basename "$ZONE_NETNS")"; guest="$(basename "$GUEST_UNIT_PATH")"; dns="$(basename "$GUEST_DNS_UNIT_PATH")"
     jr="systemd-journald@$name.service"
     if [[ -f "$GUEST_UNIT_PATH" || -d "$GUEST_RUN_DIR" ]]; then guest_was=1; fi
-    local by_core=0
-    if systemctl is-active --quiet "$CORE_SERVICE" 2>/dev/null && [[ -f "$INSTALL_DIR/tools/rsvzonedrop.py" ]] \
-       && bot_tool tools.rsvzonedrop >/dev/null 2>&1; then
-        by_core=1
-    fi
-    if [[ "$by_core" -eq 0 && -f "$zone" ]]; then
+    if [[ -f "$zone" ]]; then
         # оба режима — и после отказа первого: --wipe снимает и то, что --teardown не успел
         prev_zone_script "$zone" --teardown || true
         prev_zone_script "$zone" --wipe || true
