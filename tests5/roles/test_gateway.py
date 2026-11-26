@@ -63,9 +63,8 @@ def _knowable(e: BaseException) -> bool:
 
 # ── состав роли ─────────────────────────────────────────────────────────────
 def test_the_modules_are_the_gateway_layers_in_order(rig):
-    """Постоянные модули роли — ровно порядок слоёв шлюза; часть переходного пакета проверяется отдельно."""
-    own = tuple(n for n in rig.names() if n != roles.UPGRADE42)
-    assert own == roles.GATEWAY_ORDER, "модули роли — не порядок слоёв шлюза"
+    """Модули роли — ровно порядок слоёв шлюза."""
+    assert tuple(rig.names()) == roles.GATEWAY_ORDER, "модули роли — не порядок слоёв шлюза"
 
 
 def test_defs_follow_the_same_order(rig):
@@ -106,7 +105,7 @@ def test_the_kernel_port_says_the_gateway_writes_alone(rig):
 
 def test_channel_parts_come_in_layer_order_with_one_owner_per_word(rig):
     parts = _place(rig, "gw.channel.parts").get()
-    names = [p.name() for p in parts if p.name() != roles.UPGRADE42]
+    names = [p.name() for p in parts]
     want = ["gw.lan", "gw.own", "gw.svc", "gw.reserve", "gw.rekey", "gw.join", "gw.cfg", "gw.keep", "gw.upd"]
     assert names == want, "части канала — не модули выше канала в порядке слоёв"
     owners: dict[str, list[str]] = {}
@@ -144,8 +143,6 @@ def test_served_is_not_wider_than_the_built_contract(rig):
     wide = []
     for name, ops in rig.assembled.served.items():
         m = built.get(name)
-        if m is None and name == roles.UPGRADE42:
-            continue                                        # часть переходного пакета — в его проверке ниже
         if m is None:
             wide.append(f"{name}: модуля в сборке нет")
             continue

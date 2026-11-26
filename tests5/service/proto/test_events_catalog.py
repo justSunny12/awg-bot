@@ -65,13 +65,12 @@ def test_events_go_by_area_and_name_and_signals_after_them():
     assert keys == sorted(keys), "события не в порядке областей и имён"
 
 
-def test_every_owner_is_a_module_of_a_role_the_kernel_or_the_upgrade_package():
+def test_every_owner_is_a_module_of_a_role_or_the_kernel():
     """Владелец записи выпускает её; владелец, которого нет в ролях, — запись без места выпуска."""
     modules = set(roles.SERVER_ORDER) | set(roles.GATEWAY_ORDER) | {"kernel"}
     wrong = {n: r.get("owner") for n, r in SHIPPED.items()
-             if not (r.get("owner") == roles.UPGRADE42
-                     or (isinstance(r.get("owner"), str) and r["owner"].startswith("agent.")
-                         and r["owner"].removeprefix("agent.") in modules))}
+             if not (isinstance(r.get("owner"), str) and r["owner"].startswith("agent.")
+                     and r["owner"].removeprefix("agent.") in modules)}
     assert wrong == {}, "владельцы записей не модули ролей"
 
 

@@ -20,7 +20,7 @@ def w(tmp_path) -> Slots:
 
 @pytest.fixture
 def make(tmp_path):
-    """Стенд со своими настройками (`settings=`), поставщиками чужой формы (`foreign=True`) или исполнениями
+    """Стенд со своими настройками (`settings=`) или исполнениями
     `devices.Lifecycle` модулей выше (`lifecycle=`)."""
     def _make(**kw: Any) -> Slots:
         return Slots(tmp_path, **kw)

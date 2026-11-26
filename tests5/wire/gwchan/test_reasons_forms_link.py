@@ -78,7 +78,6 @@ def test_system_text_and_key_are_limited():
 def test_ranges():
     assert forms.SPACE_RANGES == ("10.0.0.0/8", "172.16.0.0/12")
     assert forms.PRIVATE_RANGES == ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
-    assert forms.U42_MAX == 4096
 
 
 @pytest.mark.parametrize("net,ok", [("10.200.0.0/24", True), ("172.16.0.0/12", True), ("172.31.255.0/24", True),

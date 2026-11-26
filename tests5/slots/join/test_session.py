@@ -1,5 +1,6 @@
 """Сессия сопряжения со шлюзом через слушатель слотов: первое слово, эфемерные ключи и код подтверждения, верный и
-неверный код, предел сессий, шлюз другой линии и чужой формы на заявке, подтверждение и итог, срыв посередине.
+неверный код, предел сессий, шлюз другой линии и приветствие не по форме на заявке, подтверждение и итог, срыв
+посередине.
 
 Второй конец — подставной шлюз над настоящим проводом (`wire/gwchan/kinds`, `wire/sas`); транспорт слушателя —
 место стенда S8 (`_make.dial`): пока его нет, тесты этого файла падают на подключении.
@@ -175,19 +176,21 @@ def test_a_gateway_of_another_line_gets_need_release_and_the_join_waits(w, line,
     assert w.slots.list() == [], "сессия сопряжения перевела слот в «голую карточку»"
 
 
-def test_a_foreign_hello_on_the_join_link_is_closed_silently_and_told_once(make):
-    """Правило 52: чужая форма — ни байта ответа, заявке — `refused_release` без выпуска раз на заявку;
-    поставщику чужой формы такая сессия не отдаётся."""
-    w = make(foreign=True)
-    w.issue()
+def test_a_hello_without_the_form_on_the_join_link_ends_like_any_hello_out_of_form(w, caplog):
+    """Приветствие без постоянной части формы 5.x на линке заявки — приветствие не по форме: ни байта ответа,
+    сессия закрыта, та же строка журнала, что у прочего не по форме; заявка ждёт, событий хода нет."""
+    j = w.issue().join
     gw = w.gws[1]
-    for _ in range(2):
-        s = Session(w, gw, 1)
-        assert s.raw(gw.hello_42()) == [], "сервер ответил приветствию чужой формы"
-        assert s.conn.closed
-    told = wait(lambda: [e for e in w.events("slots").of(PROGRESS) if e.variant == "refused_release"])
-    assert len(told) == 1 and told[0].fields.get("version") is None
-    assert w.trail.of("foreign_hello.take") == [], "сессию сопряжения отдали поставщику чужой формы"
+    body = gw.hello_body(join=j.id)
+    body.pop("line")
+    body.pop("agent", None)
+    s = Session(w, gw, 1)
+    assert s.raw(gw.hello_raw(body)) == [], "сервер ответил приветствию не по форме"
+    assert s.conn.closed
+    got = [r.getMessage() for r in caplog.records if r.name == "awgbot.agent.slots" and "не по форме" in r.getMessage()]
+    assert got and got[0].startswith("slots: канал — слот 1: приветствие не по форме"), got
+    assert [x.id for x in w.slots.joins()] == [j.id], "заявка закрыта приветствием не по форме"
+    assert "refused_release" not in _variants(w), "приветствие не по форме сочтено шлюзом другой линии"
 
 
 def test_after_a_restart_the_live_session_is_gone(w):

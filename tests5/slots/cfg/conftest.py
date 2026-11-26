@@ -20,7 +20,7 @@ def w(tmp_path) -> Stand:
 
 @pytest.fixture
 def make(tmp_path):
-    """Стенд со своими настройками (`settings=`) или поставщиками чужой формы (`foreign=True`)."""
+    """Стенд со своими настройками (`settings=`)."""
     def _make(**kw: Any) -> Stand:
         return Stand(tmp_path, **kw)
     return _make

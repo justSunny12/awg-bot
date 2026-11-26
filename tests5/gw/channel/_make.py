@@ -11,8 +11,7 @@
 
 Сборка — по докстроке `gw/channel/build.py`:
 1. `build(base, *, host: gw.host.api.Api, updates: updates.api.Api, parts: Bind[tuple[Part, ...]],
-   transport, monotonic, wait, jitter) -> Built[Api]`; перечень частей
-   берётся при вызове (не при сборке).
+   transport, monotonic, wait, jitter) -> Built[Api]`; перечень частей берётся при вызове (не при сборке).
 2. Шов сети — `transport.connect(addr, port, timeout_s) -> Conn` (`_pipe.py`: `readline(limit, timeout_s)`,
    `write(data, timeout_s)`, `close()`); соединения нет — `OSError`. Срок чтения строки транспорт считает своими
    часами; тестовый — по `monotonic` сборки.
