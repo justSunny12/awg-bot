@@ -11,12 +11,15 @@
 Свой и импортированный из `awgbot` предок судится по определению, а не по
 названию. Метакласс — тоже попадание.
 
-Наследие — два закрытых перечня (файл → предки):
+Наследие — три закрытых перечня (файл → предки):
 - `LEGACY` — каркас интерфейса Telegram, где наследования требует библиотека;
 - `OUTSIDE_EXCEPTIONS` — исключения, чей предок — исключение вне `awgbot` и вне
-  встроенных: по определению сторож его не узнаёт, а исключением он остаётся.
-Оба закрыты в обе стороны: новый файл или новый предок — провал; файл, где
-предка больше нет, — тоже провал.
+  встроенных: по определению сторож его не узнаёт, а исключением он остаётся;
+- `UNLOADABLE` — модули прежнего слоя, которые в этом дереве уже не загружаются
+  (их предок взят из модуля, которого больше нет) и ждут удаления: судить
+  предка не по чему. Строка держится, только пока модуль не загружается.
+Все закрыты в обе стороны: новый файл или новый предок — провал; файл, где
+предка больше нет (в том числе удалённый), — тоже провал.
 """
 from __future__ import annotations
 
@@ -48,6 +51,11 @@ OUTSIDE_EXCEPTIONS: dict[str, frozenset[str]] = {
     "awgbot/agent/reserve/journal/store/_rows.py": frozenset({"sqlite3.IntegrityError"}),
 }
 
+# файл → предки из модуля, которого в дереве больше нет: сам файл не загружается и ждёт удаления
+UNLOADABLE: dict[str, frozenset[str]] = {
+    "awgbot/agent/reserve/pair/pairing.py": frozenset({"ServiceError"}),
+}
+
 
 def _files() -> list[Path]:
     return sorted(p for part in PARTS for p in (PKG / part).rglob("*.py") if "__pycache__" not in p.parts)
@@ -63,8 +71,9 @@ def _scan() -> dict[str, frozenset[str]]:
 
 
 def _allowed() -> dict[str, frozenset[str]]:
-    return {f: LEGACY.get(f, frozenset()) | OUTSIDE_EXCEPTIONS.get(f, frozenset())
-            for f in sorted(set(LEGACY) | set(OUTSIDE_EXCEPTIONS))}
+    lists = (LEGACY, OUTSIDE_EXCEPTIONS, UNLOADABLE)
+    return {f: frozenset().union(*(one.get(f, frozenset()) for one in lists))
+            for f in sorted(set().union(*lists))}
 
 
 def problems(found: dict[str, frozenset[str]], legacy: dict[str, frozenset[str]]) -> list[str]:
@@ -98,7 +107,17 @@ def test_the_lists_are_closed_both_ways():
     assert not old, "предка в файле больше нет — сними из перечня:\n" + "\n".join(old)
     assert list(LEGACY) == sorted(LEGACY) and all(LEGACY.values())
     assert list(OUTSIDE_EXCEPTIONS) == sorted(OUTSIDE_EXCEPTIONS) and all(OUTSIDE_EXCEPTIONS.values())
-    assert not set(LEGACY) & set(OUTSIDE_EXCEPTIONS), "файл в обоих перечнях"
+    assert list(UNLOADABLE) == sorted(UNLOADABLE) and all(UNLOADABLE.values())
+    assert len(set(LEGACY) | set(OUTSIDE_EXCEPTIONS) | set(UNLOADABLE)) == (
+        len(LEGACY) + len(OUTSIDE_EXCEPTIONS) + len(UNLOADABLE)), "файл в двух перечнях"
+
+
+@pytest.mark.parametrize("rel", sorted(UNLOADABLE))
+def test_an_unloadable_module_does_not_load(rel):
+    """Строка третьего перечня держится только причиной: модуль не загружается. Загрузился — предка есть по чему
+    судить, строка снимается."""
+    with pytest.raises(ImportError):
+        importlib.import_module(rel.removesuffix(".py").replace("/", "."))
 
 
 @pytest.mark.parametrize("rel, base", sorted((f, b) for f, bases in OUTSIDE_EXCEPTIONS.items() for b in bases))
