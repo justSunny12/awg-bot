@@ -1,0 +1,168 @@
+{
+ "script": "install/routing-host-setup.sh",
+ "argv": "--apply",
+ "env": {},
+ "rc": 1,
+ "stdout": [
+  "Параметры:",
+  "  подсеть пользователей: 10.8.1.0/24",
+  "  awg-интерфейс        : awg0",
+  "  dnsmasq              : 10.255.53.1 на awgdns0",
+  "  апстримы DNS         : 1.1.1.1, 9.9.9.9",
+  "",
+  "── 1. Интерфейс awgdns0 (10.255.53.1)",
+  "  $ ip link add awgdns0 type dummy",
+  "  $ ip addr add 10.255.53.1/32 dev awgdns0",
+  "  $ ip link set awgdns0 up",
+  "",
+  "── 2. Конфиг dnsmasq → <R>/etc/dnsmasq.d/awgbot-base.conf",
+  "  listen-address только на 10.255.53.1: 0.0.0.0 перекрыл бы 127.0.0.53",
+  "  systemd-resolved и сломал бы резолвинг самого сервера",
+  "  stop-dns-rebind ОБЯЗАТЕЛЕН: без него пользователь добавит домен,",
+  "  указывающий на приватный адрес, и уедет в чужую сеть через туннель",
+  "  записан",
+  "",
+  "── 2a. CAP_NET_ADMIN для dnsmasq",
+  "  Возвращаем ровно одну привилегию, а не запускаем демон от root.",
+  "  записан override",
+  "  $ systemctl daemon-reload",
+  "  $ systemctl enable --now dnsmasq",
+  "  $ systemctl restart dnsmasq",
+  "",
+  "── 3. Перехват DNS пользователей на dnsmasq и отказ DoT (tcp/853)",
+  "  NXDOMAIN'ом DoT не закрыть: Android Private DNS ходит на явно заданный",
+  "  адрес, имя резолвит заранее и нашего отказа не увидит.",
+  "  $ nft -f - (таблица inet awg_bot_dns)",
+  ""
+ ],
+ "stderr": [
+  "Error: syntax error",
+  "nft отверг таблицу inet awg_bot_dns — перехват DNS не поставлен",
+  ""
+ ],
+ "calls": [
+  {
+   "cmd": "id -u",
+   "rc": 0
+  },
+  {
+   "cmd": "ip link show awgdns0",
+   "rc": 1
+  },
+  {
+   "cmd": "ip link add awgdns0 type dummy",
+   "rc": 0
+  },
+  {
+   "cmd": "ip addr show awgdns0",
+   "rc": 0
+  },
+  {
+   "cmd": "ip addr add 10.255.53.1/32 dev awgdns0",
+   "rc": 0
+  },
+  {
+   "cmd": "ip link set awgdns0 up",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl list-unit-files",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl daemon-reload",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl enable --now dnsmasq",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl restart dnsmasq",
+   "rc": 0
+  },
+  {
+   "cmd": "nft -f -",
+   "stdin": [
+    "add table inet awg_bot_dns",
+    "delete table inet awg_bot_dns",
+    "table inet awg_bot_dns {",
+    "    chain dns_intercept {",
+    "        type nat hook prerouting priority dstnat; policy accept;",
+    "        ip saddr 10.8.1.0/24 ip daddr 10.255.53.53 return",
+    "        ip saddr 10.8.1.0/24 meta l4proto { tcp, udp } th dport 53 dnat ip to 10.255.53.1:53",
+    "    }",
+    "    chain dot_reject {",
+    "        type filter hook forward priority filter - 5; policy accept;",
+    "        ip saddr 10.8.1.0/24 tcp dport 853 reject with tcp reset",
+    "    }",
+    "}",
+    ""
+   ],
+   "rc": 1
+  }
+ ],
+ "tree": {
+  "<R>/etc/awg-bot/conf/app.yaml": {
+   "mode": "0644",
+   "text": "seed"
+  },
+  "<R>/etc/dnsmasq.d/awgbot-base.conf": {
+   "mode": "0644",
+   "sha256": "6cd7df635d789b5af3c9fa6201fd652843ea523b001440d32cbc2546752dde84",
+   "text": [
+    "# Сгенерировано routing-host-setup.sh. Базовая часть; списки доменов бот пишет",
+    "# отдельным файлом (см. conf/app.yaml → routing.dnsmasq_conf).",
+    "bind-interfaces",
+    "listen-address=10.255.53.1",
+    "no-resolv",
+    "server=1.1.1.1",
+    "server=9.9.9.9",
+    "# защита от DNS rebinding: ответ с приватным адресом отбрасывается. Личные",
+    "# списки позволяют пользователю добавить свой домен, поэтому это не паранойя.",
+    "stop-dns-rebind",
+    "# канареечный домен Firefox: NXDOMAIN отключает у него DoH, иначе он резолвит",
+    "# мимо нас и наборы не наполняются",
+    "address=/use-application-dns.net/",
+    "# То же для остальных. Chrome и Edge делают auto-upgrade: увидев в настройках",
+    "# известный публичный резолвер (а мы выдаём пользователям ровно такой, 1.1.1.1),",
+    "# молча уходят на его DoH-эндпоинт мимо перехвата :53. Ловить это по адресам",
+    "# бесполезно — эндпоинт живёт на CDN, а не на анкасте резолвера. Зато имя",
+    "# эндпоинта клиент обязан отрезолвить обычным DNS, то есть у нас: NXDOMAIN здесь",
+    "# и обрывает попытку в самом начале.",
+    "#",
+    "# Без этого перехвата фича просто не работает у ушедшего в DoH: набор наполняет",
+    "# ТОЛЬКО наш резолвер, и клиент, спрашивающий мимо нас, не добавит в него ничего.",
+    "# Отказ при этом заметен (российские сервисы ругаются на адрес), но объясним он",
+    "# лишь отсюда — со стороны это «у всех работает, а у меня нет».",
+    "address=/cloudflare-dns.com/",
+    "address=/chrome.cloudflare-dns.com/",
+    "address=/mozilla.cloudflare-dns.com/",
+    "address=/one.one.one.one/",
+    "address=/dns.google/",
+    "address=/dns.quad9.net/",
+    "address=/dns.nextdns.io/",
+    "address=/firefox.dns.nextdns.io/",
+    "address=/dns.adguard-dns.com/",
+    "address=/doh.opendns.com/",
+    "cache-size=10000",
+    ""
+   ]
+  },
+  "<R>/etc/systemd/system/dnsmasq.service.d/": {
+   "mode": "0755"
+  },
+  "<R>/etc/systemd/system/dnsmasq.service.d/ipset.conf": {
+   "mode": "0644",
+   "sha256": "eb4c83e0f39246ef98a769ef8f142425e1cebbcfd52cfe74f54bac4763e8cbad",
+   "text": [
+    "# Поставлено routing-host-setup.sh. Без CAP_NET_ADMIN dnsmasq не может писать в",
+    "# ipset, и условная маршрутизация не работает БЕЗ сообщений об ошибке.",
+    "[Service]",
+    "AmbientCapabilities=CAP_NET_ADMIN",
+    ""
+   ]
+  }
+ },
+ "gone": []
+}

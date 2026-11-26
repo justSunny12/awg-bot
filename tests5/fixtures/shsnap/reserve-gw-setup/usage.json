@@ -1,0 +1,16 @@
+{
+ "script": "install/reserve-gw-setup.sh",
+ "argv": "",
+ "env": {},
+ "rc": 2,
+ "stdout": [
+  "использование: <R>/opt/awg-bot/install/reserve-gw-setup.sh --up <conf>|--reassert|--open <cidr,…>|--close|--down|--remove|--tg on|off|--status",
+  ""
+ ],
+ "stderr": [
+  ""
+ ],
+ "calls": [],
+ "tree": {},
+ "gone": []
+}

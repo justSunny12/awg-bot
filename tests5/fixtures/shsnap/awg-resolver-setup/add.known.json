@@ -1,0 +1,26 @@
+{
+ "script": "install/awg-resolver-setup.sh",
+ "argv": "add 10.8.1.1",
+ "env": {},
+ "rc": 0,
+ "stdout": [
+  "[resolver] уже слушаем 10.8.1.1",
+  ""
+ ],
+ "stderr": [
+  ""
+ ],
+ "calls": [
+  {
+   "cmd": "id -u",
+   "rc": 0
+  }
+ ],
+ "tree": {
+  "<R>/etc/dnsmasq.d/awgbot-resolver.conf": {
+   "mode": "0644",
+   "text": "seed"
+  }
+ },
+ "gone": []
+}

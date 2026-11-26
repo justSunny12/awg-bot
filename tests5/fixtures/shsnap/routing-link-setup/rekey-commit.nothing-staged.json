@@ -1,0 +1,34 @@
+{
+ "script": "install/routing-link-setup.sh",
+ "argv": "--rekey-commit",
+ "env": {},
+ "rc": 1,
+ "stdout": [
+  "ОШИБКА: новых ключей (<R>/etc/amnezia/amneziawg/awglink.conf.next) нет — сначала --rekey-stage",
+  ""
+ ],
+ "stderr": [
+  ""
+ ],
+ "calls": [
+  {
+   "cmd": "id -u",
+   "rc": 0
+  }
+ ],
+ "tree": {
+  "<R>/etc/amnezia/amneziawg/awglink.conf": {
+   "mode": "0600",
+   "text": "seed"
+  },
+  "<R>/etc/systemd/system/awg-link@.service": {
+   "mode": "0644",
+   "text": "seed"
+  },
+  "<R>/root/gw-awglink.conf": {
+   "mode": "0600",
+   "text": "seed"
+  }
+ },
+ "gone": []
+}

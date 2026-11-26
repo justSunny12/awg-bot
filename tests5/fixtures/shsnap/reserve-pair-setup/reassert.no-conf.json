@@ -1,0 +1,16 @@
+{
+ "script": "install/reserve-pair-setup.sh",
+ "argv": "--reassert",
+ "env": {},
+ "rc": 0,
+ "stdout": [
+  "линк пары не настроен — нечего поднимать",
+  ""
+ ],
+ "stderr": [
+  ""
+ ],
+ "calls": [],
+ "tree": {},
+ "gone": []
+}

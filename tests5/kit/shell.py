@@ -1,0 +1,163 @@
+"""Обвязка тестов скриптов поставки: `awg-bot.sh` одним текстом, глобальные core, подставные программы.
+
+awg-bot.sh одним текстом: части из install/lib (их awg-bot.sh читает при
+разборе строками `. "$SELF_DIR/install/lib/<имя>.sh"`) склеены на месте этих
+строк. Тесты берут функции по тексту и гоняют копии скрипта во временных
+каталогах — без каталога lib рядом; склейка повторяет то, что видит bash."""
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPT = ROOT / "awg-bot.sh"
+LIB_DIR = ROOT / "install" / "lib"
+
+SH = shutil.which("dash") or "sh"                   # на шлюзе sh — dash: проверяем им, где он есть
+
+_SOURCE = re.compile(r'^\. "\$SELF_DIR/install/lib/([a-z_]+\.sh)"\n', re.M)
+
+
+def flat() -> str:
+    text = SCRIPT.read_text(encoding="utf-8")
+    out, n = _SOURCE.subn(lambda m: (LIB_DIR / m.group(1)).read_text(encoding="utf-8"), text)
+    libs = sorted(p.name for p in LIB_DIR.glob("*.sh"))
+    assert n == len(libs), f"awg-bot.sh читает не все части install/lib: {libs}"
+    return out
+
+
+# ── глобальные core ──────────────────────────────────────────────────────────
+# Обвязки, которые берут функции по тексту, задают глобальные скрипта сами.
+# Имена core (служба, метка в коде, таблицы блокировок и транзита) — дословно из awg-bot.sh
+# (таблица перехвата DNS — тоже: откат на версию без core её снимает); пути (файл юнита, каталог принятого состояния) — под base, чтобы
+# ни один тест не тронул настоящие /etc/systemd/system и /var/lib/awg-core.
+CORE_NAMES = ("CORE_SERVICE", "CORE_MARK", "CORE_DROP_TABLE", "CORE_ROUTE_TABLE", "CORE_DNS_TABLE")
+CORE_PATHS = ("CORE_UNIT_PATH", "CORE_STATE_DIR")
+# Пути хоста вне каталогов установки, которые трогают снимок данных и возврат на
+# прежнюю версию (каталог конфигов AWG по умолчанию, стороны шлюзов, каталог
+# обвязки шлюза, /proc, каталоги файлов настроек хоста продукта): под base/host —
+# отдельно от каталога настроек теста (он уходит в снимок целиком) и заведомо не
+# настоящие /etc/amnezia, /root, /etc/awg-gw, /etc/dnsmasq.d и прочие.
+HOST_PATHS = ("AWG_CONF_DEFAULT", "GW_SIDES_DIR", "GW_ETC_DIR", "PROC_DIR",
+              "DNSMASQ_D_DIR", "DNSMASQ_DROPIN_DIR", "ADMIN_DNS_DIR", "SYSCTL_D_DIR", "NFT_D_DIR")
+
+
+def host_path(base: object, name: str) -> str:
+    return f"{base}/host{core_value(name)}"
+
+
+def core_value(name: str) -> str:
+    """Значение глобальной core из awg-bot.sh, как оно записано."""
+    m = re.search(rf'^{name}="([^"]*)"', SCRIPT.read_text(encoding="utf-8"), re.M)
+    assert m, f"в awg-bot.sh нет глобальной {name}"
+    return m.group(1)
+
+
+def core_globals(base: object) -> str:
+    """Строка присваиваний глобальных core; пути — под base (каталог теста или
+    `$R` временного корня). Для каталога каталоги путей создаются заранее:
+    `cat > "$CORE_UNIT_PATH"` в несуществующий каталог упал бы."""
+    if isinstance(base, Path):
+        for name in CORE_PATHS:
+            (base / core_value(name).lstrip("/")).parent.mkdir(parents=True, exist_ok=True)
+    out = [f'{n}="{core_value(n)}"' for n in CORE_NAMES]
+    out += [f'{n}="{base}{core_value(n)}"' for n in CORE_PATHS]
+    out += [f'{n}="{host_path(base, n)}"' for n in HOST_PATHS]
+    return "; ".join(out)
+
+
+def core_paths_into(src: str, base: Path) -> str:
+    """Скрипт целиком: пути core — под base (имена — как есть)."""
+    for name in CORE_PATHS:
+        val = base / core_value(name).lstrip("/")
+        val.parent.mkdir(parents=True, exist_ok=True)
+        src, n = re.subn(rf'^{name}="[^"]*"', f'{name}="{val}"', src, count=1, flags=re.M)
+        assert n == 1, name
+    for name in HOST_PATHS:
+        src, n = re.subn(rf'^{name}="[^"]*"', f'{name}="{host_path(base, name)}"', src, count=1, flags=re.M)
+        assert n == 1, name
+    return src
+
+
+# ── подмены команд: без проверки первого запуска ─────────────────────────────
+#
+# macOS проверяет каждый НОВЫЙ исполняемый файл при первом запуске (~0,4 с на
+# файл). Тест, который заводит шесть подмен (systemctl, nft, dig…) и извлекает
+# скрипт поставки, тратил на это секунды с разбросом — отсюда плавающие
+# таймауты ожиданий. Ссылка на уже проверенный файл и запуск через `sh`
+# проверку не проходят вовсе — на этом и построено.
+
+_FAKE_RUNNER_TEXT = '#!/bin/sh\n# подмена команды в тестах: тело — рядом с именем вызова\n. "$0.body"\n'
+
+
+def _fake_runner() -> Path:
+    """Один прогретый исполняемый файл на пользователя — тела подмен он
+    подключает через `.`, так что `$0`, `$@` и `exit` ведут себя как у
+    обычного скрипта."""
+    d = Path(tempfile.gettempdir()) / f"awgbot-tests-{os.getuid()}"
+    runner = d / "fake-run.sh"
+    if not (runner.is_file() and runner.read_text(encoding="utf-8") == _FAKE_RUNNER_TEXT):
+        d.mkdir(parents=True, exist_ok=True)
+        tmp = d / f"fake-run.{os.getpid()}.tmp"
+        tmp.write_text(_FAKE_RUNNER_TEXT, encoding="utf-8"); tmp.chmod(0o755)
+        (d / "fake-run.sh.body").write_text("exit 0\n", encoding="utf-8")
+        os.replace(tmp, runner)
+    subprocess.run([str(runner)], capture_output=True)             # прогрев — проверка один раз
+    return runner
+
+
+def fake_cmd(path: str | os.PathLike[str], body: str) -> Path:
+    """Подмена команды для прогона: `path` — ссылка на прогретый файл, тело —
+    в `<path>.body` (ведущий `#!/bin/sh` отбрасывается). Повторный вызов на то
+    же имя переписывает тело. Возвращает путь тела."""
+    path = Path(path)
+    if body.startswith("#!"):
+        body = body.split("\n", 1)[1] if "\n" in body else ""
+    bodyf = path.with_name(path.name + ".body")
+    bodyf.write_text(body, encoding="utf-8")
+    if not path.is_symlink():
+        path.symlink_to(_fake_runner())
+    return bodyf
+
+
+# mktemp без шаблона на macOS берёт личный временный каталог пользователя
+# (confstr), мимо TMPDIR; GNU mktemp слушает TMPDIR, а без него — /tmp. Скрипт
+# поставки, чьё временное после exec убирать уже некому, или оборванный тестом
+# оставлял там tmp.* на каждый прогон — сотни за неделю. Подмена даёт шаблон из
+# TMPDIR, когда его нет; с шаблоном — настоящий mktemp как есть.
+_MKTEMP_IN_TMPDIR = (
+    'for _a in "$@"; do case "$_a" in -*) ;; *) PATH=/usr/bin:/bin exec mktemp "$@" ;; esac; done\n'
+    'PATH=/usr/bin:/bin exec mktemp "$@" "${TMPDIR:-/tmp}/tmp.XXXXXXXXXX"\n')
+
+
+def fake_mktemp(bin_dir: str | os.PathLike[str]) -> Path:
+    """`mktemp` в `bin_dir`, который и на macOS кладёт временное в TMPDIR:
+    тест ставит в окружение скрипта TMPDIR в свой каталог и `bin_dir` в PATH."""
+    return fake_cmd(Path(bin_dir) / "mktemp", _MKTEMP_IN_TMPDIR)
+
+
+def tmp_env(tmp_path: str | os.PathLike[str], bin_dir: str | os.PathLike[str] | None = None,
+            path: str = "/usr/bin:/bin") -> dict[str, str]:
+    """Окружение подпроцесса, чьё временное остаётся в каталоге теста:
+    TMPDIR=<tmp_path>/tmpdir и mktemp, который его слушает, первым в PATH."""
+    bin_dir = Path(bin_dir) if bin_dir else Path(tmp_path) / "tmpbin"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    fake_mktemp(bin_dir)
+    tmpdir = Path(tmp_path) / "tmpdir"; tmpdir.mkdir(exist_ok=True)
+    return {"PATH": f"{bin_dir}:{path}", "TMPDIR": str(tmpdir)}
+
+
+def via_interpreter(argv: object) -> object:
+    """Скрипт поставки, извлечённый тестом в файл (`*.sh`), код запускает
+    напрямую — на macOS каждый такой новый файл проходит проверку первого
+    запуска. Здесь прямой запуск заменяется `sh <файл>`: `$0` тот же, проверки
+    нет. Прочие запуски — как есть."""
+    if (isinstance(argv, (list, tuple)) and argv and isinstance(argv[0], str)
+            and argv[0].endswith(".sh") and "/" in argv[0] and os.path.isfile(argv[0])
+            and not os.path.islink(argv[0])):
+        return ["/bin/sh", *argv]
+    return argv

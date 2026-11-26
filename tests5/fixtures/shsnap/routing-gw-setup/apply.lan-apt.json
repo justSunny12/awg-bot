@@ -1,0 +1,1074 @@
+{
+ "script": "install/routing-gw-setup.sh",
+ "argv": "--apply '<T>/in/link.conf'",
+ "env": {
+  "ADMIN_IPS": "10.8.1.2 10.8.1.3",
+  "CLIENT_SUBNET": "10.8.1.0/24",
+  "GATEWAY_PUBKEY": "<DUMMY-devpub>",
+  "LAN_MODE": "1",
+  "LAN_SUBNETS": "192.168.1.0/24",
+  "LINK_CHANNEL_PORT": "8787",
+  "LINK_IF": "awglink"
+ },
+ "rc": 0,
+ "stdout": [
+  "Параметры (определены автоматически, переопределяются переменными):",
+  "  интерфейс линка    : awglink",
+  "  конфиг на хосте    : <R>/etc/amnezia/amneziawg/awglink.conf",
+  "  пользователи AWG   : 10.8.1.0/24",
+  "  выход в интернет   : eth0",
+  "  роутер             : 192.168.1.1",
+  "  локальные сети     : будут ЗАКРЫТЫ для пользователей (все приватные диапазоны)",
+  "",
+  "── 0. Шлюзовое устройство",
+  "  это помеченный шлюз: аплинк awg0",
+  "  $ mkdir -p <R>/etc/systemd/system/awg-quick@awg0.service.d",
+  "  $ printf '[Unit]\\nStartLimitIntervalSec=0\\n\\n[Service]\\nRestart=on-failure\\nRestartSec=10\\nExecStartPost=-/bin/systemctl --no-block try-restart dnsmasq.service\\n' > <R>/etc/systemd/system/awg-quick@awg0.service.d/awg-gw.conf",
+  "  $ systemctl daemon-reload",
+  "",
+  "── 1. Конфиг и подъём awglink",
+  "  $ install -m 600 <R>/etc/awg-gw/.conf-in.000001 <R>/etc/amnezia/amneziawg/awglink.conf",
+  "  $ <T>/fake/awg-quick up awglink",
+  "  Интерфейс поднят: ",
+  "  Подсеть линка: 10.99.99.0/30, сервер AWG на линке: 10.99.99.1",
+  "",
+  "── 1a. net.ipv4.ip_forward",
+  "  $ sysctl -w net.ipv4.ip_forward=1",
+  "  $ printf 'net.ipv4.ip_forward = 1\\nnet.ipv4.conf.all.rp_filter = 2\\nnet.ipv4.conf.default.rp_filter = 2\\n' > <R>/etc/sysctl.d/99-awgbot-gw.conf",
+  "  $ sysctl -qw net.ipv4.conf.all.rp_filter=2 net.ipv4.conf.default.rp_filter=2",
+  "",
+  "── 1b. Политика Telegram → аплинк",
+  "  $ mkdir -p <R>/etc/systemd/networkd.conf.d",
+  "  $ printf '[Network]\\nManageForeignRoutes=no\\nManageForeignRoutingPolicyRules=no\\n' > <R>/etc/systemd/networkd.conf.d/awg-gw.conf",
+  "  $ mkdir -p <R>/etc/systemd/network",
+  "  $ printf '[Match]\\nName=awg*\\n\\n[Link]\\nUnmanaged=yes\\n' > <R>/etc/systemd/network/99-awg-gw-unmanaged.network",
+  "  $ networkctl reload 2>/dev/null || true",
+  "  $ ip rule add fwmark 0x1 lookup 100",
+  "  $ ip route replace default dev awg0 table 100",
+  "",
+  "── 2. Таблица inet awg_gw_guard",
+  "  MASQUERADE 10.8.1.0/24 и 10.99.99.0/30 → eth0: российские сервисы увидят",
+  "  локальный адрес; с адреса линка ходит зонд живости с сервера AWG.",
+  "  Изоляция: пользователям из туннеля закрыты все приватные сети (NAS, роутер,",
+  "  link-local), остальное — транзит наружу.",
+  "  Защита шлюза: с адресов туннеля на само устройство пускаем только сервер AWG по",
+  "  линку (10.99.99.1: SSH, ICMP); устройствам админа открыто всё, включая",
+  "  локальную сеть; прочее дропается.",
+  "  Метки Telegram (0x1): агенту нужен Telegram через сервер AWG.",
+  "  Устройства админа: 10.8.1.2, 10.8.1.3",
+  "  SSH снаружи (порт 22): фильтр выключен;",
+  "  адреса: —; сервер снаружи: 203.0.113.10",
+  "  локальная сеть (SSH снаружи не фильтруется): 192.168.1.0/24",
+  "  $ nft -f <R>/etc/awg-gw/guard.nft",
+  "",
+  "── 3. Снятие прежних правил iptables",
+  "  Таблица держит то же самое; два владельца одних правил не нужны.",
+  "",
+  "── 3a. Чужая политика FORWARD",
+  "  ip filter FORWARD не DROP — ничего не нужно",
+  "",
+  "── 4. Автозапуск",
+  "  $ systemctl daemon-reload",
+  "",
+  "── 5. VPN-транзит",
+  "  локальная сеть 192.168.1.0/24: интерфейс eth0, адрес шлюза 192.168.1.10",
+  "  резолвера сервера AWG нет — апстрим 1.1.1.1 через аплинк (без защиты от DoH и общего кэша)",
+  "  $ mkdir -p <R>/etc/dnsmasq.d <R>/var/lib/awg-gw",
+  "  $ install -m 0644 <R>/var/lib/awg-gw/dnsmasq.000002 <R>/etc/dnsmasq.d/awg-gw-base.conf",
+  "  $ install -m 0644 <R>/var/lib/awg-gw/dnsmasq.000003 <R>/etc/dnsmasq.d/awg-gw-doh.conf",
+  "  $ printf '# awg-bot (шлюз): личный список — awg-bot lan add/ru/del\\n' > <R>/etc/dnsmasq.d/awg-gw-vpn-user.conf",
+  "  $ printf '# awg-bot (шлюз): личный список — awg-bot lan add/ru/del\\n' > <R>/etc/dnsmasq.d/awg-gw-ru-user.conf",
+  "  $ mkdir -p <R>/etc/systemd/system/dnsmasq.service.d",
+  "  $ install -m 0644 <R>/tmp/tmp.0000000004 <R>/etc/systemd/system/dnsmasq.service.d/awg-gw.conf",
+  "  $ systemctl daemon-reload",
+  "  ставлю dnsmasq и dnsutils",
+  "  $ apt-get update -q >/dev/null 2>&1 || true",
+  "  $ DEBIAN_FRONTEND=noninteractive apt-get install -y -q -o DPkg::Lock::Timeout=120 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold dnsmasq dnsutils",
+  "  $ touch <R>/etc/awg-gw/dnsmasq.installed",
+  "  $ printf 'net.ipv4.conf.eth0.rp_filter = 2\\n' > <R>/etc/sysctl.d/98-awg-gw-lan.conf",
+  "  $ sysctl -qw net.ipv4.conf.eth0.rp_filter=2 || true",
+  "  $ nft -f <R>/etc/awg-gw/lan.nft",
+  "  $ systemctl enable dnsmasq 2>/dev/null || true",
+  "  $ systemctl restart dnsmasq",
+  "  списки — обновляет агент (первый раз через несколько минут); руками: <R>/usr/local/sbin/awg-lan-lists.sh",
+  "  ставлю avahi-utils (обзор SMB-серверов этой подсети: для подсетей других шлюзов и устройств админа в туннеле)",
+  "  $ apt-get update -q >/dev/null 2>&1 || true",
+  "  $ DEBIAN_FRONTEND=noninteractive apt-get install -y -q -o DPkg::Lock::Timeout=120 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold avahi-utils",
+  "",
+  "── Проверка",
+  "  awg show awglink                            # есть ли хендшейк",
+  "  ip -br addr show awglink",
+  "  nft list table inet awg_gw_guard                  # вся обвязка одним взглядом",
+  "",
+  "Хендшейк появится, когда сервер AWG ответит; статус — в панели агента.",
+  ""
+ ],
+ "stderr": [
+  "  $ install -m 0755 <R>/opt/awg-bot/install/routing-gw-setup.sh <R>/usr/local/sbin/routing-gw-setup.sh",
+  ""
+ ],
+ "calls": [
+  {
+   "cmd": "id -u",
+   "rc": 0
+  },
+  {
+   "cmd": "flock -w 300 7",
+   "rc": 0
+  },
+  {
+   "cmd": "mktemp '<R>/etc/awg-gw/.conf-in.XXXXXX'",
+   "rc": 0
+  },
+  {
+   "cmd": "ip route show default",
+   "rc": 0
+  },
+  {
+   "cmd": "ip route show default",
+   "rc": 0
+  },
+  {
+   "cmd": "awg show interfaces",
+   "rc": 0
+  },
+  {
+   "cmd": "awg show awg0 public-key",
+   "rc": 0
+  },
+  {
+   "cmd": "awg show interfaces",
+   "rc": 0
+  },
+  {
+   "cmd": "awg show awg0 public-key",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl daemon-reload",
+   "rc": 0
+  },
+  {
+   "cmd": "ip link show awglink",
+   "rc": 1
+  },
+  {
+   "cmd": "ip link show awglink",
+   "rc": 1
+  },
+  {
+   "cmd": "awg-quick up awglink",
+   "conf": "d6e0ed7d814d7f7f",
+   "rc": 0
+  },
+  {
+   "cmd": "ip link show awglink",
+   "rc": 0
+  },
+  {
+   "cmd": "awg show awglink",
+   "rc": 0
+  },
+  {
+   "cmd": "ip -4 -o addr show dev awglink",
+   "rc": 0
+  },
+  {
+   "cmd": "ip -4 -o addr show dev awglink",
+   "rc": 0
+  },
+  {
+   "cmd": "sysctl -w net.ipv4.ip_forward=1",
+   "rc": 0
+  },
+  {
+   "cmd": "sysctl -qw net.ipv4.conf.all.rp_filter=2 net.ipv4.conf.default.rp_filter=2",
+   "rc": 0
+  },
+  {
+   "cmd": "networkctl reload",
+   "rc": 0
+  },
+  {
+   "cmd": "ip link show awg0",
+   "rc": 0
+  },
+  {
+   "cmd": "ip rule list",
+   "rc": 0
+  },
+  {
+   "cmd": "ip rule add fwmark 0x1 lookup 100",
+   "rc": 0
+  },
+  {
+   "cmd": "ip route replace default dev awg0 table 100",
+   "rc": 0
+  },
+  {
+   "cmd": "ip -4 route show dev eth0 scope link",
+   "rc": 0
+  },
+  {
+   "cmd": "nft -c -f '<R>/etc/awg-gw/guard.nft.tmp'",
+   "files": {
+    "<R>/etc/awg-gw/guard.nft.tmp": [
+     "#!<R>/usr/sbin/nft -f",
+     "# awg-bot (шлюз): обвязка условной маршрутизации и защита самого устройства от туннеля.",
+     "# Генерирует routing-gw-setup.sh при каждом старте юнита awg-link-gw.service —",
+     "# правки руками перезапишутся. Устройства админа (полный доступ с туннеля):",
+     "# ADMIN_IPS из файла конфигурации с ВПС плюс ADMIN_IPS_EXTRA из <R>/etc/awg-gw/firewall.env (awg-bot firewall).",
+     "table inet awg_gw_guard",
+     "delete table inet awg_gw_guard",
+     "table inet awg_gw_guard {",
+     "    set tunnel_nets4 {",
+     "        type ipv4_addr",
+     "        flags interval",
+     "        elements = { 10.8.1.0/24, 10.99.99.0/30 }",
+     "    }",
+     "    set private4 {",
+     "        type ipv4_addr",
+     "        flags interval",
+     "        elements = { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, 100.64.0.0/10 }",
+     "    }",
+     "    set tg_nets4 {",
+     "        type ipv4_addr",
+     "        flags interval",
+     "        elements = { 91.108.4.0/22, 91.108.8.0/22, 91.108.12.0/22, 91.108.16.0/22, 91.108.20.0/22, 91.108.56.0/22, 149.154.160.0/20, 185.76.151.0/24 }",
+     "    }",
+     "    set gh_nets4 {",
+     "        type ipv4_addr",
+     "        flags interval",
+     "        elements = { 140.82.112.0/20, 143.55.64.0/20, 185.199.108.0/22, 192.30.252.0/22 }",
+     "    }",
+     "    set admin4 {",
+     "        type ipv4_addr",
+     "        flags interval",
+     "        elements = { 10.8.1.2, 10.8.1.3 }",
+     "    }",
+     "    set peer_nets4 {",
+     "        type ipv4_addr",
+     "        flags interval",
+     "    }",
+     "    set ssh_allow4 {",
+     "        type ipv4_addr",
+     "        flags interval",
+     "    }",
+     "    set server4 {",
+     "        type ipv4_addr",
+     "        elements = { 203.0.113.10 }",
+     "    }",
+     "    set lan4 {",
+     "        type ipv4_addr",
+     "        flags interval",
+     "        elements = { 192.168.1.0/24 }",
+     "    }",
+     "",
+     "    chain input {",
+     "        type filter hook input priority filter; policy accept;",
+     "        iifname \"lo\" accept",
+     "        ip saddr @tunnel_nets4 jump tunnel_in",
+     "",
+     "    }",
+     "    chain tunnel_in {",
+     "        ct state established,related accept",
+     "        ip protocol icmp accept",
+     "        ip saddr @admin4 accept",
+     "        ip saddr 10.99.99.1 tcp dport 22 accept",
+     "        drop",
+     "    }",
+     "    chain ssh_in {",
+     "        ct state established,related accept",
+     "        ip saddr @lan4 accept",
+     "        ip saddr @peer_nets4 accept",
+     "        ip saddr @server4 accept",
+     "        ip saddr @ssh_allow4 accept",
+     "        drop",
+     "    }",
+     "",
+     "    chain postrouting_mss {",
+     "        type filter hook postrouting priority mangle; policy accept;",
+     "        oifname \"awg0\" tcp flags syn / syn,rst tcp option maxseg size set rt mtu",
+     "    }",
+     "",
+     "    chain forward {",
+     "        type filter hook forward priority filter; policy accept;",
+     "        oifname \"awglink\" ct state established,related accept",
+     "        iifname \"awglink\" ip saddr @admin4 accept",
+     "        iifname \"awglink\" ip saddr @peer_nets4 accept",
+     "        iifname \"awglink\" ip daddr @private4 drop",
+     "        iifname \"awglink\" accept",
+     "    }",
+     "",
+     "    chain postrouting {",
+     "        type nat hook postrouting priority srcnat; policy accept;",
+     "        ip saddr @tunnel_nets4 oifname \"eth0\" masquerade",
+     "        oifname \"awg0\" masquerade",
+     "",
+     "    }",
+     "",
+     "    chain output {",
+     "        type route hook output priority mangle; policy accept;",
+     "        ip daddr @tg_nets4 meta mark set 0x1",
+     "        ip daddr @gh_nets4 meta mark set 0x1",
+     "    }",
+     "}",
+     ""
+    ]
+   },
+   "rc": 0
+  },
+  {
+   "cmd": "nft -f '<R>/etc/awg-gw/guard.nft'",
+   "files": {
+    "<R>/etc/awg-gw/guard.nft": [
+     "#!<R>/usr/sbin/nft -f",
+     "# awg-bot (шлюз): обвязка условной маршрутизации и защита самого устройства от туннеля.",
+     "# Генерирует routing-gw-setup.sh при каждом старте юнита awg-link-gw.service —",
+     "# правки руками перезапишутся. Устройства админа (полный доступ с туннеля):",
+     "# ADMIN_IPS из файла конфигурации с ВПС плюс ADMIN_IPS_EXTRA из <R>/etc/awg-gw/firewall.env (awg-bot firewall).",
+     "table inet awg_gw_guard",
+     "delete table inet awg_gw_guard",
+     "table inet awg_gw_guard {",
+     "    set tunnel_nets4 {",
+     "        type ipv4_addr",
+     "        flags interval",
+     "        elements = { 10.8.1.0/24, 10.99.99.0/30 }",
+     "    }",
+     "    set private4 {",
+     "        type ipv4_addr",
+     "        flags interval",
+     "        elements = { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, 100.64.0.0/10 }",
+     "    }",
+     "    set tg_nets4 {",
+     "        type ipv4_addr",
+     "        flags interval",
+     "        elements = { 91.108.4.0/22, 91.108.8.0/22, 91.108.12.0/22, 91.108.16.0/22, 91.108.20.0/22, 91.108.56.0/22, 149.154.160.0/20, 185.76.151.0/24 }",
+     "    }",
+     "    set gh_nets4 {",
+     "        type ipv4_addr",
+     "        flags interval",
+     "        elements = { 140.82.112.0/20, 143.55.64.0/20, 185.199.108.0/22, 192.30.252.0/22 }",
+     "    }",
+     "    set admin4 {",
+     "        type ipv4_addr",
+     "        flags interval",
+     "        elements = { 10.8.1.2, 10.8.1.3 }",
+     "    }",
+     "    set peer_nets4 {",
+     "        type ipv4_addr",
+     "        flags interval",
+     "    }",
+     "    set ssh_allow4 {",
+     "        type ipv4_addr",
+     "        flags interval",
+     "    }",
+     "    set server4 {",
+     "        type ipv4_addr",
+     "        elements = { 203.0.113.10 }",
+     "    }",
+     "    set lan4 {",
+     "        type ipv4_addr",
+     "        flags interval",
+     "        elements = { 192.168.1.0/24 }",
+     "    }",
+     "",
+     "    chain input {",
+     "        type filter hook input priority filter; policy accept;",
+     "        iifname \"lo\" accept",
+     "        ip saddr @tunnel_nets4 jump tunnel_in",
+     "",
+     "    }",
+     "    chain tunnel_in {",
+     "        ct state established,related accept",
+     "        ip protocol icmp accept",
+     "        ip saddr @admin4 accept",
+     "        ip saddr 10.99.99.1 tcp dport 22 accept",
+     "        drop",
+     "    }",
+     "    chain ssh_in {",
+     "        ct state established,related accept",
+     "        ip saddr @lan4 accept",
+     "        ip saddr @peer_nets4 accept",
+     "        ip saddr @server4 accept",
+     "        ip saddr @ssh_allow4 accept",
+     "        drop",
+     "    }",
+     "",
+     "    chain postrouting_mss {",
+     "        type filter hook postrouting priority mangle; policy accept;",
+     "        oifname \"awg0\" tcp flags syn / syn,rst tcp option maxseg size set rt mtu",
+     "    }",
+     "",
+     "    chain forward {",
+     "        type filter hook forward priority filter; policy accept;",
+     "        oifname \"awglink\" ct state established,related accept",
+     "        iifname \"awglink\" ip saddr @admin4 accept",
+     "        iifname \"awglink\" ip saddr @peer_nets4 accept",
+     "        iifname \"awglink\" ip daddr @private4 drop",
+     "        iifname \"awglink\" accept",
+     "    }",
+     "",
+     "    chain postrouting {",
+     "        type nat hook postrouting priority srcnat; policy accept;",
+     "        ip saddr @tunnel_nets4 oifname \"eth0\" masquerade",
+     "        oifname \"awg0\" masquerade",
+     "",
+     "    }",
+     "",
+     "    chain output {",
+     "        type route hook output priority mangle; policy accept;",
+     "        ip daddr @tg_nets4 meta mark set 0x1",
+     "        ip daddr @gh_nets4 meta mark set 0x1",
+     "    }",
+     "}",
+     ""
+    ]
+   },
+   "rc": 0
+  },
+  {
+   "cmd": "nft list table inet awg_gw_join",
+   "rc": 1
+  },
+  {
+   "cmd": "iptables -C FORWARD -i awglink -j AWGLINK_FWD",
+   "rc": 1
+  },
+  {
+   "cmd": "iptables -C FORWARD -o awglink -m state --state RELATED,ESTABLISHED -j ACCEPT",
+   "rc": 1
+  },
+  {
+   "cmd": "iptables -t nat -C POSTROUTING -s 10.8.1.0/24 -o eth0 -j MASQUERADE",
+   "rc": 1
+  },
+  {
+   "cmd": "iptables -t nat -C POSTROUTING -s 10.99.99.0/30 -o eth0 -j MASQUERADE",
+   "rc": 1
+  },
+  {
+   "cmd": "iptables -S AWGLINK_FWD",
+   "rc": 1
+  },
+  {
+   "cmd": "iptables -t mangle -C OUTPUT -d 91.108.4.0/22 -j MARK --set-mark 0x1",
+   "rc": 1
+  },
+  {
+   "cmd": "iptables -t mangle -C OUTPUT -d 91.108.8.0/22 -j MARK --set-mark 0x1",
+   "rc": 1
+  },
+  {
+   "cmd": "iptables -t mangle -C OUTPUT -d 91.108.12.0/22 -j MARK --set-mark 0x1",
+   "rc": 1
+  },
+  {
+   "cmd": "iptables -t mangle -C OUTPUT -d 91.108.16.0/22 -j MARK --set-mark 0x1",
+   "rc": 1
+  },
+  {
+   "cmd": "iptables -t mangle -C OUTPUT -d 91.108.20.0/22 -j MARK --set-mark 0x1",
+   "rc": 1
+  },
+  {
+   "cmd": "iptables -t mangle -C OUTPUT -d 91.108.56.0/22 -j MARK --set-mark 0x1",
+   "rc": 1
+  },
+  {
+   "cmd": "iptables -t mangle -C OUTPUT -d 149.154.160.0/20 -j MARK --set-mark 0x1",
+   "rc": 1
+  },
+  {
+   "cmd": "iptables -t mangle -C OUTPUT -d 185.76.151.0/24 -j MARK --set-mark 0x1",
+   "rc": 1
+  },
+  {
+   "cmd": "ip -4 -o addr show",
+   "rc": 0
+  },
+  {
+   "cmd": "iptables -w -S FORWARD",
+   "rc": 0
+  },
+  {
+   "cmd": "iptables -w -S FORWARD",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl daemon-reload",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl is-enabled -q awg-link-gw.service",
+   "rc": 0
+  },
+  {
+   "cmd": "flock -w 120 8",
+   "rc": 0
+  },
+  {
+   "cmd": "ip -4 -o addr show",
+   "rc": 0
+  },
+  {
+   "cmd": "ss -Hlnup 'sport = :53'",
+   "rc": 0
+  },
+  {
+   "cmd": "mktemp '<R>/var/lib/awg-gw/dnsmasq.XXXXXX'",
+   "rc": 0
+  },
+  {
+   "cmd": "mktemp '<R>/var/lib/awg-gw/dnsmasq.XXXXXX'",
+   "rc": 0
+  },
+  {
+   "cmd": "mktemp",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl cat dnsmasq.service",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl daemon-reload",
+   "rc": 0
+  },
+  {
+   "cmd": "apt-get update -q",
+   "rc": 0
+  },
+  {
+   "cmd": "apt-get install -y -q -o DPkg::Lock::Timeout=120 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold dnsmasq dnsutils",
+   "rc": 0
+  },
+  {
+   "cmd": "sysctl -qw net.ipv4.conf.eth0.rp_filter=2",
+   "rc": 0
+  },
+  {
+   "cmd": "nft -c -f '<R>/etc/awg-gw/lan.nft.tmp'",
+   "files": {
+    "<R>/etc/awg-gw/lan.nft.tmp": [
+     "# awg-bot (шлюз): локальная сеть без VPN. Владелец — routing-gw-setup.sh.",
+     "# Без «delete table»: наборы наполняет dnsmasq на лету, их нельзя терять при реассерте.",
+     "table inet awg_lan {",
+     "    set lan_vpn4      { type ipv4_addr; flags interval; auto-merge; }",
+     "    set lan_vpn_nets4 { type ipv4_addr; flags interval; auto-merge; }",
+     "    set lan_ru4       { type ipv4_addr; flags interval; auto-merge; }",
+     "    chain prerouting  { type filter hook prerouting priority mangle; policy accept; }",
+     "    chain input       { type filter hook input priority filter; policy accept; }",
+     "    chain forward     { type filter hook forward priority filter; policy accept; }",
+     "    chain postrouting { type nat hook postrouting priority srcnat; policy accept; }",
+     "}",
+     "flush chain inet awg_lan prerouting",
+     "flush chain inet awg_lan input",
+     "flush chain inet awg_lan forward",
+     "flush chain inet awg_lan postrouting",
+     "# из линка и аплинка — мимо маркировки; исключения ВЫШЕ метки (accept обрывает обход)",
+     "add rule inet awg_lan prerouting iifname != \"eth0\" accept",
+     "# счётчик для агента: заворот с роутера — только unicast на MAC шлюза (до любых",
+     "# вердиктов); mDNS/SSDP/DHCP-бродкасты фонят круглые сутки и считаться не должны",
+     "add rule inet awg_lan prerouting meta pkttype host ip daddr != 192.168.1.0/24 counter",
+     "add rule inet awg_lan prerouting ip daddr @lan_ru4 accept",
+     "add rule inet awg_lan prerouting ip daddr @lan_vpn_nets4 meta mark set 0x1",
+     "add rule inet awg_lan prerouting ip daddr @lan_vpn4 meta mark set 0x1",
+     "# счётчик для агента: DNS с роутера (раздаёт ли DHCP адрес шлюза)",
+     "add rule inet awg_lan input iifname \"eth0\" udp dport 53 counter",
+     "# DoT мимо резолвера — как на ВПС для пользователей",
+     "add rule inet awg_lan forward iifname \"eth0\" tcp dport 853 drop",
+     "# ответ на прямой трафик должен вернуться на шлюз, а не на устройство локальной сети мимо него",
+     "add rule inet awg_lan postrouting ip saddr 192.168.1.0/24 oifname \"eth0\" masquerade",
+     ""
+    ]
+   },
+   "rc": 0
+  },
+  {
+   "cmd": "nft -f '<R>/etc/awg-gw/lan.nft'",
+   "files": {
+    "<R>/etc/awg-gw/lan.nft": [
+     "# awg-bot (шлюз): локальная сеть без VPN. Владелец — routing-gw-setup.sh.",
+     "# Без «delete table»: наборы наполняет dnsmasq на лету, их нельзя терять при реассерте.",
+     "table inet awg_lan {",
+     "    set lan_vpn4      { type ipv4_addr; flags interval; auto-merge; }",
+     "    set lan_vpn_nets4 { type ipv4_addr; flags interval; auto-merge; }",
+     "    set lan_ru4       { type ipv4_addr; flags interval; auto-merge; }",
+     "    chain prerouting  { type filter hook prerouting priority mangle; policy accept; }",
+     "    chain input       { type filter hook input priority filter; policy accept; }",
+     "    chain forward     { type filter hook forward priority filter; policy accept; }",
+     "    chain postrouting { type nat hook postrouting priority srcnat; policy accept; }",
+     "}",
+     "flush chain inet awg_lan prerouting",
+     "flush chain inet awg_lan input",
+     "flush chain inet awg_lan forward",
+     "flush chain inet awg_lan postrouting",
+     "# из линка и аплинка — мимо маркировки; исключения ВЫШЕ метки (accept обрывает обход)",
+     "add rule inet awg_lan prerouting iifname != \"eth0\" accept",
+     "# счётчик для агента: заворот с роутера — только unicast на MAC шлюза (до любых",
+     "# вердиктов); mDNS/SSDP/DHCP-бродкасты фонят круглые сутки и считаться не должны",
+     "add rule inet awg_lan prerouting meta pkttype host ip daddr != 192.168.1.0/24 counter",
+     "add rule inet awg_lan prerouting ip daddr @lan_ru4 accept",
+     "add rule inet awg_lan prerouting ip daddr @lan_vpn_nets4 meta mark set 0x1",
+     "add rule inet awg_lan prerouting ip daddr @lan_vpn4 meta mark set 0x1",
+     "# счётчик для агента: DNS с роутера (раздаёт ли DHCP адрес шлюза)",
+     "add rule inet awg_lan input iifname \"eth0\" udp dport 53 counter",
+     "# DoT мимо резолвера — как на ВПС для пользователей",
+     "add rule inet awg_lan forward iifname \"eth0\" tcp dport 853 drop",
+     "# ответ на прямой трафик должен вернуться на шлюз, а не на устройство локальной сети мимо него",
+     "add rule inet awg_lan postrouting ip saddr 192.168.1.0/24 oifname \"eth0\" masquerade",
+     ""
+    ]
+   },
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl enable dnsmasq",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl restart dnsmasq",
+   "rc": 0
+  },
+  {
+   "cmd": "flock -u 8",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl is-active --quiet avahi-daemon",
+   "rc": 0
+  },
+  {
+   "cmd": "apt-get update -q",
+   "rc": 0
+  },
+  {
+   "cmd": "apt-get install -y -q -o DPkg::Lock::Timeout=120 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold avahi-utils",
+   "rc": 0
+  }
+ ],
+ "tree": {
+  "<R>/etc/amnezia/amneziawg/awg0.conf": {
+   "mode": "0600",
+   "text": "seed"
+  },
+  "<R>/etc/amnezia/amneziawg/awglink.conf": {
+   "mode": "0600",
+   "sha256": "d6e0ed7d814d7f7fa2b23a875e7469c106fbbfa4b7f425efdca1c34cbe1bc2cb",
+   "text": [
+    "[Interface]",
+    "Address = 10.99.99.2/30",
+    "PrivateKey = <DUMMY-lka>",
+    "Jc = 5",
+    "Jmin = 10",
+    "Jmax = 50",
+    "S1 = 20",
+    "S2 = 30",
+    "S3 = 40",
+    "S4 = 50",
+    "H1 = 100000-150000",
+    "H2 = 600000000-600100000",
+    "H3 = 1100000000-1100100000",
+    "H4 = 1600000000-1600100000",
+    "",
+    "[Peer]",
+    "PublicKey = <DUMMY-lkpuba>",
+    "PresharedKey = <DUMMY-lkpska>",
+    "Endpoint = 203.0.113.10:443",
+    "AllowedIPs = 10.8.1.0/24, 10.99.99.0/30",
+    "PersistentKeepalive = 25-35",
+    ""
+   ]
+  },
+  "<R>/etc/awg-gw/": {
+   "mode": "0755"
+  },
+  "<R>/etc/awg-gw/dnsmasq.installed": {
+   "mode": "0644",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "text": [
+    ""
+   ]
+  },
+  "<R>/etc/awg-gw/gateway.status": {
+   "mode": "0644",
+   "sha256": "4ac1f706f7772b29a54cc0d81167f3c2e81ef857955e935a80a01ddf11de5d19",
+   "text": [
+    "GW_STATUS=confirmed",
+    "GATEWAY_PUBKEY=<DUMMY-devpub>",
+    "UPLINK=none",
+    "UPLINK_IF=awg0",
+    "LINK=up",
+    "LAN=1",
+    "LAN_IF=eth0",
+    "LAN_ADDR=192.168.1.10",
+    "LAN_ERROR=",
+    "SSH_PORT=22",
+    "SSH_FILTER=0",
+    "SSH_ALLOW_COUNT=0",
+    "ROUTER=192.168.1.1",
+    ""
+   ]
+  },
+  "<R>/etc/awg-gw/guard.nft": {
+   "mode": "0644",
+   "sha256": "64a19d32dbfcf1b39f16331682648458f8c455602eba8c49a75da563bd684e1f",
+   "text": [
+    "#!<R>/usr/sbin/nft -f",
+    "# awg-bot (шлюз): обвязка условной маршрутизации и защита самого устройства от туннеля.",
+    "# Генерирует routing-gw-setup.sh при каждом старте юнита awg-link-gw.service —",
+    "# правки руками перезапишутся. Устройства админа (полный доступ с туннеля):",
+    "# ADMIN_IPS из файла конфигурации с ВПС плюс ADMIN_IPS_EXTRA из <R>/etc/awg-gw/firewall.env (awg-bot firewall).",
+    "table inet awg_gw_guard",
+    "delete table inet awg_gw_guard",
+    "table inet awg_gw_guard {",
+    "    set tunnel_nets4 {",
+    "        type ipv4_addr",
+    "        flags interval",
+    "        elements = { 10.8.1.0/24, 10.99.99.0/30 }",
+    "    }",
+    "    set private4 {",
+    "        type ipv4_addr",
+    "        flags interval",
+    "        elements = { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, 100.64.0.0/10 }",
+    "    }",
+    "    set tg_nets4 {",
+    "        type ipv4_addr",
+    "        flags interval",
+    "        elements = { 91.108.4.0/22, 91.108.8.0/22, 91.108.12.0/22, 91.108.16.0/22, 91.108.20.0/22, 91.108.56.0/22, 149.154.160.0/20, 185.76.151.0/24 }",
+    "    }",
+    "    set gh_nets4 {",
+    "        type ipv4_addr",
+    "        flags interval",
+    "        elements = { 140.82.112.0/20, 143.55.64.0/20, 185.199.108.0/22, 192.30.252.0/22 }",
+    "    }",
+    "    set admin4 {",
+    "        type ipv4_addr",
+    "        flags interval",
+    "        elements = { 10.8.1.2, 10.8.1.3 }",
+    "    }",
+    "    set peer_nets4 {",
+    "        type ipv4_addr",
+    "        flags interval",
+    "    }",
+    "    set ssh_allow4 {",
+    "        type ipv4_addr",
+    "        flags interval",
+    "    }",
+    "    set server4 {",
+    "        type ipv4_addr",
+    "        elements = { 203.0.113.10 }",
+    "    }",
+    "    set lan4 {",
+    "        type ipv4_addr",
+    "        flags interval",
+    "        elements = { 192.168.1.0/24 }",
+    "    }",
+    "",
+    "    chain input {",
+    "        type filter hook input priority filter; policy accept;",
+    "        iifname \"lo\" accept",
+    "        ip saddr @tunnel_nets4 jump tunnel_in",
+    "",
+    "    }",
+    "    chain tunnel_in {",
+    "        ct state established,related accept",
+    "        ip protocol icmp accept",
+    "        ip saddr @admin4 accept",
+    "        ip saddr 10.99.99.1 tcp dport 22 accept",
+    "        drop",
+    "    }",
+    "    chain ssh_in {",
+    "        ct state established,related accept",
+    "        ip saddr @lan4 accept",
+    "        ip saddr @peer_nets4 accept",
+    "        ip saddr @server4 accept",
+    "        ip saddr @ssh_allow4 accept",
+    "        drop",
+    "    }",
+    "",
+    "    chain postrouting_mss {",
+    "        type filter hook postrouting priority mangle; policy accept;",
+    "        oifname \"awg0\" tcp flags syn / syn,rst tcp option maxseg size set rt mtu",
+    "    }",
+    "",
+    "    chain forward {",
+    "        type filter hook forward priority filter; policy accept;",
+    "        oifname \"awglink\" ct state established,related accept",
+    "        iifname \"awglink\" ip saddr @admin4 accept",
+    "        iifname \"awglink\" ip saddr @peer_nets4 accept",
+    "        iifname \"awglink\" ip daddr @private4 drop",
+    "        iifname \"awglink\" accept",
+    "    }",
+    "",
+    "    chain postrouting {",
+    "        type nat hook postrouting priority srcnat; policy accept;",
+    "        ip saddr @tunnel_nets4 oifname \"eth0\" masquerade",
+    "        oifname \"awg0\" masquerade",
+    "",
+    "    }",
+    "",
+    "    chain output {",
+    "        type route hook output priority mangle; policy accept;",
+    "        ip daddr @tg_nets4 meta mark set 0x1",
+    "        ip daddr @gh_nets4 meta mark set 0x1",
+    "    }",
+    "}",
+    ""
+   ]
+  },
+  "<R>/etc/awg-gw/lan.nft": {
+   "mode": "0644",
+   "sha256": "23fca99674b7087536137bcdcd302f529a7aaa6992dba854138efb00cef8b65f",
+   "text": [
+    "# awg-bot (шлюз): локальная сеть без VPN. Владелец — routing-gw-setup.sh.",
+    "# Без «delete table»: наборы наполняет dnsmasq на лету, их нельзя терять при реассерте.",
+    "table inet awg_lan {",
+    "    set lan_vpn4      { type ipv4_addr; flags interval; auto-merge; }",
+    "    set lan_vpn_nets4 { type ipv4_addr; flags interval; auto-merge; }",
+    "    set lan_ru4       { type ipv4_addr; flags interval; auto-merge; }",
+    "    chain prerouting  { type filter hook prerouting priority mangle; policy accept; }",
+    "    chain input       { type filter hook input priority filter; policy accept; }",
+    "    chain forward     { type filter hook forward priority filter; policy accept; }",
+    "    chain postrouting { type nat hook postrouting priority srcnat; policy accept; }",
+    "}",
+    "flush chain inet awg_lan prerouting",
+    "flush chain inet awg_lan input",
+    "flush chain inet awg_lan forward",
+    "flush chain inet awg_lan postrouting",
+    "# из линка и аплинка — мимо маркировки; исключения ВЫШЕ метки (accept обрывает обход)",
+    "add rule inet awg_lan prerouting iifname != \"eth0\" accept",
+    "# счётчик для агента: заворот с роутера — только unicast на MAC шлюза (до любых",
+    "# вердиктов); mDNS/SSDP/DHCP-бродкасты фонят круглые сутки и считаться не должны",
+    "add rule inet awg_lan prerouting meta pkttype host ip daddr != 192.168.1.0/24 counter",
+    "add rule inet awg_lan prerouting ip daddr @lan_ru4 accept",
+    "add rule inet awg_lan prerouting ip daddr @lan_vpn_nets4 meta mark set 0x1",
+    "add rule inet awg_lan prerouting ip daddr @lan_vpn4 meta mark set 0x1",
+    "# счётчик для агента: DNS с роутера (раздаёт ли DHCP адрес шлюза)",
+    "add rule inet awg_lan input iifname \"eth0\" udp dport 53 counter",
+    "# DoT мимо резолвера — как на ВПС для пользователей",
+    "add rule inet awg_lan forward iifname \"eth0\" tcp dport 853 drop",
+    "# ответ на прямой трафик должен вернуться на шлюз, а не на устройство локальной сети мимо него",
+    "add rule inet awg_lan postrouting ip saddr 192.168.1.0/24 oifname \"eth0\" masquerade",
+    ""
+   ]
+  },
+  "<R>/etc/dnsmasq.d/awg-gw-base.conf": {
+   "mode": "0644",
+   "sha256": "5bd2bcd87ad25cdac28d65d02bb276ca8f2760d30f85e5520e056a847b8c20b7",
+   "text": [
+    "# awg-bot (шлюз): резолвер локальной сети без VPN. Владелец — routing-gw-setup.sh.",
+    "bind-dynamic",
+    "listen-address=127.0.0.1,192.168.1.10",
+    "no-resolv",
+    "no-hosts",
+    "server=1.1.1.1@awg0",
+    "cache-size=10000",
+    "stop-dns-rebind",
+    "rebind-localhost-ok",
+    "filter-AAAA",
+    ""
+   ]
+  },
+  "<R>/etc/dnsmasq.d/awg-gw-doh.conf": {
+   "mode": "0644",
+   "sha256": "cd535591b6b61507e5bae430b79931e43a060a0eeb50c8cca37fddbe92962288",
+   "text": [
+    "# awg-bot (шлюз): DoH мимо резолвера — иначе адрес не попадает в набор и",
+    "# заблокированное идёт напрямую («часть сайтов через раз»). Тот же список,",
+    "# что у резолвера ВПС. Канареечный домен Firefox: NXDOMAIN выключает DoH.",
+    "address=/use-application-dns.net/",
+    "address=/cloudflare-dns.com/",
+    "address=/chrome.cloudflare-dns.com/",
+    "address=/mozilla.cloudflare-dns.com/",
+    "address=/one.one.one.one/",
+    "address=/dns.google/",
+    "address=/dns.quad9.net/",
+    "address=/dns.adguard-dns.com/",
+    "address=/doh.opendns.com/",
+    "address=/dns.nextdns.io/",
+    "address=/firefox.dns.nextdns.io/",
+    ""
+   ]
+  },
+  "<R>/etc/dnsmasq.d/awg-gw-ru-user.conf": {
+   "mode": "0644",
+   "sha256": "bfaa0d21e9291e1d463245fe293c44c26c1bc9142946cb60077b57363f918855",
+   "text": [
+    "# awg-bot (шлюз): личный список — awg-bot lan add/ru/del",
+    ""
+   ]
+  },
+  "<R>/etc/dnsmasq.d/awg-gw-vpn-user.conf": {
+   "mode": "0644",
+   "sha256": "bfaa0d21e9291e1d463245fe293c44c26c1bc9142946cb60077b57363f918855",
+   "text": [
+    "# awg-bot (шлюз): личный список — awg-bot lan add/ru/del",
+    ""
+   ]
+  },
+  "<R>/etc/sysctl.d/98-awg-gw-lan.conf": {
+   "mode": "0644",
+   "sha256": "b6eb327429f40fad5e7ff8967abe6867c04509b40e8eada9575ccf6f318ad33b",
+   "text": [
+    "net.ipv4.conf.eth0.rp_filter = 2",
+    ""
+   ]
+  },
+  "<R>/etc/sysctl.d/99-awgbot-gw.conf": {
+   "mode": "0644",
+   "sha256": "34d270ef3a8940282d389bf0fa69b3652407c7348279969ab8b68a7df9e2f86f",
+   "text": [
+    "net.ipv4.ip_forward = 1",
+    "net.ipv4.conf.all.rp_filter = 2",
+    "net.ipv4.conf.default.rp_filter = 2",
+    ""
+   ]
+  },
+  "<R>/etc/systemd/network/": {
+   "mode": "0755"
+  },
+  "<R>/etc/systemd/network/99-awg-gw-unmanaged.network": {
+   "mode": "0644",
+   "sha256": "395c3263b0231ed2e90ec8a72f2a1e7b4526503d30614d7838d2ad2541f787b5",
+   "text": [
+    "[Match]",
+    "Name=awg*",
+    "",
+    "[Link]",
+    "Unmanaged=yes",
+    ""
+   ]
+  },
+  "<R>/etc/systemd/networkd.conf.d/": {
+   "mode": "0755"
+  },
+  "<R>/etc/systemd/networkd.conf.d/awg-gw.conf": {
+   "mode": "0644",
+   "sha256": "59d7eb4d5895aea3eebcaf4144d79a92c23ef7194635dbba345f6216ab9ee410",
+   "text": [
+    "[Network]",
+    "ManageForeignRoutes=no",
+    "ManageForeignRoutingPolicyRules=no",
+    ""
+   ]
+  },
+  "<R>/etc/systemd/system/awg-link-gw.service": {
+   "mode": "0600",
+   "sha256": "caf547e8782e77dbc2fb80793d632e96fd8cfddee1bd1242edaa54483962ffa8",
+   "text": [
+    "[Unit]",
+    "Description=awg-bot: линк до сервера AWG и изоляция пользователей (шлюз)",
+    "After=network-online.target awg-quick@awg0.service",
+    "Wants=network-online.target awg-quick@awg0.service",
+    "",
+    "[Service]",
+    "Type=oneshot",
+    "RemainAfterExit=yes",
+    "# Подсеть вшита: app.yaml на шлюзе нет, смена подсети = новый файл конфигурации с ВПС.",
+    "Environment=CLIENT_SUBNET=10.8.1.0/24",
+    "Environment=LINK_IF=awglink",
+    "# Устройства админа (полный доступ с туннеля) — из файла конфигурации с ВПС. Добавленное",
+    "# на самом шлюзе (awg-bot firewall allow) — в <R>/etc/awg-gw/firewall.env.",
+    "Environment=\"ADMIN_IPS=10.8.1.2 10.8.1.3\"",
+    "Environment=GATEWAY_PUBKEY=<DUMMY-devpub>",
+    "Environment=GATEWAY_PREV_PUBKEY=",
+    "# Локальная сеть без VPN: флаг, подсети, резолвер ВПС.",
+    "Environment=LAN_MODE=1",
+    "Environment=\"LAN_SUBNETS=192.168.1.0/24\"",
+    "Environment=RESOLVER=",
+    "Environment=\"PEER_LAN_NETS=\"",
+    "# Канал до ВПС внутри линка обязателен; порт канала агент берёт отсюда.",
+    "Environment=LINK_CHANNEL_PORT=8787",
+    "# прогон самого юнита: после замка сверяет строки выше с юнитом на диске",
+    "Environment=AWG_GW_UNIT_RUN=1",
+    "EnvironmentFile=-<R>/etc/awg-gw/firewall.env",
+    "# Зовём этот же скрипт: он идемпотентен, источник истины один.",
+    "ExecStart=<R>/usr/local/sbin/routing-gw-setup.sh --apply <R>/etc/amnezia/amneziawg/awglink.conf",
+    "# Полный прогон (apt, dnsmasq, nft) на загрузке идёт минуты — oneshot без",
+    "# предела времени висел бы на зависшем apt вечно.",
+    "TimeoutStartSec=15min",
+    "Restart=on-failure",
+    "# 60, не 10: при постоянном отказе (нет конфига, чужой :53) полный прогон",
+    "# каждые десять секунд — это сотни apt/nft в час",
+    "RestartSec=60",
+    "",
+    "[Install]",
+    "WantedBy=multi-user.target",
+    ""
+   ]
+  },
+  "<R>/etc/systemd/system/awg-quick@awg0.service.d/": {
+   "mode": "0755"
+  },
+  "<R>/etc/systemd/system/awg-quick@awg0.service.d/awg-gw.conf": {
+   "mode": "0644",
+   "sha256": "14f22696793c5d7efcc93d5b848bebf6277913eb1408bfd3450705f49193e88a",
+   "text": [
+    "[Unit]",
+    "StartLimitIntervalSec=0",
+    "",
+    "[Service]",
+    "Restart=on-failure",
+    "RestartSec=10",
+    "ExecStartPost=-/bin/systemctl --no-block try-restart dnsmasq.service",
+    ""
+   ]
+  },
+  "<R>/etc/systemd/system/dnsmasq.service.d/": {
+   "mode": "0755"
+  },
+  "<R>/etc/systemd/system/dnsmasq.service.d/awg-gw.conf": {
+   "mode": "0644",
+   "sha256": "84a763531c07929a94d54ced76e4768010661a11106b62cf3c68264ef2388433",
+   "text": [
+    "# awg-bot (шлюз): оверрайд dnsmasq под локальную сеть без VPN.",
+    "[Service]",
+    "Restart=on-failure",
+    "RestartSec=5",
+    "ExecStartPost=",
+    "ExecStop=",
+    ""
+   ]
+  },
+  "<R>/opt/awg-bot/install/gw-wg-allow.list": {
+   "mode": "0644",
+   "text": "seed"
+  },
+  "<R>/run/awg-gw-apply.lock": {
+   "mode": "0600",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "text": [
+    ""
+   ]
+  },
+  "<R>/usr/local/sbin/awg-lan-domain.sh": {
+   "mode": "0755",
+   "text": "= heredoc DOMEOF"
+  },
+  "<R>/usr/local/sbin/awg-lan-lists.sh": {
+   "mode": "0755",
+   "text": "= heredoc LISTSEOF"
+  },
+  "<R>/usr/local/sbin/awg-lan-services.sh": {
+   "mode": "0755",
+   "text": "= heredoc SVCEOF"
+  },
+  "<R>/usr/local/sbin/routing-gw-setup.sh": {
+   "mode": "0755",
+   "text": "= script"
+  },
+  "<R>/var/lib/awg-gw/": {
+   "mode": "0755"
+  },
+  "<R>/var/lib/awg-gw/lists.lock": {
+   "mode": "0644",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "text": [
+    ""
+   ]
+  }
+ },
+ "gone": []
+}

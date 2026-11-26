@@ -1,0 +1,39 @@
+{
+ "script": "install/routing-gw-setup.sh",
+ "argv": "--apply '<T>/in/link.conf'",
+ "env": {
+  "WAN_IF": "eth0;x"
+ },
+ "rc": 2,
+ "stdout": [
+  "ОШИБКА: WAN_IF не имя интерфейса",
+  ""
+ ],
+ "stderr": [
+  ""
+ ],
+ "calls": [
+  {
+   "cmd": "id -u",
+   "rc": 0
+  },
+  {
+   "cmd": "flock -w 300 7",
+   "rc": 0
+  }
+ ],
+ "tree": {
+  "<R>/opt/awg-bot/install/gw-wg-allow.list": {
+   "mode": "0644",
+   "text": "seed"
+  },
+  "<R>/run/awg-gw-apply.lock": {
+   "mode": "0600",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "text": [
+    ""
+   ]
+  }
+ },
+ "gone": []
+}

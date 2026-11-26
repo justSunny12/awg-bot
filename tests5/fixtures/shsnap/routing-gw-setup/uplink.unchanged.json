@@ -1,0 +1,101 @@
+{
+ "script": "install/routing-gw-setup.sh",
+ "argv": "--uplink '<T>/in/uplink.conf'",
+ "env": {
+  "ADMIN_IPS": "10.8.1.2 10.8.1.3",
+  "CLIENT_SUBNET": "10.8.1.0/24",
+  "GATEWAY_PUBKEY": "<DUMMY-devpub>",
+  "LINK_CHANNEL_PORT": "8787",
+  "LINK_IF": "awglink",
+  "UPLINK_IF": "awg0"
+ },
+ "rc": 0,
+ "stdout": [
+  "Параметры (определены автоматически, переопределяются переменными):",
+  "  интерфейс линка    : awglink",
+  "  конфиг на хосте    : <R>/etc/amnezia/amneziawg/awglink.conf",
+  "  пользователи AWG   : 10.8.1.0/24",
+  "  выход в интернет   : eth0",
+  "  роутер             : — (своих подсетей нет; шлюз маршрута 192.168.1.1)",
+  "  локальные сети     : будут ЗАКРЫТЫ для пользователей (все приватные диапазоны)",
+  "",
+  "── Конфиг аплинка из канала конфигурации",
+  "  конфиг аплинка не изменился",
+  "uplink: unchanged",
+  ""
+ ],
+ "stderr": [
+  ""
+ ],
+ "calls": [
+  {
+   "cmd": "id -u",
+   "rc": 0
+  },
+  {
+   "cmd": "flock -w 300 7",
+   "rc": 0
+  },
+  {
+   "cmd": "mktemp '<R>/etc/awg-gw/.conf-in.XXXXXX'",
+   "rc": 0
+  },
+  {
+   "cmd": "ip route show default",
+   "rc": 0
+  },
+  {
+   "cmd": "ip route show default",
+   "rc": 0
+  }
+ ],
+ "tree": {
+  "<R>/etc/amnezia/amneziawg/awg0.conf": {
+   "mode": "0600",
+   "sha256": "69e4b65d36be32a43932ce1068d4bcbad9fae56ba9571c27fd4617c9debb2bc7",
+   "text": [
+    "[Interface]",
+    "PrivateKey = <DUMMY-upb>",
+    "Address = 10.8.0.7/32",
+    "Table = off",
+    "PostUp = ip rule list | grep -q \"fwmark 0x1 lookup 100\" || ip rule add fwmark 0x1 lookup 100",
+    "PostUp = ip route replace default dev %i table 100",
+    "PostUp = sysctl -qw net.ipv4.conf.%i.rp_filter=2",
+    "PostDown = ip route del default dev %i table 100 2>/dev/null || true",
+    "Jc = 5",
+    "Jmin = 10",
+    "Jmax = 50",
+    "S1 = 20",
+    "S2 = 30",
+    "S3 = 40",
+    "S4 = 50",
+    "H1 = 100000-150000",
+    "H2 = 600000000-600100000",
+    "H3 = 1100000000-1100100000",
+    "H4 = 1600000000-1600100000",
+    "",
+    "[Peer]",
+    "PublicKey = <DUMMY-uppubb>",
+    "Endpoint = 198.51.100.40:51820",
+    "AllowedIPs = 0.0.0.0/0",
+    "PersistentKeepalive = 25",
+    ""
+   ]
+  },
+  "<R>/etc/awg-gw/": {
+   "mode": "0755"
+  },
+  "<R>/opt/awg-bot/install/gw-wg-allow.list": {
+   "mode": "0644",
+   "text": "seed"
+  },
+  "<R>/run/awg-gw-apply.lock": {
+   "mode": "0600",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "text": [
+    ""
+   ]
+  }
+ },
+ "gone": []
+}

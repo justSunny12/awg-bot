@@ -1,0 +1,95 @@
+{
+ "script": "install/reserve-gw-setup.sh",
+ "argv": "--open 10.8.2.0/24",
+ "env": {},
+ "rc": 0,
+ "stdout": [
+  "open: 10.8.2.0/24",
+  ""
+ ],
+ "stderr": [
+  ""
+ ],
+ "calls": [
+  {
+   "cmd": "id -u",
+   "rc": 0
+  },
+  {
+   "cmd": "nft flush set inet awg_rsv_guard rsv_open4",
+   "rc": 1
+  },
+  {
+   "cmd": "nft -f -",
+   "stdin": [
+    "table inet awg_rsv_guard",
+    "delete table inet awg_rsv_guard",
+    "table inet awg_rsv_guard {",
+    "    set rsv_open4 {",
+    "        type ipv4_addr",
+    "        flags interval",
+    "        elements = { 10.8.2.0/24 }",
+    "    }",
+    "    set rsv_admin4 {",
+    "        type ipv4_addr",
+    "        flags interval",
+    "        elements = { 10.8.1.2 }",
+    "    }",
+    "    set rsv_private4 {",
+    "        type ipv4_addr",
+    "        flags interval",
+    "        elements = { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16 }",
+    "    }",
+    "    chain rsv_input {",
+    "        type filter hook input priority filter - 1; policy accept;",
+    "        iifname \"awgrsv\" ct state established,related accept",
+    "        iifname \"awgrsv\" ip saddr @rsv_open4 ip saddr @rsv_admin4 tcp dport 2222 accept",
+    "        iifname \"awgrsv\" drop",
+    "    }",
+    "    chain rsv_forward {",
+    "        type filter hook forward priority filter - 1; policy accept;",
+    "        oifname \"awgrsv\" ct state established,related accept",
+    "        iifname \"awgrsv\" ip saddr @rsv_open4 ip daddr != @rsv_private4 accept",
+    "        iifname \"awgrsv\" drop",
+    "        oifname \"awgrsv\" drop",
+    "    }",
+    "    chain rsv_mark {",
+    "        type filter hook prerouting priority mangle; policy accept;",
+    "        iifname \"awgrsv\" ct state new ct mark set 0x52",
+    "        iifname != \"awgrsv\" ct mark 0x52 ct direction reply meta mark set 0x52",
+    "    }",
+    "    chain rsv_output {",
+    "        type route hook output priority mangle; policy accept;",
+    "        ct mark 0x52 ct direction reply meta mark set 0x52",
+    "    }",
+    "    chain rsv_post {",
+    "        type nat hook postrouting priority srcnat; policy accept;",
+    "        oifname != \"awgrsv\" ip saddr 10.99.97.1 masquerade",
+    "    }",
+    "",
+    "}",
+    ""
+   ],
+   "rc": 0
+  },
+  {
+   "cmd": "nft add element inet awg_rsv_guard rsv_open4 '{ 10.8.2.0/24 }'",
+   "rc": 0
+  }
+ ],
+ "tree": {
+  "<R>/etc/awg-gw/awgrsv.conf": {
+   "mode": "0600",
+   "text": "seed"
+  },
+  "<R>/etc/awg-gw/gateway.status": {
+   "mode": "0644",
+   "text": "seed"
+  },
+  "<R>/var/lib/awg-gw/rsv.status": {
+   "mode": "0644",
+   "text": "seed"
+  }
+ },
+ "gone": []
+}

@@ -1,0 +1,117 @@
+{
+ "script": "install/awg-resolver-setup.sh",
+ "argv": "add 10.9.1.1",
+ "env": {},
+ "rc": 0,
+ "stdout": [
+  "[resolver] обновлён <R>/etc/systemd/system/dnsmasq.service.d/awgbot-resolver.conf",
+  "[resolver] резолвер слушает: 10.9.1.1",
+  ""
+ ],
+ "stderr": [
+  ""
+ ],
+ "calls": [
+  {
+   "cmd": "id -u",
+   "rc": 0
+  },
+  {
+   "cmd": "id -u",
+   "rc": 0
+  },
+  {
+   "cmd": "mktemp",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl list-unit-files",
+   "rc": 0
+  },
+  {
+   "cmd": "mktemp",
+   "rc": 0
+  },
+  {
+   "cmd": "dnsmasq --test '--conf-dir=<R>/etc/dnsmasq.d,.dpkg-dist,.dpkg-old,.dpkg-new'",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl daemon-reload",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl enable --now dnsmasq",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl restart dnsmasq",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl is-active --quiet dnsmasq",
+   "rc": 0
+  },
+  {
+   "cmd": "dig +time=3 +tries=1 +short @10.9.1.1 example.com",
+   "rc": 0
+  }
+ ],
+ "tree": {
+  "<R>/etc/dnsmasq.d/awgbot-resolver.conf": {
+   "mode": "0644",
+   "sha256": "a040b03abe521b4b6d5cb5a06088cec60efc0f70d2b1508dc2de12849db7f140",
+   "text": [
+    "# Сгенерировано awg-resolver-setup.sh — резолвер пользователей awg-bot.",
+    "# Руками не править: файл переписывается при переезде профилей.",
+    "bind-interfaces",
+    "listen-address=10.9.1.1",
+    "no-resolv",
+    "server=1.1.1.1",
+    "server=1.0.0.1",
+    "# Ответ с приватным адресом отбрасывается: личные списки маршрутизации позволяют",
+    "# пользователю добавить свой домен, и без этого он увёл бы чужую сеть в туннель.",
+    "stop-dns-rebind",
+    "# Канареечный домен Firefox: NXDOMAIN выключает у него DoH.",
+    "address=/use-application-dns.net/",
+    "# DoH-эндпоинты: Chrome/Edge делают auto-upgrade на известные резолверы; имя",
+    "# эндпоинта клиент обязан отрезолвить обычным DNS — у нас, и NXDOMAIN здесь",
+    "# обрывает попытку в самом начале. По адресам ловить бесполезно: эндпоинт",
+    "# живёт на CDN, а не на анкасте резолвера.",
+    "address=/cloudflare-dns.com/",
+    "address=/chrome.cloudflare-dns.com/",
+    "address=/mozilla.cloudflare-dns.com/",
+    "address=/one.one.one.one/",
+    "address=/dns.google/",
+    "address=/dns.quad9.net/",
+    "address=/dns.nextdns.io/",
+    "address=/firefox.dns.nextdns.io/",
+    "address=/dns.adguard-dns.com/",
+    "address=/doh.opendns.com/",
+    "cache-size=10000",
+    ""
+   ]
+  },
+  "<R>/etc/systemd/system/dnsmasq.service.d/": {
+   "mode": "0755"
+  },
+  "<R>/etc/systemd/system/dnsmasq.service.d/awgbot-resolver.conf": {
+   "mode": "0644",
+   "sha256": "b0946b72c40b81974d1b0eabdae82536e1dbde2e3f88d79008004d55e93f658c",
+   "text": [
+    "# Поставлено awg-resolver-setup.sh. Резолвер пользователей — единственный DNS у",
+    "# всех, кто получил конфиг с приватным адресом: упал — люди без DNS. Поэтому",
+    "# поднимаем сам и не ждём ручного вмешательства. Без лимита попыток: адрес",
+    "# интерфейса awg появляется позже старта dnsmasq, и с bind-interfaces первые",
+    "# запуски после ребута честно падают, пока awg-quick не поднял интерфейс.",
+    "[Unit]",
+    "StartLimitIntervalSec=0",
+    "[Service]",
+    "Restart=on-failure",
+    "RestartSec=5",
+    ""
+   ]
+  }
+ },
+ "gone": []
+}

@@ -1,0 +1,94 @@
+{
+ "script": "install/awg-resolver-setup.sh",
+ "argv": "install 10.8.1.1",
+ "env": {},
+ "rc": 1,
+ "stdout": [
+  "[resolver] конфиг обвязки <R>/etc/dnsmasq.d/awgbot-base.conf приведён под резолвер бота",
+  "[resolver] обновлён <R>/etc/systemd/system/dnsmasq.service.d/awgbot-resolver.conf",
+  "[resolver] конфиг резолвера возвращён к прежнему",
+  "[resolver] конфиг обвязки <R>/etc/dnsmasq.d/awgbot-base.conf возвращён к прежнему",
+  ""
+ ],
+ "stderr": [
+  "[resolver:ОШИБКА] dnsmasq не перезапустился — journalctl -u dnsmasq -o short-iso -e; прежний конфиг возвращён",
+  ""
+ ],
+ "calls": [
+  {
+   "cmd": "id -u",
+   "rc": 0
+  },
+  {
+   "cmd": "mktemp",
+   "rc": 0
+  },
+  {
+   "cmd": "mktemp",
+   "rc": 0
+  },
+  {
+   "cmd": "mktemp",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl list-unit-files",
+   "rc": 0
+  },
+  {
+   "cmd": "mktemp",
+   "rc": 0
+  },
+  {
+   "cmd": "dnsmasq --test '--conf-dir=<R>/etc/dnsmasq.d,.dpkg-dist,.dpkg-old,.dpkg-new'",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl daemon-reload",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl enable --now dnsmasq",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl restart dnsmasq",
+   "rc": 1
+  },
+  {
+   "cmd": "systemctl restart dnsmasq",
+   "rc": 0
+  }
+ ],
+ "tree": {
+  "<R>/etc/dnsmasq.d/awgbot-base.conf": {
+   "mode": "0644",
+   "text": "seed"
+  },
+  "<R>/etc/dnsmasq.d/awgbot-resolver.conf": {
+   "mode": "0644",
+   "text": "seed"
+  },
+  "<R>/etc/systemd/system/dnsmasq.service.d/": {
+   "mode": "0755"
+  },
+  "<R>/etc/systemd/system/dnsmasq.service.d/awgbot-resolver.conf": {
+   "mode": "0644",
+   "sha256": "b0946b72c40b81974d1b0eabdae82536e1dbde2e3f88d79008004d55e93f658c",
+   "text": [
+    "# Поставлено awg-resolver-setup.sh. Резолвер пользователей — единственный DNS у",
+    "# всех, кто получил конфиг с приватным адресом: упал — люди без DNS. Поэтому",
+    "# поднимаем сам и не ждём ручного вмешательства. Без лимита попыток: адрес",
+    "# интерфейса awg появляется позже старта dnsmasq, и с bind-interfaces первые",
+    "# запуски после ребута честно падают, пока awg-quick не поднял интерфейс.",
+    "[Unit]",
+    "StartLimitIntervalSec=0",
+    "[Service]",
+    "Restart=on-failure",
+    "RestartSec=5",
+    ""
+   ]
+  }
+ },
+ "gone": []
+}

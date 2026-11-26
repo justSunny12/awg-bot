@@ -1,0 +1,115 @@
+{
+ "script": "install/awg-admin-dns-setup.sh",
+ "argv": "install 10.9.1.1",
+ "env": {},
+ "rc": 1,
+ "stdout": [
+  ""
+ ],
+ "stderr": [
+  "[admin-dns:ОШИБКА] резолвер админа не поднялся — journalctl -u awgbot-admin-dns -o short-iso -e",
+  ""
+ ],
+ "calls": [
+  {
+   "cmd": "id -u",
+   "rc": 0
+  },
+  {
+   "cmd": "flock -w 60 9",
+   "rc": 0
+  },
+  {
+   "cmd": "mktemp",
+   "rc": 0
+  },
+  {
+   "cmd": "mktemp",
+   "rc": 0
+  },
+  {
+   "cmd": "mktemp",
+   "rc": 0
+  },
+  {
+   "cmd": "dnsmasq --test '--conf-file=<R>/etc/awgbot-admin-dns/dnsmasq.conf'",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl daemon-reload",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl enable awgbot-admin-dns",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl restart awgbot-admin-dns",
+   "rc": 1
+  },
+  {
+   "cmd": "systemctl daemon-reload",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl enable awgbot-admin-dns",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl restart awgbot-admin-dns",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl is-active --quiet awgbot-admin-dns",
+   "rc": 0
+  }
+ ],
+ "tree": {
+  "<R>/etc/awgbot-admin-dns/dnsmasq.conf": {
+   "mode": "0644",
+   "text": "seed"
+  },
+  "<R>/etc/awgbot-admin-dns/records.d/": {
+   "mode": "0755"
+  },
+  "<R>/etc/systemd/system/awgbot-admin-dns.service": {
+   "mode": "0644",
+   "sha256": "aed2c47d4b18e825172669a0a650e364cd8e9257b9d4142454a6045dc0c4dca2",
+   "text": [
+    "# Поставлено awg-admin-dns-setup.sh. Резолвер админа: имена SMB локальных сетей",
+    "# шлюзов для устройств админа в туннеле. Упал — у устройств админа нет DNS,",
+    "# поэтому поднимаем сам и без лимита попыток (адрес резолвера пользователей, куда",
+    "# он отдаёт остальное, появляется позже).",
+    "[Unit]",
+    "Description=awg-bot: резолвер админа (имена SMB локальных сетей шлюзов)",
+    "After=network-online.target dnsmasq.service",
+    "Wants=network-online.target",
+    "StartLimitIntervalSec=0",
+    "",
+    "[Service]",
+    "Type=simple",
+    "ExecStartPre=-<T>/fake/ip link add awgadmdns type dummy",
+    "ExecStartPre=<T>/fake/ip addr replace 10.255.53.53/32 dev awgadmdns",
+    "ExecStartPre=<T>/fake/ip link set awgadmdns up",
+    "ExecStart=<T>/fake/dnsmasq -k --conf-file=<R>/etc/awgbot-admin-dns/dnsmasq.conf",
+    "# Интерфейс с адресом при остановке НЕ снимается: пока демон лежит, адрес",
+    "# остаётся локальным, и запрос устройства админа получает отказ, а не уходит",
+    "# маршрутом по умолчанию к провайдеру. Снимает его только «remove».",
+    "Restart=on-failure",
+    "RestartSec=5",
+    "",
+    "[Install]",
+    "WantedBy=multi-user.target",
+    ""
+   ]
+  },
+  "<R>/run/awgbot-admin-dns.lock": {
+   "mode": "0644",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "text": [
+    ""
+   ]
+  }
+ },
+ "gone": []
+}

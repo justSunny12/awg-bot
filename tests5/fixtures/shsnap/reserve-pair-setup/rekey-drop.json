@@ -1,0 +1,33 @@
+{
+ "script": "install/reserve-pair-setup.sh",
+ "argv": "--rekey-drop",
+ "env": {},
+ "rc": 0,
+ "stdout": [
+  "rekey: dropped",
+  ""
+ ],
+ "stderr": [
+  ""
+ ],
+ "calls": [
+  {
+   "cmd": "id -u",
+   "rc": 0
+  }
+ ],
+ "tree": {
+  "<R>/etc/amnezia/amneziawg/awgpair.conf": {
+   "mode": "0600",
+   "text": "seed"
+  },
+  "<R>/etc/systemd/system/awg-pair.service": {
+   "mode": "0644",
+   "text": "seed"
+  }
+ },
+ "gone": [
+  "<R>/etc/amnezia/amneziawg/awgpair.conf.next",
+  "<R>/etc/amnezia/amneziawg/awgpair.conf.prev"
+ ]
+}

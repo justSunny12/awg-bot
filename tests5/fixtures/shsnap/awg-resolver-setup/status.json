@@ -1,0 +1,27 @@
+{
+ "script": "install/awg-resolver-setup.sh",
+ "argv": "status",
+ "env": {},
+ "rc": 0,
+ "stdout": [
+  "ADDRS=10.8.1.1 10.9.1.1",
+  "ACTIVE=1",
+  ""
+ ],
+ "stderr": [
+  ""
+ ],
+ "calls": [
+  {
+   "cmd": "systemctl is-active --quiet dnsmasq",
+   "rc": 0
+  }
+ ],
+ "tree": {
+  "<R>/etc/dnsmasq.d/awgbot-resolver.conf": {
+   "mode": "0644",
+   "text": "seed"
+  }
+ },
+ "gone": []
+}

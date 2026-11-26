@@ -1,0 +1,84 @@
+{
+ "script": "install/awg-resolver-setup.sh",
+ "argv": "remove 10.8.1.1",
+ "env": {},
+ "rc": 0,
+ "stdout": [
+  "[resolver] снят 10.8.1.1; слушаем: 10.9.1.1",
+  ""
+ ],
+ "stderr": [
+  ""
+ ],
+ "calls": [
+  {
+   "cmd": "id -u",
+   "rc": 0
+  },
+  {
+   "cmd": "mktemp",
+   "rc": 0
+  },
+  {
+   "cmd": "mktemp",
+   "rc": 0
+  },
+  {
+   "cmd": "dnsmasq --test '--conf-dir=<R>/etc/dnsmasq.d,.dpkg-dist,.dpkg-old,.dpkg-new'",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl daemon-reload",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl enable --now dnsmasq",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl restart dnsmasq",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl is-active --quiet dnsmasq",
+   "rc": 0
+  }
+ ],
+ "tree": {
+  "<R>/etc/dnsmasq.d/awgbot-resolver.conf": {
+   "mode": "0644",
+   "sha256": "a040b03abe521b4b6d5cb5a06088cec60efc0f70d2b1508dc2de12849db7f140",
+   "text": [
+    "# Сгенерировано awg-resolver-setup.sh — резолвер пользователей awg-bot.",
+    "# Руками не править: файл переписывается при переезде профилей.",
+    "bind-interfaces",
+    "listen-address=10.9.1.1",
+    "no-resolv",
+    "server=1.1.1.1",
+    "server=1.0.0.1",
+    "# Ответ с приватным адресом отбрасывается: личные списки маршрутизации позволяют",
+    "# пользователю добавить свой домен, и без этого он увёл бы чужую сеть в туннель.",
+    "stop-dns-rebind",
+    "# Канареечный домен Firefox: NXDOMAIN выключает у него DoH.",
+    "address=/use-application-dns.net/",
+    "# DoH-эндпоинты: Chrome/Edge делают auto-upgrade на известные резолверы; имя",
+    "# эндпоинта клиент обязан отрезолвить обычным DNS — у нас, и NXDOMAIN здесь",
+    "# обрывает попытку в самом начале. По адресам ловить бесполезно: эндпоинт",
+    "# живёт на CDN, а не на анкасте резолвера.",
+    "address=/cloudflare-dns.com/",
+    "address=/chrome.cloudflare-dns.com/",
+    "address=/mozilla.cloudflare-dns.com/",
+    "address=/one.one.one.one/",
+    "address=/dns.google/",
+    "address=/dns.quad9.net/",
+    "address=/dns.nextdns.io/",
+    "address=/firefox.dns.nextdns.io/",
+    "address=/dns.adguard-dns.com/",
+    "address=/doh.opendns.com/",
+    "cache-size=10000",
+    ""
+   ]
+  }
+ },
+ "gone": []
+}
