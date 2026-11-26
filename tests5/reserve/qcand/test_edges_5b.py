@@ -1,5 +1,5 @@
 """Края стороны хозяина гостя (`cand_host.CandHost`): канал поднят заново либо пара удалена, пока такт читает
-снимок; эпизод «слово не ушло» кончается и концом приёма."""
+снимок; эпизод «слово не ушло» кончается и концом приёма; прочий отказ ввода-вывода шва — не «нет связи»."""
 from __future__ import annotations
 
 import logging
@@ -91,6 +91,21 @@ def test_hello_while_snapshot_is_read_says_once_more(stand: Stand) -> None:
     assert host.count() is None
     host.qcount(2, 3, 2)                                 # приём идёт: счёт новой сессии берётся
     assert host.count() == (2, 3, 2)
+    assert not s.guest.broken
+
+
+@pytest.mark.parametrize("fail", [OSError("DUMMY"), TimeoutError("DUMMY")])
+def test_other_io_failure_of_seam_goes_out(stand: Stand, fail: BaseException) -> None:
+    """«Нет связи» — только `ConnectionError`: прочий отказ ввода-вывода шва уходит вызывающему, строки «слово не
+    ушло» нет, слово не сказано — следующий такт повторяет."""
+    s = stand
+    s.guest.fail = fail
+    with pytest.raises(type(fail)):
+        s.host.tick()
+    assert s.guest.words == [] and s.logged(LOG_SAY_FAILED) == 0
+    s.guest.fail = None
+    s.tick(2)
+    assert s.guest.tries == 2 and len(s.guest.words) == 1
     assert not s.guest.broken
 
 

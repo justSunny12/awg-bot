@@ -3,8 +3,8 @@
 
 Подставной гость — исполнитель шва `GuestWord`: дошедшие слова — `words`, все вызовы — `tries`; отказ по слову теста
 (`fail`), действие изнутри вызова — один раз (`inside`). Он же сторож двух свойств в каждом тесте: слова без линии
-либо с пустым составом ему не говорят, и из транзакции его не зовут (`broken` — тест сверяет в конце; сам вызов при
-нарушении падает).
+либо с пустым составом ему не говорят, и из транзакции — пишущей и читающей — его не зовут (`broken` — тест сверяет
+в конце; сам вызов при нарушении падает).
 """
 from __future__ import annotations
 
@@ -44,7 +44,9 @@ class Guest:
         self.tries += 1
         if l not in ("a", "b") or not tuple(members):
             self.broken.append("no_members")
-        if self.rig.kernel.conn().in_transaction:
+        outside: list[bool] = []                         # вне транзакции потока ядро исполняет отложенное сразу
+        self.rig.kernel.after_commit(lambda: outside.append(True))
+        if not outside or self.rig.kernel.conn().in_transaction:
             self.broken.append("in_tx")
         assert not self.broken, self.broken
         act, self.inside = self.inside, None
