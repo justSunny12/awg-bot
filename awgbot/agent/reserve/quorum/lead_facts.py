@@ -72,6 +72,18 @@ def _peer_idle(d: LeadData, ses: SessionView) -> bool:
     return st.inn == IDLE and datetime.fromisoformat(at) > datetime.fromisoformat(got.at)
 
 
+def own_timing(settings: Conf) -> Timing:
+    """Цифры кворума этого сервера по настройкам: ими считает лидер своей линии, с ними же кандидат сверяет цифры
+    лидера второй линии."""
+    get = settings.get
+    digits = TimingDigits(
+        probe_seconds=get(qm.PROBE_S), yes_window_seconds=get(qm.YES_WINDOW_S), down_seconds=get(qm.DOWN_S),
+        up_seconds=get(qm.UP_S), unfence_seconds=get(qm.UNFENCE_S), ask_repeat_seconds=get(qm.ASK_REPEAT_S),
+        vote_seconds=get(qm.VOTE_S), pledge_seconds=get(qm.PLEDGE_S), pause_seconds=get(qm.PAUSE_S),
+        tie_seconds=get(qm.TIE_S), tie_clear_seconds=get(qm.TIE_CLEAR_S))
+    return Timing.of(digits, get(qm.PORT))
+
+
 class Reader:
     def __init__(self, engine: Engine, keys: Keys, session: Session, store: PairStore, slots: slots_api.Api,
                  updates: updates_api.Api, settings: Conf, *, qkeys: QKeysRead, overlaps: Overlaps,
@@ -95,13 +107,7 @@ class Reader:
         return "a" if peer.role == "inviter" else "b"
 
     def timing(self) -> Timing:
-        get = self._settings.get
-        digits = TimingDigits(
-            probe_seconds=get(qm.PROBE_S), yes_window_seconds=get(qm.YES_WINDOW_S), down_seconds=get(qm.DOWN_S),
-            up_seconds=get(qm.UP_S), unfence_seconds=get(qm.UNFENCE_S), ask_repeat_seconds=get(qm.ASK_REPEAT_S),
-            vote_seconds=get(qm.VOTE_S), pledge_seconds=get(qm.PLEDGE_S), pause_seconds=get(qm.PAUSE_S),
-            tie_seconds=get(qm.TIE_S), tie_clear_seconds=get(qm.TIE_CLEAR_S))
-        return Timing.of(digits, get(qm.PORT))
+        return own_timing(self._settings)
 
     def _members(self, side: Side, d: LeadData) -> tuple[Members, tuple[int, ...], tuple[tuple[int, str], ...]]:
         """Состав по фактам, слоты, которым имени узла нет (выше предела адресного плана зондов), и имена шлюзов
@@ -169,4 +175,4 @@ class Reader:
             gw_names=c.gw_names)
 
 
-__all__ = ["Core", "Reader"]
+__all__ = ["Core", "Reader", "own_timing"]
