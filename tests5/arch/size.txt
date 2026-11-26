@@ -4,4 +4,3 @@ awgbot/agent/kernel/db.py 526
 awgbot/agent/reserve/quorum/candidate.py 542
 awgbot/agent/slots/api.py 521
 awgbot/agent/wire/pair/words.py 512
-awgbot/proto/events.py 556

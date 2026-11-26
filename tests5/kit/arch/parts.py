@@ -61,12 +61,12 @@ def contract_problem(rest: list[str], tail: bool = False) -> str | None:
 
 
 def is_agent_contract(target: str, prefix: str = "awgbot", tail: bool = False) -> bool:
-    """`<prefix>.agent.<модуль>(.<вложенный>)*.{api,model}`: модуль — не `kernel`,
+    """`<prefix>.agent.<модуль>(.<вложенный>)*.{api,model}`: модуль — не общий слой (`kernel`, `wire`),
     не плоский файл и не закрытый, путь — по `contract_problem`."""
     bits = target.split(".")
     if len(bits) < 4 or bits[0] != prefix or bits[1] != "agent":
         return False
-    if bits[2] == "kernel" or bits[2] in AGENT_FLAT or _private(bits[2]):
+    if bits[2] in NOT_MODULES["agent"] or bits[2] in AGENT_FLAT or _private(bits[2]):
         return False
     return contract_problem(bits[3:], tail) is None
 
@@ -84,6 +84,20 @@ def is_core_contract(target: str, prefix: str = "awgbot", tail: bool = False) ->
     return contract_problem(bits[3:], tail) is None
 
 
+# Общий договор службы хоста: исход исполнения (`Ran`), причины отказов и предупреждения нужны агенту
+# так же, как типы модулей core, а живут одним плоским файлом части. Ровно этот файл, по имени: прочие
+# плоские файлы core (`guest`, `server`, …) — исполнение, агенту не положены.
+CORE_SHARED_CONTRACT = "awgbot.core.model"
+
+
+def is_core_shared_contract(target: str, prefix: str = "awgbot") -> bool:
+    """`<prefix>.core.model` или имя из него (не закрытое)."""
+    head = f"{prefix}{CORE_SHARED_CONTRACT[len('awgbot'):]}"
+    if target == head:
+        return True
+    return target.startswith(head + ".") and not any(_private(b) for b in target[len(head) + 1:].split("."))
+
+
 # плоские файлы агента, общие всем его модулям: не пакеты модулей, правило чужого модуля к ним не относится
 AGENT_FLAT = frozenset({"enums"})
 OWN_PACKAGES = frozenset({"agent", "core"})
@@ -92,14 +106,19 @@ OWN_PACKAGES = frozenset({"agent", "core"})
 # части, где каждый пакет — модуль с договором (`api.py`, `model.py`): от чужого модуля
 # другому модулю — только api и model (в том числе вложенного модуля); ни пакет
 # целиком (его `__init__`), ни store, jobs, events, закрытое и прочее.
-# Общие слои части — не модули: ядро агента (`agent.kernel`); у core — `os`
+# Общие слои части — не модули: ядро агента (`agent.kernel`) и провод агента (`agent.wire`: конверт,
+# токен, слова каналов — ими по природе пользуются обе стороны каждого канала); у core — `os`
 # (единственное место запуска процессов) и `keys`.
 MODULE_PARTS = frozenset({"agent", "core"})
-# сборка части — плоские файлы прямо в её пакете, где договоры модулей получают исполнителей
-# (`core/server.py`, точка входа `main.py`): им исполнение модулей своей части импортировать можно
-ASSEMBLY = frozenset({"server", "main"})
+# сборка части — место, где договоры модулей получают исполнителей (`core/server.py`, точка входа
+# `main.py`, сборка ролей агента `agent/roles.py`): им исполнение модулей своей части импортировать можно
+ASSEMBLY = frozenset({"server", "main", "roles"})
+# Закрытое модулей своей части, которое сборке всё же можно: исполнители портов наружу (хост, сеть,
+# файлы). Сборка — единственное место, где модуль получает исполнителя порта; прочее закрытое
+# (`_ctx`, `_relay`, …) — внутренность модуля, сборке тоже нельзя.
+ASSEMBLY_EXECUTORS = frozenset({"_host", "_net", "_files"})
 NOT_MODULES: dict[str, frozenset[str]] = {
-    "agent": frozenset({"kernel"}),
+    "agent": frozenset({"kernel", "wire"}),
     "core": frozenset({"os", "keys"}),
 }
 
@@ -110,6 +129,15 @@ def _whole_module(part: str, other: str) -> bool:
     return not (PKG / part / f"{other}.py").is_file()      # плоский файл части — не модуль
 
 
+def _assembly_reach(segs: list[str]) -> bool:
+    """Путь сборки внутрь модуля своей части (сегменты после `<часть>.`) без закрытого либо с
+    первым закрытым сегментом — исполнителем порта (`ASSEMBLY_EXECUTORS`) внутри модуля."""
+    for i, seg in enumerate(segs):
+        if _private(seg):
+            return i > 0 and seg in ASSEMBLY_EXECUTORS
+    return True
+
+
 def foreign_private(source: str, target: str, tail: bool = False) -> str | None:
     """Чужой модуль и чужое закрытое. В частях с модулями (agent, core) модуль
     `<часть>.<Y>` от чужого модуля `<часть>.<X>` берёт только договор —
@@ -117,14 +145,15 @@ def foreign_private(source: str, target: str, tail: bool = False) -> str | None:
     ни сам пакет, ни `store`, `jobs`, `events`, закрытое или что-либо ещё.
     Свой модуль — тот же верхний пакет части. Исключения: общие слои части и
     плоские файлы (не модули) — у них закрыты только `….store` и `…._имя`; сборка части (`ASSEMBLY`:
-    ей — исполнение модулей своей части, но не закрытое). `tail` — путь цепочки
+    ей — исполнение модулей своей части, из закрытого — только исполнители портов
+    `ASSEMBLY_EXECUTORS`). `tail` — путь цепочки
     атрибутов или импортированного имени: после договора идут его имена."""
     s, t = source.split("."), target.split(".")
     if len(s) < 2 or s[0] != "awgbot" or s[1] not in OWN_PACKAGES or len(t) < 3 or t[:2] != s[:2]:
         return None
     if s[1] == "agent" and len(s) > 2 and s[2] in AGENT_FLAT:
         return None
-    if s[1] in MODULE_PARTS and len(s) == 3 and s[2] in ASSEMBLY and not any(_private(seg) for seg in t[2:]):
+    if s[1] in MODULE_PARTS and len(s) == 3 and s[2] in ASSEMBLY and _assembly_reach(t[2:]):
         return None                                   # сборка части: единственное место, где встречаются исполнители
     own, other = (s[2] if len(s) > 2 else ""), t[2]
     if own == other:
@@ -161,7 +190,7 @@ def breaks(source: str, target: str) -> str | None:
         if target == "awgbot.__version__" and part == "common":
             return None                                   # номер версии — в корне пакета, вход к нему — common
         bits = target.split(".")
-        if part == "agent" and is_core_contract(target):
+        if part == "agent" and (is_core_contract(target) or is_core_shared_contract(target)):
             return None                                   # типы и сигнатуры операций core — агенту, его клиенту, можно
         dest = bits[1] if len(bits) > 1 else ""
         if dest not in RULES[part]:

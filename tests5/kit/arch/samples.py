@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import dataclasses
 import enum
+import itertools
 import types as _types
 import typing
 from typing import Annotated, Any, Literal, Union, get_args, get_origin
@@ -16,11 +17,13 @@ def _shaped_samples() -> dict[object, object]:
     return {
         t.Moment: "2026-11-05T14:05:00+03:00",
         t.Bytes: 1536,
+        t.Seconds: 90,
         t.Addr4: "10.8.0.2",
         t.Net4: "10.8.0.0/24",
         t.IfAddr4: "10.8.0.1/24",
         t.Port: 51820,
         t.WgKey: "A" * 43 + "=",
+        t.WgPriv: "A" * 43 + "=",
         t.IfName: "awg0",
         t.Actor: "cli:root",
         t.Fd: 0,
@@ -70,8 +73,29 @@ def sample(tp: Any, binding: dict[Any, Any] | None = None) -> Any:
         inner = dict(binding)
         inner.update(zip(getattr(target, "__parameters__", ()), get_args(tp)))
         hints = typing.get_type_hints(target, include_extras=True)
-        return target(**{f.name: sample(hints[f.name], inner) for f in dataclasses.fields(target)})
+        return _formed(target, {f.name: sample(hints[f.name], inner) for f in dataclasses.fields(target)}, hints)
     raise NoSample(f"нет образца для {tp!r}")
+
+
+def _nullable(tp: Any) -> bool:
+    return get_origin(tp) in (Union, _types.UnionType) and type(None) in get_args(tp)
+
+
+def _formed(target: type, values: dict[str, Any], hints: dict[str, Any]) -> Any:
+    """Экземпляр dataclass с проверкой формы (`wire_problem`, её зовёт кодек): поля по образцу
+    своего типа нарушают инвариант между полями (у `Ran` при `ok` назван и `how`, и `why`) —
+    необязательные поля по очереди обнуляются, от меньшего числа к большему, пока форма не сойдётся."""
+    value = target(**values)
+    check = getattr(value, "wire_problem", None)
+    if check is None or check() is None:
+        return value
+    optional = [name for name in values if _nullable(hints[name])]
+    for k in range(1, len(optional) + 1):
+        for names in itertools.combinations(optional, k):
+            value = target(**{**values, **dict.fromkeys(names)})
+            if value.wire_problem() is None:
+                return value
+    raise NoSample(f"образец {target.__name__} не проходит форму: {check()}")
 
 
 def _sized(tp: Any, lo: int | None, hi: int | None, binding: dict[Any, Any]) -> Any:

@@ -18,7 +18,13 @@ from tests5.kit.arch import PKG, ROOT
 LIMIT = 500
 LIST = ROOT / "tests5" / "arch" / "size.txt"
 # Строк в перечне ровно столько. Число только уменьшается: поделил файл — убери строку и уменьши потолок.
-CEILING = 5
+CEILING = 4
+# Выведенные генератором файлы: длина — по каталогу, из которого они выведены, делить их на модули
+# руками нельзя, а равенство файла выводу генератора сверяет свой сторож (он назван рядом с путём).
+# Перечень закрыт: написанный руками файл сюда не вписывается.
+GENERATED: dict[str, str] = {
+    "awgbot/proto/events.py": "tests5/kit/test_eventsgen.py — вывод tests5/kit/eventsgen.py из events.toml",
+}
 
 
 def _lines(text: str) -> int:
@@ -46,7 +52,7 @@ def overgrown(sizes: dict[str, int], listed: dict[str, int]) -> list[str]:
     """Нарушения: длинный файл вне перечня и файл, выросший сверх записанного."""
     out = []
     for path, n in sorted(sizes.items()):
-        if n <= LIMIT:
+        if n <= LIMIT or path in GENERATED:
             continue
         if path not in listed:
             out.append(f"{path}: {n} строк > {LIMIT} — подели на модули пакета")
@@ -105,6 +111,17 @@ def test_the_guard_sees_growth_new_long_files_and_stale_lines():
     assert overgrown({"a.py": 580}, listed) == [], "файл из перечня вправе укорачиваться"
     assert [s.split(":")[0] for s in stale(sizes, listed)] == ["gone.py", "split.py"]
     assert _lines("a\nb\n") == 2 and _lines("a\nb") == 2, "последняя строка без перевода — тоже строка"
+
+
+def test_a_generated_file_is_exempt_only_while_its_guard_checks_it():
+    """Выведенный модуль порог не держит, пока его сверяет сторож генератора: без сторожа запись —
+    разрешение писать длинный файл руками."""
+    for path, guard in GENERATED.items():
+        assert (ROOT / path).is_file(), f"{path}: файла нет — убери строку"
+        test_file = ROOT / guard.split(" — ", 1)[0]
+        assert test_file.is_file() and "eventsgen" in test_file.read_text(encoding="utf-8"), (path, guard)
+    assert overgrown({"awgbot/proto/events.py": LIMIT + 300, "awgbot/proto/other.py": LIMIT + 1}, {}) == [
+        f"awgbot/proto/other.py: {LIMIT + 1} строк > {LIMIT} — подели на модули пакета"]
 
 
 def test_the_ceiling_check_catches_padding():

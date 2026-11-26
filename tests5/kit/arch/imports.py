@@ -6,7 +6,8 @@ import typing
 from pathlib import Path
 from typing import NamedTuple
 
-from .parts import STDLIB, foreign_private, is_agent_contract, is_core_contract, is_heavy_common, part_of
+from .parts import (STDLIB, foreign_private, is_agent_contract, is_core_contract, is_core_shared_contract,
+                    is_heavy_common, part_of)
 from .paths import ROOT, _is_module, _relative, module_name, package_of
 from .syntax import _arg, _call_name, _import_time, _literal
 
@@ -82,7 +83,8 @@ def _forbidden_path(source: str, full: str) -> bool:
     модуля своей части — не договор; из агента в core — не договор."""
     if foreign_private(source, full, tail=True) is not None:
         return True
-    return part_of(source) == "agent" and full.startswith("awgbot.core.") and not is_core_contract(full, tail=True)
+    return part_of(source) == "agent" and full.startswith("awgbot.core.") and not (
+        is_core_contract(full, tail=True) or is_core_shared_contract(full))
 
 
 def _chain_imports(tree: ast.AST, source: str, pkg: str, root: Path = ROOT) -> list[Imp]:

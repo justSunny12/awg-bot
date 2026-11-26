@@ -308,5 +308,21 @@ def test_the_model_guard_catches_a_field_the_wire_cannot_carry(fake_api, bad, wh
     assert len(problems) == 1 and "Loose" in problems[0] and why in problems[0], problems
 
 
+@pytest.mark.parametrize("name", ["Seconds", "WgPriv", "WgKey", "Port", "Moment"])
+def test_a_shaped_sample_passes_the_shape_of_its_own_type(name):
+    """Образец псевдонима словаря — значение, которое принимает проверка формы самого типа."""
+    from awgbot.proto import types as t
+    tp = getattr(t, name)
+    assert t.SHAPES[tp](sample(tp)), name
+
+
+def test_a_sample_with_a_shape_check_meets_it():
+    """У исхода исполнения инвариант между полями (при `ok` назван `how`, но не `why`): образец
+    обнуляет необязательное поле, а не нарушает форму, — кодек его примет."""
+    from awgbot.core.model import Ran
+    ran = sample(Ran[int])
+    assert ran.wire_problem() is None and ran.end == "ok" and ran.how is not None and ran.why is None, ran
+
+
 def test_the_wire_list_names_only_existing_contracts():
     assert WIRE <= set(_api_modules()) | set(_model_modules()), sorted(WIRE - set(_api_modules()) - set(_model_modules()))

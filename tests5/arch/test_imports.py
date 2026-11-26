@@ -10,6 +10,7 @@
     core   → proto, common, core      и стандартная библиотека, только PyNaCl
     agent  → proto, common, render, agent и договоры модулей core
              (`core.<модуль>….api` / `….model`, не общий слой, не `_…`)
+             и общий договор службы хоста `core.model` (исход `Ran`, причины)
     aiogram — ни одной части
 
 В счёт идут ленивые импорты внутри функций, относительные и строковые
@@ -19,8 +20,10 @@
 
 Внутри частей с модулями (agent, core) чужой модуль — только `api` и `model`:
 ни сам пакет `<X>` (его `__init__`), ни `<X>.store`, `<X>.jobs`, `<X>.events` и
-прочее — импортом и цепочкой атрибутов. Ядро агента (`agent.kernel`), общие слои
-core и плоские файлы частей — не модули.
+прочее — импортом и цепочкой атрибутов. Ядро агента (`agent.kernel`), провод агента
+(`agent.wire`), общие слои core и плоские файлы частей — не модули: у них закрыты только
+`store` и `_…`. Сборка части (`core/server.py`, `main.py`, `agent/roles.py`) берёт исполнение
+модулей своей части, а из закрытого — только исполнителей портов `_host`, `_net`, `_files`.
 
 Что нарушает правила сегодня, записано в `imports.txt` рядом («модуль -> цель»);
 перечень закрыт в обе стороны и только убывает, его длина — потолок `CEILING`.
@@ -41,7 +44,7 @@ import pytest
 from tests5.kit.arch import PKG, ROOT, breaks, closed_list_problems, imports, module_name
 
 LIST = ROOT / "tests5" / "arch" / "imports.txt"
-CEILING = 2123                                          # строк перечня
+CEILING = 4                                             # строк перечня
 
 
 def _sources() -> list[Path]:
@@ -240,6 +243,37 @@ def test_string_imports_resolve_against_the_named_package():
     ("awgbot.core.zzfw.server", "awgbot.core.zziface.ops", True),         # то же имя глубже — не сборка
     ("awgbot.core.zzfw.main", "awgbot.core.zziface.ops", True),
     ("awgbot.core.tick", "awgbot.core.zziface.ops", True),                # другое имя — не сборка
+    # провод агента — общий слой: словари провода берут обе стороны канала, закрытое и store — нет
+    ("awgbot.agent.zzusr.jobs", "awgbot.agent.wire.zzchan", False),
+    ("awgbot.agent.zzusr.jobs", "awgbot.agent.wire.zzchan.words", False),
+    ("awgbot.agent.zzusr.jobs", "awgbot.agent.wire.envelope", False),
+    ("awgbot.agent.zzusr.jobs", "awgbot.agent.wire.gwchan._shape", True),
+    ("awgbot.agent.zzusr.jobs", "awgbot.agent.wire._shape", True),
+    ("awgbot.agent.zzusr.jobs", "awgbot.agent.wire.zzchan.store", True),
+    # общий договор службы хоста — ровно core.model, не прочие плоские файлы core
+    ("awgbot.agent.zzdev.ops", "awgbot.core.model", False),
+    ("awgbot.agent.zzdev.ops", "awgbot.core.model.Ran", False),
+    ("awgbot.agent.kernel.zzclient", "awgbot.core.model.HostWhy", False),
+    ("awgbot.agent.zzdev.ops", "awgbot.core.model._x", True),
+    ("awgbot.agent.zzdev.ops", "awgbot.core.guest", True),
+    ("awgbot.agent.zzdev.ops", "awgbot.core.guest.GuestHost", True),
+    ("awgbot.agent.zzdev.ops", "awgbot.core.zzmodel", True),
+    ("awgbot.render.zzx", "awgbot.core.model", True),                     # исключение — только агенту
+    # сборка агента roles: исполнение своих модулей и исполнители их портов (_host, _net, _files)
+    ("awgbot.agent.roles", "awgbot.agent.zzdev.ops", False),
+    ("awgbot.agent.roles", "awgbot.agent.zzgw.zzlan._host.core.Core", False),
+    ("awgbot.agent.roles", "awgbot.agent.zznotify.zzmail._net.Smtp", False),
+    ("awgbot.agent.roles", "awgbot.agent.zzset._files.Files", False),
+    ("awgbot.agent.roles", "awgbot.agent.zzdev._host", False),
+    ("awgbot.core.server", "awgbot.core.zziface._host.Run", False),
+    ("awgbot.agent.roles", "awgbot.agent.zzdev._ctx", True),              # прочее закрытое — нельзя
+    ("awgbot.agent.roles", "awgbot.agent.zzdev._relay.Relay", True),
+    ("awgbot.agent.roles", "awgbot.agent.zzdev._ctx._host", True),
+    ("awgbot.agent.roles", "awgbot.agent._host", True),                   # закрытое на месте модуля
+    ("awgbot.agent.roles", "awgbot.core.zziface._host", True),            # чужая часть
+    ("awgbot.agent.zzusr.jobs", "awgbot.agent.zzdev._host", True),        # не сборка — чужой исполнитель нельзя
+    ("awgbot.agent.zzusr.jobs", "awgbot.agent.zzgw.zzlan._host.core.Core", True),
+    ("awgbot.agent.zzusr.roles", "awgbot.agent.zzdev._host", True),       # то же имя глубже — не сборка
 ])
 def test_the_rules_follow_the_table(source, target, bad):
     """Таблица правил — по шапке файла: часть, цель, сторонний пакет, договор модуля."""
@@ -284,6 +318,9 @@ FOREIGN_SOURCE = PKG / "agent" / "zzusr" / "probe.py"
     ("import awgbot.agent.zzdev.api\nawgbot.agent.zzdev.events.emit()\n", ["awgbot.agent.zzdev.events.emit"]),
     ("from awgbot.core.zziface import apply\n", ["awgbot.core.zziface.apply"]),
     ("zzdev.store.insert()\n", []),
+    # общий договор службы хоста: имя из него — договор, закрытое — нет
+    ("from awgbot.core.model import Ran\nRan(end='ok')\n", []),
+    ("from awgbot.core import model\nmodel.Ran\nmodel._x\n", ["awgbot.core.model._x"]),
     ("self.store.insert()\n", []),
 ])
 def test_attribute_chains_resolve_to_the_foreign_store(src, flagged):
