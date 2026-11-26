@@ -18,6 +18,7 @@
 """
 from __future__ import annotations
 
+import secrets
 from dataclasses import dataclass
 from typing import Annotated, Final, Literal
 
@@ -42,6 +43,12 @@ RELAUNCH_S: Final = 60                   # удержание без клоно�
 KEEP_S: Final = 60                       # доделки после смены записи (запись, подача, вебхук), ± 40 %
 CODE_TRIES: Final = 3                    # попыток кода в час (счёт — у `quorum_cand`, `CandView.tries_left`)
 OID_LEN: Final = 16                      # номер открытия (hex)
+
+
+def new_oid() -> str:
+    """Новый номер открытия: его выдаёт тот, кто кладёт вход процесса (`Take.open_input`)."""
+    return secrets.token_hex(OID_LEN // 2)
+
 
 InTableEvent = Literal[
     "word:go_req",                       # основа: «готовься принять» (тело — `words.GoReq`)
@@ -283,4 +290,4 @@ __all__ = ["CODE_TRIES", "CodeIn", "CodeSecret", "OpenSecret", "SealedK", "Share
            "FAIL_DAMPER_S", "GoIn", "GoRefused", "IN_STATES", "InData", "InFacts", "InTableEvent", "InTick", "KEEP_S",
            "Keep", "OID_LEN", "OPEN_WAIT_S", "OpenAct", "OpenBy", "OpenRan", "OpenSend", "OpenStart",
            "OpenStop", "QuorumOpen", "REFUSED_TELL_S", "RELAUNCH_S", "RELEASE_WAIT_S", "RESUME_AFTER_S", "ReleasedIn", "ServingUnowned", "StepIn",
-           "TAKEN_WAIT_S"]
+           "TAKEN_WAIT_S", "new_oid"]

@@ -1,8 +1,9 @@
 """cand_needs.py — швы стороны кандидата. Читателю фактов `quorum_cand` (`cand_facts.CandReader`) — чтения, которых
 нет среди соседей сборки `Quorum`: их исполняют другие части того же подпакета (свои голосующие, держатель машины
 кандидата, запись ключей линии второй стороны) и общая сборка резерва (пакет второй стороны, отметка «открывал бот»).
-Стороне в памяти (`cand_side`) — входы своего голосующего о линии второй стороны (`OwnEpochs`). Сторона кандидата
-получает швы именованными аргументами своей сборки — как сторона лидера швы `lead_needs`.
+Стороне в памяти (`cand_side`) — входы своего голосующего о линии второй стороны (`OwnEpochs`); исполнению открытия
+(`cand_exec`) — ключи её линии с секретами (`PeerSecrets`). Сторона кандидата получает швы именованными аргументами
+своей сборки — как сторона лидера швы `lead_needs`.
 
 Все чтения зовутся из транзакции перехода `quorum_cand` (снимок фактов) и из чтений стороны, в том числе из чужих
 транзакций: исполнитель берёт только замок своей памяти либо читает состояние соединением вызывающего потока; своей
@@ -14,9 +15,9 @@ from __future__ import annotations
 from typing import Protocol
 
 from awgbot.agent.reserve.package.model import PkgIn
-from awgbot.agent.reserve.quorum.cand_model import PeerQ
+from awgbot.agent.reserve.quorum.cand_model import PeerKeys, PeerQ
 from awgbot.agent.reserve.quorum.sock_model import OwnSeen
-from awgbot.agent.wire.quorum.nodes import Node
+from awgbot.agent.wire.quorum.nodes import Node, Side
 from awgbot.proto.types import IfName
 
 
@@ -44,6 +45,10 @@ class OwnEpochs(Protocol):
         """Взгляд заново (`new`): вторая сторона забрала своих пользователей — набранное до того «не вижу» о ней
         сейчас ничего не говорит."""
 
+    def pause(self, l: Side, seconds: float) -> bool:
+        """Плановая пауза лидера линии `l` (её слово `qpause`): свой голосующий о её сервере столько секунд молчание
+        отказом не считает; ноль — пауза снята."""
+
 
 class CandMem(Protocol):
     """Память стороны кандидата о линии второй стороны — исполняет держатель машины `agent/quorum.Candidate`."""
@@ -64,6 +69,17 @@ class PkgRead(Protocol):
     """Пакет второго сервера у меня (`package.api.Package.received`): отметка принятого пакета; нет — `None`."""
 
     def __call__(self) -> PkgIn | None: ...
+
+
+class PeerSecrets(Protocol):
+    """Ключи линии второй стороны у этого сервера вместе с секретами (исполняет сторона ключей резерва
+    `cand_keys.PeerKeysSide`) — только входу процесса открытия по точкам (`take.model.SharesSecret`): в строку,
+    событие, журнал и очередь действий не идут. Читает состояние соединением вызывающего потока, замка памяти и
+    своей транзакции нет."""
+
+    def chosen(self, pkg: PkgIn | None) -> PeerKeys | None:
+        """Ключи поколения, которым открывается её пакет у меня (выбор — как у `PeerKeysRead`); записи нет —
+        `None`."""
 
 
 class AdminOpened(Protocol):
@@ -88,4 +104,4 @@ class PeerKeysRead(Protocol):
         ложь."""
 
 
-__all__ = ["AdminOpened", "CandMem", "OwnEpochs", "OwnSeenRead", "PeerKeysRead", "PkgRead"]
+__all__ = ["AdminOpened", "CandMem", "OwnEpochs", "OwnSeenRead", "PeerKeysRead", "PeerSecrets", "PkgRead"]
