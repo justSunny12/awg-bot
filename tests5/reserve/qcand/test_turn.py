@@ -8,10 +8,10 @@ import pytest
 
 from awgbot.agent.quorum.model import Confirm, Tie
 from awgbot.agent.reserve.fsm.table import Event
-from awgbot.agent.reserve.quorum.cand_model import CandData, Took
+from awgbot.agent.reserve.quorum.cand_model import CandData
 from awgbot.agent.wire.quorum.members import MembersForm
 from awgbot.agent.wire.quorum.words import QAsk, QRel, QTake
-from tests5.reserve.qcand._make import FORM, NODES, TC, TQ, taken
+from tests5.reserve.qcand._make import FORM, TC, TQ, taken
 from tests5.reserve.qcand._side import T, Rig, make, qview
 
 
@@ -32,15 +32,23 @@ def test_ask_goes_as_word_with_fact_epoch(tmp_path: Path) -> None:
     rig.voter.there = False
     rig.side.due()
     assert [w.e for _, w in rig.gw("qask")] == [0, 0]
-    # обязательства шлюзов без решения — их эпоха
-    rig = make(tmp_path / "took", data=CandData(peer=FORM, took=Took(l="a", e=7, nodes=NODES)))
-    rig.voter.epoch = rig.voter.fact = 9
-    rig.side.due()
-    assert [w.e for _, w in rig.gw("qask")] == [7, 7]
     # решение в строке — его эпоха
     rig = make(tmp_path / "taking", data=taken("code", e=3, took=None))
     rig.side.due()
     assert [w.e for _, w in rig.gw("qask")] == [3, 3]
+
+
+def test_ask_epoch_two_cases(tmp_path: Path) -> None:
+    # решение в строке — его эпоха, где бы ни стоял свой голосующий
+    rig = make(tmp_path / "taking", data=taken("code", e=3))
+    rig.voter.epoch = rig.voter.fact = 9
+    rig.side.due()
+    assert [w.e for _, w in rig.gw("qask")] == [3, 3]
+    # решения нет — эпоха своего голосующего
+    rig = make(tmp_path / "voter", data=CandData(peer=FORM))
+    rig.voter.epoch = rig.voter.fact = 9
+    rig.side.due()
+    assert [w.e for _, w in rig.gw("qask")] == [9, 9]
 
 
 def test_ask_never_names_raised_epoch(tmp_path: Path) -> None:
@@ -181,8 +189,9 @@ def test_settle_once_per_tick_after_steps(tmp_path: Path) -> None:
         part = rig.sent[start:]
         rig.answer()
         ticks: list[Any] = [ev for ev in part if ev.kind == TC]
-        last: Any = part[-1].body
-        assert [ev.kind for ev in part] == [TC] * len(ticks) + [TQ]
+        last: Any = part[-2].body
+        assert [ev.kind for ev in part] == [TC] * len(ticks) + [TQ] * 2
+        assert getattr(part[-1].body, "step", None) == "code_link_watch"
         assert ticks and ticks[-1].body.step is None
         assert all(ev.body.step is not None for ev in ticks[:-1])
         assert last.step == "refresh"
@@ -195,7 +204,7 @@ def test_no_machine_no_candidate_event(tmp_path: Path) -> None:
     rig.said(rig.quo(active=False))
     rig.side.tick()
     assert not rig.machine.exists()
-    assert [ev.kind for ev in rig.sent] == [TQ]
+    assert [ev.kind for ev in rig.sent] == [TQ] * 2
 
 
 def test_failed_event_syncs_machine(tmp_path: Path) -> None:

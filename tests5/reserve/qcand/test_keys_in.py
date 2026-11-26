@@ -89,6 +89,7 @@ REFUSALS: list[tuple[str, dict[str, Any], str]] = [
     ("qf-empty", {"qf": ""}, "qf"),
     ("q-gen-zero", {"q_gen": 0}, "q_gen"),
     ("thr-zero", {"thr": 0}, "thr"),
+    ("thr-one", {"thr": 1}, "thr"),
 ]
 
 
@@ -106,6 +107,23 @@ def test_refused_keeps_older_record(tmp_path: Path) -> None:
     before = rig.raw()
     assert rig.side.qkeys_in(word(m_gen=2, mf=MF2, cy="")) is True
     assert rig.raw() == before and len(rig.acks()) == 1
+
+
+def test_threshold_one_refused_record_intact(tmp_path: Path) -> None:
+    rig = keys_rig(tmp_path)
+    rig.side.qkeys_in(word(poly=3))
+    before = rig.raw()
+    assert rig.side.qkeys_in(word(poly=4, thr=1)) is True
+    assert rig.raw() == before and len(rig.acks()) == 1
+    assert rig.side.qkeys_in(word(poly=4, thr=2)) is True and len(rig.acks()) == 2
+
+
+def test_record_with_threshold_one_read_as_none(tmp_path: Path) -> None:
+    rig = keys_rig(tmp_path)
+    rig.put(keys(NOW, poly=3, thr=1))
+    assert rig.side.chosen(None) is None and rig.side.info(pkg()) is None and rig.side.code_box(pkg()) is False
+    rig.put(keys(NOW, poly=3, thr=2))
+    assert rig.restart().chosen(None) == keys(NOW, poly=3)
 
 
 def test_same_word_again_not_rewritten(tmp_path: Path) -> None:

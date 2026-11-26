@@ -12,8 +12,9 @@
 откат по `qrel` стал бы невозможен.
 
 Эпоха своего голосующего о её линии держится теми же сверками: не ниже известной эпохи линии; поднята, пока решение
-исполняется; назад к факту, когда в строке не осталось ни решения, ни обязательств. Отметка «поднимал» — память
-процесса.
+исполняется (открытие запущено либо код введён и исход процесса впереди: слово шлюзам по коду ставит сам переход, а
+своего голосующего держит сверка); назад к факту, когда решения в строке не осталось — обязательства шлюзов пишутся
+и снимаются только вместе с ним. Отметка «поднимал» — память процесса.
 
 Замка здесь нет: входы зовёт сторона под своим замком входов. Сеть — только слова гостевого канала и опрос его живости,
 вне замка машины.
@@ -133,10 +134,12 @@ class CandTurn:
         if epoch is not None and (epoch < known or (self._raised and epoch == known)):
             self._own.epoch_in(name, known)
         t = d.taking
-        if t is not None and t.stage == "opened" and not self._raised:
+        # исполняется: открытие запущено либо код введён — событие ввода кода приходит автомату мимо стороны
+        running = t is not None and (t.stage == "opened" or (t.stage == "code" and d.code.pending))
+        if t is not None and running and not self._raised:
             # процесс перезапущен посреди открытия; голосующего ещё нет — повторит следующая сверка
             self._raised = bool(self._own.raise_to(name, t.e + 1))
-        if t is None and d.took is None and self._raised:
+        if t is None and self._raised:
             self._own.rollback(name)
             self._raised = False
 
@@ -217,8 +220,6 @@ class CandTurn:
             return
         if d.taking is not None:
             e = d.taking.e
-        elif d.took is not None:
-            e = d.took.e
         else:
             # сверка могла откатить голосующего после своего взгляда на него: эпоха — заново
             look = self._eye.look(c.side, hosting=c.inn.state not in ZONE_FREE, up_s=c.own.up_s)

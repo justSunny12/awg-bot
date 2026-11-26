@@ -9,14 +9,14 @@ from typing import Any, get_args
 import pytest
 
 from awgbot.agent.quorum.model import Confirm, Rel, Tally
-from awgbot.agent.reserve.fsm.table import Event
+from awgbot.agent.reserve.fsm.table import Event, GwSay
 from awgbot.agent.reserve.fsm.views import Taking
 from awgbot.agent.reserve.model import CODE_WRONG, MoveFail
 from awgbot.agent.reserve.quorum import cand_take as tk
 from awgbot.agent.reserve.quorum import cand_win as w
 from awgbot.agent.reserve.quorum.cand_model import CODE_TRIES, CODE_WINDOW_S, CandData, CodeWin, InFailed, Took
 from awgbot.agent.reserve.take.model import CodeIn
-from awgbot.agent.wire.quorum.words import QMem
+from awgbot.agent.wire.quorum.words import QMem, QTake
 from tests5.reserve.qcand._make import (FORM, NODES, NOW, WP, Rig, asking, at, fire, got, inn, make, qt, row, snap,
                                         taken, which)
 
@@ -29,6 +29,10 @@ CODE = "button:code_in"
 
 def qrel(*slots: int, e: int = 4) -> list[dict[str, Any]]:
     return [{"slot": s, "mine": False, "once": True, "l": "a", "e": e} for s in slots]
+
+
+def qtake(*slots: int, e: int = 4) -> list[dict[str, Any]]:
+    return [{"slot": s, "mine": False, "once": True, "l": "a", "e": e, "n": 0, "how": "code"} for s in slots]
 
 
 def failed(fail: str | None = "code_wrong") -> InFailed:
@@ -71,11 +75,34 @@ def test_code_in_closes_before_launch(rig: Rig) -> None:
     assert (d.moved_by, d.stage_at) == ("code", at(20))
     assert d.taking == Taking(e=5, nodes=("a2", "a3"), stage="code", paused=False, busy=0, ok=(), n=0)
     assert d.took == Took(l="a", e=5, nodes=("a2", "a3"))
-    assert rig.state() == "quiet" and rig.effects() == [] and len(rig.events.kinds()) == 2
+    assert rig.state() == "quiet" and len(rig.events.kinds()) == 2
+    assert rig.said("QTake") == qtake(2, 3, e=5) and len(rig.effects()) == 2
     old = replace(taken("confirm", e=3, nodes=("a1",), ok=("a1",), busy=2), code=OPEN)
     nxt = fire(row(old, "code"), typed(), snap(now=at(1)))
     assert got(nxt).taking == replace(old.taking, stage="code") and got(nxt).took == old.took
-    assert (nxt.effects, nxt.emits, nxt.sends) == ((), (), ())
+    assert nxt.effects == (GwSay(1, QTake(l="a", e=3, n=0, how="code"), mine=False, once=True),)
+    assert (nxt.emits, nxt.sends) == ((), ())
+
+
+def test_code_in_says_take_to_decision_nodes() -> None:
+    # решения не было: шлюзы основы с живым каналом, эпоха своего голосующего; слова — по возрастанию имени узла
+    word = QTake(l="a", e=7, n=0, how="code")
+    nxt = fire(row(CandData(peer=FORM, code=OPEN), "code"), typed(), snap(gw_live=("a3", "a1"), own_e=7))
+    assert nxt.effects == (GwSay(1, word, mine=False, once=True), GwSay(3, word, mine=False, once=True))
+    # решение шло: его узлы и его эпоха, а не нынешние
+    old = replace(taken("ask", e=3, nodes=("a2",)), code=OPEN)
+    kept = fire(row(old, "code"), typed(), snap(gw_live=("a1", "a3"), own_e=9))
+    assert kept.effects == (GwSay(2, QTake(l="a", e=3, n=0, how="code"), mine=False, once=True),)
+
+
+@pytest.mark.parametrize("facts", [{"gw_live": ()}, {"side": None}, {"own_e": None}],
+                         ids=["no-nodes", "no-line", "no-voter"])
+def test_code_in_without_nodes_or_line_no_words(facts: dict[str, Any]) -> None:
+    nxt = fire(row(CandData(peer=FORM, code=OPEN), "code"), typed(), snap(**facts))
+    assert nxt.effects == () and got(nxt).code.pending
+    # линии нет — слова нет и узлам шедшего решения
+    old = replace(taken("ask"), code=OPEN)
+    assert fire(row(old, "code"), typed(), snap(side=None)).effects == ()
 
 
 def test_code_in_keeps_paused_mark(rig: Rig) -> None:
@@ -200,7 +227,7 @@ def test_pending_blocks_settle_drop(rig: Rig) -> None:
     assert rig.tick(None, confirming=False, decided=False) == ""
     assert rig.tick(Rel(NODES)) == ""
     assert tk.g_no_machine(rig.row(), qt(), snap(exists=False)) is False
-    assert rig.data() == before and rig.effects() == []
+    assert rig.data() == before and rig.said("QRel") == [] and rig.said("QTake") == qtake(1, 2)
     loose = row(replace(before, code=replace(before.code, pending=False)))
     assert tk.g_no_machine(loose, qt(), snap(exists=False)) is True
 
@@ -209,7 +236,8 @@ def test_pending_blocks_settle_drop(rig: Rig) -> None:
 def test_serving_clears_pending(rig: Rig, state: str) -> None:
     entered(rig)
     assert rig.send("in:serving") == "I01"
-    assert rig.data().code.pending and rig.data().taking is None and rig.effects() == []
+    assert rig.data().code.pending and rig.data().taking is None
+    assert rig.said("QRel") == [] and rig.said("QTake") == qtake(1, 2)
     rig.fact(inn=inn(state, kind="code"))
     assert rig.refresh() == "W35p"
     assert rig.data().code == replace(USED, pending=False, closed_at=NOW)

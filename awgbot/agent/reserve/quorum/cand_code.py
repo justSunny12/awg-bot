@@ -11,14 +11,16 @@
 кворум её линии не решает; кворум вернулся, а я её не вижу — окно переходит под правила голосов.
 
 Ввод кода закрывает окно ДО запуска процесса и ставит отметку «код введён» (`pending`): пока она стоит, решение
-держится. Отказ процесса окно снова открывает; «код не подошёл» — попытка в счёт.
+держится. Событие ввода кода приходит автомату мимо стороны, поэтому слово `qtake{how: code}` шлюзам решения ставит
+сам переход — действиями одной попытки: `qrel` срыва встаёт в ту же очередь следом и своё «забираю» не обгоняет.
+Отказ процесса окно снова открывает; «код не подошёл» — попытка в счёт.
 """
 from __future__ import annotations
 
 from dataclasses import replace
 from typing import Final
 
-from awgbot.agent.reserve.fsm.table import Event, Next, Row
+from awgbot.agent.reserve.fsm.table import Effect, Event, GwSay, Next, Row
 from awgbot.agent.reserve.fsm.views import Taking
 from awgbot.agent.reserve.model import CODE_WRONG
 from awgbot.agent.reserve.quorum import cand_moves as m
@@ -27,6 +29,8 @@ from awgbot.agent.reserve.quorum import cand_win as w
 from awgbot.agent.reserve.quorum.cand_model import (CODE_TRIES, CandData, CandTick, CodeClosed, CodeTaken, InFailed,
                                                     Took)
 from awgbot.agent.reserve.quorum.model import QuoTick
+from awgbot.agent.wire.quorum.nodes import Side
+from awgbot.agent.wire.quorum.words import QTake
 
 PAUSES: Final = ("damper", "interval")
 SEEN: Final = ("see", "held")
@@ -157,9 +161,20 @@ def g_code_in(row: Row, ev: Event, f: object) -> bool:
             and len(w.live(d.code.tries, m.fx(f).now)) < CODE_TRIES)
 
 
+def _code_says(taking: Taking, side: Side | None) -> tuple[Effect, ...]:
+    """«Забираю» по коду каждому шлюзу записанного решения, по возрастанию имени узла: без условий и ответа, круга
+    нет. Одной попыткой: шлюз без канала очередь не держит. Узлов либо линии нет — слов нет."""
+    if side is None:
+        return ()
+    word = QTake(l=side, e=taking.e, n=0, how="code")
+    slots = [tk.slot_of(node) for node in sorted(taking.nodes)]
+    return tuple(GwSay(slot, word, mine=False, once=True) for slot in slots if slot)
+
+
 def code_in(row: Row, ev: Event, f: object) -> Next:
     """Код принят к открытию: окно закрыто до запуска процесса. Путь по коду несёт своё «забираю»: решение со стадией
-    кода и шлюзы основы с живым каналом — им сторона скажет после запуска, срыв вернёт им эпоху словом `qrel`."""
+    кода и шлюзы основы с живым каналом — им этим же переходом идёт `qtake{how: code}`, срыв вернёт им эпоху словом
+    `qrel` следующим действием той же очереди."""
     s, d = m.fx(f), m.data(row)
     x = s.base
     win = replace(d.code, open=False, closed="used", closed_at=s.now, pending=True, tries=w.live(d.code.tries, s.now))
@@ -171,7 +186,8 @@ def code_in(row: Row, ev: Event, f: object) -> Next:
     took = d.took
     if took is None and taking.nodes and x.side is not None:
         took = Took(l=x.side, e=taking.e, nodes=taking.nodes)
-    return m.stay(row, replace(d, code=win, taking=taking, took=took, stage_at=s.now, moved_by="code"))
+    new = replace(d, code=win, taking=taking, took=took, stage_at=s.now, moved_by="code")
+    return Next(row=m.to(row, new), effects=_code_says(taking, x.side))
 
 
 def g_pending(row: Row, ev: Event, f: object) -> bool:

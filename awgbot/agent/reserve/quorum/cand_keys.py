@@ -82,8 +82,9 @@ def _fault(word: QKeys) -> str | None:
         return "qf"
     if not word.q_gen:
         return "q_gen"
-    if not word.thr:
-        return "thr"                                     # провод нуля не пропускает; запись с ним не прочлась бы
+    if not word.thr or word.thr < 2:
+        # лидер порога меньше двух не выдаёт, вход процесса его не берёт; запись с таким не прочлась бы
+        return "thr"
     return None
 
 

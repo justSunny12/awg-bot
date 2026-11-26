@@ -199,7 +199,7 @@ def test_tick_step_failure_is_logged_and_tick_goes_on(tmp_path: Path, caplog: py
     with caplog.at_level(logging.WARNING, logger=LOGGER):
         rig.side.tick()
     codes = [r.args[0] for r in caplog.records if isinstance(r.args, tuple) and r.args]
-    assert codes.count(LOG_STEP) == 1
+    assert codes.count(LOG_STEP) == 2                             # оба шага такта: сбой одного второй не отменяет
     assert rig.machine.exists()
 
 

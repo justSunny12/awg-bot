@@ -9,8 +9,14 @@
 Исполнители действий автомата — настоящего поведения: `GwSay` — метод сессии пары над подставным гостевым каналом,
 `PairSay` — по договору действия (одна попытка без сессии — исход «не ушло»). Действия исполняет такт движка
 (`rig.pump`). Всё, что видно снаружи, ложится в один журнал по порядку (`rig.log`): диск (сработавшие строки и данные
-строки на тот миг), входы голосующего, слова шлюзам (с эпохой голосующего на тот миг) и второй стороне. События,
-отданные автомату стороной, — `rig.sent`; отказ события по слову теста — `rig.fail`.
+строки на тот миг), входы голосующего, слова шлюзам (с эпохой голосующего на тот миг) и второй стороне, события
+автомату `quorum_cand` (вид), вход процесса открытия и его уборка у подставного `Take` (номер открытия, чем открывают,
+номера точек, порог — без значений: сам вход — `rig.inputs`). События, отданные автомату, — ещё и телами в `rig.sent`;
+отказ события по слову теста — `rig.fail`. После каждого события автомату стенд сверяет строку: обязательства шлюзов
+без решения не лежат.
+
+Ключи её линии у этого сервера — поле стенда (`rig.keys`, пакет — `rig.pkg`): одни и те же входу процесса и снимку
+фактов.
 """
 from __future__ import annotations
 
@@ -28,13 +34,15 @@ from awgbot.agent.reserve.fsm.machines import Machines
 from awgbot.agent.reserve.fsm.table import Event, GwSay, PairSay, Row
 from awgbot.agent.reserve.fsm.views import InView, PeerAdminView, SessionView
 from awgbot.agent.reserve.model import ASK_S
+from awgbot.agent.reserve.package.model import PkgIn
 from awgbot.agent.reserve.pair.store.api import PairStore
 from awgbot.agent.reserve.pair.store.model import Peer
 from awgbot.agent.reserve.quorum import cand_table
 from awgbot.agent.reserve.quorum.cand_blind import OwnEye
+from awgbot.agent.reserve.quorum.cand_exec import CandExec
 from awgbot.agent.reserve.quorum.cand_facts import CandReader
 from awgbot.agent.reserve.quorum.cand_machine import CandMachine
-from awgbot.agent.reserve.quorum.cand_model import CandData
+from awgbot.agent.reserve.quorum.cand_model import CandData, PeerKeys, PeerQ
 from awgbot.agent.reserve.quorum.cand_side import CandSide
 from awgbot.agent.reserve.quorum.cand_table import KEY
 from awgbot.agent.reserve.quorum.lead_facts import own_timing
@@ -113,6 +121,12 @@ class Voter:
     def restart(self, name: str) -> bool:
         return self._did(name, "restart")
 
+    def pause(self, l: str, seconds: float) -> bool:
+        if not self.there or l != "a":
+            return False
+        self._rig.log.append(("pause", l, seconds))
+        return True
+
 
 class _Guest:
     def __init__(self, rig: "Rig") -> None:
@@ -148,6 +162,26 @@ class _Disk:
         return getattr(self._rig.kernel, name)
 
 
+class _Keys:
+    """Ключи её линии у этого сервера (`rig.keys`): одни и те же — входу процесса (`chosen`) и снимку фактов (`info`,
+    `code_box`), как у настоящей стороны ключей."""
+
+    def __init__(self, rig: "Rig") -> None:
+        self._rig = rig
+
+    def chosen(self, pkg: PkgIn | None) -> PeerKeys | None:
+        return self._rig.keys
+
+    def info(self, pkg: PkgIn | None) -> PeerQ | None:
+        k = self._rig.keys
+        return None if k is None else PeerQ(q_gen=k.q_gen, qf=k.qf, thr=k.thr, own=bool(k.y), box=bool(k.qbox))
+
+    def code_box(self, pkg: PkgIn | None) -> bool:
+        k = self._rig.keys
+        return (k is not None and pkg is not None and bool(k.cbox)
+                and (int(k.m_gen), str(k.mf)) == (int(pkg.m_gen), str(pkg.mf)))
+
+
 @dataclass
 class Rig:
     base: Path
@@ -181,6 +215,10 @@ class Rig:
     reader: Any = None
     side: Any = None
     answered: int = 0
+    keys: PeerKeys | None = None                         # ключи её линии у этого сервера
+    pkg: PkgIn | None = None                             # отметка её пакета у меня
+    inputs: list[tuple[str, str, Any]] = field(default_factory=list)   # входы процесса: номер, чем, сам вход
+    on_input: Callable[[], None] | None = None           # зовётся, когда вход положен: до события запуска
 
     # ── мир вокруг ───────────────────────────────────────────────────────────
     def pair(self, role: str = ACCEPTER) -> None:
@@ -223,6 +261,20 @@ class Rig:
             return Event("effect:pair_said", kind)
         return Event("effect:pair_lost", kind) if getattr(effect, "once", False) else None
 
+    def take_in(self, oid: str, by: str, secret: Any) -> None:
+        self.inputs.append((oid, by, secret))
+        self.log.append(("open_input", oid, by, tuple(x for x, _ in secret.points), secret.t))
+        if self.on_input is not None:
+            self.on_input()
+
+    def take_out(self, oid: str) -> None:
+        self.log.append(("open_drop", oid))
+
+    def whole(self, *where: Any) -> None:
+        """Обязательства шлюзов пишутся и снимаются только вместе с решением."""
+        d = self.data()
+        assert d.took is None or d.taking is not None, where
+
     # ── чтения ───────────────────────────────────────────────────────────────
     def data(self) -> CandData:
         d = self.engine.row(KEY).data
@@ -262,6 +314,7 @@ class Rig:
     def pump(self) -> None:
         """Такт движка: поставленные действия автомата исполняются."""
         self.engine.tick()
+        self.whole("pump")
 
     def answer(self, says: dict[int, str] | None = None) -> None:
         """Шлюзы отвечают на круги опроса, на которые ещё не отвечали: взглядом по слоту (не назван — «не вижу»,
@@ -310,13 +363,16 @@ def _assemble(rig: Rig) -> None:
     def sending(machine: str, event: Event, *, cur: sqlite3.Cursor | None = None) -> str:
         if machine == KEY:
             rig.sent.append(event)
+            rig.log.append(("event", event.kind))
         if rig.fail is not None and rig.fail(event):
             raise RuntimeError("DUMMY")
-        return cast(str, send(machine, event, cur=cur))
+        rule = cast(str, send(machine, event, cur=cur))
+        if machine == KEY:
+            rig.whole(event.kind, rule)
+        return rule
+    keys = _Keys(rig)
     rig.reader = CandReader(engine, rig.session, rig.store, rig.take, rig.conf, name=lambda: "Alpha", eye=rig.eye,
-                            mem=rig.machine, pkeys=cast(Any, SimpleNamespace(info=lambda pkg: None,
-                                                                             code_box=lambda pkg: False)),
-                            pkg=lambda: None, admin_open=lambda: False)
+                            mem=rig.machine, pkeys=keys, pkg=lambda: rig.pkg, admin_open=lambda: False)
     spec = cand_table.spec(rig.reader, rig.clock.clock)
 
     def first() -> Row:
@@ -344,7 +400,8 @@ def _assemble(rig: Rig) -> None:
     engine.send = sending                                # события самого старта движка тесту не нужны
     rig.engine = engine
     rig.side = CandSide(engine, cast(Kernel, _Disk(rig)), rig.session, rig.guest, rig.clock.clock,
-                        rig.clock.monotonic, rig.reader, rig.machine, rig.eye, rig.voter)
+                        rig.clock.monotonic, rig.reader, rig.machine, rig.eye, rig.voter,
+                        CandExec(engine, rig.kernel, rig.take, keys, lambda: rig.pkg, rig.eye))
 
 
 def make(tmp_path: Path, *, data: CandData | None = None, paired: bool = True, live: tuple[int, ...] = (1, 2),
@@ -365,6 +422,8 @@ def make(tmp_path: Path, *, data: CandData | None = None, paired: bool = True, l
     rig.session.answer_with("alive", lambda: rig.alive)
     rig.session.answer_with("say", rig._pair_out)
     rig.take.answer_with("block", rig._block)
+    rig.take.answer_with("open_input", rig.take_in)
+    rig.take.answer_with("open_drop", rig.take_out)
     rig.store.answer("peer_name", STORE_NAME)
     if paired:
         rig.pair()

@@ -110,24 +110,6 @@ def test_rollback_when_decision_gone(tmp_path: Path, case: str, back: bool) -> N
         assert d.taking is not None and not rig.has("rollback") and rig.voter.epoch == 5
 
 
-def test_rollback_waits_for_pledges_gone(tmp_path: Path) -> None:
-    rig = make(tmp_path, data=taken("opened", e=4))
-    rig.side.due()
-    assert rig.voter.epoch == 5
-    core = rig.reader.core
-    left: dict[str, Any] = {"taking": None}
-
-    def cut(cur: Any) -> Any:
-        c = core(cur)
-        return replace(c, d=replace(c.d, **left))
-    rig.reader.core = cut                                         # решения в снимке уже нет, обязательства шлюзов есть
-    rig.side.due()
-    assert not rig.has("rollback") and rig.voter.epoch == 5
-    left["took"] = None
-    rig.side.due()
-    assert rig.has("rollback") and rig.voter.epoch == 4
-
-
 def test_served_keeps_epoch(tmp_path: Path) -> None:
     rig = make(tmp_path).decide()
     assert rig.voter.epoch == 5 and rig.voter.fact == 4

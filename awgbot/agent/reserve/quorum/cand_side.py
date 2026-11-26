@@ -2,8 +2,9 @@
 
 Входы: такт `reserve.quorum` (`tick`), оборот долгой задачи сокетов (`wait_s`, `due` — `sock_model.CandDoor`), слова
 канала пары о её линии (`pair_word`: её состав `qmem` и слово её лидера `qstate{holder: peer}`), отказ её лидера на
-просьбу (`ask_no`), слова шлюзов её основы по гостевому каналу (`guest_word`: взгляд `qview` и ответы на «забираю»),
-удаление пары (`unpaired`). Машинная часть входов — `cand_turn`, машина в памяти — `cand_machine`.
+просьбу (`ask_no`), слова шлюзов её основы по гостевому каналу (`guest_word`: взгляд `qview`, ответы на «забираю» и
+точка ключа кворума `qshare`), её слово о плановой паузе (`pause_word`), удаление пары (`unpaired`). Машинная часть
+входов — `cand_turn`, машина в памяти — `cand_machine`, память точек и запуск открытия по ним — `cand_exec`.
 
 Замок входов — вход целиком, вместе с переходом автомата: события автомату идут по одному. Чтения шва `CandMem` и
 отметку удержания исполняет держатель машины под своим замком: их зовут из транзакции перехода и из-под замка входов
@@ -24,6 +25,7 @@ from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.reserve.fsm.engine import Engine
 from awgbot.agent.reserve.fsm.table import Event
 from awgbot.agent.reserve.quorum.cand_blind import OwnEye
+from awgbot.agent.reserve.quorum.cand_exec import CandExec
 from awgbot.agent.reserve.quorum.cand_facts import CandCore, CandReader
 from awgbot.agent.reserve.quorum.cand_machine import CandMachine
 from awgbot.agent.reserve.quorum.cand_model import CandData, TakeReply
@@ -36,11 +38,12 @@ from awgbot.agent.reserve.quorum.probe_model import probe_iface
 from awgbot.agent.reserve.session.api import GuestLink, Session
 from awgbot.agent.wire.pair.words import AskNo
 from awgbot.agent.wire.quorum.nodes import Side, gateway_node
-from awgbot.agent.wire.quorum.words import QMem, QMemOk, QState, QTakeNo, QTakeOk, QView
+from awgbot.agent.wire.quorum.words import (QMem, QMemOk, QPause, QShare, QState, QTakeNo, QTakeOk, QView,
+                                            pause_seconds)
 
 log = logging.getLogger("awgbot.agent.reserve")
 
-STEPS: Final[tuple[QuoStep, ...]] = ("refresh",)
+STEPS: Final[tuple[QuoStep, ...]] = ("refresh", "code_link_watch")
 GW_OK: Final = "gw:qtake_ok"
 GW_NO: Final = "gw:qtake_no"
 # код строки журнала — первым аргументом записи
@@ -50,20 +53,23 @@ LOG_STEP: Final = "qcand_step_failed"
 class CandSide:
     def __init__(self, engine: Engine, kernel: Kernel, session: Session, guest: GuestLink, clock: Clock,
                  mono: Callable[[], float], reader: CandReader, machine: CandMachine, eye: OwnEye,
-                 own: OwnEpochs) -> None:
+                 own: OwnEpochs, opener: CandExec) -> None:
         self._engine: Final = engine
         self._kernel: Final = kernel
         self._session: Final = session
+        self._clock: Final = clock
         self._mono: Final = mono
         self._reader: Final = reader
         self._machine: Final = machine
         self._own: Final = own
+        self._opener: Final = opener
         self._order: Final = threading.RLock()
         self._turn: Final = CandTurn(engine, kernel, clock, mono, machine, self._core, eye, guest, own)
 
     # ── такт и оборот ────────────────────────────────────────────────────────
     def tick(self) -> None:
-        """Такт `reserve.quorum`: шаги машины и сверка без шага, затем шаги такта автомата. Сбой шага такта
+        """Такт `reserve.quorum`: шаги машины и сверка без шага, затем шаги такта автомата и запуск открытия по
+        точкам — за такт свой взгляд мог стать «не вижу», и своя точка вошла в счёт. Сбой шага такта и запуска
         остальных не отменяет; несостоявшееся событие машины уходит вызывающему после шагов такта."""
         with self._order:
             try:
@@ -74,6 +80,10 @@ class CandSide:
                         self._engine.send(KEY, Event(TQ, QuoTick(step)))
                     except Exception as e:           # noqa: BLE001 — сбой шага не отменяет остальных
                         log.warning("%s step=%s err=%s", LOG_STEP, step, type(e).__name__)
+                try:
+                    self._opener.launch(self._turn.sync())
+                except Exception as e:               # noqa: BLE001 — точки целы: запуск повторит следующий такт
+                    log.warning("%s step=%s err=%s", LOG_STEP, "launch", type(e).__name__)
                 self._turn.sync()
 
     def wait_s(self) -> float | None:
@@ -130,9 +140,23 @@ class CandSide:
             finally:
                 self._turn.sync()
 
+    def pause_word(self, word: QPause) -> bool:
+        """Её слово о плановой паузе — своему голосующему о её сервере: столько секунд её молчание отказом не
+        считается. Пары нет либо слово не о её линии — `False`. Голосующего нет — слово всё равно моё. Автомату
+        оно не идёт."""
+        with self._order:
+            side = self._side(self._core())
+            if side is None or word.l != side:
+                return False
+            # часы сторон могут расходиться: срок — по её `dur`, а по `until` своими часами — только без него
+            seconds = pause_seconds(int(word.dur), word.until, self._clock.now(), self._clock.parse)
+            self._own.pause(side, seconds)
+            return True
+
     # ── слова шлюзов её основы ───────────────────────────────────────────────
-    def guest_word(self, slot: int, word: QView | QTakeOk | QTakeNo) -> bool:
-        """Слово шлюза основы `slot` по гостевому каналу; не о её линии либо пары нет — `False`."""
+    def guest_word(self, slot: int, word: QView | QTakeOk | QTakeNo | QShare) -> bool:
+        """Слово шлюза основы `slot` по гостевому каналу; не о её линии либо пары нет — `False`. Точка не по форме
+        — тоже моя: дальше её нести некому."""
         with self._order:
             side = self._side(self._turn.sync())
             now = self._mono()
@@ -143,6 +167,12 @@ class CandSide:
                 return True
             if side is None or word.l != side:
                 return False
+            if isinstance(word, QShare):
+                # машине слово не идёт: её счёт точка не меняет — хватит сверки
+                self._opener.share(slot, word)
+                self._opener.launch(self._turn.sync())
+                self._turn.sync()
+                return True
             try:
                 node = gateway_node(side, slot)
             except ValueError:
@@ -161,9 +191,10 @@ class CandSide:
             return True
 
     def unpaired(self) -> None:
-        """Пара удалена: машины нет, слова шлюзов и отметки памяти забыты."""
+        """Пара удалена: машины нет, слова шлюзов, их точки и отметки памяти забыты."""
         self._machine.forget()
         self._turn.forget()
+        self._opener.forget()
 
     # ── внутреннее ───────────────────────────────────────────────────────────
     def _core(self) -> CandCore:
