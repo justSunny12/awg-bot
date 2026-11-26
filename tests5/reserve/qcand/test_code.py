@@ -221,7 +221,7 @@ def test_window_no_peer_admin_not_told(rig: Rig, facts: dict[str, Any]) -> None:
     ({"code_block": "not_ready"}, FEW, None),
     ({"code_block": "no_data"}, FEW, None),
     ({}, FEW, taken("confirm")),
-    ({}, FEW, CandData(peer=FORM, tie=CandTie(since=NOW, told=True))),
+    ({}, FEW, CandData(peer=FORM, tie=CandTie(since=NOW, told=True, over=NOW, y=0, v=3))),     # срок отбоя идёт
     ({}, FEW, CandData(peer=FORM, code=OPEN)),
 ])
 def test_window_not_opened(facts: dict[str, Any], tally: Tally, data: CandData | None) -> None:
@@ -312,7 +312,8 @@ def test_window_by_link_not_closed_by_votes() -> None:
     linked = row(CandData(peer=FORM, code=replace(OPEN, by="link")), "code")
     for tally in (SEEN, TALLY, FEW):
         assert which(linked, ct(None, tally=tally), snap()) == ""
-    assert which(row(CandData(peer=FORM, code=replace(OPEN, by="tie")), "code"), ct(None, tally=SEEN), snap()) == ""
+    # окно ничьей голоса не закрывают: его ведут правила ничьей (строки ниже окна по голосам)
+    assert which(row(CandData(peer=FORM, code=replace(OPEN, by="tie")), "code"), ct(None, tally=SEEN), snap()) == "T25w"
 
 
 def test_window_kept_while_nobody_sees(rig: Rig) -> None:
@@ -320,7 +321,7 @@ def test_window_kept_while_nobody_sees(rig: Rig) -> None:
     assert rig.tick(None, tally=FEW) == "" and rig.tick(None, tally=Tally((), (), NODES)) == ""
     assert rig.data().code == OPEN and shut(rig) == []
     told = CandData(peer=FORM, code=OPEN, tie=CandTie(since=NOW, told=True))
-    assert which(row(told, "code"), ct(None, tally=SEEN), snap()) == ""        # сказанную ничью ведут её правила
+    assert which(row(told, "code"), ct(None, tally=SEEN), snap()) == "T25g"    # сказанную ничью ведут её правила
 
 
 def test_manual_then_window_next_tick(rig: Rig) -> None:

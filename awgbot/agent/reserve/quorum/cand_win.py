@@ -43,6 +43,12 @@ def tie_told(d: CandData) -> bool:
     return d.tie is not None and d.tie.told
 
 
+def reach(x: CandFacts) -> bool:
+    """Администратору второго сервера можно сказать отдельно: он известен, открывал бота этого сервера, и это не тот
+    же человек, что ведёт оба сервера."""
+    return x.peer_admin and x.peer_admin_open and not (x.peer_admin and x.same_admin)
+
+
 def maj(t: CandTick, x: CandFacts) -> bool:
     """«Нет» набрало большинство — счётом, а не сроком; один голосующий большинства не даёт."""
     return x.v >= 2 and len(t.tally.no) >= threshold(x.v)
@@ -94,21 +100,21 @@ def opened(d: CandData, x: CandFacts, now: Moment, *, by: CodeBy, since: Moment,
     fields = need(x, since, n, v, off)
     tries = live(d.code.tries, now)
     same = x.peer_admin and x.same_admin
-    reach = x.peer_admin and x.peer_admin_open and not same
+    far = reach(x)
     both = m.emit(CODE_NEEDED, "at_reserve_same", **fields, peer_told=True)
     theirs = m.emit(CODE_NEEDED, "at_primary", **fields)
     if d.code.episode == since:
         # администратор второго сервера открыл бота уже после первого открытия — ему говорится сейчас
-        told = d.code.told or reach
+        told = d.code.told or far
         win = replace(d.code, open=True, by=by, told=told, closed=None, closed_at=None, tries=tries)
         if told and same:
             return win, (both,)
-        return win, ((theirs,) if told and reach else ())
-    win = CodeWin(open=True, since=since, episode=since, by=by, told=same or reach, tries=tries)
+        return win, ((theirs,) if told and far else ())
+    win = CodeWin(open=True, since=since, episode=since, by=by, told=same or far, tries=tries)
     if same:
         return win, (both,)
-    mine = m.emit(CODE_NEEDED, "at_reserve", **fields, peer_told=reach, same_admin=False)
-    return win, ((mine, theirs) if reach else (mine,))
+    mine = m.emit(CODE_NEEDED, "at_reserve", **fields, peer_told=far, same_admin=False)
+    return win, ((mine, theirs) if far else (mine,))
 
 
 def closed(d: CandData, x: CandFacts, now: Moment, why: CodeClosed, *,
@@ -121,4 +127,4 @@ def closed(d: CandData, x: CandFacts, now: Moment, why: CodeClosed, *,
 
 
 __all__ = ["CODE_BAD", "CODE_FAILED", "CODE_NEEDED", "CODE_SHUT", "ZONE_FREE", "can_open", "closed", "code_ok", "link_off",
-           "link_ok", "live", "maj", "need", "normal", "opened", "tie_told", "up_s", "want", "zone_free"]
+           "link_ok", "live", "maj", "need", "normal", "opened", "reach", "tie_told", "up_s", "want", "zone_free"]

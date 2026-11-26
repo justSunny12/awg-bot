@@ -20,10 +20,11 @@ from awgbot.agent.wire.quorum.words import QMemOk
 from tests5.reserve.qcand._make import FACTS, FORM, NODES, NOW, TALLY, TC, TQ, WP, Rig, at, make, row
 
 NEW = ("T01a", "Q01", "T06r", "T07m", "T12r", "G01", "G02", "I01", "I02f", "I02i", "T35", "T08r", "W22", "W12p", "T30",
-       "T31i", "P16", "P40")
+       "T31i", "P16", "P40", "T24a", "T25g", "T25w")
 CHG = ("T06", "T06t", "T12", "T04", "T16a", "T16b", "T16c", "T38b", "T38q", "T50", "T29", "T31", "T32", "T33s", "T33l",
-       "T33b", "T34", "P39")
-REFRESH = ["T02", "W35", "W35p", "T30", "T35", "T04", "T16a", "T16b", "T16c", "P16", "P17c", "P17", "P18", "T01a", "T09"]
+       "T33b", "T34", "P39", "T24", "T25", "T26", "T27")
+REFRESH = ["T02", "W35", "W35p", "T30", "T35", "T27", "T04", "T16a", "T16b", "T16c", "P16", "P17c", "P17", "P18", "T01a",
+           "T09"]
 LINK = ["T34", "T33s", "T33l", "T32", "T33b"]
 
 
@@ -51,7 +52,9 @@ def test_events_cover_table() -> None:
 
 def test_tick_order() -> None:
     assert ids(TC) == ["T12", "T08r", "T06", "T06r", "T08", "T07m", "T07", "T06t", "T12r", "T12o", "W22", "W12p",
-                       "T11", "W21", "W20"]
+                       "T11", "W21", "W20", "T24", "T24a", "T25g", "T25", "T25w", "T26"]
+    settle = ids(TC)[ids(TC).index("T12r"):]                        # строки сверки без шага — целиком и по порядку
+    assert settle == ["T12r", "T12o", "W22", "W12p", "T11", "W21", "W20", "T24", "T24a", "T25g", "T25", "T25w", "T26"]
 
 
 def test_refresh_order() -> None:

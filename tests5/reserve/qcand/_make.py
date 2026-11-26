@@ -34,6 +34,7 @@ from tests5.reserve.fsm._make import Data, initial      # его импорт р
 BLOCKED = "evt_reserveQuorum_take_blocked"
 NODES = ("a1", "a2")
 TALLY = Tally((), NODES, ())
+SPLIT = Tally(("a1",), ("a2",), ("b",))                 # счёт поровну: один видит, один нет
 FORM = MembersForm("a", 1, ("a", "b", "a1", "a2"))
 TC = "tick:quorum_candidate"
 TQ = "tick:quorum"
@@ -99,6 +100,16 @@ def ct(step: object = None, **kw: Any) -> Event:
     fields: dict[str, Any] = {"tally": TALLY, "no_since": NOW, "confirming": False, "decided": False, "tie": False}
     fields.update(kw)
     return Event(TC, CandTick(step=cast(Any, step), **fields))
+
+
+def tied(since: Moment | None = NOW, **kw: Any) -> Event:
+    """Сверка при сложенной ничьей: счёт поровну и момент, с которого она держится."""
+    return ct(None, **{"tally": SPLIT, "tie": True, "tie_since": since, **kw})
+
+
+def calm(**kw: Any) -> Event:
+    """Сверка без ничьей при том же счёте."""
+    return ct(None, **{"tally": SPLIT, **kw})
 
 
 def qt(step: str = "refresh") -> Event:
@@ -189,6 +200,14 @@ class Rig:
         fields.update(kw)
         return self.send(TC, CandTick(step=cast(Any, step), **fields))
 
+    def tied(self, since: Moment | None = NOW, **kw: Any) -> str:
+        """Сверка при сложенной ничьей: счёт поровну и момент, с которого она держится."""
+        return self.tick(None, **{"tally": SPLIT, "tie": True, "tie_since": since, **kw})
+
+    def calm(self, **kw: Any) -> str:
+        """Сверка без ничьей при том же счёте."""
+        return self.tick(None, **{"tally": SPLIT, **kw})
+
     def refresh(self) -> str:
         return self.send(TQ, QuoTick("refresh"))
 
@@ -269,5 +288,5 @@ def make(tmp_path: Path) -> Rig:
     return rig
 
 
-__all__ = ["BLOCKED", "FACTS", "FORM", "NODES", "NOW", "PQ", "Rig", "TALLY", "TC", "TQ", "WP", "asking", "at", "ct", "fire", "got",
-           "inn", "make", "qt", "row", "snap", "taken", "which"]
+__all__ = ["BLOCKED", "FACTS", "FORM", "NODES", "NOW", "PQ", "Rig", "SPLIT", "TALLY", "TC", "TQ", "WP", "asking", "at", "calm",
+           "ct", "fire", "got", "inn", "make", "qt", "row", "snap", "taken", "tied", "which"]

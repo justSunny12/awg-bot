@@ -3,10 +3,10 @@
 
 Чистые правила над строкой, событием и снимком перехода (`cand_moves.Snap`); итоги — `cand_moves.py` (состав её
 линии, отметка эпохи линии, пары нет), `cand_take.py` (решение «забираю» и его снятие), `cand_points.py` (точки ключа
-кворума и запуск открытия) и `cand_code.py` (окно аварийного кода). Строки — номера целевой таблицы; буква после
-номера — то же правило другим событием или его продолжение; `W…` и `P…` — строки целевой таблицы, чьё событие или
-место в порядке выбора здесь иные. Одно событие у нескольких строк — первая подходящая по порядку таблицы; исходное
-состояние у всех строк любое: состояние строки следует данным.
+кворума и запуск открытия), `cand_code.py` (окно аварийного кода) и `cand_tie.py` (ничья и тихое окно кода на её
+время). Строки — номера целевой таблицы; буква после номера — то же правило другим событием или его продолжение;
+`W…` и `P…` — строки целевой таблицы, чьё событие или место в порядке выбора здесь иные. Одно событие у нескольких
+строк — первая подходящая по порядку таблицы; исходное состояние у всех строк любое: состояние строки следует данным.
 
 Машина кандидата (`agent/quorum.Candidate`) живёт в памяти процесса и правилам недоступна: её шаги приходят телом
 `tick:quorum_candidate` (`CandTick`) по одному на событие, сверка без шага — раз в такт. Слова `qtake`, `qmem_ok`,
@@ -38,8 +38,11 @@
   шлёт, несостоявшийся — шлёт;
 - `Q01` — отметка эпохи её линии по слову её лидера.
 
-В эту таблицу не вошла ничья кандидата (шаг `Tie` машины — «не мой переход»; тихое окно ничьей и его закрытие):
-данные строки под неё в договоре есть, и правила окна сказанную ничью уже обходят.
+Ничья кандидата: шаг `Tie` машины — «не мой переход», сроки считают правила по фактам сверки (`CandTick.tie`,
+`tie_since`) — после правил решения и окна по голосам. `T24` — объявление и тихое окно кода; `T24a`, `T25g` — отметка
+срока отбоя (ничья вернулась — снята; ничьей нет — поставлена); `T25` — отбой «остались»; `T25w` — окно ничьей без
+ничьей; `T26` — счёт сказанной ничьей, последней строкой сверки; `T27` — отбой «переехали» сверкой такта
+`reserve.quorum`; `T28` целевой нет — не сказанная ничья в строке не лежит.
 """
 from __future__ import annotations
 
@@ -53,6 +56,7 @@ from awgbot.agent.reserve.quorum import cand_code as cd
 from awgbot.agent.reserve.quorum import cand_moves as m
 from awgbot.agent.reserve.quorum import cand_points as pt
 from awgbot.agent.reserve.quorum import cand_take as tk
+from awgbot.agent.reserve.quorum import cand_tie as ti
 from awgbot.agent.reserve.quorum.cand_model import CAND_STATES, CODE_TRIES, CandData, CandFacts, CandTableEvent
 
 KEY: Final = "quorum_cand"
@@ -93,6 +97,13 @@ TABLE: Final[Sequence[Transition[object]]] = (
     _t("T11", TC, tk.g_manual_over, tk.manual_over),
     _t("W21", TC, cd.g_votes_shut, cd.votes_shut),
     _t("W20", TC, cd.g_votes_open, cd.votes_open),
+    # ничья — той же сверкой после окна по голосам; счёт — последним: срок отбоя начинает сверка, увидевшая «ничьей нет»
+    _t("T24", TC, ti.g_tell, ti.tell, "chg"),
+    _t("T24a", TC, ti.g_back, ti.back, "new"),
+    _t("T25g", TC, ti.g_gone, ti.gone, "new"),
+    _t("T25", TC, ti.g_over, ti.over, "chg"),
+    _t("T25w", TC, ti.g_stale, ti.stale, "new"),
+    _t("T26", TC, ti.g_count, ti.counted, "chg"),
     # ответы шлюзов основы и лидера
     _t("G01", "gw:qtake_ok", tk.g_take_ok, tk.take_ok, "new"),
     _t("G02", "gw:qtake_no", tk.g_take_no, tk.take_no, "new"),
@@ -114,6 +125,7 @@ TABLE: Final[Sequence[Transition[object]]] = (
     _t("W35p", TQ, cd.g_pending_served, cd.pending_served),
     _t("T30", TQ, cd.g_not_started, cd.reopen, "new"),
     _t("T35", TQ, tk.g_hosted, tk.served, "new"),
+    _t("T27", TQ, ti.g_moved, ti.moved, "chg"),
     _t("T04", TQ, tk.g_no_machine, tk.drop, "chg"),
     _t("T16a", TQ, tk.g_agreed, tk.agreed, "chg"),
     _t("T16b", TQ, tk.g_agreed_over, tk.to_points, "chg"),
