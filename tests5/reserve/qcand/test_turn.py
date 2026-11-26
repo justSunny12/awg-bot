@@ -122,7 +122,7 @@ def test_confirm_blocked_drops_machine(tmp_path: Path) -> None:
     rig.blocks["dead"] = "busy"
     assert rig.run(T.hold_s + 5, until=lambda: any(_confirm(ev) for ev in rig.sent))
     assert rig.data().taking is None and rig.data().auto_block == "busy"
-    assert not rig.machine.confirming() and not rig.machine.decided()
+    assert not rig.machine.hold.confirming() and not rig.machine.hold.decided()
     assert not rig.gw("qtake") and not rig.has("raise") and not rig.has("disk")
 
 
@@ -132,7 +132,7 @@ def test_confirm_paused_drops_machine(tmp_path: Path) -> None:
     assert rig.run(T.hold_s + 5, until=lambda: "T08" in rig.rules())
     t = rig.data().taking
     assert t is not None and t.stage == "code" and t.paused
-    assert not rig.machine.confirming()
+    assert not rig.machine.hold.confirming()
     assert not rig.gw("qtake") and not rig.has("raise")
 
 
@@ -145,7 +145,7 @@ def test_take_step_reaches_table(tmp_path: Path) -> None:
     assert rig.rules()[-1] == "T06t"
     t = rig.data().taking
     assert t is not None and t.stage == "ask" and t.ok == ("a1",)
-    assert rig.machine.decided() and not rig.machine.confirming()
+    assert rig.machine.hold.decided() and not rig.machine.hold.confirming()
     assert rig.voter.epoch == 5 and not rig.has("rollback")
 
 
@@ -153,7 +153,7 @@ def test_rel_step_releases(tmp_path: Path) -> None:
     rig = make(tmp_path).decide()
     assert rig.run(T.confirm_s + 6, until=lambda: "T12" in rig.rules())
     d = rig.data()
-    assert d.taking is None and d.took is None and not rig.machine.confirming()
+    assert d.taking is None and d.took is None and not rig.machine.hold.confirming()
     assert rig.has("rollback") and rig.voter.epoch == 4
     assert not rig.gw("qrel")                                     # слово снятия — действием автомата
     rig.pump()
@@ -164,13 +164,13 @@ def test_tie_step_sends_nothing(tmp_path: Path) -> None:
     rig = make(tmp_path, data=CandData(peer=MembersForm("a", 1, ("a", "b", "a1"))), live=(1,))
     rig.voter.view = "see"
     seen: list[Any] = []
-    steps = rig.machine.steps
+    steps = rig.machine.hold.steps
 
     def spied(now: float) -> Any:
         got = steps(now)
         seen.extend(got)
         return got
-    rig.machine.steps = spied
+    rig.machine.hold.steps = spied
     assert rig.side.guest_word(1, qview("uns"))
     rig.run(T.tie_s + 5)
     assert any(isinstance(s, Tie) for s in seen)
@@ -203,7 +203,7 @@ def test_no_machine_no_candidate_event(tmp_path: Path) -> None:
     rig = make(tmp_path)
     rig.said(rig.quo(active=False))
     rig.side.tick()
-    assert not rig.machine.exists()
+    assert not rig.machine.hold.exists()
     assert [ev.kind for ev in rig.sent] == [TQ] * 2
 
 
@@ -212,11 +212,11 @@ def test_failed_event_syncs_machine(tmp_path: Path) -> None:
     rig.fail = _confirm
     with pytest.raises(RuntimeError):
         rig.run(T.hold_s + 5)
-    assert not rig.machine.confirming() and rig.data().taking is None
+    assert not rig.machine.hold.confirming() and rig.data().taking is None
     assert not rig.gw("qtake") and not rig.has("raise") and rig.voter.epoch == 4
     rig.fail = None
     assert rig.run(T.confirm_s, until=lambda: bool(rig.gw("qtake")))
-    assert rig.rules()[-1] == "T06" and rig.machine.confirming()
+    assert rig.rules()[-1] == "T06" and rig.machine.hold.confirming()
 
 
 def test_wait_s(tmp_path: Path) -> None:
@@ -227,7 +227,7 @@ def test_wait_s(tmp_path: Path) -> None:
     rig.said(rig.quo())
     rig.side.due()
     now = rig.clock.monotonic()
-    at = rig.machine.deadline(now)
+    at = rig.machine.hold.deadline(now)
     assert at is not None and at > now and rig.side.wait_s() == at - now
     rig.shift(60)
     assert rig.side.wait_s() == 0.0

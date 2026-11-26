@@ -387,7 +387,7 @@ def _assemble(rig: Rig) -> None:
     def side_of(cur: sqlite3.Cursor | None = None) -> Any:
         return rig.mine
 
-    rig.reader = QBackReader(engine, side_of, own=rig.voter.seen, mem=rig.machine)
+    rig.reader = QBackReader(engine, side_of, own=rig.voter.seen, mem=rig.machine.hold)
     spec = qback_table.spec(rig.reader, rig.clock.clock)
 
     def first() -> Row:

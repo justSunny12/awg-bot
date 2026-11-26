@@ -94,11 +94,11 @@ class QBackTurn:
         seen = self._own_seen(probe_iface(side, "r")) if side is not None else None
         view: View = seen.view if seen is not None else "new"
         machine = self._machine
-        asked = dict.fromkeys((*_slots(said, proposed), *machine.heard()))      # и слоты вне состава с помнимым словом
+        asked = dict.fromkeys((*_slots(said, proposed), *machine.hold.heard()))      # и слоты вне состава с помнимым словом
         live = frozenset(slot for slot in asked if self._gw.alive(slot))
         machine.sync(c, said, proposed, away, view, live, now)
         t = c.d.taking
-        machine.to_row(t.stage if t is not None else None, now)
+        machine.hold.to_row(t.stage if t is not None else None, now)
         self._c, self._said = c, said
         if side is not None:
             # исполняется: событие возврату ушло — закрывает решение только исход возврата
@@ -117,9 +117,9 @@ class QBackTurn:
         """Сверка; срок машины пришёл либо `settle` — её шаги по порядку; при `settle` затем сверка без шага."""
         self.sync()
         now = self._mono()
-        at = self._machine.deadline(now)
+        at = self._machine.hold.deadline(now)
         if settle or (at is not None and at <= now):
-            for step in self._machine.steps(now):
+            for step in self._machine.hold.steps(now):
                 if isinstance(step, Ask):
                     self._ask(step)
                 elif isinstance(step, Tie):
@@ -133,7 +133,7 @@ class QBackTurn:
     def wait_s(self) -> float | None:
         """Сколько до ближайшего срока машины; машины нет либо ждать нечего — `None`."""
         now = self._mono()
-        at = self._machine.deadline(now)
+        at = self._machine.hold.deadline(now)
         return None if at is None else max(0.0, at - now)
 
     def _step(self, step: Confirm | Take | Rel | None) -> None:

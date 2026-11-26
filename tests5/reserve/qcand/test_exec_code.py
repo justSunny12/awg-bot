@@ -85,14 +85,14 @@ def test_code_word_is_automaton_action(tmp_path: Path) -> None:
 def test_code_keeps_nodes_of_running_decision(tmp_path: Path) -> None:
     rig = windowed(tmp_path).decide()
     t = rig.data().taking
-    assert t is not None and t.stage == "confirm" and rig.machine.confirming(), rig.rules()
+    assert t is not None and t.stage == "confirm" and rig.machine.hold.confirming(), rig.rules()
     assert rig.data().code.open, rig.rules()
     assert typed(rig) == "T29"
     drain(rig)
     assert says(rig) == [(1, word(t.e)), (2, word(t.e))]
     rig.side.due()
     now = rig.data().taking
-    assert now is not None and now.stage == "code" and not rig.machine.confirming()
+    assert now is not None and now.stage == "code" and not rig.machine.hold.confirming()
 
 
 def test_code_takes_live_gateways_when_no_decision(tmp_path: Path) -> None:

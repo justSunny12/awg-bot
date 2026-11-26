@@ -84,7 +84,7 @@ def test_reply_without_a_pair_is_not_mine(tmp_path: Path) -> None:
     rig = make(tmp_path)
     rig.mine = None
     assert rig.side.gw_word(1, QTakeOk("a", 4, 1)) is False
-    assert rig.side.gw_word(1, qview("uns")) is False and rig.machine.heard() == ()
+    assert rig.side.gw_word(1, qview("uns")) is False and rig.machine.hold.heard() == ()
 
 
 # ── взгляды шлюзов ───────────────────────────────────────────────────────────
@@ -94,8 +94,8 @@ def test_view_words(tmp_path: Path) -> None:
     rig.away = False
     assert rig.side.gw_word(1, qview("uns", t="h")) is False
     assert rig.side.gw_word(1, qview("uns", l="b")) is False
-    assert rig.machine.heard() == () and not rig.machine.exists()
-    assert rig.side.gw_word(1, qview("uns")) is True and rig.machine.heard() == (1,)
+    assert rig.machine.hold.heard() == () and not rig.machine.hold.exists()
+    assert rig.side.gw_word(1, qview("uns")) is True and rig.machine.hold.heard() == (1,)
     assert rig.gw("qask") == []                           # машины нет — опрашивать некому
     rig.away = True
     rig.voter.view = "see"
@@ -109,13 +109,13 @@ def test_word_of_a_gateway_outside_the_members_lives_till_it_enters(tmp_path: Pa
     rig.voter.view = "see"
     assert rig.side.gw_word(3, qview("uns")) is True
     rig.run(3, says={1: "see", 2: "see"})
-    assert 3 in rig.machine.heard() and rig.gw("qask") == []
+    assert 3 in rig.machine.hold.heard() and rig.gw("qask") == []
     rig.said = rig.quo(members=WIDE)
     rig.side.due()
     assert [s for s, _ in rig.gw("qask")] == [1, 2, 3]    # помнимое «не вижу» вошедшего узла открыло эпизод
     rig.live.discard(3)
     rig.side.due()
-    assert 3 not in rig.machine.heard()                   # канал закрылся — слово забыто
+    assert 3 not in rig.machine.hold.heard()                   # канал закрылся — слово забыто
 
 
 def test_view_without_a_round_asks_at_once(tmp_path: Path) -> None:
@@ -142,7 +142,7 @@ def test_routes_pass_the_clone_view_after_the_leader(tmp_path: Path, caplog: pyt
     qback_routes(routes, rig.side)
     assert routes.gw(1, qview("uns")) is True and routes.gw(2, qview("see", t="h")) is True
     assert routes.gw(1, QTakeOk("a", 4, 7)) is True and routes.gw(1, QTakeNo("a", 4, 7, "seen")) is True
-    assert len(stored) == 2 and rig.machine.heard() == (1,) and rig.rules() == ["G01", "G02"]
+    assert len(stored) == 2 and rig.machine.hold.heard() == (1,) and rig.rules() == ["G01", "G02"]
     assert "gwword_unrouted" not in codes(caplog)
     assert routes.gw(1, QTakeOk("b", 4, 7)) is False and codes(caplog).count("gwword_unrouted") == 1
 
@@ -178,7 +178,7 @@ def test_holder_reads_are_free_inside_the_seams(tmp_path: Path, seam: str) -> No
         got: list[Any] = []
 
         def other() -> None:
-            got.append((rig.machine.exists(), rig.side.seen(), rig.machine.heard()))
+            got.append((rig.machine.hold.exists(), rig.side.seen(), rig.machine.hold.heard()))
         th = threading.Thread(target=other, daemon=True)
         th.start()
         th.join(2)

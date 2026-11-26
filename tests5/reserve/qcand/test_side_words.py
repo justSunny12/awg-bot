@@ -30,7 +30,7 @@ def test_qmem_answered_after_disk(tmp_path: Path) -> None:
     disk, said = rig.at("disk"), rig.at("pair")
     held = rig.log[disk][2]
     assert disk < said and FORM in (held.peer, held.peer_next)
-    assert rig.machine.exists()                                   # состав дошёл до машины тем же входом
+    assert rig.machine.hold.exists()                                   # состав дошёл до машины тем же входом
 
 
 def test_qmem_repeat_answered_again(tmp_path: Path) -> None:
@@ -142,7 +142,7 @@ def test_take_ok_reaches_table_and_machine(tmp_path: Path) -> None:
     assert rig.rules()[-2:] == ["G01", "T06t"]
     t = rig.data().taking
     assert t is not None and t.ok == ("a1",) and t.stage == "ask"
-    assert rig.machine.decided()
+    assert rig.machine.hold.decided()
 
 
 def test_take_no_of_unconfirmed_node_reaches_machine(tmp_path: Path) -> None:
@@ -153,13 +153,13 @@ def test_take_no_of_unconfirmed_node_reaches_machine(tmp_path: Path) -> None:
         assert rig.side.guest_word(slot, QTakeNo(l="a", e=t.e, n=t.n, why="seen"))
     # строка отказов не подтверждавших не видела, а машина сняла решение раньше срока подтверждения
     assert "T12" in rig.rules() or rig.run(T.confirm_s - 4, until=lambda: "T12" in rig.rules())
-    assert "G02" not in rig.rules() and rig.data().taking is None and not rig.machine.confirming()
+    assert "G02" not in rig.rules() and rig.data().taking is None and not rig.machine.hold.confirming()
 
 
 def test_take_reply_of_other_epoch_not_given_to_machine(tmp_path: Path) -> None:
     rig = make(tmp_path)
     calls: list[tuple[Any, ...]] = []
-    take_ok, take_no = rig.machine.take_ok, rig.machine.take_no
+    take_ok, take_no = rig.machine.hold.take_ok, rig.machine.hold.take_no
 
     def ok(*a: Any) -> None:
         calls.append(("ok", *a[:2]))
@@ -168,7 +168,7 @@ def test_take_reply_of_other_epoch_not_given_to_machine(tmp_path: Path) -> None:
     def no(*a: Any) -> None:
         calls.append(("no", *a[:3]))
         take_no(*a)
-    rig.machine.take_ok, rig.machine.take_no = ok, no
+    rig.machine.hold.take_ok, rig.machine.hold.take_no = ok, no
     assert rig.side.guest_word(1, QTakeOk(l="a", e=4, n=1))       # решения в строке нет
     assert calls == []
     rig.decide()
@@ -196,10 +196,10 @@ def test_word_without_channel_does_not_lock_queue(tmp_path: Path) -> None:
 
 def test_unpaired_forgets(tmp_path: Path) -> None:
     rig = make(tmp_path).decide()
-    assert rig.voter.epoch == 5 and rig.machine.exists()
+    assert rig.voter.epoch == 5 and rig.machine.hold.exists()
     rig.side.unpaired()
-    assert not rig.machine.exists() and not rig.machine.gw_sees() and rig.machine.gw_live() == ()
-    assert not rig.machine.word(1, qview("see"), rig.clock.monotonic())
+    assert not rig.machine.hold.exists() and not rig.machine.hold.gw_sees() and rig.machine.hold.gw_live() == ()
+    assert not rig.machine.hold.word(1, qview("see"), rig.clock.monotonic())
     assert rig.side.wait_s() is None
     # отметка «поднимал» снята вместе с парой: строка очищена — отката своим входом нет
     assert rig.send("unpair") == "T50"

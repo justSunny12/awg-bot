@@ -89,7 +89,7 @@ def test_tick_in_confirm_keeps_the_decision_while_the_machine_confirms(tmp_path:
     """Строка B12r не срабатывает, пока машина ведёт подтверждение: такт `reserve.quorum` в стадии `confirm` не
     снимает решение и не шлёт `qrel` шлюзам, которым только что ушло «забираю»."""
     rig = make(tmp_path).decide()
-    assert rig.machine.confirming()
+    assert rig.machine.hold.confirming()
     rig.side.tick()
     rig.pump()
     assert "B12r" not in rig.rules(), rig.rules()

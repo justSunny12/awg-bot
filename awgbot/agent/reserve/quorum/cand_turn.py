@@ -102,11 +102,11 @@ class CandTurn:
         side = c.side if c.paired else None
         look = self._eye.look(side, hosting=c.inn.state not in ZONE_FREE, up_s=c.own.up_s)
         machine = self._machine
-        asked = dict.fromkeys((*_slots(c.d), *machine.heard()))      # и слоты вне состава, чьё слово помнится
+        asked = dict.fromkeys((*_slots(c.d), *machine.hold.heard()))      # и слоты вне состава, чьё слово помнится
         live = frozenset(slot for slot in asked if self._guest.alive(slot))
         machine.sync(c, look.view, live, now)
         t = c.d.taking
-        machine.to_row(t.stage if t is not None else None, now)
+        machine.hold.to_row(t.stage if t is not None else None, now)
         self._c = c
         if side is None:
             self._hosted = None
@@ -152,9 +152,9 @@ class CandTurn:
         """Сверка; срок машины пришёл либо `settle` — её шаги по порядку; при `settle` затем сверка без шага."""
         self.sync()
         now = self._mono()
-        at = self._machine.deadline(now)
+        at = self._machine.hold.deadline(now)
         if settle or (at is not None and at <= now):
-            for step in self._machine.steps(now):
+            for step in self._machine.hold.steps(now):
                 if isinstance(step, Ask):
                     self._ask(step)
                 elif not isinstance(step, Tie):          # сроки ничьей считают правила по фактам сверки
@@ -165,7 +165,7 @@ class CandTurn:
     def wait_s(self) -> float | None:
         """Сколько до ближайшего срока машины; машины нет либо ждать нечего — `None`."""
         now = self._mono()
-        at = self._machine.deadline(now)
+        at = self._machine.hold.deadline(now)
         return None if at is None else max(0.0, at - now)
 
     def _step(self, step: Confirm | Take | Rel | None) -> None:

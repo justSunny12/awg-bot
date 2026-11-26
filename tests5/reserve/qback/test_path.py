@@ -155,7 +155,7 @@ def test_single_voter_counts_but_never_decides(tmp_path: Path) -> None:
     """Шлюзов в составе нет — счёт есть, шага подтверждения нет."""
     rig = make(tmp_path, live=(), members=("a", "b"))
     rig.run(T.hold_s + 20)
-    assert rig.machine.exists() and rig.side.seen() == Seen(y=0, v=1)
+    assert rig.machine.hold.exists() and rig.side.seen() == Seen(y=0, v=1)
     assert rig.steps(Confirm) == [] and rig.rules() == [] and rig.gw("qask") == []
     rig.voter.view = "see"
     rig.side.due()

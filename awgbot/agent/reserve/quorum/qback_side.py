@@ -82,7 +82,7 @@ class QBackSide:
             side = c.side if c.paired else None
             now = self._mono()
             if isinstance(word, QView):
-                if not self._machine.word(slot, word, now):
+                if not self._machine.hold.word(slot, word, now):
                     return False
                 self._turn.turn()                    # слово без номера круга — повод опросить сразу
                 return True
@@ -101,9 +101,9 @@ class QBackSide:
             if t is not None and t.e == word.e:
                 # номер круга сверяет машина; отказ не подтверждавшего узла строку не трогает, а машине нужен
                 if refusal is None:
-                    self._machine.take_ok(node, word.n, now)
+                    self._machine.hold.take_ok(node, word.n, now)
                 else:
-                    self._machine.take_no(node, word.n, refusal.why, now)
+                    self._machine.hold.take_no(node, word.n, refusal.why, now)
             self._turn.turn()
             return True
 
@@ -114,7 +114,7 @@ class QBackSide:
 
     def unpaired(self) -> None:
         """Пара удалена: машины нет, слова шлюзов и отметки памяти забыты."""
-        self._machine.forget()
+        self._machine.hold.forget()
         self._turn.forget()
 
     # ── внутреннее ───────────────────────────────────────────────────────────

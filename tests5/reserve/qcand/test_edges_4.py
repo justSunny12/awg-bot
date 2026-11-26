@@ -46,17 +46,17 @@ def _step(ev: Event, kind: type) -> bool:
 def test_word_refused_without_pair_whatever_the_side(spy: Made) -> None:
     m = CandMachine(mid)
     m.sync(core(paired=False), cast(Any, "uns"), BOTH, 0.0)
-    assert not m.word(1, view("uns"), 0.0)
+    assert not m.hold.word(1, view("uns"), 0.0)
     m.sync(core(), cast(Any, "see"), BOTH, 1.0)
-    assert spy.of("view_in") == [] and not m.gw_sees()            # слово не запомнено
+    assert spy.of("view_in") == [] and not m.hold.gw_sees()            # слово не запомнено
 
 
 def test_word_heard_outside_ensembles_replayed_on_return_without_round(spy: Made) -> None:
     m = CandMachine(mid)
     m.sync(core(WIDE), cast(Any, "see"), ALL, 0.0)
-    assert m.word(3, view("see"), 0.0)                            # узел в ансамблях: канал у машины открыт
+    assert m.hold.word(3, view("see"), 0.0)                            # узел в ансамблях: канал у машины открыт
     m.sync(core(CandData(peer=FORM)), cast(Any, "see"), ALL, 1.0)
-    assert m.word(3, view("uns", n=7), 2.0)                       # вне ансамблей машина его не слушает
+    assert m.hold.word(3, view("uns", n=7), 2.0)                       # вне ансамблей машина его не слушает
     spy.calls.clear()
     m.sync(core(WIDE), cast(Any, "see"), ALL, 3.0)
     again = [(a, kw) for name, a, kw in spy.calls if name == "view_in"]
@@ -79,7 +79,7 @@ def test_new_machine_opens_channels_again(spy: Made) -> None:
 def test_word_of_just_opened_channel_is_fed_once(spy: Made) -> None:
     m = CandMachine(mid)
     m.sync(core(), cast(Any, "see"), frozenset({2}), 0.0)
-    assert m.word(1, view("uns"), 1.0)                            # слово пришло раньше сверки, увидевшей канал
+    assert m.hold.word(1, view("uns"), 1.0)                            # слово пришло раньше сверки, увидевшей канал
     assert len(spy.of("view_in")) == 1
     m.sync(core(), cast(Any, "see"), BOTH, 2.0)
     assert len(spy.of("view_in")) == 1                            # второй раз — был бы лишний круг опроса
@@ -88,12 +88,12 @@ def test_word_of_just_opened_channel_is_fed_once(spy: Made) -> None:
 def test_forget_drops_words_too(spy: Made) -> None:
     m = CandMachine(mid)
     m.sync(core(), cast(Any, "see"), BOTH, 0.0)
-    assert m.word(1, view("see"), 0.0) and m.gw_sees() and m.heard() == (1,)
-    m.forget()
-    assert m.heard() == ()
+    assert m.hold.word(1, view("see"), 0.0) and m.hold.gw_sees() and m.hold.heard() == (1,)
+    m.hold.forget()
+    assert m.hold.heard() == ()
     spy.calls.clear()
     m.sync(core(), cast(Any, "see"), BOTH, 1.0)
-    assert spy.of("view_in") == [] and not m.gw_sees()
+    assert spy.of("view_in") == [] and not m.hold.gw_sees()
 
 
 # ── оборот ───────────────────────────────────────────────────────────────────
@@ -200,17 +200,17 @@ def test_tick_step_failure_is_logged_and_tick_goes_on(tmp_path: Path, caplog: py
         rig.side.tick()
     codes = [r.args[0] for r in caplog.records if isinstance(r.args, tuple) and r.args]
     assert codes.count(LOG_STEP) == 2                             # оба шага такта: сбой одного второй не отменяет
-    assert rig.machine.exists()
+    assert rig.machine.hold.exists()
 
 
 def test_tick_gives_promoted_members_to_machine_at_once(tmp_path: Path) -> None:
     rig = make(tmp_path, data=WIDE, live=(1, 2, 3))
     rig.side.due()
-    assert rig.machine.gw_live() == ("a1", "a2")
+    assert rig.machine.hold.gw_live() == ("a1", "a2")
     rig.said(rig.quo(g=2, members=NEXT.members))                  # её слово назвало предложенное поколение
     rig.side.tick()
     assert rig.data().peer == NEXT and rig.data().peer_next is None
-    assert rig.machine.gw_live() == ("a1", "a2", "a3")
+    assert rig.machine.hold.gw_live() == ("a1", "a2", "a3")
 
 
 def test_proposed_generation_answered(tmp_path: Path) -> None:

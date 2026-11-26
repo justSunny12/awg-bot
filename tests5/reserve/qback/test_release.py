@@ -66,7 +66,7 @@ def test_back_did_not_take_the_event(tmp_path: Path) -> None:
     tried = len(rig.steps(Confirm))
     rig.run(QBACK_RETRY_S - 5)
     assert rig.rules().count("B06") == 1 and len(rig.steps(Confirm)) > tried     # шаг строки не находит
-    assert not rig.machine.confirming()                   # машина сброшена сверкой
+    assert not rig.machine.hold.confirming()                   # машина сброшена сверкой
     assert rig.run(15, until=lambda: rig.rules().count("B06") == 2)
 
 
@@ -121,7 +121,7 @@ def test_button_return_in_the_middle_of_confirm(tmp_path: Path) -> None:
     rig.home()
     rig.side.tick()
     assert rig.rules()[-1] == "B02"
-    assert rig.data() == QBackData() and not rig.machine.exists()
+    assert rig.data() == QBackData() and not rig.machine.hold.exists()
     rig.pump()
     assert rig.gw("qrel") == [(1, REL), (2, REL)]
     assert rig.has("rollback") and rig.voter.epoch == 4
@@ -140,7 +140,7 @@ def test_quorum_switched_off_in_confirm(tmp_path: Path) -> None:
 def test_unpair_with_obligations(tmp_path: Path) -> None:
     """Строка B50; `unpaired()` — память стороны пуста."""
     rig = make(tmp_path).decide()
-    assert rig.machine.heard() == (1, 2)
+    assert rig.machine.hold.heard() == (1, 2)
     assert rig.send("unpair") == "B50"
     assert rig.data() == QBackData()
     rig.pump()
@@ -148,7 +148,7 @@ def test_unpair_with_obligations(tmp_path: Path) -> None:
     rig.mine = None
     mark = len(rig.log)
     rig.side.unpaired()
-    assert not rig.machine.exists() and rig.machine.heard() == () and rig.side.seen() is None
+    assert not rig.machine.hold.exists() and rig.machine.hold.heard() == () and rig.side.seen() is None
     assert rig.side.wait_s() is None
     rig.side.tick()
     rig.mine = "a"                                        # пара заведена заново: прежняя отметка «поднимал» забыта
@@ -163,7 +163,7 @@ def test_tick_goes_on_after_a_failed_refresh(tmp_path: Path, caplog: pytest.LogC
     rig.out = "home"
     rig.fail = lambda ev: ev.kind == TQ
     rig.side.tick()
-    assert codes(caplog).count(LOG_STEP) == 1 and rig.rules() == [] and rig.machine.exists()
+    assert codes(caplog).count(LOG_STEP) == 1 and rig.rules() == [] and rig.machine.hold.exists()
     rig.fail = None
     rig.side.tick()
     assert rig.rules() == ["B02"] and codes(caplog).count(LOG_STEP) == 1
@@ -181,7 +181,7 @@ def test_failed_machine_event_goes_to_the_caller_after_the_refresh(tmp_path: Pat
     rig.fail = lambda ev: ev.kind == TB and isinstance(getattr(ev.body, "step", None), Confirm)
     with pytest.raises(RuntimeError):
         rig.run(T.hold_s + 5, says={3: "see"})
-    assert rig.data().taking is None and not rig.machine.confirming()    # сверка привела машину к строке
+    assert rig.data().taking is None and not rig.machine.hold.confirming()    # сверка привела машину к строке
     assert rig.gw("qtake") == [] and not rig.has("raise")
 
 

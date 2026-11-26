@@ -372,7 +372,7 @@ def _assemble(rig: Rig) -> None:
         return rule
     keys = _Keys(rig)
     rig.reader = CandReader(engine, rig.session, rig.store, rig.take, rig.conf, name=lambda: "Alpha", eye=rig.eye,
-                            mem=rig.machine, pkeys=keys, pkg=lambda: rig.pkg, admin_open=lambda: False)
+                            mem=rig.machine.hold, pkeys=keys, pkg=lambda: rig.pkg, admin_open=lambda: False)
     spec = cand_table.spec(rig.reader, rig.clock.clock)
 
     def first() -> Row:

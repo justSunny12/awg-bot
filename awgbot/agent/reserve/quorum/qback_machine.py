@@ -1,12 +1,13 @@
-"""qback_machine.py — держатель машины кандидата своей линии в отъезде (`agent/quorum.Candidate`): нужна ли машина и
-её ансамбли, тело `tick:quorum_back`, счёт для экрана. Создание и снятие, свой взгляд на клон, слова и каналы своих
-шлюзов, входы и чтения машины — общий держатель (`cand_hold`). Исполняет шов `qback_needs.QBackMem`.
+"""qback_machine.py — машина кандидата своей линии в отъезде (`agent/quorum.Candidate`): нужна ли машина и её
+ансамбли, тело `tick:quorum_back`, счёт для экрана. Создание и снятие, свой взгляд на клон, слова и каналы своих
+шлюзов, входы и чтения машины — общий держатель (`cand_hold`) в поле `hold`; он и исполняет шов
+`qback_needs.QBackMem`.
 
 Машина нужна, пока мои пользователи у второго сервера и кворум своей линии включён: лидер линии тогда — мой гостевой
 экземпляр у второго сервера, а счёт идёт по тому составу, который этот сервер назвал в своём `st` (и по предложенному,
 пока он новее), — по нему же считает клон. Иначе машины нет, и счёта нет; слова шлюзов помнятся и без неё.
 
-Замок — листовой замок общего держателя: чтения шва зовут из транзакции перехода.
+Своего замка нет — только листовой замок общего держателя: чтения шва зовут из транзакции перехода.
 """
 from __future__ import annotations
 
@@ -49,32 +50,30 @@ def need(c: QBackCore, said: StQuo | None, proposed: MembersForm | None, away: b
     return Need(side=side, me=server_node(side), timing=Timing.of(said.tm, said.port), ens=ens)
 
 
-class QBackMachine(CandHold):
+class QBackMachine:
     def __init__(self, spread: quorum_api.Spread) -> None:
-        super().__init__(spread, "r", LOG_MADE, LOG_GONE)
+        self.hold: Final = CandHold(spread, "r", LOG_MADE, LOG_GONE)
 
     def sync(self, c: QBackCore, said: StQuo | None, proposed: MembersForm | None, away: bool, own: View,
              live: frozenset[int], now: float) -> None:
         """Машина — по снимку и своему слову о линии: нужна ли, ансамбли, каналы своих шлюзов (`live` — слоты с
         живым каналом конфигурации), свой взгляд на клон."""
-        self.apply(c.side if c.paired else None, need(c, said, proposed, away), own, live, now)
+        self.hold.apply(c.side if c.paired else None, need(c, said, proposed, away), own, live, now)
 
     def body(self, step: Rel | Confirm | Take | None, now: float,
              wall: Callable[[float], Moment]) -> QBackTick | None:
         """Тело `tick:quorum_back` после шага; машины нет — `None`. Моменты машины (монотонные часы) в часы стены
         переводит `wall`."""
-        with self._lock:
-            cd = self._cd
-            if cd is None:
-                return None
-            tally = cd.tally(now)
-            no = cd.no_since(now)
-            return QBackTick(step=step, tally=tally, no_since=wall(no) if no is not None else None,
-                             confirming=cd.confirming(), decided=cd.decided())
+        snap = self.hold.snap(now)
+        if snap is None:
+            return None
+        no = snap.no_since
+        return QBackTick(step=step, tally=snap.tally, no_since=wall(no) if no is not None else None,
+                         confirming=snap.confirming, decided=snap.decided)
 
     def seen(self, now: float) -> Seen | None:
         """Сколько голосующих видят клон и из скольких; машины нет — `None`."""
-        tally = self.tally(now)
+        tally = self.hold.tally(now)
         if tally is None:
             return None
         return Seen(y=len(tally.yes), v=len(tally.yes) + len(tally.no) + len(tally.silent))

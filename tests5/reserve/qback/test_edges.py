@@ -32,7 +32,7 @@ def test_lost_take_event_does_not_hang_the_decision(tmp_path: Path) -> None:
         rig.side.gw_word(2, QTakeOk("a", 4, rig.gw("qtake")[0][1].n))
     t = rig.data().taking
     assert t is not None and t.stage == "confirm" and rig.backs == []
-    assert not rig.machine.decided() and not rig.machine.confirming()
+    assert not rig.machine.hold.decided() and not rig.machine.hold.confirming()
     rig.back_fail = False
     sent = len(rig.gw("qtake"))
     assert rig.run(T.confirm_s, says=SEES, until=lambda: len(rig.gw("qtake")) > sent)
@@ -92,7 +92,7 @@ def test_machine_confirm_while_the_return_runs_says_nothing(tmp_path: Path) -> N
     mark, was = len(rig.log), len(rig.steps(Confirm))
     assert rig.run(T.hold_s + 10, until=lambda: len(rig.steps(Confirm)) > was)
     t = rig.data().taking
-    assert t is not None and t.stage == "opened" and not rig.machine.confirming()
+    assert t is not None and t.stage == "opened" and not rig.machine.hold.confirming()
     assert rig.gw("qtake", mark) == [] and not rig.has("disk", since=mark)
 
 
@@ -125,7 +125,7 @@ def test_no_voter_is_not_a_no(tmp_path: Path) -> None:
     rig = make(tmp_path)
     rig.voter.there = False
     rig.run(T.hold_s + 5)
-    tally = rig.machine.tally(rig.clock.monotonic())
+    tally = rig.machine.hold.tally(rig.clock.monotonic())
     assert tally is not None and "a" not in tally.no and set(tally.no) == {"a1", "a2"}
 
 

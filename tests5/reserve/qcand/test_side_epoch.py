@@ -93,9 +93,9 @@ def test_rollback_when_decision_gone(tmp_path: Path, case: str, back: bool) -> N
     elif case == "in_failed":
         rig = _asked(tmp_path)
         assert rig.send("in:failed", InFailed(why="step_timeout")) == "I02f"
-        assert not rig.has("rollback") and rig.machine.decided()  # событие соседа — мимо стороны
+        assert not rig.has("rollback") and rig.machine.hold.decided()  # событие соседа — мимо стороны
         rig.side.due()
-        assert not rig.machine.decided() and not rig.machine.confirming()
+        assert not rig.machine.hold.decided() and not rig.machine.hold.confirming()
     else:
         rig = make(tmp_path).decide()
         rig.voter.view = "see"
@@ -161,14 +161,14 @@ def test_timing_line_once_per_value(tmp_path: Path, caplog: pytest.LogCaptureFix
     rig.said(rig.quo(tm=one))
     rig.side.due()
     rig.side.tick()
-    assert len(lines()) == 1 and lines()[0].levelno == logging.WARNING and not rig.machine.exists()
+    assert len(lines()) == 1 and lines()[0].levelno == logging.WARNING and not rig.machine.hold.exists()
     rig.said(rig.quo(tm=two))
     rig.side.due()
     rig.side.due()
     assert len(lines()) == 2
     rig.said(rig.quo())                                           # сошлись: память о сказанном снята
     rig.side.due()
-    assert len(lines()) == 2 and rig.machine.exists()
+    assert len(lines()) == 2 and rig.machine.hold.exists()
     rig.said(rig.quo(tm=two))
     rig.side.due()
     assert len(lines()) == 3
@@ -195,7 +195,8 @@ def test_locks(tmp_path: Path) -> None:
 
     def reads() -> None:
         machine, now = rig.machine, rig.clock.monotonic()
-        got.append((machine.exists(), machine.gw_sees(), machine.gw_live(), machine.hold_mark(now)))
+        hold = machine.hold
+        got.append((hold.exists(), hold.gw_sees(), hold.gw_live(), hold.hold_mark(now)))
         got.append(rig.side.wait_s())
         rig.side.unpaired()
         got.append("unpaired")

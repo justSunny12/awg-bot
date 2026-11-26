@@ -1,7 +1,11 @@
 """cand_hold.py — общий держатель машины кандидата (`agent/quorum.Candidate`) в памяти процесса, без знания линии:
 создание и снятие по готовому «что нужно» (`Need`), свой взгляд, слова и каналы шлюзов, входы и чтения машины. На нём
-строятся держатель кандидата линии второй стороны (`cand_machine`) и держатель кандидата своей линии в отъезде
-(`qback_machine`): у каждого своё «нужна ли машина» и своё тело такта.
+строятся машина кандидата линии второй стороны (`cand_machine`) и машина кандидата своей линии в отъезде
+(`qback_machine`) — его держат полем: у каждой своё «нужна ли машина» и своё тело такта.
+
+Тело такта собирается по снимку (`snap`): все чтения машины — под одним взятием замка, разбор снимка — уже вне его.
+Отметка удержания и чтения о шлюзах (`hold_mark`, `gw_sees`, `gw_live`) — тоже здесь: им нужны слова и каналы, а
+они живут только у держателя.
 
 Машина пересоздаётся только при смене линии либо цифр: смена ансамблей, своего взгляда и каналов идёт входами той же
 машины — иначе запрет подтверждения от создания задерживал бы каждое решение.
@@ -27,13 +31,14 @@ from awgbot.agent.quorum import api as quorum_api
 from awgbot.agent.quorum.model import CandidateStep, Ensemble, Tally, Timing
 from awgbot.agent.reserve.quorum.cand_take import slot_of
 from awgbot.agent.wire.quorum.nodes import Node, Side, gateway_node
-from awgbot.agent.wire.quorum.probe import View
+from awgbot.agent.wire.quorum.probe import ProbeInfo, View
 from awgbot.agent.wire.quorum.words import QView, TakeWhy, Target
 from awgbot.proto.types import Moment
 
 log = logging.getLogger("awgbot.agent.reserve")
 
 Pair = tuple[Ensemble, Ensemble | None]          # действующий ансамбль и предложенный, пока он не вступил в силу
+SEEN: Final[tuple[View, ...]] = ("see", "held")
 
 
 @dataclass(frozen=True)
@@ -43,6 +48,19 @@ class Need:
     me: Node
     timing: Timing
     ens: Pair
+
+
+@dataclass(frozen=True)
+class HoldSnap:
+    """Чтения машины одним взятием замка — телу такта. Моменты — монотонные, как отдаёт машина: в часы стены их
+    переводит вызывающий."""
+    tally: Tally
+    no_since: float | None
+    tie_since: float | None
+    confirming: bool
+    decided: bool
+    tie: bool
+    infos: dict[Node, ProbeInfo]
 
 
 def gateways(ens: Pair | None) -> tuple[Node, ...]:
@@ -221,5 +239,40 @@ class CandHold:
         with self._lock:
             return self._cd.tally(now) if self._cd is not None else None
 
+    def snap(self, now: float) -> HoldSnap | None:
+        """Снимок машины телу такта; машины нет — `None`. Порознь взятые чтения могли бы попасть по разные стороны
+        входа голосующего — тело собралось бы из двух состояний машины."""
+        with self._lock:
+            cd = self._cd
+            if cd is None:
+                return None
+            tally = cd.tally(now)
+            no, tie = cd.no_since(now), cd.tie_since(now)
+            # справки — копией: снимок разбирают вне замка, а машина пополняет их входами
+            infos = dict(cd.infos())
+            return HoldSnap(tally=tally, no_since=no, tie_since=tie, confirming=cd.confirming(),
+                            decided=cd.decided(), tie=cd.is_tie(now), infos=infos)
 
-__all__ = ["CandHold", "Need", "Pair", "gateways", "wall_of"]
+    def hold_mark(self, now: float) -> bool:
+        """Ставить ли отметку удержания в пробу своего голосующего; истина — отметка считается отправленной."""
+        with self._lock:
+            cd = self._cd
+            if cd is None or not cd.holding(now):
+                return False
+            cd.held_sent(now)
+            return True
+
+    def gw_sees(self) -> bool:
+        with self._lock:
+            if self._cd is None:
+                return False
+            return any(slot in self._live and v.w in SEEN for slot, v in self._words.items())
+
+    def gw_live(self) -> tuple[Node, ...]:
+        with self._lock:
+            if self._cd is None or self._ens is None:
+                return ()
+            return tuple(n for n in self._ens[0].voters if slot_of(n) and slot_of(n) in self._live)
+
+
+__all__ = ["CandHold", "HoldSnap", "Need", "Pair", "SEEN", "gateways", "wall_of"]

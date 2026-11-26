@@ -93,24 +93,24 @@ def test_machine_needs_each_term(term: str, made: Made, caplog: pytest.LogCaptur
     caplog.set_level("DEBUG", logger=LOGGER)
     m = QBackMachine(mid)
     sync(m, 0.0, own="see")
-    assert m.exists() and m.seen(0.0) == Seen(y=1, v=3) and codes(caplog) == [LOG_MADE]
+    assert m.hold.exists() and m.seen(0.0) == Seen(y=1, v=3) and codes(caplog) == [LOG_MADE]
     sync(m, 1.0, own="see", **TERMS[term])
-    assert not m.exists() and m.seen(1.0) is None and m.steps(1.0) == () and m.deadline(1.0) is None
-    assert not m.confirming() and not m.decided() and m.body(None, 1.0, lambda at: NOW) is None
+    assert not m.hold.exists() and m.seen(1.0) is None and m.hold.steps(1.0) == () and m.hold.deadline(1.0) is None
+    assert not m.hold.confirming() and not m.hold.decided() and m.body(None, 1.0, lambda at: NOW) is None
     assert codes(caplog) == [LOG_MADE, LOG_GONE]
-    assert m.word(1, qview("uns"), 2.0) is True and m.heard() == (1,)
+    assert m.hold.word(1, qview("uns"), 2.0) is True and m.hold.heard() == (1,)
     sync(m, 3.0, own="see")
     assert len(made.args) == 2 and ("a1", "uns", 3.0) in made.of("view_in")
-    assert [s for s in m.steps(3.0) if type(s).__name__ == "Ask"]         # помнимое «не вижу» открыло эпизод
+    assert [s for s in m.hold.steps(3.0) if type(s).__name__ == "Ask"]         # помнимое «не вижу» открыло эпизод
 
 
 def test_unpaired_holder_takes_no_words(made: Made) -> None:
     m = QBackMachine(mid)
     for less in (replace(CORE, paired=False), replace(CORE, side=None)):
         sync(m, 0.0)
-        assert m.exists() and m.word(1, qview("uns"), 0.0) is True
+        assert m.hold.exists() and m.hold.word(1, qview("uns"), 0.0) is True
         sync(m, 1.0, c=less)
-        assert not m.exists() and m.word(2, qview("uns"), 1.0) is False
+        assert not m.hold.exists() and m.hold.word(2, qview("uns"), 1.0) is False
         assert need(less, quo(), None, True) is None
     assert need(CORE, quo(), None, True) is not None and made.args
 
@@ -142,7 +142,7 @@ def test_proposed_members_count_only_while_newer(made: Made) -> None:
     assert made.of("set_members")[-1] == (Ensemble(1, ("a", "a1", "a2")), None, 3.0)
     assert len(made.args) == 1                                            # смена ансамблей машину не пересоздаёт
     sync(m, 4.0, proposed=MembersForm("a", 2, ("a", "a1")))               # без узла клона счёта нет вовсе
-    assert not m.exists()
+    assert not m.hold.exists()
 
 
 def test_body_carries_the_count_after_the_step() -> None:
