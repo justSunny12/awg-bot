@@ -1,0 +1,7 @@
+# Исключения забора колонок идентичности (test_sql_fence.py): «файл: колонка». tests5/fixtures/db420/build.py
+# строит базы 4.2.0 — колонки там прежние. Закрыт в обе стороны, только убывает.
+awgbot/agent/devices/store/__init__.py: friend_status
+awgbot/agent/devices/store/schema.py: friend_status
+tests5/fixtures/db420/build.py: friend_code
+tests5/fixtures/db420/build.py: invite_code
+tests5/fixtures/db420/build.py: tg_id

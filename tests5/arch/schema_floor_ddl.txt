@@ -1,0 +1,30 @@
+# Где DDL законен (test_schema_floor.py): «файл: ОПЕРАТОР». Описания таблиц модулей-владельцев
+# (`<модуль>/store/schema.py`, `TABLES`) и ядра; новое место — только с шагом схемы и строкой здесь.
+awgbot/agent/blocks/store/schema.py: CREATE INDEX
+awgbot/agent/blocks/store/schema.py: CREATE TABLE
+awgbot/agent/devices/store/schema.py: CREATE INDEX
+awgbot/agent/devices/store/schema.py: CREATE TABLE
+awgbot/agent/devices/store/schema.py: CREATE UNIQUE INDEX
+awgbot/agent/identity/store/schema.py: CREATE INDEX
+awgbot/agent/identity/store/schema.py: CREATE TABLE
+awgbot/agent/identity/store/schema.py: CREATE UNIQUE INDEX
+awgbot/agent/kernel/schema.py: CREATE INDEX
+awgbot/agent/kernel/schema.py: CREATE TABLE
+awgbot/agent/migration/store.py: CREATE TABLE
+awgbot/agent/peers/store/schema.py: CREATE TABLE
+awgbot/agent/reserve/fsm/store.py: CREATE INDEX
+awgbot/agent/reserve/fsm/store.py: CREATE TABLE
+awgbot/agent/reserve/journal/store/schema.py: CREATE TABLE
+awgbot/agent/reserve/journal/store/triggers.py: CREATE TEMP TRIGGER
+awgbot/agent/reserve/journal/store/triggers.py: DROP TRIGGER
+awgbot/agent/reserve/pair/store/schema.py: CREATE TABLE
+awgbot/agent/reserve/pair/store/schema.py: CREATE UNIQUE INDEX
+awgbot/agent/routing/store/schema.py: CREATE TABLE
+awgbot/agent/slots/store/schema.py: CREATE TABLE
+awgbot/agent/slots/store/schema.py: CREATE UNIQUE INDEX
+awgbot/agent/subscription/store/schema.py: CREATE INDEX
+awgbot/agent/subscription/store/schema.py: CREATE TABLE
+awgbot/agent/traffic/store/schema.py: CREATE INDEX
+awgbot/agent/traffic/store/schema.py: CREATE TABLE
+awgbot/agent/users/store/schema.py: CREATE INDEX
+awgbot/agent/users/store/schema.py: CREATE TABLE

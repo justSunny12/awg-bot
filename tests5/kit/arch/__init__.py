@@ -13,7 +13,9 @@
 - образец значения любого допустимого типа провода (`samples`);
 - закрытые перечни и потолки «только вниз»: места «файл:строка что» (`lists`);
 - где объявлен класс, форма файла одним проходом (`classes`); что лежит в словаре,
-  отданном вызову, и что стоит за значением (`flow`).
+  отданном вызову, и что стоит за значением (`flow`);
+- данные отказа провода (`reasons`), таблицы в литералах SQL (`sqlscan`), ключи
+  состояния, которые называет продукт (`statekeys`) — модулями, по имени модуля.
 
 Сторожа берут имена отсюда: `from tests5.kit.arch import ROOT, planted, …`.
 """
@@ -34,6 +36,7 @@ from .inherit import DATA_BASES, EXCEPTION_BASES, _base_tail, _module_file, inhe
 from .lists import Place, ceiling_problems, closed_list_problems, counted_list_problems, total_problems
 from .classes import ClassHome, Shape, class_home, shape_of
 from .flow import Flow, flow_of, reach
+from . import reasons, sqlscan, statekeys
 
 __all__ = [
     "CYRILLIC", "PKG", "ROOT", "_is_module", "_is_product", "_relative", "data_lines", "group_of", "module_name",
@@ -52,4 +55,5 @@ __all__ = [
     "Place", "ceiling_problems", "closed_list_problems", "counted_list_problems", "total_problems",
     "ClassHome", "Shape", "class_home", "shape_of",
     "Flow", "flow_of", "reach",
+    "reasons", "sqlscan", "statekeys",
 ]

@@ -1,0 +1,16 @@
+# Исключения сторожа хранилищ (test_store.py): «файл: таблица» — оператор всей базы в каталоге хранилища
+# (события строк любой таблицы, сверка с sqlite_master, номера событий в sqlite_sequence);
+# «файл: форма: что» — хранилище не по форме. Закрыт в обе стороны, только убывает.
+awgbot/agent/reserve/fsm/store.py: форма: нет класса Store
+awgbot/agent/reserve/journal/store/_ctx.py: sqlite_master
+awgbot/agent/reserve/journal/store/_rows.py: sqlite_master
+awgbot/agent/reserve/journal/store/opener.py: sqlite_master
+awgbot/agent/reserve/journal/store/opener.py: sqlite_sequence
+awgbot/agent/reserve/journal/store/own.py: sqlite_master
+awgbot/agent/reserve/journal/store/own.py: sqlite_sequence
+awgbot/agent/reserve/journal/store/store.py: конструктор
+awgbot/agent/reserve/journal/store/triggers.py: sqlite_master
+awgbot/agent/reserve/journal/store/triggers.py: sqlite_temp_master
+awgbot/agent/reserve/pair/store/store.py: sqlite_master
+awgbot/agent/reserve/record/store.py: конструктор
+awgbot/agent/reserve/take/proc/store.py: форма: нет класса Store
