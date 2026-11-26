@@ -214,6 +214,10 @@ class CandidateMachine:
         self._sync(now)
         return self._v.is_tie(now)
 
+    def tie_since(self, now: float) -> float | None:
+        self._sync(now)
+        return self._tie_since
+
     def tally(self, now: float) -> Tally:
         self._sync(now)
         return self._v.tally(now)

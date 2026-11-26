@@ -36,7 +36,7 @@ from awgbot.agent.reserve.res.model import CodeBy
 from awgbot.agent.reserve.take.model import CodeIn, OpenBy
 from awgbot.agent.wire.quorum.members import MembersForm
 from awgbot.agent.wire.quorum.nodes import Node, Side
-from awgbot.agent.wire.quorum.probe import View
+from awgbot.agent.wire.quorum.probe import ProbeInfo, View
 from awgbot.agent.wire.quorum.words import QMem, TakeWhy
 from awgbot.agent.wire.pair.words import AskNo
 from awgbot.proto.types import Max, Min, Moment
@@ -105,8 +105,10 @@ class Manual:
 
 @dataclass(frozen=True)
 class CandTie:
-    """Ничья кандидата: эпизод, сказана ли (своему администратору и администратору второго сервера), кончилась;
-    счёт последнего такта до приёма (`y`, `v`) — для «ничья кончилась переездом»."""
+    """Ничья кандидата: с какого момента она сложена (`since` — эпизод), сказана ли (своему администратору и
+    администратору второго сервера); `over` — у сказанной: с какого момента ничьей нет (от него срок отбоя; ничья
+    вернулась — снова `None`), у закрытой (`told` ложно) — когда закрыта; счёт последнего такта (`y`, `v`) — отбою
+    «переехали». Не сказанная ничья в строке не лежит: срок до объявления считается по факту такта (`tie_since`)."""
     since: Moment
     told: bool
     over: Moment | None = None
@@ -204,20 +206,27 @@ class CandFacts:
 # ── тела событий ─────────────────────────────────────────────────────────────
 @dataclass(frozen=True)
 class CandTick:
-    """Тело `tick:quorum_candidate`: один шаг машины кандидата (`Rel`, `Confirm`, `Take`, `Tie` — по событию на шаг,
+    """Тело `tick:quorum_candidate`: один шаг машины кандидата (`Rel`, `Confirm`, `Take` — по событию на шаг,
     в порядке шагов её `tick`; у события одна строка таблицы, поэтому шаги одного оборота идут отдельными событиями;
-    шаг `Ask` событием не идёт — слово `qask` шлёт сторона) либо сверка без шага (`step` — `None`: раз в такт
-    `reserve.quorum`, после событий шагов). К шагу — счёт, начало большинства «нет» (`no_since` — часами стены),
-    идёт ли в машине подтверждение (`confirming`: от первого `Confirm` до `Take`, `Rel`, `drop`, `reset`), решено ли
-    (`decided`: от `Take`), ничья ли — всё после шага. Машина живёт в памяти процесса: в строке решение есть
-    (`CandData.taking`, открытие не запущено), а в машине его нет (сверка: `confirming` и `decided` ложны) —
-    процесс перезапущен либо машина создана заново: решение снимается, как при `Rel`."""
+    шаг `Ask` событием не идёт — слово `qask` шлёт сторона; шаг `Tie` тоже не идёт: сроки ничьей считают правила по
+    фактам сверки — отметка «сказано» в строке переживает перезапуск, а объявление машины нет) либо сверка без шага
+    (`step` — `None`: раз в такт `reserve.quorum`, после событий шагов). К шагу — счёт, начало большинства «нет»
+    (`no_since` — часами стены), идёт ли в машине подтверждение (`confirming`: от первого `Confirm` до `Take`, `Rel`,
+    `drop`, `reset`), решено ли (`decided`: от `Take`), ничья ли и с какого момента (`tie` — `Candidate.is_tie`;
+    `tie_since` — `Candidate.tie_since` часами стены; ничья есть, а момента нет — срок не идёт) — всё после шага.
+    Событию ничьей — справка о её трафике со слов видящего шлюза (`info` и чья она — `info_by`: выбор —
+    `cand_tie.best` по `Candidate.infos()` и `tally.yes`; справки нет — `None`). Машина живёт в памяти процесса: в
+    строке решение есть (`CandData.taking`, открытие не запущено), а в машине его нет (сверка: `confirming` и
+    `decided` ложны) — процесс перезапущен либо машина создана заново: решение снимается, как при `Rel`."""
     step: CandidateStep | None
     tally: Tally
     no_since: Moment | None
     confirming: bool
     decided: bool
     tie: bool
+    tie_since: Moment | None = None
+    info: ProbeInfo | None = None
+    info_by: Node | None = None
 
 
 @dataclass(frozen=True)

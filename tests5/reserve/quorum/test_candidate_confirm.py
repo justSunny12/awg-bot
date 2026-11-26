@@ -354,6 +354,24 @@ def test_a_tie_back_within_the_clear_time_is_the_same_announcement():
     assert _tie(ev) == [0.5 + T.tie_s] and not _tie(ev, True) and c.is_tie(T0 + 600)
 
 
+def test_tie_since_is_the_input_that_made_the_tie_and_none_without_a_tie():
+    c = _two()
+    assert c.tie_since(T0) is None, "ответа на круг ещё нет — ничьей нет"
+    M.run(c, T0, T0 + 50, {"a1": "uns"}, lag=0.5)
+    assert c.is_tie(T0 + 50) and c.tie_since(T0 + 50) == T0 + 0.5, "до объявления — тот же момент"
+    M.run(c, T0 + 50, T0 + 119, {"a1": "uns"}, lag=0.5)
+    assert c.tie_since(T0 + 119) == T0 + 0.5, "объявление момент не сдвигает"
+    c.view_in("a1", "see", T0 + 120)
+    assert c.tie_since(T0 + 120) is None and not c.is_tie(T0 + 120)
+    c.view_in("a1", "uns", T0 + 150)
+    assert c.tie_since(T0 + 150) is None, "слово по смене взгляда — не голос: ничью сложит ответ на круг"
+    M.run(c, T0 + 150, T0 + 170, {"a1": "uns"}, lag=0.5)
+    back = c.tie_since(T0 + 170)
+    assert c.is_tie(T0 + 170) and back is not None and T0 + 150 < back <= T0 + 170, "вернулась — момент возврата"
+    c.reset(T0 + 175)
+    assert c.tie_since(T0 + 175) is None
+
+
 def test_a_tie_that_was_not_told_is_not_called_off():
     ev = M.run(_two(), T0, T0 + 1000, {"a1": lambda t: "uns" if t < T0 + 60 else "see"}, lag=0.5)
     assert not _tie(ev) and not _tie(ev, True)
