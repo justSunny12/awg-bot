@@ -12,6 +12,11 @@
 - строки с идентификатором `admin_id` в любом регистре (словом: `ADMIN_ID` и `config.ADMIN_ID`
   — да, `peer_admin_id`, `admin_id_copy` — нет).
 
+Сборка ролей (`agent/roles.py`) — место, где адаптер канала получает исполнителей: назвать модуль
+канала по пути — её работа, а не знание о Telegram. Поэтому у файла сборки (и только у него)
+слова не считаются в импорте модуля канала (`awgbot.agent.channels.telegram…`) и в именах,
+которые этот импорт привязал; прочие слова той же строки — считаются.
+
 Потолок по каталогу идёт только вниз и стоит ровно на нынешнем числе: выше — нарушение, ниже —
 тоже падение с просьбой опустить потолок, иначе освободившийся запас молча съест следующее
 место. Каталог без строки таблицы — ноль. Пересчитать таблицы на вершине:
@@ -23,6 +28,7 @@
 """
 from __future__ import annotations
 
+import ast
 import re
 from pathlib import Path
 
@@ -40,11 +46,11 @@ TG_ID = re.compile(r"\btg_id\b", re.I)
 ADMIN_ID = re.compile(r"\badmin_id\b", re.I)
 
 # каталог первого уровня агента → потолок строк; только вниз, ровно по нынешнему числу.
-# Строки слов считают и ссылки на модуль канала по имени (`channels.telegram`, `telegram_api`): у сборки
-# ролей (`roles.py`) это большая часть счёта; знание о самом Telegram — остальное.
+# У сборки ролей (`roles.py`) импорт модуля канала и привязанные им имена не в счёт; остальное —
+# имя модуля строкой (`"channels.telegram"`), имя адаптера и слово в описании.
 WORD_CEILINGS = {
     "access": 8, "backups": 31, "devices": 2, "firewall": 5, "gw": 103, "kernel": 4, "migration": 1,
-    "notify": 21, "people": 1, "reserve": 415, "roles.py": 24, "routing": 1, "serve.py": 8, "slots": 25,
+    "notify": 21, "people": 1, "reserve": 415, "roles.py": 16, "routing": 1, "serve.py": 8, "slots": 25,
     "updates": 20, "users": 1, "wire": 15,
 }
 TG_ID_CEILINGS = {"reserve": 9}
@@ -57,8 +63,34 @@ KINDS = {
 }
 
 
+ASSEMBLY_FILE = "roles.py"                     # сборка ролей: путь от `awgbot/agent/`
+CHANNEL = "awgbot.agent.channels.telegram"
+
+
+def assembly_lines(src: str) -> list[str]:
+    """Строки файла сборки без того, что называет модуль канала: строки его импорта — пустые,
+    привязанные импортом имена вырезаны из остальных строк."""
+    lines = src.splitlines()
+    bound: set[str] = set()
+    for node in ast.walk(ast.parse(src)):
+        names: list[str] = []
+        if isinstance(node, ast.ImportFrom) and node.level == 0 and (node.module or "").startswith(CHANNEL):
+            names = [a.asname or a.name for a in node.names]
+        elif isinstance(node, ast.Import):
+            names = [a.asname or a.name.partition(".")[0] for a in node.names if a.name.startswith(CHANNEL)]
+        if names:
+            bound |= set(names)
+            for k in range(node.lineno - 1, node.end_lineno or node.lineno):
+                lines[k] = ""
+    if bound:
+        rx = re.compile(r"\b(?:" + "|".join(map(re.escape, sorted(bound, key=len, reverse=True))) + r")\b")
+        lines = [rx.sub("", ln) for ln in lines]
+    return lines
+
+
 def counts(root: Path, rx: re.Pattern[str], free: tuple[str, ...] = ()) -> dict[str, int]:
-    """Каталог первого уровня под root → число строк `*.py`, где rx нашёлся; файлы под `free` — мимо."""
+    """Каталог первого уровня под root → число строк `*.py`, где rx нашёлся; файлы под `free` — мимо;
+    у файла сборки — без называния модуля канала (`assembly_lines`)."""
     out: dict[str, int] = {}
     for path in sorted(root.rglob("*.py")):
         if "__pycache__" in path.parts:
@@ -66,7 +98,9 @@ def counts(root: Path, rx: re.Pattern[str], free: tuple[str, ...] = ()) -> dict[
         rel = path.relative_to(root)
         if rel.as_posix().startswith(free):
             continue
-        n = sum(bool(rx.search(line)) for line in path.read_text(encoding="utf-8").splitlines())
+        src = path.read_text(encoding="utf-8")
+        lines = assembly_lines(src) if rel.as_posix() == ASSEMBLY_FILE else src.splitlines()
+        n = sum(bool(rx.search(line)) for line in lines)
         if n:
             out[rel.parts[0]] = out.get(rel.parts[0], 0) + n
     return out
@@ -144,6 +178,25 @@ def test_a_planted_overflow_and_a_lagging_ceiling_both_fail(tmp_path):
                    "agent/slots: 3 при потолке 5 — опусти потолок до 3"], lag
     unlisted = ceiling_problems(found, {"slots": 3})
     assert unlisted == ["agent/channels: 1 при потолке 0 — только вниз"], "каталог без строки таблицы — ноль"
+
+
+_ASSEMBLY = ("from awgbot.agent.channels.telegram import api as telegram_api,\\\n"
+             "    build as telegram_build\n"
+             "x = telegram_build.build(api=telegram_api)\n"
+             "y = 'telegram'\n"
+             "telegram = 1\n")
+
+
+def test_the_channel_import_in_the_assembly_does_not_count(tmp_path):
+    """Сборка называет модуль канала по пути — не в счёт; слово в строке или в другом имени — в счёт."""
+    (tmp_path / "roles.py").write_text(_ASSEMBLY, encoding="utf-8")
+    assert counts(tmp_path, WORDS) == {"roles.py": 2}, "в счёт только строка со словом и имя вне импорта"
+
+
+def test_the_same_import_in_a_plain_module_counts(tmp_path):
+    (tmp_path / "slots").mkdir()
+    (tmp_path / "slots" / "a.py").write_text(_ASSEMBLY, encoding="utf-8")
+    assert counts(tmp_path, WORDS) == {"slots": 5}, "вне сборки импорт модуля канала — знание о Telegram"
 
 
 if __name__ == "__main__":                                      # пересчёт таблиц на вершине
