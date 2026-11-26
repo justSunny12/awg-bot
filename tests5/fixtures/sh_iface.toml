@@ -817,8 +817,8 @@ dynamic = []
 env = []
 
 [shell."awg-bot.sh"."reserve-zone-setup.sh"]
-who = "снятие установки; человек: awg-bot reserve status|plan|selftest|open|zone|teardown"
-modes = ["--plan", "--selftest", "--status", "--store-fresh", "--teardown", "--wipe"]
+who = "снятие установки; человек: awg-bot reserve status|plan|selftest|zone|teardown"
+modes = ["--plan", "--selftest", "--status", "--teardown", "--wipe"]
 dynamic = ['"$@"']
 env = []
 

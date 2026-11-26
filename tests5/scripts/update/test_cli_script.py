@@ -89,7 +89,7 @@ _SHELL_ENV = {
     "LANG", "LC_ALL", "SUDO_USER", "TMPDIR", "EDITOR", "COLUMNS", "PS1",
 }
 _SCRIPTS = (sorted((SCRIPT.parent / "install").glob("*.sh"))
-            + [SCRIPT, SCRIPT.parent / "run.sh"])
+            + [SCRIPT])
 
 
 @pytest.mark.parametrize("path", _SCRIPTS, ids=lambda p: p.name)
